@@ -1,0 +1,230 @@
+# SPDX-License-Identifier: MIT
+"""boardgen refuses broken overlays and bsp data with a clear message, and its bsp reader handles
+the bsp's TOML 1.1 inline tables and extends chains."""
+
+import io
+import re
+import shutil
+import sys
+import tempfile
+import tomllib
+import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(ROOT / 'tools' / 'boardgen'))
+
+import boardgen  # noqa: E402
+import bsp  # noqa: E402
+import overlay  # noqa: E402
+from bsp import BoardError  # noqa: E402
+
+TMP = ROOT / 'build' / 'host-tests' / 'boardgen'
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        TMP.mkdir(parents=True, exist_ok=True)
+        self.dir = Path(tempfile.mkdtemp(prefix='schema-', dir=TMP))
+
+    def tearDown(self):
+        shutil.rmtree(self.dir, ignore_errors=True)
+
+    def overlay(self, board='el71', *edits):
+        """boards/BOARD.toml with each (old, new) replaced once, as board "test"."""
+        text = (ROOT / 'boards' / f'{board}.toml').read_text()
+        for old, new in edits:
+            self.assertEqual(len(re.findall(old, text, re.M)), 1, f'edit {old!r} matches once')
+            text = re.sub(old, new, text, flags=re.M)
+        (self.dir / 'test.toml').write_text(text)
+        return self.dir
+
+    def refused(self, message, board='el71', *edits):
+        boards = self.overlay(board, *edits)
+        with self.assertRaises(BoardError) as caught:
+            overlay.load('test', boards, boardgen.DEFAULT_BSP_DATA)
+        self.assertIn(message, str(caught.exception))
+        self.assertIn('test.toml', str(caught.exception))
+
+
+class Overlay(Base):
+    def test_unchanged_copies_load(self):
+        for board in ('el71', 's75'):
+            self.overlay(board)
+            self.assertEqual(overlay.load('test', self.dir, boardgen.DEFAULT_BSP_DATA).bsp_name,
+                             f'siemens-{board}')
+
+    def test_flash_map(self):
+        cases = [
+            ('gap in the flash map at A1000000-A103FFFF', 'el71',
+             (r'^start = 0xA1000000\nsize = 0x2F40000', 'start = 0xA1040000\nsize = 0x2F00000')),
+            ('overlaps the one before it', 'el71', (r'^start = 0xA0FC0000', 'start = 0xA0F80000')),
+            ('region "stock" isn\'t aligned to the 0x40000 erase block', 'el71',
+             (r'^start = 0xA0F80000', 'start = 0xA0FA0000')),
+            ('region "stock" isn\'t aligned to the 0x20000 erase block', 's75',
+             (r'^start = 0xA0F80000\nsize = 0x40000', 'start = 0xA0F80000\nsize = 0x30000'),
+             (r'^start = 0xA0FC0000', 'start = 0xA0FB0000'),
+             (r'^name = "crashlog"\nkind = "crashlog"\nstart = 0xA0FB0000\nsize = 0x40000',
+              'name = "crashlog"\nkind = "crashlog"\nstart = 0xA0FB0000\nsize = 0x50000')),
+            ('the flash map ends at A3FC0000', 'el71',
+             (r'^\[\[flash.region\]\]\nname = "spare"\nkind = "spare"\nstart = 0xA3FC0000\n'
+              r'size = 0x40000\n', '')),
+            ('kept region EEFULL is missing', 'el71', (r'^name = "EEFULL"\nkind = "kept"',
+                                                       'name = "EEFULL"\nkind = "spare"')),
+            ('"TEGIC" can\'t be kept', 'el71', (r'^name = "spare"\nkind = "spare"',
+                                                 'name = "TEGIC"\nkind = "kept"')),
+            ('region "data" is listed twice', 'el71', (r'^name = "spare"', 'name = "data"')),
+            ('exactly one "stock" region, not 0', 'el71', (r'^kind = "stock"', 'kind = "spare"')),
+            ('unknown kind "ffs"', 'el71', (r'^kind = "data"', 'kind = "ffs"')),
+            ('the fw region must start at A0080000', 'el71',
+             (r'^start = 0xA0040000\nsize = 0x40000', 'start = 0xA0040000\nsize = 0x80000'),
+             (r'^start = 0xA0080000\nsize = 0xF00000', 'start = 0xA00C0000\nsize = 0xEC0000')),
+            ('[flash] block 0x20000 isn\'t the flash chips\' erase block (0x40000)', 'el71',
+             (r'^block = 0x40000', 'block = 0x20000')),
+            ('[flash] size 0x2000000 isn\'t the size of the bsp\'s flash chips (0x4000000)', 'el71',
+             (r'^size = 0x4000000', 'size = 0x2000000')),
+            ('"flash.region #3 start" must be an integer', 'el71',
+             (r'^start = 0xA0080000', 'start = "A0080000"')),
+        ]
+        for message, board, *edits in cases:
+            with self.subTest(message):
+                self.refused(message, board, *edits)
+
+    def test_roles(self):
+        self.refused('key role "keys.app_switcher" is missing', 'el71',
+                     (r'^app_switcher = .*\n', ''))
+        self.refused('keys.app_switcher = "BROWSER": the board has no such key', 'el71',
+                     (r'^app_switcher = "PTT"', 'app_switcher = "BROWSER"'))
+        self.refused('keys.app_switcher = "PTT": the board has no such key', 's75',
+                     (r'^app_switcher = "BROWSER"', 'app_switcher = "PTT"'))
+        self.refused('keys.music and keys.app_switcher are both "PTT"', 'el71',
+                     (r'^music = "MUSIC"', 'music = "PTT"'))
+        self.refused('unknown key "keys.power"', 'el71', (r'^\[keys\]', '[keys]\npower = "END_CALL"'))
+        self.refused('"keys.camera" must be a string', 'el71', (r'^camera = .*', 'camera = 1'))
+        # Optional roles may be left out.
+        self.overlay('el71', (r'^camera = .*\n', ''), (r'^send = .*\n', ''))
+        board = overlay.load('test', self.dir, boardgen.DEFAULT_BSP_DATA)
+        self.assertIsNone(board.roles['camera'])
+
+    def test_bsp_cross_checks(self):
+        self.refused('panel.driver "ssd1286" isn\'t the bsp board\'s LCD0 type "jbt6k71"', 'el71',
+                     (r'^driver = "jbt6k71"', 'driver = "ssd1286"'))
+        self.refused('panel.driver "st7735" is unknown', 'el71',
+                     (r'^driver = "jbt6k71"', 'driver = "st7735"'))
+        self.refused('panel.width = 176 but the bsp\'s LCD0 has 240', 'el71',
+                     (r'^backlight = "pmic"', 'backlight = "pmic"\nwidth = 176'))
+        self.refused('panel.width is needed', 's75', (r'^width = 132.*\n', ''))
+        self.refused('panel.backlight "pwm" is unknown', 'el71',
+                     (r'^backlight = "pmic"', 'backlight = "pwm"'))
+        self.refused('dsp.mask 0x0800 isn\'t the bsp board\'s DSP rom_version 0x0801', 'el71',
+                     (r'^mask = 0x0801', 'mask = 0x0800'))
+        self.refused('adc.battery: M_0 is a resistor, not a resistor_divider', 'el71',
+                     (r'^battery = "M_1"', 'battery = "M_0"'))
+        self.refused('adc.battery: the bsp board has no analog channel M_5', 'el71',
+                     (r'^battery = "M_1"', 'battery = "M_5"'))
+        self.refused('"SLIDE" is neither a pmb8876 pin nor one of the bsp board\'s GPIO names',
+                     'el71', (r'^gpio = \[.*\]', 'gpio = ["SLIDE"]'))
+        self.refused('bsp = "siemens-el72": no bsp board "siemens-el72"', 'el71',
+                     (r'^bsp = "siemens-el71"', 'bsp = "siemens-el72"'))
+
+    def test_other_overlay_errors(self):
+        self.refused('"bsp" must be a string', 'el71', (r'^bsp = .*\n', ''))
+        self.refused('unknown key "panle"', 'el71', (r'^\[panel\]', '[panle]'))
+        self.refused('[adc] is missing', 'el71', (r'^\[adc\]\nbattery = .*\n', ''))
+        self.refused('"dsp.personality" must be a string', 'el71', (r'^personality = .*\n', ''))
+        self.refused('"dsp.personality" = "EL71 0801" is not a valid name', 'el71',
+                     (r'^personality = "el71-0801"', 'personality = "EL71 0801"'))
+        self.refused('accepted hashes are listed but "dsp.stream" (its address) is missing', 'el71',
+                     (r'^stream = 0xA0C83C18.*\n', ''))
+        self.refused('lower-case SHA-256', 'el71', (r'"e8c1e3dd', '"E8C1E3DD'))
+        self.refused('"hardware_id" = 0x10000 is out of range', 'el71',
+                     (r'^bsp = "siemens-el71"', 'bsp = "siemens-el71"\nhardware_id = 0x10000'))
+        self.refused('test.toml: ', 'el71', (r'^\[panel\]', '[panel'))
+
+    def test_bad_board_names(self):
+        for name in ('../el71', 'EL71', 'toolongname'):
+            with self.assertRaisesRegex(BoardError, 'bad board name'):
+                overlay.load(name, boardgen.DEFAULT_BOARDS, boardgen.DEFAULT_BSP_DATA)
+        with self.assertRaisesRegex(BoardError, 'no board "s68"'):
+            overlay.load('s68', boardgen.DEFAULT_BOARDS, boardgen.DEFAULT_BSP_DATA)
+
+
+class Cli(Base):
+    def run_main(self, *args):
+        out, err = io.StringIO(), io.StringIO()
+        with redirect_stdout(out), redirect_stderr(err):
+            status = boardgen.main(list(args))
+        return status, out.getvalue(), err.getvalue()
+
+    def test_error_exit(self):
+        boards = self.overlay('el71', (r'^app_switcher = .*\n', ''))
+        status, _, err = self.run_main('--board', 'test', '--boards', str(boards), '--check')
+        self.assertEqual(status, 1)
+        self.assertRegex(err, r'^boardgen: error: .*test\.toml: key role "keys\.app_switcher" '
+                              r'is missing\n$')
+
+    def test_check_writes_nothing(self):
+        status, out, _ = self.run_main('--board', 's75', '--check')
+        self.assertEqual(status, 0)
+        self.assertIn('s75 (bsp siemens-s75): checked', out)
+
+    def test_out(self):
+        status, _, _ = self.run_main('--board', 'el71', '--out', str(self.dir / 'gen'))
+        self.assertEqual(status, 0)
+        self.assertEqual(sorted(p.name for p in (self.dir / 'gen').iterdir()),
+                         ['board.c', 'board.h', 'defconfig.fragment', 'flashmap.json'])
+
+
+class BspReader(Base):
+    def test_multi_line_inline_tables(self):
+        text = ('a = {\n\tx = { y = 1, }, # comment\n\tz = "}#{",\n}\n'
+                'b = [1, 2] # kept\nc = """\n{\n"""\n')
+        self.assertEqual(tomllib.loads(bsp.join_inline_tables(text)),
+                         {'a': {'x': {'y': 1}, 'z': '}#{'}, 'b': [1, 2], 'c': '{\n'})
+
+    def test_merge(self):
+        base = {'t': {'a': 1, 'b': {'c': 2}}, 'l': [{'x': 1}], 'v': [1]}
+        bsp.merge(base, {'t': {'b': {'d': 3}, 'a': 4}, 'l': [{'x': 2}], 'v': [2]})
+        self.assertEqual(base, {'t': {'a': 4, 'b': {'c': 2, 'd': 3}}, 'l': [{'x': 1}, {'x': 2}],
+                                'v': [2]})
+
+    def write_bsp(self, files):
+        data = self.dir / 'data'
+        for name, text in files.items():
+            (data / 'board' / name).parent.mkdir(parents=True, exist_ok=True)
+            (data / 'board' / name).write_text(text)
+        return data
+
+    def test_extends_chain(self):
+        data = self.write_bsp({
+            'include/base.toml': '[board]\ncpu.type = "pmb8876"\n[x]\na = 1\nb = 1\n',
+            'mid.toml': '[board]\nextends = "include/base.toml"\n[x]\nb = 2\n',
+            'top.toml': '[board]\nextends = "mid.toml"\nmodel = "T"\n[x]\nc = 3\n',
+        })
+        cfg, files = bsp.load_board(data, 'top')
+        self.assertEqual(cfg['x'], {'a': 1, 'b': 2, 'c': 3})
+        self.assertEqual([f.name for f in files], ['base.toml', 'mid.toml', 'top.toml'])
+
+    def test_extends_loop(self):
+        data = self.write_bsp({'a.toml': '[board]\nextends = "b.toml"\n',
+                               'b.toml': '[board]\nextends = "a.toml"\n'})
+        with self.assertRaisesRegex(BoardError, 'too many nested extends'):
+            bsp.load_board(data, 'a')
+
+    def test_broken_bsp_file(self):
+        data = self.write_bsp({'a.toml': '[board\n'})
+        with self.assertRaisesRegex(BoardError, r'a\.toml: '):
+            bsp.load_board(data, 'a')
+
+    def test_cfi(self):
+        data = boardgen.DEFAULT_BSP_DATA
+        self.assertEqual(bsp.cfi_geometry(data, 0x0020, 0x8819), (64 << 20, [(256, 0x40000)]))
+        self.assertEqual(bsp.cfi_geometry(data, 0x0089, 0x880D),
+                         (32 << 20, [(255, 0x20000), (4, 0x8000)]))
+        with self.assertRaisesRegex(BoardError, 'no CFI dump for flash 1234:5678'):
+            bsp.cfi_geometry(data, 0x1234, 0x5678)
+
+
+if __name__ == '__main__':
+    unittest.main()
