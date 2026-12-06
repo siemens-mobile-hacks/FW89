@@ -1,8 +1,12 @@
 # SPDX-License-Identifier: MIT
 #
-# FW89 board overlay for the EL71. Format: tools/fw89img/README.md, "Board files".
+# FW89 board overlay for the EL71. Format: tools/boardgen/README.md (all keys) and
+# tools/fw89img/README.md, "Board files" (the keys fw89img reads).
 # The flash map is FW89's own (doc/decisions.md D8, doc/architecture.md section 4); only the kept
 # regions come from the stock layout (doc/research/flash-and-boot.md).
+
+bsp = "siemens-el71"
+# hardware_id: set by T1.3 (407 or 408)
 
 [flash]
 base = 0xA0000000
@@ -65,7 +69,37 @@ version = 0x0300           # at file offset 0x1200, followed by "LS"
 # The DSP startup stream (doc/decisions.md D12, doc/research/dsp.md), copied into the stock region.
 [dsp]
 mask = 0x0801
+personality = "el71-0801"  # the DCONF/DSET sequence (architecture section 6, S0.2)
 stream = 0xA0C83C18
 stream_sha256 = [
 	"e8c1e3dd24bc5814349e15d35405751c5e9f6bfe6b5ae7b935859e7fcb50dc7b", # EL71v45
 ]
+
+[panel]
+driver = "jbt6k71"         # the bsp's LCD0; 240x320, mounted rotated by 180 degrees
+backlight = "pmic"
+
+[adc]
+battery = "M_1"            # 330k/220k divider (doc/research/hardware.md)
+
+# Key roles (architecture section 6, "Input"; D20): role = the bsp's key name.
+[keys]
+soft_left = "SOFT_LEFT"
+soft_right = "SOFT_RIGHT"
+center = "NAV_CENTER"
+up = "NAV_UP"
+down = "NAV_DOWN"
+left = "NAV_LEFT"
+right = "NAV_RIGHT"
+end = "END_CALL"
+send = "SEND"
+app_switcher = "PTT"       # no BROWSER key on the EL71 (D20)
+music = "MUSIC"
+play_pause = "PLAY_PAUSE"
+volume_up = "VOLUME_UP"
+volume_down = "VOLUME_DOWN"
+camera = "CAMERA"
+
+# The slider's two position switches (doc/emu-gaps/2026-12-06-el71-slider-fixed.md).
+[slider]
+gpio = ["OPEN_CLOSE_SW1", "OPEN_CLOSE_SW2"]

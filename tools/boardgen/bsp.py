@@ -1,0 +1,146 @@
+# SPDX-License-Identifier: MIT
+"""Reads the pmb887x bsp's data: board TOMLs with their `extends` chains, the CPU's GPIO numbers
+and the CFI geometry of the flash chips. Mirrors the bsp's tools/lib/Sie/{BoardMetadata,CFI}.pm;
+nothing here writes to the bsp."""
+
+import re
+import tomllib
+from pathlib import Path
+
+MAX_EXTENDS = 8
+
+
+class BoardError(Exception):
+    """A board file or the merged board data is wrong; the message says where and why."""
+
+
+def join_inline_tables(text):
+    """Puts multi-line inline tables (TOML 1.1, used by the bsp) on one line, without the comments
+    and trailing commas inside them, so that tomllib (TOML 1.0) reads them."""
+    out = []
+    depth = 0
+    quote = None
+    i = 0
+    n = len(text)
+    while i < n:
+        c = text[i]
+        if quote:
+            if c == '\\' and quote[0] == '"':
+                out.append(text[i:i + 2])
+                i += 2
+                continue
+            if text.startswith(quote, i):
+                out.append(quote)
+                i += len(quote)
+                quote = None
+                continue
+            out.append(c)
+            i += 1
+            continue
+        if c in '"\'':
+            quote = c * 3 if text.startswith(c * 3, i) else c
+            out.append(quote)
+            i += len(quote)
+            continue
+        if c == '#':
+            end = text.find('\n', i)
+            end = n if end < 0 else end
+            if depth == 0:
+                out.append(text[i:end])
+            i = end
+            continue
+        if c == '{':
+            depth += 1
+        elif c == '}' and depth > 0:
+            depth -= 1
+            while out and out[-1] in (' ', '\t'):
+                out.pop()
+            if out and out[-1] == ',':
+                out.pop()
+            out.append(' ')
+        elif c in '\r\n' and depth > 0:
+            c = ' '
+        out.append(c)
+        i += 1
+    return ''.join(out)
+
+
+def parse_toml(path):
+    try:
+        return tomllib.loads(join_inline_tables(Path(path).read_text(encoding='utf-8')))
+    except tomllib.TOMLDecodeError as error:
+        raise BoardError(f'{path}: {error}') from None
+    except OSError as error:
+        raise BoardError(f'{path}: {error.strerror}') from None
+
+
+def _is_table_list(value):
+    return isinstance(value, list) and all(isinstance(item, dict) for item in value)
+
+
+def merge(base, over):
+    """The bsp's merge: tables merge key by key, arrays of tables are concatenated, anything else
+    in OVER replaces the value in BASE."""
+    for key, value in over.items():
+        old = base.get(key)
+        if isinstance(old, dict) and isinstance(value, dict):
+            merge(old, value)
+        elif _is_table_list(old) and _is_table_list(value):
+            base[key] = old + value
+        else:
+            base[key] = value
+    return base
+
+
+def load_board(data_dir, name):
+    """The bsp board NAME with its extends chain resolved, later files overriding earlier ones.
+    Returns (merged table, list of the files read, base first)."""
+    path = Path(data_dir) / 'board' / f'{name}.toml'
+    if not re.fullmatch(r'[a-z0-9-]+', name) or not path.is_file():
+        raise BoardError(f'no bsp board "{name}" ({path})')
+    chain = []
+    while True:
+        if len(chain) > MAX_EXTENDS:
+            raise BoardError(f'{chain[0]}: too many nested extends')
+        config = parse_toml(path)
+        chain.insert(0, (path, config))
+        extends = config.get('board', {}).get('extends')
+        if extends is None:
+            break
+        path = path.resolve().parent / extends
+    merged = {}
+    for _, config in chain:
+        merge(merged, config)
+    return merged, [p for p, _ in chain]
+
+
+def cpu_gpios(data_dir, cpu):
+    """GPIO numbers by CPU pin name, from the `.gpio` lines of lib/data/<cpu>.cfg."""
+    path = Path(data_dir) / f'{cpu}.cfg'
+    if not path.is_file():
+        raise BoardError(f'no CPU description for "{cpu}" ({path})')
+    gpios = {}
+    for line in path.read_text(encoding='utf-8').splitlines():
+        if line.startswith('.gpio'):
+            fields = re.split(r'\t+', line)
+            gpios[fields[1]] = int(fields[2], 0)
+    return gpios
+
+
+def cfi_geometry(data_dir, vid, pid):
+    """(chip size, list of (blocks, block size)) from the bsp's CFI dump lib/data/cfi/VID-PID.hex."""
+    path = Path(data_dir) / 'cfi' / f'{vid:04X}-{pid:04X}.hex'
+    if not path.is_file():
+        raise BoardError(f'no CFI dump for flash {vid:04X}:{pid:04X} ({path})')
+    text = re.sub(r'#.*', '', path.read_text(encoding='utf-8'))
+    lo = bytes(int(word, 16) & 0xFF for word in text.split())
+    if lo[0x10:0x13] != b'QRY':
+        raise BoardError(f'{path}: no CFI "QRY" at 0x10')
+    size = 1 << lo[0x27]
+    regions = []
+    for i in range(lo[0x2C]):
+        at = 0x2D + 4 * i
+        regions.append((lo[at] + (lo[at + 1] << 8) + 1, (lo[at + 2] + (lo[at + 3] << 8)) * 256))
+    if sum(blocks * block for blocks, block in regions) != size:
+        raise BoardError(f'{path}: the erase regions don\'t add up to the chip size')
+    return size, regions

@@ -12,9 +12,10 @@ import { dummyElf, fileHash, runTool, tmpDir } from './helpers.ts';
 const MiB = 0x100000;
 const KiB = 0x400;
 
-// doc/research/flash-and-boot.md
+// doc/research/flash-and-boot.md; the mask 0801 DSP streams from doc/hw/dsp-boot.md
 const DOCUMENTED = {
 	el71: {
+		stream: { address: 0xA0C83C18, length: 14742, sha256: 'e8c1e3dd24bc5814349e15d35405751c5e9f6bfe6b5ae7b935859e7fcb50dc7b' },
 		bootcore: { name: 'BC85', version: 0x0300 },
 		entry: { pointer: 0xA0090000, cjkt: true, entry: 0xA0090000 },
 		partitions: [
@@ -25,6 +26,7 @@ const DOCUMENTED = {
 		kept: [['BCORE', 0xA0000000, 256 * KiB], ['EELITE', 0xA0040000, 256 * KiB], ['EEFULL', 0xA3F40000, 512 * KiB]],
 	},
 	s75: {
+		stream: { address: 0xA0CBF584, length: 14752, sha256: 'c7e5cd6a4ca0e5fb52810a3c783b8c28d1898150ee5a866522dfe5ac3a49977b' },
 		bootcore: { name: 'BC75', version: 0x0202 },
 		entry: { pointer: 0xA0080000, cjkt: true, trampoline: 0xA0090000, entry: 0xA0090000 },
 		partitions: [
@@ -86,14 +88,12 @@ for (const name of ['el71', 's75'] as const) {
 			const flash = readFileSync(out);
 			const stock = regionOf(board, 'stock');
 			const index = readStock(flash.subarray(offsetOf(board, stock.start), offsetOf(board, stock.start + stock.size)));
-			if (name === 'el71') {
-				assert.equal(index?.[0].name, 'dsp-stream');
-				assert.equal(index?.[0].sha256, 'e8c1e3dd24bc5814349e15d35405751c5e9f6bfe6b5ae7b935859e7fcb50dc7b');
-				assert.equal(index?.[0].length, 14742);
-			} else {
-				assert.equal(index, undefined);
-				assert.match(r.stderr, /board "s75" accepts no DSP startup stream yet/);
-			}
+			assert.equal(index?.length, 1);
+			assert.equal(index![0].name, 'dsp-stream');
+			assert.equal(index![0].source, doc.stream.address);
+			assert.equal(index![0].sha256, doc.stream.sha256);
+			assert.equal(index![0].length, doc.stream.length);
+			assert.doesNotMatch(r.stderr, /DSP startup stream/);
 			const v = runTool(['verify', '--board', name, '--base', base, '--flash', out]);
 			assert.equal(v.status, 0, v.stderr);
 

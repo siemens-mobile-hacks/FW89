@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: MIT
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { existsSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { test } from 'node:test';
-import { loadBoard } from '../src/board.ts';
-import { boardToml, testBoard } from './helpers.ts';
+import { REPO_ROOT, loadBoard, loadFlashmap } from '../src/board.ts';
+import { boardToml, testBoard, tmpDir } from './helpers.ts';
 
 const MiB = 0x100000;
 
@@ -37,8 +40,8 @@ test('the EL71 and S75 boards load and follow architecture section 4', () => {
 	]);
 	assert.equal(s75.flash.block, 0x20000);
 	assert.deepEqual(s75.bootcore, { name: 'BC75', version: 0x0202 });
-	assert.deepEqual(s75.dsp?.sha256, []);
-	assert.equal(s75.dsp?.stream, undefined);
+	assert.equal(s75.dsp?.stream, 0xA0CBF584);
+	assert.deepEqual(s75.dsp?.sha256, ['c7e5cd6a4ca0e5fb52810a3c783b8c28d1898150ee5a866522dfe5ac3a49977b']);
 });
 
 test('an unknown board is refused', () => {
@@ -92,4 +95,27 @@ test('other board-file errors are refused', () => {
 	assert.throws(() => testBoard(boardToml({ hashes: ['ABC'] })), /lower-case SHA-256/);
 	assert.throws(() => testBoard(boardToml().replace('size = 0x200000', 'size = "big"')), /"size" must be an integer/);
 	assert.throws(() => testBoard('[flash\n'), /test\.toml/);
+});
+
+const PYTHON = existsSync(join(REPO_ROOT, '.venv', 'bin', 'python')) ? join(REPO_ROOT, '.venv', 'bin', 'python') : 'python3';
+
+test('boardgen\'s flashmap.json loads like the board file', () => {
+	for (const name of ['el71', 's75']) {
+		const out = tmpDir();
+		const r = spawnSync(PYTHON, [join(REPO_ROOT, 'tools', 'boardgen', 'boardgen.py'), '--board', name, '--out', out], { encoding: 'utf8' });
+		assert.equal(r.status, 0, r.stderr);
+		const file = join(out, 'flashmap.json');
+		assert.deepEqual(loadFlashmap(file), { ...loadBoard(name), file });
+	}
+});
+
+test('a broken flashmap.json is refused', () => {
+	const dir = tmpDir();
+	const write = (name: string, text: string) => { writeFileSync(join(dir, name), text); return join(dir, name); };
+	assert.throws(() => loadFlashmap(join(dir, 'missing.json')), /ENOENT/);
+	assert.throws(() => loadFlashmap(write('bad.json', '{')), /bad\.json: /);
+	assert.throws(() => loadFlashmap(write('list.json', '[]')), /not a flashmap\.json/);
+	assert.throws(() => loadFlashmap(write('v2.json', '{"format": 2, "board": "el71"}')), /flashmap format 2/);
+	assert.throws(() => loadFlashmap(write('noboard.json', '{"format": 1}')), /"board" must be a board name/);
+	assert.throws(() => loadFlashmap(write('noflash.json', '{"format": 1, "board": "x"}')), /\[flash\] is missing/);
 });

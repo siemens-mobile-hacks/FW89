@@ -1,8 +1,12 @@
 # SPDX-License-Identifier: MIT
 #
-# FW89 board overlay for the S75. Format: tools/fw89img/README.md, "Board files".
+# FW89 board overlay for the S75. Format: tools/boardgen/README.md (all keys) and
+# tools/fw89img/README.md, "Board files" (the keys fw89img reads).
 # The flash map is FW89's own (doc/decisions.md D8, doc/architecture.md section 4); only the kept
 # regions come from the stock layout (doc/research/flash-and-boot.md).
+
+bsp = "siemens-s75"
+# hardware_id: set by T1.3
 
 [flash]
 base = 0xA0000000
@@ -68,8 +72,39 @@ size = 0x20000
 name = "BC75"              # at file offset 0x870
 version = 0x0202           # at file offset 0x200, followed by "LS"
 
-# The DSP startup stream (doc/decisions.md D12). Its address and hashes are pending spike S0.2;
-# with an empty list fw89img leaves the stock region erased and warns.
+# The DSP startup stream for mask ROM 0801 (doc/decisions.md D12, D22; doc/hw/dsp-boot.md),
+# copied into the stock region.
 [dsp]
 mask = 0x0801
-stream_sha256 = []
+personality = "s75-0801"   # the command sequence in doc/hw/dsp-audio-s75.md
+stream = 0xA0CBF584
+stream_sha256 = [
+	"c7e5cd6a4ca0e5fb52810a3c783b8c28d1898150ee5a866522dfe5ac3a49977b", # S75v40
+]
+
+[panel]
+driver = "ssd1286"         # the bsp's LCD0
+backlight = "pmic"
+width = 132                # the bsp's LCD0 doesn't give the size
+height = 176
+
+[adc]
+battery = "M_1"            # 330k/220k divider (doc/research/hardware.md)
+
+# Key roles (architecture section 6, "Input"; D20): role = the bsp's key name.
+[keys]
+soft_left = "SOFT_LEFT"
+soft_right = "SOFT_RIGHT"
+center = "NAV_CENTER"
+up = "NAV_UP"
+down = "NAV_DOWN"
+left = "NAV_LEFT"
+right = "NAV_RIGHT"
+end = "END_CALL"
+send = "SEND"
+app_switcher = "BROWSER"   # D20
+music = "MUSIC"
+play_pause = "PLAY_PAUSE"
+volume_up = "VOLUME_UP"
+volume_down = "VOLUME_DOWN"
+camera = "CAMERA"

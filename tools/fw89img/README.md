@@ -11,7 +11,11 @@ tools/fw89img/fw89img build-flash --board B --base FULLFLASH --image IMG [--out 
 tools/fw89img/fw89img verify --board B --base FULLFLASH --flash FLASH
 ```
 
-Every command takes `--boards DIR` (default: the repository's `boards/`). Errors print
+Every command takes `--boards DIR` (default: the repository's `boards/`). In place of `--board`
+and `--boards`, every command also takes `--flashmap FILE`: the `flashmap.json` boardgen writes to
+`build/<board>/gen/` (T1.2, [../boardgen/README.md](../boardgen/README.md)). It holds the same
+keys as the board file, already merged and checked by boardgen, and fw89img checks it again. With
+both `--flashmap` and `--board`, the board names must match. Errors print
 `fw89img: error: …` and exit 1; usage errors exit 2; warnings go to stderr as
 `fw89img: warning: …`.
 
@@ -75,8 +79,10 @@ per region.
 
 ## Board files
 
-`boards/<board>.toml`. T1.2 (boardgen) adds more keys and writes `flashmap.json`; fw89img
-ignores keys it doesn't know. Integers may be written in hex (`0xA0000000`).
+`boards/<board>.toml`. boardgen (T1.2) reads more keys from the same file (all of them are in
+[../boardgen/README.md](../boardgen/README.md)); fw89img ignores keys it doesn't know. Integers
+may be written in hex (`0xA0000000`). `flashmap.json` has the same keys, with decimal integers,
+plus `"format": 1` and `"board"`, the board name.
 
 ```toml
 hardware_id = 407              # optional: expected hardware ID, written into the header (0 = unset)
@@ -181,15 +187,18 @@ pnpm test                                       # all files
 node --import tsx --test test/flash.test.ts     # one file
 ```
 
+- `board` also loads boardgen's `flashmap.json` for both boards and checks it gives the same
+  board as the TOML (it runs `tools/boardgen/boardgen.py`).
 - `board`, `header`, `stock`, `flash`: unit tests for each step on synthetic data (a 2 MiB test
   board, a generated DSP stream and ELF; nothing from a real phone).
 - `cli`: the command line end to end on synthetic files: the write guard (no `--out` writes
   nothing, `--out` equal to the base, a symlink or a hard link is refused), the negative cases
   (wrong board, wrong stream hash, oversized image, a kept-region byte changed, an image for
-  another board), the ESN sidecar.
+  another board), the ESN sidecar, and `--flashmap` giving the same image and flash as `--board`.
 - `real`: `inspect` against the layouts in doc/research/flash-and-boot.md and a `build-flash`
   and `verify` round trip with a dummy image, on copies of `FW89_FULLFLASH_EL71` and
-  `FW89_FULLFLASH_S75`; skipped when they are unset. The originals' SHA-256 is checked before
-  and after.
+  `FW89_FULLFLASH_S75`; skipped when they are unset. The stock region must hold each phone's
+  mask 0801 DSP stream (doc/hw/dsp-boot.md) with its accepted hash. The originals' SHA-256 is
+  checked before and after.
 
 Temporary files go to `build/host-tests/fw89img/`.

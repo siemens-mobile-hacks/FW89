@@ -1,0 +1,450 @@
+# SPDX-License-Identifier: MIT
+"""Checks a FW89 board overlay (boards/<board>.toml) against the schema in tools/boardgen/README.md
+and merges it with its bsp board into one Board."""
+
+import re
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import bsp
+from bsp import BoardError
+
+# Flash map rules, the same as fw89img's loader (tools/fw89img/src/board.ts).
+KINDS = ('kept', 'fw', 'stock', 'crashlog', 'data', 'spare')
+KEPT_NAMES = ('BCORE', 'EELITE', 'EEFULL')
+SINGLE_KINDS = ('fw', 'stock', 'crashlog', 'data')
+FW_SLOT_OFFSET = 0x80000
+MAX_REGIONS = 10
+# Region ids of the image header's flash map (tools/fw89img/README.md): kept regions by name,
+# FW89's regions by kind.
+REGION_IDS = {
+    'BCORE': 0x01, 'EELITE': 0x02, 'EEFULL': 0x03,
+    'fw': 0x10, 'stock': 0x11, 'crashlog': 0x12, 'data': 0x13, 'spare': 0x14,
+}
+
+# Key codes: the bsp's key names, numbered from 1 in this order on every board. Codes are part of
+# the SDK, so new names are only ever appended.
+KEY_NAMES = (
+    'NAV_UP', 'NAV_DOWN', 'NAV_LEFT', 'NAV_RIGHT', 'NAV_CENTER',
+    'SOFT_LEFT', 'SOFT_RIGHT', 'SEND', 'END_CALL', 'CLEAR',
+    'MUSIC', 'PLAY_PAUSE', 'PTT', 'CAMERA', 'BROWSER', 'VOLUME_UP', 'VOLUME_DOWN',
+    'NUM0', 'NUM1', 'NUM2', 'NUM3', 'NUM4', 'NUM5', 'NUM6', 'NUM7', 'NUM8', 'NUM9',
+    'STAR', 'HASH',
+)
+DIGIT_KEYS = ('NUM0', 'NUM1', 'NUM2', 'NUM3', 'NUM4', 'NUM5', 'NUM6', 'NUM7', 'NUM8', 'NUM9',
+              'STAR', 'HASH')
+# Key roles (architecture section 6, "Input"; D20): role -> required.
+ROLES = {
+    'soft_left': True, 'soft_right': True, 'center': True,
+    'up': True, 'down': True, 'left': True, 'right': True,
+    'end': True, 'app_switcher': True,
+    'music': True, 'play_pause': True, 'volume_up': True, 'volume_down': True,
+    'send': False, 'camera': False,
+}
+# Panel drivers FW89 has (or will have), with their ids in the generated tables.
+PANELS = {'jbt6k71': 1, 'ssd1286': 2}
+BACKLIGHTS = ('pmic',)
+ADC_TYPES = {'resistor': 1, 'resistor_divider': 2, 'voltage': 3}
+# The END key reaches the CPU through this PMIC output (architecture section 6, "Input").
+PMIC_END_PORT = 'PMIC:ON_OFF'
+PMIC_END_OUT = 'ON_OFF_OUT'
+KP_GND = 'GND'
+
+TOP_KEYS = {'bsp', 'hardware_id', 'flash', 'bootcore', 'dsp', 'panel', 'adc', 'keys', 'slider'}
+
+
+@dataclass
+class Region:
+    name: str
+    kind: str
+    start: int
+    size: int
+
+    @property
+    def id(self):
+        return REGION_IDS[self.name if self.kind == 'kept' else self.kind]
+
+
+@dataclass
+class Board:
+    name: str
+    overlay: Path
+    bsp_name: str
+    bsp_files: list
+    cpu: str
+    hardware_id: int
+    ram_size: int
+    flash: dict
+    regions: list
+    bootcore: dict
+    dsp: dict
+    panel: dict
+    pmic: dict
+    has_card: bool
+    gpios: dict                     # board name -> CPU pin, sorted by pin
+    kp_out: dict                    # matrix out line -> CPU pin
+    kp_in: dict                     # matrix in line -> CPU pin, or KP_GND
+    keys: list                      # (key name, out line, in line), sorted by key code
+    end: dict
+    roles: dict                     # role -> key name or None
+    adc: list                       # (channel, type, r1, r2, nominal), sorted by channel
+    adc_battery: int
+    slider: list = field(default_factory=list)  # (board name, CPU pin)
+
+
+def _hex(value):
+    return f'{value:08X}'
+
+
+class _Checker:
+    def __init__(self, where):
+        self.where = where
+
+    def fail(self, message):
+        raise BoardError(f'{self.where}: {message}')
+
+    def table(self, doc, key, ctx, required=True):
+        value = doc.get(key)
+        if value is None and not required:
+            return None
+        if not isinstance(value, dict):
+            self.fail(f'[{ctx}{key}] is missing' if value is None else f'"{ctx}{key}" must be a table')
+        return value
+
+    def only(self, table, allowed, ctx):
+        for key in table:
+            if key not in allowed:
+                self.fail(f'unknown key "{ctx}{key}" (allowed: {", ".join(sorted(allowed))})')
+
+    def int(self, table, key, ctx, lo=0, hi=0xFFFFFFFF, required=True):
+        value = table.get(key)
+        if value is None and not required:
+            return None
+        if not isinstance(value, int) or isinstance(value, bool):
+            self.fail(f'"{ctx}{key}" must be an integer')
+        if not lo <= value <= hi:
+            self.fail(f'"{ctx}{key}" = {value:#x} is out of range')
+        return value
+
+    def str(self, table, key, ctx, pattern=None, required=True):
+        value = table.get(key)
+        if value is None and not required:
+            return None
+        if not isinstance(value, str):
+            self.fail(f'"{ctx}{key}" must be a string')
+        if pattern and not re.fullmatch(pattern, value):
+            self.fail(f'"{ctx}{key}" = "{value}" is not a valid name')
+        return value
+
+
+def _check_flash(c, doc, chips):
+    flash_table = c.table(doc, 'flash', '')
+    c.only(flash_table, {'base', 'size', 'block', 'map_version', 'region'}, 'flash.')
+    flash = {
+        'base': c.int(flash_table, 'base', 'flash.'),
+        'size': c.int(flash_table, 'size', 'flash.', 1),
+        'block': c.int(flash_table, 'block', 'flash.', 0x1000),
+        'map_version': c.int(flash_table, 'map_version', 'flash.', 1, 0xFFFF),
+    }
+    if flash['block'] & (flash['block'] - 1):
+        c.fail(f'the erase block {flash["block"]:#x} isn\'t a power of two')
+
+    chip_size = sum(size for size, _ in chips)
+    if flash['size'] != chip_size:
+        c.fail(f'[flash] size {flash["size"]:#x} isn\'t the size of the bsp\'s flash chips '
+               f'({chip_size:#x})')
+    erase_block = max(block for _, regions in chips for _, block in regions)
+    if flash['block'] != erase_block:
+        c.fail(f'[flash] block {flash["block"]:#x} isn\'t the flash chips\' erase block '
+               f'({erase_block:#x})')
+
+    entries = flash_table.get('region')
+    if not isinstance(entries, list) or not entries:
+        c.fail('the flash map has no [[flash.region]]')
+    regions = []
+    for i, entry in enumerate(entries, 1):
+        ctx = f'flash.region #{i} '
+        if not isinstance(entry, dict):
+            c.fail(f'{ctx}must be a table')
+        c.only(entry, {'name', 'kind', 'start', 'size'}, ctx)
+        kind = c.str(entry, 'kind', ctx)
+        if kind not in KINDS:
+            c.fail(f'{ctx.strip()}: unknown kind "{kind}" (kinds: {", ".join(KINDS)})')
+        regions.append(Region(c.str(entry, 'name', ctx), kind, c.int(entry, 'start', ctx),
+                              c.int(entry, 'size', ctx, 1)))
+
+    names = set()
+    for r in regions:
+        if not re.fullmatch(r'[A-Za-z0-9_]{1,16}', r.name):
+            c.fail(f'bad region name "{r.name}"')
+        if r.name in names:
+            c.fail(f'region "{r.name}" is listed twice')
+        names.add(r.name)
+        if r.kind == 'kept' and r.name not in KEPT_NAMES:
+            c.fail(f'"{r.name}" can\'t be kept: only {", ".join(KEPT_NAMES)} are')
+        if (r.start - flash['base']) % flash['block'] or r.size % flash['block']:
+            c.fail(f'region "{r.name}" isn\'t aligned to the {flash["block"]:#x} erase block')
+    for name in KEPT_NAMES:
+        if not any(r.name == name and r.kind == 'kept' for r in regions):
+            c.fail(f'kept region {name} is missing')
+    for kind in SINGLE_KINDS:
+        count = sum(r.kind == kind for r in regions)
+        if count != 1:
+            c.fail(f'the map needs exactly one "{kind}" region, not {count}')
+    if len(regions) > MAX_REGIONS:
+        c.fail(f'{len(regions)} regions; the image header has room for {MAX_REGIONS}')
+
+    regions.sort(key=lambda r: r.start)
+    at = flash['base']
+    for r in regions:
+        if r.start > at:
+            c.fail(f'gap in the flash map at {_hex(at)}-{_hex(r.start - 1)}')
+        if r.start < at:
+            c.fail(f'region "{r.name}" at {_hex(r.start)} overlaps the one before it')
+        at = r.start + r.size
+    if at != flash['base'] + flash['size']:
+        c.fail(f'the flash map ends at {_hex(at)}, the flash at {_hex(flash["base"] + flash["size"])}')
+    fw = next(r for r in regions if r.kind == 'fw')
+    if fw.start != flash['base'] + FW_SLOT_OFFSET:
+        c.fail(f'the fw region must start at {_hex(flash["base"] + FW_SLOT_OFFSET)}, '
+               'where the bootcore starts the firmware')
+    return flash, regions
+
+
+def _flash_chips(c, peripherals, data_dir):
+    chips = sorted((p for p in peripherals.values() if p.get('type') == 'cfi-flash'),
+                   key=lambda p: p.get('ebu', {}).get('cs', 0))
+    if not chips:
+        c.fail('the bsp board has no cfi-flash chip')
+    return [bsp.cfi_geometry(data_dir, chip['flash']['vid'], chip['flash']['pid']) for chip in chips]
+
+
+def _gpio_names(c, cfg, cpu_pins):
+    """Board names of CPU pins (the bsp's [gpio.aliases]), as the bsp's generator resolves them."""
+    by_name = {}
+    for pin_name, board_name in cfg.get('gpio', {}).get('aliases', {}).items():
+        if pin_name not in cpu_pins or board_name == pin_name:
+            continue
+        if board_name in by_name:
+            c.fail(f'the bsp names two pins {board_name}: {by_name[board_name][0]} and {pin_name}')
+        by_name[board_name] = (pin_name, cpu_pins[pin_name])
+    return {name: pin for name, (_, pin) in sorted(by_name.items(), key=lambda kv: (kv[1][1], kv[0]))}
+
+
+def _keypad(c, peripherals, resolve):
+    matrix = peripherals.get('KEYPAD_MATRIX')
+    if not matrix or matrix.get('type') != 'key-matrix':
+        c.fail('the bsp board has no key-matrix KEYPAD_MATRIX')
+
+    def lines(table, prefix, gnd):
+        out = {}
+        for key, pin_name in table.items():
+            m = re.fullmatch(prefix + r'(\d+)', key)
+            if not m:
+                c.fail(f'bsp KEYPAD_MATRIX: bad line "{key}"')
+            out[int(m.group(1))] = KP_GND if gnd and pin_name == KP_GND else resolve(pin_name)
+        return dict(sorted(out.items()))
+
+    kp_out = lines(matrix.get('out', {}), 'out', False)
+    kp_in = lines(matrix.get('in', {}), 'in', True)
+    keys = []
+    for name, contacts in matrix.get('keys', {}).items():
+        if name not in KEY_NAMES:
+            c.fail(f'bsp key "{name}" has no FW89 key code (add it to KEY_NAMES in '
+                   'tools/boardgen/overlay.py)')
+        if contacts and not isinstance(contacts[0], list):
+            contacts = [contacts]
+        for contact in contacts:
+            if not (isinstance(contact, list) and len(contact) == 2
+                    and all(isinstance(x, int) for x in contact)):
+                c.fail(f'bsp key {name} must be [out, in]')
+            out, in_ = contact
+            if out not in kp_out or in_ not in kp_in:
+                c.fail(f'bsp key {name} = [{out}, {in_}] uses a matrix line the board doesn\'t have')
+            keys.append((name, out, in_))
+    keys.sort(key=lambda k: (KEY_NAMES.index(k[0]), k[1], k[2]))
+    for name in DIGIT_KEYS:
+        if not any(k[0] == name for k in keys):
+            c.fail(f'the key matrix has no {name} key')
+    return kp_out, kp_in, keys
+
+
+def _end_key(c, peripherals, resolve):
+    end = peripherals.get('END_KEY')
+    if not end or end.get('type') != 'key-switch':
+        c.fail('the bsp board has no key-switch END_KEY')
+    target = end.get('out', {}).get('out')
+    if target == PMIC_END_PORT:
+        pin_name = peripherals.get('PMIC', {}).get('out', {}).get(PMIC_END_OUT)
+        if pin_name is None:
+            c.fail(f'the bsp PMIC has no out.{PMIC_END_OUT} for the END key')
+    else:
+        pin_name = target
+    return {'key': end['key'], 'pin_name': pin_name, 'gpio': resolve(pin_name),
+            'level': end.get('level', 0)}
+
+
+def _adc(c, cfg, overlay):
+    channels = []
+    for name, entry in cfg.get('analog', {}).items():
+        m = re.fullmatch(r'M_(\d+)', name)
+        if not m or entry.get('type') not in ADC_TYPES:
+            c.fail(f'bsp [analog] {name}: unknown channel or type')
+        kind = entry['type']
+        r1 = entry.get('r1', 0) if kind == 'resistor_divider' else 0
+        r2 = entry.get('r2', 0) if kind == 'resistor_divider' else 0
+        channels.append((int(m.group(1)), kind, r1, r2, entry.get('value', 0)))
+    channels.sort()
+
+    table = c.table(overlay, 'adc', '')
+    c.only(table, {'battery'}, 'adc.')
+    battery = c.str(table, 'battery', 'adc.', r'M_\d+')
+    channel = int(battery[2:])
+    match = [ch for ch in channels if ch[0] == channel]
+    if not match:
+        c.fail(f'adc.battery: the bsp board has no analog channel {battery}')
+    if match[0][1] != 'resistor_divider':
+        c.fail(f'adc.battery: {battery} is a {match[0][1]}, not a resistor_divider')
+    return channels, channel
+
+
+def _roles(c, overlay, key_names):
+    table = c.table(overlay, 'keys', '')
+    c.only(table, set(ROLES), 'keys.')
+    roles = {}
+    used = {}
+    for role, required in ROLES.items():
+        key = c.str(table, role, 'keys.', required=False)
+        if key is None:
+            if required:
+                c.fail(f'key role "keys.{role}" is missing')
+            roles[role] = None
+            continue
+        if key not in key_names:
+            c.fail(f'keys.{role} = "{key}": the board has no such key '
+                   f'(keys: {", ".join(sorted(key_names))})')
+        if key in used:
+            c.fail(f'keys.{role} and keys.{used[key]} are both "{key}"')
+        used[key] = role
+        roles[role] = key
+    return roles
+
+
+def load(name, boards_dir, data_dir):
+    """Reads boards_dir/<name>.toml and its bsp board from data_dir; returns the checked Board."""
+    if not re.fullmatch(r'[a-z0-9_]{1,8}', name):
+        raise BoardError(f'bad board name "{name}" (1-8 of a-z, 0-9, _)')
+    path = Path(boards_dir) / f'{name}.toml'
+    if not path.is_file():
+        raise BoardError(f'no board "{name}": {path} doesn\'t exist')
+    overlay = bsp.parse_toml(path)
+    c = _Checker(path)
+    c.only(overlay, TOP_KEYS, '')
+
+    bsp_name = c.str(overlay, 'bsp', '', r'[a-z0-9-]+')
+    try:
+        cfg, bsp_files = bsp.load_board(data_dir, bsp_name)
+    except BoardError as error:
+        c.fail(f'bsp = "{bsp_name}": {error}')
+    peripherals = cfg.get('peripheral', {})
+    cpu = cfg.get('board', {}).get('cpu', {}).get('type')
+    if not isinstance(cpu, str):
+        c.fail(f'bsp board {bsp_name} has no board.cpu.type')
+    cpu_pins = bsp.cpu_gpios(data_dir, cpu)
+    gpios = _gpio_names(c, cfg, cpu_pins)
+
+    def resolve(pin_name):
+        if pin_name in gpios:
+            return gpios[pin_name]
+        if pin_name in cpu_pins:
+            return cpu_pins[pin_name]
+        c.fail(f'"{pin_name}" is neither a {cpu} pin nor one of the bsp board\'s GPIO names')
+
+    flash, regions = _check_flash(c, overlay, _flash_chips(c, peripherals, data_dir))
+
+    boot_table = c.table(overlay, 'bootcore', '')
+    c.only(boot_table, {'name', 'version'}, 'bootcore.')
+    bootcore = {'name': c.str(boot_table, 'name', 'bootcore.', r'[A-Za-z0-9]{1,8}'),
+                'version': c.int(boot_table, 'version', 'bootcore.', 0, 0xFFFF)}
+
+    dsp_table = c.table(overlay, 'dsp', '')
+    c.only(dsp_table, {'mask', 'personality', 'stream', 'stream_sha256'}, 'dsp.')
+    dsp = {
+        'mask': c.int(dsp_table, 'mask', 'dsp.', 0, 0xFFFF),
+        'personality': c.str(dsp_table, 'personality', 'dsp.', r'[a-z0-9][a-z0-9-]{0,31}'),
+        'stream': c.int(dsp_table, 'stream', 'dsp.', flash['base'],
+                        flash['base'] + flash['size'] - 1, required=False),
+        'sha256': dsp_table.get('stream_sha256', []),
+    }
+    rom = cfg.get('dsp', {}).get('rom_version')
+    if dsp['mask'] != rom:
+        c.fail(f'dsp.mask {dsp["mask"]:#06x} isn\'t the bsp board\'s DSP rom_version '
+               f'{rom:#06x}' if isinstance(rom, int) else 'the bsp board has no dsp.rom_version')
+    if not isinstance(dsp['sha256'], list) or not all(
+            isinstance(h, str) and re.fullmatch(r'[0-9a-f]{64}', h) for h in dsp['sha256']):
+        c.fail('"dsp.stream_sha256" must be a list of lower-case SHA-256 hex strings')
+    if dsp['sha256'] and dsp['stream'] is None:
+        c.fail('accepted hashes are listed but "dsp.stream" (its address) is missing')
+
+    lcd = peripherals.get('LCD0')
+    if not lcd:
+        c.fail(f'bsp board {bsp_name} has no LCD0')
+    panel_table = c.table(overlay, 'panel', '')
+    c.only(panel_table, {'driver', 'backlight', 'width', 'height', 'rotation'}, 'panel.')
+    driver = c.str(panel_table, 'driver', 'panel.')
+    if driver not in PANELS:
+        c.fail(f'panel.driver "{driver}" is unknown (drivers: {", ".join(PANELS)})')
+    if driver != lcd.get('type'):
+        c.fail(f'panel.driver "{driver}" isn\'t the bsp board\'s LCD0 type "{lcd.get("type")}"')
+    backlight = c.str(panel_table, 'backlight', 'panel.')
+    if backlight not in BACKLIGHTS:
+        c.fail(f'panel.backlight "{backlight}" is unknown (drivers: {", ".join(BACKLIGHTS)})')
+    panel = {'driver': driver, 'id': PANELS[driver], 'backlight': backlight}
+    for key, hi in (('width', 1024), ('height', 1024), ('rotation', 270)):
+        mine = c.int(panel_table, key, 'panel.', 0, hi, required=False)
+        theirs = lcd.get(key)
+        if mine is not None and theirs is not None and mine != theirs:
+            c.fail(f'panel.{key} = {mine} but the bsp\'s LCD0 has {theirs}')
+        value = mine if mine is not None else theirs
+        if value is None:
+            if key != 'rotation':
+                c.fail(f'panel.{key} is needed: the bsp\'s LCD0 doesn\'t give it')
+            value = 0
+        panel[key] = value
+    if panel['rotation'] % 90:
+        c.fail(f'panel rotation {panel["rotation"]} isn\'t a multiple of 90')
+
+    pmic_cfg = peripherals.get('PMIC', {})
+    pmic = {'type': pmic_cfg.get('type'), 'addr': pmic_cfg.get('addr'),
+            'revision': pmic_cfg.get('revision')}
+    if not isinstance(pmic['type'], str) or not isinstance(pmic['addr'], int) \
+            or not isinstance(pmic['revision'], int):
+        c.fail(f'bsp board {bsp_name}: PMIC needs type, addr and revision')
+
+    ram_size = peripherals.get('SDRAM', {}).get('ram', {}).get('size')
+    if not isinstance(ram_size, int):
+        c.fail(f'bsp board {bsp_name} has no SDRAM ram.size')
+
+    kp_out, kp_in, keys = _keypad(c, peripherals, resolve)
+    end = _end_key(c, peripherals, resolve)
+    if end['key'] not in KEY_NAMES:
+        c.fail(f'bsp END_KEY "{end["key"]}" has no FW89 key code')
+    roles = _roles(c, overlay, {k[0] for k in keys} | {end['key']})
+    adc, battery = _adc(c, cfg, overlay)
+
+    slider = []
+    slider_table = c.table(overlay, 'slider', '', required=False)
+    if slider_table is not None:
+        c.only(slider_table, {'gpio'}, 'slider.')
+        names = slider_table.get('gpio')
+        if not isinstance(names, list) or not names or not all(isinstance(n, str) for n in names):
+            c.fail('"slider.gpio" must be a non-empty list of GPIO names')
+        slider = [(n, resolve(n)) for n in names]
+
+    hardware_id = c.int(overlay, 'hardware_id', '', 0, 0xFFFF, required=False)
+    return Board(
+        name=name, overlay=path, bsp_name=bsp_name, bsp_files=bsp_files, cpu=cpu,
+        hardware_id=hardware_id or 0, ram_size=ram_size, flash=flash, regions=regions,
+        bootcore=bootcore, dsp=dsp, panel=panel, pmic=pmic, has_card='SD_SLOT' in peripherals,
+        gpios=gpios, kp_out=kp_out, kp_in=kp_in, keys=keys, end=end, roles=roles,
+        adc=adc, adc_battery=battery, slider=slider)
