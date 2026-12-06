@@ -376,3 +376,19 @@ from `doc/ui/tokens.json` so that a rework stays cheap.
   it is not an emulator special case. The gap stays open for the owner to forward.
 
 `tools/fw89.py run --sdcard DIR|IMG` passes the card to the emulator.
+
+## D26. Display: direct platform API, backlight levels, debug commands (T3.2)
+
+*Coordinator, 2026-12-06, from T3.2's report and `doc/hw/display.md`:*
+- **LVGL draws through `platform/display.h`** (`display_flush_async()` with a completion
+  callback), not through a NuttX LCD device: one call per flushed area, no extra copy, and the
+  API stays OS-agnostic.
+- **`platform/` is built inside the NuttX build**, by the chip's `Make.defs` (copied there by
+  `tools/fw89.py`), like `hal/`.
+- **Backlight:** five levels, PMIC PWM1 = 8, 16, 28, 40, 64; the default is level 5 (0x40, the
+  stock value). Switching on also enables the boost converter (PMIC LED2 = `EXTBOOST_EN`) and
+  drives `LED_FL_OFF` (GPIO 43) low as a plain GPIO output; the stock firmware hands that pin to
+  the TPU instead, which FW89 doesn't use.
+- **Debug commands:** debug builds read `fw89 <command>` lines from the serial console after
+  `bus OK` (`services/init/src/debug_cmd.c`). Tasks add their test commands to this one loop.
+  Release builds have no console commands.

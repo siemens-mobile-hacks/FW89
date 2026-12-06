@@ -256,6 +256,15 @@ exactly these names.
   - Debug images link the decoders through `-Wl,--undefined=dec_register_arm` (top-level
     `CMakeLists.txt`) until audiod calls them; T5.2 removes that.
   - audiod's decoding thread needs a 16 KB stack.
+- **T3.2** (`doc/hw/display.md`; D26):
+  - `platform/include/platform/display.h`: `display_init`, `display_info`, `display_flush_async`
+    (callback on completion) / `display_flush`, sleep, backlight levels 1–5. Buffers are
+    little-endian RGB565; the DIF swaps bytes.
+  - `platform/` sources are compiled by `os/nuttx/arch/pmb887x/Make.defs` (VPATH + `CHIP_CSRCS`);
+    add new `platform/` modules there.
+  - Debug commands: register a `fw89 <command>` in `services/init/src/debug_cmd.c`; screenshot
+    tests follow `test/emu/display_test.py` (goldens in `test/emu/<board>/goldens/`).
+  - No `hal/gpio` yet: the DIF, W2182 and light drivers write pins directly.
 - **Process lookups:** never use `pkill -f` or `pgrep -f` with a pattern that also appears in
   your own shell's command line: it matches that shell (and kills it, or a waiter never ends).
   Use saved PIDs or `pgrep -x <name>`.
