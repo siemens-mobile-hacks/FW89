@@ -459,6 +459,8 @@ int tags_read(const struct tags_io *io, const struct tags_options *opt, struct t
 		out->duration_ms = c.id3_tlen_ms;
 	if (!out->bitrate && out->duration_ms && c.audio_end > c.id3v2_end)
 		out->bitrate = (uint32_t)((c.audio_end - c.id3v2_end) * 8000 / out->duration_ms);
+	out->audio_start = c.id3v2_end;
+	out->audio_end = c.audio_end > c.id3v2_end ? c.audio_end : c.id3v2_end;
 
 	if (c.rd.io_error)
 		return TAGS_ERR_IO;

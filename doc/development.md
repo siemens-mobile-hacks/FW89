@@ -171,6 +171,26 @@ $T cover tmp/covers/quad.png            # decode one image as the scanner would
 `FW89_MEDIA_TRACKS=5000 ctest --test-dir build/host -R media.mediad.library` runs the library
 test on a bigger card.
 
+### Audio decoder fixtures and the ARM bench
+
+`test/host/audio/` (ctest `audio.decoders`) tests audiod's decoders against FFmpeg; the details
+and thresholds are in [audiod-decoders.md](audiod-decoders.md). Its fixtures come from
+`test/fixtures/audio/gen.sh OUTDIR`, which encodes synthetic signals with host tools that
+`scripts/setup-toolchain.sh` installs: FFmpeg, LAME, flac, vorbis-tools, and the opencore-amr and
+vo-amrwbenc libraries (for `build/host/audio/amrtool`). HE-AAC fixtures need `AACENC_HE` (fdk-aac's
+`aac-enc`, built by hand: see audiod-decoders.md); without it those tests skip.
+
+When `arm-none-eabi-gcc` and `qemu-arm` are installed, the host project also builds
+`test/arm/audio` for the ARM926 (`build/host/audio-arm/`) and runs the same accuracy checks under
+qemu-arm. `.venv/bin/python test/arm/audio/bench.py` measures code size, heap, stack and
+instruction counts at -O2 and -Os.
+
+```sh
+build/host/audio/pcmdec -o out.raw -s 1500 -p 44100 FILE   # JSON info; s16 PCM to out.raw
+qemu-arm build/host/audio-arm/pcmdec.elf FILE              # the same on the ARM build
+build/host/audio/decfuzz FILE 300 SEED                    # damaged copies, under ASan/UBSan
+```
+
 ## Emulator driver
 
 `tools/emu/emu.py` runs pmb887x-emu headless in the background, one named instance at a time per
@@ -486,8 +506,15 @@ the default would link newlib's libm, whose header the userland can't see.
 - **Third-party code:** `third_party/<name>/` with its own target (see `services/mediad` for
   lodepng and tjpgd); for ARM code, add the target to `FW89_ARM_CODE`.
 - **T5.1's decoders:** when `third_party/codecs/CMakeLists.txt` exists it is added before the
-  layers and all its targets are compiled as ARM; `services/audiod/` is picked up by the
-  services glob and links the codec targets by name.
+  layers and all its targets are compiled as ARM, at `-O2 -fwrapv` in release and debug
+  (`FW89_CODEC_FLAGS`). pvmp3 and PV aacdec are C++, so CMake enables C++ for them
+  (`arm-none-eabi-g++`, `-std=gnu++17 -fno-exceptions -fno-rtti -fno-threadsafe-statics`, the
+  same `-nostdinc` headers); they use no C++ runtime and the image still links as C.
+  `services/audiod/` is picked up by the services glob and links the codec targets by name
+  (`services/audiod/decoder/CMakeLists.txt` adds `third_party/codecs/` itself when nothing has,
+  as in the host tests). Until audiod calls them, only debug images link the decoders (through
+  `-Wl,--undefined=dec_register_arm`), so their link against NuttX is checked on every build;
+  they add about 470 KB to the image ([audiod-decoders.md](audiod-decoders.md#in-the-firmware-build)).
 
 ### Offline
 
