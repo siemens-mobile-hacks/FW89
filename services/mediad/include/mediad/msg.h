@@ -1,9 +1,8 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * mediad's bus messages. Each fits lib/bus's 64-byte message with room for its header
- * (MEDIAD_MSG_MAX). They carry ids only: names, paths and covers are read from the index and
- * the thumbnail pack (index.h, thumbs.h). The type numbers move into lib/bus's registry with
- * T4.1; until then mediad_handle() is called directly.
+ * mediad's bus messages: struct mediad_msg is the payload of a lib/bus message, and its type is
+ * the bus header's type. They carry ids only: names, paths and covers are read from the index
+ * and the thumbnail pack (index.h, thumbs.h).
  */
 #ifndef FW89_MEDIAD_MSG_H
 #define FW89_MEDIAD_MSG_H
@@ -11,7 +10,9 @@
 #include <assert.h>
 #include <stdint.h>
 
-#define MEDIAD_MSG_MAX  56
+#include "bus/bus.h"
+
+#define MEDIAD_MSG_MAX  BUS_PAYLOAD_MAX
 #define MEDIAD_PAGE_MAX 9
 #define MEDIAD_NAME_MAX 48
 
@@ -22,28 +23,12 @@ enum {
 	        33, /* parent: playlist id; entries not in the library are left out */
 };
 
-enum mediad_msg_type {
-	/* requests; the reply has the same type */
-	MEDIAD_REQ_STATUS = 1,   /* -> status */
-	MEDIAD_REQ_RESCAN,       /* start a scan now */
-	MEDIAD_REQ_COUNT,        /* query -> page (total only) */
-	MEDIAD_REQ_PAGE,         /* query -> page */
-	MEDIAD_REQ_QUEUE_SET,    /* query: the view becomes the queue; play from .offset */
-	MEDIAD_REQ_QUEUE_ADD,    /* item: add .id at the end, or after the current track if .flag */
-	MEDIAD_REQ_QUEUE_REMOVE, /* item: remove position .id */
-	MEDIAD_REQ_QUEUE_CLEAR,
-	MEDIAD_REQ_QUEUE_JUMP, /* item: play position .id */
-	MEDIAD_REQ_NEXT,
-	MEDIAD_REQ_PREV,
-	MEDIAD_REQ_SHUFFLE,    /* item: .flag on/off */
-	MEDIAD_REQ_REPEAT,     /* item: .flag = enum mediad_repeat */
-	MEDIAD_REQ_NOW,        /* -> now */
-	MEDIAD_REQ_QUEUE_SAVE, /* name -> the queue saved as <playlist_dir>/<name>.m3u8 */
-	MEDIAD_REQ_LAST,
-	/* events (published) */
-	MEDIAD_EVT_LIBRARY = 64, /* status: a new index generation */
-	MEDIAD_EVT_NOW,          /* now: the current track or the queue changed */
-};
+/*
+ * Message types are MEDIAD_REQ_* and MEDIAD_EVT_* in lib/bus's registry (bus/types.h). A
+ * request's reply has the request's type. Events are published on BUS_TOPIC_MEDIA:
+ * MEDIAD_EVT_LIBRARY (status: a new index generation) and MEDIAD_EVT_NOW (now: the current
+ * track or the queue changed).
+ */
 
 struct mediad_msg {
 	uint16_t type;
