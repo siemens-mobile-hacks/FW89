@@ -402,7 +402,7 @@ PMIC traces.
 **mediad:**
 - reads tags: ID3v1 and v2.2–2.4 (Latin-1, UTF-16 with and without BOM, UTF-8, plus a "legacy
   encoding" setting for cp1251), MP4 `ilst`, Vorbis comments, FLAC PICTURE;
-- extracts cover art (JPEG via LVGL's TJpgDec with scaled decode, PNG via lodepng) and keeps
+- extracts cover art (JPEG via TJpgDec with scaled decode, PNG via lodepng, both vendored for mediad since `services/` can't include LVGL; thumbnails are stored as RGB565) and keeps
   thumbnails in one pack file;
 - maintains the library index (one binary file), the play queue, repeat and shuffle, and
   background-playback state.
