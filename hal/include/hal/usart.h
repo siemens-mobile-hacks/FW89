@@ -1,0 +1,12 @@
+/* SPDX-License-Identifier: MIT */
+/* Polled USART0, the serial console on the accessory connector (AC_RX, AC_TX). */
+#pragma once
+
+#include <stdint.h>
+
+/* 8N1 at the given rate. Call again after FPI1 changes: the divider is derived from it. */
+void hal_usart0_init(uint32_t baud);
+void hal_usart0_putc(char c);
+void hal_usart0_puts(const char *s);
+/* Waits until the last character has left the shift register. */
+void hal_usart0_flush(void);

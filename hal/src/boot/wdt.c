@@ -1,0 +1,68 @@
+/* SPDX-License-Identifier: MIT */
+/*
+ * SCU watchdog switch-off and the PMIC window watchdog (doc/hw/watchdog.md).
+ * The SCU access sequence follows the bsp's lib/wdt.c (MIT, pmb887x-dev, Copyright (c)
+ * 2016-2026).
+ */
+#include <stdbool.h>
+#include <stdint.h>
+
+#include <board.h>
+#include <pmb887x.h>
+#include <hal/stm.h>
+#include <hal/wdt.h>
+
+#include "boot-internal.h"
+
+_Static_assert(HAL_PMIC_WDT_PERIOD_US >= HAL_PMIC_WDT_MIN_US, "toggles would come too soon");
+_Static_assert(HAL_PMIC_WDT_PERIOD_US < HAL_PMIC_WDT_MAX_US, "toggles would come too late");
+
+/*
+ * Password access (watchdog.md fact 4). con0_kept holds WDTREL, WDTPW and the current ENDINIT.
+ * Until the modify access follows, the counter runs from 0xFFFC: IRQ and FIQ must stay masked.
+ */
+static void scu_wdt_password(uint32_t con0_kept) {
+	SCU_WDTCON0 = con0_kept | SCU_WDTCON0_WDTHPW1 |
+	              (SCU_WDTCON1 & (SCU_WDTCON1_WDTIR | SCU_WDTCON1_WDTDR));
+}
+
+static void scu_wdt_modify(uint32_t rel_pw, bool endinit) {
+	SCU_WDTCON0 =
+	        rel_pw | SCU_WDTCON0_WDTHPW1 | SCU_WDTCON0_WDTLCK | (endinit ? SCU_WDTCON0_ENDINIT : 0);
+}
+
+/* Fact 6: the stock firmware's and the bsp's sequence; IRQ and FIQ are masked since head.S. */
+bool hal_scu_wdt_disable(void) {
+	uint32_t con0 = SCU_WDTCON0;
+	uint32_t rel_pw = con0 & (SCU_WDTCON0_WDTREL | SCU_WDTCON0_WDTPW);
+
+	scu_wdt_password(rel_pw | (con0 & SCU_WDTCON0_ENDINIT));
+	scu_wdt_modify(rel_pw, false);
+	SCU_WDTCON1 = SCU_WDTCON1_WDTDR;
+	scu_wdt_password(rel_pw);
+	scu_wdt_modify(rel_pw, true);
+	return (SCU_WDT_SR & SCU_WDT_SR_WDTDS) != 0;
+}
+
+/* Only hal_boot_early() and hal_pmic_wdt_poll() touch it; it lives in SRAM so it works early. */
+static uint32_t wadog_last_us HAL_SRAM_NOINIT;
+
+/* Software-controlled output with bit 11 set, as the stock firmware drives it (fact 14). */
+#define WADOG_PIN_OUT (GPIO_PS_MANUAL | GPIO_DIR_OUT | BIT(11))
+
+void hal_pmic_wdt_start(void) {
+	GPIO_CLC = (1 << MOD_CLC_RMC_SHIFT) | MOD_CLC_EDIS;
+	GPIO_PIN(FW89_GPIO_PM_WADOG) = WADOG_PIN_OUT | GPIO_DATA_LOW;
+	GPIO_PIN(FW89_GPIO_PM_WADOG) = WADOG_PIN_OUT | GPIO_DATA_HIGH;
+	wadog_last_us = hal_stm_us();
+}
+
+bool hal_pmic_wdt_poll(void) {
+	uint32_t now = hal_stm_us();
+
+	if (now - wadog_last_us < HAL_PMIC_WDT_PERIOD_US)
+		return false;
+	GPIO_PIN(FW89_GPIO_PM_WADOG) ^= GPIO_DATA;
+	wadog_last_us = now;
+	return true;
+}
