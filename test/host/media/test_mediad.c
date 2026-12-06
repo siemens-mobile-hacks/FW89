@@ -1,0 +1,704 @@
+/* SPDX-License-Identifier: MIT */
+/*
+ * mediad's core on the host without audio files: a synthetic 5,000-track index built, sorted,
+ * paged and looked up; the queue (shuffle, repeat, gapless preload, persistence, remapping);
+ * bus messages; playlist paths. Prints the memory figures for the T5.3 report.
+ * Usage: test_mediad WORKDIR
+ */
+#include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+#include "service.h"
+#include "tags/textconv.h"
+
+#define N_TRACKS 5000
+
+static int failures;
+
+#define CHECK(c)                                                                  \
+	do {                                                                          \
+		if (!(c)) {                                                               \
+			fprintf(stderr, "%s:%d: CHECK(%s) failed\n", __FILE__, __LINE__, #c); \
+			failures++;                                                           \
+		}                                                                         \
+	} while (0)
+
+static char work[200];
+
+static const char *wpath(const char *fmt, ...) {
+	static char buf[4][MDX_PATH_MAX];
+	static int k;
+	char rel[256];
+	va_list ap;
+
+	va_start(ap, fmt);
+	vsnprintf(rel, sizeof(rel), fmt, ap);
+	va_end(ap);
+	k = (k + 1) % 4;
+	snprintf(buf[k], sizeof(buf[k]), "%s/%s", work, rel);
+	return buf[k];
+}
+
+/* Synthetic library */
+
+static const char *const genres[] = {"Rock", "pop", "Jazz", "Électro", "Классика", "Folk", "metal",
+        "Ambient", "Hip-Hop", "Blues", "Soul", "Reggae"};
+
+static uint32_t rng = 0x89898989u;
+
+static uint32_t rnd(void) {
+	rng ^= rng << 13;
+	rng ^= rng >> 17;
+	rng ^= rng << 5;
+	return rng;
+}
+
+static void artist_name(char *buf, size_t cap, uint32_t a) {
+	switch (a % 5) {
+		case 0:
+			snprintf(buf, cap, "Artist %u", a);
+			break;
+		case 1:
+			snprintf(buf, cap, "artist %u b", a);
+			break;
+		case 2:
+			snprintf(buf, cap, "Émile %u", a);
+			break;
+		case 3:
+			snprintf(buf, cap, "Борис %u", a);
+			break;
+		default:
+			snprintf(buf, cap, "Ωmega %u", a);
+			break;
+	}
+}
+
+static int build(
+        const char *path, uint32_t n, uint32_t skip_mod, uint32_t generation, size_t *peak) {
+	struct mdxb *b;
+	size_t cur;
+	char folder[64], name[64], title[64], artist[64], album[64];
+	int r = 0;
+
+	rng = 0x89898989u;
+	mediad_mem_reset_peak();
+	b = mdxb_new(N_TRACKS);
+	if (!b)
+		return -1;
+	for (uint32_t i = 0; i < n && r == 0; i++) {
+		uint32_t al = i / 10, a = al / 2, x = rnd();
+		if (skip_mod && i % skip_mod == 0)
+			continue;
+		snprintf(folder, sizeof(folder), "/card/Music/A%03u/B%04u", a, al);
+		snprintf(name, sizeof(name), "%02u - x%u.mp3", i % 10 + 1, i);
+		if (i % 53 == 7)
+			title[0] = '\0';
+		else
+			snprintf(title, sizeof(title), "%s %u", i % 3 ? "Track" : "трек", x % 2000);
+		if (i % 37 == 5)
+			artist[0] = '\0';
+		else
+			artist_name(artist, sizeof(artist), a);
+		if (al % 101 == 3)
+			album[0] = '\0';
+		else
+			snprintf(album, sizeof(album), "Album %u", al % 300);
+		struct mdxb_entry e = {
+		        .folder = folder,
+		        .name = name,
+		        .title = title,
+		        .artist = artist,
+		        .album_artist = al % 17 == 0 ? "Various Artists" : "",
+		        .album = album,
+		        .genre = i % 13 == 0 ? "" : genres[al % 12],
+		        .size = 1000 + i,
+		        .mtime = 1700000000 + i,
+		        .duration_ms = 180000 + x % 60000,
+		        .cover = al % 4 ? 0x1000 + al : 0,
+		        .year = (uint16_t)(al % 7 ? 1960 + al % 60 : 0),
+		        .bitrate_kbps = 192,
+		        .track_no = (uint16_t)(i % 10 == 9 ? 0 : 10 - i % 10),
+		        .disc_no = (uint8_t)(i % 20 >= 10),
+		        .format = TAGS_FMT_MP3,
+		};
+		r = mdxb_add(b, &e);
+	}
+	if (r == 0) {
+		mdxb_add_playlist(b, "/card/Playlists", "Zebra.m3u8");
+		mdxb_add_playlist(b, "/card/Playlists", "alpha.m3u");
+		r = mdxb_write(b, path, generation);
+	}
+	mdxb_free(b);
+	mediad_mem_stats(&cur, peak);
+	return r;
+}
+
+/* Strings in index order: empty last, else tx_collate. */
+static int cmp_names(struct mdx *x, uint32_t p, uint32_t q) {
+	char a[300], b[300];
+
+	mdx_string(x, p, a, sizeof(a));
+	mdx_string(x, q, b, sizeof(b));
+	if (!a[0] || !b[0])
+		return a[0] ? -1 : b[0] ? 1 : 0;
+	return tx_collate(a, b);
+}
+
+static uint32_t *read_view(struct mdx *x, enum mdx_view v, uint32_t parent, uint32_t *n) {
+	*n = mdx_view_count(x, v, parent);
+	uint32_t *ids = malloc((*n + 1) * sizeof(uint32_t));
+	CHECK(mdx_view_page(x, v, parent, 0, *n, ids) == *n);
+	/* The same in pages of MEDIAD_PAGE_MAX. */
+	for (uint32_t off = 0; off < *n; off += MEDIAD_PAGE_MAX) {
+		uint32_t page[MEDIAD_PAGE_MAX];
+		uint32_t k = mdx_view_page(x, v, parent, off, MEDIAD_PAGE_MAX, page);
+		CHECK(k == (*n - off < MEDIAD_PAGE_MAX ? *n - off : MEDIAD_PAGE_MAX));
+		CHECK(memcmp(page, ids + off, k * sizeof(uint32_t)) == 0);
+	}
+	CHECK(mdx_view_page(x, v, parent, *n, 5, ids + *n) == 0);
+	return ids;
+}
+
+static uint32_t track_title(struct mdx *x, uint32_t id) {
+	struct mdx_track t;
+	mdx_track(x, id, &t);
+	return t.title;
+}
+
+static void test_index(void) {
+	struct mdx x;
+	struct stat st;
+	size_t peak;
+	uint32_t n, *v;
+	char path[MDX_PATH_MAX];
+
+	CHECK(build(wpath("big.idx"), N_TRACKS, 0, 7, &peak) == 0);
+	CHECK(stat(wpath("big.idx"), &st) == 0);
+	printf("index: %u tracks, file %lld bytes, builder peak %zu bytes\n", N_TRACKS,
+	        (long long)st.st_size, peak);
+	CHECK(mdx_open(&x, wpath("big.idx")) == MDX_OK);
+	CHECK(x.h.generation == 7);
+	CHECK(mdx_count(&x, MDX_T_TRACKS) == N_TRACKS);
+
+	/* Songs by title */
+	v = read_view(&x, MDX_V_SONGS, MDX_NONE, &n);
+	CHECK(n == N_TRACKS);
+	uint8_t *seen = calloc(N_TRACKS, 1);
+	for (uint32_t i = 0; i < n; i++) {
+		CHECK(v[i] < N_TRACKS && !seen[v[i]]);
+		if (v[i] < N_TRACKS)
+			seen[v[i]] = 1;
+		if (i)
+			CHECK(cmp_names(&x, track_title(&x, v[i - 1]), track_title(&x, v[i])) <= 0);
+	}
+	free(seen);
+	/* Untitled tracks are titled from the file name. */
+	struct mdx_track t;
+	CHECK(mdx_track(&x, 7, &t) == MDX_OK);
+	CHECK(t.flags & MDX_TF_TITLE_FROM_NAME);
+	CHECK(mdx_string(&x, t.title, path, sizeof(path)) > 0 && !strcmp(path, "08 - x7"));
+	free(v);
+
+	/* Artists: by name, unknown last; their albums contain each of their tracks' albums. */
+	v = read_view(&x, MDX_V_ARTISTS, MDX_NONE, &n);
+	uint32_t sum = 0;
+	for (uint32_t i = 0; i < n; i++) {
+		struct mdx_artist a, b;
+		CHECK(mdx_artist(&x, v[i], &a) == MDX_OK);
+		sum += a.tracks;
+		if (i) {
+			mdx_artist(&x, v[i - 1], &b);
+			CHECK(cmp_names(&x, b.name, a.name) < 0);
+		}
+	}
+	CHECK(sum == N_TRACKS);
+	{
+		struct mdx_artist a;
+		mdx_artist(&x, v[n - 1], &a);
+		CHECK(v[n - 1] == 0 && a.name == 0);
+	}
+	free(v);
+	for (uint32_t i = 0; i < N_TRACKS; i += 97) {
+		uint32_t k, *al;
+		mdx_track(&x, i, &t);
+		al = read_view(&x, MDX_V_ARTIST_ALBUMS, t.artist, &k);
+		bool found = false;
+		for (uint32_t j = 0; j < k; j++) {
+			found |= al[j] == t.album;
+			if (j) {
+				struct mdx_album p, q;
+				mdx_album(&x, al[j - 1], &p);
+				mdx_album(&x, al[j], &q);
+				CHECK(!q.year || (p.year && p.year <= q.year));
+			}
+		}
+		CHECK(found);
+		free(al);
+	}
+
+	/* Albums: each album's tracks by disc, then track number (0 last). */
+	v = read_view(&x, MDX_V_ALBUMS, MDX_NONE, &n);
+	sum = 0;
+	for (uint32_t i = 0; i < n; i++) {
+		struct mdx_album a;
+		uint32_t k, *tr;
+		CHECK(mdx_album(&x, v[i], &a) == MDX_OK);
+		tr = read_view(&x, MDX_V_ALBUM_TRACKS, v[i], &k);
+		CHECK(k == a.count);
+		sum += k;
+		for (uint32_t j = 0; j < k; j++) {
+			struct mdx_track p, q;
+			mdx_track(&x, tr[j], &q);
+			CHECK(q.album == v[i]);
+			if (j) {
+				mdx_track(&x, tr[j - 1], &p);
+				CHECK(p.disc_no < q.disc_no ||
+				        (p.disc_no == q.disc_no &&
+				                (!q.track_no || (p.track_no && p.track_no <= q.track_no))));
+			}
+		}
+		free(tr);
+		if (i) {
+			struct mdx_album p;
+			mdx_album(&x, v[i - 1], &p);
+			CHECK(cmp_names(&x, p.name, a.name) <= 0);
+		}
+	}
+	CHECK(sum == N_TRACKS);
+	/* "Album 5" exists for several album artists: one entry each. */
+	free(v);
+
+	/* Genres and folders cover every track once. */
+	v = read_view(&x, MDX_V_GENRES, MDX_NONE, &n);
+	CHECK(n == 13);
+	sum = 0;
+	for (uint32_t i = 0; i < n; i++) {
+		struct mdx_genre g;
+		mdx_genre(&x, v[i], &g);
+		sum += g.count;
+	}
+	CHECK(sum == N_TRACKS && v[n - 1] == 0);
+	free(v);
+	v = read_view(&x, MDX_V_FOLDERS, MDX_NONE, &n);
+	CHECK(n == N_TRACKS / 10);
+	sum = 0;
+	for (uint32_t i = 0; i < n; i++) {
+		struct mdx_folder f, g;
+		mdx_folder(&x, v[i], &f);
+		sum += f.count;
+		if (i) {
+			mdx_folder(&x, v[i - 1], &g);
+			CHECK(cmp_names(&x, g.path, f.path) < 0);
+		}
+	}
+	CHECK(sum == N_TRACKS);
+	free(v);
+	v = read_view(&x, MDX_V_PLAYLISTS, MDX_NONE, &n);
+	CHECK(n == 2);
+	{
+		struct mdx_playlist p;
+		mdx_playlist(&x, v[0], &p);
+		mdx_string(&x, p.name, path, sizeof(path));
+		CHECK(!strcmp(path, "alpha"));
+	}
+	free(v);
+
+	/* Every path is found by its hash. */
+	for (uint32_t i = 0; i < N_TRACKS; i++) {
+		uint32_t id = MDX_NONE;
+		CHECK(mdx_track_path(&x, i, path, sizeof(path)) > 0);
+		CHECK(mdx_find_path(&x, path, &id) == MDX_OK && id == i);
+	}
+	CHECK(mdx_find_path(&x, "/card/Music/none.mp3", &n) != MDX_OK);
+	CHECK(mdx_view_count(&x, MDX_V_ALBUM_TRACKS, 999999) == 0);
+	CHECK(mdx_track(&x, N_TRACKS, &t) != MDX_OK);
+	mdx_close(&x);
+}
+
+/* A corrupt or truncated index is refused, never read out of bounds. */
+static void test_index_damage(void) {
+	FILE *f = fopen(wpath("big.idx"), "rb");
+	struct stat st;
+	uint8_t *data;
+	struct mdx x;
+
+	CHECK(f && stat(wpath("big.idx"), &st) == 0);
+	data = malloc((size_t)st.st_size);
+	CHECK(fread(data, 1, (size_t)st.st_size, f) == (size_t)st.st_size);
+	fclose(f);
+	static const size_t cuts[] = {0, 8, 60, 200, 4096};
+	for (size_t i = 0; i < sizeof(cuts) / sizeof(cuts[0]); i++) {
+		FILE *g = fopen(wpath("cut.idx"), "wb");
+		fwrite(data, 1, cuts[i], g);
+		fclose(g);
+		CHECK(mdx_open(&x, wpath("cut.idx")) != MDX_OK);
+	}
+	rng = 1;
+	for (int k = 0; k < 200; k++) {
+		uint8_t *d = malloc((size_t)st.st_size);
+		memcpy(d, data, (size_t)st.st_size);
+		for (int j = 0; j < 4; j++)
+			d[rnd() % sizeof(struct mdx_header)] ^= (uint8_t)(1u << (rnd() % 8));
+		FILE *g = fopen(wpath("cut.idx"), "wb");
+		fwrite(d, 1, (size_t)st.st_size, g);
+		fclose(g);
+		free(d);
+		if (mdx_open(&x, wpath("cut.idx")) == MDX_OK) {
+			char p[MDX_PATH_MAX];
+			uint32_t ids[16], id;
+			for (uint32_t v = 0; v < MDX_V_COUNT; v++)
+				mdx_view_page(
+				        &x, (enum mdx_view)v, v >= MDX_V_ARTIST_ALBUMS ? 1 : MDX_NONE, 0, 16, ids);
+			for (uint32_t i = 0; i < 50; i++) {
+				mdx_track_path(&x, i * 97, p, sizeof(p));
+				mdx_find_path(&x, p, &id);
+			}
+			mdx_close(&x);
+		}
+	}
+	free(data);
+}
+
+/* Queue */
+
+struct player {
+	uint32_t played, preloaded, plays, stops, start_ms;
+	uint32_t events;
+};
+
+static void p_play(void *ctx, uint32_t track, const char *path, uint32_t start_ms) {
+	struct player *p = ctx;
+	(void)path;
+	p->played = track;
+	p->start_ms = start_ms;
+	p->plays++;
+}
+static void p_preload(void *ctx, uint32_t track, const char *path) {
+	struct player *p = ctx;
+	CHECK(track == MDX_NONE ? path[0] == '\0' : path[0] == '/');
+	p->preloaded = track;
+}
+static void p_stop(void *ctx) {
+	((struct player *)ctx)->stops++;
+}
+static void e_now(void *ctx, const struct mediad_now *now) {
+	(void)now;
+	((struct player *)ctx)->events++;
+}
+
+static const struct mediad_player_ops player_ops = {p_play, p_preload, p_stop};
+static const struct mediad_events event_ops = {NULL, e_now};
+
+static struct mediad *open_md(struct player *p) {
+	struct mediad_config cfg;
+
+	mediad_config_default(&cfg);
+	cfg.cache_dir = wpath("cache");
+	cfg.playlist_dir = wpath("lists");
+	cfg.seed = 1234;
+	cfg.queue_max = N_TRACKS + 100;
+	cfg.player = &player_ops;
+	cfg.player_ctx = p;
+	cfg.events = &event_ops;
+	cfg.events_ctx = p;
+	return mediad_create(&cfg);
+}
+
+static uint32_t at(struct mediad *md, uint32_t pos) {
+	uint32_t id = MDX_NONE;
+	mediad_view_page(md, MEDIAD_V_QUEUE, 0, pos, 1, &id);
+	return id;
+}
+
+static void test_queue(size_t *resident) {
+	struct player p = {0};
+	struct mediad *md;
+	struct mediad_now now;
+	uint32_t album, album_n, ids[16], cur;
+	size_t base, peak;
+
+	mkdir(wpath("cache"), 0755);
+	mkdir(wpath("lists"), 0755);
+	static const char *const stale[] = {
+	        "cache/queue.m3u8", "cache/queue.state", "cache/thumbs.pack", "lists/Saved.m3u8"};
+	for (size_t i = 0; i < sizeof(stale) / sizeof(stale[0]); i++)
+		unlink(wpath("%s", stale[i]));
+	CHECK(build(wpath("cache/library.idx"), N_TRACKS, 0, 1, &peak) == 0);
+	mediad_mem_stats(&base, &peak);
+	md = open_md(&p);
+	CHECK(md != NULL);
+	if (!md)
+		return;
+
+	/* An album from track 2 */
+	CHECK(mediad_view_page(md, MDX_V_ALBUMS, MDX_NONE, 10, 1, &album) == 1);
+	album_n = mediad_view_count(md, MDX_V_ALBUM_TRACKS, album);
+	CHECK(album_n >= 5);
+	mediad_view_page(md, MDX_V_ALBUM_TRACKS, album, 0, 16, ids);
+	CHECK(mediad_queue_set(md, MDX_V_ALBUM_TRACKS, album, 2) == MEDIAD_EOK);
+	CHECK(p.played == ids[2] && p.preloaded == ids[3]);
+	mediad_now(md, &now);
+	CHECK(now.track == ids[2] && now.pos == 2 && now.len == album_n && now.state == MEDIAD_PLAYING);
+
+	/* Gapless: the player ends the track and continues with the preloaded one by itself. */
+	uint32_t plays = p.plays;
+	mediad_player_event(md, MEDIAD_PE_ENDED, 0);
+	mediad_now(md, &now);
+	CHECK(now.track == ids[3] && p.plays == plays && p.preloaded == ids[4]);
+
+	/* prev within 3 s goes back, after 3 s restarts */
+	mediad_player_event(md, MEDIAD_PE_POSITION, 1000);
+	CHECK(mediad_prev(md) == MEDIAD_EOK && p.played == ids[2]);
+	mediad_player_event(md, MEDIAD_PE_POSITION, 5000);
+	CHECK(mediad_prev(md) == MEDIAD_EOK && p.played == ids[2] && p.start_ms == 0);
+
+	/* Repeat: at the end, off stops, all wraps, one repeats. */
+	CHECK(mediad_queue_jump(md, album_n - 1) == MEDIAD_EOK);
+	CHECK(mediad_upcoming(md) == MDX_NONE && p.preloaded == MDX_NONE);
+	CHECK(mediad_next(md) == MEDIAD_ERANGE);
+	mediad_set_repeat(md, MEDIAD_REPEAT_ALL);
+	CHECK(mediad_upcoming(md) == 0 && p.preloaded == ids[0]);
+	mediad_set_repeat(md, MEDIAD_REPEAT_ONE);
+	CHECK(mediad_upcoming(md) == album_n - 1 && p.preloaded == ids[album_n - 1]);
+	mediad_player_event(md, MEDIAD_PE_ENDED, 0);
+	mediad_now(md, &now);
+	CHECK(now.pos == album_n - 1 && now.state == MEDIAD_PLAYING);
+	/* "next" is a user action: it moves on even with repeat one, and wraps. */
+	mediad_set_repeat(md, MEDIAD_REPEAT_ALL);
+	CHECK(mediad_next(md) == MEDIAD_EOK && p.played == ids[0]);
+	mediad_set_repeat(md, MEDIAD_REPEAT_OFF);
+	CHECK(mediad_queue_jump(md, album_n - 1) == MEDIAD_EOK);
+	mediad_player_event(md, MEDIAD_PE_ENDED, 0);
+	mediad_now(md, &now);
+	CHECK(now.state == MEDIAD_STOPPED);
+
+	/* All songs, shuffled: a permutation that starts with the chosen song. */
+	uint32_t total = mediad_view_count(md, MDX_V_SONGS, MDX_NONE), first;
+	CHECK(total == N_TRACKS);
+	mediad_view_page(md, MDX_V_SONGS, MDX_NONE, 100, 1, &first);
+	CHECK(mediad_queue_set(md, MDX_V_SONGS, MDX_NONE, 100) == MEDIAD_EOK);
+	mediad_set_shuffle(md, true);
+	mediad_now(md, &now);
+	CHECK(now.pos == 0 && now.track == first && now.len == N_TRACKS && now.shuffle);
+	uint8_t *seen = calloc(N_TRACKS, 1);
+	uint32_t in_order = 0, *q = malloc((N_TRACKS + 16) * sizeof(uint32_t));
+	CHECK(mediad_view_page(md, MEDIAD_V_QUEUE, 0, 0, N_TRACKS, q) == N_TRACKS);
+	for (uint32_t i = 0; i < N_TRACKS; i++) {
+		CHECK(q[i] < N_TRACKS && !seen[q[i]]);
+		if (q[i] < N_TRACKS)
+			seen[q[i]] = 1;
+		if (i && q[i] == q[i - 1] + 1)
+			in_order++;
+	}
+	CHECK(in_order < 50);
+	free(seen);
+	CHECK(mediad_next(md) == MEDIAD_EOK && p.played == q[1] && p.preloaded == q[2]);
+	/* Shuffle off: sequential again from the current song. */
+	cur = q[1];
+	mediad_set_shuffle(md, false);
+	mediad_now(md, &now);
+	CHECK(now.track == cur && !now.shuffle);
+	CHECK(at(md, now.pos + 1) == p.preloaded);
+
+	/* Play next / add / remove */
+	CHECK(mediad_queue_add(md, 42, true) == MEDIAD_EOK);
+	CHECK(at(md, now.pos + 1) == 42 && p.preloaded == 42);
+	CHECK(mediad_queue_add(md, 43, false) == MEDIAD_EOK);
+	mediad_now(md, &now);
+	CHECK(now.len == N_TRACKS + 2);
+	CHECK(mediad_queue_add(md, N_TRACKS + 5, false) == MEDIAD_ERANGE);
+	CHECK(mediad_queue_remove(md, now.pos) == MEDIAD_EOK && p.played == 42);
+
+	/* A track that can't be played is skipped. */
+	mediad_now(md, &now);
+	uint32_t nxt = at(md, now.pos + 1);
+	mediad_player_event(md, MEDIAD_PE_FAILED, 0);
+	CHECK(p.played == nxt);
+
+	mediad_mem_stats(resident, &peak);
+	*resident -= base;
+	printf("mediad resident with a %u-track index and a %u-track queue: %zu bytes\n", N_TRACKS,
+	        now.len, *resident);
+
+	/* Bus messages */
+	struct mediad_msg req, rep;
+	CHECK(sizeof(struct mediad_msg) <= MEDIAD_MSG_MAX);
+	memset(&req, 0, sizeof(req));
+	req.type = MEDIAD_REQ_PAGE;
+	req.u.query.view = MDX_V_ARTISTS;
+	req.u.query.parent = MDX_NONE;
+	req.u.query.offset = 3;
+	req.u.query.n = 100;
+	mediad_handle(md, &req, &rep);
+	CHECK(rep.status == 0 && rep.u.page.n == MEDIAD_PAGE_MAX && rep.u.page.offset == 3);
+	CHECK(rep.u.page.total == mediad_view_count(md, MDX_V_ARTISTS, MDX_NONE));
+	mediad_view_page(md, MDX_V_ARTISTS, MDX_NONE, 3, MEDIAD_PAGE_MAX, ids);
+	CHECK(memcmp(ids, rep.u.page.ids, sizeof(rep.u.page.ids)) == 0);
+	req.u.query.offset = rep.u.page.total - 2;
+	mediad_handle(md, &req, &rep);
+	CHECK(rep.u.page.n == 2);
+	req.type = MEDIAD_REQ_NOW;
+	mediad_handle(md, &req, &rep);
+	mediad_now(md, &now);
+	CHECK(rep.status == 0 && rep.u.now.track == now.track && rep.u.now.len == now.len);
+	req.type = 999;
+	mediad_handle(md, &req, &rep);
+	CHECK(rep.status == MEDIAD_EINVAL);
+	req.type = MEDIAD_REQ_REPEAT;
+	req.u.item.flag = 7;
+	mediad_handle(md, &req, &rep);
+	CHECK(rep.status == MEDIAD_EINVAL);
+	req.type = MEDIAD_REQ_QUEUE_SAVE;
+	memset(req.u.name, 'x', sizeof(req.u.name));
+	mediad_handle(md, &req, &rep);
+	CHECK(rep.status == MEDIAD_EINVAL);
+	strcpy(req.u.name, "../evil");
+	mediad_handle(md, &req, &rep);
+	CHECK(rep.status == MEDIAD_EINVAL);
+	strcpy(req.u.name, "Saved");
+	mediad_handle(md, &req, &rep);
+	CHECK(rep.status == MEDIAD_EOK);
+	struct stat st;
+	CHECK(stat(wpath("lists/Saved.m3u8"), &st) == 0 && st.st_size > 0);
+
+	/* Persistence: shuffle on, a position, then a restart. */
+	mediad_set_shuffle(md, true);
+	mediad_set_repeat(md, MEDIAD_REPEAT_ALL);
+	CHECK(mediad_next(md) == MEDIAD_EOK);
+	mediad_player_event(md, MEDIAD_PE_POSITION, 61234);
+	mediad_now(md, &now);
+	CHECK(mediad_view_page(md, MEDIAD_V_QUEUE, 0, 0, N_TRACKS + 16, q) == now.len);
+	mediad_destroy(md);
+	md = open_md(&p);
+	struct mediad_now again;
+	mediad_now(md, &again);
+	CHECK(again.track == now.track && again.pos == now.pos && again.len == now.len);
+	CHECK(again.shuffle && again.repeat == MEDIAD_REPEAT_ALL && again.position_ms == 61234);
+	CHECK(again.state == MEDIAD_STOPPED);
+	uint32_t *q2 = malloc((N_TRACKS + 16) * sizeof(uint32_t));
+	CHECK(mediad_view_page(md, MEDIAD_V_QUEUE, 0, 0, N_TRACKS + 16, q2) == now.len);
+	CHECK(memcmp(q, q2, now.len * sizeof(uint32_t)) == 0);
+	CHECK(mediad_resume(md) == MEDIAD_EOK && p.played == now.track && p.start_ms == 61234);
+
+	/* A new index without every 3rd track: the queue keeps the rest, by path. */
+	struct mdx newer;
+	char pa[MDX_PATH_MAX], pb[MDX_PATH_MAX];
+	mdx_track_path(&md->idx, now.track, pa, sizeof(pa));
+	uint32_t kept = 0;
+	for (uint32_t i = 0; i < now.len; i++) {
+		mdx_track_path(&md->idx, q[i], pb, sizeof(pb));
+		kept += atoi(strrchr(pb, 'x') + 1) % 3 != 0;
+	}
+	CHECK(build(wpath("cache/library2.idx"), N_TRACKS, 3, 2, &peak) == 0);
+	CHECK(mdx_open(&newer, wpath("cache/library2.idx")) == MDX_OK);
+	md_queue_remap(md, &md->idx, &newer);
+	mdx_close(&md->idx);
+	md->idx = newer;
+	md->generation = 2;
+	mediad_now(md, &again);
+	CHECK(again.len == kept);
+	CHECK(again.track != MDX_NONE);
+	mdx_track_path(&md->idx, again.track, pb, sizeof(pb));
+	if (strstr(pa, "x") && atoi(strrchr(pa, 'x') + 1) % 3 != 0)
+		CHECK(!strcmp(pa, pb));
+	for (uint32_t i = 0; i < again.len; i++) {
+		uint32_t id = at(md, i);
+		CHECK(mdx_track_path(&md->idx, id, pb, sizeof(pb)) > 0);
+		CHECK(atoi(strrchr(pb, 'x') + 1) % 3 != 0);
+	}
+
+	CHECK(mediad_queue_clear(md) == MEDIAD_EOK);
+	mediad_now(md, &now);
+	CHECK(now.len == 0 && now.track == MDX_NONE && mediad_next(md) == MEDIAD_ERANGE);
+	free(q);
+	free(q2);
+	mediad_destroy(md);
+	CHECK(p.events > 0);
+}
+
+static int collect(void *ctx, const char *path) {
+	char *out = ctx;
+	strcat(out, path);
+	strcat(out, "|");
+	return 0;
+}
+
+static void test_paths(void) {
+	static const struct {
+		const char *in, *out;
+	} norm[] = {
+	        {"/a/b/../c", "/a/c"},
+	        {"/a//b/./c/", "/a/b/c"},
+	        {"/", "/"},
+	        {"/..", NULL},
+	        {"/a/../..", NULL},
+	        {"rel/x", NULL},
+	        {"/a/b/..", "/a"},
+	        {"/a/..", "/"},
+	};
+	char buf[1024];
+
+	for (size_t i = 0; i < sizeof(norm) / sizeof(norm[0]); i++) {
+		strcpy(buf, norm[i].in);
+		bool ok = md_path_normalize(buf);
+		CHECK(ok == (norm[i].out != NULL));
+		if (ok && norm[i].out)
+			CHECK(!strcmp(buf, norm[i].out));
+	}
+
+	FILE *f = fopen(wpath("lists/t.m3u"), "wb");
+	/* BOM-less cp1251 "Песня", a drive letter, a URL, a comment, an over-long line */
+	fputs("#EXTM3U\r\n\xcf\xe5\xf1\xed\xff.mp3\r\nC:\\Music\\a.mp3\r\nhttp://x/y.mp3\r\n", f);
+	fputs("# comment\r\n  ..\\up\\b.mp3  \r\n/abs/c.mp3\r\n", f);
+	for (int i = 0; i < 1100; i++)
+		fputc('z', f);
+	fputs("\nlast.flac", f);
+	fclose(f);
+	char out[4096] = "";
+	CHECK(md_playlist_read(wpath("lists/t.m3u"), TAGS_LEGACY_CP1251, collect, out) == 4);
+	snprintf(buf, sizeof(buf), "%s/lists/Песня.mp3|%s/up/b.mp3|/abs/c.mp3|%s/lists/last.flac|",
+	        work, work, work);
+	CHECK(!strcmp(out, buf));
+	if (strcmp(out, buf))
+		fprintf(stderr, "got  %s\nwant %s\n", out, buf);
+
+	f = fopen(wpath("lists/u.m3u8"), "wb");
+	fputs("\xef\xbb\xbf/a/\xc3\xa9.mp3\nb.mp3", f);
+	fclose(f);
+	out[0] = '\0';
+	CHECK(md_playlist_read(wpath("lists/u.m3u8"), TAGS_LEGACY_CP1251, collect, out) == 2);
+	snprintf(buf, sizeof(buf), "/a/é.mp3|%s/lists/b.mp3|", work);
+	CHECK(!strcmp(out, buf));
+	CHECK(md_playlist_read(wpath("lists/none.m3u"), 0, collect, out) < 0);
+}
+
+int main(int argc, char **argv) {
+	size_t resident = 0, cur, peak;
+
+	if (argc != 2) {
+		fprintf(stderr, "usage: test_mediad WORKDIR\n");
+		return 2;
+	}
+	char real[4096];
+	mkdir(argv[1], 0755);
+	if (!realpath(argv[1], real) || strlen(real) >= sizeof(work)) {
+		fprintf(stderr, "%s: no such directory, or its path is too long\n", argv[1]);
+		return 2;
+	}
+	strcpy(work, real);
+	test_index();
+	test_index_damage();
+	test_queue(&resident);
+	test_paths();
+	mediad_mem_stats(&cur, &peak);
+	CHECK(cur == 0);
+	CHECK(resident <= 512 * 1024);
+	printf("RESULT resident_bytes=%zu target=%u leaks=%zu\n", resident, 512 * 1024, cur);
+	if (failures)
+		fprintf(stderr, "%d check(s) failed\n", failures);
+	return failures ? 1 : 0;
+}

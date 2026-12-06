@@ -4,7 +4,9 @@
 
   gen.py tags OUTDIR             tagged files of every tag version, encoding and picture type,
                                  broken and hostile files, and OUTDIR/expected.json
-  gen.py library OUTDIR [-n N]   a synthetic card: N tagged tracks in artist/album folders,
+  gen.py covers OUTDIR           JPEG and PNG covers for the thumbnailer, OUTDIR/covers.json
+  gen.py library OUTDIR [-n N] [--card PATH]
+                                 a synthetic card: N tagged tracks in artist/album folders,
                                  covers, playlists, and OUTDIR/library.json
 
 Every container is written byte by byte here, so the expected values come from Python's own
@@ -439,8 +441,10 @@ def gen_tags(root):
 
     # Latin-1 frame holding cp1251, with and without the legacy setting; and UTF-8 in a
     # Latin-1 frame (detected)
-    t = id3v2(3, [text_frame(3, "TIT2", ru.encode("cp1251")), text_frame(3, "TPE1", "Ария".encode("cp1251"))])
-    o.add("id3v23-cp1251.mp3", t + audio, {"title": ru, "artist": "Ария"}, options={"legacy": "cp1251"})
+    t = id3v2(3, [text_frame(3, "TIT2", ru.encode("cp1251")),
+                  text_frame(3, "TPE1", "Ария".encode("cp1251"))])
+    o.add("id3v23-cp1251.mp3", t + audio, {"title": ru, "artist": "Ария"},
+          options={"legacy": "cp1251"})
     o.add("id3v23-cp1251-as-latin1.mp3", t + audio,
           {"title": ru.encode("cp1251").decode("latin-1")}, options={"legacy": "latin1"})
     t = id3v2(3, [text_frame(3, "TIT2", ja.encode("utf-8"))])
@@ -492,8 +496,10 @@ def gen_tags(root):
     apic_u = unsync(apic)
     apic_frame = frame(4, "APIC", syncsafe(len(apic)) + apic_u, flags=0x0003)
     ext4 = syncsafe(6) + b"\x01\x00"
-    t = id3v2(4, [text_frame(4, "TIT2", "Multi 2.4", 3), text_frame(4, "TPE1", ["One", "Two", "Three"], 3),
-                  text_frame(4, "TCON", ["Jazz", "Funk"], 3), text_frame(4, "TDRC", "2004-05-06", 3),
+    t = id3v2(4, [text_frame(4, "TIT2", "Multi 2.4", 3),
+                  text_frame(4, "TPE1", ["One", "Two", "Three"], 3),
+                  text_frame(4, "TCON", ["Jazz", "Funk"], 3),
+                  text_frame(4, "TDRC", "2004-05-06", 3),
                   text_frame(4, "TRCK", "1", 3), apic_frame], flags=0x40, ext=ext4, footer=True)
     o.add("id3v24-multi.mp3", t + audio,
           {"title": "Multi 2.4", "artist": "One; Two; Three", "genre": "Jazz", "year": 2004,
@@ -571,8 +577,8 @@ def gen_tags(root):
                          ("ALBUM", el), ("ALBUMARTIST", "Various"), ("GENRE", "Classical"),
                          ("GENRE", "Baroque"), ("DATE", "1985-03-01"), ("TRACKNUMBER", "2"),
                          ("TRACKTOTAL", "11"), ("DISCNUMBER", "1/2"), ("COMMENT", "x" * 2000)])
-    blocks = [(0, streaminfo()), (4, vc), (6, flac_picture(3, "image/jpeg", cover, "front", 300, 300)),
-              (1, b"\0" * 100)]
+    blocks = [(0, streaminfo()), (4, vc),
+              (6, flac_picture(3, "image/jpeg", cover, "front", 300, 300)), (1, b"\0" * 100)]
     o.add("tagged.flac", flac_file(blocks),
           {"format": "FLAC", "title": "FLAC title", "artist": "First; Second", "album": el,
            "album_artist": "Various", "genre": "Classical", "year": 1985, "track": 2,
@@ -586,8 +592,9 @@ def gen_tags(root):
           {"format": "FLAC", "title": "Native title", "album": "ID3 album"})
     # METADATA_BLOCK_PICTURE in FLAC's Vorbis comment
     mbp = base64.b64encode(flac_picture(3, "image/png", cover_png)).decode()
-    o.add("mbp.flac", flac_file([(0, streaminfo()), (4, vorbis_comment([("METADATA_BLOCK_PICTURE", mbp)]))]),
-          {}, picture={"data": cover_png, "type": 3, "mime": "png", "source": "vorbis"})
+    vc = vorbis_comment([("METADATA_BLOCK_PICTURE", mbp)])
+    o.add("mbp.flac", flac_file([(0, streaminfo()), (4, vc)]), {},
+          picture={"data": cover_png, "type": 3, "mime": "png", "source": "vorbis"})
 
     # Ogg Vorbis, with the picture comment spread over several pages
     mbp = base64.b64encode(flac_picture(3, "image/jpeg", cover, "a description")).decode()
@@ -603,14 +610,16 @@ def gen_tags(root):
           {"title": "lower case names", "duration_ms": 3000})
 
     # WAV
-    info = [(b"INAM", "Ромашка".encode("cp1251")), (b"IART", b"WAV artist"), (b"IPRD", b"WAV album"),
-            (b"IGNR", b"Speech"), (b"ICRD", b"2011-07-01"), (b"ITRK", b"4")]
+    info = [(b"INAM", "Ромашка".encode("cp1251")), (b"IART", b"WAV artist"),
+            (b"IPRD", b"WAV album"), (b"IGNR", b"Speech"), (b"ICRD", b"2011-07-01"),
+            (b"ITRK", b"4")]
     o.add("info.wav", wav_file(info, seconds=2),
           {"format": "WAV", "title": "Ромашка", "artist": "WAV artist", "album": "WAV album",
            "genre": "Speech", "year": 2011, "track": 4, "duration_ms": 2000, "sample_rate": 8000,
            "channels": 1, "tag_types": ["riff_info"]}, options={"legacy": "cp1251"})
     o.add("info-utf8.wav", wav_file([(b"INAM", ja.encode())]), {"title": ja})
-    t = id3v2(3, [text_frame(3, "TIT2", "WAV ID3 title", 1), frame(3, "APIC", apic_body(3, "image/jpeg", 3, "", cover))])
+    t = id3v2(3, [text_frame(3, "TIT2", "WAV ID3 title", 1),
+                  frame(3, "APIC", apic_body(3, "image/jpeg", 3, "", cover))])
     o.add("id3chunk.wav", wav_file([(b"INAM", b"INFO title"), (b"IART", b"INFO artist")], id3=t),
           {"title": "WAV ID3 title", "artist": "INFO artist", "tag_types": ["id3v23", "riff_info"]},
           picture={"data": cover, "type": 3, "mime": "jpeg", "source": "id3-apic"})
@@ -623,45 +632,59 @@ def gen_tags(root):
 def gen_hostile(o, audio, cover):
     H = dict(hostile=True)
     rng = random.Random(89)
+    le = lambda n: struct.pack("<I", n)  # noqa: E731
+    be = lambda n: struct.pack(">I", n)  # noqa: E731
+    ftyp = atom("ftyp", b"M4A ")
+    v3 = b"ID3\x03\x00\x00"
     o.add("empty.mp3", b"", {"ret": -2}, **H)
     o.add("random.mp3", bytes(rng.getrandbits(8) for _ in range(20000)), {}, **H)
     o.add("zeros.mp3", b"\0" * 5000, {"ret": -2}, **H)
     # ID3v2 declares 200 MB in a 300-byte file
-    o.add("id3-truncated.mp3", b"ID3\x03\x00\x00" + syncsafe(200 << 20) + text_frame(3, "TIT2", "Cut") + b"\0" * 50,
+    o.add("id3-truncated.mp3", v3 + syncsafe(200 << 20) + text_frame(3, "TIT2", "Cut") + b"\0" * 50,
           {"title": "Cut", "damaged": True}, **H)
     # A frame that claims 256 MB
-    o.add("id3-huge-frame.mp3", id3v2(3, [frame(3, "TIT2", b"\0abc", size=0x0FFFFFFF)]) + audio, {}, **H)
+    o.add("id3-huge-frame.mp3", id3v2(3, [frame(3, "TIT2", b"\0abc", size=0x0FFFFFFF)]) + audio, {},
+          **H)
+    apic = apic_body(3, "image/jpeg", 3, "", cover[:100])
     o.add("id3-huge-apic.mp3", id3v2(3, [text_frame(3, "TIT2", "Huge APIC"),
-                                         frame(3, "APIC", apic_body(3, "image/jpeg", 3, "", cover[:100]), size=0x7FFFFFF0)]),
+                                         frame(3, "APIC", apic, size=0x7FFFFFF0)]),
           {"title": "Huge APIC"}, no_picture=True, **H)
     # Ten chained ID3v2 headers, each of size 0
-    o.add("id3-chain.mp3", (b"ID3\x03\x00\x00" + syncsafe(0)) * 10 + audio, {}, **H)
+    o.add("id3-chain.mp3", (v3 + syncsafe(0)) * 10 + audio, {}, **H)
     # Unsync tag ending in 0xFF, garbage frame IDs
-    o.add("id3-garbage-ids.mp3", id3v2(3, [b"\x01\x02\x03\x04" + b"\xff" * 30], unsync_tag=True, pad=0) + audio,
-          {"damaged": True}, **H)
+    t = id3v2(3, [b"\x01\x02\x03\x04" + b"\xff" * 30], unsync_tag=True, pad=0)
+    o.add("id3-garbage-ids.mp3", t + audio, {"damaged": True}, **H)
     # APIC with no terminator for the MIME type
-    o.add("id3-apic-noterm.mp3", id3v2(3, [frame(3, "APIC", b"\0image/jpeg-without-end")]) + audio, {}, no_picture=True, **H)
+    t = id3v2(3, [frame(3, "APIC", b"\0image/jpeg-without-end")])
+    o.add("id3-apic-noterm.mp3", t + audio, {}, no_picture=True, **H)
     # v2.4 frame size not syncsafe and too large
-    o.add("id3v24-badsize.mp3", b"ID3\x04\x00\x00" + syncsafe(30) + b"TIT2\xff\xff\xff\xff\0\0\x03abc" + b"\0" * 13 + audio, {}, **H)
+    t = b"ID3\x04\x00\x00" + syncsafe(30) + b"TIT2\xff\xff\xff\xff\0\0\x03abc" + b"\0" * 13
+    o.add("id3v24-badsize.mp3", t + audio, {}, **H)
     # MP4: atom size 4, size 1 with a huge 64-bit size, deep nesting, many tiny atoms
-    o.add("mp4-small-atom.m4a", atom("ftyp", b"M4A ") + struct.pack(">I", 4) + b"moov" + b"\0" * 64, {}, **H)
-    o.add("mp4-largesize.m4a", atom("ftyp", b"M4A ") + struct.pack(">I", 1) + b"moov" + struct.pack(">Q", 1 << 62) + b"\0" * 64, {"damaged": True}, **H)
+    o.add("mp4-small-atom.m4a", ftyp + be(4) + b"moov" + b"\0" * 64, {}, **H)
+    o.add("mp4-largesize.m4a", ftyp + be(1) + b"moov" + struct.pack(">Q", 1 << 62) + b"\0" * 64,
+          {"damaged": True}, **H)
     deep = b"\0" * 16
     for _ in range(200):
         deep = atom("moov", deep)
-    o.add("mp4-deep.m4a", atom("ftyp", b"M4A ") + deep, {"damaged": True}, **H)
-    o.add("mp4-many.m4a", atom("ftyp", b"M4A ") + atom("moov", atom("udta", atom("meta", bytes(4) + atom("ilst", atom("free", b"") * 6000)))), {"damaged": True}, **H)
-    o.add("mp4-size0.m4a", atom("ftyp", b"M4A ") + struct.pack(">I", 0) + b"moov" + struct.pack(">I", 0) + b"udta" + b"\0" * 32, {}, **H)
-    o.add("mp4-covr-huge.m4a", mp4_file([(b"covr", struct.pack(">I", 0x7FFFFFFF) + b"data" + b"\0\0\0\x0d\0\0\0\0" + cover[:64])]), {}, no_picture=True, **H)
+    o.add("mp4-deep.m4a", ftyp + deep, {"damaged": True}, **H)
+    ilst = atom("ilst", atom("free", b"") * 6000)
+    o.add("mp4-many.m4a", ftyp + atom("moov", atom("udta", atom("meta", bytes(4) + ilst))),
+          {"damaged": True}, **H)
+    o.add("mp4-size0.m4a", ftyp + be(0) + b"moov" + be(0) + b"udta" + b"\0" * 32, {}, **H)
+    covr = be(0x7FFFFFFF) + b"data" + b"\0\0\0\x0d\0\0\0\0" + cover[:64]
+    o.add("mp4-covr-huge.m4a", mp4_file([(b"covr", covr)]), {}, no_picture=True, **H)
     # FLAC: 300 empty blocks, never last; huge comment count and length; bad picture
     o.add("flac-blocks.flac", b"fLaC" + b"\x01\0\0\0" * 300, {"format": "FLAC"}, **H)
-    vc = struct.pack("<I", 4) + b"vend" + struct.pack("<I", 0xFFFFFFFF) + struct.pack("<I", 0xFFFFFFF0) + b"TITLE=x"
+    vc = le(4) + b"vend" + le(0xFFFFFFFF) + le(0xFFFFFFF0) + b"TITLE=x"
     o.add("flac-vc-huge.flac", flac_file([(0, streaminfo()), (4, vc)]), {"damaged": True}, **H)
-    o.add("flac-vc-vendor.flac", flac_file([(4, struct.pack("<I", 0x7FFFFFFF) + b"x")]), {"damaged": True}, **H)
+    o.add("flac-vc-vendor.flac", flac_file([(4, le(0x7FFFFFFF) + b"x")]), {"damaged": True}, **H)
     pic = struct.pack(">II", 3, 0xFFFFFF00) + b"image/jpeg"
-    o.add("flac-pic-bad.flac", flac_file([(0, streaminfo()), (6, pic)]), {"damaged": True}, no_picture=True, **H)
+    o.add("flac-pic-bad.flac", flac_file([(0, streaminfo()), (6, pic)]), {"damaged": True},
+          no_picture=True, **H)
     pic = flac_picture(3, "image/jpeg", cover)[:-len(cover)] + cover[:500]
-    o.add("flac-pic-short.flac", flac_file([(0, streaminfo()), (6, pic)]), {"damaged": True}, no_picture=True, **H)
+    o.add("flac-pic-short.flac", flac_file([(0, streaminfo()), (6, pic)]), {"damaged": True},
+          no_picture=True, **H)
     # Ogg: comment packet that never ends (all-255 lacing to the end of the file)
     first = ogg_page(7, 0, [30], vorbis_id(), 0, 0x02)
     body = b"\x03vorbis" + b"\xff" * (255 * 4 - 7)
@@ -681,9 +704,11 @@ def gen_hostile(o, audio, cover):
     w = wav_file([(b"INAM", b"wav")])
     w = w[:4] + struct.pack("<I", 0xFFFFFFFF) + w[8:]
     o.add("wav-riff-huge.wav", w, {"title": "wav"}, **H)
-    o.add("wav-list-huge.wav", b"RIFF" + struct.pack("<I", 100) + b"WAVE" + b"LIST" + struct.pack("<I", 0xFFFFFFF0) + b"INFOINAM" + struct.pack("<I", 0xFFFFFFF0) + b"abc",
-          {"damaged": True}, **H)
-    o.add("wav-chunks.wav", b"RIFF" + struct.pack("<I", 4 + 8 * 400) + b"WAVE" + (b"junk" + struct.pack("<I", 0)) * 400, {"format": "WAV"}, **H)
+    w = (b"RIFF" + le(100) + b"WAVE" + b"LIST" + le(0xFFFFFFF0) + b"INFOINAM" + le(0xFFFFFFF0)
+         + b"abc")
+    o.add("wav-list-huge.wav", w, {"damaged": True}, **H)
+    w = b"RIFF" + le(4 + 8 * 400) + b"WAVE" + (b"junk" + le(0)) * 400
+    o.add("wav-chunks.wav", w, {"format": "WAV"}, **H)
     # MP3 with a Xing frame count of 0xFFFFFFFF
     x, _, _ = mp3_frames(3, xing_frames=0xFFFFFFFF)
     o.add("xing-huge.mp3", x, {"format": "MP3"}, **H)
@@ -695,10 +720,53 @@ def gen_hostile(o, audio, cover):
 
 
 # ---------------------------------------------------------------------------------------------
+# Cover images for mediad's thumbnailer
+
+
+def gen_covers(root):
+    root = Path(root)
+    root.mkdir(parents=True, exist_ok=True)
+    quad = ((255, 0, 0), (0, 255, 0), (0, 0, 255), (255, 255, 0))
+    half = tuple(c + (128,) for c in quad)
+    entries = []
+
+    def add(name, data, expect, colors=quad, bg=None):
+        (root / name).write_bytes(data)
+        entries.append({"file": name, "expect": expect, "bg": bg,
+                        "quadrants": colors if expect == "ok" else None})
+
+    add("quad.jpg", jpeg(quad_image((300, 300))), "ok")
+    add("quad-small.jpg", jpeg(quad_image((24, 24))), "ok")
+    add("quad-2000.jpg", jpeg(quad_image((2000, 2000), quad), quality=70), "ok")
+    # A wide picture is centre-cropped: the outer quarters are cut off.
+    wide = Image.new("RGB", (400, 200), (40, 40, 40))
+    wide.paste(quad_image((200, 200)), (100, 0))
+    add("wide.jpg", jpeg(wide), "ok")
+    add("gray.jpg", jpeg(quad_image((96, 96), ((0,), (85,), (170,), (255,)), mode="L")), "ok",
+        ((0, 0, 0), (85, 85, 85), (170, 170, 170), (255, 255, 255)))
+    add("quad.png", png(quad_image((200, 200))), "ok")
+    add("palette.png", png(quad_image((64, 64)).convert("P")), "ok")
+    img = Image.new("RGBA", (64, 64))
+    px = img.load()
+    for y in range(64):
+        for x in range(64):
+            px[x, y] = half[(1 if x >= 32 else 0) + (2 if y >= 32 else 0)]
+    # Half-transparent over a white background.
+    add("alpha.png", png(img), "ok",
+        tuple(tuple((c * 128 + 255 * 127 + 127) // 255 for c in q) for q in quad), 0xFFFFFF)
+    add("progressive.jpg", jpeg(quad_image((64, 64)), progressive=True), "decode")
+    add("huge.png", png(Image.new("RGB", (1024, 1024), (9, 9, 9))), "too_big")
+    add("truncated.jpg", jpeg(quad_image((300, 300)))[:600], "decode")
+    add("truncated.png", png(quad_image((200, 200)))[:300], "decode")
+    add("garbage.jpg", b"\xff\xd8\xff" + bytes(range(256)) * 8, "decode")
+    (root / "covers.json").write_text(json.dumps(entries, indent=1) + "\n", encoding="utf-8")
+
+
+# ---------------------------------------------------------------------------------------------
 # A synthetic card for mediad
 
 
-def gen_library(root, n):
+def gen_library(root, n, card="/card"):
     root = Path(root)
     music = root / "card" / "Music"
     lists = root / "card" / "Playlists"
@@ -722,14 +790,16 @@ def gen_library(root, n):
         if a % 4 == 0:
             art = jpeg(quad_image((120, 120), (color,) * 4), quality=80)
         elif a % 4 == 1:
-            (folder / "folder.jpg").write_bytes(jpeg(quad_image((120, 120), (color,) * 4), quality=80))
+            folder_art = jpeg(quad_image((120, 120), (color,) * 4), quality=80)
+            (folder / "folder.jpg").write_bytes(folder_art)
         for t in range(per_album):
             i = a * per_album + t
             if i >= n:
                 break
             title = f"Song {i:04d}" if i % 11 else f"Песня {i:04d}"
             frames = [text_frame(3, "TIT2", title, 1), text_frame(3, "TPE1", artist, 1),
-                      text_frame(3, "TALB", album, 1), text_frame(3, "TRCK", f"{t + 1}/{per_album}"),
+                      text_frame(3, "TALB", album, 1),
+                      text_frame(3, "TRCK", f"{t + 1}/{per_album}"),
                       text_frame(3, "TYER", str(year)), text_frame(3, "TCON", genre)]
             if art:
                 frames.append(frame(3, "APIC", apic_body(3, "image/jpeg", 3, "", art)))
@@ -750,7 +820,7 @@ def gen_library(root, n):
     for k, t in enumerate(picks):
         rel = "../" + t["path"][len("/card/"):]
         lines.append(f"#EXTINF:1,{t['artist']} - {t['title']}")
-        lines.append(rel if k % 2 else t["path"])
+        lines.append(rel if k % 2 else card + t["path"][len("/card"):])
     lines.append("../Music/missing.mp3")
     lines.append("http://example.invalid/stream.mp3")
     (lists / "Mix.m3u8").write_text("\n".join(lines) + "\n", encoding="utf-8")
@@ -765,15 +835,20 @@ def gen_library(root, n):
 
 
 def main():
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("what", choices=["tags", "library"])
+    ap = argparse.ArgumentParser(description=__doc__,
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("what", choices=["tags", "library", "covers"])
     ap.add_argument("out", type=Path)
     ap.add_argument("-n", type=int, default=200, help="tracks in the library (default 200)")
+    ap.add_argument("--card", default="/card",
+                    help="absolute path of OUTDIR/card as mediad will see it, for the playlists")
     args = ap.parse_args()
     if args.what == "tags":
         gen_tags(args.out)
+    elif args.what == "covers":
+        gen_covers(args.out)
     else:
-        gen_library(args.out, args.n)
+        gen_library(args.out, args.n, args.card)
     return 0
 
 
