@@ -111,7 +111,7 @@ A possible sequence of waves (at most three tasks at a time):
 | 8 | Licensing: Siemens data slipping into the repo, a GPL dependency sneaking in | Blob guard in check.sh, facts-only reverse engineering (D14), THIRD_PARTY.md reviewed in T7.1 |
 | 9 | Speed on the ARM926 (AAC plus UI); the emulator isn't cycle-accurate | ARMv5E assembly in the decoders, ARM code for codecs and Thumb for UI, DSP decoders; real speed is checked in the hardware phase |
 | 10 | Font flash cost for broad Unicode | Configurable ranges, low-bpp CJK fallback; measured in T4.2 |
-| 11 | The two phones' bootcores jump differently (S75 entry pointer leads to a trampoline) | The image carries both forms; T0.4 confirms on both |
+| 11 | The two phones' bootcores jump differently (S75 entry pointer leads to a trampoline) | The image carries both forms. T0.4 confirmed: both bootcores jump through 0x38 |
 
 ## Assumptions to verify
 

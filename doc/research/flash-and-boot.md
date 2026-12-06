@@ -89,8 +89,8 @@ bsp's `lib/init/header.S`, and the stock EL71v45 image.
 - The entry pointer at 0x38 is 0xA0080000 (the slot itself), with `CJKT` at 0x3C.
 - At 0x80000 sits a trampoline `ldr pc, [pc, #-4]` followed by the word 0xA0090000.
 - The S75's BROM header is at 0x30: 0xA0000000, its complement, 0xA0000074, `CJKT`.
-- Whether the S75 bootcore (v0202) jumps through 0x38 or straight to 0xA0080000 is not verified
-  (T0.4). S68v52 looks like the EL71 (0x38 = 0xA0090000).
+- Both bootcores jump with `ldr pc` through the word at 0xA0080038; on the S75 that word leads
+  to the trampoline (verified in T0.4, `../hw/boot-handover.md`). S68v52 looks like the EL71 (0x38 = 0xA0090000).
 
 FW89 therefore puts **both** forms in its image:
 - a trampoline at 0x00 (`ldr pc, [pc, #-4]` plus FW89's entry address);
