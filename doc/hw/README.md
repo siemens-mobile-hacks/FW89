@@ -1,0 +1,53 @@
+# Hardware facts
+
+What FW89 knows about the hardware, one file per topic, written while working. Code that depends on
+a fact cites the file it comes from.
+
+## Rules
+
+- **Facts only** ([../decisions.md](../decisions.md) D14).
+  - Write down what the hardware needs: register order, values, delays, command formats, which
+    pins do what.
+  - Never write how the stock firmware's code is structured, and never copy decompiled code.
+- **Every fact names its source:**
+  - Ghidra (program `/es89/EL71`, function and address);
+  - a disassembly (file and address);
+  - a bsp file (path and line);
+  - a datasheet (title and page);
+  - an emulator trace (command line).
+- **Say how sure you are:**
+  - *verified* — seen working, in the emulator or on hardware;
+  - *from stock code* — read in the stock firmware, not yet tried;
+  - *inference* — concluded, not seen.
+- **Board differences:** a fact that differs between phones gets a row per phone (`el71`, `s75`).
+
+## Template
+
+```markdown
+# <Topic>
+
+## Summary
+One paragraph: what FW89 has to do.
+
+## Facts
+| # | Fact | Phones | Source | Confidence |
+|---|---|---|---|---|
+| 1 | … | el71, s75 | Ghidra /es89/EL71 FUN_a07fd628 @ A07FD640 | from stock code |
+
+## Sequence
+Step-by-step, where order matters.
+
+## Open questions
+```
+
+## Expected files
+
+| File | From task |
+|---|---|
+| `boot-handover.md`, `clocks.md`, `watchdog.md`, `ebu-sdram.md` | T0.4 |
+| `dsp-boot.md`, `dsp-audio-el71.md`, `dsp-audio-s75.md`, `dsp-memory-map.md` | S0.2 |
+| `nor-flash.md` | T3.1 |
+| `display.md` | T3.2 |
+| `keypad.md` | T3.3 |
+| `mmci.md` | T3.4 |
+| `pmic.md`, `battery.md` | T3.5 |

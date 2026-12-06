@@ -1,0 +1,18 @@
+# Research
+
+What was known on 2026-12-06, when FW89 was designed. Each file names its sources: paths in
+/workspace, Ghidra addresses in the EL71v45 program, or web pages. "(inference)" marks a
+conclusion that no source states directly. "(unverified)" marks a claim nobody has checked.
+
+| File | Contents |
+|---|---|
+| [hardware.md](hardware.md) | EL71 and S75 hardware, the other target phones, memory map, datasheets |
+| [flash-and-boot.md](flash-and-boot.md) | Flash layout, how the bootcore starts the firmware, protected regions |
+| [stock-firmware.md](stock-firmware.md) | How the stock EL71 firmware is built: RTOS, layers, components |
+| [dsp.md](dsp.md) | The TeakLite DSP: mask ROM, startup stream, command interface, audio path |
+| [emulator.md](emulator.md) | What pmb887x-emu models, how to drive it, known gaps |
+| [ecosystem.md](ecosystem.md) | The bsp, related projects, file formats, prior art, toolchains |
+
+Hardware facts found while working go to [../hw/](../hw/), emulator problems to
+[../emu-gaps/](../emu-gaps/). These research files are a snapshot: correct them when a fact turns
+out wrong, and say so in the commit message.

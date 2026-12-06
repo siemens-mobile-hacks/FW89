@@ -1,0 +1,57 @@
+# Third-party components
+
+## Policy
+
+These rules come from [doc/decisions.md](doc/decisions.md) D6.
+
+- **FW89's own code is MIT.**
+- **Dependencies are chosen permissive first:** MIT, BSD, Apache-2.0, zlib, ISC, CC0, public
+  domain. Fonts may be OFL.
+- **GPL-2.0-or-later** is used only when no permissive option exists, and only with the owner's
+  agreement. Linked with NuttX (Apache-2.0), it makes the firmware binary GPLv3.
+- **GPL-2.0-only** code is never linked into the same binary as NuttX.
+- **No Siemens, BenQ or Infineon code or data** is ever committed. The DSP startup stream is read
+  from the user's fullflash at build time.
+- **Every component is listed here** with its license, its location, and what FW89 uses it for. A
+  task that adds a component adds its row in the same commit.
+- **Vendored code** that isn't a git submodule keeps its license file next to it and a
+  `PROVENANCE` file: upstream URL, revision, local changes.
+
+## Planned components (version 1)
+
+Status "planned" means a roadmap task will add it.
+
+| Component | License | Where | Use | Status |
+|---|---|---|---|---|
+| Apache NuttX | Apache-2.0 | `third_party/nuttx` (submodule) | Kernel, VFS, littlefs/vfat glue, MTD, pthreads, mqueues | planned (T0.1) |
+| NuttX apps | Apache-2.0 | `third_party/nuttx-apps` (submodule) | NSH and `ostest` for bring-up and debug builds only | planned (T0.1) |
+| pmb887x bsp | MIT | `third_party/bsp` (submodule) | Board TOMLs, register data, generated headers; reference tests | planned (T0.1) |
+| littlefs | BSD-3-Clause | `third_party/littlefs` (submodule) | Flash file system; host tool `mklfs` | planned (T0.1) |
+| LVGL v9 | MIT | `third_party/lvgl` (submodule) | UI toolkit | planned (T0.1) |
+| TJpgDec (bundled with LVGL) | ChaN's permissive license | inside LVGL | Cover art JPEG decode | planned (T5.3) |
+| lodepng (bundled with LVGL) | zlib | inside LVGL | Cover art PNG decode | planned (T5.3) |
+| PacketVideo MP3 decoder (AOSP `mp3dec`) | Apache-2.0 | `third_party/codecs/pvmp3` (vendored) | ARM fallback MP3 decoder | planned (T5.1) |
+| PacketVideo AAC decoder (AOSP/OpenCORE `aacdec`) | Apache-2.0 | `third_party/codecs/pvaac` (vendored) | ARM fallback AAC decoder | planned (T5.1) |
+| opencore-amr | Apache-2.0 | `third_party/codecs/opencore-amr` | AMR-NB/WB decoder | planned (T5.1) |
+| Tremor (low-memory branch) | BSD-3-Clause | `third_party/codecs/tremor` | Ogg Vorbis decoder, fixed point | planned (T5.1) |
+| dr_flac | Public domain or MIT-0 | `third_party/codecs/dr_libs` | ARM fallback FLAC decoder; reference for the DSP decoder | planned (T5.1) |
+| SpeexDSP resampler | BSD-3-Clause | `third_party/codecs/speexdsp` | Fixed-point resampling to 44.1 kHz | planned (T5.2) |
+| Noto fonts | SIL OFL 1.1 | `assets/fonts/` | UI fonts, subset at build time | planned (T4.2) |
+| Icon set (chosen in T0.3: Tabler, Lucide, Phosphor or Material Symbols) | MIT, ISC or Apache-2.0 | `assets/icons/` | UI icons | planned (T0.3) |
+| lv_font_conv | MIT | host tool (npm) | Font conversion | planned (T4.2) |
+| node-sie-ffs (`@sie-js/ffs`) | MIT | host tool dependency | Partition discovery in fullflashes (fw89img) | planned (T1.1) |
+| SE89 `tools/emu.py` | MIT (relicensed by its owner for FW89) | `tools/emu/` | Base of the emulator driver | planned (T0.2) |
+
+Reference only, never compiled in: minimp4 (CC0), the Teakra disassembler (MIT), elfloader3-linux.
+
+## Later (not version 1)
+
+| Component | License | Use | Note |
+|---|---|---|---|
+| OsmocomBB layers 2/3, libosmocore | GPL-2.0-or-later (some parts LGPL) | Telephony | Makes the binary GPLv3; needs the owner's agreement at that time |
+| phoneME Feature | GPL-2.0-only | J2ME (D16) | Cannot share a binary with Apache NuttX; the owner accepts settling this before J2ME ships |
+
+## Patents
+
+Codec patents are not a license question, but the owner should know. MP3 patents have expired;
+AAC-LC and AMR are mostly expired but vary by country; Vorbis and FLAC are royalty-free.

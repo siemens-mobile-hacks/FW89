@@ -1,0 +1,447 @@
+# FW89 architecture
+
+How FW89 is put together. The reasons are in [decisions.md](decisions.md) (cited as D1, D2, …),
+the facts in [research/](research/). Anything marked **(verify)** is an assumption that a roadmap
+task has to confirm.
+
+## 1. Goals and constraints
+
+- **Hardware.** Runs on PMB887x phones in place of the stock firmware, behind the stock
+  bootcore (D3).
+  - Version 1: EL71 (ELKA family, 240x320) and S75 (x75 family, 132x176), both with a card slot
+    (D2). Phones without a slot, such as the S68, come later.
+  - All later targets have an ARM926EJ-S core.
+  - RAM is 16 MiB on the SGOLD2 phones and 8 MiB on the x65 phones, so the design stays within
+    8 MiB where it can.
+- **Kernel.** NuttX underneath, but replaceable without touching anything above `os/` (D4).
+- **Language and license.** C17 and MIT (D5, D6). No Siemens code or data in the repo (D1, D14).
+- **Testing.** Developed and accepted in pmb887x-emu (D3, D13).
+
+## 2. Layers
+
+```
+apps/        idle, menu, player, files, settings, about, charge      -> sdk/include/fw89 + POSIX
+ui/          LVGL port, app manager, theme, widgets, screens          -> platform API, lib, LVGL
+services/    audiod, mediad, powerd, settingsd, timed, storaged      -> platform API, lib, codecs
+lib/         bus, settings store, text and code pages, tags, paths, elfload  -> POSIX only
+platform/    display, input, DSP manager, power, flash map (OS-agnostic glue) -> hal API, hal/os.h
+hal/         register-level drivers (OS-agnostic)                    -> bsp register headers, hal/os.h
+os/nuttx/    NuttX custom chip "pmb887x", custom board, adapters    -> NuttX, hal, platform
+os/bare/     hal/os.h for bare-metal tests                           -> hal
+```
+
+<a id="layers"></a>
+| Layer | May include |
+|---|---|
+| `hal/` | freestanding libc, the bsp's generated register headers (through `hal/regs/pmb887x.h`), `hal/os.h` |
+| `platform/` | `hal/include/hal/*.h`, `hal/os.h` |
+| `os/nuttx/` | NuttX (`<nuttx/*>`, `<arch/*>`), `hal/`, `platform/` |
+| `lib/`, `services/` | POSIX, `platform/` API, `lib/`, codecs (`audiod` only) |
+| `ui/` | as services, plus LVGL |
+| `apps/` | `sdk/include/fw89/*.h` and POSIX only |
+
+**Where early boot code lives:** `head.S`, the watchdog service, and the clock, EBU and SDRAM
+setup touch registers, so they live in `hal/src/boot/`. Both `os/bare` and the NuttX chip use
+them. `os/bare/` holds only the bare-metal main, its linker script and its `hal/os.h`
+implementation. The register shim `hal/regs/pmb887x.h` (which includes the bsp's generated
+headers) is created by T1.3, the first task that needs it.
+
+**What the rules guarantee:**
+- Only `os/` touches NuttX, and only `hal/` and the chip port touch registers.
+- Replacing NuttX means rewriting `os/` and providing the POSIX subset the upper layers use:
+  pthreads, mqueues, files, clocks.
+
+**How the rules are enforced:**
+- `scripts/check.sh` greps for forbidden includes.
+- Each CMake target gets only its allowed include paths.
+- `hal/` and `platform/` also build in a host configuration and in `os/bare`, so a stray NuttX
+  include fails the build.
+
+### hal/os.h
+
+The contract between the drivers and whatever OS is underneath. It is implemented by
+`os/nuttx/adapters/` and `os/bare/`.
+- **Interrupts:** `hal_irq_attach(irq, handler, arg)`, `hal_irq_enable/disable/set_prio`,
+  `hal_irq_save/restore`.
+- **Time:** `hal_udelay`, `hal_msleep`, `hal_time_us`.
+- **Locks:**
+  - `hal_mutex_*` and `hal_sem_*`, with opaque fixed-size storage. A `static_assert` checks that
+    the OS types fit.
+  - `hal_sem_post` is safe in interrupts.
+- **Cache and DMA:** `hal_dcache_clean/invalidate(range)`, `hal_dma_alloc`.
+- **Diagnostics:** `hal_log(level, fmt, …)`, `hal_panic`.
+
+**Driver style:**
+- Drivers are asynchronous with completion callbacks, and blocking helpers wait on a `hal_sem`.
+- No driver allocates memory after init.
+- Registers are accessed only through the generated headers.
+
+### Repository layout
+
+```
+FW89/
+  LICENSE README.md AGENTS.md BRIEF.md THIRD_PARTY.md CMakeLists.txt
+  scripts/check.sh                 lint, builds, host tests, emulator tests (section 9)
+  boards/                          FW89 board overlays: el71.toml, s75.toml (+ shared family files)
+  hal/include/hal/  hal/regs/  hal/src/<block>/  hal/src/boot/
+  platform/  os/nuttx/{arch/pmb887x,boards/pmb887x,adapters}/  os/bare/
+  lib/  services/  ui/  apps/  sdk/include/fw89/  dsp/
+  assets/{fonts,icons,strings}/    sources with their licenses
+  tools/                           fw89.py (build front end), boardgen/, fw89img/ (TypeScript),
+                                   emu/, fonts/, i18n/, mklfs/
+  test/host/  test/emu/<board>/goldens/
+  doc/                             this document, decisions, roadmap, tasks, research, hw,
+                                   emu-gaps, spikes, ui/
+  third_party/                     git submodules: nuttx, nuttx-apps (bring-up and debug only),
+                                   lvgl, littlefs, bsp, codecs/*
+```
+
+## 3. Boards
+
+- **Source of truth:** the bsp's board TOMLs (D7). They describe the CPU, pins, LCD, PMIC, RAM,
+  key matrix and ADC dividers.
+- **FW89 overlays:** `boards/*.toml` add only what FW89 needs:
+  - the flash map (section 4);
+  - the expected hardware ID;
+  - the panel and backlight driver;
+  - the DSP personality and the accepted startup-stream hashes;
+  - audio routes;
+  - key roles (which key is softkey left, play/pause, volume, …).
+- **boardgen** (`tools/boardgen`, Python):
+  - resolves `extends` and merges the bsp TOML with the overlay;
+  - emits C tables (keymap, panel, PMIC, ADC channels, GPIO roles), a NuttX defconfig fragment
+    and `flashmap.json`;
+  - is tested against the bsp's own generated `board_*.h`.
+- **The bsp submodule is read-only to FW89.** Its committed `lib/gen` headers are used as they
+  are, and `gen_headers.pl` is never run inside it.
+
+## 4. Flash image
+
+### Image layout
+
+FW89 is linked at **0xA0080000**, the stock firmware's slot, and runs in place (XIP) from NOR.
+The header carries both entry forms seen in stock firmware: the EL71 jumps through the pointer at
+0x38, while the S75's stock pointer leads to a trampoline at 0x00
+([research/flash-and-boot.md](research/flash-and-boot.md)).
+
+| Offset | Contents |
+|---|---|
+| 0x00 | `ldr pc, [pc, #-4]`, then the word 0xA0080100 (FW89's entry) |
+| 0x08–0x37 | 0xFF |
+| 0x38 | 0xA0080000 (the bootcore jumps through this; it leads to the trampoline at 0x00) |
+| 0x3C | `"CJKT"` (the bootcore's only check) |
+| 0x40 | FW89 header: magic, header version, firmware version and git id, board id, expected hardware ID, image size, SHA-256 of the image, the flash map (name, start, size, flags, map version), DSP slot address |
+| 0x100 | `head.S` entry, ARM state |
+
+### EL71 flash map
+
+The bank layout is **(verify)**: 4 MiB read-while-write banks are assumed.
+
+| Region | Range | Use |
+|---|---|---|
+| BCORE, EELITE | A0000000–A007FFFF | protected; EELITE readable for calibration |
+| fw | A0080000–A0F7FFFF | FW89 image, banks 0–3 |
+| dspfw | A0F80000–A0FBFFFF | DSP startup stream from the user's fullflash, kept outside the image so it survives updates |
+| crashlog | A0FC0000–A0FFFFFF | panic dump |
+| data | A1000000–A3EFFFFF | littlefs `/data` (old firmware tail, TEGIC and the three FFS regions) |
+| unnamed, EEFULL, EXIT | A3F00000–A3FFFFFF | protected |
+
+### S75 flash map
+
+Two 32 MiB Intel chips with 128 KiB blocks. Chip 2 is assumed at A2000000 **(verify)**;
+read-while-write partitions are **(verify)**.
+
+| Region | Range | Use |
+|---|---|---|
+| BCORE, EELITE, UNUSED | A0000000–A007FFFF | protected |
+| fw | A0080000–A0F7FFFF | FW89 image |
+| dspfw | A0F80000–A0FBFFFF | DSP startup stream |
+| crashlog | A0FC0000–A0FFFFFF | panic dump |
+| data | A1000000–A3F7FFFF | littlefs `/data` (old firmware tail and FFS_0/1/2) |
+| unnamed, EEFULL, EXIT | A3F80000–A3FFFFFF | protected |
+
+**Rules:**
+- **Same slots on both phones.** fw, dspfw and crashlog sit at the same addresses on both
+  phones, so most of the image layout is shared. Only the data region's end and block size
+  differ.
+- **Code and data never share a bank.** The fw banks are never programmed while FW89 runs (only
+  the crash writer touches crashlog, from RAM with interrupts off). Writing littlefs therefore
+  never stalls code fetches. On the S75 this depends on the Intel chips' partitions (T3.1).
+- **littlefs block size follows the board:** 256 KiB on the EL71, 128 KiB on the S75.
+- **The map is frozen per board.** Changing it requires a migration step, or littlefs is lost.
+
+### Memory map at run time
+
+| What | Where |
+|---|---|
+| `.text`, `.rodata`, fonts, assets | NOR, XIP, cached |
+| `.ramfunc` (PLL/EBU switch, SDRAM refresh, flash program/erase, crash writer) | SRAM (96 KiB at 0x80000), copied from flash |
+| L1 page table (16 KiB), exception stacks, LVGL draw buffers | SRAM |
+| hot interrupt code, `memcpy` | ITCM (8 KiB at 0x01000000) |
+| `.data`, `.bss`, NuttX heap (~14 MiB on EL71) | SDRAM at 0xA8000000 |
+
+**MMU attributes:**
+- fw banks: cacheable.
+- data banks: uncached, because littlefs caches in RAM and CFI status reads must not be cached.
+- Peripherals and DSP shared RAM: strongly ordered.
+
+**Rejected:** copying all code to RAM, because it would cost about a third of 16 MiB and does not
+fit the 8 MiB phones.
+
+### Building an image
+
+`tools/fw89.py build --board el71 [--debug]`:
+1. boardgen → generated tables, defconfig fragment, `flashmap.json`.
+2. NuttX build (kernel, chip, board, hal, platform, os adapters, littlefs, vfat), then
+   `make export`. Spike S0.1 decides between this and a nuttx-apps external directory. NuttX's
+   download steps are pre-provisioned from submodules so builds work offline.
+3. CMake builds the rest (lib, services, ui, apps, LVGL, codecs, generated fonts and strings)
+   against the export → `fw89-el71.elf` → `objcopy` → `mkimage` fills in the header.
+
+### Making a flash for the emulator
+
+`tools/fw89img build-flash --board el71 --base $FW89_FULLFLASH_EL71 --image fw89-el71.img --out
+build/el71/flash.bin` (TypeScript, reusing node-sie-ffs's partition code):
+1. Detect the model and cross-check `boards/el71.toml` against the partitions found in the base
+   (`findPartitions()` plus the bootcore descriptor). Abort on any mismatch.
+2. Extract the DSP startup stream (address from the board overlay, verified against the accepted
+   SHA-256 list) into dspfw.
+3. Write the image and erase the data region. littlefs is formatted by FW89 on first boot; a host
+   formatter (`tools/mklfs`, from the littlefs submodule) can pre-load test files.
+4. Verify that BCORE, EELITE, unnamed, EEFULL and EXIT are byte-identical to the base. Refuse to
+   write the output otherwise.
+5. Put the emulator's `.esn` sidecar next to the output: the base's own, or the one cached for
+   the base's hash ([research/emulator.md](research/emulator.md)).
+
+**For real phones,** the same tool will later produce a region file for the flashers (sieflasher,
+web-tools, V_Klay). It never contains the bootcore.
+
+## 5. Boot
+
+1. **`head.S`** (custom, in flash): SVC mode with IRQ and FIQ masked; clean and disable the
+   D-cache and MMU; a temporary stack in SRAM; enable ITCM.
+2. **Watchdogs:**
+   - keep the PMIC watchdog GPIO (`GPIO_PM_WADOG`) toggling inside its window: too early and too
+     late both reset the phone;
+   - handle the SCU watchdog.
+3. **Clocks and memory:** copy `.ramfunc` to SRAM. From SRAM:
+   - set the PLL (values from `doc/hw/clocks.md`, T0.4);
+   - set the EBU timings for the flash;
+   - then initialise SDRAM.
+
+   No EBU or SDRAM change ever runs from NOR or SDRAM.
+4. **Enter the OS:**
+   - install the vectors, build the page table, enable the MMU and caches;
+   - copy `.data`, zero `.bss`;
+   - start NuttX (`nx_start`).
+5. **Interrupts and timers:**
+   - The Infineon VIC feeds `arm_decodeirq`.
+   - FIQ is reserved for a future GSM layer 1; for now it logs.
+   - GPTU0 drives the tick (tickless later), STM is the clock source, and USART0 is the console.
+6. **SVC handler:** decodes the `swi` immediate (ARM: imm24 at LR−4; Thumb: imm8 at LR−2,
+   chosen by SPSR.T).
+   - NuttX's own system-call numbers go to NuttX.
+   - Every other number goes to a weak `fw89_foreign_swi()` hook, reserved for a possible ElfPack
+     layer (D17).
+7. **Board init:**
+   - I2C and the PMIC ID;
+   - a watchdog thread with a liveness check, so a hung service resets the phone;
+   - keypad, panel and backlight, RTC;
+   - MTD and littlefs, MMCI and vfat (on phones with a card slot);
+   - DSP boot;
+   - finally `fw89_main`, which starts the services and the UI.
+
+**Verified first, in this order (T0.4, T1.3, T2.1):**
+1. The CPU and peripheral state at the bootcore's jump (gdb on the stock entry).
+2. A polled banner.
+3. An SDRAM pattern test.
+4. The first timer interrupt.
+5. NSH and NuttX's `ostest`.
+
+## 6. Subsystems
+
+### Display
+
+- **Driver chain:** `hal/dif` (DIF v2 with PL080 DMA) → panel interface (probe, init, window,
+  write, address mode, sleep), modelled on the bsp's `lcd_controller`. Panels: JBT6K71 (EL71,
+  180° handled by the address mode) and SSD1286 (S75), both with validated bsp references
+  (`unit/lcd/jbt6k71.c`, `unit/lcd/ssd1286.c`).
+- **Rendering:** LVGL renders partial areas into SRAM buffers. After a D-cache clean, DMA copies
+  them into the panel's own memory; there is no full framebuffer.
+- **Canvases** for apps (and later LCDUI) are SDRAM surfaces.
+- **Backlight** goes through the PMIC.
+
+### Input
+
+- `hal/keypad` scans the matrix from the board tables, debounces and repeats.
+- END arrives through the PMIC on KP_IN0. The EL71 slider is a GPIO.
+- `platform/input` delivers press, release and repeat events with timestamps.
+- The UI maps keys to roles: softkeys left/centre/right, navigation, END (back; long press is
+  power), music, play/pause, volume. Game actions are mapped per board for apps.
+- END is ignored until its first release after power-on.
+
+### Storage
+
+- **NOR:** `hal/cfi` (Intel/ST command set 0001 on both phones: buffered program, block erase,
+  suspend and resume, read-while-write per bank or partition; the EL71's ST M58PR512LE and the
+  S75's two Intel chips) → a NuttX MTD partition from the flash map → littlefs at `/data`.
+- **littlefs on large blocks:**
+  - block size 256 KiB (EL71) or 128 KiB (S75), `metadata_max` 8–16 KiB, small files inline;
+  - few directories, since each costs two blocks;
+  - caches (thumbnails, library index) are single pack files.
+- **Card** (both v1 phones): `hal/mmci` plus the SD protocol (after the validated bsp
+  `unit/mmci/sdcard.c`) → block device → vfat with long names at `/card`. Card detect and power
+  are handled. Phones without a slot keep media in `/data`, and the UI must not assume a card.
+- **Path aliases:** `lib/path` maps `0:\` to `/data` and `4:\` to `/card` (D8).
+
+### DSP and audio
+
+**DSP manager** (`platform/dsp`) owns:
+- the DSP: reset, the boot protocol and the three command pipes, with per-pipe queues and
+  completion interrupts;
+- the startup stream from the dspfw region, chosen by mask-ROM ID and hash (D12);
+- FW89's own DSP code: extra PLOAD records and run-time overlays via WRITE_PROG, plus routes for
+  user-extension command IDs 53–66. This code is FW89's (MIT), so it is built into the FW89
+  image as read-only data; the dspfw region holds only the stock stream.
+
+**Pipe use:** pipe 0 is reserved for a future layer 1, pipe 1 carries configuration, pipe 2
+carries PCM.
+
+**Personalities:** each board has one, the command sequence for its stream. "el71-0801" follows
+the DCONF/DSET sequence documented in `doc/hw/` (S0.2). The S75's is found in S0.2: the bsp's
+audio tests have no S75 board (risk 3 in the roadmap).
+
+**audiod:**
+- *Decoder registry:* one backend per format, ranked **FW89 DSP decoder > ARM decoder** (D11). A
+  format gets a DSP backend as soon as one passes its tests.
+- *ARM fallback decoders:*
+
+  | Format | Decoder |
+  |---|---|
+  | MP3, AAC | AOSP/OpenCORE PacketVideo decoders (Apache-2.0, fixed point, ARMv5E assembly) |
+  | AMR | opencore-amr |
+  | Vorbis | Tremor (low-memory branch) |
+  | FLAC | dr_flac |
+  | WAV/IMA ADPCM | own code |
+
+- *Container:* an own MP4 demuxer.
+- *Output:* a fixed-point resampler to the DSP's 44.1 kHz I2S rate, then 640-word blocks to the
+  DSP.
+- *Buffering:* a 2 s PCM ring plus compressed read-ahead, so flash or card stalls don't cause
+  dropouts.
+- *Volume and EQ* run on the DSP (DSET_VOL, job-table biquads).
+- *Routing and gain* go through the PMIC; headset detection uses the accessory lines.
+- *Audio focus:* one player plus system beeps. A future call gets priority.
+
+### Power
+
+**powerd** handles:
+- the boot reason, from the PMIC; charger present at power-on → charge-only mode;
+- power-off: END long press → sync files → DSP `PW_DOWN` → LCD off → PMIC off;
+- the battery gauge, read from the ADC battery channel with the board's divider and EELITE
+  calibration (read only), through a voltage curve with smoothing;
+- the low-battery warning and shutdown;
+- the backlight timeout and brightness, and the keypad lock;
+- sleep: wait-for-interrupt with a tickless kernel now, deeper clock gating later.
+
+**Charging** on real phones is safety-critical: conservative limits, temperature check, and owner
+review before any hardware test. In the emulator, charging is mostly unmodelled and is checked by
+PMIC traces.
+
+### Time and settings
+
+- **timed:** the RTC driver feeds `CLOCK_REALTIME`; timed keeps the time zone and, later, alarms.
+- **settingsd:** a typed key-value store with namespaces. Each namespace is one small file,
+  replaced atomically, and changes are notified on the bus. The same store later backs app
+  record storage.
+
+### Messaging
+
+- **lib/bus:** each service owns a POSIX message queue.
+- **Messages:** small (≤64 bytes) and fixed-format. They carry IDs and paths, never pointers into
+  another service's memory.
+- **Patterns:** request/reply, plus publish/subscribe topics (battery, playback state, settings
+  changes).
+- **UI loop:** the UI thread drains its queue between LVGL timer runs.
+
+### UI
+
+- **Toolkit:** LVGL v9, RGB565.
+- **App manager:** a static app table in v1 (loadable later), app lifecycle, a screen stack, and a
+  system-modal layer for alerts, charging, low battery and keypad lock (and calls later).
+- **Chrome:** a status bar and a softkey bar.
+- **Theme:** generated from the approved mockups' design tokens (JSON), with two density classes:
+  compact (132x176) and regular (240x320). The approved mockup page is the reference (D9; T0.3).
+- **Fonts and text:**
+  - Noto fonts (OFL), subset with `lv_font_conv`. Latin, Greek, Cyrillic, Hebrew and Arabic
+    (with LVGL's shaping and BiDi) at 4 bpp.
+  - CJK, kana and Hangul at 1–2 bpp as a fallback for tags and file names.
+  - Rarely used scripts are left out. Flash cost is measured in T4.2.
+- **i18n:** string catalogs compiled to C tables. English first; translations are files.
+- **Text input:** multi-tap, with no T9 (proprietary).
+
+### Media
+
+**mediad:**
+- reads tags: ID3v1 and v2.2–2.4 (Latin-1, UTF-16 with and without BOM, UTF-8, plus a "legacy
+  encoding" setting for cp1251), MP4 `ilst`, Vorbis comments, FLAC PICTURE;
+- extracts cover art (JPEG via LVGL's TJpgDec with scaled decode, PNG via lodepng) and keeps
+  thumbnails in one pack file;
+- maintains the library index (one binary file), the play queue, repeat and shuffle, and
+  background-playback state.
+
+The idle-screen widget, the side keys and the headset button send commands over the bus.
+
+### SDK and app model
+
+- **v1 apps compile only against `sdk/include/fw89`.** It covers the app lifecycle, UI helpers,
+  input (press, release, repeat, game actions), canvas surfaces (incl. full screen), tones, files,
+  record storage and settings.
+- **Versioned:** `FW89_API_VERSION`.
+- **Later loadable apps** (the next milestone after v1, D16) get the SDK as one function table.
+- **`lib/elfload`** handles ARM ELF relocations (ABS32, REL32, CALL, JUMP24, THM_CALL, RELATIVE,
+  GLOB_DAT, JUMP_SLOT) with an I-cache sync.
+
+## 7. Room for what comes later
+
+| Feature | What v1 already provides |
+|---|---|
+| Loadable apps / SDK (next) | The SDK boundary, `lib/elfload`, the app manager's app table |
+| J2ME via phoneME (D16) | javacall can be built on the SDK: canvas surfaces for LCDUI, key events with game actions, tones (MIDI to follow), files and record storage, audio through audiod. The license question must be settled first. |
+| ElfPack layer (D17) | The foreign-SWI hook, drive-letter paths, the ELF relocator |
+| Telephony | FIQ and ITCM reserved for layer 1; DSP pipe 0 reserved; audio focus with call priority; a future `services/telephony` with OsmocomBB layers 2/3 over the bus (GPLv3 when enabled, D6) |
+| USB, Bluetooth | `hal/` and `platform/` slots; the emulator models neither, so these are hardware-phase work |
+
+## 8. Memory budgets (targets, measured in T7.2)
+
+| Item | Budget |
+|---|---|
+| Kernel + drivers + services | 1.5 MiB RAM |
+| UI (LVGL heap, screens, fonts in RAM) | 1.5 MiB |
+| Audio (PCM ring, read-ahead, decoder state) | 1 MiB |
+| Free for apps on 8 MiB phones | at least 3 MiB |
+| FW89 image | under 15 MiB, so it fits the fw region |
+
+## 9. Testing
+
+**`scripts/check.sh`** runs in tiers. Each tier is skipped, and reported as skipped, when its
+prerequisites are missing:
+1. Lint: layering, SPDX lines, blob guard (no large binaries, no `user-rom*.inc`, no fullflash
+   data).
+2. Build the EL71 and S75 images, release and debug.
+3. Host tests (ctest): lib, services logic, tags, codecs against golden decodes, UI screens
+   rendered by LVGL off-screen.
+4. Emulator tests, when `FW89_FULLFLASH_EL71` / `FW89_FULLFLASH_S75` name the user's fullflash:
+   boot, scripted key flows with screenshot comparison, WAV capture checks.
+
+GitHub Actions can run the same script later. Without the fullflash it runs tiers 1–3 (D18).
+
+**Emulator test support:**
+- `tools/emu` drives the emulator. It is based on es89's `emu.py` and adds serial capture,
+  `--sdcard`, WAV capture and PNG comparison with masks.
+- Debug builds read `/card/fw89-test.cfg` or `/data/fw89-test.cfg`: fixed clock, no animations.
+  They also offer a serial test console that reports the current screen and the player state, so
+  screenshots and assertions are repeatable.
+
+**Bare-metal HAL tests** (`os/bare`, T2.3) run in the emulator over serial boot, in the bsp unit
+tests' TAP format.

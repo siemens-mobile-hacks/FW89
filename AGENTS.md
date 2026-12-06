@@ -1,0 +1,51 @@
+# Ground rules
+
+These rules bind everyone who works on FW89, people and agents. Task agents also read
+[BRIEF.md](BRIEF.md). The reasons behind each rule are in [doc/decisions.md](doc/decisions.md).
+
+## Code and licenses
+
+- FW89's own code is C17, MIT licensed, with an `SPDX-License-Identifier: MIT` line in every
+  source file. Host tools are Python or TypeScript, whichever fits the job.
+- Dependencies are chosen permissive first: MIT, BSD, Apache-2.0, zlib, CC0, OFL for fonts.
+  GPLv2-or-later code is used only when nothing permissive exists, and only after the owner
+  agrees, because it makes the firmware binary GPLv3. GPLv2-only code is never linked with NuttX.
+  Every dependency is listed in [THIRD_PARTY.md](THIRD_PARTY.md) with its license.
+- No Siemens, BenQ or Infineon code or data is ever committed. This includes the DSP startup
+  stream, fullflash images, EEPROM contents and the `.inc` DSP streams in bsp/unit/dsp/hle. Such
+  data is read from the user's own fullflash at build time.
+- Reverse engineering is facts only. Studying the stock firmware (Ghidra project /es89/EL71) for
+  hardware facts is allowed: init sequences, register values, timing, command formats. Every fact
+  is written up in `doc/hw/` with the addresses it came from. Code is written from those
+  write-ups. Decompiler output is never transcribed into FW89.
+- Comments only where the intent is not obvious from the code.
+
+## Layering
+
+Only `os/` may include NuttX headers. Only `hal/` and the NuttX chip port touch hardware
+registers. `apps/` sees only `sdk/include/fw89` and POSIX. The full table is in
+[doc/architecture.md](doc/architecture.md#layers); `scripts/check.sh` enforces it.
+
+## Flash safety
+
+- The stock bootcore is never rewritten.
+- BCORE, EELITE, EEFULL, EXIT and the unnamed region before EEFULL are never written. The image
+  tool checks that they are byte-identical to the base fullflash and refuses to write otherwise.
+- Real hardware is touched only by the owner or with the owner present. Every task is done and
+  accepted in the emulator first.
+
+## Emulator
+
+- Testing is done in pmb887x-emu, on a copy of the user's fullflash. The original files are
+  never written.
+- Emulator bugs and missing hardware models are not worked around. Write the problem up in
+  `doc/emu-gaps/` with a minimal reproducer, say so in your report, and stop work on that item.
+  Do not send patches or reports to the emulator or bsp projects yourself: the owner forwards
+  them.
+
+## Documentation
+
+- A change that adds or changes a design decision updates `doc/decisions.md`.
+- A hardware fact goes to `doc/hw/`, an emulator gap to `doc/emu-gaps/`, a spike result to
+  `doc/spikes/`.
+- Before each shell command, say in one sentence what it does and why.

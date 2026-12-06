@@ -1,0 +1,233 @@
+# Decisions
+
+Each entry says what was decided, why, and what follows from it. New decisions are added at the
+end with the next number; a decision that replaces an earlier one says so, and the old entry gets
+a "Replaced by" line. All entries below were made by the owner on 2026-12-06, after the research
+in [research/](research/).
+
+## D1. Own code, blobs only where unavoidable
+
+FW89 writes its own kernel glue, drivers, services, UI and apps. Binary parts of the stock
+firmware are used only where a rewrite is unrealistic. They are extracted from the user's own
+fullflash at build time and never committed.
+
+*Why:* the goal is firmware that is easy to maintain, which rules out running the stock core
+underneath. The stock code is one monolithic RVCT image on Nucleus PLUS, and its UI reaches the
+GSM stack through undocumented messages plus direct calls (research/stock-firmware.md).
+
+## D2. Targets
+
+- Version 1: EL71 and S75.
+- Later: the other SGOLD2 phones (S68, SL75, E71, M81, C81, CL61, …) and the SGOLD x65/x75 phones
+  (PMB8875, 8 MiB RAM).
+- E-GOLD (x55) is out of scope.
+
+*Why:* every SGOLD and SGOLD2 phone has the same ARM926EJ-S core, and the emulator models most of
+them. The E-GOLD phones use a 16-bit Infineon C166 core with segmented memory, are built with the
+proprietary TASKING C166 compiler, have much less memory and are not emulated. The owner allowed
+dropping them if they complicate things, and they do.
+
+*Second v1 phone:* the owner first picked the S68, then changed it to the **S75** because it is a
+more popular model. The S75 also tests the board layer harder:
+- it is a different platform family (x75 instead of ELKA);
+- it has two Intel flash chips with 128 KiB blocks instead of one ST chip with 256 KiB blocks;
+- it has a different LCD (SSD1286), at 132x176;
+- its flash layout is different.
+
+The S68's no-card-slot case moves to a later phone.
+
+## D3. Emulator first, the bootcore stays
+
+- FW89 is developed and accepted on pmb887x-emu. Real phones come later and rarely.
+- The stock bootcore is never rewritten. FW89 replaces the stock firmware in the firmware slot
+  at flash offset 0x80000. There is no dual boot.
+
+*Why:* using hardware is slow, and the owner does not want to risk a phone. The bootcore is the
+recovery path (service-mode flashing works without a firmware) and rewriting it is the one truly
+dangerous operation. The EL71 bootcore only checks the word `CJKT` at 0xA008003C before jumping
+through 0xA0080038, so no bootcore change is needed.
+
+## D4. NuttX as the kernel, kept replaceable
+
+FW89 runs on Apache NuttX. Only the `os/` layer may include NuttX headers. Register drivers in
+`hal/` are OS-agnostic and get OS services through a small `hal/os.h` contract. Services, UI and
+apps use POSIX and FW89's own APIs.
+
+*Why:* NuttX already has a VFS, littlefs and FAT, an MTD layer, pthreads and message queues, a
+serial shell, a TCP/IP stack for GPRS later, ELF loading and ARM926 support. That leaves FW89 to
+maintain only its chip, board and application code. The owner wants to be able to swap NuttX out
+if it gets in the way, so nothing above `os/` may depend on it.
+
+*Rejected:*
+- Linux: 8–16 MiB of RAM, and a GSM layer 1 needs hard real time.
+- FreeRTOS: FW89 would have to write or vendor all the middleware itself.
+- An own kernel: everything would be reinvented.
+- Eclipse ThreadX: not POSIX, smaller community.
+
+## D5. C everywhere
+
+All firmware code is C17. Host tools are Python or TypeScript, whichever fits.
+
+*Why:* NuttX, LVGL and every codec candidate are C. One language means no FFI, one style and the
+easiest path if NuttX is ever replaced.
+
+*Rejected:*
+- Rust: its ARMv5TE bare-metal target is tier 3, with no ARMv5 compare-and-swap atomics and no
+  NuttX target for ARMv5.
+- C++: a second style and a libcxx setup, for little gain over C.
+
+TypeScript is used where an existing `@sie-js` library already does the work (fullflash
+partitions, FFS).
+
+## D6. License: MIT, permissive dependencies first
+
+- FW89's own code is MIT.
+- Dependencies are permissive first (Apache-2.0, MIT, BSD, zlib, CC0; OFL for fonts).
+- GPLv2-or-later code is used only when nothing else exists. It makes the combined binary GPLv3.
+- GPLv2-only code is never linked with NuttX.
+
+*Why:* the owner wants "the freest possible" license: MIT where possible, then GPLv2, and GPLv3
+only if all else fails. NuttX is Apache-2.0, which is compatible with GPLv3 but not with GPLv2,
+so GPLv2-only code (for example phoneME, see D16) cannot share a binary with it.
+
+## D7. The bsp as a submodule, for data and the header generator
+
+The pmb887x bsp (MIT) becomes a git submodule. FW89 uses its board TOMLs, register and peripheral
+`.cfg` files and its generated headers, so register definitions are the same ones the emulator
+is built from. FW89 writes its own drivers and uses the bsp's hardware-validated unit tests
+(`bsp/unit/*`) as reference.
+
+*Why:* the bsp's real value is its data and its validated tests. Its drivers are thin (~3.5k
+lines). The bsp's README forbids AI-written contributions, so FW89 sends nothing upstream; the
+owner forwards anything worth sending.
+
+## D8. Storage: littlefs on NOR, FAT on the card
+
+- The old FFS regions are reformatted as littlefs, and old files are not imported.
+- The memory card uses FAT with long file names.
+- Paths can be written with drive letters: `0:\` is internal storage, `4:\` is the card.
+
+*Why:* littlefs is power-loss safe and well tested. A Siemens FFS implementation would only buy
+compatibility with the stock firmware, which FW89 replaces anyway. The drive letters keep a later
+ElfPack layer possible (D17).
+
+## D9. UI: own design, mockups first, broad Unicode
+
+- The look is FW89's own, with free fonts and icons committed to the repo.
+- An interactive mockup page at 240x320 and 132x176 is approved by the owner before any UI code
+  is written.
+- Text is UTF-8 inside FW89. Fonts cover a broad part of Unicode, with rarely used scripts and
+  ranges stripped to save flash.
+
+*Why:* the owner wants an own design rather than the Siemens look, and wants to approve it
+before effort goes into it.
+
+## D10. Version 1 scope
+
+- **Media player:**
+  - Formats: MP3, AAC/M4A, WAV, AMR, FLAC, OGG Vorbis.
+  - Tags (ID3, MP4, Vorbis comments) and embedded cover art.
+  - Background playback controlled from the idle screen, the side keys and the headset button.
+  - Equalizer presets.
+- **Phone shell:**
+  - Idle screen with clock, battery and status icons; main menu, softkeys and keypad lock.
+  - File manager: copy, move, delete, rename. Rename uses multi-tap input; T9 is proprietary.
+  - Settings: volume, brightness, backlight timeout, date and time, language, about.
+  - Power: on and off with the END key, battery gauge, charging screen, low-battery shutdown,
+    sleep.
+- **Not in v1:** GSM.
+
+*Why:* the owner chose the media player as the first usable feature. It exercises display, input,
+storage, audio and power without needing a radio stack.
+
+## D11. Audio: DSP first, ARM decoding as the fallback, built in parallel
+
+- The player prefers a DSP decoder for every format where one exists.
+- Research spikes settle the DSP toolchain and the DSP memory budget first. FW89 then writes its
+  own DSP decoders per format, FLAC first.
+- ARM decoders are developed at the same time, on the host, as the guaranteed fallback.
+
+*Why:* the owner wants the CPU used only when the DSP options are exhausted. The Motorola
+community decoded FLAC on a phone DSP. Research then showed two limits:
+- The DSP mask ROM almost certainly has no MP3/AAC decoder. The bsp's validated EL71 driver uses
+  command 41 as a scaling command, not "MP3".
+- With the stock startup stream loaded, only about 1.3k of the 8k words of DSP program RAM are
+  free.
+
+Building both paths at once keeps v1 from waiting on the riskiest part.
+
+## D12. The stock DSP startup stream is used permanently
+
+The DSP is started with the stock startup stream, extracted at build time from the user's
+fullflash (EL71: 0xA0C83C18 for mask ROM 0801; the S75's address is found by spike S0.2). FW89's own DSP code is added with extra PLOAD
+records and WRITE_PROG.
+
+*Why:* the stream sets up the command routes that the audio path depends on. The owner chose to
+keep it rather than write a replacement.
+
+## D13. Emulator problems are reported, not worked around
+
+When FW89 hits an emulator bug or a missing model, the agent writes it up with a minimal
+reproducer in `doc/emu-gaps/` and stops that item. Nobody sends patches or issues to the
+emulator or bsp projects except the owner.
+
+*Why:* workarounds distort the firmware for real phones. The same rule was set earlier for
+node-sie-serial's emulator tests.
+
+## D14. Reverse engineering: facts only
+
+The stock firmware may be studied in Ghidra (project /es89/EL71) for hardware facts. Each fact is
+written up in `doc/hw/` with its addresses, and code is written from the write-ups. Decompiled
+code is never transcribed.
+
+*Why:* FW89's code is MIT and must not contain Siemens code.
+
+## D15. Process
+
+- Docs and the full v1 roadmap come first, with one brief per task.
+- Tasks are done by subagents, one per task, each in its own worktree
+  `/workspace/FW89-wt/<name>` on branch `fw89-<name>`, with the shared [BRIEF.md](../BRIEF.md).
+  The coordinator session merges into `main`.
+- At most 3 task agents run at once.
+- es89's `tools/emu.py` (the owner's) may be copied into FW89 under MIT as the base of the
+  emulator driver.
+
+*Why:* this is the pattern that worked for SE89. Three agents in parallel limits merge conflicts
+while the foundations are laid.
+
+## D16. After v1: SDK and loadable apps, then J2ME with phoneME
+
+- The next milestone after v1 is loadable apps with a versioned public API (an SDK). v1 apps
+  already compile only against `sdk/include/fw89`.
+- J2ME comes after that, using phoneME Feature (CLDC HotSpot + MIDP), ported through its javacall
+  layer onto FW89's APIs. It is the same VM family as the stock firmware's "Sun CLDC HotSpot VM".
+- phoneME is GPLv2-only, which conflicts with Apache NuttX in one binary (D6). The owner accepts
+  that question for now. It must be settled before J2ME ships: for example a separately loaded
+  module, or an OS layer compatible with GPLv2, which is one more reason to keep NuttX
+  replaceable.
+
+*Why:* the owner's priorities after the media player.
+
+*Consequence for v1:* the SDK offers a canvas surface LCDUI can draw on, key press/release/repeat
+events with game actions, tones (MIDI later), and file and record storage.
+
+## D17. ElfPack compatibility: on the radar only
+
+Running existing Siemens ELFs through a swilib emulation layer is not planned, but v1 must not make
+it impossible. To keep it open:
+- the SVC handler dispatches on the `swi` immediate and has a hook for numbers that aren't
+  NuttX's;
+- paths accept drive letters;
+- the planned ELF loader handles ARM relocations.
+
+*Why:* the owner may want it later. Reference: elfloader3-linux, the swilib docs.
+
+## D18. CI: local first, no synthetic boot stub
+
+- `scripts/check.sh` runs lint, both board builds, host tests and emulator tests. It is written
+  so GitHub Actions can run it unchanged later.
+- Emulator tests run on a copy of the user's fullflash, named by `FW89_FULLFLASH_EL71` and
+  `FW89_FULLFLASH_S75`, and are skipped without it. GitHub Actions will therefore only build and
+  run host tests.
+
+*Why:* the owner declined an emulator-only replacement bootcore for blob-free CI.

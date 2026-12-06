@@ -1,0 +1,127 @@
+# FW89 task agent brief (read fully before starting)
+
+FW89 is an open-source replacement firmware for Siemens phones on the PMB887x baseband. Version 1
+is a media player with the phone shell around it, on the EL71 and the S75, in the pmb887x-emu
+emulator.
+
+You work on **one task**, named in your prompt, in your **own git worktree**. Other agents work on
+other tasks at the same time; at most three run at once.
+
+**Read first:**
+1. [AGENTS.md](AGENTS.md): the rules.
+2. This file.
+3. Your task brief in `doc/tasks/`.
+4. The documents the brief points to: usually [doc/architecture.md](doc/architecture.md) and
+   files in [doc/research/](doc/research/).
+
+The owner's decisions are in [doc/decisions.md](doc/decisions.md). They are settled: do not
+propose to change them in passing. If your task shows that one is wrong, say so in your report
+with the evidence.
+
+## Your worktree
+
+- **Setup** (the coordinator may already have done this):
+  ```sh
+  git -C /workspace/FW89 worktree add -b fw89-<name> /workspace/FW89-wt/<name> main
+  ```
+  Once T0.1 has landed, also run `scripts/worktree-setup.sh` in the new worktree. It fetches the
+  submodules, sharing objects with the main tree, and links the gitignored inputs.
+- **The main tree `/workspace/FW89` is read-only for you.** So are the other worktrees and every
+  project outside FW89 (pmb887x-emu, es89, node-sie-*, …).
+- **Temporary files** go in your worktree's `tmp/` (gitignored). Never write into `/tmp` or other
+  projects.
+
+## Inputs you can use
+
+| What | Where |
+|---|---|
+| EL71 fullflash (stock v45) | `FW89_FULLFLASH_EL71=/workspace/es89/EL71v45.bin` |
+| S75 fullflash (stock v40) | `FW89_FULLFLASH_S75=/workspace/fullflashes/S75v40lg1.bin` |
+| Emulator | `PMB887X_EMU=/workspace/pmb887x-emu/build-fresh/pmb887x-emu` (docs: `/workspace/pmb887x-emu/docs/usage.md`) |
+| bsp (board data, registers, validated tests) | `third_party/bsp` after T0.1; before that `/workspace/pmb887x-emu/bsp` |
+| Stock EL71 firmware in Ghidra | MCP program `/es89/EL71` (EL71v45). **Read-only:** no renaming, comments or saving. There is no S75 program; ask the coordinator if you need one. |
+| Toolchain | `scripts/setup-toolchain.sh` (from T0.1) installs `arm-none-eabi-gcc`, newlib, CMake and the Python venv. The container doesn't have them by default and sometimes loses packages: rerun the script. |
+| Emulator driver | `tools/emu/emu.py` (from T0.2). Before T0.2 lands, run the emulator directly on a copy in your `tmp/`. **Don't run** `/workspace/es89/tools/emu.py`: it writes its run state into es89. |
+
+**Fullflash files are never written.** Every tool works on a copy. Never pass `--rw` with an
+original.
+
+## Rules (in addition to AGENTS.md)
+
+**Scope and records**
+- **Stay in scope.** Problems outside your task go into your final report, one line each; don't
+  fix them.
+- **Facts only from the stock firmware.** Anything you learn from Ghidra or a disassembly goes
+  into `doc/hw/<topic>.md` with the addresses it came from, before you write code that depends on
+  it. Never copy decompiled code.
+- **Emulator problems:**
+  - Write the problem up in `doc/emu-gaps/<date>-<topic>.md` (template in
+    `doc/emu-gaps/README.md`) and name it in your report.
+  - Stop work on that item. Don't add workarounds or special cases for the emulator.
+  - Don't contact the emulator or bsp projects.
+- **Decisions:** if your task requires a design decision the architecture doesn't cover, take the
+  simplest option that keeps the layering rules. Record it under "Proposed decisions" in your
+  report; the coordinator adds accepted ones to `doc/decisions.md`.
+
+**Code**
+- **Style:** C17, `SPDX-License-Identifier: MIT` in every file, and the style in `.clang-format`
+  and `.editorconfig` (from T0.1): tabs, 100 columns.
+- **Comments:** only where the intent is not obvious.
+- **Layering:** keep to the table in [doc/architecture.md](doc/architecture.md#layers).
+  `scripts/check.sh` enforces it.
+- **No Siemens data in the repo:** no fullflash pieces, DSP streams or EEPROM dumps. Tests read
+  them from `FW89_FULLFLASH_*` at run time and skip when the variable is unset.
+
+**Shell, emulator and checks**
+- Before each shell command, say in one sentence what it does and why.
+- **Emulator instances:**
+  - Prefix instance names with your worktree name.
+  - Stop every instance you start.
+  - Boot both phones when your task touches anything board-specific.
+- **Checks:** run `scripts/check.sh` before you finish (once it exists, i.e. after T0.1). It must
+  pass, or its failures must be explained in your report.
+
+## Conventions
+
+These names are fixed so that tasks fit together. If a task introduces one of them, it uses
+exactly these names.
+
+| What | Name |
+|---|---|
+| Build | `python3 tools/fw89.py build --board el71|s75 [--debug]` → `build/<board>/fw89-<board>.img` and `.elf` |
+| Emulator flash | `tools/fw89img build-flash --board el71 --base $FW89_FULLFLASH_EL71 --image … --out build/el71/flash.bin` (or `python3 tools/fw89.py flash --board el71` from T2.2) |
+| Emulator driver | `python3 tools/emu/emu.py start NAME --device siemens-el71 --flash FILE [--serial] [--wav] [--sdcard DIR\|IMG] [--accessory A] [--trace-io CH]`, then `serial`, `key`, `shot`, `script`, `wait`, `mon`, `stop` on NAME |
+| Serial pass/fail lines | Debug output that a test matches starts with a fixed tag and is documented in the brief that defines it, for example `FW89 …` (banner), `SDRAM OK`, `HB <n>` |
+| All checks | `scripts/check.sh` (tiers: lint, build, host tests, emulator tests) |
+| Host tests | `test/host/`, run by ctest |
+| Emulator tests | `test/emu/<board>/`; committed goldens in `test/emu/<board>/goldens/` |
+| Docs | hardware facts `doc/hw/`, emulator gaps `doc/emu-gaps/`, spike results `doc/spikes/`, UI design `doc/ui/` |
+| Board names | `el71`, `s75` (emulator devices `siemens-el71`, `siemens-s75`) |
+
+## Committing
+
+- **Branch:** commit on your branch `fw89-<name>` only. Never merge into `main` and never touch
+  other branches.
+- **Granularity:** small commits, each with a clear message, and generated files together with
+  their generator.
+- **Message trailer:** every commit message ends with the attribution lines the coordinator puts
+  in your prompt (a `Co-Authored-By:` line and a `Claude-Session:` line for the current
+  session), for example:
+  ```
+  Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+  Claude-Session: https://claude.ai/code/session_…
+  ```
+
+## Final report (your last message)
+
+1. What you did, and the commits on your branch.
+2. How you checked it: commands and results, screenshot or WAV paths.
+3. What does not work yet, and why.
+4. Emulator gaps written up (file names).
+5. Hardware facts written up (file names).
+6. Proposed decisions.
+7. Problems noticed outside your task, one line each.
+
+## Notes from earlier tasks
+
+(The coordinator adds lessons here as tasks finish.)

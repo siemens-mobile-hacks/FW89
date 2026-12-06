@@ -1,0 +1,129 @@
+# Version 1 roadmap
+
+**Version 1** is a media player with the phone shell around it, on the EL71 and the S75, in
+pmb887x-emu ([decisions.md](decisions.md) D10). This file lists the milestones and tasks, the
+order they can run in, and the risks. Each task has a brief in [tasks/](tasks/); the brief is
+what a task agent works from.
+
+## How the work runs
+
+- **One agent per task**, in its own worktree `/workspace/FW89-wt/<name>` on branch
+  `fw89-<name>`, following [BRIEF.md](../BRIEF.md). The coordinator session merges into `main`.
+- **At most three tasks run at once (D15),** one per lane:
+
+  | Lane | Covers |
+  |---|---|
+  | A — platform | boot, the NuttX port, flash, power |
+  | B — tooling and drivers | image tools, board data, display, keypad, card, UI framework |
+  | C — research, media, design | spikes, mockups, DSP, codecs, tags |
+
+- **A task is done** when its acceptance checks pass and the coordinator has merged it. A task
+  that hits an emulator gap writes it up in [emu-gaps/](emu-gaps/) and stops that item (D13).
+
+## Milestones
+
+| Milestone | Result | Tasks |
+|---|---|---|
+| M0 Foundations | Repo and toolchain, emulator driver, approved mockups, the facts needed to boot, NuttX and DSP spikes | T0.1–T0.4, S0.1–S0.3 |
+| M1 First light | FW89's own code prints a banner on both phones, started by the stock bootcore | T1.1–T1.3 |
+| M2 NuttX | NuttX shell and its OS test pass on both phones; one command builds images | T2.1–T2.3 |
+| M3 Drivers | Flash file system, display, keys, card, RTC/battery/PMIC, DSP sound | T3.1–T3.6 |
+| M4 Framework | Bus, settings, UI framework, power service, SDK | T4.1–T4.4 |
+| M5 Media | Decoders (DSP and ARM), audio service, tags and library, the player | T5.1, T5.1d, T5.2–T5.4 |
+| M6 Shell | Idle and menu, file manager, settings, power screens | T6.1–T6.4 |
+| M7 Version 1 | Both phones at parity, budgets met, ELF loader, hardware checklist | T7.1–T7.4 |
+
+## Tasks
+
+| ID | Lane | Task | Depends on | Acceptance in short |
+|---|---|---|---|---|
+| [T0.1](tasks/T0.1-repo-skeleton.md) | B | Repo skeleton, submodules, toolchain install script, `scripts/check.sh` with lint | – | `scripts/check.sh` passes; toolchain script works in a fresh container |
+| [S0.1](tasks/S0.1-nuttx-arm926-spike.md) | A | Can NuttX run an out-of-tree ARM926 chip? | – | Go/fallback write-up in doc/spikes/ |
+| [S0.2](tasks/S0.2-dsp-facts.md) | C | DSP facts: EL71 and S75 streams and audio sequences, free DSP memory, rates, AMR | – | doc/hw/dsp-*.md with addresses |
+| [S0.3](tasks/S0.3-dsp-toolchain-spike.md) | C | Choose a TeakLite toolchain; run FW89 DSP code next to the stock stream | S0.2 | A FW89 DSP routine answers a command in the emulator |
+| [T0.2](tasks/T0.2-emulator-driver.md) | B | Emulator driver (from es89 emu.py) and an audit of the emulator's models | T0.1 | Stock EL71 and S75: screenshot, key script, WAV; gaps written up |
+| [T0.3](tasks/T0.3-ui-mockups.md) | C | Interactive mockup page; **owner approval** | – | Owner signs off; tokens JSON committed |
+| [T0.4](tasks/T0.4-boot-handover-facts.md) | A | CPU state at the bootcore's jump; clocks, EBU, SDRAM, PMIC watchdog facts | – | doc/hw/boot-handover.md, clocks.md, ebu-sdram.md, watchdog.md |
+| [T1.1](tasks/T1.1-fw89img.md) | B | Image tool: layout check, protected regions, DSP extraction, flash merge | T0.1 | Tests on copies of EL71v45 and S75v40 |
+| [T1.2](tasks/T1.2-boardgen.md) | B | Board generator and `boards/*.toml` | T0.1 | Output matches the bsp's generated headers |
+| [T1.3](tasks/T1.3-bare-hello.md) | A | Bare-metal first light: header, head.S, watchdogs, clocks, SDRAM, polled UART | T0.4, T1.1, T1.2, T0.2 | Banner and SDRAM test on both phones |
+| [T2.1](tasks/T2.1-nuttx-port.md) | A | NuttX chip and board: MMU, VIC, timer, serial, SVC hook | S0.1, T1.3 | NSH prompt, `ostest` passes on both phones |
+| [T2.2](tasks/T2.2-build-pipeline.md) | B | `tools/fw89.py build`, CMake userland, image; boot test in check.sh | T2.1 | check.sh builds and boots both phones |
+| [T2.3](tasks/T2.3-hal-test-harness.md) | B | Bare-metal HAL tests over serial boot | T1.3 | HAL tests run and report TAP |
+| [T3.1](tasks/T3.1-nor-littlefs.md) | A | NOR driver, MTD, littlefs at `/data` | T2.1 | Files survive reboot; power-cut test |
+| [T3.2](tasks/T3.2-display.md) | B | DIF, DMA, JBT6K71 and SSD1286, backlight | T2.2 | Test-pattern screenshots match goldens |
+| [T3.3](tasks/T3.3-keypad.md) | B | Keypad, END via the PMIC, slider, key roles | T2.2 | Key script gives the expected event log |
+| [T3.4](tasks/T3.4-sd-card.md) | B | MMCI, SD protocol, FAT at `/card` | T3.3 | Card image and directory read and write |
+| [T3.5](tasks/T3.5-rtc-adc-pmic.md) | A | RTC, ADC battery, PMIC core, watchdog policy, power-off | T3.1 | Time survives reboot; battery reads in range |
+| [T3.6](tasks/T3.6-dsp-manager-pcm.md) | C | DSP manager, PCM output, PMIC audio routing | T2.1, S0.2 | 440 Hz tone captured with correct pitch and length |
+| [T4.1](tasks/T4.1-lib-core.md) | A | lib: bus, settings store, paths, text | T2.2 | Host tests |
+| [T4.2](tasks/T4.2-ui-framework.md) | B | LVGL port, app manager, theme, fonts, i18n, multi-tap | T3.2, T3.3, T0.3, T4.1 | Screen goldens per density; RAM and flash report |
+| [T4.3](tasks/T4.3-powerd.md) | A | Power service: gauge, low battery, backlight, keylock, sleep, charge mode | T3.5, T4.1 | Screenshots and traces |
+| [T4.4](tasks/T4.4-sdk.md) | A | SDK v0.1 and SVC dispatch test | T4.2, T4.1 | Apps build against the SDK only |
+| [T5.1](tasks/T5.1-arm-codecs.md) | C | ARM fallback decoders and the decoder registry (host first) | S0.2 | Golden decodes within tolerance |
+| [T5.1d](tasks/T5.1d-dsp-decoders.md) | C | FW89 DSP decoders, FLAC first | S0.3, T3.6, T5.1, T3.1 | Bit-exact PCM hashes; preferred by the registry |
+| [T5.2](tasks/T5.2-audiod.md) | C | Audio service: buffering, resampling, volume, EQ, routing | T3.6, T5.1, T4.1 | WAV matches reference; EQ changes the spectrum |
+| [T5.3](tasks/T5.3-media-metadata.md) | C | Tags, encodings, cover art, library index (host first) | T0.1 | Fixture tests |
+| [T5.4](tasks/T5.4-player-app.md) | C | Player app and background control | T5.2, T5.3, T4.4 | Plays from the card; controls from idle and keys |
+| [T6.1](tasks/T6.1-idle-menu.md) | B | Idle screen, main menu, keypad lock | T4.4, T4.3 | Scripted flows match goldens on both phones |
+| [T6.2](tasks/T6.2-file-manager.md) | B | File manager | T4.4, T3.4 | Copy, move, delete, rename flows |
+| [T6.3](tasks/T6.3-settings-about.md) | A | Settings and About (with licenses) | T4.4, T4.3 | Settings persist across reboot |
+| [T6.4](tasks/T6.4-power-screens.md) | A | Power-off, charging and low-battery screens | T4.3, T4.4 | Scripted flows and PMIC traces |
+| [T7.1](tasks/T7.1-two-board-parity.md) | B | EL71 and S75 at parity; full v1 walkthrough | M6 | Full walkthrough on both phones |
+| [T7.2](tasks/T7.2-budgets.md) | A | RAM, flash and CPU budgets, 8 MiB build | M6 | Budget report; 8 MiB configuration boots |
+| [T7.3](tasks/T7.3-elf-loader.md) | A | ELF loader (stretch goal) | T4.4 | A test app loads from `/card` |
+| [T7.4](tasks/T7.4-hardware-checklist.md) | C | Hardware bring-up checklist for the owner | T3.5, T3.6, T4.3 | Checklist reviewed by the owner |
+
+## Order
+
+Critical path: **T0.1 → T1.1/T1.2 → T1.3 → T2.1 → T2.2 → T3.2/T3.3 → T4.2 → T4.4 → T6.x → T7.1.**
+
+T0.4 must be done before T1.3, and S0.1 before T2.1. Lane C keeps the DSP, codec, media and
+design work moving on the host while lane A brings the platform up.
+
+A possible sequence of waves (at most three tasks at a time):
+
+| Wave | Lane A | Lane B | Lane C |
+|---|---|---|---|
+| 1 | T0.4 | T0.1 | T0.3 (owner review runs in the background) |
+| 2 | S0.1 | T0.2 | S0.2 |
+| 3 | T1.3 (after T1.1 and T1.2) | T1.1, then T1.2 | S0.3 |
+| 4 | T2.1 | T2.3 | T5.3 |
+| 5 | T3.1 | T2.2 | T5.1 |
+| 6 | T3.5 | T3.2, then T3.3 | T3.6 |
+| 7 | T4.1 | T3.4 | T5.1d |
+| 8 | T4.3 | T4.2 | T5.2 |
+| 9 | T4.4 | (T4.2 follow-ups) | T7.4 |
+| 10 | T6.3, T6.4 | T6.1, T6.2 | T5.4 |
+| 11 | T7.2, T7.3 | T7.1 | – |
+
+## Risks
+
+| # | Risk | Mitigation |
+|---|---|---|
+| 1 | NuttX's ARM9 code has bit-rotted, or an out-of-tree custom chip doesn't work | S0.1 runs first. Fallback: the chip directory carries its own ARM9 vector and context-switch code. NuttX itself stays unmodified. |
+| 2 | No room or no toolchain for DSP decoders (about 1.3k words free) | Overlays via WRITE_PROG; ARM decoders built in parallel (D11) |
+| 3 | The S75's DSP stream uses a different command sequence than the EL71's, and the bsp has no S75 audio test | S0.2 finds it from the S75 firmware (facts only); per-board personalities |
+| 4 | Emulator gaps: PMIC watchdog, power-off, charger and lights; headset key; battery variation | T0.2 audits early; acceptance uses I2C/GPIO traces where an effect isn't modelled; gaps reported (D13) |
+| 5 | littlefs on 128–256 KiB blocks: space use, compaction pauses | metadata_max tuning, inline files, few directories, pack files; T3.1 measures; deep audio buffers |
+| 6 | Code runs from the same flash that littlefs programs | Separate read-while-write banks; flash code in RAM; T3.1 verifies the partitions on both chips |
+| 7 | Real-hardware safety: PMIC watchdog window, charging, protected regions | Tools verify protected regions byte by byte; owner review; T7.4 checklist; hardware sessions only with the owner |
+| 8 | Licensing: Siemens data slipping into the repo, a GPL dependency sneaking in | Blob guard in check.sh, facts-only reverse engineering (D14), THIRD_PARTY.md reviewed in T7.1 |
+| 9 | Speed on the ARM926 (AAC plus UI); the emulator isn't cycle-accurate | ARMv5E assembly in the decoders, ARM code for codecs and Thumb for UI, DSP decoders; real speed is checked in the hardware phase |
+| 10 | Font flash cost for broad Unicode | Configurable ranges, low-bpp CJK fallback; measured in T4.2 |
+| 11 | The two phones' bootcores jump differently (S75 entry pointer leads to a trampoline) | The image carries both forms; T0.4 confirms on both |
+
+## Assumptions to verify
+
+Each has a task that checks it.
+
+| Assumption | Checked in |
+|---|---|
+| The bootcores check only `CJKT` and don't look at the FFS or the firmware contents | T0.4, T1.3 |
+| The CPU state at the jump: MMU, caches, clocks, SDRAM already set up or not | T0.4 |
+| Read-while-write bank layout of the ST M58PR512LE (EL71) and the two Intel chips (S75); the second S75 chip at A2000000 | T3.1, T1.1 |
+| What memory is at address 0 after the boot ROM is unmapped (low vectors), or high vectors are needed | T2.1 |
+| Whether STM can raise a compare interrupt | T2.1 |
+| The S75's protected regions and stock-stream address | T1.1, S0.2 |
+| NuttX: custom ARM926 chip, `make export`, atomics without LDREX/STREX | S0.1 |
+| TeakLite vs TeakLite II instruction differences for the candidate toolchains | S0.3 |
