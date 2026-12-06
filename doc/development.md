@@ -68,7 +68,7 @@ exits non-zero if any tier fails.
 | `lint` | `scripts/lint.py` over the repository, then its self-tests | implemented |
 | `build` | both board images, release and debug | for each board: the bare-metal image (`os/bare/build.sh`, T1.3), the NSH image (`fw89.py build --config nsh`) and FW89's image in release and debug (`fw89.py build [--debug]`); logs in `build/check-build-<board>-<what>.log`. Skipped without `arm-none-eabi-gcc` or fw89img's dependencies |
 | `host` | host tests, ctest over `test/host/` (`cmake -S test/host -B build/host`, `cmake --build build/host`, then `ctest`) | implemented: `test/host/tools/` (T0.2), `test/host/fw89img/` (T1.1), `test/host/boardgen/` (T1.2), `test/host/lib/` (T4.1), `test/host/media/` (T5.3); more from T4.x, T5.x. After ctest, `scripts/coverage.py` reports the line coverage of `lib/` (gcov; target 80 %) |
-| `emu` | emulator tests, when `FW89_FULLFLASH_EL71` / `FW89_FULLFLASH_S75` are set | on each board whose fullflash is set: `test/emu/bare_hello.py` with 10 heartbeats (T1.3), `test/emu/nuttx_nsh.py` for `nsh` (30 s uptime check, T2.1), then FW89's release and debug images up to `fw89_main: bus OK` (30 s for the banner, 30 s more for `fw89_main`) and 5 s idle (T2.2); logs in `build/check-emu-<board>-*.log`. More from T2.3, T7.1 |
+| `emu` | emulator tests, when `FW89_FULLFLASH_EL71` / `FW89_FULLFLASH_S75` are set | on each board whose fullflash is set: `test/emu/bare_hello.py` with 10 heartbeats (T1.3), `test/emu/nuttx_nsh.py` for `nsh` (30 s uptime check, T2.1), then FW89's release and debug images up to `fw89_main: bus OK` (30 s for the banner, 30 s more for `fw89_main`) and 5 s idle (T2.2), then the HAL tests, `tools/emu/haltest.py` with every suite, plus the deliberately failing selftest on the EL71 (T2.3, [HAL tests](#hal-tests)); logs in `build/check-emu-<board>-*.log`. More from T7.1 |
 
 ### Lint rules
 
@@ -79,7 +79,7 @@ Each violation is printed as `rule: path[:line]: message`.
 | Rule | What it refuses |
 |---|---|
 | `layering-nuttx` | `#include <nuttx/…>` or `<arch/…>` outside `os/` |
-| `layering-regs` | a register header outside `hal/` and `os/nuttx/arch/`: anything under a `regs/` directory (FW89's shim `hal/regs/pmb887x.h`), the bsp's generated `gen/cpu.h`, `gen/dsp.h`, `gen/board*.h`, `gen/peripheral/…`, and `pmb887x.h` / `pmb887*_regs.h` / `pmb887*_dsp.h` |
+| `layering-regs` | a register header outside `hal/`, `os/nuttx/arch/` and the bare-metal test programs (`test/hal/`, `test/emu/el71/dsp-hello/`): anything under a `regs/` directory (FW89's shim `hal/regs/pmb887x.h`), the bsp's generated `gen/cpu.h`, `gen/dsp.h`, `gen/board*.h`, `gen/peripheral/…`, and `pmb887x.h` / `pmb887*_regs.h` / `pmb887*_dsp.h` |
 | `layering-lib` | in `lib/`, an include other than a C17/POSIX header, a public header of a library in `lib/` (`lib/<name>/include/…`) or a `"…"` file inside `lib/` |
 | `layering-apps` | in `apps/`, a `<…>` include other than `<fw89/…>` or a C17/POSIX header, or a `"…"` include that leaves the app's own directory `apps/<app>/` |
 | `spdx` | a `.c .h .S .py .ts .mjs .sh .cmake` file or `CMakeLists.txt` without `SPDX-License-Identifier:` in its first 20 lines |
@@ -104,7 +104,8 @@ Each violation is printed as `rule: path[:line]: message`.
 `test/host/CMakeLists.txt` is a standalone CMake project (it doesn't touch the firmware build).
 Each subdirectory adds its tests with `add_test`; Python tests run as `unittest` modules under
 `.venv/bin/python` and keep temporary files in `build/host-tests/`. `test/host/tools/` tests the
-emulator driver's PNG comparison and the WAV analysis with synthetic inputs.
+emulator driver's PNG comparison, the WAV analysis and the HAL test runner's verdict
+(`tools/emu/haltest.py`) with synthetic inputs.
 `test/host/fw89img/` runs fw89img's TypeScript tests with Node (one ctest per test file) and its
 typecheck; the tests on real fullflashes run when `FW89_FULLFLASH_EL71` / `FW89_FULLFLASH_S75`
 are set.
@@ -254,15 +255,114 @@ the kept regions:
 FW89_FULLFLASH_EL71=… python3 test/emu/bare_hello.py --board el71 --heartbeats 120
 ```
 
+The same script builds the HAL test program (T2.3): `os/bare/build.sh B haltest SUITE.c...`
+links `test/hal/main.c`, `test/hal/tap.c` and the given suites into `build/<board>/haltest.elf`
+and `.img` ([HAL tests](#hal-tests)).
+
 **Include paths:** `hal/` sources get `-Ihal/include -Ibuild/<board>/gen -Ihal/regs
 -Ithird_party/bsp/lib/gen`, in this order. `hal/regs/pmb887x.h` explains why: the bsp's
 generated register header includes `<pmb887x.h>`, which must find the shim, and the bsp's `gen/`
-has a `board.h` of its own. Other layers get neither `hal/regs` nor the bsp.
+has a `board.h` of its own. Other layers get neither `hal/regs` nor the bsp, except the HAL tests in `test/hal/`, which
+check register state: they get `hal/`'s paths plus `-Ios/bare`.
 
 **Early boot contract:** `hal/src/boot/head.S` (entry `__start` at 0xA0080100) calls
 `hal_boot_early()` and then `fw89_os_start(boot_flags)`, which the OS layer provides
 (`hal/include/hal/boot.h`). Until `fw89_os_start` has copied `.data` and cleared `.bss`, code
 may only use the stack (top of SRAM) and variables marked `HAL_SRAM_NOINIT`.
+
+## HAL tests
+
+HAL drivers are tested without NuttX (T2.3): a test program built on `os/bare` runs in the
+emulator and reports TAP on the serial console, and `tools/emu/haltest.py` judges it.
+
+```sh
+export FW89_FULLFLASH_EL71=… FW89_FULLFLASH_S75=…
+python3 tools/emu/haltest.py --board el71                          # every suite, about 8 s
+python3 tools/emu/haltest.py --board s75 --suite vic --suite usart  # some suites, in this order
+python3 tools/emu/haltest.py --board el71 --suite fail \
+  --expect-fail 'fail: deliberately failing assertion'             # passes only if that test fails
+```
+
+**How a run works:**
+- `haltest.py` builds the image with `os/bare/build.sh <board> haltest <suite files>`, writes it
+  into FW89's slot of a copy of the fullflash (`fw89img build-flash` → `build/<board>/haltest-flash.bin`),
+  boots it with `--serial --trace-io GPIO --trace-time`, waits (`--timeout`, 120 s) for the
+  result line or a `PANIC` line, stops the instance and judges the log
+  (`build/run/<name>/serial.log`). The instance is `haltest-<board>` unless `--name` says otherwise.
+- The test program boots like FW89 itself: stock bootcore, `head.S`, `hal_boot_early()`. Every
+  test therefore runs on the real board init (clocks, flash timings, SDRAM, watchdogs), and the
+  `boot` suite checks that init. Loading through the boot ROM's serial boot, as the bsp's tests
+  do, was not chosen: it skips the bootcore and `hal_boot_early()`'s starting state, needs a
+  host-side loader, and limits the program to 96 KiB of SRAM. Building a flash costs about a
+  second.
+- **A run fails**, naming the test, on: a `not ok` line; a `PANIC` line (an exception or
+  `hal_panic`, reported with the suite and the last test before it); a reset (a second `TAP
+  version 13`); no result line before the timeout; a plan or result line that doesn't match the
+  tests seen; the bsp's `third_party/bsp/unit/tap-result.awk` disagreeing with the verdict; an
+  interval between `PM_WADOG` toggles in the GPIO trace outside `hal/wdt.h`'s window.
+
+**The test program** (`test/hal/main.c`): USART0 at 115200, `.data` and `.bss`
+(`bare_init_ram()`), then `bare_os_init()` (below), then every suite linked in, in link order,
+then the plan and the result line; afterwards it only serves the PMIC watchdog. A suite after
+which an interrupt arrived from a source without a handler gets an extra `not ok`.
+
+**`hal/os.h` on bare metal** (`os/bare/os.c`, `os/bare/vectors.S`):
+- One thread; MMU and D-cache stay off.
+- **Interrupts:** `bare_os_init()` sets the IRQ, FIQ, abort and undefined-instruction stacks (in
+  `.bss`), moves ITCM from 0x01000000 to address 0 and copies the vector table there (low
+  vectors without an MMU; the stock firmware also has ITCM at 0, [hw/interrupts.md](hw/interrupts.md)
+  fact 11), masks every VIC source through `hal/vic.h` and unmasks IRQ. FIQ stays masked. The IRQ
+  vector claims the source (`VIC_IRQ_CURRENT`), calls its handler in IRQ mode with IRQ masked (no
+  nesting) and acknowledges it. `hal_irq_set_prio` takes 1–15 (higher first). A source without
+  a handler is masked when it fires and counted (`bare_irq_unhandled()`).
+- **Time:** `hal_time_us` and the delays poll the STM.
+- **Waits:** `hal_msleep`, `hal_sem_wait` and `hal_sem_timedwait` spin, serving the PMIC
+  watchdog. They don't use WFI: with a polled time base nothing guarantees a wake-up, and a
+  sleeping CPU would starve the watchdog. `hal_sem_post` is interrupt-safe; mutexes do nothing.
+- **Exceptions** (undefined instruction, aborts, SWI, FIQ, a jump to address 0) end in
+  `hal_panic`: `PANIC <what> at pc=… spsr=… fsr=… far=…` on the console, then no more watchdog
+  service, so the PMIC resets the phone.
+
+**Adding a test:**
+1. Put a suite in `test/hal/suites/<name>.c`; the file name is the suite's name.
+   ```c
+   // SPDX-License-Identifier: MIT
+   #include <hal/foo.h>
+   #include "../tap.h"
+
+   HALTEST_SUITE(foo) {
+   	tap_ok(hal_foo_init() == 0, "hal_foo_init succeeds");
+   	tap_eq_u32("FOO_CON after init", 0x11, FOO_CON);
+   }
+   ```
+   Every suite in `test/hal/suites/` runs by default (`boot` first, the others alphabetically),
+   so check.sh's emulator tier picks it up. Until T2.2, add the driver's own sources to
+   `hal_src` in `os/bare/build.sh`.
+2. Report with `tap_ok(cond, fmt, ...)`, `tap_eq_u32`, `tap_in_range` (both print the values
+   on failure), `tap_skip` and `tap_diag` (`test/hal/tap.h`). Names appear as `<suite>: <name>`;
+   keep them unique, since failures are reported by name.
+3. Test the driver through its `hal/` API, and read registers to check what it did:
+   `test/hal/` may include `<pmb887x.h>` (lint exception).
+4. Leave the hardware as the suite found it: mask the sources it enabled, detach its handlers,
+   stop its timers. The `boot` suite runs first because it checks the clocks before any suite
+   changes them.
+5. Loops wait against `hal_stm_us()` with a deadline. Serve the watchdog (`hal_pmic_wdt_poll()`,
+   or use `hal_msleep`/`hal_sem_timedwait`) in any wait that can last a second; every `tap_*`
+   call serves it too. Keep IRQ masked for less than a second.
+6. Timing bounds must survive the emulator's host stalling a few milliseconds now and then; check
+   lower bounds tightly and upper bounds loosely.
+7. Nothing reaches the console while USART0 runs at another rate: report afterwards (see
+   `suites/usart.c`). Before reprogramming USART0, wait about two character times after
+   `hal_usart0_flush` ([hw/usart.md](hw/usart.md) fact 6).
+8. Run it on both phones.
+
+**Selftests** (`test/hal/selftest/`, never run by default): `fail` has a deliberately failing
+assertion between two passing ones (check.sh runs it on the EL71 with `--expect-fail`); `crash`
+executes an undefined instruction and shows the PANIC report.
+
+S0.3's DSP harness (`test/emu/el71/dsp-hello/`) is not built on `os/bare`: it links the bsp's
+runtime and the bsp's DSP and EL71 audio drivers, which FW89 has no HAL for yet (T3.6). Its
+`run.py` judges its TAP output with `haltest.py`'s checks.
 
 ## Building FW89
 

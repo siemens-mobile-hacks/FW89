@@ -5,6 +5,9 @@ emulator flash, run it, and check the TAP result and the stock PCM tone in the c
 
 Needs FW89_FULLFLASH_EL71 (exits 77, "skip", without it) and the Teakra tools
 (dsp/tools/build-teakra.sh, run here when they are missing). Everything is built in --build-dir.
+
+The harness links the bsp's runtime and its DSP and audio drivers, so it is not built on os/bare;
+its TAP output (the bsp's test.c) is judged by the HAL test runner's checks (tools/emu/haltest.py).
 """
 import argparse
 import os
@@ -15,6 +18,9 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[3]
+sys.path.insert(0, str(ROOT / "tools/emu"))
+
+import haltest  # noqa: E402
 SOURCES = ("hello", "overlay-xor", "overlay-negsum")
 SKIP = 77
 FLASH_BASE = 0xA0000000
@@ -74,7 +80,7 @@ def emulate(name, flash, timeout):
 	emu = [sys.executable, "tools/emu/emu.py"]
 	run(*emu, "start", name, "--device", "siemens-el71", "--flash", flash, "--serial", "--wav")
 	try:
-		subprocess.run(emu + ["wait", name, "--serial", "# result:", "--timeout", str(timeout)],
+		subprocess.run(emu + ["wait", name, "--serial", haltest.END, "--timeout", str(timeout)],
 			cwd=ROOT)
 	finally:
 		run(*emu, "stop", name)
@@ -106,7 +112,11 @@ def main():
 	(build_dir / "serial.log").write_text(log)
 	print(log)
 
-	ok = "# result: PASS" in log
+	tap = haltest.parse_tap(log)
+	failures = haltest.problems(tap) + haltest.failed_tests(tap)
+	for failure in failures:
+		print("FAIL", failure)
+	ok = not failures
 	python = ROOT / ".venv/bin/python"
 	tone = subprocess.run([python, "tools/emu/audio.py", "tone", wav, "--freq", "440",
 		"--min-duration", "2.5"], cwd=ROOT)

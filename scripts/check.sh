@@ -120,6 +120,20 @@ tier_emu() {
 				--name "$tree-fw89-$board" >"$log" 2>&1 || status=1
 			grep -E '^(PM_WADOG|FAIL|PASS)' "$log"
 		done
+		# --- T2.3 HAL tests: every suite in test/hal/suites/, built by os/bare/build.sh; on the
+		# EL71 also the selftest whose failing assertion must fail the run (doc/development.md).
+		python3 tools/emu/haltest.py --board "$board" \
+			--name "$tree-haltest-$board" >"build/check-emu-$board-haltest.log" 2>&1 ||
+			status=1
+		grep -E '^(PM_WADOG|FAIL|PASS)' "build/check-emu-$board-haltest.log"
+		if [ "$board" = el71 ]; then
+			python3 tools/emu/haltest.py --board el71 --suite fail \
+				--expect-fail 'fail: deliberately failing assertion' \
+				--name "$tree-haltest-fail-el71" >build/check-emu-el71-haltest-fail.log 2>&1 ||
+				status=1
+			grep -E '^(FAIL|PASS)' build/check-emu-el71-haltest-fail.log
+		fi
+		# --- end of T2.3 HAL tests
 	done
 	[ "$ran" -eq 1 ] || return "$SKIP"
 	return "$status"

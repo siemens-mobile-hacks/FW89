@@ -13,6 +13,8 @@
 #include <hal/usart.h>
 #include <hal/wdt.h>
 
+#include "bare.h"
+
 _Static_assert(HAL_SDRAM_SIZE == FW89_BOARD_RAM_SIZE, "the bsp board's RAM size");
 
 #define BAUD 115200
@@ -21,9 +23,6 @@ _Static_assert(HAL_SDRAM_SIZE == FW89_BOARD_RAM_SIZE, "the bsp board's RAM size"
 #define HEADER_GIT_ID (*(const volatile uint32_t *)(0xA0080000u + 0x4C))
 #define HEADER_FLAGS  (*(const volatile uint16_t *)(0xA0080000u + 0x50))
 #define HEADER_DIRTY  0x1
-
-/* Linker symbols (os/bare/fw89-bare.ld). */
-extern uint32_t _eronly[], _sdata[], _edata[], _sbss[], _ebss[];
 
 static void put_u32(uint32_t v, unsigned base, unsigned min_digits) {
 	char buf[11];
@@ -96,16 +95,7 @@ static bool sdram_pass(uint32_t (*pattern)(uint32_t index, uint32_t addr)) {
 	return true;
 }
 
-static void init_ram(void) {
-	const uint32_t *src = _eronly;
-
-	for (uint32_t *dst = _sdata; dst < _edata;)
-		*dst++ = *src++;
-	for (uint32_t *dst = _sbss; dst < _ebss;)
-		*dst++ = 0;
-}
-
-/* In .data and .bss on purpose: the heartbeat shows that init_ram() worked. */
+/* In .data and .bss on purpose: the heartbeat shows that bare_init_ram() worked. */
 static volatile uint32_t hb_period_us = 1000000;
 static uint32_t hb_count;
 
@@ -123,7 +113,7 @@ _Noreturn void fw89_os_start(uint32_t boot_flags) {
 	put_u32(HAL_SDRAM_SIZE >> 20, 10, 1);
 	hal_usart0_puts("\n");
 
-	init_ram();
+	bare_init_ram();
 
 	uint32_t next = hal_stm_us() + hb_period_us;
 	for (;;) {

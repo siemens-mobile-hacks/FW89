@@ -7,8 +7,9 @@
  *   reserved: fw89img mkimage writes the trampoline, the 0x38 pointer, "CJKT" and the FW89
  *   header there. head.S's entry, __start, is at 0xA0080100.
  * - .ramfunc is stored in flash and runs from SRAM; hal_boot_early() copies it.
- * - .data and .bss live in SDRAM; the bare main initialises them after its SDRAM test.
- * - The early stack is at the top of SRAM.
+ * - .data and .bss live in SDRAM; the bare program initialises them (bare_init_ram()). The
+ *   exception stacks are in .bss.
+ * - The early stack is at the top of SRAM; it stays the program's stack.
  */
 ENTRY(__start)
 
@@ -27,6 +28,10 @@ SECTIONS {
 		*(.text .text.*)
 		*(.rodata .rodata.*)
 		. = ALIGN(4);
+		/* HAL test suites (test/hal/haltest.h), in link order. */
+		_shaltest_suites = .;
+		KEEP(*(.haltest_suites))
+		_ehaltest_suites = .;
 	} >flash
 
 	.ARM.exidx : {

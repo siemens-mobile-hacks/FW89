@@ -2,12 +2,15 @@
 
 ## Summary
 
-FW89 puts its exception vectors at **0xFFFF0000** (SCTLR.V = 1) and leaves **virtual address 0
-unmapped**. The reason is that, once SCU_ROMAMCR bit 0 is cleared, physical address 0 is not a
+FW89 on NuttX puts its exception vectors at **0xFFFF0000** (SCTLR.V = 1) and leaves **virtual
+address 0 unmapped**. The reason is that, once SCU_ROMAMCR bit 0 is cleared, physical address 0 is not a
 private vector page. It is a mirror of internal SRAM: the same bytes as 0x00080000, where FW89
 keeps its L1 page table. The stock firmware avoids this by enabling ITCM at 0 first; FW89 keeps
 ITCM at 0x01000000, like the bsp. FW89 currently leaves ROMAMCR set (the boot ROM stays visible at
 PA 0), which doesn't matter while VA 0 is unmapped.
+
+The bare-metal programs (`os/bare`, no MMU) instead move ITCM to address 0 and keep low vectors
+there, as the stock firmware does (fact 11).
 
 The VIC is per-source: each source has a priority (0 masks it) and an FIQ route bit. Reading the
 CURRENT register opens a priority frame and ACK closes it, separately for IRQ and FIQ.
@@ -33,6 +36,7 @@ CURRENT register opens a priority frame and ACK closes it, separately for IRQ an
 | 8 | Reading VIC_IRQ_CURRENT (or VIC_FIQ_CURRENT) returns the highest-priority pending source in bits 7:0 and opens a frame at its priority; 0 means none and opens nothing. Writing 1 to VIC_IRQ_ACK (VIC_FIQ_ACK) closes the newest frame. An ACK with no frame open is ignored. | el71, s75 | emulator `qemu/hw/arm/pmb887x/vic.c:154-194` | verified (emulator) |
 | 9 | A source can be raised by software through its SRC register (SRE \| SETR). SCU EXTI0 routed to FIQ this way is taken on the FIQ vector at once when CPSR.F is cleared; the FIQ handler masks the source (VIC_CON = 0) before ACK. | el71, s75 | bsp `unit/vic/test.c:91-97`; "FIQ selftest OK" in the nsh boot log | verified (emulator) |
 | 10 | NuttX's ARM9 code starts every thread with FIQ masked (`arch/arm/src/arm/arm_initialstate.c`, PSR_F_BIT). Under FW89/NuttX an FIQ is therefore taken only before the scheduler starts or inside exception handlers that unmask it; nothing routes a source to FIQ yet. | el71, s75 | NuttX 13.1.1 source | from code |
+| 11 | With the MMU off (os/bare), ITCM moved to address 0 (CP15 c9 ITCM region register = 0x00000011, the stock's value, fact 5) holds the low vectors: after copying a table there, IRQs (software-raised SCU EXTI0 and GPTU0 SRC7, GPTU0 T2A overflow, USART0 TBUF) and an undefined instruction are taken through it. Data writes to 0 reach the ITCM. | el71, s75 | `os/bare/vectors.S`; `tools/emu/haltest.py` (suite `vic`, selftest `crash`); emulator `qemu/hw/arm/pmb887x/tcm.c` (ITCM is a RAM region mapped at its base) | verified (emulator) |
 
 ## Sequence
 

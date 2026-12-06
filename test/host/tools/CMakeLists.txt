@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-foreach(test test_screen test_audio test_check_includes)
+foreach(test test_screen test_audio test_check_includes test_haltest)
 	add_test(NAME tools.${test}
 		COMMAND "${FW89_PYTHON}" -B -m unittest -v ${test}
 		WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
