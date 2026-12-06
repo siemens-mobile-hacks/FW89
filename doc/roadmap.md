@@ -39,7 +39,7 @@ what a task agent works from.
 |---|---|---|---|---|
 | [T0.1](tasks/T0.1-repo-skeleton.md) | B | Repo skeleton, submodules, toolchain install script, `scripts/check.sh` with lint | – | `scripts/check.sh` passes; toolchain script works in a fresh container |
 | [S0.1](tasks/S0.1-nuttx-arm926-spike.md) | A | Can NuttX run an out-of-tree ARM926 chip? | – | Go/fallback write-up in doc/spikes/ |
-| [S0.2](tasks/S0.2-dsp-facts.md) | C | DSP facts: EL71 and S75 streams and audio sequences, free DSP memory, rates, AMR | – | doc/hw/dsp-*.md with addresses |
+| [S0.2](tasks/S0.2-dsp-facts.md) | C | DSP facts: EL71 audio in full; S75 stream and PCM playback only; free DSP memory, rates, AMR | – | doc/hw/dsp-*.md with addresses |
 | [S0.3](tasks/S0.3-dsp-toolchain-spike.md) | C | Choose a TeakLite toolchain; run FW89 DSP code next to the stock stream | S0.2 | A FW89 DSP routine answers a command in the emulator |
 | [T0.2](tasks/T0.2-emulator-driver.md) | B | Emulator driver (from es89 emu.py) and an audit of the emulator's models | T0.1 | Stock EL71 and S75: screenshot, key script, WAV; gaps written up |
 | [T0.3](tasks/T0.3-ui-mockups.md) | C | Interactive mockup page; **owner approval** | – | Owner signs off; tokens JSON committed |
@@ -103,7 +103,7 @@ A possible sequence of waves (at most three tasks at a time):
 |---|---|---|
 | 1 | NuttX's ARM9 code has bit-rotted, or an out-of-tree custom chip doesn't work | S0.1 runs first. Fallback: the chip directory carries its own ARM9 vector and context-switch code. NuttX itself stays unmodified. |
 | 2 | No room or no toolchain for DSP decoders (about 1.3k words free) | Overlays via WRITE_PROG; ARM decoders built in parallel (D11) |
-| 3 | The S75's DSP stream uses a different command sequence than the EL71's, and the bsp has no S75 audio test | S0.2 finds it from the S75 firmware (facts only); per-board personalities |
+| 3 | The S75's DSP stream uses a different command sequence than the EL71's, the bsp has no S75 audio test, and the emulator doesn't fully model S75 audio | S0.2 finds the S75's PCM playback sequence only; full audio work is EL71-first; per-board personalities; the rest waits for the emulator (D11) |
 | 4 | Emulator gaps: PMIC watchdog, power-off, charger and lights; headset key; battery variation | T0.2 audits early; acceptance uses I2C/GPIO traces where an effect isn't modelled; gaps reported (D13) |
 | 5 | littlefs on 128–256 KiB blocks: space use, compaction pauses | metadata_max tuning, inline files, few directories, pack files; T3.1 measures; deep audio buffers |
 | 6 | Code runs from the same flash that littlefs programs | Separate read-while-write banks; flash code in RAM; T3.1 verifies the partitions on both chips |

@@ -144,7 +144,8 @@ The bank layout is **(verify)**: 4 MiB read-while-write banks are assumed.
 | dspfw | A0F80000–A0FBFFFF | DSP startup stream from the user's fullflash, kept outside the image so it survives updates |
 | crashlog | A0FC0000–A0FFFFFF | panic dump |
 | data | A1000000–A3F3FFFF | littlefs `/data`: everything up to EEFULL (old firmware tail, TEGIC, the FFS regions, the empty unnamed region) |
-| EEFULL, EXIT | A3F40000–A3FFFFFF | kept; EEFULL readable for calibration |
+| EEFULL | A3F40000–A3FBFFFF | kept; readable for calibration |
+| spare | A3FC0000–A3FFFFFF | FW89's (stock EXIT); v1 leaves it erased |
 
 ### S75 flash map
 
@@ -159,11 +160,12 @@ read-while-write partitions are **(verify)**.
 | dspfw | A0F80000–A0FBFFFF | DSP startup stream |
 | crashlog | A0FC0000–A0FFFFFF | panic dump |
 | data | A1000000–A3F9FFFF | littlefs `/data`: everything up to EEFULL (old firmware tail, the FFS regions, the empty unnamed region) |
-| EEFULL, EXIT | A3FA0000–A3FFFFFF | kept; EEFULL readable for calibration |
+| EEFULL | A3FA0000–A3FDFFFF | kept; readable for calibration |
+| spare | A3FE0000–A3FFFFFF | FW89's (stock EXIT); v1 leaves it erased |
 
 **Rules:**
 - **FW89's own layout (D8).** The stock partition table is ignored. Only the kept regions
-  (BCORE, EELITE, EEFULL, EXIT) are fixed; everything else is laid out here.
+  (BCORE, EELITE, EEFULL) are fixed; everything else is laid out here.
 - **Same slots on both phones.** fw, dspfw and crashlog sit at the same addresses on both
   phones, so most of the image layout is shared. Only the data region's end and block size
   differ.
@@ -214,7 +216,7 @@ build/el71/flash.bin` (TypeScript):
    SHA-256 list) into dspfw.
 3. Write the image and erase the data region. littlefs is formatted by FW89 on first boot; a host
    formatter (`tools/mklfs`, from the littlefs submodule) can pre-load test files.
-4. Verify that the kept regions (BCORE, EELITE, EEFULL, EXIT) are byte-identical to the base.
+4. Verify that the kept regions (BCORE, EELITE, EEFULL) are byte-identical to the base.
    Refuse to write the output otherwise.
 5. Put the emulator's `.esn` sidecar next to the output: the base's own, or the one cached for
    the base's hash ([research/emulator.md](research/emulator.md)).

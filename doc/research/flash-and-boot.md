@@ -17,7 +17,7 @@ Sources: the stock firmware's own region table, recorded by web-tools' region te
 | FFS_1 "Cache" (1:) | A3A00000, 5 MiB | Stock file system | reused as littlefs |
 | (unnamed) | A3F00000, 256 KiB | Empty (all 0xFF) in EL71v45; x65flasher counts it as firmware | FW89's (littlefs) |
 | EEFULL | A3F40000, 512 KiB | Large EEPROM blocks (calibration, IMEI-related, settings) | **never written**; calibration may be read |
-| EXIT | A3FC0000, 256 KiB | Records of unverified purpose (28 % non-0xFF) | **never written** |
+| EXIT | A3FC0000, 256 KiB | Records of unverified purpose (28 % non-0xFF) | FW89's (spare) |
 
 The partition names used in the code are in a table at A08BA410 (EEFULL, FFS_0/1/2, EELITE,
 TEGIC, EXIT, BCORE). The EEPROM block format, and which blocks are security-related, are described
@@ -28,8 +28,8 @@ comments).
 ### How the stock firmware finds its partitions (FW89 doesn't need this)
 
 FW89 lays the flash out itself (decision D8), so these facts only matter for `fw89img inspect`
-and for understanding stock images. FW89 needs only the kept regions (BCORE, EELITE, EEFULL,
-EXIT), whose addresses are fixed per model and listed in the board overlays.
+and for understanding stock images. FW89 needs only the kept regions (the bootcore,
+EELITE and EEFULL), whose addresses are fixed per model and listed in the board overlays.
 
 - The stock firmware finds its partitions through an `"OTP\0"`-tagged pointer inside the firmware
   area: near offset 5 MB in EL71v45, 1.7 MB in S68v52.
@@ -59,7 +59,7 @@ Source: `report.json` entry for `S75v40lg1.bin` (same file as `/workspace/fullfl
 | FFS_2 | A39C0000, 5.75 MiB | reused as littlefs |
 | (unnamed) | A3F80000, 128 KiB | Empty (all 0xFF) in S75v40lg1; x65flasher counts it as firmware. FW89's (littlefs) |
 | EEFULL | A3FA0000, 256 KiB | **never written** |
-| EXIT | A3FE0000, 128 KiB | **never written** (records of unverified purpose, including the string `M_x75`) |
+| EXIT | A3FE0000, 128 KiB | Records of unverified purpose, including the string `M_x75`. FW89's (spare) |
 
 The second flash chip starts at A2000000 (CS2), which is assumed from the 32 MiB chip size and must
 be verified in the emulator's EBU setup (T1.1).

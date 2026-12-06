@@ -105,8 +105,8 @@ owner forwards anything worth sending.
 
 - **FW89 owns the flash layout (owner, 2026-12-06).** The stock partition table, FFS_0/1/2,
   TEGIC and the language and resource areas mean nothing to FW89.
-  - All flash is FW89's except the regions kept for the phone's own data: the bootcore (BCORE)
-    and EELITE, EEFULL and EXIT.
+  - All flash is FW89's except the bootcore (BCORE) and the EEPROM regions (EELITE, EEFULL).
+    EXIT is FW89's too (owner, same day).
   - Each board overlay defines FW89's map; it is not read from the stock firmware.
 - The old FFS regions are reformatted as littlefs, and old files are not imported.
 - The memory card uses FAT with long file names.
@@ -116,18 +116,18 @@ owner forwards anything worth sending.
 compatibility with the stock firmware, which FW89 replaces anyway. The drive letters keep a later
 ElfPack layer possible (D17).
 
-*Why these regions are kept:* checked in EL71v45 and S75v40lg1 (non-0xFF share per region):
+*What the regions hold:* checked in EL71v45 and S75v40lg1 (non-0xFF share per region):
 
 | Region | EL71 | S75 | What it holds |
 |---|---|---|---|
 | EELITE | 23 % | 35 % | phone-specific EEPROM blocks: calibration, settings |
 | EEFULL | 23 % | 27 % | phone-specific EEPROM blocks: calibration, identity |
-| EXIT | 28 % | 22 % | records of unverified purpose (the S75's include a model string) |
+| EXIT | 28 % | 22 % | records of unverified purpose (the S75's include a model string); FW89's anyway |
 | unnamed region | empty | empty | – |
 | S75 UNUSED region | – | empty | – |
 
 The EEPROM data can't be recreated if lost. FW89 reads calibration from EELITE and EEFULL but
-never writes them. The empty regions are FW89's.
+never writes them. EXIT and the empty regions are FW89's.
 
 ## D9. UI: own design, mockups first, broad Unicode
 
@@ -173,6 +173,12 @@ community decoded FLAC on a phone DSP. Research then showed two limits:
   free.
 
 Building both paths at once keeps v1 from waiting on the riskiest part.
+
+*S75 audio scope (owner, 2026-12-06):* the emulator doesn't fully model the S75's audio yet.
+On the S75, version 1 only researches and accepts plain WAV (PCM) playback through the stock
+stream. DSP decoders, EQ, volume curves and routing are researched and accepted on the EL71.
+ARM-decoded formats reach the S75 through the same PCM path, so they are expected to work there,
+but their S75 acceptance waits for the emulator.
 
 ## D12. The stock DSP startup stream is used permanently
 
