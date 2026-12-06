@@ -236,9 +236,16 @@ $E stop emu-el71
   searches what arrives after the send. `--send` understands `\r`, `\n` and `\xNN`. Headset
   accessories take the console lines, so the console is silent in headset tests.
 - **Scripts:** one command per line: `sleep S`, `key K[:ms] …`, `shot NAME` (to
-  `OUTDIR/NAME.png`), `expect REGEX [TIMEOUT]` (each expect searches after the previous match),
-  `# comment`. `capture NAME <start options> --script FILE --out DIR` starts, runs the script and
-  stops.
+  `OUTDIR/NAME.png`), `send TEXT` (to the serial console, with the same escapes as `--send`),
+  `expect REGEX [TIMEOUT]` (each expect searches after the previous match or send), `# comment`.
+  `capture NAME <start options> --script FILE --out DIR` starts, runs the script and stops.
+- **GSM network and SIM:** `--gsm cell` (the built-in cell, default), `--gsm off`,
+  `--gsm trxmux[:HOST:PORT]` (the Osmocom network of `tools/gsmnet/gsmnet.py`, default
+  127.0.0.1:5750) or `--gsm osmotrx:HOST:PORT`. The built-in cell takes `--gsm-arfcn N`,
+  `--gsm-pcs1900` and `--gsm-gsmtap HOST` (GSMTAP to UDP 4729; `tools/gsmnet/gsmtap.py capture`
+  records it). The virtual SIM takes `--sim virtual|none`, `--sim-imsi`, `--sim-operator`,
+  `--sim-ki`, `--sim-pin1` and `--sim-storage FILE` (used in place, created when missing). Results
+  and recipes: [research/emulator-gsm.md](research/emulator-gsm.md).
 - **Screenshots:** `shot --compare` exits 1 on a mismatch and writes `OUT.diff.png` (red: differing
   pixels, blue: masked). A mask is a PNG of the screen's size; every pixel that isn't black is
   ignored. `--tolerance N` allows a per-channel difference of N. `compare ACTUAL GOLDEN` does the
