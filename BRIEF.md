@@ -163,3 +163,9 @@ exactly these names.
   - DMA: `hal_dcache_clean` drains the write buffer after `up_clean_dcache`.
   - NuttX compiles without `-nostdinc`, so newlib headers can leak in; the layering lint can't
     rely on include paths alone.
+- **T0.3** (approved design, D20/D21):
+  - The UI spec is `doc/ui/README.md`; colours, sizes, spacing and timings come only from
+    `doc/ui/tokens.json`. Never hard-code them.
+  - Approved artifact version `1796576191-bfc8`. Where the page and the README differ (drive
+    letters, D17), the README wins.
+  - For browser screenshots, `/workspace/web-tools/node_modules/playwright` can be used read-only.
