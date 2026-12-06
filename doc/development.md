@@ -66,9 +66,9 @@ exits non-zero if any tier fails.
 | Tier | What | State |
 |---|---|---|
 | `lint` | `scripts/lint.py` over the repository, then its self-tests | implemented |
-| `build` | both board images, release and debug | the bare-metal image (`os/bare/build.sh`, T1.3) and the NuttX `nsh` and `fw89` images (`os/nuttx/build.sh`, T2.1) for both boards; the full build comes with T2.2. Skipped without `arm-none-eabi-gcc` or fw89img's dependencies |
+| `build` | both board images, release and debug | for each board: the bare-metal image (`os/bare/build.sh`, T1.3), the NSH image (`fw89.py build --config nsh`) and FW89's image in release and debug (`fw89.py build [--debug]`); logs in `build/check-build-<board>-<what>.log`. Skipped without `arm-none-eabi-gcc` or fw89img's dependencies |
 | `host` | host tests, ctest over `test/host/` (`cmake -S test/host -B build/host`, `cmake --build build/host`, then `ctest`) | implemented: `test/host/tools/` (T0.2), `test/host/fw89img/` (T1.1), `test/host/boardgen/` (T1.2), `test/host/lib/` (T4.1), `test/host/media/` (T5.3); more from T4.x, T5.x. After ctest, `scripts/coverage.py` reports the line coverage of `lib/` (gcov; target 80 %) |
-| `emu` | emulator tests, when `FW89_FULLFLASH_EL71` / `FW89_FULLFLASH_S75` are set | `test/emu/bare_hello.py` with 10 heartbeats (T1.3), then `test/emu/nuttx_nsh.py` for `nsh` (20 s uptime check) and `fw89` (5 s idle) (T2.1), on each board whose fullflash is set; more from T2.2, T2.3, T7.1 |
+| `emu` | emulator tests, when `FW89_FULLFLASH_EL71` / `FW89_FULLFLASH_S75` are set | on each board whose fullflash is set: `test/emu/bare_hello.py` with 10 heartbeats (T1.3), `test/emu/nuttx_nsh.py` for `nsh` (30 s uptime check, T2.1), then FW89's release and debug images up to `fw89_main: bus OK` (30 s for the banner, 30 s more for `fw89_main`) and 5 s idle (T2.2); logs in `build/check-emu-<board>-*.log`. More from T2.3, T7.1 |
 
 ### Lint rules
 
@@ -228,7 +228,7 @@ $E stop emu-el71
 
 ## Bare-metal image
 
-Until T2.2's build exists, `os/bare/build.sh el71|s75` builds the bare-metal first light (T1.3):
+`os/bare/build.sh el71|s75` builds the bare-metal first light (T1.3), outside `fw89.py`:
 boardgen into `build/<board>/gen/`, then `hal/` and `os/bare/` compiled with
 `arm-none-eabi-gcc`, linked with `os/bare/fw89-bare.ld` into `build/<board>/fw89-bare.elf`, and
 `fw89img mkimage` writes `build/<board>/fw89-bare.img`. It prints a banner, tests SDRAM and then
@@ -250,38 +250,169 @@ has a `board.h` of its own. Other layers get neither `hal/regs` nor the bsp.
 (`hal/include/hal/boot.h`). Until `fw89_os_start` has copied `.data` and cleared `.bss`, code
 may only use the stack (top of SRAM) and variables marked `HAL_SRAM_NOINIT`.
 
-## NuttX image
+## Building FW89
 
-Until T2.2's front end exists, `os/nuttx/build.sh [--again] el71|s75 nsh|fw89` builds a NuttX
-image (T2.1) into `build/<board>/nuttx-<config>.elf` and `.img`:
+```sh
+python3 tools/fw89.py build --board el71             # release: build/el71/fw89-el71.img, .elf, .map
+python3 tools/fw89.py build --board s75 --debug      # debug: build/s75-debug/fw89-s75.img, …
+python3 tools/fw89.py build                          # both boards (--board is repeatable)
+python3 tools/fw89.py build --board el71 --config nsh   # NuttX's NSH image: build/el71/nuttx-nsh.img
+python3 tools/fw89.py flash --board el71             # build/el71/flash.bin from $FW89_FULLFLASH_EL71
+python3 tools/fw89.py run --board el71 --seconds 20  # build, flash, boot, print the serial console
+python3 tools/fw89.py clean [--board el71] [--debug|--release]
+```
 
-- `nsh`: NSH on the serial console, ostest, assertions, the FIQ selftest;
-- `fw89`: no NSH, the init task is `fw89_main` (a stub that prints `fw89_main: stub`).
+`build` prints only its steps, the `size` line and a summary (image bytes and share of the fw
+region, static SDRAM and SRAM); NuttX's output goes to `build/<board>/nuttx-<config>.log`
+(`-v` shows everything). `--fresh` makes the NuttX tree and the CMake directory afresh; `-j N`
+sets the parallelism (default: all CPUs). `run` names its emulator instance `<tree>-run-<board>`
+(`--name` to change it), passes arguments after `--` to QEMU, stops the instance at Ctrl-C or
+after `--seconds` (`--keep` leaves it running), and takes `--no-build`. `flash` and `run` take
+`--base FILE` instead of the environment variable, and `--debug` and `--config` like `build`.
 
-NuttX's Make build writes into its own tree, so the script builds in
-`build/<board>/nuttx-<config>/`: `nuttx/` and `apps/` are `git archive` copies of
-`third_party/nuttx*` (plus the `.version` file `git describe` would give), and `fw89/` holds
-copies of `hal/`, `os/nuttx/`, boardgen's `gen/` and the bsp's `lib/gen`. It runs
-`tools/configure.sh -l -a ../apps ../fw89/os/nuttx/boards/pmb887x/configs/<config>` and `make`
-with the venv on `PATH` (kconfiglib), then `fw89img mkimage`. `--again` refreshes the `fw89/`
-copies and runs `make` in the configured tree; without it the tree is made afresh (about a
-minute). NuttX's CMake build doesn't support ARM926, so Make it is.
+### What `build` does
+
+Following [spikes/S0.1-nuttx.md](spikes/S0.1-nuttx.md), "Recommended build flow":
+
+1. **boardgen** writes `OUT/gen/` (`board.h`, `board.c`, `defconfig.fragment`, `flashmap.json`).
+2. **NuttX tree** `OUT/nuttx-<config>/`, made afresh when a pin (nuttx, nuttx-apps,
+   littlefs), the configuration (the config's `defconfig`, `configs/common/*.defconfig`, the
+   boardgen fragment) or a `Kconfig` under `os/nuttx/` changed, otherwise reused:
+   - `nuttx/`, `apps/`: `git archive` of `third_party/nuttx` and `third_party/nuttx-apps`, plus
+     the `.version` file `git describe` would give;
+   - `nuttx/fs/littlefs/littlefs/`: `third_party/littlefs` with an empty `.git` marker, where
+     NuttX would otherwise download littlefs (a copy, not a link: `lfs_util.h` includes
+     `../lfs_nuttx_defines.h`);
+   - `fw89/`: `hal/`, `os/nuttx/`, boardgen's `gen/` and the bsp's `lib/gen`, plus the fragment
+     as `configs/common/boardgen.defconfig`. These are synced on every build: a file is copied
+     only when its content changed, so Make rebuilds only what changed, and a file deleted in
+     the source is deleted in the copy (`sync/` lists what was copied);
+   - configured with `tools/configure.sh -l -a ../apps ../fw89/os/nuttx/boards/pmb887x/configs/<config>`,
+     with the venv first on `PATH` (kconfiglib).
+3. **NuttX with Make:** `make context`, then `make -C arch/arm/src head.o board/libboard.a`,
+   then `make export`. The export leaves out the chip's head object and, unless the final link
+   ran, `libboard.a`, so both are built first; the head is copied to `OUT/nuttx-<config>/head.o`.
+   The export package is unpacked into `OUT/nuttx-<config>/export/`, again keeping files whose
+   content didn't change, so CMake recompiles only what a header change touches. Its
+   `scripts/ld.script` (the board's, still with `#include <nuttx/config.h>`) is preprocessed into
+   `OUT/nuttx-<config>/ld.script`.
+4. **CMake** (`CMakeLists.txt`, toolchain `cmake/arm-none-eabi.cmake`, Ninja, in `OUT/cmake/`)
+   builds the userland against the export and links `OUT/fw89-<board>.elf`: the head object
+   first, then FW89's objects, then one `--start-group` with FW89's libraries and every library
+   in the export's `libs/`; `-T ld.script --entry=__start --gc-sections`, map in
+   `OUT/fw89-<board>.map`.
+5. **Image:** `fw89img mkimage --flashmap OUT/gen/flashmap.json` flattens the ELF (what
+   `objcopy -O binary` would do) and fills in 0x00–0xFF, with the debug flag for `--debug`. The
+   build fails if the image is larger than the fw region of `flashmap.json`.
+
+`--config nsh` runs steps 1 and 2, a plain `make`, and step 5 on NuttX's own `nuttx` ELF:
+`OUT/nuttx-nsh.elf` and `.img` (NSH on the console, ostest, assertions, the FIQ selftest).
+
+NuttX's CMake build doesn't support ARM926, and Make writes into its own tree, the apps tree and
+the board's `src/`; hence Make, in a copy (`third_party/` is never written).
+
+### Build directories
+
+| Path | What |
+|---|---|
+| `build/<board>/` | release build: `fw89-<board>.elf`, `.img`, `.map`, `flash.bin`, `gen/`, `boardgen.log` |
+| `build/<board>/nuttx-fw89/` | NuttX tree of the release build: `nuttx/`, `apps/`, `fw89/`, `export/`, `head.o`, `ld.script`, `tree.json` (what the tree was made from) |
+| `build/<board>/nuttx-fw89.log` | NuttX's configure and Make output |
+| `build/<board>/cmake/` | CMake build directory of the userland |
+| `build/<board>/nuttx-nsh/`, `nuttx-nsh.{elf,img,log}` | the NSH image (`--config nsh`) |
+| `build/<board>-debug/` | the same for `--debug`, with the tree `nuttx-fw89-debug/` |
+
+### Release and debug
+
+| | release | debug (`--debug`) |
+|---|---|---|
+| NuttX config | `configs/fw89` (`CONFIG_NDEBUG`) | `configs/fw89-debug`: assertions, error and warning output |
+| userland | `-Os -g -DNDEBUG` | `-Og -g -DFW89_DEBUG=1` |
+| image header | | debug flag (bit 1) |
+
+Both include `configs/common/base.defconfig` (every FW89 NuttX config), the boardgen fragment and
+`configs/common/fw89.defconfig`: init task `fw89_main`, message queues for lib/bus
+(`CONFIG_MQ_MAXMSGSIZE=64`, 64 preallocated messages; more come from the heap), procfs,
+`CONFIG_DEBUG_OPT_UNUSED_SECTIONS` so `--gc-sections` drops unused NuttX code. NuttX is `-Os`
+in both. Every config uses NuttX's own libm (`CONFIG_LIBM`), so `<math.h>` is in the export:
+the default would link newlib's libm, whose header the userland can't see.
+
+### Compiler flags and layers
+
+- **Every userland target:** `-mcpu=arm926ej-s -mfloat-abi=soft -mthumb -std=c17
+  -ffunction-sections -fdata-sections -fno-common -D__NuttX__`. Headers come only from the
+  export's `include/` and GCC's own `include/` (`-nostdinc`): newlib's headers are never on the
+  path (S0.1 export caveat 4). The export has no `<setjmp.h>` (`CONFIG_ARCH_SETJMP_H` is off).
+- **Thumb by default; ARM** for every target defined under `third_party/codecs/` and for those
+  listed in `FW89_ARM_CODE` in `CMakeLists.txt` (`-marm`). NuttX itself and `hal/` are ARM; they
+  are built by NuttX's Make.
+- **Layers:** `CMakeLists.txt` adds every `lib/<name>/`, `services/<name>/`, `ui/` and
+  `apps/<name>/` that has a `CMakeLists.txt`. Each target sees the export, GCC's headers and the
+  include directories of what it links; apps link `fw89_sdk` (`sdk/include`) and nothing else.
+  FW89's own targets compile with `-Wall -Wextra -Werror`, and `tools/check_includes.py` runs in
+  front of the compiler: it resolves every `#include` of the source and of the FW89 headers it
+  reaches with the compiler's search path and fails the compile when one leaves the layer
+  (`file:line: error: layering (apps): #include <nuttx/config.h> is a NuttX header; …`). Include
+  paths alone can't keep NuttX out, because NuttX's POSIX headers include `<nuttx/…>`
+  themselves. Targets whose sources are under `third_party/` are neither checked nor held to
+  `-Werror`.
+- `hal/`, `os/nuttx/` and later `platform/` are compiled by NuttX's Make (the chip's
+  `Make.defs`), not by CMake.
+
+### Adding a library, service or app
+
+- **Library:** `lib/<name>/CMakeLists.txt` with `add_library(fw89_<name> STATIC …)`,
+  `target_include_directories(fw89_<name> PUBLIC include)` and `target_link_libraries` for the
+  other libraries it uses. The same file serves the host tests (`test/host/lib/`), so it must not
+  use anything firmware-only. It is found by the glob; nothing else to edit.
+- **Service:** `services/<name>/CMakeLists.txt`, the same way. A service's start function is
+  called from `services/init/src/fw89_main.c`. Only code that the image references is linked:
+  `fw89_main` is the root.
+- **App:** `apps/<name>/CMakeLists.txt` with a library that links `fw89_sdk` only.
+- **Third-party code:** `third_party/<name>/` with its own target (see `services/mediad` for
+  lodepng and tjpgd); for ARM code, add the target to `FW89_ARM_CODE`.
+- **T5.1's decoders:** when `third_party/codecs/CMakeLists.txt` exists it is added before the
+  layers and all its targets are compiled as ARM; `services/audiod/` is picked up by the
+  services glob and links the codec targets by name.
+
+### Offline
+
+The build downloads nothing. Every input is a submodule, and the one NuttX component that would
+download (littlefs, `fs/littlefs/Make.defs`) is provisioned from `third_party/littlefs`. Checked
+by building both boards from a fresh clone with `http_proxy`, `https_proxy` and `ALL_PROXY` set
+to a closed port and `curl` and `wget` on `PATH` replaced by stubs that log and fail (network
+namespaces are not available in the container): no stub was called and nothing tried to connect.
+
+### NuttX side
 
 - The chip is `os/nuttx/arch/pmb887x/` and the board `os/nuttx/boards/pmb887x/`, both "custom"
   to NuttX, which is never edited. One board serves every phone: the configs `#include`
-  boardgen's defconfig fragment (copied in as `configs/common/boardgen.defconfig`), and the
-  board's `Kconfig` declares its `CONFIG_FW89_*` options, since NuttX drops undeclared ones.
+  boardgen's defconfig fragment, and the board's `Kconfig` declares its `CONFIG_FW89_*` options,
+  since NuttX drops undeclared ones.
 - The chip compiles `hal/src/boot`, `stm`, `usart` and `os/nuttx/adapters/hal_os.c` (hal/os.h
   on NuttX) with the include order above; NuttX's `mkdeps` needs their `VPATH` entries relative.
 - Boot: head.S → `hal_boot_early()` → `fw89_os_start()` (`pmb887x_start.c`): console, MMU and
-  caches, `.data`/`.bss`, banner, FIQ stack, then `nx_start` on the idle stack after `.bss`.
+  caches, `.data`/`.bss`, banner, FIQ stack, then `nx_start` on the idle stack after `.bss`, and
+  NuttX starts `fw89_main` (`services/init`).
 
-`test/emu/nuttx_nsh.py --board B [--config nsh|fw89]` builds (with `--again`), makes a flash,
-boots it and checks the banner, the prompt or the stub's line, a single boot and the PMIC
-watchdog toggles; `--uptime S`, `--ostest` and `--idle S` add the T2.1 acceptance checks:
+### Serial lines and the boot test
+
+| Line | From |
+|---|---|
+| `FW89 <git id>[-dirty] board=<b> hwid=<n> cpu=<MHz> os=nuttx` | the chip, before NuttX starts |
+| `fw89_main: start board=<b> build=<release\|debug>` | `fw89_main`, first thing |
+| `fw89_main: bus OK` | a lib/bus call between two threads over NuttX's message queues worked |
+| `fw89_main: bus FAIL <step> <errno>` | it didn't (`open`, `thread`, `call` or `reply`) |
+
+`test/emu/nuttx_nsh.py --board B [--config nsh|fw89] [--debug]` builds with `fw89.py`, makes a
+flash, boots it and checks the banner, then the NSH prompt (`nsh`) or the two `fw89_main`
+lines within `--main-timeout` seconds (`fw89`, default 30), a single boot, the PMIC watchdog
+toggles and `fw89img verify`. `--uptime S`, `--ostest` and `--idle S` add the T2.1 acceptance
+checks:
 
 ```sh
 FW89_FULLFLASH_EL71=… python3 test/emu/nuttx_nsh.py --board el71 --uptime 60 --ostest --idle 600
+FW89_FULLFLASH_S75=… python3 test/emu/nuttx_nsh.py --board s75 --config fw89 --debug --idle 5
 ```
 
 ## Debugging FW89 with gdb
