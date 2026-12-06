@@ -1,0 +1,18 @@
+LodePNG 20261102
+
+Upstream:  https://github.com/lvandeve/lodepng.git
+Revision:  079d5f920f602d306fef17e3edeb5810d82c9e55 (2026-12-03)
+Fetched:   2026-12-06
+License:   zlib, see LICENSE
+
+Local changes:
+- lodepng.cpp is copied unchanged as lodepng.c (upstream: "rename lodepng.cpp to lodepng.c to
+  compile as C"). SHA-256 of the copy: 32cdd7a395b5476a3fe4615305a99066dc4d37aaea6988643cca8b4eccc352cc
+- lodepng.h unchanged.
+- FW89 compiles it with LODEPNG_NO_COMPILE_ENCODER, LODEPNG_NO_COMPILE_DISK,
+  LODEPNG_NO_COMPILE_ANCILLARY_CHUNKS and LODEPNG_NO_COMPILE_CPP (decoder only), and with
+  LODEPNG_NO_COMPILE_ALLOCATORS: services/mediad/src/thumbs.c supplies lodepng_malloc,
+  lodepng_realloc and lodepng_free, so the decoder's memory is counted with mediad's.
+
+Why not LVGL's bundled copy: it is rewired to lv_malloc, lv_fs and lv_draw_buf, and
+services/mediad may not include LVGL (doc/architecture.md, layers). See T5.3's report.
