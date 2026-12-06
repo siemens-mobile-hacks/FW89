@@ -15,12 +15,12 @@ key-log: * press SOFT_RIGHT soft_right
 key-log: * release SOFT_RIGHT soft_right
 key-log: * press SEND send
 key-log: * release SEND send
-key-log: * press MUSIC play_pause
-key-log: * release MUSIC play_pause
+key-log: * press MUSIC app_switcher
+key-log: * release MUSIC app_switcher
 key-log: * press PLAY_PAUSE music
 key-log: * release PLAY_PAUSE music
-key-log: * press PTT app_switcher
-key-log: * release PTT app_switcher
+key-log: * press PTT play_pause
+key-log: * release PTT play_pause
 key-log: * press CAMERA camera
 key-log: * release CAMERA camera
 key-log: * press VOLUME_UP volume_up

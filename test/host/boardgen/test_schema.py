@@ -95,11 +95,11 @@ class Overlay(Base):
         self.refused('key role "keys.app_switcher" is missing', 'el71',
                      (r'^app_switcher = .*\n', ''))
         self.refused('keys.app_switcher = "BROWSER": the board has no such key', 'el71',
-                     (r'^app_switcher = "PTT"', 'app_switcher = "BROWSER"'))
+                     (r'^app_switcher = "MUSIC"', 'app_switcher = "BROWSER"'))
         self.refused('keys.app_switcher = "PTT": the board has no such key', 's75',
                      (r'^app_switcher = "BROWSER"', 'app_switcher = "PTT"'))
-        self.refused('keys.music and keys.app_switcher are both "PTT"', 'el71',
-                     (r'^music = "PLAY_PAUSE"', 'music = "PTT"'))
+        self.refused('keys.music and keys.app_switcher are both "MUSIC"', 'el71',
+                     (r'^music = "PLAY_PAUSE"', 'music = "MUSIC"'))
         self.refused('unknown key "keys.power"', 'el71', (r'^\[keys\]', '[keys]\npower = "END_CALL"'))
         self.refused('"keys.camera" must be a string', 'el71', (r'^camera = .*', 'camera = 1'))
         # Optional roles may be left out.

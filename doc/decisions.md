@@ -281,9 +281,13 @@ damage nothing but are hard to debug, and keeps the repository free of Siemens c
   screen a long press opens the power-off dialog (coordinator's resolution, since power-off needs
   a key too).
 - **Running apps:** apps keep running when you leave them. A key shows the list of running apps
-  and their screens to switch between: BROWSER on the S75. The EL71 has no BROWSER key (MUSIC
-  sits in its matrix position), so it uses the PTT side key, which v1 doesn't otherwise use
-  (coordinator's choice).
+  and their screens to switch between: the S75's BROWSER (OPERATOR) key at [1,6]. The EL71 has
+  the same key at [1,6], labelled DIRECT LINE, with the same stock key code (0x11; T3.3,
+  `doc/hw/keypad.md`), so it is the switcher there too. *Amended 2026-12-06 (coordinator):* this
+  first said the EL71 had no BROWSER key and used its PTT side key; that came from the bsp's
+  shifted EL71 key names. Roles now follow the stock key codes, so each role is the same key on
+  both phones: MUSIC is [2,6], and play/pause is the side key that sends the S75's play/pause
+  code (the bsp's EL71 "PTT").
 - **CJK text:** the owner can't judge its legibility. Keep the CJK fallback at the largest size
   that fits, and treat legibility as unverified.
 
@@ -392,3 +396,16 @@ from `doc/ui/tokens.json` so that a rework stays cheap.
 - **Debug commands:** debug builds read `fw89 <command>` lines from the serial console after
   `bus OK` (`services/init/src/debug_cmd.c`). Tasks add their test commands to this one loop.
   Release builds have no console commands.
+
+## D27. Key events (T3.3)
+
+*Coordinator, 2026-12-06, from T3.3's report and `doc/hw/keypad.md`:*
+- **Timing:** repeat after 500 ms, then every 150 ms, for every key except END; long press at
+  700 ms (the mockups' `motion.longPressMs`) for every key, END included. END is ignored until its
+  first release after power-on (the ONLINE start holds it).
+- **Delivery:** `/dev/keys` returns whole `struct input_event` records (time, type, key, role,
+  value); each open file has its own 32-entry queue that drops its oldest event when full.
+- **Roles over names:** each board overlay maps roles to keys by the stock key codes, so a role
+  is the same physical key on both phones (D20 amended).
+- **Slider:** reported as the raw levels of its two switches until it's known which level means
+  open (the emulator can't move it; T7.4 checks on hardware).

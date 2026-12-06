@@ -30,7 +30,7 @@ BOARDS = {'el71': 'siemens-el71', 's75': 'siemens-s75'}
 # D20 and the bsp boards: the app switcher key, and whether there is a slider. The hardware IDs
 # are the ones the stock firmware accepts (doc/hw/boot-handover.md, "Hardware ID").
 EXPECTED = {
-    'el71': {'app_switcher': 'PTT', 'slider': ['OPEN_CLOSE_SW1', 'OPEN_CLOSE_SW2'],
+    'el71': {'app_switcher': 'MUSIC', 'slider': ['OPEN_CLOSE_SW1', 'OPEN_CLOSE_SW2'],
              'block': 0x40000, 'panel': ('jbt6k71', 240, 320, 180), 'hardware_id': 408},
     's75': {'app_switcher': 'BROWSER', 'slider': [], 'block': 0x20000,
             'panel': ('ssd1286', 132, 176, 0), 'hardware_id': 400},
