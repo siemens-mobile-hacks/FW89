@@ -522,7 +522,11 @@ the default would link newlib's libm, whose header the userland can't see.
 - **Service:** `services/<name>/CMakeLists.txt`, the same way. A service's start function is
   called from `services/init/src/fw89_main.c`. Only code that the image references is linked:
   `fw89_main` is the root.
-- **App:** `apps/<name>/CMakeLists.txt` with a library that links `fw89_sdk` only.
+- **App:** `apps/<name>/CMakeLists.txt` calling `fw89_app(<name> <sources>)`: a library that
+  links `fw89_sdk` only, defining `const struct fw89_app_def fw89_app_<name>`
+  (`sdk/include/fw89/app.h`). The top-level `CMakeLists.txt` writes the app table from every
+  `fw89_app()` call and links the apps into the UI; the host UI tests do the same. `apps/uidemo`
+  calls it in debug builds only.
 - **Third-party code:** `third_party/<name>/` with its own target (see `services/mediad` for
   lodepng and tjpgd); for ARM code, add the target to `FW89_ARM_CODE`.
 - **T5.1's decoders:** when `third_party/codecs/CMakeLists.txt` exists it is added before the
@@ -569,10 +573,12 @@ namespaces are not available in the container): no stub was called and nothing t
 | `fw89_main: start board=<b> build=<release\|debug>` | `fw89_main`, first thing |
 | `fw89_main: bus OK` | a lib/bus call between two threads over NuttX's message queues worked |
 | `fw89_main: bus FAIL <step> <errno>` | it didn't (`open`, `thread`, `call` or `reply`) |
+| `fw89_main: ui <0\|-errno>` | the UI started (`ui_start()`, after the DSP line); `display: <panel> <w>x<h>` comes just before it |
+| `input: END released` | END, held since power-on, was let go; keys on its input line (NAV_UP, SEND) count from here |
 
 `test/emu/nuttx_nsh.py --board B [--config nsh|fw89] [--debug]` builds with `fw89.py`, makes a
 flash, boots it and checks the banner, then the NSH prompt (`nsh`) or the two `fw89_main`
-lines within `--main-timeout` seconds (`fw89`, default 30), a single boot, the PMIC watchdog
+lines and `fw89_main: ui 0` within `--main-timeout` seconds (`fw89`, default 30), a single boot, the PMIC watchdog
 toggles and `fw89img verify`. `--uptime S`, `--ostest` and `--idle S` add the T2.1 acceptance
 checks:
 
@@ -597,6 +603,12 @@ in `services/init/src/debug_cmd.c`.
 | `fw89 tone FREQ SECONDS [VOLUME [speaker\|headset]]` | plays a sine of FREQ Hz computed on the ARM at 44.1 kHz mono through platform/dsp, at volume step 1–16 (default: the board's starting step) on the loudspeaker or the headset: `tone: start freq=… seconds=… volume=… output=…`, then `tone: done blocks=<n> underruns=<n> silence=<n>` or `tone: FAIL <step> <errno>`. Debug builds also play `tone 440 3` on the headset when the play/pause key is held (on the EL71 the side key the bsp calls PTT), for runs without a console |
 | `fw89 dsp-info` | `dsp-info: state=<0\|-errno> mask=0x<id> personality=<name> volume=<step> power=<on\|gated\|pw_down>`, the stream line (bytes, records, words, source address, boot time, SHA-256, accepted), a line per pipe (sent, rejected, timeouts, longest µs) and the PCM counters |
 | `fw89 dsp-power down\|wake` | PW_DOWN, or clock gating when the stream refuses it, and the wake-up: `dsp-power: <down\|wake> <0\|-errno>` |
+| `fw89 ui-state` | `ui-state: <path> keys <n>`: what the UI shows and how many key releases it has handled. The path is `home`, `menu`, `switcher` or `<app>/<screen>`, plus what is over it: `+sheet`, `+dialog`, `+progress`, `+symbols`, `+poweroff`, `+lowbattery`, `+batteryempty`, `+boot`, `+shutdown`, `+charging`, `+lock`, `+hud`, `+toast` |
+| `fw89 test-cfg KEY=VALUE…` | UI test settings (`test-cfg: OK`): `trace=1` (prints `ui: key <type> <role>` per key and `ui: shown <path> keys <n>` whenever the screen has changed and is drawn), `noanim=1`, `hold=1`, `clock=HH:MM\|off`, `date=YYYY-MM-DD`, `lang=en\|ru`, `theme=dark\|light` (`ui/appmgr/state.c`). The same `KEY=VALUE` lines are read at start from `/data/fw89-test.cfg`, then `/card/fw89-test.cfg` |
+| `fw89 ui-status KEY=VALUE…` | the status the services will publish, set by hand: `batt=0..100`, `charging`, `card`, `play=none\|paused\|playing`, `locked`, `h24` |
+| `fw89 ui-alert low-battery N\|battery-empty N\|boot\|shutdown\|charging\|none` | shows a system screen or dialog (`ui-alert: OK`) |
+| `fw89 ui-bench` | `ui-bench: full-screen list render+update avg <us> us (<n> frames/s), list step avg <us> us` and `ui-bench: heap <bytes> bytes, used <n>, max used <n>, frag <n> %` (LVGL's heap) |
+| `fw89 ui-pause`, `fw89 ui-resume` | stop and restart the UI's drawing and key handling; `display-test` and `key-log` pause it first, and it stays paused until `ui-resume` |
 | `fw89 display-test` | draws colour bars, a 1-pixel grid and gradients in separate windows (`display-test: patterns drawn`), waits up to 10 s for Enter, clears the screen, redraws it with 10 timed full-screen DMA updates (`display-test: full-screen update avg <us> us …`), switches the backlight off and on and the panel to sleep and back (`display-test: done`) |
 
 `test/emu/display_test.py --board B [--no-build] [--update-goldens]` runs it in the emulator
@@ -633,9 +645,38 @@ stream <bytes> bytes sha256 <8 hex digits> in <us> us` or `dsp: refused: <reason
 headset-stereo`, the play/pause key held), and on both boards a flash whose DSP stream has one
 changed byte: refused, console still answering.
 
+### The UI
+
+The UI (`ui/`, T4.2) starts from `fw89_main` in every build: LVGL runs on its own thread, which
+reads `/dev/keys`, the bus and the debug commands between `lv_timer_handler()` runs. The fonts,
+strings, theme and images are generated at build time (`ui/ui.cmake`): the fonts by
+`tools/fonts/build_fonts.py` (lv_font_conv, from the subsets in `assets/fonts/`, which
+`tools/fonts/subset.py` makes from the ranges in `tools/fonts/fonts.toml`), the strings by
+`tools/i18n/gen_strings.py` from `assets/strings/<lang>.toml`, the theme by
+`tools/ui/gen_theme.py` and the wallpaper and boot image by `tools/ui/gen_images.py`, both from
+`doc/ui/tokens.json`. `build_fonts.py --density D --cost --out DIR` prints the flash cost of each
+range; `tools/fonts/check_glyphs.py` fails when a string uses a character the fonts don't have.
+
+The demo app `apps/uidemo` (debug builds) shows every widget and screen type. One walk,
+`test/ui/uidemo.walk`, drives both tests: `cfg`, `status` and `alert` lines are the commands
+above, `key ROLE[:long]` presses a key by role (or `0`–`9`, `star`, `hash`), `expect PATH` checks
+`ui-state`'s path and `shot NAME` compares the screen exactly.
+- **Host** (`ui.walk.el71`, `ui.walk.s75` in ctest): `test/host/ui/runner.c` renders off-screen
+  with a simulated clock and compares with `test/host/ui/goldens/<board>/NAME.png`. Rewrite the
+  goldens with `build/host/ui/ui_host_<board> --walk test/ui/uidemo.walk --out DIR --goldens
+  test/host/ui/goldens/<board> --update`.
+- **Emulator:** `test/emu/uidemo.py --board B [--no-build] [--update-goldens]` boots the debug
+  image, waits for `input: END released`, sends the walk with `trace=1` and waits for each key's
+  `ui: shown … keys <n>`; screenshots go to `build/run/<name>/` and are compared with
+  `test/emu/<board>/goldens/uidemo-NAME.png`. It ends with `ui-bench`. The emulator's screenshots
+  equal the host's.
+
 `key-log` lines name keys by boardgen's (the bsp's) names and roles by FW89's (`-` for none).
 Slider levels are hex, bit n = `fw89_board_slider_gpio[n]` high. At boot the input driver logs
-`input: END held at start, ignored until released` when END is down.
+`input: END held at start, ignored until released` when END is down, and `input: END released`
+when it goes up. While END is down, the keys on its input line (KP_IN0: NAV_UP and SEND on both
+phones) are hidden too ([hw/keypad.md](hw/keypad.md) fact 6), so tests that press keys wait for
+that line.
 
 `test/emu/key_log.py --board B [--no-build] [--update]` runs it on the debug image in the ONLINE
 startup scenario (END held for 5 s): the log goes on while END is held, then, after the hold, the

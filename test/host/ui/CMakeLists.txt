@@ -1,0 +1,66 @@
+# SPDX-License-Identifier: MIT
+#
+# The UI on the host (T4.2): per board, ui_host_<board> renders test/ui/uidemo.walk off-screen
+# and compares each screenshot with test/host/ui/goldens/<board>/ exactly; the multi-tap logic
+# has a unit test; the generators' --check modes run. Built with ASan and UBSan (LVGL without).
+#   build/host/ui/ui_host_<board> --walk test/ui/uidemo.walk --out DIR --goldens DIR --update
+# rewrites the goldens.
+enable_language(C)
+set(Python3_EXECUTABLE "${FW89_PYTHON}")
+include("${FW89_ROOT}/ui/ui.cmake")
+
+set(UI_SANITIZE -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer)
+set(UI_WARNINGS -Wall -Wextra -Werror)
+
+fw89_ui_lvgl(ui_host_lvgl)
+target_compile_definitions(ui_host_lvgl PUBLIC FW89_HOST)
+target_compile_options(ui_host_lvgl PRIVATE -O1 -g)
+
+add_library(ui_host_png STATIC "${FW89_ROOT}/third_party/lodepng/lodepng.c")
+target_include_directories(ui_host_png PUBLIC "${FW89_ROOT}/third_party/lodepng")
+target_compile_definitions(ui_host_png PUBLIC LODEPNG_NO_COMPILE_CPP)
+target_compile_options(ui_host_png PRIVATE -O2 -w)
+
+if(NOT TARGET fw89_text)
+	add_subdirectory("${FW89_ROOT}/lib/text" "${CMAKE_CURRENT_BINARY_DIR}/lib-text")
+endif()
+
+fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table.c" uidemo)
+
+foreach(board el71 s75)
+	set(gen "${CMAKE_CURRENT_BINARY_DIR}/gen-${board}")
+	fw89_ui_generate("${gen}" ${board})
+	add_library(ui_host_assets_${board} STATIC ${FW89_UI_ASSETS})
+	target_include_directories(ui_host_assets_${board} PUBLIC "${gen}")
+	target_link_libraries(ui_host_assets_${board} PUBLIC ui_host_lvgl)
+	target_compile_options(ui_host_assets_${board} PRIVATE -w)
+
+	set(name ui_host_${board})
+	add_executable(${name} runner.c ${FW89_UI_SOURCES} "${FW89_ROOT}/apps/uidemo/uidemo.c"
+		"${CMAKE_CURRENT_BINARY_DIR}/apps_table.c" "${gen}/ui_tokens.h")
+	set_target_properties(${name} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+	target_include_directories(${name} PRIVATE "${FW89_ROOT}/ui/include" "${FW89_ROOT}/sdk/include"
+		"${gen}")
+	target_compile_definitions(${name} PRIVATE _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE)
+	target_compile_options(${name} PRIVATE -g -O1 ${UI_WARNINGS} ${UI_SANITIZE})
+	target_link_options(${name} PRIVATE ${UI_SANITIZE})
+	target_link_libraries(${name} PRIVATE ui_host_assets_${board} ui_host_lvgl ui_host_png
+		fw89_text)
+	add_test(NAME ui.walk.${board} COMMAND ${name} --walk "${FW89_ROOT}/test/ui/uidemo.walk"
+		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}"
+		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
+	set_tests_properties(ui.walk.${board} PROPERTIES ENVIRONMENT
+		"ASAN_OPTIONS=detect_leaks=0:exitcode=99;UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:exitcode=98")
+endforeach()
+
+add_executable(test_multitap test_multitap.c "${FW89_ROOT}/ui/textinput/multitap.c")
+set_target_properties(test_multitap PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+target_include_directories(test_multitap PRIVATE "${FW89_ROOT}/ui/include")
+target_compile_options(test_multitap PRIVATE -g -O1 ${UI_WARNINGS} -Wpedantic ${UI_SANITIZE})
+target_link_options(test_multitap PRIVATE ${UI_SANITIZE})
+target_link_libraries(test_multitap PRIVATE fw89_text)
+add_test(NAME ui.test_multitap COMMAND test_multitap)
+
+add_test(NAME ui.strings_check COMMAND "${FW89_PYTHON}" "${FW89_ROOT}/tools/i18n/gen_strings.py" --check)
+add_test(NAME ui.icons_check COMMAND "${FW89_PYTHON}" "${FW89_ROOT}/tools/ui/gen_icons.py" --check)
+add_test(NAME ui.glyphs_check COMMAND "${FW89_PYTHON}" "${FW89_ROOT}/tools/fonts/check_glyphs.py")
