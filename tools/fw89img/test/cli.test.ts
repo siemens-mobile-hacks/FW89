@@ -168,3 +168,46 @@ test('inspect on a FW89 flash shows the FW89 header and the stock index', () => 
 	assert.match(r.stdout, /dsp-stream {7}DSP startup stream, param 0x0801, 26 bytes at \+0x100, from A00A0000/);
 	assert.match(r.stdout, /no stock partition table found/);
 });
+
+// The test board as boardgen would write it (tools/boardgen/README.md, flashmap.json).
+function flashmapOf(board: ReturnType<typeof testBoard>['board']): string {
+	return JSON.stringify({
+		format: 1,
+		board: board.name,
+		flash: { base: board.flash.base, size: board.flash.size, block: board.flash.block, map_version: board.flash.mapVersion, region: board.regions },
+		bootcore: board.bootcore,
+		dsp: { mask: board.dsp!.mask, personality: 'test', stream: board.dsp!.stream, stream_sha256: board.dsp!.sha256 },
+	});
+}
+
+test('--flashmap stands in for --board and --boards', () => {
+	const { boards, board, dir, base, elf, image } = setup();
+	const flashmap = join(dir, 'flashmap.json');
+	writeFileSync(flashmap, flashmapOf(board));
+
+	const image2 = join(dir, 'fw2.img');
+	let r = runTool(['mkimage', '--flashmap', flashmap, '--elf', elf, '--out', image2, '--version', '0.1.0', '--git-id', 'abcdef12']);
+	assert.equal(r.status, 0, r.stderr);
+	assert.equal(fileHash(image2), fileHash(image));
+
+	const out = join(dir, 'a.bin');
+	const out2 = join(dir, 'b.bin');
+	assert.equal(runTool(['build-flash', '--board', 'test', '--boards', boards, '--base', base, '--image', image, '--out', out]).status, 0);
+	r = runTool(['build-flash', '--flashmap', flashmap, '--board', 'test', '--base', base, '--image', image, '--out', out2]);
+	assert.equal(r.status, 0, r.stderr);
+	assert.equal(fileHash(out2), fileHash(out));
+	assert.equal(runTool(['verify', '--flashmap', flashmap, '--base', base, '--flash', out2]).status, 0);
+	r = runTool(['inspect', out2, '--flashmap', flashmap, '--json']);
+	assert.equal(r.status, 0, r.stderr);
+	assert.equal(JSON.parse(r.stdout).board, 'test');
+
+	r = runTool(['verify', '--flashmap', flashmap, '--board', 'el71', '--base', base, '--flash', out2]);
+	assert.equal(r.status, 1);
+	assert.match(r.stderr, /--board el71 doesn't match .*flashmap\.json, which is for board "test"/);
+	r = runTool(['verify', '--flashmap', flashmap, '--boards', boards, '--base', base, '--flash', out2]);
+	assert.equal(r.status, 2);
+	assert.match(r.stderr, /--flashmap and --boards exclude each other/);
+	r = runTool(['verify', '--base', base, '--flash', out2]);
+	assert.equal(r.status, 2);
+	assert.match(r.stderr, /--board or --flashmap is required/);
+});

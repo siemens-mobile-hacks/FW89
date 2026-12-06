@@ -83,6 +83,28 @@ export function loadBoard(name: string, dir = DEFAULT_BOARDS): Board {
 	return checkBoard(name, file, doc);
 }
 
+// The flashmap.json format boardgen writes (tools/boardgen/README.md).
+export const FLASHMAP_FORMAT = 1;
+
+// boardgen's flashmap.json: the board file's keys, already merged and checked by boardgen.
+export function loadFlashmap(file: string): Board {
+	let doc: unknown;
+	try {
+		doc = JSON.parse(readFileSync(file, 'utf8'));
+	} catch (error) {
+		const e = error as NodeJS.ErrnoException;
+		fail(`${file}: ${e.code ?? e.message}`);
+	}
+	if (typeof doc !== 'object' || doc === null || Array.isArray(doc))
+		fail(`${file}: not a flashmap.json`);
+	const table = doc as Table;
+	if (table.format !== FLASHMAP_FORMAT)
+		fail(`${file}: flashmap format ${String(table.format)}; fw89img reads format ${FLASHMAP_FORMAT}`);
+	if (typeof table.board !== 'string' || !/^[a-z0-9_-]+$/.test(table.board))
+		fail(`${file}: "board" must be a board name`);
+	return checkBoard(table.board, file, table);
+}
+
 export function checkBoard(name: string, file: string, doc: Table): Board {
 	const flashTable = sub(doc, 'flash', file);
 	const flash = {

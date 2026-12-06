@@ -2,7 +2,7 @@
 import { copyFileSync, existsSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
-import { type Board, DEFAULT_BOARDS, loadBoard, regionOf } from './board.ts';
+import { type Board, DEFAULT_BOARDS, loadBoard, loadFlashmap, regionOf } from './board.ts';
 import { findSidecar } from './esn.ts';
 import { buildFlash, mismatchText, verifyKept } from './flash.ts';
 import { readHeader, versionText } from './header.ts';
@@ -16,7 +16,8 @@ export const USAGE = `usage:
   fw89img mkimage --board B --elf ELF --out IMG [--version X.Y.Z] [--git-id HEX] [--dirty] [--debug]
   fw89img verify --board B --base FULLFLASH --flash FLASH
 
-Every command takes --boards DIR (default: the repository's boards/).
+Every command takes --boards DIR (default: the repository's boards/), or
+--flashmap FILE (boardgen's build/B/gen/flashmap.json) in place of --board and --boards.
 build-flash without --out runs every check and writes nothing.
 See tools/fw89img/README.md.
 `;
@@ -31,6 +32,7 @@ class UsageError extends Error {}
 const OPTIONS = {
 	board: { type: 'string' },
 	boards: { type: 'string' },
+	flashmap: { type: 'string' },
 	base: { type: 'string' },
 	image: { type: 'string' },
 	out: { type: 'string' },
@@ -48,10 +50,10 @@ const OPTIONS = {
 type Values = ReturnType<typeof parseArgs<{ options: typeof OPTIONS; allowPositionals: true }>>['values'];
 
 const ALLOWED: Record<string, (keyof Values)[]> = {
-	'inspect': ['board', 'boards', 'json'],
-	'build-flash': ['board', 'boards', 'base', 'image', 'out', 'data-image'],
-	'mkimage': ['board', 'boards', 'elf', 'out', 'version', 'git-id', 'dirty', 'debug'],
-	'verify': ['board', 'boards', 'base', 'flash'],
+	'inspect': ['board', 'boards', 'flashmap', 'json'],
+	'build-flash': ['board', 'boards', 'flashmap', 'base', 'image', 'out', 'data-image'],
+	'mkimage': ['board', 'boards', 'flashmap', 'elf', 'out', 'version', 'git-id', 'dirty', 'debug'],
+	'verify': ['board', 'boards', 'flashmap', 'base', 'flash'],
 };
 
 function need(values: Values, name: keyof Values): string {
@@ -59,6 +61,18 @@ function need(values: Values, name: keyof Values): string {
 	if (typeof value !== 'string')
 		throw new UsageError(`--${name} is required`);
 	return value;
+}
+
+// The board from --flashmap, or --board in --boards; undefined when neither is given.
+function selectBoard(values: Values): Board | undefined {
+	if (values.flashmap === undefined)
+		return values.board ? loadBoard(values.board, values.boards ?? DEFAULT_BOARDS) : undefined;
+	if (values.boards !== undefined)
+		throw new UsageError('--flashmap and --boards exclude each other');
+	const board = loadFlashmap(values.flashmap);
+	if (values.board !== undefined && values.board !== board.name)
+		fail(`--board ${values.board} doesn't match ${values.flashmap}, which is for board "${board.name}"`);
+	return board;
 }
 
 // The path a file has or would have, with symlinks resolved.
@@ -116,9 +130,8 @@ function read(path: string, what: string): Uint8Array {
 async function cmdInspect(files: string[], values: Values, io: Io): Promise<void> {
 	if (files.length !== 1)
 		throw new UsageError('inspect takes one FULLFLASH');
-	const boards = values.boards ?? DEFAULT_BOARDS;
-	const board = values.board ? loadBoard(values.board, boards) : undefined;
-	const report = await inspect(files[0], read(files[0], 'fullflash'), { board, boards });
+	const board = selectBoard(values);
+	const report = await inspect(files[0], read(files[0], 'fullflash'), { board, boards: values.boards ?? DEFAULT_BOARDS });
 	io.out(values.json ? reportJson(report) : formatReport(report));
 }
 
@@ -209,7 +222,9 @@ export async function run(argv: string[], io: Io): Promise<number> {
 		}
 		if (rest.length)
 			throw new UsageError(`${command} takes no positional arguments`);
-		const board = loadBoard(need(values, 'board'), values.boards ?? DEFAULT_BOARDS);
+		const board = selectBoard(values);
+		if (!board)
+			throw new UsageError('--board or --flashmap is required');
 		if (command === 'build-flash')
 			cmdBuildFlash(values, io, board);
 		else if (command === 'mkimage')
