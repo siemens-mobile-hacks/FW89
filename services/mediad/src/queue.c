@@ -1,0 +1,541 @@
+/* SPDX-License-Identifier: MIT */
+#include <fcntl.h>
+#include <stdio.h>
+#include <string.h>
+#include <unistd.h>
+
+#include "service.h"
+
+#define STATE_MAGIC   0x5144454Du /* "MEDQ" */
+#define STATE_VERSION 1
+
+struct state_file {
+	uint32_t magic, version;
+	uint32_t qlen, cur, position_ms;
+	uint8_t shuffle, repeat, reserved[2];
+	char current[MDX_PATH_MAX];
+	/* then qlen uint32_t: the play order */
+};
+
+static uint32_t rnd(struct mediad *md) {
+	uint32_t x = md->rng;
+	x ^= x << 13;
+	x ^= x >> 17;
+	x ^= x << 5;
+	return md->rng = x ? x : 0x2545F491u;
+}
+
+static int reserve(struct mediad *md, uint32_t n) {
+	if (n > md->cfg.queue_max)
+		return MEDIAD_ERANGE;
+	if (n <= md->qcap)
+		return MEDIAD_EOK;
+	uint32_t cap = md->qcap ? md->qcap : 64;
+	while (cap < n)
+		cap *= 2;
+	if (cap > md->cfg.queue_max)
+		cap = md->cfg.queue_max;
+	uint32_t *items = md_realloc(md->items, cap * sizeof(uint32_t));
+	if (!items)
+		return MEDIAD_ENOMEM;
+	md->items = items;
+	uint32_t *order = md_realloc(md->order, cap * sizeof(uint32_t));
+	if (!order)
+		return MEDIAD_ENOMEM;
+	md->order = order;
+	md->qcap = cap;
+	return MEDIAD_EOK;
+}
+
+static uint32_t current_track(const struct mediad *md) {
+	return md->cur < md->qlen ? md->items[md->order[md->cur]] : MDX_NONE;
+}
+
+/* Play order: identity, or a shuffle with the item at base index first at position 0. */
+static void make_order(struct mediad *md, uint32_t first) {
+	uint32_t i;
+
+	for (i = 0; i < md->qlen; i++)
+		md->order[i] = i;
+	if (!md->shuffle || md->qlen < 2) {
+		md->cur = first < md->qlen ? first : (md->qlen ? 0 : MDX_NONE);
+		return;
+	}
+	if (first < md->qlen) {
+		md->order[first] = 0;
+		md->order[0] = first;
+	}
+	for (i = md->qlen - 1; i > 1; i--) {
+		uint32_t j = 1 + rnd(md) % i;
+		uint32_t t = md->order[i];
+		md->order[i] = md->order[j];
+		md->order[j] = t;
+	}
+	md->cur = 0;
+}
+
+void md_notify_now(struct mediad *md) {
+	struct mediad_now now;
+
+	if (!md->cfg.events || !md->cfg.events->now_playing)
+		return;
+	mediad_now(md, &now);
+	md->cfg.events->now_playing(md->cfg.events_ctx, &now);
+}
+
+uint32_t mediad_upcoming(struct mediad *md) {
+	if (md->cur >= md->qlen)
+		return MDX_NONE;
+	if (md->repeat == MEDIAD_REPEAT_ONE)
+		return md->cur;
+	if (md->cur + 1 < md->qlen)
+		return md->cur + 1;
+	return md->repeat == MEDIAD_REPEAT_ALL ? 0 : MDX_NONE;
+}
+
+static void preload(struct mediad *md) {
+	char path[MDX_PATH_MAX];
+	uint32_t up = mediad_upcoming(md), track = MDX_NONE;
+
+	if (!md->cfg.player || !md->cfg.player->preload || md->state != MEDIAD_PLAYING)
+		return;
+	path[0] = '\0';
+	if (up != MDX_NONE) {
+		track = md->items[md->order[up]];
+		if (mdx_track_path(&md->idx, track, path, sizeof(path)) < 0)
+			track = MDX_NONE;
+	}
+	md->cfg.player->preload(md->cfg.player_ctx, track, path);
+}
+
+static int play(struct mediad *md, uint32_t start_ms) {
+	char path[MDX_PATH_MAX];
+	uint32_t track = current_track(md);
+
+	if (track == MDX_NONE || mdx_track_path(&md->idx, track, path, sizeof(path)) < 0)
+		return MEDIAD_ERANGE;
+	md->state = MEDIAD_PLAYING;
+	md->position_ms = start_ms;
+	if (md->cfg.player && md->cfg.player->play)
+		md->cfg.player->play(md->cfg.player_ctx, track, path, start_ms);
+	preload(md);
+	md_notify_now(md);
+	return MEDIAD_EOK;
+}
+
+static void stop(struct mediad *md) {
+	md->state = MEDIAD_STOPPED;
+	md->position_ms = 0;
+	if (md->cfg.player && md->cfg.player->stop)
+		md->cfg.player->stop(md->cfg.player_ctx);
+}
+
+int mediad_queue_set(struct mediad *md, uint32_t view, uint32_t parent, uint32_t start) {
+	uint32_t total = mediad_view_count(md, view, parent), n = 0;
+	int r;
+
+	if (view == MEDIAD_V_QUEUE)
+		return mediad_queue_jump(md, start);
+	if (total == 0 || start >= total)
+		return MEDIAD_ERANGE;
+	if (total > md->cfg.queue_max)
+		total = md->cfg.queue_max;
+	if ((r = reserve(md, total)) != MEDIAD_EOK)
+		return r;
+	while (n < total) {
+		uint32_t k = mediad_view_page(md, view, parent, n, total - n, md->items + n);
+		if (k == 0)
+			break;
+		n += k;
+	}
+	md->qlen = n;
+	md->failures = 0;
+	make_order(md, start < n ? start : 0);
+	return play(md, 0);
+}
+
+int mediad_queue_add(struct mediad *md, uint32_t track, bool next) {
+	struct mdx_track t;
+	uint32_t i, b;
+	int r;
+
+	if (mdx_track(&md->idx, track, &t) != MDX_OK)
+		return MEDIAD_ERANGE;
+	if ((r = reserve(md, md->qlen + 1)) != MEDIAD_EOK)
+		return r;
+	if (md->qlen == 0 || !next) {
+		md->items[md->qlen] = track;
+		md->order[md->qlen] = md->qlen;
+		md->qlen++;
+		if (md->cur == MDX_NONE)
+			md->cur = 0;
+	} else {
+		b = md->order[md->cur] + 1;
+		memmove(md->items + b + 1, md->items + b, (md->qlen - b) * sizeof(uint32_t));
+		md->items[b] = track;
+		for (i = 0; i < md->qlen; i++)
+			if (md->order[i] >= b)
+				md->order[i]++;
+		memmove(md->order + md->cur + 2, md->order + md->cur + 1,
+		        (md->qlen - md->cur - 1) * sizeof(uint32_t));
+		md->order[md->cur + 1] = b;
+		md->qlen++;
+	}
+	preload(md);
+	md_notify_now(md);
+	return MEDIAD_EOK;
+}
+
+int mediad_queue_remove(struct mediad *md, uint32_t pos) {
+	uint32_t r, i;
+	bool was_current = pos == md->cur;
+
+	if (pos >= md->qlen)
+		return MEDIAD_ERANGE;
+	r = md->order[pos];
+	memmove(md->items + r, md->items + r + 1, (md->qlen - r - 1) * sizeof(uint32_t));
+	memmove(md->order + pos, md->order + pos + 1, (md->qlen - pos - 1) * sizeof(uint32_t));
+	md->qlen--;
+	for (i = 0; i < md->qlen; i++)
+		if (md->order[i] > r)
+			md->order[i]--;
+	if (md->qlen == 0) {
+		md->cur = MDX_NONE;
+		stop(md);
+		md_notify_now(md);
+		return MEDIAD_EOK;
+	}
+	if (pos < md->cur)
+		md->cur--;
+	if (was_current) {
+		if (md->cur >= md->qlen)
+			md->cur = md->repeat == MEDIAD_REPEAT_ALL ? 0 : md->qlen - 1;
+		if (md->state == MEDIAD_PLAYING)
+			return play(md, 0);
+	}
+	preload(md);
+	md_notify_now(md);
+	return MEDIAD_EOK;
+}
+
+int mediad_queue_clear(struct mediad *md) {
+	md->qlen = 0;
+	md->cur = MDX_NONE;
+	stop(md);
+	md_notify_now(md);
+	return MEDIAD_EOK;
+}
+
+int mediad_queue_jump(struct mediad *md, uint32_t pos) {
+	if (pos >= md->qlen)
+		return MEDIAD_ERANGE;
+	md->cur = pos;
+	md->failures = 0;
+	return play(md, 0);
+}
+
+int mediad_next(struct mediad *md) {
+	if (md->cur >= md->qlen)
+		return MEDIAD_ERANGE;
+	if (md->cur + 1 < md->qlen)
+		md->cur++;
+	else if (md->repeat == MEDIAD_REPEAT_ALL)
+		md->cur = 0;
+	else
+		return MEDIAD_ERANGE;
+	return play(md, 0);
+}
+
+int mediad_prev(struct mediad *md) {
+	if (md->cur >= md->qlen)
+		return MEDIAD_ERANGE;
+	/* Past 3 s, "previous" restarts the song (doc/ui/README.md, now-playing). */
+	if (md->position_ms <= 3000) {
+		if (md->cur > 0)
+			md->cur--;
+		else if (md->repeat == MEDIAD_REPEAT_ALL)
+			md->cur = md->qlen - 1;
+	}
+	return play(md, 0);
+}
+
+void mediad_set_shuffle(struct mediad *md, bool on) {
+	uint32_t base = md->cur < md->qlen ? md->order[md->cur] : 0;
+
+	if (md->shuffle == on)
+		return;
+	md->shuffle = on;
+	make_order(md, base);
+	preload(md);
+	md_notify_now(md);
+}
+
+void mediad_set_repeat(struct mediad *md, enum mediad_repeat mode) {
+	md->repeat = (uint8_t)mode;
+	preload(md);
+	md_notify_now(md);
+}
+
+void mediad_now(struct mediad *md, struct mediad_now *now) {
+	now->generation = md->generation;
+	now->track = current_track(md);
+	now->pos = md->cur < md->qlen ? md->cur : MDX_NONE;
+	now->len = md->qlen;
+	now->position_ms = md->position_ms;
+	now->state = md->state;
+	now->shuffle = md->shuffle;
+	now->repeat = md->repeat;
+}
+
+void mediad_player_event(struct mediad *md, enum mediad_player_event ev, uint32_t position_ms) {
+	uint32_t up;
+
+	switch (ev) {
+		case MEDIAD_PE_PLAYING:
+			md->state = MEDIAD_PLAYING;
+			md->position_ms = position_ms;
+			md->failures = 0;
+			md_notify_now(md);
+			break;
+		case MEDIAD_PE_PAUSED:
+			md->state = MEDIAD_PAUSED;
+			md->position_ms = position_ms;
+			md_notify_now(md);
+			break;
+		case MEDIAD_PE_STOPPED:
+			md->state = MEDIAD_STOPPED;
+			md->position_ms = position_ms;
+			md_notify_now(md);
+			break;
+		case MEDIAD_PE_POSITION:
+			md->position_ms = position_ms;
+			break;
+		case MEDIAD_PE_ENDED:
+			up = mediad_upcoming(md);
+			md->position_ms = 0;
+			if (up == MDX_NONE) {
+				md->state = MEDIAD_STOPPED;
+			} else {
+				/* The player went on to the preloaded track by itself. */
+				md->cur = up;
+				preload(md);
+			}
+			md_notify_now(md);
+			break;
+		case MEDIAD_PE_FAILED:
+			up = md->cur + 1 < md->qlen            ? md->cur + 1
+			     : md->repeat == MEDIAD_REPEAT_ALL ? 0
+			                                       : MDX_NONE;
+			if (up == MDX_NONE || ++md->failures >= md->qlen) {
+				stop(md);
+				md_notify_now(md);
+				break;
+			}
+			md->cur = up;
+			play(md, 0);
+			break;
+	}
+}
+
+int mediad_resume(struct mediad *md) {
+	return play(md, md->position_ms);
+}
+
+/* Persistence: the queue as M3U8 in base order, and a state file. */
+
+static bool write_str(int fd, const char *s) {
+	size_t n = strlen(s);
+	return write(fd, s, n) == (ssize_t)n;
+}
+
+static int write_m3u8(struct mediad *md, const char *path, const char *rel_dir) {
+	char tmp[MDX_PATH_MAX + 8], p[MDX_PATH_MAX], line[MDX_PATH_MAX + 32];
+	int fd;
+	bool ok;
+	size_t dl = rel_dir ? strlen(rel_dir) : 0;
+
+	snprintf(tmp, sizeof(tmp), "%s.tmp", path);
+	fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+	if (fd < 0)
+		return MEDIAD_EIO;
+	ok = write_str(fd, "#EXTM3U\n");
+	for (uint32_t i = 0; i < md->qlen && ok; i++) {
+		struct mdx_track t;
+		if (mdx_track_path(&md->idx, md->items[i], p, sizeof(p)) < 0 ||
+		        mdx_track(&md->idx, md->items[i], &t) != MDX_OK)
+			continue;
+		snprintf(line, sizeof(line), "#EXTINF:%u,\n", t.duration_ms / 1000);
+		ok = write_str(fd, line);
+		/* Under the playlist's own directory: relative, so the card works elsewhere. */
+		const char *out = p;
+		if (rel_dir && strncmp(p, rel_dir, dl) == 0 && p[dl] == '/')
+			out = p + dl + 1;
+		ok = ok && write_str(fd, out) && write_str(fd, "\n");
+	}
+	ok = fsync(fd) == 0 && ok;
+	ok = close(fd) == 0 && ok;
+	if (!ok || rename(tmp, path) != 0) {
+		unlink(tmp);
+		return MEDIAD_EIO;
+	}
+	return MEDIAD_EOK;
+}
+
+int mediad_queue_save(struct mediad *md, const char *name) {
+	char path[MDX_PATH_MAX];
+	size_t n = strnlen(name, MEDIAD_NAME_MAX);
+
+	if (n == 0 || n >= MEDIAD_NAME_MAX || name[0] == '.' || strchr(name, '/') || md->qlen == 0)
+		return MEDIAD_EINVAL;
+	if (snprintf(path, sizeof(path), "%s/%.*s.m3u8", md->playlist_dir, (int)n, name) >=
+	        (int)sizeof(path))
+		return MEDIAD_EINVAL;
+	return write_m3u8(md, path, md->playlist_dir);
+}
+
+int mediad_save_state(struct mediad *md) {
+	struct state_file *st;
+	char tmp[sizeof(md->state_path) + 4];
+	int fd, r;
+	bool ok;
+
+	if ((r = write_m3u8(md, md->queue_path, NULL)) != MEDIAD_EOK)
+		return r;
+	st = md_calloc(1, sizeof(*st));
+	if (!st)
+		return MEDIAD_ENOMEM;
+	st->magic = STATE_MAGIC;
+	st->version = STATE_VERSION;
+	st->qlen = md->qlen;
+	st->cur = md->cur;
+	st->position_ms = md->position_ms;
+	st->shuffle = md->shuffle;
+	st->repeat = md->repeat;
+	if (current_track(md) != MDX_NONE)
+		mdx_track_path(&md->idx, current_track(md), st->current, sizeof(st->current));
+	snprintf(tmp, sizeof(tmp), "%s.tmp", md->state_path);
+	fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+	if (fd < 0) {
+		md_free(st);
+		return MEDIAD_EIO;
+	}
+	ok = write(fd, st, sizeof(*st)) == (ssize_t)sizeof(*st);
+	ok = ok && write(fd, md->order, md->qlen * sizeof(uint32_t)) ==
+	                   (ssize_t)(md->qlen * sizeof(uint32_t));
+	ok = fsync(fd) == 0 && ok;
+	ok = close(fd) == 0 && ok;
+	md_free(st);
+	if (!ok || rename(tmp, md->state_path) != 0) {
+		unlink(tmp);
+		return MEDIAD_EIO;
+	}
+	return MEDIAD_EOK;
+}
+
+static int load_cb(void *ctx, const char *path) {
+	struct mediad *md = ctx;
+	uint32_t id;
+
+	if (mdx_find_path(&md->idx, path, &id) != MDX_OK)
+		return 0;
+	if (reserve(md, md->qlen + 1) != MEDIAD_EOK)
+		return -1;
+	md->items[md->qlen++] = id;
+	return 0;
+}
+
+int md_queue_load(struct mediad *md) {
+	struct state_file *st;
+	int fd;
+	bool have_state = false;
+
+	md->qlen = 0;
+	md->cur = MDX_NONE;
+	if (!mdx_is_open(&md->idx) ||
+	        md_playlist_read(md->queue_path, TAGS_LEGACY_LATIN1, load_cb, md) <= 0)
+		return MEDIAD_EOK;
+	st = md_calloc(1, sizeof(*st));
+	if (!st)
+		return MEDIAD_ENOMEM;
+	fd = open(md->state_path, O_RDONLY);
+	if (fd >= 0) {
+		have_state = read(fd, st, sizeof(*st)) == (ssize_t)sizeof(*st) &&
+		             st->magic == STATE_MAGIC && st->version == STATE_VERSION;
+		st->current[sizeof(st->current) - 1] = '\0';
+	}
+	md->shuffle = have_state && st->shuffle;
+	md->repeat = have_state && st->repeat <= MEDIAD_REPEAT_ALL ? st->repeat : MEDIAD_REPEAT_OFF;
+	md->position_ms = have_state ? st->position_ms : 0;
+	bool order_ok = have_state && st->qlen == md->qlen && st->cur < md->qlen &&
+	                read(fd, md->order, md->qlen * sizeof(uint32_t)) ==
+	                        (ssize_t)(md->qlen * sizeof(uint32_t));
+	if (order_ok) {
+		/* A permutation of 0..qlen-1, or it isn't used. */
+		uint8_t *seen = md_calloc(md->qlen, 1);
+		for (uint32_t i = 0; seen && i < md->qlen && order_ok; i++) {
+			order_ok = md->order[i] < md->qlen && !seen[md->order[i]];
+			if (order_ok)
+				seen[md->order[i]] = 1;
+		}
+		order_ok = order_ok && seen;
+		md_free(seen);
+	}
+	if (order_ok) {
+		md->cur = st->cur;
+	} else {
+		/* The files changed: sequential order, at the saved track if it is still there. */
+		uint32_t at = 0, id;
+		if (have_state && mdx_find_path(&md->idx, st->current, &id) == MDX_OK) {
+			for (uint32_t i = 0; i < md->qlen; i++)
+				if (md->items[i] == id)
+					at = i;
+		} else {
+			md->position_ms = 0;
+		}
+		md->shuffle = false;
+		make_order(md, at);
+	}
+	if (fd >= 0)
+		close(fd);
+	md_free(st);
+	md->state = MEDIAD_STOPPED;
+	return MEDIAD_EOK;
+}
+
+void md_queue_remap(struct mediad *md, struct mdx *old, struct mdx *now) {
+	char p[MDX_PATH_MAX];
+	uint32_t i, k = 0, *map;
+
+	if (md->qlen == 0)
+		return;
+	/* map[old base index] = new base index, or MDX_NONE */
+	map = md_alloc(md->qlen * sizeof(uint32_t));
+	if (!map) {
+		md->qlen = 0;
+		md->cur = MDX_NONE;
+		return;
+	}
+	for (i = 0; i < md->qlen; i++) {
+		uint32_t id;
+		map[i] = MDX_NONE;
+		if (mdx_track_path(old, md->items[i], p, sizeof(p)) > 0 &&
+		        mdx_find_path(now, p, &id) == MDX_OK) {
+			md->items[k] = id;
+			map[i] = k++;
+		}
+	}
+	uint32_t n = 0, cur = MDX_NONE;
+	for (i = 0; i < md->qlen; i++) {
+		if (map[md->order[i]] == MDX_NONE)
+			continue;
+		if (i == md->cur)
+			cur = n;
+		else if (cur == MDX_NONE && i > md->cur && md->cur != MDX_NONE)
+			cur = n; /* the current track is gone: the next one */
+		md->order[n++] = map[md->order[i]];
+	}
+	md_free(map);
+	md->qlen = n;
+	md->cur = n ? (cur < n ? cur : 0) : MDX_NONE;
+	md_notify_now(md);
+}
