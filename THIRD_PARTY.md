@@ -36,8 +36,9 @@ Status "planned" means a roadmap task will add it.
 | Tremor (low-memory branch) | BSD-3-Clause | `third_party/codecs/tremor` | Ogg Vorbis decoder, fixed point | planned (T5.1) |
 | dr_flac | Public domain or MIT-0 | `third_party/codecs/dr_libs` | ARM fallback FLAC decoder; reference for the DSP decoder | planned (T5.1) |
 | SpeexDSP resampler | BSD-3-Clause | `third_party/codecs/speexdsp` | Fixed-point resampling to 44.1 kHz | planned (T5.2) |
-| Noto fonts | SIL OFL 1.1 | `assets/fonts/` | UI fonts, subset at build time | planned (T4.2) |
-| Icon set (chosen in T0.3: Tabler, Lucide, Phosphor or Material Symbols) | MIT, ISC or Apache-2.0 | `assets/icons/` | UI icons | planned (T0.3) |
+| Noto fonts | SIL OFL 1.1 | `assets/fonts/` | UI fonts, subset at build time | planned (T4.2); subsets of Noto Sans and Noto Sans JP are embedded in `doc/ui/mockups/index.html` (T0.3, licenses in `doc/ui/mockups/licenses/`) |
+| Phosphor Icons 2.1.1 (`@phosphor-icons/core`) | MIT | `assets/icons/phosphor/` (vendored SVGs, bold and fill) | UI icons; the set was chosen in T0.3 (reasons in `doc/ui/README.md`) | in use (T0.3) |
+| fontTools | MIT | host tool (pip) | Subsetting the mockup page's fonts (`tools/ui/mockup_assets.py`) | in use (T0.3) |
 | lv_font_conv | MIT | host tool (npm) | Font conversion | planned (T4.2) |
 | node-sie-ffs (`@sie-js/ffs`) | MIT | host tool dependency (optional) | Listing a stock image's partitions in `fw89img inspect`; not used to build flashes | planned (T1.1) |
 | SE89 `tools/emu.py` | MIT (relicensed by its owner for FW89) | `tools/emu/` | Base of the emulator driver | planned (T0.2) |
