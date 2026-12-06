@@ -11,7 +11,9 @@ The stock EL71 plays PCM through the 0801 stream's audio commands:
 The ARM then refills a single buffer at shared D:D6DB on each DSP request and signals each
 filled block with flag 8. The I2S output runs at one of three clock families, **32, 44.1 or
 48 kHz**, chosen by the DCONF_2S profile and the matching PMIC DAC rate code. Mono and stereo
-both work; the buffer is 160 words (mono, 32 kHz family) or 640 words (all other cases).
+both work; the buffer is 160 words for files below 32 kHz (mono) and 640 words for every file at
+32, 44.1 or 48 kHz, mono or stereo (fact 46). The processing graph depends on the output, the
+channel count and the rate, not on the file format (facts 42–49).
 
 Stop is a fixed sequence that returns the DSP to an 8 kHz voiceband idle profile. Pause is a stop
 followed by a full restart. AMR-NB voice memos are decoded **on the DSP** by the mask ROM (command
@@ -95,24 +97,46 @@ Traces T-EL71-HS, T-EL71-GPIO and FW89 runs F-EL71 ([dsp-boot.md](dsp-boot.md#ho
 | 38 | **Loudspeaker gain per step** (0x50 = 0x80 \| code): step 1 → 0x39 (mute, DSET_VOL flags 0x0000), steps 2–16 → 0x18, 0x16, 0x14, 0x12, 0x10, 0x0E, 0x0C, 0x0A, 0x08, 0x07, 0x06, 0x05, 0x04, 0x03, 0x02 (seen for steps 7–13; the rest of the list is the bsp's `SPEAKER_GAIN_CODES`, consistent with every value seen). Before each change the stock also writes 0x42 = 0x0A and 0x44 = 0x62 (the key click), not part of the volume. Captured levels of the 0.5-amplitude test WAV: step 7 −35.9, 8 −32.9, 9 −29.9, 10 −26.9, 11 −25.4, 12 −23.9, 13 −22.4 dBFS: **3.0 dB per step up to step 10, 1.5 dB above**. DSET_VOL's step word changes nothing in the capture: the level comes from the PMIC code alone. FW89 measured step 8 → 10 as 6.00 dB. | el71 | trace T-EL71-HS (volume keys before the plug) and its WAV; bsp `unit/dsp/audio/board/siemens/el71.c` (table); FW89 run F-EL71 | verified (emulated; the real D1094's step size is unknown) |
 | 39 | **Headset gain per step** (0x53 = 0x80 \| code): step 1 → 0x39, steps 2–16 → 0x31 − 2·step (0x2D … 0x1D at step 10 … 0x11 at step 16): 3.0 dB per step (captured: step 2 −60.1 dBFS … step 16 −18.1 dBFS). | el71 | trace T-EL71-HS (volume keys after the plug) and its WAV | verified (emulated) |
 | 40 | **44.1 kHz mono loudspeaker graph** (DCONF_JTAB records, one per command): `0002 6016 1430`; `000B 6108 8574 8104 7A51 7DFE 7AC7 C96C E7B4 3AD7 1E7D 7FFF`; `000A 6260 01C2 FF38 0025 8CCC 0198 032F 7F8B 0001 0005`; `0002 6317 32B7`; `000B 640A CD78 EB85 3F1C 1BAA 65E1 BF98 E560 2F3F 0658 782A`; `0002 6515 7FFF`; `0015 6659 0000 2000 0000 0000 0000 0000 7FFF 2000 0000 0000 0000 0000 7FFF 2000 0000 0000 0000 0000 7FFF 0000`; `0003 675E FFFF 0005`; `0002 6806 0000`; `0001 0000`; `0002 0107 0000`; `0002 0203 0003`; `000B 400C B087 BA16 4F79 320E 4F79 AFE0 AEDC 5C05 4DFC 6FEF`. Word 0 counts the words after it, so the 0x59 record ends with a 0x0000 the decoded listings of earlier traces dropped. FW89 sends this graph at 32, 44.1 and 48 kHz (only 44.1 kHz was traced; other rates untested). | el71 | trace T-EL71-HS 31.546005–31.546214 s (pipe 1 words read from the shared-RAM writes) | verified (emulated) |
-| 41 | **Block requests at start:** after the first block (written before the start command), the DSP asks for the next ones 0.3, 1.1 and 5.8 ms apart, then every 14.5 ms (44.1 kHz mono, 640 words): it holds about four blocks. So a stop right after the last block cuts about four blocks (≈ 60 ms) of sound; FW89 answers six more requests with silence before the stop sequence and the capture then holds the whole tone (3.000 s requested, 2.998–2.999 s measured, no dropout). The capture ends with a DC step and ramp of up to −29 dBFS over about 13 ms after the stop. | el71, s75 | trace T-EL71-HS 31.5468 s (flag 8 times); FW89 runs F-EL71, F-S75 and their WAVs | verified (emulated) |
+| 41 | **Block requests at start (T3.6):** after the first block (written before the start command), the DSP asks for the next ones 0.3, 1.1 and 5.8 ms apart, then every 14.5 ms (44.1 kHz mono, 640 words): it holds about four blocks. So a stop right after the last block cuts about four blocks (≈ 60 ms) of sound; FW89 answers six more requests with silence before the stop sequence and the capture then holds the whole tone (3.000 s requested, 2.998–2.999 s measured, no dropout). The capture ends with a DC step and ramp of up to −29 dBFS over about 13 ms after the stop. | el71, s75 | trace T-EL71-HS 31.5468 s (flag 8 times); FW89 runs F-EL71, F-S75 and their WAVs | verified (emulated) |
+
+### T5.2: stereo and the graphs per rate
+
+Traces T-EL71-ST, T-EL71-ST2, T-EL71-ST-HS, T-EL71-ST-HS3 ([dsp-boot.md](dsp-boot.md#how-the-traces-were-made)):
+the stock Media player on 4 s test files, 440 Hz in the left channel and 880 Hz in the right
+(stereo) or 440 Hz (mono), amplitude 0.5, at the default step 10. Records are written as in
+fact 40: one DCONF_JTAB command each, word 0 counting the words after it.
+
+| # | Fact | Phones | Source | Confidence |
+|---|---|---|---|---|
+| 42 | **Stereo start on the loudspeaker:** fact 1's sequence with the stereo DCONF_LIB of fact 6, DCONF_PCMA len 0x0280, the rate's graph (facts 43–45), `0002 4104 0003`, `0001 803F` after 25, and DCONF_2S with TXCONF 0x0010. The PMIC writes are fact 12's, unchanged: 0x52 = 0x72, 0x4F = 0x03, 0x42 = 0x02 (the loudspeaker stays the MONO output). Flag 8 every 10.00, 7.27 and 6.69 ms at 32, 44.1 and 48 kHz (640 words ÷ (rate × 2)). | el71 | T-EL71-ST 31.957131–31.958107 s (32 kHz), 36.224427–36.225389 s (44.1 kHz), 40.537431–40.538407 s (48 kHz) | verified (emulated) |
+| 43 | **Loudspeaker stereo graph, 32 kHz:** `0002 6016 1430`; `0002 6116 1430`; `000B 6208 8958 85CC 74E0 74F2 787A 50FF 3B69 4FE2 5F8A 5634`; `000B 6309 8958 85CC 74E0 74F2 787A 50FF 3B69 4FE2 5F8A 5634`; `000A 6460 01C2 FED4 001B 8CCC 7FFF 7FFF 7FEF 0001 0005`; `0001 6502`; `0002 6615 7FFF`; `0002 6715 7FFF`; `0002 6817 32B7`; `0002 6917 32B7`; `000B 6A0A E666 0312 1572 0A86 7FFF E08C 0937 32C2 0207 7054`; `000B 6B0B E666 0312 1572 0A86 7FFF E08C 0937 32C2 0207 7054`; `0002 6C17 32B7`; `0002 6D17 32B7`; `0002 6E17 32B7`; `0002 6F17 32B7`; `0015 70D9 0000 2000 0000 0000 0000 0000 7FFF 2000 0000 0000 0000 0000 7FFF 2000 0000 0000 0000 0000 7FFF 0000`; `0015 71DA` (the same 20 words); `0003 72DE FFFF 0005`; `0001 73DF`; `0002 7486 0000`; `0001 0000`; `0002 0107 0000`; `0002 0203 0003`; `000B 400C B087 BA16 4F79 320E 4F79 AFE0 AEDC 5C05 4DFC 6FEF`. Each per-channel block appears twice (0x08/0x09, 0x0A/0x0B, 0xD9/0xDA = 0x59 with bit 7), as on the S75 (dsp-audio-s75.md fact 7). | el71 | T-EL71-ST 31.957238–31.957560 s; T-EL71-ST2 47.0279 s (MP3, identical) | verified (traffic) |
+| 44 | **Loudspeaker stereo graph, 44.1 kHz:** as fact 43 except `000B 6208 840C 82A8 7BB9 7ACC 7C30 C96C E7B4 3AD7 1E7D 7FFF` (and 6309 with the same words), `000B 6A0A DFB5 FA0F 1C9B 16B5 4E5E 0000 0000 0000 0000 7FFF` (and 6B0B), and nodes 0x0C/0x0D are `0002 6C15 7FFF`, `0002 6D15 7FFF` with no 0x0E/0x0F, so the later nodes are numbered two lower: `0015 6ED9 …`, `0015 6FDA …`, `0003 70DE FFFF 0005`, `0001 71DF`, `0002 7286 0000`. | el71 | T-EL71-ST 36.224534–36.224842 s; T-EL71-ST2 37.4189 s (MP3, identical) | verified (traffic) |
+| 45 | **Loudspeaker stereo graph, 48 kHz:** as fact 43 except `000B 6208 8568 81FB 7A6A 7C1F 7AC7 C96C E7B4 3AD7 1E7D 7FFF` (and 6309) and `000B 6A0A CB42 235B 2EB9 284C 7FFF 0000 0000 0000 0000 7FFF` (and 6B0B). | el71 | T-EL71-ST 40.537516–40.537804 s | verified (traffic) |
+| 46 | **Mono at 32 kHz** (a 32 kHz file): len 0x0280, not 0x00A0 (flag 8 every 20.00 ms), and its own graph: `0002 6016 1430`; `000B 6151 8958 85CC 74E0 74F2 787A 50FF 3B69 4FE2 5F8A 5634`; `000A 6260 01C2 FF38 0025 8CCC 0198 032F 7F8B 0001 0005`; `0002 6317 32B7`; `000B 640A E666 0312 1572 0A86 7FFF E08C 0937 32C2 0207 7054`; `0002 6517 32B7`; `0002 6617 32B7`; `0015 6759` (fact 40's 20 words); `0003 685E FFFF 0005`; `0002 6906 0000`; `0001 0000`; `0002 0107 0000`; `0002 0203 0003`; `000B 400C B087 …` (as fact 40). The 160-word buffer of facts 2 and 5 is only for files below 32 kHz. **Mono at 44.1 and 48 kHz** sends exactly fact 40's graph. | el71 | T-EL71-ST 44.841401 s (32 kHz), 49.094774 s (48 kHz); T-EL71-ST2 32.781402 s (44.1 kHz WAV), 42.303901 s (44.1 kHz MP3), 51.486294 s (48 kHz, 1 kHz tone) | verified (emulated) |
+| 47 | The graph doesn't depend on the file's format or content: WAV and MP3 files at the same rate and channel count, and a 1 kHz and a 440 Hz file, give identical records. | el71 | T-EL71-ST vs T-EL71-ST2 (facts 43, 44, 46) | verified (traffic) |
+| 48 | **Headset graphs.** Mono: fact 34's graph at 32, 44.1 and 48 kHz. Stereo at 32 kHz: `000B 6008 0000 0000 0000 0000 2D41 0000 0000 0000 0000 7FFF`; `000B 6109` (same words); `000B 620A 0000 0000 0000 0000 7FFF 0000 0000 0000 0000 7FFF`; `000B 630B` (same words); `0015 64D9 …`, `0015 65DA …` (fact 40's 20 words); `0003 66DE FFFF 0005`; `0001 67DF`; `0002 6886 0000`; `0001 0000`; `0002 0107 0000`; `0002 0203 0003`; `000B 400C B087 …` (fact 40). Stereo at 44.1 and 48 kHz: the same with `000B 6008 DC24 0419 27BC 475F 65E1 B6AD 9B69 2AA8 5D45 7FFF` (and 6109) and `000B 620A 4F9E B8C5 9596 54FD 8000 3E96 C091 0000 0000 8000` (and 630B). After 25 only `0002 4104 0003`, as for mono. A start after a hot plug and a fresh start on the headset send the same graph. | el71 | T-EL71-ST-HS 35.687037 s (32 kHz stereo after the plug), 36.598239 s (44.1 kHz), 41.139724 s (48 kHz), 45.653320 s and 50.124332 s (mono 32 and 48 kHz); T-EL71-ST-HS3 37.017025 s (fresh 32 kHz stereo start), 41.491348 s (44.1 kHz) | verified (traffic) |
+| 49 | **Headset PMIC for stereo:** 0x5B = 0x72, 0x5A = 0x03, 0x59 = rate code, **0x52 DAC_CONTROL = 0x70** (mono: 0x72), DCONF_2S, 0x55 = 0x0C, **0x43 STEREO_CONTROL = 0x01** (mono: 0x22), DSET_VOL, DSET_MIC_MODE, 0x53 = 0x80 \| gain (0x9D at step 10). | el71 | T-EL71-ST-HS 35.687–35.688 s, 36.598–36.599 s; mono for comparison 45.6533 s | verified (emulated) |
+| 50 | **Channel order:** the first word of each interleaved pair is the left channel. Captures of the 440 Hz-left/880 Hz-right files hold 440 Hz in the left and 880 Hz in the right channel at 32, 44.1 and 48 kHz on the loudspeaker and at 32 and 44.1 kHz on the headset (the stock player passes the files' sample order through). | el71 | WAVs of T-EL71-ST (4.5–16.5 s) and T-EL71-ST-HS3 (9–17 s) | verified (emulated) |
+| 51 | **Captured levels** at step 10, loudspeaker, of the 0.5-amplitude tones (left/right): 32 kHz stereo −23.8/−23.0, 44.1 kHz stereo −22.7/−22.5, 48 kHz stereo −27.0/−27.3, 32 kHz mono −26.1, 48 kHz mono −26.9 dBFS. Headset step 10: 32 kHz stereo −36.1/−36.1, 44.1 kHz stereo −33.8/−33.5 dBFS. So the graphs shape the response per rate; the coefficient format is still not decoded (open question 4). | el71 | the same WAVs, 1 s windows | verified (emulated) |
 
 ## Sequence (FW89 PCM playback, from the stock order)
 
 1. Boot the stream ([dsp-boot.md](dsp-boot.md)).
-2. 41 `2000 2000`; 44 mono or stereo form; 45 `len D6DB 0000 0400`.
-3. Graph: 43 records (stock graph as in fact 21, or FW89's own once the format is known).
-4. 25 `0000 ×7`; 43 `0002 4104 0003`; 43 `0001 803F`.
+2. 41 `2000 2000`; 44 mono or stereo form (fact 6); 45 `0280 D6DB 0000 0400`.
+3. Graph: 43 records for the output, channel count and rate (facts 40, 43–46, 34 and 48).
+4. 25 `0000 ×7`; 43 `0002 4104 0003`; on the loudspeaker also 43 `0001 803F`.
 5. 37 clock profile for 32/44.1/48 kHz with TXCONF 0x0710 (mono) or 0x0010 (stereo).
 6. 40 `4000 0000 0010 step`; 42 `0000`.
-7. PMIC: 0x5B, 0x5A, 0x59 (rate code), 0x52, 0x4F, 0x42, 0x50 (fact 12).
+7. PMIC: 0x5B, 0x5A, 0x59 (rate code), 0x52 (0x70 for stereo on the headset, else 0x72), then
+   0x4F, 0x42, 0x50 (fact 12) for the loudspeaker or 0x55, 0x43 (0x01 stereo, 0x22 mono), 0x53
+   for the headset (facts 35, 49).
 8. Fill D:D6DB with the first block, 45 `len D6DB len 0400`.
 9. On each VIC 0x3A request: write `len` words at D:D6DB, set flag 8.
 10. Stop: answer a few more requests with silence (fact 41), then the fact 11 sequence and the
     fact 13 PMIC writes.
 
 FW89's implementation is `platform/dsp/pcm.c` and `personality.c`, `platform/pmic/route.c` and
-`hal/src/pmic/pmic_audio.c`; the headset variant uses facts 34–35 and 39.
+`hal/src/pmic/pmic_audio.c`; the headset variant uses facts 34–35, 39 and 48–49.
 
 ## Open questions
 
@@ -122,16 +146,14 @@ FW89's implementation is `platform/dsp/pcm.c` and `personality.c`, `platform/pmi
    DSP or set by a code path not in the trace. Until settled, FW89 should resample to 32, 44.1 or
    48 kHz on the ARM, the three rates with their own clock profiles. 11.025, 12 and 16 kHz files
    gave no clearly attributable start in the traces.
-2. **Stereo channel order.** Prepared but not done: play the 32 kHz stereo test file (440 Hz left,
-   880 Hz right) untraced and check the WAV channels.
+2. **Stereo channel order:** settled, left first (fact 50).
 3. **Volume curve:** settled for the emulator (facts 38–39); the real D1094's gain step per code
    is unknown, so hardware levels may differ.
 4. **JTAB coefficient format and EQ band count:** needs the mask ROM's block handlers (dispatch
    table D:519D) read for types 0x51/0x0B/0x0C, and the player's EQ presets traced.
 5. **DSP load:** needs a DSP-side idle counter or instruction count from the emulator.
-6. **Headset routing:** traced (facts 34–35, 39). Open: the purpose of the later 0x40 write and
-   the 43 `FFF7 …` updates, and whether the stereo graph of a stereo file differs.
-7. **Graphs at 32 and 48 kHz:** FW89 sends the 44.1 kHz graph (fact 40) at every rate; the
-   stock coefficient blocks may differ per rate. Tone and level at 32/48 kHz weren't checked.
+6. **Headset routing:** traced (facts 34–35, 39, 48–49). Open: the purpose of the later 0x40
+   write and the 43 `FFF7 …` updates.
+7. **Graphs at 32 and 48 kHz:** settled (facts 43–48); FW89 sends the stock graph of each rate.
 8. **DC ramp after the stop** (fact 41): emulator artefact or the DAC's real behaviour; not
    decided.
