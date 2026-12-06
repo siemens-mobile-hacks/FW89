@@ -52,7 +52,8 @@ Sources:
   - Arguments after `--` go to QEMU.
 - **Keys** (QEMU names, as used by emu.py):
   - `f1`/`f2` softkeys, `f3` send, `f4` END, `kp_enter` joystick press, arrows;
-  - `0`–`9`, `kp_multiply` (*), `kp_divide` (#), `backspace` (C);
+  - `0`–`9`, `kp_multiply` (*), `kp_divide` (#);
+  - these phones have no `C` (clear) key; the right softkey erases in text input (D20);
   - `f5` music, `f6` play/pause, `kp_add`/`kp_subtract` volume.
 
 ## Behaviour FW89 must expect

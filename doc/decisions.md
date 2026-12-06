@@ -288,6 +288,8 @@ damage nothing but are hard to debug, and keeps the repository free of Siemens c
 - **CJK text:** the owner can't judge its legibility. Keep the CJK fallback at the largest size
   that fits, and treat legibility as unverified.
 
+- **No `C` key:** Siemens phones have none. In text input the right softkey erases the character
+  before the cursor (held: erases repeatedly); with the text empty it goes back, as elsewhere.
 - **Boot screen:** the Viktor89 snowflake from the SE89 project
   (`/workspace/es89/icons/boot-source.webp`, 512x512 RGBA, the image SE89's switch-on logo
   uses). FW89 copies it into `assets/images/boot/` with a PROVENANCE note (owner-supplied asset)
