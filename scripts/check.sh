@@ -50,9 +50,18 @@ tier_host() {
 		echo "node or fw89img's dependencies missing; run scripts/setup-toolchain.sh"
 		return 1
 	fi
+	if ! command -v gcov >/dev/null; then
+		echo "gcov not found; run scripts/setup-toolchain.sh"
+		return 1
+	fi
 	cmake -S test/host -B build/host >/dev/null || return 1
 	cmake --build build/host --parallel >/dev/null || cmake --build build/host || return 1
-	ctest --test-dir build/host --output-on-failure
+	find build/host -name '*.gcda' -delete
+	local status=0
+	ctest --test-dir build/host --output-on-failure || status=1
+	echo "coverage:"
+	python3 scripts/coverage.py --build build/host || status=1
+	return "$status"
 }
 
 tier_emu() {

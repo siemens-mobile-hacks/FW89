@@ -67,7 +67,7 @@ exits non-zero if any tier fails.
 |---|---|---|
 | `lint` | `scripts/lint.py` over the repository, then its self-tests | implemented |
 | `build` | both board images, release and debug | skipped (T2.2) |
-| `host` | host tests, ctest over `test/host/` (`cmake -S test/host -B build/host`, `cmake --build build/host`, then `ctest`) | implemented: `test/host/tools/` (T0.2), `test/host/fw89img/` (T1.1), `test/host/boardgen/` (T1.2), `test/host/media/` (T5.3); more from T4.x, T5.x |
+| `host` | host tests, ctest over `test/host/` (`cmake -S test/host -B build/host`, `cmake --build build/host`, then `ctest`) | implemented: `test/host/tools/` (T0.2), `test/host/fw89img/` (T1.1), `test/host/boardgen/` (T1.2), `test/host/lib/` (T4.1), `test/host/media/` (T5.3); more from T4.x, T5.x. After ctest, `scripts/coverage.py` reports the line coverage of `lib/` (gcov; target 80 %) |
 | `emu` | emulator tests, when `FW89_FULLFLASH_EL71` / `FW89_FULLFLASH_S75` are set | skipped (T2.2, T2.3, T7.1) |
 
 ### Lint rules
@@ -80,6 +80,7 @@ Each violation is printed as `rule: path[:line]: message`.
 |---|---|
 | `layering-nuttx` | `#include <nuttx/…>` or `<arch/…>` outside `os/` |
 | `layering-regs` | a register header outside `hal/` and `os/nuttx/arch/`: anything under a `regs/` directory (FW89's shim `hal/regs/pmb887x.h`), the bsp's generated `gen/cpu.h`, `gen/dsp.h`, `gen/board*.h`, `gen/peripheral/…`, and `pmb887x.h` / `pmb887*_regs.h` / `pmb887*_dsp.h` |
+| `layering-lib` | in `lib/`, an include other than a C17/POSIX header, a public header of a library in `lib/` (`lib/<name>/include/…`) or a `"…"` file inside `lib/` |
 | `layering-apps` | in `apps/`, a `<…>` include other than `<fw89/…>` or a C17/POSIX header, or a `"…"` include that leaves the app's own directory `apps/<app>/` |
 | `spdx` | a `.c .h .S .py .ts .mjs .sh .cmake` file or `CMakeLists.txt` without `SPDX-License-Identifier:` in its first 20 lines |
 | `blob-size` | a file over 512 KiB outside `test/fixtures/` |

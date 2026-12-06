@@ -1,13 +1,15 @@
 # SPDX-License-Identifier: MIT
 #
-# lib/tags and services/mediad on the host, built with ASan and UBSan.
+# lib/tags and services/mediad on the host, built with ASan and UBSan, lib/tags also with gcov
+# coverage. lib/text, lib/path and lib/bus come from ../lib.
 enable_language(C)
 
 set(FW89_MEDIA_WARNINGS -Wall -Wextra -Wpedantic -Wshadow -Werror)
 set(FW89_SANITIZE -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer)
 
 add_subdirectory("${FW89_ROOT}/lib/tags" "${CMAKE_CURRENT_BINARY_DIR}/lib-tags")
-target_compile_options(fw89_tags PRIVATE -g -O1 ${FW89_SANITIZE} ${FW89_MEDIA_WARNINGS})
+target_compile_options(fw89_tags PRIVATE -g -O1 --coverage ${FW89_SANITIZE} ${FW89_MEDIA_WARNINGS})
+target_link_options(fw89_tags INTERFACE --coverage)
 add_subdirectory("${FW89_ROOT}/services/mediad" "${CMAKE_CURRENT_BINARY_DIR}/services-mediad")
 target_compile_options(fw89_mediad PRIVATE -g -O1 ${FW89_SANITIZE} ${FW89_MEDIA_WARNINGS})
 target_compile_options(fw89_tjpgd PRIVATE -g -O1 ${FW89_SANITIZE})

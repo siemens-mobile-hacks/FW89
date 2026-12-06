@@ -2,8 +2,8 @@
 
 T5.3 built the host part: `lib/tags` and mediad's core in `services/mediad`. Both use only POSIX
 and `lib/`, so they are tested on the host (`test/host/media`, check.sh tier 3). The service glue
-waits for the bus and settings (T4.1), card events (T3.4) and audiod (T5.2). What remains is
-listed in "Still to do" at the end.
+will use the bus and settings (T4.1) and waits for card events (T3.4) and audiod (T5.2). What
+remains is listed in "Still to do" at the end.
 
 ```
 lib/tags/                 tag reader (C17, no allocation, every read capped)
@@ -217,7 +217,7 @@ header in a 64-byte message (static_assert).
 Views are the ten `enum mdx_view` values. In addition, `MEDIAD_V_QUEUE` (32) lists the queue in
 play order, and `MEDIAD_V_PLAYLIST_TRACKS` (33, with the playlist id as parent) lists a playlist.
 Events: `MEDIAD_EVT_LIBRARY` (new generation) and `MEDIAD_EVT_NOW` (track, queue or mode
-changed). The type numbers move into lib/bus's registry with T4.1.
+changed). The type numbers are in lib/bus's registry (`bus/types.h`).
 
 ## Memory and speed (host, 2026-12-06)
 
@@ -236,30 +236,26 @@ both decoders. Stacks and static data are not included.
 
 The emulator scan time of 1,000 files on a card image waits for T3.4.
 
-## For T4.1 (lib/text and the bus)
+## lib/text, lib/path and the bus (T4.1)
 
-`lib/tags/include/tags/textconv.h` is a stand-in for lib/text, implemented in
-`lib/tags/src/textconv.c` (about 300 lines with the cp1251 table). T4.1 replaces it.
-
-| Stand-in | What lib/text needs to provide |
-|---|---|
-| `tx_append_utf8(enc, src, n, dst, cap)` | Convert Latin-1, cp1251, UTF-8 and UTF-16 (BOM, LE, BE) to UTF-8, stopping at a NUL code unit. Invalid input becomes U+FFFD and controls become spaces. Cut on a code-point boundary. Return the source bytes used, including the NUL |
-| `tx_is_utf8_nonascii(s, n)` | UTF-8 validation (used for "Latin-1 that is really UTF-8" and `.m3u` files) |
-| `tx_utf8_next(&p)` | UTF-8 decoder step |
-| `tx_collate(a, b)` and `tx_fold(cp)` | The library's sort order: case folding for Latin, Greek and Cyrillic, Latin accents folded, numeric digit runs, total order. The Files app (`folder` screen: "sorted by name with numbers in order") needs the same comparison |
-
-**Also for T4.1:**
-- The message types in msg.h go into lib/bus's registry.
-- The legacy-encoding setting (`TAGS_LEGACY_LATIN1` or `TAGS_LEGACY_CP1251`) and the density go
-  to settingsd. Thumbnail sizes come from the generated theme, never from literals: the defaults
-  in `mediad_config_default` mirror tokens.json only so the host tests can run.
+- **Text:** lib/tags and mediad use `lib/text` (`text/text.h`): `tx_append_utf8`,
+  `tx_guess_8bit` (the "Latin-1 that is really UTF-8" rule), `tx_utf8_next`, `tx_collate` and
+  `tx_fold`. The Files app (`folder` screen: "sorted by name with numbers in order") uses the
+  same `tx_collate`.
+- **Paths:** `md_path_normalize` is `path_normalize` from `lib/path` for absolute paths.
+- **Bus:** the message types are `MEDIAD_REQ_*` (0x0301-0x030F) and `MEDIAD_EVT_*` (0x0340,
+  0x0341) in lib/bus's registry (`bus/types.h`). `struct mediad_msg` is the payload of a bus
+  message (at most `BUS_PAYLOAD_MAX`, 56 bytes); its `type` repeats the bus header's. Events go
+  to `BUS_TOPIC_MEDIA`.
+- **Settings:** the legacy encoding (`TAGS_LEGACY_LATIN1` or `TAGS_LEGACY_CP1251`) and the density
+  belong in the `SETTINGS_NS_MEDIA` namespace, defined by the glue. Thumbnail sizes come from
+  the generated theme, never from literals: the defaults in `mediad_config_default` mirror
+  tokens.json only so the host tests can run.
 
 ## Still to do
 
-**T4.1 (lib/text, bus, settings):**
-- Replace `textconv.h` with lib/text.
-- Register the message types.
-- Write `services/mediad/main.c`: the service thread, which receives requests and calls
+**The service glue** (`services/mediad/main.c`, with the first service that runs on target):
+- Write it: the service thread, which receives requests and calls
   `mediad_handle`, publishes `library_changed` and `now_playing` as `MEDIAD_EVT_*`, runs
   `mediad_scan_step` between requests at a low priority, and reads the legacy encoding and the
   density from settings (and rescans when the encoding changes).
