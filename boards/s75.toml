@@ -1,8 +1,12 @@
 # SPDX-License-Identifier: MIT
 #
-# FW89 board overlay for the S75. Format: tools/fw89img/README.md, "Board files".
+# FW89 board overlay for the S75. Format: tools/boardgen/README.md (all keys) and
+# tools/fw89img/README.md, "Board files" (the keys fw89img reads).
 # The flash map is FW89's own (doc/decisions.md D8, doc/architecture.md section 4); only the kept
 # regions come from the stock layout (doc/research/flash-and-boot.md).
+
+bsp = "siemens-s75"
+# hardware_id: set by T1.3
 
 [flash]
 base = 0xA0000000
@@ -72,4 +76,32 @@ version = 0x0202           # at file offset 0x200, followed by "LS"
 # with an empty list fw89img leaves the stock region erased and warns.
 [dsp]
 mask = 0x0801
+personality = "s75-0801"   # placeholder: S0.2 finds the S75's command sequence
 stream_sha256 = []
+
+[panel]
+driver = "ssd1286"         # the bsp's LCD0
+backlight = "pmic"
+width = 132                # the bsp's LCD0 doesn't give the size
+height = 176
+
+[adc]
+battery = "M_1"            # 330k/220k divider (doc/research/hardware.md)
+
+# Key roles (architecture section 6, "Input"; D20): role = the bsp's key name.
+[keys]
+soft_left = "SOFT_LEFT"
+soft_right = "SOFT_RIGHT"
+center = "NAV_CENTER"
+up = "NAV_UP"
+down = "NAV_DOWN"
+left = "NAV_LEFT"
+right = "NAV_RIGHT"
+end = "END_CALL"
+send = "SEND"
+app_switcher = "BROWSER"   # D20
+music = "MUSIC"
+play_pause = "PLAY_PAUSE"
+volume_up = "VOLUME_UP"
+volume_down = "VOLUME_DOWN"
+camera = "CAMERA"
