@@ -171,6 +171,10 @@ Other board data:
 ## Open questions
 
 - How the W2182 is set up for bypass and what the stock firmware writes to it (fact 31). This
-  blocks the S75 display and audio on hardware, not in the emulator.
-- Whether DIF_BYPASS high or low selects bypass.
+  blocks the S75 display and audio on hardware, not in the emulator. The stock pin sequence is
+  in [display.md](display.md) facts 28–31; its register writes through the MMICIF are not
+  decoded yet.
+- Whether DIF_BYPASS high or low selects bypass. The stock firmware drives it high once it has
+  set the W2182 up and goes back to the DIF ([display.md](display.md) fact 30), so high is
+  likely.
 - The `SERIAL_EN` level that enables the serial switch (as on the EL71).

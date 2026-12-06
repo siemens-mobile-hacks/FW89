@@ -68,7 +68,7 @@ exits non-zero if any tier fails.
 | `lint` | `scripts/lint.py` over the repository, then its self-tests | implemented |
 | `build` | both board images, release and debug | for each board: the bare-metal image (`os/bare/build.sh`, T1.3), the NSH image (`fw89.py build --config nsh`) and FW89's image in release and debug (`fw89.py build [--debug]`); logs in `build/check-build-<board>-<what>.log`. Skipped without `arm-none-eabi-gcc` or fw89img's dependencies |
 | `host` | host tests, ctest over `test/host/` (`cmake -S test/host -B build/host`, `cmake --build build/host`, then `ctest`) | implemented: `test/host/tools/` (T0.2), `test/host/fw89img/` (T1.1), `test/host/boardgen/` (T1.2), `test/host/lib/` (T4.1), `test/host/media/` (T5.3); more from T4.x, T5.x. After ctest, `scripts/coverage.py` reports the line coverage of `lib/` (gcov; target 80 %) |
-| `emu` | emulator tests, when `FW89_FULLFLASH_EL71` / `FW89_FULLFLASH_S75` are set | on each board whose fullflash is set: `test/emu/bare_hello.py` with 10 heartbeats (T1.3), `test/emu/nuttx_nsh.py` for `nsh` (30 s uptime check, T2.1), then FW89's release and debug images up to `fw89_main: bus OK` (30 s for the banner, 30 s more for `fw89_main`) and 5 s idle (T2.2), then the HAL tests, `tools/emu/haltest.py` with every suite, plus the deliberately failing selftest on the EL71 (T2.3, [HAL tests](#hal-tests)); logs in `build/check-emu-<board>-*.log`. More from T7.1 |
+| `emu` | emulator tests, when `FW89_FULLFLASH_EL71` / `FW89_FULLFLASH_S75` are set | on each board whose fullflash is set: `test/emu/bare_hello.py` with 10 heartbeats (T1.3), `test/emu/nuttx_nsh.py` for `nsh` (30 s uptime check, T2.1), then FW89's release and debug images up to `fw89_main: bus OK` (30 s for the banner, 30 s more for `fw89_main`) and 5 s idle (T2.2), then the HAL tests, `tools/emu/haltest.py` with every suite, plus the deliberately failing selftest on the EL71 (T2.3, [HAL tests](#hal-tests)), then `test/emu/display_test.py` (T3.2, [Debug commands](#debug-commands)); logs in `build/check-emu-<board>-*.log`. More from T7.1 |
 
 ### Lint rules
 
@@ -491,8 +491,9 @@ the default would link newlib's libm, whose header the userland can't see.
   paths alone can't keep NuttX out, because NuttX's POSIX headers include `<nuttx/…>`
   themselves. Targets whose sources are under `third_party/` are neither checked nor held to
   `-Werror`.
-- `hal/`, `os/nuttx/` and later `platform/` are compiled by NuttX's Make (the chip's
-  `Make.defs`), not by CMake.
+- `hal/`, `platform/` and `os/nuttx/` are compiled by NuttX's Make (the chip's `Make.defs`),
+  not by CMake; their objects reach the userland link through the export's `libarch.a`. Services
+  include `platform/include/` for the platform API.
 
 ### Adding a library, service or app
 
@@ -556,6 +557,28 @@ checks:
 FW89_FULLFLASH_EL71=… python3 test/emu/nuttx_nsh.py --board el71 --uptime 60 --ostest --idle 600
 FW89_FULLFLASH_S75=… python3 test/emu/nuttx_nsh.py --board s75 --config fw89 --debug --idle 5
 ```
+
+### Debug commands
+
+Debug builds read commands from the serial console after `fw89_main: bus OK`, one per line:
+`fw89 <command> [args]` (the `fw89 ` is optional). They print `<command>: …` lines; the list is
+in `services/init/src/debug_cmd.c`.
+
+| Command | Does |
+|---|---|
+| `fw89 display-test` | draws colour bars, a 1-pixel grid and gradients in separate windows (`display-test: patterns drawn`), waits up to 10 s for Enter, clears the screen, redraws it with 10 timed full-screen DMA updates (`display-test: full-screen update avg <us> us …`), switches the backlight off and on and the panel to sleep and back (`display-test: done`) |
+
+`test/emu/display_test.py --board B [--no-build] [--update-goldens]` runs it in the emulator
+(T3.2): both screenshots must equal `test/emu/<board>/goldens/display-test.png`, and the PMIC
+and GPIO trace must show the backlight on, off and on (and, on the S75, the W2182 pins). It
+prints the panel id, the full-screen update time and the backlight sequence:
+
+```sh
+FW89_FULLFLASH_EL71=… python3 test/emu/display_test.py --board el71
+```
+
+The display API for the UI is `platform/include/platform/display.h`, called directly (no NuttX
+LCD device): LVGL's flush callback passes its area and buffer to `display_flush_async()`.
 
 ## Debugging FW89 with gdb
 
