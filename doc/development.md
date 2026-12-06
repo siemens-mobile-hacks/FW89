@@ -393,6 +393,7 @@ python3 tools/fw89.py build                          # both boards (--board is r
 python3 tools/fw89.py build --board el71 --config nsh   # NuttX's NSH image: build/el71/nuttx-nsh.img
 python3 tools/fw89.py flash --board el71             # build/el71/flash.bin from $FW89_FULLFLASH_EL71
 python3 tools/fw89.py run --board el71 --seconds 20  # build, flash, boot, print the serial console
+python3 tools/fw89.py run --board s75 --sdcard tmp/card  # with a memory card: a directory or FAT image (D25)
 python3 tools/fw89.py clean [--board el71] [--debug|--release]
 ```
 

@@ -339,3 +339,40 @@ from `doc/ui/tokens.json` so that a rework stays cheap.
   bit-exact (40-bit accumulators against TeakLite's 36), so it is not a test oracle.
 - **FLAC on the DSP: go.** About 570 words of P-RAM and about 5 MHz of the DSP's 138.67 MHz
   (estimate), decoded in bounded chunks into the stock PCM buffer when it asks for a refill.
+
+## D24. ARM decoders: build flags, C++ for the PV decoders, linking (T5.1)
+
+*Coordinator, 2026-12-06, from T5.1's reports and `doc/audiod-decoders.md`:*
+- **Flags:** the vendored codecs build as ARM (not Thumb) at `-O2 -fwrapv`, in debug images too.
+  -Os would save 51 KB of flash but costs AAC 20 %, AMR-WB 32 % and Vorbis 17-18 % more
+  instructions, and CPU time at 104 MHz is scarcer than flash. `-fwrapv` because the codecs rely
+  on signed overflow wrapping.
+- **C++ only for the PV decoders:** pvmp3 and PV aacdec are C++ sources and are compiled as
+  such, with `-fno-exceptions -fno-rtti -fno-threadsafe-statics`; the image links as C and
+  contains no C++ runtime. FW89's own code stays C17 (D5); this is an exception for vendored
+  code only.
+- **PV aacdec keeps PS** (HE-AAC v2), at 136 KB of state per stream, because HE-AAC v2 is common
+  in downloaded music.
+- **audiod's decoding thread** gets a 16 KB stack (8 KB is the most measured, Tremor's `alloca`).
+- **Linking:** until audiod refers to the decoders, debug images keep them through
+  `-Wl,--undefined=dec_register_arm` so their link against NuttX is checked; release images get
+  them when something references them. T5.2 removes the linker root.
+- **Ranks:** `DEC_RANK_DSP` (200) over `DEC_RANK_ARM` (100); a DSP backend that refuses a stream
+  hands it to the ARM one (D11, D22).
+
+## D25. The memory card works in the emulator on both phones in version 1
+
+*Owner, 2026-12-06:* a memory card given to the emulator (`--sdcard DIR|IMG`) must mount at
+`/card` on the EL71 and the S75 in version 1.
+
+*How (coordinator), so this holds without working around the EL71 card-detect gap
+(`doc/emu-gaps/2026-12-06-el71-card-detect-polarity.md`, D13):*
+- Card presence is decided by **probing the card** (power it, then CMD0/CMD8/ACMD41) at boot and
+  whenever `MMC_CD` changes in **either** direction; the stock firmware never reads the detect
+  pin either. A card that answers is mounted; one that doesn't is unmounted.
+- The detect pin's polarity stays in the board overlay and is used only for logging and for the
+  hardware check in T7.4; mounting doesn't depend on it.
+- This is right on the real phones (the EL71's detect only works while the card is powered), so
+  it is not an emulator special case. The gap stays open for the owner to forward.
+
+`tools/fw89.py run --sdcard DIR|IMG` passes the card to the emulator.
