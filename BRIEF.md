@@ -90,7 +90,7 @@ exactly these names.
 | What | Name |
 |---|---|
 | Build | `python3 tools/fw89.py build --board el71|s75 [--debug]` → `build/<board>/fw89-<board>.img` and `.elf` |
-| Emulator flash | `tools/fw89img build-flash --board el71 --base $FW89_FULLFLASH_EL71 --image … --out build/el71/flash.bin` (or `python3 tools/fw89.py flash --board el71` from T2.2) |
+| Emulator flash | `tools/fw89img/fw89img build-flash --board el71 --base $FW89_FULLFLASH_EL71 --image … --out build/el71/flash.bin` (or `python3 tools/fw89.py flash --board el71` from T2.2) |
 | Emulator driver | `python3 tools/emu/emu.py start NAME --device siemens-el71 --flash FILE [--serial] [--wav] [--sdcard DIR\|IMG] [--accessory A] [--trace-io CH]`, then `serial`, `key`, `shot`, `script`, `wait`, `mon`, `stop` on NAME |
 | Serial pass/fail lines | Debug output that a test matches starts with a fixed tag and is documented in the brief that defines it, for example `FW89 …` (banner), `SDRAM OK`, `HB <n>` |
 | All checks | `scripts/check.sh` (tiers: lint, build, host tests, emulator tests) |
@@ -169,3 +169,13 @@ exactly these names.
   - Approved artifact version `1796576191-bfc8`. Where the page and the README differ (drive
     letters, D17), the README wins.
   - For browser screenshots, `/workspace/web-tools/node_modules/playwright` can be used read-only.
+- **T1.1** (`tools/fw89img/README.md`):
+  - The command is `tools/fw89img/fw89img`; run `scripts/setup-toolchain.sh` once per tree for
+    its node_modules.
+  - `boards/<b>.toml` holds the flash map, expected bootcore and DSP stream entry; extend it,
+    don't fork it. The header's flash map is 12-byte region entries with numeric ids.
+  - `mkimage` writes bytes 0x00–0xFF (trampoline, 0x38 pointer, `CJKT`, header) from the ELF; the
+    linker script only reserves the space.
+  - Real-flash tests need `FW89_FULLFLASH_EL71` and `FW89_FULLFLASH_S75` set; without them they
+    are skipped, so set both before claiming a pass.
+  - A dummy-image flash reaches PC 0xA0080100 in the emulator on both phones.
