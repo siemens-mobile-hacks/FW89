@@ -102,7 +102,7 @@ tier_emu() {
 			--name "$(basename "$PWD")-nuttx-nsh-$board" >"build/nuttx-nsh-$board.emu.log" 2>&1 ||
 			status=1
 		grep -E '^(uptime|PM_WADOG|FAIL|PASS)' "build/nuttx-nsh-$board.emu.log"
-		python3 test/emu/nuttx_nsh.py --board "$board" --config fw89 \
+		python3 test/emu/nuttx_nsh.py --board "$board" --config fw89 --idle 5 \
 			--name "$(basename "$PWD")-nuttx-fw89-$board" >"build/nuttx-fw89-$board.emu.log" 2>&1 ||
 			status=1
 		grep -E '^(PM_WADOG|FAIL|PASS)' "build/nuttx-fw89-$board.emu.log"

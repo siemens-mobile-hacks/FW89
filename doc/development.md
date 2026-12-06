@@ -68,7 +68,7 @@ exits non-zero if any tier fails.
 | `lint` | `scripts/lint.py` over the repository, then its self-tests | implemented |
 | `build` | both board images, release and debug | the bare-metal image (`os/bare/build.sh`, T1.3) and the NuttX `nsh` and `fw89` images (`os/nuttx/build.sh`, T2.1) for both boards; the full build comes with T2.2. Skipped without `arm-none-eabi-gcc` or fw89img's dependencies |
 | `host` | host tests, ctest over `test/host/` (`cmake -S test/host -B build/host`, `cmake --build build/host`, then `ctest`) | implemented: `test/host/tools/` (T0.2), `test/host/fw89img/` (T1.1), `test/host/boardgen/` (T1.2), `test/host/lib/` (T4.1), `test/host/media/` (T5.3); more from T4.x, T5.x. After ctest, `scripts/coverage.py` reports the line coverage of `lib/` (gcov; target 80 %) |
-| `emu` | emulator tests, when `FW89_FULLFLASH_EL71` / `FW89_FULLFLASH_S75` are set | `test/emu/bare_hello.py` with 10 heartbeats (T1.3), then `test/emu/nuttx_nsh.py` for `nsh` (20 s uptime check) and `fw89` (T2.1), on each board whose fullflash is set; more from T2.2, T2.3, T7.1 |
+| `emu` | emulator tests, when `FW89_FULLFLASH_EL71` / `FW89_FULLFLASH_S75` are set | `test/emu/bare_hello.py` with 10 heartbeats (T1.3), then `test/emu/nuttx_nsh.py` for `nsh` (20 s uptime check) and `fw89` (5 s idle) (T2.1), on each board whose fullflash is set; more from T2.2, T2.3, T7.1 |
 
 ### Lint rules
 
