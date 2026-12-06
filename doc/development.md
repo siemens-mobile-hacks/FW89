@@ -226,6 +226,19 @@ $E stop emu-el71
   can't identify a flash whose firmware slot was replaced and ignores a sidecar next to it
   ([research/emulator-audit.md](research/emulator-audit.md#esn)).
 
+
+**Interactive serial console** (for example NSH), in a real terminal:
+
+```sh
+python3 tools/emu/emu.py start nsh --device siemens-el71 --flash build/el71/flash-nuttx-nsh.bin --serial
+tail -f build/run/nsh/serial.log & socat -u - UNIX-CONNECT:build/run/nsh/serial-in.sock; kill %1
+python3 tools/emu/emu.py stop nsh
+```
+
+Each line goes to the phone when you press Enter; Ctrl+D ends the console. The bridge forwards
+input as it arrives, from any number of clients at once, so `emu.py serial --send` works while a
+console is attached.
+
 ## Bare-metal image
 
 Until T2.2's build exists, `os/bare/build.sh el71|s75` builds the bare-metal first light (T1.3):

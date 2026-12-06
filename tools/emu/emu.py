@@ -159,17 +159,20 @@ def bridge(name):
     conn, _ = srv.accept()
     lock = threading.Lock()
 
-    def forward_input():
+    # Each client gets its own thread and its bytes are forwarded as they arrive, so an
+    # interactive console and scripted sends can be connected at the same time.
+    def forward_client(c):
+        with c:
+            while chunk := c.recv(65536):
+                with lock:
+                    conn.sendall(chunk)
+
+    def accept_inputs():
         while True:
             c, _ = inp.accept()
-            with c:
-                data = b''
-                while chunk := c.recv(65536):
-                    data += chunk
-                with lock:
-                    conn.sendall(data)
+            threading.Thread(target=forward_client, args=(c,), daemon=True).start()
 
-    threading.Thread(target=forward_input, daemon=True).start()
+    threading.Thread(target=accept_inputs, daemon=True).start()
     with open(d / 'serial.log', 'ab', buffering=0) as log:
         while chunk := conn.recv(65536):
             log.write(chunk)
