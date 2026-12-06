@@ -1,0 +1,201 @@
+/* SPDX-License-Identifier: MIT */
+/*
+ * Flash timings and SDRAM: the stock firmware's sequence from doc/hw/ebu-sdram.md, written as
+ * the register values recorded in doc/hw/boot-handover.assets/ebu-writes-{el71,s75}.txt (D19).
+ * Runs from SRAM after hal_boot_clocks(), with the EBU at its final 104 MHz.
+ *
+ * Differences from the recorded writes, all on chip selects that are disabled at the time:
+ * - Where the stock builds a BUSCON value field by field while its chip select is disabled, only
+ *   the last value is written, and repeated writes of the value a register already holds are left
+ *   out (ebu-sdram.md fact 23).
+ * - Step 4, the probe for more flash on CS2/CS6 and CS3/CSEMU, is left out: its result is known
+ *   (nothing on the EL71; the S75's second chip is CS2, step 7). The slow timing the probe leaves
+ *   in the aliases CS6 and CSEMU is written where the stock later enables them (steps 7 and 9).
+ *   The EL71 therefore ends with CS2 and CS6 cleared instead of the probe's disabled 0x90000000
+ *   windows.
+ * - SDRMREF0 is written as 0x19 rather than 0xA19 (fact 6a).
+ */
+#include <stdint.h>
+
+#include <board.h>
+#include <pmb887x.h>
+
+#include "boot-internal.h"
+
+/* CS0 as the bootcore leaves it: 0xA0000000, 64 MiB (boot-handover.md fact 18), disabled. */
+#define BOOT_WINDOW 0xA0000010u
+
+/* Slowest asynchronous timing, write-protected (fact 11). */
+#define SLOW_BUSCON 0x80520637u
+#define SLOW_BUSAP  0xFFFFFFFFu
+
+#if defined(FW89_BOARD_EL71)
+/* Facts 12, 14, 15. */
+#define FLASH_WINDOW       0xA0000010u /* 64 MiB, disabled */
+#define FLASH_ASYNC_BUSCON 0x00522600u
+#define FLASH_ASYNC_BUSAP  0x44D15211u
+#define FLASH_BURST_STEP1  0xA0522600u
+#define FLASH_BURST_STEP2  0xA0522E00u
+#define FLASH_BURST_BUSAP  0x8CE11222u
+#define FLASH_BFCON_STEP   0x00004403u
+#define FLASH_BFCON        0x00004D03u
+#define FLASH_RCR          0x5003u
+#elif defined(FW89_BOARD_S75)
+/* Facts 13, 14, 16; the window shrinks to the first 32 MiB chip. */
+#define FLASH_WINDOW       0xA0000020u
+#define FLASH_ASYNC_BUSCON 0x00520600u
+#define FLASH_ASYNC_BUSAP  0x45F15222u
+#define FLASH_BURST_STEP1  0xA0520600u
+#define FLASH_BURST_STEP2  0xA0520E00u
+#define FLASH_BURST_BUSAP  0x89221222u
+#define FLASH_BFCON_STEP   0x00004603u
+#define FLASH_BFCON        0x00004F43u
+#define FLASH_RCR          0x20C3u
+/* Fact 18: the second flash chip on CS2, with CS6 as its slow alias. */
+#define FLASH2_WINDOW      0xA2000020u
+#define FLASH2_BUSCON      0x00522601u
+#define FLASH2_BUSAP       0x48D05211u
+#else
+#error "no EBU sequence for this board"
+#endif
+
+#define FLASH_BURST_BUSCON 0xA2520E00u
+#define FLASH_BFCON_INIT   0x00000403u
+
+/* Facts 1-4, 6, 8. */
+#define SDRAM_WINDOW      0xA8000030u /* 16 MiB, disabled */
+#define SDRAM_BUSCON_INIT 0x30000000u
+#define SDRAM_BUSCON      0x30720200u
+#define SDRAM_VIEW_BUSCON 0x30420200u /* CS5, set up but never enabled */
+#define SDRAM_SDRMOD      0x00000033u
+#define SDRAM_SDRMCON     0x00D7A870u
+#define SDRAM_SDRMREF     0x00000019u
+#define EBU_CON_SDCMSEL   BIT(26)
+
+/* Fact 21. */
+#define CS3_WINDOW 0xC0000040u
+#define CS3_BUSCON 0x00422670u
+#define CS3_BUSAP  0x41F8FF00u
+
+#define ENABLE EBU_ADDRSEL_REGENAB
+#define WP     EBU_BUSCON_WRITE
+
+/* Fact 5. */
+static HAL_ALWAYS_INLINE void sdram_set_mode(void) {
+	EBU_SDRMOD(0) = SDRAM_SDRMOD;
+	while (EBU_SDRSTAT(0) & EBU_SDRSTAT_SDRM_BUSY)
+		;
+}
+
+/* The part both SDRAM blocks share (write list lines 46-56 and 129-139). */
+static HAL_ALWAYS_INLINE void sdram_program(void) {
+	EBU_BUSCON(1) = SDRAM_BUSCON;
+	EBU_BUSAP(1) = 0;
+	EBU_ADDRSEL(1) = SDRAM_WINDOW | ENABLE;
+	sdram_set_mode();
+	EBU_SDRMCON(0) = SDRAM_SDRMCON;
+	EBU_BUSCON(1) = SDRAM_BUSCON;
+	EBU_BUSAP(1) = 0;
+	EBU_SDRMCON(0) = SDRAM_SDRMCON;
+	sdram_set_mode();
+	EBU_CON = EBU_CON_SDCMSEL;
+	EBU_SDRMREF(0) = SDRAM_SDRMREF;
+}
+
+/*
+ * The flash's read configuration register: command 0x60, then 0x03, both at the address that
+ * carries the RCR value on A1-A16 (the stock's routine at SRAM 0x8A938, ebu-sdram.md fact 14).
+ * It goes through CS4, the writable asynchronous alias.
+ */
+static HAL_ALWAYS_INLINE void flash_set_rcr(void) {
+	volatile uint16_t *cmd = (volatile uint16_t *)(0xA0000000u | (FLASH_RCR << 1));
+
+	*cmd = 0x60;
+	*cmd = 0x03;
+}
+
+HAL_RAMFUNC void hal_boot_ebu(void) {
+	/* 1. Clear CS1-CS6 and CSEMU. */
+	for (unsigned n = 1; n <= 6; n++) {
+		EBU_BUSCON(n) = 0;
+		EBU_ADDRSEL(n) = 0;
+		EBU_BUSAP(n) = 0;
+	}
+	EBU_EMUBC = 0;
+	EBU_EMUAS = 0;
+	EBU_EMUBAP = 0;
+
+	/* 2. Fetch the flash through the slowest alias, CS4. */
+	EBU_ADDRSEL(4) = BOOT_WINDOW;
+	EBU_BUSCON(4) = SLOW_BUSCON;
+	EBU_BUSAP(4) = SLOW_BUSAP;
+	EBU_ADDRSEL(4) = BOOT_WINDOW | ENABLE;
+	EBU_ADDRSEL(0) = BOOT_WINDOW;
+
+	/* 3. SDRAM on CS1 (CS5 is a second view, left disabled). */
+	EBU_BUSCON(1) = SDRAM_BUSCON_INIT;
+	EBU_BUSCON(5) = SDRAM_BUSCON_INIT;
+	EBU_CON = EBU_CON_SDCMSEL;
+	EBU_ADDRSEL(1) = SDRAM_WINDOW;
+	EBU_ADDRSEL(5) = SDRAM_WINDOW;
+	EBU_BUSCON(5) = SDRAM_VIEW_BUSCON;
+	sdram_program();
+
+	/* 5. CS0 asynchronous with the intermediate timing; CS4 off. */
+#if defined(FW89_BOARD_S75)
+	EBU_ADDRSEL(4) = FLASH_WINDOW | ENABLE;
+#endif
+	EBU_BUSCON(0) = FLASH_ASYNC_BUSCON;
+	EBU_BUSAP(0) = FLASH_ASYNC_BUSAP;
+	EBU_ADDRSEL(0) = FLASH_WINDOW | ENABLE;
+	EBU_ADDRSEL(4) = FLASH_WINDOW;
+
+	/* 6. CS4 takes over again while CS0 becomes a burst flash window. */
+	EBU_BUSCON(4) = FLASH_ASYNC_BUSCON;
+	EBU_BUSAP(4) = FLASH_ASYNC_BUSAP;
+	EBU_ADDRSEL(4) = FLASH_WINDOW | ENABLE;
+	EBU_ADDRSEL(0) = FLASH_WINDOW;
+	EBU_BUSCON(0) = FLASH_ASYNC_BUSCON | WP;
+	EBU_BUSCON(0) = FLASH_BURST_STEP1;
+	EBU_BUSCON(0) = FLASH_BURST_STEP2;
+	EBU_BFCON = FLASH_BFCON_INIT;
+	EBU_BUSCON(0) = FLASH_BURST_BUSCON;
+	EBU_BUSAP(0) = FLASH_BURST_BUSAP;
+	EBU_BUSCON(4) = FLASH_ASYNC_BUSCON;
+	EBU_BUSAP(4) = FLASH_ASYNC_BUSAP;
+	EBU_BFCON = FLASH_BFCON_STEP;
+	EBU_BFCON = FLASH_BFCON;
+	flash_set_rcr();
+	EBU_ADDRSEL(0) = FLASH_WINDOW | ENABLE;
+	EBU_BUSCON(4) = FLASH_ASYNC_BUSCON | WP;
+
+	/* 8. The SDRAM block again, with CS1 still enabled (write list lines 118-139). */
+	EBU_BUSCON(1) = SDRAM_BUSCON;
+	EBU_BUSCON(5) = SDRAM_VIEW_BUSCON;
+	EBU_CON = EBU_CON_SDCMSEL;
+	EBU_ADDRSEL(1) = SDRAM_WINDOW | ENABLE;
+	EBU_ADDRSEL(5) = SDRAM_WINDOW;
+	sdram_program();
+
+#if defined(FW89_BOARD_S75)
+	/* 7. The second flash chip; the stock does this after the second SDRAM block. */
+	EBU_BUSCON(6) = SLOW_BUSCON;
+	EBU_BUSAP(6) = SLOW_BUSAP;
+	EBU_ADDRSEL(2) = FLASH2_WINDOW;
+	EBU_ADDRSEL(6) = FLASH2_WINDOW | ENABLE;
+	EBU_BUSCON(2) = FLASH2_BUSCON;
+	EBU_BUSAP(2) = FLASH2_BUSAP;
+	EBU_ADDRSEL(6) = FLASH2_WINDOW;
+	EBU_ADDRSEL(2) = FLASH2_WINDOW | ENABLE;
+#endif
+
+	/* 9. CS3 at 0xC0000000, with CSEMU as its slow alias while it is set up. */
+	EBU_EMUBC = SLOW_BUSCON;
+	EBU_EMUBAP = SLOW_BUSAP;
+	EBU_ADDRSEL(3) = CS3_WINDOW;
+	EBU_EMUAS = CS3_WINDOW | ENABLE;
+	EBU_BUSCON(3) = CS3_BUSCON;
+	EBU_BUSAP(3) = CS3_BUSAP;
+	EBU_EMUAS = CS3_WINDOW;
+	EBU_ADDRSEL(3) = CS3_WINDOW | ENABLE;
+}

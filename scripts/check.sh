@@ -32,9 +32,22 @@ tier_lint() {
 	return "$status"
 }
 
+# Until T2.2: the bare-metal image of T1.3 (os/bare/build.sh) for each board.
 tier_build() {
-	echo "skipped (not implemented yet)"
-	return "$SKIP"
+	if ! command -v arm-none-eabi-gcc >/dev/null; then
+		echo "skipped: arm-none-eabi-gcc not found; run scripts/setup-toolchain.sh"
+		return "$SKIP"
+	fi
+	if [ ! -d tools/fw89img/node_modules/tsx ] || ! command -v node >/dev/null; then
+		echo "skipped: node or fw89img's dependencies missing; run scripts/setup-toolchain.sh"
+		return "$SKIP"
+	fi
+	local status=0 board
+	for board in el71 s75; do
+		echo "bare image, $board:"
+		os/bare/build.sh "$board" || status=1
+	done
+	return "$status"
 }
 
 tier_host() {
@@ -55,9 +68,22 @@ tier_host() {
 	ctest --test-dir build/host --output-on-failure
 }
 
+# The bare-metal first light (T1.3) on each board whose fullflash is named. Instance names start
+# with the tree's directory name, as BRIEF.md asks.
 tier_emu() {
-	echo "skipped (not implemented yet)"
-	return "$SKIP"
+	local status=0 ran=0 board var
+	for board in el71 s75; do
+		var=FW89_FULLFLASH_${board^^}
+		if [ -z "${!var:-}" ]; then
+			echo "$board: skipped ($var not set)"
+			continue
+		fi
+		ran=1
+		python3 test/emu/bare_hello.py --board "$board" --heartbeats 10 \
+			--name "$(basename "$PWD")-bare-hello-$board" || status=1
+	done
+	[ "$ran" -eq 1 ] || return "$SKIP"
+	return "$status"
 }
 
 tiers=("$@")

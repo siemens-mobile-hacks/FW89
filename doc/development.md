@@ -66,9 +66,9 @@ exits non-zero if any tier fails.
 | Tier | What | State |
 |---|---|---|
 | `lint` | `scripts/lint.py` over the repository, then its self-tests | implemented |
-| `build` | both board images, release and debug | skipped (T2.2) |
+| `build` | both board images, release and debug | the bare-metal image for both boards (`os/bare/build.sh`, T1.3); the full build comes with T2.2. Skipped without `arm-none-eabi-gcc` or fw89img's dependencies |
 | `host` | host tests, ctest over `test/host/` (`cmake -S test/host -B build/host`, `cmake --build build/host`, then `ctest`) | implemented: `test/host/tools/` (T0.2), `test/host/fw89img/` (T1.1), `test/host/boardgen/` (T1.2), `test/host/media/` (T5.3); more from T4.x, T5.x |
-| `emu` | emulator tests, when `FW89_FULLFLASH_EL71` / `FW89_FULLFLASH_S75` are set | skipped (T2.2, T2.3, T7.1) |
+| `emu` | emulator tests, when `FW89_FULLFLASH_EL71` / `FW89_FULLFLASH_S75` are set | `test/emu/bare_hello.py` with 10 heartbeats on each board whose fullflash is set (T1.3); more from T2.2, T2.3, T7.1 |
 
 ### Lint rules
 
@@ -223,6 +223,61 @@ $E stop emu-el71
   `emu.py esn BASE --device D --out <flash>.esn` (or call `emu.ensure_esn`), because the emulator
   can't identify a flash whose firmware slot was replaced and ignores a sidecar next to it
   ([research/emulator-audit.md](research/emulator-audit.md#esn)).
+
+## Bare-metal image
+
+Until T2.2's build exists, `os/bare/build.sh el71|s75` builds the bare-metal first light (T1.3):
+boardgen into `build/<board>/gen/`, then `hal/` and `os/bare/` compiled with
+`arm-none-eabi-gcc`, linked with `os/bare/fw89-bare.ld` into `build/<board>/fw89-bare.elf`, and
+`fw89img mkimage` writes `build/<board>/fw89-bare.img`. It prints a banner, tests SDRAM and then
+`HB <n>` once a second on the serial console. `test/emu/bare_hello.py --board B` builds it, makes
+a flash, runs it and checks the serial lines, the PMIC watchdog toggles in the GPIO trace and
+the kept regions:
+
+```sh
+FW89_FULLFLASH_EL71=… python3 test/emu/bare_hello.py --board el71 --heartbeats 120
+```
+
+**Include paths:** `hal/` sources get `-Ihal/include -Ibuild/<board>/gen -Ihal/regs
+-Ithird_party/bsp/lib/gen`, in this order. `hal/regs/pmb887x.h` explains why: the bsp's
+generated register header includes `<pmb887x.h>`, which must find the shim, and the bsp's `gen/`
+has a `board.h` of its own. Other layers get neither `hal/regs` nor the bsp.
+
+**Early boot contract:** `hal/src/boot/head.S` (entry `__start` at 0xA0080100) calls
+`hal_boot_early()` and then `fw89_os_start(boot_flags)`, which the OS layer provides
+(`hal/include/hal/boot.h`). Until `fw89_os_start` has copied `.data` and cleared `.bss`, code
+may only use the stack (top of SRAM) and variables marked `HAL_SRAM_NOINIT`.
+
+## Debugging FW89 with gdb
+
+The emulator has a gdb server. `emu.py start … --gdb` listens on port 1234 with the CPU halted;
+only one such instance can run on the machine. To pick a port, pass QEMU's own option instead:
+
+```sh
+E="python3 tools/emu/emu.py"
+$E start mytask-el71 --device siemens-el71 --flash build/el71/flash.bin --serial \
+  -- -gdb tcp:127.0.0.1:23481 -S
+gdb-multiarch -q build/el71/fw89-bare.elf \
+  -ex 'set architecture armv5te' -ex 'target remote 127.0.0.1:23481'
+(gdb) break fw89_os_start
+(gdb) continue
+$E stop mytask-el71
+```
+
+- Load the ELF (`fw89-bare.elf`, later `fw89-el71.elf`) for symbols; the image in the flash
+  is the same code, so no `load` is needed. The ELF is built with `-g`.
+- `-S` halts the CPU at reset, in the boot ROM. The bootcore reaches FW89's `__start` at
+  0xA0080100 about 120 ms (emulated) later; break there or on any later symbol.
+- `.ramfunc` code is linked at its SRAM address, so breakpoints in `hal_boot_clocks` and
+  `hal_boot_ebu` work once `hal_boot_early()` has copied it, not before (use `hbreak` to stop
+  in it the first time).
+- `tools/emu/gdb/handover.gdb` prints the CPU, SCU, CGU, EBU, VIC, PM_WADOG, STM and USART0
+  state at any stop: `gdb-multiarch -q -batch -x tools/emu/gdb/handover.gdb -ex 'target remote
+  127.0.0.1:23481' -ex 'handover-stop 0xA00808FC' -ex handover-dump` (an address, for example
+  `fw89_os_start` from `arm-none-eabi-nm`). This is how
+  `doc/hw/boot-handover.assets/fw89-postinit-*.txt` were made.
+- With `--trace-io GPIO --trace-time` (or `EBU`, `CGU`, `SCU`, …) every register access of that
+  block goes to `build/run/<name>/trace.log` with the emulated time and the PC.
 
 ## Worktrees
 

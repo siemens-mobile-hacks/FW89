@@ -103,6 +103,28 @@ emulator, unless the source says otherwise.
 
 USART0 isn't in the traced channels; its values come from the gdb dump (fact 14).
 
+### Hardware ID
+
+The bsp's `examples/hwid_read` prints 400 plus the four `HW_DET_MOB_TYPE` bits, and the bsp board
+TOMLs give a "HWID" in a comment. For the EL71 the comment (407) and the formula (408) disagreed.
+The stock firmware settles it.
+
+| # | Fact | Phones | Source | Confidence |
+|---|---|---|---|---|
+| 22 | The stock firmware reads six GPIOs in this order and packs them into bit 0–5 of a raw code: HW_DET_MOB_TYPE1 (pin 68, PIPESTAT0), MOB_TYPE2 (67, PIPESTAT1), MOB_TYPE3 (66, PIPESTAT2), MOB_TYPE4 (69, TRACEPKT0), HW_DET_BLUETOOTH (70, TRACEPKT1), HW_DET_BAND_SEL (72, TRACEPKT3). The pin table has 12-byte entries; the pin number is the second halfword. | el71, s75 | Ghidra /es89/EL71: loop A0561244–A0561290, table A084078C, result stored at A05612A0 (halfword A8F593FC); S75v40 fullflash: loop A0243F70–A0243FBC, table A041D9B8 (disassembled from the file) | from stock code |
+| 23 | Each pin is read as a software-controlled input without pull (GPIO register = 0x00000100), DATA = bit 9. After the read the stock sets the register to 0x00008100 (ENAQ set). | el71 | trace (`--trace-io GPIO`): writes at PCs A04D1884 (0x0100) and A04D1B44 (0x8100), reads at A04D1BB0; Ghidra A04D1BA0–A04D1BBC | verified (emulated) |
+| 24 | The stock's hardware code is `(raw & 0xF) + 0x20` (software platform 2). Bit 4 (BLUETOOTH) and bit 5 (BAND_SEL) are stored separately. | el71, s75 | Ghidra /es89/EL71 A05612EC (`raw & 0xF`, `+ 0x20` when the platform byte is 2); S75 A0244028–A0244048 | from stock code |
+| 25 | **EL71v45 accepts only hardware code 0x28** (four bits = 1000); anything else stops the phone with "Invalid HW". **S75v40 accepts only 0x20** (bits = 0000). | el71, s75 | Ghidra /es89/EL71 A05613E8 (`cmp` with 0x28, string at A0561470); S75 A024414C–A0244158 (`cmp r0, #32`, string at A0244198) | from stock code |
+| 26 | Before reading the pins, both firmwares accept a value from SRAM (0x80020, or 0x81020 on PMB8876 revisions above 0x10 on the EL71) guarded by the complement and the words 0x1234/0x5678. This is an override from an earlier boot stage, not a hardware input. FW89 ignores it. | el71, s75 | Ghidra /es89/EL71 A0561164–A05611EC; S75 A0243EB4–A0243F18 | from stock code |
+| 27 | The emulator's levels come from the bsp board TOML: EL71 MOB_TYPE4 = 1, the rest 0 (raw 8); S75 all 0. The stock EL71 and S75 boot to idle with them. | el71, s75 | trace above (`DATA(HIGH)` only on pin 69 for the EL71); [../research/emulator-audit.md](../research/emulator-audit.md) | verified (emulated) |
+
+**Rule (FW89):** hardware ID = 400 + `MOB_TYPE4..1` read as a 4-bit number (MOB_TYPE1 is bit 0),
+which is the bsp's formula. The EL71 is **408**, the S75 **400**: these are the only values the
+stock firmware of each phone accepts (fact 25), so every phone that runs EL71v45 or S75v40 reads
+them. The "HWID 407" comment in the bsp's EL71 TOML does not match the bits it sets and is not
+used. The formula is FW89's numbering, not Siemens': the bsp's comments for other families (CX75
+5000, S65 323) show that the stock firmware's own numbers don't follow it.
+
 ## Sequence
 
 What FW89's first code has to do, in this order:
