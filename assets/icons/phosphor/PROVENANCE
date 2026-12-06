@@ -1,0 +1,7 @@
+Upstream:  https://github.com/phosphor-icons/core (Phosphor Icons, MIT, see LICENSE)
+Package:   @phosphor-icons/core 2.1.1
+Tarball:   https://registry.npmjs.org/@phosphor-icons/core/-/core-2.1.1.tgz
+SHA-256:   313332be6190b724da24107addd781799b48bf76b13963f24501112ffe1baadd
+Taken:     2026-12-06, files assets/bold/<name>-bold.svg and assets/fill/<name>-fill.svg
+           for the names listed in ICONS.
+Changes:   none. tools/ui/mockup_assets.py --phosphor <unpacked package> repeats the copy.
