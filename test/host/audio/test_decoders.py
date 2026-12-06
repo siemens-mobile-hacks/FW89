@@ -112,8 +112,9 @@ def ffmpeg_ref(path):
                             "stream=sample_rate,channels", "-of", "json", str(path)],
                            capture_output=True, text=True, check=True)
         s = json.loads(p.stdout)["streams"][0]
+        # FFmpeg complains about the chained Ogg fixture's timestamps (it is checked per link).
         subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-y", "-i", str(path), "-f", "s16le",
-                        "-c:a", "pcm_s16le", str(cache)], check=True)
+                        "-c:a", "pcm_s16le", str(cache)], check=True, stderr=subprocess.DEVNULL)
         meta.write_text(json.dumps({"rate": int(s["sample_rate"]), "ch": int(s["channels"])}))
     m = json.loads(meta.read_text())
     return m["rate"], np.fromfile(cache, np.int16).reshape(-1, m["ch"])
