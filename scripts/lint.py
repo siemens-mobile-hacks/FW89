@@ -29,7 +29,7 @@ MAX_SIZE = 512 * 1024
 SIZE_EXEMPT_DIRS = ("third_party/", "test/fixtures/")
 FORBIDDEN_NAMES = ("user-rom*", "*.bin", "*.fbk", "*.esn")
 
-SPDX_SUFFIXES = {".c", ".h", ".S", ".py", ".ts", ".mjs", ".sh", ".cmake"}
+SPDX_SUFFIXES = {".c", ".h", ".S", ".py", ".ts", ".mjs", ".sh", ".cmake", ".asm", ".inc", ".ld"}
 SPDX_NAMES = {"CMakeLists.txt"}
 SPDX_SEARCH_LINES = 20
 SPDX_RE = re.compile(r"SPDX-License-Identifier:\s*\S")
@@ -46,7 +46,8 @@ REGS_INCLUDE_RE = re.compile(
     r"|(^|/)gen/(cpu|dsp|board\w*|peripheral/.+)\.h$"
     r"|(^|/)pmb887[0-9x]\w*\.h$"
 )
-REGS_ALLOWED = ("hal/", "os/nuttx/arch/")
+# Bare-metal emulator test programs that drive the hardware without FW89's layers.
+REGS_ALLOWED = ("hal/", "os/nuttx/arch/", "test/emu/el71/dsp-hello/")
 
 # C17 and POSIX.1-2017 headers: the only system headers apps/ may include besides <fw89/...>.
 LIBC_POSIX_HEADERS = set("""
@@ -123,7 +124,7 @@ def check_includes(rel, text, out):
                 f"NuttX header {inc} included outside os/"))
         if REGS_INCLUDE_RE.search(inc) and not rel.startswith(REGS_ALLOWED):
             out.append(Violation("layering-regs", rel, lineno,
-                f"register header {inc} included outside hal/ and os/nuttx/arch/"))
+                f"register header {inc} included outside " + ", ".join(REGS_ALLOWED)))
         if in_apps:
             if bracket == "<":
                 if not inc.startswith("fw89/") and inc not in LIBC_POSIX_HEADERS:
