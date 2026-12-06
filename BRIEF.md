@@ -285,8 +285,18 @@ exactly these names.
     pre-loads `/data` through `tools/mklfs`. Debug commands `fw89 fs …` and `fw89 rww`.
   - The emulator finishes flash operations instantly and ignores the EBU write-protect bit:
     timing and protection are hardware-only checks.
+- **T3.6** (`doc/hw/dsp-*.md`; D29):
+  - `platform/dsp`: the DSP boots at start from the stock region (hash-checked); command pipes
+    with completion and timeout; mono PCM output (`pcm.c`); `platform/pmic` routing and 16
+    volume steps (`platform/include/platform/audio_route.h`). Stereo is not done yet (T5.2).
+  - `hal/dsp` and `hal/pmic_audio` hold the register and PMIC sequences.
+  - Debug commands `fw89 tone`, `fw89 dsp-info`, `fw89 dsp-power`; audio tests follow
+    `test/emu/dsp_test.py` and use `tools/emu/audio.py` (`tone_spans()` finds tone edges and
+    dropouts). With `--accessory headset-stereo` serial output still reaches `serial.log`; only
+    input is lost.
 - **Process lookups:** never use `pkill -f` or `pgrep -f` with a pattern that also appears in
   your own shell's command line: it matches that shell (and kills it, or a waiter never ends).
   Use saved PIDs or `pgrep -x <name>`.
-- **Merges:** `git merge` writes its default message without the trailer; use `-m` with the
+- **Merges:** after a conflicted merge, commit with `-m` (not `--no-edit`, which keeps git's
+  conflict list after the trailer). `git merge` writes its default message without the trailer; use `-m` with the
   trailer lines, or amend the merge commit. The lint refuses unresolved conflict markers.
