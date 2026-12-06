@@ -5,6 +5,7 @@
   audio.py info FILE [--window-ms MS] [--threshold-db DB]
   audio.py silent FILE [--threshold-db DB]               exit 0 if silent, 1 if not
   audio.py tone FILE --freq HZ [--rel-tol R] [--min-duration S] [--max-duration S]
+               [--duration S --duration-tol S] [--max-gap-ms MS]
   audio.py correlate FILE REFERENCE [--min NCC]
   audio.py sine OUT --freq HZ --seconds S [--rate R] [--channels C] [--amp A]   16-bit PCM test tone
 
@@ -148,6 +149,68 @@ def longest_tone(x, rate, threshold_db=ACTIVE_DB):
     return Tone(dominant_frequency(part, rate), s, e - s, rms_db(part))
 
 
+@dataclass
+class Span:
+    start: float
+    end: float
+    gaps: list  # (start_s, length_ms) of dropouts inside the tone
+    level_db: float
+
+
+def tone_spans(x, rate, freq, step_ms=1.0, below_db=30.0, split_ms=20.0, edge_db=10.0):
+    """The tones of FREQ in X, to STEP_MS, as Spans.
+
+    Slow changes (DC steps, ramps) are taken out by subtracting the mean over one period of the
+    tone; the level is the RMS over one period, every STEP_MS. A tone is where the level is
+    within BELOW_DB of the loudest step; silence longer than SPLIT_MS separates two tones.
+    Inside a tone, a step is a dropout when its level is more than EDGE_DB below the loudest
+    step within 25 ms, so slow fades are not dropouts. Edges and gaps are corrected for the
+    one-period window (a step counts as on from about a tenth of a period of overlap)."""
+    x = mono(x)
+    p = max(1, int(round(rate / freq)))
+    if len(x) < 2 * p:
+        return []
+    c = np.concatenate(([0.0], np.cumsum(x)))
+    mean = (c[p:] - c[:-p]) / p
+    y = x[p // 2:p // 2 + len(mean)] - mean
+    c2 = np.concatenate(([0.0], np.cumsum(np.square(y))))
+    n = max(1, int(rate * step_ms / 1000))
+    level = ((c2[p:] - c2[:-p]) / p)[::n]
+    if level.max() <= 1e-20:
+        return []
+    db = 10 * np.log10(np.maximum(level, 1e-24))
+    present = db >= db.max() - below_db
+    k = max(1, int(25 / step_ms))
+    padded = np.concatenate((np.full(k, -240.0), db, np.full(k, -240.0)))
+    local = np.max(np.lib.stride_tricks.sliding_window_view(padded, 2 * k + 1), axis=1)
+    on = present & (db >= local - edge_db)
+    edges = np.flatnonzero(np.diff(np.concatenate(([0], on.astype(np.int8), [0]))))
+    runs = []
+    for a, b in zip(edges[::2], edges[1::2]):
+        if runs and ((a - runs[-1][1]) * n + 0.8 * p) / rate * 1000 <= split_ms:
+            runs[-1][1] = b
+        else:
+            runs.append([a, b])
+    spans = []
+    for first, end in runs:
+        part = on[first:end]
+        ge = np.flatnonzero(np.diff(np.concatenate(([1], part.astype(np.int8), [1]))))
+        gaps = [(((first + a) * n + p // 2 + 0.9 * p) / rate, ((b - a) * n + 0.8 * p) / rate * 1000)
+                for a, b in zip(ge[::2], ge[1::2])]
+        start = first * n + p // 2 + 0.9 * p
+        stop = (end - 1) * n + p // 2 + 0.1 * p
+        spans.append(Span(start / rate, stop / rate, gaps,
+                          rms_db(y[first * n:(end - 1) * n + p])))
+    return spans
+
+
+def tone_span(x, rate, freq, step_ms=1.0, below_db=30.0):
+    """All of X's tone of FREQ as one Span, from its first to its last step, with every dropout
+    as a gap; None if there is none."""
+    spans = tone_spans(x, rate, freq, step_ms, below_db, split_ms=float('inf'))
+    return spans[0] if spans else None
+
+
 def resample(x, rate, new_rate):
     """Linear-interpolation resampling: enough for alignment and correlation, not for listening."""
     x = mono(x)
@@ -202,6 +265,9 @@ def main(argv=None):
     p.add_argument('--min-duration', type=float, default=0.0)
     p.add_argument('--max-duration', type=float)
     p.add_argument('--threshold-db', type=float, default=ACTIVE_DB)
+    p.add_argument('--duration', type=float, help='expected length of the tone band (s)')
+    p.add_argument('--duration-tol', type=float, default=0.05)
+    p.add_argument('--max-gap-ms', type=float, help='longest dropout allowed inside the tone')
     p = sub.add_parser('sine')
     p.add_argument('out')
     p.add_argument('--freq', type=float, required=True)
@@ -248,6 +314,18 @@ def main(argv=None):
         ok = abs(t.frequency - a.freq) <= a.freq * a.rel_tol and t.duration >= a.min_duration
         if a.max_duration is not None:
             ok = ok and t.duration <= a.max_duration
+        if a.duration is not None or a.max_gap_ms is not None:
+            s = tone_span(x, rate, a.freq)
+            if s is None:
+                print(f'{a.file}: no {a.freq:.0f} Hz band')
+                return 1
+            longest = max((g[1] for g in s.gaps), default=0.0)
+            print(f'{a.file}: {a.freq:.0f} Hz band from {s.start:.3f} to {s.end:.3f} s '
+                  f'({s.end - s.start:.3f} s), {len(s.gaps)} gaps, longest {longest:.0f} ms')
+            if a.duration is not None:
+                ok = ok and abs(s.end - s.start - a.duration) <= a.duration_tol
+            if a.max_gap_ms is not None:
+                ok = ok and longest <= a.max_gap_ms
         return 0 if ok else 1
     ref_rate, ref = read_wav(a.reference)
     m = correlate(x, rate, ref, ref_rate)

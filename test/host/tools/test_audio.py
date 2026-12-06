@@ -64,6 +64,16 @@ class WavFiles(unittest.TestCase):
             _, y = audio.read_wav(self.dir / 'f.wav')
             self.assertLess(np.abs(y[:, 0] - x).max(), 1e-6, bits)
 
+    def test_tone_cli_duration_and_gaps(self):
+        path = self.dir / 't.wav'
+        audio.write_wav(path, RATE, np.concatenate([silence(0.1), sine(440, 1.0), silence(0.1)]))
+        self.assertEqual(audio.main(['tone', str(path), '--freq', '440', '--duration', '1.0',
+                                     '--max-gap-ms', '5']), 0)
+        self.assertEqual(audio.main(['tone', str(path), '--freq', '440', '--duration', '1.2']), 1)
+        audio.write_wav(path, RATE, np.concatenate([sine(440, 0.5), silence(0.01),
+                                                    sine(440, 0.5)]))
+        self.assertEqual(audio.main(['tone', str(path), '--freq', '440', '--max-gap-ms', '5']), 1)
+
 
 class Analysis(unittest.TestCase):
     def test_rms_and_silence(self):
@@ -85,6 +95,32 @@ class Analysis(unittest.TestCase):
         self.assertAlmostEqual(t.start, 0.3, delta=0.021)
         self.assertAlmostEqual(t.duration, 0.75, delta=0.041)
         self.assertIsNone(audio.longest_tone(silence(1.0), RATE))
+
+    def test_tone_span_and_gaps(self):
+        # The emulator's capture ends with a DC ramp after the stop.
+        ramp = np.linspace(0, -0.05, int(0.02 * RATE))
+        x = np.concatenate([silence(0.2), sine(440, 1.0), silence(0.008), sine(440, 0.5),
+                            silence(0.011), ramp])
+        s = audio.tone_span(x, RATE, 440)
+        self.assertAlmostEqual(s.start, 0.2, delta=0.002)
+        self.assertAlmostEqual(s.end, 1.708, delta=0.003)
+        self.assertEqual(len(s.gaps), 1)
+        self.assertAlmostEqual(s.gaps[0][0], 1.2, delta=0.003)
+        self.assertAlmostEqual(s.gaps[0][1], 8, delta=2)
+
+    def test_tone_spans_split(self):
+        x = np.concatenate([silence(0.1), sine(440, 0.5, 0.5), silence(0.004), sine(440, 0.3, 0.5),
+                            silence(0.05), sine(440, 0.4, 0.25), silence(0.1)])
+        spans = audio.tone_spans(x, RATE, 440)
+        self.assertEqual(len(spans), 2)
+        self.assertAlmostEqual(spans[0].end - spans[0].start, 0.804, delta=0.003)
+        self.assertEqual(len(spans[0].gaps), 1)
+        self.assertAlmostEqual(spans[0].gaps[0][1], 4, delta=1.5)
+        self.assertAlmostEqual(spans[1].end - spans[1].start, 0.4, delta=0.003)
+        self.assertAlmostEqual(spans[0].level_db - spans[1].level_db, 6.02, delta=0.1)
+
+    def test_tone_span_none(self):
+        self.assertIsNone(audio.tone_span(silence(0.0), RATE, 440))
 
     def test_segments(self):
         x = np.concatenate([sine(500, 0.2), silence(0.2), sine(700, 0.4), silence(0.1)])

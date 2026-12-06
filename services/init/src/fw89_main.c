@@ -5,10 +5,13 @@
  * on the target's message queues with a call between two threads, and idles; debug builds read
  * debug commands from the console instead (debug_cmd.h).
  *
- * Serial lines, matched by test/emu/nuttx_nsh.py:
+ * It also boots the DSP (platform/dsp.h); a refused stream is logged and the rest goes on.
+ *
+ * Serial lines, matched by test/emu/nuttx_nsh.py and test/emu/dsp_test.py:
  *   fw89_main: start board=<board> build=<release|debug>
  *   fw89_main: bus OK
  *   fw89_main: bus FAIL <step> <errno>
+ *   fw89_main: dsp <0|-errno>
  */
 #include <errno.h>
 #include <pthread.h>
@@ -17,6 +20,7 @@
 #include <unistd.h>
 
 #include <bus/bus.h>
+#include <platform/dsp.h>
 
 #include "debug_cmd.h"
 
@@ -87,7 +91,10 @@ int fw89_main(int argc, char *argv[]) {
 	if (bus_check() == 0)
 		printf("fw89_main: bus OK\n");
 	fflush(stdout);
+	printf("fw89_main: dsp %d\n", dsp_init());
+	fflush(stdout);
 #ifdef FW89_DEBUG
+	tone_keys_start();
 	debug_cmd_loop();
 #endif
 	for (;;)
