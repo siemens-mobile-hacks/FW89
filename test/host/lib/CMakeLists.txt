@@ -8,7 +8,7 @@ find_package(Threads REQUIRED)
 set(FW89_LIB_WARNINGS -Wall -Wextra -Wpedantic -Wshadow -Werror)
 set(FW89_SANITIZE -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer)
 
-foreach(lib text path bus)
+foreach(lib text path bus settings)
 	add_subdirectory("${FW89_ROOT}/lib/${lib}" "${CMAKE_CURRENT_BINARY_DIR}/lib-${lib}")
 	target_compile_options(fw89_${lib} PRIVATE
 		-g -O0 --coverage ${FW89_SANITIZE} ${FW89_LIB_WARNINGS})
@@ -30,3 +30,7 @@ endfunction()
 fw89_lib_test(test_text fw89_text)
 fw89_lib_test(test_path fw89_path)
 fw89_lib_test(test_bus fw89_bus)
+set(FW89_LIB_TEST_ARGS "${CMAKE_CURRENT_BINARY_DIR}/settings-work")
+fw89_lib_test(test_settings fw89_settings)
+# The crash tests replace rename() and fsync() in lib/settings (GNU ld, host only).
+target_link_options(test_settings PRIVATE -Wl,--wrap=rename,--wrap=fsync)
