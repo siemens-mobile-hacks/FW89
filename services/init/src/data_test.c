@@ -8,7 +8,8 @@
  *   fw89 fs rm PATH                a file, or a directory and the files in it
  *   fw89 fs df                     littlefs blocks in use
  *   fw89 fs ls DIR
- *   fw89 fs stress F               rewrites F files round-robin until reset (power-cut test)
+ *   fw89 fs stress F               rewrites F files round-robin until reset (power-cut test),
+ *                                  first completing renames a cut interrupted
  *   fw89 fs verify F               checks the stress files after a restart
  *   fw89 rww SECONDS HOLD_US       the read-while-write proof
  *
@@ -17,14 +18,19 @@
  *   fs: fill N ok | fs: rm PATH ok | fs: df blocks <total> used <used> bsize <bytes>
  *   fs: ls NAME SIZE
  *   fs: stress start <i0>, then fs: stress <i> after each completed rewrite
- *   fs: verify <k> <version> | fs: verify <k> missing | fs: verify <k> BAD
+ *   fs: verify <k> <version> [tmp] | fs: verify <k> missing | fs: verify <k> BAD
+ *     (tmp: the version is in fNN.tmp because its rename was cut; stress completes it)
  *   fs: verify done ok <n> bad <n> missing <n> max <version>
  *   rww: ops <n> hold <us> tick <us> busy <us> of <us> ticks <n> expected <n> OK | FAIL
  *   fs: FAIL <what> <errno>
  *
  * A stress file k holds version i (i % F == k): a 16-byte header (magic, k, i, size) and then
- * size - 16 pseudo-random bytes seeded by i. littlefs commits a rewrite only at close, so after a
- * power cut every file must hold the last version written before the cut, or the one in flight.
+ * size - 16 pseudo-random bytes seeded by i. Each version is written to fNN.tmp and renamed over
+ * fNN, and a reader that finds no fNN takes a valid fNN.tmp; after a power cut every file must
+ * then hold the last version written before the cut, or the one in flight. Under NuttX neither
+ * step alone is atomic (doc/hw/nor-flash.md, "littlefs under NuttX"): opening with O_TRUNC
+ * commits the truncation at once (fs/littlefs/lfs_vfs.c), so rewriting fNN in place can leave
+ * it empty, and rename() unlinks an existing fNN in a commit of its own (fs/vfs/fs_rename.c).
  */
 #include <dirent.h>
 #include <errno.h>
@@ -152,12 +158,9 @@ static size_t stress_size(uint32_t i) {
 	return 16 + (i * 7919u) % 3000u;
 }
 
-/* Reads stress file k: its version, or -1 missing, -2 damaged. */
-static long stress_read(unsigned k) {
-	char path[48];
+/* Reads one stress file of slot k: its version, or -1 missing, -2 damaged. */
+static long stress_read_file(const char *path, unsigned k) {
 	uint32_t head[4];
-
-	snprintf(path, sizeof(path), STRESS_DIR "/f%02u", k);
 	int fd = open(path, O_RDONLY);
 	if (fd < 0)
 		return -1;
@@ -171,18 +174,43 @@ static long stress_read(unsigned k) {
 	return (long)head[2];
 }
 
+/*
+ * Reads stress file k: its version, or -1 missing, -2 damaged. *tmp is set when fNN is missing
+ * and fNN.tmp holds a valid version: NuttX's rename() unlinks the target in a commit of its own
+ * before littlefs renames (third_party/nuttx/fs/vfs/fs_rename.c), so a cut between the two
+ * leaves the new version only in the .tmp. finish: complete that rename.
+ */
+static long stress_read(unsigned k, int *tmp, int finish) {
+	char path[48], tpath[52];
+
+	snprintf(path, sizeof(path), STRESS_DIR "/f%02u", k);
+	snprintf(tpath, sizeof(tpath), "%s.tmp", path);
+	*tmp = 0;
+	long v = stress_read_file(path, k);
+	if (v != -1)
+		return v;
+	v = stress_read_file(tpath, k);
+	if (v < 0)
+		return -1;
+	*tmp = 1;
+	if (finish && rename(tpath, path) < 0)
+		return -2;
+	return v;
+}
+
 static int stress_verify(unsigned files, int quiet, long *max) {
 	unsigned ok = 0, bad = 0, missing = 0;
 
 	*max = -1;
 	for (unsigned k = 0; k < files; k++) {
-		long v = stress_read(k);
+		int tmp;
+		long v = stress_read(k, &tmp, quiet);
 		if (v >= 0) {
 			ok++;
 			if (v > *max)
 				*max = v;
 			if (!quiet)
-				printf("fs: verify %u %ld\n", k, v);
+				printf("fs: verify %u %ld%s\n", k, v, tmp ? " tmp" : "");
 		} else if (v == -1) {
 			missing++;
 			if (!quiet)
@@ -209,9 +237,11 @@ static int stress(unsigned files) {
 	for (;; i++) {
 		unsigned k = i % files;
 		uint32_t head[4] = {STRESS_MAGIC, k, i, (uint32_t)stress_size(i)};
-		char path[48];
+		char path[48], tmp[52];
 		snprintf(path, sizeof(path), STRESS_DIR "/f%02u", k);
-		if (write_file(path, (const uint8_t *)head, sizeof(head), head[3], i) < 0)
+		snprintf(tmp, sizeof(tmp), "%s.tmp", path);
+		if (write_file(tmp, (const uint8_t *)head, sizeof(head), head[3], i) < 0 ||
+		        rename(tmp, path) < 0)
 			return fail("stress");
 		printf("fs: stress %lu\n", (unsigned long)i);
 		fflush(stdout);

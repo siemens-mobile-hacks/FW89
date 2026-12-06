@@ -219,6 +219,10 @@ $E stop emu-el71
   `--trace-io`, `--trace-log`, `--trace-time` are passed to the emulator; any trace goes to
   `trace.log`. Arguments after `--` go to QEMU, for example `-- -rtc base=2025-01-01T12:00:00`
   for a fixed clock (the phone adds its own time-zone setting) or `-icount shift=3,sleep=off`.
+- **Flash writes:** the emulator opens the flash read-only by default, so whatever the phone
+  programs is gone after `stop`. `--rw` keeps it in the copy, `build/run/<name>/flash.bin`
+  (written back about 1 s after a change and completely when the VM stops); to boot it again,
+  copy it elsewhere first, since `start` clears the run directory.
 - **Serial console:** USART0 is connected to a bridge that appends everything to `serial.log`.
   `serial --expect` and `wait --serial` search the whole log; `serial --send T --expect R` only
   searches what arrives after the send. `--send` understands `\r`, `\n` and `\xNN`. Headset

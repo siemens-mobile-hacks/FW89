@@ -140,6 +140,13 @@ tier_emu() {
 		grep -E '^(panel|full-screen update|backlight|W2182 step|FAIL|PASS)' \
 			"build/check-emu-$board-display.log"
 		# --- end of T3.2 display
+		# --- T3.1 /data: mklfs pre-load, persistence, FS overhead, RWW proof, power cuts (5 here;
+		# the acceptance run is test/emu/nor_data.py --runs 20), fw89img verify
+		python3 test/emu/nor_data.py --board "$board" --runs 5 --name "$tree-nor-data-$board" \
+			>"build/check-emu-$board-nor-data.log" 2>&1 || status=1
+		grep -E '^(preload|persist|overhead|rww|powercut:|verify|FAIL|PASS)' \
+			"build/check-emu-$board-nor-data.log"
+		# --- end of T3.1 /data
 	done
 	[ "$ran" -eq 1 ] || return "$SKIP"
 	return "$status"
