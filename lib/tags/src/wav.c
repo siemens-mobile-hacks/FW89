@@ -3,8 +3,7 @@
 
 #include "internal.h"
 
-static void info_list(struct ctx *c, uint64_t pos, uint64_t end)
-{
+static void info_list(struct ctx *c, uint64_t pos, uint64_t end) {
 	unsigned n;
 
 	c->t->tag_types |= TAGS_HAS_RIFF_INFO;
@@ -40,8 +39,7 @@ static void info_list(struct ctx *c, uint64_t pos, uint64_t end)
 	}
 }
 
-void wav_parse(struct ctx *c, uint64_t off)
-{
+void wav_parse(struct ctx *c, uint64_t off) {
 	uint8_t h[12];
 	uint64_t pos = off + 12, end, data_len = 0, data_pos = 0;
 	uint64_t info_pos = 0, info_end = 0, id3_pos = 0, id3_end = 0;

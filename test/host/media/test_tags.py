@@ -55,7 +55,9 @@ class TagFixtures(unittest.TestCase):
             if key == "tag_types":
                 self.assertEqual(set(got), set(want), key)
             elif tolerant(key) and isinstance(want, int) and want:
-                self.assertLessEqual(abs(got - want), max(2, want // 100), f"{key}: {got} vs {want}")
+                self.assertLessEqual(
+                    abs(got - want), max(2, want // 100), f"{key}: {got} vs {want}"
+                )
             else:
                 self.assertEqual(got, want, key)
         if "picture" not in e:
@@ -101,8 +103,11 @@ class TagFixtures(unittest.TestCase):
         fuzz = os.environ.get("TAGFUZZ")
         if not fuzz:
             self.skipTest("TAGFUZZ not set")
-        files = sorted(str(p) for p in self.dir.iterdir() if p.suffix in
-                       (".mp3", ".m4a", ".flac", ".ogg", ".wav", ".aac", ".amr"))
+        files = sorted(
+            str(p)
+            for p in self.dir.iterdir()
+            if p.suffix in (".mp3", ".m4a", ".flac", ".ogg", ".wav", ".aac", ".amr")
+        )
         p = subprocess.run([fuzz, "--iterations", "60", *files], capture_output=True, timeout=600)
         err = p.stderr.decode("utf-8", "replace")
         for mark in SANITIZER_MARKS:

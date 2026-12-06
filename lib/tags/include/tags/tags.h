@@ -26,10 +26,10 @@ extern "C" {
 
 enum tags_format {
 	TAGS_FMT_UNKNOWN = 0,
-	TAGS_FMT_MP3,	 /* MPEG-1/2/2.5 layer III (layer I/II files are reported as MP3 too) */
-	TAGS_FMT_AAC,	 /* raw ADTS */
-	TAGS_FMT_M4A,	 /* MP4 with an AAC track */
-	TAGS_FMT_MP4,	 /* MP4 with another codec (ALAC, ...): tags only, not playable in v1 */
+	TAGS_FMT_MP3, /* MPEG-1/2/2.5 layer III (layer I/II files are reported as MP3 too) */
+	TAGS_FMT_AAC, /* raw ADTS */
+	TAGS_FMT_M4A, /* MP4 with an AAC track */
+	TAGS_FMT_MP4, /* MP4 with another codec (ALAC, ...): tags only, not playable in v1 */
 	TAGS_FMT_FLAC,
 	TAGS_FMT_VORBIS, /* Ogg Vorbis */
 	TAGS_FMT_WAV,
@@ -67,8 +67,8 @@ enum tags_pic_source {
 	TAGS_PIC_ID3_APIC, /* ID3v2.3/2.4 APIC */
 	TAGS_PIC_ID3_PIC,  /* ID3v2.2 PIC */
 	TAGS_PIC_MP4_COVR,
-	TAGS_PIC_FLAC,	   /* FLAC PICTURE block */
-	TAGS_PIC_VORBIS,   /* METADATA_BLOCK_PICTURE */
+	TAGS_PIC_FLAC,   /* FLAC PICTURE block */
+	TAGS_PIC_VORBIS, /* METADATA_BLOCK_PICTURE */
 };
 
 enum tags_pic_mime {
@@ -79,17 +79,17 @@ enum tags_pic_mime {
 
 /* Where an embedded picture is. Opaque to callers except for the documented fields. */
 struct tags_picture {
-	uint64_t offset;   /* file offset of the first stored byte */
-	uint64_t end;	   /* end of the stored bytes in the current run (Ogg: the page body) */
-	uint32_t length;   /* decoded image bytes */
-	uint32_t skip;	   /* decoded bytes before the image (base64: the FLAC picture header) */
+	uint64_t offset; /* file offset of the first stored byte */
+	uint64_t end;    /* end of the stored bytes in the current run (Ogg: the page body) */
+	uint32_t length; /* decoded image bytes */
+	uint32_t skip;   /* decoded bytes before the image (base64: the FLAC picture header) */
 	uint32_t ogg_serial;
-	uint8_t coding;	   /* enum tags_pic_coding */
-	uint8_t ogg;	   /* the stored bytes continue across Ogg pages */
-	uint8_t ogg_more;  /* the packet continues on the next page after .end */
-	uint8_t source;	   /* enum tags_pic_source */
-	uint8_t type;	   /* ID3/FLAC picture type: 3 is the front cover */
-	uint8_t mime;	   /* enum tags_pic_mime */
+	uint8_t coding;   /* enum tags_pic_coding */
+	uint8_t ogg;      /* the stored bytes continue across Ogg pages */
+	uint8_t ogg_more; /* the packet continues on the next page after .end */
+	uint8_t source;   /* enum tags_pic_source */
+	uint8_t type;     /* ID3/FLAC picture type: 3 is the front cover */
+	uint8_t mime;     /* enum tags_pic_mime */
 };
 
 struct tags {
@@ -102,9 +102,9 @@ struct tags {
 	uint16_t track, track_total;
 	uint16_t disc, disc_total;
 	uint16_t tag_types; /* TAGS_HAS_* */
-	uint8_t format;	    /* enum tags_format */
+	uint8_t format;     /* enum tags_format */
 	uint8_t channels;
-	bool damaged;	    /* something was malformed; the fields hold what could be read */
+	bool damaged; /* something was malformed; the fields hold what could be read */
 	bool has_picture;
 	uint32_t sample_rate;
 	uint32_t bitrate;     /* bits per second, average */
@@ -123,8 +123,8 @@ struct tags_io {
 };
 
 struct tags_options {
-	uint8_t legacy;	    /* enum tags_legacy */
-	bool detect_utf8;   /* Latin-1 text that is valid UTF-8 with non-ASCII bytes is read as UTF-8 */
+	uint8_t legacy;   /* enum tags_legacy */
+	bool detect_utf8; /* Latin-1 text that is valid UTF-8 with non-ASCII bytes is read as UTF-8 */
 	uint32_t max_picture; /* larger pictures are ignored; 0 = TAGS_DEFAULT_MAX_PICTURE */
 };
 
@@ -153,11 +153,11 @@ struct tags_picture_stream {
 	const struct tags_io *io;
 	struct tags_picture pic;
 	uint64_t pos, end;
-	uint32_t left;	  /* image bytes still to deliver */
-	uint32_t skip;	  /* decoded bytes still to discard */
-	uint8_t prev_ff;  /* unsync: the previous stored byte was 0xFF */
-	uint8_t more;	  /* Ogg: the packet continues after end */
-	uint8_t b64_n;	  /* base64: decoded bytes pending in b64_out */
+	uint32_t left;   /* image bytes still to deliver */
+	uint32_t skip;   /* decoded bytes still to discard */
+	uint8_t prev_ff; /* unsync: the previous stored byte was 0xFF */
+	uint8_t more;    /* Ogg: the packet continues after end */
+	uint8_t b64_n;   /* base64: decoded bytes pending in b64_out */
 	uint8_t b64_pos;
 	uint8_t b64_out[3];
 	uint8_t buf_pos, buf_len;
@@ -165,8 +165,8 @@ struct tags_picture_stream {
 	bool failed;
 };
 
-void tags_picture_open(struct tags_picture_stream *s, const struct tags_io *io,
-		const struct tags_picture *pic);
+void tags_picture_open(
+        struct tags_picture_stream *s, const struct tags_io *io, const struct tags_picture *pic);
 /* Returns bytes delivered (0 at the end of the image) or -1 on a read or format error. */
 ssize_t tags_picture_read(struct tags_picture_stream *s, void *buf, size_t n);
 

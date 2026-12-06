@@ -13,6 +13,7 @@ struct mpeg_hdr {
 	uint32_t samples;
 };
 
+/* clang-format off */
 static const uint16_t br_table[5][16] = {
 	{0, 32, 64, 96, 128, 160, 192, 224, 256, 288, 320, 352, 384, 416, 448, 0}, /* V1 L1 */
 	{0, 32, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 384, 0},	   /* V1 L2 */
@@ -20,15 +21,17 @@ static const uint16_t br_table[5][16] = {
 	{0, 32, 48, 56, 64, 80, 96, 112, 128, 144, 160, 176, 192, 224, 256, 0},	   /* V2 L1 */
 	{0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160, 0},	   /* V2 L2/L3 */
 };
+/* clang-format on */
 
+/* clang-format off */
 static const uint32_t rate_table[3][3] = {
 	{44100, 48000, 32000},
 	{22050, 24000, 16000},
 	{11025, 12000, 8000},
 };
+/* clang-format on */
 
-static bool mpeg_header(const uint8_t *b, struct mpeg_hdr *h)
-{
+static bool mpeg_header(const uint8_t *b, struct mpeg_hdr *h) {
 	unsigned v, l, bi, si, pad;
 
 	if (b[0] != 0xFF || (b[1] & 0xE0) != 0xE0)
@@ -59,11 +62,22 @@ static bool mpeg_header(const uint8_t *b, struct mpeg_hdr *h)
 }
 
 static const uint32_t adts_rates[16] = {
-	96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000, 7350,
+        96000,
+        88200,
+        64000,
+        48000,
+        44100,
+        32000,
+        24000,
+        22050,
+        16000,
+        12000,
+        11025,
+        8000,
+        7350,
 };
 
-static bool adts_header(const uint8_t *b, uint32_t *rate, uint32_t *len, uint8_t *ch)
-{
+static bool adts_header(const uint8_t *b, uint32_t *rate, uint32_t *len, uint8_t *ch) {
 	if (b[0] != 0xFF || (b[1] & 0xF6) != 0xF0)
 		return false;
 	*rate = adts_rates[(b[2] >> 2) & 0xF];
@@ -72,8 +86,7 @@ static bool adts_header(const uint8_t *b, uint32_t *rate, uint32_t *len, uint8_t
 	return *rate && *len >= 7;
 }
 
-static void adts_parse(struct ctx *c, uint64_t pos)
-{
+static void adts_parse(struct ctx *c, uint64_t pos) {
 	uint8_t b[7];
 	uint32_t rate = 0, len, frames = 0;
 	uint64_t total = 0, p = pos;
@@ -100,21 +113,19 @@ static void adts_parse(struct ctx *c, uint64_t pos)
 }
 
 /* Frame count from a Xing/Info or VBRI header in the first frame, or 0. */
-static uint32_t vbr_frames(struct ctx *c, uint64_t pos, const struct mpeg_hdr *h)
-{
+static uint32_t vbr_frames(struct ctx *c, uint64_t pos, const struct mpeg_hdr *h) {
 	uint8_t b[20];
 	unsigned side = h->version == 1 ? (h->mono ? 17 : 32) : (h->mono ? 9 : 17);
 
 	if (rd_get(&c->rd, pos + 4 + side, b, 12) &&
-			(memcmp(b, "Xing", 4) == 0 || memcmp(b, "Info", 4) == 0) && (be32(b + 4) & 1))
+	        (memcmp(b, "Xing", 4) == 0 || memcmp(b, "Info", 4) == 0) && (be32(b + 4) & 1))
 		return be32(b + 8);
 	if (rd_get(&c->rd, pos + 36, b, 18) && memcmp(b, "VBRI", 4) == 0)
 		return be32(b + 14);
 	return 0;
 }
 
-void mpeg_parse(struct ctx *c, uint64_t off)
-{
+void mpeg_parse(struct ctx *c, uint64_t off) {
 	uint8_t b[RD_WINDOW];
 	uint64_t pos = off, limit = off + SYNC_SEARCH_BYTES;
 	struct mpeg_hdr h, h2;
@@ -122,7 +133,8 @@ void mpeg_parse(struct ctx *c, uint64_t off)
 	if (limit > c->audio_end)
 		limit = c->audio_end;
 	while (pos + 4 <= limit) {
-		size_t n = rd_read(&c->rd, pos, b, limit - pos < sizeof(b) ? (size_t)(limit - pos) : sizeof(b));
+		size_t n = rd_read(
+		        &c->rd, pos, b, limit - pos < sizeof(b) ? (size_t)(limit - pos) : sizeof(b));
 		if (n < 4)
 			return;
 		for (size_t i = 0; i + 4 <= n; i++) {
@@ -134,7 +146,7 @@ void mpeg_parse(struct ctx *c, uint64_t off)
 				continue;
 			if (i + 7 <= n && adts_header(b + i, &r, &len, &ch)) {
 				if (at + len >= c->audio_end ||
-						(rd_get(&c->rd, at + len, nb, 7) && adts_header(nb, &r, &len, &ch))) {
+				        (rd_get(&c->rd, at + len, nb, 7) && adts_header(nb, &r, &len, &ch))) {
 					adts_parse(c, at);
 					return;
 				}
@@ -145,7 +157,7 @@ void mpeg_parse(struct ctx *c, uint64_t off)
 			/* The next frame must agree, unless the file ends. */
 			if (at + h.frame_len + 4 <= c->audio_end) {
 				if (!rd_get(&c->rd, at + h.frame_len, nb, 4) || !mpeg_header(nb, &h2) ||
-						h2.version != h.version || h2.layer != h.layer || h2.rate != h.rate)
+				        h2.version != h.version || h2.layer != h.layer || h2.rate != h.rate)
 					continue;
 			}
 			c->t->format = TAGS_FMT_MP3;
@@ -171,8 +183,7 @@ void mpeg_parse(struct ctx *c, uint64_t off)
 	}
 }
 
-void amr_parse(struct ctx *c, uint64_t off)
-{
+void amr_parse(struct ctx *c, uint64_t off) {
 	static const uint8_t nb_size[16] = {13, 14, 16, 18, 20, 21, 27, 32, 6, 1, 1, 1, 1, 1, 1, 1};
 	static const uint8_t wb_size[16] = {18, 24, 33, 37, 41, 47, 51, 59, 61, 6, 1, 1, 1, 1, 1, 1};
 	uint8_t h[10];

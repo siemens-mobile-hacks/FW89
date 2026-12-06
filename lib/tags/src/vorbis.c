@@ -5,8 +5,7 @@
 
 /* Moves an Ogg reader to the first run of the page at r->end. A packet that continues from
  * the previous page needs the page's continuation flag. */
-static bool ogg_page(struct vc_reader *r, bool continued)
-{
+static bool ogg_page(struct vc_reader *r, bool continued) {
 	uint8_t hdr[27], lace[255];
 	unsigned nseg, i;
 	uint32_t run = 0;
@@ -15,7 +14,7 @@ static bool ogg_page(struct vc_reader *r, bool continued)
 	if (++r->pages > MAX_OGG_PAGES)
 		return false;
 	if (!rd_get(rd, r->end, hdr, 27) || memcmp(hdr, "OggS", 4) != 0 ||
-			le32(hdr + 14) != r->serial || ((hdr[5] & 1) != 0) != continued) {
+	        le32(hdr + 14) != r->serial || ((hdr[5] & 1) != 0) != continued) {
 		r->c->t->damaged = true;
 		return false;
 	}
@@ -35,13 +34,11 @@ static bool ogg_page(struct vc_reader *r, bool continued)
 	return true;
 }
 
-static bool ogg_continue(struct vc_reader *r)
-{
+static bool ogg_continue(struct vc_reader *r) {
 	return r->more && ogg_page(r, true);
 }
 
-size_t vc_read(struct vc_reader *r, void *dst, size_t n)
-{
+size_t vc_read(struct vc_reader *r, void *dst, size_t n) {
 	uint8_t *d = dst;
 	size_t done = 0;
 
@@ -61,8 +58,7 @@ size_t vc_read(struct vc_reader *r, void *dst, size_t n)
 	return done;
 }
 
-bool vc_skip(struct vc_reader *r, uint64_t n)
-{
+bool vc_skip(struct vc_reader *r, uint64_t n) {
 	while (n > 0) {
 		if (r->pos >= r->end) {
 			if (!r->ogg || !ogg_continue(r))
@@ -76,8 +72,7 @@ bool vc_skip(struct vc_reader *r, uint64_t n)
 	return true;
 }
 
-static bool vc_u32(struct vc_reader *r, uint32_t *v)
-{
+static bool vc_u32(struct vc_reader *r, uint32_t *v) {
 	uint8_t b[4];
 
 	if (vc_read(r, b, 4) != 4)
@@ -93,8 +88,7 @@ struct b64r {
 	uint8_t out[3], n, pos;
 };
 
-static int b64v(int ch)
-{
+static int b64v(int ch) {
 	if (ch >= 'A' && ch <= 'Z')
 		return ch - 'A';
 	if (ch >= 'a' && ch <= 'z')
@@ -108,8 +102,7 @@ static int b64v(int ch)
 	return -1;
 }
 
-static int b64_byte(struct b64r *b)
-{
+static int b64_byte(struct b64r *b) {
 	if (b->pos >= b->n) {
 		int v[4], k = 0;
 		while (k < 4 && b->left > 0) {
@@ -141,8 +134,7 @@ struct picsrc {
 	uint32_t used;
 };
 
-static bool ps_read(struct picsrc *s, uint8_t *d, size_t n)
-{
+static bool ps_read(struct picsrc *s, uint8_t *d, size_t n) {
 	for (size_t i = 0; i < n; i++) {
 		int b;
 		if (s->b64) {
@@ -161,9 +153,8 @@ static bool ps_read(struct picsrc *s, uint8_t *d, size_t n)
 }
 
 /* Parses a FLAC picture structure; on success *hdr_len is its size up to the image data. */
-static bool flac_picture(struct picsrc *s, uint8_t *type, uint8_t *mime, uint32_t *hdr_len,
-		uint32_t *data_len)
-{
+static bool flac_picture(
+        struct picsrc *s, uint8_t *type, uint8_t *mime, uint32_t *hdr_len, uint32_t *data_len) {
 	uint8_t b[32];
 	char m[TAGS_MIME_MAX + 1];
 	uint32_t mlen, dlen;
@@ -191,8 +182,7 @@ static bool flac_picture(struct picsrc *s, uint8_t *type, uint8_t *mime, uint32_
 	return true;
 }
 
-static bool name_is(const char *name, const char *want)
-{
+static bool name_is(const char *name, const char *want) {
 	for (; *name && *want; name++, want++) {
 		char a = *name;
 		if (a >= 'a' && a <= 'z')
@@ -203,8 +193,7 @@ static bool name_is(const char *name, const char *want)
 	return *name == '\0' && *want == '\0';
 }
 
-static void vc_picture(struct vc_reader *r, uint32_t len)
-{
+static void vc_picture(struct vc_reader *r, uint32_t len) {
 	struct tags_picture pic;
 	struct b64r b = {r, len, {0}, 0, 0};
 	struct picsrc s = {r, &b, 0};
@@ -219,7 +208,8 @@ static void vc_picture(struct vc_reader *r, uint32_t len)
 	pic.ogg_serial = r->serial;
 	pic.coding = TAGS_PIC_BASE64;
 	pic.source = TAGS_PIC_VORBIS;
-	if (flac_picture(&s, &type, &mime, &hdr, &dlen) && (uint64_t)hdr + dlen <= (uint64_t)len / 4 * 3) {
+	if (flac_picture(&s, &type, &mime, &hdr, &dlen) &&
+	        (uint64_t)hdr + dlen <= (uint64_t)len / 4 * 3) {
 		pic.skip = hdr;
 		pic.length = dlen;
 		pic.type = type;
@@ -229,8 +219,7 @@ static void vc_picture(struct vc_reader *r, uint32_t len)
 	vc_skip(r, b.left);
 }
 
-void vorbis_comments_parse(struct vc_reader *r)
-{
+void vorbis_comments_parse(struct vc_reader *r) {
 	struct ctx *c = r->c;
 	uint32_t vlen, count, i;
 	unsigned seen = 0; /* fields set by this tag, for multiple values */
@@ -277,7 +266,7 @@ void vorbis_comments_parse(struct vc_reader *r)
 		else if (name_is(name, "ARTIST"))
 			f = F_ARTIST;
 		else if (name_is(name, "ALBUMARTIST") || name_is(name, "ALBUM ARTIST") ||
-				name_is(name, "ALBUM_ARTIST"))
+		         name_is(name, "ALBUM_ARTIST"))
 			f = F_ALBUM_ARTIST;
 		else if (name_is(name, "ALBUM"))
 			f = F_ALBUM;
@@ -288,9 +277,9 @@ void vorbis_comments_parse(struct vc_reader *r)
 		size_t n = vl < sizeof(v) - 1 ? vl : sizeof(v) - 1;
 		bool other = f < 0;
 		if (other && !name_is(name, "DATE") && !name_is(name, "YEAR") &&
-				!name_is(name, "TRACKNUMBER") && !name_is(name, "TRACKTOTAL") &&
-				!name_is(name, "TOTALTRACKS") && !name_is(name, "DISCNUMBER") &&
-				!name_is(name, "DISCTOTAL") && !name_is(name, "TOTALDISCS")) {
+		        !name_is(name, "TRACKNUMBER") && !name_is(name, "TRACKTOTAL") &&
+		        !name_is(name, "TOTALTRACKS") && !name_is(name, "DISCNUMBER") &&
+		        !name_is(name, "DISCTOTAL") && !name_is(name, "TOTALDISCS")) {
 			if (!vc_skip(r, vl)) {
 				c->t->damaged = true;
 				return;
@@ -327,8 +316,7 @@ void vorbis_comments_parse(struct vc_reader *r)
 	}
 }
 
-void flac_parse(struct ctx *c, uint64_t off)
-{
+void flac_parse(struct ctx *c, uint64_t off) {
 	uint64_t pos = off + 4;
 	unsigned blocks;
 	uint64_t total_samples = 0;
@@ -389,7 +377,8 @@ void flac_parse(struct ctx *c, uint64_t off)
 		}
 		pos = body + len;
 	}
-	if (c->t->sample_rate && total_samples && total_samples / c->t->sample_rate < UINT32_MAX / 1000) {
+	if (c->t->sample_rate && total_samples &&
+	        total_samples / c->t->sample_rate < UINT32_MAX / 1000) {
 		c->t->duration_ms = (uint32_t)(total_samples * 1000 / c->t->sample_rate);
 		if (c->t->duration_ms && c->audio_end > pos)
 			c->t->bitrate = (uint32_t)((c->audio_end - pos) * 8000 / c->t->duration_ms);
@@ -397,8 +386,7 @@ void flac_parse(struct ctx *c, uint64_t off)
 }
 
 /* The granule position of the last page of the stream, searching back from the end. */
-static uint64_t ogg_last_granule(struct ctx *c, uint32_t serial)
-{
+static uint64_t ogg_last_granule(struct ctx *c, uint32_t serial) {
 	uint8_t b[RD_WINDOW + 27];
 	uint64_t end = c->audio_end, searched = 0;
 
@@ -422,8 +410,7 @@ static uint64_t ogg_last_granule(struct ctx *c, uint32_t serial)
 	return 0;
 }
 
-void ogg_parse(struct ctx *c, uint64_t off)
-{
+void ogg_parse(struct ctx *c, uint64_t off) {
 	uint8_t hdr[27], lace[255], id[30];
 	unsigned nseg, i;
 	uint32_t run = 0, serial;

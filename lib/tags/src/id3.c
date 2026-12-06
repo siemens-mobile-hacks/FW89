@@ -3,6 +3,7 @@
 
 #include "internal.h"
 
+/* clang-format off */
 static const char *const id3_genres[] = {
 	"Blues", "Classic Rock", "Country", "Dance", "Disco", "Funk", "Grunge", "Hip-Hop", "Jazz",
 	"Metal", "New Age", "Oldies", "Other", "Pop", "R&B", "Rap", "Reggae", "Rock", "Techno",
@@ -32,9 +33,9 @@ static const char *const id3_genres[] = {
 	"Audio Theatre", "Neue Deutsche Welle", "Podcast", "Indie Rock", "G-Funk", "Dubstep",
 	"Garage Rock", "Psybient",
 };
+/* clang-format on */
 
-const char *id3_genre_name(unsigned index)
-{
+const char *id3_genre_name(unsigned index) {
 	if (index >= sizeof(id3_genres) / sizeof(id3_genres[0]))
 		return NULL;
 	return id3_genres[index];
@@ -42,8 +43,7 @@ const char *id3_genre_name(unsigned index)
 
 /* ID3v1 and v1.1 */
 
-void id3v1_parse(struct ctx *c)
-{
+void id3v1_parse(struct ctx *c) {
 	uint8_t b[128];
 	char tmp[8];
 
@@ -63,8 +63,7 @@ void id3v1_parse(struct ctx *c)
 		set_text(c, F_GENRE, TX_UTF8, (const uint8_t *)g, strlen(g));
 }
 
-static bool frame_id_ok(const uint8_t *id, size_t n)
-{
+static bool frame_id_ok(const uint8_t *id, size_t n) {
 	for (size_t i = 0; i < n; i++) {
 		if (!((id[i] >= 'A' && id[i] <= 'Z') || (id[i] >= '0' && id[i] <= '9')))
 			return false;
@@ -72,8 +71,7 @@ static bool frame_id_ok(const uint8_t *id, size_t n)
 	return true;
 }
 
-void trailing_scan(struct ctx *c)
-{
+void trailing_scan(struct ctx *c) {
 	uint64_t end = c->rd.size;
 	uint8_t b[32];
 
@@ -92,8 +90,8 @@ void trailing_scan(struct ctx *c)
 			end -= size;
 	}
 	/* ID3v2.4 appended with a footer. */
-	if (end >= 10 && rd_get(&c->rd, end - 10, b, 10) && memcmp(b, "3DI", 3) == 0 &&
-			b[3] == 4 && !((b[6] | b[7] | b[8] | b[9]) & 0x80)) {
+	if (end >= 10 && rd_get(&c->rd, end - 10, b, 10) && memcmp(b, "3DI", 3) == 0 && b[3] == 4 &&
+	        !((b[6] | b[7] | b[8] | b[9]) & 0x80)) {
 		uint64_t size = syncsafe32(b + 6) + 20;
 		if (size <= end && end - size >= c->id3v2_end) {
 			c->id3v2_tail = end - size;
@@ -111,8 +109,7 @@ struct frd {
 	uint32_t used;
 };
 
-static size_t frd_read(struct frd *f, void *dst, size_t n)
-{
+static size_t frd_read(struct frd *f, void *dst, size_t n) {
 	if (n > f->left)
 		n = f->left;
 	size_t got = src_read(f->s, dst, n);
@@ -123,15 +120,13 @@ static size_t frd_read(struct frd *f, void *dst, size_t n)
 	return got;
 }
 
-static void frd_skip_rest(struct frd *f)
-{
+static void frd_skip_rest(struct frd *f) {
 	if (f->left)
 		src_skip(f->s, f->left);
 	f->left = 0;
 }
 
-static enum tx_enc id3_enc(const struct ctx *c, uint8_t enc, const uint8_t *s, size_t n)
-{
+static enum tx_enc id3_enc(const struct ctx *c, uint8_t enc, const uint8_t *s, size_t n) {
 	switch (enc) {
 		case 1:
 			return TX_UTF16;
@@ -147,16 +142,15 @@ static enum tx_enc id3_enc(const struct ctx *c, uint8_t enc, const uint8_t *s, s
 /* Decodes the values of a text frame body (after the encoding byte), joined with "; ".
  * Only the first value when first_only. */
 static void id3_values(const struct ctx *c, uint8_t enc, const uint8_t *b, size_t n, char *out,
-		size_t cap, bool first_only)
-{
+        size_t cap, bool first_only) {
 	size_t pos = 0;
 	char v[TAGS_TEXT_MAX];
 
 	out[0] = '\0';
 	while (pos < n) {
 		v[0] = '\0';
-		size_t used = tx_append_utf8(id3_enc(c, enc, b + pos, n - pos), b + pos, n - pos, v,
-				sizeof(v));
+		size_t used =
+		        tx_append_utf8(id3_enc(c, enc, b + pos, n - pos), b + pos, n - pos, v, sizeof(v));
 		if (used == 0)
 			break;
 		pos += used;
@@ -189,35 +183,33 @@ enum frame_kind {
 	K_PICTURE,
 };
 
-static enum frame_kind frame_kind(const uint8_t *id, int ver)
-{
+static enum frame_kind frame_kind(const uint8_t *id, int ver) {
 	static const struct {
 		char v22[4], v23[5];
 		enum frame_kind kind;
 	} map[] = {
-		{"TT2", "TIT2", K_TITLE},
-		{"TP1", "TPE1", K_ARTIST},
-		{"TP2", "TPE2", K_ALBUM_ARTIST},
-		{"TAL", "TALB", K_ALBUM},
-		{"TCO", "TCON", K_GENRE},
-		{"TRK", "TRCK", K_TRACK},
-		{"TPA", "TPOS", K_DISC},
-		{"TYE", "TYER", K_YEAR},
-		{"", "TDRC", K_YEAR},
-		{"TLE", "TLEN", K_LENGTH},
-		{"PIC", "APIC", K_PICTURE},
+	        {"TT2", "TIT2", K_TITLE},
+	        {"TP1", "TPE1", K_ARTIST},
+	        {"TP2", "TPE2", K_ALBUM_ARTIST},
+	        {"TAL", "TALB", K_ALBUM},
+	        {"TCO", "TCON", K_GENRE},
+	        {"TRK", "TRCK", K_TRACK},
+	        {"TPA", "TPOS", K_DISC},
+	        {"TYE", "TYER", K_YEAR},
+	        {"", "TDRC", K_YEAR},
+	        {"TLE", "TLEN", K_LENGTH},
+	        {"PIC", "APIC", K_PICTURE},
 	};
 	for (size_t i = 0; i < sizeof(map) / sizeof(map[0]); i++) {
 		if (ver == 2 ? memcmp(id, map[i].v22, 3) == 0 && map[i].v22[0]
-			     : memcmp(id, map[i].v23, 4) == 0)
+		             : memcmp(id, map[i].v23, 4) == 0)
 			return map[i].kind;
 	}
 	return K_NONE;
 }
 
 /* Number of decoded bytes in a stored, unsynchronised range. */
-static uint64_t unsync_decoded_len(struct rd *r, uint64_t pos, uint64_t end)
-{
+static uint64_t unsync_decoded_len(struct rd *r, uint64_t pos, uint64_t end) {
 	uint8_t b[256];
 	uint64_t n = 0;
 	bool prev_ff = false;
@@ -238,8 +230,7 @@ static uint64_t unsync_decoded_len(struct rd *r, uint64_t pos, uint64_t end)
 }
 
 static void id3_picture(struct ctx *c, struct frd *f, int ver, uint64_t frame_stored_end,
-		bool count_unsync, uint32_t dli)
-{
+        bool count_unsync, uint32_t dli) {
 	uint8_t enc, type, ch;
 	char mime[TAGS_MIME_MAX + 1];
 	size_t mlen = 0;
@@ -290,7 +281,7 @@ static void id3_picture(struct ctx *c, struct frd *f, int ver, uint64_t frame_st
 	p.mime = (uint8_t)mime_from_string(mime);
 	if (count_unsync) {
 		uint64_t n = dli ? (dli > f->used ? dli - f->used : 0)
-				 : unsync_decoded_len(&c->rd, p.offset, frame_stored_end);
+		                 : unsync_decoded_len(&c->rd, p.offset, frame_stored_end);
 		p.length = n > UINT32_MAX ? 0 : (uint32_t)n;
 	} else {
 		p.length = f->left;
@@ -299,8 +290,7 @@ static void id3_picture(struct ctx *c, struct frd *f, int ver, uint64_t frame_st
 }
 
 static void id3_frame(struct ctx *c, struct frd *f, const uint8_t *id, int ver,
-		uint64_t frame_stored_end, bool count_unsync, uint32_t dli)
-{
+        uint64_t frame_stored_end, bool count_unsync, uint32_t dli) {
 	enum frame_kind kind = frame_kind(id, ver);
 	uint8_t b[TEXT_READ_MAX];
 	char v[TAGS_TEXT_MAX];
@@ -355,8 +345,7 @@ static void id3_frame(struct ctx *c, struct frd *f, const uint8_t *id, int ver,
 	}
 }
 
-static bool looks_like_frame_at(struct rd *r, uint64_t at, uint64_t tag_end)
-{
+static bool looks_like_frame_at(struct rd *r, uint64_t at, uint64_t tag_end) {
 	uint8_t id[4];
 
 	if (at == tag_end)
@@ -368,8 +357,7 @@ static bool looks_like_frame_at(struct rd *r, uint64_t at, uint64_t tag_end)
 	return id[0] == 0 || frame_id_ok(id, 4);
 }
 
-int id3v2_parse_at(struct ctx *c, uint64_t off, uint64_t limit, uint64_t *tag_size)
-{
+int id3v2_parse_at(struct ctx *c, uint64_t off, uint64_t limit, uint64_t *tag_size) {
 	uint8_t h[10];
 	int ver;
 	uint8_t flags;
@@ -440,7 +428,7 @@ int id3v2_parse_at(struct ctx *c, uint64_t off, uint64_t limit, uint64_t *tag_si
 			if ((fh[4] | fh[5] | fh[6] | fh[7]) & 0x80) {
 				fsize = plain;
 			} else if (plain != fsize && !looks_like_frame_at(&c->rd, s.pos + fsize, tag_end) &&
-					looks_like_frame_at(&c->rd, s.pos + plain, tag_end)) {
+			           looks_like_frame_at(&c->rd, s.pos + plain, tag_end)) {
 				fsize = plain;
 			}
 		}
@@ -490,23 +478,21 @@ int id3v2_parse_at(struct ctx *c, uint64_t off, uint64_t limit, uint64_t *tag_si
 	return 0;
 }
 
-void id3v2_parse_start(struct ctx *c)
-{
+void id3v2_parse_start(struct ctx *c) {
 	uint64_t at = 0;
 	uint8_t h[10];
 	int n;
 
 	for (n = 0; n < MAX_ID3V2_CHAIN; n++) {
 		if (!rd_get(&c->rd, at, h, 10) || memcmp(h, "ID3", 3) != 0 || h[3] < 2 || h[3] > 4 ||
-				((h[6] | h[7] | h[8] | h[9]) & 0x80))
+		        ((h[6] | h[7] | h[8] | h[9]) & 0x80))
 			break;
 		at += 10 + (uint64_t)syncsafe32(h + 6) + ((h[3] == 4 && (h[5] & 0x10)) ? 10 : 0);
 	}
 	c->id3v2_end = at < c->rd.size ? at : c->rd.size;
 }
 
-void id3v2_parse_appended(struct ctx *c)
-{
+void id3v2_parse_appended(struct ctx *c) {
 	uint64_t size;
 
 	if (c->id3v2_tail)

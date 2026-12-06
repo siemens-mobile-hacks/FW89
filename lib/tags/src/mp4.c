@@ -14,15 +14,13 @@ struct mp4 {
 	bool clamped;  /* the last atom claimed more than its parent holds */
 };
 
-static bool is_type(const uint8_t *t, const char *s)
-{
+static bool is_type(const uint8_t *t, const char *s) {
 	return memcmp(t, s, 4) == 0;
 }
 
 /* Reads an atom header at pos; returns false at the end or on garbage. */
-static bool atom_header(struct mp4 *m, uint64_t pos, uint64_t end, uint8_t type[4],
-		uint64_t *body, uint64_t *aend)
-{
+static bool atom_header(struct mp4 *m, uint64_t pos, uint64_t end, uint8_t type[4], uint64_t *body,
+        uint64_t *aend) {
 	uint8_t h[16];
 	uint64_t size;
 	unsigned hdr = 8;
@@ -58,8 +56,7 @@ static bool atom_header(struct mp4 *m, uint64_t pos, uint64_t end, uint8_t type[
 	return true;
 }
 
-static void item_text(struct mp4 *m, enum field f, uint32_t dtype, uint64_t pos, uint64_t end)
-{
+static void item_text(struct mp4 *m, enum field f, uint32_t dtype, uint64_t pos, uint64_t end) {
 	uint8_t b[TEXT_READ_MAX];
 	size_t n = end - pos < sizeof(b) ? (size_t)(end - pos) : sizeof(b);
 
@@ -75,8 +72,7 @@ static void item_text(struct mp4 *m, enum field f, uint32_t dtype, uint64_t pos,
 	set_text(m->c, f, dtype == 2 ? TX_UTF16BE : TX_UTF8, b, n);
 }
 
-static void item(struct mp4 *m, const uint8_t key[4], uint64_t pos, uint64_t end)
-{
+static void item(struct mp4 *m, const uint8_t key[4], uint64_t pos, uint64_t end) {
 	struct ctx *c = m->c;
 	uint8_t type[4];
 	uint64_t body, aend;
@@ -95,11 +91,13 @@ static void item(struct mp4 *m, const uint8_t key[4], uint64_t pos, uint64_t end
 
 		if (is_type(key, "\xa9nam")) {
 			item_text(m, F_TITLE, dtype, p, aend);
-		} else if (is_type(key, "\xa9" "ART")) {
+		} else if (is_type(key, "\xa9"
+		                        "ART")) {
 			item_text(m, F_ARTIST, dtype, p, aend);
 		} else if (is_type(key, "aART")) {
 			item_text(m, F_ALBUM_ARTIST, dtype, p, aend);
-		} else if (is_type(key, "\xa9" "alb")) {
+		} else if (is_type(key, "\xa9"
+		                        "alb")) {
 			item_text(m, F_ALBUM, dtype, p, aend);
 		} else if (is_type(key, "\xa9gen")) {
 			item_text(m, F_GENRE, dtype, p, aend);
@@ -110,7 +108,8 @@ static void item(struct mp4 *m, const uint8_t key[4], uint64_t pos, uint64_t end
 				if (name)
 					set_text(c, F_GENRE, TX_UTF8, (const uint8_t *)name, strlen(name));
 			}
-		} else if (is_type(key, "\xa9" "day")) {
+		} else if (is_type(key, "\xa9"
+		                        "day")) {
 			char y[8] = {0};
 			if (vn >= 4 && rd_get(&c->rd, p, y, 4))
 				set_year(c, y);
@@ -142,8 +141,7 @@ static void item(struct mp4 *m, const uint8_t key[4], uint64_t pos, uint64_t end
 	}
 }
 
-static void stsd(struct mp4 *m, uint64_t body, uint64_t end)
-{
+static void stsd(struct mp4 *m, uint64_t body, uint64_t end) {
 	uint8_t e[36];
 
 	if (m->codec || end - body < 8 + sizeof(e) || !rd_get(&m->c->rd, body + 8, e, sizeof(e)))
@@ -157,8 +155,7 @@ static void stsd(struct mp4 *m, uint64_t body, uint64_t end)
 	}
 }
 
-static void mvhd(struct mp4 *m, uint64_t body, uint64_t end)
-{
+static void mvhd(struct mp4 *m, uint64_t body, uint64_t end) {
 	uint8_t b[32];
 
 	if (end - body < 20 || !rd_get(&m->c->rd, body, b, end - body < 32 ? 20 : 32))
@@ -172,8 +169,7 @@ static void mvhd(struct mp4 *m, uint64_t body, uint64_t end)
 	}
 }
 
-static void walk(struct mp4 *m, uint64_t pos, uint64_t end, int depth)
-{
+static void walk(struct mp4 *m, uint64_t pos, uint64_t end, int depth) {
 	uint8_t type[4];
 	uint64_t body, aend;
 
@@ -184,14 +180,14 @@ static void walk(struct mp4 *m, uint64_t pos, uint64_t end, int depth)
 	while (atom_header(m, pos, end, type, &body, &aend)) {
 		pos = aend;
 		if (is_type(type, "moov") || is_type(type, "udta") || is_type(type, "trak") ||
-				is_type(type, "mdia") || is_type(type, "minf") || is_type(type, "stbl")) {
+		        is_type(type, "mdia") || is_type(type, "minf") || is_type(type, "stbl")) {
 			walk(m, body, aend, depth + 1);
 		} else if (is_type(type, "meta")) {
 			uint8_t t[4];
 			/* iTunes writes meta as a full box (4 bytes of version and flags), QuickTime
 			 * doesn't. */
-			if (aend - body >= 8 && rd_get(&m->c->rd, body + 4, t, 4) &&
-					!is_type(t, "hdlr") && !is_type(t, "ilst"))
+			if (aend - body >= 8 && rd_get(&m->c->rd, body + 4, t, 4) && !is_type(t, "hdlr") &&
+			        !is_type(t, "ilst"))
 				body += 4;
 			walk(m, body, aend, depth + 1);
 		} else if (is_type(type, "ilst")) {
@@ -210,8 +206,7 @@ static void walk(struct mp4 *m, uint64_t pos, uint64_t end, int depth)
 	}
 }
 
-void mp4_parse(struct ctx *c)
-{
+void mp4_parse(struct ctx *c) {
 	struct mp4 m;
 
 	memset(&m, 0, sizeof(m));

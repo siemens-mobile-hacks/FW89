@@ -18,7 +18,7 @@ enum tx_enc {
 	TX_LATIN1,
 	TX_CP1251,
 	TX_UTF8,
-	TX_UTF16,   /* byte order from a BOM, little endian without one */
+	TX_UTF16, /* byte order from a BOM, little endian without one */
 	TX_UTF16LE,
 	TX_UTF16BE,
 };

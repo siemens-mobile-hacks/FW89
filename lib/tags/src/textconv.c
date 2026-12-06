@@ -6,6 +6,7 @@
 #define REPLACEMENT 0xFFFDu
 
 /* cp1251 0x80-0xBF; 0xC0-0xFF map to U+0410-U+044F. 0x98 is unassigned. */
+/* clang-format off */
 static const uint16_t cp1251_high[64] = {
 	0x0402, 0x0403, 0x201A, 0x0453, 0x201E, 0x2026, 0x2020, 0x2021,
 	0x20AC, 0x2030, 0x0409, 0x2039, 0x040A, 0x040C, 0x040B, 0x040F,
@@ -16,6 +17,7 @@ static const uint16_t cp1251_high[64] = {
 	0x00B0, 0x00B1, 0x0406, 0x0456, 0x0491, 0x00B5, 0x00B6, 0x00B7,
 	0x0451, 0x2116, 0x0454, 0x00BB, 0x0458, 0x0405, 0x0455, 0x0457,
 };
+/* clang-format on */
 
 struct out {
 	char *dst;
@@ -23,8 +25,7 @@ struct out {
 	bool full;
 };
 
-static void put(struct out *o, uint32_t cp)
-{
+static void put(struct out *o, uint32_t cp) {
 	char b[4];
 	size_t k;
 
@@ -66,8 +67,7 @@ static void put(struct out *o, uint32_t cp)
 }
 
 /* Decodes one UTF-8 sequence from s[0..n); sets *k to the bytes used (at least 1). */
-static uint32_t utf8_decode(const uint8_t *s, size_t n, size_t *k)
-{
+static uint32_t utf8_decode(const uint8_t *s, size_t n, size_t *k) {
 	uint32_t cp, min;
 	size_t len, i;
 
@@ -102,8 +102,7 @@ static uint32_t utf8_decode(const uint8_t *s, size_t n, size_t *k)
 	return cp;
 }
 
-size_t tx_append_utf8(enum tx_enc enc, const uint8_t *src, size_t n, char *dst, size_t cap)
-{
+size_t tx_append_utf8(enum tx_enc enc, const uint8_t *src, size_t n, char *dst, size_t cap) {
 	struct out o = {dst, 0, cap, cap == 0};
 	size_t i = 0;
 	bool be = enc == TX_UTF16BE;
@@ -151,7 +150,7 @@ size_t tx_append_utf8(enum tx_enc enc, const uint8_t *src, size_t n, char *dst, 
 		case TX_UTF16BE:
 			while (i + 1 < n) {
 				uint32_t u = be ? (uint32_t)(src[i] << 8 | src[i + 1])
-						: (uint32_t)(src[i + 1] << 8 | src[i]);
+				                : (uint32_t)(src[i + 1] << 8 | src[i]);
 				i += 2;
 				if (u == 0)
 					return i;
@@ -159,7 +158,7 @@ size_t tx_append_utf8(enum tx_enc enc, const uint8_t *src, size_t n, char *dst, 
 					continue;
 				if (u >= 0xD800 && u <= 0xDBFF && i + 1 < n) {
 					uint32_t l = be ? (uint32_t)(src[i] << 8 | src[i + 1])
-							: (uint32_t)(src[i + 1] << 8 | src[i]);
+					                : (uint32_t)(src[i + 1] << 8 | src[i]);
 					if (l >= 0xDC00 && l <= 0xDFFF) {
 						i += 2;
 						u = 0x10000 + ((u - 0xD800) << 10) + (l - 0xDC00);
@@ -172,8 +171,7 @@ size_t tx_append_utf8(enum tx_enc enc, const uint8_t *src, size_t n, char *dst, 
 	return n;
 }
 
-bool tx_is_utf8_nonascii(const uint8_t *s, size_t n)
-{
+bool tx_is_utf8_nonascii(const uint8_t *s, size_t n) {
 	bool high = false;
 	size_t i = 0;
 
@@ -191,8 +189,7 @@ bool tx_is_utf8_nonascii(const uint8_t *s, size_t n)
 	return high;
 }
 
-uint32_t tx_utf8_next(const char **p)
-{
+uint32_t tx_utf8_next(const char **p) {
 	const uint8_t *s = (const uint8_t *)*p;
 	size_t n = 0, k;
 	uint32_t cp;
@@ -206,18 +203,18 @@ uint32_t tx_utf8_next(const char **p)
 	return cp;
 }
 
-static const char latin1_base[65] = "aaaaaaaceeeeiiiidnooooo\xd7ouuuuy\xfesaaaaaaaceeeeiiiidnooooo\xf7ouuuuy\xfey";
+static const char latin1_base[65] =
+        "aaaaaaaceeeeiiiidnooooo\xd7ouuuuy\xfesaaaaaaaceeeeiiiidnooooo\xf7ouuuuy\xfey";
 static const char latin_ext_a_base[129] = "aaaaaaccccccccdd"
-					  "ddeeeeeeeeeegggg"
-					  "gggghhhhiiiiiiii"
-					  "iiiijjkkklllllll"
-					  "lllnnnnnnnnnoooo"
-					  "oooorrrrrrssssss"
-					  "ssttttttuuuuuuuu"
-					  "uuuuwwyyyzzzzzzs";
+                                          "ddeeeeeeeeeegggg"
+                                          "gggghhhhiiiiiiii"
+                                          "iiiijjkkklllllll"
+                                          "lllnnnnnnnnnoooo"
+                                          "oooorrrrrrssssss"
+                                          "ssttttttuuuuuuuu"
+                                          "uuuuwwyyyzzzzzzs";
 
-uint32_t tx_fold(uint32_t cp)
-{
+uint32_t tx_fold(uint32_t cp) {
 	if (cp >= 'A' && cp <= 'Z')
 		return cp + 0x20;
 	if (cp < 0xC0)
@@ -237,20 +234,18 @@ uint32_t tx_fold(uint32_t cp)
 	if (cp >= 0x410 && cp <= 0x42F)
 		return cp + 0x20;
 	if ((cp >= 0x460 && cp <= 0x481) || (cp >= 0x48A && cp <= 0x4BF) ||
-			(cp >= 0x4D0 && cp <= 0x4FF))
+	        (cp >= 0x4D0 && cp <= 0x4FF))
 		return cp | 1;
 	if (cp >= 0x4C1 && cp <= 0x4CE && (cp & 1))
 		return cp + 1;
 	return cp;
 }
 
-static bool is_digit(char c)
-{
+static bool is_digit(char c) {
 	return c >= '0' && c <= '9';
 }
 
-int tx_collate(const char *a, const char *b)
-{
+int tx_collate(const char *a, const char *b) {
 	const char *pa = a, *pb = b;
 
 	while (*pa && *pb) {

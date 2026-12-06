@@ -7,8 +7,7 @@
 
 #include "internal.h"
 
-void rd_init(struct rd *r, const struct tags_io *io)
-{
+void rd_init(struct rd *r, const struct tags_io *io) {
 	r->io = io;
 	r->size = io->size;
 	r->base = 0;
@@ -16,8 +15,7 @@ void rd_init(struct rd *r, const struct tags_io *io)
 	r->io_error = false;
 }
 
-static bool rd_fill(struct rd *r, uint64_t off)
-{
+static bool rd_fill(struct rd *r, uint64_t off) {
 	ssize_t got;
 	size_t want = RD_WINDOW;
 
@@ -36,8 +34,7 @@ static bool rd_fill(struct rd *r, uint64_t off)
 	return got > 0;
 }
 
-size_t rd_read(struct rd *r, uint64_t off, void *dst, size_t n)
-{
+size_t rd_read(struct rd *r, uint64_t off, void *dst, size_t n) {
 	uint8_t *d = dst;
 	size_t done = 0;
 
@@ -68,13 +65,11 @@ size_t rd_read(struct rd *r, uint64_t off, void *dst, size_t n)
 	return done;
 }
 
-bool rd_get(struct rd *r, uint64_t off, void *dst, size_t n)
-{
+bool rd_get(struct rd *r, uint64_t off, void *dst, size_t n) {
 	return rd_read(r, off, dst, n) == n;
 }
 
-void src_init(struct src *s, struct rd *r, uint64_t pos, uint64_t end, bool unsync)
-{
+void src_init(struct src *s, struct rd *r, uint64_t pos, uint64_t end, bool unsync) {
 	s->rd = r;
 	s->pos = pos;
 	s->end = end < r->size ? end : r->size;
@@ -82,8 +77,7 @@ void src_init(struct src *s, struct rd *r, uint64_t pos, uint64_t end, bool unsy
 	s->prev_ff = false;
 }
 
-size_t src_read(struct src *s, void *dst, size_t n)
-{
+size_t src_read(struct src *s, void *dst, size_t n) {
 	uint8_t *d = dst;
 	size_t done = 0;
 
@@ -111,8 +105,7 @@ size_t src_read(struct src *s, void *dst, size_t n)
 	return done;
 }
 
-bool src_skip(struct src *s, uint64_t n)
-{
+bool src_skip(struct src *s, uint64_t n) {
 	uint8_t tmp[64];
 
 	if (!s->unsync) {
@@ -133,8 +126,7 @@ bool src_skip(struct src *s, uint64_t n)
 	return true;
 }
 
-char *field_buf(struct tags *t, enum field f, size_t *cap)
-{
+char *field_buf(struct tags *t, enum field f, size_t *cap) {
 	switch (f) {
 		case F_TITLE:
 			*cap = sizeof(t->title);
@@ -155,8 +147,7 @@ char *field_buf(struct tags *t, enum field f, size_t *cap)
 	}
 }
 
-static bool is_blank(const char *s)
-{
+static bool is_blank(const char *s) {
 	for (; *s; s++) {
 		if (*s != ' ')
 			return false;
@@ -165,8 +156,7 @@ static bool is_blank(const char *s)
 }
 
 /* Trims spaces at both ends in place. */
-void finish_text(char *s)
-{
+void finish_text(char *s) {
 	size_t n = strlen(s), i = 0;
 
 	while (n > 0 && s[n - 1] == ' ')
@@ -177,8 +167,7 @@ void finish_text(char *s)
 		memmove(s, s + i, n - i + 1);
 }
 
-enum tx_enc legacy_enc(const struct ctx *c, const uint8_t *s, size_t n)
-{
+enum tx_enc legacy_enc(const struct ctx *c, const uint8_t *s, size_t n) {
 	size_t len = 0;
 
 	while (len < n && s[len])
@@ -188,9 +177,8 @@ enum tx_enc legacy_enc(const struct ctx *c, const uint8_t *s, size_t n)
 	return c->opt.legacy == TAGS_LEGACY_CP1251 ? TX_CP1251 : TX_LATIN1;
 }
 
-void append_text(struct ctx *c, enum field f, enum tx_enc enc, const uint8_t *s, size_t n,
-		bool first)
-{
+void append_text(
+        struct ctx *c, enum field f, enum tx_enc enc, const uint8_t *s, size_t n, bool first) {
 	size_t cap;
 	char *dst = field_buf(c->t, f, &cap);
 	char tmp[TAGS_TEXT_MAX];
@@ -218,8 +206,7 @@ void append_text(struct ctx *c, enum field f, enum tx_enc enc, const uint8_t *s,
 	tx_append_utf8(TX_UTF8, (const uint8_t *)tmp, strlen(tmp), dst, cap);
 }
 
-void set_text(struct ctx *c, enum field f, enum tx_enc enc, const uint8_t *s, size_t n)
-{
+void set_text(struct ctx *c, enum field f, enum tx_enc enc, const uint8_t *s, size_t n) {
 	size_t cap;
 	char *dst = field_buf(c->t, f, &cap);
 
@@ -231,8 +218,7 @@ void set_text(struct ctx *c, enum field f, enum tx_enc enc, const uint8_t *s, si
 		dst[0] = '\0';
 }
 
-static unsigned parse_uint(const char **p)
-{
+static unsigned parse_uint(const char **p) {
 	unsigned v = 0;
 	bool any = false;
 
@@ -247,8 +233,7 @@ static unsigned parse_uint(const char **p)
 	return any ? v : 0;
 }
 
-void set_number_pair(const char *s, uint16_t *num, uint16_t *total)
-{
+void set_number_pair(const char *s, uint16_t *num, uint16_t *total) {
 	unsigned n = parse_uint(&s);
 
 	if (*num == 0 && n > 0 && n <= 0xFFFF)
@@ -263,8 +248,7 @@ void set_number_pair(const char *s, uint16_t *num, uint16_t *total)
 	}
 }
 
-void set_year(struct ctx *c, const char *s)
-{
+void set_year(struct ctx *c, const char *s) {
 	unsigned y = 0;
 	int i;
 
@@ -281,8 +265,7 @@ void set_year(struct ctx *c, const char *s)
 		c->t->year = (uint16_t)y;
 }
 
-void set_genre_text(struct ctx *c, const char *s)
-{
+void set_genre_text(struct ctx *c, const char *s) {
 	char *g = c->t->genre;
 	const char *p = s;
 
@@ -329,8 +312,7 @@ void set_genre_text(struct ctx *c, const char *s)
 	set_text(c, F_GENRE, TX_UTF8, (const uint8_t *)p, strlen(p));
 }
 
-static bool contains_nocase(const char *s, const char *needle)
-{
+static bool contains_nocase(const char *s, const char *needle) {
 	size_t n = strlen(needle);
 
 	for (; *s; s++) {
@@ -348,8 +330,7 @@ static bool contains_nocase(const char *s, const char *needle)
 	return false;
 }
 
-enum tags_pic_mime mime_from_string(const char *s)
-{
+enum tags_pic_mime mime_from_string(const char *s) {
 	if (contains_nocase(s, "png"))
 		return TAGS_MIME_PNG;
 	if (contains_nocase(s, "jpeg") || contains_nocase(s, "jpg"))
@@ -357,8 +338,7 @@ enum tags_pic_mime mime_from_string(const char *s)
 	return TAGS_MIME_OTHER;
 }
 
-static int type_rank(uint8_t type)
-{
+static int type_rank(uint8_t type) {
 	switch (type) {
 		case 3:
 			return 40; /* front cover */
@@ -372,8 +352,7 @@ static int type_rank(uint8_t type)
 	}
 }
 
-void offer_picture(struct ctx *c, const struct tags_picture *p, int rank_bonus)
-{
+void offer_picture(struct ctx *c, const struct tags_picture *p, int rank_bonus) {
 	struct tags_picture_stream s;
 	uint8_t head[8];
 	struct tags_picture pic = *p;
@@ -402,25 +381,31 @@ void offer_picture(struct ctx *c, const struct tags_picture *p, int rank_bonus)
 	c->pic_rank = rank;
 }
 
-void tags_options_default(struct tags_options *opt)
-{
+void tags_options_default(struct tags_options *opt) {
 	opt->legacy = TAGS_LEGACY_LATIN1;
 	opt->detect_utf8 = true;
 	opt->max_picture = TAGS_DEFAULT_MAX_PICTURE;
 }
 
-const char *tags_format_name(enum tags_format format)
-{
+const char *tags_format_name(enum tags_format format) {
 	static const char *const names[TAGS_FMT_COUNT] = {
-		"unknown", "MP3", "AAC", "M4A", "MP4", "FLAC", "Vorbis", "WAV", "AMR", "AMR-WB",
+	        "unknown",
+	        "MP3",
+	        "AAC",
+	        "M4A",
+	        "MP4",
+	        "FLAC",
+	        "Vorbis",
+	        "WAV",
+	        "AMR",
+	        "AMR-WB",
 	};
 	if ((unsigned)format >= TAGS_FMT_COUNT)
 		return names[0];
 	return names[format];
 }
 
-int tags_read(const struct tags_io *io, const struct tags_options *opt, struct tags *out)
-{
+int tags_read(const struct tags_io *io, const struct tags_options *opt, struct tags *out) {
 	struct ctx c;
 	uint8_t h[12];
 	uint64_t off;
@@ -483,8 +468,7 @@ int tags_read(const struct tags_io *io, const struct tags_options *opt, struct t
 	return TAGS_OK;
 }
 
-static ssize_t fd_pread(void *ctx, void *buf, size_t n, uint64_t off)
-{
+static ssize_t fd_pread(void *ctx, void *buf, size_t n, uint64_t off) {
 	int fd = *(int *)ctx;
 	size_t done = 0;
 
@@ -502,8 +486,7 @@ static ssize_t fd_pread(void *ctx, void *buf, size_t n, uint64_t off)
 	return (ssize_t)done;
 }
 
-int tags_read_fd(int fd, const struct tags_options *opt, struct tags *out)
-{
+int tags_read_fd(int fd, const struct tags_options *opt, struct tags *out) {
 	struct stat st;
 	struct tags_io io;
 
@@ -517,8 +500,7 @@ int tags_read_fd(int fd, const struct tags_options *opt, struct tags *out)
 	return tags_read(&io, opt, out);
 }
 
-int tags_read_path(const char *path, const struct tags_options *opt, struct tags *out)
-{
+int tags_read_path(const char *path, const struct tags_options *opt, struct tags *out) {
 	int fd = open(path, O_RDONLY);
 	int r;
 
@@ -534,8 +516,7 @@ int tags_read_path(const char *path, const struct tags_options *opt, struct tags
 /* Picture streaming. Layers: stored bytes (a file range, continued across Ogg pages), then
  * the coding (unsync or base64), then skip and length. */
 
-static bool ogg_next_run(struct tags_picture_stream *s)
-{
+static bool ogg_next_run(struct tags_picture_stream *s) {
 	uint8_t hdr[27], lace[255];
 	unsigned nseg, i;
 	uint32_t run = 0;
@@ -563,8 +544,7 @@ static bool ogg_next_run(struct tags_picture_stream *s)
 }
 
 /* Next stored byte, or -1. */
-static int stored_byte(struct tags_picture_stream *s)
-{
+static int stored_byte(struct tags_picture_stream *s) {
 	while (s->buf_pos >= s->buf_len) {
 		if (s->pos >= s->end) {
 			if (!s->pic.ogg || !ogg_next_run(s))
@@ -586,8 +566,7 @@ static int stored_byte(struct tags_picture_stream *s)
 	return s->buf[s->buf_pos++];
 }
 
-static int b64_value(int ch)
-{
+static int b64_value(int ch) {
 	if (ch >= 'A' && ch <= 'Z')
 		return ch - 'A';
 	if (ch >= 'a' && ch <= 'z')
@@ -602,8 +581,7 @@ static int b64_value(int ch)
 }
 
 /* Next decoded byte, or -1. */
-static int decoded_byte(struct tags_picture_stream *s)
-{
+static int decoded_byte(struct tags_picture_stream *s) {
 	int b;
 
 	switch (s->pic.coding) {
@@ -647,9 +625,8 @@ static int decoded_byte(struct tags_picture_stream *s)
 	}
 }
 
-void tags_picture_open(struct tags_picture_stream *s, const struct tags_io *io,
-		const struct tags_picture *pic)
-{
+void tags_picture_open(
+        struct tags_picture_stream *s, const struct tags_io *io, const struct tags_picture *pic) {
 	memset(s, 0, sizeof(*s));
 	s->io = io;
 	s->pic = *pic;
@@ -660,16 +637,14 @@ void tags_picture_open(struct tags_picture_stream *s, const struct tags_io *io,
 	s->skip = pic->skip;
 }
 
-ssize_t tags_picture_read(struct tags_picture_stream *s, void *buf, size_t n)
-{
+ssize_t tags_picture_read(struct tags_picture_stream *s, void *buf, size_t n) {
 	uint8_t *d = buf;
 	size_t done = 0;
 
 	if (s->failed)
 		return -1;
 	/* A raw, single-run picture is read directly. */
-	if (s->pic.coding == TAGS_PIC_RAW && !s->pic.ogg && s->skip == 0 &&
-			s->buf_pos >= s->buf_len) {
+	if (s->pic.coding == TAGS_PIC_RAW && !s->pic.ogg && s->skip == 0 && s->buf_pos >= s->buf_len) {
 		if (n > s->left)
 			n = s->left;
 		if (n == 0)

@@ -16,8 +16,7 @@ struct mem {
 	size_t size;
 };
 
-static ssize_t mem_pread(void *ctx, void *buf, size_t n, uint64_t off)
-{
+static ssize_t mem_pread(void *ctx, void *buf, size_t n, uint64_t off) {
 	struct mem *m = ctx;
 
 	if (off >= m->size)
@@ -30,19 +29,17 @@ static ssize_t mem_pread(void *ctx, void *buf, size_t n, uint64_t off)
 
 static uint32_t rng_state;
 
-static uint32_t rnd(void)
-{
+static uint32_t rnd(void) {
 	rng_state ^= rng_state << 13;
 	rng_state ^= rng_state >> 17;
 	rng_state ^= rng_state << 5;
 	return rng_state;
 }
 
-static void mutate(uint8_t *d, size_t *n, size_t cap)
-{
+static void mutate(uint8_t *d, size_t *n, size_t cap) {
 	unsigned k, count = 1 + rnd() % 8;
 	static const uint32_t extremes[] = {0, 1, 7, 8, 0x7F, 0x80, 0xFF, 0x7FFFFFFF, 0x80000000,
-		0xFFFFFFFF, 0xFFFFFFF0, 0x0FFFFFFF};
+	        0xFFFFFFFF, 0xFFFFFFF0, 0x0FFFFFFF};
 
 	for (k = 0; k < count && *n > 0; k++) {
 		size_t at = rnd() % *n;
@@ -74,8 +71,7 @@ static void mutate(uint8_t *d, size_t *n, size_t cap)
 	}
 }
 
-static int run(const uint8_t *data, size_t size)
-{
+static int run(const uint8_t *data, size_t size) {
 	struct mem m = {data, size};
 	struct tags_io io = {mem_pread, &m, size};
 	struct tags_options opt;
@@ -94,7 +90,7 @@ static int run(const uint8_t *data, size_t size)
 			total += (uint64_t)r;
 		if (total > t.picture.length) {
 			fprintf(stderr, "picture stream gave %llu bytes, length %u\n",
-				(unsigned long long)total, t.picture.length);
+			        (unsigned long long)total, t.picture.length);
 			return 1;
 		}
 	}
@@ -103,8 +99,7 @@ static int run(const uint8_t *data, size_t size)
 	return 0;
 }
 
-int main(int argc, char **argv)
-{
+int main(int argc, char **argv) {
 	unsigned iterations = 100;
 	int i, failed = 0, files = 0;
 

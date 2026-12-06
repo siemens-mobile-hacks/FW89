@@ -13,8 +13,7 @@
 
 #include "tags/tags.h"
 
-static void json_str(const char *key, const char *s)
-{
+static void json_str(const char *key, const char *s) {
 	printf("\"%s\": \"", key);
 	for (const unsigned char *p = (const unsigned char *)s; *p; p++) {
 		if (*p == '"' || *p == '\\')
@@ -27,24 +26,20 @@ static void json_str(const char *key, const char *s)
 	printf("\", ");
 }
 
-static const char *source_name(int s)
-{
+static const char *source_name(int s) {
 	static const char *const n[] = {"none", "id3-apic", "id3-pic", "mp4-covr", "flac", "vorbis"};
 	return s >= 0 && s < 6 ? n[s] : "?";
 }
 
-static ssize_t tagdump_pread(void *ctx, void *buf, size_t n, uint64_t off)
-{
+static ssize_t tagdump_pread(void *ctx, void *buf, size_t n, uint64_t off) {
 	return pread(*(int *)ctx, buf, n, (off_t)off);
 }
 
-static const char *mime_name(int m)
-{
+static const char *mime_name(int m) {
 	return m == TAGS_MIME_JPEG ? "jpeg" : m == TAGS_MIME_PNG ? "png" : "other";
 }
 
-int main(int argc, char **argv)
-{
+int main(int argc, char **argv) {
 	struct tags_options opt;
 	struct tags t;
 	const char *pic_out = NULL, *path = NULL;
@@ -53,8 +48,7 @@ int main(int argc, char **argv)
 	tags_options_default(&opt);
 	for (i = 1; i < argc; i++) {
 		if (strcmp(argv[i], "--legacy") == 0 && i + 1 < argc) {
-			opt.legacy = strcmp(argv[++i], "cp1251") == 0 ? TAGS_LEGACY_CP1251
-								       : TAGS_LEGACY_LATIN1;
+			opt.legacy = strcmp(argv[++i], "cp1251") == 0 ? TAGS_LEGACY_CP1251 : TAGS_LEGACY_LATIN1;
 		} else if (strcmp(argv[i], "--picture") == 0 && i + 1 < argc) {
 			pic_out = argv[++i];
 		} else {
@@ -72,8 +66,8 @@ int main(int argc, char **argv)
 	}
 	ret = tags_read_fd(fd, &opt, &t);
 
-	static const char *const types[] = {"id3v1", "id3v22", "id3v23", "id3v24", "mp4", "vorbis",
-		"riff_info", "flac_picture"};
+	static const char *const types[] = {
+	        "id3v1", "id3v22", "id3v23", "id3v24", "mp4", "vorbis", "riff_info", "flac_picture"};
 	printf("{\"ret\": %d, ", ret);
 	printf("\"format\": \"%s\", ", tags_format_name((enum tags_format)t.format));
 	json_str("title", t.title);
@@ -82,9 +76,9 @@ int main(int argc, char **argv)
 	json_str("album", t.album);
 	json_str("genre", t.genre);
 	printf("\"year\": %u, \"track\": %u, \"track_total\": %u, \"disc\": %u, \"disc_total\": %u, ",
-		t.year, t.track, t.track_total, t.disc, t.disc_total);
+	        t.year, t.track, t.track_total, t.disc, t.disc_total);
 	printf("\"duration_ms\": %u, \"bitrate\": %u, \"sample_rate\": %u, \"channels\": %u, ",
-		t.duration_ms, t.bitrate, t.sample_rate, t.channels);
+	        t.duration_ms, t.bitrate, t.sample_rate, t.channels);
 	printf("\"damaged\": %s, \"tag_types\": [", t.damaged ? "true" : "false");
 	for (i = 0; i < 8; i++) {
 		if (t.tag_types & (1u << i))
@@ -93,8 +87,8 @@ int main(int argc, char **argv)
 	printf("], \"picture\": ");
 	if (t.has_picture) {
 		printf("{\"source\": \"%s\", \"type\": %u, \"mime\": \"%s\", \"length\": %u}",
-			source_name(t.picture.source), t.picture.type, mime_name(t.picture.mime),
-			t.picture.length);
+		        source_name(t.picture.source), t.picture.type, mime_name(t.picture.mime),
+		        t.picture.length);
 	} else {
 		printf("null");
 	}
@@ -125,4 +119,3 @@ int main(int argc, char **argv)
 	close(fd);
 	return t.format == TAGS_FMT_UNKNOWN && t.tag_types == 0 ? 2 : 0;
 }
-
