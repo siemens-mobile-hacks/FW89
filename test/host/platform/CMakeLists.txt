@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: MIT
 #
-# platform/input's state machine and names, and the pure parts of platform/dsp and platform/power,
-# on the host, with ASan and UBSan, once per board against boardgen's board.h (generated here at
-# configure time).
+# platform/input's state machine and names, the pure parts of platform/dsp and platform/power, and
+# platform/sd's register decoding, on the host, with ASan and UBSan, once per board against
+# boardgen's board.h (generated here at configure time).
 enable_language(C)
 
 set(FW89_PLATFORM_SANITIZE -fsanitize=address,undefined -fno-sanitize-recover=all
@@ -50,3 +50,12 @@ foreach(board el71 s75)
 	target_link_options(${name} PRIVATE ${FW89_PLATFORM_SANITIZE})
 	add_test(NAME platform.${name} COMMAND ${name})
 endforeach()
+
+# platform/sd's register decoding has no board dependency: built once.
+add_executable(test_sd test_sd.c "${FW89_ROOT}/platform/sd/sd_regs.c")
+set_target_properties(test_sd PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+target_include_directories(test_sd PRIVATE "${FW89_ROOT}/platform/include")
+target_compile_options(test_sd PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wshadow -Werror
+	${FW89_PLATFORM_SANITIZE})
+target_link_options(test_sd PRIVATE ${FW89_PLATFORM_SANITIZE})
+add_test(NAME platform.test_sd COMMAND test_sd)

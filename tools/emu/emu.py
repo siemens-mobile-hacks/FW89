@@ -21,6 +21,7 @@ Run state lives in build/run/NAME/. The given flash and card image are copied th
 they are never modified. See doc/development.md, "Emulator driver".
 """
 import argparse
+import codecs
 import hashlib
 import os
 import re
@@ -469,7 +470,8 @@ def start_kwargs(a, qemu):
 
 
 def decode_text(text):
-    return text.encode('latin-1', 'backslashreplace').decode('unicode_escape').encode('latin-1')
+    """Backslash escapes (\\r, \\xNN) become their bytes; other text is sent as UTF-8."""
+    return codecs.escape_decode(text.encode('utf-8'))[0]
 
 
 def parser():

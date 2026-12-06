@@ -130,8 +130,9 @@ class TestMklfs(unittest.TestCase):
         self.assertEqual(int(cfg['metadata_max']), int(opt['METADATA_MAX']))
         patch = (ROOT / 'os/nuttx/patches/0001-littlefs-metadata-max.patch').read_text()
         self.assertIn('+  fs->cfg.metadata_max   = CONFIG_FS_LITTLEFS_METADATA_MAX;', patch)
-        # NuttX's defaults, which data.defconfig leaves alone: fs/littlefs/Kconfig, where
-        # NAME_MAX's default is the libc option of that name.
+        # data.defconfig's value, else NuttX's default: fs/littlefs/Kconfig, where NAME_MAX's
+        # default is the libc option of that name. data.defconfig pins NAME_MAX because
+        # card.defconfig raises the libc option for the card.
         nuttx = ROOT / 'third_party/nuttx'
         kconfig = (nuttx / 'fs/littlefs/Kconfig').read_text()
         kconfig += (nuttx / 'libs/libc/unistd/Kconfig').read_text()
@@ -143,8 +144,8 @@ class TestMklfs(unittest.TestCase):
 
         for name, key in (('BLOCK_CYCLE', 'block_cycles'), ('NAME_MAX', 'name_max'),
                           ('FILE_MAX', 'file_max'), ('ATTR_MAX', 'attr_max')):
-            self.assertNotIn(f'CONFIG_FS_LITTLEFS_{name}=', defconfig)
-            self.assertEqual(int(cfg[key]), default(f'FS_LITTLEFS_{name}'), name)
+            want = int(opt[name]) if name in opt else default(f'FS_LITTLEFS_{name}')
+            self.assertEqual(int(cfg[key]), want, name)
 
 if __name__ == '__main__':
     unittest.main()

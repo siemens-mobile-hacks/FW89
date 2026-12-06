@@ -55,6 +55,7 @@ what a task agent works from.
 | [T3.2](tasks/T3.2-display.md) | B | DIF, DMA, JBT6K71 and SSD1286, backlight | T2.2 | Test-pattern screenshots match goldens |
 | [T3.3](tasks/T3.3-keypad.md) | B | Keypad, END via the PMIC, slider, key roles | T2.2 | Key script gives the expected event log |
 | [T3.4](tasks/T3.4-sd-card.md) | B | MMCI, SD protocol, FAT at `/card` | T3.3 | Card image and directory read and write |
+| [T3.4b](tasks/T3.4b-mmc-cards.md) | B | MMC and RS-MMC cards (the S75's socket) | T3.4 | An MMC card mounts and reads/writes like SD |
 | [T3.5](tasks/T3.5-rtc-adc-pmic.md) | A | RTC, ADC battery, PMIC core, watchdog policy, power-off | T3.1 | Time survives reboot; battery reads in range |
 | [T3.6](tasks/T3.6-dsp-manager-pcm.md) | C | DSP manager, PCM output, PMIC audio routing | T2.1, S0.2 | 440 Hz tone captured with correct pitch and length |
 | [T4.1](tasks/T4.1-lib-core.md) | A | lib: bus, settings store, paths, text | T2.2 | Host tests |

@@ -16,4 +16,8 @@ ifeq ($(CONFIG_FS_LITTLEFS),y)
 CSRCS += fw89_data.c
 endif
 
+ifeq ($(CONFIG_FS_FAT),y)
+CSRCS += fw89_card.c
+endif
+
 include $(TOPDIR)/boards/Board.mk

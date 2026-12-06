@@ -1,0 +1,172 @@
+/* SPDX-License-Identifier: MIT */
+/*
+ * storaged (storaged/storaged.h): one thread waits for card-detect edges and re-probes, one
+ * answers requests on the bus. The card's state is kept under one mutex; both threads publish
+ * through the one endpoint, which lib/bus allows.
+ */
+#include <errno.h>
+#include <pthread.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <string.h>
+#include <sys/mount.h>
+#include <sys/stat.h>
+
+#include <platform/sd.h>
+
+#include "storaged/storaged.h"
+
+#define STACK_SIZE 8192
+
+static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
+static struct storaged_card g_card;
+static struct bus *g_bus;
+
+static const char *level(void) {
+	return sd_cd_level() ? "high" : "low";
+}
+
+static void publish(uint16_t type) {
+	if (g_bus)
+		bus_publish(g_bus, BUS_TOPIC_STORAGE, type, &g_card, sizeof(g_card));
+}
+
+__attribute__((format(printf, 1, 2))) static void say(const char *fmt, ...) {
+	va_list ap;
+
+	va_start(ap, fmt);
+	fputs("storaged: ", stdout);
+	vprintf(fmt, ap);
+	fputc('\n', stdout);
+	fflush(stdout);
+	va_end(ap);
+}
+
+static void fail(int err) {
+	g_card.state = STORAGED_FAILED;
+	g_card.error = (int16_t)err;
+	publish(STORAGED_EVT_FAILED);
+}
+
+/* Probes and mounts; g_lock held. */
+static void attach(void) {
+	struct sd_info info;
+	int ret = sd_probe();
+
+	memset(&g_card, 0, sizeof(g_card));
+	if (ret == -ENODEV) {
+		say("no card (cd %s)", level());
+		return;
+	}
+	if (ret < 0) {
+		say("card unusable %d (cd %s)", ret, level());
+		fail(ret);
+		return;
+	}
+	sd_get_info(&info);
+	g_card.high_capacity = info.high_capacity;
+	g_card.blocks = info.csd.blocks;
+	g_card.generation = info.generation;
+	g_card.clock_hz = info.clock_hz;
+	say("card %lu blocks %lu MiB %s clock %lu cid %02X %s %s (cd %s)",
+	        (unsigned long)info.csd.blocks, (unsigned long)(info.csd.blocks / 2048u),
+	        info.high_capacity ? "sdhc" : "sdsc", (unsigned long)info.clock_hz, info.cid.mid,
+	        info.cid.oid, info.cid.pnm, level());
+	publish(STORAGED_EVT_INSERTED);
+
+	ret = mount(STORAGED_DEVICE, STORAGED_MOUNTPOINT, "vfat", 0, NULL);
+	if (ret < 0) {
+		ret = -errno;
+		say("mount failed %d", ret);
+		fail(ret);
+		return;
+	}
+	g_card.state = STORAGED_MOUNTED;
+	say("mounted " STORAGED_MOUNTPOINT);
+	publish(STORAGED_EVT_MOUNTED);
+}
+
+/* g_lock held. */
+static void detach(void) {
+	if (g_card.state == STORAGED_MOUNTED) {
+		if (umount2(STORAGED_MOUNTPOINT, MNT_FORCE) < 0)
+			say("umount failed %d", -errno);
+		say("removed " STORAGED_MOUNTPOINT);
+	}
+	sd_release();
+	memset(&g_card, 0, sizeof(g_card));
+	publish(STORAGED_EVT_REMOVED);
+}
+
+/* D25: any edge, either direction, means "look again". */
+static void *detect_thread(void *arg) {
+	(void)arg;
+	for (;;) {
+		sd_wait_event(-1);
+		pthread_mutex_lock(&g_lock);
+		say("cd edge, level %s", level());
+		if (g_card.state != STORAGED_NONE && sd_alive()) {
+			say("card still there");
+		} else {
+			if (g_card.state != STORAGED_NONE)
+				detach();
+			attach();
+		}
+		pthread_mutex_unlock(&g_lock);
+	}
+	return NULL;
+}
+
+static void *request_thread(void *arg) {
+	struct bus_msg msg;
+
+	(void)arg;
+	for (;;) {
+		if (bus_recv(g_bus, &msg, BUS_FOREVER) < 0)
+			continue;
+		if (msg.h.kind != BUS_K_REQUEST && msg.h.kind != BUS_K_CALL)
+			continue;
+		if (msg.h.type == STORAGED_REQ_STATUS) {
+			struct storaged_card card;
+			storaged_get(&card);
+			bus_reply(g_bus, &msg, 0, &card, sizeof(card));
+		} else {
+			bus_reply(g_bus, &msg, -ENOSYS, NULL, 0);
+		}
+	}
+	return NULL;
+}
+
+static int spawn(void *(*fn)(void *)) {
+	pthread_attr_t attr;
+	pthread_t thread;
+
+	pthread_attr_init(&attr);
+	pthread_attr_setstacksize(&attr, STACK_SIZE);
+	int ret = pthread_create(&thread, &attr, fn, NULL);
+	pthread_attr_destroy(&attr);
+	if (ret == 0)
+		pthread_detach(thread);
+	return -ret;
+}
+
+int storaged_start(void) {
+	g_bus = bus_open(BUS_EP_STORAGED, 0);
+	if (!g_bus)
+		say("bus open failed %d", -errno);
+	pthread_mutex_lock(&g_lock);
+	attach();
+	pthread_mutex_unlock(&g_lock);
+	int ret = spawn(detect_thread);
+	if (ret == 0 && g_bus)
+		ret = spawn(request_thread);
+	if (ret < 0)
+		say("thread failed %d", ret);
+	return ret;
+}
+
+void storaged_get(struct storaged_card *card) {
+	pthread_mutex_lock(&g_lock);
+	*card = g_card;
+	pthread_mutex_unlock(&g_lock);
+}

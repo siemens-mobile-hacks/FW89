@@ -1,0 +1,307 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+"""Acceptance runs of the memory card (doc/tasks/T3.4-sd-card.md) in the emulator, for one board.
+
+Builds FW89's debug image (unless --no-build) and the card fixtures (test/fixtures/card/gen.py),
+then runs, each on a fresh boot:
+  nocard   no --sdcard: "storaged: no card" before "fw89_main: bus OK", /card absent,
+           "fw89 card info" says none, no FAIL or error line;
+  dir      a directory card (emulator vvfat): /card mounted; the top level, the Cyrillic and CJK
+           directories and the 120-file directory listed with the host's names and sizes; every
+           file outside many/ (and two inside) checksummed by "fw89 card sum" against the
+           manifest; read throughput through FAT (the 4 MiB bench.dat) and raw ("fw89 card
+           raw"); then hot plug: SD_SLOT inserted false -> /card goes, true -> /card back with a
+           new card generation, a file reads again;
+  image    a 128 MiB FAT32 image with an MBR: a 5 MiB file and a Cyrillic-named file written by
+           "fw89 fs write"; the instance stopped and the image booted again: both read back
+           ("fw89 fs check") and an original file checksummed; on the host fsck.vfat -n passes on
+           the image and the 5 MiB file copied out with mtools equals the expected bytes.
+Prints "throughput: ..." and "hotplug: ..." lines, then "PASS <board>: card" or FAIL lines. Every
+instance is stopped.
+
+  test/emu/card_test.py --board el71|s75 [--name N] [--no-build] [--only STEP[,STEP]]
+"""
+import argparse
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+import zlib
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+EMU = [sys.executable, str(ROOT / 'tools/emu/emu.py')]
+FW89 = [sys.executable, str(ROOT / 'tools/fw89.py')]
+FW89IMG = str(ROOT / 'tools/fw89img/fw89img')
+GEN = [sys.executable, str(ROOT / 'test/fixtures/card/gen.py')]
+STEPS = ('nocard', 'dir', 'image')
+BIG = ('/card/big5.dat', 5 << 20, 77)
+CYRILLIC = ('/card/Документы/запись.dat', 33333, 78)
+SLOT = '/machine/peripheral/SD_SLOT'
+
+sys.path.insert(0, str(ROOT / 'test/fixtures/card'))
+import gen  # noqa: E402
+
+
+class Failure(Exception):
+    pass
+
+
+def run(cmd, **kw):
+    print('+', ' '.join(str(c) for c in cmd), flush=True)
+    return subprocess.run([str(c) for c in cmd], cwd=ROOT, check=True, **kw)
+
+
+def emu(*args, check=True):
+    r = subprocess.run(EMU + [str(a) for a in args], cwd=ROOT, capture_output=True, text=True)
+    if check and r.returncode:
+        raise Failure(f'emu.py {args[0]} {args[1]}: {(r.stdout + r.stderr).strip()[-300:]}')
+    return r
+
+
+class Phone:
+    def __init__(self, a, flash):
+        self.a = a
+        self.flash = flash
+        self.name = a.name or f'card-{a.board}'
+        self.run_dir = ROOT / 'build/run' / self.name
+        self.running = False
+
+    def serial(self):
+        p = self.run_dir / 'serial.log'
+        if not p.exists():
+            return ''
+        return p.read_text(encoding='utf-8', errors='replace').replace('\r', '')
+
+    def wait(self, pos, pattern, timeout=120):
+        """Waits for pattern in the console output after pos; returns the match."""
+        end = time.monotonic() + timeout
+        while True:
+            m = re.search(pattern, self.serial()[pos:])
+            if m:
+                return m
+            if time.monotonic() > end:
+                raise Failure(f'no {pattern!r} within {timeout} s')
+            time.sleep(0.2)
+
+    def boot(self, card=None):
+        args = ['start', self.name, '--device', f'siemens-{self.a.board}', '--flash', self.flash,
+                '--serial']
+        if card:
+            args += ['--sdcard', card]
+        emu(*args)
+        self.running = True
+        self.wait(0, r'fw89_main: bus (OK|FAIL)')
+        return self.serial()
+
+    def stop(self):
+        if self.running:
+            emu('stop', self.name, check=False)
+            self.running = False
+
+    def cmd(self, line, done, timeout=120):
+        """Sends "fw89 line" and returns the console output from the send to the done line."""
+        pos = len(self.serial())
+        emu('serial', self.name, '--send', f'fw89 {line}\\r')
+        self.wait(pos, rf'(?:{done}|(?:fs|card): FAIL[^\n]*)\n', timeout)
+        return self.serial()[pos:]
+
+    def ls(self, path):
+        out = self.cmd(f'fs ls {path}', 'fs: ls done')
+        if 'fs: FAIL' in out:
+            raise Failure(f'fs ls {path}: {re.search(r"fs: FAIL[^\n]*", out).group(0)}')
+        return {m[0]: int(m[1]) for m in re.findall(r'^fs: ls (.+) (\d+)$', out, re.M)
+                if m[0] not in ('.', '..')}
+
+    def sum(self, path):
+        out = self.cmd(f'card sum {path}', r'card: sum [^\n]*')
+        m = re.search(r'card: sum (\d+) ([0-9A-F]{8}) us (\d+) kib/s (\d+)', out)
+        if not m:
+            raise Failure(f'card sum {path}: {out.strip()[-120:]}')
+        return int(m[1]), m[2], int(m[3]), int(m[4])
+
+    def info(self):
+        out = self.cmd('card info', r'card: info [^\n]*')
+        return dict(re.findall(r'(\S+) (\S+)', re.search(r'card: info (.*)', out).group(1)))
+
+
+def expect_tree(manifest, prefix):
+    """{name: size} of the entries directly in prefix ('' = the root); directories size 0."""
+    out = {}
+    for e in manifest:
+        rel = e['path'][len(prefix):] if e['path'].startswith(prefix) else None
+        if rel is None:
+            continue
+        head, _, rest = rel.partition('/')
+        out[head] = 0 if rest else e['size']
+    return out
+
+
+def check_files(phone, manifest, label):
+    checked = 0
+    for e in manifest:
+        if e['path'].startswith('many/') and e['path'] not in (
+                'many/file number 000.dat', 'many/file number 119.dat'):
+            continue
+        size, crc, _, _ = phone.sum('/card/' + e['path'])
+        if (size, crc) != (e['size'], e['crc32']):
+            raise Failure(f'{label}: {e["path"]}: size {size} crc {crc}, expected {e["size"]} '
+                          f'{e["crc32"]}')
+        checked += 1
+    return checked
+
+
+def step_nocard(phone, work):
+    log = phone.boot()
+    main = log.index('fw89_main: bus')
+    if not re.search(r'storaged: no card \(cd (high|low)\)\n', log[:main]):
+        raise Failure('nocard: no "storaged: no card" before "fw89_main: bus OK"')
+    bad = [ln for ln in log.splitlines() if re.search(r'FAIL|rror|storaged: (card|mount)', ln)]
+    if bad:
+        raise Failure(f'nocard: {bad[0]}')
+    out = phone.cmd('fs ls /card', 'fs: ls done')
+    if 'fs: FAIL ls 2' not in out:
+        raise Failure(f'nocard: /card exists: {out.strip()[-120:]}')
+    info = phone.info()
+    if info.get('state') != 'none' or info.get('probes') != '1':
+        raise Failure(f'nocard: card info {info}')
+    phone.stop()
+    print(f'nocard: no card at boot, /card absent, cd {info["cd"]}', flush=True)
+
+
+def step_dir(phone, work):
+    run(GEN + ['dir', work / 'dir'], stdout=subprocess.DEVNULL)
+    manifest = json.loads((work / 'dir/manifest.json').read_text())
+    log = phone.boot(work / 'dir/card')
+    main = log.index('fw89_main: bus')
+    if 'storaged: mounted /card' not in log[:main]:
+        raise Failure('dir: /card not mounted at boot')
+
+    for d in ('', 'Документы/', 'Документы/Фото/', '音楽/', '中文目录/', 'deep/a/b/c/d/', 'many/'):
+        got = phone.ls('/card/' + d.rstrip('/') if d else '/card')
+        want = expect_tree(manifest, d)
+        if got != want:
+            raise Failure(f'dir: /card/{d} lists {sorted(got.items())[:6]}..., expected '
+                          f'{sorted(want.items())[:6]}...')
+    checked = check_files(phone, manifest, 'dir')
+    print(f'dir: names listed as on the host (long, Cyrillic, CJK, 120 in one directory); '
+          f'{checked} files match the host CRC-32', flush=True)
+
+    size, _, us, kib = phone.sum('/card/bench.dat')
+    out = phone.cmd('card raw 8192', r'card: raw [^\n]*')
+    m = re.search(r'card: raw (\d+) us (\d+) kib/s (\d+)', out)
+    if not m:
+        raise Failure(f'dir: card raw: {out.strip()[-120:]}')
+    print(f'throughput: {phone.a.board} read {kib} KiB/s through FAT ({size} bytes in {us} us), '
+          f'raw {m[3]} KiB/s ({int(m[1]) * 512} bytes in {m[2]} us), bus clock '
+          f'{phone.info()["clock"]} Hz', flush=True)
+
+    gen0 = phone.info()['gen']
+    pos = len(phone.serial())
+    emu('mon', phone.name, 'qom-set', SLOT, 'inserted', 'false')
+    phone.wait(pos, r'storaged: removed /card\n')
+    phone.wait(pos, r'storaged: no card \(cd \w+\)\n')
+    out = phone.cmd('fs ls /card', 'fs: ls done')
+    if 'fs: FAIL ls 2' not in out:
+        raise Failure(f'hotplug: /card still there after removal: {out.strip()[-120:]}')
+    pos = len(phone.serial())
+    emu('mon', phone.name, 'qom-set', SLOT, 'inserted', 'true')
+    phone.wait(pos, r'storaged: mounted /card\n')
+    readme = next(e for e in manifest if e['path'] == 'readme.txt')
+    if phone.sum('/card/readme.txt')[:2] != (readme['size'], readme['crc32']):
+        raise Failure('hotplug: readme.txt differs after reinsertion')
+    info = phone.info()
+    if info['gen'] == gen0 or info['state'] != 'mounted':
+        raise Failure(f'hotplug: card info after reinsertion {info}')
+    phone.stop()
+    print(f'hotplug: {phone.a.board} removal unmounted /card, reinsertion mounted it again '
+          f'(generation {gen0} -> {info["gen"]}, {info["cd-events"]} detect edges)', flush=True)
+
+
+def step_image(phone, work):
+    img = work / 'card.img'
+    run(GEN + ['image', img], stdout=subprocess.DEVNULL)
+    manifest = json.loads(img.with_suffix('.json').read_text())
+    log = phone.boot(img)
+    if 'storaged: mounted /card' not in log:
+        raise Failure('image: /card not mounted at boot')
+    for path, size, seed in (BIG, CYRILLIC):
+        out = phone.cmd(f'fs write {path} {size} {seed}', r'fs: write [^\n]*', timeout=600)
+        if f'fs: write {path} {size} ok' not in out:
+            raise Failure(f'image: fs write {path}: {out.strip()[-120:]}')
+    phone.stop()
+    written = work / 'card-written.img'
+    shutil.copyfile(phone.run_dir / 'sdcard.img', written)
+
+    log = phone.boot(written)
+    if 'storaged: mounted /card' not in log:
+        raise Failure('image: /card not mounted after the reboot')
+    for path, size, seed in (BIG, CYRILLIC):
+        out = phone.cmd(f'fs check {path} {size} {seed}', r'fs: check [^\n]*', timeout=600)
+        if f'fs: check {path} ok' not in out:
+            raise Failure(f'image: after the reboot {path}: {out.strip()[-120:]}')
+    checked = check_files(phone, [e for e in manifest if e['path'] != gen.BENCH], 'image')
+    phone.stop()
+    final = work / 'card-final.img'
+    shutil.copyfile(phone.run_dir / 'sdcard.img', final)
+
+    r = subprocess.run(GEN + ['fsck', final], cwd=ROOT, capture_output=True, text=True)
+    if r.returncode:
+        raise Failure(f'image: fsck.vfat -n: {(r.stdout + r.stderr).strip()[-300:]}')
+    out = work / 'big5.dat'
+    run(GEN + ['get', final, BIG[0][len('/card/'):], out])
+    if out.read_bytes() != gen.stream(BIG[1], BIG[2]):
+        raise Failure('image: the 5 MiB file copied out with mtools differs')
+    print(f'image: 5 MiB and Cyrillic-named files written, read back after a reboot, '
+          f'{checked} original files match; fsck.vfat -n clean; mtools copy matches '
+          f'(crc {zlib.crc32(out.read_bytes()):08X})', flush=True)
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    p.add_argument('--board', required=True, choices=['el71', 's75'])
+    p.add_argument('--base', help='fullflash (default: $FW89_FULLFLASH_<BOARD>)')
+    p.add_argument('--name', help='emulator instance (default: card-<board>)')
+    p.add_argument('--no-build', action='store_true', help='use the existing debug image')
+    p.add_argument('--only', help=f'comma-separated steps of {",".join(STEPS)}')
+    a = p.parse_args()
+    base = a.base or os.environ.get(f'FW89_FULLFLASH_{a.board.upper()}')
+    if not base:
+        sys.exit(f'card_test: set FW89_FULLFLASH_{a.board.upper()} or --base')
+    steps = a.only.split(',') if a.only else STEPS
+    for s in steps:
+        if s not in STEPS:
+            sys.exit(f'card_test: unknown step {s}')
+
+    if not a.no_build:
+        run(FW89 + ['build', '--board', a.board, '--debug'])
+    out = ROOT / 'build' / f'{a.board}-debug'
+    work = ROOT / 'build' / f'card-test-{a.board}'
+    shutil.rmtree(work, ignore_errors=True)
+    work.mkdir(parents=True)
+    flash = work / 'flash.bin'
+    run([FW89IMG, 'build-flash', '--flashmap', out / 'gen/flashmap.json', '--base',
+         Path(base).resolve(), '--image', out / f'fw89-{a.board}.img', '--out', flash],
+        stdout=subprocess.DEVNULL)
+
+    phone = Phone(a, flash)
+    failure = None
+    try:
+        for s in steps:
+            globals()[f'step_{s}'](phone, work)
+    except Failure as e:
+        failure = str(e)
+    finally:
+        phone.stop()
+    if failure:
+        print(f'FAIL {a.board}: {failure}')
+        print(f'FAIL {a.board}: card')
+        sys.exit(1)
+    print(f'PASS {a.board}: card')
+
+
+if __name__ == '__main__':
+    main()

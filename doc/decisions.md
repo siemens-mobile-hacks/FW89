@@ -495,3 +495,22 @@ from `doc/ui/tokens.json` so that a rework stays cheap.
 - **Status data on the bus:** until powerd, the card service and audiod publish battery, card and
   playback state, the debug command `ui-status` supplies them; each of those services publishes
   the same fields when it lands.
+
+## D32. Memory card (T3.4)
+
+*Coordinator, 2026-12-06, from T3.4's report and `doc/hw/mmci.md`; implements D25:*
+- **Detect:** polarity and whether detect needs card power are board data (`[card]` in
+  `boards/*.toml`: EL71 active-high, needs power; S75 active-low). The EL71 keeps `MMC_VCC_EN` on
+  while the slot is empty so the detect line works; presence is still decided by probing (D25).
+  Detect interrupts come from CAPCOM0 CC1 on both edges.
+- **Transfers:** PL180 with PL080 DMA channel 0 (requests 6 RX, 13 TX); the stock OCR window
+  0x00030000; no clock gating per operation for now (the clock phase is shared with USB, which
+  will need a reference count).
+- **`services/storaged`** owns mounting: it starts before the bus check, probes and mounts
+  synchronously at boot, then follows detect edges, and publishes `BUS_TOPIC_STORAGE` events.
+  The UI's card status should come from those events.
+- **FAT:** long UTF-8 names, `NAME_MAX` 255; NuttX patch `0002-fat-lfn-utf8-short-names.patch`
+  (D28) fixes short names derived from UTF-8 long names. littlefs names stay at 32 to match mklfs.
+- **Card types:** SD and SDHC in v1. MMC and RS-MMC are detected and refused (`-EMEDIUMTYPE`),
+  but **the S75's slot is an RS-MMC socket, so MMC support is needed for real S75 cards:** task
+  T3.4b.
