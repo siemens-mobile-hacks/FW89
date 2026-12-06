@@ -409,3 +409,22 @@ from `doc/ui/tokens.json` so that a rework stays cheap.
   is the same physical key on both phones (D20 amended).
 - **Slider:** reported as the raw levels of its two switches until it's known which level means
   open (the emulator can't move it; T7.4 checks on hardware).
+
+## D28. /data: safe updates, and small build-time NuttX patches (T3.1)
+
+*Coordinator, 2026-12-06, from T3.1's report and `doc/hw/nor-flash.md`:*
+- **Updating a file on `/data`:** write `<name>.tmp`, `fsync`, close, rename over `<name>`. A
+  reader that finds `<name>` missing but a complete `<name>.tmp` finishes the rename; a stale
+  `.tmp` next to a valid `<name>` is deleted. Never rewrite a file in place with `O_TRUNC`. This is
+  needed because NuttX commits `O_TRUNC` at once and its `rename()` removes the target in a
+  separate step. A shared helper in `lib/` does it (T3.1b).
+- **NuttX patches:** the submodule is never modified, but FW89 may carry small patches in
+  `os/nuttx/patches/` that `tools/fw89.py` applies to the build copy, each listed with its reason
+  in `doc/development.md`. This keeps NuttX replaceable (D4) at the cost of rebasing the patches on
+  a NuttX update; a copy of a whole NuttX component in `os/nuttx/` would cost more. The first patch
+  lets the board set littlefs's `metadata_max`, which FW89 sets to 16 KiB (benchmark in
+  `doc/hw/nor-flash.md`).
+- **Flash facts settled:** the EL71's M58PR512LE uses command set 0x0200 (program 0x41, buffered
+  program 0xE9); the S75's second chip sits at 0xA2000000 and declares no read-while-write
+  partitions; FW89 never runs code from it. The crash log shares a partition with the firmware
+  code, so the crash writer runs from RAM with interrupts off.

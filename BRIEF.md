@@ -275,6 +275,16 @@ exactly these names.
   - Emulated time runs slower than the wall clock: tests wait for the phone's output, never
     sleep a fixed time.
   - `test/emu/nuttx_nsh.py --idle` fails on any log line in its 5 s idle window after boot.
+- **T3.1** (`doc/hw/nor-flash.md`; D28):
+  - `/data` is littlefs on the data region (`/dev/data`); `platform/flashmap` hands out only that
+    region and panics on any other address. `hal/cfi` runs from SRAM (`-mlong-calls`).
+  - **Updating a file on `/data`:** write `<name>.tmp`, `fsync`, close, rename; readers recover
+    from a complete `.tmp`. Never rewrite in place with `O_TRUNC` (D28; helper from T3.1b).
+  - Emulator: `emu.py start --rw` keeps the phone's flash writes in the run copy (without it the
+    flash is read-only, so nothing persists across restarts); `fw89.py flash|run --data-dir DIR`
+    pre-loads `/data` through `tools/mklfs`. Debug commands `fw89 fs …` and `fw89 rww`.
+  - The emulator finishes flash operations instantly and ignores the EBU write-protect bit:
+    timing and protection are hardware-only checks.
 - **Process lookups:** never use `pkill -f` or `pgrep -f` with a pattern that also appears in
   your own shell's command line: it matches that shell (and kills it, or a waiter never ends).
   Use saved PIDs or `pgrep -x <name>`.

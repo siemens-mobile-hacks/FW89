@@ -547,7 +547,8 @@ namespaces are not available in the container): no stub was called and nothing t
 ### NuttX side
 
 - The chip is `os/nuttx/arch/pmb887x/` and the board `os/nuttx/boards/pmb887x/`, both "custom"
-  to NuttX, which is never edited. One board serves every phone: the configs `#include`
+  to NuttX, whose submodule is never edited (small build-time patches in `os/nuttx/patches/`,
+  D28, are applied to the build copy only). One board serves every phone: the configs `#include`
   boardgen's defconfig fragment, and the board's `Kconfig` declares its `CONFIG_FW89_*` options,
   since NuttX drops undeclared ones.
 - The chip compiles `hal/src/boot`, `stm`, `usart`, `gpio`, `keypad`,
