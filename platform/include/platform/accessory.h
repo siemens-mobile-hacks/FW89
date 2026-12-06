@@ -3,8 +3,9 @@
  * The accessory connector (doc/hw/accessory.md): what is plugged in, from the levels of its
  * lines. There is no detect interrupt; audiod polls accessory_detect().
  *
- * The levels are read with AC_TX as the console UART leaves it (idle high). Codes are the
- * emulator's board model (doc/hw/accessory.md facts 2-4); real phones are an open question.
+ * Some codes have lines that follow AC_TX, which the console UART owns; they are matched with
+ * AC_TX's level as read. Codes are the emulator's board model (doc/hw/accessory.md facts 2-4);
+ * real phones are an open question.
  */
 #pragma once
 
