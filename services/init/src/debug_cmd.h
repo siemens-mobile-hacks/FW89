@@ -10,3 +10,4 @@ void debug_cmd_loop(void);
 
 /* The commands. */
 int display_test(int argc, char *argv[]);
+int key_log(int argc, char *argv[]);

@@ -298,9 +298,13 @@ web-tools, V_Klay). It never contains the bootcore.
 
 ### Input
 
-- `hal/keypad` scans the matrix from the board tables, debounces and repeats.
-- END arrives through the PMIC on KP_IN0. The EL71 slider is a GPIO.
-- `platform/input` delivers press, release and repeat events with timestamps.
+- `hal/keypad` sets the matrix up from the board tables. The controller scans and debounces,
+  and interrupts on changes; there is no hardware repeat ([hw/keypad.md](hw/keypad.md)).
+- END arrives through the PMIC on KP_IN0. The EL71 slider is two GPIOs on SCU external
+  interrupts (`hal/gpio`).
+- `platform/input` delivers press, release, repeat, long-press and slider events with
+  timestamps. The repeat and long-press timing is software. On NuttX they come from `/dev/keys`,
+  which keeps a queue per open file.
 - The UI maps keys to roles: softkeys left/centre/right, navigation, END, app switcher, music,
   play/pause, volume. Game actions are mapped per board for apps.
 - **END (D20):** short press goes back one screen; long press goes to the idle screen; long
