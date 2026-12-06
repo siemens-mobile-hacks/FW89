@@ -109,6 +109,10 @@ struct tags {
 	uint32_t sample_rate;
 	uint32_t bitrate;     /* bits per second, average */
 	uint32_t duration_ms; /* 0 when unknown */
+	/* The stream without the tags around it: after leading ID3v2 tags, before ID3v1, APEv2 and
+	 * appended ID3v2 tags. For MP3 and ADTS, audio_start is where the frame search begins. */
+	uint64_t audio_start;
+	uint64_t audio_end;
 	struct tags_picture picture;
 };
 
@@ -147,6 +151,34 @@ int tags_read_fd(int fd, const struct tags_options *opt, struct tags *out);
 int tags_read_path(const char *path, const struct tags_options *opt, struct tags *out);
 
 const char *tags_format_name(enum tags_format format);
+
+/* Frame headers, shared with audiod's MP3 and ADTS framers. */
+struct tags_mpeg_frame {
+	uint8_t version; /* 1, 2, or 25 for MPEG-2.5 */
+	uint8_t layer;
+	uint8_t channels;
+	uint8_t padding;
+	uint32_t bitrate; /* kbit/s */
+	uint32_t sample_rate;
+	uint32_t frame_len; /* bytes, header included */
+	uint32_t samples;   /* PCM frames per frame */
+};
+
+/* Parses a 4-byte MPEG audio frame header. Free-format and reserved values are rejected. */
+bool tags_mpeg_frame(const uint8_t b[4], struct tags_mpeg_frame *f);
+
+struct tags_adts_frame {
+	uint32_t sample_rate;
+	uint32_t frame_len;  /* bytes, header included */
+	uint8_t channels;    /* channel_configuration; 0 means "in the stream" */
+	uint8_t object_type; /* MPEG-4 audio object type (ADTS profile + 1) */
+	uint8_t rate_index;
+	uint8_t header_len; /* 7, or 9 with a CRC */
+	uint8_t raw_blocks; /* raw data blocks in the frame, 1-4 */
+};
+
+/* Parses a 7-byte ADTS header. */
+bool tags_adts_frame(const uint8_t b[7], struct tags_adts_frame *f);
 
 /* Streaming a picture found by tags_read(). */
 struct tags_picture_stream {

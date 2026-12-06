@@ -4,7 +4,8 @@
 
   tools/fw89.py build --board el71|s75 [--debug] [--config fw89|nsh] [--fresh] [-v]
   tools/fw89.py flash --board B [--debug] [--config C] [--base FULLFLASH]
-  tools/fw89.py run   --board B [--debug] [--config C] [--name NAME] [--seconds S] [-- QEMU args]
+  tools/fw89.py run   --board B [--debug] [--config C] [--name NAME] [--seconds S]
+                      [--sdcard DIR|IMG] [-- QEMU args]
   tools/fw89.py clean [--board B] [--debug]
 
 build (config fw89, the default), following doc/spikes/S0.1-nuttx.md:
@@ -382,6 +383,7 @@ def cmd_run(a):
     emu = [sys.executable, str(ROOT / 'tools/emu/emu.py')]
     extra = a.qemu[1:] if a.qemu[:1] == ['--'] else a.qemu
     run(emu + ['start', name, '--device', f'siemens-{board}', '--flash', flash, '--serial'] +
+        (['--sdcard', a.sdcard] if a.sdcard else []) +
         (['--', *extra] if extra else []))
     serial = ROOT / 'build/run' / name / 'serial.log'
     log(f'instance {name}; serial console follows (Ctrl-C ends'
@@ -453,6 +455,8 @@ def main():
     sp.add_argument('--seconds', type=float, help='stop after S seconds (default: at Ctrl-C)')
     sp.add_argument('--keep', action='store_true', help='leave the instance running')
     sp.add_argument('--no-build', action='store_true', help='use the existing image')
+    sp.add_argument('--sdcard', metavar='DIR|IMG',
+                    help='memory card: a directory, or a FAT image (copied, the original is kept)')
     sp.add_argument('qemu', nargs=argparse.REMAINDER, help='-- and arguments for QEMU')
     sp.set_defaults(func=cmd_run)
 

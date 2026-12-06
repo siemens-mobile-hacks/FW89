@@ -33,6 +33,12 @@ on the way.
 estimate for MP3, ADTS frames, `mvhd`/`stsd`, STREAMINFO, the Vorbis id header with the last
 granule, and the WAV `fmt ` chunk.
 
+**For the decoders (T5.1):** `audio_start` and `audio_end` bound the stream without its tags (a
+leading or trailing ID3v2, ID3v1, APEv2); for MP3 and ADTS `audio_start` is where the frame search
+starts. `tags_mpeg_frame()` and `tags_adts_frame()` parse one MPEG audio or ADTS frame header;
+audiod's decoder registry uses them with `tags_read()` to probe a file, so the two never disagree
+about a stream (see [audiod-decoders.md](audiod-decoders.md)).
+
 **Policy:**
 - **Text fields fill if empty, in priority order:** the container's own tags (MP4, Vorbis, RIFF
   INFO), then the leading ID3v2, then an appended ID3v2, then ID3v1. A damaged tag keeps what was

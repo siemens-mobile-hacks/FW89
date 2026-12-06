@@ -95,7 +95,13 @@ endfunction()
 
 # T5.1's decoders: third_party/codecs/ defines the decoder libraries (as ARM code, above);
 # services/audiod/ (found by the services glob) builds the registry on top of them.
+# pvmp3 and PV aacdec are C++ (no exceptions, RTTI or C++ runtime); the image still links as C.
 if(EXISTS "${FW89_ROOT}/third_party/codecs/CMakeLists.txt")
+	enable_language(CXX)
+	set(CMAKE_CXX_FLAGS_RELEASE "${CMAKE_C_FLAGS_RELEASE}")
+	set(CMAKE_CXX_FLAGS_DEBUG "${CMAKE_C_FLAGS_DEBUG}")
+	# Speed matters more than size for the decoders, in debug images too.
+	set(FW89_CODEC_FLAGS -O2)
 	add_subdirectory(third_party/codecs)
 	fw89_targets_in("${FW89_ROOT}/third_party/codecs" codec_targets)
 	list(APPEND FW89_ARM_CODE ${codec_targets})
@@ -135,3 +141,11 @@ target_link_options(fw89_image PRIVATE
 	-Wl,--entry=__start
 	-Wl,--gc-sections
 	-Wl,-Map=${FW89_OUT}/${image}.map)
+set_target_properties(fw89_image PROPERTIES LINKER_LANGUAGE C)
+
+# Nothing calls audiod's decoders yet (T5.1); debug images keep them, so that their link against
+# NuttX is checked on every build. Release images get them once audiod refers to them.
+if(TARGET fw89_audiod_decoder)
+	target_link_libraries(fw89_image PRIVATE $<$<CONFIG:Debug>:fw89_audiod_decoder>)
+	target_link_options(fw89_image PRIVATE $<$<CONFIG:Debug>:-Wl,--undefined=dec_register_arm>)
+endif()
