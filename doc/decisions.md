@@ -288,5 +288,10 @@ damage nothing but are hard to debug, and keeps the repository free of Siemens c
 - **CJK text:** the owner can't judge its legibility. Keep the CJK fallback at the largest size
   that fits, and treat legibility as unverified.
 
+- **Boot screen:** the Viktor89 snowflake from the SE89 project
+  (`/workspace/es89/icons/boot-source.webp`, 512x512 RGBA, the image SE89's switch-on logo
+  uses). FW89 copies it into `assets/images/boot/` with a PROVENANCE note (owner-supplied asset)
+  and scales it per screen size.
+
 *Consequence:* the app manager runs several apps at once, each with its own screen stack, within
 the memory budget (architecture §6 "UI", §8).
