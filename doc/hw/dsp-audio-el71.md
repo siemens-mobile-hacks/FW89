@@ -79,6 +79,24 @@ pipe ([dsp-boot.md](dsp-boot.md) fact 10). Parameter words are hex, in order.
 | 29 | The DSP runs at PHASE1 = 138.67 MHz while active (CGU_CON2 DSP_CLKSEL = 3) and is gated off (DSP_CLKSEL = 7) between jobs. | el71 | [dsp-boot.md](dsp-boot.md) facts 3, 13; [clocks.md](clocks.md) fact 3 | verified (emulated) |
 | 30 | DSP load idle vs playing was **not measured**: the emulator's traces show no DSP cycle or idle counters (open question 5). | el71 | – | open |
 
+### T3.6: interrupts, PMIC paths, volume, headset
+
+Traces T-EL71-HS, T-EL71-GPIO and FW89 runs F-EL71 ([dsp-boot.md](dsp-boot.md#how-the-traces-were-made)).
+
+| # | Fact | Phones | Source | Confidence |
+|---|---|---|---|---|
+| 31 | **Block request interrupt:** VIC 0x3A (SCU_DSP_SRC1). The stock ISR reads SCU_DSP_SRC1 (0x3000: SRE and SRR) and writes it back with CLRR (0x7000), then acknowledges the VIC; the refill and flag 8 (PC A0985F76) follow from a task about 115 µs later. FW89 clears the request the same way and refills from the interrupt itself. | el71 | trace T-EL71-HS (PCs A09858BA/A09858C2; 3041 SRC1 interrupts during playback, no other DSP line) | verified (emulated) |
+| 32 | **Audio supply at boot:** SUPPLY_MODE (0x0A) = 0x06 (VAUDREGA_MODE, VAUDREGB_MODE), then SUPPLY_ENABLE_1 (0x06) read and written with VAUDREGA_EN (bit 4) set (0x0D → 0x1D). S75: the same at 1.842 s. | el71, s75 | trace T-EL71-HS 2.0877 s; T-S75-WAV2 1.842 s | verified (emulated) |
+| 33 | Boot also writes every amplifier gain 0x40–0x54 as 0x39 (mute; 0x44 = 0x79) and STEREO_MODE (0x5A) = 0x03. | el71, s75 | traces T-EL71-HS, T-S75-WAV2 (boot) | verified (emulated) |
+| 34 | **Headset hot plug during playback:** the stock player sends the stop sequence (facts 11, 13), then the start sequence of fact 1 with a different graph: 43 `000B 6008 0000 0000 0000 0000 2D41 0000 0000 0000 0000 7FFF`, the 0x59 node (as in fact 40) at index 1, `0003 625E FFFF 0005`, `0002 6306 0000`, `0001 0000`, `0002 0107 0000`, `0002 0203 0003`, `000B 400C …` (as in fact 40); after 25 only 43 `0002 4104 0003` (no `0001 803F`). DCONF_LIB, DCONF_2S and DCONF_PCMA are those of the loudspeaker (mono form, 44.1 kHz). | el71 | trace T-EL71-HS 66.567458–66.569316 s | verified (emulated) |
+| 35 | **Headset PMIC writes:** 0x5B = 0x72, 0x5A = 0x03, 0x59 = 0x70, 0x52 = 0x72; then **0x55 SWITCH_MUX_5 = 0x0C, 0x43 STEREO_CONTROL = 0x22**, DSET_VOL, DSET_MIC_MODE, **0x53 AMPLIFIER_GAIN_7_8 = 0x80 \| gain** (0x97 at step 13), start. 0.1–0.3 s later the player also writes 0x40 (AMPLIFIER_GAIN_0) with the headset gain and sends 43 `FFF7 0007 0800 …` updates; their purpose is open (FW89 doesn't send them and plays). | el71 | trace T-EL71-HS 66.568846–66.872095 s | verified (emulated) |
+| 36 | In the emulator's PMIC model the loudspeaker is the MONO output (MONO_CONTROL, SWITCH_MUX_4, GAIN_4_5 path 4) and the headset the STEREO output (STEREO_CONTROL, SWITCH_MUX_5, GAIN_7_8 path 7); a gain code is 1.5 dB (130 dB·10 − 150·code mB), 0x39 mutes. | el71 | emulator `d1094xx.c` (pmb887x-emu, read only); bsp board file `siemens-el71.toml` (loudspeaker PMIC:MONO, HEADSET_STEREO PMIC:STEREO) | from emulator model |
+| 37 | **I2S2 pins at each audio start** (both phones): for GPIO 31, 32, 33, 34, 102, 103 in turn the stock reads the pin, writes it back with ENAQ set, then writes 0x00002410 (output ALT0, peripheral-controlled, pull-up) or, for RX (32), 0x00002001 (input ALT0, pull-up). | el71, s75 | traces T-EL71-GPIO, T-S75-GPIO (EL71 PCs A04D186C/A04D1878/A04D1884) | verified (emulated) |
+| 38 | **Loudspeaker gain per step** (0x50 = 0x80 \| code): step 1 → 0x39 (mute, DSET_VOL flags 0x0000), steps 2–16 → 0x18, 0x16, 0x14, 0x12, 0x10, 0x0E, 0x0C, 0x0A, 0x08, 0x07, 0x06, 0x05, 0x04, 0x03, 0x02 (seen for steps 7–13; the rest of the list is the bsp's `SPEAKER_GAIN_CODES`, consistent with every value seen). Before each change the stock also writes 0x42 = 0x0A and 0x44 = 0x62 (the key click), not part of the volume. Captured levels of the 0.5-amplitude test WAV: step 7 −35.9, 8 −32.9, 9 −29.9, 10 −26.9, 11 −25.4, 12 −23.9, 13 −22.4 dBFS: **3.0 dB per step up to step 10, 1.5 dB above**. DSET_VOL's step word changes nothing in the capture: the level comes from the PMIC code alone. FW89 measured step 8 → 10 as 6.00 dB. | el71 | trace T-EL71-HS (volume keys before the plug) and its WAV; bsp `unit/dsp/audio/board/siemens/el71.c` (table); FW89 run F-EL71 | verified (emulated; the real D1094's step size is unknown) |
+| 39 | **Headset gain per step** (0x53 = 0x80 \| code): step 1 → 0x39, steps 2–16 → 0x31 − 2·step (0x2D … 0x1D at step 10 … 0x11 at step 16): 3.0 dB per step (captured: step 2 −60.1 dBFS … step 16 −18.1 dBFS). | el71 | trace T-EL71-HS (volume keys after the plug) and its WAV | verified (emulated) |
+| 40 | **44.1 kHz mono loudspeaker graph** (DCONF_JTAB records, one per command): `0002 6016 1430`; `000B 6108 8574 8104 7A51 7DFE 7AC7 C96C E7B4 3AD7 1E7D 7FFF`; `000A 6260 01C2 FF38 0025 8CCC 0198 032F 7F8B 0001 0005`; `0002 6317 32B7`; `000B 640A CD78 EB85 3F1C 1BAA 65E1 BF98 E560 2F3F 0658 782A`; `0002 6515 7FFF`; `0015 6659 0000 2000 0000 0000 0000 0000 7FFF 2000 0000 0000 0000 0000 7FFF 2000 0000 0000 0000 0000 7FFF 0000`; `0003 675E FFFF 0005`; `0002 6806 0000`; `0001 0000`; `0002 0107 0000`; `0002 0203 0003`; `000B 400C B087 BA16 4F79 320E 4F79 AFE0 AEDC 5C05 4DFC 6FEF`. Word 0 counts the words after it, so the 0x59 record ends with a 0x0000 the decoded listings of earlier traces dropped. FW89 sends this graph at 32, 44.1 and 48 kHz (only 44.1 kHz was traced; other rates untested). | el71 | trace T-EL71-HS 31.546005–31.546214 s (pipe 1 words read from the shared-RAM writes) | verified (emulated) |
+| 41 | **Block requests at start:** after the first block (written before the start command), the DSP asks for the next ones 0.3, 1.1 and 5.8 ms apart, then every 14.5 ms (44.1 kHz mono, 640 words): it holds about four blocks. So a stop right after the last block cuts about four blocks (≈ 60 ms) of sound; FW89 answers six more requests with silence before the stop sequence and the capture then holds the whole tone (3.000 s requested, 2.998–2.999 s measured, no dropout). The capture ends with a DC step and ramp of up to −29 dBFS over about 13 ms after the stop. | el71, s75 | trace T-EL71-HS 31.5468 s (flag 8 times); FW89 runs F-EL71, F-S75 and their WAVs | verified (emulated) |
+
 ## Sequence (FW89 PCM playback, from the stock order)
 
 1. Boot the stream ([dsp-boot.md](dsp-boot.md)).
@@ -90,7 +108,11 @@ pipe ([dsp-boot.md](dsp-boot.md) fact 10). Parameter words are hex, in order.
 7. PMIC: 0x5B, 0x5A, 0x59 (rate code), 0x52, 0x4F, 0x42, 0x50 (fact 12).
 8. Fill D:D6DB with the first block, 45 `len D6DB len 0400`.
 9. On each VIC 0x3A request: write `len` words at D:D6DB, set flag 8.
-10. Stop: fact 11 sequence and fact 13 PMIC writes.
+10. Stop: answer a few more requests with silence (fact 41), then the fact 11 sequence and the
+    fact 13 PMIC writes.
+
+FW89's implementation is `platform/dsp/pcm.c` and `personality.c`, `platform/pmic/route.c` and
+`hal/src/pmic/pmic_audio.c`; the headset variant uses facts 34–35 and 39.
 
 ## Open questions
 
@@ -102,9 +124,14 @@ pipe ([dsp-boot.md](dsp-boot.md) fact 10). Parameter words are hex, in order.
    gave no clearly attributable start in the traces.
 2. **Stereo channel order.** Prepared but not done: play the 32 kHz stereo test file (440 Hz left,
    880 Hz right) untraced and check the WAV channels.
-3. **Volume curve:** PMIC gain and DSP gain per step beyond step 10.
+3. **Volume curve:** settled for the emulator (facts 38–39); the real D1094's gain step per code
+   is unknown, so hardware levels may differ.
 4. **JTAB coefficient format and EQ band count:** needs the mask ROM's block handlers (dispatch
    table D:519D) read for types 0x51/0x0B/0x0C, and the player's EQ presets traced.
 5. **DSP load:** needs a DSP-side idle counter or instruction count from the emulator.
-6. **Headset routing:** not traced. Next step: `--accessory headset-stereo` (if the EL71 board
-   supports it) and compare the PMIC writes with fact 12.
+6. **Headset routing:** traced (facts 34–35, 39). Open: the purpose of the later 0x40 write and
+   the 43 `FFF7 …` updates, and whether the stereo graph of a stereo file differs.
+7. **Graphs at 32 and 48 kHz:** FW89 sends the 44.1 kHz graph (fact 40) at every rate; the
+   stock coefficient blocks may differ per rate. Tone and level at 32/48 kHz weren't checked.
+8. **DC ramp after the stop** (fact 41): emulator artefact or the DAC's real behaviour; not
+   decided.

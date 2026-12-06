@@ -153,6 +153,12 @@ tier_emu() {
 		grep -E '^(preload|persist|overhead|rww|powercut:|verify|FAIL|PASS)' \
 			"build/check-emu-$board-nor-data.log"
 		# --- end of T3.1 /data
+		# --- T3.6 DSP: tone, volume step and headset route (EL71), corrupted stream refused
+		python3 test/emu/dsp_test.py --board "$board" --name "$tree-dsp-$board" \
+			>"build/check-emu-$board-dsp.log" 2>&1 || status=1
+		grep -E '^(dsp: booted|tone tone|volume|speaker|headset|corrupted: dsp|FAIL|PASS)' \
+			"build/check-emu-$board-dsp.log"
+		# --- end of T3.6 DSP
 	done
 	[ "$ran" -eq 1 ] || return "$SKIP"
 	return "$status"

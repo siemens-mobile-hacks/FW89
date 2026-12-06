@@ -428,3 +428,21 @@ from `doc/ui/tokens.json` so that a rework stays cheap.
   program 0xE9); the S75's second chip sits at 0xA2000000 and declares no read-while-write
   partitions; FW89 never runs code from it. The crash log shares a partition with the firmware
   code, so the crash writer runs from RAM with interrupts off.
+
+## D29. DSP manager and PCM output (T3.6)
+
+*Coordinator, 2026-12-06, from T3.6's report and `doc/hw/dsp-*.md`:*
+- **Boot:** `fw89_main` boots the DSP at start in every build, from the stock region: records
+  walked, SHA-256 against the board's accepted list (emitted by boardgen as
+  `fw89_board_dsp_stream_sha256[]`), mask ID checked. A refused stream is logged and nothing else
+  is affected; audio is then unavailable.
+- **Power:** power-down tries PW_DOWN and falls back to gating the DSP clock (the booted stream
+  refuses PW_DOWN; the stock firmware gates the clock too); wake is clock-on, or reset + FAST +
+  BRANCH after a PW_DOWN.
+- **PCM:** 32, 44.1 or 48 kHz through a 4-block ring that starts when full, with 6 silence blocks
+  before the stop sequence. **Mono only for now:** stereo needs the stock stereo graph, which
+  hasn't been traced. Stereo is required for v1 music playback and is part of T5.2.
+- **Volume:** 16 steps, 1 = mute, from the stock gain tables (EL71 speaker: 3 dB per step up to
+  step 10, 1.5 dB above; headset 3 dB).
+- **Headset test without a console:** debug builds play `tone 440 3` on the headset when the
+  play/pause role is held, until test configs exist.

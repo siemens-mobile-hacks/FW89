@@ -61,6 +61,9 @@ def _kp_lines(lines):
     return size, values
 
 
+DSP_HASHES = 'fw89_board_dsp_stream_sha256'
+
+
 def board_h(board, root):
     sources = _sources(board, root)
     up = board.name.upper()
@@ -110,8 +113,12 @@ def board_h(board, root):
         _defines([
             ('FW89_BOARD_DSP_ROM', f'0x{board.dsp["mask"]:04X}'),
             ('FW89_BOARD_DSP_PERSONALITY', f'"{board.dsp["personality"]}"'),
+            ('FW89_BOARD_DSP_STREAM_HASHES', str(len(board.dsp['sha256'])),
+             'accepted SHA-256 values of the stock stream'),
         ]),
         '',
+        *([f'extern const uint8_t {DSP_HASHES}[FW89_BOARD_DSP_STREAM_HASHES][32];', '']
+          if board.dsp['sha256'] else []),
         '/* GPIOs: CPU pin numbers by the bsp board\'s names */',
         _defines([(f'FW89_GPIO_{n}', str(pin)) for n, pin in board.gpios.items()]),
         '',
@@ -238,6 +245,13 @@ def board_c(board, root):
     lines += [f'\t{{"{r.name}", 0x{r.id:02X}, {int(r.kind == "kept")}, 0x{r.start:08X}u, '
               f'0x{r.size:08X}u}},' for r in board.regions]
     lines += ['};', '']
+    if board.dsp['sha256']:
+        lines.append(f'const uint8_t {DSP_HASHES}[FW89_BOARD_DSP_STREAM_HASHES][32] = {{')
+        for digest in board.dsp['sha256']:
+            hexes = [f'0x{b:02x}' for b in bytes.fromhex(digest)]
+            lines += ['\t{', *[f'\t\t{", ".join(hexes[i:i + 8])},' for i in range(0, 32, 8)],
+                      '\t},']
+        lines += ['};', '']
     return '\n'.join(lines)
 
 

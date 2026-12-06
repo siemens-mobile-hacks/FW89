@@ -14,6 +14,9 @@ static const struct {
         {"key-log", key_log},
         {"fs", fs_cmd},
         {"rww", rww_cmd},
+        {"tone", tone},
+        {"dsp-info", dsp_info_cmd},
+        {"dsp-power", dsp_power},
 };
 
 static int split(char *line, char *argv[]) {
