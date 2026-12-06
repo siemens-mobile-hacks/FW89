@@ -13,3 +13,6 @@ node_modules/
 
 # The lint self-tests need deliberately bad file names.
 !/test/lint/**
+
+# Python bytecode from running the host tools.
+__pycache__/

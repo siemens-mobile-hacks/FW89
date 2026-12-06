@@ -1,0 +1,596 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+# Based on SE89's tools/emu.py by its owner, relicensed under MIT for FW89 (doc/decisions.md D15).
+"""Headless pmb887x-emu driver for FW89.
+
+  emu.py start NAME --device D --flash FILE [--serial] [--wav] [--sdcard DIR|IMG]
+                [--accessory A] [--startup S] [--gdb] [--trace CH] [--trace-io CH]
+                [--trace-log CH] [--trace-time] [-- QEMU ARGS]
+  emu.py stop NAME
+  emu.py key NAME KEY[:hold_ms] ...
+  emu.py shot NAME OUT.png [--compare GOLDEN.png [--mask MASK.png] [--tolerance N] [--diff D.png]]
+  emu.py compare ACTUAL.png GOLDEN.png [--mask MASK.png] [--tolerance N] [--diff D.png]
+  emu.py serial NAME [--send TEXT] [--expect REGEX] [--timeout S]
+  emu.py wait NAME (--seconds S | --serial REGEX [--timeout S])
+  emu.py script NAME FILE OUTDIR
+  emu.py capture NAME --device D --flash FILE [start options] --script FILE --out DIR [-- QEMU ARGS]
+  emu.py mon NAME MONITOR COMMAND...
+  emu.py esn BASE --device D [--out FLASH.esn]
+
+Run state lives in build/run/NAME/. The given flash and card image are copied there first, so
+they are never modified. See doc/development.md, "Emulator driver".
+"""
+import argparse
+import hashlib
+import os
+import re
+import shutil
+import signal
+import socket
+import struct
+import subprocess
+import sys
+import threading
+import time
+import tomllib
+import zlib
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+RUN = ROOT / 'build' / 'run'
+ESN_CACHE = ROOT / 'build' / 'cache' / 'esn'
+EMU = os.environ.get('PMB887X_EMU', '/workspace/pmb887x-emu/build-fresh/pmb887x-emu')
+AUDIO_RATE = 48000
+START_TIMEOUT = 300
+NAME_RE = re.compile(r'^[A-Za-z0-9._-]+$')
+
+
+class EmuError(Exception):
+    pass
+
+
+def rundir(name):
+    if not NAME_RE.match(name):
+        raise EmuError(f'bad instance name {name!r}')
+    return RUN / name
+
+
+def pid_alive(pid):
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def read_pid(path):
+    try:
+        return int(path.read_text())
+    except (FileNotFoundError, ValueError):
+        return None
+
+
+def last_error(name):
+    try:
+        lines = (rundir(name) / 'emu.log').read_text(errors='replace').splitlines()
+    except FileNotFoundError:
+        return ''
+    errors = [line for line in lines if 'error' in line.lower() or 'qemu-system' in line]
+    return (errors or lines or [''])[-1]
+
+
+def monitor(name, line, timeout=10.0):
+    s = socket.socket(socket.AF_UNIX)
+    s.settimeout(timeout)
+    try:
+        s.connect(str(rundir(name) / 'mon.sock'))
+    except (FileNotFoundError, ConnectionRefusedError):
+        raise EmuError(f'{name} is not running: {last_error(name)}') from None
+    buf = b''
+    while not buf.endswith(b'(qemu) '):
+        chunk = s.recv(65536)
+        if not chunk:
+            break
+        buf += chunk
+    s.sendall((line + '\n').encode())
+    buf = b''
+    while not buf.endswith(b'(qemu) '):
+        chunk = s.recv(65536)
+        if not chunk:
+            break
+        buf += chunk
+    s.close()
+    return buf.decode(errors='replace')
+
+
+def sha256_file(path):
+    h = hashlib.sha256()
+    with open(path, 'rb') as f:
+        for block in iter(lambda: f.read(1 << 20), b''):
+            h.update(block)
+    return h.hexdigest()
+
+
+def esn_cache_path(base):
+    """Cached .esn sidecar for a base fullflash (keyed by its SHA-256)."""
+    return ESN_CACHE / (sha256_file(base) + '.esn')
+
+
+def find_sidecar(flash):
+    """FLASH.esn if it exists, else the cache entry for FLASH, else None."""
+    sidecar = Path(str(flash) + '.esn')
+    if sidecar.exists():
+        return sidecar
+    cached = esn_cache_path(flash)
+    return cached if cached.exists() else None
+
+
+def ensure_esn(base, device):
+    """Returns the cached sidecar of a stock fullflash, letting the emulator search for the ESN
+    first if needed. Tools that build a flash from BASE copy it to <flash>.esn."""
+    cached = esn_cache_path(base)
+    if not cached.exists():
+        name = 'esn-' + cached.stem[:12]
+        start(name, device, base)
+        stop(name, quiet=True)
+        shutil.rmtree(rundir(name), ignore_errors=True)
+        if not cached.exists():
+            raise EmuError(f'the emulator found no ESN for {base}')
+    return cached
+
+
+# --- serial bridge -------------------------------------------------------------------------------
+# QEMU connects to serial.sock as a client. The bridge logs everything it receives to serial.log
+# and forwards whatever clients of serial-in.sock send to the phone.
+
+def bridge(name):
+    d = rundir(name)
+    qemu_path, in_path = d / 'serial.sock', d / 'serial-in.sock'
+    for p in (qemu_path, in_path):
+        p.unlink(missing_ok=True)
+    srv = socket.socket(socket.AF_UNIX)
+    srv.bind(str(qemu_path))
+    srv.listen(1)
+    inp = socket.socket(socket.AF_UNIX)
+    inp.bind(str(in_path))
+    inp.listen(4)
+    conn, _ = srv.accept()
+    lock = threading.Lock()
+
+    def forward_input():
+        while True:
+            c, _ = inp.accept()
+            with c:
+                data = b''
+                while chunk := c.recv(65536):
+                    data += chunk
+                with lock:
+                    conn.sendall(data)
+
+    threading.Thread(target=forward_input, daemon=True).start()
+    with open(d / 'serial.log', 'ab', buffering=0) as log:
+        while chunk := conn.recv(65536):
+            log.write(chunk)
+
+
+def start_bridge(name):
+    d = rundir(name)
+    (d / 'serial.log').write_bytes(b'')
+    p = subprocess.Popen([sys.executable, str(Path(__file__).resolve()), '_bridge', name],
+        stdout=open(d / 'bridge.log', 'w'), stderr=subprocess.STDOUT,
+        stdin=subprocess.DEVNULL, start_new_session=True)
+    (d / 'bridge.pid').write_text(str(p.pid))
+    for _ in range(100):
+        if (d / 'serial-in.sock').exists():
+            return
+        if p.poll() is not None:
+            break
+        time.sleep(0.05)
+    raise EmuError(f'serial bridge did not start: see {d}/bridge.log')
+
+
+def serial_send(name, data):
+    s = socket.socket(socket.AF_UNIX)
+    s.connect(str(rundir(name) / 'serial-in.sock'))
+    s.sendall(data)
+    s.close()
+
+
+def serial_expect(name, regex, timeout, offset=0):
+    """Waits until REGEX matches serial.log from OFFSET on; returns the end offset of the match."""
+    log = rundir(name) / 'serial.log'
+    if not log.exists():
+        raise EmuError(f'{name} was not started with --serial')
+    pattern = re.compile(regex.encode())
+    deadline = time.monotonic() + timeout
+    while True:
+        m = pattern.search(log.read_bytes(), offset)
+        if m:
+            print(f'serial: {m.group(0).decode(errors="replace")!r}')
+            return m.end()
+        if time.monotonic() > deadline:
+            raise EmuError(f'serial: no match for {regex!r} within {timeout} s (log: {log})')
+        time.sleep(0.2)
+
+
+# --- start / stop --------------------------------------------------------------------------------
+
+def start(name, device, flash, serial=False, wav=False, sdcard=None, accessory=None,
+        startup=None, gdb=False, trace=None, trace_io=None, trace_log=None, trace_time=False,
+        qemu=()):
+    d = rundir(name)
+    stop(name, quiet=True)
+    shutil.rmtree(d, ignore_errors=True)
+    d.mkdir(parents=True)
+    flash = Path(flash).resolve()
+    copy = d / 'flash.bin'
+    shutil.copyfile(flash, copy)
+
+    args = [EMU, '--device', device, '--fullflash', str(copy), '--headless',
+            '--qemu-monitor', f'unix:{d / "mon.sock"},server=on,wait=off']
+
+    # The emulator ignores a sidecar when it can't identify the flash from the model records at
+    # 0x8FC70, which lie in the firmware slot (doc/research/emulator-audit.md), so ESN and IMEI are
+    # passed explicitly.
+    sidecar = find_sidecar(flash)
+    if sidecar:
+        shutil.copyfile(sidecar, str(copy) + '.esn')
+        ident = tomllib.loads(sidecar.read_text())
+        args += ['--siemens-esn', ident['ESN'], '--siemens-imei', ident['IMEI']]
+        esn_note = f'{ident["ESN"]} from {sidecar}'
+    else:
+        esn_note = 'none: the emulator searches for it'
+    if accessory:
+        args += ['--accessory', accessory]
+    if startup:
+        args += ['--startup', startup]
+    if gdb:
+        args.append('--gdb')
+    for opt, val in (('--trace', trace), ('--trace-io', trace_io), ('--trace-log', trace_log)):
+        if val:
+            args += [opt, val]
+    if trace_time:
+        args.append('--trace-time')
+    if sdcard:
+        sd = Path(sdcard).resolve()
+        if not sd.exists():
+            raise EmuError(f'no such card: {sd}')
+        if sd.is_file():
+            shutil.copyfile(sd, d / 'sdcard.img')
+            sd = d / 'sdcard.img'
+        args += ['--sdcard', str(sd)]
+    if serial:
+        start_bridge(name)
+        args += ['--serial', f'unix:{d / "serial.sock"}']
+    extra = []
+    if wav:
+        extra += ['-audio', f'driver=wav,path={d / "audio.wav"},out.frequency={AUDIO_RATE}']
+    if trace or trace_io or trace_log:
+        extra += ['-D', str(d / 'trace.log')]
+    extra += list(qemu)
+    if extra:
+        args += ['--', *extra]
+
+    (d / 'cmdline').write_text(' '.join(map(str, args)) + '\n')
+    t0 = time.monotonic()
+    p = subprocess.Popen(args, stdout=open(d / 'emu.log', 'w'), stderr=subprocess.STDOUT,
+        stdin=subprocess.DEVNULL, start_new_session=True)
+    (d / 'pid').write_text(str(p.pid))
+    while True:
+        if p.poll() is not None:
+            stop(name, quiet=True)
+            raise EmuError(f'emulator exited: {last_error(name)} (see {d}/emu.log)')
+        if time.monotonic() - t0 > START_TIMEOUT:
+            stop(name, quiet=True)
+            raise EmuError(f'emulator did not start within {START_TIMEOUT} s: see {d}/emu.log')
+        if (d / 'mon.sock').exists():
+            try:
+                if 'VM status' in monitor(name, 'info status', timeout=2):
+                    break
+            except (EmuError, OSError):
+                pass
+        time.sleep(0.1)
+    (d / 'started').write_text(f'{time.time():.3f}\n')
+
+    written = Path(str(copy) + '.esn')
+    if not sidecar and written.exists():
+        cached = esn_cache_path(flash)
+        ESN_CACHE.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(written, cached)
+        esn_note = f'searched, cached as {cached.relative_to(ROOT)}'
+    elif not sidecar:
+        esn_note = 'unknown: the emulator could not identify the flash and uses its default'
+    print(f'started {name} pid {p.pid} in {time.monotonic() - t0:.1f} s; ESN: {esn_note}')
+
+
+def kill_group(pgid, marker):
+    """SIGKILLs the processes of group PGID whose command line mentions MARKER, so that a PID
+    reused by an unrelated process is left alone."""
+    for proc in Path('/proc').iterdir():
+        if not proc.name.isdigit():
+            continue
+        try:
+            stat = (proc / 'stat').read_text()
+            cmdline = (proc / 'cmdline').read_bytes()
+        except OSError:
+            continue
+        if int(stat.rsplit(')', 1)[1].split()[2]) == pgid and marker.encode() in cmdline:
+            try:
+                os.kill(int(proc.name), signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+
+
+def stop(name, quiet=False):
+    d = rundir(name)
+    pid = read_pid(d / 'pid')
+    if pid is not None:
+        if pid_alive(pid):
+            try:
+                monitor(name, 'quit', timeout=3)
+            except (EmuError, OSError):
+                pass
+            for _ in range(50):
+                if not pid_alive(pid):
+                    break
+                time.sleep(0.1)
+        kill_group(pid, str(d))
+        try:
+            os.waitpid(pid, os.WNOHANG)
+        except ChildProcessError:
+            pass
+        (d / 'pid').unlink()
+        if not quiet:
+            print(f'stopped {name}')
+    bpid = read_pid(d / 'bridge.pid')
+    if bpid is not None:
+        kill_group(bpid, f'_bridge\0{name}')
+        (d / 'bridge.pid').unlink()
+
+
+# --- keys and screenshots ------------------------------------------------------------------------
+
+def key(name, spec):
+    k, _, hold = spec.partition(':')
+    hold = int(hold or 120)
+    monitor(name, f'sendkey {k} {hold}')
+    time.sleep(hold / 1000 + 0.5)
+
+
+def ppm_to_png(src, dst):
+    data = Path(src).read_bytes()
+    _magic, w, h, _maxval, _rest = data.split(maxsplit=4)
+    w, h = int(w), int(h)
+    pix = data[len(data) - w * h * 3:]
+    raw = b''.join(b'\0' + pix[y * w * 3:(y + 1) * w * 3] for y in range(h))
+
+    def chunk(t, d):
+        return struct.pack('>I', len(d)) + t + d + struct.pack('>I', zlib.crc32(t + d))
+
+    png = (b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', w, h, 8, 2, 0, 0, 0))
+        + chunk(b'IDAT', zlib.compress(raw, 9)) + chunk(b'IEND', b''))
+    Path(dst).write_bytes(png)
+
+
+def shot(name, out):
+    out = Path(out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    ppm = rundir(name) / 'shot.ppm'
+    ppm.unlink(missing_ok=True)
+    monitor(name, f'screendump {ppm}')
+    size = -1
+    for _ in range(100):
+        if ppm.exists() and ppm.stat().st_size > 0 and ppm.stat().st_size == size:
+            break
+        size = ppm.stat().st_size if ppm.exists() else -1
+        time.sleep(0.05)
+    ppm_to_png(ppm, out)
+
+
+def compare(actual, golden, mask=None, tolerance=0, diff=None):
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import screen
+    result = screen.compare_files(actual, golden, mask, tolerance)
+    if diff is None:
+        diff = Path(actual).with_suffix('.diff.png')
+    if result.ok:
+        print(f'compare: {actual} matches {golden}')
+        return True
+    if result.diff is not None:
+        screen.save_png(result.diff, diff)
+        print(f'compare: {result.message}; diff image {diff}')
+    else:
+        print(f'compare: {result.message}')
+    return False
+
+
+# --- scripts -------------------------------------------------------------------------------------
+
+def script(name, path, outdir):
+    """Lines: 'sleep S', 'key K[:ms] ...', 'shot NAME', 'expect REGEX [TIMEOUT]', '# comment'.
+
+    Each expect searches the serial log after the previous expect's match."""
+    offset = 0
+    for n, raw in enumerate(Path(path).read_text().splitlines(), 1):
+        line = raw.strip()
+        if not line or line.startswith('#'):
+            continue
+        op, _, rest = line.partition(' ')
+        rest = rest.strip()
+        if op == 'sleep':
+            time.sleep(float(rest))
+        elif op == 'key':
+            for k in rest.split():
+                key(name, k)
+        elif op == 'shot':
+            out = Path(outdir) / (rest + '.png')
+            shot(name, out)
+            print(f'shot {out}')
+        elif op == 'expect':
+            m = re.match(r'^(.*?)(?:\s+(\d+(?:\.\d+)?))?$', rest)
+            offset = serial_expect(name, m.group(1), float(m.group(2) or 30), offset)
+        else:
+            raise EmuError(f'{path}:{n}: bad line {raw!r}')
+
+
+# --- command line --------------------------------------------------------------------------------
+
+def add_start_options(p):
+    p.add_argument('--device', required=True, help='siemens-el71 or siemens-s75')
+    p.add_argument('--flash', required=True, help='fullflash; copied, never modified')
+    p.add_argument('--serial', action='store_true', help='USART0 to build/run/NAME/serial.log')
+    p.add_argument('--wav', action='store_true', help='record audio to build/run/NAME/audio.wav')
+    p.add_argument('--sdcard', metavar='DIR|IMG', help='memory card (an image is copied first)')
+    p.add_argument('--accessory')
+    p.add_argument('--startup', help='ONLINE (default), OFFLINE or PTEST')
+    p.add_argument('--gdb', action='store_true', help='gdb server on :1234, CPU halted')
+    p.add_argument('--trace', metavar='CH')
+    p.add_argument('--trace-io', metavar='CH')
+    p.add_argument('--trace-log', metavar='CH')
+    p.add_argument('--trace-time', action='store_true')
+
+
+def start_kwargs(a, qemu):
+    return dict(serial=a.serial, wav=a.wav, sdcard=a.sdcard, accessory=a.accessory,
+        startup=a.startup, gdb=a.gdb, trace=a.trace, trace_io=a.trace_io,
+        trace_log=a.trace_log, trace_time=a.trace_time, qemu=qemu)
+
+
+def decode_text(text):
+    return text.encode('latin-1', 'backslashreplace').decode('unicode_escape').encode('latin-1')
+
+
+def parser():
+    ap = argparse.ArgumentParser(description=__doc__,
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest='cmd', required=True)
+
+    p = sub.add_parser('start', help='boot a copy of a flash in the background')
+    p.add_argument('name')
+    add_start_options(p)
+
+    p = sub.add_parser('stop', help='stop an instance (its run directory is kept)')
+    p.add_argument('name')
+
+    p = sub.add_parser('key', help='press keys (QEMU key names, KEY:hold_ms)')
+    p.add_argument('name')
+    p.add_argument('keys', nargs='+')
+
+    for cmd in ('shot', 'compare'):
+        p = sub.add_parser(cmd, help='screenshot to PNG' if cmd == 'shot' else 'compare two PNGs')
+        if cmd == 'shot':
+            p.add_argument('name')
+            p.add_argument('out')
+            p.add_argument('--compare', metavar='GOLDEN')
+        else:
+            p.add_argument('out', metavar='actual')
+            p.add_argument('compare', metavar='golden')
+        p.add_argument('--mask', help='PNG: non-black pixels are not compared')
+        p.add_argument('--tolerance', type=int, default=0, help='allowed per-channel difference')
+        p.add_argument('--diff', help='diff image (default OUT.diff.png)')
+
+    p = sub.add_parser('serial', help='send to or expect on the serial console')
+    p.add_argument('name')
+    p.add_argument('--send', metavar='TEXT', help='text with \\r, \\n, \\xNN escapes')
+    p.add_argument('--expect', metavar='REGEX', help='with --send: only output after the send')
+    p.add_argument('--timeout', type=float, default=30)
+
+    p = sub.add_parser('wait', help='wait for time or serial output')
+    p.add_argument('name')
+    g = p.add_mutually_exclusive_group(required=True)
+    g.add_argument('--seconds', type=float)
+    g.add_argument('--serial', metavar='REGEX')
+    p.add_argument('--timeout', type=float, default=30)
+
+    p = sub.add_parser('script', help='run a key script')
+    p.add_argument('name')
+    p.add_argument('file')
+    p.add_argument('outdir')
+
+    p = sub.add_parser('capture', help='start, run a script, stop')
+    p.add_argument('name')
+    add_start_options(p)
+    p.add_argument('--script', required=True)
+    p.add_argument('--out', required=True)
+
+    p = sub.add_parser('mon', help='QEMU monitor command')
+    p.add_argument('name')
+    p.add_argument('command', nargs=argparse.REMAINDER)
+
+    p = sub.add_parser('esn', help='cache the ESN sidecar of a stock fullflash')
+    p.add_argument('base')
+    p.add_argument('--device', required=True)
+    p.add_argument('--out', help='also copy the sidecar here (e.g. FLASH.esn)')
+
+    p = sub.add_parser('_bridge')
+    p.add_argument('name')
+    return ap
+
+
+def main(argv=None):
+    argv = list(sys.argv[1:] if argv is None else argv)
+    qemu = []
+    if '--' in argv and argv[0] in ('start', 'capture'):
+        i = argv.index('--')
+        argv, qemu = argv[:i], argv[i + 1:]
+    a = parser().parse_args(argv)
+    try:
+        if a.cmd == 'start':
+            start(a.name, a.device, a.flash, **start_kwargs(a, qemu))
+        elif a.cmd == 'stop':
+            stop(a.name)
+        elif a.cmd == 'key':
+            for k in a.keys:
+                key(a.name, k)
+        elif a.cmd == 'shot':
+            shot(a.name, a.out)
+            print(f'shot {a.out}')
+            if a.compare and not compare(a.out, a.compare, a.mask, a.tolerance, a.diff):
+                return 1
+        elif a.cmd == 'compare':
+            if not compare(a.out, a.compare, a.mask, a.tolerance, a.diff):
+                return 1
+        elif a.cmd == 'serial':
+            if not a.send and not a.expect:
+                raise EmuError('serial: give --send, --expect or both')
+            offset = 0
+            if a.send:
+                log = rundir(a.name) / 'serial.log'
+                offset = log.stat().st_size if log.exists() else 0
+                serial_send(a.name, decode_text(a.send))
+            if a.expect:
+                serial_expect(a.name, a.expect, a.timeout, offset)
+        elif a.cmd == 'wait':
+            if a.seconds is not None:
+                time.sleep(a.seconds)
+            else:
+                serial_expect(a.name, a.serial, a.timeout)
+        elif a.cmd == 'script':
+            script(a.name, a.file, a.outdir)
+        elif a.cmd == 'capture':
+            start(a.name, a.device, a.flash, **start_kwargs(a, qemu))
+            try:
+                script(a.name, a.script, a.out)
+            finally:
+                stop(a.name)
+        elif a.cmd == 'mon':
+            out = monitor(a.name, ' '.join(a.command))
+            print('\n'.join(line for line in out.replace('\r', '').split('\n')
+                if line and '\x1b' not in line and not line.startswith('(qemu)')))
+        elif a.cmd == 'esn':
+            cached = ensure_esn(Path(a.base).resolve(), a.device)
+            if a.out:
+                shutil.copyfile(cached, a.out)
+            print(cached)
+        elif a.cmd == '_bridge':
+            bridge(a.name)
+    except (EmuError, OSError) as e:
+        print(f'emu.py: {e}', file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

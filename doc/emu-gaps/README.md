@@ -30,13 +30,18 @@ and screenshots under this folder (`<file>.assets/`).
 What is blocked, and what was left undone because of it.
 ```
 
-## Known before work started
+## Open gaps
 
-These are known from research (see [../research/emulator.md](../research/emulator.md)). T0.2
-confirms them and writes them up properly.
+The emulator audit ([../research/emulator-audit.md](../research/emulator-audit.md), T0.2)
+confirmed the two gaps known from research and found three more.
 
-- **PMIC model (`hw/pmic/d1094xx`):** no watchdog, power-off, charger, light or interrupt
-  behaviour.
-- **S68 board** (a later target) inherits an SD slot it doesn't have.
-- **Older automation scripts** use `PMB887X_KEYSEQ`, which the current emulator no longer
-  supports. This is not a gap: the scripts are outdated.
+| File | Phones | Gap |
+|---|---|---|
+| [2026-12-06-sleep-stall-without-data-cable.md](2026-12-06-sleep-stall-without-data-cable.md) | el71, s75 | Without the data cable the stock firmware hangs in its sleep routine (SCCU clock status never changes) |
+| [2026-12-06-pmic-d1094xx.md](2026-12-06-pmic-d1094xx.md) | el71, s75 | PMIC: no watchdog, power-off, charger, light or interrupt behaviour; no start without END |
+| [2026-12-06-battery-adc-fixed.md](2026-12-06-battery-adc-fixed.md) | el71, s75 | Battery and other analog inputs can't change while the phone runs |
+| [2026-12-06-el71-slider-fixed.md](2026-12-06-el71-slider-fixed.md) | el71 | The slider can't be opened or closed |
+| [2026-12-06-s68-sd-slot.md](2026-12-06-s68-sd-slot.md) | s68 (later) | The S68 board inherits a card slot the phone doesn't have |
+
+Not a gap: older automation scripts use `PMB887X_KEYSEQ`, which the current emulator no longer
+supports; the scripts are outdated.

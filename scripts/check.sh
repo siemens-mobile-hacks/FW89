@@ -38,8 +38,16 @@ tier_build() {
 }
 
 tier_host() {
-	echo "skipped (not implemented yet)"
-	return "$SKIP"
+	if ! .venv/bin/python -c "import numpy, PIL" 2>/dev/null; then
+		echo ".venv missing or incomplete; run scripts/setup-toolchain.sh"
+		return 1
+	fi
+	if ! command -v cmake >/dev/null || ! command -v ctest >/dev/null; then
+		echo "cmake/ctest not found; run scripts/setup-toolchain.sh"
+		return 1
+	fi
+	cmake -S test/host -B build/host >/dev/null || return 1
+	ctest --test-dir build/host --output-on-failure
 }
 
 tier_emu() {
