@@ -23,6 +23,17 @@ readonly APT_PACKAGES=(
 	"perl:command perl"
 	"nodejs:command node"
 	"node-corepack:command corepack"
+	# Codec host tests (T5.1): C++ for the PacketVideo decoders, the ARM runs under qemu-arm,
+	# and host-only encoders and reference decoders for the fixtures (never linked or shipped).
+	"g++:command g++"
+	"qemu-user:command qemu-arm"
+	"ffmpeg:command ffmpeg"
+	"lame:command lame"
+	"flac:command flac"
+	"vorbis-tools:command oggenc"
+	"libopencore-amrnb-dev:file /usr/include/opencore-amrnb/interf_enc.h"
+	"libopencore-amrwb-dev:file /usr/include/opencore-amrwb/dec_if.h"
+	"libvo-amrwbenc-dev:file /usr/include/vo-amrwbenc/enc_if.h"
 )
 readonly NODE_MIN_MAJOR=20
 # pnpm 12 does not run under Ubuntu's corepack 0.24; this is used only when pnpm doesn't start.

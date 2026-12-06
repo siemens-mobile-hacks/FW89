@@ -246,5 +246,18 @@ exactly these names.
     without WFI.
   - `hal_usart0_flush` returns at the FIFO level, not when the last bit is out: wait two
     character times before reprogramming USART0.
+- **T5.1** (`doc/audiod-decoders.md`; D24):
+  - The decoder registry API is `services/audiod/decoder/include/audiod/decoder.h`: backends
+    with a rank (`DEC_RANK_DSP` 200 over `DEC_RANK_ARM` 100); a backend returning
+    `DEC_ERR_FORMAT`/`UNSUPPORTED`/`CORRUPT` hands the stream to the next one. Output is
+    interleaved s16 PCM at the stream's own rate, mono or stereo.
+  - Codecs in `third_party/codecs/` build as ARM `-O2 -fwrapv`; pvmp3 and PV aacdec are C++
+    without exceptions, RTTI or runtime, and the image links as C. FW89's own code stays C17.
+  - Debug images link the decoders through `-Wl,--undefined=dec_register_arm` (top-level
+    `CMakeLists.txt`) until audiod calls them; T5.2 removes that.
+  - audiod's decoding thread needs a 16 KB stack.
+- **Process lookups:** never use `pkill -f` or `pgrep -f` with a pattern that also appears in
+  your own shell's command line: it matches that shell (and kills it, or a waiter never ends).
+  Use saved PIDs or `pgrep -x <name>`.
 - **Merges:** `git merge` writes its default message without the trailer; use `-m` with the
   trailer lines, or amend the merge commit. The lint refuses unresolved conflict markers.

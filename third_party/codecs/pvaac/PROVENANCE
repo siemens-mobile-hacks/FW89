@@ -1,0 +1,40 @@
+PacketVideo AAC decoder (PV aacdec: AAC-LC, LTP, HE-AAC v1 (SBR) and v2 (PS))
+
+Upstream:  https://android.googlesource.com/platform/frameworks/base
+Path:      media/libstagefright/codecs/aacdec
+Revision:  tag android-2.3.7_r1 (Gingerbread), commit 3f2821425f1ab6eddb76a8725e3f2c3edb5d8b07.
+           Later Android versions replaced this decoder with FDK-AAC, which FW89 does not use.
+License:   Apache-2.0 (every source file carries the Apache-2.0 header; the directory has no
+           license file of its own, so LICENSE is the Apache-2.0 text from the pvmp3 NOTICE)
+
+Imported:  every *.cpp and *.h into src/.
+Left out:  AACDecoder.cpp (stagefright glue), Android.mk.
+
+Build:     as C++ with -Wno-narrowing (written for C++98), with upstream's defines AAC_PLUS,
+           HQ_SBR and, where pointers are 4 bytes (the phone, not the 64-bit host tests),
+           PARAMETRICSTEREO: the PS decoder lays out pointer tables in a buffer sized for 4-byte
+           pointers. No PV_ARM_GCC_V5: upstream's Android.mk never set it and its inline-assembly
+           header no longer compiles; the portable helpers are used on ARM too.
+
+Local changes (each marked "FW89:" in the source):
+  src/window_tables_fxp.cpp, src/window_block_fxp.h: the four window tables get two zero
+    guard entries at either end; the pipelined loops in trans4m_freq_2_time_fxp.cpp load one
+    coefficient before and after a table (reads past a global, found by ASan).
+  src/get_tns.cpp: a TNS filter's bottom band is max(top - length, 0) as ISO/IEC 14496-3
+    says; damaged lengths indexed before the band offsets (segfault, fuzzing).
+  src/pulse_nc.cpp: pulse data naming a band past the last one, or offsets running past
+    coefficient 1023, are ignored (global read and write out of bounds, fuzzing); a pulse
+    cannot take a value past 8191.
+  src/unpack_idx.cpp: an escape prefix ends after 8 ones (N <= 12, values <= 8191) as the
+    standard limits it; longer damaged prefixes gave values past the inverse quantiser's table.
+  src/huffspec_fxp.cpp: the range check is max > 8191 (8192 read one past the table).
+  src/esc_iquant_scaling.cpp: table indices are masked to the table (no change for valid input;
+    stale coefficients left by damaged frames read far past it).
+  src/extractframeinfo.cpp: SBR frames with more envelopes than the tables hold, or a border
+    pointer past the envelopes, are rejected as invalid (stack arrays indexed out of bounds).
+  src/sbr_reset_dec.cpp: an SBR header whose crossover band leaves no bands is rejected (tables
+    indexed at -1).
+  src/sbr_crc_check.cpp: the bits left are clamped at 0 before min() with the unsigned length
+    (a one-byte payload made the CRC read far past the buffer).
+  (services/audiod/decoder/src/dec_aac.c also allocates PV's state 4 bytes larger: the SBR bit
+    reader fetches two bytes ahead of the payload buffer that ends it.)
