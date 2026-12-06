@@ -1,0 +1,213 @@
+/* SPDX-License-Identifier: MIT */
+#include <string.h>
+
+#include <text/text.h>
+
+#include "ui/multitap.h"
+
+/* doc/ui/README.md, "Letters"; each key's digit is in its cycle. */
+static const char *const letters[MT_LANG_COUNT][10] = {
+        [MT_EN] = {" 0", ".,-_!'()&@1", "abc2äàáâåæç", "def3éèêë", "ghi4íìîï", "jkl5",
+                "mno6ñóòôöø", "pqrs7ß", "tuv8úùûü", "wxyz9ý"},
+        [MT_RU] = {" 0", ".,-_!'()&@1", "абвг2", "деёжз3", "ийкл4", "мноп5", "рсту6", "фхцч7",
+                "шщъы8", "ьэюя9"},
+};
+
+const char *const mt_symbols[] = {".", ",", "-", "_", "!", "'", "(", ")", "&", "@", "+", "=", ";",
+        "#", "$", "%", "~", "[", "]", "{", "}", "^", "«", "»", "№", "€"};
+const unsigned mt_symbol_count = sizeof(mt_symbols) / sizeof(mt_symbols[0]);
+
+uint32_t mt_upper(uint32_t c) {
+	if (c >= 'a' && c <= 'z')
+		return c - 32;
+	if (c >= 0xE0 && c <= 0xFE && c != 0xF7)
+		return c - 32;
+	if (c == 0xFF)
+		return 0x178;
+	if (c >= 0x430 && c <= 0x44F)
+		return c - 32;
+	if (c >= 0x450 && c <= 0x45F)
+		return c - 80;
+	return c;
+}
+
+static bool fat_forbidden(uint32_t c) {
+	return c < 0x20 || (c < 0x80 && strchr("\\/:*?\"<>|", (int)c));
+}
+
+size_t mt_offset(const struct mt *m, unsigned n) {
+	const char *p = m->text;
+	for (unsigned i = 0; i < n && *p; i++)
+		tx_utf8_next(&p);
+	return (size_t)(p - m->text);
+}
+
+/* The n-th character of a UTF-8 string. */
+static uint32_t nth(const char *s, unsigned n) {
+	uint32_t c = 0;
+	for (unsigned i = 0; i <= n && *s; i++)
+		c = tx_utf8_next(&s);
+	return c;
+}
+
+static bool insert_cp(struct mt *m, uint32_t c) {
+	char enc[4];
+	size_t n = tx_utf8_encode(c, enc);
+	size_t at = mt_offset(m, m->cur), used = strlen(m->text);
+
+	if (m->len >= m->max || used + n >= sizeof(m->text) || (m->fat && fat_forbidden(c)))
+		return false;
+	memmove(m->text + at + n, m->text + at, used - at + 1);
+	memcpy(m->text + at, enc, n);
+	m->len++;
+	m->cur++;
+	return true;
+}
+
+static void erase_before(struct mt *m) {
+	size_t a = mt_offset(m, m->cur - 1), b = mt_offset(m, m->cur);
+	memmove(m->text + a, m->text + b, strlen(m->text + b) + 1);
+	m->len--;
+	m->cur--;
+}
+
+void mt_init(struct mt *m, const char *text, enum mt_lang lang, unsigned max, bool fat) {
+	memset(m, 0, sizeof(*m));
+	tx_utf8_copy(m->text, sizeof(m->text), text);
+	m->len = (unsigned)tx_utf8_length(m->text);
+	m->cur = m->len;
+	m->max = max;
+	m->lang = (uint8_t)lang;
+	m->fat = fat;
+	m->pend = -1;
+}
+
+void mt_commit(struct mt *m) {
+	m->pend = -1;
+}
+
+bool mt_tick(struct mt *m, uint32_t now_ms) {
+	if (m->pend < 0 || (int32_t)(now_ms - m->until) < 0)
+		return false;
+	mt_commit(m);
+	return true;
+}
+
+/* Sentence case: at the start, or after ". ", "! ", "? " (any run of spaces). */
+static bool sentence_start(const struct mt *m) {
+	unsigned i = m->cur;
+	bool space = false;
+
+	while (i > 0 && nth(m->text, i - 1) == ' ') {
+		space = true;
+		i--;
+	}
+	if (i == 0)
+		return !space;
+	uint32_t c = nth(m->text, i - 1);
+	return space && (c == '.' || c == '!' || c == '?');
+}
+
+const char *mt_letters(const struct mt *m, int digit) {
+	return letters[m->lang][digit];
+}
+
+bool mt_digit(struct mt *m, int digit, uint32_t now_ms, uint32_t commit_ms) {
+	if (digit < 0 || digit > 9)
+		return false;
+	if (m->mode == MT_DIGITS) {
+		mt_commit(m);
+		return insert_cp(m, (uint32_t)('0' + digit));
+	}
+	const char *set = letters[m->lang][digit];
+	unsigned n = (unsigned)tx_utf8_length(set);
+	if (m->pend == digit) {
+		for (unsigned tries = 0; tries < n; tries++) {
+			m->idx = (uint8_t)((m->idx + 1) % n);
+			uint32_t c = nth(set, m->idx);
+			if (m->up)
+				c = mt_upper(c);
+			if (m->fat && fat_forbidden(c))
+				continue;
+			erase_before(m);
+			insert_cp(m, c);
+			break;
+		}
+		m->until = now_ms + commit_ms;
+		return true;
+	}
+	mt_commit(m);
+	bool up = m->mode == MT_UPPER || (m->mode == MT_SENTENCE && sentence_start(m));
+	uint32_t c = nth(set, 0);
+	if (!insert_cp(m, up ? mt_upper(c) : c))
+		return false;
+	m->pend = (int8_t)digit;
+	m->idx = 0;
+	m->up = up;
+	m->until = now_ms + commit_ms;
+	return true;
+}
+
+void mt_next_mode(struct mt *m) {
+	mt_commit(m);
+	m->mode = (uint8_t)((m->mode + 1) % MT_MODE_COUNT);
+}
+
+void mt_next_lang(struct mt *m) {
+	mt_commit(m);
+	m->lang = (uint8_t)((m->lang + 1) % MT_LANG_COUNT);
+	m->mode = MT_SENTENCE;
+}
+
+bool mt_insert(struct mt *m, const char *s) {
+	mt_commit(m);
+	unsigned n = (unsigned)tx_utf8_length(s);
+	if (m->len + n > m->max)
+		return false;
+	for (const char *p = s; *p;) {
+		uint32_t c = tx_utf8_next(&p);
+		if (m->fat && fat_forbidden(c))
+			return false;
+	}
+	for (const char *p = s; *p;)
+		insert_cp(m, tx_utf8_next(&p));
+	return true;
+}
+
+bool mt_erase(struct mt *m) {
+	mt_commit(m);
+	if (m->cur == 0)
+		return false;
+	erase_before(m);
+	return true;
+}
+
+void mt_left(struct mt *m) {
+	mt_commit(m);
+	if (m->cur > 0)
+		m->cur--;
+}
+
+void mt_right(struct mt *m) {
+	mt_commit(m);
+	if (m->cur < m->len)
+		m->cur++;
+}
+
+void mt_home(struct mt *m) {
+	mt_commit(m);
+	m->cur = 0;
+}
+
+void mt_end(struct mt *m) {
+	mt_commit(m);
+	m->cur = m->len;
+}
+
+const char *mt_mode_label(const struct mt *m) {
+	static const char *const labels[MT_LANG_COUNT][MT_MODE_COUNT] = {
+	        [MT_EN] = {"Abc", "abc", "ABC", "123"},
+	        [MT_RU] = {"Абв", "абв", "АБВ", "123"},
+	};
+	return labels[m->lang][m->mode];
+}
