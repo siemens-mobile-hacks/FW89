@@ -98,7 +98,7 @@ tier_emu() {
 		ran=1
 		python3 test/emu/bare_hello.py --board "$board" --heartbeats 10 \
 			--name "$(basename "$PWD")-bare-hello-$board" || status=1
-		python3 test/emu/nuttx_nsh.py --board "$board" --uptime 20 \
+		python3 test/emu/nuttx_nsh.py --board "$board" --uptime 30 \
 			--name "$(basename "$PWD")-nuttx-nsh-$board" >"build/nuttx-nsh-$board.emu.log" 2>&1 ||
 			status=1
 		grep -E '^(uptime|PM_WADOG|FAIL|PASS)' "build/nuttx-nsh-$board.emu.log"
