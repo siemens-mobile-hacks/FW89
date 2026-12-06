@@ -328,9 +328,10 @@ web-tools, V_Klay). It never contains the bootcore.
   - block size 256 KiB (EL71) or 128 KiB (S75), `metadata_max` 8–16 KiB, small files inline;
   - few directories, since each costs two blocks;
   - caches (thumbnails, library index) are single pack files.
-- **Card** (both v1 phones): `hal/mmci` plus the SD protocol (after the validated bsp
-  `unit/mmci/sdcard.c`) → block device → vfat with long names at `/card`. Card detect and power
-  are handled. Phones without a slot keep media in `/data`, and the UI must not assume a card.
+- **Card** (both v1 phones): `hal/mmci` plus the SD protocol in `platform/sd` (after the
+  validated bsp `unit/mmci/sdcard.c`) → block device `/dev/mmcsd0` → vfat with long names at
+  `/card`, mounted and unmounted by storaged. The card is found by probing it at boot and on
+  every card-detect edge (D25; [hw/mmci.md](hw/mmci.md)). Phones without a slot keep media in `/data`, and the UI must not assume a card.
 - **Paths:** POSIX only, `/data` and `/card`; no drive letters (D17).
 
 ### DSP and audio

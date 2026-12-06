@@ -167,6 +167,18 @@ def board_h(board, root):
     ]
     if board.slider:
         parts.append('extern const uint8_t fw89_board_slider_gpio[FW89_BOARD_SLIDER_GPIOS];')
+    if board.card:
+        parts += [
+            '',
+            '/* Memory card detect (doc/hw/mmci.md fact 13): MMC_CD level with a card, and whether',
+            ' * the level is valid only while MMC_VCC_EN powers the card. Logging and power policy',
+            ' * only: presence is decided by probing the card (D25). */',
+            _defines([
+                ('FW89_BOARD_CARD_CD_ACTIVE_HIGH', '1' if board.card['detect'] == 'high' else '0'),
+                ('FW89_BOARD_CARD_CD_NEEDS_POWER',
+                 '1' if board.card['detect_needs_power'] else '0'),
+            ]),
+        ]
     parts += [
         '',
         '/* ADC channels (the bsp\'s [analog] M_<channel>). A divider is',

@@ -17,6 +17,7 @@
 
 #include "chip.h"
 #include "board_init.h"
+#include "fw89_card.h"
 #include "fw89_data.h"
 
 static_assert(CONFIG_FW89_HARDWARE_ID == FW89_BOARD_HARDWARE_ID,
@@ -52,5 +53,8 @@ void board_late_initialize(void) {
 	pmb887x_input_initialize();
 #ifdef CONFIG_FS_LITTLEFS
 	fw89_data_mount();
+#endif
+#ifdef CONFIG_FS_FAT
+	fw89_card_initialize();
 #endif
 }

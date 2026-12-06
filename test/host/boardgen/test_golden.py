@@ -31,9 +31,10 @@ BOARDS = {'el71': 'siemens-el71', 's75': 'siemens-s75'}
 # are the ones the stock firmware accepts (doc/hw/boot-handover.md, "Hardware ID").
 EXPECTED = {
     'el71': {'app_switcher': 'MUSIC', 'slider': ['OPEN_CLOSE_SW1', 'OPEN_CLOSE_SW2'],
-             'block': 0x40000, 'panel': ('jbt6k71', 240, 320, 180), 'hardware_id': 408},
+             'block': 0x40000, 'panel': ('jbt6k71', 240, 320, 180), 'hardware_id': 408,
+             'card': ('1', '1')},
     's75': {'app_switcher': 'BROWSER', 'slider': [], 'block': 0x20000,
-            'panel': ('ssd1286', 132, 176, 0), 'hardware_id': 400},
+            'panel': ('ssd1286', 132, 176, 0), 'hardware_id': 400, 'card': ('0', '0')},
 }
 
 
@@ -245,6 +246,14 @@ class Golden(unittest.TestCase):
             self.assertEqual(d['slider'],
                              [d['gpio'][n] for n in EXPECTED[board]['slider']], board)
             self.assertEqual(d['hardware_id'], EXPECTED[board]['hardware_id'], board)
+
+    def test_card_detect(self):
+        # doc/hw/mmci.md fact 13: the EL71's detect is active high and needs card power.
+        for board in BOARDS:
+            d = defines(self.gen[board] / 'board.h')
+            self.assertEqual(d['FW89_BOARD_HAS_CARD'], '1', board)
+            self.assertEqual((d['FW89_BOARD_CARD_CD_ACTIVE_HIGH'],
+                              d['FW89_BOARD_CARD_CD_NEEDS_POWER']), EXPECTED[board]['card'], board)
 
     def test_flash_maps_follow_the_architecture(self):
         for board in BOARDS:

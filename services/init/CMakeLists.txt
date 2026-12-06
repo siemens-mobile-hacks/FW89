@@ -14,6 +14,8 @@ add_library(fw89_init OBJECT
 	src/key_log.c
 	src/data_test.c
 	src/dsp_cmd.c
+	src/card_cmd.c
 )
-target_link_libraries(fw89_init PUBLIC fw89_bus fw89_platform fw89_safefile fw89_settings fw89_ui)
+target_link_libraries(fw89_init PUBLIC fw89_bus fw89_platform fw89_safefile fw89_settings fw89_ui
+	fw89_storaged)
 target_compile_definitions(fw89_init PRIVATE _POSIX_C_SOURCE=200809L FW89_BOARD_NAME="${FW89_BOARD}")

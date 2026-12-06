@@ -1,0 +1,16 @@
+#
+# SPDX-License-Identifier: MIT
+#
+# The memory card at /card (D8, T3.4): vfat with long file names, UTF-8 names converted to UCS-2,
+# on the block driver /dev/mmcsd0 (os/nuttx/boards/pmb887x/src/fw89_card.c). The FAT sector
+# buffers come from fat_dma_alloc (cache-line aligned, fw89_card.c), so they go to the card by
+# DMA without a bounce copy. readdir() returns names of up to NAME_MAX = 255 bytes of UTF-8
+# (NuttX's default is 32).
+#
+CONFIG_FAT_DMAMEMORY=y
+CONFIG_FAT_LCNAMES=y
+CONFIG_FAT_LFN=y
+CONFIG_FAT_LFN_UTF8=y
+CONFIG_FAT_MAXFNAME=255
+CONFIG_FS_FAT=y
+CONFIG_NAME_MAX=255
