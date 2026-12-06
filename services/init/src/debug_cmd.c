@@ -12,6 +12,8 @@ static const struct {
 } commands[] = {
         {"display-test", display_test},
         {"key-log", key_log},
+        {"fs", fs_cmd},
+        {"rww", rww_cmd},
 };
 
 static int split(char *line, char *argv[]) {

@@ -8,6 +8,7 @@
 #
 #include "base.defconfig"
 #include "boardgen.defconfig"
+#include "data.defconfig"
 CONFIG_BOARD_LATE_INITIALIZE=y
 CONFIG_BUILTIN=y
 CONFIG_DEBUG_ASSERTIONS=y

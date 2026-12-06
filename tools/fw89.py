@@ -3,9 +3,10 @@
 """FW89's build front end (doc/development.md, "Building FW89").
 
   tools/fw89.py build --board el71|s75 [--debug] [--config fw89|nsh] [--fresh] [-v]
-  tools/fw89.py flash --board B [--debug] [--config C] [--base FULLFLASH]
+  tools/fw89.py flash --board B [--debug] [--config C] [--base FULLFLASH] [--data-dir DIR]
   tools/fw89.py run   --board B [--debug] [--config C] [--name NAME] [--seconds S]
-                      [--sdcard DIR|IMG] [-- QEMU args]
+                      [--sdcard DIR|IMG] [--data-dir DIR] [-- QEMU args]
+  tools/fw89.py mklfs --board B [--debug] --out IMG [--dir DIR]
   tools/fw89.py clean [--board B] [--debug]
 
 build (config fw89, the default), following doc/spikes/S0.1-nuttx.md:
@@ -19,6 +20,8 @@ build (config fw89, the default), following doc/spikes/S0.1-nuttx.md:
      and links OUT/fw89-<board>.elf;
   5. the image size is checked against the fw region, and fw89img mkimage writes
      OUT/fw89-<board>.img.
+flash and run with --data-dir put a littlefs image of DIR in the data region (tools/mklfs, built
+into build/tools/); without it the region is erased and the firmware formats it at boot.
 OUT is build/<board> (release) or build/<board>-debug (--debug, NuttX config fw89-debug).
 --config nsh builds NuttX's own image with NSH for bring-up: OUT/nuttx-nsh.elf and .img.
 """
@@ -40,6 +43,9 @@ BOARDS = ('el71', 's75')
 CONFIGS = ('fw89', 'nsh')
 CROSS = 'arm-none-eabi-'
 FW89IMG = ROOT / 'tools/fw89img/fw89img'
+MKLFS_SRC = [ROOT / 'tools/mklfs/mklfs.c', ROOT / 'third_party/littlefs/lfs.c',
+             ROOT / 'third_party/littlefs/lfs_util.c']
+MKLFS = ROOT / 'build/tools/mklfs'
 NUTTX_CONFIGS = ROOT / 'os/nuttx/boards/pmb887x/configs'
 VERBOSE = False
 
@@ -353,21 +359,60 @@ def base_for(board, given):
     return Path(base).resolve()
 
 
-def make_flash(board, debug, config, base):
+def build_mklfs():
+    """Builds tools/mklfs with the littlefs limits NuttX compiles littlefs with (data.defconfig)."""
+    if MKLFS.exists() and all(MKLFS.stat().st_mtime >= s.stat().st_mtime for s in MKLFS_SRC):
+        return MKLFS
+    MKLFS.parent.mkdir(parents=True, exist_ok=True)
+    run(['cc', '-std=c17', '-O2', '-Wall', '-Wextra', '-Werror', '-D_DEFAULT_SOURCE',
+         '-DLFS_NAME_MAX=32', '-DLFS_FILE_MAX=2147483647', '-DLFS_ATTR_MAX=1022', '-DLFS_NO_DEBUG',
+         '-DLFS_NO_WARN', '-I', ROOT / 'third_party/littlefs', *MKLFS_SRC, '-o', MKLFS])
+    return MKLFS
+
+
+def data_geometry(board, debug):
+    """The data region's block size and count from boardgen's flashmap.json."""
+    out = out_dir(board, debug)
+    if not (out / 'gen/flashmap.json').exists():
+        out.mkdir(parents=True, exist_ok=True)
+        boardgen(board, out)
+    gen = out / 'gen'
+    flash = json.loads((gen / 'flashmap.json').read_text())['flash']
+    data = next(r for r in flash['region'] if r['kind'] == 'data')
+    return flash['block'], data['size'] // flash['block']
+
+
+def make_data_image(board, debug, src, dest):
+    block, count = data_geometry(board, debug)
+    run([build_mklfs(), '--block-size', block, '--block-count', count, '--out', dest] +
+        (['--dir', src] if src else []))
+    log(f'{dest}: {dest.stat().st_size} bytes, littlefs {count} blocks of {block >> 10} KiB'
+        f'{f" from {src}" if src else ""}')
+    return dest
+
+
+def make_flash(board, debug, config, base, data_dir=None):
     out = out_dir(board, debug)
     img = image_path(board, debug, config)
     if not img.exists():
         raise BuildError(f'{img.relative_to(ROOT)} does not exist; run fw89.py build first')
     flash = out / ('flash.bin' if config == 'fw89' else f'flash-{config}.bin')
+    data = []
+    if data_dir:
+        data = ['--data-image', make_data_image(board, debug, Path(data_dir), out / 'data.lfs')]
     run([FW89IMG, 'build-flash', '--flashmap', out / 'gen/flashmap.json', '--base', base,
-         '--image', img, '--out', flash])
+         '--image', img, '--out', flash] + data)
     log(f'{flash.relative_to(ROOT)}')
     return flash
 
 
 def cmd_flash(a):
     for board in a.board:
-        make_flash(board, a.debug, a.config, base_for(board, a.base))
+        make_flash(board, a.debug, a.config, base_for(board, a.base), a.data_dir)
+
+
+def cmd_mklfs(a):
+    make_data_image(a.board, a.debug, Path(a.dir) if a.dir else None, Path(a.out).resolve())
 
 
 def cmd_run(a):
@@ -378,7 +423,7 @@ def cmd_run(a):
             build_nsh(board, False, a.jobs)
         else:
             build_fw89(board, a.debug, False, a.jobs)
-    flash = make_flash(board, a.debug, a.config, base)
+    flash = make_flash(board, a.debug, a.config, base, a.data_dir)
     name = a.name or f'{ROOT.name}-run-{board}'
     emu = [sys.executable, str(ROOT / 'tools/emu/emu.py')]
     extra = a.qemu[1:] if a.qemu[:1] == ['--'] else a.qemu
@@ -446,6 +491,7 @@ def main():
     sp = sub.add_parser('flash', help='make an emulator flash from FW89_FULLFLASH_<BOARD>')
     common(sp)
     sp.add_argument('--base', help='fullflash (default: $FW89_FULLFLASH_<BOARD>)')
+    sp.add_argument('--data-dir', metavar='DIR', help='pre-load /data with the files in DIR')
     sp.set_defaults(func=cmd_flash)
 
     sp = sub.add_parser('run', help='build, flash and boot in the emulator, printing the console')
@@ -457,8 +503,15 @@ def main():
     sp.add_argument('--no-build', action='store_true', help='use the existing image')
     sp.add_argument('--sdcard', metavar='DIR|IMG',
                     help='memory card: a directory, or a FAT image (copied, the original is kept)')
+    sp.add_argument('--data-dir', metavar='DIR', help='pre-load /data with the files in DIR')
     sp.add_argument('qemu', nargs=argparse.REMAINDER, help='-- and arguments for QEMU')
     sp.set_defaults(func=cmd_run)
+
+    sp = sub.add_parser('mklfs', help='make a littlefs image of the data region (tools/mklfs)')
+    common(sp, multi_board=False, config=False)
+    sp.add_argument('--out', required=True, help='image file')
+    sp.add_argument('--dir', help='directory whose files the image holds (default: none)')
+    sp.set_defaults(func=cmd_mklfs)
 
     sp = sub.add_parser('clean', help='remove build/<board> and build/<board>-debug')
     sp.add_argument('--board', choices=BOARDS, action='append')

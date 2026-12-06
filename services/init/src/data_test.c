@@ -1,0 +1,359 @@
+/* SPDX-License-Identifier: MIT */
+/*
+ * Debug commands for /data (task T3.1, test/emu/nor_data.py):
+ *
+ *   fw89 fs write PATH SIZE SEED   a file of SIZE pseudo-random bytes from SEED
+ *   fw89 fs check PATH SIZE SEED   compares a file with what write would have written
+ *   fw89 fs fill DIR N SIZE        N files DIR/sNNN of SIZE bytes (settings-sized files)
+ *   fw89 fs rm PATH                a file, or a directory and the files in it
+ *   fw89 fs df                     littlefs blocks in use
+ *   fw89 fs ls DIR
+ *   fw89 fs stress F               rewrites F files round-robin until reset (power-cut test),
+ *                                  first completing renames a cut interrupted
+ *   fw89 fs verify F               checks the stress files after a restart
+ *   fw89 rww SECONDS HOLD_US       the read-while-write proof
+ *
+ * Serial lines, one per result, all starting "fs: " or "rww: ":
+ *   fs: write PATH SIZE ok | fs: check PATH ok | bad | missing
+ *   fs: fill N ok | fs: rm PATH ok | fs: df blocks <total> used <used> bsize <bytes>
+ *   fs: ls NAME SIZE
+ *   fs: stress start <i0>, then fs: stress <i> after each completed rewrite
+ *   fs: verify <k> <version> [tmp] | fs: verify <k> missing | fs: verify <k> BAD
+ *     (tmp: the version is in fNN.tmp because its rename was cut; stress completes it)
+ *   fs: verify done ok <n> bad <n> missing <n> max <version>
+ *   rww: ops <n> at <lo>-<hi> hold <us> tick <us> busy <us> of <us> ticks <n> expected <n>
+ *        OK | FAIL     (lo-hi: the flash addresses the operations touched)
+ *   fs: FAIL <what> <errno>
+ *
+ * A stress file k holds version i (i % F == k): a 16-byte header (magic, k, i, size) and then
+ * size - 16 pseudo-random bytes seeded by i. Each version is written to fNN.tmp and renamed over
+ * fNN, and a reader that finds no fNN takes a valid fNN.tmp; after a power cut every file must
+ * then hold the last version written before the cut, or the one in flight. Under NuttX neither
+ * step alone is atomic (doc/hw/nor-flash.md, "littlefs under NuttX"): opening with O_TRUNC
+ * commits the truncation at once (fs/littlefs/lfs_vfs.c), so rewriting fNN in place can leave
+ * it empty, and rename() unlinks an existing fNN in a commit of its own (fs/vfs/fs_rename.c).
+ */
+#include <dirent.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <sys/statfs.h>
+#include <sys/times.h>
+#include <unistd.h>
+
+#include <platform/flashmap.h>
+
+#include "debug_cmd.h"
+
+#define STRESS_DIR   "/data/stress"
+#define STRESS_MAGIC 0x53543839u /* "ST89" */
+#define STRESS_MAX   64
+#define CHUNK        512
+
+static uint8_t g_buf[CHUNK];
+static uint8_t g_ref[CHUNK];
+
+static uint32_t rng_next(uint32_t *s) {
+	uint32_t x = *s;
+	x ^= x << 13;
+	x ^= x >> 17;
+	x ^= x << 5;
+	return *s = x;
+}
+
+static void rng_fill(uint32_t *s, uint8_t *p, size_t n) {
+	for (size_t i = 0; i < n; i++)
+		p[i] = (uint8_t)rng_next(s);
+}
+
+static uint32_t seed_of(uint32_t seed) {
+	return seed * 2654435761u + 0x9E3779B9u;
+}
+
+static int fail(const char *what) {
+	printf("fs: FAIL %s %d\n", what, errno);
+	return -1;
+}
+
+/* Writes size bytes: the header (if any) then the stream of seed. */
+static int write_file(
+        const char *path, const uint8_t *head, size_t hlen, size_t size, uint32_t seed) {
+	int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+	uint32_t s = seed_of(seed);
+
+	if (fd < 0)
+		return -1;
+	size_t done = 0;
+	while (done < size) {
+		size_t n = size - done < CHUNK ? size - done : CHUNK;
+		size_t h = 0;
+		if (done < hlen) {
+			h = hlen - done < n ? hlen - done : n;
+			memcpy(g_buf, head + done, h);
+		}
+		rng_fill(&s, g_buf + h, n - h);
+		if (write(fd, g_buf, n) != (ssize_t)n) {
+			close(fd);
+			return -1;
+		}
+		done += n;
+	}
+	return close(fd);
+}
+
+/* 0 if the file holds exactly size bytes of seed's stream after skip bytes, 1 if not, -1 if
+ * it can't be read. */
+static int compare_file(const char *path, size_t skip, size_t size, uint32_t seed) {
+	int fd = open(path, O_RDONLY);
+	uint32_t s = seed_of(seed);
+	int ret = 0;
+
+	if (fd < 0)
+		return -1;
+	if (lseek(fd, (off_t)skip, SEEK_SET) != (off_t)skip) {
+		close(fd);
+		return 1;
+	}
+	size_t done = skip;
+	while (done < size && ret == 0) {
+		size_t n = size - done < CHUNK ? size - done : CHUNK;
+		rng_fill(&s, g_ref, n);
+		if (read(fd, g_buf, n) != (ssize_t)n || memcmp(g_buf, g_ref, n))
+			ret = 1;
+		done += n;
+	}
+	if (ret == 0 && read(fd, g_buf, 1) != 0)
+		ret = 1;
+	close(fd);
+	return ret;
+}
+
+static int fs_rm(const char *path) {
+	struct stat st;
+
+	if (stat(path, &st) < 0)
+		return -1;
+	if (S_ISDIR(st.st_mode)) {
+		DIR *d = opendir(path);
+		struct dirent *e;
+		char sub[96];
+		if (!d)
+			return -1;
+		while ((e = readdir(d))) {
+			if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, ".."))
+				continue;
+			snprintf(sub, sizeof(sub), "%s/%s", path, e->d_name);
+			fs_rm(sub);
+		}
+		closedir(d);
+		return rmdir(path);
+	}
+	return unlink(path);
+}
+
+static size_t stress_size(uint32_t i) {
+	return 16 + (i * 7919u) % 3000u;
+}
+
+/* Reads one stress file of slot k: its version, or -1 missing, -2 damaged. */
+static long stress_read_file(const char *path, unsigned k) {
+	uint32_t head[4];
+	int fd = open(path, O_RDONLY);
+	if (fd < 0)
+		return -1;
+	ssize_t n = read(fd, head, sizeof(head));
+	close(fd);
+	if (n != (ssize_t)sizeof(head) || head[0] != STRESS_MAGIC || head[1] != k ||
+	        head[3] != stress_size(head[2]))
+		return -2;
+	if (compare_file(path, sizeof(head), head[3], head[2]) != 0)
+		return -2;
+	return (long)head[2];
+}
+
+/*
+ * Reads stress file k: its version, or -1 missing, -2 damaged. *tmp is set when fNN is missing
+ * and fNN.tmp holds a valid version: NuttX's rename() unlinks the target in a commit of its own
+ * before littlefs renames (third_party/nuttx/fs/vfs/fs_rename.c), so a cut between the two
+ * leaves the new version only in the .tmp. finish: complete that rename.
+ */
+static long stress_read(unsigned k, int *tmp, int finish) {
+	char path[48], tpath[52];
+
+	snprintf(path, sizeof(path), STRESS_DIR "/f%02u", k);
+	snprintf(tpath, sizeof(tpath), "%s.tmp", path);
+	*tmp = 0;
+	long v = stress_read_file(path, k);
+	if (v != -1)
+		return v;
+	v = stress_read_file(tpath, k);
+	if (v < 0)
+		return -1;
+	*tmp = 1;
+	if (finish && rename(tpath, path) < 0)
+		return -2;
+	return v;
+}
+
+static int stress_verify(unsigned files, int quiet, long *max) {
+	unsigned ok = 0, bad = 0, missing = 0;
+
+	*max = -1;
+	for (unsigned k = 0; k < files; k++) {
+		int tmp;
+		long v = stress_read(k, &tmp, quiet);
+		if (v >= 0) {
+			ok++;
+			if (v > *max)
+				*max = v;
+			if (!quiet)
+				printf("fs: verify %u %ld%s\n", k, v, tmp ? " tmp" : "");
+		} else if (v == -1) {
+			missing++;
+			if (!quiet)
+				printf("fs: verify %u missing\n", k);
+		} else {
+			bad++;
+			if (!quiet)
+				printf("fs: verify %u BAD\n", k);
+		}
+	}
+	if (!quiet)
+		printf("fs: verify done ok %u bad %u missing %u max %ld\n", ok, bad, missing, *max);
+	return bad ? -1 : 0;
+}
+
+static int stress(unsigned files) {
+	long max;
+
+	mkdir(STRESS_DIR, 0755);
+	stress_verify(files, 1, &max);
+	uint32_t i = (uint32_t)(max + 1);
+	printf("fs: stress start %lu\n", (unsigned long)i);
+	fflush(stdout);
+	for (;; i++) {
+		unsigned k = i % files;
+		uint32_t head[4] = {STRESS_MAGIC, k, i, (uint32_t)stress_size(i)};
+		char path[48], tmp[52];
+		snprintf(path, sizeof(path), STRESS_DIR "/f%02u", k);
+		snprintf(tmp, sizeof(tmp), "%s.tmp", path);
+		if (write_file(tmp, (const uint8_t *)head, sizeof(head), head[3], i) < 0 ||
+		        rename(tmp, path) < 0)
+			return fail("stress");
+		printf("fs: stress %lu\n", (unsigned long)i);
+		fflush(stdout);
+	}
+}
+
+static int df(void) {
+	struct statfs st;
+
+	if (statfs("/data", &st) < 0)
+		return fail("statfs");
+	printf("fs: df blocks %lu used %lu bsize %lu\n", (unsigned long)st.f_blocks,
+	        (unsigned long)(st.f_blocks - st.f_bfree), (unsigned long)st.f_bsize);
+	return 0;
+}
+
+int fs_cmd(int argc, char *argv[]) {
+	if (argc >= 5 && !strcmp(argv[1], "write")) {
+		size_t size = strtoul(argv[3], NULL, 0);
+		if (write_file(argv[2], NULL, 0, size, strtoul(argv[4], NULL, 0)) < 0)
+			return fail("write");
+		printf("fs: write %s %zu ok\n", argv[2], size);
+	} else if (argc >= 5 && !strcmp(argv[1], "check")) {
+		int r = compare_file(argv[2], 0, strtoul(argv[3], NULL, 0), strtoul(argv[4], NULL, 0));
+		printf("fs: check %s %s\n", argv[2], r == 0 ? "ok" : r < 0 ? "missing" : "bad");
+	} else if (argc >= 5 && !strcmp(argv[1], "fill")) {
+		unsigned n = strtoul(argv[3], NULL, 0);
+		size_t size = strtoul(argv[4], NULL, 0);
+		char path[96];
+		mkdir(argv[2], 0755);
+		for (unsigned i = 0; i < n; i++) {
+			snprintf(path, sizeof(path), "%s/s%03u", argv[2], i);
+			if (write_file(path, NULL, 0, size, i) < 0)
+				return fail("fill");
+		}
+		printf("fs: fill %u ok\n", n);
+	} else if (argc >= 3 && !strcmp(argv[1], "rm")) {
+		if (fs_rm(argv[2]) < 0)
+			return fail("rm");
+		printf("fs: rm %s ok\n", argv[2]);
+	} else if (argc >= 2 && !strcmp(argv[1], "df")) {
+		return df();
+	} else if (argc >= 3 && !strcmp(argv[1], "ls")) {
+		DIR *d = opendir(argv[2]);
+		struct dirent *e;
+		char path[96];
+		struct stat st;
+		if (!d)
+			return fail("ls");
+		while ((e = readdir(d))) {
+			snprintf(path, sizeof(path), "%s/%s", argv[2], e->d_name);
+			if (stat(path, &st) == 0)
+				printf("fs: ls %s %lu\n", e->d_name, (unsigned long)st.st_size);
+		}
+		closedir(d);
+		printf("fs: ls done\n");
+	} else if (argc >= 3 && !strcmp(argv[1], "stress")) {
+		unsigned files = strtoul(argv[2], NULL, 0);
+		return files && files <= STRESS_MAX ? stress(files) : fail("stress");
+	} else if (argc >= 3 && !strcmp(argv[1], "verify")) {
+		long max;
+		unsigned files = strtoul(argv[2], NULL, 0);
+		return files && files <= STRESS_MAX ? stress_verify(files, 0, &max) : fail("verify");
+	} else {
+		printf("fs: FAIL usage %d\n", EINVAL);
+		return -1;
+	}
+	return 0;
+}
+
+/*
+ * Rewrites a 16 KiB file in /data for SECONDS while every program and erase holds its data
+ * partition in status mode for at least HOLD_US (default 15 ms) with IRQ enabled. Meanwhile the
+ * system tick interrupts; its handler and everything it calls run from flash, from the fw
+ * partitions. With HOLD_US longer than a tick period every one of the ops busy windows contains
+ * at least one tick. The proof passes when nothing faulted, at least one op ran, and the ticks
+ * counted match the time passed (STM) within one: no tick was lost.
+ */
+int rww_cmd(int argc, char *argv[]) {
+	unsigned seconds = argc > 1 ? strtoul(argv[1], NULL, 0) : 5;
+	uint32_t hold = argc > 2 ? strtoul(argv[2], NULL, 0) : 15000;
+	long hz = sysconf(_SC_CLK_TCK);
+	struct flashmap_stats s0, s1;
+	struct tms tms;
+	uint32_t seed = 1;
+
+	flashmap_set_min_busy(hold);
+	flashmap_reset_stats();
+	flashmap_get_stats(&s0);
+	clock_t t0 = times(&tms);
+	do {
+		if (write_file("/data/rww.bin", NULL, 0, 16384, seed++) < 0) {
+			flashmap_set_min_busy(0);
+			return fail("rww");
+		}
+		flashmap_get_stats(&s1);
+	} while (s1.now_us - s0.now_us < (uint64_t)seconds * 1000000u);
+	clock_t t1 = times(&tms);
+	flashmap_get_stats(&s1);
+	flashmap_set_min_busy(0);
+	unlink("/data/rww.bin");
+
+	uint64_t elapsed = s1.now_us - s0.now_us;
+	unsigned long ops = s1.ops - s0.ops;
+	long ticks = (long)(t1 - t0);
+	long expected = (long)(elapsed * (uint64_t)hz / 1000000u);
+	int ok = ops > 0 && (uint64_t)hold * hz > 1000000u && labs(ticks - expected) <= 1;
+	printf("rww: ops %lu at 0x%08lx-0x%08lx hold %lu tick %ld busy %llu of %llu ticks %ld "
+	       "expected %ld %s\n",
+	        ops, (unsigned long)s1.lo, (unsigned long)s1.hi, (unsigned long)hold, 1000000L / hz,
+	        (unsigned long long)(s1.busy_us - s0.busy_us), (unsigned long long)elapsed, ticks,
+	        expected, ok ? "OK" : "FAIL");
+	return ok ? 0 : -1;
+}

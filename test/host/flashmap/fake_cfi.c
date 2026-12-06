@@ -1,0 +1,160 @@
+// SPDX-License-Identifier: MIT
+/*
+ * hal/cfi.h and hal/os.h for platform/flashmap on the host: a RAM flash with each board's chip
+ * geometry (doc/hw/nor-flash.md), lock bits that start locked, and hal_panic as a longjmp.
+ */
+#include <setjmp.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include <board.h>
+#include <hal/cfi.h>
+#include <hal/os.h>
+
+#include "fake_cfi.h"
+
+uint8_t *fake_flash;
+unsigned fake_erases, fake_programs, fake_unlocked_now;
+jmp_buf fake_panic_jmp;
+char fake_panic_msg[256];
+
+#define BLOCKS_MAX 600
+static uint32_t lock_addr[BLOCKS_MAX];
+static unsigned nlocks;
+
+static struct hal_cfi_chip chips[2];
+static unsigned nchips;
+
+static void add_chip(
+        uint32_t base, uint32_t size, const struct hal_cfi_region *r, unsigned n, uint16_t buffer) {
+	struct hal_cfi_chip *c = &chips[nchips++];
+	memset(c, 0, sizeof(*c));
+	c->base = base;
+	c->size = size;
+	c->buffer_size = buffer;
+	c->nregions = (uint8_t)n;
+	memcpy(c->region, r, n * sizeof(*r));
+	c->nparts = 1;
+	c->part[0] = (struct hal_cfi_region){0, 1, size};
+}
+
+void fake_init(void) {
+	if (!fake_flash)
+		fake_flash = malloc(FW89_FLASH_SIZE);
+	memset(fake_flash, 0xFF, FW89_FLASH_SIZE);
+	fake_erases = fake_programs = fake_unlocked_now = 0;
+	nlocks = 0;
+	nchips = 0;
+#if defined(FW89_BOARD_EL71)
+	static const struct hal_cfi_region r[] = {{0, 256, 0x40000}};
+	add_chip(0xA0000000u, 0x4000000u, r, 1, 1024);
+#else
+	static const struct hal_cfi_region top[] = {{0, 255, 0x20000}, {0x1FE0000, 4, 0x8000}};
+	static const struct hal_cfi_region bottom[] = {{0, 4, 0x8000}, {0x20000, 255, 0x20000}};
+	add_chip(0xA0000000u, 0x2000000u, top, 2, 64);
+	add_chip(0xA2000000u, 0x2000000u, bottom, 2, 64);
+#endif
+}
+
+static uint8_t *at(uint32_t addr) {
+	return fake_flash + (addr - FW89_FLASH_BASE);
+}
+
+static int unlocked(uint32_t start) {
+	for (unsigned i = 0; i < nlocks; i++) {
+		if (lock_addr[i] == start)
+			return 1;
+	}
+	return 0;
+}
+
+int hal_cfi_probe(uint32_t query, struct hal_cfi_chip *chip) {
+	for (unsigned i = 0; i < nchips; i++) {
+		if (query >= chips[i].base && query - chips[i].base < chips[i].size) {
+			*chip = chips[i];
+			return 0;
+		}
+	}
+	return HAL_CFI_ERR_NOCHIP;
+}
+
+int hal_cfi_block(const struct hal_cfi_chip *chip, uint32_t addr, uint32_t *start, uint32_t *size) {
+	uint32_t off = addr - chip->base;
+
+	for (unsigned i = 0; i < chip->nregions; i++) {
+		const struct hal_cfi_region *r = &chip->region[i];
+		if (off >= r->offset && off - r->offset < r->count * r->size) {
+			*start = chip->base + r->offset + (off - r->offset) / r->size * r->size;
+			*size = r->size;
+			return 0;
+		}
+	}
+	return HAL_CFI_ERR_PARAM;
+}
+
+int hal_cfi_unlock(const struct hal_cfi_chip *chip, uint32_t addr) {
+	uint32_t start, size;
+	if (hal_cfi_block(chip, addr, &start, &size))
+		return HAL_CFI_ERR_PARAM;
+	if (!unlocked(start) && nlocks < BLOCKS_MAX)
+		lock_addr[nlocks++] = start;
+	fake_unlocked_now = nlocks;
+	return 0;
+}
+
+int hal_cfi_lock(const struct hal_cfi_chip *chip, uint32_t addr) {
+	uint32_t start, size;
+	if (hal_cfi_block(chip, addr, &start, &size))
+		return HAL_CFI_ERR_PARAM;
+	for (unsigned i = 0; i < nlocks; i++) {
+		if (lock_addr[i] == start) {
+			lock_addr[i] = lock_addr[--nlocks];
+			break;
+		}
+	}
+	fake_unlocked_now = nlocks;
+	return 0;
+}
+
+int hal_cfi_program(const struct hal_cfi_chip *chip, uint32_t addr, const void *src, size_t len) {
+	uint32_t start, size;
+	if (hal_cfi_block(chip, addr, &start, &size) || addr + len > start + size)
+		return HAL_CFI_ERR_PARAM;
+	if (!unlocked(start))
+		return HAL_CFI_ERR_LOCKED;
+	const uint8_t *p = src;
+	for (size_t i = 0; i < len; i++)
+		at(addr)[i] &= p[i];
+	fake_programs++;
+	return memcmp(at(addr), src, len) ? HAL_CFI_ERR_VERIFY : 0;
+}
+
+int hal_cfi_erase(const struct hal_cfi_chip *chip, uint32_t addr) {
+	uint32_t start, size;
+	if (hal_cfi_block(chip, addr, &start, &size) || start != addr)
+		return HAL_CFI_ERR_PARAM;
+	if (!unlocked(start))
+		return HAL_CFI_ERR_LOCKED;
+	memset(at(addr), 0xFF, size);
+	fake_erases++;
+	return 0;
+}
+
+_Noreturn void hal_panic(const char *fmt, ...) {
+	va_list ap;
+	va_start(ap, fmt);
+	vsnprintf(fake_panic_msg, sizeof(fake_panic_msg), fmt, ap);
+	va_end(ap);
+	longjmp(fake_panic_jmp, 1);
+}
+
+void hal_cfi_set_min_busy(uint32_t us) {
+	(void)us;
+}
+
+uint64_t hal_time_us(void) {
+	static uint64_t t;
+	return t += 10;
+}

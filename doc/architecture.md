@@ -141,12 +141,14 @@ The header carries both entry forms seen in stock firmware: the EL71 jumps throu
 
 ### EL71 flash map
 
-The bank layout is **(verify)**: 4 MiB read-while-write banks are assumed.
+One ST M58PR512LE with eight read-while-write partitions of 8 MiB ([hw/nor-flash.md](hw/nor-flash.md)
+facts 1, 6; verified in the emulator). fw, stock and crashlog lie in partitions 0–1; the data
+region starts at partition 2.
 
 | Region | Range | Use |
 |---|---|---|
 | BCORE, EELITE | A0000000–A007FFFF | kept; EELITE readable for calibration |
-| fw | A0080000–A0F7FFFF | FW89 image, banks 0–3 |
+| fw | A0080000–A0F7FFFF | FW89 image, partitions 0–1 |
 | stock | A0F80000–A0FBFFFF | Vendor code copied from the user's fullflash at build time (D19): the DSP startup stream, plus any temporary stock routines, behind an index ([layout](../tools/fw89img/README.md#stock-region-layout)). Kept outside the image so it survives updates |
 | crashlog | A0FC0000–A0FFFFFF | panic dump |
 | data | A1000000–A3F3FFFF | littlefs `/data`: everything up to EEFULL (old firmware tail, TEGIC, the FFS regions, the empty unnamed region) |
@@ -155,8 +157,10 @@ The bank layout is **(verify)**: 4 MiB read-while-write banks are assumed.
 
 ### S75 flash map
 
-Two 32 MiB Intel chips with 128 KiB blocks. Chip 2 is assumed at A2000000 **(verify)**;
-read-while-write partitions are **(verify)**.
+Two 32 MiB Intel chips with 128 KiB blocks. Chip 1 (A0000000) has sixteen read-while-write
+partitions of 2 MiB: fw, stock and crashlog lie in partitions 0–7, the data region starts at
+partition 8. Chip 2 is at A2000000 (CS2) and declares no partitions: the data region's tail and
+EEFULL share it ([hw/nor-flash.md](hw/nor-flash.md) facts 2, 3, 6, 7; verified in the emulator).
 
 | Region | Range | Use |
 |---|---|---|
@@ -177,7 +181,7 @@ read-while-write partitions are **(verify)**.
   differ.
 - **Code and data never share a bank.** The fw banks are never programmed while FW89 runs (only
   the crash writer touches crashlog, from RAM with interrupts off). Writing littlefs therefore
-  never stalls code fetches. On the S75 this depends on the Intel chips' partitions (T3.1).
+  never stalls code fetches, on both phones ([hw/nor-flash.md](hw/nor-flash.md) facts 7, 15).
 - **Calibration is read once.** EEFULL shares a bank with the end of the data region, so the
   calibration FW89 needs from EELITE and EEFULL is read at boot and kept in RAM.
 - **littlefs block size follows the board:** 256 KiB on the EL71, 128 KiB on the S75.

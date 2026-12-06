@@ -3,7 +3,7 @@
 # Based on SE89's tools/emu.py by its owner, relicensed under MIT for FW89 (doc/decisions.md D15).
 """Headless pmb887x-emu driver for FW89.
 
-  emu.py start NAME --device D --flash FILE [--serial] [--wav] [--sdcard DIR|IMG]
+  emu.py start NAME --device D --flash FILE [--rw] [--serial] [--wav] [--sdcard DIR|IMG]
                 [--accessory A] [--startup S] [--gdb] [--trace CH] [--trace-io CH]
                 [--trace-log CH] [--trace-time] [-- QEMU ARGS]
   emu.py stop NAME
@@ -222,7 +222,7 @@ def serial_expect(name, regex, timeout, offset=0):
 
 def start(name, device, flash, serial=False, wav=False, sdcard=None, accessory=None,
         startup=None, gdb=False, trace=None, trace_io=None, trace_log=None, trace_time=False,
-        qemu=()):
+        rw=False, qemu=()):
     d = rundir(name)
     stop(name, quiet=True)
     shutil.rmtree(d, ignore_errors=True)
@@ -233,6 +233,10 @@ def start(name, device, flash, serial=False, wav=False, sdcard=None, accessory=N
 
     args = [EMU, '--device', device, '--fullflash', str(copy), '--headless',
             '--qemu-monitor', f'unix:{d / "mon.sock"},server=on,wait=off']
+    # The emulator opens the flash read-only unless told otherwise; with --rw it writes what the
+    # phone programs back into the copy (after about 1 s, and in full when the VM stops).
+    if rw:
+        args.append('--rw')
 
     # The emulator ignores a sidecar when it can't identify the flash from the model records at
     # 0x8FC70, which lie in the firmware slot (doc/research/emulator-audit.md), so ESN and IMEI are
@@ -443,6 +447,8 @@ def script(name, path, outdir):
 def add_start_options(p):
     p.add_argument('--device', required=True, help='siemens-el71 or siemens-s75')
     p.add_argument('--flash', required=True, help='fullflash; copied, never modified')
+    p.add_argument('--rw', action='store_true',
+                   help='keep what the phone writes to flash in build/run/NAME/flash.bin')
     p.add_argument('--serial', action='store_true', help='USART0 to build/run/NAME/serial.log')
     p.add_argument('--wav', action='store_true', help='record audio to build/run/NAME/audio.wav')
     p.add_argument('--sdcard', metavar='DIR|IMG', help='memory card (an image is copied first)')
@@ -456,7 +462,7 @@ def add_start_options(p):
 
 
 def start_kwargs(a, qemu):
-    return dict(serial=a.serial, wav=a.wav, sdcard=a.sdcard, accessory=a.accessory,
+    return dict(rw=a.rw, serial=a.serial, wav=a.wav, sdcard=a.sdcard, accessory=a.accessory,
         startup=a.startup, gdb=a.gdb, trace=a.trace, trace_io=a.trace_io,
         trace_log=a.trace_log, trace_time=a.trace_time, qemu=qemu)
 

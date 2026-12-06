@@ -21,8 +21,9 @@ INCLUDES += -I$(FW89_DIR)/bsp/lib/gen -I$(FW89_DIR)/platform/include
 FW89_SRC := ../../../../fw89
 VPATH += $(FW89_SRC)/hal/src/boot $(FW89_SRC)/hal/src/stm $(FW89_SRC)/hal/src/usart
 VPATH += $(FW89_SRC)/hal/src/dif $(FW89_SRC)/hal/src/i2c $(FW89_SRC)/hal/src/light
-VPATH += $(FW89_SRC)/hal/src/gpio $(FW89_SRC)/hal/src/keypad
-VPATH += $(FW89_SRC)/platform/display $(FW89_SRC)/platform/input $(FW89_SRC)/gen
+VPATH += $(FW89_SRC)/hal/src/gpio $(FW89_SRC)/hal/src/keypad $(FW89_SRC)/hal/src/cfi
+VPATH += $(FW89_SRC)/platform/display $(FW89_SRC)/platform/input $(FW89_SRC)/platform/flashmap
+VPATH += $(FW89_SRC)/gen
 VPATH += $(FW89_SRC)/os/nuttx/adapters
 
 HEAD_ASRC = head.S
@@ -34,6 +35,11 @@ CHIP_CSRCS += pmb887x_idle.c pmb887x_cache.c
 HAL_CSRCS = boot.c wdt.c clock.c ebu.c hwid.c stm.c usart.c dif.c w2182.c i2c.c light.c gpio.c keypad.c
 CHIP_CSRCS += $(HAL_CSRCS)
 CHIP_CSRCS += display.c jbt6k71.c ssd1286.c
+CHIP_CSRCS += flashmap.c
+
+# The NOR driver is .ramfunc and calls the timer and the OS in flash (hal/src/cfi/cfi.c).
+CHIP_CSRCS += cfi.c
+cfi$(OBJEXT): CFLAGS += -fno-tree-loop-distribute-patterns -mlong-calls
 CHIP_CSRCS += hal_os.c
 CHIP_CSRCS += input.c input_core.c names.c board.c
 
