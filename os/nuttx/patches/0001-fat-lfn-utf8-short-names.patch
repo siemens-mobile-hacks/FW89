@@ -1,0 +1,48 @@
+FAT: short names from UTF-8 long names (CONFIG_FAT_LFN_UTF8)
+
+With CONFIG_FAT_LFN_UTF8, fd_lfname holds UCS-2, but fat_path2dirname() measured it with strlen()
+and copied its first eleven bytes as a C string: "big5.dat" became the short name "B", and a file
+stored with a short name only ("README  TXT", as mtools and Windows write it) could not be opened
+as "readme.txt". The copy also had no terminator for an 11-character name. Found by T3.4's
+image-card test (test/emu/card_test.py); doc/development.md lists the patches.
+
+--- a/fs/fat/fs_fat32dirent.c
++++ b/fs/fat/fs_fat32dirent.c
+@@ -1158,16 +1158,32 @@
+        *   - we are creating file on NuttX -> write it as short file name
+        */
+ 
+-      if (strlen((FAR const char *)dirinfo->fd_lfname) <= DIR_MAXFNAME)
++      size_t len = 0;
++
++      while (len <= DIR_MAXFNAME && dirinfo->fd_lfname[len] != '\0')
++        {
++          len++;
++        }
++
++      if (len <= DIR_MAXFNAME)
+         {
+-          /* Get short file name for given path */
++          /* Get short file name for given path.  fd_lfname holds UCS-2
++           * with CONFIG_FAT_LFN_UTF8: narrow it, and only ASCII can be a
++           * short name.
++           */
+ 
+-          char name[DIR_MAXFNAME];
++          char name[DIR_MAXFNAME + 1];
+           FAR const char *tmp;
++          size_t i;
++
++          for (i = 0; i < len && dirinfo->fd_lfname[i] < 0x80; i++)
++            {
++              name[i] = (char)dirinfo->fd_lfname[i];
++            }
+ 
+-          memcpy(name, dirinfo->fd_lfname, DIR_MAXFNAME);
++          name[i] = '\0';
+           tmp = (FAR const char *)name;
+-          if (fat_parsesfname(&tmp, dirinfo, NULL) != OK)
++          if (i < len || fat_parsesfname(&tmp, dirinfo, NULL) != OK)
+             {
+               /* The name fits the short form's length but cannot be
+                * expressed as one (lower case, for example).  The failed

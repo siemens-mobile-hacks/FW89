@@ -21,6 +21,11 @@ readonly APT_PACKAGES=(
 	"kconfig-frontends-nox:command kconfig-tweak"
 	"python3-venv:python import ensurepip, venv"
 	"perl:command perl"
+	# NuttX build-time patches (os/nuttx/patches/, D28).
+	"patch:command patch"
+	# Memory card fixtures and fsck (test/fixtures/card/gen.py, T3.4).
+	"dosfstools:command mkfs.vfat"
+	"mtools:command mcopy"
 	"nodejs:command node"
 	"node-corepack:command corepack"
 	# Codec host tests (T5.1): C++ for the PacketVideo decoders, the ARM runs under qemu-arm,

@@ -11,9 +11,9 @@
 
 build (config fw89, the default), following doc/spikes/S0.1-nuttx.md:
   1. boardgen into OUT/gen;
-  2. a NuttX build tree OUT/nuttx-<cfg>/: git archive copies of third_party/nuttx, nuttx-apps
-     and littlefs (where NuttX would download it), FW89's hal/, platform/, os/nuttx/, boardgen's
-     gen/ and the bsp's lib/gen in fw89/; configured from os/nuttx/boards/pmb887x/configs/<cfg>;
+  2. a NuttX build tree OUT/nuttx-<cfg>/: git archive copies of third_party/nuttx (with
+     os/nuttx/patches/*.patch applied, D28), nuttx-apps and littlefs (where NuttX would
+     download it), FW89's hal/, platform/, os/nuttx/, boardgen's gen/ and the bsp's lib/gen in fw89/; configured from os/nuttx/boards/pmb887x/configs/<cfg>;
   3. NuttX with Make: libboard.a and the head object, then "make export", unpacked into
      OUT/nuttx-<cfg>/export/;
   4. CMake (the top-level CMakeLists.txt) builds lib/, services/, ui/, apps/ against the export
@@ -47,6 +47,8 @@ MKLFS_SRC = [ROOT / 'tools/mklfs/mklfs.c', ROOT / 'third_party/littlefs/lfs.c',
              ROOT / 'third_party/littlefs/lfs_util.c']
 MKLFS = ROOT / 'build/tools/mklfs'
 NUTTX_CONFIGS = ROOT / 'os/nuttx/boards/pmb887x/configs'
+# Small build-time patches to the NuttX copy, never to the submodule (D28, doc/development.md).
+NUTTX_PATCHES = ROOT / 'os/nuttx/patches'
 VERBOSE = False
 
 
@@ -141,6 +143,7 @@ def config_inputs(cfg):
     """Files whose change needs a freshly configured NuttX tree."""
     files = [NUTTX_CONFIGS / cfg / 'defconfig', *sorted(NUTTX_CONFIGS.glob('common/*.defconfig'))]
     files += sorted((ROOT / 'os/nuttx').rglob('Kconfig'))
+    files += sorted(NUTTX_PATCHES.glob('*.patch'))
     return files
 
 
@@ -162,6 +165,9 @@ def prepare_tree(tree, cfg, gen, fresh, logfile):
         if tree.exists():
             shutil.rmtree(tree)
         archive(ROOT / 'third_party/nuttx', tree / 'nuttx')
+        for p in sorted(NUTTX_PATCHES.glob('*.patch')):
+            run(['patch', '-p1', '--forward', '--batch', '--quiet', '-i', p], cwd=tree / 'nuttx',
+                logfile=logfile)
         archive(ROOT / 'third_party/nuttx-apps', tree / 'apps')
         # NuttX downloads littlefs unless fs/littlefs/littlefs/.git exists (fs/littlefs/Make.defs).
         # It has to be a copy: lfs_util.h includes ../lfs_nuttx_defines.h.
