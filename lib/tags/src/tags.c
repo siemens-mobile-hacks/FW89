@@ -172,9 +172,8 @@ enum tx_enc legacy_enc(const struct ctx *c, const uint8_t *s, size_t n) {
 
 	while (len < n && s[len])
 		len++;
-	if (c->opt.detect_utf8 && tx_is_utf8_nonascii(s, len))
-		return TX_UTF8;
-	return c->opt.legacy == TAGS_LEGACY_CP1251 ? TX_CP1251 : TX_LATIN1;
+	enum tx_enc legacy = c->opt.legacy == TAGS_LEGACY_CP1251 ? TX_CP1251 : TX_LATIN1;
+	return c->opt.detect_utf8 ? tx_guess_8bit(s, len, legacy) : legacy;
 }
 
 void append_text(

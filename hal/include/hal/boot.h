@@ -1,0 +1,33 @@
+/* SPDX-License-Identifier: MIT */
+/* Early boot: watchdogs, clocks, flash timings and SDRAM (doc/architecture.md section 5). */
+#pragma once
+
+#include <stdint.h>
+
+/* SDRAM as hal_boot_early() maps it: CS1 (doc/hw/ebu-sdram.md fact 1). */
+#define HAL_SDRAM_BASE 0xA8000000u
+#define HAL_SDRAM_SIZE 0x01000000u
+
+/* Flags returned by hal_boot_early(). */
+#define HAL_BOOT_SCU_WDT_ON (1u << 0) /* the SCU watchdog did not report itself disabled */
+
+/*
+ * Called by head.S in SVC mode with IRQ and FIQ masked and a stack in SRAM. Switches the SCU
+ * watchdog off, takes over the PMIC watchdog pin, copies .ramfunc to SRAM and, from there, brings
+ * the clocks to 104 MHz and sets up the flash timings and SDRAM. Uses no .data or .bss, so it
+ * runs before SDRAM exists. Returns HAL_BOOT_* flags.
+ */
+uint32_t hal_boot_early(void);
+
+/*
+ * The OS layer's entry, provided by os/bare or the NuttX chip. head.S calls it after
+ * hal_boot_early() with that function's flags. .data and .bss are not initialised yet.
+ */
+_Noreturn void fw89_os_start(uint32_t boot_flags);
+
+/* 400 + the HW_DET_MOB_TYPE4..1 pins (doc/hw/boot-handover.md, "Hardware ID"). */
+uint32_t hal_boot_hwid(void);
+
+/* Current clock frequencies in Hz, computed from the CGU registers. */
+uint32_t hal_clock_cpu_hz(void);
+uint32_t hal_clock_fpi1_hz(void);

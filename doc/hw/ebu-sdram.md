@@ -64,6 +64,7 @@ Field names follow bsp `lib/gen/pmb8876_regs.h`.
 | 19 | Flash write protection: the stock sets BUSCON0 bit 31 (WRITE) on the burst window and clears it on the async alias only for the moment it writes (pairs of 0x00522600 → 0x80522600 writes at SRAM PC 0x8A134). Writes and flash commands therefore go through a window whose BUSCON WRITE bit is clear. | el71, s75 | trace-el71 lines 75–80, 95; [boot-handover.md](boot-handover.md) fact 18 | verified |
 | 20 | The stock probes other chip selects for flash. On the EL71: CS2/CS6 at 0x90000000 and CS3/CSEMU at 0x80000000, with AMD-style writes to +0xAAA. Nothing answers, and the windows are disabled again. | el71, s75 | trace (`write[2] undefined memory at 90000AAA [CS6]`) | verified |
 | 21 | CS3 ends up at 0xC0000000, 8 MiB, async (BUSCON3 = 0x00422670, BUSAP3 = 0x41F8FF00) on both phones. Which device sits there is not established; FW89 does not need it for boot. | el71, s75 | gdb-post | verified (state) |
+| 21a | The RCR write (fact 14) is two 16-bit writes, 0x60 then 0x03, to the same address: `(window & 0xFFFE0001) \| (RCR << 1)`, i.e. the RCR value on address lines A1–A16. No read-array command (0xFF) follows. The emulator decodes the RCR the same way (`qemu/hw/block/cfi-flash/intel.c`, `cfi_intel_lock_command`). | el71 (s75 same trace) | Ghidra /es89/EL71: SRAM routine 0x8A938–0x8A964, copied from flash A12E079C (fact 22); trace-flash | from stock code; verified in emulator |
 
 ## Facts: what runs from SRAM
 
@@ -105,6 +106,25 @@ on.
 - Burst flash (steps 5–6) is a speed-up and can follow later. It needs the matching RCR write,
   or the flash and the EBU disagree about the read mode.
 - On the S75, step 7 is needed before anything above 0xA2000000 is read.
+
+### FW89's implementation (T1.3)
+
+`hal/src/boot/ebu.c` writes steps 1–3 and 5–9 above with the recorded values, from SRAM, right
+after the clock switch. It leaves out:
+- intermediate values the stock builds field by field in a BUSCON while that chip select is
+  disabled, and rewrites of a value a register already holds (fact 23);
+- the flash probe (step 4), whose result is known. The EL71 therefore ends with CS2 and CS6
+  cleared instead of the probe's disabled 0x90000000 windows; the slow alias timings the probe
+  leaves in CS6 and CSEMU are written where the stock enables those aliases (steps 7 and 9).
+
+It follows the stock order on the S75, where step 7 (CS2) comes after step 8 (the second SDRAM
+block), and writes SDRMREF0 = 0x19 (fact 6a). In the emulator the register state at FW89's OS
+entry equals gdb-post on the S75, and on the EL71 apart from the probe's CS2/CS6 leftovers:
+[boot-handover.assets/fw89-postinit-el71.txt](boot-handover.assets/fw89-postinit-el71.txt),
+[boot-handover.assets/fw89-postinit-s75.txt](boot-handover.assets/fw89-postinit-s75.txt) (gdb stop
+at `fw89_os_start`; CGU differs only in CLK48M and the DMA clock, which FW89 keeps on,
+[clocks.md](clocks.md)). SDRMREF0 reads back 0xA19 there after a write of 0x19, which supports
+fact 6a. The emulator logs `program read configuration register: 5003` (el71) and `20C3` (s75).
 
 ## Compared with the bsp
 

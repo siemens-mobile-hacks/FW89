@@ -78,6 +78,14 @@ Values are identical on both phones.
 - Move to 208 MHz only after SDRAM works, using fact 8's order (EBU to the PLL first), and only on
   the EL71 until the S75 is verified.
 
+**FW89 (T1.3), `hal/src/boot/clock.c`:** steps 1–7, 9, 10 and 12 with the values above, from SRAM,
+followed directly by the EBU sequence ([ebu-sdram.md](ebu-sdram.md)). Without step 8, CLK48M stays
+on its handover source (the oscillator, CGU_CON2 = 0x00002070 at the end); without step 11 the DMA
+clock stays on (CGU_CON3 = 0x00000302). STM_CLC (step 14) is written earlier, before the PMIC
+watchdog is taken over, because the watchdog service needs a timestamp; FPI2 stays on the
+oscillator, so the STM runs at 1 MHz either way. USART0 is reprogrammed for 115200 baud at
+FPI1 = 52 MHz (BG 27, FDV 508) before the first output.
+
 ## Compared with the bsp (flasher89, validated on hardware)
 
 | Point | Stock firmware | bsp `loaders/flasher89/src/clocks.c` |

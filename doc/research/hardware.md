@@ -2,8 +2,8 @@
 
 ## EL71
 
-Sources: schematic `/workspace/pmb887x-emu/schematic/EL71_schem/TD_Repair_EL71 Diagram
-Set_R1.0.pdf` ("Swift Mainboard B2+", Q2620-A5, 2006), the emulator board config
+Sources: schematic `/workspace/reference/schematic/EL71_schem/TD_Repair_EL71 Diagram
+Set_R1.0.pdf` ("Swift Mainboard B2+", Q2620-A5, 2006; facts in [../hw/board-el71.md](../hw/board-el71.md)), the emulator board config
 `/workspace/pmb887x-emu/bsp/lib/data/board/siemens-el71.toml` (extends
 `include/siemens-sg2-elka.toml`), the Ghidra program /es89/EL71.
 
@@ -25,16 +25,20 @@ Set_R1.0.pdf` ("Swift Mainboard B2+", Q2620-A5, 2006), the emulator board config
 
 ## S75 (second v1 phone)
 
-Board config `siemens-s75.toml` (hardware ID 400), which extends `include/siemens-sg2-x75.toml`.
+Sources: schematic `/workspace/TgSorted/3-reference/schematics/S75_schem.rar/S75_schematic.PDF`,
+identical to `/workspace/reference/schematic/S75_schem/S75_schematic.PDF` (facts in
+[../hw/board-s75.md](../hw/board-s75.md)) ("X75 Minos B2", 40 sheets, version 8 of 28.07.2005; text-searchable with `pdftotext`, including
+the netlists on sheets 2–3), the board config `siemens-s75.toml` (hardware ID 400), which extends
+`include/siemens-sg2-x75.toml`.
 Same PMB8876 and DSP mask ROM 0801 as the EL71, but the x75 platform family instead of ELKA.
 
 | Part | Details | Compared with the EL71 |
 |---|---|---|
 | Flash | Two Intel chips, each 32 MiB: CS0 vendor 0x0089 device 0x880D, CS2 0x0089/0x881C. From the CFI tables in `qemu/hw/block/cfi-flash/parts.c`: 255 blocks of 128 KiB plus 4 parameter blocks of 32 KiB each (at the top of 0x880D, at the bottom of 0x881C), 64-byte write buffer. Read-while-write partitioning is unknown. | One ST chip, 256 KiB blocks |
 | SDRAM | 16 MiB on CS1 | same |
-| LCD | SSD1286, 132x176, on DIF. The bsp has `lib/gen/peripheral/lcd/SSD1286.h` and a validated `unit/lcd/ssd1286.c`; the emulator has a model. | JBT6K71, 240x320 |
+| LCD | SSD1286, 132x176. On the phone the panel hangs off an ATI Imageon W2182 multimedia chip, which sits between the SGOLD2's DIF and the display, and between the SGOLD2's I2S2 and the PMIC; the emulator has no W2182 and wires the panel to DIF ([../emu-gaps/2026-12-06-s75-w2182-missing.md](../emu-gaps/2026-12-06-s75-w2182-missing.md)). The bsp has `lib/gen/peripheral/lcd/SSD1286.h` and a validated `unit/lcd/ssd1286.c`; the emulator has a model. | JBT6K71, 240x320 |
 | PMIC | D1094xx revision 0xED at 0x31 (same model); its I2S2 receives the DSP output | same |
-| Card slot | Yes (`SD_SLOT` on MCI, card detect MMC_CD, power through CLKOUT0 = MMC_VCC_EN) | same, both with the MCI quirk `sync_on_datactrl` |
+| Card slot | Yes, an RS-MMC/MMC socket (`SD_SLOT` on MCI, card detect MMC_CD active-low, power through CLKOUT0 = MMC_VCC_EN) | TransFlash; card detect active-high and only while powered; both with the MCI quirk `sync_on_datactrl` |
 | Keys | Matrix from the x75 include plus `CAMERA` [3,10] and `PLAY_PAUSE` [4,10] | different matrix |
 | RF | HD155153NP | same |
 | Bluetooth, camera | Present on the phone, not emulated | same |

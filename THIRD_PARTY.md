@@ -25,7 +25,8 @@ Status "planned" means a roadmap task will add it.
 |---|---|---|---|---|
 | Apache NuttX | Apache-2.0 | `third_party/nuttx` (submodule) | Kernel, VFS, littlefs/vfat glue, MTD, pthreads, mqueues | submodule, `nuttx-13.1.1` |
 | NuttX apps | Apache-2.0 | `third_party/nuttx-apps` (submodule) | NSH and `ostest` for bring-up and debug builds only | submodule, `nuttx-13.1.1` |
-| pmb887x bsp | MIT | `third_party/bsp` (submodule) | Board TOMLs, register data, generated headers; reference tests | submodule, commit `e0a5937` (the emulator's pin) |
+| pmb887x bsp | MIT | `third_party/bsp` (submodule) | Board TOMLs, register data, generated headers (through `hal/regs/pmb887x.h`); reference tests. Short generic sequences adapted in `hal/src/boot/head.S`, `wdt.c`, `clock.c` and `hal/src/usart/usart.c`, attributed in their headers; its test support and EL71 audio driver are linked unchanged into the S0.3 DSP harness `test/emu/el71/dsp-hello` (a test program, not the firmware) | submodule, commit `e0a5937` (the emulator's pin) |
+| printf (eyalroz, the bsp's nested submodule) | MIT | `third_party/bsp/third_party/printf` | Pulled in by the bsp's CMake helpers; linked only into bare-metal test programs (`test/emu/el71/dsp-hello`) | commit `22318ed` (the bsp's pin), initialised by `run.py` (S0.3) |
 | littlefs | BSD-3-Clause | `third_party/littlefs` (submodule) | Flash file system; host tool `mklfs` | submodule, `v2.11.3` |
 | LVGL v9 | MIT | `third_party/lvgl` (submodule) | UI toolkit | submodule, `v9.6.0` |
 | TJpgDec | ChaN's permissive license | `third_party/tjpgd` (vendored, with `PROVENANCE`) | Cover art JPEG decode in `services/mediad` (scaled decode); not LVGL's bundled copy, see `doc/mediad.md` | R0.03 (T5.3) |
@@ -46,11 +47,12 @@ Status "planned" means a roadmap task will add it.
 | tsx (with esbuild) | MIT | host tool dependency (`tools/fw89img`, npm) | Running fw89img's TypeScript on Node | `4.23.15` (T1.1) |
 | TypeScript, `@types/node` | Apache-2.0, MIT | host tool dev dependency (`tools/fw89img`, npm) | Typecheck in the host tests | `5.9.3`, `22.20.7` (T1.1) |
 | Audio fixture encoders: FFmpeg, LAME, FLAC, vorbis-tools, opencore-amr and vo-amrwbenc (through `test/host/audio/amrtool.c`); optionally fdk-aac's `aac-enc` example for HE-AAC | LGPL/GPL (FFmpeg, LAME), BSD (FLAC, vorbis-tools), Apache-2.0 (opencore-amr, vo-amrwbenc), Fraunhofer FDK license (fdk-aac) | host tools (apt; fdk-aac built by hand, see `doc/audiod-decoders.md`) | Generating the decoder test fixtures (`test/fixtures/audio/gen.sh`) and reference decodes; never linked or shipped | in use (T5.1) |
+| Teakra, siemens-mobile-hacks fork (`teak-assembler`, `teak-disassembler`, `pmb887x_dsp_emu`) | MIT | host tools, not vendored: `dsp/tools/build-teakra.sh` fetches and builds them into `build/teakra/` | Assembler and disassembler for FW89's TeakLite code (`dsp/tools/dspasm.py`); nothing from it goes into the firmware | pinned commit `48b078bf` (S0.3) |
 | SE89 `tools/emu.py` | MIT (relicensed by its owner for FW89) | `tools/emu/emu.py` | Base of the emulator driver | copied and extended (T0.2) |
 | NumPy | BSD-3-Clause | host tool dependency (`tools/requirements.txt`) | WAV analysis and screenshot comparison in `tools/emu/` | `2.3.5` (T0.2) |
 | Pillow | MIT-CMU | host tool dependency (`tools/requirements.txt`) | PNG reading and writing in `tools/emu/` | `12.1.1` (T0.2) |
 
-Reference only, never compiled in: minimp4 (CC0), the Teakra disassembler (MIT), elfloader3-linux.
+Reference only, never compiled in: minimp4 (CC0), elfloader3-linux.
 
 ## Later (not version 1)
 

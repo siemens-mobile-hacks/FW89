@@ -1,0 +1,50 @@
+/* SPDX-License-Identifier: MIT */
+/*
+ * FW89's board: the memory map the chip's MMU code builds (doc/architecture.md section 4,
+ * "Memory map at run time"), from boardgen's board.h, and NuttX's late board init.
+ */
+#include <nuttx/config.h>
+
+#include <assert.h>
+#include <stddef.h>
+#include <syslog.h>
+
+#include <nuttx/board.h>
+#include <nuttx/fs/fs.h>
+
+#include <board.h>
+#include <hal/boot.h>
+
+#include "chip.h"
+
+static_assert(CONFIG_FW89_HARDWARE_ID == FW89_BOARD_HARDWARE_ID,
+        "the defconfig fragment and gen/board.h come from different boards");
+static_assert(CONFIG_RAM_START == HAL_SDRAM_BASE && CONFIG_RAM_SIZE == FW89_BOARD_RAM_SIZE,
+        "NuttX's RAM is the board's SDRAM");
+
+#define MIB(n)        ((uint32_t)(n) << 20)
+#define DATA_SECTIONS (FW89_FLASH_DATA_START & ~(MIB(1) - 1))
+
+const struct pmb887x_map g_pmb887x_map[] = {
+        /* Code banks: BCORE, EELITE, fw, stock and crashlog; XIP, read-only. */
+        {FW89_FLASH_BASE, DATA_SECTIONS - FW89_FLASH_BASE, PMB887X_ROM_CACHED},
+        /* Data banks: littlefs caches in RAM and CFI status reads must not be cached. */
+        {DATA_SECTIONS, FW89_FLASH_BASE + FW89_FLASH_SIZE - DATA_SECTIONS, PMB887X_RAM_UNCACHED},
+        {HAL_SDRAM_BASE, FW89_BOARD_RAM_SIZE, PMB887X_RAM_CACHED},
+        /* Internal SRAM shares the first MiB with VA 0, which stays unmapped. */
+        {0x00080000, 0x00018000, PMB887X_RAM_CACHED},
+        /* ITCM, as hal/src/boot/head.S places it. */
+        {0x01000000, 0x00002000, PMB887X_RAM_CACHED},
+        /* Peripherals up to the vector page's MiB. */
+        {0xF0000000, MIB(255), PMB887X_DEVICE},
+};
+const size_t g_pmb887x_nmap = sizeof(g_pmb887x_map) / sizeof(g_pmb887x_map[0]);
+
+void board_late_initialize(void) {
+#ifdef CONFIG_FS_PROCFS
+	int ret = nx_mount(NULL, "/proc", "procfs", 0, NULL);
+
+	if (ret < 0)
+		syslog(LOG_ERR, "procfs mount failed: %d\n", ret);
+#endif
+}

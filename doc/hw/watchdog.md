@@ -96,6 +96,13 @@ FW89's first steps:
 5. From then on, toggle DSPOUT1 bit 9 about every 1 s, never sooner than 450 ms after the last
    toggle.
 
+**FW89 (T1.3):** `hal/src/boot/wdt.c` does steps 2 and 3 in `hal_boot_early()`, before the
+clocks; STM_CLC is set to 1 MHz first so the take-over has a timestamp. `hal_pmic_wdt_poll()`
+toggles when 1 s has passed since the last toggle and does nothing before that, so no two toggles
+come closer than 1 s; callers poll it at least every 1.2 s (the SDRAM test every 64 Ki words).
+In the emulator the GPIO trace shows intervals of 1.000–1.007 s on both phones
+(`test/emu/bare_hello.py`).
+
 ## Open questions
 
 - The exact PMIC window limits and whether both edges count (facts 21–22). This needs a datasheet

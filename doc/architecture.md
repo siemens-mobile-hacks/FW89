@@ -36,14 +36,15 @@ os/bare/     hal/os.h for bare-metal tests                           -> hal
 | `hal/` | freestanding libc, the bsp's generated register headers (through `hal/regs/pmb887x.h`), `hal/os.h` |
 | `platform/` | `hal/include/hal/*.h`, `hal/os.h` |
 | `os/nuttx/` | NuttX (`<nuttx/*>`, `<arch/*>`), `hal/`, `platform/` |
-| `lib/`, `services/` | POSIX, `platform/` API, `lib/`, codecs (`audiod` only) |
+| `lib/` | POSIX and other `lib/` only (lint rule `layering-lib`) |
+| `services/` | POSIX, `platform/` API, `lib/`, codecs (`audiod` only) |
 | `ui/` | as services, plus LVGL |
 | `apps/` | `sdk/include/fw89/*.h` and POSIX only |
 
 **Where early boot code lives:** `head.S`, the watchdog service, and the clock, EBU and SDRAM
 setup touch registers, so they live in `hal/src/boot/`. Both `os/bare` and the NuttX chip use
 them. `os/bare/` holds only the bare-metal main, its linker script and its `hal/os.h`
-implementation. The register shim `hal/regs/pmb887x.h` (which includes the bsp's generated
+implementation with its exception vectors; it reaches the VIC through `hal/vic.h`. The register shim `hal/regs/pmb887x.h` (which includes the bsp's generated
 headers) is created by T1.3, the first task that needs it.
 
 **What the rules guarantee:**
@@ -54,6 +55,9 @@ headers) is created by T1.3, the first task that needs it.
 **How the rules are enforced:**
 - `scripts/check.sh` greps for forbidden includes.
 - Each CMake target gets only its allowed include paths.
+- The build runs `tools/check_includes.py` in front of the compiler for every FW89 target, so a
+  forbidden include fails the build, not only the lint. Include paths alone can't keep NuttX out
+  of the upper layers: NuttX's POSIX headers include `<nuttx/…>` themselves.
 - `hal/` and `platform/` also build in a host configuration and in `os/bare`, so a stray NuttX
   include fails the build.
 
@@ -80,7 +84,8 @@ The contract between the drivers and whatever OS is underneath. It is implemente
 
 ```
 FW89/
-  LICENSE README.md AGENTS.md BRIEF.md THIRD_PARTY.md CMakeLists.txt
+  LICENSE README.md AGENTS.md BRIEF.md THIRD_PARTY.md CMakeLists.txt (the firmware userland)
+  cmake/arm-none-eabi.cmake        toolchain file of the firmware build
   scripts/check.sh                 lint, builds, host tests, emulator tests (section 9)
   boards/                          FW89 board overlays: el71.toml, s75.toml (+ shared family files)
   hal/include/hal/  hal/regs/  hal/src/<block>/  hal/src/boot/
@@ -206,7 +211,10 @@ fit the 8 MiB phones.
    leaves out. NuttX's download steps are pre-provisioned from submodules so builds work
    offline ([spikes/S0.1-nuttx.md](spikes/S0.1-nuttx.md)).
 3. CMake builds the rest (lib, services, ui, apps, LVGL, codecs, generated fonts and strings)
-   against the export → `fw89-el71.elf` → `objcopy` → `mkimage` fills in the header.
+   against the export → `build/el71/fw89-el71.elf` → `mkimage` flattens it (as `objcopy -O
+   binary` would) and fills in the header → `build/el71/fw89-el71.img`. The build fails if the
+   image is larger than the fw region. `--debug` builds into `build/el71-debug/`. Details:
+   [development.md](development.md#building-fw89).
 
 ### Making a flash for the emulator
 
@@ -248,7 +256,8 @@ web-tools, V_Klay). It never contains the bootcore.
    - start NuttX (`nx_start`).
 5. **Interrupts and timers:**
    - The Infineon VIC feeds `arm_decodeirq`.
-   - FIQ is reserved for a future GSM layer 1; for now it logs.
+   - FIQ is reserved for a future GSM layer 1; for now it logs. NuttX's ARM9 code starts every
+     thread with FIQ masked, so a layer 1 on FIQ needs its own design (T2.1).
    - GPTU0 drives the tick (tickless later), STM is the clock source, and USART0 is the console.
 6. **Vectors and SVC:** the SVC handler is NuttX's own (no foreign-SWI hook, D17).
    - The chip owns the head and the vector table. Vectors are high (0xFFFF0000), one 4 KiB SRAM
@@ -259,7 +268,7 @@ web-tools, V_Klay). It never contains the bootcore.
    - keypad, panel and backlight, RTC;
    - MTD and littlefs, MMCI and vfat (on phones with a card slot);
    - DSP boot;
-   - finally `fw89_main`, which starts the services and the UI.
+   - finally `fw89_main` (`services/init`), which starts the services and the UI.
 
 **Verified first, in this order (T0.4, T1.3, T2.1):**
 1. The CPU and peripheral state at the bootcore's jump (gdb on the stock entry).
@@ -313,8 +322,8 @@ web-tools, V_Klay). It never contains the bootcore.
 - the DSP: reset, the boot protocol and the three command pipes, with per-pipe queues and
   completion interrupts;
 - the startup stream from the stock region, chosen by mask-ROM ID and hash (D12);
-- FW89's own DSP code: extra PLOAD records and run-time overlays via WRITE_PROG, plus routes for
-  user-extension command IDs 53–66. This code is FW89's (MIT), so it is built into the FW89
+- FW89's own DSP code: WRITE_PROG after the stream's BRANCH (D23) and run-time overlays the
+  same way, plus routes for user-extension command IDs 53–66 written last. This code is FW89's (MIT), so it is built into the FW89
   image as read-only data; the stock region holds only the stock stream.
 
 **Pipe use:** pipe 0 is reserved for a future layer 1, pipe 1 carries configuration, pipe 2
@@ -459,5 +468,7 @@ GitHub Actions can run the same script later. Without the fullflash it runs tier
   They also offer a serial test console that reports the current screen and the player state, so
   screenshots and assertions are repeatable.
 
-**Bare-metal HAL tests** (`os/bare`, T2.3) run in the emulator over serial boot, in the bsp unit
-tests' TAP format.
+**Bare-metal HAL tests** (`os/bare`, `test/hal/`, T2.3) run in the emulator in the bsp unit
+tests' TAP format. The test program is a FW89 image in a copy of the fullflash, like any FW89
+build, so it starts through the bootcore and `hal_boot_early()` and tests run on the real board
+init; `tools/emu/haltest.py` builds, runs and judges it ([development.md](development.md#hal-tests)).

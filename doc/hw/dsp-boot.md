@@ -13,8 +13,9 @@ build time (D1, D12, D14) and boots the DSP with it:
 After that the runtime command pipes accept the audio commands described in
 [dsp-audio-el71.md](dsp-audio-el71.md) and [dsp-audio-s75.md](dsp-audio-s75.md). The 0800
 streams are byte-identical on both phones. The S75's 0801 stream is the EL71's with 5 extra
-program words. FW89's own records go after the stream's and before the BRANCH (D12); where they
-can go is in [dsp-memory-map.md](dsp-memory-map.md).
+program words. The stream's start code zeroes the free P-RAM after the BRANCH
+([dsp-memory-map.md](dsp-memory-map.md) fact 18), so FW89's code goes in with WRITE_PROG after the
+BRANCH; only routes and data may go in as extra records before it (facts 15–17 below).
 
 ## Streams per phone and mask
 
@@ -68,16 +69,22 @@ Trace names are defined under [How the traces were made](#how-the-traces-were-ma
 | 12 | PCM playback doesn't need the commands of fact 11: the bsp's hardware-validated playback test boots the stream and sends only the audio commands. | el71 | bsp `unit/dsp/audio/i2s-playback/test.c`, `unit/dsp/runtime.c` | from stock code (bsp, validated on hardware by the bsp) |
 | 13 | When no audio or modem job runs, the stock firmware gates the DSP clock: CGU_CON2 alternates between 0x2000E073 (DSP on PHASE1) and 0x1000E077 (DSP_CLKSEL = 7, disabled). Before sending a command it switches the clock back on. | el71 | trace T-EL71 (CGU_CON2 writes between commands) | verified (emulated) |
 | 14 | The S75 also sets CGU_CON2 bit 24 (0x2000E073 → 0x2100E073) around audio start. Its meaning isn't decoded by the emulator's register names. | s75 | trace T-S75-MP3 73.084417 s | verified (value); meaning open |
+| 15 | **Command handler contract** (mask ROM 0801 pipe dispatcher): for a command 1–0x43 the handler is called with r0 pointing at pipe word 1 (the first parameter) and b1 = −ID. When it returns, the low word of b1 is written to pipe word 0 as the reply, so a handler accepts by leaving b1 alone and rejects by clearing b1 (as P:28D7 does). Handlers run inside the DSP's command interrupt with interrupts disabled, and the interrupt entry saves st0–st2, r0–r5, r7, a0, a1, b0, b1, sv, cfgi, cfgj, x0, y0 and p, so a handler may use r0–r5, r7, a0, a1 and b0 freely; it must keep r6, b1 and the stack balanced. Reply data go back in the pipe's parameter words. | el71, s75 | mask ROM listing `third_party/bsp/rom/dsp/0801.txt` P:286E–28D7 (dispatcher, reject handler) and P:24B0 (interrupt entry); S0.3 harness `test/emu/el71/dsp-hello` checks 7–19 (commands 53 and 54 written to this contract) | verified (emulated, el71) |
+| 16 | A command handler runs to completion before the next interrupt is taken, so its run time adds directly to the stock code's interrupt latency (PCM and modem work also run in interrupts). Long jobs need to be split into short commands or run from the stream's lower-priority task interrupt (INT2, P:23C3, which re-enables interrupts around each task). | el71, s75 | mask ROM listing `0801.txt` P:24B0; stream disassembly P:23C3–2451 (INT2, `eint` around the task call) | from stock code |
+| 17 | Commands 53–66 can be routed at run time: a WRITE_PROG of the two-word branch to P:1FC0 + 2·(ID − 35) takes effect with the next command. FW89 commands 53 and 54, and overlays swapped at P:1B00 with WRITE_PROG, answered on pipes 0–2; DSET_VOL (40) was still acknowledged afterwards, and 211 FW89 commands sent between PCM buffer refills during 3.17 s of stock playback were all answered without disturbing the tone. | el71 | S0.3 harness checks 6–30; [S0.3](../spikes/S0.3-dsp-toolchain.md) | verified (emulated) |
 
 ## Sequence
 
 1. CGU: PHASE1 powered and selected for the DSP (fact 3).
 2. DSP_CLC = 0x100 (fact 4).
 3. Read shared word 0, pick the stream for that mask (fact 5). FW89 v1 only needs 0801.
-4. For each stream record, then FW89's own PLOAD/DLOAD records: write it at shared word 2, set
+4. For each stream record, then FW89's own DLOAD records: write it at shared word 2, set
    flag 0, pulse DSP interrupt 0, wait for flag 0 to clear (fact 7).
-5. BRANCH 0x0020.
-6. Runtime commands through pipes 0–2 (fact 10). Audio sequences are in the audio files.
+5. BRANCH 0x0020. The stream's start code zeroes the free P-RAM
+   ([dsp-memory-map.md](dsp-memory-map.md) fact 18).
+6. FW89's code with WRITE_PROG (34) into the free P-RAM, then its routes over trampolines 53–66
+   (fact 17), so no route points at missing code.
+7. Runtime commands through pipes 0–2 (fact 10). Audio sequences are in the audio files.
 
 ## How the traces were made
 

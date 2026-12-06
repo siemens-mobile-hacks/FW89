@@ -40,6 +40,7 @@ with the evidence.
 | S75 fullflash (stock v40) | `FW89_FULLFLASH_S75=/workspace/fullflashes/S75v40lg1.bin` |
 | Emulator | `PMB887X_EMU=/workspace/pmb887x-emu/build-fresh/pmb887x-emu` (docs: `/workspace/pmb887x-emu/docs/usage.md`) |
 | bsp (board data, registers, validated tests) | `third_party/bsp` after T0.1; before that `/workspace/pmb887x-emu/bsp` |
+| Schematics (reference only, never copied into the repo) | `/workspace/reference/schematic/<MODEL>_schem/` (about 50 models; index and readability in `doc/research/schematics.md`). Facts already extracted: `doc/hw/board-el71.md`, `doc/hw/board-s75.md`. `pdftotext -layout` reads the text-based PDFs; confirm pins on rendered crops. Cite page, sheet and net names. |
 | Stock EL71 firmware in Ghidra | MCP program `/es89/EL71` (EL71v45). **Read-only:** no renaming, comments or saving. There is no S75 program; ask the coordinator if you need one. |
 | Toolchain | `scripts/setup-toolchain.sh` (from T0.1) installs `arm-none-eabi-gcc`, newlib, CMake and the Python venv. The container doesn't have them by default and sometimes loses packages: rerun the script. |
 | Emulator driver | `tools/emu/emu.py` (from T0.2). Before T0.2 lands, run the emulator directly on a copy in your `tmp/`. **Don't run** `/workspace/es89/tools/emu.py`: it writes its run state into es89. |
@@ -197,5 +198,53 @@ exactly these names.
     THIRD_PARTY.md row.
   - Measure heap with a counting allocator and run host tests under ASan and UBSan.
   - Licensing is decision D6, not D5.
+- **S0.3** (D23):
+  - FW89 DSP code goes in with WRITE_PROG after the BRANCH; PLOAD before it is zeroed.
+  - Build DSP code with `dsp/tools/build-teakra.sh` + `dspasm.py`; Teakra aborts on some
+    TeakLite-only operands (`dvm`, `icr`, ext registers, register-matrix multiplies).
+  - Bare-metal emulator harnesses live in `test/emu/<board>/<name>/` with `run.py` (exit 77 =
+    skipped); the lint's register-header exception lists each harness directory.
+- **T1.3:**
+  - `test/emu/bare_hello.py` is the pattern for emulator acceptance tests (build flash, start
+    with `--serial --trace-io GPIO --trace-time`, wait for serial text, fw89img verify).
+  - `emu.py wait --serial` regexes don't treat `^`/`$` per line; match `\n` instead.
+  - gdb: see `doc/development.md` "Debugging FW89 with gdb"; for a second gdb instance pass
+    `-- -gdb tcp:127.0.0.1:PORT -S`.
+  - `scripts/check.sh` runs all four tiers now; set both `FW89_FULLFLASH_*` and expect build
+    and emu to PASS, not SKIP.
+- **T4.1:**
+  - Use `lib/text`, `lib/path`, `lib/bus`, `lib/settings`; don't write local stand-ins.
+  - Message types and topics are registered in `lib/bus/include/bus/types.h`: each owner has a
+    block of 256 numbers written out explicitly (0x05xx is T5.1's decoders); settings namespace
+    ids are append-only in `settings.h`.
+  - `lib/` may include only POSIX and other `lib/` code (lint `layering-lib`).
+  - check.sh tier 3 prints `lib/` line coverage (`scripts/coverage.py`).
+- **T2.1:**
+  - NuttX images: `tools/fw89.py build --board B [--config nsh|fw89] [--debug]` (T2.2);
+    acceptance pattern `test/emu/nuttx_nsh.py --board B [--uptime S] [--ostest] [--idle S]`.
+  - Drivers use `hal/include/hal/os.h` (IRQ attach/enable, delays, time, 48-byte opaque
+    mutex/semaphore, DMA cache clean that drains the write buffer, logging); `os/bare` and the
+    NuttX adapter both implement it. `hal_sem_post` is interrupt-safe.
+  - The PMIC watchdog is served from the NuttX tick interrupt; GPTU0 T2A is the tick, STM is the
+    clock (it has no interrupt: `doc/hw/timers.md`).
+  - Board Kconfig declares every `CONFIG_FW89_*` option from boardgen; add new ones there.
+- **T2.2** (`doc/development.md`, "Building FW89"):
+  - `tools/fw89.py build|flash|run|clean --board el71|s75 [--debug] [--config fw89|nsh]`;
+    release in `build/<b>/`, debug in `build/<b>-debug/`, flashes `flash.bin` /
+    `flash-nsh.bin` there.
+  - New `lib/*`, `services/*`, `ui`, `apps/*` directories with a `CMakeLists.txt` are picked up
+    automatically; `tools/check_includes.py` enforces layering at compile time; FW89 code builds
+    with `-Werror` (note `uint32_t` is `unsigned long` on arm-none-eabi: use `PRIu32`).
+  - Codec code goes in `third_party/codecs/CMakeLists.txt` (built as ARM) or the
+    `FW89_ARM_CODE` list.
+  - `fw89_main` lives in `services/init/`.
+- **T2.3** (`doc/development.md`, "HAL tests"):
+  - Every `hal/` driver gets a suite in `test/hal/suites/<name>.c`, run on both phones by
+    `tools/emu/haltest.py --board B [--suite S]` and by check.sh. Add the driver's sources to
+    `hal_src` in `os/bare/build.sh`.
+  - `os/bare` runs low vectors in ITCM at 0 with real VIC dispatch (`hal/vic.h`); bare waits spin
+    without WFI.
+  - `hal_usart0_flush` returns at the FIFO level, not when the last bit is out: wait two
+    character times before reprogramming USART0.
 - **Merges:** `git merge` writes its default message without the trailer; use `-m` with the
-  trailer lines, or amend the merge commit.
+  trailer lines, or amend the merge commit. The lint refuses unresolved conflict markers.

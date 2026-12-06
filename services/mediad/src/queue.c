@@ -364,7 +364,7 @@ static int write_m3u8(struct mediad *md, const char *path, const char *rel_dir) 
 		if (mdx_track_path(&md->idx, md->items[i], p, sizeof(p)) < 0 ||
 		        mdx_track(&md->idx, md->items[i], &t) != MDX_OK)
 			continue;
-		snprintf(line, sizeof(line), "#EXTINF:%u,\n", t.duration_ms / 1000);
+		snprintf(line, sizeof(line), "#EXTINF:%u,\n", (unsigned)(t.duration_ms / 1000));
 		ok = write_str(fd, line);
 		/* Under the playlist's own directory: relative, so the card works elsewhere. */
 		const char *out = p;

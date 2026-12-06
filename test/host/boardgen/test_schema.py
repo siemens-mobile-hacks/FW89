@@ -139,7 +139,7 @@ class Overlay(Base):
                      (r'^stream = 0xA0C83C18.*\n', ''))
         self.refused('lower-case SHA-256', 'el71', (r'"e8c1e3dd', '"E8C1E3DD'))
         self.refused('"hardware_id" = 0x10000 is out of range', 'el71',
-                     (r'^bsp = "siemens-el71"', 'bsp = "siemens-el71"\nhardware_id = 0x10000'))
+                     (r'^hardware_id = \d+', 'hardware_id = 0x10000'))
         self.refused('test.toml: ', 'el71', (r'^\[panel\]', '[panel'))
 
     def test_bad_board_names(self):

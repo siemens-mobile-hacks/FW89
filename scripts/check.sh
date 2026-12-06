@@ -32,9 +32,37 @@ tier_lint() {
 	return "$status"
 }
 
+# Both boards: the bare-metal image of T1.3 (os/bare/build.sh), NuttX's NSH image for bring-up
+# and FW89's image in release and debug (tools/fw89.py build). fw89.py's output goes to
+# build/check-build-<board>-<what>.log.
 tier_build() {
-	echo "skipped (not implemented yet)"
-	return "$SKIP"
+	if ! command -v arm-none-eabi-gcc >/dev/null; then
+		echo "skipped: arm-none-eabi-gcc not found; run scripts/setup-toolchain.sh"
+		return "$SKIP"
+	fi
+	if [ ! -d tools/fw89img/node_modules/tsx ] || ! command -v node >/dev/null; then
+		echo "skipped: node or fw89img's dependencies missing; run scripts/setup-toolchain.sh"
+		return "$SKIP"
+	fi
+	mkdir -p build
+	local status=0 board what log
+	for board in el71 s75; do
+		echo "bare image, $board:"
+		os/bare/build.sh "$board" || status=1
+		for what in nsh release debug; do
+			echo "$what image, $board:"
+			log=build/check-build-$board-$what.log
+			case $what in
+				nsh) set -- --config nsh ;;
+				release) set -- ;;
+				debug) set -- --debug ;;
+			esac
+			python3 tools/fw89.py build --board "$board" "$@" >"$log" 2>&1 ||
+				{ tail -40 "$log"; status=1; }
+			grep -E '^fw89: .*(\.img:|error)' "$log"
+		done
+	done
+	return "$status"
 }
 
 tier_host() {
@@ -50,14 +78,65 @@ tier_host() {
 		echo "node or fw89img's dependencies missing; run scripts/setup-toolchain.sh"
 		return 1
 	fi
+	if ! command -v gcov >/dev/null; then
+		echo "gcov not found; run scripts/setup-toolchain.sh"
+		return 1
+	fi
 	cmake -S test/host -B build/host >/dev/null || return 1
 	cmake --build build/host --parallel >/dev/null || cmake --build build/host || return 1
-	ctest --test-dir build/host --output-on-failure
+	find build/host -name '*.gcda' -delete
+	local status=0
+	ctest --test-dir build/host --output-on-failure || status=1
+	echo "coverage:"
+	python3 scripts/coverage.py --build build/host || status=1
+	return "$status"
 }
 
+# On each board whose fullflash is named: the bare-metal first light (T1.3), the NuttX NSH boot
+# with the uptime check (T2.1), and FW89's image, release and debug, up to fw89_main's banner and
+# bus check (T2.2). Instance names start with the tree's directory name, as BRIEF.md asks.
 tier_emu() {
-	echo "skipped (not implemented yet)"
-	return "$SKIP"
+	local status=0 ran=0 board var tree debug log
+	tree=$(basename "$PWD")
+	for board in el71 s75; do
+		var=FW89_FULLFLASH_${board^^}
+		if [ -z "${!var:-}" ]; then
+			echo "$board: skipped ($var not set)"
+			continue
+		fi
+		ran=1
+		python3 test/emu/bare_hello.py --board "$board" --heartbeats 10 \
+			--name "$tree-bare-hello-$board" || status=1
+		log=build/check-emu-$board-nsh.log
+		python3 test/emu/nuttx_nsh.py --board "$board" --uptime 30 \
+			--name "$tree-nuttx-nsh-$board" >"$log" 2>&1 || status=1
+		grep -E '^(uptime|PM_WADOG|FAIL|PASS)' "$log"
+		for debug in release debug; do
+			log=build/check-emu-$board-fw89-$debug.log
+			set --
+			if [ "$debug" = debug ]; then set -- --debug; fi
+			python3 test/emu/nuttx_nsh.py --board "$board" --config fw89 "$@" \
+				--banner-timeout 30 --main-timeout 30 --idle 5 \
+				--name "$tree-fw89-$board" >"$log" 2>&1 || status=1
+			grep -E '^(PM_WADOG|FAIL|PASS)' "$log"
+		done
+		# --- T2.3 HAL tests: every suite in test/hal/suites/, built by os/bare/build.sh; on the
+		# EL71 also the selftest whose failing assertion must fail the run (doc/development.md).
+		python3 tools/emu/haltest.py --board "$board" \
+			--name "$tree-haltest-$board" >"build/check-emu-$board-haltest.log" 2>&1 ||
+			status=1
+		grep -E '^(PM_WADOG|FAIL|PASS)' "build/check-emu-$board-haltest.log"
+		if [ "$board" = el71 ]; then
+			python3 tools/emu/haltest.py --board el71 --suite fail \
+				--expect-fail 'fail: deliberately failing assertion' \
+				--name "$tree-haltest-fail-el71" >build/check-emu-el71-haltest-fail.log 2>&1 ||
+				status=1
+			grep -E '^(FAIL|PASS)' build/check-emu-el71-haltest-fail.log
+		fi
+		# --- end of T2.3 HAL tests
+	done
+	[ "$ran" -eq 1 ] || return "$SKIP"
+	return "$status"
 }
 
 tiers=("$@")

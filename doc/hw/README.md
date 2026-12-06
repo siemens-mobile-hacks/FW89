@@ -45,7 +45,9 @@ Step-by-step, where order matters.
 | File | From task |
 |---|---|
 | `boot-handover.md`, `clocks.md`, `watchdog.md`, `ebu-sdram.md` | T0.4 |
+| `board-el71.md`, `board-s75.md` (service-schematic facts and pin cross-check) | schematics research |
 | `dsp-boot.md`, `dsp-audio-el71.md`, `dsp-audio-s75.md`, `dsp-memory-map.md` | S0.2 |
+| `interrupts.md`, `timers.md`, `usart.md` | T2.1 |
 | `nor-flash.md` | T3.1 |
 | `display.md` | T3.2 |
 | `keypad.md` | T3.3 |

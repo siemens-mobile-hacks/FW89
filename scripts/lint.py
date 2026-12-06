@@ -29,7 +29,7 @@ MAX_SIZE = 512 * 1024
 SIZE_EXEMPT_DIRS = ("third_party/", "test/fixtures/")
 FORBIDDEN_NAMES = ("user-rom*", "*.bin", "*.fbk", "*.esn")
 
-SPDX_SUFFIXES = {".c", ".h", ".S", ".py", ".ts", ".mjs", ".sh", ".cmake"}
+SPDX_SUFFIXES = {".c", ".h", ".S", ".py", ".ts", ".mjs", ".sh", ".cmake", ".asm", ".inc", ".ld"}
 SPDX_NAMES = {"CMakeLists.txt"}
 SPDX_SEARCH_LINES = 20
 SPDX_RE = re.compile(r"SPDX-License-Identifier:\s*\S")
@@ -46,7 +46,9 @@ REGS_INCLUDE_RE = re.compile(
     r"|(^|/)gen/(cpu|dsp|board\w*|peripheral/.+)\.h$"
     r"|(^|/)pmb887[0-9x]\w*\.h$"
 )
-REGS_ALLOWED = ("hal/", "os/nuttx/arch/")
+# Bare-metal emulator test programs that drive the hardware without FW89's layers, and the HAL
+# tests, which check the register state the HAL leaves.
+REGS_ALLOWED = ("hal/", "os/nuttx/arch/", "test/emu/el71/dsp-hello/", "test/hal/")
 
 # C17 and POSIX.1-2017 headers: the only system headers apps/ may include besides <fw89/...>.
 LIBC_POSIX_HEADERS = set("""
@@ -110,8 +112,24 @@ def tree_files(root):
     return sorted(files)
 
 
-def check_includes(rel, text, out):
+def lib_header(root, inc):
+    """True if inc names a public header of a library under lib/ (lib/<name>/include/<inc>)."""
+    lib = root / "lib"
+    return lib.is_dir() and any((d / "include" / inc).is_file() for d in lib.iterdir())
+
+
+def lib_include_ok(root, rel, bracket, inc):
+    if inc in LIBC_POSIX_HEADERS or lib_header(root, inc):
+        return True
+    if bracket == '"':
+        target = posixpath.normpath(posixpath.join(posixpath.dirname(rel), inc))
+        return target.startswith("lib/") and (root / target).is_file()
+    return False
+
+
+def check_includes(root, rel, text, out):
     in_apps = rel.startswith("apps/")
+    in_lib = rel.startswith("lib/")
     app_dir = "/".join(rel.split("/")[:2]) + "/" if rel.count("/") >= 2 else "apps/"
     for lineno, line in enumerate(text.splitlines(), 1):
         m = INCLUDE_RE.match(line)
@@ -123,7 +141,11 @@ def check_includes(rel, text, out):
                 f"NuttX header {inc} included outside os/"))
         if REGS_INCLUDE_RE.search(inc) and not rel.startswith(REGS_ALLOWED):
             out.append(Violation("layering-regs", rel, lineno,
-                f"register header {inc} included outside hal/ and os/nuttx/arch/"))
+                f"register header {inc} included outside " + ", ".join(REGS_ALLOWED)))
+        reported = NUTTX_INCLUDE_RE.match(inc) or REGS_INCLUDE_RE.search(inc)
+        if in_lib and not reported and not lib_include_ok(root, rel, bracket, inc):
+            out.append(Violation("layering-lib", rel, lineno,
+                f"lib/ may include only libc/POSIX headers and lib/ headers, not {inc}"))
         if in_apps:
             if bracket == "<":
                 if not inc.startswith("fw89/") and inc not in LIBC_POSIX_HEADERS:
@@ -165,7 +187,12 @@ def check_file(root, rel, hashes, allow, out):
             out.append(Violation("spdx", rel, 0,
                 f"no SPDX-License-Identifier line in the first {SPDX_SEARCH_LINES} lines"))
     if suffix in C_SUFFIXES:
-        check_includes(rel, data.decode("utf-8", "replace"), out)
+        check_includes(root, rel, data.decode("utf-8", "replace"), out)
+    if b"\0" not in data[:8192]:
+        for no, line in enumerate(data.decode("utf-8", "replace").splitlines(), 1):
+            if line.startswith(("<<<<<<< ", ">>>>>>> ")):
+                out.append(Violation("merge-marker", rel, no, "unresolved merge conflict marker"))
+                break
 
 
 def scan(root, files):

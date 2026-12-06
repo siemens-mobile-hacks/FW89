@@ -1,0 +1,65 @@
+#
+# SPDX-License-Identifier: MIT
+#
+# FW89's NuttX board, one for every phone. The phone is chosen by boardgen's defconfig fragment
+# (build/<board>/gen/defconfig.fragment), whose CONFIG_FW89_* options are declared here; NuttX
+# would drop undeclared options silently.
+#
+
+config FW89_BOARD
+	string "FW89 board name"
+	default ""
+
+config FW89_BOARD_EL71
+	bool "EL71"
+
+config FW89_BOARD_S75
+	bool "S75"
+
+config FW89_HARDWARE_ID
+	int "Expected hardware ID"
+	default 0
+
+config FW89_PANEL_JBT6K71
+	bool "JBT6K71 panel"
+
+config FW89_PANEL_SSD1286
+	bool "SSD1286 panel"
+
+config FW89_PANEL_WIDTH
+	int "Panel width"
+	default 0
+
+config FW89_PANEL_HEIGHT
+	int "Panel height"
+	default 0
+
+config FW89_DSP_PERSONALITY
+	string "DSP personality"
+	default ""
+
+config FW89_FLASH_BLOCK_SIZE
+	int "NOR erase block size"
+	default 0
+
+config FW89_DATA_START
+	hex "Data region start"
+	default 0x0
+
+config FW89_DATA_SIZE
+	hex "Data region size"
+	default 0x0
+
+config FW89_CRASHLOG_START
+	hex "Crash log region start"
+	default 0x0
+
+config FW89_CRASHLOG_SIZE
+	hex "Crash log region size"
+	default 0x0
+
+config FW89_HAVE_CARD
+	bool "Card slot"
+
+config FW89_HAVE_SLIDER
+	bool "Slider"

@@ -1,0 +1,36 @@
+############################################################################
+# SPDX-License-Identifier: MIT
+#
+# FW89's PMB887x chip. NuttX's ARM9 code comes from arch/arm/src/arm/Make.defs; the chip
+# replaces the head with hal/src/boot/head.S (shared with os/bare) and brings its own vector
+# table. hal/ and os/nuttx/adapters/ are compiled here too, from the fw89/ copy that
+# tools/fw89.py puts next to the NuttX tree.
+############################################################################
+
+include arm/Make.defs
+
+FW89_DIR := $(TOPDIR)/../fw89
+
+# hal/ include order: boardgen's gen/ before the bsp's gen/, which has a board.h of its own
+# (hal/regs/pmb887x.h).
+INCLUDES += -I$(FW89_DIR)/hal/include -I$(FW89_DIR)/gen -I$(FW89_DIR)/hal/regs
+INCLUDES += -I$(FW89_DIR)/bsp/lib/gen
+
+# Relative to arch/arm/src, where this file is read: NuttX's tools/mkdeps finds sources only by
+# relative paths.
+FW89_SRC := ../../../../fw89
+VPATH += $(FW89_SRC)/hal/src/boot $(FW89_SRC)/hal/src/stm $(FW89_SRC)/hal/src/usart
+VPATH += $(FW89_SRC)/os/nuttx/adapters
+
+HEAD_ASRC = head.S
+
+CHIP_ASRCS = pmb887x_vectors.S
+CHIP_CSRCS = pmb887x_start.c pmb887x_mmu.c pmb887x_irq.c pmb887x_timer.c pmb887x_serial.c
+CHIP_CSRCS += pmb887x_idle.c pmb887x_cache.c
+
+HAL_CSRCS = boot.c wdt.c clock.c ebu.c hwid.c stm.c usart.c
+CHIP_CSRCS += $(HAL_CSRCS)
+CHIP_CSRCS += hal_os.c
+
+# .ramfunc code must not turn loops into calls to memcpy/memset in flash.
+$(HAL_CSRCS:.c=$(OBJEXT)): CFLAGS += -fno-tree-loop-distribute-patterns

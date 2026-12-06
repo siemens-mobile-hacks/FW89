@@ -33,7 +33,8 @@ What is blocked, and what was left undone because of it.
 ## Open gaps
 
 The emulator audit ([../research/emulator-audit.md](../research/emulator-audit.md), T0.2)
-confirmed the two gaps known from research and found three more.
+confirmed the two gaps known from research and found three more; the schematics research
+added three.
 
 | File | Phones | Gap |
 |---|---|---|
@@ -42,6 +43,9 @@ confirmed the two gaps known from research and found three more.
 | [2026-12-06-battery-adc-fixed.md](2026-12-06-battery-adc-fixed.md) | el71, s75 | Battery and other analog inputs can't change while the phone runs |
 | [2026-12-06-el71-slider-fixed.md](2026-12-06-el71-slider-fixed.md) | el71 | The slider can't be opened or closed |
 | [2026-12-06-s68-sd-slot.md](2026-12-06-s68-sd-slot.md) | s68 (later) | The S68 board inherits a card slot the phone doesn't have |
+| [2026-12-06-el71-card-detect-polarity.md](2026-12-06-el71-card-detect-polarity.md) | el71 | Card detect is active-low and ignores card power; the EL71's is active-high and only while powered |
+| [2026-12-06-s75-w2182-missing.md](2026-12-06-s75-w2182-missing.md) | s75 (sl75, c81) | No W2182 multimedia chip: LCD and I2S wired straight to the SGOLD2, GPIO 87/89 unnamed |
+| [2026-12-06-el71-board-names.md](2026-12-06-el71-board-names.md) | el71 | Slider switch names swapped, [1,6]/[2,6] key names differ from the schematic, HWID comment |
 
 Not a gap: older automation scripts use `PMB887X_KEYSEQ`, which the current emulator no longer
 supports; the scripts are outdated.

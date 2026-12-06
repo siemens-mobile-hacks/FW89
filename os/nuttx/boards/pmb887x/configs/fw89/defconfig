@@ -1,0 +1,10 @@
+#
+# SPDX-License-Identifier: MIT
+#
+# FW89 release build (tools/fw89.py build). boardgen.defconfig is the phone's fragment, which
+# fw89.py puts into configs/common of the build tree.
+#
+#include "base.defconfig"
+#include "boardgen.defconfig"
+#include "fw89.defconfig"
+CONFIG_NDEBUG=y

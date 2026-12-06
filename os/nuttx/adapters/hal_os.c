@@ -1,0 +1,187 @@
+/* SPDX-License-Identifier: MIT */
+/* hal/os.h on NuttX (doc/architecture.md section 2). Compiled into the chip's library. */
+#include <nuttx/config.h>
+
+#include <assert.h>
+#include <errno.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <stdint.h>
+#include <syslog.h>
+
+#include <nuttx/arch.h>
+#include <nuttx/cache.h>
+#include <nuttx/clock.h>
+#include <nuttx/irq.h>
+#include <nuttx/kmalloc.h>
+#include <nuttx/mutex.h>
+#include <nuttx/semaphore.h>
+#include <nuttx/signal.h>
+
+#include <hal/os.h>
+#include <hal/stm.h>
+
+#include "chip.h"
+
+static_assert(sizeof(sem_t) <= HAL_OS_OPAQUE_SIZE, "sem_t does not fit hal_sem_t");
+static_assert(_Alignof(sem_t) <= HAL_OS_OPAQUE_ALIGN, "sem_t needs more alignment");
+static_assert(sizeof(mutex_t) <= HAL_OS_OPAQUE_SIZE, "mutex_t does not fit hal_mutex_t");
+static_assert(_Alignof(mutex_t) <= HAL_OS_OPAQUE_ALIGN, "mutex_t needs more alignment");
+static_assert(HAL_DCACHE_LINE == 32, "ARM926EJ-S cache line");
+
+#define LOG_LINE_MAX 160
+
+struct irq_slot {
+	hal_irq_handler_t handler;
+	void *arg;
+};
+
+static struct irq_slot g_irq_slots[NR_IRQS];
+
+static int irq_trampoline(int irq, void *context, void *arg) {
+	const struct irq_slot *slot = arg;
+
+	UNUSED(context);
+	slot->handler(irq, slot->arg);
+	return OK;
+}
+
+int hal_irq_attach(int irq, hal_irq_handler_t handler, void *arg) {
+	if (irq <= 0 || irq >= NR_IRQS || handler == NULL)
+		return -EINVAL;
+
+	irqstate_t flags = up_irq_save();
+	g_irq_slots[irq].handler = handler;
+	g_irq_slots[irq].arg = arg;
+	int ret = irq_attach(irq, irq_trampoline, &g_irq_slots[irq]);
+	up_irq_restore(flags);
+	return ret;
+}
+
+void hal_irq_enable(int irq) {
+	up_enable_irq(irq);
+}
+
+void hal_irq_disable(int irq) {
+	up_disable_irq(irq);
+}
+
+int hal_irq_set_prio(int irq, int prio) {
+#ifdef CONFIG_ARCH_IRQPRIO
+	return up_prioritize_irq(irq, prio);
+#else
+	UNUSED(irq);
+	UNUSED(prio);
+	return -ENOSYS;
+#endif
+}
+
+hal_irqstate_t hal_irq_save(void) {
+	return up_irq_save();
+}
+
+void hal_irq_restore(hal_irqstate_t state) {
+	up_irq_restore(state);
+}
+
+void hal_udelay(uint32_t us) {
+	up_udelay(us);
+}
+
+void hal_msleep(uint32_t ms) {
+	if (ms >= 1000)
+		nxsig_sleep(ms / 1000);
+	if (ms % 1000)
+		nxsig_usleep((ms % 1000) * 1000);
+}
+
+uint64_t hal_time_us(void) {
+	return hal_stm_us64();
+}
+
+static mutex_t *os_mutex(hal_mutex_t *m) {
+	return (mutex_t *)m->opaque;
+}
+
+static sem_t *os_sem(hal_sem_t *s) {
+	return (sem_t *)s->opaque;
+}
+
+void hal_mutex_init(hal_mutex_t *m) {
+	nxmutex_init(os_mutex(m));
+}
+
+void hal_mutex_destroy(hal_mutex_t *m) {
+	nxmutex_destroy(os_mutex(m));
+}
+
+void hal_mutex_lock(hal_mutex_t *m) {
+	nxmutex_lock(os_mutex(m));
+}
+
+void hal_mutex_unlock(hal_mutex_t *m) {
+	nxmutex_unlock(os_mutex(m));
+}
+
+void hal_sem_init(hal_sem_t *s, unsigned int value) {
+	nxsem_init(os_sem(s), 0, (int32_t)value);
+}
+
+void hal_sem_destroy(hal_sem_t *s) {
+	nxsem_destroy(os_sem(s));
+}
+
+void hal_sem_wait(hal_sem_t *s) {
+	nxsem_wait_uninterruptible(os_sem(s));
+}
+
+bool hal_sem_timedwait(hal_sem_t *s, uint32_t timeout_ms) {
+	return nxsem_tickwait_uninterruptible(os_sem(s), MSEC2TICK(timeout_ms)) == OK;
+}
+
+void hal_sem_post(hal_sem_t *s) {
+	nxsem_post(os_sem(s));
+}
+
+void hal_dcache_clean(const void *addr, size_t len) {
+	pmb887x_dcache_clean((uintptr_t)addr, (uintptr_t)addr + len);
+}
+
+void hal_dcache_invalidate(void *addr, size_t len) {
+	up_invalidate_dcache((uintptr_t)addr, (uintptr_t)addr + len);
+}
+
+void *hal_dma_alloc(size_t size) {
+	size_t rounded = (size + HAL_DCACHE_LINE - 1) & ~(size_t)(HAL_DCACHE_LINE - 1);
+
+	return kmm_memalign(HAL_DCACHE_LINE, rounded);
+}
+
+void hal_vlog(enum hal_log_level level, const char *fmt, va_list ap) {
+	static const int priority[] = {LOG_ERR, LOG_WARNING, LOG_INFO, LOG_DEBUG};
+	char line[LOG_LINE_MAX];
+
+	vsnprintf(line, sizeof(line), fmt, ap);
+	syslog(priority[level <= HAL_LOG_DEBUG ? level : HAL_LOG_DEBUG], "%s\n", line);
+}
+
+void hal_log(enum hal_log_level level, const char *fmt, ...) {
+	va_list ap;
+
+	va_start(ap, fmt);
+	hal_vlog(level, fmt, ap);
+	va_end(ap);
+}
+
+_Noreturn void hal_panic(const char *fmt, ...) {
+	char line[LOG_LINE_MAX];
+	va_list ap;
+
+	va_start(ap, fmt);
+	vsnprintf(line, sizeof(line), fmt, ap);
+	va_end(ap);
+	syslog(LOG_EMERG, "PANIC %s\n", line);
+	PANIC();
+	for (;;)
+		;
+}
