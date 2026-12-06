@@ -1,0 +1,63 @@
+key-log: on t=* slider=02
+key-log: * press NAV_UP up
+key-log: * release NAV_UP up
+key-log: * press NAV_DOWN down
+key-log: * release NAV_DOWN down
+key-log: * press NAV_LEFT left
+key-log: * release NAV_LEFT left
+key-log: * press NAV_RIGHT right
+key-log: * release NAV_RIGHT right
+key-log: * press NAV_CENTER center
+key-log: * release NAV_CENTER center
+key-log: * press SOFT_LEFT soft_left
+key-log: * release SOFT_LEFT soft_left
+key-log: * press SOFT_RIGHT soft_right
+key-log: * release SOFT_RIGHT soft_right
+key-log: * press SEND send
+key-log: * release SEND send
+key-log: * press MUSIC play_pause
+key-log: * release MUSIC play_pause
+key-log: * press PLAY_PAUSE music
+key-log: * release PLAY_PAUSE music
+key-log: * press PTT app_switcher
+key-log: * release PTT app_switcher
+key-log: * press CAMERA camera
+key-log: * release CAMERA camera
+key-log: * press VOLUME_UP volume_up
+key-log: * release VOLUME_UP volume_up
+key-log: * press VOLUME_DOWN volume_down
+key-log: * release VOLUME_DOWN volume_down
+key-log: * press NUM0 -
+key-log: * release NUM0 -
+key-log: * press NUM1 -
+key-log: * release NUM1 -
+key-log: * press NUM2 -
+key-log: * release NUM2 -
+key-log: * press NUM3 -
+key-log: * release NUM3 -
+key-log: * press NUM4 -
+key-log: * release NUM4 -
+key-log: * press NUM5 -
+key-log: * release NUM5 -
+key-log: * press NUM6 -
+key-log: * release NUM6 -
+key-log: * press NUM7 -
+key-log: * release NUM7 -
+key-log: * press NUM8 -
+key-log: * release NUM8 -
+key-log: * press NUM9 -
+key-log: * release NUM9 -
+key-log: * press STAR -
+key-log: * release STAR -
+key-log: * press HASH -
+key-log: * release HASH -
+key-log: * press END_CALL end
+key-log: * long END_CALL end
+key-log: * release END_CALL end
+key-log: * press NAV_DOWN down
+key-log: * repeat NAV_DOWN down 1
+key-log: * repeat NAV_DOWN down 2
+key-log: * long NAV_DOWN down
+key-log: * repeat NAV_DOWN down 3
+key-log: * release NAV_DOWN down
+key-log: off
