@@ -1,0 +1,175 @@
+/* SPDX-License-Identifier: MIT */
+/*
+ * /data: a NuttX MTD device over the flash map's data region (platform/flashmap, which is the
+ * partition: it hands out nothing else), with littlefs mounted on it (doc/architecture.md
+ * section 6, "Storage"). A mount that fails formats the region and mounts again.
+ *
+ * The MTD's program unit is DATA_PROG bytes and its erase block the board's flash block
+ * (256 KiB on the EL71, 128 KiB on the S75). littlefs's read, program and cache sizes follow
+ * from the CONFIG_FS_LITTLEFS_*_FACTOR options (configs/common/fw89.defconfig); tools/mklfs
+ * uses the same values.
+ *
+ * Console lines:
+ *   data: /data littlefs, <n> blocks of <k> KiB at 0x<addr>
+ *   data: mount failed (<errno>), formatting
+ *   data: FAIL <step> <error>
+ */
+#include <nuttx/config.h>
+
+#include <errno.h>
+#include <stdint.h>
+#include <string.h>
+#include <syslog.h>
+
+#include <nuttx/fs/fs.h>
+#include <nuttx/mtd/mtd.h>
+#include <nuttx/mutex.h>
+
+#include <hal/cfi.h>
+#include <platform/flashmap.h>
+
+#include "fw89_data.h"
+
+#define DATA_DEV  "/dev/data"
+#define DATA_PROG 16u
+
+struct data_mtd {
+	struct mtd_dev_s mtd;
+	mutex_t lock;
+};
+
+static struct data_mtd g_data_mtd;
+
+static int to_errno(int err) {
+	switch (err) {
+		case 0:
+			return 0;
+		case HAL_CFI_ERR_PARAM:
+			return -EINVAL;
+		case HAL_CFI_ERR_LOCKED:
+			return -EACCES;
+		case HAL_CFI_ERR_TIMEOUT:
+			return -ETIMEDOUT;
+		default:
+			return -EIO;
+	}
+}
+
+static int data_erase(struct mtd_dev_s *dev, off_t startblock, size_t nblocks) {
+	struct data_mtd *d = (struct data_mtd *)dev;
+	const struct flashmap_data *map = flashmap_data();
+	int err = 0;
+
+	nxmutex_lock(&d->lock);
+	for (size_t i = 0; i < nblocks && !err; i++)
+		err = flashmap_erase((uint32_t)(startblock + i) * map->block);
+	nxmutex_unlock(&d->lock);
+	if (err)
+		syslog(LOG_ERR, "data: erase of block %ld: %s\n", (long)startblock, hal_cfi_strerror(err));
+	return err ? to_errno(err) : (int)nblocks;
+}
+
+static ssize_t data_bread(struct mtd_dev_s *dev, off_t startblock, size_t nblocks, uint8_t *buf) {
+	struct data_mtd *d = (struct data_mtd *)dev;
+
+	nxmutex_lock(&d->lock);
+	int err = flashmap_read((uint32_t)startblock * DATA_PROG, buf, nblocks * DATA_PROG);
+	nxmutex_unlock(&d->lock);
+	return err ? to_errno(err) : (ssize_t)nblocks;
+}
+
+static ssize_t data_bwrite(
+        struct mtd_dev_s *dev, off_t startblock, size_t nblocks, const uint8_t *buf) {
+	struct data_mtd *d = (struct data_mtd *)dev;
+	const struct flashmap_data *map = flashmap_data();
+	uint32_t off = (uint32_t)startblock * DATA_PROG;
+	size_t len = nblocks * DATA_PROG;
+	int err = 0;
+
+	nxmutex_lock(&d->lock);
+	while (len && !err) {
+		uint32_t room = map->block - off % map->block;
+		uint32_t n = len < room ? (uint32_t)len : room;
+		err = flashmap_program(off, buf, n);
+		off += n;
+		buf += n;
+		len -= n;
+	}
+	nxmutex_unlock(&d->lock);
+	if (err)
+		syslog(LOG_ERR, "data: program at 0x%lx: %s\n", (unsigned long)off, hal_cfi_strerror(err));
+	return err ? to_errno(err) : (ssize_t)nblocks;
+}
+
+static ssize_t data_read(struct mtd_dev_s *dev, off_t offset, size_t nbytes, uint8_t *buf) {
+	struct data_mtd *d = (struct data_mtd *)dev;
+
+	nxmutex_lock(&d->lock);
+	int err = flashmap_read((uint32_t)offset, buf, nbytes);
+	nxmutex_unlock(&d->lock);
+	return err ? to_errno(err) : (ssize_t)nbytes;
+}
+
+static int data_ioctl(struct mtd_dev_s *dev, int cmd, unsigned long arg) {
+	const struct flashmap_data *map = flashmap_data();
+
+	switch (cmd) {
+		case MTDIOC_GEOMETRY: {
+			struct mtd_geometry_s *geo = (struct mtd_geometry_s *)arg;
+			if (!geo)
+				return -EINVAL;
+			memset(geo, 0, sizeof(*geo));
+			geo->blocksize = DATA_PROG;
+			geo->erasesize = map->block;
+			geo->neraseblocks = map->blocks;
+			strlcpy(geo->model, "fw89-data", sizeof(geo->model));
+			return OK;
+		}
+		case MTDIOC_BULKERASE: {
+			int ret = data_erase(dev, 0, map->blocks);
+			return ret < 0 ? ret : OK;
+		}
+		case MTDIOC_ERASESTATE:
+			*(uint8_t *)arg = 0xFF;
+			return OK;
+		default:
+			return -ENOTTY;
+	}
+}
+
+int fw89_data_mount(void) {
+	int err = flashmap_init();
+
+	if (err) {
+		syslog(LOG_ERR, "data: FAIL probe %s\n", hal_cfi_strerror(err));
+		return to_errno(err);
+	}
+	const struct flashmap_data *map = flashmap_data();
+	struct data_mtd *d = &g_data_mtd;
+
+	nxmutex_init(&d->lock);
+	d->mtd.erase = data_erase;
+	d->mtd.bread = data_bread;
+	d->mtd.bwrite = data_bwrite;
+	d->mtd.read = data_read;
+	d->mtd.ioctl = data_ioctl;
+	d->mtd.name = "data";
+	int ret = register_mtddriver(DATA_DEV, &d->mtd, 0755, NULL);
+	if (ret < 0) {
+		syslog(LOG_ERR, "data: FAIL register %d\n", ret);
+		return ret;
+	}
+	ret = nx_mount(DATA_DEV, "/data", "littlefs", 0, NULL);
+	if (ret < 0) {
+		syslog(LOG_WARNING, "data: mount failed (%d), formatting\n", ret);
+		ret = nx_mount(DATA_DEV, "/data", "littlefs", 0, "forceformat");
+	}
+	if (ret < 0) {
+		syslog(LOG_ERR, "data: FAIL mount %d\n", ret);
+		return ret;
+	}
+	syslog(LOG_INFO, "data: /data littlefs, %lu blocks of %lu KiB at 0x%08lx\n",
+	        (unsigned long)map->blocks, (unsigned long)(map->block >> 10),
+	        (unsigned long)map->start);
+	return OK;
+}

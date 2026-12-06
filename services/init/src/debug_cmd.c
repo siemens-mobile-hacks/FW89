@@ -11,6 +11,8 @@ static const struct {
 	int (*run)(int argc, char *argv[]);
 } commands[] = {
         {"display-test", display_test},
+        {"fs", fs_cmd},
+        {"rww", rww_cmd},
 };
 
 static int split(char *line, char *argv[]) {

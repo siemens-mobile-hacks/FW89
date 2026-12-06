@@ -6,9 +6,14 @@ include $(TOPDIR)/Make.defs
 
 FW89_DIR := $(TOPDIR)/../fw89
 
-# hal/include for hal/boot.h, boardgen's gen/ for the phone's board.h. No register headers.
-CFLAGS += -I$(FW89_DIR)/hal/include -I$(FW89_DIR)/gen
+# hal/include for hal/boot.h, boardgen's gen/ for the phone's board.h, platform/include for the
+# flash map. No register headers.
+CFLAGS += -I$(FW89_DIR)/hal/include -I$(FW89_DIR)/gen -I$(FW89_DIR)/platform/include
 
 CSRCS = pmb887x_board.c
+
+ifeq ($(CONFIG_FS_LITTLEFS),y)
+CSRCS += fw89_data.c
+endif
 
 include $(TOPDIR)/boards/Board.mk

@@ -16,6 +16,7 @@
 #include <hal/boot.h>
 
 #include "chip.h"
+#include "fw89_data.h"
 
 static_assert(CONFIG_FW89_HARDWARE_ID == FW89_BOARD_HARDWARE_ID,
         "the defconfig fragment and gen/board.h come from different boards");
@@ -46,5 +47,8 @@ void board_late_initialize(void) {
 
 	if (ret < 0)
 		syslog(LOG_ERR, "procfs mount failed: %d\n", ret);
+#endif
+#ifdef CONFIG_FS_LITTLEFS
+	fw89_data_mount();
 #endif
 }

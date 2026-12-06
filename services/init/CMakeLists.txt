@@ -9,6 +9,7 @@ add_library(fw89_init OBJECT
 	src/fw89_main.c
 	src/debug_cmd.c
 	src/display_test.c
+	src/data_test.c
 )
 target_link_libraries(fw89_init PUBLIC fw89_bus)
 target_include_directories(fw89_init PRIVATE "${FW89_ROOT}/platform/include")

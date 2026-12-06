@@ -149,3 +149,12 @@ _Noreturn void hal_panic(const char *fmt, ...) {
 	va_end(ap);
 	longjmp(fake_panic_jmp, 1);
 }
+
+void hal_cfi_set_min_busy(uint32_t us) {
+	(void)us;
+}
+
+uint64_t hal_time_us(void) {
+	static uint64_t t;
+	return t += 10;
+}

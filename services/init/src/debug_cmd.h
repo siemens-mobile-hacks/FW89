@@ -10,3 +10,5 @@ void debug_cmd_loop(void);
 
 /* The commands. */
 int display_test(int argc, char *argv[]);
+int fs_cmd(int argc, char *argv[]);
+int rww_cmd(int argc, char *argv[]);

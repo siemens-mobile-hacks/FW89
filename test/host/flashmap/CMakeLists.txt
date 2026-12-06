@@ -16,7 +16,7 @@ foreach(board el71 s75)
 			"${FW89_ROOT}/tools/boardgen/emit.py" "${FW89_ROOT}/tools/boardgen/overlay.py"
 		VERBATIM)
 	add_executable(test_flashmap_${board} test_flashmap.c fake_cfi.c
-		"${FW89_ROOT}/platform/src/flashmap/flashmap.c" "${gen}/board.c")
+		"${FW89_ROOT}/platform/flashmap/flashmap.c" "${gen}/board.c")
 	set_target_properties(test_flashmap_${board} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 	target_include_directories(test_flashmap_${board} PRIVATE "${gen}"
 		"${FW89_ROOT}/hal/include" "${FW89_ROOT}/platform/include")

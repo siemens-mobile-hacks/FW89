@@ -19,6 +19,18 @@
 static struct hal_cfi_chip g_chips[MAX_CHIPS];
 static unsigned g_nchips;
 static struct flashmap_data g_data;
+static uint32_t g_ops;
+static uint64_t g_busy_us;
+
+void flashmap_get_stats(struct flashmap_stats *stats) {
+	stats->ops = g_ops;
+	stats->busy_us = g_busy_us;
+	stats->now_us = hal_time_us();
+}
+
+void flashmap_set_min_busy(uint32_t us) {
+	hal_cfi_set_min_busy(us);
+}
 
 static const struct fw89_board_region *region_at(uint32_t addr) {
 	for (unsigned i = 0; i < FW89_FLASH_REGION_COUNT; i++) {
@@ -124,8 +136,11 @@ static int each_block(uint32_t addr, uint32_t len, const uint8_t *src, bool eras
 			n = len;
 		flashmap_check(start, size);
 		int err = hal_cfi_unlock(c, start);
+		uint64_t t0 = hal_time_us();
 		if (!err)
 			err = erase ? hal_cfi_erase(c, start) : hal_cfi_program(c, addr, src, n);
+		g_busy_us += hal_time_us() - t0;
+		g_ops++;
 		int lerr = hal_cfi_lock(c, start);
 		if (err)
 			return err;

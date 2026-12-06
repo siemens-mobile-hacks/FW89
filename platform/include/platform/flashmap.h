@@ -33,6 +33,20 @@ int flashmap_program(uint32_t off, const void *src, size_t len);
 /* Erases the data block that starts at off. */
 int flashmap_erase(uint32_t off);
 
+/* Program and erase operations so far, the time they took and the current time (STM). */
+struct flashmap_stats {
+	uint32_t ops;
+	uint64_t busy_us;
+	uint64_t now_us;
+};
+
+void flashmap_get_stats(struct flashmap_stats *stats);
+/*
+ * Keeps each program and erase in status mode for at least us microseconds (0: as long as the
+ * chip needs). For the read-while-write proof (hal_cfi_set_min_busy).
+ */
+void flashmap_set_min_busy(uint32_t us);
+
 /*
  * Panics unless [addr, addr + len) lies inside the data region; the message names the region
  * the range touches. flashmap_program and flashmap_erase call it before every chip operation.
