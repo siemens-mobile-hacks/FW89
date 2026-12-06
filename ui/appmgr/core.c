@@ -1,0 +1,170 @@
+/* SPDX-License-Identifier: MIT */
+/*
+ * The UI's core, the same on the phones and in the host tests: start-up, the keys, the console
+ * commands and the trace. ui/port calls these from its loop (port_nuttx.c) or the host test
+ * runner does (test/host/ui).
+ */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "ui/core.h"
+#include "ui/port.h"
+
+static bool dirty = true, paused;
+static unsigned releases, printed_releases = ~0u;
+static char printed_path[96];
+
+void ui_changed(void) {
+	dirty = true;
+}
+
+void ui_core_init(void) {
+	lv_obj_t *root = ui_root();
+	lv_obj_remove_style_all(root);
+	lv_obj_set_scrollable(root, false);
+	ui_set_bg(root, UI_C_BG, LV_OPA_COVER);
+	ui_appmgr_init();
+	if (!ui_test.noanim)
+		ui_sysmodal_show(UI_SYS_BOOT, 0);
+}
+
+lv_obj_t *ui_root(void) {
+	return lv_screen_active();
+}
+
+void ui_core_key(const struct fw89_key *k) {
+	ui_appmgr_key(k);
+	if (k->type == FW89_KEY_RELEASE)
+		releases++;
+}
+
+void ui_core_tick(void) {
+	ui_appmgr_tick();
+}
+
+/* Prints "ui: shown <path> keys <n>" once the screen shows the result of the last key. */
+void ui_core_trace(void) {
+	char path[96];
+	if (!ui_test.trace)
+		return;
+	ui_front_path(path, sizeof(path));
+	if (!dirty && releases == printed_releases && !strcmp(path, printed_path))
+		return;
+	lv_refr_now(NULL);
+	printf("ui: shown %s keys %u\n", path, releases);
+	fflush(stdout);
+	dirty = false;
+	printed_releases = releases;
+	snprintf(printed_path, sizeof(printed_path), "%s", path);
+}
+
+static const char *const commands[] = {
+        "ui-state", "test-cfg", "ui-status", "ui-alert", "ui-bench", "ui-pause", "ui-resume"};
+
+bool ui_core_paused(void) {
+	return paused;
+}
+
+int ui_is_command(const char *name) {
+	for (unsigned i = 0; i < sizeof(commands) / sizeof(commands[0]); i++)
+		if (!strcmp(name, commands[i]))
+			return 1;
+	return 0;
+}
+
+static int fail(const char *cmd, const char *why, const char *arg) {
+	printf("%s: FAIL %s%s%s\n", cmd, why, arg ? " " : "", arg ? arg : "");
+	return -1;
+}
+
+int ui_core_command(int argc, char *argv[]) {
+	const char *bad = NULL, *cmd = argv[0];
+	char path[96];
+	if (!strcmp(cmd, "ui-state")) {
+		ui_front_path(path, sizeof(path));
+		printf("ui-state: %s keys %u\n", path, releases);
+		return 0;
+	}
+	if (!strcmp(cmd, "test-cfg")) {
+		if (ui_test_set(argc - 1, argv + 1, &bad) < 0)
+			return fail(cmd, "bad", bad);
+		if (ui_test.noanim && ui_sysmodal_get() == UI_SYS_BOOT)
+			ui_sysmodal_close();
+		ui_rebuild_all();
+		printf("test-cfg: OK\n");
+		return 0;
+	}
+	if (!strcmp(cmd, "ui-status")) {
+		bool charging = ui_status.charging;
+		if (ui_status_set(argc - 1, argv + 1, &bad) < 0)
+			return fail(cmd, "bad", bad);
+		if (ui_status.charging != charging)
+			ui_charger_changed();
+		ui_status_changed();
+		printf("ui-status: OK\n");
+		return 0;
+	}
+	if (!strcmp(cmd, "ui-alert")) {
+		int v = argc > 2 ? (int)strtol(argv[2], NULL, 10) : 0;
+		static const struct {
+			const char *name;
+			enum ui_sysmodal m;
+		} alerts[] = {
+		        {"low-battery", UI_SYS_LOW_BATTERY}, {"battery-empty", UI_SYS_BATTERY_EMPTY},
+		        {"boot", UI_SYS_BOOT}, {"shutdown", UI_SYS_SHUTDOWN},
+		        {"charging", UI_SYS_CHARGING}, {"none", UI_SYS_NONE},
+		};
+		unsigned i = 0;
+		while (i < sizeof(alerts) / sizeof(alerts[0]) && (argc < 2 || strcmp(argv[1], alerts[i].name)))
+			i++;
+		if (i == sizeof(alerts) / sizeof(alerts[0]))
+			return fail(cmd, "usage",
+			        "low-battery N | battery-empty N | boot | shutdown | charging | none");
+		if (alerts[i].m == UI_SYS_NONE)
+			ui_sysmodal_close();
+		else
+			ui_sysmodal_show(alerts[i].m, v);
+		printf("ui-alert: OK\n");
+		return 0;
+	}
+	if (!strcmp(cmd, "ui-pause")) {
+		paused = true;
+		if (argc < 2)
+			printf("ui-pause: OK\n");
+		return 0;
+	}
+	if (!strcmp(cmd, "ui-resume")) {
+		paused = false;
+		lv_obj_invalidate(lv_layer_top());
+		ui_rebuild_all();
+		printf("ui-resume: OK\n");
+		return 0;
+	}
+	if (!strcmp(cmd, "ui-bench")) {
+		ui_bench();
+		return 0;
+	}
+	return fail(cmd, "unknown command", NULL);
+}
+
+/* Reads a test configuration file: KEY=VALUE lines, # comments. Missing file: nothing. */
+void ui_core_read_cfg(const char *path) {
+	FILE *f = fopen(path, "r");
+	char line[96];
+	if (!f)
+		return;
+	while (fgets(line, sizeof(line), f)) {
+		char *p = line, *argv[1];
+		const char *bad;
+		line[strcspn(line, "\r\n")] = '\0';
+		while (*p == ' ' || *p == '\t')
+			p++;
+		if (!*p || *p == '#')
+			continue;
+		argv[0] = p;
+		if (ui_test_set(1, argv, &bad) < 0)
+			printf("ui: %s: bad line %s\n", path, bad);
+	}
+	fclose(f);
+}

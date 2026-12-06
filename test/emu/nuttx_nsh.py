@@ -11,7 +11,7 @@ user's fullflash, boots it with the serial console and a GPIO trace, and checks
       --uptime S  /proc/uptime advances within 1% of wall-clock time over S seconds;
       --ostest    ostest runs to "user_main: Exiting" with exit status 0 and no ERROR or FAIL;
   - fw89 (FW89's image, release or --debug): "fw89_main: start board=<b> build=<type>" within
-    --main-timeout seconds of the banner, then "fw89_main: bus OK";
+    --main-timeout seconds of the banner, then "fw89_main: bus OK" and "fw89_main: ui 0";
   - --idle S: S more seconds with nothing printed but what the commands asked for; nsh must still
     answer afterwards;
   - one banner only (no reset), and every PM_WADOG toggle in the GPIO trace inside the window of
@@ -150,6 +150,13 @@ def check_fw89(con, a, failures):
     if not emu_ok('wait', con.name, '--serial', r'fw89_main: bus (OK|FAIL[^\r\n]*)\r?\n',
                   '--timeout', 10) or 'fw89_main: bus OK' not in con.text():
         failures.append('no "fw89_main: bus OK"')
+    if not emu_ok('wait', con.name, '--serial', r'fw89_main: ui -?\d+\r?\n', '--timeout', 30) \
+            or 'fw89_main: ui 0' not in con.text():
+        failures.append('no "fw89_main: ui 0"')
+    # END held at power-on (the emulator's ONLINE start) is logged when it is let go.
+    if 'input: END held at start' in con.text() and not emu_ok(
+            'wait', con.name, '--serial', r'input: END released\r?\n', '--timeout', 30):
+        failures.append('no "input: END released"')
     if a.idle:
         before = len(con.text())
         emu_ok('wait', con.name, '--seconds', a.idle)

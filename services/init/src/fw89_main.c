@@ -22,6 +22,7 @@
 #include <unistd.h>
 
 #include <bus/bus.h>
+#include <ui/ui.h>
 #include <platform/dsp.h>
 #include <storaged/storaged.h>
 
@@ -97,6 +98,8 @@ int fw89_main(int argc, char *argv[]) {
 		printf("fw89_main: bus OK\n");
 	fflush(stdout);
 	printf("fw89_main: dsp %d\n", dsp_init());
+	fflush(stdout);
+	printf("fw89_main: ui %d\n", ui_start());
 	fflush(stdout);
 #ifdef FW89_DEBUG
 	tone_keys_start();

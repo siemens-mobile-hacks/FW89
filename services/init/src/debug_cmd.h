@@ -1,7 +1,8 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * Debug-build commands on the serial console: one line per command, "fw89 <name> [args]" (the
- * "fw89 " prefix is optional). Each command prints its results as "<name>: ..." lines.
+ * "fw89 " prefix is optional). Each command prints its results as "<name>: ..." lines. The UI's
+ * commands (ui/include/ui/ui.h: ui-state, test-cfg, ...) run on the UI thread.
  */
 #pragma once
 

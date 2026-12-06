@@ -472,3 +472,26 @@ from `doc/ui/tokens.json` so that a rework stays cheap.
   SMS (G3), then voice calls (G4), then real-network features (G5) and hardware (G6).
 - **Radio on real phones:** only by the owner, after emulator acceptance, in a shielded or
   licensed setup first. The IMEI is never changed.
+
+## D31. UI framework (T4.2)
+
+*Coordinator, 2026-12-06, from T4.2's report:*
+- **Keys go to apps by role** through the app manager (`ui/appmgr`), not through LVGL's keypad or
+  encoder groups.
+- **Only the front screen exists as LVGL objects;** a screen is rebuilt from its definition when
+  it comes back to the front. This keeps the LVGL heap small (high-water mark 63 KB on the EL71,
+  25 KB on the S75 over the whole uidemo walk); the heap budget drops from 384 KB to 128 KB.
+- **Layering:** `services/init` may include `ui/include/` (it starts the UI and hands it the UI's
+  debug commands); `ui/` may include `sdk/include/` because it implements the SDK.
+- **Generated assets:** theme, icons, the idle wallpaper and the boot image are generated at build
+  time from `doc/ui/tokens.json` and the boot source; fonts are Noto subsets built by
+  lv_font_conv with the ranges listed in `tools/fonts/fonts.toml`. The wallpaper and boot image
+  cost 556 KB on the EL71 (fonts 1.7 MB, of which CJK about 0.85 MB); compressing or drawing them
+  is a later option.
+- **Boot screen** stays at least 1.5 s; `noanim=1` in the test config skips it. The version string
+  is a constant until the build provides one.
+- **Erasing:** holding the right softkey erases at the key repeat rate (150 ms, about 6.7
+  characters a second) rather than the mockup's 9.
+- **Status data on the bus:** until powerd, the card service and audiod publish battery, card and
+  playback state, the debug command `ui-status` supplies them; each of those services publishes
+  the same fields when it lands.

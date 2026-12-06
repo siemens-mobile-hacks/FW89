@@ -1,0 +1,85 @@
+# SPDX-License-Identifier: MIT
+#
+# Upstream fonts (google/fonts, SIL OFL 1.1), pinned by commit and SHA-256. tools/fonts/subset.py
+# downloads them into build/fonts-src/ and writes the static, subset instances in assets/fonts/
+# that the build converts (tools/fonts/build_fonts.py). The upstream files are 0.1-10 MB each and
+# are never committed.
+
+[upstream.noto-sans]
+url = "https://raw.githubusercontent.com/google/fonts/8b0a1d0f5983c89bc2b93f1b5fb55f9e252744b5/ofl/notosans/NotoSans%5Bwdth,wght%5D.ttf"
+sha256 = "bfb7bb691513f12e734dc346c03a03f784912432d7e3fa8e56efcf906fe86b3d"
+
+[upstream.noto-sans-hebrew]
+url = "https://raw.githubusercontent.com/google/fonts/8b0a1d0f5983c89bc2b93f1b5fb55f9e252744b5/ofl/notosanshebrew/NotoSansHebrew%5Bwdth,wght%5D.ttf"
+sha256 = "7ef36a2c3593758cdb622e1bdef4f84523e92fbc3ccc667438dd80ff54c2de88"
+
+[upstream.noto-sans-arabic]
+url = "https://raw.githubusercontent.com/google/fonts/8b0a1d0f5983c89bc2b93f1b5fb55f9e252744b5/ofl/notosansarabic/NotoSansArabic%5Bwdth,wght%5D.ttf"
+sha256 = "63111b5b2e074dd48cc67692e0a2726d86ee94c1c37fe8598257b7b4e87e869e"
+
+[upstream.noto-sans-jp]
+url = "https://raw.githubusercontent.com/google/fonts/66a36c8c94b1a5d992ee4e7f392fccfe4945767c/ofl/notosansjp/NotoSansJP%5Bwght%5D.ttf"
+sha256 = "c2f3b4d463500a2ddcd3849cded1fceeb9fd6d1c32e6cbecd568453ba50fc68f"
+
+[upstream.noto-sans-kr]
+url = "https://raw.githubusercontent.com/google/fonts/8b0a1d0f5983c89bc2b93f1b5fb55f9e252744b5/ofl/notosanskr/NotoSansKR%5Bwght%5D.ttf"
+sha256 = "194018e6b2b293a7964f037b25c0249ce1418bc9ab3c971060a03aa57861e252"
+
+# The instances in assets/fonts/: <name>.ttf (or <name>-<n>.ttf when split, to keep each file
+# under the 512 KiB blob limit), from an upstream font at fixed axis values. "family" names the
+# family in tools/fonts/fonts.toml; the ranges of that family decide which characters are kept.
+[[instance]]
+name = "sans-regular"
+upstream = "noto-sans"
+axes = { wght = 400, wdth = 100 }
+family = "sans"
+
+[[instance]]
+name = "sans-semibold"
+upstream = "noto-sans"
+axes = { wght = 600, wdth = 100 }
+family = "sans"
+
+[[instance]]
+name = "sans-condensed-semibold"
+upstream = "noto-sans"
+axes = { wght = 600, wdth = 75 }
+family = "clock"
+
+[[instance]]
+name = "hebrew-regular"
+upstream = "noto-sans-hebrew"
+axes = { wght = 400, wdth = 100 }
+family = "hebrew"
+
+[[instance]]
+name = "hebrew-semibold"
+upstream = "noto-sans-hebrew"
+axes = { wght = 600, wdth = 100 }
+family = "hebrew"
+
+[[instance]]
+name = "arabic-regular"
+upstream = "noto-sans-arabic"
+axes = { wght = 400, wdth = 100 }
+family = "arabic"
+
+[[instance]]
+name = "arabic-semibold"
+upstream = "noto-sans-arabic"
+axes = { wght = 600, wdth = 100 }
+family = "arabic"
+
+[[instance]]
+name = "jp-regular"
+upstream = "noto-sans-jp"
+axes = { wght = 400 }
+family = "jp"
+split = 1200
+
+[[instance]]
+name = "kr-regular"
+upstream = "noto-sans-kr"
+axes = { wght = 400 }
+family = "kr"
+split = 2400
