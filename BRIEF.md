@@ -137,3 +137,19 @@ exactly these names.
   - `CMakeLists.txt` files need an SPDX line like every other source file.
   - The lint's hash rule covers every file. When a tool extracts a new vendor blob (for example
     the S75 stream in S0.2), add its SHA-256 to `scripts/blob-hashes.txt`.
+- **T0.2:**
+  - Read `doc/research/emulator-audit.md` before any emulator work.
+  - The stock firmware of both phones hangs in its sleep routine about 15–20 s after start
+    unless the default `data-cable` accessory is attached
+    (`doc/emu-gaps/2026-12-06-sleep-stall-without-data-cable.md`). Keep `data-cable` for
+    stock-firmware runs.
+  - The stock EL71 locks its keypad after about a minute at idle: start key scripts early, or
+    unlock with a long `#` first.
+  - `--gdb` always listens on port 1234, so only one gdb session can run on the machine at a
+    time. Say so in your report if you hit it; to pick a port, use `-- -gdb tcp:127.0.0.1:PORT -S`
+    as T0.4 did.
+  - Screenshots of the stock firmware show Siemens graphics: keep them in `tmp/`, never
+    commit them.
+  - `test/host/` is a standalone CMake/ctest project run by check.sh tier 3; add host tests
+    there.
+  - The main tree and every worktree need their own `.venv` (`scripts/setup-toolchain.sh`).
