@@ -1,0 +1,117 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
+#
+# Installs FW89's toolchain: arm-none-eabi-gcc with newlib, CMake, Ninja, genromfs, Perl, the
+# Python venv in .venv/ (tools/requirements.txt), and checks Node and pnpm.
+# Idempotent: rerun it whenever the container has lost packages.
+
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+# package:probe pairs; a package is (re)installed when it is not installed or its probe fails.
+readonly APT_PACKAGES=(
+	"gcc-arm-none-eabi:command arm-none-eabi-gcc"
+	"libnewlib-arm-none-eabi:file /usr/lib/arm-none-eabi/newlib/libc.a"
+	"cmake:command cmake"
+	"ninja-build:command ninja"
+	"genromfs:command genromfs"
+	"python3-venv:python import ensurepip, venv"
+	"perl:command perl"
+	"nodejs:command node"
+	"node-corepack:command corepack"
+)
+readonly NODE_MIN_MAJOR=20
+# pnpm 12 does not run under Ubuntu's corepack 0.24; this is used only when pnpm doesn't start.
+readonly PNPM_FALLBACK=pnpm@10.34.9
+
+log() { echo "setup-toolchain: $*"; }
+die() { echo "setup-toolchain: error: $*" >&2; exit 1; }
+
+as_root() {
+	if [ "$(id -u)" -eq 0 ]; then
+		"$@"
+	elif command -v sudo >/dev/null; then
+		sudo "$@"
+	else
+		die "need root (or sudo) for: $*"
+	fi
+}
+
+probe() {
+	local kind=${1%% *} arg=${1#* }
+	case $kind in
+		command) command -v "$arg" >/dev/null ;;
+		file) [ -e "$arg" ] ;;
+		python) python3 -c "$arg" 2>/dev/null ;;
+	esac
+}
+
+install_apt_packages() {
+	local entry package missing=()
+	for entry in "${APT_PACKAGES[@]}"; do
+		package=${entry%%:*}
+		if ! dpkg-query -W -f='${db:Status-Status}' "$package" 2>/dev/null | grep -qx installed \
+			|| ! probe "${entry#*:}"; then
+			missing+=("$package")
+		fi
+	done
+	if [ ${#missing[@]} -eq 0 ]; then
+		log "apt packages: all present"
+		return
+	fi
+	log "apt packages to install: ${missing[*]}"
+	as_root env DEBIAN_FRONTEND=noninteractive apt-get update -q
+	as_root env DEBIAN_FRONTEND=noninteractive apt-get install -y -q --reinstall "${missing[@]}"
+}
+
+setup_venv() {
+	if ! .venv/bin/python -c "import sys" 2>/dev/null; then
+		log "creating .venv"
+		rm -rf .venv
+		python3 -m venv .venv
+	fi
+	.venv/bin/pip install -q --disable-pip-version-check -r tools/requirements.txt
+	log "venv: $(.venv/bin/python --version), $(.venv/bin/pip freeze | tr '\n' ' ')"
+}
+
+check_node() {
+	local major
+	major=$(node -p 'process.versions.node.split(".")[0]')
+	[ "$major" -ge "$NODE_MIN_MAJOR" ] || die "Node $(node --version) is older than $NODE_MIN_MAJOR"
+	if ! pnpm --version >/dev/null 2>&1; then
+		log "pnpm does not start; installing $PNPM_FALLBACK through corepack"
+		command -v pnpm >/dev/null || as_root corepack enable pnpm
+		corepack install -g "$PNPM_FALLBACK"
+		pnpm --version >/dev/null 2>&1 || die "pnpm still does not start"
+	fi
+	log "node $(node --version), pnpm $(pnpm --version)"
+}
+
+check_cross_compiler() {
+	local dir=tmp/setup-toolchain
+	mkdir -p "$dir"
+	cat > "$dir/probe.c" <<-'EOF'
+		#include <stdlib.h>
+		#include <string.h>
+		volatile int result;
+		void _start(void) {
+			char buf[16];
+			memset(buf, 0, sizeof(buf));
+			strcpy(buf, "42");
+			result = (int)strtol(buf, NULL, 10) + (int)strlen(buf);
+			for (;;) {
+			}
+		}
+	EOF
+	arm-none-eabi-gcc -mcpu=arm926ej-s -marm -std=c17 -O2 --specs=nano.specs -nostartfiles \
+		"$dir/probe.c" -o "$dir/probe.elf" || die "arm-none-eabi-gcc cannot link against newlib"
+	log "$(arm-none-eabi-gcc --version | head -n1); newlib-nano link ok"
+}
+
+install_apt_packages
+setup_venv
+check_node
+check_cross_compiler
+log "cmake $(cmake --version | head -n1 | cut -d' ' -f3), ninja $(ninja --version)," \
+	"genromfs $(command -v genromfs), perl $(perl -e 'print $^V')"
+log "done"
