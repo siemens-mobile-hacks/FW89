@@ -1,0 +1,9 @@
+# SPDX-License-Identifier: MIT
+#
+# services/init: fw89_main, the init task. Firmware build only. An object library, so the image
+# links fw89_main even though only NuttX's libraries refer to it.
+add_library(fw89_init OBJECT
+	src/fw89_main.c
+)
+target_link_libraries(fw89_init PUBLIC fw89_bus)
+target_compile_definitions(fw89_init PRIVATE _POSIX_C_SOURCE=200809L FW89_BOARD_NAME="${FW89_BOARD}")

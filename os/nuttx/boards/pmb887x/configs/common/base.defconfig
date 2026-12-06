@@ -3,11 +3,14 @@
 #
 # Settings every FW89 NuttX configuration shares (pulled in with #include, which NuttX's
 # tools/process_config.sh resolves in configs/common). Paths are relative to the NuttX directory
-# of the build tree os/nuttx/build.sh makes.
+# of the build tree tools/fw89.py makes.
 #
 # ARCH_CHIP_CUSTOM and the two *_RELPATH options are implied by other options, but configure.sh
 # copies the chip and board Kconfig and makes the include/arch links before olddefconfig runs,
 # so they are spelled out (doc/spikes/S0.1-nuttx.md, section 1).
+#
+# LIBM: NuttX's own math library and <math.h>. The default, the toolchain's, would link newlib's
+# libm, whose header the FW89 userland can't see (it compiles with -nostdinc).
 #
 CONFIG_ARCH="arm"
 CONFIG_ARCH_BOARD_CUSTOM=y
@@ -26,6 +29,7 @@ CONFIG_DEBUG_FULLOPT=y
 CONFIG_DEBUG_SYMBOLS=y
 CONFIG_DEFAULT_TASK_STACKSIZE=4096
 CONFIG_IDLETHREAD_STACKSIZE=2048
+CONFIG_LIBM=y
 CONFIG_INIT_STACKSIZE=4096
 CONFIG_RAM_START=0xa8000000
 CONFIG_START_DAY=6

@@ -1,0 +1,90 @@
+/* SPDX-License-Identifier: MIT */
+/*
+ * FW89's init task (CONFIG_INIT_ENTRYPOINT). It will start the services and the UI
+ * (doc/architecture.md section 5, step 7); until they exist it prints its banner, checks lib/bus
+ * on the target's message queues with a call between two threads, and idles.
+ *
+ * Serial lines, matched by test/emu/nuttx_nsh.py:
+ *   fw89_main: start board=<board> build=<release|debug>
+ *   fw89_main: bus OK
+ *   fw89_main: bus FAIL <step> <errno>
+ */
+#include <errno.h>
+#include <pthread.h>
+#include <stdio.h>
+#include <string.h>
+#include <unistd.h>
+
+#include <bus/bus.h>
+
+#ifdef FW89_DEBUG
+#define BUILD_TYPE "debug"
+#else
+#define BUILD_TYPE "release"
+#endif
+
+int fw89_main(int argc, char *argv[]);
+
+/* Answers one TEST_REQ_ECHO call with its payload. */
+static void *echo_server(void *arg) {
+	struct bus *b = arg;
+	struct bus_msg msg;
+	int n = bus_recv(b, &msg, 5000);
+
+	if (n >= 0 && msg.h.type == TEST_REQ_ECHO)
+		bus_reply(b, &msg, 0, msg.data, (size_t)n);
+	return NULL;
+}
+
+static int bus_fail(const char *step, int err) {
+	printf("fw89_main: bus FAIL %s %d\n", step, err < 0 ? -err : err);
+	return -1;
+}
+
+static int bus_check(void) {
+	struct bus *client = bus_open(BUS_EP_TEST0, 0);
+	struct bus *server = bus_open(BUS_EP_TEST1, 0);
+	uint8_t payload[BUS_PAYLOAD_MAX];
+	struct bus_msg reply;
+	pthread_t thread;
+	int ret = -1, n;
+
+	if (!client || !server) {
+		bus_fail("open", errno);
+		goto out;
+	}
+	for (size_t i = 0; i < sizeof(payload); i++)
+		payload[i] = (uint8_t)(i * 7 + 1);
+	if ((n = pthread_create(&thread, NULL, echo_server, server)) != 0) {
+		bus_fail("thread", n);
+		goto out;
+	}
+	n = bus_call(client, BUS_EP_TEST1, TEST_REQ_ECHO, payload, sizeof(payload), &reply, 5000);
+	pthread_join(thread, NULL);
+	if (n < 0)
+		bus_fail("call", n);
+	else if (n != (int)sizeof(payload) || reply.h.status != 0 ||
+	         memcmp(reply.data, payload, sizeof(payload)) != 0)
+		bus_fail("reply", EBADMSG);
+	else
+		ret = 0;
+out:
+	if (client)
+		bus_close(client);
+	if (server)
+		bus_close(server);
+	return ret;
+}
+
+int fw89_main(int argc, char *argv[]) {
+	(void)argc;
+	(void)argv;
+
+	printf("fw89_main: start board=%s build=%s\n", FW89_BOARD_NAME, BUILD_TYPE);
+	if (bus_check() == 0)
+		printf("fw89_main: bus OK\n");
+	fflush(stdout);
+	for (;;)
+		sleep(60);
+	return 0;
+}
