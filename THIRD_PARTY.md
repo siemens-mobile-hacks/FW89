@@ -41,7 +41,10 @@ Status "planned" means a roadmap task will add it.
 | Viktor89 snowflake (boot image, from SE89 commit `3b6ca34`) | owner-supplied asset | `assets/images/boot/` (with `PROVENANCE`) | Boot and shutdown screens (D20) | in use (T0.3 mockups) |
 | fontTools | MIT | host tool (pip) | Subsetting the mockup page's fonts (`tools/ui/mockup_assets.py`) | in use (T0.3) |
 | lv_font_conv | MIT | host tool (npm) | Font conversion | planned (T4.2) |
-| node-sie-ffs (`@sie-js/ffs`) | MIT | host tool dependency (optional) | Listing a stock image's partitions in `fw89img inspect`; not used to build flashes | planned (T1.1) |
+| `@sie-js/fw` (node-sie-fw) | MIT; its dependencies MIT (binary-parser, debug, ms, iconv-lite, safer-buffer, luxon) and BSD-3-Clause (moo, sprintf-js) | host tool dependency (`tools/fw89img`, npm) | Listing a stock image's partitions in `fw89img inspect`; not used to build flashes | `1.3.0` (T1.1) |
+| smol-toml | BSD-3-Clause | host tool dependency (`tools/fw89img`, npm) | Reading `boards/*.toml` | `1.9.1` (T1.1) |
+| tsx (with esbuild) | MIT | host tool dependency (`tools/fw89img`, npm) | Running fw89img's TypeScript on Node | `4.23.15` (T1.1) |
+| TypeScript, `@types/node` | Apache-2.0, MIT | host tool dev dependency (`tools/fw89img`, npm) | Typecheck in the host tests | `5.9.3`, `22.20.7` (T1.1) |
 | SE89 `tools/emu.py` | MIT (relicensed by its owner for FW89) | `tools/emu/emu.py` | Base of the emulator driver | copied and extended (T0.2) |
 | NumPy | BSD-3-Clause | host tool dependency (`tools/requirements.txt`) | WAV analysis and screenshot comparison in `tools/emu/` | `2.3.5` (T0.2) |
 | Pillow | MIT-CMU | host tool dependency (`tools/requirements.txt`) | PNG reading and writing in `tools/emu/` | `12.1.1` (T0.2) |

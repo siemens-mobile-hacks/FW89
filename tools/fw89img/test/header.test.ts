@@ -1,0 +1,109 @@
+// SPDX-License-Identifier: MIT
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { loadBoard } from '../src/board.ts';
+import { CJKT, LDR_PC_PC_M4, checkImage, entryForms, imageHash, readHeader, regionIdName, versionNumber, versionText, writeHeader } from '../src/header.ts';
+import { headerFields, makeImage, readElf } from '../src/image.ts';
+import { FIELDS, dummyElf, dummyImage, makeElf, testBoard } from './helpers.ts';
+
+const el71 = loadBoard('el71');
+const s75 = loadBoard('s75');
+
+test('mkimage fills in both entry forms and the header', () => {
+	const image = makeImage(el71, readElf(dummyElf()), FIELDS);
+	const v = new DataView(image.buffer);
+	assert.equal(v.getUint32(0x00, true), LDR_PC_PC_M4);
+	assert.equal(v.getUint32(0x04, true), 0xA0080100);
+	assert.ok(image.subarray(0x08, 0x38).every((b) => b === 0xFF));
+	assert.equal(v.getUint32(0x38, true), 0xA0080000);
+	assert.equal(v.getUint32(0x3C, true), CJKT);
+	assert.deepEqual([...image.subarray(0x100, 0x104)], [0xFE, 0xFF, 0xFF, 0xEA]);
+	assert.equal(image.length, 0x1100);
+
+	const h = readHeader(image)!;
+	assert.equal(h.board, 'el71');
+	assert.equal(h.headerVersion, 1);
+	assert.equal(h.mapVersion, 1);
+	assert.equal(versionText(h.fwVersion), '0.1.2');
+	assert.equal(h.gitId, 0x1234ABCD);
+	assert.equal(h.imageSize, image.length);
+	assert.equal(h.stock, 0xA0F80000);
+	assert.equal(h.sha256, imageHash(image));
+	assert.deepEqual(h.regions.map((r) => regionIdName(r.id)), ['BCORE', 'EELITE', 'fw', 'stock', 'crashlog', 'data', 'EEFULL', 'spare']);
+	assert.deepEqual(h.regions.map((r) => r.flags), [1, 1, 0, 0, 0, 0, 1, 0]);
+	assert.equal(checkImage(image, el71).board, 'el71');
+
+	const forms = entryForms(image, 0xA0080000);
+	assert.deepEqual(forms, { pointer: 0xA0080000, cjkt: true, trampoline: 0xA0080100, entry: 0xA0080100 });
+});
+
+test('the S75 map with nine regions fits the header', () => {
+	const h = readHeader(dummyImage(s75))!;
+	assert.equal(h.regions.length, 9);
+	assert.equal(h.board, 's75');
+});
+
+test('header fields: version, git id, flags', () => {
+	assert.equal(versionNumber('1.2.3'), 0x01020003);
+	assert.throws(() => versionNumber('1.2'), /MAJOR.MINOR.PATCH/);
+	assert.deepEqual(headerFields({ version: '2.0.1', gitId: 'deadbeef', debug: true }), { fwVersion: 0x02000001, gitId: 0xDEADBEEF, flags: 2 });
+	assert.deepEqual(headerFields({ gitId: '1', dirty: true }).flags, 1);
+	assert.throws(() => headerFields({ gitId: 'xyz' }), /--git-id/);
+});
+
+test('mkimage refuses ELFs that don\'t fit', () => {
+	assert.throws(() => makeImage(el71, readElf(dummyElf(0xA0080000, 15 * 0x100000)), FIELDS), /outside the fw region/);
+	const low = makeElf(0xA0080100, [{ address: 0xA0000000, data: new Uint8Array(16) }]);
+	assert.throws(() => makeImage(el71, readElf(low), FIELDS), /outside the fw region/);
+	const inHeader = makeElf(0xA0080100, [{ address: 0xA0080040, data: new Uint8Array(0x200).fill(0x5A) }]);
+	assert.throws(() => makeImage(el71, readElf(inHeader), FIELDS), /inside the header/);
+	const badEntry = makeElf(0xA0080010, [{ address: 0xA0080100, data: new Uint8Array(16) }]);
+	assert.throws(() => makeImage(el71, readElf(badEntry), FIELDS), /entry A0080010/);
+	assert.throws(() => readElf(new Uint8Array(100)), /not an ELF/);
+});
+
+test('an ELF whose header area is reserved as zeros or matches is accepted', () => {
+	const zeros = makeElf(0xA0080100, [{ address: 0xA0080000, data: new Uint8Array(0x200) }]);
+	assert.equal(makeImage(el71, readElf(zeros), FIELDS).length, 0x200);
+});
+
+test('checkImage refuses images for another board, damaged or oversized ones', () => {
+	const image = dummyImage(el71);
+	assert.throws(() => checkImage(image, s75), /is for board "el71", not "s75"/);
+
+	const damaged = Uint8Array.from(image);
+	damaged[0x800] ^= 1;
+	assert.throws(() => checkImage(damaged, el71), /SHA-256 doesn't match/);
+
+	const truncated = image.subarray(0, 0x800);
+	assert.throws(() => checkImage(truncated, el71), /its header says/);
+
+	assert.throws(() => checkImage(new Uint8Array(0x200).fill(0xFF), el71), /no FW89 header/);
+
+	const { board: other } = testBoard();
+	assert.throws(() => checkImage(new Uint8Array(0x80001), other), /the fw region holds 524288/);
+
+	const remapped = { ...el71, flash: { ...el71.flash, mapVersion: 2 } };
+	assert.throws(() => checkImage(image, remapped), /flash map \(version 1\) differs/);
+
+	const noCjkt = Uint8Array.from(image);
+	noCjkt[0x3C] = 0;
+	rehash(noCjkt);
+	assert.throws(() => checkImage(noCjkt, el71), /no "CJKT"/);
+
+	const direct = Uint8Array.from(image);
+	new DataView(direct.buffer).setUint32(0x38, 0xA0080100, true);
+	rehash(direct);
+	assert.throws(() => checkImage(direct, el71), /lacks the dual entry/);
+});
+
+test('writeHeader is what mkimage uses', () => {
+	const image = new Uint8Array(0x400).fill(0xFF);
+	writeHeader(image, el71, 0xA0080200, FIELDS);
+	assert.equal(checkImage(image, el71).imageSize, 0x400);
+});
+
+// Updates the hash after a deliberate change, so that the check under test is the one that fires.
+function rehash(image: Uint8Array): void {
+	image.set(Buffer.from(imageHash(image), 'hex'), 0x64);
+}

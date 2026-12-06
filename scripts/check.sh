@@ -46,6 +46,10 @@ tier_host() {
 		echo "cmake/ctest not found; run scripts/setup-toolchain.sh"
 		return 1
 	fi
+	if [ ! -d tools/fw89img/node_modules/tsx ] || ! command -v node >/dev/null; then
+		echo "node or fw89img's dependencies missing; run scripts/setup-toolchain.sh"
+		return 1
+	fi
 	cmake -S test/host -B build/host >/dev/null || return 1
 	ctest --test-dir build/host --output-on-failure
 }

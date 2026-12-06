@@ -1,0 +1,195 @@
+# fw89img
+
+Builds FW89 images and emulator flashes from the user's fullflash (task T1.1). TypeScript, run
+with Node 20 or newer through [tsx](https://tsx.is); `scripts/setup-toolchain.sh` installs the
+dependencies (`pnpm --dir tools/fw89img install --frozen-lockfile`).
+
+```sh
+tools/fw89img/fw89img inspect FULLFLASH [--board B] [--json]
+tools/fw89img/fw89img mkimage --board B --elf ELF --out IMG [--version X.Y.Z] [--git-id HEX] [--dirty] [--debug]
+tools/fw89img/fw89img build-flash --board B --base FULLFLASH --image IMG [--out OUT] [--data-image LFS.bin]
+tools/fw89img/fw89img verify --board B --base FULLFLASH --flash FLASH
+```
+
+Every command takes `--boards DIR` (default: the repository's `boards/`). Errors print
+`fw89img: error: …` and exit 1; usage errors exit 2; warnings go to stderr as
+`fw89img: warning: …`.
+
+## Safety
+
+- Inputs are only read. The tool never opens the base, the image or the data image for writing.
+- `--out` is refused when it is, or resolves to, an input: the same path, a symlink or a hard
+  link (same device and inode).
+- Output is written to `OUT.partial-<pid>`, read back and checked, then renamed to `OUT`. On any
+  error the partial file is deleted, so a failed run leaves no new output.
+- `build-flash` without `--out` runs every check and writes nothing.
+- The kept regions (BCORE, EELITE, EEFULL) of every flash written are compared byte for byte with
+  the base, after writing.
+
+## Commands
+
+**`inspect FULLFLASH`** prints:
+- the size, SHA-256 and bootcore (name and version);
+- the model: the board file whose flash size and bootcore match (or `--board`), and the stock
+  model record at 0x8FC70 if there is one;
+- the firmware slot at 0xA0080000: the pointer at 0x38, `CJKT` at 0x3C, the trampoline at 0x00
+  and where the bootcore ends up (both entry forms of architecture §4);
+- the FW89 header, if the slot holds a FW89 image;
+- the kept regions with their share of non-0xFF bytes, the board's FW89 flash map and the stock
+  region's index;
+- for information, the stock firmware's own partition table, read with `@sie-js/fw`. FW89
+  ignores it (D8), and nothing else in the tool uses that library.
+
+`--json` prints the same as JSON (numbers in decimal).
+
+**`mkimage`** turns an ELF into a flat image: every `PT_LOAD` segment with file data, placed at
+its load address (`p_paddr`) relative to the fw region; gaps are 0xFF and the length is rounded
+up to 4 bytes. It then fills in 0x00–0xFF (below). The ELF must leave 0x00–0xFF of the image to
+mkimage: bytes it puts there must be 0x00, 0xFF or equal to what mkimage writes. The entry point
+is the ELF's `e_entry`; it must lie in the image after 0x100. The git id defaults to the
+repository's `HEAD` (first 8 hex digits) with the dirty flag from `git status`; `--git-id`
+overrides it (dirty only with `--dirty`). The version defaults to 0.0.0.
+
+**`build-flash`**, in order:
+1. Loads the board file and checks the base: its size is the board's flash size, its bootcore
+   name and version are the board's, and no kept region is blank (all 0xFF). The stock
+   partition table is not read.
+2. Reads the DSP startup stream at the board's `[dsp] stream` address (PLOAD/DLOAD records up to
+   the BRANCH, as the bsp's `extract_dsp_firmware.pl` does) and checks its SHA-256 against
+   `stream_sha256`. A hash not in a non-empty list is an error. With an empty list the stock
+   region stays erased and a warning is printed.
+3. Checks the image against the board: FW89 header present, header version, board id, image
+   size, SHA-256, hardware ID (when the board sets one), stock address, the flash map and its
+   version, `CJKT` and both entry forms. An image larger than the fw region is refused.
+4. Starts from a copy of the base, erases every region that isn't kept, writes the image to fw,
+   the stock region (index and blobs) and `--data-image` (if given; it must fit) to data.
+5. Checks the kept regions against the base, in memory and again on the written file.
+6. Copies the base's ESN sidecar to `OUT.esn`: `BASE.esn` if it exists, else
+   `build/cache/esn/<sha256 of base>.esn`, the cache `tools/emu/emu.py esn` fills. Without one it
+   warns, prints the `emu.py esn` command, and removes a stale `OUT.esn`. FW89 boots without an
+   ESN; the sidecar keeps the emulated phone's identity (doc/research/emulator-audit.md, "ESN").
+
+**`verify`** is step 5 on its own: the flash and the base have the same size, and every kept
+region is identical. It reports the first differing address and the number of differing bytes
+per region.
+
+## Board files
+
+`boards/<board>.toml`. T1.2 (boardgen) adds more keys and writes `flashmap.json`; fw89img
+ignores keys it doesn't know. Integers may be written in hex (`0xA0000000`).
+
+```toml
+hardware_id = 407              # optional: expected hardware ID, written into the header (0 = unset)
+
+[flash]
+base = 0xA0000000              # address of file offset 0
+size = 0x4000000               # flash size = fullflash size
+block = 0x40000                # erase block; every region is aligned to it
+map_version = 1                # bump when the map changes (littlefs is lost otherwise)
+
+[[flash.region]]               # one per region, any order
+name = "BCORE"
+kind = "kept"                  # kept, fw, stock, crashlog, data or spare
+start = 0xA0000000
+size = 0x40000
+
+[bootcore]
+name = "BC85"                  # at file offset 0x870 (SGOLD2) or 0xC70 (ELKA)
+version = 0x0300               # 16-bit LE at 0x200 or 0x1200, followed by "LS"
+
+[dsp]
+mask = 0x0801                  # DSP mask ROM revision, stored in the stock index
+stream = 0xA0C83C18            # address of the startup stream; required when hashes are listed
+stream_sha256 = ["e8c1…"]      # accepted SHA-256 of the stream; empty: stock stays erased
+```
+
+The loader refuses a map with gaps, overlaps or regions not aligned to `block`, one that doesn't
+cover the whole flash, kept regions other than BCORE, EELITE and EEFULL (all three are
+required), anything but exactly one fw, stock, crashlog and data region, a fw region not at
+`base + 0x80000`, duplicate names, and more than 10 regions (the header's limit).
+
+The bootcore offsets come from web-tools' and node-sie-ffs' fullflash readers and were checked in
+EL71v45 (BC85 v0300) and S75v40lg1 (BC75 v0202).
+
+## Image layout (0x00–0xFF)
+
+All values little-endian.
+
+| Offset | Size | Contents |
+|---|---|---|
+| 0x00 | 4 | 0xE51FF004, `ldr pc, [pc, #-4]` |
+| 0x04 | 4 | entry address (ELF `e_entry`, normally 0xA0080100) |
+| 0x08 | 0x30 | 0xFF |
+| 0x38 | 4 | fw region start, 0xA0080000: the bootcore jumps through it to the trampoline at 0x00 |
+| 0x3C | 4 | `CJKT` |
+| 0x40 | 4 | magic `FW89` |
+| 0x44 | 1 | header version, 1 |
+| 0x45 | 1 | number of regions (at most 10) |
+| 0x46 | 2 | flash map version (`map_version`) |
+| 0x48 | 4 | firmware version: major << 24, minor << 16, patch |
+| 0x4C | 4 | git id: the first 8 hex digits of the commit |
+| 0x50 | 2 | flags: bit 0 the tree had changes, bit 1 debug build |
+| 0x52 | 2 | expected hardware ID (0 = not set) |
+| 0x54 | 8 | board id (`el71`, `s75`), ASCII, NUL-padded |
+| 0x5C | 4 | image size in bytes |
+| 0x60 | 4 | address of the stock region, where its index starts (the "DSP slot") |
+| 0x64 | 32 | SHA-256 of the whole image, computed with these 32 bytes set to zero |
+| 0x84 | 10 × 12 | the flash map, sorted by address; unused entries 0xFF |
+| 0xFC | 4 | reserved, 0xFFFFFFFF |
+| 0x100 | | code (`head.S` entry) |
+
+A flash map entry: `u8 id, u8 flags (bit 0: kept), u16 0, u32 start, u32 size`. Region ids:
+BCORE 0x01, EELITE 0x02, EEFULL 0x03 (kept regions by name); fw 0x10, stock 0x11, crashlog 0x12,
+data 0x13, spare 0x14 (FW89's regions by kind; the S75's two spares both have id 0x14).
+
+## Stock region layout
+
+The stock region (D19) starts with an index; with nothing to store it stays erased.
+
+| Offset | Size | Contents |
+|---|---|---|
+| 0x00 | 4 | magic `F89S` |
+| 0x04 | 2 | index version, 1 |
+| 0x06 | 2 | number of entries |
+| 0x08 | 4 | index size, 0x10 + 0x40 × entries |
+| 0x0C | 4 | reserved, 0xFFFFFFFF |
+| 0x10 | 0x40 each | entries |
+
+An entry:
+
+| Offset | Size | Contents |
+|---|---|---|
+| 0x00 | 16 | name, ASCII, NUL-padded (`dsp-stream`) |
+| 0x10 | 2 | type: 1 = DSP startup stream |
+| 0x12 | 2 | type-specific; for the DSP stream the mask ROM revision (0x0801) |
+| 0x14 | 4 | offset of the blob from the region start, a multiple of 0x100 |
+| 0x18 | 4 | length in bytes |
+| 0x1C | 4 | address in the stock firmware it was copied from |
+| 0x20 | 32 | SHA-256 of the blob |
+
+The blobs follow the index, each at the next 0x100 boundary; the rest of the region is 0xFF. The
+DSP stream is stored as it is in the stock firmware: PLOAD/DLOAD records and the closing BRANCH.
+
+## Tests
+
+`tools/fw89img/test/*.test.ts` (`node:test`), run by `scripts/check.sh host` through
+`test/host/fw89img/` (one ctest per file, plus `tsc --noEmit`). By hand:
+
+```sh
+cd tools/fw89img
+pnpm test                                       # all files
+node --import tsx --test test/flash.test.ts     # one file
+```
+
+- `board`, `header`, `stock`, `flash`: unit tests for each step on synthetic data (a 2 MiB test
+  board, a generated DSP stream and ELF; nothing from a real phone).
+- `cli`: the command line end to end on synthetic files: the write guard (no `--out` writes
+  nothing, `--out` equal to the base, a symlink or a hard link is refused), the negative cases
+  (wrong board, wrong stream hash, oversized image, a kept-region byte changed, an image for
+  another board), the ESN sidecar.
+- `real`: `inspect` against the layouts in doc/research/flash-and-boot.md and a `build-flash`
+  and `verify` round trip with a dummy image, on copies of `FW89_FULLFLASH_EL71` and
+  `FW89_FULLFLASH_S75`; skipped when they are unset. The originals' SHA-256 is checked before
+  and after.
+
+Temporary files go to `build/host-tests/fw89img/`.
