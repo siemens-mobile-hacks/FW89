@@ -28,8 +28,8 @@ Status "planned" means a roadmap task will add it.
 | pmb887x bsp | MIT | `third_party/bsp` (submodule) | Board TOMLs, register data, generated headers; reference tests | submodule, commit `e0a5937` (the emulator's pin) |
 | littlefs | BSD-3-Clause | `third_party/littlefs` (submodule) | Flash file system; host tool `mklfs` | submodule, `v2.11.3` |
 | LVGL v9 | MIT | `third_party/lvgl` (submodule) | UI toolkit | submodule, `v9.6.0` |
-| TJpgDec (bundled with LVGL) | ChaN's permissive license | inside LVGL | Cover art JPEG decode | planned (T5.3) |
-| lodepng (bundled with LVGL) | zlib | inside LVGL | Cover art PNG decode | planned (T5.3) |
+| TJpgDec | ChaN's permissive license | `third_party/tjpgd` (vendored, with `PROVENANCE`) | Cover art JPEG decode in `services/mediad` (scaled decode); not LVGL's bundled copy, see `doc/mediad.md` | R0.03 (T5.3) |
+| lodepng | zlib | `third_party/lodepng` (vendored, with `PROVENANCE`) | Cover art PNG decode in `services/mediad` (decoder only); not LVGL's bundled copy, see `doc/mediad.md` | `079d5f9` (T5.3) |
 | PacketVideo MP3 decoder (AOSP `mp3dec`) | Apache-2.0 | `third_party/codecs/pvmp3` (vendored) | ARM fallback MP3 decoder | planned (T5.1) |
 | PacketVideo AAC decoder (AOSP/OpenCORE `aacdec`) | Apache-2.0 | `third_party/codecs/pvaac` (vendored) | ARM fallback AAC decoder | planned (T5.1) |
 | opencore-amr | Apache-2.0 | `third_party/codecs/opencore-amr` | AMR-NB/WB decoder | planned (T5.1) |

@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 #
 # Host tests, run by scripts/check.sh (tier "host") as:
-#   cmake -S test/host -B build/host && ctest --test-dir build/host
+#   cmake -S test/host -B build/host && cmake --build build/host && ctest --test-dir build/host
 cmake_minimum_required(VERSION 3.20)
 project(fw89_host_tests LANGUAGES NONE)
 enable_testing()
@@ -12,3 +12,4 @@ set(FW89_PYTHON "${FW89_ROOT}/.venv/bin/python" CACHE FILEPATH "Python with tool
 add_subdirectory(tools)
 add_subdirectory(fw89img)
 add_subdirectory(boardgen)
+add_subdirectory(media)

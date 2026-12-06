@@ -67,7 +67,7 @@ exits non-zero if any tier fails.
 |---|---|---|
 | `lint` | `scripts/lint.py` over the repository, then its self-tests | implemented |
 | `build` | both board images, release and debug | skipped (T2.2) |
-| `host` | host tests, ctest over `test/host/` (`cmake -S test/host -B build/host`, then `ctest`) | implemented: `test/host/tools/` (T0.2), `test/host/fw89img/` (T1.1); more from T1.x, T4.x, T5.x |
+| `host` | host tests, ctest over `test/host/` (`cmake -S test/host -B build/host`, `cmake --build build/host`, then `ctest`) | implemented: `test/host/tools/` (T0.2), `test/host/fw89img/` (T1.1), `test/host/boardgen/` (T1.2), `test/host/media/` (T5.3); more from T4.x, T5.x |
 | `emu` | emulator tests, when `FW89_FULLFLASH_EL71` / `FW89_FULLFLASH_S75` are set | skipped (T2.2, T2.3, T7.1) |
 
 ### Lint rules
@@ -130,6 +130,43 @@ tools/fw89img/fw89img build-flash --board el71 --base "$FW89_FULLFLASH_EL71" \
 - **ESN:** `build-flash` copies the base's sidecar (`BASE.esn`, else `build/cache/esn/`) to
   `OUT.esn`. Run `python3 tools/emu/emu.py esn BASE --device siemens-<board>` once per base to
   fill the cache.
+
+C code under test is built by the same project (`check.sh` runs `cmake --build` before `ctest`)
+with the host compiler, `-Werror`, and AddressSanitizer plus UndefinedBehaviorSanitizer.
+`test/host/media/` builds `lib/tags` and `services/mediad`; its tests write to
+`build/host/media-work/`.
+
+### Media fixtures
+
+`test/fixtures/media/gen.py` writes the tag and library fixtures at test time; nothing it makes
+is committed. It needs only Python 3 and Pillow (from `tools/requirements.txt`): every container
+(ID3v1/v2, MP4, FLAC, Ogg, RIFF, ADTS, AMR) is written byte by byte, and Pillow draws the cover
+images. The expected values come from Python's own codecs. `ffprobe` (FFmpeg) was used once, by
+hand, to cross-check the generated files; the tests don't need it.
+
+```sh
+.venv/bin/python test/fixtures/media/gen.py tags tmp/fixtures      # + tmp/fixtures/expected.json
+.venv/bin/python test/fixtures/media/gen.py covers tmp/covers      # + tmp/covers/covers.json
+.venv/bin/python test/fixtures/media/gen.py library tmp/lib -n 1000 --card "$PWD/tmp/lib/card"
+```
+
+`library` writes a card under `OUTDIR/card` and `OUTDIR/library.json`. `--card` is the absolute
+path mediad will see the card at, for the absolute entries in the generated playlist (`/card` for
+a card image in the emulator).
+
+The host build also makes `build/host/media/mediatool`, which drives mediad's core on a
+directory (see the top of `test/host/media/mediatool.c` and `doc/mediad.md`):
+
+```sh
+T=build/host/media/mediatool
+$T scan tmp/cache tmp/lib/card          # JSON stats: files, parsed, reused, covers, heap peak
+$T dump tmp/cache                       # the index as JSON: tracks, views, playlists
+$T thumb tmp/cache KEY                  # quadrant colours of a cover in the pack
+$T cover tmp/covers/quad.png            # decode one image as the scanner would
+```
+
+`FW89_MEDIA_TRACKS=5000 ctest --test-dir build/host -R media.mediad.library` runs the library
+test on a bigger card.
 
 ## Emulator driver
 

@@ -1,0 +1,16 @@
+TJpgDec - Tiny JPEG Decompressor R0.03 (C)ChaN, 2021
+
+Upstream:  http://elm-chan.org/fsw/tjpgd/
+Archive:   http://elm-chan.org/fsw/tjpgd/arc/tjpgd3.zip
+           SHA-256 052fe3efbc9a8be29f31597ad009c5b51a4f6905878eb28569e0ab3d46d0c013
+Fetched:   2026-12-06
+Files:     src/tjpgd.c, src/tjpgd.h, src/tjpgdcnf.h (CRLF line endings kept as upstream)
+License:   ChaN's permissive license, see LICENSE.txt (the notice from the top of tjpgd.c;
+           the same text LVGL ships in src/libs/tjpgd/LICENSE.txt)
+
+Local changes:
+- tjpgdcnf.h: JD_FASTDECODE 0 -> 1 (32-bit barrel shifter, for the ARM926).
+  JD_USE_SCALE 1 and JD_FORMAT 0 (RGB888) are the upstream defaults and are needed by mediad.
+
+Why not LVGL's bundled copy: it is compiled with JD_USE_SCALE 0 and includes LVGL headers, and
+services/mediad may not include LVGL (doc/architecture.md, layers). See T5.3's report.

@@ -1,0 +1,82 @@
+/* SPDX-License-Identifier: MIT */
+#ifndef FW89_MEDIAD_INTERNAL_H
+#define FW89_MEDIAD_INTERNAL_H
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#include "mediad/index.h"
+#include "mediad/mediad.h"
+#include "mediad/thumbs.h"
+#include "tags/tags.h"
+
+/* Every allocation of mediad and of the decoders it uses goes through these, so that its
+ * memory use can be measured (mediad_mem_stats). */
+void *md_alloc(size_t n);
+void *md_calloc(size_t n, size_t size);
+void *md_realloc(void *p, size_t n);
+void md_free(void *p);
+
+/* Index builder */
+struct mdxb;
+
+struct mdxb_entry {
+	const char *folder; /* absolute, without a trailing slash */
+	const char *name;
+	const char *title, *artist, *album_artist, *album, *genre; /* UTF-8; "" when unknown */
+	uint32_t size, mtime, duration_ms, cover;
+	uint16_t year, bitrate_kbps, track_no, flags, tag_types;
+	uint8_t disc_no, format;
+};
+
+struct mdxb *mdxb_new(uint32_t max_tracks);
+void mdxb_free(struct mdxb *b);
+/* 0, or -1 when out of memory or past max_tracks. */
+int mdxb_add(struct mdxb *b, const struct mdxb_entry *e);
+int mdxb_add_playlist(struct mdxb *b, const char *folder, const char *name);
+uint32_t mdxb_tracks(const struct mdxb *b);
+/* Writes the index to path (the caller renames it into place). Nothing can be added after. */
+int mdxb_write(struct mdxb *b, const char *path, uint32_t generation);
+/* Covers in use, sorted, for the pack's compaction; *n set. Owned by the builder. */
+const uint32_t *mdxb_covers(struct mdxb *b, uint32_t *n);
+
+/* Thumbnails: decoding and the pack writer (the reader is in thumbs.h). */
+struct md_thumb_cfg {
+	uint16_t sizes[MDT_SIZES];
+	uint32_t bg; /* 0xRRGGBB under transparent PNG pixels */
+	uint32_t png_max_pixels;
+	uint32_t jpeg_max_pixels; /* after the decoder's own 1/2..1/8 scaling */
+	uint32_t max_input;       /* bytes of a compressed picture */
+};
+
+/* Reads compressed bytes; returns the count, 0 at the end, -1 on error. */
+typedef long (*md_read_fn)(void *ctx, void *buf, size_t n);
+
+/* Decodes a JPEG or PNG of size bytes (0 if unknown) and writes MDT_SIZES square RGB565 images
+ * (centre-cropped) into out, laid out one after the other. Returns 0 or a negative MDT_ERR_*. */
+int md_thumb_decode(const struct md_thumb_cfg *cfg, int mime, size_t size, md_read_fn read,
+        void *ctx, uint16_t *out);
+size_t md_thumb_pixels(const struct md_thumb_cfg *cfg);
+
+int mdt_append(const char *path, const uint16_t sizes[MDT_SIZES], uint32_t key,
+        const uint16_t *pixels, size_t n_pixels);
+/* Rewrites the pack keeping only the given keys (sorted). */
+int mdt_compact(const char *path, const uint32_t *keep, uint32_t n);
+
+/* Playlists */
+typedef int (*md_playlist_cb)(void *ctx, const char *path);
+/* Calls cb for each entry, resolved to an absolute POSIX path. Returns entries seen or -1. */
+int md_playlist_read(const char *path, uint8_t legacy, md_playlist_cb cb, void *ctx);
+/* Normalises path in place: "." and ".." removed, duplicate slashes dropped. False if it
+ * escapes the root or isn't absolute. */
+bool md_path_normalize(char *path);
+
+/* pread(2) for struct tags_io, with ctx pointing to the descriptor. */
+#include <sys/types.h>
+ssize_t md_fd_pread(void *ctx, void *buf, size_t n, uint64_t off);
+
+/* Hashing for cover keys. */
+uint32_t md_fnv(uint32_t h, const void *data, size_t n);
+
+#endif

@@ -1,0 +1,51 @@
+/* SPDX-License-Identifier: MIT */
+#ifndef FW89_MEDIAD_SERVICE_H
+#define FW89_MEDIAD_SERVICE_H
+
+#include "internal.h"
+
+#define MD_DIR_MAX 160
+
+struct scan;
+
+struct mediad {
+	struct mediad_config cfg;
+	char roots[MEDIAD_MAX_ROOTS][MD_DIR_MAX];
+	unsigned n_roots;
+	char cache_dir[MD_DIR_MAX], playlist_dir[MD_DIR_MAX];
+	char idx_path[MD_DIR_MAX + 16], pack_path[MD_DIR_MAX + 16];
+	char queue_path[MD_DIR_MAX + 16], state_path[MD_DIR_MAX + 16];
+	struct md_thumb_cfg tc;
+
+	struct mdx idx;
+	struct mdt thumbs;
+	uint32_t generation;
+
+	struct scan *scan;
+	struct mediad_scan_stats stats;
+
+	/* Queue: items in their base order, order[] the play order (indices into items). */
+	uint32_t *items, *order;
+	uint32_t qlen, qcap;
+	uint32_t cur; /* position in order[], MDX_NONE when empty */
+	bool shuffle;
+	uint8_t repeat, state;
+	uint32_t position_ms;
+	uint32_t rng;
+	uint32_t failures;
+
+	/* The last playlist opened as a view. */
+	uint32_t pl_id, pl_gen, pl_n;
+	uint32_t *pl_ids;
+};
+
+int md_scan_start(struct mediad *md);
+int md_scan_step(struct mediad *md, unsigned budget);
+void md_scan_abort(struct mediad *md);
+
+/* After a new index is in place: maps the queue's ids from old to new by path. */
+void md_queue_remap(struct mediad *md, struct mdx *old, struct mdx *now);
+int md_queue_load(struct mediad *md);
+void md_notify_now(struct mediad *md);
+
+#endif
