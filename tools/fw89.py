@@ -10,8 +10,8 @@
 build (config fw89, the default), following doc/spikes/S0.1-nuttx.md:
   1. boardgen into OUT/gen;
   2. a NuttX build tree OUT/nuttx-<cfg>/: git archive copies of third_party/nuttx, nuttx-apps
-     and littlefs (where NuttX would download it), FW89's hal/, os/nuttx/, boardgen's gen/ and
-     the bsp's lib/gen in fw89/; configured from os/nuttx/boards/pmb887x/configs/<cfg>;
+     and littlefs (where NuttX would download it), FW89's hal/, platform/, os/nuttx/, boardgen's
+     gen/ and the bsp's lib/gen in fw89/; configured from os/nuttx/boards/pmb887x/configs/<cfg>;
   3. NuttX with Make: libboard.a and the head object, then "make export", unpacked into
      OUT/nuttx-<cfg>/export/;
   4. CMake (the top-level CMakeLists.txt) builds lib/, services/, ui/, apps/ against the export
@@ -176,6 +176,7 @@ def prepare_tree(tree, cfg, gen, fresh, logfile):
 
     fw89 = tree / 'fw89'
     sync_tree(ROOT / 'hal', fw89 / 'hal', tree / 'sync/hal')
+    sync_tree(ROOT / 'platform', fw89 / 'platform', tree / 'sync/platform')
     sync_tree(ROOT / 'os/nuttx', fw89 / 'os/nuttx', tree / 'sync/os')
     sync_tree(gen, fw89 / 'gen', tree / 'sync/gen')
     sync_tree(ROOT / 'third_party/bsp/lib/gen', fw89 / 'bsp/lib/gen', tree / 'sync/bsp')
