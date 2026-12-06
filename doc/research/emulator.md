@@ -61,6 +61,9 @@ Sources:
   press). FW89 must ignore END until it has been released once.
 - **Headsets take the console.** Headset accessories reuse the USART0 lines, so the serial
   console is unusable in headset tests. Use `data-cable` (the default) otherwise.
+- **The stock firmware hangs without the data cable** about 15 s after start, in its sleep routine
+  ([../emu-gaps/2026-12-06-sleep-stall-without-data-cable.md](../emu-gaps/2026-12-06-sleep-stall-without-data-cable.md)).
+  Stock-firmware checks therefore keep the default `data-cable`.
 - **The MCI quirk is on both phones.** The ELKA and x75 includes both set the
   `sync_on_datactrl` quirk for the MCI controller. The validated `bsp/unit/mmci/sdcard.c` shows
   what that means for the driver.
@@ -73,8 +76,9 @@ Sources:
   (`/workspace/pmb887x-emu/docs/recalc-siemens-fullflash.md`). It reads the bootcore and EEPROM
   regions, which FW89 never changes. Neither `EL71v45.bin` nor `S75v40lg1.bin` has a sidecar
   today. FW89's tools therefore keep one `.esn` per base fullflash in a cache and copy it next to
-  every flash they make (T0.2, T1.1). Whether the search also runs for FW89 flashes is checked
-  in T0.2.
+  every flash they make (T0.2, T1.1). For FW89 flashes the search doesn't run: the emulator can't
+  identify a flash whose firmware slot was replaced and uses its default ESN; the driver passes the
+  base's ESN instead ([emulator-audit.md](emulator-audit.md#esn)).
 - **Timing is not cycle-accurate.** Performance numbers from the emulator do not transfer to real
   phones.
 - **The PMIC watchdog isn't modelled.** A run without a reset proves nothing about the PMIC
@@ -83,6 +87,10 @@ Sources:
 - **Boot times for comparison:** SE89 needs about 25 s to boot, stock S68 about 40 s.
 
 ## Automation that already exists
+
+FW89's own driver is `tools/emu/emu.py` (T0.2, [../development.md](../development.md#emulator-driver));
+what the emulator models was audited in [emulator-audit.md](emulator-audit.md). The tools below
+are what it was built from.
 
 - **`/workspace/es89/tools/emu.py`.** Starts a copy of a fullflash in the background with a
   monitor unix socket. Commands: `key`, `shot` (screendump → PNG), `script` (sleep/key/shot

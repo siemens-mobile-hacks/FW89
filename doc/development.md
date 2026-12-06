@@ -67,7 +67,7 @@ exits non-zero if any tier fails.
 |---|---|---|
 | `lint` | `scripts/lint.py` over the repository, then its self-tests | implemented |
 | `build` | both board images, release and debug | skipped (T2.2) |
-| `host` | host tests, ctest over `test/host/` | skipped (T0.2, T1.x, T4.x, T5.x) |
+| `host` | host tests, ctest over `test/host/` (`cmake -S test/host -B build/host`, then `ctest`) | implemented: `test/host/tools/` (T0.2); more from T1.x, T4.x, T5.x |
 | `emu` | emulator tests, when `FW89_FULLFLASH_EL71` / `FW89_FULLFLASH_S75` are set | skipped (T2.2, T2.3, T7.1) |
 
 ### Lint rules
@@ -96,6 +96,69 @@ Each violation is printed as `rule: path[:line]: message`.
 - **Self-tests:** each directory in `test/lint/` is a small repository tree with an `EXPECT` file
   naming the rules it must trip (or `pass` for the clean tree). `lint.py --self-test` scans each
   tree on its own and fails unless exactly the expected rules fire. A new rule gets a new case.
+
+### Host tests
+
+`test/host/CMakeLists.txt` is a standalone CMake project (it doesn't touch the firmware build).
+Each subdirectory adds its tests with `add_test`; Python tests run as `unittest` modules under
+`.venv/bin/python` and keep temporary files in `build/host-tests/`. `test/host/tools/` tests the
+emulator driver's PNG comparison and the WAV analysis with synthetic inputs.
+
+## Emulator driver
+
+`tools/emu/emu.py` runs pmb887x-emu headless in the background, one named instance at a time per
+name. Prefix instance names with your worktree name (`emu-…`, `handover-…`) and stop every
+instance you start. Run it with the venv's Python, or any Python 3.11+ that has numpy and Pillow
+(`shot --compare` and `audio.py` need them; `start`, `key`, `shot` and `serial` don't).
+
+```sh
+E="python3 tools/emu/emu.py"
+$E start emu-el71 --device siemens-el71 --flash "$FW89_FULLFLASH_EL71" --serial --wav --sdcard tmp/card
+$E wait emu-el71 --seconds 20                     # or: wait emu-el71 --serial 'FW89 ' --timeout 30
+$E key emu-el71 kp_enter down down kp_enter f4:2000
+$E shot emu-el71 tmp/idle.png --compare test/emu/el71/goldens/idle.png --mask …/idle-mask.png
+$E serial emu-el71 --send 'AT\r' --expect OK --timeout 5
+$E script emu-el71 tools/emu/scripts/stock-menu.txt tmp/shots
+$E mon emu-el71 info status
+$E stop emu-el71
+```
+
+- **Run state:** `build/run/<name>/`, kept after `stop`: `flash.bin` (the copy the emulator runs),
+  `cmdline`, `emu.log` (emulator and QEMU output), `serial.log`, `audio.wav`, `trace.log`,
+  `sdcard.img` (a copy, when `--sdcard` names an image). `start` on an existing name stops that
+  instance and clears its directory.
+- **Start options:** `--device` and `--flash` are required. `--serial`, `--wav`, `--sdcard`,
+  `--accessory`, `--startup`, `--gdb` (port 1234, so one instance at a time), `--trace`,
+  `--trace-io`, `--trace-log`, `--trace-time` are passed to the emulator; any trace goes to
+  `trace.log`. Arguments after `--` go to QEMU, for example `-- -rtc base=2025-01-01T12:00:00`
+  for a fixed clock (the phone adds its own time-zone setting) or `-icount shift=3,sleep=off`.
+- **Serial console:** USART0 is connected to a bridge that appends everything to `serial.log`.
+  `serial --expect` and `wait --serial` search the whole log; `serial --send T --expect R` only
+  searches what arrives after the send. `--send` understands `\r`, `\n` and `\xNN`. Headset
+  accessories take the console lines, so the console is silent in headset tests.
+- **Scripts:** one command per line: `sleep S`, `key K[:ms] …`, `shot NAME` (to
+  `OUTDIR/NAME.png`), `expect REGEX [TIMEOUT]` (each expect searches after the previous match),
+  `# comment`. `capture NAME <start options> --script FILE --out DIR` starts, runs the script and
+  stops.
+- **Screenshots:** `shot --compare` exits 1 on a mismatch and writes `OUT.diff.png` (red: differing
+  pixels, blue: masked). A mask is a PNG of the screen's size; every pixel that isn't black is
+  ignored. `--tolerance N` allows a per-channel difference of N. `compare ACTUAL GOLDEN` does the
+  same without an instance.
+- **Audio:** `--wav` records 48 kHz stereo to `audio.wav`; the header is completed when the
+  instance stops. QEMU writes samples only while the phone has an audio stream open, so the file's
+  time line skips silent stretches and can't be used to measure gaps between sounds.
+  `tools/emu/audio.py` analyses captures: `info`, `silent`, `tone --freq F`, `correlate FILE REF`,
+  and `sine` writes a test tone.
+- **Hot plug:** the memory card and the accessory can change while the phone runs:
+  `mon NAME qom-set /machine/peripheral/SD_SLOT inserted false|true` and
+  `mon NAME qom-set /machine/peripheral/IO_CONNECTOR accessory headset-stereo`.
+- **ESN:** for a stock fullflash without `<flash>.esn`, the first start lets the emulator search for
+  the ESN; the driver keeps the sidecar in `build/cache/esn/<sha256>.esn`. When a sidecar exists
+  (`<flash>.esn`, else the cache entry for the flash), the driver passes its ESN and IMEI with
+  `--siemens-esn`/`--siemens-imei`. Tools that build a flash from a base run
+  `emu.py esn BASE --device D --out <flash>.esn` (or call `emu.ensure_esn`), because the emulator
+  can't identify a flash whose firmware slot was replaced and ignores a sidecar next to it
+  ([research/emulator-audit.md](research/emulator-audit.md#esn)).
 
 ## Worktrees
 
