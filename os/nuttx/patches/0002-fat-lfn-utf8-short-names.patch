@@ -1,11 +1,16 @@
-FAT: short names from UTF-8 long names (CONFIG_FAT_LFN_UTF8)
+SPDX-License-Identifier: Apache-2.0
+FW89 patch for NuttX 13.1.1 (third_party/nuttx), applied by tools/fw89.py to the NuttX build
+copy; the submodule stays unmodified (doc/decisions.md D28, doc/development.md "NuttX patches").
 
-With CONFIG_FAT_LFN_UTF8, fd_lfname holds UCS-2, but fat_path2dirname() measured it with strlen()
-and copied its first eleven bytes as a C string: "big5.dat" became the short name "B", and a file
-stored with a short name only ("README  TXT", as mtools and Windows write it) could not be opened
-as "readme.txt". The copy also had no terminator for an 11-character name. Found by T3.4's
-image-card test (test/emu/card_test.py); doc/development.md lists the patches.
+fs/fat: short names from UTF-8 long names (CONFIG_FAT_LFN_UTF8).
 
+Why: with CONFIG_FAT_LFN_UTF8, fd_lfname holds UCS-2, but fat_path2dirname() measured it with
+strlen() and copied its first eleven bytes as a C string: "big5.dat" became the short name "B",
+and a file stored with a short name only ("README  TXT", as mtools and Windows write it) could
+not be opened as "readme.txt". The copy also had no terminator for an 11-character name. Found
+by T3.4's image-card test (test/emu/card_test.py).
+
+diff -ruN a/fs/fat/fs_fat32dirent.c b/fs/fat/fs_fat32dirent.c
 --- a/fs/fat/fs_fat32dirent.c
 +++ b/fs/fat/fs_fat32dirent.c
 @@ -1158,16 +1158,32 @@

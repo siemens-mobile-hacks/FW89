@@ -1,0 +1,117 @@
+# Telephony plan: GSM and GPRS (draft, 2026-12-06)
+
+Status: **accepted by the owner on 2026-12-06 (D30):** Osmocom upper stack (AGPL-3.0 when
+telephony is built in), spikes S8.1–S8.3 now alongside v1, the rest after v1, GPRS data before
+SMS and calls. Version 1 is unchanged (D11).
+
+## 1. Goal
+
+FW89 registers on a GSM network, sends and receives SMS, makes and takes voice calls, and uses
+GPRS for IP data, on the EL71 and the S75. Everything is developed and accepted in pmb887x-emu
+first; real radio use comes last, with the owner.
+
+## 2. What already exists
+
+**In the emulator** (`/workspace/pmb887x-emu`, `docs/usage.md` "GSM network", `docs/sim-card.md`,
+`bts/README.md`):
+- The radio is modelled at the **IQ-sample level**: GMSK bursts into the baseband's receive path,
+  the real TeakLite DSP and mask ROM doing the equalising (`qemu/hw/gsm/gsm-air.c`, `iq-bus.c`).
+  An FW89 layer 1 drives the same TPU, RF and DSP interfaces as on a real phone.
+- **Built-in cell** (default, no setup): network 001-01 on ARFCN 512 (DCS1800, configurable to
+  GSM850/900/1800/1900), **GPRS through the host**, no calls or SMS. GSMTAP copy of the air
+  traffic for Wireshark (`--gsm-gsmtap`).
+- **Osmocom network** (`bts/`, Docker): OsmoBTS-TRX, BSC, MSC, HLR, SGSN, GGSN, PCU, SMSC, MMSC.
+  Calls, SMS, MMS and internet; **several emulators in one cell** (`--gsm-trxmux`, own
+  `--sim-imsi` each; the number is the IMSI's last digits). Configured for DCS1800, GPRS (no EDGE),
+  codec FR only, no ciphering (A5/0). The configuration is ours to vary in a FW89 copy (A5/1,
+  EFR/AMR, EDGE) without touching the emulator project.
+- **SIM:** a virtual SIM by default (IMSI, Ki with the TS 34.108 test algorithm, PIN/PUK, files kept
+  in a JSON file), or a real card through a PC/SC reader.
+- Stock EL71/S75 firmware registers, calls, texts and browses on both networks, so every layer can
+  be compared against stock behaviour and GSMTAP traces.
+
+**In the bsp (MIT, pinned in `third_party/bsp`):** `unit/dsp/hle/gsm-l1/` and
+`gsm-channel-scan.c`: a validated layer-1 start on the ARM with the stock DSP startup stream:
+baseband and transceiver init, TPU timer programming, HD155153NP channel telegrams over RFSSC,
+power scan, FCCH search with AFC, SCH decoding. It is the reference for FW89's first layer-1 steps,
+as the bsp's audio tests were for T3.6.
+
+**In FW89:** the DSP boots with the stock stream, which contains the GSM functions (D12, D29);
+DSP pipe 0, FIQ and ITCM are reserved for layer 1 (architecture §7); `hal/gpio`, `hal/i2c`, the
+PMIC audio paths, `/data` for settings, the bus, the UI framework (T4.2).
+
+**Hardware:** both v1 phones use the Hitachi HD155153NP transceiver with a front-end module, a PA
+and a 26 MHz VCXO (`research/hardware.md`); SIM on the SGOLD2's SIM interface with `VDD_SIM` from
+the PMIC (`hw/board-el71.md` fact 38).
+
+**Stock firmware (facts only):** layer 1 runs on the ARM and drives the TPU and the DSP (A0984836,
+A0A6BD5A–A0A78898, A0B1FD7A–A0BB1CF0 in EL71v45); layers 2/3 and GPRS sit around
+A0D33000–A0E32000 (`research/stock-firmware.md`).
+
+## 3. Architecture
+
+```
+apps/        dialer, call screen, SMS, contacts, call log, network and data settings
+services/    telephony (L2/L3: LAPDm, RR, MM, CC, SMS, SS; GMM, SM, LLC, SNDCP, RLC/MAC)
+             simd (SIM access, PIN, phonebook)          net (NuttX TCP/IP over SNDCP)
+platform/    gsm-l1: TDMA scheduler, sync, idle, access, dedicated, packet; L1CTL-style interface
+hal/         tpu, rf (HD155153NP over RFSSC), sim (ISO 7816), dsp (pipe 0, burst buffers), afc
+```
+
+- **Layer 1 is FW89's own code (MIT)**, written from hardware facts (stock traces and the bsp
+  reference), like every other driver. It runs from the TPU frame interrupt: FIQ or a top-priority
+  IRQ with its hot path in ITCM; NuttX masks FIQ in threads (T2.1), so the choice is part of the
+  first layer-1 task. Its upper interface is a message interface modelled on OsmocomBB's L1CTL
+  (sync, CCCH, RACH, dedicated mode, traffic, packet TBFs, measurements), so either upper stack in
+  §6 can sit on it.
+- **Layers 2/3** run as `services/telephony` over the bus; see decision 1 for which stack.
+- **IP:** NuttX's network stack (Apache-2.0) with an SNDCP network device; DNS; sockets for apps.
+- **Audio:** the call path uses the DSP's speech codec (FR first) with the PMIC's microphone and
+  earpiece paths; audiod gives calls priority (architecture §7).
+- **IMEI** is read from the phone's own protected data, never written (facts first).
+- **Build switch:** telephony is a build option. Without it the firmware stays as v1 (MIT and
+  permissive); with it, the licence of the chosen upper stack applies to the whole binary.
+
+## 4. Phases
+
+| Phase | Content | Accepted in the emulator by |
+|---|---|---|
+| G0 Spikes (read-only) | [S8.1](tasks/S8.1-emulator-gsm-audit.md) emulator GSM audit; [S8.2](tasks/S8.2-gsm-l1-facts.md) stock layer-1 facts; [S8.3](tasks/S8.3-osmocom-port.md) upper-stack port spike | write-ups, GSMTAP traces, a go/no-go per spike |
+| G1 Camp and register | SIM driver and PIN; L1 sync (power scan, FCCH, SCH), BCCH/CCCH, paging; RACH and SDCCH; location update; operator name and signal in the status bar | registered on the built-in cell and on the Osmocom network (HLR shows the IMSI attached) |
+| G2 GPRS data | PDCH, USF, TBFs, CS1–CS4; GMM attach, PDP context; SNDCP netdev in NuttX; DNS | ping and HTTP to the host through the built-in cell's GPRS and through the Osmocom GGSN |
+| G3 SMS | SMS over SDCCH, SIM and `/data` message store, SMS app | send and receive between two emulators |
+| G4 Voice | TCH/F FR, FACCH, SACCH, timing advance, power control; DSP speech path; dialer and call screen; DTMF | a call between two emulators with audio both ways (WAV capture) |
+| G5 Real-network features | A5/1 ciphering, EFR and AMR, cell reselection and neighbour measurements, handover, multiband, EDGE if the DSP supports it | the Osmocom network reconfigured for each feature |
+| G6 Hardware | RF calibration data from the phone's own EEPROM, AFC, PA ramps; owner-run tests only, in a shielded or licensed test setup first | T7.4-style checklist |
+
+G2 comes before calls because the built-in cell already supports GPRS without Docker and GPRS is
+in the request; G3 and G4 need the Osmocom network. The order of G2–G4 is decision 3.
+
+## 5. Risks
+
+| Risk | Mitigation |
+|---|---|
+| The DSP's GSM command set is undocumented beyond what the bsp uses | S8.2 traces the stock firmware in the emulator (facts only); the bsp reference covers the first steps |
+| Hard real time under NuttX (4.615 ms frames, sub-ms deadlines) | layer 1 in interrupt context with ITCM code; latency measured in S8.2/G1; FIQ design settled in G1 |
+| Emulator fidelity: RF timing and analogue effects are idealised | G6 on hardware with the owner; the emulator's gaps reported, not worked around (D13) |
+| RF calibration is per phone (AFC, power tables, PA ramps) | read from the phone's own EEPROM/calibration blocks, never committed; facts first |
+| Upper-stack licence (AGPLv3 parts in Osmocom's GPRS) | decision 1; telephony as a build switch |
+| Transmitting with new firmware on public networks | radio tests on real phones only by the owner, in a shielded or licensed setup, after the emulator acceptance; the IMEI is never changed |
+| RAM: an upper stack plus IP on 16 MiB | measured in S8.3; budgets in T7.2 |
+
+## 6. Decisions (settled in D30; the options as they were put)
+
+1. **Upper stack (layers 2/3 and GPRS):**
+   - *Osmocom* (**chosen**): OsmocomBB `layer23` (`mobile` for GSM voice and SMS, mostly
+     GPL-2.0-or-later) and `libosmo-gprs` (RLC/MAC, LLC, GMM, SM, SNDCP: AGPL-3.0-or-later),
+     on libosmocore. Proven against real networks and the same Osmocom network the emulator uses.
+     A firmware with telephony built in is then **AGPL-3.0** as a whole (Apache-2.0 NuttX and MIT
+     FW89 code are compatible); without telephony it stays as v1. D6 allows GPL only with the
+     owner's OK, and AGPL isn't covered yet.
+   - *Own MIT stack:* keeps the licence, but rewrites LAPDm, RR, MM, CC, SMS, GMM, SM, LLC, SNDCP
+     and RLC/MAC: several times the work of layer 1, and far less proven.
+   - Layer 1 is FW89's own MIT code either way.
+2. **When:** start the read-only spikes (G0) now in spare agent slots alongside v1, or only after
+   v1 ships. **Chosen: spikes now, G1 onwards after v1.**
+3. **Order after G1:** GPRS data first (testable on the built-in cell), or SMS and voice first.
+   **Chosen: GPRS data first.**

@@ -21,9 +21,9 @@
   ([../emu-gaps/2026-12-06-ebu-flash-write-protect-ignored.md](../emu-gaps/2026-12-06-ebu-flash-write-protect-ignored.md)).
 - `/data` is littlefs through NuttX. Under NuttX, neither an `O_TRUNC` rewrite nor `rename()` over
   an existing file is atomic; the safe update is "write a .tmp, rename it over the file, and take
-  the .tmp when the file is missing" ("littlefs under NuttX" below). littlefs's `metadata_max`
-  can't be set through NuttX, which costs up to ten times the reads per update (proposed decision
-  below).
+  the .tmp when the file is missing" ("littlefs under NuttX" below), which lib/safefile does
+  (D28). littlefs's `metadata_max` can't be set through stock NuttX; FW89's build-time patch sets
+  it to 16 KiB, without which updates read up to ten times more and slow down as `/data` ages.
 
 Sources:
 
@@ -90,7 +90,7 @@ its host test compares them):
 | block_cycles | 200 (NuttX default) | |
 | name_max, file_max, attr_max | 32, 2147483647, 1022 (NuttX defaults) | must match the superblock mklfs writes |
 | inline files | on (littlefs default): files up to min(cache, attr_max, block/8) = 1022 bytes live in the directory's metadata | a settings file rewrite then erases nothing most of the time (below) |
-| metadata_max | **not set: NuttX's `littlefs_bind` has no option for it** | see below |
+| metadata_max | 16 KiB, through FW89's NuttX patch `os/nuttx/patches/0001-littlefs-metadata-max.patch` (`CONFIG_FS_LITTLEFS_METADATA_MAX`; stock `littlefs_bind` has no option for it) | see below |
 
 Heap: about 3 KiB per mount (read and program caches, lookahead) and 1 KiB per open file.
 
@@ -123,9 +123,9 @@ replaces an existing target in one commit. NuttX changes both:
 So files on `/data` are updated by writing `<name>.tmp`, closing it and renaming it over
 `<name>`, and a reader that finds `<name>` missing takes a valid `<name>.tmp` (and completes the
 rename). The .tmp must be checkable (a header and size or a checksum), because a .tmp without
-its target can also be a first write that was cut. `fw89 fs stress`/`verify`
-(`services/init/src/data_test.c`) work this way; lib/settings doesn't yet (it deletes the .tmp
-at load).
+its target can also be a first write that was cut. lib/safefile does both halves (T3.1b, D28);
+lib/settings, mediad's cache files and `fw89 fs stress`/`verify`
+(`services/init/src/data_test.c`) use it.
 
 **Power cuts** (`test/emu/nor_data.py --runs 20`, 2026-12-06): eight files of 16–3015 bytes are
 rewritten round-robin as above; the VM is stopped at a random moment 0.3–4 s in, and the next boot
@@ -133,6 +133,14 @@ checks every file. Both phones: 20 of 20 cuts with every file at its last comple
 the one in flight, no format, no damaged file; the in-flight file kept its new version 10 times
 (EL71, all from the .tmp) and 8 times (S75, all from the .tmp). Because emulated operations are
 instant, cuts fall between flash operations, never inside one (fact 13).
+
+With lib/safefile and a lib/settings file (T3.1b, 2026-12-06, metadata_max 16 KiB): `fs stress`
+also saves each version in the namespace `/data/stress/settings` after its file. Both phones: 20
+of 20 cuts with every file and the settings at their last completed version or the one in flight,
+never the settings' defaults, no format, no damaged file. In-flight file new/old: EL71 15/5 (4
+only as a .tmp), S75 14/6 (3); settings new/old: EL71 6/14 (5 taken from their .tmp), S75 6/14
+(4). On the host, `test/host/lib/cut.h` cuts every step of an update instead (development.md,
+"Host tests").
 
 **metadata_max.** littlefs appends commits to a metadata block until it is full and only then
 compacts it; with `metadata_max` unset that is the whole 256 or 128 KiB block, and every lookup
@@ -148,13 +156,24 @@ on average, the most for one update, block erases per 1000 updates):
 | same | 128 KiB | 396 KB, most 2.0 MB, 9 | 72 KB, most 249 KB, 86 | 65 KB, most 169 KB, 216 |
 | bare littlefs in place, files ≤ 3 KiB | 256 KiB | 158 KB, most 1.9 MB, 666 | 15 KB, most 130 KB, 678 | |
 
-In the emulator the same pattern slows from 24 updates a second to 1–2 a second within a minute,
-identically on both phones. (Every file over 1022 bytes takes a fresh block per update, hence the
-~670 erases per 1000 in the first rows whatever `metadata_max` is.) With 16 KiB, updates read
-about ten times less, and inline (settings-sized) files cost one erase per ~12 updates instead of
-almost none: at about 1 s per erase on hardware (fact 4) that is the better balance than 8 KiB's
-one per ~5. Setting it needs a change to NuttX's `littlefs_bind()` or FW89's own littlefs
-binding; see the report's proposed decision.
+(Every file over 1022 bytes takes a fresh block per update, hence the ~670 erases per 1000 in
+the first rows whatever `metadata_max` is.) With 16 KiB, updates read about ten times less, and
+inline (settings-sized) files cost one erase per ~12 updates instead of almost none: at about 1 s
+per erase on hardware (fact 4) that is the better balance than 8 KiB's one per ~5. FW89 sets it
+through a build-time NuttX patch (D28; `os/nuttx/patches/0001-littlefs-metadata-max.patch`,
+`CONFIG_FS_LITTLEFS_METADATA_MAX=16384` in `configs/common/data.defconfig`).
+
+In the emulator (`test/emu/nor_data.py --only rate`: `fw89 fs rate 60 8`, the stress pattern
+through lib/safefile on a fresh format, updates per second in 5 s windows of phone time,
+2026-12-06), identically on both phones:
+
+| | first 5 s | 5–10 s | 25–30 s | last 5 s | updates in 60 s |
+|---|---|---|---|---|---|
+| metadata_max unset (stock NuttX) | 9.8 | 4.2 | 2.2 | 1.4 | 171 |
+| 16 KiB (patched) | 13 | 13.2 | 12.2 | 11.4 | 726 |
+
+Emulated flash operations are instant (fact 13), so these figures measure reading and CPU time
+only; on hardware every erase adds about a second.
 
 ## Not established
 

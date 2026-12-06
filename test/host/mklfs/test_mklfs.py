@@ -126,6 +126,10 @@ class TestMklfs(unittest.TestCase):
         self.assertEqual(int(cfg['prog_size']), unit * int(opt['PROGRAM_SIZE_FACTOR']))
         self.assertEqual(int(cfg['cache_size']), unit * int(opt['CACHE_SIZE_FACTOR']))
         self.assertEqual(int(cfg['lookahead_size']), int(opt['LOOKAHEAD_SIZE']))
+        # Set through FW89's NuttX patch (os/nuttx/patches/0001-littlefs-metadata-max.patch).
+        self.assertEqual(int(cfg['metadata_max']), int(opt['METADATA_MAX']))
+        patch = (ROOT / 'os/nuttx/patches/0001-littlefs-metadata-max.patch').read_text()
+        self.assertIn('+  fs->cfg.metadata_max   = CONFIG_FS_LITTLEFS_METADATA_MAX;', patch)
         # data.defconfig's value, else NuttX's default: fs/littlefs/Kconfig, where NAME_MAX's
         # default is the libc option of that name. data.defconfig pins NAME_MAX because
         # card.defconfig raises the libc option for the card.

@@ -4,6 +4,7 @@
 #include <sys/stat.h>
 #include <time.h>
 
+#include "safefile/safefile.h"
 #include "service.h"
 
 void mediad_config_default(struct mediad_config *cfg) {
@@ -28,6 +29,38 @@ static bool copy_dir(char *dst, size_t cap, const char *src) {
 		return false;
 	strcpy(dst, src);
 	return md_path_normalize(dst);
+}
+
+static bool index_ok(const char *tmp, void *ctx) {
+	struct mdx x;
+	(void)ctx;
+	if (mdx_open(&x, tmp) != MDX_OK)
+		return false;
+	mdx_close(&x);
+	return true;
+}
+
+static bool pack_ok(const char *tmp, void *ctx) {
+	(void)ctx;
+	return mdt_complete(tmp);
+}
+
+static bool queue_ok(const char *tmp, void *ctx) {
+	(void)ctx;
+	return md_queue_file_ok(tmp);
+}
+
+static bool state_ok(const char *tmp, void *ctx) {
+	(void)ctx;
+	return md_state_file_ok(tmp);
+}
+
+/* Finishes the renames a power cut interrupted and removes stale .tmp files (D28). */
+static void recover_files(struct mediad *md) {
+	safefile_recover(md->idx_path, index_ok, NULL);
+	safefile_recover(md->pack_path, pack_ok, NULL);
+	safefile_recover(md->queue_path, queue_ok, NULL);
+	safefile_recover(md->state_path, state_ok, NULL);
 }
 
 struct mediad *mediad_create(const struct mediad_config *cfg) {
@@ -67,6 +100,7 @@ struct mediad *mediad_create(const struct mediad_config *cfg) {
 		md->rng = (uint32_t)ts.tv_nsec ^ (uint32_t)ts.tv_sec ^ 0xA5A5A5A5u;
 	}
 	mkdir(md->cache_dir, 0755);
+	recover_files(md);
 	if (mdx_open(&md->idx, md->idx_path) == MDX_OK)
 		md->generation = md->idx.h.generation;
 	/* A pack made for other sizes (another density) is dropped. */

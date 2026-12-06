@@ -4,7 +4,8 @@
  * same directory), atomicity (a process that dies between writing and renaming, or is killed at
  * random), damaged files, migration, change notifications, shared handles and threads.
  *
- * Crashes are injected by linking with -Wl,--wrap=rename,--wrap=fsync (host harness only).
+ * Power cuts and failing calls come from cut.h: a cut at every step of a save, and of the open
+ * after it, must leave the old values or the new ones, never the defaults when a file existed.
  * Usage: test_settings WORKDIR (it runs itself as the child processes).
  */
 #include <errno.h>
@@ -18,36 +19,8 @@
 #include <unistd.h>
 
 #include "check.h"
+#include "cut.h"
 #include "settings/settings.h"
-
-#define CRASH_EXIT 42
-
-enum {
-	STAGE_NONE,
-	STAGE_FSYNC,
-	STAGE_RENAME,
-	STAGE_RENAME_FAILS
-};
-static int stage;
-
-int __real_rename(const char *from, const char *to);
-int __real_fsync(int fd);
-
-int __wrap_rename(const char *from, const char *to) {
-	if (stage == STAGE_RENAME)
-		_exit(CRASH_EXIT);
-	if (stage == STAGE_RENAME_FAILS) {
-		errno = EIO;
-		return -1;
-	}
-	return __real_rename(from, to);
-}
-
-int __wrap_fsync(int fd) {
-	if (stage == STAGE_FSYNC)
-		_exit(CRASH_EXIT);
-	return __real_fsync(fd);
-}
 
 enum {
 	K_VOLUME = 1,
@@ -163,11 +136,6 @@ static int child(int argc, char **argv) {
 		settings_get_str(s, (uint16_t)atoi(argv[4]), buf, sizeof(buf));
 		settings_close(s);
 		return strcmp(buf, argv[5]) == 0 ? 0 : 1;
-	}
-	if (!strcmp(cmd, "crash") && argc == 6) {
-		stage = atoi(argv[4]);
-		settings_set_int(s, K_VOLUME, atoi(argv[5]));
-		return 4; /* not reached */
 	}
 	if (!strcmp(cmd, "loop")) {
 		for (;;)
@@ -301,9 +269,9 @@ static void test_values(void) {
 	CHECK_INT(settings_get_blob(s, K_NAME, blob, sizeof(blob)), 0);
 
 	/* A failed save keeps the old value in memory and on disk. */
-	stage = STAGE_RENAME_FAILS;
+	cut_arm(1, CUT_FAIL);
 	CHECK_INT(settings_set_int(s, K_VOLUME, 3), -EIO);
-	stage = STAGE_NONE;
+	cut_arm(0, CUT_STOP);
 	CHECK_INT(settings_get_int(s, K_VOLUME), 7);
 	CHECK(!exists(wdir("values/test.tmp")));
 
@@ -315,8 +283,11 @@ static void test_values(void) {
 	CHECK_INT(file_size(wdir("values/test")), 16);
 
 	CHECK_INT(settings_set_int(s, K_VOLUME, 9), 0);
+	FILE *stale = fopen(wdir("values/test.tmp"), "w");
+	fclose(stale);
 	CHECK_INT(settings_reset(s), 0);
 	CHECK(!exists(wdir("values/test")));
+	CHECK(!exists(wdir("values/test.tmp")));
 	CHECK_INT(settings_get_int(s, K_VOLUME), 5);
 	CHECK_INT(settings_reset(s), 0);
 	settings_close(s);
@@ -346,28 +317,110 @@ static void test_reboot(void) {
 	settings_close(s);
 }
 
+static char cut_dir[300];
+
+static int cut_set(void *ctx) {
+	struct settings *s = settings_open(&ns_v1, cut_dir, NULL);
+	(void)ctx;
+	if (!s)
+		return 2;
+	int r = settings_set_int(s, K_VOLUME, 9);
+	settings_close(s);
+	return r == 0 ? 0 : 1;
+}
+
+static int cut_open(void *ctx) {
+	struct settings *s = settings_open(&ns_v1, cut_dir, NULL);
+	(void)ctx;
+	settings_close(s);
+	return s ? 0 : 2;
+}
+
+/* The volume a fresh open finds; *from_file and *damaged from its info. No .tmp may be left. */
+static int32_t volume_now(bool *from_file, bool *damaged) {
+	struct settings *s = settings_open(&ns_v1, cut_dir, NULL);
+	struct settings_info info;
+
+	settings_get_info(s, &info);
+	int32_t v = settings_get_int(s, K_VOLUME);
+	settings_close(s);
+	*from_file = info.from_file;
+	*damaged = info.damaged;
+	CHECK(!exists(wdir("crash/test.tmp")));
+	return v;
+}
+
+/* Saves volume 9 over volume 3 (or over no file) with a cut or a failure at every step. */
+static void test_cuts(void) {
+	static const enum cut_mode modes[] = {CUT_STOP, CUT_HALF, CUT_FAIL};
+	unsigned runs = 0, from_tmp = 0;
+	bool ff, dmg;
+
+	strcpy(cut_dir, wdir("crash"));
+	for (int had_file = 0; had_file < 2; had_file++) {
+		int32_t old = had_file ? 3 : 5;
+		for (size_t m = 0; m < sizeof(modes) / sizeof(modes[0]); m++) {
+			for (unsigned n = 1;; n++) {
+				int ret = -1;
+				fresh_dir(cut_dir);
+				if (had_file)
+					CHECK_INT(run("set", cut_dir, "1", "3"), 0);
+				enum cut_result r = cut_run(n, modes[m], cut_set, NULL, &ret);
+				CHECK(r != CUT_ERROR);
+				bool only_tmp = !exists(wdir("crash/test")) && exists(wdir("crash/test.tmp"));
+				int32_t v = volume_now(&ff, &dmg);
+				if (r == CUT_NOT_REACHED) {
+					CHECK_INT(ret, 0);
+					CHECK_INT(v, 9);
+					break;
+				}
+				runs++;
+				if (v != old && v != 9)
+					fprintf(stderr, "file %d mode %zu step %u: volume %d\n", had_file, m, n,
+					        (int)v);
+				CHECK(v == old || v == 9);
+				CHECK(!dmg);
+				CHECK(ff == (had_file || v == 9)); /* never the defaults when a file existed */
+				if (r == CUT_FAILED && ret == 0)
+					CHECK_INT(v, 9);
+				if (r == CUT_FAILED && ret != 0)
+					CHECK_INT(v, old);
+				if (only_tmp && v == 9)
+					from_tmp++;
+			}
+		}
+	}
+
+	/* The step of the save of 9 between NuttX's unlink of the file and its rename. */
+	unsigned gap = 0;
+	for (unsigned k = 1; k < 50 && !gap; k++) {
+		fresh_dir(cut_dir);
+		CHECK_INT(run("set", cut_dir, "1", "3"), 0);
+		if (cut_run(k, CUT_STOP, cut_set, NULL, NULL) == CUT_CUT && !exists(wdir("crash/test")))
+			gap = k;
+	}
+	CHECK(gap > 0);
+	/* A cut at every step of the open that recovers the .tmp: the next open still finds 9. */
+	for (unsigned n = 1; gap; n++) {
+		fresh_dir(cut_dir);
+		CHECK_INT(run("set", cut_dir, "1", "3"), 0);
+		cut_run(gap, CUT_STOP, cut_set, NULL, NULL);
+		CHECK(!exists(wdir("crash/test")) && exists(wdir("crash/test.tmp")));
+		enum cut_result r = cut_run(n, CUT_STOP, cut_open, NULL, NULL);
+		CHECK(r == CUT_CUT || r == CUT_NOT_REACHED);
+		CHECK_INT(volume_now(&ff, &dmg), 9);
+		CHECK(ff && !dmg);
+		if (r != CUT_CUT)
+			break;
+	}
+	printf("RESULT settings cut_runs=%u new_from_tmp=%u\n", runs, from_tmp);
+	CHECK(runs > 10);
+	CHECK(from_tmp > 0);
+}
+
 static void test_crashes(void) {
 	char dir[300];
 	strcpy(dir, wdir("crash"));
-
-	fresh_dir(dir);
-	CHECK_INT(run("set", dir, "1", "3"), 0);
-	/* Dies after writing the temporary file, before the rename. */
-	char st[8];
-	snprintf(st, sizeof(st), "%d", STAGE_RENAME);
-	CHECK_INT(run("crash", dir, st, "9"), CRASH_EXIT);
-	CHECK(exists(wdir("crash/test.tmp")));
-	CHECK_INT(run("check", dir, "1", "3"), 0);
-	CHECK(!exists(wdir("crash/test.tmp"))); /* removed by the next open */
-	/* Dies before the fsync. */
-	snprintf(st, sizeof(st), "%d", STAGE_FSYNC);
-	CHECK_INT(run("crash", dir, st, "9"), CRASH_EXIT);
-	CHECK_INT(run("check", dir, "1", "3"), 0);
-	/* A crash on the very first save leaves no file: defaults. */
-	fresh_dir(dir);
-	snprintf(st, sizeof(st), "%d", STAGE_RENAME);
-	CHECK_INT(run("crash", dir, st, "9"), CRASH_EXIT);
-	CHECK_INT(run("check", dir, "1", "5"), 0);
 
 	/* Killed at random points of a write loop: always a whole file, never going back. */
 	fresh_dir(dir);
@@ -680,6 +733,7 @@ int main(int argc, char **argv) {
 	test_tables();
 	test_values();
 	test_reboot();
+	test_cuts();
 	test_crashes();
 	test_damage();
 	test_migration();

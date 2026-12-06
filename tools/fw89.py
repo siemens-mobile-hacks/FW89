@@ -11,9 +11,10 @@
 
 build (config fw89, the default), following doc/spikes/S0.1-nuttx.md:
   1. boardgen into OUT/gen;
-  2. a NuttX build tree OUT/nuttx-<cfg>/: git archive copies of third_party/nuttx (with
-     os/nuttx/patches/*.patch applied, D28), nuttx-apps and littlefs (where NuttX would
-     download it), FW89's hal/, platform/, os/nuttx/, boardgen's gen/ and the bsp's lib/gen in
+  2. a NuttX build tree OUT/nuttx-<cfg>/: git archive copies of third_party/nuttx, nuttx-apps
+     and littlefs (where NuttX would download it), with every os/nuttx/patches/*.patch applied
+     to the copy in name order (doc/development.md, "NuttX patches"; the submodules stay
+     unmodified), FW89's hal/, platform/, os/nuttx/, boardgen's gen/ and the bsp's lib/gen in
      fw89/; configured from os/nuttx/boards/pmb887x/configs/<cfg>;
   3. NuttX with Make: libboard.a and the head object, then "make export", unpacked into
      OUT/nuttx-<cfg>/export/;
@@ -48,7 +49,6 @@ MKLFS_SRC = [ROOT / 'tools/mklfs/mklfs.c', ROOT / 'third_party/littlefs/lfs.c',
              ROOT / 'third_party/littlefs/lfs_util.c']
 MKLFS = ROOT / 'build/tools/mklfs'
 NUTTX_CONFIGS = ROOT / 'os/nuttx/boards/pmb887x/configs'
-# Small build-time patches to the NuttX copy, never to the submodule (D28, doc/development.md).
 NUTTX_PATCHES = ROOT / 'os/nuttx/patches'
 VERBOSE = False
 
@@ -144,8 +144,33 @@ def config_inputs(cfg):
     """Files whose change needs a freshly configured NuttX tree."""
     files = [NUTTX_CONFIGS / cfg / 'defconfig', *sorted(NUTTX_CONFIGS.glob('common/*.defconfig'))]
     files += sorted((ROOT / 'os/nuttx').rglob('Kconfig'))
-    files += sorted(NUTTX_PATCHES.glob('*.patch'))
+    files += nuttx_patches()
     return files
+
+
+def nuttx_patches():
+    return sorted(NUTTX_PATCHES.glob('*.patch'))
+
+
+def apply_patches(nuttx):
+    """Applies FW89's NuttX patches to the build copy nuttx. git apply takes no fuzz; the ceiling
+    keeps it from finding FW89's own repository above the build tree, which would make it apply
+    relative to FW89's top directory."""
+    env = {k: v for k, v in os.environ.items()
+           if k not in ('GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE')}
+    env['GIT_CEILING_DIRECTORIES'] = str(nuttx.parent)
+    for patch in nuttx_patches():
+        r = subprocess.run(['git', 'apply', '--check', str(patch)], cwd=nuttx, env=env,
+                           capture_output=True, text=True)
+        if r.returncode == 0:
+            r = subprocess.run(['git', 'apply', str(patch)], cwd=nuttx, env=env,
+                               capture_output=True, text=True)
+        if r.returncode != 0:
+            rev = git(ROOT / 'third_party/nuttx', 'describe', '--tags', '--always')
+            raise BuildError(f'{patch.relative_to(ROOT)} does not apply to third_party/nuttx '
+                             f'({rev}); rebase it (doc/development.md, "NuttX patches"):\n'
+                             f'{r.stderr.strip()}')
+        log(f'NuttX patch {patch.name}')
 
 
 def tree_stamp(cfg, fragment):
@@ -166,15 +191,13 @@ def prepare_tree(tree, cfg, gen, fresh, logfile):
         if tree.exists():
             shutil.rmtree(tree)
         archive(ROOT / 'third_party/nuttx', tree / 'nuttx')
-        for p in sorted(NUTTX_PATCHES.glob('*.patch')):
-            run(['patch', '-p1', '--forward', '--batch', '--quiet', '-i', p], cwd=tree / 'nuttx',
-                logfile=logfile)
         archive(ROOT / 'third_party/nuttx-apps', tree / 'apps')
         # NuttX downloads littlefs unless fs/littlefs/littlefs/.git exists (fs/littlefs/Make.defs).
         # It has to be a copy: lfs_util.h includes ../lfs_nuttx_defines.h.
         lfs = tree / 'nuttx/fs/littlefs/littlefs'
         archive(ROOT / 'third_party/littlefs', lfs)
         (lfs / '.git').write_text('')
+        apply_patches(tree / 'nuttx')
         # tools/version.sh reads "git describe"; the archive has no .git.
         version = git(ROOT / 'third_party/nuttx', 'describe', '--tags', '--match', 'nuttx-*')
         version = version.removeprefix('nuttx-')

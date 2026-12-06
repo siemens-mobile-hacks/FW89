@@ -23,7 +23,7 @@ task has to confirm.
 apps/        idle, menu, player, files, settings, about, charge      -> sdk/include/fw89 + POSIX
 ui/          LVGL port, app manager, theme, widgets, screens          -> platform API, lib, LVGL
 services/    audiod, mediad, powerd, settingsd, timed, storaged      -> platform API, lib, codecs
-lib/         bus, settings store, text and code pages, tags, paths, elfload  -> POSIX only
+lib/         bus, settings store, safefile, text and code pages, tags, paths, elfload -> POSIX only
 platform/    display, input, DSP manager, power, flash map (OS-agnostic glue) -> hal API, hal/os.h
 hal/         register-level drivers (OS-agnostic)                    -> bsp register headers, hal/os.h
 os/nuttx/    NuttX custom chip "pmb887x", custom board, adapters    -> NuttX, hal, platform
@@ -390,9 +390,10 @@ PMIC traces.
 ### Time and settings
 
 - **timed:** the RTC driver feeds `CLOCK_REALTIME`; timed keeps the time zone and, later, alarms.
-- **settingsd:** a typed key-value store with namespaces. Each namespace is one small file,
-  replaced atomically, and changes are notified on the bus. The same store later backs app
-  record storage.
+- **settingsd:** a typed key-value store with namespaces (lib/settings). Each namespace is one
+  small file, replaced through lib/safefile so that a power cut leaves the old values or the new
+  ones (D28), and changes are notified on the bus. The same store later backs app record
+  storage.
 
 ### Messaging
 
@@ -451,7 +452,7 @@ The idle-screen widget, the side keys and the headset button send commands over 
 |---|---|
 | Loadable apps / SDK (next) | The SDK boundary, `lib/elfload`, the app manager's app table |
 | J2ME via phoneME (D16) | javacall can be built on the SDK: canvas surfaces for LCDUI, key events with game actions, tones (MIDI to follow), files and record storage, audio through audiod. The license question must be settled first. |
-| Telephony | FIQ and ITCM reserved for layer 1; DSP pipe 0 reserved; audio focus with call priority; a future `services/telephony` with OsmocomBB layers 2/3 over the bus (GPLv3 when enabled, D6) |
+| Telephony (after v1, D30, [plan](telephony-plan.md)) | FIQ and ITCM reserved for layer 1; DSP pipe 0 reserved; audio focus with call priority; FW89's own layer 1 in `platform/gsm-l1` and OsmocomBB layer23 + libosmo-gprs in `services/telephony` over the bus, behind a build switch (AGPL-3.0 when enabled) |
 | USB, Bluetooth | `hal/` and `platform/` slots; the emulator models neither, so these are hardware-phase work |
 
 ## 8. Memory budgets (targets, measured in T7.2)

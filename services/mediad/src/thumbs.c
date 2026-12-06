@@ -8,6 +8,7 @@
 
 #include "internal.h"
 #include "lodepng.h"
+#include "safefile/safefile.h"
 #include "tjpgd.h"
 
 #define JPEG_POOL 5120
@@ -521,19 +522,16 @@ int mdt_append(const char *path, const uint16_t sizes[MDT_SIZES], uint32_t key,
 
 int mdt_compact(const char *path, const uint32_t *keep, uint32_t n) {
 	struct mdt t;
-	char tmp[MDX_PATH_MAX];
+	struct safefile f;
 	struct mdt_file_header h;
 	uint8_t buf[2048];
-	int fd, ret = MDT_OK;
+	int ret;
 
-	if (snprintf(tmp, sizeof(tmp), "%s.tmp", path) >= (int)sizeof(tmp))
-		return MDT_ERR_IO;
 	if ((ret = mdt_open(&t, path)) != MDT_OK)
 		return ret;
 	if (t.fd < 0)
 		return MDT_OK;
-	fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC, 0644);
-	if (fd < 0) {
+	if (safefile_begin(&f, path) < 0) {
 		mdt_close(&t);
 		return MDT_ERR_IO;
 	}
@@ -541,7 +539,7 @@ int mdt_compact(const char *path, const uint32_t *keep, uint32_t n) {
 	memcpy(h.magic, MDT_MAGIC, sizeof(MDT_MAGIC));
 	h.version = MDT_VERSION;
 	memcpy(h.sizes, t.sizes, sizeof(h.sizes));
-	if (!write_all(fd, &h, sizeof(h)))
+	if (!write_all(f.fd, &h, sizeof(h)))
 		ret = MDT_ERR_IO;
 	for (uint32_t i = 0; i < t.n && ret == MDT_OK; i++) {
 		if (!kept(keep, n, t.e[i].key))
@@ -550,19 +548,33 @@ int mdt_compact(const char *path, const uint32_t *keep, uint32_t n) {
 		uint64_t off = t.e[i].off;
 		while (left > 0 && ret == MDT_OK) {
 			size_t k = left < sizeof(buf) ? (size_t)left : sizeof(buf);
-			if (pread(t.fd, buf, k, (off_t)off) != (ssize_t)k || !write_all(fd, buf, k))
+			if (pread(t.fd, buf, k, (off_t)off) != (ssize_t)k || !write_all(f.fd, buf, k))
 				ret = MDT_ERR_IO;
 			off += k;
 			left -= k;
 		}
 	}
 	mdt_close(&t);
-	if (fsync(fd) != 0)
-		ret = MDT_ERR_IO;
-	close(fd);
-	if (ret == MDT_OK && rename(tmp, path) != 0)
-		ret = MDT_ERR_IO;
-	if (ret != MDT_OK)
-		unlink(tmp);
-	return ret;
+	if (ret != MDT_OK) {
+		safefile_abort(&f);
+		return ret;
+	}
+	return safefile_commit(&f) == 0 ? MDT_OK : MDT_ERR_IO;
+}
+
+bool mdt_complete(const char *path) {
+	struct mdt t;
+	uint64_t end = sizeof(struct mdt_file_header);
+
+	if (mdt_open(&t, path) != MDT_OK || t.fd < 0)
+		return false;
+	for (uint32_t i = 0; i < t.n; i++) {
+		uint64_t e =
+		        t.e[i].off + sizeof(struct mdt_record) + record_pixels(t.sizes, t.e[i].mask) * 2;
+		if (e > end)
+			end = e;
+	}
+	bool ok = end == t.file_size;
+	mdt_close(&t);
+	return ok;
 }

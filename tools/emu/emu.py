@@ -186,7 +186,8 @@ def start_bridge(name):
         stdout=open(d / 'bridge.log', 'w'), stderr=subprocess.STDOUT,
         stdin=subprocess.DEVNULL, start_new_session=True)
     (d / 'bridge.pid').write_text(str(p.pid))
-    for _ in range(100):
+    # Up to 30 s: a fresh Python process can take several seconds to start on a loaded machine.
+    for _ in range(600):
         if (d / 'serial-in.sock').exists():
             return
         if p.poll() is not None:

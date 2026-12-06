@@ -417,13 +417,22 @@ from `doc/ui/tokens.json` so that a rework stays cheap.
   reader that finds `<name>` missing but a complete `<name>.tmp` finishes the rename; a stale
   `.tmp` next to a valid `<name>` is deleted. Never rewrite a file in place with `O_TRUNC`. This is
   needed because NuttX commits `O_TRUNC` at once and its `rename()` removes the target in a
-  separate step. A shared helper in `lib/` does it (T3.1b).
+  separate step. **`lib/safefile`** does it (T3.1b): `safefile_begin/write/commit/abort`,
+  `safefile_replace` for a buffer, and `safefile_recover`/`safefile_open` with a caller-supplied
+  validity check for a leftover `.tmp`. If NuttX's rename fails after it already removed the
+  target, commit retries once and otherwise keeps the complete `.tmp` for recovery. Every file
+  FW89 rewrites on `/data` goes through it, and each writer's format lets the check tell a
+  complete `.tmp` from a cut-short one (mediad's queue ends with a `#FW89-QUEUE-END` line).
 - **NuttX patches:** the submodule is never modified, but FW89 may carry small patches in
   `os/nuttx/patches/` that `tools/fw89.py` applies to the build copy, each listed with its reason
   in `doc/development.md`. This keeps NuttX replaceable (D4) at the cost of rebasing the patches on
   a NuttX update; a copy of a whole NuttX component in `os/nuttx/` would cost more. The first patch
   lets the board set littlefs's `metadata_max`, which FW89 sets to 16 KiB (benchmark in
   `doc/hw/nor-flash.md`).
+- **How patches are applied:** `git apply` without fuzz, in name order, each with a header giving
+  its reason; one that doesn't apply stops the build with a message to rebase it. With
+  `metadata_max` = 16 KiB, `/data` updates hold at about 12 per second in the emulator instead of
+  falling to 1.4 within a minute.
 - **Flash facts settled:** the EL71's M58PR512LE uses command set 0x0200 (program 0x41, buffered
   program 0xE9); the S75's second chip sits at 0xA2000000 and declares no read-while-write
   partitions; FW89 never runs code from it. The crash log shares a partition with the firmware
@@ -446,3 +455,20 @@ from `doc/ui/tokens.json` so that a rework stays cheap.
   step 10, 1.5 dB above; headset 3 dB).
 - **Headset test without a console:** debug builds play `tone 440 3` on the headset when the
   play/pause role is held, until test configs exist.
+
+## D30. Telephony: GSM and GPRS after v1, on Osmocom's upper stack
+
+*Owner, 2026-12-06* (plan: [telephony-plan.md](telephony-plan.md)):
+- **Upper stack:** OsmocomBB `layer23` (GSM: mostly GPL-2.0-or-later) and `libosmo-gprs`
+  (RLC/MAC, LLC, GMM, SM, SNDCP: AGPL-3.0-or-later) on libosmocore, in `services/telephony`.
+  **Telephony is a build switch:** a firmware with it is AGPL-3.0 as a whole (NuttX's Apache-2.0
+  and FW89's MIT code are compatible); a firmware without it stays as v1. This extends D6, which
+  allowed GPL only with the owner's OK. GPLv2-only code is still never linked.
+- **Layer 1 is FW89's own MIT code**, written from hardware facts (stock traces, the bsp's
+  `unit/dsp/hle/gsm-l1` reference), with an L1CTL-style interface to the upper stack.
+- **When:** the read-only spikes S8.1–S8.3 run now in spare agent slots alongside v1; camping,
+  GPRS, SMS and calls start after v1 ships. D11's "no GSM in v1" stands.
+- **Order:** register (G1), then GPRS data (G2, testable on the emulator's built-in cell), then
+  SMS (G3), then voice calls (G4), then real-network features (G5) and hardware (G6).
+- **Radio on real phones:** only by the owner, after emulator acceptance, in a shielded or
+  licensed setup first. The IMEI is never changed.

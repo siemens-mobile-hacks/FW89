@@ -112,9 +112,10 @@ at a low priority.
 - **Cover keys:** a cover's key is the FNV-1a hash of the picture bytes. Identical pictures are
   decoded once, and so are the tracks of an album that carry the same picture: the (album,
   picture length) shortcut skips even the hashing.
-- **Finishing:** the new index is written to `library.idx.tmp`, fsynced and renamed into place,
-  so a power cut leaves the old index. The queue is then remapped by path (`md_queue_remap`).
-  When more than half of the pack is unused, it is compacted.
+- **Finishing:** the new index replaces `library.idx` through lib/safefile (written to
+  `library.idx.tmp`, fsynced and renamed into place), so a power cut leaves the old index or the
+  new one. The queue is then remapped by path (`md_queue_remap`). When more than half of the pack
+  is unused, it is compacted, also through lib/safefile.
 
 ## The thumbnail pack (`thumbs.pack`)
 
@@ -196,6 +197,15 @@ is duplicated in the image. Code size with `arm-none-eabi-gcc -Os -mcpu=arm926ej
   - `queue.state` holds the play order, position, current path, shuffle and repeat.
   - Both are written at `mediad_destroy` and by `mediad_save_state`, the glue's job at shutdown
     and on pause. After a restart, `mediad_resume` plays from the saved position.
+- **Power cuts** (D28): every file in the cache directory is replaced through lib/safefile, and
+  `mediad_create` first finishes any rename a cut interrupted. NuttX's `rename()` removes the
+  target before renaming, so a cut can leave only `<file>.tmp`; it is taken when it is whole:
+  `library.idx` must open (`mdx_open`), `thumbs.pack` must have its records up to the end of the
+  file, `queue.state` must have the size its queue length gives, and `queue.m3u8` must end with
+  the comment line `#FW89-QUEUE-END` (written only in this file; players skip it as a comment).
+  Any other `.tmp` is removed. Saved playlists (`mediad_queue_save`) are written the same way but
+  not recovered: they are on the card. `test/host/media/test_mediad.c` cuts every step of each
+  of these updates.
 
 ## Bus API
 

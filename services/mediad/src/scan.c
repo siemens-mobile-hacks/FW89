@@ -455,14 +455,11 @@ void md_scan_abort(struct mediad *md) {
 
 static int finish(struct mediad *md) {
 	struct scan *s = md->scan;
-	char tmp[sizeof(md->idx_path) + 4];
 	struct mdx now;
 	uint32_t n_covers;
 	const uint32_t *covers;
 
-	snprintf(tmp, sizeof(tmp), "%s.tmp", md->idx_path);
-	if (mdxb_write(s->b, tmp, md->generation + 1) != 0 || rename(tmp, md->idx_path) != 0) {
-		unlink(tmp);
+	if (mdxb_write(s->b, md->idx_path, md->generation + 1) != 0) {
 		scan_free(md);
 		return MEDIAD_EIO;
 	}

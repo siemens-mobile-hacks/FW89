@@ -128,3 +128,16 @@ Each has a task that checks it.
 | The S75's kept regions and stock-stream address | T1.1, S0.2 |
 | NuttX: custom ARM926 chip, `make export`, atomics without LDREX/STREX | S0.1 |
 | TeakLite vs TeakLite II instruction differences for the candidate toolchains | S0.3 |
+
+## After v1: telephony (D30)
+
+Plan: [telephony-plan.md](telephony-plan.md). GSM and GPRS on Osmocom's upper stack with
+FW89's own layer 1; the phases are G0 spikes, G1 register, G2 GPRS data, G3 SMS, G4 voice, G5
+real-network features, G6 hardware. The spikes run now in spare agent slots:
+
+| ID | Lane | Task | Depends on | Acceptance |
+|---|---|---|---|---|
+| [S8.1](tasks/S8.1-emulator-gsm-audit.md) | C | Emulator GSM audit, network tools | – | Stock phones on both networks, documented and scripted |
+| [S8.2](tasks/S8.2-gsm-l1-facts.md) | C | GSM layer-1 facts | – (S8.1 helps) | `doc/hw/gsm-l1.md`; bare-metal sync test prints the cell's BSIC |
+| [S8.3](tasks/S8.3-osmocom-port.md) | A | Osmocom upper stack on NuttX | – | Builds behind a switch; licence inventory; RAM/flash numbers |
+

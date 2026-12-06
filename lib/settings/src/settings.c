@@ -16,6 +16,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include "safefile/safefile.h"
 #include "settings/settings.h"
 #include "text/text.h"
 
@@ -261,55 +262,14 @@ static size_t serialize(const struct store *st, uint8_t *buf) {
 	return pos + 4;
 }
 
-static int write_all(int fd, const uint8_t *p, size_t n) {
-	while (n) {
-		ssize_t w = write(fd, p, n);
-		if (w < 0 && errno == EINTR)
-			continue;
-		if (w <= 0)
-			return w < 0 ? -errno : -EIO;
-		p += w;
-		n -= (size_t)w;
-	}
-	return 0;
-}
-
-static void sync_dir(const char *dir) {
-	/* Best effort: littlefs commits a rename by itself; on the host this makes it durable. */
-	int fd = open(dir, O_RDONLY);
-	if (fd >= 0) {
-		fsync(fd);
-		close(fd);
-	}
-}
-
 static int save(struct store *st) {
 	uint8_t *buf = malloc(file_cap(st->ns));
-	int fd, r;
 
 	if (!buf)
 		return -ENOMEM;
-	size_t n = serialize(st, buf);
-	fd = open(st->tmp, O_WRONLY | O_CREAT | O_TRUNC, 0644);
-	if (fd < 0) {
-		r = -errno;
-		free(buf);
-		return r;
-	}
-	r = write_all(fd, buf, n);
+	int r = safefile_replace(st->path, buf, serialize(st, buf));
 	free(buf);
-	if (r == 0 && fsync(fd) < 0)
-		r = -errno;
-	if (close(fd) < 0 && r == 0)
-		r = -errno;
-	if (r == 0 && rename(st->tmp, st->path) < 0)
-		r = -errno;
-	if (r < 0) {
-		unlink(st->tmp);
-		return r;
-	}
-	sync_dir(st->dir);
-	return 0;
+	return r;
 }
 
 /* Reads the file; -ENOENT without one. */
@@ -434,6 +394,21 @@ static void apply(struct store *st, const struct settings_old *old) {
 	}
 }
 
+/* A <file>.tmp without its file is taken when it is whole (header, records, CRC). */
+static bool tmp_valid(const char *tmp, void *ctx) {
+	struct settings_old old;
+	uint16_t version;
+	uint8_t *buf;
+	size_t n;
+
+	(void)ctx;
+	if (read_file(tmp, &buf, &n) < 0)
+		return false;
+	bool ok = parse(buf, n, &version, &old);
+	free(buf);
+	return ok;
+}
+
 static void load(struct store *st, struct settings *h) {
 	struct settings_old old;
 	uint16_t version;
@@ -441,8 +416,9 @@ static void load(struct store *st, struct settings *h) {
 	size_t n = 0;
 
 	set_defaults(st);
-	unlink(st->tmp); /* left by a crash before its rename: the file is the valid copy */
-	int r = read_file(st->path, &buf, &n);
+	int r = safefile_recover(st->path, tmp_valid, NULL);
+	if (r >= 0)
+		r = read_file(st->path, &buf, &n);
 	if (r == -ENOENT)
 		return;
 	if (r < 0 || !parse(buf, n, &version, &old)) {
@@ -684,6 +660,7 @@ int settings_reset(struct settings *s) {
 	int r = 0;
 
 	pthread_mutex_lock(&st->lock);
+	unlink(st->tmp);
 	if (unlink(st->path) < 0 && errno != ENOENT)
 		r = -errno;
 	else

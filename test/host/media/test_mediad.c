@@ -2,8 +2,8 @@
 /*
  * mediad's core on the host without audio files: a synthetic 5,000-track index built, sorted,
  * paged and looked up; the queue (shuffle, repeat, gapless preload, persistence, remapping);
- * bus messages, also through lib/bus; playlist paths. Prints the memory figures for the T5.3
- * report.
+ * bus messages, also through lib/bus; playlist paths; a power cut (cut.h) at every step of each
+ * file mediad replaces on /data. Prints the memory figures for the T5.3 report.
  * Usage: test_mediad WORKDIR
  */
 #include <stdarg.h>
@@ -13,6 +13,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include "cut.h"
 #include "service.h"
 #include "text/text.h"
 
@@ -394,11 +395,11 @@ static void e_now(void *ctx, const struct mediad_now *now) {
 static const struct mediad_player_ops player_ops = {p_play, p_preload, p_stop};
 static const struct mediad_events event_ops = {NULL, e_now};
 
-static struct mediad *open_md(struct player *p) {
+static struct mediad *open_md_in(struct player *p, const char *cache) {
 	struct mediad_config cfg;
 
 	mediad_config_default(&cfg);
-	cfg.cache_dir = wpath("cache");
+	cfg.cache_dir = cache;
 	cfg.playlist_dir = wpath("lists");
 	cfg.seed = 1234;
 	cfg.queue_max = N_TRACKS + 100;
@@ -407,6 +408,10 @@ static struct mediad *open_md(struct player *p) {
 	cfg.events = &event_ops;
 	cfg.events_ctx = p;
 	return mediad_create(&cfg);
+}
+
+static struct mediad *open_md(struct player *p) {
+	return open_md_in(p, wpath("cache"));
 }
 
 static uint32_t at(struct mediad *md, uint32_t pos) {
@@ -698,6 +703,233 @@ static void test_paths(void) {
 	CHECK(md_playlist_read(wpath("lists/none.m3u"), 0, collect, out) < 0);
 }
 
+/* Power cuts */
+
+struct snap {
+	char *data;
+	size_t n;
+};
+
+static struct snap slurp(const char *path) {
+	struct snap sn = {NULL, 0};
+	FILE *f = fopen(path, "rb");
+
+	if (!f)
+		return sn;
+	fseek(f, 0, SEEK_END);
+	sn.n = (size_t)ftell(f);
+	fseek(f, 0, SEEK_SET);
+	sn.data = malloc(sn.n + 1);
+	if (fread(sn.data, 1, sn.n, f) != sn.n)
+		sn.n = 0;
+	fclose(f);
+	return sn;
+}
+
+static void put_back(const char *path, const struct snap *sn) {
+	FILE *f = fopen(path, "wb");
+	CHECK(f && fwrite(sn->data, 1, sn->n, f) == sn->n);
+	if (f)
+		fclose(f);
+}
+
+static bool same(const struct snap *a, const struct snap *b) {
+	return a->data && b->data && a->n == b->n && !memcmp(a->data, b->data, a->n);
+}
+
+#define CUT_FILES 2
+
+struct cut_case {
+	const char *name;
+	char cache[200];
+	const char *files[CUT_FILES]; /* names in the cache directory, NULL after the last */
+	int (*fn)(void *ctx);
+	void *ctx;
+	/* After the reader's mediad_create: 0 = the old state, 1 = the new one, -1 = neither. */
+	int (*state)(struct mediad *md);
+};
+
+static char *cache_file(const struct cut_case *c, const char *name, const char *suffix) {
+	static char buf[2][MDX_PATH_MAX];
+	static int k;
+	k ^= 1;
+	snprintf(buf[k], sizeof(buf[k]), "%s/%s%s", c->cache, name, suffix);
+	return buf[k];
+}
+
+/*
+ * The files of c hold the old version. Takes the new version from an uncut run of c->fn, then
+ * runs it with a cut, a cut inside a write, and a failing call at every step. Each time a fresh
+ * mediad must recover every file to its old or its new version and leave no .tmp.
+ */
+static void run_cut_case(struct cut_case *c) {
+	struct snap old[CUT_FILES] = {{0}}, now[CUT_FILES] = {{0}};
+	static const enum cut_mode modes[] = {CUT_STOP, CUT_HALF, CUT_FAIL};
+	unsigned runs = 0, renamed_from_tmp = 0, kept_new = 0;
+	struct player p = {0};
+	int ret;
+
+	for (int i = 0; i < CUT_FILES && c->files[i]; i++)
+		old[i] = slurp(cache_file(c, c->files[i], ""));
+	CHECK(cut_run(100000, CUT_STOP, c->fn, c->ctx, &ret) == CUT_NOT_REACHED && ret == 0);
+	for (int i = 0; i < CUT_FILES && c->files[i]; i++) {
+		now[i] = slurp(cache_file(c, c->files[i], ""));
+		CHECK(old[i].data && now[i].data && !same(&old[i], &now[i]));
+	}
+	for (size_t m = 0; m < sizeof(modes) / sizeof(modes[0]); m++) {
+		for (unsigned n = 1;; n++) {
+			bool only_tmp = false;
+			for (int i = 0; i < CUT_FILES && c->files[i]; i++) {
+				put_back(cache_file(c, c->files[i], ""), &old[i]);
+				unlink(cache_file(c, c->files[i], ".tmp"));
+			}
+			enum cut_result r = cut_run(n, modes[m], c->fn, c->ctx, &ret);
+			CHECK(r != CUT_ERROR);
+			for (int i = 0; i < CUT_FILES && c->files[i]; i++) {
+				struct stat st;
+				only_tmp |= stat(cache_file(c, c->files[i], ""), &st) != 0;
+			}
+			struct mediad *md = open_md_in(&p, c->cache);
+			CHECK(md != NULL);
+			int state = md ? c->state(md) : -1;
+			bool all_new = true;
+			for (int i = 0; i < CUT_FILES && c->files[i]; i++) {
+				struct snap got = slurp(cache_file(c, c->files[i], ""));
+				struct stat st;
+				if (!same(&got, &old[i]) && !same(&got, &now[i]))
+					fprintf(stderr, "%s: mode %zu step %u: %s is neither version\n", c->name, m, n,
+					        c->files[i]);
+				CHECK(same(&got, &old[i]) || same(&got, &now[i]));
+				all_new &= same(&got, &now[i]);
+				CHECK(stat(cache_file(c, c->files[i], ".tmp"), &st) != 0);
+				free(got.data);
+			}
+			CHECK(state == 0 || state == 1);
+			if (md) {
+				md->qlen = 0; /* no save at destroy */
+				mediad_destroy(md);
+			}
+			if (r == CUT_NOT_REACHED || (r == CUT_FAILED && ret == 0))
+				CHECK(all_new && state == 1);
+			if (r == CUT_NOT_REACHED)
+				break;
+			runs++;
+			renamed_from_tmp += only_tmp && all_new;
+			kept_new += all_new;
+		}
+	}
+	printf("RESULT cuts %s runs=%u new=%u new_from_tmp=%u\n", c->name, runs, kept_new,
+	        renamed_from_tmp);
+	CHECK(runs > 3 && renamed_from_tmp > 0);
+	for (int i = 0; i < CUT_FILES; i++) {
+		free(old[i].data);
+		free(now[i].data);
+	}
+}
+
+static uint32_t cut_len[2];
+
+static int queue_state(struct mediad *md) {
+	struct mediad_now now;
+	mediad_now(md, &now);
+	return now.len == cut_len[0] ? 0 : now.len == cut_len[1] ? 1 : -1;
+}
+
+static int cut_save_state(void *ctx) {
+	return mediad_save_state(ctx) == MEDIAD_EOK ? 0 : 1;
+}
+
+static int index_state(struct mediad *md) {
+	return md->generation == 1 ? 0 : md->generation == 2 ? 1 : -1;
+}
+
+static char cut_idx[MDX_PATH_MAX];
+
+static int cut_index(void *ctx) {
+	size_t peak;
+	(void)ctx;
+	return build(cut_idx, 300, 3, 2, &peak) == 0 ? 0 : 1;
+}
+
+static int pack_state(struct mediad *md) {
+	return md->thumbs.n == 6 ? 0 : md->thumbs.n == 2 ? 1 : -1;
+}
+
+static int cut_compact(void *ctx) {
+	static const uint32_t keep[] = {2, 4};
+	return mdt_compact(ctx, keep, 2) == MDT_OK ? 0 : 1;
+}
+
+static void test_cuts(void) {
+	struct cut_case c;
+	struct player p = {0};
+	size_t peak;
+	uint32_t album;
+
+	/* The queue and its state: an album of 10, then all 40 songs from the 4th, shuffled. */
+	memset(&c, 0, sizeof(c));
+	c.name = "queue";
+	strcpy(c.cache, wpath("cut-queue"));
+	mkdir(c.cache, 0755);
+	snprintf(cut_idx, sizeof(cut_idx), "%s/library.idx", c.cache);
+	CHECK(build(cut_idx, 40, 0, 1, &peak) == 0);
+	struct mediad *md = open_md_in(&p, c.cache);
+	CHECK(md != NULL);
+	if (!md)
+		return;
+	CHECK(mediad_view_page(md, MDX_V_ALBUMS, MDX_NONE, 1, 1, &album) == 1);
+	CHECK(mediad_queue_set(md, MDX_V_ALBUM_TRACKS, album, 0) == MEDIAD_EOK);
+	cut_len[0] = md->qlen;
+	CHECK(mediad_save_state(md) == MEDIAD_EOK);
+	mediad_set_shuffle(md, true);
+	CHECK(mediad_queue_set(md, MDX_V_SONGS, MDX_NONE, 3) == MEDIAD_EOK);
+	cut_len[1] = md->qlen;
+	CHECK(cut_len[1] != cut_len[0]);
+	c.files[0] = "queue.m3u8";
+	c.files[1] = "queue.state";
+	c.fn = cut_save_state;
+	c.ctx = md;
+	c.state = queue_state;
+	run_cut_case(&c);
+	md->qlen = 0;
+	mediad_destroy(md);
+
+	/* The library index of a scan: 300 tracks (generation 1), then 200 (generation 2). */
+	memset(&c, 0, sizeof(c));
+	c.name = "index";
+	strcpy(c.cache, wpath("cut-index"));
+	mkdir(c.cache, 0755);
+	snprintf(cut_idx, sizeof(cut_idx), "%s/library.idx", c.cache);
+	CHECK(build(cut_idx, 300, 0, 1, &peak) == 0);
+	c.files[0] = "library.idx";
+	c.fn = cut_index;
+	c.state = index_state;
+	run_cut_case(&c);
+
+	/* A compaction of the thumbnail pack: 6 covers, 2 kept. */
+	memset(&c, 0, sizeof(c));
+	c.name = "thumbs";
+	strcpy(c.cache, wpath("cut-thumbs"));
+	mkdir(c.cache, 0755);
+	struct mediad_config cfg;
+	mediad_config_default(&cfg);
+	uint16_t px[36 * 36];
+	char *pack = cache_file(&c, "thumbs.pack", "");
+	unlink(pack);
+	for (uint32_t key = 1; key <= 6; key++) {
+		for (size_t i = 0; i < sizeof(px) / sizeof(px[0]); i++)
+			px[i] = (uint16_t)(key * 1000 + i);
+		CHECK(mdt_append(pack, cfg.thumb_sizes, key, px, sizeof(px) / sizeof(px[0])) == MDT_OK);
+	}
+	static char pack_path[MDX_PATH_MAX];
+	strcpy(pack_path, pack);
+	c.files[0] = "thumbs.pack";
+	c.fn = cut_compact;
+	c.ctx = pack_path;
+	c.state = pack_state;
+	run_cut_case(&c);
+}
+
 int main(int argc, char **argv) {
 	size_t resident = 0, cur, peak;
 
@@ -719,6 +951,7 @@ int main(int argc, char **argv) {
 	test_index_damage();
 	test_queue(&resident);
 	test_paths();
+	test_cuts();
 	mediad_mem_stats(&cur, &peak);
 	CHECK(cur == 0);
 	CHECK(resident <= 512 * 1024);
