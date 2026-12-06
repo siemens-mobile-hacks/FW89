@@ -146,6 +146,12 @@ tier_emu() {
 		grep -E '^(panel|full-screen update|backlight|W2182 step|FAIL|PASS)' \
 			"build/check-emu-$board-display.log"
 		# --- end of T3.2 display
+		# --- T3.6 DSP: tone, volume step and headset route (EL71), corrupted stream refused
+		python3 test/emu/dsp_test.py --board "$board" --name "$tree-dsp-$board" \
+			>"build/check-emu-$board-dsp.log" 2>&1 || status=1
+		grep -E '^(dsp: booted|tone tone|volume|speaker|headset|corrupted: dsp|FAIL|PASS)' \
+			"build/check-emu-$board-dsp.log"
+		# --- end of T3.6 DSP
 	done
 	[ "$ran" -eq 1 ] || return "$SKIP"
 	return "$status"
