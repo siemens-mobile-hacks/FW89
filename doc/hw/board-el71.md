@@ -47,7 +47,7 @@ the drawing.
 | 3 | The slider board holds the navigation, soft, call and END keys (sheet29, SG29xx). Column KP_OUT3: KP_IN0 NAV_UP (SG2903), KP_IN1 NAV_RIGHT (SG2908), KP_IN2 NAV_CENTER (SG2913), KP_IN3 NAV_LEFT (SG2918), KP_IN4 NAV_DOWN (SG2922). | el71 | p33/sheet29 (slider board) | schematic |
 | 4 | Column KP_IN5_OUT6: KP_IN0 SEND (SG2900), KP_IN1 "DIRECT LINE" (SG2904), KP_IN2 MUSIC (SG2909), KP_IN3 SOFT_LEFT (SG2901), KP_IN4 SOFT_RIGHT (SG2902). | el71 | p33/sheet29 | schematic |
 | 5 | END (SG2930) connects `KP_ON_OFF` to GND; it is not in the matrix. KP_ON_OFF goes to the PMIC's ON_OFF input (ball M10) with R1303 330K to BATT+; the PMIC's ON_OFF_OUT (M11) drives `KP_IN0`. Test points TP2900 (slider) and TP1301 (main board) are on KP_ON_OFF. | el71 | p33/sheet29; p9/sheet13 | schematic |
-| 6 | The bsp names [1,6] (KP_IN1 × KP_IN5_OUT6) MUSIC and [2,6] PLAY_PAUSE; the schematic labels them DIRECT LINE and MUSIC. The positions agree, the names don't. Which name the stock firmware gives each key is not known (T3.3). | el71 | p33/sheet29; bsp `siemens-el71.toml:248-249` | schematic |
+| 6 | The bsp names [1,6] (KP_IN1 × KP_IN5_OUT6) MUSIC and [2,6] PLAY_PAUSE; the schematic labels them DIRECT LINE and MUSIC. The positions agree, the names don't. The stock key table settles it: the schematic is right and the bsp's names are shifted by one key ([keypad.md](keypad.md) fact 19). | el71 | p33/sheet29; bsp `siemens-el71.toml:248-249` | schematic |
 | 7 | Side keys: KP_IN1–KP_IN4 also go to the camera flex connector X3500 (fact 8); the switches to GND sit on that flex and are not drawn. The bsp's [n,10] keys (CAMERA, PTT, VOLUME_UP, VOLUME_DOWN on KP_IN1–4 to GND) fit this wiring; their names can't be checked in the schematic. | el71 | p18/sheet35 | schematic (names: not in source) |
 | 8 | X3500 pins: KP_IN1 23, KP_IN2 24, KP_IN3 17, KP_IN4 18. | el71 | p18/sheet35 | schematic |
 | 9 | The slider connector X2201 (main board, 40 pins) carries KP_IN0–4 (pins 27–31), KP_OUT3 (15), KP_IN5_OUT6 (16) and KP_ON_OFF (17), so all slider keys and END are on the slider board. | el71 | p14/sheet22 | schematic |
@@ -181,9 +181,9 @@ p6/sheet10 unless noted.
 
 Other board data:
 - **Keys:** every matrix position in `fw89_board_keys` exists in the schematic. The names at
-  [1,6] and [2,6] differ (fact 6), so `boards/el71.toml`'s `music = "MUSIC"` maps the music role to
-  the key the schematic calls DIRECT LINE, and `play_pause` to the key it calls MUSIC. The side keys
-  [1..4,10] can't be named from the schematic.
+  [1,6] and [2,6] differ (fact 6); `boards/el71.toml` maps the music role to the bsp's
+  PLAY_PAUSE, the key labelled MUSIC, and `play_pause` to the bsp's MUSIC, the DIRECT LINE key.
+  The side keys [1..4,10] are named from the stock key codes in [keypad.md](keypad.md) fact 19.
 - **END:** `FW89_BOARD_END_GPIO 0` (KP_IN0 via the PMIC's ON_OFF_OUT) agrees (fact 5).
 - **Slider:** `fw89_board_slider_gpio` = {39, 99} lists both pins, so the name swap doesn't change
   FW89's behaviour; only pin 99 is driven by the slider board's hall switch (facts 10–12).
@@ -195,8 +195,6 @@ Other board data:
 
 ## Open questions
 
-- Which name the stock firmware gives the keys at [1,6] and [2,6] (fact 6), and the side keys
-  (fact 7): T3.3 can read the stock firmware's key table or press them in the emulator.
 - Where `OPEN_CLOSE_SW2` comes from, and which level of SW1 means "open" (facts 12, 14).
 - The level of `SERIAL_EN` that enables the serial switch, and its state after reset (fact 58):
   needed by T7.4 before relying on the serial console on hardware.

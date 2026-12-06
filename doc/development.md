@@ -68,7 +68,7 @@ exits non-zero if any tier fails.
 | `lint` | `scripts/lint.py` over the repository, then its self-tests | implemented |
 | `build` | both board images, release and debug | for each board: the bare-metal image (`os/bare/build.sh`, T1.3), the NSH image (`fw89.py build --config nsh`) and FW89's image in release and debug (`fw89.py build [--debug]`); logs in `build/check-build-<board>-<what>.log`. Skipped without `arm-none-eabi-gcc` or fw89img's dependencies |
 | `host` | host tests, ctest over `test/host/` (`cmake -S test/host -B build/host`, `cmake --build build/host`, then `ctest`) | implemented: `test/host/tools/` (T0.2), `test/host/fw89img/` (T1.1), `test/host/boardgen/` (T1.2), `test/host/lib/` (T4.1), `test/host/media/` (T5.3); more from T4.x, T5.x. After ctest, `scripts/coverage.py` reports the line coverage of `lib/` (gcov; target 80 %) |
-| `emu` | emulator tests, when `FW89_FULLFLASH_EL71` / `FW89_FULLFLASH_S75` are set | on each board whose fullflash is set: `test/emu/bare_hello.py` with 10 heartbeats (T1.3), `test/emu/nuttx_nsh.py` for `nsh` (30 s uptime check, T2.1), then FW89's release and debug images up to `fw89_main: bus OK` (30 s for the banner, 30 s more for `fw89_main`) and 5 s idle (T2.2), then the HAL tests, `tools/emu/haltest.py` with every suite, plus the deliberately failing selftest on the EL71 (T2.3, [HAL tests](#hal-tests)); logs in `build/check-emu-<board>-*.log`. More from T7.1 |
+| `emu` | emulator tests, when `FW89_FULLFLASH_EL71` / `FW89_FULLFLASH_S75` are set | on each board whose fullflash is set: `test/emu/bare_hello.py` with 10 heartbeats (T1.3), `test/emu/nuttx_nsh.py` for `nsh` (30 s uptime check, T2.1), then FW89's release and debug images up to `fw89_main: bus OK` (30 s for the banner, 30 s more for `fw89_main`) and 5 s idle (T2.2), then the HAL tests, `tools/emu/haltest.py` with every suite, plus the deliberately failing selftest on the EL71 (T2.3, [HAL tests](#hal-tests)), then `test/emu/key_log.py` (T3.3, [Debug console](#debug-console)); logs in `build/check-emu-<board>-*.log`. More from T7.1 |
 
 ### Lint rules
 
@@ -106,6 +106,8 @@ Each subdirectory adds its tests with `add_test`; Python tests run as `unittest`
 `.venv/bin/python` and keep temporary files in `build/host-tests/`. `test/host/tools/` tests the
 emulator driver's PNG comparison, the WAV analysis and the HAL test runner's verdict
 (`tools/emu/haltest.py`) with synthetic inputs.
+`test/host/platform/` runs platform/input's state machine (`input_core.c`) and names with ASan and
+UBSan, once per board against boardgen's `board.h`, which it generates at configure time.
 `test/host/fw89img/` runs fw89img's TypeScript tests with Node (one ctest per test file) and its
 typecheck; the tests on real fullflashes run when `FW89_FULLFLASH_EL71` / `FW89_FULLFLASH_S75`
 are set.
@@ -503,8 +505,12 @@ namespaces are not available in the container): no stub was called and nothing t
   to NuttX, which is never edited. One board serves every phone: the configs `#include`
   boardgen's defconfig fragment, and the board's `Kconfig` declares its `CONFIG_FW89_*` options,
   since NuttX drops undeclared ones.
-- The chip compiles `hal/src/boot`, `stm`, `usart` and `os/nuttx/adapters/hal_os.c` (hal/os.h
-  on NuttX) with the include order above; NuttX's `mkdeps` needs their `VPATH` entries relative.
+- The chip compiles `hal/src/boot`, `stm`, `usart`, `gpio`, `keypad`,
+  `os/nuttx/adapters/hal_os.c` (hal/os.h on NuttX), `platform/input` and boardgen's `gen/board.c`
+  with the include order above; NuttX's `mkdeps` needs their `VPATH` entries relative.
+  `tools/fw89.py` copies `hal/`, `os/nuttx/`, `platform/` and `gen/` next to the NuttX tree.
+- `board_late_initialize()` mounts procfs and starts `/dev/keys` (`pmb887x_input.c`): a kernel
+  thread runs platform/input and gives each open file its own queue of `struct input_event`.
 - Boot: head.S → `hal_boot_early()` → `fw89_os_start()` (`pmb887x_start.c`): console, MMU and
   caches, `.data`/`.bss`, banner, FIQ stack, then `nx_start` on the idle stack after `.bss`, and
   NuttX starts `fw89_main` (`services/init`).
@@ -528,6 +534,28 @@ checks:
 FW89_FULLFLASH_EL71=… python3 test/emu/nuttx_nsh.py --board el71 --uptime 60 --ostest --idle 600
 FW89_FULLFLASH_S75=… python3 test/emu/nuttx_nsh.py --board s75 --config fw89 --debug --idle 5
 ```
+
+### Debug console
+
+FW89's image reads command lines from the serial console (`services/init/src/console.c`). Each
+command starts with `fw89`:
+
+| Command | Prints |
+|---|---|
+| `fw89 key-log` | `key-log: on t=<ms> slider=<levels>`, then one line per `/dev/keys` event: `KEY <ms> <press\|release\|long> <key> <role>`, `KEY <ms> repeat <key> <role> <n>`, `KEY <ms> slider <levels>` |
+| `fw89 key-log off` | `key-log: off` |
+
+Keys are boardgen's names (the bsp's), roles are FW89's (`-` for none). Slider levels are hex, with
+bit n = `fw89_board_slider_gpio[n]` high. The input driver also logs `input: END held at start,
+ignored until released` and `input: END released, accepted from now on`.
+
+`test/emu/key_log.py --board B` boots FW89 in the ONLINE startup scenario (END held for 5 s),
+turns the log on while END is still held, then presses every key of the board's table, END for
+1.5 s and NAV_DOWN for 0.9 s. It compares the log, with times masked, with
+`test/emu/<board>/goldens/key-log.txt`, and checks that END gives no event before its first
+release, and the long-press and repeat times. `--update` rewrites the golden. The test waits for
+each release line before the next key, because emulated time doesn't keep pace with the wall
+clock.
 
 ## Debugging FW89 with gdb
 

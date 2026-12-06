@@ -1,0 +1,102 @@
+# Keypad, END key, slider
+
+## Summary
+
+The keypad controller (KEYPAD, 0xF4D00000) scans the matrix and debounces it in hardware. It raises
+INT0 when a key goes down or the set of held keys changes, and INT3 when all keys are up. It doesn't
+repeat keys, so repeats, long presses and the "END held since power-on" rule are FW89's software
+(`platform/input/`). The scan columns are the KP_OUT pins plus KP_IN4–6 used as outputs. A key from
+a KP_IN line to ground (END, and the side keys) shows in every column, and column 8, which nothing
+drives, shows only those.
+
+The stock firmware turns key positions into its own key codes through a table chosen by hardware
+ID. That table settles the EL71's [1,6]/[2,6] naming question (facts 16–19). The bsp's EL71 names
+MUSIC and PLAY_PAUSE belong one key over, and its PTT is the key with the stock code that the S75
+uses for PLAY_PAUSE.
+
+The EL71's slider reaches two GPIOs. Each GPIO's alternate input function is an SCU external
+interrupt, and the stock firmware takes both edges and debounces them in software. The S75 has no
+slider.
+
+Code: `hal/src/keypad/keypad.c`, `hal/src/gpio/gpio.c`, `platform/input/`,
+`os/nuttx/boards/pmb887x/src/pmb887x_input.c` (`/dev/keys`), `services/init/src/console.c`
+(`fw89 key-log`). Tests: `test/hal/suites/keypad.c` and `gpio.c` (HAL suites), `test/host/platform/`
+(state machine), `test/emu/key_log.py` (acceptance, check.sh tier 4).
+
+Unless stated otherwise, "stock trace" means a stock boot of EL71v45 (or S75v40) traced with
+`emu.py start --serial --trace-io KEYPAD,GPIO,SCU --trace-time` and the default ONLINE startup.
+Times are emulated seconds, and the trace is not committed. Ghidra names are as they stand in
+`/es89/EL71`.
+
+## Facts
+
+### Keypad controller
+
+| # | Fact | Phones | Source | Confidence |
+|---|---|---|---|---|
+| 1 | Registers: CON +0x10, PORT0–2 +0x18/+0x1C/+0x20, ISR +0x24, INT0–3_SRC +0xF0..+0xFC; VIC sources INT0 108, INT1 109, INT2 110, INT3 111. ID reads 0xF046C0xx. | el71, s75 | bsp `lib/gen/pmb8876_regs.h`; bsp `unit/keypad/test.c` | verified (emulator, HAL suite `keypad`) |
+| 2 | PORTn holds four scan columns, one byte each: column c is byte c%4 of PORT(c/4), bit n of the byte is KP_INn, active low. Columns 0–3 are driven by KP_OUT0–3 (pins 7–10) in output function ALT0. Columns 5, 6, 7 are driven by KP_IN6, KP_IN5, KP_IN4 (pins 6, 5, 4) in output function ALT1. Columns 4 and 8 have no driver. | el71, s75 | bsp `unit/keypad/scan.c`; pmb887x-emu `hw/arm/pmb887x/keypad.c` | verified (emulator) |
+| 3 | Stock pin setup: KP_IN0–4 = 0xA001 (input ALT0, pull-up, ENAQ); KP_OUT0–3 = 0x1010 (output ALT0, open drain); KP_IN5 = 0x1020 (output ALT1, open drain: column 6); KP_IN6 = 0xA100 (GPIO input, pull-up: unused). At 0.136 s every matrix pin is first set to 0xA100. | el71, s75 | stock trace, PC A04D1884 (EL71), the same values on the S75 | verified (emulator) |
+| 4 | Stock controller setup (Ghidra FUN_a0518158): CON = 0, then CON = 0x101. INT0_SRC and INT3_SRC get CLRR, then SRE. INT1_SRC and INT2_SRC are written 0 (off). The handlers are irq_handler_KEYPAD_PRESS (A0518044) on INT0 and A0517F30 on INT3, both at VIC priority 2. | el71, s75 | Ghidra /es89/EL71 FUN_a0518158; stock trace 0.9606 s, PC A05181CC..A0518278 | from stock code, verified in trace |
+| 5 | CON's fields: the bsp calls bits 7:0 FIRST_REPEAT_DELAY and bits 15:8 NEXT_REPEAT_DELAY. The emulator uses the low field as the debounce ((N+1) × 10 ms) and the high one as the delay of the one-shot INT2. With 0x101, a key to ground is reported ≥ 20 ms after it goes down. | el71, s75 | bsp `pmb8876_regs.h`; pmb887x-emu `keypad.c`; HAL suite `keypad` ("after the 20 ms debounce") | verified (emulator); hardware meaning of the fields: inference |
+| 6 | A key from KP_INn to ground pulls bit n low in all nine columns. Column 8 (PORT2 byte 0) shows only such keys. The stock decoder reads column 8 separately from the matrix (FUN_a04b6930). A matrix key on a row that column 8 shows low can't be told apart, so FW89 ignores matrix bits on those rows. | el71, s75 | bsp `unit/keypad/scan.c` ("manual output low reaches the keypad input"); Ghidra FUN_a04b6930, FUN_a04b7940; HAL suite `keypad` | verified (emulator) |
+| 7 | Interrupts (emulator model): INT0 after the debounce when a key goes down, and again when the set of held keys changes. INT3 when the last key goes up. INT2 once per hold, after CON's high field. While keys are held the port is rescanned every 100 ms. There is no hardware autorepeat. | el71, s75 | pmb887x-emu `keypad.c`; bsp `unit/keypad/scan.c`; `test/emu/key_log.py` | verified (emulator) |
+| 8 | END (KP_ON_OFF) goes to the PMIC. The PMIC's ON_OFF_OUT drives KP_IN0, so END is a key from KP_IN0 to ground. Held at start (ONLINE), the stock trace reads PORT0 = PORT1 = 0xFEFEFEFE and PORT2 = 0xFFFFFFFE. | el71, s75 | board-el71.md fact 5; bsp `siemens-sg2-elka.toml` END_KEY; stock trace | verified (emulator) |
+| 9 | Stock END level read (pmic_on_off_output_read, A0518370): KP_IN0 is set to 0xA100 (GPIO input, pull-up), its DATA bit (0x200) is read, and 0xA001 is restored. power_key_is_pressed (A04B7AB0) takes a low level as END down. FW89 reads END at start the same way (`hal_keypad_end_held`). | el71, s75 | Ghidra /es89/EL71 A0518370, A04B7AB0; HAL suite `keypad` ("END level read from KP_IN0 agrees with the scan") | from stock code, verified (emulator) |
+| 10 | The stock INT0 handler writes INT0_SRC = SRR (SRE off) and INT3_SRC = 0, snapshots PORT0/1/2 to RAM (A8E0A948/4C/50), and turns SRE back on later from a task (PC A0518444). FW89 instead clears the request (CLRR) and keeps SRE on: the controller only raises INT0 on a change (fact 7). The Ghidra names keypad_read_port1/0/2 (A0518334/48/5C) return PORT0, PORT1 and PORT2 respectively. | el71 | stock trace 0.9731 s, PC A0518054, A0518060, A0518150, A0518444; Ghidra | from stock code |
+
+### GPIO and external interrupts
+
+| # | Fact | Phones | Source | Confidence |
+|---|---|---|---|---|
+| 11 | GPIO_PIN(n) at 0xF4300020 + 4n, one word per pin. IS 2:0 (input function ALTk = k+1), OS 6:4 (output function ALTk = (k+1)<<4), PS 8 (1 = GPIO mode), DATA 9 (level; reads the pin), DIR 10 (1 = out), PPEN 12 (open drain), PDPU 14:13 (1 pull-up, 2 pull-down), ENAQ 15. A pin in GPIO output mode with an input function selected feeds that function the level it drives. | el71, s75 | bsp `pmb8876_regs.h`; HAL suites `gpio` and `keypad` | verified (emulator) |
+| 12 | SCU external interrupts: SCU_EXTI_EDGE (0xF440003C) has 2 bits per line, line n at bits 2n+1:2n (1 rising, 2 falling, 3 both). EXTI0..4_SRC are at 0xF44000B8..C8, EXTI5..7_SRC at 0xF44000F4..FC. VIC sources are 48..55. The emulator models them edge-triggered. | el71, s75 | bsp `pmb8876_regs.h`; pmb887x-emu `scu.c`; HAL suite `gpio` | verified (emulator) |
+| 13 | Pin-to-line, input function ALT2: KP_IN0 → EXTI0, KP_OUT0 → EXTI1, MMCI_DAT1 (39) → EXTI1, and DIF_HD (99) → EXTI7. The bsp's `pmb8876.cfg` lists DIF_HD without the EXTI7 function, and so does the emulator's module table generated from it (EXTI7 only on T_OUT8, ALT4). The stock firmware configures pin 99 as IS ALT2 and enables EXTI7 for it. | el71, s75 | bsp `lib/data/pmb8876.cfg:110,117,157` (no EXTI on DIF_HD, line 226); pmb887x-emu `qemu/hw/arm/pmb887x/gen/cpu_modules.c:363`; stock trace 1.2533 s; Ghidra FUN_a0518820 | from stock code; the gap: [../emu-gaps/2026-12-06-el71-board-names.md](../emu-gaps/2026-12-06-el71-board-names.md) |
+| 14 | Stock slider setup, only when the firmware's hardware ID is 0x28, the EL71 (init_slider_detector, A04B826C). Pin 39 goes 0x0500 → 0x8500 → 0x0203, and pin 99 goes 0xC100 → 0xC300 → 0x0203 (input ALT2, no pull). EXTI1 and EXTI7 get CLRR and both edges (SCU_EXTI_EDGE 0x1C090 → 0x1C09C, at 1.2533 s), priority 2. Their SRE is turned on at 4.7517 s. FUN_a05186e8 attaches pin 39 to EXTI1 (IRQ 0x31) and FUN_a0518820 attaches pin 99 to EXTI7 (IRQ 0x37). On the S75, pin 39 stays 0x0500 (GPIO output low) and pin 99 stays 0xC100. | el71 (s75: none) | stock traces, PC A04D1878/A04D1884, A05486F0, A0548470, A0548498; Ghidra A04B826C, FUN_a05186e8, FUN_a0518820 | from stock code, verified in trace |
+| 15 | Stock slider handling: an edge disables both lines and starts "SliderDebounceTimer" with 21 ticks (FUN_a04b8240). If a tick is a 4.615 ms TDMA frame, that is 97 ms. After it, FUN_a04b85a8 re-enables both lines, and FUN_a04b8110 derives a state from (pin 99, pin 39): (1,0) → 1, (0,1) → 2, (1,1) → 3, otherwise 0. is_slider_open(0)/(1) (A05185CC) read pin 99 and pin 39. Which state means open is not known. The emulator fixes pin 99 high and pin 39 low; FW89's key-log prints that as `slider=02`. | el71 | Ghidra FUN_a04b8240, FUN_a04b85a8, FUN_a04b8110, A05185CC; `test/emu/el71/goldens/key-log.txt` | from stock code; tick length: inference |
+
+### Key codes and names
+
+| # | Fact | Phones | Source | Confidence |
+|---|---|---|---|---|
+| 16 | The stock key-code table is chosen by hardware ID (FUN_a04b91e0 calls GetHWID, A05613A4). The ID is (straps & 0xF) + 0x20 (FUN_a05612ec): 0x28 on the EL71, 0x20 on the S75. For 0x28 the table is at A08089D4, with counts (17, 5, 5) at A08088C4; for 0x20 it is at A08088DC. Entries are {32-bit inverted bit mask, 8-bit code}; FUN_a04b66b8 decodes them. The S75v40 fullflash has a table in the same format at A03F2DD4. | el71, s75 | Ghidra /es89/EL71 FUN_a04b91e0, A05613A4, FUN_a05612ec, FUN_a04b66b8, data A08088C4, A08089D4, A08088DC | from stock code |
+| 17 | EL71 codes (ID 0x28). Column 0, KP_IN1–4: '1' '4' '7' '*'. Column 1: '2' '5' '8' '0'. Column 2: '3' '6' '9' '#'. Column 3, KP_IN0–4: 0x3B, 0x3E, 0x1A, 0x3D, 0x3C (up, right, centre, left, down). Column 6, KP_IN0–4: 0x0B (SEND), **0x11**, **0x1D**, 0x01 (left soft), 0x04 (right soft). Column 8, KP_IN0–4: 0x0C (END), **0x14**, **0x15**, 0x0D, 0x0E. | el71 | Ghidra data A08089D4 | from stock code |
+| 18 | S75 codes (ID 0x20). Column 6, KP_IN1/2: 0x11 and 0x1D, the same codes as the EL71. Column 8, KP_IN0–4: 0x0C, 0x0E, 0x0D, 0x14, 0x15. In bsp names that is END, VOLUME_DOWN, VOLUME_UP, CAMERA, PLAY_PAUSE, so 0x0D = volume up, 0x0E = volume down, 0x14 = camera, 0x15 = the S75's PLAY_PAUSE. The stock CamUI key observer (FUN_a067fd40) names 0x14 "Camera Key", 0x1D "TASK key" and 0x11 "OPERATOR_KEY". The FAK defaults (records of 0x48 bytes from A082D804) give LEFTJOKER = NAT_MEDIA_PLAYER, RIGHTJOKER = NAT_INT_BROWSER, SIDEKEY1 = NAT_CAM_TAKE_PICT, SIDEKEY2 = NAT_MEDIA_PLAYLAST, SIDEKEY3/4 = volume up/down, and DIRECTCALL = none. | s75, el71 | Ghidra data A08088DC; Ghidra FUN_a067fd40; data A082D804 | from stock code |
+| 19 | **EL71 names, settled.** [1,6] is the key the schematic labels DIRECT LINE (code 0x11, the S75's OPERATOR key, bsp BROWSER on the S75). [2,6] is the key labelled MUSIC (0x1D, the S75's TASK key, bsp MUSIC on the S75). The bsp's EL71 names, MUSIC at [1,6] and PLAY_PAUSE at [2,6], are shifted by one key. [2,10], bsp PTT, is code 0x15, the S75's PLAY_PAUSE; the firmware has no separate PTT code. [1,10] is the camera key (0x14), [3,10] volume up (0x0D), [4,10] volume down (0x0E). In the stock EL71 at idle, [1,6] (QEMU F5) opens the music library and [2,6] (F6) opens the media player and starts playback; [2,10] (F7) and [1,10] (F8) show nothing. FW89's `boards/el71.toml` gives the music role to [2,6] and play_pause to [1,6]. | el71 | facts 16–18; schematic (board-el71.md fact 4); stock runs in the emulator, one boot per key (screenshots in tmp/, not committed) | from stock code, verified (emulator) |
+
+## FW89's driver
+
+1. `input_init` reads END's level (fact 9) and the slider pins. Then it starts the keypad as the
+   stock firmware does (facts 3–4, CON = 0x101, INT0 and INT3 at priority 2). The EL71's slider
+   lines are attached with both edges (facts 13–14).
+2. The INT0 and INT3 handlers read PORT0–2 and decode them through boardgen's tables: matrix keys
+   from their column, ground keys and END from column 8 (fact 6). The key set is queued with its
+   time.
+3. `input_wait` (one consumer, the `/dev/keys` thread on NuttX) turns key-set changes into press
+   and release events. If END was down at start, END stays out of the key set until it has been
+   seen up once; there is no event for that first release. It also adds a long event 700 ms after
+   each press (`doc/ui/tokens.json` motion.longPressMs). Repeats come 500 ms after the press and
+   then every 150 ms, for every key but END.
+4. A slider edge disables both lines. 97 ms later (fact 15) the levels are read, both lines are
+   re-enabled, and a slider event carries the levels if they changed.
+5. `/dev/keys` gives every open file its own queue of `struct input_event` records
+   (`<platform/input.h>`). On a full queue the oldest event is dropped. `fw89 key-log` on the
+   serial console prints them.
+
+## Emulator notes
+
+- `emu.py key` sleeps in wall-clock time, but emulated time doesn't keep pace with it: it runs
+  ahead while the phone idles and falls behind under load. A test must wait for the phone's own
+  output (the release line) before the next step; `test/emu/key_log.py` does.
+- The slider can't be moved ([../emu-gaps/2026-12-06-el71-slider-fixed.md](../emu-gaps/2026-12-06-el71-slider-fixed.md)),
+  so the slider path is tested only to its initial levels in the emulator. The EXTI path itself is
+  covered by the `gpio` HAL suite on pin 39.
+
+## Open questions
+
+- Which slider state means open, and where OPEN_CLOSE_SW2 (pin 39) comes from (fact 15;
+  board-el71.md facts 12, 14).
+- CON's field meaning on hardware (fact 5), and the stock timer tick length (fact 15).
+- Whether real hardware raises INT0 only on a change, as the emulator does (fact 7). If it raises
+  it on every rescan, events don't change, but there would be one interrupt every 100 ms while a key
+  is held.
