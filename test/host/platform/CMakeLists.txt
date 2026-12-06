@@ -1,0 +1,27 @@
+# SPDX-License-Identifier: MIT
+#
+# platform/input's state machine and names on the host, with ASan and UBSan, once per board
+# against boardgen's board.h (generated here at configure time).
+enable_language(C)
+
+set(FW89_PLATFORM_SANITIZE -fsanitize=address,undefined -fno-sanitize-recover=all
+	-fno-omit-frame-pointer)
+
+foreach(board el71 s75)
+	set(gen "${CMAKE_CURRENT_BINARY_DIR}/gen-${board}")
+	execute_process(COMMAND "${FW89_PYTHON}" "${FW89_ROOT}/tools/boardgen/boardgen.py"
+		--board ${board} --out "${gen}" COMMAND_ERROR_IS_FATAL ANY OUTPUT_QUIET)
+	set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+		"${FW89_ROOT}/boards/${board}.toml")
+
+	set(name test_input_${board})
+	add_executable(${name} test_input.c
+		"${FW89_ROOT}/platform/input/input_core.c" "${FW89_ROOT}/platform/input/names.c")
+	set_target_properties(${name} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+	target_include_directories(${name} PRIVATE "${gen}" "${FW89_ROOT}/hal/include"
+		"${FW89_ROOT}/platform/include" "${FW89_ROOT}/platform/input")
+	target_compile_options(${name} PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wshadow -Werror
+		${FW89_PLATFORM_SANITIZE})
+	target_link_options(${name} PRIVATE ${FW89_PLATFORM_SANITIZE})
+	add_test(NAME platform.${name} COMMAND ${name})
+endforeach()

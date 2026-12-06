@@ -69,7 +69,9 @@ tokens (the scaled CJK caption face is generated from it).
     confirmation. When the phone is off, a long press switches it on.
 - **No `C` key (D20):** Siemens phones have none, so nothing in the UI depends on one.
 - **Running apps (D20):** see [Running apps and the switcher](#running-apps-and-the-switcher).
-  BROWSER (S75) and PTT (EL71) open the switcher.
+  BROWSER (S75) and PTT (EL71) open the switcher in the page. On the phones the switcher is key
+  [1,6] on both (DIRECT LINE on the EL71) and the EL71's side key "PTT" is play/pause (D20,
+  amended after T3.3); the firmware maps roles from `boards/<board>.toml`.
 - **Media keys work everywhere,** also while the keypad is locked: volume (with an overlay),
   PLAY_PAUSE and the headset button (short: play/pause, hold: next track). Outside the player a
   toast confirms play/pause. MUSIC (both phones) opens Now playing in the Music app and goes
@@ -102,7 +104,8 @@ The three v1 apps are Music, Files and Settings. The idle screen and the main me
   screen or with PLAY_PAUSE starts Music in the background.
 - **Playing a file from Files** opens Now playing in Music. Backing out of it returns to Files,
   which kept its folder.
-- **The switcher** (`switcher`): BROWSER on the S75, PTT on the EL71 (D20). A full screen titled
+- **The switcher** (`switcher`): BROWSER on the S75, DIRECT LINE on the EL71 (D20; the page
+  still uses PTT for the EL71). A full screen titled
   "Running apps" with a position counter. Each running app is a card with a live thumbnail of its
   current screen (half size on the S75, 0.55 on the EL71). Cards are in a row, most recent
   first, with the neighbours peeking in at the sides. Below the focused card are the app's icon

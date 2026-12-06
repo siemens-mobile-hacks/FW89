@@ -16,6 +16,7 @@
 #include <hal/boot.h>
 
 #include "chip.h"
+#include "board_init.h"
 #include "fw89_data.h"
 
 static_assert(CONFIG_FW89_HARDWARE_ID == FW89_BOARD_HARDWARE_ID,
@@ -48,6 +49,7 @@ void board_late_initialize(void) {
 	if (ret < 0)
 		syslog(LOG_ERR, "procfs mount failed: %d\n", ret);
 #endif
+	pmb887x_input_initialize();
 #ifdef CONFIG_FS_LITTLEFS
 	fw89_data_mount();
 #endif

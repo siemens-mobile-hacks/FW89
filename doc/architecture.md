@@ -59,7 +59,8 @@ headers) is created by T1.3, the first task that needs it.
   forbidden include fails the build, not only the lint. Include paths alone can't keep NuttX out
   of the upper layers: NuttX's POSIX headers include `<nuttx/…>` themselves.
 - `hal/` and `platform/` also build in a host configuration and in `os/bare`, so a stray NuttX
-  include fails the build.
+  include fails the build. (Since T3.2, `platform/` is compiled inside the NuttX build by the
+  chip's `Make.defs`, next to `hal/`; there only the lint guards its includes.)
 
 ### hal/os.h
 
@@ -285,25 +286,36 @@ web-tools, V_Klay). It never contains the bootcore.
 
 ### Display
 
-- **Driver chain:** `hal/dif` (DIF v2 with PL080 DMA) → panel interface (probe, init, window,
-  write, address mode, sleep), modelled on the bsp's `lcd_controller`. Panels: JBT6K71 (EL71,
-  180° handled by the address mode) and SSD1286 (S75), both with validated bsp references
-  (`unit/lcd/jbt6k71.c`, `unit/lcd/ssd1286.c`).
+- **Driver chain:** `hal/dif` (DIF v2 on an 8-bit bus, pixels by PL080 DMA in packets,
+  asynchronous with completion callbacks) → panel interface (probe, init, window, write, address
+  mode, sleep) in `platform/display`. Panels: JBT6K71 (EL71, mounted 180°: x is mirrored) and
+  SSD1286 (S75, behind the W2182, which an S75 board step powers, resets and puts in bypass).
+  Facts and init sequences: [hw/display.md](hw/display.md).
+- **API:** LVGL's flush callback calls `display_flush_async()` from
+  `platform/include/platform/display.h` directly; there is no NuttX LCD device (D26). A
+  full-screen update takes about 15 ms in the emulator on both phones.
 - **Rendering:** LVGL renders partial areas into SRAM buffers. After a D-cache clean, DMA copies
   them into the panel's own memory; there is no full framebuffer.
 - **Canvases** for apps (and later LCDUI) are SDRAM surfaces.
-- **Backlight** goes through the PMIC.
+- **Backlight** goes through the PMIC (`hal/light`): five levels, the boost converter enabled
+  with it (D26).
 
 ### Input
 
-- `hal/keypad` scans the matrix from the board tables, debounces and repeats.
-- END arrives through the PMIC on KP_IN0. The EL71 slider is a GPIO.
-- `platform/input` delivers press, release and repeat events with timestamps.
+- `hal/keypad` sets the matrix up from the board tables. The controller scans and debounces,
+  and interrupts on changes; there is no hardware repeat ([hw/keypad.md](hw/keypad.md)).
+- END arrives through the PMIC on KP_IN0. The EL71 slider is two GPIOs on SCU external
+  interrupts (`hal/gpio`).
+- `platform/input` delivers press, release, repeat, long-press and slider events with
+  timestamps. The repeat and long-press timing is software. On NuttX they come from `/dev/keys`,
+  which keeps a queue per open file.
 - The UI maps keys to roles: softkeys left/centre/right, navigation, END, app switcher, music,
   play/pause, volume. Game actions are mapped per board for apps.
 - **END (D20):** short press goes back one screen; long press goes to the idle screen; long
   press on the idle screen opens the power-off dialog.
-- **App switcher (D20):** the S75's BROWSER key, the EL71's PTT side key.
+- **App switcher (D20):** key [1,6] on both phones: BROWSER/OPERATOR on the S75, DIRECT LINE on
+  the EL71. Roles are mapped to keys in `boards/<board>.toml` `[keys]`; code uses roles, never
+  key names.
 - END is ignored until its first release after power-on.
 
 ### Storage
