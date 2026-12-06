@@ -1,0 +1,42 @@
+/* SPDX-License-Identifier: MIT */
+/*
+ * The flash map at run time (doc/architecture.md section 4): the board's regions from boardgen's
+ * tables, and the only way to write the NOR. It hands out the data region and nothing else:
+ * every program and erase is checked against the map, and an address outside the data region
+ * (fw, stock, crashlog, spare or a kept region) is a bug that panics.
+ *
+ * Offsets are relative to the start of the data region. A data block is the board's erase block
+ * (FW89_FLASH_BLOCK); where the chip has smaller parameter blocks inside one data block (S75),
+ * an erase erases all of them.
+ */
+#pragma once
+
+#include <stddef.h>
+#include <stdint.h>
+
+struct flashmap_data {
+	uint32_t start; /* CPU address */
+	uint32_t size;
+	uint32_t block;  /* erase unit of the data region, bytes */
+	uint32_t blocks; /* size / block */
+	uint32_t buffer; /* the smallest chip write buffer in the region, bytes */
+};
+
+/* Probes the chips under the data region and checks their geometry. 0 or a HAL_CFI_ERR_*. */
+int flashmap_init(void);
+/* The data region; valid after flashmap_init() succeeded. */
+const struct flashmap_data *flashmap_data(void);
+
+int flashmap_read(uint32_t off, void *buf, size_t len);
+/* off and len even; the range lies in one data block. */
+int flashmap_program(uint32_t off, const void *src, size_t len);
+/* Erases the data block that starts at off. */
+int flashmap_erase(uint32_t off);
+
+/*
+ * Panics unless [addr, addr + len) lies inside the data region; the message names the region
+ * the range touches. flashmap_program and flashmap_erase call it before every chip operation.
+ */
+void flashmap_check(uint32_t addr, uint32_t len);
+/* The board region containing addr, or NULL. */
+const char *flashmap_region_name(uint32_t addr);

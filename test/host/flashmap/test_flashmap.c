@@ -1,0 +1,131 @@
+// SPDX-License-Identifier: MIT
+/*
+ * platform/flashmap on the host, once per board (boardgen's board.h and board.c): the data
+ * geometry, erases made of the right physical blocks, programs, and the refusal of every
+ * address outside the data region.
+ */
+#include <setjmp.h>
+#include <stdbool.h>
+#include <stdio.h>
+#include <string.h>
+
+#include <board.h>
+#include <hal/cfi.h>
+#include <platform/flashmap.h>
+
+#include "fake_cfi.h"
+
+static int failures;
+
+#define CHECK(cond, ...)                                \
+	do {                                                \
+		if (!(cond)) {                                  \
+			failures++;                                 \
+			printf("FAIL %s:%d: ", __FILE__, __LINE__); \
+			printf(__VA_ARGS__);                        \
+			printf("\n");                               \
+		}                                               \
+	} while (0)
+
+/* Returns the panic message, or NULL if flashmap_check accepted the range. */
+static const char *check(uint32_t addr, uint32_t len) {
+	if (setjmp(fake_panic_jmp))
+		return fake_panic_msg;
+	flashmap_check(addr, len);
+	return NULL;
+}
+
+static void test_refusals(void) {
+	const uint32_t start = FW89_FLASH_DATA_START, end = start + FW89_FLASH_DATA_SIZE;
+
+	CHECK(!check(start, 2), "the first data word is writable");
+	CHECK(!check(end - FW89_FLASH_BLOCK, FW89_FLASH_BLOCK), "the last data block is writable");
+	for (unsigned i = 0; i < FW89_FLASH_REGION_COUNT; i++) {
+		const struct fw89_board_region *r = &fw89_board_regions[i];
+		if (strcmp(r->name, "data") == 0)
+			continue;
+		const char *msg = check(r->start, 2);
+		CHECK(msg && strstr(msg, r->name), "region %s at %08x refused by name (%s)", r->name,
+		        r->start, msg ? msg : "accepted");
+		msg = check(r->start + r->size - 2, 2);
+		CHECK(msg != NULL, "end of region %s refused", r->name);
+	}
+	CHECK(check(start - 2, 4) != NULL, "a range starting below the data region is refused");
+	CHECK(check(end - 2, 4) != NULL, "a range ending above the data region is refused");
+	CHECK(check(start, 0) != NULL, "an empty range is refused");
+	CHECK(check(0xFFFFFFFEu, 4) != NULL, "a wrapping range is refused");
+	const char *msg = check(FW89_FLASH_FW_START + 0x100, 2);
+	CHECK(msg && strstr(msg, "fw"), "a write into the firmware names fw: %s", msg ? msg : "-");
+}
+
+static void test_geometry(void) {
+	const struct flashmap_data *d = flashmap_data();
+
+	CHECK(d->start == FW89_FLASH_DATA_START, "start %08x", d->start);
+	CHECK(d->block == FW89_FLASH_BLOCK, "block %x", d->block);
+	CHECK(d->blocks == FW89_FLASH_DATA_SIZE / FW89_FLASH_BLOCK, "blocks %u", d->blocks);
+#if defined(FW89_BOARD_EL71)
+	CHECK(d->blocks == 189 && d->buffer == 1024, "el71: 189 blocks, buffer %u", d->buffer);
+#else
+	CHECK(d->blocks == 381 && d->buffer == 64, "s75: 381 blocks, buffer %u", d->buffer);
+#endif
+}
+
+static void test_erase_program(void) {
+	const struct flashmap_data *d = flashmap_data();
+	uint8_t buf[512], back[512];
+
+	for (unsigned i = 0; i < sizeof(buf); i++)
+		buf[i] = (uint8_t)(i ^ 0x5A);
+	memset(fake_flash + (d->start - FW89_FLASH_BASE), 0, d->size);
+
+	unsigned total = 0;
+	for (uint32_t b = 0; b < d->blocks; b++) {
+		unsigned before = fake_erases;
+		int err = flashmap_erase(b * d->block);
+		CHECK(err == 0, "erase of block %u: %d", b, err);
+		uint32_t addr = d->start + b * d->block;
+		unsigned expect = 1;
+#if defined(FW89_BOARD_S75)
+		if (addr == 0xA1FE0000u || addr == 0xA2000000u)
+			expect = 4;
+#endif
+		CHECK(fake_erases - before == expect, "block %08x: %u erases, expected %u", addr,
+		        fake_erases - before, expect);
+		total += fake_erases - before;
+		CHECK(fake_unlocked_now == 0, "block %08x left unlocked", addr);
+	}
+	bool blank = true;
+	for (uint32_t i = 0; i < d->size; i++)
+		blank &= fake_flash[d->start - FW89_FLASH_BASE + i] == 0xFF;
+	CHECK(blank, "the whole data region is erased");
+	printf("%u data blocks, %u physical erases\n", d->blocks, total);
+
+	CHECK(flashmap_program(d->block - 256, buf, 256) == 0, "program at a block's end");
+	CHECK(flashmap_read(d->block - 256, back, 256) == 0 && memcmp(buf, back, 256) == 0,
+	        "program reads back");
+	CHECK(fake_unlocked_now == 0, "program leaves the block locked");
+	CHECK(flashmap_program(d->block - 256, buf, 512) == HAL_CFI_ERR_PARAM,
+	        "a program across data blocks is refused");
+	CHECK(flashmap_program(1, buf, 2) == HAL_CFI_ERR_PARAM, "an odd offset is refused");
+	CHECK(flashmap_program(d->size - 2, buf, 4) == HAL_CFI_ERR_PARAM, "past the end is refused");
+	CHECK(flashmap_erase(d->block / 2) == HAL_CFI_ERR_PARAM, "an unaligned erase is refused");
+	CHECK(flashmap_erase(d->size) == HAL_CFI_ERR_PARAM, "an erase past the end is refused");
+	CHECK(flashmap_read(d->size - 2, back, 4) == HAL_CFI_ERR_PARAM, "a read past the end fails");
+#if defined(FW89_BOARD_S75)
+	/* A program into the parameter blocks at the chip boundary. */
+	uint32_t off = 0xA1FF8000u - d->start - 16;
+	CHECK(flashmap_program(off, buf, 32) == 0, "program across two parameter blocks");
+	CHECK(flashmap_read(off, back, 32) == 0 && memcmp(buf, back, 32) == 0, "reads back");
+#endif
+}
+
+int main(void) {
+	fake_init();
+	CHECK(flashmap_init() == 0, "flashmap_init");
+	test_geometry();
+	test_refusals();
+	test_erase_program();
+	printf("%s: %s\n", FW89_BOARD_NAME_STR, failures ? "FAIL" : "PASS");
+	return failures != 0;
+}

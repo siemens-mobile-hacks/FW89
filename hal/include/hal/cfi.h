@@ -20,7 +20,11 @@
 #define HAL_CFI_MAX_REGIONS 4
 
 /* The functions live in SRAM, too far from flash for BL. */
+#ifdef __arm__
 #define HAL_CFI_FN __attribute__((long_call))
+#else
+#define HAL_CFI_FN
+#endif
 
 /* Return values: 0 or one of these. */
 #define HAL_CFI_ERR_PARAM    (-1)  /* address, length or alignment */
