@@ -1,0 +1,195 @@
+/* SPDX-License-Identifier: MIT */
+/*
+ * Test settings and the status bar's inputs.
+ *
+ * Test settings (debug builds; fw89-test.cfg lines or "fw89 test-cfg KEY=VALUE ..."):
+ *   trace=0|1        print "ui: key ..." and "ui: shown ..." lines (test/emu/uidemo.py reads them)
+ *   noanim=0|1       no marquee, no blinking cursor, no boot screen
+ *   hold=0|1         toasts, the HUD, the lock hint, multi-tap letters and the boot screen stay
+ *                    until a key; the battery-empty countdown stands still
+ *   clock=HH:MM      fixed clock ("off" for the real one)
+ *   date=YYYY-MM-DD  fixed date
+ *   lang=en|ru       interface language
+ *   theme=dark|light
+ * Status (until powerd, storaged and audiod publish it; "fw89 ui-status KEY=VALUE ..."):
+ *   batt=0..100  charging=0|1  card=0|1  play=none|paused|playing  locked=0|1  h24=0|1
+ */
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+
+#include "ui/core.h"
+
+struct ui_test_cfg ui_test = {.clock_min = -1};
+struct ui_status ui_status = {.battery = 100, .playing = -1, .h24 = true};
+
+static bool parse_bool(const char *v, bool *out) {
+	if (!strcmp(v, "1") || !strcmp(v, "on") || !strcmp(v, "yes"))
+		*out = true;
+	else if (!strcmp(v, "0") || !strcmp(v, "off") || !strcmp(v, "no"))
+		*out = false;
+	else
+		return false;
+	return true;
+}
+
+static bool parse_int(const char *v, int lo, int hi, int *out) {
+	char *end;
+	long n = strtol(v, &end, 10);
+	if (end == v || *end || n < lo || n > hi)
+		return false;
+	*out = (int)n;
+	return true;
+}
+
+static bool set_test(const char *k, const char *v) {
+	int h, m;
+	if (!strcmp(k, "trace"))
+		return parse_bool(v, &ui_test.trace);
+	if (!strcmp(k, "noanim"))
+		return parse_bool(v, &ui_test.noanim);
+	if (!strcmp(k, "hold"))
+		return parse_bool(v, &ui_test.hold);
+	if (!strcmp(k, "clock")) {
+		if (!strcmp(v, "off")) {
+			ui_test.clock_min = -1;
+			return true;
+		}
+		char hh[3] = {0}, mm[3] = {0};
+		if (strlen(v) != 5 || v[2] != ':')
+			return false;
+		memcpy(hh, v, 2);
+		memcpy(mm, v + 3, 2);
+		if (!parse_int(hh, 0, 23, &h) || !parse_int(mm, 0, 59, &m))
+			return false;
+		ui_test.clock_min = h * 60 + m;
+		return true;
+	}
+	if (!strcmp(k, "date")) {
+		char y[5] = {0}, mo[3] = {0}, d[3] = {0};
+		int yy, mmo, dd;
+		if (strlen(v) != 10 || v[4] != '-' || v[7] != '-')
+			return false;
+		memcpy(y, v, 4);
+		memcpy(mo, v + 5, 2);
+		memcpy(d, v + 8, 2);
+		if (!parse_int(y, 1970, 2100, &yy) || !parse_int(mo, 1, 12, &mmo) ||
+		        !parse_int(d, 1, 31, &dd))
+			return false;
+		ui_test.year = yy;
+		ui_test.mon = mmo - 1;
+		ui_test.mday = dd;
+		return true;
+	}
+	if (!strcmp(k, "lang")) {
+		for (int i = 0; i < UI_LANG_COUNT; i++) {
+			if (!strcmp(v, ui_lang_codes[i])) {
+				ui_lang_set((enum ui_lang)i);
+				return true;
+			}
+		}
+		return false;
+	}
+	if (!strcmp(k, "theme")) {
+		if (!strcmp(v, "dark"))
+			ui_theme_set(UI_THEME_DARK);
+		else if (!strcmp(v, "light"))
+			ui_theme_set(UI_THEME_LIGHT);
+		else
+			return false;
+		return true;
+	}
+	return false;
+}
+
+static bool set_status(const char *k, const char *v) {
+	int n;
+	if (!strcmp(k, "batt")) {
+		if (!parse_int(v, 0, 100, &n))
+			return false;
+		ui_status.battery = (uint8_t)n;
+		return true;
+	}
+	if (!strcmp(k, "charging"))
+		return parse_bool(v, &ui_status.charging);
+	if (!strcmp(k, "card"))
+		return parse_bool(v, &ui_status.card);
+	if (!strcmp(k, "locked"))
+		return parse_bool(v, &ui_status.locked);
+	if (!strcmp(k, "h24"))
+		return parse_bool(v, &ui_status.h24);
+	if (!strcmp(k, "play")) {
+		if (!strcmp(v, "none"))
+			ui_status.playing = -1;
+		else if (!strcmp(v, "paused"))
+			ui_status.playing = 0;
+		else if (!strcmp(v, "playing"))
+			ui_status.playing = 1;
+		else
+			return false;
+		return true;
+	}
+	return false;
+}
+
+static int apply(int argc, char *argv[], const char **bad, bool (*set)(const char *, const char *)) {
+	for (int i = 0; i < argc; i++) {
+		char kv[64];
+		char *eq;
+		strncpy(kv, argv[i], sizeof(kv) - 1);
+		kv[sizeof(kv) - 1] = '\0';
+		eq = strchr(kv, '=');
+		if (!eq) {
+			*bad = argv[i];
+			return -1;
+		}
+		*eq = '\0';
+		if (!set(kv, eq + 1)) {
+			*bad = argv[i];
+			return -1;
+		}
+	}
+	return 0;
+}
+
+int ui_test_set(int argc, char *argv[], const char **bad) {
+	return apply(argc, argv, bad, set_test);
+}
+
+int ui_status_set(int argc, char *argv[], const char **bad) {
+	return apply(argc, argv, bad, set_status);
+}
+
+void ui_now(int *hour, int *min, int *wday, int *mday, int *mon, int *year) {
+	time_t t = time(NULL);
+	struct tm tm;
+	gmtime_r(&t, &tm);
+	if (ui_test.clock_min >= 0) {
+		tm.tm_hour = ui_test.clock_min / 60;
+		tm.tm_min = ui_test.clock_min % 60;
+	}
+	if (ui_test.year) {
+		tm.tm_year = ui_test.year - 1900;
+		tm.tm_mon = ui_test.mon;
+		tm.tm_mday = ui_test.mday;
+		tm.tm_hour = 12;
+		time_t day = mktime(&tm);
+		struct tm d;
+		gmtime_r(&day, &d);
+		tm.tm_wday = d.tm_wday;
+		if (ui_test.clock_min >= 0) {
+			tm.tm_hour = ui_test.clock_min / 60;
+			tm.tm_min = ui_test.clock_min % 60;
+		}
+	}
+	*hour = tm.tm_hour;
+	*min = tm.tm_min;
+	*wday = tm.tm_wday;
+	*mday = tm.tm_mday;
+	*mon = tm.tm_mon;
+	*year = tm.tm_year + 1900;
+}
+
+uint32_t ui_ms(void) {
+	return lv_tick_get();
+}

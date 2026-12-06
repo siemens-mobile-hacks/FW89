@@ -1,0 +1,815 @@
+/* SPDX-License-Identifier: MIT */
+/*
+ * The app manager (doc/ui/README.md, "Running apps and the switcher", "Keys"; D20): running apps
+ * and their screen stacks, the home (idle) screen, the main menu, the app switcher, END short and
+ * long, the keypad lock, volume keys and the system dialogs.
+ */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "ui/core.h"
+
+#define APP_MAX  16
+#define VOL_MAX  15
+
+static struct fw89_app apps[APP_MAX];
+static unsigned napps;
+static fw89_screen *home_s, *menu_s, *sw_s;
+static struct fw89_app *fg; /* the app in front, or NULL for the system screens */
+static bool menu_open, sw_open;
+static unsigned sw_focus;
+static uint32_t use_seq;
+static fw89_screen *built; /* the screen that exists as objects */
+static unsigned volume = 9;
+static struct held {
+	bool long_seen;
+} held_end, held_hash;
+static int last_min = -1;
+
+static void show_front(void);
+
+/* --- Running apps --------------------------------------------------------------------------- */
+
+/* Running apps, most recently used first. */
+static unsigned running(struct fw89_app **out) {
+	unsigned n = 0;
+	for (unsigned i = 0; i < napps; i++)
+		if (apps[i].running)
+			out[n++] = &apps[i];
+	for (unsigned i = 1; i < n; i++)
+		for (unsigned j = i; j > 0 && out[j]->used > out[j - 1]->used; j--) {
+			struct fw89_app *t = out[j];
+			out[j] = out[j - 1];
+			out[j - 1] = t;
+		}
+	return n;
+}
+
+static int32_t thumb_w(void) {
+	return (UI_SCREEN_W * (UI_DENSITY_COMPACT ? 50 : 55) + 50) / 100;
+}
+
+static int32_t thumb_h(void) {
+	return (UI_SCREEN_H * (UI_DENSITY_COMPACT ? 50 : 55) + 50) / 100;
+}
+
+/* The app's screen as it was, shrunk for the switcher (box filter, RGB565). */
+static void snapshot(struct fw89_app *a, fw89_screen *s) {
+	if (!s->obj)
+		return;
+	if (s->ovobj)
+		lv_obj_set_hidden(s->ovobj, true);
+	/* Rendered into memory of the system heap: a whole screen would crowd LVGL's own. */
+	lv_draw_buf_t snap, *db = &snap;
+	size_t size = (size_t)UI_SCREEN_W * UI_SCREEN_H * 2;
+	void *px = malloc(size);
+	bool ok = px && lv_draw_buf_init(db, UI_SCREEN_W, UI_SCREEN_H, LV_COLOR_FORMAT_RGB565,
+	                        UI_SCREEN_W * 2, px, (uint32_t)size) == LV_RESULT_OK &&
+	          lv_snapshot_take_to_draw_buf(s->obj, LV_COLOR_FORMAT_RGB565, db) == LV_RESULT_OK;
+	if (s->ovobj)
+		lv_obj_set_hidden(s->ovobj, false);
+	if (!ok) {
+		free(px);
+		return;
+	}
+	int32_t tw = thumb_w(), th = thumb_h(), sw = db->header.w, sh = db->header.h;
+	if (!a->thumb)
+		a->thumb = lv_malloc((size_t)(tw * th) * 2);
+	if (a->thumb) {
+		for (int32_t y = 0; y < th; y++) {
+			int32_t y0 = y * sh / th, y1 = (y + 1) * sh / th;
+			for (int32_t x = 0; x < tw; x++) {
+				int32_t x0 = x * sw / tw, x1 = (x + 1) * sw / tw;
+				uint32_t r = 0, g = 0, b = 0, n = 0;
+				for (int32_t yy = y0; yy < y1; yy++) {
+					const uint16_t *row = (const uint16_t *)(db->data + yy * db->header.stride);
+					for (int32_t xx = x0; xx < x1; xx++, n++) {
+						r += row[xx] >> 11;
+						g += (row[xx] >> 5) & 0x3F;
+						b += row[xx] & 0x1F;
+					}
+				}
+				a->thumb[y * tw + x] =
+				        (uint16_t)(((r + n / 2) / n) << 11 | ((g + n / 2) / n) << 5 | (b + n / 2) / n);
+			}
+		}
+		memset(&a->thumb_dsc, 0, sizeof(a->thumb_dsc));
+		a->thumb_dsc.header.magic = LV_IMAGE_HEADER_MAGIC;
+		a->thumb_dsc.header.cf = LV_COLOR_FORMAT_RGB565;
+		a->thumb_dsc.header.w = (uint32_t)tw;
+		a->thumb_dsc.header.h = (uint32_t)th;
+		a->thumb_dsc.header.stride = (uint32_t)tw * 2;
+		a->thumb_dsc.data_size = (uint32_t)(tw * th) * 2;
+		a->thumb_dsc.data = (const uint8_t *)a->thumb;
+	}
+	free(px);
+}
+
+static void free_screens(struct fw89_app *a) {
+	while (a->top) {
+		fw89_screen *s = a->top;
+		a->top = s->below;
+		if (built == s)
+			built = NULL;
+		ui_screen_free(s);
+	}
+}
+
+static void close_app(struct fw89_app *a) {
+	if (!a->running)
+		return;
+	free_screens(a);
+	if (a->def->destroy)
+		a->def->destroy(a);
+	a->running = a->keep = false;
+	a->data = NULL;
+	a->ret = NULL;
+	lv_free(a->thumb);
+	a->thumb = NULL;
+	if (fg == a)
+		fg = NULL;
+	for (unsigned i = 0; i < napps; i++)
+		if (apps[i].ret == a)
+			apps[i].ret = NULL;
+}
+
+static void leave_fg(void) {
+	if (!fg)
+		return;
+	struct fw89_app *a = fg;
+	if (built && built == a->top)
+		snapshot(a, built);
+	fg = NULL;
+	if (a->def->pause)
+		a->def->pause(a);
+}
+
+static void open_app(struct fw89_app *a, struct fw89_app *ret) {
+	if (fg == a)
+		return;
+	leave_fg();
+	a->used = ++use_seq;
+	if (a->running) {
+		a->ret = ret;
+		fg = a;
+		if (a->def->resume)
+			a->def->resume(a);
+		show_front();
+		return;
+	}
+	a->running = true;
+	a->ret = ret;
+	fg = a;
+	if (a->def->create(a) < 0 || !a->top)
+		close_app(a);
+	show_front();
+}
+
+static struct fw89_app *app_by_id(const char *id) {
+	for (unsigned i = 0; i < napps; i++)
+		if (!strcmp(apps[i].def->id, id))
+			return &apps[i];
+	return NULL;
+}
+
+static void go_idle(void) {
+	fw89_screen *f = ui_front();
+	if (f->ov != UI_OV_NONE) {
+		struct fw89_key end = {.type = FW89_KEY_PRESS, .role = FW89_ROLE_END};
+		ui_overlay_key(f, &end);
+	}
+	leave_fg();
+	menu_open = sw_open = false;
+	show_front();
+}
+
+/* --- Front screen --------------------------------------------------------------------------- */
+
+fw89_screen *ui_front(void) {
+	if (sw_open)
+		return sw_s;
+	if (fg && fg->top)
+		return fg->top;
+	return menu_open ? menu_s : home_s;
+}
+
+static void show_front(void) {
+	fw89_screen *f = ui_front();
+	if (built == f && f->obj)
+		return;
+	if (built) {
+		if (built->app && built == built->app->top)
+			snapshot(built->app, built);
+		ui_screen_unbuild(built);
+	}
+	built = f;
+	ui_screen_build(f);
+	ui_changed();
+}
+
+void ui_front_path(char *buf, size_t len) {
+	static const char *const ov[] = {"", "+sheet", "+dialog", "+progress", "+symbols"};
+	fw89_screen *f = ui_front();
+	if (f->app)
+		snprintf(buf, len, "%s/%s%s", f->app->def->id, f->def->id, ov[f->ov]);
+	else
+		snprintf(buf, len, "%s%s", f->def->id, ov[f->ov]);
+	ui_layer_path(buf, len);
+}
+
+void ui_rebuild_all(void) {
+	if (built)
+		ui_screen_unbuild(built);
+	built = NULL;
+	ui_layer_rebuild();
+	show_front();
+}
+
+void ui_status_changed(void) {
+	if (built == home_s && home_s->obj) {
+		ui_screen_unbuild(home_s);
+		ui_screen_build(home_s);
+	} else if (built) {
+		ui_screen_refresh_chrome(built);
+	}
+	if (ui_sysmodal_get() == UI_SYS_CHARGING)
+		ui_layer_rebuild();
+	ui_changed();
+}
+
+void ui_back(fw89_screen *s) {
+	if (s == sw_s)
+		sw_open = false;
+	else if (s == menu_s)
+		menu_open = false;
+	else if (s->app)
+		fw89_screen_pop(s);
+	show_front();
+}
+
+/* --- SDK: apps and screens ------------------------------------------------------------------ */
+
+void *fw89_app_data(fw89_app *app) {
+	return app->data;
+}
+
+void fw89_app_set_data(fw89_app *app, void *data) {
+	app->data = data;
+}
+
+const struct fw89_app_def *fw89_app_def(fw89_app *app) {
+	return app->def;
+}
+
+void fw89_app_keep_running(fw89_app *app, bool keep) {
+	app->keep = keep;
+}
+
+void fw89_app_close(fw89_app *app) {
+	close_app(app);
+	show_front();
+}
+
+fw89_screen *ui_screen_push_with(fw89_app *app, const struct fw89_screen_def *def, void *ctx,
+        struct ui_editor *ed) {
+	fw89_screen *s = lv_malloc_zeroed(sizeof(*s));
+	LV_ASSERT_MALLOC(s);
+	s->def = def;
+	s->ctx = ctx;
+	s->app = app;
+	s->editor = ed;
+	s->sk_icon = FW89_ICON_NONE;
+	s->below = app->top;
+	app->top = s;
+	if (fg == app)
+		show_front();
+	return s;
+}
+
+fw89_screen *fw89_screen_push(fw89_app *app, const struct fw89_screen_def *def, void *ctx) {
+	return ui_screen_push_with(app, def, ctx, NULL);
+}
+
+void fw89_screen_pop(fw89_screen *s) {
+	struct fw89_app *a = s->app;
+	if (!a || a->top != s)
+		return;
+	if (!s->below && a->keep) {
+		/* Its first screen stays: the app goes on in the background. */
+		leave_fg();
+	} else {
+		a->top = s->below;
+		if (built == s)
+			built = NULL;
+		ui_screen_free(s);
+		if (!a->top) {
+			struct fw89_app *ret = a->ret;
+			bool was_fg = fg == a;
+			close_app(a);
+			if (was_fg && ret && ret->running)
+				open_app(ret, NULL);
+		}
+	}
+	show_front();
+}
+
+void fw89_screen_rebuild(fw89_screen *s) {
+	if (built != s || !s->obj)
+		return;
+	ui_screen_unbuild(s);
+	ui_screen_build(s);
+	ui_changed();
+}
+
+void *fw89_screen_ctx(fw89_screen *s) {
+	return s->ctx;
+}
+
+fw89_app *fw89_screen_app(fw89_screen *s) {
+	return s->app;
+}
+
+/* --- Home ----------------------------------------------------------------------------------- */
+
+static void home_body(fw89_screen *s, lv_obj_t *body) {
+	(void)s;
+	int h, m, wd, md, mo, y;
+	char buf[32];
+	ui_now(&h, &m, &wd, &md, &mo, &y);
+	lv_obj_t *c = ui_col(body, 0);
+	lv_obj_set_size(c, UI_SCREEN_W, LV_PCT(100));
+	lv_obj_set_style_pad_top(c, UI_SPACE_S, 0);
+	lv_obj_set_style_pad_bottom(c, UI_SPACE_M, 0);
+	lv_obj_set_style_pad_hor(c, UI_PAD, 0);
+	lv_obj_set_style_flex_cross_place(c, LV_FLEX_ALIGN_START, 0);
+
+	lv_obj_t *clk = ui_row(c, UI_SPACE_S);
+	lv_obj_set_style_flex_cross_place(clk, LV_FLEX_ALIGN_END, 0);
+	if (ui_status.h24)
+		snprintf(buf, sizeof(buf), "%02d:%02d", h, m);
+	else
+		snprintf(buf, sizeof(buf), "%d:%02d", h % 12 ? h % 12 : 12, m);
+	ui_label(clk, UI_T_DISPLAY, UI_C_TEXT, buf);
+	if (!ui_status.h24) {
+		lv_obj_t *ap = ui_label(clk, UI_T_TITLE, UI_C_TEXT, h < 12 ? "AM" : "PM");
+		lv_obj_set_height(ap, LV_SIZE_CONTENT);
+		lv_obj_set_style_pad_bottom(ap, (UI_TYPE_DISPLAY_LINE - UI_TYPE_TITLE_LINE) / 4, 0);
+	}
+	ui_date_short(buf, sizeof(buf), wd, md, mo);
+	ui_label(c, UI_T_TITLE, UI_C_TEXT, buf);
+
+	lv_obj_t *card = ui_row(c, UI_SPACE_S);
+	lv_obj_set_style_margin_top(card, UI_SPACE_XS, 0);
+	ui_icon(card, FW89_ICON_SIM_CARD | (ui_status.card ? FW89_ICON_FILL : 0), UI_IS_INLINE,
+	        UI_C_TEXT2);
+	ui_label(card, UI_T_CAPTION, UI_C_TEXT2, ui_tr(ui_status.card ? "ui.card_in" : "ui.no_card"));
+
+	lv_obj_set_flex_grow(ui_box(c), 1);
+
+	lv_obj_t *wg = ui_col(c, 0);
+	lv_obj_set_width(wg, LV_PCT(100));
+	lv_obj_set_style_flex_cross_place(wg, LV_FLEX_ALIGN_START, 0);
+	ui_set_bg(wg, UI_C_SURFACE, 224);
+	lv_obj_set_style_radius(wg, UI_RADIUS_L, 0);
+	lv_obj_set_style_pad_all(wg, UI_SPACE_M, 0);
+	ui_label(wg, UI_T_BODY_STRONG, UI_C_TEXT, ui_tr("ui.nothing_playing"));
+	ui_label(wg, UI_T_CAPTION, UI_C_TEXT2, ui_tr("ui.no_music"));
+}
+
+static void home_build(fw89_screen *s) {
+	s->wall = true;
+	s->noclock = true;
+	s->body = UI_BODY_CUSTOM;
+	fw89_softkeys(s, ui_tr("ui.music"), FW89_ICON_SQUARES_FOUR, ui_tr("ui.files"));
+}
+
+static bool home_key(fw89_screen *s, const struct fw89_key *k) {
+	(void)s;
+	struct fw89_app *a;
+	if (k->code == FW89_KC_HASH && k->type == FW89_KEY_LONG) {
+		ui_status.locked = true;
+		ui_toast_show(ui_tr("ui.keypad_locked"), FW89_ICON_LOCK_SIMPLE);
+		ui_status_changed();
+		return true;
+	}
+	if (k->type != FW89_KEY_PRESS)
+		return false;
+	switch (k->role) {
+		case FW89_ROLE_CENTER:
+			menu_open = true;
+			show_front();
+			return true;
+		case FW89_ROLE_SOFT_LEFT:
+		case FW89_ROLE_SOFT_RIGHT:
+			a = app_by_id(k->role == FW89_ROLE_SOFT_LEFT ? "music" : "files");
+			if (a)
+				open_app(a, NULL);
+			return true;
+		case FW89_ROLE_END:
+			return true;
+		default:
+			return false;
+	}
+}
+
+static const struct fw89_screen_def home_def = {.id = "home", .build = home_build, .key = home_key};
+
+/* --- Main menu ------------------------------------------------------------------------------ */
+
+static void menu_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
+	(void)s;
+	r->icon = apps[i].def->icon;
+	r->label = ui_tr(apps[i].def->name);
+	r->sub = apps[i].def->status ? ui_tr(apps[i].def->status) : NULL;
+}
+
+static void menu_build(fw89_screen *s) {
+	fw89_title(s, ui_tr("ui.menu"));
+	if (!napps) {
+		fw89_empty(s, FW89_ICON_SQUARES_FOUR, ui_tr("ui.no_apps_installed"), NULL);
+		fw89_softkeys(s, NULL, FW89_ICON_NONE, ui_tr("ui.back"));
+		return;
+	}
+	fw89_list(s, napps, FW89_ROW_MENU, menu_row, 0);
+	fw89_list_digits(s, true);
+	fw89_softkeys(s, NULL, FW89_ICON_CHECK, ui_tr("ui.back"));
+}
+
+static void menu_activate(fw89_screen *s, unsigned row) {
+	(void)s;
+	open_app(&apps[row], NULL);
+}
+
+static const struct fw89_screen_def menu_def = {
+        .id = "menu", .build = menu_build, .activate = menu_activate};
+
+/* --- App switcher --------------------------------------------------------------------------- */
+
+static const char *app_where(struct fw89_app *a) {
+	fw89_screen *t = a->top;
+	if (!t)
+		return "";
+	if (t->def->where)
+		return t->def->where(t);
+	return t->title ? t->title : "";
+}
+
+static void sw_body(fw89_screen *s, lv_obj_t *body) {
+	struct fw89_app *run[APP_MAX];
+	unsigned n = running(run);
+	char buf[16];
+	if (!n) {
+		ui_empty_build(body, FW89_ICON_CARDS, ui_tr("ui.no_apps"), ui_tr("ui.no_apps_hint"));
+		return;
+	}
+	if (sw_focus >= n)
+		sw_focus = n - 1;
+	if (n > 1 && s->counter) {
+		snprintf(buf, sizeof(buf), "%u/%u", sw_focus + 1, n);
+		lv_label_set_text(s->counter, buf);
+		lv_obj_set_hidden(s->counter, false);
+	}
+	int32_t tw = thumb_w(), th = thumb_h();
+	lv_obj_t *c = ui_col(body, UI_SPACE_S);
+	lv_obj_set_size(c, UI_SCREEN_W, LV_PCT(100));
+	lv_obj_set_style_pad_top(c, UI_SPACE_XS, 0);
+	lv_obj_t *cards = ui_box(c);
+	lv_obj_set_size(cards, UI_SCREEN_W, th + 4);
+	for (unsigned i = 0; i < n; i++) {
+		bool f = i == sw_focus;
+		lv_obj_t *card = ui_box(cards);
+		lv_obj_set_size(card, tw, th);
+		lv_obj_set_pos(card, UI_SCREEN_W / 2 - tw / 2 + ((int32_t)i - (int32_t)sw_focus) * (tw + UI_SPACE_L), 2);
+		lv_obj_set_style_radius(card, UI_RADIUS_M, 0);
+		ui_set_bg(card, UI_C_BG, f ? LV_OPA_COVER : LV_OPA_50);
+		lv_obj_set_style_outline_width(card, f ? 2 : 1, 0);
+		lv_obj_set_style_outline_color(card, ui_color(f ? UI_C_ACCENT : UI_C_LINE), 0);
+		lv_obj_set_style_outline_opa(card, f ? LV_OPA_COVER : LV_OPA_50, 0);
+		if (run[i]->thumb) {
+			lv_obj_t *img = lv_image_create(card);
+			lv_image_set_src(img, &run[i]->thumb_dsc);
+			lv_obj_set_style_image_opa(img, f ? LV_OPA_COVER : LV_OPA_50, 0);
+		}
+	}
+	lv_obj_t *nm = ui_col(c, 0);
+	lv_obj_set_width(nm, UI_SCREEN_W);
+	lv_obj_set_style_pad_hor(nm, UI_PAD, 0);
+	lv_obj_t *swa = ui_row(nm, UI_SPACE_XS);
+	lv_obj_set_style_max_width(swa, LV_PCT(100), 0);
+	ui_icon(swa, run[sw_focus]->def->icon | FW89_ICON_FILL, UI_IS_INLINE, UI_C_ACCENT);
+	lv_obj_t *t = ui_label(swa, UI_T_BODY_STRONG, UI_C_TEXT, ui_tr(run[sw_focus]->def->name));
+	lv_label_set_long_mode(t, LV_LABEL_LONG_MODE_DOTS);
+	lv_obj_t *w = ui_label(nm, UI_T_CAPTION, UI_C_TEXT2, app_where(run[sw_focus]));
+	lv_obj_set_style_max_width(w, LV_PCT(100), 0);
+	lv_label_set_long_mode(w, LV_LABEL_LONG_MODE_DOTS);
+}
+
+static void sw_build(fw89_screen *s) {
+	struct fw89_app *run[APP_MAX];
+	unsigned n = running(run);
+	fw89_title(s, ui_tr("ui.running_apps"));
+	s->body = UI_BODY_CUSTOM;
+	if (n)
+		fw89_softkeys(s, ui_tr("ui.close"), FW89_ICON_CHECK, ui_tr("ui.back"));
+	else
+		fw89_softkeys(s, NULL, FW89_ICON_NONE, ui_tr("ui.back"));
+}
+
+static void sw_redraw(void) {
+	fw89_screen_rebuild(sw_s);
+}
+
+static void sw_open_now(void) {
+	struct fw89_app *run[APP_MAX];
+	unsigned n = running(run);
+	fw89_screen *f = ui_front();
+	if (f->ov == UI_OV_SHEET || f->ov == UI_OV_SYMBOLS) {
+		struct fw89_key end = {.type = FW89_KEY_PRESS, .role = FW89_ROLE_END};
+		ui_overlay_key(f, &end);
+	}
+	sw_focus = fg && n > 1 ? 1 : 0;
+	sw_open = true;
+	show_front();
+}
+
+static bool sw_key(const struct fw89_key *k) {
+	struct fw89_app *run[APP_MAX];
+	unsigned n = running(run);
+	bool press = k->type == FW89_KEY_PRESS;
+	if (!press && k->type != FW89_KEY_REPEAT)
+		return true;
+	if (press && (k->role == FW89_ROLE_SOFT_RIGHT || k->role == FW89_ROLE_END)) {
+		sw_open = false;
+		show_front();
+		return true;
+	}
+	if (!n)
+		return true;
+	switch (k->role) {
+		case FW89_ROLE_LEFT:
+		case FW89_ROLE_UP:
+			sw_focus = (sw_focus + n - 1) % n;
+			sw_redraw();
+			break;
+		case FW89_ROLE_RIGHT:
+		case FW89_ROLE_DOWN:
+		case FW89_ROLE_APP_SWITCHER:
+			sw_focus = (sw_focus + 1) % n;
+			sw_redraw();
+			break;
+		case FW89_ROLE_CENTER:
+			if (!press)
+				break;
+			sw_open = false;
+			if (fg != run[sw_focus]) {
+				leave_fg();
+				menu_open = false;
+				open_app(run[sw_focus], NULL);
+			}
+			show_front();
+			break;
+		case FW89_ROLE_SOFT_LEFT:
+			if (!press)
+				break;
+			close_app(run[sw_focus]);
+			sw_redraw();
+			break;
+		default:
+			break;
+	}
+	return true;
+}
+
+static const struct fw89_screen_def sw_def = {.id = "switcher", .build = sw_build};
+
+/* --- Keys ----------------------------------------------------------------------------------- */
+
+void ui_charger_changed(void) {
+	enum ui_sysmodal m = ui_sysmodal_get();
+	if (m == UI_SYS_BOOT || m == UI_SYS_SHUTDOWN || m == UI_SYS_CHARGING)
+		return;
+	if (ui_status.charging && (m == UI_SYS_LOW_BATTERY || m == UI_SYS_BATTERY_EMPTY))
+		ui_sysmodal_close();
+	ui_toast_show(ui_tr(ui_status.charging ? "ui.charging" : "ui.charger_unplugged"),
+	        ui_status.charging ? FW89_ICON_LIGHTNING : FW89_ICON_PLUG);
+}
+
+static bool sysmodal_key(const struct fw89_key *k) {
+	if (k->type != FW89_KEY_PRESS)
+		return true;
+	switch (ui_sysmodal_get()) {
+		case UI_SYS_POWEROFF:
+			if (k->role == FW89_ROLE_SOFT_LEFT)
+				ui_switch_off();
+			else if (k->role == FW89_ROLE_SOFT_RIGHT || k->role == FW89_ROLE_END)
+				ui_sysmodal_close();
+			break;
+		case UI_SYS_LOW_BATTERY:
+			if (k->role == FW89_ROLE_SOFT_LEFT || k->role == FW89_ROLE_CENTER ||
+			        k->role == FW89_ROLE_SOFT_RIGHT || k->role == FW89_ROLE_END)
+				ui_sysmodal_close();
+			break;
+		case UI_SYS_BOOT:
+			if (ui_test.hold)
+				ui_sysmodal_close();
+			break;
+		default:
+			break;
+	}
+	return true;
+}
+
+static void end_long(void) {
+	ui_lock_hint_close();
+	enum ui_sysmodal m = ui_sysmodal_get();
+	if (m == UI_SYS_CHARGING) {
+		/* Switching on: no power service yet, so it only shows the boot screen. */
+		ui_sysmodal_show(UI_SYS_BOOT, 0);
+		return;
+	}
+	if (m == UI_SYS_BATTERY_EMPTY || m == UI_SYS_BOOT || m == UI_SYS_SHUTDOWN)
+		return;
+	fw89_screen *f = ui_front();
+	if (ui_status.locked || (f == home_s && f->ov == UI_OV_NONE && m == UI_SYS_NONE)) {
+		sw_open = false;
+		show_front();
+		ui_sysmodal_show(UI_SYS_POWEROFF, 0);
+		return;
+	}
+	if (m != UI_SYS_NONE)
+		ui_sysmodal_close();
+	go_idle();
+}
+
+static void dispatch(const struct fw89_key *k) {
+	if (k->role == FW89_ROLE_VOLUME_UP || k->role == FW89_ROLE_VOLUME_DOWN) {
+		if (k->type == FW89_KEY_PRESS || k->type == FW89_KEY_REPEAT) {
+			if (k->role == FW89_ROLE_VOLUME_UP && volume < VOL_MAX)
+				volume++;
+			else if (k->role == FW89_ROLE_VOLUME_DOWN && volume > 0)
+				volume--;
+			ui_hud_show(volume, VOL_MAX);
+		}
+		return;
+	}
+	if (k->role == FW89_ROLE_END && k->type == FW89_KEY_LONG) {
+		end_long();
+		return;
+	}
+	if (ui_status.locked && ui_sysmodal_get() != UI_SYS_POWEROFF) {
+		if (k->code == FW89_KC_HASH && k->type == FW89_KEY_LONG) {
+			ui_status.locked = false;
+			ui_lock_hint_close();
+			ui_toast_show(ui_tr("ui.unlocked"), FW89_ICON_LOCK_SIMPLE_OPEN);
+			ui_status_changed();
+		} else if (k->type == FW89_KEY_PRESS && k->code != FW89_KC_HASH) {
+			ui_lock_hint(false);
+		}
+		return;
+	}
+	if (ui_sysmodal_get() != UI_SYS_NONE) {
+		sysmodal_key(k);
+		return;
+	}
+	if (k->role == FW89_ROLE_APP_SWITCHER && !sw_open) {
+		if (k->type == FW89_KEY_PRESS)
+			sw_open_now();
+		return;
+	}
+	if (sw_open) {
+		sw_key(k);
+		return;
+	}
+	ui_screen_key(ui_front(), k);
+	show_front();
+}
+
+/* END and # act on release when not held (a short press) and on the long press: both have a
+   long meaning (idle or power-off; lock or the other alphabet). */
+static struct held *deferred(const struct fw89_key *k) {
+	if (k->role == FW89_ROLE_END)
+		return &held_end;
+	if (k->code == FW89_KC_HASH)
+		return &held_hash;
+	return NULL;
+}
+
+void ui_appmgr_key(const struct fw89_key *raw) {
+	struct fw89_key k = *raw;
+	struct held *h = deferred(raw);
+	if (raw->type == FW89_KEY_PRESS)
+		ui_layer_close_transient();
+	if (h) {
+		switch (raw->type) {
+			case FW89_KEY_PRESS:
+				h->long_seen = false;
+				if (h == &held_hash && ui_status.locked && ui_sysmodal_get() != UI_SYS_POWEROFF)
+					ui_lock_hint(true);
+				return;
+			case FW89_KEY_LONG:
+				h->long_seen = true;
+				break;
+			case FW89_KEY_RELEASE:
+				if (h->long_seen)
+					return;
+				k.type = FW89_KEY_PRESS;
+				break;
+			default:
+				return;
+		}
+	}
+	dispatch(&k);
+}
+
+/* --- Ticks, alerts, setup ------------------------------------------------------------------- */
+
+void ui_appmgr_tick(void) {
+	int h, m, wd, md, mo, y;
+	ui_now(&h, &m, &wd, &md, &mo, &y);
+	if (h * 60 + m != last_min) {
+		if (last_min >= 0)
+			ui_status_changed();
+		last_min = h * 60 + m;
+	}
+	if (built && built->body == UI_BODY_EDITOR)
+		ui_editor_tick(built);
+	ui_layer_tick();
+}
+
+static fw89_screen *sys_screen(const struct fw89_screen_def *def, void (*custom)(fw89_screen *, lv_obj_t *)) {
+	fw89_screen *s = lv_malloc_zeroed(sizeof(*s));
+	LV_ASSERT_MALLOC(s);
+	s->def = def;
+	s->custom = custom;
+	s->sk_icon = FW89_ICON_NONE;
+	return s;
+}
+
+void ui_appmgr_init(void) {
+	napps = 0;
+	for (unsigned i = 0; fw89_app_table[i] && napps < APP_MAX; i++)
+		apps[napps++].def = fw89_app_table[i];
+	home_s = sys_screen(&home_def, home_body);
+	menu_s = sys_screen(&menu_def, NULL);
+	sw_s = sys_screen(&sw_def, sw_body);
+	show_front();
+}
+
+/* --- ui-bench ------------------------------------------------------------------------------- */
+
+static void bench_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
+	(void)s;
+	static char l[32];
+	snprintf(l, sizeof(l), "Row %u with a label", i + 1);
+	r->icon = FW89_ICON_FILE_AUDIO;
+	r->label = l;
+	r->sub = "4.2 MB";
+}
+
+static void bench_build(fw89_screen *s) {
+	fw89_title(s, "Bench");
+	fw89_list(s, 40, FW89_ROW_DOUBLE, bench_row, 0);
+	fw89_softkeys(s, "Options", FW89_ICON_CHECK, "Back");
+}
+
+static const struct fw89_screen_def bench_def = {.id = "bench", .build = bench_build};
+
+void ui_bench(void) {
+	fw89_screen *s = sys_screen(&bench_def, NULL);
+	if (built)
+		ui_screen_unbuild(built);
+	built = NULL;
+	ui_screen_build(s);
+	lv_refr_now(NULL);
+	enum { RUNS = 10 };
+	uint32_t t0 = ui_port_us();
+	for (int i = 0; i < RUNS; i++) {
+		lv_obj_invalidate(ui_root());
+		lv_refr_now(NULL);
+	}
+	uint32_t full = (ui_port_us() - t0) / RUNS;
+	struct fw89_key down = {.type = FW89_KEY_PRESS, .role = FW89_ROLE_DOWN};
+	for (int i = 0; i < 6; i++) {
+		ui_screen_key(s, &down);
+		lv_refr_now(NULL);
+	}
+	t0 = ui_port_us();
+	for (int i = 0; i < RUNS; i++) {
+		ui_screen_key(s, &down);
+		lv_refr_now(NULL);
+	}
+	uint32_t step = (ui_port_us() - t0) / RUNS;
+	ui_screen_free(s);
+	show_front();
+	lv_refr_now(NULL);
+	lv_mem_monitor_t mon;
+	lv_mem_monitor(&mon);
+	printf("ui-bench: full-screen list render+update avg %lu us (%lu.%lu frames/s), list step "
+	       "avg %lu us\n",
+	        (unsigned long)full, (unsigned long)(1000000 / full),
+	        (unsigned long)(10000000 / full % 10), (unsigned long)step);
+	printf("ui-bench: heap %lu bytes, used %lu, max used %lu, frag %u %%\n",
+	        (unsigned long)mon.total_size, (unsigned long)(mon.total_size - mon.free_size),
+	        (unsigned long)mon.max_used, mon.frag_pct);
+}
