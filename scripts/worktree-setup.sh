@@ -27,6 +27,9 @@ git config -f .gitmodules --get-regexp '^submodule\..*\.path$' | while read -r _
 	if [ -n "$reference" ]; then
 		log "$path: borrowing objects from $main/$path"
 		git submodule update --init --reference "$reference" -- "$path"
+	elif [ "$main" = "$here" ]; then
+		log "$path: main tree"
+		git submodule update --init -- "$path"
 	else
 		log "$path: no checkout in the main tree to borrow from, fetching"
 		git submodule update --init -- "$path"

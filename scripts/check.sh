@@ -5,8 +5,9 @@
 # Usage: scripts/check.sh [lint] [build] [host] [emu]   (no arguments: all tiers)
 # Exits non-zero if any tier fails.
 
+# shellcheck disable=SC2329 # the tier_* functions are called as "tier_$tier"
 set -u
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/.." || exit 1
 
 readonly SKIP=77
 readonly ALL_TIERS=(lint build host emu)
@@ -28,22 +29,22 @@ tier_lint() {
 	python3 scripts/lint.py || status=1
 	echo "self-tests:"
 	python3 scripts/lint.py --self-test || status=1
-	return $status
+	return "$status"
 }
 
 tier_build() {
 	echo "skipped (not implemented yet)"
-	return $SKIP
+	return "$SKIP"
 }
 
 tier_host() {
 	echo "skipped (not implemented yet)"
-	return $SKIP
+	return "$SKIP"
 }
 
 tier_emu() {
 	echo "skipped (not implemented yet)"
-	return $SKIP
+	return "$SKIP"
 }
 
 tiers=("$@")
