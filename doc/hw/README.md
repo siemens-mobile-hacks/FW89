@@ -52,4 +52,4 @@ Step-by-step, where order matters.
 | `display.md` | T3.2 |
 | `keypad.md` | T3.3 |
 | `mmci.md` | T3.4 |
-| `pmic.md`, `battery.md` | T3.5 |
+| `pmic.md`, `battery.md`, `rtc.md` | T3.5 |
