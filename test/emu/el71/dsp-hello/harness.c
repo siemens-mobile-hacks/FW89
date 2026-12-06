@@ -134,11 +134,11 @@ static size_t boot_append(size_t at, uint16_t kind, uint16_t address, const uint
 	return at + count;
 }
 
-/* XRAM probes sent as DLOAD records before the BRANCH: 4 words every 0x400 words. */
+/* XRAM probes sent as DLOAD records before the BRANCH: 4 words every 0x100 words. */
 #define PROBE_WORDS 4
-#define PROBE_COUNT 30
+#define PROBE_COUNT 120
 static uint16_t probe_address(size_t index) {
-	return (uint16_t) (0x0200 + index * 0x400);
+	return (uint16_t) (0x0080 + index * 0x100);
 }
 
 static void probe_words(size_t index, uint16_t *words) {
@@ -321,6 +321,32 @@ static uint32_t expected_sum(const uint16_t *values, size_t count) {
 	return sum;
 }
 
+/* Reads the XRAM probes back and lists them; returns how many still hold their pattern. */
+static unsigned int probes_kept(const char *when) {
+	unsigned int kept = 0, changed = 0, skipped = 0;
+
+	for (size_t i = 0; i < PROBE_COUNT; i++) {
+		uint16_t address = probe_address(i);
+		uint16_t want[PROBE_WORDS], got[PROBE_WORDS];
+
+		if (!probe_allowed(address)) {
+			skipped++;
+			continue;
+		}
+		probe_words(i, want);
+		if (!read_data(address, got, PROBE_WORDS)) {
+			printf("# READ_DSP of the probe at D:%04X failed\n", address);
+			return 0;
+		}
+		bool same = memcmp(want, got, sizeof(want)) == 0;
+		same ? kept++ : changed++;
+		printf("# DLOAD probe %s D:%04X %s: %04X %04X %04X %04X\n", when, address,
+			same ? "kept" : "CHANGED", got[0], got[1], got[2], got[3]);
+	}
+	printf("# DLOAD probes %s: %u kept, %u changed, %u not sent\n", when, kept, changed, skipped);
+	return kept;
+}
+
 static void test_boot_records(void) {
 	const struct fw89_dsp_record *route = NULL;
 	const struct fw89_dsp_record *code = NULL;
@@ -342,27 +368,8 @@ static void test_boot_records(void) {
 	test_check("code PLOADed into free P-RAM before the BRANCH is cleared by the stock start code",
 		cleared);
 
-	unsigned int kept = 0, changed = 0, skipped = 0;
-	for (size_t i = 0; i < PROBE_COUNT; i++) {
-		uint16_t address = probe_address(i);
-		uint16_t want[PROBE_WORDS], got[PROBE_WORDS];
-
-		if (!probe_allowed(address)) {
-			skipped++;
-			continue;
-		}
-		probe_words(i, want);
-		if (!read_data(address, got, PROBE_WORDS)) {
-			test_check("READ_DSP of an XRAM probe", false);
-			return;
-		}
-		bool same = memcmp(want, got, sizeof(want)) == 0;
-		same ? kept++ : changed++;
-		printf("# DLOAD probe D:%04X %s: %04X %04X %04X %04X\n", address,
-			same ? "kept" : "CHANGED", got[0], got[1], got[2], got[3]);
-	}
-	printf("# DLOAD probes: %u kept, %u changed, %u not sent\n", kept, changed, skipped);
-	test_check("DLOAD records before the BRANCH reach XRAM (at least one probe kept)", kept > 0);
+	test_check("DLOAD records before the BRANCH reach XRAM (at least one probe kept)",
+		probes_kept("after boot") > 0);
 }
 
 static void test_write_prog(void) {
@@ -497,6 +504,7 @@ static void test_pcm_coexistence(void) {
 	printf("# P:1B40-1FBF pattern words changed by stock activity: %u\n", changed);
 	test_eq_u32("free P-RAM pattern untouched by the stock code during boot commands, volume "
 		"and PCM playback", 0, changed);
+	test_check("XRAM probes read back after playback", probes_kept("after playback") > 0);
 }
 
 int main(void) {
