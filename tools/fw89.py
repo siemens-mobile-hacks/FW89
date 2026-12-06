@@ -1,0 +1,477 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+"""FW89's build front end (doc/development.md, "Building FW89").
+
+  tools/fw89.py build --board el71|s75 [--debug] [--config fw89|nsh] [--fresh] [-v]
+  tools/fw89.py flash --board B [--debug] [--config C] [--base FULLFLASH]
+  tools/fw89.py run   --board B [--debug] [--config C] [--name NAME] [--seconds S] [-- QEMU args]
+  tools/fw89.py clean [--board B] [--debug]
+
+build (config fw89, the default), following doc/spikes/S0.1-nuttx.md:
+  1. boardgen into OUT/gen;
+  2. a NuttX build tree OUT/nuttx-<cfg>/: git archive copies of third_party/nuttx, nuttx-apps
+     and littlefs (where NuttX would download it), FW89's hal/, os/nuttx/, boardgen's gen/ and
+     the bsp's lib/gen in fw89/; configured from os/nuttx/boards/pmb887x/configs/<cfg>;
+  3. NuttX with Make: libboard.a and the head object, then "make export", unpacked into
+     OUT/nuttx-<cfg>/export/;
+  4. CMake (the top-level CMakeLists.txt) builds lib/, services/, ui/, apps/ against the export
+     and links OUT/fw89-<board>.elf;
+  5. the image size is checked against the fw region, and fw89img mkimage writes
+     OUT/fw89-<board>.img.
+OUT is build/<board> (release) or build/<board>-debug (--debug, NuttX config fw89-debug).
+--config nsh builds NuttX's own image with NSH for bring-up: OUT/nuttx-nsh.elf and .img.
+"""
+
+import argparse
+import filecmp
+import hashlib
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tarfile
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+BOARDS = ('el71', 's75')
+CONFIGS = ('fw89', 'nsh')
+CROSS = 'arm-none-eabi-'
+FW89IMG = ROOT / 'tools/fw89img/fw89img'
+NUTTX_CONFIGS = ROOT / 'os/nuttx/boards/pmb887x/configs'
+VERBOSE = False
+
+
+class BuildError(Exception):
+    pass
+
+
+def log(msg):
+    print(f'fw89: {msg}', flush=True)
+
+
+def run(cmd, cwd=ROOT, logfile=None, env=None):
+    cmd = [str(c) for c in cmd]
+    if VERBOSE:
+        print('+', ' '.join(cmd), flush=True)
+    if logfile is None or VERBOSE:
+        r = subprocess.run(cmd, cwd=cwd, env=env)
+    else:
+        with open(logfile, 'a') as f:
+            f.write('+ ' + ' '.join(cmd) + '\n')
+            f.flush()
+            r = subprocess.run(cmd, cwd=cwd, env=env, stdout=f, stderr=subprocess.STDOUT)
+        if r.returncode != 0:
+            lines = Path(logfile).read_text(errors='replace').splitlines()
+            print('\n'.join(lines[-40:]), file=sys.stderr)
+            print(f'fw89: full log in {logfile}', file=sys.stderr)
+    if r.returncode != 0:
+        raise BuildError(f'{cmd[0]} failed (exit {r.returncode})')
+
+
+def git(repo, *args):
+    return subprocess.run(['git', '-C', str(repo), *args], check=True, capture_output=True,
+                          text=True).stdout.strip()
+
+
+def out_dir(board, debug):
+    return ROOT / 'build' / (f'{board}-debug' if debug else board)
+
+
+def image_path(board, debug, config):
+    out = out_dir(board, debug)
+    return out / (f'fw89-{board}.img' if config == 'fw89' else f'nuttx-{config}.img')
+
+
+def nuttx_config(config, debug):
+    if config == 'nsh':
+        if debug:
+            raise BuildError('--debug applies to the fw89 configuration only')
+        return 'nsh'
+    return 'fw89-debug' if debug else 'fw89'
+
+
+def sync_tree(src, dst, manifest):
+    """Mirrors the files of src into dst. A file is copied only when its content differs, so make
+    rebuilds only what changed; copies get the current time. Files that an earlier sync copied
+    (listed in manifest) and that are gone from src are deleted; anything else in dst, such as
+    objects NuttX's Make writes next to the sources, is left alone."""
+    src, dst = Path(src), Path(dst)
+    old = set(manifest.read_text().splitlines()) if manifest.exists() else set()
+    new = set()
+    for path in sorted(src.rglob('*')):
+        if path.is_dir():
+            continue
+        rel = path.relative_to(src).as_posix()
+        new.add(rel)
+        target = dst / rel
+        if target.is_file() and filecmp.cmp(path, target, shallow=False):
+            continue
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if target.exists():
+            target.unlink()
+        shutil.copyfile(path, target)
+        shutil.copymode(path, target)
+    for rel in old - new:
+        (dst / rel).unlink(missing_ok=True)
+    manifest.parent.mkdir(parents=True, exist_ok=True)
+    manifest.write_text('\n'.join(sorted(new)) + '\n')
+
+
+def archive(repo, dest):
+    """Unpacks the checked-out commit of a submodule into dest (NuttX writes into its tree)."""
+    dest.mkdir(parents=True, exist_ok=True)
+    proc = subprocess.Popen(['git', '-C', str(repo), 'archive', '--format=tar', 'HEAD'],
+                            stdout=subprocess.PIPE)
+    with tarfile.open(fileobj=proc.stdout, mode='r|') as tar:
+        tar.extractall(dest, filter='tar')
+    if proc.wait() != 0:
+        raise BuildError(f'git archive of {repo} failed')
+
+
+def config_inputs(cfg):
+    """Files whose change needs a freshly configured NuttX tree."""
+    files = [NUTTX_CONFIGS / cfg / 'defconfig', *sorted(NUTTX_CONFIGS.glob('common/*.defconfig'))]
+    files += sorted((ROOT / 'os/nuttx').rglob('Kconfig'))
+    return files
+
+
+def tree_stamp(cfg, fragment):
+    h = hashlib.sha256()
+    for f in config_inputs(cfg) + [fragment]:
+        h.update(f.relative_to(ROOT).as_posix().encode() + b'\0' + f.read_bytes() + b'\0')
+    return {name: git(ROOT / 'third_party' / name, 'rev-parse', 'HEAD')
+            for name in ('nuttx', 'nuttx-apps', 'littlefs')} | {'config': h.hexdigest()}
+
+
+def prepare_tree(tree, cfg, gen, fresh, logfile):
+    """Makes or refreshes the NuttX build tree; returns True if it was configured afresh."""
+    stamp_file = tree / 'tree.json'
+    stamp = tree_stamp(cfg, gen / 'defconfig.fragment')
+    if fresh or not (tree / 'nuttx/.config').exists() or not stamp_file.exists() or \
+            json.loads(stamp_file.read_text()) != stamp:
+        log(f'NuttX tree {tree.relative_to(ROOT)} (fresh)')
+        if tree.exists():
+            shutil.rmtree(tree)
+        archive(ROOT / 'third_party/nuttx', tree / 'nuttx')
+        archive(ROOT / 'third_party/nuttx-apps', tree / 'apps')
+        # NuttX downloads littlefs unless fs/littlefs/littlefs/.git exists (fs/littlefs/Make.defs).
+        # It has to be a copy: lfs_util.h includes ../lfs_nuttx_defines.h.
+        lfs = tree / 'nuttx/fs/littlefs/littlefs'
+        archive(ROOT / 'third_party/littlefs', lfs)
+        (lfs / '.git').write_text('')
+        # tools/version.sh reads "git describe"; the archive has no .git.
+        version = git(ROOT / 'third_party/nuttx', 'describe', '--tags', '--match', 'nuttx-*')
+        version = version.removeprefix('nuttx-')
+        major, minor, patch = (version.split('-')[0].split('.') + ['0', '0'])[:3]
+        rev = git(ROOT / 'third_party/nuttx', 'rev-parse', 'HEAD')
+        (tree / 'nuttx/.version').write_text(
+            f'#!/bin/bash\n\nCONFIG_VERSION_STRING="{version}"\nCONFIG_VERSION_MAJOR={major}\n'
+            f'CONFIG_VERSION_MINOR={minor}\nCONFIG_VERSION_PATCH={patch}\n'
+            f'CONFIG_VERSION_BUILD="{rev}"\n')
+        configure = True
+    else:
+        configure = False
+
+    fw89 = tree / 'fw89'
+    sync_tree(ROOT / 'hal', fw89 / 'hal', tree / 'sync/hal')
+    sync_tree(ROOT / 'os/nuttx', fw89 / 'os/nuttx', tree / 'sync/os')
+    sync_tree(gen, fw89 / 'gen', tree / 'sync/gen')
+    sync_tree(ROOT / 'third_party/bsp/lib/gen', fw89 / 'bsp/lib/gen', tree / 'sync/bsp')
+    frag = fw89 / 'os/nuttx/boards/pmb887x/configs/common/boardgen.defconfig'
+    if not frag.exists() or not filecmp.cmp(gen / 'defconfig.fragment', frag, shallow=False):
+        shutil.copyfile(gen / 'defconfig.fragment', frag)
+
+    if configure:
+        run(['./tools/configure.sh', '-l', '-a', '../apps',
+             f'../fw89/os/nuttx/boards/pmb887x/configs/{cfg}'], cwd=tree / 'nuttx',
+            logfile=logfile, env=nuttx_env())
+        stamp_file.write_text(json.dumps(stamp, indent=1) + '\n')
+    return configure
+
+
+def nuttx_env():
+    env = dict(os.environ)
+    # kconfiglib (olddefconfig and friends) comes from the venv.
+    env['PATH'] = f'{ROOT / ".venv/bin"}{os.pathsep}{env["PATH"]}'
+    return env
+
+
+def boardgen(board, out):
+    run([sys.executable, ROOT / 'tools/boardgen/boardgen.py', '--board', board, '--out',
+         out / 'gen'], logfile=out / 'boardgen.log')
+    return out / 'gen'
+
+
+def build_nsh(board, fresh, jobs):
+    out = out_dir(board, False)
+    out.mkdir(parents=True, exist_ok=True)
+    logfile = out / 'nuttx-nsh.log'
+    logfile.write_text('')
+    gen = boardgen(board, out)
+    tree = out / 'nuttx-nsh'
+    prepare_tree(tree, 'nsh', gen, fresh, logfile)
+    log(f'NuttX make ({board} nsh)')
+    run(['make', f'-j{jobs}'], cwd=tree / 'nuttx', logfile=logfile, env=nuttx_env())
+    elf = out / 'nuttx-nsh.elf'
+    shutil.copyfile(tree / 'nuttx/nuttx', elf)
+    return finish_image(board, out, gen, elf, out / 'nuttx-nsh.img', debug=False)
+
+
+def unpack_export(tree, logfile):
+    """Unpacks NuttX's export package into tree/export, keeping files whose content is unchanged
+    (so CMake recompiles only what a header change touches)."""
+    packages = sorted((tree / 'nuttx').glob('nuttx-export-*.tar.gz'))
+    if len(packages) != 1:
+        raise BuildError(f'expected one export package in {tree / "nuttx"}, found {len(packages)}')
+    staging = tree / 'export-new'
+    if staging.exists():
+        shutil.rmtree(staging)
+    with tarfile.open(packages[0]) as tar:
+        tar.extractall(staging, filter='tar')
+    top = next(staging.iterdir())
+    sync_tree(top, tree / 'export', tree / 'sync/export')
+    shutil.rmtree(staging)
+    packages[0].unlink()
+    export = tree / 'export'
+    if not (export / 'libs/libboard.a').exists():
+        raise BuildError('the export has no libboard.a (doc/spikes/S0.1-nuttx.md, caveat 2)')
+    return export
+
+
+def preprocess_ldscript(export, dest):
+    """The export carries the board's linker script unprocessed (it includes nuttx/config.h)."""
+    src = export / 'scripts/ld.script'
+    tmp = dest.with_suffix('.new')
+    run([f'{CROSS}gcc', '-E', '-P', '-x', 'c', '-nostdinc', f'-I{export / "include"}', src, '-o',
+         tmp])
+    if dest.exists() and filecmp.cmp(tmp, dest, shallow=False):
+        tmp.unlink()
+    else:
+        tmp.replace(dest)
+    return dest
+
+
+def build_fw89(board, debug, fresh, jobs):
+    out = out_dir(board, debug)
+    out.mkdir(parents=True, exist_ok=True)
+    cfg = nuttx_config('fw89', debug)
+    logfile = out / f'nuttx-{cfg}.log'
+    logfile.write_text('')
+    gen = boardgen(board, out)
+    tree = out / f'nuttx-{cfg}'
+    prepare_tree(tree, cfg, gen, fresh, logfile)
+
+    # The export leaves out the chip's head object and, unless the final link step ran,
+    # libboard.a (doc/spikes/S0.1-nuttx.md, "make export rather than an external apps
+    # directory", caveats 1 and 2), so both are built first.
+    log(f'NuttX make export ({board} {cfg})')
+    nuttx = tree / 'nuttx'
+    run(['make', f'-j{jobs}', 'context'], cwd=nuttx, logfile=logfile, env=nuttx_env())
+    run(['make', f'-j{jobs}', '-C', 'arch/arm/src', f'TOPDIR={nuttx}', 'head.o',
+         'board/libboard.a'], cwd=nuttx, logfile=logfile, env=nuttx_env())
+    run(['make', f'-j{jobs}', 'export'], cwd=nuttx, logfile=logfile, env=nuttx_env())
+    export = unpack_export(tree, logfile)
+    head = tree / 'head.o'
+    if not head.exists() or not filecmp.cmp(nuttx / 'arch/arm/src/head.o', head, shallow=False):
+        shutil.copyfile(nuttx / 'arch/arm/src/head.o', head)
+    ldscript = preprocess_ldscript(export, tree / 'ld.script')
+
+    log(f'CMake userland ({board} {"debug" if debug else "release"})')
+    cmake_dir = out / 'cmake'
+    if fresh and cmake_dir.exists():
+        shutil.rmtree(cmake_dir)
+    run(['cmake', '-S', ROOT, '-B', cmake_dir, '-G', 'Ninja', '--log-level=WARNING',
+         f'-DCMAKE_TOOLCHAIN_FILE={ROOT / "cmake/arm-none-eabi.cmake"}',
+         f'-DCMAKE_BUILD_TYPE={"Debug" if debug else "Release"}',
+         f'-DFW89_BOARD={board}', f'-DFW89_OUT={out}', f'-DNUTTX_EXPORT={export}',
+         f'-DNUTTX_HEAD_OBJ={head}', f'-DFW89_LDSCRIPT={ldscript}',
+         f'-DFW89_PYTHON={sys.executable}'])
+    run(['cmake', '--build', cmake_dir, '--parallel', str(jobs)])
+
+    return finish_image(board, out, gen, out / f'fw89-{board}.elf', out / f'fw89-{board}.img',
+                        debug)
+
+
+def sections(elf):
+    """(name, size, address) of every allocated section."""
+    text = subprocess.run([f'{CROSS}size', '-A', '-d', str(elf)], check=True,
+                          capture_output=True, text=True).stdout
+    result = []
+    for line in text.splitlines()[2:]:
+        parts = line.split()
+        if len(parts) == 3 and parts[1].isdigit() and int(parts[2]) != 0:
+            result.append((parts[0], int(parts[1]), int(parts[2])))
+    return result
+
+
+def finish_image(board, out, gen, elf, img, debug):
+    """Checks the size against the fw region, prints the size summary and runs mkimage."""
+    flashmap = gen / 'flashmap.json'
+    fw = next(r for r in json.loads(flashmap.read_text())['flash']['region'] if r['kind'] == 'fw')
+    cmd = [FW89IMG, 'mkimage', '--flashmap', flashmap, '--elf', elf, '--out', img]
+    if debug:
+        cmd.append('--debug')
+    img.unlink(missing_ok=True)
+    run(cmd)
+    size = img.stat().st_size
+    if size > fw['size']:
+        img.unlink()
+        raise BuildError(f'{img.name}: {size} bytes, larger than the fw region '
+                         f'({fw["size"]} bytes at {fw["start"]:#010x})')
+
+    used = {'SRAM': 0, 'SDRAM': 0}
+    for name, sz, addr in sections(elf):
+        if 0x80000 <= addr < 0x100000 or addr >= 0xFFFF0000:
+            used['SRAM'] += sz
+        elif 0xA8000000 <= addr < 0xB0000000:
+            used['SDRAM'] += sz
+    subprocess.run([f'{CROSS}size', str(elf)], check=True)
+    log(f'{img.relative_to(ROOT)}: {size} bytes, {size * 100 / fw["size"]:.1f}% of the fw region; '
+        f'static SDRAM {used["SDRAM"]} bytes, SRAM {used["SRAM"]} bytes')
+    return img
+
+
+def cmd_build(a):
+    for board in a.board:
+        t0 = time.monotonic()
+        if a.config == 'nsh':
+            nuttx_config('nsh', a.debug)
+            build_nsh(board, a.fresh, a.jobs)
+        else:
+            build_fw89(board, a.debug, a.fresh, a.jobs)
+        log(f'{board} done in {time.monotonic() - t0:.0f} s')
+
+
+def base_for(board, given):
+    base = given or os.environ.get(f'FW89_FULLFLASH_{board.upper()}')
+    if not base:
+        raise BuildError(f'set FW89_FULLFLASH_{board.upper()} or pass --base')
+    return Path(base).resolve()
+
+
+def make_flash(board, debug, config, base):
+    out = out_dir(board, debug)
+    img = image_path(board, debug, config)
+    if not img.exists():
+        raise BuildError(f'{img.relative_to(ROOT)} does not exist; run fw89.py build first')
+    flash = out / ('flash.bin' if config == 'fw89' else f'flash-{config}.bin')
+    run([FW89IMG, 'build-flash', '--flashmap', out / 'gen/flashmap.json', '--base', base,
+         '--image', img, '--out', flash])
+    log(f'{flash.relative_to(ROOT)}')
+    return flash
+
+
+def cmd_flash(a):
+    for board in a.board:
+        make_flash(board, a.debug, a.config, base_for(board, a.base))
+
+
+def cmd_run(a):
+    board = a.board
+    base = base_for(board, a.base)
+    if not a.no_build:
+        if a.config == 'nsh':
+            build_nsh(board, False, a.jobs)
+        else:
+            build_fw89(board, a.debug, False, a.jobs)
+    flash = make_flash(board, a.debug, a.config, base)
+    name = a.name or f'{ROOT.name}-run-{board}'
+    emu = [sys.executable, str(ROOT / 'tools/emu/emu.py')]
+    extra = a.qemu[1:] if a.qemu[:1] == ['--'] else a.qemu
+    run(emu + ['start', name, '--device', f'siemens-{board}', '--flash', flash, '--serial'] +
+        (['--', *extra] if extra else []))
+    serial = ROOT / 'build/run' / name / 'serial.log'
+    log(f'instance {name}; serial console follows (Ctrl-C ends'
+        f'{"" if a.seconds is None else f", or after {a.seconds:g} s"})')
+    pos, t0 = 0, time.monotonic()
+    try:
+        while a.seconds is None or time.monotonic() - t0 < a.seconds:
+            if serial.exists():
+                with open(serial, 'rb') as f:
+                    f.seek(pos)
+                    data = f.read()
+                pos += len(data)
+                sys.stdout.write(data.decode(errors='replace').replace('\r\n', '\n'))
+                sys.stdout.flush()
+            time.sleep(0.2)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        if a.keep:
+            log(f'left running; stop with: tools/emu/emu.py stop {name}')
+        else:
+            subprocess.run(emu + ['stop', name], cwd=ROOT)
+
+
+def cmd_clean(a):
+    for board in a.board:
+        for debug in (False, True) if a.debug is None else (a.debug,):
+            out = out_dir(board, debug)
+            if out.exists():
+                log(f'removing {out.relative_to(ROOT)}')
+                shutil.rmtree(out)
+
+
+def main():
+    global VERBOSE
+    p = argparse.ArgumentParser(description=__doc__.splitlines()[0],
+                                formatter_class=argparse.RawDescriptionHelpFormatter,
+                                epilog='\n'.join(__doc__.splitlines()[2:]))
+    sub = p.add_subparsers(dest='cmd', required=True)
+
+    def common(sp, multi_board=True, config=True):
+        if multi_board:
+            sp.add_argument('--board', choices=BOARDS, action='append',
+                            help='el71 or s75 (repeatable; default: both)')
+        else:
+            sp.add_argument('--board', choices=BOARDS, required=True)
+        sp.add_argument('--debug', action='store_true', help='debug build (build/<board>-debug)')
+        if config:
+            sp.add_argument('--config', choices=CONFIGS, default='fw89',
+                            help='fw89 (default) or nsh (NuttX with NSH, for bring-up)')
+        sp.add_argument('-j', '--jobs', type=int, default=os.cpu_count() or 4)
+        sp.add_argument('-v', '--verbose', action='store_true', help='show every command\'s output')
+
+    sp = sub.add_parser('build', help='build the image')
+    common(sp)
+    sp.add_argument('--fresh', action='store_true',
+                    help='make the NuttX tree and the CMake directory afresh')
+    sp.set_defaults(func=cmd_build)
+
+    sp = sub.add_parser('flash', help='make an emulator flash from FW89_FULLFLASH_<BOARD>')
+    common(sp)
+    sp.add_argument('--base', help='fullflash (default: $FW89_FULLFLASH_<BOARD>)')
+    sp.set_defaults(func=cmd_flash)
+
+    sp = sub.add_parser('run', help='build, flash and boot in the emulator, printing the console')
+    common(sp, multi_board=False)
+    sp.add_argument('--base', help='fullflash (default: $FW89_FULLFLASH_<BOARD>)')
+    sp.add_argument('--name', help='emulator instance (default: <tree>-run-<board>)')
+    sp.add_argument('--seconds', type=float, help='stop after S seconds (default: at Ctrl-C)')
+    sp.add_argument('--keep', action='store_true', help='leave the instance running')
+    sp.add_argument('--no-build', action='store_true', help='use the existing image')
+    sp.add_argument('qemu', nargs=argparse.REMAINDER, help='-- and arguments for QEMU')
+    sp.set_defaults(func=cmd_run)
+
+    sp = sub.add_parser('clean', help='remove build/<board> and build/<board>-debug')
+    sp.add_argument('--board', choices=BOARDS, action='append')
+    sp.add_argument('--debug', action='store_true', default=None,
+                    help='only the debug directory')
+    sp.add_argument('--release', dest='debug', action='store_false',
+                    help='only the release directory')
+    sp.set_defaults(func=cmd_clean)
+
+    a = p.parse_args()
+    VERBOSE = getattr(a, 'verbose', False)
+    if a.cmd != 'run' and not a.board:
+        a.board = list(BOARDS)
+    try:
+        a.func(a)
+    except BuildError as e:
+        sys.exit(f'fw89: error: {e}')
+
+
+if __name__ == '__main__':
+    main()

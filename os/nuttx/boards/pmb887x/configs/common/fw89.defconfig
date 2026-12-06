@@ -1,0 +1,17 @@
+#
+# SPDX-License-Identifier: MIT
+#
+# FW89 itself, release and debug: no NSH; the init task is fw89_main from the CMake userland
+# (services/init), linked against "make export" by tools/fw89.py.
+#
+# lib/bus sends 64-byte messages (BUS_MSG_SIZE) over POSIX message queues. Each endpoint uses
+# three descriptors plus one per destination; NuttX takes messages beyond the preallocated pool
+# from the heap, so PREALLOC_MQ_MSGS only has to cover the usual total queue depth.
+#
+CONFIG_BOARD_LATE_INITIALIZE=y
+CONFIG_DEBUG_OPT_UNUSED_SECTIONS=y
+CONFIG_DISABLE_MQUEUE=n
+CONFIG_FS_PROCFS=y
+CONFIG_INIT_ENTRYPOINT="fw89_main"
+CONFIG_MQ_MAXMSGSIZE=64
+CONFIG_PREALLOC_MQ_MSGS=64

@@ -1,6 +1,141 @@
 # SPDX-License-Identifier: MIT
 #
-# Placeholder. The build pipeline (task T2.2, doc/tasks/T2.2-build-pipeline.md) owns this file;
-# until then it configures nothing.
+# FW89's firmware userland, built against NuttX's "make export" and linked into the image
+# (doc/architecture.md section 4 "Building an image", doc/development.md "Building FW89").
+# tools/fw89.py configures it; it is not meant to be run by hand:
+#
+#   cmake -S . -B build/<board>/cmake -G Ninja -DCMAKE_TOOLCHAIN_FILE=cmake/arm-none-eabi.cmake
+#     -DFW89_BOARD=<board> -DFW89_OUT=build/<board> -DNUTTX_EXPORT=<unpacked export>
+#     -DNUTTX_HEAD_OBJ=<chip head object> -DFW89_LDSCRIPT=<preprocessed ld.script>
+#
+# Layers (doc/architecture.md#layers): every lib/<name>/, services/<name>/, ui/ and
+# apps/<name>/ directory with a CMakeLists.txt is added with its layer's rules. Each target gets
+# only the include paths of what it links, and tools/check_includes.py runs in front of the
+# compiler, so a header the layer may not include fails the build.
 cmake_minimum_required(VERSION 3.20)
-project(fw89 LANGUAGES NONE)
+project(fw89 C ASM)
+
+foreach(var FW89_BOARD FW89_OUT NUTTX_EXPORT NUTTX_HEAD_OBJ FW89_LDSCRIPT)
+	if(NOT ${var})
+		message(FATAL_ERROR "${var} is not set; build with tools/fw89.py build")
+	endif()
+endforeach()
+set(FW89_ROOT "${CMAKE_CURRENT_SOURCE_DIR}")
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+set(FW89_PYTHON "${Python3_EXECUTABLE}" CACHE FILEPATH "Python for tools/check_includes.py")
+
+set(CMAKE_C_STANDARD 17)
+set(CMAKE_C_STANDARD_REQUIRED ON)
+set(CMAKE_C_EXTENSIONS OFF)
+
+# Headers: the export's (NuttX's libc and POSIX) and GCC's own (stddef.h, stdarg.h, float.h,
+# stdatomic.h), nothing from newlib.
+execute_process(COMMAND ${CMAKE_C_COMPILER} -print-file-name=include
+	OUTPUT_VARIABLE gcc_include OUTPUT_STRIP_TRAILING_WHITESPACE COMMAND_ERROR_IS_FATAL ANY)
+include_directories(SYSTEM "${NUTTX_EXPORT}/include")
+# GCC's directory goes in as an option: CMake drops it from include_directories() as one of the
+# compiler's implicit directories, which -nostdinc removes. It follows the export's.
+add_compile_options(-nostdinc "SHELL:-isystem ${gcc_include}")
+add_compile_definitions(__NuttX__)
+
+set(CMAKE_C_FLAGS_RELEASE "-Os -g -DNDEBUG")
+set(CMAKE_C_FLAGS_DEBUG "-Og -g -DFW89_DEBUG=1")
+
+# Targets compiled as ARM instead of Thumb: everything defined under third_party/codecs/ (T5.1),
+# plus the targets named here.
+set(FW89_ARM_CODE)
+
+# The SDK headers, the only FW89 headers apps see (T4.4 fills sdk/include/fw89/).
+add_library(fw89_sdk INTERFACE)
+target_include_directories(fw89_sdk INTERFACE "${FW89_ROOT}/sdk/include")
+
+function(fw89_targets_in dir out)
+	get_directory_property(targets DIRECTORY "${dir}" BUILDSYSTEM_TARGETS)
+	get_directory_property(subdirs DIRECTORY "${dir}" SUBDIRECTORIES)
+	foreach(sub IN LISTS subdirs)
+		fw89_targets_in("${sub}" more)
+		list(APPEND targets ${more})
+	endforeach()
+	set(${out} ${targets} PARENT_SCOPE)
+endfunction()
+
+# Adds a directory; its own targets get the layer's warnings and include check. Targets whose
+# sources are third-party code (under third_party/) are left as they are.
+function(fw89_add_layer dir layer)
+	add_subdirectory("${dir}")
+	fw89_targets_in("${CMAKE_CURRENT_SOURCE_DIR}/${dir}" targets)
+	foreach(t IN LISTS targets)
+		get_target_property(type ${t} TYPE)
+		if(type STREQUAL "INTERFACE_LIBRARY")
+			continue()
+		endif()
+		get_target_property(srcs ${t} SOURCES)
+		get_target_property(srcdir ${t} SOURCE_DIR)
+		list(GET srcs 0 first)
+		cmake_path(ABSOLUTE_PATH first BASE_DIRECTORY "${srcdir}" NORMALIZE)
+		cmake_path(IS_PREFIX FW89_ROOT_THIRD_PARTY "${first}" third_party)
+		if(third_party)
+			continue()
+		endif()
+		set_target_properties(${t} PROPERTIES C_COMPILER_LAUNCHER
+			"${FW89_PYTHON};${FW89_ROOT}/tools/check_includes.py;--layer;${layer};--root;${FW89_ROOT};--nuttx-include;${NUTTX_EXPORT}/include;--")
+		target_compile_options(${t} PRIVATE -Wall -Wextra -Werror)
+	endforeach()
+endfunction()
+set(FW89_ROOT_THIRD_PARTY "${FW89_ROOT}/third_party")
+
+function(fw89_add_layer_dirs pattern layer)
+	file(GLOB lists RELATIVE "${FW89_ROOT}" "${FW89_ROOT}/${pattern}/CMakeLists.txt")
+	list(SORT lists)
+	foreach(l IN LISTS lists)
+		cmake_path(GET l PARENT_PATH dir)
+		fw89_add_layer("${dir}" ${layer})
+	endforeach()
+endfunction()
+
+# T5.1's decoders: third_party/codecs/ defines the decoder libraries (as ARM code, above);
+# services/audiod/ (found by the services glob) builds the registry on top of them.
+if(EXISTS "${FW89_ROOT}/third_party/codecs/CMakeLists.txt")
+	add_subdirectory(third_party/codecs)
+	fw89_targets_in("${FW89_ROOT}/third_party/codecs" codec_targets)
+	list(APPEND FW89_ARM_CODE ${codec_targets})
+endif()
+
+fw89_add_layer_dirs("lib/*" lib)
+fw89_add_layer_dirs("services/*" services)
+fw89_add_layer_dirs("ui" ui)
+fw89_add_layer_dirs("apps/*" apps)
+
+# Prints a uint32_t with %u; uint32_t is unsigned long on arm-none-eabi. Remove once fixed.
+set_source_files_properties(services/mediad/src/queue.c DIRECTORY services/mediad
+	PROPERTIES COMPILE_OPTIONS -Wno-error=format)
+
+foreach(t IN LISTS FW89_ARM_CODE)
+	get_target_property(type ${t} TYPE)
+	if(NOT type STREQUAL "INTERFACE_LIBRARY")
+		target_compile_options(${t} PRIVATE -marm)
+	endif()
+endforeach()
+
+# The image: the chip's head object first, then FW89's objects, then one group with FW89's and
+# NuttX's libraries (they refer to each other: NuttX calls fw89_main, FW89 calls libc).
+file(GLOB nuttx_libs "${NUTTX_EXPORT}/libs/*.a")
+list(SORT nuttx_libs)
+list(JOIN nuttx_libs "\" \"" nuttx_libs_quoted)
+set(CMAKE_C_LINK_EXECUTABLE
+	"<CMAKE_C_COMPILER> <FLAGS> <CMAKE_C_LINK_FLAGS> <LINK_FLAGS> \"${NUTTX_HEAD_OBJ}\" <OBJECTS> -o <TARGET> -Wl,--start-group <LINK_LIBRARIES> \"${nuttx_libs_quoted}\" -Wl,--end-group")
+
+set(image fw89-${FW89_BOARD})
+add_executable(fw89_image)
+target_link_libraries(fw89_image PRIVATE fw89_init)
+set_target_properties(fw89_image PROPERTIES
+	OUTPUT_NAME ${image}
+	SUFFIX .elf
+	RUNTIME_OUTPUT_DIRECTORY "${FW89_OUT}"
+	LINK_DEPENDS "${FW89_LDSCRIPT};${NUTTX_HEAD_OBJ};${nuttx_libs}")
+target_link_options(fw89_image PRIVATE
+	-nostdlib -nostartfiles
+	-T${FW89_LDSCRIPT}
+	-Wl,--entry=__start
+	-Wl,--gc-sections
+	-Wl,-Map=${FW89_OUT}/${image}.map)

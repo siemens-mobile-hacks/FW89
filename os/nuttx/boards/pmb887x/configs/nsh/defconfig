@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 #
 # NSH on the serial console with NuttX's ostest, assertions and debug output (bring-up and the
-# T2.1 acceptance run). boardgen.defconfig is the phone's fragment, which os/nuttx/build.sh puts
+# T2.1 acceptance run). boardgen.defconfig is the phone's fragment, which tools/fw89.py puts
 # into configs/common of the build tree. SCHED_WAITPID lets NSH wait for builtin apps (ostest),
 # which otherwise run in the background.
 #

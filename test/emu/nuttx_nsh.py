@@ -1,15 +1,17 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Acceptance run of the NuttX port (doc/tasks/T2.1-nuttx-port.md) in the emulator.
+"""Acceptance run of the NuttX port (doc/tasks/T2.1-nuttx-port.md) and of FW89's image
+(doc/tasks/T2.2-build-pipeline.md) in the emulator.
 
-For one board and configuration: builds the image (os/nuttx/build.sh) and a flash from the
+For one board and configuration: builds the image (tools/fw89.py build) and a flash from the
 user's fullflash, boots it with the serial console and a GPIO trace, and checks
   - the banner "FW89 <git id> board=<b> hwid=<n> cpu=104 os=nuttx" within --banner-timeout
     seconds of wall-clock time, then "FIQ selftest OK" (nsh only);
   - nsh: the NSH prompt; then, as asked,
       --uptime S  /proc/uptime advances within 1% of wall-clock time over S seconds;
       --ostest    ostest runs to "user_main: Exiting" with exit status 0 and no ERROR or FAIL;
-  - fw89: the line "fw89_main: stub";
+  - fw89 (FW89's image, release or --debug): "fw89_main: start board=<b> build=<type>" within
+    --main-timeout seconds of the banner, then "fw89_main: bus OK";
   - --idle S: S more seconds with nothing printed but what the commands asked for; nsh must still
     answer afterwards;
   - one banner only (no reset), and every PM_WADOG toggle in the GPIO trace inside the window of
@@ -18,7 +20,8 @@ user's fullflash, boots it with the serial console and a GPIO trace, and checks
 The instance is always stopped; the serial log is build/run/<name>/serial.log, copied to --log if
 given. Exit status 0 means every check passed.
 
-  test/emu/nuttx_nsh.py --board el71 [--config nsh|fw89] [--uptime 60] [--ostest] [--idle 600]
+  test/emu/nuttx_nsh.py --board el71 [--config nsh|fw89] [--debug] [--uptime 60] [--ostest]
+                        [--idle 600]
 """
 
 import argparse
@@ -138,9 +141,15 @@ def check_nsh(con, a, failures):
 
 
 def check_fw89(con, a, failures):
-    if not emu_ok('wait', con.name, '--serial', r'fw89_main: stub\r?\n', '--timeout', 60):
-        failures.append('no "fw89_main: stub"')
+    build = 'debug' if a.debug else 'release'
+    start = rf'fw89_main: start board={a.board} build={build}\r?\n'
+    if not emu_ok('wait', con.name, '--serial', start, '--timeout', a.main_timeout):
+        failures.append(f'no "fw89_main: start board={a.board} build={build}" within '
+                        f'{a.main_timeout} s')
         return
+    if not emu_ok('wait', con.name, '--serial', r'fw89_main: bus (OK|FAIL[^\r\n]*)\r?\n',
+                  '--timeout', 10) or 'fw89_main: bus OK' not in con.text():
+        failures.append('no "fw89_main: bus OK"')
     if a.idle:
         before = len(con.text())
         emu_ok('wait', con.name, '--seconds', a.idle)
@@ -151,14 +160,16 @@ def check_fw89(con, a, failures):
 def check(a, base):
     failures = []
     board, config = a.board, a.config
-    out = ROOT / 'build' / board
+    out = ROOT / 'build' / (f'{board}-debug' if a.debug else board)
     if not a.no_build:
-        run([str(ROOT / 'os/nuttx/build.sh'), '--again', board, config])
+        run([sys.executable, str(ROOT / 'tools/fw89.py'), 'build', '--board', board,
+             '--config', config] + (['--debug'] if a.debug else []))
     flashmap = out / 'gen/flashmap.json'
     hwid = json.loads(flashmap.read_text()).get('hardware_id', 0)
-    flash = out / f'flash-nuttx-{config}.bin'
+    image = out / (f'fw89-{board}.img' if config == 'fw89' else f'nuttx-{config}.img')
+    flash = out / f'flash-test-{config}.bin'
     run([FW89IMG, 'build-flash', '--flashmap', flashmap, '--base', base,
-         '--image', out / f'nuttx-{config}.img', '--out', flash])
+         '--image', image, '--out', flash])
 
     con = Console(a.name or f'nuttx-port-{board}-{config}')
     start = time.monotonic()
@@ -203,6 +214,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument('--board', required=True, choices=['el71', 's75'])
     p.add_argument('--config', default='nsh', choices=['nsh', 'fw89'])
+    p.add_argument('--debug', action='store_true', help='the debug build (fw89)')
     p.add_argument('--uptime', type=float, default=0, metavar='S',
                    help='compare /proc/uptime with wall clock over S seconds (nsh)')
     p.add_argument('--ostest', action='store_true', help='run ostest (nsh)')
@@ -212,6 +224,8 @@ def main():
     p.add_argument('--name', help='emulator instance (default: nuttx-port-<board>-<config>)')
     p.add_argument('--log', type=Path, help='copy the serial log here')
     p.add_argument('--banner-timeout', type=float, default=60)
+    p.add_argument('--main-timeout', type=float, default=30,
+                   help='seconds from the banner to "fw89_main: start" (fw89)')
     p.add_argument('--no-build', action='store_true', help='use the existing image')
     a = p.parse_args()
     base = a.base or os.environ.get(f'FW89_FULLFLASH_{a.board.upper()}')
@@ -220,7 +234,8 @@ def main():
     failures = check(a, str(Path(base).resolve()))
     for f in failures:
         print(f'FAIL {a.board}: {f}')
-    print(f'{"PASS" if not failures else "FAIL"} {a.board}: nuttx {a.config}')
+    what = f'fw89 {"debug" if a.debug else "release"}' if a.config == 'fw89' else 'nuttx nsh'
+    print(f'{"PASS" if not failures else "FAIL"} {a.board}: {what}')
     sys.exit(1 if failures else 0)
 
 

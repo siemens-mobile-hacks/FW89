@@ -11,8 +11,4 @@ CFLAGS += -I$(FW89_DIR)/hal/include -I$(FW89_DIR)/gen
 
 CSRCS = pmb887x_board.c
 
-ifeq ($(CONFIG_FW89_MAIN_STUB),y)
-CSRCS += fw89_main.c
-endif
-
 include $(TOPDIR)/boards/Board.mk

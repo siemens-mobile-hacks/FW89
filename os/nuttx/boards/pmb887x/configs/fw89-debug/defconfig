@@ -1,0 +1,13 @@
+#
+# SPDX-License-Identifier: MIT
+#
+# FW89 debug build (tools/fw89.py build --debug): NuttX's assertions and error and warning
+# output on the console.
+#
+#include "base.defconfig"
+#include "boardgen.defconfig"
+#include "fw89.defconfig"
+CONFIG_DEBUG_ASSERTIONS=y
+CONFIG_DEBUG_ERROR=y
+CONFIG_DEBUG_FEATURES=y
+CONFIG_DEBUG_WARN=y

@@ -55,6 +55,9 @@ headers) is created by T1.3, the first task that needs it.
 **How the rules are enforced:**
 - `scripts/check.sh` greps for forbidden includes.
 - Each CMake target gets only its allowed include paths.
+- The build runs `tools/check_includes.py` in front of the compiler for every FW89 target, so a
+  forbidden include fails the build, not only the lint. Include paths alone can't keep NuttX out
+  of the upper layers: NuttX's POSIX headers include `<nuttx/…>` themselves.
 - `hal/` and `platform/` also build in a host configuration and in `os/bare`, so a stray NuttX
   include fails the build.
 
@@ -81,7 +84,8 @@ The contract between the drivers and whatever OS is underneath. It is implemente
 
 ```
 FW89/
-  LICENSE README.md AGENTS.md BRIEF.md THIRD_PARTY.md CMakeLists.txt
+  LICENSE README.md AGENTS.md BRIEF.md THIRD_PARTY.md CMakeLists.txt (the firmware userland)
+  cmake/arm-none-eabi.cmake        toolchain file of the firmware build
   scripts/check.sh                 lint, builds, host tests, emulator tests (section 9)
   boards/                          FW89 board overlays: el71.toml, s75.toml (+ shared family files)
   hal/include/hal/  hal/regs/  hal/src/<block>/  hal/src/boot/
@@ -207,7 +211,10 @@ fit the 8 MiB phones.
    leaves out. NuttX's download steps are pre-provisioned from submodules so builds work
    offline ([spikes/S0.1-nuttx.md](spikes/S0.1-nuttx.md)).
 3. CMake builds the rest (lib, services, ui, apps, LVGL, codecs, generated fonts and strings)
-   against the export → `fw89-el71.elf` → `objcopy` → `mkimage` fills in the header.
+   against the export → `build/el71/fw89-el71.elf` → `mkimage` flattens it (as `objcopy -O
+   binary` would) and fills in the header → `build/el71/fw89-el71.img`. The build fails if the
+   image is larger than the fw region. `--debug` builds into `build/el71-debug/`. Details:
+   [development.md](development.md#building-fw89).
 
 ### Making a flash for the emulator
 
@@ -261,7 +268,7 @@ web-tools, V_Klay). It never contains the bootcore.
    - keypad, panel and backlight, RTC;
    - MTD and littlefs, MMCI and vfat (on phones with a card slot);
    - DSP boot;
-   - finally `fw89_main`, which starts the services and the UI.
+   - finally `fw89_main` (`services/init`), which starts the services and the UI.
 
 **Verified first, in this order (T0.4, T1.3, T2.1):**
 1. The CPU and peripheral state at the bootcore's jump (gdb on the stock entry).

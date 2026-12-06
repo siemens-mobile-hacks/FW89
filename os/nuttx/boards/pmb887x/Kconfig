@@ -63,10 +63,3 @@ config FW89_HAVE_CARD
 
 config FW89_HAVE_SLIDER
 	bool "Slider"
-
-config FW89_MAIN_STUB
-	bool "Stub fw89_main"
-	default n
-	---help---
-		The init task fw89_main of the fw89 configuration, until the real one comes with
-		the services and the UI: it prints a line and idles.

@@ -1,14 +1,10 @@
 #
 # SPDX-License-Identifier: MIT
 #
-# FW89 itself: no NSH; the init task is fw89_main (a stub from the board until the services and
-# the UI exist).
+# FW89 release build (tools/fw89.py build). boardgen.defconfig is the phone's fragment, which
+# fw89.py puts into configs/common of the build tree.
 #
 #include "base.defconfig"
 #include "boardgen.defconfig"
-CONFIG_BOARD_LATE_INITIALIZE=y
-CONFIG_DISABLE_MQUEUE=n
-CONFIG_FS_PROCFS=y
-CONFIG_FW89_MAIN_STUB=y
-CONFIG_INIT_ENTRYPOINT="fw89_main"
+#include "fw89.defconfig"
 CONFIG_NDEBUG=y

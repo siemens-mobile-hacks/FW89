@@ -32,8 +32,9 @@ tier_lint() {
 	return "$status"
 }
 
-# Until T2.2: the bare-metal image of T1.3 (os/bare/build.sh) and the NuttX images of T2.1
-# (os/nuttx/build.sh, logs in build/nuttx-<board>-<config>.log) for each board.
+# Both boards: the bare-metal image of T1.3 (os/bare/build.sh), NuttX's NSH image for bring-up
+# and FW89's image in release and debug (tools/fw89.py build). fw89.py's output goes to
+# build/check-build-<board>-<what>.log.
 tier_build() {
 	if ! command -v arm-none-eabi-gcc >/dev/null; then
 		echo "skipped: arm-none-eabi-gcc not found; run scripts/setup-toolchain.sh"
@@ -43,16 +44,22 @@ tier_build() {
 		echo "skipped: node or fw89img's dependencies missing; run scripts/setup-toolchain.sh"
 		return "$SKIP"
 	fi
-	local status=0 board config
+	mkdir -p build
+	local status=0 board what log
 	for board in el71 s75; do
 		echo "bare image, $board:"
 		os/bare/build.sh "$board" || status=1
-		for config in nsh fw89; do
-			echo "NuttX $config image, $board:"
-			mkdir -p build
-			os/nuttx/build.sh --again "$board" "$config" >"build/nuttx-$board-$config.log" 2>&1 ||
-				{ tail -40 "build/nuttx-$board-$config.log"; status=1; }
-			tail -1 "build/nuttx-$board-$config.log"
+		for what in nsh release debug; do
+			echo "$what image, $board:"
+			log=build/check-build-$board-$what.log
+			case $what in
+				nsh) set -- --config nsh ;;
+				release) set -- ;;
+				debug) set -- --debug ;;
+			esac
+			python3 tools/fw89.py build --board "$board" "$@" >"$log" 2>&1 ||
+				{ tail -40 "$log"; status=1; }
+			grep -E '^fw89: .*(\.img:|error)' "$log"
 		done
 	done
 	return "$status"
@@ -85,10 +92,12 @@ tier_host() {
 	return "$status"
 }
 
-# The bare-metal first light (T1.3) and the NuttX nsh and fw89 boots (T2.1) on each board whose
-# fullflash is named. Instance names start with the tree's directory name, as BRIEF.md asks.
+# On each board whose fullflash is named: the bare-metal first light (T1.3), the NuttX NSH boot
+# with the uptime check (T2.1), and FW89's image, release and debug, up to fw89_main's banner and
+# bus check (T2.2). Instance names start with the tree's directory name, as BRIEF.md asks.
 tier_emu() {
-	local status=0 ran=0 board var
+	local status=0 ran=0 board var tree debug log
+	tree=$(basename "$PWD")
 	for board in el71 s75; do
 		var=FW89_FULLFLASH_${board^^}
 		if [ -z "${!var:-}" ]; then
@@ -97,15 +106,20 @@ tier_emu() {
 		fi
 		ran=1
 		python3 test/emu/bare_hello.py --board "$board" --heartbeats 10 \
-			--name "$(basename "$PWD")-bare-hello-$board" || status=1
+			--name "$tree-bare-hello-$board" || status=1
+		log=build/check-emu-$board-nsh.log
 		python3 test/emu/nuttx_nsh.py --board "$board" --uptime 30 \
-			--name "$(basename "$PWD")-nuttx-nsh-$board" >"build/nuttx-nsh-$board.emu.log" 2>&1 ||
-			status=1
-		grep -E '^(uptime|PM_WADOG|FAIL|PASS)' "build/nuttx-nsh-$board.emu.log"
-		python3 test/emu/nuttx_nsh.py --board "$board" --config fw89 --idle 5 \
-			--name "$(basename "$PWD")-nuttx-fw89-$board" >"build/nuttx-fw89-$board.emu.log" 2>&1 ||
-			status=1
-		grep -E '^(PM_WADOG|FAIL|PASS)' "build/nuttx-fw89-$board.emu.log"
+			--name "$tree-nuttx-nsh-$board" >"$log" 2>&1 || status=1
+		grep -E '^(uptime|PM_WADOG|FAIL|PASS)' "$log"
+		for debug in release debug; do
+			log=build/check-emu-$board-fw89-$debug.log
+			set --
+			if [ "$debug" = debug ]; then set -- --debug; fi
+			python3 test/emu/nuttx_nsh.py --board "$board" --config fw89 "$@" \
+				--banner-timeout 30 --main-timeout 30 --idle 5 \
+				--name "$tree-fw89-$board" >"$log" 2>&1 || status=1
+			grep -E '^(PM_WADOG|FAIL|PASS)' "$log"
+		done
 	done
 	[ "$ran" -eq 1 ] || return "$SKIP"
 	return "$status"
