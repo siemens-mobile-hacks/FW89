@@ -72,7 +72,9 @@ class Phone:
 
     def serial(self):
         p = self.run_dir / 'serial.log'
-        return p.read_text(encoding='utf-8', errors='replace').replace('\r', '') if p.exists() else ''
+        if not p.exists():
+            return ''
+        return p.read_text(encoding='utf-8', errors='replace').replace('\r', '')
 
     def wait(self, pos, pattern, timeout=120):
         """Waits for pattern in the console output after pos; returns the match."""
