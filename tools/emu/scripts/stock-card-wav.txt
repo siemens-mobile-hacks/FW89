@@ -1,0 +1,20 @@
+# Stock EL71v45 or S75v40: boot, open My stuff on the memory card and play the fourth entry.
+# The card directory holds test.mp3 and tone16k.wav; the phone adds Pictures/ and Videos/, so the
+# entries are Pictures, Videos, test, tone16k. See doc/research/emulator-audit.md.
+sleep 20
+shot idle
+key kp_enter
+sleep 2
+shot menu
+key down down kp_enter
+sleep 3
+key right
+sleep 3
+shot card
+key down down down
+shot card-wav
+key kp_enter
+sleep 4
+shot playing
+sleep 8
+shot played

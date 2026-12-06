@@ -40,7 +40,9 @@ Status "planned" means a roadmap task will add it.
 | Icon set (chosen in T0.3: Tabler, Lucide, Phosphor or Material Symbols) | MIT, ISC or Apache-2.0 | `assets/icons/` | UI icons | planned (T0.3) |
 | lv_font_conv | MIT | host tool (npm) | Font conversion | planned (T4.2) |
 | node-sie-ffs (`@sie-js/ffs`) | MIT | host tool dependency (optional) | Listing a stock image's partitions in `fw89img inspect`; not used to build flashes | planned (T1.1) |
-| SE89 `tools/emu.py` | MIT (relicensed by its owner for FW89) | `tools/emu/` | Base of the emulator driver | planned (T0.2) |
+| SE89 `tools/emu.py` | MIT (relicensed by its owner for FW89) | `tools/emu/emu.py` | Base of the emulator driver | copied and extended (T0.2) |
+| NumPy | BSD-3-Clause | host tool dependency (`tools/requirements.txt`) | WAV analysis and screenshot comparison in `tools/emu/` | `2.3.5` (T0.2) |
+| Pillow | MIT-CMU | host tool dependency (`tools/requirements.txt`) | PNG reading and writing in `tools/emu/` | `12.1.1` (T0.2) |
 
 Reference only, never compiled in: minimp4 (CC0), the Teakra disassembler (MIT), elfloader3-linux.
 

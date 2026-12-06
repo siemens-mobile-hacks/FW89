@@ -1,0 +1,11 @@
+# Stock firmware, from the idle screen: open the main menu, move right, then go back to idle.
+shot idle
+key kp_enter
+sleep 2
+shot menu
+key right
+sleep 1
+shot menu-right
+key f4
+sleep 2
+shot back-idle
