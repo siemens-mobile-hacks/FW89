@@ -6,8 +6,9 @@
  *   stored as one file, <dir>/<name>, under /data/settings by default.
  * - A key that is not in the file has its default. A file that is missing or damaged gives the
  *   defaults; nothing is written until a value changes.
- * - Every change rewrites the file atomically: a temporary file is written and fsynced, then
- *   renamed over the old one. A crash leaves the old file or the new one.
+ * - Every change rewrites the file through lib/safefile: <name>.tmp is written and fsynced, then
+ *   renamed over the old one. Opening a namespace finishes a rename that a cut interrupted (only
+ *   a whole <name>.tmp is left), so a power cut leaves the old values or the new ones.
  * - Each namespace has a version. A file with an older version is passed to the namespace's
  *   migration hook when it is opened, then saved with the current version.
  * - Opening a namespace that is already open (same table, same directory) shares its values, so

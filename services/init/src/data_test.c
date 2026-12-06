@@ -352,8 +352,7 @@ int fs_cmd(int argc, char *argv[]) {
 		return files && files <= STRESS_MAX ? stress(files) : fail("stress");
 	} else if (argc >= 4 && !strcmp(argv[1], "rate")) {
 		unsigned seconds = strtoul(argv[2], NULL, 0), files = strtoul(argv[3], NULL, 0);
-		return seconds >= 5 && files && files <= STRESS_MAX ? rate(seconds, files)
-		                                                    : fail("rate");
+		return seconds >= 5 && files && files <= STRESS_MAX ? rate(seconds, files) : fail("rate");
 	} else if (argc >= 3 && !strcmp(argv[1], "verify")) {
 		long max;
 		unsigned files = strtoul(argv[2], NULL, 0);

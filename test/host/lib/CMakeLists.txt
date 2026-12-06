@@ -1,14 +1,14 @@
 # SPDX-License-Identifier: MIT
 #
-# lib/bus, lib/settings, lib/path and lib/text on the host, built with ASan, UBSan and gcov
-# coverage. scripts/coverage.py reports the line coverage of lib/ after ctest (check.sh tier 3).
+# lib/bus, lib/settings, lib/safefile, lib/path and lib/text on the host, built with ASan, UBSan
+# and gcov coverage. scripts/coverage.py reports the line coverage of lib/ after ctest (check.sh tier 3).
 enable_language(C)
 find_package(Threads REQUIRED)
 
 set(FW89_LIB_WARNINGS -Wall -Wextra -Wpedantic -Wshadow -Werror)
 set(FW89_SANITIZE -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer)
 
-foreach(lib text path bus settings)
+foreach(lib text path bus safefile settings)
 	add_subdirectory("${FW89_ROOT}/lib/${lib}" "${CMAKE_CURRENT_BINARY_DIR}/lib-${lib}")
 	target_compile_options(fw89_${lib} PRIVATE
 		-g -O0 --coverage ${FW89_SANITIZE} ${FW89_LIB_WARNINGS})
@@ -30,7 +30,13 @@ endfunction()
 fw89_lib_test(test_text fw89_text)
 fw89_lib_test(test_path fw89_path)
 fw89_lib_test(test_bus fw89_bus)
+# Power cuts (cut.h) replace the calls that change files (GNU ld, host only).
+set(FW89_CUT_WRAP -Wl,--wrap=write,--wrap=pwrite,--wrap=fsync,--wrap=rename,--wrap=unlink)
+set(FW89_LIB_TEST_ARGS "${CMAKE_CURRENT_BINARY_DIR}/safefile-work")
+fw89_lib_test(test_safefile fw89_safefile)
 set(FW89_LIB_TEST_ARGS "${CMAKE_CURRENT_BINARY_DIR}/settings-work")
 fw89_lib_test(test_settings fw89_settings)
-# The crash tests replace rename() and fsync() in lib/settings (GNU ld, host only).
-target_link_options(test_settings PRIVATE -Wl,--wrap=rename,--wrap=fsync)
+foreach(t test_safefile test_settings)
+	target_sources(${t} PRIVATE cut.c)
+	target_link_options(${t} PRIVATE ${FW89_CUT_WRAP})
+endforeach()

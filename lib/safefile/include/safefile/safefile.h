@@ -1,0 +1,80 @@
+/* SPDX-License-Identifier: MIT */
+/*
+ * lib/safefile: replacing a file so that a power cut leaves the old version or the new one, and
+ * reading it back with recovery (D28).
+ *
+ * - An update writes <path>.tmp, fsyncs and closes it, and renames it over <path>. Never rewrite a
+ *   file on /data in place: NuttX commits an O_TRUNC at once.
+ * - NuttX's rename() removes an existing <path> in a step of its own before renaming, so a cut can
+ *   leave only the complete <path>.tmp. Every reader therefore calls safefile_recover() (or
+ *   safefile_open()) first: when <path> is missing and <path>.tmp passes the caller's check, the
+ *   rename is finished; any other <path>.tmp is stale and removed.
+ * - The check must reject a .tmp whose writing was cut (a header with the size, a checksum, an end
+ *   marker): a .tmp without its <path> can also be a first write that never completed.
+ * - Updates and recovery of one file must not run at the same time; the caller serialises them.
+ *   Errors are negative errno values.
+ */
+#ifndef FW89_SAFEFILE_SAFEFILE_H
+#define FW89_SAFEFILE_SAFEFILE_H
+
+#include <stdbool.h>
+#include <stddef.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#define SAFEFILE_PATH_MAX 516 /* a path of up to 511 bytes, ".tmp" and the NUL */
+
+struct safefile {
+	int fd;           /* <path>.tmp, open for writing (directly or with safefile_write()) */
+	int err;          /* the first error of safefile_write(), or 0 */
+	const char *path; /* the caller's string, used until safefile_commit() or safefile_abort() */
+	char tmp[SAFEFILE_PATH_MAX];
+};
+
+/* True if the file tmp holds a complete version. */
+typedef bool (*safefile_check)(const char *tmp, void *ctx);
+
+enum {
+	SAFEFILE_PRESENT = 0,   /* <path> is there (a stale .tmp was removed) */
+	SAFEFILE_RECOVERED = 1, /* <path> was missing; its valid .tmp was renamed into place */
+};
+
+/* Starts an update of path: creates <path>.tmp, or truncates a stale one. */
+int safefile_begin(struct safefile *f, const char *path);
+
+/* Writes all n bytes. After an error nothing more is written and safefile_commit() fails. */
+int safefile_write(struct safefile *f, const void *data, size_t n);
+
+/*
+ * Fsyncs and closes <path>.tmp and renames it over path. On an error the .tmp is removed and path
+ * keeps the old version. When the rename failed after removing path, it is tried once more; if
+ * that fails too, the error is returned and the complete .tmp stays for safefile_recover().
+ */
+int safefile_commit(struct safefile *f);
+
+/* Gives up an update: closes and removes <path>.tmp. path keeps the old version. */
+void safefile_abort(struct safefile *f);
+
+/* safefile_begin(), one safefile_write() and safefile_commit(). */
+int safefile_replace(const char *path, const void *data, size_t n);
+
+/*
+ * Brings path to a consistent state before it is read: SAFEFILE_PRESENT, SAFEFILE_RECOVERED,
+ * -ENOENT if there is neither path nor a valid .tmp (an invalid one is removed), or another error.
+ * valid (required) is called only when path is missing and the .tmp exists.
+ */
+int safefile_recover(const char *path, safefile_check valid, void *ctx);
+
+/* safefile_recover(), then open(path, O_RDONLY): a file descriptor, or a negative errno. */
+int safefile_open(const char *path, safefile_check valid, void *ctx);
+
+/* <path>.tmp into buf: 0, or -ENAMETOOLONG. */
+int safefile_tmp_path(const char *path, char *buf, size_t cap);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif
