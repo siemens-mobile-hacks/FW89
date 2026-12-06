@@ -249,7 +249,8 @@ web-tools, V_Klay). It never contains the bootcore.
    - start NuttX (`nx_start`).
 5. **Interrupts and timers:**
    - The Infineon VIC feeds `arm_decodeirq`.
-   - FIQ is reserved for a future GSM layer 1; for now it logs.
+   - FIQ is reserved for a future GSM layer 1; for now it logs. NuttX's ARM9 code starts every
+     thread with FIQ masked, so a layer 1 on FIQ needs its own design (T2.1).
    - GPTU0 drives the tick (tickless later), STM is the clock source, and USART0 is the console.
 6. **Vectors and SVC:** the SVC handler is NuttX's own (no foreign-SWI hook, D17).
    - The chip owns the head and the vector table. Vectors are high (0xFFFF0000), one 4 KiB SRAM

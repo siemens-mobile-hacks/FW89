@@ -219,5 +219,14 @@ exactly these names.
     ids are append-only in `settings.h`.
   - `lib/` may include only POSIX and other `lib/` code (lint `layering-lib`).
   - check.sh tier 3 prints `lib/` line coverage (`scripts/coverage.py`).
+- **T2.1:**
+  - NuttX images: `os/nuttx/build.sh [--again] el71|s75 nsh|fw89` (until T2.2's `fw89.py`);
+    acceptance pattern `test/emu/nuttx_nsh.py --board B [--uptime S] [--ostest] [--idle S]`.
+  - Drivers use `hal/include/hal/os.h` (IRQ attach/enable, delays, time, 48-byte opaque
+    mutex/semaphore, DMA cache clean that drains the write buffer, logging); `os/bare` and the
+    NuttX adapter both implement it. `hal_sem_post` is interrupt-safe.
+  - The PMIC watchdog is served from the NuttX tick interrupt; GPTU0 T2A is the tick, STM is the
+    clock (it has no interrupt: `doc/hw/timers.md`).
+  - Board Kconfig declares every `CONFIG_FW89_*` option from boardgen; add new ones there.
 - **Merges:** `git merge` writes its default message without the trailer; use `-m` with the
   trailer lines, or amend the merge commit. The lint refuses unresolved conflict markers.
