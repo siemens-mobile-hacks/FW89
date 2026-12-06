@@ -297,3 +297,20 @@ damage nothing but are hard to debug, and keeps the repository free of Siemens c
 
 *Consequence:* the app manager runs several apps at once, each with its own screen stack, within
 the memory budget (architecture §6 "UI", §8).
+
+## D21. The mockups are approved for version 1
+
+*Owner, 2026-12-06:* the T0.3 mockups (draft 1, https://claude.ai/artifact/SAE2CoPcxzJSTNiCti7ufA)
+are approved, with the D20 changes applied in draft 2 (END short/long, running apps and the
+switcher, the Viktor89 boot screen, no `C` key). Every other choice in draft 1 stands:
+- the list main menu;
+- Phosphor icons;
+- Noto fonts;
+- the softkey rule;
+- the keys that work while locked;
+- hold `#` to lock;
+- the rename rules;
+- dark theme by default with a light variant.
+
+*Why:* it is enough for the MVP. The design may be reworked later; UI code should take the theme
+from `doc/ui/tokens.json` so that a rework stays cheap.
