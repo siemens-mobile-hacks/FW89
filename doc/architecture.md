@@ -36,7 +36,8 @@ os/bare/     hal/os.h for bare-metal tests                           -> hal
 | `hal/` | freestanding libc, the bsp's generated register headers (through `hal/regs/pmb887x.h`), `hal/os.h` |
 | `platform/` | `hal/include/hal/*.h`, `hal/os.h` |
 | `os/nuttx/` | NuttX (`<nuttx/*>`, `<arch/*>`), `hal/`, `platform/` |
-| `lib/`, `services/` | POSIX, `platform/` API, `lib/`, codecs (`audiod` only) |
+| `lib/` | POSIX and other `lib/` only (lint rule `layering-lib`) |
+| `services/` | POSIX, `platform/` API, `lib/`, codecs (`audiod` only) |
 | `ui/` | as services, plus LVGL |
 | `apps/` | `sdk/include/fw89/*.h` and POSIX only |
 

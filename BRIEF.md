@@ -212,5 +212,12 @@ exactly these names.
     `-- -gdb tcp:127.0.0.1:PORT -S`.
   - `scripts/check.sh` runs all four tiers now; set both `FW89_FULLFLASH_*` and expect build
     and emu to PASS, not SKIP.
+- **T4.1:**
+  - Use `lib/text`, `lib/path`, `lib/bus`, `lib/settings`; don't write local stand-ins.
+  - Message types and topics are registered in `lib/bus/include/bus/types.h`: each owner has a
+    block of 256 numbers written out explicitly (0x05xx is T5.1's decoders); settings namespace
+    ids are append-only in `settings.h`.
+  - `lib/` may include only POSIX and other `lib/` code (lint `layering-lib`).
+  - check.sh tier 3 prints `lib/` line coverage (`scripts/coverage.py`).
 - **Merges:** `git merge` writes its default message without the trailer; use `-m` with the
   trailer lines, or amend the merge commit. The lint refuses unresolved conflict markers.
