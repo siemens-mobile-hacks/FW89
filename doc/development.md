@@ -66,9 +66,9 @@ exits non-zero if any tier fails.
 | Tier | What | State |
 |---|---|---|
 | `lint` | `scripts/lint.py` over the repository, then its self-tests | implemented |
-| `build` | both board images, release and debug | the bare-metal image for both boards (`os/bare/build.sh`, T1.3); the full build comes with T2.2. Skipped without `arm-none-eabi-gcc` or fw89img's dependencies |
+| `build` | both board images, release and debug | the bare-metal image (`os/bare/build.sh`, T1.3) and the NuttX `nsh` and `fw89` images (`os/nuttx/build.sh`, T2.1) for both boards; the full build comes with T2.2. Skipped without `arm-none-eabi-gcc` or fw89img's dependencies |
 | `host` | host tests, ctest over `test/host/` (`cmake -S test/host -B build/host`, `cmake --build build/host`, then `ctest`) | implemented: `test/host/tools/` (T0.2), `test/host/fw89img/` (T1.1), `test/host/boardgen/` (T1.2), `test/host/media/` (T5.3); more from T4.x, T5.x |
-| `emu` | emulator tests, when `FW89_FULLFLASH_EL71` / `FW89_FULLFLASH_S75` are set | `test/emu/bare_hello.py` with 10 heartbeats on each board whose fullflash is set (T1.3); more from T2.2, T2.3, T7.1 |
+| `emu` | emulator tests, when `FW89_FULLFLASH_EL71` / `FW89_FULLFLASH_S75` are set | `test/emu/bare_hello.py` with 10 heartbeats (T1.3), then `test/emu/nuttx_nsh.py` for `nsh` (20 s uptime check) and `fw89` (T2.1), on each board whose fullflash is set; more from T2.2, T2.3, T7.1 |
 
 ### Lint rules
 
@@ -248,6 +248,40 @@ has a `board.h` of its own. Other layers get neither `hal/regs` nor the bsp.
 `hal_boot_early()` and then `fw89_os_start(boot_flags)`, which the OS layer provides
 (`hal/include/hal/boot.h`). Until `fw89_os_start` has copied `.data` and cleared `.bss`, code
 may only use the stack (top of SRAM) and variables marked `HAL_SRAM_NOINIT`.
+
+## NuttX image
+
+Until T2.2's front end exists, `os/nuttx/build.sh [--again] el71|s75 nsh|fw89` builds a NuttX
+image (T2.1) into `build/<board>/nuttx-<config>.elf` and `.img`:
+
+- `nsh`: NSH on the serial console, ostest, assertions, the FIQ selftest;
+- `fw89`: no NSH, the init task is `fw89_main` (a stub that prints `fw89_main: stub`).
+
+NuttX's Make build writes into its own tree, so the script builds in
+`build/<board>/nuttx-<config>/`: `nuttx/` and `apps/` are `git archive` copies of
+`third_party/nuttx*` (plus the `.version` file `git describe` would give), and `fw89/` holds
+copies of `hal/`, `os/nuttx/`, boardgen's `gen/` and the bsp's `lib/gen`. It runs
+`tools/configure.sh -l -a ../apps ../fw89/os/nuttx/boards/pmb887x/configs/<config>` and `make`
+with the venv on `PATH` (kconfiglib), then `fw89img mkimage`. `--again` refreshes the `fw89/`
+copies and runs `make` in the configured tree; without it the tree is made afresh (about a
+minute). NuttX's CMake build doesn't support ARM926, so Make it is.
+
+- The chip is `os/nuttx/arch/pmb887x/` and the board `os/nuttx/boards/pmb887x/`, both "custom"
+  to NuttX, which is never edited. One board serves every phone: the configs `#include`
+  boardgen's defconfig fragment (copied in as `configs/common/boardgen.defconfig`), and the
+  board's `Kconfig` declares its `CONFIG_FW89_*` options, since NuttX drops undeclared ones.
+- The chip compiles `hal/src/boot`, `stm`, `usart` and `os/nuttx/adapters/hal_os.c` (hal/os.h
+  on NuttX) with the include order above; NuttX's `mkdeps` needs their `VPATH` entries relative.
+- Boot: head.S → `hal_boot_early()` → `fw89_os_start()` (`pmb887x_start.c`): console, MMU and
+  caches, `.data`/`.bss`, banner, FIQ stack, then `nx_start` on the idle stack after `.bss`.
+
+`test/emu/nuttx_nsh.py --board B [--config nsh|fw89]` builds (with `--again`), makes a flash,
+boots it and checks the banner, the prompt or the stub's line, a single boot and the PMIC
+watchdog toggles; `--uptime S`, `--ostest` and `--idle S` add the T2.1 acceptance checks:
+
+```sh
+FW89_FULLFLASH_EL71=… python3 test/emu/nuttx_nsh.py --board el71 --uptime 60 --ostest --idle 600
+```
 
 ## Debugging FW89 with gdb
 

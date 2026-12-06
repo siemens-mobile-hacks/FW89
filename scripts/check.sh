@@ -32,7 +32,8 @@ tier_lint() {
 	return "$status"
 }
 
-# Until T2.2: the bare-metal image of T1.3 (os/bare/build.sh) for each board.
+# Until T2.2: the bare-metal image of T1.3 (os/bare/build.sh) and the NuttX images of T2.1
+# (os/nuttx/build.sh, logs in build/nuttx-<board>-<config>.log) for each board.
 tier_build() {
 	if ! command -v arm-none-eabi-gcc >/dev/null; then
 		echo "skipped: arm-none-eabi-gcc not found; run scripts/setup-toolchain.sh"
@@ -42,10 +43,17 @@ tier_build() {
 		echo "skipped: node or fw89img's dependencies missing; run scripts/setup-toolchain.sh"
 		return "$SKIP"
 	fi
-	local status=0 board
+	local status=0 board config
 	for board in el71 s75; do
 		echo "bare image, $board:"
 		os/bare/build.sh "$board" || status=1
+		for config in nsh fw89; do
+			echo "NuttX $config image, $board:"
+			mkdir -p build
+			os/nuttx/build.sh --again "$board" "$config" >"build/nuttx-$board-$config.log" 2>&1 ||
+				{ tail -40 "build/nuttx-$board-$config.log"; status=1; }
+			tail -1 "build/nuttx-$board-$config.log"
+		done
 	done
 	return "$status"
 }
@@ -68,8 +76,8 @@ tier_host() {
 	ctest --test-dir build/host --output-on-failure
 }
 
-# The bare-metal first light (T1.3) on each board whose fullflash is named. Instance names start
-# with the tree's directory name, as BRIEF.md asks.
+# The bare-metal first light (T1.3) and the NuttX nsh and fw89 boots (T2.1) on each board whose
+# fullflash is named. Instance names start with the tree's directory name, as BRIEF.md asks.
 tier_emu() {
 	local status=0 ran=0 board var
 	for board in el71 s75; do
@@ -81,6 +89,14 @@ tier_emu() {
 		ran=1
 		python3 test/emu/bare_hello.py --board "$board" --heartbeats 10 \
 			--name "$(basename "$PWD")-bare-hello-$board" || status=1
+		python3 test/emu/nuttx_nsh.py --board "$board" --uptime 20 \
+			--name "$(basename "$PWD")-nuttx-nsh-$board" >"build/nuttx-nsh-$board.emu.log" 2>&1 ||
+			status=1
+		grep -E '^(uptime|PM_WADOG|FAIL|PASS)' "build/nuttx-nsh-$board.emu.log"
+		python3 test/emu/nuttx_nsh.py --board "$board" --config fw89 \
+			--name "$(basename "$PWD")-nuttx-fw89-$board" >"build/nuttx-fw89-$board.emu.log" 2>&1 ||
+			status=1
+		grep -E '^(PM_WADOG|FAIL|PASS)' "build/nuttx-fw89-$board.emu.log"
 	done
 	[ "$ran" -eq 1 ] || return "$SKIP"
 	return "$status"
