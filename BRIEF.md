@@ -197,5 +197,11 @@ exactly these names.
     THIRD_PARTY.md row.
   - Measure heap with a counting allocator and run host tests under ASan and UBSan.
   - Licensing is decision D6, not D5.
+- **S0.3** (D23):
+  - FW89 DSP code goes in with WRITE_PROG after the BRANCH; PLOAD before it is zeroed.
+  - Build DSP code with `dsp/tools/build-teakra.sh` + `dspasm.py`; Teakra aborts on some
+    TeakLite-only operands (`dvm`, `icr`, ext registers, register-matrix multiplies).
+  - Bare-metal emulator harnesses live in `test/emu/<board>/<name>/` with `run.py` (exit 77 =
+    skipped); the lint's register-header exception lists each harness directory.
 - **Merges:** `git merge` writes its default message without the trailer; use `-m` with the
   trailer lines, or amend the merge commit.

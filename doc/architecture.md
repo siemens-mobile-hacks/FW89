@@ -313,8 +313,8 @@ web-tools, V_Klay). It never contains the bootcore.
 - the DSP: reset, the boot protocol and the three command pipes, with per-pipe queues and
   completion interrupts;
 - the startup stream from the stock region, chosen by mask-ROM ID and hash (D12);
-- FW89's own DSP code: extra PLOAD records and run-time overlays via WRITE_PROG, plus routes for
-  user-extension command IDs 53–66. This code is FW89's (MIT), so it is built into the FW89
+- FW89's own DSP code: WRITE_PROG after the stream's BRANCH (D23) and run-time overlays the
+  same way, plus routes for user-extension command IDs 53–66 written last. This code is FW89's (MIT), so it is built into the FW89
   image as read-only data; the stock region holds only the stock stream.
 
 **Pipe use:** pipe 0 is reserved for a future layer 1, pipe 1 carries configuration, pipe 2

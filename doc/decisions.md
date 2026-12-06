@@ -182,8 +182,9 @@ but their S75 acceptance waits for the emulator.
 ## D12. The stock DSP startup stream is used permanently
 
 The DSP is started with the stock startup stream, extracted at build time from the user's
-fullflash (mask ROM 0801: EL71 0xA0C83C18, S75 0xA0CBF584; [hw/dsp-boot.md](hw/dsp-boot.md)). FW89's own DSP code is added with extra PLOAD
-records and WRITE_PROG.
+fullflash (mask ROM 0801: EL71 0xA0C83C18, S75 0xA0CBF584; [hw/dsp-boot.md](hw/dsp-boot.md)). FW89's own DSP code is added with WRITE_PROG
+after the stream's BRANCH (S0.3: the start code zeroes the free P-RAM, so PLOAD records placed
+before the BRANCH are lost; see D23).
 
 *Why:* the stream sets up the command routes that the audio path depends on. The owner chose to
 keep it rather than write a replacement.
@@ -324,3 +325,17 @@ from `doc/ui/tokens.json` so that a rework stays cheap.
   mask ROM's reject handler by both stock streams).
 - **AMR-NB** is decoded by the mask ROM (command 25), so it is the DSP backend for `.amr`.
   opencore-amr stays the ARM fallback (and the only AMR-WB decoder).
+
+## D23. FW89 DSP code: load order, toolchain and tests (S0.3)
+
+*Coordinator, 2026-12-06, from `doc/spikes/S0.3-dsp-toolchain.md`; amends D12 and D22:*
+- **Load order:** the stock stream's records, FW89's DLOAD (data) records, the BRANCH, then
+  WRITE_PROG of FW89's code at P:1A5E or higher, then the routes for IDs 53–66 last.
+- **Toolchain:** Teakra's teak-assembler (MIT), from the fork pinned at 48b078bf and built by
+  `dsp/tools/build-teakra.sh`; sources go through `dsp/tools/dspasm.py`, and
+  `dsp/tools/dspstream.py` turns the records into a generated C header built into the image.
+- **Tests:** DSP routines are tested in the emulator through their commands
+  (`test/emu/<board>/<name>/run.py`, exit 77 when skipped). Teakra's interpreter isn't
+  bit-exact (40-bit accumulators against TeakLite's 36), so it is not a test oracle.
+- **FLAC on the DSP: go.** About 570 words of P-RAM and about 5 MHz of the DSP's 138.67 MHz
+  (estimate), decoded in bounded chunks into the stock PCM buffer when it asks for a refill.
