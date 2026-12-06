@@ -6,14 +6,18 @@ The DSP has 8k words of program RAM (P:0000–1FFF). Above it are the mask ROM (
 paged banks) and 32k words of data RAM (XRAM, D:0000–7FFF). The ARM shares D:D000–DBFF with it.
 The 0801 stream loads P:0000 up to P:1A58 (EL71) or P:1A5D (S75), plus the trampoline table
 P:1FC0–1FFF. That leaves **P:1A59–1FBF (1383 words) on the EL71 and P:1A5E–1FBF (1378 words) on
-the S75** for FW89's code. Runtime use of that range by the stock code wasn't observed, but isn't
-proven absent either.
+the S75** for FW89's code. **The stream's start code zeroes that whole range after the BRANCH**
+(fact 18), so FW89 code must be loaded with WRITE_PROG (ID 34) after the BRANCH; PLOAD records
+before the BRANCH survive only in the trampoline table P:1FC0–1FFF. After that, the range kept
+FW89's words through boot commands, DSET_VOL and 3 s of PCM playback (fact 19).
 
 Command IDs 35–66 run through two-word branches at P:1FC0 + 2·(ID − 35). The 0801 stream routes
 35–52 and points **53–66 at the mask ROM's reject handler on both phones**, so the "53–66 free"
 claim holds. FW89 routes its own IDs there by loading new branches over those entries.
 
-Free D-RAM is not mapped yet (open question 2).
+Free XRAM is mapped coarsely (fact 20): the stock stream wrote D:3B80–3E83, D:4B80–4C83 and
+D:5080–5E83 during boot and PCM playback; probes at every 0x100 words elsewhere in D:0080–7683
+were left alone, except D:7600–7603. Modem and AMR use is not mapped.
 
 ## Facts
 
@@ -38,15 +42,19 @@ Trace names: see [dsp-boot.md](dsp-boot.md#how-the-traces-were-made).
 | 15 | **AMR frame area:** the ARM writes each AMR frame from shared byte offset 0x202 (word 0x101, D:D101 on). | el71 | trace T-EL71 (AMR playback) | verified |
 | 16 | **XRAM buffer at D:4CAD:** DCONF_PCMA (45) and ID 49 are sent with `0140 4CAD …` for the switch-on melody and as the idle setting after each stop. So the stream uses D:4CAD–4DEC (0x140 words) as an internal PCM buffer. | el71, s75 | traces T-EL71, T-S75-MP3 (boot at 4.74 s, every stop) | from stock code (inference from the parameters) |
 | 17 | Besides audio, the ARM writes shared words 0x0BF and 0x0C4–0x0C7 every 4.6 ms (one TDMA frame), even with `--gsm-off`. The S75 also writes about 9500 words in shared page 0x500 during boot. These areas aren't free for FW89 while the stock modem code runs. | el71, s75 | traces T-EL71 (183.47–183.49 s), T-S75-MP3 boot | verified (emulated) |
+| 18 | **The 0801 stream's start code zeroes the free P-RAM after the BRANCH:** P:002D–0039 copy D:776F (zeroed by the mask ROM, fact 11) into P:1A59–1FBF (EL71; constant 0x0329 + 0x1730) or P:1A5E–1FBF (S75; 0x0329 + 0x1735) with `rep` + `mov d->p`. P:1FC0–1FFF is not touched. So FW89 PLOAD records into the free range before the BRANCH are lost, and routes PLOADed into P:1FC0–1FFF are kept. | el71 (verified), s75 (from stock code) | disassembly of the extracted streams (teak-disassembler 48b078b), P:002D–0039 of both; [S0.3](../spikes/S0.3-dsp-toolchain.md) harness `test/emu/el71/dsp-hello`, checks 3–4 | verified (emulated, el71) |
+| 19 | After the BRANCH, WRITE_PROG (34) into P:1A5E–1FBF and over trampolines 53–66 takes effect at once and READ_PROG (35) reads it back. A pattern written to P:1B40–1FBF was unchanged after DSET_VOL (40), the I2S/PCM setup commands and 3.17 s of stock PCM playback. This answers open question 1 for these activities. | el71 | S0.3 harness checks 6, 12, 16, 20, 30 | verified (emulated) |
+| 20 | **XRAM written by the stock stream** (DLOAD probes of 4 words every 0x100 words from D:0080 to D:7683, before the BRANCH; read back with READ_DSP after boot and after PCM playback): after boot, D:3B80–3C83 and D:5080–5C83 were zeroed and D:5180 held 0xDAFB; after playback also D:3D80–3E83, D:4B80–4C83 and D:5D80–5E83 had changed. The other 96 probes kept their pattern. A first run with probes every 0x400 words also found D:7600–7603 changed after boot (0x004C 0x001C 0x000A 0x0000), between the D:7580 and D:7680 probes. Probes overlapping fact 3, fact 16 or D:7700 on were not sent. | el71 | S0.3 harness `test/emu/el71/dsp-hello` (serial log lines `DLOAD probe`) | verified (emulated; boot, volume and PCM only) |
+| 21 | **Accumulator width:** TeakLite's accumulators a0, a1, b0, b1 are 36 bits (32 + a 4-bit extension, the A*n*E fields of st0/st1). The emulator models 36 bits; Teakra (the 3DS's Teak) has 40, so it differs on overflow, saturation and extension flags. | el71, s75 | qemu `hw/arm/pmb887x/dsp/tcg.c` `TEAK_ACCUMULATOR_BITS 36`; bsp instruction goldens (`unit/dsp/lle/instructions`, captured on PMB8876) differ from Teakra mainly in these flags ([S0.3](../spikes/S0.3-dsp-toolchain.md#host-testing)) | from stock code (emulator source), consistent with hardware goldens |
 
 ## Free ranges for FW89 (with the 0801 stream)
 
 | Memory | Range | Words | Status |
 |---|---|---|---|
-| P-RAM (EL71) | P:1A59–1FBF | 1383 | not loaded, no stock overlay seen (facts 5–6) |
-| P-RAM (S75) | P:1A5E–1FBF | 1378 | same |
-| Command IDs | 53–66 | 14 IDs | reject handler in the stream (fact 10) |
-| XRAM | not mapped | – | open question 2 |
+| P-RAM (EL71) | P:1A59–1FBF | 1383 | zeroed at start-up (fact 18); load with WRITE_PROG after the BRANCH; untouched afterwards (fact 19) |
+| P-RAM (S75) | P:1A5E–1FBF | 1378 | same (fact 18; fact 19 not run on the S75) |
+| Command IDs | 53–66 | 14 IDs | reject handler in the stream (fact 10); routed by FW89 with WRITE_PROG (fact 19) |
+| XRAM | D:0080–3A83, D:3F80–4A83, D:5F80–75FF without fact 3's ranges | about 22k (grid only) | probed every 0x100 words, boot and PCM only (fact 20); open question 2 |
 | Shared RAM | areas outside facts 13–17 | – | inference only |
 
 FW89 code that must fit both phones' stream layouts should start at P:1A5E or above, the S75's
@@ -54,14 +62,10 @@ first free word (inference: one layout for both phones).
 
 ## Open questions
 
-1. **Runtime use of P:1A59–1FBF.** The load map and the absence of WRITE_PROG show no stock use.
-   A self-writing stream (a `mov d->p` into that range) would not show in the ARM traces.
-   Suggested check (S0.3): fill the range with a pattern through extra PLOAD records, run the
-   stock audio paths, read it back with PREAD.
-2. **Free XRAM.** Not mapped. Fact 11 (mask ROM), fact 3 (stream data) and fact 16 (melody
-   buffer) are known uses. The mask ROM's modem and voiceband handlers use more. Suggested method:
-   a bsp-style test that pre-fills XRAM with a pattern through DLOAD, boots the stream, plays PCM
-   and AMR, then reads XRAM back with READ_DSP. Not run here: it needs the bsp unit-test toolchain,
-   and `tools/unit.py` writes build directories into `/workspace/pmb887x-emu`, which is read-only
-   for this task.
+1. **Runtime use of P:1A59–1FBF.** Answered by facts 18 and 19 for boot, volume and PCM
+   playback: the start code zeroes the range once, then leaves it alone. Not checked during AMR,
+   calls or the stock modem code, which the S0.3 harness doesn't run.
+2. **Free XRAM.** Partly answered by fact 20 (boot and PCM, 0x100-word grid). Still open: AMR,
+   voice calls and the modem handlers, and a word-exact map of the ranges FW89 picks. The S0.3
+   harness's probe code is the method; extend it when FW89 runs the stock modem.
 3. Whether unused trampolines in the 0800 stream matter: FW89 v1 targets 0801 only.
