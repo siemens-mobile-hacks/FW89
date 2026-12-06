@@ -2,7 +2,8 @@
 /*
  * mediad's core on the host without audio files: a synthetic 5,000-track index built, sorted,
  * paged and looked up; the queue (shuffle, repeat, gapless preload, persistence, remapping);
- * bus messages; playlist paths. Prints the memory figures for the T5.3 report.
+ * bus messages, also through lib/bus; playlist paths. Prints the memory figures for the T5.3
+ * report.
  * Usage: test_mediad WORKDIR
  */
 #include <stdarg.h>
@@ -13,7 +14,7 @@
 #include <unistd.h>
 
 #include "service.h"
-#include "tags/textconv.h"
+#include "text/text.h"
 
 #define N_TRACKS 5000
 
@@ -565,6 +566,27 @@ static void test_queue(size_t *resident) {
 	struct stat st;
 	CHECK(stat(wpath("lists/Saved.m3u8"), &st) == 0 && st.st_size > 0);
 
+	/* The same handler behind lib/bus: the UI asks, mediad's loop answers. */
+	struct bus *ui = bus_open(BUS_EP_UI, 0), *svc = bus_open(BUS_EP_MEDIAD, 0);
+	struct bus_msg m;
+	CHECK(ui && svc);
+	if (ui && svc) {
+		memset(&req, 0, sizeof(req));
+		req.type = MEDIAD_REQ_NOW;
+		int seq = bus_request(ui, BUS_EP_MEDIAD, req.type, &req, sizeof(req));
+		CHECK(seq >= 0);
+		CHECK(bus_poll(svc, &m) == (int)sizeof(req) && m.h.type == MEDIAD_REQ_NOW);
+		memcpy(&req, m.data, sizeof(req));
+		mediad_handle(md, &req, &rep);
+		CHECK(bus_reply(svc, &m, rep.status, &rep, sizeof(rep)) == 0);
+		CHECK(bus_poll(ui, &m) == (int)sizeof(rep) && m.h.seq == seq);
+		memcpy(&rep, m.data, sizeof(rep));
+		CHECK(m.h.kind == BUS_K_REPLY && m.h.type == MEDIAD_REQ_NOW && m.h.status == 0);
+		CHECK(rep.u.now.track == now.track && rep.u.now.len == now.len);
+	}
+	bus_close(ui);
+	bus_close(svc);
+
 	/* Persistence: shuffle on, a position, then a restart. */
 	mediad_set_shuffle(md, true);
 	mediad_set_repeat(md, MEDIAD_REPEAT_ALL);
@@ -690,6 +712,9 @@ int main(int argc, char **argv) {
 		return 2;
 	}
 	strcpy(work, real);
+	char prefix[24];
+	snprintf(prefix, sizeof(prefix), "/fw89m%d.", (int)getpid());
+	bus_set_prefix(prefix);
 	test_index();
 	test_index_damage();
 	test_queue(&resident);

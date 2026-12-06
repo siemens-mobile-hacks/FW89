@@ -6,7 +6,7 @@
 #include <stdint.h>
 
 #include "tags/tags.h"
-#include "tags/textconv.h"
+#include "text/text.h"
 
 #define RD_WINDOW 1024
 /* Source bytes read from a text value: enough for TAGS_TEXT_MAX bytes of UTF-8 from any

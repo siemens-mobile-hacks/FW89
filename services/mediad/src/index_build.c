@@ -4,7 +4,7 @@
 #include <unistd.h>
 
 #include "internal.h"
-#include "tags/textconv.h"
+#include "text/text.h"
 
 #define POOL_CHUNK  16384u
 #define TRACK_BLOCK 256u

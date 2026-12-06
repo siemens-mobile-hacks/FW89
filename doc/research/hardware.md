@@ -25,7 +25,10 @@ Set_R1.0.pdf` ("Swift Mainboard B2+", Q2620-A5, 2006), the emulator board config
 
 ## S75 (second v1 phone)
 
-Board config `siemens-s75.toml` (hardware ID 400), which extends `include/siemens-sg2-x75.toml`.
+Sources: schematic `/workspace/TgSorted/3-reference/schematics/S75_schem.rar/S75_schematic.PDF`
+("X75 Minos B2", 40 sheets, version 8 of 28.07.2005; text-searchable with `pdftotext`, including
+the netlists on sheets 2–3), the board config `siemens-s75.toml` (hardware ID 400), which extends
+`include/siemens-sg2-x75.toml`.
 Same PMB8876 and DSP mask ROM 0801 as the EL71, but the x75 platform family instead of ELKA.
 
 | Part | Details | Compared with the EL71 |

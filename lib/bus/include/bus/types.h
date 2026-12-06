@@ -1,0 +1,108 @@
+/* SPDX-License-Identifier: MIT */
+/*
+ * The bus registry: endpoints, topics and message types. The numbers are stable: they are
+ * append-only and never reused, so every value is written out. A message's payload layout is
+ * defined next to its owner (for example services/mediad/include/mediad/msg.h); this file only
+ * gives the numbers.
+ *
+ * Message types are grouped in blocks of 256, one per owner. A new owner takes the next free
+ * block; an owner adds types inside its block. test/host/lib/test_bus.c checks that values are
+ * unique and inside their owner's block.
+ */
+#ifndef FW89_BUS_TYPES_H
+#define FW89_BUS_TYPES_H
+
+/* clang-format off */
+
+/* Endpoints: X(name, id, queue name). Each owns the queue "<prefix><queue name>". */
+#define BUS_ENDPOINTS(X) \
+	X(BUS_EP_UI,        1, "ui")        /* the UI thread, apps included */ \
+	X(BUS_EP_AUDIOD,    2, "audiod")    \
+	X(BUS_EP_MEDIAD,    3, "mediad")    \
+	X(BUS_EP_POWERD,    4, "powerd")    \
+	X(BUS_EP_SETTINGSD, 5, "settingsd") \
+	X(BUS_EP_TIMED,     6, "timed")     \
+	X(BUS_EP_STORAGED,  7, "storaged")  \
+	/* 8-23: future services; 24-31: tests and debug tools */ \
+	X(BUS_EP_TEST0,    24, "test0")     \
+	X(BUS_EP_TEST1,    25, "test1")     \
+	X(BUS_EP_TEST2,    26, "test2")     \
+	X(BUS_EP_TEST3,    27, "test3")
+
+/* Topics: X(name, id). Publishing on a topic sends to every endpoint subscribed to it. */
+#define BUS_TOPICS(X) \
+	X(BUS_TOPIC_BATTERY,  0) /* powerd: level, charger */ \
+	X(BUS_TOPIC_PLAYBACK, 1) /* audiod: playing, paused, stopped, position, errors */ \
+	X(BUS_TOPIC_SETTINGS, 2) /* lib/settings: SETTINGS_EVT_CHANGED */ \
+	X(BUS_TOPIC_STORAGE,  3) /* storaged: card inserted, removed, mounted */ \
+	X(BUS_TOPIC_MEDIA,    4) /* mediad: MEDIAD_EVT_LIBRARY, MEDIAD_EVT_NOW */ \
+	X(BUS_TOPIC_TEST,    31)
+
+/*
+ * Message types: X(name, value). Blocks:
+ *   0x00xx lib/bus             0x01xx lib/settings       0x02xx powerd
+ *   0x03xx mediad              0x04xx audiod (T5.2)      0x05xx decoders (T5.1, T5.1d)
+ *   0x06xx storaged (T3.4)     0x07xx timed              0x08xx ui and the SDK (T4.2, T4.4)
+ *   0x09xx-0xEFxx free         0xF0xx-0xFFxx tests
+ */
+#define BUS_TYPES(X) \
+	X(BUS_REQ_PING,            0x0001) /* any endpoint may answer; payload echoed */ \
+	X(SETTINGS_EVT_CHANGED,    0x0101) /* struct settings_changed (settings/settings.h) */ \
+	X(MEDIAD_REQ_STATUS,       0x0301) /* payloads: struct mediad_msg (mediad/msg.h) */ \
+	X(MEDIAD_REQ_RESCAN,       0x0302) \
+	X(MEDIAD_REQ_COUNT,        0x0303) \
+	X(MEDIAD_REQ_PAGE,         0x0304) \
+	X(MEDIAD_REQ_QUEUE_SET,    0x0305) \
+	X(MEDIAD_REQ_QUEUE_ADD,    0x0306) \
+	X(MEDIAD_REQ_QUEUE_REMOVE, 0x0307) \
+	X(MEDIAD_REQ_QUEUE_CLEAR,  0x0308) \
+	X(MEDIAD_REQ_QUEUE_JUMP,   0x0309) \
+	X(MEDIAD_REQ_NEXT,         0x030A) \
+	X(MEDIAD_REQ_PREV,         0x030B) \
+	X(MEDIAD_REQ_SHUFFLE,      0x030C) \
+	X(MEDIAD_REQ_REPEAT,       0x030D) \
+	X(MEDIAD_REQ_NOW,          0x030E) \
+	X(MEDIAD_REQ_QUEUE_SAVE,   0x030F) \
+	X(MEDIAD_EVT_LIBRARY,      0x0340) \
+	X(MEDIAD_EVT_NOW,          0x0341) \
+	X(TEST_REQ_ECHO,           0xF001) \
+	X(TEST_EVT_TICK,           0xF002) \
+	X(TEST_CMD_NOTE,           0xF003)
+
+/* The owner of each block, for the registry check and for logs. */
+#define BUS_BLOCKS(X) \
+	X(0x00, "bus")      \
+	X(0x01, "settings") \
+	X(0x02, "powerd")   \
+	X(0x03, "mediad")   \
+	X(0x04, "audiod")   \
+	X(0x05, "decoders") \
+	X(0x06, "storaged") \
+	X(0x07, "timed")    \
+	X(0x08, "ui")       \
+	X(0xF0, "test")
+
+#define BUS_ENUM_ENTRY(name, value)         name = value,
+#define BUS_ENUM_ENTRY3(name, value, name_) name = value,
+
+enum bus_endpoint {
+	BUS_EP_NONE = 0,
+	BUS_ENDPOINTS(BUS_ENUM_ENTRY3)
+	BUS_EP_MAX = 32,
+};
+
+enum bus_topic {
+	BUS_TOPICS(BUS_ENUM_ENTRY)
+	BUS_TOPIC_MAX = 32,
+};
+
+enum bus_type {
+	BUS_TYPES(BUS_ENUM_ENTRY)
+};
+
+#undef BUS_ENUM_ENTRY
+#undef BUS_ENUM_ENTRY3
+
+/* clang-format on */
+
+#endif
