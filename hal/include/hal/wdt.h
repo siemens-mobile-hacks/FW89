@@ -3,6 +3,7 @@
 #pragma once
 
 #include <stdbool.h>
+#include <stdint.h>
 
 /*
  * The pin is toggled every HAL_PMIC_WDT_PERIOD_US, inside the window the stock firmware and the
@@ -15,5 +16,26 @@
 /*
  * Toggles the pin if a period has passed since the last toggle, otherwise does nothing; returns
  * whether it toggled. Call it at least every HAL_PMIC_WDT_MAX_US - HAL_PMIC_WDT_PERIOD_US.
+ * Interrupt-safe. Once a lease was given, it toggles only while the lease runs, and after a lease
+ * ran out or hal_pmic_wdt_stop() it never toggles again.
  */
 bool hal_pmic_wdt_poll(void);
+
+/*
+ * Lets hal_pmic_wdt_poll() serve for the next us microseconds (the watchdog policy in
+ * doc/hw/watchdog.md, "FW89's policy"). Without any lease it serves forever, as os/bare does.
+ * Returns false if serving has already stopped.
+ */
+bool hal_pmic_wdt_lease(uint32_t us);
+/* Stops serving for good: the PMIC switches the phone off after its maximum time. */
+void hal_pmic_wdt_stop(void);
+/* Whether serving has stopped (stopped by hal_pmic_wdt_stop() or a lease ran out). */
+bool hal_pmic_wdt_stopped(void);
+
+/*
+ * The stock firmware's power-off fallback (watchdog.md fact 18): toggles every
+ * HAL_PMIC_WDT_FORCE_OFF_US, below the window's minimum, so that the PMIC switches off. Never
+ * returns; interrupts are masked.
+ */
+#define HAL_PMIC_WDT_FORCE_OFF_US 112500u
+void hal_pmic_wdt_force_off(void) __attribute__((noreturn));

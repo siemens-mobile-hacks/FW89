@@ -17,6 +17,8 @@
 #define TOGGLES 3
 /* How late a toggle may come when the caller polls continuously; the emulator's host can stall. */
 #define POLL_SLACK_US 5000u
+/* next_toggle() reads the time after the poll returns, a microsecond or so after the poll's own. */
+#define READ_SLACK_US 2u
 
 #define PIN       GPIO_PIN(FW89_GPIO_PM_WADOG)
 #define PIN_SETUP (GPIO_PS_MANUAL | GPIO_DIR_OUT | BIT(11))
@@ -59,7 +61,8 @@ HALTEST_SUITE(wdt) {
 	}
 	tap_diag("%d toggles polled continuously: %u..%u us apart", TOGGLES, (unsigned)min,
 	        (unsigned)max);
-	tap_ok(min >= HAL_PMIC_WDT_PERIOD_US && max <= HAL_PMIC_WDT_PERIOD_US + POLL_SLACK_US,
+	tap_ok(min + READ_SLACK_US >= HAL_PMIC_WDT_PERIOD_US &&
+	                max <= HAL_PMIC_WDT_PERIOD_US + POLL_SLACK_US,
 	        "toggles come every HAL_PMIC_WDT_PERIOD_US");
 	tap_ok(min >= HAL_PMIC_WDT_MIN_US && max <= HAL_PMIC_WDT_MAX_US,
 	        "toggles stay inside the PMIC's window");
