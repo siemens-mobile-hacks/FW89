@@ -159,9 +159,10 @@ tier_emu() {
 		grep -E '^(dsp: booted|tone tone|volume|speaker|headset|corrupted: dsp|FAIL|PASS)' \
 			"build/check-emu-$board-dsp.log"
 		# --- end of T3.6 DSP
-		# --- T4.2 UI: the uidemo walk (test/ui/uidemo.walk) against
-		# test/emu/<board>/goldens/uidemo-*.png, LVGL heap and list render time from ui-bench
+		# --- T4.2 UI and T4.4 SDK: the uidemo and hello walks (test/ui/*.walk) against
+		# test/emu/<board>/goldens/{uidemo,hello}-*.png, LVGL heap and list render time from ui-bench
 		python3 test/emu/uidemo.py --board "$board" --name "$tree-uidemo-$board" \
+			--walk test/ui/uidemo.walk --walk test/ui/hello.walk \
 			>"build/check-emu-$board-uidemo.log" 2>&1 || status=1
 		grep -E '^(ui-bench|FAIL|PASS)' "build/check-emu-$board-uidemo.log"
 		# --- end of T4.2 UI

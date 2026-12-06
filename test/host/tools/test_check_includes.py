@@ -20,6 +20,8 @@ FILES = {
     'hal/include/hal/os.h': '',
     'third_party/v/v.h': '#include <nuttx/config.h>\n',
     'services/s/include/s/s.h': '#include <arch/irq.h>\n',
+    'third_party/lvgl/lvgl.h': '',
+    'ui/include/ui/core.h': '',
 }
 
 
@@ -70,6 +72,36 @@ class CheckIncludes(unittest.TestCase):
                          'services/s/include')
         self.assertEqual(r.returncode, 1)
         self.assertIn('s.h:1: error: layering (services): #include <arch/irq.h>', r.stderr)
+
+    def hello(self, extra=''):
+        """The real apps/hello against the real SDK headers, with extra lines at the top."""
+        shutil.copytree(ROOT / 'sdk/include', WORK / 'sdk/include', dirs_exist_ok=True)
+        text = extra + (ROOT / 'apps/hello/hello.c').read_text()
+        return self.compile('apps', 'apps/hello/hello.c', text, 'sdk/include', 'lib/l/include',
+                            'third_party/lvgl')
+
+    def test_hello_builds_against_the_sdk_only(self):
+        r = self.hello()
+        self.assertEqual(r.returncode, 0, r.stderr)
+
+    def test_hello_including_a_lib_header_fails(self):
+        r = self.hello('#include <l/l.h>\n')
+        self.assertEqual(r.returncode, 1)
+        self.assertIn('hello.c:1: error: layering (apps): #include <l/l.h> resolves to '
+                      'lib/l/include/l/l.h, which the apps layer may not include', r.stderr)
+
+    def test_hello_including_lvgl_fails(self):
+        r = self.hello('#include "lvgl.h"\n')
+        self.assertEqual(r.returncode, 1)
+        self.assertIn('resolves to third_party/lvgl/lvgl.h', r.stderr)
+
+    def test_sdk_may_use_lib_but_not_the_ui(self):
+        r = self.compile('sdk', 'sdk/src/a.c', '#include <l/l.h>\n#include <fw89/app.h>\n',
+                         'lib/l/include', 'sdk/include')
+        self.assertEqual(r.returncode, 0, r.stderr)
+        r = self.compile('sdk', 'sdk/src/b.c', '#include <ui/core.h>\n', 'ui/include')
+        self.assertEqual(r.returncode, 1)
+        self.assertIn('the sdk layer may not include', r.stderr)
 
     def test_third_party_headers_are_not_scanned(self):
         r = self.compile('services', 'services/s/src/s.c', '#include <v.h>\n', 'third_party/v')

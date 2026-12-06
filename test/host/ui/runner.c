@@ -2,9 +2,9 @@
 /*
  * The UI on the host, for the golden tests (check.sh tier "host"): LVGL renders into an
  * off-screen frame buffer of the board's size, time is simulated, and a walk file
- * (test/ui/uidemo.walk, shared with the emulator walk test/emu/uidemo.py) drives the keys.
+ * (test/ui/<name>.walk, shared with the emulator walk test/emu/uidemo.py) drives the keys.
  *
- *   ui_host_<board> --walk FILE --out DIR [--goldens DIR] [--update]
+ *   ui_host_<board> --walk FILE --out DIR [--goldens DIR] [--prefix P] [--update]
  *
  * Walk file lines (# comments):
  *   cfg KEY=VALUE...     fw89 test-cfg
@@ -14,9 +14,11 @@
  *                        0-9, star, hash; held 120 ms, or 1500 ms with :long, as the emulator does
  *   type DIGITS          one short key per digit
  *   wait MS              time passes
- *   shot NAME            the screen must equal GOLDENS/NAME.png (--update writes it)
+ *   shot NAME            the screen must equal GOLDENS/<P>NAME.png (--update writes it)
  *   expect PATH          the front path (ui-state) must be PATH
- * The screen is written to OUT/NAME.png either way. Exit status 1 on any mismatch.
+ *   await PATH           time passes until the front path is PATH (a timer), at most 10 s
+ * The screen is written to OUT/<P>NAME.png either way. Exit status 1 on any mismatch.
+ * Every SDK function is linked in through the API table (sdk/fw89_api_table.h).
  */
 #include <errno.h>
 #include <stdio.h>
@@ -24,18 +26,19 @@
 #include <string.h>
 #include <sys/stat.h>
 
+#include "fw89_api_table.h"
 #include "lodepng.h"
 #include "lvgl.h"
 #include "ui/core.h"
 #include "ui/port.h"
 #include "ui_assert.h"
 
-#define BUF_ROWS (UI_DENSITY_COMPACT ? 44 : 40)
-#define SHORT_MS 120
-#define LONG_MS  1500
+#define BUF_ROWS        (UI_DENSITY_COMPACT ? 44 : 40)
+#define SHORT_MS        120
+#define LONG_MS         1500
 #define REPEAT_DELAY_MS 500
-#define REPEAT_MS 150
-#define LONG_PRESS_MS 700
+#define REPEAT_MS       150
+#define LONG_PRESS_MS   700
 
 static uint16_t fb[UI_SCREEN_W * UI_SCREEN_H];
 static uint16_t buf1[UI_SCREEN_W * BUF_ROWS], buf2[UI_SCREEN_W * BUF_ROWS];
@@ -176,7 +179,7 @@ static void fail(const char *walk, int lineno, const char *what) {
 }
 
 int main(int argc, char *argv[]) {
-	const char *walk = NULL, *out = NULL, *goldens = NULL;
+	const char *walk = NULL, *out = NULL, *goldens = NULL, *prefix = "";
 	bool update = false;
 	for (int i = 1; i < argc; i++) {
 		if (!strcmp(argv[i], "--walk") && i + 1 < argc)
@@ -185,10 +188,14 @@ int main(int argc, char *argv[]) {
 			out = argv[++i];
 		else if (!strcmp(argv[i], "--goldens") && i + 1 < argc)
 			goldens = argv[++i];
+		else if (!strcmp(argv[i], "--prefix") && i + 1 < argc)
+			prefix = argv[++i];
 		else if (!strcmp(argv[i], "--update"))
 			update = true;
 		else {
-			fprintf(stderr, "usage: %s --walk FILE --out DIR [--goldens DIR] [--update]\n", argv[0]);
+			fprintf(stderr,
+			        "usage: %s --walk FILE --out DIR [--goldens DIR] [--prefix P] [--update]\n",
+			        argv[0]);
 			return 2;
 		}
 	}
@@ -197,6 +204,11 @@ int main(int argc, char *argv[]) {
 		return 2;
 	}
 	mkdir(out, 0777);
+	extern const struct fw89_api fw89_api;
+	if (fw89_api.count != FW89_API_COUNT || fw89_api.version != FW89_API_VERSION) {
+		fprintf(stderr, "ui_host: the SDK table is broken\n");
+		return 1;
+	}
 
 	lv_init();
 	lv_tick_set_cb(tick);
@@ -226,8 +238,9 @@ int main(int argc, char *argv[]) {
 		if (!ac)
 			continue;
 		if (!strcmp(av[0], "cfg") || !strcmp(av[0], "status") || !strcmp(av[0], "alert")) {
-			av[0] = !strcmp(av[0], "cfg") ? "test-cfg" : !strcmp(av[0], "status") ? "ui-status"
-			                                                                      : "ui-alert";
+			av[0] = !strcmp(av[0], "cfg")      ? "test-cfg"
+			        : !strcmp(av[0], "status") ? "ui-status"
+			                                   : "ui-alert";
 			if (ui_core_command(ac, av) < 0)
 				fail(walk, lineno, "command failed");
 			advance(100);
@@ -251,6 +264,18 @@ int main(int argc, char *argv[]) {
 			}
 		} else if (!strcmp(av[0], "wait") && ac == 2) {
 			advance((uint32_t)strtoul(av[1], NULL, 10));
+		} else if (!strcmp(av[0], "await") && ac == 2) {
+			char path[96];
+			uint32_t waited = 0;
+			for (ui_front_path(path, sizeof(path)); strcmp(path, av[1]) && waited < 10000;
+			        ui_front_path(path, sizeof(path))) {
+				advance(10);
+				waited += 10;
+			}
+			if (strcmp(path, av[1])) {
+				snprintf(msg, sizeof(msg), "front is %s after 10 s, expected %s", path, av[1]);
+				fail(walk, lineno, msg);
+			}
 		} else if (!strcmp(av[0], "expect") && ac == 2) {
 			char path[96];
 			ui_front_path(path, sizeof(path));
@@ -262,7 +287,7 @@ int main(int argc, char *argv[]) {
 			char png[512], gold[512];
 			unsigned diff;
 			lv_refr_now(d);
-			snprintf(png, sizeof(png), "%s/%s.png", out, av[1]);
+			snprintf(png, sizeof(png), "%s/%s%s.png", out, prefix, av[1]);
 			if (write_png(png)) {
 				fail(walk, lineno, "cannot write the screenshot");
 				continue;
@@ -270,7 +295,7 @@ int main(int argc, char *argv[]) {
 			shots++;
 			if (!goldens)
 				continue;
-			snprintf(gold, sizeof(gold), "%s/%s.png", goldens, av[1]);
+			snprintf(gold, sizeof(gold), "%s/%s%s.png", goldens, prefix, av[1]);
 			if (update) {
 				mkdir(goldens, 0777);
 				write_png(gold);
