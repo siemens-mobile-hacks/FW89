@@ -1,0 +1,104 @@
+# DSP boot with the stock startup stream
+
+## Summary
+
+Both phones have DSP mask ROM 0801 and carry two startup streams in flash, one for mask 0800 and
+one for mask 0801. FW89 extracts the stream that matches the mask from the user's fullflash at
+build time (D1, D12, D14) and boots the DSP with it:
+1. Clock the DSP from PHASE1.
+2. Release the DSP module.
+3. Read the mask ID from shared RAM word 0.
+4. Send the stream's PLOAD and DLOAD records through the boot pipe, then BRANCH to P:0020.
+
+After that the runtime command pipes accept the audio commands described in
+[dsp-audio-el71.md](dsp-audio-el71.md) and [dsp-audio-s75.md](dsp-audio-s75.md). The 0800
+streams are byte-identical on both phones. The S75's 0801 stream is the EL71's with 5 extra
+program words. FW89's own records go after the stream's and before the BRANCH (D12); where they
+can go is in [dsp-memory-map.md](dsp-memory-map.md).
+
+## Streams per phone and mask
+
+Extracted with `third_party/bsp/tools/dsp/extract_dsp_firmware.pl` (bsp e0a5937). Word counts
+are the stream's own record payloads. The SHA-256 values are of the extractor's `container.bin`
+(the records as stored in flash), `pram.bin` and `dram.bin`; all six are listed in
+`scripts/blob-hashes.txt`.
+
+| Phone | Mask | Flash address | Container bytes | PLOAD words | DLOAD words | Entry | SHA-256 container.bin | SHA-256 pram.bin | SHA-256 dram.bin |
+|---|---|---|---|---|---|---|---|---|---|
+| el71 | 0800 | 0xA0C82E44 | 3536 | 1646 | 93 | P:0020 | 9008ecfbb0339b28c35fecdbccb9f78100a22710c5de4d7b00eb12ea337a80e7 | 243e9295effd9c466fb41ce0b55ae0f534449ebcf2cc1b138280c4858b5a56c9 | 4820ab2113f32e94d0828aa20cb4b643e47a936d0336ca137cefe68cc36ffd9d |
+| el71 | 0801 | 0xA0C83C18 | 14742 | 6809 | 452 | P:0020 | e8c1e3dd24bc5814349e15d35405751c5e9f6bfe6b5ae7b935859e7fcb50dc7b | 2fe0576add776a29994cbe1f5fd14b63139fcad5c88f05049bd70b63839674b2 | 800f0be08c69b165d33b8a3b8a8bcb5526dab1b833139c83c40f9f2ca274b125 |
+| s75 | 0800 | 0xA0CBE7B0 | 3536 | 1646 | 93 | P:0020 | identical to el71 0800 | identical | identical |
+| s75 | 0801 | 0xA0CBF584 | 14752 | 6814 | 452 | P:0020 | c7e5cd6a4ca0e5fb52810a3c783b8c28d1898150ee5a866522dfe5ac3a49977b | ce623da5cdda96764c4c69ef924e873d61f4c75cad40ef67c83b5828c26d4811 | 800f0be08c69b165d33b8a3b8a8bcb5526dab1b833139c83c40f9f2ca274b125 (= el71) |
+
+Fullflashes used: EL71v45 (`FW89_FULLFLASH_EL71`, SHA-256 467c166b…8e2c27), S75v40
+(`FW89_FULLFLASH_S75`, SHA-256 ac28e7b1…cd177d9).
+
+### Extraction commands
+
+Run in the worktree, on copies (the originals are never written):
+
+```sh
+mkdir -p tmp/x && cp "$FW89_FULLFLASH_EL71" tmp/x/el71.bin && cp "$FW89_FULLFLASH_S75" tmp/x/s75.bin
+perl third_party/bsp/tools/dsp/extract_dsp_firmware.pl --address 0xA0C82E44 --out tmp/x/el71-0800 tmp/x/el71.bin
+perl third_party/bsp/tools/dsp/extract_dsp_firmware.pl --address 0xA0C83C18 --out tmp/x/el71-0801 tmp/x/el71.bin
+perl third_party/bsp/tools/dsp/extract_dsp_firmware.pl --address 0xA0CBE7B0 --out tmp/x/s75-0800 tmp/x/s75.bin
+perl third_party/bsp/tools/dsp/extract_dsp_firmware.pl --address 0xA0CBF584 --out tmp/x/s75-0801 tmp/x/s75.bin
+(cd tmp/x && sha256sum */container.bin */pram.bin */dram.bin)
+```
+
+Checked on 2026-12-06: all twelve hashes match the table.
+
+## Facts
+
+Trace names are defined under [How the traces were made](#how-the-traces-were-made).
+
+| # | Fact | Phones | Source | Confidence |
+|---|---|---|---|---|
+| 1 | The streams are at the addresses in the table above. Each flash holds exactly two stream containers, one per mask (0800, 0801). A scan for the `0000 1FC0 0040` PLOAD record of the trampoline table, walked back to the container start, finds nothing else. | el71, s75 | extraction commands above; scan of both fullflashes | verified |
+| 2 | The S75 0801 stream differs from the EL71's only by 5 extra program words inserted at P:0FEB. All loaded program code above that point moves up by 5 words, and so do the two trampolines that point into it (IDs 51 and 52, see [dsp-memory-map.md](dsp-memory-map.md)). The D-RAM records are byte-identical. | el71, s75 | comparison of the extracted pram.bin/dram.bin | verified |
+| 3 | Before booting, the stock firmware powers PHASE1 and selects it as the DSP clock: CGU_OSC = 0x00030303 and CGU_CON2 = 0x2000E073 (DSP_CLKSEL = 3 PHASE1, MS_CLKSEL = PLL). PHASE1 is 138.67 MHz ([clocks.md](clocks.md) fact 3). | el71, s75 | trace T-EL71, T-S75-MP3 (CGU writes before the first boot record) | verified (emulated) |
+| 4 | The DSP module is released with DSP_CLC (0xF6000000) = 0x00000100 (RMC = 1). The bsp's validated tests write the same. | el71 | trace T-EL71; bsp `unit/dsp/audio/i2s-playback/test.c` (DSP_CLC = 1 << MOD_CLC_RMC_SHIFT) | verified |
+| 5 | After DSP reset, shared RAM word 0 (ARM 0xF6001000) reads the mask ID, 0x0801 on both phones. The firmware sends the stream that matches it: the S75 sends the 0801 stream (its last program record ends at P:1A5D). | el71, s75 | trace T-EL71 (read of word 0 before the first record); trace T-S75-MP3 (boot records) | verified |
+| 6 | Shared RAM word *n* is at ARM address 0xF6001000 + 2·*n*, 16-bit accesses. The DSP sees it at D:D000 + *n*. It is 0xC00 words (D:D000–DBFF). | el71, s75 | bsp `lib/data/pmb8876.cfg` (SHARED D000–DBFF); traces | verified |
+| 7 | **Boot record:** write `type, address, length, words…` from shared word 2 (type 0 = PLOAD, 1 = DLOAD, 2 = BRANCH with only `2, address`). Then COM_SET (0xF600001C) = 0x1, SCU_DSP_INT (0xF4400030) = 1, SCU_DSP_INT = 0, and poll COM_STATUS (0xF6000024) until bit 0 clears before the next record. | el71, s75 | trace T-EL71 (boot records at PC A0985226), T-S75-MP3 (PC A09A2636); mask ROM listing `third_party/bsp/rom/dsp/0801.txt` P:2040–2086 (dispatch on word 2, types 0–5); bsp `unit/dsp/dsp-hw.c:46-48` | verified |
+| 8 | The stock firmware re-chunks the stream's PLOAD payload into records of at most 256 words from P:0000 (EL71: last record P:1A00, 89 words; S75: P:1A00, 94 words), then sends P:1FC0 (64 words), then the DLOAD records D:61E6 (174), D:6787 (152), D:7DE8 (8), D:7EDE (19), D:7F46 (23), D:7F5E (64), D:FA43 (4), D:FFE2 (8), then BRANCH P:0020. The whole boot takes about 0.9 ms of emulated time. | el71, s75 | trace T-EL71 1.256185–1.257105 s; T-S75-MP3 1.0949–1.0958 s | verified |
+| 9 | The mask ROM accepts records of up to 507 words (the boot area is shared words 2–0x1FF). FW89 can send records of any size up to that. 256 words is the stock firmware's choice. | el71, s75 | [../research/dsp.md](../research/dsp.md) Boot table; mask ROM listing P:2068–2085 (count taken from the record) | from stock code |
+| 10 | **Runtime commands** after BRANCH: pipe *p* (0, 1, 2) starts at shared word 0x005, 0x021 or 0x03D; word 0 = command ID, parameters follow (at most 27). The ARM sets COM_SET bit *p*, pulses SCU_DSP_INT bit *p*, polls COM_STATUS bit *p* until clear, then reads pipe word 0: −ID (two's complement) = accepted, 0 = rejected. | el71, s75 | trace T-S75-MP3 73.0838 s (DCONF_2S: COM_SET 2, SCU_DSP_INT 2/0, status polled, word 0x021 reads 0xFFDB = −37); bsp `unit/dsp/runtime.c:32-74` | verified |
+| 11 | Right after BRANCH the stock firmware sends, on pipe 0: 12 × ID 5, then IDs 2, 67, 14; about 4 ms later IDs 3, 4, 2, 14. Only some parameter values differ per phone (ID 2: EL71 `FFFB FFE7 …0008`, S75 `FFF1 0014 …000A`; ID 67 word 9 likewise). These are modem/voiceband setup and IDLE (names in the community doc `pmb887x-dev_rom_dsp_0801.md`). | el71, s75 | trace T-EL71 1.257253–1.262259 s; T-S75-MP3 1.095944–1.099032 s | verified |
+| 12 | PCM playback doesn't need the commands of fact 11: the bsp's hardware-validated playback test boots the stream and sends only the audio commands. | el71 | bsp `unit/dsp/audio/i2s-playback/test.c`, `unit/dsp/runtime.c` | from stock code (bsp, validated on hardware by the bsp) |
+| 13 | When no audio or modem job runs, the stock firmware gates the DSP clock: CGU_CON2 alternates between 0x2000E073 (DSP on PHASE1) and 0x1000E077 (DSP_CLKSEL = 7, disabled). Before sending a command it switches the clock back on. | el71 | trace T-EL71 (CGU_CON2 writes between commands) | verified (emulated) |
+| 14 | The S75 also sets CGU_CON2 bit 24 (0x2000E073 → 0x2100E073) around audio start. Its meaning isn't decoded by the emulator's register names. | s75 | trace T-S75-MP3 73.084417 s | verified (value); meaning open |
+
+## Sequence
+
+1. CGU: PHASE1 powered and selected for the DSP (fact 3).
+2. DSP_CLC = 0x100 (fact 4).
+3. Read shared word 0, pick the stream for that mask (fact 5). FW89 v1 only needs 0801.
+4. For each stream record, then FW89's own PLOAD/DLOAD records: write it at shared word 2, set
+   flag 0, pulse DSP interrupt 0, wait for flag 0 to clear (fact 7).
+5. BRANCH 0x0020.
+6. Runtime commands through pipes 0–2 (fact 10). Audio sequences are in the audio files.
+
+## How the traces were made
+
+All runs used pmb887x-emu ef7555cf19 (`/workspace/pmb887x-emu/build-fresh/pmb887x-emu`) on
+copies of the fullflashes in `tmp/`, with `--headless --sdcard <card dir> --gsm-off --trace-time`
+and `-- -audio driver=wav,path=<out.wav>`. The card's `Music/` folder held 440 Hz test files
+(MP3: 8, 11.025, 16, 22.05, 24, 32, 44.1, 48 kHz, mono and stereo; one 32 kHz stereo file with
+440 Hz left and 880 Hz right; WAV: 8 kHz and 22.05 kHz mono, 44.1 kHz stereo) and two AMR-NB voice
+memos. Each file was played from the stock Media player.
+
+| Name | Phone | `--trace-io` | What was played |
+|---|---|---|---|
+| T-EL71 | el71 | `DSP,CGU,PMIC,SCU` | boot, then every card file in turn, start and stop |
+| T-EL71-1 | el71 | `DSP,CGU,I2C,PMIC,SCU,VIC,KEYPAD` | 22.05 kHz MP3 with pause and resume, 32/44.1/48 kHz files, volume down/up |
+| T-S75-MP3 | s75 | `DSP,CGU,SCU,PMIC,KEYPAD` | boot, then 22.05 kHz mono MP3 (halts, see [../emu-gaps/2026-12-06-s75-mp3-playback-halts.md](../emu-gaps/2026-12-06-s75-mp3-playback-halts.md)) |
+| T-S75-AMR | s75 | `DSP,CGU,SCU,PMIC,I2C` | AMR voice memo, then 8 kHz MP3 (halts) |
+| T-S75-WAV | s75 | `DSP,CGU,SCU,PMIC` | 22.05 kHz mono WAV, 44.1 kHz stereo WAV, stop |
+
+## Open questions
+
+- Whether FW89 can skip the stock modem init (fact 11) on the S75 too. Inference: yes, as on the
+  EL71 (fact 12). The optional S75 bsp-style playback test from the task was not run; see the S0.2
+  report.
+- The meaning of CGU_CON2 bit 24 on the S75 (fact 14).
