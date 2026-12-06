@@ -157,6 +157,10 @@ def check_fw89(con, a, failures):
     if 'input: END held at start' in con.text() and not emu_ok(
             'wait', con.name, '--serial', r'input: END released\r?\n', '--timeout', 30):
         failures.append('no "input: END released"')
+    # hal_log lines go through syslog and can come after later printf lines.
+    if 'fw89_main: dsp 0' in con.text() and not emu_ok(
+            'wait', con.name, '--serial', r'dsp: booted [^\r\n]*\r?\n', '--timeout', 30):
+        failures.append('no "dsp: booted"')
     if a.idle:
         before = len(con.text())
         emu_ok('wait', con.name, '--seconds', a.idle)

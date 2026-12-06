@@ -319,6 +319,11 @@ exactly these names.
   - Debug commands `fw89 card info|sum|raw`, `fw89 fs df [PATH]`.
   - Worktrees need `third_party/lvgl` initialised and `scripts/setup-toolchain.sh` run (fontTools,
     lv_font_conv) since T4.2.
+- **S8.3** (D33): telephony is `--telephony mobile|modem`, off by default. A default build must
+  stay unchanged: don't touch `third_party/osmocom/`, `services/telephony` or
+  `configs/telephony.defconfig` in v1 tasks unless a merge requires it.
+- **Flaky idle window:** `hal_log` lines go through syslog and can arrive after the `fw89_main:`
+  lines that `printf` wrote later. Tests wait for every boot line they expect before a quiet window.
 - **Process lookups:** never use `pkill -f` or `pgrep -f` with a pattern that also appears in
   your own shell's command line: it matches that shell (and kills it, or a waiter never ends).
   Use saved PIDs or `pgrep -x <name>`.
