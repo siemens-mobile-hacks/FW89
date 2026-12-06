@@ -97,6 +97,10 @@ Both phones, FW89 debug image, `test/emu/card_test.py` and the HAL suite `mmci`:
   one CMD18 of 8 KiB takes 5.5 ms.
 - Hot plug: removing the card gives a CAPCOM0 CC1 edge on both phones; storaged unmounts `/card`
   within the debounce (100 ms) and the failed CMD13; reinsertion mounts it again.
+- SDHC: a 4 GiB image (the emulator makes cards over 2 GiB high capacity) answers CMD8 and
+  ACMD41 with HCS (OCR 0xC0FFFF00); the HAL suite's block transfers and a `/card` write, check and
+  `fsck.vfat -n` pass with block addressing (S75). The stock firmware can't use such a card
+  (fact 15).
 - Writes: see [../emu-gaps/2026-12-06-sd-card-programs-instantly.md](../emu-gaps/2026-12-06-sd-card-programs-instantly.md)
   (the emulated card is never busy).
 
