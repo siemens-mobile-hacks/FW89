@@ -15,6 +15,10 @@ With --expect-fail, the run passes only if exactly the named tests fail and noth
 
   tools/emu/haltest.py --board el71 [--suite boot --suite vic ...] [--base FULLFLASH]
                        [--name NAME] [--timeout S] [--no-build] [--expect-fail 'SUITE: TEST']
+                       [--sdcard DIR|IMG]
+
+--sdcard puts a card in the slot (emu.py start --sdcard; an image is copied first, so the suites
+may write to it).
 
 Suites are test/hal/suites/NAME.c (all of them by default, boot first) or test/hal/selftest/NAME.c.
 Exit status 0 means the run passed.
@@ -144,7 +148,7 @@ def run(cmd):
     subprocess.run([str(c) for c in cmd], cwd=ROOT, check=True)
 
 
-def emulate(board, files, base, name, timeout, build):
+def emulate(board, files, base, name, timeout, build, sdcard=None):
     out = ROOT / 'build' / board
     if build:
         run([ROOT / 'os/bare/build.sh', board, 'haltest'] +
@@ -153,8 +157,9 @@ def emulate(board, files, base, name, timeout, build):
     run([FW89IMG, 'build-flash', '--flashmap', out / 'gen/flashmap.json', '--base', base,
          '--image', out / 'haltest.img', '--out', flash])
     start = time.monotonic()
+    card = ['--sdcard', str(sdcard)] if sdcard else []
     run(EMU + ['start', name, '--device', f'siemens-{board}', '--flash', flash, '--serial',
-               '--trace-io', 'GPIO', '--trace-time'])
+               '--trace-io', 'GPIO', '--trace-time'] + card)
     try:
         subprocess.run(EMU + ['wait', name, '--serial', END, '--timeout', str(timeout)],
                        cwd=ROOT)
@@ -207,6 +212,7 @@ def main():
     p.add_argument('--name', help='emulator instance (default: haltest-<board>)')
     p.add_argument('--timeout', type=float, default=120, help='seconds to wait for the result')
     p.add_argument('--no-build', action='store_true', help='use the existing image')
+    p.add_argument('--sdcard', type=Path, help='card directory or image (default: no card)')
     p.add_argument('--expect-fail', action='append', metavar="'SUITE: TEST'",
                    help='pass only if exactly these tests fail (repeatable)')
     a = p.parse_args()
@@ -216,7 +222,7 @@ def main():
 
     files = [suite_file(s) for s in (a.suite or default_suites())]
     log, trace = emulate(a.board, files, str(Path(base).resolve()),
-                         a.name or f'haltest-{a.board}', a.timeout, not a.no_build)
+                         a.name or f'haltest-{a.board}', a.timeout, not a.no_build, a.sdcard)
     print(log.replace('\0', ''), end='' if log.endswith('\n') else '\n')
     failures, summary = check(a.board, log, trace, a.expect_fail)
     for f in failures:

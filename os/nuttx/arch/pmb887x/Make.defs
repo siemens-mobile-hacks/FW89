@@ -22,7 +22,7 @@ FW89_SRC := ../../../../fw89
 VPATH += $(FW89_SRC)/hal/src/boot $(FW89_SRC)/hal/src/stm $(FW89_SRC)/hal/src/usart
 VPATH += $(FW89_SRC)/hal/src/dif $(FW89_SRC)/hal/src/i2c $(FW89_SRC)/hal/src/light
 VPATH += $(FW89_SRC)/hal/src/gpio $(FW89_SRC)/hal/src/keypad $(FW89_SRC)/hal/src/cfi
-VPATH += $(FW89_SRC)/hal/src/dsp $(FW89_SRC)/hal/src/pmic
+VPATH += $(FW89_SRC)/hal/src/dsp $(FW89_SRC)/hal/src/pmic $(FW89_SRC)/hal/src/mmci
 VPATH += $(FW89_SRC)/platform/display $(FW89_SRC)/platform/input $(FW89_SRC)/platform/flashmap
 VPATH += $(FW89_SRC)/platform/dsp $(FW89_SRC)/platform/pmic
 VPATH += $(FW89_SRC)/gen
@@ -35,7 +35,7 @@ CHIP_CSRCS = pmb887x_start.c pmb887x_mmu.c pmb887x_irq.c pmb887x_timer.c pmb887x
 CHIP_CSRCS += pmb887x_idle.c pmb887x_cache.c
 
 HAL_CSRCS = boot.c wdt.c clock.c ebu.c hwid.c stm.c usart.c dif.c w2182.c i2c.c light.c gpio.c keypad.c
-HAL_CSRCS += dsp.c pmic_audio.c
+HAL_CSRCS += dsp.c pmic_audio.c mmci.c
 CHIP_CSRCS += $(HAL_CSRCS)
 CHIP_CSRCS += display.c jbt6k71.c ssd1286.c
 CHIP_CSRCS += flashmap.c
