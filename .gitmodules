@@ -1,0 +1,15 @@
+[submodule "third_party/nuttx"]
+	path = third_party/nuttx
+	url = https://github.com/apache/nuttx.git
+[submodule "third_party/nuttx-apps"]
+	path = third_party/nuttx-apps
+	url = https://github.com/apache/nuttx-apps.git
+[submodule "third_party/lvgl"]
+	path = third_party/lvgl
+	url = https://github.com/lvgl/lvgl.git
+[submodule "third_party/littlefs"]
+	path = third_party/littlefs
+	url = https://github.com/littlefs-project/littlefs.git
+[submodule "third_party/bsp"]
+	path = third_party/bsp
+	url = https://github.com/Azq2/pmb887x-dev.git

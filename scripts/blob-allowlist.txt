@@ -1,0 +1,3 @@
+# Exceptions to the blob guard's size and file-name rules (never to the hash rule).
+# One glob per line, matched against the repository-relative path. Give the reason in a comment.
+# Files under test/fixtures/ are exempt from the size rule without being listed here.
