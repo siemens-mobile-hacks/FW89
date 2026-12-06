@@ -1,0 +1,176 @@
+# S75 board (from the service schematic)
+
+## Summary
+
+What the S75's service schematic says about the parts FW89 v1 drives. The last section checks every
+pin in FW89's generated board data (`tools/boardgen/boardgen.py --board s75`) against the
+schematic.
+
+The big difference from the EL71: the S75's **display and digital audio don't connect to the
+SGOLD2 directly**. They pass through an ATI Imageon W2182 multimedia chip (D5400), which also runs
+the camera and the LED flash (facts 25–32). On the real phone, FW89 has to power the W2182, take it
+out of reset and put it in bypass before the LCD or the PMIC's I2S link works. The emulator has no
+W2182 and wires both straight to the SGOLD2
+([../emu-gaps/2026-12-06-s75-w2182-missing.md](../emu-gaps/2026-12-06-s75-w2182-missing.md)).
+
+Otherwise the S75 agrees with the bsp. The card detect is active-low as the emulator models it
+(fact 13). It has one speaker for calls and ringing (fact 34). GPIO 17, which the bsp calls
+`LIGHT_PWM3`, is the IrDA transmitter (fact 40).
+
+## Sources
+
+All facts come from `/workspace/reference/schematic/S75_schem/S75_schematic.PDF` (40 pages,
+text-searchable; byte-identical to `/workspace/TgSorted/3-reference/schematics/S75_schem.rar`'s
+copy; never copied into the repo), read with `pdftotext -layout` and checked against renders of the
+sheet regions. It holds two boards:
+
+| PDF pages | Board | Sheets used here |
+|---|---|---|
+| 1–32 | "X75 Minos B2", Variante 1, Siemens AG 90877, drawn 03.06.2004, version 8 (change 29606, 28.07.2005) | p7 = sheet4 hit points, p8 = sheet10 SGOLD2, p9 = sheet11 supply, p10 = sheet12 flash/SDRAM, p11 = sheet13 PMIC, p12 = sheet14 battery, p13 = sheet15 IO connector, p15 = sheet17 speaker, p17 = sheet21 vibra, p18 = sheet22 display connector, p19 = sheet23 backlight, p20 = sheet26 IrDA, p21 = sheet27 MMI connector and side keys, p25 = sheet48 MMC reader, p26 = sheet49 LED flash, p27 = sheet51 Bluetooth, p28 = sheet54 audio/video interface (W2182) |
+| 33–40 | "MMI X75 Minos" keypad board, variant 1, 2 layers, 102117, 11.11.2004 (version 2, 28.01.2005) | p36 = sheet1 keypad |
+
+Ball names, GPIO numbers and confidence levels as in [board-el71.md](board-el71.md): *schematic*
+means drawn in the service schematic and not yet tried; *inference* means concluded from the
+drawing.
+
+## Facts
+
+### Keypad, END and side keys
+
+| # | Fact | Phones | Source | Confidence |
+|---|---|---|---|---|
+| 1 | The keypad board connects through X2705 (14-pin board-to-board): 1 VBOOST, 2 GND, 3 KP_OUT2, 4 KP_OUT1, 5 KP_OUT0, 6–10 KP_IN0–KP_IN4, 11 KB_ON_OFF, 12 LIGHT_KP, 13 KP_OUT3, 14 KP_IN5_OUT6. KP_IN5 carries the extra column `KP_IN5_OUT6`; KP_IN6 is `BT_WAKEUP_GSM` (fact 41). | s75 | p21/sheet27; p8/sheet10 | schematic |
+| 2 | Digit keys: KP_OUT0 × KP_IN1–4 = 1, 4, 7, *; KP_OUT1 × KP_IN1–4 = 2, 5, 8, 0; KP_OUT2 × KP_IN1–4 = 3, 6, 9, #. | s75 | p36/keypad sheet1 | schematic |
+| 3 | Column KP_OUT3: KP_IN0 NAV_UP, KP_IN1 NAV_RIGHT, KP_IN2 NAV_CENTER, KP_IN3 NAV_LEFT, KP_IN4 NAV_DOWN. | s75 | p36 | schematic |
+| 4 | Column KP_IN5_OUT6: KP_IN0 SEND, KP_IN1 OPERATOR, KP_IN2 TASK, KP_IN3 SOFT_LEFT, KP_IN4 SOFT_RIGHT. The bsp names [1,6] BROWSER and [2,6] MUSIC: the positions agree; the schematic's names are the hardware labels, the bsp's the stock firmware's (inference). | s75 | p36; bsp `siemens-s75.toml` | schematic |
+| 5 | END (SG2930 on the keypad board) connects `KB_ON_OFF` to GND; KB_ON_OFF goes to the PMIC's ON_OFF input, and the PMIC's ON_OFF_OUT drives `KP_IN0`, as on the EL71. | s75 | p36; p11/sheet13 | schematic |
+| 6 | Side keys are two rockers on the main board, common to GND: left rocker SG2702 UP = KP_IN3, DOWN = KP_IN4; right rocker SG2701 UP = KP_IN2, DOWN = KP_IN1. | s75 | p21/sheet27 | schematic |
+| 7 | The bsp's [n,10] keys: VOLUME_UP [2,10] and VOLUME_DOWN [1,10] are the right rocker, CAMERA [3,10] and PLAY_PAUSE [4,10] the left rocker. The positions agree; which rocker is "volume" isn't labelled. | s75 | as above; bsp `siemens-s75.toml` | schematic (names: inference) |
+
+### Memory card
+
+| # | Fact | Phones | Source | Confidence |
+|---|---|---|---|---|
+| 8 | Socket X4800 ("MMC-X75", an RS-MMC/MMC socket, 7 contacts + shield): 7 DAT, 6 VSS, 5 CLK, 4 VDD, 3 VSS, 2 CMD, 1 CD_DAT3, 0 GND. | s75 | p25/sheet48 | schematic |
+| 9 | Only MMCI_CMD, MMCI_DAT0 and MMCI_CLK reach the socket, through 0R EMC resistors R4803/R4805/R4804. MMCI_DAT1 (D12) goes only to SW_TP1060, MMCI_DAT3 to SW_TP1061, MMCI_DAT2 is unconnected. So the card runs in 1-bit mode. | s75 | p25/sheet48; p8/sheet10 | schematic |
+| 10 | Socket pin 1 (CD_DAT3) is tied to MMC_VCC, so the card can't be put in SPI mode. | s75 | p25/sheet48 | schematic |
+| 11 | Card power: LP3985ITLX-2.9 (N4800), enable VEN = `MMC_VCC_EN` = CLKOUT0 (GPIO 58), output MMC_VCC 2.9 V (C4800 2U2). | s75 | p25/sheet48; p8/sheet10 | schematic |
+| 12 | VDDP_MMC (the SGOLD2's MMC pad supply) is on the always-on 2.9V rail. | s75 | p9/sheet11 | schematic |
+| 13 | Card detect: `MMCI_CD` (FCDP_RB, GPIO 77, the bsp's `MMC_CD`) ← R4807 1K ← a node with R4806 220K pull-up to 1.8V_MEM1 and C4806 10N to GND, wired to the socket's second VSS contact. A card grounds that contact, so MMCI_CD is **low with a card** and high without, whether or not the card is powered. This matches the emulator's `sd-slot`. | s75 | p25/sheet48 | schematic (contact: inference from the socket symbol) |
+
+### Battery, charger and analog inputs
+
+| # | Fact | Phones | Source | Confidence |
+|---|---|---|---|---|
+| 14 | Battery voltage: BATT+ → R1022 330K → `VBAT` → R1023 220K → GND, into M_1 (W17). Matches the bsp `M_1` divider (0.4 × BATT+). | s75 | p8/sheet10 | schematic |
+| 15 | M_0 = `TVCXO` (VCXO temperature, R1018 15K); M_7 = `AKKU_TYP` (battery type resistor); M_9 = `BREF` (R1021 15K 1% to GND); M_2 only on SW_TP1044; M_10 has R1039 100K to GND, labelled "HW_DET" (a board-variant resistor; the bsp doesn't model M_10). | s75 | p8/sheet10 | schematic |
+| 16 | Battery connector X1400: 1 BATT+, 2 AKKU_TYP (BAV99T clamp), 3 GND. No temperature contact; the PMIC's TBATT is tied to 2.65V. | s75 | p12/sheet14; p11/sheet13 | schematic |
+| 17 | Charger path and control as on the EL71 ([board-el71.md](board-el71.md) facts 29–30): IO connector POWER → SI5933DC FET pair → sense resistor → BATT+, gate drive from the PMIC; the SGOLD2's only charger pin is `PM_CHARGE_UC` (T_OUT1, GPIO 44). | s75 | p11/sheet13; p13/sheet15 | schematic |
+
+### PMIC
+
+| # | Fact | Phones | Source | Confidence |
+|---|---|---|---|---|
+| 18 | D1300 "MOZART", the same part and wiring as the EL71 for I2C (TWI_CLK/TWI_DATA on I2C_CLK/I2C_DAT, TWI_INT → PM_INT, TWI_INT_CTRL to GND), regulators, ON_OFF/ON_OFF_OUT, RESET_N, RESET2_N → FLASH_RESET and the charger. No address pin is drawn. | s75 | p11/sheet13 | schematic |
+| 19 | Watchdog: `PM_WADOG` (DSPOUT1, GPIO 62) → R1308 22K → WDOG. A second net stub `PM_WADOG2` is drawn but unconnected. | s75 | p11/sheet13; p8/sheet10 | schematic |
+| 20 | Unlike the EL71, the PMIC's SSC port is wired: SSC_CLK = PM_SSC_SCLK, SSC_CS = `PM_SSC_CS` (T_OUT6, GPIO 49), SSC_DATA_IN = PM_SSC_MTSR, SSC_DATA_OUT = PM_SSC_MRST, to the SGOLD2's SSC1. | s75 | p11/sheet13; p8/sheet10 | schematic |
+| 21 | The regulators label their rails directly: VREG2A/VREG2B = 1.5V_UC and 1.5V_DSP; the rest as on the EL71 (2.9V, 2.65V, 1.8V_MEM1/2, VDD_USB, VDD_VIBRA, VDD_SIM, VDD_RTC). | s75 | p11/sheet13 | schematic |
+
+### Display
+
+| # | Fact | Phones | Source | Confidence |
+|---|---|---|---|---|
+| 22 | Display connector X2200 (20 pins): 1 DISP_CD, 2 DISP_RESET1, 3 DISP_CS1, 4 DISP_VD, 5 GND, 6 DISP_D0, 7 2.9V, 8 GND, 9 VBOOST, 10 LIGHT_DISP, 11 GND, 12 DISP_RD, 13 DISP_WR, 14–20 DISP_D1–D7. The controller isn't named (the bsp says SSD1286). | s75 | p18/sheet22 | schematic |
+| 23 | The DISP_* nets come from the W2182's display port, not from the SGOLD2. The SGOLD2's DIF lines go to the W2182 host interface (fact 26). | s75 | p28/sheet54; p8/sheet10 | schematic |
+| 24 | On the SGOLD2, DIF_RESET1 (D6) goes only to test point SW_TP1097, and DIF_HD (B4) only to SW_TP1051. DIF_VD (B3) is `EXT_FL_TRIG` and DIF_RESET2 (C4) is `RF_TPA_DIG`, as in the bsp. | s75 | p8/sheet10 | schematic |
+
+### W2182 multimedia processor
+
+| # | Fact | Phones | Source | Confidence |
+|---|---|---|---|---|
+| 25 | D5400 is an ATI Imageon W2182. Its core supply is an LM2770 (N5400) from BATT+_ATI, enabled by `MM_EN` (I2S1_CLK1, GPIO 112); its I/O rails are 2.65V and 1.8V_MEM1; it gets CLK32. | s75 | p28/sheet54; p8/sheet10 | schematic |
+| 26 | Host interface, a 16-bit bus: DQ0–7 = CIF_D0–7, DQ8–15 = DIF_D0–7; AD0 = DIF_CD, AD1 = GND, AD2 = `DIF_BYPASS`, AD20 = DIF_CS1; CSB = DIF_CS2, WEB = DIF_WR, OEB = DIF_RD; WAITB → CIF_PCLK; INT0B → `MM_INT0` (CIF_RESET, GPIO 90); INT1B → `MM_INT1` (DSPIN1, GPIO 63); RESETB ← `DIF_RESET`. | s75 | p28/sheet54 | schematic |
+| 27 | `DIF_BYPASS` is the SGOLD2's CIF_HSYNC (ball A8, GPIO 87) and `DIF_RESET` is CLKOUT2 (ball E9, GPIO 89). CIF_VSYNC is unconnected. | s75 | p8/sheet10 | schematic |
+| 28 | The W2182 drives the display: DISP_D0–7, DISP_CS1, DISP_CD, DISP_WR, DISP_RD, DISP_RESET1, DISP_VD. So the LCD's reset is a W2182 output. | s75 | p28/sheet54 | schematic |
+| 29 | The digital audio passes through the W2182: the SGOLD2's I2S2 lines (named I2S2_CLK0_TX, I2S2_CLK1_RX, I2S2_RX, I2S2_TX, I2S2_WA0_TX, I2S2_WA1_RX) go to the W2182, and the W2182 connects to the PMIC's RXCLO/RXWAO/RXDAO and TXCLO/TXWAO/TXDAO. | s75 | p28/sheet54; p8/sheet10; p11/sheet13 | schematic |
+| 30 | The camera (CAM_* nets), the LED flash controls `LED_FL_EN` and `LED_FL_TRIG`, and `EXT_FL_TRIG` are W2182 signals too. | s75 | p28/sheet54; p26/sheet49 | schematic |
+| 31 | So, on real hardware, showing anything on the LCD or playing audio through the PMIC needs MM_EN high, DIF_RESET released, and the W2182 set to pass the SGOLD2's display and I2S traffic through (presumably what DIF_BYPASS selects, plus W2182 registers). How the stock firmware does it is not known. | s75 | facts 25–29 | inference |
+| 32 | The bsp (`siemens-sg2-x75.toml`, `siemens-s75.toml`) has no W2182 and no aliases for GPIO 87 or 89; it wires LCD0 to the DIF with RESET = DIF_RESET1 (a test pad on this board) and the PMIC's I2S straight to the DSP. The C81 board file, also a W2182 phone, does name them: `CIF_HSYNC = "DIF_BYPASS"`, `CLKOUT2 = "DIF_RESET"`. | s75 | bsp files | schematic |
+
+### Audio
+
+| # | Fact | Phones | Source | Confidence |
+|---|---|---|---|---|
+| 33 | The SGOLD2's earpiece driver isn't used: EP_P1-1 goes only to SW_TP1015 and EP_N1 is unconnected. EP_PA1-1 and EP_PA2 feed the PMIC's LINEB/LINEA as `VAFL`/`VAFR` through C1073/C1072 100N; EPREF-1 is on SW_TP1043. | s75 | p8/sheet10; p11/sheet13 | schematic |
+| 34 | One speaker (sheet17 "SPEAKER SOLUTION 1"): PMIC MONO1_OUT/MONO2_OUT (bridged) → R1701/R1702 0R → XG1702/XG1703. It serves both calls and ringing (inference: there's no other speaker output). The bsp agrees: a LOUDSPEAKER on PMIC:MONO and no RECEIVER. | s75 | p15/sheet17; bsp `siemens-sg2-x75.toml` | schematic |
+| 35 | Headset: PMIC STEREO1_OUT, STEREO2_OUT and PHANTOM_BUF_OUT → IO connector pins 8, 10, 9; headset microphone MICEA (12) and MICEB (14). The PMIC's MIC1A/MIC1B are wired through 33N (unlike the EL71). No headset-detect pin: detection goes through the IO connector's serial lines, as on the EL71. | s75 | p13/sheet15; p11/sheet13 | schematic (detection: inference) |
+
+### Lights, vibra
+
+| # | Fact | Phones | Source | Confidence |
+|---|---|---|---|---|
+| 36 | Backlight sinks: PMIC LIGHT_PWM1 → V2302 → `LIGHT_DISP` (R2311 39R); LIGHT_PWM2 → V2330 → `LIGHT_KP` (R2332 120R). The keypad LEDs V11–V16 are on the keypad board, VCC_LIGHT to LIGHT_KP. | s75 | p19/sheet23; p36 | schematic |
+| 37 | All LED anodes are on VBOOST from the LM2733 boost converter N1330, whose SHDN is gated exactly as on the EL71: D1391 NAND of the PMIC's VSIM1CTRL (G3) and `LED_FL_OFF` (GPIO 43), D1392 AND with `EXTBOOST_EN` (PMIC LED2). So the backlight needs EXTBOOST_EN high and not both VSIM1CTRL and LED_FL_OFF high. | s75 | p11/sheet13 | schematic (condition: inference) |
+| 38 | Vibra: PMIC `VDD_VIBRA` → connector XG2100 (2 contacts), with RB548W V2100 across it. | s75 | p17/sheet21 | schematic |
+
+### Serial port, IrDA, test points, JTAG
+
+| # | Fact | Phones | Source | Confidence |
+|---|---|---|---|---|
+| 39 | IO connector X1504 (12 contacts + 13/14): 1 POWER, 3 TX, 4 RX, 5 CTS, 6 RTS, 7 DCD, 8 STEREO1_OUT, 9 PHANTOM_BUF_OUT, 10 STEREO2_OUT, 11 GND_MIC, 12 MICEA, 14 MICEB ("* means only graphical symbol" on CTS and DCD). The lines pass Z1501 (EMIF05MUX02) enabled by `SERIAL_EN` (T_OUT10, GPIO 53) to AC_TX, AC_RX, AC_CTS, AC_RTS, AC_DCD; USB shares contacts through R1531/R1532. USART0 RTS/CTS are crossed as on the EL71. | s75 | p13/sheet15; p8/sheet10 | schematic |
+| 40 | USART1_TXD (G18, GPIO 17) is `IR_TX` and USART1_RXD (F17, GPIO 16) is `IR_BT_RX`: the IrDA transceiver (sheet26, shutdown SD = `IR_SEL`, T_OUT12) and the Bluetooth chip's HCI share USART1's receive line. The bsp calls GPIO 17 `LIGHT_PWM3` (an EL71 name; the S75 has no such light). | s75 | p8/sheet10; p20/sheet26; p27/sheet51 | schematic |
+| 41 | `BT_WAKEUP_GSM` is KP_IN6; Bluetooth is a BRF6150 (D5100) with HCI on USART1 (BT_TX from IRDA_TX, BT_RTS/BT_CTS). | s75 | p8/sheet10; p27/sheet51 | schematic |
+| 42 | JTAG and trace pads: DB_TDI TP1016, DB_TDO TP1017, DB_TMS TP1018, DB_TCK TP1019, DB_TRST TP1020, DB_RTCK TP1021, plus DB_ETMSYNC, DB_ETMCLK and DB_TRACEPKT2/4–7 on SW_TP1022 onwards. EBU address test points SW_TP1200–1231 carry the note "SW-TESTPUNKTE must be available without opening the mobile case!". | s75 | p8/sheet10; p10/sheet12 | schematic |
+| 43 | Hardware ID straps: HW_DET_MOB_TYPE1 (R1045), TYPE2 (PIPESTAT1, R1046), TYPE3 (PIPESTAT2, R1047), HW_DET_BLUETOOTH (R1055), HW_DET_BAND_SEL (R1052) 100K to GND ("Minos solution"); TYPE4 (TRACEPKT0) to GND through XG1012. All zero: ID 400, as `boards/s75.toml` says. | s75 | p8/sheet10 | schematic |
+
+### Flash and SDRAM
+
+| # | Fact | Phones | Source | Confidence |
+|---|---|---|---|---|
+| 44 | One Intel PF38F4460LVYTB0 stack (D1250): F1_CE = CS0_FLASH, F2_CE = CS2_FLASH, F3_CE = CS3_MEMORY, R1_CS = CS1_SDRAM, F_RST = FLASH_RESET, F_CLK = BFCLKO, F_WP1/2 R1252 100K, F_VPP R1254 10K. This confirms the second flash die on CS2, which [../research/flash-and-boot.md](../research/flash-and-boot.md) marks as assumed and the bsp models (CS0 0x880D, CS2 0x881C). | s75 | p10/sheet12 | schematic |
+
+## Cross-check with FW89's board data
+
+Pins in `tmp/gen/s75/board.h` (boardgen from `boards/s75.toml` and the bsp), against p8/sheet10
+unless noted. Keypad pins 0–4 and 7–10 agree as on the EL71.
+
+| GPIO | FW89 name | SGOLD2 pin (ball) | Schematic net | Result |
+|---|---|---|---|---|
+| 5 | KP_IN5_OUT6 | KP_IN5 | KP_IN5_OUT6 | agrees |
+| 6 | BT_WAKEUP_GSM | KP_IN6 | BT_WAKEUP_GSM | agrees |
+| 11–15 | AC_RX, AC_TX, AC_CTS, AC_RTS, AC_DCD | USART0_RXD, TXD, RTS, CTS, DSPOUT0 | same | agrees |
+| 16 | BT_RX | USART1_RXD (F17) | IR_BT_RX | agrees (shared with IrDA) |
+| 17 | LIGHT_PWM3 | USART1_TXD (G18) | **IR_TX** | **differs** (fact 40) |
+| 18, 19 | BT_RTS, BT_CTS | USART1_RTS, CTS | same | agrees |
+| 35–38 | BT_PCM_* | I2S1_CLK0, RX, TX, WA0 | same | agrees |
+| 43–51 | LED_FL_OFF, PM_CHARGE_UC, RF_FE_CTR_GSM/DCS/RX, RF_ANT_DET, PM_SSC_CS, PM_RF2_EN, RF_BAND_SW | T_OUT0–8 | same | agrees |
+| 53 | SERIAL_EN | T_OUT10 | SERIAL_EN | agrees (T_OUT9 and T_OUT11 are test pads only) |
+| 55 | IR_SEL | T_OUT12 | IR_SEL | agrees |
+| 57 | PM_RINGIN | RF_STR1 | PM_RINGIN | agrees |
+| 58 | MMC_VCC_EN | CLKOUT0 | MMC_VCC_EN | agrees |
+| 61, 62 | CLK32, PM_WADOG | DSPIN0, DSPOUT1 | same | agrees |
+| 63 | MM_INT1 | DSPIN1 | MM_INT1 | agrees |
+| 66–70, 72 | HW_DET_* | PIPESTAT0–2, TRACEPKT0, 1, 3 | same | agrees; ID 400 (fact 43) |
+| 77 | MMC_CD | FCDP_RB | MMCI_CD | agrees, polarity too (fact 13) |
+| 90 | MM_INT0 | CIF_RESET (C8) | MM_INT0 | agrees |
+| 100 | EXT_FL_TRIG | DIF_VD (B3) | EXT_FL_TRIG | agrees |
+| 101 | RF_TPA_DIG | DIF_RESET2 (C4) | RF_TPA_DIG | agrees |
+| 110 | BT_TX | IRDA_TX | BT_TX | agrees |
+| 112 | MM_EN | I2S1_CLK1 | MM_EN | agrees |
+| 87, 89 | (none) | CIF_HSYNC, CLKOUT2 | **DIF_BYPASS, DIF_RESET** | **missing** in the bsp (fact 32) |
+
+Other board data:
+- **LCD0:** `boards/s75.toml` (via the bsp) puts the SSD1286 on the DIF with RESET = DIF_RESET1.
+  On this board DIF_RESET1 is a test pad and the panel sits behind the W2182 (facts 23–28). This
+  is fine in the emulator, but a driver written against it won't light the real screen.
+- **Audio:** the bsp's PMIC I2S on `DSP:I2S2_*` skips the W2182 (fact 29).
+- **Keys:** positions agree (facts 4, 6, 7); [1,6]/[2,6] are labelled OPERATOR/TASK on the keypad.
+- **ADC:** `M_1` 330k/220k agrees (fact 14).
+- **Flash:** CS0 + CS2 agree (fact 44).
+
+## Open questions
+
+- How the W2182 is set up for bypass and what the stock firmware writes to it (fact 31). This
+  blocks the S75 display and audio on hardware, not in the emulator.
+- Whether DIF_BYPASS high or low selects bypass.
+- The `SERIAL_EN` level that enables the serial switch (as on the EL71).

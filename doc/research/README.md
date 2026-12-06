@@ -7,6 +7,7 @@ conclusion that no source states directly. "(unverified)" marks a claim nobody h
 | File | Contents |
 |---|---|
 | [hardware.md](hardware.md) | EL71 and S75 hardware, the other target phones, memory map, datasheets |
+| [schematics.md](schematics.md) | Index of the service schematics, platform per model, later SGOLD2 targets compared |
 | [flash-and-boot.md](flash-and-boot.md) | Flash layout, how the bootcore starts the firmware, protected regions |
 | [stock-firmware.md](stock-firmware.md) | How the stock EL71 firmware is built: RTOS, layers, components |
 | [dsp.md](dsp.md) | The TeakLite DSP: mask ROM, startup stream, command interface, audio path |
