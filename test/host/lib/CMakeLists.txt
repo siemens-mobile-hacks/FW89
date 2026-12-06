@@ -30,12 +30,11 @@ endfunction()
 fw89_lib_test(test_text fw89_text)
 fw89_lib_test(test_path fw89_path)
 fw89_lib_test(test_bus fw89_bus)
-# Power cuts (cut.h) replace the calls that change files (GNU ld, host only).
-set(FW89_CUT_WRAP -Wl,--wrap=write,--wrap=pwrite,--wrap=fsync,--wrap=rename,--wrap=unlink)
 set(FW89_LIB_TEST_ARGS "${CMAKE_CURRENT_BINARY_DIR}/safefile-work")
 fw89_lib_test(test_safefile fw89_safefile)
 set(FW89_LIB_TEST_ARGS "${CMAKE_CURRENT_BINARY_DIR}/settings-work")
 fw89_lib_test(test_settings fw89_settings)
+# Power cuts at every step (cut.h; FW89_CUT_WRAP from ../CMakeLists.txt).
 foreach(t test_safefile test_settings)
 	target_sources(${t} PRIVATE cut.c)
 	target_link_options(${t} PRIVATE ${FW89_CUT_WRAP})

@@ -111,10 +111,8 @@ int safefile_commit(struct safefile *f) {
 int safefile_replace(const char *path, const void *data, size_t n) {
 	struct safefile f;
 
-	if (safefile_begin(&f, path) < 0) {
-		safefile_abort(&f);
+	if (safefile_begin(&f, path) < 0)
 		return f.err;
-	}
 	safefile_write(&f, data, n);
 	return safefile_commit(&f);
 }

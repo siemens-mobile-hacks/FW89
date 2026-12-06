@@ -33,6 +33,10 @@ foreach(t mediatool test_mediad)
 	target_link_libraries(${t} PRIVATE fw89_mediad)
 	target_include_directories(${t} PRIVATE "${FW89_ROOT}/services/mediad/src")
 endforeach()
+# Power cuts at every step of mediad's file updates (../lib/cut.h).
+target_sources(test_mediad PRIVATE ../lib/cut.c)
+target_include_directories(test_mediad PRIVATE ../lib)
+target_link_options(test_mediad PRIVATE ${FW89_CUT_WRAP})
 
 set(FW89_MEDIA_ENV
 	"TAGDUMP=$<TARGET_FILE:tagdump>"

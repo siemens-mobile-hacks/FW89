@@ -41,7 +41,11 @@ enum {
 	SAFEFILE_RECOVERED = 1, /* <path> was missing; its valid .tmp was renamed into place */
 };
 
-/* Starts an update of path: creates <path>.tmp, or truncates a stale one. */
+/*
+ * Starts an update of path: creates <path>.tmp, or truncates a stale one. On an error f->fd is -1
+ * and there is nothing to clean up. safefile_commit() always closes f->fd and sets it to -1, so
+ * "if (f.fd >= 0) safefile_abort(&f)" cleans up after any path.
+ */
 int safefile_begin(struct safefile *f, const char *path);
 
 /* Writes all n bytes. After an error nothing more is written and safefile_commit() fails. */
