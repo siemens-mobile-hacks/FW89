@@ -116,7 +116,17 @@ are set.
 only the data region is handed out, any other address panics, the S75's parameter blocks erase as
 four. `test/host/mklfs/` builds `tools/mklfs` with sanitizers, round-trips directories through
 images of both boards' data regions, and checks its littlefs parameters against
-`configs/common/data.defconfig` and `fw89_data.c`.
+`configs/common/data.defconfig`, `fw89_data.c` and the metadata_max patch.
+
+**Power cuts on the host** (`test/host/lib/cut.h`, D28): tests of code that replaces files on
+`/data` link `cut.c` with `FW89_CUT_WRAP` (`-Wl,--wrap=` for `write`, `pwrite`, `fsync`,
+`rename`, `unlink`; GNU ld). Each wrapped call is a step, and `rename()` removes an existing
+target in a step of its own first, as NuttX does. `cut_run(n, mode, fn, ctx, &ret)` runs `fn` in
+a forked child that dies before step n (`CUT_STOP`), after writing half of that write
+(`CUT_HALF`), or has that call fail with EIO and goes on (`CUT_FAIL`); calling it with n = 1, 2, …
+until it returns `CUT_NOT_REACHED` covers every step, and the parent then checks what a reader
+finds. `cut_arm()` makes calls fail in the test's own process. `test_safefile`, `test_settings`
+and `test_mediad` use it.
 
 ## Image tool
 
@@ -478,7 +488,7 @@ header saying what it changes and why, and must be rebased when the NuttX pin mo
 
 | Patch | Changes | Why |
 |---|---|---|
-| `0001-littlefs-metadata-max.patch` | `fs/littlefs`: option `CONFIG_FS_LITTLEFS_METADATA_MAX` (default 0, NuttX's behaviour) sets `lfs_config.metadata_max`; `configs/common/data.defconfig` sets 16384, and `tools/mklfs` formats with the same value | without it a littlefs metadata log grows to a whole erase block before it is compacted, and updates on `/data` slow from 10 to 1.6 a second within a minute in the emulator; with 16 KiB they stay at about 13 a second ([hw/nor-flash.md](hw/nor-flash.md#littlefs-under-nuttx), D28) |
+| `0001-littlefs-metadata-max.patch` | `fs/littlefs`: option `CONFIG_FS_LITTLEFS_METADATA_MAX` (default 0, NuttX's behaviour) sets `lfs_config.metadata_max`; `configs/common/data.defconfig` sets 16384, and `tools/mklfs` formats with the same value | without it a littlefs metadata log grows to a whole erase block before it is compacted, and updates on `/data` slow from 10 to 1.4 a second within a minute in the emulator; with 16 KiB they stay at about 12 a second ([hw/nor-flash.md](hw/nor-flash.md#littlefs-under-nuttx), D28) |
 
 To make or rebase a patch, change a scratch copy of the NuttX files and write a `diff -u` with
 `a/` and `b/` prefixes relative to NuttX's top directory below the header.
@@ -611,7 +621,7 @@ in `services/init/src/debug_cmd.c`.
 | `fw89 key-log` | `key-log: on t=<ms> slider=<levels>`, then a line per `/dev/keys` event until `fw89 key-log off` (`key-log: off`): `key-log: <ms> <press\|release\|long> <key> <role>`, `key-log: <ms> repeat <key> <role> <n>`, `key-log: <ms> slider <levels>` |
 | `fw89 fs write\|check PATH SIZE SEED` | writes a file of SIZE pseudo-random bytes from SEED, or compares a file with it (`fs: write … ok`, `fs: check PATH ok\|bad\|missing`) |
 | `fw89 fs fill DIR N SIZE`, `fs rm PATH`, `fs ls DIR`, `fs df` | N files `DIR/sNNN`; remove a file or a directory tree; list; littlefs blocks used (`fs: df blocks <n> used <n> bsize <bytes>`) |
-| `fw89 fs stress F`, `fs verify F` | rewrites F files round-robin (each via a .tmp and a rename) until reset, printing `fs: stress <version>` after each; after a restart, checks each file (`fs: verify <k> <version> [tmp]\|missing\|BAD`, `fs: verify done …`) |
+| `fw89 fs stress F`, `fs verify F` | rewrites F files round-robin through lib/safefile and, after each, saves its version in the lib/settings namespace `/data/stress/settings`, until reset, printing `fs: stress <version>` after each; after a restart, reads each file and the settings with recovery (`fs: verify <k> <version> [tmp]\|missing\|BAD`, `fs: verify settings <version> [tmp]\|default\|BAD`, `fs: verify done …`) |
 | `fw89 fs rate SECONDS F` | the stress pattern in a fresh `/data/rate` for SECONDS of phone time, printing the updates in each 5 s window (`fs: rate <s> <n>`, then `fs: rate done <n> in <ms>`) |
 | `fw89 rww [SECONDS] [HOLD_US]` | the read-while-write proof: littlefs writes for SECONDS (5) with every program and erase holding its partition busy for HOLD_US (15000), while the tick runs from flash; `rww: ops <n> at <lo>-<hi> … ticks <n> expected <n> OK\|FAIL` |
 | `fw89 tone FREQ SECONDS [VOLUME [speaker\|headset]]` | plays a sine of FREQ Hz computed on the ARM at 44.1 kHz mono through platform/dsp, at volume step 1–16 (default: the board's starting step) on the loudspeaker or the headset: `tone: start freq=… seconds=… volume=… output=…`, then `tone: done blocks=<n> underruns=<n> silence=<n>` or `tone: FAIL <step> <errno>`. Debug builds also play `tone 440 3` on the headset when the play/pause key is held (on the EL71 the side key the bsp calls PTT), for runs without a console |
