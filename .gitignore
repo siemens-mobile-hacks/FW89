@@ -1,0 +1,15 @@
+/build/
+/tmp/
+/.venv/
+node_modules/
+
+# Flash images and fullflash data are never committed (see AGENTS.md).
+*.bin
+*.img
+
+# WAV files are allowed only as test material.
+*.wav
+!/test/**/*.wav
+
+# The lint self-tests need deliberately bad file names.
+!/test/lint/**
