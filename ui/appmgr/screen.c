@@ -1,0 +1,253 @@
+/* SPDX-License-Identifier: MIT */
+/*
+ * Screens: building one from its def (the SDK calls in fw89/ui.h record what build() asks for;
+ * the objects are made afterwards), the chrome around the body, and the keys of the screen in
+ * front.
+ */
+#include <stdlib.h>
+#include <string.h>
+
+#include "ui/core.h"
+#include "ui_images.h"
+
+char *ui_strdup(const char *s) {
+	if (!s)
+		return NULL;
+	size_t n = strlen(s) + 1;
+	char *d = lv_malloc(n);
+	LV_ASSERT_MALLOC(d);
+	memcpy(d, s, n);
+	return d;
+}
+
+void ui_strset(char **dst, const char *s) {
+	char *n = ui_strdup(s);
+	lv_free(*dst);
+	*dst = n;
+}
+
+int32_t ui_body_top(const fw89_screen *s) {
+	return UI_BAR_STATUS + (s->title ? UI_BAR_HEADER : 0);
+}
+
+int32_t ui_body_height(const fw89_screen *s) {
+	return UI_SCREEN_H - UI_BAR_SOFTKEY - ui_body_top(s);
+}
+
+static void clear_record(fw89_screen *s) {
+	ui_strset(&s->title, NULL);
+	ui_strset(&s->pill, NULL);
+	ui_strset(&s->sk_left, NULL);
+	ui_strset(&s->sk_right, NULL);
+	ui_strset(&s->text, NULL);
+	ui_strset(&s->hint, NULL);
+	s->sk_icon = FW89_ICON_NONE;
+	s->body = UI_BODY_NONE;
+	s->title_data = false;
+}
+
+void ui_screen_refresh_chrome(fw89_screen *s) {
+	if (!s->obj)
+		return;
+	const char *l = s->sk_left, *r = s->sk_right;
+	uint16_t ic = s->sk_icon;
+	ui_overlay_softkeys(s, &l, &ic, &r);
+	if (ui_status.locked) {
+		l = r = NULL;
+		ic = FW89_ICON_LOCK_SIMPLE;
+	}
+	ui_softkeys_set(s->softkeys, l, ic, r);
+	if (s->status)
+		ui_statusbar_update(s->status);
+}
+
+void ui_screen_build(fw89_screen *s) {
+	clear_record(s);
+	s->building = true;
+	s->def->build(s);
+	s->building = false;
+
+	s->obj = ui_box(ui_root());
+	lv_obj_set_size(s->obj, UI_SCREEN_W, UI_SCREEN_H);
+	ui_set_bg(s->obj, UI_C_BG, LV_OPA_COVER);
+	if (s->wall) {
+		lv_obj_t *wall = lv_image_create(s->obj);
+		lv_image_set_src(wall, ui_img_wall[ui_theme_get()]);
+	}
+	s->status = ui_statusbar_create(s->obj, !s->noclock);
+	s->counter = NULL;
+	s->header = s->title ? ui_header_create(s->obj, s->title, s->title_data, s->pill, &s->counter)
+	                     : NULL;
+	s->bodyobj = ui_box(s->obj);
+	lv_obj_set_pos(s->bodyobj, 0, ui_body_top(s));
+	lv_obj_set_size(s->bodyobj, UI_SCREEN_W, ui_body_height(s));
+	s->widget = NULL;
+	switch (s->body) {
+		case UI_BODY_LIST:
+			ui_list_build(s);
+			break;
+		case UI_BODY_TEXT:
+			ui_textview_build(s, s->text);
+			break;
+		case UI_BODY_EMPTY:
+			ui_empty_build(s->bodyobj, s->empty_icon, s->text, s->hint);
+			break;
+		case UI_BODY_EDITOR:
+			ui_editor_build(s);
+			break;
+		case UI_BODY_CUSTOM:
+			if (s->custom)
+				s->custom(s, s->bodyobj);
+			break;
+		default:
+			break;
+	}
+	s->softkeys = ui_softkeys_create(s->obj, NULL, FW89_ICON_NONE, NULL);
+	s->ovobj = NULL;
+	if (s->ov != UI_OV_NONE)
+		ui_overlay_build(s);
+	ui_screen_refresh_chrome(s);
+}
+
+void ui_screen_unbuild(fw89_screen *s) {
+	if (!s->obj)
+		return;
+	lv_obj_delete(s->obj);
+	s->obj = s->status = s->header = s->counter = s->bodyobj = s->softkeys = s->ovobj = NULL;
+	s->widget = NULL;
+}
+
+static void free_overlay(fw89_screen *s) {
+	ui_strset(&s->sheet.title, NULL);
+	for (unsigned i = 0; i < s->sheet.count; i++)
+		ui_strset(&s->sheet.items[i], NULL);
+	s->sheet.count = 0;
+	struct fw89_dialog *d = &s->dialog.d;
+	lv_free((char *)d->title);
+	lv_free((char *)d->name);
+	lv_free((char *)d->meta);
+	lv_free((char *)d->text);
+	lv_free((char *)d->left);
+	lv_free((char *)d->right);
+	memset(d, 0, sizeof(*d));
+	ui_strset(&s->progress.title, NULL);
+	ui_strset(&s->progress.item, NULL);
+	ui_strset(&s->progress.counts, NULL);
+	ui_strset(&s->progress.bytes, NULL);
+}
+
+void ui_screen_overlay_close(fw89_screen *s) {
+	if (s->ovobj) {
+		lv_obj_delete(s->ovobj);
+		s->ovobj = NULL;
+	}
+	s->ov = UI_OV_NONE;
+	free_overlay(s);
+	ui_screen_refresh_chrome(s);
+	ui_changed();
+}
+
+void ui_screen_free(fw89_screen *s) {
+	if (s->def->destroy)
+		s->def->destroy(s);
+	ui_screen_unbuild(s);
+	ui_editor_free(s);
+	free_overlay(s);
+	clear_record(s);
+	lv_free(s);
+}
+
+/* Keys of the screen in front: its overlay, its own key function, its body, its app, then the
+   conventions (back). Returns true if something used the key. */
+bool ui_screen_key(fw89_screen *s, const struct fw89_key *k) {
+	if (s->ov != UI_OV_NONE)
+		return ui_overlay_key(s, k);
+	if (s->def->key && s->def->key(s, k))
+		return true;
+	switch (s->body) {
+		case UI_BODY_LIST:
+			if (ui_list_key(s, k))
+				return true;
+			break;
+		case UI_BODY_TEXT:
+			if (ui_textview_key(s, k))
+				return true;
+			break;
+		case UI_BODY_EDITOR:
+			if (ui_editor_key(s, k))
+				return true;
+			break;
+		default:
+			break;
+	}
+	if (s->app && s->app->def->key && s->app->def->key(s->app, k))
+		return true;
+	if (k->type == FW89_KEY_PRESS && (k->role == FW89_ROLE_SOFT_RIGHT || k->role == FW89_ROLE_END)) {
+		ui_back(s);
+		return true;
+	}
+	return false;
+}
+
+/* --- fw89/ui.h: chrome and bodies ----------------------------------------------------------- */
+
+void fw89_title(fw89_screen *s, const char *title) {
+	ui_strset(&s->title, title);
+}
+
+void fw89_title_data(fw89_screen *s, const char *title) {
+	ui_strset(&s->title, title);
+	s->title_data = true;
+}
+
+void fw89_title_pill(fw89_screen *s, const char *pill) {
+	ui_strset(&s->pill, pill);
+}
+
+void fw89_softkeys(fw89_screen *s, const char *left, uint16_t centre, const char *right) {
+	ui_strset(&s->sk_left, left);
+	ui_strset(&s->sk_right, right);
+	s->sk_icon = centre;
+	if (!s->building)
+		ui_screen_refresh_chrome(s);
+}
+
+void fw89_list(fw89_screen *s, unsigned count, int kind, fw89_row_fn row, unsigned focus) {
+	s->body = UI_BODY_LIST;
+	s->list.count = count;
+	s->list.kind = kind;
+	s->list.row = row;
+	if (!s->list.has_state) {
+		s->list.focus = focus;
+		s->list.scroll = 0;
+		s->list.has_state = true;
+	}
+	if (!s->building)
+		fw89_screen_rebuild(s);
+}
+
+void fw89_list_digits(fw89_screen *s, bool on) {
+	s->list.digits = on;
+}
+
+unsigned fw89_list_focus(fw89_screen *s) {
+	return s->list.focus;
+}
+
+void fw89_list_set_focus(fw89_screen *s, unsigned focus) {
+	s->list.focus = focus;
+	if (!s->building)
+		ui_list_redraw(s);
+}
+
+void fw89_textview(fw89_screen *s, const char *text) {
+	s->body = UI_BODY_TEXT;
+	ui_strset(&s->text, text);
+}
+
+void fw89_empty(fw89_screen *s, uint16_t icon, const char *line, const char *hint) {
+	s->body = UI_BODY_EMPTY;
+	s->empty_icon = icon;
+	ui_strset(&s->text, line);
+	ui_strset(&s->hint, hint);
+}

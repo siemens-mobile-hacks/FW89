@@ -1,0 +1,104 @@
+/* SPDX-License-Identifier: MIT */
+/*
+ * Translations: the tables tools/i18n/gen_strings.py compiles from assets/strings/. A key
+ * missing in the current language falls back to English, then to the key itself.
+ */
+#include <stdio.h>
+#include <string.h>
+
+#include "ui/core.h"
+
+static enum ui_lang lang = UI_LANG_EN;
+
+void ui_lang_set(enum ui_lang l) {
+	lang = l;
+}
+
+enum ui_lang ui_lang_get(void) {
+	return lang;
+}
+
+static int find(const char *key) {
+	int lo = 0, hi = UI_STR_COUNT - 1;
+	while (lo <= hi) {
+		int mid = (lo + hi) / 2;
+		int c = strcmp(ui_str_keys[mid], key);
+		if (c == 0)
+			return mid;
+		if (c < 0)
+			lo = mid + 1;
+		else
+			hi = mid - 1;
+	}
+	return -1;
+}
+
+static const char *lookup(const char *key) {
+	int i = find(key);
+	if (i < 0)
+		return NULL;
+	return ui_str_values[lang][i] ? ui_str_values[lang][i] : ui_str_values[UI_LANG_EN][i];
+}
+
+const char *ui_tr(const char *key) {
+	const char *s = lookup(key);
+	return s ? s : key;
+}
+
+/* CLDR plural categories of the catalog languages (tools/i18n/gen_strings.py FORMS). */
+static const char *plural(long n) {
+	unsigned long a = (unsigned long)(n < 0 ? -n : n);
+	if (lang == UI_LANG_RU) {
+		if (a % 10 == 1 && a % 100 != 11)
+			return "one";
+		if (a % 10 >= 2 && a % 10 <= 4 && (a % 100 < 12 || a % 100 > 14))
+			return "few";
+		return "many";
+	}
+	return a == 1 ? "one" : "other";
+}
+
+static void subst(char *buf, size_t len, const char *fmt, const char *name, long v) {
+	char num[24];
+	size_t o = 0, nl = strlen(name);
+	snprintf(num, sizeof(num), "%ld", v);
+	for (const char *p = fmt; *p && o + 1 < len; p++) {
+		if (p[0] == '{' && strncmp(p + 1, name, nl) == 0 && p[1 + nl] == '}') {
+			for (const char *q = num; *q && o + 1 < len; q++)
+				buf[o++] = *q;
+			p += nl + 1;
+		} else {
+			buf[o++] = *p;
+		}
+	}
+	buf[o] = '\0';
+}
+
+const char *ui_trn(const char *key, long n, char *buf, size_t len) {
+	char k[96];
+	snprintf(k, sizeof(k), "%s.%s", key, plural(n));
+	const char *fmt = lookup(k);
+	if (!fmt) {
+		snprintf(k, sizeof(k), "%s.other", key);
+		fmt = lookup(k);
+	}
+	if (!fmt)
+		fmt = ui_tr(key);
+	subst(buf, len, fmt, "n", n);
+	return buf;
+}
+
+void ui_date_short(char *buf, size_t len, int wday, int mday, int mon) {
+	char kw[24], km[24];
+	snprintf(kw, sizeof(kw), "ui.weekdays.%d", wday);
+	snprintf(km, sizeof(km), "ui.months.%d", mon);
+	snprintf(buf, len, "%s, %d %s", ui_tr(kw), mday, ui_tr(km));
+}
+
+const char *fw89_tr(const char *key) {
+	return ui_tr(key);
+}
+
+const char *fw89_trn(const char *key, long n, char *buf, size_t len) {
+	return ui_trn(key, n, buf, len);
+}

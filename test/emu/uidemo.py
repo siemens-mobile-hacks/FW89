@@ -1,0 +1,206 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+"""The UI demo walk (test/ui/uidemo.walk) in the emulator, with screenshot goldens (T4.2).
+
+Builds FW89's debug image (with apps/uidemo), makes a flash from the user's fullflash, boots it
+with the serial console and runs the walk: "cfg", "status" and "alert" become the console
+commands fw89 test-cfg / ui-status / ui-alert (the first cfg also turns on trace=1); "key" lines
+press keys through the board's role table (boards/<board>.toml [keys]); after each key the test
+waits for the phone's "ui: shown <path> keys <n>" line, which the UI prints once the screen shows
+the result of the n-th released key. "expect" checks that path; "shot NAME" compares the screen
+with test/emu/<board>/goldens/uidemo-NAME.png exactly (--update-goldens writes them). Also prints
+the LVGL heap and the list render time from "fw89 ui-bench" at the end.
+The instance is always stopped. Screenshots: build/run/<name>/uidemo-NAME.png.
+
+  test/emu/uidemo.py --board el71|s75 [--name N] [--no-build] [--update-goldens]
+"""
+import argparse
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+import tomllib
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+EMU = [sys.executable, str(ROOT / 'tools/emu/emu.py')]
+FW89IMG = str(ROOT / 'tools/fw89img/fw89img')
+WALK = ROOT / 'test/ui/uidemo.walk'
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from key_log import QEMU_KEYS  # noqa: E402
+
+SHORT_MS, LONG_MS = 120, 1500
+SHOWN = re.compile(rb'ui: shown (\S+) keys (\d+)\r?\n')
+
+
+def run(cmd):
+    print('+', ' '.join(str(c) for c in cmd), flush=True)
+    subprocess.run(cmd, cwd=ROOT, check=True)
+
+
+def emu_ok(*args):
+    return subprocess.run(EMU + [str(a) for a in args], cwd=ROOT).returncode == 0
+
+
+class Phone:
+    def __init__(self, name, board):
+        self.name = name
+        self.log = ROOT / 'build/run' / name / 'serial.log'
+        roles = tomllib.loads((ROOT / f'boards/{board}.toml').read_text())['keys']
+        self.keys = {role: QEMU_KEYS[key] for role, key in roles.items()}
+        self.keys.update({str(n): str(n) for n in range(10)})
+        self.keys.update({'star': QEMU_KEYS['STAR'], 'hash': QEMU_KEYS['HASH']})
+        self.releases = 0
+        self.path = None
+
+    def size(self):
+        return self.log.stat().st_size if self.log.exists() else 0
+
+    def wait(self, pattern, start, timeout=30):
+        """The first match of pattern in the serial log after byte start (polled)."""
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            m = pattern.search(self.log.read_bytes(), start)
+            if m:
+                return m
+            time.sleep(0.1)
+        return None
+
+    def command(self, text):
+        start = self.size()
+        word = text.split()[0]
+        if not emu_ok('serial', self.name, '--send', f'fw89 {text}\\r', '--expect',
+                      rf'{word}: (OK|FAIL[^\r\n]*)\r?\n', '--timeout', 30):
+            return f'no answer to "fw89 {text}"'
+        if re.search(rf'{word}: FAIL'.encode(), self.log.read_bytes()[start:]):
+            return f'"fw89 {text}" failed'
+        m = self.wait(SHOWN, start)
+        if not m:
+            return f'no "ui: shown" after "fw89 {text}"'
+        self.path = m.group(1).decode()
+        return None
+
+    def key(self, spec):
+        name, _, mode = spec.partition(':')
+        if name not in self.keys:
+            return f'no key for {name} on this board'
+        start = self.size()
+        hold = LONG_MS if mode == 'long' else SHORT_MS
+        if not emu_ok('key', self.name, f'{self.keys[name]}:{hold}'):
+            return f'emu.py key {spec} failed'
+        self.releases += 1
+        m = self.wait(re.compile(rb'ui: shown (\S+) keys %d\r?\n' % self.releases), start)
+        if not m:
+            return f'no "ui: shown ... keys {self.releases}" after key {spec}'
+        self.path = m.group(1).decode()
+        return None
+
+
+def walk(phone, a, rundir, failures):
+    first_cfg = True
+    for lineno, raw in enumerate(WALK.read_text().splitlines(), 1):
+        line = raw.split(' #')[0].strip()
+        if not line or line.startswith('#'):
+            continue
+        op, *args = line.split()
+        where = f'{WALK.name}:{lineno}'
+        err = None
+        if op in ('cfg', 'status', 'alert'):
+            cmd = {'cfg': 'test-cfg', 'status': 'ui-status', 'alert': 'ui-alert'}[op]
+            if op == 'cfg' and first_cfg:
+                args = ['trace=1'] + args
+                first_cfg = False
+            err = phone.command(' '.join([cmd] + args))
+        elif op == 'key':
+            err = phone.key(args[0])
+        elif op == 'type':
+            for d in args[0]:
+                err = err or phone.key(d)
+        elif op == 'expect':
+            if phone.path != args[0]:
+                err = f'front is {phone.path}, expected {args[0]}'
+        elif op == 'shot':
+            out = rundir / f'uidemo-{args[0]}.png'
+            golden = ROOT / 'test/emu' / a.board / 'goldens' / f'uidemo-{args[0]}.png'
+            if a.update_goldens:
+                if emu_ok('shot', phone.name, out):
+                    golden.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copyfile(out, golden)
+                else:
+                    err = f'screenshot {out.name} failed'
+            else:
+                diff = out.with_name(out.stem + '-diff.png')
+                if not emu_ok('shot', phone.name, out, '--compare', golden, '--diff', diff):
+                    err = f'{out.name} differs from {golden.relative_to(ROOT)} (diff: {diff})'
+        elif op == 'wait':
+            pass  # host-only: the emulator's own time passes anyway
+        else:
+            err = f'unknown step {op}'
+        if err:
+            failures.append(f'{where}: {err}')
+            if op not in ('shot', 'expect'):
+                return
+
+
+def check(a, base):
+    failures = []
+    out = ROOT / 'build' / f'{a.board}-debug'
+    if not a.no_build:
+        run([sys.executable, str(ROOT / 'tools/fw89.py'), 'build', '--board', a.board, '--debug'])
+    flash = out / 'flash-test-uidemo.bin'
+    run([FW89IMG, 'build-flash', '--flashmap', out / 'gen/flashmap.json', '--base', base,
+         '--image', out / f'fw89-{a.board}.img', '--out', flash])
+    name = a.name or f'ui-uidemo-{a.board}'
+    rundir = ROOT / 'build/run' / name
+    run(EMU + ['start', name, '--device', f'siemens-{a.board}', '--flash', flash, '--serial'])
+    try:
+        if not emu_ok('wait', name, '--serial', r'fw89_main: bus OK', '--timeout', 90):
+            return ['no "fw89_main: bus OK"']
+        phone = Phone(name, a.board)
+        # END held at power-on (the emulator's ONLINE start) also hides the keys on its input
+        # line, NAV_UP and SEND (doc/hw/keypad.md fact 6): start once it is up.
+        if b'input: END held at start' in phone.log.read_bytes() and not phone.wait(
+                re.compile(rb'input: END released\r?\n'), 0, timeout=60):
+            return ['no "input: END released"']
+        walk(phone, a, rundir, failures)
+        start = phone.size()
+        if emu_ok('serial', name, '--send', r'fw89 ui-bench\r', '--expect',
+                  r'ui-bench: heap [^\r\n]*\r?\n', '--timeout', 120):
+            text = phone.log.read_bytes()[start:].decode(errors='replace')
+            for line in text.splitlines():
+                if line.startswith('ui-bench:'):
+                    print(line.strip(), flush=True)
+        else:
+            failures.append('no "ui-bench" result')
+    finally:
+        emu_ok('stop', name)
+    for line in phone.log.read_text(errors='replace').splitlines():
+        if line.startswith('ui: FAIL') or line.startswith('fw89_main: ui -'):
+            failures.append(line.strip())
+    return failures
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    p.add_argument('--board', required=True, choices=['el71', 's75'])
+    p.add_argument('--base', help='fullflash (default: $FW89_FULLFLASH_<BOARD>)')
+    p.add_argument('--name', help='emulator instance (default: ui-uidemo-<board>)')
+    p.add_argument('--no-build', action='store_true', help='use the existing image')
+    p.add_argument('--update-goldens', action='store_true',
+                   help='write the screenshots to the goldens instead of comparing')
+    a = p.parse_args()
+    base = a.base or os.environ.get(f'FW89_FULLFLASH_{a.board.upper()}')
+    if not base:
+        sys.exit(f'uidemo: set FW89_FULLFLASH_{a.board.upper()} or --base')
+    failures = check(a, str(Path(base).resolve()))
+    for f in failures:
+        print(f'FAIL {a.board}: {f}')
+    print(f'{"PASS" if not failures else "FAIL"} {a.board}: uidemo')
+    sys.exit(1 if failures else 0)
+
+
+if __name__ == '__main__':
+    main()

@@ -135,7 +135,10 @@ static void drain(uint64_t now) {
 		if (empty)
 			break;
 
+		bool armed = core.end_armed;
 		input_core_keys(&core, scan.keys, scan.time_us);
+		if (!armed && core.end_armed)
+			hal_log(HAL_LOG_INFO, "input: END released");
 		raw_tail = (raw_tail + 1) % RAW_SCANS;
 	}
 	uint64_t due = slider_deadline();

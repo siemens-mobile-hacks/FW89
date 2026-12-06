@@ -1,0 +1,11 @@
+Upstream:  https://github.com/google/fonts (Noto Sans, Noto Sans Hebrew, Noto Sans Arabic,
+           Noto Sans JP, Noto Sans KR; SIL Open Font License 1.1, texts in OFL-*.txt here)
+Files:     the variable fonts named in tools/fonts/sources.toml, each pinned by google/fonts
+           commit and SHA-256 (Noto Sans and Noto Sans JP are the files the mockups use,
+           doc/ui/README.md "Fonts").
+Taken:     2026-12-06 (T4.2).
+Changes:   static instances at fixed axis values (fontTools varLib.instancer), reduced to the
+           characters of the enabled ranges in tools/fonts/fonts.toml, hinting removed; the CJK
+           fonts are split into parts under 512 KiB. These are Modified Versions under the OFL;
+           none uses a Reserved Font Name ("Source" is Adobe's, for Noto Sans JP and KR).
+Regenerate: .venv/bin/python tools/fonts/subset.py   (downloads the upstream files once)

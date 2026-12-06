@@ -1,0 +1,231 @@
+/* SPDX-License-Identifier: MIT */
+/*
+ * LVGL on the phones (doc/architecture.md section 6, "UI" and "Display"): the UI thread, the
+ * display driver (partial rendering into two SRAM buffers, sent by display_flush_async()), the
+ * tick, /dev/keys, the bus endpoint and the console commands of debug builds.
+ */
+#include <errno.h>
+#include <fcntl.h>
+#include <poll.h>
+#include <pthread.h>
+#include <semaphore.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+#include <unistd.h>
+
+#include <bus/bus.h>
+#include <platform/display.h>
+#include <platform/input.h>
+
+#include "lvgl.h"
+#include "ui/core.h"
+#include "ui/port.h"
+#include "ui/ui.h"
+#include "ui_assert.h"
+
+#define BUF_ROWS     (UI_DENSITY_COMPACT ? 44 : 40)
+#define STACK_SIZE   16384
+#define MAX_WAIT_MS  50
+#define CFG_DATA     "/data/fw89-test.cfg"
+#define CFG_CARD     "/card/fw89-test.cfg"
+
+/* Rendered here, sent by DMA (hal/dif cleans the D-cache first). */
+static uint16_t buf1[UI_SCREEN_W * BUF_ROWS] __attribute__((section(".sram_noinit"), aligned(4)));
+static uint16_t buf2[UI_SCREEN_W * BUF_ROWS] __attribute__((section(".sram_noinit"), aligned(4)));
+
+static sem_t flush_sem;
+static volatile bool flushing;
+static int keys_fd = -1;
+static struct bus *bus;
+
+static struct {
+	pthread_mutex_t mx;
+	pthread_cond_t cv;
+	bool pending, started;
+	int argc, ret;
+	char **argv;
+} cmd = {.mx = PTHREAD_MUTEX_INITIALIZER, .cv = PTHREAD_COND_INITIALIZER};
+
+void ui_assert_failed(void) {
+	printf("ui: FAIL LVGL assert\n");
+	fflush(stdout);
+	abort();
+}
+
+uint32_t ui_port_us(void) {
+	struct timespec ts;
+	clock_gettime(CLOCK_MONOTONIC, &ts);
+	return (uint32_t)ts.tv_sec * 1000000u + (uint32_t)(ts.tv_nsec / 1000);
+}
+
+static uint32_t tick_ms(void) {
+	struct timespec ts;
+	clock_gettime(CLOCK_MONOTONIC, &ts);
+	return (uint32_t)ts.tv_sec * 1000u + (uint32_t)(ts.tv_nsec / 1000000);
+}
+
+static void flush_done(int status, void *arg) {
+	(void)status;
+	flushing = false;
+	lv_display_flush_ready(arg);
+	sem_post(&flush_sem);
+}
+
+static void flush_cb(lv_display_t *disp, const lv_area_t *a, uint8_t *px) {
+	flushing = true;
+	if (display_flush_async(a->x1, a->y1, a->x2, a->y2, (const uint16_t *)px, flush_done, disp) < 0)
+		flush_done(-1, disp);
+}
+
+static void flush_wait_cb(lv_display_t *disp) {
+	(void)disp;
+	while (flushing)
+		sem_wait(&flush_sem);
+	while (sem_trywait(&flush_sem) == 0)
+		;
+}
+
+static void key_in(const struct input_event *ev) {
+	if (ev->type < INPUT_PRESS || ev->type > INPUT_LONG)
+		return;
+	struct fw89_key k = {.type = ev->type, .role = ev->role, .code = ev->key, .count = ev->value};
+	if (ui_core_paused())
+		return;
+	if (ui_test.trace)
+		printf("ui: key %s %s\n", input_type_name(ev->type),
+		        ev->role ? input_role_name(ev->role) : input_key_name(ev->key));
+	ui_core_key(&k);
+}
+
+static void bus_in(void) {
+	struct bus_msg m;
+	while (bus && bus_poll(bus, &m) >= 0) {
+		if (m.h.kind != BUS_K_REQUEST && m.h.kind != BUS_K_CALL)
+			continue;
+		if (m.h.type == BUS_REQ_PING)
+			bus_reply(bus, &m, 0, m.data, 0);
+		else
+			bus_reply(bus, &m, -ENOSYS, NULL, 0);
+	}
+}
+
+static void command_in(void) {
+	pthread_mutex_lock(&cmd.mx);
+	if (cmd.pending) {
+		cmd.ret = ui_core_command(cmd.argc, cmd.argv);
+		fflush(stdout);
+		cmd.pending = false;
+		pthread_cond_broadcast(&cmd.cv);
+	}
+	pthread_mutex_unlock(&cmd.mx);
+}
+
+/* Everything LVGL runs on the UI thread's own stack: rendering needs more than the caller has. */
+static int setup(void) {
+	sem_init(&flush_sem, 0, 0);
+	lv_init();
+	lv_tick_set_cb(tick_ms);
+	lv_display_t *disp = lv_display_create(UI_SCREEN_W, UI_SCREEN_H);
+	if (!disp)
+		return -ENOMEM;
+	lv_display_set_color_format(disp, LV_COLOR_FORMAT_RGB565);
+	lv_display_set_buffers(disp, buf1, buf2, sizeof(buf1), LV_DISPLAY_RENDER_MODE_PARTIAL);
+	lv_display_set_flush_cb(disp, flush_cb);
+	lv_display_set_flush_wait_cb(disp, flush_wait_cb);
+
+	keys_fd = open("/dev/keys", O_RDONLY | O_NONBLOCK);
+	bus = bus_open(BUS_EP_UI, 0);
+	if (bus) {
+		bus_subscribe(bus, BUS_TOPIC_BATTERY);
+		bus_subscribe(bus, BUS_TOPIC_PLAYBACK);
+		bus_subscribe(bus, BUS_TOPIC_SETTINGS);
+		bus_subscribe(bus, BUS_TOPIC_STORAGE);
+		bus_subscribe(bus, BUS_TOPIC_MEDIA);
+	}
+#ifdef FW89_DEBUG
+	ui_core_read_cfg(CFG_DATA);
+	ui_core_read_cfg(CFG_CARD);
+#endif
+	ui_core_init();
+	lv_refr_now(disp);
+	display_backlight_set(DISPLAY_BACKLIGHT_DEFAULT);
+	return 0;
+}
+
+static struct {
+	sem_t done;
+	int ret;
+} start;
+
+static void *ui_thread(void *arg) {
+	(void)arg;
+	start.ret = setup();
+	sem_post(&start.done);
+	if (start.ret < 0)
+		return NULL;
+	for (;;) {
+		uint32_t next = LV_NO_TIMER_READY;
+		if (!ui_core_paused())
+			next = lv_timer_handler();
+		struct input_event ev;
+		while (keys_fd >= 0 && read(keys_fd, &ev, sizeof(ev)) == (ssize_t)sizeof(ev))
+			key_in(&ev);
+		bus_in();
+		command_in();
+		if (!ui_core_paused()) {
+			ui_core_tick();
+			ui_core_trace();
+		}
+		struct pollfd pfd = {.fd = keys_fd, .events = POLLIN};
+		int wait = next < MAX_WAIT_MS ? (int)next : MAX_WAIT_MS;
+		poll(&pfd, keys_fd >= 0 ? 1 : 0, wait);
+	}
+	return NULL;
+}
+
+int ui_start(void) {
+	int ret = display_init();
+	if (ret < 0)
+		return ret;
+	sem_init(&start.done, 0, 0);
+	pthread_attr_t attr;
+	pthread_t thread;
+	pthread_attr_init(&attr);
+	pthread_attr_setstacksize(&attr, STACK_SIZE);
+	ret = pthread_create(&thread, &attr, ui_thread, NULL);
+	pthread_attr_destroy(&attr);
+	if (ret != 0)
+		return -ret;
+	pthread_setname_np(thread, "ui");
+	while (sem_wait(&start.done) < 0 && errno == EINTR)
+		;
+	if (start.ret < 0)
+		return start.ret;
+	cmd.started = true;
+	return 0;
+}
+
+int ui_command(int argc, char *argv[]) {
+	if (!cmd.started) {
+		printf("%s: FAIL the UI is not running\n", argv[0]);
+		return -1;
+	}
+	pthread_mutex_lock(&cmd.mx);
+	cmd.argc = argc;
+	cmd.argv = argv;
+	cmd.pending = true;
+	while (cmd.pending)
+		pthread_cond_wait(&cmd.cv, &cmd.mx);
+	int ret = cmd.ret;
+	pthread_mutex_unlock(&cmd.mx);
+	return ret;
+}
+
+void ui_pause(void) {
+	char a0[] = "ui-pause", a1[] = "quiet";
+	char *argv[] = {a0, a1};
+	if (cmd.started)
+		ui_command(2, argv);
+}

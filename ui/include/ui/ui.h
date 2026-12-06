@@ -1,0 +1,26 @@
+/* SPDX-License-Identifier: MIT */
+/*
+ * The UI's entry points for the init task (services/init): starting the UI thread, and, in
+ * debug builds, the UI's console commands (D26).
+ */
+#pragma once
+
+/* Starts the UI thread: display, LVGL, the app manager and its home screen. Returns 0 or a
+   negative errno. Prints nothing unless a test configuration asks for traces. */
+int ui_start(void);
+
+/*
+ * Runs a UI console command on the UI thread and waits for it (debug builds; fw89 <command>):
+ *   ui-state                    current app, screen and overlay
+ *   test-cfg KEY=VALUE...       test settings (fixed clock, no animations, ...; ui/README.md)
+ *   ui-status KEY=VALUE...      status bar inputs until the services publish them
+ *   ui-alert low-battery N | battery-empty N | none
+ *   ui-bench                    list render time, update rate, LVGL heap
+ *   ui-pause, ui-resume         stop drawing and taking keys, and start again
+ * Returns 0, or -1 for an unknown command or a failure (printed as "<command>: FAIL ...").
+ */
+int ui_command(int argc, char *argv[]);
+/* True if argv[0] names a UI command. */
+int ui_is_command(const char *name);
+/* ui-pause without its output line: for the debug commands that use the display or the keys. */
+void ui_pause(void);

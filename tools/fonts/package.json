@@ -1,0 +1,14 @@
+{
+	"name": "fw89-fonts",
+	"version": "0.1.0",
+	"private": true,
+	"description": "Converts FW89's font subsets to LVGL fonts (tools/fonts/build_fonts.py)",
+	"license": "MIT",
+	"engines": {
+		"node": ">=20"
+	},
+	"packageManager": "pnpm@10.34.9",
+	"dependencies": {
+		"lv_font_conv": "1.5.3"
+	}
+}

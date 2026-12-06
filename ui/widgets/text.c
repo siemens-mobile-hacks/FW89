@@ -1,0 +1,92 @@
+/* SPDX-License-Identifier: MIT */
+/*
+ * Text view (licence texts; the mockups' .lt) and the empty state (.empty).
+ */
+#include "ui/core.h"
+
+struct text_w {
+	lv_obj_t *label, *thumb;
+	int32_t height; /* of the text */
+};
+
+static void place(fw89_screen *s) {
+	struct text_w *w = s->widget;
+	int32_t vh = ui_body_height(s), max = w->height - vh;
+	if (s->text_scroll > max)
+		s->text_scroll = max;
+	if (s->text_scroll < 0)
+		s->text_scroll = 0;
+	lv_obj_set_y(w->label, -s->text_scroll);
+	if (w->thumb) {
+		int32_t th = (vh * vh + w->height / 2) / w->height;
+		if (th < 8)
+			th = 8;
+		lv_obj_set_height(w->thumb, th);
+		lv_obj_set_y(w->thumb, max > 0 ? ((vh - th) * s->text_scroll + max / 2) / max : 0);
+	}
+}
+
+static void on_delete(lv_event_t *e) {
+	lv_free(lv_event_get_user_data(e));
+}
+
+void ui_textview_build(fw89_screen *s, const char *text) {
+	struct text_w *w = lv_malloc_zeroed(sizeof(*w));
+	LV_ASSERT_MALLOC(w);
+	s->widget = w;
+	lv_obj_t *area = ui_box(s->bodyobj);
+	lv_obj_set_size(area, UI_SCREEN_W, ui_body_height(s));
+	lv_obj_add_event_cb(area, on_delete, LV_EVENT_DELETE, w);
+	w->label = ui_label(area, UI_T_CAPTION, UI_C_TEXT2, text);
+	ui_label_wrap(w->label, 0);
+	lv_obj_set_width(w->label, UI_SCREEN_W);
+	lv_obj_set_style_pad_left(w->label, UI_PAD, 0);
+	lv_obj_set_style_pad_right(w->label, UI_PAD + UI_SCROLLBAR + 2, 0);
+	lv_obj_set_style_pad_ver(w->label, UI_SPACE_S, 0);
+	lv_obj_update_layout(w->label);
+	w->height = lv_obj_get_height(w->label);
+	if (w->height > ui_body_height(s)) {
+		lv_obj_t *bar = ui_box(area);
+		lv_obj_set_size(bar, UI_SCROLLBAR, ui_body_height(s));
+		lv_obj_align(bar, LV_ALIGN_TOP_RIGHT, -1, 0);
+		lv_obj_set_style_radius(bar, 2, 0);
+		ui_set_bg(bar, UI_C_LINE, LV_OPA_COVER);
+		w->thumb = ui_box(bar);
+		lv_obj_set_width(w->thumb, UI_SCROLLBAR);
+		lv_obj_set_style_radius(w->thumb, 2, 0);
+		ui_set_bg(w->thumb, UI_C_TEXT2, LV_OPA_COVER);
+	}
+	place(s);
+}
+
+bool ui_textview_key(fw89_screen *s, const struct fw89_key *k) {
+	if (k->type != FW89_KEY_PRESS && k->type != FW89_KEY_REPEAT)
+		return false;
+	int32_t step = 3 * UI_TYPE_CAPTION_LINE;
+	if (k->role == FW89_ROLE_UP)
+		s->text_scroll -= step;
+	else if (k->role == FW89_ROLE_DOWN)
+		s->text_scroll += step;
+	else
+		return false;
+	place(s);
+	return true;
+}
+
+void ui_empty_build(lv_obj_t *parent, uint16_t icon, const char *line, const char *hint) {
+	lv_obj_t *c = ui_col(parent, UI_SPACE_S);
+	lv_obj_set_size(c, LV_PCT(100), LV_PCT(100));
+	lv_obj_set_style_pad_hor(c, UI_SPACE_XL, 0);
+	lv_obj_set_flex_align(c, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+	ui_icon(c, icon, UI_IS_HERO, UI_C_TEXT3);
+	lv_obj_t *l = ui_label(c, UI_T_BODY_STRONG, UI_C_TEXT, line);
+	ui_label_wrap(l, 0);
+	lv_obj_set_width(l, LV_PCT(100));
+	lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
+	if (hint) {
+		lv_obj_t *h = ui_label(c, UI_T_CAPTION, UI_C_TEXT2, hint);
+		ui_label_wrap(h, 0);
+		lv_obj_set_width(h, LV_PCT(100));
+		lv_obj_set_style_text_align(h, LV_TEXT_ALIGN_CENTER, 0);
+	}
+}

@@ -54,7 +54,8 @@ def check_backlight(trace, failures):
     seq = []
     for i, (reg, val) in enumerate(writes):
         if reg == LIGHT_CONTROL and val == CONTROL_BOOST:
-            seq.append('on')
+            if not seq or seq[-1] != 'on':  # the UI's own "on" at start comes first
+                seq.append('on')
         elif reg == LIGHT_CONTROL and val == CONTROL_IDLE and (LIGHT_PWM1, '00') in writes[:i]:
             if seq and seq[-1] == 'on':
                 seq.append('off')

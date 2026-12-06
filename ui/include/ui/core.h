@@ -1,0 +1,302 @@
+/* SPDX-License-Identifier: MIT */
+/*
+ * The UI's internals, shared by ui/'s modules (not by apps, which see only sdk/include/fw89).
+ *
+ * Model (doc/ui/README.md, "Running apps and the switcher"; D20):
+ * - A screen (struct fw89_screen) is a descriptor: its def, the app's context, and what the UI
+ *   keeps across rebuilds (list focus and scroll, overlay). Only the screen in front exists as
+ *   LVGL objects; going back builds the screen below again from its def. So a language or theme
+ *   change is a rebuild, and running apps cost no LVGL memory except their thumbnails.
+ * - Each running app has its own stack of screens. The foreground is an app's top screen, the
+ *   main menu or the home (idle) screen; the switcher is a system screen shown over them.
+ * - Overlays of a screen (options sheet, dialog, progress, symbol table) belong to the screen.
+ *   System overlays (power-off and battery dialogs, the keypad-lock card, the volume HUD, toasts)
+ *   are on LVGL's top layer.
+ */
+#pragma once
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#include "lvgl.h"
+
+#include <fw89/app.h>
+#include <fw89/ui.h>
+
+#include "ui/multitap.h"
+#include "ui_fonts.h"
+#include "ui_strings.h"
+#include "ui_tokens.h"
+
+/* --- Theme (ui/theme) ----------------------------------------------------------------------- */
+
+enum ui_type {
+	UI_T_CAPTION,
+	UI_T_CAPTION_STRONG,
+	UI_T_BODY,
+	UI_T_BODY_STRONG,
+	UI_T_TITLE,
+	UI_T_HEADLINE,
+	UI_T_DISPLAY,
+	UI_T_COUNT,
+};
+
+enum ui_icon_size { UI_IS_STATUS, UI_IS_INLINE, UI_IS_LIST, UI_IS_MENU, UI_IS_HERO, UI_IS_COUNT };
+
+void ui_theme_set(enum ui_theme_id theme);
+enum ui_theme_id ui_theme_get(void);
+lv_color_t ui_color(enum ui_color c);
+lv_opa_t ui_color_opa(enum ui_color c);
+const lv_font_t *ui_font(enum ui_type t);
+int32_t ui_line(enum ui_type t);
+const lv_font_t *ui_icon_font(enum ui_icon_size size);
+int32_t ui_icon_px(enum ui_icon_size size);
+/* Opacity of secondary text on the focus bar (doc/ui/README.md, "Focus": 78 %). */
+#define UI_OPA_SECONDARY 199
+
+/* Object helpers: a plain box (no style, not scrollable), a label, an icon. */
+lv_obj_t *ui_box(lv_obj_t *parent);
+/* A one-line label (ellipsis when too long). */
+lv_obj_t *ui_label(lv_obj_t *parent, enum ui_type t, enum ui_color c, const char *text);
+/* Makes it wrap, to at most max_lines lines (ellipsis), 0 for any number. Set the width first. */
+void ui_label_wrap(lv_obj_t *label, int max_lines);
+lv_obj_t *ui_icon(lv_obj_t *parent, uint16_t icon, enum ui_icon_size size, enum ui_color c);
+void ui_icon_set(lv_obj_t *label, uint16_t icon);
+void ui_set_text_color(lv_obj_t *obj, enum ui_color c, lv_opa_t opa);
+void ui_set_bg(lv_obj_t *obj, enum ui_color c, lv_opa_t opa);
+/* A horizontal row or vertical column (flex), items centred across. */
+lv_obj_t *ui_row(lv_obj_t *parent, int32_t gap);
+lv_obj_t *ui_col(lv_obj_t *parent, int32_t gap);
+/* Long data text: ellipsis, or sideways scrolling (marquee) when focused and animations on. */
+void ui_label_data(lv_obj_t *label, bool focused);
+
+/* --- i18n (ui/i18n) ------------------------------------------------------------------------- */
+
+void ui_lang_set(enum ui_lang lang);
+enum ui_lang ui_lang_get(void);
+const char *ui_tr(const char *key);
+const char *ui_trn(const char *key, long n, char *buf, size_t len);
+/* "Sun, 6 Dec" */
+void ui_date_short(char *buf, size_t len, int wday, int mday, int mon);
+
+/* --- Test configuration and status (ui/appmgr/state.c) -------------------------------------- */
+
+struct ui_test_cfg {
+	bool trace;   /* print "ui: key ..." and "ui: shown ..." lines */
+	bool noanim;  /* no marquee, no blinking cursor, no transitions */
+	bool hold;    /* toasts, the HUD, the lock hint and multi-tap letters stay until a key */
+	int clock_min; /* fixed clock, minutes after midnight; -1 for the real one */
+	int year, mon, mday; /* fixed date; year 0 for the real one */
+};
+extern struct ui_test_cfg ui_test;
+
+struct ui_status {
+	uint8_t battery; /* percent */
+	bool charging;
+	bool card;
+	int8_t playing; /* -1 nothing queued, 0 paused, 1 playing */
+	bool locked;
+	bool h24;
+};
+extern struct ui_status ui_status;
+
+/* Applies "KEY=VALUE" settings; returns 0, or -1 for a bad one (named in *bad). */
+int ui_test_set(int argc, char *argv[], const char **bad);
+int ui_status_set(int argc, char *argv[], const char **bad);
+/* The time shown by the UI. */
+void ui_now(int *hour, int *min, int *wday, int *mday, int *mon, int *year);
+uint32_t ui_ms(void);
+/* Microseconds, for ui-bench (ui/port). */
+uint32_t ui_port_us(void);
+
+/* --- Screens and apps (ui/appmgr) ----------------------------------------------------------- */
+
+enum ui_body { UI_BODY_NONE, UI_BODY_LIST, UI_BODY_TEXT, UI_BODY_EMPTY, UI_BODY_EDITOR, UI_BODY_CUSTOM };
+enum ui_overlay { UI_OV_NONE, UI_OV_SHEET, UI_OV_DIALOG, UI_OV_PROGRESS, UI_OV_SYMBOLS };
+
+#define UI_SHEET_MAX 12
+
+struct ui_list_state {
+	unsigned count;
+	int kind;
+	fw89_row_fn row;
+	unsigned focus;
+	int32_t scroll;
+	bool digits;
+	bool has_state; /* focus and scroll survive a rebuild */
+};
+
+struct ui_sheet {
+	char *title;
+	char *items[UI_SHEET_MAX];
+	unsigned count, focus;
+	void (*chosen)(fw89_screen *s, int index);
+};
+
+struct ui_dialog_state {
+	struct fw89_dialog d; /* strings owned (copies) */
+};
+
+struct ui_progress_state {
+	uint16_t icon;
+	char *title, *item, *counts, *bytes;
+	unsigned percent;
+	void (*cancelled)(fw89_screen *s);
+};
+
+struct ui_editor; /* ui/widgets/editor.c */
+
+struct fw89_screen {
+	const struct fw89_screen_def *def;
+	void *ctx;
+	struct fw89_app *app; /* NULL for the system screens */
+	struct fw89_screen *below;
+	/* What build() set, kept for the chrome. */
+	char *title, *pill;
+	bool title_data;
+	char *sk_left, *sk_right;
+	uint16_t sk_icon;
+	enum ui_body body;
+	struct ui_list_state list;
+	char *text; /* text view; empty state line */
+	char *hint; /* empty state hint */
+	uint16_t empty_icon;
+	int32_t text_scroll;
+	struct ui_editor *editor;
+	/* System screens draw their own body (home, menu, switcher). */
+	void (*custom)(fw89_screen *s, lv_obj_t *body);
+	bool wall, noclock;
+	bool building; /* inside def->build: SDK calls record, nothing is drawn */
+	/* Overlay */
+	enum ui_overlay ov;
+	struct ui_sheet sheet;
+	struct ui_dialog_state dialog;
+	struct ui_progress_state progress;
+	unsigned sym_focus;
+	/* LVGL objects while in front */
+	lv_obj_t *obj, *status, *header, *counter, *bodyobj, *softkeys, *ovobj;
+	void *widget; /* the body widget's state (list, text view) */
+};
+
+struct fw89_app {
+	const struct fw89_app_def *def;
+	void *data;
+	bool running, keep;
+	struct fw89_app *ret; /* where backing out of it returns, if still running */
+	struct fw89_screen *top;
+	uint32_t used; /* order of use, for the switcher */
+	uint16_t *thumb; /* RGB565 snapshot of its screen when it left the front */
+	lv_image_dsc_t thumb_dsc;
+};
+
+/* The static app table (generated from apps/ at build time). */
+extern const struct fw89_app_def *const fw89_app_table[];
+
+void ui_appmgr_init(void);
+/* One key event from platform/input. */
+void ui_appmgr_key(const struct fw89_key *k);
+/* Called every loop round: timers of overlays and the clock. */
+void ui_appmgr_tick(void);
+/* The screen in front (system or app). */
+fw89_screen *ui_front(void);
+/* "uidemo/folder+sheet", "home", "menu", "switcher+dialog". */
+void ui_front_path(char *buf, size_t len);
+/* Rebuild everything (language, theme, status). */
+void ui_rebuild_all(void);
+void ui_status_changed(void);
+/* "ui-bench": render a full screen of list rows n times. */
+void ui_bench(void);
+
+/* The LVGL screen everything is drawn on. */
+lv_obj_t *ui_root(void);
+/* Something visible changed (for the "ui: shown" trace). */
+void ui_changed(void);
+/* Back one screen from s (right softkey, short END): pops it, or leaves the system screen. */
+void ui_back(fw89_screen *s);
+
+/* Screen building (ui/appmgr/screen.c) */
+void ui_screen_build(fw89_screen *s);
+void ui_screen_unbuild(fw89_screen *s);
+void ui_screen_free(fw89_screen *s);
+void ui_screen_refresh_chrome(fw89_screen *s);
+int32_t ui_body_top(const fw89_screen *s);
+int32_t ui_body_height(const fw89_screen *s);
+bool ui_screen_key(fw89_screen *s, const struct fw89_key *k);
+void ui_screen_overlay_close(fw89_screen *s);
+char *ui_strdup(const char *s);
+void ui_strset(char **dst, const char *s);
+
+/* --- Chrome and widgets (ui/chrome, ui/widgets) --------------------------------------------- */
+
+lv_obj_t *ui_statusbar_create(lv_obj_t *parent, bool clock);
+void ui_statusbar_update(lv_obj_t *bar);
+lv_obj_t *ui_header_create(lv_obj_t *parent, const char *title, bool data, const char *pill,
+        lv_obj_t **counter);
+lv_obj_t *ui_softkeys_create(lv_obj_t *parent, const char *left, uint16_t icon, const char *right);
+void ui_softkeys_set(lv_obj_t *bar, const char *left, uint16_t icon, const char *right);
+
+lv_obj_t *ui_row_create(lv_obj_t *parent, const struct fw89_row *r, bool focused, bool sheet);
+int32_t ui_row_height(int kind);
+
+void ui_list_build(fw89_screen *s);
+bool ui_list_key(fw89_screen *s, const struct fw89_key *k);
+void ui_list_redraw(fw89_screen *s);
+
+void ui_textview_build(fw89_screen *s, const char *text);
+bool ui_textview_key(fw89_screen *s, const struct fw89_key *k);
+void ui_empty_build(lv_obj_t *parent, uint16_t icon, const char *line, const char *hint);
+
+void ui_editor_build(fw89_screen *s);
+bool ui_editor_key(fw89_screen *s, const struct fw89_key *k);
+void ui_editor_tick(fw89_screen *s);
+void ui_editor_free(fw89_screen *s);
+void ui_editor_insert(fw89_screen *s, const char *sym);
+void ui_symbols_open(fw89_screen *s);
+/* Pushes a screen whose editor state is ed (fw89_editor_push). */
+fw89_screen *ui_screen_push_with(fw89_app *app, const struct fw89_screen_def *def, void *ctx,
+        struct ui_editor *ed);
+
+void ui_overlay_build(fw89_screen *s);
+bool ui_overlay_key(fw89_screen *s, const struct fw89_key *k);
+void ui_overlay_softkeys(const fw89_screen *s, const char **l, uint16_t *icon, const char **r);
+
+/* Dialog card in an overlay area (shared with the system dialogs). */
+lv_obj_t *ui_dialog_card(lv_obj_t *area, uint16_t icon, enum ui_color tone, const char *title);
+/* The full overlay area above the softkey bar, with the scrim; returns it. */
+lv_obj_t *ui_overlay_area(lv_obj_t *parent, bool scrim, lv_flex_align_t place);
+
+/* The system layer (ui/chrome/layer.c) */
+enum ui_sysmodal {
+	UI_SYS_NONE,
+	UI_SYS_POWEROFF,
+	UI_SYS_LOW_BATTERY,
+	UI_SYS_BATTERY_EMPTY,
+	/* Full screens (doc/ui/README.md, "Power"). */
+	UI_SYS_BOOT,
+	UI_SYS_SHUTDOWN,
+	UI_SYS_CHARGING,
+};
+/* The status bar's clock text (24 h or 12 h with AM/PM, as set). */
+void ui_clock_text(char *buf, size_t len);
+/* The version the boot screen shows (the mockup's; the build has none yet). */
+#define UI_FW_VERSION "FW89 0.1.0-dev"
+/* The boot screen stays this long after start, unless test-cfg noanim=1. */
+#define UI_BOOT_MS 1500
+/* Shows the shutdown screen; with no power service yet, the phone stays on it. */
+void ui_switch_off(void);
+/* The charger went in or out: closes the battery warnings and says so in a toast. */
+void ui_charger_changed(void);
+void ui_toast_show(const char *text, uint16_t icon);
+void ui_hud_show(unsigned level, unsigned max);
+void ui_lock_hint(bool unlocking);
+void ui_lock_hint_close(void);
+void ui_sysmodal_show(enum ui_sysmodal m, int value);
+void ui_sysmodal_close(void);
+enum ui_sysmodal ui_sysmodal_get(void);
+void ui_layer_tick(void);
+void ui_layer_close_transient(void);
+bool ui_layer_transient(void);
+void ui_layer_rebuild(void);
+/* Appends "+poweroff", "+lock", "+hud", "+toast" for what the layer shows. */
+void ui_layer_path(char *buf, size_t len);
