@@ -1,0 +1,75 @@
+# SPDX-License-Identifier: MIT
+#
+# FW89 board overlay for the S75. Format: tools/fw89img/README.md, "Board files".
+# The flash map is FW89's own (doc/decisions.md D8, doc/architecture.md section 4); only the kept
+# regions come from the stock layout (doc/research/flash-and-boot.md).
+
+[flash]
+base = 0xA0000000
+size = 0x4000000           # 64 MiB, two 32 MiB Intel chips
+block = 0x20000            # 128 KiB erase blocks
+map_version = 1
+
+[[flash.region]]
+name = "BCORE"
+kind = "kept"
+start = 0xA0000000
+size = 0x40000
+
+[[flash.region]]
+name = "EELITE"
+kind = "kept"
+start = 0xA0040000
+size = 0x20000
+
+[[flash.region]]
+name = "spare_lo"
+kind = "spare"
+start = 0xA0060000
+size = 0x20000
+
+[[flash.region]]
+name = "fw"
+kind = "fw"
+start = 0xA0080000
+size = 0xF00000
+
+[[flash.region]]
+name = "stock"
+kind = "stock"
+start = 0xA0F80000
+size = 0x40000
+
+[[flash.region]]
+name = "crashlog"
+kind = "crashlog"
+start = 0xA0FC0000
+size = 0x40000
+
+[[flash.region]]
+name = "data"
+kind = "data"
+start = 0xA1000000
+size = 0x2FA0000
+
+[[flash.region]]
+name = "EEFULL"
+kind = "kept"
+start = 0xA3FA0000
+size = 0x40000
+
+[[flash.region]]
+name = "spare"
+kind = "spare"
+start = 0xA3FE0000
+size = 0x20000
+
+[bootcore]
+name = "BC75"              # at file offset 0x870
+version = 0x0202           # at file offset 0x200, followed by "LS"
+
+# The DSP startup stream (doc/decisions.md D12). Its address and hashes are pending spike S0.2;
+# with an empty list fw89img leaves the stock region erased and warns.
+[dsp]
+mask = 0x0801
+stream_sha256 = []

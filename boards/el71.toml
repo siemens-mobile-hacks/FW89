@@ -1,0 +1,71 @@
+# SPDX-License-Identifier: MIT
+#
+# FW89 board overlay for the EL71. Format: tools/fw89img/README.md, "Board files".
+# The flash map is FW89's own (doc/decisions.md D8, doc/architecture.md section 4); only the kept
+# regions come from the stock layout (doc/research/flash-and-boot.md).
+
+[flash]
+base = 0xA0000000
+size = 0x4000000           # 64 MiB, one ST M58PR512LE
+block = 0x40000            # 256 KiB erase blocks
+map_version = 1
+
+[[flash.region]]
+name = "BCORE"
+kind = "kept"
+start = 0xA0000000
+size = 0x40000
+
+[[flash.region]]
+name = "EELITE"
+kind = "kept"
+start = 0xA0040000
+size = 0x40000
+
+[[flash.region]]
+name = "fw"
+kind = "fw"
+start = 0xA0080000
+size = 0xF00000
+
+[[flash.region]]
+name = "stock"
+kind = "stock"
+start = 0xA0F80000
+size = 0x40000
+
+[[flash.region]]
+name = "crashlog"
+kind = "crashlog"
+start = 0xA0FC0000
+size = 0x40000
+
+[[flash.region]]
+name = "data"
+kind = "data"
+start = 0xA1000000
+size = 0x2F40000
+
+[[flash.region]]
+name = "EEFULL"
+kind = "kept"
+start = 0xA3F40000
+size = 0x80000
+
+[[flash.region]]
+name = "spare"
+kind = "spare"
+start = 0xA3FC0000
+size = 0x40000
+
+[bootcore]
+name = "BC85"              # at file offset 0xC70
+version = 0x0300           # at file offset 0x1200, followed by "LS"
+
+# The DSP startup stream (doc/decisions.md D12, doc/research/dsp.md), copied into the stock region.
+[dsp]
+mask = 0x0801
+stream = 0xA0C83C18
+stream_sha256 = [
+	"e8c1e3dd24bc5814349e15d35405751c5e9f6bfe6b5ae7b935859e7fcb50dc7b", # EL71v45
+]
