@@ -2,7 +2,7 @@
 /*
  * A personality: the board's command values around the shared PCM sequence (the board overlay
  * names it, `[dsp] personality`). The sequence itself is in pcm.c; the values are the stock
- * firmware's (doc/hw/dsp-audio-el71.md facts 1-13 and 40-41, dsp-audio-s75.md facts 2-13).
+ * firmware's (doc/hw/dsp-audio-el71.md facts 1-13, 34, 40-49; dsp-audio-s75.md facts 2-18).
  */
 #pragma once
 
@@ -17,11 +17,26 @@ struct dsp_jtab {
 	size_t n;
 };
 
+#define DSP_RATE_32K 0x1u
+#define DSP_RATE_44K 0x2u
+#define DSP_RATE_48K 0x4u
+
+#define DSP_OUT(o) (1u << (o)) /* enum audio_output as a bit */
+
+/* The processing graph the stock player sends for these outputs, channel count and rates. */
+struct dsp_graph {
+	uint8_t outputs;       /* DSP_OUT() bits */
+	uint8_t channels;      /* 1 or 2 */
+	uint8_t rates;         /* DSP_RATE_* bits */
+	struct dsp_jtab graph; /* records before DCONF_AUX */
+	struct dsp_jtab close; /* records after DCONF_AUX */
+};
+
 struct dsp_personality {
 	const char *name;
-	uint16_t lib_mono_word3;   /* DCONF_LIB mono form, word 3 */
-	struct dsp_jtab graph[2];  /* by enum audio_output: records before DCONF_AUX */
-	struct dsp_jtab close[2];  /* records after DCONF_AUX */
+	uint16_t lib_mono_word3; /* DCONF_LIB mono form, word 3 */
+	const struct dsp_graph *graphs;
+	size_t n_graphs;
 	struct dsp_jtab after_mic; /* one DCONF_JTAB after DSET_MIC_MODE, sent as is */
 	unsigned int volume;       /* the stock player's starting step */
 };
@@ -29,6 +44,13 @@ struct dsp_personality {
 /* The personality by name, NULL if there's none. */
 const struct dsp_personality *dsp_personality(const char *name);
 
-/* The block type in a record header word (bits 6-0) that carries the input rate in Hz. */
+/* DSP_RATE_* for 32000, 44100 or 48000; 0 for any other rate. */
+unsigned int dsp_rate_bit(unsigned int rate);
+
+/* The first graph that covers the output, channel count and rate, or NULL. */
+const struct dsp_graph *dsp_personality_graph(const struct dsp_personality *p,
+        enum audio_output output, unsigned int channels, unsigned int rate);
+
+/* The block type in a record header word (bits 6-0). */
 #define DSP_JTAB_TYPE(header) ((header) & 0x7Fu)
-#define DSP_JTAB_RATE         0x5Bu
+#define DSP_JTAB_RATE         0x5Bu /* carries the input rate in Hz (S75) */

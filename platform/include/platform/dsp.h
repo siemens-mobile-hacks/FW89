@@ -79,7 +79,8 @@ int dsp_command_reply(enum dsp_pipe pipe, uint16_t id, const uint16_t *params, s
 int dsp_power_down(void);
 int dsp_wake(void);
 
-/* PCM output. Rates 32000, 44100 and 48000 (D22); mono. */
+/* PCM output. Rates 32000, 44100 and 48000 (D22); 1 or 2 channels, stereo interleaved with the
+ * left channel first. -ENOTSUP if the personality has no graph for the combination. */
 struct dsp_pcm_config {
 	unsigned int rate;
 	unsigned int channels;
