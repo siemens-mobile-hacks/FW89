@@ -112,6 +112,18 @@ if(EXISTS "${FW89_ROOT}/third_party/codecs/CMakeLists.txt")
 	list(APPEND FW89_ARM_CODE ${codec_targets})
 endif()
 
+# Telephony (D30, S8.3): off by default, and then nothing below changes. "mobile" or "modem"
+# builds the Osmocom upper stack (third_party/osmocom) and that layer23 app into the image,
+# started by services/telephony. A firmware with it is AGPL-3.0 as a whole.
+set(FW89_TELEPHONY OFF CACHE STRING "OFF, mobile or modem (tools/fw89.py build --telephony)")
+if(FW89_TELEPHONY)
+	if(NOT FW89_TELEPHONY MATCHES "^(mobile|modem)$")
+		message(FATAL_ERROR "FW89_TELEPHONY must be OFF, mobile or modem")
+	endif()
+	set(OSMO_PORT nuttx)
+	add_subdirectory(third_party/osmocom)
+endif()
+
 fw89_add_layer_dirs("lib/*" lib)
 fw89_add_layer_dirs("services/*" services)
 fw89_add_layer_dirs("ui" ui)

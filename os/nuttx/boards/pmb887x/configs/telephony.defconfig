@@ -1,0 +1,14 @@
+#
+# SPDX-License-Identifier: MIT
+#
+# Telephony builds only (tools/fw89.py build --telephony, S8.3): appended to the build tree's
+# boardgen.defconfig, so the default configurations don't include it.
+#
+# libosmocore sets up its global talloc contexts, select loop and algorithm tables in C
+# constructors: NuttX runs .init_array before the init task only with HAVE_CXXINITIALIZE (which
+# needs no C++ support). It wakes its select loop with an eventfd (osmo_it_q, the in-process
+# L1CTL transport) and runs periodic statistics on a timerfd.
+#
+CONFIG_EVENT_FD=y
+CONFIG_HAVE_CXXINITIALIZE=y
+CONFIG_TIMER_FD=y

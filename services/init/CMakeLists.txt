@@ -15,3 +15,7 @@ add_library(fw89_init OBJECT
 )
 target_link_libraries(fw89_init PUBLIC fw89_bus fw89_platform)
 target_compile_definitions(fw89_init PRIVATE _POSIX_C_SOURCE=200809L FW89_BOARD_NAME="${FW89_BOARD}")
+if(FW89_TELEPHONY)
+	target_link_libraries(fw89_init PUBLIC fw89_telephony)
+	target_compile_definitions(fw89_init PRIVATE FW89_TELEPHONY=1)
+endif()
