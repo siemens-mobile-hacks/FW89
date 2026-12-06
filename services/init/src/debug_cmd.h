@@ -11,3 +11,9 @@ void debug_cmd_loop(void);
 /* The commands. */
 int display_test(int argc, char *argv[]);
 int key_log(int argc, char *argv[]);
+int tone(int argc, char *argv[]);
+int dsp_info_cmd(int argc, char *argv[]);
+int dsp_power(int argc, char *argv[]);
+
+/* Debug builds: PLAY_PAUSE held plays the test tone on the headset (dsp_cmd.c). */
+int tone_keys_start(void);

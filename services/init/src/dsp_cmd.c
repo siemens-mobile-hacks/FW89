@@ -1,0 +1,250 @@
+/* SPDX-License-Identifier: MIT */
+/*
+ * fw89 tone FREQ SECONDS [VOLUME [speaker|headset]]: a sine computed on the ARM, played at
+ * 44.1 kHz mono through platform/dsp.
+ * fw89 dsp-info: mask ID, stream hash, pipe and PCM statistics.
+ * fw89 dsp-power down|wake: PW_DOWN and the wake-up.
+ *
+ * With the headset plugged in the console is gone (the headset uses USART0's lines), so debug
+ * builds also play the tone on the headset when PLAY_PAUSE is held (tone_keys_start()).
+ *
+ * Serial lines, matched by test/emu/dsp_test.py:
+ *   tone: start freq=<hz> seconds=<s> volume=<step> output=<speaker|headset>
+ *   tone: done blocks=<n> underruns=<n> silence=<n>
+ *   tone: FAIL <step> <errno>
+ *   dsp-info: state=<0|-errno> mask=0x<id> personality=<name> volume=<step>
+ *   dsp-info: stream bytes=<n> records=<n> words=<n> from=0x<addr> sha256=<hex> accepted=<0|1>
+ *   dsp-info: pipe<p> sent=<n> rejected=<n> timeouts=<n> max_us=<n>
+ *   dsp-info: pcm blocks=<n> requests=<n> underruns=<n> silence=<n>
+ *   dsp-power: <down|wake> <0|-errno>
+ */
+#include <errno.h>
+#include <fcntl.h>
+#include <pthread.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+
+#include <platform/dsp.h>
+#include <platform/input.h>
+
+#include "debug_cmd.h"
+
+#define RATE       44100u
+#define TABLE_BITS 10
+#define TABLE_SIZE (1u << TABLE_BITS)
+#define AMPLITUDE  16384.0 /* half of full scale */
+#define CHUNK      320u
+
+static int16_t sine[TABLE_SIZE + 1];
+static pthread_mutex_t tone_lock = PTHREAD_MUTEX_INITIALIZER;
+
+/* sin(x) for |x| <= pi/2 by its Taylor series to x^13 (error below 1e-9). */
+static double taylor_sin(double x) {
+	double term = x, sum = x, x2 = x * x;
+
+	for (int n = 1; n <= 6; n++) {
+		term = -term * x2 / ((2 * n) * (2 * n + 1));
+		sum += term;
+	}
+	return sum;
+}
+
+static void sine_init(void) {
+	const double pi = 3.14159265358979323846;
+
+	if (sine[TABLE_SIZE / 4] != 0)
+		return;
+	for (unsigned int i = 0; i <= TABLE_SIZE; i++) {
+		double x = 2 * pi * i / TABLE_SIZE;
+		double s;
+
+		if (x <= pi / 2)
+			s = taylor_sin(x);
+		else if (x <= 3 * pi / 2)
+			s = taylor_sin(pi - x);
+		else
+			s = taylor_sin(x - 2 * pi);
+		sine[i] = (int16_t)(s * AMPLITUDE + (s < 0 ? -0.5 : 0.5));
+	}
+}
+
+/* One sample from the phase (a full turn is 2^32), interpolated between table entries. */
+static int16_t sample(uint32_t phase) {
+	uint32_t i = phase >> (32 - TABLE_BITS);
+	int32_t frac = (int32_t)((phase >> (16 - TABLE_BITS)) & 0xFFFFu);
+	int32_t a = sine[i], b = sine[i + 1];
+
+	return (int16_t)(a + (((b - a) * frac) >> 16));
+}
+
+static int play_tone(
+        unsigned int freq, double seconds, unsigned int volume, enum audio_output output) {
+	struct dsp_pcm_config config = {
+	        .rate = RATE, .channels = 1, .output = output, .volume = volume};
+	uint32_t step = (uint32_t)(((uint64_t)freq << 32) / RATE), phase = 0;
+	uint64_t left = (uint64_t)(seconds * RATE + 0.5);
+	struct dsp_info before, after;
+	int16_t buf[CHUNK];
+	int ret;
+
+	sine_init();
+	dsp_get_info(&before);
+	unsigned long ms = (unsigned long)(seconds * 1000 + 0.5);
+
+	printf("tone: start freq=%u seconds=%lu.%03lu volume=%u output=%s\n", freq, ms / 1000,
+	        ms % 1000, volume, output == AUDIO_HEADSET ? "headset" : "speaker");
+	fflush(stdout);
+	if ((ret = dsp_pcm_start(&config)) < 0) {
+		printf("tone: FAIL start %d\n", -ret);
+		return -1;
+	}
+	while (left) {
+		size_t n = left < CHUNK ? (size_t)left : CHUNK;
+
+		for (size_t i = 0; i < n; i++, phase += step)
+			buf[i] = sample(phase);
+		if ((ret = dsp_pcm_write(buf, n)) < 0) {
+			printf("tone: FAIL write %d\n", -ret);
+			break;
+		}
+		left -= n;
+	}
+	int stop = dsp_pcm_stop();
+	if (ret >= 0 && stop < 0) {
+		printf("tone: FAIL stop %d\n", -stop);
+		ret = stop;
+	}
+	dsp_get_info(&after);
+	if (ret >= 0)
+		printf("tone: done blocks=%lu underruns=%lu silence=%lu\n",
+		        (unsigned long)(after.pcm.blocks - before.pcm.blocks),
+		        (unsigned long)(after.pcm.underruns - before.pcm.underruns),
+		        (unsigned long)(after.pcm.silence - before.pcm.silence));
+	fflush(stdout);
+	return ret < 0 ? -1 : 0;
+}
+
+static int tone_locked(
+        unsigned int freq, double seconds, unsigned int volume, enum audio_output output) {
+	pthread_mutex_lock(&tone_lock);
+	int ret = play_tone(freq, seconds, volume, output);
+	pthread_mutex_unlock(&tone_lock);
+	return ret;
+}
+
+int tone(int argc, char *argv[]) {
+	struct dsp_info info;
+	enum audio_output output = AUDIO_SPEAKER;
+	char *end;
+
+	dsp_get_info(&info);
+	if (argc < 3 || argc > 5)
+		goto usage;
+	long freq = strtol(argv[1], &end, 10);
+	if (*end || freq < 20 || freq > (long)RATE / 2)
+		goto usage;
+	double seconds = strtod(argv[2], &end);
+	if (*end || seconds <= 0 || seconds > 600)
+		goto usage;
+	unsigned long volume = info.volume;
+	if (argc > 3) {
+		volume = strtoul(argv[3], &end, 10);
+		if (*end || volume < AUDIO_VOLUME_MUTE || volume > AUDIO_VOLUME_STEPS)
+			goto usage;
+	}
+	if (argc > 4) {
+		if (strcmp(argv[4], "headset") == 0)
+			output = AUDIO_HEADSET;
+		else if (strcmp(argv[4], "speaker") != 0)
+			goto usage;
+	}
+	return tone_locked((unsigned int)freq, seconds, (unsigned int)volume, output);
+usage:
+	printf("tone: usage: fw89 tone FREQ SECONDS [VOLUME 1-%u [speaker|headset]]\n",
+	        AUDIO_VOLUME_STEPS);
+	return -1;
+}
+
+static void *tone_keys_thread(void *arg) {
+	int fd = (int)(intptr_t)arg;
+	struct input_event ev[4];
+
+	for (;;) {
+		ssize_t n = read(fd, ev, sizeof(ev));
+
+		for (ssize_t i = 0; i < n / (ssize_t)sizeof(ev[0]); i++) {
+			if (ev[i].type == INPUT_LONG && ev[i].role == INPUT_ROLE_PLAY_PAUSE) {
+				struct dsp_info info;
+
+				dsp_get_info(&info);
+				tone_locked(440, 3, info.volume, AUDIO_HEADSET);
+			}
+		}
+	}
+	return NULL;
+}
+
+int tone_keys_start(void) {
+	pthread_t thread;
+	int fd = open("/dev/keys", O_RDONLY);
+
+	if (fd < 0)
+		return -errno;
+	int ret = pthread_create(&thread, NULL, tone_keys_thread, (void *)(intptr_t)fd);
+	if (ret != 0) {
+		close(fd);
+		return -ret;
+	}
+	pthread_detach(thread);
+	return 0;
+}
+
+static void print_hex(const uint8_t *p, size_t n) {
+	for (size_t i = 0; i < n; i++)
+		printf("%02x", p[i]);
+}
+
+int dsp_info_cmd(int argc, char *argv[]) {
+	struct dsp_info info;
+
+	(void)argc;
+	(void)argv;
+	dsp_get_info(&info);
+	printf("dsp-info: state=%d mask=0x%04x personality=%s volume=%u power=%s\n", info.state,
+	        info.mask, info.personality, info.volume,
+	        !info.powered_down ? "on"
+	        : info.gated       ? "gated"
+	                           : "pw_down");
+	printf("dsp-info: stream bytes=%lu records=%u words=%lu from=0x%08lx boot_us=%lu sha256=",
+	        (unsigned long)info.stream_bytes, info.records, (unsigned long)info.words,
+	        (unsigned long)info.stream_from, (unsigned long)info.boot_us);
+	print_hex(info.sha256, sizeof(info.sha256));
+	printf(" accepted=%d\n", info.sha256_accepted);
+	for (unsigned int p = 0; p < DSP_PIPES; p++)
+		printf("dsp-info: pipe%u sent=%lu rejected=%lu timeouts=%lu max_us=%lu\n", p,
+		        (unsigned long)info.pipes[p].sent, (unsigned long)info.pipes[p].rejected,
+		        (unsigned long)info.pipes[p].timeouts, (unsigned long)info.pipes[p].max_us);
+	printf("dsp-info: pcm blocks=%lu requests=%lu underruns=%lu silence=%lu\n",
+	        (unsigned long)info.pcm.blocks, (unsigned long)info.pcm.requests,
+	        (unsigned long)info.pcm.underruns, (unsigned long)info.pcm.silence);
+	return 0;
+}
+
+int dsp_power(int argc, char *argv[]) {
+	int ret;
+
+	if (argc == 2 && strcmp(argv[1], "down") == 0)
+		ret = dsp_power_down();
+	else if (argc == 2 && strcmp(argv[1], "wake") == 0)
+		ret = dsp_wake();
+	else {
+		printf("dsp-power: usage: fw89 dsp-power down|wake\n");
+		return -1;
+	}
+	printf("dsp-power: %s %d\n", argv[1], ret);
+	return ret < 0 ? -1 : 0;
+}

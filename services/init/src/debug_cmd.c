@@ -12,6 +12,9 @@ static const struct {
 } commands[] = {
         {"display-test", display_test},
         {"key-log", key_log},
+        {"tone", tone},
+        {"dsp-info", dsp_info_cmd},
+        {"dsp-power", dsp_power},
 };
 
 static int split(char *line, char *argv[]) {
