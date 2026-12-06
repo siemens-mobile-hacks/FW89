@@ -293,6 +293,8 @@ static int _vorbis_unpack_books(vorbis_info *vi,oggpack_buffer *opb){
 int vorbis_dsp_headerin(vorbis_info *vi,vorbis_comment *vc,ogg_packet *op){
   oggpack_buffer opb;
   
+  /* FW89: an empty packet has no buffer at all. */
+  if(op && !op->packet)return(OV_EBADHEADER);
   if(op){
     oggpack_readinit(&opb,op->packet);
 

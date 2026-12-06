@@ -141,10 +141,16 @@ extern "C"
     ; EXTERNAL VARIABLES REFERENCES
     ; Declare variables used in this module but defined elsewhere
     ----------------------------------------------------------------------------*/
-    extern const Int16 Short_Window_KBD_fxp[ SHORT_WINDOW];
-    extern const Int16 Long_Window_KBD_fxp[ LONG_WINDOW];
-    extern const Int16 Short_Window_sine_fxp[ SHORT_WINDOW];
-    extern const Int16 Long_Window_sine_fxp[ LONG_WINDOW];
+    /*
+     * FW89: the software-pipelined loops in trans4m_freq_2_time_fxp.cpp load one coefficient
+     * past either end of a window table on their last pass (the value is not used). Each table
+     * sits between FW89_WINDOW_GUARD zero entries, so those loads stay inside the object.
+     */
+#define FW89_WINDOW_GUARD 2
+    extern const Int16 (&Short_Window_KBD_fxp)[ SHORT_WINDOW];
+    extern const Int16 (&Long_Window_KBD_fxp)[ LONG_WINDOW];
+    extern const Int16 (&Short_Window_sine_fxp)[ SHORT_WINDOW];
+    extern const Int16 (&Long_Window_sine_fxp)[ LONG_WINDOW];
 
     extern const Int16 * const Long_Window_fxp[];
     extern const Int16 * const Short_Window_fxp[];

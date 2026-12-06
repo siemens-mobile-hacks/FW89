@@ -19,9 +19,14 @@
 #define AMRNB_WRAPPER_INTERNAL
 #include <sp_dec.h>
 #include <amrdecode.h>
+/* FW89: the encoder's sources are not imported. */
+#ifndef DISABLE_AMRNB_ENCODER
 #include <amrencode.h>
+#endif
 #include "interf_dec.h"
+#ifndef DISABLE_AMRNB_ENCODER
 #include "interf_enc.h"
+#endif
 #include <stdlib.h>
 
 #ifndef DISABLE_AMRNB_DECODER

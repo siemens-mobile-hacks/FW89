@@ -18,4 +18,9 @@ Build:     as C (upstream's --enable-compile-c: -x c), with DISABLE_AMRNB_ENCODE
            PV_CPU_ARCH_VERSION=5 PV_COMPILER=1 for the ARMv5E inline helpers (upstream's
            --enable-gcc-armv5).
 
-Local changes: none.
+Local changes (each marked "FW89:" in the source):
+  amrnb/wrapper.cpp: the encoder includes are inside #ifndef DISABLE_AMRNB_ENCODER, as the
+    encoder's code is not imported.
+  opencore/.../amr_wb/dec/src/voice_factor.cpp: energy shift counts are capped at 15 (an int16
+    is then only its sign, as an ARM shift by more gives); damaged frames gave counts past the
+    width, undefined in C (UBSan, fuzzing).

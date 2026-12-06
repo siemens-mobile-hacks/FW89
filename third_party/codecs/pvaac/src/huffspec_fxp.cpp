@@ -585,7 +585,8 @@ Int huffspec_fxp(
     though each one of them for re-quant and scaling, and pick the right qFormat to apply to
     all spectral coeffs.*/
 
-    if ((max < 0) || (max > 8192))    /* (8192>>ORDER) == 1024 is the inverseQuantTable size */
+    /* FW89: 8191 at most; 8192 read past the table ((8192 >> ORDER) + 1 == 1025 entries). */
+    if ((max < 0) || (max > 8191))    /* (8192>>ORDER) == 1024 is the inverseQuantTable size */
     {
         return (-1);   /*  error condition */
     }

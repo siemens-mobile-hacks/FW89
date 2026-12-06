@@ -237,6 +237,12 @@ void pulse_nc(
 
     /*--- Find the scalefactor band where pulse-encoded data starts ---*/
 
+    /* FW89: a damaged frame can name a band past the last one; there are no pulses then. */
+    if (pPulseInfo->pulse_start_sfb > pLongFrameInfo->sfb_per_win[0])
+    {
+        return;
+    }
+
     if (pPulseInfo->pulse_start_sfb > 0)
     {
         index = pLongFrameInfo->win_sfb_top[0][pPulseInfo->pulse_start_sfb - 1];
@@ -269,12 +275,21 @@ void pulse_nc(
     for (index = pPulseInfo->number_pulse; index > 0; index--)
     {
         pCoef  += *pPulseOffset++;
+        /* FW89: and the offsets can run past the last coefficient. */
+        if (pCoef >= &coef[1024])  /* LN2 */
+        {
+            break;
+        }
 
         temp = *pCoef;
 
         if (temp > 0)
         {
             temp += *(pPulseAmp++);
+            if (temp > 8191)
+            {
+                temp = 8191;  /* FW89: the inverse quantiser's range */
+            }
             *pCoef = (Int16)temp;
             if (temp > *max)
             {
@@ -284,6 +299,10 @@ void pulse_nc(
         else
         {
             temp -= *(pPulseAmp++);
+            if (temp < -8191)
+            {
+                temp = -8191;  /* FW89: the inverse quantiser's range */
+            }
             *pCoef = (Int16)temp;
             if (-temp > *max)
             {

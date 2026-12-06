@@ -176,6 +176,13 @@ SBR_ERROR sbr_reset_dec(SBR_FRAME_DATA * hFrameData,
 
     sbrDec->NSfb[HI] = sbrDec->Num_Master - headerData->xover_band;
 
+    /* FW89: a crossover band at or past the master table's end leaves no bands (and indexes
+     * the tables at -1). */
+    if (sbrDec->NSfb[HI] <= 0)
+    {
+        return SBRDEC_ILLEGAL_SCFACTORS;
+    }
+
     for (i = headerData->xover_band; i <= sbrDec->Num_Master; i++)
     {
         sbrDec->FreqBandTable[HI][i-headerData->xover_band] = (Int)sbrDec->V_k_master[i];

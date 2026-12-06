@@ -168,7 +168,7 @@
 
                 absX = coef[i];
 
-                tmp_coef = x * (inverseQuantTable[absX] >> shift);
+                tmp_coef = x * (inverseQuantTable[absX & (TABLESIZE - 1)] >> shift);
 
                 b_low  = (tmp_coef & 0xFFFF);
                 b_high = (tmp_coef >> 16);
@@ -187,9 +187,9 @@
                 absX = coef[i];
 
                 IF (absX < TABLESIZE)
-                    tmp_coef = x * (inverseQuantTable[absX] >> shift);
+                    tmp_coef = x * (inverseQuantTable[absX & (TABLESIZE - 1)] >> shift);
                 ELSE
-                    index = absX >> ORDER;
+                    index = (absX >> ORDER) & (TABLESIZE - 1);
                     w1 = inverseQuantTable[index];
 
                     approxOneThird = (w1 * FACTOR) >> shift;
@@ -297,6 +297,12 @@
  * interpolation for numbers near 8191
  */
 #define TABLESIZE    (INPUTRANGE/SPACING)
+
+/*
+ * FW89: every table index is masked with TABLESIZE - 1. Valid input never changes (values
+ * below TABLESIZE in the direct paths, at most 8191 in the interpolating ones), but damaged
+ * frames can leave coefficients larger than maxInput, which read far past the table.
+ */
 
 /*
  * Format the table is stored in.
@@ -503,14 +509,14 @@ loop:
                     if (x)
                     {
                         absX = pv_abs(x);
-                        mult_high = (x * (inverseQuantTable[absX] >> shift));
+                        mult_high = (x * (inverseQuantTable[absX & (TABLESIZE - 1)] >> shift));
                         coef[i] = fxp_mul32_by_16(mult_high, scale) << 1;
                     }
 
                     if (y)
                     {
                         absX = pv_abs(y);
-                        mult_high = y * (inverseQuantTable[absX] >> shift);
+                        mult_high = y * (inverseQuantTable[absX & (TABLESIZE - 1)] >> shift);
                         coef[i-1] = fxp_mul32_by_16(mult_high, scale) << 1;
                     }
 
@@ -519,14 +525,14 @@ loop:
                     if (x)
                     {
                         absX = pv_abs(x);
-                        mult_high = x * (inverseQuantTable[absX] >> shift);
+                        mult_high = x * (inverseQuantTable[absX & (TABLESIZE - 1)] >> shift);
                         coef[i-2] = fxp_mul32_by_16(mult_high, scale) << 1;
                     }
 
                     if (y)
                     {
                         absX = pv_abs(y);
-                        mult_high = y * (inverseQuantTable[absX] >> shift);
+                        mult_high = y * (inverseQuantTable[absX & (TABLESIZE - 1)] >> shift);
                         coef[i-3] = fxp_mul32_by_16(mult_high, scale) << 1;
                     }
                 } /* end for (i = sfbWidth - 1; i >= 0; i--) */
@@ -543,13 +549,13 @@ loop:
                         absX = pv_abs(x);
                         if (absX < TABLESIZE)
                         {
-                            mult_high = x * (inverseQuantTable[absX] >> shift);
+                            mult_high = x * (inverseQuantTable[absX & (TABLESIZE - 1)] >> shift);
                             coef[i] = fxp_mul32_by_16(mult_high, scale) << 1;
 
                         }
                         else
                         {
-                            index = absX >> ORDER;
+                            index = (absX >> ORDER) & (TABLESIZE - 1);
                             w1 = inverseQuantTable[index];
                             w2 = inverseQuantTable[index+1];
                             approxOneThird = (w1 * FACTOR) >> shift;
@@ -569,13 +575,13 @@ loop:
                         absX = pv_abs(x);
                         if (absX < TABLESIZE)
                         {
-                            mult_high = (x * (inverseQuantTable[absX] >> shift));
+                            mult_high = (x * (inverseQuantTable[absX & (TABLESIZE - 1)] >> shift));
                             coef[i-1] = fxp_mul32_by_16(mult_high, scale) << 1;
 
                         }
                         else
                         {
-                            index = absX >> ORDER;
+                            index = (absX >> ORDER) & (TABLESIZE - 1);
                             w1 = inverseQuantTable[index];
                             w2 = inverseQuantTable[index+1];
                             approxOneThird = (w1 * FACTOR) >> shift;
@@ -593,12 +599,12 @@ loop:
                         absX = pv_abs(x);
                         if (absX < TABLESIZE)
                         {
-                            mult_high = x * (inverseQuantTable[absX] >> shift);
+                            mult_high = x * (inverseQuantTable[absX & (TABLESIZE - 1)] >> shift);
                             coef[i-2] = fxp_mul32_by_16(mult_high, scale) << 1;
                         }
                         else
                         {
-                            index = absX >> ORDER;
+                            index = (absX >> ORDER) & (TABLESIZE - 1);
                             w1 = inverseQuantTable[index];
                             w2 = inverseQuantTable[index+1];
                             approxOneThird = (w1 * FACTOR) >> shift;
@@ -616,13 +622,13 @@ loop:
                         absX = pv_abs(x);
                         if (absX < TABLESIZE)
                         {
-                            mult_high = x * (inverseQuantTable[absX] >> shift);
+                            mult_high = x * (inverseQuantTable[absX & (TABLESIZE - 1)] >> shift);
                             coef[i-3] = fxp_mul32_by_16(mult_high, scale) << 1;
 
                         }
                         else
                         {
-                            index = absX >> ORDER;
+                            index = (absX >> ORDER) & (TABLESIZE - 1);
                             w1 = inverseQuantTable[index];
                             w2 = inverseQuantTable[index+1];
                             approxOneThird = (w1 * FACTOR) >> shift;
@@ -649,14 +655,14 @@ loop:
                     if (x)
                     {
                         absX = pv_abs(x);
-                        mult_high = x * (inverseQuantTable[absX] >> shift);
+                        mult_high = x * (inverseQuantTable[absX & (TABLESIZE - 1)] >> shift);
                         coef[i] = mult_high >> 1;
                     }
 
                     if (y)
                     {
                         absX = pv_abs(y);
-                        mult_high = y * (inverseQuantTable[absX] >> shift);
+                        mult_high = y * (inverseQuantTable[absX & (TABLESIZE - 1)] >> shift);
                         coef[i-1] = mult_high >> 1;
                     }
 
@@ -665,14 +671,14 @@ loop:
                     if (x)
                     {
                         absX = pv_abs(x);
-                        mult_high = x * (inverseQuantTable[absX] >> shift);
+                        mult_high = x * (inverseQuantTable[absX & (TABLESIZE - 1)] >> shift);
                         coef[i-2] = mult_high >> 1;
                     }
 
                     if (y)
                     {
                         absX = pv_abs(y);
-                        mult_high = y * (inverseQuantTable[absX] >> shift);
+                        mult_high = y * (inverseQuantTable[absX & (TABLESIZE - 1)] >> shift);
                         coef[i-3] = mult_high >> 1;
                     }
                 }
@@ -689,12 +695,12 @@ loop:
                         absX = pv_abs(x);
                         if (absX < TABLESIZE)
                         {
-                            mult_high = x * (inverseQuantTable[absX] >> shift);
+                            mult_high = x * (inverseQuantTable[absX & (TABLESIZE - 1)] >> shift);
                             coef[i] = (mult_high >> 1);
                         } /* end if (absX < TABLESIZE) */
                         else
                         {
-                            index = absX >> ORDER;
+                            index = (absX >> ORDER) & (TABLESIZE - 1);
                             w1 = inverseQuantTable[index];
                             w2 = inverseQuantTable[index+1];
                             approxOneThird = (w1 * FACTOR) >> shift;
@@ -712,12 +718,12 @@ loop:
                         absX = pv_abs(x);
                         if (absX < TABLESIZE)
                         {
-                            mult_high = x * (inverseQuantTable[absX] >> shift);
+                            mult_high = x * (inverseQuantTable[absX & (TABLESIZE - 1)] >> shift);
                             coef[i-1] = (mult_high >> 1);
                         } /* end if (absX < TABLESIZE) */
                         else
                         {
-                            index = absX >> ORDER;
+                            index = (absX >> ORDER) & (TABLESIZE - 1);
                             w1 = inverseQuantTable[index];
                             w2 = inverseQuantTable[index+1];
                             approxOneThird = (w1 * FACTOR) >> shift;
@@ -735,12 +741,12 @@ loop:
                         absX = pv_abs(x);
                         if (absX < TABLESIZE)
                         {
-                            mult_high = x * (inverseQuantTable[absX] >> shift);
+                            mult_high = x * (inverseQuantTable[absX & (TABLESIZE - 1)] >> shift);
                             coef[i-2] = (mult_high >> 1);
                         } /* end if (absX < TABLESIZE) */
                         else
                         {
-                            index = absX >> ORDER;
+                            index = (absX >> ORDER) & (TABLESIZE - 1);
                             w1 = inverseQuantTable[index];
                             w2 = inverseQuantTable[index+1];
                             approxOneThird = (w1 * FACTOR) >> shift;
@@ -758,12 +764,12 @@ loop:
                         absX = pv_abs(x);
                         if (absX < TABLESIZE)
                         {
-                            mult_high = x * (inverseQuantTable[absX] >> shift);
+                            mult_high = x * (inverseQuantTable[absX & (TABLESIZE - 1)] >> shift);
                             coef[i-3] = (mult_high >> 1);
                         } /* end if (absX < TABLESIZE) */
                         else
                         {
-                            index = absX >> ORDER;
+                            index = (absX >> ORDER) & (TABLESIZE - 1);
                             w1 = inverseQuantTable[index];
                             w2 = inverseQuantTable[index+1];
                             approxOneThird = (w1 * FACTOR) >> shift;

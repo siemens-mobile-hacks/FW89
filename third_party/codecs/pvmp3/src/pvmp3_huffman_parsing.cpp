@@ -167,9 +167,12 @@ int32 pvmp3_huffman_parsing(int32 is[SUBBANDS_NUMBER*FILTERBANK_BANDS],
     }
     else
     {          /* Find region boundary for long block case. */
+        /* FW89: the counts of a damaged side info can point past the 23 band edges; the last
+         * one (576) is where every valid stream ends. */
         i = grInfo->region0_count + 1;
-        region1Start = mp3_sfBandIndex[sfreq].l[i];
-        region2Start = mp3_sfBandIndex[sfreq].l[i + grInfo->region1_count + 1];
+        int32 i2 = i + grInfo->region1_count + 1;
+        region1Start = mp3_sfBandIndex[sfreq].l[i < 22 ? i : 22];
+        region2Start = mp3_sfBandIndex[sfreq].l[i2 < 22 ? i2 : 22];
     }
 
     /* Read bigvalues area. */

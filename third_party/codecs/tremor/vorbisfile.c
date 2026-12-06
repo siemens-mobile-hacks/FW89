@@ -514,6 +514,12 @@ static int _open_seekable2(OggVorbis_File *vf){
 
   /* the initial header memory is referenced by vf after; don't free it */
   _prefetch_all_offsets(vf,dataoffset);
+  /* FW89: the prefetch leaves the last link's headers in vf->vi; drop them so that the seek
+     loads link 0's, or link 0 is decoded with the last link's setup. */
+  if(vf->links>1){
+    _decode_clear(vf);
+    vf->current_link=-1;
+  }
   return ov_raw_seek(vf,0);
 }
 

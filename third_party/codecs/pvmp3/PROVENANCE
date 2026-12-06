@@ -12,4 +12,6 @@ Build:     as C++ (upstream's language), see third_party/codecs/CMakeLists.txt. 
            C files with assembly equivalents are replaced by src/asm/*_gcc.s and PV_ARM_GCC_V5
            selects the inline ARMv5E helpers, as upstream's Android.bp does for arch arm.
 
-Local changes: none.
+Local changes (each marked "FW89:" in the source):
+  src/pvmp3_huffman_parsing.cpp: the region boundaries of a damaged side info are clamped to
+    the 23 band edges (out-of-bounds table read found by fuzzing).

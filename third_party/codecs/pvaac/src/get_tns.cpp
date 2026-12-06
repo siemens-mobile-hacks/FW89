@@ -458,6 +458,12 @@ void get_tns(
 
                 top -= get9_n_lessbits(num_start_band_bits,
                                        pInputStream);
+                /* FW89: bottom = max(top - length, 0) as in ISO/IEC 14496-3; a damaged
+                 * length otherwise indexes before the band offsets. */
+                if (top < 0)
+                {
+                    top = 0;
+                }
 
                 tempInt = MINIMUM(top, tns_bands);
 

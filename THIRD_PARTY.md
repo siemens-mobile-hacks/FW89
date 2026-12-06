@@ -30,11 +30,11 @@ Status "planned" means a roadmap task will add it.
 | LVGL v9 | MIT | `third_party/lvgl` (submodule) | UI toolkit | submodule, `v9.6.0` |
 | TJpgDec | ChaN's permissive license | `third_party/tjpgd` (vendored, with `PROVENANCE`) | Cover art JPEG decode in `services/mediad` (scaled decode); not LVGL's bundled copy, see `doc/mediad.md` | R0.03 (T5.3) |
 | lodepng | zlib | `third_party/lodepng` (vendored, with `PROVENANCE`) | Cover art PNG decode in `services/mediad` (decoder only); not LVGL's bundled copy, see `doc/mediad.md` | `079d5f9` (T5.3) |
-| PacketVideo MP3 decoder (AOSP `mp3dec`) | Apache-2.0 | `third_party/codecs/pvmp3` (vendored) | ARM fallback MP3 decoder | planned (T5.1) |
-| PacketVideo AAC decoder (AOSP/OpenCORE `aacdec`) | Apache-2.0 | `third_party/codecs/pvaac` (vendored) | ARM fallback AAC decoder | planned (T5.1) |
-| opencore-amr | Apache-2.0 | `third_party/codecs/opencore-amr` | AMR-NB/WB decoder | planned (T5.1) |
-| Tremor (low-memory branch) | BSD-3-Clause | `third_party/codecs/tremor` | Ogg Vorbis decoder, fixed point | planned (T5.1) |
-| dr_flac | Public domain or MIT-0 | `third_party/codecs/dr_libs` | ARM fallback FLAC decoder; reference for the DSP decoder | planned (T5.1) |
+| PacketVideo MP3 decoder (AOSP `mp3dec`) | Apache-2.0 | `third_party/codecs/pvmp3` (vendored, with `PROVENANCE`) | ARM fallback MP3 decoder (`services/audiod/decoder`) | `android-16.0.0_r1` (`4b21118`), one local fix (T5.1) |
+| PacketVideo AAC decoder (AOSP/OpenCORE `aacdec`) | Apache-2.0 | `third_party/codecs/pvaac` (vendored, with `PROVENANCE`) | ARM fallback AAC-LC, HE-AAC v1/v2 decoder (`services/audiod/decoder`) | `android-2.3.7_r1` (`3f28214`), local fixes (T5.1) |
+| opencore-amr | Apache-2.0 | `third_party/codecs/opencore-amr` (vendored decoder subset, with `PROVENANCE`) | AMR-NB fallback (the DSP's mask ROM decoder ranks first, D22) and the AMR-WB decoder | `v0.1.6` (`7dba8c3`), local fixes (T5.1) |
+| Tremor (low-memory branch) | BSD-3-Clause | `third_party/codecs/tremor` (vendored, with `PROVENANCE`) | Ogg Vorbis decoder, fixed point | branch `lowmem` (`89a7534`), local fixes (T5.1) |
+| dr_flac | Public domain or MIT-0 | `third_party/codecs/dr_libs` (vendored, with `PROVENANCE`) | ARM fallback FLAC decoder; reference for the DSP decoder | v0.13.5 (`dfbebc3`) (T5.1) |
 | SpeexDSP resampler | BSD-3-Clause | `third_party/codecs/speexdsp` | Fixed-point resampling to 44.1 kHz | planned (T5.2) |
 | Noto fonts | SIL OFL 1.1 | `assets/fonts/` | UI fonts, subset at build time | planned (T4.2); subsets of Noto Sans and Noto Sans JP are embedded in `doc/ui/mockups/index.html` (T0.3, licenses in `doc/ui/mockups/licenses/`) |
 | Phosphor Icons 2.1.1 (`@phosphor-icons/core`) | MIT | `assets/icons/phosphor/` (vendored SVGs, bold and fill) | UI icons; the set was chosen in T0.3 (reasons in `doc/ui/README.md`) | in use (T0.3) |
@@ -45,6 +45,7 @@ Status "planned" means a roadmap task will add it.
 | smol-toml | BSD-3-Clause | host tool dependency (`tools/fw89img`, npm) | Reading `boards/*.toml` | `1.9.1` (T1.1) |
 | tsx (with esbuild) | MIT | host tool dependency (`tools/fw89img`, npm) | Running fw89img's TypeScript on Node | `4.23.15` (T1.1) |
 | TypeScript, `@types/node` | Apache-2.0, MIT | host tool dev dependency (`tools/fw89img`, npm) | Typecheck in the host tests | `5.9.3`, `22.20.7` (T1.1) |
+| Audio fixture encoders: FFmpeg, LAME, FLAC, vorbis-tools, opencore-amr and vo-amrwbenc (through `test/host/audio/amrtool.c`); optionally fdk-aac's `aac-enc` example for HE-AAC | LGPL/GPL (FFmpeg, LAME), BSD (FLAC, vorbis-tools), Apache-2.0 (opencore-amr, vo-amrwbenc), Fraunhofer FDK license (fdk-aac) | host tools (apt; fdk-aac built by hand, see `doc/audiod-decoders.md`) | Generating the decoder test fixtures (`test/fixtures/audio/gen.sh`) and reference decodes; never linked or shipped | in use (T5.1) |
 | SE89 `tools/emu.py` | MIT (relicensed by its owner for FW89) | `tools/emu/emu.py` | Base of the emulator driver | copied and extended (T0.2) |
 | NumPy | BSD-3-Clause | host tool dependency (`tools/requirements.txt`) | WAV analysis and screenshot comparison in `tools/emu/` | `2.3.5` (T0.2) |
 | Pillow | MIT-CMU | host tool dependency (`tools/requirements.txt`) | PNG reading and writing in `tools/emu/` | `12.1.1` (T0.2) |

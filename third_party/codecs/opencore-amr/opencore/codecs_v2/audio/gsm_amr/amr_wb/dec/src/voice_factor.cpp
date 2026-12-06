@@ -139,14 +139,16 @@ int16 voice_factor(    /* (o) Q15   : factor (-1=unvoiced to 1=voiced) */
     i = exp1 - exp2;
 
 
+    /* FW89: damaged frames give shift counts past the width; an int16 shifted by 15 is
+     * already only its sign, as an ARM shift by any larger count gives. */
     if (i >= 0)
     {
         ener1 >>=  1;
-        ener2 >>= (i + 1);
+        ener2 >>= (i < 14 ? i + 1 : 15);
     }
     else
     {
-        ener1 >>= (1 - i);
+        ener1 >>= (i > -14 ? 1 - i : 15);
         ener2 >>= 1;
     }
 

@@ -11,4 +11,9 @@ Left out:  autotools files, debian/, doc/, ivorbisfile_example.c.
 
 Build:     as C; on ARM with _ARM_ASSEM_ (asm_arm.h).
 
-Local changes: none.
+Local changes (each marked "FW89:" in the source):
+  vorbisfile.c: on opening a seekable chained file, the last link's headers that
+    _prefetch_all_offsets leaves in vf->vi are dropped, so link 0 is not decoded with the last
+    link's setup (garbage for the whole first link).
+  info.c, dsp.c: an empty packet (no buffer) is rejected instead of dereferenced (null pointer,
+    fuzzing).

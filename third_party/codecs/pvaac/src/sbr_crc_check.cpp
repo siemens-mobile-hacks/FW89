@@ -159,7 +159,10 @@ Int32 sbr_crc_check(BIT_BUFFER * hBitBuf, UInt32 NrBits)
     BitBufferCRC.bufferLen      = hBitBuf->bufferLen;
 
 
-    NrCrcBits = min(NrBits, BitBufferCRC.bufferLen - BitBufferCRC.nrBitsRead);
+    /* FW89: with a one-byte payload the bits left are negative, which min() with the unsigned
+     * NrBits turned into a huge count (reads far past the buffer). */
+    Int32 bitsLeft = BitBufferCRC.bufferLen - BitBufferCRC.nrBitsRead;
+    NrCrcBits = min(NrBits, (UInt32)(bitsLeft > 0 ? bitsLeft : 0));
 
 
     CrcStep = NrCrcBits / MAXCRCSTEP;

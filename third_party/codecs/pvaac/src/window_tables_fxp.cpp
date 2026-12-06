@@ -123,8 +123,16 @@
 ----------------------------------------------------------------------------*/
 
 
-const Int16 Long_Window_sine_fxp[LONG_WINDOW] =
+/* FW89: guard entries on both sides of the table (see window_block_fxp.h). */
+static const struct
 {
+    Int16 lo[FW89_WINDOW_GUARD];
+    Int16 v[LONG_WINDOW];
+    Int16 hi[FW89_WINDOW_GUARD];
+} Long_Window_sine_fxp_guarded =
+{
+    {0},
+    {
 
 
     0x0019,  0x004B,  0x007E,  0x00B0,
@@ -384,11 +392,22 @@ const Int16 Long_Window_sine_fxp[LONG_WINDOW] =
     0x7FFD,  0x7FFD,  0x7FFE,  0x7FFE,
     0x7FFF,  0x7FFF,  0x7FFF,  0x7FFF
 
+    },
+    {0}
 };
+const Int16 (&Long_Window_sine_fxp)[LONG_WINDOW] = Long_Window_sine_fxp_guarded.v;
 
 
-const Int16 Short_Window_sine_fxp[SHORT_WINDOW] =
+/* FW89: guard entries on both sides of the table (see window_block_fxp.h). */
+static const struct
 {
+    Int16 lo[FW89_WINDOW_GUARD];
+    Int16 v[SHORT_WINDOW];
+    Int16 hi[FW89_WINDOW_GUARD];
+} Short_Window_sine_fxp_guarded =
+{
+    {0},
+    {
 
     0x00C9,  0x025B,  0x03ED,  0x057F,
     0x0711,  0x08A2,  0x0A33,  0x0BC4,
@@ -422,12 +441,23 @@ const Int16 Short_Window_sine_fxp[SHORT_WINDOW] =
     0x7EB9,  0x7EEF,  0x7F21,  0x7F4D,
     0x7F74,  0x7F97,  0x7FB4,  0x7FCD,
     0x7FE1,  0x7FF0,  0x7FF9,  0x7FFE
+    },
+    {0}
 };
+const Int16 (&Short_Window_sine_fxp)[SHORT_WINDOW] = Short_Window_sine_fxp_guarded.v;
 
 
 
-const Int16 Long_Window_KBD_fxp[LONG_WINDOW] =
+/* FW89: guard entries on both sides of the table (see window_block_fxp.h). */
+static const struct
 {
+    Int16 lo[FW89_WINDOW_GUARD];
+    Int16 v[LONG_WINDOW];
+    Int16 hi[FW89_WINDOW_GUARD];
+} Long_Window_KBD_fxp_guarded =
+{
+    {0},
+    {
 
     0x000A,  0x000E,  0x0012,  0x0015,
     0x0019,  0x001C,  0x0020,  0x0023,
@@ -686,13 +716,24 @@ const Int16 Long_Window_KBD_fxp[LONG_WINDOW] =
     0x7FFF,  0x7FFF,  0x7FFF,  0x7FFF,
     0x7FFF,  0x7FFF,  0x7FFF,  0x7FFF
 
+    },
+    {0}
 };
+const Int16 (&Long_Window_KBD_fxp)[LONG_WINDOW] = Long_Window_KBD_fxp_guarded.v;
 
 
 
 
-const Int16 Short_Window_KBD_fxp[SHORT_WINDOW] =
+/* FW89: guard entries on both sides of the table (see window_block_fxp.h). */
+static const struct
 {
+    Int16 lo[FW89_WINDOW_GUARD];
+    Int16 v[SHORT_WINDOW];
+    Int16 hi[FW89_WINDOW_GUARD];
+} Short_Window_KBD_fxp_guarded =
+{
+    {0},
+    {
 
     0x0001,  0x0004,  0x0008,  0x000D,
     0x0014,  0x001D,  0x0029,  0x0039,
@@ -726,5 +767,8 @@ const Int16 Short_Window_KBD_fxp[SHORT_WINDOW] =
     0x7FFF,  0x7FFF,  0x7FFF,  0x7FFF,
     0x7FFF,  0x7FFF,  0x7FFF,  0x7FFF,
     0x7FFF,  0x7FFF,  0x7FFF,  0x7FFF
+    },
+    {0}
 };
+const Int16 (&Short_Window_KBD_fxp)[SHORT_WINDOW] = Short_Window_KBD_fxp_guarded.v;
 

@@ -147,6 +147,8 @@ long vorbis_packet_blocksize(vorbis_info *vi,ogg_packet *op){
   int modebits=0;
   int v=ci->modes;
  
+  /* FW89: an empty packet has no buffer at all. */
+  if(!op->packet)return(OV_EBADPACKET);
   oggpack_readinit(&opb,op->packet);
 
   /* Check the packet type */
@@ -182,6 +184,8 @@ int vorbis_dsp_synthesis(vorbis_dsp_state *vd,ogg_packet *op,int decodep){
   codec_setup_info     *ci=(codec_setup_info *)vi->codec_setup;
   int                   mode,i;
 
+  /* FW89: an empty packet has no buffer at all. */
+  if(!op->packet)return(OV_EBADPACKET);
   oggpack_readinit(&vd->opb,op->packet);
 
   /* Check the packet type */

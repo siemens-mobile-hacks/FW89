@@ -588,7 +588,7 @@ void unpack_idx_esc(
             esc_seq = get1bits(pInputStream);
 
         }
-        while (esc_seq != 0);
+        while (esc_seq != 0 && N < 12);  /* FW89: at most 8 prefix ones, values <= 8191 */
 
         esc_seq  = getbits(N, pInputStream);
 
@@ -626,7 +626,7 @@ void unpack_idx_esc(
             esc_seq = get1bits(pInputStream);
 
         }
-        while (esc_seq != 0);
+        while (esc_seq != 0 && N < 12);  /* FW89: at most 8 prefix ones, values <= 8191 */
 
         esc_seq  = getbits(N, pInputStream);
 
