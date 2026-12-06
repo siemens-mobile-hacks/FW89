@@ -1,0 +1,19 @@
+# SHA-256 of vendor data that must never be committed. scripts/lint.py refuses any file with one
+# of these hashes. Format: <sha256> <description>. Add the hash of every vendor blob a tool
+# extracts (for example the S75 startup stream once S0.2 finds it).
+#
+# EL71v45 DSP startup-stream containers, as written by the bsp's
+# tools/dsp/extract_dsp_firmware.pl (container.bin, pram.bin, dram.bin).
+9008ecfbb0339b28c35fecdbccb9f78100a22710c5de4d7b00eb12ea337a80e7 EL71v45 mask 0800 container.bin (A0C82E44)
+243e9295effd9c466fb41ce0b55ae0f534449ebcf2cc1b138280c4858b5a56c9 EL71v45 mask 0800 pram.bin
+4820ab2113f32e94d0828aa20cb4b643e47a936d0336ca137cefe68cc36ffd9d EL71v45 mask 0800 dram.bin
+e8c1e3dd24bc5814349e15d35405751c5e9f6bfe6b5ae7b935859e7fcb50dc7b EL71v45 mask 0801 container.bin (A0C83C18)
+2fe0576add776a29994cbe1f5fd14b63139fcad5c88f05049bd70b63839674b2 EL71v45 mask 0801 pram.bin
+800f0be08c69b165d33b8a3b8a8bcb5526dab1b833139c83c40f9f2ca274b125 EL71v45 mask 0801 dram.bin
+
+# The same streams as the bsp commits them (bsp unit/dsp/hle/user-rom-siemens-*.inc, bsp e0a5937).
+ac1b7112ab31b231ee37fc3e70d7436e816fe2b3223c74fe06cad383c81d9266 bsp user-rom-siemens-0800.inc
+081ea415093a64cfa3aa280386921690ba38e6eb95152603d9e8fd4410625355 bsp user-rom-siemens-0801.inc
+
+# Not vendor data: the lint self-test sample test/lint/blob-hash/dsp/stream.dat.
+dc25cc2bd5cfa2534da7905a2db5fa8bf57c7b99f3325ccd74af8d9b54d10da9 lint self-test sample
