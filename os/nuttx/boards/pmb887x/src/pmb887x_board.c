@@ -43,6 +43,7 @@ const struct pmb887x_map g_pmb887x_map[] = {
 const size_t g_pmb887x_nmap = sizeof(g_pmb887x_map) / sizeof(g_pmb887x_map[0]);
 
 void board_late_initialize(void) {
+	pmb887x_power_initialize();
 #ifdef CONFIG_FS_PROCFS
 	int ret = nx_mount(NULL, "/proc", "procfs", 0, NULL);
 
