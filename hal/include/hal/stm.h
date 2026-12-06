@@ -6,3 +6,5 @@
 
 /* Microseconds; wraps after about 71 minutes, so compare differences only. */
 uint32_t hal_stm_us(void);
+/* Microseconds, 56 bits: wraps after about 2,284 years. */
+uint64_t hal_stm_us64(void);

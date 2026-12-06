@@ -22,3 +22,14 @@ void hal_stm_init(void) {
 uint32_t hal_stm_us(void) {
 	return STM_TIM0;
 }
+
+/* TIM6 reads counter bits 32..55 (the bsp's unit/stm/test.c), so no CAP latch is involved. */
+uint64_t hal_stm_us64(void) {
+	uint32_t hi, lo;
+
+	do {
+		hi = STM_TIM6;
+		lo = STM_TIM0;
+	} while (hi != STM_TIM6);
+	return (uint64_t)hi << 32 | lo;
+}

@@ -1,0 +1,88 @@
+/* SPDX-License-Identifier: MIT */
+/*
+ * The contract between hal/ and platform/ drivers and the OS underneath (doc/architecture.md
+ * section 2, "hal/os.h"). Implemented by os/nuttx/adapters/ and os/bare/.
+ */
+#pragma once
+
+#include <stdarg.h>
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+/* Interrupts. irq is the VIC source number (the bsp's VIC_*_IRQ). */
+typedef void (*hal_irq_handler_t)(int irq, void *arg);
+typedef uint32_t hal_irqstate_t;
+
+#define HAL_IRQ_PRIO_MIN     1
+#define HAL_IRQ_PRIO_MAX     15
+#define HAL_IRQ_PRIO_DEFAULT 1
+
+/* Returns 0, or a negative value if the source doesn't exist or the OS has no dispatch. */
+int hal_irq_attach(int irq, hal_irq_handler_t handler, void *arg);
+void hal_irq_enable(int irq);
+void hal_irq_disable(int irq);
+/* HAL_IRQ_PRIO_MIN..MAX; a higher number is served first. Returns 0 or a negative value. */
+int hal_irq_set_prio(int irq, int prio);
+/* Masks IRQ (not FIQ) on this core and returns the previous state. */
+hal_irqstate_t hal_irq_save(void);
+void hal_irq_restore(hal_irqstate_t state);
+
+/* Time. hal_udelay busy-waits; hal_msleep may block the calling thread. */
+void hal_udelay(uint32_t us);
+void hal_msleep(uint32_t ms);
+/* Microseconds since an arbitrary point at boot; never wraps in practice. */
+uint64_t hal_time_us(void);
+
+/*
+ * Locks with opaque storage. HAL_OS_OPAQUE_SIZE covers the OS's semaphore and mutex types in
+ * every configuration S0.1 measured; the OS adapter checks it with static_assert.
+ */
+#define HAL_OS_OPAQUE_SIZE  48
+#define HAL_OS_OPAQUE_ALIGN 8
+
+typedef struct {
+	_Alignas(HAL_OS_OPAQUE_ALIGN) unsigned char opaque[HAL_OS_OPAQUE_SIZE];
+} hal_mutex_t;
+
+typedef struct {
+	_Alignas(HAL_OS_OPAQUE_ALIGN) unsigned char opaque[HAL_OS_OPAQUE_SIZE];
+} hal_sem_t;
+
+void hal_mutex_init(hal_mutex_t *m);
+void hal_mutex_destroy(hal_mutex_t *m);
+void hal_mutex_lock(hal_mutex_t *m);
+void hal_mutex_unlock(hal_mutex_t *m);
+
+void hal_sem_init(hal_sem_t *s, unsigned int value);
+void hal_sem_destroy(hal_sem_t *s);
+void hal_sem_wait(hal_sem_t *s);
+/* Returns false if the timeout passed first. */
+bool hal_sem_timedwait(hal_sem_t *s, uint32_t timeout_ms);
+/* Safe in interrupt handlers. */
+void hal_sem_post(hal_sem_t *s);
+
+/*
+ * Cache and DMA. Before a memory-to-peripheral transfer, clean the buffer (this also drains the
+ * write buffer); before a peripheral-to-memory transfer, invalidate it. DMA buffers come from
+ * hal_dma_alloc, so they never share a cache line with other data.
+ */
+#define HAL_DCACHE_LINE 32
+
+void hal_dcache_clean(const void *addr, size_t len);
+void hal_dcache_invalidate(void *addr, size_t len);
+/* HAL_DCACHE_LINE aligned, size rounded up to a whole line. For use at init; never freed. */
+void *hal_dma_alloc(size_t size);
+
+/* Diagnostics. A message is one line without its newline; the OS adds it. */
+enum hal_log_level {
+	HAL_LOG_ERR,
+	HAL_LOG_WARN,
+	HAL_LOG_INFO,
+	HAL_LOG_DEBUG,
+};
+
+void hal_log(enum hal_log_level level, const char *fmt, ...) __attribute__((format(printf, 2, 3)));
+void hal_vlog(enum hal_log_level level, const char *fmt, va_list ap)
+        __attribute__((format(printf, 2, 0)));
+_Noreturn void hal_panic(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
