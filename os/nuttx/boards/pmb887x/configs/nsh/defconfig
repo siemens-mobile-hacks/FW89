@@ -3,7 +3,8 @@
 #
 # NSH on the serial console with NuttX's ostest, assertions and debug output (bring-up and the
 # T2.1 acceptance run). boardgen.defconfig is the phone's fragment, which os/nuttx/build.sh puts
-# into configs/common of the build tree.
+# into configs/common of the build tree. SCHED_WAITPID lets NSH wait for builtin apps (ostest),
+# which otherwise run in the background.
 #
 #include "base.defconfig"
 #include "boardgen.defconfig"
@@ -19,5 +20,6 @@ CONFIG_INIT_ENTRYPOINT="nsh_main"
 CONFIG_NSH_BUILTIN_APPS=y
 CONFIG_NSH_READLINE=y
 CONFIG_PMB887X_FIQ_SELFTEST=y
+CONFIG_SCHED_WAITPID=y
 CONFIG_SYSTEM_NSH=y
 CONFIG_TESTING_OSTEST=y
