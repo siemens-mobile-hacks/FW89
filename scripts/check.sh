@@ -166,6 +166,12 @@ tier_emu() {
 			>"build/check-emu-$board-uidemo.log" 2>&1 || status=1
 		grep -E '^(ui-bench|FAIL|PASS)' "build/check-emu-$board-uidemo.log"
 		# --- end of T4.2 UI
+		# --- T4.4 SVC: NuttX's own SVCs (context switches) work, a foreign "svc #0x8001" panics in
+		# arm_syscall.c with its return address (no foreign-SWI hook, D17)
+		python3 test/emu/svc_test.py --board "$board" --name "$tree-svc-$board" \
+			>"build/check-emu-$board-svc.log" 2>&1 || status=1
+		grep -E '^(svc-test|foreign|FAIL|PASS)' "build/check-emu-$board-svc.log"
+		# --- end of T4.4 SVC
 		# --- T3.4 memory card: no card; a directory card (names, checksums, read throughput, hot
 		# plug); an image card (5 MiB write, reboot, read back, fsck.vfat -n); the mmci HAL suite
 		# with an image card (identification, single and multiple block DMA transfers)
