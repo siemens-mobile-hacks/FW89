@@ -67,7 +67,7 @@ exits non-zero if any tier fails.
 |---|---|---|
 | `lint` | `scripts/lint.py` over the repository, then its self-tests | implemented |
 | `build` | both board images, release and debug | skipped (T2.2) |
-| `host` | host tests, ctest over `test/host/` (`cmake -S test/host -B build/host`, then `ctest`) | implemented: `test/host/tools/` (T0.2); more from T1.x, T4.x, T5.x |
+| `host` | host tests, ctest over `test/host/` (`cmake -S test/host -B build/host`, then `ctest`) | implemented: `test/host/tools/` (T0.2), `test/host/fw89img/` (T1.1); more from T1.x, T4.x, T5.x |
 | `emu` | emulator tests, when `FW89_FULLFLASH_EL71` / `FW89_FULLFLASH_S75` are set | skipped (T2.2, T2.3, T7.1) |
 
 ### Lint rules
@@ -103,6 +103,33 @@ Each violation is printed as `rule: path[:line]: message`.
 Each subdirectory adds its tests with `add_test`; Python tests run as `unittest` modules under
 `.venv/bin/python` and keep temporary files in `build/host-tests/`. `test/host/tools/` tests the
 emulator driver's PNG comparison and the WAV analysis with synthetic inputs.
+`test/host/fw89img/` runs fw89img's TypeScript tests with Node (one ctest per test file) and its
+typecheck; the tests on real fullflashes run when `FW89_FULLFLASH_EL71` / `FW89_FULLFLASH_S75`
+are set.
+
+## Image tool
+
+`tools/fw89img/fw89img` (TypeScript, T1.1) makes images (`mkimage`), builds emulator flashes
+from a fullflash (`build-flash`), checks the kept regions (`verify`) and describes a fullflash
+(`inspect`). Usage, the board-file format and the byte layouts of the image header and the stock
+region are in [../tools/fw89img/README.md](../tools/fw89img/README.md).
+
+```sh
+tools/fw89img/fw89img build-flash --board el71 --base "$FW89_FULLFLASH_EL71" \
+  --image build/el71/fw89-el71.img --out build/el71/flash.bin
+```
+
+- **Dependencies** are pinned in `tools/fw89img/package.json` and `pnpm-lock.yaml` (npm
+  registry) and installed by `scripts/setup-toolchain.sh`: `smol-toml` (board files), `tsx`
+  (runs the TypeScript), and `@sie-js/fw` 1.3.0 for `inspect`'s list of stock partitions.
+- **Why `@sie-js/fw` and not `@sie-js/ffs`:** `@sie-js/ffs` exports only its file-system API;
+  `findPartitions()` isn't exported and returns only the FFS partitions. `@sie-js/fw`'s
+  `analyzeFlashLayout()` reads the stock firmware's whole region table (BCORE, EELITE, TEGIC,
+  FFS_*, EEFULL, EXIT), the table that research/flash-and-boot.md was written from. It is
+  loaded only by `inspect`; `build-flash`, `mkimage` and `verify` never import it.
+- **ESN:** `build-flash` copies the base's sidecar (`BASE.esn`, else `build/cache/esn/`) to
+  `OUT.esn`. Run `python3 tools/emu/emu.py esn BASE --device siemens-<board>` once per base to
+  fill the cache.
 
 ## Emulator driver
 

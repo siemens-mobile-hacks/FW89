@@ -130,7 +130,7 @@ The header carries both entry forms seen in stock firmware: the EL71 jumps throu
 | 0x08–0x37 | 0xFF |
 | 0x38 | 0xA0080000 (the bootcore jumps through this; it leads to the trampoline at 0x00) |
 | 0x3C | `"CJKT"` (the bootcore's only check) |
-| 0x40 | FW89 header: magic, header version, firmware version and git id, board id, expected hardware ID, image size, SHA-256 of the image, the flash map (name, start, size, flags, map version), DSP slot address |
+| 0x40 | FW89 header: magic, header version, firmware version and git id, board id, expected hardware ID, image size, SHA-256 of the image, the flash map (region id, start, size, flags, map version), DSP slot address. Byte layout: [../tools/fw89img/README.md](../tools/fw89img/README.md#image-layout-0x000xff) |
 | 0x100 | `head.S` entry, ARM state |
 
 ### EL71 flash map
@@ -141,7 +141,7 @@ The bank layout is **(verify)**: 4 MiB read-while-write banks are assumed.
 |---|---|---|
 | BCORE, EELITE | A0000000–A007FFFF | kept; EELITE readable for calibration |
 | fw | A0080000–A0F7FFFF | FW89 image, banks 0–3 |
-| stock | A0F80000–A0FBFFFF | Vendor code copied from the user's fullflash at build time (D19): the DSP startup stream, plus any temporary stock routines. Kept outside the image so it survives updates |
+| stock | A0F80000–A0FBFFFF | Vendor code copied from the user's fullflash at build time (D19): the DSP startup stream, plus any temporary stock routines, behind an index ([layout](../tools/fw89img/README.md#stock-region-layout)). Kept outside the image so it survives updates |
 | crashlog | A0FC0000–A0FFFFFF | panic dump |
 | data | A1000000–A3F3FFFF | littlefs `/data`: everything up to EEFULL (old firmware tail, TEGIC, the FFS regions, the empty unnamed region) |
 | EEFULL | A3F40000–A3FBFFFF | kept; readable for calibration |
@@ -210,8 +210,8 @@ fit the 8 MiB phones.
 
 ### Making a flash for the emulator
 
-`tools/fw89img build-flash --board el71 --base $FW89_FULLFLASH_EL71 --image fw89-el71.img --out
-build/el71/flash.bin` (TypeScript):
+`tools/fw89img/fw89img build-flash --board el71 --base $FW89_FULLFLASH_EL71 --image fw89-el71.img
+--out build/el71/flash.bin` (TypeScript):
 1. Check that the base fits the board: flash size, bootcore version, and that each kept region
    in `boards/el71.toml` holds data (a blank kept region means a wrong board or a damaged dump).
    Abort on any mismatch. The stock partition table is not consulted (D8).
