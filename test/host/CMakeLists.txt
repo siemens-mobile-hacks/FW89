@@ -10,3 +10,4 @@ get_filename_component(FW89_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../.." ABSOLUTE)
 set(FW89_PYTHON "${FW89_ROOT}/.venv/bin/python" CACHE FILEPATH "Python with tools/requirements.txt")
 
 add_subdirectory(tools)
+add_subdirectory(fw89img)

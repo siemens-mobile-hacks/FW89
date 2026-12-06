@@ -1,0 +1,104 @@
+// SPDX-License-Identifier: MIT
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { offsetOf, regionOf } from '../src/board.ts';
+import { buildFlash, checkBase, extractStock, readBootcore, verifyKept } from '../src/flash.ts';
+import { readStock } from '../src/stock.ts';
+import { sha256 } from '../src/util.ts';
+import { STREAM_ADDRESS, boardToml, dspStream, dummyImage, testBase, testBoard } from './helpers.ts';
+
+const { board } = testBoard();
+const noWarnings = (text: string) => assert.fail(`unexpected warning: ${text}`);
+
+test('step 1: a base that fits the board passes', () => {
+	assert.deepEqual(readBootcore(testBase()), { name: 'BC85', version: 0x0300 });
+	checkBase(testBase(), board);
+});
+
+test('step 1: a base of the wrong size, bootcore or with a blank kept region is refused', () => {
+	assert.throws(() => checkBase(testBase().subarray(0, 0x100000), board), /the base is 1048576 bytes.*2 MiB flash: wrong board/);
+
+	const s75ish = testBase();
+	s75ish.fill(0xFF, 0xC70, 0xC78);
+	s75ish.set(Buffer.from('BC75\0\0\0\0', 'latin1'), 0x870);
+	s75ish.fill(0xFF, 0x1200, 0x1204);
+	s75ish.set([0x02, 0x02, 0x4C, 0x53], 0x200);
+	assert.throws(() => checkBase(s75ish, board), /bootcore is BC75 v0202, board "test" expects BC85 v0300: wrong board/);
+
+	const blank = testBase();
+	blank.fill(0xFF, 0x1E0000, 0x1F0000);
+	assert.throws(() => checkBase(blank, board), /kept region EEFULL \(A01E0000-A01EFFFF\) of the base is blank/);
+});
+
+test('step 2: the DSP stream is extracted and checked against the accepted hashes', () => {
+	const [blob] = extractStock(testBase(), board, noWarnings);
+	assert.equal(blob.name, 'dsp-stream');
+	assert.equal(blob.source, STREAM_ADDRESS);
+	assert.equal(blob.param, 0x0801);
+	assert.deepEqual(blob.data, dspStream());
+});
+
+test('step 2: a stream with another hash is an error', () => {
+	const { board: strict } = testBoard(boardToml({ hashes: ['0'.repeat(64)] }));
+	assert.throws(() => extractStock(testBase(), strict, noWarnings), /has SHA-256 [0-9a-f]{64}, which .* doesn't accept/);
+	const changed = testBase();
+	changed[offsetOf(board, STREAM_ADDRESS) + 6] ^= 1;
+	assert.throws(() => extractStock(changed, board, noWarnings), /doesn't accept/);
+});
+
+test('step 2: with an empty list the stock region stays erased, with a warning', () => {
+	const { board: pending } = testBoard(boardToml({ hashes: [] }).replace(/stream = .*\n/, ''));
+	const warnings: string[] = [];
+	assert.deepEqual(extractStock(testBase(), pending, (t) => warnings.push(t)), []);
+	assert.match(warnings[0], /accepts no DSP startup stream yet/);
+
+	const { flash } = buildFlash({ base: testBase(), board: pending, image: dummyImage(pending), warn: () => {} });
+	const stock = regionOf(pending, 'stock');
+	assert.ok(flash.subarray(offsetOf(pending, stock.start), offsetOf(pending, stock.start + stock.size)).every((b) => b === 0xFF));
+});
+
+test('steps 3-5: the flash holds the image, the stock index and erased FW89 regions; kept regions are the base\'s', () => {
+	const base = testBase();
+	const before = sha256(base);
+	const image = dummyImage(board);
+	const { flash, blobs } = buildFlash({ base, board, image, warn: noWarnings });
+	assert.equal(sha256(base), before, 'the base buffer is not changed');
+	assert.equal(blobs.length, 1);
+	assert.equal(flash.length, base.length);
+
+	const at = (name: string) => board.regions.find((r) => r.name === name)!;
+	const slice = (name: string) => flash.subarray(offsetOf(board, at(name).start), offsetOf(board, at(name).start + at(name).size));
+	const baseSlice = (name: string) => base.subarray(offsetOf(board, at(name).start), offsetOf(board, at(name).start + at(name).size));
+
+	assert.deepEqual(slice('fw').subarray(0, image.length), image);
+	assert.ok(slice('fw').subarray(image.length).every((b) => b === 0xFF), 'the old firmware is gone');
+	assert.equal(readStock(slice('stock'))![0].sha256, sha256(dspStream()));
+	for (const name of ['crashlog', 'data', 'spare'])
+		assert.ok(slice(name).every((b) => b === 0xFF), `${name} is erased`);
+	for (const name of ['BCORE', 'EELITE', 'EEFULL'])
+		assert.deepEqual(slice(name), baseSlice(name));
+	assert.deepEqual(verifyKept(base, flash, board), []);
+});
+
+test('step 4: a data image is written into the data region; one too large is refused', () => {
+	const dataImage = new Uint8Array(0x20000).fill(0x42);
+	const { flash } = buildFlash({ base: testBase(), board, image: dummyImage(board), dataImage, warn: noWarnings });
+	const data = regionOf(board, 'data');
+	assert.deepEqual(flash.subarray(offsetOf(board, data.start), offsetOf(board, data.start) + dataImage.length), dataImage);
+	assert.ok(flash.subarray(offsetOf(board, data.start) + dataImage.length, offsetOf(board, data.start + data.size)).every((b) => b === 0xFF));
+	assert.throws(() => buildFlash({ base: testBase(), board, image: dummyImage(board), dataImage: new Uint8Array(data.size + 1), warn: noWarnings }),
+		/the data image is 786433 bytes; the data region holds 786432/);
+});
+
+test('step 5: a changed kept-region byte is found', () => {
+	const base = testBase();
+	const { flash } = buildFlash({ base, board, image: dummyImage(board), warn: noWarnings });
+	flash[0x40010] ^= 0xFF;
+	flash[0x40020] ^= 0xFF;
+	assert.deepEqual(verifyKept(base, flash, board), [{ region: 'EELITE', first: 0xA0040010, count: 2 }]);
+	assert.throws(() => verifyKept(base, flash.subarray(1), board), /the flash is \d+ bytes, the base \d+/);
+});
+
+test('an oversized image is refused', () => {
+	assert.throws(() => buildFlash({ base: testBase(), board, image: new Uint8Array(0x80001), warn: noWarnings }), /the fw region holds 524288/);
+});

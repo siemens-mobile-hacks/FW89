@@ -1,0 +1,170 @@
+// SPDX-License-Identifier: MIT
+import assert from 'node:assert/strict';
+import { existsSync, linkSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { readHeader } from '../src/header.ts';
+import { readStock } from '../src/stock.ts';
+import { boardToml, dummyElf, dummyImage, fileHash, runTool, testBase, testBoard, tmpDir } from './helpers.ts';
+
+// A boards dir with the test board, a base, an ELF and an image made by mkimage.
+function setup(toml = boardToml()) {
+	const { dir: boards, board } = testBoard(toml);
+	const dir = tmpDir();
+	const base = join(dir, 'base.bin');
+	writeFileSync(base, testBase());
+	const elf = join(dir, 'fw.elf');
+	writeFileSync(elf, dummyElf());
+	const image = join(dir, 'fw.img');
+	const r = runTool(['mkimage', '--board', 'test', '--boards', boards, '--elf', elf, '--out', image, '--version', '0.1.0', '--git-id', 'abcdef12']);
+	assert.equal(r.status, 0, r.stderr);
+	return { boards, board, dir, base, elf, image, baseHash: fileHash(base) };
+}
+
+const listing = (dir: string) => readdirSync(dir).sort().map((f) => `${f}:${fileHash(join(dir, f))}`);
+
+test('mkimage writes an image with the header filled in', () => {
+	const { image } = setup();
+	const h = readHeader(readFileSync(image))!;
+	assert.equal(h.board, 'test');
+	assert.equal(h.gitId, 0xABCDEF12);
+	assert.equal(h.fwVersion, 0x00010000);
+});
+
+test('build-flash without --out checks everything and writes nothing', () => {
+	const { boards, dir, base, image, baseHash } = setup();
+	const before = listing(dir);
+	const r = runTool(['build-flash', '--board', 'test', '--boards', boards, '--base', base, '--image', image], dir);
+	assert.equal(r.status, 0, r.stderr);
+	assert.match(r.stdout, /checks passed; nothing written \(no --out\)/);
+	assert.deepEqual(listing(dir), before);
+	assert.equal(fileHash(base), baseHash);
+});
+
+test('build-flash writes the flash, verify passes on it, the base is unchanged', () => {
+	const { boards, dir, base, image, baseHash } = setup();
+	const out = join(dir, 'flash.bin');
+	const r = runTool(['build-flash', '--board', 'test', '--boards', boards, '--base', base, '--image', image, '--out', out]);
+	assert.equal(r.status, 0, r.stderr);
+	assert.match(r.stdout, /stock {4}dsp-stream \(26 bytes from A00A0000/);
+	assert.match(r.stdout, /wrote .*flash\.bin/);
+	assert.match(r.stderr, /warning: no ESN sidecar/);
+	assert.ok(!existsSync(`${out}.esn`));
+	assert.deepEqual(readdirSync(dir).filter((f) => f.includes('partial')), []);
+	assert.equal(readStock(readFileSync(out).subarray(0x100000, 0x110000))![0].name, 'dsp-stream');
+
+	const v = runTool(['verify', '--board', 'test', '--boards', boards, '--base', base, '--flash', out]);
+	assert.equal(v.status, 0, v.stderr);
+	assert.match(v.stdout, /kept regions BCORE, EELITE, EEFULL are identical to the base/);
+	assert.equal(fileHash(base), baseHash);
+});
+
+test('build-flash copies the base\'s ESN sidecar next to the output', () => {
+	const { boards, dir, base, image } = setup();
+	writeFileSync(`${base}.esn`, 'ESN = "12345678"\nIMEI = "490154203237518"\n');
+	const out = join(dir, 'flash.bin');
+	const r = runTool(['build-flash', '--board', 'test', '--boards', boards, '--base', base, '--image', image, '--out', out]);
+	assert.equal(r.status, 0, r.stderr);
+	assert.equal(readFileSync(`${out}.esn`, 'utf8'), readFileSync(`${base}.esn`, 'utf8'));
+	assert.doesNotMatch(r.stderr, /ESN/);
+});
+
+test('--out that is the base, a symlink or a hard link to it is refused', () => {
+	const { boards, dir, base, image, baseHash } = setup();
+	const link = join(dir, 'link.bin');
+	symlinkSync(base, link);
+	const hard = join(dir, 'hard.bin');
+	linkSync(base, hard);
+	for (const out of [base, link, hard, join(dir, '.', 'base.bin')]) {
+		const r = runTool(['build-flash', '--board', 'test', '--boards', boards, '--base', base, '--image', image, '--out', out]);
+		assert.equal(r.status, 1);
+		assert.match(r.stderr, /is the base .* refusing to overwrite an input/);
+	}
+	const r = runTool(['build-flash', '--board', 'test', '--boards', boards, '--base', base, '--image', image, '--out', image]);
+	assert.match(r.stderr, /is the image/);
+	assert.equal(fileHash(base), baseHash);
+});
+
+test('negative: a wrong board, a wrong stream hash, an oversized image', () => {
+	const { boards, dir, base, image, baseHash } = setup();
+	const out = join(dir, 'flash.bin');
+	const run = (args: string[]) => runTool(['build-flash', '--boards', boards, '--base', base, '--out', out, ...args]);
+
+	writeFileSync(join(boards, 'other.toml'), boardToml().replace('name = "BC85"', 'name = "BC75"'));
+	let r = run(['--board', 'other', '--image', image]);
+	assert.equal(r.status, 1);
+	assert.match(r.stderr, /bootcore is BC85 v0300, board "other" expects BC75 v0300: wrong board/);
+
+	writeFileSync(join(boards, 'hash.toml'), boardToml({ hashes: ['1'.repeat(64)] }));
+	r = run(['--board', 'hash', '--image', image]);
+	assert.equal(r.status, 1);
+	assert.match(r.stderr, /DSP stream at A00A0000 \(26 bytes\) has SHA-256 .* doesn't accept/);
+
+	const big = join(dir, 'big.img');
+	writeFileSync(big, new Uint8Array(0x80001));
+	r = run(['--board', 'test', '--image', big]);
+	assert.equal(r.status, 1);
+	assert.match(r.stderr, /image is 524289 bytes; the fw region holds 524288/);
+
+	r = runTool(['mkimage', '--board', 'test', '--boards', boards, '--elf', (() => {
+		const elf = join(dir, 'big.elf');
+		writeFileSync(elf, dummyElf(0xA0080000, 0x80000));
+		return elf;
+	})(), '--out', join(dir, 'big2.img')]);
+	assert.equal(r.status, 1);
+	assert.match(r.stderr, /outside the fw region/);
+
+	assert.ok(!existsSync(out), 'no output after a refusal');
+	assert.deepEqual(readdirSync(dir).filter((f) => f.includes('partial')), []);
+	assert.equal(fileHash(base), baseHash);
+});
+
+test('negative: verify refuses a flash with a kept-region byte changed', () => {
+	const { boards, dir, base, image } = setup();
+	const out = join(dir, 'flash.bin');
+	assert.equal(runTool(['build-flash', '--board', 'test', '--boards', boards, '--base', base, '--image', image, '--out', out]).status, 0);
+	const flash = readFileSync(out);
+	flash[0x1E0100] ^= 0x01;
+	writeFileSync(out, flash);
+	const r = runTool(['verify', '--board', 'test', '--boards', boards, '--base', base, '--flash', out]);
+	assert.equal(r.status, 1);
+	assert.match(r.stderr, /error: kept region EEFULL differs from the base in 1 bytes, the first at A01E0100/);
+});
+
+test('negative: an image for another board is refused', () => {
+	const { boards, dir, base } = setup();
+	const { board: other } = testBoard(boardToml(), 'other');
+	const image = join(dir, 'other.img');
+	writeFileSync(image, dummyImage(other));
+	const r = runTool(['build-flash', '--board', 'test', '--boards', boards, '--base', base, '--image', image]);
+	assert.equal(r.status, 1);
+	assert.match(r.stderr, /image is for board "other", not "test"/);
+});
+
+test('usage errors', () => {
+	assert.equal(runTool([]).status, 2);
+	assert.equal(runTool(['--help']).status, 0);
+	let r = runTool(['frobnicate']);
+	assert.equal(r.status, 2);
+	assert.match(r.stderr, /unknown command "frobnicate"/);
+	r = runTool(['verify', '--board', 'el71', '--base', 'x']);
+	assert.match(r.stderr, /--flash is required/);
+	r = runTool(['verify', '--board', 'el71', '--base', 'x', '--flash', 'y', '--image', 'z']);
+	assert.match(r.stderr, /verify doesn't take --image/);
+	r = runTool(['inspect', '/nonexistent.bin']);
+	assert.equal(r.status, 1);
+	assert.match(r.stderr, /can't read the fullflash \/nonexistent\.bin: ENOENT/);
+});
+
+test('inspect on a FW89 flash shows the FW89 header and the stock index', () => {
+	const { boards, dir, base, image } = setup();
+	const out = join(dir, 'flash.bin');
+	assert.equal(runTool(['build-flash', '--board', 'test', '--boards', boards, '--base', base, '--image', image, '--out', out]).status, 0);
+	const r = runTool(['inspect', out, '--boards', boards]);
+	assert.equal(r.status, 0, r.stderr);
+	assert.match(r.stdout, /model {7}test /);
+	assert.match(r.stdout, /0x00 trampoline {2}ldr pc, \[pc, #-4\] -> A0080100/);
+	assert.match(r.stdout, /header v1, board "test", firmware 0\.1\.0, git ABCDEF12/);
+	assert.match(r.stdout, /dsp-stream {7}DSP startup stream, param 0x0801, 26 bytes at \+0x100, from A00A0000/);
+	assert.match(r.stdout, /no stock partition table found/);
+});

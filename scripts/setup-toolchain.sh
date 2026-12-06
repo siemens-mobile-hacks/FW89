@@ -2,7 +2,8 @@
 # SPDX-License-Identifier: MIT
 #
 # Installs FW89's toolchain: arm-none-eabi-gcc with newlib, CMake, Ninja, genromfs, Perl, the
-# Python venv in .venv/ (tools/requirements.txt), and checks Node and pnpm.
+# Python venv in .venv/ (tools/requirements.txt), checks Node and pnpm, and installs the TypeScript
+# tools' dependencies (tools/fw89img/node_modules).
 # Idempotent: rerun it whenever the container has lost packages.
 
 set -euo pipefail
@@ -88,6 +89,11 @@ check_node() {
 	log "node $(node --version), pnpm $(pnpm --version)"
 }
 
+install_node_tools() {
+	pnpm --dir tools/fw89img install --frozen-lockfile --silent || die "pnpm install failed in tools/fw89img"
+	log "tools/fw89img: dependencies installed"
+}
+
 check_cross_compiler() {
 	local dir=tmp/setup-toolchain
 	mkdir -p "$dir"
@@ -112,6 +118,7 @@ check_cross_compiler() {
 install_apt_packages
 setup_venv
 check_node
+install_node_tools
 check_cross_compiler
 log "cmake $(cmake --version | head -n1 | cut -d' ' -f3), ninja $(ninja --version)," \
 	"genromfs $(command -v genromfs), perl $(perl -e 'print $^V')"
