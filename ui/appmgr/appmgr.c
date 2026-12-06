@@ -122,6 +122,7 @@ static void free_screens(struct fw89_app *a) {
 static void close_app(struct fw89_app *a) {
 	if (!a->running)
 		return;
+	ui_sdk_app_closed(a);
 	free_screens(a);
 	if (a->def->destroy)
 		a->def->destroy(a);
@@ -139,7 +140,6 @@ static void close_app(struct fw89_app *a) {
 			if (s->ret == a)
 				s->ret = NULL;
 	}
-	ui_sdk_app_closed(a);
 }
 
 static void leave_fg(void) {
