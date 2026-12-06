@@ -1,0 +1,165 @@
+# NOR flash: chips, read-while-write partitions, commands, and /data
+
+## Summary
+
+- **EL71:** one ST M58PR512LE (0020:8819) at A0000000, 64 MiB: 256 blocks of 256 KiB, a 1 KiB
+  write buffer, eight read-while-write partitions of 8 MiB. Command set 0x0200 (Intel
+  Performance): word program is 0x41 and buffered program 0xE9, not 0x40/0xE8.
+- **S75:** two Intel chips of 32 MiB, 128 KiB blocks, a 64-byte write buffer. 0089:880D at
+  A0000000 (CS0) has sixteen partitions of 2 MiB and four 32 KiB parameter blocks at the top
+  (A1FE0000). 0089:881C at A2000000 (CS2) has its four parameter blocks at the bottom and declares
+  no partitions. Command set 0x0001 (0x40/0xE8).
+- FW89's data region (A1000000 up) starts on a partition boundary on both phones, above the
+  partitions that hold the fw region: programming or erasing it never stops code fetches from
+  FW89's code (fact 7). The read-while-write proof confirms it in the emulator (fact 15).
+- The stock firmware writes every flash command with the EBU write protection of the
+  asynchronous flash alias (BUSCON4 WRITE) lifted only for that command group, from SRAM, with each
+  block unlocked only for its operation (facts 9–11). FW89's `hal/src/cfi/cfi.c` does the same.
+- In the emulator programs and erases finish at once and suspend does nothing
+  ([../emu-gaps/2026-12-06-cfi-flash-instant-operations.md](../emu-gaps/2026-12-06-cfi-flash-instant-operations.md)),
+  and the EBU write protection doesn't apply to flash
+  ([../emu-gaps/2026-12-06-ebu-flash-write-protect-ignored.md](../emu-gaps/2026-12-06-ebu-flash-write-protect-ignored.md)).
+- `/data` is littlefs through NuttX. Under NuttX, neither an `O_TRUNC` rewrite nor `rename()` over
+  an existing file is atomic; the safe update is "write a .tmp, rename it over the file, and take
+  the .tmp when the file is missing" ("littlefs under NuttX" below). littlefs's `metadata_max`
+  can't be set through NuttX, which costs up to ten times the reads per update (proposed decision
+  below).
+
+Sources:
+
+```sh
+E="python3 tools/emu/emu.py"
+# stock flash traffic and EBU writes, 7 s (EL71) / 12 s (S75); 25 s without the EBU trace
+$E start nor-stock-el71 --device siemens-el71 --flash "$FW89_FULLFLASH_EL71" \
+    --trace 'FLASH*' --trace-io EBU --trace-time
+$E start nor-stock-s75 --device siemens-s75 --flash "$FW89_FULLFLASH_S75" \
+    --trace 'FLASH*' --trace-io EBU --trace-time
+# FW89's probe, program, erase and lock tests and their diagnostics
+python3 tools/emu/haltest.py --board el71 --suite cfi     # likewise s75
+# /data acceptance: pre-load, persistence, overhead, RWW proof, power cuts, fw89img verify
+python3 test/emu/nor_data.py --board el71 --runs 20       # likewise s75
+```
+
+The emulator's chip tables are `/workspace/pmb887x-emu/qemu/hw/block/cfi-flash/parts.c`, its
+command handling `intel.c`. The stock SRAM routines are in the analysed EL71v45 Ghidra program
+(`/es89/EL71`).
+
+## Facts
+
+| # | Fact | Phones | Source | Confidence |
+|---|---|---|---|---|
+| 1 | EL71: 0020:8819 (ST M58PR512LE), CFI primary command set 0x0200, PRI v1.4, PRI features 0x7E6. One chip on CS0, A0000000–A3FFFFFF: 256 uniform blocks of 256 KiB; write buffer 1024 bytes (512 words). Four 8 KiB EFA blocks besides. | el71 | FW89 probe (HAL suite `cfi`: `chip 0020:8819 cmdset 0200, 8 partitions of 8192 KiB, buffer 1024 B`); emulator `parts.c`; stock trace (`FLASH` lines) | verified (emulator) |
+| 2 | S75 chip 1: 0089:880D at A0000000–A1FFFFFF, command set 0x0001, PRI v1.3, PRI features 0x400003E6. 255 blocks of 128 KiB, then four 32 KiB parameter blocks at A1FE0000 (top boot); write buffer 64 bytes. | s75 | FW89 probe (`chip 0089:880d cmdset 0001, 16 partitions of 2048 KiB, buffer 64 B`); `parts.c` | verified (emulator) |
+| 3 | S75 chip 2: 0089:881C at A2000000–A3FFFFFF on CS2 ([ebu-sdram.md](ebu-sdram.md) fact 18, BUSCON2 writable): four 32 KiB parameter blocks at A2000000 (bottom boot), then 255 blocks of 128 KiB; write buffer 64 bytes. PRI features 0xA6: no read-while-write partitions (bit 9) and no protection fields (bit 6). | s75 | FW89 probe at A2000000 (HAL suite `cfi`, "second chip"); `parts.c`; emulator `hw partition` lines (one for this chip) | verified (emulator) |
+| 4 | CFI times, typical: EL71 word 64 µs, full buffer 2048 µs, block erase 1024 ms, each at most four times that; S75 (both chips) word 256 µs, buffer 512 µs, block erase 1024 ms. | el71 / s75 | CFI query (FW89 probe diagnostics) | verified (emulator); not measured on hardware |
+| 5 | The PRI partition-region list follows the PRI's protection fields (present only with feature bit 6), the page-mode byte and the synchronous-mode list, and is present only with feature bit 9. Each region gives its partition count and size; PRI v1.4 regions carry 2 more bytes per region and 6 more per erase-block type than v1.3. FW89 takes one partition per chip when the list doesn't cover the chip. | el71, s75 | emulator `intel.c` PRI encoding; FW89 probe agrees with the emulator's `hw partition` lines on both phones | verified (emulator) |
+| 6 | Read-while-write partitions: EL71 eight of 8 MiB (A0000000, A0800000, … A3800000); S75 chip 1 sixteen of 2 MiB; S75 chip 2 one (32 MiB). The emulator keeps a read mode per partition: a partition in status mode reads status while the others read array data. | el71 / s75 | FW89 probe; emulator `--trace 'FLASH*'` lines `<n> hw partition 0x… ... 0x…` (`cfi-flash.c:566`) | verified (emulator) |
+| 7 | With the flash maps of [../architecture.md](../architecture.md) section 4: the data region begins at A1000000, the start of EL71 partition 2 and of S75 chip-1 partition 8. The fw region (A0080000–A0F7FFFF), stock and crashlog lie in the partitions below (EL71 0–1, S75 0–7); the data region's tail shares a partition with EEFULL (EL71 partition 7, A3800000–A3FFFFFF; S75 chip 2). Writing the crashlog would busy a partition FW89 runs from. | el71, s75 | `build/<board>/gen/flashmap.json` against fact 6 | verified |
+| 8 | The EL71 (0x0200) takes word program 0x41, buffered program 0xE9 and blank check 0xBC; 0x40 and 0xE8 are not declared for it and the emulator rejects them (`cfi_intel_command_is_declared`, `intel.c:524`). The S75 chips (0x0001) take 0x40 and 0xE8. The stock EL71 firmware programs with 0x41 and 0xE9, the S75 with 0xE8. | el71 / s75 | stock traces; `intel.c` | verified (emulator) |
+| 9 | The stock firmware clears the WRITE bit (31) of BUSCON4, the asynchronous alias of the flash window, around every command group (which of CS0 and CS4 serves an access when both match is not established, [ebu-sdram.md](ebu-sdram.md) fact 17): EL71 0x80522600 → 0x00522600 → 0x80522600, S75 0x80520600 ↔ 0x00520600. The BUSCON4 writes come from SRAM (PCs 0x8A128 and 0x8A134). | el71, s75 | stock traces (`EBU` writes between `FLASH` command lines); Ghidra `/es89/EL71` FUN_0008a120 | from stock code |
+| 10 | CS0 (burst) and CS4 keep WRITE set the rest of the time ([ebu-sdram.md](ebu-sdram.md) facts 17, 19), so a stray store into the flash window doesn't reach the chip. FW89 does the same: `wp_off()`/`wp_on()` around each command group, with IRQ masked. The emulator ignores the bit for flash. | el71, s75 | stock traces; [../emu-gaps/2026-12-06-ebu-flash-write-protect-ignored.md](../emu-gaps/2026-12-06-ebu-flash-write-protect-ignored.md) | from stock code |
+| 11 | Blocks power up locked. At boot the stock firmware locks every block (0x60, 0x01); before each program or erase it unlocks that block (0x60, 0xD0), afterwards it locks it again. It polls with 0x70 until SR.7 is set, then returns the partition to read array (0xFF). No suspend (0xB0) appears in either trace. | el71, s75 | stock traces; emulator (all blocks locked at reset) | from stock code |
+| 12 | Stock buffered programs never cross a write-buffer boundary. The EL71 programs buffers of any word count at any word address, split at 1 KiB boundaries, and programs some words again later (bits only cleared); the S75 programs 32-word buffers. | el71 / s75 | stock traces (`buffered program <n> words` lines) | from stock code |
+| 13 | In the emulator a program or erase is finished when the confirming write is done: FW89 measures erase 181 µs, word 262 µs, full buffer 349–376 µs, all driver overhead. Suspend is accepted and ignored. | el71, s75 | HAL suite `cfi` diagnostics; [../emu-gaps/2026-12-06-cfi-flash-instant-operations.md](../emu-gaps/2026-12-06-cfi-flash-instant-operations.md) | verified (emulator) |
+| 14 | The S75 data region (A1000000–A3F9FFFF) holds both parameter-block groups: A1FE0000–A1FFFFFF and A2000000–A201FFFF each make one 128 KiB data block of four 32 KiB erase blocks. 381 data blocks take 387 physical erases. | s75 | `test/host/flashmap` (`381 data blocks, 387 physical erases`) | verified |
+| 15 | Read-while-write proof (`fw89 rww 5`): littlefs rewrites a 16 KiB file with every program and erase holding its partition in status mode for at least 15 ms (longer than the 10 ms tick) with IRQ enabled; the tick interrupt and the code it runs come from the fw partitions. EL71: 114 operations at A1040040–A17FFFFF (partition 2), 525 ticks for 524 expected, no fault. S75: 38 operations at A1020040–A303FFFF (chip-1 partition 8 and chip 2), 898 ticks for 898 expected, no fault. | el71, s75 | `test/emu/nor_data.py --only rww`, 2026-12-06 | verified (emulator) |
+
+## How FW89 writes
+
+`hal/src/cfi/cfi.c` is `.ramfunc` and built with `-mlong-calls`. Each command sequence (lift the
+write protection, commands, restore it) runs with IRQ masked; waiting for SR.7 runs with IRQ
+enabled, from SRAM, and after 2 ms sleeps between polls. `hal_cfi_program()` splits at
+write-buffer boundaries (fact 12), uses 0x41/0xE9 or 0x40/0xE8 by command set (fact 8) and reads
+the data back. `platform/flashmap` hands out only the data region, splits operations at physical
+erase blocks (fact 14), unlocks each block for its operation only (fact 11), and panics on any
+address outside the data region. `os/nuttx/boards/pmb887x/src/fw89_data.c` is the MTD device
+(`/dev/data`) and mounts `/data`.
+
+## littlefs under NuttX
+
+**Parameters** (`configs/common/data.defconfig`, `fw89_data.c`; `tools/mklfs` uses the same and
+its host test compares them):
+
+| Parameter | Value | Why |
+|---|---|---|
+| block_size | the board's data block: EL71 256 KiB, S75 128 KiB | littlefs needs block = erase unit |
+| block_count | EL71 189, S75 381 | |
+| read_size, prog_size | 16 B (MTD block size 16, factors 1) | the CPU reads any width; programs go through the write buffer in any word count (fact 12), so small units cost nothing and keep commits small |
+| cache_size | 1 KiB (factor 64) | the EL71's write buffer: a full cache is one buffered program; per open file plus two for the mount |
+| lookahead_size | 64 B | 512 blocks, more than either phone has: one allocation scan sees the whole region |
+| block_cycles | 200 (NuttX default) | |
+| name_max, file_max, attr_max | 32, 2147483647, 1022 (NuttX defaults) | must match the superblock mklfs writes |
+| inline files | on (littlefs default): files up to min(cache, attr_max, block/8) = 1022 bytes live in the directory's metadata | a settings file rewrite then erases nothing most of the time (below) |
+| metadata_max | **not set: NuttX's `littlefs_bind` has no option for it** | see below |
+
+Heap: about 3 KiB per mount (read and program caches, lookahead) and 1 KiB per open file.
+
+**Overhead** (`test/emu/nor_data.py` step `overhead`, each on a fresh format; `fw89 fs df`):
+
+| Contents | EL71 (256 KiB blocks) | S75 (128 KiB blocks) |
+|---|---|---|
+| empty file system | 2 blocks (512 KiB) | 2 blocks (256 KiB) |
+| 100 files of 64 bytes | 4 blocks (1 MiB) | 4 blocks (512 KiB) |
+| one file of 1 MiB | 7 blocks (1.75 MiB) | 11 blocks (1.375 MiB) |
+
+The root's metadata pair (with the superblock) is the floor. `fs fill` puts the 100 files in a new
+directory, `/data/s`, whose metadata pair is the other two blocks: the files are inline in it. A file outside the metadata takes whole blocks plus
+littlefs's CTZ skip-list pointers, so a 1 MiB file takes 4 + 1 blocks on the EL71 and 8 + 1 on
+the S75.
+
+**Atomic updates.** Bare littlefs commits a rewrite only at close or sync, and `lfs_rename()`
+replaces an existing target in one commit. NuttX changes both:
+
+- `littlefs_open()` syncs right after opening with `O_TRUNC` ("In case of O_TRUNC, sync to commit
+  the truncation", `third_party/nuttx/fs/littlefs/lfs_vfs.c:660-678`), so the truncation is
+  committed before any data is written. In the power-cut test a cut during an in-place rewrite
+  left a stress file empty (S75, cut 18 of 20, seed 374222611, before the test switched to
+  renames).
+- `rename()` unlinks an existing target in a commit of its own before it calls littlefs's rename
+  (`third_party/nuttx/fs/vfs/fs_rename.c:480-492`). With "write a .tmp, rename it over the file"
+  a cut between the two leaves no file and the complete new version in the .tmp: 10 of 20 cuts on
+  the EL71 and 8 of 20 on the S75 landed there.
+
+So files on `/data` are updated by writing `<name>.tmp`, closing it and renaming it over
+`<name>`, and a reader that finds `<name>` missing takes a valid `<name>.tmp` (and completes the
+rename). The .tmp must be checkable (a header and size or a checksum), because a .tmp without
+its target can also be a first write that was cut. `fw89 fs stress`/`verify`
+(`services/init/src/data_test.c`) work this way; lib/settings doesn't yet (it deletes the .tmp
+at load).
+
+**Power cuts** (`test/emu/nor_data.py --runs 20`, 2026-12-06): eight files of 16–3015 bytes are
+rewritten round-robin as above; the VM is stopped at a random moment 0.3–4 s in, and the next boot
+checks every file. Both phones: 20 of 20 cuts with every file at its last completed version or at
+the one in flight, no format, no damaged file; the in-flight file kept its new version 10 times
+(EL71, all from the .tmp) and 8 times (S75, all from the .tmp). Because emulated operations are
+instant, cuts fall between flash operations, never inside one (fact 13).
+
+**metadata_max.** littlefs appends commits to a metadata block until it is full and only then
+compacts it; with `metadata_max` unset that is the whole 256 or 128 KiB block, and every lookup
+and commit rereads the log. `doc/hw/nor-flash.assets/lfsbench.c` measures the cost per update on a
+RAM device with `/data`'s parameters, 4000 updates of 8 files, last 1000 (bytes read per update
+on average, the most for one update, block erases per 1000 updates):
+
+| Updates | Block | metadata_max unset | 16 KiB | 8 KiB |
+|---|---|---|---|---|
+| NuttX .tmp + rename, files ≤ 3 KiB | 256 KiB | 953 KB, most 3.5 MB, 667 erases | 82 KB, most 430 KB, 699 | 52 KB, most 212 KB, 741 |
+| same | 128 KiB | 495 KB, most 3.3 MB, 669 | 82 KB, most 430 KB, 699 | 52 KB, most 212 KB, 741 |
+| NuttX .tmp + rename, files ≤ 915 B (inline) | 256 KiB | 785 KB, most 4.0 MB, 4 | 72 KB, most 249 KB, 86 | 65 KB, most 169 KB, 216 |
+| same | 128 KiB | 396 KB, most 2.0 MB, 9 | 72 KB, most 249 KB, 86 | 65 KB, most 169 KB, 216 |
+| bare littlefs in place, files ≤ 3 KiB | 256 KiB | 158 KB, most 1.9 MB, 666 | 15 KB, most 130 KB, 678 | |
+
+In the emulator the same pattern slows from 24 updates a second to 1–2 a second within a minute,
+identically on both phones. (Every file over 1022 bytes takes a fresh block per update, hence the
+~670 erases per 1000 in the first rows whatever `metadata_max` is.) With 16 KiB, updates read
+about ten times less, and inline (settings-sized) files cost one erase per ~12 updates instead of
+almost none: at about 1 s per erase on hardware (fact 4) that is the better balance than 8 KiB's
+one per ~5. Setting it needs a change to NuttX's `littlefs_bind()` or FW89's own littlefs
+binding; see the report's proposed decision.
+
+## Not established
+
+- Program, erase and suspend timing on hardware, and whether erase suspend works with FW89's
+  driver (the emulator can't show it, fact 13).
+- Whether a write through a window with WRITE set is really dropped on hardware (fact 10).
+- Whether the S75's chip 2 really has no read-while-write partitions or the emulator's PRI just
+  doesn't declare them (fact 3). FW89 never runs code from chip 2, so it doesn't matter yet.

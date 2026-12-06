@@ -67,8 +67,8 @@ exits non-zero if any tier fails.
 |---|---|---|
 | `lint` | `scripts/lint.py` over the repository, then its self-tests | implemented |
 | `build` | both board images, release and debug | for each board: the bare-metal image (`os/bare/build.sh`, T1.3), the NSH image (`fw89.py build --config nsh`) and FW89's image in release and debug (`fw89.py build [--debug]`); logs in `build/check-build-<board>-<what>.log`. Skipped without `arm-none-eabi-gcc` or fw89img's dependencies |
-| `host` | host tests, ctest over `test/host/` (`cmake -S test/host -B build/host`, `cmake --build build/host`, then `ctest`) | implemented: `test/host/tools/` (T0.2), `test/host/fw89img/` (T1.1), `test/host/boardgen/` (T1.2), `test/host/lib/` (T4.1), `test/host/media/` (T5.3); more from T4.x, T5.x. After ctest, `scripts/coverage.py` reports the line coverage of `lib/` (gcov; target 80 %) |
-| `emu` | emulator tests, when `FW89_FULLFLASH_EL71` / `FW89_FULLFLASH_S75` are set | on each board whose fullflash is set: `test/emu/bare_hello.py` with 10 heartbeats (T1.3), `test/emu/nuttx_nsh.py` for `nsh` (30 s uptime check, T2.1), then FW89's release and debug images up to `fw89_main: bus OK` (30 s for the banner, 30 s more for `fw89_main`) and 5 s idle (T2.2), then the HAL tests, `tools/emu/haltest.py` with every suite, plus the deliberately failing selftest on the EL71 (T2.3, [HAL tests](#hal-tests)), then `test/emu/display_test.py` (T3.2, [Debug commands](#debug-commands)); logs in `build/check-emu-<board>-*.log`. More from T7.1 |
+| `host` | host tests, ctest over `test/host/` (`cmake -S test/host -B build/host`, `cmake --build build/host`, then `ctest`) | implemented: `test/host/tools/` (T0.2), `test/host/fw89img/` (T1.1), `test/host/boardgen/` (T1.2), `test/host/lib/` (T4.1), `test/host/media/` (T5.3), `test/host/flashmap/` and `test/host/mklfs/` (T3.1); more from T4.x, T5.x. After ctest, `scripts/coverage.py` reports the line coverage of `lib/` (gcov; target 80 %) |
+| `emu` | emulator tests, when `FW89_FULLFLASH_EL71` / `FW89_FULLFLASH_S75` are set | on each board whose fullflash is set: `test/emu/bare_hello.py` with 10 heartbeats (T1.3), `test/emu/nuttx_nsh.py` for `nsh` (30 s uptime check, T2.1), then FW89's release and debug images up to `fw89_main: bus OK` (30 s for the banner, 30 s more for `fw89_main`) and 5 s idle (T2.2), then the HAL tests, `tools/emu/haltest.py` with every suite, plus the deliberately failing selftest on the EL71 (T2.3, [HAL tests](#hal-tests)), then `test/emu/display_test.py` (T3.2, [Debug commands](#debug-commands)), then `test/emu/nor_data.py` with 5 power cuts (T3.1, [Debug commands](#debug-commands)); logs in `build/check-emu-<board>-*.log`. More from T7.1 |
 
 ### Lint rules
 
@@ -109,6 +109,12 @@ emulator driver's PNG comparison, the WAV analysis and the HAL test runner's ver
 `test/host/fw89img/` runs fw89img's TypeScript tests with Node (one ctest per test file) and its
 typecheck; the tests on real fullflashes run when `FW89_FULLFLASH_EL71` / `FW89_FULLFLASH_S75`
 are set.
+`test/host/flashmap/` runs `platform/flashmap` on each board's boardgen tables with a RAM model of
+`hal/cfi` (`fake_cfi.c`, the chips of [hw/nor-flash.md](hw/nor-flash.md)) under ASan and UBSan:
+only the data region is handed out, any other address panics, the S75's parameter blocks erase as
+four. `test/host/mklfs/` builds `tools/mklfs` with sanitizers, round-trips directories through
+images of both boards' data regions, and checks its littlefs parameters against
+`configs/common/data.defconfig` and `fw89_data.c`.
 
 ## Image tool
 
@@ -398,6 +404,8 @@ python3 tools/fw89.py build --board el71 --config nsh   # NuttX's NSH image: bui
 python3 tools/fw89.py flash --board el71             # build/el71/flash.bin from $FW89_FULLFLASH_EL71
 python3 tools/fw89.py run --board el71 --seconds 20  # build, flash, boot, print the serial console
 python3 tools/fw89.py run --board s75 --sdcard tmp/card  # with a memory card: a directory or FAT image (D25)
+python3 tools/fw89.py run --board el71 --data-dir tmp/data  # /data pre-loaded with the files in tmp/data
+python3 tools/fw89.py mklfs --board s75 --dir tmp/data --out tmp/data.lfs  # just the littlefs image
 python3 tools/fw89.py clean [--board el71] [--debug|--release]
 ```
 
@@ -408,6 +416,10 @@ sets the parallelism (default: all CPUs). `run` names its emulator instance `<tr
 (`--name` to change it), passes arguments after `--` to QEMU, stops the instance at Ctrl-C or
 after `--seconds` (`--keep` leaves it running), and takes `--no-build`. `flash` and `run` take
 `--base FILE` instead of the environment variable, and `--debug` and `--config` like `build`.
+`--data-dir` (and `mklfs`) build `tools/mklfs` into `build/tools/` and format a littlefs image of
+the board's data region holding the directory, which `fw89img build-flash --data-image` writes;
+without it the region is erased and the firmware formats it at its first boot. The emulator keeps
+nothing the phone writes unless the instance is started with `emu.py start --rw`.
 
 ### What `build` does
 
@@ -570,6 +582,10 @@ in `services/init/src/debug_cmd.c`.
 
 | Command | Does |
 |---|---|
+| `fw89 fs write\|check PATH SIZE SEED` | writes a file of SIZE pseudo-random bytes from SEED, or compares a file with it (`fs: write … ok`, `fs: check PATH ok\|bad\|missing`) |
+| `fw89 fs fill DIR N SIZE`, `fs rm PATH`, `fs ls DIR`, `fs df` | N files `DIR/sNNN`; remove a file or a directory tree; list; littlefs blocks used (`fs: df blocks <n> used <n> bsize <bytes>`) |
+| `fw89 fs stress F`, `fs verify F` | rewrites F files round-robin (each via a .tmp and a rename) until reset, printing `fs: stress <version>` after each; after a restart, checks each file (`fs: verify <k> <version> [tmp]\|missing\|BAD`, `fs: verify done …`) |
+| `fw89 rww [SECONDS] [HOLD_US]` | the read-while-write proof: littlefs writes for SECONDS (5) with every program and erase holding its partition busy for HOLD_US (15000), while the tick runs from flash; `rww: ops <n> at <lo>-<hi> … ticks <n> expected <n> OK\|FAIL` |
 | `fw89 display-test` | draws colour bars, a 1-pixel grid and gradients in separate windows (`display-test: patterns drawn`), waits up to 10 s for Enter, clears the screen, redraws it with 10 timed full-screen DMA updates (`display-test: full-screen update avg <us> us …`), switches the backlight off and on and the panel to sleep and back (`display-test: done`) |
 
 `test/emu/display_test.py --board B [--no-build] [--update-goldens]` runs it in the emulator
@@ -579,6 +595,18 @@ prints the panel id, the full-screen update time and the backlight sequence:
 
 ```sh
 FW89_FULLFLASH_EL71=… python3 test/emu/display_test.py --board el71
+```
+
+`test/emu/nor_data.py --board B [--runs N] [--seed S] [--only STEPS] [--no-build]` is the `/data`
+acceptance run (T3.1, [hw/nor-flash.md](hw/nor-flash.md)): a directory pre-loaded with mklfs
+mounts and checks; files survive restarts and removals stick; the file-system overhead
+(`overhead:` lines); the RWW proof; `--runs` power cuts (default 20; check.sh uses 5): the VM is
+stopped at a random moment during `fs stress` and the next boot runs `fs verify`; then
+`fw89img verify` on the last flash. It starts its instances with `--rw` and prints the seed of
+the cut times; `--seed` repeats a run.
+
+```sh
+FW89_FULLFLASH_S75=… python3 test/emu/nor_data.py --board s75 --runs 20
 ```
 
 The display API for the UI is `platform/include/platform/display.h`, called directly (no NuttX

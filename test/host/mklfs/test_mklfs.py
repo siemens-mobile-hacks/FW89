@@ -44,7 +44,9 @@ def tree_listing(src):
 
 class TestMklfs(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        scratch = ROOT / 'build/host-tests'
+        scratch.mkdir(parents=True, exist_ok=True)
+        self.tmp = tempfile.TemporaryDirectory(prefix='mklfs-', dir=scratch)
         self.dir = Path(self.tmp.name)
 
     def tearDown(self):
