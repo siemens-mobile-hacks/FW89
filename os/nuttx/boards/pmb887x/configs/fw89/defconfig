@@ -7,5 +7,6 @@
 #include "base.defconfig"
 #include "boardgen.defconfig"
 #include "data.defconfig"
+#include "card.defconfig"
 #include "fw89.defconfig"
 CONFIG_NDEBUG=y

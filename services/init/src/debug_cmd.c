@@ -4,7 +4,8 @@
 
 #include "debug_cmd.h"
 
-#define MAX_ARGS 8
+/* Room for card paths with spaces (card_cmd.c). */
+#define MAX_ARGS 32
 
 static const struct {
 	const char *name;
@@ -13,6 +14,7 @@ static const struct {
         {"display-test", display_test},
         {"key-log", key_log},
         {"fs", fs_cmd},
+        {"card", card_cmd},
         {"rww", rww_cmd},
         {"tone", tone},
         {"dsp-info", dsp_info_cmd},
@@ -28,7 +30,7 @@ static int split(char *line, char *argv[]) {
 }
 
 void debug_cmd_loop(void) {
-	char line[128];
+	char line[384];
 
 	while (fgets(line, sizeof(line), stdin)) {
 		char *argv[MAX_ARGS];

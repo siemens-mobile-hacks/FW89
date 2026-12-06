@@ -1,12 +1,13 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * Debug commands for /data (task T3.1, test/emu/nor_data.py):
+ * Debug commands for /data (task T3.1, test/emu/nor_data.py), also used on /card (T3.4,
+ * test/emu/card_test.py):
  *
  *   fw89 fs write PATH SIZE SEED   a file of SIZE pseudo-random bytes from SEED
  *   fw89 fs check PATH SIZE SEED   compares a file with what write would have written
  *   fw89 fs fill DIR N SIZE        N files DIR/sNNN of SIZE bytes (settings-sized files)
  *   fw89 fs rm PATH                a file, or a directory and the files in it
- *   fw89 fs df                     littlefs blocks in use
+ *   fw89 fs df [PATH]              blocks in use of /data's littlefs, or of PATH's file system
  *   fw89 fs ls DIR
  *   fw89 fs stress F               rewrites F files round-robin until reset (power-cut test),
  *                                  first completing renames a cut interrupted
@@ -140,7 +141,7 @@ static int fs_rm(const char *path) {
 	if (S_ISDIR(st.st_mode)) {
 		DIR *d = opendir(path);
 		struct dirent *e;
-		char sub[96];
+		char sub[320];
 		if (!d)
 			return -1;
 		while ((e = readdir(d))) {
@@ -249,10 +250,10 @@ static int stress(unsigned files) {
 	}
 }
 
-static int df(void) {
+static int df(const char *path) {
 	struct statfs st;
 
-	if (statfs("/data", &st) < 0)
+	if (statfs(path, &st) < 0)
 		return fail("statfs");
 	printf("fs: df blocks %lu used %lu bsize %lu\n", (unsigned long)st.f_blocks,
 	        (unsigned long)(st.f_blocks - st.f_bfree), (unsigned long)st.f_bsize);
@@ -284,11 +285,11 @@ int fs_cmd(int argc, char *argv[]) {
 			return fail("rm");
 		printf("fs: rm %s ok\n", argv[2]);
 	} else if (argc >= 2 && !strcmp(argv[1], "df")) {
-		return df();
+		return df(argc >= 3 ? argv[2] : "/data");
 	} else if (argc >= 3 && !strcmp(argv[1], "ls")) {
 		DIR *d = opendir(argv[2]);
 		struct dirent *e;
-		char path[96];
+		char path[320];
 		struct stat st;
 		if (!d)
 			return fail("ls");

@@ -5,7 +5,9 @@
  * on the target's message queues with a call between two threads, and idles; debug builds read
  * debug commands from the console instead (debug_cmd.h).
  *
- * It also boots the DSP (platform/dsp.h); a refused stream is logged and the rest goes on.
+ * It also boots the DSP (platform/dsp.h); a refused stream is logged and the rest goes on. Before
+ * the bus check it starts storaged, which mounts the memory card at /card and logs
+ * "storaged: ..." lines (storaged/storaged.h).
  *
  * Serial lines, matched by test/emu/nuttx_nsh.py and test/emu/dsp_test.py:
  *   fw89_main: start board=<board> build=<release|debug>
@@ -21,6 +23,7 @@
 
 #include <bus/bus.h>
 #include <platform/dsp.h>
+#include <storaged/storaged.h>
 
 #include "debug_cmd.h"
 
@@ -88,6 +91,8 @@ int fw89_main(int argc, char *argv[]) {
 	(void)argv;
 
 	printf("fw89_main: start board=%s build=%s\n", FW89_BOARD_NAME, BUILD_TYPE);
+	fflush(stdout);
+	storaged_start();
 	if (bus_check() == 0)
 		printf("fw89_main: bus OK\n");
 	fflush(stdout);
