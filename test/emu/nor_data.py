@@ -12,13 +12,14 @@ Builds FW89's debug image (unless --no-build) and runs, each from the flash the 
              and after one 1 MiB file (each on a fresh format), printed as "overhead: ..." lines;
   rww        "fw89 rww": littlefs writes with every program and erase held busy longer than a
              tick while the tick runs from the fw partitions; no tick may be lost;
-  powercut   --runs times: "fw89 fs stress" rewrites 8 files round-robin (each version written
-             to a .tmp and renamed over the file), the VM is stopped at a random moment (QEMU
-             "stop"; the emulator, started with --rw, writes its flash file back in full when
-             the VM stops), and the next boot from that flash runs "fw89 fs verify": every file,
-             or its .tmp when a cut fell inside NuttX's unlink-then-rename, must hold the last
-             version completed before the cut or the one in flight, and the file system must
-             mount without formatting;
+  powercut   --runs times: "fw89 fs stress" rewrites 8 files round-robin and, after each, saves
+             the version in a lib/settings namespace (all through lib/safefile: a .tmp renamed
+             over the file), the VM is stopped at a random moment (QEMU "stop"; the emulator,
+             started with --rw, writes its flash file back in full when the VM stops), and the
+             next boot from that flash runs "fw89 fs verify": every file and the settings, taken
+             from the .tmp when a cut fell inside NuttX's unlink-then-rename, must hold the last
+             version completed before the cut or the one in flight (the settings never the
+             defaults once saved), and the file system must mount without formatting;
   verify     fw89img verify on the last flash: the kept regions are untouched.
   rate       only with --only: on an erased region (a fresh format), "fw89 fs rate" runs the
              stress pattern for --rate-seconds of phone time and prints the updates per second
@@ -232,8 +233,9 @@ class Board:
         rng = random.Random(self.a.seed)
         # Last completed version per stress file; None: never written.
         last = [None] * STRESS_FILES
+        last_settings = None
         self.boot(flash)
-        stats = {'new': 0, 'old': 0, 'tmp': 0}
+        stats = {'new': 0, 'old': 0, 'tmp': 0, 'snew': 0, 'sold': 0, 'stmp': 0}
         for n in range(1, self.a.runs + 1):
             start = len(self.serial())
             emu('serial', self.name, '--send', f'fw89 fs stress {STRESS_FILES}\\r', '--expect',
@@ -245,6 +247,8 @@ class Board:
             inflight = (done[-1] + 1) if done else begun
             for i in done:
                 last[i % STRESS_FILES] = i
+            if done:
+                last_settings = done[-1]
 
             data = self.boot(flash)
             if any('formatting' in ln or 'FAIL' in ln for ln in data):
@@ -256,6 +260,19 @@ class Board:
                 if t:
                     tmp.add(int(k))
             stats['tmp'] += len(tmp)
+            m = re.search(r'fs: verify settings (\S+)( tmp)?\n', out)
+            if not m:
+                raise Failure(f'cut {n}: no "fs: verify settings" line')
+            sv, stmp = m.group(1), bool(m.group(2))
+            want = {str(last_settings) if last_settings is not None else 'default',
+                    str(inflight)}
+            if sv not in want:
+                raise Failure(f'cut {n}: settings hold {sv}, expected one of {sorted(want)}')
+            snew = sv == str(inflight)
+            stats['snew' if snew else 'sold'] += 1
+            stats['stmp'] += stmp
+            if sv != 'default':
+                last_settings = int(sv)
             for k in range(STRESS_FILES):
                 want = {str(last[k]) if last[k] is not None else 'missing'}
                 if inflight % STRESS_FILES == k:
@@ -269,11 +286,13 @@ class Board:
             stats['new' if got[k] == str(inflight) else 'old'] += 1
             print(f'powercut {n}: {len(done)} rewrites, cut during version {inflight}: '
                   f'{"new" if got[k] == str(inflight) else "old"} version kept'
-                  f'{" (from its .tmp: the rename was cut)" if k in tmp else ""}', flush=True)
+                  f'{" (from its .tmp: the rename was cut)" if k in tmp else ""}; settings '
+                  f'{"new" if snew else "old"}{" from their .tmp" if stmp else ""}', flush=True)
         self.cmd('fs df', 'fs: df .*')
         print(f'powercut: {self.a.runs} cuts, every file old or new '
               f'(in-flight file: new {stats["new"]}, old {stats["old"]}; '
-              f'{stats["tmp"]} found only as .tmp)', flush=True)
+              f'{stats["tmp"]} found only as .tmp); settings old or new, never the defaults '
+              f'(new {stats["snew"]}, old {stats["sold"]}, {stats["stmp"]} from .tmp)', flush=True)
         return self.stop()
 
     def rate(self, _flash):
