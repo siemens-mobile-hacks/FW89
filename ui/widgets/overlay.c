@@ -1,0 +1,434 @@
+/* SPDX-License-Identifier: MIT */
+/*
+ * A screen's overlays (doc/ui/README.md, "Overlays"; the mockups' .ov, .pop, .dlg, .symg): the
+ * options sheet, dialogs, the progress dialog and the editor's symbol table. They cover the
+ * screen above the softkey bar, over a scrim, and take the softkeys while open.
+ */
+#include <stdio.h>
+#include <string.h>
+
+#include "ui/core.h"
+
+#define SYM_COLS 6
+
+lv_obj_t *ui_overlay_area(lv_obj_t *parent, bool scrim, lv_flex_align_t place) {
+	lv_obj_t *a = ui_box(parent);
+	lv_obj_set_size(a, UI_SCREEN_W, UI_SCREEN_H - UI_BAR_SOFTKEY);
+	lv_obj_set_pos(a, 0, 0);
+	if (scrim)
+		ui_set_bg(a, UI_C_SCRIM, ui_color_opa(UI_C_SCRIM));
+	lv_obj_set_flex_flow(a, LV_FLEX_FLOW_COLUMN);
+	lv_obj_set_flex_align(a, place, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+	return a;
+}
+
+static lv_obj_t *card(lv_obj_t *area, int32_t width) {
+	lv_obj_t *c = ui_col(area, UI_SPACE_S);
+	lv_obj_set_width(c, width);
+	ui_set_bg(c, UI_C_RAISED, LV_OPA_COVER);
+	lv_obj_set_style_border_color(c, ui_color(UI_C_LINE), 0);
+	lv_obj_set_style_border_width(c, 1, 0);
+	lv_obj_set_style_radius(c, UI_RADIUS_L, 0);
+	lv_obj_set_style_flex_cross_place(c, LV_FLEX_ALIGN_START, 0);
+	return c;
+}
+
+static enum ui_color tone_color(uint8_t tone) {
+	return tone == FW89_TONE_DANGER ? UI_C_DANGER : tone == FW89_TONE_WARN ? UI_C_WARN : UI_C_ACCENT;
+}
+
+/* A text of at most `lines` lines, ending in an ellipsis. */
+static lv_obj_t *clamped(lv_obj_t *parent, enum ui_type t, enum ui_color c, const char *text,
+        int lines) {
+	lv_obj_t *l = ui_label(parent, t, c, text);
+	lv_obj_set_width(l, LV_PCT(100));
+	ui_label_wrap(l, lines);
+	return l;
+}
+
+static lv_obj_t *wrapped(lv_obj_t *parent, enum ui_type t, enum ui_color c, const char *text) {
+	lv_obj_t *l = ui_label(parent, t, c, text);
+	lv_obj_set_width(l, LV_PCT(100));
+	ui_label_wrap(l, 0);
+	return l;
+}
+
+lv_obj_t *ui_dialog_card(lv_obj_t *area, uint16_t icon, enum ui_color tone, const char *title) {
+	lv_obj_t *c = card(area, UI_SCREEN_W - 2 * UI_PAD);
+	lv_obj_set_style_pad_all(c, UI_SPACE_M, 0);
+	lv_obj_t *dh = ui_row(c, UI_SPACE_M);
+	lv_obj_set_width(dh, LV_PCT(100));
+	ui_icon(dh, icon | FW89_ICON_FILL, UI_IS_LIST, tone);
+	lv_obj_t *t = ui_label(dh, UI_T_BODY_STRONG, UI_C_TEXT, title);
+	lv_obj_set_flex_grow(t, 1);
+	lv_obj_set_width(t, 1);
+	ui_label_wrap(t, 2);
+	return c;
+}
+
+/* A meta line: caption text2, items spread out. */
+static lv_obj_t *meta(lv_obj_t *parent, const char *a, const char *b) {
+	lv_obj_t *m = ui_row(parent, UI_SPACE_S);
+	lv_obj_set_width(m, LV_PCT(100));
+	lv_obj_set_flex_align(m, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+	ui_label(m, UI_T_CAPTION, UI_C_TEXT2, a);
+	if (b)
+		ui_label(m, UI_T_CAPTION, UI_C_TEXT2, b);
+	return m;
+}
+
+static void build_dialog(fw89_screen *s, lv_obj_t *area) {
+	const struct fw89_dialog *d = &s->dialog.d;
+	lv_obj_t *c = ui_dialog_card(area, d->icon, tone_color(d->tone), d->title);
+	if (d->name)
+		clamped(c, UI_T_BODY, UI_C_TEXT, d->name, 2);
+	if (d->meta)
+		meta(c, d->meta, NULL);
+	if (d->text)
+		wrapped(c, UI_T_BODY, UI_C_TEXT2, d->text);
+}
+
+static void build_progress(fw89_screen *s, lv_obj_t *area) {
+	struct ui_progress_state *p = &s->progress;
+	char pct[16];
+	lv_obj_t *c = ui_dialog_card(area, p->icon, UI_C_ACCENT, p->title);
+	clamped(c, UI_T_BODY, UI_C_TEXT, p->item ? p->item : "…", 1);
+	lv_obj_t *pb = ui_box(c);
+	lv_obj_set_size(pb, LV_PCT(100), UI_PROGRESS);
+	lv_obj_set_style_radius(pb, 2, 0);
+	ui_set_bg(pb, UI_C_LINE, LV_OPA_COVER);
+	lv_obj_t *fill = ui_box(pb);
+	lv_obj_set_size(fill, LV_PCT(p->percent > 100 ? 100 : (int32_t)p->percent), UI_PROGRESS);
+	lv_obj_set_style_radius(fill, 2, 0);
+	ui_set_bg(fill, UI_C_ACCENT, LV_OPA_COVER);
+	snprintf(pct, sizeof(pct), "%u %%", p->percent);
+	meta(c, p->counts ? p->counts : "", pct);
+	if (p->bytes)
+		meta(c, p->bytes, NULL);
+}
+
+/* The sheet's frame: raised, rounded at the top (the bottom corners hang below the area). */
+static lv_obj_t *sheet_frame(lv_obj_t *area, const char *title) {
+	lv_obj_t *pop = ui_col(area, 0);
+	lv_obj_set_width(pop, UI_SCREEN_W);
+	ui_set_bg(pop, UI_C_RAISED, LV_OPA_COVER);
+	lv_obj_set_style_radius(pop, UI_RADIUS_L, 0);
+	lv_obj_set_style_border_side(pop, LV_BORDER_SIDE_TOP, 0);
+	lv_obj_set_style_border_width(pop, 1, 0);
+	lv_obj_set_style_border_color(pop, ui_color(UI_C_LINE), 0);
+	lv_obj_set_style_pad_top(pop, UI_SPACE_XS, 0);
+	lv_obj_set_style_pad_bottom(pop, UI_RADIUS_L, 0);
+	lv_obj_set_style_margin_bottom(pop, -UI_RADIUS_L, 0);
+	lv_obj_set_style_flex_cross_place(pop, LV_FLEX_ALIGN_START, 0);
+	lv_obj_t *t = ui_label(pop, UI_T_CAPTION_STRONG, UI_C_TEXT2, title);
+	lv_obj_set_width(t, LV_PCT(100));
+	lv_obj_set_style_pad_hor(t, UI_PAD, 0);
+	lv_obj_set_style_pad_ver(t, UI_SPACE_XS, 0);
+	lv_obj_set_height(t, UI_TYPE_CAPTION_LINE + 2 * UI_SPACE_XS);
+	lv_label_set_long_mode(t, LV_LABEL_LONG_MODE_DOTS);
+	return pop;
+}
+
+static void build_sheet(fw89_screen *s, lv_obj_t *area) {
+	struct ui_sheet *sh = &s->sheet;
+	lv_obj_t *pop = sheet_frame(area, sh->title);
+	int32_t maxh = UI_SCREEN_H - UI_BAR_STATUS - UI_BAR_SOFTKEY - UI_TYPE_CAPTION_LINE -
+	               2 * UI_SPACE_XS - 4;
+	unsigned n = sh->count, fit = (unsigned)(maxh / UI_ROW_SINGLE);
+	if (n > fit)
+		n = fit;
+	int s0 = (int)sh->focus - (int)n / 2;
+	if (s0 > (int)(sh->count - n))
+		s0 = (int)(sh->count - n);
+	if (s0 < 0)
+		s0 = 0;
+	lv_obj_t *rows = ui_box(pop);
+	lv_obj_set_size(rows, UI_SCREEN_W, (int32_t)n * UI_ROW_SINGLE);
+	for (unsigned i = 0; i < n; i++) {
+		unsigned idx = (unsigned)s0 + i;
+		struct fw89_row r = {.kind = FW89_ROW_SINGLE, .icon = FW89_ICON_NONE, .usage = -1,
+		        .label = sh->items[idx]};
+		lv_obj_t *o = ui_row_create(rows, &r, idx == sh->focus, true);
+		lv_obj_set_pos(o, 0, (int32_t)i * UI_ROW_SINGLE);
+	}
+	if (sh->count > n) {
+		int32_t h = (int32_t)n * UI_ROW_SINGLE, c = (int32_t)sh->count, nn = (int32_t)n;
+		lv_obj_t *bar = ui_box(rows);
+		lv_obj_set_size(bar, UI_SCROLLBAR, h);
+		lv_obj_align(bar, LV_ALIGN_TOP_RIGHT, -1, 0);
+		lv_obj_set_style_radius(bar, 2, 0);
+		ui_set_bg(bar, UI_C_LINE, LV_OPA_COVER);
+		lv_obj_t *th = ui_box(bar);
+		lv_obj_set_size(th, UI_SCROLLBAR, (nn * nn * UI_ROW_SINGLE + c / 2) / c);
+		/* s0 / (c - n) * (n - n * n / c) * row */
+		lv_obj_set_y(th, (int32_t)(((int64_t)s0 * (nn * c - nn * nn) * UI_ROW_SINGLE +
+		                               (int64_t)(c - nn) * c / 2) /
+		                           ((int64_t)(c - nn) * c)));
+		lv_obj_set_style_radius(th, 2, 0);
+		ui_set_bg(th, UI_C_TEXT2, LV_OPA_COVER);
+	}
+}
+
+static void build_symbols(fw89_screen *s, lv_obj_t *area) {
+	lv_obj_t *pop = sheet_frame(area, ui_tr("ui.symbols"));
+	lv_obj_t *grid = ui_box(pop);
+	int32_t cw = (UI_SCREEN_W - 2 * UI_PAD - (SYM_COLS - 1)) / SYM_COLS, ch = UI_ROW_SINGLE - 2;
+	unsigned rows = (mt_symbol_count + SYM_COLS - 1) / SYM_COLS;
+	lv_obj_set_size(grid, UI_SCREEN_W, (int32_t)rows * (ch + 1) - 1 + UI_SPACE_S);
+	for (unsigned i = 0; i < mt_symbol_count; i++) {
+		bool f = i == s->sym_focus;
+		lv_obj_t *cell = ui_label(grid, UI_T_BODY, f ? UI_C_ON_ACCENT : UI_C_TEXT, mt_symbols[i]);
+		lv_obj_set_size(cell, cw, ch);
+		lv_obj_set_pos(cell, UI_PAD + (int32_t)(i % SYM_COLS) * (cw + 1),
+		        (int32_t)(i / SYM_COLS) * (ch + 1));
+		lv_obj_set_style_text_align(cell, LV_TEXT_ALIGN_CENTER, 0);
+		lv_obj_set_style_pad_top(cell, (ch - UI_TYPE_BODY_LINE) / 2, 0);
+		if (f) {
+			ui_set_bg(cell, UI_C_ACCENT, LV_OPA_COVER);
+			lv_obj_set_style_radius(cell, UI_RADIUS_S, 0);
+		}
+	}
+}
+
+void ui_overlay_build(fw89_screen *s) {
+	if (s->ovobj)
+		lv_obj_delete(s->ovobj);
+	s->ovobj = NULL;
+	if (!s->obj || s->ov == UI_OV_NONE)
+		return;
+	bool mid = s->ov == UI_OV_DIALOG || s->ov == UI_OV_PROGRESS;
+	lv_obj_t *a = ui_overlay_area(s->obj, true, mid ? LV_FLEX_ALIGN_CENTER : LV_FLEX_ALIGN_END);
+	s->ovobj = a;
+	switch (s->ov) {
+		case UI_OV_SHEET:
+			build_sheet(s, a);
+			break;
+		case UI_OV_DIALOG:
+			build_dialog(s, a);
+			break;
+		case UI_OV_PROGRESS:
+			build_progress(s, a);
+			break;
+		case UI_OV_SYMBOLS:
+			build_symbols(s, a);
+			break;
+		default:
+			break;
+	}
+	lv_obj_move_foreground(s->softkeys);
+	ui_changed();
+}
+
+void ui_overlay_softkeys(const fw89_screen *s, const char **l, uint16_t *icon, const char **r) {
+	switch (s->ov) {
+		case UI_OV_SHEET:
+			*l = ui_tr("ui.select");
+			*icon = FW89_ICON_CHECK;
+			*r = ui_tr("ui.back");
+			break;
+		case UI_OV_SYMBOLS:
+			*l = ui_tr("ui.insert");
+			*icon = FW89_ICON_CHECK;
+			*r = ui_tr("ui.back");
+			break;
+		case UI_OV_DIALOG:
+			*l = s->dialog.d.left;
+			*icon = FW89_ICON_NONE;
+			*r = s->dialog.d.right;
+			break;
+		case UI_OV_PROGRESS:
+			*l = NULL;
+			*icon = FW89_ICON_NONE;
+			*r = ui_tr("ui.cancel");
+			break;
+		default:
+			break;
+	}
+}
+
+static bool is_press(const struct fw89_key *k) {
+	return k->type == FW89_KEY_PRESS;
+}
+
+static bool nav(const struct fw89_key *k) {
+	return k->type == FW89_KEY_PRESS || k->type == FW89_KEY_REPEAT;
+}
+
+static void sheet_choose(fw89_screen *s, int index) {
+	void (*chosen)(fw89_screen *, int) = s->sheet.chosen;
+	ui_screen_overlay_close(s);
+	if (chosen)
+		chosen(s, index);
+}
+
+static bool sheet_key(fw89_screen *s, const struct fw89_key *k) {
+	struct ui_sheet *sh = &s->sheet;
+	int d = fw89_key_digit(k);
+	if (nav(k) && (k->role == FW89_ROLE_UP || k->role == FW89_ROLE_DOWN)) {
+		sh->focus = (sh->focus + sh->count + (k->role == FW89_ROLE_UP ? -1u : 1u)) % sh->count;
+		ui_overlay_build(s);
+		return true;
+	}
+	if (!is_press(k))
+		return true;
+	if (k->role == FW89_ROLE_CENTER || k->role == FW89_ROLE_SOFT_LEFT)
+		sheet_choose(s, (int)sh->focus);
+	else if (d >= 1 && (unsigned)d <= sh->count)
+		sheet_choose(s, d - 1);
+	else if (k->role == FW89_ROLE_SOFT_RIGHT || k->role == FW89_ROLE_END)
+		sheet_choose(s, -1);
+	return true;
+}
+
+static void dialog_done(fw89_screen *s, bool left) {
+	void (*done)(fw89_screen *, bool) = s->dialog.d.done;
+	ui_screen_overlay_close(s);
+	if (done)
+		done(s, left);
+}
+
+static bool dialog_key(fw89_screen *s, const struct fw89_key *k) {
+	if (!is_press(k))
+		return true;
+	if (k->role == FW89_ROLE_SOFT_LEFT && s->dialog.d.left)
+		dialog_done(s, true);
+	else if ((k->role == FW89_ROLE_SOFT_RIGHT && s->dialog.d.right) || k->role == FW89_ROLE_END)
+		dialog_done(s, false);
+	return true;
+}
+
+static bool progress_key(fw89_screen *s, const struct fw89_key *k) {
+	if (is_press(k) && (k->role == FW89_ROLE_SOFT_RIGHT || k->role == FW89_ROLE_END)) {
+		void (*cancelled)(fw89_screen *) = s->progress.cancelled;
+		ui_screen_overlay_close(s);
+		if (cancelled)
+			cancelled(s);
+		return true;
+	}
+	/* The screen's own key function still sees the keys (the demo advances by hand). */
+	if (s->def->key)
+		s->def->key(s, k);
+	return true;
+}
+
+static bool symbols_key(fw89_screen *s, const struct fw89_key *k) {
+	unsigned n = mt_symbol_count, f = s->sym_focus;
+	if (nav(k)) {
+		switch (k->role) {
+			case FW89_ROLE_LEFT:
+				s->sym_focus = (f + n - 1) % n;
+				break;
+			case FW89_ROLE_RIGHT:
+				s->sym_focus = (f + 1) % n;
+				break;
+			case FW89_ROLE_UP:
+				s->sym_focus = (f + n - SYM_COLS) % n;
+				break;
+			case FW89_ROLE_DOWN:
+				s->sym_focus = (f + SYM_COLS) % n;
+				break;
+			default:
+				goto other;
+		}
+		ui_overlay_build(s);
+		return true;
+	}
+other:
+	if (!is_press(k))
+		return true;
+	if (k->role == FW89_ROLE_CENTER || k->role == FW89_ROLE_SOFT_LEFT) {
+		ui_screen_overlay_close(s);
+		ui_editor_insert(s, mt_symbols[f]);
+	} else if (k->role == FW89_ROLE_SOFT_RIGHT || k->role == FW89_ROLE_END ||
+	           k->code == FW89_KC_STAR) {
+		ui_screen_overlay_close(s);
+	}
+	return true;
+}
+
+bool ui_overlay_key(fw89_screen *s, const struct fw89_key *k) {
+	switch (s->ov) {
+		case UI_OV_SHEET:
+			return sheet_key(s, k);
+		case UI_OV_DIALOG:
+			return dialog_key(s, k);
+		case UI_OV_PROGRESS:
+			return progress_key(s, k);
+		case UI_OV_SYMBOLS:
+			return symbols_key(s, k);
+		default:
+			return false;
+	}
+}
+
+static void open_overlay(fw89_screen *s, enum ui_overlay ov) {
+	s->ov = ov;
+	if (!s->obj)
+		return;
+	ui_overlay_build(s);
+	ui_screen_refresh_chrome(s);
+}
+
+/* --- fw89/ui.h ------------------------------------------------------------------------------ */
+
+void fw89_sheet(fw89_screen *s, const char *title, const char *const *items, unsigned count,
+        unsigned focus, void (*chosen)(fw89_screen *s, int index)) {
+	if (s->ov != UI_OV_NONE)
+		ui_screen_overlay_close(s);
+	if (count > UI_SHEET_MAX)
+		count = UI_SHEET_MAX;
+	ui_strset(&s->sheet.title, title);
+	for (unsigned i = 0; i < count; i++)
+		ui_strset(&s->sheet.items[i], items[i]);
+	s->sheet.count = count;
+	s->sheet.focus = focus < count ? focus : 0;
+	s->sheet.chosen = chosen;
+	open_overlay(s, UI_OV_SHEET);
+}
+
+void fw89_dialog_show(fw89_screen *s, const struct fw89_dialog *d) {
+	if (s->ov != UI_OV_NONE)
+		ui_screen_overlay_close(s);
+	struct fw89_dialog *c = &s->dialog.d;
+	*c = *d;
+	c->title = ui_strdup(d->title);
+	c->name = ui_strdup(d->name);
+	c->meta = ui_strdup(d->meta);
+	c->text = ui_strdup(d->text);
+	c->left = ui_strdup(d->left);
+	c->right = ui_strdup(d->right);
+	open_overlay(s, UI_OV_DIALOG);
+}
+
+void fw89_progress_show(fw89_screen *s, uint16_t icon, const char *title,
+        void (*cancelled)(fw89_screen *s)) {
+	if (s->ov != UI_OV_NONE)
+		ui_screen_overlay_close(s);
+	s->progress.icon = icon;
+	ui_strset(&s->progress.title, title);
+	s->progress.percent = 0;
+	s->progress.cancelled = cancelled;
+	open_overlay(s, UI_OV_PROGRESS);
+}
+
+void fw89_progress_update(fw89_screen *s, const char *item, const char *counts, unsigned percent,
+        const char *bytes) {
+	if (s->ov != UI_OV_PROGRESS)
+		return;
+	ui_strset(&s->progress.item, item);
+	ui_strset(&s->progress.counts, counts);
+	ui_strset(&s->progress.bytes, bytes);
+	s->progress.percent = percent;
+	if (s->obj)
+		ui_overlay_build(s);
+}
+
+void fw89_progress_close(fw89_screen *s) {
+	if (s->ov == UI_OV_PROGRESS)
+		ui_screen_overlay_close(s);
+}
+
+void ui_symbols_open(fw89_screen *s) {
+	s->sym_focus = 0;
+	open_overlay(s, UI_OV_SYMBOLS);
+}

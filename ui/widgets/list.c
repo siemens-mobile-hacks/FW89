@@ -1,0 +1,243 @@
+/* SPDX-License-Identifier: MIT */
+/*
+ * The list body (doc/ui/README.md, "Lists"): only the rows on screen exist as objects. Lists wrap
+ * around at both ends and scroll by whole rows, keeping the focused row in view the way the
+ * mockups' keepVis does; a scroll bar and the header's position counter appear when the rows
+ * don't fit. A step keeps the row objects it can: it moves them, makes the rows that come into
+ * view and remakes only the two whose focus changed.
+ */
+#include <stdio.h>
+#include <string.h>
+
+#include "ui/core.h"
+
+struct list_w {
+	lv_obj_t *area, *bar, *thumb;
+	int32_t *tops; /* row tops, count + 1 entries (the last is the total height) */
+	uint8_t *kinds;
+	lv_obj_t **rows; /* the row objects that exist, by row */
+	unsigned focus;  /* the focused row they were made with */
+};
+
+static void fill(fw89_screen *s, unsigned i, struct fw89_row *r) {
+	memset(r, 0, sizeof(*r));
+	r->icon = FW89_ICON_NONE;
+	r->usage = -1;
+	r->kind = (uint8_t)(s->list.kind >= 0 ? s->list.kind : FW89_ROW_SINGLE);
+	s->list.row(s, i, r);
+}
+
+static void measure(fw89_screen *s, struct list_w *w) {
+	unsigned n = s->list.count;
+	lv_free(w->tops);
+	lv_free(w->kinds);
+	lv_free(w->rows);
+	w->tops = lv_malloc(sizeof(int32_t) * (n + 1));
+	w->kinds = lv_malloc(n ? n : 1);
+	w->rows = lv_malloc_zeroed(sizeof(lv_obj_t *) * (n ? n : 1));
+	LV_ASSERT_MALLOC(w->tops);
+	LV_ASSERT_MALLOC(w->kinds);
+	LV_ASSERT_MALLOC(w->rows);
+	lv_obj_clean(w->area);
+	w->bar = w->thumb = NULL;
+	int32_t y = 0;
+	for (unsigned i = 0; i < n; i++) {
+		if (s->list.kind >= 0) {
+			w->kinds[i] = (uint8_t)s->list.kind;
+		} else {
+			struct fw89_row r;
+			fill(s, i, &r);
+			w->kinds[i] = r.kind;
+		}
+		w->tops[i] = y;
+		y += ui_row_height(w->kinds[i]);
+	}
+	w->tops[n] = y;
+}
+
+static bool focusable(const struct list_w *w, unsigned i) {
+	return w->kinds[i] != FW89_ROW_SECTION;
+}
+
+static int first_focusable(const fw89_screen *s, const struct list_w *w) {
+	for (unsigned i = 0; i < s->list.count; i++)
+		if (focusable(w, i))
+			return (int)i;
+	return -1;
+}
+
+static void keep_visible(fw89_screen *s, struct list_w *w) {
+	int32_t vh = ui_body_height(s), sc = s->list.scroll, total = w->tops[s->list.count];
+	unsigned f = s->list.focus;
+	if (s->list.count == 0) {
+		s->list.scroll = 0;
+		return;
+	}
+	int32_t t = w->tops[f], b = w->tops[f + 1];
+	if (t < sc)
+		sc = t;
+	if (b > sc + vh) {
+		for (unsigned i = 0; i <= f; i++) {
+			if (w->tops[i] >= b - vh) {
+				sc = w->tops[i];
+				break;
+			}
+		}
+	}
+	if (f > 0 && w->kinds[f - 1] == FW89_ROW_SECTION && w->tops[f - 1] < sc &&
+	        b - w->tops[f - 1] <= vh)
+		sc = w->tops[f - 1];
+	if ((int)f == first_focusable(s, w))
+		sc = 0;
+	if (sc > total - vh)
+		sc = total - vh;
+	if (sc < 0)
+		sc = 0;
+	s->list.scroll = sc;
+}
+
+static void counter(fw89_screen *s, const struct list_w *w) {
+	if (!s->counter)
+		return;
+	unsigned pos = 0, n = 0;
+	for (unsigned i = 0; i < s->list.count; i++) {
+		if (!focusable(w, i))
+			continue;
+		n++;
+		if (i == s->list.focus)
+			pos = n;
+	}
+	if (w->tops[s->list.count] <= ui_body_height(s) || !pos) {
+		lv_obj_set_hidden(s->counter, true);
+		return;
+	}
+	char buf[16];
+	snprintf(buf, sizeof(buf), "%u/%u", pos, n);
+	lv_label_set_text(s->counter, buf);
+	lv_obj_set_hidden(s->counter, false);
+}
+
+static void draw(fw89_screen *s, struct list_w *w) {
+	int32_t vh = ui_body_height(s), sc = s->list.scroll, total = w->tops[s->list.count];
+	unsigned focus = s->list.focus;
+	for (unsigned i = 0; i < s->list.count; i++) {
+		bool shown = w->tops[i + 1] > sc && w->tops[i] < sc + vh;
+		bool stale = focus != w->focus && (i == focus || i == w->focus);
+		if (w->rows[i] && (!shown || stale)) {
+			lv_obj_delete(w->rows[i]);
+			w->rows[i] = NULL;
+		}
+		if (!shown)
+			continue;
+		if (!w->rows[i]) {
+			struct fw89_row r;
+			fill(s, i, &r);
+			r.kind = w->kinds[i];
+			w->rows[i] = ui_row_create(w->area, &r, i == focus && focusable(w, i), false);
+		}
+		lv_obj_set_pos(w->rows[i], 0, w->tops[i] - sc);
+	}
+	w->focus = focus;
+	if (total > vh) {
+		int32_t th = (vh * vh + total / 2) / total;
+		if (th < 8)
+			th = 8;
+		if (!w->bar) {
+			w->bar = ui_box(w->area);
+			lv_obj_set_size(w->bar, UI_SCROLLBAR, vh);
+			lv_obj_align(w->bar, LV_ALIGN_TOP_RIGHT, -1, 0);
+			lv_obj_set_style_radius(w->bar, 2, 0);
+			ui_set_bg(w->bar, UI_C_LINE, LV_OPA_COVER);
+			w->thumb = ui_box(w->bar);
+			lv_obj_set_size(w->thumb, UI_SCROLLBAR, th);
+			lv_obj_set_style_radius(w->thumb, 2, 0);
+			ui_set_bg(w->thumb, UI_C_TEXT2, LV_OPA_COVER);
+		}
+		lv_obj_move_foreground(w->bar);
+		lv_obj_set_pos(w->thumb, 0, ((vh - th) * sc + (total - vh) / 2) / (total - vh));
+	}
+	counter(s, w);
+}
+
+static void on_delete(lv_event_t *e) {
+	struct list_w *w = lv_event_get_user_data(e);
+	lv_free(w->tops);
+	lv_free(w->kinds);
+	lv_free(w->rows);
+	lv_free(w);
+}
+
+void ui_list_build(fw89_screen *s) {
+	struct list_w *w = lv_malloc_zeroed(sizeof(*w));
+	LV_ASSERT_MALLOC(w);
+	w->area = ui_box(s->bodyobj);
+	lv_obj_set_size(w->area, UI_SCREEN_W, ui_body_height(s));
+	lv_obj_add_event_cb(w->area, on_delete, LV_EVENT_DELETE, w);
+	s->widget = w;
+	measure(s, w);
+	if (s->list.focus >= s->list.count)
+		s->list.focus = s->list.count ? s->list.count - 1 : 0;
+	if (s->list.count && !focusable(w, s->list.focus)) {
+		int f = first_focusable(s, w);
+		s->list.focus = f < 0 ? 0 : (unsigned)f;
+	}
+	keep_visible(s, w);
+	draw(s, w);
+}
+
+void ui_list_redraw(fw89_screen *s) {
+	struct list_w *w = s->widget;
+	if (!w || s->body != UI_BODY_LIST)
+		return;
+	measure(s, w);
+	keep_visible(s, w);
+	draw(s, w);
+}
+
+static void move(fw89_screen *s, struct list_w *w, int dir) {
+	unsigned n = s->list.count, f = s->list.focus;
+	for (unsigned tries = 0; tries < n; tries++) {
+		f = (f + n + (unsigned)dir) % n;
+		if (focusable(w, f))
+			break;
+	}
+	s->list.focus = f;
+	keep_visible(s, w);
+	draw(s, w);
+}
+
+bool ui_list_key(fw89_screen *s, const struct fw89_key *k) {
+	struct list_w *w = s->widget;
+	if (!w || !s->list.count || (k->type != FW89_KEY_PRESS && k->type != FW89_KEY_REPEAT))
+		return false;
+	int d = fw89_key_digit(k);
+	switch (k->role) {
+		case FW89_ROLE_UP:
+			move(s, w, -1);
+			return true;
+		case FW89_ROLE_DOWN:
+			move(s, w, 1);
+			return true;
+		case FW89_ROLE_CENTER:
+			if (k->type != FW89_KEY_PRESS || !s->def->activate)
+				return false;
+			s->def->activate(s, s->list.focus);
+			return true;
+		default:
+			break;
+	}
+	if (d >= 1 && s->list.digits && k->type == FW89_KEY_PRESS) {
+		unsigned n = 0;
+		for (unsigned i = 0; i < s->list.count; i++) {
+			if (!focusable(w, i) || ++n != (unsigned)d)
+				continue;
+			s->list.focus = i;
+			keep_visible(s, w);
+			draw(s, w);
+			if (s->def->activate)
+				s->def->activate(s, i);
+			return true;
+		}
+	}
+	return false;
+}
