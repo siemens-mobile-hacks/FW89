@@ -238,5 +238,13 @@ exactly these names.
   - Codec code goes in `third_party/codecs/CMakeLists.txt` (built as ARM) or the
     `FW89_ARM_CODE` list.
   - `fw89_main` lives in `services/init/`.
+- **T2.3** (`doc/development.md`, "HAL tests"):
+  - Every `hal/` driver gets a suite in `test/hal/suites/<name>.c`, run on both phones by
+    `tools/emu/haltest.py --board B [--suite S]` and by check.sh. Add the driver's sources to
+    `hal_src` in `os/bare/build.sh`.
+  - `os/bare` runs low vectors in ITCM at 0 with real VIC dispatch (`hal/vic.h`); bare waits spin
+    without WFI.
+  - `hal_usart0_flush` returns at the FIFO level, not when the last bit is out: wait two
+    character times before reprogramming USART0.
 - **Merges:** `git merge` writes its default message without the trailer; use `-m` with the
   trailer lines, or amend the merge commit. The lint refuses unresolved conflict markers.

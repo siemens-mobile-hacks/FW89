@@ -8,7 +8,7 @@
  *   - overlays replacing each other at run time;
  *   - the stock commands still working, and the stock PCM player playing a tone while FW89
  *     commands run in between its buffer refills.
- * TAP output on USART0. Built and run by test/emu/dsp/run.py.
+ * TAP output on USART0. Built and run by test/emu/el71/dsp-hello/run.py.
  *
  * The bsp's test support, DSP boot helpers and EL71 audio driver are linked unchanged. The bsp
  * boots the DSP through dsp_user_rom_start(); this file provides it, so the bsp never sees its
