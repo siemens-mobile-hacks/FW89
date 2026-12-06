@@ -1,0 +1,26 @@
+/* SPDX-License-Identifier: MIT */
+/*
+ * The layer-1 side of the in-process L1CTL transport (l1ctl_inproc.c), which replaces
+ * layer23's Unix socket on FW89 (S8.3). Messages are whole L1CTL messages (struct l1ctl_hdr
+ * first), without the socket transport's 16-bit length prefix.
+ */
+#pragma once
+
+#include <stddef.h>
+#include <stdint.h>
+
+/* Called in layer23's thread for every message layer23 sends; the bytes are only valid during
+ * the call. Returns 0 or a negative errno. */
+typedef int (*osmo_l1ctl_sink_t)(void *data, const uint8_t *msg, size_t len);
+
+void osmo_l1ctl_inproc_set_sink(osmo_l1ctl_sink_t sink, void *data);
+
+/* Hands a message from layer 1 to layer23. Any thread may call it, but not an interrupt
+ * handler. Returns 0, -EAGAIN when the queue is full or -ENOTCONN before layer23 opened the
+ * transport. */
+int osmo_l1ctl_inproc_rx(const uint8_t *msg, size_t len);
+
+struct osmo_l1ctl_inproc_stats {
+	uint32_t tx, tx_dropped, rx, rx_dropped;
+};
+void osmo_l1ctl_inproc_stats(struct osmo_l1ctl_inproc_stats *out);
