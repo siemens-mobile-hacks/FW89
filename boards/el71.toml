@@ -108,3 +108,10 @@ camera = "CAMERA"
 # The slider's two position switches (doc/emu-gaps/2026-12-06-el71-slider-fixed.md).
 [slider]
 gpio = ["OPEN_CLOSE_SW1", "OPEN_CLOSE_SW2"]
+
+# Memory card detect (doc/hw/mmci.md fact 13): MMC_CD is
+# high with a powered card; low without power (board-el71.md facts 20-21).
+# Used for logging and power policy only; the card is found by probing it (D25).
+[card]
+detect = "high"
+detect_needs_power = true

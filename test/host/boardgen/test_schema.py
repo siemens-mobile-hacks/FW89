@@ -141,6 +141,12 @@ class Overlay(Base):
         self.refused('"hardware_id" = 0x10000 is out of range', 'el71',
                      (r'^hardware_id = \d+', 'hardware_id = 0x10000'))
         self.refused('test.toml: ', 'el71', (r'^\[panel\]', '[panel'))
+        self.refused('[card] is missing', 'el71', (r'^\[card\]\n(.*\n)*', ''))
+        self.refused('"card.detect" = "up" must be one of high, low', 'el71',
+                     (r'^detect = "high"', 'detect = "up"'))
+        self.refused('"card.detect_needs_power" must be true or false', 'el71',
+                     (r'^detect_needs_power = true', 'detect_needs_power = 1'))
+        self.refused('unknown key "card.polarity"', 's75', (r'^detect = "low"', 'polarity = 1'))
 
     def test_bad_board_names(self):
         for name in ('../el71', 'EL71', 'toolongname'):
