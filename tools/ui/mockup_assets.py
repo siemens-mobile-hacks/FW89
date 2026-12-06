@@ -7,9 +7,12 @@ live inside it between "@generated <name> begin/end" markers. This tool rewrites
 
   icons   SVG symbols from assets/icons/phosphor/{bold,fill}/, ids "b-<name>" and "f-<name>"
   tokens  doc/ui/tokens.json as `const TOKENS = {...};`
+  images  assets/images/boot/boot-source.webp (the boot screen) as a CSS data: URI
   fonts   only with --noto/--noto-jp: Noto Sans (Latin, Greek, Cyrillic) and Noto Sans JP
           (just the CJK characters the page uses), subset to WOFF2 and inlined as data: URIs.
-          Without them the existing fonts block is kept.
+          Noto Sans JP is declared twice: as itself, and as "Noto Sans JP Caption" scaled so that
+          CJK in compact (S75) captions renders at the size tokens.json gives as caption.cjkSize.
+          Without --noto the existing fonts block is kept.
 
 --phosphor DIR first copies the icons named in assets/icons/phosphor/ICONS from an unpacked
 @phosphor-icons/core package. Font work needs fontTools and brotli.
@@ -28,6 +31,7 @@ ROOT = Path(__file__).resolve().parents[2]
 PAGE = ROOT / "doc/ui/mockups/index.html"
 TOKENS = ROOT / "doc/ui/tokens.json"
 ICONS = ROOT / "assets/icons/phosphor"
+BOOT_IMAGE = ROOT / "assets/images/boot/boot-source.webp"
 WEIGHTS = {"bold": "b", "fill": "f"}
 
 NOTO_RANGES = (
@@ -106,17 +110,25 @@ def parse_ranges(spec):
 	return out
 
 
-def fonts(page, noto, noto_jp):
+def fonts(page, noto, noto_jp, tokens):
 	plain = re.sub(r"@generated (\w+) begin.*?@generated \1 end", "", page, flags=re.S)
 	cjk = "".join(sorted(set(CJK.findall(plain))))
 	latin, n1 = woff2(noto, {"wdth": (75, 100), "wght": (400, 700)}, unicodes=parse_ranges(NOTO_RANGES))
 	jp, n2 = woff2(noto_jp, {"wght": (400, 700)}, text=cjk)
 	print(f"Noto Sans subset {n1} bytes, Noto Sans JP subset {n2} bytes ({len(cjk)} characters)")
 	face = "@font-face{{font-family:'{}';src:url(data:font/woff2;base64,{}) format('woff2');font-weight:400 700;{}font-display:block}}"
+	cap = tokens["density"]["compact"]["type"]["caption"]
+	text_px, cjk_px = cap["size"], cap.get("cjkSize", cap["size"])
 	return "\n".join([
 		face.format("Noto Sans", latin, "font-stretch:75% 100%;"),
 		face.format("Noto Sans JP", jp, ""),
+		face.format("Noto Sans JP Caption", jp, f"size-adjust:{cjk_px / text_px * 100:g}%;"),
 	])
+
+
+def images():
+	data = base64.b64encode(BOOT_IMAGE.read_bytes()).decode("ascii")
+	return f".scr .bimg{{background-image:url(data:image/webp;base64,{data})}}"
 
 
 def main():
@@ -134,8 +146,9 @@ def main():
 	page = block(page, "icons", sprite(), css=False)
 	tokens = json.loads(TOKENS.read_text(encoding="utf-8"))
 	page = block(page, "tokens", "const TOKENS = " + json.dumps(tokens, ensure_ascii=False) + ";", css=True)
+	page = block(page, "images", images(), css=True)
 	if args.noto:
-		page = block(page, "fonts", fonts(page, args.noto, args.noto_jp), css=True)
+		page = block(page, "fonts", fonts(page, args.noto, args.noto_jp, tokens), css=True)
 	PAGE.write_text(page, encoding="utf-8")
 	print(f"wrote {PAGE.relative_to(ROOT)} ({len(page.encode())} bytes)")
 

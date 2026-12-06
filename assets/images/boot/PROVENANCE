@@ -1,0 +1,10 @@
+boot-source.webp
+  What:    the Viktor89 snowflake, FW89's boot screen image (decision D20)
+  Status:  owner-supplied asset
+  Source:  /workspace/es89/icons/boot-source.webp in the SE89 project, commit 3b6ca34
+           ("SE89: switch-on logo from icons/boot-source.webp"), copied unchanged
+  Format:  WebP, 512x512, RGBA with a transparent background
+  SHA-256: eb0648b3649fb8c025298e924e3027e9625412327488cd599f66cc0cf6fd3fe2
+  Use:     scaled per screen size; the mockup page (doc/ui/mockups/index.html) embeds it as a
+           data: URI via tools/ui/mockup_assets.py. SE89 drew it on white; FW89 draws it on the
+           theme background.

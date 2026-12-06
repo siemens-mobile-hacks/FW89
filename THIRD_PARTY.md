@@ -38,6 +38,7 @@ Status "planned" means a roadmap task will add it.
 | SpeexDSP resampler | BSD-3-Clause | `third_party/codecs/speexdsp` | Fixed-point resampling to 44.1 kHz | planned (T5.2) |
 | Noto fonts | SIL OFL 1.1 | `assets/fonts/` | UI fonts, subset at build time | planned (T4.2); subsets of Noto Sans and Noto Sans JP are embedded in `doc/ui/mockups/index.html` (T0.3, licenses in `doc/ui/mockups/licenses/`) |
 | Phosphor Icons 2.1.1 (`@phosphor-icons/core`) | MIT | `assets/icons/phosphor/` (vendored SVGs, bold and fill) | UI icons; the set was chosen in T0.3 (reasons in `doc/ui/README.md`) | in use (T0.3) |
+| Viktor89 snowflake (boot image, from SE89 commit `3b6ca34`) | owner-supplied asset | `assets/images/boot/` (with `PROVENANCE`) | Boot and shutdown screens (D20) | in use (T0.3 mockups) |
 | fontTools | MIT | host tool (pip) | Subsetting the mockup page's fonts (`tools/ui/mockup_assets.py`) | in use (T0.3) |
 | lv_font_conv | MIT | host tool (npm) | Font conversion | planned (T4.2) |
 | node-sie-ffs (`@sie-js/ffs`) | MIT | host tool dependency (optional) | Listing a stock image's partitions in `fw89img inspect`; not used to build flashes | planned (T1.1) |
