@@ -11,6 +11,8 @@
  *   fw89 fs stress F               rewrites F files round-robin until reset (power-cut test),
  *                                  first completing renames a cut interrupted
  *   fw89 fs verify F               checks the stress files after a restart
+ *   fw89 fs rate SECONDS F         the stress pattern in a fresh /data/rate for SECONDS of phone
+ *                                  time: updates per 5 s window
  *   fw89 rww SECONDS HOLD_US       the read-while-write proof
  *
  * Serial lines, one per result, all starting "fs: " or "rww: ":
@@ -21,6 +23,7 @@
  *   fs: verify <k> <version> [tmp] | fs: verify <k> missing | fs: verify <k> BAD
  *     (tmp: the version is in fNN.tmp because its rename was cut; stress completes it)
  *   fs: verify done ok <n> bad <n> missing <n> max <version>
+ *   fs: rate <end of window, s> <updates in the window>, then fs: rate done <n> in <ms>
  *   rww: ops <n> at <lo>-<hi> hold <us> tick <us> busy <us> of <us> ticks <n> expected <n>
  *        OK | FAIL     (lo-hi: the flash addresses the operations touched)
  *   fs: FAIL <what> <errno>
@@ -43,6 +46,7 @@
 #include <sys/stat.h>
 #include <sys/statfs.h>
 #include <sys/times.h>
+#include <time.h>
 #include <unistd.h>
 
 #include <platform/flashmap.h>
@@ -50,6 +54,7 @@
 #include "debug_cmd.h"
 
 #define STRESS_DIR   "/data/stress"
+#define RATE_DIR     "/data/rate"
 #define STRESS_MAGIC 0x53543839u /* "ST89" */
 #define STRESS_MAX   64
 #define CHUNK        512
@@ -227,6 +232,20 @@ static int stress_verify(unsigned files, int quiet, long *max) {
 	return bad ? -1 : 0;
 }
 
+/* Writes version i of stress file i % files in dir. */
+static int stress_write(const char *dir, unsigned files, uint32_t i) {
+	unsigned k = i % files;
+	uint32_t head[4] = {STRESS_MAGIC, k, i, (uint32_t)stress_size(i)};
+	char path[48], tmp[52];
+
+	snprintf(path, sizeof(path), "%s/f%02u", dir, k);
+	snprintf(tmp, sizeof(tmp), "%s.tmp", path);
+	if (write_file(tmp, (const uint8_t *)head, sizeof(head), head[3], i) < 0 ||
+	        rename(tmp, path) < 0)
+		return -1;
+	return 0;
+}
+
 static int stress(unsigned files) {
 	long max;
 
@@ -236,16 +255,45 @@ static int stress(unsigned files) {
 	printf("fs: stress start %lu\n", (unsigned long)i);
 	fflush(stdout);
 	for (;; i++) {
-		unsigned k = i % files;
-		uint32_t head[4] = {STRESS_MAGIC, k, i, (uint32_t)stress_size(i)};
-		char path[48], tmp[52];
-		snprintf(path, sizeof(path), STRESS_DIR "/f%02u", k);
-		snprintf(tmp, sizeof(tmp), "%s.tmp", path);
-		if (write_file(tmp, (const uint8_t *)head, sizeof(head), head[3], i) < 0 ||
-		        rename(tmp, path) < 0)
+		if (stress_write(STRESS_DIR, files, i) < 0)
 			return fail("stress");
 		printf("fs: stress %lu\n", (unsigned long)i);
 		fflush(stdout);
+	}
+}
+
+static uint32_t ms_since(const struct timespec *t0) {
+	struct timespec t;
+
+	clock_gettime(CLOCK_MONOTONIC, &t);
+	return (uint32_t)((t.tv_sec - t0->tv_sec) * 1000 + (t.tv_nsec - t0->tv_nsec) / 1000000);
+}
+
+/* The stress pattern for SECONDS of phone time in a fresh directory, counted per 5 s window. */
+static int rate(unsigned seconds, unsigned files) {
+	struct timespec t0;
+	unsigned long total = 0, window = 0;
+	uint32_t next = 5000;
+
+	fs_rm(RATE_DIR);
+	mkdir(RATE_DIR, 0755);
+	clock_gettime(CLOCK_MONOTONIC, &t0);
+	for (uint32_t i = 0;; i++) {
+		if (stress_write(RATE_DIR, files, i) < 0)
+			return fail("rate");
+		total++;
+		window++;
+		uint32_t ms = ms_since(&t0);
+		if (ms < next)
+			continue;
+		printf("fs: rate %lu s %lu\n", (unsigned long)(next / 1000), window);
+		fflush(stdout);
+		window = 0;
+		next += 5000;
+		if (next > seconds * 1000u) {
+			printf("fs: rate done %lu in %lu ms\n", total, (unsigned long)ms);
+			return 0;
+		}
 	}
 }
 
@@ -302,6 +350,10 @@ int fs_cmd(int argc, char *argv[]) {
 	} else if (argc >= 3 && !strcmp(argv[1], "stress")) {
 		unsigned files = strtoul(argv[2], NULL, 0);
 		return files && files <= STRESS_MAX ? stress(files) : fail("stress");
+	} else if (argc >= 4 && !strcmp(argv[1], "rate")) {
+		unsigned seconds = strtoul(argv[2], NULL, 0), files = strtoul(argv[3], NULL, 0);
+		return seconds >= 5 && files && files <= STRESS_MAX ? rate(seconds, files)
+		                                                    : fail("rate");
 	} else if (argc >= 3 && !strcmp(argv[1], "verify")) {
 		long max;
 		unsigned files = strtoul(argv[2], NULL, 0);

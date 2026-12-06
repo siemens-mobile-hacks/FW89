@@ -430,12 +430,14 @@ Following [spikes/S0.1-nuttx.md](spikes/S0.1-nuttx.md), "Recommended build flow"
 1. **boardgen** writes `OUT/gen/` (`board.h`, `board.c`, `defconfig.fragment`, `flashmap.json`).
 2. **NuttX tree** `OUT/nuttx-<config>/`, made afresh when a pin (nuttx, nuttx-apps,
    littlefs), the configuration (the config's `defconfig`, `configs/common/*.defconfig`, the
-   boardgen fragment) or a `Kconfig` under `os/nuttx/` changed, otherwise reused:
+   boardgen fragment), a `Kconfig` under `os/nuttx/` or a patch in `os/nuttx/patches/` changed,
+   otherwise reused:
    - `nuttx/`, `apps/`: `git archive` of `third_party/nuttx` and `third_party/nuttx-apps`, plus
      the `.version` file `git describe` would give;
    - `nuttx/fs/littlefs/littlefs/`: `third_party/littlefs` with an empty `.git` marker, where
      NuttX would otherwise download littlefs (a copy, not a link: `lfs_util.h` includes
      `../lfs_nuttx_defines.h`);
+   - FW89's NuttX patches applied to that copy ([NuttX patches](#nuttx-patches));
    - `fw89/`: `hal/`, `os/nuttx/`, boardgen's `gen/` and the bsp's `lib/gen`, plus the fragment
      as `configs/common/boardgen.defconfig`. These are synced on every build: a file is copied
      only when its content changed, so Make rebuilds only what changed, and a file deleted in
@@ -463,6 +465,23 @@ Following [spikes/S0.1-nuttx.md](spikes/S0.1-nuttx.md), "Recommended build flow"
 
 NuttX's CMake build doesn't support ARM926, and Make writes into its own tree, the apps tree and
 the board's `src/`; hence Make, in a copy (`third_party/` is never written).
+
+### NuttX patches
+
+The NuttX submodule is never modified (D4, D28). FW89's few changes to NuttX are patches in
+`os/nuttx/patches/`, which `tools/fw89.py` applies in name order to the `git archive` copy in
+`OUT/nuttx-<config>/nuttx/` with `git apply` (no fuzz, paths relative to NuttX's top
+directory). A patch that doesn't apply stops the build with `git apply`'s message
+(`fw89: error: os/nuttx/patches/NNNN-….patch does not apply to third_party/nuttx (<tag>); rebase
+it …`); changing, adding or removing a patch makes the tree afresh. Each patch starts with a
+header saying what it changes and why, and must be rebased when the NuttX pin moves.
+
+| Patch | Changes | Why |
+|---|---|---|
+| `0001-littlefs-metadata-max.patch` | `fs/littlefs`: option `CONFIG_FS_LITTLEFS_METADATA_MAX` (default 0, NuttX's behaviour) sets `lfs_config.metadata_max`; `configs/common/data.defconfig` sets 16384, and `tools/mklfs` formats with the same value | without it a littlefs metadata log grows to a whole erase block before it is compacted, and updates on `/data` slow from 10 to 1.6 a second within a minute in the emulator; with 16 KiB they stay at about 13 a second ([hw/nor-flash.md](hw/nor-flash.md#littlefs-under-nuttx), D28) |
+
+To make or rebase a patch, change a scratch copy of the NuttX files and write a `diff -u` with
+`a/` and `b/` prefixes relative to NuttX's top directory below the header.
 
 ### Build directories
 
@@ -593,6 +612,7 @@ in `services/init/src/debug_cmd.c`.
 | `fw89 fs write\|check PATH SIZE SEED` | writes a file of SIZE pseudo-random bytes from SEED, or compares a file with it (`fs: write … ok`, `fs: check PATH ok\|bad\|missing`) |
 | `fw89 fs fill DIR N SIZE`, `fs rm PATH`, `fs ls DIR`, `fs df` | N files `DIR/sNNN`; remove a file or a directory tree; list; littlefs blocks used (`fs: df blocks <n> used <n> bsize <bytes>`) |
 | `fw89 fs stress F`, `fs verify F` | rewrites F files round-robin (each via a .tmp and a rename) until reset, printing `fs: stress <version>` after each; after a restart, checks each file (`fs: verify <k> <version> [tmp]\|missing\|BAD`, `fs: verify done …`) |
+| `fw89 fs rate SECONDS F` | the stress pattern in a fresh `/data/rate` for SECONDS of phone time, printing the updates in each 5 s window (`fs: rate <s> <n>`, then `fs: rate done <n> in <ms>`) |
 | `fw89 rww [SECONDS] [HOLD_US]` | the read-while-write proof: littlefs writes for SECONDS (5) with every program and erase holding its partition busy for HOLD_US (15000), while the tick runs from flash; `rww: ops <n> at <lo>-<hi> … ticks <n> expected <n> OK\|FAIL` |
 | `fw89 display-test` | draws colour bars, a 1-pixel grid and gradients in separate windows (`display-test: patterns drawn`), waits up to 10 s for Enter, clears the screen, redraws it with 10 timed full-screen DMA updates (`display-test: full-screen update avg <us> us …`), switches the backlight off and on and the panel to sleep and back (`display-test: done`) |
 
@@ -611,10 +631,12 @@ mounts and checks; files survive restarts and removals stick; the file-system ov
 (`overhead:` lines); the RWW proof; `--runs` power cuts (default 20; check.sh uses 5): the VM is
 stopped at a random moment during `fs stress` and the next boot runs `fs verify`; then
 `fw89img verify` on the last flash. It starts its instances with `--rw` and prints the seed of
-the cut times; `--seed` repeats a run.
+the cut times; `--seed` repeats a run. `--only rate [--rate-seconds S]` measures the update rate
+instead (`fs rate` on a fresh format, 60 s by default; not part of the default steps).
 
 ```sh
 FW89_FULLFLASH_S75=… python3 test/emu/nor_data.py --board s75 --runs 20
+FW89_FULLFLASH_EL71=… python3 test/emu/nor_data.py --board el71 --only rate
 ```
 
 The display API for the UI is `platform/include/platform/display.h`, called directly (no NuttX

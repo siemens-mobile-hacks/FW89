@@ -20,10 +20,13 @@ Builds FW89's debug image (unless --no-build) and runs, each from the flash the 
              version completed before the cut or the one in flight, and the file system must
              mount without formatting;
   verify     fw89img verify on the last flash: the kept regions are untouched.
+  rate       only with --only: on an erased region (a fresh format), "fw89 fs rate" runs the
+             stress pattern for --rate-seconds of phone time and prints the updates per second
+             in each 5 s window (doc/hw/nor-flash.md, "metadata_max").
 Every instance is stopped. Prints "PASS <board>: nor-data" or FAIL lines.
 
   test/emu/nor_data.py --board el71|s75 [--runs N] [--seed S] [--name N] [--no-build]
-                       [--only STEP[,STEP]]
+                       [--only STEP[,STEP]] [--rate-seconds S]
 """
 import argparse
 import os
@@ -40,6 +43,7 @@ EMU = [sys.executable, str(ROOT / 'tools/emu/emu.py')]
 FW89 = [sys.executable, str(ROOT / 'tools/fw89.py')]
 FW89IMG = str(ROOT / 'tools/fw89img/fw89img')
 STEPS = ('preload', 'persist', 'overhead', 'rww', 'powercut', 'verify')
+EXTRA_STEPS = ('rate',)
 STRESS_FILES = 8
 
 
@@ -272,6 +276,21 @@ class Board:
               f'{stats["tmp"]} found only as .tmp)', flush=True)
         return self.stop()
 
+    def rate(self, _flash):
+        self.boot(self.flash())
+        secs = self.a.rate_seconds
+        t0 = time.monotonic()
+        out = self.cmd(f'fs rate {secs} {STRESS_FILES}', r'fs: rate done .*', timeout=secs * 20)
+        wall = time.monotonic() - t0
+        windows = [(int(t), int(n)) for t, n in re.findall(r'fs: rate (\d+) s (\d+)\n', out)]
+        total, ms = map(int, re.search(r'fs: rate done (\d+) in (\d+) ms', out).groups())
+        per_s = ' '.join(f'{n / 5:g}' for _, n in windows)
+        print(f'rate: updates per second in 5 s windows of phone time: {per_s}', flush=True)
+        print(f'rate: {total} updates in {ms / 1000:.1f} s of phone time ({wall:.0f} s wall); '
+              f'first window {windows[0][1] / 5:g}/s, last {windows[-1][1] / 5:g}/s', flush=True)
+        self.stop(keep=False)
+        return None
+
     def verify(self, flash):
         run([FW89IMG, 'verify', '--flashmap', self.out / 'gen/flashmap.json', '--base', self.base,
              '--flash', flash])
@@ -287,7 +306,9 @@ def main():
     p.add_argument('--runs', type=int, default=20, help='power cuts (default 20)')
     p.add_argument('--seed', type=int, help='seed for the cut times (default: random, printed)')
     p.add_argument('--no-build', action='store_true', help='use the existing debug image')
-    p.add_argument('--only', help=f'comma-separated steps of {",".join(STEPS)}')
+    p.add_argument('--only', help=f'comma-separated steps of {",".join(STEPS + EXTRA_STEPS)}')
+    p.add_argument('--rate-seconds', type=int, default=60,
+                   help='phone seconds of the rate step (default 60)')
     a = p.parse_args()
     base = a.base or os.environ.get(f'FW89_FULLFLASH_{a.board.upper()}')
     if not base:
@@ -296,7 +317,7 @@ def main():
         a.seed = random.randrange(1 << 30)
     steps = a.only.split(',') if a.only else STEPS
     for s in steps:
-        if s not in STEPS:
+        if s not in STEPS + EXTRA_STEPS:
             sys.exit(f'nor_data: unknown step {s}')
     print(f'nor_data: {a.board} steps {",".join(steps)} seed {a.seed}', flush=True)
 
