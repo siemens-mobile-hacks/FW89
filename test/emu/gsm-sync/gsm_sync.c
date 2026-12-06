@@ -28,7 +28,7 @@
 #include "../../../platform/dsp/stream.h"
 #include "../../hal/tap.h"
 
-/* ---- TPU (doc/hw/gsm-l1.md facts 1-9) ---- */
+/* ---- TPU (doc/hw/gsm-l1.md facts 1-10) ---- */
 
 #define FRAME_TICKS    10000u
 #define TIMER_RAM      512u  /* first timer-RAM word */
@@ -81,7 +81,7 @@ enum {
 	INIT_SLOTS = 7,       /* RF init: slots 0-6 */
 };
 
-/* Windows from the stock EL71v45 trace (gsm-l1.md facts 12-16), TGER values with them. */
+/* Windows from the stock EL71v45 trace (gsm-l1.md facts 11-16), TGER values with them. */
 static const struct ev W_POWER_UP[] = {{TA, 31, 0, 0}};
 
 static const struct ev W_RF_INIT[] = {
@@ -634,10 +634,10 @@ static bool dsp_boot(void) {
 }
 
 /* The stock's GSM set-up after BRANCH (gsm-l1-dsp.md fact 3), without the speech decoder
- * profiles (DEC_INIT) and with the modulator's I/Q offsets at zero. */
+ * profiles (DEC_INIT) and with the per-phone values (I/Q offsets, UNK8) at zero. */
 static bool dsp_gsm_init(void) {
 	static const uint16_t RF_ADAPT[] = {0, 0x0599, 1, 0x0010, 0};
-	uint16_t modu[] = {0, 0, 220, 220, 0, 21, 0, 0, 8};
+	uint16_t modu[] = {0, 0, 220, 220, 0, 21, 0, 0, 0};
 	const uint16_t on = 1;
 	int ret = 0;
 
@@ -665,10 +665,15 @@ static bool rf_board_init(void) {
 	hal_gpio_config(RF_STR0_PIN, HAL_GPIO_OUT_ALT(0));
 	hal_gpio_config(FW89_GPIO_PM_RF2_EN, HAL_GPIO_MANUAL | HAL_GPIO_OUTPUT | HAL_GPIO_HIGH);
 
+	/* As the stock does at 1.268 s (gsm-l1-rf.md fact 3), VRF3's level kept. */
+	uint8_t volt = 0;
 	int ret = hal_i2c_init();
 	if (ret == 0)
+		ret = hal_i2c_read_reg(D1094XX_I2C_ADDR, D1094XX_RF_VOLTAGE, &volt, 1);
+	volt &= (uint8_t)~(D1094XX_RF_VOLTAGE_VRF1_LEVEL | D1094XX_RF_VOLTAGE_VRF2_LEVEL);
+	if (ret == 0)
 		ret = hal_i2c_write_reg(D1094XX_I2C_ADDR, D1094XX_RF_VOLTAGE,
-		        D1094XX_RF_VOLTAGE_VRF1_LEVEL_2850MV | D1094XX_RF_VOLTAGE_VRF2_LEVEL_2850MV);
+		        volt | D1094XX_RF_VOLTAGE_VRF1_LEVEL_2850MV | D1094XX_RF_VOLTAGE_VRF2_LEVEL_2850MV);
 	if (ret == 0)
 		ret = hal_i2c_write_reg(D1094XX_I2C_ADDR, D1094XX_RF_ENABLE,
 		        D1094XX_RF_ENABLE_VRF1_EN | D1094XX_RF_ENABLE_VRF2_EN);
@@ -725,7 +730,7 @@ static bool wait_phase(enum phase until, uint32_t timeout_ms) {
 	return l1.phase == until;
 }
 
-/* ---- SCH data (gsm-l1-dsp.md fact 12; 3GPP TS 45.002 3.3.2.2.1) ---- */
+/* ---- SCH data (gsm-l1-dsp.md fact 13; 3GPP TS 45.002 3.3.2.2.1) ---- */
 
 struct sch_info {
 	uint8_t bsic;

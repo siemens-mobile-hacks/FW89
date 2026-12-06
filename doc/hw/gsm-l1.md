@@ -1,0 +1,128 @@
+# GSM layer 1: timing, TPU and interrupts
+
+## Summary
+
+FW89's layer 1 runs the radio frame by frame with the TPU (time processing unit). The TPU counts
+10 000 ticks per 4.615 ms TDMA frame. Each frame it executes a window of timed events from its
+timer RAM. The events strobe RF telegrams to the HD155153NP, switch the front-end lines (T_OUT pins)
+and raise the decoder signals that make the DSP sample, measure, receive or transmit. The ARM
+publishes the next frame's window in a frame interrupt. It also sends the DSP its per-frame commands
+on pipe 0 and reads the DSP's results from shared RAM.
+
+This file covers the TPU, the interrupts and the order of a cell search. The other files cover the
+rest:
+
+- [gsm-l1-rf.md](gsm-l1-rf.md): HD155153NP telegrams, front-end and PA lines, rails, AGC and AFC;
+- [gsm-l1-dsp.md](gsm-l1-dsp.md): DSP commands, shared-RAM buffers, results and ciphering;
+- [gsm-l1-calibration.md](gsm-l1-calibration.md): calibration blocks, IMEI and SIM.
+
+FW89's own code that follows these facts is `test/emu/gsm-sync/gsm_sync.c`. On both phones it finds
+the emulator's cell and prints its BSIC and frame number.
+
+**Traces used throughout:**
+
+| Name | Command (pmb887x-emu ef7555cf19, `tools/emu/emu.py`) |
+|---|---|
+| **T-EL71-IDLE** | `start gsml1-el71 --device siemens-el71 --flash /workspace/es89/EL71v45.bin --accessory data-cable --trace-io TPU,AFC,RF,SIM,GPRSCU,DSP,VIC --trace-time`, about 45 s emulated: boot, cell search, camping on 001-01 (screen "CC 001 NC 01", GPRS icon) |
+| **T-S75-IDLE** | the same for `--device siemens-s75 --flash /workspace/fullflashes/S75v40lg1.bin`, with `GPIO` added; camped ("CC 001 NC 01") |
+| **T-EL71-SIM** | EL71 as above with `--trace-io I2C,SIM,USART1` |
+| **T-EL71-PMIC** | EL71 as above with `--trace-io PMIC` |
+| **gsm-sync** | `test/emu/gsm-sync/run.py` on both phones |
+
+Times in the facts are emulated seconds from reset. The traces themselves stay in `tmp/` and are not
+committed. Emulated time is not hardware time: the latencies below are lower bounds. They show the
+structure, not what a phone achieves.
+
+## Facts
+
+### TPU registers and RAM
+
+| # | Fact | Phones | Source | Confidence |
+|---|---|---|---|---|
+| 1 | The TPU is at 0xF6400000. Registers: CLC 0x00, RFCON1 0x10, RFCON2 0x14, RFSSCTB 0x18, CORRECTION 0x1C, OVERFLOW 0x20, INT0/INT1 0x24/0x28, OFFSET 0x2C, SKIP 0x30, COUNTER 0x34, CEAP 0x38, EAPT 0x3C, EAPB 0x40, TGER 0x44, PARAM 0x5C (bit 0 TINI, bit 1 FDIS), GSMCLK1/2/3 0x68/0x6C/0x70, RFSSC_SRC 0xE0, GP_SRC0–4 0xE4–0xF4, SRC0/SRC1 0xF8/0xFC (INT0/INT1). | el71, s75 | bsp `lib/data/modules/TPU.cfg`; `third_party/bsp/lib/gen/pmb8876_regs.h` | from stock code |
+| 2 | Stock init order, 0.136 s, PC A07FE5A4–A07FE640: CLC = 0x100, GSMCLK1 = 1 (K), GSMCLK2 = 4 (L), GSMCLK3 = INIT, OVERFLOW = 0x270F, OFFSET = 0, SRC0 = CLRR, INT0 = 0, INT1 = 0x7530, PARAM = TINI\|FDIS, then SRC0 = SRE\|CLRR. At 1.262 s the GSM start-up writes RFCON2 = 0, CLC, GSMCLK2 and GSMCLK3 again (PC A0A743A0–A0A743AC), and RFCON1 = 0x0001 (strobe active high, SSC clock idle low); RFCON1 is written 153 times in total, always 0x0001. | el71 | T-EL71-IDLE | verified |
+| 3 | The counter runs at ftpu × K / L / 6. With fSYS = 52 MHz ([clocks.md](clocks.md) fact 6), K = 1 and L = 4 that is 2.1667 MHz, so OVERFLOW = 0x270F gives 10 000 ticks per frame, 4.615 ms (8 ticks per GSM bit, 1250 bits per frame). FW89's test measures a frame period of 4.5–4.73 ms over 100 frames on both phones. | el71, s75 | emulator `qemu/hw/arm/pmb887x/tpu.c` (input clock / L × K / 6); gsm-sync test 9 | verified |
+| 4 | The timer RAM is TPU RAM words 512–1023 (TPU RAM at 0xF6401000, one 16-bit value per 32-bit word). An event is 3 words. Word 0: bits 15:14 operation (0 REPLACE, 1 SET, 2 CLEAR, 3 TIMING ADVANCE), bits 13:9 group, bits 8:0 trigger bits 24:16. Word 1: bits 14:0 tick, bit 15 trigger bit 25. Word 2: trigger bits 15:0. SET and CLEAR replace trigger bits 11:0 and set or clear bits 24:12. A TIMING ADVANCE event's tick is a signed offset added to the following events' ticks. | el71, s75 | emulator `tpu.c` (`tpu_execute_event`, `tpu_run_events`); bsp `unit/dsp/hle/gsm-l1/gsm-l1.c:13-36`; T-EL71-IDLE decoded windows | verified |
+| 5 | Trigger bits: 5:0 = RF telegram trigger (8 + slot); 10:6 = decoder: 1 EQON, 2 MONON, 3 SCON, 4 FCON, 5 clear EQON/MONON/SCON/FCON, 6 RXON set, 7 RXON clear, 8 TXON set, 9 TXON clear, 10–14 GP interrupts 0–4, 15 FRAME, 16 SYSMCU, 17 CODON set, 18 CODON clear; bit 11 ADCTRIG; bits 24:12 = T_OUT0–T_OUT12. Codes 21 and 22 occur in the stock's transmit window; their meaning is unknown. | el71, s75 | emulator `tpu.c:71-88`; T-EL71-IDLE (TX window at 8.0813 s) | from stock code |
+| 6 | EAPB and EAPT give the window: the first event and one past the last, as event-word offsets from word 512. TGER enables groups, one bit per group (bit 31 = group 31). An event runs only if its group is enabled. EAPB, EAPT and TGER are double-buffered: a window written in frame N runs in frame N+1. The stock uses two banks: bank 0 at offset 0 and bank 1 at offset 0xFF (EAPB 0x000 / 0x0FF), alternating every frame. | el71, s75 | T-EL71-IDLE (EAPB alternates 000/0FF, PC A0A72572); emulator `tpu.c` | verified |
+| 7 | The RF control RAM starts at TPU RAM word 64. A slot is 4 words: control, then up to 3 data bytes. Control bit 0 chains to the next slot (burst), bits 3:1 strobe, bits 5:4 = bytes − 1, bit 7 = 3.25 MHz SSC clock, bit 8 = clock phase, bit 9 = MSB first. Trigger 8 + n sends slot n. The stock uses slots 0–19 with bank 0 and 20–39 with bank 1 (triggers 8–27 and 28–47). | el71, s75 | emulator `tpu.c:33-47`; T-EL71-IDLE (`rf28`–`rf47` in bank-1 windows) | verified |
+| 8 | CORRECTION sets the length of the current frame (value + 1 ticks); the frame after it is regular again. The stock writes it 3 times during synchronisation, at PC A098489C: 0x10E7 when the FCCH result arrives (7.0639 s), 0x0E8A one short frame later (7.0659 s), 0x3F8A when the SCH result has been read (7.0676 s). | el71 | T-EL71-IDLE | verified |
+| 9 | INT0 and INT1 raise SRC0 and SRC1 when the counter equals their value. The stock sets INT0 = 0 (frame start) and rewrites INT1 = 0x2328 (tick 9000) every frame at PC A09848C4. During the FCCH-to-SCH handover it sets INT1 = 0x7530 (beyond the frame) at 7.0639 s. | el71 | T-EL71-IDLE | verified |
+| 10 | The stock acknowledges the TPU interrupts by reading SRC and writing SRE\|SRR\|CLRR (0x7000), in TCM code at PC 0x0694/0x069C (SRC0) and 0x09B0 (SRC1). | el71 | T-EL71-IDLE | verified |
+
+### Event windows
+
+All from T-EL71-IDLE, decoded at each TGER write (`tmp/l1trace.py tpu`). `rfN` is trigger N; bank-1
+windows use triggers + 20. The same windows appear in T-S75-IDLE.
+
+| # | Fact | Phones | Source | Confidence |
+|---|---|---|---|---|
+| 11 | **Power-up**: one event `TA g31 t0`, TGER 0x8000C000 (1.267–2.028 s). **Idle**: `SET g0 t0001 FRAME` and `SET g31 t7FF8 T_OUT0`. The last event `SET g31 t7FF8 T_OUT0` closes every window: tick 0x7FF8 is never reached in a frame. | el71, s75 | T-EL71-IDLE 1.267 s, 2.028 s | verified |
+| 12 | **RF init** (2.0655 s, TGER 0x8000C00A, again at 2.0748 s with 0x8000400A): `SET g0 t0001 FRAME`, `CLR g3 t0004 dec5`, `CLR g3 t0190 T_OUT2,T_OUT3`, then `SET g3` slots 0–9 at ticks 0x07D0 + 100·n (one telegram every 100 ticks, 46 µs). In between, two windows with TGER 0x8000C000/0x80004000 and only groups 14/15 enabled. | el71, s75 | T-EL71-IDLE | verified |
+| 13 | **Power scan** (2.079–6.97 s, first TGER 0x80004003, then 0x8000C003): four monitors per frame in group 1, at bases 0x0A10, 0x1000, 0x15F0 and 0x1BE0. Each monitor: channel telegram (slot 0–3) at the base, gain telegram (slot 4–7) at +0xAE, RXON at +0x182, MONON at +0x21A, `CLR` dec5 with the R4 telegram (slot 13) at +0x42A, RXON clear at +0x42C. Group 15 between monitors 3 and 4: T_OUT12 set 0x1A40, ADCTRIG 0x1AFE, T_OUT12 clear 0x1B08, GP0 interrupt 0x1BC6. The scan starts at GSM900 ARFCN 1 and lasts 4.9 s (about 1060 frames). | el71, s75 | T-EL71-IDLE | verified |
+| 14 | **FCCH search** (6.985–7.06 s): `CLR g6 t0008 dec5+R4`, `CLR g6 t000A RXON`, `SET g1 t003C` channel (slot 3), `SET g1 t00EA` gain (slot 2), `SET g1 t01BE RXON`, `SET g1 t0256 FCON`, `CLR g4 t1120`, `CLR g8 t2E6C` (group 8 is beyond the frame). TGER 0x8000C041 prepares (only the group-6 clear runs), 0x8000C003 starts (group 1: receiver and FCON on) and 0x8000C001 holds (FCON stays on across frames). The stock starts the search in the frame it sends FC_INIT (7.0131 s) and holds it until the result (7.0639 s, 11 frames later). | el71, s75 | T-EL71-IDLE | verified |
+| 15 | **SCH** (published 7.0639 s with CORRECTION 0x10E7, TGER 0x8000C003): `TA g10`, `CLR g6 t000A dec5`, `CLR g1 t000C dec5+R4`, `CLR g1 t000E RXON`, `SET g6 t0014 SCON`, channel 0x003C, gain 0x00EA, `RXON` 0x01BE, `SCON` 0x0256, `CLR g6 t051A dec5+R4`, `CLR g1 t075C dec5+R4`, `CLR g1 t075E RXON`, `TA g10`. | el71, s75 | T-EL71-IDLE | verified |
+| 16 | **Normal-burst receive** (BCCH/CCCH, from 7.09 s, TGER 0x8000C801/0x8000C401/0x80004001): group 10: channel 0x003C, gain 0x00EA, RXON 0x01BE, EQON 0x0256, clear 0x075A/0x075C. Group 11: up to three neighbour monitors at bases 0x0A60, 0x1050, 0x1640 (same offsets as fact 13). Group 15: T_OUT12 0x1A90, ADCTRIG 0x1B4E, GP0 0x1C16. | el71 | T-EL71-IDLE | verified |
+| 17 | **Transmit** (RACH at 8.0813 s, TGER 0x8010C44B): receive part as fact 16 in group 10, then group 1: R1 (slot 4) at 0x0EF4, TXON 0x0F34, T_OUT0 0x0F8C, CODON 0x0FFE, trigger bit 25 0x1014. Band select: group 2 sets T_OUT8 (RF_BAND_SW) at 0x1028, group 3 clears it at 0x102A. Groups 20/21: decoder 22 clear / 21 set, R3 telegrams (slots 14/15) at 0x1066/0x1068. Trigger 48 at 0x1076. T_OUT2 (group 2) or T_OUT3 (group 3) at 0x10C0. Trigger 49 at 0x1372. R4 at 0x13AA. T_OUT2,3 clear 0x13AC, TXON clear 0x13C6, CODON clear 0x13C8, then decoder 22, T_OUT0, T_OUT8 and bit 25 clear at 0x13CA. Groups 2/3 and 20/21 pick the band: GSM or DCS. TXON lasts 0x13C6 − 0x0F34 = 1170 ticks (146 bits). | el71 | T-EL71-IDLE | verified |
+| 18 | The SDCCH phase alternates receive and transmit windows (TGER 0x80004441 / 0x8010C44B, 8.04–9.54 s). In idle the paging block is read every 102 frames. | el71 | T-EL71-IDLE | verified |
+
+### Interrupts and latency
+
+| # | Fact | Phones | Source | Confidence |
+|---|---|---|---|---|
+| 19 | The stock routes no source to FIQ: no VIC_CON write sets the FIQ bit (bit 8), and the FIQ registers are never read. The TPU lines are ordinary IRQs: TPU_INT0 (VIC 119), TPU_INT1 (VIC 120) and VIC 114 (GP1, raised about 1435 times), all at priority 8. For comparison: DSP lines and USART RX 0x0A, SCCU 0x0B, USB/CGU/GPTU0 0x0E ([interrupts.md](interrupts.md): bits 3:0 priority, higher wins). | el71 | T-EL71-IDLE (`VIC`) | verified |
+| 20 | The stock's frame work runs in two places: in the TPU interrupt shortly after frame start, which publishes the next window, and in the INT1 handler at tick 9000. From 2 s on, the next frame's TGER write lands at median tick 65 (30 µs after frame start), 99th percentile tick 446 (206 µs), maximum tick 811 (374 µs). The INT1 handler's TGER write is at tick 9003–9010. One mid-frame republish happens at tick 7213 (PC A0A73F30). A window must be complete before the frame ends (tick 9999). The hard deadline is the end of the frame; the first event the window needs is at tick 0x003C (fact 16). | el71 | T-EL71-IDLE; `tmp/latency.py` (COUNTER read nearest the write) | verified (emulated time) |
+| 21 | FW89's test publishes every window from the INT0 interrupt (VIC 119, priority 8). Measured by reading COUNTER: the handler is entered at tick ≤ 2 and its last TGER write is done by tick 48 at most, 36 on average (22 µs emulated). | el71, s75 | gsm-sync diagnostics | verified (emulated time) |
+
+## Sequence
+
+A cell search as the stock does it (T-EL71-IDLE) and as `gsm_sync.c` repeats it. The DSP side is in
+[gsm-l1-dsp.md](gsm-l1-dsp.md).
+
+1. Boot the DSP with the stock stream. Send the GSM set-up commands (gsm-l1-dsp.md fact 3).
+2. RF pins, rails and AFC: gsm-l1-rf.md facts 1–4.
+3. TPU: CLC, GSMCLK1–3, OVERFLOW 0x270F, OFFSET 0, INT0 0, SRC0 SRE|CLRR, RFCON1 1, RFCON2 0. Then
+   the power-up window (fact 11), PARAM = TINI|FDIS, frame interrupt on.
+4. Frame by frame: the RF init window (fact 12), two quiet frames, RF init again. The telegram slots
+   0–9 hold the init telegrams while those windows run.
+5. Power scan (fact 13). Per request, write four channel and four gain telegrams and set the
+   monitor index (shared word 191) to 4. Publish the window in two consecutive frames and read
+   words 196–199 in the third.
+6. Pick the strongest channel. BB_OFF. Two quiet RF init windows, then one with TGER 0x8000C00A.
+7. FCCH (fact 14): two prepare frames, FC_INIT, start, then hold until COM_STATUS bits 3 and 4 are
+   clear and word 89 is 2.
+8. In that same interrupt: CORRECTION = phase tick − 1, then publish the SCH window (fact 15). The
+   next frame starts just before the frame after the FCCH burst.
+9. Next interrupt, once COM_STATUS bit 3 is clear: CORRECTION = 0x0E8A. One interrupt later, read
+   the SCH result (words 112–115 and 103).
+10. From the SCH: BSIC and frame number. Then continue with the normal-burst windows (fact 16) and
+    CCH_RX.
+
+## Comparison with the bsp
+
+The bsp's `unit/dsp/hle/gsm-l1/gsm-l1.c` and `board/siemens-x85.c` (MIT) reproduce the same trace.
+The bsp and FW89's test differ as follows; each difference is explained:
+
+| bsp | stock (T-EL71-IDLE) | FW89 gsm-sync | Why |
+|---|---|---|---|
+| boots from its embedded `user-rom*.inc` | stock stream from flash | stock stream from the stock region (D12, D29) | FW89 must not ship Siemens DSP code |
+| channel telegrams from a copy of the stock table at A0CAFCDA | table | computed (gsm-l1-rf.md fact 6) | no Siemens tables in FW89 |
+| AGC and AFC from EELITE 55/56/58/285/306 | EELITE and EEFULL blocks | fixed start-up gain 0x4F, AFC 0x4800 | no calibration read yet; the emulator needs none |
+| 13 DEC_INIT profiles, MODU_INIT with the phone's I/Q offsets | the same | no DEC_INIT, MODU_INIT offsets 0 | DEC_INIT is speech decoding; the offsets are per phone (gsm-l1-dsp.md fact 3) |
+| initial FCCH search with FC_INIT mode 1 (0x21), then a refinement with mode 0 (0x23) | only mode 0 (`0000 0073 0023`) seen | mode 0 only, as the stock | the stock trace never shows mode 1 |
+| sets COM flag 7 before an FCCH search; increments shared word 0x500 before BB_OFF | neither (COM_SET only 0x0001/2/4/0x200; word 0x500 written once, at boot) | neither | not in the stock |
+| 16 scan passes, stride 8 (each channel about twice) | about 4.4 measurements per channel in 4.9 s | one pass, stride 4 (each channel once, 2.25 s) | enough for the emulator's one cell |
+| RF init sends R6 slots 0–7 | R6 slots 0–7; slots 5–7 differ between EL71 and S75 | R6 slots 0, 1, 2, 4 only | slots 5–7 are per phone (gsm-l1-rf.md fact 8) |
+| phase tick = (start mod 1250) × 8 − 72 | from (word 90 − 6) × 8 plus frame-state terms (Ghidra `dsp_fc_get_start_adjusted` A0A754F4, `l1_sync_fc_result_process` A0A6BD5A) | bsp's formula | the stock's other terms are not resolved (open question 2) |
+
+## Open questions
+
+1. Decoder codes 21 and 22 and triggers 48 and 49 in the transmit window (fact 17): probably the
+   PA ramp. The emulator models none of them (doc/emu-gaps/2026-12-06-tpu-tx-decoders.md).
+2. The stock's FCCH-to-tick formula: CORRECTION 0x10E7 for start 0x2E15. The bsp formula gives
+   0x10CF, 24 ticks (3 bits) earlier. On hardware, measure the SCH equalizer position
+   (word 103) with both.
+3. The real latency budget on hardware: emulated time runs the handler too fast. The stock's
+   design suggests the budget: the window is published within about 400 µs of frame start, and
+   the second handler runs at tick 9000.
+4. Group 14 is enabled in most windows (TGER bit 14), but no event uses it.

@@ -49,6 +49,8 @@ added three.
 | [2026-12-06-ssd1286-no-id-read.md](2026-12-06-ssd1286-no-id-read.md) | s75 | The SSD1286 model can't be read: R00 gives 0, not the device code |
 | [2026-12-06-cfi-flash-instant-operations.md](2026-12-06-cfi-flash-instant-operations.md) | el71, s75 | NOR program and erase finish at once; suspend (0xB0) does nothing |
 | [2026-12-06-ebu-flash-write-protect-ignored.md](2026-12-06-ebu-flash-write-protect-ignored.md) | el71, s75 | The BUSCON WRITE bit doesn't protect flash windows, only RAM |
+| [2026-12-06-afc-no-effect.md](2026-12-06-afc-no-effect.md) | el71, s75 | The AFC output doesn't pull the reference: carriers are always exact |
+| [2026-12-06-tpu-tx-decoders.md](2026-12-06-tpu-tx-decoders.md) | el71, s75 | TPU decoder codes 19–22 and RF triggers 48/49 of the stock's transmit window do nothing |
 
 Not a gap: older automation scripts use `PMB887X_KEYSEQ`, which the current emulator no longer
 supports; the scripts are outdated.
