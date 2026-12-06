@@ -8,7 +8,7 @@ find_package(Threads REQUIRED)
 set(FW89_LIB_WARNINGS -Wall -Wextra -Wpedantic -Wshadow -Werror)
 set(FW89_SANITIZE -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer)
 
-foreach(lib text)
+foreach(lib text path)
 	add_subdirectory("${FW89_ROOT}/lib/${lib}" "${CMAKE_CURRENT_BINARY_DIR}/lib-${lib}")
 	target_compile_options(fw89_${lib} PRIVATE
 		-g -O0 --coverage ${FW89_SANITIZE} ${FW89_LIB_WARNINGS})
@@ -28,3 +28,4 @@ function(fw89_lib_test name)
 endfunction()
 
 fw89_lib_test(test_text fw89_text)
+fw89_lib_test(test_path fw89_path)

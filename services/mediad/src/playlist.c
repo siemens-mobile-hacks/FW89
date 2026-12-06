@@ -4,40 +4,13 @@
 #include <unistd.h>
 
 #include "internal.h"
+#include "path/path.h"
 #include "text/text.h"
 
 #define LINE_MAX_BYTES 1024
 
 bool md_path_normalize(char *path) {
-	char *out = path, *in = path;
-
-	if (path[0] != '/')
-		return false;
-	while (*in) {
-		while (*in == '/')
-			in++;
-		if (!*in)
-			break;
-		char *end = strchr(in, '/');
-		size_t n = end ? (size_t)(end - in) : strlen(in);
-		if (n == 1 && in[0] == '.') {
-			/* skip */
-		} else if (n == 2 && in[0] == '.' && in[1] == '.') {
-			if (out == path)
-				return false;
-			while (out > path && *--out != '/')
-				;
-		} else {
-			*out++ = '/';
-			memmove(out, in, n);
-			out += n;
-		}
-		in += n;
-	}
-	if (out == path)
-		*out++ = '/';
-	*out = '\0';
-	return true;
+	return path[0] == '/' && path_normalize(path) == 0;
 }
 
 static bool ends_with_nocase(const char *s, const char *suffix) {
