@@ -23,7 +23,7 @@ task has to confirm.
 apps/        idle, menu, player, files, settings, about, charge      -> sdk/include/fw89 + POSIX
 ui/          LVGL port, app manager, theme, widgets, screens          -> platform API, lib, LVGL
 services/    audiod, mediad, powerd, settingsd, timed, storaged      -> platform API, lib, codecs
-lib/         bus, settings store, text and code pages, tags, paths, elfload  -> POSIX only
+lib/         bus, settings store, safefile, text and code pages, tags, paths, elfload -> POSIX only
 platform/    display, input, DSP manager, power, flash map (OS-agnostic glue) -> hal API, hal/os.h
 hal/         register-level drivers (OS-agnostic)                    -> bsp register headers, hal/os.h
 os/nuttx/    NuttX custom chip "pmb887x", custom board, adapters    -> NuttX, hal, platform
@@ -389,9 +389,10 @@ PMIC traces.
 ### Time and settings
 
 - **timed:** the RTC driver feeds `CLOCK_REALTIME`; timed keeps the time zone and, later, alarms.
-- **settingsd:** a typed key-value store with namespaces. Each namespace is one small file,
-  replaced atomically, and changes are notified on the bus. The same store later backs app
-  record storage.
+- **settingsd:** a typed key-value store with namespaces (lib/settings). Each namespace is one
+  small file, replaced through lib/safefile so that a power cut leaves the old values or the new
+  ones (D28), and changes are notified on the bus. The same store later backs app record
+  storage.
 
 ### Messaging
 

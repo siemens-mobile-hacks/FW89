@@ -36,7 +36,7 @@ void mdxb_free(struct mdxb *b);
 int mdxb_add(struct mdxb *b, const struct mdxb_entry *e);
 int mdxb_add_playlist(struct mdxb *b, const char *folder, const char *name);
 uint32_t mdxb_tracks(const struct mdxb *b);
-/* Writes the index to path (the caller renames it into place). Nothing can be added after. */
+/* Replaces path with the index (lib/safefile, D28). Nothing can be added after. */
 int mdxb_write(struct mdxb *b, const char *path, uint32_t generation);
 /* Covers in use, sorted, for the pack's compaction; *n set. Owned by the builder. */
 const uint32_t *mdxb_covers(struct mdxb *b, uint32_t *n);
@@ -63,6 +63,8 @@ int mdt_append(const char *path, const uint16_t sizes[MDT_SIZES], uint32_t key,
         const uint16_t *pixels, size_t n_pixels);
 /* Rewrites the pack keeping only the given keys (sorted). */
 int mdt_compact(const char *path, const uint32_t *keep, uint32_t n);
+/* A whole pack: its header and records up to the end of the file (a compaction not cut short). */
+bool mdt_complete(const char *path);
 
 /* Playlists */
 typedef int (*md_playlist_cb)(void *ctx, const char *path);

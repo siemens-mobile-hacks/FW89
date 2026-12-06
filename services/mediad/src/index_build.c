@@ -4,6 +4,7 @@
 #include <unistd.h>
 
 #include "internal.h"
+#include "safefile/safefile.h"
 #include "text/text.h"
 
 #define POOL_CHUNK  16384u
@@ -671,6 +672,7 @@ int mdxb_write(struct mdxb *b, const char *path, uint32_t generation) {
 	struct wr *w;
 	uint32_t n = b->n_tracks, *v, *out, i, k;
 	uint32_t maxn = n;
+	struct safefile f = {.fd = -1};
 	int ret = -1;
 
 	if (b->artists.n > maxn)
@@ -694,9 +696,9 @@ int mdxb_write(struct mdxb *b, const char *path, uint32_t generation) {
 	out = md_alloc(((size_t)n + 1) * 4);
 	if (!w || !v || !out)
 		goto done;
-	w->fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
-	if (w->fd < 0)
+	if (safefile_begin(&f, path) < 0)
 		goto done;
+	w->fd = f.fd;
 	w->pos = 0;
 	w->n = 0;
 	w->err = false;
@@ -806,10 +808,11 @@ int mdxb_write(struct mdxb *b, const char *path, uint32_t generation) {
 	h.sec[MDX_S_STRINGS].size = (b->pool.n - 1) * POOL_CHUNK + b->pool.used;
 
 	wr_flush(w);
-	if (!w->err && pwrite(w->fd, &h, sizeof(h), 0) == (ssize_t)sizeof(h) && fsync(w->fd) == 0)
-		ret = 0;
-	close(w->fd);
+	if (!w->err && pwrite(w->fd, &h, sizeof(h), 0) == (ssize_t)sizeof(h))
+		ret = safefile_commit(&f) == 0 ? 0 : -1;
 done:
+	if (f.fd >= 0)
+		safefile_abort(&f);
 	md_free(w);
 	md_free(v);
 	md_free(out);
