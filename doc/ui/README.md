@@ -160,13 +160,13 @@ status line, and scrolls when loadable apps arrive after v1.
 | `library` | All songs, Artists, Albums, Genres, Folders, Playlists, Queue, each with a count | centre or 1–7 |
 | `artists`, `albums`, `album`, `genres`, `folders`, `playlists`, `all-songs` | Lists: artists with album and song counts; albums with cover thumbs, artist and year; album tracks with numbers and lengths; genres with counts; folders with paths; playlists; all songs with artist and length | Centre plays from the focused song (the list becomes the queue). Left softkey on songs: Play, Play next, Song info |
 | `queue` | Numbered queue, the current song marked with a play icon in the accent colour | Centre plays the song. Left softkey: Remove from queue, Clear queue |
-| `library-empty` | Empty state: "No music yet. Copy songs to 4:\Music or 0:\Music" | – |
+| `library-empty` | Empty state: "No music yet. Copy songs to the Music folder on the phone or the memory card" | – |
 
 ### File manager
 
 | Id | Screen | Keys |
 |---|---|---|
-| `files` | Drives: Phone 0:\ and Memory card 4:\ with free space and a usage bar; "Not inserted" when the card is out | Centre opens |
+| `files` | Drives: Phone and Memory card with free space and a usage bar; "Not inserted" when the card is out | Centre opens |
 | `folder` | Folders first (accent folder icon, item count), then files (type icon, size), sorted by name with numbers in order. Shows Latin, Cyrillic and CJK names | Centre: open folder; play audio (the folder becomes the queue, Now playing opens in Music and Back returns here); other files: "No viewer in v1" toast. Left softkey: options. Back: up one level |
 | `file-options` | Play/Open, Copy, Move, Delete, Rename, Info, New folder (only New folder in an empty folder) | as options sheets |
 | `copy-to` | Destination picker: path line, "Up one level", sub-folders only; at the top level the two drives | Centre/Right: open folder. Left: up. Left softkey: Copy here / Move here. Right softkey: Cancel |
@@ -373,3 +373,7 @@ D20 set the rules; these details were left to the mockups and are part of the ap
 ## Not verified
 
 - CJK legibility on the S75 (D20): see *For T4.2* above.
+
+**After approval (D17, 2026-12-06):** FW89 has no drive letters. The page (draft 2) still shows
+`0:\` and `4:\` on `files` and `library-empty`; the firmware shows only the names "Phone" and
+"Memory card" there, as in the table above.
