@@ -119,8 +119,27 @@ hand, to cross-check the generated files; the tests don't need it.
 
 ```sh
 .venv/bin/python test/fixtures/media/gen.py tags tmp/fixtures      # + tmp/fixtures/expected.json
-.venv/bin/python test/fixtures/media/gen.py library tmp/card -n 1000  # + tmp/card/library.json
+.venv/bin/python test/fixtures/media/gen.py covers tmp/covers      # + tmp/covers/covers.json
+.venv/bin/python test/fixtures/media/gen.py library tmp/lib -n 1000 --card "$PWD/tmp/lib/card"
 ```
+
+`library` writes a card under `OUTDIR/card` and `OUTDIR/library.json`. `--card` is the absolute
+path mediad will see the card at, for the absolute entries in the generated playlist (`/card` for
+a card image in the emulator).
+
+The host build also makes `build/host/media/mediatool`, which drives mediad's core on a
+directory (see the top of `test/host/media/mediatool.c` and `doc/mediad.md`):
+
+```sh
+T=build/host/media/mediatool
+$T scan tmp/cache tmp/lib/card          # JSON stats: files, parsed, reused, covers, heap peak
+$T dump tmp/cache                       # the index as JSON: tracks, views, playlists
+$T thumb tmp/cache KEY                  # quadrant colours of a cover in the pack
+$T cover tmp/covers/quad.png            # decode one image as the scanner would
+```
+
+`FW89_MEDIA_TRACKS=5000 ctest --test-dir build/host -R media.mediad.library` runs the library
+test on a bigger card.
 
 ## Emulator driver
 

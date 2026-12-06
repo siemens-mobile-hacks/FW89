@@ -1,0 +1,285 @@
+# Media library: lib/tags and mediad
+
+T5.3 built the host part: `lib/tags` and mediad's core in `services/mediad`. Both use only POSIX
+and `lib/`, so they are tested on the host (`test/host/media`, check.sh tier 3). The service glue
+waits for the bus and settings (T4.1), card events (T3.4) and audiod (T5.2). What remains is
+listed in "Still to do" at the end.
+
+```
+lib/tags/                 tag reader (C17, no allocation, every read capped)
+services/mediad/
+  include/mediad/         index.h (file format + reader), thumbs.h (pack + reader),
+                          msg.h (bus messages), mediad.h (the core's API)
+  src/                    scan, index builder, thumbnails, playlists, queue, request handler
+third_party/tjpgd, third_party/lodepng   cover decoders (vendored, see below)
+test/fixtures/media/gen.py               generated fixtures (tags, covers, a synthetic card)
+test/host/media/          tagdump, tagfuzz, mediatool, test_mediad and their Python tests
+```
+
+## lib/tags
+
+`tags_read(io, options, out)` fills a fixed-size `struct tags` from a `pread`-style callback. It
+never allocates. Pictures are not copied: `out->picture` records where the picture is, and
+`tags_picture_open/read` stream it, undoing ID3 unsynchronisation, Ogg page boundaries and base64
+on the way.
+
+**Formats:**
+- MP3 (with ID3v2.2/2.3/2.4 at the start or the end, ID3v1/1.1, and an APEv2 footer skipped);
+- AAC in ADTS; MP4/M4A (`ilst`);
+- FLAC (Vorbis comments, `PICTURE`); Ogg Vorbis (comments, `METADATA_BLOCK_PICTURE`);
+- WAV (`LIST/INFO` and an `id3 ` chunk); AMR-NB and AMR-WB.
+
+**Stream info:** duration, bitrate, sample rate and channels come from Xing/VBRI headers or a CBR
+estimate for MP3, ADTS frames, `mvhd`/`stsd`, STREAMINFO, the Vorbis id header with the last
+granule, and the WAV `fmt ` chunk.
+
+**Policy:**
+- **Text fields fill if empty, in priority order:** the container's own tags (MP4, Vorbis, RIFF
+  INFO), then the leading ID3v2, then an appended ID3v2, then ID3v1. A damaged tag keeps what was
+  read before the damage and sets `damaged`.
+- **Several values** (ID3v2.4 NUL-separated, repeated Vorbis fields) are joined with "; ". Genre
+  takes only the first value. ID3 genre references (`(17)`, `17`, `gnre`) become names from the
+  192-entry Winamp table.
+- **Encodings:** Latin-1 text that is valid UTF-8 with non-ASCII bytes is read as UTF-8 (common
+  with tools that write UTF-8 into v2.3 frames). Otherwise the "legacy encoding" setting decides
+  between Latin-1 and cp1251. UTF-16 without a BOM is little endian.
+- **ID3v2.4 sizes:** iTunes wrote plain 32-bit frame sizes into v2.4 tags. A size that isn't
+  syncsafe, or whose syncsafe reading doesn't land on a frame, is read as plain.
+- **Pictures:** the front cover wins over other types, then "other", then the rest; icons come
+  last. A container's own picture wins over an ID3 picture of the same type. Only JPEG and PNG
+  (by magic bytes) are offered.
+
+**Caps:** text fields are 256 bytes (genre 64); a picture up to `max_picture` (default 2 MiB).
+At most 4,096 frames or atoms, atoms 8 deep, 1,024 Ogg pages, 256 FLAC blocks or RIFF chunks,
+1,024 comments, 4 chained ID3v2 headers, and 64 KiB searched for MPEG sync. Clamped sizes set
+`damaged`. A cover inside a clamped atom is rejected.
+
+## The index file (`library.idx`)
+
+littlefs caches are single files (architecture §6 "Storage"), so the index is one binary file.
+It is read in place through a 512-byte cache. The format is in `include/mediad/index.h`:
+
+- **Header:** magic `FW89MDX`, version, generation, record counts, then offset and size of 18
+  sections. Sections are 4-byte aligned. The reader checks every bound when it opens the file;
+  the unit test flips header bits and truncates the file.
+- **Tables** of fixed-size records:
+  - tracks (52 bytes);
+  - artists, albums, genres, folders and playlists.
+  - Id 0 of artists, albums and genres is "unknown" (an empty name), sorted last.
+- **Top-level views,** arrays of ids:
+  - songs by title (then artist, album);
+  - artists that have tracks, by name;
+  - albums by name, then artist;
+  - genres by name;
+  - folders by path;
+  - playlists by name.
+- **Grouped views,** each table record holding its `first, count` range:
+  - album → tracks by disc, track number (none last), title;
+  - artist → albums by year (none last), name;
+  - genre → tracks by artist, album, disc, track;
+  - folder → tracks by file name.
+- **Path hash:** open addressing over FNV-1a of the full path, for "is this file known?" (rescans,
+  playlists, the saved queue).
+- **Strings:** UTF-8, NUL-terminated, addressed by offset (0 = "").
+
+Sorting uses `tx_collate`: case folded for Latin, Greek and Cyrillic, Latin accents folded, digit
+runs compared by value. Albums are keyed by (name, album artist or else the track artist), so two
+artists' "Greatest Hits" stay apart. A compilation tagged with an album artist is one album.
+
+A track without a title tag is titled with its file name minus the extension
+(`MDX_TF_TITLE_FROM_NAME`).
+
+## Scanning
+
+`mediad_scan_start` and then `mediad_scan_step(md, budget)` until it returns 0. Each step handles
+up to `budget` files, so the service thread can answer requests between steps. The glue runs it
+at a low priority.
+
+- **Roots:** up to 4 (`/card`, `/data/media`).
+  - Directories up to 12 deep; names starting with `.` are skipped.
+  - Audio is recognised by extension: mp3, m4a, m4b, mp4, aac, flac, ogg, oga, wav, amr, awb.
+  - `.m3u` and `.m3u8` files become playlists.
+- **Incremental:** a file whose path, size and mtime match the old index is copied from it without
+  being opened. Only its folder image is re-checked, so a `folder.jpg` added later is picked up.
+- **Folder images:** cover, folder, front or albumart with a `.jpg`, `.jpeg` or `.png` extension,
+  in that order. They are used when a file has no embedded picture.
+- **Cover keys:** a cover's key is the FNV-1a hash of the picture bytes. Identical pictures are
+  decoded once, and so are the tracks of an album that carry the same picture: the (album,
+  picture length) shortcut skips even the hashing.
+- **Finishing:** the new index is written to `library.idx.tmp`, fsynced and renamed into place,
+  so a power cut leaves the old index. The queue is then remapped by path (`md_queue_remap`).
+  When more than half of the pack is unused, it is compacted.
+
+## The thumbnail pack (`thumbs.pack`)
+
+**Format:** a header (`FW89THB`, version, the three edge sizes), then appended records.
+- Each record: key, a mask of the sizes present, then square RGB565 little-endian pixels,
+  smallest size first.
+- The reader indexes the records when it opens the pack (12 bytes each).
+- The UI can show a thumbnail without a decoder, so LVGL's image decoders can stay disabled.
+
+**Sizes** come from `doc/ui/tokens.json` `cover`:
+
+| Density | Thumb | Widget | Player |
+|---|---|---|---|
+| Compact (S75) | 22 | 28 | 56 |
+| Regular (EL71) | 36 | 52 | 128 |
+
+A pack made for other sizes is deleted when mediad starts.
+
+**Decoding:**
+- **JPEG:** TJpgDec, with a 5 KiB work pool. It decodes at the largest 1/2, 1/4 or 1/8 scale that
+  is still at least the player size, so a 2000×2000 cover decodes at 250×250.
+- **PNG:** lodepng needs the whole file and the whole image in memory. mediad first checks the
+  size in the IHDR chunk (the first 24 bytes) against `thumb_png_max_pixels` (default 256×256),
+  then reads the file into one buffer of its known size.
+  - It decodes to RGB, or to RGBA when the picture can be transparent, and composites RGBA over
+    the configured background.
+  - Peak: the file plus the inflated scanlines plus the image, about 800 KiB for a worst-case
+    (incompressible) 256×256 RGBA PNG. A 512×512 one would need 4.6 MB, hence the default.
+- **Scaling:** pixels are area-averaged into a centre-cropped grid of the player size (16-bit
+  sums), then box-filtered down to the two smaller sizes. A source smaller than a size is
+  enlarged by nearest neighbour.
+- **Refused:** progressive JPEG (TJpgDec can't decode it) and over-limit images. Their tracks
+  have no cover.
+
+**Budget:** `thumb_pack_budget` (default 4 MiB). Past it, new covers are stored without the
+player size (`mask` 3); the player can then decode that one cover live.
+
+### Why not LVGL's bundled decoders
+
+The architecture names LVGL's TJpgDec and lodepng. mediad vendors standalone copies of the same
+two libraries instead:
+
+1. `services/` may not include LVGL (layering, architecture §2).
+2. LVGL builds its TJpgDec with `JD_USE_SCALE 0`, but scaled decoding is what keeps big covers
+   cheap.
+3. LVGL's lodepng is rewired to `lv_malloc`, `lv_fs` and `lv_draw_buf`.
+
+The pack holds RGB565, so the UI needs neither decoder: if LVGL's copies stay disabled, nothing
+is duplicated in the image. Code size with `arm-none-eabi-gcc -Os -mcpu=arm926ej-s`: TJpgDec
+6.2 KB, lodepng's decoder 34.7 KB. This is a proposed decision (T5.3 report).
+
+## Playlists
+
+- **Reading:** M3U and M3U8.
+  - A `.m3u` file is read as UTF-8 if it is valid UTF-8; otherwise the legacy encoding setting
+    decides. A BOM means UTF-8.
+  - `#` lines are skipped, `\` becomes `/`, CRLF is accepted, and lines over 1,024 bytes are
+    skipped.
+  - Relative paths are resolved against the playlist's folder, and `.` and `..` are normalised.
+  - URLs and paths with drive letters (D17) are skipped.
+- **Missing files:** entries not in the index are left out of `MEDIAD_V_PLAYLIST_TRACKS`.
+- **Saving:** the queue is saved as M3U8 with `#EXTINF` lines (`MEDIAD_REQ_QUEUE_SAVE`). Paths
+  inside the playlist folder are written relative to it.
+
+## The play queue
+
+- **Order:** the queue holds track ids in their original order, plus a play order.
+  - **Shuffle:** Fisher–Yates with the current track first.
+  - **Shuffle off:** the original order resumes at the current track.
+- **Repeat:** off, one or all.
+  - When a track ends, repeat one replays it, and repeat all wraps around the queue.
+  - "Next" and "previous" are user actions: they move on even with repeat one.
+  - "Previous" restarts the song after 3 s (doc/ui/README.md, now-playing).
+- **Gapless:** after every change mediad calls `player->preload(next)`. audiod continues with that
+  track by itself and reports `MEDIAD_PE_ENDED`; a track that can't be played is reported with
+  `MEDIAD_PE_FAILED` and skipped, and playback stops after a whole lap of failures.
+- **Persisted:**
+  - `queue.m3u8` holds the paths, so it survives a new index.
+  - `queue.state` holds the play order, position, current path, shuffle and repeat.
+  - Both are written at `mediad_destroy` and by `mediad_save_state`, the glue's job at shutdown
+    and on pause. After a restart, `mediad_resume` plays from the saved position.
+
+## Bus API
+
+Messages are `struct mediad_msg` (msg.h). Each is at most 56 bytes, which leaves 8 for lib/bus's
+header in a 64-byte message (static_assert).
+- **Ids only:** messages carry ids. Names, paths, years and covers are read from the index and
+  the pack with the read-only readers in `index.h` and `thumbs.h`, which any process can open.
+- **Strings:** no message carries a name, so there is no string length limit on the bus.
+- **Generation:** the index's generation changes with every scan. A client that sees
+  `MEDIAD_EVT_LIBRARY` reopens the index.
+
+| Request | Payload → reply |
+|---|---|
+| `STATUS` | → generation, tracks, files scanned so far, scanning |
+| `RESCAN` | start a scan (`EBUSY` while one runs) |
+| `COUNT`, `PAGE` | view, parent, offset, n → total and up to 9 ids |
+| `QUEUE_SET` | a view (with parent) becomes the queue; play from offset |
+| `QUEUE_ADD` | track id; at the end, or after the current track (`flag`, "Play next") |
+| `QUEUE_REMOVE`, `QUEUE_JUMP` | position in play order |
+| `QUEUE_CLEAR`, `NEXT`, `PREV` | – |
+| `SHUFFLE`, `REPEAT` | flag |
+| `NOW` | → generation, track, position, length, elapsed ms, state, shuffle, repeat |
+| `QUEUE_SAVE` | name (NUL-terminated, no `/`, not starting with `.`) → `<playlist_dir>/<name>.m3u8` |
+
+Views are the ten `enum mdx_view` values. In addition, `MEDIAD_V_QUEUE` (32) lists the queue in
+play order, and `MEDIAD_V_PLAYLIST_TRACKS` (33, with the playlist id as parent) lists a playlist.
+Events: `MEDIAD_EVT_LIBRARY` (new generation) and `MEDIAD_EVT_NOW` (track, queue or mode
+changed). The type numbers move into lib/bus's registry with T4.1.
+
+## Memory and speed (host, 2026-12-06)
+
+The heap is measured by mediad's counting allocator (`mediad_mem_stats`), which covers mediad and
+both decoders. Stacks and static data are not included.
+
+| Measure | Result |
+|---|---|
+| Resident with a 5,000-track index and a 5,001-entry queue (`test_mediad`) | **43,512 bytes** (target ≤ 512 KiB). The index stays in the file; the queue is 8 bytes per entry. |
+| Index builder peak, 5,000 synthetic tracks | 514,064 bytes. During a scan it is the biggest user: tracks 52 bytes each, strings, and the views while writing. |
+| Peak during a full scan of a generated 5,000-track card (`mediatool scan`) | 597,232 bytes (583 KiB): the builder plus one JPEG cover decode (about 100 KiB of 16-bit sums at 128 px, plus the 40 KiB output). The scan is transient; see the T5.3 report for ways to lower it. |
+| Index file size | 559 KB (5,000 synthetic tracks), 608 KB (5,000-track generated card) |
+| Pack | 40,780 bytes per cover at the regular density (36², 52² and 128² RGB565 plus a 12-byte record header), 8,820 at the compact one; 128 distinct covers = 4.4 MB (the budget dropped the player size of the last ones) |
+| Full scan, host, ASan build | 1,001 files in 100 ms; 5,001 files in 362 ms (tmpfs, small files) |
+| Cover decode peak (`mediatool cover`, the 40 KiB output included) | JPEG: 144 KB for any size (2000×2000 included). PNG: 348 KB for 200×200 RGB, 796 KB for a worst-case 256×256 RGBA; a larger PNG is refused after 24 bytes |
+
+The emulator scan time of 1,000 files on a card image waits for T3.4.
+
+## For T4.1 (lib/text and the bus)
+
+`lib/tags/include/tags/textconv.h` is a stand-in for lib/text, implemented in
+`lib/tags/src/textconv.c` (about 300 lines with the cp1251 table). T4.1 replaces it.
+
+| Stand-in | What lib/text needs to provide |
+|---|---|
+| `tx_append_utf8(enc, src, n, dst, cap)` | Convert Latin-1, cp1251, UTF-8 and UTF-16 (BOM, LE, BE) to UTF-8, stopping at a NUL code unit. Invalid input becomes U+FFFD and controls become spaces. Cut on a code-point boundary. Return the source bytes used, including the NUL |
+| `tx_is_utf8_nonascii(s, n)` | UTF-8 validation (used for "Latin-1 that is really UTF-8" and `.m3u` files) |
+| `tx_utf8_next(&p)` | UTF-8 decoder step |
+| `tx_collate(a, b)` and `tx_fold(cp)` | The library's sort order: case folding for Latin, Greek and Cyrillic, Latin accents folded, numeric digit runs, total order. The Files app (`folder` screen: "sorted by name with numbers in order") needs the same comparison |
+
+**Also for T4.1:**
+- The message types in msg.h go into lib/bus's registry.
+- The legacy-encoding setting (`TAGS_LEGACY_LATIN1` or `TAGS_LEGACY_CP1251`) and the density go
+  to settingsd. Thumbnail sizes come from the generated theme, never from literals: the defaults
+  in `mediad_config_default` mirror tokens.json only so the host tests can run.
+
+## Still to do
+
+**T4.1 (lib/text, bus, settings):**
+- Replace `textconv.h` with lib/text.
+- Register the message types.
+- Write `services/mediad/main.c`: the service thread, which receives requests and calls
+  `mediad_handle`, publishes `library_changed` and `now_playing` as `MEDIAD_EVT_*`, runs
+  `mediad_scan_step` between requests at a low priority, and reads the legacy encoding and the
+  density from settings (and rescans when the encoding changes).
+
+**T3.4 (card):**
+- Start a scan on card insertion; on removal, abort the scan and keep the index (paths simply
+  fail to open).
+- The emulator test: a card image made from `gen.py library`, a scan on both phones, and queries
+  over the bus.
+- Report the scan time of 1,000 files.
+
+**T5.2 (audiod):**
+- Back `mediad_player_ops` with play, preload and stop.
+- Report `PLAYING`, `PAUSED`, `POSITION`, `ENDED` and `FAILED`.
+- Call `mediad_save_state` on pause.
+
+**T5.4 (player UI):**
+- Read names through `index.h` and covers through `thumbs.h`.
+- Reopen both on `MEDIAD_EVT_LIBRARY`.
+
+**Decided by the owner (proposed in the T5.3 report):**
+- Where the cache lives (`/data/cache/mediad` or on the card).
+- The pack budget per phone.
