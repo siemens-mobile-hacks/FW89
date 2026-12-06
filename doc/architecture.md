@@ -44,7 +44,7 @@ os/bare/     hal/os.h for bare-metal tests                           -> hal
 **Where early boot code lives:** `head.S`, the watchdog service, and the clock, EBU and SDRAM
 setup touch registers, so they live in `hal/src/boot/`. Both `os/bare` and the NuttX chip use
 them. `os/bare/` holds only the bare-metal main, its linker script and its `hal/os.h`
-implementation. The register shim `hal/regs/pmb887x.h` (which includes the bsp's generated
+implementation with its exception vectors; it reaches the VIC through `hal/vic.h`. The register shim `hal/regs/pmb887x.h` (which includes the bsp's generated
 headers) is created by T1.3, the first task that needs it.
 
 **What the rules guarantee:**
@@ -461,5 +461,7 @@ GitHub Actions can run the same script later. Without the fullflash it runs tier
   They also offer a serial test console that reports the current screen and the player state, so
   screenshots and assertions are repeatable.
 
-**Bare-metal HAL tests** (`os/bare`, T2.3) run in the emulator over serial boot, in the bsp unit
-tests' TAP format.
+**Bare-metal HAL tests** (`os/bare`, `test/hal/`, T2.3) run in the emulator in the bsp unit
+tests' TAP format. The test program is a FW89 image in a copy of the fullflash, like any FW89
+build, so it starts through the bootcore and `hal_boot_early()` and tests run on the real board
+init; `tools/emu/haltest.py` builds, runs and judges it ([development.md](development.md#hal-tests)).
