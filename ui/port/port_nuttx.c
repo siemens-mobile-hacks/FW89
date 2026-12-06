@@ -18,6 +18,8 @@
 #include <bus/bus.h>
 #include <platform/display.h>
 #include <platform/input.h>
+#include <platform/power.h>
+#include <platform/watchdog.h>
 
 #include "lvgl.h"
 #include "ui/core.h"
@@ -30,6 +32,8 @@
 #define MAX_WAIT_MS  50
 #define CFG_DATA     "/data/fw89-test.cfg"
 #define CFG_CARD     "/card/fw89-test.cfg"
+/* A UI thread stuck this long switches the phone off (platform/watchdog.h). */
+#define WDT_TIMEOUT_MS 20000
 
 /* Rendered here, sent by DMA (hal/dif cleans the D-cache first). */
 static uint16_t buf1[UI_SCREEN_W * BUF_ROWS] __attribute__((section(".sram_noinit"), aligned(4)));
@@ -58,6 +62,13 @@ uint32_t ui_port_us(void) {
 	struct timespec ts;
 	clock_gettime(CLOCK_MONOTONIC, &ts);
 	return (uint32_t)ts.tv_sec * 1000000u + (uint32_t)(ts.tv_nsec / 1000);
+}
+
+void ui_port_switch_off(void) {
+	printf("ui: sync\n");
+	fflush(stdout);
+	sync();
+	power_off();
 }
 
 static uint32_t tick_ms(void) {
@@ -165,7 +176,9 @@ static void *ui_thread(void *arg) {
 	sem_post(&start.done);
 	if (start.ret < 0)
 		return NULL;
+	int wdt = watchdog_register("ui", WDT_TIMEOUT_MS);
 	for (;;) {
+		watchdog_beat(wdt);
 		uint32_t next = LV_NO_TIMER_READY;
 		if (!ui_core_paused())
 			next = lv_timer_handler();

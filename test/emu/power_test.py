@@ -1,0 +1,348 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+"""Acceptance run of the RTC, battery ADC, PMIC core, watchdog policy and power-off
+(doc/tasks/T3.5-rtc-adc-pmic.md).
+
+For one board: builds FW89's debug image, makes a flash from the user's fullflash and boots it
+with the serial console and the PMIC, GPIO and RTC I/O traces. One instance, three starts:
+  1. "fw89 power-info": the PMIC identification is supported, the start-up record (boot reason)
+     is logged, the battery reads the board's emulated voltage within 2 % with the phone's own
+     calibration, the RTC is running and CLOCK_REALTIME is its time (the emulator seeds it with
+     the host's clock). "fw89 time set" moves CLOCK_REALTIME and the RTC counter together.
+  2. After a system reset: CLOCK_REALTIME is the RTC's counter again and FW89 never wrote the
+     counter at start (it keeps the time; the emulator itself reseeds the counter at reset,
+     doc/emu-gaps/2026-12-06-rtc-reseeded-at-reset.md). Then the UI's switch-off: END long, the power-off
+     dialog's soft key, the shutdown screen, "ui: sync" and "power: off" on the console, the
+     PMIC's POWER register written with POWEROFF, then PM_WADOG toggled every 112.5 ms (the
+     stock watchdog switch-off).
+  3. After another reset: the hang test. "fw89 wdt-hang 1000" registers a client that never
+     beats; the console names it and PM_WADOG stops toggling within the lease.
+All PM_WADOG intervals while FW89 serves it stay inside the PMIC's window. Trace times are the
+guest's virtual time, which runs slower than the host's clock; the checks use them, not waits. The emulator models
+neither the PMIC's switch-off nor its watchdog (doc/emu-gaps/2026-12-06-pmic-d1094xx.md), so
+the switch-offs are accepted on the traces (D13). The instance is stopped.
+
+  test/emu/power_test.py --board el71|s75 [--name N] [--no-build]
+"""
+import argparse
+import os
+import re
+import subprocess
+import sys
+import time
+import tomllib
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from key_log import QEMU_KEYS  # noqa: E402
+
+EMU = [sys.executable, str(ROOT / 'tools/emu/emu.py')]
+FW89IMG = str(ROOT / 'tools/fw89img/fw89img')
+
+TRACE = re.compile(r'^\[\s*([0-9.]+)\]\s+\[(\w+)\]\s+(READ|WRITE)\[\d\]\s+([0-9A-Fa-f]+):\s+'
+                   r'([0-9A-Fa-f]+)')
+PM_WADOG_REG = 0xF4300118
+GPIO_DATA = 1 << 9
+RTC_CNT = 0xF470001C
+PMIC_POWER, POWEROFF = 0x0E, 0x04
+WINDOW_S = (0.45, 2.2)  # hal/include/hal/wdt.h
+LEASE_S = 2.0
+FORCE_OFF_S = 0.1125  # hal/include/hal/wdt.h, HAL_PMIC_WDT_FORCE_OFF_US  # platform/include/platform/watchdog.h, WATCHDOG_LEASE_MS
+LONG_MS = 1500
+BOOTED = re.compile(rb'fw89_main: dsp -?\d+\r?\n')
+
+
+def run(cmd):
+    print('+', ' '.join(str(c) for c in cmd), flush=True)
+    subprocess.run(cmd, cwd=ROOT, check=True)
+
+
+def emu_ok(*args):
+    return subprocess.run(EMU + [str(a) for a in args], cwd=ROOT).returncode == 0
+
+
+class Phone:
+    def __init__(self, name, board):
+        self.name = name
+        self.dir = ROOT / 'build/run' / name
+        roles = tomllib.loads((ROOT / f'boards/{board}.toml').read_text())['keys']
+        self.keys = {role: QEMU_KEYS[key] for role, key in roles.items()}
+        self.off_start, self.off_at = None, None
+
+    def log(self):
+        p = self.dir / 'serial.log'
+        return p.read_bytes() if p.exists() else b''
+
+    def wait(self, pattern, start, timeout=30):
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            m = re.compile(pattern).search(self.log(), start)
+            if m:
+                return m
+            time.sleep(0.1)
+        return None
+
+    def command(self, text, answer, timeout=20):
+        """Sends "fw89 TEXT"; returns the decoded output from the command on, once ANSWER came."""
+        start = len(self.log())
+        emu_ok('serial', self.name, '--send', f'fw89 {text}\\r')
+        m = self.wait(answer, start, timeout)
+        return self.log()[start:m.end()].decode(errors='replace') if m else None
+
+    def key(self, role, hold):
+        return emu_ok('key', self.name, f'{self.keys[role]}:{hold}')
+
+    def trace(self):
+        """Starts (lists of (time, channel, op, address, value)), split at QEMU's CPU resets.
+        Trace times are the guest's virtual time, which runs slower than the host's clock."""
+        p = self.dir / 'trace.log'
+        starts = [[]]
+        for line in p.read_text(errors='replace').splitlines() if p.exists() else []:
+            if line.startswith('CPU Reset') and starts[-1]:
+                starts.append([])
+            m = TRACE.match(line)
+            if m:
+                starts[-1].append((float(m.group(1)), m.group(2), m.group(3),
+                                   int(m.group(4), 16), int(m.group(5), 16)))
+        return starts
+
+    def toggles(self, start):
+        """Trace times at which PM_WADOG changed level in one start."""
+        level, out = None, []
+        for t, ch, op, addr, val in start:
+            if ch != 'GPIO' or op != 'WRITE' or addr != PM_WADOG_REG:
+                continue
+            high = bool(val & GPIO_DATA)
+            if level is not None and high != level:
+                out.append(t)
+            level = high
+        return out
+
+    def release_end(self, since):
+        """The emulator holds END at power-on (its ONLINE start-up); FW89 ignores END until it is
+        released. Releases it with a short press if it is still held."""
+        log = self.log()[since:]
+        if b'END held at start' in log and b'END released' not in log:
+            start = len(self.log())
+            self.key('end', 120)
+            self.wait(rb'input: END released', start, 20)
+
+
+def battery_mv(out, board):
+    """The emulated battery voltage: the bsp's value of the battery input, from boardgen."""
+    h = (out / 'gen/board.h').read_text()
+    channel = int(re.search(r'#define FW89_BOARD_ADC_BATTERY\s+(\d+)', h).group(1))
+    c = (out / 'gen/board.c').read_text()
+    m = re.search(r'\{%d, FW89_ADC_DIVIDER, (\d+), (\d+), (\d+)\}' % channel, c)
+    return int(m.group(3))
+
+
+def field(text, key):
+    m = re.search(rf'\b{key}=(\S+)', text or '')
+    return m.group(1) if m else None
+
+
+def check_info(phone, expected_mv, failures):
+    text = phone.command('power-info', rb'power-info: rtc [^\r\n]*\r?\n')
+    if text is None:
+        failures.append('power-info: no answer')
+        return
+    for line in text.splitlines():
+        if line.startswith('power-info:'):
+            print(line.strip(), flush=True)
+    pmic = re.search(r'power-info: pmic [^\r\n]*', text).group(0)
+    if field(pmic, 'known') != '1':
+        failures.append(f'power-info: PMIC not supported: {pmic}')
+    bat = re.search(r'power-info: battery [^\r\n]*', text).group(0)
+    mv = field(bat, 'mv')
+    if mv is None or abs(int(mv) - expected_mv) > expected_mv * 0.02:
+        failures.append(f'battery: {mv} mV, expected {expected_mv} mV +-2 %')
+    if field(bat, 'calibrated') != '1':
+        failures.append('battery: no EELITE calibration used')
+    rtc = re.search(r'power-info: rtc [^\r\n]*', text).group(0)
+    if field(rtc, 'state') != 'ok':
+        failures.append(f'rtc: {rtc}')
+    if 'charger=unknown' not in text:
+        failures.append('power-info: no charger line')
+
+
+def check_time(phone, expect, label, failures, tolerance=10):
+    text = phone.command('time', rb'time: now=[^\r\n]*\r?\n')
+    if text is None:
+        failures.append(f'{label}: no answer to "fw89 time"')
+        return None
+    now, rtc = int(field(text, 'now')), int(field(text, 'rtc'))
+    print(f'{label}: CLOCK_REALTIME {now}, RTC {rtc}, expected {expect}, state '
+          f'{field(text, "state")}', flush=True)
+    if abs(now - expect) > tolerance:
+        failures.append(f'{label}: CLOCK_REALTIME {now}, expected {expect} +-{tolerance} s')
+    if abs(now - rtc) > 2:
+        failures.append(f'{label}: CLOCK_REALTIME {now} and RTC {rtc} differ')
+    return now
+
+
+def reset(phone, failures, label):
+    """Returns the serial log offset of the new start, or None."""
+    start = len(phone.log())
+    emu_ok('mon', phone.name, 'system_reset')
+    if not phone.wait(BOOTED, start, 120):
+        failures.append(f'{label}: FW89 did not start again after the reset')
+        return None
+    return start
+
+
+def check_window(phone, failures):
+    """Every interval between PM_WADOG toggles while FW89 serves it, in every start."""
+    intervals = []
+    for i, start in enumerate(phone.trace()):
+        t = [x for x in phone.toggles(start) if i != phone.off_start or x <= phone.off_at]
+        # The take-over at each start writes low, then high, within microseconds (fact 14 of
+        # doc/hw/watchdog.md); that pair is not a service.
+        intervals += [b - a for a, b in zip(t, t[1:]) if b - a > 0.001]
+    if not intervals:
+        failures.append('PM_WADOG: fewer than two toggles in the trace')
+        return
+    lo, hi = min(intervals), max(intervals)
+    print(f'PM_WADOG: {len(intervals)} intervals, {lo * 1000:.1f}..{hi * 1000:.1f} ms',
+          flush=True)
+    if lo < WINDOW_S[0] or hi > WINDOW_S[1]:
+        failures.append(f'PM_WADOG interval outside {WINDOW_S[0]}-{WINDOW_S[1]} s')
+
+
+def check_poweroff(phone, since, failures):
+    if not phone.command('test-cfg trace=1 noanim=1', rb'test-cfg: (OK|FAIL)[^\r\n]*\r?\n'):
+        failures.append('poweroff: no answer to test-cfg')
+        return
+    phone.release_end(since)
+    start = len(phone.log())
+    phone.key('end', LONG_MS)
+    if not phone.wait(rb'ui: shown \S*\+poweroff', start, 20):
+        failures.append('poweroff: END long shows no power-off dialog')
+        return
+    phone.key('soft_left', 120)
+    if not phone.wait(rb'ui: shown \S*\+shutdown', start, 20):
+        failures.append('poweroff: no shutdown screen')
+        return
+    if not phone.wait(rb'ui: sync\r?\n', start, 20):
+        failures.append('poweroff: no "ui: sync" after the shutdown screen')
+    if not phone.wait(rb'power: off\r?\n', start, 20):
+        failures.append('poweroff: no "power: off"')
+    time.sleep(3)
+    last = phone.trace()[-1]
+    writes = [(t, val) for t, ch, op, reg, val in last
+              if ch == 'PMIC' and op == 'WRITE' and reg == PMIC_POWER and val & POWEROFF]
+    if not writes:
+        failures.append('poweroff: no PMIC write of POWER with POWEROFF')
+        return
+    at, value = writes[-1]
+    print(f'poweroff: PMIC POWER = 0x{value:02X} at {at:.3f} s (trace time)', flush=True)
+    phone.off_start, phone.off_at = len(phone.trace()) - 1, at
+    late = [t for t in phone.toggles(last) if t > at]
+    gaps = [b - a for a, b in zip(late, late[1:])]
+    print(f'poweroff: {len(late)} PM_WADOG toggles after the POWEROFF write' +
+          (f', {min(gaps) * 1000:.1f}..{max(gaps) * 1000:.1f} ms apart' if gaps else ''),
+          flush=True)
+    if len(gaps) < 3 or min(gaps) < FORCE_OFF_S * 0.95 or max(gaps) > FORCE_OFF_S * 1.1:
+        failures.append(f'poweroff: no PM_WADOG toggles every {FORCE_OFF_S * 1000} ms after the '
+                        'POWEROFF write')
+
+
+def check_hang(phone, failures):
+    """The trace's time is the guest's: RTC reads by "fw89 time" mark it."""
+    if not phone.command('time', rb'time: now=[^\r\n]*\r?\n'):
+        failures.append('hang: no answer to "fw89 time"')
+        return
+    t0 = max(t for t, *_ in phone.trace()[-1])
+    start = len(phone.log())
+    if not phone.command('wdt-hang 1000', rb'wdt-hang: registered [^\r\n]*\r?\n'):
+        failures.append('hang: no answer to wdt-hang')
+        return
+    m = phone.wait(rb'wdt: wdt-hang missed its heartbeat[^\r\n]*', start, 30)
+    if not m:
+        failures.append('hang: the console does not name the client that missed its heartbeat')
+        return
+    print(f'hang: {m.group(0).decode().strip()}', flush=True)
+    toggles = phone.toggles(phone.trace()[-1])
+    last = max(toggles) if toggles else t0
+    deadline = time.monotonic() + 120
+    now = t0
+    while now < last + WINDOW_S[1] + 1 and time.monotonic() < deadline:
+        phone.command('time', rb'time: now=[^\r\n]*\r?\n')
+        now = max(t for t, *_ in phone.trace()[-1])
+        time.sleep(1)
+    toggles = phone.toggles(phone.trace()[-1])
+    after = [t for t in toggles if t > t0]
+    print(f'hang: registered at about {t0:.3f} s, last toggle at {max(toggles):.3f} s, '
+          f'trace runs to {now:.3f} s (trace time)', flush=True)
+    if now < max(toggles) + WINDOW_S[1]:
+        failures.append('hang: the guest time did not run on long enough to see the stop')
+    elif max(toggles) > t0 + 1.0 + 0.5 + LEASE_S + 1.0 + 0.2:
+        failures.append(f'hang: PM_WADOG kept toggling ({len(after)} toggles after the hang)')
+    else:
+        print(f'hang: {len(after)} PM_WADOG toggles after the hang began, then none', flush=True)
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    p.add_argument('--board', required=True, choices=['el71', 's75'])
+    p.add_argument('--base', help='fullflash (default: $FW89_FULLFLASH_<BOARD>)')
+    p.add_argument('--name', help='emulator instance name (default: power-test-<board>)')
+    p.add_argument('--no-build', action='store_true', help='use the existing image')
+    a = p.parse_args()
+    base = a.base or os.environ.get(f'FW89_FULLFLASH_{a.board.upper()}')
+    if not base:
+        sys.exit(f'power_test: set FW89_FULLFLASH_{a.board.upper()} or --base')
+    out = ROOT / 'build' / f'{a.board}-debug'
+    if not a.no_build:
+        run([sys.executable, str(ROOT / 'tools/fw89.py'), 'build', '--board', a.board, '--debug'])
+    flash = out / 'flash-test-power.bin'
+    run([FW89IMG, 'build-flash', '--flashmap', out / 'gen/flashmap.json',
+         '--base', str(Path(base).resolve()), '--image', out / f'fw89-{a.board}.img',
+         '--out', flash])
+    name = a.name or f'power-test-{a.board}'
+    phone = Phone(name, a.board)
+    failures = []
+    run(EMU + ['start', name, '--device', f'siemens-{a.board}', '--flash', flash, '--serial',
+               '--trace-io', 'PMIC,GPIO,RTC', '--trace-time'])
+    try:
+        if not phone.wait(BOOTED, 0, 120):
+            failures.append('FW89 did not start')
+            raise StopIteration
+        boot = re.search(rb'pmic: id [^\r\n]*', phone.log())
+        if boot:
+            print(f'boot: {boot.group(0).decode().strip()}', flush=True)
+        else:
+            failures.append('boot: no "pmic: id ... last turn-off" line')
+        check_info(phone, battery_mv(out, a.board), failures)
+        check_time(phone, int(time.time()), 'start', failures)
+        target = int(time.time()) + 30 * 86400
+        if phone.command(f'time set {target}', rb'time: set \d+ 0\r?\n') is None:
+            failures.append('time set: failed')
+        check_time(phone, target, 'set', failures, 3)
+        since = reset(phone, failures, 'reset')
+        if since is None:
+            raise StopIteration
+        check_time(phone, int(time.time()), 'after reset', failures)
+        cnt = [t for start in phone.trace() for t, ch, op, addr, _ in start
+               if ch == 'RTC' and op == 'WRITE' and addr == RTC_CNT]
+        print(f'rtc: {len(cnt)} writes of CNT in two starts', flush=True)
+        if len(cnt) != 1:
+            failures.append(f'rtc: CNT written {len(cnt)} times, expected once (time set)')
+        check_poweroff(phone, since, failures)
+        if reset(phone, failures, 'second reset') is None:
+            raise StopIteration
+        check_hang(phone, failures)
+        check_window(phone, failures)
+    except StopIteration:
+        pass
+    finally:
+        emu_ok('stop', name)
+    for f in failures:
+        print(f'FAIL {a.board}: {f}')
+    print(f'{"PASS" if not failures else "FAIL"} {a.board}: power-test')
+    sys.exit(1 if failures else 0)
+
+
+if __name__ == '__main__':
+    main()

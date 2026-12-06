@@ -9,6 +9,7 @@
 
 #include <board.h>
 #include <pmb887x.h>
+#include <hal/os.h>
 #include <hal/stm.h>
 #include <hal/wdt.h>
 
@@ -44,8 +45,14 @@ bool hal_scu_wdt_disable(void) {
 	return (SCU_WDT_SR & SCU_WDT_SR_WDTDS) != 0;
 }
 
-/* Only hal_boot_early() and hal_pmic_wdt_poll() touch it; it lives in SRAM so it works early. */
+/*
+ * The watchdog state is used from hal_boot_early() on, before .bss is cleared and while SDRAM is
+ * not set up yet, so it lives in SRAM and hal_pmic_wdt_start() initialises it.
+ */
 static uint32_t wadog_last_us HAL_SRAM_NOINIT;
+static uint32_t lease_until_us HAL_SRAM_NOINIT;
+static bool leased HAL_SRAM_NOINIT;
+static bool stopped HAL_SRAM_NOINIT;
 
 /* Software-controlled output with bit 11 set, as the stock firmware drives it (fact 14). */
 #define WADOG_PIN_OUT (GPIO_PS_MANUAL | GPIO_DIR_OUT | BIT(11))
@@ -55,14 +62,62 @@ void hal_pmic_wdt_start(void) {
 	GPIO_PIN(FW89_GPIO_PM_WADOG) = WADOG_PIN_OUT | GPIO_DATA_LOW;
 	GPIO_PIN(FW89_GPIO_PM_WADOG) = WADOG_PIN_OUT | GPIO_DATA_HIGH;
 	wadog_last_us = hal_stm_us();
+	leased = false;
+	stopped = false;
+}
+
+static void toggle(uint32_t now) {
+	GPIO_PIN(FW89_GPIO_PM_WADOG) ^= GPIO_DATA;
+	wadog_last_us = now;
 }
 
 bool hal_pmic_wdt_poll(void) {
+	hal_irqstate_t irq = hal_irq_save();
+	uint32_t now = hal_stm_us();
+	bool done = false;
+
+	if (!stopped && leased && (int32_t)(now - lease_until_us) >= 0)
+		stopped = true;
+	if (!stopped && now - wadog_last_us >= HAL_PMIC_WDT_PERIOD_US) {
+		toggle(now);
+		done = true;
+	}
+	hal_irq_restore(irq);
+	return done;
+}
+
+bool hal_pmic_wdt_lease(uint32_t us) {
+	hal_irqstate_t irq = hal_irq_save();
 	uint32_t now = hal_stm_us();
 
-	if (now - wadog_last_us < HAL_PMIC_WDT_PERIOD_US)
-		return false;
-	GPIO_PIN(FW89_GPIO_PM_WADOG) ^= GPIO_DATA;
-	wadog_last_us = now;
-	return true;
+	if (!stopped && leased && (int32_t)(now - lease_until_us) >= 0)
+		stopped = true;
+	if (!stopped) {
+		leased = true;
+		lease_until_us = now + us;
+	}
+	hal_irq_restore(irq);
+	return !stopped;
+}
+
+void hal_pmic_wdt_stop(void) {
+	hal_irqstate_t irq = hal_irq_save();
+
+	stopped = true;
+	hal_irq_restore(irq);
+}
+
+bool hal_pmic_wdt_stopped(void) {
+	return stopped;
+}
+
+void hal_pmic_wdt_force_off(void) {
+	(void)hal_irq_save();
+	stopped = true;
+	for (;;) {
+		uint32_t now = hal_stm_us();
+
+		if (now - wadog_last_us >= HAL_PMIC_WDT_FORCE_OFF_US)
+			toggle(now);
+	}
 }

@@ -514,3 +514,25 @@ from `doc/ui/tokens.json` so that a rework stays cheap.
 - **Card types:** SD and SDHC in v1. MMC and RS-MMC are detected and refused (`-EMEDIUMTYPE`),
   but **the S75's slot is an RS-MMC socket, so MMC support is needed for real S75 cards:** task
   T3.4b.
+
+## D33. Osmocom upper stack: go, and how it is built (S8.3)
+
+*Coordinator, 2026-12-06, from [S8.3](spikes/S8.3-osmocom.md); implements D30:*
+- **Go:** layer23 (`mobile`, `modem`), libosmo-gprs and libosmocore build for the ARM926 NuttX
+  target and, on the host, register (with authentication) and attach to GPRS against Osmocom's
+  network over `virtphy`. Nothing GPL-2.0-only is linked (`crc16.c`, `isdnhdlc.c`, `hashtable.h`,
+  `jhash.h` stay out); libosmocore's milenage/kdf code is taken under BSD.
+- **Build:** `tools/fw89.py build --telephony mobile|modem` (output `build/<board>-tel-<app>/`),
+  sources fetched at pinned commits by `tools/telephony/fetch_osmocom.py` into
+  `build/osmocom-src/`, FW89's own CMake and MIT port layer in `third_party/osmocom/`, local
+  patches as files applied to copies at build time (as D28). Without the switch the image is
+  unchanged. Pinned shallow submodules instead of the fetch script are G1's choice.
+- **Layer-1 interface:** layer23's L1CTL protocol over an in-process transport (ring buffer plus
+  eventfd). `platform/gsm-l1` stays MIT with its own API; `services/telephony` translates. Layer 1
+  must send `L1CTL_GPRS_UL_BLOCK_CNF` for every uplink GPRS block.
+- **Threading:** all of Osmocom in one thread (thread-local storage is compiled away on that
+  basis). **Before G1 goes further,** it moves to its own task started through `os/` with a panic
+  hook that logs and restarts it: layer23 calls `exit()`/`abort()` on config errors and in 355
+  assertions, which today would take the phone down.
+- **Budget** for a phone doing GSM and GPRS: about 0.7 MB flash, 50 KB static RAM, 2.5 MB heap
+  (0.8 MB of it is the VTY command tree, which could be trimmed).

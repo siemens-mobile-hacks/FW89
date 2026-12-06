@@ -1,0 +1,35 @@
+Osmocom upper stack (S8.3 spike, D30): libosmocore, libosmo-gprs, OsmocomBB layer23, talloc
+
+Nothing from upstream is committed here yet. tools/telephony/fetch_osmocom.py fetches the trees
+into build/osmocom-src/ at these pins; the build uses only FW89's CMakeLists.txt in this
+directory, never upstream's autotools or Makefiles.
+
+Upstream:
+  libosmocore   https://gitea.osmocom.org/osmocom/libosmocore
+                commit 09d23d61c350ecfbee594e98559e3793fe0b3a0b (2026-12-03, after 1.14.2)
+  libosmo-gprs  https://gitea.osmocom.org/osmocom/libosmo-gprs
+                commit 47b03fe1aef8148ac6594eeb857601a5ca57bc61 (2026-11-03, after 0.2.1)
+  osmocom-bb    https://gitea.osmocom.org/phone-side/osmocom-bb
+                commit 168b8c5fe49e84a8a8142e64519085b363b4982a (2026-10-19)
+                used: src/host/layer23 (common, mobile, modem), include/l1ctl_proto.h; on the
+                host also src/host/virt_phy and src/shared (virtual layer 1, for tests only)
+  talloc        https://www.samba.org/ftp/talloc/talloc-2.5.0.tar.gz
+                sha256 912afa237510ae542a7733998eb18a12bcda35ab6729c8e2ddb43e8d0ebab007
+                used: talloc.c, talloc.h (LGPL-3.0-or-later)
+
+Licences (from the file headers; full inventory in doc/spikes/S8.3-osmocom.md):
+  libosmocore   GPL-2.0-or-later; a few AGPL-3.0-or-later files; milenage/ and kdf/ are
+                GPL-2.0 or BSD (BSD taken). GPL-2.0-only crc16.c and isdnhdlc.c are not built.
+  libosmo-gprs  AGPL-3.0-or-later; csn1/ and parts of rlcmac/ GPL-2.0-or-later (from
+                Wireshark); sndcp/v42bis.c LGPL-2.1-only (SpanDSP); sndcp/slhc.c BSD-like
+  layer23       GPL-2.0-or-later; modem/ and a few common/ files AGPL-3.0-or-later
+  talloc        LGPL-3.0-or-later
+A firmware built with telephony is AGPL-3.0 as a whole (D30).
+
+Local changes: none to upstream files. Everything FW89 needs is here, MIT:
+  CMakeLists.txt        the build, with the source lists and per-file compile options
+  port/linux/config.h   config.h for the host build
+  port/nuttx/           config.h, osmo_nuttx.h (forced include), osmo_port.c (stubs and
+                        replacements), l1ctl_inproc.c and api/osmo_l1ctl_inproc.h (in-process
+                        L1CTL), include/ (Linux and telnet header shims)
+  port/talloc/replace.h the minimal libreplace talloc.c needs

@@ -1,0 +1,68 @@
+/* SPDX-License-Identifier: MIT */
+/* Battery voltage from the ADC's two conversions (doc/hw/battery.md, "Converting"). Pure. */
+#include <stddef.h>
+#include <stdint.h>
+
+#include <board.h>
+#include <platform/power.h>
+
+#define BLOCK_HEADER   0x1Cu
+#define ENTRY_HEADER   4u
+#define TYPE_BATTERY   0u
+#define ADC_FULL_SCALE 4095
+#define ADC_REF_MV     1000
+/* The pre-amplifier's nominal gain on M_1, in percent. */
+#define PREAMP_GAIN 44
+
+/* The two conversions are mirror images around the middle code; their mean cancels the offset. */
+static int effective(uint16_t normal, uint16_t inverted) {
+	return (normal + (ADC_FULL_SCALE + 1) - inverted) / 2;
+}
+
+int power_battery_mv(uint16_t normal, uint16_t inverted, const struct power_calibration *cal) {
+	if (cal == NULL || !cal->found)
+		return power_battery_mv_nominal(normal, inverted);
+	return (int)((int32_t)effective(normal, inverted) * cal->gain / 1000) - cal->offset;
+}
+
+int power_battery_mv_nominal(uint16_t normal, uint16_t inverted) {
+	const struct fw89_board_adc *in = NULL;
+	for (size_t i = 0; i < FW89_BOARD_ADC_COUNT; i++)
+		if (fw89_board_adc[i].channel == FW89_BOARD_ADC_BATTERY)
+			in = &fw89_board_adc[i];
+	int64_t diff = (int64_t)normal - inverted;
+	int64_t uv = diff * ADC_REF_MV * 1000 / ADC_FULL_SCALE * 100 / PREAMP_GAIN;
+
+	if (in != NULL && in->type == FW89_ADC_DIVIDER && in->r2 != 0)
+		uv = uv * (in->r1 + in->r2) / in->r2;
+	return (int)(uv / 1000);
+}
+
+static uint16_t u16(const uint8_t *p) {
+	return (uint16_t)(p[0] | (p[1] << 8));
+}
+
+void power_calibration_parse(
+        const uint8_t *data, uint32_t size, uint8_t version, struct power_calibration *cal) {
+	*cal = (struct power_calibration){.version = version};
+	if (version != 1 || size < BLOCK_HEADER)
+		return;
+
+	unsigned int count = data[6];
+	uint32_t at = BLOCK_HEADER + data[9] * 4u;
+	for (unsigned int i = 0; i < count; i++) {
+		if (at + ENTRY_HEADER > size)
+			return;
+		uint8_t type = data[at];
+		uint16_t len = u16(data + at + 2);
+		if (len > size - at - ENTRY_HEADER)
+			return;
+		if (type == TYPE_BATTERY && len >= 4) {
+			cal->gain = u16(data + at + ENTRY_HEADER);
+			cal->offset = u16(data + at + ENTRY_HEADER + 2);
+			cal->found = cal->gain != 0 && cal->gain != 0xFFFF;
+			return;
+		}
+		at += ENTRY_HEADER + len;
+	}
+}

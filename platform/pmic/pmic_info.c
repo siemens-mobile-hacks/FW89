@@ -1,0 +1,91 @@
+/* SPDX-License-Identifier: MIT */
+/* PMIC identity, start-up record and switch-off (doc/hw/pmic.md). */
+#include <errno.h>
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#include <hal/os.h>
+#include <hal/pmic.h>
+#include <platform/pmic.h>
+
+static struct pmic_boot boot;
+static bool done;
+
+void pmic_id_decode(uint8_t id, unsigned int *model, unsigned int *revision, bool *dialog) {
+	*model = id & 0x07u;
+	*revision = (id >> 3) & 0x0Fu;
+	*dialog = (id & 0x80u) != 0;
+}
+
+/* Fact 2: the signatures (model and vendor bits) the stock firmware supports. */
+static bool known_id(uint8_t id) {
+	switch (id & 0x87u) {
+		case 0x84:
+		case 0x04:
+		case 0x85:
+		case 0x05:
+		case 0x86:
+		case 0x06:
+			return true;
+		default:
+			return false;
+	}
+}
+
+int pmic_init(void) {
+	if (done)
+		return boot.known ? 0 : -ENODEV;
+
+	int ret = hal_pmic_init();
+	if (ret < 0) {
+		hal_log(HAL_LOG_ERR, "pmic: no answer: %d", ret);
+		return ret;
+	}
+	boot.id = hal_pmic_id();
+	boot.known = known_id(boot.id);
+	if (hal_pmic_turnoff_reason(&boot.turnoff) < 0)
+		boot.turnoff = 0xFF;
+	if (hal_pmic_irq_status(boot.irq) < 0)
+		boot.irq[0] = boot.irq[1] = 0xFF;
+	done = true;
+
+	unsigned int model, revision;
+	bool dialog;
+	pmic_id_decode(boot.id, &model, &revision, &dialog);
+	const char *why = pmic_turnoff_name(boot.turnoff);
+	hal_log(boot.known ? HAL_LOG_INFO : HAL_LOG_ERR,
+	        "pmic: id 0x%02x (%s model %u revision %u)%s, last turn-off 0x%02x %s", boot.id,
+	        dialog ? "Dialog" : "ST", model, revision, boot.known ? "" : " not supported",
+	        boot.turnoff, why ? why : "unknown");
+	return boot.known ? 0 : -ENODEV;
+}
+
+const struct pmic_boot *pmic_boot_info(void) {
+	return &boot;
+}
+
+const char *pmic_turnoff_name(uint8_t reason) {
+	static const char *const names[] = {
+	        "undefined",
+	        "no-reason",
+	        "undervoltage-vbatt",
+	        "undervoltage-reg3",
+	        "undervoltage-reg2a",
+	        "undervoltage-reg1",
+	        "by-register",
+	        "watchdog-min",
+	        "watchdog-max",
+	        "overvoltage-vbatt",
+	};
+
+	return reason < sizeof(names) / sizeof(names[0]) ? names[reason] : NULL;
+}
+
+enum pmic_charger pmic_charger(void) {
+	return PMIC_CHARGER_UNKNOWN;
+}
+
+int pmic_power_off(void) {
+	return hal_pmic_power_off();
+}

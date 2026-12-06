@@ -87,6 +87,14 @@ hal/         tpu, rf (HD155153NP over RFSSC), sim (ISO 7816), dsp (pipe 0, burst
 G2 comes before calls because the built-in cell already supports GPRS without Docker and GPRS is
 in the request; G3 and G4 need the Osmocom network. The order of G2–G4 is decision 3.
 
+### Spike results
+
+- **S8.3 (go, D33):** the Osmocom upper stack builds and boots on FW89's NuttX behind
+  `--telephony`, and registers and attaches to GPRS on the host. G1 starts with its own task and a
+  panic hook (`exit()`/`abort()` in layer23), then the layer-1 bridge. G2 needs a combined
+  GSM+GPRS app (upstream has two separate programs), NuttX networking with a TUN-like device, DNS
+  and a GGSN in the host network. Upper-layer effort: G1 8–10 tasks, G2 15–25, G3 4–6, G4 4–6.
+
 ## 5. Risks
 
 | Risk | Mitigation |

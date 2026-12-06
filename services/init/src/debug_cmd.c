@@ -26,6 +26,10 @@ static const struct {
         {"dsp-info", dsp_info_cmd, false},
         {"dsp-power", dsp_power, false},
         {"audio", audio_cmd, false},
+        {"power-info", power_info_cmd, false},
+        {"poweroff", poweroff_cmd, false},
+        {"time", time_cmd, false},
+        {"wdt-hang", wdt_hang_cmd, false},
 };
 
 static int split(char *line, char *argv[]) {

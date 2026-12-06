@@ -1,0 +1,121 @@
+/* SPDX-License-Identifier: MIT */
+/*
+ * services/telephony (S8.3, D30): runs OsmocomBB's layer23 app, mobile or modem (the build's
+ * FW89_TELEPHONY), in its own thread on the configuration /data/telephony/<app>.cfg. Only
+ * telephony builds have it; such an image is AGPL-3.0 as a whole.
+ *
+ * There is no layer 1 yet: l1_stub.c answers on the in-process L1CTL transport, so the stack's
+ * start in the emulator can be checked and measured.
+ *
+ * Serial lines:
+ *   telephony: start <app> <0|-errno>
+ *   telephony: heap <seconds> used=<bytes> free=<bytes> largest=<bytes>
+ *   telephony: stack used=<bytes> of <bytes> (<bytes> reserved by the OS)
+ *   telephony: l1ctl tx=<n> tx_dropped=<n> rx=<n> rx_dropped=<n> stub_dropped=<n>
+ */
+#include <errno.h>
+#include <malloc.h>
+#include <pthread.h>
+#include <stdio.h>
+#include <string.h>
+#include <unistd.h>
+
+#include <osmo_l1ctl_inproc.h>
+#include <telephony/telephony.h>
+
+#include "l1_stub.h"
+
+#if defined(FW89_TELEPHONY_MOBILE)
+#define APP "mobile"
+int osmo_mobile_main(int argc, char **argv);
+#define APP_MAIN osmo_mobile_main
+#else
+#define APP "modem"
+int osmo_modem_main(int argc, char **argv);
+#define APP_MAIN osmo_modem_main
+#endif
+
+#define CONFIG "/data/telephony/" APP ".cfg"
+#define STACK_SIZE 16384
+#define STACK_FILL 0xA5
+
+static uint8_t stack[STACK_SIZE] __attribute__((aligned(8)));
+
+static void *stack_thread(void *arg) {
+	static char *argv[] = {APP, "-c", CONFIG, NULL};
+
+	(void)arg;
+	APP_MAIN(3, argv);
+	return NULL;
+}
+
+/* The OS keeps per-thread data at the low end of the stack, so the fill starts above it. */
+static size_t stack_used(size_t *reserved) {
+	size_t i = 0, free = 0;
+
+	while (i < STACK_SIZE && stack[i] != STACK_FILL)
+		i++;
+	*reserved = i;
+	while (i + free < STACK_SIZE && stack[i + free] == STACK_FILL)
+		free++;
+	return STACK_SIZE - *reserved - free;
+}
+
+static void heap_report(unsigned seconds, size_t base) {
+	struct mallinfo mi = mallinfo();
+
+	printf("telephony: heap %u used=%lu free=%lu largest=%lu\n", seconds,
+	       (unsigned long)((size_t)mi.uordblks - base), (unsigned long)mi.fordblks,
+	       (unsigned long)mi.mxordblk);
+}
+
+static void *report_thread(void *arg) {
+	static const unsigned at[] = {1, 5, 30};
+	size_t base = (size_t)arg;
+	unsigned now = 0;
+
+	for (size_t i = 0; i < sizeof(at) / sizeof(at[0]); i++) {
+		sleep(at[i] - now);
+		now = at[i];
+		heap_report(now, base);
+	}
+	size_t reserved, used = stack_used(&reserved);
+	printf("telephony: stack used=%lu of %u (%lu reserved by the OS)\n", (unsigned long)used,
+	       STACK_SIZE, (unsigned long)reserved);
+	struct osmo_l1ctl_inproc_stats st;
+	osmo_l1ctl_inproc_stats(&st);
+	printf("telephony: l1ctl tx=%lu tx_dropped=%lu rx=%lu rx_dropped=%lu stub_dropped=%lu\n",
+	       (unsigned long)st.tx, (unsigned long)st.tx_dropped, (unsigned long)st.rx,
+	       (unsigned long)st.rx_dropped, (unsigned long)l1_stub_dropped());
+	fflush(stdout);
+	return NULL;
+}
+
+int telephony_start(void) {
+	pthread_attr_t attr;
+	pthread_t stack_tid, report_tid;
+	size_t base = (size_t)mallinfo().uordblks;
+	int ret;
+
+	if (access(CONFIG, R_OK) != 0) {
+		ret = -errno;
+		goto out;
+	}
+	ret = l1_stub_start();
+	if (ret != 0)
+		goto out;
+	memset(stack, STACK_FILL, sizeof(stack));
+	pthread_attr_init(&attr);
+	pthread_attr_setstack(&attr, stack, sizeof(stack));
+	ret = -pthread_create(&stack_tid, &attr, stack_thread, NULL);
+	pthread_attr_destroy(&attr);
+	if (ret == 0) {
+		pthread_detach(stack_tid);
+		if (pthread_create(&report_tid, NULL, report_thread, (void *)base) == 0)
+			pthread_detach(report_tid);
+	}
+out:
+	printf("telephony: start %s %d\n", APP, ret);
+	fflush(stdout);
+	return ret;
+}

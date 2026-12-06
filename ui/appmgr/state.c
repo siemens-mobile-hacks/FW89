@@ -6,7 +6,8 @@
  *   trace=0|1        print "ui: key ..." and "ui: shown ..." lines (test/emu/uidemo.py reads them)
  *   noanim=0|1       no marquee, no blinking cursor, no boot screen
  *   hold=0|1         toasts, the HUD, the lock hint, multi-tap letters and the boot screen stay
- *                    until a key; the battery-empty countdown stands still
+ *                    until a key; the battery-empty countdown stands still; the shutdown
+ *                    screen doesn't switch the phone off
  *   clock=HH:MM      fixed clock ("off" for the real one)
  *   date=YYYY-MM-DD  fixed date
  *   lang=en|ru       interface language

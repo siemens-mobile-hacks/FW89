@@ -1,0 +1,48 @@
+/* SPDX-License-Identifier: MIT */
+/*
+ * The PMIC's identity and its record of the last switch-off (doc/hw/pmic.md). pmic_init() runs
+ * once at board start; the turn-off reason is read there, before anything else can change it.
+ */
+#pragma once
+
+#include <stdbool.h>
+#include <stdint.h>
+
+/* TURNOFF_REASON codes (doc/hw/pmic.md fact 6). */
+enum pmic_turnoff {
+	PMIC_TURNOFF_UNDEFINED = 0,
+	PMIC_TURNOFF_NO_REASON = 1,
+	PMIC_TURNOFF_UNDERVOLTAGE_VBATT = 2,
+	PMIC_TURNOFF_UNDERVOLTAGE_REG3 = 3,
+	PMIC_TURNOFF_UNDERVOLTAGE_REG2A = 4,
+	PMIC_TURNOFF_UNDERVOLTAGE_REG1 = 5,
+	PMIC_TURNOFF_BY_REGISTER = 6,
+	PMIC_TURNOFF_WATCHDOG_MIN = 7,
+	PMIC_TURNOFF_WATCHDOG_MAX = 8,
+	PMIC_TURNOFF_OVERVOLTAGE_VBATT = 9,
+};
+
+/* What powered the phone up. Only what the PMIC reports is known (doc/hw/pmic.md). */
+enum pmic_charger {
+	PMIC_CHARGER_UNKNOWN, /* FW89 can't tell yet: see doc/hw/pmic.md, "Charger" */
+	PMIC_CHARGER_ABSENT,
+	PMIC_CHARGER_PRESENT,
+};
+
+struct pmic_boot {
+	uint8_t id;      /* IDENTIFICATION */
+	uint8_t turnoff; /* TURNOFF_REASON at start, raw */
+	uint8_t irq[2];  /* IRQ_STATUS_1/2 at start */
+	bool known;      /* the identification is one the stock firmware supports */
+};
+
+/* PMIC access, identification check and the start-up record. Returns 0 or a negative errno. */
+int pmic_init(void);
+const struct pmic_boot *pmic_boot_info(void);
+/* "watchdog-max" etc.; NULL for a code the stock firmware doesn't name. */
+const char *pmic_turnoff_name(uint8_t reason);
+/* Model, revision and vendor of an identification byte. */
+void pmic_id_decode(uint8_t id, unsigned int *model, unsigned int *revision, bool *dialog);
+enum pmic_charger pmic_charger(void);
+/* The PMIC's switch-off request (POWER.POWEROFF). Returns 0 or a negative errno. */
+int pmic_power_off(void);

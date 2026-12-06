@@ -8,6 +8,7 @@
                       [--sdcard DIR|IMG] [--data-dir DIR] [-- QEMU args]
   tools/fw89.py mklfs --board B [--debug] --out IMG [--dir DIR]
   tools/fw89.py clean [--board B] [--debug]
+  (build, flash, run and clean take --telephony mobile|modem)
 
 build (config fw89, the default), following doc/spikes/S0.1-nuttx.md:
   1. boardgen into OUT/gen;
@@ -26,6 +27,9 @@ flash and run with --data-dir put a littlefs image of DIR in the data region (to
 into build/tools/); without it the region is erased and the firmware formats it at boot.
 OUT is build/<board> (release) or build/<board>-debug (--debug, NuttX config fw89-debug).
 --config nsh builds NuttX's own image with NSH for bring-up: OUT/nuttx-nsh.elf and .img.
+--telephony mobile|modem builds the Osmocom upper stack and that layer23 app in (S8.3, D30; the
+image is then AGPL-3.0): OUT gets the suffix -tel-<app>, NuttX gets configs/telephony.defconfig,
+and the sources come from tools/telephony/fetch_osmocom.py. Without it nothing changes.
 """
 
 import argparse
@@ -50,7 +54,11 @@ MKLFS_SRC = [ROOT / 'tools/mklfs/mklfs.c', ROOT / 'third_party/littlefs/lfs.c',
 MKLFS = ROOT / 'build/tools/mklfs'
 NUTTX_CONFIGS = ROOT / 'os/nuttx/boards/pmb887x/configs'
 NUTTX_PATCHES = ROOT / 'os/nuttx/patches'
+TELEPHONY_APPS = ('mobile', 'modem')
+TELEPHONY_FRAGMENT = NUTTX_CONFIGS / 'telephony.defconfig'
+OSMOCOM_SRC = ROOT / 'build/osmocom-src'
 VERBOSE = False
+TELEPHONY = None
 
 
 class BuildError(Exception):
@@ -86,7 +94,8 @@ def git(repo, *args):
 
 
 def out_dir(board, debug):
-    return ROOT / 'build' / (f'{board}-debug' if debug else board)
+    name = f'{board}-debug' if debug else board
+    return ROOT / 'build' / (f'{name}-tel-{TELEPHONY}' if TELEPHONY else name)
 
 
 def image_path(board, debug, config):
@@ -175,7 +184,7 @@ def apply_patches(nuttx):
 
 def tree_stamp(cfg, fragment):
     h = hashlib.sha256()
-    for f in config_inputs(cfg) + [fragment]:
+    for f in config_inputs(cfg) + [fragment] + ([TELEPHONY_FRAGMENT] if TELEPHONY else []):
         h.update(f.relative_to(ROOT).as_posix().encode() + b'\0' + f.read_bytes() + b'\0')
     return {name: git(ROOT / 'third_party' / name, 'rev-parse', 'HEAD')
             for name in ('nuttx', 'nuttx-apps', 'littlefs')} | {'config': h.hexdigest()}
@@ -218,8 +227,11 @@ def prepare_tree(tree, cfg, gen, fresh, logfile):
     sync_tree(gen, fw89 / 'gen', tree / 'sync/gen')
     sync_tree(ROOT / 'third_party/bsp/lib/gen', fw89 / 'bsp/lib/gen', tree / 'sync/bsp')
     frag = fw89 / 'os/nuttx/boards/pmb887x/configs/common/boardgen.defconfig'
-    if not frag.exists() or not filecmp.cmp(gen / 'defconfig.fragment', frag, shallow=False):
-        shutil.copyfile(gen / 'defconfig.fragment', frag)
+    content = (gen / 'defconfig.fragment').read_bytes()
+    if TELEPHONY:
+        content += TELEPHONY_FRAGMENT.read_bytes()
+    if not frag.exists() or frag.read_bytes() != content:
+        frag.write_bytes(content)
 
     if configure:
         run(['./tools/configure.sh', '-l', '-a', '../apps',
@@ -292,6 +304,8 @@ def preprocess_ldscript(export, dest):
 
 
 def build_fw89(board, debug, fresh, jobs):
+    if TELEPHONY and not (OSMOCOM_SRC / 'libosmocore/src/core/msgb.c').exists():
+        raise BuildError('no Osmocom sources: run tools/telephony/fetch_osmocom.py first')
     out = out_dir(board, debug)
     out.mkdir(parents=True, exist_ok=True)
     cfg = nuttx_config('fw89', debug)
@@ -325,7 +339,8 @@ def build_fw89(board, debug, fresh, jobs):
          f'-DCMAKE_BUILD_TYPE={"Debug" if debug else "Release"}',
          f'-DFW89_BOARD={board}', f'-DFW89_OUT={out}', f'-DNUTTX_EXPORT={export}',
          f'-DNUTTX_HEAD_OBJ={head}', f'-DFW89_LDSCRIPT={ldscript}',
-         f'-DFW89_PYTHON={sys.executable}'])
+         f'-DFW89_PYTHON={sys.executable}', f'-DFW89_TELEPHONY={TELEPHONY or "OFF"}',
+         f'-DFW89_OSMOCOM_SRC={OSMOCOM_SRC}'])
     run(['cmake', '--build', cmake_dir, '--parallel', str(jobs)])
 
     return finish_image(board, out, gen, out / f'fw89-{board}.elf', out / f'fw89-{board}.img',
@@ -493,7 +508,7 @@ def cmd_clean(a):
 
 
 def main():
-    global VERBOSE
+    global VERBOSE, TELEPHONY
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0],
                                 formatter_class=argparse.RawDescriptionHelpFormatter,
                                 epilog='\n'.join(__doc__.splitlines()[2:]))
@@ -509,6 +524,8 @@ def main():
         if config:
             sp.add_argument('--config', choices=CONFIGS, default='fw89',
                             help='fw89 (default) or nsh (NuttX with NSH, for bring-up)')
+        sp.add_argument('--telephony', choices=TELEPHONY_APPS,
+                        help='build the Osmocom upper stack and this layer23 app in (AGPL-3.0)')
         sp.add_argument('-j', '--jobs', type=int, default=os.cpu_count() or 4)
         sp.add_argument('-v', '--verbose', action='store_true', help='show every command\'s output')
 
@@ -549,10 +566,15 @@ def main():
                     help='only the debug directory')
     sp.add_argument('--release', dest='debug', action='store_false',
                     help='only the release directory')
+    sp.add_argument('--telephony', choices=TELEPHONY_APPS,
+                    help='the directories of a telephony build')
     sp.set_defaults(func=cmd_clean)
 
     a = p.parse_args()
     VERBOSE = getattr(a, 'verbose', False)
+    TELEPHONY = getattr(a, 'telephony', None)
+    if TELEPHONY and getattr(a, 'config', 'fw89') != 'fw89':
+        sys.exit('fw89: error: --telephony applies to the fw89 configuration only')
     if a.cmd != 'run' and not a.board:
         a.board = list(BOARDS)
     try:
