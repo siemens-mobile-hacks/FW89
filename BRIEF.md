@@ -24,8 +24,9 @@ with the evidence.
   ```sh
   git -C /workspace/FW89 worktree add -b fw89-<name> /workspace/FW89-wt/<name> main
   ```
-  Once T0.1 has landed, also run `scripts/worktree-setup.sh` in the new worktree. It fetches the
-  submodules, sharing objects with the main tree, and links the gitignored inputs.
+  Then run `scripts/worktree-setup.sh` in the new worktree. It fetches the submodules, sharing
+  objects with the main tree, and creates `tmp/`. Run `scripts/setup-toolchain.sh` if the
+  compiler or `.venv` is missing; each worktree has its own `.venv`.
 - **The main tree `/workspace/FW89` is read-only for you.** So are the other worktrees and every
   project outside FW89 (pmb887x-emu, es89, node-sie-*, …).
 - **Temporary files** go in your worktree's `tmp/` (gitignored). Never write into `/tmp` or other
@@ -125,3 +126,14 @@ exactly these names.
 ## Notes from earlier tasks
 
 (The coordinator adds lessons here as tasks finish.)
+
+- **T0.1:**
+  - Never use `--recurse-submodules`: the bsp has its own nested submodule that FW89 doesn't
+    need.
+  - TypeScript packages pin pnpm 10 with a `packageManager` field (Ubuntu's corepack can't run
+    pnpm 12).
+  - LVGL bundles FreeType (FTL or GPL-2.0+) and an MPL-2.0 component; both stay disabled in
+    `lv_conf.h` (T4.2).
+  - `CMakeLists.txt` files need an SPDX line like every other source file.
+  - The lint's hash rule covers every file. When a tool extracts a new vendor blob (for example
+    the S75 stream in S0.2), add its SHA-256 to `scripts/blob-hashes.txt`.
