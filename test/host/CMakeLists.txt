@@ -12,4 +12,5 @@ set(FW89_PYTHON "${FW89_ROOT}/.venv/bin/python" CACHE FILEPATH "Python with tool
 add_subdirectory(tools)
 add_subdirectory(fw89img)
 add_subdirectory(boardgen)
+add_subdirectory(lib)
 add_subdirectory(media)
