@@ -21,7 +21,8 @@
  *   fs: verify <k> <version> [tmp] | fs: verify <k> missing | fs: verify <k> BAD
  *     (tmp: the version is in fNN.tmp because its rename was cut; stress completes it)
  *   fs: verify done ok <n> bad <n> missing <n> max <version>
- *   rww: ops <n> hold <us> tick <us> busy <us> of <us> ticks <n> expected <n> OK | FAIL
+ *   rww: ops <n> at <lo>-<hi> hold <us> tick <us> busy <us> of <us> ticks <n> expected <n>
+ *        OK | FAIL     (lo-hi: the flash addresses the operations touched)
  *   fs: FAIL <what> <errno>
  *
  * A stress file k holds version i (i % F == k): a 16-byte header (magic, k, i, size) and then
@@ -329,6 +330,7 @@ int rww_cmd(int argc, char *argv[]) {
 	uint32_t seed = 1;
 
 	flashmap_set_min_busy(hold);
+	flashmap_reset_stats();
 	flashmap_get_stats(&s0);
 	clock_t t0 = times(&tms);
 	do {
@@ -348,8 +350,10 @@ int rww_cmd(int argc, char *argv[]) {
 	long ticks = (long)(t1 - t0);
 	long expected = (long)(elapsed * (uint64_t)hz / 1000000u);
 	int ok = ops > 0 && (uint64_t)hold * hz > 1000000u && labs(ticks - expected) <= 1;
-	printf("rww: ops %lu hold %lu tick %ld busy %llu of %llu ticks %ld expected %ld %s\n", ops,
-	        (unsigned long)hold, 1000000L / hz, (unsigned long long)(s1.busy_us - s0.busy_us),
-	        (unsigned long long)elapsed, ticks, expected, ok ? "OK" : "FAIL");
+	printf("rww: ops %lu at 0x%08lx-0x%08lx hold %lu tick %ld busy %llu of %llu ticks %ld "
+	       "expected %ld %s\n",
+	        ops, (unsigned long)s1.lo, (unsigned long)s1.hi, (unsigned long)hold, 1000000L / hz,
+	        (unsigned long long)(s1.busy_us - s0.busy_us), (unsigned long long)elapsed, ticks,
+	        expected, ok ? "OK" : "FAIL");
 	return ok ? 0 : -1;
 }

@@ -21,11 +21,20 @@ static unsigned g_nchips;
 static struct flashmap_data g_data;
 static uint32_t g_ops;
 static uint64_t g_busy_us;
+static uint32_t g_lo, g_hi;
 
 void flashmap_get_stats(struct flashmap_stats *stats) {
 	stats->ops = g_ops;
 	stats->busy_us = g_busy_us;
+	stats->lo = g_lo;
+	stats->hi = g_hi;
 	stats->now_us = hal_time_us();
+}
+
+void flashmap_reset_stats(void) {
+	g_ops = 0;
+	g_busy_us = 0;
+	g_lo = g_hi = 0;
 }
 
 void flashmap_set_min_busy(uint32_t us) {
@@ -141,6 +150,10 @@ static int each_block(uint32_t addr, uint32_t len, const uint8_t *src, bool eras
 			err = erase ? hal_cfi_erase(c, start) : hal_cfi_program(c, addr, src, n);
 		g_busy_us += hal_time_us() - t0;
 		g_ops++;
+		if (!g_lo || addr < g_lo)
+			g_lo = addr;
+		if (addr + n - 1 > g_hi)
+			g_hi = addr + n - 1;
 		int lerr = hal_cfi_lock(c, start);
 		if (err)
 			return err;
