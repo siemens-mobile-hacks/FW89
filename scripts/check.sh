@@ -159,6 +159,11 @@ tier_emu() {
 		grep -E '^(dsp: booted|tone tone|volume|speaker|headset|corrupted: dsp|FAIL|PASS)' \
 			"build/check-emu-$board-dsp.log"
 		# --- end of T3.6 DSP
+		# --- S8.2 GSM sync: power scan, FCCH and SCH of the emulator's cell (BSIC, frame number)
+		python3 test/emu/gsm-sync/run.py --board "$board" --name "$tree-gsm-sync" \
+			>"build/check-emu-$board-gsm-sync.log" 2>&1 || status=1
+		grep -E '^(PASS|FAIL|[a-z0-9]+: BSIC)' "build/check-emu-$board-gsm-sync.log"
+		# --- end of S8.2 GSM sync
 	done
 	[ "$ran" -eq 1 ] || return "$SKIP"
 	return "$status"
