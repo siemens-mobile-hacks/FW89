@@ -62,7 +62,7 @@ Trace names are defined under [How the traces were made](#how-the-traces-were-ma
 | 5 | After DSP reset, shared RAM word 0 (ARM 0xF6001000) reads the mask ID, 0x0801 on both phones. The firmware sends the stream that matches it: the S75 sends the 0801 stream (its last program record ends at P:1A5D). | el71, s75 | trace T-EL71 (read of word 0 before the first record); trace T-S75-MP3 (boot records) | verified |
 | 6 | Shared RAM word *n* is at ARM address 0xF6001000 + 2·*n*, 16-bit accesses. The DSP sees it at D:D000 + *n*. It is 0xC00 words (D:D000–DBFF). | el71, s75 | bsp `lib/data/pmb8876.cfg` (SHARED D000–DBFF); traces | verified |
 | 7 | **Boot record:** write `type, address, length, words…` from shared word 2 (type 0 = PLOAD, 1 = DLOAD, 2 = BRANCH with only `2, address`). Then COM_SET (0xF600001C) = 0x1, SCU_DSP_INT (0xF4400030) = 1, SCU_DSP_INT = 0, and poll COM_STATUS (0xF6000024) until bit 0 clears before the next record. | el71, s75 | trace T-EL71 (boot records at PC A0985226), T-S75-MP3 (PC A09A2636); mask ROM listing `third_party/bsp/rom/dsp/0801.txt` P:2040–2086 (dispatch on word 2, types 0–5); bsp `unit/dsp/dsp-hw.c:46-48` | verified |
-| 8 | The stock firmware re-chunks the stream's PLOAD payload into records of at most 256 words from P:0000 (EL71: last record P:1A00, 89 words; S75: P:1A00, 94 words), then sends P:1FC0 (64 words), then the DLOAD records D:61E6 (174), D:6787 (152), D:7DE8 (8), D:7EDE (19), D:7F46 (23), D:7F5E (64), D:FA43 (4), D:FFE2 (8), then BRANCH P:0020. The whole boot takes about 0.9 ms of emulated time. | el71, s75 | trace T-EL71 1.256185–1.257105 s; T-S75-MP3 1.0949–1.0958 s | verified |
+| 8 | The stock firmware sends the stream's PLOAD payload as records of at most 256 words from P:0000 (stored that way, fact 18) (EL71: last record P:1A00, 89 words; S75: P:1A00, 94 words), then sends P:1FC0 (64 words), then the DLOAD records D:61E6 (174), D:6787 (152), D:7DE8 (8), D:7EDE (19), D:7F46 (23), D:7F5E (64), D:FA43 (4), D:FFE2 (8), then BRANCH P:0020. The whole boot takes about 0.9 ms of emulated time. | el71, s75 | trace T-EL71 1.256185–1.257105 s; T-S75-MP3 1.0949–1.0958 s | verified |
 | 9 | The mask ROM accepts records of up to 507 words (the boot area is shared words 2–0x1FF). FW89 can send records of any size up to that. 256 words is the stock firmware's choice. | el71, s75 | [../research/dsp.md](../research/dsp.md) Boot table; mask ROM listing P:2068–2085 (count taken from the record) | from stock code |
 | 10 | **Runtime commands** after BRANCH: pipe *p* (0, 1, 2) starts at shared word 0x005, 0x021 or 0x03D; word 0 = command ID, parameters follow (at most 27). The ARM sets COM_SET bit *p*, pulses SCU_DSP_INT bit *p*, polls COM_STATUS bit *p* until clear, then reads pipe word 0: −ID (two's complement) = accepted, 0 = rejected. | el71, s75 | trace T-S75-MP3 73.0838 s (DCONF_2S: COM_SET 2, SCU_DSP_INT 2/0, status polled, word 0x021 reads 0xFFDB = −37); bsp `unit/dsp/runtime.c:32-74` | verified |
 | 11 | Right after BRANCH the stock firmware sends, on pipe 0: 12 × ID 5, then IDs 2, 67, 14; about 4 ms later IDs 3, 4, 2, 14. Only some parameter values differ per phone (ID 2: EL71 `FFFB FFE7 …0008`, S75 `FFF1 0014 …000A`; ID 67 word 9 likewise). These are modem/voiceband setup and IDLE (names in the community doc `pmb887x-dev_rom_dsp_0801.md`). | el71, s75 | trace T-EL71 1.257253–1.262259 s; T-S75-MP3 1.095944–1.099032 s | verified |
@@ -73,18 +73,30 @@ Trace names are defined under [How the traces were made](#how-the-traces-were-ma
 | 16 | A command handler runs to completion before the next interrupt is taken, so its run time adds directly to the stock code's interrupt latency (PCM and modem work also run in interrupts). Long jobs need to be split into short commands or run from the stream's lower-priority task interrupt (INT2, P:23C3, which re-enables interrupts around each task). | el71, s75 | mask ROM listing `0801.txt` P:24B0; stream disassembly P:23C3–2451 (INT2, `eint` around the task call) | from stock code |
 | 17 | Commands 53–66 can be routed at run time: a WRITE_PROG of the two-word branch to P:1FC0 + 2·(ID − 35) takes effect with the next command. FW89 commands 53 and 54, and overlays swapped at P:1B00 with WRITE_PROG, answered on pipes 0–2; DSET_VOL (40) was still acknowledged afterwards, and 211 FW89 commands sent between PCM buffer refills during 3.17 s of stock playback were all answered without disturbing the tone. | el71 | S0.3 harness checks 6–30; [S0.3](../spikes/S0.3-dsp-toolchain.md) | verified (emulated) |
 
+| 18 | The streams are **stored** as records of at most 256 words (EL71: 26 × 256 + 89 program words from P:0000, then P:1FC0 and the DLOAD records of fact 8; S75 the same with 94). The stock firmware sends the stored records as they are; fact 8's chunking is the stream's own. FW89 sends them unchanged too. | el71, s75 | walk of the records at 0xA0C83C18 and 0xA0CBF584 (36 records each, closing BRANCH P:0020); FW89 runs F-EL71, F-S75 (`dsp-info: records=36`) | verified |
+| 19 | **FW89 boot** with the sequence below: mask ID 0x0801 read after DSP_CLC, CGU_OSC and CGU_CON2 as in facts 3–4 without any SCU reset, 36 records and BRANCH in about 1.1 ms of emulated time, and the first runtime command after the BRANCH (READ_DSP, pipe 0) is acknowledged at once. The stock firmware's start has no SCU_RST_REQ write either; a reset (SCU_RST_REQ bit 0, as the bsp's tests do) also returns the DSP to the boot loop with word 0 = 0x0801. | el71, s75 | trace T-EL71-HS 1.2561 s (CLC, OSC, CON2, SCU_DSP_INT, no RST_REQ); FW89 runs F-EL71, F-S75 (`dsp: booted … in 1110 us`); HAL suite `dsp` (start, reset, mask) | verified (emulated) |
+| 20 | **PW_DOWN (31) is refused** after a boot without the stock modem set-up of fact 11: the handler at P:2B5A rejects (clears b1) while D:7CA6 is negative, and D:7CA6 reads 0xFFFF. The stock firmware was never seen sending 31; it gates the DSP clock instead (fact 13). FW89 tries PW_DOWN and falls back to gating; after `hal_dsp_clock(true)` the stream answers READ_DSP again and plays. | el71 | mask ROM listing `0801.txt` P:2B5A–2B63; FW89 run (`dsp: PW_DOWN refused (-5, D:7CA6 = 0xffff), clock gated instead`, tone afterwards); no 31 in traces T-EL71-HS, T-S75-WAV2 | verified (emulated); from stock code (condition) |
+| 21 | **DSP-to-ARM interrupts:** at start-up the stock EL71 enables SCU_DSP_SRC0, SRC1 and SRC3 by setting SRE (0x1000, read-modify-write) and gives VIC lines 57, 58 and 60 priority 0x0A; the S75 enables SRC0 and SRC1 and VIC 57, 58, 60. During PCM playback only SRC1 (VIC 58) fires. | el71, s75 | trace T-EL71-HS 0.964 s (PCs A098576E, A0985788, A0985754); T-S75-WAV2 (PCs A09A2BAA, A09A2BC4) | verified (emulated) |
+| 22 | The boot-pipe round trips work without the stream: DLOAD then DREAD of 8 words at D:1000 and PLOAD then PREAD of 4 words at P:1B00 return the words, before and after a reset. | el71, s75 | HAL suite `dsp` (`tools/emu/haltest.py --suite dsp`) | verified (emulated) |
+
 ## Sequence
+
+FW89's implementation is `hal/src/dsp/dsp.c` and `platform/dsp/manager.c`.
 
 1. CGU: PHASE1 powered and selected for the DSP (fact 3).
 2. DSP_CLC = 0x100 (fact 4).
 3. Read shared word 0, pick the stream for that mask (fact 5). FW89 v1 only needs 0801.
-4. For each stream record, then FW89's own DLOAD records: write it at shared word 2, set
-   flag 0, pulse DSP interrupt 0, wait for flag 0 to clear (fact 7).
-5. BRANCH 0x0020. The stream's start code zeroes the free P-RAM
-   ([dsp-memory-map.md](dsp-memory-map.md) fact 18).
-6. FW89's code with WRITE_PROG (34) into the free P-RAM, then its routes over trampolines 53–66
+4. Check the stream: FW89 reads it from its stock region, walks the records and compares its
+   SHA-256 with the board overlay's `[dsp] stream_sha256` list. A stream that doesn't match is
+   refused with one log line (`dsp: refused: …`) and the DSP stays off.
+5. For each stream record (fact 18), then FW89's own DLOAD records: write it at shared word 2,
+   set flag 0, pulse DSP interrupt 0, wait for flag 0 to clear (fact 7).
+6. BRANCH 0x0020. The stream's start code zeroes the free P-RAM
+   ([dsp-memory-map.md](dsp-memory-map.md) fact 18). Ready when READ_DSP on pipe 0 is
+   acknowledged (fact 19).
+7. FW89's code with WRITE_PROG (34) into the free P-RAM, then its routes over trampolines 53–66
    (fact 17), so no route points at missing code.
-7. Runtime commands through pipes 0–2 (fact 10). Audio sequences are in the audio files.
+8. Runtime commands through pipes 0–2 (fact 10). Audio sequences are in the audio files.
 
 ## How the traces were made
 
@@ -102,6 +114,13 @@ memos. Each file was played from the stock Media player.
 | T-S75-MP3 | s75 | `DSP,CGU,SCU,PMIC,KEYPAD` | boot, then 22.05 kHz mono MP3 (halts, see [../emu-gaps/2026-12-06-s75-mp3-playback-halts.md](../emu-gaps/2026-12-06-s75-mp3-playback-halts.md)) |
 | T-S75-AMR | s75 | `DSP,CGU,SCU,PMIC,I2C` | AMR voice memo, then 8 kHz MP3 (halts) |
 | T-S75-WAV | s75 | `DSP,CGU,SCU,PMIC` | 22.05 kHz mono WAV, 44.1 kHz stereo WAV, stop |
+| T-EL71-HS | el71 | `DSP,CGU,PMIC,SCU,VIC` | T3.6: 44.1 kHz mono WAV (440 Hz, amplitude 0.5) from the Media player, volume keys, then a headset hot plug (`mon qom-set /machine/peripheral/IO_CONNECTOR accessory headset-stereo`) during playback and volume keys again |
+| T-EL71-GPIO, T-S75-GPIO | el71, s75 | `GPIO` | T3.6: the same WAV, for the I2S pin set-up |
+| T-S75-WAV2 | s75 | `DSP,CGU,PMIC,SCU` | T3.6: the 44.1 kHz mono WAV, start and stop |
+| F-EL71, F-S75 | el71, s75 | `PMIC` | T3.6: FW89 debug image, `test/emu/dsp_test.py` |
+
+The T3.6 runs used the emulator of the T0.2 driver (`tools/emu/emu.py`, `--wav`), with the
+stock firmware on copies of the fullflashes.
 
 ## Open questions
 
@@ -109,3 +128,5 @@ memos. Each file was played from the stock Media player.
   EL71 (fact 12). The optional S75 bsp-style playback test from the task was not run; see the S0.2
   report.
 - The meaning of CGU_CON2 bit 24 on the S75 (fact 14).
+- What makes D:7CA6 non-negative, so that PW_DOWN is accepted (fact 20): presumably the stock
+  modem set-up of fact 11, which FW89 doesn't send.

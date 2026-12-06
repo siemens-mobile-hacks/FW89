@@ -2,7 +2,7 @@
 /*
  * A personality: the board's command values around the shared PCM sequence (the board overlay
  * names it, `[dsp] personality`). The sequence itself is in pcm.c; the values are the stock
- * firmware's (doc/hw/dsp-audio-el71.md facts 1-13 and 40-41, dsp-audio-s75.md facts 2-10).
+ * firmware's (doc/hw/dsp-audio-el71.md facts 1-13 and 40-41, dsp-audio-s75.md facts 2-13).
  */
 #pragma once
 
