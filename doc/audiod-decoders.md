@@ -2,8 +2,8 @@
 
 `services/audiod/decoder/` is audiod's decoder registry and the ARM fallback decoders for every
 v1 format (D10). It is plain C17 over POSIX, `lib/tags` and the vendored codecs in
-`third_party/codecs/`, so the same code runs in the host tests, under qemu-arm, and later in the
-firmware (T2.x). The API is `include/audiod/decoder.h`.
+`third_party/codecs/`, so the same code runs in the host tests, under qemu-arm and in the
+firmware build. The API is `include/audiod/decoder.h`.
 
 ## The registry
 
@@ -190,6 +190,24 @@ Reading the tables:
   heaviest (about half the CPU); the DSP decoders (T5.2/S0.x) exist to take that off the ARM.
 - The PV decoders are C++ sources but pull in no C++ runtime (no `operator new`, no exceptions,
   no RTTI): the link map has no libstdc++ or libsupc++ members.
+
+## In the firmware build
+
+The firmware build (doc/development.md, "Compiler flags and layers") compiles the codecs as ARM
+at `-O2 -fwrapv` and the registry and backends as FW89 code (`-Werror`, layer `services`).
+Nothing calls the decoders yet, so release images leave them out (`--gc-sections`); debug images
+keep them through `-Wl,--undefined=dec_register_arm`. Sizes on 2026-12-06 (EL71; S75 is within
+100 bytes):
+
+| Image | without decoders | with decoders | difference |
+|---|---:|---:|---:|
+| release (`-Os` userland) | 87,112 | 557,328 (forced in for the measurement) | +470,216 |
+| debug (`-Og` userland) | 98,284 (reference removed for the measurement) | 573,812 | +475,528 |
+
+Static RAM grows by 144 bytes (registry table and dr_flac). Per library in the release image
+(from the map): pvaac 144,646, Tremor 87,844, AMR-NB 60,276, AMR-WB 59,863, dr_flac 53,547,
+pvmp3 39,410, registry and backends about 20 KB. The decoders allocate their state from the
+heap at open (table in "On the phone's CPU").
 
 ## Vendored code
 

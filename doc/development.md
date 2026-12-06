@@ -506,8 +506,15 @@ the default would link newlib's libm, whose header the userland can't see.
 - **Third-party code:** `third_party/<name>/` with its own target (see `services/mediad` for
   lodepng and tjpgd); for ARM code, add the target to `FW89_ARM_CODE`.
 - **T5.1's decoders:** when `third_party/codecs/CMakeLists.txt` exists it is added before the
-  layers and all its targets are compiled as ARM; `services/audiod/` is picked up by the
-  services glob and links the codec targets by name.
+  layers and all its targets are compiled as ARM, at `-O2 -fwrapv` in release and debug
+  (`FW89_CODEC_FLAGS`). pvmp3 and PV aacdec are C++, so CMake enables C++ for them
+  (`arm-none-eabi-g++`, `-std=gnu++17 -fno-exceptions -fno-rtti -fno-threadsafe-statics`, the
+  same `-nostdinc` headers); they use no C++ runtime and the image still links as C.
+  `services/audiod/` is picked up by the services glob and links the codec targets by name
+  (`services/audiod/decoder/CMakeLists.txt` adds `third_party/codecs/` itself when nothing has,
+  as in the host tests). Until audiod calls them, only debug images link the decoders (through
+  `-Wl,--undefined=dec_register_arm`), so their link against NuttX is checked on every build;
+  they add about 470 KB to the image ([audiod-decoders.md](audiod-decoders.md#in-the-firmware-build)).
 
 ### Offline
 
