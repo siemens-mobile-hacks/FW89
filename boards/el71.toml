@@ -6,7 +6,8 @@
 # regions come from the stock layout (doc/research/flash-and-boot.md).
 
 bsp = "siemens-el71"
-# hardware_id: set by T1.3 (407 or 408)
+hardware_id = 408          # 400 + HW_DET_MOB_TYPE4..1, the only value the stock firmware accepts
+                           # (doc/hw/boot-handover.md, "Hardware ID")
 
 [flash]
 base = 0xA0000000

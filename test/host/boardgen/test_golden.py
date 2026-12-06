@@ -27,12 +27,13 @@ import overlay  # noqa: E402
 BSP = ROOT / 'third_party' / 'bsp' / 'lib'
 TMP = ROOT / 'build' / 'host-tests' / 'boardgen'
 BOARDS = {'el71': 'siemens-el71', 's75': 'siemens-s75'}
-# D20 and the bsp boards: the app switcher key, and whether there is a slider.
+# D20 and the bsp boards: the app switcher key, and whether there is a slider. The hardware IDs
+# are the ones the stock firmware accepts (doc/hw/boot-handover.md, "Hardware ID").
 EXPECTED = {
     'el71': {'app_switcher': 'PTT', 'slider': ['OPEN_CLOSE_SW1', 'OPEN_CLOSE_SW2'],
-             'block': 0x40000, 'panel': ('jbt6k71', 240, 320, 180)},
+             'block': 0x40000, 'panel': ('jbt6k71', 240, 320, 180), 'hardware_id': 408},
     's75': {'app_switcher': 'BROWSER', 'slider': [], 'block': 0x20000,
-            'panel': ('ssd1286', 132, 176, 0)},
+            'panel': ('ssd1286', 132, 176, 0), 'hardware_id': 400},
 }
 
 
@@ -243,7 +244,7 @@ class Golden(unittest.TestCase):
             self.assertEqual(d['roles']['center'], d['code']['NAV_CENTER'])
             self.assertEqual(d['slider'],
                              [d['gpio'][n] for n in EXPECTED[board]['slider']], board)
-            self.assertEqual(d['hardware_id'], 0, f'{board}: T1.3 sets the hardware ID')
+            self.assertEqual(d['hardware_id'], EXPECTED[board]['hardware_id'], board)
 
     def test_flash_maps_follow_the_architecture(self):
         for board in BOARDS:
@@ -277,7 +278,7 @@ class Golden(unittest.TestCase):
         for board in BOARDS:
             doc = json.loads((self.gen[board] / 'flashmap.json').read_text())
             self.assertEqual((doc['format'], doc['board']), (1, board))
-            self.assertNotIn('hardware_id', doc)
+            self.assertEqual(doc['hardware_id'], EXPECTED[board]['hardware_id'])
             self.assertEqual([[r['name'], r['start'], r['size']] for r in doc['flash']['region']],
                              [[r[0], r[3], r[4]] for r in self.dumps[board]['regions']])
             self.assertEqual(doc['dsp']['mask'], 0x0801)
