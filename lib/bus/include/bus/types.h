@@ -65,6 +65,22 @@
 	X(MEDIAD_REQ_QUEUE_SAVE,   0x030F) \
 	X(MEDIAD_EVT_LIBRARY,      0x0340) \
 	X(MEDIAD_EVT_NOW,          0x0341) \
+	X(AUDIOD_REQ_PATH,         0x0401) /* payloads: struct audiod_msg (audiod/audiod.h) */ \
+	X(AUDIOD_REQ_OPEN,         0x0402) \
+	X(AUDIOD_REQ_PLAY,         0x0403) \
+	X(AUDIOD_REQ_PAUSE,        0x0404) \
+	X(AUDIOD_REQ_STOP,         0x0405) \
+	X(AUDIOD_REQ_SEEK,         0x0406) \
+	X(AUDIOD_REQ_VOLUME,       0x0407) \
+	X(AUDIOD_REQ_EQ,           0x0408) \
+	X(AUDIOD_REQ_BEEP,         0x0409) \
+	X(AUDIOD_REQ_STATUS,       0x040A) \
+	X(AUDIOD_REQ_FOCUS,        0x040B) \
+	X(AUDIOD_REQ_OPTIONS,      0x040C) \
+	X(AUDIOD_EVT_STATE,        0x0440) \
+	X(AUDIOD_EVT_TRACK,        0x0441) \
+	X(AUDIOD_EVT_ERROR,        0x0442) \
+	X(AUDIOD_EVT_END,          0x0443) \
 	X(TEST_REQ_ECHO,           0xF001) \
 	X(TEST_EVT_TICK,           0xF002) \
 	X(TEST_CMD_NOTE,           0xF003)

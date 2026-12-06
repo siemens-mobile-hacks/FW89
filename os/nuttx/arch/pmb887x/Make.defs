@@ -24,7 +24,7 @@ VPATH += $(FW89_SRC)/hal/src/dif $(FW89_SRC)/hal/src/i2c $(FW89_SRC)/hal/src/lig
 VPATH += $(FW89_SRC)/hal/src/gpio $(FW89_SRC)/hal/src/keypad $(FW89_SRC)/hal/src/cfi
 VPATH += $(FW89_SRC)/hal/src/dsp $(FW89_SRC)/hal/src/pmic
 VPATH += $(FW89_SRC)/platform/display $(FW89_SRC)/platform/input $(FW89_SRC)/platform/flashmap
-VPATH += $(FW89_SRC)/platform/dsp $(FW89_SRC)/platform/pmic
+VPATH += $(FW89_SRC)/platform/dsp $(FW89_SRC)/platform/pmic $(FW89_SRC)/platform/accessory
 VPATH += $(FW89_SRC)/gen
 VPATH += $(FW89_SRC)/os/nuttx/adapters
 
@@ -45,7 +45,7 @@ CHIP_CSRCS += cfi.c
 cfi$(OBJEXT): CFLAGS += -fno-tree-loop-distribute-patterns -mlong-calls
 CHIP_CSRCS += hal_os.c
 CHIP_CSRCS += input.c input_core.c names.c board.c
-CHIP_CSRCS += manager.c pcm.c stream.c sha256.c personality.c route.c
+CHIP_CSRCS += manager.c pcm.c stream.c sha256.c personality.c route.c accessory.c
 
 # .ramfunc code must not turn loops into calls to memcpy/memset in flash.
 $(HAL_CSRCS:.c=$(OBJEXT)): CFLAGS += -fno-tree-loop-distribute-patterns

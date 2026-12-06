@@ -36,7 +36,7 @@ Status "planned" means a roadmap task will add it.
 | opencore-amr | Apache-2.0 | `third_party/codecs/opencore-amr` (vendored decoder subset, with `PROVENANCE`) | AMR-NB fallback (the DSP's mask ROM decoder ranks first, D22) and the AMR-WB decoder | `v0.1.6` (`7dba8c3`), local fixes (T5.1) |
 | Tremor (low-memory branch) | BSD-3-Clause | `third_party/codecs/tremor` (vendored, with `PROVENANCE`) | Ogg Vorbis decoder, fixed point | branch `lowmem` (`89a7534`), local fixes (T5.1) |
 | dr_flac | Public domain or MIT-0 | `third_party/codecs/dr_libs` (vendored, with `PROVENANCE`) | ARM fallback FLAC decoder; reference for the DSP decoder | v0.13.5 (`dfbebc3`) (T5.1) |
-| SpeexDSP resampler | BSD-3-Clause | `third_party/codecs/speexdsp` | Fixed-point resampling to 44.1 kHz | planned (T5.2) |
+| SpeexDSP resampler | BSD-3-Clause | `third_party/codecs/speexdsp` (vendored `resample.c` and its headers, with `PROVENANCE`) | Fixed-point resampling to the DSP's 32, 44.1 or 48 kHz (`services/audiod`) | `7a15878` (2025-07-05), unchanged (T5.2) |
 | Noto fonts | SIL OFL 1.1 | `assets/fonts/` | UI fonts, subset at build time | planned (T4.2); subsets of Noto Sans and Noto Sans JP are embedded in `doc/ui/mockups/index.html` (T0.3, licenses in `doc/ui/mockups/licenses/`) |
 | Phosphor Icons 2.1.1 (`@phosphor-icons/core`) | MIT | `assets/icons/phosphor/` (vendored SVGs, bold and fill) | UI icons; the set was chosen in T0.3 (reasons in `doc/ui/README.md`) | in use (T0.3) |
 | Viktor89 snowflake (boot image, from SE89 commit `3b6ca34`) | owner-supplied asset | `assets/images/boot/` (with `PROVENANCE`) | Boot and shutdown screens (D20) | in use (T0.3 mockups) |

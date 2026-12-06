@@ -1,0 +1,41 @@
+/* SPDX-License-Identifier: MIT */
+/* An output for audiod's player on the host: collects what the player writes, optionally at the
+ * pace of real playback, and WAV helpers. */
+#ifndef FW89_TEST_FAKEOUT_H
+#define FW89_TEST_FAKEOUT_H
+
+#include <pthread.h>
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#include "player.h"
+
+#define FAKEOUT_STARTS 32
+
+struct fakeout {
+	pthread_mutex_t mu;
+	size_t block;   /* samples per write */
+	bool realtime;  /* sleep for each block's duration */
+	int fail_start; /* error start() returns, 0 */
+	bool running;
+	unsigned int rate, output, step;
+	unsigned int starts, stops, volumes;
+	unsigned int start_rate[FAKEOUT_STARTS], start_output[FAKEOUT_STARTS];
+	size_t start_at[FAKEOUT_STARTS]; /* samples collected before each start */
+	int16_t *buf;
+	size_t n, cap; /* samples */
+};
+
+extern const struct player_out_ops fakeout_ops;
+
+void fakeout_init(struct fakeout *f, size_t block, bool realtime);
+void fakeout_free(struct fakeout *f);
+/* Copies the samples collected so far; returns the count. */
+size_t fakeout_take(struct fakeout *f, int16_t **out);
+
+/* Interleaved s16 WAV. */
+int wav_write(const char *path, const int16_t *s, size_t frames, unsigned int channels,
+        unsigned int rate);
+
+#endif

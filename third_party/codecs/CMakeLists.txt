@@ -5,8 +5,9 @@
 # assembly and inline helpers that upstream builds for ARM, in ARM (not Thumb) mode.
 #
 # Targets: fw89_codec_pvmp3, fw89_codec_pvaac, fw89_codec_amrnb, fw89_codec_amrwb,
-# fw89_codec_tremor, fw89_codec_drflac. FW89_CODEC_FLAGS (a list) is added to every one, for
-# the host tests' sanitizers or the phone build's optimisation level.
+# fw89_codec_tremor, fw89_codec_drflac, and T5.2's resampler fw89_codec_speexdsp.
+# FW89_CODEC_FLAGS (a list) is added to every one, for the host tests' sanitizers or the phone
+# build's optimisation level.
 
 if(CMAKE_SYSTEM_PROCESSOR MATCHES "^arm")
 	set(FW89_CODECS_ARM ON)
@@ -133,3 +134,12 @@ target_compile_definitions(fw89_codec_drflac PUBLIC DR_FLAC_NO_STDIO DR_FLAC_NO_
 	DR_FLAC_NO_WCHAR DR_FLAC_NO_SIMD)
 set_target_properties(fw89_codec_drflac PROPERTIES C_STANDARD 17 C_EXTENSIONS OFF)
 fw89_codec_target(fw89_codec_drflac)
+
+# --- SpeexDSP resampler (T5.2) -------------------------------------------------------------------
+# Fixed point, outside Speex: its names get the fw89_ prefix (speexdsp/PROVENANCE).
+add_library(fw89_codec_speexdsp STATIC "${FW89_CODECS_DIR}/speexdsp/resample.c")
+target_include_directories(fw89_codec_speexdsp PUBLIC "${FW89_CODECS_DIR}/speexdsp")
+target_compile_definitions(fw89_codec_speexdsp PUBLIC OUTSIDE_SPEEX RANDOM_PREFIX=fw89 FIXED_POINT
+	EXPORT=)
+set_target_properties(fw89_codec_speexdsp PROPERTIES C_STANDARD 99 C_EXTENSIONS ON)
+fw89_codec_target(fw89_codec_speexdsp)

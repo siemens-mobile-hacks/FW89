@@ -148,9 +148,3 @@ target_link_options(fw89_image PRIVATE
 	-Wl,-Map=${FW89_OUT}/${image}.map)
 set_target_properties(fw89_image PROPERTIES LINKER_LANGUAGE C)
 
-# Nothing calls audiod's decoders yet (T5.1); debug images keep them, so that their link against
-# NuttX is checked on every build. Release images get them once audiod refers to them.
-if(TARGET fw89_audiod_decoder)
-	target_link_libraries(fw89_image PRIVATE $<$<CONFIG:Debug>:fw89_audiod_decoder>)
-	target_link_options(fw89_image PRIVATE $<$<CONFIG:Debug>:-Wl,--undefined=dec_register_arm>)
-endif()

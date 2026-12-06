@@ -1,0 +1,121 @@
+/* SPDX-License-Identifier: MIT */
+/*
+ * audiod's signal path (doc/audiod.md, "Pipeline"), without threads or the DSP, so that the
+ * host can run exactly what the phone runs:
+ *
+ *   decoder (s16, source rate, 1-2 ch) -> resampler to the output rate -> stereo
+ *     -> [PCM ring] -> EQ -> beep mix -> volume -> DSP (32, 44.1 or 48 kHz stereo)
+ *
+ * All sample buffers are interleaved signed 16-bit, left first.
+ */
+#ifndef FW89_AUDIOD_PIPELINE_H
+#define FW89_AUDIOD_PIPELINE_H
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#include "audiod/audiod.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/*
+ * The DSP rate a source rate plays at: the source rate itself if it is 32, 44.1 or 48 kHz;
+ * otherwise the smallest of those that is an integer multiple or divisor of it and not below it
+ * (8, 16 -> 32 kHz; 11.025, 22.05 -> 44.1; 12, 24 -> 48; 88.2 -> 44.1; 96, 192 -> 48);
+ * otherwise the smallest one above it, or 48 kHz.
+ */
+unsigned int audiod_out_rate(unsigned int src_rate);
+
+/* Source rate and channels to stereo at the output rate (SpeexDSP, fixed point). */
+#define AUDIOD_RESAMPLE_QUALITY 4
+
+struct audiod_resampler {
+	void *st; /* NULL when the rates are equal */
+	unsigned int in_rate, out_rate, channels;
+	int16_t *tmp; /* mono resampler output before upmixing */
+	size_t tmp_frames;
+};
+
+int audiod_resampler_init(struct audiod_resampler *r, unsigned int in_rate, unsigned int channels,
+        unsigned int out_rate);
+void audiod_resampler_free(struct audiod_resampler *r);
+void audiod_resampler_reset(struct audiod_resampler *r);
+/* The most output frames n input frames can give. */
+size_t audiod_resampler_max_out(const struct audiod_resampler *r, size_t n);
+/*
+ * Resamples n frames of in (r->channels interleaved) to out as stereo; returns the frames
+ * written (at most out_cap). All input is consumed when out_cap >= max_out(n).
+ */
+size_t audiod_resample(
+        struct audiod_resampler *r, const int16_t *in, size_t n, int16_t *out, size_t out_cap);
+/* Delay the resampler adds, in output frames (for aligning the host reference). */
+unsigned int audiod_resampler_latency(const struct audiod_resampler *r);
+
+/* EQ: five biquads per channel (low shelf, three peaks, high shelf), fixed point. */
+struct audiod_biquad {
+	int32_t b0, b1, b2, a1, a2; /* Q28 */
+};
+
+struct audiod_eq {
+	unsigned int rate;
+	uint8_t active; /* bands whose gain isn't 0 */
+	int8_t gains[AUDIOD_EQ_BANDS];
+	struct audiod_biquad bq[AUDIOD_EQ_BANDS];
+	int32_t z[AUDIOD_EQ_BANDS][2][4]; /* per band and channel: x1, x2, y1, y2 (Q8 samples) */
+};
+
+void audiod_eq_init(struct audiod_eq *eq, unsigned int rate);
+/* Band gains in dB (clamped to +-AUDIOD_EQ_DB_MAX); keeps the filter state. */
+void audiod_eq_set(struct audiod_eq *eq, const int8_t gains[AUDIOD_EQ_BANDS]);
+void audiod_eq_reset(struct audiod_eq *eq);
+/* In place, n stereo frames, with saturation. */
+void audiod_eq_process(struct audiod_eq *eq, int16_t *frames, size_t n);
+/* The designed magnitude response in dB at freq (for tests and the documentation). */
+double audiod_eq_response_db(const struct audiod_eq *eq, double freq);
+
+/*
+ * Volume: AUDIOD_VOLUME_MAX + 1 levels, 0 = mute, the others evenly spaced in dB between the
+ * quietest and the loudest output step. step_db10[s] is the output's gain at PMIC step s
+ * (1..AUDIO_VOLUME_STEPS, index 0 unused) in tenths of a dB; step 1 is mute. A level gets the
+ * quietest step at or above its target, and a digital gain (Q15, <= 1) makes up the rest.
+ */
+#define AUDIOD_STEPS 16
+
+struct audiod_volume {
+	uint8_t step;  /* 1 .. AUDIOD_STEPS */
+	uint16_t gain; /* Q15, 32768 = 0 dB */
+	int16_t db10;  /* target level, tenths of a dB */
+};
+
+void audiod_volume_map(
+        const int16_t step_db10[AUDIOD_STEPS + 1], unsigned int level, struct audiod_volume *out);
+/* In place, Q15 gain with rounding. */
+void audiod_gain(int16_t *samples, size_t n, uint16_t gain_q15);
+
+/* Beeps: short tones mixed over the music, which is ducked while one plays. */
+struct audiod_beep_gen {
+	unsigned int rate;
+	const struct audiod_beep_part *part; /* NULL when idle */
+	unsigned int parts_left;
+	uint32_t pos, len;   /* samples into the current part */
+	uint32_t phase, inc; /* 2^32 per turn */
+	uint16_t duck;       /* the music's gain, Q15, ramped */
+};
+
+void audiod_beep_init(struct audiod_beep_gen *b);
+void audiod_beep_start(struct audiod_beep_gen *b, unsigned int id, unsigned int rate);
+/* True while a beep plays or the music's duck hasn't ramped back. */
+bool audiod_beep_active(const struct audiod_beep_gen *b);
+/* Mixes the beep into n stereo frames, ducking the music by 12 dB under it. */
+void audiod_beep_mix(struct audiod_beep_gen *b, int16_t *frames, size_t n);
+/* Total length of a beep in ms. */
+unsigned int audiod_beep_ms(unsigned int id);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif

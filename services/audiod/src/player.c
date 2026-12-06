@@ -1,0 +1,1066 @@
+/* SPDX-License-Identifier: MIT */
+#include <errno.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+
+#include "player.h"
+#include "thread.h"
+
+#define MARKS         8
+#define EVENTS        8
+#define DEC_CHUNK_MAX 2048 /* source frames per dec_decode() */
+#define DEC_CHUNK_OUT 4096 /* stereo frames one decode step may give */
+#define PREFILL_MS    200  /* PCM in the ring before the output starts */
+#define SLOT_NONE     0xFFu
+
+struct track {
+	bool used;
+	unsigned int slot; /* the cache slot */
+	struct dec *dec;
+	struct acache_file af;
+	struct dec_info info;
+	struct audiod_resampler rs;
+	unsigned int out_rate;
+	uint32_t id;
+	char path[AUDIOD_PATH_MAX];
+};
+
+/* What the output is playing: the track of the frames at the ring's read position. */
+struct play_info {
+	uint32_t id;
+	uint8_t format, channels;
+	uint32_t sample_rate, bitrate, duration_ms, out_rate;
+};
+
+/* A change in the ring at frame `at`: a new track, or the same one after a seek. */
+struct mark {
+	uint64_t at;
+	uint32_t ms; /* position of the frame at `at` */
+	struct play_info pi;
+	bool announce; /* publish TRACK (and END of the previous) when the output gets there */
+	bool gapless;
+	uint32_t ended; /* the track that ended there */
+};
+
+struct event {
+	uint16_t type;
+	size_t len;
+	struct audiod_msg m;
+};
+
+struct player {
+	struct player_config cfg;
+	pthread_mutex_t mu;
+	pthread_cond_t dec_cv;  /* to the decode thread */
+	pthread_cond_t out_cv;  /* to the output thread */
+	pthread_cond_t busy_cv; /* dec_busy cleared; the output went idle */
+	pthread_t dec_th, out_th;
+	bool dec_started, out_started;
+	bool quit;
+	struct acache *cache;
+
+	/* Decode side. */
+	struct track tracks[2];
+	struct track *cur, *next;
+	uint32_t track_ids;
+	bool dec_busy; /* a thread is using cur's decoder outside the lock */
+	uint32_t gen;  /* bumped when the ring is flushed; older decode results are dropped */
+	bool dec_done; /* cur decoded to its end and nothing follows */
+	int16_t *pcm, *rsout;
+
+	/* The ring: stereo frames; wr and rd count frames since creation. */
+	int16_t *ring;
+	size_t ring_frames;
+	uint64_t wr, rd;
+	struct mark marks[MARKS];
+	unsigned int n_marks;
+	bool eos;
+	uint64_t eos_at;
+
+	/* Output side. */
+	uint8_t state; /* enum audiod_state */
+	bool at_end;   /* stopped at the end of the track */
+	struct play_info pi;
+	uint64_t pos_frame;
+	uint32_t pos_ms;
+	bool running;
+	unsigned int run_rate, run_output;
+	unsigned int output, level;
+	struct audiod_volume vol;
+	bool vol_dirty;
+	unsigned int eq_preset;
+	int8_t eq_gains[AUDIOD_EQ_BANDS];
+	bool eq_dirty;
+	struct audiod_eq eq;
+	struct audiod_beep_gen beep;
+	int beep_req;
+	int16_t *blk;
+	size_t blk_cap;
+
+	struct event ev[EVENTS];
+	unsigned int n_ev;
+	struct player_stats st;
+};
+
+static uint32_t now_us(void) {
+	struct timespec ts;
+
+	clock_gettime(CLOCK_MONOTONIC, &ts);
+	return (uint32_t)((uint64_t)ts.tv_sec * 1000000u + (uint64_t)ts.tv_nsec / 1000u);
+}
+
+static void timed_wait(pthread_cond_t *cv, pthread_mutex_t *mu, unsigned int ms) {
+	struct timespec ts;
+
+	clock_gettime(CLOCK_REALTIME, &ts);
+	ts.tv_sec += ms / 1000;
+	ts.tv_nsec += (long)(ms % 1000) * 1000000L;
+	if (ts.tv_nsec >= 1000000000L) {
+		ts.tv_sec++;
+		ts.tv_nsec -= 1000000000L;
+	}
+	pthread_cond_timedwait(cv, mu, &ts);
+}
+
+/* --- Events ---------------------------------------------------------------------------------- */
+
+static void emit(struct player *p, uint16_t type, const struct audiod_msg *m, size_t len) {
+	if (!p->cfg.event || p->n_ev == EVENTS)
+		return;
+	p->ev[p->n_ev].type = type;
+	p->ev[p->n_ev].len = len;
+	p->ev[p->n_ev].m = *m;
+	p->n_ev++;
+}
+
+/* Delivers queued events; called with the lock held, which it drops around each callback. */
+static void deliver(struct player *p) {
+	while (p->n_ev) {
+		struct event e = p->ev[0];
+
+		memmove(&p->ev[0], &p->ev[1], (p->n_ev - 1) * sizeof(p->ev[0]));
+		p->n_ev--;
+		pthread_mutex_unlock(&p->mu);
+		p->cfg.event(p->cfg.event_arg, e.type, &e.m, e.len);
+		pthread_mutex_lock(&p->mu);
+	}
+}
+
+static void emit_error(struct player *p, int err, unsigned int where, uint32_t track) {
+	struct audiod_msg m = {0};
+
+	m.u.error.error = err;
+	m.u.error.where = (uint8_t)where;
+	m.u.error.track = track;
+	emit(p, AUDIOD_EVT_ERROR, &m, sizeof(m.u.error));
+}
+
+static void emit_track(struct player *p, const struct play_info *pi, bool gapless) {
+	struct audiod_msg m = {0};
+
+	m.u.track.track = pi->id;
+	m.u.track.sample_rate = pi->sample_rate;
+	m.u.track.out_rate = pi->out_rate;
+	m.u.track.bitrate = pi->bitrate;
+	m.u.track.duration_ms = pi->duration_ms;
+	m.u.track.format = pi->format;
+	m.u.track.channels = pi->channels;
+	m.u.track.gapless = gapless;
+	emit(p, AUDIOD_EVT_TRACK, &m, sizeof(m.u.track));
+}
+
+static void status_locked(struct player *p, struct audiod_status *st);
+
+static void emit_state(struct player *p) {
+	struct audiod_msg m = {0};
+
+	status_locked(p, &m.u.state);
+	emit(p, AUDIOD_EVT_STATE, &m, sizeof(m.u.state));
+}
+
+static int dec_errno(long e) {
+	switch (e) {
+		case DEC_ERR_IO:
+			return -EIO;
+		case DEC_ERR_FORMAT:
+			return -EPROTO;
+		case DEC_ERR_UNSUPPORTED:
+			return -ENOTSUP;
+		case DEC_ERR_NOMEM:
+			return -ENOMEM;
+		case DEC_ERR_CORRUPT:
+			return -EBADMSG;
+		default:
+			return -EINVAL;
+	}
+}
+
+/* --- Ring ------------------------------------------------------------------------------------ */
+
+static size_t ring_free(const struct player *p) {
+	return p->ring_frames - (size_t)(p->wr - p->rd);
+}
+
+static void ring_put(struct player *p, const int16_t *f, size_t n) {
+	size_t at = (size_t)(p->wr % p->ring_frames), first = p->ring_frames - at;
+
+	if (first > n)
+		first = n;
+	memcpy(p->ring + 2 * at, f, first * 4);
+	memcpy(p->ring, f + 2 * first, (n - first) * 4);
+	p->wr += n;
+}
+
+static void ring_get(struct player *p, int16_t *f, size_t n) {
+	size_t at = (size_t)(p->rd % p->ring_frames), first = p->ring_frames - at;
+
+	if (first > n)
+		first = n;
+	memcpy(f, p->ring + 2 * at, first * 4);
+	memcpy(f + 2 * first, p->ring, (n - first) * 4);
+	p->rd += n;
+}
+
+static void add_mark(struct player *p, const struct mark *m) {
+	if (p->n_marks == MARKS) {
+		/* Can't happen with a 2 s ring unless tracks are milliseconds long; keep the newest. */
+		memmove(&p->marks[0], &p->marks[1], (MARKS - 1) * sizeof(p->marks[0]));
+		p->n_marks--;
+	}
+	p->marks[p->n_marks++] = *m;
+	p->marks[p->n_marks - 1].at = p->wr;
+}
+
+/* Applies the marks the read position has reached. */
+static void pass_marks(struct player *p) {
+	while (p->n_marks && p->marks[0].at <= p->rd) {
+		struct mark m = p->marks[0];
+
+		memmove(&p->marks[0], &p->marks[1], (p->n_marks - 1) * sizeof(p->marks[0]));
+		p->n_marks--;
+		if (m.announce) {
+			struct audiod_msg e = {0};
+
+			e.u.end.track = m.ended;
+			e.u.end.next_started = 1;
+			emit(p, AUDIOD_EVT_END, &e, sizeof(e.u.end));
+		}
+		p->pi = m.pi;
+		p->pos_frame = m.at;
+		p->pos_ms = m.ms;
+		if (m.announce) {
+			emit_track(p, &p->pi, m.gapless);
+			emit_state(p);
+		}
+	}
+}
+
+static void flush_ring(struct player *p) {
+	p->gen++;
+	p->wr = p->rd;
+	p->n_marks = 0;
+	p->eos = false;
+	p->dec_done = false;
+	p->at_end = false;
+	pthread_cond_broadcast(&p->dec_cv);
+	pthread_cond_broadcast(&p->out_cv);
+}
+
+static uint32_t position_ms(const struct player *p) {
+	if (!p->pi.out_rate)
+		return 0;
+	return p->pos_ms + (uint32_t)((p->rd - p->pos_frame) * 1000 / p->pi.out_rate);
+}
+
+/* --- Tracks ---------------------------------------------------------------------------------- */
+
+static void wait_not_busy(struct player *p) {
+	while (p->dec_busy)
+		pthread_cond_wait(&p->busy_cv, &p->mu);
+}
+
+static void track_close(struct player *p, struct track *t) {
+	if (!t)
+		return;
+	if (t->dec)
+		dec_close(t->dec);
+	audiod_resampler_free(&t->rs);
+	acache_close(p->cache, t->slot);
+	t->dec = NULL;
+}
+
+static void track_release(struct player *p, struct track *t) {
+	pthread_mutex_lock(&p->mu);
+	t->used = false;
+	pthread_cond_broadcast(&p->busy_cv);
+	pthread_mutex_unlock(&p->mu);
+}
+
+static void play_info_of(const struct track *t, struct play_info *pi) {
+	pi->id = t->id;
+	pi->format = t->info.format;
+	pi->channels = t->info.channels;
+	pi->sample_rate = t->info.sample_rate;
+	pi->bitrate = t->info.bitrate;
+	pi->duration_ms = t->info.duration_ms;
+	pi->out_rate = t->out_rate;
+}
+
+/* Opens path into t (cache slot `slot`); seeks to start_ms. Returns the position reached in
+ * *pos_ms. Without the lock. */
+static int track_open(struct player *p, struct track *t, unsigned int slot, const char *path,
+        uint32_t start_ms, uint32_t *pos_ms) {
+	uint32_t id = t->id;
+	int err;
+
+	memset(t, 0, sizeof(*t));
+	t->used = true;
+	t->id = id;
+	t->slot = slot;
+	if (strlen(path) >= sizeof(t->path))
+		return -ENAMETOOLONG;
+	strcpy(t->path, path);
+	err = acache_open(p->cache, slot, path, &t->af);
+	if (err)
+		return err;
+	err = dec_open(&t->dec, &t->af.r, path);
+	if (err) {
+		t->dec = NULL;
+		acache_close(p->cache, slot);
+		return dec_errno(err);
+	}
+	dec_get_info(t->dec, &t->info);
+	t->out_rate = audiod_out_rate(t->info.sample_rate);
+	err = audiod_resampler_init(&t->rs, t->info.sample_rate, t->info.channels, t->out_rate);
+	if (err) {
+		track_close(p, t);
+		return err;
+	}
+	*pos_ms = 0;
+	if (start_ms) {
+		long r = t->info.seekable ? dec_seek(t->dec, start_ms) : DEC_ERR_UNSUPPORTED;
+
+		if (r >= 0)
+			*pos_ms = (uint32_t)r;
+	}
+	return 0;
+}
+
+static struct track *free_track(struct player *p) {
+	for (;;) {
+		for (unsigned int i = 0; i < 2; i++)
+			if (!p->tracks[i].used) {
+				p->tracks[i].used = true;
+				return &p->tracks[i];
+			}
+		pthread_cond_wait(&p->busy_cv, &p->mu);
+	}
+}
+
+/* The decode side moves to the next track or finishes. Lock held; returns the track to close. */
+static struct track *advance(struct player *p) {
+	struct track *old = p->cur;
+
+	if (!p->next) {
+		p->dec_done = true;
+		p->eos = true;
+		p->eos_at = p->wr;
+		pthread_cond_broadcast(&p->out_cv);
+		return NULL;
+	}
+	struct mark m = {0};
+
+	p->cur = p->next;
+	p->next = NULL;
+	acache_set_active(p->cache, p->cur->slot);
+	play_info_of(p->cur, &m.pi);
+	m.ms = 0;
+	m.announce = true;
+	m.ended = old ? old->id : 0;
+	m.gapless = old && old->out_rate == p->cur->out_rate;
+	add_mark(p, &m);
+	p->dec_done = false;
+	return old;
+}
+
+/* --- Decode thread --------------------------------------------------------------------------- */
+
+static size_t chunk_frames(const struct track *t) {
+	size_t n = DEC_CHUNK_MAX;
+
+	if (t->out_rate > t->info.sample_rate)
+		n = (size_t)((uint64_t)(DEC_CHUNK_OUT - 8) * t->info.sample_rate / t->out_rate);
+	return n > DEC_CHUNK_MAX ? DEC_CHUNK_MAX : n;
+}
+
+static void *decode_main(void *arg) {
+	struct player *p = arg;
+
+	pthread_mutex_lock(&p->mu);
+	while (!p->quit) {
+		struct track *t = p->cur;
+
+		if (!t || p->dec_done || p->dec_busy ||
+		        ring_free(p) < audiod_resampler_max_out(&t->rs, chunk_frames(t))) {
+			pthread_cond_wait(&p->dec_cv, &p->mu);
+			continue;
+		}
+		uint32_t gen = p->gen, t0 = now_us();
+		size_t out = 0;
+
+		p->dec_busy = true;
+		pthread_mutex_unlock(&p->mu);
+		long n = dec_decode(t->dec, p->pcm, chunk_frames(t));
+
+		if (n > 0)
+			out = audiod_resample(&t->rs, p->pcm, (size_t)n, p->rsout, DEC_CHUNK_OUT);
+		pthread_mutex_lock(&p->mu);
+		p->dec_busy = false;
+		pthread_cond_broadcast(&p->busy_cv);
+		p->st.decode_us += now_us() - t0;
+		if (gen != p->gen || t != p->cur)
+			continue;
+		if (n > 0) {
+			p->st.decoded_frames += (uint64_t)n;
+			ring_put(p, p->rsout, out);
+			pthread_cond_broadcast(&p->out_cv);
+			continue;
+		}
+		if (n < 0)
+			emit_error(p, dec_errno(n), AUDIOD_AT_DECODE, t->id);
+		struct track *old = advance(p);
+
+		if (old) {
+			/* Closing waits for the reader; nobody else may use or reuse old meanwhile. */
+			p->dec_busy = true;
+			pthread_mutex_unlock(&p->mu);
+			track_close(p, old);
+			pthread_mutex_lock(&p->mu);
+			old->used = false;
+			p->dec_busy = false;
+			pthread_cond_broadcast(&p->busy_cv);
+		}
+		deliver(p);
+	}
+	pthread_mutex_unlock(&p->mu);
+	return NULL;
+}
+
+/* --- Output thread --------------------------------------------------------------------------- */
+
+static void out_stop(struct player *p) {
+	if (!p->running)
+		return;
+	pthread_mutex_unlock(&p->mu);
+	p->cfg.out->stop(p->cfg.out_ctx);
+	pthread_mutex_lock(&p->mu);
+	p->running = false;
+}
+
+static int out_start(struct player *p, unsigned int rate) {
+	int err;
+
+	out_stop(p);
+	unsigned int output = p->output, step = p->vol.step;
+
+	p->vol_dirty = false;
+	pthread_mutex_unlock(&p->mu);
+	err = p->cfg.out->start(p->cfg.out_ctx, rate, output, step);
+	pthread_mutex_lock(&p->mu);
+	if (err)
+		return err;
+	p->running = true;
+	p->run_rate = rate;
+	p->run_output = output;
+	if (p->eq.rate != rate) {
+		audiod_eq_init(&p->eq, rate);
+		p->eq_dirty = true;
+	}
+	return 0;
+}
+
+/* Frames the output may take now: up to the end of the track or a change of rate. */
+static size_t playable(const struct player *p, size_t want) {
+	uint64_t avail = p->wr - p->rd;
+
+	if (p->eos && p->eos_at - p->rd < avail)
+		avail = p->eos_at - p->rd;
+	for (unsigned int i = 0; i < p->n_marks; i++)
+		if (p->marks[i].pi.out_rate != p->run_rate && p->marks[i].at > p->rd) {
+			if (p->marks[i].at - p->rd < avail)
+				avail = p->marks[i].at - p->rd;
+			break;
+		}
+	return avail < want ? (size_t)avail : want;
+}
+
+static void end_of_track(struct player *p) {
+	struct audiod_msg m = {0};
+
+	p->state = AUDIOD_STOPPED;
+	p->at_end = true;
+	m.u.end.track = p->pi.id;
+	emit(p, AUDIOD_EVT_END, &m, sizeof(m.u.end));
+	emit_state(p);
+}
+
+static void *output_main(void *arg) {
+	struct player *p = arg;
+
+	pthread_mutex_lock(&p->mu);
+	while (!p->quit) {
+		if (p->beep_req >= 0) {
+			unsigned int rate = p->running ? p->run_rate : p->pi.out_rate ? p->pi.out_rate : 48000;
+
+			audiod_beep_start(&p->beep, (unsigned int)p->beep_req, rate);
+			p->beep_req = -1;
+		}
+		pass_marks(p);
+		bool play = p->state == AUDIOD_PLAYING && !p->at_end;
+		bool beep = audiod_beep_active(&p->beep);
+
+		if (play && p->eos && p->rd >= p->eos_at) {
+			end_of_track(p);
+			play = false;
+		}
+		if (!play && !beep) {
+			out_stop(p);
+			pthread_cond_broadcast(&p->busy_cv);
+			deliver(p);
+			if (!p->quit && p->beep_req < 0)
+				pthread_cond_wait(&p->out_cv, &p->mu);
+			continue;
+		}
+		unsigned int rate = play ? p->pi.out_rate : p->running ? p->run_rate : p->beep.rate;
+
+		if (play && !p->running && p->wr - p->rd < (uint64_t)rate * PREFILL_MS / 1000 && !p->eos) {
+			timed_wait(&p->out_cv, &p->mu, 20);
+			continue;
+		}
+		if (!p->running || p->run_rate != rate || p->run_output != p->output) {
+			int err = out_start(p, rate);
+
+			if (err) {
+				emit_error(p, err, AUDIOD_AT_OUTPUT, p->pi.id);
+				if (p->state == AUDIOD_PLAYING)
+					p->state = AUDIOD_PAUSED;
+				audiod_beep_init(&p->beep);
+				emit_state(p);
+				deliver(p);
+				continue;
+			}
+		}
+		if (p->vol_dirty) {
+			unsigned int step = p->vol.step;
+
+			p->vol_dirty = false;
+			pthread_mutex_unlock(&p->mu);
+			p->cfg.out->volume(p->cfg.out_ctx, step);
+			pthread_mutex_lock(&p->mu);
+		}
+		if (p->eq_dirty) {
+			audiod_eq_set(&p->eq, p->eq_gains);
+			p->eq_dirty = false;
+		}
+		size_t n = p->cfg.out->block(p->cfg.out_ctx);
+
+		if (n > p->blk_cap)
+			n = p->blk_cap;
+		size_t frames = n / 2, got = 0;
+
+		if (play) {
+			/* Half a block of waiting still leaves the queued block playing. */
+			unsigned int budget = (unsigned int)(frames * 500 / rate), waited = 0;
+
+			while (playable(p, frames) < frames && !p->eos && p->state == AUDIOD_PLAYING &&
+			        !p->quit && (waited < budget || p->cfg.offline)) {
+				timed_wait(&p->out_cv, &p->mu, 2);
+				waited += 2;
+			}
+			if (p->state != AUDIOD_PLAYING || p->quit)
+				continue;
+			got = playable(p, frames);
+			ring_get(p, p->blk, got);
+			uint64_t ring_ms = (p->wr - p->rd) * 1000 / rate;
+
+			if (ring_ms < p->st.ring_min_ms)
+				p->st.ring_min_ms = (uint32_t)ring_ms;
+			pthread_cond_broadcast(&p->dec_cv);
+			bool boundary = (p->eos && p->rd >= p->eos_at);
+
+			for (unsigned int i = 0; i < p->n_marks; i++)
+				if (p->marks[i].at == p->rd && p->marks[i].pi.out_rate != rate)
+					boundary = true;
+			if (got < frames && !boundary) {
+				p->st.underruns++;
+				p->st.underrun_ms += (uint32_t)((frames - got) * 1000 / rate);
+			}
+		}
+		memset(p->blk + 2 * got, 0, (frames - got) * 4);
+		uint16_t gain = p->vol.gain;
+
+		pthread_mutex_unlock(&p->mu);
+		uint32_t t0 = now_us();
+
+		audiod_eq_process(&p->eq, p->blk, got);
+		if (audiod_beep_active(&p->beep))
+			audiod_beep_mix(&p->beep, p->blk, frames);
+		audiod_gain(p->blk, frames * 2, gain);
+		uint32_t t1 = now_us();
+		int err = p->cfg.out->write(p->cfg.out_ctx, p->blk, frames * 2);
+
+		pthread_mutex_lock(&p->mu);
+		p->st.output_us += t1 - t0;
+		p->st.blocks++;
+		p->st.output_frames += frames;
+		if (err) {
+			emit_error(p, err, AUDIOD_AT_OUTPUT, p->pi.id);
+			p->running = false;
+			if (p->state == AUDIOD_PLAYING)
+				p->state = AUDIOD_PAUSED;
+			emit_state(p);
+		}
+		deliver(p);
+	}
+	out_stop(p);
+	pthread_mutex_unlock(&p->mu);
+	return NULL;
+}
+
+/* --- API ------------------------------------------------------------------------------------- */
+
+int player_create(const struct player_config *cfg, struct player **out) {
+	struct player *p = calloc(1, sizeof(*p));
+	unsigned int ring_ms;
+	int err = -ENOMEM;
+
+	*out = NULL;
+	if (!p)
+		return -ENOMEM;
+	p->cfg = *cfg;
+	dec_register_arm();
+	ring_ms = cfg->ring_ms ? cfg->ring_ms : 2000;
+	p->ring_frames = (size_t)48 * ring_ms;
+	p->ring = malloc(p->ring_frames * 4);
+	p->pcm = malloc(DEC_CHUNK_MAX * 2 * sizeof(int16_t));
+	p->rsout = malloc(DEC_CHUNK_OUT * 2 * sizeof(int16_t));
+	p->blk_cap = 4096;
+	p->blk = malloc(p->blk_cap * sizeof(int16_t));
+	if (!p->ring || !p->pcm || !p->rsout || !p->blk)
+		goto fail;
+	p->beep_req = -1;
+	p->level = AUDIOD_VOLUME_MAX * 6 / 10;
+	audiod_volume_map(p->cfg.step_db10[0], p->level, &p->vol);
+	audiod_eq_init(&p->eq, 44100);
+	audiod_beep_init(&p->beep);
+	p->st.ring_min_ms = UINT32_MAX;
+	pthread_mutex_init(&p->mu, NULL);
+	pthread_cond_init(&p->dec_cv, NULL);
+	pthread_cond_init(&p->out_cv, NULL);
+	pthread_cond_init(&p->busy_cv, NULL);
+	p->cache = acache_create(cfg->cache_block ? cfg->cache_block : 8192,
+	        cfg->cache_blocks ? cfg->cache_blocks : 32, cfg->priorities ? AUDIOD_PRIO_READER : 0);
+	if (!p->cache)
+		goto fail_sync;
+	err = -audiod_thread_start(&p->dec_th, "audiod-dec", cfg->priorities ? AUDIOD_PRIO_DECODE : 0,
+	        AUDIOD_STACK_DECODE, decode_main, p);
+	if (err)
+		goto fail_sync;
+	p->dec_started = true;
+	err = -audiod_thread_start(&p->out_th, "audiod-out", cfg->priorities ? AUDIOD_PRIO_OUTPUT : 0,
+	        AUDIOD_STACK_OTHER, output_main, p);
+	if (err)
+		goto fail_sync;
+	p->out_started = true;
+	*out = p;
+	return 0;
+fail_sync:
+	player_destroy(p);
+	return err;
+fail:
+	free(p->ring);
+	free(p->pcm);
+	free(p->rsout);
+	free(p->blk);
+	free(p);
+	return err;
+}
+
+void player_destroy(struct player *p) {
+	if (!p)
+		return;
+	player_stop(p);
+	pthread_mutex_lock(&p->mu);
+	p->quit = true;
+	pthread_cond_broadcast(&p->dec_cv);
+	pthread_cond_broadcast(&p->out_cv);
+	pthread_mutex_unlock(&p->mu);
+	if (p->dec_started)
+		pthread_join(p->dec_th, NULL);
+	if (p->out_started)
+		pthread_join(p->out_th, NULL);
+	acache_destroy(p->cache);
+	pthread_mutex_destroy(&p->mu);
+	pthread_cond_destroy(&p->dec_cv);
+	pthread_cond_destroy(&p->out_cv);
+	pthread_cond_destroy(&p->busy_cv);
+	free(p->ring);
+	free(p->pcm);
+	free(p->rsout);
+	free(p->blk);
+	free(p);
+}
+
+/* Takes both tracks off the decode side; returns them in old[] to close without the lock. */
+static void detach_all(struct player *p, struct track *old[2]) {
+	wait_not_busy(p);
+	old[0] = p->cur;
+	old[1] = p->next;
+	p->cur = p->next = NULL;
+	flush_ring(p);
+}
+
+static void close_detached(struct player *p, struct track *old[2]) {
+	for (unsigned int i = 0; i < 2; i++)
+		if (old[i]) {
+			track_close(p, old[i]);
+			track_release(p, old[i]);
+		}
+}
+
+static int open_current(struct player *p, const char *path, uint32_t start_ms, bool play) {
+	struct track *old[2], *t;
+	uint32_t pos = 0;
+	int err;
+
+	pthread_mutex_lock(&p->mu);
+	detach_all(p, old);
+	p->dec_busy = true;
+	p->state = AUDIOD_STOPPED;
+	memset(&p->pi, 0, sizeof(p->pi));
+	pthread_mutex_unlock(&p->mu);
+	close_detached(p, old);
+
+	pthread_mutex_lock(&p->mu);
+	t = free_track(p);
+	t->id = ++p->track_ids;
+	pthread_mutex_unlock(&p->mu);
+	acache_set_active(p->cache, 0);
+	err = track_open(p, t, 0, path, start_ms, &pos);
+
+	pthread_mutex_lock(&p->mu);
+	p->dec_busy = false;
+	pthread_cond_broadcast(&p->busy_cv);
+	if (err) {
+		t->used = false;
+		emit_error(p, err, err == -ENOENT || err == -EIO ? AUDIOD_AT_READ : AUDIOD_AT_OPEN, t->id);
+		emit_state(p);
+		deliver(p);
+		pthread_mutex_unlock(&p->mu);
+		return err;
+	}
+	struct mark m = {0};
+
+	p->cur = t;
+	play_info_of(t, &m.pi);
+	m.ms = pos;
+	flush_ring(p);
+	add_mark(p, &m);
+	pass_marks(p);
+	p->state = play ? AUDIOD_PLAYING : AUDIOD_PAUSED;
+	emit_track(p, &p->pi, false);
+	emit_state(p);
+	deliver(p);
+	pthread_mutex_unlock(&p->mu);
+	return 0;
+}
+
+static int open_next(struct player *p, const char *path) {
+	struct track *old, *t;
+	uint32_t pos;
+	unsigned int slot;
+	int err;
+
+	pthread_mutex_lock(&p->mu);
+	if (!p->cur || p->at_end) {
+		pthread_mutex_unlock(&p->mu);
+		return open_current(p, path, 0, true);
+	}
+	wait_not_busy(p);
+	old = p->next;
+	p->next = NULL;
+	p->dec_busy = true;
+	pthread_mutex_unlock(&p->mu);
+	if (old) {
+		track_close(p, old);
+		track_release(p, old);
+	}
+	pthread_mutex_lock(&p->mu);
+	t = free_track(p);
+	t->id = ++p->track_ids;
+	slot = p->cur->slot ^ 1;
+	pthread_mutex_unlock(&p->mu);
+	err = track_open(p, t, slot, path, 0, &pos);
+
+	pthread_mutex_lock(&p->mu);
+	p->dec_busy = false;
+	pthread_cond_broadcast(&p->busy_cv);
+	if (err) {
+		t->used = false;
+		emit_error(p, err, AUDIOD_AT_OPEN, t->id);
+		deliver(p);
+		pthread_mutex_unlock(&p->mu);
+		return err;
+	}
+	p->next = t;
+	if (p->dec_done && p->cur) {
+		/* The current track was already decoded to its end: follow it with this one. */
+		p->eos = false;
+		old = advance(p);
+		if (old) {
+			p->dec_busy = true;
+			pthread_mutex_unlock(&p->mu);
+			track_close(p, old);
+			pthread_mutex_lock(&p->mu);
+			old->used = false;
+			p->dec_busy = false;
+			pthread_cond_broadcast(&p->busy_cv);
+		}
+	}
+	pthread_cond_broadcast(&p->dec_cv);
+	emit_state(p);
+	deliver(p);
+	pthread_mutex_unlock(&p->mu);
+	return 0;
+}
+
+int player_open(
+        struct player *p, unsigned int slot, const char *path, uint32_t start_ms, bool play) {
+	if (!path || !*path || slot > 1)
+		return -EINVAL;
+	return slot == 0 ? open_current(p, path, start_ms, play) : open_next(p, path);
+}
+
+static int seek_locked(struct player *p, uint32_t ms);
+
+int player_play(struct player *p) {
+	int err = 0;
+
+	pthread_mutex_lock(&p->mu);
+	if (!p->cur && !p->pi.id) {
+		pthread_mutex_unlock(&p->mu);
+		return -ENOENT;
+	}
+	if (p->at_end)
+		err = seek_locked(p, 0);
+	if (!err && p->state != AUDIOD_PLAYING) {
+		p->state = AUDIOD_PLAYING;
+		emit_state(p);
+	}
+	pthread_cond_broadcast(&p->out_cv);
+	deliver(p);
+	pthread_mutex_unlock(&p->mu);
+	return err;
+}
+
+int player_pause(struct player *p) {
+	pthread_mutex_lock(&p->mu);
+	if (p->state == AUDIOD_PLAYING) {
+		p->state = AUDIOD_PAUSED;
+		emit_state(p);
+		pthread_cond_broadcast(&p->out_cv);
+	}
+	deliver(p);
+	pthread_mutex_unlock(&p->mu);
+	return 0;
+}
+
+int player_stop(struct player *p) {
+	struct track *old[2];
+
+	pthread_mutex_lock(&p->mu);
+	detach_all(p, old);
+	bool changed = p->state != AUDIOD_STOPPED || p->pi.id;
+
+	p->state = AUDIOD_STOPPED;
+	memset(&p->pi, 0, sizeof(p->pi));
+	p->pos_ms = 0;
+	p->pos_frame = p->rd;
+	if (changed)
+		emit_state(p);
+	deliver(p);
+	pthread_mutex_unlock(&p->mu);
+	close_detached(p, old);
+	return 0;
+}
+
+/* Lock held, may drop it. */
+static int seek_locked(struct player *p, uint32_t ms) {
+	struct track *t;
+	long r;
+
+	wait_not_busy(p);
+	t = p->cur;
+	if (!t)
+		return -ENOENT;
+	if (t->id != p->pi.id)
+		return -EBUSY; /* the previous track's last second is still playing */
+	if (!t->info.seekable)
+		return -ENOTSUP;
+	p->dec_busy = true;
+	pthread_mutex_unlock(&p->mu);
+	r = dec_seek(t->dec, ms);
+	audiod_resampler_reset(&t->rs);
+	pthread_mutex_lock(&p->mu);
+	p->dec_busy = false;
+	pthread_cond_broadcast(&p->busy_cv);
+	if (r < 0)
+		return dec_errno(r);
+	struct mark m = {0};
+
+	m.pi = p->pi;
+	m.ms = (uint32_t)r;
+	flush_ring(p);
+	add_mark(p, &m);
+	pass_marks(p);
+	audiod_eq_reset(&p->eq);
+	if (p->state == AUDIOD_STOPPED)
+		p->state = AUDIOD_PAUSED;
+	emit_state(p);
+	return 0;
+}
+
+int player_seek(struct player *p, uint32_t ms) {
+	pthread_mutex_lock(&p->mu);
+	int err = seek_locked(p, ms);
+
+	deliver(p);
+	pthread_mutex_unlock(&p->mu);
+	return err;
+}
+
+int player_set_volume(struct player *p, unsigned int level) {
+	if (level > AUDIOD_VOLUME_MAX)
+		return -ERANGE;
+	pthread_mutex_lock(&p->mu);
+	p->level = level;
+	audiod_volume_map(p->cfg.step_db10[p->output], level, &p->vol);
+	p->vol_dirty = true;
+	pthread_cond_broadcast(&p->out_cv);
+	emit_state(p);
+	deliver(p);
+	pthread_mutex_unlock(&p->mu);
+	return 0;
+}
+
+int player_set_eq(struct player *p, unsigned int preset, const int8_t gains[AUDIOD_EQ_BANDS]) {
+	if (preset >= AUDIOD_EQ_PRESETS)
+		return -EINVAL;
+	pthread_mutex_lock(&p->mu);
+	p->eq_preset = preset;
+	memcpy(p->eq_gains, preset == AUDIOD_EQ_CUSTOM && gains ? gains : audiod_eq_presets[preset],
+	        AUDIOD_EQ_BANDS);
+	p->eq_dirty = true;
+	emit_state(p);
+	deliver(p);
+	pthread_mutex_unlock(&p->mu);
+	return 0;
+}
+
+int player_set_output(struct player *p, unsigned int output) {
+	if (output > AUDIOD_OUT_HEADSET)
+		return -EINVAL;
+	pthread_mutex_lock(&p->mu);
+	if (p->output != output) {
+		p->output = output;
+		audiod_volume_map(p->cfg.step_db10[output], p->level, &p->vol);
+		pthread_cond_broadcast(&p->out_cv);
+		emit_state(p);
+	}
+	deliver(p);
+	pthread_mutex_unlock(&p->mu);
+	return 0;
+}
+
+int player_beep(struct player *p, unsigned int id) {
+	if (id >= AUDIOD_BEEPS)
+		return -EINVAL;
+	pthread_mutex_lock(&p->mu);
+	p->beep_req = (int)id;
+	pthread_cond_broadcast(&p->out_cv);
+	pthread_mutex_unlock(&p->mu);
+	return 0;
+}
+
+static void status_locked(struct player *p, struct audiod_status *st) {
+	memset(st, 0, sizeof(*st));
+	st->state = p->state;
+	st->output = (uint8_t)p->output;
+	st->volume = (uint8_t)p->level;
+	st->eq = (uint8_t)p->eq_preset;
+	st->format = p->pi.format;
+	st->channels = p->pi.channels;
+	st->has_next = p->next != NULL;
+	st->position_ms = p->at_end ? p->pi.duration_ms : position_ms(p);
+	st->duration_ms = p->pi.duration_ms;
+	st->track = p->pi.id;
+	st->sample_rate = p->pi.sample_rate;
+	st->out_rate = p->pi.out_rate;
+	st->underruns = p->st.underruns;
+}
+
+void player_status(struct player *p, struct audiod_status *st) {
+	pthread_mutex_lock(&p->mu);
+	status_locked(p, st);
+	pthread_mutex_unlock(&p->mu);
+}
+
+void player_path(struct player *p, char *buf, size_t cap) {
+	pthread_mutex_lock(&p->mu);
+	const struct track *t = NULL;
+
+	for (unsigned int i = 0; i < 2; i++)
+		if (p->tracks[i].used && p->tracks[i].id == p->pi.id && p->pi.id)
+			t = &p->tracks[i];
+	snprintf(buf, cap, "%s", t ? t->path : "");
+	pthread_mutex_unlock(&p->mu);
+}
+
+void player_get_stats(struct player *p, struct player_stats *st) {
+	pthread_mutex_lock(&p->mu);
+	*st = p->st;
+	pthread_mutex_unlock(&p->mu);
+	acache_get_stats(p->cache, &st->cache);
+	if (st->ring_min_ms == UINT32_MAX)
+		st->ring_min_ms = 0;
+}
+
+void player_reset_stats(struct player *p) {
+	pthread_mutex_lock(&p->mu);
+	memset(&p->st, 0, sizeof(p->st));
+	p->st.ring_min_ms = UINT32_MAX;
+	pthread_mutex_unlock(&p->mu);
+}
+
+void player_set_read_hook(struct player *p, acache_hook hook, void *arg) {
+	acache_set_hook(p->cache, hook, arg);
+}
+
+int player_wait_idle(struct player *p, int timeout_ms) {
+	int waited = 0, err = 0;
+
+	pthread_mutex_lock(&p->mu);
+	while ((p->state == AUDIOD_PLAYING || p->running || p->beep_req >= 0 ||
+	        audiod_beep_active(&p->beep))) {
+		if (timeout_ms >= 0 && waited >= timeout_ms) {
+			err = -ETIMEDOUT;
+			break;
+		}
+		timed_wait(&p->busy_cv, &p->mu, 10);
+		waited += 10;
+	}
+	pthread_mutex_unlock(&p->mu);
+	return err;
+}

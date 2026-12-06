@@ -1,0 +1,162 @@
+/* SPDX-License-Identifier: MIT */
+#include <errno.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+
+#include "fakeout.h"
+
+static int f_start(void *ctx, unsigned int rate, unsigned int output, unsigned int step) {
+	struct fakeout *f = ctx;
+	int err;
+
+	pthread_mutex_lock(&f->mu);
+	err = f->fail_start;
+	if (!err) {
+		if (f->starts < FAKEOUT_STARTS) {
+			f->start_rate[f->starts] = rate;
+			f->start_output[f->starts] = output;
+			f->start_at[f->starts] = f->n;
+		}
+		f->starts++;
+		f->running = true;
+		f->rate = rate;
+		f->output = output;
+		f->step = step;
+	}
+	pthread_mutex_unlock(&f->mu);
+	return err;
+}
+
+static size_t f_block(void *ctx) {
+	return ((struct fakeout *)ctx)->block;
+}
+
+static int f_write(void *ctx, const int16_t *s, size_t n) {
+	struct fakeout *f = ctx;
+
+	pthread_mutex_lock(&f->mu);
+	if (f->n + n > f->cap) {
+		size_t cap = f->cap ? f->cap * 2 : 1u << 16;
+		int16_t *b;
+
+		while (cap < f->n + n)
+			cap *= 2;
+		b = realloc(f->buf, cap * sizeof(*b));
+		if (!b) {
+			pthread_mutex_unlock(&f->mu);
+			return -ENOMEM;
+		}
+		f->buf = b;
+		f->cap = cap;
+	}
+	memcpy(f->buf + f->n, s, n * sizeof(*s));
+	f->n += n;
+	unsigned int rate = f->rate;
+
+	pthread_mutex_unlock(&f->mu);
+	if (f->realtime && rate) {
+		long ns = (long)((uint64_t)n / 2 * 1000000000u / rate);
+		struct timespec ts = {ns / 1000000000L, ns % 1000000000L};
+
+		nanosleep(&ts, NULL);
+	}
+	return 0;
+}
+
+static int f_volume(void *ctx, unsigned int step) {
+	struct fakeout *f = ctx;
+
+	pthread_mutex_lock(&f->mu);
+	f->step = step;
+	f->volumes++;
+	pthread_mutex_unlock(&f->mu);
+	return 0;
+}
+
+static int f_stop(void *ctx) {
+	struct fakeout *f = ctx;
+
+	pthread_mutex_lock(&f->mu);
+	f->running = false;
+	f->stops++;
+	pthread_mutex_unlock(&f->mu);
+	return 0;
+}
+
+const struct player_out_ops fakeout_ops = {
+        .start = f_start,
+        .block = f_block,
+        .write = f_write,
+        .volume = f_volume,
+        .stop = f_stop,
+};
+
+void fakeout_init(struct fakeout *f, size_t block, bool realtime) {
+	memset(f, 0, sizeof(*f));
+	pthread_mutex_init(&f->mu, NULL);
+	f->block = block;
+	f->realtime = realtime;
+}
+
+void fakeout_free(struct fakeout *f) {
+	free(f->buf);
+	pthread_mutex_destroy(&f->mu);
+	memset(f, 0, sizeof(*f));
+}
+
+size_t fakeout_take(struct fakeout *f, int16_t **out) {
+	size_t n;
+
+	pthread_mutex_lock(&f->mu);
+	n = f->n;
+	*out = malloc((n ? n : 1) * sizeof(int16_t));
+	if (*out)
+		memcpy(*out, f->buf, n * sizeof(int16_t));
+	pthread_mutex_unlock(&f->mu);
+	return n;
+}
+
+static void le16(uint8_t *p, unsigned int v) {
+	p[0] = (uint8_t)v;
+	p[1] = (uint8_t)(v >> 8);
+}
+
+static void le32(uint8_t *p, uint32_t v) {
+	le16(p, v & 0xFFFF);
+	le16(p + 2, v >> 16);
+}
+
+int wav_write(const char *path, const int16_t *s, size_t frames, unsigned int channels,
+        unsigned int rate) {
+	uint8_t h[44];
+	uint32_t data = (uint32_t)(frames * channels * 2);
+	FILE *fp = fopen(path, "wb");
+	int ok;
+
+	if (!fp)
+		return -errno;
+	memcpy(h, "RIFF", 4);
+	le32(h + 4, 36 + data);
+	memcpy(h + 8, "WAVEfmt ", 8);
+	le32(h + 16, 16);
+	le16(h + 20, 1);
+	le16(h + 22, channels);
+	le32(h + 24, rate);
+	le32(h + 28, rate * channels * 2);
+	le16(h + 32, channels * 2);
+	le16(h + 34, 16);
+	memcpy(h + 36, "data", 4);
+	le32(h + 40, data);
+	ok = fwrite(h, 1, 44, fp) == 44;
+	for (size_t i = 0; ok && i < frames * channels; i++) {
+		uint8_t b[2];
+
+		le16(b, (uint16_t)s[i]);
+		ok = fwrite(b, 1, 2, fp) == 2;
+	}
+	if (fclose(fp) != 0)
+		ok = 0;
+	return ok ? 0 : -EIO;
+}

@@ -17,6 +17,7 @@ static const struct {
         {"tone", tone},
         {"dsp-info", dsp_info_cmd},
         {"dsp-power", dsp_power},
+        {"audio", audio_cmd},
 };
 
 static int split(char *line, char *argv[]) {

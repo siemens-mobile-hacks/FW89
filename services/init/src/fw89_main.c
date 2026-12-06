@@ -5,13 +5,15 @@
  * on the target's message queues with a call between two threads, and idles; debug builds read
  * debug commands from the console instead (debug_cmd.h).
  *
- * It also boots the DSP (platform/dsp.h); a refused stream is logged and the rest goes on.
+ * It also boots the DSP (platform/dsp.h); a refused stream is logged and the rest goes on. Then
+ * it starts audiod (services/audiod), which needs the DSP.
  *
  * Serial lines, matched by test/emu/nuttx_nsh.py and test/emu/dsp_test.py:
  *   fw89_main: start board=<board> build=<release|debug>
  *   fw89_main: bus OK
  *   fw89_main: bus FAIL <step> <errno>
  *   fw89_main: dsp <0|-errno>
+ *   fw89_main: audiod <0|-errno>
  */
 #include <errno.h>
 #include <pthread.h>
@@ -21,6 +23,8 @@
 
 #include <bus/bus.h>
 #include <platform/dsp.h>
+
+#include "audiod/service.h"
 
 #include "debug_cmd.h"
 
@@ -83,6 +87,16 @@ out:
 	return ret;
 }
 
+static void start_audiod(void) {
+	struct audiod_config cfg;
+	int err = audiod_platform_config(&cfg);
+
+	if (!err)
+		err = audiod_start(&cfg);
+	printf("fw89_main: audiod %d\n", err);
+	fflush(stdout);
+}
+
 int fw89_main(int argc, char *argv[]) {
 	(void)argc;
 	(void)argv;
@@ -93,6 +107,7 @@ int fw89_main(int argc, char *argv[]) {
 	fflush(stdout);
 	printf("fw89_main: dsp %d\n", dsp_init());
 	fflush(stdout);
+	start_audiod();
 #ifdef FW89_DEBUG
 	tone_keys_start();
 	debug_cmd_loop();

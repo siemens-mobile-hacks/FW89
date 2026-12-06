@@ -1,0 +1,937 @@
+/* SPDX-License-Identifier: MIT */
+/*
+ * audiod on the host (T5.2): output rates, the resampler, EQ, volume curve and beeps; the
+ * read-ahead with a storage stall; the player's state machine (open, play, pause, seek, stop,
+ * gapless, rate changes, errors); and the bus service with its settings and accessory polling.
+ *
+ *   test_audiod WORKDIR
+ */
+#include <errno.h>
+#include <fcntl.h>
+#include <math.h>
+#include <pthread.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <time.h>
+#include <unistd.h>
+
+#include "../lib/check.h"
+#include "audiod/audiod.h"
+#include "audiod/pipeline.h"
+#include "audiod/service.h"
+#include "bus/bus.h"
+#include "cache.h"
+#include "fakeout.h"
+#include "player.h"
+#include "settings/settings.h"
+
+#define PI 3.14159265358979323846
+
+static const char *work;
+
+static void sleep_ms(long ms) {
+	struct timespec ts = {ms / 1000, (ms % 1000) * 1000000L};
+
+	nanosleep(&ts, NULL);
+}
+
+static char *wpath(const char *name) {
+	static char buf[4][512];
+	static int i;
+
+	i = (i + 1) % 4;
+	snprintf(buf[i], sizeof(buf[i]), "%s/%s", work, name);
+	return buf[i];
+}
+
+/* A WAV whose sample i of channel c is a known function: a sine per channel plus the frame
+ * index in the low bits, so that gaps, repeats and swaps show. */
+static int16_t sig(size_t i, unsigned int c, unsigned int rate) {
+	double f = c ? 660.0 : 440.0;
+
+	return (int16_t)(lrint(8000.0 * sin(2 * PI * f * (double)i / rate)) & ~0xFF) |
+	       (int16_t)((i + c * 7) & 0xFF);
+}
+
+static void make_wav(const char *name, double seconds, unsigned int rate, unsigned int ch) {
+	size_t n = (size_t)lrint(seconds * rate);
+	int16_t *s = malloc(n * ch * sizeof(*s));
+
+	for (size_t i = 0; i < n; i++)
+		for (unsigned int c = 0; c < ch; c++)
+			s[i * ch + c] = sig(i, c, rate);
+	CHECK_INT(wav_write(wpath(name), s, n, ch, rate), 0);
+	free(s);
+}
+
+/* Frequency from rising zero crossings over the middle of a channel. */
+static double zc_freq(const int16_t *s, size_t frames, unsigned int stride, unsigned int rate) {
+	size_t first = 0, last = 0, count = 0;
+
+	for (size_t i = frames / 10 + 1; i < frames - frames / 10; i++)
+		if (s[(i - 1) * stride] < 0 && s[i * stride] >= 0) {
+			if (!count)
+				first = i;
+			last = i;
+			count++;
+		}
+	return count > 1 ? (double)(count - 1) * rate / (double)(last - first) : 0;
+}
+
+static double rms(const int16_t *s, size_t frames, unsigned int stride) {
+	double acc = 0;
+
+	for (size_t i = 0; i < frames; i++)
+		acc += (double)s[i * stride] * s[i * stride];
+	return sqrt(acc / (double)(frames ? frames : 1));
+}
+
+/* --- Pipeline pieces ------------------------------------------------------------------------- */
+
+static void test_out_rate(void) {
+	static const unsigned int t[][2] = {{8000, 32000}, {11025, 44100}, {12000, 48000},
+	        {16000, 32000}, {22050, 44100}, {24000, 48000}, {32000, 32000}, {44100, 44100},
+	        {48000, 48000}, {88200, 44100}, {96000, 48000}, {192000, 48000}, {7350, 44100},
+	        {37800, 44100}, {64000, 32000}, {50000, 48000}, {0, 44100}};
+
+	for (size_t i = 0; i < sizeof(t) / sizeof(t[0]); i++)
+		if (audiod_out_rate(t[i][0]) != t[i][1]) {
+			fprintf(stderr, "out_rate(%u) = %u, expected %u\n", t[i][0], audiod_out_rate(t[i][0]),
+			        t[i][1]);
+			failures++;
+		}
+}
+
+/* Resamples a whole signal in uneven chunks, as the decode thread does. */
+static size_t resample_all(unsigned int in_rate, unsigned int ch, unsigned int out_rate,
+        const int16_t *in, size_t n, int16_t **out) {
+	struct audiod_resampler r;
+	size_t cap, done = 0, pos = 0;
+
+	CHECK_INT(audiod_resampler_init(&r, in_rate, ch, out_rate), 0);
+	cap = (size_t)((uint64_t)n * out_rate / in_rate) + 64;
+	*out = calloc(cap * 2, sizeof(int16_t));
+	while (pos < n) {
+		size_t k = 37 + (pos * 7) % 1500;
+
+		if (k > n - pos)
+			k = n - pos;
+		size_t room = audiod_resampler_max_out(&r, k);
+
+		CHECK(done + room <= cap);
+		if (done + room > cap)
+			break;
+		done += audiod_resample(&r, in + pos * ch, k, *out + done * 2, room);
+		pos += k;
+	}
+	audiod_resampler_free(&r);
+	return done;
+}
+
+static void test_resampler(void) {
+	static const struct {
+		unsigned int in, ch, out;
+		double f0, f1;
+	} cases[] = {
+	        {22050, 1, 44100, 1000, 1000},
+	        {8000, 1, 32000, 440, 440},
+	        {48000, 2, 48000, 997, 3000},
+	        {37800, 2, 44100, 500, 1500},
+	        {11025, 2, 44100, 300, 2000},
+	        {96000, 2, 48000, 1000, 15000},
+	};
+
+	for (size_t c = 0; c < sizeof(cases) / sizeof(cases[0]); c++) {
+		unsigned int in = cases[c].in, ch = cases[c].ch, out = cases[c].out;
+		size_t n = in * 2;
+		int16_t *s = malloc(n * ch * sizeof(*s)), *o;
+
+		for (size_t i = 0; i < n; i++)
+			for (unsigned int k = 0; k < ch; k++)
+				s[i * ch + k] = (int16_t)lrint(
+				        10000.0 * sin(2 * PI * (k ? cases[c].f1 : cases[c].f0) * i / in));
+		size_t got = resample_all(in, ch, out, s, n, &o);
+		double expect = (double)n * out / in;
+
+		/* Lengths: everything but the filter's tail comes out. */
+		CHECK(got <= expect + 2 && got + 200 > expect);
+		for (unsigned int k = 0; k < 2; k++) {
+			double f = zc_freq(o + k, got, 2, out),
+			       want = ch == 1 || !k ? cases[c].f0 : cases[c].f1;
+			double level = 20 * log10(rms(o + k, got, 2) / (10000.0 / sqrt(2.0)));
+
+			if (fabs(f - want) > want * 0.001 || fabs(level) > 0.3) {
+				fprintf(stderr, "resample %u/%u->%u ch%u: %.2f Hz (want %.0f), %.2f dB\n", in, ch,
+				        out, k, f, want, level);
+				failures++;
+			}
+		}
+		if (ch == 1)
+			for (size_t i = 0; i < got; i++)
+				if (o[2 * i] != o[2 * i + 1]) {
+					failures++;
+					fprintf(stderr, "mono upmix differs at %zu\n", i);
+					break;
+				}
+		if (in == out)
+			CHECK(got == n && !memcmp(o, s, n * 4));
+		free(s);
+		free(o);
+	}
+}
+
+static double eq_measure(unsigned int rate, const int8_t gains[AUDIOD_EQ_BANDS], double f) {
+	struct audiod_eq eq;
+	size_t n = rate; /* 1 s */
+	int16_t *s = malloc(n * 4);
+	double in_rms, out_rms;
+
+	audiod_eq_init(&eq, rate);
+	audiod_eq_set(&eq, gains);
+	for (size_t i = 0; i < n; i++)
+		s[2 * i] = s[2 * i + 1] = (int16_t)lrint(4000.0 * sin(2 * PI * f * i / rate));
+	in_rms = rms(s + n, n / 2, 2);
+	audiod_eq_process(&eq, s, n);
+	out_rms = rms(s + n, n / 2, 2);
+	CHECK(rms(s + n + 1, n / 2, 2) == out_rms);
+	free(s);
+	return 20 * log10(out_rms / in_rms);
+}
+
+static void test_eq(void) {
+	static const unsigned int rates[] = {32000, 44100, 48000};
+	static const double freqs[] = {40, 100, 300, 1000, 3000, 8000, 12000};
+
+	for (unsigned int r = 0; r < 3; r++) {
+		for (unsigned int p = 0; p < AUDIOD_EQ_PRESETS; p++) {
+			struct audiod_eq eq;
+
+			audiod_eq_init(&eq, rates[r]);
+			audiod_eq_set(&eq, audiod_eq_presets[p]);
+			for (unsigned int i = 0; i < sizeof(freqs) / sizeof(freqs[0]); i++) {
+				double m = eq_measure(rates[r], audiod_eq_presets[p], freqs[i]);
+				double d = audiod_eq_response_db(&eq, freqs[i]);
+
+				if (fabs(m - d) > 0.15) {
+					fprintf(stderr, "eq %s at %u Hz, %.0f Hz: measured %.2f dB, designed %.2f\n",
+					        audiod_eq_name(p), rates[r], freqs[i], m, d);
+					failures++;
+				}
+			}
+			/* The bass preset's low band: its +6 dB within 1 dB at 40 Hz. */
+			if (p == AUDIOD_EQ_BASS)
+				CHECK(fabs(audiod_eq_response_db(&eq, 40) - 6.0) < 1.0);
+			if (p == AUDIOD_EQ_TREBLE)
+				CHECK(fabs(audiod_eq_response_db(&eq, 14000) - 6.0) < 1.0);
+		}
+	}
+
+	/* Flat is bit-exact; a full-scale signal boosted 12 dB saturates without wrapping. */
+	struct audiod_eq eq;
+	int16_t s[2000], ref[2000];
+	static const int8_t loud[AUDIOD_EQ_BANDS] = {12, 12, 12, 12, 12};
+
+	for (unsigned int i = 0; i < 1000; i++)
+		s[2 * i] = s[2 * i + 1] = ref[2 * i] = ref[2 * i + 1] =
+		        (int16_t)lrint(32767 * sin(2 * PI * 100 * i / 44100.0));
+	audiod_eq_init(&eq, 44100);
+	audiod_eq_process(&eq, s, 1000);
+	CHECK(!memcmp(s, ref, sizeof(s)));
+	audiod_eq_set(&eq, loud);
+	audiod_eq_process(&eq, s, 1000);
+	for (unsigned int i = 1; i < 1000; i++)
+		if ((ref[2 * i] > 16000 && s[2 * i] < 0) || (ref[2 * i] < -16000 && s[2 * i] > 0)) {
+			fprintf(stderr, "eq wrapped at %u: %d -> %d\n", i, ref[2 * i], s[2 * i]);
+			failures++;
+			break;
+		}
+}
+
+static void test_volume(void) {
+	int16_t t[AUDIOD_STEPS + 1];
+	struct audiod_volume v, prev = {0};
+
+	/* The EL71 loudspeaker: 3 dB per step to step 10, 1.5 dB above (route.c). */
+	t[0] = t[1] = -1000;
+	for (unsigned int s = 2; s <= AUDIOD_STEPS; s++)
+		t[s] = (int16_t)(s <= 10 ? -90 - 30 * (10 - (int)s) : -15 * (16 - (int)s));
+	audiod_volume_map(t, 0, &v);
+	CHECK(v.step == 1 && v.gain == 0);
+	audiod_volume_map(t, AUDIOD_VOLUME_MAX, &v);
+	CHECK(v.step == AUDIOD_STEPS && v.gain == 32768 && v.db10 == 0);
+	for (unsigned int l = 1; l <= AUDIOD_VOLUME_MAX; l++) {
+		audiod_volume_map(t, l, &v);
+		double total = t[v.step] / 10.0 + 20 * log10(v.gain / 32768.0);
+		double want =
+		        t[2] / 10.0 + (t[AUDIOD_STEPS] - t[2]) / 10.0 * (l - 1) / (AUDIOD_VOLUME_MAX - 1);
+
+		CHECK(v.gain <= 32768 && v.step >= 2);
+		CHECK(fabs(total - want) < 0.11);
+		CHECK(l == 1 || v.db10 > prev.db10);
+		prev = v;
+	}
+	int16_t s[4] = {32767, -32768, 1000, -1};
+
+	audiod_gain(s, 4, 16384);
+	CHECK(s[0] == 16384 && s[1] == -16384 && s[2] == 500 && s[3] == 0);
+}
+
+static void test_beep(void) {
+	struct audiod_beep_gen b;
+	int16_t s[2 * 4800];
+
+	audiod_beep_init(&b);
+	CHECK(!audiod_beep_active(&b));
+	CHECK_INT(audiod_beep_ms(AUDIOD_BEEP_KEY), 25);
+	CHECK_INT(audiod_beep_ms(AUDIOD_BEEP_ERROR), 300);
+	audiod_beep_start(&b, AUDIOD_BEEP_CONFIRM, 48000);
+	for (unsigned int i = 0; i < 4800; i++)
+		s[2 * i] = s[2 * i + 1] = 10000;
+	audiod_beep_mix(&b, s, 4800); /* 100 ms of the 140 ms beep */
+	CHECK(audiod_beep_active(&b));
+	/* 50 ms in: the music is ducked by 12 dB and the 880 Hz tone is there. */
+	double f = 0;
+	{
+		int16_t ac[2 * 960];
+
+		for (unsigned int i = 0; i < 960; i++)
+			ac[2 * i] = (int16_t)(s[2 * (1920 + i)] - 2500);
+		f = zc_freq(ac, 960, 2, 48000);
+	}
+	CHECK(fabs(f - 880) < 20);
+	for (unsigned int i = 0; i < 4800; i++)
+		s[2 * i] = s[2 * i + 1] = 10000;
+	audiod_beep_mix(&b, s, 4800);
+	CHECK(!audiod_beep_active(&b));
+	CHECK(s[2 * 4799] == 10000);
+}
+
+/* --- Read-ahead ------------------------------------------------------------------------------ */
+
+struct stall {
+	uint64_t at;
+	unsigned int ms;
+	bool done;
+	unsigned int reads;
+};
+
+static void stall_hook(void *arg, unsigned int slot, uint64_t off) {
+	struct stall *s = arg;
+
+	(void)slot;
+	s->reads++;
+	/* Only around `at`: probing reads the end of the file for tags. */
+	if (!s->done && off >= s->at && off < s->at + 65536 && s->ms) {
+		s->done = true;
+		sleep_ms(s->ms);
+	}
+}
+
+static void test_cache(void) {
+	const size_t size = 300000;
+	uint8_t *data = malloc(size), buf[5000];
+	struct acache *c = acache_create(4096, 8, 0);
+	struct acache_file f, g;
+	struct acache_stats st;
+	struct stall hk = {0};
+	int fd;
+
+	for (size_t i = 0; i < size; i++)
+		data[i] = (uint8_t)(i * 7 + (i >> 9));
+	fd = open(wpath("cache.bin"), O_WRONLY | O_CREAT | O_TRUNC, 0644);
+	CHECK(write(fd, data, size) == (ssize_t)size);
+	close(fd);
+	CHECK(c != NULL);
+	acache_set_hook(c, stall_hook, &hk);
+	CHECK_INT(acache_open(c, 0, wpath("cache.bin"), &f), 0);
+	CHECK_INT(acache_open(c, 1, wpath("cache.bin"), &g), 0);
+	CHECK_INT(acache_open(c, 0, wpath("missing.bin"), &f), -ENOENT);
+	CHECK_INT(acache_open(c, 0, wpath("cache.bin"), &f), 0);
+	CHECK(f.r.size(f.r.ctx) == size);
+
+	/* Sequential reads in odd sizes, with random seeks in the other file between them. */
+	uint64_t pos = 0;
+	unsigned int seed = 1;
+
+	while (pos < size) {
+		size_t want = 1 + (seed = seed * 1103515245u + 12345u) % 4999;
+		ssize_t got = f.r.read(f.r.ctx, buf, want);
+
+		CHECK(got > 0);
+		if (got <= 0)
+			break;
+		CHECK(!memcmp(buf, data + pos, (size_t)got));
+		pos += (uint64_t)got;
+		uint64_t at = (seed >> 8) % size;
+
+		CHECK_INT(g.r.seek(g.r.ctx, at), 0);
+		got = g.r.read(g.r.ctx, buf, 100);
+		CHECK(got > 0 && !memcmp(buf, data + at, (size_t)got));
+	}
+	CHECK(f.r.read(f.r.ctx, buf, 10) == 0);
+	CHECK_INT(f.r.seek(f.r.ctx, size + 1), -1);
+	acache_get_stats(c, &st);
+	CHECK(st.hits > st.misses);
+
+	/* The read-ahead: once the decoder has read a block, the next ones arrive on their own. */
+	CHECK_INT(f.r.seek(f.r.ctx, 0), 0);
+	acache_set_active(c, 0);
+	/* After a seek, the second read counts as sequential (cache.h). */
+	CHECK(f.r.read(f.r.ctx, buf, 10) == 10);
+	CHECK(f.r.read(f.r.ctx, buf, 10) == 10);
+	sleep_ms(100);
+	acache_get_stats(c, &st);
+	CHECK(st.ahead_bytes >= 3 * 4096);
+	acache_close(c, 1);
+	CHECK(g.r.read(g.r.ctx, buf, 10) < 0);
+	acache_destroy(c);
+	free(data);
+}
+
+/* --- Player ---------------------------------------------------------------------------------- */
+
+#define MAX_EVENTS 256
+
+struct events {
+	pthread_mutex_t mu;
+	unsigned int n;
+	uint16_t type[MAX_EVENTS];
+	struct audiod_msg m[MAX_EVENTS];
+};
+
+static void on_event(void *arg, uint16_t type, const struct audiod_msg *m, size_t len) {
+	struct events *e = arg;
+
+	pthread_mutex_lock(&e->mu);
+	if (e->n < MAX_EVENTS) {
+		e->type[e->n] = type;
+		memset(&e->m[e->n], 0, sizeof(e->m[0]));
+		memcpy(&e->m[e->n], m, len);
+		e->n++;
+	}
+	pthread_mutex_unlock(&e->mu);
+}
+
+static int find_event(struct events *e, uint16_t type, unsigned int from) {
+	int at = -1;
+
+	pthread_mutex_lock(&e->mu);
+	for (unsigned int i = from; i < e->n && at < 0; i++)
+		if (e->type[i] == type)
+			at = (int)i;
+	pthread_mutex_unlock(&e->mu);
+	return at;
+}
+
+static void steps(int16_t t[AUDIOD_STEPS + 1]) {
+	for (unsigned int s = 0; s <= AUDIOD_STEPS; s++)
+		t[s] = (int16_t)(s <= 1 ? -1000 : -30 * (AUDIOD_STEPS - (int)s));
+}
+
+static struct player *make_player(
+        struct fakeout *fo, struct events *ev, bool offline, unsigned int ring_ms) {
+	struct player_config pc = {0};
+	struct player *p;
+
+	steps(pc.step_db10[0]);
+	steps(pc.step_db10[1]);
+	pc.out = &fakeout_ops;
+	pc.out_ctx = fo;
+	pc.offline = offline;
+	pc.ring_ms = ring_ms;
+	pc.event = on_event;
+	pc.event_arg = ev;
+	memset(ev, 0, sizeof(*ev));
+	pthread_mutex_init(&ev->mu, NULL);
+	CHECK_INT(player_create(&pc, &p), 0);
+	player_set_volume(p, AUDIOD_VOLUME_MAX);
+	return p;
+}
+
+/* Checks that out (stereo) holds the WAV signal's frames from..from+n at offset. */
+static bool same_signal(const int16_t *out, size_t from, size_t n, unsigned int rate,
+        unsigned int ch, const char *what) {
+	for (size_t i = 0; i < n; i++)
+		for (unsigned int c = 0; c < 2; c++)
+			if (out[2 * i + c] != sig(from + i, ch == 1 ? 0 : c, rate)) {
+				fprintf(stderr, "%s: frame %zu ch %u is %d, expected %d (source frame %zu)\n", what,
+				        i, c, out[2 * i + c], sig(from + i, ch == 1 ? 0 : c, rate), from + i);
+				failures++;
+				return false;
+			}
+	return true;
+}
+
+static void test_player_basic(void) {
+	struct fakeout fo;
+	struct events ev;
+	struct player *p;
+	struct audiod_status st;
+	int16_t *out;
+	size_t n;
+
+	make_wav("a44.wav", 1.5, 44100, 2);
+	fakeout_init(&fo, 640, false);
+	p = make_player(&fo, &ev, true, 0);
+	player_status(p, &st);
+	CHECK(st.state == AUDIOD_STOPPED && st.track == 0);
+	CHECK_INT(player_play(p), -ENOENT);
+	CHECK_INT(player_seek(p, 0), -ENOENT);
+
+	CHECK_INT(player_open(p, 0, wpath("a44.wav"), 0, true), 0);
+	CHECK_INT(player_wait_idle(p, 20000), 0);
+	player_status(p, &st);
+	CHECK(st.state == AUDIOD_STOPPED && st.track == 1 && st.out_rate == 44100);
+	CHECK(st.sample_rate == 44100 && st.channels == 2 && st.duration_ms == 1500);
+	CHECK(st.position_ms == 1500);
+	n = fakeout_take(&fo, &out) / 2;
+	CHECK(n >= 66150 && n < 66150 + 320);
+	same_signal(out, 0, 66150, 44100, 2, "play");
+	free(out);
+	CHECK(fo.starts == 1 && fo.stops == 1 && fo.start_rate[0] == 44100);
+	int t = find_event(&ev, AUDIOD_EVT_TRACK, 0), e = find_event(&ev, AUDIOD_EVT_END, 0);
+
+	CHECK(t >= 0 && e > t);
+	if (e >= 0)
+		CHECK(ev.m[e].u.end.track == 1 && !ev.m[e].u.end.next_started);
+
+	/* Play again from the end: starts over. */
+	fo.n = 0;
+	CHECK_INT(player_play(p), 0);
+	CHECK_INT(player_wait_idle(p, 20000), 0);
+	n = fakeout_take(&fo, &out) / 2;
+	CHECK(n >= 66150);
+	same_signal(out, 0, 66150, 44100, 2, "replay");
+	free(out);
+
+	/* Seek while paused, then play: the output starts at the sought frame (WAV seeks exactly). */
+	fo.n = 0;
+	CHECK_INT(player_open(p, 0, wpath("a44.wav"), 0, false), 0);
+	CHECK_INT(player_seek(p, 1000), 0);
+	player_status(p, &st);
+	CHECK(st.state == AUDIOD_PAUSED && st.position_ms == 1000 && st.track == 2);
+	CHECK_INT(player_play(p), 0);
+	CHECK_INT(player_wait_idle(p, 20000), 0);
+	n = fakeout_take(&fo, &out) / 2;
+	CHECK(n >= 22050 && n < 22050 + 320);
+	same_signal(out, 44100, 22050, 44100, 2, "seek");
+	free(out);
+
+	/* Open at a position. */
+	fo.n = 0;
+	CHECK_INT(player_open(p, 0, wpath("a44.wav"), 500, true), 0);
+	CHECK_INT(player_wait_idle(p, 20000), 0);
+	n = fakeout_take(&fo, &out) / 2;
+	same_signal(out, 22050, 44100, 44100, 2, "open at 500 ms");
+	free(out);
+
+	/* Errors. */
+	unsigned int before = ev.n;
+
+	CHECK_INT(player_open(p, 0, wpath("missing.wav"), 0, true), -ENOENT);
+	e = find_event(&ev, AUDIOD_EVT_ERROR, before);
+	CHECK(e >= 0 && ev.m[e].u.error.error == -ENOENT && ev.m[e].u.error.where == AUDIOD_AT_READ);
+	CHECK_INT(player_open(p, 0, wpath("cache.bin"), 0, true), -EPROTO);
+	player_status(p, &st);
+	CHECK(st.state == AUDIOD_STOPPED && st.track == 0);
+	CHECK_INT(player_open(p, 2, wpath("a44.wav"), 0, true), -EINVAL);
+	CHECK_INT(player_set_volume(p, AUDIOD_VOLUME_MAX + 1), -ERANGE);
+	CHECK_INT(player_set_eq(p, AUDIOD_EQ_PRESETS, NULL), -EINVAL);
+	CHECK_INT(player_beep(p, AUDIOD_BEEPS), -EINVAL);
+	player_destroy(p);
+	fakeout_free(&fo);
+}
+
+static void test_player_gapless(void) {
+	struct fakeout fo;
+	struct events ev;
+	struct player *p;
+	int16_t *out;
+	size_t n;
+
+	make_wav("b44.wav", 0.7, 44100, 2);
+	make_wav("c22m.wav", 0.5, 22050, 1);
+	make_wav("d48.wav", 0.4, 48000, 2);
+	fakeout_init(&fo, 640, false);
+	p = make_player(&fo, &ev, true, 0);
+
+	/* a then b, both 44.1 kHz stereo: b follows without a sample missing or added. */
+	CHECK_INT(player_open(p, 0, wpath("a44.wav"), 0, false), 0);
+	CHECK_INT(player_open(p, 1, wpath("b44.wav"), 0, false), 0);
+	struct audiod_status st;
+
+	player_status(p, &st);
+	CHECK(st.has_next);
+	CHECK_INT(player_play(p), 0);
+	CHECK_INT(player_wait_idle(p, 20000), 0);
+	n = fakeout_take(&fo, &out) / 2;
+	CHECK(n >= 66150 + 30870 && n < 66150 + 30870 + 320);
+	same_signal(out, 0, 66150, 44100, 2, "gapless a");
+	if (n >= 66150 + 30870)
+		same_signal(out + 2 * 66150, 0, 30870, 44100, 2, "gapless b");
+	free(out);
+	CHECK(fo.starts == 1);
+	int e = find_event(&ev, AUDIOD_EVT_END, 0),
+	    t = find_event(&ev, AUDIOD_EVT_TRACK, (unsigned int)e);
+
+	CHECK(e >= 0 && ev.m[e].u.end.track == 1 && ev.m[e].u.end.next_started == 1);
+	CHECK(t > e && ev.m[t].u.track.track == 2 && ev.m[t].u.track.gapless == 1);
+	e = find_event(&ev, AUDIOD_EVT_END, (unsigned int)e + 1);
+	CHECK(e >= 0 && ev.m[e].u.end.track == 2 && !ev.m[e].u.end.next_started);
+
+	/* 22.05 kHz mono follows at 44.1 kHz (resampled, so not bit-exact), then 48 kHz: the
+	 * output restarts at the new rate. */
+	fo.n = 0;
+	CHECK_INT(player_open(p, 0, wpath("c22m.wav"), 0, false), 0);
+	CHECK_INT(player_open(p, 1, wpath("d48.wav"), 0, false), 0);
+	unsigned int starts = fo.starts;
+
+	CHECK_INT(player_play(p), 0);
+	CHECK_INT(player_wait_idle(p, 20000), 0);
+	CHECK(fo.starts == starts + 2);
+	CHECK(fo.start_rate[starts] == 44100 && fo.start_rate[starts + 1] == 48000);
+	n = fakeout_take(&fo, &out) / 2;
+	size_t second = fo.start_at[starts + 1] / 2;
+
+	CHECK(second >= 22050 - 100 && second <= 22050 + 320);
+	for (size_t i = 0; i < second; i++)
+		if (out[2 * i] != out[2 * i + 1]) {
+			fprintf(stderr, "mono track not upmixed at %zu\n", i);
+			failures++;
+			break;
+		}
+	if (n > second + 19200)
+		same_signal(out + 2 * second, 0, 19200, 48000, 2, "after rate change");
+	free(out);
+
+	/* The next track arrives after the current one was decoded to its end, but before the
+	 * output got there: it still follows without a gap. */
+	fo.n = 0;
+	CHECK_INT(player_open(p, 0, wpath("b44.wav"), 0, false), 0);
+	sleep_ms(300); /* decoded into the ring, not played */
+	CHECK_INT(player_open(p, 1, wpath("a44.wav"), 0, false), 0);
+	CHECK_INT(player_play(p), 0);
+	CHECK_INT(player_wait_idle(p, 20000), 0);
+	n = fakeout_take(&fo, &out) / 2;
+	CHECK(n >= 30870 + 66150);
+	same_signal(out, 0, 30870, 44100, 2, "late next, first");
+	if (n >= 30870 + 66150)
+		same_signal(out + 2 * 30870, 0, 66150, 44100, 2, "late next, second");
+	free(out);
+
+	/* Stop drops both tracks. */
+	CHECK_INT(player_open(p, 0, wpath("a44.wav"), 0, false), 0);
+	CHECK_INT(player_open(p, 1, wpath("b44.wav"), 0, false), 0);
+	CHECK_INT(player_stop(p), 0);
+	player_status(p, &st);
+	CHECK(st.state == AUDIOD_STOPPED && st.track == 0 && !st.has_next);
+	player_destroy(p);
+	fakeout_free(&fo);
+}
+
+static void test_player_realtime(void) {
+	struct fakeout fo;
+	struct events ev;
+	struct player *p;
+	struct audiod_status st;
+	struct player_stats ps;
+	struct stall hk = {0};
+	int16_t *out;
+	size_t n;
+
+	/* Pause and resume in real time: the output is the file, nothing lost or repeated. */
+	fakeout_init(&fo, 640, true);
+	p = make_player(&fo, &ev, false, 0);
+	CHECK_INT(player_open(p, 0, wpath("a44.wav"), 0, true), 0);
+	sleep_ms(500);
+	CHECK_INT(player_pause(p), 0);
+	sleep_ms(100);
+	player_status(p, &st);
+	CHECK(st.state == AUDIOD_PAUSED && st.position_ms >= 200 && st.position_ms <= 700);
+	CHECK(!fo.running);
+	uint32_t at = st.position_ms;
+
+	sleep_ms(200);
+	player_status(p, &st);
+	CHECK(st.position_ms == at);
+	CHECK_INT(player_play(p), 0);
+	CHECK_INT(player_wait_idle(p, 20000), 0);
+	n = fakeout_take(&fo, &out) / 2;
+	CHECK(n >= 66150);
+	same_signal(out, 0, 66150, 44100, 2, "pause and resume");
+	free(out);
+	CHECK(fo.starts == 2);
+	player_get_stats(p, &ps);
+	CHECK_INT(ps.underruns, 0);
+
+	/* Beeps: mixed while playing; on their own when stopped (the output starts, then stops). */
+	fo.n = 0;
+	unsigned int starts = fo.starts;
+
+	CHECK_INT(player_beep(p, AUDIOD_BEEP_CONFIRM), 0);
+	CHECK_INT(player_wait_idle(p, 5000), 0);
+	CHECK(fo.starts == starts + 1 && fo.start_rate[starts] == 44100 && !fo.running);
+	if (fo.starts != starts + 1 || fo.start_rate[starts] != 44100 || fo.running)
+		fprintf(stderr, "beep: starts %u -> %u, rate %u, running %d\n", starts, fo.starts,
+		        fo.start_rate[starts], fo.running);
+	n = fakeout_take(&fo, &out) / 2;
+	CHECK(n >= 44100 * 140 / 1000 && n < 44100 * 300 / 1000);
+	CHECK(rms(out, n, 2) > 500);
+	free(out);
+	player_destroy(p);
+	fakeout_free(&fo);
+
+	/* A 1.2 s storage stall 4 s into a 44.1 kHz stereo WAV (176 kB/s), after the buffers have
+	 * filled (about 1.4 s of read-ahead and 2 s of PCM): they ride it out. */
+	make_wav("long.wav", 8.0, 44100, 2);
+	fakeout_init(&fo, 640, true);
+	p = make_player(&fo, &ev, false, 0);
+	hk.at = 4 * 176400;
+	hk.ms = 1200;
+	player_set_read_hook(p, stall_hook, &hk);
+	CHECK_INT(player_open(p, 0, wpath("long.wav"), 0, true), 0);
+	CHECK_INT(player_wait_idle(p, 30000), 0);
+	CHECK(hk.done);
+	player_get_stats(p, &ps);
+	CHECK_INT(ps.underruns, 0);
+	n = fakeout_take(&fo, &out) / 2;
+	CHECK(n >= 352800);
+	same_signal(out, 0, 352800, 44100, 2, "stall");
+	free(out);
+	player_destroy(p);
+	fakeout_free(&fo);
+
+	/* A 4 s stall is longer than the buffers: underruns, counted, and playback goes on. */
+	fakeout_init(&fo, 640, true);
+	p = make_player(&fo, &ev, false, 0);
+	memset(&hk, 0, sizeof(hk));
+	hk.at = 4 * 176400;
+	hk.ms = 4000;
+	player_set_read_hook(p, stall_hook, &hk);
+	CHECK_INT(player_open(p, 0, wpath("long.wav"), 0, true), 0);
+	CHECK_INT(player_wait_idle(p, 30000), 0);
+	player_get_stats(p, &ps);
+	CHECK(hk.done && ps.underruns > 0 && ps.underrun_ms > 200);
+	printf("4 s stall: %u underruns, %u ms of silence\n", ps.underruns, ps.underrun_ms);
+	player_destroy(p);
+	fakeout_free(&fo);
+
+	/* The output refusing to start pauses playback with an error. */
+	fakeout_init(&fo, 640, true);
+	fo.fail_start = -EIO;
+	p = make_player(&fo, &ev, false, 0);
+	CHECK_INT(player_open(p, 0, wpath("a44.wav"), 0, true), 0);
+	sleep_ms(400);
+	player_status(p, &st);
+	CHECK(st.state == AUDIOD_PAUSED);
+	int e = find_event(&ev, AUDIOD_EVT_ERROR, 0);
+
+	CHECK(e >= 0 && ev.m[e].u.error.where == AUDIOD_AT_OUTPUT && ev.m[e].u.error.error == -EIO);
+	player_destroy(p);
+	fakeout_free(&fo);
+}
+
+/* --- Service over the bus -------------------------------------------------------------------- */
+
+static int accessory_now = AUDIOD_OUT_SPEAKER;
+
+static int accessory(void *ctx) {
+	(void)ctx;
+	return __atomic_load_n(&accessory_now, __ATOMIC_SEQ_CST);
+}
+
+static void set_accessory(int v) {
+	__atomic_store_n(&accessory_now, v, __ATOMIC_SEQ_CST);
+}
+
+static int call(struct bus *b, uint16_t type, const struct audiod_msg *m, size_t len,
+        struct audiod_status *st) {
+	return audiod_client_call(b, type, m, len, st, 5000);
+}
+
+static struct audiod_status status(struct bus *b) {
+	struct audiod_status st = {0};
+
+	CHECK_INT(call(b, AUDIOD_REQ_STATUS, NULL, 0, &st), 0);
+	return st;
+}
+
+static void start_service(struct fakeout *fo, const char *dir) {
+	struct audiod_config cfg = {0};
+
+	cfg.settings_dir = dir;
+	cfg.out = &fakeout_ops;
+	cfg.out_ctx = fo;
+	steps(cfg.step_db10[0]);
+	steps(cfg.step_db10[1]);
+	cfg.accessory = accessory;
+	cfg.accessory_poll_ms = 50;
+	cfg.save_ms = 300;
+	CHECK_INT(audiod_start(&cfg), 0);
+}
+
+static void test_service(void) {
+	struct fakeout fo;
+	struct bus *ui;
+	struct audiod_msg m;
+	struct audiod_status st;
+	char dir[512], longname[400], longpath[512];
+
+	snprintf(dir, sizeof(dir), "%s/settings", work);
+	mkdir(dir, 0755);
+	unlink(wpath("settings/audio"));
+	memset(longname, 'x', 150);
+	snprintf(longname + 150, sizeof(longname) - 150, ".wav");
+	snprintf(longpath, sizeof(longpath), "%s/%s", work, longname);
+	make_wav(longname, 2.0, 48000, 2);
+
+	fakeout_init(&fo, 640, true);
+	set_accessory(AUDIOD_OUT_HEADSET);
+	start_service(&fo, dir);
+	ui = bus_open(BUS_EP_UI, 0);
+	CHECK(ui != NULL);
+	CHECK_INT(bus_subscribe(ui, BUS_TOPIC_PLAYBACK), 0);
+	st = status(ui);
+	CHECK(st.state == AUDIOD_STOPPED && st.output == AUDIOD_OUT_HEADSET);
+	CHECK(st.volume == AUDIOD_VOLUME_MAX * 6 / 10 && st.eq == AUDIOD_EQ_FLAT);
+
+	/* A path longer than one message, in parts. */
+	CHECK_INT(audiod_client_open(ui, longpath, 0, 0, 1, 5000), 0);
+	sleep_ms(400);
+	st = status(ui);
+	CHECK(st.state == AUDIOD_PLAYING && st.sample_rate == 48000 && st.out_rate == 48000);
+	CHECK(fo.running && fo.output == AUDIOD_OUT_HEADSET);
+	CHECK_INT(audiod_client_open(ui, "/nonexistent/x.mp3", 1, 0, 0, 5000), -ENOENT);
+
+	/* Volume: absolute, relative, clamped; stored. */
+	memset(&m, 0, sizeof(m));
+	m.u.volume.level = 5;
+	CHECK_INT(call(ui, AUDIOD_REQ_VOLUME, &m, sizeof(m.u.volume), NULL), 0);
+	m.u.volume.level = -1;
+	m.u.volume.delta = -10;
+	CHECK_INT(call(ui, AUDIOD_REQ_VOLUME, &m, sizeof(m.u.volume), NULL), 0);
+	CHECK(status(ui).volume == 0);
+	m.u.volume.delta = 3;
+	CHECK_INT(call(ui, AUDIOD_REQ_VOLUME, &m, sizeof(m.u.volume), NULL), 0);
+	CHECK(status(ui).volume == 3);
+
+	/* EQ: a custom set, clamped and stored. */
+	memset(&m, 0, sizeof(m));
+	m.u.eq.preset = AUDIOD_EQ_CUSTOM;
+	m.u.eq.gains[0] = 20;
+	m.u.eq.gains[4] = -3;
+	CHECK_INT(call(ui, AUDIOD_REQ_EQ, &m, sizeof(m.u.eq), NULL), 0);
+	CHECK(status(ui).eq == AUDIOD_EQ_CUSTOM);
+	m.u.eq.preset = 9;
+	CHECK_INT(call(ui, AUDIOD_REQ_EQ, &m, sizeof(m.u.eq), NULL), -EINVAL);
+
+	/* Focus: calls are reserved. Unknown requests: -ENOSYS. */
+	memset(&m, 0, sizeof(m));
+	m.u.focus.focus = AUDIOD_FOCUS_CALL;
+	m.u.focus.acquire = 1;
+	CHECK_INT(call(ui, AUDIOD_REQ_FOCUS, &m, sizeof(m.u.focus), NULL), -ENOTSUP);
+	m.u.focus.focus = AUDIOD_FOCUS_BEEP;
+	CHECK_INT(call(ui, AUDIOD_REQ_FOCUS, &m, sizeof(m.u.focus), NULL), 0);
+	CHECK_INT(call(ui, AUDIOD_EVT_STATE, NULL, 0, NULL), -ENOSYS);
+	m.u.value = AUDIOD_BEEP_KEY;
+	CHECK_INT(call(ui, AUDIOD_REQ_BEEP, &m, sizeof(m.u.value), NULL), 0);
+
+	/* Unplugging the headset pauses (the default) and moves to the loudspeaker. */
+	set_accessory(AUDIOD_OUT_SPEAKER);
+	sleep_ms(300);
+	st = status(ui);
+	CHECK(st.state == AUDIOD_PAUSED && st.output == AUDIOD_OUT_SPEAKER);
+	uint32_t paused_at = st.position_ms;
+
+	/* With the option off, plugging and unplugging only moves the output. */
+	memset(&m, 0, sizeof(m));
+	m.u.options.pause_on_unplug = 0;
+	CHECK_INT(call(ui, AUDIOD_REQ_OPTIONS, &m, sizeof(m.u.options), NULL), 0);
+	CHECK_INT(call(ui, AUDIOD_REQ_PLAY, NULL, 0, NULL), 0);
+	set_accessory(AUDIOD_OUT_HEADSET);
+	sleep_ms(300);
+	set_accessory(AUDIOD_OUT_SPEAKER);
+	sleep_ms(300);
+	st = status(ui);
+	CHECK(st.state == AUDIOD_PLAYING && st.output == AUDIOD_OUT_SPEAKER);
+	CHECK(fo.output == AUDIOD_OUT_SPEAKER);
+
+	/* Seek, then the end of the track: STATE events while playing, END at the end. */
+	m.u.value = 1500;
+	CHECK_INT(call(ui, AUDIOD_REQ_SEEK, &m, sizeof(m.u.value), NULL), 0);
+	bool saw_state = false, saw_end = false;
+
+	for (int i = 0; i < 40 && !saw_end; i++) {
+		struct bus_msg ev;
+
+		if (bus_recv(ui, &ev, 100) < 0)
+			continue;
+		if (ev.h.type == AUDIOD_EVT_STATE)
+			saw_state = true;
+		if (ev.h.type == AUDIOD_EVT_END)
+			saw_end = true;
+	}
+	CHECK(saw_state && saw_end);
+	st = status(ui);
+	CHECK(st.state == AUDIOD_STOPPED && st.position_ms == 2000);
+	CHECK(paused_at > 0);
+
+	/* Settings survive a restart; the resume position was saved. */
+	CHECK_INT(call(ui, AUDIOD_REQ_STOP, NULL, 0, NULL), 0);
+	bus_close(ui);
+	audiod_stop();
+	set_accessory(AUDIOD_OUT_SPEAKER);
+	start_service(&fo, dir);
+	ui = bus_open(BUS_EP_UI, 0);
+	st = status(ui);
+	CHECK(st.volume == 3 && st.eq == AUDIOD_EQ_CUSTOM && st.output == AUDIOD_OUT_SPEAKER);
+	bus_close(ui);
+	audiod_stop();
+	fakeout_free(&fo);
+
+	static const struct settings_key keys[] = {
+	        SETTINGS_KEY_STR(5, "resume_path", "", SETTINGS_VALUE_MAX),
+	        SETTINGS_KEY_INT(6, "resume_ms", 0, 0, INT32_MAX),
+	        SETTINGS_KEY_BLOB(3, "eq_custom", NULL, 0, AUDIOD_EQ_BANDS),
+	};
+	static const struct settings_ns ns = {"audio", SETTINGS_NS_AUDIO, 1, keys, 3, NULL};
+	struct settings *s = settings_open(&ns, dir, NULL);
+	char path[SETTINGS_VALUE_MAX];
+	int8_t g[AUDIOD_EQ_BANDS];
+
+	CHECK(s != NULL);
+	if (s) {
+		settings_get_str(s, 5, path, sizeof(path));
+		CHECK_STR(path, longpath);
+		CHECK(settings_get_int(s, 6) > 0);
+		CHECK(settings_get_blob(s, 3, g, sizeof(g)) == AUDIOD_EQ_BANDS);
+		CHECK(g[0] == AUDIOD_EQ_DB_MAX && g[4] == -3);
+		settings_close(s);
+	}
+}
+
+int main(int argc, char **argv) {
+	char prefix[32];
+
+	if (argc < 2) {
+		fprintf(stderr, "usage: %s WORKDIR\n", argv[0]);
+		return 2;
+	}
+	work = argv[1];
+	mkdir(work, 0755);
+	snprintf(prefix, sizeof(prefix), "/fw89ad%d.", (int)getpid());
+	CHECK_INT(bus_set_prefix(prefix), 0);
+
+	test_out_rate();
+	test_resampler();
+	test_eq();
+	test_volume();
+	test_beep();
+	test_cache();
+	test_player_basic();
+	test_player_gapless();
+	test_player_realtime();
+	test_service();
+	return check_result("test_audiod");
+}
