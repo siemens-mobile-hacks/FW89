@@ -244,6 +244,9 @@ it impossible. To keep it open:
 - paths accept drive letters;
 - the planned ELF loader handles ARM relocations.
 
+*Open (S0.1):* NuttX's own system calls use `svc #0`, so a swilib `swi 0` can't be routed to the
+hook by immediate alone. Settle this if the ElfPack layer is ever taken up.
+
 *Why:* the owner may want it later. Reference: elfloader3-linux, the swilib docs.
 
 ## D18. CI: local first, no synthetic boot stub

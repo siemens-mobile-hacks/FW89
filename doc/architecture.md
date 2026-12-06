@@ -199,9 +199,12 @@ fit the 8 MiB phones.
 
 `tools/fw89.py build --board el71 [--debug]`:
 1. boardgen → generated tables, defconfig fragment, `flashmap.json`.
-2. NuttX build (kernel, chip, board, hal, platform, os adapters, littlefs, vfat), then
-   `make export`. Spike S0.1 decides between this and a nuttx-apps external directory. NuttX's
-   download steps are pre-provisioned from submodules so builds work offline.
+2. NuttX build with **Make** (kernel, chip, board, hal, platform, os adapters, littlefs, vfat)
+   in a `git archive` copy of the submodule, then `make export` (S0.1). NuttX's CMake build
+   only accepts Cortex cores. `libboard.a` is built before the export (otherwise the export
+   leaves it out), and FW89's link step adds the chip's head object, which the export also
+   leaves out. NuttX's download steps are pre-provisioned from submodules so builds work
+   offline ([spikes/S0.1-nuttx.md](spikes/S0.1-nuttx.md)).
 3. CMake builds the rest (lib, services, ui, apps, LVGL, codecs, generated fonts and strings)
    against the export → `fw89-el71.elf` → `objcopy` → `mkimage` fills in the header.
 
@@ -252,6 +255,10 @@ web-tools, V_Klay). It never contains the bootcore.
    - NuttX's own system-call numbers go to NuttX.
    - Every other number goes to a weak `fw89_foreign_swi()` hook, reserved for a possible ElfPack
      layer (D17).
+   - NuttX itself uses `svc #0`, so `swi 0` can't reach the hook; an ElfPack layer would have to
+     tell the two apart another way (open, D17).
+   - The chip owns the head and the vector table. Vectors are high (0xFFFF0000), one 4 KiB SRAM
+     page; VA 0 stays unmapped so NULL dereferences fault (S0.1).
 7. **Board init:**
    - I2C and the PMIC ID;
    - a watchdog thread with a liveness check, so a hung service resets the phone;

@@ -15,6 +15,7 @@ readonly APT_PACKAGES=(
 	"cmake:command cmake"
 	"ninja-build:command ninja"
 	"genromfs:command genromfs"
+	"kconfig-frontends-nox:command kconfig-tweak"
 	"python3-venv:python import ensurepip, venv"
 	"perl:command perl"
 	"nodejs:command node"

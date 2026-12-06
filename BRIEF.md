@@ -153,3 +153,13 @@ exactly these names.
   - `test/host/` is a standalone CMake/ctest project run by check.sh tier 3; add host tests
     there.
   - The main tree and every worktree need their own `.venv` (`scripts/setup-toolchain.sh`).
+- **S0.1** (`doc/spikes/S0.1-nuttx.md`; spike code on branch `fw89-nuttx-spike`, `os/nuttx/spike/`):
+  - NuttX 13.1.1 runs unmodified with an out-of-tree ARM926 chip; build with Make and
+    `make export`, never NuttX's CMake.
+  - Atomics: C11 `<stdatomic.h>` on integer and pointer types only. `atomic_flag`, the
+    `__sync_*` builtins and fetch-NAND don't link. NuttX's helpers mask IRQ only, so they are
+    not FIQ-safe.
+  - `hal/os.h` opaque storage: 48 bytes, aligned to 8 (covers `sem_t` and `mutex_t`).
+  - DMA: `hal_dcache_clean` drains the write buffer after `up_clean_dcache`.
+  - NuttX compiles without `-nostdinc`, so newlib headers can leak in; the layering lint can't
+    rely on include paths alone.

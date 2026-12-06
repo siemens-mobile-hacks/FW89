@@ -1,0 +1,56 @@
+# Allocated sections of the S0.1 spike images (arm-none-eabi-size -A; nuttx-13.1.1, arm-none-eabi-gcc 14.2.1)
+# size in bytes (decimal), address in hex. .pgtable and .vecpage are NOLOAD (SRAM, or low RAM on versatilepb).
+
+## spike-pmb nsh
+section            size  address
+.text            131592  0xa0080000
+.ARM.exidx            8  0xa00a0208
+.pgtable          20480  0x00080000
+.vecpage           4096  0x00085000
+.data               904  0xa8000000
+.bss               6680  0xa8000390
+
+## spike-pmb ostest
+section            size  address
+.text            203900  0xa0080000
+.ARM.exidx            8  0xa00b1c7c
+.pgtable          20480  0x00080000
+.vecpage           4096  0x00085000
+.data               928  0xa8000000
+.bss               8328  0xa80003a0
+
+## spike-pmb fs
+section            size  address
+.text            193400  0xa0080000
+.ARM.exidx            8  0xa00af378
+.pgtable          20480  0x00080000
+.vecpage           4096  0x00085000
+.data               936  0xa8000000
+.bss               6680  0xa80003b0
+
+## spike-vpb nsh
+section            size  address
+.text            203840  0x34000000
+.ARM.exidx            8  0x34031c40
+.pgtable          20480  0x00100000
+.vecpage           4096  0x00105000
+.data               928  0x00106000
+.bss               8328  0x001063a0
+
+## spike-vpb tickless
+section            size  address
+.text            205824  0x34000000
+.ARM.exidx            8  0x34032400
+.pgtable          20480  0x00100000
+.vecpage           4096  0x00105000
+.data               956  0x00106000
+.bss               8344  0x001063c0
+
+## export-link fw89-spike.elf
+section            size  address
+.text             79782  0x34000000
+.ARM.exidx            8  0x340137a8
+.pgtable          20480  0x00100000
+.vecpage           4096  0x00105000
+.data               860  0x00106000
+.bss               6616  0x00106360

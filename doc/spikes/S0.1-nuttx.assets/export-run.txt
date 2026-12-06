@@ -1,0 +1,8 @@
+SWI arm 0x42 -> 0x00421234 OK
+SWI thumb 0x17 -> 0x00175678 OK
+FW89 export spike
+SIZE sem_t=16 pthread_mutex_t=24 pthread_cond_t=24 mqd_t=4 mutex_t=16 rmutex_t=20
+THREADS counter=4000 OK
+MQ ping OK
+SLEEP 2s took 2010 ms
+FW89 export spike done
