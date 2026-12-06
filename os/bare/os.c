@@ -1,7 +1,9 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * hal/os.h on bare metal: one thread, no interrupt dispatch (T2.3 adds the VIC), MMU and D-cache
- * off. Every wait spins and serves the PMIC watchdog; hal_log writes to the polled USART0.
+ * hal/os.h on bare metal: one thread, MMU and D-cache off. Interrupts are dispatched through the
+ * VIC once bare_os_init() has run; handlers run with IRQ masked (no nesting). Time comes from
+ * polling the STM. Every wait spins and serves the PMIC watchdog; hal_log writes to the polled
+ * USART0.
  */
 #include <stdarg.h>
 #include <stdbool.h>
@@ -11,29 +13,118 @@
 #include <hal/os.h>
 #include <hal/stm.h>
 #include <hal/usart.h>
+#include <hal/vic.h>
 #include <hal/wdt.h>
 
+#include "bare.h"
+
 #define DMA_POOL_SIZE 0x8000u
+#define PSR_I         0x80u
+
+/* Linker symbols (os/bare/fw89-bare.ld). */
+extern uint32_t _eronly[], _sdata[], _edata[], _sbss[], _ebss[];
+
+void bare_vectors_install(void);
+void bare_irq_dispatch(void);
+_Noreturn void bare_exception(uint32_t kind, uint32_t pc, uint32_t spsr);
+
+void bare_init_ram(void) {
+	const uint32_t *src = _eronly;
+
+	for (uint32_t *dst = _sdata; dst < _edata;)
+		*dst++ = *src++;
+	for (uint32_t *dst = _sbss; dst < _ebss;)
+		*dst++ = 0;
+}
+
+static struct {
+	hal_irq_handler_t handler;
+	void *arg;
+	uint8_t prio;
+	bool enabled;
+} irqs[HAL_VIC_SOURCES];
+
+static uint32_t unhandled;
+
+static bool irq_valid(int irq) {
+	return irq > 0 && irq < HAL_VIC_SOURCES;
+}
+
+void bare_os_init(void) {
+	hal_vic_init();
+	bare_vectors_install();
+	for (int irq = 1; irq < HAL_VIC_SOURCES; irq++) {
+		if (irqs[irq].enabled)
+			hal_vic_set_prio(irq, irqs[irq].prio);
+	}
+	hal_irq_restore(hal_irq_save() & ~PSR_I);
+}
+
+void bare_irq_dispatch(void) {
+	int irq = hal_vic_irq_claim();
+
+	if (irq == 0)
+		return;
+	if (irq_valid(irq) && irqs[irq].handler) {
+		irqs[irq].handler(irq, irqs[irq].arg);
+	} else {
+		hal_vic_set_prio(irq, 0);
+		if (irq_valid(irq))
+			irqs[irq].enabled = false;
+		unhandled++;
+	}
+	hal_vic_irq_done();
+}
+
+uint32_t bare_irq_unhandled(void) {
+	return unhandled;
+}
 
 int hal_irq_attach(int irq, hal_irq_handler_t handler, void *arg) {
-	(void)irq;
-	(void)handler;
-	(void)arg;
-	return -1;
+	if (!irq_valid(irq))
+		return -1;
+
+	hal_irqstate_t state = hal_irq_save();
+	irqs[irq].handler = handler;
+	irqs[irq].arg = arg;
+	if (irqs[irq].prio == 0)
+		irqs[irq].prio = HAL_IRQ_PRIO_DEFAULT;
+	hal_irq_restore(state);
+	return 0;
 }
 
 void hal_irq_enable(int irq) {
-	(void)irq;
+	if (!irq_valid(irq))
+		return;
+
+	hal_irqstate_t state = hal_irq_save();
+	if (irqs[irq].prio == 0)
+		irqs[irq].prio = HAL_IRQ_PRIO_DEFAULT;
+	irqs[irq].enabled = true;
+	hal_vic_set_prio(irq, irqs[irq].prio);
+	hal_irq_restore(state);
 }
 
 void hal_irq_disable(int irq) {
-	(void)irq;
+	if (!irq_valid(irq))
+		return;
+
+	hal_irqstate_t state = hal_irq_save();
+	irqs[irq].enabled = false;
+	hal_vic_set_prio(irq, 0);
+	hal_irq_restore(state);
 }
 
 int hal_irq_set_prio(int irq, int prio) {
-	(void)irq;
-	(void)prio;
-	return -1;
+	if (!irq_valid(irq) || prio < HAL_IRQ_PRIO_MIN || prio > HAL_IRQ_PRIO_MAX)
+		return -1;
+
+	hal_irqstate_t state = hal_irq_save();
+	irqs[irq].prio = (uint8_t)prio;
+	if (irqs[irq].enabled)
+		hal_vic_set_prio(irq, prio);
+	hal_irq_restore(state);
+	return 0;
 }
 
 hal_irqstate_t hal_irq_save(void) {
@@ -180,7 +271,7 @@ static void put_number(uint32_t v, unsigned int base, bool negative, unsigned in
 }
 
 /* Enough of printf for driver messages: %c %s %d %i %u %x %p %%, a width and the 0 and l flags. */
-static void bare_vprint(const char *fmt, va_list ap) {
+void bare_vprintf(const char *fmt, va_list ap) {
 	for (; *fmt; fmt++) {
 		if (*fmt != '%') {
 			hal_usart0_putc(*fmt);
@@ -230,11 +321,19 @@ static void bare_vprint(const char *fmt, va_list ap) {
 	}
 }
 
+void bare_printf(const char *fmt, ...) {
+	va_list ap;
+
+	va_start(ap, fmt);
+	bare_vprintf(fmt, ap);
+	va_end(ap);
+}
+
 void hal_vlog(enum hal_log_level level, const char *fmt, va_list ap) {
 	static const char *const prefix[] = {"E ", "W ", "I ", "D "};
 
 	hal_usart0_puts(prefix[level <= HAL_LOG_DEBUG ? level : HAL_LOG_DEBUG]);
-	bare_vprint(fmt, ap);
+	bare_vprintf(fmt, ap);
 	hal_usart0_putc('\n');
 }
 
@@ -253,10 +352,46 @@ _Noreturn void hal_panic(const char *fmt, ...) {
 	hal_irq_save();
 	hal_usart0_puts("PANIC ");
 	va_start(ap, fmt);
-	bare_vprint(fmt, ap);
+	bare_vprintf(fmt, ap);
 	va_end(ap);
 	hal_usart0_putc('\n');
 	hal_usart0_flush();
 	for (;;)
 		;
+}
+
+/* vectors.S's EXC_* values. */
+enum {
+	EXC_RESET,
+	EXC_UNDEF,
+	EXC_SWI,
+	EXC_PABT,
+	EXC_DABT,
+	EXC_RESERVED,
+	EXC_FIQ,
+	EXC_KINDS
+};
+
+/* Called by vectors.S in the exception's mode, on its own stack. */
+_Noreturn void bare_exception(uint32_t kind, uint32_t pc, uint32_t spsr) {
+	static const char *const names[EXC_KINDS] = {
+	        [EXC_RESET] = "jump to address 0",
+	        [EXC_UNDEF] = "undefined instruction",
+	        [EXC_SWI] = "SWI",
+	        [EXC_PABT] = "prefetch abort",
+	        [EXC_DABT] = "data abort",
+	        [EXC_RESERVED] = "reserved vector",
+	        [EXC_FIQ] = "FIQ",
+	};
+	uint32_t fsr = 0, far = 0;
+
+	if (kind == EXC_PABT)
+		__asm__ volatile("mrc p15, 0, %0, c5, c0, 1" : "=r"(fsr));
+	if (kind == EXC_DABT) {
+		__asm__ volatile("mrc p15, 0, %0, c5, c0, 0" : "=r"(fsr));
+		__asm__ volatile("mrc p15, 0, %0, c6, c0, 0" : "=r"(far));
+	}
+	hal_panic("%s at pc=%08x spsr=%08x fsr=%08x far=%08x",
+	        kind < EXC_KINDS ? names[kind] : "exception", (unsigned)pc, (unsigned)spsr,
+	        (unsigned)fsr, (unsigned)far);
 }
