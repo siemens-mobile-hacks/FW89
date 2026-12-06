@@ -13,7 +13,7 @@
 #include <unistd.h>
 
 #include "service.h"
-#include "tags/textconv.h"
+#include "text/text.h"
 
 #define N_TRACKS 5000
 
