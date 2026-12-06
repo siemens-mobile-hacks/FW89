@@ -46,6 +46,7 @@ Step-by-step, where order matters.
 |---|---|
 | `boot-handover.md`, `clocks.md`, `watchdog.md`, `ebu-sdram.md` | T0.4 |
 | `dsp-boot.md`, `dsp-audio-el71.md`, `dsp-audio-s75.md`, `dsp-memory-map.md` | S0.2 |
+| `interrupts.md`, `timers.md`, `usart.md` | T2.1 |
 | `nor-flash.md` | T3.1 |
 | `display.md` | T3.2 |
 | `keypad.md` | T3.3 |

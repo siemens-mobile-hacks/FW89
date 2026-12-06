@@ -1,0 +1,113 @@
+/* SPDX-License-Identifier: MIT */
+/*
+ * FW89's NuttX image (doc/architecture.md section 4, "Image layout" and "Memory map at run
+ * time"). Preprocessed by NuttX's build.
+ *
+ * - .text runs in place from the fw region at 0xA0080000, the same on every phone. Its first
+ *   0x100 bytes are only reserved: fw89img mkimage writes the trampoline, the 0x38 pointer,
+ *   "CJKT" and the FW89 header there. hal/src/boot/head.S's __start is at 0xA0080100.
+ * - SRAM: the L1 page table (16 KiB aligned), the vector page, the coarse tables, .ramfunc
+ *   (copied by hal_boot_early()), .sram_noinit, and the boot stack at the top.
+ * - .data, .bss, the idle stack (CONFIG_IDLETHREAD_STACKSIZE after .bss) and the heap in SDRAM.
+ */
+#include <nuttx/config.h>
+
+MEMORY
+{
+	flash (rx) : ORIGIN = 0xA0080000, LENGTH = 0x00F00000
+	sram (rwx) : ORIGIN = 0x00080000, LENGTH = 96K
+	sdram (rwx) : ORIGIN = CONFIG_RAM_START, LENGTH = CONFIG_RAM_SIZE
+}
+
+OUTPUT_ARCH(arm)
+ENTRY(__start)
+
+BOOT_STACK_SIZE = 8K;
+
+SECTIONS
+{
+	.text : {
+		_stext = ABSOLUTE(.);
+		. = 0x100;
+		KEEP(*(.head))
+		*(.text .text.*)
+		*(.fixup)
+		*(.gnu.warning)
+		*(.rodata .rodata.*)
+		*(.gnu.linkonce.t.*)
+		*(.glue_7)
+		*(.glue_7t)
+		*(.got)
+		*(.gcc_except_table)
+		*(.gnu.linkonce.r.*)
+		_etext = ABSOLUTE(.);
+	} > flash
+
+	.init_section : ALIGN(4) {
+		_sinit = ABSOLUTE(.);
+		KEEP(*(SORT_BY_INIT_PRIORITY(.init_array.*)))
+		KEEP(*(.init_array))
+		_einit = ABSOLUTE(.);
+	} > flash
+
+	.ARM.extab : { *(.ARM.extab*) } > flash
+	.ARM.exidx : {
+		__exidx_start = ABSOLUTE(.);
+		*(.ARM.exidx*)
+		__exidx_end = ABSOLUTE(.);
+	} > flash
+
+	.pgtable (NOLOAD) : ALIGN(16384) {
+		*(.pgtable.l1)
+		*(.vecpage)
+		*(.pgtable.l2)
+	} > sram
+
+	.ramfunc : ALIGN(4) {
+		_sramfunc = .;
+		*(.ramfunc .ramfunc.*)
+		. = ALIGN(4);
+		_eramfunc = .;
+	} > sram AT > flash
+	_framfunc = LOADADDR(.ramfunc);
+
+	.sram_noinit (NOLOAD) : ALIGN(4) {
+		*(.sram_noinit .sram_noinit.*)
+	} > sram
+
+	_boot_stack_top = ORIGIN(sram) + LENGTH(sram);
+	ASSERT(ADDR(.sram_noinit) + SIZEOF(.sram_noinit) <= _boot_stack_top - BOOT_STACK_SIZE,
+		"SRAM: no room for the boot stack")
+
+	.data : ALIGN(4) {
+		_sdata = ABSOLUTE(.);
+		*(.data .data.*)
+		*(.gnu.linkonce.d.*)
+		CONSTRUCTORS
+		. = ALIGN(4);
+		_edata = ABSOLUTE(.);
+	} > sdram AT > flash
+	_eronly = LOADADDR(.data);
+
+	.bss (NOLOAD) : ALIGN(8) {
+		_sbss = ABSOLUTE(.);
+		*(.bss .bss.*)
+		*(.gnu.linkonce.b.*)
+		*(COMMON)
+		. = ALIGN(8);
+		_ebss = ABSOLUTE(.);
+	} > sdram
+
+	.comment 0 : { *(.comment) }
+	.debug_abbrev 0 : { *(.debug_abbrev) }
+	.debug_info 0 : { *(.debug_info) }
+	.debug_line 0 : { *(.debug_line) }
+	.debug_str 0 : { *(.debug_str) }
+	.debug_aranges 0 : { *(.debug_aranges) }
+	.debug_frame 0 : { *(.debug_frame) }
+	.debug_loc 0 : { *(.debug_loc) }
+	.debug_ranges 0 : { *(.debug_ranges) }
+	.debug_rnglists 0 : { *(.debug_rnglists) }
+	.debug_line_str 0 : { *(.debug_line_str) }
+	.debug_loclists 0 : { *(.debug_loclists) }
+}

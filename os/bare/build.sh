@@ -30,7 +30,7 @@ os_inc=(-Ihal/include -I"$out/gen")
 
 hal_src=(hal/src/boot/head.S hal/src/boot/boot.c hal/src/boot/wdt.c hal/src/boot/clock.c
 	hal/src/boot/ebu.c hal/src/boot/hwid.c hal/src/stm/stm.c hal/src/usart/usart.c)
-os_src=(os/bare/main.c)
+os_src=(os/bare/main.c os/bare/os.c)
 
 objs=()
 compile() {

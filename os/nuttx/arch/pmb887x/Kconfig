@@ -1,0 +1,35 @@
+#
+# SPDX-License-Identifier: MIT
+#
+# FW89's out-of-tree NuttX chip for the Infineon PMB887x (ARM926EJ-S). NuttX sources it through
+# CONFIG_ARCH_CHIP_CUSTOM_DIR; see doc/development.md, "NuttX image".
+#
+
+config PMB887X
+	bool
+	default y
+	depends on ARCH_ARM
+	select ARCH_ARM926EJS
+	select ARCH_HAVE_IRQPRIO
+	select ARCH_HAVE_UDELAY
+	select ARCH_HAVE_DYNAMIC_UDELAY
+	select ARCH_IDLE_CUSTOM
+	select UART0_SERIALDRIVER
+
+if PMB887X
+
+config PMB887X_GPTU_HZ
+	int "GPTU input clock in Hz"
+	default 26000000
+	---help---
+		GPTU0 counts FPI2, which FW89 leaves on the 26 MHz oscillator (doc/hw/clocks.md).
+
+config PMB887X_FIQ_SELFTEST
+	bool "Raise one FIQ at boot"
+	default n
+	---help---
+		Routes SCU external interrupt 0 to FIQ once before the scheduler starts and prints
+		"FIQ selftest OK" if the FIQ handler saw it. The handler's log line follows from the
+		first timer tick.
+
+endif

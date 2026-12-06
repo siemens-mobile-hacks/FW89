@@ -1,0 +1,52 @@
+/* SPDX-License-Identifier: MIT */
+/*
+ * The PMB887x chip's interface to NuttX's common code ("chip.h") and to the board. No register
+ * definitions here: board sources include this file and must not see them.
+ */
+#ifndef __ARCH_PMB887X_CHIP_H
+#define __ARCH_PMB887X_CHIP_H
+
+#include <nuttx/config.h>
+
+#ifndef __ASSEMBLY__
+#include <stddef.h>
+#include <stdint.h>
+
+/*
+ * One entry of the board's memory map, identity mapped (VA = PA). An entry whose address and
+ * size are 1 MiB aligned becomes L1 sections; any other entry 4 KiB pages in a coarse table.
+ */
+struct pmb887x_map {
+	uint32_t base;
+	uint32_t size;
+	uint8_t attr;
+};
+
+enum pmb887x_attr {
+	PMB887X_ROM_CACHED,   /* code banks, XIP: read-only, write-back cacheable */
+	PMB887X_RAM_CACHED,   /* SDRAM, SRAM: read-write, write-back */
+	PMB887X_RAM_UNCACHED, /* NOR data banks: read-write, not cacheable, not bufferable */
+	PMB887X_DEVICE,       /* peripherals: strongly ordered */
+};
+
+/* Provided by the board. */
+extern const struct pmb887x_map g_pmb887x_map[];
+extern const size_t g_pmb887x_nmap;
+
+/* Builds the page tables, maps the vector page at 0xFFFF0000 and enables the MMU and caches. */
+void pmb887x_mmu_init(void);
+
+/* Clean a range of the D-cache and drain the write buffer (before a memory-to-device DMA). */
+void pmb887x_dcache_clean(uintptr_t start, uintptr_t end);
+
+/* FIQ: installed, but every source routed to it is masked and logged from the timer tick. */
+void pmb887x_fiq_init(void);
+void pmb887x_fiq_report(void);
+#ifdef CONFIG_PMB887X_FIQ_SELFTEST
+void pmb887x_fiq_selftest(void);
+#endif
+
+void pmb887x_lowputs(const char *s);
+#endif
+
+#endif
