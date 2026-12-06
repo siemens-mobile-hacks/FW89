@@ -78,6 +78,7 @@ struct player {
 	unsigned int n_marks;
 	bool eos;
 	uint64_t eos_at;
+	bool filled; /* the ring has held half its size since the last flush */
 
 	/* Output side. */
 	uint8_t state; /* enum audiod_state */
@@ -262,6 +263,7 @@ static void flush_ring(struct player *p) {
 	p->wr = p->rd;
 	p->n_marks = 0;
 	p->eos = false;
+	p->filled = false;
 	p->dec_done = false;
 	p->at_end = false;
 	pthread_cond_broadcast(&p->dec_cv);
@@ -585,7 +587,11 @@ static void *output_main(void *arg) {
 			ring_get(p, p->blk, got);
 			uint64_t ring_ms = (p->wr - p->rd) * 1000 / rate;
 
-			if (ring_ms < p->st.ring_min_ms)
+			/* The lowest level while streaming: not the prefill after a flush, nor the
+			 * drain after the last track's end. */
+			if (p->wr - p->rd >= p->ring_frames / 2)
+				p->filled = true;
+			if (p->filled && !p->eos && ring_ms < p->st.ring_min_ms)
 				p->st.ring_min_ms = (uint32_t)ring_ms;
 			pthread_cond_broadcast(&p->dec_cv);
 			bool boundary = (p->eos && p->rd >= p->eos_at);
@@ -1002,7 +1008,11 @@ static void status_locked(struct player *p, struct audiod_status *st) {
 	st->eq = (uint8_t)p->eq_preset;
 	st->format = p->pi.format;
 	st->channels = p->pi.channels;
+	/* A next track the decoder has already moved to is still next until the output gets there. */
 	st->has_next = p->next != NULL;
+	for (unsigned int i = 0; i < p->n_marks; i++)
+		if (p->marks[i].announce)
+			st->has_next = true;
 	st->position_ms = p->at_end ? p->pi.duration_ms : position_ms(p);
 	st->duration_ms = p->pi.duration_ms;
 	st->track = p->pi.id;

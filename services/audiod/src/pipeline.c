@@ -119,7 +119,7 @@ size_t audiod_resample(
 
 /* --- EQ ------------------------------------------------------------------------------------- */
 
-const uint16_t audiod_eq_freqs[AUDIOD_EQ_BANDS] = {100, 300, 1000, 3000, 8000};
+const uint16_t audiod_eq_freqs[AUDIOD_EQ_BANDS] = {150, 400, 1000, 2500, 6000};
 
 const int8_t audiod_eq_presets[AUDIOD_EQ_PRESETS][AUDIOD_EQ_BANDS] = {
         [AUDIOD_EQ_FLAT] = {0, 0, 0, 0, 0},

@@ -28,11 +28,17 @@ Trace T-EL71-ACC ([dsp-boot.md](dsp-boot.md#how-the-traces-were-made)).
 
 ## Sequence (FW89)
 
-FW89 (`platform/accessory`) reads AC_RX, AC_CTS, AC_RTS and AC_DCD as levels without
-reconfiguring them, so the console keeps working, and matches them against the board's codes for
-an audio accessory (fact 4). AC_TX is left to the UART, which holds it high when idle; a reading
-taken while a character goes out can be wrong, so audiod only acts on two equal readings in a
-row.
+FW89 (`platform/accessory`) sets AC_CTS, AC_RTS and AC_DCD up as inputs at init and leaves AC_RX
+and AC_TX to the console UART. It reads AC_RX, AC_CTS, AC_RTS, AC_DCD and the level AC_TX reads
+back, and matches the four lines against the board's whole table of codes (facts 2-3), with "TX"
+standing for the TX level just read. A unique match names the accessory. Several matches of
+different kinds (which happens when TX reads low, fact 7) give "other"; so does no match. A
+reading taken while a character goes out can be wrong, so audiod only acts on two equal readings
+in a row.
+
+| # | Fact | Phones | Source | Confidence |
+|---|---|---|---|---|
+| 7 | **In the emulator AC_TX reads 0** while USART0 owns the pin ([../emu-gaps/2026-12-06-ac-tx-reads-low-under-usart.md](../emu-gaps/2026-12-06-ac-tx-reads-low-under-usart.md)). Matched against TX = 0, the EL71's stereo and mono headsets both read 0 0 0 1, which no other EL71 code does, so they are recognised and T5.2's plug and unplug tests run on the stereo one. The EL71 music cable reads 0 0 0 0 like its USB cable and TTY, so it is "other". The S75's stereo headset (0 1 0 0) reads like its desktop charger and its mono headset (0 0 0 0) like its USB cable, so the S75 recognises neither in the emulator. | el71, s75 | T5.2 `test/emu/audiod_test.py` (EL71 hot plug moves audiod to the headset and back) | verified (emulated) |
 
 ## Open questions
 

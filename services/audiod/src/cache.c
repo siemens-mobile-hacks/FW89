@@ -219,7 +219,8 @@ struct acache *acache_create(size_t block_size, unsigned int blocks, int prio) {
 	pthread_mutex_init(&c->mu, NULL);
 	pthread_cond_init(&c->wake, NULL);
 	pthread_cond_init(&c->ready, NULL);
-	if (audiod_thread_start(&c->thread, "audiod-read", prio, 0, reader_main, c) != 0) {
+	if (audiod_thread_start(&c->thread, "audiod-read", prio, AUDIOD_STACK_READER, reader_main, c) !=
+	        0) {
 		pthread_mutex_destroy(&c->mu);
 		pthread_cond_destroy(&c->wake);
 		pthread_cond_destroy(&c->ready);

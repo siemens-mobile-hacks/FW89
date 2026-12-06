@@ -150,7 +150,8 @@ struct audiod_msg {
 
 static_assert(sizeof(struct audiod_msg) <= BUS_PAYLOAD_MAX, "audiod message too large");
 
-/* EQ band centres in Hz (band 0 a low shelf, band 4 a high shelf, the others peaks). */
+/* EQ bands in Hz: band 0 is a low shelf and band 4 a high shelf with their corners (half the
+ * gain) there, flat to within 0.5 dB below 60 Hz and above 12 kHz; bands 1-3 are peaks (Q 0.9). */
 extern const uint16_t audiod_eq_freqs[AUDIOD_EQ_BANDS];
 /* The presets' band gains in dB (AUDIOD_EQ_CUSTOM's entry is the default custom set). */
 extern const int8_t audiod_eq_presets[AUDIOD_EQ_PRESETS][AUDIOD_EQ_BANDS];

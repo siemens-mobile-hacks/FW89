@@ -1,0 +1,235 @@
+# audiod, the audio service (T5.2)
+
+`services/audiod/` plays audio. It decodes through T5.1's registry
+([audiod-decoders.md](audiod-decoders.md)), reads ahead, resamples, applies EQ and volume, mixes
+beeps, routes to the loudspeaker or headset and publishes the playback state on the bus. The
+core (`src/player.c`, `cache.c`, `pipeline.c`, `service.c`, `client.c`) is POSIX C over
+`lib/bus`, `lib/settings` and the decoders, so the same code runs in the host tests and in the
+firmware. `src/out_dsp.c` is the only file that talks to the platform: the DSP PCM path
+(`platform/dsp`), the PMIC volume steps and accessory detection.
+
+## Bus API
+
+Endpoint `BUS_EP_AUDIOD`; messages `struct audiod_msg` (`include/audiod/audiod.h`); helpers in
+`client.c`. Every request replies with 0 or a negative errno.
+
+| Request | Type | Arguments |
+|---|---|---|
+| `AUDIOD_REQ_PATH` | 0x0401 | one part of a path (paths are up to 512 bytes, sent in 48-byte parts before `OPEN`) |
+| `AUDIOD_REQ_OPEN` | 0x0402 | slot 0 (replace the track) or 1 (the next track, for gapless), play, start ms |
+| `AUDIOD_REQ_PLAY`, `PAUSE`, `STOP` | 0x0403-05 | play after the end of a track starts it again |
+| `AUDIOD_REQ_SEEK` | 0x0406 | ms |
+| `AUDIOD_REQ_VOLUME` | 0x0407 | level 0-20, or a step up or down (the volume keys) |
+| `AUDIOD_REQ_EQ` | 0x0408 | preset, or `custom` and five gains of ±12 dB |
+| `AUDIOD_REQ_BEEP` | 0x0409 | key, confirm, error, warning |
+| `AUDIOD_REQ_FOCUS` | 0x040A | player, beeps; `AUDIOD_FOCUS_CALL` is reserved for calls |
+| `AUDIOD_REQ_STATUS` | 0x040B | replies `struct audiod_status` |
+| `AUDIOD_REQ_OPTIONS` | 0x040C | pause on headset unplug (default on) |
+
+Events on `BUS_TOPIC_PLAYBACK`: `AUDIOD_EVT_STATE` (0x0440: state, position, duration, format,
+rate, output, volume, EQ, next track; on every change and once a second while playing),
+`AUDIOD_EVT_TRACK` (0x0441: a track starts playing, with its format and rates),
+`AUDIOD_EVT_ERROR` (0x0442: error code, where: open, decode, read or output) and
+`AUDIOD_EVT_END` (0x0443: end of a track).
+
+Settings (namespace `audio`): volume, EQ preset, custom gains, pause on unplug, and the path and
+position of the current track. The position is saved every 30 s while playing, and on open,
+pause, stop and a pause on unplug. audiod doesn't reopen the track at boot: the player app (T5.4)
+reads `resume_path` and `resume_ms` back and opens it paused at that position if it wants to.
+
+`fw89 audio` (services/init/src/audio_cmd.c) drives all of it from the console: `status`,
+`stats [reset]`, `play|open|next PATH [MS]`, `resume` (play), `pause`, `stop`, `seek MS`, `vol N`,
+`eq NAME [G1..G5]`, `beep ID`, `unplug-pause 0|1`.
+
+## Threads and buffering
+
+| Thread | Priority (SCHED_FIFO) | Stack | Work |
+|---|---:|---:|---|
+| output | 180 | 4 KB | takes blocks from the PCM ring, mixes beeps, EQ and gain, `dsp_pcm_write()` |
+| reader | 170 | 8 KB | serves the decoder's reads from the block cache, then reads ahead |
+| decode | 160 | 16 KB | decoder, resampler; fills the PCM ring |
+| service | 150 | 16 KB | the bus, settings, accessory polling; opens and seeks tracks (the decoders' stack) |
+| UI | 100 | | |
+
+All of them are above the UI, the output highest: the UI can't starve playback, and a slow
+decoder can't starve the output while the ring has data. The service thread needs the decoders'
+stack because `dec_open()` and `dec_seek()` run on it: with 6 KB, opening a Vorbis file
+overflowed into the thread's TLS (found in the emulator).
+
+- **Read-ahead:** 32 blocks of 8 KB (256 KB). A read that continues the previous one is
+  sequential. The reader then keeps up to 28 blocks ahead of it, so 224 KB of compressed data is
+  buffered: 14 s of 128 kbit/s MP3, 5.6 s at 320 kbit/s, about 2 s of 44.1 kHz FLAC and 1.3 s of
+  CD WAV. Read-ahead follows the file being decoded; a next track's probe and first frames go
+  through the cache when it is opened.
+- **PCM ring:** 2 s at 48 kHz (96,000 stereo frames, 384 KB). Playback starts once 200 ms are
+  buffered. Marks in the ring carry track boundaries and rate changes to the output side, so a
+  gapless change of track switches its play info at the exact frame.
+- **Stalls:** read-ahead and ring together ride out much more than 1 s. The host test stalls
+  the file reads in real time: 1.2 s gives 0 underruns, and 4 s gives 51 underruns, 354 ms of
+  silence. An underrun waits at most half a block for data, then writes silence and counts it.
+- **Memory:** about 830 KB of heap while playing: ring 384 KB, cache 256 KB, decoder up to
+  136 KB (AAC), stacks 48 KB, resampler and block buffers a few KB.
+
+## Output format, resampling and gapless
+
+The DSP plays at 32, 44.1 or 48 kHz (D22). audiod always plays stereo, at the rate of the
+source's family:
+
+| Source | Output |
+|---|---|
+| 8, 16, 32 kHz | 32 kHz |
+| 11.025, 22.05, 44.1, 88.2 kHz | 44.1 kHz |
+| 12, 24, 48, 96 kHz | 48 kHz |
+| others | the lowest output rate at or above, else 48 kHz |
+
+Same-family rates resample by whole ratios; the output rate changes only between families
+(the DSP's graph is restarted). Mono is duplicated to both channels.
+
+**Resampler:** SpeexDSP's fixed-point resampler (BSD, `third_party/codecs/speexdsp`, symbols
+prefixed `fw89_`) at quality 4. An own polyphase filter would have been smaller (SpeexDSP is
+7.8 KB), but not better or faster, so the brief's first choice stands. Pitch is exact:
+host renders are within 0.05 % at every rate, and the emulator measures 1000.00 and 1500.00 Hz
+for 22.05 and 48 kHz tones.
+
+**Gapless:** `open` slot 1 (mediad's "next") opens the next track while the current one plays.
+The decoder continues into it without a gap; if the rate changes, the output drains and
+restarts at the new rate at the mark. The host test checks that the frames of two 44.1 kHz WAVs
+come out back to back, with no sample missing or added.
+
+## Volume
+
+21 levels: 0 is mute, and 1-20 are spread evenly in dB over the span of PMIC steps 2-16 (T3.6's
+`audio_route_gain()` codes, 1.5 dB each). That span is 42 dB on the headsets and the S75's
+loudspeaker (2.2 dB per level) and 33 dB on the EL71's loudspeaker (3 dB steps up to step 10,
+1.5 dB above; 1.7 dB per level). For each level, audiod picks the quietest step at or above the
+target and makes up the rest with a Q15 digital gain (0 to -3 dB). So the curve is even in dB,
+and the DSP's input keeps full resolution at the top level. One level serves both outputs, and
+each output has its own step table. The S75's steps other than 12 are T3.6's 3 dB assumption
+(platform/pmic/route.c), so its curve is only as even as that assumption.
+
+## EQ
+
+ARM biquads (D11's fallback: the DSP's JTAB EQ isn't confirmed working). Five bands, from the
+RBJ cookbook:
+
+| Band | Type | Hz |
+|---|---|---|
+| 0 | low shelf (slope 1) | 150 |
+| 1-3 | peak (Q 0.9) | 400, 1000, 2500 |
+| 4 | high shelf (slope 1) | 6000 |
+
+The shelves' corners put half the gain at 150 Hz and 6 kHz, and the full gain (within 0.5 dB)
+below 60 Hz and above 12 kHz.
+
+| Preset | dB per band |
+|---|---|
+| flat | 0 0 0 0 0 |
+| bass | 6 2 0 0 0 |
+| treble | 0 0 0 2 6 |
+| vocal | -2 0 3 2 -1 |
+| rock | 4 1 -2 1 4 |
+| custom | user, ±12 |
+
+Coefficients are Q28; samples carry 8 extra bits inside each band and saturate. Bands at 0 dB
+are skipped, so flat costs nothing. EQ runs before the volume gain, and boosts can clip a full
+scale source (as in most players).
+
+Measured: the host test (`test_audiod_render.py`) checks every preset against flat on noise,
+within 1.5 dB of each band's gain and within 1 dB where it is 0. In the emulator, bass raises
+40-80 Hz by **+5.86 dB** (preset 6 dB) and 900-1100 Hz by +0.45 dB.
+
+## Beeps and focus
+
+Beeps are generated at the output rate and mixed in at -12 dBFS peak, while the music is ducked
+by 12 dB with 5 ms ramps. Key: 1 kHz 25 ms. Confirm: 880 Hz 60 ms, then 1320 Hz 80 ms. Error:
+440 Hz 120 ms twice, 60 ms apart. Warning: 660 Hz 150 ms. A beep with nothing playing starts the
+output at its own rate. Focus: the player and beeps always share the output this way; the
+`FOCUS` request accepts both and refuses `AUDIOD_FOCUS_CALL` with -ENOTSUP. That slot is for
+calls, which will take the output and pause the player.
+
+## Routing
+
+`accessory_detect()` (platform/accessory, from the stock accessory codes in
+`doc/hw/accessory.md`) is polled every 250 ms. Two equal readings in a row count. A headset moves
+the output to it; anything else moves it to the loudspeaker. Going from the headset to anything
+else pauses playback when "pause on unplug" is set, which is the default. The output restarts
+with the new route at the next block.
+
+## CPU
+
+ARM926 instruction counts under qemu-arm (`test/arm/audio/dspbench.py`, -O2, ~MHz = Minstr ×
+CPI 1.5 as in [audiod-decoders.md](audiod-decoders.md)). Add the decoder's figure from there:
+
+| Source | Output | Resampler Minstr/s | ~MHz | EQ, 5 bands active, + gain Minstr/s | ~MHz |
+|---|---|---:|---:|---:|---:|
+| 8 kHz mono | 32 kHz | 11.6 | 17 | 3.5 | 5 |
+| 16 kHz mono | 32 kHz | 11.7 | 17 | 6.9 | 10 |
+| 22.05 kHz mono | 44.1 kHz | 16.1 | 24 | 9.5 | 14 |
+| 22.05 kHz stereo | 44.1 kHz | 31.8 | 48 | 9.5 | 14 |
+| 32, 44.1, 48 kHz | same | 0 | 0 | 13.8, 19.1, 20.8 | 21, 29, 31 |
+| 96 kHz stereo | 48 kHz | 66.2 | 99 | 41.5 | 62 |
+
+(The EQ column is measured on the output side, so for 96 kHz it includes the larger input
+chunks' work: read it as an upper bound.)
+
+The usual case, 44.1 kHz MP3 with EQ off, is the decoder alone: about 21 MHz. The heaviest
+common case is HE-AAC v2 at 44.1 kHz (56 MHz) plus a 5-band EQ (29 MHz). Resampled stereo is
+the expensive part (32 Minstr/s at 22.05 kHz). If it ever matters, quality 3 roughly halves it.
+96 kHz sources are beyond the ARM with EQ on.
+
+In the emulator, the service's own counters for the 3-minute VBR MP3 show 46.4 s of decode
+thread time for 180 s of audio. That is emulator time with tick resolution, not the phone's.
+
+## Size
+
+EL71 release image, from the link map: audiod 18.7 KB, SpeexDSP 7.8 KB, DSP output and
+accessory detection 0.6 KB, and the decoders it links for the first time 413 KB (T5.1's table).
+So about 440 KB of flash, and 0.6 KB of static RAM; everything else is heap while a track is
+open.
+
+## Tests
+
+- **Host** (`test/host/audio`, ctest `audiod.unit` and `audiod.render`):
+  - `test_audiod.c`: the rate table, resampler lengths, pitch and latency, EQ response against
+    design, volume map, beeps, the cache with read-ahead, and the player offline: basic play,
+    seek, gapless, rate changes, events. It also runs the player in real time with a fake
+    output: pause and resume, beeps and ducking, and 1.2 s and 4 s read stalls. The service
+    over the bus covers settings persistence and accessory changes with pause on unplug.
+  - `audiod_render IN OUT.wav [--eq P] [--gains ...] [--seek MS] [--volume N]`: the host
+    pipeline (same player, decoders, resampler and EQ, offline), which gives the emulator
+    test its references.
+  - `test_audiod_render.py`: output rates and pitch for nine source rates, every EQ preset,
+    sample-exact seek, the volume curve and an MP3.
+- **ARM:** `test/arm/audio/dspbench.py` (the CPU table above).
+- **Emulator** (`test/emu/audiod_test.py`, check.sh's emulator tier): see its docstring.
+  Results on 2026-12-06:
+
+| Check | EL71 | S75 |
+|---|---|---|
+| Pipeline match, 32 kHz headset graph (WAV, MP3, AAC, Vorbis, FLAC, AMR-NB, AMR-WB) | 0.994-1.000 per channel | WAV: 0.959 raw, 0.99996 through the graph's fitted response |
+| 44.1 / 48 kHz headset graphs (info) | 0.952 / 0.954 | |
+| EQ bass vs flat, 40-80 Hz | +5.86 dB | |
+| Seek to 60 s | lands at 60000.0 ms | |
+| Pitch 22.05 / 48 kHz | 1000.00 / 1500.00 Hz | |
+| Headset plug, unplug | output moves, unplug pauses | not detectable (gap) |
+| 3-minute VBR MP3 at 44.1 kHz, 199 UI key presses | 0 underruns (audiod and DSP) | |
+
+The capture is compared with the host render after converting the render the way QEMU's mixer
+converts the capture (linear interpolation, `audio/rate_template.h`), at the best of eight
+interpolation phases.
+
+## Emulator observations
+
+- The stock graphs are not transparent. The EL71's loudspeaker graphs boost highs by up to
+  25 dB and cut lows. On 200-4000 Hz noise they reach 0.94-0.96, and less at higher levels
+  (they are not linear). Its headset graphs at 44.1 and 48 kHz reach 0.95. The headset graph at
+  32 kHz stereo is flat (0.9995-1.0000), so the pipeline match is done there.
+- The S75's graph is a band-pass (flat to about 1 dB over 0.7-2 kHz, about -9 dB at 200-400 Hz
+  and 3-4 kHz) with a fade-in of about 2 s. On noise inside its passband, the capture is the host
+  render through a linear filter: 0.99996 through a 64-tap response fitted on the other half of
+  the capture.
+- QEMU's WAV capture leaves out the time the DSP is stopped: tracks follow each other with only
+  the stop and start dip between them.
+- [emu-gaps/2026-12-06-ac-tx-reads-low-under-usart.md](emu-gaps/2026-12-06-ac-tx-reads-low-under-usart.md):
+  the accessory lines that follow AC_TX read 0. The EL71's stereo headset is still recognised;
+  the S75's is not (its code reads like a charger's).
