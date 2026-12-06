@@ -106,10 +106,6 @@ fw89_add_layer_dirs("services/*" services)
 fw89_add_layer_dirs("ui" ui)
 fw89_add_layer_dirs("apps/*" apps)
 
-# Prints a uint32_t with %u; uint32_t is unsigned long on arm-none-eabi. Remove once fixed.
-set_source_files_properties(services/mediad/src/queue.c DIRECTORY services/mediad
-	PROPERTIES COMPILE_OPTIONS -Wno-error=format)
-
 foreach(t IN LISTS FW89_ARM_CODE)
 	get_target_property(type ${t} TYPE)
 	if(NOT type STREQUAL "INTERFACE_LIBRARY")

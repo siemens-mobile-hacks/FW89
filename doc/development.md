@@ -230,7 +230,8 @@ $E stop emu-el71
 **Interactive serial console** (for example NSH), in a real terminal:
 
 ```sh
-python3 tools/emu/emu.py start nsh --device siemens-el71 --flash build/el71/flash-nuttx-nsh.bin --serial
+python3 tools/fw89.py build --board el71 --config nsh && python3 tools/fw89.py flash --board el71 --config nsh
+python3 tools/emu/emu.py start nsh --device siemens-el71 --flash build/el71/flash-nsh.bin --serial
 tail -f build/run/nsh/serial.log & socat -u - UNIX-CONNECT:build/run/nsh/serial-in.sock; kill %1
 python3 tools/emu/emu.py stop nsh
 ```

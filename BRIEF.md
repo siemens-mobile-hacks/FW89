@@ -220,7 +220,7 @@ exactly these names.
   - `lib/` may include only POSIX and other `lib/` code (lint `layering-lib`).
   - check.sh tier 3 prints `lib/` line coverage (`scripts/coverage.py`).
 - **T2.1:**
-  - NuttX images: `os/nuttx/build.sh [--again] el71|s75 nsh|fw89` (until T2.2's `fw89.py`);
+  - NuttX images: `tools/fw89.py build --board B [--config nsh|fw89] [--debug]` (T2.2);
     acceptance pattern `test/emu/nuttx_nsh.py --board B [--uptime S] [--ostest] [--idle S]`.
   - Drivers use `hal/include/hal/os.h` (IRQ attach/enable, delays, time, 48-byte opaque
     mutex/semaphore, DMA cache clean that drains the write buffer, logging); `os/bare` and the
@@ -228,5 +228,15 @@ exactly these names.
   - The PMIC watchdog is served from the NuttX tick interrupt; GPTU0 T2A is the tick, STM is the
     clock (it has no interrupt: `doc/hw/timers.md`).
   - Board Kconfig declares every `CONFIG_FW89_*` option from boardgen; add new ones there.
+- **T2.2** (`doc/development.md`, "Building FW89"):
+  - `tools/fw89.py build|flash|run|clean --board el71|s75 [--debug] [--config fw89|nsh]`;
+    release in `build/<b>/`, debug in `build/<b>-debug/`, flashes `flash.bin` /
+    `flash-nsh.bin` there.
+  - New `lib/*`, `services/*`, `ui`, `apps/*` directories with a `CMakeLists.txt` are picked up
+    automatically; `tools/check_includes.py` enforces layering at compile time; FW89 code builds
+    with `-Werror` (note `uint32_t` is `unsigned long` on arm-none-eabi: use `PRIu32`).
+  - Codec code goes in `third_party/codecs/CMakeLists.txt` (built as ARM) or the
+    `FW89_ARM_CODE` list.
+  - `fw89_main` lives in `services/init/`.
 - **Merges:** `git merge` writes its default message without the trailer; use `-m` with the
   trailer lines, or amend the merge commit. The lint refuses unresolved conflict markers.
