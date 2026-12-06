@@ -1,0 +1,9 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT
+# Runs fw89img (TypeScript) through tsx. See README.md.
+dir=$(dirname "$(readlink -f "$0")")
+if [ ! -d "$dir/node_modules/tsx" ]; then
+	echo "fw89img: dependencies missing; run scripts/setup-toolchain.sh or: pnpm --dir $dir install --frozen-lockfile" >&2
+	exit 1
+fi
+exec node --import "$dir/node_modules/tsx/dist/loader.mjs" "$dir/src/main.ts" "$@"

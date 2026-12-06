@@ -1,0 +1,199 @@
+// SPDX-License-Identifier: MIT
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { parse } from 'smol-toml';
+import { fail, hex } from './util.ts';
+
+export const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
+export const DEFAULT_BOARDS = join(REPO_ROOT, 'boards');
+
+export const KINDS = ['kept', 'fw', 'stock', 'crashlog', 'data', 'spare'] as const;
+export type RegionKind = typeof KINDS[number];
+export const KEPT_NAMES = ['BCORE', 'EELITE', 'EEFULL'] as const;
+// Kinds a board has exactly one region of.
+const SINGLE_KINDS: RegionKind[] = ['fw', 'stock', 'crashlog', 'data'];
+// The bootcore jumps through the word at 0xA0080038 (doc/hw/boot-handover.md).
+export const FW_SLOT_OFFSET = 0x80000;
+// The image header has room for this many regions (header.ts).
+export const MAX_REGIONS = 10;
+
+export interface Region {
+	name: string;
+	kind: RegionKind;
+	start: number;
+	size: number;
+}
+
+export interface Board {
+	name: string;
+	file: string;
+	flash: { base: number; size: number; block: number; mapVersion: number };
+	regions: Region[];
+	bootcore: { name: string; version: number };
+	// 0 when the board file doesn't give one (T1.3 settles the EL71's).
+	hardwareId: number;
+	dsp?: { mask: number; stream?: number; sha256: string[] };
+}
+
+type Table = Record<string, unknown>;
+
+function int(table: Table, key: string, where: string, min = 0, max = 0xFFFFFFFF): number {
+	let value = table[key];
+	if (typeof value === 'bigint')
+		value = Number(value);
+	if (typeof value !== 'number' || !Number.isInteger(value))
+		fail(`${where}: "${key}" must be an integer`);
+	if (value < min || value > max)
+		fail(`${where}: "${key}" = ${value} is out of range`);
+	return value;
+}
+
+function str(table: Table, key: string, where: string): string {
+	const value = table[key];
+	if (typeof value !== 'string')
+		fail(`${where}: "${key}" must be a string`);
+	return value;
+}
+
+function sub(table: Table, key: string, where: string): Table {
+	const value = table[key];
+	if (typeof value !== 'object' || value === null || Array.isArray(value))
+		fail(`${where}: [${key}] is missing`);
+	return value as Table;
+}
+
+export function boardFile(name: string, dir = DEFAULT_BOARDS): string {
+	if (!/^[a-z0-9_-]+$/.test(name))
+		fail(`bad board name "${name}"`);
+	const file = join(dir, `${name}.toml`);
+	if (!existsSync(file))
+		fail(`no board "${name}": ${file} doesn't exist`);
+	return file;
+}
+
+export function loadBoard(name: string, dir = DEFAULT_BOARDS): Board {
+	const file = boardFile(name, dir);
+	let doc: Table;
+	try {
+		doc = parse(readFileSync(file, 'utf8')) as Table;
+	} catch (error) {
+		fail(`${file}: ${(error as Error).message}`);
+	}
+	return checkBoard(name, file, doc);
+}
+
+export function checkBoard(name: string, file: string, doc: Table): Board {
+	const flashTable = sub(doc, 'flash', file);
+	const flash = {
+		base: int(flashTable, 'base', `${file} [flash]`),
+		size: int(flashTable, 'size', `${file} [flash]`, 1),
+		block: int(flashTable, 'block', `${file} [flash]`, 0x1000),
+		mapVersion: int(flashTable, 'map_version', `${file} [flash]`, 1, 0xFFFF),
+	};
+	if (flash.block & (flash.block - 1))
+		fail(`${file}: the erase block 0x${hex(flash.block, 0)} isn't a power of two`);
+
+	const list = flashTable.region;
+	if (!Array.isArray(list) || !list.length)
+		fail(`${file}: the flash map has no [[flash.region]]`);
+	const regions: Region[] = list.map((entry: Table, i: number) => {
+		const where = `${file} [[flash.region]] #${i + 1}`;
+		const kind = str(entry, 'kind', where);
+		if (!(KINDS as readonly string[]).includes(kind))
+			fail(`${where}: unknown kind "${kind}" (kinds: ${KINDS.join(', ')})`);
+		return {
+			name: str(entry, 'name', where),
+			kind: kind as RegionKind,
+			start: int(entry, 'start', where),
+			size: int(entry, 'size', where, 1),
+		};
+	});
+	checkMap(file, flash, regions);
+
+	const bootTable = sub(doc, 'bootcore', file);
+	const bootcore = {
+		name: str(bootTable, 'name', `${file} [bootcore]`),
+		version: int(bootTable, 'version', `${file} [bootcore]`, 0, 0xFFFF),
+	};
+
+	const board: Board = {
+		name, file, flash, regions, bootcore,
+		hardwareId: doc.hardware_id === undefined ? 0 : int(doc, 'hardware_id', file, 0, 0xFFFF),
+	};
+
+	if (doc.dsp !== undefined) {
+		const dspTable = sub(doc, 'dsp', file);
+		const where = `${file} [dsp]`;
+		const hashes = dspTable.stream_sha256 ?? [];
+		if (!Array.isArray(hashes) || hashes.some((h) => typeof h !== 'string' || !/^[0-9a-f]{64}$/.test(h)))
+			fail(`${where}: "stream_sha256" must be a list of lower-case SHA-256 hex strings`);
+		board.dsp = { mask: int(dspTable, 'mask', where, 0, 0xFFFF), sha256: hashes };
+		if (dspTable.stream !== undefined)
+			board.dsp.stream = int(dspTable, 'stream', where, flash.base, flash.base + flash.size - 1);
+		if (hashes.length && board.dsp.stream === undefined)
+			fail(`${where}: accepted hashes are listed but "stream" (its address) is missing`);
+	}
+	return board;
+}
+
+function checkMap(file: string, flash: Board['flash'], regions: Region[]): void {
+	const names = new Set<string>();
+	for (const r of regions) {
+		if (!/^[A-Za-z0-9_]{1,16}$/.test(r.name))
+			fail(`${file}: bad region name "${r.name}"`);
+		if (names.has(r.name))
+			fail(`${file}: region "${r.name}" is listed twice`);
+		names.add(r.name);
+		if (r.kind === 'kept' && !(KEPT_NAMES as readonly string[]).includes(r.name))
+			fail(`${file}: "${r.name}" can't be kept: only ${KEPT_NAMES.join(', ')} are`);
+		if ((r.start - flash.base) % flash.block || r.size % flash.block)
+			fail(`${file}: region "${r.name}" isn't aligned to the 0x${hex(flash.block, 0)} erase block`);
+	}
+	for (const name of KEPT_NAMES) {
+		if (!regions.some((r) => r.name === name && r.kind === 'kept'))
+			fail(`${file}: kept region ${name} is missing`);
+	}
+	for (const kind of SINGLE_KINDS) {
+		const count = regions.filter((r) => r.kind === kind).length;
+		if (count !== 1)
+			fail(`${file}: the map needs exactly one "${kind}" region, not ${count}`);
+	}
+	if (regions.length > MAX_REGIONS)
+		fail(`${file}: ${regions.length} regions; the image header has room for ${MAX_REGIONS}`);
+
+	const sorted = [...regions].sort((a, b) => a.start - b.start);
+	let at = flash.base;
+	for (const r of sorted) {
+		if (r.start > at)
+			fail(`${file}: gap in the flash map at ${hex(at)}-${hex(r.start - 1)}`);
+		if (r.start < at)
+			fail(`${file}: region "${r.name}" at ${hex(r.start)} overlaps the one before it`);
+		at = r.start + r.size;
+	}
+	if (at !== flash.base + flash.size)
+		fail(`${file}: the flash map ends at ${hex(at)}, the flash at ${hex(flash.base + flash.size)}`);
+
+	const fw = regions.find((r) => r.kind === 'fw')!;
+	if (fw.start !== flash.base + FW_SLOT_OFFSET)
+		fail(`${file}: the fw region must start at ${hex(flash.base + FW_SLOT_OFFSET)}, where the bootcore starts the firmware`);
+}
+
+export function regionOf(board: Board, kind: RegionKind): Region {
+	return board.regions.find((r) => r.kind === kind)!;
+}
+
+export function keptRegions(board: Board): Region[] {
+	return board.regions.filter((r) => r.kind === 'kept');
+}
+
+// The file offset of an address in a fullflash that starts at the flash base.
+export function offsetOf(board: Board, address: number): number {
+	return address - board.flash.base;
+}
+
+export function listBoards(dir = DEFAULT_BOARDS): string[] {
+	if (!existsSync(dir))
+		return [];
+	return readdirSync(dir).filter((f) => f.endsWith('.toml')).map((f) => f.slice(0, -5)).sort();
+}
