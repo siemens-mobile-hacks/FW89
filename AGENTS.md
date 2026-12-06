@@ -18,6 +18,9 @@ These rules bind everyone who works on FW89, people and agents. Task agents also
   hardware facts is allowed: init sequences, register values, timing, command formats. Every fact
   is written up in `doc/hw/` with the addresses it came from. Code is written from those
   write-ups. Decompiler output is never transcribed into FW89.
+- When a hardware sequence isn't understood, follow the stock firmware's sequence exactly. Running
+  a stock routine (copied from the user's fullflash at build time) is a temporary last resort,
+  listed in `doc/stock-code.md` with the task that replaces it (D19).
 - Comments only where the intent is not obvious from the code.
 
 ## Layering
