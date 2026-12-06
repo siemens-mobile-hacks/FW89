@@ -2,7 +2,8 @@
 /*
  * FW89's init task (CONFIG_INIT_ENTRYPOINT). It will start the services and the UI
  * (doc/architecture.md section 5, step 7); until they exist it prints its banner, checks lib/bus
- * on the target's message queues with a call between two threads, and idles.
+ * on the target's message queues with a call between two threads, starts the debug console
+ * (console.c) and idles.
  *
  * Serial lines, matched by test/emu/nuttx_nsh.py:
  *   fw89_main: start board=<board> build=<release|debug>
@@ -16,6 +17,8 @@
 #include <unistd.h>
 
 #include <bus/bus.h>
+
+#include "console.h"
 
 #ifdef FW89_DEBUG
 #define BUILD_TYPE "debug"
@@ -83,6 +86,8 @@ int fw89_main(int argc, char *argv[]) {
 	printf("fw89_main: start board=%s build=%s\n", FW89_BOARD_NAME, BUILD_TYPE);
 	if (bus_check() == 0)
 		printf("fw89_main: bus OK\n");
+	if (console_start() < 0)
+		printf("fw89_main: console FAIL\n");
 	fflush(stdout);
 	for (;;)
 		sleep(60);

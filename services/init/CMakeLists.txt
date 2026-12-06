@@ -4,6 +4,7 @@
 # links fw89_main even though only NuttX's libraries refer to it.
 add_library(fw89_init OBJECT
 	src/fw89_main.c
+	src/console.c
 )
-target_link_libraries(fw89_init PUBLIC fw89_bus)
+target_link_libraries(fw89_init PUBLIC fw89_bus fw89_platform)
 target_compile_definitions(fw89_init PRIVATE _POSIX_C_SOURCE=200809L FW89_BOARD_NAME="${FW89_BOARD}")

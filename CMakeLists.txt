@@ -49,6 +49,11 @@ set(FW89_ARM_CODE)
 add_library(fw89_sdk INTERFACE)
 target_include_directories(fw89_sdk INTERFACE "${FW89_ROOT}/sdk/include")
 
+# platform/'s public headers. platform/ itself is compiled into NuttX's chip library
+# (os/nuttx/arch/pmb887x/Make.defs), which the image links.
+add_library(fw89_platform INTERFACE)
+target_include_directories(fw89_platform INTERFACE "${FW89_ROOT}/platform/include")
+
 function(fw89_targets_in dir out)
 	get_directory_property(targets DIRECTORY "${dir}" BUILDSYSTEM_TARGETS)
 	get_directory_property(subdirs DIRECTORY "${dir}" SUBDIRECTORIES)

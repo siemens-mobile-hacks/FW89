@@ -1,0 +1,185 @@
+/* SPDX-License-Identifier: MIT */
+/*
+ * /dev/keys: platform/input's events as a NuttX character device (doc/architecture.md section 6,
+ * "Input"). A kernel thread runs input_wait() and copies every event to each open file's own
+ * queue, so several readers (the UI, `fw89 key-log`) each see all events. read() returns whole
+ * struct input_event records (<platform/input.h>) and blocks unless O_NONBLOCK; poll() reports
+ * POLLIN. A full queue drops its oldest event.
+ */
+#include <nuttx/config.h>
+
+#include <errno.h>
+#include <fcntl.h>
+#include <poll.h>
+#include <stdbool.h>
+#include <string.h>
+#include <syslog.h>
+
+#include <nuttx/fs/fs.h>
+#include <nuttx/kthread.h>
+#include <nuttx/mutex.h>
+#include <nuttx/semaphore.h>
+
+#include <platform/input.h>
+
+#include "board_init.h"
+
+#define READERS      4
+#define QUEUE        32
+#define THREAD_PRIO  200
+#define THREAD_STACK 2048
+#define WAIT_FOREVER 60000
+
+struct keys_reader {
+	bool used;
+	unsigned int head, count;
+	unsigned int waiting;
+	sem_t ready;
+	struct pollfd *fds;
+	struct input_event queue[QUEUE];
+};
+
+static struct keys_reader g_readers[READERS];
+static mutex_t g_lock = NXMUTEX_INITIALIZER;
+
+static int keys_open(struct file *filep) {
+	int ret = -EMFILE;
+
+	nxmutex_lock(&g_lock);
+	for (int i = 0; i < READERS; i++) {
+		struct keys_reader *r = &g_readers[i];
+		if (!r->used) {
+			memset(r, 0, sizeof(*r));
+			r->used = true;
+			nxsem_init(&r->ready, 0, 0);
+			filep->f_priv = r;
+			ret = OK;
+			break;
+		}
+	}
+	nxmutex_unlock(&g_lock);
+	return ret;
+}
+
+static int keys_close(struct file *filep) {
+	struct keys_reader *r = filep->f_priv;
+
+	nxmutex_lock(&g_lock);
+	nxsem_destroy(&r->ready);
+	r->used = false;
+	nxmutex_unlock(&g_lock);
+	return OK;
+}
+
+static ssize_t keys_read(struct file *filep, char *buffer, size_t buflen) {
+	struct keys_reader *r = filep->f_priv;
+	size_t n = 0;
+
+	if (buflen < sizeof(struct input_event))
+		return -EINVAL;
+
+	nxmutex_lock(&g_lock);
+	while (r->count == 0) {
+		if (filep->f_oflags & O_NONBLOCK) {
+			nxmutex_unlock(&g_lock);
+			return -EAGAIN;
+		}
+		r->waiting++;
+		nxmutex_unlock(&g_lock);
+		int ret = nxsem_wait(&r->ready);
+		nxmutex_lock(&g_lock);
+		if (ret < 0) {
+			if (r->waiting)
+				r->waiting--;
+			nxmutex_unlock(&g_lock);
+			return ret;
+		}
+	}
+	while (r->count && buflen - n >= sizeof(struct input_event)) {
+		memcpy(buffer + n, &r->queue[r->head], sizeof(struct input_event));
+		r->head = (r->head + 1) % QUEUE;
+		r->count--;
+		n += sizeof(struct input_event);
+	}
+	nxmutex_unlock(&g_lock);
+	return (ssize_t)n;
+}
+
+static int keys_poll(struct file *filep, struct pollfd *fds, bool setup) {
+	struct keys_reader *r = filep->f_priv;
+
+	nxmutex_lock(&g_lock);
+	if (setup) {
+		if (r->fds) {
+			nxmutex_unlock(&g_lock);
+			return -EBUSY;
+		}
+		r->fds = fds;
+		fds->priv = &r->fds;
+		if (r->count)
+			poll_notify(&r->fds, 1, POLLIN);
+	} else {
+		r->fds = NULL;
+		fds->priv = NULL;
+	}
+	nxmutex_unlock(&g_lock);
+	return OK;
+}
+
+static const struct file_operations g_keys_fops = {
+        .open = keys_open,
+        .close = keys_close,
+        .read = keys_read,
+        .poll = keys_poll,
+};
+
+static void deliver(const struct input_event *ev) {
+	nxmutex_lock(&g_lock);
+	for (int i = 0; i < READERS; i++) {
+		struct keys_reader *r = &g_readers[i];
+		if (!r->used)
+			continue;
+		if (r->count == QUEUE) {
+			r->head = (r->head + 1) % QUEUE;
+			r->count--;
+		}
+		r->queue[(r->head + r->count) % QUEUE] = *ev;
+		r->count++;
+		if (r->waiting) {
+			r->waiting--;
+			nxsem_post(&r->ready);
+		}
+		poll_notify(&r->fds, 1, POLLIN);
+	}
+	nxmutex_unlock(&g_lock);
+}
+
+static int input_thread(int argc, char *argv[]) {
+	struct input_event ev;
+
+	UNUSED(argc);
+	UNUSED(argv);
+	for (;;) {
+		if (input_wait(&ev, WAIT_FOREVER))
+			deliver(&ev);
+	}
+	return 0;
+}
+
+int pmb887x_input_initialize(void) {
+	int ret = input_init(NULL);
+
+	if (ret < 0) {
+		syslog(LOG_ERR, "input: init failed\n");
+		return ret;
+	}
+	ret = kthread_create("input", THREAD_PRIO, THREAD_STACK, input_thread, NULL);
+	if (ret < 0) {
+		syslog(LOG_ERR, "input: thread failed: %d\n", ret);
+		return ret;
+	}
+	ret = register_driver("/dev/keys", &g_keys_fops, 0444, NULL);
+	if (ret < 0)
+		syslog(LOG_ERR, "input: /dev/keys failed: %d\n", ret);
+	return ret;
+}

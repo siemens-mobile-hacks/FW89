@@ -134,6 +134,12 @@ tier_emu() {
 			grep -E '^(FAIL|PASS)' build/check-emu-el71-haltest-fail.log
 		fi
 		# --- end of T2.3 HAL tests
+		# --- T3.3 keypad: every key, a long END and a repeat through `fw89 key-log`, against
+		# test/emu/<board>/goldens/key-log.txt, with END held at start (ONLINE).
+		python3 test/emu/key_log.py --board "$board" --name "$tree-keylog-$board" \
+			>"build/check-emu-$board-keylog.log" 2>&1 || status=1
+		grep -E '^(END held|FAIL|PASS)' "build/check-emu-$board-keylog.log"
+		# --- end of T3.3 keypad
 	done
 	[ "$ran" -eq 1 ] || return "$SKIP"
 	return "$status"

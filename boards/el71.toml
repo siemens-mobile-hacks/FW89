@@ -95,8 +95,10 @@ right = "NAV_RIGHT"
 end = "END_CALL"
 send = "SEND"
 app_switcher = "PTT"       # no BROWSER key on the EL71 (D20)
-music = "MUSIC"
-play_pause = "PLAY_PAUSE"
+# The bsp's names at [1,6] and [2,6] are off by one key: its PLAY_PAUSE is the key labelled
+# MUSIC, its MUSIC the DIRECT LINE key (doc/hw/keypad.md facts 17-19).
+music = "PLAY_PAUSE"
+play_pause = "MUSIC"
 volume_up = "VOLUME_UP"
 volume_down = "VOLUME_DOWN"
 camera = "CAMERA"

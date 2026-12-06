@@ -177,6 +177,7 @@ def prepare_tree(tree, cfg, gen, fresh, logfile):
     fw89 = tree / 'fw89'
     sync_tree(ROOT / 'hal', fw89 / 'hal', tree / 'sync/hal')
     sync_tree(ROOT / 'os/nuttx', fw89 / 'os/nuttx', tree / 'sync/os')
+    sync_tree(ROOT / 'platform', fw89 / 'platform', tree / 'sync/platform')
     sync_tree(gen, fw89 / 'gen', tree / 'sync/gen')
     sync_tree(ROOT / 'third_party/bsp/lib/gen', fw89 / 'bsp/lib/gen', tree / 'sync/bsp')
     frag = fw89 / 'os/nuttx/boards/pmb887x/configs/common/boardgen.defconfig'

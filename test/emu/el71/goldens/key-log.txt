@@ -1,0 +1,63 @@
+key-log: on t=* slider=02
+KEY * press NAV_UP up
+KEY * release NAV_UP up
+KEY * press NAV_DOWN down
+KEY * release NAV_DOWN down
+KEY * press NAV_LEFT left
+KEY * release NAV_LEFT left
+KEY * press NAV_RIGHT right
+KEY * release NAV_RIGHT right
+KEY * press NAV_CENTER center
+KEY * release NAV_CENTER center
+KEY * press SOFT_LEFT soft_left
+KEY * release SOFT_LEFT soft_left
+KEY * press SOFT_RIGHT soft_right
+KEY * release SOFT_RIGHT soft_right
+KEY * press SEND send
+KEY * release SEND send
+KEY * press MUSIC play_pause
+KEY * release MUSIC play_pause
+KEY * press PLAY_PAUSE music
+KEY * release PLAY_PAUSE music
+KEY * press PTT app_switcher
+KEY * release PTT app_switcher
+KEY * press CAMERA camera
+KEY * release CAMERA camera
+KEY * press VOLUME_UP volume_up
+KEY * release VOLUME_UP volume_up
+KEY * press VOLUME_DOWN volume_down
+KEY * release VOLUME_DOWN volume_down
+KEY * press NUM0 -
+KEY * release NUM0 -
+KEY * press NUM1 -
+KEY * release NUM1 -
+KEY * press NUM2 -
+KEY * release NUM2 -
+KEY * press NUM3 -
+KEY * release NUM3 -
+KEY * press NUM4 -
+KEY * release NUM4 -
+KEY * press NUM5 -
+KEY * release NUM5 -
+KEY * press NUM6 -
+KEY * release NUM6 -
+KEY * press NUM7 -
+KEY * release NUM7 -
+KEY * press NUM8 -
+KEY * release NUM8 -
+KEY * press NUM9 -
+KEY * release NUM9 -
+KEY * press STAR -
+KEY * release STAR -
+KEY * press HASH -
+KEY * release HASH -
+KEY * press END_CALL end
+KEY * long END_CALL end
+KEY * release END_CALL end
+KEY * press NAV_DOWN down
+KEY * repeat NAV_DOWN down 1
+KEY * repeat NAV_DOWN down 2
+KEY * long NAV_DOWN down
+KEY * repeat NAV_DOWN down 3
+KEY * release NAV_DOWN down
+key-log: off
