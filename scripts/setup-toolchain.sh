@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT
 #
-# Installs FW89's toolchain: arm-none-eabi-gcc with newlib, CMake, Ninja, genromfs, Perl, the
+# Installs FW89's toolchain: arm-none-eabi-gcc with newlib, g++ (host tools such as the DSP
+# assembler, dsp/tools/build-teakra.sh), CMake, Ninja, genromfs, Perl, the
 # Python venv in .venv/ (tools/requirements.txt), checks Node and pnpm, and installs the TypeScript
 # tools' dependencies (tools/fw89img/node_modules).
 # Idempotent: rerun it whenever the container has lost packages.
@@ -13,6 +14,7 @@ cd "$(dirname "$0")/.."
 readonly APT_PACKAGES=(
 	"gcc-arm-none-eabi:command arm-none-eabi-gcc"
 	"libnewlib-arm-none-eabi:file /usr/lib/arm-none-eabi/newlib/libc.a"
+	"g++:command g++"
 	"cmake:command cmake"
 	"ninja-build:command ninja"
 	"genromfs:command genromfs"
