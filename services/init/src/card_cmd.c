@@ -1,0 +1,143 @@
+/* SPDX-License-Identifier: MIT */
+/*
+ * Debug commands for the memory card (task T3.4, test/emu/card_test.py):
+ *
+ *   fw89 card info        storaged's state and platform/sd's counters
+ *   fw89 card sum PATH    CRC-32 (zlib's) of a file, read in 32 KiB pieces, with the time taken;
+ *                         PATH may contain single spaces
+ *   fw89 card raw N       reads N blocks from block 0 through platform/sd, with the time taken
+ *
+ * Serial lines:
+ *   card: info state <none|mounted|failed> error <e> blocks <n> sdhc <0|1> clock <hz> gen <g>
+ *         cd <high|low> probes <n> read <blocks> written <blocks> retries <n> errors <n>
+ *         cd-events <n>
+ *   card: sum <size> <crc32, 8 hex digits> us <us> kib/s <k>
+ *   card: raw <blocks> us <us> kib/s <k>
+ *   card: FAIL <what> <errno>
+ * Times are emulated (CLOCK_MONOTONIC).
+ */
+#include <errno.h>
+#include <fcntl.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+#include <unistd.h>
+
+#include <platform/sd.h>
+#include <storaged/storaged.h>
+
+#include "debug_cmd.h"
+
+#define PIECE (32u * 1024u)
+
+static uint8_t g_piece[PIECE] __attribute__((aligned(32)));
+static uint32_t g_crc_table[256];
+
+static uint64_t now_us(void) {
+	struct timespec ts;
+
+	clock_gettime(CLOCK_MONOTONIC, &ts);
+	return (uint64_t)ts.tv_sec * 1000000u + (uint64_t)ts.tv_nsec / 1000u;
+}
+
+static uint32_t crc32_update(uint32_t crc, const uint8_t *p, size_t n) {
+	if (!g_crc_table[1]) {
+		for (uint32_t i = 0; i < 256; i++) {
+			uint32_t c = i;
+			for (int k = 0; k < 8; k++)
+				c = (c & 1) ? 0xEDB88320u ^ (c >> 1) : c >> 1;
+			g_crc_table[i] = c;
+		}
+	}
+	crc = ~crc;
+	while (n--)
+		crc = g_crc_table[(crc ^ *p++) & 0xFF] ^ (crc >> 8);
+	return ~crc;
+}
+
+static unsigned long kib_per_s(uint64_t bytes, uint64_t us) {
+	return us ? (unsigned long)(bytes * 1000000u / 1024u / us) : 0;
+}
+
+static int fail(const char *what, int err) {
+	printf("card: FAIL %s %d\n", what, err);
+	return -1;
+}
+
+static int info(void) {
+	static const char *const states[] = {"none", "mounted", "failed"};
+	struct storaged_card card;
+	struct sd_stats st;
+
+	storaged_get(&card);
+	sd_get_stats(&st);
+	printf("card: info state %s error %d blocks %lu sdhc %u clock %lu gen %lu cd %s probes %lu "
+	       "read %lu written %lu retries %lu errors %lu cd-events %lu\n",
+	        card.state < 3 ? states[card.state] : "?", card.error, (unsigned long)card.blocks,
+	        card.high_capacity, (unsigned long)card.clock_hz, (unsigned long)card.generation,
+	        sd_cd_level() ? "high" : "low", (unsigned long)st.probes, (unsigned long)st.blocks_read,
+	        (unsigned long)st.blocks_written, (unsigned long)st.retries, (unsigned long)st.errors,
+	        (unsigned long)st.cd_events);
+	return 0;
+}
+
+static int sum(const char *path) {
+	int fd = open(path, O_RDONLY);
+	uint64_t size = 0;
+	uint32_t crc = 0;
+	ssize_t n;
+
+	if (fd < 0)
+		return fail("open", errno);
+	uint64_t t0 = now_us();
+	while ((n = read(fd, g_piece, PIECE)) > 0) {
+		crc = crc32_update(crc, g_piece, (size_t)n);
+		size += (uint64_t)n;
+	}
+	uint64_t us = now_us() - t0;
+	int err = n < 0 ? errno : 0;
+	close(fd);
+	if (err)
+		return fail("read", err);
+	printf("card: sum %llu %08lX us %llu kib/s %lu\n", (unsigned long long)size, (unsigned long)crc,
+	        (unsigned long long)us, kib_per_s(size, us));
+	return 0;
+}
+
+static int raw(uint32_t blocks) {
+	uint32_t per = PIECE / SD_BLOCK;
+
+	uint64_t t0 = now_us();
+	for (uint32_t lba = 0; lba < blocks; lba += per) {
+		uint32_t n = blocks - lba < per ? blocks - lba : per;
+		int ret = sd_read(lba, g_piece, n);
+		if (ret < 0)
+			return fail("raw", -ret);
+	}
+	uint64_t us = now_us() - t0;
+	printf("card: raw %lu us %llu kib/s %lu\n", (unsigned long)blocks, (unsigned long long)us,
+	        kib_per_s((uint64_t)blocks * SD_BLOCK, us));
+	return 0;
+}
+
+int card_cmd(int argc, char *argv[]) {
+	if (argc >= 2 && !strcmp(argv[1], "info"))
+		return info();
+	if (argc >= 3 && !strcmp(argv[1], "sum")) {
+		char path[320];
+		size_t len = 0;
+		path[0] = 0;
+		for (int i = 2; i < argc; i++) {
+			int w = snprintf(path + len, sizeof(path) - len, "%s%s", i > 2 ? " " : "", argv[i]);
+			if (w < 0 || (size_t)w >= sizeof(path) - len)
+				return fail("path", ENAMETOOLONG);
+			len += (size_t)w;
+		}
+		return sum(path);
+	}
+	if (argc >= 3 && !strcmp(argv[1], "raw"))
+		return raw((uint32_t)strtoul(argv[2], NULL, 0));
+	return fail("usage", EINVAL);
+}

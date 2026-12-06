@@ -50,7 +50,10 @@ PMIC_END_PORT = 'PMIC:ON_OFF'
 PMIC_END_OUT = 'ON_OFF_OUT'
 KP_GND = 'GND'
 
-TOP_KEYS = {'bsp', 'hardware_id', 'flash', 'bootcore', 'dsp', 'panel', 'adc', 'keys', 'slider'}
+TOP_KEYS = {'bsp', 'hardware_id', 'flash', 'bootcore', 'dsp', 'panel', 'adc', 'keys', 'slider',
+            'card'}
+# The level of MMC_CD with a card in the slot (doc/hw/mmci.md fact 13).
+CARD_DETECT = ('high', 'low')
 
 
 @dataclass
@@ -90,6 +93,7 @@ class Board:
     adc: list                       # (channel, type, r1, r2, nominal), sorted by channel
     adc_battery: int
     slider: list = field(default_factory=list)  # (board name, CPU pin)
+    card: dict = field(default_factory=dict)    # detect ('high'/'low'), detect_needs_power
 
 
 def _hex(value):
@@ -441,10 +445,28 @@ def load(name, boards_dir, data_dir):
             c.fail('"slider.gpio" must be a non-empty list of GPIO names')
         slider = [(n, resolve(n)) for n in names]
 
+    card = {}
+    card_table = c.table(overlay, 'card', '', required=False)
+    if card_table is not None and 'SD_SLOT' not in peripherals:
+        c.fail(f'[card] is set but bsp board {bsp_name} has no SD_SLOT')
+    if card_table is None and 'SD_SLOT' in peripherals:
+        c.fail(f'[card] is missing: bsp board {bsp_name} has an SD_SLOT')
+    if card_table is not None:
+        c.only(card_table, {'detect', 'detect_needs_power'}, 'card.')
+        detect = c.str(card_table, 'detect', 'card.')
+        if detect not in CARD_DETECT:
+            c.fail(f'"card.detect" = "{detect}" must be one of {", ".join(CARD_DETECT)}')
+        needs_power = card_table.get('detect_needs_power')
+        if not isinstance(needs_power, bool):
+            c.fail('"card.detect_needs_power" must be true or false')
+        for pin in ('MMC_CD', 'MMC_VCC_EN'):
+            resolve(pin)
+        card = {'detect': detect, 'detect_needs_power': needs_power}
+
     hardware_id = c.int(overlay, 'hardware_id', '', 0, 0xFFFF, required=False)
     return Board(
         name=name, overlay=path, bsp_name=bsp_name, bsp_files=bsp_files, cpu=cpu,
         hardware_id=hardware_id or 0, ram_size=ram_size, flash=flash, regions=regions,
         bootcore=bootcore, dsp=dsp, panel=panel, pmic=pmic, has_card='SD_SLOT' in peripherals,
         gpios=gpios, kp_out=kp_out, kp_in=kp_in, keys=keys, end=end, roles=roles,
-        adc=adc, adc_battery=battery, slider=slider)
+        adc=adc, adc_battery=battery, slider=slider, card=card)

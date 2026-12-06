@@ -1,0 +1,294 @@
+/* SPDX-License-Identifier: MIT */
+/*
+ * The UI on the host, for the golden tests (check.sh tier "host"): LVGL renders into an
+ * off-screen frame buffer of the board's size, time is simulated, and a walk file
+ * (test/ui/uidemo.walk, shared with the emulator walk test/emu/uidemo.py) drives the keys.
+ *
+ *   ui_host_<board> --walk FILE --out DIR [--goldens DIR] [--update]
+ *
+ * Walk file lines (# comments):
+ *   cfg KEY=VALUE...     fw89 test-cfg
+ *   status KEY=VALUE...  fw89 ui-status
+ *   alert ARGS...        fw89 ui-alert
+ *   key NAME[:long]      a role (soft_left, center, up, end, app_switcher, volume_up, ...) or
+ *                        0-9, star, hash; held 120 ms, or 1500 ms with :long, as the emulator does
+ *   type DIGITS          one short key per digit
+ *   wait MS              time passes
+ *   shot NAME            the screen must equal GOLDENS/NAME.png (--update writes it)
+ *   expect PATH          the front path (ui-state) must be PATH
+ * The screen is written to OUT/NAME.png either way. Exit status 1 on any mismatch.
+ */
+#include <errno.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+
+#include "lodepng.h"
+#include "lvgl.h"
+#include "ui/core.h"
+#include "ui/port.h"
+#include "ui_assert.h"
+
+#define BUF_ROWS (UI_DENSITY_COMPACT ? 44 : 40)
+#define SHORT_MS 120
+#define LONG_MS  1500
+#define REPEAT_DELAY_MS 500
+#define REPEAT_MS 150
+#define LONG_PRESS_MS 700
+
+static uint16_t fb[UI_SCREEN_W * UI_SCREEN_H];
+static uint16_t buf1[UI_SCREEN_W * BUF_ROWS], buf2[UI_SCREEN_W * BUF_ROWS];
+static uint32_t now_ms;
+static int failures;
+
+void ui_assert_failed(void) {
+	fprintf(stderr, "ui_host: LVGL assert\n");
+	abort();
+}
+
+uint32_t ui_port_us(void) {
+	return now_ms * 1000u;
+}
+
+void ui_pause(void) {
+}
+
+static uint32_t tick(void) {
+	return now_ms;
+}
+
+static void flush(lv_display_t *d, const lv_area_t *a, uint8_t *px) {
+	const uint16_t *p = (const uint16_t *)px;
+	for (int32_t y = a->y1; y <= a->y2; y++)
+		for (int32_t x = a->x1; x <= a->x2; x++)
+			fb[y * UI_SCREEN_W + x] = *p++;
+	lv_display_flush_ready(d);
+}
+
+/* Time passes in 10 ms steps, with LVGL's timers and the UI's ticks. */
+static void advance(uint32_t ms) {
+	for (uint32_t t = 0; t < ms; t += 10) {
+		now_ms += 10;
+		lv_timer_handler();
+		ui_core_tick();
+	}
+}
+
+static void key_event(enum fw89_key_type type, uint8_t role, uint8_t code, uint8_t count) {
+	struct fw89_key k = {.type = type, .role = role, .code = code, .count = count};
+	ui_core_key(&k);
+	lv_timer_handler();
+}
+
+static const char *const roles[] = {"none", "soft_left", "soft_right", "center", "up", "down",
+        "left", "right", "end", "app_switcher", "music", "play_pause", "volume_up", "volume_down",
+        "send", "camera"};
+
+static bool parse_key(const char *name, uint8_t *role, uint8_t *code) {
+	*role = FW89_ROLE_NONE;
+	*code = 0;
+	if (name[0] >= '0' && name[0] <= '9' && !name[1]) {
+		*code = (uint8_t)(FW89_KC_NUM0 + name[0] - '0');
+		return true;
+	}
+	if (!strcmp(name, "star")) {
+		*code = FW89_KC_STAR;
+		return true;
+	}
+	if (!strcmp(name, "hash")) {
+		*code = FW89_KC_HASH;
+		return true;
+	}
+	for (unsigned i = 1; i < sizeof(roles) / sizeof(roles[0]); i++) {
+		if (!strcmp(name, roles[i])) {
+			*role = (uint8_t)i;
+			/* Any code: the UI acts on roles. */
+			*code = (uint8_t)(100 + i);
+			return true;
+		}
+	}
+	return false;
+}
+
+/* A key held for hold ms, with the platform's repeats and long press (platform/input). */
+static void press(uint8_t role, uint8_t code, uint32_t hold) {
+	bool repeats = role != FW89_ROLE_END;
+	uint32_t t = 0;
+	uint8_t count = 0;
+	bool long_sent = false;
+	key_event(FW89_KEY_PRESS, role, code, 0);
+	while (t + 10 <= hold) {
+		advance(10);
+		t += 10;
+		if (repeats && t >= REPEAT_DELAY_MS && (t - REPEAT_DELAY_MS) % REPEAT_MS == 0)
+			key_event(FW89_KEY_REPEAT, role, code, ++count);
+		if (!long_sent && t >= LONG_PRESS_MS) {
+			key_event(FW89_KEY_LONG, role, code, 0);
+			long_sent = true;
+		}
+	}
+	key_event(FW89_KEY_RELEASE, role, code, 0);
+	advance(100);
+}
+
+static int write_png(const char *path) {
+	static uint8_t rgb[UI_SCREEN_W * UI_SCREEN_H * 3];
+	for (size_t i = 0; i < sizeof(fb) / sizeof(fb[0]); i++) {
+		uint16_t c = fb[i];
+		uint8_t r = c >> 11, g = (c >> 5) & 0x3F, b = c & 0x1F;
+		rgb[i * 3] = (uint8_t)(r << 3 | r >> 2);
+		rgb[i * 3 + 1] = (uint8_t)(g << 2 | g >> 4);
+		rgb[i * 3 + 2] = (uint8_t)(b << 3 | b >> 2);
+	}
+	return (int)lodepng_encode24_file(path, rgb, UI_SCREEN_W, UI_SCREEN_H);
+}
+
+static bool same_png(const char *a, const char *b, unsigned *diff) {
+	unsigned char *pa = NULL, *pb = NULL;
+	unsigned wa, ha, wb, hb;
+	bool same = false;
+	*diff = 0;
+	if (lodepng_decode24_file(&pa, &wa, &ha, a) || lodepng_decode24_file(&pb, &wb, &hb, b))
+		goto out;
+	if (wa != wb || ha != hb)
+		goto out;
+	for (size_t i = 0; i < (size_t)wa * ha; i++)
+		if (memcmp(pa + i * 3, pb + i * 3, 3))
+			(*diff)++;
+	same = *diff == 0;
+out:
+	free(pa);
+	free(pb);
+	return same;
+}
+
+static int split(char *line, char *argv[], int max) {
+	int n = 0;
+	for (char *t = strtok(line, " \t\r\n"); t && n < max; t = strtok(NULL, " \t\r\n"))
+		argv[n++] = t;
+	return n;
+}
+
+static void fail(const char *walk, int lineno, const char *what) {
+	printf("FAIL %s:%d: %s\n", walk, lineno, what);
+	failures++;
+}
+
+int main(int argc, char *argv[]) {
+	const char *walk = NULL, *out = NULL, *goldens = NULL;
+	bool update = false;
+	for (int i = 1; i < argc; i++) {
+		if (!strcmp(argv[i], "--walk") && i + 1 < argc)
+			walk = argv[++i];
+		else if (!strcmp(argv[i], "--out") && i + 1 < argc)
+			out = argv[++i];
+		else if (!strcmp(argv[i], "--goldens") && i + 1 < argc)
+			goldens = argv[++i];
+		else if (!strcmp(argv[i], "--update"))
+			update = true;
+		else {
+			fprintf(stderr, "usage: %s --walk FILE --out DIR [--goldens DIR] [--update]\n", argv[0]);
+			return 2;
+		}
+	}
+	if (!walk || !out) {
+		fprintf(stderr, "ui_host: --walk and --out are required\n");
+		return 2;
+	}
+	mkdir(out, 0777);
+
+	lv_init();
+	lv_tick_set_cb(tick);
+	lv_display_t *d = lv_display_create(UI_SCREEN_W, UI_SCREEN_H);
+	lv_display_set_color_format(d, LV_COLOR_FORMAT_RGB565);
+	lv_display_set_buffers(d, buf1, buf2, sizeof(buf1), LV_DISPLAY_RENDER_MODE_PARTIAL);
+	lv_display_set_flush_cb(d, flush);
+	ui_core_init();
+	advance(100);
+
+	FILE *f = fopen(walk, "r");
+	if (!f) {
+		fprintf(stderr, "ui_host: %s: %s\n", walk, strerror(errno));
+		return 2;
+	}
+	char line[256];
+	int lineno = 0, shots = 0;
+	while (fgets(line, sizeof(line), f)) {
+		char *av[16], msg[1200];
+		lineno++;
+		char *hash = strstr(line, " #");
+		if (line[0] == '#')
+			continue;
+		if (hash)
+			*hash = '\0';
+		int ac = split(line, av, 16);
+		if (!ac)
+			continue;
+		if (!strcmp(av[0], "cfg") || !strcmp(av[0], "status") || !strcmp(av[0], "alert")) {
+			av[0] = !strcmp(av[0], "cfg") ? "test-cfg" : !strcmp(av[0], "status") ? "ui-status"
+			                                                                      : "ui-alert";
+			if (ui_core_command(ac, av) < 0)
+				fail(walk, lineno, "command failed");
+			advance(100);
+		} else if (!strcmp(av[0], "key") && ac == 2) {
+			char *colon = strchr(av[1], ':');
+			bool lng = colon && !strcmp(colon, ":long");
+			uint8_t role, code;
+			if (colon)
+				*colon = '\0';
+			if (!parse_key(av[1], &role, &code)) {
+				fail(walk, lineno, "unknown key");
+				continue;
+			}
+			press(role, code, lng ? LONG_MS : SHORT_MS);
+		} else if (!strcmp(av[0], "type") && ac == 2) {
+			for (const char *p = av[1]; *p; p++) {
+				char k[2] = {*p, 0};
+				uint8_t role, code;
+				if (parse_key(k, &role, &code))
+					press(role, code, SHORT_MS);
+			}
+		} else if (!strcmp(av[0], "wait") && ac == 2) {
+			advance((uint32_t)strtoul(av[1], NULL, 10));
+		} else if (!strcmp(av[0], "expect") && ac == 2) {
+			char path[96];
+			ui_front_path(path, sizeof(path));
+			if (strcmp(path, av[1])) {
+				snprintf(msg, sizeof(msg), "front is %s, expected %s", path, av[1]);
+				fail(walk, lineno, msg);
+			}
+		} else if (!strcmp(av[0], "shot") && ac == 2) {
+			char png[512], gold[512];
+			unsigned diff;
+			lv_refr_now(d);
+			snprintf(png, sizeof(png), "%s/%s.png", out, av[1]);
+			if (write_png(png)) {
+				fail(walk, lineno, "cannot write the screenshot");
+				continue;
+			}
+			shots++;
+			if (!goldens)
+				continue;
+			snprintf(gold, sizeof(gold), "%s/%s.png", goldens, av[1]);
+			if (update) {
+				mkdir(goldens, 0777);
+				write_png(gold);
+			} else if (!same_png(png, gold, &diff)) {
+				snprintf(msg, sizeof(msg), "%s differs from %s (%u pixels)", png, gold, diff);
+				fail(walk, lineno, msg);
+			}
+		} else if (!strcmp(av[0], "emu-only")) {
+			continue;
+		} else {
+			fail(walk, lineno, "bad line");
+		}
+	}
+	fclose(f);
+	lv_mem_monitor_t mon;
+	lv_mem_monitor(&mon);
+	printf("ui_host %s: %d screenshots, LVGL heap max used %lu of %lu bytes\n", UI_DENSITY, shots,
+	        (unsigned long)mon.max_used, (unsigned long)mon.total_size);
+	printf("%s ui_host %s\n", failures ? "FAIL" : "PASS", UI_DENSITY);
+	return failures ? 1 : 0;
+}

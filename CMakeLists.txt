@@ -67,6 +67,10 @@ endfunction()
 # Adds a directory; its own targets get the layer's warnings and include check. Targets whose
 # sources are third-party code (under third_party/) are left as they are.
 function(fw89_add_layer dir layer)
+	# services/init starts the UI: the init layer is services plus ui/include (check_includes.py).
+	if(dir STREQUAL "services/init")
+		set(layer init)
+	endif()
 	add_subdirectory("${dir}")
 	fw89_targets_in("${CMAKE_CURRENT_SOURCE_DIR}/${dir}" targets)
 	foreach(t IN LISTS targets)
@@ -112,10 +116,26 @@ if(EXISTS "${FW89_ROOT}/third_party/codecs/CMakeLists.txt")
 	list(APPEND FW89_ARM_CODE ${codec_targets})
 endif()
 
+# Apps: apps/<name>/CMakeLists.txt calls fw89_app(<name> <sources>); the app's definition is
+# fw89_app_<name> (sdk/include/fw89/app.h). ui/ lists them in its app table.
+set_property(GLOBAL PROPERTY FW89_APPS)
+function(fw89_app name)
+	add_library(fw89_app_${name} STATIC ${ARGN})
+	target_link_libraries(fw89_app_${name} PRIVATE fw89_sdk)
+	set_property(GLOBAL APPEND PROPERTY FW89_APPS ${name})
+endfunction()
+
 fw89_add_layer_dirs("lib/*" lib)
 fw89_add_layer_dirs("services/*" services)
 fw89_add_layer_dirs("ui" ui)
 fw89_add_layer_dirs("apps/*" apps)
+
+get_property(apps GLOBAL PROPERTY FW89_APPS)
+fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table.c" ${apps})
+target_sources(fw89_ui PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/apps_table.c")
+foreach(app IN LISTS apps)
+	target_link_libraries(fw89_ui PRIVATE fw89_app_${app})
+endforeach()
 
 foreach(t IN LISTS FW89_ARM_CODE)
 	get_target_property(type ${t} TYPE)

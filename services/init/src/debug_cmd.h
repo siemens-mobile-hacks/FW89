@@ -1,7 +1,8 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * Debug-build commands on the serial console: one line per command, "fw89 <name> [args]" (the
- * "fw89 " prefix is optional). Each command prints its results as "<name>: ..." lines.
+ * "fw89 " prefix is optional). Each command prints its results as "<name>: ..." lines. The UI's
+ * commands (ui/include/ui/ui.h: ui-state, test-cfg, ...) run on the UI thread.
  */
 #pragma once
 
@@ -12,6 +13,7 @@ void debug_cmd_loop(void);
 int display_test(int argc, char *argv[]);
 int key_log(int argc, char *argv[]);
 int fs_cmd(int argc, char *argv[]);
+int card_cmd(int argc, char *argv[]);
 int rww_cmd(int argc, char *argv[]);
 int tone(int argc, char *argv[]);
 int dsp_info_cmd(int argc, char *argv[]);

@@ -1,0 +1,115 @@
+# SPDX-License-Identifier: MIT
+#
+# Building the UI, shared by the firmware (ui/CMakeLists.txt) and the host tests
+# (test/host/ui/CMakeLists.txt).
+#
+#   fw89_ui_generate(<dir> <board>)   the generated sources of a board's density, into <dir>:
+#       ui_tokens.h     tools/ui/gen_theme.py, from doc/ui/tokens.json
+#       icons.ttf       tools/ui/gen_icons.py, from assets/icons/phosphor
+#       ui_fonts.h, ui_font_*.c  tools/fonts/build_fonts.py, from assets/fonts and
+#                       tools/fonts/fonts.toml (--list names the files at configure time)
+#       ui_strings.[ch] tools/i18n/gen_strings.py, from assets/strings
+#       ui_images.[ch]  tools/ui/gen_images.py: wallpaper and boot image, from doc/ui/tokens.json
+#                       and assets/images/boot
+#     and sets FW89_UI_ASSETS (the fonts, strings and images, C files compiled without warnings)
+#     in the caller.
+#   fw89_ui_lvgl(<target>)  LVGL as a static library with ui/port/lv_conf.h.
+#   FW89_UI_SOURCES         ui/'s portable sources (not the port).
+#   fw89_ui_apps_table(<file> <app>...)  writes the app table for the named apps.
+#
+# The generators run with the project's venv (tools/requirements.txt: fontTools) and node
+# (tools/fonts/node_modules: lv_font_conv); scripts/setup-toolchain.sh installs both.
+
+set(FW89_UI_DIR "${CMAKE_CURRENT_LIST_DIR}")
+get_filename_component(FW89_UI_ROOT "${FW89_UI_DIR}/.." ABSOLUTE)
+if(EXISTS "${FW89_UI_ROOT}/.venv/bin/python")
+	set(FW89_UI_PYTHON "${FW89_UI_ROOT}/.venv/bin/python")
+else()
+	set(FW89_UI_PYTHON "${Python3_EXECUTABLE}")
+endif()
+
+set(FW89_UI_SOURCES
+	${FW89_UI_DIR}/appmgr/appmgr.c
+	${FW89_UI_DIR}/appmgr/core.c
+	${FW89_UI_DIR}/appmgr/screen.c
+	${FW89_UI_DIR}/appmgr/state.c
+	${FW89_UI_DIR}/chrome/chrome.c
+	${FW89_UI_DIR}/chrome/layer.c
+	${FW89_UI_DIR}/i18n/i18n.c
+	${FW89_UI_DIR}/textinput/multitap.c
+	${FW89_UI_DIR}/theme/theme.c
+	${FW89_UI_DIR}/widgets/editor.c
+	${FW89_UI_DIR}/widgets/list.c
+	${FW89_UI_DIR}/widgets/overlay.c
+	${FW89_UI_DIR}/widgets/row.c
+	${FW89_UI_DIR}/widgets/text.c
+)
+
+function(fw89_ui_generate dir board)
+	set(root "${FW89_UI_ROOT}")
+	set(py "${FW89_UI_PYTHON}")
+	if(board STREQUAL "s75")
+		set(density compact)
+	else()
+		set(density regular)
+	endif()
+	file(GLOB svgs "${root}/assets/icons/phosphor/*/*.svg")
+	file(GLOB ttfs "${root}/assets/fonts/*.ttf")
+	file(GLOB strings "${root}/assets/strings/*.toml")
+	add_custom_command(OUTPUT "${dir}/ui_tokens.h"
+		COMMAND "${py}" "${root}/tools/ui/gen_theme.py" --board ${board} --out "${dir}"
+		DEPENDS "${root}/tools/ui/gen_theme.py" "${root}/doc/ui/tokens.json"
+		COMMENT "UI theme (${board})" VERBATIM)
+	add_custom_command(OUTPUT "${dir}/icons.ttf"
+		COMMAND "${py}" "${root}/tools/ui/gen_icons.py" --out "${dir}"
+		DEPENDS "${root}/tools/ui/gen_icons.py" "${root}/assets/icons/phosphor/ICONS" ${svgs}
+		COMMENT "UI icon font" VERBATIM)
+	execute_process(COMMAND "${py}" "${root}/tools/fonts/build_fonts.py" --density ${density} --list
+		OUTPUT_VARIABLE font_files OUTPUT_STRIP_TRAILING_WHITESPACE COMMAND_ERROR_IS_FATAL ANY)
+	list(TRANSFORM font_files PREPEND "${dir}/")
+	set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+		"${root}/tools/fonts/fonts.toml" "${root}/doc/ui/tokens.json")
+	add_custom_command(OUTPUT ${font_files} "${dir}/ui_fonts.h"
+		COMMAND "${py}" "${root}/tools/fonts/build_fonts.py" --density ${density}
+			--icons "${dir}/icons.ttf" --out "${dir}"
+		DEPENDS "${dir}/icons.ttf" ${ttfs} "${root}/tools/fonts/build_fonts.py"
+			"${root}/tools/fonts/fontcfg.py" "${root}/tools/fonts/fonts.toml"
+			"${root}/tools/fonts/sources.toml" "${root}/doc/ui/tokens.json"
+		COMMENT "UI fonts (${density})" VERBATIM)
+	add_custom_command(OUTPUT "${dir}/ui_strings.c" "${dir}/ui_strings.h"
+		COMMAND "${py}" "${root}/tools/i18n/gen_strings.py" --out "${dir}"
+		DEPENDS "${root}/tools/i18n/gen_strings.py" ${strings}
+		COMMENT "UI strings" VERBATIM)
+	add_custom_command(OUTPUT "${dir}/ui_images.c" "${dir}/ui_images.h"
+		COMMAND "${py}" "${root}/tools/ui/gen_images.py" --board ${board} --out "${dir}"
+		DEPENDS "${root}/tools/ui/gen_images.py" "${root}/doc/ui/tokens.json"
+			"${root}/assets/images/boot/boot-source.webp"
+		COMMENT "UI images (${board})" VERBATIM)
+	set(FW89_UI_ASSETS ${font_files} "${dir}/ui_strings.c" "${dir}/ui_images.c" PARENT_SCOPE)
+endfunction()
+
+function(fw89_ui_lvgl target)
+	file(GLOB_RECURSE srcs "${FW89_UI_ROOT}/third_party/lvgl/src/*.c")
+	list(SORT srcs)
+	add_library(${target} STATIC ${srcs})
+	target_include_directories(${target} PUBLIC "${FW89_UI_ROOT}/third_party/lvgl"
+		"${FW89_UI_DIR}/port")
+	# LVGL would read NuttX's Kconfig (nuttx/config.h) because __NuttX__ is set; lv_conf.h is
+	# the whole configuration.
+	target_compile_definitions(${target} PUBLIC LV_CONF_INCLUDE_SIMPLE LV_LVGL_H_INCLUDE_SIMPLE
+		LV_KCONFIG_IGNORE "LV_CONF_KCONFIG_EXTERNAL_INCLUDE=\"lv_conf.h\"")
+	target_compile_options(${target} PRIVATE -w)
+endfunction()
+
+function(fw89_ui_apps_table file)
+	set(text "/* Generated by ui/ui.cmake: the apps of this build. */\n#include <fw89/app.h>\n\n")
+	foreach(app IN LISTS ARGN)
+		string(APPEND text "extern const struct fw89_app_def fw89_app_${app};\n")
+	endforeach()
+	string(APPEND text "\nconst struct fw89_app_def *const fw89_app_table[] = {\n")
+	foreach(app IN LISTS ARGN)
+		string(APPEND text "\t&fw89_app_${app},\n")
+	endforeach()
+	string(APPEND text "\tNULL,\n};\n")
+	file(CONFIGURE OUTPUT "${file}" CONTENT "${text}" @ONLY)
+endfunction()

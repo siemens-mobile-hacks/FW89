@@ -297,6 +297,28 @@ exactly these names.
     `test/emu/dsp_test.py` and use `tools/emu/audio.py` (`tone_spans()` finds tone edges and
     dropouts). With `--accessory headset-stereo` serial output still reaches `serial.log`; only
     input is lost.
+- **T4.2** (`doc/ui/README.md`, D31):
+  - Apps are in the static table of `ui/appmgr`; each has its own screen stack and gets keys by
+    role. Only the front screen exists as objects; build screens from definitions.
+  - Debug commands: `fw89 ui-state` (current app and screen), `ui-status` (fake battery, card,
+    playback until the services publish them), `test-cfg KEY=VALUE`, `ui-alert`, `ui-bench`.
+    `/data/fw89-test.cfg` or `/card/fw89-test.cfg` give a fixed clock and no animations.
+  - Screenshot walks: `test/ui/*.walk`, compared on the host (ctest `ui.walk.<board>`) and in the
+    emulator (`test/emu/uidemo.py`); new screens add shots to a walk.
+  - Strings go in `assets/strings/` (English and Russian); `tools/fonts/check_glyphs.py` fails the
+    build when a string needs a glyph the fonts lack.
+  - Tests wait for `input: END released` and `fw89_main: ui 0` instead of sleeping.
+- **T3.4** (`doc/hw/mmci.md`; D25, D32):
+  - `/card` is FAT (long UTF-8 names) on `/dev/mmcsd0`, mounted by `services/storaged`, which
+    publishes `BUS_TOPIC_STORAGE` events (mounted, removed, error). Subscribe to those instead of
+    polling `/card`.
+  - Card fixtures: `test/fixtures/card/gen.py` builds the directory card and a 128 MiB FAT32 image
+    (long, Cyrillic, CJK names). A directory card keeps nothing the phone writes: write tests use
+    an image card. Hot plug: `emu.py mon NAME qom-set /machine/peripheral/SD_SLOT inserted
+    false|true`.
+  - Debug commands `fw89 card info|sum|raw`, `fw89 fs df [PATH]`.
+  - Worktrees need `third_party/lvgl` initialised and `scripts/setup-toolchain.sh` run (fontTools,
+    lv_font_conv) since T4.2.
 - **Process lookups:** never use `pkill -f` or `pgrep -f` with a pattern that also appears in
   your own shell's command line: it matches that shell (and kills it, or a waiter never ends).
   Use saved PIDs or `pgrep -x <name>`.

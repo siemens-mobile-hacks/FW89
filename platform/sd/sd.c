@@ -1,0 +1,341 @@
+/* SPDX-License-Identifier: MIT */
+/*
+ * The SD protocol on hal/mmci (doc/hw/mmci.md, "Sequence"): identification at 200 kHz with the
+ * stock's 2.8-3.0 V window plus CMD8 and SDHC, transfers of up to HAL_MMCI_MAX_BLOCKS per
+ * command, three attempts per transfer, and presence by probing (D25).
+ */
+#include <errno.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <string.h>
+
+#include <board.h>
+#include <hal/mmci.h>
+#include <hal/os.h>
+#include <platform/sd.h>
+
+#define ID_HZ        200000u     /* the stock's identification clock (fact 6) */
+#define MAX_HZ       25000000u   /* default speed; hal_mmci caps it at MCLK / 2 */
+#define OCR_WINDOW   0x00030000u /* 2.8-3.0 V, as the stock asks (fact 15) */
+#define OCR_HCS      (1u << 30)
+#define OCR_BUSY     (1u << 31)
+#define CMD8_ARG     0x1AAu /* 2.7-3.6 V, check pattern 0xAA */
+#define INIT_MS      1000u
+#define BUSY_MS      1000u
+#define DEBOUNCE_MS  100u
+#define DEBOUNCE_MAX 20u
+#define ATTEMPTS     3u
+#define OFF_MS       10u
+
+#define R1_READY    (1u << 8)
+#define R1_STATE(r) (((r) >> 9) & 0xFu)
+#define STATE_TRAN  4u
+/* OUT_OF_RANGE, ADDRESS_ERROR, BLOCK_LEN_ERROR, WP_VIOLATION, LOCK_UNLOCK_FAILED, CARD_ECC_FAILED,
+ * CC_ERROR, ERROR: errors of the command just answered. */
+#define R1_ERRORS 0xE5380000u
+
+#define KEEP_VCC (FW89_BOARD_CARD_CD_NEEDS_POWER != 0)
+
+static hal_mutex_t lock;
+static hal_sem_t cd_sem;
+static bool initialized;
+static uint8_t *bounce;
+static struct sd_info info;
+static struct sd_stats stats;
+static volatile uint32_t cd_edges;
+
+static void cd_isr(void *arg) {
+	(void)arg;
+	cd_edges++;
+	hal_sem_post(&cd_sem);
+}
+
+int sd_init(void) {
+	if (initialized)
+		return 0;
+	int ret = hal_mmci_init();
+	if (ret < 0)
+		return ret;
+	bounce = hal_dma_alloc(HAL_MMCI_MAX_BLOCKS * HAL_MMCI_BLOCK);
+	if (!bounce)
+		return -ENOMEM;
+	hal_mutex_init(&lock);
+	hal_sem_init(&cd_sem, 0);
+	ret = hal_mmci_cd_attach(cd_isr, NULL);
+	if (ret < 0)
+		return ret;
+	hal_mmci_cd_enable(true);
+	initialized = true;
+	return 0;
+}
+
+static int app_cmd(unsigned int index, uint32_t arg, enum hal_mmci_resp type, uint32_t r[4]) {
+	int ret = hal_mmci_cmd(55, (uint32_t)info.rca << 16, HAL_MMCI_RESP_SHORT, r);
+
+	return ret < 0 ? ret : hal_mmci_cmd(index, arg, type, r);
+}
+
+/* An MMC card answers CMD1 (in the idle state), an SD card doesn't. */
+static bool is_mmc(void) {
+	uint32_t r[4];
+
+	hal_mmci_cmd(0, 0, HAL_MMCI_RESP_NONE, NULL);
+	return hal_mmci_cmd(1, OCR_WINDOW, HAL_MMCI_RESP_SHORT_NOCRC, r) == 0;
+}
+
+static int identify(void) {
+	uint32_t r[4], raw[4];
+	int ret;
+
+	memset(&info, 0, sizeof(info));
+	hal_mmci_set_clock(ID_HZ);
+	hal_mmci_cmd(0, 0, HAL_MMCI_RESP_NONE, NULL);
+
+	ret = hal_mmci_cmd(8, CMD8_ARG, HAL_MMCI_RESP_SHORT, r);
+	if (ret == 0) {
+		if ((r[0] & 0xFFFu) != CMD8_ARG)
+			return -EMEDIUMTYPE;
+		info.v2 = true;
+	} else if (ret != -ETIMEDOUT) {
+		return -EIO;
+	}
+
+	uint64_t start = hal_time_us();
+	for (;;) {
+		ret = app_cmd(41, OCR_WINDOW | (info.v2 ? OCR_HCS : 0), HAL_MMCI_RESP_SHORT_NOCRC, r);
+		if (ret == -ETIMEDOUT && !info.v2)
+			return is_mmc() ? -EMEDIUMTYPE : -ENODEV;
+		if (ret < 0)
+			return ret == -ETIMEDOUT ? -ENODEV : ret;
+		if (r[0] & OCR_BUSY)
+			break;
+		if (hal_time_us() - start > INIT_MS * 1000u)
+			return -ETIMEDOUT;
+		hal_msleep(10);
+	}
+	info.ocr = r[0];
+	if ((info.ocr & OCR_WINDOW) == 0)
+		return -EMEDIUMTYPE;
+	info.high_capacity = info.v2 && (info.ocr & OCR_HCS);
+
+	if ((ret = hal_mmci_cmd(2, 0, HAL_MMCI_RESP_LONG, raw)) < 0)
+		return ret;
+	sd_parse_cid(raw, &info.cid);
+	if ((ret = hal_mmci_cmd(3, 0, HAL_MMCI_RESP_SHORT, r)) < 0)
+		return ret;
+	info.rca = (uint16_t)(r[0] >> 16);
+	if ((ret = hal_mmci_cmd(9, (uint32_t)info.rca << 16, HAL_MMCI_RESP_LONG, raw)) < 0)
+		return ret;
+	if ((ret = sd_parse_csd(raw, &info.csd)) < 0)
+		return ret;
+	if ((info.csd.structure == 1) != info.high_capacity)
+		return -EMEDIUMTYPE;
+	if ((ret = hal_mmci_cmd(7, (uint32_t)info.rca << 16, HAL_MMCI_RESP_SHORT, r)) < 0)
+		return ret;
+	if (!info.high_capacity && (ret = hal_mmci_cmd(16, SD_BLOCK, HAL_MMCI_RESP_SHORT, r)) < 0)
+		return ret;
+
+	uint32_t hz = info.csd.tran_speed ? info.csd.tran_speed : ID_HZ;
+	info.clock_hz = hal_mmci_set_clock(hz < MAX_HZ ? hz : MAX_HZ);
+	return 0;
+}
+
+int sd_probe(void) {
+	if (!initialized)
+		return -ENODEV;
+	hal_mutex_lock(&lock);
+	/* On boards whose detect follows the card's power our own power cycle makes edges. */
+	hal_mmci_cd_enable(false);
+	if (hal_mmci_powered()) {
+		hal_mmci_power_off(false);
+		hal_msleep(OFF_MS);
+	}
+	hal_mmci_power_on();
+	uint32_t generation = info.generation;
+	int ret = identify();
+	stats.probes++;
+	if (ret == 0) {
+		info.present = true;
+		info.generation = generation + 1;
+	} else {
+		info.present = false;
+		info.generation = generation;
+		hal_mmci_power_off(KEEP_VCC);
+	}
+	hal_mmci_cd_enable(true);
+	hal_mutex_unlock(&lock);
+	return ret;
+}
+
+static int status(uint32_t *r1) {
+	uint32_t r[4];
+	int ret = hal_mmci_cmd(13, (uint32_t)info.rca << 16, HAL_MMCI_RESP_SHORT, r);
+
+	if (ret == -EILSEQ)
+		ret = hal_mmci_cmd(13, (uint32_t)info.rca << 16, HAL_MMCI_RESP_SHORT, r);
+	*r1 = r[0];
+	return ret;
+}
+
+/* Waits for the card to leave programming: 0, -ENODEV if it stopped answering, -ETIMEDOUT. */
+static int wait_ready(void) {
+	uint64_t start = hal_time_us();
+	unsigned int silent = 0;
+	uint32_t r1;
+
+	for (;;) {
+		int ret = status(&r1);
+		if (ret == 0 && (r1 & R1_READY) && R1_STATE(r1) == STATE_TRAN)
+			return 0;
+		silent = ret == -ETIMEDOUT ? silent + 1 : 0;
+		if (silent >= 3)
+			return -ENODEV;
+		if (hal_time_us() - start > BUSY_MS * 1000u)
+			return -ETIMEDOUT;
+	}
+}
+
+bool sd_alive(void) {
+	uint32_t r1 = 0;
+
+	if (!initialized)
+		return false;
+	hal_mutex_lock(&lock);
+	bool alive = info.present && status(&r1) == 0 && R1_STATE(r1) >= 3 && R1_STATE(r1) <= 7;
+	hal_mutex_unlock(&lock);
+	return alive;
+}
+
+void sd_release(void) {
+	if (!initialized)
+		return;
+	hal_mutex_lock(&lock);
+	hal_mmci_cd_enable(false);
+	info.present = false;
+	if (hal_mmci_powered())
+		hal_mmci_power_off(KEEP_VCC);
+	hal_mmci_cd_enable(true);
+	hal_mutex_unlock(&lock);
+}
+
+static int transfer(bool write, uint32_t lba, uint8_t *buf, unsigned int n) {
+	uint32_t addr = info.high_capacity ? lba : lba * SD_BLOCK;
+	uint32_t r[4], r1 = 0;
+	int ret = -EIO;
+
+	for (unsigned int attempt = 0; attempt < ATTEMPTS; attempt++) {
+		if (attempt) {
+			stats.retries++;
+			hal_log(HAL_LOG_WARN, "sd: %s %lu+%u failed (%d), retrying", write ? "write" : "read",
+			        (unsigned long)lba, n, ret);
+		}
+		if (write)
+			ret = hal_mmci_write(n > 1 ? 25 : 24, addr, buf, n, &r1);
+		else
+			ret = hal_mmci_read(n > 1 ? 18 : 17, addr, buf, n, &r1);
+		if (ret == 0 && (r1 & R1_ERRORS))
+			ret = (r1 & (1u << 31)) ? -ERANGE : -EIO;
+		if (n > 1 || ret < 0)
+			hal_mmci_cmd(12, 0, HAL_MMCI_RESP_SHORT, r);
+		if (write || ret < 0) {
+			int ready = wait_ready();
+			if (ready == -ENODEV) {
+				info.present = false;
+				return -ENODEV;
+			}
+			if (ret == 0)
+				ret = ready;
+		}
+		if (ret == 0 || ret == -ERANGE)
+			return ret;
+	}
+	stats.errors++;
+	return ret;
+}
+
+static int sd_access(bool write, uint32_t lba, uint8_t *buf, uint32_t count) {
+	if (!initialized || count == 0)
+		return initialized ? 0 : -ENODEV;
+	hal_mutex_lock(&lock);
+	uint64_t start = hal_time_us();
+	int ret = 0;
+	if (!info.present)
+		ret = -ENODEV;
+	else if (lba >= info.csd.blocks || count > info.csd.blocks - lba)
+		ret = -ERANGE;
+	while (ret == 0 && count > 0) {
+		unsigned int n = count < HAL_MMCI_MAX_BLOCKS ? count : HAL_MMCI_MAX_BLOCKS;
+		bool direct = ((uintptr_t)buf % HAL_DCACHE_LINE) == 0;
+		uint8_t *p = direct ? buf : bounce;
+		if (write && !direct)
+			memcpy(bounce, buf, n * SD_BLOCK);
+		ret = transfer(write, lba, p, n);
+		if (ret == 0 && !write && !direct)
+			memcpy(buf, bounce, n * SD_BLOCK);
+		if (ret == 0) {
+			if (write)
+				stats.blocks_written += n;
+			else
+				stats.blocks_read += n;
+		}
+		lba += n;
+		buf += n * SD_BLOCK;
+		count -= n;
+	}
+	uint64_t us = hal_time_us() - start;
+	if (write)
+		stats.write_us += us;
+	else
+		stats.read_us += us;
+	hal_mutex_unlock(&lock);
+	return ret;
+}
+
+int sd_read(uint32_t lba, void *buf, uint32_t count) {
+	return sd_access(false, lba, buf, count);
+}
+
+int sd_write(uint32_t lba, const void *buf, uint32_t count) {
+	return sd_access(true, lba, (uint8_t *)(uintptr_t)buf, count);
+}
+
+void sd_get_info(struct sd_info *out) {
+	if (!initialized) {
+		memset(out, 0, sizeof(*out));
+		return;
+	}
+	hal_mutex_lock(&lock);
+	*out = info;
+	hal_mutex_unlock(&lock);
+}
+
+void sd_get_stats(struct sd_stats *out) {
+	if (!initialized) {
+		memset(out, 0, sizeof(*out));
+		return;
+	}
+	hal_mutex_lock(&lock);
+	*out = stats;
+	out->cd_events = cd_edges;
+	hal_mutex_unlock(&lock);
+}
+
+bool sd_cd_level(void) {
+	return hal_mmci_cd_level();
+}
+
+bool sd_wait_event(int timeout_ms) {
+	if (timeout_ms < 0)
+		hal_sem_wait(&cd_sem);
+	else if (!hal_sem_timedwait(&cd_sem, (uint32_t)timeout_ms))
+		return false;
+	for (unsigned int i = 0; i < DEBOUNCE_MAX; i++) {
+		hal_msleep(DEBOUNCE_MS);
+		bool more = false;
+		while (hal_sem_timedwait(&cd_sem, 0))
+			more = true;
+		if (!more)
+			break;
+	}
+	return true;
+}

@@ -109,3 +109,10 @@ play_pause = "PLAY_PAUSE"
 volume_up = "VOLUME_UP"
 volume_down = "VOLUME_DOWN"
 camera = "CAMERA"
+
+# Memory card detect (doc/hw/mmci.md fact 13): MMC_CD is
+# low with a card, powered or not (board-s75.md fact 13).
+# Used for logging and power policy only; the card is found by probing it (D25).
+[card]
+detect = "low"
+detect_needs_power = false

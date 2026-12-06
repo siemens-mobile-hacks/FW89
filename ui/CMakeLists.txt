@@ -1,0 +1,26 @@
+# SPDX-License-Identifier: MIT
+#
+# ui/: LVGL (third_party/lvgl, configured by ui/port/lv_conf.h), the generated theme, fonts and
+# strings for this board (ui/ui.cmake), and the UI itself with its NuttX port. The app table
+# (the apps/<name>/ that call fw89_app()) is added by the top-level CMakeLists.txt once every
+# app is known.
+include(${CMAKE_CURRENT_SOURCE_DIR}/ui.cmake)
+
+fw89_ui_lvgl(fw89_lvgl)
+
+set(gen "${CMAKE_CURRENT_BINARY_DIR}/gen")
+fw89_ui_generate("${gen}" ${FW89_BOARD})
+
+# The generated fonts are big tables from lv_font_conv; they get the layer's include check but
+# not its warnings.
+add_library(fw89_ui_assets STATIC ${FW89_UI_ASSETS})
+target_compile_definitions(fw89_ui_assets PRIVATE LV_LVGL_H_INCLUDE_SIMPLE)
+target_include_directories(fw89_ui_assets PUBLIC "${gen}")
+target_link_libraries(fw89_ui_assets PUBLIC fw89_lvgl)
+target_compile_options(fw89_ui_assets PRIVATE -w)
+
+add_library(fw89_ui STATIC ${FW89_UI_SOURCES} port/port_nuttx.c "${gen}/ui_tokens.h")
+target_include_directories(fw89_ui PUBLIC include PRIVATE "${gen}")
+target_link_libraries(fw89_ui PUBLIC fw89_sdk PRIVATE fw89_ui_assets fw89_lvgl fw89_text fw89_bus
+	fw89_platform)
+target_compile_definitions(fw89_ui PRIVATE _POSIX_C_SOURCE=200809L _GNU_SOURCE)

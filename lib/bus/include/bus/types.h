@@ -81,6 +81,11 @@
 	X(AUDIOD_EVT_TRACK,        0x0441) \
 	X(AUDIOD_EVT_ERROR,        0x0442) \
 	X(AUDIOD_EVT_END,          0x0443) \
+	X(STORAGED_REQ_STATUS,     0x0601) /* payloads: struct storaged_card (storaged/storaged.h) */ \
+	X(STORAGED_EVT_INSERTED,   0x0640) /* a usable card answered */ \
+	X(STORAGED_EVT_MOUNTED,    0x0641) \
+	X(STORAGED_EVT_REMOVED,    0x0642) /* /card is gone */ \
+	X(STORAGED_EVT_FAILED,     0x0643) /* a card is in but can't be used or mounted */ \
 	X(TEST_REQ_ECHO,           0xF001) \
 	X(TEST_EVT_TICK,           0xF002) \
 	X(TEST_CMD_NOTE,           0xF003)

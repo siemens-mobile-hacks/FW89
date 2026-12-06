@@ -38,7 +38,8 @@ os/bare/     hal/os.h for bare-metal tests                           -> hal
 | `os/nuttx/` | NuttX (`<nuttx/*>`, `<arch/*>`), `hal/`, `platform/` |
 | `lib/` | POSIX and other `lib/` only (lint rule `layering-lib`) |
 | `services/` | POSIX, `platform/` API, `lib/`, codecs (`audiod` only) |
-| `ui/` | as services, plus LVGL |
+| `services/init` | as services, plus `ui/include/` (it starts the UI and passes it the UI's debug commands) |
+| `ui/` | as services, plus LVGL and `sdk/include/` (ui/ implements the SDK) |
 | `apps/` | `sdk/include/fw89/*.h` and POSIX only |
 
 **Where early boot code lives:** `head.S`, the watchdog service, and the clock, EBU and SDRAM
@@ -327,9 +328,10 @@ web-tools, V_Klay). It never contains the bootcore.
   - block size 256 KiB (EL71) or 128 KiB (S75), `metadata_max` 8–16 KiB, small files inline;
   - few directories, since each costs two blocks;
   - caches (thumbnails, library index) are single pack files.
-- **Card** (both v1 phones): `hal/mmci` plus the SD protocol (after the validated bsp
-  `unit/mmci/sdcard.c`) → block device → vfat with long names at `/card`. Card detect and power
-  are handled. Phones without a slot keep media in `/data`, and the UI must not assume a card.
+- **Card** (both v1 phones): `hal/mmci` plus the SD protocol in `platform/sd` (after the
+  validated bsp `unit/mmci/sdcard.c`) → block device `/dev/mmcsd0` → vfat with long names at
+  `/card`, mounted and unmounted by storaged. The card is found by probing it at boot and on
+  every card-detect edge (D25; [hw/mmci.md](hw/mmci.md)). Phones without a slot keep media in `/data`, and the UI must not assume a card.
 - **Paths:** POSIX only, `/data` and `/card`; no drive letters (D17).
 
 ### DSP and audio

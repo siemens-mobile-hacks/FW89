@@ -1,0 +1,415 @@
+/* SPDX-License-Identifier: MIT */
+/*
+ * The system layer, over every screen (LVGL's top layer): system dialogs with their own softkey
+ * bar (power-off, low battery, battery empty with its countdown), the full-screen boot, shutdown
+ * and charging screens, the keypad-lock card, the volume HUD and toasts (the mockups' modals,
+ * .boot, .chg, .lockc, .hud, .toast).
+ */
+#include <stdio.h>
+#include <string.h>
+
+#include "ui/core.h"
+#include "ui_images.h"
+
+/* The charging screen's own colours (the mockup's .chg: the phone is off, no theme). */
+#define CHG_BG    0x000000
+#define CHG_TEXT  0xF3F4F6
+#define CHG_TEXT2 0xA3A9B3
+#define CHG_TEXT3 0x6E747E
+#define CHG_LEVEL 0x3DD68C
+
+static struct {
+	enum ui_sysmodal modal;
+	int value;
+	uint32_t modal_next; /* battery empty: the next second of the countdown; boot: its end */
+	lv_obj_t *modal_obj;
+	bool lock_shown, unlocking;
+	uint32_t lock_until;
+	lv_obj_t *lock_obj;
+	unsigned hud_level, hud_max;
+	uint32_t hud_until;
+	bool hud_shown;
+	lv_obj_t *hud_obj;
+	char toast[96];
+	uint16_t toast_icon;
+	uint32_t toast_until;
+	bool toast_shown;
+	lv_obj_t *toast_obj;
+} L;
+
+static bool expired(uint32_t until) {
+	return !ui_test.hold && (int32_t)(ui_ms() - until) >= 0;
+}
+
+static lv_obj_t *banner(lv_obj_t *area) {
+	lv_obj_t *b = ui_row(area, UI_SPACE_M);
+	lv_obj_set_width(b, UI_SCREEN_W - 2 * UI_PAD);
+	lv_obj_set_style_margin_bottom(b, UI_SPACE_M, 0);
+	ui_set_bg(b, UI_C_RAISED, LV_OPA_COVER);
+	lv_obj_set_style_border_width(b, 1, 0);
+	lv_obj_set_style_border_color(b, ui_color(UI_C_LINE), 0);
+	lv_obj_set_style_radius(b, UI_RADIUS_L, 0);
+	lv_obj_set_style_pad_ver(b, UI_SPACE_S, 0);
+	lv_obj_set_style_pad_hor(b, UI_SPACE_M, 0);
+	return b;
+}
+
+static void drop(lv_obj_t **o) {
+	if (*o)
+		lv_obj_delete(*o);
+	*o = NULL;
+}
+
+static void build_toast(void) {
+	drop(&L.toast_obj);
+	if (!L.toast_shown)
+		return;
+	L.toast_obj = ui_overlay_area(lv_layer_top(), false, LV_FLEX_ALIGN_END);
+	lv_obj_t *b = banner(L.toast_obj);
+	ui_icon(b, L.toast_icon | FW89_ICON_FILL, UI_IS_INLINE, UI_C_ACCENT);
+	lv_obj_t *t = ui_label(b, UI_T_CAPTION_STRONG, UI_C_TEXT, L.toast);
+	lv_obj_set_flex_grow(t, 1);
+	lv_label_set_long_mode(t, LV_LABEL_LONG_MODE_DOTS);
+}
+
+static void build_hud(void) {
+	char v[8];
+	drop(&L.hud_obj);
+	if (!L.hud_shown)
+		return;
+	L.hud_obj = ui_overlay_area(lv_layer_top(), false, LV_FLEX_ALIGN_END);
+	lv_obj_t *b = banner(L.hud_obj);
+	ui_icon(b, (L.hud_level ? FW89_ICON_SPEAKER_HIGH : FW89_ICON_SPEAKER_NONE) | FW89_ICON_FILL,
+	        UI_IS_INLINE, UI_C_TEXT);
+	lv_obj_t *seg = ui_row(b, UI_SEGMENT_GAP);
+	lv_obj_set_flex_grow(seg, 1);
+	for (unsigned i = 0; i < L.hud_max; i++) {
+		lv_obj_t *s = ui_box(seg);
+		lv_obj_set_height(s, UI_SPACE_S + 2);
+		lv_obj_set_flex_grow(s, 1);
+		lv_obj_set_style_radius(s, 1, 0);
+		ui_set_bg(s, i < L.hud_level ? UI_C_ACCENT : UI_C_LINE, LV_OPA_COVER);
+	}
+	snprintf(v, sizeof(v), "%u", L.hud_level);
+	lv_obj_t *t = ui_label(b, UI_T_CAPTION_STRONG, UI_C_TEXT, v);
+	lv_obj_set_style_min_width(t, UI_TYPE_CAPTION_SIZE, 0);
+	lv_obj_set_style_text_align(t, LV_TEXT_ALIGN_RIGHT, 0);
+}
+
+static void build_lock(void) {
+	drop(&L.lock_obj);
+	if (!L.lock_shown)
+		return;
+	L.lock_obj = ui_overlay_area(lv_layer_top(), true, LV_FLEX_ALIGN_CENTER);
+	lv_obj_t *c = ui_col(L.lock_obj, UI_SPACE_S);
+	lv_obj_set_width(c, UI_SCREEN_W - 4 * UI_PAD);
+	ui_set_bg(c, UI_C_RAISED, LV_OPA_COVER);
+	lv_obj_set_style_border_width(c, 1, 0);
+	lv_obj_set_style_border_color(c, ui_color(UI_C_LINE), 0);
+	lv_obj_set_style_radius(c, UI_RADIUS_L, 0);
+	lv_obj_set_style_pad_all(c, UI_SPACE_L, 0);
+	ui_icon(c, FW89_ICON_LOCK_SIMPLE | FW89_ICON_FILL, UI_IS_HERO, UI_C_ACCENT);
+	lv_obj_t *t1 = ui_label(c, UI_T_TITLE, UI_C_TEXT, ui_tr("ui.keypad_locked"));
+	ui_label_wrap(t1, 0);
+	lv_obj_set_width(t1, LV_PCT(100));
+	lv_obj_set_style_text_align(t1, LV_TEXT_ALIGN_CENTER, 0);
+	lv_obj_t *t2 = ui_row(c, UI_SPACE_XS);
+	ui_label(t2, UI_T_CAPTION, UI_C_TEXT2, ui_tr("ui.hold"));
+	lv_obj_t *k = ui_label(t2, UI_T_CAPTION_STRONG, UI_C_TEXT, "#");
+	lv_obj_set_style_min_width(k, (UI_TYPE_CAPTION_SIZE * 3 + 1) / 2, 0);
+	lv_obj_set_style_border_width(k, 1, 0);
+	lv_obj_set_style_border_color(k, ui_color(UI_C_TEXT2), 0);
+	lv_obj_set_style_radius(k, UI_RADIUS_S, 0);
+	lv_obj_set_style_text_align(k, LV_TEXT_ALIGN_CENTER, 0);
+	ui_label(t2, UI_T_CAPTION, UI_C_TEXT2, ui_tr("ui.to_unlock"));
+	lv_obj_t *bar = ui_box(c);
+	lv_obj_set_size(bar, LV_PCT(100), UI_PROGRESS);
+	lv_obj_set_style_radius(bar, 2, 0);
+	ui_set_bg(bar, UI_C_LINE, LV_OPA_COVER);
+	lv_obj_t *fill = ui_box(bar);
+	lv_obj_set_size(fill, 0, UI_PROGRESS);
+	lv_obj_set_style_radius(fill, 2, 0);
+	ui_set_bg(fill, UI_C_ACCENT, LV_OPA_COVER);
+	if (L.unlocking && !ui_test.noanim) {
+		lv_obj_update_layout(bar);
+		lv_anim_t a;
+		lv_anim_init(&a);
+		lv_anim_set_var(&a, fill);
+		lv_anim_set_values(&a, 0, lv_obj_get_content_width(bar));
+		lv_anim_set_duration(&a, UI_MOTION_LONG_PRESS_MS);
+		lv_anim_set_exec_cb(&a, (lv_anim_exec_xcb_t)lv_obj_set_width);
+		lv_anim_start(&a);
+	}
+}
+
+static lv_obj_t *centred(lv_obj_t *parent, enum ui_type t, uint32_t color, const char *text,
+        int32_t y) {
+	lv_obj_t *l = ui_label(parent, t, UI_C_TEXT, text);
+	lv_obj_set_style_text_color(l, lv_color_hex(color), 0);
+	lv_obj_set_width(l, UI_SCREEN_W - 2 * UI_PAD);
+	lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
+	lv_obj_set_pos(l, UI_PAD, y);
+	return l;
+}
+
+/* .boot: the image on its glow, centred with the lines below it. */
+static void build_boot(lv_obj_t *o, const char *line1, const char *line2) {
+	ui_set_bg(o, UI_C_BG, LV_OPA_COVER);
+	int32_t cap = ui_line(UI_T_CAPTION);
+	int32_t total = UI_BOOT_IMAGE + UI_SPACE_S + cap + (line2 ? UI_SPACE_S + cap : 0);
+	int32_t top = (UI_SCREEN_H - total) / 2;
+	const lv_image_dsc_t *img = ui_img_boot[ui_theme_get()];
+	lv_obj_t *im = lv_image_create(o);
+	lv_image_set_src(im, img);
+	lv_obj_set_pos(im, (UI_SCREEN_W - (int32_t)img->header.w) / 2,
+	        top - ((int32_t)img->header.h - UI_BOOT_IMAGE) / 2);
+	int32_t y = top + UI_BOOT_IMAGE + UI_SPACE_S;
+	lv_obj_t *l = centred(o, UI_T_CAPTION, 0, line1, y);
+	lv_obj_set_style_text_color(l, ui_color(UI_C_TEXT2), 0);
+	if (line2) {
+		l = centred(o, UI_T_CAPTION, 0, line2, y + cap + UI_SPACE_S);
+		lv_obj_set_style_text_color(l, ui_color(UI_C_TEXT3), 0);
+	}
+}
+
+/* .chg: the clock, a battery filled to the level, the percentage, the state and the hint. */
+static void build_charging(lv_obj_t *o) {
+	char buf[24];
+	lv_obj_set_style_bg_color(o, lv_color_hex(CHG_BG), 0);
+	lv_obj_set_style_bg_opa(o, LV_OPA_COVER, 0);
+	ui_clock_text(buf, sizeof(buf));
+	centred(o, UI_T_CAPTION, CHG_TEXT3, buf, UI_SPACE_S);
+
+	int level = ui_status.battery > 100 ? 100 : (int)ui_status.battery;
+	int32_t bw = UI_ICON_HERO * 9 / 10, bh = UI_ICON_HERO * 16 / 10, cap = UI_SPACE_S;
+	int32_t head = ui_line(UI_T_HEADLINE), line = ui_line(UI_T_CAPTION);
+	int32_t total = cap + bh + UI_SPACE_S + head + UI_SPACE_S + line;
+	int32_t top = (UI_SCREEN_H - total) / 2 + UI_SPACE_S / 2;
+	lv_obj_t *nub = ui_box(o);
+	lv_obj_set_size(nub, bw - 2 * (bw * 3 / 10), cap);
+	lv_obj_set_pos(nub, (UI_SCREEN_W - bw) / 2 + bw * 3 / 10, top);
+	lv_obj_set_style_bg_color(nub, lv_color_hex(CHG_TEXT2), 0);
+	lv_obj_set_style_bg_opa(nub, LV_OPA_COVER, 0);
+	lv_obj_set_style_radius(nub, 2, 0);
+	lv_obj_t *bat = ui_box(o);
+	lv_obj_set_size(bat, bw, bh);
+	lv_obj_set_pos(bat, (UI_SCREEN_W - bw) / 2, top + cap - 2);
+	lv_obj_set_style_border_width(bat, 2, 0);
+	lv_obj_set_style_border_color(bat, lv_color_hex(CHG_TEXT2), 0);
+	lv_obj_set_style_radius(bat, UI_RADIUS_M, 0);
+	lv_obj_set_style_bg_color(bat, lv_color_hex(CHG_BG), 0);
+	lv_obj_set_style_bg_opa(bat, LV_OPA_COVER, 0);
+	int32_t inner = bh - 8;
+	lv_obj_t *fill = ui_box(bat);
+	lv_obj_set_size(fill, bw - 8, inner * level / 100);
+	lv_obj_align(fill, LV_ALIGN_BOTTOM_MID, 0, -4);
+	lv_obj_set_style_bg_color(fill, lv_color_hex(CHG_LEVEL), 0);
+	lv_obj_set_style_bg_opa(fill, LV_OPA_COVER, 0);
+	lv_obj_set_style_radius(fill, 1, 0);
+	lv_obj_t *bolt = ui_icon(bat, FW89_ICON_LIGHTNING | FW89_ICON_FILL, UI_IS_LIST, UI_C_TEXT);
+	lv_obj_set_style_text_color(bolt, lv_color_white(), 0);
+	lv_obj_center(bolt);
+
+	int32_t y = top + cap + bh + UI_SPACE_S;
+	snprintf(buf, sizeof(buf), "%d %%", level);
+	centred(o, UI_T_HEADLINE, CHG_TEXT, buf, y);
+	centred(o, UI_T_CAPTION, CHG_TEXT2, ui_tr(level >= 100 ? "ui.charged" : "ui.charging"),
+	        y + head + UI_SPACE_S);
+
+	lv_obj_t *hint = ui_row(o, UI_SPACE_XS);
+	lv_obj_t *parts[] = {
+	        ui_label(hint, UI_T_CAPTION, UI_C_TEXT, ui_tr("ui.hold")),
+	        ui_icon(hint, FW89_ICON_POWER, UI_IS_INLINE, UI_C_TEXT),
+	        ui_label(hint, UI_T_CAPTION, UI_C_TEXT, ui_tr("ui.to_switch_on")),
+	};
+	for (unsigned i = 0; i < 3; i++)
+		lv_obj_set_style_text_color(parts[i], lv_color_hex(CHG_TEXT3), 0);
+	lv_obj_set_flex_align(hint, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+	lv_obj_set_width(hint, UI_SCREEN_W);
+	lv_obj_align(hint, LV_ALIGN_BOTTOM_MID, 0, -UI_SPACE_M);
+}
+
+static void build_modal(void) {
+	char text[160];
+	drop(&L.modal_obj);
+	if (L.modal == UI_SYS_NONE)
+		return;
+	L.modal_obj = ui_box(lv_layer_top());
+	lv_obj_set_size(L.modal_obj, UI_SCREEN_W, UI_SCREEN_H);
+	switch (L.modal) {
+		case UI_SYS_BOOT:
+			build_boot(L.modal_obj, UI_FW_VERSION, NULL);
+			return;
+		case UI_SYS_SHUTDOWN:
+			build_boot(L.modal_obj, ui_tr("ui.switching_off"), ui_tr("ui.saving_files"));
+			return;
+		case UI_SYS_CHARGING:
+			build_charging(L.modal_obj);
+			return;
+		default:
+			break;
+	}
+	lv_obj_t *area = ui_overlay_area(L.modal_obj, true, LV_FLEX_ALIGN_CENTER);
+	const char *l = NULL, *r = NULL;
+	lv_obj_t *c;
+	switch (L.modal) {
+		case UI_SYS_POWEROFF:
+			c = ui_dialog_card(area, FW89_ICON_POWER, UI_C_ACCENT, ui_tr("ui.switch_off_title"));
+			snprintf(text, sizeof(text), "%s", ui_tr("ui.switch_off_text"));
+			l = ui_tr("ui.switch_off");
+			r = ui_tr("ui.cancel");
+			break;
+		case UI_SYS_LOW_BATTERY:
+			c = ui_dialog_card(area, FW89_ICON_BATTERY_WARNING, UI_C_WARN, ui_tr("ui.battery_low"));
+			fw89_trn("ui.battery_low_text", L.value, text, sizeof(text));
+			l = ui_tr("ui.ok");
+			break;
+		default:
+			c = ui_dialog_card(area, FW89_ICON_BATTERY_EMPTY, UI_C_DANGER, ui_tr("ui.battery_empty"));
+			fw89_trn("ui.battery_empty_text", L.value, text, sizeof(text));
+			break;
+	}
+	lv_obj_t *t = ui_label(c, UI_T_BODY, UI_C_TEXT2, text);
+	lv_obj_set_width(t, LV_PCT(100));
+	ui_label_wrap(t, 0);
+	ui_softkeys_create(L.modal_obj, l, FW89_ICON_NONE, r);
+}
+
+/* Keeps the layer's stacking: dialogs, then the lock card, the HUD, the toast. */
+static void restack(void) {
+	lv_obj_t *order[] = {L.modal_obj, L.lock_obj, L.hud_obj, L.toast_obj};
+	for (unsigned i = 0; i < 4; i++)
+		if (order[i])
+			lv_obj_move_foreground(order[i]);
+}
+
+void ui_layer_rebuild(void) {
+	build_modal();
+	build_lock();
+	build_hud();
+	build_toast();
+	restack();
+}
+
+void ui_toast_show(const char *text, uint16_t icon) {
+	snprintf(L.toast, sizeof(L.toast), "%s", text);
+	L.toast_icon = icon;
+	L.toast_until = ui_ms() + UI_MOTION_TOAST_MS;
+	L.toast_shown = true;
+	build_toast();
+	restack();
+	ui_changed();
+}
+
+void fw89_toast(const char *text, uint16_t icon) {
+	ui_toast_show(text, icon);
+}
+
+void ui_hud_show(unsigned level, unsigned max) {
+	L.hud_level = level;
+	L.hud_max = max;
+	L.hud_until = ui_ms() + UI_MOTION_HUD_MS;
+	L.hud_shown = true;
+	build_hud();
+	restack();
+	ui_changed();
+}
+
+void ui_lock_hint(bool unlocking) {
+	L.lock_shown = true;
+	L.unlocking = unlocking;
+	L.lock_until = ui_ms() + UI_MOTION_LOCK_HINT_MS;
+	build_lock();
+	restack();
+	ui_changed();
+}
+
+void ui_lock_hint_close(void) {
+	L.lock_shown = false;
+	drop(&L.lock_obj);
+	ui_changed();
+}
+
+void ui_sysmodal_show(enum ui_sysmodal m, int value) {
+	L.modal = m;
+	L.value = value;
+	L.modal_next = ui_ms() + (m == UI_SYS_BOOT ? UI_BOOT_MS : 1000);
+	build_modal();
+	restack();
+	ui_status_changed();
+	ui_changed();
+}
+
+void ui_sysmodal_close(void) {
+	L.modal = UI_SYS_NONE;
+	drop(&L.modal_obj);
+	ui_status_changed();
+	ui_changed();
+}
+
+enum ui_sysmodal ui_sysmodal_get(void) {
+	return L.modal;
+}
+
+void ui_switch_off(void) {
+	if (ui_test.trace)
+		printf("ui: switch off\n");
+	ui_sysmodal_show(UI_SYS_SHUTDOWN, 0);
+}
+
+void ui_layer_tick(void) {
+	if (L.modal == UI_SYS_BOOT && expired(L.modal_next))
+		ui_sysmodal_close();
+	if (L.modal == UI_SYS_BATTERY_EMPTY && expired(L.modal_next)) {
+		L.modal_next += 1000;
+		if (--L.value <= 0) {
+			ui_switch_off();
+		} else {
+			build_modal();
+			restack();
+			ui_changed();
+		}
+	}
+	if (L.toast_shown && expired(L.toast_until)) {
+		L.toast_shown = false;
+		drop(&L.toast_obj);
+		ui_changed();
+	}
+	if (L.hud_shown && expired(L.hud_until)) {
+		L.hud_shown = false;
+		drop(&L.hud_obj);
+		ui_changed();
+	}
+	if (L.lock_shown && expired(L.lock_until))
+		ui_lock_hint_close();
+}
+
+/* With hold=1 nothing times out; the next key closes what would have. */
+void ui_layer_close_transient(void) {
+	if (!ui_test.hold)
+		return;
+	if (L.toast_shown) {
+		L.toast_shown = false;
+		drop(&L.toast_obj);
+		ui_changed();
+	}
+	if (L.hud_shown) {
+		L.hud_shown = false;
+		drop(&L.hud_obj);
+		ui_changed();
+	}
+	if (L.lock_shown)
+		ui_lock_hint_close();
+}
+
+bool ui_layer_transient(void) {
+	return L.toast_shown || L.hud_shown || L.lock_shown;
+}
+
+void ui_layer_path(char *buf, size_t len) {
+	static const char *const names[] = {
+	        "", "+poweroff", "+lowbattery", "+batteryempty", "+boot", "+shutdown", "+charging"};
+	size_t o = strlen(buf);
+	snprintf(buf + o, len - o, "%s%s%s%s", names[L.modal], L.lock_shown ? "+lock" : "",
+	        L.hud_shown ? "+hud" : "", L.toast_shown ? "+toast" : "");
+}

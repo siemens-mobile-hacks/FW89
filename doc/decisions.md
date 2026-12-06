@@ -472,3 +472,45 @@ from `doc/ui/tokens.json` so that a rework stays cheap.
   SMS (G3), then voice calls (G4), then real-network features (G5) and hardware (G6).
 - **Radio on real phones:** only by the owner, after emulator acceptance, in a shielded or
   licensed setup first. The IMEI is never changed.
+
+## D31. UI framework (T4.2)
+
+*Coordinator, 2026-12-06, from T4.2's report:*
+- **Keys go to apps by role** through the app manager (`ui/appmgr`), not through LVGL's keypad or
+  encoder groups.
+- **Only the front screen exists as LVGL objects;** a screen is rebuilt from its definition when
+  it comes back to the front. This keeps the LVGL heap small (high-water mark 63 KB on the EL71,
+  25 KB on the S75 over the whole uidemo walk); the heap budget drops from 384 KB to 128 KB.
+- **Layering:** `services/init` may include `ui/include/` (it starts the UI and hands it the UI's
+  debug commands); `ui/` may include `sdk/include/` because it implements the SDK.
+- **Generated assets:** theme, icons, the idle wallpaper and the boot image are generated at build
+  time from `doc/ui/tokens.json` and the boot source; fonts are Noto subsets built by
+  lv_font_conv with the ranges listed in `tools/fonts/fonts.toml`. The wallpaper and boot image
+  cost 556 KB on the EL71 (fonts 1.7 MB, of which CJK about 0.85 MB); compressing or drawing them
+  is a later option.
+- **Boot screen** stays at least 1.5 s; `noanim=1` in the test config skips it. The version string
+  is a constant until the build provides one.
+- **Erasing:** holding the right softkey erases at the key repeat rate (150 ms, about 6.7
+  characters a second) rather than the mockup's 9.
+- **Status data on the bus:** until powerd, the card service and audiod publish battery, card and
+  playback state, the debug command `ui-status` supplies them; each of those services publishes
+  the same fields when it lands.
+
+## D32. Memory card (T3.4)
+
+*Coordinator, 2026-12-06, from T3.4's report and `doc/hw/mmci.md`; implements D25:*
+- **Detect:** polarity and whether detect needs card power are board data (`[card]` in
+  `boards/*.toml`: EL71 active-high, needs power; S75 active-low). The EL71 keeps `MMC_VCC_EN` on
+  while the slot is empty so the detect line works; presence is still decided by probing (D25).
+  Detect interrupts come from CAPCOM0 CC1 on both edges.
+- **Transfers:** PL180 with PL080 DMA channel 0 (requests 6 RX, 13 TX); the stock OCR window
+  0x00030000; no clock gating per operation for now (the clock phase is shared with USB, which
+  will need a reference count).
+- **`services/storaged`** owns mounting: it starts before the bus check, probes and mounts
+  synchronously at boot, then follows detect edges, and publishes `BUS_TOPIC_STORAGE` events.
+  The UI's card status should come from those events.
+- **FAT:** long UTF-8 names, `NAME_MAX` 255; NuttX patch `0002-fat-lfn-utf8-short-names.patch`
+  (D28) fixes short names derived from UTF-8 long names. littlefs names stay at 32 to match mklfs.
+- **Card types:** SD and SDHC in v1. MMC and RS-MMC are detected and refused (`-EMEDIUMTYPE`),
+  but **the S75's slot is an RS-MMC socket, so MMC support is needed for real S75 cards:** task
+  T3.4b.
