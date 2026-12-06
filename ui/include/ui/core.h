@@ -109,6 +109,8 @@ void ui_now(int *hour, int *min, int *wday, int *mday, int *mon, int *year);
 uint32_t ui_ms(void);
 /* Microseconds, for ui-bench (ui/port). */
 uint32_t ui_port_us(void);
+/* Syncs files and switches the phone off; doesn't return on the phones (ui/port). */
+void ui_port_switch_off(void);
 
 /* --- Screens and apps (ui/appmgr) ----------------------------------------------------------- */
 
@@ -283,7 +285,10 @@ void ui_clock_text(char *buf, size_t len);
 #define UI_FW_VERSION "FW89 0.1.0-dev"
 /* The boot screen stays this long after start, unless test-cfg noanim=1. */
 #define UI_BOOT_MS 1500
-/* Shows the shutdown screen; with no power service yet, the phone stays on it. */
+/*
+ * Shows the shutdown screen; a second later the port syncs the files and switches the phone off
+ * (ui_port_switch_off). With test-cfg hold=1 the phone stays on the screen.
+ */
 void ui_switch_off(void);
 /* The charger went in or out: closes the battery warnings and says so in a toast. */
 void ui_charger_changed(void);

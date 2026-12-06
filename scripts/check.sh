@@ -159,6 +159,13 @@ tier_emu() {
 		grep -E '^(dsp: booted|tone tone|volume|speaker|headset|corrupted: dsp|FAIL|PASS)' \
 			"build/check-emu-$board-dsp.log"
 		# --- end of T3.6 DSP
+		# --- T3.5 power: PMIC, battery within 2 %, RTC and CLOCK_REALTIME across a reset, the
+		# UI's switch-off on the PMIC trace, the watchdog hang test
+		python3 test/emu/power_test.py --board "$board" --name "$tree-power-$board" \
+			>"build/check-emu-$board-power.log" 2>&1 || status=1
+		grep -E '^(boot|power-info: battery|start|after reset|rtc|poweroff|hang|PM_WADOG|FAIL|PASS)' \
+			"build/check-emu-$board-power.log"
+		# --- end of T3.5 power
 		# --- T4.2 UI: the uidemo walk (test/ui/uidemo.walk) against
 		# test/emu/<board>/goldens/uidemo-*.png, LVGL heap and list render time from ui-bench
 		python3 test/emu/uidemo.py --board "$board" --name "$tree-uidemo-$board" \

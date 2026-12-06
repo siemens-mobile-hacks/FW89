@@ -21,7 +21,9 @@
 static struct {
 	enum ui_sysmodal modal;
 	int value;
-	uint32_t modal_next; /* battery empty: the next second of the countdown; boot: its end */
+	uint32_t modal_next; /* battery empty: the next second of the countdown; boot: its end;
+	                        shutdown: the switch-off */
+	bool off_sent;
 	lv_obj_t *modal_obj;
 	bool lock_shown, unlocking;
 	uint32_t lock_until;
@@ -360,6 +362,10 @@ void ui_switch_off(void) {
 void ui_layer_tick(void) {
 	if (L.modal == UI_SYS_BOOT && expired(L.modal_next))
 		ui_sysmodal_close();
+	if (L.modal == UI_SYS_SHUTDOWN && !L.off_sent && expired(L.modal_next)) {
+		L.off_sent = true;
+		ui_port_switch_off();
+	}
 	if (L.modal == UI_SYS_BATTERY_EMPTY && expired(L.modal_next)) {
 		L.modal_next += 1000;
 		if (--L.value <= 0) {
