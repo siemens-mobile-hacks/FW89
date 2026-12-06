@@ -1,0 +1,59 @@
+/* SPDX-License-Identifier: MIT */
+/*
+ * Files. Apps use POSIX (open, read, opendir, stat, statvfs, rename, ...) on two roots: the
+ * phone's memory and the memory card. Paths are POSIX only, no drive letters (D17). The card can
+ * go at any time: follow FW89_EV_CARD (fw89/bus.h) and expect EIO or ENOENT from open files.
+ *
+ * Rules for /data (littlefs on NOR; doc/architecture.md section 6, "Storage"):
+ * - Every directory costs two flash blocks (256 KiB on the EL71), so apps don't make their own:
+ *   their files go in the shared FW89_DIR_APPS, named after the app (fw89_fs_app_path).
+ * - A file on /data is never rewritten in place: replace it (fw89_fs_replace or begin/write/
+ *   commit), and read it with fw89_fs_open, which finishes a replace that a power cut interrupted
+ *   (D28). Settings have their own store (fw89/settings.h).
+ * - littlefs names are at most 32 bytes.
+ */
+#pragma once
+
+#include <stdbool.h>
+#include <stddef.h>
+
+#define FW89_DIR_DATA      "/data"
+#define FW89_DIR_CARD      "/card"
+#define FW89_DIR_APPS      "/data/apps"
+#define FW89_NAME_MAX_DATA 32 /* bytes of a file name on /data */
+
+/* "/data/apps/<app_id>.<name>" into buf; makes FW89_DIR_APPS if needed. 0, -ENAMETOOLONG (the
+   name is over FW89_NAME_MAX_DATA or buf too small), -EINVAL, or the error of mkdir. */
+int fw89_fs_app_path(const char *app_id, const char *name, char *buf, size_t len);
+
+/* Replaces path with len bytes of data (writes path.tmp, syncs it, renames it over path). */
+int fw89_fs_replace(const char *path, const void *data, size_t len);
+
+/* A replace in steps, for files written in pieces. */
+typedef struct fw89_file_update fw89_file_update;
+fw89_file_update *fw89_fs_begin(const char *path); /* NULL with errno set */
+int fw89_fs_write(fw89_file_update *u, const void *data, size_t len);
+/* Syncs and renames into place; frees u. On an error path keeps the old version. */
+int fw89_fs_commit(fw89_file_update *u);
+/* Gives up: path keeps the old version; frees u. */
+void fw89_fs_abort(fw89_file_update *u);
+
+/*
+ * Opens a replaced file for reading (O_RDONLY), first finishing a replace that a cut interrupted:
+ * when path is missing and path.tmp is there, valid(tmp, ctx) says whether the .tmp is complete
+ * (a size, a checksum or an end marker in the file's format). valid may be NULL when the format
+ * has no such check: a lone .tmp is then dropped. Returns the descriptor or a negative errno.
+ */
+int fw89_fs_open(const char *path, bool (*valid)(const char *tmp, void *ctx), void *ctx);
+
+/* Path strings (lib/path): pure string work, no file system access. */
+/* Joins base and rel into dst and normalises the result ("." and ".." resolved). */
+int fw89_path_join(char *dst, size_t cap, const char *base, const char *rel);
+/* The last component: "song.mp3" of "/card/Music/song.mp3". Points into path. */
+const char *fw89_path_name(const char *path);
+/* The length of the parent part: 11 ("/card/Music") for "/card/Music/song.mp3". */
+size_t fw89_path_parent_len(const char *path);
+/* The extension without the dot, or "". */
+const char *fw89_path_ext(const char *path);
+/* True if path is dir or inside it. */
+bool fw89_path_within(const char *path, const char *dir);

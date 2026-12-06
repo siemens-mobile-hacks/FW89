@@ -1,0 +1,134 @@
+/* SPDX-License-Identifier: MIT */
+/*
+ * An app's settings (fw89/settings.h) on lib/settings: each app table is turned into a
+ * lib/settings namespace "app-<name>" (SETTINGS_NS_UI) once, and kept, so that every open of the
+ * same table shares one namespace. A handle is lib/settings' own.
+ */
+#include <errno.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include <settings/settings.h>
+
+#include <fw89/settings.h>
+
+#include "sdk_port.h"
+
+#define NS_MAX       16
+#define NAME_MAX_LEN 20
+
+static struct conv {
+	const struct fw89_settings_def *def;
+	struct settings_ns ns;
+	struct settings_key *keys;
+	char name[NAME_MAX_LEN + 5];
+} convs[NS_MAX];
+
+static bool name_ok(const char *n) {
+	size_t len = n ? strlen(n) : 0;
+	if (!len || len > NAME_MAX_LEN)
+		return false;
+	for (; *n; n++)
+		if (!((*n >= 'a' && *n <= 'z') || (*n >= 'A' && *n <= 'Z') || (*n >= '0' && *n <= '9') ||
+		            *n == '_' || *n == '-'))
+			return false;
+	return true;
+}
+
+static const struct settings_ns *convert(const struct fw89_settings_def *def) {
+	struct conv *free_slot = NULL;
+	for (unsigned i = 0; i < NS_MAX; i++) {
+		if (convs[i].def == def)
+			return &convs[i].ns;
+		if (!convs[i].def && !free_slot)
+			free_slot = &convs[i];
+	}
+	if (!free_slot || !name_ok(def->name) || !def->count || !def->keys) {
+		errno = free_slot ? EINVAL : ENOMEM;
+		return NULL;
+	}
+	struct settings_key *keys = calloc(def->count, sizeof(*keys));
+	if (!keys) {
+		errno = ENOMEM;
+		return NULL;
+	}
+	for (unsigned i = 0; i < def->count; i++) {
+		const struct fw89_setting *k = &def->keys[i];
+		keys[i].id = k->id;
+		keys[i].name = k->name;
+		switch (k->type) {
+			case FW89_SETTING_INT:
+				keys[i].type = SETTINGS_INT;
+				keys[i].min = k->min;
+				keys[i].max = k->max;
+				keys[i].def = k->def;
+				break;
+			case FW89_SETTING_BOOL:
+				keys[i].type = SETTINGS_BOOL;
+				keys[i].max = 1;
+				keys[i].def = !!k->def;
+				break;
+			case FW89_SETTING_STR:
+				keys[i].type = SETTINGS_STR;
+				keys[i].max = k->max;
+				keys[i].def_ptr = k->def_str ? k->def_str : "";
+				break;
+			default:
+				free(keys);
+				errno = EINVAL;
+				return NULL;
+		}
+	}
+	free_slot->def = def;
+	free_slot->keys = keys;
+	snprintf(free_slot->name, sizeof(free_slot->name), "app-%s", def->name);
+	free_slot->ns = (struct settings_ns){.name = free_slot->name,
+	        .id = SETTINGS_NS_UI,
+	        .version = def->version,
+	        .keys = keys,
+	        .n_keys = def->count};
+	return &free_slot->ns;
+}
+
+fw89_settings *fw89_settings_open(const struct fw89_settings_def *def) {
+	const struct settings_ns *ns = def ? convert(def) : NULL;
+	if (!def)
+		errno = EINVAL;
+	if (!ns)
+		return NULL;
+	return (fw89_settings *)settings_open(ns, sdk_port_settings_dir(), sdk_port_bus());
+}
+
+void fw89_settings_close(fw89_settings *st) {
+	if (st)
+		settings_close((struct settings *)st);
+}
+
+int32_t fw89_settings_get_int(fw89_settings *st, uint16_t id) {
+	return settings_get_int((struct settings *)st, id);
+}
+
+bool fw89_settings_get_bool(fw89_settings *st, uint16_t id) {
+	return settings_get_bool((struct settings *)st, id);
+}
+
+size_t fw89_settings_get_str(fw89_settings *st, uint16_t id, char *buf, size_t len) {
+	return settings_get_str((struct settings *)st, id, buf, len);
+}
+
+int fw89_settings_set_int(fw89_settings *st, uint16_t id, int32_t value) {
+	return settings_set_int((struct settings *)st, id, value);
+}
+
+int fw89_settings_set_bool(fw89_settings *st, uint16_t id, bool value) {
+	return settings_set_bool((struct settings *)st, id, value);
+}
+
+int fw89_settings_set_str(fw89_settings *st, uint16_t id, const char *value) {
+	return settings_set_str((struct settings *)st, id, value);
+}
+
+int fw89_settings_reset(fw89_settings *st) {
+	return settings_reset((struct settings *)st);
+}

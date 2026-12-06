@@ -1,0 +1,69 @@
+/* SPDX-License-Identifier: MIT */
+/*
+ * The phone's state and its changes, for apps: battery, memory card, playback, settings
+ * (doc/architecture.md section 6, "Messaging"). A thin layer over lib/bus: the services publish
+ * on its topics, the UI thread receives them, and the SDK hands them to the apps that subscribed,
+ * on the UI thread, as struct fw89_event. Apps never see the bus's own messages.
+ *
+ * Sources in v0.1: the card from storaged (BUS_TOPIC_STORAGE); battery, charger and playback from
+ * the debug command "ui-status" until powerd (T4.3) and audiod (T5.2) publish them.
+ */
+#pragma once
+
+#include <stdbool.h>
+#include <stdint.h>
+
+#include <fw89/app.h>
+#include <fw89/audio.h>
+
+enum fw89_event_type {
+	FW89_EV_BATTERY = 1,
+	FW89_EV_CARD,
+	FW89_EV_PLAYBACK,
+	FW89_EV_SETTING, /* a fw89_sys_set() setting changed (fw89/settings.h) */
+};
+
+#define FW89_EV_MASK(type) (1u << (type))
+
+enum fw89_card {
+	FW89_CARD_NONE,
+	FW89_CARD_MOUNTED,
+	FW89_CARD_FAILED
+};
+
+struct fw89_status {
+	uint8_t battery; /* percent */
+	bool charging;
+	uint8_t card; /* enum fw89_card; mounted at FW89_DIR_CARD (fw89/fs.h) */
+	bool locked;  /* the keypad */
+	bool playing; /* something is playing (the status bar's play icon) */
+	bool queued;  /* something is queued, playing or paused */
+};
+
+struct fw89_event {
+	uint8_t type; /* enum fw89_event_type */
+	union {
+		struct {
+			uint8_t percent;
+			bool charging;
+		} battery;
+		struct {
+			uint8_t state;       /* enum fw89_card */
+			uint32_t generation; /* changes with every card inserted */
+		} card;
+		struct fw89_playback playback;
+		struct {
+			int id; /* enum fw89_sys_setting */
+		} setting;
+	} u;
+};
+
+typedef void (*fw89_event_fn)(const struct fw89_event *ev, void *ctx);
+
+/* Calls fn for every event whose type is in mask (FW89_EV_MASK bits) until the app closes or
+   fw89_unsubscribe. Returns an id > 0, or -ENOMEM. */
+int fw89_subscribe(fw89_app *app, unsigned mask, fw89_event_fn fn, void *ctx);
+void fw89_unsubscribe(int id);
+
+/* The state now. */
+void fw89_status_get(struct fw89_status *out);

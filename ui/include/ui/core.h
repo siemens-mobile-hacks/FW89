@@ -42,7 +42,14 @@ enum ui_type {
 	UI_T_COUNT,
 };
 
-enum ui_icon_size { UI_IS_STATUS, UI_IS_INLINE, UI_IS_LIST, UI_IS_MENU, UI_IS_HERO, UI_IS_COUNT };
+enum ui_icon_size {
+	UI_IS_STATUS,
+	UI_IS_INLINE,
+	UI_IS_LIST,
+	UI_IS_MENU,
+	UI_IS_HERO,
+	UI_IS_COUNT
+};
 
 void ui_theme_set(enum ui_theme_id theme);
 enum ui_theme_id ui_theme_get(void);
@@ -83,10 +90,10 @@ void ui_date_short(char *buf, size_t len, int wday, int mday, int mon);
 /* --- Test configuration and status (ui/appmgr/state.c) -------------------------------------- */
 
 struct ui_test_cfg {
-	bool trace;   /* print "ui: key ..." and "ui: shown ..." lines */
-	bool noanim;  /* no marquee, no blinking cursor, no transitions */
-	bool hold;    /* toasts, the HUD, the lock hint and multi-tap letters stay until a key */
-	int clock_min; /* fixed clock, minutes after midnight; -1 for the real one */
+	bool trace;          /* print "ui: key ..." and "ui: shown ..." lines */
+	bool noanim;         /* no marquee, no blinking cursor, no transitions */
+	bool hold;           /* toasts, the HUD, the lock hint and multi-tap letters stay until a key */
+	int clock_min;       /* fixed clock, minutes after midnight; -1 for the real one */
 	int year, mon, mday; /* fixed date; year 0 for the real one */
 };
 extern struct ui_test_cfg ui_test;
@@ -112,8 +119,22 @@ uint32_t ui_port_us(void);
 
 /* --- Screens and apps (ui/appmgr) ----------------------------------------------------------- */
 
-enum ui_body { UI_BODY_NONE, UI_BODY_LIST, UI_BODY_TEXT, UI_BODY_EMPTY, UI_BODY_EDITOR, UI_BODY_CUSTOM };
-enum ui_overlay { UI_OV_NONE, UI_OV_SHEET, UI_OV_DIALOG, UI_OV_PROGRESS, UI_OV_SYMBOLS };
+enum ui_body {
+	UI_BODY_NONE,
+	UI_BODY_LIST,
+	UI_BODY_TEXT,
+	UI_BODY_EMPTY,
+	UI_BODY_EDITOR,
+	UI_BODY_CUSTOM,
+	UI_BODY_PANEL,
+};
+enum ui_overlay {
+	UI_OV_NONE,
+	UI_OV_SHEET,
+	UI_OV_DIALOG,
+	UI_OV_PROGRESS,
+	UI_OV_SYMBOLS
+};
 
 #define UI_SHEET_MAX 12
 
@@ -147,11 +168,40 @@ struct ui_progress_state {
 
 struct ui_editor; /* ui/widgets/editor.c */
 
+/* A panel element (fw89/ui.h, ui/widgets/panel.c); element 0 is the panel's root column. */
+enum ui_el_kind {
+	UI_EL_BOX,
+	UI_EL_TEXT,
+	UI_EL_ICON,
+	UI_EL_IMAGE,
+	UI_EL_BAR
+};
+
+struct ui_el {
+	uint8_t kind; /* enum ui_el_kind */
+	uint8_t style, color, size, gap;
+	uint16_t flags;
+	uint16_t icon;
+	int16_t parent;
+	int16_t w, h, stride, width;
+	uint32_t value, max;
+	char *text;
+	const uint16_t *px;
+	lv_obj_t *obj, *fill; /* while built; fill: the bar's indicator */
+	lv_image_dsc_t dsc;
+};
+
+struct ui_panel {
+	struct ui_el *els;
+	unsigned n, cap;
+};
+
 struct fw89_screen {
 	const struct fw89_screen_def *def;
 	void *ctx;
 	struct fw89_app *app; /* NULL for the system screens */
 	struct fw89_screen *below;
+	struct fw89_app *ret; /* backing out of it returns to this app (fw89_app_start) */
 	/* What build() set, kept for the chrome. */
 	char *title, *pill;
 	bool title_data;
@@ -164,6 +214,7 @@ struct fw89_screen {
 	uint16_t empty_icon;
 	int32_t text_scroll;
 	struct ui_editor *editor;
+	struct ui_panel panel;
 	/* System screens draw their own body (home, menu, switcher). */
 	void (*custom)(fw89_screen *s, lv_obj_t *body);
 	bool wall, noclock;
@@ -185,7 +236,7 @@ struct fw89_app {
 	bool running, keep;
 	struct fw89_app *ret; /* where backing out of it returns, if still running */
 	struct fw89_screen *top;
-	uint32_t used; /* order of use, for the switcher */
+	uint32_t used;   /* order of use, for the switcher */
 	uint16_t *thumb; /* RGB565 snapshot of its screen when it left the front */
 	lv_image_dsc_t thumb_dsc;
 };
@@ -207,6 +258,8 @@ void ui_rebuild_all(void);
 void ui_status_changed(void);
 /* "ui-bench": render a full screen of list rows n times. */
 void ui_bench(void);
+/* The app's timers and event subscriptions go when it closes (ui/sdk). */
+void ui_sdk_app_closed(fw89_app *app);
 
 /* The LVGL screen everything is drawn on. */
 lv_obj_t *ui_root(void);
@@ -231,8 +284,8 @@ void ui_strset(char **dst, const char *s);
 
 lv_obj_t *ui_statusbar_create(lv_obj_t *parent, bool clock);
 void ui_statusbar_update(lv_obj_t *bar);
-lv_obj_t *ui_header_create(lv_obj_t *parent, const char *title, bool data, const char *pill,
-        lv_obj_t **counter);
+lv_obj_t *ui_header_create(
+        lv_obj_t *parent, const char *title, bool data, const char *pill, lv_obj_t **counter);
 lv_obj_t *ui_softkeys_create(lv_obj_t *parent, const char *left, uint16_t icon, const char *right);
 void ui_softkeys_set(lv_obj_t *bar, const char *left, uint16_t icon, const char *right);
 
@@ -254,8 +307,14 @@ void ui_editor_free(fw89_screen *s);
 void ui_editor_insert(fw89_screen *s, const char *sym);
 void ui_symbols_open(fw89_screen *s);
 /* Pushes a screen whose editor state is ed (fw89_editor_push). */
-fw89_screen *ui_screen_push_with(fw89_app *app, const struct fw89_screen_def *def, void *ctx,
-        struct ui_editor *ed);
+fw89_screen *ui_screen_push_with(
+        fw89_app *app, const struct fw89_screen_def *def, void *ctx, struct ui_editor *ed);
+
+/* enum fw89_color to the theme's colour. */
+enum ui_color ui_sdk_color(int c);
+void ui_panel_build(fw89_screen *s);
+void ui_panel_free(fw89_screen *s);
+void ui_panel_unbuilt(fw89_screen *s);
 
 void ui_overlay_build(fw89_screen *s);
 bool ui_overlay_key(fw89_screen *s, const struct fw89_key *k);
@@ -300,3 +359,18 @@ bool ui_layer_transient(void);
 void ui_layer_rebuild(void);
 /* Appends "+poweroff", "+lock", "+hud", "+toast" for what the layer shows. */
 void ui_layer_path(char *buf, size_t len);
+
+/* --- The SDK's state and events (ui/sdk) ---------------------------------------------------- */
+
+/* Status inputs changed (ui-status, storaged): sends the apps the events for what changed since
+   the last call. */
+void ui_sdk_status_events(void);
+/* A message from the UI's bus endpoint (ui/port): storaged's events. */
+struct bus;
+struct bus_msg;
+void ui_sdk_bus_in(const struct bus_msg *m);
+/* At start (ui/port, after the bus is open): the card's state from storaged and the persisted
+   phone settings (fw89_sys_*), before the test configuration and ui_core_init. */
+void ui_sdk_start(struct bus *bus);
+/* The card's state as storaged reported it (enum fw89_card). */
+extern uint8_t ui_card_state;

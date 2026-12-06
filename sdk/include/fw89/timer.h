@@ -1,0 +1,43 @@
+/* SPDX-License-Identifier: MIT */
+/*
+ * Time on the UI thread: timers, the clock and its text. (Named timer.h rather than the brief's
+ * time.h, so that it can't be mistaken for <time.h>.)
+ *
+ * Timer callbacks run on the UI thread between key and screen updates, never during a build. A
+ * timer belongs to an app and is stopped when the app closes. The clock is the one the UI shows:
+ * debug builds may fix it with the test configuration (clock=, date=), so screenshots repeat.
+ */
+#pragma once
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#include <fw89/app.h>
+
+typedef struct fw89_timer fw89_timer;
+
+/* Calls fn(ctx) after ms milliseconds, and every ms milliseconds after that if repeat. NULL
+   without memory. */
+fw89_timer *fw89_timer_start(
+        fw89_app *app, unsigned ms, bool repeat, void (*fn)(void *ctx), void *ctx);
+/* Stops it; t may be NULL. A one-shot timer that has fired is stopped already: don't stop it
+   again. */
+void fw89_timer_stop(fw89_timer *t);
+
+/* Milliseconds since start, for measuring time on the UI thread. */
+uint32_t fw89_ms(void);
+
+struct fw89_datetime {
+	int year;
+	int mon;  /* 1-12 */
+	int mday; /* 1-31 */
+	int wday; /* 0 Sunday - 6 Saturday */
+	int hour, min;
+};
+
+void fw89_now(struct fw89_datetime *t);
+/* The clock as the status bar shows it: "14:41", or "2:41 PM" with the 12-hour setting. */
+void fw89_format_clock(char *buf, size_t len);
+/* The date as the idle screen shows it, in the interface language: "Sun, 6 Dec". */
+void fw89_format_date(char *buf, size_t len);

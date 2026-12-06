@@ -8,7 +8,7 @@
 #     -DFW89_BOARD=<board> -DFW89_OUT=build/<board> -DNUTTX_EXPORT=<unpacked export>
 #     -DNUTTX_HEAD_OBJ=<chip head object> -DFW89_LDSCRIPT=<preprocessed ld.script>
 #
-# Layers (doc/architecture.md#layers): every lib/<name>/, services/<name>/, ui/ and
+# Layers (doc/architecture.md#layers): every lib/<name>/, services/<name>/, sdk/, ui/ and
 # apps/<name>/ directory with a CMakeLists.txt is added with its layer's rules. Each target gets
 # only the include paths of what it links, and tools/check_includes.py runs in front of the
 # compiler, so a header the layer may not include fails the build.
@@ -45,7 +45,7 @@ set(CMAKE_C_FLAGS_DEBUG "-Og -g -DFW89_DEBUG=1")
 # plus the targets named here.
 set(FW89_ARM_CODE)
 
-# The SDK headers, the only FW89 headers apps see (T4.4 fills sdk/include/fw89/).
+# The SDK headers, the only FW89 headers apps see (sdk/README.md).
 add_library(fw89_sdk INTERFACE)
 target_include_directories(fw89_sdk INTERFACE "${FW89_ROOT}/sdk/include")
 
@@ -75,7 +75,7 @@ function(fw89_add_layer dir layer)
 	fw89_targets_in("${CMAKE_CURRENT_SOURCE_DIR}/${dir}" targets)
 	foreach(t IN LISTS targets)
 		get_target_property(type ${t} TYPE)
-		if(type STREQUAL "INTERFACE_LIBRARY")
+		if(type STREQUAL "INTERFACE_LIBRARY" OR type STREQUAL "UTILITY")
 			continue()
 		endif()
 		get_target_property(srcs ${t} SOURCES)
@@ -117,7 +117,9 @@ if(EXISTS "${FW89_ROOT}/third_party/codecs/CMakeLists.txt")
 endif()
 
 # Apps: apps/<name>/CMakeLists.txt calls fw89_app(<name> <sources>); the app's definition is
-# fw89_app_<name> (sdk/include/fw89/app.h). ui/ lists them in its app table.
+# fw89_app_<name> (sdk/include/fw89/app.h). ui/ lists them in its app table, which is the main
+# menu's order: the apps named in FW89_APP_ORDER first, in that order, then the others by name.
+set(FW89_APP_ORDER uidemo)
 set_property(GLOBAL PROPERTY FW89_APPS)
 function(fw89_app name)
 	add_library(fw89_app_${name} STATIC ${ARGN})
@@ -127,10 +129,18 @@ endfunction()
 
 fw89_add_layer_dirs("lib/*" lib)
 fw89_add_layer_dirs("services/*" services)
+fw89_add_layer_dirs("sdk" sdk)
 fw89_add_layer_dirs("ui" ui)
 fw89_add_layer_dirs("apps/*" apps)
 
-get_property(apps GLOBAL PROPERTY FW89_APPS)
+get_property(found GLOBAL PROPERTY FW89_APPS)
+list(SORT found)
+set(apps)
+foreach(app IN LISTS FW89_APP_ORDER found)
+	if(app IN_LIST found AND NOT app IN_LIST apps)
+		list(APPEND apps ${app})
+	endif()
+endforeach()
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table.c" ${apps})
 target_sources(fw89_ui PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/apps_table.c")
 foreach(app IN LISTS apps)

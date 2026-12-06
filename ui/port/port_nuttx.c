@@ -25,11 +25,11 @@
 #include "ui/ui.h"
 #include "ui_assert.h"
 
-#define BUF_ROWS     (UI_DENSITY_COMPACT ? 44 : 40)
-#define STACK_SIZE   16384
-#define MAX_WAIT_MS  50
-#define CFG_DATA     "/data/fw89-test.cfg"
-#define CFG_CARD     "/card/fw89-test.cfg"
+#define BUF_ROWS    (UI_DENSITY_COMPACT ? 44 : 40)
+#define STACK_SIZE  16384
+#define MAX_WAIT_MS 50
+#define CFG_DATA    "/data/fw89-test.cfg"
+#define CFG_CARD    "/card/fw89-test.cfg"
 
 /* Rendered here, sent by DMA (hal/dif cleans the D-cache first). */
 static uint16_t buf1[UI_SCREEN_W * BUF_ROWS] __attribute__((section(".sram_noinit"), aligned(4)));
@@ -102,8 +102,10 @@ static void key_in(const struct input_event *ev) {
 static void bus_in(void) {
 	struct bus_msg m;
 	while (bus && bus_poll(bus, &m) >= 0) {
-		if (m.h.kind != BUS_K_REQUEST && m.h.kind != BUS_K_CALL)
+		if (m.h.kind != BUS_K_REQUEST && m.h.kind != BUS_K_CALL) {
+			ui_sdk_bus_in(&m);
 			continue;
+		}
 		if (m.h.type == BUS_REQ_PING)
 			bus_reply(bus, &m, 0, m.data, 0);
 		else
@@ -144,6 +146,7 @@ static int setup(void) {
 		bus_subscribe(bus, BUS_TOPIC_STORAGE);
 		bus_subscribe(bus, BUS_TOPIC_MEDIA);
 	}
+	ui_sdk_start(bus);
 #ifdef FW89_DEBUG
 	ui_core_read_cfg(CFG_DATA);
 	ui_core_read_cfg(CFG_CARD);
