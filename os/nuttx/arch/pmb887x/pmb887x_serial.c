@@ -1,0 +1,217 @@
+/* SPDX-License-Identifier: MIT */
+/*
+ * USART0, the serial console on the accessory connector: interrupt-driven NuttX lower half
+ * (doc/hw/usart.md). hal/src/usart sets the line up (8N1, FIFOs); this file adds the
+ * interrupts. Receive: RX is raised when the receive FIFO holds RXFITL characters. Transmit: TB
+ * is raised when the transmit FIFO drains to TXFITL characters; it is an event, so enabling it
+ * fills the FIFO directly.
+ */
+#include <nuttx/config.h>
+
+#include <errno.h>
+#include <stdbool.h>
+#include <stdint.h>
+
+#include <nuttx/arch.h>
+#include <nuttx/irq.h>
+#include <nuttx/serial/serial.h>
+
+#include <hal/usart.h>
+#include <pmb887x.h>
+
+#include "arm_internal.h"
+#include "chip.h"
+
+#ifdef USE_SERIALDRIVER
+
+#define FIFO_SIZE 8
+#define RX_LEVEL  1
+#define TX_LEVEL  2
+
+static int usart_setup(struct uart_dev_s *dev);
+static void usart_shutdown(struct uart_dev_s *dev);
+static int usart_attach(struct uart_dev_s *dev);
+static void usart_detach(struct uart_dev_s *dev);
+static int usart_ioctl(struct file *filep, int cmd, unsigned long arg);
+static int usart_receive(struct uart_dev_s *dev, unsigned int *status);
+static void usart_rxint(struct uart_dev_s *dev, bool enable);
+static bool usart_rxavailable(struct uart_dev_s *dev);
+static void usart_send(struct uart_dev_s *dev, int ch);
+static void usart_txint(struct uart_dev_s *dev, bool enable);
+static bool usart_txready(struct uart_dev_s *dev);
+static bool usart_txempty(struct uart_dev_s *dev);
+
+static const struct uart_ops_s g_usart_ops = {
+        .setup = usart_setup,
+        .shutdown = usart_shutdown,
+        .attach = usart_attach,
+        .detach = usart_detach,
+        .ioctl = usart_ioctl,
+        .receive = usart_receive,
+        .rxint = usart_rxint,
+        .rxavailable = usart_rxavailable,
+        .send = usart_send,
+        .txint = usart_txint,
+        .txready = usart_txready,
+        .txempty = usart_txempty,
+};
+
+static char g_usart0_rxbuf[CONFIG_UART0_RXBUFSIZE];
+static char g_usart0_txbuf[CONFIG_UART0_TXBUFSIZE];
+
+static uart_dev_t g_usart0 = {
+#ifdef CONFIG_UART0_SERIAL_CONSOLE
+        .isconsole = true,
+#endif
+        .recv = {.size = CONFIG_UART0_RXBUFSIZE, .buffer = g_usart0_rxbuf},
+        .xmit = {.size = CONFIG_UART0_TXBUFSIZE, .buffer = g_usart0_txbuf},
+        .ops = &g_usart_ops,
+};
+
+static uint32_t rx_level(void) {
+	return (USART_FSTAT(USART0) & USART_FSTAT_RXFFL) >> USART_FSTAT_RXFFL_SHIFT;
+}
+
+static uint32_t tx_level(void) {
+	return (USART_FSTAT(USART0) & USART_FSTAT_TXFFL) >> USART_FSTAT_TXFFL_SHIFT;
+}
+
+static void imsc_modify(uint32_t clear, uint32_t set) {
+	irqstate_t flags = up_irq_save();
+
+	USART_IMSC(USART0) = (USART_IMSC(USART0) & ~clear) | set;
+	up_irq_restore(flags);
+}
+
+static void usart_hw_init(void) {
+	hal_usart0_init(CONFIG_UART0_BAUD);
+	USART_IMSC(USART0) = 0;
+	USART_RXFCON(USART0) = USART_RXFCON_RXFEN | RX_LEVEL << USART_RXFCON_RXFITL_SHIFT;
+	USART_TXFCON(USART0) = USART_TXFCON_TXFEN | TX_LEVEL << USART_TXFCON_TXFITL_SHIFT;
+	USART_ICR(USART0) = 0xFF;
+}
+
+static int usart_setup(struct uart_dev_s *dev) {
+	UNUSED(dev);
+
+	/* Let polled console output leave first; reprogramming flushes the FIFOs. */
+	while (tx_level() != 0)
+		;
+	up_udelay(100);
+	usart_hw_init();
+	return OK;
+}
+
+static void usart_shutdown(struct uart_dev_s *dev) {
+	UNUSED(dev);
+	USART_IMSC(USART0) = 0;
+}
+
+static int usart_interrupt(int irq, void *context, void *arg) {
+	struct uart_dev_s *dev = arg;
+	uint32_t mis = USART_MIS(USART0);
+
+	UNUSED(irq);
+	UNUSED(context);
+
+	if (mis & USART_MIS_RX) {
+		USART_ICR(USART0) = USART_ICR_RX;
+		uart_recvchars(dev);
+	}
+	if (mis & USART_MIS_TB) {
+		USART_ICR(USART0) = USART_ICR_TB;
+		uart_xmitchars(dev);
+	}
+	return OK;
+}
+
+static int usart_attach(struct uart_dev_s *dev) {
+	int ret = irq_attach(VIC_USART0_RX_IRQ, usart_interrupt, dev);
+
+	if (ret == OK)
+		ret = irq_attach(VIC_USART0_TBUF_IRQ, usart_interrupt, dev);
+	if (ret != OK)
+		return ret;
+	up_enable_irq(VIC_USART0_RX_IRQ);
+	up_enable_irq(VIC_USART0_TBUF_IRQ);
+	return OK;
+}
+
+static void usart_detach(struct uart_dev_s *dev) {
+	UNUSED(dev);
+	up_disable_irq(VIC_USART0_RX_IRQ);
+	up_disable_irq(VIC_USART0_TBUF_IRQ);
+	irq_detach(VIC_USART0_RX_IRQ);
+	irq_detach(VIC_USART0_TBUF_IRQ);
+}
+
+static int usart_ioctl(struct file *filep, int cmd, unsigned long arg) {
+	UNUSED(filep);
+	UNUSED(cmd);
+	UNUSED(arg);
+	return -ENOTTY;
+}
+
+static int usart_receive(struct uart_dev_s *dev, unsigned int *status) {
+	UNUSED(dev);
+	*status = 0;
+	return (int)(USART_RXB(USART0) & 0xFF);
+}
+
+static void usart_rxint(struct uart_dev_s *dev, bool enable) {
+	UNUSED(dev);
+	if (enable)
+		imsc_modify(0, USART_IMSC_RX);
+	else
+		imsc_modify(USART_IMSC_RX, 0);
+}
+
+static bool usart_rxavailable(struct uart_dev_s *dev) {
+	UNUSED(dev);
+	return rx_level() != 0;
+}
+
+static void usart_send(struct uart_dev_s *dev, int ch) {
+	UNUSED(dev);
+	USART_TXB(USART0) = (uint8_t)ch;
+}
+
+static void usart_txint(struct uart_dev_s *dev, bool enable) {
+	if (!enable) {
+		imsc_modify(USART_IMSC_TB, 0);
+		return;
+	}
+
+	irqstate_t flags = enter_critical_section();
+	imsc_modify(0, USART_IMSC_TB);
+	uart_xmitchars(dev);
+	leave_critical_section(flags);
+}
+
+static bool usart_txready(struct uart_dev_s *dev) {
+	UNUSED(dev);
+	return tx_level() < FIFO_SIZE;
+}
+
+static bool usart_txempty(struct uart_dev_s *dev) {
+	UNUSED(dev);
+	return tx_level() == 0;
+}
+
+void arm_earlyserialinit(void) {
+	usart_hw_init();
+}
+
+void arm_serialinit(void) {
+#ifdef CONFIG_UART0_SERIAL_CONSOLE
+	uart_register("/dev/console", &g_usart0);
+#endif
+	uart_register("/dev/ttyS0", &g_usart0);
+}
+
+#endif /* USE_SERIALDRIVER */
+
+/* Polled, for syslog and crash dumps; SYSLOG_CRLF already turns "\n" into "\r\n". */
+void up_putc(int ch) {
+	hal_usart0_putc((char)ch);
+}
