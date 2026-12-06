@@ -63,3 +63,11 @@ config FW89_HAVE_CARD
 
 config FW89_HAVE_SLIDER
 	bool "Slider"
+
+config FW89_WATCHDOG
+	bool "Watchdog policy"
+	default n
+	---help---
+		The watchdog thread and its heartbeats (platform/watchdog.h, doc/hw/watchdog.md):
+		the tick serves the PMIC watchdog only while every registered thread is alive. Off,
+		the tick serves it unconditionally (bring-up and NSH, whose ostest hogs the CPU).

@@ -1,0 +1,28 @@
+/* SPDX-License-Identifier: MIT */
+/*
+ * The real-time clock behind CLOCK_REALTIME (doc/hw/rtc.md). The OS reads it once at start and
+ * writes it on every clock_settime(); everyone else uses the C library's time functions.
+ */
+#pragma once
+
+#include <stdbool.h>
+#include <stdint.h>
+
+enum rtc_state {
+	RTC_STATE_NONE = -1, /* not started, or not accessible */
+	RTC_STATE_OK,        /* the time survived or was set since */
+	RTC_STATE_NOT_SET,   /* running from the default time, never set */
+	RTC_STATE_RESET,     /* reset to the default time at this start */
+};
+
+/*
+ * Starts the clock as the stock firmware does, including the oscillator's start-up wait if it was
+ * off (busy, serving the PMIC watchdog: interrupts may be off). Returns 0 or a negative errno.
+ */
+int rtc_start(void);
+enum rtc_state rtc_state(void);
+/* Seconds since 1970-01-01 UTC; the default time with a negative errno if it can't be read. */
+int rtc_read(uint32_t *seconds);
+int rtc_write(uint32_t seconds);
+/* "ok", "not-set", "reset", "none". */
+const char *rtc_state_name(enum rtc_state state);

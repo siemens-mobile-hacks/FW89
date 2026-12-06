@@ -51,6 +51,10 @@ uint32_t ui_port_us(void) {
 	return now_ms * 1000u;
 }
 
+void ui_port_switch_off(void) {
+	printf("ui_host: switch off\n");
+}
+
 void ui_pause(void) {
 }
 

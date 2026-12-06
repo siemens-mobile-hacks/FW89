@@ -27,7 +27,8 @@ The bsp toggles every 550 ms, validated on hardware.
   2.2 s (stock);
 - never toggles sooner than 450 ms after the last toggle.
 
-The emulator doesn't model the PMIC watchdog, so none of this can be checked there.
+The emulator doesn't model the PMIC watchdog, so none of this can be checked there beyond the
+GPIO trace. Who serves it and what happens on a hang: "FW89's policy" below.
 
 Trace names are defined in [boot-handover.md](boot-handover.md#how-the-state-was-captured).
 trace-el71 ran for 66.7 s of emulated time and trace-s75 for 161 s.
@@ -102,6 +103,43 @@ toggles when 1 s has passed since the last toggle and does nothing before that, 
 come closer than 1 s; callers poll it at least every 1.2 s (the SDRAM test every 64 Ki words).
 In the emulator the GPIO trace shows intervals of 1.000–1.007 s on both phones
 (`test/emu/bare_hello.py`).
+
+## FW89's policy
+
+Who serves the PMIC watchdog, and what happens on a hang (T3.5; `platform/watchdog.h`,
+`hal/wdt.h`, `CONFIG_FW89_WATCHDOG`, on in the FW89 configurations):
+
+- **The pin is toggled from one place:** `hal_pmic_wdt_poll()`, from the NuttX tick interrupt
+  (every 10 ms; a toggle when 1 s has passed). Busy-waits with interrupts off poll it too (the RTC's
+  700 ms oscillator start, [rtc.md](rtc.md)).
+- **It toggles only under a lease.** `hal_pmic_wdt_lease(us)` lets it serve for that long.
+  `up_timer_initialize()` gives the start-up 30 s (`WATCHDOG_BOOT_LEASE_MS`). After that the
+  **watchdog thread** (priority 220, above every FW89 thread; `pmb887x_power.c`) renews it for
+  2 s (`WATCHDOG_LEASE_MS`) every 500 ms (`WATCHDOG_CHECK_MS`), but only while every registered
+  client has beaten within its timeout.
+- **Clients:** a thread whose hang should end in a switch-off calls
+  `watchdog_register(name, timeout_ms)` and `watchdog_beat()` in its loop. v1: the UI thread
+  (20 s, `ui/port/port_nuttx.c`); powerd and the other services register when they exist.
+- **On a hang:** when a client misses its timeout, the watchdog thread first logs
+  `wdt: <name> missed its heartbeat for <n> ms, switching off`, then stops serving for good
+  (`hal_pmic_wdt_stop()`). The tick stops toggling, and the PMIC switches the phone off after its
+  maximum time (≤ 3 s, fact 21): turn-off reason 8 at the next start, shown by `fw89 power-info`
+  and the start log. If the watchdog thread itself can't run (a higher-priority thread or the
+  kernel stuck, interrupts off for good), the lease runs out and the same happens without the log
+  line ("wdt: lease ran out" if it runs late).
+- **Worst case** from a hang to the switch-off: timeout + 0.5 s check + 2 s lease + 1 s period +
+  the PMIC's maximum (≤ 3 s): about 27 s for the UI.
+- **Switch-off on purpose** ([pmic.md](pmic.md), "Switching off"): POWEROFF, then toggling every
+  112.5 ms (fact 18).
+- **No lease, no policy:** `os/bare` (HAL tests, bare-metal tools) and the NSH configuration never
+  take a lease, so the tick (or the caller's polling) serves unconditionally: NuttX's ostest keeps
+  the CPU busy for seconds at a time and would otherwise switch the phone off.
+- **Not a reset.** The D1094 switches the phone off; it does not restart it. The user presses END.
+
+Checked in the emulator on both phones (`test/emu/power_test.py`): intervals 1.000–1.010 s while
+served; `fw89 wdt-hang 1000` names the client and the last toggle comes 0.8–0.9 s (trace time) after
+the registration; after the switch-off request the toggles come every 112.5 ms. The emulator doesn't
+switch off in either case ([../emu-gaps/2026-12-06-pmic-d1094xx.md](../emu-gaps/2026-12-06-pmic-d1094xx.md)).
 
 ## Open questions
 

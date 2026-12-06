@@ -1,0 +1,29 @@
+/* SPDX-License-Identifier: MIT */
+/*
+ * FW89's watchdog policy (doc/hw/watchdog.md, "FW89's policy"). Threads whose hang should end in
+ * a switch-off register with a timeout and beat at least that often. The watchdog thread calls
+ * watchdog_check() every WATCHDOG_CHECK_MS; while every registered thread is alive, it lets the
+ * PMIC watchdog be served for WATCHDOG_LEASE_MS more. When one misses its heartbeat, it logs the
+ * thread's name and stops serving: the PMIC switches the phone off within
+ * HAL_PMIC_WDT_MAX_US. If the watchdog thread itself stops running, the lease runs out the same
+ * way.
+ */
+#pragma once
+
+#include <stdbool.h>
+#include <stdint.h>
+
+#define WATCHDOG_CHECK_MS 500u
+#define WATCHDOG_LEASE_MS 2000u
+/* Until the watchdog thread runs, the boot gets this long. */
+#define WATCHDOG_BOOT_LEASE_MS 30000u
+#define WATCHDOG_MAX_CLIENTS   8
+
+/* Returns an id for watchdog_beat(), or -ENOSPC. timeout_ms >= WATCHDOG_CHECK_MS. */
+int watchdog_register(const char *name, uint32_t timeout_ms);
+void watchdog_unregister(int id);
+/* Safe from any thread; cheap. */
+void watchdog_beat(int id);
+
+/* One check; returns false once serving has stopped. Called by the watchdog thread only. */
+bool watchdog_check(void);

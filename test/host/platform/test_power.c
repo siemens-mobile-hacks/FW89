@@ -1,0 +1,198 @@
+/* SPDX-License-Identifier: MIT */
+/*
+ * platform/power's pure parts: the EELITE lookup on built SG and NSG partitions, the calibration
+ * block parser and the battery arithmetic. With FW89_FULLFLASH_EL71 / FW89_FULLFLASH_S75 set
+ * (read only), also block 67 of the phone's own EELITE region.
+ */
+#include <errno.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include <board.h>
+#include <platform/power.h>
+
+#include "../lib/check.h"
+#include "eelite.h"
+
+#define BLOCK    0x10000u
+#define VALID    0xAAAAAA80u
+#define OBSOLETE 0xAAAAAA00u
+
+static uint8_t part[BLOCK * 4];
+
+static void put16(uint8_t *p, uint32_t v) {
+	p[0] = (uint8_t)v;
+	p[1] = (uint8_t)(v >> 8);
+}
+
+static void put32(uint8_t *p, uint32_t v) {
+	put16(p, v);
+	put16(p + 2, v >> 16);
+}
+
+static void header(uint8_t *h) {
+	memcpy(h, "EELITE\0\0", 8);
+	put16(h + 8, 1);
+	put16(h + 10, 0);
+	put32(h + 12, 0xFFFFFFF0u);
+}
+
+/* SG: header at the start, 16-byte entries from the end, data with a trailing version byte. */
+static void sg_entry(unsigned int n, uint32_t state, uint32_t id, uint32_t off, const char *data,
+        uint8_t version) {
+	uint8_t *e = part + BLOCK * 2 - 16 * n;
+	uint32_t len = (uint32_t)strlen(data);
+
+	put32(e, state);
+	put32(e + 4, id);
+	put32(e + 8, len + 1);
+	put32(e + 12, off);
+	memcpy(part + off, data, len);
+	part[off + len] = version;
+}
+
+static void test_sg(void) {
+	struct eelite_block b;
+
+	memset(part, 0xFF, sizeof(part));
+	header(part);
+	sg_entry(1, OBSOLETE, 67, 0x100, "old copy", 0);
+	sg_entry(2, VALID, 12, 0x200, "other", 0);
+	sg_entry(3, VALID, 67, 0x300, "the calibration", 1);
+	CHECK_INT(eelite_find(part, BLOCK * 2, 67, &b), 0);
+	CHECK_INT(b.size, 15);
+	CHECK_INT(b.version, 1);
+	CHECK(memcmp(b.data, "the calibration", 15) == 0);
+	CHECK_INT(eelite_find(part, BLOCK * 2, 99, &b), -ENOENT);
+	put32(part + BLOCK * 2 - 16 * 2, 0x12345678u);
+	CHECK_INT(eelite_find(part, BLOCK * 2, 67, &b), -EINVAL);
+	memset(part, 0xFF, 16);
+	CHECK_INT(eelite_find(part, BLOCK * 2, 67, &b), -ENOENT);
+}
+
+/* NSG: header in the last 32 bytes of the 4th block, 32-byte entries below it. */
+static uint8_t *nsg_entry(
+        unsigned int n, uint32_t state, uint16_t id, uint8_t version, uint16_t size) {
+	uint8_t *e = part + BLOCK * 4 - 32 * n - 32;
+
+	put32(e, state);
+	put16(e + 4, id);
+	e[7] = version;
+	put16(e + 8, size);
+	return e;
+}
+
+static void test_nsg(void) {
+	struct eelite_block b;
+	char big[40];
+
+	memset(part, 0xFF, sizeof(part));
+	header(part + BLOCK * 4 - 32);
+	for (unsigned int i = 0; i < sizeof(big); i++)
+		big[i] = (char)('a' + i % 26);
+	put32(nsg_entry(1, VALID, 67, 0, 20) + 12, 0x1000);
+	memcpy(part + 0x1000, "an older valid copy.", 20);
+	put32(nsg_entry(2, VALID, 67, 1, sizeof(big)) + 12, 0x2000);
+	memcpy(part + 0x2000, big, sizeof(big));
+	CHECK_INT(eelite_find(part, BLOCK * 4, 67, &b), 0);
+	CHECK_INT(b.size, sizeof(big));
+	CHECK_INT(b.version, 1);
+	CHECK(memcmp(b.data, big, sizeof(big)) == 0);
+
+	/* A 5-byte block stored inline: reserved = 16 + 5 below its entry, 32-byte aligned. */
+	uint8_t *e = nsg_entry(3, VALID, 7, 2, 5);
+	uint32_t at = (uint32_t)(e - part), off = at - 21;
+	if (off & 16)
+		off += 32 - (off & 31);
+	memcpy(part + off, "hello", 5);
+	CHECK_INT(eelite_find(part, BLOCK * 4, 7, &b), 0);
+	CHECK_INT(b.size, 5);
+	CHECK_INT(b.version, 2);
+	CHECK(b.data == b.inline_data && memcmp(b.data, "hello", 5) == 0);
+	/* The partition found from a region that starts with it and runs on past it. */
+	CHECK_INT(eelite_find(part, sizeof(part), 7, &b), 0);
+}
+
+static void test_calibration(void) {
+	uint8_t blk[0x60];
+	struct power_calibration cal;
+
+	memset(blk, 0xFF, sizeof(blk));
+	blk[6] = 2; /* entries */
+	blk[9] = 5; /* they start at 0x1C + 5 * 4 */
+	uint8_t *e = blk + 0x30;
+	e[0] = 2; /* another type first */
+	e[1] = 0;
+	put16(e + 2, 4);
+	put16(e + 4, 4000);
+	put16(e + 6, 8000);
+	e += 8;
+	e[0] = 0;
+	e[1] = 0;
+	put16(e + 2, 4);
+	put16(e + 4, 3000);
+	put16(e + 6, 6400);
+	power_calibration_parse(blk, sizeof(blk), 1, &cal);
+	CHECK(cal.found);
+	CHECK_INT(cal.gain, 3000);
+	CHECK_INT(cal.offset, 6400);
+	power_calibration_parse(blk, sizeof(blk), 0, &cal);
+	CHECK(!cal.found);
+	power_calibration_parse(blk, 0x34, 1, &cal);
+	CHECK(!cal.found);
+}
+
+static void test_battery(void) {
+	struct power_calibration cal = {.found = true, .version = 1, .gain = 3000, .offset = 6400};
+
+	/* The emulator's codes for 3700 mV through 330k/220k (doc/hw/battery.md). */
+	CHECK_INT(power_battery_mv(0xD37, 0x2C9, &cal), 3383 * 3000 / 1000 - 6400);
+	CHECK_INT(power_battery_mv_nominal(0xD37, 0x2C9), 3704);
+	CHECK_INT(power_battery_mv(0xD37, 0x2C9, NULL), 3704);
+	CHECK_INT(power_battery_mv(0x800, 0x800, NULL), 0);
+}
+
+static void test_fullflash(const char *var) {
+	const char *path = getenv(var);
+	struct eelite_block b;
+	struct power_calibration cal;
+
+	if (path == NULL || *path == '\0') {
+		printf("%s not set: skipping the phone's own calibration\n", var);
+		return;
+	}
+	FILE *f = fopen(path, "rb");
+	if (f == NULL) {
+		fprintf(stderr, "%s: cannot open %s\n", var, path);
+		failures++;
+		return;
+	}
+	for (size_t i = 0; i < FW89_FLASH_REGION_COUNT; i++) {
+		const struct fw89_board_region *r = &fw89_board_regions[i];
+		if (strcmp(r->name, "EELITE") != 0)
+			continue;
+		uint8_t *region = malloc(r->size);
+		CHECK(region != NULL);
+		fseek(f, (long)(r->start - FW89_FLASH_BASE), SEEK_SET);
+		CHECK_INT(fread(region, 1, r->size, f), r->size);
+		CHECK_INT(eelite_find(region, r->size, 67, &b), 0);
+		power_calibration_parse(b.data, b.size, b.version, &cal);
+		printf("%s: block 67 version %u, %u bytes: gain %u offset %u\n", var, b.version, b.size,
+		        cal.gain, cal.offset);
+		CHECK(cal.found);
+		CHECK(cal.gain > 2500 && cal.gain < 3500);
+		free(region);
+	}
+	fclose(f);
+}
+
+int main(void) {
+	test_sg();
+	test_nsg();
+	test_calibration();
+	test_battery();
+	test_fullflash(FULLFLASH_VAR);
+	return check_result("test_power");
+}

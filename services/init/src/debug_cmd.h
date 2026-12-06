@@ -18,6 +18,10 @@ int rww_cmd(int argc, char *argv[]);
 int tone(int argc, char *argv[]);
 int dsp_info_cmd(int argc, char *argv[]);
 int dsp_power(int argc, char *argv[]);
+int power_info_cmd(int argc, char *argv[]);
+int poweroff_cmd(int argc, char *argv[]) __attribute__((noreturn));
+int time_cmd(int argc, char *argv[]);
+int wdt_hang_cmd(int argc, char *argv[]);
 
 /* Debug builds: PLAY_PAUSE held plays the test tone on the headset (dsp_cmd.c). */
 int tone_keys_start(void);

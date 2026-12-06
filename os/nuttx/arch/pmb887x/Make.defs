@@ -23,8 +23,10 @@ VPATH += $(FW89_SRC)/hal/src/boot $(FW89_SRC)/hal/src/stm $(FW89_SRC)/hal/src/us
 VPATH += $(FW89_SRC)/hal/src/dif $(FW89_SRC)/hal/src/i2c $(FW89_SRC)/hal/src/light
 VPATH += $(FW89_SRC)/hal/src/gpio $(FW89_SRC)/hal/src/keypad $(FW89_SRC)/hal/src/cfi
 VPATH += $(FW89_SRC)/hal/src/dsp $(FW89_SRC)/hal/src/pmic $(FW89_SRC)/hal/src/mmci
+VPATH += $(FW89_SRC)/hal/src/rtc $(FW89_SRC)/hal/src/adc
 VPATH += $(FW89_SRC)/platform/display $(FW89_SRC)/platform/input $(FW89_SRC)/platform/flashmap
 VPATH += $(FW89_SRC)/platform/dsp $(FW89_SRC)/platform/pmic $(FW89_SRC)/platform/sd
+VPATH += $(FW89_SRC)/platform/power $(FW89_SRC)/platform/rtc $(FW89_SRC)/platform/watchdog
 VPATH += $(FW89_SRC)/gen
 VPATH += $(FW89_SRC)/os/nuttx/adapters
 
@@ -32,10 +34,10 @@ HEAD_ASRC = head.S
 
 CHIP_ASRCS = pmb887x_vectors.S
 CHIP_CSRCS = pmb887x_start.c pmb887x_mmu.c pmb887x_irq.c pmb887x_timer.c pmb887x_serial.c
-CHIP_CSRCS += pmb887x_idle.c pmb887x_cache.c
+CHIP_CSRCS += pmb887x_idle.c pmb887x_cache.c pmb887x_rtc.c
 
 HAL_CSRCS = boot.c wdt.c clock.c ebu.c hwid.c stm.c usart.c dif.c w2182.c i2c.c light.c gpio.c keypad.c
-HAL_CSRCS += dsp.c pmic_audio.c mmci.c
+HAL_CSRCS += dsp.c pmic_audio.c mmci.c pmic.c rtc.c adc.c
 CHIP_CSRCS += $(HAL_CSRCS)
 CHIP_CSRCS += display.c jbt6k71.c ssd1286.c
 CHIP_CSRCS += flashmap.c
@@ -47,6 +49,7 @@ cfi$(OBJEXT): CFLAGS += -fno-tree-loop-distribute-patterns -mlong-calls
 CHIP_CSRCS += hal_os.c
 CHIP_CSRCS += input.c input_core.c names.c board.c
 CHIP_CSRCS += manager.c pcm.c stream.c sha256.c personality.c route.c
+CHIP_CSRCS += power.c battery.c eelite.c rtc_time.c watchdog.c pmic_info.c
 
 # .ramfunc code must not turn loops into calls to memcpy/memset in flash.
 $(HAL_CSRCS:.c=$(OBJEXT)): CFLAGS += -fno-tree-loop-distribute-patterns

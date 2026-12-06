@@ -5,7 +5,8 @@
  * The tick is GPTU0 timer T2A counting the 26 MHz FPI2 clock up from a reload value; each
  * overflow reloads it and raises service request 6 (the bsp's validated unit/gptu sequence). STM,
  * the free-running 1 MHz counter hal_boot_early() starts, is the clock source for delays. The
- * PMIC watchdog is served from the tick until T3.5 brings the watchdog thread.
+ * tick serves the PMIC watchdog; with CONFIG_FW89_WATCHDOG only while the watchdog thread's lease
+ * runs (platform/watchdog.h), and the boot gets a first lease here.
  */
 #include <nuttx/config.h>
 
@@ -16,6 +17,7 @@
 
 #include <hal/stm.h>
 #include <hal/wdt.h>
+#include <platform/watchdog.h>
 #include <pmb887x.h>
 
 #include "arm_internal.h"
@@ -59,6 +61,9 @@ void up_timer_initialize(void) {
 	irq_attach(TICK_IRQ, tick_isr, NULL);
 	up_enable_irq(TICK_IRQ);
 	GPTU_T012RUN(GPTU0) = GPTU_T012RUN_T2ASETR;
+#ifdef CONFIG_FW89_WATCHDOG
+	hal_pmic_wdt_lease(WATCHDOG_BOOT_LEASE_MS * 1000u);
+#endif
 }
 
 void up_udelay(useconds_t microseconds) {
