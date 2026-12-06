@@ -1,0 +1,16 @@
+PacketVideo AAC decoder (PV aacdec: AAC-LC, LTP, HE-AAC v1 (SBR) and v2 (PS))
+
+Upstream:  https://android.googlesource.com/platform/frameworks/base
+Path:      media/libstagefright/codecs/aacdec
+Revision:  tag android-2.3.7_r1 (Gingerbread), commit 3f2821425f1ab6eddb76a8725e3f2c3edb5d8b07.
+           Later Android versions replaced this decoder with FDK-AAC, which FW89 does not use.
+License:   Apache-2.0 (every source file carries the Apache-2.0 header; the directory has no
+           license file of its own, so LICENSE is the Apache-2.0 text from the pvmp3 NOTICE)
+
+Imported:  every *.cpp and *.h into src/.
+Left out:  AACDecoder.cpp (stagefright glue), Android.mk.
+
+Build:     as C++ with -Wno-narrowing (written for C++98), with upstream's defines AAC_PLUS,
+           HQ_SBR, PARAMETRICSTEREO; on ARM also PV_ARM_GCC_V5 for the inline ARMv5E helpers.
+
+Local changes: none.

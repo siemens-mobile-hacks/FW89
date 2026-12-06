@@ -1,0 +1,21 @@
+opencore-amr: AMR-NB and AMR-WB decoders (from Android's OpenCORE, 3GPP fixed-point based)
+
+Upstream:  https://git.code.sf.net/p/opencore-amr/code (https://sourceforge.net/projects/opencore-amr/)
+Revision:  tag v0.1.6, commit 7dba8c32238418ce0b316a852b2224df586ca896
+License:   Apache-2.0 (LICENSE as upstream); opencore/.../patent_disclaimer.txt as upstream
+
+Imported (decoder subset):
+  LICENSE README ChangeLog
+  amrnb/wrapper.cpp amrnb/interf_dec.h
+  amrwb/wrapper.cpp amrwb/dec_if.h amrwb/if_rom.h
+  oscl/
+  opencore/codecs_v2/audio/gsm_amr/{amr_nb/dec,amr_nb/common,amr_wb/dec,common/dec}
+  opencore/codecs_v2/audio/gsm_amr/patent_disclaimer.txt
+Left out:  the AMR-NB encoder, autotools files, test/, and OpenCORE's Android.mk and build/
+           directories inside the subset.
+
+Build:     as C (upstream's --enable-compile-c: -x c), with DISABLE_AMRNB_ENCODER; on ARM also
+           PV_CPU_ARCH_VERSION=5 PV_COMPILER=1 for the ARMv5E inline helpers (upstream's
+           --enable-gcc-armv5).
+
+Local changes: none.

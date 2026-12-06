@@ -1,0 +1,14 @@
+Tremor (integer Ogg Vorbis decoder), low-memory branch
+
+Upstream:  https://gitlab.xiph.org/xiph/tremor
+Branch:    lowmem, commit 89a7534bf2e70112e0354452b17a78675ca92dbf (2019-08-09)
+License:   BSD-3-Clause (LICENSE is upstream's COPYING)
+
+Imported:  every *.c and *.h except ivorbisfile_example.c; COPYING (as LICENSE), README,
+           CHANGELOG. The lowmem branch carries its own Ogg framing (framing.c, ogg.h), so no
+           libogg is needed.
+Left out:  autotools files, debian/, doc/, ivorbisfile_example.c.
+
+Build:     as C; on ARM with _ARM_ASSEM_ (asm_arm.h).
+
+Local changes: none.

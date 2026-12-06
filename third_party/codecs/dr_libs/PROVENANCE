@@ -1,0 +1,14 @@
+dr_flac (single-file FLAC decoder from dr_libs)
+
+Upstream:  https://github.com/mackron/dr_libs
+Revision:  commit dfbebc36e7a17a0f9511798c1bd77d96f0e74413 (2026-11-27), dr_flac v0.13.5
+License:   public domain (Unlicense) or MIT No Attribution, at the user's choice (LICENSE as
+           upstream). FW89 uses it under MIT-0.
+
+Imported:  dr_flac.h, LICENSE.
+Left out:  the other dr_libs headers and tests.
+
+Build:     dr_flac_impl.c (FW89's, MIT) defines DR_FLAC_IMPLEMENTATION with DR_FLAC_NO_STDIO,
+           DR_FLAC_NO_OGG, DR_FLAC_NO_WCHAR and DR_FLAC_NO_SIMD.
+
+Local changes: none.
