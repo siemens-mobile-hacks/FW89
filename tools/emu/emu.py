@@ -5,7 +5,11 @@
 
   emu.py start NAME --device D --flash FILE [--rw] [--serial] [--wav] [--sdcard DIR|IMG]
                 [--accessory A] [--startup S] [--gdb] [--trace CH] [--trace-io CH]
-                [--trace-log CH] [--trace-time] [-- QEMU ARGS]
+                [--trace-log CH] [--trace-time]
+                [--gsm cell|off|trxmux[:HOST:PORT]|osmotrx:HOST:PORT] [--gsm-arfcn N]
+                [--gsm-pcs1900] [--gsm-gsmtap HOST] [--sim virtual|none] [--sim-imsi IMSI]
+                [--sim-operator MCCMNC] [--sim-ki HEX] [--sim-pin1 PIN] [--sim-storage FILE]
+                [-- QEMU ARGS]
   emu.py stop NAME
   emu.py key NAME KEY[:hold_ms] ...
   emu.py shot NAME OUT.png [--compare GOLDEN.png [--mask MASK.png] [--tolerance N] [--diff D.png]]
@@ -220,9 +224,51 @@ def serial_expect(name, regex, timeout, offset=0):
 
 # --- start / stop --------------------------------------------------------------------------------
 
+TRXMUX_DEFAULT = '127.0.0.1:5750'
+
+
+def gsm_args(gsm=None, arfcn=None, pcs1900=False, gsmtap=None):
+    """Emulator options for the network: the built-in cell (default), none, or an Osmocom
+    network through trxmux (several phones) or a single osmo-bts-trx."""
+    mode, _, addr = (gsm or 'cell').partition(':')
+    if mode == 'cell':
+        if addr:
+            raise EmuError('--gsm cell takes no address')
+        args = []
+        if arfcn is not None:
+            args += ['--gsm-arfcn', str(arfcn)]
+        if pcs1900:
+            args.append('--gsm-pcs1900')
+        if gsmtap:
+            args += ['--gsm-gsmtap', gsmtap]
+        return args
+    if arfcn is not None or pcs1900 or gsmtap:
+        raise EmuError('--gsm-arfcn, --gsm-pcs1900 and --gsm-gsmtap apply to the built-in cell only')
+    if mode == 'off' and not addr:
+        return ['--gsm-off']
+    if mode == 'trxmux':
+        return ['--gsm-trxmux', addr or TRXMUX_DEFAULT]
+    if mode == 'osmotrx' and addr:
+        return ['--gsm-osmotrx', addr]
+    raise EmuError(f'bad --gsm {gsm!r}: cell, off, trxmux[:HOST:PORT] or osmotrx:HOST:PORT')
+
+
+def sim_args(sim=None, imsi=None, operator=None, ki=None, pin1=None, storage=None):
+    """Virtual SIM options. A storage file is used in place: it holds the card's files and PIN
+    state between runs and is created when missing."""
+    args = []
+    for opt, val in (('--sim', sim), ('--sim-imsi', imsi), ('--sim-operator', operator),
+                     ('--sim-ki', ki), ('--sim-pin1', pin1)):
+        if val:
+            args += [opt, val]
+    if storage:
+        args += ['--sim-storage', str(Path(storage).resolve())]
+    return args
+
+
 def start(name, device, flash, serial=False, wav=False, sdcard=None, accessory=None,
         startup=None, gdb=False, trace=None, trace_io=None, trace_log=None, trace_time=False,
-        rw=False, qemu=()):
+        rw=False, gsm=(), sim=(), qemu=()):
     d = rundir(name)
     stop(name, quiet=True)
     shutil.rmtree(d, ignore_errors=True)
@@ -260,6 +306,7 @@ def start(name, device, flash, serial=False, wav=False, sdcard=None, accessory=N
             args += [opt, val]
     if trace_time:
         args.append('--trace-time')
+    args += list(gsm) + list(sim)
     if sdcard:
         sd = Path(sdcard).resolve()
         if not sd.exists():
@@ -416,9 +463,11 @@ def compare(actual, golden, mask=None, tolerance=0, diff=None):
 # --- scripts -------------------------------------------------------------------------------------
 
 def script(name, path, outdir):
-    """Lines: 'sleep S', 'key K[:ms] ...', 'shot NAME', 'expect REGEX [TIMEOUT]', '# comment'.
+    """Lines: 'sleep S', 'key K[:ms] ...', 'shot NAME', 'send TEXT', 'expect REGEX [TIMEOUT]',
+    '# comment'.
 
-    Each expect searches the serial log after the previous expect's match."""
+    'send' writes TEXT (with \\r, \\n, \\xNN escapes) to the serial console. Each expect searches
+    the serial log after the previous expect's match or send, whichever is later."""
     offset = 0
     for n, raw in enumerate(Path(path).read_text().splitlines(), 1):
         line = raw.strip()
@@ -435,6 +484,12 @@ def script(name, path, outdir):
             out = Path(outdir) / (rest + '.png')
             shot(name, out)
             print(f'shot {out}')
+        elif op == 'send':
+            log = rundir(name) / 'serial.log'
+            if not log.exists():
+                raise EmuError(f'{name} was not started with --serial')
+            offset = log.stat().st_size
+            serial_send(name, decode_text(rest))
         elif op == 'expect':
             m = re.match(r'^(.*?)(?:\s+(\d+(?:\.\d+)?))?$', rest)
             offset = serial_expect(name, m.group(1), float(m.group(2) or 30), offset)
@@ -459,12 +514,27 @@ def add_start_options(p):
     p.add_argument('--trace-io', metavar='CH')
     p.add_argument('--trace-log', metavar='CH')
     p.add_argument('--trace-time', action='store_true')
+    p.add_argument('--gsm', metavar='MODE',
+                   help='cell (built-in, default), off, trxmux[:HOST:PORT] (Osmocom network, '
+                   f'default {TRXMUX_DEFAULT}) or osmotrx:HOST:PORT')
+    p.add_argument('--gsm-arfcn', type=int, metavar='N', help='built-in cell channel (512)')
+    p.add_argument('--gsm-pcs1900', action='store_true', help='--gsm-arfcn is PCS1900')
+    p.add_argument('--gsm-gsmtap', metavar='HOST', help='GSMTAP copy of the built-in cell')
+    p.add_argument('--sim', choices=('virtual', 'none'))
+    p.add_argument('--sim-imsi', metavar='IMSI')
+    p.add_argument('--sim-operator', metavar='MCCMNC')
+    p.add_argument('--sim-ki', metavar='HEX')
+    p.add_argument('--sim-pin1', metavar='PIN')
+    p.add_argument('--sim-storage', metavar='FILE', help='SIM state, kept in place between runs')
 
 
 def start_kwargs(a, qemu):
     return dict(rw=a.rw, serial=a.serial, wav=a.wav, sdcard=a.sdcard, accessory=a.accessory,
         startup=a.startup, gdb=a.gdb, trace=a.trace, trace_io=a.trace_io,
-        trace_log=a.trace_log, trace_time=a.trace_time, qemu=qemu)
+        trace_log=a.trace_log, trace_time=a.trace_time,
+        gsm=gsm_args(a.gsm, a.gsm_arfcn, a.gsm_pcs1900, a.gsm_gsmtap),
+        sim=sim_args(a.sim, a.sim_imsi, a.sim_operator, a.sim_ki, a.sim_pin1, a.sim_storage),
+        qemu=qemu)
 
 
 def decode_text(text):

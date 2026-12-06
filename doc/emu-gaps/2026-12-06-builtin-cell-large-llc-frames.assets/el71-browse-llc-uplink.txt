@@ -1,0 +1,10 @@
+  145.59 SAPI  1 UI      45 bytes
+  147.95 SAPI  1 UI      60 bytes
+  150.17 SAPI  3 XID     12 bytes N201-U=1520 L3=000100
+  152.45 SAPI  3 UI      58 bytes
+  154.03 SAPI  3 UI      58 bytes
+  154.08 SAPI  3 UI      50 bytes
+  155.62 SAPI  3 UI    1510 bytes
+  157.12 SAPI  3 UI    1510 bytes
+  158.64 SAPI  3 UI    1510 bytes
+  164.25 SAPI  3 UI    1510 bytes

@@ -1,0 +1,18 @@
+# Stock firmware with --serial (data cable), from power-on: registration, then GPRS attach and a
+# PDP context over AT commands. Works on the built-in cell (network 001-01).
+sleep 25
+send ATE1\r
+expect OK\r\n
+send AT+CREG?\r
+expect \+CREG: 0,[15]\r\n 60
+send AT+CSQ;+COPS=3,2;+COPS?\r
+expect \+COPS: 0,2,"00101"
+send AT+CGATT=1\r
+expect OK\r\n 120
+send AT+CGDCONT=1,"IP","internet"\r
+expect OK\r\n
+send AT+CGACT=1,1\r
+expect OK\r\n 120
+send AT+CGATT?;+CGREG?;+CGPADDR=1\r
+expect \+CGATT: 1[\s\S]*\+CGREG: 0,[15][\s\S]*\+CGPADDR: 1,"\d+\.\d+\.\d+\.\d+"
+shot attached
