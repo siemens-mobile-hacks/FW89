@@ -1,0 +1,107 @@
+/* SPDX-License-Identifier: MIT */
+#include <errno.h>
+#include <string.h>
+
+#include "stream.h"
+
+#define INDEX_MAGIC       "F89S"
+#define INDEX_VERSION     1u
+#define INDEX_HEADER      0x10u
+#define ENTRY_SIZE        0x40u
+#define TYPE_DSP_STREAM   1u
+#define RECORD_PLOAD      0u
+#define RECORD_DLOAD      1u
+#define RECORD_BRANCH     2u
+#define PROGRAM_RAM_WORDS 0x2000u
+
+static uint32_t le32(const uint8_t *p) {
+	return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
+}
+
+int dsp_stream_find(const uint8_t *region, size_t size, struct dsp_stream *s) {
+	if (size < INDEX_HEADER || memcmp(region, INDEX_MAGIC, 4) != 0)
+		return -ENOENT;
+	if (dsp_le16(region + 4) != INDEX_VERSION)
+		return -EBADMSG;
+
+	uint16_t entries = dsp_le16(region + 6);
+	if (INDEX_HEADER + (size_t)entries * ENTRY_SIZE > size)
+		return -EBADMSG;
+	for (uint16_t i = 0; i < entries; i++) {
+		const uint8_t *e = region + INDEX_HEADER + (size_t)i * ENTRY_SIZE;
+		uint32_t offset = le32(e + 0x14), length = le32(e + 0x18);
+
+		if (dsp_le16(e + 0x10) != TYPE_DSP_STREAM)
+			continue;
+		if (offset > size || length > size - offset)
+			return -EBADMSG;
+		memset(s, 0, sizeof(*s));
+		s->data = region + offset;
+		s->size = length;
+		s->mask = dsp_le16(e + 0x12);
+		s->from = le32(e + 0x1C);
+		return 0;
+	}
+	return -ENOENT;
+}
+
+int dsp_stream_check(struct dsp_stream *s, size_t max_words) {
+	size_t at = 0;
+
+	s->records = 0;
+	s->words = 0;
+	while (s->size - at >= 4) {
+		uint16_t type = dsp_le16(s->data + at), address = dsp_le16(s->data + at + 2);
+
+		if (type == RECORD_BRANCH) {
+			if (at + 4 != s->size || s->records == 0)
+				return -EBADMSG;
+			s->branch = address;
+			fw89_sha256(s->data, s->size, s->sha256);
+			return 0;
+		}
+		if ((type != RECORD_PLOAD && type != RECORD_DLOAD) || s->size - at < 6)
+			return -EBADMSG;
+
+		uint16_t count = dsp_le16(s->data + at + 4);
+		size_t bytes = (size_t)count * 2;
+		if (count == 0 || count > max_words || bytes > s->size - at - 6)
+			return -EBADMSG;
+		if (type == RECORD_PLOAD && (uint32_t)address + count > PROGRAM_RAM_WORDS)
+			return -EBADMSG;
+		if ((uint32_t)address + count > 0x10000u)
+			return -EBADMSG;
+		s->records++;
+		s->words += count;
+		at += 6 + bytes;
+	}
+	return -EBADMSG;
+}
+
+int dsp_stream_walk(
+        const struct dsp_stream *s, int (*fn)(const struct dsp_record *, void *), void *arg) {
+	size_t at = 0;
+
+	for (uint16_t i = 0; i < s->records; i++) {
+		struct dsp_record r = {
+		        .type = dsp_le16(s->data + at),
+		        .address = dsp_le16(s->data + at + 2),
+		        .count = dsp_le16(s->data + at + 4),
+		        .data = s->data + at + 6,
+		};
+		int ret = fn(&r, arg);
+
+		if (ret < 0)
+			return ret;
+		at += 6 + (size_t)r.count * 2;
+	}
+	return 0;
+}
+
+bool dsp_stream_accepted(
+        const struct dsp_stream *s, const uint8_t (*accepted)[SHA256_BYTES], size_t count) {
+	for (size_t i = 0; i < count; i++)
+		if (memcmp(s->sha256, accepted[i], SHA256_BYTES) == 0)
+			return true;
+	return false;
+}

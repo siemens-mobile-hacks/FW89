@@ -1,0 +1,307 @@
+/* SPDX-License-Identifier: MIT */
+/*
+ * Boot, command pipes and power (doc/hw/dsp-boot.md "Sequence"; decisions D12, D23). The stream
+ * is read where fw89img build-flash put it, the stock region (tools/fw89img/README.md); its hash
+ * must be one of the board overlay's `[dsp] stream_sha256` values.
+ *
+ * Serial lines (log), matched by test/emu/dsp_test.py:
+ *   dsp: booted mask 0x0801 stream <bytes> bytes sha256 <first 8 hex digits> in <us> us
+ *   dsp: refused: <reason>
+ */
+#include <errno.h>
+#include <stdarg.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+
+#include <board.h>
+#include <hal/dsp.h>
+#include <hal/os.h>
+#include <platform/dsp.h>
+
+#include "dsp_internal.h"
+#include "stream.h"
+
+#define PIPE_TIMEOUT_US  20000u
+#define READY_TIMEOUT_MS 50u
+/* READ_DSP staging words, outside the boot area and the PCM buffer. */
+#define STAGING 0x300u
+
+static const uint16_t pipe_base[DSP_PIPES] = {0x005, 0x021, 0x03D};
+
+static struct {
+	bool initialised;
+	int state;
+	bool powered_down;
+	bool gated; /* powered down by clock gating, not PW_DOWN */
+	uint16_t mask;
+	uint32_t boot_us;
+	struct dsp_stream stream;
+	bool accepted;
+	const struct dsp_personality *personality;
+	hal_mutex_t pipe_lock[DSP_PIPES];
+	hal_mutex_t power_lock;
+	struct dsp_pipe_stats stats[DSP_PIPES];
+} dsp;
+
+_Static_assert(__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__, "stream words are sent in place");
+
+const struct dsp_personality *dsp_current_personality(void) {
+	return dsp.personality;
+}
+
+static int pipe_send(enum dsp_pipe pipe, uint16_t id, const uint16_t *params, size_t n,
+        uint16_t *out, size_t n_out) {
+	struct dsp_pipe_stats *st = &dsp.stats[pipe];
+	unsigned int base = pipe_base[pipe];
+	uint16_t flag = (uint16_t)(1u << pipe), reply;
+	uint64_t start;
+	int ret = 0;
+
+	hal_mutex_lock(&dsp.pipe_lock[pipe]);
+	hal_dsp_shared_set(base, id);
+	hal_dsp_shared_write(base + 1, params, n);
+	start = hal_time_us();
+	hal_dsp_flags_set(flag);
+	hal_dsp_signal(flag);
+	while (hal_dsp_flags() & flag) {
+		if (hal_time_us() - start > PIPE_TIMEOUT_US && (hal_dsp_flags() & flag)) {
+			hal_dsp_flags_clear(flag);
+			st->timeouts++;
+			ret = -ETIMEDOUT;
+			goto out;
+		}
+	}
+	uint32_t us = (uint32_t)(hal_time_us() - start);
+	if (us > st->max_us)
+		st->max_us = us;
+	st->sent++;
+	reply = hal_dsp_shared_get(base);
+	/* DCONF_JTAB doesn't leave the acknowledgement in word 0. */
+	if (id != DSP_CMD_DCONF_JTAB && reply != (uint16_t)-id) {
+		st->rejected++;
+		ret = -EIO;
+		goto out;
+	}
+	if (out)
+		hal_dsp_shared_read(base + 1, out, n_out);
+out:
+	hal_mutex_unlock(&dsp.pipe_lock[pipe]);
+	return ret;
+}
+
+int dsp_command_reply(enum dsp_pipe pipe, uint16_t id, const uint16_t *params, size_t n,
+        uint16_t *out, size_t n_out) {
+	if ((unsigned int)pipe >= DSP_PIPES || n > DSP_PIPE_PARAMS || n_out > DSP_PIPE_PARAMS)
+		return -EINVAL;
+	if (!dsp.initialised)
+		return -ENODEV;
+	if (dsp.state < 0)
+		return dsp.state;
+	if (dsp.powered_down)
+		return -EAGAIN;
+	return pipe_send(pipe, id, params, n, out, n_out);
+}
+
+int dsp_command(enum dsp_pipe pipe, uint16_t id, const uint16_t *params, size_t n) {
+	return dsp_command_reply(pipe, id, params, n, NULL, 0);
+}
+
+/* The stream answers runtime commands: READ_DSP of one word is acknowledged. */
+static int wait_ready(void) {
+	const uint16_t params[] = {HAL_DSP_SHARED_DSP, STAGING, 1};
+	uint64_t start = hal_time_us();
+	int ret;
+
+	do {
+		ret = pipe_send(DSP_PIPE_RESERVED, DSP_CMD_READ_DSP, params, 3, NULL, 0);
+		if (ret == 0)
+			return 0;
+		hal_msleep(1);
+	} while (hal_time_us() - start < READY_TIMEOUT_MS * 1000u);
+	return ret;
+}
+
+static int send_record(const struct dsp_record *r, void *arg) {
+	(void)arg;
+	return hal_dsp_boot_write((enum hal_dsp_boot)r->type, r->address,
+	        (const uint16_t *)(const void *)r->data, r->count);
+}
+
+static int refuse(int err, const char *fmt, ...) __attribute__((format(printf, 2, 3)));
+
+static int refuse(int err, const char *fmt, ...) {
+	char line[160];
+	va_list ap;
+
+	va_start(ap, fmt);
+	vsnprintf(line, sizeof(line), fmt, ap);
+	va_end(ap);
+	hal_log(HAL_LOG_ERR, "dsp: refused: %s", line);
+	dsp.state = err;
+	return err;
+}
+
+static int find_stream(void) {
+	const uint8_t *region = (const uint8_t *)FW89_FLASH_STOCK_START;
+	int ret = dsp_stream_find(region, FW89_FLASH_STOCK_SIZE, &dsp.stream);
+
+	if (ret == -ENOENT)
+		return refuse(ret, "no DSP stream in the stock region at 0x%08lx",
+		        (unsigned long)FW89_FLASH_STOCK_START);
+	if (ret < 0)
+		return refuse(ret, "stock region index at 0x%08lx is damaged",
+		        (unsigned long)FW89_FLASH_STOCK_START);
+	if (dsp_stream_check(&dsp.stream, HAL_DSP_BOOT_MAX_WORDS) < 0)
+		return refuse(-EBADMSG, "stream at 0x%08lx (%lu bytes) is malformed",
+		        (unsigned long)(uintptr_t)dsp.stream.data, (unsigned long)dsp.stream.size);
+#if FW89_BOARD_DSP_STREAM_HASHES > 0
+	dsp.accepted = dsp_stream_accepted(
+	        &dsp.stream, fw89_board_dsp_stream_sha256, FW89_BOARD_DSP_STREAM_HASHES);
+#endif
+	if (!dsp.accepted) {
+		const uint8_t *h = dsp.stream.sha256;
+
+		return refuse(-EACCES,
+		        "stream sha256 %02x%02x%02x%02x%02x%02x%02x%02x... is not accepted for %s", h[0],
+		        h[1], h[2], h[3], h[4], h[5], h[6], h[7], FW89_BOARD_ID);
+	}
+	if (dsp.stream.mask != FW89_BOARD_DSP_ROM)
+		return refuse(-EACCES, "stream is for mask 0x%04x, the board has 0x%04x", dsp.stream.mask,
+		        FW89_BOARD_DSP_ROM);
+	return 0;
+}
+
+static int boot(bool reset) {
+	uint64_t start = hal_time_us();
+	int ret;
+
+	ret = reset ? hal_dsp_reset(&dsp.mask) : hal_dsp_start(&dsp.mask);
+	if (ret < 0)
+		return refuse(ret, "mask ROM doesn't answer");
+	if (dsp.mask != FW89_BOARD_DSP_ROM) {
+		hal_dsp_clock(false);
+		return refuse(
+		        -ENODEV, "mask ROM 0x%04x, the board expects 0x%04x", dsp.mask, FW89_BOARD_DSP_ROM);
+	}
+	if ((ret = dsp_stream_walk(&dsp.stream, send_record, NULL)) < 0 ||
+	        (ret = hal_dsp_boot_branch(dsp.stream.branch)) < 0) {
+		hal_dsp_clock(false);
+		return refuse(ret, "boot record not taken (%d)", ret);
+	}
+	if ((ret = wait_ready()) < 0) {
+		hal_dsp_clock(false);
+		return refuse(ret, "stream doesn't answer after BRANCH (%d)", ret);
+	}
+	dsp.boot_us = (uint32_t)(hal_time_us() - start);
+	return 0;
+}
+
+int dsp_init(void) {
+	int ret;
+
+	if (dsp.initialised)
+		return dsp.state;
+	dsp.initialised = true;
+	for (unsigned int i = 0; i < DSP_PIPES; i++)
+		hal_mutex_init(&dsp.pipe_lock[i]);
+	hal_mutex_init(&dsp.power_lock);
+
+	dsp.personality = dsp_personality(FW89_BOARD_DSP_PERSONALITY);
+	if (!dsp.personality)
+		return refuse(-ENOTSUP, "no personality %s", FW89_BOARD_DSP_PERSONALITY);
+	if ((ret = find_stream()) < 0 || (ret = boot(false)) < 0)
+		return ret;
+	if ((ret = audio_route_init()) < 0)
+		return refuse(ret, "PMIC audio set-up failed (%d)", ret);
+	if ((ret = dsp_pcm_init()) < 0)
+		return refuse(ret, "DSP interrupt not attached (%d)", ret);
+	hal_log(HAL_LOG_INFO,
+	        "dsp: booted mask 0x%04x stream %lu bytes sha256 %02x%02x%02x%02x in %lu us", dsp.mask,
+	        (unsigned long)dsp.stream.size, dsp.stream.sha256[0], dsp.stream.sha256[1],
+	        dsp.stream.sha256[2], dsp.stream.sha256[3], (unsigned long)dsp.boot_us);
+	dsp.state = 0;
+	return 0;
+}
+
+/*
+ * PW_DOWN is refused while the mask ROM's word D:7CA6 is negative (handler P:2B5A). The stock
+ * firmware never sends it; it gates the DSP clock between jobs (doc/hw/dsp-boot.md fact 13).
+ * FW89 tries PW_DOWN and falls back to the gating.
+ */
+#define PW_DOWN_STATE 0x7CA6u
+
+int dsp_power_down(void) {
+	int ret;
+
+	if (!dsp.initialised || dsp.state < 0)
+		return dsp.initialised ? dsp.state : -ENODEV;
+	if (dsp_pcm_running())
+		return -EBUSY;
+	hal_mutex_lock(&dsp.power_lock);
+	if (dsp.powered_down) {
+		ret = 0;
+	} else if ((ret = pipe_send(DSP_PIPE_CONFIG, DSP_CMD_PW_DOWN, NULL, 0, NULL, 0)) == 0) {
+		dsp.powered_down = true;
+		dsp.gated = false;
+		hal_dsp_clock(false);
+	} else {
+		const uint16_t params[] = {PW_DOWN_STATE, STAGING, 1};
+		uint16_t state = 0;
+
+		if (pipe_send(DSP_PIPE_RESERVED, DSP_CMD_READ_DSP, params, 3, NULL, 0) == 0)
+			state = hal_dsp_shared_get(STAGING);
+		hal_log(HAL_LOG_INFO, "dsp: PW_DOWN refused (%d, D:%04X = 0x%04x), clock gated instead",
+		        ret, PW_DOWN_STATE, state);
+		hal_dsp_clock(false);
+		dsp.powered_down = true;
+		dsp.gated = true;
+		ret = 0;
+	}
+	hal_mutex_unlock(&dsp.power_lock);
+	return ret;
+}
+
+int dsp_wake(void) {
+	int ret = 0;
+
+	if (!dsp.initialised || dsp.state < 0)
+		return dsp.initialised ? dsp.state : -ENODEV;
+	hal_mutex_lock(&dsp.power_lock);
+	if (dsp.powered_down && dsp.gated) {
+		hal_dsp_clock(true);
+		ret = wait_ready();
+	} else if (dsp.powered_down) {
+		if ((ret = hal_dsp_reset(&dsp.mask)) == 0 && (ret = hal_dsp_boot_fast()) == 0 &&
+		        (ret = hal_dsp_boot_branch(dsp.stream.branch)) == 0)
+			ret = wait_ready();
+		if (ret < 0) {
+			hal_log(HAL_LOG_WARN, "dsp: wake-up failed (%d), booting again", ret);
+			ret = boot(true);
+		}
+	}
+	if (ret == 0)
+		dsp.powered_down = false;
+	hal_mutex_unlock(&dsp.power_lock);
+	return ret;
+}
+
+void dsp_get_info(struct dsp_info *info) {
+	memset(info, 0, sizeof(*info));
+	info->state = dsp.initialised ? dsp.state : -ENODEV;
+	info->powered_down = dsp.powered_down;
+	info->gated = dsp.gated;
+	info->mask = dsp.mask;
+	info->stream_mask = dsp.stream.mask;
+	info->stream_bytes = (uint32_t)dsp.stream.size;
+	info->stream_from = dsp.stream.from;
+	info->records = dsp.stream.records;
+	info->words = dsp.stream.words;
+	memcpy(info->sha256, dsp.stream.sha256, sizeof(info->sha256));
+	info->sha256_accepted = dsp.accepted;
+	info->boot_us = dsp.boot_us;
+	info->personality = dsp.personality ? dsp.personality->name : "none";
+	info->volume = dsp.personality ? dsp.personality->volume : AUDIO_VOLUME_MUTE;
+	memcpy(info->pipes, dsp.stats, sizeof(info->pipes));
+	dsp_pcm_stats(&info->pcm);
+}

@@ -1,0 +1,102 @@
+/* SPDX-License-Identifier: MIT */
+/*
+ * The DSP manager (doc/architecture.md section 6, "Audio"; decisions D12, D22, D23): boots the
+ * stock startup stream from FW89's stock region, runs commands on the three pipes and plays
+ * PCM. audiod (T5.2) is its user; the debug commands `fw89 tone` and `fw89 dsp-info` use it too.
+ *
+ * Functions return 0 or a negative errno. Not from interrupt context.
+ */
+#pragma once
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#include <platform/audio_route.h>
+
+#define DSP_PIPES       3
+#define DSP_PIPE_PARAMS 27
+
+/* What the architecture gives each pipe. */
+enum dsp_pipe {
+	DSP_PIPE_RESERVED = 0, /* the stock code's own use; FW89 only for READ_DSP checks */
+	DSP_PIPE_CONFIG = 1,
+	DSP_PIPE_PCM = 2,
+};
+
+struct dsp_pipe_stats {
+	uint32_t sent;
+	uint32_t rejected;
+	uint32_t timeouts;
+	uint32_t max_us; /* longest time to completion */
+};
+
+struct dsp_pcm_stats {
+	uint32_t blocks;    /* blocks from the writer */
+	uint32_t silence;   /* silence blocks sent at the start and the end */
+	uint32_t underruns; /* requests answered with silence while playing */
+	uint32_t requests;  /* DSP block requests */
+};
+
+struct dsp_info {
+	int state; /* 0 running, else the boot error (negative errno) */
+	bool powered_down;
+	bool gated;           /* powered down by clock gating (PW_DOWN refused) */
+	uint16_t mask;        /* mask ROM ID read at reset */
+	uint16_t stream_mask; /* the mask the stock index names */
+	uint32_t stream_bytes;
+	uint32_t stream_from; /* stock firmware address the stream was copied from */
+	uint16_t records;
+	uint32_t words;
+	uint8_t sha256[32];
+	bool sha256_accepted;
+	uint32_t boot_us;
+	const char *personality;
+	unsigned int volume; /* the personality's starting step */
+	struct dsp_pipe_stats pipes[DSP_PIPES];
+	struct dsp_pcm_stats pcm;
+};
+
+/*
+ * Boots the DSP: reads the stock stream, checks the mask ID and the stream's hash against the
+ * board's list, sends it and waits for the stream to answer. On failure logs one line naming the
+ * reason and leaves the DSP stopped; later calls return the same error.
+ */
+int dsp_init(void);
+void dsp_get_info(struct dsp_info *info);
+
+/*
+ * Sends a command on a pipe and waits for it to complete. *reply gets pipe word 0 (−id when
+ * accepted). Returns -EIO when the DSP rejected it, -ETIMEDOUT when it didn't answer.
+ * Callers of one pipe are served in turn.
+ */
+int dsp_command(enum dsp_pipe pipe, uint16_t id, const uint16_t *params, size_t n);
+/* The same, also copying back the first n_out parameter words (the reply data). */
+int dsp_command_reply(enum dsp_pipe pipe, uint16_t id, const uint16_t *params, size_t n,
+        uint16_t *out, size_t n_out);
+
+/* Standby power-down (PW_DOWN) when no playback runs, and the wake-up (reset, FAST, BRANCH). */
+int dsp_power_down(void);
+int dsp_wake(void);
+
+/* PCM output. Rates 32000, 44100 and 48000 (D22); mono. */
+struct dsp_pcm_config {
+	unsigned int rate;
+	unsigned int channels;
+	enum audio_output output;
+	unsigned int volume; /* AUDIO_VOLUME_MUTE .. AUDIO_VOLUME_STEPS */
+};
+
+/* Configures the DSP and the analogue path; playback starts with the first full block. */
+int dsp_pcm_start(const struct dsp_pcm_config *config);
+/* Samples per block (the DSP's buffer length in 16-bit words). */
+size_t dsp_pcm_block_words(void);
+/*
+ * Queues n 16-bit samples (interleaved when stereo), waiting while both buffers are full.
+ * -ETIMEDOUT if the DSP stops asking for blocks.
+ */
+int dsp_pcm_write(const int16_t *samples, size_t n);
+int dsp_pcm_volume(unsigned int step);
+/* Plays out what is queued, then silence, and stops (the stock stop sequence). */
+int dsp_pcm_stop(void);
+bool dsp_pcm_running(void);
