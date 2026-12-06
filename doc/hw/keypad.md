@@ -19,7 +19,7 @@ interrupt, and the stock firmware takes both edges and debounces them in softwar
 slider.
 
 Code: `hal/src/keypad/keypad.c`, `hal/src/gpio/gpio.c`, `platform/input/`,
-`os/nuttx/boards/pmb887x/src/pmb887x_input.c` (`/dev/keys`), `services/init/src/console.c`
+`os/nuttx/boards/pmb887x/src/pmb887x_input.c` (`/dev/keys`), `services/init/src/key_log.c`
 (`fw89 key-log`). Tests: `test/hal/suites/keypad.c` and `gpio.c` (HAL suites), `test/host/platform/`
 (state machine), `test/emu/key_log.py` (acceptance, check.sh tier 4).
 

@@ -2,15 +2,17 @@
 # SPDX-License-Identifier: MIT
 """Keypad acceptance run (doc/tasks/T3.3-keypad.md) in the emulator.
 
-Builds FW89's image (tools/fw89.py build, release) and a flash from the user's fullflash, boots it
-in the emulator's ONLINE startup scenario (END held for the first 5 s, as a phone switched on with
-END) and, as early as the console answers, turns on `fw89 key-log`. Then it presses every key of
-the board's table (gen/board.c) once, END for --long-ms and NAV_DOWN for --repeat-hold-ms, and
-turns the log off. Checks:
+Builds FW89's debug image (tools/fw89.py build --debug: the debug commands, services/init) and a
+flash from the user's fullflash, and boots it in the emulator's ONLINE startup scenario (END held
+for the first 5 s, as a phone switched on with END). As early as the console answers, it turns on
+`fw89 key-log`, waits --settle seconds for the hold to end, then presses every key of the board's
+table (gen/board.c) once, END for --long-ms and NAV_DOWN for --repeat-hold-ms, and turns the log
+off. Checks:
   - the log, from "key-log: on" to "key-log: off" with timestamps masked, is
     test/emu/<board>/goldens/key-log.txt exactly (--update writes it);
-  - END held at start: "input: END held at start" before the log is on, "input: END released"
-    after it, and no END event in between (the golden has none until the long END);
+  - END held at start: "input: END held at start" at boot, the log on before the hold ends
+    (t < ONLINE_MS - BOOT_MARGIN_MS of the phone's clock, which starts after the emulator's), the
+    first key after it (t >= ONLINE_MS), and no END event until the long END (the golden);
   - each key's press comes before its release, timestamps never go back, the long press is
     INPUT_LONG_MS after its press and repeats come INPUT_REPEAT_DELAY_MS after it, then every
     INPUT_REPEAT_INTERVAL_MS, within --tolerance-ms.
@@ -47,10 +49,12 @@ LONG_MS = 700
 REPEAT_DELAY_MS = 500
 REPEAT_INTERVAL_MS = 150
 REPEAT_KEY = 'NAV_DOWN'
-KEY_LINE = re.compile(r'^KEY (\d+) (.*)$')
+KEY_LINE = re.compile(r'^key-log: (\d+) (.*)$')
 ON_LINE = re.compile(r'^key-log: on t=(\d+) (.*)$')
 END_HELD = 'input: END held at start'
-END_RELEASED = 'input: END released'
+# The emulator's ONLINE scenario holds END this long from its start (bsp siemens-sg2-elka.toml).
+ONLINE_MS = 5000
+BOOT_MARGIN_MS = 1000
 
 
 def run(cmd, **kw):
@@ -65,7 +69,7 @@ def emu_ok(*args):
 def wait_release(log, key, count, timeout=10):
     """Waits for the count-th release of key in the log. Emulated time doesn't keep pace with
     the wall clock, so `emu.py key`'s sleep alone doesn't mean the key is up for the phone."""
-    pattern = re.compile(rf'^KEY \d+ release {key} ', re.M)
+    pattern = re.compile(rf'^key-log: \d+ release {key} ', re.M)
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         if len(pattern.findall(log.read_text(errors='replace'))) >= count:
@@ -83,7 +87,7 @@ def board_keys(out):
 
 def log_lines(text):
     """The key-log's lines and the input driver's, without line ends."""
-    keep = ('KEY ', 'key-log: ', 'input: ', 'fw89: ')
+    keep = ('key-log: ', 'input: ', 'fw89: ')
     out = []
     for raw in text.splitlines():
         line = raw.rstrip('\r')
@@ -108,7 +112,7 @@ def masked(lines):
             continue
         m = KEY_LINE.match(line)
         if m:
-            out.append(f'KEY * {m.group(2)}')
+            out.append(f'key-log: * {m.group(2)}')
         elif line == 'key-log: off':
             out.append(line)
             break
@@ -144,36 +148,30 @@ def check_timing(lines, a, failures):
 
 
 def check_end_at_start(lines, failures):
-    def index(pred):
-        return next((i for i, l in enumerate(lines) if pred(l)), None)
-
-    held = index(lambda l: l.startswith(END_HELD))
-    on = index(lambda l: ON_LINE.match(l) is not None)
-    released = index(lambda l: l.startswith(END_RELEASED))
-    if held is None:
+    if not any(l.startswith(END_HELD) for l in lines):
         failures.append(f'no "{END_HELD}": END was not down at start')
         return
-    if on is None or released is None:
-        failures.append(f'no "key-log: on" or no "{END_RELEASED}"')
+    on = next((ON_LINE.match(l) for l in lines if ON_LINE.match(l)), None)
+    times = [int(m.group(1)) for m in map(KEY_LINE.match, lines) if m]
+    if on is None or not times:
+        failures.append('no "key-log: on" or no key events')
         return
-    if not held < on < released:
-        failures.append('key-log was not on while END was held at start: the check proves '
-                        'nothing (start the log sooner)')
-        return
-    ends = [l for l in lines[on:released] if KEY_LINE.match(l) and ' END_CALL ' in l + ' ']
-    if ends:
-        failures.append(f'END event before its first release: {ends[0]!r}')
-    print(f'END held at start: key-log on at line {on}, released at line {released}, '
-          'no END event in between', flush=True)
+    on_t = int(on.group(1))
+    if on_t >= ONLINE_MS - BOOT_MARGIN_MS:
+        failures.append(f'key-log on at {on_t} ms, maybe after END was released: the check '
+                        'proves nothing (start the log sooner)')
+    if times[0] < ONLINE_MS:
+        failures.append(f'first key at {times[0]} ms, while END may still be held (raise --settle)')
+    print(f'END held at start: key-log on at {on_t} ms, first event at {times[0]} ms, no END '
+          'event before the long END', flush=True)
 
 
 def check(a, base):
     failures = []
     board = a.board
-    out = ROOT / 'build' / board
+    out = ROOT / 'build' / f'{board}-debug'
     if not a.no_build:
-        run([sys.executable, str(ROOT / 'tools/fw89.py'), 'build', '--board', board,
-             '--config', 'fw89'])
+        run([sys.executable, str(ROOT / 'tools/fw89.py'), 'build', '--board', board, '--debug'])
     flashmap = out / 'gen/flashmap.json'
     flash = out / 'flash-test-keylog.bin'
     run([FW89IMG, 'build-flash', '--flashmap', flashmap, '--base', base,
@@ -193,8 +191,7 @@ def check(a, base):
         if not emu_ok('serial', name, '--send', r'fw89 key-log\r', '--expect',
                       r'key-log: on[^\n]*\n', '--timeout', 10):
             return ['no "key-log: on" after "fw89 key-log"']
-        if not emu_ok('wait', name, '--serial', END_RELEASED, '--timeout', 15):
-            failures.append(f'no "{END_RELEASED}" within 15 s')
+        emu_ok('wait', name, '--seconds', a.settle)
         presses = [(k, a.hold_ms) for k in keys if k != 'END_CALL']
         presses += [('END_CALL', a.long_ms), (REPEAT_KEY, a.repeat_hold_ms)]
         released = {}
@@ -237,6 +234,8 @@ def main():
     p.add_argument('--board', required=True, choices=['el71', 's75'])
     p.add_argument('--base', help='fullflash (default: $FW89_FULLFLASH_<BOARD>)')
     p.add_argument('--name', help='emulator instance (default: keypad-keylog-<board>)')
+    p.add_argument('--settle', type=float, default=6,
+                   help='seconds to wait after "key-log: on" for the ONLINE END hold to end')
     p.add_argument('--hold-ms', type=int, default=120, help='how long each key is held')
     p.add_argument('--long-ms', type=int, default=1500, help='how long END is held')
     p.add_argument('--repeat-hold-ms', type=int, default=900,

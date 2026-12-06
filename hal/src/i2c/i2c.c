@@ -1,0 +1,201 @@
+/* SPDX-License-Identifier: MIT */
+/*
+ * Polled I2C v2 master after the bsp's validated lib/i2c-v2.c: the controller packs up to four
+ * bytes per TXD/RXD word, asks for each word with a request bit in RIS and reports the end of
+ * the packet, NACK and errors in PIRQSS/ERRIRQSS.
+ */
+#include <errno.h>
+#include <stdbool.h>
+
+#include <hal/i2c.h>
+#include <hal/os.h>
+#include <pmb887x.h>
+
+#define TIMEOUT_US 20000u
+
+#define STATUS_CLEAR   0x3F
+#define PROTOCOL_CLEAR 0x7F
+#define ERROR_CLEAR    0x0F
+#define REQUESTS       (I2C_RIS_LSREQ_INT | I2C_RIS_SREQ_INT | I2C_RIS_LBREQ_INT | I2C_RIS_BREQ_INT)
+
+static hal_mutex_t lock;
+static bool initialized;
+
+static void status_clear(void) {
+	I2C_ICR = STATUS_CLEAR;
+	I2C_PIRQSC = PROTOCOL_CLEAR;
+	I2C_ERRIRQSC = ERROR_CLEAR;
+}
+
+static bool failed(void) {
+	return (I2C_PIRQSS & I2C_PIRQSS_NACK) != 0 || I2C_ERRIRQSS != 0;
+}
+
+static void abort_transfer(void) {
+	uint64_t start = hal_time_us();
+
+	I2C_ENDDCTRL = I2C_ENDDCTRL_SETEND;
+	while ((I2C_BUSSTAT & I2C_BUSSTAT_BS) != I2C_BUSSTAT_BS_FREE &&
+	        hal_time_us() - start < TIMEOUT_US)
+		;
+	I2C_RUNCTRL = 0;
+	I2C_RUNCTRL = I2C_RUNCTRL_RUN;
+	status_clear();
+}
+
+/* The pending request bits, 0 on NACK/error, -1 on timeout. */
+static int32_t request_wait(void) {
+	uint64_t start = hal_time_us();
+
+	while (hal_time_us() - start < TIMEOUT_US) {
+		uint32_t request = I2C_RIS & REQUESTS;
+
+		if (request != 0)
+			return (int32_t)request;
+		if (failed())
+			return 0;
+	}
+	return -1;
+}
+
+static int end_wait(void) {
+	uint64_t start = hal_time_us();
+
+	while (hal_time_us() - start < TIMEOUT_US) {
+		if (failed())
+			return -EIO;
+		if ((I2C_PIRQSS & I2C_PIRQSS_TX_END) != 0)
+			return 0;
+	}
+	return -ETIMEDOUT;
+}
+
+static int finish(int ret) {
+	if (ret == 0)
+		status_clear();
+	else
+		abort_transfer();
+	return ret;
+}
+
+int hal_i2c_init(void) {
+	if (initialized)
+		return 0;
+	hal_mutex_init(&lock);
+	GPIO_PIN(GPIO_I2C_SCL) =
+	        GPIO_IS_ALT0 | GPIO_OS_ALT0 | GPIO_PPEN_OPENDRAIN | GPIO_PS_ALT | GPIO_DIR_IN;
+	GPIO_PIN(GPIO_I2C_SDA) =
+	        GPIO_IS_ALT0 | GPIO_OS_ALT0 | GPIO_PPEN_OPENDRAIN | GPIO_PS_ALT | GPIO_DIR_IN;
+	I2C_CLC = 10u << MOD_CLC_RMC_SHIFT;
+	I2C_RUNCTRL = 0;
+	I2C_ADDRCFG = I2C_ADDRCFG_MnS | I2C_ADDRCFG_SONA | I2C_ADDRCFG_SOPE;
+	I2C_FIFOCFG = I2C_FIFOCFG_RXBS_1_WORD | I2C_FIFOCFG_TXBS_1_WORD | I2C_FIFOCFG_RXFA_1 |
+	              I2C_FIFOCFG_RXFC | I2C_FIFOCFG_TXFC;
+	I2C_FDIVCFG = (0x0Au << I2C_FDIVCFG_DEC_SHIFT) | (1u << I2C_FDIVCFG_INC_SHIFT);
+	I2C_RUNCTRL = I2C_RUNCTRL_RUN;
+	I2C_IMSC = 0;
+	status_clear();
+	initialized = true;
+	return 0;
+}
+
+/* The address byte, then prefix (0 or 1 byte), then data. */
+static int write_locked(
+        uint8_t addr, const uint8_t *prefix, size_t nprefix, const uint8_t *data, size_t n) {
+	size_t total = 1 + nprefix + n, sent = 0;
+
+	status_clear();
+	I2C_TPSCTRL = total;
+	while (sent < total) {
+		int32_t request = request_wait();
+
+		if (request <= 0)
+			return finish(request == 0 ? -EIO : -ETIMEDOUT);
+		uint32_t word = 0;
+		for (unsigned int i = 0; i < 4 && sent < total; i++, sent++) {
+			uint8_t byte = sent == 0         ? (uint8_t)(addr << 1)
+			               : sent <= nprefix ? prefix[sent - 1]
+			                                 : data[sent - 1 - nprefix];
+			word |= (uint32_t)byte << (i * 8);
+		}
+		I2C_TXD = word;
+		I2C_ICR = (uint32_t)request;
+	}
+	return finish(end_wait());
+}
+
+static int read_locked(uint8_t addr, uint8_t *data, size_t n) {
+	size_t got = 0;
+	bool receiving = false;
+	uint64_t start;
+
+	status_clear();
+	I2C_MRPSCTRL = n;
+	I2C_TPSCTRL = 1;
+	int32_t request = request_wait();
+	if (request <= 0)
+		return finish(request == 0 ? -EIO : -ETIMEDOUT);
+	I2C_TXD = (uint32_t)(addr << 1) | 1;
+	I2C_ICR = (uint32_t)request;
+
+	start = hal_time_us();
+	while (hal_time_us() - start < TIMEOUT_US) {
+		uint32_t protocol = I2C_PIRQSS;
+
+		if ((protocol & I2C_PIRQSS_NACK) != 0 || I2C_ERRIRQSS != 0)
+			return finish(-EIO);
+		if ((protocol & I2C_PIRQSS_RX) != 0)
+			receiving = true;
+		uint32_t req = I2C_RIS & REQUESTS;
+		if (receiving && req != 0 && (I2C_FFSSTAT & I2C_FFSSTAT_FFS) != 0 && got < n) {
+			uint32_t word = I2C_RXD;
+
+			for (unsigned int i = 0; i < 4 && got < n; i++)
+				data[got++] = (uint8_t)(word >> (i * 8));
+			I2C_ICR = req;
+		}
+		if (got == n && (protocol & I2C_PIRQSS_TX_END) != 0)
+			return finish((I2C_RPSSTAT & I2C_RPSSTAT_RPS) == n ? 0 : -EIO);
+	}
+	return finish(-ETIMEDOUT);
+}
+
+int hal_i2c_write(uint8_t addr, const uint8_t *data, size_t n) {
+	if (!initialized)
+		return -EINVAL;
+	hal_mutex_lock(&lock);
+	int ret = write_locked(addr, NULL, 0, data, n);
+	hal_mutex_unlock(&lock);
+	return ret;
+}
+
+int hal_i2c_read(uint8_t addr, uint8_t *data, size_t n) {
+	if (!initialized)
+		return -EINVAL;
+	if (n == 0)
+		return 0;
+	hal_mutex_lock(&lock);
+	int ret = read_locked(addr, data, n);
+	hal_mutex_unlock(&lock);
+	return ret;
+}
+
+int hal_i2c_read_reg(uint8_t addr, uint8_t reg, uint8_t *data, size_t n) {
+	if (!initialized)
+		return -EINVAL;
+	hal_mutex_lock(&lock);
+	int ret = write_locked(addr, NULL, 0, &reg, 1);
+	if (ret == 0 && n != 0)
+		ret = read_locked(addr, data, n);
+	hal_mutex_unlock(&lock);
+	return ret;
+}
+
+int hal_i2c_write_reg(uint8_t addr, uint8_t reg, uint8_t value) {
+	if (!initialized)
+		return -EINVAL;
+	hal_mutex_lock(&lock);
+	int ret = write_locked(addr, &reg, 1, &value, 1);
+	hal_mutex_unlock(&lock);
+	return ret;
+}

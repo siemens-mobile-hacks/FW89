@@ -1,0 +1,162 @@
+/* SPDX-License-Identifier: MIT */
+/* The display API (platform/display.h) on the board's panel driver, hal/dif and hal/light. */
+#include <errno.h>
+#include <string.h>
+
+#include <board.h>
+#include <hal/dif.h>
+#include <hal/light.h>
+#include <hal/os.h>
+#include <platform/display.h>
+
+#include "panel.h"
+
+#define CLEAR_LINES      16
+#define FLUSH_TIMEOUT_MS 1000u
+
+static const struct panel *const panel =
+        FW89_BOARD_PANEL == FW89_PANEL_JBT6K71 ? &panel_jbt6k71 : &panel_ssd1286;
+
+/* PWM per level, 0 = off; the top level is the stock firmware's 0x40. */
+static const uint8_t backlight_pwm[DISPLAY_BACKLIGHT_LEVELS + 1] = {0, 8, 16, 28, 40, 64};
+
+static struct {
+	bool ready;
+	uint32_t id;
+	unsigned int backlight;
+	uint64_t start_us;
+	uint32_t last_us;
+	display_done_fn done;
+	void *arg;
+	hal_sem_t sem;
+	int status;
+} st;
+
+void panel_reset(unsigned int settle_ms) {
+	hal_dif_panel_reset(true);
+	hal_msleep(10);
+	hal_dif_panel_reset(false);
+	hal_msleep(settle_ms);
+}
+
+int panel_write_pixels(const uint16_t *px, size_t n, hal_dif_done_fn done, void *arg) {
+	return hal_dif_write_pixels_async(px, n, done, arg);
+}
+
+static int clear(void) {
+	size_t n = (size_t)panel->width * CLEAR_LINES;
+	uint16_t *buf = hal_dma_alloc(n * sizeof(*buf));
+	int ret;
+
+	if (!buf)
+		return -ENOMEM;
+	memset(buf, 0, n * sizeof(*buf));
+	ret = panel->set_window(0, 0, panel->width - 1u, panel->height - 1u);
+	for (unsigned int y = 0; y < panel->height && ret == 0; y += CLEAR_LINES) {
+		unsigned int lines = panel->height - y < CLEAR_LINES ? panel->height - y : CLEAR_LINES;
+
+		ret = hal_dif_write_pixels(buf, (size_t)panel->width * lines);
+	}
+	/* hal_dma_alloc has no free: the buffer is kept for the next display_init. */
+	return ret;
+}
+
+int display_init(void) {
+	static const struct panel_mode upright = {0};
+	int ret;
+
+	if (st.ready)
+		return 0;
+	hal_sem_init(&st.sem, 0);
+	if ((ret = hal_dif_init()) < 0 || (ret = hal_light_init()) < 0)
+		return ret;
+	if ((ret = panel->init()) < 0 || (ret = panel->set_mode(&upright)) < 0)
+		return ret;
+	if ((ret = panel->probe(&st.id)) < 0)
+		return ret;
+	if (st.id != panel->id)
+		hal_log(HAL_LOG_WARN, "display: %s id 0x%04lx, expected 0x%04lx", panel->name,
+		        (unsigned long)st.id, (unsigned long)panel->id);
+	if ((ret = clear()) < 0)
+		return ret;
+	st.ready = true;
+	hal_log(HAL_LOG_INFO, "display: %s %ux%u", panel->name, panel->width, panel->height);
+	return 0;
+}
+
+void display_get_info(struct display_info *info) {
+	info->width = panel->width;
+	info->height = panel->height;
+	info->panel = panel->name;
+	info->panel_id = st.id;
+	info->panel_id_matches = st.id == panel->id;
+}
+
+static void flush_done(int status, void *arg) {
+	(void)arg;
+	st.last_us = (uint32_t)(hal_time_us() - st.start_us);
+	st.done(status, st.arg);
+}
+
+int display_flush_async(
+        int x1, int y1, int x2, int y2, const uint16_t *px, display_done_fn done, void *arg) {
+	if (!st.ready)
+		return -ENODEV;
+	if (x1 < 0 || y1 < 0 || x2 >= panel->width || y2 >= panel->height || x1 > x2 || y1 > y2 ||
+	        done == NULL)
+		return -EINVAL;
+	if (hal_dif_busy())
+		return -EBUSY;
+
+	size_t n = (size_t)(x2 - x1 + 1) * (size_t)(y2 - y1 + 1);
+	int ret = panel->set_window(
+	        (unsigned int)x1, (unsigned int)y1, (unsigned int)x2, (unsigned int)y2);
+	if (ret < 0)
+		return ret;
+	st.done = done;
+	st.arg = arg;
+	st.start_us = hal_time_us();
+	return panel->write(px, n, flush_done, NULL);
+}
+
+static void blocking_done(int status, void *arg) {
+	(void)arg;
+	st.status = status;
+	hal_sem_post(&st.sem);
+}
+
+int display_flush(int x1, int y1, int x2, int y2, const uint16_t *px) {
+	int ret = display_flush_async(x1, y1, x2, y2, px, blocking_done, NULL);
+
+	if (ret < 0)
+		return ret;
+	/* hal_dif gives up on a stuck transfer itself only in its blocking call. */
+	if (!hal_sem_timedwait(&st.sem, FLUSH_TIMEOUT_MS))
+		return -ETIMEDOUT;
+	return st.status;
+}
+
+uint32_t display_last_flush_us(void) {
+	return st.last_us;
+}
+
+int display_sleep(bool sleep) {
+	if (!st.ready)
+		return -ENODEV;
+	return panel->sleep(sleep);
+}
+
+int display_backlight_set(unsigned int level) {
+	if (level > DISPLAY_BACKLIGHT_LEVELS)
+		return -EINVAL;
+	if (!st.ready)
+		return -ENODEV;
+	int ret = hal_light_display(backlight_pwm[level]);
+	if (ret == 0)
+		st.backlight = level;
+	return ret;
+}
+
+unsigned int display_backlight_get(void) {
+	return st.backlight;
+}
