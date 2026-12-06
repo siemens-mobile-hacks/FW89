@@ -1,22 +1,28 @@
 /* SPDX-License-Identifier: MIT */
+#include <stdbool.h>
 #include <stdio.h>
 #include <string.h>
+
+#include <ui/ui.h>
 
 #include "debug_cmd.h"
 
 #define MAX_ARGS 8
 
+/* screen: the command draws or reads keys itself, so the UI stops drawing and taking keys
+   first (until "fw89 ui-resume"). */
 static const struct {
 	const char *name;
 	int (*run)(int argc, char *argv[]);
+	bool screen;
 } commands[] = {
-        {"display-test", display_test},
-        {"key-log", key_log},
-        {"fs", fs_cmd},
-        {"rww", rww_cmd},
-        {"tone", tone},
-        {"dsp-info", dsp_info_cmd},
-        {"dsp-power", dsp_power},
+        {"display-test", display_test, true},
+        {"key-log", key_log, true},
+        {"fs", fs_cmd, false},
+        {"rww", rww_cmd, false},
+        {"tone", tone, false},
+        {"dsp-info", dsp_info_cmd, false},
+        {"dsp-power", dsp_power, false},
 };
 
 static int split(char *line, char *argv[]) {
@@ -41,13 +47,21 @@ void debug_cmd_loop(void) {
 		}
 		if (argc == 0)
 			continue;
+		if (ui_is_command(args[0])) {
+			ui_command(argc, args);
+			fflush(stdout);
+			continue;
+		}
 		size_t i = 0;
 		while (i < sizeof(commands) / sizeof(commands[0]) && strcmp(commands[i].name, args[0]))
 			i++;
 		if (i == sizeof(commands) / sizeof(commands[0]))
 			printf("fw89: unknown command %s\n", args[0]);
-		else
+		else {
+			if (commands[i].screen)
+				ui_pause();
 			commands[i].run(argc, args);
+		}
 		fflush(stdout);
 	}
 }

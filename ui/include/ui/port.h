@@ -1,0 +1,24 @@
+/* SPDX-License-Identifier: MIT */
+/*
+ * Between the UI's core (ui/appmgr/core.c) and its ports: ui/port/port_nuttx.c on the phones,
+ * test/host/ui on the host. A port sets up LVGL's display, tick and buffers, then calls
+ * ui_core_init() and, from its loop, lv_timer_handler(), ui_core_key() for every key,
+ * ui_core_tick() and ui_core_trace().
+ */
+#pragma once
+
+#include <stdbool.h>
+
+#include <fw89/input.h>
+
+void ui_core_init(void);
+void ui_core_key(const struct fw89_key *k);
+void ui_core_tick(void);
+void ui_core_trace(void);
+/* One console command (ui/ui.h, ui_command), run on the UI thread. */
+int ui_core_command(int argc, char *argv[]);
+/* Applies a test configuration file, if it exists. */
+void ui_core_read_cfg(const char *path);
+/* After "ui-pause" the port neither draws nor takes keys until "ui-resume" (other debug commands
+   use the display and the keys). */
+bool ui_core_paused(void);

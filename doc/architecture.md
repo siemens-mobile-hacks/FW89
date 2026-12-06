@@ -38,7 +38,8 @@ os/bare/     hal/os.h for bare-metal tests                           -> hal
 | `os/nuttx/` | NuttX (`<nuttx/*>`, `<arch/*>`), `hal/`, `platform/` |
 | `lib/` | POSIX and other `lib/` only (lint rule `layering-lib`) |
 | `services/` | POSIX, `platform/` API, `lib/`, codecs (`audiod` only) |
-| `ui/` | as services, plus LVGL |
+| `services/init` | as services, plus `ui/include/` (it starts the UI and passes it the UI's debug commands) |
+| `ui/` | as services, plus LVGL and `sdk/include/` (ui/ implements the SDK) |
 | `apps/` | `sdk/include/fw89/*.h` and POSIX only |
 
 **Where early boot code lives:** `head.S`, the watchdog service, and the clock, EBU and SDRAM
