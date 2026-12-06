@@ -44,7 +44,7 @@ what a task agent works from.
 | [T0.2](tasks/T0.2-emulator-driver.md) | B | Emulator driver (from es89 emu.py) and an audit of the emulator's models | T0.1 | Stock EL71 and S75: screenshot, key script, WAV; gaps written up |
 | [T0.3](tasks/T0.3-ui-mockups.md) | C | Interactive mockup page; **owner approval** | – | Owner signs off; tokens JSON committed |
 | [T0.4](tasks/T0.4-boot-handover-facts.md) | A | CPU state at the bootcore's jump; clocks, EBU, SDRAM, PMIC watchdog facts | – | doc/hw/boot-handover.md, clocks.md, ebu-sdram.md, watchdog.md |
-| [T1.1](tasks/T1.1-fw89img.md) | B | Image tool: layout check, protected regions, DSP extraction, flash merge | T0.1 | Tests on copies of EL71v45 and S75v40 |
+| [T1.1](tasks/T1.1-fw89img.md) | B | Image tool: board check, kept regions, DSP extraction, flash merge | T0.1 | Tests on copies of EL71v45 and S75v40 |
 | [T1.2](tasks/T1.2-boardgen.md) | B | Board generator and `boards/*.toml` | T0.1 | Output matches the bsp's generated headers |
 | [T1.3](tasks/T1.3-bare-hello.md) | A | Bare-metal first light: header, head.S, watchdogs, clocks, SDRAM, polled UART | T0.4, T1.1, T1.2, T0.2 | Banner and SDRAM test on both phones |
 | [T2.1](tasks/T2.1-nuttx-port.md) | A | NuttX chip and board: MMU, VIC, timer, serial, SVC hook | S0.1, T1.3 | NSH prompt, `ostest` passes on both phones |
@@ -107,7 +107,7 @@ A possible sequence of waves (at most three tasks at a time):
 | 4 | Emulator gaps: PMIC watchdog, power-off, charger and lights; headset key; battery variation | T0.2 audits early; acceptance uses I2C/GPIO traces where an effect isn't modelled; gaps reported (D13) |
 | 5 | littlefs on 128–256 KiB blocks: space use, compaction pauses | metadata_max tuning, inline files, few directories, pack files; T3.1 measures; deep audio buffers |
 | 6 | Code runs from the same flash that littlefs programs | Separate read-while-write banks; flash code in RAM; T3.1 verifies the partitions on both chips |
-| 7 | Real-hardware safety: PMIC watchdog window, charging, protected regions | Tools verify protected regions byte by byte; owner review; T7.4 checklist; hardware sessions only with the owner |
+| 7 | Real-hardware safety: PMIC watchdog window, charging, kept regions | Tools verify kept regions byte by byte; owner review; T7.4 checklist; hardware sessions only with the owner |
 | 8 | Licensing: Siemens data slipping into the repo, a GPL dependency sneaking in | Blob guard in check.sh, facts-only reverse engineering (D14), THIRD_PARTY.md reviewed in T7.1 |
 | 9 | Speed on the ARM926 (AAC plus UI); the emulator isn't cycle-accurate | ARMv5E assembly in the decoders, ARM code for codecs and Thumb for UI, DSP decoders; real speed is checked in the hardware phase |
 | 10 | Font flash cost for broad Unicode | Configurable ranges, low-bpp CJK fallback; measured in T4.2 |
@@ -124,6 +124,6 @@ Each has a task that checks it.
 | Read-while-write bank layout of the ST M58PR512LE (EL71) and the two Intel chips (S75); the second S75 chip at A2000000 | T3.1, T1.1 |
 | What memory is at address 0 after the boot ROM is unmapped (low vectors), or high vectors are needed | T2.1 |
 | Whether STM can raise a compare interrupt | T2.1 |
-| The S75's protected regions and stock-stream address | T1.1, S0.2 |
+| The S75's kept regions and stock-stream address | T1.1, S0.2 |
 | NuttX: custom ARM926 chip, `make export`, atomics without LDREX/STREX | S0.1 |
 | TeakLite vs TeakLite II instruction differences for the candidate toolchains | S0.3 |

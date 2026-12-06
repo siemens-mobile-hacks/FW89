@@ -29,8 +29,10 @@ registers. `apps/` sees only `sdk/include/fw89` and POSIX. The full table is in
 ## Flash safety
 
 - The stock bootcore is never rewritten.
-- BCORE, EELITE, EEFULL, EXIT and the unnamed region before EEFULL are never written. The image
-  tool checks that they are byte-identical to the base fullflash and refuses to write otherwise.
+- **Kept regions:** BCORE, EELITE, EEFULL and EXIT are never written. The image tool checks that
+  they are byte-identical to the base fullflash and refuses to write otherwise.
+- **The rest of the flash is FW89's,** laid out by the board overlays. The stock partition layout
+  is not followed ([D8](doc/decisions.md)).
 - Real hardware is touched only by the owner or with the owner present. Every task is done and
   accepted in the emulator first.
 

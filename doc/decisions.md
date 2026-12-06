@@ -103,6 +103,11 @@ owner forwards anything worth sending.
 
 ## D8. Storage: littlefs on NOR, FAT on the card
 
+- **FW89 owns the flash layout (owner, 2026-12-06).** The stock partition table, FFS_0/1/2,
+  TEGIC and the language and resource areas mean nothing to FW89.
+  - All flash is FW89's except the regions kept for the phone's own data: the bootcore (BCORE)
+    and EELITE, EEFULL and EXIT.
+  - Each board overlay defines FW89's map; it is not read from the stock firmware.
 - The old FFS regions are reformatted as littlefs, and old files are not imported.
 - The memory card uses FAT with long file names.
 - Paths can be written with drive letters: `0:\` is internal storage, `4:\` is the card.
@@ -110,6 +115,19 @@ owner forwards anything worth sending.
 *Why:* littlefs is power-loss safe and well tested. A Siemens FFS implementation would only buy
 compatibility with the stock firmware, which FW89 replaces anyway. The drive letters keep a later
 ElfPack layer possible (D17).
+
+*Why these regions are kept:* checked in EL71v45 and S75v40lg1 (non-0xFF share per region):
+
+| Region | EL71 | S75 | What it holds |
+|---|---|---|---|
+| EELITE | 23 % | 35 % | phone-specific EEPROM blocks: calibration, settings |
+| EEFULL | 23 % | 27 % | phone-specific EEPROM blocks: calibration, identity |
+| EXIT | 28 % | 22 % | records of unverified purpose (the S75's include a model string) |
+| unnamed region | empty | empty | – |
+| S75 UNUSED region | – | empty | – |
+
+The EEPROM data can't be recreated if lost. FW89 reads calibration from EELITE and EEFULL but
+never writes them. The empty regions are FW89's.
 
 ## D9. UI: own design, mockups first, broad Unicode
 

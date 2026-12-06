@@ -15,9 +15,9 @@ Sources: the stock firmware's own region table, recorded by web-tools' region te
 | FFS_2 "Config" (2:) | A2040000, 8 MiB | Stock file system | reused as littlefs |
 | FFS_0 "Data" (0:) | A2840000, 17.75 MiB | Stock file system | reused as littlefs |
 | FFS_1 "Cache" (1:) | A3A00000, 5 MiB | Stock file system | reused as littlefs |
-| (unnamed) | A3F00000, 256 KiB | Unknown; x65flasher counts it as firmware | **never written** |
+| (unnamed) | A3F00000, 256 KiB | Empty (all 0xFF) in EL71v45; x65flasher counts it as firmware | FW89's (littlefs) |
 | EEFULL | A3F40000, 512 KiB | Large EEPROM blocks (calibration, IMEI-related, settings) | **never written**; calibration may be read |
-| EXIT | A3FC0000, 256 KiB | Stock exit/recovery area | **never written** |
+| EXIT | A3FC0000, 256 KiB | Records of unverified purpose (28 % non-0xFF) | **never written** |
 
 The partition names used in the code are in a table at A08BA410 (EEFULL, FFS_0/1/2, EELITE,
 TEGIC, EXIT, BCORE). The EEPROM block format, and which blocks are security-related, are described
@@ -25,25 +25,24 @@ in `/workspace/reference/papuas111/05-eeprom.md`. The Siemens service `.map` fil
 `/workspace/TgSorted/3-reference/docs/S68.zip/*/map/*.map` describe single blocks (German
 comments).
 
-### Where the layout comes from
+### How the stock firmware finds its partitions (FW89 doesn't need this)
+
+FW89 lays the flash out itself (decision D8), so these facts only matter for `fw89img inspect`
+and for understanding stock images. FW89 needs only the kept regions (BCORE, EELITE, EEFULL,
+EXIT), whose addresses are fixed per model and listed in the board overlays.
 
 - The stock firmware finds its partitions through an `"OTP\0"`-tagged pointer inside the firmware
-  area: near offset 5 MB in EL71v45, 1.7 MB in S68v52. FW89 overwrites that area, so the layout
-  must be read from the original fullflash **before** FW89 is written.
-- The bootcore's descriptor at A003A000 survives, but it only describes FFS_0 (EL71: 0x47
-  blocks, S68: 0x6B blocks).
+  area: near offset 5 MB in EL71v45, 1.7 MB in S68v52.
+- The bootcore's descriptor at A003A000 only describes FFS_0 (EL71: 0x47 blocks, S68: 0x6B
+  blocks).
 - Each FFS block also carries its partition name in its last 0x20 bytes.
-- `/workspace/node-sie-ffs/src/fullflash/partitions.ts` already finds partitions both ways; FW89's
-  image tool reuses it.
-- **The S75 offers only the firmware's table.** In S75v40lg1:
+- `/workspace/node-sie-ffs/src/fullflash/partitions.ts` finds partitions both ways.
+- **The S75 differs.** In S75v40lg1:
   - the `OTP\0` pointers sit at file offsets 0x1E62C8 (first of five), all pointing to
     0xA04C7AF4, inside the firmware area;
   - the bootcore descriptor at A003A000 is blank (0xFF);
   - FFS blocks have no name tag at their end: the last 0x20 bytes of the first block of
     FFS_0, FFS_1 and FFS_2 hold binary words, not an ASCII name.
-
-  So for the S75, reading the original fullflash before FW89 is written is the only source.
-  FW89's board overlay pins the layout, and the image tool cross-checks it.
 
 ## S75 flash layout (64 MiB = two 32 MiB Intel chips, 128 KiB blocks)
 
@@ -53,23 +52,22 @@ Source: `report.json` entry for `S75v40lg1.bin` (same file as `/workspace/fullfl
 |---|---|---|
 | BCORE | A0000000, 256 KiB by the firmware's table (x65flasher counts only the first 128 KiB as bootcore and A0020000–A003FFFF as firmware); bootcore version 0202 | **never written** (the whole 256 KiB) |
 | EELITE | A0040000, 128 KiB | **never written** |
-| UNUSED | A0060000, 128 KiB | **never written** (x65flasher counts it as firmware; left alone to be safe) |
+| UNUSED | A0060000, 128 KiB | Empty (all 0xFF) in S75v40lg1; x65flasher counts it as firmware. FW89's: spare, see the architecture's S75 map |
 | Firmware | A0080000 … A1BFFFFF | replaced by FW89 |
 | FFS_0 | A1C00000, 27.75 MiB | reused as littlefs |
 | FFS_1 | A37C0000, 2 MiB | reused as littlefs |
 | FFS_2 | A39C0000, 5.75 MiB | reused as littlefs |
-| (unnamed) | A3F80000, 128 KiB | **never written** (x65flasher counts it as firmware) |
+| (unnamed) | A3F80000, 128 KiB | Empty (all 0xFF) in S75v40lg1; x65flasher counts it as firmware. FW89's (littlefs) |
 | EEFULL | A3FA0000, 256 KiB | **never written** |
-| EXIT | A3FE0000, 128 KiB | **never written** |
+| EXIT | A3FE0000, 128 KiB | **never written** (records of unverified purpose, including the string `M_x75`) |
 
 The second flash chip starts at A2000000 (CS2), which is assumed from the 32 MiB chip size and must
 be verified in the emulator's EBU setup (T1.1).
 
 ## S68 (later target)
 
-The S68's stock FFS starts at A1C00000 (Ghidra comparison with `/workspace/es89/S68v52.bin`). Its
-other protected regions follow the same scheme, but their exact addresses have **not been
-verified**.
+The S68's stock FFS starts at A1C00000 (Ghidra comparison with `/workspace/es89/S68v52.bin`). The
+addresses of its kept regions follow the same scheme but have **not been verified**.
 
 ## How the firmware is started
 
