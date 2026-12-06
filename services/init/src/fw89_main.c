@@ -14,6 +14,7 @@
  *   fw89_main: bus OK
  *   fw89_main: bus FAIL <step> <errno>
  *   fw89_main: dsp <0|-errno>
+ * Telephony builds (FW89_TELEPHONY) then start services/telephony.
  */
 #include <errno.h>
 #include <pthread.h>
@@ -27,6 +28,10 @@
 #include <storaged/storaged.h>
 
 #include "debug_cmd.h"
+
+#ifdef FW89_TELEPHONY
+#include <telephony/telephony.h>
+#endif
 
 #ifdef FW89_DEBUG
 #define BUILD_TYPE "debug"
@@ -101,6 +106,9 @@ int fw89_main(int argc, char *argv[]) {
 	fflush(stdout);
 	printf("fw89_main: ui %d\n", ui_start());
 	fflush(stdout);
+#ifdef FW89_TELEPHONY
+	telephony_start();
+#endif
 #ifdef FW89_DEBUG
 	tone_keys_start();
 	debug_cmd_loop();
