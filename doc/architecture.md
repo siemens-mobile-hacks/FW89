@@ -450,7 +450,7 @@ The idle-screen widget, the side keys and the headset button send commands over 
 |---|---|
 | Loadable apps / SDK (next) | The SDK boundary, `lib/elfload`, the app manager's app table |
 | J2ME via phoneME (D16) | javacall can be built on the SDK: canvas surfaces for LCDUI, key events with game actions, tones (MIDI to follow), files and record storage, audio through audiod. The license question must be settled first. |
-| Telephony | FIQ and ITCM reserved for layer 1; DSP pipe 0 reserved; audio focus with call priority; a future `services/telephony` with OsmocomBB layers 2/3 over the bus (GPLv3 when enabled, D6) |
+| Telephony (after v1, D30, [plan](telephony-plan.md)) | FIQ and ITCM reserved for layer 1; DSP pipe 0 reserved; audio focus with call priority; FW89's own layer 1 in `platform/gsm-l1` and OsmocomBB layer23 + libosmo-gprs in `services/telephony` over the bus, behind a build switch (AGPL-3.0 when enabled) |
 | USB, Bluetooth | `hal/` and `platform/` slots; the emulator models neither, so these are hardware-phase work |
 
 ## 8. Memory budgets (targets, measured in T7.2)
