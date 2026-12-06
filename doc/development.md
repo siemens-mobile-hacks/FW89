@@ -67,7 +67,7 @@ exits non-zero if any tier fails.
 |---|---|---|
 | `lint` | `scripts/lint.py` over the repository, then its self-tests | implemented |
 | `build` | both board images, release and debug | skipped (T2.2) |
-| `host` | host tests, ctest over `test/host/` (`cmake -S test/host -B build/host`, then `ctest`) | implemented: `test/host/tools/` (T0.2); more from T1.x, T4.x, T5.x |
+| `host` | host tests, ctest over `test/host/` (`cmake -S test/host -B build/host`, `cmake --build build/host`, then `ctest`) | implemented: `test/host/tools/` (T0.2), `test/host/media/` (T5.3); more from T1.x, T4.x, T5.x |
 | `emu` | emulator tests, when `FW89_FULLFLASH_EL71` / `FW89_FULLFLASH_S75` are set | skipped (T2.2, T2.3, T7.1) |
 
 ### Lint rules
@@ -103,6 +103,24 @@ Each violation is printed as `rule: path[:line]: message`.
 Each subdirectory adds its tests with `add_test`; Python tests run as `unittest` modules under
 `.venv/bin/python` and keep temporary files in `build/host-tests/`. `test/host/tools/` tests the
 emulator driver's PNG comparison and the WAV analysis with synthetic inputs.
+
+C code under test is built by the same project (`check.sh` runs `cmake --build` before `ctest`)
+with the host compiler, `-Werror`, and AddressSanitizer plus UndefinedBehaviorSanitizer.
+`test/host/media/` builds `lib/tags` and `services/mediad`; its tests write to
+`build/host/media-work/`.
+
+### Media fixtures
+
+`test/fixtures/media/gen.py` writes the tag and library fixtures at test time; nothing it makes
+is committed. It needs only Python 3 and Pillow (from `tools/requirements.txt`): every container
+(ID3v1/v2, MP4, FLAC, Ogg, RIFF, ADTS, AMR) is written byte by byte, and Pillow draws the cover
+images. The expected values come from Python's own codecs. `ffprobe` (FFmpeg) was used once, by
+hand, to cross-check the generated files; the tests don't need it.
+
+```sh
+.venv/bin/python test/fixtures/media/gen.py tags tmp/fixtures      # + tmp/fixtures/expected.json
+.venv/bin/python test/fixtures/media/gen.py library tmp/card -n 1000  # + tmp/card/library.json
+```
 
 ## Emulator driver
 

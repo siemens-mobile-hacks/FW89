@@ -1,0 +1,199 @@
+/* SPDX-License-Identifier: MIT */
+#include <string.h>
+
+#include "internal.h"
+
+struct mpeg_hdr {
+	uint8_t version; /* 1, 2, or 25 for MPEG-2.5 */
+	uint8_t layer;
+	uint8_t mono;
+	uint32_t bitrate; /* kbit/s */
+	uint32_t rate;
+	uint32_t frame_len;
+	uint32_t samples;
+};
+
+static const uint16_t br_table[5][16] = {
+	{0, 32, 64, 96, 128, 160, 192, 224, 256, 288, 320, 352, 384, 416, 448, 0}, /* V1 L1 */
+	{0, 32, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 384, 0},	   /* V1 L2 */
+	{0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 0},	   /* V1 L3 */
+	{0, 32, 48, 56, 64, 80, 96, 112, 128, 144, 160, 176, 192, 224, 256, 0},	   /* V2 L1 */
+	{0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160, 0},	   /* V2 L2/L3 */
+};
+
+static const uint32_t rate_table[3][3] = {
+	{44100, 48000, 32000},
+	{22050, 24000, 16000},
+	{11025, 12000, 8000},
+};
+
+static bool mpeg_header(const uint8_t *b, struct mpeg_hdr *h)
+{
+	unsigned v, l, bi, si, pad;
+
+	if (b[0] != 0xFF || (b[1] & 0xE0) != 0xE0)
+		return false;
+	v = (b[1] >> 3) & 3;
+	l = (b[1] >> 1) & 3;
+	bi = b[2] >> 4;
+	si = (b[2] >> 2) & 3;
+	pad = (b[2] >> 1) & 1;
+	if (v == 1 || l == 0 || bi == 0 || bi == 15 || si == 3)
+		return false;
+	h->version = v == 3 ? 1 : v == 2 ? 2 : 25;
+	h->layer = (uint8_t)(4 - l);
+	h->mono = (b[3] >> 6) == 3;
+	h->bitrate = br_table[h->version == 1 ? h->layer - 1 : (h->layer == 1 ? 3 : 4)][bi];
+	h->rate = rate_table[h->version == 1 ? 0 : h->version == 2 ? 1 : 2][si];
+	if (h->layer == 1) {
+		h->frame_len = (12 * h->bitrate * 1000 / h->rate + pad) * 4;
+		h->samples = 384;
+	} else if (h->layer == 2 || h->version == 1) {
+		h->frame_len = 144 * h->bitrate * 1000 / h->rate + pad;
+		h->samples = 1152;
+	} else {
+		h->frame_len = 72 * h->bitrate * 1000 / h->rate + pad;
+		h->samples = 576;
+	}
+	return h->frame_len >= 4;
+}
+
+static const uint32_t adts_rates[16] = {
+	96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000, 7350,
+};
+
+static bool adts_header(const uint8_t *b, uint32_t *rate, uint32_t *len, uint8_t *ch)
+{
+	if (b[0] != 0xFF || (b[1] & 0xF6) != 0xF0)
+		return false;
+	*rate = adts_rates[(b[2] >> 2) & 0xF];
+	*ch = (uint8_t)(((b[2] & 1) << 2) | (b[3] >> 6));
+	*len = ((uint32_t)(b[3] & 3) << 11) | ((uint32_t)b[4] << 3) | (b[5] >> 5);
+	return *rate && *len >= 7;
+}
+
+static void adts_parse(struct ctx *c, uint64_t pos)
+{
+	uint8_t b[7];
+	uint32_t rate = 0, len, frames = 0;
+	uint64_t total = 0, p = pos;
+	uint8_t ch = 0;
+
+	while (frames < 256 && rd_get(&c->rd, p, b, 7)) {
+		uint32_t r;
+		if (!adts_header(b, &r, &len, &ch) || (rate && r != rate))
+			break;
+		rate = r;
+		total += len;
+		frames++;
+		p += len;
+	}
+	c->t->format = TAGS_FMT_AAC;
+	c->t->sample_rate = rate;
+	c->t->channels = ch;
+	if (frames && rate) {
+		uint64_t est = (c->audio_end - pos) * frames / total;
+		c->t->bitrate = (uint32_t)(total * 8 * rate / (1024ull * frames));
+		if (est * 1024 / rate < UINT32_MAX / 1000)
+			c->t->duration_ms = (uint32_t)(est * 1024 * 1000 / rate);
+	}
+}
+
+/* Frame count from a Xing/Info or VBRI header in the first frame, or 0. */
+static uint32_t vbr_frames(struct ctx *c, uint64_t pos, const struct mpeg_hdr *h)
+{
+	uint8_t b[20];
+	unsigned side = h->version == 1 ? (h->mono ? 17 : 32) : (h->mono ? 9 : 17);
+
+	if (rd_get(&c->rd, pos + 4 + side, b, 12) &&
+			(memcmp(b, "Xing", 4) == 0 || memcmp(b, "Info", 4) == 0) && (be32(b + 4) & 1))
+		return be32(b + 8);
+	if (rd_get(&c->rd, pos + 36, b, 18) && memcmp(b, "VBRI", 4) == 0)
+		return be32(b + 14);
+	return 0;
+}
+
+void mpeg_parse(struct ctx *c, uint64_t off)
+{
+	uint8_t b[RD_WINDOW];
+	uint64_t pos = off, limit = off + SYNC_SEARCH_BYTES;
+	struct mpeg_hdr h, h2;
+
+	if (limit > c->audio_end)
+		limit = c->audio_end;
+	while (pos + 4 <= limit) {
+		size_t n = rd_read(&c->rd, pos, b, limit - pos < sizeof(b) ? (size_t)(limit - pos) : sizeof(b));
+		if (n < 4)
+			return;
+		for (size_t i = 0; i + 4 <= n; i++) {
+			uint32_t r, len;
+			uint8_t ch;
+			uint8_t nb[7];
+			uint64_t at = pos + i;
+			if (b[i] != 0xFF)
+				continue;
+			if (i + 7 <= n && adts_header(b + i, &r, &len, &ch)) {
+				if (at + len >= c->audio_end ||
+						(rd_get(&c->rd, at + len, nb, 7) && adts_header(nb, &r, &len, &ch))) {
+					adts_parse(c, at);
+					return;
+				}
+				continue;
+			}
+			if (!mpeg_header(b + i, &h))
+				continue;
+			/* The next frame must agree, unless the file ends. */
+			if (at + h.frame_len + 4 <= c->audio_end) {
+				if (!rd_get(&c->rd, at + h.frame_len, nb, 4) || !mpeg_header(nb, &h2) ||
+						h2.version != h.version || h2.layer != h.layer || h2.rate != h.rate)
+					continue;
+			}
+			c->t->format = TAGS_FMT_MP3;
+			c->t->sample_rate = h.rate;
+			c->t->channels = h.mono ? 1 : 2;
+			uint32_t frames = vbr_frames(c, at, &h);
+			uint64_t bytes = c->audio_end - at;
+			if (frames) {
+				uint64_t ms = (uint64_t)frames * h.samples * 1000 / h.rate;
+				if (ms && ms <= UINT32_MAX) {
+					c->t->duration_ms = (uint32_t)ms;
+					c->t->bitrate = (uint32_t)(bytes * 8000 / ms);
+				}
+			} else {
+				uint64_t ms = bytes * 8 / h.bitrate;
+				c->t->bitrate = h.bitrate * 1000;
+				if (ms <= UINT32_MAX)
+					c->t->duration_ms = (uint32_t)ms;
+			}
+			return;
+		}
+		pos += n - 3;
+	}
+}
+
+void amr_parse(struct ctx *c, uint64_t off)
+{
+	static const uint8_t nb_size[16] = {13, 14, 16, 18, 20, 21, 27, 32, 6, 1, 1, 1, 1, 1, 1, 1};
+	static const uint8_t wb_size[16] = {18, 24, 33, 37, 41, 47, 51, 59, 61, 6, 1, 1, 1, 1, 1, 1};
+	uint8_t h[10];
+	bool wb;
+	unsigned hl;
+
+	if (!rd_get(&c->rd, off, h, 10))
+		return;
+	wb = memcmp(h, "#!AMR-WB\n", 9) == 0;
+	if (!wb && memcmp(h, "#!AMR\n", 6) != 0)
+		return;
+	hl = wb ? 9 : 6;
+	c->t->format = wb ? TAGS_FMT_AMR_WB : TAGS_FMT_AMR;
+	c->t->sample_rate = wb ? 16000 : 8000;
+	c->t->channels = 1;
+	uint8_t ft = (h[hl] >> 3) & 0xF;
+	uint8_t fs = wb ? wb_size[ft] : nb_size[ft];
+	if (fs > 1 && c->audio_end > off + hl) {
+		uint64_t frames = (c->audio_end - off - hl) / fs;
+		if (frames < UINT32_MAX / 20)
+			c->t->duration_ms = (uint32_t)(frames * 20);
+		c->t->bitrate = fs * 8 * 50;
+	}
+}

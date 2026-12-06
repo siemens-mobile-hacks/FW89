@@ -47,6 +47,7 @@ tier_host() {
 		return 1
 	fi
 	cmake -S test/host -B build/host >/dev/null || return 1
+	cmake --build build/host --parallel >/dev/null || cmake --build build/host || return 1
 	ctest --test-dir build/host --output-on-failure
 }
 
