@@ -1,0 +1,30 @@
+# SPDX-License-Identifier: MIT
+#
+# audiod's decoders built for the phone's CPU (ARM926EJ-S, ARM mode) and run under qemu-arm
+# user mode with newlib's semihosting (T5.1): code size per decoder from the link map, heap,
+# stack depth, output compared with the host build, and an instruction-count speed estimate.
+# See bench.sh and doc/audiod-decoders.md.
+cmake_minimum_required(VERSION 3.20)
+project(fw89_audio_arm C CXX ASM)
+
+set(FW89_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../../.." CACHE PATH "FW89 checkout")
+set(FW89_ARM_OPT "-O2" CACHE STRING "Optimisation of the decoders (-O2 or -Os)")
+set(_sections -ffunction-sections -fdata-sections)
+set(FW89_CODEC_FLAGS -g ${FW89_ARM_OPT} ${_sections})
+set(FW89_DEC_FLAGS -g ${FW89_ARM_OPT} ${_sections} -Wall -Wextra -Wpedantic -Wshadow -Werror)
+
+add_subdirectory("${FW89_ROOT}/lib/tags" lib-tags)
+target_compile_options(fw89_tags PRIVATE ${FW89_ARM_OPT} ${_sections})
+add_subdirectory("${FW89_ROOT}/services/audiod/decoder" decoder)
+
+set(_host "${FW89_ROOT}/test/host/audio")
+add_executable(pcmdec "${_host}/pcmdec.c" "${_host}/memcount.c")
+target_include_directories(pcmdec PRIVATE "${_host}")
+set_target_properties(pcmdec PROPERTIES C_STANDARD 17 LINKER_LANGUAGE CXX SUFFIX .elf)
+target_compile_definitions(pcmdec PRIVATE PCMDEC_MEM_ONLY PCMDEC_STACK_PAINT)
+target_compile_options(pcmdec PRIVATE -O2 -Wall -Wextra -Werror)
+# qemu-arm cannot map an image linked at newlib's default 0x8000.
+target_link_options(pcmdec PRIVATE --specs=rdimon.specs -Wl,--gc-sections
+	-Wl,-Ttext-segment=0x100000 -Wl,-Map=${CMAKE_CURRENT_BINARY_DIR}/pcmdec.map
+	-Wl,--wrap=malloc,--wrap=calloc,--wrap=realloc,--wrap=free)
+target_link_libraries(pcmdec PRIVATE fw89_audiod_decoder)

@@ -168,6 +168,26 @@ $T cover tmp/covers/quad.png            # decode one image as the scanner would
 `FW89_MEDIA_TRACKS=5000 ctest --test-dir build/host -R media.mediad.library` runs the library
 test on a bigger card.
 
+### Audio decoder fixtures and the ARM bench
+
+`test/host/audio/` (ctest `audio.decoders`) tests audiod's decoders against FFmpeg; the details
+and thresholds are in [audiod-decoders.md](audiod-decoders.md). Its fixtures come from
+`test/fixtures/audio/gen.sh OUTDIR`, which encodes synthetic signals with host tools that
+`scripts/setup-toolchain.sh` installs: FFmpeg, LAME, flac, vorbis-tools, and the opencore-amr and
+vo-amrwbenc libraries (for `build/host/audio/amrtool`). HE-AAC fixtures need `AACENC_HE` (fdk-aac's
+`aac-enc`, built by hand: see audiod-decoders.md); without it those tests skip.
+
+When `arm-none-eabi-gcc` and `qemu-arm` are installed, the host project also builds
+`test/arm/audio` for the ARM926 (`build/host/audio-arm/`) and runs the same accuracy checks under
+qemu-arm. `.venv/bin/python test/arm/audio/bench.py` measures code size, heap, stack and
+instruction counts at -O2 and -Os.
+
+```sh
+build/host/audio/pcmdec -o out.raw -s 1500 -p 44100 FILE   # JSON info; s16 PCM to out.raw
+qemu-arm build/host/audio-arm/pcmdec.elf FILE              # the same on the ARM build
+build/host/audio/decfuzz FILE 300 SEED                    # damaged copies, under ASan/UBSan
+```
+
 ## Emulator driver
 
 `tools/emu/emu.py` runs pmb887x-emu headless in the background, one named instance at a time per
