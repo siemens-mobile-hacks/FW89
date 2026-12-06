@@ -203,5 +203,13 @@ exactly these names.
     TeakLite-only operands (`dvm`, `icr`, ext registers, register-matrix multiplies).
   - Bare-metal emulator harnesses live in `test/emu/<board>/<name>/` with `run.py` (exit 77 =
     skipped); the lint's register-header exception lists each harness directory.
+- **T1.3:**
+  - `test/emu/bare_hello.py` is the pattern for emulator acceptance tests (build flash, start
+    with `--serial --trace-io GPIO --trace-time`, wait for serial text, fw89img verify).
+  - `emu.py wait --serial` regexes don't treat `^`/`$` per line; match `\n` instead.
+  - gdb: see `doc/development.md` "Debugging FW89 with gdb"; for a second gdb instance pass
+    `-- -gdb tcp:127.0.0.1:PORT -S`.
+  - `scripts/check.sh` runs all four tiers now; set both `FW89_FULLFLASH_*` and expect build
+    and emu to PASS, not SKIP.
 - **Merges:** `git merge` writes its default message without the trailer; use `-m` with the
-  trailer lines, or amend the merge commit.
+  trailer lines, or amend the merge commit. The lint refuses unresolved conflict markers.

@@ -85,6 +85,7 @@ Each violation is printed as `rule: path[:line]: message`.
 | `blob-size` | a file over 512 KiB outside `test/fixtures/` |
 | `blob-name` | a file named `user-rom*`, `*.bin`, `*.fbk` or `*.esn` (any case) |
 | `blob-hash` | a file whose SHA-256 is listed in `scripts/blob-hashes.txt` |
+| `merge-marker` | a text file with a line starting `<<<<<<< ` or `>>>>>>> ` (an unresolved merge) |
 
 - **Exceptions** to `blob-size` and `blob-name` go in `scripts/blob-allowlist.txt`, one glob per
   line with the reason in a comment. There are no exceptions to `blob-hash`.

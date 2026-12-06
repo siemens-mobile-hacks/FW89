@@ -167,6 +167,11 @@ def check_file(root, rel, hashes, allow, out):
                 f"no SPDX-License-Identifier line in the first {SPDX_SEARCH_LINES} lines"))
     if suffix in C_SUFFIXES:
         check_includes(rel, data.decode("utf-8", "replace"), out)
+    if b"\0" not in data[:8192]:
+        for no, line in enumerate(data.decode("utf-8", "replace").splitlines(), 1):
+            if line.startswith(("<<<<<<< ", ">>>>>>> ")):
+                out.append(Violation("merge-marker", rel, no, "unresolved merge conflict marker"))
+                break
 
 
 def scan(root, files):
