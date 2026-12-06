@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * The PMB887x VIC (doc/hw/vic.md). Each source has a VIC_CON register with a priority (0 masks
+ * The PMB887x VIC (doc/hw/interrupts.md). Each source has a VIC_CON register with a priority (0 masks
  * it) and an FIQ route bit. Reading VIC_IRQ_CURRENT returns the winning source and opens a
  * priority frame; writing VIC_IRQ_ACK closes it. NuttX doesn't nest interrupts, so
  * arm_decodeirq() opens one frame per IRQ exception and closes it after the handler ran (the
