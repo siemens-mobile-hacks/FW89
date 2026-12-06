@@ -1,0 +1,178 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+"""Acceptance run of the display (doc/tasks/T3.2-display.md) in the emulator.
+
+For one board: builds FW89's debug image (tools/fw89.py build --debug), makes a flash from the
+user's fullflash, boots it with the serial console and a PMIC and GPIO trace, sends
+"fw89 display-test" and checks
+  - the screen after the windowed drawing and again after the timed full-screen updates, each
+    equal to test/emu/<board>/goldens/display-test.png (exactly);
+  - the panel id line: "ok" on the EL71; on the S75 the emulator's SSD1286 can't be read
+    (doc/emu-gaps/2026-12-06-ssd1286-no-id-read.md), so a mismatch is only reported;
+  - the full-screen update time, printed as "full-screen update: ...";
+  - the backlight in the PMIC trace: LIGHT_CONTROL 0x3E (boost on), then LIGHT_PWM1 0 and
+    LIGHT_CONTROL 0x3A (off), then 0x3E again; LED_FL_OFF (GPIO 43) driven low. The emulator
+    doesn't model the light itself (doc/emu-gaps/2026-12-06-pmic-d1094xx.md);
+  - S75: the W2182 step in the GPIO trace, MM_EN (112), then DIF_RESET (89), then DIF_BYPASS
+    (87) high (hardware-unverified, doc/hw/display.md);
+  - "display-test: done" and no "FAIL" line.
+The instance is always stopped. Screenshots: build/run/<name>/display-test-{windows,full}.png.
+
+  test/emu/display_test.py --board el71|s75 [--name N] [--no-build] [--update-goldens]
+"""
+import argparse
+import os
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+EMU = [sys.executable, str(ROOT / 'tools/emu/emu.py')]
+FW89IMG = str(ROOT / 'tools/fw89img/fw89img')
+
+PMIC_WRITE = re.compile(r'^\[\s*([0-9.]+)\]\s+\[PMIC\] WRITE\[1\] ([0-9A-F]{2}): ([0-9A-F]{2})')
+GPIO_WRITE = re.compile(r'^\[\s*([0-9.]+)\]\s+\[GPIO\] WRITE\[4\] [0-9A-F]+: ([0-9A-F]{8}) '
+                        r'\(GPIO_PIN(\d+)_')
+GPIO_MANUAL, GPIO_HIGH, GPIO_OUT = 0x100, 0x200, 0x400
+LIGHT_PWM1, LIGHT_CONTROL = '12', '14'
+CONTROL_BOOST, CONTROL_IDLE = '3E', '3A'
+
+
+def run(cmd):
+    print('+', ' '.join(str(c) for c in cmd), flush=True)
+    subprocess.run(cmd, cwd=ROOT, check=True)
+
+
+def emu_ok(*args):
+    return subprocess.run(EMU + [str(a) for a in args], cwd=ROOT).returncode == 0
+
+
+def check_backlight(trace, failures):
+    writes = [(m.group(2), m.group(3)) for m in map(PMIC_WRITE.match, trace) if m]
+    seq = []
+    for i, (reg, val) in enumerate(writes):
+        if reg == LIGHT_CONTROL and val == CONTROL_BOOST:
+            seq.append('on')
+        elif reg == LIGHT_CONTROL and val == CONTROL_IDLE and (LIGHT_PWM1, '00') in writes[:i]:
+            if seq and seq[-1] == 'on':
+                seq.append('off')
+    print(f'backlight: {" ".join(seq) or "no PMIC light writes"}', flush=True)
+    if seq[:3] != ['on', 'off', 'on']:
+        failures.append('PMIC trace: no backlight on, off, on sequence')
+    led_fl_off = [int(m.group(2), 16) for m in map(GPIO_WRITE.match, trace)
+                  if m and m.group(3) == '43']
+    if not any(v & (GPIO_MANUAL | GPIO_OUT | GPIO_HIGH) == GPIO_MANUAL | GPIO_OUT
+               for v in led_fl_off):
+        failures.append('GPIO trace: LED_FL_OFF (43) never driven low')
+
+
+def check_w2182(trace, failures):
+    order = []
+    for m in map(GPIO_WRITE.match, trace):
+        if not m or m.group(3) not in ('112', '89', '87'):
+            continue
+        v = int(m.group(2), 16)
+        if v & (GPIO_MANUAL | GPIO_OUT | GPIO_HIGH) == GPIO_MANUAL | GPIO_OUT | GPIO_HIGH:
+            if m.group(3) not in order:
+                order.append(m.group(3))
+    print(f'W2182 step: GPIO {", ".join(order) or "none"} high', flush=True)
+    if order != ['112', '89', '87']:
+        failures.append('GPIO trace: no MM_EN (112), DIF_RESET (89), DIF_BYPASS (87) step')
+
+
+def shot(name, out, golden, update, failures):
+    if update:
+        if not emu_ok('shot', name, out):
+            failures.append(f'screenshot {out.name} failed')
+            return
+        golden.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(out, golden)
+        print(f'updated {golden.relative_to(ROOT)}', flush=True)
+        return
+    diff = out.with_name(out.stem + '-diff.png')
+    if not emu_ok('shot', name, out, '--compare', golden, '--diff', diff):
+        failures.append(f'{out.name} differs from {golden.relative_to(ROOT)} (diff: {diff})')
+
+
+def check(a, base):
+    failures = []
+    out = ROOT / 'build' / f'{a.board}-debug'
+    if not a.no_build:
+        run([sys.executable, str(ROOT / 'tools/fw89.py'), 'build', '--board', a.board, '--debug'])
+    flashmap = out / 'gen/flashmap.json'
+    flash = out / 'flash-test-display.bin'
+    run([FW89IMG, 'build-flash', '--flashmap', flashmap, '--base', base,
+         '--image', out / f'fw89-{a.board}.img', '--out', flash])
+    name = a.name or f'display-test-{a.board}'
+    rundir = ROOT / 'build/run' / name
+    golden = ROOT / 'test/emu' / a.board / 'goldens/display-test.png'
+    run(EMU + ['start', name, '--device', f'siemens-{a.board}', '--flash', flash, '--serial',
+               '--trace-io', 'PMIC,GPIO', '--trace-time'])
+    try:
+        if not emu_ok('wait', name, '--serial', r'fw89_main: bus OK', '--timeout', 90):
+            return failures + ['no "fw89_main: bus OK"']
+        if not emu_ok('serial', name, '--send', r'fw89 display-test\r', '--expect',
+                      r'display-test: (patterns drawn|FAIL[^\r\n]*)\r?\n', '--timeout', 60):
+            return failures + ['no "display-test: patterns drawn"']
+        shot(name, rundir / 'display-test-windows.png', golden, a.update_goldens, failures)
+        if not emu_ok('serial', name, '--send', r'\r', '--expect',
+                      r'display-test: (done|FAIL[^\r\n]*)\r?\n', '--timeout', 60):
+            failures.append('no "display-test: done"')
+        shot(name, rundir / 'display-test-full.png', golden, a.update_goldens, failures)
+    finally:
+        emu_ok('stop', name)
+
+    serial = (rundir / 'serial.log').read_text(errors='replace')
+    for line in serial.splitlines():
+        if line.startswith('display-test: FAIL'):
+            failures.append(line.strip())
+    m = re.search(r'display-test: panel (\S+) (\d+x\d+) id (0x[0-9a-f]+) (ok|mismatch)', serial)
+    if not m:
+        failures.append('no panel line')
+    else:
+        print(f'panel: {m.group(1)} {m.group(2)} id {m.group(3)} {m.group(4)}', flush=True)
+        if m.group(4) != 'ok':
+            if a.board == 's75':
+                print('panel: id not readable in the emulator '
+                      '(doc/emu-gaps/2026-12-06-ssd1286-no-id-read.md)', flush=True)
+            else:
+                failures.append(f'panel id {m.group(3)} does not match')
+    m = re.search(r'display-test: full-screen update avg (\d+) us min (\d+) max (\d+) runs (\d+)',
+                  serial)
+    if not m:
+        failures.append('no full-screen update time')
+    else:
+        avg = int(m.group(1))
+        print(f'full-screen update: {avg} us average over {m.group(4)} runs '
+              f'({1e6 / avg:.1f} frames/s, emulated bus timing)', flush=True)
+
+    trace = (rundir / 'trace.log').read_text(errors='replace').splitlines()
+    check_backlight(trace, failures)
+    if a.board == 's75':
+        check_w2182(trace, failures)
+    return failures
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    p.add_argument('--board', required=True, choices=['el71', 's75'])
+    p.add_argument('--base', help='fullflash (default: $FW89_FULLFLASH_<BOARD>)')
+    p.add_argument('--name', help='emulator instance (default: display-test-<board>)')
+    p.add_argument('--no-build', action='store_true', help='use the existing image')
+    p.add_argument('--update-goldens', action='store_true',
+                   help='write the screenshot to the golden instead of comparing')
+    a = p.parse_args()
+    base = a.base or os.environ.get(f'FW89_FULLFLASH_{a.board.upper()}')
+    if not base:
+        sys.exit(f'display_test: set FW89_FULLFLASH_{a.board.upper()} or --base')
+    failures = check(a, str(Path(base).resolve()))
+    for f in failures:
+        print(f'FAIL {a.board}: {f}')
+    print(f'{"PASS" if not failures else "FAIL"} {a.board}: display-test')
+    sys.exit(1 if failures else 0)
+
+
+if __name__ == '__main__':
+    main()

@@ -134,6 +134,12 @@ tier_emu() {
 			grep -E '^(FAIL|PASS)' build/check-emu-el71-haltest-fail.log
 		fi
 		# --- end of T2.3 HAL tests
+		# --- T3.2 display: display-test screenshots, update time, backlight trace
+		python3 test/emu/display_test.py --board "$board" --name "$tree-display-$board" \
+			>"build/check-emu-$board-display.log" 2>&1 || status=1
+		grep -E '^(panel|full-screen update|backlight|W2182 step|FAIL|PASS)' \
+			"build/check-emu-$board-display.log"
+		# --- end of T3.2 display
 	done
 	[ "$ran" -eq 1 ] || return "$SKIP"
 	return "$status"

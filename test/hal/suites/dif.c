@@ -1,0 +1,191 @@
+/* SPDX-License-Identifier: MIT */
+/*
+ * hal/dif: set-up, command and data bytes, the panel's id read, and DMA pixel transfers of
+ * several packets with an odd last pixel, against the board's panel (doc/hw/display.md). On the
+ * EL71 the pixels are read back from the JBT6K71's GRAM; the emulator's SSD1286 can't be read
+ * (doc/emu-gaps/2026-12-06-ssd1286-no-id-read.md), so on the S75 only the transfer itself is
+ * checked.
+ */
+#include <errno.h>
+#include <stdbool.h>
+#include <stdint.h>
+
+#include <board.h>
+#include <hal/dif.h>
+#include <hal/os.h>
+#include <hal/wdt.h>
+#include <pmb887x.h>
+
+#include "../tap.h"
+
+#define JBT (FW89_BOARD_PANEL == FW89_PANEL_JBT6K71)
+#define W   FW89_BOARD_PANEL_WIDTH
+#define H   FW89_BOARD_PANEL_HEIGHT
+/* Two full packets of the larger board (0xFFF words), then an odd remainder. */
+#define MAX_PX (2 * 0xFFF * 2 + 1001)
+
+static uint16_t px[MAX_PX] __attribute__((aligned(HAL_DCACHE_LINE)));
+static volatile unsigned int done_calls;
+static volatile int done_status;
+
+static void on_done(int status, void *arg) {
+	(void)arg;
+	done_status = status;
+	done_calls++;
+}
+
+static uint16_t sample(size_t i) {
+	return (uint16_t)(i * 0x9E37u + 0x1234u);
+}
+
+static int cmd(uint16_t reg) {
+	if (JBT) {
+		const uint8_t b[2] = {(uint8_t)(reg >> 8), (uint8_t)reg};
+		return hal_dif_write_cmd(b, 2);
+	}
+	const uint8_t b = (uint8_t)reg;
+	return hal_dif_write_cmd(&b, 1);
+}
+
+static int reg_write(uint16_t reg, uint16_t value) {
+	const uint8_t b[2] = {(uint8_t)(value >> 8), (uint8_t)value};
+	int ret = cmd(reg);
+	return ret < 0 ? ret : hal_dif_write_data(b, 2);
+}
+
+/* Full-screen window, address counter at (x, y), then the GRAM command. */
+static int gram_at(unsigned int x, unsigned int y) {
+	int ret = 0;
+
+	if (JBT) {
+		static const uint16_t regs[][2] = {{0x406, 0}, {0x407, W - 1}, {0x408, 0}, {0x409, H - 1}};
+		for (unsigned int i = 0; i < 4 && ret == 0; i++)
+			ret = reg_write(regs[i][0], regs[i][1]);
+		if (ret == 0)
+			ret = reg_write(0x200, (uint16_t)x);
+		if (ret == 0)
+			ret = reg_write(0x201, (uint16_t)y);
+		return ret < 0 ? ret : cmd(0x202);
+	}
+	ret = reg_write(0x44, (uint16_t)(((W - 1) & 0xFF) << 8));
+	if (ret == 0)
+		ret = reg_write(0x45, (uint16_t)(((H - 1) & 0xFF) << 8));
+	if (ret == 0)
+		ret = reg_write(0x21, (uint16_t)(y << 8 | x));
+	return ret < 0 ? ret : cmd(0x22);
+}
+
+static void test_init(void) {
+	tap_eq_u32("hal_dif_init", 0, (uint32_t)hal_dif_init());
+	tap_eq_u32("DIF parallel mode", DIF_PERREG_DIFPERMODE_PARALLEL,
+	        DIF_PERREG & DIF_PERREG_DIFPERMODE);
+	tap_eq_u32("CSREG: CS1, 1x8", DIF_CSREG_CS1 | DIF_CSREG_BSCONF_1x8BIT, DIF_CSREG);
+	tap_eq_u32("LCDTIM1 (stock frame value)", JBT ? 0x00000400u : 0x00001000u, DIF_LCDTIM1);
+	tap_eq_u32("LCDTIM2 (stock frame value)", JBT ? 0x02000400u : 0x08010900u, DIF_LCDTIM2);
+	tap_ok((DMAC_CONFIG & DMAC_CONFIG_ENABLE) != 0, "DMAC enabled");
+	tap_eq_u32("words per packet", JBT ? 0xFF0u : 0xFFFu, (uint32_t)hal_dif_packet_words());
+	tap_ok(hal_dif_init() == 0, "hal_dif_init again");
+}
+
+static void test_bytes_and_id(void) {
+	uint8_t id[8] = {0};
+
+	hal_dif_panel_reset(true);
+	hal_msleep(10);
+	hal_dif_panel_reset(false);
+	hal_msleep(JBT ? 110 : 10);
+	tap_eq_u32("sync", 0, (uint32_t)(JBT ? hal_dif_sync() : 0));
+	tap_eq_u32("command bytes", 0, (uint32_t)cmd(0));
+	tap_ok((DIF_STAT & DIF_STAT_BSY) == 0 && DIF_TXFFS_STAT == 0, "bus idle after the bytes");
+	if (!JBT) {
+		tap_skip("SSD1286 device code", "the emulator's SSD1286 has no read");
+		return;
+	}
+	tap_eq_u32("id read", 0, (uint32_t)hal_dif_read_data(id, sizeof(id)));
+	tap_eq_u32("JBT6K71 device code", 0x71147114u,
+	        (uint32_t)id[0] << 24 | (uint32_t)id[1] << 16 | (uint32_t)id[6] << 8 | id[7]);
+	tap_eq_u32("LCDTIM1 back to the write timing", 0x00000400u, DIF_LCDTIM1);
+}
+
+/* Reads n pixels from GRAM (x, y) on (JBT6K71: one dummy pixel first). */
+static bool read_back(unsigned int x, unsigned int y, uint16_t *out, unsigned int n) {
+	uint8_t raw[2 + 2 * 8];
+
+	if (n > 8 || gram_at(x, y) < 0 || hal_dif_read_data(raw, 2 + 2 * n) < 0)
+		return false;
+	for (unsigned int i = 0; i < n; i++)
+		out[i] = (uint16_t)(raw[2 + 2 * i] << 8 | raw[3 + 2 * i]);
+	return true;
+}
+
+static void check_gram(const char *what, size_t first, size_t n) {
+	uint16_t got[4];
+	bool ok = true;
+	const size_t at[] = {0, 1, n / 2, n - 4};
+
+	for (unsigned int k = 0; k < 4 && ok; k++) {
+		size_t i = first + at[k];
+		ok = read_back((unsigned int)(i % W), (unsigned int)(i / W), got, 4);
+		for (unsigned int j = 0; j < 4 && ok; j++) {
+			if (got[j] != sample(i + j)) {
+				tap_diag("pixel %u: 0x%04x, expected 0x%04x", (unsigned)(i + j), got[j],
+				        sample(i + j));
+				ok = false;
+			}
+		}
+	}
+	tap_ok(ok, "%s: GRAM holds the pixels, high byte first", what);
+}
+
+static void test_dma(size_t n, const char *what) {
+	for (size_t i = 0; i < n; i++)
+		px[i] = sample(i);
+	done_calls = 0;
+	done_status = 1;
+	tap_eq_u32("window", 0, (uint32_t)gram_at(0, 0));
+
+	uint64_t t0 = hal_time_us();
+	int ret = hal_dif_write_pixels_async(px, n, on_done, NULL);
+	tap_eq_u32(what, 0, (uint32_t)ret);
+	if (n > 2 * hal_dif_packet_words()) {
+		tap_ok(hal_dif_busy(), "%s: busy while the DMA runs", what);
+		tap_eq_u32("second transfer while busy", (uint32_t)-EBUSY,
+		        (uint32_t)hal_dif_write_pixels_async(px, 2, on_done, NULL));
+	}
+	while (done_calls == 0 && hal_time_us() - t0 < 1000000u)
+		hal_pmic_wdt_poll();
+	uint32_t us = (uint32_t)(hal_time_us() - t0);
+	tap_eq_u32("done called once", 1, done_calls);
+	tap_eq_u32("done status", 0, (uint32_t)done_status);
+	tap_ok(!hal_dif_busy(), "%s: not busy afterwards", what);
+	tap_ok((DMAC_CH_CONFIG(1) & DMAC_CH_CONFIG_ENABLE) == 0, "DMA channel 1 off");
+	tap_ok((DIF_ERRIRQSS & DIF_ERRIRQSS_TXFOFL) == 0, "no TX FIFO overflow");
+	tap_eq_u32("CSREG back to CS1, 1x8", DIF_CSREG_CS1 | DIF_CSREG_BSCONF_1x8BIT, DIF_CSREG);
+	tap_diag("%u pixels in %u us", (unsigned)n, (unsigned)us);
+	if (JBT)
+		check_gram(what, 0, n);
+	else
+		tap_skip("GRAM read-back", "the emulator's SSD1286 has no read");
+}
+
+static void test_blocking_and_errors(void) {
+	for (size_t i = 0; i < W; i++)
+		px[i] = sample(i);
+	tap_eq_u32("window", 0, (uint32_t)gram_at(0, 0));
+	tap_eq_u32("blocking write of one line", 0, (uint32_t)hal_dif_write_pixels(px, W));
+	tap_eq_u32("one pixel (CPU only)", 0, (uint32_t)hal_dif_write_pixels(px, 1));
+	tap_eq_u32("misaligned buffer", (uint32_t)-EINVAL,
+	        (uint32_t)hal_dif_write_pixels_async(px + 1, 4, on_done, NULL));
+	tap_eq_u32("no callback", (uint32_t)-EINVAL,
+	        (uint32_t)hal_dif_write_pixels_async(px, 4, NULL, NULL));
+}
+
+HALTEST_SUITE(dif) {
+	test_init();
+	test_bytes_and_id();
+	test_dma(4 * hal_dif_packet_words() + 1001, "three packets, odd count");
+	test_dma(2 * hal_dif_packet_words(), "exactly one packet");
+	test_blocking_and_errors();
+	/* hal_dif keeps its handler (hal/os.h has no detach); the source is masked again. */
+	hal_irq_disable(VIC_DMAC_CH1_IRQ);
+}

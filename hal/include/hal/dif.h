@@ -1,0 +1,51 @@
+/* SPDX-License-Identifier: MIT */
+/*
+ * The DIF v2 parallel display interface with PL080 DMA (doc/hw/display.md): an 8-bit bus to the
+ * panel on DIF_CS1, command bytes with CD active, data bytes and RGB565 pixels without it.
+ *
+ * One user at a time: the display platform code. Calls other than the completion callback must
+ * not overlap a pixel transfer; hal_dif_busy() tells whether one is running.
+ */
+#pragma once
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+/* Called from interrupt context when a pixel transfer has left memory (status 0 or -EIO). */
+typedef void (*hal_dif_done_fn)(int status, void *arg);
+
+/*
+ * Pins, controller, the board's bus timing and the DMA channel. On the S75 it first powers the
+ * W2182 and puts it in bypass (doc/hw/display.md, "S75: W2182"). Returns 0 or a negative errno.
+ */
+int hal_dif_init(void);
+
+/* The panel's reset line (DIF_RESET1): true holds the panel in reset. */
+void hal_dif_panel_reset(bool active);
+
+/* Bytes with CD active (command) or not (data), one bus cycle each. */
+int hal_dif_write_cmd(const uint8_t *bytes, size_t n);
+int hal_dif_write_data(const uint8_t *bytes, size_t n);
+
+/* Data bytes read from the panel with the slow read timing. */
+int hal_dif_read_data(uint8_t *bytes, size_t n);
+
+/*
+ * The JBT6K71's interface sync: four zero data bytes with CD held at command level and RD high
+ * (bsp unit/dif-v2/lcd-transport.c).
+ */
+int hal_dif_sync(void);
+
+/*
+ * RGB565 pixels as data, each sent high byte first. px must be 4-byte aligned and stay valid
+ * until done is called; its D-cache lines are cleaned here. Returns 0 when the transfer started
+ * (done is called once, possibly before this returns) or a negative errno without calling done.
+ */
+int hal_dif_write_pixels_async(const uint16_t *px, size_t n, hal_dif_done_fn done, void *arg);
+/* The same, waiting for the end. Not from interrupt context. */
+int hal_dif_write_pixels(const uint16_t *px, size_t n);
+bool hal_dif_busy(void);
+
+/* Words per DMA packet on this board, for tests. */
+size_t hal_dif_packet_words(void);

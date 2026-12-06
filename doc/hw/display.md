@@ -1,0 +1,128 @@
+# Display: DIF, DMA, panels and backlight
+
+## Summary
+
+Both phones drive their panel over the SGOLD2's DIF v2 as an 8-bit parallel bus on chip select
+CS1: command bytes with CSREG.CD set (the CD pin low), data bytes without. Registers are written
+as index then value, high byte first. Pixels are RGB565, two bytes per pixel, high byte first.
+The stock firmware sends them by DMA (PL080 channel 1) in DIF-counted packets, four bytes per
+word with a bit map that swaps the bytes of each 16-bit half, so it can DMA plain little-endian
+RGB565 buffers. FW89 does the same (`hal/src/dif/dif.c`).
+
+- **EL71:** JBT6K71, 240x320, mounted rotated by 180°. With the stock register values the
+  upright screen is the GRAM mirrored in x only: screen (x, y) = GRAM (239 − x, y).
+- **S75:** SSD1286, 132x176, upright: screen (x, y) = GRAM (x, y). On the real phone the panel
+  sits behind the W2182 multimedia chip, which has to be powered, taken out of reset and put in
+  bypass first ([board-s75.md](board-s75.md) facts 23–31). The emulator has no W2182.
+- **Backlight (both):** the D1094 PMIC's light block. LIGHT_PWM1 sinks the display backlight,
+  LIGHT_PWM2 the keypad light. LIGHT_CONTROL's LED2 output is `EXTBOOST_EN`, which enables the
+  boost converter for every LED anode. The boost also needs not both VSIM1CTRL and `LED_FL_OFF`
+  (GPIO 43) high.
+
+Stock traces, unless a row says otherwise:
+
+```sh
+E="python3 tools/emu/emu.py"
+$E start display-stock-el71-dif --device siemens-el71 --flash "$FW89_FULLFLASH_EL71" \
+    --trace-io 'LCD0,DIF,DMAC,GPIO' --trace-time      # 3.2 s; likewise s75
+$E start display-stock-el71 --device siemens-el71 --flash "$FW89_FULLFLASH_EL71" \
+    --trace-io 'PMIC,GPIO,I2C' --trace-time           # 6 s; likewise s75
+$E start display-light-el71 --device siemens-el71 --flash "$FW89_FULLFLASH_EL71" \
+    --trace-io PMIC --trace-time                      # 28 s, the backlight time-out
+```
+
+Times are emulated seconds since reset. PCs are in the EL71v45 and S75v40 fullflashes.
+
+## Facts
+
+### DIF set-up and bus timing
+
+| # | Fact | Phones | Source | Confidence |
+|---|---|---|---|---|
+| 1 | DIF pins in ALT0: CD (25), CS1 (26), WR (97), RD (98) with DATA high; D0 (24) plain; D1 (30), D2 (23), D3–D7 (91–95) with pull-down. DIF_VD (100) manual input. DIF_RESET1 (27) is a manual GPIO output, low = panel in reset. | el71, s75 | bsp `unit/dif-v2/lcd-transport.c` (`lcd_transport_init`); stock EL71 PC A04D1884 at 0.8366 s (same pin values) | verified (emulator) |
+| 2 | Set-up: CLC RMC = 1, RUNCTRL 0, CON 0, PERREG parallel, PBCCON 0, then the timing and RUN. CSREG = CS1 \| 1x8BIT, CD added per command byte. | el71, s75 | stock EL71 PC A0609CB4 (CLC), A0609E5C (PERREG), A0609EE8 (PBCCON) at 0.968 s; S75 PC A02ACCD0, A02ACE7C, A02ACF08 at 0.922 s; bsp `lcd-transport.c` | verified (emulator) |
+| 3 | TXFIFO_CFG: EL71 0x00010203 (TXBS 8 words, TXFA 4, TXFC); S75 0x00010200 (TXBS 1 word). | el71 / s75 | stock EL71 PC A0609E44; S75 PC A02ACE64 | verified (emulator) |
+| 4 | Set-up timing (before the panel reset) on both: LCDTIM1 0x00030500, LCDTIM2 0x04020501. | el71, s75 | stock EL71 PC A0609F5C at 0.968 s; S75 PC A02ACF2C..A02ACF7C at 0.922 s | from stock code |
+| 5 | Frame (write) timing: EL71 LCDTIM1 0x00000400, LCDTIM2 0x02000400 (also the bsp's validated write timing); S75 LCDTIM1 0x00001000, LCDTIM2 0x08010900, set right after the panel reset. FW89 uses these from the start. | el71 / s75 | stock EL71 PC A060A254, A060A294 at 1.268 s; S75 PC A02AD2C8, A02AD318 at 0.9917 s; bsp `lcd-transport.c` `LCD_WRITE_TIM*` | verified (emulator) |
+| 6 | Reads (panel id, GRAM): bsp read timing LCDTIM1 0x00030F00, LCDTIM2 0x05020601; STARTLCDRD = STARTREAD \| (n − 1) << 1, one RXD read per byte when RXFFS_STAT is non-zero. The stock firmware never reads the panel on either phone (no RXD or STARTLCDRD access in the traces). | el71, s75 | bsp `lcd-transport.c` (`lcd_transport_read_data`); stock traces | verified (emulator, EL71) |
+| 7 | A command or data byte: wait until STAT.BSY is clear, RUNCTRL 0, CSREG, RUNCTRL RUN, TXD = byte. The stock firmware toggles RUNCTRL around every CSREG change the same way. | el71, s75 | stock EL71 PC A060A60C..A060A628; bsp `lcd_transport_write_byte` | verified (emulator) |
+| 8 | Emulator bus time: a parallel bus word takes ((ACCESSCYCLE − 1) mod 32) + 2 module clocks; FW89's full-screen update takes 15.05 ms on the EL71 (240x320) and 15.28 ms on the S75 (132x176, slower timing). Not measured on hardware. | el71, s75 | pmb887x-emu `qemu/hw/arm/pmb887x/dif_v2.c:246-254`; `test/emu/display_test.py` | verified (emulator) |
+
+### Pixel DMA
+
+| # | Fact | Phones | Source | Confidence |
+|---|---|---|---|---|
+| 9 | Pixels go out with CSREG = CS1 \| 4x8BIT (0x72) and the bit map BMREG0..5 = 358B2928, 0C4101EE, 670718A4, 7FDD737A, 56934A30, 000002F6, which maps output bits 0–7 to input bits 8–15 and 8–15 to 0–7 (and likewise in the upper half): each little-endian 16-bit pixel leaves high byte first. Commands use the identity map 14830820, 2D4920E6, 460F39AC, 5ED55272, 779B6B38, 000003FE. BMREG is written with RUNCTRL 0. | el71, s75 | stock EL71 PC A060AE30 (CSREG), A060AE44.. (BMREG) at 2.028 s; identity at PC A0608B74..A0608B9C; S75 PC A02AE2C4 | verified (emulator) |
+| 10 | DMA: channel 1, source the buffer, destination DIF_TXD (0xF7108000) with destination increment; CONTROL EL71 0x9F491000 (SB 4, DB 8, 32-bit both sides, AHB2 both, SI, DI, protection 1, TC interrupt), S75 0x9F481000 (DB 1); CONFIG 0xE900 (DST_PERIPH 4 = DIF TX request, flow control MEM2PER by the peripheral, both interrupt masks), enabled after TPS_CTRL. SCU_DMARS bit 4 = 0 selects the DIF for request 4. | el71 / s75 | stock EL71 PC A04D1020..A04D1040, A04D1484; S75 PC A01CB3A8; bsp `unit/dif-v2/bus-timing.c` (`blit`), `lib/dmac.c`, `lib/gen/pmb8876_regs.h:251-254` | verified (emulator) |
+| 11 | The DIF counts each packet: TPS_CTRL = words. EL71 packets are 0xFF0 words (a multiple of the 8-word burst), the last 0x690 (38400 words a frame); S75 0xFFF, 0xFFF, 0xD62 (11616 words). The next packet is started from the channel's terminal-count interrupt (VIC 37, DMAC CH1). | el71 / s75 | stock EL71 PC A060B3EC at 2.028 s; S75 PC A02AE670 at 1.8025 s; 20 TPS writes for two EL71 frames in the trace | verified (emulator) |
+| 12 | With TXBS 1 word (S75) a destination burst of 4 stalls the transfer after 20 words in the emulator; DB 1, as the stock firmware uses, works. | s75 | FW89 debug run, 2026-12-06 | verified (emulator) |
+| 13 | An odd last pixel can be written by the CPU: CSREG = CS1 \| 2x8BIT with the same swapping bit map, TXD = the pixel. | el71, s75 | pmb887x-emu `dif_v2.c` (BSCONF lanes); HAL suite `dif` (17321 pixels, GRAM read back) | verified (emulator) |
+| 14 | DIF_ICR, DMAE and IMSC: the stock firmware writes 0xFF to each before a frame; the bsp enables only the TX requests in DMAE. FW89 follows the bsp (TX requests in DMAE, no DIF interrupts). | el71, s75 | stock EL71 PC A05486A0, A060A748, A0548678; bsp `bus-timing.c` (`configure_dif`) | verified (emulator) |
+| 15 | After every S75 frame the stock firmware writes one word, 0x00000001, with CSREG = CD \| CS2 \| 4x8BIT (0x75), then goes back to CS1. CS2 is the W2182's chip select ([board-s75.md](board-s75.md) fact 26), so this is a W2182 command. FW89 doesn't send it. | s75 | stock S75 PC A02AE600, A02AE610 at 1.8407 s | from stock code |
+
+### EL71: JBT6K71
+
+| # | Fact | Phones | Source | Confidence |
+|---|---|---|---|---|
+| 16 | Reset: the stock firmware holds DIF_RESET1 low 68 ms (1.2683–1.3363 s) and sends the first command 124 ms after release; the bsp uses 10 ms low and 110 ms settle (`reset_settle_ms`). FW89 uses the bsp's. | el71 | stock PC A04D1B98; bsp `lcd-transport.c` (`lcd_transport_reset_controller`), `unit/lcd/jbt6k71.c` | verified (emulator) |
+| 17 | Init (register = value, 16-bit index and value): three 2-byte commands 0x0000 about 1 ms (stock 4.6 ms) apart; 05FF = 0000; interface sync (4 zero data bytes with CD held at command level, RD high, by GPIO); 001D = 0005; 1 ms; 0000 = 0001, 0001 = 0027, 0002 = 0200, 0003 = 0120, 0007 = 4004, 000D = 0011, 0012 = 0303, 0013 = 0102, 001C = 0000, 0102 = 00F6, 0103 = 0007, 0105 = 0111, 0300 = 0200, 0301 = 0002, 0302 = 0000, 0303 = 0300, 0304 = 0700, 0305 = 0070, 0402 = 0000, 0403 = 013F, 0406 = 0000, 0407 = 00EF, 0408 = 0000, 0409 = 013F, 0200 = 00EF, 0201 = 0000; 0100 = C010; 30 ms (stock 88 ms); 0101 = 0001; 0100 = F7FE. | el71 | bsp `unit/lcd/jbt6k71.c` (`jbt_initialize`); stock writes at 1.4747–1.5670 s (table and C010, 0101) and 2.0659–2.0702 s (second pass ending in F7FE) | verified (emulator) |
+| 18 | Device code: after the command 0x0000 the panel reads back 71 14, repeated (8 bytes read). | el71 | bsp `jbt6k71.c` (`jbt_probe`); pmb887x-emu `qemu/hw/lcd/jbt6k71/jbt6k71.c` (`jbt6k71_on_read`) | verified (emulator) |
+| 19 | GRAM: window HSA 0406, HEA 0407, VSA 0408, VEA 0409; address counter 0200 (x), 0201 (y); data 0202. ENTRY_MODE 0003: HWM bit 8, ID0 bit 4 (x counter runs up), ID1 bit 5 (y up), AM bit 3. A GRAM read returns one dummy pixel first. | el71 | bsp `lib/gen/peripheral/lcd/JBT6K71.h`; pmb887x-emu `jbt6k71.c` | verified (emulator) |
+| 20 | Orientation: the stock firmware writes ENTRY_MODE 0120 (x counter down, y up), window 0..EF x 0..13F and starts every frame at x = EF, y = 0, with DISPLAY_CONTROL UD (bit 11) = 0 (C010, F7FE). The emulator board has rotation 180 and turns UD = 0 into a vertical flip, so the result is upright: screen (x, y) = GRAM (239 − x, y). FW89 maps a window x1..x2 to HSA = 239 − x2, HEA = 239 − x1, start x = 239 − x1, ID0 = 0. | el71 | stock writes at 2.028 s; pmb887x-emu `jbt6k71.c` (`lcd_set_transform(lcd, ss, !ud)`), bsp `siemens-el71.toml` (rotation = 180); display-test golden | verified (emulator) |
+| 21 | Colour order: RGB, no BGR bit (ENTRY_MODE bit 12 = 0): pure red, green and blue bars show as such. | el71 | `test/emu/el71/goldens/display-test.png` | verified (emulator) |
+
+### S75: SSD1286
+
+| # | Fact | Phones | Source | Confidence |
+|---|---|---|---|---|
+| 22 | Reset: the stock firmware drives DIF_RESET1 low at 0.978 s and high at 0.9917 s (13.8 ms) and sends the first command at 1.105 s. On the real board DIF_RESET1 goes only to a test pad; the panel's reset comes from the W2182 ([board-s75.md](board-s75.md) facts 24, 28). | s75 | stock writes to GPIO 27; board-s75.md | from stock code |
+| 23 | Init (8-bit index, 16-bit value): 00 = 0001, 10 = 1F92, 11 = 0014, 00 = 0001, 10 = 1F92, 11 = 0014, 28 = 0006, 02 = 0000, 12 = 040B, 03 = 6830, 01 = 31AF; then the stock firmware writes 69696 bytes of 0xFF into the GRAM (41 ms); then 07 = 0033, 44 = 8300, 45 = AF00, 2C = 3000, 2D = 310F. FW89 waits 40 ms instead of the white fill and clears to black afterwards. | s75 | stock writes at 1.105–1.1465 s; bsp `unit/lcd/ssd1286.c` (`ssd1286_initialize`) | verified (emulator) |
+| 24 | ENTRY_MODE 03 = 6830: DFM = 3 (65k colours, two transfers a pixel), bit 11, ID = 3 (both counters up), AM = 0. Window: 44 = (end << 8) \| start in x, 45 likewise in y; address 21 = (y << 8) \| x; data 22. Per frame the stock firmware writes 03, 44, 45, 21 and 22. | s75 | stock writes at 1.80 s; bsp `lib/gen/peripheral/lcd/SSD1286.h` | verified (emulator) |
+| 25 | Orientation and colour order: with the stock values the picture is upright and RGB (pure bars as such). The emulator ignores DRIVER_OUTPUT's RL and TB bits (`lcd_set_transform(false, false)`), so only the stock values are known to be right. | s75 | pmb887x-emu `qemu/hw/lcd/ssd1286/ssd1286.c`; `test/emu/s75/goldens/display-test.png` | verified (emulator) |
+| 26 | The bsp reads R00 for the device code 12 86 (validated on the CX75 through an S1D13732). The emulator's SSD1286 has no read: R00 reads 0. | s75 | bsp `ssd1286.c` (`ssd1286_probe`); [../emu-gaps/2026-12-06-ssd1286-no-id-read.md](../emu-gaps/2026-12-06-ssd1286-no-id-read.md) | verified (emulator: reads 0) |
+| 27 | The bsp's `ssd1286.c` puts RL at bit 7 and TB at bit 8 of register 01; the generated `SSD1286.h` has RL at bit 8 and TB at bit 9. One of them is wrong; FW89 writes the stock value 31AF and uses neither. | s75 | bsp `unit/lcd/ssd1286.c`, `lib/gen/peripheral/lcd/SSD1286.h` | from code |
+
+### S75: W2182
+
+| # | Fact | Phones | Source | Confidence |
+|---|---|---|---|---|
+| 28 | Early pin set-up (0.133 s): CIF_HSYNC (87, `DIF_BYPASS`) output high, CLKOUT2 (89, `DIF_RESET`) output low, MM_INT0 (90) input, MM_EN (112) output low. | s75 | stock S75 PC A01CBADC | from stock code |
+| 29 | Power-up (0.8377 s): 89, 112 and 87 low; then 112 (MM_EN) high; 15.5 ms later 89 high (W2182 out of reset, 0.8533 s). | s75 | stock S75 PC A01CBF00 | from stock code |
+| 30 | Then (0.8718 s) MM_INT0 (90) ALT1 input, MM_INT1 (63) ALT2 input, 87 low; the CIF and DIF data pins switch to ALT2 (the W2182 host bus) and the firmware accesses the W2182 through the MMICIF/EBU CS6 window (0xFA000000, 0xFA0F0000, about 0.890 s). At 0.9245 s 87 goes high and the DIF pins return to ALT0. So DIF_BYPASS high most likely selects bypass (an open question in board-s75.md). | s75 | stock S75 PC A01CBBEC, A01CBF00; earlier trace with EBU and MMICIF | from stock code |
+| 31 | FW89's S75 step (`hal/src/dif/w2182.c`): 89, 112, 87 low; 112 high; 16 ms; 89 high; 70 ms; 87 high. The W2182 register writes of fact 30 and the per-frame CS2 command (fact 15) are not reproduced. **Hardware-unverified**; T7.4 has to check it first on the S75. | s75 | this file; [../emu-gaps/2026-12-06-s75-w2182-missing.md](../emu-gaps/2026-12-06-s75-w2182-missing.md) | inference |
+
+### Backlight
+
+| # | Fact | Phones | Source | Confidence |
+|---|---|---|---|---|
+| 32 | PMIC light registers (D1094, I2C 0x31): LIGHT_ENABLE 0x0C (LED1/2/3_EN bits 0–2), LIGHT_PWM1 0x12 and LIGHT_PWM2 0x13 (level 0–80, bits 6:0), LIGHT_CONTROL 0x14 (LED1_EN bit 1, LED2_EN bit 2, PWM1_EN bit 3, PWM2_EN bit 4, MASTER_EN bit 5). | el71, s75 | bsp `lib/gen/peripheral/pmic/D1094XX.h` | from code |
+| 33 | Light init: LIGHT_ENABLE = 07, LIGHT_CONTROL = 3A (S75 also PWM1 = PWM2 = 00 between them). | el71, s75 | stock EL71 0.2704 s, S75 0.1877 s | from stock code |
+| 34 | On: PWM1 = level, LIGHT_ENABLE = 07, LIGHT_CONTROL = 3E (adds LED2 = EXTBOOST_EN), LIGHT_ENABLE = 05, PWM2 = level (keypad). Stock level 0x40; the S75 dims to 0x28 0.2 s later. | el71, s75 | stock EL71 2.1004–2.1078 s, S75 1.8349–2.0481 s | from stock code |
+| 35 | Off (backlight time-out): PWM1 and PWM2 fade by about 1 every 27.7 ms to 0, then LIGHT_CONTROL = 3A (boost off), PWM1 = PWM2 = 0. | el71, s75 | stock EL71 23.13–25.46 s, S75 21.82–23.26 s | from stock code |
+| 36 | LIGHT_PWM1 sinks the display backlight `LIGHT_DISP` (on the EL71 also the slider-top keypad light), LIGHT_PWM2 the keypad light `LIGHT_KP`. | el71, s75 | [board-el71.md](board-el71.md) fact 48, [board-s75.md](board-s75.md) fact 36 | schematic |
+| 37 | Boost gate: `BOOST_EN` = NOT(VSIM1CTRL AND LED_FL_OFF) AND EXTBOOST_EN. The stock firmware puts GPIO 43 (LED_FL_OFF) in ALT0 (TPU T_OUT0) at level low. FW89 makes it a manual GPIO output, low, so the boost doesn't depend on the TPU. | el71, s75 | board-el71.md facts 49–50, board-s75.md fact 37; stock EL71 PC A04D1884 at 1.262 s, S75 at 1.099 s | from stock code |
+| 38 | The emulator keeps the light registers but shows no brightness change. FW89's display-test switches the backlight on, off and on; the PMIC trace shows the writes of facts 34–35 (without the fade and PWM2). | el71, s75 | `test/emu/display_test.py`; [../emu-gaps/2026-12-06-pmic-d1094xx.md](../emu-gaps/2026-12-06-pmic-d1094xx.md) | verified (trace) |
+
+## Sequence
+
+FW89's bring-up (`platform/display/display.c`, `display_init`):
+
+1. S75 only: the W2182 step (fact 31).
+2. DIF pins and set-up with the board's frame timing (facts 1–5); DMA channel 1 and its interrupt
+   (facts 10–11).
+3. PMIC light init with LED_FL_OFF low (facts 33, 37); backlight off.
+4. Panel: reset, init sequence (facts 16–17 or 22–23), address mode.
+5. Panel id read, logged only: the stock firmware never reads it (fact 6), and on the S75 the
+   emulator can't (fact 26).
+6. Clear the whole screen to black by DMA.
+
+A frame or a partial area: window and address counter, the GRAM command, then the pixels by DMA
+in packets (facts 9–13).
+
+## Open questions
+
+- Panel sleep: `display_sleep()` uses the JBT6K71's MODE (001D) STB bit and the SSD1286's
+  POWER_1 SLP bit after switching the display off. Neither sequence is from the stock firmware
+  or a validated bsp test, and the emulator doesn't model either.
+- The W2182 register set-up and the per-frame CS2 command (facts 15, 30).
+- Real bus speed: the emulator's DIF timing model (fact 8) is not a hardware measurement.
