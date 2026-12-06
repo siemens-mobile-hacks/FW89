@@ -1,20 +1,35 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT
 #
-# Builds the bare-metal first-light image of task T1.3 until T2.2's build replaces it.
-# Usage: os/bare/build.sh el71|s75
-# Output: build/<board>/fw89-bare.elf and build/<board>/fw89-bare.img (header filled in by
-# fw89img mkimage); board data from boardgen in build/<board>/gen/.
+# Builds the bare-metal images on os/bare until T2.2's build replaces this script.
+# Usage:
+#   os/bare/build.sh el71|s75                      the first light of task T1.3:
+#                                                  build/<board>/fw89-bare.elf and .img
+#   os/bare/build.sh el71|s75 haltest SUITE.c...   the HAL test program of task T2.3 with the
+#                                                  given suites, in that order:
+#                                                  build/<board>/haltest.elf and .img
+# The image header is filled in by fw89img mkimage; board data comes from boardgen in
+# build/<board>/gen/.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
-if [ $# -ne 1 ]; then
-	echo "usage: $0 el71|s75" >&2
+if [ $# -lt 1 ] || { [ $# -gt 1 ] && { [ "$2" != haltest ] || [ $# -lt 3 ]; }; }; then
+	echo "usage: $0 el71|s75 [haltest SUITE.c...]" >&2
 	exit 2
 fi
 board=$1
+shift
 out=build/$board
-obj=$out/bare
+if [ $# -eq 0 ]; then
+	name=fw89-bare
+	main_src=(os/bare/main.c)
+else
+	shift
+	name=haltest
+	main_src=(test/hal/main.c test/hal/tap.c "$@")
+fi
+obj=$out/$name-obj
+rm -rf "$obj"
 mkdir -p "$obj"
 
 python3 tools/boardgen/boardgen.py --board "$board" --out "$out/gen" >/dev/null
@@ -23,14 +38,17 @@ cc=arm-none-eabi-gcc
 cflags=(-mcpu=arm926ej-s -marm -mfloat-abi=soft -std=c17 -O2 -g -ffreestanding -fno-common
 	-ffunction-sections -fdata-sections -fno-tree-loop-distribute-patterns
 	-Wall -Wextra -Werror -MMD)
-# Register headers are on the path for hal/ only (architecture section 2, hal/regs/pmb887x.h).
+# Register headers are on the path for hal/ only (architecture section 2, hal/regs/pmb887x.h),
+# and for the HAL tests in test/hal/, which check register state.
 # boardgen's directory comes before the bsp's gen/, which has a board.h of its own.
 hal_inc=(-Ihal/include -I"$out/gen" -Ihal/regs -Ithird_party/bsp/lib/gen)
 os_inc=(-Ihal/include -I"$out/gen")
+test_inc=("${hal_inc[@]}" -Ios/bare)
 
 hal_src=(hal/src/boot/head.S hal/src/boot/boot.c hal/src/boot/wdt.c hal/src/boot/clock.c
-	hal/src/boot/ebu.c hal/src/boot/hwid.c hal/src/stm/stm.c hal/src/usart/usart.c)
-os_src=(os/bare/main.c os/bare/os.c)
+	hal/src/boot/ebu.c hal/src/boot/hwid.c hal/src/stm/stm.c hal/src/usart/usart.c
+	hal/src/vic/vic.c)
+os_src=(os/bare/os.c os/bare/vectors.S)
 
 objs=()
 compile() {
@@ -46,9 +64,15 @@ done
 for s in "${os_src[@]}"; do
 	compile "$s" "${os_inc[@]}"
 done
+for s in "${main_src[@]}"; do
+	case $s in
+		os/bare/*) compile "$s" "${os_inc[@]}" ;;
+		*) compile "$s" "${test_inc[@]}" ;;
+	esac
+done
 
 "$cc" "${cflags[@]}" -nostdlib -T os/bare/fw89-bare.ld -Wl,--gc-sections \
-	-Wl,-Map="$out/fw89-bare.map" "${objs[@]}" -lgcc -o "$out/fw89-bare.elf"
+	-Wl,-Map="$out/$name.map" "${objs[@]}" -lgcc -o "$out/$name.elf"
 
-tools/fw89img/fw89img mkimage --flashmap "$out/gen/flashmap.json" --elf "$out/fw89-bare.elf" \
-	--out "$out/fw89-bare.img"
+tools/fw89img/fw89img mkimage --flashmap "$out/gen/flashmap.json" --elf "$out/$name.elf" \
+	--out "$out/$name.img"
