@@ -309,7 +309,9 @@ web-tools, V_Klay). It never contains the bootcore.
   play/pause, volume. Game actions are mapped per board for apps.
 - **END (D20):** short press goes back one screen; long press goes to the idle screen; long
   press on the idle screen opens the power-off dialog.
-- **App switcher (D20):** the S75's BROWSER key, the EL71's PTT side key.
+- **App switcher (D20):** key [1,6] on both phones: BROWSER/OPERATOR on the S75, DIRECT LINE on
+  the EL71. Roles are mapped to keys in `boards/<board>.toml` `[keys]`; code uses roles, never
+  key names.
 - END is ignored until its first release after power-on.
 
 ### Storage
