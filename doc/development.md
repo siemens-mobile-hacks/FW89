@@ -544,6 +544,40 @@ by building both boards from a fresh clone with `http_proxy`, `https_proxy` and 
 to a closed port and `curl` and `wget` on `PATH` replaced by stubs that log and fail (network
 namespaces are not available in the container): no stub was called and nothing tried to connect.
 
+### Telephony builds (`--telephony`)
+
+D30's switch, from spike S8.3 ([spikes/S8.3-osmocom.md](spikes/S8.3-osmocom.md)):
+`--telephony mobile` or `--telephony modem` on `build`, `flash`, `run` and `clean` builds
+OsmocomBB's layer23 app with libosmo-gprs and libosmocore into the image. Such an image is
+AGPL-3.0 as a whole. Without the switch nothing below is read and the image is unchanged.
+
+```sh
+python3 tools/telephony/fetch_osmocom.py                      # sources into build/osmocom-src/
+python3 tools/fw89.py build --board el71 --telephony mobile   # build/el71-tel-mobile/
+python3 tools/fw89.py run --board el71 --telephony mobile --data-dir DIR --seconds 45
+```
+
+- **Sources:** the fetch script takes libosmocore, libosmo-gprs and osmocom-bb shallowly at the
+  pinned commits, and talloc 2.5.0 from its tarball (SHA-256 checked). It needs the network
+  once; the build itself downloads nothing, and it stops with a hint when the sources are
+  missing. Pins:
+  - libosmocore `09d23d61c350`;
+  - libosmo-gprs `47b03fe1aef8`;
+  - osmocom-bb `168b8c5fe49e`.
+
+  The full hashes are in the script and in `third_party/osmocom/PROVENANCE`.
+- **Build:**
+  - `third_party/osmocom/CMakeLists.txt` builds the stack, with the NuttX port in
+    `third_party/osmocom/port/nuttx/`.
+  - `services/telephony` starts the app on `/data/telephony/<app>.cfg`, so `DIR` needs
+    `telephony/mobile.cfg` or `telephony/modem.cfg`.
+  - The NuttX configuration gets `configs/telephony.defconfig` (eventfd, timerfd, constructors).
+- **Layer 1:** a stub until `platform/gsm-l1` exists. The serial console shows
+  `telephony: start`, the L1CTL message types, the heap at 1, 5 and 30 s and the stack use.
+- **Host network:** `tools/telephony/hostnet/hostnet.py build|start|ms mobile|ms modem|vty|stop`
+  runs Osmocom's network elements (osmocom-latest apt packages) on 127.0.89.1, with FW89's host
+  build of layer23 on `virtphy` (`build/osmocom-host/`, `build/osmocom-net/`).
+
 ### NuttX side
 
 - The chip is `os/nuttx/arch/pmb887x/` and the board `os/nuttx/boards/pmb887x/`, both "custom"
