@@ -285,8 +285,11 @@ web-tools, V_Klay). It never contains the bootcore.
 - `hal/keypad` scans the matrix from the board tables, debounces and repeats.
 - END arrives through the PMIC on KP_IN0. The EL71 slider is a GPIO.
 - `platform/input` delivers press, release and repeat events with timestamps.
-- The UI maps keys to roles: softkeys left/centre/right, navigation, END (back; long press is
-  power), music, play/pause, volume. Game actions are mapped per board for apps.
+- The UI maps keys to roles: softkeys left/centre/right, navigation, END, app switcher, music,
+  play/pause, volume. Game actions are mapped per board for apps.
+- **END (D20):** short press goes back one screen; long press goes to the idle screen; long
+  press on the idle screen opens the power-off dialog.
+- **App switcher (D20):** the S75's BROWSER key, the EL71's PTT side key.
 - END is ignored until its first release after power-on.
 
 ### Storage
@@ -346,7 +349,7 @@ audio tests have no S75 board (risk 3 in the roadmap).
 
 **powerd** handles:
 - the boot reason, from the PMIC; charger present at power-on → charge-only mode;
-- power-off: END long press → sync files → DSP `PW_DOWN` → LCD off → PMIC off;
+- power-off: END long press on the idle screen → sync files → DSP `PW_DOWN` → LCD off → PMIC off;
 - the battery gauge, read from the ADC battery channel with the board's divider and EELITE
   calibration (read only), through a voltage curve with smoothing;
 - the low-battery warning and shutdown;
@@ -376,8 +379,12 @@ PMIC traces.
 ### UI
 
 - **Toolkit:** LVGL v9, RGB565.
-- **App manager:** a static app table in v1 (loadable later), app lifecycle, a screen stack, and a
-  system-modal layer for alerts, charging, low battery and keypad lock (and calls later).
+- **App manager:** a static app table in v1 (loadable later) and the app lifecycle.
+  - **Several apps run at once (D20).** Each running app keeps its own screen stack. Going to
+    the idle screen or switching apps pauses an app without closing it.
+  - **The switcher** lists the running apps with their current screens; you switch to one or
+    close it. A limit on running apps (from the memory budget) closes the least recently used.
+  - A system-modal layer for alerts, charging, low battery and keypad lock (and calls later).
 - **Chrome:** a status bar and a softkey bar.
 - **Theme:** generated from the approved mockups' design tokens (JSON), with two density classes:
   compact (132x176) and regular (240x320). The approved mockup page is the reference (D9; T0.3).

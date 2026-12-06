@@ -274,3 +274,19 @@ first case):
 
 *Why:* it gets FW89 running on real hardware sooner without guessing at sequences that can
 damage nothing but are hard to debug, and keeps the repository free of Siemens code (D6).
+
+## D20. UI navigation and running apps
+
+*Owner, 2026-12-06, reviewing the first mockups (T0.3):*
+- **END:** short press goes back one screen; long press goes to the idle screen. On the idle
+  screen a long press opens the power-off dialog (coordinator's resolution, since power-off needs
+  a key too).
+- **Running apps:** apps keep running when you leave them. A key shows the list of running apps
+  and their screens to switch between: BROWSER on the S75. The EL71 has no BROWSER key (MUSIC
+  sits in its matrix position), so it uses the PTT side key, which v1 doesn't otherwise use
+  (coordinator's choice).
+- **CJK text:** the owner can't judge its legibility. Keep the CJK fallback at the largest size
+  that fits, and treat legibility as unverified.
+
+*Consequence:* the app manager runs several apps at once, each with its own screen stack, within
+the memory budget (architecture §6 "UI", §8).
