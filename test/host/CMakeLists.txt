@@ -8,6 +8,8 @@ enable_testing()
 
 get_filename_component(FW89_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../.." ABSOLUTE)
 set(FW89_PYTHON "${FW89_ROOT}/.venv/bin/python" CACHE FILEPATH "Python with tools/requirements.txt")
+# Simulated power cuts (lib/cut.h) replace the calls that change files (GNU ld, host only).
+set(FW89_CUT_WRAP -Wl,--wrap=write,--wrap=pwrite,--wrap=fsync,--wrap=rename,--wrap=unlink)
 
 add_subdirectory(tools)
 add_subdirectory(fw89img)

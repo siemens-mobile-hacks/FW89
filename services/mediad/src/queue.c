@@ -2,12 +2,16 @@
 #include <fcntl.h>
 #include <stdio.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
+#include "safefile/safefile.h"
 #include "service.h"
 
 #define STATE_MAGIC   0x5144454Du /* "MEDQ" */
 #define STATE_VERSION 1
+/* The last line of the queue file: a .tmp without it was cut short (D28). */
+#define QUEUE_END "#FW89-QUEUE-END\n"
 
 struct state_file {
 	uint32_t magic, version;
@@ -341,44 +345,79 @@ int mediad_resume(struct mediad *md) {
 	return play(md, md->position_ms);
 }
 
-/* Persistence: the queue as M3U8 in base order, and a state file. */
+/*
+ * Persistence: the queue as M3U8 in base order, and a state file, each replaced through
+ * lib/safefile. mediad_create() recovers them (md_queue_file_ok, md_state_file_ok).
+ */
 
-static bool write_str(int fd, const char *s) {
-	size_t n = strlen(s);
-	return write(fd, s, n) == (ssize_t)n;
+static void put(struct safefile *f, const char *s) {
+	safefile_write(f, s, strlen(s));
 }
 
+/* rel_dir NULL: the queue file in the cache, which ends with QUEUE_END. */
 static int write_m3u8(struct mediad *md, const char *path, const char *rel_dir) {
-	char tmp[MDX_PATH_MAX + 8], p[MDX_PATH_MAX], line[MDX_PATH_MAX + 32];
-	int fd;
-	bool ok;
+	char p[MDX_PATH_MAX], line[MDX_PATH_MAX + 32];
+	struct safefile f;
 	size_t dl = rel_dir ? strlen(rel_dir) : 0;
 
-	snprintf(tmp, sizeof(tmp), "%s.tmp", path);
-	fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC, 0644);
-	if (fd < 0)
+	if (safefile_begin(&f, path) < 0)
 		return MEDIAD_EIO;
-	ok = write_str(fd, "#EXTM3U\n");
-	for (uint32_t i = 0; i < md->qlen && ok; i++) {
+	put(&f, "#EXTM3U\n");
+	for (uint32_t i = 0; i < md->qlen && f.err == 0; i++) {
 		struct mdx_track t;
 		if (mdx_track_path(&md->idx, md->items[i], p, sizeof(p)) < 0 ||
 		        mdx_track(&md->idx, md->items[i], &t) != MDX_OK)
 			continue;
 		snprintf(line, sizeof(line), "#EXTINF:%u,\n", (unsigned)(t.duration_ms / 1000));
-		ok = write_str(fd, line);
+		put(&f, line);
 		/* Under the playlist's own directory: relative, so the card works elsewhere. */
 		const char *out = p;
 		if (rel_dir && strncmp(p, rel_dir, dl) == 0 && p[dl] == '/')
 			out = p + dl + 1;
-		ok = ok && write_str(fd, out) && write_str(fd, "\n");
+		put(&f, out);
+		put(&f, "\n");
 	}
-	ok = fsync(fd) == 0 && ok;
-	ok = close(fd) == 0 && ok;
-	if (!ok || rename(tmp, path) != 0) {
-		unlink(tmp);
-		return MEDIAD_EIO;
+	if (!rel_dir)
+		put(&f, QUEUE_END);
+	return safefile_commit(&f) == 0 ? MEDIAD_EOK : MEDIAD_EIO;
+}
+
+/* Reads up to cap bytes at off of path; the count, or -1. */
+static ssize_t read_at(const char *path, void *buf, size_t cap, off_t off, off_t *size) {
+	struct stat st;
+	int fd = open(path, O_RDONLY);
+	ssize_t n = -1;
+
+	if (fd < 0)
+		return -1;
+	if (fstat(fd, &st) == 0) {
+		*size = st.st_size;
+		if (off < 0)
+			off += st.st_size;
+		n = off >= 0 ? pread(fd, buf, cap, off) : -1;
 	}
-	return MEDIAD_EOK;
+	close(fd);
+	return n;
+}
+
+bool md_queue_file_ok(const char *path) {
+	char head[8], tail[sizeof(QUEUE_END) - 1];
+	off_t size;
+
+	return read_at(path, head, sizeof(head), 0, &size) == (ssize_t)sizeof(head) &&
+	       !memcmp(head, "#EXTM3U\n", sizeof(head)) &&
+	       read_at(path, tail, sizeof(tail), -(off_t)sizeof(tail), &size) ==
+	               (ssize_t)sizeof(tail) &&
+	       !memcmp(tail, QUEUE_END, sizeof(tail));
+}
+
+bool md_state_file_ok(const char *path) {
+	uint32_t head[3];
+	off_t size;
+
+	return read_at(path, head, sizeof(head), 0, &size) == (ssize_t)sizeof(head) &&
+	       head[0] == STATE_MAGIC && head[1] == STATE_VERSION &&
+	       (uint64_t)size == sizeof(struct state_file) + (uint64_t)head[2] * sizeof(uint32_t);
 }
 
 int mediad_queue_save(struct mediad *md, const char *name) {
@@ -395,9 +434,8 @@ int mediad_queue_save(struct mediad *md, const char *name) {
 
 int mediad_save_state(struct mediad *md) {
 	struct state_file *st;
-	char tmp[sizeof(md->state_path) + 4];
-	int fd, r;
-	bool ok;
+	struct safefile f;
+	int r;
 
 	if ((r = write_m3u8(md, md->queue_path, NULL)) != MEDIAD_EOK)
 		return r;
@@ -413,23 +451,14 @@ int mediad_save_state(struct mediad *md) {
 	st->repeat = md->repeat;
 	if (current_track(md) != MDX_NONE)
 		mdx_track_path(&md->idx, current_track(md), st->current, sizeof(st->current));
-	snprintf(tmp, sizeof(tmp), "%s.tmp", md->state_path);
-	fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC, 0644);
-	if (fd < 0) {
+	if (safefile_begin(&f, md->state_path) < 0) {
 		md_free(st);
 		return MEDIAD_EIO;
 	}
-	ok = write(fd, st, sizeof(*st)) == (ssize_t)sizeof(*st);
-	ok = ok && write(fd, md->order, md->qlen * sizeof(uint32_t)) ==
-	                   (ssize_t)(md->qlen * sizeof(uint32_t));
-	ok = fsync(fd) == 0 && ok;
-	ok = close(fd) == 0 && ok;
+	safefile_write(&f, st, sizeof(*st));
+	safefile_write(&f, md->order, md->qlen * sizeof(uint32_t));
 	md_free(st);
-	if (!ok || rename(tmp, md->state_path) != 0) {
-		unlink(tmp);
-		return MEDIAD_EIO;
-	}
-	return MEDIAD_EOK;
+	return safefile_commit(&f) == 0 ? MEDIAD_EOK : MEDIAD_EIO;
 }
 
 static int load_cb(void *ctx, const char *path) {

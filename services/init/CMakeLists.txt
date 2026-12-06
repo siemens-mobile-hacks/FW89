@@ -3,8 +3,10 @@
 # services/init: fw89_main, the init task. Firmware build only. An object library, so the image
 # links fw89_main even though only NuttX's libraries refer to it.
 #
-# It starts the UI (ui/include/ui/ui.h) after the bus check. Debug builds read commands from the console (src/debug_cmd.c); the display test calls the
-# display and DSP platform APIs (platform/include), which the chip's NuttX library provides.
+# It starts the UI (ui/include/ui/ui.h) after the bus check and the DSP. Debug builds read
+# commands from the console (src/debug_cmd.c); the display test calls the display and DSP platform
+# APIs (platform/include), which the chip's NuttX library provides. The /data tests
+# (src/data_test.c) write through lib/safefile and lib/settings.
 add_library(fw89_init OBJECT
 	src/fw89_main.c
 	src/debug_cmd.c
@@ -13,5 +15,5 @@ add_library(fw89_init OBJECT
 	src/data_test.c
 	src/dsp_cmd.c
 )
-target_link_libraries(fw89_init PUBLIC fw89_bus fw89_platform fw89_ui)
+target_link_libraries(fw89_init PUBLIC fw89_bus fw89_platform fw89_safefile fw89_settings fw89_ui)
 target_compile_definitions(fw89_init PRIVATE _POSIX_C_SOURCE=200809L FW89_BOARD_NAME="${FW89_BOARD}")

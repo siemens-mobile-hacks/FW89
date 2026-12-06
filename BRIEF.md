@@ -278,8 +278,11 @@ exactly these names.
 - **T3.1** (`doc/hw/nor-flash.md`; D28):
   - `/data` is littlefs on the data region (`/dev/data`); `platform/flashmap` hands out only that
     region and panics on any other address. `hal/cfi` runs from SRAM (`-mlong-calls`).
-  - **Updating a file on `/data`:** write `<name>.tmp`, `fsync`, close, rename; readers recover
-    from a complete `.tmp`. Never rewrite in place with `O_TRUNC` (D28; helper from T3.1b).
+  - **Updating a file on `/data`:** always through `lib/safefile` (`safefile/safefile.h`):
+    `safefile_replace` or begin/write/commit to write, `safefile_open` with a validity check to
+    read. Never rewrite in place with `O_TRUNC` (D28). Host tests can cut every step with
+    `test/host/lib/cut.{c,h}`.
+  - NuttX changes go in `os/nuttx/patches/` (D28), never in `third_party/nuttx`.
   - Emulator: `emu.py start --rw` keeps the phone's flash writes in the run copy (without it the
     flash is read-only, so nothing persists across restarts); `fw89.py flash|run --data-dir DIR`
     pre-loads `/data` through `tools/mklfs`. Debug commands `fw89 fs …` and `fw89 rww`.

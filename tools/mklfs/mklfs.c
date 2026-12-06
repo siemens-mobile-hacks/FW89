@@ -8,7 +8,8 @@
  *   mklfs --config
  *
  * The littlefs parameters are those NuttX mounts /data with (os/nuttx/boards/pmb887x/src/
- * fw89_data.c and configs/common/data.defconfig); --config prints them, and the host test
+ * fw89_data.c and configs/common/data.defconfig, metadata_max through FW89's NuttX patch
+ * os/nuttx/patches/0001-littlefs-metadata-max.patch); --config prints them, and the host test
  * test/host/mklfs compares them with those files. B and N are the board's data block size and
  * count (gen/flashmap.json); tools/fw89.py passes them. The image is cut after its last block
  * that isn't erased: fw89img build-flash --data-image erases the rest of the region.
@@ -29,6 +30,7 @@
 #define CACHE_SIZE   1024
 #define LOOKAHEAD    64
 #define BLOCK_CYCLES 200
+#define METADATA_MAX 16384
 
 static uint8_t *g_img;
 static uint32_t g_block_size;
@@ -82,6 +84,7 @@ static struct lfs_config config(uint32_t block_size, uint32_t block_count) {
 	        .block_cycles = BLOCK_CYCLES,
 	        .cache_size = CACHE_SIZE,
 	        .lookahead_size = LOOKAHEAD,
+	        .metadata_max = METADATA_MAX,
 	        .name_max = LFS_NAME_MAX,
 	        .file_max = LFS_FILE_MAX,
 	        .attr_max = LFS_ATTR_MAX,
@@ -227,9 +230,9 @@ int main(int argc, char *argv[]) {
 		const char *a = argv[i], *v = i + 1 < argc ? argv[i + 1] : NULL;
 		if (!strcmp(a, "--config")) {
 			printf("read_size %d prog_size %d cache_size %d lookahead_size %d block_cycles %d "
-			       "name_max %d file_max %ld attr_max %d\n",
-			        PROG_SIZE, PROG_SIZE, CACHE_SIZE, LOOKAHEAD, BLOCK_CYCLES, LFS_NAME_MAX,
-			        (long)LFS_FILE_MAX, LFS_ATTR_MAX);
+			       "metadata_max %d name_max %d file_max %ld attr_max %d\n",
+			        PROG_SIZE, PROG_SIZE, CACHE_SIZE, LOOKAHEAD, BLOCK_CYCLES, METADATA_MAX,
+			        LFS_NAME_MAX, (long)LFS_FILE_MAX, LFS_ATTR_MAX);
 			return 0;
 		}
 		if (!v)
