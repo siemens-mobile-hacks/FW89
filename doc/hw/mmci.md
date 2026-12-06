@@ -86,6 +86,20 @@ interrupt is masked, because on the EL71 the detect level follows the card's pow
 whose detect needs card power (EL71, fact 13) MMC_VCC_EN stays on while the slot is empty, so an
 inserted card can raise the line.
 
+## Measured in the emulator
+
+Both phones, FW89 debug image, `test/emu/card_test.py` and the HAL suite `mmci`:
+
+- MCLK: 20000 card clocks of the data timer at CLKDIV 0x3B take 100.0 ms, so MCLK is 24 MHz
+  (fact 3).
+- Read throughput at 12 MHz on the 1-bit bus (at most 1.5 MB/s): 1427 KiB/s raw (`fw89 card raw
+  8192`, 16 blocks per CMD18), 1122–1125 KiB/s through vfat (a 4 MiB file read in 32 KiB pieces);
+  one CMD18 of 8 KiB takes 5.5 ms.
+- Hot plug: removing the card gives a CAPCOM0 CC1 edge on both phones; storaged unmounts `/card`
+  within the debounce (100 ms) and the failed CMD13; reinsertion mounts it again.
+- Writes: see [../emu-gaps/2026-12-06-sd-card-programs-instantly.md](../emu-gaps/2026-12-06-sd-card-programs-instantly.md)
+  (the emulated card is never busy).
+
 ## Open questions
 
 - Pull-ups on CMD/DAT0 (fact 12): the bsp needed them on its test phone; the stock sets none.

@@ -159,6 +159,19 @@ tier_emu() {
 		grep -E '^(dsp: booted|tone tone|volume|speaker|headset|corrupted: dsp|FAIL|PASS)' \
 			"build/check-emu-$board-dsp.log"
 		# --- end of T3.6 DSP
+		# --- T3.4 memory card: no card; a directory card (names, checksums, read throughput, hot
+		# plug); an image card (5 MiB write, reboot, read back, fsck.vfat -n); the mmci HAL suite
+		# with an image card (identification, single and multiple block DMA transfers)
+		python3 test/emu/card_test.py --board "$board" --name "$tree-card-$board" \
+			>"build/check-emu-$board-card.log" 2>&1 || status=1
+		grep -E '^(nocard|dir|throughput|hotplug|image|FAIL|PASS)' "build/check-emu-$board-card.log"
+		log=build/check-emu-$board-haltest-card.log
+		{ python3 test/fixtures/card/gen.py image "build/check-card-$board.img" &&
+			python3 tools/emu/haltest.py --board "$board" --suite mmci \
+				--sdcard "build/check-card-$board.img" --name "$tree-haltest-card-$board"; } \
+			>"$log" 2>&1 || status=1
+		grep -E '^(# CMD18|FAIL|PASS)' "$log"
+		# --- end of T3.4 memory card
 	done
 	[ "$ran" -eq 1 ] || return "$SKIP"
 	return "$status"

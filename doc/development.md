@@ -68,7 +68,7 @@ exits non-zero if any tier fails.
 | `lint` | `scripts/lint.py` over the repository, then its self-tests | implemented |
 | `build` | both board images, release and debug | for each board: the bare-metal image (`os/bare/build.sh`, T1.3), the NSH image (`fw89.py build --config nsh`) and FW89's image in release and debug (`fw89.py build [--debug]`); logs in `build/check-build-<board>-<what>.log`. Skipped without `arm-none-eabi-gcc` or fw89img's dependencies |
 | `host` | host tests, ctest over `test/host/` (`cmake -S test/host -B build/host`, `cmake --build build/host`, then `ctest`) | implemented: `test/host/tools/` (T0.2), `test/host/fw89img/` (T1.1), `test/host/boardgen/` (T1.2), `test/host/lib/` (T4.1), `test/host/media/` (T5.3), `test/host/flashmap/` and `test/host/mklfs/` (T3.1); more from T4.x, T5.x. After ctest, `scripts/coverage.py` reports the line coverage of `lib/` (gcov; target 80 %) |
-| `emu` | emulator tests, when `FW89_FULLFLASH_EL71` / `FW89_FULLFLASH_S75` are set | on each board whose fullflash is set: `test/emu/bare_hello.py` with 10 heartbeats (T1.3), `test/emu/nuttx_nsh.py` for `nsh` (30 s uptime check, T2.1), then FW89's release and debug images up to `fw89_main: bus OK` (30 s for the banner, 30 s more for `fw89_main`) and 5 s idle (T2.2), then the HAL tests, `tools/emu/haltest.py` with every suite, plus the deliberately failing selftest on the EL71 (T2.3, [HAL tests](#hal-tests)), then `test/emu/display_test.py` (T3.2), `test/emu/key_log.py` (T3.3) and `test/emu/nor_data.py` with 5 power cuts (T3.1) and `test/emu/dsp_test.py` (T3.6), all through [Debug commands](#debug-commands); logs in `build/check-emu-<board>-*.log`. More from T7.1 |
+| `emu` | emulator tests, when `FW89_FULLFLASH_EL71` / `FW89_FULLFLASH_S75` are set | on each board whose fullflash is set: `test/emu/bare_hello.py` with 10 heartbeats (T1.3), `test/emu/nuttx_nsh.py` for `nsh` (30 s uptime check, T2.1), then FW89's release and debug images up to `fw89_main: bus OK` (30 s for the banner, 30 s more for `fw89_main`) and 5 s idle (T2.2), then the HAL tests, `tools/emu/haltest.py` with every suite, plus the deliberately failing selftest on the EL71 (T2.3, [HAL tests](#hal-tests)), then `test/emu/display_test.py` (T3.2), `test/emu/key_log.py` (T3.3) and `test/emu/nor_data.py` with 5 power cuts (T3.1) and `test/emu/dsp_test.py` (T3.6), then `test/emu/card_test.py` and the `mmci` HAL suite with an image card (T3.4, [Memory card](#memory-card)), all through [Debug commands](#debug-commands); logs in `build/check-emu-<board>-*.log`. More from T7.1 |
 
 ### Lint rules
 
@@ -107,7 +107,8 @@ Each subdirectory adds its tests with `add_test`; Python tests run as `unittest`
 emulator driver's PNG comparison, the WAV analysis and the HAL test runner's verdict
 (`tools/emu/haltest.py`) with synthetic inputs.
 `test/host/platform/` runs platform/input's state machine (`input_core.c`) and names with ASan and
-UBSan, once per board against boardgen's `board.h`, which it generates at configure time.
+UBSan, once per board against boardgen's `board.h`, which it generates at configure time, and
+platform/sd's CID, CSD and TRAN_SPEED decoding (`test_sd.c`).
 `test/host/fw89img/` runs fw89img's TypeScript tests with Node (one ctest per test file) and its
 typecheck; the tests on real fullflashes run when `FW89_FULLFLASH_EL71` / `FW89_FULLFLASH_S75`
 are set.
@@ -178,6 +179,25 @@ $T cover tmp/covers/quad.png            # decode one image as the scanner would
 
 `FW89_MEDIA_TRACKS=5000 ctest --test-dir build/host -R media.mediad.library` runs the library
 test on a bigger card.
+
+### Memory card fixtures
+
+`test/fixtures/card/gen.py` makes the cards of the card tests (T3.4); nothing it makes is
+committed. It needs `mkfs.vfat`, `fsck.vfat` (dosfstools) and mtools, which
+`scripts/setup-toolchain.sh` installs. Every tree holds the same files: long names, Cyrillic and
+CJK names, a deep directory, 120 files in one directory, an empty file and a 4 MiB `bench.dat`
+for read throughput. File contents are the stream of `fw89 fs write PATH SIZE SEED`, so the phone
+can check a file by seed or by CRC-32; the manifest lists path, size, seed and CRC-32.
+
+```sh
+.venv/bin/python test/fixtures/card/gen.py dir tmp/card       # tmp/card/card/ + manifest.json
+.venv/bin/python test/fixtures/card/gen.py image tmp/card.img # 128 MiB, MBR, FAT32 at 1 MiB, + .json
+.venv/bin/python test/fixtures/card/gen.py fsck tmp/card.img  # fsck.vfat -n on the partition
+.venv/bin/python test/fixtures/card/gen.py get tmp/card.img big5.dat tmp/big5.dat  # mtools copy
+```
+
+`--mib N` sets the image size (64 to 1024: the emulator makes a card over 2 GiB SDHC, which the
+stock firmware doesn't support, and FAT32 needs 65525 clusters).
 
 ### Audio decoder fixtures and the ARM bench
 
@@ -313,7 +333,12 @@ python3 tools/emu/haltest.py --board el71                          # every suite
 python3 tools/emu/haltest.py --board s75 --suite vic --suite usart  # some suites, in this order
 python3 tools/emu/haltest.py --board el71 --suite fail \
   --expect-fail 'fail: deliberately failing assertion'             # passes only if that test fails
+python3 tools/emu/haltest.py --board s75 --suite mmci --sdcard tmp/card.img  # with a card in the slot
 ```
+
+Without `--sdcard` the `mmci` suite skips its card tests (identification, single and multiple
+block DMA transfers, which write in the middle of the card: give it a copy, as emu.py does for
+an image).
 
 **How a run works:**
 - `haltest.py` builds the image with `os/bare/build.sh <board> haltest <suite files>`, writes it
@@ -405,7 +430,7 @@ python3 tools/fw89.py build                          # both boards (--board is r
 python3 tools/fw89.py build --board el71 --config nsh   # NuttX's NSH image: build/el71/nuttx-nsh.img
 python3 tools/fw89.py flash --board el71             # build/el71/flash.bin from $FW89_FULLFLASH_EL71
 python3 tools/fw89.py run --board el71 --seconds 20  # build, flash, boot, print the serial console
-python3 tools/fw89.py run --board s75 --sdcard tmp/card  # with a memory card: a directory or FAT image (D25)
+python3 tools/fw89.py run --board s75 --sdcard tmp/card/card  # with a memory card: a directory or FAT image (D25)
 python3 tools/fw89.py run --board el71 --data-dir tmp/data  # /data pre-loaded with the files in tmp/data
 python3 tools/fw89.py mklfs --board s75 --dir tmp/data --out tmp/data.lfs  # just the littlefs image
 python3 tools/fw89.py clean [--board el71] [--debug|--release]
@@ -548,7 +573,7 @@ namespaces are not available in the container): no stub was called and nothing t
 
 - The chip is `os/nuttx/arch/pmb887x/` and the board `os/nuttx/boards/pmb887x/`, both "custom"
   to NuttX, whose submodule is never edited (small build-time patches in `os/nuttx/patches/`,
-  D28, are applied to the build copy only). One board serves every phone: the configs `#include`
+  D28, are applied to the build copy only; see the list below). One board serves every phone: the configs `#include`
   boardgen's defconfig fragment, and the board's `Kconfig` declares its `CONFIG_FW89_*` options,
   since NuttX drops undeclared ones.
 - The chip compiles `hal/src/boot`, `stm`, `usart`, `gpio`, `keypad`,
@@ -556,7 +581,15 @@ namespaces are not available in the container): no stub was called and nothing t
   with the include order above; NuttX's `mkdeps` needs their `VPATH` entries relative.
   `tools/fw89.py` copies `hal/`, `os/nuttx/`, `platform/` and `gen/` next to the NuttX tree.
 - `board_late_initialize()` mounts procfs and starts `/dev/keys` (`pmb887x_input.c`): a kernel
-  thread runs platform/input and gives each open file its own queue of `struct input_event`.
+  thread runs platform/input and gives each open file its own queue of `struct input_event`. It
+  mounts `/data` (`fw89_data.c`) and registers the card's block driver `/dev/mmcsd0`
+  (`fw89_card.c`, over platform/sd); storaged mounts `/card` ([Memory card](#memory-card)).
+- NuttX patches (`os/nuttx/patches/`, applied by `tools/fw89.py` when it makes a fresh tree; a
+  changed patch makes the tree fresh):
+  - `0001-fat-lfn-utf8-short-names.patch`: with `CONFIG_FAT_LFN_UTF8` the FAT driver read the
+    UCS-2 long name as a C string when it made a short name, so `big5.dat` was created as `B`
+    and files with only a short name (as mtools and Windows write `README.TXT`) couldn't be
+    opened (T3.4).
 - Boot: head.S → `hal_boot_early()` → `fw89_os_start()` (`pmb887x_start.c`): console, MMU and
   caches, `.data`/`.bss`, banner, FIQ stack, then `nx_start` on the idle stack after `.bss`, and
   NuttX starts `fw89_main` (`services/init`).
@@ -569,6 +602,7 @@ namespaces are not available in the container): no stub was called and nothing t
 | `fw89_main: start board=<b> build=<release\|debug>` | `fw89_main`, first thing |
 | `fw89_main: bus OK` | a lib/bus call between two threads over NuttX's message queues worked |
 | `fw89_main: bus FAIL <step> <errno>` | it didn't (`open`, `thread`, `call` or `reply`) |
+| `storaged: no card (cd <high\|low>)`, `storaged: card <blocks> blocks <MiB> MiB <sdsc\|sdhc> clock <Hz> cid <mid> <oid> <pnm> (cd …)`, `storaged: mounted /card` | storaged's probe at start, before `bus OK`, and after each card-detect edge (`storaged: cd edge, level …`); also `card unusable <errno>`, `mount failed <errno>`, `card still there`, `removed /card` (`services/storaged/include/storaged/storaged.h`) |
 
 `test/emu/nuttx_nsh.py --board B [--config nsh|fw89] [--debug]` builds with `fw89.py`, makes a
 flash, boots it and checks the banner, then the NSH prompt (`nsh`) or the two `fw89_main`
@@ -591,7 +625,9 @@ in `services/init/src/debug_cmd.c`.
 |---|---|
 | `fw89 key-log` | `key-log: on t=<ms> slider=<levels>`, then a line per `/dev/keys` event until `fw89 key-log off` (`key-log: off`): `key-log: <ms> <press\|release\|long> <key> <role>`, `key-log: <ms> repeat <key> <role> <n>`, `key-log: <ms> slider <levels>` |
 | `fw89 fs write\|check PATH SIZE SEED` | writes a file of SIZE pseudo-random bytes from SEED, or compares a file with it (`fs: write … ok`, `fs: check PATH ok\|bad\|missing`) |
-| `fw89 fs fill DIR N SIZE`, `fs rm PATH`, `fs ls DIR`, `fs df` | N files `DIR/sNNN`; remove a file or a directory tree; list; littlefs blocks used (`fs: df blocks <n> used <n> bsize <bytes>`) |
+| `fw89 fs fill DIR N SIZE`, `fs rm PATH`, `fs ls DIR`, `fs df [PATH]` | N files `DIR/sNNN`; remove a file or a directory tree; list (`fs: ls NAME SIZE`, then `fs: ls done`); blocks used of `/data` or of PATH's file system (`fs: df blocks <n> used <n> bsize <bytes>`) |
+| `fw89 card info` | storaged's state and platform/sd's counters: `card: info state <none\|mounted\|failed> error <e> blocks <n> sdhc <0\|1> clock <Hz> gen <n> cd <high\|low> probes <n> read <blocks> written <blocks> retries <n> errors <n> cd-events <n>` |
+| `fw89 card sum PATH`, `card raw N` | CRC-32 (zlib's) of a file read in 32 KiB pieces, PATH may hold single spaces: `card: sum <size> <crc> us <us> kib/s <k>`; N blocks read from block 0 through platform/sd: `card: raw <n> us <us> kib/s <k>` (emulated time) |
 | `fw89 fs stress F`, `fs verify F` | rewrites F files round-robin (each via a .tmp and a rename) until reset, printing `fs: stress <version>` after each; after a restart, checks each file (`fs: verify <k> <version> [tmp]\|missing\|BAD`, `fs: verify done …`) |
 | `fw89 rww [SECONDS] [HOLD_US]` | the read-while-write proof: littlefs writes for SECONDS (5) with every program and erase holding its partition busy for HOLD_US (15000), while the tick runs from flash; `rww: ops <n> at <lo>-<hi> … ticks <n> expected <n> OK\|FAIL` |
 | `fw89 tone FREQ SECONDS [VOLUME [speaker\|headset]]` | plays a sine of FREQ Hz computed on the ARM at 44.1 kHz mono through platform/dsp, at volume step 1–16 (default: the board's starting step) on the loudspeaker or the headset: `tone: start freq=… seconds=… volume=… output=…`, then `tone: done blocks=<n> underruns=<n> silence=<n>` or `tone: FAIL <step> <errno>`. Debug builds also play `tone 440 3` on the headset when the play/pause key is held (on the EL71 the side key the bsp calls PTT), for runs without a console |
@@ -618,6 +654,35 @@ the cut times; `--seed` repeats a run.
 
 ```sh
 FW89_FULLFLASH_S75=… python3 test/emu/nor_data.py --board s75 --runs 20
+```
+
+### Memory card
+
+The card is mounted at `/card` (vfat, long UTF-8 names) by storaged when it answers, at boot and
+after every card-detect edge (D25; [hw/mmci.md](hw/mmci.md)). To try it by hand:
+
+```sh
+.venv/bin/python test/fixtures/card/gen.py dir tmp/card
+python3 tools/fw89.py run --board el71 --debug --sdcard tmp/card/card --seconds 30 --keep
+python3 tools/emu/emu.py serial <tree>-run-el71 --send 'fw89 fs ls /card\r' --expect 'fs: ls done'
+python3 tools/emu/emu.py mon <tree>-run-el71 qom-set /machine/peripheral/SD_SLOT inserted false
+python3 tools/emu/emu.py stop <tree>-run-el71
+```
+
+A directory becomes a 504 MB FAT16 card (QEMU's vvfat) that keeps nothing the phone writes; an
+image (`gen.py image`, or any FAT image up to 1 GiB) is copied to `build/run/<name>/sdcard.img`
+first, and the phone's writes stay in that copy until the instance starts again. `emu.py serial
+--send` sends non-ASCII text as UTF-8, so Cyrillic and CJK paths can be typed.
+
+`test/emu/card_test.py --board B [--no-build] [--only nocard,dir,image]` is the acceptance run
+(T3.4): without a card `/card` is absent and nothing waits; a directory card lists with the
+host's names and sizes, files match the manifest's CRC-32, read throughput through FAT and raw
+(`throughput:` line), and hot plug (`hotplug:` line) unmounts and remounts `/card`; on an image
+card a 5 MiB and a Cyrillic-named file survive a reboot, then `fsck.vfat -n` and an mtools copy
+check the image on the host. Work files go to `build/card-test-<board>/`.
+
+```sh
+FW89_FULLFLASH_EL71=… python3 test/emu/card_test.py --board el71
 ```
 
 The display API for the UI is `platform/include/platform/display.h`, called directly (no NuttX
