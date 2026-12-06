@@ -47,7 +47,7 @@ test_inc=("${hal_inc[@]}" -Ios/bare)
 
 hal_src=(hal/src/boot/head.S hal/src/boot/boot.c hal/src/boot/wdt.c hal/src/boot/clock.c
 	hal/src/boot/ebu.c hal/src/boot/hwid.c hal/src/stm/stm.c hal/src/usart/usart.c
-	hal/src/vic/vic.c)
+	hal/src/vic/vic.c hal/src/cfi/cfi.c)
 os_src=(os/bare/os.c os/bare/vectors.S)
 
 objs=()
@@ -59,7 +59,11 @@ compile() {
 	objs+=("$o")
 }
 for s in "${hal_src[@]}"; do
-	compile "$s" "${hal_inc[@]}"
+	case $s in
+		# .ramfunc code that calls into flash (hal/src/cfi/cfi.c).
+		hal/src/cfi/*) compile "$s" "${hal_inc[@]}" -mlong-calls ;;
+		*) compile "$s" "${hal_inc[@]}" ;;
+	esac
 done
 for s in "${os_src[@]}"; do
 	compile "$s" "${os_inc[@]}"
