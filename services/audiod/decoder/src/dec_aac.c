@@ -1,0 +1,460 @@
+/* SPDX-License-Identifier: MIT */
+/*
+ * AAC (LC, LTP, HE-AAC v1 and v2) through PacketVideo's decoder, from raw ADTS (.aac) or from
+ * MP4/M4A through FW89's demuxer (mp4.c). Both feed raw access units with an
+ * AudioSpecificConfig (from esds, or built from the first ADTS header).
+ *
+ * PV assumes implicit SBR for AAC-LC at 24 kHz and below, so open() decodes the first access
+ * units, looks at what the stream really carries, and initialises the decoder again with SBR
+ * on or off. The PCM rate is the output rate (doubled when SBR is used).
+ *
+ * MP4 edit lists (the encoder's priming and padding) are applied as FFmpeg applies them.
+ */
+#include <stdlib.h>
+#include <string.h>
+
+#include "internal.h"
+#include "mp4.h"
+#include "pvmp4audiodecoder_api.h"
+
+#define AAC_MAX_AU 8192
+#define AAC_AU_PAD 16 /* zeros after the access unit, for the bit reader */
+#define AAC_IN_BUF 8192
+#define AAC_SYNC   (64u * 1024)
+#define AAC_OUT    4096 /* 2048 frames of stereo (SBR doubles 1024) */
+#define AOT_LC     2
+#define AOT_LTP    4
+#define AOT_PS     29
+
+struct aac {
+	bool mp4;
+	void *mem;
+	tPVMP4AudioDecoderExternal ext;
+	uint8_t asc[MP4_ASC_MAX];
+	uint32_t asc_len;
+	bool aac_plus;
+	/* ADTS */
+	struct dec_in in;
+	uint64_t first, end;
+	struct tags_adts_frame h0;
+	struct dec_seekidx idx;
+	uint32_t blocks_left; /* raw data blocks still in au_buf */
+	uint32_t au_used;
+	/* MP4 */
+	const struct dec_reader *rd;
+	struct mp4_track trk;
+	struct mp4_cursor cur;
+	/* both */
+	uint64_t au;     /* number of the next access unit */
+	uint32_t au_len; /* bytes in au_buf */
+	uint32_t rate;   /* output */
+	uint8_t ch;      /* output */
+	uint32_t spf;    /* output frames per access unit */
+	uint32_t duration_ms;
+	uint32_t bitrate;
+	uint32_t start_skip;
+	uint64_t total;
+	uint64_t aus; /* access units in the stream (estimate for ADTS) */
+	struct dec_pcm pcm;
+	int16_t out[AAC_OUT];
+	uint8_t au_buf[AAC_MAX_AU + AAC_AU_PAD];
+	uint8_t in_buf[AAC_IN_BUF];
+};
+
+static int init_decoder(struct aac *s, bool aac_plus) {
+	memset(&s->ext, 0, sizeof(s->ext));
+	s->ext.outputFormat = OUTPUTFORMAT_16PCM_INTERLEAVED;
+	s->ext.desiredChannels = 2;
+	s->ext.aacPlusEnabled = aac_plus;
+	if (PVMP4AudioDecoderInitLibrary(&s->ext, s->mem) != MP4AUDEC_SUCCESS)
+		return DEC_ERR_UNSUPPORTED;
+	s->ext.pInputBuffer = s->asc;
+	s->ext.inputBufferCurrentLength = (Int)s->asc_len;
+	s->ext.inputBufferMaxLength = 0;
+	s->ext.inputBufferUsedLength = 0;
+	s->ext.remainderBits = 0;
+	if (PVMP4AudioDecoderConfig(&s->ext, s->mem) != MP4AUDEC_SUCCESS)
+		return DEC_ERR_UNSUPPORTED;
+	s->aac_plus = aac_plus;
+	return DEC_OK;
+}
+
+static bool adts_ok(const struct aac *s, const struct tags_adts_frame *f) {
+	return f->rate_index == s->h0.rate_index && f->object_type == s->h0.object_type &&
+	       f->frame_len >= f->header_len;
+}
+
+/* Finds the next ADTS frame whose successor also parses (unless the stream ends first). */
+static bool adts_sync(struct aac *s, struct tags_adts_frame *f, bool first) {
+	uint64_t start = din_tell(&s->in);
+
+	while (din_tell(&s->in) - start < AAC_SYNC) {
+		if (din_need(&s->in, 7) < 7)
+			return false;
+		const uint8_t *b = din_ptr(&s->in);
+		if (b[0] == 0xFF && tags_adts_frame(b, f) && f->frame_len >= f->header_len &&
+		        (first || adts_ok(s, f))) {
+			uint64_t at = din_tell(&s->in);
+			uint8_t nb[7];
+			struct tags_adts_frame g;
+			if (at + f->frame_len + 7 > s->end)
+				return true;
+			if (dec_pread(s->in.rd, nb, 7, at + f->frame_len) && tags_adts_frame(nb, &g) &&
+			        g.rate_index == f->rate_index && g.object_type == f->object_type) {
+				din_seek(&s->in, at);
+				return true;
+			}
+			din_seek(&s->in, at);
+		}
+		din_skip(&s->in, 1);
+	}
+	return false;
+}
+
+/* Reads the next access unit into au_buf. 1, 0 at the end, or DEC_ERR_*. */
+static long read_au(struct aac *s) {
+	if (s->mp4) {
+		uint64_t off;
+		uint32_t size;
+		if (!mp4_next(s->rd, &s->trk, &s->cur, &off, &size))
+			return 0;
+		if (size > AAC_MAX_AU)
+			return DEC_ERR_CORRUPT;
+		if (!dec_pread(s->rd, s->au_buf, size, off))
+			return DEC_ERR_IO;
+		s->au_len = size;
+		s->au_used = 0;
+		s->blocks_left = 1;
+	} else {
+		struct tags_adts_frame f;
+		if (din_need(&s->in, 7) < 7)
+			return s->in.error ? DEC_ERR_IO : 0;
+		if (!tags_adts_frame(din_ptr(&s->in), &f) || !adts_ok(s, &f)) {
+			if (!adts_sync(s, &f, false))
+				return s->in.error ? DEC_ERR_IO : 0;
+		}
+		dec_seekidx_add(&s->idx, s->au, din_tell(&s->in));
+		if (din_need(&s->in, f.frame_len) < f.frame_len)
+			return s->in.error ? DEC_ERR_IO : 0;
+		s->au_len = f.frame_len - f.header_len;
+		memcpy(s->au_buf, din_ptr(&s->in) + f.header_len, s->au_len);
+		din_skip(&s->in, f.frame_len);
+		s->au_used = 0;
+		/* With a CRC, multiple blocks carry position fields this framer doesn't read. */
+		s->blocks_left = f.header_len == 7 ? f.raw_blocks : 1;
+	}
+	memset(s->au_buf + s->au_len, 0, AAC_AU_PAD);
+	return 1;
+}
+
+/* Decodes one raw data block from au_buf into out. Returns the decoder status. */
+static int decode_block(struct aac *s) {
+	s->ext.pInputBuffer = s->au_buf + s->au_used;
+	s->ext.inputBufferCurrentLength = (Int)(s->au_len - s->au_used);
+	s->ext.inputBufferMaxLength = 0;
+	s->ext.inputBufferUsedLength = 0;
+	s->ext.remainderBits = 0;
+	s->ext.pOutputBuffer = s->out;
+	s->ext.pOutputBuffer_plus = &s->out[2048];
+	s->ext.repositionFlag = false;
+	int e = PVMP4AudioDecodeFrame(&s->ext, s->mem);
+	uint32_t used = (uint32_t)s->ext.inputBufferUsedLength;
+	s->au_used = used > s->au_len - s->au_used ? s->au_len : s->au_used + used;
+	if (s->blocks_left)
+		s->blocks_left--;
+	if (s->au_used >= s->au_len)
+		s->blocks_left = 0;
+	return e;
+}
+
+/* Next block of output into pcm. 1, 0 at the end, or DEC_ERR_*. */
+static long next_frame(struct aac *s) {
+	if (!s->blocks_left) {
+		long r = read_au(s);
+		if (r <= 0)
+			return r;
+		s->au++;
+	}
+	int e = decode_block(s);
+	uint32_t n = s->spf;
+	if (e != MP4AUDEC_SUCCESS) {
+		memset(s->out, 0, (size_t)n * 2 * sizeof(int16_t));
+	}
+	if (s->ch == 1) {
+		for (uint32_t i = 0; i < n; i++)
+			s->out[i] = s->out[2 * i];
+	}
+	s->pcm.len = n;
+	s->pcm.pos = 0;
+	return 1;
+}
+
+static void rewind_stream(struct aac *s) {
+	s->au = 0;
+	s->blocks_left = 0;
+	if (s->mp4)
+		mp4_seek_sample(s->rd, &s->trk, &s->cur, 0);
+	else
+		din_seek(&s->in, s->first);
+}
+
+/* Decodes the first access units to learn the real output format, then starts again. */
+static int settle(struct aac *s) {
+	int r = init_decoder(s, true);
+	unsigned ok = 0;
+
+	if (r != DEC_OK)
+		return r;
+	s->ch = 2;
+	s->spf = 2048;
+	for (unsigned i = 0; i < 3 && ok < 2; i++) {
+		long n = read_au(s);
+		if (n < 0)
+			return (int)n;
+		if (n == 0)
+			break;
+		if (decode_block(s) == MP4AUDEC_SUCCESS)
+			ok++;
+		s->blocks_left = 0;
+	}
+	if (ok == 0)
+		return DEC_ERR_CORRUPT;
+	int up = s->ext.aacPlusUpsamplingFactor == 2 ? 2 : 1;
+	int ext_aot = s->ext.extendedAudioObjectType;
+	bool sbr = up == 2 && ext_aot != AOT_LC && ext_aot != AOT_LTP;
+	bool ps = ext_aot == AOT_PS;
+	int enc_ch = s->ext.encodedChannels;
+	/* The decoded frames report the output rate, doubled whenever SBR was assumed. */
+	uint32_t trial_rate = (uint32_t)s->ext.samplingRate;
+	r = init_decoder(s, sbr);
+	if (r != DEC_OK)
+		return r;
+	s->rate = sbr || up == 1 ? trial_rate : trial_rate / 2;
+	s->spf = sbr ? 2048 : 1024;
+	s->ch = (enc_ch >= 2 || ps) ? 2 : 1;
+	if (s->rate == 0)
+		return DEC_ERR_CORRUPT;
+	rewind_stream(s);
+	s->pcm.buf = s->out;
+	s->pcm.ch = s->ch;
+	return DEC_OK;
+}
+
+static int open_common(struct aac *s) {
+	/* PV's SBR bit reader fetches two bytes ahead, past the payload buffer that ends its
+	 * state. */
+	s->mem = calloc(1, PVMP4AudioDecoderGetMemRequirements() + 4);
+	if (!s->mem)
+		return DEC_ERR_NOMEM;
+	int r = settle(s);
+	if (r != DEC_OK) {
+		free(s->mem);
+		s->mem = NULL;
+	}
+	return r;
+}
+
+static int adts_open(void *state, const struct dec_reader *rd, const struct dec_probe *p) {
+	struct aac *s = state;
+	struct tags_adts_frame f;
+
+	s->end = p->audio_end;
+	din_init(&s->in, rd, s->in_buf, sizeof(s->in_buf), p->audio_start, p->audio_end);
+	if (!adts_sync(s, &f, true))
+		return s->in.error ? DEC_ERR_IO : DEC_ERR_FORMAT;
+	s->h0 = f;
+	s->first = din_tell(&s->in);
+	/* AudioSpecificConfig: object type, rate index, channel configuration. */
+	s->asc[0] = (uint8_t)(f.object_type << 3 | f.rate_index >> 1);
+	s->asc[1] = (uint8_t)((f.rate_index & 1) << 7 | (f.channels & 7) << 3);
+	s->asc_len = 2;
+	dec_seekidx_init(&s->idx, 43);
+	int r = open_common(s);
+	if (r != DEC_OK)
+		return r;
+	s->duration_ms = p->duration_ms;
+	s->bitrate = p->bitrate;
+	s->aus = (uint64_t)s->duration_ms * s->rate / 1000 / s->spf;
+	return DEC_OK;
+}
+
+static int m4a_open(void *state, const struct dec_reader *rd, const struct dec_probe *p) {
+	struct aac *s = state;
+	int r;
+
+	s->mp4 = true;
+	s->rd = rd;
+	r = mp4_open_track(rd, p->size, &s->trk);
+	if (r != DEC_OK)
+		return r;
+	if (s->trk.asc_len) {
+		memcpy(s->asc, s->trk.asc, s->trk.asc_len);
+		s->asc_len = s->trk.asc_len;
+	} else {
+		/* MPEG-2 AAC without a decoder config: LC from the sample entry. */
+		static const uint32_t rates[] = {96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050,
+		        16000, 12000, 11025, 8000, 7350};
+		unsigned i;
+		for (i = 0; i < 13 && rates[i] != s->trk.sample_rate; i++)
+			;
+		if (i == 13 || s->trk.channels == 0 || s->trk.channels > 2)
+			return DEC_ERR_UNSUPPORTED;
+		s->asc[0] = (uint8_t)(AOT_LC << 3 | i >> 1);
+		s->asc[1] = (uint8_t)((i & 1) << 7 | s->trk.channels << 3);
+		s->asc_len = 2;
+	}
+	if (!mp4_seek_sample(rd, &s->trk, &s->cur, 0))
+		return DEC_ERR_CORRUPT;
+	r = open_common(s);
+	if (r != DEC_OK)
+		return r;
+	s->aus = s->trk.samples;
+	/* Edit list: priming at the start, padding at the end (in output samples). */
+	uint64_t frames = s->aus * s->spf;
+	if (s->trk.edit_start > 0)
+		s->start_skip = (uint32_t)((uint64_t)s->trk.edit_start * s->rate / s->trk.timescale);
+	if (s->trk.edit_duration && s->trk.movie_timescale) {
+		s->total = s->trk.edit_duration * s->rate / s->trk.movie_timescale;
+		if (s->total + s->start_skip > frames)
+			s->total = frames > s->start_skip ? frames - s->start_skip : 0;
+	} else {
+		s->total = 0;
+	}
+	uint64_t len = s->total ? s->total : frames;
+	s->duration_ms = (uint32_t)(len * 1000 / s->rate);
+	if (s->duration_ms)
+		s->bitrate = (uint32_t)(p->size * 8000 / s->duration_ms);
+	s->pcm.skip = s->start_skip;
+	s->pcm.total = s->total;
+	return DEC_OK;
+}
+
+static void aac_info(void *state, struct dec_info *out) {
+	struct aac *s = state;
+
+	memset(out, 0, sizeof(*out));
+	out->format = s->mp4 ? TAGS_FMT_M4A : TAGS_FMT_AAC;
+	out->channels = s->ch;
+	out->sample_rate = s->rate;
+	out->duration_ms = s->duration_ms;
+	out->bitrate = s->bitrate;
+	out->frames = s->total;
+	out->seekable = s->duration_ms != 0;
+}
+
+static long aac_decode(void *state, int16_t *pcm, size_t max) {
+	struct aac *s = state;
+	size_t done = 0;
+
+	while (done < max && !dec_pcm_ended(&s->pcm)) {
+		done += dec_pcm_take(&s->pcm, pcm + done * s->ch, max - done);
+		if (done == max || dec_pcm_ended(&s->pcm))
+			break;
+		long r = next_frame(s);
+		if (r < 0)
+			return done ? (long)done : r;
+		if (r == 0)
+			break;
+	}
+	return (long)done;
+}
+
+/* ADTS: positions the input at access unit `target`, exactly when the index or a short scan
+ * reaches it, else by the average byte rate. */
+static void adts_seek_au(struct aac *s, uint64_t target) {
+	uint64_t at_au, at_off;
+	struct tags_adts_frame f;
+
+	if (!dec_seekidx_find(&s->idx, target, &at_au, &at_off)) {
+		at_au = 0;
+		at_off = s->first;
+	}
+	din_seek(&s->in, at_off);
+	const uint64_t scan_au = at_au, scan_off = at_off;
+	while (at_au < target && din_tell(&s->in) - at_off <= DEC_SEEK_SCAN_MAX) {
+		if (din_need(&s->in, 7) < 7)
+			break;
+		if (!tags_adts_frame(din_ptr(&s->in), &f) || !adts_ok(s, &f)) {
+			if (!adts_sync(s, &f, false))
+				break;
+		}
+		dec_seekidx_add(&s->idx, at_au, din_tell(&s->in));
+		din_skip(&s->in, f.frame_len);
+		at_au++;
+	}
+	if (at_au < target && s->aus) {
+		/* Estimated from the AU size the scan saw, or else from the stream's start. */
+		uint64_t here = din_tell(&s->in), off;
+		if (at_au > scan_au)
+			off = here + (here - scan_off) * (target - at_au) / (at_au - scan_au);
+		else
+			off = s->first + (s->end - s->first) * target / s->aus;
+		din_seek(&s->in, off < s->end ? off : s->end);
+		if (!adts_sync(s, &f, false))
+			din_seek(&s->in, s->end);
+		at_au = target;
+	}
+	s->au = at_au;
+}
+
+static long aac_seek(void *state, uint32_t ms) {
+	struct aac *s = state;
+	uint64_t sample = (uint64_t)ms * s->rate / 1000 + s->start_skip;
+	uint64_t target = sample / s->spf;
+	/* One AU for the overlap; with SBR, PV's envelopes take about eight AUs after a reset to
+	 * reach their level (before that the SBR band is up to 16 dB low). */
+	uint32_t preroll = s->spf == 2048 ? 8 : 1;
+
+	if (s->aus && target >= s->aus) {
+		target = s->aus - 1;
+		sample = target * s->spf;
+	}
+	uint64_t from = target > preroll ? target - preroll : 0;
+	if (s->mp4) {
+		if (!mp4_seek_sample(s->rd, &s->trk, &s->cur, (uint32_t)from))
+			return DEC_ERR_CORRUPT;
+		s->au = from;
+	} else {
+		adts_seek_au(s, from);
+	}
+	/* A fresh decoder rather than PVMP4AudioDecoderResetBuffer, which leaves SBR state behind:
+	 * the output after a seek then does not depend on what was played before. */
+	int r = init_decoder(s, s->aac_plus);
+	if (r != DEC_OK)
+		return r;
+	s->blocks_left = 0;
+	s->pcm.len = s->pcm.pos = 0;
+	s->pcm.skip = (uint32_t)((target - s->au) * s->spf + sample % s->spf);
+	uint64_t pos = target * s->spf + sample % s->spf;
+	pos = pos > s->start_skip ? pos - s->start_skip : 0;
+	s->pcm.done = pos;
+	return (long)(pos * 1000 / s->rate);
+}
+
+static void aac_close(void *state) {
+	free(((struct aac *)state)->mem);
+}
+
+const struct dec_backend dec_backend_aac = {
+        .name = "pvaac",
+        .format = TAGS_FMT_AAC,
+        .rank = DEC_RANK_ARM,
+        .state_size = sizeof(struct aac),
+        .open = adts_open,
+        .info = aac_info,
+        .decode = aac_decode,
+        .seek = aac_seek,
+        .close = aac_close,
+};
+
+const struct dec_backend dec_backend_m4a = {
+        .name = "pvaac",
+        .format = TAGS_FMT_M4A,
+        .rank = DEC_RANK_ARM,
+        .state_size = sizeof(struct aac),
+        .open = m4a_open,
+        .info = aac_info,
+        .decode = aac_decode,
+        .seek = aac_seek,
+        .close = aac_close,
+};
