@@ -141,7 +141,7 @@ The bank layout is **(verify)**: 4 MiB read-while-write banks are assumed.
 |---|---|---|
 | BCORE, EELITE | A0000000–A007FFFF | kept; EELITE readable for calibration |
 | fw | A0080000–A0F7FFFF | FW89 image, banks 0–3 |
-| dspfw | A0F80000–A0FBFFFF | DSP startup stream from the user's fullflash, kept outside the image so it survives updates |
+| stock | A0F80000–A0FBFFFF | Vendor code copied from the user's fullflash at build time (D19): the DSP startup stream, plus any temporary stock routines. Kept outside the image so it survives updates |
 | crashlog | A0FC0000–A0FFFFFF | panic dump |
 | data | A1000000–A3F3FFFF | littlefs `/data`: everything up to EEFULL (old firmware tail, TEGIC, the FFS regions, the empty unnamed region) |
 | EEFULL | A3F40000–A3FBFFFF | kept; readable for calibration |
@@ -157,7 +157,7 @@ read-while-write partitions are **(verify)**.
 | BCORE, EELITE | A0000000–A005FFFF | kept; EELITE readable for calibration |
 | spare | A0060000–A007FFFF | FW89's (stock UNUSED, empty). It shares the first bank with the code, so it suits only rarely written records; v1 leaves it erased |
 | fw | A0080000–A0F7FFFF | FW89 image |
-| dspfw | A0F80000–A0FBFFFF | DSP startup stream |
+| stock | A0F80000–A0FBFFFF | vendor code from the user's fullflash (D19) |
 | crashlog | A0FC0000–A0FFFFFF | panic dump |
 | data | A1000000–A3F9FFFF | littlefs `/data`: everything up to EEFULL (old firmware tail, the FFS regions, the empty unnamed region) |
 | EEFULL | A3FA0000–A3FDFFFF | kept; readable for calibration |
@@ -166,7 +166,7 @@ read-while-write partitions are **(verify)**.
 **Rules:**
 - **FW89's own layout (D8).** The stock partition table is ignored. Only the kept regions
   (BCORE, EELITE, EEFULL) are fixed; everything else is laid out here.
-- **Same slots on both phones.** fw, dspfw and crashlog sit at the same addresses on both
+- **Same slots on both phones.** fw, stock and crashlog sit at the same addresses on both
   phones, so most of the image layout is shared. Only the data region's end and block size
   differ.
 - **Code and data never share a bank.** The fw banks are never programmed while FW89 runs (only
@@ -213,7 +213,8 @@ build/el71/flash.bin` (TypeScript):
    in `boards/el71.toml` holds data (a blank kept region means a wrong board or a damaged dump).
    Abort on any mismatch. The stock partition table is not consulted (D8).
 2. Extract the DSP startup stream (address from the board overlay, verified against the accepted
-   SHA-256 list) into dspfw.
+   SHA-256 list), and any stock routines the board lists (D19), into the stock region with an
+   index.
 3. Write the image and erase the data region. littlefs is formatted by FW89 on first boot; a host
    formatter (`tools/mklfs`, from the littlefs submodule) can pre-load test files.
 4. Verify that the kept regions (BCORE, EELITE, EEFULL) are byte-identical to the base.
@@ -284,8 +285,11 @@ web-tools, V_Klay). It never contains the bootcore.
 - `hal/keypad` scans the matrix from the board tables, debounces and repeats.
 - END arrives through the PMIC on KP_IN0. The EL71 slider is a GPIO.
 - `platform/input` delivers press, release and repeat events with timestamps.
-- The UI maps keys to roles: softkeys left/centre/right, navigation, END (back; long press is
-  power), music, play/pause, volume. Game actions are mapped per board for apps.
+- The UI maps keys to roles: softkeys left/centre/right, navigation, END, app switcher, music,
+  play/pause, volume. Game actions are mapped per board for apps.
+- **END (D20):** short press goes back one screen; long press goes to the idle screen; long
+  press on the idle screen opens the power-off dialog.
+- **App switcher (D20):** the S75's BROWSER key, the EL71's PTT side key.
 - END is ignored until its first release after power-on.
 
 ### Storage
@@ -307,10 +311,10 @@ web-tools, V_Klay). It never contains the bootcore.
 **DSP manager** (`platform/dsp`) owns:
 - the DSP: reset, the boot protocol and the three command pipes, with per-pipe queues and
   completion interrupts;
-- the startup stream from the dspfw region, chosen by mask-ROM ID and hash (D12);
+- the startup stream from the stock region, chosen by mask-ROM ID and hash (D12);
 - FW89's own DSP code: extra PLOAD records and run-time overlays via WRITE_PROG, plus routes for
   user-extension command IDs 53–66. This code is FW89's (MIT), so it is built into the FW89
-  image as read-only data; the dspfw region holds only the stock stream.
+  image as read-only data; the stock region holds only the stock stream.
 
 **Pipe use:** pipe 0 is reserved for a future layer 1, pipe 1 carries configuration, pipe 2
 carries PCM.
@@ -345,7 +349,7 @@ audio tests have no S75 board (risk 3 in the roadmap).
 
 **powerd** handles:
 - the boot reason, from the PMIC; charger present at power-on → charge-only mode;
-- power-off: END long press → sync files → DSP `PW_DOWN` → LCD off → PMIC off;
+- power-off: END long press on the idle screen → sync files → DSP `PW_DOWN` → LCD off → PMIC off;
 - the battery gauge, read from the ADC battery channel with the board's divider and EELITE
   calibration (read only), through a voltage curve with smoothing;
 - the low-battery warning and shutdown;
@@ -375,8 +379,12 @@ PMIC traces.
 ### UI
 
 - **Toolkit:** LVGL v9, RGB565.
-- **App manager:** a static app table in v1 (loadable later), app lifecycle, a screen stack, and a
-  system-modal layer for alerts, charging, low battery and keypad lock (and calls later).
+- **App manager:** a static app table in v1 (loadable later) and the app lifecycle.
+  - **Several apps run at once (D20).** Each running app keeps its own screen stack. Going to
+    the idle screen or switching apps pauses an app without closing it.
+  - **The switcher** lists the running apps with their current screens; you switch to one or
+    close it. A limit on running apps (from the memory budget) closes the least recently used.
+  - A system-modal layer for alerts, charging, low battery and keypad lock (and calls later).
 - **Chrome:** a status bar and a softkey bar.
 - **Theme:** generated from the approved mockups' design tokens (JSON), with two density classes:
   compact (132x176) and regular (240x320). The approved mockup page is the reference (D9; T0.3).

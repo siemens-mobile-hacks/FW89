@@ -255,3 +255,38 @@ it impossible. To keep it open:
   run host tests.
 
 *Why:* the owner declined an emulator-only replacement bootcore for blob-free CI.
+
+## D19. When unsure, follow the stock firmware; Siemens code only as a temporary fallback
+
+*Owner, 2026-12-06.* For hardware sequences FW89 doesn't fully understand (SDRAM init was the
+first case):
+1. **Follow the stock sequence exactly:** same registers, values, order and delays, written up as
+   facts in `doc/hw/` (D14). Don't "improve" it until the reason for each step is known.
+2. **If that isn't possible** (for example, the routine is too large or too opaque to write up),
+   FW89 may run the stock routine itself as a temporary measure:
+   - like the DSP stream (D1, D12), it is copied from the user's fullflash at build time into
+     the `stock` flash region, checked against accepted SHA-256 hashes per firmware version,
+     and never committed;
+   - only self-contained routines (no calls into the rest of the stock firmware, no stock RAM
+     state); otherwise fall back to replaying its recorded register writes;
+   - each one is listed in `doc/stock-code.md` with its source address, why it is needed, and
+     the roadmap task that replaces it.
+
+*Why:* it gets FW89 running on real hardware sooner without guessing at sequences that can
+damage nothing but are hard to debug, and keeps the repository free of Siemens code (D6).
+
+## D20. UI navigation and running apps
+
+*Owner, 2026-12-06, reviewing the first mockups (T0.3):*
+- **END:** short press goes back one screen; long press goes to the idle screen. On the idle
+  screen a long press opens the power-off dialog (coordinator's resolution, since power-off needs
+  a key too).
+- **Running apps:** apps keep running when you leave them. A key shows the list of running apps
+  and their screens to switch between: BROWSER on the S75. The EL71 has no BROWSER key (MUSIC
+  sits in its matrix position), so it uses the PTT side key, which v1 doesn't otherwise use
+  (coordinator's choice).
+- **CJK text:** the owner can't judge its legibility. Keep the CJK fallback at the largest size
+  that fits, and treat legibility as unverified.
+
+*Consequence:* the app manager runs several apps at once, each with its own screen stack, within
+the memory budget (architecture §6 "UI", §8).

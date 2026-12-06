@@ -15,6 +15,7 @@ phones later.
 - [Decisions](doc/decisions.md): what was decided, when and why.
 - [Architecture](doc/architecture.md): layers, flash image, boot, subsystems.
 - [Roadmap](doc/roadmap.md): milestones, tasks, dependencies and risks for version 1.
+- [Development](doc/development.md): toolchain setup, third-party pins, checks, worktrees.
 - [Task briefs](doc/tasks/): one brief per roadmap task.
 - [Research](doc/research/): what is known about the hardware, the stock firmware, the DSP, the
   emulator and related projects, with sources.

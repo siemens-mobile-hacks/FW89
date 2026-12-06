@@ -23,11 +23,11 @@ Status "planned" means a roadmap task will add it.
 
 | Component | License | Where | Use | Status |
 |---|---|---|---|---|
-| Apache NuttX | Apache-2.0 | `third_party/nuttx` (submodule) | Kernel, VFS, littlefs/vfat glue, MTD, pthreads, mqueues | planned (T0.1) |
-| NuttX apps | Apache-2.0 | `third_party/nuttx-apps` (submodule) | NSH and `ostest` for bring-up and debug builds only | planned (T0.1) |
-| pmb887x bsp | MIT | `third_party/bsp` (submodule) | Board TOMLs, register data, generated headers; reference tests | planned (T0.1) |
-| littlefs | BSD-3-Clause | `third_party/littlefs` (submodule) | Flash file system; host tool `mklfs` | planned (T0.1) |
-| LVGL v9 | MIT | `third_party/lvgl` (submodule) | UI toolkit | planned (T0.1) |
+| Apache NuttX | Apache-2.0 | `third_party/nuttx` (submodule) | Kernel, VFS, littlefs/vfat glue, MTD, pthreads, mqueues | submodule, `nuttx-13.1.1` |
+| NuttX apps | Apache-2.0 | `third_party/nuttx-apps` (submodule) | NSH and `ostest` for bring-up and debug builds only | submodule, `nuttx-13.1.1` |
+| pmb887x bsp | MIT | `third_party/bsp` (submodule) | Board TOMLs, register data, generated headers; reference tests | submodule, commit `e0a5937` (the emulator's pin) |
+| littlefs | BSD-3-Clause | `third_party/littlefs` (submodule) | Flash file system; host tool `mklfs` | submodule, `v2.11.3` |
+| LVGL v9 | MIT | `third_party/lvgl` (submodule) | UI toolkit | submodule, `v9.6.0` |
 | TJpgDec (bundled with LVGL) | ChaN's permissive license | inside LVGL | Cover art JPEG decode | planned (T5.3) |
 | lodepng (bundled with LVGL) | zlib | inside LVGL | Cover art PNG decode | planned (T5.3) |
 | PacketVideo MP3 decoder (AOSP `mp3dec`) | Apache-2.0 | `third_party/codecs/pvmp3` (vendored) | ARM fallback MP3 decoder | planned (T5.1) |
