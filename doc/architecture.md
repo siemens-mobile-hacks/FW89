@@ -250,13 +250,7 @@ web-tools, V_Klay). It never contains the bootcore.
    - The Infineon VIC feeds `arm_decodeirq`.
    - FIQ is reserved for a future GSM layer 1; for now it logs.
    - GPTU0 drives the tick (tickless later), STM is the clock source, and USART0 is the console.
-6. **SVC handler:** decodes the `swi` immediate (ARM: imm24 at LR−4; Thumb: imm8 at LR−2,
-   chosen by SPSR.T).
-   - NuttX's own system-call numbers go to NuttX.
-   - Every other number goes to a weak `fw89_foreign_swi()` hook, reserved for a possible ElfPack
-     layer (D17).
-   - NuttX itself uses `svc #0`, so `swi 0` can't reach the hook; an ElfPack layer would have to
-     tell the two apart another way (open, D17).
+6. **Vectors and SVC:** the SVC handler is NuttX's own (no foreign-SWI hook, D17).
    - The chip owns the head and the vector table. Vectors are high (0xFFFF0000), one 4 KiB SRAM
      page; VA 0 stays unmapped so NULL dereferences fault (S0.1).
 7. **Board init:**
@@ -311,7 +305,7 @@ web-tools, V_Klay). It never contains the bootcore.
 - **Card** (both v1 phones): `hal/mmci` plus the SD protocol (after the validated bsp
   `unit/mmci/sdcard.c`) → block device → vfat with long names at `/card`. Card detect and power
   are handled. Phones without a slot keep media in `/data`, and the UI must not assume a card.
-- **Path aliases:** `lib/path` maps `0:\` to `/data` and `4:\` to `/card` (D8).
+- **Paths:** POSIX only, `/data` and `/card`; no drive letters (D17).
 
 ### DSP and audio
 
@@ -431,7 +425,6 @@ The idle-screen widget, the side keys and the headset button send commands over 
 |---|---|
 | Loadable apps / SDK (next) | The SDK boundary, `lib/elfload`, the app manager's app table |
 | J2ME via phoneME (D16) | javacall can be built on the SDK: canvas surfaces for LCDUI, key events with game actions, tones (MIDI to follow), files and record storage, audio through audiod. The license question must be settled first. |
-| ElfPack layer (D17) | The foreign-SWI hook, drive-letter paths, the ELF relocator |
 | Telephony | FIQ and ITCM reserved for layer 1; DSP pipe 0 reserved; audio focus with call priority; a future `services/telephony` with OsmocomBB layers 2/3 over the bus (GPLv3 when enabled, D6) |
 | USB, Bluetooth | `hal/` and `platform/` slots; the emulator models neither, so these are hardware-phase work |
 

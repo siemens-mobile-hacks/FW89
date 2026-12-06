@@ -110,11 +110,10 @@ owner forwards anything worth sending.
   - Each board overlay defines FW89's map; it is not read from the stock firmware.
 - The old FFS regions are reformatted as littlefs, and old files are not imported.
 - The memory card uses FAT with long file names.
-- Paths can be written with drive letters: `0:\` is internal storage, `4:\` is the card.
+- Paths are POSIX only (`/data`, `/card`); drive letters were dropped with D17.
 
 *Why:* littlefs is power-loss safe and well tested. A Siemens FFS implementation would only buy
-compatibility with the stock firmware, which FW89 replaces anyway. The drive letters keep a later
-ElfPack layer possible (D17).
+compatibility with the stock firmware, which FW89 replaces anyway.
 
 *What the regions hold:* checked in EL71v45 and S75v40lg1 (non-0xFF share per region):
 
@@ -235,19 +234,15 @@ while the foundations are laid.
 *Consequence for v1:* the SDK offers a canvas surface LCDUI can draw on, key press/release/repeat
 events with game actions, tones (MIDI later), and file and record storage.
 
-## D17. ElfPack compatibility: on the radar only
+## D17. No stock Siemens ELFs (ElfPack, swilib)
 
-Running existing Siemens ELFs through a swilib emulation layer is not planned, but v1 must not make
-it impossible. To keep it open:
-- the SVC handler dispatches on the `swi` immediate and has a hook for numbers that aren't
-  NuttX's;
-- paths accept drive letters;
-- the planned ELF loader handles ARM relocations.
+*Owner, 2026-12-06:* "Forget stock Siemens elfs." FW89 will not run existing Siemens ELFs, and v1
+keeps nothing for it:
+- no foreign-SWI hook; the SVC handler is NuttX's own;
+- no drive-letter paths (`0:\`, `4:\`); paths are POSIX only;
+- the ELF loader (T7.3) is for FW89's own loadable apps built against the SDK (D16).
 
-*Open (S0.1):* NuttX's own system calls use `svc #0`, so a swilib `swi 0` can't be routed to the
-hook by immediate alone. Settle this if the ElfPack layer is ever taken up.
-
-*Why:* the owner may want it later. Reference: elfloader3-linux, the swilib docs.
+*Replaces* the earlier "on the radar only" decision of the same number.
 
 ## D18. CI: local first, no synthetic boot stub
 

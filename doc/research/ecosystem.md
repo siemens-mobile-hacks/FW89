@@ -62,7 +62,7 @@ case a later feature imports stock data.
 siemens-mobile-hacks/sdk) or, historically, IAR. ElfPack/ELFLoader loads them.
 
 **elfloader3-linux** (siemens-mobile-hacks) reimplements part of swilib on Linux. It is the
-reference if FW89 ever adds an ElfPack layer (decision D17).
+reference for that ABI; FW89 won't run stock Siemens ELFs (decision D17).
 
 ## Prior art
 
