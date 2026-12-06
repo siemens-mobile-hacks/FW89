@@ -179,3 +179,10 @@ exactly these names.
   - Real-flash tests need `FW89_FULLFLASH_EL71` and `FW89_FULLFLASH_S75` set; without them they
     are skipped, so set both before claiming a pass.
   - A dummy-image flash reaches PC 0xA0080100 in the emulator on both phones.
+- **S0.2** (`doc/hw/dsp-*.md`, D22):
+  - `--trace-io` with the `AMP` channel makes the emulator exit; leave it out.
+  - S75 MP3 playback halts the stock firmware in the emulator; use WAV for S75 stock traces.
+  - Ghidra addresses in the community DSP docs are for EL71_2022 firmware, not EL71v45: check
+    before using them.
+  - Stream hashes for both phones are in `scripts/blob-hashes.txt`; the extraction recipe is in
+    `doc/hw/dsp-boot.md`.
