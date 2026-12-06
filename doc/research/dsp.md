@@ -49,13 +49,11 @@ patches program RAM and sets the runtime-command trampolines.
 - FW89 uses this stream permanently and adds its own records after it (decision D12). It is
   Siemens code: extract it from the user's fullflash at build time and never commit it. The bsp
   commits such streams as `bsp/unit/dsp/hle/user-rom-*.inc`; FW89 must not reference those files.
-- **Free program RAM:** about 1.3k of the 8k words are left after the 0801 stream (inference from
-  the stream size; the exact free map is spike S0.2's job).
-- **Stock stream on the S75:** the S75 has the same mask ROM 0801 (`siemens-sg2-x75.toml`), but
-  its stream's address and contents are unknown, and so is its audio command sequence: the bsp's
-  audio tests have no S75 board (S0.2 finds both). The S75's own firmware has an MP3 player, so
-  its stream very likely carries a PCM path. It may use different command IDs from the EL71's
-  (x75 platform branch), hence per-board DSP "personalities".
+- **Free program RAM:** EL71 P:1A59–1FBF, S75 P:1A5E–1FBF
+  ([../hw/dsp-memory-map.md](../hw/dsp-memory-map.md)).
+- **Stock stream on the S75:** 0801 at 0xA0CBF584, the EL71's stream plus 5 program words; same
+  command IDs and PCM buffer, with a few sequence differences
+  ([../hw/dsp-boot.md](../hw/dsp-boot.md), [../hw/dsp-audio-s75.md](../hw/dsp-audio-s75.md)).
 - **Stock stream on the S68 (later):** its own firmware has no MP3/AAC player, so its stream may
   lack these routes. Fallbacks:
   - the EL71 stream (same mask 0801; SE89 runs EL71 audio on an S68);
@@ -100,11 +98,11 @@ The validated EL71 configuration (`el71.c`, lines 320–340):
 - Completion flag BIT(8).
 - The voiceband/AFE path runs at 8,000 Hz.
 
-Whether stereo works on this path is open (S0.2).
+Mono and stereo both work; rates are 32, 44.1 and 48 kHz ([../hw/dsp-audio-el71.md](../hw/dsp-audio-el71.md)).
 
 There is **no evidence of an MP3 or AAC decoder in the DSP**. The stock firmware decodes MP3 and
-AAC on the ARM with PacketVideo ([stock-firmware.md](stock-firmware.md)). Whether the voice-memo
-path decodes AMR on the DSP is an open question for S0.2.
+AAC on the ARM with PacketVideo ([stock-firmware.md](stock-firmware.md)). AMR is decoded on the
+DSP by the mask ROM (command 25; D22).
 
 ## Running FW89 code on the DSP
 

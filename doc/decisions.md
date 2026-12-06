@@ -182,7 +182,7 @@ but their S75 acceptance waits for the emulator.
 ## D12. The stock DSP startup stream is used permanently
 
 The DSP is started with the stock startup stream, extracted at build time from the user's
-fullflash (EL71: 0xA0C83C18 for mask ROM 0801; the S75's address is found by spike S0.2). FW89's own DSP code is added with extra PLOAD
+fullflash (mask ROM 0801: EL71 0xA0C83C18, S75 0xA0CBF584; [hw/dsp-boot.md](hw/dsp-boot.md)). FW89's own DSP code is added with extra PLOAD
 records and WRITE_PROG.
 
 *Why:* the stream sets up the command routes that the audio path depends on. The owner chose to
@@ -312,3 +312,15 @@ switcher, the Viktor89 boot screen, no `C` key). Every other choice in draft 1 s
 
 *Why:* it is enough for the MVP. The design may be reworked later; UI code should take the theme
 from `doc/ui/tokens.json` so that a rework stays cheap.
+
+## D22. DSP audio facts turned into rules (S0.2)
+
+*Coordinator, 2026-12-06, from S0.2's write-ups in `doc/hw/dsp-*.md`; within D11/D12:*
+- **Output rates:** FW89 plays PCM through the stock path only at 32, 44.1 or 48 kHz (the three
+  I2S clock profiles, PMIC DAC rate codes 6, 7, 8). Other rates are resampled first, until the
+  stock path's sub-32 kHz mechanism is understood.
+- **FW89's own DSP code** goes at P:1A5E or higher (free on both phones: EL71 from P:1A59, S75
+  from P:1A5E, to P:1FBF, about 1.38k words), and its command IDs come from 53–66 (routed to the
+  mask ROM's reject handler by both stock streams).
+- **AMR-NB** is decoded by the mask ROM (command 25), so it is the DSP backend for `.amr`.
+  opencore-amr stays the ARM fallback (and the only AMR-WB decoder).
