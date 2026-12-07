@@ -23,8 +23,8 @@ python3 tools/fw89.py build --board s75 --config bare --ram   # the bare-metal f
 The `.bin` is the payload for `boot.sh`: an ARM branch at 0x00, the bsp's `PMB8876` header at 0x04
 (load and start address 0xB0000000, board `siemens-<board>`), FW89's header fields at 0x40 with
 flags bit 2 (RAM-boot image), and the code from 0x100 (`tools/ramboot/mkram.py`). `boot.sh` needs
-no address options. Sizes at the time of writing: S75 1.49 MB release, 2.04 MB debug; EL71 2.62 MB
-release, 3.17 MB debug; bare 4.8 KB.
+no address options. Sizes at the time of writing: S75 2.02 MB release, 2.11 MB debug; EL71 3.15 MB
+release, 3.24 MB debug; bare 4.8 KB.
 
 ## What is different from a flash image
 
@@ -40,7 +40,7 @@ release, 3.17 MB debug; bare 4.8 KB.
 | Console | 115200 | the rate `boot.sh --speed` set, measured from USART0 before the clock switch |
 | `/data` | littlefs on the flash's data region | littlefs on a 1 MiB RAM MTD, empty at every start (`CONFIG_FW89_RAMBOOT_DATA_SIZE`) |
 | DSP stream | from FW89's stock region | read in place from the stock firmware (`[dsp] stream` of the board overlay), same hash check |
-| Memory card | read/write | **read-only**: `/card` mounted `MS_RDONLY`, `platform/sd` refuses every write (`--card-write` turns writes on) |
+| Memory card | read/write | **read-only**: the card driver reports it as not write-able, so FAT mounts it read-only (NuttX patch 0003) and refuses changes with EROFS; `platform/sd` refuses every write as well (`--card-write` turns writes on) |
 | PMIC | every value FW89 needs | **only the stock's values** (below); CHARGE_CONTROL never written |
 | Backlight, volume at start | level 5, step 10/12 | level 1 (PWM 0x08), step 2 |
 | `fw89 rww` | yes | no (no flash writer) |
@@ -88,14 +88,14 @@ write in its traces against it.
 | 0x40, 0x41, 0x45, 0x51, 0x54 GAIN_0/1/3/6/9 | 39 | boot; S75 playback stop (40, 41) |
 | 0x44 GAIN_2 | 79 | boot, both |
 | 0x42 MONO_CONTROL | 00; S75 01, EL71 02 | playback stop / start |
-| 0x43 STEREO_CONTROL | 00; EL71 also 22 | playback stop; EL71 headset (dsp-audio-el71 fact 35) |
+| 0x43 STEREO_CONTROL | 00; EL71 also 22, 01 | playback stop; EL71 headset mono and stereo (dsp-audio-el71 facts 35, 49) |
 | 0x48, 0x49, 0x4A, 0x4B, 0x4C, 0x4D, 0x4E, 0x56, 0x57 | 00 | boot, playback stop |
 | 0x4F SWITCH_MUX_4 | 00, 03 | playback stop / start |
 | 0x50 GAIN_4_5 (loudspeaker) | 39, B9; S75 87-A3 every second (steps 16-2); EL71 88-98 every second and 82-87 (steps 2-16) | boot, mute/stop, the volume sweeps |
-| 0x52 DAC_CONTROL | 00, 72 | playback stop / start |
+| 0x52 DAC_CONTROL | 00, 72, 70 | playback stop / start; 70 stereo (dsp-audio-s75 fact 16, dsp-audio-el71 fact 49) |
 | 0x53 GAIN_7_8 (headset) | 39, B9; EL71 also 91-AD every second | boot, stop; EL71 headset steps (fact 39) |
 | 0x55 SWITCH_MUX_5 | 00; EL71 also 0C | stop; EL71 headset |
-| 0x59 SAMPLE_RATE | 60, 70; EL71 also 80 | 32 kHz family, 44.1 kHz; EL71 48 kHz (fact 12) |
+| 0x59 SAMPLE_RATE | 60, 70, 80 | 32 kHz family, 44.1 kHz, 48 kHz (dsp-audio-el71 fact 12, dsp-audio-s75 fact 16) |
 | 0x5A STEREO_MODE | 03 | boot, playback start |
 | 0x5B I2S_RX_CONTROL | 72 | playback start |
 | 0x5C I2S_TX_CONTROL | S75 72 | S75 playback start |
@@ -104,13 +104,14 @@ write in its traces against it.
 Not allowed, on purpose: CHARGE_CONTROL (0x10; D38: RAM boot never touches charging, so
 `power_charger_init()` skips its start-up bit-3 clear, and the fault-event clear would be refused
 and logged); POWER on the S75 (its switch-off then ends as the stock's does, with the 112.5 ms
-watchdog toggles, [hw/pmic.md](hw/pmic.md) fact 14); the S75 headset route (never traced, D11);
-48 kHz on the S75. FW89's audio supply write is the stock's whole value 0x1D in RAM-boot images,
-not the read-modify-write of the flash image (which gives 0x3F after reset, a value the stock
-never writes).
+watchdog toggles, [hw/pmic.md](hw/pmic.md) fact 14); the S75 headset route (never traced, D11).
+FW89's audio supply write is the stock's whole value 0x1D in RAM-boot images, not the
+read-modify-write of the flash image (which gives 0x3F after reset, a value the stock never
+writes).
 
 **Levels:** the backlight starts at level 1 (PWM 0x08) and its top level is the stock's 0x40; the
-volume starts at step 2 (S75 0xA3, EL71 0x98) and its top step is the stock's maximum (0x87 and
+volume starts at step 2 (S75 0xA3, EL71 0x98): the DSP manager's default step and audiod's
+default level (1 of 20, which maps to step 2). Its top step is the stock's maximum (0x87 and
 0x82).
 
 ## Loading with boot.sh (S75 first, PL2303 cable)
@@ -134,14 +135,18 @@ per request; an estimate, check it against the first real load):
 | Payload | Size | On the wire | 115200 | 460800 | 921600 |
 |---|---|---|---|---|---|
 | S75 bare | 4.9 KB | 4.4 KB | 1 s | 1 s | <1 s |
-| S75 release | 1.49 MB | 1.05 MB (71 %) | ~1 min 40 s | ~32 s | ~21 s |
-| S75 debug | 2.04 MB | 1.54 MB (75 %) | ~2 min 30 s | ~46 s | ~29 s |
-| EL71 release | 2.62 MB | 1.70 MB (65 %) | ~2 min 45 s | ~53 s | ~34 s |
-| EL71 debug | 3.17 MB | 2.18 MB (69 %) | ~3 min 30 s | ~66 s | ~43 s |
+| S75 release | 2.02 MB | 1.52 MB (75 %) | ~2 min 25 s | ~45 s | ~29 s |
+| S75 debug | 2.11 MB | 1.59 MB (75 %) | ~2 min 30 s | ~47 s | ~30 s |
+| EL71 release | 3.15 MB | 2.17 MB (69 %) | ~3 min 30 s | ~66 s | ~42 s |
+| EL71 debug | 3.24 MB | 2.24 MB (69 %) | ~3 min 35 s | ~68 s | ~44 s |
 
 About 11 s of the S75 debug load at 921600 is the preloader's bitwise CRC (11 ms per request and
-5.5 s at GO), not the cable. The full image is acceptable even at 115200, so no smaller payload is
-needed; the release build is the smaller one if loads get tiresome (it has no console commands).
+5.7 s at GO), not the cable. The full image is acceptable even at 115200 (two and a half minutes),
+so no smaller payload is needed. The release build saves little (the decoders are in both) and has
+no console commands, so use the debug build. A smaller payload (a small first stage that
+unpacks the rest on the phone) would gain little: the host already compresses every 4 KiB
+request with LZ4, and even deflate over the whole image (`gzip -9`, 1.17 MB for the S75 debug
+payload against 1.59 MB on the wire) would save about 5 s at 921600 and 40 s at 115200.
 
 **Command lines** (Linux; the PL2303 shows up as `/dev/ttyUSB0`, check with `ls -l /dev/serial/by-id/`):
 
@@ -202,7 +207,7 @@ On the EL71 the same with `el71` in the paths.
 | Flash (firmware, EEPROM, FFS) | four layers above; tested byte-identical in the emulator |
 | PMIC registers | only stock values (allow-list in `hal/i2c`); all volatile, reset with the battery |
 | Charging | CHARGE_CONTROL never written; the PMIC's own charging only runs with a charger, which stays unplugged (D38) |
-| Memory card | read-only unless built with `--card-write`. `platform/sd` refuses writes below the file system, and that is the layer that counts: NuttX's FAT still sends a write to the driver on an `MS_RDONLY` mount (seen in the emulator test: `sd: write of 568+1 refused`, then `fs: FAIL write 5`) |
+| Memory card | read-only unless built with `--card-write`, in two layers: FAT mounts a card that isn't write-able read-only and refuses opens for writing, creating, truncating, unlink, mkdir, rmdir and rename with EROFS before anything reaches its cache, and its sector writer refuses as a backstop (`os/nuttx/patches/0003-fat-read-only-media.patch`; NuttX's `mount()` ignores `MS_RDONLY`); below it `platform/sd` refuses every write. Refusing in the driver alone isn't enough: FAT caches the new directory entry, fails to write it back and can't read the card any more until it is remounted (found by this task's test) |
 | RTC (date and time) | FW89 never sets the clock at start (D34); `fw89 time set` and a clock setting in the UI would change it: don't use them in RAM-boot tests (the stock firmware sets the time again) |
 | Battery | no charging, so a long session discharges it; the PMIC's undervoltage cut-off protects it as with stock |
 | Speaker and backlight | start at the lowest level; the highest reachable levels are the stock's own maxima |
@@ -218,6 +223,7 @@ payloads through `boot.sh` in the emulator's serial-boot mode (`emu.py start …
 --wait-serial`: the emulator waits in the boot ROM; `boot.sh -d build/run/<name>/serial.pty`) on a
 copy of the user's fullflash, and checks the banner, display test against the flash build's
 golden, key log, `power-info`, `dsp-info`, a 1 s tone at step 2 in the WAV, a read-only card
-(listing works, a write is refused by `platform/sd`, the card directory is unchanged), that every
-PMIC write is a stock one and none goes to CHARGE_CONTROL, and that the flash copy is
-byte-identical afterwards.
+(listing works, a write fails with EROFS and leaves no file behind, the card directory is
+unchanged), a 2 s stereo 44.1 kHz MP3 played from the card by audiod at the start volume (status
+and WAV), that every PMIC write is a stock one and none goes to CHARGE_CONTROL, and that the
+flash copy is byte-identical afterwards.

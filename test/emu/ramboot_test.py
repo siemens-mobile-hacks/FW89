@@ -33,6 +33,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'tools/emu'))
 import audio  # noqa: E402
+import numpy as np  # noqa: E402
 
 EMU = [sys.executable, str(ROOT / 'tools/emu/emu.py')]
 BOOT_SH = ROOT / 'third_party/bsp/boot.sh'
@@ -44,6 +45,8 @@ SPEED = {'bare': 115200, 'fw89': 921600}
 KEYS = {'el71': [('up', 'NAV_UP'), ('2', 'NUM2')], 's75': [('up', 'NAV_UP'), ('2', 'NUM2')]}
 TONE_HZ = 440
 CARD_FILE, CARD_TEXT = 'ramboot.txt', b'FW89 RAM-boot card test\n' * 40
+MP3_FILE, MP3_HZ, MP3_SECONDS = 'ramboot.mp3', 1000, 2
+STATUS = re.compile(r'audio: status state=(\w+) pos=(\d+) dur=(\d+) ')
 
 
 def run(cmd):
@@ -165,12 +168,16 @@ def check_card(name, serial, failures):
         if not re.search(rf'fs: ls {CARD_FILE.upper()}|fs: ls {CARD_FILE} {len(CARD_TEXT)}\r?\n',
                          serial.read_text(errors='replace'), re.I):
             failures.append(f'card: {CARD_FILE} not listed')
+    # FAT mounts the card read-only (os/nuttx/patches/0003): EROFS before anything is cached, so
+    # no phantom file is listed and the card stays readable (the player check comes later).
     if expect(name, 'fw89 fs write /card/rb.bin 4096 1', r'fs: (write [^\r\n]*|FAIL [^\r\n]*)\r?\n',
               failures):
-        text = serial.read_text(errors='replace')
-        if not re.search(r'fs: FAIL write \d+\r?\n', text) or \
-                not re.search(r'sd: write of \d+\+\d+ refused', text):
-            failures.append('card: the write was not refused by platform/sd')
+        if not re.search(r'fs: FAIL write 30\r?\n', serial.read_text(errors='replace')):
+            failures.append('card: the write did not fail with EROFS')
+    mark = len(serial.read_text(errors='replace'))
+    if expect(name, 'fw89 fs ls /card', r'fs: (ls done|FAIL[^\r\n]*)\r?\n', failures):
+        if re.search(r'fs: ls rb\.bin', serial.read_text(errors='replace')[mark:], re.I):
+            failures.append('card: the refused file is listed')
 
 
 def check_fw89(name, board, rundir, failures):
@@ -210,10 +217,41 @@ def check_fw89(name, board, rundir, failures):
         if re.search(r'tone: FAIL', text):
             failures.append('tone: FAIL')
 
+    check_player(name, failures)
+
+
+def check_player(name, failures):
+    """audiod plays a stereo 44.1 kHz MP3 from the read-only card to its end."""
+    if not expect(name, f'fw89 audio play /card/{MP3_FILE}', r'audio: play -?\d+', failures, 30):
+        return
+    states, deadline = set(), time.monotonic() + MP3_SECONDS + 20
+    while time.monotonic() < deadline:
+        r = subprocess.run(EMU + ['serial', name, '--send', r'fw89 audio status\r', '--expect',
+                                  r'audio: status state=[^\r\n]*', '--timeout', '15'],
+                           cwd=ROOT, capture_output=True, text=True)
+        m = STATUS.search(r.stdout)
+        if m:
+            states.add(m.group(1))
+            if m.group(1) == 'stopped' and 'playing' in states:
+                break
+        time.sleep(0.5)
+    print(f'player: /card/{MP3_FILE} states {sorted(states)}', flush=True)
+    if 'playing' not in states or 'stopped' not in states:
+        failures.append(f'player: /card/{MP3_FILE} did not play to its end ({sorted(states)})')
+
+
+def band(x, rate, freq, width=50.0):
+    """X with only FREQ +- WIDTH Hz left: the WAV has no gaps between streams (QEMU writes only
+    while one is open), so the tone and the MP3 follow each other directly."""
+    x = audio.mono(x)
+    spectrum = np.fft.rfft(x)
+    spectrum[np.abs(np.fft.rfftfreq(len(x), 1 / rate) - freq) > width] = 0
+    return np.fft.irfft(spectrum, len(x))
+
 
 def check_tone(rundir, failures):
     rate, x = audio.read_wav(rundir / 'audio.wav')
-    spans = audio.tone_spans(x, rate, TONE_HZ)
+    spans = audio.tone_spans(band(x, rate, TONE_HZ), rate, TONE_HZ)
     if not spans:
         failures.append(f'no {TONE_HZ} Hz tone in the WAV')
         return
@@ -221,6 +259,11 @@ def check_tone(rundir, failures):
     print(f'tone: {s.end - s.start:.3f} s at {s.level_db:.1f} dBFS', flush=True)
     if abs(s.end - s.start - 1.0) > 0.05:
         failures.append(f'tone lasted {s.end - s.start:.3f} s, expected 1 s')
+    spans = audio.tone_spans(band(x, rate, MP3_HZ), rate, MP3_HZ)
+    length = sum(s.end - s.start for s in spans)
+    print(f'player: {MP3_HZ} Hz for {length:.2f} s in the WAV', flush=True)
+    if abs(length - MP3_SECONDS) > 0.2:
+        failures.append(f'player: {MP3_HZ} Hz for {length:.2f} s, expected {MP3_SECONDS} s')
 
 
 def run_payload(a, payload_kind, failures):
@@ -241,6 +284,10 @@ def run_payload(a, payload_kind, failures):
             shutil.rmtree(card)
         card.mkdir(parents=True)
         (card / CARD_FILE).write_bytes(CARD_TEXT)
+        subprocess.run(['ffmpeg', '-nostdin', '-v', 'error', '-y', '-f', 'lavfi', '-i',
+                        f'sine=frequency={MP3_HZ}:sample_rate=44100:duration={MP3_SECONDS}',
+                        '-ac', '2', '-c:a', 'libmp3lame', '-b:a', '128k', card / MP3_FILE],
+                       check=True)
         card_before = tree_hash(card)
     run(EMU + ['start', name, '--device', f'siemens-{a.board}', '--flash', a.base, '--rw',
                '--serial', '--wait-serial', '--trace-io', 'PMIC', '--trace-time'] +
@@ -270,7 +317,7 @@ def run_payload(a, payload_kind, failures):
         check_tone(rundir, failures)
     if payload_kind == 'fw89':
         unchanged = tree_hash(card) == card_before
-        print(f'card: mounted read-only, write refused by platform/sd, directory '
+        print(f'card: mounted read-only, write refused with EROFS, directory '
               f'{"unchanged" if unchanged else "CHANGED"}', flush=True)
         if not unchanged:
             failures.append(f'card: {card.relative_to(ROOT)} changed')
