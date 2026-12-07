@@ -61,6 +61,7 @@ PITCH_TOL = 0.005
 EQ_BAND = (40.0, 80.0)
 EQ_WANT_DB, EQ_TOL_DB = 6.0, 1.0
 SEEK_MS, SEEK_TOL_MS = 60000, 100
+NL = r'\r?\n'
 STATUS = re.compile(r'audio: status state=(\w+) pos=(\d+) dur=(\d+) track=(\d+) format=\d+ '
                     r'rate=(\d+) channels=(\d+) out_rate=(\d+) output=(\w+)')
 
@@ -190,20 +191,23 @@ class Phone:
         self.keys = {role: QEMU_KEYS[key] for role, key in roles.items()}
 
     def cmd(self, line, expect, timeout=30):
+        """Sends LINE and returns the match of EXPECT (as emu.py prints it, without a final line
+        end). EXPECT ends in NL wherever its value is read: emu.py matches serial.log as it
+        is written, so without it a line still being written can match."""
         r = emu('serial', self.name, '--send', line + r'\r', '--expect', expect, '--timeout',
                 timeout, capture=True)
         if r.returncode != 0:
             return None
         m = re.search(r"serial: '(.*)'", r.stdout)
-        return m.group(1) if m else ''
+        return re.sub(r'(\\r)?\\n$', '', m.group(1)) if m else ''
 
     def audio(self, args, timeout=30):
-        out = self.cmd(f'fw89 audio {args}', rf'audio: {args.split()[0]} -?\d+', timeout)
+        out = self.cmd(f'fw89 audio {args}', rf'audio: {args.split()[0]} -?\d+' + NL, timeout)
         m = re.search(r'(-?\d+)$', out or '')
         return int(m.group(1)) if m else None
 
     def status(self):
-        text = self.cmd('fw89 audio status', r'audio: status state=[^\r\n]*', 15)
+        text = self.cmd('fw89 audio status', r'audio: status state=[^\r\n]*' + NL, 15)
         m = STATUS.search(text or '')
         if not m:
             return None
@@ -212,8 +216,8 @@ class Phone:
                 'output': m.group(8)}
 
     def stats(self):
-        a = self.cmd('fw89 audio stats', r'audio: stats under[^\r\n]*', 15) or ''
-        b = self.cmd('fw89 audio stats', r'audio: cache [^\r\n]*', 15) or ''
+        a = self.cmd('fw89 audio stats', r'audio: stats under[^\r\n]*' + NL, 15) or ''
+        b = self.cmd('fw89 audio stats', r'audio: cache [^\r\n]*' + NL, 15) or ''
         return a + ' ' + b
 
     def play_through(self, path, timeout=60):
@@ -511,7 +515,7 @@ def el71_underruns(a, flash, failures):
         stop.set()
         t.join()
         stats = ph.stats()
-        dsp = ph.cmd('fw89 dsp-info', r'dsp-info: pcm[^\r\n]*', 15) or ''
+        dsp = ph.cmd('fw89 dsp-info', r'dsp-info: pcm[^\r\n]*' + NL, 15) or ''
         print(f'underruns: {presses[0]} key presses, {len(screens)} different screens seen; '
               f'{stats}')
         if len(screens) < 2:

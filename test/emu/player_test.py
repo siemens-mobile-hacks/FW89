@@ -99,7 +99,7 @@ def references(files, ref):
 
 class Phone(at.Phone):
     def status(self):
-        text = self.cmd('fw89 audio status', r'audio: status state=[^\r\n]*', 15)
+        text = self.cmd('fw89 audio status', r'audio: status state=[^\r\n]*' + at.NL, 15)
         st = at.STATUS.search(text or '')
         fm = FORMAT.search(text or '')
         if not st or not fm:
@@ -108,7 +108,8 @@ class Phone(at.Phone):
                 'track': int(st.group(4)), 'format': int(fm.group(1)), 'rate': int(fm.group(2))}
 
     def media_status(self):
-        m = STATUS.search(self.cmd('fw89 media status', r'media: status songs=[^\r\n]*', 15) or '')
+        m = STATUS.search(self.cmd('fw89 media status', r'media: status songs=[^\r\n]*' + at.NL,
+                                   15) or '')
         return (int(m.group(1)), m.group(2) == '1') if m else None
 
     def wait_library(self, songs, timeout=120):
