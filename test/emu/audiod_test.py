@@ -281,7 +281,9 @@ def match(x, rate, ref_dir, name, cursor):
     the capture, at the best of 8 interpolation phases and +-2 frames around the coarse match."""
     rr, y = audio.read_wav(ref_dir / (name + '.wav'))
     ref = linear(y, rr, rate)
-    m = audio.correlate(x[cursor:], rate, ref.mean(axis=1), rate)
+    # The pipeline fixtures share their source, so only the stretch right after CURSOR is searched
+    # (tracks follow each other in the capture).
+    m = audio.correlate(x[cursor:cursor + len(ref) + 3 * rate], rate, ref.mean(axis=1), rate)
     i = cursor + int(round(m.offset * rate))
     best = None
     for phase in np.arange(8) / 8 if rr != rate else [0.0]:
