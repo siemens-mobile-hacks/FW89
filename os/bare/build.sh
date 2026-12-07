@@ -8,6 +8,9 @@
 #   os/bare/build.sh el71|s75 haltest SUITE.c...   the HAL test program of task T2.3 with the
 #                                                  given suites, in that order:
 #                                                  build/<board>/haltest.elf and .img
+#   os/bare/build.sh --ram el71|s75 haltest SUITE.c...  the same as a RAM-boot payload, for the
+#                                                  suites in ram_suites only:
+#                                                  build/<board>-ram/haltest.elf and .bin
 #   os/bare/build.sh --ram el71|s75                the first light as a RAM-boot payload for the
 #                                                  bsp's boot.sh (doc/ramboot.md):
 #                                                  build/<board>-ram/fw89-bare.elf and .bin
@@ -21,9 +24,19 @@ if [ "${1:-}" = --ram ]; then
 	ram=1
 	shift
 fi
-if [ $# -lt 1 ] || { [ $# -gt 1 ] && { [ "$2" != haltest ] || [ $# -lt 3 ] || [ $ram = 1 ]; }; }; then
-	echo "usage: $0 [--ram] el71|s75 | $0 el71|s75 haltest SUITE.c..." >&2
+if [ $# -lt 1 ] || { [ $# -gt 1 ] && { [ "$2" != haltest ] || [ $# -lt 3 ]; }; }; then
+	echo "usage: $0 [--ram] el71|s75 | $0 [--ram] el71|s75 haltest SUITE.c..." >&2
 	exit 2
+fi
+# RAM-boot HAL tests run on the owner's phone (D38): only suites written for that.
+ram_suites=(test/hal/suites/w2182.c)
+if [ $ram = 1 ] && [ $# -gt 1 ]; then
+	for s in "${@:3}"; do
+		if [[ " ${ram_suites[*]} " != *" $s "* ]]; then
+			echo "$0: $s is not a RAM-boot suite (${ram_suites[*]})" >&2
+			exit 2
+		fi
+	done
 fi
 board=$1
 shift
@@ -60,7 +73,8 @@ test_inc=("${hal_inc[@]}" -Ios/bare)
 
 hal_src=(hal/src/boot/head.S hal/src/boot/boot.c hal/src/boot/wdt.c hal/src/boot/clock.c
 	hal/src/boot/ebu.c hal/src/boot/hwid.c hal/src/stm/stm.c hal/src/usart/usart.c
-	hal/src/vic/vic.c hal/src/dif/dif.c hal/src/dif/w2182.c hal/src/i2c/i2c.c
+	hal/src/vic/vic.c hal/src/dif/dif.c hal/src/dif/w2182.c hal/src/w2182/w2182_chip.c
+	hal/src/w2182/w2182_seq.c hal/src/i2c/i2c.c
 	hal/src/light/light.c hal/src/gpio/gpio.c hal/src/keypad/keypad.c hal/src/dsp/dsp.c
 	hal/src/pmic/pmic.c hal/src/pmic/pmic_audio.c hal/src/pmic/pmic_charger.c
 	hal/src/rtc/rtc.c hal/src/adc/adc.c hal/src/mmci/mmci.c "$out/gen/board.c")
