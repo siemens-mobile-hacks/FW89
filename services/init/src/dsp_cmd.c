@@ -21,6 +21,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <pthread.h>
+#include <sched.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -128,11 +129,22 @@ static int play_tone(
 	return ret < 0 ? -1 : 0;
 }
 
+/* The tone's writer runs above the UI, as audiod's output does (doc/audiod.md, "Threads"): at
+ * the UI's priority a screen render can hold it off for a block. */
+#define TONE_PRIORITY 180
+
 static int tone_locked(
         unsigned int freq, double seconds, unsigned int volume, enum audio_output output) {
+	struct sched_param old, high = {.sched_priority = TONE_PRIORITY};
+	int policy;
+	bool raised = pthread_getschedparam(pthread_self(), &policy, &old) == 0 &&
+	              pthread_setschedparam(pthread_self(), SCHED_FIFO, &high) == 0;
+
 	pthread_mutex_lock(&tone_lock);
 	int ret = play_tone(freq, seconds, volume, output);
 	pthread_mutex_unlock(&tone_lock);
+	if (raised)
+		pthread_setschedparam(pthread_self(), policy, &old);
 	return ret;
 }
 

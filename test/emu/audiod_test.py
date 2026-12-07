@@ -29,6 +29,7 @@ response fitted on the first half of the capture and tested on the second (equal
   test/emu/audiod_test.py --board el71|s75 [--name N] [--no-build] [--quick]
 """
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -457,6 +458,8 @@ def el71_underruns(a, flash, failures):
     ph = Phone(name, 'el71')
     stop = threading.Event()
     presses = [0]
+    screens = set()
+    shot = ROOT / 'build/run' / name / 'audiod-ui.png'
 
     def keys():
         cycle = ['center', 'down', 'down', 'center', 'up', 'right', 'left', 'soft_right',
@@ -468,6 +471,8 @@ def el71_underruns(a, flash, failures):
                 ph.key(role)
                 presses[0] += 1
                 time.sleep(0.25)
+            if emu('shot', name, shot):
+                screens.add(hashlib.sha256(shot.read_bytes()).hexdigest())
 
     try:
         if not start(name, 'el71', flash):
@@ -491,7 +496,10 @@ def el71_underruns(a, flash, failures):
         t.join()
         stats = ph.stats()
         dsp = ph.cmd('fw89 dsp-info', r'dsp-info: pcm[^\r\n]*', 15) or ''
-        print(f'underruns: {presses[0]} key presses; {stats}')
+        print(f'underruns: {presses[0]} key presses, {len(screens)} different screens seen; '
+              f'{stats}')
+        if len(screens) < 2:
+            failures.append('underruns: the key script did not change the screen')
         print(f'underruns: {dsp}')
         if not st or st['state'] != 'stopped':
             failures.append('underruns: the 3-minute MP3 did not play to its end')
