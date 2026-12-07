@@ -53,3 +53,4 @@ Step-by-step, where order matters.
 | `keypad.md` | T3.3 |
 | `mmci.md` | T3.4 |
 | `pmic.md`, `battery.md`, `rtc.md` | T3.5 |
+| `radio-capabilities.md` (what the stock firmware announces to the network) | S8.1 |
