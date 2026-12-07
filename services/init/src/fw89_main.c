@@ -8,10 +8,11 @@
  * It also boots the DSP (platform/dsp.h); a refused stream is logged and the rest goes on. Before
  * the bus check it starts storaged, which mounts the memory card at /card and logs
  * "storaged: ..." lines (storaged/storaged.h). After the bus check it starts powerd
- * (powerd/powerd.h), which decides the start mode: in charge-only mode the UI starts at once with
- * the charging screen and the rest of the start waits on its own thread until END is held (the
- * debug console runs meanwhile). The rest: the DSP, audiod (services/audiod), then mediad
- * (services/mediad: the library of /card and /data/music, the play queue); then the UI.
+ * (powerd/powerd.h), which brings the display up and decides the start mode. The UI starts next,
+ * with the boot screen (or, in charge-only mode, the charging screen; the rest of the start then
+ * waits on its own thread until END is held, and the debug console runs meanwhile). The rest: the
+ * DSP, audiod (services/audiod), then mediad (services/mediad: the library of /card and
+ * /data/music, the play queue); then ui_started() closes the boot screen.
  *
  * Serial lines, matched by test/emu/nuttx_nsh.py and test/emu/dsp_test.py:
  *   fw89_main: start board=<board> build=<release|debug>
@@ -22,6 +23,8 @@
  *   fw89_main: audiod <0|-errno>
  *   fw89_main: samples <n> files, <k> KiB   (RAM builds with --samples, ram_samples.c)
  *   fw89_main: mediad <0|-errno>
+ *   fw89_main: ui <0|-errno>   (ui_start's result, printed once the start is done; in charge-only
+ *                               mode right after powerd's line)
  * Telephony builds (FW89_TELEPHONY) then start services/telephony.
  */
 #include <errno.h>
@@ -151,6 +154,7 @@ static void *start_after_charging(void *arg) {
 	(void)arg;
 	powerd_wait_normal();
 	start_rest();
+	ui_started();
 #ifdef FW89_TELEPHONY
 	telephony_start();
 #endif
@@ -184,8 +188,10 @@ int fw89_main(int argc, char *argv[]) {
 		else
 			printf("fw89_main: start thread %d\n", -ret);
 	} else {
+		int ui = ui_start();
 		start_rest();
-		printf("fw89_main: ui %d\n", ui_start());
+		ui_started();
+		printf("fw89_main: ui %d\n", ui);
 		fflush(stdout);
 #ifdef FW89_TELEPHONY
 		telephony_start();

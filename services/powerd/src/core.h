@@ -52,6 +52,8 @@ bool gauge_empty(const struct gauge *g);
 #define POLICY_DIM_MS        5000u /* dimmed this long before the backlight goes off */
 #define POLICY_LOW_PERCENT   10
 #define POLICY_EMPTY_PERCENT 3
+/* While the level stays low, "Battery low" again this often (FW89's choice; not a stock fact). */
+#define POLICY_LOW_REPEAT_MS (5u * 60u * 1000u)
 /* After the battery-empty alert powerd switches off by itself if nothing else did. */
 #define POLICY_EMPTY_GRACE_MS ((POWERD_EMPTY_COUNTDOWN_S + 5u) * 1000u)
 /* A reading below this is taken as a broken measurement, not as an empty battery. */
@@ -76,13 +78,14 @@ struct policy {
 	bool empty_due; /* the empty grace is running */
 	bool shutdown_sent;
 	uint32_t empty_at;
+	uint32_t low_at; /* the last "Battery low", or when the level became low again without one */
 };
 
 /* What the caller has to do, as a bit mask. */
 enum {
 	POLICY_ACT_SCREEN = 1u << 0,      /* the screen state changed: set the backlight, publish */
 	POLICY_ACT_AUTOLOCK = 1u << 1,    /* lock the keypad */
-	POLICY_ACT_ALERT_LOW = 1u << 2,   /* show "Battery low" */
+	POLICY_ACT_ALERT_LOW = 1u << 2,   /* show "Battery low" (also the repeats) */
 	POLICY_ACT_ALERT_EMPTY = 1u << 3, /* show the battery-empty countdown */
 	POLICY_ACT_LEVEL = 1u << 4,       /* the alert level changed: publish the battery */
 	POLICY_ACT_SHUTDOWN = 1u << 5,    /* switch off now (battery empty) */

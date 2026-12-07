@@ -258,8 +258,7 @@ void ui_status_changed(void) {
 	} else if (built) {
 		ui_screen_refresh_chrome(built);
 	}
-	if (ui_sysmodal_get() == UI_SYS_CHARGING)
-		ui_layer_rebuild();
+	ui_layer_status();
 	ui_changed();
 }
 
@@ -840,6 +839,13 @@ void ui_autolock(void) {
 
 void ui_power_alert(int alert, int value) {
 	enum ui_sysmodal m = ui_sysmodal_get();
+	if (m == UI_SYS_BOOT && !ui_status.charging) {
+		if (ui_power.pending_alert != POWERD_ALERT_EMPTY) {
+			ui_power.pending_alert = alert;
+			ui_power.pending_value = value;
+		}
+		return;
+	}
 	if (m == UI_SYS_BOOT || m == UI_SYS_SHUTDOWN || m == UI_SYS_CHARGING || ui_status.charging)
 		return;
 	if (alert == POWERD_ALERT_EMPTY)
@@ -871,7 +877,7 @@ static bool sysmodal_key(const struct fw89_key *k) {
 			break;
 		case UI_SYS_BOOT:
 			if (ui_test.hold)
-				ui_sysmodal_close();
+				ui_boot_done();
 			break;
 		default:
 			break;

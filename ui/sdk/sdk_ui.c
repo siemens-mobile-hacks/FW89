@@ -875,6 +875,13 @@ void ui_sdk_start(struct bus *bus) {
 			ui_power.charge_mode = st.mode == POWERD_MODE_CHARGE;
 			ui_power.dark = st.screen.state == POWERD_SCREEN_OFF;
 			battery_in(&st.battery, false);
+			/* An alert powerd sent before the UI was up: shown after the boot screen. */
+			if (st.battery.alert != POWERD_ALERT_NONE && !st.battery.charging) {
+				ui_power.pending_alert = st.battery.alert;
+				ui_power.pending_value = st.battery.alert == POWERD_ALERT_EMPTY
+				                                 ? POWERD_EMPTY_COUNTDOWN_S
+				                                 : st.battery.percent;
+			}
 		}
 	}
 	if (sys_open(false)) {
@@ -886,6 +893,11 @@ void ui_sdk_start(struct bus *bus) {
 	key_clicks = sys_int(SYS_KEY_CLICKS);
 	ui_wallpaper_load();
 	playback_start();
+}
+
+void ui_sdk_started(void) {
+	playback_start();
+	ui_status_changed();
 }
 
 void ui_cover_sizes(uint16_t sizes[3], uint32_t *bg) {

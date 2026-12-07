@@ -101,14 +101,15 @@ static void test_filter(void) {
 
 static const struct policy_cfg cfg = {.brightness = 5, .backlight_ms = 30000, .autolock_ms = 60000};
 
-/* A discharge from full with noise, a reading every 2 s: one low alert, then one empty alert,
-   then the switch-off 15 s later. The level never rises. */
+/* A discharge from full with noise, a reading every 2 s: one low alert, repeated every
+   POLICY_LOW_REPEAT_MS, then one empty alert, then the switch-off 15 s later. The level never
+   rises. */
 static void test_discharge(void) {
 	struct gauge g;
 	struct policy p;
 	uint32_t now = 1000, seed = 1;
-	int low = 0, empty = 0, shutdown = 0, last = 100, low_pct = -1, empty_pct = -1;
-	uint32_t empty_at = 0, off_at = 0;
+	int low = 0, repeats = 0, empty = 0, shutdown = 0, last = 100, low_pct = -1, empty_pct = -1;
+	uint32_t empty_at = 0, off_at = 0, low_at = 0, first_low = 0;
 
 	gauge_init(&g, &prof);
 	policy_init(&p, &cfg, now);
@@ -125,6 +126,7 @@ static void test_discharge(void) {
 		if (act & POLICY_ACT_ALERT_LOW) {
 			low++;
 			low_pct = pct;
+			low_at = first_low = now;
 		}
 		if (act & POLICY_ACT_ALERT_EMPTY) {
 			empty++;
@@ -133,15 +135,24 @@ static void test_discharge(void) {
 		}
 		for (uint32_t t = 0; t < 2000 && !shutdown; t += 100) {
 			now += 100;
-			if (policy_tick(&p, now) & POLICY_ACT_SHUTDOWN) {
+			uint32_t tick = policy_tick(&p, now);
+			if (tick & POLICY_ACT_ALERT_LOW) {
+				CHECK(low == 1 && !empty);
+				CHECK_INT(now - low_at, POLICY_LOW_REPEAT_MS);
+				repeats++;
+				low_at = now;
+			}
+			if (tick & POLICY_ACT_SHUTDOWN) {
 				shutdown++;
 				off_at = now;
 			}
 		}
 	}
-	printf("discharge: low at %d %%, empty at %d %%, off %u ms after\n", low_pct, empty_pct,
+	printf("discharge: low at %d %% and %d times again in %u s, empty at %d %%, off %u ms after\n",
+	        low_pct, repeats, (unsigned)((empty_at - first_low) / 1000), empty_pct,
 	        (unsigned)(off_at - empty_at));
 	CHECK_INT(low, 1);
+	CHECK_INT(repeats, (int)((empty_at - first_low) / POLICY_LOW_REPEAT_MS));
 	CHECK(low_pct <= POLICY_LOW_PERCENT && low_pct > POLICY_EMPTY_PERCENT);
 	CHECK_INT(empty, 1);
 	CHECK(empty_pct <= POLICY_EMPTY_PERCENT);
@@ -180,6 +191,38 @@ static void test_alerts(void) {
 	CHECK_INT(policy_battery(&p, 5, false, false, now), POLICY_ACT_LEVEL);
 	CHECK(!p.empty_due);
 	CHECK_INT(policy_wait_ms(&p, now) < UINT32_MAX, 1);
+}
+
+/* "Battery low" again every POLICY_LOW_REPEAT_MS while the level stays low without a charger;
+   also while the backlight timers are inhibited. */
+static void test_low_repeat(uint32_t t0) {
+	struct policy p;
+	uint32_t now = t0;
+
+	policy_init(&p, &cfg, now);
+	policy_inhibit(&p, true, now);
+	CHECK_INT(policy_battery(&p, 9, false, false, now), POLICY_ACT_ALERT_LOW | POLICY_ACT_LEVEL);
+	CHECK_INT(policy_wait_ms(&p, now), POLICY_LOW_REPEAT_MS);
+	CHECK_INT(policy_tick(&p, now + POLICY_LOW_REPEAT_MS - 1) & POLICY_ACT_ALERT_LOW, 0);
+	now += POLICY_LOW_REPEAT_MS;
+	CHECK_INT(policy_tick(&p, now) & POLICY_ACT_ALERT_LOW, POLICY_ACT_ALERT_LOW);
+	CHECK_INT(policy_tick(&p, now + 1) & POLICY_ACT_ALERT_LOW, 0);
+	CHECK_INT(policy_wait_ms(&p, now), POLICY_LOW_REPEAT_MS);
+	/* A charger stops the repeats; unplugged at a low level they start again a full interval
+	   later, without an alert at once (the level hasn't been above 10 %). */
+	now += 1000;
+	CHECK_INT(policy_battery(&p, 9, false, true, now), POLICY_ACT_LEVEL);
+	CHECK_INT(policy_tick(&p, now + 10 * POLICY_LOW_REPEAT_MS) & POLICY_ACT_ALERT_LOW, 0);
+	now += 10 * POLICY_LOW_REPEAT_MS;
+	CHECK_INT(policy_battery(&p, 8, false, false, now), POLICY_ACT_LEVEL);
+	CHECK_INT(policy_tick(&p, now + POLICY_LOW_REPEAT_MS - 1) & POLICY_ACT_ALERT_LOW, 0);
+	CHECK_INT(policy_tick(&p, now + POLICY_LOW_REPEAT_MS) & POLICY_ACT_ALERT_LOW,
+	        POLICY_ACT_ALERT_LOW);
+	/* Once empty, no more "Battery low". */
+	now += POLICY_LOW_REPEAT_MS;
+	CHECK_INT(policy_battery(&p, 3, false, false, now) & POLICY_ACT_ALERT_EMPTY,
+	        POLICY_ACT_ALERT_EMPTY);
+	CHECK_INT(policy_tick(&p, now + 2 * POLICY_LOW_REPEAT_MS) & POLICY_ACT_ALERT_LOW, 0);
 }
 
 static void test_timers(uint32_t t0) {
@@ -273,6 +316,8 @@ int main(void) {
 	test_alerts();
 	test_timers(1000);
 	test_timers(UINT32_MAX - 40000); /* the millisecond clock wraps */
+	test_low_repeat(1000);
+	test_low_repeat(UINT32_MAX - POLICY_LOW_REPEAT_MS / 2);
 	test_start();
 	return check_result("test_powerd");
 }

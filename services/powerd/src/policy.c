@@ -41,6 +41,10 @@ uint32_t policy_tick(struct policy *p, uint32_t now) {
 		p->shutdown_sent = true;
 		act |= POLICY_ACT_SHUTDOWN;
 	}
+	if (p->alert == POWERD_ALERT_LOW && reached(now, p->low_at + POLICY_LOW_REPEAT_MS)) {
+		p->low_at = now;
+		act |= POLICY_ACT_ALERT_LOW;
+	}
 	if (p->inhibit)
 		return act;
 	uint32_t dim_at = p->last_key + p->cfg.backlight_ms;
@@ -70,6 +74,8 @@ uint32_t policy_battery(struct policy *p, int percent, bool empty_mv, bool charg
 		level = POWERD_ALERT_LOW;
 	if (percent > POLICY_LOW_PERCENT)
 		p->low_shown = false;
+	if (level == POWERD_ALERT_LOW && p->alert != POWERD_ALERT_LOW)
+		p->low_at = now;
 
 	if (level == POWERD_ALERT_EMPTY && p->alert != POWERD_ALERT_EMPTY) {
 		p->empty_due = true;
@@ -98,6 +104,8 @@ uint32_t policy_wait_ms(const struct policy *p, uint32_t now) {
 
 	if (p->empty_due && !p->shutdown_sent &&
 	        (t = until(now, p->empty_at + POLICY_EMPTY_GRACE_MS)) < wait)
+		wait = t;
+	if (p->alert == POWERD_ALERT_LOW && (t = until(now, p->low_at + POLICY_LOW_REPEAT_MS)) < wait)
 		wait = t;
 	if (p->inhibit)
 		return wait;

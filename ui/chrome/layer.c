@@ -8,6 +8,8 @@
 #include <stdio.h>
 #include <string.h>
 
+#include <fw89/audio.h>
+
 #include "ui/core.h"
 #include "ui/port.h"
 #include "ui_images.h"
@@ -25,7 +27,11 @@ static struct {
 	uint32_t modal_next; /* battery empty: the next second of the countdown; boot: its end;
 	                        shutdown: the switch-off */
 	bool off_sent;
+	uint32_t step_at; /* shutdown: "Stopping audio" gives way to "Saving files" */
 	lv_obj_t *modal_obj;
+	lv_obj_t *chg_clock, *chg_fill, *chg_pct, *chg_state;
+	int32_t chg_inner;
+	bool chg_pulse;
 	bool lock_shown, unlocking;
 	uint32_t lock_until;
 	lv_obj_t *lock_obj;
@@ -175,15 +181,53 @@ static void build_boot(lv_obj_t *o, const char *line1, const char *line2) {
 	}
 }
 
+static void pulse_opa(void *obj, int32_t v) {
+	lv_obj_set_style_bg_opa(obj, (lv_opa_t)v, 0);
+}
+
+/* The level's pulse (the mockup's chg keyframes: 55 % to full and back), only while the screen
+   is lit: a dark screen isn't redrawn. */
+static void charge_pulse(bool on) {
+	if (!L.chg_fill || on == L.chg_pulse)
+		return;
+	L.chg_pulse = on;
+	if (ui_test.trace)
+		printf("ui: charge pulse %s\n", on ? "on" : "off");
+	if (!on) {
+		lv_anim_delete(L.chg_fill, pulse_opa);
+		lv_obj_set_style_bg_opa(L.chg_fill, LV_OPA_COVER, 0);
+		return;
+	}
+	lv_anim_t a;
+	lv_anim_init(&a);
+	lv_anim_set_var(&a, L.chg_fill);
+	lv_anim_set_values(&a, LV_OPA_COVER * 55 / 100, LV_OPA_COVER);
+	lv_anim_set_duration(&a, UI_MOTION_CHARGE_PULSE_MS / 2);
+	lv_anim_set_reverse_duration(&a, UI_MOTION_CHARGE_PULSE_MS / 2);
+	lv_anim_set_repeat_count(&a, LV_ANIM_REPEAT_INFINITE);
+	lv_anim_set_path_cb(&a, lv_anim_path_ease_in_out);
+	lv_anim_set_exec_cb(&a, pulse_opa);
+	lv_anim_start(&a);
+}
+
+/* The charging screen's changing parts, in place: a rebuild would restart the pulse. */
+static void charging_update(void) {
+	char buf[24];
+	int level = ui_status.battery > 100 ? 100 : (int)ui_status.battery;
+	ui_clock_text(buf, sizeof(buf));
+	lv_label_set_text(L.chg_clock, buf);
+	lv_obj_set_height(L.chg_fill, L.chg_inner * level / 100);
+	snprintf(buf, sizeof(buf), "%d %%", level);
+	lv_label_set_text(L.chg_pct, buf);
+	lv_label_set_text(L.chg_state, ui_tr(level >= 100 ? "ui.charged" : "ui.charging"));
+}
+
 /* .chg: the clock, a battery filled to the level, the percentage, the state and the hint. */
 static void build_charging(lv_obj_t *o) {
-	char buf[24];
 	lv_obj_set_style_bg_color(o, lv_color_hex(CHG_BG), 0);
 	lv_obj_set_style_bg_opa(o, LV_OPA_COVER, 0);
-	ui_clock_text(buf, sizeof(buf));
-	centred(o, UI_T_CAPTION, CHG_TEXT3, buf, UI_SPACE_S);
+	L.chg_clock = centred(o, UI_T_CAPTION, CHG_TEXT3, "", UI_SPACE_S);
 
-	int level = ui_status.battery > 100 ? 100 : (int)ui_status.battery;
 	int32_t bw = UI_ICON_HERO * 9 / 10, bh = UI_ICON_HERO * 16 / 10, cap = UI_SPACE_S;
 	int32_t head = ui_line(UI_T_HEADLINE), line = ui_line(UI_T_CAPTION);
 	int32_t total = cap + bh + UI_SPACE_S + head + UI_SPACE_S + line;
@@ -202,22 +246,23 @@ static void build_charging(lv_obj_t *o) {
 	lv_obj_set_style_radius(bat, UI_RADIUS_M, 0);
 	lv_obj_set_style_bg_color(bat, lv_color_hex(CHG_BG), 0);
 	lv_obj_set_style_bg_opa(bat, LV_OPA_COVER, 0);
-	int32_t inner = bh - 8;
-	lv_obj_t *fill = ui_box(bat);
-	lv_obj_set_size(fill, bw - 8, inner * level / 100);
-	lv_obj_align(fill, LV_ALIGN_BOTTOM_MID, 0, -4);
-	lv_obj_set_style_bg_color(fill, lv_color_hex(CHG_LEVEL), 0);
-	lv_obj_set_style_bg_opa(fill, LV_OPA_COVER, 0);
-	lv_obj_set_style_radius(fill, 1, 0);
+	L.chg_inner = bh - 8;
+	L.chg_fill = ui_box(bat);
+	lv_obj_set_width(L.chg_fill, bw - 8);
+	lv_obj_align(L.chg_fill, LV_ALIGN_BOTTOM_MID, 0, -4);
+	lv_obj_set_style_bg_color(L.chg_fill, lv_color_hex(CHG_LEVEL), 0);
+	lv_obj_set_style_bg_opa(L.chg_fill, LV_OPA_COVER, 0);
+	lv_obj_set_style_radius(L.chg_fill, 1, 0);
 	lv_obj_t *bolt = ui_icon(bat, FW89_ICON_LIGHTNING | FW89_ICON_FILL, UI_IS_LIST, UI_C_TEXT);
 	lv_obj_set_style_text_color(bolt, lv_color_white(), 0);
 	lv_obj_center(bolt);
 
 	int32_t y = top + cap + bh + UI_SPACE_S;
-	snprintf(buf, sizeof(buf), "%d %%", level);
-	centred(o, UI_T_HEADLINE, CHG_TEXT, buf, y);
-	centred(o, UI_T_CAPTION, CHG_TEXT2, ui_tr(level >= 100 ? "ui.charged" : "ui.charging"),
-	        y + head + UI_SPACE_S);
+	L.chg_pct = centred(o, UI_T_HEADLINE, CHG_TEXT, "", y);
+	L.chg_state = centred(o, UI_T_CAPTION, CHG_TEXT2, "", y + head + UI_SPACE_S);
+	charging_update();
+	L.chg_pulse = false;
+	charge_pulse(!ui_test.noanim && !ui_power.dark);
 
 	lv_obj_t *hint = ui_row(o, UI_SPACE_XS);
 	lv_obj_t *parts[] = {
@@ -235,6 +280,8 @@ static void build_charging(lv_obj_t *o) {
 static void build_modal(void) {
 	char text[160];
 	drop(&L.modal_obj);
+	L.chg_fill = NULL;
+	L.chg_pulse = false;
 	if (L.modal == UI_SYS_NONE)
 		return;
 	L.modal_obj = ui_box(lv_layer_top());
@@ -244,7 +291,8 @@ static void build_modal(void) {
 			build_boot(L.modal_obj, UI_FW_VERSION, NULL);
 			return;
 		case UI_SYS_SHUTDOWN:
-			build_boot(L.modal_obj, ui_tr("ui.switching_off"), ui_tr("ui.saving_files"));
+			build_boot(L.modal_obj, ui_tr("ui.switching_off"),
+			        ui_tr(L.value == UI_SHUTDOWN_AUDIO ? "ui.stopping_audio" : "ui.saving_files"));
 			return;
 		case UI_SYS_CHARGING:
 			build_charging(L.modal_obj);
@@ -337,10 +385,45 @@ void ui_sysmodal_show(enum ui_sysmodal m, int value) {
 	L.modal = m;
 	L.value = value;
 	L.modal_next = ui_ms() + (m == UI_SYS_BOOT ? UI_BOOT_MS : 1000);
+	L.step_at = ui_ms() + UI_SHUTDOWN_AUDIO_MS;
 	build_modal();
 	restack();
 	ui_status_changed();
 	ui_changed();
+}
+
+void ui_layer_status(void) {
+	if (L.modal == UI_SYS_CHARGING && L.chg_fill) {
+		charging_update();
+		ui_changed();
+	}
+}
+
+void ui_power_pending_alert(void) {
+	int alert = ui_power.pending_alert;
+	ui_power.pending_alert = 0;
+	if (alert)
+		ui_power_alert(alert, ui_power.pending_value);
+}
+
+void ui_boot_done(void) {
+	ui_sysmodal_close();
+	ui_power_pending_alert();
+}
+
+static void shutdown_step(int step) {
+	if (ui_test.trace)
+		printf("ui: shutdown step %s\n", step == UI_SHUTDOWN_AUDIO ? "audio" : "files");
+	if (L.value != step) {
+		L.value = step;
+		build_modal();
+		restack();
+		ui_changed();
+	}
+}
+
+static bool audio_active(void) {
+	return ui_play_now()->state != FW89_PLAY_STOPPED;
 }
 
 void ui_sysmodal_close(void) {
@@ -354,16 +437,30 @@ enum ui_sysmodal ui_sysmodal_get(void) {
 	return L.modal;
 }
 
+/* The steps follow powerd's order: audio stops, then the files are synced. The UI stops audiod
+   itself while "Stopping audio" shows; powerd syncs after the UI has asked and stopped drawing. */
 void ui_switch_off(void) {
 	if (ui_test.trace)
 		printf("ui: switch off\n");
-	ui_sysmodal_show(UI_SYS_SHUTDOWN, 0);
+	bool audio = audio_active();
+	ui_sysmodal_show(UI_SYS_SHUTDOWN, audio ? UI_SHUTDOWN_AUDIO : UI_SHUTDOWN_FILES);
+	shutdown_step(L.value);
+	if (!audio)
+		return;
+	lv_refr_now(NULL);
+	ui_core_trace();
+	int err = fw89_audio_stop();
+	if (ui_test.trace)
+		printf("ui: audio stopped %d\n", err);
 }
 
-/* powerd is switching off by itself (battery empty, charger out in charge-only mode). */
+/* powerd is switching off by itself (battery empty, charger out in charge-only mode): the UI
+   can't draw again, so it shows the first step that applies. */
 void ui_power_shutdown_shown(void) {
-	if (L.modal != UI_SYS_SHUTDOWN)
-		ui_sysmodal_show(UI_SYS_SHUTDOWN, 0);
+	if (L.modal != UI_SYS_SHUTDOWN) {
+		ui_sysmodal_show(UI_SYS_SHUTDOWN, audio_active() ? UI_SHUTDOWN_AUDIO : UI_SHUTDOWN_FILES);
+		shutdown_step(L.value);
+	}
 	L.off_sent = true;
 	lv_refr_now(NULL);
 	ui_core_trace();
@@ -371,10 +468,17 @@ void ui_power_shutdown_shown(void) {
 }
 
 void ui_layer_tick(void) {
-	if (L.modal == UI_SYS_BOOT && expired(L.modal_next))
-		ui_sysmodal_close();
+	/* The boot screen stays until the start is done (ui_core_started), and at least UI_BOOT_MS. */
+	if (L.modal == UI_SYS_BOOT && !ui_power.starting && expired(L.modal_next))
+		ui_boot_done();
+	if (L.modal == UI_SYS_SHUTDOWN && L.value == UI_SHUTDOWN_AUDIO && !L.off_sent &&
+	        expired(L.step_at))
+		shutdown_step(UI_SHUTDOWN_FILES);
 	if (L.modal == UI_SYS_SHUTDOWN && !L.off_sent && expired(L.modal_next)) {
+		/* The last step is on the panel before the UI stops drawing. */
 		L.off_sent = true;
+		lv_refr_now(NULL);
+		ui_core_trace();
 		ui_port_switch_off();
 	}
 	if (L.modal == UI_SYS_BATTERY_EMPTY && expired(L.modal_next)) {
@@ -387,6 +491,8 @@ void ui_layer_tick(void) {
 			ui_changed();
 		}
 	}
+	if (L.modal == UI_SYS_CHARGING)
+		charge_pulse(!ui_test.noanim && !ui_power.dark);
 	if (L.toast_shown && expired(L.toast_until)) {
 		L.toast_shown = false;
 		drop(&L.toast_obj);

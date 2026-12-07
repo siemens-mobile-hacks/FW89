@@ -60,8 +60,15 @@ As in the approved UI design ([ui/README.md](ui/README.md), low-battery and batt
 | Level | Without a charger | powerd | UI |
 |---|---|---|---|
 | > 10 % | – | re-arms the low alert | – |
-| ≤ 10 % | once | `POWERD_EVT_ALERT` LOW | "Battery low" dialog |
+| ≤ 10 % | once, then every 5 min | `POWERD_EVT_ALERT` LOW | "Battery low" dialog |
 | ≤ 3 % or at the cut-off | once | `POWERD_EVT_ALERT` EMPTY | the 10 s countdown dialog, then the switch-off |
+
+While the level stays at or below 10 % without a charger, "Battery low" comes again every
+5 minutes (`POLICY_LOW_REPEAT_MS`, T6.4; FW89's choice, the stock's interval is not known). The
+interval counts from the last alert, or from when the level became low again without one (unplugged
+at a low level), and the repeats end with the charger or the empty alert. An alert that comes
+while the UI's boot screen is up, or before the UI started (it reads the level from
+`POWERD_REQ_STATUS`), is shown when the boot screen closes.
 
 A charger clears the level and cancels the countdown (the UI closes the dialog). If nothing has
 switched the phone off 15 s after the EMPTY alert (no UI, a stuck UI), powerd does it itself
@@ -76,7 +83,11 @@ charge-only mode with one. A reading below 2500 mV is taken as a broken measurem
 `POWERD_EVT_SHUTDOWN` → (own reasons: 1 s for the UI's shutdown screen) → audiod stop →
 `sync()` → `power_off()` (PCM stop, DSP down, supplies off, backlight off, panel sleep,
 PM_CHARGE_UC low, PMIC POWEROFF). The UI stops drawing once it asked, so the panel isn't written
-while it is put to sleep.
+while it is put to sleep. When the UI switches off (the power-off dialog, the end of the
+countdown), its shutdown screen shows the steps in this order: "Stopping audio" while the UI
+stops audiod itself (only if something is playing or paused), then "Saving files"; it draws that
+last frame and then asks powerd. For powerd's own reasons the UI can draw only once and shows the
+first step that applies.
 
 ## Backlight, keypad lock, sleep
 
@@ -109,15 +120,23 @@ its ~20 s timeout (fact 34); the keypad light (PWM2: hal_light has no control fo
 panel's sleep for "display off" (FW89's panel sleep sequence isn't the stock's and is unvalidated,
 so only the backlight goes off).
 
-## Charge-only mode
+## Start, boot screen and charge-only mode
+
+`fw89_main` starts the UI right after powerd in both modes (T6.4): `powerd_start()` has brought
+the display up for the backlight, so the boot screen is on from that point. In a normal start the
+DSP, audiod and mediad start under it; `ui_started()` then lets it close (after at least 1.5 s),
+and only then does `fw89_main` print `fw89_main: ui <ret>`, so tests that wait for that line
+still find every service running.
 
 When the start reason is the charger alone (`POWER_START_CHARGER`, charging.md facts 23, 25),
-`powerd_start()` returns `POWERD_MODE_CHARGE`. `fw89_main` starts the UI at once, which shows the
-charging screen (battery, percentage, "Hold END to switch on"); the DSP, audiod and telephony wait
+`powerd_start()` returns `POWERD_MODE_CHARGE`. The UI shows the charging screen (battery with the
+level pulsing, percentage, "Hold END to switch on"); the DSP, audiod and telephony wait
 on a thread in `powerd_wait_normal()`. Holding END sends `POWERD_REQ_SWITCH_ON`: powerd
-publishes `POWERD_EVT_MODE` normal, the rest of the start runs and the UI shows the boot screen.
+publishes `POWERD_EVT_MODE` normal, the rest of the start runs and the UI shows the boot screen
+until that thread calls `ui_started()`.
 Taking the charger out in charge-only mode switches off ("charger-removed", fact 26). The
-backlight times out as usual; the keypad doesn't lock.
+backlight times out as usual and the level stops pulsing while the screen is dark; the first key
+only lights it again. The keypad doesn't lock.
 
 ## Debug
 
@@ -132,15 +151,20 @@ Debug builds only:
 ## Tests
 
 - `test/host/powerd` (per board, ASan/UBSan): the curve and formula, the display map, the filter
-  (outliers, held level, charger restarts), a simulated noisy discharge from full (one low alert,
-  one empty alert, the switch-off 15 s later, the level never rises), the alert rules, the timers
-  (also across the millisecond clock's wrap), the start mode.
+  (outliers, held level, charger restarts), a simulated noisy discharge from full (one low alert
+  and its repeats, one empty alert, the switch-off 15 s later, the level never rises), the alert
+  rules, the low alert's repeats (charger, unplugged at a low level, empty; also across the clock's
+  wrap), the timers (also across the millisecond clock's wrap), the start mode.
 - `test/emu/powerd_test.py` (both boards, in `scripts/check.sh`): the gauge for the emulated
   voltage, the status, backlight timeout and dimming on the PMIC trace, the DSP gating, the
   keypad lock, a dark key, settings kept over a reset, a faked charger, faked low and empty
-  levels to the switch-off on the PMIC trace, charge-only mode with switching on and with the
-  charger taken out. Screenshots in `tmp/powerd-shots/`.
-- `test/emu/power_test.py`: the UI's switch-off now goes through powerd.
+  levels to the switch-off on the PMIC trace, a low alert held over the boot screen, charge-only
+  mode (the backlight timing out on the charging screen, the pulse stopping and a key lighting
+  it), switching on (the boot screen until mediad has started) and the charger taken out.
+  Screenshots in `tmp/powerd-shots/`.
+- `test/emu/power_test.py`: the boot screen from right after powerd until the start is done; the
+  UI's switch-off during playback through powerd (both shutdown steps, no assertion). Screenshots
+  in `tmp/power-shots/`.
 
 The emulator has no charger, no charger start and a fixed battery voltage
 ([emu-gaps/2026-12-06-pmic-d1094xx.md](emu-gaps/2026-12-06-pmic-d1094xx.md),

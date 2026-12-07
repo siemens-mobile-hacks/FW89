@@ -260,6 +260,17 @@ status line, and scrolls when loadable apps arrive after v1.
 | `shutdown` | The boot image, "Switching off…", the current step (Saving files, Stopping audio) | – |
 | `charging` | Phone off, charger in: clock, battery with the level in green, percent, "Charging" or "Charged", "Hold ⏻ to switch on" | Hold END: switch on |
 | `low-battery` | Dialog at 10 %: "Battery low. 8 % left. Connect the charger." | Left softkey: OK |
+
+**In the firmware (T6.4):**
+- `boot` is on from the moment powerd has brought the display up until the services have started
+  (at least 1.5 s), also after switching on from `charging`.
+- `shutdown` shows the steps in the order they happen: "Stopping audio" (only with something
+  playing or paused; the UI stops audiod) then "Saving files" (powerd syncs). The page shows them
+  the other way round.
+- `charging` pulses the level as the page does (opacity 55–100 %, `chargePulseMs` 2.4 s), only
+  while the screen is lit.
+- `low-battery` comes again every 5 minutes while the level stays at or below 10 % (powerd); an
+  alert that comes during the boot screen waits for it to close.
 | `battery-empty` | Dialog at 3 %: "Switching off in N s", counting down, then shutdown; plugging in the charger cancels it | – |
 | `keypad-locked` | Keypad-lock overlay with the unlock hint | Hold `#`: unlock |
 

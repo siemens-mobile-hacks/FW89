@@ -28,9 +28,18 @@ void ui_core_init(void) {
 	ui_appmgr_init();
 	if (ui_power.charge_mode)
 		ui_sysmodal_show(UI_SYS_CHARGING, 0);
-	else if (!ui_test.noanim)
+	else if (!ui_test.noanim || ui_power.starting)
 		ui_sysmodal_show(UI_SYS_BOOT, 0);
+	else
+		ui_power_pending_alert();
 	ui_power_inhibit(ui_test.hold);
+}
+
+void ui_core_started(void) {
+	ui_power.starting = false;
+	ui_sdk_started();
+	if (ui_test.noanim && ui_sysmodal_get() == UI_SYS_BOOT)
+		ui_boot_done();
 }
 
 lv_obj_t *ui_root(void) {
@@ -142,7 +151,7 @@ static int command(int argc, char *argv[]) {
 			i++;
 		if (i == sizeof(alerts) / sizeof(alerts[0]))
 			return fail(cmd, "usage",
-			        "low-battery N | battery-empty N | boot | shutdown | charging | none");
+			        "low-battery N | battery-empty N | boot | shutdown [1] | charging | none");
 		if (alerts[i].m == UI_SYS_NONE)
 			ui_sysmodal_close();
 		else
