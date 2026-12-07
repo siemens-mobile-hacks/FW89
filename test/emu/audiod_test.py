@@ -108,6 +108,13 @@ def ff(*args):
     run(['ffmpeg', '-nostdin', '-v', 'error', '-y', *args])
 
 
+def build_host_tools(targets):
+    """test/host's tools (in build/host, shared with check.sh's host tier)."""
+    if not (HOST / 'CMakeCache.txt').exists():
+        run(['cmake', '-S', ROOT / 'test/host', '-B', HOST], stdout=subprocess.DEVNULL)
+    run(['cmake', '--build', HOST, '--target', *targets], stdout=subprocess.DEVNULL)
+
+
 def make_fixtures(board, data, src):
     """The fixtures in DATA (loaded into /data) from the sources in SRC; returns their table."""
     rng = np.random.default_rng(89)
@@ -554,7 +561,8 @@ def main():
     p.add_argument('--board', required=True, choices=['el71', 's75'])
     p.add_argument('--base', help='fullflash (default: $FW89_FULLFLASH_<BOARD>)')
     p.add_argument('--name', help='emulator instance prefix (default: audiod-test-<board>)')
-    p.add_argument('--no-build', action='store_true', help='use the existing image')
+    p.add_argument('--no-build', action='store_true',
+                   help='use the existing image and host tools (build/host)')
     p.add_argument('--quick', action='store_true', help='skip the 3-minute underrun run')
     a = p.parse_args()
     a.name = a.name or f'audiod-test-{a.board}'
@@ -564,18 +572,14 @@ def main():
     out = ROOT / 'build' / f'{a.board}-debug'
     if not a.no_build:
         run([sys.executable, ROOT / 'tools/fw89.py', 'build', '--board', a.board, '--debug'])
-    if not (HOST / 'CMakeCache.txt').exists():
-        run(['cmake', '-S', ROOT / 'test/host', '-B', HOST], stdout=subprocess.DEVNULL)
-    run(['cmake', '--build', HOST, '--target', 'audiod_render', 'amrtool'],
-        stdout=subprocess.DEVNULL)
+        build_host_tools(['audiod_render', 'amrtool'])
+    elif not RENDER.exists():
+        sys.exit(f'audiod_test: --no-build, but {RENDER.relative_to(ROOT)} does not exist')
     data, ref_dir, fx = fixtures(a.board, out)
     # Without the built-in samples, so mediad has nothing to index while audiod is measured.
-    run([sys.executable, ROOT / 'tools/fw89.py', 'flash', '--board', a.board, '--debug',
-         '--base', Path(base).resolve(), '--data-dir', data, '--no-samples'])
     flash = out / 'audiod-test' / 'flash.bin'
-    shutil.copy(out / 'flash.bin', flash)
-    if (out / 'flash.bin.esn').exists():
-        shutil.copy(out / 'flash.bin.esn', flash.with_name('flash.bin.esn'))
+    run([sys.executable, ROOT / 'tools/fw89.py', 'flash', '--board', a.board, '--debug',
+         '--base', Path(base).resolve(), '--data-dir', data, '--no-samples', '--out', flash])
     failures = []
     if a.board == 'el71':
         el71_main(a, flash, ref_dir, fx, failures)

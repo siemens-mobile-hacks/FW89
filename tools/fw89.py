@@ -4,7 +4,7 @@
 
   tools/fw89.py build --board el71|s75 [--debug] [--config fw89|nsh|bare] [--fresh] [-v]
                       [--ram [--card-write]]
-  tools/fw89.py flash --board B [--debug] [--config C] [--base FULLFLASH] [--data-dir DIR]
+  tools/fw89.py flash --board B [--debug] [--config C] [--base FULLFLASH] [--data-dir DIR] [--out FILE]
                       [--no-samples]
   tools/fw89.py run   --board B [--debug] [--config C] [--name NAME] [--seconds S]
                       [--sdcard DIR|IMG] [--data-dir DIR] [--no-samples] [-- QEMU args]
@@ -29,7 +29,9 @@ flash and run put a littlefs image in the data region (tools/mklfs, built into b
 holding the sample music of assets/samples/ in /data/music/samples/ (D37) and, with --data-dir,
 the files in DIR (a file of DIR wins over a sample at the same path; both are staged in
 OUT/data-staging/, DIR is not changed). With --no-samples and no --data-dir the region is erased
-and the firmware formats it at boot.
+and the firmware formats it at boot. flash writes OUT/flash.bin and OUT/data.lfs, or with
+--out FILE that file, FILE's stem + -data.lfs and the staging directory FILE's stem +
+-data-staging (scripts/check.sh's tests, which run in parallel, each have their own).
 OUT is build/<board> (release) or build/<board>-debug (--debug, NuttX config fw89-debug).
 --config nsh builds NuttX's own image with NSH for bring-up: OUT/nuttx-nsh.elf and .img.
 --telephony mobile|modem builds the Osmocom upper stack and that layer23 app in (S8.3, D30; the
@@ -491,14 +493,15 @@ def make_data_image(board, debug, src, dest):
     return dest
 
 
-def stage_data(board, debug, data_dir, samples):
-    """The directory to image: DATA_DIR itself, or with SAMPLES a copy of it in OUT/data-staging
-    with assets/samples added under /data/music/samples (DATA_DIR's own files win)."""
+def stage_data(board, debug, data_dir, samples, stage=None):
+    """The directory to image: DATA_DIR itself, or with SAMPLES a copy of it in STAGE (default
+    OUT/data-staging) with assets/samples added under /data/music/samples (DATA_DIR's own files
+    win)."""
     if not samples:
         return Path(data_dir) if data_dir else None
     if data_dir and not Path(data_dir).is_dir():
         raise BuildError(f'--data-dir {data_dir} is not a directory')
-    stage = out_dir(board, debug) / 'data-staging'
+    stage = stage or out_dir(board, debug) / 'data-staging'
     if stage.exists():
         shutil.rmtree(stage)
     try:
@@ -517,30 +520,41 @@ def stage_data(board, debug, data_dir, samples):
     return stage
 
 
-def make_flash(board, debug, config, base, data_dir=None, samples=False):
-    """SAMPLES (the CLI's default) adds assets/samples to /data; direct callers opt in."""
+def make_flash(board, debug, config, base, data_dir=None, samples=False, flash=None):
+    """SAMPLES (the CLI's default) adds assets/samples to /data; direct callers opt in. FLASH
+    (default OUT/flash.bin) names the output; the data image and its staging directory are
+    named after it (FLASH's stem + -data.lfs, -data-staging) unless it is the default."""
     out = out_dir(board, debug)
     img = image_path(board, debug, config)
     if not img.exists():
         raise BuildError(f'{img.relative_to(ROOT)} does not exist; run fw89.py build first')
-    flash = out / ('flash.bin' if config == 'fw89' else f'flash-{config}.bin')
+    if flash is None:
+        flash = out / ('flash.bin' if config == 'fw89' else f'flash-{config}.bin')
+        data_lfs, stage = out / 'data.lfs', out / 'data-staging'
+    else:
+        flash = Path(flash).resolve()
+        flash.parent.mkdir(parents=True, exist_ok=True)
+        data_lfs = flash.with_name(f'{flash.stem}-data.lfs')
+        stage = flash.with_name(f'{flash.stem}-data-staging')
     data = []
-    src = stage_data(board, debug, data_dir, samples)
+    src = stage_data(board, debug, data_dir, samples, stage)
     if src:
         try:
-            data = ['--data-image', make_data_image(board, debug, src, out / 'data.lfs')]
+            data = ['--data-image', make_data_image(board, debug, src, data_lfs)]
         except BuildError as e:
             raise BuildError(f'{e}; --no-samples leaves the samples out' if samples else e)
     run([FW89IMG, 'build-flash', '--flashmap', out / 'gen/flashmap.json', '--base', base,
          '--image', img, '--out', flash] + data)
-    log(f'{flash.relative_to(ROOT)}')
+    log(f'{flash.relative_to(ROOT) if flash.is_relative_to(ROOT) else flash}')
     return flash
 
 
 def cmd_flash(a):
+    if a.out and len(a.board) != 1:
+        raise BuildError('--out takes one --board')
     for board in a.board:
         make_flash(board, a.debug, a.config, base_for(board, a.base), a.data_dir,
-                   not a.no_samples)
+                   not a.no_samples, a.out)
 
 
 def cmd_mklfs(a):
@@ -632,6 +646,9 @@ def main():
     sp.add_argument('--data-dir', metavar='DIR', help='pre-load /data with the files in DIR')
     sp.add_argument('--no-samples', action='store_true',
                     help='leave the sample music (assets/samples) out of /data/music/samples')
+    sp.add_argument('--out', type=Path, metavar='FILE',
+                    help='the flash (default OUT/flash.bin); its data image and staging '
+                    'directory are named after it')
     sp.set_defaults(func=cmd_flash)
 
     sp = sub.add_parser('run', help='build, flash and boot in the emulator, printing the console')
@@ -680,6 +697,13 @@ def main():
         sys.exit('fw89: error: --ram builds the fw89 or bare configuration')
     if a.cmd != 'run' and not a.board:
         a.board = list(BOARDS)
+    # scripts/check.sh builds what its emulator tests share before they run in parallel.
+    if os.environ.get('FW89_CHECK_PARALLEL') and (
+            a.cmd in ('build', 'clean') or (a.cmd == 'run' and not a.no_build) or
+            (a.cmd == 'flash' and not a.out)):
+        sys.exit(f'fw89: error: no "{a.cmd}" while check.sh\'s emulator tests run '
+                 '(FW89_CHECK_PARALLEL): its outputs are shared. Give the test --no-build (and '
+                 'flash --out FILE) and build in emu_prepare (scripts/check.sh)')
     try:
         a.func(a)
     except BuildError as e:

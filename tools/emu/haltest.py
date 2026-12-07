@@ -2,8 +2,9 @@
 # SPDX-License-Identifier: MIT
 """Run FW89's bare-metal HAL tests (test/hal/) in the emulator (doc/tasks/T2.3-hal-test-harness.md).
 
-For one board: builds a test image with the selected suites (os/bare/build.sh haltest), writes it
-into a copy of the user's fullflash with fw89img, boots it with the serial console and a GPIO
+For one board: builds a test image with the selected suites (os/bare/build.sh haltest, as
+build/<board>/<name>.img), writes it into a copy of the user's fullflash with fw89img, boots it
+with the serial console and a GPIO
 trace, waits for the TAP result and stops the instance. The run fails, naming the test, on
   - any "not ok" line;
   - a PANIC line (an exception or hal_panic), a reset (a second "TAP version 13") or no result
@@ -149,13 +150,15 @@ def run(cmd):
 
 
 def emulate(board, files, base, name, timeout, build, sdcard=None):
+    """The image and its flash are named after the instance (build/<board>/NAME.img and
+    NAME-flash.bin), so that runs with different suites can go on at the same time."""
     out = ROOT / 'build' / board
     if build:
-        run([ROOT / 'os/bare/build.sh', board, 'haltest'] +
+        run([ROOT / 'os/bare/build.sh', '--name', name, board, 'haltest'] +
             [f.relative_to(ROOT) if f.is_relative_to(ROOT) else f for f in files])
-    flash = out / 'haltest-flash.bin'
+    flash = out / f'{name}-flash.bin'
     run([FW89IMG, 'build-flash', '--flashmap', out / 'gen/flashmap.json', '--base', base,
-         '--image', out / 'haltest.img', '--out', flash])
+         '--image', out / f'{name}.img', '--out', flash])
     start = time.monotonic()
     card = ['--sdcard', str(sdcard)] if sdcard else []
     run(EMU + ['start', name, '--device', f'siemens-{board}', '--flash', flash, '--serial',
@@ -211,7 +214,8 @@ def main():
     p.add_argument('--base', help='fullflash (default: $FW89_FULLFLASH_<BOARD>)')
     p.add_argument('--name', help='emulator instance (default: haltest-<board>)')
     p.add_argument('--timeout', type=float, default=120, help='seconds to wait for the result')
-    p.add_argument('--no-build', action='store_true', help='use the existing image')
+    p.add_argument('--no-build', action='store_true',
+                   help='use the existing image (build/<board>/<name>.img)')
     p.add_argument('--sdcard', type=Path, help='card directory or image (default: no card)')
     p.add_argument('--expect-fail', action='append', metavar="'SUITE: TEST'",
                    help='pass only if exactly these tests fail (repeatable)')
