@@ -72,6 +72,10 @@ const struct pmic_boot *pmic_boot_info(void) {
 	return &boot;
 }
 
+int pmic_turnoff_read(uint8_t *raw) {
+	return hal_pmic_turnoff_reason(raw);
+}
+
 /* doc/hw/pmic.md fact 20: one value per bit; with several bits, bit 3 wins, else undervoltage. */
 enum pmic_turnoff pmic_turnoff_decode(uint8_t raw) {
 	switch (raw) {
