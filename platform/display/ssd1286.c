@@ -92,23 +92,6 @@ static int ssd_set_mode(const struct panel_mode *mode) {
 	return apply_entry_mode();
 }
 
-/* R00 reads back the device code (bsp ssd1286_probe: 12 86 somewhere in the first bytes). */
-static int ssd_probe(uint32_t *id) {
-	uint8_t raw[4];
-	int ret = write_index(REG_OSCILLATION);
-
-	if (ret == 0)
-		ret = hal_dif_read_data(raw, sizeof(raw));
-	if (ret < 0)
-		return ret;
-	*id = (uint32_t)raw[0] << 8 | raw[1];
-	for (unsigned int i = 0; i + 1 < sizeof(raw); i++) {
-		if (raw[i] == 0x12 && raw[i + 1] == 0x86)
-			*id = DEVICE_CODE;
-	}
-	return 0;
-}
-
 static int ssd_init(void) {
 	int ret = 0;
 
@@ -153,7 +136,6 @@ const struct panel panel_ssd1286 = {
         .width = W,
         .height = H,
         .id = DEVICE_CODE,
-        .probe = ssd_probe,
         .init = ssd_init,
         .set_mode = ssd_set_mode,
         .set_window = ssd_set_window,

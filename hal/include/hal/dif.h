@@ -21,6 +21,14 @@ typedef void (*hal_dif_done_fn)(int status, void *arg);
  */
 int hal_dif_init(void);
 
+/*
+ * S75: the panel module's strap (doc/hw/display.md, "S75 panel detection"), read as the stock
+ * firmware does after hal_dif_init(): DIF_CS1 as input, DIF_CD and DIF_D0 driven; bit 0 is CS1
+ * with both low, bit 1 with CD high, bit 2 with D0 high. The pins are back on the DIF afterwards.
+ * Takes about 60 ms. -ENOTSUP on other boards.
+ */
+int hal_dif_panel_strap(void);
+
 /* The panel's reset line (DIF_RESET1): true holds the panel in reset. */
 void hal_dif_panel_reset(bool active);
 

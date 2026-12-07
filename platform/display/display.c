@@ -22,7 +22,9 @@ static const uint8_t backlight_pwm[DISPLAY_BACKLIGHT_LEVELS + 1] = {0, 8, 16, 28
 
 static struct {
 	bool ready;
+	bool id_read;
 	uint32_t id;
+	const char *detected;
 	unsigned int backlight;
 	uint64_t start_us;
 	uint32_t last_us;
@@ -61,6 +63,39 @@ static int clear(void) {
 	return ret;
 }
 
+/*
+ * S75: the stock firmware's panel detection (doc/hw/display.md facts 39-41). An unknown strap
+ * gets the SSD1286, as in stock; the two other panels have no driver in FW89.
+ */
+static int detect(void) {
+#ifdef FW89_BOARD_S75
+	int strap = hal_dif_panel_strap();
+
+	if (strap < 0)
+		return strap;
+	enum panel_kind kind = panel_from_strap((unsigned int)strap);
+	unsigned int b = (unsigned int)strap;
+
+	st.detected = panel_kind_name(kind);
+	switch (kind) {
+		case PANEL_KIND_SSD1286:
+			hal_log(HAL_LOG_INFO, "display: panel strap %u%u%u: ssd1286", b & 1u, b >> 1 & 1u,
+			        b >> 2 & 1u);
+			return 0;
+		case PANEL_KIND_UNKNOWN:
+			hal_log(HAL_LOG_WARN, "display: panel strap %u%u%u: unknown, ssd1286 as in stock",
+			        b & 1u, b >> 1 & 1u, b >> 2 & 1u);
+			return 0;
+		default:
+			hal_log(HAL_LOG_ERR, "display: panel strap %u%u%u: %s, which FW89 has no driver for",
+			        b & 1u, b >> 1 & 1u, b >> 2 & 1u, st.detected);
+			return -ENODEV;
+	}
+#else
+	return 0;
+#endif
+}
+
 int display_init(void) {
 	static const struct panel_mode upright = {0};
 	int ret;
@@ -68,15 +103,18 @@ int display_init(void) {
 	if (st.ready)
 		return 0;
 	hal_sem_init(&st.sem, 0);
-	if ((ret = hal_dif_init()) < 0 || (ret = hal_light_init()) < 0)
+	if ((ret = hal_dif_init()) < 0 || (ret = hal_light_init()) < 0 || (ret = detect()) < 0)
 		return ret;
 	if ((ret = panel->init()) < 0 || (ret = panel->set_mode(&upright)) < 0)
 		return ret;
-	if ((ret = panel->probe(&st.id)) < 0)
-		return ret;
-	if (st.id != panel->id)
-		hal_log(HAL_LOG_WARN, "display: %s id 0x%04lx, expected 0x%04lx", panel->name,
-		        (unsigned long)st.id, (unsigned long)panel->id);
+	if (panel->probe) {
+		if ((ret = panel->probe(&st.id)) < 0)
+			return ret;
+		st.id_read = true;
+		if (st.id != panel->id)
+			hal_log(HAL_LOG_WARN, "display: %s id 0x%04lx, expected 0x%04lx", panel->name,
+			        (unsigned long)st.id, (unsigned long)panel->id);
+	}
 	if ((ret = clear()) < 0)
 		return ret;
 	st.ready = true;
@@ -88,8 +126,10 @@ void display_get_info(struct display_info *info) {
 	info->width = panel->width;
 	info->height = panel->height;
 	info->panel = panel->name;
+	info->detected = st.detected;
+	info->panel_id_read = st.id_read;
 	info->panel_id = st.id;
-	info->panel_id_matches = st.id == panel->id;
+	info->panel_id_matches = st.id_read && st.id == panel->id;
 }
 
 static void flush_done(int status, void *arg) {
