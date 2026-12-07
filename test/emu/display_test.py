@@ -11,11 +11,14 @@ user's fullflash, boots it with the serial console and a PMIC and GPIO trace, se
     strap says "unknown" in the emulator, which reads it as all low
     (doc/emu-gaps/2026-12-06-s75-panel-strap.md), so FW89 takes the SSD1286 as the stock does;
   - the full-screen update time, printed as "full-screen update: ...";
-  - the backlight in the PMIC trace: LIGHT_CONTROL 0x3E (boost on), then LIGHT_PWM1 0 and
+  - EL71: the backlight in the PMIC trace: LIGHT_CONTROL 0x3E (boost on), then LIGHT_PWM1 0 and
     LIGHT_CONTROL 0x3A (off), then 0x3E again; LED_FL_OFF (GPIO 43) driven low. The emulator
     doesn't model the light itself (doc/emu-gaps/2026-12-06-pmic-d1094xx.md);
-  - S75: the W2182 step in the GPIO trace, MM_EN (112), then DIF_RESET (89), then DIF_BYPASS
-    (87) high (hardware-unverified, doc/hw/display.md);
+  - S75 (D46): the emulator has no W2182, so it can't hold the flash LED off: the W2182 is
+    powered up (MM_EN, GPIO 112, then DIF_RESET, 89, high) and down again (MM_EN low, DIF_BYPASS
+    87 high, doc/hw/w2182.md facts 5, 9, 10), "backlight refused" twice, no LIGHT_CONTROL write
+    with the boost at all, LED_FL_OFF driven low; the DIF draws as the stock does when its id
+    read fails (on hardware the panel then stays dark);
   - "display-test: done" and no "FAIL" line.
 The instance is always stopped. Screenshots: build/run/<name>/display-test-{windows,full}.png.
 
@@ -63,6 +66,10 @@ def check_backlight(trace, failures):
     print(f'backlight: {" ".join(seq) or "no PMIC light writes"}', flush=True)
     if seq[:3] != ['on', 'off', 'on']:
         failures.append('PMIC trace: no backlight on, off, on sequence')
+    check_led_fl_off(trace, failures)
+
+
+def check_led_fl_off(trace, failures):
     led_fl_off = [int(m.group(2), 16) for m in map(GPIO_WRITE.match, trace)
                   if m and m.group(3) == '43']
     if not any(v & (GPIO_MANUAL | GPIO_OUT | GPIO_HIGH) == GPIO_MANUAL | GPIO_OUT
@@ -70,18 +77,40 @@ def check_backlight(trace, failures):
         failures.append('GPIO trace: LED_FL_OFF (43) never driven low')
 
 
-def check_w2182(trace, failures):
-    order = []
+def check_no_boost(trace, failures):
+    writes = [(m.group(1), m.group(2), m.group(3)) for m in map(PMIC_WRITE.match, trace) if m]
+    boost = [t for t, reg, val in writes if reg == LIGHT_CONTROL and int(val, 16) & 0x04]
+    print(f'backlight: {len(boost)} boost writes', flush=True)
+    if boost:
+        failures.append(f'S75: LIGHT_CONTROL enabled the boost at {boost[0]} s without the W2182')
+    check_led_fl_off(trace, failures)
+
+
+def check_w2182(trace, serial, failures):
+    """S75 without a W2182 (the emulator): powered up, not held off, powered down, no boost."""
+    steps = []
     for m in map(GPIO_WRITE.match, trace):
         if not m or m.group(3) not in ('112', '89', '87'):
             continue
         v = int(m.group(2), 16)
-        if v & (GPIO_MANUAL | GPIO_OUT | GPIO_HIGH) == GPIO_MANUAL | GPIO_OUT | GPIO_HIGH:
-            if m.group(3) not in order:
-                order.append(m.group(3))
-    print(f'W2182 step: GPIO {", ".join(order) or "none"} high', flush=True)
-    if order != ['112', '89', '87']:
-        failures.append('GPIO trace: no MM_EN (112), DIF_RESET (89), DIF_BYPASS (87) step')
+        if v & (GPIO_MANUAL | GPIO_OUT) != GPIO_MANUAL | GPIO_OUT:
+            continue
+        step = f'{m.group(3)} {"high" if v & GPIO_HIGH else "low"}'
+        if not steps or steps[-1] != step:
+            steps.append(step)
+    want = ['112 high', '89 high', '87 high', '89 low', '89 high', '112 low', '89 low']
+    print(f'W2182 steps: {", ".join(steps) or "none"}', flush=True)
+    rest = iter(steps)
+    if not all(step in rest for step in want):  # want in this order, other steps between
+        failures.append('GPIO trace: no W2182 power-up (MM_EN, DIF_RESET high) and power-down '
+                        f'(DIF_BYPASS high, reset pulse, MM_EN low) ({steps})')
+    if not re.search(r'w2182: flash LED not held off \([^\r\n]*\): powered down, no backlight',
+                     serial):
+        failures.append('no "w2182: flash LED not held off ...: powered down" line')
+    refused = len(re.findall(r'display-test: backlight refused', serial))
+    print(f'backlight: refused {refused} times (no W2182 to hold the flash LED off)', flush=True)
+    if refused != 2:
+        failures.append(f'"display-test: backlight refused" {refused} times, expected 2')
 
 
 def shot(name, out, golden, update, failures):
@@ -157,9 +186,11 @@ def check(a, base):
               f'({1e6 / avg:.1f} frames/s, emulated bus timing)', flush=True)
 
     trace = (rundir / 'trace.log').read_text(errors='replace').splitlines()
-    check_backlight(trace, failures)
     if a.board == 's75':
-        check_w2182(trace, failures)
+        check_w2182(trace, serial, failures)
+        check_no_boost(trace, failures)
+    else:
+        check_backlight(trace, failures)
     return failures
 
 

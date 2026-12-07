@@ -238,9 +238,9 @@ static void dma_irq(int irq, void *arg) {
 int hal_dif_init(void) {
 	if (initialized)
 		return 0;
-	int bypass = hal_dif_w2182_bypass();
-	if (bypass < 0)
-		return bypass;
+	int ret = hal_dif_w2182_start();
+	if (ret < 0)
+		return ret;
 
 	pins_init();
 	hal_dif_panel_reset(true);
@@ -270,7 +270,7 @@ int hal_dif_init(void) {
 	DMAC_ERR_CLEAR = BIT(DMA_CH);
 
 	hal_sem_init(&done_sem, 0);
-	int ret = hal_irq_attach(DMA_IRQ, dma_irq, NULL);
+	ret = hal_irq_attach(DMA_IRQ, dma_irq, NULL);
 	if (ret < 0)
 		return ret;
 	hal_irq_set_prio(DMA_IRQ, HAL_IRQ_PRIO_DEFAULT);

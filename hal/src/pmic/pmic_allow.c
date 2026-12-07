@@ -9,6 +9,7 @@
 #include <stdint.h>
 
 #include <board.h>
+#include <hal/w2182.h>
 #include <peripheral/pmic/D1094XX.h>
 
 #include "pmic-allow.h"
@@ -31,8 +32,8 @@ static const struct allow allowed[] = {
         ONE(D1094XX_SUPPLY_ENABLE_1, 0x1D),
         ONE(D1094XX_SUPPLY_MODE, 0x06),
         /*
-         * Backlight (display.md facts 33-35): every PWM value of the stock's fade. Not the S75's
-         * boost: VBOOST also feeds its flash LED (board-s75.md facts 45-47).
+         * Backlight (display.md facts 33-35): every PWM value of the stock's fade. The boost
+         * values on the S75 only through boost_allowed().
          */
         ONE(D1094XX_LIGHT_ENABLE, 0x07),
         ONE(D1094XX_LIGHT_CONTROL, 0x3A),
@@ -109,7 +110,25 @@ bool hal_pmic_id_allowed(uint8_t id) {
 	return signature == 0x85u || signature == 0x05u;
 }
 
+/*
+ * The S75's stock backlight-on values start VBOOST, which also feeds its flash LED (board-s75.md
+ * facts 45-47): allowed only while the W2182 holds the LED off (D46).
+ */
+static bool boost_allowed(uint8_t reg, uint8_t value) {
+#ifdef FW89_BOARD_S75
+	if ((reg == D1094XX_LIGHT_ENABLE && value == 0x05) ||
+	        (reg == D1094XX_LIGHT_CONTROL && value == 0x3E))
+		return hal_w2182_flash_held_off();
+#else
+	(void)reg;
+	(void)value;
+#endif
+	return false;
+}
+
 bool hal_pmic_allowed(uint8_t reg, uint8_t value) {
+	if (boost_allowed(reg, value))
+		return true;
 	for (unsigned i = 0; i < sizeof(allowed) / sizeof(allowed[0]); i++) {
 		const struct allow *a = &allowed[i];
 

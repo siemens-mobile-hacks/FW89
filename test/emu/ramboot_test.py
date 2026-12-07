@@ -23,10 +23,17 @@ writes every flash change back to the copy), loaded by the bsp's boot.sh over th
     byte-identical afterwards: the owner's RS-MMC step on the S75 (doc/ramboot.md).
 Both: no "pmic: refused" line; every PMIC write in the trace is one the stock firmware makes on
 that phone (doc/hw/pmic-stock-writes.md) and none goes to CHARGE_CONTROL; the flash LED stays
-off: GPIO 63 and 112 are never driven high (the EL71's LED_FL_EN and LED_FL_TRIG, the S75's
-MM_INT1 and the W2182's MM_EN) and on the S75 LIGHT_CONTROL never enables the boost; on the EL71
-GPIO 63, 112 and 17 (the flash and slider LED switches) are in the stock's rest state, manual
-output low, before LIGHT_CONTROL first enables the boost; after the instance is stopped the copy's SHA-256 equals the original's. Every instance is stopped.
+off. EL71: GPIO 63 and 112 (LED_FL_EN, LED_FL_TRIG) are never driven high and GPIO 63, 112 and 17
+(the flash and slider LED switches) are in the stock's rest state, manual output low, before
+LIGHT_CONTROL first enables the boost. S75 (D46): the trace includes the MMICIF and its W2182
+window, and LIGHT_CONTROL may enable the boost only after the stock's GPIO-block writes and a
+read-back of register 0x41C with GPIO3 an output driven low, with no W2182 reset, power-down or
+other register write since (boost_gate()); the emulator has no W2182, so the read-back never
+succeeds: no boost write at all, the W2182 powered down again (MM_EN low) with the line
+"w2182: flash LED not held off ... powered down", and in the fw89 payload "dif: no display
+without the W2182" and `fw89_main: ui -19` while the rest runs; GPIO 63 (MM_INT1) is never driven
+high. After the instance is stopped the copy's SHA-256 equals the original's. Every instance is
+stopped.
 
   test/emu/ramboot_test.py --board el71|s75 [--payload bare|fw89] [--card dir|mmc] [--name N]
                            [--no-build]
@@ -54,7 +61,17 @@ CHARGE_CONTROL = 0x10
 POWER = 0x0E
 LIGHT_CONTROL, LIGHT_CONTROL_LED2 = 0x14, 0x04
 FLASH_PIN_HIGH = re.compile(r'^\[\s*([0-9.]+)\]\s+\[GPIO\] WRITE\[4\] [0-9A-F]+: [0-9A-F]+ '
-                            r'\(GPIO_PIN(63|112)_\w*\):.*DATA\(HIGH\).*DIR\(OUT\)')
+                            r'\(GPIO_PIN(\d+)_\w*\):.*DATA\(HIGH\).*DIR\(OUT\)')
+FLASH_PINS = {'el71': ('63', '112'), 's75': ('63',)}
+MMICIF_BUS = re.compile(r'^\[\s*([0-9.]+)\]\s+\[MMICIF\]\s+(READ|WRITE)\[(\d)\] (FA[0-9A-F]{6}): '
+                        r'([0-9A-F]+)')
+# doc/hw/w2182.md facts 8, 13, 14: the stock's GPIO block, register 0x41C's GPIO3 bits.
+W2182_GPIO_SETUP = {(0x41C, 0x02080000), (0x420, 0x00060000), (0x424, 0x000013F7),
+                    (0x42C, 0x00000008), (0x428, 0x003C0000), (0x830, 0x00010000),
+                    (0x834, 0x0000FF02), (0x838, 0x003C0000)}
+W2182_GPIO3_OE, W2182_GPIO3_LEVEL = 1 << 19, 1 << 3
+MM_EN, DIF_RESET = 112, 89
+GPIO_OUT, GPIO_HIGH = 0x400, 0x200
 GPIO_WRITE = re.compile(r'^\[\s*([0-9.]+)\]\s+\[GPIO\] WRITE\[4\] [0-9A-F]+: ([0-9A-F]+) '
                         r'\(GPIO_PIN(\d+)_')
 REST_LOW = 0x500  # manual output low (doc/hw/board-el71.md fact 63)
@@ -123,11 +140,6 @@ def check_pmic(rundir, board, failures):
         failures.append(f'PMIC write 0x{r:02X} = 0x{v:02X} is not a stock write ({STOCK_WRITES.name})')
     if charge:
         failures.append(f'CHARGE_CONTROL written at {charge[0]:.3f} s')
-    if board == 's75':
-        boost = [t for t, r, v in writes if r == LIGHT_CONTROL and v & LIGHT_CONTROL_LED2]
-        if boost:
-            failures.append(f'S75: LIGHT_CONTROL enabled the boost (EXTBOOST_EN) at '
-                            f'{boost[0]:.3f} s')
 
 
 def check_rest_before_boost(rundir, failures):
@@ -153,13 +165,86 @@ def check_rest_before_boost(rundir, failures):
                         f'the boost starts at {boost_at} s, not the rest state 0x500')
 
 
-def check_flash_pins(rundir, failures):
+def check_flash_pins(rundir, board, failures):
     """The flash LED's control pins (doc/hw/board-s75.md facts 45-47, board-el71.md fact 52)."""
     lines = (rundir / 'trace.log').read_text(errors='replace').splitlines()
-    high = [(m.group(1), m.group(2)) for m in map(FLASH_PIN_HIGH.match, lines) if m]
-    print(f'flash LED pins: {len(high)} high writes to GPIO 63/112', flush=True)
+    high = [(m.group(1), m.group(2)) for m in map(FLASH_PIN_HIGH.match, lines)
+            if m and m.group(2) in FLASH_PINS[board]]
+    print(f'flash LED pins: {len(high)} high writes to GPIO {"/".join(FLASH_PINS[board])}',
+          flush=True)
     for t, pin in high[:3]:
         failures.append(f'GPIO {pin} driven high at {t} s')
+
+
+def boost_gate(lines):
+    """S75 (D46): walks a PMIC, GPIO and MMICIF trace and returns (boost writes, read-backs that
+    held GPIO3 low, problems). The backlight boost (LIGHT_CONTROL with EXTBOOST_EN) is allowed only
+    while the W2182 is known to hold the flash LED off: after the stock's GPIO-block writes and a
+    read of register 0x41C showing GPIO3 as an output driven low, with no W2182 reset or
+    power-down (MM_EN or DIF_RESET low) and no other W2182 register write since."""
+    held, setup, phase, cmd = False, set(), 'idle', 0
+    boosts, held_reads, problems = 0, 0, []
+    for line in lines:
+        m = GPIO_WRITE.match(line)
+        if m:
+            pin, value = int(m.group(3)), int(m.group(2), 16)
+            if pin in (MM_EN, DIF_RESET) and value & (GPIO_OUT | GPIO_HIGH) == GPIO_OUT:
+                held, setup = False, set()
+            continue
+        m = MMICIF_BUS.match(line)
+        if m:
+            access = (m.group(2), m.group(3), int(m.group(4), 16))
+            value = int(m.group(5), 16)
+            if access[0] == 'READ':
+                if access == ('READ', '4', 0xFA000000) and phase == 'data':
+                    if cmd - 0x10000 == 0x41C:
+                        held = (setup == W2182_GPIO_SETUP and value & (
+                            W2182_GPIO3_OE | W2182_GPIO3_LEVEL) == W2182_GPIO3_OE)
+                        held_reads += held
+                    phase = 'idle'
+            elif access in (('WRITE', '2', 0xFA020000), ('WRITE', '2', 0xFA0F0000)):
+                phase = 'cmd'
+            elif access == ('WRITE', '4', 0xFA000000) and phase == 'cmd':
+                cmd, phase = value, 'data'
+            elif access == ('WRITE', '4', 0xFA000000) and phase == 'data':
+                if (cmd - 0x10000, value) in W2182_GPIO_SETUP:
+                    setup.add((cmd - 0x10000, value))
+                else:
+                    held = False
+                phase = 'idle'
+            else:
+                held, phase = False, 'idle'
+            continue
+        m = PMIC_WRITE.match(line)
+        if m and int(m.group(2), 16) == LIGHT_CONTROL and int(m.group(3), 16) & LIGHT_CONTROL_LED2:
+            boosts += 1
+            if not held:
+                problems.append(f'S75: LIGHT_CONTROL enabled the boost at {m.group(1)} s without '
+                                f'the W2182 holding the flash LED off')
+    return boosts, held_reads, problems
+
+
+def check_w2182(rundir, payload_kind, failures):
+    """S75: the boost gate over the whole trace; in the emulator (no W2182) no boost at all and
+    the chip powered down again."""
+    lines = (rundir / 'trace.log').read_text(errors='replace').splitlines()
+    boosts, held_reads, problems = boost_gate(lines)
+    mm_en = [int(m.group(2), 16) for m in map(GPIO_WRITE.match, lines)
+             if m and int(m.group(3)) == MM_EN]
+    powered = any(v & GPIO_HIGH for v in mm_en)
+    down = bool(mm_en) and mm_en[-1] & (GPIO_OUT | GPIO_HIGH) == GPIO_OUT
+    print(f'W2182 gate: {boosts} boost writes, {held_reads} GPIO3 read-backs held low, MM_EN '
+          f'{"high" if powered else "never high"}, {"low" if down else "not low"} at the end',
+          flush=True)
+    failures += problems
+    if boosts:
+        failures.append(f'S75: {boosts} boost writes, but the emulator has no W2182 to hold the '
+                        f'flash LED off')
+    if payload_kind == 'fw89':
+        if not powered:
+            failures.append('S75: the W2182 was never powered up (MM_EN never high)')
+        if not down:
+            failures.append('S75: the W2182 was not powered down again (MM_EN not low at the end)')
 
 
 def boot(name, payload, speed, until, timeout, failures):
@@ -259,8 +344,11 @@ def check_fw89(name, board, rundir, failures, mmc=False):
     serial = rundir / 'serial.log'
     check_card(name, serial, failures, mmc)
     if board == 's75':
-        if not re.search(r'dif: W2182 left unpowered', serial.read_text(errors='replace')):
-            failures.append('S75: no "dif: W2182 left unpowered" line')
+        text = serial.read_text(errors='replace')
+        for pattern in (r'w2182: flash LED not held off \(power-up -\d+, [^\r\n]*\): powered '
+                        r'down, no backlight', r'dif: no display without the W2182'):
+            if not re.search(pattern, text):
+                failures.append(f'S75: no {pattern!r} line')
     else:
         check_display(name, board, rundir, serial, failures)
     check_rest(name, board, rundir, serial, failures)
@@ -438,8 +526,9 @@ def run_payload(a, payload_kind, failures):
                      '-device', 'emmc,drive=mmc0,bus=CARD']
     else:
         card_args = ['--wav', '--sdcard', card] if payload_kind == 'fw89' else []
+    channels = 'PMIC,GPIO,MMICIF' if a.board == 's75' else 'PMIC,GPIO'
     run(EMU + ['start', name, '--device', f'siemens-{a.board}', '--flash', a.base, '--rw',
-               '--serial', '--wait-serial', '--trace-io', 'PMIC,GPIO', '--trace-time'] + card_args)
+               '--serial', '--wait-serial', '--trace-io', channels, '--trace-time'] + card_args)
     before = sha256(a.base)
     try:
         banner = BANNER.replace('BOARD', a.board)
@@ -464,7 +553,9 @@ def run_payload(a, payload_kind, failures):
         failures += [f'refused: {line.strip()}' for line in serial.splitlines()
                      if 'pmic: refused' in line]
     check_pmic(rundir, a.board, failures)
-    check_flash_pins(rundir, failures)
+    check_flash_pins(rundir, a.board, failures)
+    if a.board == 's75':
+        check_w2182(rundir, payload_kind, failures)
     if a.board == 'el71' and payload_kind == 'fw89':
         check_rest_before_boost(rundir, failures)
     if payload_kind == 'fw89' and (rundir / 'audio.wav').exists():
