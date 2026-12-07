@@ -1,0 +1,135 @@
+<!-- SPDX-License-Identifier: MIT -->
+# FW89 SDK v0.1
+
+The SDK is everything an app in `apps/` may use: the headers in `sdk/include/fw89` and POSIX.
+The build rejects any other include from an app (`tools/check_includes.py`, layer `apps`), so an
+app can't depend on LVGL, NuttX, `lib/`, `services/` or the UI's internals.
+
+v1 apps are linked into the image. The same calls become one function table for loadable apps
+later (D16, see "The function table").
+
+## A minimal app
+
+```c
+/* SPDX-License-Identifier: MIT */
+#include <stdio.h>
+
+#include <fw89/fw89.h>
+
+static unsigned count;
+static fw89_el label;
+
+static void main_build(fw89_screen *s) {
+	char buf[32];
+	fw89_title(s, "Counter");
+	fw89_el root = fw89_panel(s, FW89_GAP_M);
+	snprintf(buf, sizeof(buf), "%u", count);
+	label = fw89_el_text(s, root, FW89_EL_CENTER, FW89_TEXT_HEADLINE, FW89_C_ACCENT, buf);
+	fw89_softkeys(s, NULL, FW89_ICON_HASH, fw89_tr("ui.back"));
+}
+
+static bool main_key(fw89_screen *s, const struct fw89_key *k) {
+	char buf[32];
+	if (k->type != FW89_KEY_PRESS || k->role != FW89_ROLE_CENTER)
+		return false;
+	snprintf(buf, sizeof(buf), "%u", ++count);
+	fw89_el_set_text(s, label, buf); /* no rebuild */
+	return true;
+}
+
+static const struct fw89_screen_def main_def = {.id = "main", .build = main_build, .key = main_key};
+
+static int counter_create(fw89_app *app) {
+	return fw89_screen_push(app, &main_def, NULL) ? 0 : -1;
+}
+
+const struct fw89_app_def fw89_app_counter = {
+        .id = "counter", .name = "Counter", .icon = FW89_ICON_HASH, .create = counter_create};
+```
+
+`apps/counter/CMakeLists.txt` is one line, `fw89_app(counter counter.c)`; the build finds the
+app and adds it to the menu (the top-level `FW89_APP_ORDER` puts named apps first). The symbol
+must be `fw89_app_<id>`. Strings normally come from `assets/strings/<lang>.toml` through
+`fw89_tr("app.key")`; the example uses literals to stay short.
+
+`apps/hello` is the complete sample (debug builds only): a panel with text, icons, a surface and a
+bar, battery and card lines that follow bus events, a timer and a list. `test/ui/hello.walk`
+runs it on the host (`ctest -R ui.hello`) and in the emulator (`test/emu/uidemo.py --walk
+test/ui/hello.walk`), against screenshot goldens.
+
+## Rules
+
+- **Every `fw89_*` call runs on the UI thread**: in the app's callbacks, its screens' callbacks,
+  timers and event handlers. Nothing here is thread-safe; an app that needs a thread hands
+  results back through a timer.
+- **Screens are rebuilt, not kept.** Only the front screen exists. `build()` runs again whenever
+  the screen comes back to the front, the language or theme changes, or the app calls
+  `fw89_screen_rebuild`. Keep state in the app's data (`fw89_app_set_data`) or the screen's
+  context, never in the elements. Element handles (`fw89_el`) and list rows are valid until the
+  next build.
+- **Changing a value doesn't need a rebuild**: `fw89_el_set_text/_color/_icon/_value/_hidden`
+  and `fw89_list_set_focus` change the built screen in place.
+- **Errors are negative errno values** (`-ENOMEM`, `-ERANGE`, ...); calls that return a pointer
+  return NULL and set errno.
+- **Closing an app** stops its timers and subscriptions, frees its screens, then calls `destroy`.
+
+## Headers
+
+`<fw89/fw89.h>` includes all of them.
+
+| Header | What it covers |
+|---|---|
+| `version.h` | `FW89_API_VERSION` (major << 8 \| minor), `fw89_api_version()` of the firmware |
+| `app.h` | The app definition (`create`, `destroy`, `open`, name, menu icon, status line), app data, keep running in the background, close; starting another app with an argument (`fw89_app_start`), the app list; screens (push, pop, rebuild, context); strings: `fw89_tr`, plurals `fw89_trn`, `fw89_lang` |
+| `input.h` | Key events (press, release, repeat, long; roles and digits), `fw89_key_digit`, game actions `fw89_key_game` (Up/Down/Left/Right/Fire, A–D on 1/3/7/9) |
+| `ui.h` | Screen chrome (title, data title, pill, softkeys, wallpaper, no clock); bodies: lists (single and double rows, digits, focus), text view, empty state, and the **panel** (boxes, text, icons, images, bars with in-place setters); editor, sheets, dialogs, progress, toasts, the volume HUD; theme colours, gaps and sizes (`fw89_ui_size`) |
+| `icons.h` | The icon set (Phosphor), `FW89_ICON_FILL` for the filled weight |
+| `canvas.h` | RGB565 surfaces (`fw89_surface_new`, fill, blit, line), `fw89_rgb`, theme colours as RGB565; a surface is shown with `fw89_el_image` and `fw89_el_refresh` |
+| `timer.h` | UI-thread timers (one-shot or repeating, stopped with their app), a millisecond clock, the date and time, the clock and date in the user's format |
+| `bus.h` | Subscriptions to battery, card, playback and setting events (`fw89_subscribe` with a mask), the current status (`fw89_status_get`) |
+| `settings.h` | An app's own settings (a table of int, bool and string keys, stored in `/data/settings/app-<name>`, shared between opens), and the phone's settings `fw89_sys_get/_set` (language, 24-hour clock, time zone, volume) |
+| `fs.h` | `/data` and `/card`; an app's files (`fw89_fs_app_path`: `/data/apps/<id>.<name>`), safe replacement (whole or in steps, never half-written after a power cut), opening with recovery; path helpers (join, name, parent, extension, within) |
+| `audio.h` | Playback control (open, play, pause, stop, seek, state), volume, equaliser, beeps |
+
+### What v0.1 doesn't do yet
+
+| Calls | Now | Until |
+|---|---|---|
+| `fw89_audio_*` except the volume | `-ENOSYS` | audiod (T5.2) is merged |
+| `fw89_sys_*`: key tones, EQ, pause on unplug, brightness, backlight, autolock, cp1251 | `-ENOSYS` | the services that own them (T5.2, T3.5, T6.3) |
+| `FW89_EV_PLAYBACK` | from the UI's test status only | audiod |
+| `FW89_EV_BATTERY` | from the UI's test status only | powerd (T3.5) |
+| Media library (artists, albums, covers) | not in the SDK | T5.4 wraps mediad |
+
+The card state is real: it comes from storaged's events and its status at start.
+
+## Versions
+
+`FW89_API_VERSION_MAJOR` and `_MINOR`. While the major is 0, an app runs only on the minor it
+was built for. From 1.0 on, an app built for minor m runs on any firmware with minor n >= m of
+the same major: minors only add calls (at the end of the function table) and fields (at the end
+of structs that the SDK allocates). Every header change bumps the minor or, if it breaks
+something, the major; `sdk/README.md` lists what each version added.
+
+- **0.1** (T4.4): the headers above.
+
+## The function table
+
+`sdk/fw89_api_table.h` is `struct fw89_api`: the version, the count and one pointer per public
+function, generated by `tools/sdk/gen_api_table.py` from the headers. Existing entries keep their
+place and new ones are appended, so the order is the ABI of loadable apps. v1 doesn't use it,
+but the build runs `gen_api_table.py --check` and fails when a public function is missing from
+the table (or the table has one that is gone); after a header change, run
+`tools/sdk/gen_api_table.py` and commit the table. `sdk/src/api_table.c` fills it, so every
+public function must be implemented to link.
+
+## Where the code is
+
+- `sdk/include/fw89/`: the headers (the API).
+- `sdk/src/`: the calls that don't need the UI (settings, files, surfaces, sound, version), on
+  `lib/settings`, `lib/safefile`, `lib/path` and `lib/bus`. Layer `sdk`: POSIX, `lib/`, service
+  headers, no UI.
+- `ui/`: the UI calls (`ui/appmgr`, `ui/widgets/panel.c`, `ui/sdk/sdk_ui.c`: timers, events,
+  status, the phone's settings).
+- Tests: `test/host/sdk` (sdk/src on the host), `test/host/ui` and `test/emu/uidemo.py` (the
+  walks), `test/host/tools/test_check_includes.py` (the include rule on `apps/hello`).

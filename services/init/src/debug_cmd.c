@@ -29,6 +29,7 @@ static const struct {
         {"poweroff", poweroff_cmd, false},
         {"time", time_cmd, false},
         {"wdt-hang", wdt_hang_cmd, false},
+        {"svc-test", svc_test, false},
 };
 
 static int split(char *line, char *argv[]) {

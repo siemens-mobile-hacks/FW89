@@ -21,6 +21,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <pthread.h>
+#include <sched.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -38,6 +39,8 @@
 #define TABLE_SIZE (1u << TABLE_BITS)
 #define AMPLITUDE  16384.0 /* half of full scale */
 #define CHUNK      320u
+/* The PCM producer runs at audiod's output priority (services/audiod), above the UI. */
+#define TONE_PRIORITY 180
 
 static int16_t sine[TABLE_SIZE + 1];
 static pthread_mutex_t tone_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -98,7 +101,14 @@ static int play_tone(
 	printf("tone: start freq=%u seconds=%lu.%03lu volume=%u output=%s\n", freq, ms / 1000,
 	        ms % 1000, volume, output == AUDIO_HEADSET ? "headset" : "speaker");
 	fflush(stdout);
+	struct sched_param caller, high = {.sched_priority = TONE_PRIORITY};
+	int policy;
+	bool raised = pthread_getschedparam(pthread_self(), &policy, &caller) == 0 &&
+	              pthread_setschedparam(pthread_self(), policy, &high) == 0;
+
 	if ((ret = dsp_pcm_start(&config)) < 0) {
+		if (raised)
+			pthread_setschedparam(pthread_self(), policy, &caller);
 		printf("tone: FAIL start %d\n", -ret);
 		return -1;
 	}
@@ -114,6 +124,9 @@ static int play_tone(
 		left -= n;
 	}
 	int stop = dsp_pcm_stop();
+
+	if (raised)
+		pthread_setschedparam(pthread_self(), policy, &caller);
 	if (ret >= 0 && stop < 0) {
 		printf("tone: FAIL stop %d\n", -stop);
 		ret = stop;

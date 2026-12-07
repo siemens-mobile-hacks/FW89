@@ -1,11 +1,14 @@
 # SPDX-License-Identifier: MIT
 #
-# The UI on the host (T4.2): per board, ui_host_<board> renders test/ui/uidemo.walk off-screen
-# and compares each screenshot with test/host/ui/goldens/<board>/ exactly; the multi-tap logic
-# has a unit test; the generators' --check modes run. Built with ASan and UBSan (LVGL without).
+# The UI on the host (T4.2, T4.4): per board, ui_host_<board> renders test/ui/uidemo.walk and
+# test/ui/hello.walk (the SDK's sample app; its shots are prefixed "hello-") off-screen and
+# compares each screenshot with test/host/ui/goldens/<board>/ exactly; the multi-tap logic has a
+# unit test; the generators' --check modes run. Built with ASan and UBSan (LVGL without), with
+# sdk/src and the lib/ libraries it uses.
 #   build/host/ui/ui_host_<board> --walk test/ui/uidemo.walk --out DIR --goldens DIR --update
-# rewrites the goldens.
+# rewrites the goldens (add --prefix hello- for hello.walk).
 enable_language(C)
+find_package(Threads REQUIRED)
 set(Python3_EXECUTABLE "${FW89_PYTHON}")
 include("${FW89_ROOT}/ui/ui.cmake")
 
@@ -25,7 +28,8 @@ if(NOT TARGET fw89_text)
 	add_subdirectory("${FW89_ROOT}/lib/text" "${CMAKE_CURRENT_BINARY_DIR}/lib-text")
 endif()
 
-fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table.c" uidemo)
+fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table.c" uidemo hello)
+file(GLOB sdk_srcs "${FW89_ROOT}/sdk/src/*.c")
 
 foreach(board el71 s75)
 	set(gen "${CMAKE_CURRENT_BINARY_DIR}/gen-${board}")
@@ -36,20 +40,24 @@ foreach(board el71 s75)
 	target_compile_options(ui_host_assets_${board} PRIVATE -w)
 
 	set(name ui_host_${board})
-	add_executable(${name} runner.c ${FW89_UI_SOURCES} "${FW89_ROOT}/apps/uidemo/uidemo.c"
+	add_executable(${name} runner.c ${FW89_UI_SOURCES} ${sdk_srcs}
+		"${FW89_ROOT}/apps/uidemo/uidemo.c" "${FW89_ROOT}/apps/hello/hello.c"
 		"${CMAKE_CURRENT_BINARY_DIR}/apps_table.c" "${gen}/ui_tokens.h")
 	set_target_properties(${name} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 	target_include_directories(${name} PRIVATE "${FW89_ROOT}/ui/include" "${FW89_ROOT}/sdk/include"
-		"${gen}")
+		"${FW89_ROOT}/sdk" "${FW89_ROOT}/sdk/src" "${FW89_ROOT}/services/storaged/include" "${gen}")
 	target_compile_definitions(${name} PRIVATE _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE)
 	target_compile_options(${name} PRIVATE -g -O1 ${UI_WARNINGS} ${UI_SANITIZE})
 	target_link_options(${name} PRIVATE ${UI_SANITIZE})
 	target_link_libraries(${name} PRIVATE ui_host_assets_${board} ui_host_lvgl ui_host_png
-		fw89_text)
+		fw89_text fw89_settings fw89_safefile fw89_path fw89_bus Threads::Threads)
 	add_test(NAME ui.walk.${board} COMMAND ${name} --walk "${FW89_ROOT}/test/ui/uidemo.walk"
 		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}"
 		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
-	set_tests_properties(ui.walk.${board} PROPERTIES ENVIRONMENT
+	add_test(NAME ui.hello.${board} COMMAND ${name} --walk "${FW89_ROOT}/test/ui/hello.walk"
+		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix hello-
+		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
+	set_tests_properties(ui.walk.${board} ui.hello.${board} PROPERTIES ENVIRONMENT
 		"ASAN_OPTIONS=detect_leaks=0:exitcode=99;UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:exitcode=98")
 endforeach()
 

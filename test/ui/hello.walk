@@ -1,0 +1,40 @@
+# SPDX-License-Identifier: MIT
+#
+# A walk through the SDK's sample app (apps/hello, sdk/README.md), shared by the host golden test
+# (test/host/ui/runner.c, ctest ui.hello.<board>) and the emulator test
+# (test/emu/uidemo.py --walk test/ui/hello.walk). "shot NAME" compares the screen with
+# goldens/<board>/hello-NAME.png (host) or test/emu/<board>/goldens/hello-NAME.png (emulator).
+cfg noanim=1 hold=1 clock=14:41 date=2026-12-06 lang=en theme=dark
+status batt=76 card=1 play=none charging=0 locked=0
+expect home
+key center
+expect menu
+key down
+key center
+expect hello/main
+shot main
+key right
+key right
+key right
+key left
+key right
+shot presses                 # 3 presses: the text and the bar changed in place
+status batt=9 card=0
+expect hello/main
+shot status                  # FW89_EV_BATTERY and FW89_EV_CARD
+key center
+await hello/main+toast       # the one-second timer
+shot timer
+key soft_left
+expect hello/features
+shot features
+key soft_right
+expect hello/main
+cfg lang=ru
+shot main-ru
+cfg lang=en
+key end
+expect menu                  # backing out of the first screen closes the app
+shot menu
+key end
+expect home
