@@ -60,6 +60,8 @@ added three.
 | [2026-12-06-sd-card-no-read-access-time.md](2026-12-06-sd-card-no-read-access-time.md) | el71, s75 | The emulated card answers reads in 2 clocks although its CSD says 1.5 ms access time |
 | [2026-12-06-memory-timing-uncached-nor-copies.md](2026-12-06-memory-timing-uncached-nor-copies.md) | el71, s75 | Memory-timing mode charges copies from uncached NOR like cached SDRAM reads |
 | [2026-12-06-memory-timing-uncached-code-fetch.md](2026-12-06-memory-timing-uncached-code-fetch.md) | el71, s75 | Memory-timing mode charges code fetched from uncached NOR like cached code |
+| [2026-12-06-afc-no-effect.md](2026-12-06-afc-no-effect.md) | el71, s75 | The AFC output doesn't pull the reference: carriers are always exact |
+| [2026-12-06-tpu-tx-decoders.md](2026-12-06-tpu-tx-decoders.md) | el71, s75 | TPU decoder codes 19–22 and RF triggers 48/49 of the stock's transmit window do nothing |
 
 Not a gap: older automation scripts use `PMB887X_KEYSEQ`, which the current emulator no longer
 supports; the scripts are outdated.

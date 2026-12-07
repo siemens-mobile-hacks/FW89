@@ -227,6 +227,11 @@ tier_emu() {
 		grep -E '^(start|gauge|status|sleep|after reset|low|empty|charge|FAIL|PASS)' \
 			"build/check-emu-$board-powerd.log"
 		# --- end of T4.3 powerd
+		# --- S8.2 GSM sync: power scan, FCCH and SCH of the emulator's cell (BSIC, frame number)
+		python3 test/emu/gsm-sync/run.py --board "$board" --name "$tree-gsm-sync" \
+			>"build/check-emu-$board-gsm-sync.log" 2>&1 || status=1
+		grep -E '^(PASS|FAIL|[a-z0-9]+: BSIC)' "build/check-emu-$board-gsm-sync.log"
+		# --- end of S8.2 GSM sync
 	done
 	[ "$ran" -eq 1 ] || return "$SKIP"
 	return "$status"

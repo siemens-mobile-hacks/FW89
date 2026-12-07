@@ -1,0 +1,39 @@
+# The AFC output has no effect on the radio
+
+- Phone(s): el71, s75
+- Emulator: /workspace/pmb887x-emu, commit ef7555cf19, binary
+  /workspace/pmb887x-emu/build-fresh/pmb887x-emu
+- Found by: task S8.2
+- Status: open
+
+## What happens
+
+The AFC module (`qemu/hw/arm/pmb887x/afc.c`) stores AFCVAL and ENAFC and nothing else. No other
+model reads them: the HD15515x and the GSM air model (`qemu/hw/gsm/`) have no reference-frequency
+error. Their only AFC code is in the unrelated BCM2141. The cell's carrier is therefore always
+exact. In FW89's gsm-sync test the DSP reports an FCCH frequency offset of 7 (EL71) and −15 (S75)
+at AFC 0x4800. These come from the emulated noise, not from the AFC value.
+
+## What should happen
+
+On a phone the 26 MHz VCXO is pulled by the AFC's pulse-number-modulation output. The stock
+firmware writes AFCVAL with ENAFC from its calibration (EELITE 306, learned value in EEFULL 5437)
+and corrects it after each FCCH (doc/hw/gsm-l1-rf.md facts 4 and 15). A wrong AFC value shifts every
+carrier by the VCXO's error times the carrier frequency. The FCCH result's frequency word follows
+that error.
+
+## Minimal reproducer
+
+```sh
+FW89_FULLFLASH_EL71=/workspace/es89/EL71v45.bin test/emu/gsm-sync/run.py --board el71
+```
+
+Change `AFC_START` in `test/emu/gsm-sync/gsm_sync.c` to 0x0000 (the far end of the range): the
+FCCH frequency result stays as small as at 0x4800 (15 against 7, which is run-to-run noise), and the
+SCH still decodes at the first attempt.
+
+## Effect on FW89
+
+FW89's AFC loop (FCCH offset → AFCVAL through the calibration curve) cannot be tested in the
+emulator. The gsm-sync test leaves the AFC at the start-up value and does not apply the measured
+offset.
