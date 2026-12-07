@@ -1,0 +1,13 @@
+#
+# SPDX-License-Identifier: MIT
+#
+# FW89 RAM-boot release build (tools/fw89.py build --ram): the fw89
+# configuration plus ram.defconfig (doc/ramboot.md).
+#
+#include "base.defconfig"
+#include "boardgen.defconfig"
+#include "data.defconfig"
+#include "card.defconfig"
+#include "fw89.defconfig"
+#include "ram.defconfig"
+CONFIG_NDEBUG=y

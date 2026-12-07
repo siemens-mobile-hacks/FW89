@@ -1,0 +1,12 @@
+#
+# SPDX-License-Identifier: MIT
+#
+# RAM-boot images (tools/fw89.py build --ram; doc/ramboot.md, D38). /data is littlefs on a RAM MTD
+# (os/nuttx/boards/pmb887x/src/fw89_data.c): 16-byte program unit as on the NOR, so the littlefs
+# factors of data.defconfig apply unchanged, and 16 KiB erase blocks, the smallest that holds
+# FW89's 16 KiB metadata_max.
+#
+CONFIG_FW89_RAMBOOT=y
+CONFIG_RAMMTD=y
+CONFIG_RAMMTD_BLOCKSIZE=16
+CONFIG_RAMMTD_ERASESIZE=16384

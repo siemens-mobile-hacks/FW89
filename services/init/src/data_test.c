@@ -14,7 +14,8 @@
  *   fw89 fs verify F               checks the stress files and the settings after a restart
  *   fw89 fs rate SECONDS F         the stress pattern in a fresh /data/rate for SECONDS of phone
  *                                  time: updates per 5 s window
- *   fw89 rww SECONDS HOLD_US       the read-while-write proof
+ *   fw89 rww SECONDS HOLD_US       the read-while-write proof (not in RAM-boot images: their
+ *                                  /data is in RAM and they have no flash writer)
  *
  * Serial lines, one per result, all starting "fs: " or "rww: ":
  *   fs: write PATH SIZE ok | fs: check PATH ok | bad | missing
@@ -53,7 +54,9 @@
 #include <time.h>
 #include <unistd.h>
 
+#ifndef FW89_RAMBOOT
 #include <platform/flashmap.h>
+#endif
 
 #include "debug_cmd.h"
 #include "safefile/safefile.h"
@@ -416,6 +419,7 @@ int fs_cmd(int argc, char *argv[]) {
 	return 0;
 }
 
+#ifndef FW89_RAMBOOT
 /*
  * Rewrites a 16 KiB file in /data for SECONDS while every program and erase holds its data
  * partition in status mode for at least HOLD_US (default 15 ms) with IRQ enabled. Meanwhile the
@@ -460,3 +464,4 @@ int rww_cmd(int argc, char *argv[]) {
 	        expected, ok ? "OK" : "FAIL");
 	return ok ? 0 : -1;
 }
+#endif

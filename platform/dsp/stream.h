@@ -37,6 +37,13 @@ struct dsp_record {
 int dsp_stream_find(const uint8_t *region, size_t size, struct dsp_stream *s);
 
 /*
+ * The stream as the stock firmware stores it at data: records up to and including the BRANCH,
+ * within size bytes (what tools/fw89img copies into the stock region). For mask. -EBADMSG when a
+ * record isn't PLOAD, DLOAD or BRANCH or the BRANCH isn't within size; dsp_stream_check() follows.
+ */
+int dsp_stream_at(const uint8_t *data, size_t size, uint16_t mask, struct dsp_stream *s);
+
+/*
  * Walks the records (PLOAD/DLOAD of at most max_words words each, closed by exactly one
  * BRANCH at the end), fills in branch, records, words and sha256. -EBADMSG if malformed.
  */

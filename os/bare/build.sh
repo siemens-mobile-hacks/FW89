@@ -8,18 +8,31 @@
 #   os/bare/build.sh el71|s75 haltest SUITE.c...   the HAL test program of task T2.3 with the
 #                                                  given suites, in that order:
 #                                                  build/<board>/haltest.elf and .img
-# The image header is filled in by fw89img mkimage; board data comes from boardgen in
-# build/<board>/gen/.
+#   os/bare/build.sh --ram el71|s75                the first light as a RAM-boot payload for the
+#                                                  bsp's boot.sh (doc/ramboot.md):
+#                                                  build/<board>-ram/fw89-bare.elf and .bin
+# The image header is filled in by fw89img mkimage (tools/ramboot/mkram.py for --ram); board data
+# comes from boardgen in build/<board>/gen/.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
-if [ $# -lt 1 ] || { [ $# -gt 1 ] && { [ "$2" != haltest ] || [ $# -lt 3 ]; }; }; then
-	echo "usage: $0 el71|s75 [haltest SUITE.c...]" >&2
+ram=0
+if [ "${1:-}" = --ram ]; then
+	ram=1
+	shift
+fi
+if [ $# -lt 1 ] || { [ $# -gt 1 ] && { [ "$2" != haltest ] || [ $# -lt 3 ] || [ $ram = 1 ]; }; }; then
+	echo "usage: $0 [--ram] el71|s75 | $0 el71|s75 haltest SUITE.c..." >&2
 	exit 2
 fi
 board=$1
 shift
 out=build/$board
+ldscript=os/bare/fw89-bare.ld
+if [ $ram = 1 ]; then
+	out=build/$board-ram
+	ldscript=os/bare/fw89-bare-ram.ld
+fi
 if [ $# -eq 0 ]; then
 	name=fw89-bare
 	main_src=(os/bare/main.c)
@@ -50,8 +63,14 @@ hal_src=(hal/src/boot/head.S hal/src/boot/boot.c hal/src/boot/wdt.c hal/src/boot
 	hal/src/vic/vic.c hal/src/dif/dif.c hal/src/dif/w2182.c hal/src/i2c/i2c.c
 	hal/src/light/light.c hal/src/gpio/gpio.c hal/src/keypad/keypad.c hal/src/dsp/dsp.c
 	hal/src/pmic/pmic.c hal/src/pmic/pmic_audio.c hal/src/pmic/pmic_charger.c
-	hal/src/rtc/rtc.c hal/src/adc/adc.c
-	hal/src/cfi/cfi.c hal/src/mmci/mmci.c "$out/gen/board.c")
+	hal/src/rtc/rtc.c hal/src/adc/adc.c hal/src/mmci/mmci.c "$out/gen/board.c")
+# The NOR driver is left out of RAM-boot payloads: they contain no flash write or erase code.
+if [ $ram = 1 ]; then
+	cflags+=(-DFW89_RAMBOOT=1)
+	hal_src+=(hal/src/pmic/pmic_allow.c)
+else
+	hal_src+=(hal/src/cfi/cfi.c)
+fi
 os_src=(os/bare/os.c os/bare/vectors.S)
 
 objs=()
@@ -79,8 +98,13 @@ for s in "${main_src[@]}"; do
 	esac
 done
 
-"$cc" "${cflags[@]}" -nostdlib -T os/bare/fw89-bare.ld -Wl,--gc-sections \
+"$cc" "${cflags[@]}" -nostdlib -T "$ldscript" -Wl,--gc-sections \
 	-Wl,-Map="$out/$name.map" "${objs[@]}" -lgcc -o "$out/$name.elf"
 
-tools/fw89img/fw89img mkimage --flashmap "$out/gen/flashmap.json" --elf "$out/$name.elf" \
-	--out "$out/$name.img"
+if [ $ram = 1 ]; then
+	python3 tools/ramboot/check_flash_free.py "$out/$name.elf"
+	python3 tools/ramboot/mkram.py --elf "$out/$name.elf" --board "$board" --out "$out/$name.bin"
+else
+	tools/fw89img/fw89img mkimage --flashmap "$out/gen/flashmap.json" --elf "$out/$name.elf" \
+		--out "$out/$name.img"
+fi

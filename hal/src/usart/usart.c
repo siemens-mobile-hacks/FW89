@@ -38,6 +38,15 @@ void hal_usart0_init(uint32_t baud) {
 	GPIO_PIN(FW89_GPIO_AC_TX) = GPIO_OS_ALT0 | GPIO_PS_ALT | GPIO_DIR_IN;
 }
 
+uint32_t hal_usart0_baud(void) {
+	uint32_t fdv = USART_FDV(USART0);
+	uint32_t divider = (USART_BG(USART0) & (BG_MAX - 1)) + 1;
+
+	if ((USART_CON(USART0) & USART_CON_FDE) == 0 || fdv == 0)
+		fdv = FDV_SCALE;
+	return (uint32_t)((uint64_t)(hal_clock_fpi1_hz() / 16) * fdv / FDV_SCALE / divider);
+}
+
 static uint32_t tx_level(void) {
 	return (USART_FSTAT(USART0) & USART_FSTAT_TXFFL) >> USART_FSTAT_TXFFL_SHIFT;
 }

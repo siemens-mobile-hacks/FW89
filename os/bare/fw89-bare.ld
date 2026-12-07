@@ -23,6 +23,7 @@ BOOT_STACK_SIZE = 8K;
 
 SECTIONS {
 	.text : {
+		_fw89_header = .;
 		. = 0x100;
 		KEEP(*(.head))
 		*(.text .text.*)

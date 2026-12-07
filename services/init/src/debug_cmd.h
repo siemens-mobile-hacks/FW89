@@ -14,7 +14,9 @@ int display_test(int argc, char *argv[]);
 int key_log(int argc, char *argv[]);
 int fs_cmd(int argc, char *argv[]);
 int card_cmd(int argc, char *argv[]);
+#ifndef FW89_RAMBOOT
 int rww_cmd(int argc, char *argv[]);
+#endif
 int tone(int argc, char *argv[]);
 int dsp_info_cmd(int argc, char *argv[]);
 int dsp_power(int argc, char *argv[]);
