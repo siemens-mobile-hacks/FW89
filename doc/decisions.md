@@ -718,3 +718,19 @@ measured in [S9.1](spikes/S9.1-app-load-speed.md):*
   leave); with a 20 ms pause (owner's local copy only, reported for the bsp) 460800, 614400 and
   921600 work; 1228800 doesn't (the FT232R makes 1.2 MBd). Findings (ST PMIC 0x25, DSP stream on
   v47, display, RS-MMC) are task H1's and T3.4b's.
+
+## D43. Installed apps run in place from flash; not in v1 (S9.2)
+
+*Owner, 2026-12-06: "Can we also research a loader that will work with the filesystem directly so
+that there is no delay and it doesn't use up RAM?"; measured in [S9.2](spikes/S9.2-xip-apps.md):*
+- Code can't run from littlefs files or the card. An app is **installed once** into a reserved
+  flash area (relocated for its address while copying) and then runs in place: it opens within
+  1 ms of a built-in app and its code takes no RAM (only its variables, rounded to 4 KB). Install
+  takes about 1.3 s (EL71) or 5 s (S75) for a 546 KB app, under 0.1 s for small ones (estimates).
+  NXFLAT and position-independent ELF don't work on our NuttX for FW89's apps.
+- **Decision: not in v1** (T7.3 stays after v1). If T7.3 goes ahead it uses this design instead of
+  D40's "install apps into `/data`", with direct calls in ARM code, imports through the D16 table, a
+  blank-check format of the area, and `platform/sd` bouncing DMA for non-identity buffers. The
+  prototype stays on branch `fw89-xipapps`.
+- Open: whether v1's flash map reserves the area now (8 MB of the EL71's 47 MB `/data`, 4 MB of
+  the S75's 48 MB), or `/data` moves once when T7.3 lands. Owner's call.
