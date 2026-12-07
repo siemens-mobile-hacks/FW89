@@ -1,0 +1,96 @@
+# SPDX-License-Identifier: MIT
+#
+# A walk through the Music app (apps/music) and its idle-screen card, run by
+# test/emu/player_test.py with the built-in samples in /data/music/samples and card-tone.wav in
+# /card/Music. Emulator-only: it uses "fw89" and "sleep" steps (test/emu/uidemo.py), so playback
+# is paused at 0:00 before every shot of a playing song.
+cfg noanim=1 hold=1 clock=14:41 date=2026-12-06 lang=en theme=dark
+expect home
+shot home-idle
+key soft_left
+expect music/library
+shot library
+key center
+expect music/songs
+shot songs
+key down
+key down
+key center # Pocket March (WAV)
+expect music/now-playing
+fw89 audio pause
+fw89 audio seek 0
+sleep 1
+shot now-playing
+key soft_left
+expect music/now-playing+sheet
+shot options
+key down
+key down
+key down
+key down
+key center
+expect music/equalizer
+shot equalizer
+key down
+key center # Bass, with a toast
+expect music/now-playing
+shot eq-kept
+key soft_left
+key up # Song info (the sheet wraps)
+key center
+expect music/song-info
+shot song-info
+key soft_right
+key 2
+expect music/queue
+shot queue
+key soft_right
+key soft_left
+key center # Library
+key down
+key down
+key center
+expect music/groups
+shot albums
+key center
+expect music/songs
+shot album-songs
+key soft_right
+key soft_right
+key down
+key down
+key center
+expect music/groups
+shot folders
+key soft_right
+key soft_right
+key soft_right
+expect music/now-playing
+key up # volume, with the HUD
+shot volume
+key end
+expect home
+shot home-paused
+key play_pause # background play from the idle screen
+sleep 1
+fw89 audio pause
+fw89 audio seek 0
+sleep 1
+shot home-card
+key music
+expect music/now-playing
+cfg lang=ru
+shot now-playing-ru
+cfg lang=en
+key soft_left
+key center # Library
+key down
+key down
+key down
+key down
+key center # Folders
+expect music/groups
+key center # the card's Music folder
+expect music/songs
+key center # card-tone.wav plays to its end (player_test.py checks the capture)
+expect music/now-playing
