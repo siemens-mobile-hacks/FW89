@@ -701,3 +701,40 @@ measured in [S9.1](spikes/S9.1-app-load-speed.md):*
   emulator (mono and resampled files 0.996–1.0); to be explained (audiod/decoders). The equalizer
   curve, album thumbnails (SDK list rows with images) and a value column in option sheets are
   missing against the approved design.
+
+## D42. RAM-boot builds (T7.5) and the first S75 hardware runs
+
+*Coordinator, 2026-12-06, from T7.5's report (`doc/ramboot.md`) and the owner's runs:*
+- RAM-boot builds (`tools/fw89.py build --ram`) are the only way FW89 runs on hardware until the
+  owner decides on a flash write (D38). Their guarantees: no flash write or erase code (four
+  layers), PMIC writes limited to the stock's values (`hal/src/pmic/pmic_allow.c`), the card
+  read-only (NuttX patch 0003, adopted as a D28 patch), /data on a RAM disk, lowest backlight and
+  volume. `ramboot_test.py` is part of check.sh.
+- Flash builds take the stock's whole value 0x1D for SUPPLY_ENABLE_1 (proposed by T7.5; the
+  read-modify-write gives 0x3F, which the stock never writes) — to be done before any flash write.
+- **Hardware, owner's S75 (SW v47), 2026-12-06:** chip_id (SCU_CHIPID 0x1B10, revision 0x10, no
+  secure boot), the bare payload (SDRAM, PMIC watchdog) and full FW89 load and run. The cable is an
+  FT232R. The bsp host's speed switch races the adapter's FIFO (`drain()` returns before the bytes
+  leave); with a 20 ms pause (owner's local copy only, reported for the bsp) 460800, 614400 and
+  921600 work; 1228800 doesn't (the FT232R makes 1.2 MBd). Findings (ST PMIC 0x25, DSP stream on
+  v47, display, RS-MMC) are task H1's and T3.4b's.
+
+## D43. Installed apps run in place from flash; not in v1 (S9.2)
+
+*Owner, 2026-12-06: "Can we also research a loader that will work with the filesystem directly so
+that there is no delay and it doesn't use up RAM?"; measured in [S9.2](spikes/S9.2-xip-apps.md):*
+- Code can't run from littlefs files or the card. An app is **installed once** into a reserved
+  flash area (relocated for its address while copying) and then runs in place: it opens within
+  1 ms of a built-in app and its code takes no RAM (only its variables, rounded to 4 KB). Install
+  takes about 1.3 s (EL71) or 5 s (S75) for a 546 KB app, under 0.1 s for small ones (estimates).
+  NXFLAT and position-independent ELF don't work on our NuttX for FW89's apps.
+- **Decision: not in v1** (T7.3 stays after v1). If T7.3 goes ahead it uses this design instead of
+  D40's "install apps into `/data`", with direct calls in ARM code, imports through the D16 table, a
+  blank-check format of the area, and `platform/sd` bouncing DMA for non-identity buffers. The
+  prototype stays on branch `fw89-xipapps`.
+- **Owner, 2026-12-06: reserve the area now, 8 MiB on both phones** ("Let's make that partition
+  8Mb on S75 too"), taken from `/data`, so installing apps later needs no move of users' `/data`
+  (task T7.3a). **The user must be able to change its size later** ("I want to let user adjust its
+  size in the future"): the boundary between `/data` and the app area is a stored value, not a
+  compile-time constant, and v1's layout must allow moving it without losing `/data` (the resize
+  itself and its UI come with T7.3).

@@ -342,6 +342,9 @@ exactly these names.
   icons at native size, 1 bpp. A new icon needs both a Phosphor icon (EL71) and pixel art in
   `assets/icons/pixel/{10,12,14,18,32}.txt` (S75), drawn per size, never scaled. New UI text must fit
   the S75's pixel fonts (`check_glyphs.py`, the mockup's fit check); `ui.noblend.s75` must pass.
+- **T7.5** (D38, D42, `doc/ramboot.md`): hardware runs use RAM-boot builds only. Nothing may add
+  flash write code to them (`check_flash_free.py`) or PMIC writes outside the allow-list; a new
+  PMIC value needs a stock trace in `doc/hw/pmic-stock-writes.md` first. `ramboot_test.py` must pass.
 - **Process lookups:** never use `pkill -f` or `pgrep -f` with a pattern that also appears in
   your own shell's command line: it matches that shell (and kills it, or a waiter never ends).
   Use saved PIDs or `pgrep -x <name>`.
