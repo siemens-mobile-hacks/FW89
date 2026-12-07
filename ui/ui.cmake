@@ -40,7 +40,9 @@ set(FW89_UI_SOURCES
 	${FW89_UI_DIR}/theme/theme.c
 	${FW89_UI_DIR}/widgets/editor.c
 	${FW89_UI_DIR}/widgets/list.c
+	${FW89_UI_DIR}/sdk/sdk_ui.c
 	${FW89_UI_DIR}/widgets/overlay.c
+	${FW89_UI_DIR}/widgets/panel.c
 	${FW89_UI_DIR}/widgets/row.c
 	${FW89_UI_DIR}/widgets/text.c
 )

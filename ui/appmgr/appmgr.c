@@ -4,14 +4,16 @@
  * and their screen stacks, the home (idle) screen, the main menu, the app switcher, END short and
  * long, the keypad lock, volume keys and the system dialogs.
  */
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
+#include <fw89/audio.h>
+
 #include "ui/core.h"
 
-#define APP_MAX  16
-#define VOL_MAX  15
+#define APP_MAX 16
 
 static struct fw89_app apps[APP_MAX];
 static unsigned napps;
@@ -20,8 +22,8 @@ static struct fw89_app *fg; /* the app in front, or NULL for the system screens 
 static bool menu_open, sw_open;
 static unsigned sw_focus;
 static uint32_t use_seq;
-static fw89_screen *built; /* the screen that exists as objects */
-static unsigned volume = 9;
+static fw89_screen *built;       /* the screen that exists as objects */
+static struct fw89_app *opening; /* fw89_app_start's caller while the started app pushes */
 static struct held {
 	bool long_seen;
 } held_end, held_hash;
@@ -64,8 +66,9 @@ static void snapshot(struct fw89_app *a, fw89_screen *s) {
 	lv_draw_buf_t snap, *db = &snap;
 	size_t size = (size_t)UI_SCREEN_W * UI_SCREEN_H * 2;
 	void *px = malloc(size);
-	bool ok = px && lv_draw_buf_init(db, UI_SCREEN_W, UI_SCREEN_H, LV_COLOR_FORMAT_RGB565,
-	                        UI_SCREEN_W * 2, px, (uint32_t)size) == LV_RESULT_OK &&
+	bool ok = px &&
+	          lv_draw_buf_init(db, UI_SCREEN_W, UI_SCREEN_H, LV_COLOR_FORMAT_RGB565,
+	                  UI_SCREEN_W * 2, px, (uint32_t)size) == LV_RESULT_OK &&
 	          lv_snapshot_take_to_draw_buf(s->obj, LV_COLOR_FORMAT_RGB565, db) == LV_RESULT_OK;
 	if (s->ovobj)
 		lv_obj_set_hidden(s->ovobj, false);
@@ -90,8 +93,8 @@ static void snapshot(struct fw89_app *a, fw89_screen *s) {
 						b += row[xx] & 0x1F;
 					}
 				}
-				a->thumb[y * tw + x] =
-				        (uint16_t)(((r + n / 2) / n) << 11 | ((g + n / 2) / n) << 5 | (b + n / 2) / n);
+				a->thumb[y * tw + x] = (uint16_t)(((r + n / 2) / n) << 11 | ((g + n / 2) / n) << 5 |
+				                                  (b + n / 2) / n);
 			}
 		}
 		memset(&a->thumb_dsc, 0, sizeof(a->thumb_dsc));
@@ -119,6 +122,7 @@ static void free_screens(struct fw89_app *a) {
 static void close_app(struct fw89_app *a) {
 	if (!a->running)
 		return;
+	ui_sdk_app_closed(a);
 	free_screens(a);
 	if (a->def->destroy)
 		a->def->destroy(a);
@@ -129,9 +133,13 @@ static void close_app(struct fw89_app *a) {
 	a->thumb = NULL;
 	if (fg == a)
 		fg = NULL;
-	for (unsigned i = 0; i < napps; i++)
+	for (unsigned i = 0; i < napps; i++) {
 		if (apps[i].ret == a)
 			apps[i].ret = NULL;
+		for (fw89_screen *s = apps[i].top; s; s = s->below)
+			if (s->ret == a)
+				s->ret = NULL;
+	}
 }
 
 static void leave_fg(void) {
@@ -145,9 +153,9 @@ static void leave_fg(void) {
 		a->def->pause(a);
 }
 
-static void open_app(struct fw89_app *a, struct fw89_app *ret) {
+static int open_app(struct fw89_app *a, struct fw89_app *ret) {
 	if (fg == a)
-		return;
+		return 0;
 	leave_fg();
 	a->used = ++use_seq;
 	if (a->running) {
@@ -156,14 +164,18 @@ static void open_app(struct fw89_app *a, struct fw89_app *ret) {
 		if (a->def->resume)
 			a->def->resume(a);
 		show_front();
-		return;
+		return 0;
 	}
 	a->running = true;
 	a->ret = ret;
 	fg = a;
-	if (a->def->create(a) < 0 || !a->top)
+	int err = a->def->create(a);
+	if (err < 0 || !a->top) {
 		close_app(a);
+		err = err < 0 ? err : -EINVAL;
+	}
 	show_front();
+	return err < 0 ? err : 0;
 }
 
 static struct fw89_app *app_by_id(const char *id) {
@@ -271,8 +283,8 @@ void fw89_app_close(fw89_app *app) {
 	show_front();
 }
 
-fw89_screen *ui_screen_push_with(fw89_app *app, const struct fw89_screen_def *def, void *ctx,
-        struct ui_editor *ed) {
+fw89_screen *ui_screen_push_with(
+        fw89_app *app, const struct fw89_screen_def *def, void *ctx, struct ui_editor *ed) {
 	fw89_screen *s = lv_malloc_zeroed(sizeof(*s));
 	LV_ASSERT_MALLOC(s);
 	s->def = def;
@@ -280,6 +292,7 @@ fw89_screen *ui_screen_push_with(fw89_app *app, const struct fw89_screen_def *de
 	s->app = app;
 	s->editor = ed;
 	s->sk_icon = FW89_ICON_NONE;
+	s->ret = opening && opening != app ? opening : NULL;
 	s->below = app->top;
 	app->top = s;
 	if (fg == app)
@@ -295,6 +308,9 @@ void fw89_screen_pop(fw89_screen *s) {
 	struct fw89_app *a = s->app;
 	if (!a || a->top != s)
 		return;
+	bool was_fg = fg == a;
+	/* Back to the app that started this screen (fw89_app_start), if it still runs. */
+	struct fw89_app *back = s->ret && s->ret->running ? s->ret : NULL;
 	if (!s->below && a->keep) {
 		/* Its first screen stays: the app goes on in the background. */
 		leave_fg();
@@ -304,14 +320,42 @@ void fw89_screen_pop(fw89_screen *s) {
 			built = NULL;
 		ui_screen_free(s);
 		if (!a->top) {
-			struct fw89_app *ret = a->ret;
-			bool was_fg = fg == a;
+			if (!back && a->ret && a->ret->running)
+				back = a->ret;
 			close_app(a);
-			if (was_fg && ret && ret->running)
-				open_app(ret, NULL);
 		}
 	}
+	if (was_fg && back && back != fg)
+		open_app(back, NULL);
 	show_front();
+}
+
+int fw89_app_start(const char *id, const char *arg) {
+	struct fw89_app *a = app_by_id(id);
+	if (!a)
+		return -ENOENT;
+	struct fw89_app *outer = opening;
+	opening = fg;
+	menu_open = sw_open = false;
+	int err = open_app(a, NULL);
+	if (!err && arg && a->def->open)
+		a->def->open(a, arg);
+	opening = outer;
+	show_front();
+	return err;
+}
+
+unsigned fw89_app_count(void) {
+	return napps;
+}
+
+const struct fw89_app_def *fw89_app_at(unsigned index) {
+	return index < napps ? apps[index].def : NULL;
+}
+
+bool fw89_app_running(const char *id) {
+	struct fw89_app *a = app_by_id(id);
+	return a && a->running;
 }
 
 void fw89_screen_rebuild(fw89_screen *s) {
@@ -480,7 +524,8 @@ static void sw_body(fw89_screen *s, lv_obj_t *body) {
 		bool f = i == sw_focus;
 		lv_obj_t *card = ui_box(cards);
 		lv_obj_set_size(card, tw, th);
-		lv_obj_set_pos(card, UI_SCREEN_W / 2 - tw / 2 + ((int32_t)i - (int32_t)sw_focus) * (tw + UI_SPACE_L), 2);
+		lv_obj_set_pos(card,
+		        UI_SCREEN_W / 2 - tw / 2 + ((int32_t)i - (int32_t)sw_focus) * (tw + UI_SPACE_L), 2);
 		lv_obj_set_style_radius(card, UI_RADIUS_M, 0);
 		ui_set_bg(card, UI_C_BG, f ? LV_OPA_COVER : LV_OPA_50);
 		lv_obj_set_style_outline_width(card, f ? 2 : 1, 0);
@@ -645,11 +690,13 @@ static void end_long(void) {
 static void dispatch(const struct fw89_key *k) {
 	if (k->role == FW89_ROLE_VOLUME_UP || k->role == FW89_ROLE_VOLUME_DOWN) {
 		if (k->type == FW89_KEY_PRESS || k->type == FW89_KEY_REPEAT) {
-			if (k->role == FW89_ROLE_VOLUME_UP && volume < VOL_MAX)
+			unsigned volume = fw89_audio_volume();
+			if (k->role == FW89_ROLE_VOLUME_UP && volume < FW89_VOLUME_MAX)
 				volume++;
 			else if (k->role == FW89_ROLE_VOLUME_DOWN && volume > 0)
 				volume--;
-			ui_hud_show(volume, VOL_MAX);
+			fw89_audio_set_volume(volume);
+			ui_hud_show(volume, FW89_VOLUME_MAX);
 		}
 		return;
 	}
@@ -737,7 +784,8 @@ void ui_appmgr_tick(void) {
 	ui_layer_tick();
 }
 
-static fw89_screen *sys_screen(const struct fw89_screen_def *def, void (*custom)(fw89_screen *, lv_obj_t *)) {
+static fw89_screen *sys_screen(
+        const struct fw89_screen_def *def, void (*custom)(fw89_screen *, lv_obj_t *)) {
 	fw89_screen *s = lv_malloc_zeroed(sizeof(*s));
 	LV_ASSERT_MALLOC(s);
 	s->def = def;
@@ -782,7 +830,9 @@ void ui_bench(void) {
 	built = NULL;
 	ui_screen_build(s);
 	lv_refr_now(NULL);
-	enum { RUNS = 10 };
+	enum {
+		RUNS = 10
+	};
 	uint32_t t0 = ui_port_us();
 	for (int i = 0; i < RUNS; i++) {
 		lv_obj_invalidate(ui_root());

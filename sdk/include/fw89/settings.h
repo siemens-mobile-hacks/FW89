@@ -1,0 +1,79 @@
+/* SPDX-License-Identifier: MIT */
+/*
+ * Settings (doc/architecture.md section 6, "Time and settings"): an app's own settings, and the
+ * phone's settings by number. A thin layer over lib/settings: every namespace is one small file
+ * under /data/settings, replaced safely on every change (D28), so a power cut keeps the old value
+ * or the new one. Keys missing from the file have their defaults.
+ *
+ * An app's namespace is a table of keys, like lib/settings' own; its file is
+ * /data/settings/app-<name>. Ids are stored in the file: never give an id another meaning. A file
+ * with an older version keeps the values of the keys whose id and type still match.
+ */
+#pragma once
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+enum fw89_setting_type {
+	FW89_SETTING_INT = 1,
+	FW89_SETTING_BOOL,
+	FW89_SETTING_STR
+};
+
+struct fw89_setting {
+	uint16_t id;
+	uint8_t type;     /* enum fw89_setting_type */
+	const char *name; /* for logs */
+	int32_t min, max; /* INT: the range; STR: the capacity with the NUL (at most 256) */
+	int32_t def;      /* INT, BOOL */
+	const char *def_str;
+};
+
+struct fw89_settings_def {
+	const char *name; /* letters, digits, '_' and '-'; at most 20 characters */
+	uint16_t version;
+	const struct fw89_setting *keys;
+	unsigned count;
+};
+
+typedef struct fw89_settings fw89_settings;
+
+/* Opens the namespace; NULL with errno set (EINVAL for a bad table). Opening one that is open
+   already shares its values. */
+fw89_settings *fw89_settings_open(const struct fw89_settings_def *def);
+void fw89_settings_close(fw89_settings *st);
+
+int32_t fw89_settings_get_int(fw89_settings *st, uint16_t id);
+bool fw89_settings_get_bool(fw89_settings *st, uint16_t id);
+/* Copies the string into buf; returns its length. */
+size_t fw89_settings_get_str(fw89_settings *st, uint16_t id, char *buf, size_t len);
+/* Save at once. 0, or -ENOENT (no such key), -EINVAL (wrong type), -ERANGE, -E2BIG, -EILSEQ
+   (not UTF-8), or the error of the save. */
+int fw89_settings_set_int(fw89_settings *st, uint16_t id, int32_t value);
+int fw89_settings_set_bool(fw89_settings *st, uint16_t id, bool value);
+int fw89_settings_set_str(fw89_settings *st, uint16_t id, const char *value);
+/* Back to the defaults. */
+int fw89_settings_reset(fw89_settings *st);
+
+/*
+ * The phone's settings (Settings, T6.3). Each is an int; a change applies at once and sends
+ * FW89_EV_SETTING. The owning service keeps each one; those whose service hasn't landed yet
+ * return -ENOSYS (sdk/README.md lists which).
+ */
+enum fw89_sys_setting {
+	FW89_SYS_LANGUAGE = 1,    /* 0 English, 1 Russian */
+	FW89_SYS_CLOCK_24H,       /* 0 or 1 */
+	FW89_SYS_TIMEZONE_MIN,    /* UTC offset in minutes, -720 .. 840 */
+	FW89_SYS_VOLUME,          /* 0 .. FW89_VOLUME_MAX (fw89/audio.h) */
+	FW89_SYS_KEY_TONES,       /* 0 .. FW89_VOLUME_MAX; audiod */
+	FW89_SYS_EQ,              /* enum fw89_eq; audiod */
+	FW89_SYS_PAUSE_ON_UNPLUG, /* 0 or 1; audiod */
+	FW89_SYS_BRIGHTNESS,      /* 1 .. 5; powerd */
+	FW89_SYS_BACKLIGHT_S,     /* seconds; powerd */
+	FW89_SYS_AUTOLOCK_S,      /* seconds, 0 never; powerd */
+	FW89_SYS_LEGACY_CP1251,   /* tags without an encoding: 0 Latin-1, 1 Windows-1251; mediad */
+};
+
+int fw89_sys_get(int id, int32_t *value);
+int fw89_sys_set(int id, int32_t value);

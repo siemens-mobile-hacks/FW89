@@ -1,18 +1,20 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""The UI demo walk (test/ui/uidemo.walk) in the emulator, with screenshot goldens (T4.2).
+"""UI walks (test/ui/*.walk) in the emulator, with screenshot goldens (T4.2, T4.4).
 
-Builds FW89's debug image (with apps/uidemo), makes a flash from the user's fullflash, boots it
-with the serial console and runs the walk: "cfg", "status" and "alert" become the console
+Builds FW89's debug image (with apps/uidemo and apps/hello), makes a flash from the user's
+fullflash, boots it with the serial console and runs the walks one after the other (default
+test/ui/uidemo.walk): "cfg", "status" and "alert" become the console
 commands fw89 test-cfg / ui-status / ui-alert (the first cfg also turns on trace=1); "key" lines
 press keys through the board's role table (boards/<board>.toml [keys]); after each key the test
 waits for the phone's "ui: shown <path> keys <n>" line, which the UI prints once the screen shows
-the result of the n-th released key. "expect" checks that path; "shot NAME" compares the screen
-with test/emu/<board>/goldens/uidemo-NAME.png exactly (--update-goldens writes them). Also prints
+the result of the n-th released key. "expect" checks that path; "await PATH" waits up to 10 s
+for a "ui: shown PATH" line (a timer); "shot NAME" compares the screen with
+test/emu/<board>/goldens/<walk>-NAME.png exactly (--update-goldens writes them). Also prints
 the LVGL heap and the list render time from "fw89 ui-bench" at the end.
-The instance is always stopped. Screenshots: build/run/<name>/uidemo-NAME.png.
+The instance is always stopped. Screenshots: build/run/<name>/<walk>-NAME.png.
 
-  test/emu/uidemo.py --board el71|s75 [--name N] [--no-build] [--update-goldens]
+  test/emu/uidemo.py --board el71|s75 [--walk FILE]... [--name N] [--no-build] [--update-goldens]
 """
 import argparse
 import os
@@ -27,7 +29,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 EMU = [sys.executable, str(ROOT / 'tools/emu/emu.py')]
 FW89IMG = str(ROOT / 'tools/fw89img/fw89img')
-WALK = ROOT / 'test/ui/uidemo.walk'
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from key_log import QEMU_KEYS  # noqa: E402
@@ -55,6 +56,7 @@ class Phone:
         self.keys.update({'star': QEMU_KEYS['STAR'], 'hash': QEMU_KEYS['HASH']})
         self.releases = 0
         self.path = None
+        self.traced = False
 
     def size(self):
         return self.log.stat().st_size if self.log.exists() else 0
@@ -98,33 +100,45 @@ class Phone:
         self.path = m.group(1).decode()
         return None
 
+    def await_path(self, path, start):
+        m = self.wait(re.compile(rb'ui: shown %s keys \d+\r?\n' % re.escape(path.encode())),
+                      start, timeout=10)
+        if not m:
+            return f'no "ui: shown {path}" within 10 s'
+        self.path = path
+        return None
 
-def walk(phone, a, rundir, failures):
-    first_cfg = True
-    for lineno, raw in enumerate(WALK.read_text().splitlines(), 1):
+
+def walk(phone, a, rundir, failures, path):
+    prefix = path.stem
+    mark = phone.size()
+    for lineno, raw in enumerate(path.read_text().splitlines(), 1):
         line = raw.split(' #')[0].strip()
         if not line or line.startswith('#'):
             continue
         op, *args = line.split()
-        where = f'{WALK.name}:{lineno}'
+        where = f'{path.name}:{lineno}'
         err = None
         if op in ('cfg', 'status', 'alert'):
             cmd = {'cfg': 'test-cfg', 'status': 'ui-status', 'alert': 'ui-alert'}[op]
-            if op == 'cfg' and first_cfg:
+            if op == 'cfg' and not phone.traced:
                 args = ['trace=1'] + args
-                first_cfg = False
+                phone.traced = True
             err = phone.command(' '.join([cmd] + args))
         elif op == 'key':
+            mark = phone.size()
             err = phone.key(args[0])
         elif op == 'type':
             for d in args[0]:
                 err = err or phone.key(d)
+        elif op == 'await':
+            err = None if phone.path == args[0] else phone.await_path(args[0], mark)
         elif op == 'expect':
             if phone.path != args[0]:
                 err = f'front is {phone.path}, expected {args[0]}'
         elif op == 'shot':
-            out = rundir / f'uidemo-{args[0]}.png'
-            golden = ROOT / 'test/emu' / a.board / 'goldens' / f'uidemo-{args[0]}.png'
+            out = rundir / f'{prefix}-{args[0]}.png'
+            golden = ROOT / 'test/emu' / a.board / 'goldens' / f'{prefix}-{args[0]}.png'
             if a.update_goldens:
                 if emu_ok('shot', phone.name, out):
                     golden.parent.mkdir(parents=True, exist_ok=True)
@@ -165,7 +179,8 @@ def check(a, base):
         if b'input: END held at start' in phone.log.read_bytes() and not phone.wait(
                 re.compile(rb'input: END released\r?\n'), 0, timeout=60):
             return ['no "input: END released"']
-        walk(phone, a, rundir, failures)
+        for path in a.walk:
+            walk(phone, a, rundir, failures, path)
         start = phone.size()
         if emu_ok('serial', name, '--send', r'fw89 ui-bench\r', '--expect',
                   r'ui-bench: heap [^\r\n]*\r?\n', '--timeout', 120):
@@ -187,18 +202,22 @@ def main():
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument('--board', required=True, choices=['el71', 's75'])
     p.add_argument('--base', help='fullflash (default: $FW89_FULLFLASH_<BOARD>)')
+    p.add_argument('--walk', action='append', type=lambda s: Path(s).resolve(),
+                   help='walk file, may be repeated (default: test/ui/uidemo.walk)')
     p.add_argument('--name', help='emulator instance (default: ui-uidemo-<board>)')
     p.add_argument('--no-build', action='store_true', help='use the existing image')
     p.add_argument('--update-goldens', action='store_true',
                    help='write the screenshots to the goldens instead of comparing')
     a = p.parse_args()
+    a.walk = a.walk or [ROOT / 'test/ui/uidemo.walk']
     base = a.base or os.environ.get(f'FW89_FULLFLASH_{a.board.upper()}')
     if not base:
         sys.exit(f'uidemo: set FW89_FULLFLASH_{a.board.upper()} or --base')
     failures = check(a, str(Path(base).resolve()))
     for f in failures:
         print(f'FAIL {a.board}: {f}')
-    print(f'{"PASS" if not failures else "FAIL"} {a.board}: uidemo')
+    walks = ' '.join(w.stem for w in a.walk)
+    print(f'{"PASS" if not failures else "FAIL"} {a.board}: {walks}')
     sys.exit(1 if failures else 0)
 
 

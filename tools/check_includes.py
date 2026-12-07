@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 """Compiler launcher that enforces the layering table (doc/architecture.md#layers) in the build.
 
-  check_includes.py --layer lib|services|init|ui|apps --root ROOT --nuttx-include DIR -- CC ARGS...
+  check_includes.py --layer lib|services|init|sdk|ui|apps --root ROOT --nuttx-include DIR -- CC ARGS...
 
 The top-level CMakeLists.txt puts it in front of the compiler for every FW89 target. Before the
 compiler runs, it reads the source file's #include lines and those of every FW89 header they
@@ -14,7 +14,8 @@ reach, resolves each one with the compiler's own search path (-iquote, -I, -isys
   services     lib/, services/, platform/include/, third_party/
   init         as services, plus ui/include/ (services/init starts the UI and passes it the
                UI's console commands)
-  ui           as services, plus ui/ and sdk/include/ (ui/ implements the SDK)
+  sdk          lib/, services/ and sdk/ (sdk/src implements the SDK calls outside the UI)
+  ui           as services, plus ui/ and sdk/ (ui/ implements the SDK's UI calls)
   apps         sdk/include/ and the app's own directory apps/<app>/
 
 Headers outside ROOT (the export's POSIX headers, GCC's) are always allowed. NuttX's POSIX
@@ -34,7 +35,8 @@ ALLOWED = {
     'lib': ['lib/'],
     'services': ['lib/', 'services/', 'platform/include/', 'third_party/'],
     'init': ['lib/', 'services/', 'platform/include/', 'third_party/', 'ui/include/'],
-    'ui': ['lib/', 'services/', 'platform/include/', 'third_party/', 'ui/', 'sdk/include/'],
+    'sdk': ['lib/', 'services/', 'sdk/'],
+    'ui': ['lib/', 'services/', 'platform/include/', 'third_party/', 'ui/', 'sdk/'],
     'apps': ['sdk/include/'],
 }
 NEVER = ['hal/', 'os/', 'third_party/bsp/']

@@ -21,7 +21,8 @@ task has to confirm.
 
 ```
 apps/        idle, menu, player, files, settings, about, charge      -> sdk/include/fw89 + POSIX
-ui/          LVGL port, app manager, theme, widgets, screens          -> platform API, lib, LVGL
+ui/          LVGL port, app manager, theme, widgets, screens          -> platform API, lib, LVGL, sdk
+sdk/src/     the SDK's calls that need no UI (settings, files, ...)   -> lib, service headers
 services/    audiod, mediad, powerd, settingsd, timed, storaged      -> platform API, lib, codecs
 lib/         bus, settings store, safefile, text and code pages, tags, paths, elfload -> POSIX only
 platform/    display, input, DSP manager, power, flash map (OS-agnostic glue) -> hal API, hal/os.h
@@ -39,7 +40,8 @@ os/bare/     hal/os.h for bare-metal tests                           -> hal
 | `lib/` | POSIX and other `lib/` only (lint rule `layering-lib`) |
 | `services/` | POSIX, `platform/` API, `lib/`, codecs (`audiod` only) |
 | `services/init` | as services, plus `ui/include/` (it starts the UI and passes it the UI's debug commands) |
-| `ui/` | as services, plus LVGL and `sdk/include/` (ui/ implements the SDK) |
+| `ui/` | as services, plus LVGL and `sdk/` (ui/ implements the SDK's UI calls; `sdk/src/sdk_port.h`) |
+| `sdk/src` | POSIX, `lib/`, service headers (`services/*/include`), `sdk/` (no UI) |
 | `apps/` | `sdk/include/fw89/*.h` and POSIX only |
 
 **Where early boot code lives:** `head.S`, the watchdog service, and the clock, EBU and SDRAM
@@ -92,7 +94,7 @@ FW89/
   boards/                          FW89 board overlays: el71.toml, s75.toml (+ shared family files)
   hal/include/hal/  hal/regs/  hal/src/<block>/  hal/src/boot/
   platform/  os/nuttx/{arch/pmb887x,boards/pmb887x,adapters}/  os/bare/
-  lib/  services/  ui/  apps/  sdk/include/fw89/  dsp/
+  lib/  services/  ui/  apps/  sdk/{include/fw89,src}/  dsp/
   assets/{fonts,icons,strings}/    sources with their licenses
   tools/                           fw89.py (build front end), boardgen/, fw89img/ (TypeScript),
                                    emu/, fonts/, i18n/, mklfs/
@@ -439,11 +441,16 @@ The idle-screen widget, the side keys and the headset button send commands over 
 
 ### SDK and app model
 
-- **v1 apps compile only against `sdk/include/fw89`.** It covers the app lifecycle, UI helpers,
-  input (press, release, repeat, game actions), canvas surfaces (incl. full screen), tones, files,
-  record storage and settings.
-- **Versioned:** `FW89_API_VERSION`.
-- **Later loadable apps** (the next milestone after v1, D16) get the SDK as one function table.
+- **v1 apps compile only against `sdk/include/fw89`** (SDK v0.1, T4.4; `sdk/README.md` lists the
+  headers and the calls that wait for a service). It covers the app lifecycle and the app list,
+  UI helpers and the panel layout, input (press, release, repeat, game actions), RGB565 surfaces
+  shown in a panel, UI-thread timers and the clock, status events (battery, card, playback,
+  settings), the app's own settings and the phone's, files on `/data` with safe replacement,
+  paths, and sound control. Full-screen surfaces and record storage wait for J2ME.
+- **Split:** `ui/` implements the UI calls (it owns the UI thread); `sdk/src` the rest, on `lib/`.
+- **Versioned:** `FW89_API_VERSION` (`fw89/version.h`).
+- **Later loadable apps** (the next milestone after v1, D16) get the SDK as one function table,
+  `sdk/fw89_api_table.h`, generated from the headers; the build checks that it is complete.
 - **`lib/elfload`** handles ARM ELF relocations (ABS32, REL32, CALL, JUMP24, THM_CALL, RELATIVE,
   GLOB_DAT, JUMP_SLOT) with an I-cache sync.
 

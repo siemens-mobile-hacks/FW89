@@ -1,0 +1,362 @@
+/* SPDX-License-Identifier: MIT */
+/*
+ * The SDK calls that need the UI thread or its state (sdk/README.md): theme sizes and colours,
+ * screen styles, timers (LVGL timers, so they run between keys and screen updates), the clock,
+ * events to apps, the status and the phone's settings. The calls that don't touch the UI are in
+ * sdk/src.
+ */
+#include <errno.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+
+#include <bus/bus.h>
+#include <settings/settings.h>
+#include <storaged/storaged.h>
+
+#include <fw89/bus.h>
+#include <fw89/canvas.h>
+#include <fw89/settings.h>
+#include <fw89/timer.h>
+
+#include "sdk_port.h"
+#include "ui/core.h"
+
+uint8_t ui_card_state = FW89_CARD_NONE;
+static uint32_t card_generation;
+
+/* --- Theme ---------------------------------------------------------------------------------- */
+
+int fw89_ui_size(int size) {
+	static const int16_t px[FW89_SIZE_COUNT] = {
+	        [FW89_SIZE_SCREEN_W] = UI_SCREEN_W,
+	        [FW89_SIZE_SCREEN_H] = UI_SCREEN_H,
+	        [FW89_SIZE_STATUS_BAR] = UI_BAR_STATUS,
+	        [FW89_SIZE_HEADER] = UI_BAR_HEADER,
+	        [FW89_SIZE_SOFTKEY_BAR] = UI_BAR_SOFTKEY,
+	        [FW89_SIZE_PAD] = UI_PAD,
+	        [FW89_SIZE_COVER_THUMB] = UI_COVER_THUMB,
+	        [FW89_SIZE_COVER_WIDGET] = UI_COVER_WIDGET,
+	        [FW89_SIZE_COVER_PLAYER] = UI_COVER_PLAYER,
+	        [FW89_SIZE_ICON_HERO] = UI_ICON_HERO,
+	};
+	return size >= 0 && size < FW89_SIZE_COUNT ? px[size] : 0;
+}
+
+uint16_t fw89_rgb565(int color) {
+	return lv_color_to_u16(ui_color(ui_sdk_color(color)));
+}
+
+void fw89_screen_style(fw89_screen *s, unsigned flags) {
+	s->wall = flags & FW89_SCREEN_WALLPAPER;
+	s->noclock = flags & FW89_SCREEN_NO_CLOCK;
+}
+
+void fw89_hud(unsigned level, unsigned max) {
+	ui_hud_show(level, max);
+}
+
+const char *fw89_lang(void) {
+	return ui_lang_codes[ui_lang_get()];
+}
+
+/* --- Timers --------------------------------------------------------------------------------- */
+
+struct fw89_timer {
+	lv_timer_t *lt;
+	fw89_app *app;
+	void (*fn)(void *ctx);
+	void *ctx;
+	bool repeat;
+	struct fw89_timer *next;
+};
+
+static struct fw89_timer *timers;
+
+static void timer_cb(lv_timer_t *lt) {
+	struct fw89_timer *t = lv_timer_get_user_data(lt);
+	void (*fn)(void *) = t->fn;
+	void *ctx = t->ctx;
+	if (!t->repeat)
+		fw89_timer_stop(t);
+	fn(ctx);
+}
+
+fw89_timer *fw89_timer_start(
+        fw89_app *app, unsigned ms, bool repeat, void (*fn)(void *ctx), void *ctx) {
+	struct fw89_timer *t = calloc(1, sizeof(*t));
+	if (!t)
+		return NULL;
+	t->lt = lv_timer_create(timer_cb, ms ? ms : 1, t);
+	if (!t->lt) {
+		free(t);
+		return NULL;
+	}
+	t->app = app;
+	t->fn = fn;
+	t->ctx = ctx;
+	t->repeat = repeat;
+	t->next = timers;
+	timers = t;
+	return t;
+}
+
+void fw89_timer_stop(fw89_timer *t) {
+	if (!t)
+		return;
+	for (struct fw89_timer **p = &timers; *p; p = &(*p)->next) {
+		if (*p == t) {
+			*p = t->next;
+			lv_timer_delete(t->lt);
+			free(t);
+			return;
+		}
+	}
+}
+
+uint32_t fw89_ms(void) {
+	return ui_ms();
+}
+
+void fw89_now(struct fw89_datetime *t) {
+	int mon;
+	ui_now(&t->hour, &t->min, &t->wday, &t->mday, &mon, &t->year);
+	t->mon = mon + 1;
+}
+
+void fw89_format_clock(char *buf, size_t len) {
+	ui_clock_text(buf, len);
+}
+
+void fw89_format_date(char *buf, size_t len) {
+	struct fw89_datetime t;
+	fw89_now(&t);
+	ui_date_short(buf, len, t.wday, t.mday, t.mon - 1);
+}
+
+/* --- Events and status ---------------------------------------------------------------------- */
+
+#define SUB_MAX 32
+
+static struct sub {
+	int id;
+	fw89_app *app;
+	unsigned mask;
+	fw89_event_fn fn;
+	void *ctx;
+} subs[SUB_MAX];
+static int next_sub = 1;
+static struct fw89_status last;
+
+int fw89_subscribe(fw89_app *app, unsigned mask, fw89_event_fn fn, void *ctx) {
+	for (unsigned i = 0; i < SUB_MAX; i++) {
+		if (!subs[i].fn) {
+			subs[i] = (struct sub){next_sub++, app, mask, fn, ctx};
+			return subs[i].id;
+		}
+	}
+	return -ENOMEM;
+}
+
+void fw89_unsubscribe(int id) {
+	for (unsigned i = 0; i < SUB_MAX; i++)
+		if (subs[i].fn && subs[i].id == id)
+			memset(&subs[i], 0, sizeof(subs[i]));
+}
+
+static void deliver(const struct fw89_event *ev) {
+	for (unsigned i = 0; i < SUB_MAX; i++) {
+		struct sub s = subs[i];
+		if (s.fn && (s.mask & FW89_EV_MASK(ev->type)))
+			s.fn(ev, s.ctx);
+	}
+}
+
+void ui_sdk_app_closed(fw89_app *app) {
+	for (unsigned i = 0; i < SUB_MAX; i++)
+		if (subs[i].fn && subs[i].app == app)
+			memset(&subs[i], 0, sizeof(subs[i]));
+	struct fw89_timer *t = timers;
+	while (t) {
+		struct fw89_timer *next = t->next;
+		if (t->app == app)
+			fw89_timer_stop(t);
+		t = next;
+	}
+}
+
+void fw89_status_get(struct fw89_status *out) {
+	memset(out, 0, sizeof(*out));
+	out->battery = ui_status.battery;
+	out->charging = ui_status.charging;
+	out->card = ui_card_state;
+	out->locked = ui_status.locked;
+	out->playing = ui_status.playing == 1;
+	out->queued = ui_status.playing >= 0;
+}
+
+void ui_sdk_status_events(void) {
+	/* "ui-status card=" fakes the card like storaged would. */
+	if (ui_status.card != (ui_card_state == FW89_CARD_MOUNTED)) {
+		ui_card_state = ui_status.card ? FW89_CARD_MOUNTED : FW89_CARD_NONE;
+		if (ui_status.card)
+			card_generation++;
+	}
+	struct fw89_status now;
+	struct fw89_event ev;
+	fw89_status_get(&now);
+	if (now.battery != last.battery || now.charging != last.charging) {
+		memset(&ev, 0, sizeof(ev));
+		ev.type = FW89_EV_BATTERY;
+		ev.u.battery.percent = now.battery;
+		ev.u.battery.charging = now.charging;
+		deliver(&ev);
+	}
+	if (now.card != last.card) {
+		memset(&ev, 0, sizeof(ev));
+		ev.type = FW89_EV_CARD;
+		ev.u.card.state = now.card;
+		ev.u.card.generation = card_generation;
+		deliver(&ev);
+	}
+	if (now.playing != last.playing || now.queued != last.queued) {
+		memset(&ev, 0, sizeof(ev));
+		ev.type = FW89_EV_PLAYBACK;
+		fw89_audio_state(&ev.u.playback);
+		ev.u.playback.state = now.playing  ? FW89_PLAY_PLAYING
+		                      : now.queued ? FW89_PLAY_PAUSED
+		                                   : FW89_PLAY_STOPPED;
+		deliver(&ev);
+	}
+	last = now;
+}
+
+static bool card_in(const struct bus_msg *m) {
+	if (m->h.kind != BUS_K_EVENT && m->h.kind != BUS_K_REPLY)
+		return false;
+	if (m->h.type != STORAGED_EVT_MOUNTED && m->h.type != STORAGED_EVT_REMOVED &&
+	        m->h.type != STORAGED_EVT_FAILED && m->h.type != STORAGED_REQ_STATUS)
+		return false;
+	struct storaged_card c;
+	memcpy(&c, m->data, sizeof(c));
+	ui_card_state = c.state == STORAGED_MOUNTED  ? FW89_CARD_MOUNTED
+	                : c.state == STORAGED_FAILED ? FW89_CARD_FAILED
+	                                             : FW89_CARD_NONE;
+	card_generation = c.generation;
+	ui_status.card = ui_card_state == FW89_CARD_MOUNTED;
+	return true;
+}
+
+void ui_sdk_bus_in(const struct bus_msg *m) {
+	if (!card_in(m))
+		return;
+	ui_status_changed();
+	ui_sdk_status_events();
+}
+
+/* --- The phone's settings ------------------------------------------------------------------- */
+
+enum {
+	SYS_LANGUAGE = 1,
+	SYS_CLOCK_24H = 2,
+	SYS_TIMEZONE = 3
+};
+
+static const struct settings_key sys_keys[] = {
+        SETTINGS_KEY_INT(SYS_LANGUAGE, "language", 0, 0, UI_LANG_COUNT - 1),
+        SETTINGS_KEY_BOOL(SYS_CLOCK_24H, "clock_24h", 1),
+        SETTINGS_KEY_INT(SYS_TIMEZONE, "timezone_min", 0, -720, 840),
+};
+
+static const struct settings_ns sys_ns = {
+        .name = "system",
+        .id = SETTINGS_NS_SYSTEM,
+        .version = 1,
+        .keys = sys_keys,
+        .n_keys = sizeof(sys_keys) / sizeof(sys_keys[0]),
+};
+
+static struct settings *sys;
+
+/* The namespace, opened when it is first written or when its file exists. */
+static struct settings *sys_open(bool create) {
+	if (!sys && (create || access(SETTINGS_DIR "/system", F_OK) == 0))
+		sys = settings_open(&sys_ns, NULL, sdk_port_bus());
+	return sys;
+}
+
+static void setting_event(int id) {
+	struct fw89_event ev;
+	memset(&ev, 0, sizeof(ev));
+	ev.type = FW89_EV_SETTING;
+	ev.u.setting.id = id;
+	deliver(&ev);
+}
+
+int fw89_sys_get(int id, int32_t *value) {
+	switch (id) {
+		case FW89_SYS_LANGUAGE:
+			*value = ui_lang_get();
+			return 0;
+		case FW89_SYS_CLOCK_24H:
+			*value = ui_status.h24;
+			return 0;
+		case FW89_SYS_TIMEZONE_MIN:
+			*value = sys_open(false) ? settings_get_int(sys, SYS_TIMEZONE) : 0;
+			return 0;
+		case FW89_SYS_VOLUME:
+			*value = (int32_t)fw89_audio_volume();
+			return 0;
+		default:
+			return -ENOSYS;
+	}
+}
+
+int fw89_sys_set(int id, int32_t value) {
+	int ret = 0;
+	switch (id) {
+		case FW89_SYS_LANGUAGE:
+			if (value < 0 || value >= UI_LANG_COUNT)
+				return -ERANGE;
+			if (sys_open(true))
+				ret = settings_set_int(sys, SYS_LANGUAGE, value);
+			ui_lang_set((enum ui_lang)value);
+			ui_rebuild_all();
+			break;
+		case FW89_SYS_CLOCK_24H:
+			if (value != 0 && value != 1)
+				return -ERANGE;
+			if (sys_open(true))
+				ret = settings_set_bool(sys, SYS_CLOCK_24H, value);
+			ui_status.h24 = value;
+			ui_status_changed();
+			break;
+		case FW89_SYS_TIMEZONE_MIN:
+			if (value < -720 || value > 840)
+				return -ERANGE;
+			ret = sys_open(true) ? settings_set_int(sys, SYS_TIMEZONE, value) : -errno;
+			break;
+		case FW89_SYS_VOLUME:
+			ret = fw89_audio_set_volume((unsigned)value);
+			break;
+		default:
+			return -ENOSYS;
+	}
+	if (ret >= 0)
+		setting_event(id);
+	return ret;
+}
+
+void ui_sdk_start(struct bus *bus) {
+	sdk_port_init(bus);
+	if (bus) {
+		struct bus_msg reply;
+		if (bus_call(bus, BUS_EP_STORAGED, STORAGED_REQ_STATUS, NULL, 0, &reply, 2000) >= 0 &&
+		        reply.h.status == 0)
+			card_in(&reply);
+	}
+	if (sys_open(false)) {
+		ui_lang_set((enum ui_lang)settings_get_int(sys, SYS_LANGUAGE));
+		ui_status.h24 = settings_get_bool(sys, SYS_CLOCK_24H);
+	}
+}
