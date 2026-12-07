@@ -31,17 +31,41 @@
 #include "audiod/audiod.h"
 #include "bus/bus.h"
 #include "mediad/daemon.h"
+#include "settings/settings.h"
 #include "storaged/storaged.h"
+#include "tags/tags.h"
 
 #define CALL_MS       3000
 #define SAVE_EVERY_MS 60000
 #define STACK_SIZE    16384
 #define DEPTH         16
 
+enum {
+	KEY_LEGACY = 1,
+	KEY_INDEX_LEGACY = 2, /* the legacy encoding of the last complete scan */
+};
+
+static const struct settings_key media_keys[] = {
+        SETTINGS_KEY_INT(KEY_LEGACY, "legacy", TAGS_LEGACY_LATIN1, 0, TAGS_LEGACY_CP1251),
+        SETTINGS_KEY_INT(
+                KEY_INDEX_LEGACY, "index_legacy", TAGS_LEGACY_LATIN1, 0, TAGS_LEGACY_CP1251),
+};
+
+static const struct settings_ns media_ns = {
+        .name = "media",
+        .id = SETTINGS_NS_MEDIA,
+        .version = 1,
+        .keys = media_keys,
+        .n_keys = sizeof(media_keys) / sizeof(media_keys[0]),
+};
+
 struct daemon {
 	struct mediad_daemon_config cfg;
 	struct mediad *md;
 	struct bus *bus;
+	struct settings *set;
+	uint8_t legacy;      /* the setting */
+	uint8_t scan_legacy; /* the running scan's */
 	pthread_t thread;
 	pthread_mutex_t mu;
 	pthread_cond_t cv;
@@ -266,6 +290,8 @@ static void scan_start(struct daemon *d) {
 	}
 	d->rescan = false;
 	d->scanning = mediad_scan_start(d->md) == MEDIAD_EOK;
+	if (d->scanning)
+		d->scan_legacy = d->legacy;
 }
 
 static void scan_step(struct daemon *d) {
@@ -274,8 +300,23 @@ static void scan_step(struct daemon *d) {
 		return;
 	d->scanning = false;
 	d->scan_result = r;
+	if (r == MEDIAD_EOK && d->set && settings_get_int(d->set, KEY_INDEX_LEGACY) != d->scan_legacy)
+		settings_set_int(d->set, KEY_INDEX_LEGACY, d->scan_legacy);
 	if (d->rescan)
 		scan_start(d);
+}
+
+static int16_t set_legacy(struct daemon *d, uint8_t legacy) {
+	if (legacy == MEDIAD_LEGACY_GET || legacy == d->legacy)
+		return MEDIAD_EOK;
+	if (legacy > TAGS_LEGACY_CP1251)
+		return MEDIAD_EINVAL;
+	if (d->set && settings_set_int(d->set, KEY_LEGACY, legacy) < 0)
+		return MEDIAD_EIO;
+	d->legacy = legacy;
+	mediad_set_legacy(d->md, legacy, false);
+	scan_start(d);
+	return MEDIAD_EOK;
 }
 
 static bool mutates(uint16_t type) {
@@ -305,6 +346,11 @@ static void request_in(struct daemon *d, const struct bus_msg *m) {
 		scan_start(d);
 		memset(&reply, 0, sizeof(reply));
 		reply.type = req.type;
+	} else if (req.type == MEDIAD_REQ_LEGACY) {
+		memset(&reply, 0, sizeof(reply));
+		reply.type = req.type;
+		reply.status = set_legacy(d, req.u.item.flag);
+		reply.u.item.flag = d->legacy;
 	} else {
 		d->defer = true;
 		mediad_handle(d->md, &req, &reply);
@@ -387,10 +433,16 @@ static int setup(struct daemon *d) {
 	mc.player_ctx = d;
 	mc.events = &events;
 	mc.events_ctx = d;
+	d->set = settings_open(&media_ns, d->cfg.settings_dir, d->bus);
+	if (d->set)
+		d->legacy = (uint8_t)settings_get_int(d->set, KEY_LEGACY);
+	mc.legacy = d->legacy;
 	make_dirs(d->cfg.cache_dir);
 	d->md = mediad_create(&mc);
 	if (!d->md)
 		return -ENOMEM;
+	if (d->set && settings_get_int(d->set, KEY_INDEX_LEGACY) != d->legacy)
+		mediad_set_legacy(d->md, d->legacy, true);
 	scan_start(d);
 	return 0;
 }
@@ -455,6 +507,8 @@ int mediad_start(const struct mediad_daemon_config *cfg) {
 		err = d->start_err;
 		pthread_join(d->thread, NULL);
 		mediad_destroy(d->md);
+		if (d->set)
+			settings_close(d->set);
 		if (d->bus)
 			bus_close(d->bus);
 		free(d);
@@ -471,6 +525,8 @@ void mediad_stop(void) {
 	d->quit = true;
 	pthread_join(d->thread, NULL);
 	mediad_destroy(d->md);
+	if (d->set)
+		settings_close(d->set);
 	bus_close(d->bus);
 	pthread_mutex_destroy(&d->mu);
 	pthread_cond_destroy(&d->cv);

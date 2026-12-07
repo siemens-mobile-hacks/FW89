@@ -272,6 +272,8 @@ static int set_setting(int id, int32_t value, uint32_t now) {
 			k = &keys[i];
 	if (!k)
 		return -ENOENT;
+	if (value == POWERD_VALUE_DEFAULT)
+		value = k->def;
 	if (value < k->min || value > k->max)
 		return -ERANGE;
 	if (!settings(true))

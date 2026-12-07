@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: MIT -->
-# FW89 SDK v0.4
+# FW89 SDK v0.5
 
 The SDK is everything an app in `apps/` may use: the headers in `sdk/include/fw89` and POSIX.
 The build rejects any other include from an app (`tools/check_includes.py`, layer `apps`), so an
@@ -85,18 +85,24 @@ test/ui/hello.walk`), against screenshot goldens.
 | `ui.h` | Screen chrome (title, data title, pill, softkeys, wallpaper, no clock); bodies: lists (single and double rows, digits, focus, a path line), text view, empty state, and the **panel** (boxes, text, icons, images, bars with in-place setters); editor, sheets, dialogs, progress, toasts, the volume HUD; theme colours, gaps and sizes (`fw89_ui_size`); the idle wallpaper (`fw89_wallpaper_set`: a JPEG or PNG, fitted and kept in `/data`) |
 | `icons.h` | The icon set (Phosphor), `FW89_ICON_FILL` for the filled weight |
 | `canvas.h` | RGB565 surfaces (`fw89_surface_new`, fill, blit, line), `fw89_rgb`, theme colours as RGB565; a surface is shown with `fw89_el_image` and `fw89_el_refresh` |
-| `timer.h` | UI-thread timers (one-shot or repeating, stopped with their app), a millisecond clock, the date and time, the clock and date in the user's format |
-| `bus.h` | Subscriptions to battery, card, playback, setting and media events (`fw89_subscribe` with a mask), the current status (`fw89_status_get`) |
-| `settings.h` | An app's own settings (a table of int, bool and string keys, stored in `/data/settings/app-<name>`, shared between opens), and the phone's settings `fw89_sys_get/_set` (language, 24-hour clock, time zone, volume) |
+| `timer.h` | UI-thread timers (one-shot or repeating, stopped with their app), a millisecond clock, the date and time and setting them (`fw89_time_set`), the clock and date in the user's format |
+| `bus.h` | Subscriptions to battery, card, playback, setting and media events (`fw89_subscribe` with a mask), the current status (`fw89_status_get`, with the battery's voltage) |
+| `settings.h` | An app's own settings (a table of int, bool and string keys, stored in `/data/settings/app-<name>`, shared between opens), and the phone's settings `fw89_sys_get/_set` (language, 24-hour clock, time zone, volume, key tones and clicks, EQ, pause on unplug, brightness, backlight, keypad lock, slider lock, legacy tag encoding) and `fw89_sys_reset` |
+| `device.h` | `fw89_device_info`: the phone's model, baseband, hardware ID and slider, FW89's version, git commit and build date (`tools/buildinfo.py`) |
 | `fs.h` | `/data` and `/card`; an app's files (`fw89_fs_app_path`: `/data/apps/<id>.<name>`), safe replacement (whole or in steps, never half-written after a power cut), opening with recovery; path helpers (join, name, parent, extension, within) |
 | `audio.h` | Playback control on audiod (open, play, pause, stop, seek, state), volume (15 steps on audiod's 0-20), equaliser presets, beeps |
 | `media.h` | The music library (mediad): views (songs, artists, albums, genres, folders, playlists and their songs, the queue), songs and groups with their tags, covers at the theme's sizes, paths; the queue: play a view from a song, play a file, play/pause, next, previous, jump, enqueue (next or last), remove, clear, shuffle, repeat; what is playing (`fw89_media_now`) |
 
-### What v0.4 doesn't do yet
+### Where the phone's settings live
 
-| Calls | Now | Until |
-|---|---|---|
-| `fw89_sys_*`: key tones, EQ, pause on unplug, cp1251 | `-ENOSYS` | the services that own them (T5.2, T6.3) |
+Every `fw89_sys_*` setting is kept by the part of the system that uses it, so it holds across
+restarts without the UI: language, 24-hour clock, time zone, key tones, key clicks and slider lock
+in the UI's namespace "system"; volume, EQ and pause on unplug by audiod; brightness, backlight
+timeout and keypad lock by powerd (namespace "power"); the legacy tag encoding by mediad (namespace
+"media", [../doc/mediad.md](../doc/mediad.md)). `fw89_sys_reset` sets each back to its default;
+files, the library, apps' own settings and the time stay. `fw89 sys` prints them all and
+`fw89 sys reset` resets them (doc/development.md). Without a service (on the host) its settings
+return `-ENOSYS` from `fw89_sys_get` and keep nothing.
 
 The card state is real: it comes from storaged's events and its status at start. Playback
 (`FW89_EV_PLAYBACK`, `fw89_audio_*`) comes from audiod and the library (`FW89_EV_MEDIA`,
@@ -117,7 +123,11 @@ something, the major; `sdk/README.md` lists what each version added.
 - **0.2** (T5.4): `media.h` and `FW89_EV_MEDIA`; `fw89_audio_*` work (audiod); the pop, jazz and
   classical equaliser presets.
 - **0.3** (T6.1): `fw89_wallpaper_set` in `ui.h`; `FW89_SYS_TIMEZONE_MIN` is applied to the clock.
-- **0.4** (T6.2): `fw89_format_size`, `fw89_collate` and `fw89_same_name` in `app.h`;
+- **0.4** (T6.3): `device.h`; `fw89_time_set`, `fw89_sys_reset`; `FW89_SYS_KEY_CLICKS` and
+  `FW89_SYS_SLIDER_LOCK`; key tones, EQ, pause on unplug and the legacy encoding work
+  (`fw89_audio_beep` plays at the key tones' level, silent at 0); `battery_mv` in
+  `struct fw89_status`.
+- **0.5** (T6.2): `fw89_format_size`, `fw89_collate` and `fw89_same_name` in `app.h`;
   `fw89_list_path` in `ui.h` (the destination picker's path line).
 
 ## The function table

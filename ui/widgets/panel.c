@@ -194,9 +194,13 @@ static void make_box(fw89_screen *s, struct ui_el *e, lv_obj_t *parent, bool roo
 	e->obj = o;
 }
 
-static void make_text(struct ui_el *e, lv_obj_t *parent) {
+/* sized: the text's box has a width of its own. A box in a row that doesn't grow is as wide as
+   what it holds, and a percentage of that would make the text as narrow as nothing (the field
+   editors' columns of caret, value and caret). */
+static void make_text(struct ui_el *e, lv_obj_t *parent, bool sized) {
 	lv_obj_t *l = ui_label(parent, (enum ui_type)types[e->style], ui_sdk_color(e->color), e->text);
-	lv_obj_set_style_max_width(l, LV_PCT(100), 0);
+	if (sized)
+		lv_obj_set_style_max_width(l, LV_PCT(100), 0);
 	if (e->flags & (FW89_EL_CENTER | FW89_EL_END | FW89_EL_WRAP)) {
 		lv_obj_set_width(l, LV_PCT(100));
 		lv_obj_set_style_text_align(l,
@@ -257,9 +261,12 @@ void ui_panel_build(fw89_screen *s) {
 			case UI_EL_BOX:
 				make_box(s, e, parent, i == 0);
 				break;
-			case UI_EL_TEXT:
-				make_text(e, parent);
+			case UI_EL_TEXT: {
+				const struct ui_el *box = &p->els[e->parent];
+				bool box_in_row = e->parent && (p->els[box->parent].flags & FW89_EL_ROW);
+				make_text(e, parent, !box_in_row || (box->flags & FW89_EL_GROW));
 				break;
+			}
 			case UI_EL_ICON:
 				e->obj = ui_icon(parent, e->icon, (enum ui_icon_size)icon_sizes[e->size],
 				        ui_sdk_color(e->color));

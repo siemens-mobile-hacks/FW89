@@ -134,6 +134,8 @@ def walk(phone, a, rundir, failures, path):
         if not line or line.startswith('#'):
             continue
         op, *args = line.split()
+        if op == 'emu-only':
+            op, *args = args
         where = f'{path.name}:{lineno}'
         err = None
         if op in ('cfg', 'status', 'alert'):

@@ -1,0 +1,183 @@
+# SPDX-License-Identifier: MIT
+#
+# A walk through Settings and About (apps/settings, apps/about; doc/ui/README.md, "Settings"),
+# shared by the host golden test (test/host/ui/runner.c, ctest ui.settings.<board>, whose menu
+# has only these two apps) and the emulator test (test/emu/settings_test.py, whose debug menu has
+# the demo apps first; Settings is next to last in either). "shot NAME" compares the screen with
+# goldens/<board>/settings-NAME.png (host) or test/emu/<board>/goldens/settings-NAME.png
+# (emulator). Every value it changes is put back by Reset settings near the end.
+cfg noanim=1 hold=1 clock=14:41 date=2026-12-06 lang=en theme=dark build=fixed
+status batt=76 card=1 play=none charging=0 locked=0
+expect home
+key center
+expect menu
+key up                       # wraps to About, the last app
+key up
+key center
+expect settings/settings
+shot list
+key up                       # wraps to About
+shot list-end
+key down
+# --- Sound
+key center
+expect settings/sound
+shot sound
+key left                     # Media 9 -> 8
+key down
+key right                    # Tones 8 -> 9
+key down
+key center                   # Key clicks on
+shot sound-changed
+key center                   # and off again
+key down
+key center
+expect settings/equalizer
+shot equalizer
+key down
+key center                   # Bass
+shot equalizer-bass
+key soft_right
+expect settings/sound
+key down
+key center                   # Pause on unplug off
+shot sound-eq
+key soft_right
+# --- Display
+key down
+key center
+expect settings/display
+shot display
+key left                     # Brightness 5 -> 4
+key down
+key center
+expect settings/backlight
+shot backlight
+key down
+key center                   # 1 min
+shot backlight-1min
+key soft_right
+shot display-changed
+key down
+key center                   # Theme wallpaper (it already is)
+expect settings/display+toast
+shot display-wallpaper
+key soft_right
+expect settings/settings
+shot list-changed
+# --- Date and time
+key down
+key center
+expect settings/date-time
+shot date-time
+key center
+expect settings/date
+shot date
+type 0                       # typing: the right softkey clears
+shot date-typing
+type 7                       # the day is full: on to the month
+shot date-month
+key soft_left
+expect settings/date-time
+key down
+key center
+expect settings/time
+shot time
+type 0915
+key center
+expect settings/date-time
+key down
+key center                   # 12-hour clock
+shot date-time-12h
+key center
+key down
+key right
+key right
+key right
+key right
+key right
+key right                    # UTC+03:00
+shot date-time-zone
+key soft_right
+# --- Language
+key down
+key center
+expect settings/language
+shot language
+key down
+key center                   # Русский: every screen in Russian
+shot language-ru
+key up
+key center
+key down
+key down
+key down
+key center                   # Windows-1251
+shot language-cp1251
+key soft_right
+# --- Keypad lock
+key down
+key center
+expect settings/keypad-lock
+shot keypad-lock
+key down
+key center                   # After 2 min
+shot keypad-lock-2min
+key soft_right
+# --- Storage
+key down
+key center
+expect settings/storage
+shot storage
+key soft_right
+# --- Reset
+key down
+key center
+expect settings/settings+dialog
+shot reset
+key soft_left
+expect settings/settings+toast
+wait 4000                    # the toast goes
+emu-only sleep 4
+shot list-reset
+# --- About
+key down
+key center
+expect about/about
+shot about
+key up
+key up                       # Licenses, at the end
+shot about-end
+key center
+expect about/licenses
+shot licenses
+key center
+expect about/license-text
+shot license-text
+key down
+key down
+shot license-text-scrolled
+key soft_right
+key down
+key center
+expect about/license-text
+shot license-nuttx
+key right                    # the next page, in place of this one
+expect about/license-text
+shot license-nuttx-2
+key soft_right
+key up
+key up                       # the DSP's startup code, at the end
+shot licenses-end
+key soft_right
+expect about/about
+key soft_right
+expect settings/settings     # back in Settings, which opened About
+cfg lang=ru
+shot list-ru
+key center
+shot sound-ru
+key soft_right
+cfg lang=en
+key end                      # fw89_app_start (About) left the menu: END goes home
+expect home

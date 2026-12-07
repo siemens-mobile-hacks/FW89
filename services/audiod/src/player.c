@@ -991,7 +991,7 @@ int player_set_output(struct player *p, unsigned int output) {
 }
 
 int player_beep(struct player *p, unsigned int id) {
-	if (id >= AUDIOD_BEEPS)
+	if ((id & 0xFF) >= AUDIOD_BEEPS || id >> 8 > AUDIOD_BEEP_LEVELS)
 		return -EINVAL;
 	pthread_mutex_lock(&p->mu);
 	p->beep_req = (int)id;
