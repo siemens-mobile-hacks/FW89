@@ -154,7 +154,7 @@ static void publish_battery(bool changed) {
 }
 
 static void sample(uint32_t now) {
-	int raw;
+	int raw = 0;
 
 	P.next_sample = now + SAMPLE_MS;
 	if (read_mv(&raw) < 0)
