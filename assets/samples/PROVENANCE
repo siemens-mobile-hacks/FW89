@@ -1,0 +1,39 @@
+  What:    FW89's built-in sample music (decision D37): six short original pieces, one per
+           supported format, preloaded into /data/music/samples/ by tools/fw89.py flash and run
+           (--no-samples leaves them out).
+  Status:  FW89's own work. The music is synthesised by tools/samples/gen.py from note lists
+           written for FW89 (additive, FM and plucked voices, drums from filtered noise; no
+           recordings, samples or downloads), and so are the two cover images.
+  License: MIT (LICENSE at the top of the repository). The pieces and covers are also
+           dedicated to the public domain under CC0 1.0: use them for anything, no attribution
+           needed.
+  Regenerate: .venv/bin/python tools/samples/gen.py [--out DIR]
+           (--check verifies the committed files without encoding; with the encoder versions
+           below the files come out byte for byte the same.)
+  Tags:    artist "FW89", album "FW89 Samples", year 2026, track n/6, the title and
+           genre below. MP3: ID3v2.3 (UTF-16) at the start; AMR: ID3v2.4 with a footer
+           appended after the frames (AMR has no tag format; lib/tags and audiod bound the
+           stream before it); WAV: LIST/INFO after the data chunk; M4A: ilst; FLAC and Ogg:
+           Vorbis comments. Covers: a 300x300 baseline JPEG (APIC, front cover) and a 200x200
+           RGB PNG (FLAC PICTURE, front cover).
+
+Encoders:
+  lame:            LAME 64bits version 3.101 (beta 3, Sep  4 2026) (https://lame.sourceforge.io)
+  FFmpeg:          ffmpeg version 8.0.1-3ubuntu2 Copyright (c) 2000-2025 the FFmpeg developers
+  flac:            flac 1.5.0
+  oggenc:          oggenc from vorbis-tools 1.4.3
+  AMR-NB encoder:  opencore-amr 0.1.6 (libopencore-amrnb, through test/host/audio/amrtool.c)
+  numpy:           2.3.5
+  Pillow:          12.1.1
+  Python:          3.14.4
+
+Files:
+
+| File | Format | Settings | Rate/ch | Duration | Bytes | Title (script) | Genre | Cover |
+|---|---|---|---|---|---|---|---|---|
+| 01-morning-waltz.mp3 | MP3 | LAME VBR -V 5, ID3v2.3 (UTF-16) with APIC | 44100 Hz stereo | 18.15 s | 209669 | Утренний вальс (Cyrillic) | Classical | JPEG |
+| 02-sunrise-parade.m4a | M4A | AAC-LC 112 kbit/s, FFmpeg native encoder, -aac_pns 0, faststart | 44100 Hz stereo | 18.15 s | 259649 | Sunrise Parade (Latin) | Pop | no |
+| 03-spring-sea.flac | FLAC | FLAC -8, 16-bit, Vorbis comments, PICTURE block | 22050 Hz mono | 15.73 s | 415279 | 春の海 (Japanese, CJK) | New Age | PNG |
+| 04-pocket-march.wav | WAV | PCM 16-bit, RIFF LIST/INFO after the data chunk | 16000 Hz mono | 13.00 s | 416154 | Pocket March (Latin) | March | no |
+| 05-night-bells.amr | AMR | AMR-NB 12.2 kbit/s (MR122), no DTX, appended ID3v2.4 with footer | 8000 Hz mono | 19.60 s | 31493 | Night Bells (Latin) | Ambient | no |
+| 06-blue-hour.ogg | OGG | Vorbis, oggenc -q 3, stream serial 89 | 44100 Hz stereo | 17.05 s | 189089 | Blue Hour (Latin) | Jazz | no |

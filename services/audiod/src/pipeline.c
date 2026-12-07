@@ -128,11 +128,14 @@ const int8_t audiod_eq_presets[AUDIOD_EQ_PRESETS][AUDIOD_EQ_BANDS] = {
         [AUDIOD_EQ_VOCAL] = {-2, 0, 3, 2, -1},
         [AUDIOD_EQ_ROCK] = {4, 1, -2, 1, 4},
         [AUDIOD_EQ_CUSTOM] = {0, 0, 0, 0, 0},
+        [AUDIOD_EQ_POP] = {-1, 2, 4, 2, -1},
+        [AUDIOD_EQ_JAZZ] = {3, 1, -1, 1, 3},
+        [AUDIOD_EQ_CLASSICAL] = {4, 3, -1, 2, 3},
 };
 
 const char *audiod_eq_name(unsigned int preset) {
 	static const char *const names[AUDIOD_EQ_PRESETS] = {
-	        "flat", "bass", "treble", "vocal", "rock", "custom"};
+	        "flat", "bass", "treble", "vocal", "rock", "custom", "pop", "jazz", "classical"};
 
 	return preset < AUDIOD_EQ_PRESETS ? names[preset] : "?";
 }

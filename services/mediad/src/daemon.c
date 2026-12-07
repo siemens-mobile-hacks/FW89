@@ -1,0 +1,434 @@
+/* SPDX-License-Identifier: MIT */
+/*
+ * mediad's service thread (mediad/daemon.h): the bus, the scan between requests, and the player
+ * glue to audiod.
+ *
+ * audiod numbers every track it opens; the glue remembers the number of the track it opened
+ * (atrack) and ignores audiod's events about other tracks, so the stale state events of a
+ * replaced track, or a file another client opened, don't move the queue. The TRACK event after
+ * an END with next_started is the preloaded track (its gapless flag is clear when the output
+ * restarted at another rate). Any other new track was opened by another client: the queue
+ * stops where it is (mediad's state becomes "stopped", the queue stays).
+ *
+ * At the end of a track audiod either goes on into the preloaded next one (END with
+ * next_started: mediad moves on) or stops (no next, or the next couldn't be opened): mediad then
+ * opens the next track itself. A track that can't be opened is reported to mediad as failed,
+ * after the call that tried it returned (mediad's calls into the player must not nest).
+ */
+#include <errno.h>
+#include <pthread.h>
+#include <sched.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <time.h>
+
+#include "audiod/audiod.h"
+#include "bus/bus.h"
+#include "mediad/daemon.h"
+#include "storaged/storaged.h"
+
+#define CALL_MS       3000
+#define SAVE_EVERY_MS 60000
+#define STACK_SIZE    16384
+#define DEPTH         16
+
+struct daemon {
+	struct mediad_daemon_config cfg;
+	struct mediad *md;
+	struct bus *bus;
+	pthread_t thread;
+	pthread_mutex_t mu;
+	pthread_cond_t cv;
+	bool started, quit;
+	int start_err;
+
+	uint32_t atrack;   /* audiod's number of the track mediad opened; 0: none */
+	uint8_t astate;    /* audiod's last state for atrack */
+	bool fail_pending; /* the track just opened can't be played */
+	bool at_end;       /* audiod stopped at the end: preloading would start playback */
+	bool follow;       /* audiod went on into the preloaded track: its TRACK event is ours */
+	bool rescan;       /* a scan is wanted once the running one ends */
+	bool scanning;
+	int scan_result; /* of the last scan: 0 or a MEDIAD_E* */
+	bool dirty;      /* the queue changed since it was saved */
+	uint32_t save_ms;
+};
+
+static struct daemon *dmn;
+
+static uint32_t now_ms(void) {
+	struct timespec ts;
+	clock_gettime(CLOCK_MONOTONIC, &ts);
+	return (uint32_t)(ts.tv_sec * 1000 + ts.tv_nsec / 1000000);
+}
+
+/* --- Player: audiod ------------------------------------------------------------------------ */
+
+static uint32_t audiod_track(struct daemon *d) {
+	struct audiod_status st;
+	if (audiod_client_call(d->bus, AUDIOD_REQ_STATUS, NULL, 0, &st, CALL_MS) < 0)
+		return 0;
+	return st.track;
+}
+
+static void op_play(void *ctx, uint32_t track, const char *path, uint32_t start_ms) {
+	struct daemon *d = ctx;
+	(void)track;
+	int err = audiod_client_open(d->bus, path, 0, start_ms, 1, CALL_MS);
+	d->atrack = err ? 0 : audiod_track(d);
+	d->astate = err ? AUDIOD_STOPPED : AUDIOD_PLAYING;
+	d->at_end = d->follow = false;
+	if (err)
+		d->fail_pending = true;
+	d->dirty = true;
+}
+
+static void op_preload(void *ctx, uint32_t track, const char *path) {
+	struct daemon *d = ctx;
+	if (track == MDX_NONE || d->at_end || !d->atrack)
+		return;
+	/* A next track that can't be opened is found again when the current one ends. */
+	audiod_client_open(d->bus, path, 1, 0, 1, CALL_MS);
+}
+
+static void op_stop(void *ctx) {
+	struct daemon *d = ctx;
+	audiod_client_call(d->bus, AUDIOD_REQ_STOP, NULL, 0, NULL, CALL_MS);
+	d->atrack = 0;
+	d->astate = AUDIOD_STOPPED;
+	d->dirty = true;
+}
+
+static const struct mediad_player_ops player_ops = {
+        .play = op_play, .preload = op_preload, .stop = op_stop};
+
+/* --- Events to the bus --------------------------------------------------------------------- */
+
+static void ev_library(void *ctx, uint32_t generation, uint32_t tracks) {
+	struct daemon *d = ctx;
+	struct mediad_msg m;
+	memset(&m, 0, sizeof(m));
+	m.type = MEDIAD_EVT_LIBRARY;
+	m.u.status.generation = generation;
+	m.u.status.tracks = tracks;
+	bus_publish(d->bus, BUS_TOPIC_MEDIA, MEDIAD_EVT_LIBRARY, &m, sizeof(m));
+}
+
+static void ev_now(void *ctx, const struct mediad_now *now) {
+	struct daemon *d = ctx;
+	struct mediad_msg m;
+	memset(&m, 0, sizeof(m));
+	m.type = MEDIAD_EVT_NOW;
+	m.u.now.generation = now->generation;
+	m.u.now.track = now->track;
+	m.u.now.pos = now->pos;
+	m.u.now.len = now->len;
+	m.u.now.position_ms = now->position_ms;
+	m.u.now.state = now->state;
+	m.u.now.shuffle = now->shuffle;
+	m.u.now.repeat = now->repeat;
+	bus_publish(d->bus, BUS_TOPIC_MEDIA, MEDIAD_EVT_NOW, &m, sizeof(m));
+}
+
+static const struct mediad_events events = {.library_changed = ev_library, .now_playing = ev_now};
+
+/* --- audiod's events ----------------------------------------------------------------------- */
+
+static void save(struct daemon *d) {
+	mediad_save_state(d->md);
+	d->dirty = false;
+	d->save_ms = now_ms();
+}
+
+static void on_state(struct daemon *d, const struct audiod_status *st) {
+	if (!d->atrack || st->track != d->atrack)
+		return;
+	if (st->state == d->astate) {
+		if (st->state == AUDIOD_PLAYING)
+			mediad_player_event(d->md, MEDIAD_PE_POSITION, st->position_ms);
+		return;
+	}
+	d->astate = st->state;
+	switch (st->state) {
+		case AUDIOD_PLAYING:
+			mediad_player_event(d->md, MEDIAD_PE_PLAYING, st->position_ms);
+			break;
+		case AUDIOD_PAUSED:
+			mediad_player_event(d->md, MEDIAD_PE_PAUSED, st->position_ms);
+			save(d);
+			break;
+		default:
+			/* The end of the track is handled by its END event. */
+			if (!d->at_end) {
+				mediad_player_event(d->md, MEDIAD_PE_STOPPED, st->position_ms);
+				save(d);
+			}
+			break;
+	}
+}
+
+static void on_track(struct daemon *d, uint32_t track) {
+	if (track == d->atrack)
+		return;
+	/* The preloaded track (gapless, or after a restart at a new rate). */
+	if (d->follow && d->atrack) {
+		d->follow = false;
+		d->atrack = track;
+		d->astate = AUDIOD_PLAYING;
+		return;
+	}
+	/* Another client opened a file: the queue stops where it is. */
+	if (d->atrack) {
+		d->atrack = 0;
+		d->astate = AUDIOD_STOPPED;
+		mediad_player_event(d->md, MEDIAD_PE_STOPPED, 0);
+	}
+}
+
+static void on_end(struct daemon *d, uint32_t track, bool next_started) {
+	if (!d->atrack || track != d->atrack)
+		return;
+	if (next_started) {
+		d->follow = true;
+		mediad_player_event(d->md, MEDIAD_PE_ENDED, 0);
+		return;
+	}
+	uint32_t up = mediad_upcoming(d->md);
+	d->at_end = true;
+	mediad_player_event(d->md, MEDIAD_PE_ENDED, 0);
+	d->at_end = false;
+	if (up != MDX_NONE) {
+		mediad_resume(d->md);
+	} else {
+		d->atrack = 0;
+		d->astate = AUDIOD_STOPPED;
+	}
+	d->dirty = true;
+}
+
+static void playback_in(struct daemon *d, const struct bus_msg *m) {
+	const struct audiod_msg *a = (const struct audiod_msg *)m->data;
+	switch (m->h.type) {
+		case AUDIOD_EVT_STATE:
+			on_state(d, &a->u.state);
+			break;
+		case AUDIOD_EVT_TRACK:
+			on_track(d, a->u.track.track);
+			break;
+		case AUDIOD_EVT_END:
+			on_end(d, a->u.end.track, a->u.end.next_started);
+			break;
+		default:
+			break;
+	}
+}
+
+/* --- Requests and the scan ----------------------------------------------------------------- */
+
+static void scan_start(struct daemon *d) {
+	if (d->scanning) {
+		d->rescan = true;
+		return;
+	}
+	d->rescan = false;
+	d->scanning = mediad_scan_start(d->md) == MEDIAD_EOK;
+}
+
+static void scan_step(struct daemon *d) {
+	int r = mediad_scan_step(d->md, 1);
+	if (r > 0)
+		return;
+	d->scanning = false;
+	d->scan_result = r;
+	if (d->rescan)
+		scan_start(d);
+}
+
+static bool mutates(uint16_t type) {
+	switch (type) {
+		case MEDIAD_REQ_QUEUE_SET:
+		case MEDIAD_REQ_QUEUE_ADD:
+		case MEDIAD_REQ_QUEUE_REMOVE:
+		case MEDIAD_REQ_QUEUE_CLEAR:
+		case MEDIAD_REQ_QUEUE_JUMP:
+		case MEDIAD_REQ_NEXT:
+		case MEDIAD_REQ_PREV:
+		case MEDIAD_REQ_SHUFFLE:
+		case MEDIAD_REQ_REPEAT:
+		case MEDIAD_REQ_PLAY:
+			return true;
+		default:
+			return false;
+	}
+}
+
+static void request_in(struct daemon *d, const struct bus_msg *m) {
+	struct mediad_msg req, reply;
+	memset(&req, 0, sizeof(req));
+	memcpy(&req, m->data, sizeof(req));
+	req.type = m->h.type;
+	if (req.type == MEDIAD_REQ_RESCAN) {
+		scan_start(d);
+		memset(&reply, 0, sizeof(reply));
+		reply.type = req.type;
+	} else {
+		mediad_handle(d->md, &req, &reply);
+	}
+	if (m->h.kind != BUS_K_SEND)
+		bus_reply(d->bus, m, reply.status, &reply, sizeof(reply));
+	if (mutates(req.type))
+		d->dirty = true;
+}
+
+static void storage_in(struct daemon *d, const struct bus_msg *m) {
+	if (m->h.type == STORAGED_EVT_MOUNTED || m->h.type == STORAGED_EVT_REMOVED)
+		scan_start(d);
+}
+
+static void handle(struct daemon *d, const struct bus_msg *m) {
+	if (m->h.kind == BUS_K_REQUEST || m->h.kind == BUS_K_CALL || m->h.kind == BUS_K_SEND) {
+		if ((m->h.type & 0xFF00) == 0x0300)
+			request_in(d, m);
+		else if (m->h.kind != BUS_K_SEND)
+			bus_reply(d->bus, m, -ENOSYS, NULL, 0);
+	} else if (m->h.kind == BUS_K_EVENT) {
+		if ((m->h.type & 0xFF00) == 0x0400)
+			playback_in(d, m);
+		else if ((m->h.type & 0xFF00) == 0x0600)
+			storage_in(d, m);
+	}
+	while (d->fail_pending) {
+		d->fail_pending = false;
+		mediad_player_event(d->md, MEDIAD_PE_FAILED, 0);
+	}
+}
+
+/* --- Thread -------------------------------------------------------------------------------- */
+
+/* mkdir -p for the cache directory. */
+static void make_dirs(const char *path) {
+	char p[192];
+	size_t n = strlen(path);
+	if (n >= sizeof(p))
+		return;
+	memcpy(p, path, n + 1);
+	for (char *s = p + 1; *s; s++) {
+		if (*s == '/') {
+			*s = '\0';
+			mkdir(p, 0755);
+			*s = '/';
+		}
+	}
+	mkdir(p, 0755);
+}
+
+static int setup(struct daemon *d) {
+	struct mediad_config mc;
+	d->bus = bus_open(BUS_EP_MEDIAD, DEPTH);
+	if (!d->bus)
+		return -errno;
+	bus_subscribe(d->bus, BUS_TOPIC_PLAYBACK);
+	bus_subscribe(d->bus, BUS_TOPIC_STORAGE);
+	mediad_config_default(&mc);
+	memcpy(mc.roots, d->cfg.roots, sizeof(mc.roots));
+	mc.cache_dir = d->cfg.cache_dir;
+	mc.playlist_dir = d->cfg.playlist_dir;
+	for (unsigned i = 0; i < MDT_SIZES; i++)
+		if (d->cfg.thumb_sizes[i])
+			mc.thumb_sizes[i] = d->cfg.thumb_sizes[i];
+	mc.thumb_bg = d->cfg.thumb_bg;
+	mc.player = &player_ops;
+	mc.player_ctx = d;
+	mc.events = &events;
+	mc.events_ctx = d;
+	make_dirs(d->cfg.cache_dir);
+	d->md = mediad_create(&mc);
+	if (!d->md)
+		return -ENOMEM;
+	scan_start(d);
+	return 0;
+}
+
+static void *daemon_main(void *arg) {
+	struct daemon *d = arg;
+	int err = setup(d);
+	pthread_mutex_lock(&d->mu);
+	d->start_err = err;
+	d->started = true;
+	pthread_cond_broadcast(&d->cv);
+	pthread_mutex_unlock(&d->mu);
+	if (err)
+		return NULL;
+	d->save_ms = now_ms();
+	while (!d->quit) {
+		struct bus_msg m;
+		int n = bus_recv(d->bus, &m, d->scanning ? 0 : 200);
+		if (n >= 0)
+			handle(d, &m);
+		else if (d->scanning)
+			scan_step(d);
+		if (d->dirty && (d->astate != AUDIOD_PLAYING || now_ms() - d->save_ms >= SAVE_EVERY_MS))
+			save(d);
+	}
+	return NULL;
+}
+
+int mediad_start(const struct mediad_daemon_config *cfg) {
+	if (dmn)
+		return -EALREADY;
+	struct daemon *d = calloc(1, sizeof(*d));
+	if (!d)
+		return -ENOMEM;
+	d->cfg = *cfg;
+	pthread_mutex_init(&d->mu, NULL);
+	pthread_cond_init(&d->cv, NULL);
+	pthread_attr_t attr;
+	struct sched_param sp = {.sched_priority = cfg->priority};
+	pthread_attr_init(&attr);
+	pthread_attr_setstacksize(&attr, STACK_SIZE);
+	if (cfg->priority > 0) {
+		pthread_attr_setinheritsched(&attr, PTHREAD_EXPLICIT_SCHED);
+		pthread_attr_setschedpolicy(&attr, SCHED_FIFO);
+		pthread_attr_setschedparam(&attr, &sp);
+	}
+	int err = pthread_create(&d->thread, &attr, daemon_main, d);
+	if (err && cfg->priority > 0) {
+		pthread_attr_setinheritsched(&attr, PTHREAD_INHERIT_SCHED);
+		err = pthread_create(&d->thread, &attr, daemon_main, d);
+	}
+	pthread_attr_destroy(&attr);
+	if (err) {
+		free(d);
+		return -err;
+	}
+	pthread_mutex_lock(&d->mu);
+	while (!d->started)
+		pthread_cond_wait(&d->cv, &d->mu);
+	pthread_mutex_unlock(&d->mu);
+	if (d->start_err) {
+		err = d->start_err;
+		pthread_join(d->thread, NULL);
+		mediad_destroy(d->md);
+		if (d->bus)
+			bus_close(d->bus);
+		free(d);
+		return err;
+	}
+	dmn = d;
+	return 0;
+}
+
+void mediad_stop(void) {
+	struct daemon *d = dmn;
+	if (!d)
+		return;
+	d->quit = true;
+	pthread_join(d->thread, NULL);
+	mediad_destroy(d->md);
+	bus_close(d->bus);
+	pthread_mutex_destroy(&d->mu);
+	pthread_cond_destroy(&d->cv);
+	free(d);
+	dmn = NULL;
+}

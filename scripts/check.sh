@@ -199,6 +199,12 @@ tier_emu() {
 		grep -E '^(headset|pipeline|info|eq|seek|pitch|unplug|underruns|FAIL|PASS)' \
 			"build/check-emu-$board-audiod.log"
 		# --- end of T5.2 audiod
+		# --- T5.4 player: every built-in sample from the idle screen against the host render,
+		# the Music walk against test/emu/<board>/goldens/player-*.png, a card's track
+		python3 test/emu/player_test.py --board "$board" --name "$tree-player-$board" \
+			>"build/check-emu-$board-player.log" 2>&1 || status=1
+		grep -E '^(play|ui|card|0[1-6]-|FAIL|PASS)' "build/check-emu-$board-player.log"
+		# --- end of T5.4 player
 		# --- T7.5 RAM boot: the bare and fw89 payloads through the bsp's boot.sh in serial-boot
 		# mode; display, keys, power-info, a quiet tone, a read-only card, stock PMIC writes only,
 		# and the flash byte-identical afterwards

@@ -11,6 +11,7 @@
 #include <fw89/fs.h>
 #include <fw89/icons.h>
 #include <fw89/input.h>
+#include <fw89/media.h>
 #include <fw89/settings.h>
 #include <fw89/timer.h>
 #include <fw89/ui.h>

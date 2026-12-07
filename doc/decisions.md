@@ -684,3 +684,20 @@ measured in [S9.1](spikes/S9.1-app-load-speed.md):*
   `up_coherent_dcache` length bug on ARM926 and the missing `R_ARM_REL32` relocation, and build
   modules with `-mlong-calls -fno-optimize-sibling-calls`. The measurement code stays on branch
   `fw89-loadspeed`.
+
+## D41. Player and mediad (T5.4)
+
+*Coordinator, 2026-12-06, from T5.4's report and `doc/mediad.md`:*
+- mediad runs as a service (priority 90, 16 KiB stack): indexes `/card` and `/data/music`, rescans
+  on card changes, owns the queue and drives audiod gaplessly. The library cache lives in
+  `/data/cache/mediad`; saved playlists in `/data/music`. The queue is saved on pause and stop,
+  on changes while stopped, and every 60 s while playing.
+- Bus: `MEDIAD_REQ_PLAY` (0x0310) resumes the queue's current song where it stopped. audiod EQ
+  presets 6–8 are pop, jazz and classical.
+- SDK 0.2: `fw89/media.h`; the SDK's 15 volume steps map onto audiod's 0–20 with rounding.
+- Up on the idle screen with nothing queued plays All songs from the first; closing Music in the
+  switcher pauses playback and keeps the queue.
+- Open: lossy 44.1 kHz stereo files match the host render at about 0.95–0.965 in the EL71
+  emulator (mono and resampled files 0.996–1.0); to be explained (audiod/decoders). The equalizer
+  curve, album thumbnails (SDK list rows with images) and a value column in option sheets are
+  missing against the approved design.

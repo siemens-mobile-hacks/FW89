@@ -21,6 +21,7 @@ int tone(int argc, char *argv[]);
 int dsp_info_cmd(int argc, char *argv[]);
 int dsp_power(int argc, char *argv[]);
 int audio_cmd(int argc, char *argv[]);
+int media_cmd(int argc, char *argv[]);
 int power_info_cmd(int argc, char *argv[]);
 int poweroff_cmd(int argc, char *argv[]) __attribute__((noreturn));
 int time_cmd(int argc, char *argv[]);

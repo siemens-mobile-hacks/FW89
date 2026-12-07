@@ -1,10 +1,12 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * Sound: requests to the audio service (audiod, T5.2) and its playback state. Playback goes on
- * whatever the UI does; the state arrives as FW89_EV_PLAYBACK events (fw89/bus.h).
+ * Sound: requests to the audio service (audiod, doc/audiod.md) and its playback state. Playback
+ * goes on whatever the UI does; the state arrives as FW89_EV_PLAYBACK events (fw89/bus.h).
+ * fw89/media.h plays the library through a queue; these calls control the audio service
+ * directly (a single file, pause, seek, volume, EQ).
  *
- * Until audiod runs, every request returns -ENOSYS, except the volume level, which the SDK keeps
- * (the volume keys and their overlay use it) and hands to audiod once it is there.
+ * Without the audio service (host tests) every request returns -ENOSYS, except the volume level,
+ * which the SDK keeps.
  */
 #pragma once
 
@@ -25,7 +27,10 @@ enum fw89_eq {
 	FW89_EQ_TREBLE,
 	FW89_EQ_VOCAL,
 	FW89_EQ_ROCK,
-	FW89_EQ_CUSTOM,
+	FW89_EQ_CUSTOM, /* the user's band gains (not settable through the SDK yet) */
+	FW89_EQ_POP,
+	FW89_EQ_JAZZ,
+	FW89_EQ_CLASSICAL,
 	FW89_EQ_COUNT,
 };
 

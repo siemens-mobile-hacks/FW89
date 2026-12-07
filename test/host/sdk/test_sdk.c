@@ -15,6 +15,8 @@
 #include <fw89/audio.h>
 #include <fw89/canvas.h>
 #include <fw89/fs.h>
+#include <fw89/media.h>
+#include <fw89/ui.h>
 #include <fw89/settings.h>
 #include <fw89/version.h>
 
@@ -224,8 +226,27 @@ static void test_audio(void) {
 	CHECK_INT(pb.volume, 4);
 	CHECK_INT(fw89_audio_open("/card/a.mp3", 0, true), -ENOSYS);
 	CHECK_INT(fw89_audio_set_eq(FW89_EQ_COUNT), -ERANGE);
-	CHECK_INT(fw89_api_version(), 0x0001);
-	CHECK_INT(FW89_API_VERSION, (0 << 8) | 1);
+	CHECK_INT(fw89_api_version(), 0x0002);
+	CHECK_INT(FW89_API_VERSION, (0 << 8) | 2);
+}
+
+/* No mediad and no index: everything is empty or -ENOSYS, nothing crashes. */
+static void test_media(const char *dir) {
+	struct fw89_media_status st;
+	struct fw89_now now;
+	struct fw89_song song;
+	uint16_t px[4];
+	sdk_media_set_dir(dir);
+	CHECK_INT(fw89_media_status(&st), -ENOSYS);
+	CHECK_INT(fw89_media_count(FW89_MV_SONGS, FW89_MEDIA_NONE), 0);
+	CHECK_INT(fw89_media_count(FW89_MV_QUEUE, FW89_MEDIA_NONE), 0);
+	CHECK_INT(fw89_media_song(0, &song) < 0, 1);
+	CHECK_INT(fw89_media_now(&now), -ENOSYS);
+	CHECK_INT(now.song, FW89_MEDIA_NONE);
+	CHECK_INT(fw89_media_cover(1, FW89_SIZE_COVER_THUMB, px, 4) < 0, 1);
+	CHECK_INT(fw89_media_play(FW89_MV_COUNT, 0, 0), -EINVAL);
+	CHECK_INT(fw89_media_next(), -ENOSYS);
+	CHECK_STR(fw89_media_format_name(FW89_FMT_MP3), "MP3");
 }
 
 int main(int argc, char *argv[]) {
@@ -243,5 +264,6 @@ int main(int argc, char *argv[]) {
 	test_files();
 	test_surface();
 	test_audio();
+	test_media(argv[1]);
 	return check_result("test_sdk");
 }
