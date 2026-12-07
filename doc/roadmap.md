@@ -47,7 +47,7 @@ what a task agent works from.
 | [T1.1](tasks/T1.1-fw89img.md) | B | Image tool: board check, kept regions, DSP extraction, flash merge | T0.1 | Tests on copies of EL71v45 and S75v40 |
 | [T1.2](tasks/T1.2-boardgen.md) | B | Board generator and `boards/*.toml` | T0.1 | Output matches the bsp's generated headers |
 | [T1.3](tasks/T1.3-bare-hello.md) | A | Bare-metal first light: header, head.S, watchdogs, clocks, SDRAM, polled UART | T0.4, T1.1, T1.2, T0.2 | Banner and SDRAM test on both phones |
-| [T2.1](tasks/T2.1-nuttx-port.md) | A | NuttX chip and board: MMU, VIC, timer, serial, SVC hook | S0.1, T1.3 | NSH prompt, `ostest` passes on both phones |
+| [T2.1](tasks/T2.1-nuttx-port.md) | A | NuttX chip and board: MMU, VIC, timer, serial (NuttX's own SVC handler, D17) | S0.1, T1.3 | NSH prompt, `ostest` passes on both phones |
 | [T2.2](tasks/T2.2-build-pipeline.md) | B | `tools/fw89.py build`, CMake userland, image; boot test in check.sh | T2.1 | check.sh builds and boots both phones |
 | [T2.3](tasks/T2.3-hal-test-harness.md) | B | Bare-metal HAL tests over serial boot | T1.3 | HAL tests run and report TAP |
 | [T3.1](tasks/T3.1-nor-littlefs.md) | A | NOR driver, MTD, littlefs at `/data` | T2.1 | Files survive reboot; power-cut test |
@@ -57,11 +57,13 @@ what a task agent works from.
 | [T3.4](tasks/T3.4-sd-card.md) | B | MMCI, SD protocol, FAT at `/card` | T3.3 | Card image and directory read and write |
 | [T3.4b](tasks/T3.4b-mmc-cards.md) | B | MMC and RS-MMC cards (the S75's socket) | T3.4 | An MMC card mounts and reads/writes like SD |
 | [T3.5](tasks/T3.5-rtc-adc-pmic.md) | A | RTC, ADC battery, PMIC core, watchdog policy, power-off | T3.1 | Time survives reboot; battery reads in range |
+| [T3.5b](tasks/T3.5b-charging-switch-off.md) | A | Charger detection and charging control as the stock does; stock switch-off sequence | T3.5 | Facts with sources; switch-off trace matches stock |
 | [T3.6](tasks/T3.6-dsp-manager-pcm.md) | C | DSP manager, PCM output, PMIC audio routing | T2.1, S0.2 | 440 Hz tone captured with correct pitch and length |
 | [T4.1](tasks/T4.1-lib-core.md) | A | lib: bus, settings store, paths, text | T2.2 | Host tests |
 | [T4.2](tasks/T4.2-ui-framework.md) | B | LVGL port, app manager, theme, fonts, i18n, multi-tap | T3.2, T3.3, T0.3, T4.1 | Screen goldens per density; RAM and flash report |
-| [T4.3](tasks/T4.3-powerd.md) | A | Power service: gauge, low battery, backlight, keylock, sleep, charge mode | T3.5, T4.1 | Screenshots and traces |
-| [T4.4](tasks/T4.4-sdk.md) | A | SDK v0.1 and SVC dispatch test | T4.2, T4.1 | Apps build against the SDK only |
+| [T4.2b](tasks/T4.2b-s75-pixel-fonts-icons.md) | B | S75: pixel fonts and pixel-art icons (D35); owner approves a sample sheet first | T4.2, T4.4 | Sheet approved; no anti-aliased text or icons on the S75; EL71 unchanged |
+| [T4.3](tasks/T4.3-powerd.md) | A | Power service: gauge, low battery, backlight, keylock, sleep, charge mode | T3.5, T3.5b, T4.1 | Screenshots and traces |
+| [T4.4](tasks/T4.4-sdk.md) | A | SDK v0.1 and the SVC behaviour test (D17) | T4.2, T4.1 | Apps build against the SDK only |
 | [T5.1](tasks/T5.1-arm-codecs.md) | C | ARM fallback decoders and the decoder registry (host first) | S0.2 | Golden decodes within tolerance |
 | [T5.1d](tasks/T5.1d-dsp-decoders.md) | C | FW89 DSP decoders, FLAC first | S0.3, T3.6, T5.1, T3.1 | Bit-exact PCM hashes; preferred by the registry |
 | [T5.2](tasks/T5.2-audiod.md) | C | Audio service: buffering, resampling, volume, EQ, routing | T3.6, T5.1, T4.1 | WAV matches reference; EQ changes the spectrum |

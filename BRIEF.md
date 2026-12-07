@@ -324,6 +324,13 @@ exactly these names.
   `configs/telephony.defconfig` in v1 tasks unless a merge requires it.
 - **Flaky idle window:** `hal_log` lines go through syslog and can arrive after the `fw89_main:`
   lines that `printf` wrote later. Tests wait for every boot line they expect before a quiet window.
+- **T3.5** (D34; `doc/hw/pmic.md`, `battery.md`, `rtc.md`, `watchdog.md`):
+  - All PMIC access goes through `hal/pmic`; never talk to I2C 0x31 directly.
+  - Long-running threads that must not hang register with the watchdog (`platform/power`
+    watchdog registry) and check in within their timeout; a missed check-in switches the phone off.
+  - Debug commands `fw89 power-info`, `poweroff`, `time [set]`, `wdt-hang`.
+  - The emulator presses END at every start, including after a reset: tests send one short END
+    press first. Trace timestamps are guest virtual time; don't compare them with wall-clock sleeps.
 - **Process lookups:** never use `pkill -f` or `pgrep -f` with a pattern that also appears in
   your own shell's command line: it matches that shell (and kills it, or a waiter never ends).
   Use saved PIDs or `pgrep -x <name>`.

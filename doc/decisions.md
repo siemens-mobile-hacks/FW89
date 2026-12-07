@@ -536,3 +536,43 @@ from `doc/ui/tokens.json` so that a rework stays cheap.
   assertions, which today would take the phone down.
 - **Budget** for a phone doing GSM and GPRS: about 0.7 MB flash, 50 KB static RAM, 2.5 MB heap
   (0.8 MB of it is the VTY command tree, which could be trimmed).
+
+## D34. PMIC, time, battery, watchdog and switch-off (T3.5)
+
+*Coordinator, 2026-12-06, from T3.5's report and `doc/hw/pmic.md`, `battery.md`, `rtc.md`,
+`watchdog.md` ("FW89's policy"); owner decisions marked:*
+- **One owner:** every PMIC access goes through `hal/pmic` under one lock (shadowed registers,
+  read-modify-write and sequences); `hal/light` and `hal/pmic_audio` use it.
+- **Watchdog policy** (`CONFIG_FW89_WATCHDOG`, on in FW89 builds, off in NSH because ostest's
+  spinlock tests starve it): the tick toggles PM_WADOG only while a lease is valid (30 s at boot).
+  A thread at priority 220 renews the lease for 2 s every 500 ms while every registered client
+  has checked in within its timeout; a missed check-in is logged by name, then serving stops for
+  good and the PMIC switches the phone off at its maximum window. The UI thread is the first
+  client (20 s).
+- **Time:** the RTC holds Unix seconds in UTC and drives NuttX's clock; after power loss the
+  default is 2026-12-06. FW89 never writes the counter at start.
+- **Battery:** read with the phone's own calibration from EELITE block 67 (read only), the
+  board's divider and nominal gain as fallback.
+- **Switch-off (owner, 2026-12-06):** follow the stock switch-off as traced, per phone: the
+  EL71 writes SUPPLY_ENABLE_1 = 0x0D and toggles PM_WADOG every 112.5 ms; the S75 writes
+  SUPPLY_ENABLE_1 = 0x0D and keeps its 2.2 s toggle (pmic.md fact 11). T3.5's POWER |= 0x04
+  request (fact 9, from stock code but not seen in a stock switch-off) is replaced by T3.5b.
+- **Charging (owner, 2026-12-06):** v1 charges. T3.5b works out the stock firmware's charger
+  detection and charging control (facts only) and FW89 follows the stock sequence exactly; until
+  it lands, FW89 doesn't touch charging and reports the charger as unknown. Charging is checked on
+  hardware with the owner present.
+- **Test hook:** `hold=1` in the test config keeps the shutdown screen up instead of switching off.
+
+## D35. Pixel fonts and pixel-art icons on the S75
+
+*Owner, 2026-12-06:* the anti-aliased Noto text and the vector icons scaled down to the S75's
+132x176 screen don't look good. **The compact density (S75) uses exact pixel fonts and pixel-art
+icons;** the regular density (EL71) keeps the approved Noto fonts and Phosphor icons.
+- **Pixel fonts:** bitmap fonts drawn for their size, shown at their native size with 1 bit per
+  pixel (no anti-aliasing, no scaling), for every compact type style. Licences as D6 (OFL, MIT,
+  BSD first). Where no pixel font exists for a script, the task proposes the fallback.
+- **Pixel-art icons:** drawn pixel by pixel at each compact icon size (status 10, inline 12,
+  list 14, menu 18, hero 32), never scaled from vectors. FW89's own MIT artwork unless a
+  permissive pixel set fits; same icon names as the Phosphor set so the UI code doesn't change.
+- **Approval:** the owner approves a sample sheet of the S75 screens before the firmware switches
+  (T4.2b), as with the mockup (D11).
