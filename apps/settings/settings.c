@@ -262,6 +262,7 @@ static const struct fw89_screen_def eq_def = {
 enum {
 	D_BRIGHTNESS,
 	D_BACKLIGHT,
+	D_WALLPAPER,
 	D_COUNT
 };
 
@@ -274,6 +275,12 @@ static void display_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	static char v[12], sub[16];
 	if (i == D_BRIGHTNESS) {
 		slider(r, "settings.brightness", st_get(FW89_SYS_BRIGHTNESS), BRIGHTNESS_MAX, v);
+		return;
+	}
+	if (i == D_WALLPAPER) {
+		r->kind = FW89_ROW_SINGLE;
+		r->icon = FW89_ICON_FILE_IMAGE;
+		r->label = fw89_tr("settings.wallpaper_reset");
 		return;
 	}
 	r->kind = FW89_ROW_DOUBLE;
@@ -299,6 +306,8 @@ static bool display_key(fw89_screen *s, const struct fw89_key *k) {
 static void display_activate(fw89_screen *s, unsigned row) {
 	if (row == D_BACKLIGHT)
 		fw89_screen_push(fw89_screen_app(s), &backlight_def, NULL);
+	else if (row == D_WALLPAPER && fw89_wallpaper_set(NULL) == 0)
+		fw89_toast(fw89_tr("settings.wallpaper_done"), FW89_ICON_CHECK_CIRCLE);
 }
 
 static const struct fw89_screen_def display_def = {
@@ -579,7 +588,10 @@ static void load_all(void);
 static void reset_done(fw89_screen *s, bool left) {
 	if (!left)
 		return;
+	/* The wallpaper is a setting too; the picture it came from stays. */
 	int ret = fw89_sys_reset();
+	if (fw89_wallpaper_set(NULL) < 0 && !ret)
+		ret = -1;
 	load_all();
 	fw89_toast(fw89_tr(ret ? "settings.reset_failed" : "settings.reset_done"),
 	        ret ? FW89_ICON_WARNING : FW89_ICON_CHECK_CIRCLE);

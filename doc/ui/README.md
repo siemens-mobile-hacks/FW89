@@ -230,7 +230,7 @@ status line, and scrolls when loadable apps arrive after v1.
 | `settings-list` | Sound, Display, Date and time, Language, Keypad lock, Storage, Reset settings, About; each row shows its value | centre or 1–8 |
 | `settings-scrolled` | The same list scrolled to the end (scroll bar and counter) | – |
 | `sound` | Media volume and Tones (15-step bars), Key clicks (toggle), Equalizer › (the presets, as in Music), Pause on unplug (toggle). The volume keys change Media from anywhere | Up/Down choose, Left/Right change, centre toggles |
-| `display` | Brightness (5 steps, applied at once), Backlight → timeout list | Left/Right brightness; centre on Backlight |
+| `display` | Brightness (5 steps, applied at once), Backlight → timeout list, Theme wallpaper (back from a user picture, `fw89_wallpaper_set(NULL)`; a toast confirms) | Left/Right brightness; centre on Backlight or Theme wallpaper |
 | `backlight` | 10 s, 15 s, 30 s, 1 min, 2 min, 5 min | centre chooses |
 | `date-time` | Date ›, Time ›, 24-hour clock (toggle), Time zone (UTC offset) | centre edits; Left/Right on time zone: ±30 min |
 | `date`, `time` | Field editors: the focused field is in the accent colour with carets above and below; the weekday follows the date | Up/Down change, Left/Right move between fields, digits type a field; the right softkey is *Clear* while digits are being typed (erases the last one) and *Back* otherwise; left softkey or centre sets |
