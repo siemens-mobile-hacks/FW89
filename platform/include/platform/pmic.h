@@ -8,7 +8,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-/* TURNOFF_REASON codes (doc/hw/pmic.md fact 6). */
+/* The stock firmware's turn-off reasons (doc/hw/pmic.md fact 6), decoded as in fact 20. */
 enum pmic_turnoff {
 	PMIC_TURNOFF_UNDEFINED = 0,
 	PMIC_TURNOFF_NO_REASON = 1,
@@ -30,10 +30,11 @@ enum pmic_charger {
 };
 
 struct pmic_boot {
-	uint8_t id;      /* IDENTIFICATION */
-	uint8_t turnoff; /* TURNOFF_REASON at start, raw */
-	uint8_t irq[2];  /* IRQ_STATUS_1/2 at start */
-	bool known;      /* the identification is one the stock firmware supports */
+	uint8_t id;        /* IDENTIFICATION */
+	uint8_t turnoff;   /* TURNOFF_REASON at start, raw */
+	bool turnoff_read; /* turnoff holds what the PMIC answered */
+	uint8_t irq[2];    /* IRQ_STATUS_1/2 at start */
+	bool known;        /* the identification is one the stock firmware supports */
 };
 
 /* PMIC access, identification check and the start-up record. Returns 0 or a negative errno. */
@@ -41,6 +42,10 @@ int pmic_init(void);
 const struct pmic_boot *pmic_boot_info(void);
 /* "watchdog-max" etc.; NULL for a code the stock firmware doesn't name. */
 const char *pmic_turnoff_name(uint8_t reason);
+/* TURNOFF_REASON as it reads now (the start-up record keeps the first read). */
+int pmic_turnoff_read(uint8_t *raw);
+/* The stock firmware's reason for a raw TURNOFF_REASON value, which holds one bit per cause. */
+enum pmic_turnoff pmic_turnoff_decode(uint8_t raw);
 /* Model, revision and vendor of an identification byte. */
 void pmic_id_decode(uint8_t id, unsigned int *model, unsigned int *revision, bool *dialog);
 enum pmic_charger pmic_charger(void);

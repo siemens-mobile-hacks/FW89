@@ -21,7 +21,7 @@ struct panel {
 	const char *name;
 	uint16_t width, height;
 	uint32_t id;
-	/* Reads the controller's id; 0 on success even if it differs. */
+	/* Reads the controller's id; 0 on success even if it differs. NULL: not read. */
 	int (*probe)(uint32_t *id);
 	/* Reset release to display on, in the address mode set before. */
 	int (*init)(void);
@@ -52,6 +52,17 @@ static inline void panel_axis(unsigned int a1, unsigned int a2, unsigned int siz
 		*first = a1;
 	}
 }
+
+/* The S75's panels, as the stock firmware tells them apart by the strap (hal_dif_panel_strap). */
+enum panel_kind {
+	PANEL_KIND_UNKNOWN,
+	PANEL_KIND_SSD1286,
+	PANEL_KIND_LR38826A,
+	PANEL_KIND_PCF8882,
+};
+
+enum panel_kind panel_from_strap(unsigned int bits);
+const char *panel_kind_name(enum panel_kind kind);
 
 /* Panel reset: low for 10 ms, then settle_ms after release (bsp lcd_transport). */
 void panel_reset(unsigned int settle_ms);

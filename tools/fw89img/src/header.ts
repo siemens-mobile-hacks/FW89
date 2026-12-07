@@ -36,7 +36,7 @@ export const REGION_KEPT = 1 << 0;
 
 const REGION_IDS: Record<string, number> = {
 	BCORE: 0x01, EELITE: 0x02, EEFULL: 0x03,
-	fw: 0x10, stock: 0x11, crashlog: 0x12, data: 0x13, spare: 0x14,
+	fw: 0x10, stock: 0x11, crashlog: 0x12, data: 0x13, spare: 0x14, apps: 0x15,
 };
 const REGION_NAMES = Object.fromEntries(Object.entries(REGION_IDS).map(([name, id]) => [id, name]));
 

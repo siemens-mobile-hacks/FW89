@@ -11,6 +11,7 @@
  *
  * Serial lines, matched by test/emu/power_test.py:
  *   power-info: pmic id=0x<id> known=<0|1> turnoff=0x<code> <name> irq=0x<s1>,0x<s2>
+ *               now=0x<code> (TURNOFF_REASON read again: whether reading or running changes it)
  *   power-info: battery mv=<mv> nominal=<mv> normal=0x<raw> inverted=0x<raw> calibrated=<0|1>
  *   power-info: calibration found=<0|1> version=<v> gain=<g> offset=<o>
  *   power-info: charger=<unknown|absent|present> state=<none|charger|usb> start=<reason>
@@ -55,10 +56,13 @@ int power_info_cmd(int argc, char *argv[]) {
 	(void)argc;
 	(void)argv;
 	const struct pmic_boot *b = pmic_boot_info();
-	const char *why = pmic_turnoff_name(b->turnoff);
+	const char *why = b->turnoff_read ? pmic_turnoff_name(pmic_turnoff_decode(b->turnoff)) : NULL;
 
-	printf("power-info: pmic id=0x%02x known=%d turnoff=0x%02x %s irq=0x%02x,0x%02x\n", b->id,
-	        b->known, b->turnoff, why ? why : "unknown", b->irq[0], b->irq[1]);
+	uint8_t now = 0xFF;
+
+	(void)pmic_turnoff_read(&now);
+	printf("power-info: pmic id=0x%02x known=%d turnoff=0x%02x %s irq=0x%02x,0x%02x now=0x%02x\n",
+	        b->id, b->known, b->turnoff, why ? why : "unknown", b->irq[0], b->irq[1], now);
 
 	struct power_battery bat;
 	int ret = power_battery_read(&bat);

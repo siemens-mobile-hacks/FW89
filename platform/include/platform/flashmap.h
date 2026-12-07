@@ -3,7 +3,8 @@
  * The flash map at run time (doc/architecture.md section 4): the board's regions from boardgen's
  * tables, and the only way to write the NOR. It hands out the data region and nothing else:
  * every program and erase is checked against the map, and an address outside the data region
- * (fw, stock, crashlog, spare or a kept region) is a bug that panics.
+ * (fw, stock, crashlog, apps, spare or a kept region) is a bug that panics. The apps region
+ * (D43) is reserved for installed apps: v1 leaves it erased and never writes it.
  *
  * Offsets are relative to the start of the data region. A data block is the board's erase block
  * (FW89_FLASH_BLOCK); where the chip has smaller parameter blocks inside one data block (S75),

@@ -1,0 +1,43 @@
+SPDX-License-Identifier: Apache-2.0
+FW89 patch for NuttX 13.1.1 (third_party/nuttx), applied by tools/fw89.py to the NuttX build
+copy after 0002; the submodule stays unmodified (doc/decisions.md D28, doc/development.md
+"NuttX patches").
+
+fs/fat: full-length 8.3 names are tried as short names.
+
+Why: fat_path2dirname() tried a name as a short name only if it had at most DIR_MAXFNAME (11)
+characters, counting the dot, so a full 8.3 name such as "hellodec.elf" (8 + dot + 3 = 12) was
+looked for among long-name entries only. A file that mtools or Windows stored as a plain 8.3
+entry (no long-name entry, lower case in the NT flags) was not found: ENOENT. fat_parsesfname()
+enforces 8 + 3 itself, so the gate only has to admit the dot. Found by S9.1
+(doc/spikes/S9.1-app-load-speed.md); tested by test/emu/card_test.py's image card.
+
+--- a/fs/fat/fs_fat32dirent.c
++++ b/fs/fat/fs_fat32dirent.c
+@@ -1158,21 +1158,23 @@
+        *   - we are creating file on NuttX -> write it as short file name
+        */
+ 
++      /* A short name is up to 8 + 3 characters plus the dot: 12. */
++
+       size_t len = 0;
+ 
+-      while (len <= DIR_MAXFNAME && dirinfo->fd_lfname[len] != '\0')
++      while (len <= DIR_MAXFNAME + 1 && dirinfo->fd_lfname[len] != '\0')
+         {
+           len++;
+         }
+ 
+-      if (len <= DIR_MAXFNAME)
++      if (len <= DIR_MAXFNAME + 1)
+         {
+           /* Get short file name for given path.  fd_lfname holds UCS-2
+            * with CONFIG_FAT_LFN_UTF8: narrow it, and only ASCII can be a
+            * short name.
+            */
+ 
+-          char name[DIR_MAXFNAME + 1];
++          char name[DIR_MAXFNAME + 2];
+           FAR const char *tmp;
+           size_t i;
+ 

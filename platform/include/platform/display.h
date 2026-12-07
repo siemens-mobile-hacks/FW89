@@ -20,6 +20,8 @@ struct display_info {
 	uint16_t width;
 	uint16_t height;
 	const char *panel;     /* "jbt6k71", "ssd1286" */
+	const char *detected;  /* S75: what the panel strap says ("ssd1286", "unknown"); else NULL */
+	bool panel_id_read;    /* the controller's id was read (not on the S75, as in stock) */
 	uint32_t panel_id;     /* what the probe read back */
 	bool panel_id_matches; /* the probe found the expected id */
 };

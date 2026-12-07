@@ -45,6 +45,7 @@ added three.
 | [2026-12-06-s68-sd-slot.md](2026-12-06-s68-sd-slot.md) | s68 (later) | The S68 board inherits a card slot the phone doesn't have |
 | [2026-12-06-el71-card-detect-polarity.md](2026-12-06-el71-card-detect-polarity.md) | el71 | Card detect is active-low and ignores card power; the EL71's is active-high and only while powered |
 | [2026-12-06-s75-w2182-missing.md](2026-12-06-s75-w2182-missing.md) | s75 (sl75, c81) | No W2182 multimedia chip: LCD and I2S wired straight to the SGOLD2, GPIO 87/89 unnamed |
+| [2026-12-07-s75-w2182-host-bus.md](2026-12-07-s75-w2182-host-bus.md) | s75 | The W2182 window answers nothing (status never ready, no id, no registers): the GPIO set-up that holds the flash LED off can't be tested |
 | [2026-12-06-el71-board-names.md](2026-12-06-el71-board-names.md) | el71 | Slider switch names swapped, [1,6]/[2,6] key names differ from the schematic, HWID comment |
 | [2026-12-06-ssd1286-no-id-read.md](2026-12-06-ssd1286-no-id-read.md) | s75 | The SSD1286 model can't be read: R00 gives 0, not the device code |
 | [2026-12-06-cfi-flash-instant-operations.md](2026-12-06-cfi-flash-instant-operations.md) | el71, s75 | NOR program and erase finish at once; suspend (0xB0) does nothing |
@@ -59,9 +60,14 @@ added three.
 | [2026-12-06-no-mmc-card.md](2026-12-06-no-mmc-card.md) | el71, s75 | `--sdcard` presents only SD cards: no MMC or RS-MMC card (QEMU's eMMC model can be attached by hand) |
 | [2026-12-06-sd-card-no-read-access-time.md](2026-12-06-sd-card-no-read-access-time.md) | el71, s75 | The emulated card answers reads in 2 clocks although its CSD says 1.5 ms access time |
 | [2026-12-06-memory-timing-uncached-nor-copies.md](2026-12-06-memory-timing-uncached-nor-copies.md) | el71, s75 | Memory-timing mode charges copies from uncached NOR like cached SDRAM reads |
+| [2026-12-06-s75-panel-strap.md](2026-12-06-s75-panel-strap.md) | s75 | The panel strap on DIF_CS1 reads 000, so the stock (and FW89) take the "unknown panel" fallback |
+| [2026-12-06-usart-rate-not-enforced.md](2026-12-06-usart-rate-not-enforced.md) | el71, s75 | Any USART rate works: a host rate mismatch or a lost SET_SPEED can't be seen |
+| [2026-12-06-bsp-set-speed-unrecoverable.md](2026-12-06-bsp-set-speed-unrecoverable.md) | any (bsp, @sie-js/serial) | bsp report: a lost SET_SPEED isn't answered, retried or recovered, and the phone then switches off |
+| [2026-12-06-bsp-default-speed-ft232r.md](2026-12-06-bsp-default-speed-ft232r.md) | any (bsp) | bsp report: the default 1,625,000 baud can't be made by an FT232R |
 | [2026-12-06-memory-timing-uncached-code-fetch.md](2026-12-06-memory-timing-uncached-code-fetch.md) | el71, s75 | Memory-timing mode charges code fetched from uncached NOR like cached code |
 | [2026-12-06-afc-no-effect.md](2026-12-06-afc-no-effect.md) | el71, s75 | The AFC output doesn't pull the reference: carriers are always exact |
 | [2026-12-06-tpu-tx-decoders.md](2026-12-06-tpu-tx-decoders.md) | el71, s75 | TPU decoder codes 19–22 and RF triggers 48/49 of the stock's transmit window do nothing |
+| [2026-12-06-gptu-tick-rate.md](2026-12-06-gptu-tick-rate.md) | el71 (hardware), el71, s75 | GPTU0's T2A reload period on hardware is a quarter of the model's: GPTU clock at 104 MHz or a 16-bit reload, open |
 
 Not a gap: older automation scripts use `PMB887X_KEYSEQ`, which the current emulator no longer
 supports; the scripts are outdated.

@@ -57,7 +57,7 @@ Times are emulated seconds since reset. PCs are in the EL71v45 and S75v40 fullfl
 | 11 | The DIF counts each packet: TPS_CTRL = words. EL71 packets are 0xFF0 words (a multiple of the 8-word burst), the last 0x690 (38400 words a frame); S75 0xFFF, 0xFFF, 0xD62 (11616 words). The next packet is started from the channel's terminal-count interrupt (VIC 37, DMAC CH1). | el71 / s75 | stock EL71 PC A060B3EC at 2.028 s; S75 PC A02AE670 at 1.8025 s; 20 TPS writes for two EL71 frames in the trace | verified (emulator) |
 | 12 | With TXBS 1 word (S75) a destination burst of 4 stalls the transfer after 20 words in the emulator; DB 1, as the stock firmware uses, works. | s75 | FW89 debug run, 2026-12-06 | verified (emulator) |
 | 13 | An odd last pixel can be written by the CPU: CSREG = CS1 \| 2x8BIT with the same swapping bit map, TXD = the pixel. | el71, s75 | pmb887x-emu `dif_v2.c` (BSCONF lanes); HAL suite `dif` (17321 pixels, GRAM read back) | verified (emulator) |
-| 14 | DIF_ICR, DMAE and IMSC: the stock firmware writes 0xFF to each before a frame; the bsp enables only the TX requests in DMAE. FW89 follows the bsp (TX requests in DMAE, no DIF interrupts). | el71, s75 | stock EL71 PC A05486A0, A060A748, A0548678; bsp `bus-timing.c` (`configure_dif`) | verified (emulator) |
+| 14 | DIF_ICR, DMAE and IMSC: the stock firmware writes 0xFF to each before a frame; the bsp's packet blit sets the four TX requests in both DMAE and IMSC (0xF0) and clears ERRIRQSS. FW89 did only DMAE until the first hardware run; since then it sets IMSC and clears the errors like the bsp (fact 44). The DIF's own VIC line stays disabled. | el71, s75 | stock EL71 PC A05486A0, A060A748, A0548678; bsp `unit/dif-v2/bus-timing.c` (`configure_dif`, lines 117-125) | verified (emulator) |
 | 15 | After every S75 frame the stock firmware writes one word, 0x00000001, with CSREG = CD \| CS2 \| 4x8BIT (0x75), then goes back to CS1. CS2 is the W2182's chip select ([board-s75.md](board-s75.md) fact 26), so this is a W2182 command. FW89 doesn't send it. | s75 | stock S75 PC A02AE600, A02AE610 at 1.8407 s | from stock code |
 
 ### EL71: JBT6K71
@@ -79,8 +79,23 @@ Times are emulated seconds since reset. PCs are in the EL71v45 and S75v40 fullfl
 | 23 | Init (8-bit index, 16-bit value): 00 = 0001, 10 = 1F92, 11 = 0014, 00 = 0001, 10 = 1F92, 11 = 0014, 28 = 0006, 02 = 0000, 12 = 040B, 03 = 6830, 01 = 31AF; then the stock firmware writes 69696 bytes of 0xFF into the GRAM (41 ms); then 07 = 0033, 44 = 8300, 45 = AF00, 2C = 3000, 2D = 310F. FW89 waits 40 ms instead of the white fill and clears to black afterwards. | s75 | stock writes at 1.105–1.1465 s; bsp `unit/lcd/ssd1286.c` (`ssd1286_initialize`) | verified (emulator) |
 | 24 | ENTRY_MODE 03 = 6830: DFM = 3 (65k colours, two transfers a pixel), bit 11, ID = 3 (both counters up), AM = 0. Window: 44 = (end << 8) \| start in x, 45 likewise in y; address 21 = (y << 8) \| x; data 22. Per frame the stock firmware writes 03, 44, 45, 21 and 22. | s75 | stock writes at 1.80 s; bsp `lib/gen/peripheral/lcd/SSD1286.h` | verified (emulator) |
 | 25 | Orientation and colour order: with the stock values the picture is upright and RGB (pure bars as such). The emulator ignores DRIVER_OUTPUT's RL and TB bits (`lcd_set_transform(false, false)`), so only the stock values are known to be right. | s75 | pmb887x-emu `qemu/hw/lcd/ssd1286/ssd1286.c`; `test/emu/s75/goldens/display-test.png` | verified (emulator) |
-| 26 | The bsp reads R00 for the device code 12 86 (validated on the CX75 through an S1D13732). The emulator's SSD1286 has no read: R00 reads 0. | s75 | bsp `ssd1286.c` (`ssd1286_probe`); [../emu-gaps/2026-12-06-ssd1286-no-id-read.md](../emu-gaps/2026-12-06-ssd1286-no-id-read.md) | verified (emulator: reads 0) |
+| 26 | The bsp reads R00 for the device code 12 86 (validated on the CX75 through an S1D13732). The emulator's SSD1286 has no read: R00 reads 0. On the owner's S75 FW89's read also gave 0x0000 (first hardware run, fact 43). The stock S75 never reads the panel (fact 6), so FW89 no longer reads it on the S75. | s75 | bsp `ssd1286.c` (`ssd1286_probe`); [../emu-gaps/2026-12-06-ssd1286-no-id-read.md](../emu-gaps/2026-12-06-ssd1286-no-id-read.md); [s75-hardware-run-1.md](s75-hardware-run-1.md) | verified (emulator and hardware: reads 0) |
 | 27 | The bsp's `ssd1286.c` puts RL at bit 7 and TB at bit 8 of register 01; the generated `SSD1286.h` has RL at bit 8 and TB at bit 9. One of them is wrong; FW89 writes the stock value 31AF and uses neither. | s75 | bsp `unit/lcd/ssd1286.c`, `lib/gen/peripheral/lcd/SSD1286.h` | from code |
+
+### S75: panel detection
+
+Static reading of the S75 v40 and v47 fullflashes (the owner's phone runs v47) and emulator
+traces of both (`--trace-io GPIO`). v47 addresses unless marked.
+
+| # | Fact | Phones | Source | Confidence |
+|---|---|---|---|---|
+| 39 | The stock S75 has a table of four panel drivers, 0x60 bytes each: index, a code byte, a name and function pointers (init at +0x30, reset at +0x28): 0 = "ALPS_SOLOMON_SSD1286" (code 0x31), 1 = "SHARP_SHARP_LR38826A" (0x30), 2 = "PHILIPS_PHILIPS_PCF8882" (0x32), 3 = "EPSON_L2F50333T" (0x3B). A second group of four (A041CA90) has "SHARP_DIALOG_DA8934A" (0x3A) at 0–2 and the Epson at 3; when it is used isn't traced. The display functions dispatch on the panel index byte (state A8D4AF2C + 3). | s75 | v47 table A041C910, dispatchers A02B0600–A02B0864; v40 table A041D158 | from stock code |
+| 40 | **Detection**, after the W2182 bypass and the DIF set-up, before the panel reset: DIF_CS1 (26) becomes a manual input without pull, DIF_CD (25) and DIF_D0 (24) manual outputs, both low; about 18 ms later CS1 is read (a); CD high, wait, read (b); CD low and D0 high, wait, read (c); then CS1 and CD back to ALT0 and D0 to ALT0 with a pull-up. Decision: a = 0 and b = 1 → LR38826A; a = 0, b = 0, c = 1 → PCF8882; a = b = c = 1 → SSD1286; anything else logs "Unknown display detected" and uses the SSD1286. The routine also drives GPIO 58 (MMC_VCC_EN) low. Reading: on an SSD1286 module CS1 stays high, on the other two it follows CD or D0 (inference). | s75 | v47 A020B8DC–A020B9F4 (sets the index at A020B898), pin helpers A02AF270 (mode), A02AF7BC (write), A02AF8D8 (read), delay A00996D8(4); v40 A0209AA8; emulator traces v47 0.948–1.001 s, v40 from 0.925 s | from stock code |
+| 41 | Detection runs only for PCB types 0x20 and 0x25; type 0x2E gets the Epson (index 3) without it; other types log "PCB type unknown" and get index 0. The PCB type is 0x20 + (the halfword at A8E91FC0 & 0xF), stored at A8D19870 + 0x28. The S75 with hardware ID 400 (FW89's board, and the owner's phone) is type 0x20. | s75 | v47 A0245E2C–A0245E70, A0245ECC; v40 A0244030 | from stock code |
+| 42 | The other panels' stock code: LR38826A reset = logical pin 0x0D low, 3 ticks, high (as the SSD1286), init calls A02AEB20(0), A02B0248, A031ACE4, A031AB74(0), not decoded further; PCF8882 reset = pin 0x0D low, 1 tick, high, init = A02B0248, command 0x29, command 0x3A, data 0x05. FW89 has drivers for neither. | s75 | v47 table entries of fact 39 | from stock code (partial) |
+| 43 | **First hardware run** (owner's S75 v47, RAM boot): `display: ssd1286 id 0x0000, expected 0x1286` then `fw89_main: ui -110`, nothing on the screen, no backlight. −110 is −ETIMEDOUT from `hal_dif_write_pixels()` (DMA completion not seen within 1 s) in `display_init()`'s first clear. The panel init before it went out by CPU, each byte waiting for the bus to go idle, and none failed, so the DIF itself ran; the DMA request, flow control or interrupt side didn't finish. The backlight stays off because `display_init()` stops before the UI switches it on. | s75 | owner's log 2026-12-06 ([s75-hardware-run-1.md](s75-hardware-run-1.md)); `hal/src/dif/dif.c` | verified (hardware: log); gone with IMSC set (fact 45) |
+| 44 | FW89 after the first run: on the S75 the strap of fact 40 is read (`hal_dif_panel_strap()`, 20 ms per step) and logged as `display: panel strap abc: <panel>`; LR38826A and PCF8882 are refused with −ENODEV; unknown takes the SSD1286 as in stock. The panel id isn't read on the S75. hal/dif sets IMSC (fact 14) and, on a DMA timeout, logs the DMA channel, DMAC and DIF status registers (`dif: DMA timeout: …`). The emulator reads the strap as 000 ([../emu-gaps/2026-12-06-s75-panel-strap.md](../emu-gaps/2026-12-06-s75-panel-strap.md)). | s75 | `platform/display/display.c`, `panel_detect.c`, `hal/src/dif/dif.c`; `test/emu/display_test.py`; HAL suite `dif` | verified (emulator) |
+| 45 | **Run 6** (owner's S75 v47, FW89 6b60ab3): `display: panel strap 000: unknown, ssd1286 as in stock`, `display: ssd1286 132x176`, `fw89_main: ui 0`, no `dif: DMA timeout`. So with IMSC set (fact 44) the pixel DMA finishes on hardware: the −110 of fact 43 is gone. The screen was **plain white** with the backlight on, and the camera flash LED came on with the backlight ([board-s75.md](board-s75.md) facts 45–47). White is what an LCD shows with its backlight on and no image, which fits pixel data that doesn't reach the panel or a panel that was never reset and set up. On the S75 every panel line, including its reset `DISP_RESET1`, is a W2182 output ([board-s75.md](board-s75.md) fact 28), and FW89 doesn't do the stock's W2182 register set-up (facts 30, 31). The strap's 000 is read through the same W2182 and says nothing about the panel yet (inference). Since then the S75's RAM boot leaves the W2182 unpowered and the display off ([../ramboot.md](../ramboot.md)). | s75 | owner's report via the coordinator ([s75-hardware-run-1.md](s75-hardware-run-1.md)) | verified (hardware: log, DMA); white screen cause: inference |
 
 ### S75: W2182
 
@@ -89,7 +104,9 @@ Times are emulated seconds since reset. PCs are in the EL71v45 and S75v40 fullfl
 | 28 | Early pin set-up (0.133 s): CIF_HSYNC (87, `DIF_BYPASS`) output high, CLKOUT2 (89, `DIF_RESET`) output low, MM_INT0 (90) input, MM_EN (112) output low. | s75 | stock S75 PC A01CBADC | from stock code |
 | 29 | Power-up (0.8377 s): 89, 112 and 87 low; then 112 (MM_EN) high; 15.5 ms later 89 high (W2182 out of reset, 0.8533 s). | s75 | stock S75 PC A01CBF00 | from stock code |
 | 30 | Then (0.8718 s) MM_INT0 (90) ALT1 input, MM_INT1 (63) ALT2 input, 87 low; the CIF and DIF data pins switch to ALT2 (the W2182 host bus) and the firmware accesses the W2182 through the MMICIF/EBU CS6 window (0xFA000000, 0xFA0F0000, about 0.890 s). At 0.9245 s 87 goes high and the DIF pins return to ALT0. So DIF_BYPASS high most likely selects bypass (an open question in board-s75.md). | s75 | stock S75 PC A01CBBEC, A01CBF00; earlier trace with EBU and MMICIF | from stock code |
-| 31 | FW89's S75 step (`hal/src/dif/w2182.c`): 89, 112, 87 low; 112 high; 16 ms; 89 high; 70 ms; 87 high. The W2182 register writes of fact 30 and the per-frame CS2 command (fact 15) are not reproduced. **Hardware-unverified**; T7.4 has to check it first on the S75. | s75 | this file; [../emu-gaps/2026-12-06-s75-w2182-missing.md](../emu-gaps/2026-12-06-s75-w2182-missing.md) | inference |
+| 31 | FW89's S75 step (`hal/src/dif/w2182.c`): 89, 112, 87 low; 112 high; 16 ms; 89 high; 70 ms; 87 high. The W2182 register writes of fact 30 and the per-frame CS2 command (fact 15) are not reproduced. On hardware this is **not enough**: the screen stayed white and the W2182 lit the flash LED (fact 45, [board-s75.md](board-s75.md) fact 47). RAM-boot builds skip the step and return −ENODEV until the register set-up is reproduced. | s75 | this file; [../emu-gaps/2026-12-06-s75-w2182-missing.md](../emu-gaps/2026-12-06-s75-w2182-missing.md) | verified (hardware: not enough) |
+| 46 | The register set-up can't be traced in the emulator: there the stock S75 firmware (v40) sets up the MMICIF (0xF8000000, CLC 0x00010102, CONFIG 1, TRANSFER_CONFIG 0x0400090A, …; PC A02AEAA4–A02AEB34 at 0.8378 s), writes 0x0000 to 0xFA0F0000 and 0x00010000 to 0xFA000000, then reads 0xFA0F0000 18557 times (PC A02AF1F4), gets 0 and stops talking to the W2182. The writes that follow on a real phone have to come from the stock code. | s75 | stock S75 v40 in the emulator, `--trace-io GPIO,EBU,MMICIF`, 2026-12-06 | from stock code (trace) |
+| 47 | **EL71 hardware run 1** (owner's EL71, RAM boot): `display: jbt6k71 id 0x0000, expected 0x7114`, then the UI on a working display. The panel works; FW89's id read (bsp timing of fact 6, the probe of fact 18) returns 0 on hardware. The stock never reads the panel, so the read path is unproven on hardware; why it gives 0 is open. | el71 | owner's report via the coordinator ([el71-hardware-run-1.md](el71-hardware-run-1.md)) | verified (hardware: log, display works) |
 
 ### Backlight
 
@@ -100,21 +117,22 @@ Times are emulated seconds since reset. PCs are in the EL71v45 and S75v40 fullfl
 | 34 | On: PWM1 = level, LIGHT_ENABLE = 07, LIGHT_CONTROL = 3E (adds LED2 = EXTBOOST_EN), LIGHT_ENABLE = 05, PWM2 = level (keypad). Stock level 0x40; the S75 dims to 0x28 0.2 s later. | el71, s75 | stock EL71 2.1004–2.1078 s, S75 1.8349–2.0481 s | from stock code |
 | 35 | Off (backlight time-out): PWM1 and PWM2 fade by about 1 every 27.7 ms to 0, then LIGHT_CONTROL = 3A (boost off), PWM1 = PWM2 = 0. | el71, s75 | stock EL71 23.13–25.46 s, S75 21.82–23.26 s | from stock code |
 | 36 | LIGHT_PWM1 sinks the display backlight `LIGHT_DISP` (on the EL71 also the slider-top keypad light), LIGHT_PWM2 the keypad light `LIGHT_KP`. | el71, s75 | [board-el71.md](board-el71.md) fact 48, [board-s75.md](board-s75.md) fact 36 | schematic |
-| 37 | Boost gate: `BOOST_EN` = NOT(VSIM1CTRL AND LED_FL_OFF) AND EXTBOOST_EN. The stock firmware puts GPIO 43 (LED_FL_OFF) in ALT0 (TPU T_OUT0) at level low. FW89 makes it a manual GPIO output, low, so the boost doesn't depend on the TPU. | el71, s75 | board-el71.md facts 49–50, board-s75.md fact 37; stock EL71 PC A04D1884 at 1.262 s, S75 at 1.099 s | from stock code |
+| 37 | Boost gate: `BOOST_EN` = NOT(VSIM1CTRL AND LED_FL_OFF) AND EXTBOOST_EN. The stock firmware puts GPIO 43 (LED_FL_OFF) in ALT0 (TPU T_OUT0) at level low. FW89 makes it a manual GPIO output, low, so the boost doesn't depend on the TPU. The boost also feeds the camera flash LED: on the EL71 FW89 first puts its switches and the slider LED's in the stock's rest state ([board-el71.md](board-el71.md) fact 63); on the S75 its switch is a W2182 output and RAM boot never starts the boost ([board-s75.md](board-s75.md) facts 45–47). | el71, s75 | board-el71.md facts 49–50, board-s75.md fact 37; stock EL71 PC A04D1884 at 1.262 s, S75 at 1.099 s | from stock code |
 | 38 | The emulator keeps the light registers but shows no brightness change. FW89's display-test switches the backlight on, off and on; the PMIC trace shows the writes of facts 34–35 (without the fade and PWM2). | el71, s75 | `test/emu/display_test.py`; [../emu-gaps/2026-12-06-pmic-d1094xx.md](../emu-gaps/2026-12-06-pmic-d1094xx.md) | verified (trace) |
 
 ## Sequence
 
 FW89's bring-up (`platform/display/display.c`, `display_init`):
 
-1. S75 only: the W2182 step (fact 31).
+1. S75 only: the W2182 step (fact 31); RAM boot stops here with −ENODEV (fact 45).
 2. DIF pins and set-up with the board's frame timing (facts 1–5); DMA channel 1 and its interrupt
    (facts 10–11).
 3. PMIC light init with LED_FL_OFF low (facts 33, 37); backlight off.
-4. Panel: reset, init sequence (facts 16–17 or 22–23), address mode.
-5. Panel id read, logged only: the stock firmware never reads it (fact 6), and on the S75 the
-   emulator can't (fact 26).
-6. Clear the whole screen to black by DMA.
+4. S75 only: the panel strap (facts 40, 44); a panel without a driver stops here.
+5. Panel: reset, init sequence (facts 16–17 or 22–23), address mode.
+6. EL71 only: panel id read, logged only. The stock firmware never reads it (fact 6); on the S75
+   FW89 doesn't either (fact 26).
+7. Clear the whole screen to black by DMA.
 
 A frame or a partial area: window and address counter, the GRAM command, then the pixels by DMA
 in packets (facts 9–13).
@@ -124,5 +142,11 @@ in packets (facts 9–13).
 - Panel sleep: `display_sleep()` uses the JBT6K71's MODE (001D) STB bit and the SSD1286's
   POWER_1 SLP bit after switching the display off. Neither sequence is from the stock firmware
   or a validated bsp test, and the emulator doesn't model either.
-- The W2182 register set-up and the per-frame CS2 command (facts 15, 30).
+- The W2182 register set-up and the per-frame CS2 command (facts 15, 30, 46), including the
+  level it gives the flash LED's enable (W2182 GPIO3). It has to come from the stock code (the
+  routine around v40 A02AF1BC and its callers), or from a W2182 model in the emulator. Until then
+  the S75 display can't work on hardware.
+- Which panel the owner's S75 has: the strap (fact 40) only means something once the W2182 passes
+  the DIF lines through.
+- Drivers for the LR38826A and PCF8882 (fact 42), if a phone has one.
 - Real bus speed: the emulator's DIF timing model (fact 8) is not a hardware measurement.

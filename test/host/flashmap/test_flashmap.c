@@ -2,7 +2,7 @@
 /*
  * platform/flashmap on the host, once per board (boardgen's board.h and board.c): the data
  * geometry, erases made of the right physical blocks, programs, and the refusal of every
- * address outside the data region.
+ * address outside the data region (the apps region of D43 included).
  */
 #include <setjmp.h>
 #include <stdbool.h>
@@ -65,10 +65,12 @@ static void test_geometry(void) {
 	CHECK(d->block == FW89_FLASH_BLOCK, "block %x", d->block);
 	CHECK(d->blocks == FW89_FLASH_DATA_SIZE / FW89_FLASH_BLOCK, "blocks %u", d->blocks);
 #if defined(FW89_BOARD_EL71)
-	CHECK(d->blocks == 189 && d->buffer == 1024, "el71: 189 blocks, buffer %u", d->buffer);
+	CHECK(d->blocks == 157 && d->buffer == 1024, "el71: 157 blocks, buffer %u", d->buffer);
 #else
-	CHECK(d->blocks == 381 && d->buffer == 64, "s75: 381 blocks, buffer %u", d->buffer);
+	CHECK(d->blocks == 317 && d->buffer == 64, "s75: 317 blocks, buffer %u", d->buffer);
 #endif
+	CHECK(FW89_FLASH_APPS_SIZE == 8u << 20, "apps: 8 MiB, not %x", FW89_FLASH_APPS_SIZE);
+	CHECK(FW89_FLASH_APPS_START + FW89_FLASH_APPS_SIZE == d->start, "apps ends where data starts");
 }
 
 static void test_erase_program(void) {
@@ -78,6 +80,7 @@ static void test_erase_program(void) {
 	for (unsigned i = 0; i < sizeof(buf); i++)
 		buf[i] = (uint8_t)(i ^ 0x5A);
 	memset(fake_flash + (d->start - FW89_FLASH_BASE), 0, d->size);
+	memset(fake_flash + (FW89_FLASH_APPS_START - FW89_FLASH_BASE), 0xA5, FW89_FLASH_APPS_SIZE);
 
 	unsigned total = 0;
 	for (uint32_t b = 0; b < d->blocks; b++) {
@@ -99,6 +102,10 @@ static void test_erase_program(void) {
 	for (uint32_t i = 0; i < d->size; i++)
 		blank &= fake_flash[d->start - FW89_FLASH_BASE + i] == 0xFF;
 	CHECK(blank, "the whole data region is erased");
+	bool apps_kept = true;
+	for (uint32_t i = 0; i < FW89_FLASH_APPS_SIZE; i++)
+		apps_kept &= fake_flash[FW89_FLASH_APPS_START - FW89_FLASH_BASE + i] == 0xA5;
+	CHECK(apps_kept, "erasing every data block leaves the apps region alone");
 	printf("%u data blocks, %u physical erases\n", d->blocks, total);
 
 	CHECK(flashmap_program(d->block - 256, buf, 256) == 0, "program at a block's end");

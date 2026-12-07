@@ -57,8 +57,8 @@ class Overlay(Base):
 
     def test_flash_map(self):
         cases = [
-            ('gap in the flash map at A1000000-A103FFFF', 'el71',
-             (r'^start = 0xA1000000\nsize = 0x2F40000', 'start = 0xA1040000\nsize = 0x2F00000')),
+            ('gap in the flash map at A1800000-A183FFFF', 'el71',
+             (r'^start = 0xA1800000\nsize = 0x2740000', 'start = 0xA1840000\nsize = 0x2700000')),
             ('overlaps the one before it', 'el71', (r'^start = 0xA0FC0000', 'start = 0xA0F80000')),
             ('region "stock" isn\'t aligned to the 0x40000 erase block', 'el71',
              (r'^start = 0xA0F80000', 'start = 0xA0FA0000')),
@@ -76,6 +76,10 @@ class Overlay(Base):
                                                  'name = "TEGIC"\nkind = "kept"')),
             ('region "data" is listed twice', 'el71', (r'^name = "spare"', 'name = "data"')),
             ('exactly one "stock" region, not 0', 'el71', (r'^kind = "stock"', 'kind = "spare"')),
+            ('exactly one "apps" region, not 0', 's75', (r'^kind = "apps"', 'kind = "spare"')),
+            ('the apps region at A1000000 is out of BL reach of the fw region', 'el71',
+             (r'^start = 0xA1000000\nsize = 0x800000', 'start = 0xA1000000\nsize = 0x1800000'),
+             (r'^start = 0xA1800000\nsize = 0x2740000', 'start = 0xA2800000\nsize = 0x1740000')),
             ('unknown kind "ffs"', 'el71', (r'^kind = "data"', 'kind = "ffs"')),
             ('the fw region must start at A0080000', 'el71',
              (r'^start = 0xA0040000\nsize = 0x40000', 'start = 0xA0040000\nsize = 0x80000'),

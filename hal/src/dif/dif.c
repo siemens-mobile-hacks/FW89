@@ -24,6 +24,17 @@
 #define READ_TIM1 0x00030F00u
 #define READ_TIM2 0x05020601u
 
+#define PIN_CTRL        (GPIO_IS_ALT0 | GPIO_OS_ALT0 | GPIO_PS_ALT | GPIO_DATA_HIGH)
+#define PIN_D0          (GPIO_IS_ALT0 | GPIO_OS_ALT0 | GPIO_PS_ALT)
+#define PIN_DATA        (GPIO_IS_ALT0 | GPIO_OS_ALT0 | GPIO_PS_ALT | GPIO_PDPU_PULLDOWN)
+#define PIN_IN          (GPIO_PS_MANUAL | GPIO_DIR_IN)
+#define PIN_OUT_LOW     (GPIO_PS_MANUAL | GPIO_DIR_OUT | GPIO_DATA_LOW)
+#define PIN_OUT_HIGH    (GPIO_PS_MANUAL | GPIO_DIR_OUT | GPIO_DATA_HIGH)
+#define STRAP_SETTLE_MS 20u
+
+#define TX_REQUESTS_DMAE (DIF_DMAE_TXLSREQ | DIF_DMAE_TXSREQ | DIF_DMAE_TXLBREQ | DIF_DMAE_TXBREQ)
+#define TX_REQUESTS_IMSC (DIF_IMSC_TXLSREQ | DIF_IMSC_TXSREQ | DIF_IMSC_TXLBREQ | DIF_IMSC_TXBREQ)
+
 struct dif_board {
 	uint32_t tim1, tim2;
 	uint32_t txfifo_cfg;
@@ -111,22 +122,52 @@ static void set_mode(uint32_t csreg, const uint32_t *bm) {
 }
 
 static void pins_init(void) {
-	const uint32_t ctrl = GPIO_IS_ALT0 | GPIO_OS_ALT0 | GPIO_PS_ALT | GPIO_DATA_HIGH;
-	const uint32_t data = GPIO_IS_ALT0 | GPIO_OS_ALT0 | GPIO_PS_ALT | GPIO_PDPU_PULLDOWN;
+	GPIO_PIN(GPIO_DIF_CD) = PIN_CTRL;
+	GPIO_PIN(GPIO_DIF_CS1) = PIN_CTRL;
+	GPIO_PIN(GPIO_DIF_WR) = PIN_CTRL;
+	GPIO_PIN(GPIO_DIF_RD) = PIN_CTRL;
+	GPIO_PIN(GPIO_DIF_D0) = PIN_D0;
+	GPIO_PIN(GPIO_DIF_D1) = PIN_DATA;
+	GPIO_PIN(GPIO_DIF_D2) = PIN_DATA;
+	GPIO_PIN(GPIO_DIF_D3) = PIN_DATA;
+	GPIO_PIN(GPIO_DIF_D4) = PIN_DATA;
+	GPIO_PIN(GPIO_DIF_D5) = PIN_DATA;
+	GPIO_PIN(GPIO_DIF_D6) = PIN_DATA;
+	GPIO_PIN(GPIO_DIF_D7) = PIN_DATA;
+	GPIO_PIN(GPIO_DIF_VD) = PIN_IN;
+}
 
-	GPIO_PIN(GPIO_DIF_CD) = ctrl;
-	GPIO_PIN(GPIO_DIF_CS1) = ctrl;
-	GPIO_PIN(GPIO_DIF_WR) = ctrl;
-	GPIO_PIN(GPIO_DIF_RD) = ctrl;
-	GPIO_PIN(GPIO_DIF_D0) = GPIO_IS_ALT0 | GPIO_OS_ALT0 | GPIO_PS_ALT;
-	GPIO_PIN(GPIO_DIF_D1) = data;
-	GPIO_PIN(GPIO_DIF_D2) = data;
-	GPIO_PIN(GPIO_DIF_D3) = data;
-	GPIO_PIN(GPIO_DIF_D4) = data;
-	GPIO_PIN(GPIO_DIF_D5) = data;
-	GPIO_PIN(GPIO_DIF_D6) = data;
-	GPIO_PIN(GPIO_DIF_D7) = data;
-	GPIO_PIN(GPIO_DIF_VD) = GPIO_PS_MANUAL | GPIO_DIR_IN;
+#ifdef FW89_BOARD_S75
+static unsigned int strap_read(void) {
+	hal_msleep(STRAP_SETTLE_MS);
+	return (GPIO_PIN(GPIO_DIF_CS1) & GPIO_DATA) != 0 ? 1u : 0u;
+}
+#endif
+
+int hal_dif_panel_strap(void) {
+#ifdef FW89_BOARD_S75
+	unsigned int bits;
+
+	if (!initialized)
+		return -EINVAL;
+	if (xfer.busy || !wait_idle())
+		return -EBUSY;
+	GPIO_PIN(GPIO_DIF_CS1) = PIN_IN;
+	GPIO_PIN(GPIO_DIF_CD) = PIN_OUT_LOW;
+	GPIO_PIN(GPIO_DIF_D0) = PIN_OUT_LOW;
+	bits = strap_read();
+	GPIO_PIN(GPIO_DIF_CD) = PIN_OUT_HIGH;
+	bits |= strap_read() << 1;
+	GPIO_PIN(GPIO_DIF_CD) = PIN_OUT_LOW;
+	GPIO_PIN(GPIO_DIF_D0) = PIN_OUT_HIGH;
+	bits |= strap_read() << 2;
+	GPIO_PIN(GPIO_DIF_CS1) = PIN_CTRL;
+	GPIO_PIN(GPIO_DIF_CD) = PIN_CTRL;
+	GPIO_PIN(GPIO_DIF_D0) = PIN_D0;
+	return (int)bits;
+#else
+	return -ENOTSUP;
+#endif
 }
 
 void hal_dif_panel_reset(bool active) {
@@ -197,9 +238,9 @@ static void dma_irq(int irq, void *arg) {
 int hal_dif_init(void) {
 	if (initialized)
 		return 0;
-#ifdef FW89_BOARD_S75
-	hal_dif_w2182_bypass();
-#endif
+	int bypass = hal_dif_w2182_bypass();
+	if (bypass < 0)
+		return bypass;
 
 	pins_init();
 	hal_dif_panel_reset(true);
@@ -215,7 +256,10 @@ int hal_dif_init(void) {
 	DIF_CSREG = DIF_CSREG_CS1 | DIF_CSREG_BSCONF_1x8BIT;
 	set_bitmap(bm_identity);
 	DIF_ICR = DIF_ICR_TXLSREQ | DIF_ICR_TXSREQ | DIF_ICR_TXLBREQ | DIF_ICR_TXBREQ | DIF_ICR_ERR;
-	DIF_DMAE = DIF_DMAE_TXLSREQ | DIF_DMAE_TXSREQ | DIF_DMAE_TXLBREQ | DIF_DMAE_TXBREQ;
+	DIF_ERRIRQSC = DIF_ERRIRQSS;
+	/* IMSC as the bsp's packet blit sets it; the DIF's own VIC line stays disabled. */
+	DIF_IMSC = TX_REQUESTS_IMSC;
+	DIF_DMAE = TX_REQUESTS_DMAE;
 	DIF_RUNCTRL = DIF_RUNCTRL_RUN;
 
 	SCU_DMARS = (SCU_DMARS & ~BIT(DIF_DMA_TX_REQUEST)) |
@@ -348,6 +392,24 @@ static void blocking_done(int status, void *arg) {
 	hal_sem_post(&done_sem);
 }
 
+/* What a stuck transfer left behind, for doc/hw/display.md's open DMA question. */
+static void log_stuck(void) {
+	hal_log(HAL_LOG_ERR,
+	        "dif: DMA timeout: ch1 config 0x%08lx control 0x%08lx src 0x%08lx; dmac raw tc 0x%02lx "
+	        "err 0x%02lx enabled 0x%02lx config 0x%lx; scu dmars 0x%08lx",
+	        (unsigned long)DMAC_CH_CONFIG(DMA_CH), (unsigned long)DMAC_CH_CONTROL(DMA_CH),
+	        (unsigned long)DMAC_CH_SRC_ADDR(DMA_CH), (unsigned long)DMAC_RAW_TC_STATUS,
+	        (unsigned long)DMAC_RAW_ERR_STATUS, (unsigned long)DMAC_EN_CHAN,
+	        (unsigned long)DMAC_CONFIG, (unsigned long)SCU_DMARS);
+	hal_log(HAL_LOG_ERR,
+	        "dif: DMA timeout: stat 0x%08lx runctrl 0x%lx con 0x%08lx csreg 0x%08lx tps 0x%08lx "
+	        "txffs 0x%08lx ris 0x%08lx imsc 0x%08lx dmae 0x%08lx errirqss 0x%08lx; %lu words left",
+	        (unsigned long)DIF_STAT, (unsigned long)DIF_RUNCTRL, (unsigned long)DIF_CON,
+	        (unsigned long)DIF_CSREG, (unsigned long)DIF_TPS_CTRL, (unsigned long)DIF_TXFFS_STAT,
+	        (unsigned long)DIF_RIS, (unsigned long)DIF_IMSC, (unsigned long)DIF_DMAE,
+	        (unsigned long)DIF_ERRIRQSS, (unsigned long)xfer.words_left);
+}
+
 int hal_dif_write_pixels(const uint16_t *px, size_t n) {
 	int ret = hal_dif_write_pixels_async(px, n, blocking_done, NULL);
 
@@ -356,6 +418,8 @@ int hal_dif_write_pixels(const uint16_t *px, size_t n) {
 	if (hal_sem_timedwait(&done_sem, DONE_TIMEOUT_MS))
 		return done_status;
 
+	if (xfer.busy)
+		log_stuck();
 	hal_irqstate_t flags = hal_irq_save();
 	bool stuck = xfer.busy;
 	if (stuck) {

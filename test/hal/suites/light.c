@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * hal/light: the PMIC light registers and the LED_FL_OFF boost gate after init, on and off,
+ * hal/light: the PMIC light registers, the LED_FL_OFF boost gate and on the EL71 the flash and
+ * slider LED switches (output low, doc/hw/board-el71.md fact 63) after init, on and off,
  * read back over I2C (the emulator keeps the registers but not the light itself,
  * doc/emu-gaps/2026-12-06-pmic-d1094xx.md). The registers and the pin are restored afterwards.
  */
@@ -29,6 +30,17 @@ static uint8_t rd(uint8_t reg) {
 HALTEST_SUITE(light) {
 	uint8_t saved[sizeof(regs)];
 	uint32_t saved_pin = GPIO_PIN(FW89_GPIO_LED_FL_OFF);
+#ifdef FW89_BOARD_EL71
+	static const struct {
+		const char *name;
+		unsigned int pin;
+	} rest[] = {{"LED_FL_EN", FW89_GPIO_LED_FL_EN}, {"LED_FL_TRIG", FW89_GPIO_LED_FL_TRIG},
+	        {"LIGHT_PWM3 (slider LED)", FW89_GPIO_LIGHT_PWM3}};
+	uint32_t saved_rest[3];
+
+	for (unsigned int i = 0; i < 3; i++)
+		saved_rest[i] = GPIO_PIN(rest[i].pin);
+#endif
 
 	hal_i2c_init();
 	for (unsigned int i = 0; i < sizeof(regs); i++)
@@ -39,6 +51,11 @@ HALTEST_SUITE(light) {
 	        GPIO_PIN(FW89_GPIO_LED_FL_OFF) & (GPIO_PS_MANUAL | GPIO_DIR_OUT | GPIO_DATA_HIGH));
 	tap_eq_u32("idle LIGHT_CONTROL: boost off", 0x3A, rd(D1094XX_LIGHT_CONTROL));
 	tap_eq_u32("idle LIGHT_PWM1", 0, rd(D1094XX_LIGHT_PWM1));
+#ifdef FW89_BOARD_EL71
+	for (unsigned int i = 0; i < 3; i++)
+		tap_eq_u32(
+		        rest[i].name, GPIO_PS_MANUAL | GPIO_DIR_OUT | GPIO_DATA_LOW, GPIO_PIN(rest[i].pin));
+#endif
 
 	tap_eq_u32("on at 0x40", 0, (uint32_t)hal_light_display(0x40));
 	tap_eq_u32("LIGHT_PWM1", 0x40, rd(D1094XX_LIGHT_PWM1));
@@ -58,4 +75,8 @@ HALTEST_SUITE(light) {
 	for (unsigned int i = 0; i < sizeof(regs); i++)
 		hal_i2c_write_reg(PMIC, regs[i], saved[i]);
 	GPIO_PIN(FW89_GPIO_LED_FL_OFF) = saved_pin;
+#ifdef FW89_BOARD_EL71
+	for (unsigned int i = 0; i < 3; i++)
+		GPIO_PIN(rest[i].pin) = saved_rest[i];
+#endif
 }

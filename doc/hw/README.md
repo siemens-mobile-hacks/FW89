@@ -50,8 +50,10 @@ Step-by-step, where order matters.
 | `interrupts.md`, `timers.md`, `usart.md` | T2.1 |
 | `nor-flash.md` | T3.1 |
 | `display.md` | T3.2 |
+| `w2182.md` (the S75's W2182: power, host bus, GPIO set-up) | T3.2c |
 | `keypad.md` | T3.3 |
 | `mmci.md` | T3.4 |
 | `pmic.md`, `battery.md`, `rtc.md` | T3.5 |
 | `radio-capabilities.md` (what the stock firmware announces to the network) | S8.1 |
 | `gsm-l1.md` (TPU, interrupts, sequence), `gsm-l1-rf.md`, `gsm-l1-dsp.md`, `gsm-l1-calibration.md` (also IMEI and SIM) | S8.2 |
+| `uart-boot.md`, `s75-hardware-run-1.md`, `el71-hardware-run-1.md` (the owner's hardware runs) | T7.5, H1 |

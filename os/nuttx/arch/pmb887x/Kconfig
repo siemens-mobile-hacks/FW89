@@ -13,16 +13,19 @@ config PMB887X
 	select ARCH_HAVE_IRQPRIO
 	select ARCH_HAVE_UDELAY
 	select ARCH_HAVE_DYNAMIC_UDELAY
+	select ARCH_HAVE_STACKCHECK
 	select ARCH_IDLE_CUSTOM
 	select UART0_SERIALDRIVER
 
 if PMB887X
 
 config PMB887X_GPTU_HZ
-	int "GPTU input clock in Hz"
+	int "GPTU input clock in Hz if it can't be measured"
 	default 26000000
 	---help---
-		GPTU0 counts FPI2, which FW89 leaves on the 26 MHz oscillator (doc/hw/clocks.md).
+		The tick measures GPTU0 against STM at start (doc/hw/timers.md fact 11) and uses
+		this only when the measurement gives no plausible clock. 26 MHz is FPI2 on the
+		oscillator (doc/hw/clocks.md), what the emulator and the bsp's tests count.
 
 config PMB887X_FIQ_SELFTEST
 	bool "Raise one FIQ at boot"

@@ -33,7 +33,7 @@ const struct pmb887x_map g_pmb887x_map[] = {
         /* The whole flash read-only: a store to it faults before it reaches the bus. */
         {FW89_FLASH_BASE, FW89_FLASH_SIZE, PMB887X_ROM_CACHED},
 #else
-        /* Code banks: BCORE, EELITE, fw, stock and crashlog; XIP, read-only. */
+        /* Code banks: BCORE, EELITE, fw, stock, crashlog and apps; XIP, read-only. */
         {FW89_FLASH_BASE, DATA_SECTIONS - FW89_FLASH_BASE, PMB887X_ROM_CACHED},
         /* Data banks: littlefs caches in RAM and CFI status reads must not be cached. */
         {DATA_SECTIONS, FW89_FLASH_BASE + FW89_FLASH_SIZE - DATA_SECTIONS, PMB887X_RAM_UNCACHED},

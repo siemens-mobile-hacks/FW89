@@ -10,7 +10,7 @@
 
 #include <fw89/fw89.h>
 
-#define FW89_API_COUNT 120
+#define FW89_API_COUNT 121
 
 struct fw89_api {
 	unsigned version; /* FW89_API_VERSION */
@@ -135,6 +135,7 @@ struct fw89_api {
 	int (*fw89_media_clear)(void);
 	int (*fw89_media_set_shuffle)(bool on);
 	int (*fw89_media_set_repeat)(int repeat);
+	struct fw89_surface *(*fw89_surface_new)(int w, int h);
 };
 
 /* The firmware's table (sdk/src/api_table.c). */
@@ -262,4 +263,5 @@ struct fw89_api {
 		fw89_media_clear, \
 		fw89_media_set_shuffle, \
 		fw89_media_set_repeat, \
+		fw89_surface_new, \
 	}

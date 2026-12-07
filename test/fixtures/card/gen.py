@@ -12,7 +12,9 @@ Every command that writes a tree also writes OUT/manifest.json (dir) or OUT.json
 each file its path in the card, size, seed and CRC-32. File contents are the pseudo-random
 stream of `fw89 fs write PATH SIZE SEED` (services/init/src/data_test.c), so the phone can check
 a file with `fw89 fs check` as well as by checksum. The tree has long names, Cyrillic and CJK
-names, deep directories, a directory of many files and a 4 MiB file for read throughput.
+names, deep directories, a directory of many files and a 4 MiB file for read throughput. In an
+image, the names in SHORT_ONLY (two of them full-length 8.3 names) are plain 8.3 entries without
+a long-name entry, as Windows stores them; `image` fails if mtools stored them otherwise.
 
 Needs mkfs.vfat, fsck.vfat and mtools (doc/development.md). Nothing generated is committed.
 """
@@ -34,10 +36,13 @@ VOLUME_ID = '46573839'
 LABEL = 'FW89CARD'
 BENCH = 'bench.dat'
 BENCH_SIZE = 4 << 20
+SHORT_ONLY = ('readme.txt', 'fullname.dat', 'UPPERNAM.TXT')
 
 # (path in the card, size, seed)
 TREE = [
     ('readme.txt', 300, 1),
+    ('fullname.dat', 1200, 11),
+    ('UPPERNAM.TXT', 777, 12),
     ('Long file name with spaces and more than 64 characters in it, to need 6 entries.txt',
      1000, 2),
     ('Документы/Отчёт за декабрь.txt', 5000, 3),
@@ -92,6 +97,42 @@ def part_spec(img):
     return f'{img}@@{PART_START * SECTOR}'
 
 
+def short_only(img):
+    """Names in the image's root directory stored as 8.3 entries without a long-name entry, in
+    the case their NT flags give."""
+    with open(img, 'rb') as f:
+        def read(sector, count=1):
+            f.seek(PART_START * SECTOR + sector * bps)
+            return f.read(count * bps)
+        f.seek(PART_START * SECTOR)
+        bpb = f.read(SECTOR)
+        bps, spc, rsvd = struct.unpack_from('<HBH', bpb, 11)
+        nfats, fatsz, cluster = bpb[16], *struct.unpack_from('<I4xI', bpb, 36)
+        data = rsvd + nfats * fatsz
+        entries = b''
+        while cluster < 0x0FFFFFF8:
+            entries += read(data + (cluster - 2) * spc, spc)
+            fat = read(rsvd + cluster * 4 // bps)
+            cluster = struct.unpack_from('<I', fat, cluster * 4 % bps)[0] & 0x0FFFFFFF
+    names, lfn = set(), False
+    for i in range(0, len(entries), 32):
+        e = entries[i:i + 32]
+        if e[0] == 0:
+            break
+        if e[0] == 0xE5:
+            lfn = False
+        elif e[11] == 0x0F:
+            lfn = True
+        else:
+            if not lfn and not e[11] & 0x08:
+                base, ext = e[:8].decode().rstrip(), e[8:11].decode().rstrip()
+                base = base.lower() if e[12] & 0x08 else base
+                ext = ext.lower() if e[12] & 0x10 else ext
+                names.add(f'{base}.{ext}' if ext else base)
+            lfn = False
+    return names
+
+
 def make_image(out, mib):
     # FAT32 wants 65525 clusters; the emulator takes at most 1 GiB as a standard-capacity card
     # (an SD card needs a power of two above that) and makes cards over 2 GiB high capacity.
@@ -108,6 +149,10 @@ def make_image(out, mib):
         manifest = write_tree(Path(tmp))
         names = sorted(p.name for p in Path(tmp).iterdir())
         run(['mcopy', '-s', '-i', part_spec(out)] + [str(Path(tmp) / n) for n in names] + ['::'])
+    missing = set(SHORT_ONLY) - short_only(out)
+    if missing:
+        sys.exit(f'gen.py: mtools stored {sorted(missing)} with long-name entries; the card '
+                 'tests need them as plain 8.3 entries')
     return manifest
 
 
