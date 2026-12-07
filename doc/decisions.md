@@ -582,6 +582,12 @@ icons;** the regular density (EL71) keeps the approved Noto fonts and Phosphor i
   permissive pixel set fits; same icon names as the Phosphor set so the UI code doesn't change.
 - **Approval:** the owner approves a sample sheet of the S75 screens before the firmware switches
   (T4.2b), as with the mockup (D11).
+- **Approved (owner, 2026-12-06,** from the comparison page of all 37 screens): **Ark Pixel**
+  10/12/16 px (OFL) for Latin, Greek and Cyrillic, with FW89's own added glyphs; Fusion Pixel 12
+  (OFL) for CJK in every style; misc-fixed (public domain) for Hebrew and Arabic, ten Arabic glyphs
+  from Unifont (OFL); FW89's own clock digits and all 73 pixel-art icons as drawn. Softkey labels
+  (captionStrong) stay regular at 10 px so "Switch off" fits; Arabic may reach 2 px past caption
+  lines. Terminus was the rejected alternative (wider, truncated softkeys).
 
 ## D36. GSM test setup (S8.1)
 
