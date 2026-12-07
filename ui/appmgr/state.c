@@ -15,6 +15,7 @@
  *   lang=en|ru       interface language
  *   theme=dark|light
  *   build=fixed|real fw89_device_info's commit and build date fixed (About's goldens), or real
+ *   audio.*          ignored: audiod's (services/audiod/src/out_dsp.c)
  * Status ("fw89 ui-status KEY=VALUE ..."; batt and charging override powerd's from then on,
  * card storaged's until its next event, play until audiod publishes playback):
  *   batt=0..100  charging=0|1  card=0|1  play=none|paused|playing  locked=0|1  h24=0|1
@@ -49,6 +50,9 @@ static bool parse_int(const char *v, int lo, int hi, int *out) {
 
 static bool set_test(const char *k, const char *v) {
 	int h, m;
+	/* audiod reads its own keys from the same files (services/audiod/src/out_dsp.c). */
+	if (!strncmp(k, "audio.", 6))
+		return true;
 	if (!strcmp(k, "trace"))
 		return parse_bool(v, &ui_test.trace);
 	if (!strcmp(k, "noanim"))
