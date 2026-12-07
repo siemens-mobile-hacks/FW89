@@ -26,8 +26,11 @@ void ui_core_init(void) {
 	ui_set_bg(root, UI_C_BG, LV_OPA_COVER);
 	ui_sdk_status_events();
 	ui_appmgr_init();
-	if (!ui_test.noanim)
+	if (ui_power.charge_mode)
+		ui_sysmodal_show(UI_SYS_CHARGING, 0);
+	else if (!ui_test.noanim)
 		ui_sysmodal_show(UI_SYS_BOOT, 0);
+	ui_power_inhibit(ui_test.hold);
 }
 
 lv_obj_t *ui_root(void) {
@@ -35,7 +38,8 @@ lv_obj_t *ui_root(void) {
 }
 
 void ui_core_key(const struct fw89_key *k) {
-	ui_appmgr_key(k);
+	if (ui_power_key(k))
+		ui_appmgr_key(k);
 	if (k->type == FW89_KEY_RELEASE)
 		releases++;
 }
@@ -79,7 +83,15 @@ static int fail(const char *cmd, const char *why, const char *arg) {
 	return -1;
 }
 
+static int command(int argc, char *argv[]);
+
 int ui_core_command(int argc, char *argv[]) {
+	int ret = command(argc, argv);
+	ui_power_inhibit(ui_test.hold || paused);
+	return ret;
+}
+
+static int command(int argc, char *argv[]) {
 	const char *bad = NULL, *cmd = argv[0];
 	char path[96];
 	if (!strcmp(cmd, "ui-state")) {

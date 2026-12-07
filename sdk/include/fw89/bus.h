@@ -5,8 +5,9 @@
  * on its topics, the UI thread receives them, and the SDK hands them to the apps that subscribed,
  * on the UI thread, as struct fw89_event. Apps never see the bus's own messages.
  *
- * Sources in v0.1: the card from storaged (BUS_TOPIC_STORAGE); battery, charger and playback from
- * the debug command "ui-status" until powerd (T4.3) and audiod (T5.2) publish them.
+ * Sources in v0.1: the card from storaged (BUS_TOPIC_STORAGE); battery and charger from powerd
+ * (BUS_TOPIC_BATTERY, doc/powerd.md); playback from the debug command "ui-status" until audiod
+ * (T5.2) publishes it. "ui-status batt= / charging=" still overrides powerd for tests.
  */
 #pragma once
 

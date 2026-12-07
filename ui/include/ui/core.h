@@ -22,6 +22,7 @@
 #include "lvgl.h"
 
 #include <fw89/app.h>
+#include <fw89/input.h>
 #include <fw89/ui.h>
 
 #include "ui/multitap.h"
@@ -116,8 +117,13 @@ void ui_now(int *hour, int *min, int *wday, int *mday, int *mon, int *year);
 uint32_t ui_ms(void);
 /* Microseconds, for ui-bench (ui/port). */
 uint32_t ui_port_us(void);
-/* Syncs files and switches the phone off; doesn't return on the phones (ui/port). */
+/* Has powerd switch the phone off (it syncs the files), or does it itself without powerd; the
+   UI stops drawing (ui/port). */
 void ui_port_switch_off(void);
+/* The UI stops drawing: the phone is switching off and powerd puts the panel to sleep. */
+void ui_port_freeze(void);
+/* After the first frame: lights the screen through powerd, or itself without powerd (ui/port). */
+void ui_port_lit(void);
 
 /* --- Screens and apps (ui/appmgr) ----------------------------------------------------------- */
 
@@ -366,6 +372,32 @@ void ui_layer_rebuild(void);
 void ui_layer_path(char *buf, size_t len);
 
 /* --- The SDK's state and events (ui/sdk) ---------------------------------------------------- */
+
+/* powerd's state as the UI follows it (ui/sdk/sdk_ui.c; services/powerd). */
+struct ui_power {
+	bool dark;          /* the backlight is off: the next key press only lights it */
+	bool charge_mode;   /* started by the charger: the charging screen until END is held */
+	bool batt_override; /* "ui-status batt= / charging=" set: powerd's battery is ignored (tests) */
+	bool inhibit;       /* sent to powerd: no timeouts (test hold, ui-pause) */
+	bool swallow;       /* the rest of a key that woke the screen */
+	uint8_t swallow_code;
+	uint16_t mv;
+};
+extern struct ui_power ui_power;
+/* A key: tells powerd, returns false if it only woke the screen. */
+bool ui_power_key(const struct fw89_key *k);
+void ui_power_inhibit(bool on);
+/* Charging screen, END held: asks powerd for the normal start. */
+void ui_power_switch_on(void);
+/* Asks powerd to switch off; false if it can't be asked (no bus, powerd not running). */
+bool ui_power_off(void);
+/* The first frame is drawn: powerd lights the screen; false without powerd. */
+bool ui_power_lit(void);
+/* powerd's events, handled by the app manager and the system layer. */
+void ui_autolock(void);
+void ui_power_alert(int alert, int value);
+void ui_power_switched_on(void);
+void ui_power_shutdown_shown(void);
 
 /* Status inputs changed (ui-status, storaged): sends the apps the events for what changed since
    the last call. */

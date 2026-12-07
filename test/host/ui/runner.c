@@ -58,6 +58,13 @@ void ui_port_switch_off(void) {
 	printf("ui_host: switch off\n");
 }
 
+void ui_port_freeze(void) {
+	printf("ui_host: freeze\n");
+}
+
+void ui_port_lit(void) {
+}
+
 void ui_pause(void) {
 }
 

@@ -6,11 +6,13 @@
  * sdk/src.
  */
 #include <errno.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
 
 #include <bus/bus.h>
+#include <powerd/powerd.h>
 #include <settings/settings.h>
 #include <storaged/storaged.h>
 
@@ -24,6 +26,7 @@
 
 uint8_t ui_card_state = FW89_CARD_NONE;
 static uint32_t card_generation;
+struct ui_power ui_power;
 
 /* --- Theme ---------------------------------------------------------------------------------- */
 
@@ -247,7 +250,137 @@ static bool card_in(const struct bus_msg *m) {
 	return true;
 }
 
+/* --- powerd (powerd/powerd.h) --------------------------------------------------------------- */
+
+#define POWERD_TIMEOUT_MS 1000
+
+/* notify: after start, with the screens built. */
+static void battery_in(const struct powerd_battery *b, bool notify) {
+	ui_power.mv = b->mv;
+	if (ui_power.batt_override)
+		return;
+	bool was = ui_status.charging;
+	ui_status.battery = b->percent;
+	ui_status.charging = b->charging;
+	if (!notify)
+		return;
+	if (ui_test.trace)
+		printf("ui: battery %u%s\n", ui_status.battery, ui_status.charging ? " charging" : "");
+	if (ui_status.charging != was)
+		ui_charger_changed();
+	ui_status_changed();
+	ui_sdk_status_events();
+}
+
+static void powerd_send(uint16_t type, int32_t id, int32_t value) {
+	struct powerd_req req = {.id = id, .value = value};
+	if (sdk_port_bus())
+		bus_send(sdk_port_bus(), BUS_EP_POWERD, type, &req, sizeof(req));
+}
+
+static int powerd_call(uint16_t type, struct powerd_req *req) {
+	struct bus_msg reply;
+	if (!sdk_port_bus())
+		return -ENOSYS;
+	int ret = bus_call(
+	        sdk_port_bus(), BUS_EP_POWERD, type, req, sizeof(*req), &reply, POWERD_TIMEOUT_MS);
+	if (ret < 0)
+		return ret == -ENOENT ? -ENOSYS : ret;
+	if (reply.h.status < 0)
+		return reply.h.status;
+	if (ret >= (int)sizeof(*req))
+		memcpy(req, reply.data, sizeof(*req));
+	return 0;
+}
+
+static bool powerd_in(const struct bus_msg *m) {
+	if (m->h.kind != BUS_K_EVENT)
+		return false;
+	switch (m->h.type) {
+		case POWERD_EVT_BATTERY: {
+			struct powerd_battery b;
+			memcpy(&b, m->data, sizeof(b));
+			battery_in(&b, true);
+			return true;
+		}
+		case POWERD_EVT_SCREEN:
+			ui_power.dark = m->data[0] == POWERD_SCREEN_OFF;
+			return true;
+		case POWERD_EVT_AUTOLOCK:
+			ui_autolock();
+			return true;
+		case POWERD_EVT_ALERT: {
+			struct powerd_alert a;
+			memcpy(&a, m->data, sizeof(a));
+			ui_power_alert(a.alert, a.alert == POWERD_ALERT_EMPTY ? a.seconds : a.percent);
+			return true;
+		}
+		case POWERD_EVT_MODE:
+			if (m->data[0] == POWERD_MODE_NORMAL && ui_power.charge_mode)
+				ui_power_switched_on();
+			return true;
+		case POWERD_EVT_SHUTDOWN:
+			ui_power_shutdown_shown();
+			return true;
+		default:
+			return false;
+	}
+}
+
+/* A key reached the UI: tell powerd, and say whether the UI acts on it. With the backlight off
+   the first press of a key only lights the screen, except media keys and END (D27 roles). */
+bool ui_power_key(const struct fw89_key *k) {
+	if (ui_power.swallow) {
+		if (k->code == ui_power.swallow_code) {
+			if (k->type == FW89_KEY_RELEASE)
+				ui_power.swallow = false;
+			return false;
+		}
+	}
+	if (k->type != FW89_KEY_PRESS)
+		return true;
+	bool through = k->role == FW89_ROLE_VOLUME_UP || k->role == FW89_ROLE_VOLUME_DOWN ||
+	               k->role == FW89_ROLE_PLAY_PAUSE || k->role == FW89_ROLE_END;
+	bool dark = ui_power.dark;
+	ui_power.dark = false;
+	powerd_send(POWERD_REQ_ACTIVITY, 0, 0);
+	if (!dark || through)
+		return true;
+	ui_power.swallow = true;
+	ui_power.swallow_code = k->code;
+	if (ui_test.trace)
+		printf("ui: key woke the screen\n");
+	return false;
+}
+
+void ui_power_inhibit(bool on) {
+	if (on == ui_power.inhibit)
+		return;
+	ui_power.inhibit = on;
+	powerd_send(POWERD_REQ_INHIBIT, 0, on);
+}
+
+void ui_power_switch_on(void) {
+	powerd_send(POWERD_REQ_SWITCH_ON, 0, 0);
+}
+
+bool ui_power_off(void) {
+	if (!sdk_port_bus())
+		return false;
+	return bus_send(sdk_port_bus(), BUS_EP_POWERD, POWERD_REQ_POWEROFF, NULL, 0) >= 0;
+}
+
+bool ui_power_lit(void) {
+	struct powerd_req req = {0};
+	ui_power.dark = false;
+	if (!sdk_port_bus())
+		return false;
+	return bus_send(sdk_port_bus(), BUS_EP_POWERD, POWERD_REQ_ACTIVITY, &req, sizeof(req)) >= 0;
+}
+
 void ui_sdk_bus_in(const struct bus_msg *m) {
+	if (powerd_in(m))
+		return;
 	if (!card_in(m))
 		return;
 	ui_status_changed();
@@ -293,6 +426,12 @@ static void setting_event(int id) {
 	deliver(&ev);
 }
 
+static int sys_power_id(int id) {
+	return id == FW89_SYS_BRIGHTNESS    ? POWERD_SET_BRIGHTNESS
+	       : id == FW89_SYS_BACKLIGHT_S ? POWERD_SET_BACKLIGHT_S
+	                                    : POWERD_SET_AUTOLOCK_S;
+}
+
 int fw89_sys_get(int id, int32_t *value) {
 	switch (id) {
 		case FW89_SYS_LANGUAGE:
@@ -307,6 +446,15 @@ int fw89_sys_get(int id, int32_t *value) {
 		case FW89_SYS_VOLUME:
 			*value = (int32_t)fw89_audio_volume();
 			return 0;
+		case FW89_SYS_BRIGHTNESS:
+		case FW89_SYS_BACKLIGHT_S:
+		case FW89_SYS_AUTOLOCK_S: {
+			struct powerd_req req = {.id = sys_power_id(id)};
+			int ret = powerd_call(POWERD_REQ_GET, &req);
+			if (ret == 0)
+				*value = req.value;
+			return ret;
+		}
 		default:
 			return -ENOSYS;
 	}
@@ -339,6 +487,13 @@ int fw89_sys_set(int id, int32_t value) {
 		case FW89_SYS_VOLUME:
 			ret = fw89_audio_set_volume((unsigned)value);
 			break;
+		case FW89_SYS_BRIGHTNESS:
+		case FW89_SYS_BACKLIGHT_S:
+		case FW89_SYS_AUTOLOCK_S: {
+			struct powerd_req req = {.id = sys_power_id(id), .value = value};
+			ret = powerd_call(POWERD_REQ_SET, &req);
+			break;
+		}
 		default:
 			return -ENOSYS;
 	}
@@ -354,6 +509,15 @@ void ui_sdk_start(struct bus *bus) {
 		if (bus_call(bus, BUS_EP_STORAGED, STORAGED_REQ_STATUS, NULL, 0, &reply, 2000) >= 0 &&
 		        reply.h.status == 0)
 			card_in(&reply);
+		if (bus_call(bus, BUS_EP_POWERD, POWERD_REQ_STATUS, NULL, 0, &reply, 2000) >=
+		                (int)sizeof(struct powerd_status) &&
+		        reply.h.status == 0) {
+			struct powerd_status st;
+			memcpy(&st, reply.data, sizeof(st));
+			ui_power.charge_mode = st.mode == POWERD_MODE_CHARGE;
+			ui_power.dark = st.screen.state == POWERD_SCREEN_OFF;
+			battery_in(&st.battery, false);
+		}
 	}
 	if (sys_open(false)) {
 		ui_lang_set((enum ui_lang)settings_get_int(sys, SYS_LANGUAGE));
