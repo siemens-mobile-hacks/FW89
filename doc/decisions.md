@@ -774,3 +774,14 @@ that there is no delay and it doesn't use up RAM?"; measured in [S9.2](spikes/S9
   stays a test override.
 - Open: no backlight fade (stock: one step per 27.7 ms), no keypad-light control, the loaded
   curve and battery-type detection unused, idle CPU load unmeasured.
+
+## D46. S75 W2182: boost gate, write allow-list, RAM-boot probes (T3.2c)
+
+*Coordinator, 2026-12-07, from T3.2c's report (`doc/hw/w2182.md` facts 1–17):*
+- On the S75 the backlight boost may start only after `hal_w2182_gpio_safe()` returned 0 (GPIO3,
+  the flash LED's enable, read back as an output driven low), in RAM and flash builds. Otherwise the
+  display stays off and the W2182 is powered down.
+- RAM boot writes only W2182 register values traced from the stock, like the PMIC allow-list
+  (today the eight GPIO-block values).
+- Single-purpose RAM-boot HAL-test payloads (`os/bare/build.sh --ram <board> haltest <suite>`) are
+  the format for hardware probes; only suites on build.sh's `ram_suites` list may be built so.
