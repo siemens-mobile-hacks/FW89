@@ -44,6 +44,7 @@ what a task agent works from.
 | [T0.2](tasks/T0.2-emulator-driver.md) | B | Emulator driver (from es89 emu.py) and an audit of the emulator's models | T0.1 | Stock EL71 and S75: screenshot, key script, WAV; gaps written up |
 | [T0.3](tasks/T0.3-ui-mockups.md) | C | Interactive mockup page; **owner approval** | – | Owner signs off; tokens JSON committed |
 | [T0.4](tasks/T0.4-boot-handover-facts.md) | A | CPU state at the bootcore's jump; clocks, EBU, SDRAM, PMIC watchdog facts | – | doc/hw/boot-handover.md, clocks.md, ebu-sdram.md, watchdog.md |
+| [T0.5](tasks/T0.5-parallel-check.md) | B | Faster check.sh: emulator tests in parallel with a job limit | – | 3 parallel runs match the serial results |
 | [T1.1](tasks/T1.1-fw89img.md) | B | Image tool: board check, kept regions, DSP extraction, flash merge | T0.1 | Tests on copies of EL71v45 and S75v40 |
 | [T1.2](tasks/T1.2-boardgen.md) | B | Board generator and `boards/*.toml` | T0.1 | Output matches the bsp's generated headers |
 | [T1.3](tasks/T1.3-bare-hello.md) | A | Bare-metal first light: header, head.S, watchdogs, clocks, SDRAM, polled UART | T0.4, T1.1, T1.2, T0.2 | Banner and SDRAM test on both phones |
