@@ -37,7 +37,7 @@ CHIP_CSRCS = pmb887x_start.c pmb887x_mmu.c pmb887x_irq.c pmb887x_timer.c pmb887x
 CHIP_CSRCS += pmb887x_idle.c pmb887x_cache.c pmb887x_rtc.c
 
 HAL_CSRCS = boot.c wdt.c clock.c ebu.c hwid.c stm.c usart.c dif.c w2182.c i2c.c light.c gpio.c keypad.c
-HAL_CSRCS += dsp.c pmic_audio.c mmci.c pmic.c rtc.c adc.c
+HAL_CSRCS += dsp.c pmic_audio.c mmci.c pmic.c pmic_charger.c rtc.c adc.c
 CHIP_CSRCS += $(HAL_CSRCS)
 CHIP_CSRCS += display.c jbt6k71.c ssd1286.c
 CHIP_CSRCS += flashmap.c
@@ -49,7 +49,8 @@ cfi$(OBJEXT): CFLAGS += -fno-tree-loop-distribute-patterns -mlong-calls
 CHIP_CSRCS += hal_os.c
 CHIP_CSRCS += input.c input_core.c names.c board.c
 CHIP_CSRCS += manager.c pcm.c stream.c sha256.c personality.c route.c
-CHIP_CSRCS += power.c battery.c eelite.c rtc_time.c watchdog.c pmic_info.c
+CHIP_CSRCS += power.c battery.c eelite.c rtc_time.c watchdog.c pmic_info.c charger.c
+CHIP_CSRCS += charger_eval.c
 
 # .ramfunc code must not turn loops into calls to memcpy/memset in flash.
 $(HAL_CSRCS:.c=$(OBJEXT)): CFLAGS += -fno-tree-loop-distribute-patterns

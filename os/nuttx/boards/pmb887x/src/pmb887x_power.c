@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * The PMIC, the battery ADC and the watchdog thread (doc/architecture.md section 5, step 7;
- * doc/hw/watchdog.md, "FW89's policy").
+ * The PMIC, the charger, the battery ADC and the watchdog thread (doc/architecture.md section 5,
+ * step 7; doc/hw/watchdog.md, "FW89's policy"; doc/hw/charging.md, "FW89").
  */
 #include <nuttx/config.h>
 
@@ -19,6 +19,17 @@
 /* Above every FW89 thread: only a hang of a registered thread or the kernel stops it. */
 #define THREAD_PRIO  220
 #define THREAD_STACK 1024
+/* PMIC interrupts are rare; serviced at the input thread's priority. */
+#define CHARGER_PRIO  200
+#define CHARGER_STACK 1024
+
+static int charger_thread(int argc, char *argv[]) {
+	UNUSED(argc);
+	UNUSED(argv);
+	for (;;)
+		power_charger_service();
+	return 0;
+}
 
 #ifdef CONFIG_FW89_WATCHDOG
 static int watchdog_thread(int argc, char *argv[]) {
@@ -39,6 +50,11 @@ int pmb887x_power_initialize(void) {
 		syslog(LOG_ERR, "wdt: thread failed: %d\n", ret);
 #endif
 	pmic_init();
+	if (power_charger_init() == 0) {
+		int r = kthread_create("charger", CHARGER_PRIO, CHARGER_STACK, charger_thread, NULL);
+		if (r < 0)
+			syslog(LOG_ERR, "charger: thread failed: %d\n", r);
+	}
 	if (power_init() < 0)
 		syslog(LOG_ERR, "power: ADC failed\n");
 	return ret < 0 ? ret : 0;

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Acceptance run of the RTC, battery ADC, PMIC core, watchdog policy and power-off
-(doc/tasks/T3.5-rtc-adc-pmic.md).
+"""Acceptance run of the RTC, battery ADC, PMIC core, charger set-up, watchdog policy and
+power-off (doc/tasks/T3.5-rtc-adc-pmic.md, T3.5b-charging-switch-off.md).
 
 For one board: builds FW89's debug image, makes a flash from the user's fullflash and boots it
 with the serial console and the PMIC, GPIO and RTC I/O traces. One instance, three starts:
@@ -9,6 +9,10 @@ with the serial console and the PMIC, GPIO and RTC I/O traces. One instance, thr
      is logged, the battery reads the board's emulated voltage within 2 % with the phone's own
      calibration, the RTC is running and CLOCK_REALTIME is its time (the emulator seeds it with
      the host's clock). "fw89 time set" moves CLOCK_REALTIME and the RTC counter together.
+     The charger set-up at start copies the stock's (doc/hw/charging.md, "FW89"): PM_CHARGE_UC
+     driven low and never high, the IRQ masks 0x0A/0x40, CHARGE_CONTROL bit 3 cleared by one
+     read-modify-write and no other write of CHARGE_CONTROL; no charger (the emulator has none)
+     and the start reason "key" (the emulator holds END at power-on).
   2. After a system reset: CLOCK_REALTIME is the RTC's counter again and FW89 never wrote the
      counter at start (it keeps the time; the emulator itself reseeds the counter at reset,
      doc/emu-gaps/2026-12-06-rtc-reseeded-at-reset.md). Then the UI's switch-off: END long, the power-off
@@ -46,9 +50,13 @@ PM_WADOG_REG = 0xF4300118
 GPIO_DATA = 1 << 9
 RTC_CNT = 0xF470001C
 PMIC_POWER, POWEROFF = 0x0E, 0x04
+PMIC_SUPPLY_ENABLE_1, SWITCH_OFF_SUPPLIES = 0x06, 0x0D  # doc/hw/pmic.md facts 13-14
+PMIC_IRQ_MASK = {0x03: 0x0A, 0x04: 0x40}  # doc/hw/charging.md fact 5
+PMIC_CHARGE_CONTROL, CHARGE_BIT3 = 0x10, 0x08  # doc/hw/charging.md facts 1, 10-12
+PM_CHARGE_UC_REG, PM_CHARGE_UC_LOW = 0xF43000D0, 0x500  # GPIO 44, charging.md fact 18
 WINDOW_S = (0.45, 2.2)  # hal/include/hal/wdt.h
 LEASE_S = 2.0
-FORCE_OFF_S = 0.1125  # hal/include/hal/wdt.h, HAL_PMIC_WDT_FORCE_OFF_US  # platform/include/platform/watchdog.h, WATCHDOG_LEASE_MS
+FORCE_OFF_S = 0.1125  # hal/include/hal/wdt.h, HAL_PMIC_WDT_FORCE_OFF_US
 LONG_MS = 1500
 BOOTED = re.compile(rb'fw89_main: dsp -?\d+\r?\n')
 
@@ -163,8 +171,35 @@ def check_info(phone, expected_mv, failures):
     rtc = re.search(r'power-info: rtc [^\r\n]*', text).group(0)
     if field(rtc, 'state') != 'ok':
         failures.append(f'rtc: {rtc}')
-    if 'charger=unknown' not in text:
-        failures.append('power-info: no charger line')
+    charger = re.search(r'power-info: charger[^\r\n]*', text)
+    charger = charger.group(0) if charger else ''
+    if (field(charger, 'charger'), field(charger, 'state'), field(charger, 'start')) != \
+            ('absent', 'none', 'key'):
+        failures.append(f'power-info: expected charger=absent state=none start=key: {charger!r}')
+
+
+def check_charger_setup(phone, failures):
+    """The first start's charger set-up (doc/hw/charging.md, "FW89")."""
+    first = phone.trace()[0]
+    pmic = [(t, op, reg, val) for t, ch, op, reg, val in first if ch == 'PMIC']
+    for reg, value in PMIC_IRQ_MASK.items():
+        w = [val for _, op, r, val in pmic if op == 'WRITE' and r == reg]
+        if w != [value]:
+            failures.append(f'charger: IRQ_MASK 0x{reg:02X} written {w}, expected [0x{value:02X}]')
+    cc = [(op, val) for _, op, reg, val in pmic if reg == PMIC_CHARGE_CONTROL]
+    writes = [i for i, (op, _) in enumerate(cc) if op == 'WRITE']
+    print(f'charger: CHARGE_CONTROL accesses {cc}', flush=True)
+    if len(writes) != 1 or writes[0] == 0 or cc[writes[0] - 1][0] != 'READ':
+        failures.append(f'charger: CHARGE_CONTROL not one read-modify-write: {cc}')
+    else:
+        before, after = cc[writes[0] - 1][1], cc[writes[0]][1]
+        if after != before & ~CHARGE_BIT3:
+            failures.append(f'charger: CHARGE_CONTROL 0x{before:02X} -> 0x{after:02X}, expected '
+                            'bit 3 cleared and nothing else')
+    uc = [val for start in phone.trace() for _, ch, op, reg, val in start
+          if ch == 'GPIO' and op == 'WRITE' and reg == PM_CHARGE_UC_REG]
+    if PM_CHARGE_UC_LOW not in uc or any(v & GPIO_DATA for v in uc):
+        failures.append(f'charger: PM_CHARGE_UC writes {[hex(v) for v in uc]}, expected low only')
 
 
 def check_time(phone, expect, label, failures, tolerance=10):
@@ -230,13 +265,22 @@ def check_poweroff(phone, since, failures):
         failures.append('poweroff: no "power: off"')
     time.sleep(3)
     last = phone.trace()[-1]
+    off = [t for t, ch, op, reg, val in last
+           if ch == 'PMIC' and op == 'WRITE' and reg == PMIC_SUPPLY_ENABLE_1
+           and val == SWITCH_OFF_SUPPLIES]
+    uc = [t for t, ch, op, reg, val in last
+          if ch == 'GPIO' and op == 'WRITE' and reg == PM_CHARGE_UC_REG and val == PM_CHARGE_UC_LOW]
     writes = [(t, val) for t, ch, op, reg, val in last
               if ch == 'PMIC' and op == 'WRITE' and reg == PMIC_POWER and val & POWEROFF]
     if not writes:
         failures.append('poweroff: no PMIC write of POWER with POWEROFF')
         return
     at, value = writes[-1]
-    print(f'poweroff: PMIC POWER = 0x{value:02X} at {at:.3f} s (trace time)', flush=True)
+    print(f'poweroff: SUPPLY_ENABLE_1 = 0x0D at {off[-1] if off else None}, PM_CHARGE_UC low at '
+          f'{uc[-1] if uc else None}, POWER = 0x{value:02X} at {at:.3f} s (trace time)',
+          flush=True)
+    if not off or not uc or not off[-1] < uc[-1] < at:
+        failures.append('poweroff: not SUPPLY_ENABLE_1 = 0x0D, PM_CHARGE_UC low, POWEROFF in order')
     phone.off_start, phone.off_at = len(phone.trace()) - 1, at
     late = [t for t in phone.toggles(last) if t > at]
     gaps = [b - a for a, b in zip(late, late[1:])]
@@ -315,6 +359,7 @@ def main():
         else:
             failures.append('boot: no "pmic: id ... last turn-off" line')
         check_info(phone, battery_mv(out, a.board), failures)
+        check_charger_setup(phone, failures)
         check_time(phone, int(time.time()), 'start', failures)
         target = int(time.time()) + 30 * 86400
         if phone.command(f'time set {target}', rb'time: set \d+ 0\r?\n') is None:

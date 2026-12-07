@@ -9,7 +9,7 @@
  *   power-info: pmic id=0x<id> known=<0|1> turnoff=0x<code> <name> irq=0x<s1>,0x<s2>
  *   power-info: battery mv=<mv> nominal=<mv> normal=0x<raw> inverted=0x<raw> calibrated=<0|1>
  *   power-info: calibration found=<0|1> version=<v> gain=<g> offset=<o>
- *   power-info: charger=<unknown|absent|present>
+ *   power-info: charger=<unknown|absent|present> state=<none|charger|usb> start=<reason>
  *   power-info: rtc state=<ok|not-set|reset|none> seconds=<unix>
  *   time: now=<unix> rtc=<unix> state=<...>
  *   time: set <unix> <0|-errno>
@@ -62,7 +62,8 @@ int power_info_cmd(int argc, char *argv[]) {
 	power_calibration_get(&cal);
 	printf("power-info: calibration found=%d version=%u gain=%u offset=%u\n", cal.found,
 	        cal.version, cal.gain, cal.offset);
-	printf("power-info: charger=%s\n", charger_name(pmic_charger()));
+	printf("power-info: charger=%s state=%s start=%s\n", charger_name(pmic_charger()),
+	        power_charger_name(power_charger()), power_start_name(power_start_reason()));
 
 	uint32_t seconds;
 	rtc_read(&seconds);

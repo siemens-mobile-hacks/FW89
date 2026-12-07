@@ -12,7 +12,8 @@ also covers read-modify-write and register sequences; `hal/i2c` underneath seria
 transfers only. `platform/pmic` (`pmic_init()` at board start) checks the identification, reads
 the turn-off reason and the interrupt status once, before anything else can change them, and logs
 them ("pmic: id 0x85 (Dialog model 5 revision 0), last turn-off 0x.. <reason>"). `fw89 power-info`
-shows the same. FW89 v1 doesn't charge and doesn't control charging; it only reads.
+shows the same. Charger detection and what the stock does (and doesn't do) about charging are in
+[charging.md](charging.md).
 
 ## Facts
 
@@ -22,45 +23,54 @@ shows the same. FW89 v1 doesn't charge and doesn't control charging; it only rea
 | 2 | IDENTIFICATION (0x00): model in bits 2:0, revision in bits 6:3, vendor in bit 7 (1 Dialog, 0 ST). The stock firmware accepts the signatures 0x84, 0x04, 0x85, 0x05, 0x86 and 0x06; FW89 compares model and vendor (mask 0x87) against them. | D1094 | bsp `D1094XX.cfg:10` and its IDENTIFICATION fields | from stock code; the mask is an inference |
 | 3 | Both emulated phones read 0x85 (Dialog, model 5, revision 0). | el71, s75 | `test/hal/suites/pmic.c`, `test/emu/power_test.py` | verified (emulated) |
 | 4 | Stock start-up (first 1 s): read 0x00; write IRQ_MASK_1 (0x03) = 0x0A and IRQ_MASK_2 (0x04) = 0x40; read IRQ_STATUS_1/2 (0x01, 0x02); write SUPPLY_ENABLE_1 (0x06) = 0x0D (later 0x1D with audio), 0x0B = 0x12, 0x07 = 0x09; CHARGE_CONTROL read, written 0x00 then 0x08 at 0.94 s. The stock keeps a shadow of POWER (0x0E) initialised to 0x10. | el71 | stock trace (`--trace-io PMIC --trace-time`, see [../emu-gaps/2026-12-06-pmic-d1094xx.md](../emu-gaps/2026-12-06-pmic-d1094xx.md)); Ghidra /es89/EL71 pasic_irq_init A04FA29C (shadow at A04FA328) | verified (emulated); from stock code |
-| 5 | FW89 writes neither the IRQ masks nor the charger registers of fact 4; SUPPLY_MODE and SUPPLY_ENABLE_1 only to add the audio regulator (`hal/pmic_audio`, read-modify-write). Its other PMIC writes are the backlight (`hal/light`) and the switch-off. The rest stays at the PMIC's reset values (the emulator reads SUPPLY_ENABLE_1 = 0x2F before FW89's write). | el71, s75 | `test/emu/power_test.py` PMIC trace | verified (emulated) |
+| 5 | FW89 writes the IRQ masks of fact 4 and clears CHARGE_CONTROL bit 3 at start ([charging.md](charging.md), "FW89"); SUPPLY_MODE and SUPPLY_ENABLE_1 only to add the audio regulator (`hal/pmic_audio`, read-modify-write) and SUPPLY_ENABLE_1 = 0x0D at switch-off. Its other PMIC writes are the backlight (`hal/light`) and the switch-off request. The rest stays at the PMIC's reset values (the emulator reads SUPPLY_ENABLE_1 = 0x2F before FW89's write). | el71, s75 | `test/emu/power_test.py` PMIC trace | verified (emulated) |
 | 6 | TURNOFF_REASON (0x05): 0 undefined, 1 no reason stored, 2 undervoltage VBATT, 3 undervoltage REG3, 4 undervoltage REG2A, 5 undervoltage REG1, 6 shutdown by register, 7 watchdog minimum time, 8 watchdog maximum time, 9 overvoltage VBATT. | D1094 | bsp `D1094XX.cfg` (TURNOFF_REASON values) | from stock code (names) |
 | 7 | The stock reads TURNOFF_REASON only on demand, for its turn-off log ("TurnOff_PAsic!"), not at start-up. | el71 | Ghidra /es89/EL71 PASIC_ReadTurnoffReason A04FD4E8 (callers FUN_a04e62e4 → FUN_a0561038), PMIC_GetTurnoffReason A04FD558 used in FUN_a04e6084 | from stock code |
 | 8 | The emulator returns 0x20 for TURNOFF_REASON (not a code of fact 6) and never changes it. | el71, s75 | HAL suite pmic; power test | verified (emulated); emulator gap |
-| 9 | Switch-off request: POWER (0x0E) \|= POWEROFF (bit 2), written from the shadow: 0x10 → 0x14. | el71 | Ghidra /es89/EL71 PASIC_PowerOff A04FD51C; caller FUN_a04d2778, from the power-state machine FUN_a0549404 at A054983C (target level 0) | from stock code |
-| 10 | If the request can't be sent, the stock toggles PM_WADOG every 112.5 ms (0x1B774 µs) without end, which breaks the watchdog's minimum time ([watchdog.md](watchdog.md) fact 18). | el71 | Ghidra /es89/EL71 FUN_a04d2778, trigger_wdt A04D1C74 | from stock code |
-| 11 | In the emulator, the stock EL71 switches off (END held 4 s) by writing SUPPLY_ENABLE_1 = 0x0D and toggling PM_WADOG every 0.112 s; the S75 writes SUPPLY_ENABLE_1 = 0x0D and keeps its 2.2 s toggle. No write of POWER was seen in those traces. | el71, s75 | [../emu-gaps/2026-12-06-pmic-d1094xx.md](../emu-gaps/2026-12-06-pmic-d1094xx.md) | verified (emulated) |
-| 12 | PM_CHARGE_UC (GPIO 44) is an output the stock drives low (0x500), not a charger-present input. The stock identifies chargers in its accessory layer ("Acc Phy Charger", "Desktop Charger", "Standard Charger"). IRQ_STATUS_1 bits 0 and 3 and IRQ_STATUS_2 bit 4 are charger events whose meaning is not settled. | el71, s75 | stock trace (GPIO_PIN44 writes); Ghidra /es89/EL71 strings; bsp `D1094XX.cfg` (IRQ_STATUS fields) | verified (trace); inference (meaning) |
+| 9 | Switch-off request: POWER (0x0E) \|= POWEROFF (bit 2), written from the shadow: 0x10 → 0x14. The S75 has the same code. | el71, s75 | Ghidra /es89/EL71 PASIC_PowerOff A04FD51C; S75 fullflash A01F2F74 | from stock code |
+| 10 | The power-state machine sends the request when a flag byte (offset 4 of its state, r6) is 0 (EL71 A0549834–A054983C → FUN_a04d2778; S75 A0232268–A0232270 → A01CC8C4). If the request fails, the wrapper enters an endless loop that toggles PM_WADOG whenever more than 112.5 ms (0x1B774 µs) have passed (EL71 inline in FUN_a04d2778; S75 A01CC22C, reached only from A01CC8DC: no other call and no pointer to it in the fullflash). On success it returns. | el71, s75 | Ghidra /es89/EL71 FUN_a04d2778; S75 fullflash A01CC8C4, A01CC22C, scan of the fullflash for calls and pointers | from stock code |
+| 11 | The same endless 112.5 ms loop ends a KSAT fatal exit (ksat_exit_handler A0560A34 → fatal_shutdown A04D22B4 → terminal_watchdog_loop A04D1EC4). Before it, the stock toggles PM_WADOG once if at least 450 ms have passed since the last toggle (FUN_a04aea50 step 2 → FUN_a04d1d98, guard at A04D1E3C). | el71 | Ghidra /es89/EL71 | from stock code |
+| 12 | PM_CHARGE_UC (GPIO 44) is an output the stock drives low (0x500), never high; see [charging.md](charging.md) facts 17–18. IRQ_STATUS_1 bit 0 and IRQ_STATUS_2 bit 4 are the charger events (charging.md facts 7–9). | el71, s75 | stock trace; [charging.md](charging.md) | verified (trace); from stock code |
+| 13 | **Stock EL71 switch-off, traced** (END held 4 s from 201.1 s): SUPPLY_ENABLE_1 = 0x0D at 204.267 s (audio regulator A off), the switch-off tune's audio writes to 207.18 s, LIGHT_CONTROL = 0x3A at 207.41 s, PM_CHARGE_UC low at 207.659 s (LR A04FB92C, A04FA6F0), **POWER = 0x14 at 207.6599 s**, a PM_WADOG toggle 5 µs later (LR A04D1E48, the guarded toggle of fact 11; 0.591 s after the previous one). The emulator doesn't switch off; 0.74 s later (208.403 s) a KSAT fatal exit puts pins to rest (LED_FL_EN, LED_FL_TRIG, the PMIC key-click registers 0x44 = 0x24, 0x46 = 0x5F, 0x42 = 0x08, AC_TX) and from 208.431 s the terminal loop toggles every 112.5 ms (LR A04D1EE0). | el71 | stock trace (T3.5b, `--trace-io PMIC,GPIO --trace-time`, data cable); fact 11 | verified (emulated) |
+| 14 | **Stock S75 switch-off, traced** (END held 8 s from 253.5 s): SUPPLY_ENABLE_1 = 0x0D at 256.758 s, the switch-off tune to 261.19 s; the 2.2 s toggles go on for 30 s (this is where T3.5's trace ended); at 291.581 s PM_CHARGE_UC low and the pins to rest (LR A0243A94, with the same key-click writes as fact 13), then from 291.600 s the wrapper's failure loop toggles every 112.5 ms (LR A01CC248, 0.878 s after the previous toggle). **No write of POWER**: by fact 10 the request was sent and failed before any bus transfer. Why it failed (the PMIC driver also writes directly when its supply lock is held, `pasic_is_supply_locked` in pasic_i2c_transfer A057D920) is not known. | s75 | stock trace (T3.5b, as fact 13); fact 10 | verified (emulated); cause unknown |
+| 15 | T3.5's EL71 trace showed the 112.5 ms toggles but no POWER write, after an "Internal Bluetooth error!" dialog; T3.5b's EL71 run shows the same dialog and the write. | el71 | [../emu-gaps/2026-12-06-pmic-d1094xx.md](../emu-gaps/2026-12-06-pmic-d1094xx.md); fact 13 | verified (emulated); cause unknown |
 
 ## Switching off
 
-`power_off()` (`platform/power/power.c`), called by the UI's shutdown screen
-(`ui_port_switch_off()`, after `sync()`) and by `fw89 poweroff`:
+Both stock firmwares switch off the same way (facts 9–11): SUPPLY_ENABLE_1 = 0x0D, PM_CHARGE_UC
+low, the POWEROFF request, and the 112.5 ms watchdog loop when the request fails or the phone is
+still alive. `power_off()` (`platform/power/power.c`), called by the UI's shutdown screen
+(`ui_port_switch_off()`, after `sync()`) and by `fw89 poweroff`, does this on both phones:
 
 1. Stop PCM if it plays; DSP standby (`dsp_power_down()`, PW_DOWN).
-2. Backlight off; panel to sleep.
-3. Fact 9: POWER \|= POWEROFF.
-4. Fact 10, always: IRQs masked, PM_WADOG toggled every 112.5 ms until the power goes.
+2. SUPPLY_ENABLE_1 = 0x0D (facts 13, 14).
+3. Backlight off; panel to sleep.
+4. PM_CHARGE_UC low ([charging.md](charging.md) fact 18).
+5. POWER \|= POWEROFF (facts 9, 10, 13).
+6. IRQs masked. If step 5 failed, toggle PM_WADOG whenever more than 112.5 ms have passed, as the
+   stock's wrapper does (fact 10, the S75 trace). If it succeeded, one toggle if 450 ms have
+   passed (fact 11), then the same loop: the stock reaches it 0.74 s later through a fatal exit
+   in the emulator (fact 13); FW89 enters it at once.
 
-Step 4 follows the stock's fallback, which is also what the emulated stock EL71 does at every
-switch-off (fact 11). If the PMIC honours step 3, the phone is off before step 4 matters, and the
-next start's turn-off reason is 6; if not, the watchdog switches it off within the window's
-minimum and the reason is 7. Either way the next `fw89 power-info` (or the start log) tells which
-one acted, which settles the open question below on the first hardware run. Every PMIC write of
-steps 3–4 is checked in `test/emu/power_test.py` on the trace; the emulator doesn't switch off
-(D13).
+Step 6 breaks the watchdog's minimum window on purpose ([watchdog.md](watchdog.md) fact 18): if
+the PMIC didn't act on POWEROFF it switches off with turn-off reason 7 (watchdog minimum)
+instead of 6 (by register). The next `fw89 power-info` (or the start log) tells which one acted.
+`test/emu/power_test.py` checks every PMIC and GPIO write of steps 2–6 in the trace on both
+phones; the emulator doesn't switch off (D13).
 
 ## Charger
 
-`pmic_charger()` returns "unknown" in v1: neither a PMIC status bit nor a GPIO is known to mean
-"charger present" (fact 12). FW89 never enables or controls charging and never enters a
-charge-only mode; the PMIC's own charging (CHARGE_CONTROL as the stock left it) is untouched.
+See [charging.md](charging.md). `pmic_charger()` returns "present" or "absent" from the stock's
+charger detection (charging.md facts 6–9), and "unknown" only if the PMIC didn't answer.
 
 ## Open questions
 
-- Whether the D1094 switches off on POWEROFF alone (fact 9 against fact 11). The first hardware
-  switch-off answers it (turn-off reason 6 or 7 at the next start).
-- What SUPPLY_ENABLE_1 = 0x0D at the stock's switch-off is for (fact 11): probably the audio
-  regulator off. FW89 doesn't write it.
-- Which PMIC bit or GPIO says "charger present", and what starts the phone when a charger is
-  plugged in (fact 12). Needs a hardware trace with a charger.
-- What started the phone (key, charger, RTC alarm): the stock's start reason isn't found yet.
+- Whether the D1094 switches off on POWEROFF at once (the first hardware switch-off answers it:
+  turn-off reason 6 or 7 at the next start, T7.4).
+- Why the stock S75's request failed in the emulator, and what took it 30 s to reach it (fact
+  14); fact 10's flag.
+- What SUPPLY_ENABLE_1 = 0x0D at switch-off is for beyond switching audio regulator A off: the
+  stock writes the same value at start (fact 4). FW89 doesn't copy the pins-to-rest writes of
+  facts 13–14 (key-click registers, LED and UART pins): they come from the fatal-exit path, not
+  the switch-off.
+- The charger questions are in [charging.md](charging.md).

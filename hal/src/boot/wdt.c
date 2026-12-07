@@ -111,13 +111,15 @@ bool hal_pmic_wdt_stopped(void) {
 	return stopped;
 }
 
-void hal_pmic_wdt_force_off(void) {
+void hal_pmic_wdt_force_off(bool guarded) {
 	(void)hal_irq_save();
 	stopped = true;
+	uint32_t now = hal_stm_us();
+	if (guarded && now - wadog_last_us >= HAL_PMIC_WDT_MIN_US)
+		toggle(now);
 	for (;;) {
-		uint32_t now = hal_stm_us();
-
-		if (now - wadog_last_us >= HAL_PMIC_WDT_FORCE_OFF_US)
+		now = hal_stm_us();
+		if (now - wadog_last_us > HAL_PMIC_WDT_FORCE_OFF_US)
 			toggle(now);
 	}
 }
