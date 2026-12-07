@@ -935,3 +935,19 @@ it must read GPIO3's pin function back again.
   small files — littlefs on the dhara FTL (page = one 1 KiB region) against a SmartFS fork that
   keeps the EL71's rules — decided before user files go into /data. JFFS2 (GPLv2+, no NuttX port,
   full scan at mount), SPIFFS and NXFFS (no directories) are not recommended.
+
+## D55. FLAC on the DSP (T5.1d)
+
+*Coordinator, 2026-12-07, from T5.1d's report:*
+- `dsp/flac` decodes FLAC (up to 16 bits) on the TeakLite, bit-exact with dr_flac on every
+  fixture; audiod registers `flac-dsp` above dr_flac and falls back to it (`audio.dsp_decoders`).
+  EL71 only: the S75 keeps dr_flac until dsp facts 19/20 are checked on it.
+- Budget: 897 of 1378 free P-RAM words (481 left), D:0080–3A7F, shared RAM 0x380–0x57F per slice;
+  commands 53/54 on pipe 0, the DSP signals on line 2. 6.5 % of the DSP for CD stereo, 10 % worst.
+- A DSP command blocks the stock PCM interrupt (dsp-boot fact 16): slices are 128 samples
+  (0.21 ms per command); 384 broke the stock player's output. Tune on an EL71 (S0.3 suggested ~64
+  for a voice-call margin).
+- Emulator only so far: ARM instructions per second of audio −71 % (qemu-arm count), ARM busy time
+  −23…−32 %, but wall time per decode is higher because of ~3600 commands per 5 s. Hardware
+  measurement comes before the next DSP decoder (MP3 synthesis, proposed as T5.1e).
+- dspasm refuses r6/r7 as address registers; decoded PCM returns to the ARM.
