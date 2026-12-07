@@ -1,0 +1,160 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+"""Converts FW89's pixel fonts to LVGL C sources, 1 bpp at their native size (D35).
+
+  tools/fonts/build_pixel_fonts.py [--config FILE] --out DIR [--icons DIR]
+
+The config (default tools/fonts/pixel.toml) names the bitmap sources (BDF) and, per type style
+of doc/ui/tokens.json, the faces it takes glyphs from in order. The characters are the enabled
+ranges of tools/fonts/fonts.toml: ranges with cjk = true go into the CJK fallback font that the
+style names, the others into the style's own font. Writes the files build_fonts.py writes for a
+density (ui_font_<style>.c, ui_font_cjk_<n>.c, ui_font_icon_<key>.c, ui_fonts.h, fonts.txt); the
+icon fonts come from tools/ui/gen_pixel_icons.py.
+"""
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import bdf  # noqa: E402
+import fontcfg  # noqa: E402
+import lvgl_bitmap_font  # noqa: E402
+
+STYLES = ['caption', 'captionStrong', 'body', 'bodyStrong', 'title', 'headline', 'display']
+ICON_SIZES = ['status', 'inline', 'list', 'menu', 'hero']
+
+
+def c_ident(style):
+    return ''.join('_' + ch.lower() if ch.isupper() else ch for ch in style)
+
+
+class Faces:
+    def __init__(self, cfg):
+        self.cfg = cfg
+        self.cache = {}
+
+    def get(self, name):
+        if name not in self.cache:
+            src = self.cfg['source'][name]
+            fonts = [bdf.read_bdf(fontcfg.ROOT / p) for p in src['files']]
+            f = bdf.merge(*fonts)
+            if src.get('embolden'):
+                f = bdf.embolden(f)
+            self.cache[name] = f
+        return self.cache[name]
+
+
+def pick(faces, names, cps, embolden):
+    out, missing = {}, []
+    fonts = [faces.get(n) for n in names]
+    for cp in cps:
+        for f in fonts:
+            if cp in f.glyphs:
+                out[cp] = f.glyphs[cp]
+                break
+        else:
+            missing.append(cp)
+    if embolden:
+        tmp = bdf.Font(glyphs=out)
+        out = bdf.embolden(tmp).glyphs
+    return out, missing
+
+
+def baseline(glyphs, line, explicit=None):
+    """Centres the capital height in the line, unless the config gives the baseline."""
+    if explicit is not None:
+        return explicit
+    h = glyphs.get(ord('H')) or glyphs.get(ord('0'))
+    cap = h.y + h.h if h else line * 2 // 3
+    top = (line - cap + 1) // 2
+    return line - top - cap
+
+
+def overflow(glyphs, line, base):
+    """Glyphs whose ink leaves the line box: (codepoint, rows above, rows below)."""
+    out = []
+    for cp, g in glyphs.items():
+        if not g.rows:
+            continue
+        above = g.y + g.h - (line - base)
+        below = -g.y - base
+        if above > 0 or below > 0:
+            out.append((cp, max(above, 0), max(below, 0)))
+    return out
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    p.add_argument('--config', type=Path, default=fontcfg.HERE / 'pixel.toml')
+    p.add_argument('--fonts', type=Path, default=fontcfg.HERE / 'fonts.toml')
+    p.add_argument('--tokens', type=Path, default=fontcfg.ROOT / 'doc/ui/tokens.json')
+    p.add_argument('--density', default='compact')
+    p.add_argument('--out', type=Path, required=True)
+    p.add_argument('--report', action='store_true', help='print missing and overflowing glyphs')
+    a = p.parse_args()
+    cfg = fontcfg.load(a.config)
+    fcfg = fontcfg.config(a.fonts)
+    dens = json.loads(a.tokens.read_text())['density'][a.density]
+    faces = Faces(cfg)
+    main_cps = sorted({c for r in fcfg['range'] if r['enabled'] and not r['cjk'] for c in r['cps']})
+    cjk_cps = sorted({c for r in fcfg['range'] if r['enabled'] and r['cjk'] for c in r['cps']})
+    clock_cps = fontcfg.family_codepoints(fcfg, 'clock')
+    a.out.mkdir(parents=True, exist_ok=True)
+    for old in a.out.glob('ui_font_*.c'):
+        if not old.name.startswith('ui_font_icon_'):
+            old.unlink()
+    report, decls, table, notes = [], [], [], []
+
+    cjk_names = {}
+    for key, c in cfg.get('cjk', {}).items():
+        glyphs, missing = pick(faces, c['faces'], cjk_cps, False)
+        name = f'ui_font_cjk_{key}'
+        line = c['line']
+        base = c['base']
+        report.append((name,) + lvgl_bitmap_font.write(a.out / f'{name}.c', name, glyphs, line, base))
+        decls.append(name)
+        cjk_names[key] = name
+        if missing:
+            notes.append(f'{name}: {len(missing)} CJK characters missing')
+
+    for style in STYLES:
+        t = dens['type'][style]
+        s = cfg['style'][style]
+        cps = clock_cps if style == 'display' else main_cps
+        glyphs, missing = pick(faces, s['faces'], cps, s.get('embolden', False))
+        base = baseline(glyphs, t['line'], s.get('base'))
+        fb = cjk_names.get(str(s['cjk'])) if 'cjk' in s else None
+        name = f'ui_font_{c_ident(style)}'
+        report.append((name,) + lvgl_bitmap_font.write(a.out / f'{name}.c', name, glyphs, t['line'],
+                                                        base, fb))
+        decls.append(name)
+        table.append((style, name, t['size'], t['line']))
+        if missing:
+            notes.append(f'{name}: missing ' + ''.join(chr(c) for c in missing))
+        over = overflow(glyphs, t['line'], base)
+        if over and a.report:
+            notes.append(f'{name}: {len(over)} glyphs leave the {t["line"]} px line, e.g. ' +
+                         ' '.join(f'{chr(c)}+{u}/-{d}' for c, u, d in over[:12]))
+
+    h = ['/* Generated by tools/fonts/build_pixel_fonts.py; do not edit. */', '#pragma once', '',
+         '#include "lvgl.h"', '']
+    h += [f'extern const lv_font_t {d};' for d in decls]
+    h += [f'extern const lv_font_t ui_font_icon_{k};' for k in ICON_SIZES]
+    h += ['', f'#define UI_FONTS_DENSITY "{a.density}"', '']
+    for key in ICON_SIZES:
+        h.append(f'#define UI_FONT_ICON_{key.upper()} (&ui_font_icon_{key})')
+    for style, name, size, line in table:
+        h.append(f'#define UI_FONT_{c_ident(style).upper()} (&{name}) /* {size}/{line} */')
+    (a.out / 'ui_fonts.h').write_text('\n'.join(h) + '\n')
+    lines = [f'{n:28} {g:6} glyphs {b:9} bitmap bytes {t:9} bytes' for n, g, b, t in report]
+    lines.append(f'{"total":28} {sum(r[1] for r in report):6} glyphs '
+                 f'{sum(r[2] for r in report):9} bitmap bytes {sum(r[3] for r in report):9} bytes')
+    (a.out / 'fonts.txt').write_text('\n'.join(lines + notes) + '\n')
+    if a.report:
+        print('\n'.join(lines + notes))
+
+
+if __name__ == '__main__':
+    main()
