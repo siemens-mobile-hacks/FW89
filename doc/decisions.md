@@ -743,6 +743,14 @@ that there is no delay and it doesn't use up RAM?"; measured in [S9.2](spikes/S9
   (task T7.3a). The owner wants users to be able to change its size some day, but **resizing is
   not designed now** ("let's not get more into resizing for now"): T7.3a only reserves the area.
 
+*Update, 2026-12-07 (T7.3a):* the apps region is A1000000–A17FFFFF (8 MiB) on both phones, right
+below `/data` (now from A1800000; EL71 157 blocks, S75 317), image-header id 0x15, flash map version 2.
+boardgen and fw89img keep it within 32 MiB of the fw region (direct ARM calls into the firmware).
+It stays erased: build-flash erases it, `platform/flashmap` refuses writes to it, and region files
+(T7.4) list it as "leave erased" with no file. On a phone flashed from stock without this area it
+keeps old bytes until T7.3 blank-checks and erases it on first use. The S75 map now uses all 10
+entries the image header allows: a new S75 region needs a header format change.
+
 ## D44. MMC and RS-MMC cards (T3.4b; amends D32)
 
 *Coordinator, 2026-12-06, from T3.4b's report and `doc/hw/mmci.md` facts 21–27:*
