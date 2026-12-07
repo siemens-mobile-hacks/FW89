@@ -263,8 +263,13 @@ The emulator scan time of 1,000 files on a card image waits for T3.4.
   0x0341) in lib/bus's registry (`bus/types.h`). `struct mediad_msg` is the payload of a bus
   message (at most `BUS_PAYLOAD_MAX`, 56 bytes); its `type` repeats the bus header's. Events go
   to `BUS_TOPIC_MEDIA`.
-- **Settings:** the legacy encoding (`TAGS_LEGACY_LATIN1` or `TAGS_LEGACY_CP1251`) and the density
-  belong in the `SETTINGS_NS_MEDIA` namespace, defined by the glue. Thumbnail sizes come from
+- **Settings:** the legacy encoding (`TAGS_LEGACY_LATIN1` or `TAGS_LEGACY_CP1251`) is the
+  daemon's (`mediad/daemon.h`), in the `SETTINGS_NS_MEDIA` namespace "media": `legacy`, and
+  `index_legacy`, the encoding of the last complete scan. `MEDIAD_REQ_LEGACY` sets it (`u.item.flag`
+  0 or 1) or reads it (`MEDIAD_LEGACY_GET`); a change starts a scan that reads every file again
+  instead of reusing the index (`mediad_set_legacy`), and a start whose `index_legacy` differs
+  does the same, so a scan cut short by a restart is finished. Settings > Language sets it
+  (`FW89_SYS_LEGACY_CP1251`). Thumbnail sizes come from
   the generated theme, never from literals: the defaults in `mediad_config_default` mirror
   tokens.json only so the host tests can run.
 
@@ -327,8 +332,6 @@ gaplessly, on both phones. Each one is found in the WAV capture against the host
 ## Still to do
 
 **The service:**
-- Read the legacy encoding from settings and rescan when it changes (the scan uses the
-  default today).
 - The pack budget per phone, and moving the cache to the card if the owner decides so.
 
 **T3.4 (card):**
