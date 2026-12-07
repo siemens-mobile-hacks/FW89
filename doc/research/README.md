@@ -12,6 +12,8 @@ conclusion that no source states directly. "(unverified)" marks a claim nobody h
 | [stock-firmware.md](stock-firmware.md) | How the stock EL71 firmware is built: RTOS, layers, components |
 | [dsp.md](dsp.md) | The TeakLite DSP: mask ROM, startup stream, command interface, audio path |
 | [emulator.md](emulator.md) | What pmb887x-emu models, how to drive it, known gaps |
+| [emulator-audit.md](emulator-audit.md) | T0.2: the emulator checked with the stock firmware |
+| [emulator-gsm.md](emulator-gsm.md) | S8.1: the GSM model, the built-in cell and the Osmocom network with the stock phones |
 | [ecosystem.md](ecosystem.md) | The bsp, related projects, file formats, prior art, toolchains |
 
 Hardware facts found while working go to [../hw/](../hw/), emulator problems to

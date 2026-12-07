@@ -576,3 +576,67 @@ icons;** the regular density (EL71) keeps the approved Noto fonts and Phosphor i
   permissive pixel set fits; same icon names as the Phosphor set so the UI code doesn't change.
 - **Approval:** the owner approves a sample sheet of the S75 screens before the firmware switches
   (T4.2b), as with the mockup (D11).
+
+## D36. GSM test setup (S8.1)
+
+*Coordinator, 2026-12-06, from [research/emulator-gsm.md](research/emulator-gsm.md); for the
+telephony phases of D30:*
+- **Networks:** G1 starts on the emulator's built-in cell, compared with the stock GSMTAP capture;
+  authentication, A5/1, TMSI and paging are tested on Osmocom, run natively by `tools/gsmnet`
+  with the bts project's patched osmo-sgsn (the packaged one fails GPRS attach). Only one Osmocom
+  network runs per machine (fixed ports), so G-phase tasks don't run them at the same time. A
+  GGSN (PDP, internet) needs the owner's host until the container has `/dev/net/tun`.
+- **What FW89 announces** until the emulator gaps are fixed: GPRS only (no EGPRS), A5/1; test
+  calls use FR or EFR. The stock phones' capabilities are in `doc/hw/radio-capabilities.md`
+  (multislot class 10, GEA/1–3, EL71 A5/1 only).
+- **Nothing from `bts/` is copied** (it has no licence file): `gsmnet.py` renders its templates
+  into `build/gsmnet/` and runs its tools unmodified from the emulator checkout.
+
+## D37. Built-in sample music
+
+*Owner, 2026-12-06: "Put some test files in the firmware too for each format."*
+- The flash images FW89 hands out (`tools/fw89.py flash`, release and debug) preload `/data` with
+  one sample per supported format, so music plays with no card: MP3, AAC (M4A), WAV, AMR, FLAC and
+  OGG Vorbis, in `/data/music/samples/`. `--no-samples` leaves them out.
+- The samples are FW89's own: original music synthesised by a committed generator
+  (`tools/samples/`), MIT/CC0, encoded with the container's encoders. The encoded files are
+  committed (each under 512 KiB) so builds don't need the encoders. They carry tags (one Latin,
+  one Cyrillic, one CJK title among them) and two have embedded cover art, to exercise mediad.
+- The player's library includes `/data/music` as well as `/card`.
+
+## D38. Hardware testing starts from RAM, not flash
+
+*Owner, 2026-12-06: "Let's also come up with the safest hardware check, I don't want to break my
+phones."* Coordinator's plan, in `doc/tasks/T7.4-hardware-checklist.md` and T7.5:
+- **RAM boot first.** The phone's boot ROM loads programs over the serial cable; the bsp's
+  `boot.sh` and preloader (validated on hardware) set up SDRAM, load a payload and run it. FW89
+  gets a RAM-boot build (T7.5) that runs entirely from SDRAM and **contains no flash write or
+  erase code at all**, so nothing on the phone changes: taking the battery out returns the phone
+  to the stock firmware. Every hardware check that doesn't need flash runs this way first.
+- **Order:** backups (read twice, compared, plus the existing dumps) → the bsp's own hardware-
+  validated example over UART boot (proves the cable and the boot ROM path with no FW89 code) →
+  FW89 bare-metal over UART boot → full FW89 over UART boot, feature by feature → only then a
+  flash write.
+- **Flashing (owner, 2026-12-06): never a full fullflash, and with the owner's web-tools flasher
+  (`/workspace/web-tools`), not the bsp's flasher89, which is beta.** `fw89img` produces region
+  files: one raw `.bin` per FW89 region (firmware, DSP stream, data if needed) with its
+  flash-relative start address, never touching BCORE, EELITE or EEFULL; the owner writes them with
+  the web-tools flasher's partial write ("From address"), whose compare step writes only changed
+  blocks. Backups are reads with the same tool. The recovery path (bootcore intact → the web-tools
+  flasher writes the stock firmware region back from the backup) is shown on one block first.
+- **What RAM boot still touches:** the PMIC and peripherals. FW89's RAM-boot build writes only
+  PMIC registers and values the stock firmware writes (audited list in T7.4), starts at the lowest
+  backlight and volume levels, never touches charging, and runs with the charger unplugged.
+- **Risk rule (owner, 2026-12-06: "if anything is risky I would rather not do it"):** every
+  hardware step is labelled with its worst case. The planned steps are only those whose worst case
+  is "take the battery out and the phone is exactly as before": reads, UART boot, and RAM-booted
+  FW89 doing only what the stock firmware does (its PMIC writes and values). Anything else —
+  any flash write, charging, a PMIC write or level the stock doesn't use, a speaker or backlight
+  level above the stock's, card writes — is **not planned**: the checklist lists it as optional
+  with its risk, and it happens only if the owner asks for it after reading that. FW89 can be used
+  in full from RAM boot (loaded over the cable each time), so testing doesn't need flashing.
+- **One phone at a time,** the other kept on stock as a reference. **The S75 goes first** (owner,
+  2026-12-06); the EL71 stays on stock until the S75 has passed every stage.
+- **Cable:** the owner's PL2303 USB-serial adapter. UART boot and the console must work at speeds
+  a PL2303 handles (the bsp's default 1,625,000 baud may not be; T7.5 states the tested fallback,
+  for example 115200 or 921600, and the load time at each).
