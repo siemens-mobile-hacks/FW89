@@ -12,10 +12,13 @@ then runs, each on a fresh boot:
            manifest; read throughput through FAT (the 4 MiB bench.dat) and raw ("fw89 card
            raw"); then hot plug: SD_SLOT inserted false -> /card goes, true -> /card back with a
            new card generation, a file reads again;
-  image    a 128 MiB FAT32 image with an MBR: a 5 MiB file and a Cyrillic-named file written by
-           "fw89 fs write"; the instance stopped and the image booted again: both read back
-           ("fw89 fs check") and the original files checksummed; on the host fsck.vfat -n passes
-           on the image and the 5 MiB file copied out with mtools equals the expected bytes.
+  image    a 128 MiB FAT32 image with an MBR: the names stored as plain 8.3 entries without a
+           long-name entry (gen.SHORT_ONLY, among them full-length 8.3 names such as
+           fullname.dat) listed; a 5 MiB file, a Cyrillic-named file and a full-length 8.3 name
+           written by "fw89 fs write"; the instance stopped and the image booted again: all three
+           read back ("fw89 fs check") and the original files checksummed; on the host
+           fsck.vfat -n passes on the image and the 5 MiB file copied out with mtools equals the
+           expected bytes.
   mmc      the image step with the 128 MiB image as an MMC card (byte addressing): QEMU's eMMC
            model attached to the MCI's card bus with -device, because --sdcard presents only SD
            cards (doc/emu-gaps/2026-12-06-no-mmc-card.md); storaged must report "mmc" at
@@ -45,6 +48,7 @@ GEN = [sys.executable, str(ROOT / 'test/fixtures/card/gen.py')]
 STEPS = ('nocard', 'dir', 'image', 'mmc', 'mmchc')
 BIG = ('/card/big5.dat', 5 << 20, 77)
 CYRILLIC = ('/card/Документы/запись.dat', 33333, 78)
+FULL83 = ('/card/fullwrit.dat', 4000, 79)
 SLOT = '/machine/peripheral/SD_SLOT'
 
 sys.path.insert(0, str(ROOT / 'test/fixtures/card'))
@@ -253,9 +257,13 @@ def image_cycle(phone, work, label, mib, mmc_type=None):
         log = phone.boot(img)
     if 'storaged: mounted /card' not in log:
         raise Failure(f'{label}: /card not mounted at boot')
-    if phone.ls('/card') != expect_tree(manifest, ''):
-        raise Failure(f'{label}: /card lists {sorted(phone.ls("/card"))}')
-    for path, size, seed in (BIG, CYRILLIC):
+    listed = phone.ls('/card')
+    if listed != expect_tree(manifest, ''):
+        raise Failure(f'{label}: /card lists {sorted(listed)}')
+    missing = [n for n in gen.SHORT_ONLY if n not in listed]
+    if missing:
+        raise Failure(f'{label}: plain 8.3 entries {missing} not listed')
+    for path, size, seed in (BIG, CYRILLIC, FULL83):
         out = phone.cmd(f'fs write {path} {size} {seed}', r'fs: write [^\n]*', timeout=600)
         if f'fs: write {path} {size} ok' not in out:
             raise Failure(f'{label}: fs write {path}: {out.strip()[-120:]}')
@@ -266,7 +274,7 @@ def image_cycle(phone, work, label, mib, mmc_type=None):
     log = phone.boot(mmc=written) if mmc_type else phone.boot(written)
     if 'storaged: mounted /card' not in log:
         raise Failure(f'{label}: /card not mounted after the reboot')
-    for path, size, seed in (BIG, CYRILLIC):
+    for path, size, seed in (BIG, CYRILLIC, FULL83):
         out = phone.cmd(f'fs check {path} {size} {seed}', r'fs: check [^\n]*', timeout=600)
         if f'fs: check {path} ok' not in out:
             raise Failure(f'{label}: after the reboot {path}: {out.strip()[-120:]}')
@@ -285,8 +293,9 @@ def image_cycle(phone, work, label, mib, mmc_type=None):
         raise Failure(f'{label}: the 5 MiB file copied out with mtools differs')
     kind = f'{mmc_type} card (sdhc {info["sdhc"]} mmc {info["mmc"]}, clock {info["clock"]} Hz), ' \
         if mmc_type else ''
-    print(f'{label}: {kind}5 MiB and Cyrillic-named files written, read back after a reboot, '
-          f'{checked} original files match; fsck.vfat -n clean; mtools copy matches '
+    print(f'{label}: {kind}plain 8.3 entries {", ".join(gen.SHORT_ONLY)} listed and read; '
+          f'5 MiB, Cyrillic-named and {FULL83[0][len("/card/"):]} files written, read back after '
+          f'a reboot, {checked} original files match; fsck.vfat -n clean; mtools copy matches '
           f'(crc {zlib.crc32(out.read_bytes()):08X})', flush=True)
     for p in (img, written, final, card if mmc_type else None):
         if p:
