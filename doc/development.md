@@ -656,9 +656,15 @@ python3 tools/fw89.py run --board el71 --telephony mobile --data-dir DIR --secon
   - The NuttX configuration gets `configs/telephony.defconfig` (eventfd, timerfd, constructors).
 - **Layer 1:** `platform/gsm-l1` ([doc/hw/gsm-l1.md](hw/gsm-l1.md)) is part of the telephony
   images (`CONFIG_FW89_GSM_L1`) and passes its emulator test (`test/emu/gsm-l1/run.py`: cell
-  search, camping, RACH, the SDCCH/4 with SABM and UA), but L1CTL still talks to the stub in
-  `services/telephony/` until the two are wired. The serial console shows
-  `telephony: start`, the L1CTL message types, the heap at 1, 5 and 30 s and the stack use.
+  search, camping, RACH, the SDCCH/4 with SABM and UA). L1CTL reaches it through
+  `services/telephony/src/l1.c`, so in the emulator the `mobile` app finds the cell, camps and
+  performs a location update on the emulator's network (`python3 tools/fw89.py run --board el71
+  --telephony mobile --data-dir DIR --seconds 60`): the console shows
+  `LOCATION UPDATING ACCEPT`, `MM IDLE, normal service` and the channel release. The serial
+  console also shows `telephony: start`, the L1 traffic by message, the heap at 1, 5 and 30 s
+  and the stack use. The emulator run uses layer23's built-in test SIM (`sim test` in the app
+  config); a real card's requests reach the layer over L1CTL_SIM_REQ, which no run exercises
+  yet. Not wired yet: GPRS, traffic channels, frequency hopping.
 - **Host network:** `tools/telephony/hostnet/hostnet.py build|start|ms mobile|ms modem|vty|stop`
   runs Osmocom's network elements (osmocom-latest apt packages) on 127.0.89.1, with FW89's host
   build of layer23 on `virtphy` (`build/osmocom-host/`, `build/osmocom-net/`).

@@ -7,9 +7,9 @@ if(NOT FW89_TELEPHONY)
 	return()
 endif()
 
-add_library(fw89_telephony STATIC src/telephony.c src/l1_stub.c)
+add_library(fw89_telephony STATIC src/telephony.c src/l1.c)
 target_include_directories(fw89_telephony PUBLIC include)
-target_link_libraries(fw89_telephony PRIVATE l23_${FW89_TELEPHONY}_main)
+target_link_libraries(fw89_telephony PRIVATE l23_${FW89_TELEPHONY}_main fw89_platform)
 string(TOUPPER "${FW89_TELEPHONY}" app)
 target_compile_definitions(fw89_telephony PRIVATE _POSIX_C_SOURCE=200809L
 	FW89_TELEPHONY_${app}=1)

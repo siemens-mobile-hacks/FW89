@@ -7,6 +7,7 @@
 #include <string.h>
 
 #include <hal/boot.h>
+#include <hal/rf.h>
 #include <hal/os.h>
 #include <platform/dsp.h>
 
@@ -92,6 +93,10 @@ int gsm_l1_request(const struct gsm_l1_msg *req) {
 		default:
 			return -EINVAL;
 	}
+}
+
+bool gsm_l1_pm_channel(const struct gsm_l1_channel *c) {
+	return c->band < HAL_RF_BANDS && hal_rf_index(c->band, c->arfcn) != HAL_RF_CHANNELS;
 }
 
 unsigned int gsm_l1_work(unsigned timeout_ms) {

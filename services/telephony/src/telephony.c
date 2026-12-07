@@ -4,14 +4,14 @@
  * FW89_TELEPHONY), in its own thread on the configuration /data/telephony/<app>.cfg. Only
  * telephony builds have it; such an image is AGPL-3.0 as a whole.
  *
- * There is no layer 1 yet: l1_stub.c answers on the in-process L1CTL transport, so the stack's
- * start in the emulator can be checked and measured.
+ * Layer 1 is platform/gsm-l1, reached through l1.c on the in-process L1CTL transport.
  *
  * Serial lines:
  *   telephony: start <app> <0|-errno>
  *   telephony: heap <seconds> used=<bytes> free=<bytes> largest=<bytes>
  *   telephony: stack used=<bytes> of <bytes> (<bytes> reserved by the OS)
- *   telephony: l1ctl tx=<n> tx_dropped=<n> rx=<n> rx_dropped=<n> stub_dropped=<n>
+ *   telephony: l1 requests reset=<n> pm=<n> fbsb=<n> ... sim=<n> sched_resets=<n> | indications reset=<n> pm=<n> ...
+ *   telephony: l1ctl tx=<n> tx_dropped=<n> rx=<n> rx_dropped=<n> l1_dropped=<n>
  */
 #include <errno.h>
 #include <malloc.h>
@@ -23,7 +23,7 @@
 #include <osmo_l1ctl_inproc.h>
 #include <telephony/telephony.h>
 
-#include "l1_stub.h"
+#include "l1.h"
 
 #if defined(FW89_TELEPHONY_MOBILE)
 #define APP "mobile"
@@ -84,9 +84,10 @@ static void *report_thread(void *arg) {
 	       STACK_SIZE, (unsigned long)reserved);
 	struct osmo_l1ctl_inproc_stats st;
 	osmo_l1ctl_inproc_stats(&st);
-	printf("telephony: l1ctl tx=%lu tx_dropped=%lu rx=%lu rx_dropped=%lu stub_dropped=%lu\n",
+	l1_report();
+	printf("telephony: l1ctl tx=%lu tx_dropped=%lu rx=%lu rx_dropped=%lu l1_dropped=%lu\n",
 	       (unsigned long)st.tx, (unsigned long)st.tx_dropped, (unsigned long)st.rx,
-	       (unsigned long)st.rx_dropped, (unsigned long)l1_stub_dropped());
+	       (unsigned long)st.rx_dropped, (unsigned long)l1_dropped());
 	fflush(stdout);
 	return NULL;
 }
@@ -101,7 +102,7 @@ int telephony_start(void) {
 		ret = -errno;
 		goto out;
 	}
-	ret = l1_stub_start();
+	ret = l1_start();
 	if (ret != 0)
 		goto out;
 	memset(stack, STACK_FILL, sizeof(stack));
