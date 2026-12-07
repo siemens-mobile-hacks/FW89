@@ -238,6 +238,15 @@ tier_emu() {
 			>"build/check-emu-$board-gsm-l1.log" 2>&1 || status=1
 		grep -E "^(PASS|FAIL|$board: (FBSB|RACH|SDCCH))" "build/check-emu-$board-gsm-l1.log"
 		# --- end of GSM layer 1
+		# --- telephony (services/telephony, when the Osmocom sources are there): the mobile
+		# app on platform/gsm-l1 registers on the built-in cell
+		python3 test/emu/telephony.py --board "$board" --name "$tree-telephony" \
+			>"build/check-emu-$board-telephony.log" 2>&1
+		# 77 is its "skip": no Osmocom sources (tools/telephony/fetch_osmocom.py)
+		rc=$?
+		[ "$rc" -eq 0 ] || [ "$rc" -eq 77 ] || status=1
+		grep -E "^(PASS|FAIL|SKIP|$board: |skipped)" "build/check-emu-$board-telephony.log" | cut -c1-120
+		# --- end of telephony
 	done
 	[ "$ran" -eq 1 ] || return "$SKIP"
 	return "$status"

@@ -78,13 +78,13 @@ static void *report_thread(void *arg) {
 		sleep(at[i] - now);
 		now = at[i];
 		heap_report(now, base);
+		l1_report();
 	}
 	size_t reserved, used = stack_used(&reserved);
 	printf("telephony: stack used=%lu of %u (%lu reserved by the OS)\n", (unsigned long)used,
 	       STACK_SIZE, (unsigned long)reserved);
 	struct osmo_l1ctl_inproc_stats st;
 	osmo_l1ctl_inproc_stats(&st);
-	l1_report();
 	printf("telephony: l1ctl tx=%lu tx_dropped=%lu rx=%lu rx_dropped=%lu l1_dropped=%lu\n",
 	       (unsigned long)st.tx, (unsigned long)st.tx_dropped, (unsigned long)st.rx,
 	       (unsigned long)st.rx_dropped, (unsigned long)l1_dropped());
