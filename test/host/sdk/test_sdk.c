@@ -1,0 +1,247 @@
+/* SPDX-License-Identifier: MIT */
+/*
+ * sdk/src on the host: an app's settings (persist, share, bad tables), its files on /data (names,
+ * replace, steps, recovery), surfaces (clipping, lines), the volume and the version.
+ *   test_sdk WORKDIR
+ */
+#include <errno.h>
+#include <fcntl.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+#include <fw89/audio.h>
+#include <fw89/canvas.h>
+#include <fw89/fs.h>
+#include <fw89/settings.h>
+#include <fw89/version.h>
+
+#include "check.h"
+#include "sdk_port.h"
+
+static char settings_dir[512], apps_dir[512];
+
+static void rm_tree(const char *dir) {
+	char cmd[1100];
+	snprintf(cmd, sizeof(cmd), "rm -rf '%s'", dir);
+	CHECK(system(cmd) == 0);
+}
+
+static const struct fw89_setting keys[] = {
+        {.id = 1, .type = FW89_SETTING_INT, .name = "sort", .min = 0, .max = 2, .def = 1},
+        {.id = 2, .type = FW89_SETTING_BOOL, .name = "hidden", .def = 0},
+        {.id = 3, .type = FW89_SETTING_STR, .name = "last", .max = 64, .def_str = "/card"},
+};
+static const struct fw89_settings_def files_def = {"files", 1, keys, 3};
+
+static void test_settings(void) {
+	fw89_settings *st = fw89_settings_open(&files_def);
+	CHECK(st != NULL);
+	if (!st)
+		return;
+	char buf[64];
+	CHECK_INT(fw89_settings_get_int(st, 1), 1);
+	CHECK_INT(fw89_settings_get_bool(st, 2), 0);
+	fw89_settings_get_str(st, 3, buf, sizeof(buf));
+	CHECK_STR(buf, "/card");
+	CHECK_INT(fw89_settings_set_int(st, 1, 2), 0);
+	CHECK_INT(fw89_settings_set_int(st, 1, 3), -ERANGE);
+	CHECK_INT(fw89_settings_set_bool(st, 1, true), -EINVAL);
+	CHECK_INT(fw89_settings_set_int(st, 9, 0), -ENOENT);
+	CHECK_INT(fw89_settings_set_str(st, 3, "/data/Музыка"), 0);
+	CHECK_INT(fw89_settings_set_str(st, 3, "\xff"), -EILSEQ);
+
+	/* A second open shares the values; the file is app-files. */
+	fw89_settings *st2 = fw89_settings_open(&files_def);
+	CHECK(st2 != NULL);
+	if (st2) {
+		CHECK_INT(fw89_settings_get_int(st2, 1), 2);
+		fw89_settings_close(st2);
+	}
+	char path[600];
+	snprintf(path, sizeof(path), "%s/app-files", settings_dir);
+	CHECK(access(path, F_OK) == 0);
+	fw89_settings_close(st);
+
+	/* Reopened: the values come from the file. */
+	st = fw89_settings_open(&files_def);
+	CHECK(st != NULL);
+	if (st) {
+		CHECK_INT(fw89_settings_get_int(st, 1), 2);
+		fw89_settings_get_str(st, 3, buf, sizeof(buf));
+		CHECK_STR(buf, "/data/Музыка");
+		CHECK_INT(fw89_settings_reset(st), 0);
+		CHECK_INT(fw89_settings_get_int(st, 1), 1);
+		fw89_settings_close(st);
+	}
+
+	static const struct fw89_settings_def bad_name = {"no.dots", 1, keys, 3};
+	static const struct fw89_settings_def long_name = {"a-name-over-twenty-chars", 1, keys, 3};
+	static const struct fw89_setting bad_key[] = {{.id = 1, .type = 9, .name = "x"}};
+	static const struct fw89_settings_def bad_type = {"badtype", 1, bad_key, 1};
+	errno = 0;
+	CHECK(fw89_settings_open(&bad_name) == NULL && errno == EINVAL);
+	CHECK(fw89_settings_open(&long_name) == NULL);
+	CHECK(fw89_settings_open(&bad_type) == NULL);
+	CHECK(fw89_settings_open(NULL) == NULL);
+}
+
+static bool ends_ok(const char *tmp, void *ctx) {
+	(void)ctx;
+	char buf[16] = {0};
+	int fd = open(tmp, O_RDONLY);
+	ssize_t n = fd >= 0 ? read(fd, buf, sizeof(buf) - 1) : -1;
+	if (fd >= 0)
+		close(fd);
+	return n > 0 && buf[n - 1] == '.';
+}
+
+static void read_file(
+        const char *path, bool (*valid)(const char *, void *), char *buf, size_t len) {
+	memset(buf, 0, len);
+	int fd = fw89_fs_open(path, valid, NULL);
+	CHECK(fd >= 0);
+	if (fd >= 0) {
+		CHECK(read(fd, buf, len - 1) >= 0);
+		close(fd);
+	}
+}
+
+static void test_files(void) {
+	char path[600], buf[64];
+	CHECK_INT(fw89_fs_app_path("music", "queue.m3u8", path, sizeof(path)), 0);
+	snprintf(buf, sizeof(buf), "%s", path + strlen(apps_dir));
+	CHECK_STR(buf, "/music.queue.m3u8");
+	struct stat sb;
+	CHECK(stat(apps_dir, &sb) == 0 && S_ISDIR(sb.st_mode));
+	CHECK_INT(fw89_fs_app_path("music", "a-name-that-is-far-too-long.txt", path, sizeof(path)),
+	        -ENAMETOOLONG);
+	CHECK_INT(fw89_fs_app_path("music", "sub/x", path, sizeof(path)), -EINVAL);
+	CHECK_INT(fw89_fs_app_path("", "x", path, sizeof(path)), -EINVAL);
+	CHECK_INT(fw89_fs_app_path("music", "x", path, 8), -ENAMETOOLONG);
+
+	CHECK_INT(fw89_fs_app_path("hello", "note", path, sizeof(path)), 0);
+	CHECK_INT(fw89_fs_replace(path, "first.", 6), 0);
+	read_file(path, NULL, buf, sizeof(buf));
+	CHECK_STR(buf, "first.");
+
+	fw89_file_update *u = fw89_fs_begin(path);
+	CHECK(u != NULL);
+	if (u) {
+		CHECK_INT(fw89_fs_write(u, "sec", 3), 0);
+		CHECK_INT(fw89_fs_write(u, "ond.", 4), 0);
+		CHECK_INT(fw89_fs_commit(u), 0);
+	}
+	read_file(path, NULL, buf, sizeof(buf));
+	CHECK_STR(buf, "second.");
+
+	u = fw89_fs_begin(path);
+	CHECK(u != NULL);
+	if (u) {
+		CHECK_INT(fw89_fs_write(u, "lost", 4), 0);
+		fw89_fs_abort(u);
+	}
+	read_file(path, NULL, buf, sizeof(buf));
+	CHECK_STR(buf, "second.");
+
+	/* A cut after the old file went: the complete .tmp is renamed into place, a broken one is
+	   dropped, and without a check a lone .tmp is dropped too. */
+	char tmp[620];
+	snprintf(tmp, sizeof(tmp), "%s.tmp", path);
+	CHECK(unlink(path) == 0);
+	FILE *f = fopen(tmp, "w");
+	CHECK(f && fputs("third.", f) >= 0 && fclose(f) == 0);
+	read_file(path, ends_ok, buf, sizeof(buf));
+	CHECK_STR(buf, "third.");
+	CHECK(unlink(path) == 0);
+	f = fopen(tmp, "w");
+	CHECK(f && fputs("cut", f) >= 0 && fclose(f) == 0);
+	CHECK_INT(fw89_fs_open(path, ends_ok, NULL), -ENOENT);
+	CHECK(access(tmp, F_OK) < 0);
+	f = fopen(tmp, "w");
+	CHECK(f && fputs("whole.", f) >= 0 && fclose(f) == 0);
+	CHECK_INT(fw89_fs_open(path, NULL, NULL), -ENOENT);
+
+	CHECK_INT(fw89_path_join(buf, sizeof(buf), "/card/Music", "../Podcasts/./a.mp3"), 0);
+	CHECK_STR(buf, "/card/Podcasts/a.mp3");
+	CHECK_STR(fw89_path_name("/card/Music/song.mp3"), "song.mp3");
+	CHECK_INT(fw89_path_parent_len("/card/Music/song.mp3"), 11);
+	CHECK_STR(fw89_path_ext("/card/Music/song.mp3"), "mp3");
+	CHECK(fw89_path_within("/card/Music", "/card"));
+	CHECK(!fw89_path_within("/cards", "/card"));
+}
+
+static void test_surface(void) {
+	CHECK(fw89_surface_new(0, 4) == NULL);
+	struct fw89_surface *s = fw89_surface_new(8, 4);
+	CHECK(s != NULL);
+	if (!s)
+		return;
+	CHECK_INT(s->px[31], 0);
+	fw89_surface_fill(s, -2, -1, 4, 3, 0x1111);
+	CHECK_INT(s->px[0], 0x1111);
+	CHECK_INT(s->px[1 * 8 + 1], 0x1111);
+	CHECK_INT(s->px[2], 0);
+	CHECK_INT(s->px[2 * 8], 0);
+	fw89_surface_fill(s, 6, 3, 10, 10, 0x2222);
+	CHECK_INT(s->px[3 * 8 + 7], 0x2222);
+	CHECK_INT(s->px[2 * 8 + 7], 0);
+
+	const uint16_t src[3 * 2] = {1, 2, 3, 4, 5, 6};
+	fw89_surface_blit(s, -1, 2, src, 3, 2, 3);
+	CHECK_INT(s->px[2 * 8], 2);
+	CHECK_INT(s->px[2 * 8 + 1], 3);
+	CHECK_INT(s->px[3 * 8], 5);
+	fw89_surface_blit(s, 7, 0, src, 3, 2, 3);
+	CHECK_INT(s->px[7], 1);
+	CHECK_INT(s->px[8 + 7], 4);
+
+	fw89_surface_fill(s, 0, 0, 8, 4, 0);
+	fw89_surface_line(s, 0, 0, 7, 3, 0xFFFF);
+	CHECK_INT(s->px[0], 0xFFFF);
+	CHECK_INT(s->px[3 * 8 + 7], 0xFFFF);
+	unsigned lit = 0;
+	for (int i = 0; i < 32; i++)
+		lit += s->px[i] == 0xFFFF;
+	CHECK_INT(lit, 8);
+	fw89_surface_line(s, -5, 1, 20, 1, 0x3333); /* clipped, no writes outside */
+	CHECK_INT(s->px[8], 0x3333);
+	CHECK_INT(s->px[15], 0x3333);
+	CHECK_INT(fw89_rgb(255, 255, 255), 0xFFFF);
+	CHECK_INT(fw89_rgb(255, 0, 0), 0xF800);
+	fw89_surface_free(s);
+	fw89_surface_free(NULL);
+}
+
+static void test_audio(void) {
+	struct fw89_playback pb;
+	CHECK_INT(fw89_audio_volume(), 9);
+	CHECK_INT(fw89_audio_set_volume(FW89_VOLUME_MAX + 1), -ERANGE);
+	CHECK_INT(fw89_audio_set_volume(4), 0);
+	CHECK_INT(fw89_audio_state(&pb), -ENOSYS);
+	CHECK_INT(pb.volume, 4);
+	CHECK_INT(fw89_audio_open("/card/a.mp3", 0, true), -ENOSYS);
+	CHECK_INT(fw89_audio_set_eq(FW89_EQ_COUNT), -ERANGE);
+	CHECK_INT(fw89_api_version(), 0x0001);
+	CHECK_INT(FW89_API_VERSION, (0 << 8) | 1);
+}
+
+int main(int argc, char *argv[]) {
+	if (argc != 2) {
+		fprintf(stderr, "usage: test_sdk WORKDIR\n");
+		return 2;
+	}
+	rm_tree(argv[1]);
+	mkdir(argv[1], 0755);
+	snprintf(settings_dir, sizeof(settings_dir), "%s/settings", argv[1]);
+	snprintf(apps_dir, sizeof(apps_dir), "%s/apps", argv[1]);
+	sdk_port_set_dirs(settings_dir, apps_dir);
+	sdk_port_init(NULL);
+	test_settings();
+	test_files();
+	test_surface();
+	test_audio();
+	return check_result("test_sdk");
+}

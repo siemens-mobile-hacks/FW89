@@ -24,6 +24,7 @@ void ui_core_init(void) {
 	lv_obj_remove_style_all(root);
 	lv_obj_set_scrollable(root, false);
 	ui_set_bg(root, UI_C_BG, LV_OPA_COVER);
+	ui_sdk_status_events();
 	ui_appmgr_init();
 	if (!ui_test.noanim)
 		ui_sysmodal_show(UI_SYS_BOOT, 0);
@@ -102,6 +103,7 @@ int ui_core_command(int argc, char *argv[]) {
 		if (ui_status.charging != charging)
 			ui_charger_changed();
 		ui_status_changed();
+		ui_sdk_status_events();
 		printf("ui-status: OK\n");
 		return 0;
 	}
@@ -111,12 +113,16 @@ int ui_core_command(int argc, char *argv[]) {
 			const char *name;
 			enum ui_sysmodal m;
 		} alerts[] = {
-		        {"low-battery", UI_SYS_LOW_BATTERY}, {"battery-empty", UI_SYS_BATTERY_EMPTY},
-		        {"boot", UI_SYS_BOOT}, {"shutdown", UI_SYS_SHUTDOWN},
-		        {"charging", UI_SYS_CHARGING}, {"none", UI_SYS_NONE},
+		        {"low-battery", UI_SYS_LOW_BATTERY},
+		        {"battery-empty", UI_SYS_BATTERY_EMPTY},
+		        {"boot", UI_SYS_BOOT},
+		        {"shutdown", UI_SYS_SHUTDOWN},
+		        {"charging", UI_SYS_CHARGING},
+		        {"none", UI_SYS_NONE},
 		};
 		unsigned i = 0;
-		while (i < sizeof(alerts) / sizeof(alerts[0]) && (argc < 2 || strcmp(argv[1], alerts[i].name)))
+		while (i < sizeof(alerts) / sizeof(alerts[0]) &&
+		        (argc < 2 || strcmp(argv[1], alerts[i].name)))
 			i++;
 		if (i == sizeof(alerts) / sizeof(alerts[0]))
 			return fail(cmd, "usage",

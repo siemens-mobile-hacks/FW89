@@ -166,12 +166,19 @@ tier_emu() {
 		grep -E '^(boot|power-info: battery|start|after reset|rtc|poweroff|hang|PM_WADOG|FAIL|PASS)' \
 			"build/check-emu-$board-power.log"
 		# --- end of T3.5 power
-		# --- T4.2 UI: the uidemo walk (test/ui/uidemo.walk) against
-		# test/emu/<board>/goldens/uidemo-*.png, LVGL heap and list render time from ui-bench
+		# --- T4.2 UI and T4.4 SDK: the uidemo and hello walks (test/ui/*.walk) against
+		# test/emu/<board>/goldens/{uidemo,hello}-*.png, LVGL heap and list render time from ui-bench
 		python3 test/emu/uidemo.py --board "$board" --name "$tree-uidemo-$board" \
+			--walk test/ui/uidemo.walk --walk test/ui/hello.walk \
 			>"build/check-emu-$board-uidemo.log" 2>&1 || status=1
 		grep -E '^(ui-bench|FAIL|PASS)' "build/check-emu-$board-uidemo.log"
 		# --- end of T4.2 UI
+		# --- T4.4 SVC: NuttX's own SVCs (context switches) work, a foreign "svc #0x8001" panics in
+		# arm_syscall.c with its return address (no foreign-SWI hook, D17)
+		python3 test/emu/svc_test.py --board "$board" --name "$tree-svc-$board" \
+			>"build/check-emu-$board-svc.log" 2>&1 || status=1
+		grep -E '^(svc-test|foreign|FAIL|PASS)' "build/check-emu-$board-svc.log"
+		# --- end of T4.4 SVC
 		# --- T3.4 memory card: no card; a directory card (names, checksums, read throughput, hot
 		# plug); an image card (5 MiB write, reboot, read back, fsck.vfat -n); the mmci HAL suite
 		# with an image card (identification, single and multiple block DMA transfers)

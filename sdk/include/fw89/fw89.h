@@ -1,0 +1,17 @@
+/* SPDX-License-Identifier: MIT */
+/*
+ * The whole SDK (sdk/README.md). Apps may include this or the headers they use.
+ */
+#pragma once
+
+#include <fw89/app.h>
+#include <fw89/audio.h>
+#include <fw89/bus.h>
+#include <fw89/canvas.h>
+#include <fw89/fs.h>
+#include <fw89/icons.h>
+#include <fw89/input.h>
+#include <fw89/settings.h>
+#include <fw89/timer.h>
+#include <fw89/ui.h>
+#include <fw89/version.h>

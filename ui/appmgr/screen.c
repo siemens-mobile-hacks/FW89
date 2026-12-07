@@ -44,6 +44,8 @@ static void clear_record(fw89_screen *s) {
 	s->sk_icon = FW89_ICON_NONE;
 	s->body = UI_BODY_NONE;
 	s->title_data = false;
+	s->wall = s->noclock = false;
+	ui_panel_free(s);
 }
 
 void ui_screen_refresh_chrome(fw89_screen *s) {
@@ -99,6 +101,9 @@ void ui_screen_build(fw89_screen *s) {
 			if (s->custom)
 				s->custom(s, s->bodyobj);
 			break;
+		case UI_BODY_PANEL:
+			ui_panel_build(s);
+			break;
 		default:
 			break;
 	}
@@ -115,6 +120,7 @@ void ui_screen_unbuild(fw89_screen *s) {
 	lv_obj_delete(s->obj);
 	s->obj = s->status = s->header = s->counter = s->bodyobj = s->softkeys = s->ovobj = NULL;
 	s->widget = NULL;
+	ui_panel_unbuilt(s);
 }
 
 static void free_overlay(fw89_screen *s) {
@@ -182,7 +188,8 @@ bool ui_screen_key(fw89_screen *s, const struct fw89_key *k) {
 	}
 	if (s->app && s->app->def->key && s->app->def->key(s->app, k))
 		return true;
-	if (k->type == FW89_KEY_PRESS && (k->role == FW89_ROLE_SOFT_RIGHT || k->role == FW89_ROLE_END)) {
+	if (k->type == FW89_KEY_PRESS &&
+	        (k->role == FW89_ROLE_SOFT_RIGHT || k->role == FW89_ROLE_END)) {
 		ui_back(s);
 		return true;
 	}

@@ -1,11 +1,13 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * Screen content and overlays (doc/ui/README.md). Provisional, like fw89/app.h: the set T4.2's
- * demo app uses; T4.4 completes it.
+ * Screen content and overlays (doc/ui/README.md; sdk/README.md).
  *
  * Every screen has the status bar at the top and the softkey bar at the bottom. Between them:
- * an optional header (fw89_title) and one body: a list, a text view, an empty state or an editor.
- * Strings passed in are copied; they need to live only for the call.
+ * an optional header (fw89_title) and one body: a list, a text view, an empty state, an editor
+ * or a panel (a free layout of elements, for Now playing, the idle widget, field editors).
+ * Strings passed in are copied; they need to live only for the call. Colours, sizes and spacing
+ * are named (enum fw89_color, fw89_gap, fw89_size); the values come from the theme
+ * (doc/ui/tokens.json), so apps never hard-code them.
  *
  * Keys a screen's own key function doesn't use are handled by its body (lists: Up and Down wrap
  * around, digits 1-9 choose rows when fw89_list_digits is set, Centre activates), then by the
@@ -18,7 +20,58 @@
 
 #include <fw89/app.h>
 
+/* --- Theme ------------------------------------------------------------------------------- */
+
+enum fw89_color {
+	FW89_C_TEXT,
+	FW89_C_TEXT2, /* secondary */
+	FW89_C_TEXT3, /* hints */
+	FW89_C_ACCENT,
+	FW89_C_ON_ACCENT,
+	FW89_C_OK,
+	FW89_C_WARN,
+	FW89_C_DANGER,
+	FW89_C_BG,
+	FW89_C_SURFACE, /* cards, the idle widget */
+	FW89_C_RAISED,
+	FW89_C_LINE,
+	FW89_C_COUNT,
+};
+
+enum fw89_gap {
+	FW89_GAP_0,
+	FW89_GAP_XS,
+	FW89_GAP_S,
+	FW89_GAP_M,
+	FW89_GAP_L,
+	FW89_GAP_XL
+};
+
+enum fw89_size {
+	FW89_SIZE_SCREEN_W,
+	FW89_SIZE_SCREEN_H,
+	FW89_SIZE_STATUS_BAR,
+	FW89_SIZE_HEADER,
+	FW89_SIZE_SOFTKEY_BAR,
+	FW89_SIZE_PAD,          /* the screen's side padding */
+	FW89_SIZE_COVER_THUMB,  /* cover art in lists */
+	FW89_SIZE_COVER_WIDGET, /* in the idle widget */
+	FW89_SIZE_COVER_PLAYER, /* on Now playing */
+	FW89_SIZE_ICON_HERO,
+	FW89_SIZE_COUNT,
+};
+
+/* Pixels of a theme size on this phone (132x176 compact or 240x320 regular). */
+int fw89_ui_size(int size);
+
 /* --- Chrome ------------------------------------------------------------------------------- */
+
+/* Screen styles (fw89_screen_style). */
+#define FW89_SCREEN_WALLPAPER 0x01 /* the idle wallpaper behind the body */
+#define FW89_SCREEN_NO_CLOCK  0x02 /* no clock in the status bar (the screen shows a big one) */
+
+/* Called from build. */
+void fw89_screen_style(fw89_screen *s, unsigned flags);
 
 /* The header's title; a screen without one has no header. */
 void fw89_title(fw89_screen *s, const char *title);
@@ -55,11 +108,11 @@ enum fw89_row_tail {
 #define FW89_ROW_ACCENT 0x10 /* the leading icon in the accent colour (folders) */
 
 struct fw89_row {
-	uint8_t kind;      /* enum fw89_row_kind */
-	uint8_t tail;      /* enum fw89_row_tail */
-	uint8_t flags;     /* FW89_ROW_* */
-	uint16_t icon;     /* leading icon, enum fw89_icon (| FW89_ICON_FILL), or FW89_ICON_NONE */
-	const char *num;   /* a leading number instead of the icon ("3"), or NULL */
+	uint8_t kind;    /* enum fw89_row_kind */
+	uint8_t tail;    /* enum fw89_row_tail */
+	uint8_t flags;   /* FW89_ROW_* */
+	uint16_t icon;   /* leading icon, enum fw89_icon (| FW89_ICON_FILL), or FW89_ICON_NONE */
+	const char *num; /* a leading number instead of the icon ("3"), or NULL */
 	const char *label;
 	const char *sub;   /* secondary line (DOUBLE, MENU), or NULL */
 	const char *value; /* FW89_TAIL_VALUE text, or the SLIDER's value */
@@ -91,6 +144,88 @@ void fw89_textview(fw89_screen *s, const char *text);
 /* An empty state: a large icon, a line and a hint. */
 void fw89_empty(fw89_screen *s, uint16_t icon, const char *line, const char *hint);
 
+/* --- Panels: a free layout ---------------------------------------------------------------- */
+
+/*
+ * A panel body is a tree of elements: boxes (a row or a column of elements) and leaves (text,
+ * icon, image, bar). fw89_panel() makes the body a padded column, element 0; build() then adds
+ * elements to it, each to a box it added before. An element is a number (fw89_el) that stays the
+ * same as long as build() adds the same elements in the same order, so an app keeps the numbers
+ * it got from build() and changes elements later with the fw89_el_set_* calls (a running time, a
+ * new title) without building the screen again.
+ */
+typedef int fw89_el;
+#define FW89_EL_ROOT 0
+
+enum fw89_text_style {
+	FW89_TEXT_CAPTION,
+	FW89_TEXT_CAPTION_STRONG,
+	FW89_TEXT_BODY,
+	FW89_TEXT_BODY_STRONG,
+	FW89_TEXT_TITLE,
+	FW89_TEXT_HEADLINE,
+	FW89_TEXT_CLOCK, /* the idle clock: digits, ':', AM and PM only */
+};
+
+enum fw89_icon_size {
+	FW89_ICONSIZE_SMALL,
+	FW89_ICONSIZE_INLINE,
+	FW89_ICONSIZE_LIST,
+	FW89_ICONSIZE_MENU,
+	FW89_ICONSIZE_HERO,
+};
+
+/*
+ * Element flags:
+ *   ROW     boxes: a row instead of a column
+ *   CARD    boxes: the surface colour, rounded corners, padding
+ *   GROW    takes the free space along its box
+ *   FILL    the full width of a column (height of a row)
+ *   CENTER  boxes: their elements centred (across; rows: along too); text: the full width of its
+ *           column, centred
+ *   END     boxes: their elements at the end across (right in a column); text: the full width,
+ *           right-aligned
+ *   DATA    text: data (ellipsis, scrolls sideways when the panel is in front)
+ *   WRAP    text: wraps (up to three lines, then an ellipsis)
+ *   HIDDEN  takes no space until shown (fw89_el_set_hidden)
+ */
+#define FW89_EL_ROW    0x001
+#define FW89_EL_CARD   0x002
+#define FW89_EL_GROW   0x004
+#define FW89_EL_FILL   0x008
+#define FW89_EL_CENTER 0x010
+#define FW89_EL_END    0x020
+#define FW89_EL_DATA   0x040
+#define FW89_EL_WRAP   0x080
+#define FW89_EL_HIDDEN 0x100
+
+/* Makes the body a panel: a column with the screen's padding and gap (enum fw89_gap) between its
+   elements, which start at the left. Returns FW89_EL_ROOT. */
+fw89_el fw89_panel(fw89_screen *s, int gap);
+/* A box of elements; gap: enum fw89_gap. */
+fw89_el fw89_el_box(fw89_screen *s, fw89_el parent, unsigned flags, int gap);
+fw89_el fw89_el_text(
+        fw89_screen *s, fw89_el parent, unsigned flags, int style, int color, const char *text);
+/* icon: enum fw89_icon (| FW89_ICON_FILL); size: enum fw89_icon_size. */
+fw89_el fw89_el_icon(
+        fw89_screen *s, fw89_el parent, unsigned flags, uint16_t icon, int size, int color);
+/* RGB565 pixels (a cover, a fw89/canvas.h surface), w x h with stride pixels per line. Not
+   copied: they must stay valid while the screen exists. NULL pixels draw a placeholder. */
+fw89_el fw89_el_image(fw89_screen *s, fw89_el parent, unsigned flags, const uint16_t *px, int w,
+        int h, int stride);
+/* A progress bar, value of max; width: pixels, or 0 for FW89_EL_FILL / FW89_EL_GROW. */
+fw89_el fw89_el_bar(
+        fw89_screen *s, fw89_el parent, unsigned flags, int width, unsigned value, unsigned max);
+
+/* Changes an element in place (and on screen if it is in front). */
+void fw89_el_set_text(fw89_screen *s, fw89_el el, const char *text);
+void fw89_el_set_color(fw89_screen *s, fw89_el el, int color);
+void fw89_el_set_icon(fw89_screen *s, fw89_el el, uint16_t icon);
+void fw89_el_set_value(fw89_screen *s, fw89_el el, unsigned value);
+void fw89_el_set_hidden(fw89_screen *s, fw89_el el, bool hidden);
+/* The pixels of an image changed: draws them again. */
+void fw89_el_refresh(fw89_screen *s, fw89_el el);
+
 /* --- Text input --------------------------------------------------------------------------- */
 
 struct fw89_editor_def {
@@ -113,15 +248,19 @@ fw89_screen *fw89_editor_push(fw89_app *app, const struct fw89_editor_def *def, 
 void fw89_sheet(fw89_screen *s, const char *title, const char *const *items, unsigned count,
         unsigned focus, void (*chosen)(fw89_screen *s, int index));
 
-enum fw89_tone { FW89_TONE_ACCENT, FW89_TONE_DANGER, FW89_TONE_WARN };
+enum fw89_tone {
+	FW89_TONE_ACCENT,
+	FW89_TONE_DANGER,
+	FW89_TONE_WARN
+};
 
 struct fw89_dialog {
-	uint16_t icon;     /* fill weight */
-	uint8_t tone;      /* enum fw89_tone: the icon's colour */
-	const char *title; /* up to two lines */
-	const char *name;  /* data: a file name, two lines at most; or NULL */
-	const char *meta;  /* small line under the name ("7.3 MB"); or NULL */
-	const char *text;  /* the message; or NULL */
+	uint16_t icon;            /* fill weight */
+	uint8_t tone;             /* enum fw89_tone: the icon's colour */
+	const char *title;        /* up to two lines */
+	const char *name;         /* data: a file name, two lines at most; or NULL */
+	const char *meta;         /* small line under the name ("7.3 MB"); or NULL */
+	const char *text;         /* the message; or NULL */
 	const char *left, *right; /* softkeys; NULL for none */
 	/* left: true for the left softkey, false for the right one or END. May be NULL. */
 	void (*done)(fw89_screen *s, bool left);
@@ -129,12 +268,14 @@ struct fw89_dialog {
 void fw89_dialog_show(fw89_screen *s, const struct fw89_dialog *d);
 
 /* A progress dialog with a Cancel softkey; cancelled is called if the user cancels. */
-void fw89_progress_show(fw89_screen *s, uint16_t icon, const char *title,
-        void (*cancelled)(fw89_screen *s));
+void fw89_progress_show(
+        fw89_screen *s, uint16_t icon, const char *title, void (*cancelled)(fw89_screen *s));
 /* item: the file being worked on; counts: "2 of 3"; bytes: "15.2 MB / 34.9 MB". */
-void fw89_progress_update(fw89_screen *s, const char *item, const char *counts, unsigned percent,
-        const char *bytes);
+void fw89_progress_update(
+        fw89_screen *s, const char *item, const char *counts, unsigned percent, const char *bytes);
 void fw89_progress_close(fw89_screen *s);
 
 /* A toast above the softkey bar (fill icon, accent). */
 void fw89_toast(const char *text, uint16_t icon);
+/* The volume overlay above the softkey bar: level of max segments (Up/Down on Now playing). */
+void fw89_hud(unsigned level, unsigned max);

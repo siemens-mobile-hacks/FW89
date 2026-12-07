@@ -1,8 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * Apps and their screens (doc/architecture.md section 6, "UI" and "SDK and app model"; D20).
- * Provisional: T4.2 defines what its app manager and demo app need; T4.4 completes the SDK and
- * may change it until FW89_API_VERSION 1.
+ * Apps and their screens (doc/architecture.md section 6, "UI" and "SDK and app model"; D20;
+ * sdk/README.md).
  *
  * An app is a static table entry (struct fw89_app_def, listed at build time from apps/<name>/).
  * Several apps run at once: each running app has its own stack of screens, and leaving it (END
@@ -11,7 +10,8 @@
  *
  * A screen is described by a struct fw89_screen_def. Its build function creates the content with
  * the fw89/ui.h calls; the UI may call it again at any time (language or theme change), so it
- * builds from the app's state only. Everything runs on the UI thread.
+ * builds from the app's state only. Everything runs on the UI thread, and every fw89_* function
+ * is called on it (the timers and event callbacks of fw89/timer.h and fw89/bus.h run there too).
  */
 #pragma once
 
@@ -21,17 +21,16 @@
 
 #include <fw89/icons.h>
 #include <fw89/input.h>
-
-#define FW89_API_VERSION 0
+#include <fw89/version.h>
 
 typedef struct fw89_app fw89_app;
 typedef struct fw89_screen fw89_screen;
 
 struct fw89_app_def {
-	const char *id;   /* short, unique: "uidemo" */
-	const char *name; /* string key (fw89_tr) of the name shown in the menu and the switcher */
+	const char *id;     /* short, unique: "uidemo" */
+	const char *name;   /* string key (fw89_tr) of the name shown in the menu and the switcher */
 	const char *status; /* string key of the line under the name in the main menu, or NULL */
-	uint16_t icon;    /* enum fw89_icon (fill weight in the menu tile and the switcher) */
+	uint16_t icon;      /* enum fw89_icon (fill weight in the menu tile and the switcher) */
 	/* Pushes the first screen. Returns 0, or a negative errno to fail the start. */
 	int (*create)(fw89_app *app);
 	void (*resume)(fw89_app *app); /* back in front (not after create) */
@@ -39,6 +38,9 @@ struct fw89_app_def {
 	void (*destroy)(fw89_app *app);
 	/* Keys no screen used; true if handled. May be NULL. */
 	bool (*key)(fw89_app *app, const struct fw89_key *k);
+	/* Started by fw89_app_start() with an argument ("now-playing", a path), after create or
+	   resume. May be NULL. */
+	void (*open)(fw89_app *app, const char *arg);
 };
 
 struct fw89_screen_def {
@@ -63,6 +65,20 @@ void fw89_app_keep_running(fw89_app *app, bool keep);
 /* Closes the app: destroys its screens, then calls its destroy. */
 void fw89_app_close(fw89_app *app);
 
+/*
+ * Brings app id to the front, starting it if it isn't running, then calls its open with arg
+ * (if arg and open are not NULL). When an app calls it, the screens the started app pushes from
+ * create or open go back to the calling app when they are backed out of (Files plays a song:
+ * Now playing opens in Music, Back returns to Files). 0, -ENOENT for an unknown id, or the
+ * error of create.
+ */
+int fw89_app_start(const char *id, const char *arg);
+/* The apps of this build, in menu order: count, then each def (NULL past the end). */
+unsigned fw89_app_count(void);
+const struct fw89_app_def *fw89_app_at(unsigned index);
+/* True if app id is running (in front or in the background). */
+bool fw89_app_running(const char *id);
+
 /* Pushes a screen on the app's stack and shows it if the app is in front. */
 fw89_screen *fw89_screen_push(fw89_app *app, const struct fw89_screen_def *def, void *ctx);
 /* Back one screen: pops s (which must be the app's top screen). */
@@ -76,3 +92,5 @@ fw89_app *fw89_screen_app(fw89_screen *s);
 const char *fw89_tr(const char *key);
 /* The plural form for n, with "{n}" replaced by n, into buf. Returns buf. */
 const char *fw89_trn(const char *key, long n, char *buf, size_t len);
+/* The interface language: "en", "ru". */
+const char *fw89_lang(void);

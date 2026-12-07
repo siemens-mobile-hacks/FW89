@@ -1,0 +1,64 @@
+/* SPDX-License-Identifier: MIT */
+/*
+ * Sound: requests to the audio service (audiod, T5.2) and its playback state. Playback goes on
+ * whatever the UI does; the state arrives as FW89_EV_PLAYBACK events (fw89/bus.h).
+ *
+ * Until audiod runs, every request returns -ENOSYS, except the volume level, which the SDK keeps
+ * (the volume keys and their overlay use it) and hands to audiod once it is there.
+ */
+#pragma once
+
+#include <stdbool.h>
+#include <stdint.h>
+
+#define FW89_VOLUME_MAX 15 /* the UI's volume steps (doc/ui/README.md, "Sound") */
+
+enum fw89_play_state {
+	FW89_PLAY_STOPPED,
+	FW89_PLAY_PLAYING,
+	FW89_PLAY_PAUSED
+};
+
+enum fw89_eq {
+	FW89_EQ_FLAT,
+	FW89_EQ_BASS,
+	FW89_EQ_TREBLE,
+	FW89_EQ_VOCAL,
+	FW89_EQ_ROCK,
+	FW89_EQ_CUSTOM,
+	FW89_EQ_COUNT,
+};
+
+enum fw89_beep {
+	FW89_BEEP_KEY,
+	FW89_BEEP_CONFIRM,
+	FW89_BEEP_ERROR,
+	FW89_BEEP_WARNING
+};
+
+struct fw89_playback {
+	uint8_t state;  /* enum fw89_play_state */
+	uint8_t volume; /* 0 .. FW89_VOLUME_MAX */
+	uint8_t eq;     /* enum fw89_eq */
+	bool headset;   /* the output is the headset */
+	uint32_t track; /* changes with every track opened */
+	uint32_t position_ms;
+	uint32_t duration_ms; /* 0 when unknown */
+	int32_t error;        /* the last error of the track (negative errno), or 0 */
+};
+
+/* Opens path (stopping what played) at start_ms, and plays it if play. */
+int fw89_audio_open(const char *path, uint32_t start_ms, bool play);
+int fw89_audio_play(void);
+int fw89_audio_pause(void);
+int fw89_audio_stop(void);
+int fw89_audio_seek(uint32_t ms);
+/* The current state; returns 0 or -ENOSYS (then only volume is filled in). */
+int fw89_audio_state(struct fw89_playback *out);
+
+/* Volume 0 .. FW89_VOLUME_MAX; set returns 0 even without audiod (the level is kept). */
+int fw89_audio_set_volume(unsigned level);
+unsigned fw89_audio_volume(void);
+int fw89_audio_set_eq(int eq);
+/* A system sound; mixed over playback. */
+int fw89_audio_beep(int beep);
