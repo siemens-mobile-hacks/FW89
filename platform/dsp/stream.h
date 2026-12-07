@@ -57,6 +57,17 @@ int dsp_stream_walk(
 bool dsp_stream_accepted(
         const struct dsp_stream *s, const uint8_t (*accepted)[SHA256_BYTES], size_t count);
 
+/*
+ * RAM boot: an accepted stream anywhere in the stock firmware at area (size bytes), for any
+ * firmware version (doc/hw/dsp-boot.md fact 23). Tries the offset hint first (SIZE_MAX for none),
+ * then every 2-byte aligned chain of records that starts with a PLOAD to P:0000, as the stock
+ * stores its streams (fact 18). Returns 0 with s checked and its hash one of the count accepted,
+ * or -ENOENT.
+ */
+int dsp_stream_search(const uint8_t *area, size_t size, size_t hint, uint16_t mask,
+        size_t max_words, const uint8_t (*accepted)[SHA256_BYTES], size_t count,
+        struct dsp_stream *s);
+
 static inline uint16_t dsp_le16(const uint8_t *p) {
 	return (uint16_t)(p[0] | p[1] << 8);
 }

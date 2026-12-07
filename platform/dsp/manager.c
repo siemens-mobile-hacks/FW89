@@ -142,15 +142,28 @@ static int refuse(int err, const char *fmt, ...) {
 	return err;
 }
 
-#if defined(FW89_RAMBOOT) && defined(FW89_BOARD_DSP_STREAM_ADDR)
-/* RAM boot: the flash holds the stock firmware, so the stream is read where it keeps it. */
+#if defined(FW89_RAMBOOT) && defined(FW89_BOARD_DSP_STREAM_ADDR) && FW89_BOARD_DSP_STREAM_HASHES > 0
+/*
+ * RAM boot: the flash holds the stock firmware, whose version may differ from the one the board
+ * overlay names, so the accepted stream is searched for in the stock firmware's area, the
+ * overlay's address first (doc/hw/dsp-boot.md fact 23).
+ */
 static int locate_stream(void) {
-	const uint8_t *at = (const uint8_t *)FW89_BOARD_DSP_STREAM_ADDR;
-	size_t size = FW89_FLASH_BASE + FW89_FLASH_SIZE - FW89_BOARD_DSP_STREAM_ADDR;
+	const uint8_t *area = (const uint8_t *)FW89_FLASH_FW_START;
+	uint64_t start = hal_time_us();
 
-	if (dsp_stream_at(at, size, FW89_BOARD_DSP_ROM, &dsp.stream) < 0)
-		return refuse(-ENOENT, "no DSP stream in the stock firmware at 0x%08lx",
-		        (unsigned long)FW89_BOARD_DSP_STREAM_ADDR);
+	if (dsp_stream_search(area, FW89_FLASH_FW_SIZE,
+	            FW89_BOARD_DSP_STREAM_ADDR - FW89_FLASH_FW_START, FW89_BOARD_DSP_ROM,
+	            HAL_DSP_BOOT_MAX_WORDS, fw89_board_dsp_stream_sha256, FW89_BOARD_DSP_STREAM_HASHES,
+	            &dsp.stream) < 0)
+		return refuse(-ENOENT, "no accepted DSP stream in the stock firmware at 0x%08lx-0x%08lx",
+		        (unsigned long)FW89_FLASH_FW_START,
+		        (unsigned long)(FW89_FLASH_FW_START + FW89_FLASH_FW_SIZE));
+	if ((uintptr_t)dsp.stream.data != FW89_BOARD_DSP_STREAM_ADDR)
+		hal_log(HAL_LOG_INFO, "dsp: stream found at 0x%08lx, not 0x%08lx, in %lu ms",
+		        (unsigned long)(uintptr_t)dsp.stream.data,
+		        (unsigned long)FW89_BOARD_DSP_STREAM_ADDR,
+		        (unsigned long)((hal_time_us() - start) / 1000u));
 	return 0;
 }
 #else
