@@ -56,7 +56,9 @@ Later runs, reported by the coordinator: run 2 the same except `last turn-off 0x
 garbage byte after `ui -110`, then nothing; 460800 failed 2 of 3 times, 115200 never; with a
 20 ms pause after `drain()` (a local change in /workspace/FW89-hw/bsp's node_modules) 460800,
 614400 and 921600 loaded every time, 1228800 loaded but FW89's console was garbled; turn-off
-values 0x12 and 0x08 at the starts of runs 3 and 4.
+values 0x12, 0x08 and 0x0a at the starts of runs 3 to 5. In run 5 (614400) the owner waited 30 s
+after `ui -110`: no stray byte, and a short red-key press then did nothing (the stock firmware
+didn't start), so FW89 was still running.
 
 ## Verified (hardware)
 
@@ -67,11 +69,12 @@ values 0x12 and 0x08 at the starts of runs 3 and 4.
 | 3 | Speeds with the FT232R: 115200 always (no switch); 460800, 614400 and 921600 only with the 20 ms pause; 1228800 not usable (the FT232R makes 1.2 MBd, −2.3 %). The BG 0 + fractional-divider theory is refuted. | [uart-boot.md](uart-boot.md) facts 15-18 |
 | 4 | Full FW89 starts from RAM boot on the S75 and runs its services up to the UI. | run 1 |
 | 5 | PMIC IDENTIFICATION 0x25: ST Twigo4, model 5, revision 4. | [pmic.md](pmic.md) fact 3 |
-| 6 | TURNOFF_REASON 0x4a, 0x0a, 0x12, 0x08 at four starts: bit masks, several bits at once. | [pmic.md](pmic.md) fact 21 |
+| 6 | TURNOFF_REASON 0x4a, 0x0a, 0x12, 0x08, 0x0a at five starts: bit masks, often several bits at once. | [pmic.md](pmic.md) fact 21 |
 | 7 | The battery calibration from EELITE block 67: gain 2987, offset 6419, as in the owner's v47 backup (and, unexpectedly, the S75v40 fullflash). | [battery.md](battery.md) fact 10 |
 | 8 | No charger at start; /data mounted in RAM; the RS-MMC card unusable (−124 with card detect low: the MMC case of T3.4b, as expected). | run 1 |
 | 9 | The S75 panel answered FW89's id read with 0x0000; the first pixel DMA then timed out; no picture, no backlight (the backlight is switched on only after the display started). | [display.md](display.md) fact 43 |
 | 10 | No `pmic: refused` line: every PMIC write FW89 made was on the allow-list. | run 1 |
+| 11 | With the UI failed, full FW89 kept the phone on for at least 30 s after `ui -110` (about the 30 s boot lease plus the PMIC's maximum), as the watchdog thread is meant to do. A wait of a few minutes would rule out the lease expiring just later. | run 5 |
 
 ## From stock code (and the owner's v47 backup)
 
@@ -104,14 +107,12 @@ USART rates and the PMIC watchdog ([../emu-gaps/README.md](../emu-gaps/README.md
   `display_init()`. The CPU-driven panel init before it worked (each byte waits for the bus), so
   the DMA side failed: no request, a stall, or a lost terminal-count interrupt. The next run's
   `dif: DMA timeout` lines tell which.
-- **The garbage byte after `ui -110`, then silence:** FW89 prints nothing after that line unless
-  a command is typed, and with the UI not started no watchdog client is registered, so the
-  watchdog thread keeps serving and FW89 itself doesn't switch off (`services/init/src/fw89_main.c`,
-  `ui/port/port_nuttx.c`, `platform/watchdog/watchdog.c`). A single broken byte followed by
-  silence is what the adapter sees when the phone's TX line collapses (power lost: a battery
-  pull or the PMIC switching off). If the phone switched itself off, FW89's watchdog serving
-  failed on hardware; the time from start to that byte tells how: about 33 s would be the boot
-  lease running out (the watchdog thread not renewing it), a few seconds the toggling itself.
+- **The garbage byte after `ui -110` in run 2:** FW89 prints nothing after that line unless a
+  command is typed, and with the UI not started no watchdog client is registered, so the
+  watchdog thread keeps serving and FW89 doesn't switch off (`services/init/src/fw89_main.c`,
+  `ui/port/port_nuttx.c`, `platform/watchdog/watchdog.c`). Run 5 confirmed that on hardware
+  (fact 11). A single broken byte is what the adapter sees when the phone's TX line glitches or
+  collapses (cable or battery handled); it didn't come back and stays unexplained.
 - **Turn-off 0x0a / 0x12 / 0x08:** in the stock's terms "by register", "undervoltage VBATT", "by
   register". The old payload printed 0x08 as "watchdog-max" by reading the raw byte as a reason
   code. On the S75 RAM-boot FW89 can't write POWER at all, so bit 3 isn't an FW89 switch-off
@@ -123,7 +124,6 @@ USART rates and the PMIC watchdog ([../emu-gaps/README.md](../emu-gaps/README.md
 - Why the pixel DMA times out on hardware (the timeout dump), and whether the W2182 register
   set-up the stock does (display.md facts 15, 30) is needed for the panel.
 - Which panel the owner's S75 has (the strap line).
-- Whether FW89's PMIC watchdog serving holds on hardware once the UI fails, and what bit 3 of
-  TURNOFF_REASON means.
+- What bit 3 of TURNOFF_REASON ("by register" in the stock's terms) records on this phone.
 - Whether the SET_SPEED fix goes into the bsp and @sie-js/serial
   ([../emu-gaps/2026-12-06-bsp-set-speed-unrecoverable.md](../emu-gaps/2026-12-06-bsp-set-speed-unrecoverable.md)).
