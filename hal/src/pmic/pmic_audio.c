@@ -4,6 +4,7 @@
  * hal/pmic_audio.h). The EL71 and the S75 differ only where the stock firmware does.
  */
 #include <errno.h>
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -59,7 +60,9 @@ int hal_pmic_audio_init(void) {
 	return ret;
 }
 
-int hal_pmic_audio_dac(unsigned int rate_code) {
+/* DAC_CONTROL: 0x70 for stereo on the EL71's headset, else 0x72; the S75 writes 0x70 then 0x72
+ * for stereo (doc/hw/dsp-audio-el71.md fact 49, dsp-audio-s75.md fact 16). */
+int hal_pmic_audio_dac(unsigned int rate_code, enum hal_pmic_output output, bool stereo) {
 	if (rate_code < HAL_PMIC_DAC_32K || rate_code > HAL_PMIC_DAC_48K)
 		return -EINVAL;
 
@@ -70,9 +73,21 @@ int hal_pmic_audio_dac(unsigned int rate_code) {
 #endif
 	        {D1094XX_STEREO_MODE, 0x03},
 	        {D1094XX_SAMPLE_RATE, (uint8_t)(rate_code << D1094XX_SAMPLE_RATE_DAC_SHIFT)},
-	        {D1094XX_DAC_CONTROL, 0x72},
 	};
-	return hal_pmic_write_seq(regs, N(regs));
+	int ret = hal_pmic_write_seq(regs, N(regs));
+
+#ifdef FW89_BOARD_S75
+	(void)output;
+	if (ret == 0 && stereo)
+		ret = hal_pmic_write(D1094XX_DAC_CONTROL, 0x70);
+	if (ret == 0)
+		ret = hal_pmic_write(D1094XX_DAC_CONTROL, 0x72);
+#else
+	if (ret == 0)
+		ret = hal_pmic_write(
+		        D1094XX_DAC_CONTROL, stereo && output == HAL_PMIC_HEADSET ? 0x70 : 0x72);
+#endif
+	return ret;
 }
 
 int hal_pmic_audio_gain(enum hal_pmic_output output, uint8_t gain) {
@@ -85,14 +100,14 @@ int hal_pmic_audio_gain(enum hal_pmic_output output, uint8_t gain) {
 	        D1094XX_AMPLIFIER_GAIN_7_8, D1094XX_AMPLIFIER_GAIN_7_8_PATH_7_SELECT | gain);
 }
 
-int hal_pmic_audio_route(enum hal_pmic_output output, uint8_t gain) {
+int hal_pmic_audio_route(enum hal_pmic_output output, uint8_t gain, bool stereo) {
 	static const uint8_t speaker[][2] = {
 	        {D1094XX_SWITCH_MUX_4, 0x03},
 	        {D1094XX_MONO_CONTROL, MONO_ON},
 	};
-	static const uint8_t headset[][2] = {
+	const uint8_t headset[][2] = {
 	        {D1094XX_SWITCH_MUX_5, 0x0C},
-	        {D1094XX_STEREO_CONTROL, 0x22},
+	        {D1094XX_STEREO_CONTROL, stereo ? 0x01 : 0x22},
 	};
 	int ret;
 

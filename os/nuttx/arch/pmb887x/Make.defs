@@ -26,6 +26,7 @@ VPATH += $(FW89_SRC)/hal/src/dsp $(FW89_SRC)/hal/src/pmic $(FW89_SRC)/hal/src/mm
 VPATH += $(FW89_SRC)/hal/src/rtc $(FW89_SRC)/hal/src/adc
 VPATH += $(FW89_SRC)/platform/display $(FW89_SRC)/platform/input $(FW89_SRC)/platform/flashmap
 VPATH += $(FW89_SRC)/platform/dsp $(FW89_SRC)/platform/pmic $(FW89_SRC)/platform/sd
+VPATH += $(FW89_SRC)/platform/accessory
 VPATH += $(FW89_SRC)/platform/power $(FW89_SRC)/platform/rtc $(FW89_SRC)/platform/watchdog
 VPATH += $(FW89_SRC)/gen
 VPATH += $(FW89_SRC)/os/nuttx/adapters
@@ -54,7 +55,7 @@ cfi$(OBJEXT): CFLAGS += -fno-tree-loop-distribute-patterns -mlong-calls
 endif
 CHIP_CSRCS += hal_os.c
 CHIP_CSRCS += input.c input_core.c names.c board.c
-CHIP_CSRCS += manager.c pcm.c stream.c sha256.c personality.c route.c
+CHIP_CSRCS += manager.c pcm.c stream.c sha256.c personality.c route.c accessory.c
 CHIP_CSRCS += power.c battery.c eelite.c rtc_time.c watchdog.c pmic_info.c charger.c
 CHIP_CSRCS += charger_eval.c
 

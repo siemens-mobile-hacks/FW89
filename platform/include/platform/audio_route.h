@@ -21,8 +21,10 @@ enum audio_output {
 
 /* PMIC audio supply and every gain muted; once at start-up. */
 int audio_route_init(void);
-/* The DAC at the rate's clock family (32000, 44100 or 48000) routed to the output at step. */
-int audio_route_start(enum audio_output output, unsigned int rate, unsigned int step);
+/* The DAC at the rate's clock family (32000, 44100 or 48000), for 1 or 2 channels, routed to the
+ * output at step. */
+int audio_route_start(
+        enum audio_output output, unsigned int rate, unsigned int channels, unsigned int step);
 int audio_route_volume(enum audio_output output, unsigned int step);
 /* Gains muted (first half of the stock stop) and the paths off (second half). */
 int audio_route_mute(void);

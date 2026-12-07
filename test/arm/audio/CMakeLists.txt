@@ -31,3 +31,13 @@ target_link_options(pcmdec PRIVATE --specs=rdimon.specs -Wl,--gc-sections
 	-Wl,-Ttext-segment=0x100000 -Wl,-Map=${CMAKE_CURRENT_BINARY_DIR}/pcmdec.map
 	-Wl,--wrap=malloc,--wrap=calloc,--wrap=realloc,--wrap=free)
 target_link_libraries(pcmdec PRIVATE fw89_audiod_decoder)
+
+# audiod's resampler and EQ (T5.2): dspbench.py counts their instructions the same way.
+add_executable(dspbench dspbench.c "${FW89_ROOT}/services/audiod/src/pipeline.c")
+target_include_directories(dspbench PRIVATE "${FW89_ROOT}/services/audiod/include"
+	"${FW89_ROOT}/lib/bus/include")
+set_target_properties(dspbench PROPERTIES C_STANDARD 17 SUFFIX .elf)
+target_compile_options(dspbench PRIVATE -O2 ${_sections} -Wall -Wextra -Werror)
+target_link_options(dspbench PRIVATE --specs=rdimon.specs -Wl,--gc-sections
+	-Wl,-Ttext-segment=0x100000)
+target_link_libraries(dspbench PRIVATE fw89_codec_speexdsp m)

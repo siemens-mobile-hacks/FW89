@@ -192,12 +192,19 @@ tier_emu() {
 			>"$log" 2>&1 || status=1
 		grep -E '^(# CMD18|FAIL|PASS)' "$log"
 		# --- end of T3.4 memory card
+		# --- T5.2 audiod: per-format match with the host pipeline, EQ, seek, pitch, headset hot
+		# plug and unplug pause, a 3-minute MP3 under a UI key script (EL71); the WAV match (S75)
+		python3 test/emu/audiod_test.py --board "$board" --name "$tree-audiod-$board" \
+			>"build/check-emu-$board-audiod.log" 2>&1 || status=1
+		grep -E '^(headset|pipeline|info|eq|seek|pitch|unplug|underruns|FAIL|PASS)' \
+			"build/check-emu-$board-audiod.log"
+		# --- end of T5.2 audiod
 		# --- T7.5 RAM boot: the bare and fw89 payloads through the bsp's boot.sh in serial-boot
 		# mode; display, keys, power-info, a quiet tone, a read-only card, stock PMIC writes only,
 		# and the flash byte-identical afterwards
 		python3 test/emu/ramboot_test.py --board "$board" --name "$tree-ramboot-$board" \
 			>"build/check-emu-$board-ramboot.log" 2>&1 || status=1
-		grep -E '^(==|pmic|tone|card|flash|FAIL|PASS)' "build/check-emu-$board-ramboot.log"
+		grep -E '^(==|pmic|tone|card|player|flash|FAIL|PASS)' "build/check-emu-$board-ramboot.log"
 		# --- end of T7.5 RAM boot
 	done
 	[ "$ran" -eq 1 ] || return "$SKIP"

@@ -582,6 +582,12 @@ icons;** the regular density (EL71) keeps the approved Noto fonts and Phosphor i
   permissive pixel set fits; same icon names as the Phosphor set so the UI code doesn't change.
 - **Approval:** the owner approves a sample sheet of the S75 screens before the firmware switches
   (T4.2b), as with the mockup (D11).
+- **Approved (owner, 2026-12-06,** from the comparison page of all 37 screens): **Ark Pixel**
+  10/12/16 px (OFL) for Latin, Greek and Cyrillic, with FW89's own added glyphs; Fusion Pixel 12
+  (OFL) for CJK in every style; misc-fixed (public domain) for Hebrew and Arabic, ten Arabic glyphs
+  from Unifont (OFL); FW89's own clock digits and all 73 pixel-art icons as drawn. Softkey labels
+  (captionStrong) stay regular at 10 px so "Switch off" fits; Arabic may reach 2 px past caption
+  lines. Terminus was the rejected alternative (wider, truncated softkeys).
 
 ## D36. GSM test setup (S8.1)
 
@@ -646,3 +652,19 @@ phones."* Coordinator's plan, in `doc/tasks/T7.4-hardware-checklist.md` and T7.5
 - **Cable:** the owner's PL2303 USB-serial adapter. UART boot and the console must work at speeds
   a PL2303 handles (the bsp's default 1,625,000 baud may not be; T7.5 states the tested fallback,
   for example 115200 or 921600, and the load time at each).
+
+## D39. Audio service (T5.2)
+
+*Coordinator, 2026-12-06, from T5.2's report and `doc/audiod.md`; extends D29:*
+- **Output:** audiod always feeds the DSP stereo, at the source's rate family (32, 44.1 or 48 kHz),
+  resampled with SpeexDSP (BSD-3, fixed point, quality 4; quality 3 would halve the cost if needed).
+  The stock stereo graph is chosen by output, channel count and rate.
+- **Buffering:** a reader thread with 256 KB read-ahead and a 2 s PCM ring; playback is gapless.
+  A 1.2 s stall of the system gives no underrun.
+- **Priorities:** every PCM writer runs above the UI; audiod's threads are output 180, reader 170,
+  decode 160, service 150.
+- **EQ:** 5 bands (150/400/1000/2500/6000 Hz), presets; flat bands cost nothing.
+- **Routing:** accessory detection follows the stock codes; unplugging the headset pauses and moves
+  output back to the speaker. The call focus slot is reserved for telephony (D30).
+- **Acceptance in the emulator:** the pipeline match is measured on the EL71's flat 32 kHz headset
+  graph, and on the S75 through the graph's fitted response (its stock graph is a band-pass).

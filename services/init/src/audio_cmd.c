@@ -1,0 +1,129 @@
+/* SPDX-License-Identifier: MIT */
+/*
+ * `fw89 audio ...`: audiod's bus API from the console (debug builds), for the emulator tests
+ * (test/emu/audiod_test.py). Talks to audiod as a client on BUS_EP_TEST2.
+ */
+#include <errno.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include <platform/accessory.h>
+
+#include "audiod/audiod.h"
+#include "audiod/service.h"
+#include "bus/bus.h"
+#include "debug_cmd.h"
+
+#define TIMEOUT_MS 10000
+
+static struct bus *client(void) {
+	static struct bus *b;
+
+	if (!b)
+		b = bus_open(BUS_EP_TEST2, 0);
+	return b;
+}
+
+static const char *state_name(unsigned int s) {
+	return s == AUDIOD_PLAYING ? "playing" : s == AUDIOD_PAUSED ? "paused" : "stopped";
+}
+
+static int print_status(struct bus *b) {
+	struct audiod_status st;
+	int err = audiod_client_call(b, AUDIOD_REQ_STATUS, NULL, 0, &st, TIMEOUT_MS);
+
+	if (err)
+		return err;
+	printf("audio: status state=%s pos=%lu dur=%lu track=%lu format=%u rate=%lu channels=%u "
+	       "out_rate=%lu output=%s volume=%u eq=%s next=%u underruns=%lu\n",
+	        state_name(st.state), (unsigned long)st.position_ms, (unsigned long)st.duration_ms,
+	        (unsigned long)st.track, st.format, (unsigned long)st.sample_rate, st.channels,
+	        (unsigned long)st.out_rate, st.output == AUDIOD_OUT_HEADSET ? "headset" : "speaker",
+	        st.volume, audiod_eq_name(st.eq), st.has_next, (unsigned long)st.underruns);
+	return 0;
+}
+
+static int print_stats(bool reset) {
+	struct audiod_debug d;
+	int err = audiod_debug_stats(&d, reset);
+
+	if (err)
+		return err;
+	printf("audio: stats underruns=%lu underrun_ms=%lu blocks=%lu ring_min_ms=%lu "
+	       "decode_us=%lu output_us=%lu decoded=%llu output=%llu\n",
+	        (unsigned long)d.underruns, (unsigned long)d.underrun_ms, (unsigned long)d.blocks,
+	        (unsigned long)d.ring_min_ms, (unsigned long)d.decode_us, (unsigned long)d.output_us,
+	        (unsigned long long)d.decoded_frames, (unsigned long long)d.output_frames);
+	printf("audio: cache hits=%lu misses=%lu reads=%lu max_wait_ms=%lu ahead=%lu error=%ld "
+	       "accessory_changes=%lu\n",
+	        (unsigned long)d.cache_hits, (unsigned long)d.cache_misses,
+	        (unsigned long)d.cache_reads, (unsigned long)d.cache_max_wait_ms,
+	        (unsigned long)d.cache_ahead, (long)d.cache_error, (unsigned long)d.accessory_changes);
+	return 0;
+}
+
+int audio_cmd(int argc, char *argv[]) {
+	struct bus *b = client();
+	struct audiod_msg m;
+	const char *sub = argc > 1 ? argv[1] : "status";
+	int err;
+
+	memset(&m, 0, sizeof(m));
+	if (!b) {
+		printf("audio: bus %d\n", -errno);
+		return -1;
+	}
+	if (!strcmp(sub, "status")) {
+		err = print_status(b);
+	} else if (!strcmp(sub, "stats")) {
+		err = print_stats(argc > 2 && !strcmp(argv[2], "reset"));
+	} else if (!strcmp(sub, "lines")) {
+		uint32_t l = accessory_lines();
+
+		printf("audio: lines rx=%u tx=%u cts=%u rts=%u dcd=%u kind=%d\n", !!(l & ACCESSORY_RX),
+		        !!(l & ACCESSORY_TX), !!(l & ACCESSORY_CTS), !!(l & ACCESSORY_RTS),
+		        !!(l & ACCESSORY_DCD), (int)accessory_detect());
+		return 0;
+	} else if ((!strcmp(sub, "play") || !strcmp(sub, "open") || !strcmp(sub, "next")) && argc > 2) {
+		uint32_t start = argc > 3 ? (uint32_t)strtoul(argv[3], NULL, 10) : 0;
+
+		err = audiod_client_open(
+		        b, argv[2], !strcmp(sub, "next") ? 1 : 0, start, !strcmp(sub, "play"), TIMEOUT_MS);
+	} else if (!strcmp(sub, "resume")) {
+		err = audiod_client_call(b, AUDIOD_REQ_PLAY, NULL, 0, NULL, TIMEOUT_MS);
+	} else if (!strcmp(sub, "pause")) {
+		err = audiod_client_call(b, AUDIOD_REQ_PAUSE, NULL, 0, NULL, TIMEOUT_MS);
+	} else if (!strcmp(sub, "stop")) {
+		err = audiod_client_call(b, AUDIOD_REQ_STOP, NULL, 0, NULL, TIMEOUT_MS);
+	} else if (!strcmp(sub, "seek") && argc > 2) {
+		m.u.value = (uint32_t)strtoul(argv[2], NULL, 10);
+		err = audiod_client_call(b, AUDIOD_REQ_SEEK, &m, sizeof(m.u.value), NULL, TIMEOUT_MS);
+	} else if (!strcmp(sub, "vol") && argc > 2) {
+		m.u.volume.level = (int8_t)atoi(argv[2]);
+		err = audiod_client_call(b, AUDIOD_REQ_VOLUME, &m, sizeof(m.u.volume), NULL, TIMEOUT_MS);
+	} else if (!strcmp(sub, "eq") && argc > 2) {
+		unsigned int p = 0;
+
+		while (p < AUDIOD_EQ_PRESETS && strcmp(argv[2], audiod_eq_name(p)))
+			p++;
+		m.u.eq.preset = (uint8_t)p;
+		for (int i = 0; i < AUDIOD_EQ_BANDS && i + 3 < argc; i++)
+			m.u.eq.gains[i] = (int8_t)atoi(argv[i + 3]);
+		err = audiod_client_call(b, AUDIOD_REQ_EQ, &m, sizeof(m.u.eq), NULL, TIMEOUT_MS);
+	} else if (!strcmp(sub, "beep") && argc > 2) {
+		m.u.value = (uint32_t)strtoul(argv[2], NULL, 10);
+		err = audiod_client_call(b, AUDIOD_REQ_BEEP, &m, sizeof(m.u.value), NULL, TIMEOUT_MS);
+	} else if (!strcmp(sub, "unplug-pause") && argc > 2) {
+		m.u.options.pause_on_unplug = (uint8_t)atoi(argv[2]);
+		err = audiod_client_call(b, AUDIOD_REQ_OPTIONS, &m, sizeof(m.u.options), NULL, TIMEOUT_MS);
+	} else {
+		printf("audio: usage: fw89 audio status|stats [reset]|lines|play PATH [MS]|open PATH [MS]|"
+		       "next PATH|resume|pause|stop|seek MS|vol 0-%u|eq NAME [G0..G4]|beep ID|"
+		       "unplug-pause 0|1\n",
+		        AUDIOD_VOLUME_MAX);
+		return -1;
+	}
+	printf("audio: %s %d\n", sub, err);
+	return err;
+}
