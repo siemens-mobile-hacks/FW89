@@ -51,6 +51,7 @@ added three.
 | [2026-12-06-ssd1286-no-id-read.md](2026-12-06-ssd1286-no-id-read.md) | s75 | The SSD1286 model can't be read: R00 gives 0, not the device code |
 | [2026-12-06-cfi-flash-instant-operations.md](2026-12-06-cfi-flash-instant-operations.md) | el71, s75 | NOR program and erase finish at once; suspend (0xB0) does nothing |
 | [2026-12-06-ebu-flash-write-protect-ignored.md](2026-12-06-ebu-flash-write-protect-ignored.md) | el71, s75 | The BUSCON WRITE bit doesn't protect flash windows, only RAM |
+| [2026-12-07-m18-program-regions.md](2026-12-07-m18-program-regions.md) | el71 | The M58PR512LE takes any number of programs into a 1 KiB program region: object and control mode are not modelled (no SR8/SR9) |
 | [2026-12-06-sd-card-programs-instantly.md](2026-12-06-sd-card-programs-instantly.md) | el71, s75 | The memory card programs a written block at once and is never busy |
 | [2026-12-06-rtc-reseeded-at-reset.md](2026-12-06-rtc-reseeded-at-reset.md) | el71, s75 | The RTC is reseeded from the host at every reset: a set time, the oscillator state and ALARM don't survive |
 | [2026-12-06-builtin-cell-large-llc-frames.md](2026-12-06-builtin-cell-large-llc-frames.md) | el71 (any phone) | Built-in cell: uplink LLC frames over 251 bytes are dropped and XID accepts N201-U 1520, so large IP packets never reach the host |
@@ -69,6 +70,9 @@ added three.
 | [2026-12-06-afc-no-effect.md](2026-12-06-afc-no-effect.md) | el71, s75 | The AFC output doesn't pull the reference: carriers are always exact |
 | [2026-12-06-tpu-tx-decoders.md](2026-12-06-tpu-tx-decoders.md) | el71, s75 | TPU decoder codes 19–22 and RF triggers 48/49 of the stock's transmit window do nothing |
 | [2026-12-06-gptu-tick-rate.md](2026-12-06-gptu-tick-rate.md) | el71 (hardware), el71, s75 | GPTU0's T2A reload period on hardware is a quarter of the model's: GPTU clock at 104 MHz or a 16-bit reload, open |
+| [2026-12-06-ac-tx-reads-low-under-usart.md](2026-12-06-ac-tx-reads-low-under-usart.md) | el71, s75 | AC_TX reads low while USART0 owns it, so "follows TX" accessory lines read 0 |
+| [2026-12-06-ebu-sdram-timing-not-modelled.md](2026-12-06-ebu-sdram-timing-not-modelled.md) | el71, s75 | The SDRAM controller and bus timings are not modelled |
+| [2026-12-06-s75-mp3-playback-halts.md](2026-12-06-s75-mp3-playback-halts.md) | s75 | Stock MP3 playback halts the firmware |
 | [2026-12-07-s75-loudspeaker-gain-not-captured.md](2026-12-07-s75-loudspeaker-gain-not-captured.md) | s75 | The WAV capture doesn't follow the loudspeaker gain (PMIC 0x50), and equal settings vary by 2–4 dB: the S75's volume can't be checked |
 
 Not a gap: older automation scripts use `PMB887X_KEYSEQ`, which the current emulator no longer

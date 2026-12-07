@@ -872,7 +872,9 @@ the next key, because emulated time doesn't keep pace with the wall clock.
 the bsp's `boot.sh` loads over the serial cable into SDRAM, with no flash write code at all; they
 are how FW89 runs on a real phone (D38). Build options, the guarantees, the PMIC allow-list, the
 `boot.sh` command lines and load times, and the hardware steps are in [ramboot.md](ramboot.md);
-the boot ROM and preloader facts in [hw/uart-boot.md](hw/uart-boot.md). The emulator test is
+the boot ROM and preloader facts in [hw/uart-boot.md](hw/uart-boot.md); the staged procedure for
+the real phones, its status and the emulator gaps to watch in
+[hardware-bringup.md](hardware-bringup.md). The emulator test is
 `test/emu/ramboot_test.py --board el71|s75` (in `scripts/check.sh`).
 
 ## Debugging FW89 with gdb

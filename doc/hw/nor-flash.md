@@ -20,6 +20,11 @@
   ([../emu-gaps/2026-12-06-cfi-flash-instant-operations.md](../emu-gaps/2026-12-06-cfi-flash-instant-operations.md)),
   and the EBU write protection doesn't apply to flash
   ([../emu-gaps/2026-12-06-ebu-flash-write-protect-ignored.md](../emu-gaps/2026-12-06-ebu-flash-write-protect-ignored.md)).
+- **EL71 program regions:** the M58PR512LE takes either repeated programs of the first 16 bytes
+  of every 32 or one program of a whole 1 KiB region, never both and never twice before an erase
+  (fact 16). The stock firmware keeps to it (fact 17); FW89's `/data` with prog_size 16 doesn't
+  (fact 18), so it would fail on a real EL71 booted from flash. The S75's chips have no regions
+  (fact 19). See [../spikes/S-lfs-block-size.md](../spikes/S-lfs-block-size.md).
 - `/data` is littlefs through NuttX. Under NuttX, neither an `O_TRUNC` rewrite nor `rename()` over
   an existing file is atomic; the safe update is "write a .tmp, rename it over the file, and take
   the .tmp when the file is missing" ("littlefs under NuttX" below), which lib/safefile does
@@ -64,6 +69,12 @@ command handling `intel.c`. The stock SRAM routines are in the analysed EL71v45 
 | 13 | In the emulator a program or erase is finished when the confirming write is done: FW89 measures erase 181 µs, word 262 µs, full buffer 349–376 µs, all driver overhead. Suspend is accepted and ignored. | el71, s75 | HAL suite `cfi` diagnostics; [../emu-gaps/2026-12-06-cfi-flash-instant-operations.md](../emu-gaps/2026-12-06-cfi-flash-instant-operations.md) | verified (emulator) |
 | 14 | The S75 data region (A1800000–A3F9FFFF) holds both parameter-block groups: A1FE0000–A1FFFFFF and A2000000–A201FFFF each make one 128 KiB data block of four 32 KiB erase blocks. 317 data blocks take 323 physical erases. | s75 | `test/host/flashmap` (`317 data blocks, 323 physical erases`) | verified |
 | 15 | Read-while-write proof (`fw89 rww 5`): littlefs rewrites a 16 KiB file with every program and erase holding its partition in status mode for at least 15 ms (longer than the 10 ms tick) with IRQ enabled; the tick interrupt and the code it runs come from the fw partitions. With map version 2 (apps below `/data`): EL71: 115 operations at A1840260–A2FBFFFF (partitions 3–5), 531 ticks for 531 expected, no fault. S75: 39 operations at A1820260–A3E20BFF (chip-1 partition 12 and chip 2), 904 ticks for 904 expected, no fault. (Map version 1, 2026-12-06: the same result in EL71 partition 2 and S75 chip-1 partition 8.) | el71, s75 | `test/emu/nor_data.py` step `rww` in `scripts/check.sh`, 2026-12-07 | verified (emulator) |
+| 16 | The EL71's chip divides every block into 1 KiB program regions of 32 segments of 32 bytes, each segment an 'A' half (bytes 0–15) and a 'B' half (16–31). A region whose data is only in A halves is in control mode: it takes any number of further programs, A halves only (a B-half bit fails with SR4+SR9). A region with any B-half data is in object mode: one buffered program starting on the region's first byte, then nothing until the block is erased (SR4+SR8). The PRI's main erase-block record ends in `0A 00 10 00 10 00` (region 2^10 bytes, control-mode valid/invalid sizes 16 bytes), bits per cell 0x12 (MLC). | el71 | ST datasheet M58PR256LE/512LE/001LE (September 2007) sections 4.7, 4.9, 5.1, 5.2, 6.1, 6.2; emulator `parts.c` `flash_0020_8819_pri`; Linux `cfi_cmdset_0001.c` (`ProgRegShift` → `writesize`) | from the datasheet; the emulator doesn't model it ([../emu-gaps/2026-12-07-m18-program-regions.md](../emu-gaps/2026-12-07-m18-program-regions.md)) |
+| 17 | The stock EL71 firmware keeps to fact 16: in 60 s from boot it makes 6,054 programs (2 erases), 5,771 control-mode (A halves only) and 283 first programs of object-mode regions, each starting on its region; none breaks a rule. It programs 1,967 words again (668 with the same value, 1,299 clearing more bits), all in control-mode regions. | el71 | stock trace replayed by `../spikes/S-lfs-block-size.assets/nortrace.py --whole` ([../spikes/S-lfs-block-size.md](../spikes/S-lfs-block-size.md), "The EL71's program regions") | verified (emulator trace of stock code) |
+| 18 | FW89's `/data` breaks fact 16: littlefs with prog_size 16 programs regions that already hold B-half data and puts B-half data into control-mode regions. The spike's scenario has 1,390 such programs, 12 at first boot; a real chip would fail them. With prog_size 1024 (one whole region per program) the host model replays 0. | el71 | [../spikes/S-lfs-block-size.md](../spikes/S-lfs-block-size.md) (`nortrace.py`, `lfsmodel.c`) | replay of the rules on the emulator's trace; not seen on hardware |
+| 19 | The S75's chips report PRI v1.3, which has no program regions. The stock S75 firmware programs words again in place: 2,800 words in about 60 s from boot (2,015 clearing more bits, 785 with the same value), 10,676 buffered programs of mostly 64 bytes, 3 erases. | s75 | CFI query (facts 2, 3); stock trace ([../spikes/S-lfs-block-size.md](../spikes/S-lfs-block-size.md), SmartFS) | verified (emulator trace of stock code) |
+| 20 | Both stock firmwares hold the same table of supported flash IDs as (vendor, device, index) words: EL71v45 from A12E0C84, S75v40lg1 from A13A4368. Entries: 0089:880C, 880F, 880D, 8810, 887E, 881C, 8819; 0020:880D, 8810, 8819; 0001:227E2218, 227E2230, 227E2223; 00EC:22FC0401, 22FD0401. 0001:227E:2230 is the Spansion/AMD MirrorBit part (command set 0x0002) that bsp gives the CF75's second variant and the Panasonic 705P. | el71, s75 | both fullflashes (read-only); `bsp/lib/data/board/siemens-cf75.toml`, `panasonic-705p.toml`; emulator `parts.c` `flash_0001_227e_2230_2200` | from stock data |
+| 21 | FW89 can't use a command set 0x0002 chip: `hal/src/cfi/cfi.c` `read_query` (lines 253-255) accepts 0x0001 and 0x0200 only, and the boot code programs an Intel/ST read-configuration register (`hal/src/boot/ebu.c` `FLASH_RCR`). On an emulated EL71 with the Spansion part `/data` stops at `data: FAIL probe no CFI flash`. | el71, s75 | FW89 source; emulator test board (spike, `tmp/` only) | verified (emulator) |
 
 ## How FW89 writes
 
@@ -85,7 +96,7 @@ its host test compares them):
 |---|---|---|
 | block_size | the board's data block: EL71 256 KiB, S75 128 KiB | littlefs needs block = erase unit |
 | block_count | EL71 157, S75 317 (map version 2, after the 8 MiB apps region) | |
-| read_size, prog_size | 16 B (MTD block size 16, factors 1) | the CPU reads any width; programs go through the write buffer in any word count (fact 12), so small units cost nothing and keep commits small |
+| read_size, prog_size | 16 B (MTD block size 16, factors 1) | the CPU reads any width; programs go through the write buffer in any word count (fact 12), so small units cost nothing and keep commits small. **Wrong for the EL71**: its program regions (fact 16) need prog_size 1024 (fact 18) |
 | cache_size | 1 KiB (factor 64) | the EL71's write buffer: a full cache is one buffered program; per open file plus two for the mount |
 | lookahead_size | 64 B | 512 blocks, more than either phone has: one allocation scan sees the whole region |
 | block_cycles | 200 (NuttX default) | |
@@ -178,6 +189,10 @@ only; on hardware every erase adds about a second.
 
 ## Not established
 
+- Whether a real EL71 refuses the programs fact 18 counts (a RAM-booted test that programs one
+  region twice in a spare data block and reads SR would show it).
+- Which flash each of the owner's phones has, and which phone has the Spansion part of fact 20;
+  bsp's `examples/flash_info` reads it without writing.
 - Program, erase and suspend timing on hardware, and whether erase suspend works with FW89's
   driver (the emulator can't show it, fact 13).
 - Whether a write through a window with WRITE set is really dropped on hardware (fact 10).
