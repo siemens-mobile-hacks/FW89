@@ -12,7 +12,10 @@ PMIC trace and the audio captured as WAV:
   4. Effects: the brightness is LIGHT_PWM1 in the PMIC trace (after the change and after the
      restart); the language is the screenshot settings-restart-ru after the restart; the volume
      is the RMS of confirm beeps (`fw89 audio beep 1`, its 1320 Hz part, inside the S75 stock
-     graph's passband) in the WAV: lower after the change, the same after the restart.
+     graph's passband) in the WAV: lower after the change, the same after the restart. The S75's
+     capture doesn't follow the loudspeaker gain
+     (doc/emu-gaps/2026-12-07-s75-loudspeaker-gain-not-captured.md): its levels are printed, not
+     judged.
   5. `fw89 sys reset`: every setting back at its default, the beep level and LIGHT_PWM1 as at
      the start; after another restart still so.
 The instance is always stopped. Screenshots: build/run/<name>/settings-*.png.
@@ -62,9 +65,9 @@ def menu_digit(app):
 SETTINGS_DIGIT = menu_digit('settings')
 # From the home screen to every change of CHANGED, through the screens (rows as in
 # apps/settings; Up and Down skip section rows).
-SCRIPT_SOUND = ['center', SETTINGS_DIGIT, 'center', 'left', 'left', 'left', 'left', 'left', 'down', 'right',
-                'right', 'down', 'center', 'down', 'center', 'down', 'center', 'soft_right',
-                'down', 'center', 'soft_right']
+SCRIPT_SOUND = ['center', SETTINGS_DIGIT, 'center', 'left', 'left', 'left', 'left', 'left', 'down',
+                'right', 'right', 'down', 'center', 'down', 'center', 'down', 'center',
+                'soft_right', 'down', 'center', 'soft_right']
 SCRIPT_DISPLAY = ['down', 'center', 'left', 'left', 'down', 'center', 'down', 'down', 'center',
                   'soft_right', 'soft_right']
 SCRIPT_TIME = ['down', 'center', 'down', 'down', 'center', 'down'] + ['right'] * 6 + ['soft_right']
@@ -225,6 +228,8 @@ def check(a, base):
     name = a.name or f'settings-{a.board}'
     rundir = ROOT / 'build/run' / name
     slider = a.board == 'el71'
+    # doc/emu-gaps/2026-12-07-s75-loudspeaker-gain-not-captured.md
+    levels_judged = a.board != 's75'
     run(EMU + ['start', name, '--device', f'siemens-{a.board}', '--flash', flash, '--serial',
                '--wav', '--trace-io', 'PMIC', '--trace-time'])
     try:
@@ -259,7 +264,7 @@ def check(a, base):
                 failures.append(f'restart: front is {phone.path}, expected settings/settings')
             shot(phone, a, rundir, 'restart-ru', failures)
             keys(phone, ['end'], failures, 'restart')
-            if None not in (level_default, level_changed, level_kept):
+            if levels_judged and None not in (level_default, level_changed, level_kept):
                 if level_changed > level_default - 6:
                     failures.append(f'volume: {level_changed:.1f} dBFS at 4 vs '
                                     f'{level_default:.1f} at 9, want at least 6 dB lower')
@@ -275,7 +280,8 @@ def check(a, base):
         check_values(phone, DEFAULTS, failures, 'reset', slider)
         check_pwm(rundir, 5, failures, 'reset')
         level_reset = beep_db(phone, rundir, failures, 'volume after reset')
-        if None not in (level_default, level_reset) and abs(level_reset - level_default) > 1.5:
+        if levels_judged and None not in (level_default, level_reset) and \
+                abs(level_reset - level_default) > 1.5:
             failures.append(f'reset: beep {level_reset:.1f} dBFS vs {level_default:.1f} '
                             'at the start (+-1.5 dB)')
         if restart(phone, failures, 'restart after reset'):
