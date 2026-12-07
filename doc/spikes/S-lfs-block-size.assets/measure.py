@@ -159,6 +159,7 @@ def main():
         dfs['play'] = ph.df()
 
         mark('copy')
+        ph.cmd('fs fill /data/music 0 1', r'fs: fill .*')  # no samples on a fresh /data
         ph.cmd('fs write /data/music/copied.mp3 3000000 7', r'fs: write .*', timeout=900)
         dfs['copy'] = ph.df()
 
