@@ -128,14 +128,16 @@ same machine. At 16 the host's latency shows in the one check that compares
 the phone with the host's clock (the NSH uptime ratio moved from 1.0000 ± 0.0004 to 1.006,
 against a 1 % limit), which is why `nuttx-nsh` runs alone.
 
-The measured values of three runs at 8 jobs, one at 1, 4 and 16, and the old serial run agree.
-The values that differ between any two runs do so for reasons the job count doesn't change: the
-host's clock (power's `CLOCK_REALTIME` and trace times of the commands the test sends, the player's
-"played to" of a track skipped by a key, the key-log's first event, the number of key presses
-in audiod's underrun test), random input (nor-data's power cuts and RWW address range), the
-10 ms tick (svc 10 or 20 µs a round trip, one PM_WADOG interval of 1010 ms instead of 1001 ms
-when a console command lands at the heartbeat) and small jitter (audiod's correlations 0.9994
-or 1.0000, positions ±0.05 s, display ±1 µs, card throughput 1122 or 1125 KiB/s).
+The measured values of three runs at 8 jobs, one at 1, 4 and 16, and the old serial run agree. The
+values that differ between any two runs do so for reasons the job count doesn't change: the host's
+clock (power's `CLOCK_REALTIME` and trace times of the commands the test sends, the player's "played
+to" of a track skipped by a key, the key-log's first event, the number of key presses in audiod's
+underrun test), random input (nor-data's power cuts and RWW address range), the 10 ms tick (svc 10
+or 20 µs a round trip, one PM_WADOG interval of 1010 ms instead of 1001 ms when a console command
+lands at the heartbeat), the phase of the PCM blocks (the silence between the DSP test's tones,
+15–45 ms: its WAV holds only what the PCM stream played, so dsp_test.py splits tones at 10 ms) and
+small jitter (audiod's correlations 0.9994 or 1.0000, positions ±0.05 s, display ±1 µs, card
+throughput 1122 or 1125 KiB/s).
 
 ### Lint rules
 
