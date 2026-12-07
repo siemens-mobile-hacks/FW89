@@ -90,6 +90,10 @@ bool dsp_pcm_running(void) {
 	return pcm.running;
 }
 
+unsigned int dsp_pcm_step(void) {
+	return pcm.running ? pcm.config.volume : 0;
+}
+
 size_t dsp_pcm_block_words(void) {
 	return pcm.running ? pcm.len : 0;
 }

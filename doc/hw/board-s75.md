@@ -105,6 +105,9 @@ drawing.
 |---|---|---|---|---|
 | 33 | The SGOLD2's earpiece driver isn't used: EP_P1-1 goes only to SW_TP1015 and EP_N1 is unconnected. EP_PA1-1 and EP_PA2 feed the PMIC's LINEB/LINEA as `VAFL`/`VAFR` through C1073/C1072 100N; EPREF-1 is on SW_TP1043. | s75 | p8/sheet10; p11/sheet13 | schematic |
 | 34 | One speaker (sheet17 "SPEAKER SOLUTION 1"): PMIC MONO1_OUT/MONO2_OUT (bridged) → R1701/R1702 0R → XG1702/XG1703. It serves both calls and ringing (inference: there's no other speaker output). The bsp agrees: a LOUDSPEAKER on PMIC:MONO and no RECEIVER. | s75 | p15/sheet17; bsp `siemens-sg2-x75.toml` | schematic |
+| 48 | The PMIC's audio inputs that **don't** pass the W2182: LINEA = `VAFR` and LINEB = `VAFL` (the SGOLD2's AFE line outputs EP_PA2/EP_PA1-1, fact 33), and RINGIN = `PM_RINGIN`, the SGOLD2's RF_STR1 ball (GPIO 57). The PMIC's I2S nets (I2S2_RXCLO/RXWAO/RXDAO, TXCLO/TXWAO/TXDAO) appear only on sheets 13 and 54, the SGOLD2's I2S2 nets only on sheets 10 and 54 (net index, p2): every I2S sample reaches the PMIC through the W2182 (fact 29). | s75 | p11/sheet13; p8/sheet10; p2 index | schematic |
+| 49 | **Hardware, owner's S75, run 7 (2026-12-06, W2182 unpowered):** `fw89 tone` and an MP3 from the RS-MMC card played on the SGOLD2 side as in the emulator (DSP block requests, no underruns, every PMIC write a stock one), but nothing came from the speaker. With the W2182 unpowered the I2S link to the PMIC (fact 48) is open. | s75 | owner's report via the coordinator; fact 48 | verified (hardware); cause: schematic |
+| 50 | The stock S75 (v40, emulator) uses RINGIN once in the first 45 s: at 9.848 s MONO_CONTROL = 0x04 (RINGIN) with GAIN_0 0x1C then 0x24, at 10.680 s back to 0x00. DAC_CONTROL stays 0x00 (no I2S playback). GPIO 57 is ALT2 output from 0.187 s (which peripheral drives it there isn't known). Its switch-on melody (4.72 s) goes through I2S (MONO_CONTROL 0x01, DAC_CONTROL 0x72). Digit keys pressed at the idle screen (about 40 s) made no PMIC audio writes, and LINEA/LINEB were never routed. | s75 | stock S75 v40 in the emulator, `--trace-io PMIC,GPIO`, 2026-12-06 (PCs A01CBBEC for GPIO 57) | from stock code (trace) |
 | 35 | Headset: PMIC STEREO1_OUT, STEREO2_OUT and PHANTOM_BUF_OUT → IO connector pins 8, 10, 9; headset microphone MICEA (12) and MICEB (14). The PMIC's MIC1A/MIC1B are wired through 33N (unlike the EL71). No headset-detect pin: detection goes through the IO connector's serial lines, as on the EL71. | s75 | p13/sheet15; p11/sheet13 | schematic (detection: inference) |
 
 ### Lights, vibra
@@ -186,3 +189,7 @@ Other board data:
   set the W2182 up and goes back to the DIF ([display.md](display.md) fact 30), so high is
   likely.
 - The `SERIAL_EN` level that enables the serial switch (as on the EL71).
+- A sound path without the W2182 (fact 48): the AFE line (LINEA/B) needs the stock S75's AFE and
+  PMIC values for it, which a trace of a stock call would show (the emulator has no documented
+  voice call); RINGIN needs the peripheral behind GPIO 57's ALT2. The AFE runs at 8 kHz (the bsp's
+  EL71 AFE test), so it would carry beeps and voice, not music.

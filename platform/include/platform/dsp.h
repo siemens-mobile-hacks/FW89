@@ -101,3 +101,5 @@ int dsp_pcm_volume(unsigned int step);
 /* Plays out what is queued, then silence, and stops (the stock stop sequence). */
 int dsp_pcm_stop(void);
 bool dsp_pcm_running(void);
+/* The volume step playback runs at, 0 when stopped. */
+unsigned int dsp_pcm_step(void);

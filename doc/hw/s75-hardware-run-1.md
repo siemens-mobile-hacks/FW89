@@ -88,6 +88,12 @@ The owner: the screen backlight came on and the screen was plain white; at the s
 camera flash LED on the back came on and stayed on steadily until the battery was taken out
 (the coordinator had asked for that at once). No further full-FW89 runs until the fix below.
 
+Run 7 (payload from 8d0e494, the W2182 unpowered): no light at all; the card mounted and
+`fw89 fs ls /card/SOUND` listed Cyrillic names; `fw89 tone 1000 2` (`done blocks=138
+underruns=0 silence=6`) and `fw89 audio play /card/SOUND/seledka.mp3` (playing, 44.1 kHz stereo,
+no underruns; DSP 2938 blocks, 2953 requests) were silent. Stats during the MP3:
+`decode_us=44460000 output_us=1190000 decoded=1087488 output=897280`, `ring_min_ms=1088`.
+
 ## Verified (hardware)
 
 | # | Fact | Source |
@@ -107,6 +113,7 @@ camera flash LED on the back came on and stayed on steadily until the battery wa
 | 13 | The RS-MMC card is identified as MMC (122 MiB, 12 MHz) and mounted read-only (T3.4b). | run 6 |
 | 14 | With IMSC set the pixel DMA completes: `display: ssd1286 132x176`, `fw89_main: ui 0`, no `dif: DMA timeout`. | run 6; [display.md](display.md) fact 45 |
 | 15 | The camera flash LED lights with the backlight when the W2182 is powered without the stock's set-up; the screen stays white. | run 6; [board-s75.md](board-s75.md) fact 47 |
+| 16 | Card, DSP and audiod run with the W2182 unpowered, but the speaker is silent: the I2S link passes the W2182. | run 7; [board-s75.md](board-s75.md) facts 48, 49 |
 
 ## From stock code (and the owner's v47 backup)
 

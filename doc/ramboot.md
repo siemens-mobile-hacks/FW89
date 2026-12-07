@@ -124,6 +124,11 @@ unpowered (MM_EN, GPIO 112, is never driven, as the boot ROM leaves it), `hal_di
 and UI don't start (`fw89_main: ui -19`), and `hal_light_display()` refuses to switch the
 backlight on. The S75 display needs the stock's W2182 register set-up first
 ([hw/display.md](hw/display.md) facts 30, 31, 45). The EL71 is unchanged.
+
+**S75 sound: none in RAM boot.** The S75's I2S link from the SGOLD2 to the PMIC passes through
+the W2182 too ([hw/board-s75.md](hw/board-s75.md) facts 29, 48, 49): tones and the player run and
+the PMIC is set up with the stock's values, but the speaker stays silent until the W2182 set-up
+exists.
 FW89's audio supply write is the stock's whole value 0x1D in RAM-boot images, not the
 read-modify-write of the flash image (which gives 0x3F after reset, a value the stock never
 writes).
