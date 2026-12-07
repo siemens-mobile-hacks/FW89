@@ -39,7 +39,7 @@ release, 3.24 MB debug; bare 4.8 KB.
 | PMIC watchdog | pin driven low then high | pin level kept, first toggle 1 s later ([hw/uart-boot.md](hw/uart-boot.md) fact 13) |
 | Console | 115200 | the rate `boot.sh --speed` set, measured from USART0 before the clock switch |
 | `/data` | littlefs on the flash's data region | littlefs on a 1 MiB RAM MTD, empty at every start (`CONFIG_FW89_RAMBOOT_DATA_SIZE`) |
-| DSP stream | from FW89's stock region | read in place from the stock firmware (`[dsp] stream` of the board overlay), same hash check |
+| DSP stream | from FW89's stock region | read in place from the stock firmware: the board overlay's `[dsp] stream` address first, else a search of the stock firmware's area for a stream with an accepted hash, so other firmware versions work too (the owner's S75 v47 has it at 0xA0CBE718, [hw/dsp-boot.md](hw/dsp-boot.md) fact 23) |
 | Memory card | read/write | **read-only**: the card driver reports it as not write-able, so FAT mounts it read-only (NuttX patch 0003) and refuses changes with EROFS; `platform/sd` refuses every write as well (`--card-write` turns writes on) |
 | PMIC | every value FW89 needs | **only the stock's values** (below); CHARGE_CONTROL never written |
 | Backlight, volume at start | level 5, step 10/12 | level 1 (PWM 0x08), step 2 |
@@ -75,6 +75,13 @@ firmware writes on the same phone ([hw/pmic-stock-writes.md](hw/pmic-stock-write
 S-S75 and S-EL71, and the earlier audio traces). `test/host/tools/test_ramboot.py` checks the
 compiled list against that table for both boards; `test/emu/ramboot_test.py` checks every PMIC
 write in its traces against it.
+
+The list was traced on the Dialog part 0x85. It holds for the stock's PMIC types 2 and 3
+(signatures 0x85 and 0x05, any revision), which take the same code paths
+([hw/pmic.md](hw/pmic.md) facts 16-19); the owner's S75 has the ST part 0x25 (type 3). Before
+the list, `hal/i2c` checks the identification read at start (`hal_pmic_id_allowed()`): for any
+other part every PMIC write is refused with `pmic: refused 0x<reg> (PMIC id 0x<id>: no stock
+values traced for it)`. Register reads are never refused.
 
 | Register | Allowed values | Stock source |
 |---|---|---|
@@ -114,19 +121,40 @@ volume starts at step 2 (S75 0xA3, EL71 0x98): the DSP manager's default step an
 default level (1 of 20, which maps to step 2). Its top step is the stock's maximum (0x87 and
 0x82).
 
-## Loading with boot.sh (S75 first, PL2303 cable)
+## Loading with boot.sh (S75 first, FT232R cable)
 
 `boot.sh` sends the preloader at the boot ROM's 115200 baud, switches to `--speed` with SET_SPEED,
 loads the payload in 4 KiB LZ4-compressed requests and starts it, then prints the phone's serial
 output until a NUL byte or Ctrl-C. It doesn't send the keyboard to the phone. FW89 keeps the
 console at the `--speed` rate.
 
-**Speed.** The bsp's default is 1,625,000 baud, which is exact for the phone (26 MHz / 16) but not
-a standard rate: only PL2303 chips that take a free divisor (HXD, TA, GC) can make it, and
-counterfeit "HX" chips often can't. Don't use it. **921600** is a standard rate of every PL2303 HX
-family chip (the phone makes 920,410, −0.13 %); **115200** works on every PL2303 and is the
-fallback. The bsp's host lists the PL2303 (067B:2303) among its adapters; `doc/wine_baudrate_fix`
-is only about non-standard rates under Wine.
+**Speed: 115200 is the reliable path; faster rates need the host fix.** The owner's cable is an
+FTDI **FT232R** (the PL2303 one was broken). On the owner's S75
+([hw/s75-hardware-run-1.md](hw/s75-hardware-run-1.md); [hw/uart-boot.md](hw/uart-boot.md)
+facts 14-18):
+
+- **The race:** boot.sh's host library sends SET_SPEED, waits for `drain()` and switches its own
+  rate at once. With the FT232R the end of the request was still leaving the adapter, the phone
+  got a broken request, dropped it without an answer and stayed at 115200; every HELLO at the new
+  rate then failed (`Timeout, preloader is not responding.` right after `CPU detected`). 921600
+  failed once in one try, 460800 twice in three.
+- **The fix:** a 20 ms pause after `drain()` in `Preloader89.setSpeed()` (@sie-js/serial). With it
+  the owner's phone loaded at 460800 and 614400 without a failure. It is a local change in the
+  owner's copy (/workspace/FW89-hw/bsp/node_modules), not in the bsp or this repo; the report for
+  the bsp and @sie-js/serial is
+  [emu-gaps/2026-12-06-bsp-set-speed-unrecoverable.md](emu-gaps/2026-12-06-bsp-set-speed-unrecoverable.md).
+- **Measured with the FT232R:** 115200 (no switch: works without the fix); with the fix 460800,
+  614400 and **921600** load and run (921600: about 30 s for the S75 debug payload; the owner's
+  helper now defaults to it). **1228800 isn't usable:** the FT232R makes 1.2 MBd there (−2.3 %);
+  the load completed but FW89's console was garbled.
+- **Without the fix:** use 115200 (`./s75.sh fw89-slow` on the owner's PC; the S75 debug load
+  takes about 2.5 min). 460800 then works about one time in three; after a timeout take the
+  battery out and try again (the preloader stops serving the PMIC watchdog after a lost switch,
+  and the phone switches itself off a few seconds later anyway).
+- The bsp's default **1,625,000** (exact for the phone: 26 MHz / 16, BG 0, FDV 0) **can't be made
+  by an FT232R**: it divides 3 MHz by n ≥ 2 in steps of 1/8 (plus the special 3 MHz and 2 MHz),
+  so the nearest rates are 1.5 MBd (−7.7 %) and 2 MBd (+23 %). Always pass `--speed`
+  ([emu-gaps/2026-12-06-bsp-default-speed-ft232r.md](emu-gaps/2026-12-06-bsp-default-speed-ft232r.md)).
 
 **Load times** (`node tools/ramboot/loadtime.mjs PAYLOAD…`: the bytes on the wire after the host's
 own LZ4, the preloader's bitwise CRC at 26 MHz per request and at GO, and 2 ms of USB turnaround
@@ -140,15 +168,15 @@ per request; an estimate, check it against the first real load):
 | EL71 release | 3.15 MB | 2.17 MB (69 %) | ~3 min 30 s | ~66 s | ~42 s |
 | EL71 debug | 3.24 MB | 2.24 MB (69 %) | ~3 min 35 s | ~68 s | ~44 s |
 
-About 11 s of the S75 debug load at 921600 is the preloader's bitwise CRC (11 ms per request and
+About 11 s of the S75 debug load is the preloader's bitwise CRC (11 ms per request and
 5.7 s at GO), not the cable. The full image is acceptable even at 115200 (two and a half minutes),
 so no smaller payload is needed. The release build saves little (the decoders are in both) and has
 no console commands, so use the debug build. A smaller payload (a small first stage that
 unpacks the rest on the phone) would gain little: the host already compresses every 4 KiB
 request with LZ4, and even deflate over the whole image (`gzip -9`, 1.17 MB for the S75 debug
-payload against 1.59 MB on the wire) would save about 5 s at 921600 and 40 s at 115200.
+payload against 1.59 MB on the wire) would save about 9 s at 460800 and 40 s at 115200.
 
-**Command lines** (Linux; the PL2303 shows up as `/dev/ttyUSB0`, check with `ls -l /dev/serial/by-id/`):
+**Command lines** (Linux; the FT232R shows up as `/dev/ttyUSB0`, check with `ls -l /dev/serial/by-id/`):
 
 ```sh
 cd /path/to/FW89
@@ -161,12 +189,13 @@ cmake -S third_party/bsp/examples/chip_id -B tmp/chip_id -DBOARD=siemens-s75 && 
 third_party/bsp/boot.sh -d /dev/ttyUSB0 --speed 115200 tmp/chip_id/app.bin
 # 1. FW89's bare-metal payload, slow and small
 third_party/bsp/boot.sh -d /dev/ttyUSB0 --speed 115200 build/s75-ram/fw89-bare.bin
-# 2. full FW89 with the debug console
-third_party/bsp/boot.sh -d /dev/ttyUSB0 --speed 921600 build/s75-ram-debug/fw89-s75.bin
-#    the same at the fallback rate, if 921600 loses bytes (the load stops with a timeout)
+# 2. full FW89 with the debug console, at the reliable rate (no speed switch)
 third_party/bsp/boot.sh -d /dev/ttyUSB0 --speed 115200 build/s75-ram-debug/fw89-s75.bin
-# 3. typing commands: after "fw89_main: ui 0", Ctrl-C boot.sh and open a terminal at the same rate
-picocom --baud 921600 --noreset /dev/ttyUSB0
+#    faster: needs the 20 ms pause after drain() in the host library (see "Speed"); without it
+#    the switch often fails ("preloader is not responding"): battery out, try again
+third_party/bsp/boot.sh -d /dev/ttyUSB0 --speed 921600 build/s75-ram-debug/fw89-s75.bin
+# 3. typing commands: after "fw89_main: ui …", Ctrl-C boot.sh and open a terminal at the same rate
+picocom --baud 115200 --noreset /dev/ttyUSB0
 ```
 
 On the EL71 the same with `el71` in the paths.
@@ -174,7 +203,7 @@ On the EL71 the same with `el71` in the paths.
 ## Hardware instructions (for T7.4)
 
 1. **Before:** charger unplugged; battery charged; the cable in the phone's connector and the
-   PL2303 in the PC; the phone **switched off**. Build the payloads on the PC first.
+   FT232R in the PC; the phone **switched off**. Build the payloads on the PC first.
 2. **Enter UART boot:** run the `boot.sh` line. It prints `Waiting for BootROM...`, sends the
    boot ROM's wake-up bytes and toggles DTR (which switches the phone on with cables wired for
    it). Then press the red key briefly (don't hold it). The boot ROM answers the host instead of
@@ -194,17 +223,24 @@ On the EL71 the same with `el71` in the paths.
    HB 2
    ```
 
-   Full FW89 adds `pmic: id 0x85 …`, `data: /data littlefs in RAM, 1024 KiB`,
-   `dsp: booted mask 0x0801 stream 14752 bytes sha256 c7e5cd6a …`, `display: ssd1286 132x176`,
+   Full FW89 adds `pmic: id 0x85 …` (0x25 on the owner's S75, an ST part),
+   `data: /data littlefs in RAM, 1024 KiB`, on a stock version other than the overlay's
+   `dsp: stream found at 0x…, not 0x…`, `dsp: booted mask 0x0801 stream 14752 bytes sha256
+   c7e5cd6a …`, on the S75 `display: panel strap abc: …`, `display: ssd1286 132x176`,
    `fw89_main: ui 0`, and the screen lights at its lowest level.
 4. **Stop and investigate, don't retry blindly, if:**
    - `EBL code is denied by bootloader.`: the chip is a secure-boot (r17) part; the bsp's
      unsigned preloader is refused and nothing ran. FW89 has no signed path (and won't forge one).
    - nothing after `Waiting for BootROM...`: wrong port, cable not seated, or the key press came
      too early or late; take the battery out, put it back, try again.
+   - `Timeout, preloader is not responding.` right after `CPU detected`: the speed switch was
+     lost (the race under "Speed"). Battery out, then again, or use 115200.
    - the load stops with a timeout: use 115200.
-   - any line `pmic: refused …`: FW89 wanted a PMIC value the stock never writes; it wasn't
-     written. Note the line for the coordinator.
+   - any line `pmic: refused …`: FW89 wanted a PMIC value the stock never writes, or the PMIC
+     isn't a part the list holds for; it wasn't written. Note the line for the coordinator.
+   - `display: panel strap abc: lr38826a` or `pcf8882`: a panel FW89 has no driver for; the
+     display stays off, the rest runs.
+   - `dif: DMA timeout: …` (two lines): the display's pixel DMA didn't finish; note both lines.
 5. **Back to stock:** take the battery out. Nothing on the phone was changed.
 
 ## What can still change the phone's state, and how it is prevented

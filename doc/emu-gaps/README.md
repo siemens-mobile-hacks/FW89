@@ -58,6 +58,10 @@ added three.
 | [2026-12-06-egprs-uplink-tbf-silent.md](2026-12-06-egprs-uplink-tbf-silent.md) | el71 | On an EDGE cell the phone acks its EGPRS uplink assignment but never sends; GPRS attach fails |
 | [2026-12-06-sd-card-no-read-access-time.md](2026-12-06-sd-card-no-read-access-time.md) | el71, s75 | The emulated card answers reads in 2 clocks although its CSD says 1.5 ms access time |
 | [2026-12-06-memory-timing-uncached-nor-copies.md](2026-12-06-memory-timing-uncached-nor-copies.md) | el71, s75 | Memory-timing mode charges copies from uncached NOR like cached SDRAM reads |
+| [2026-12-06-s75-panel-strap.md](2026-12-06-s75-panel-strap.md) | s75 | The panel strap on DIF_CS1 reads 000, so the stock (and FW89) take the "unknown panel" fallback |
+| [2026-12-06-usart-rate-not-enforced.md](2026-12-06-usart-rate-not-enforced.md) | el71, s75 | Any USART rate works: a host rate mismatch or a lost SET_SPEED can't be seen |
+| [2026-12-06-bsp-set-speed-unrecoverable.md](2026-12-06-bsp-set-speed-unrecoverable.md) | any (bsp, @sie-js/serial) | bsp report: a lost SET_SPEED isn't answered, retried or recovered, and the phone then switches off |
+| [2026-12-06-bsp-default-speed-ft232r.md](2026-12-06-bsp-default-speed-ft232r.md) | any (bsp) | bsp report: the default 1,625,000 baud can't be made by an FT232R |
 
 Not a gap: older automation scripts use `PMB887X_KEYSEQ`, which the current emulator no longer
 supports; the scripts are outdated.
