@@ -14,8 +14,10 @@ writes every flash change back to the copy), loaded by the bsp's boot.sh over th
     display-test (both screens equal to the flash build's golden, backlight level 1; on the S75
     the display is refused instead, doc/hw/board-s75.md facts 45-47), key-log
     (two keys pressed and released), power-info, dsp-info (volume step 2) and a 1 s tone at
-    step 2, found in the WAV capture; a directory card (emulator vvfat) mounted read-only, its
-    file listed, a write refused by platform/sd and the directory unchanged afterwards. With
+    step 2, found in the WAV capture; the tick's lines (GPTU0 measured at 26 MHz against the
+    STM, 1000 ticks in about 1000 interrupts) and CLOCK_REALTIME advancing with the RTC over
+    30 s (`fw89 time` twice, doc/hw/timers.md fact 9); a directory card (emulator vvfat)
+    mounted read-only, its file listed, a write refused by platform/sd and the directory unchanged afterwards. With
     --card mmc the same files are on a FAT image presented as an MMC card (QEMU's eMMC model,
     doc/emu-gaps/2026-12-06-no-mmc-card.md), which must be identified as "mmc" at 12 MHz and be
     byte-identical afterwards: the owner's RS-MMC step on the S75 (doc/ramboot.md).
@@ -58,6 +60,9 @@ GPIO_WRITE = re.compile(r'^\[\s*([0-9.]+)\]\s+\[GPIO\] WRITE\[4\] [0-9A-F]+: ([0
 REST_LOW = 0x500  # manual output low (doc/hw/board-el71.md fact 63)
 EL71_REST_PINS = (63, 112, 17)
 UI_UP = {'el71': r'fw89_main: ui 0', 's75': r'fw89_main: ui -19'}
+TIME_LINE = r'time: now=(\d+) rtc=(\d+)'
+TIME_SPAN_S = 30  # between the two "fw89 time" lines
+GPTU_HZ = 26000000  # FPI2 on the oscillator, as the emulator models it
 BANNER = r'FW89 [0-9a-f]{8}(-dirty)? board=BOARD hwid=\d+ cpu=104 .*ram-boot \(flash read-only\)'
 SPEED = {'bare': 115200, 'fw89': 921600}
 KEYS = {'el71': [('up', 'NAV_UP'), ('2', 'NUM2')], 's75': [('up', 'NAV_UP'), ('2', 'NUM2')]}
@@ -275,7 +280,45 @@ def check_display(name, board, rundir, serial, failures):
         failures.append('display-test: the backlight was not at level 1')
 
 
+def read_time(name, serial):
+    """fw89 time's CLOCK_REALTIME and RTC seconds, the newest line."""
+    before = len(re.findall(TIME_LINE, serial.read_text(errors='replace')))
+    if not emu_ok('serial', name, '--send', r'fw89 time\r', '--expect', TIME_LINE, '--timeout',
+                  20):
+        return None
+    found = re.findall(TIME_LINE, serial.read_text(errors='replace'))
+    return tuple(map(int, found[-1])) if len(found) > before else None
+
+
+def check_tick(name, serial, start, failures):
+    """CLOCK_REALTIME against the RTC since `start`: the clock that ran four times fast on the
+    owner's EL71 must advance with the RTC (doc/hw/timers.md fact 9). Then the tick's measured
+    GPTU0 rate and its interrupts in the first 1000 ticks (fact 11), logged at 10 s."""
+    if start is None:
+        failures.append('time: no first "fw89 time" line')
+    else:
+        time.sleep(max(0.0, start[0] + TIME_SPAN_S - time.monotonic()))
+        end = read_time(name, serial)
+        if end is None:
+            failures.append('time: no second "fw89 time" line')
+        else:
+            now_s, rtc_s = end[0] - start[1], end[1] - start[2]
+            print(f'time: CLOCK_REALTIME +{now_s} s, RTC +{rtc_s} s', flush=True)
+            if rtc_s < TIME_SPAN_S - 1 or abs(now_s - rtc_s) > 2:
+                failures.append(f'time: CLOCK_REALTIME +{now_s} s while the RTC advanced '
+                                f'+{rtc_s} s')
+    text = serial.read_text(errors='replace')
+    m = re.search(r'tick: GPTU0 (\d+) Hz against the STM', text)
+    if not m or abs(int(m.group(1)) - GPTU_HZ) > GPTU_HZ // 50:
+        failures.append(f'tick: GPTU0 not measured at {GPTU_HZ} Hz ({m and m.group(0)!r})')
+    m = re.search(r'tick: 1000 ticks in (\d+) GPTU0 interrupts', text)
+    if not m or abs(int(m.group(1)) - 1000) > 20:
+        failures.append(f'tick: 1000 ticks not in about 1000 interrupts ({m and m.group(0)!r})')
+
+
 def check_rest(name, board, rundir, serial, failures):
+    first = read_time(name, serial)
+    start = (time.monotonic(), *first) if first else None
     if expect(name, 'fw89 key-log', r'key-log: on', failures):
         for qemu_key, key in KEYS[board]:
             emu_ok('key', name, qemu_key)
@@ -299,6 +342,7 @@ def check_rest(name, board, rundir, serial, failures):
             failures.append('tone: FAIL')
 
     check_player(name, failures)
+    check_tick(name, serial, start, failures)
     if board == 'el71':
         check_poweroff(name, rundir, failures)
 

@@ -164,6 +164,13 @@ USART rates and the PMIC watchdog ([../emu-gaps/README.md](../emu-gaps/README.md
   `ui/port/port_nuttx.c`, `platform/watchdog/watchdog.c`). Run 5 confirmed that on hardware
   (fact 11). A single broken byte is what the adapter sees when the phone's TX line glitches or
   collapses (cable or battery handled); it didn't come back and stays unexplained.
+- **decode_us in run 7:** NuttX's tick ran about four times fast on these payloads, as measured
+  on the EL71 ([timers.md](timers.md) fact 9), and decode_us is CLOCK_MONOTONIC time: 44.46 s
+  are about 11.1 s of real decoding for 24.7 s of audio (1,087,488 frames at 44.1 kHz), about
+  45 % of the CPU, close to the EL71's 41 %. The same applies to every tick-based wait in runs
+  1-7: the DIF's 1 s DMA timeout lasted about 0.25 s, and hal_msleep() settles were a quarter
+  as long. Run 6 shows the DMA completes with IMSC set, so the short timeout didn't cause
+  `ui -110`. Fixed in H1 (timers.md fact 11).
 - **Turn-off 0x0a / 0x12 / 0x08:** in the stock's terms "by register", "undervoltage VBATT", "by
   register". The old payload printed 0x08 as "watchdog-max" by reading the raw byte as a reason
   code. On the S75 RAM-boot FW89 can't write POWER at all, so bit 3 isn't an FW89 switch-off
