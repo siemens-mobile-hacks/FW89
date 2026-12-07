@@ -149,6 +149,12 @@ files = ["assets/fonts/pixel/OFL-Unifont.txt"]
 when = "compact"
 
 [[component]]
+row = "Viktor89 snowflake (boot image, from SE89 commit `3b6ca34`)"
+name = "Viktor89 snowflake"
+license = "CC0-1.0"
+files = ["assets/images/boot/LICENSE-CC0.txt"]
+
+[[component]]
 row = "OsmocomBB `layer23` (mobile, modem), libosmo-gprs, libosmocore, talloc"
 name = "Osmocom"
 license = "GPL-2.0+, AGPL-3.0+"
@@ -158,9 +164,7 @@ when = "telephony"
 
 [exempt]
 "third_party/osmocom" = "FW89's own build and port of the Osmocom sources; their licences come with the fetched sources ({osmocom})"
-"assets/images/boot" = "owner-supplied asset (Viktor89 snowflake), no licence text"
 
 [excluded]
 "printf (eyalroz, the bsp's nested submodule)" = "linked only into bare-metal test programs"
 "SE89 `tools/emu.py`" = "host tool"
-"Viktor89 snowflake (boot image, from SE89 commit `3b6ca34`)" = "owner-supplied asset without a licence text"

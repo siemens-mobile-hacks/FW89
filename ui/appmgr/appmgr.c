@@ -19,6 +19,8 @@
 
 static struct fw89_app apps[APP_MAX];
 static unsigned napps;
+/* The apps the main menu lists (indexes into apps), without the menu_hidden ones. */
+static unsigned menu_apps[APP_MAX], nmenu;
 static fw89_screen *home_s, *menu_s, *sw_s;
 static struct fw89_app *fg; /* the app in front, or NULL for the system screens */
 static bool menu_open, sw_open;
@@ -644,29 +646,31 @@ static const char *menu_status(struct fw89_app *a, char *buf, size_t len, bool *
 static void menu_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	(void)s;
 	static char sub[APP_MAX][FW89_MEDIA_TEXT];
+	struct fw89_app *a = &apps[menu_apps[i]];
 	bool data;
-	r->icon = apps[i].def->icon;
-	r->label = ui_tr(apps[i].def->name);
-	r->sub = menu_status(&apps[i], sub[i], sizeof(sub[i]), &data);
+	r->icon = a->def->icon;
+	r->label = ui_tr(a->def->name);
+	r->sub = menu_status(a, sub[i], sizeof(sub[i]), &data);
 	if (data)
 		r->flags |= FW89_ROW_DATA2;
 }
 
 static void menu_build(fw89_screen *s) {
 	fw89_title(s, ui_tr("ui.menu"));
-	if (!napps) {
+	if (!nmenu) {
 		fw89_empty(s, FW89_ICON_SQUARES_FOUR, ui_tr("ui.no_apps_installed"), NULL);
 		fw89_softkeys(s, NULL, FW89_ICON_NONE, ui_tr("ui.back"));
 		return;
 	}
-	fw89_list(s, napps, FW89_ROW_MENU, menu_row, 0);
+	fw89_list(s, nmenu, FW89_ROW_MENU, menu_row, 0);
 	fw89_list_digits(s, true);
 	fw89_softkeys(s, NULL, FW89_ICON_CHECK, ui_tr("ui.back"));
 }
 
 static void menu_activate(fw89_screen *s, unsigned row) {
 	(void)s;
-	user_open(&apps[row]);
+	if (row < nmenu)
+		user_open(&apps[menu_apps[row]]);
 }
 
 static const struct fw89_screen_def menu_def = {
@@ -1037,8 +1041,12 @@ static fw89_screen *sys_screen(
 
 void ui_appmgr_init(void) {
 	napps = 0;
-	for (unsigned i = 0; fw89_app_table[i] && napps < APP_MAX; i++)
+	nmenu = 0;
+	for (unsigned i = 0; fw89_app_table[i] && napps < APP_MAX; i++) {
+		if (!fw89_app_table[i]->menu_hidden)
+			menu_apps[nmenu++] = napps;
 		apps[napps++].def = fw89_app_table[i];
+	}
 	home_s = sys_screen(&home_def, home_body);
 	menu_s = sys_screen(&menu_def, NULL);
 	sw_s = sys_screen(&sw_def, sw_body);

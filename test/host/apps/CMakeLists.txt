@@ -1,0 +1,19 @@
+# SPDX-License-Identifier: MIT
+#
+# Apps' own logic that needs no UI, with ASan and UBSan: the Files app's operation thread
+# (apps/files/fop.c, T6.2).
+enable_language(C)
+find_package(Threads REQUIRED)
+set(APPS_SANITIZE -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer)
+
+add_executable(test_fop test_fop.c "${FW89_ROOT}/apps/files/fop.c")
+set_target_properties(test_fop PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+target_include_directories(test_fop PRIVATE "${FW89_ROOT}/apps/files")
+target_compile_definitions(test_fop PRIVATE _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE)
+target_compile_options(test_fop PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wshadow -Werror
+	${APPS_SANITIZE})
+target_link_options(test_fop PRIVATE ${APPS_SANITIZE})
+target_link_libraries(test_fop PRIVATE Threads::Threads)
+add_test(NAME apps.test_fop COMMAND test_fop "${CMAKE_CURRENT_BINARY_DIR}/work")
+set_tests_properties(apps.test_fop PROPERTIES ENVIRONMENT
+	"ASAN_OPTIONS=detect_leaks=1:exitcode=99;UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:exitcode=98")

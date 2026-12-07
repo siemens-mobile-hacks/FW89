@@ -1,18 +1,17 @@
 # SPDX-License-Identifier: MIT
 #
 # A walk through Settings and About (apps/settings, apps/about; doc/ui/README.md, "Settings"),
-# shared by the host golden test (test/host/ui/runner.c, ctest ui.settings.<board>, whose menu
-# has only these two apps) and the emulator test (test/emu/settings_test.py, whose debug menu has
-# the demo apps first; Settings is next to last in either). "shot NAME" compares the screen with
-# goldens/<board>/settings-NAME.png (host) or test/emu/<board>/goldens/settings-NAME.png
-# (emulator). Every value it changes is put back by Reset settings near the end.
+# shared by the host golden test (test/host/ui/runner.c, ctest ui.settings.<board>, whose app
+# table has only these two apps) and the emulator test (test/emu/settings_test.py, whose debug
+# menu has the demo apps first). Settings is the menu's last row in either: About isn't listed.
+# "shot NAME" compares the screen with goldens/<board>/settings-NAME.png (host) or
+# test/emu/<board>/goldens/settings-NAME.png (emulator). Every value it changes is put back by Reset settings near the end.
 cfg noanim=1 hold=1 clock=14:41 date=2026-12-06 lang=en theme=dark build=fixed
 status batt=76 card=1 play=none charging=0 locked=0
 expect home
 key center
 expect menu
-key up                       # wraps to About, the last app
-key up
+key up                       # wraps to Settings, the last app (About isn't listed)
 key center
 expect settings/settings
 shot list

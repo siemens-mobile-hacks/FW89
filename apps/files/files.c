@@ -1,0 +1,254 @@
+/* SPDX-License-Identifier: MIT */
+/* The Files app: its lifecycle, card events, drives, paths and texts (files.h). */
+#include <errno.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <strings.h>
+#include <sys/statvfs.h>
+
+#include "files.h"
+
+/* /data's own folders: the phone's settings, caches and app files, not the user's. */
+static const char *const system_dirs[] = {"apps", "cache", "settings"};
+
+struct files *files_of(fw89_screen *s) {
+	return fw89_app_data(fw89_screen_app(s));
+}
+
+void files_front(fw89_screen *s) {
+	files_of(s)->front = s;
+}
+
+void files_screen_gone(fw89_screen *s) {
+	struct files *f = files_of(s);
+	if (f && f->front == s)
+		f->front = NULL;
+}
+
+/* --- Drives and paths ----------------------------------------------------------------------- */
+
+int files_drive_of(const char *path) {
+	if (fw89_path_within(path, FW89_DIR_DATA))
+		return DRIVE_PHONE;
+	if (fw89_path_within(path, FW89_DIR_CARD))
+		return DRIVE_CARD;
+	return DRIVE_NONE;
+}
+
+const char *files_drive_root(int drive) {
+	return drive == DRIVE_CARD ? FW89_DIR_CARD : FW89_DIR_DATA;
+}
+
+const char *files_drive_name(int drive) {
+	return fw89_tr(drive == DRIVE_CARD ? "files.card" : "files.phone");
+}
+
+bool files_drive_ready(int drive) {
+	if (drive != DRIVE_CARD)
+		return true;
+	struct fw89_status st;
+	fw89_status_get(&st);
+	return st.card == FW89_CARD_MOUNTED;
+}
+
+bool files_system_dir(const char *dir, const char *name) {
+	if (strcmp(dir, FW89_DIR_DATA))
+		return false;
+	for (size_t i = 0; i < sizeof(system_dirs) / sizeof(system_dirs[0]); i++)
+		if (!strcmp(name, system_dirs[i]))
+			return true;
+	return false;
+}
+
+void files_display_path(char *buf, size_t len, const char *path) {
+	int d = files_drive_of(path);
+	if (d == DRIVE_NONE) {
+		snprintf(buf, len, "%s", path);
+		return;
+	}
+	snprintf(buf, len, "%s%s", files_drive_name(d), path + strlen(files_drive_root(d)));
+}
+
+size_t files_name_max(int drive) {
+	return drive == DRIVE_PHONE ? FW89_NAME_MAX_DATA : 255;
+}
+
+bool files_space(int drive, uint64_t *avail, uint64_t *total, uint64_t *bsize) {
+	struct statvfs v;
+	if (!files_drive_ready(drive) || statvfs(files_drive_root(drive), &v) != 0 || !v.f_blocks)
+		return false;
+	uint64_t unit = v.f_frsize ? v.f_frsize : v.f_bsize;
+	*avail = (uint64_t)v.f_bavail * unit;
+	*total = (uint64_t)v.f_blocks * unit;
+	if (bsize)
+		*bsize = unit;
+	return true;
+}
+
+const char *files_subst(
+        char *buf, size_t len, const char *key, const char *name, const char *value) {
+	char k[24];
+	const char *t = fw89_tr(key);
+	snprintf(k, sizeof(k), "{%s}", name);
+	const char *at = strstr(t, k);
+	if (!at)
+		snprintf(buf, len, "%s", t);
+	else
+		snprintf(buf, len, "%.*s%s%s", (int)(at - t), t, value, at + strlen(k));
+	return buf;
+}
+
+void files_free_text(char *buf, size_t len, uint64_t bytes) {
+	char size[32];
+	fw89_format_size(size, sizeof(size), bytes);
+	files_subst(buf, len, "ui.free", "size", size);
+}
+
+/* --- Errors --------------------------------------------------------------------------------- */
+
+const char *files_error_text(char *buf, size_t len, int err, int drive) {
+	char n[16];
+	/* ENODEV: storaged took the card away before the UI heard of it. */
+	if ((drive == DRIVE_CARD && !files_drive_ready(DRIVE_CARD)) || err == -ENODEV)
+		return fw89_tr("files.err_removed");
+	switch (err) {
+		case -ENOSPC:
+			return fw89_tr(drive == DRIVE_CARD ? "files.err_card_full" : "files.err_phone_full");
+		case -EROFS:
+			return fw89_tr("files.err_readonly");
+		case -ENAMETOOLONG:
+			return fw89_tr("files.err_long");
+		case -EEXIST:
+			return fw89_tr("files.name_taken");
+		case -ENOENT:
+			return fw89_tr("files.err_gone");
+		case -EIO:
+			return fw89_tr("files.err_io");
+		case -EINVAL:
+			return fw89_tr("files.name_bad");
+		default:
+			snprintf(n, sizeof(n), "%d", -err);
+			return files_subst(buf, len, "files.err_other", "n", n);
+	}
+}
+
+void files_error(fw89_screen *s, const char *title_key, int err, int drive) {
+	char buf[96];
+	struct fw89_dialog d = {.icon = FW89_ICON_WARNING,
+	        .tone = FW89_TONE_WARN,
+	        .title = fw89_tr(title_key),
+	        .text = files_error_text(buf, sizeof(buf), err, drive),
+	        .left = fw89_tr("ui.ok")};
+	fw89_dialog_show(s, &d);
+}
+
+/* --- File types ----------------------------------------------------------------------------- */
+
+static bool ext_in(const char *name, const char *const *list, size_t n) {
+	const char *e = fw89_path_ext(name);
+	for (size_t i = 0; i < n; i++)
+		if (!strcasecmp(e, list[i]))
+			return true;
+	return false;
+}
+
+bool files_is_audio(const char *name) {
+	static const char *const audio[] = {
+	        "mp3", "m4a", "aac", "flac", "ogg", "oga", "wav", "amr", "awb"};
+	return ext_in(name, audio, sizeof(audio) / sizeof(audio[0]));
+}
+
+uint16_t files_icon(const char *name, bool dir) {
+	static const char *const image[] = {"jpg", "jpeg", "png", "gif", "bmp"};
+	static const char *const text[] = {"txt"};
+	static const char *const list[] = {"m3u", "m3u8"};
+	if (dir)
+		return FW89_ICON_FOLDER_SIMPLE | FW89_ICON_FILL;
+	if (files_is_audio(name))
+		return FW89_ICON_FILE_AUDIO;
+	if (ext_in(name, list, sizeof(list) / sizeof(list[0])))
+		return FW89_ICON_PLAYLIST;
+	if (ext_in(name, image, sizeof(image) / sizeof(image[0])))
+		return FW89_ICON_FILE_IMAGE;
+	if (ext_in(name, text, sizeof(text) / sizeof(text[0])))
+		return FW89_ICON_FILE_TEXT;
+	return FW89_ICON_FILE;
+}
+
+/* --- The library ---------------------------------------------------------------------------- */
+
+#define RESCAN_MS    2000
+#define RESCAN_TRIES 15
+
+static void rescan(void *ctx) {
+	struct files *f = ctx;
+	f->rescan = NULL;
+	/* mediad refuses while a scan runs: ask again later, so the last change is seen. */
+	if (fw89_media_rescan() == -EBUSY && ++f->rescan_tries < RESCAN_TRIES)
+		f->rescan = fw89_timer_start(f->app, RESCAN_MS, false, rescan, f);
+}
+
+void files_media_changed(struct files *f, const char *path) {
+	if (!fw89_path_within(path, FW89_DIR_CARD) && !fw89_path_within(path, "/data/music") &&
+	        !fw89_path_within("/data/music", path))
+		return;
+	fw89_timer_stop(f->rescan);
+	f->rescan = NULL;
+	f->rescan_tries = 0;
+	rescan(f);
+}
+
+/* --- The app -------------------------------------------------------------------------------- */
+
+static void on_event(const struct fw89_event *ev, void *ctx) {
+	struct files *f = ctx;
+	if (ev->type != FW89_EV_CARD || ev->u.card.state == f->card)
+		return;
+	f->card = ev->u.card.state;
+	files_card_changed(f);
+}
+
+static int files_create(fw89_app *app) {
+	struct files *f = calloc(1, sizeof(*f));
+	if (!f)
+		return -ENOMEM;
+	struct fw89_status st;
+	fw89_status_get(&st);
+	f->app = app;
+	f->card = st.card;
+	fw89_app_set_data(app, f);
+	f->sub = fw89_subscribe(app, FW89_EV_MASK(FW89_EV_CARD), on_event, f);
+	if (!fw89_screen_push(app, &files_drives_def, NULL))
+		return -ENOMEM;
+	return 0;
+}
+
+static void files_resume(fw89_app *app) {
+	struct files *f = fw89_app_data(app);
+	struct fw89_status st;
+	fw89_status_get(&st);
+	f->card = st.card;
+	/* Other apps may have changed files meanwhile (a saved playlist). */
+	for (struct files_folder *d = f->folders; d; d = d->next)
+		d->stale = true;
+}
+
+static void files_destroy(fw89_app *app) {
+	struct files *f = fw89_app_data(app);
+	if (f->op.op) {
+		fop_cancel(f->op.op);
+		fop_finish(f->op.op);
+	}
+	free(f);
+}
+
+const struct fw89_app_def fw89_app_files = {
+        .id = "files",
+        .name = "files.name",
+        .status = "files.status",
+        .icon = FW89_ICON_FOLDER_SIMPLE,
+        .create = files_create,
+        .resume = files_resume,
+        .destroy = files_destroy,
+};

@@ -5,7 +5,8 @@
 # on the block driver /dev/mmcsd0 (os/nuttx/boards/pmb887x/src/fw89_card.c). The FAT sector
 # buffers come from fat_dma_alloc (cache-line aligned, fw89_card.c), so they go to the card by
 # DMA without a bounce copy. readdir() returns names of up to NAME_MAX = 255 bytes of UTF-8
-# (NuttX's default is 32).
+# (NuttX's default is 32). FAT dates are read and written (T6.2, the Files app's Info): NuttX
+# converts them with gmtime/timegm, so the card holds UTC like CLOCK_REALTIME.
 #
 CONFIG_FAT_DMAMEMORY=y
 CONFIG_FAT_LCNAMES=y
@@ -13,4 +14,5 @@ CONFIG_FAT_LFN=y
 CONFIG_FAT_LFN_UTF8=y
 CONFIG_FAT_MAXFNAME=255
 CONFIG_FS_FAT=y
+CONFIG_FS_FATTIME=y
 CONFIG_NAME_MAX=255

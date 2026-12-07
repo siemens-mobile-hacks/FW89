@@ -128,3 +128,7 @@ const char *fw89_tr(const char *key) {
 const char *fw89_trn(const char *key, long n, char *buf, size_t len) {
 	return ui_trn(key, n, buf, len);
 }
+
+void fw89_format_size(char *buf, size_t len, uint64_t bytes) {
+	ui_size_text(buf, len, bytes);
+}

@@ -155,8 +155,9 @@ conventions above.
 The menu's order is `FW89_APP_ORDER` in the top-level `CMakeLists.txt`; debug builds put their
 demo and sample apps (UI demo, Hello) before Music, so 1–3 are those two and Music there. The
 status line is live for Music (the queued song) and Files (the card's free space, "{size} free");
-the other apps show their own status string. About (`apps/about`, opened from Settings' last row)
-is an app too and comes last; the menu lists every app, so it shows there as well.
+the other apps show their own status string. About (`apps/about`) is an app too, but the menu
+doesn't list it (its definition sets `menu_hidden`, SDK 0.5): it opens only from Settings' last
+row, and shows in the switcher while it runs (owner's decision, 2026-12-07).
 
 Why a list at 132×176: a three-column grid cell is 41 px wide, too narrow for "Настройки" at the
 10 px label size; even the two-column grid on the page clips it by 1 px (the fit check reports

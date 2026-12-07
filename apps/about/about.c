@@ -274,4 +274,5 @@ const struct fw89_app_def fw89_app_about = {
         .status = "settings.about_status",
         .icon = FW89_ICON_INFO,
         .create = about_create,
+        .menu_hidden = true,
 };

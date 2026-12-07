@@ -214,6 +214,13 @@ tier_emu() {
 			>"build/check-emu-$board-idle.log" 2>&1 || status=1
 		grep -E '^(lock|widget|wallpaper|FAIL|PASS)' "build/check-emu-$board-idle.log"
 		# --- end of T6.1 idle
+		# --- T6.2 files: test/emu/files.walk against test/emu/<board>/goldens/files-*.png (copy,
+		# move, delete, rename, new folder, Unicode names, the card pulled mid-copy), /data checked
+		# with "fw89 card tree", the card image on the host and with fsck.vfat -n
+		python3 test/emu/files_test.py --board "$board" --name "$tree-files-$board" \
+			>"build/check-emu-$board-files.log" 2>&1 || status=1
+		grep -E '^(files_test|FAIL|PASS)' "build/check-emu-$board-files.log"
+		# --- end of T6.2 files
 		# --- T7.5 RAM boot: the bare and fw89 payloads through the bsp's boot.sh in serial-boot
 		# mode; display, keys, power-info, a quiet tone, a read-only card, stock PMIC writes only,
 		# and the flash byte-identical afterwards
