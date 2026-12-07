@@ -449,6 +449,7 @@ python3 tools/fw89.py flash --board el71             # build/el71/flash.bin from
 python3 tools/fw89.py run --board el71 --seconds 20  # build, flash, boot, print the serial console
 python3 tools/fw89.py run --board s75 --sdcard tmp/card/card  # with a memory card: a directory or FAT image (D25)
 python3 tools/fw89.py run --board el71 --data-dir tmp/data  # /data pre-loaded with the files in tmp/data
+python3 tools/fw89.py flash --board s75 --no-samples  # without the sample music in /data/music/samples
 python3 tools/fw89.py mklfs --board s75 --dir tmp/data --out tmp/data.lfs  # just the littlefs image
 python3 tools/fw89.py clean [--board el71] [--debug|--release]
 ```
@@ -460,9 +461,14 @@ sets the parallelism (default: all CPUs). `run` names its emulator instance `<tr
 (`--name` to change it), passes arguments after `--` to QEMU, stops the instance at Ctrl-C or
 after `--seconds` (`--keep` leaves it running), and takes `--no-build`. `flash` and `run` take
 `--base FILE` instead of the environment variable, and `--debug` and `--config` like `build`.
-`--data-dir` (and `mklfs`) build `tools/mklfs` into `build/tools/` and format a littlefs image of
-the board's data region holding the directory, which `fw89img build-flash --data-image` writes;
-without it the region is erased and the firmware formats it at its first boot. The emulator keeps
+`flash` and `run` (and `mklfs`) build `tools/mklfs` into `build/tools/` and format a littlefs
+image of the board's data region, which `fw89img build-flash --data-image` writes. By default it
+holds the sample music of `assets/samples/` in `/data/music/samples/` (D37; one file per format,
+made by `tools/samples/gen.py`, see `assets/samples/PROVENANCE`) plus, with `--data-dir`, the
+files of that directory: both are copied into `<out>/data-staging/`, the directory itself is not
+changed, and its files win over a sample at the same path. `--no-samples` leaves the samples out;
+with neither, the region is erased and the firmware formats it at its first boot. `mklfs` images
+only `--dir`. The emulator keeps
 nothing the phone writes unless the instance is started with `emu.py start --rw`.
 
 ### What `build` does

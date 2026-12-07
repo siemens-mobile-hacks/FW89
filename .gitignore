@@ -7,9 +7,10 @@ node_modules/
 *.bin
 *.img
 
-# WAV files are allowed only as test material.
+# WAV files are allowed only as test material and as the built-in sample music (D37).
 *.wav
 !/test/**/*.wav
+!/assets/samples/*.wav
 
 # The lint self-tests need deliberately bad file names.
 !/test/lint/**
