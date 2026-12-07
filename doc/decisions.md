@@ -904,8 +904,9 @@ it must read GPIO3's pin function back again.
   the boot ROM, so a broken FW89 in the firmware slot stays recoverable.
 - web-tools hazard (reported to the owner, not FW89's code): `makeDumpFileName()` names dumps from
   0x1000000 up with three hex digits (`_From_100`), which `getAddrFromFileName()` rejects, so the
-  flasher page reloads such a file at offset 0 — the bootcore. Rename such files to four digits
-  (`_From_0100`) before loading them.
+  flasher page reloads such a file at offset 0 — the bootcore. Fixed in sieflasher 295cea0 (four
+  digits from 16 MiB on) and picked up by web-tools; older dumps named `_From_1xx` must be renamed
+  to four digits (`_From_0100`) before loading them.
 - Proposed, not started: a `fw89img regions` task (region files `<board>-<region>_From_<HHHH>.bin`,
   four hex digits, a manifest, refusal when a write range touches a kept region).
 - Open: whether a backup of the owner's own EL71 exists (EL71v45 may not be from that phone); the
