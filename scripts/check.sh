@@ -233,12 +233,10 @@ tier_emu() {
 		grep -E '^(PASS|FAIL|[a-z0-9]+: BSIC)' "build/check-emu-$board-gsm-sync.log"
 		# --- end of S8.2 GSM sync
 		# --- GSM layer 1 (platform/gsm-l1): the cell, BCCH/CCCH, RACH and the assignment,
-		# the SDCCH/4 with SABM and UA; the EL71's fullflash for now
-		if [ "$board" = el71 ]; then
-			python3 test/emu/gsm-l1/run.py --board "$board" --name "$tree-gsm-l1" \
-				>"build/check-emu-$board-gsm-l1.log" 2>&1 || status=1
-			grep -E '^(PASS|FAIL|el71: (FBSB|RACH|SDCCH))' "build/check-emu-$board-gsm-l1.log"
-		fi
+		# the SDCCH/4 with SABM and UA
+		python3 test/emu/gsm-l1/run.py --board "$board" --name "$tree-gsm-l1" \
+			>"build/check-emu-$board-gsm-l1.log" 2>&1 || status=1
+		grep -E "^(PASS|FAIL|$board: (FBSB|RACH|SDCCH))" "build/check-emu-$board-gsm-l1.log"
 		# --- end of GSM layer 1
 	done
 	[ "$ran" -eq 1 ] || return "$SKIP"
