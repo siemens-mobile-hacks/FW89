@@ -9,8 +9,9 @@ Two instances, one after the other:
     turn (fw89 audio status), and each must be found in the WAV capture against test/host's
     audiod_render of the same file. EL71: on a stereo headset, the correlation through a fitted
     linear response (audiod_test.equalised) must be >= PLAY_MIN for each; the plain correlation
-    is printed (the stock graphs at 44.1 and 22.05 kHz filter, doc/audiod.md). S75 (D11): the
-    loudspeaker graph's fade-in is skipped and the same check applies.
+    is printed (the stock graphs at 44.1 kHz filter, doc/audiod.md); lossy files at 44.1 kHz
+    need only LOSSY_MIN. S75 (D11): the loudspeaker graph's fade-in is skipped and the same
+    check applies.
   - ui: a card with card-tone.wav (made here) in /card/Music. test/emu/player.walk runs through
     the Music screens with screenshot goldens (test/emu/<board>/goldens/player-*.png,
     --update-goldens writes them) and ends by playing the card's track from Folders, which
@@ -43,10 +44,18 @@ SAMPLES = ROOT / 'assets/samples'
 HOST = ROOT / 'build/host'
 RENDER = HOST / 'audio/audiod_render'
 WALK = Path(__file__).resolve().parent / 'player.walk'
-PLAY_MIN = 0.98
+PLAY_MIN = 0.99
 S75_FADE_S = 2.5  # the stock graph fades in (doc/hw/dsp-audio-s75.md fact 14)
 CARD_TONE = 'card-tone.wav'
 STATUS = re.compile(r'media: status songs=(\d+) scanned=\d+ scanning=(\d)')
+FORMAT = re.compile(r'audio: status state=\w+ pos=\d+ dur=\d+ track=\d+ format=(\d+) rate=(\d+)')
+# audiod's format numbers (lib/tags enum tags_format) by file extension.
+FORMATS = {'mp3': 1, 'm4a': 3, 'flac': 5, 'ogg': 6, 'wav': 7, 'amr': 8}
+# Lossy files above 32 kHz (MP3, AAC, Vorbis at 44.1 kHz stereo) reach only about 0.965 against
+# the host render, through a fitted response too and at any volume, where 44.1 kHz WAV noise
+# reaches 0.9995 (doc/audiod.md) and the mono and resampled samples 0.996-1.0: see
+# doc/mediad.md, "Emulator results".
+LOSSY, LOSSY_RATE, LOSSY_MIN = {'mp3', 'm4a', 'ogg'}, 32000, 0.95
 
 
 def run(cmd, **kw):
@@ -86,6 +95,15 @@ def references(files, ref):
 
 
 class Phone(at.Phone):
+    def status(self):
+        text = self.cmd('fw89 audio status', r'audio: status state=[^\r\n]*', 15)
+        st = at.STATUS.search(text or '')
+        fm = FORMAT.search(text or '')
+        if not st or not fm:
+            return None
+        return {'state': st.group(1), 'pos': int(st.group(2)), 'dur': int(st.group(3)),
+                'track': int(st.group(4)), 'format': int(fm.group(1)), 'rate': int(fm.group(2))}
+
     def media_status(self):
         m = STATUS.search(self.cmd('fw89 media status', r'media: status songs=[^\r\n]*', 15) or '')
         return (int(m.group(1)), m.group(2) == '1') if m else None
@@ -101,19 +119,18 @@ class Phone(at.Phone):
 
     def play_queue(self, timeout):
         """Polls audiod until it stops; returns the tracks it played, in order, as
-        (format, duration_ms, last position)."""
+        dicts of format, rate, dur and the last position seen."""
         seen, deadline = [], time.monotonic() + timeout
         while time.monotonic() < deadline:
             st = self.status()
             if st and (seen or st['state'] == 'playing'):
-                key = (st['track'], st['dur'])
-                if not seen or seen[-1][0] != key:
-                    seen.append([key, st['pos']])
-                seen[-1][1] = max(seen[-1][1], st['pos'])
+                if not seen or seen[-1]['track'] != st['track']:
+                    seen.append(dict(st))
+                seen[-1]['pos'] = max(seen[-1]['pos'], st['pos'])
                 if st['state'] == 'stopped':
                     break
             time.sleep(0.5)
-        return [(dur, pos) for (_, dur), pos in seen]
+        return seen
 
 
 def start(name, board, flash, sdcard=None):
@@ -125,25 +142,29 @@ def start(name, board, flash, sdcard=None):
 
 
 def check_capture(name, board, plays, refs, failures, cursor=None):
-    """Finds each (label, reference) of PLAYS in the instance's capture, in order."""
+    """Finds each (label, reference, source rate) of PLAYS in the instance's capture, in
+    order."""
     rate, x = audio.read_wav(ROOT / 'build/run' / name / 'audio.wav')
     if cursor is None:
         active = audio.active_segments(audio.mono(x), rate)
         cursor = max(0, int((active[0][0] - 1.0) * rate)) if active else 0
     skip = int(S75_FADE_S * rate) if board == 's75' else 0
-    for label, wav in plays:
+    for label, wav, src_rate in plays:
         m = at.match(x, rate, wav.parent, wav.stem, cursor)
         if not m:
             failures.append(f'{label}: not found in the capture')
             continue
         s, t = m.s[skip:], m.t[skip:]
+        want = PLAY_MIN
+        if src_rate > LOSSY_RATE and wav.stem.split('.')[1] in LOSSY:
+            want = LOSSY_MIN
         c, e = at.corr(s, t), at.equalised(s, t)
         print(f'{label}: at {m.at / rate:.2f} s, {len(m.s) / rate:.2f} s long; correlation '
               f'L {c[0]:.4f} R {c[1]:.4f}; through a fitted response L {e[0]:.4f} R {e[1]:.4f}; '
               f'{audio.rms_db(audio.mono(m.s)):.1f} dBFS')
-        if min(e) < PLAY_MIN:
+        if min(e) < want:
             failures.append(f'{label}: correlation through a fitted response {min(e):.4f} '
-                            f'< {PLAY_MIN}')
+                            f'< {want}')
         cursor = m.at + len(m.s) - rate
 
 
@@ -170,17 +191,18 @@ def play_run(a, flash, refs, failures):
         played = ph.play_queue(total + 60)
     finally:
         at.emu('stop', name)
-    by_len = {ms: f for f, (_, ms) in refs.items()}
+    by_format = {FORMATS[f.rsplit('.', 1)[1]]: f for f in refs}
     plays = []
-    for dur, pos in played:
-        f = min(by_len, key=lambda ms: abs(ms - dur))
-        if abs(f - dur) > 100:
-            failures.append(f'play: audiod played a {dur} ms track that is no sample')
+    for i, p in enumerate(played):
+        f = by_format.get(p['format'])
+        if not f or abs(refs[f][1] - p['dur']) > 100:
+            failures.append(f'play: audiod played a track that is no sample ({p})')
             continue
-        print(f'play: {by_len[f]} played to {pos} of {dur} ms')
-        if dur - pos > 500:
-            failures.append(f'play: {by_len[f]} stopped at {pos} of {dur} ms')
-        plays.append((by_len[f], refs[by_len[f]][0]))
+        print(f'play: {f} ({p["rate"]} Hz) played to {p["pos"]} of {p["dur"]} ms')
+        # The last must reach its end; the others go on gaplessly between two polls.
+        if i == len(played) - 1 and p['dur'] - p['pos'] > 200:
+            failures.append(f'play: {f} stopped at {p["pos"]} of {p["dur"]} ms')
+        plays.append((f, refs[f][0], p['rate']))
     missing = set(want) - {p for p, _ in plays}
     if missing:
         failures.append(f'play: never played {sorted(missing)}')
@@ -211,12 +233,12 @@ def ui_run(a, flash, card, refs, failures):
     finally:
         at.emu('stop', name)
     print(f'ui: card track played {played}')
-    if not played or abs(played[0][0] - refs[CARD_TONE][1]) > 100:
+    if not played or abs(played[0]['dur'] - refs[CARD_TONE][1]) > 100:
         failures.append(f'ui: the card track did not play ({played})')
         return
     rate, x = audio.read_wav(rundir / 'audio.wav')
     tail = max(0, len(x) - int((refs[CARD_TONE][1] / 1000 + 20) * rate))
-    check_capture(name, a.board, [(f'card {CARD_TONE}', refs[CARD_TONE][0])], refs, failures,
+    check_capture(name, a.board, [(f'card {CARD_TONE}', refs[CARD_TONE][0], 32000)], refs, failures,
                   tail)
 
 

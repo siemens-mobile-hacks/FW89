@@ -464,6 +464,7 @@ static void home_widget(lv_obj_t *c) {
 		        UI_IS_INLINE, UI_C_TEXT);
 		ui_icon(ctl, FW89_ICON_SKIP_FORWARD | FW89_ICON_FILL, UI_IS_INLINE, UI_C_TEXT);
 	} else {
+		lv_obj_set_style_pad_row(wg, 0, 0);
 		ui_label(wg, UI_T_BODY_STRONG, UI_C_TEXT, ui_tr("ui.nothing_playing"));
 		ui_label(wg, UI_T_CAPTION, UI_C_TEXT2,
 		        ui_tr(fw89_media_count(FW89_MV_SONGS, FW89_MEDIA_NONE) ? "ui.up_plays_all"

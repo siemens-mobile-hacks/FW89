@@ -82,7 +82,7 @@ int fw89_audio_state(struct fw89_playback *out) {
 	int err = call(AUDIOD_REQ_STATUS, NULL, 0, &st);
 	if (err) {
 		memset(out, 0, sizeof(*out));
-		out->volume = (uint8_t)fw89_audio_volume();
+		out->volume = (uint8_t)volume;
 		return err;
 	}
 	sdk_audio_from_status(&st, out);
