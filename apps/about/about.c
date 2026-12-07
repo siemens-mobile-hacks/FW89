@@ -54,22 +54,98 @@ static const char *free_text(char *buf, size_t len, const char *dir) {
 
 /* --- Licences ------------------------------------------------------------------------------- */
 
+/* Long texts (NuttX's notices) are shown a page at a time: a label holds its text twice (LVGL's
+   copy and its Arabic shaping), too much for LVGL's heap at 64 KB. Pages end at a paragraph. */
+#define PAGE_MAX 8192
+
+/* Where page `page` of text starts, and its length; the page count when page is past the end. */
+static unsigned page_span(const char *text, unsigned page, const char **start, size_t *len) {
+	unsigned n = 0;
+	const char *p = text;
+	while (*p) {
+		size_t left = strlen(p), take = left;
+		if (left > PAGE_MAX) {
+			take = PAGE_MAX;
+			const char *cut = NULL;
+			for (const char *q = p + PAGE_MAX / 2; q < p + PAGE_MAX - 1; q++)
+				if (q[0] == '\n' && q[1] == '\n')
+					cut = q + 2;
+			if (!cut)
+				for (const char *q = p + PAGE_MAX / 2; q < p + PAGE_MAX; q++)
+					if (*q == '\n')
+						cut = q + 1;
+			if (cut)
+				take = (size_t)(cut - p);
+		}
+		if (n == page) {
+			*start = p;
+			*len = take;
+		}
+		n++;
+		p += take;
+	}
+	return n;
+}
+
+struct page {
+	uint16_t license, page;
+};
+
+static void *page_ctx(unsigned license, unsigned page) {
+	return (void *)(uintptr_t)(license << 16 | page);
+}
+
+static struct page page_of(fw89_screen *s) {
+	uintptr_t v = (uintptr_t)fw89_screen_ctx(s);
+	return (struct page){(uint16_t)(v >> 16), (uint16_t)v};
+}
+
 static void text_build(fw89_screen *s) {
-	const struct fw89_license *l = &fw89_licenses[(uintptr_t)fw89_screen_ctx(s)];
-	size_t n = strlen(l->name) + strlen(l->license) + strlen(l->text) + 4;
-	char *text = malloc(n);
+	struct page pg = page_of(s);
+	const struct fw89_license *l = &fw89_licenses[pg.license];
+	const char *body = l->text;
+	size_t len = 0;
+	unsigned pages = page_span(l->text, pg.page, &body, &len);
 	fw89_title(s, l->name);
+	if (pages > 1) {
+		char pill[24];
+		snprintf(pill, sizeof(pill), "%u/%u", pg.page + 1u, pages);
+		fw89_title_pill(s, pill);
+	}
+	size_t n = strlen(l->name) + strlen(l->license) + len + 4;
+	char *text = malloc(n);
 	if (text) {
-		snprintf(text, n, "%s\n%s\n\n%s", l->name, l->license, l->text);
+		if (pg.page == 0)
+			snprintf(text, n, "%s\n%s\n\n%.*s", l->name, l->license, (int)len, body);
+		else
+			snprintf(text, n, "%.*s", (int)len, body);
 		fw89_textview(s, text);
 		free(text);
-	} else {
-		fw89_textview(s, l->text);
 	}
 	fw89_softkeys(s, NULL, FW89_ICON_NONE, fw89_tr("ui.back"));
 }
 
-static const struct fw89_screen_def text_def = {.id = "license-text", .build = text_build};
+static const struct fw89_screen_def text_def;
+
+/* Left and Right: the page before or after, in place of this one. */
+static bool text_key(fw89_screen *s, const struct fw89_key *k) {
+	if (k->type != FW89_KEY_PRESS || (k->role != FW89_ROLE_LEFT && k->role != FW89_ROLE_RIGHT))
+		return false;
+	struct page pg = page_of(s);
+	const char *start;
+	size_t len;
+	unsigned pages = page_span(fw89_licenses[pg.license].text, 0, &start, &len);
+	int next = pg.page + (k->role == FW89_ROLE_RIGHT ? 1 : -1);
+	if (next < 0 || next >= (int)pages)
+		return true;
+	fw89_app *app = fw89_screen_app(s);
+	fw89_screen_pop(s);
+	fw89_screen_push(app, &text_def, page_ctx(pg.license, (unsigned)next));
+	return true;
+}
+
+static const struct fw89_screen_def text_def = {
+        .id = "license-text", .build = text_build, .key = text_key};
 
 /* The licences, then the DSP's startup code, which FW89 doesn't contain. */
 static void licenses_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
@@ -91,7 +167,7 @@ static void licenses_build(fw89_screen *s) {
 
 static void licenses_activate(fw89_screen *s, unsigned row) {
 	if (row < fw89_license_count)
-		fw89_screen_push(fw89_screen_app(s), &text_def, (void *)(uintptr_t)row);
+		fw89_screen_push(fw89_screen_app(s), &text_def, page_ctx(row, 0));
 }
 
 static const struct fw89_screen_def licenses_def = {

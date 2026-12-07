@@ -135,6 +135,7 @@ shot reset
 key soft_left
 expect settings/settings+toast
 wait 4000                    # the toast goes
+emu-only sleep 4
 shot list-reset
 # --- About
 key down
@@ -158,6 +159,9 @@ key down
 key center
 expect about/license-text
 shot license-nuttx
+key right                    # the next page, in place of this one
+expect about/license-text
+shot license-nuttx-2
 key soft_right
 key up
 key up                       # the DSP's startup code, at the end

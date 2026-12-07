@@ -574,12 +574,13 @@ static void list_build(fw89_screen *s) {
 	back_softkeys(s, true);
 }
 
+static void load_all(void);
+
 static void reset_done(fw89_screen *s, bool left) {
 	if (!left)
 		return;
 	int ret = fw89_sys_reset();
-	for (int id = 1; id < SYS_COUNT; id++)
-		load(id);
+	load_all();
 	fw89_toast(fw89_tr(ret ? "settings.reset_failed" : "settings.reset_done"),
 	        ret ? FW89_ICON_WARNING : FW89_ICON_CHECK_CIRCLE);
 	fw89_screen_rebuild(s);
@@ -612,9 +613,19 @@ static const struct fw89_screen_def list_def = {
 
 /* --- The app -------------------------------------------------------------------------------- */
 
-static int settings_create(fw89_app *app) {
+static void load_all(void) {
 	for (int id = 1; id < SYS_COUNT; id++)
 		load(id);
+}
+
+/* Back in front: the volume keys or another app may have changed something. */
+static void settings_resume(fw89_app *app) {
+	(void)app;
+	load_all();
+}
+
+static int settings_create(fw89_app *app) {
+	load_all();
 	fw89_subscribe(app, FW89_EV_MASK(FW89_EV_SETTING), on_event, NULL);
 	return fw89_screen_push(app, &list_def, NULL) ? 0 : -ENOMEM;
 }
@@ -625,4 +636,5 @@ const struct fw89_app_def fw89_app_settings = {
         .status = "settings.status",
         .icon = FW89_ICON_GEAR_SIX,
         .create = settings_create,
+        .resume = settings_resume,
 };

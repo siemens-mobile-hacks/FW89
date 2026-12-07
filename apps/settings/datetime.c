@@ -3,7 +3,7 @@
  * Settings > Date and time: the date and the time with their editors, the 24-hour clock and the
  * time zone (doc/ui/README.md). The editors are panels of fields: Left and Right move between
  * them, Up and Down step the value, digits type it (a field moves on when it is full); while
- * typing the right softkey clears what was typed, else it goes back. The left softkey or Centre
+ * typing the right softkey erases the last digit, else it goes back. The left softkey or Centre
  * sets the clock.
  */
 #include <stdio.h>
@@ -190,8 +190,8 @@ static bool editor_key(fw89_screen *s, const struct fw89_key *k) {
 		e->v[e->field] = v > hi ? lo : v < lo ? hi : v;
 		settle(e);
 	} else if (k->role == FW89_ROLE_SOFT_RIGHT && e->typed) {
-		e->v[e->field] = e->before;
-		e->typed = 0;
+		/* Clear: the last digit typed; with none left, the value from before. */
+		e->v[e->field] = --e->typed ? e->v[e->field] / 10 : e->before;
 	} else if ((k->role == FW89_ROLE_SOFT_LEFT || k->role == FW89_ROLE_CENTER) &&
 	           k->type == FW89_KEY_PRESS) {
 		editor_set(s, e);
