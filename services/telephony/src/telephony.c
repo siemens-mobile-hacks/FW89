@@ -6,6 +6,10 @@
  *
  * Layer 1 is platform/gsm-l1, reached through l1.c on the in-process L1CTL transport.
  *
+ * The app logs what its -d names at debug: DMM, the mobility management, whose lines tell the
+ * registration story on the console (the SIM read, the location update, the return to idle);
+ * everything else stays at its default level.
+ *
  * Serial lines:
  *   telephony: start <app> <0|-errno>
  *   telephony: heap <seconds> used=<bytes> free=<bytes> largest=<bytes>
@@ -42,10 +46,10 @@ int osmo_modem_main(int argc, char **argv);
 static uint8_t stack[STACK_SIZE] __attribute__((aligned(8)));
 
 static void *stack_thread(void *arg) {
-	static char *argv[] = {APP, "-c", CONFIG, NULL};
+	static char *argv[] = {APP, "-c", CONFIG, "-d", "DMM", NULL};
 
 	(void)arg;
-	APP_MAIN(3, argv);
+	APP_MAIN(5, argv);
 	return NULL;
 }
 

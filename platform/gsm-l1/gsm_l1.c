@@ -10,6 +10,7 @@
 #include <hal/rf.h>
 #include <hal/os.h>
 #include <platform/dsp.h>
+#include <platform/sim.h>
 
 #include "l1_internal.h"
 
@@ -129,11 +130,26 @@ bool gsm_l1_fbsb_trace(unsigned int attempt, struct gsm_l1_fbsb_trace *out) {
 	return true;
 }
 
+/*
+ * The SIM card: platform/sim's T=0 exchange on hal/sim's line, the card started at the first
+ * command (the ATR takes about 25 ms). A card that doesn't answer stays absent until the next
+ * command tries again.
+ */
 int gsm_l1_sim(const uint8_t *apdu, size_t len, uint8_t *resp, size_t max) {
-	(void)apdu;
-	(void)len;
-	(void)resp;
-	(void)max;
-	/* No SIM driver yet (doc/hw/gsm-l1-calibration.md facts 10-13 are the facts). */
-	return -ENOSYS;
+	static bool started;
+	struct sim_atr atr;
+	int ret;
+
+	if (!started) {
+		ret = sim_start(&atr);
+		if (ret != 0)
+			return ret;
+		started = true;
+	}
+	ret = sim_apdu(apdu, len, resp, max);
+	if (ret == -ETIMEDOUT || ret == -EIO) {
+		sim_stop();
+		started = false;
+	}
+	return ret;
 }

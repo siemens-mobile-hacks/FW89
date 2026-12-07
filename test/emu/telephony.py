@@ -4,15 +4,17 @@
 emulator's built-in cell, on each board whose fullflash is named.
 
 Builds the telephony `mobile` image (tools/fw89.py run --telephony mobile: the Osmocom stack,
-AGPL-3.0) with tools/telephony/hostnet/cfg/mobile.cfg on /data, boots it in the emulator and
-lets it run --seconds. Checks the serial log:
+AGPL-3.0) with tools/telephony/hostnet/cfg/mobile.cfg on /data, but with "sim reader": the
+emulator's virtual SIM card, read through hal/sim and platform/sim (IMSI 001010000001000), boots
+it in the emulator and lets it run --seconds. Checks the serial log:
   - "telephony: l1 start 0": the layer booted;
-  - layer23 found and read the cell: "Changing CCCH_MODE" (SYSTEM INFORMATION 3 decoded,
-    its combined CCCH followed);
-  - a dedicated channel was established and data crossed it: the last telephony report's
-    "dm_est=" and "data=" counters are at least 1;
-  - the location update was accepted: "Updating LOCI" (layer23 stores the location after
-    LOCATION UPDATING ACCEPT; with the built-in test SIM it says "not implemented");
+  - layer23 found and read the cell: the last telephony report's "fbsb=" and "ccch_mode="
+    counters are at least 1 (a cell found, SYSTEM INFORMATION 3 decoded and its CCCH mode set);
+  - a dedicated channel was established and data crossed it: the report's "dm_est=", "data="
+    and "dm_rel=" counters are at least 1;
+  - the card was read: "received IMSI" and "Done reading SIM card";
+  - the location update was accepted: "Updating LOCI on SIM" (layer23 stores the location
+    on the card after LOCATION UPDATING ACCEPT) and "LOCATION UPDATING ACCEPT";
   - no "Requesting channel failed" (the RR gave up on a RACH) and no assertion or panic.
 The instance is stopped; the serial log is build/run/<name>/serial.log.
 
@@ -44,26 +46,30 @@ def check(log):
 	failures = []
 	if "telephony: l1 start 0" not in log:
 		failures.append("the layer did not start")
-	if "Changing CCCH_MODE" not in log:
-		failures.append("layer23 did not read SYSTEM INFORMATION 3")
 	reports = re.findall(r"^telephony: l1 requests (.*) \| indications (.*)$", log, re.M)
 	if not reports:
 		failures.append("no telephony: l1 requests report")
 	else:
 		reqs = dict(p.split("=") for p in reports[-1][0].split())
-		for key in ("dm_est", "data"):
+		for key, what in (("fbsb", "no cell search (FBSB) reached the layer"),
+		                  ("ccch_mode", "no CCCH mode set: SYSTEM INFORMATION 3 not read"),
+		                  ("dm_est", "no dedicated channel was established"),
+		                  ("data", "no data crossed the dedicated channel"),
+		                  ("dm_rel", "the dedicated channel was never released")):
 			if int(reqs.get(key, 0)) < 1:
-				failures.append(f"no {key} request reached the layer")
-	if "Updating LOCI" not in log:
+				failures.append(what)
+	if "received IMSI" not in log or "Done reading SIM card" not in log:
+		failures.append("the SIM card was not read")
+	if "Updating LOCI on SIM" not in log:
 		failures.append("no location update accepted (Updating LOCI missing)")
 	if "Requesting channel failed" in log:
 		failures.append("the RR gave up on a RACH (Requesting channel failed)")
 	if re.search(r"assert|panic|stack overflow|Data abort|Prefetch abort", log):
 		failures.append("a crash line in the log")
-	lu = re.search(r"^.*LOCATION UPDATING ACCEPT.*$", log, re.M)
+	lu = re.search(r"LOCATION UPDATING ACCEPT.*$", log, re.M)
 	summary = "registered" if "Updating LOCI" in log else "not registered"
 	if lu:
-		summary += f" ({strip(lu.group(0)).split(' ', 1)[1].strip()[:60]})"
+		summary += f" ({lu.group(0)[:60]})"
 	return failures, summary
 
 
@@ -88,7 +94,11 @@ def main():
 		data = ROOT / "build/run" / name / "data"
 		shutil.rmtree(data, ignore_errors=True)
 		(data / "telephony").mkdir(parents=True)
-		shutil.copy(CFG, data / "telephony/mobile.cfg")
+		cfg = CFG.read_text()
+		if " sim test\n" not in cfg:
+			print(f"{board}: {CFG} has no 'sim test' line to turn into 'sim reader'")
+			return 1
+		(data / "telephony/mobile.cfg").write_text(cfg.replace(" sim test\n", " sim reader\n"))
 		cmd = [sys.executable, str(ROOT / "tools/fw89.py"), "run", "--board", board,
 		       "--telephony", "mobile", "--data-dir", str(data), "--seconds", str(args.seconds),
 		       "--name", name, "--no-samples", *(["--no-build"] if args.no_build else [])]
@@ -100,9 +110,9 @@ def main():
 			log = strip(serial.read_text(errors="replace")) + "\n" + log
 		failures, summary = check(log)
 		for line in log.splitlines():
-			if "Changing CCCH_MODE" in line or "Updating LOCI" in line or \
-					line.startswith("telephony: l1 start"):
-				print(f"{board}: {re.sub(r'^.*?[0-9]+ ', '', line)[-110:]}")
+			if "Updating LOCI" in line or "received IMSI" in line or \
+					"LOCATION UPDATING ACCEPT" in line or line.startswith("telephony: l1 start"):
+				print(f"{board}: {re.sub(r'^.*? [0-9]+ ', '', line)[-110:]}")
 		for failure in failures:
 			print(f"FAIL {board}: {failure}")
 		print(f"{'PASS' if not failures else 'FAIL'} {board}: telephony: {summary}")

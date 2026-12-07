@@ -662,9 +662,11 @@ python3 tools/fw89.py run --board el71 --telephony mobile --data-dir DIR --secon
   --telephony mobile --data-dir DIR --seconds 60`): the console shows
   `LOCATION UPDATING ACCEPT`, `MM IDLE, normal service` and the channel release. The serial
   console also shows `telephony: start`, the L1 traffic by message, the heap at 1, 5 and 30 s
-  and the stack use. The emulator run uses layer23's built-in test SIM (`sim test` in the app
-  config); a real card's requests reach the layer over L1CTL_SIM_REQ, which no run exercises
-  yet. Not wired yet: GPRS, traffic channels, frequency hopping.
+  and the stack use. The emulator's virtual SIM card is read too (`sim reader`: hal/sim and
+  platform/sim, [doc/hw/gsm-l1-calibration.md](hw/gsm-l1-calibration.md) "SIM"; the `sim` HAL
+  suite and the telephony test cover it), down to the LOCI written after the location update.
+  Not wired yet: GPRS, traffic channels, frequency hopping; the card's supply (PMIC) and
+  presence input are open facts for hardware.
 - **Host network:** `tools/telephony/hostnet/hostnet.py build|start|ms mobile|ms modem|vty|stop`
   runs Osmocom's network elements (osmocom-latest apt packages) on 127.0.89.1, with FW89's host
   build of layer23 on `virtphy` (`build/osmocom-host/`, `build/osmocom-net/`).

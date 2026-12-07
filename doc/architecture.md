@@ -25,7 +25,7 @@ ui/          LVGL port, app manager, theme, widgets, screens          -> platfor
 sdk/src/     the SDK's calls that need no UI (settings, files, ...)   -> lib, service headers
 services/    audiod, mediad, powerd, settingsd, timed, storaged      -> platform API, lib, codecs
 lib/         bus, settings store, safefile, text and code pages, tags, paths, elfload -> POSIX only
-platform/    display, input, DSP manager, power, flash map (OS-agnostic glue) -> hal API, hal/os.h
+platform/    display, input, DSP manager, power, flash map, GSM L1, SIM, glue -> hal API, hal/os.h
 hal/         register-level drivers (OS-agnostic)                    -> bsp register headers, hal/os.h
 os/nuttx/    NuttX custom chip "pmb887x", custom board, adapters    -> NuttX, hal, platform
 os/bare/     hal/os.h for bare-metal tests                           -> hal

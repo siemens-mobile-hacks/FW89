@@ -248,8 +248,9 @@ struct gsm_l1_fbsb_trace {
 bool gsm_l1_fbsb_trace(unsigned int attempt, struct gsm_l1_fbsb_trace *out);
 
 /*
- * The SIM: one command APDU (T=0, the hardware's mode) and its answer. Returns the answer's
- * length including SW1 SW2, or a negative errno (-ENOTCONN, -ETIMEDOUT, -EIO on a protocol
- * error). Blocking; not to be called from gsm_l1_work().
+ * The SIM: one command APDU (T=0 on hal/sim's line, platform/sim) and its answer. The card is
+ * started at the first command; one that fails on the line stops it. Returns the answer's length
+ * including SW1 SW2, or a negative errno (-ETIMEDOUT, -EIO, -EINVAL). Blocking; not to be called
+ * from gsm_l1_work().
  */
 int gsm_l1_sim(const uint8_t *apdu, size_t len, uint8_t *resp, size_t max);
