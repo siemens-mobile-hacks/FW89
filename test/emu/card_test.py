@@ -113,6 +113,12 @@ class Phone:
         emu(*args)
         self.running = True
         self.wait(0, r'fw89_main: bus (OK|FAIL)')
+        # The phone starts with END held (ONLINE). Its "input: END released" line, printed
+        # whenever the key comes up, could split a command's answer line.
+        out = self.serial()
+        if 'END held at start' in out and 'END released' not in out:
+            emu('key', self.name, 'f4:120')
+            self.wait(len(out), r'input: END released\r?\n', 30)
         return self.serial()
 
     def stop(self):
