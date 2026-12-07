@@ -59,6 +59,7 @@ added three.
 | [2026-12-06-no-mmc-card.md](2026-12-06-no-mmc-card.md) | el71, s75 | `--sdcard` presents only SD cards: no MMC or RS-MMC card (QEMU's eMMC model can be attached by hand) |
 | [2026-12-06-sd-card-no-read-access-time.md](2026-12-06-sd-card-no-read-access-time.md) | el71, s75 | The emulated card answers reads in 2 clocks although its CSD says 1.5 ms access time |
 | [2026-12-06-memory-timing-uncached-nor-copies.md](2026-12-06-memory-timing-uncached-nor-copies.md) | el71, s75 | Memory-timing mode charges copies from uncached NOR like cached SDRAM reads |
+| [2026-12-06-memory-timing-uncached-code-fetch.md](2026-12-06-memory-timing-uncached-code-fetch.md) | el71, s75 | Memory-timing mode charges code fetched from uncached NOR like cached code |
 
 Not a gap: older automation scripts use `PMB887X_KEYSEQ`, which the current emulator no longer
 supports; the scripts are outdated.
