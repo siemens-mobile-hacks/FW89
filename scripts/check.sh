@@ -180,11 +180,13 @@ tier_emu() {
 		grep -E '^(svc-test|foreign|FAIL|PASS)' "build/check-emu-$board-svc.log"
 		# --- end of T4.4 SVC
 		# --- T3.4 memory card: no card; a directory card (names, checksums, read throughput, hot
-		# plug); an image card (5 MiB write, reboot, read back, fsck.vfat -n); the mmci HAL suite
-		# with an image card (identification, single and multiple block DMA transfers)
+		# plug); an image card (5 MiB write, reboot, read back, fsck.vfat -n); the same with MMC
+		# cards in byte and sector mode (T3.4b, QEMU's eMMC model); the mmci HAL suite with an
+		# image card (identification, single and multiple block DMA transfers)
 		python3 test/emu/card_test.py --board "$board" --name "$tree-card-$board" \
 			>"build/check-emu-$board-card.log" 2>&1 || status=1
-		grep -E '^(nocard|dir|throughput|hotplug|image|FAIL|PASS)' "build/check-emu-$board-card.log"
+		grep -E '^(nocard|dir|throughput|hotplug|image|mmc|mmchc|FAIL|PASS)' \
+			"build/check-emu-$board-card.log"
 		log=build/check-emu-$board-haltest-card.log
 		{ python3 test/fixtures/card/gen.py image "build/check-card-$board.img" &&
 			python3 tools/emu/haltest.py --board "$board" --suite mmci \
@@ -211,6 +213,11 @@ tier_emu() {
 		python3 test/emu/ramboot_test.py --board "$board" --name "$tree-ramboot-$board" \
 			>"build/check-emu-$board-ramboot.log" 2>&1 || status=1
 		grep -E '^(==|pmic|tone|card|player|flash|FAIL|PASS)' "build/check-emu-$board-ramboot.log"
+		# T3.4b: the RAM-boot payload with an MMC card (the owner's S75 RS-MMC step), read-only
+		python3 test/emu/ramboot_test.py --board "$board" --payload fw89 --card mmc --no-build \
+			--name "$tree-ramboot-mmc-$board" >"build/check-emu-$board-ramboot-mmc.log" 2>&1 ||
+			status=1
+		grep -E '^(==|pmic|card|flash|FAIL|PASS)' "build/check-emu-$board-ramboot-mmc.log"
 		# --- end of T7.5 RAM boot
 	done
 	[ "$ran" -eq 1 ] || return "$SKIP"

@@ -2,7 +2,7 @@
 #
 # platform/input's state machine and names, the pure parts of platform/dsp and platform/power,
 # platform/power's charger with hal/pmic on simulated registers, platform/sd's register
-# decoding and platform/accessory's line codes, on the host, with ASan and UBSan, once per
+# decoding and its SD/MMC protocol on a scripted card, and platform/accessory's line codes, on the host, with ASan and UBSan, once per
 # board against boardgen's board.h (generated here at configure time).
 enable_language(C)
 
@@ -60,6 +60,26 @@ foreach(board el71 s75)
 		${FW89_PLATFORM_SANITIZE})
 	target_link_options(${name} PRIVATE ${FW89_PLATFORM_SANITIZE})
 	add_test(NAME platform.${name} COMMAND ${name})
+
+	# platform/sd on a scripted SD or MMC card (fake_card.c); the RAM-boot build refuses writes.
+	foreach(variant normal ramboot)
+		set(name test_sd_card_${board})
+		set(defs "")
+		if(variant STREQUAL "ramboot")
+			set(name test_sd_card_ramboot_${board})
+			set(defs FW89_RAMBOOT)
+		endif()
+		add_executable(${name} test_sd_card.c fake_card.c "${FW89_ROOT}/platform/sd/sd.c"
+			"${FW89_ROOT}/platform/sd/sd_regs.c")
+		set_target_properties(${name} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+		target_include_directories(${name} PRIVATE "${gen}" "${FW89_ROOT}/hal/include"
+			"${FW89_ROOT}/platform/include")
+		target_compile_definitions(${name} PRIVATE ${defs})
+		target_compile_options(${name} PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wshadow -Werror
+			${FW89_PLATFORM_SANITIZE})
+		target_link_options(${name} PRIVATE ${FW89_PLATFORM_SANITIZE})
+		add_test(NAME platform.${name} COMMAND ${name})
+	endforeach()
 
 	set(name test_power_${board})
 	string(TOUPPER ${board} BOARD)

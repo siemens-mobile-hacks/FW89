@@ -56,6 +56,7 @@ added three.
 | [2026-12-06-s75-tch-measurements-invalid.md](2026-12-06-s75-tch-measurements-invalid.md) | s75 | In an unciphered call the S75 reports invalid measurements and its uplink has RXQUAL 7 (EL71, and the S75 with A5/1, are clean) |
 | [2026-12-06-amr-call-radio-link-timeout.md](2026-12-06-amr-call-radio-link-timeout.md) | el71, s75 | AMR calls drop on radio link timeout right after assignment; FR and EFR work |
 | [2026-12-06-egprs-uplink-tbf-silent.md](2026-12-06-egprs-uplink-tbf-silent.md) | el71 | On an EDGE cell the phone acks its EGPRS uplink assignment but never sends; GPRS attach fails |
+| [2026-12-06-no-mmc-card.md](2026-12-06-no-mmc-card.md) | el71, s75 | `--sdcard` presents only SD cards: no MMC or RS-MMC card (QEMU's eMMC model can be attached by hand) |
 | [2026-12-06-sd-card-no-read-access-time.md](2026-12-06-sd-card-no-read-access-time.md) | el71, s75 | The emulated card answers reads in 2 clocks although its CSD says 1.5 ms access time |
 | [2026-12-06-memory-timing-uncached-nor-copies.md](2026-12-06-memory-timing-uncached-nor-copies.md) | el71, s75 | Memory-timing mode charges copies from uncached NOR like cached SDRAM reads |
 | [2026-12-06-memory-timing-uncached-code-fetch.md](2026-12-06-memory-timing-uncached-code-fetch.md) | el71, s75 | Memory-timing mode charges code fetched from uncached NOR like cached code |
