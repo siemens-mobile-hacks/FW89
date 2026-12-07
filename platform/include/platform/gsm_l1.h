@@ -36,9 +36,10 @@ enum gsm_l1_ccch_mode {
 	GSM_L1_CCCH_COMBINED = 2,
 };
 
-/* chan_nr as L1CTL has it: BCCH, CCCH (PCH + AGCH), SDCCH/4 sub-channel s, SDCCH/8 s. */
+/* chan_nr as L1CTL has it (the 08.58 channel numbers on timeslot 0): BCCH, CCCH (PCH + AGCH),
+ * SDCCH/4 sub-channel s, SDCCH/8 s. */
 #define GSM_L1_CHAN_BCCH    0x80u
-#define GSM_L1_CHAN_CCCH    0x84u
+#define GSM_L1_CHAN_CCCH    0x90u
 #define GSM_L1_CHAN_SDCCH4(s) (0x20u | (s))
 #define GSM_L1_CHAN_SDCCH8(s) (0x40u | (s))
 #define GSM_L1_LINK_SACCH   0x40u /* link_id bit: the slow associated control channel */
@@ -218,6 +219,13 @@ void gsm_l1_stop(void);
 int gsm_l1_request(const struct gsm_l1_msg *req);
 /* Waits up to timeout_ms for indications and passes each to the callback: how many. */
 unsigned int gsm_l1_work(unsigned timeout_ms);
+
+/*
+ * Whether a power measurement can be asked of the channel: PM_REQ scans from..to of one band
+ * and reports only the channels of its table, so a caller that must account for every ARFCN of
+ * a range (L1CTL has layer23 wait for each) asks this first and answers the rest itself.
+ */
+bool gsm_l1_pm_channel(const struct gsm_l1_channel *c);
 
 /*
  * The last search's attempts, for diagnostics: the FCCH result's start word and the frame cut
