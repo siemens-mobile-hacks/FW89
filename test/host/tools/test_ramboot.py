@@ -88,9 +88,100 @@ class FlashFree(unittest.TestCase):
             self.assertFalse(check.DENIED_RE.fullmatch(name), name)
 
 
+def gpio(t, pin, value):
+    return f'[{t:12.9f}] [GPIO] WRITE[4] F4300000: {value:08X} (GPIO_PIN{pin}_X): PS(MANUAL)'
+
+
+def mmicif(t, kind, width, addr, value):
+    digits = 4 if width == 2 else 8
+    return (f'[{t:12.9f}] [MMICIF] {kind:>5}[{width}] {addr:08X}: {value:0{digits}X} '
+            f'(MMICIF_MMAP) (PC: A8000000, LR: A8000000)')
+
+
+def pmic(t, reg, value):
+    return f'[{t:12.9f}] [PMIC] WRITE[1] {reg:02X}: {value:02X}'
+
+
+def w2182_write(t, reg, value):
+    return [mmicif(t, 'WRITE', 2, 0xFA020000, 0), mmicif(t, 'WRITE', 4, 0xFA000000, 0x10000 + reg),
+            mmicif(t, 'WRITE', 4, 0xFA000000, value)]
+
+
+def w2182_read(t, reg, value):
+    return [mmicif(t, 'WRITE', 2, 0xFA020000, 0), mmicif(t, 'WRITE', 4, 0xFA000000, 0x10000 + reg),
+            mmicif(t, ' READ', 2, 0xFA020000, 0x80), mmicif(t, 'READ', 4, 0xFA000000, value)]
+
+
+SETUP = [(0x41C, 0x02080000), (0x420, 0x00060000), (0x424, 0x000013F7), (0x42C, 0x00000008),
+         (0x428, 0x003C0000), (0x830, 0x00010000), (0x834, 0x0000FF02), (0x838, 0x003C0000)]
+
+
+def held_off(t=1.0, gpio_0_15=0x02080000):
+    """Power-up, the stock's GPIO block and FW89's read-back, as hal_w2182_hold_flash_off()."""
+    lines = [gpio(t, 89, 0x500), gpio(t, 112, 0x700), gpio(t, 89, 0x700),
+             mmicif(t, 'WRITE', 2, 0xFA0F0000, 0), mmicif(t, 'WRITE', 4, 0xFA000000, 0x10000),
+             mmicif(t, 'READ', 4, 0xFA000000, 0x574B1002)]
+    for reg, value in SETUP:
+        lines += w2182_write(t, reg, value)
+    return lines + w2182_read(t, 0x41C, gpio_0_15) + w2182_read(t, 0x420, 0x00060000)
+
+
+class BoostGate(unittest.TestCase):
+    """ramboot_test.boost_gate(): the S75 boost only after GPIO3 was read back held low (D46)."""
+    BOOST, IDLE = pmic(2.0, 0x14, 0x3E), pmic(2.0, 0x14, 0x3A)
+
+    def gate(self, lines):
+        return ramboot_test.boost_gate(lines)
+
+    def test_held_off_then_boost(self):
+        self.assertEqual(self.gate(held_off() + [self.BOOST]), (1, 1, []))
+
+    def test_no_chip(self):
+        # The emulator: the id read times out, the chip is powered down, nothing is lit.
+        lines = [gpio(1, 112, 0x700), mmicif(1, 'WRITE', 2, 0xFA0F0000, 0),
+                 mmicif(1, 'WRITE', 4, 0xFA000000, 0x10000), gpio(1, 112, 0x500), self.IDLE]
+        self.assertEqual(self.gate(lines), (0, 0, []))
+
+    def test_boost_without_read_back(self):
+        boosts, reads, problems = self.gate([gpio(1, 112, 0x700), self.BOOST])
+        self.assertEqual((boosts, reads, len(problems)), (1, 0, 1))
+        lines = held_off()
+        del lines[-8:]  # no read-back of 0x41C and 0x420
+        self.assertEqual(len(self.gate(lines + [self.BOOST])[2]), 1)
+
+    def test_gpio3_high_or_input(self):
+        self.assertEqual(len(self.gate(held_off(gpio_0_15=0x02080008) + [self.BOOST])[2]), 1)
+        self.assertEqual(len(self.gate(held_off(gpio_0_15=0x02000000) + [self.BOOST])[2]), 1)
+
+    def test_setup_incomplete(self):
+        lines = held_off()
+        i = lines.index(mmicif(1.0, 'WRITE', 4, 0xFA000000, 0x10838))
+        del lines[i - 1:i + 2]
+        self.assertEqual(len(self.gate(lines + [self.BOOST])[2]), 1)
+
+    def test_reset_or_power_down_after_read_back(self):
+        for pin in (89, 112):
+            with self.subTest(pin=pin):
+                lines = held_off() + [gpio(1.5, pin, 0x500), self.BOOST]
+                self.assertEqual(len(self.gate(lines)[2]), 1)
+
+    def test_other_register_write_after_read_back(self):
+        lines = held_off() + w2182_write(1.5, 0x85C, 0x20000000) + [self.BOOST]
+        self.assertEqual(len(self.gate(lines)[2]), 1)
+        # Writing a GPIO-block value again doesn't lift the hold, other bus writes do.
+        lines = held_off() + w2182_write(1.5, 0x41C, 0x02080000) + [self.BOOST]
+        self.assertEqual(self.gate(lines)[2], [])
+        lines = held_off() + [mmicif(1.5, 'WRITE', 1, 0xFA000000, 0x01), self.BOOST]
+        self.assertEqual(len(self.gate(lines)[2]), 1)
+
+    def test_boost_off_is_free(self):
+        self.assertEqual(self.gate([self.IDLE, pmic(1, 0x14, 0x3A)]), (0, 0, []))
+
+
 class PmicAllowList(unittest.TestCase):
-    def run_allow(self, board, body):
-        out = TMP / board
+    def run_allow(self, board, body, held_off=False):
+        """held_off: what the stub hal_w2182_flash_held_off() answers (D46's boost gate)."""
+        out = TMP / f'{board}-{int(held_off)}'
         if out.exists():
             shutil.rmtree(out)
         out.mkdir(parents=True)
@@ -98,21 +189,25 @@ class PmicAllowList(unittest.TestCase):
                         '--out', out / 'gen'], check=True, capture_output=True)
         main = out / 'main.c'
         main.write_text('#include <stdbool.h>\n#include <stdint.h>\n#include <stdio.h>\n'
+                        '#include <hal/w2182.h>\n'
                         'bool hal_pmic_allowed(uint8_t reg, uint8_t value);\n'
                         'bool hal_pmic_id_allowed(uint8_t id);\n'
+                        'bool hal_w2182_flash_held_off(void) {\n'
+                        f'\treturn {"true" if held_off else "false"};\n}}\n'
                         f'int main(void) {{\n{body}\treturn 0;\n}}\n')
         exe = out / 'allow'
         subprocess.run(['cc', '-std=c17', '-Wall', '-Wextra', '-Werror', f'-I{out / "gen"}',
-                        f'-I{ROOT / "hal/regs"}', f'-I{ROOT / "third_party/bsp/lib/gen"}', main,
+                        f'-I{ROOT / "hal/include"}', f'-I{ROOT / "hal/regs"}',
+                        f'-I{ROOT / "third_party/bsp/lib/gen"}', main,
                         ROOT / 'hal/src/pmic/pmic_allow.c', '-o', exe], check=True)
         text = subprocess.run([exe], check=True, capture_output=True, text=True).stdout
         return [tuple(map(int, line.split())) for line in text.splitlines()]
 
-    def allowed_pairs(self, board):
+    def allowed_pairs(self, board, held_off=False):
         return self.run_allow(board, '\tfor (int r = 0; r < 256; r++)\n'
                                      '\t\tfor (int v = 0; v < 256; v++)\n'
                                      '\t\t\tif (hal_pmic_allowed(r, v))\n'
-                                     '\t\t\t\tprintf("%d %d\\n", r, v);\n')
+                                     '\t\t\t\tprintf("%d %d\\n", r, v);\n', held_off)
 
     def test_id_guard(self):
         # doc/hw/pmic.md facts 16-19: the stock's types 2 (Dialog 0x85) and 3 (ST 0x05) only;
@@ -127,10 +222,10 @@ class PmicAllowList(unittest.TestCase):
                 self.assertFalse({0x00, 0x84, 0x04, 0x86, 0x06, 0xFF} & ids)
 
     def test_only_stock_writes(self):
-        for board in ('el71', 's75'):
-            with self.subTest(board=board):
+        for board, held_off in (('el71', False), ('s75', False), ('s75', True)):
+            with self.subTest(board=board, held_off=held_off):
                 stock = ramboot_test.stock_writes(board)
-                pairs = self.allowed_pairs(board)
+                pairs = self.allowed_pairs(board, held_off)
                 self.assertGreater(len(pairs), 50)
                 bad = [f'0x{r:02X}=0x{v:02X}' for r, v in pairs if v not in stock.get(r, ())]
                 self.assertEqual(bad, [])
@@ -146,15 +241,20 @@ class PmicAllowList(unittest.TestCase):
         self.assertNotIn((0x12, 0x30), s75)    # the S75 backlight stays at or below 0x28 or 0x40
         self.assertIn((0x12, 0x30), el71)
 
-    def test_s75_boost_stays_off(self):
+    def test_s75_boost_gated(self):
         # VBOOST feeds the S75's flash LED too (doc/hw/board-s75.md facts 45-47): LIGHT_CONTROL's
-        # LED2 bit is EXTBOOST_EN; the stock's "on" values 0x3E and LIGHT_ENABLE 0x05 are EL71 only.
+        # LED2 bit is EXTBOOST_EN. The stock's "on" values 0x3E and LIGHT_ENABLE 0x05 are allowed
+        # on the S75 only while the W2182 holds the flash LED off (D46); nothing else changes.
         s75 = set(self.allowed_pairs('s75'))
+        held = set(self.allowed_pairs('s75', held_off=True))
         el71 = set(self.allowed_pairs('el71'))
         self.assertEqual({v for r, v in s75 if r == 0x14}, {0x3A})
         self.assertEqual({v for r, v in s75 if r == 0x0C}, {0x07})
+        self.assertEqual(held - s75, {(0x14, 0x3E), (0x0C, 0x05)})
+        self.assertEqual(s75 - held, set())
         self.assertIn((0x14, 0x3E), el71)
         self.assertIn((0x0C, 0x05), el71)
+        self.assertEqual(el71, set(self.allowed_pairs('el71', held_off=True)))
 
 
 if __name__ == '__main__':

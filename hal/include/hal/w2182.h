@@ -42,6 +42,22 @@ int hal_w2182_gpio_safe(uint32_t *gpio_0_15, uint32_t *gpio_16_31);
 /* True after hal_w2182_gpio_safe() returned 0 and until hal_w2182_power_down(). */
 bool hal_w2182_flash_held_off(void);
 
+struct hal_w2182_report {
+	int power_up;        /* hal_w2182_power_up()'s result */
+	int gpio;            /* hal_w2182_gpio_safe()'s, -ENODEV if it wasn't reached */
+	uint32_t id;         /* the chip id read (0 on a time-out) */
+	uint32_t gpio_0_15;  /* the GPIO read-back, 0 if it wasn't reached */
+	uint32_t gpio_16_31; /* (registers 0x41C and 0x420) */
+};
+
+/*
+ * The gate before the backlight boost (D46): hal_w2182_power_up(), then hal_w2182_gpio_safe();
+ * on any failure hal_w2182_power_down(), so the chip is either set up with GPIO3 read back as an
+ * output driven low or unpowered. Returns 0 (hal_w2182_flash_held_off() is then true) or the
+ * first failure. r may be NULL.
+ */
+int hal_w2182_hold_flash_off(struct hal_w2182_report *r);
+
 /* One register through the host bus. -ENODEV before a successful hal_w2182_power_up(). */
 int hal_w2182_read(uint32_t reg, uint32_t *value);
 int hal_w2182_write(uint32_t reg, uint32_t value);

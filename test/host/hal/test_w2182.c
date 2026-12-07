@@ -300,6 +300,51 @@ static void test_power_down(void) {
 	CHECK_INT(n_events, (int)(sizeof(power_down) / sizeof(power_down[0])));
 }
 
+/* D46: either set up with GPIO3 read back held low, or powered down again (facts 9-10). */
+static void test_hold_flash_off(void) {
+	struct hal_w2182_report r;
+	const int n_gpio = (int)(sizeof(gpio_safe) / sizeof(gpio_safe[0]));
+	const int n_down = (int)(sizeof(power_down) / sizeof(power_down[0]));
+
+	reset();
+	CHECK_INT(w2182_seq_hold_flash_off(&io, &r), 0);
+	CHECK_INT(r.power_up, 0);
+	CHECK_INT(r.gpio, 0);
+	CHECK_INT(r.id, HAL_W2182_CHIP_ID);
+	CHECK_INT(r.gpio_0_15, 0x02080000);
+	CHECK_INT(r.gpio_16_31, 0x00060000);
+	expect(power_up, N_POWER_UP, 0);
+	expect(gpio_safe, n_gpio, N_POWER_UP + 1);
+	CHECK_INT(n_events, N_POWER_UP + 1 + n_gpio); /* nothing after the read-back */
+
+	reset();
+	gpio3_stuck_high = true;
+	CHECK_INT(w2182_seq_hold_flash_off(&io, &r), -EIO);
+	CHECK_INT(r.power_up, 0);
+	CHECK_INT(r.gpio_0_15, 0x02080008);
+	expect(power_down, n_down, N_POWER_UP + 1 + n_gpio);
+	CHECK_INT(n_events, N_POWER_UP + 1 + n_gpio + n_down);
+
+	reset();
+	chip_id = 0xFFFFFFFF;
+	CHECK_INT(w2182_seq_hold_flash_off(&io, &r), -ENODEV);
+	CHECK_INT(r.power_up, -ENODEV);
+	CHECK_INT(r.gpio, -ENODEV);
+	CHECK_INT(r.id, 0xFFFFFFFF);
+	CHECK_INT(r.gpio_0_15, 0);
+	expect(power_down, n_down, N_POWER_UP);
+	CHECK_INT(n_events, N_POWER_UP + n_down);
+
+	reset();
+	never_ready = true;
+	CHECK_INT(w2182_seq_hold_flash_off(&io, &r), -ETIMEDOUT);
+	CHECK_INT(r.power_up, -ETIMEDOUT);
+	CHECK_INT(r.gpio, -ENODEV);
+	CHECK_INT(r.id, 0);
+	expect(power_down, n_down, N_POWER_UP - 1);
+	CHECK_INT(n_events, N_POWER_UP - 1 + n_down);
+}
+
 static void test_allow_list(void) {
 	CHECK(w2182_write_allowed(0x41C, 0x02080000));
 	CHECK(w2182_write_allowed(0x838, 0x003C0000));
@@ -319,6 +364,7 @@ int main(void) {
 	test_timeout();
 	test_gpio_safe();
 	test_power_down();
+	test_hold_flash_off();
 	test_allow_list();
 	return check_result("test_w2182");
 }

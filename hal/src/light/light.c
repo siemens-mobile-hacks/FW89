@@ -10,7 +10,9 @@
  *
  * VBOOST also feeds the camera flash LED and the slider LED. On the EL71 their switches are SGOLD2
  * pins, put in the stock's rest state (output low) before the boost can start; the stock later
- * hands LED_FL_TRIG to ALT4 at level low (doc/hw/board-el71.md facts 51, 52, 63).
+ * hands LED_FL_TRIG to ALT4 at level low (doc/hw/board-el71.md facts 51, 52, 63). On the S75 the
+ * flash LED's switch is the W2182's GPIO3: the boost starts only while hal/w2182 reports it held
+ * off (D46, doc/hw/board-s75.md facts 45-47).
  */
 #include <errno.h>
 #include <stdbool.h>
@@ -19,7 +21,9 @@
 
 #include <board.h>
 #include <hal/light.h>
+#include <hal/os.h>
 #include <hal/pmic.h>
+#include <hal/w2182.h>
 #include <peripheral/pmic/D1094XX.h>
 #include <pmb887x.h>
 
@@ -58,25 +62,41 @@ int hal_light_init(void) {
 	return ret;
 }
 
+static const uint8_t light_off[][2] = {
+        {D1094XX_LIGHT_PWM1, 0},
+        {D1094XX_LIGHT_CONTROL, CONTROL_IDLE},
+};
+
 int hal_light_display(unsigned int pwm) {
 	if (pwm > HAL_LIGHT_PWM_MAX)
 		return -EINVAL;
 	if (pwm == 0) {
-		static const uint8_t regs[][2] = {
-		        {D1094XX_LIGHT_PWM1, 0},
-		        {D1094XX_LIGHT_CONTROL, CONTROL_IDLE},
-		};
 		on = false;
-		return hal_pmic_write_seq(regs, sizeof(regs) / sizeof(regs[0]));
+		return hal_pmic_write_seq(light_off, sizeof(light_off) / sizeof(light_off[0]));
 	}
+#ifdef FW89_BOARD_S75
+	if (!hal_w2182_flash_held_off()) {
+		static bool logged;
+
+		if (on) {
+			/* Not expected: the chip was powered down under a running boost. */
+			on = false;
+			hal_pmic_write_seq(light_off, sizeof(light_off) / sizeof(light_off[0]));
+		}
+		if (!logged)
+			hal_log(HAL_LOG_ERR, "light: boost refused: the W2182 doesn't hold the flash LED off");
+		logged = true;
+		if (!initialized)
+			return -ENODEV;
+		/* The level alone lights nothing: the LEDs' anodes are on VBOOST. */
+		int ret = hal_pmic_write(D1094XX_LIGHT_PWM1, (uint8_t)pwm);
+		return ret < 0 ? ret : -EPERM;
+	}
+#endif
 	if (on)
 		return hal_pmic_write(D1094XX_LIGHT_PWM1, (uint8_t)pwm);
 	if (!initialized)
 		return -ENODEV;
-#if defined(FW89_BOARD_S75) && defined(FW89_RAMBOOT)
-	/* VBOOST also feeds the flash LED, which FW89 can't hold off yet (board-s75.md facts 45-47). */
-	return -EPERM;
-#endif
 
 	static const uint8_t boost_on[][2] = {
 	        {D1094XX_LIGHT_ENABLE, ENABLE_ALL},

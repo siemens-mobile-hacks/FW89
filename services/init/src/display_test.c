@@ -3,8 +3,9 @@
  * fw89 display-test: draws colour bars, a 1-pixel grid and gradients in separate windows,
  * waits for Enter (at most 10 s) so a screenshot can be taken, clears the screen and redraws the
  * same picture with timed full-screen DMA updates, then switches the backlight off and on and
- * the panel to sleep and back. test/emu/display_test.py compares both pictures with
- * test/emu/<board>/goldens/display-test.png.
+ * the panel to sleep and back. On the S75 the backlight is refused (-EPERM) unless the W2182 holds
+ * the flash LED off (D46); the test goes on without it. test/emu/display_test.py compares both
+ * pictures with test/emu/<board>/goldens/display-test.png.
  *
  * The bars use pure RGB primaries and their mixes, not doc/ui/tokens.json colours: they check
  * the panel's colour order, which a UI palette can't show as clearly.
@@ -14,6 +15,7 @@
  *   display-test: patterns drawn
  *   display-test: full-screen update avg <us> us min <us> max <us> runs <n>
  *   display-test: backlight off | backlight on level <n> | sleep in | sleep out
+ *   display-test: backlight refused (no boost: the flash LED isn't held off)   (S75, D46)
  *   display-test: done
  *   display-test: FAIL <step> <errno>
  */
@@ -73,6 +75,18 @@ static uint16_t pattern(unsigned int x, unsigned int y) {
 		default:
 			return rgb(v, v, v);
 	}
+}
+
+static int backlight_on(void) {
+	int ret = display_backlight_set(DISPLAY_BACKLIGHT_DEFAULT);
+
+	if (ret == -EPERM) {
+		printf("display-test: backlight refused (no boost: the flash LED isn't held off)\n");
+		return 0;
+	}
+	if (ret == 0)
+		printf("display-test: backlight on level %u\n", display_backlight_get());
+	return ret;
 }
 
 static int fail(const char *step, int err) {
@@ -158,9 +172,8 @@ int display_test(int argc, char *argv[]) {
 	        : info.panel_id_matches ? "ok"
 	                                : "mismatch",
 	        info.detected ? info.detected : "none");
-	if ((ret = display_backlight_set(DISPLAY_BACKLIGHT_DEFAULT)) < 0)
+	if ((ret = backlight_on()) < 0)
 		return fail("backlight", ret);
-	printf("display-test: backlight on level %u\n", display_backlight_get());
 
 	frame = malloc((size_t)w * h * sizeof(*frame));
 	if (!frame)
@@ -181,9 +194,8 @@ int display_test(int argc, char *argv[]) {
 		return fail("backlight-off", ret);
 	printf("display-test: backlight off\n");
 	usleep(500000);
-	if ((ret = display_backlight_set(DISPLAY_BACKLIGHT_DEFAULT)) < 0)
+	if ((ret = backlight_on()) < 0)
 		return fail("backlight-on", ret);
-	printf("display-test: backlight on level %u\n", display_backlight_get());
 
 	if ((ret = display_sleep(true)) < 0)
 		return fail("sleep-in", ret);
