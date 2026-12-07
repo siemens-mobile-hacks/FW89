@@ -793,3 +793,20 @@ entries the image header allows: a new S75 region needs a header format change.
   (today the eight GPIO-block values).
 - Single-purpose RAM-boot HAL-test payloads (`os/bare/build.sh --ram <board> haltest <suite>`) are
   the format for hardware probes; only suites on build.sh's `ram_suites` list may be built so.
+
+## D47. Time follows the STM; RAM-boot sessions end without a battery pull (H1)
+
+*Coordinator, 2026-12-07, from H1's report (`doc/hw/timers.md` facts 6–11,
+`doc/hw/s75-hardware-run-1.md`, `doc/hw/el71-hardware-run-1.md`):*
+- On the owner's EL71 FW89's clock ran 3.98× fast against the RTC: the NuttX tick assumed GPTU0
+  counts the 26 MHz FPI2 after the 104 MHz switch. The tick never assumes a peripheral clock again:
+  GPTU0's rate is measured against the STM (stock STM_CLC, 1 MHz) at start and system time follows
+  the STM, any number of ticks per interrupt. Hardware delays (`hal_udelay`, the PMIC watchdog)
+  were already on the STM. Which of the two explanations is true (GPTU at 104 MHz, or a 16-bit
+  reload) is open; the `tick:` lines of the next hardware run decide it.
+- Every RAM-boot payload can end without a battery pull: the bare payload stops serving PM_WADOG
+  after 20 heartbeats; full FW89 ends with `fw89 poweroff` or END held (EL71: the stock POWER =
+  0x14; S75: POWER isn't on the allow-list, so the watchdog loop ends it as on the stock S75).
+- EL71 RAM boot puts GPIO 63/112/17 (flash LED and slider LED switches) at the stock rest state
+  before the boost; S75 RAM boot keeps the W2182 unpowered until its set-up is known (D46, T3.2c).
+- The EL71 kit's cable is a PL2303 at 1625000 baud; the S75's an FT232R up to 921600 (D42).
