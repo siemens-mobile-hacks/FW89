@@ -15,7 +15,7 @@ writes every flash change back to the copy), loaded by the bsp's boot.sh over th
     the display is refused instead, doc/hw/board-s75.md facts 45-47), key-log
     (two keys pressed and released), power-info, dsp-info (volume step 2) and a 1 s tone at
     step 2, found in the WAV capture; the tick's lines (GPTU0 measured at 26 MHz against the
-    STM, 1000 ticks in about 1000 interrupts) and CLOCK_REALTIME advancing with the RTC over
+    STM, 100 ticks in about 100 interrupts) and CLOCK_REALTIME advancing with the RTC over
     30 s (`fw89 time` twice, doc/hw/timers.md fact 9); a directory card (emulator vvfat)
     mounted read-only, its file listed, a write refused by platform/sd and the directory unchanged afterwards. With
     --card mmc the same files are on a FAT image presented as an MMC card (QEMU's eMMC model,
@@ -293,7 +293,7 @@ def read_time(name, serial):
 def check_tick(name, serial, start, failures):
     """CLOCK_REALTIME against the RTC since `start`: the clock that ran four times fast on the
     owner's EL71 must advance with the RTC (doc/hw/timers.md fact 9). Then the tick's measured
-    GPTU0 rate and its interrupts in the first 1000 ticks (fact 11), logged at 10 s."""
+    GPTU0 rate and its interrupts in the first 100 ticks (fact 11), logged at 1 s."""
     if start is None:
         failures.append('time: no first "fw89 time" line')
     else:
@@ -311,9 +311,9 @@ def check_tick(name, serial, start, failures):
     m = re.search(r'tick: GPTU0 (\d+) Hz against the STM', text)
     if not m or abs(int(m.group(1)) - GPTU_HZ) > GPTU_HZ // 50:
         failures.append(f'tick: GPTU0 not measured at {GPTU_HZ} Hz ({m and m.group(0)!r})')
-    m = re.search(r'tick: 1000 ticks in (\d+) GPTU0 interrupts', text)
-    if not m or abs(int(m.group(1)) - 1000) > 20:
-        failures.append(f'tick: 1000 ticks not in about 1000 interrupts ({m and m.group(0)!r})')
+    m = re.search(r'tick: 100 ticks in (\d+) GPTU0 interrupts', text)
+    if not m or abs(int(m.group(1)) - 100) > 3:
+        failures.append(f'tick: 100 ticks not in about 100 interrupts ({m and m.group(0)!r})')
 
 
 def check_rest(name, board, rundir, serial, failures):

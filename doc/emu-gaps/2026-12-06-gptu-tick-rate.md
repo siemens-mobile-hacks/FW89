@@ -37,11 +37,11 @@ A FW89 debug RAM build at H1 or later, on hardware (`tools/fw89.py build --board
 ```
 tick: GPTU0 <hz> Hz against the STM
 ...
-tick: 1000 ticks in <n> GPTU0 interrupts
+tick: 100 ticks in <n> GPTU0 interrupts
 ```
 
-The emulator prints `26000500 Hz` and `1000` on both phones (`test/emu/ramboot_test.py`). On
-hardware, `104000000` with about 1000 means the GPTU clock; `26000000` with about 4100 means the
+The emulator prints `26000500 Hz` and `100` on both phones (`test/emu/ramboot_test.py`). On
+hardware, `104000000` with about 100 means the GPTU clock; `26000000` with about 410 means the
 reload. A bsp-style unit test would measure the same: T2 free-running for one RTC second with
 AHB on the PLL (`unit/gptu/clock.c` without the `cgu_pll_enable()` AHB reset), then T2A with
 T2RCCON = 6 and 2³² − 260,000, counting interrupts against STM for one second.

@@ -240,8 +240,8 @@ On the EL71 the same with `el71` in the paths.
    HB 2
    ```
 
-   Full FW89 adds `tick: GPTU0 … Hz against the STM` right at the start and, 10 s later,
-   `tick: 1000 ticks in … GPTU0 interrupts`: note both numbers ([hw/timers.md](hw/timers.md)
+   Full FW89 adds `tick: GPTU0 … Hz against the STM` right at the start and, 1 s later,
+   `tick: 100 ticks in … GPTU0 interrupts`: note both numbers ([hw/timers.md](hw/timers.md)
    facts 9, 11). Then `pmic: id 0x85 …` (0x25 on the owner's S75, an ST part),
    `data: /data littlefs in RAM, 1024 KiB`, on a stock version other than the overlay's
    `dsp: stream found at 0x…, not 0x…`, `dsp: booted mask 0x0801 stream 14752 bytes sha256
@@ -364,7 +364,7 @@ golden (on the S75: that the display is refused with the W2182 unpowered), key l
 `power-info`, `dsp-info`, a 1 s tone at step 2 in the WAV, a read-only card
 (listing works, a write fails with EROFS and leaves no file behind, the card directory is
 unchanged), a 2 s stereo 44.1 kHz MP3 played from the card by audiod at the start volume (status
-and WAV), the tick's two lines (GPTU0 measured at 26 MHz, 1000 ticks in about 1000 interrupts)
+and WAV), the tick's two lines (GPTU0 measured at 26 MHz, 100 ticks in about 100 interrupts)
 and `fw89 time` advancing with the RTC over 30 s, that every PMIC write is a stock one and none goes to CHARGE_CONTROL, that the flash
 LED's pins stay off (GPIO 63 and 112 never driven high; on the S75 no LIGHT_CONTROL write with
 EXTBOOST_EN; on the EL71 GPIO 63, 112 and 17 at rest before the boost starts), that the bare

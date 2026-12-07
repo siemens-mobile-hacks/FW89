@@ -395,14 +395,22 @@ static int stop_locked(void) {
 	return ret;
 }
 
-#define LOCKED(call)                                                                               \
-	do {                                                                                       \
-		if (!pcm.lock_ready)                                                               \
-			return -ENODEV;                                                            \
-		hal_mutex_lock(&pcm.lock);                                                         \
-		int ret_ = (call);                                                                 \
-		hal_mutex_unlock(&pcm.lock);                                                       \
-		return ret_;                                                                       \
+/* Without dsp_pcm_init() the DSP refused its stream or never booted: report its state. */
+static int not_initialized(void) {
+	struct dsp_info info;
+
+	dsp_get_info(&info);
+	return info.state < 0 ? info.state : -ENODEV;
+}
+
+#define LOCKED(call)                  \
+	do {                              \
+		if (!pcm.lock_ready)          \
+			return not_initialized(); \
+		hal_mutex_lock(&pcm.lock);    \
+		int ret_ = (call);            \
+		hal_mutex_unlock(&pcm.lock);  \
+		return ret_;                  \
 	} while (0)
 
 int dsp_pcm_start(const struct dsp_pcm_config *config) {

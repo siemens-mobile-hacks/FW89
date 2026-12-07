@@ -25,13 +25,13 @@
 
 #include "arm_internal.h"
 #include "chip.h"
-#include "pmb887x_tick.h"
+#include "tick_math.h"
 
 #define TICK_SRC   6
 #define TICK_IRQ   VIC_GPTU0_SRC6_IRQ
 #define MEASURE_US 2000u
-/* Ticks after which the interrupt count is logged: on hardware it tells reload from clock. */
-#define REPORT_TICKS (10000000u / CONFIG_USEC_PER_TICK)
+/* Ticks after which the interrupt count is logged, while the boot still prints. */
+#define REPORT_TICKS (1000000u / CONFIG_USEC_PER_TICK)
 /* T2RCCON mode of the bsp's unit/gptu/interrupts.c: reload from T2RC0 on overflow. */
 #define T2A_RELOAD_ON_OVERFLOW 6
 

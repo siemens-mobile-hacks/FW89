@@ -4,8 +4,8 @@
  * GPTU0 counts per tick from a measurement against STM, and the system ticks due at an interrupt
  * (doc/hw/timers.md facts 9-11).
  */
-#ifndef PMB887X_TICK_H
-#define PMB887X_TICK_H
+#ifndef PMB887X_TICK_MATH_H
+#define PMB887X_TICK_MATH_H
 
 #include <stdint.h>
 

@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * The tick's arithmetic (os/nuttx/arch/pmb887x/pmb887x_tick.h) against the two explanations of
+ * The tick's arithmetic (os/nuttx/arch/pmb887x/tick_math.h) against the two explanations of
  * the owner's EL71 run (doc/hw/timers.md fact 9): GPTU0 counting 104 MHz, and a reload that
  * restores only T2A's low 16 bits. A minute of interrupts at each period must give 6000 ticks of
  * 10 ms; one tick per interrupt, the scheme before, gives what the hardware showed.
@@ -9,7 +9,7 @@
 #include <stdint.h>
 
 #include "../lib/check.h"
-#include "pmb887x_tick.h"
+#include "tick_math.h"
 
 #define USEC_PER_TICK 10000u
 #define MINUTE_US     60000000u
