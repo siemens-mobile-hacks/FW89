@@ -207,7 +207,7 @@ open.
 | Check | EL71 | S75 |
 |---|---|---|
 | Pipeline match, 32 kHz headset graph (WAV, MP3, AAC, Vorbis, FLAC, AMR-NB, AMR-WB) | 0.994-1.000 per channel | WAV: 0.959 raw, 0.99996 through the graph's fitted response |
-| 44.1 / 48 kHz headset graphs (info) | 0.952 / 0.954 | |
+| 44.1 / 48 kHz headset graphs (info) | 0.952 / 0.954 raw, 0.9995 / 0.9997 through the graphs' fitted responses | |
 | EQ bass vs flat, 40-80 Hz | +5.86 dB | |
 | Seek to 60 s | lands at 60000.0 ms | |
 | Pitch 22.05 / 48 kHz | 1000.00 / 1500.00 Hz | |
@@ -222,7 +222,8 @@ interpolation phases.
 
 - The stock graphs are not transparent. The EL71's loudspeaker graphs boost highs by up to
   25 dB and cut lows. On 200-4000 Hz noise they reach 0.94-0.96, and less at higher levels
-  (they are not linear). Its headset graphs at 44.1 and 48 kHz reach 0.95. The headset graph at
+  (they are not linear). Its headset graphs at 44.1 and 48 kHz reach 0.95, and 0.9995 or more
+  through their fitted responses, so they are linear filters, not flat ones. The headset graph at
   32 kHz stereo is flat (0.9995-1.0000), so the pipeline match is done there.
 - The S75's graph is a band-pass (flat to about 1 dB over 0.7-2 kHz, about -9 dB at 200-400 Hz
   and 3-4 kHz) with a fade-in of about 2 s. On noise inside its passband, the capture is the host

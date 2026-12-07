@@ -283,18 +283,25 @@ def match(x, rate, ref_dir, name, cursor):
     ref = linear(y, rr, rate)
     # The pipeline fixtures share their source, so only the stretch right after CURSOR is searched
     # (tracks follow each other in the capture).
-    m = audio.correlate(x[cursor:cursor + len(ref) + 3 * rate], rate, ref.mean(axis=1), rate)
-    i = cursor + int(round(m.offset * rate))
+    # The probe leaves out the reference's first and last half second, so it fits a capture that
+    # begins or ends a little inside the reference.
+    edge = rate // 2
+    m = audio.correlate(x[cursor:cursor + len(ref) + 3 * rate], rate,
+                        ref[edge:len(ref) - edge].mean(axis=1), rate)
+    i = cursor + int(round(m.offset * rate)) - edge
     best = None
     for phase in np.arange(8) / 8 if rr != rate else [0.0]:
         r = linear(y, rr, rate, phase)
         for d in range(-2, 3):
-            k = min(len(r), len(x) - i - d)
-            if i + d < 0 or k < rate:
+            # A capture can begin a little after the reference does (the S75's first block).
+            at = i + d
+            cs, rs = max(0, at), max(0, -at)
+            k = min(len(r) - rs, len(x) - cs)
+            if k < rate:
                 continue
-            c = corr(x[i + d:i + d + k], r[:k])
+            c = corr(x[cs:cs + k], r[rs:rs + k])
             if not best or min(c) > min(best.c):
-                best = Match(i + d, c, x[i + d:i + d + k], r[:k])
+                best = Match(cs, c, x[cs:cs + k], r[rs:rs + k])
     return best
 
 
