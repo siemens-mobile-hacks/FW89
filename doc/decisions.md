@@ -912,3 +912,26 @@ it must read GPIO3's pin function back again.
 - Open: whether a backup of the owner's own EL71 exists (EL71v45 may not be from that phone); the
   bare payload's `SDRAM FAIL` loop never switches off (battery pull on the EL71); flash builds still
   set SUPPLY_ENABLE_1 by read-modify-write (0x3F, stock 0x1D: D42's prerequisite).
+
+## D54. /data on real NOR: EL71 program regions and small files (spike, open for the owner)
+
+*Coordinator, 2026-12-07, from doc/spikes/S-lfs-block-size.md:*
+- Fact (doc/hw/nor-flash.md 16–18): the EL71's ST M58PR512LE (M18 MLC) splits each block into
+  1 KiB program regions; a region is either re-programmed only in the first 16 bytes of each
+  32-byte segment, or programmed once whole. Stock EL71 firmware keeps to this (6,054 writes, 0
+  violations); FW89's littlefs with prog_size 16 breaks it (1,390 writes a real chip would refuse,
+  12 at first boot). The emulator does not model it (emu-gap 2026-12-07-m18-program-regions).
+  RAM-boot builds are unaffected (their /data is a RAM MTD). The S75's Intel chips have no
+  program regions.
+- Fact: littlefs v2 inlines files only up to 1022 bytes (on-disk limit); every larger file takes a
+  whole erase block (EL71 256 KiB × 157 blocks, S75 128 KiB × 317), a directory two. With 1–10 KiB
+  files the EL71 is full after 128 files, the S75 after 281. The owner ruled out packing data into
+  fewer, bigger files ("not an option").
+- Fact: geometry-B phones (Spansion 0001:227E:2230:2200, command set 0x0002) are in both stock
+  firmwares' flash-ID tables; FW89's `hal/cfi` and `ebu.c` don't support them.
+- Proposed, awaiting the owner: EL71 prog_size 1024 (mandatory before any flash boot; mklfs the
+  same); metadata_max a quarter block (EL71 64 KiB, S75 32 KiB; changes D28); lookahead stays 64
+  bytes; settings saves move off the UI thread (an erase takes ~1–4 s); a follow-up spike for many
+  small files — littlefs on the dhara FTL (page = one 1 KiB region) against a SmartFS fork that
+  keeps the EL71's rules — decided before user files go into /data. JFFS2 (GPLv2+, no NuttX port,
+  full scan at mount), SPIFFS and NXFFS (no directories) are not recommended.
