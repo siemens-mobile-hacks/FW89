@@ -639,8 +639,8 @@ phones."* Coordinator's plan, in `doc/tasks/T7.4-hardware-checklist.md` and T7.5
   (`/workspace/web-tools`), not the bsp's flasher89, which is beta.** `fw89img` produces region
   files: one raw `.bin` per FW89 region (firmware, DSP stream, data if needed) with its
   flash-relative start address, never touching BCORE, EELITE or EEFULL; the owner writes them with
-  the web-tools flasher's partial write ("From address"), whose compare step writes only changed
-  blocks. Backups are reads with the same tool. The recovery path (bootcore intact → the web-tools
+  the web-tools flasher's partial write ("From address"), (T7.4: blocks a file covers completely are
+  erased and written without a compare; only partly covered blocks are compared). Backups are reads with the same tool. The recovery path (bootcore intact → the web-tools
   flasher writes the stock firmware region back from the backup) is shown on one block first.
 - **What RAM boot still touches:** the PMIC and peripherals. FW89's RAM-boot build writes only
   PMIC registers and values the stock firmware writes (audited list in T7.4), starts at the lowest
@@ -891,3 +891,23 @@ it must read GPIO3's pin function back again.
   (FW89's choice, not a stock fact); D45's immediate alert still needs a rise above 10 % first.
 - The charging screen's level pulses (`chargePulseMs`, 2.4 s) and pauses while the backlight is off.
 - Not yet verified: a real charger, charger events and a real discharge (hardware only).
+
+## D53. Hardware bring-up checklist (T7.4)
+
+*Coordinator, 2026-12-07, from T7.4's report:*
+- `doc/hardware-bringup.md` is the owner's procedure: RAM boot first (D38), one feature per step,
+  stop conditions, every expected serial line cited by file:line; flashing FW89 is a separate,
+  gated stage that needs the owner's explicit go.
+- web-tools facts found while writing it: its built-in drivers include none for SGOLD2 (EL71 and
+  S75 need a custom `.vkd`; it should mark BCORE as bootcore and EELITE/EEFULL as nowrite); blocks a
+  file covers completely are written without a compare (D38 corrected); the flasher works through
+  the boot ROM, so a broken FW89 in the firmware slot stays recoverable.
+- web-tools hazard (reported to the owner, not FW89's code): `makeDumpFileName()` names dumps from
+  0x1000000 up with three hex digits (`_From_100`), which `getAddrFromFileName()` rejects, so the
+  flasher page reloads such a file at offset 0 — the bootcore. Rename such files to four digits
+  (`_From_0100`) before loading them.
+- Proposed, not started: a `fw89img regions` task (region files `<board>-<region>_From_<HHHH>.bin`,
+  four hex digits, a manifest, refusal when a write range touches a kept region).
+- Open: whether a backup of the owner's own EL71 exists (EL71v45 may not be from that phone); the
+  bare payload's `SDRAM FAIL` loop never switches off (battery pull on the EL71); flash builds still
+  set SUPPLY_ENABLE_1 by read-modify-write (0x3F, stock 0x1D: D42's prerequisite).

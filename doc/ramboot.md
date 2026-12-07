@@ -258,8 +258,8 @@ The full staged procedure, with each stage's status and what to watch, is
    (screen and backlight stay dark, the console keeps working); on the EL71 `fw89_main: ui 0` and
    the screen lights at its lowest level.
 4. **Stop and investigate, don't retry blindly, if:**
-   - `EBL code is denied by bootloader.`: the chip is a secure-boot (r17) part; the bsp's
-     unsigned preloader is refused and nothing ran. FW89 has no signed path (and won't forge one).
+   - `EBL code is denied by bootloader.`: the chip has secure boot enabled (a fuse, not the
+     revision: the owner's EL71 is r17 and not secure); the bsp's unsigned preloader is refused and nothing ran. FW89 has no signed path (and won't forge one).
    - nothing after `Waiting for BootROM...`: wrong port, cable not seated, or the key press came
      too early or late; take the battery out, put it back, try again.
    - `Timeout, preloader is not responding.` right after `CPU detected`: the speed switch was
