@@ -8,7 +8,8 @@ What pmb887x-emu's GSM model does, checked with the **stock** firmware of both p
 - **Flashes:** copies of `FW89_FULLFLASH_EL71` (EL71v45) and `FW89_FULLFLASH_S75` (S75v40lg1),
   made by the driver.
 - **Tools:** `tools/emu/emu.py` (GSM and SIM options), `tools/gsmnet/gsmtap.py` (GSMTAP capture
-  and decoding), `tools/gsmnet/gsmnet.py` (the Osmocom network from native packages), key scripts
+  and decoding), `tools/gsmnet/gsmnet.py` (the Osmocom network from native packages),
+  `tools/gsmnet/stock_check.py` (two stock phones on that network), key scripts
   in `tools/emu/scripts/`. Commands run from the repository root with `E="python3 tools/emu/emu.py"`.
 - **Evidence:** screenshots, serial logs and pcaps stay in `tmp/` (they show Siemens screens and
   the phone's identity); each section gives the command that recreates them. Text summaries
@@ -19,12 +20,14 @@ What pmb887x-emu's GSM model does, checked with the **stock** firmware of both p
 
 | | Built-in cell | Osmocom network |
 |---|---|---|
-| Setup | none | Osmocom packages and `gsmnet.py`; see §1.2 for the limits here |
-| Registration, operator, signal | works on both phones: "CC 001 NC 01", CSQ 24–26 | see §3 |
-| GPRS attach, PDP context | works on both phones (scripted, §2.2) | see §3 |
+| Setup | none | Osmocom packages, `gsmnet.py`, a patched osmo-sgsn for GPRS; see §1.2 for the limits here |
+| Registration, operator, signal | works on both phones: "CC 001 NC 01", CSQ 24–26 | works on both phones; HLR shows both attached (§3) |
+| GPRS attach, PDP context | works on both phones (scripted, §2.2) | attach works with the patched SGSN, fails with the packaged one; PDP rejected (no GGSN) |
 | IP data through the host | handshake and small packets only; packets over ~240 bytes are lost ([gap](../emu-gaps/2026-12-06-builtin-cell-large-llc-frames.md)) | needs a GGSN, which needs `/dev/net/tun` (§1.2) |
-| Calls | rejected by design (CM Service Reject, phone shows `NO DIALTONE`) | see §3 |
-| SMS, USSD, MMS | not supported by design | see §3 |
+| Calls | rejected by design (CM Service Reject, phone shows `NO DIALTONE`) | EL71 ↔ S75 calls work with FR and EFR, also A5/1-ciphered; AMR drops ([gap](../emu-gaps/2026-12-06-amr-call-radio-link-timeout.md)); no speech because the microphone is silent ([gap](../emu-gaps/2026-12-06-microphone-input-silent.md)) |
+| SMS | not supported by design | EL71 → S75 delivered (PDU mode) |
+| USSD, MMS | not supported by design | not tried (USSD); MMS needs the GGSN |
+| EDGE | no | fails ([gap](../emu-gaps/2026-12-06-egprs-uplink-tbf-silent.md)) |
 | GSMTAP | `--gsm-gsmtap`, summarised in §2.5 | not available (the BTS side is osmo-bts-trx; its own GSMTAP is an option for later) |
 | Several phones | no (one phone per cell, no core network) | each phone gets its own cell; calls and SMS go through the shared core |
 
@@ -70,14 +73,15 @@ don't start services in a container without systemd.
 `tools/gsmnet/gsmnet.py` runs them:
 
 ```sh
-python3 tools/gsmnet/gsmnet.py start [--cells 2] [--a5 0|1|3] [--codecs fr,efr,amr] [--egprs] \
-    [--no-gprs-ciphering] [--auth-required]
+python3 tools/gsmnet/gsmnet.py start [--cells 2] [--a5 0|1|3] [--codecs efr,fr] [--egprs] \
+    [--no-gprs-ciphering] [--auth-required] [--sgsn PATCHED_SGSN]
+python3 tools/gsmnet/gsmnet.py subscriber 001010000001000    # needed first when authenticating
 $E start gsm-a --device siemens-el71 --flash "$FW89_FULLFLASH_EL71" --gsm trxmux \
     --sim-imsi 001010000001000          # number 1000
 $E start gsm-b --device siemens-s75 --flash "$FW89_FULLFLASH_S75" --gsm trxmux \
     --sim-imsi 001010000001001          # number 1001
 python3 tools/gsmnet/gsmnet.py status   # cells, subscribers, restarts
-python3 tools/gsmnet/gsmnet.py vty msc show subscriber all
+python3 tools/gsmnet/gsmnet.py vty msc show subscriber cache
 python3 tools/gsmnet/gsmnet.py stop
 ```
 
@@ -90,7 +94,10 @@ python3 tools/gsmnet/gsmnet.py stop
   pointed to `/tmp` (PCU sockets, GGSN state) are moved to `build/gsmnet/`.
 - **Subscribers:** the HLR creates them on first attach; a provisioning loop gives each one the
   virtual SIM's Ki (XOR-3G, `000102…0F`) and the MSISDN from its last nine digits, as the bts
-  project's `provision.py` does. `gsmnet.py subscriber IMSI` does it ahead of time.
+  project's `provision.py` does. `gsmnet.py subscriber IMSI` does it ahead of time, and that
+  is required when authentication is on (`--a5 1|3`, `--auth-required`): otherwise the first
+  location update finds no Ki, the HLR answers "IMSI unknown" and the stock phones stop trying
+  until they are restarted. `stock_check.py` provisions both of its IMSIs first.
 - **Supervisor:** one process starts the elements in order (STP, HLR, MGW, MSC, CBC, BSC, SGSN,
   GGSN, trxmux, then one osmo-bts-trx and osmo-pcu per cell) and restarts any that exits, at
   most 20 times; logs go to `build/gsmnet/logs/`.
@@ -105,7 +112,8 @@ python3 tools/gsmnet/gsmnet.py stop
   them for most of this task (§3).
 - **SGSN patch:** the bts project builds osmo-sgsn with
   `bts/patches/osmo-sgsn-llc-ui-command.patch` (downlink UI frames sent as commands, C/R=1). The
-  packaged osmo-sgsn doesn't have it. Its effect on the stock phones is in §3.
+  packaged osmo-sgsn doesn't have it, and without it the stock phones can't attach to GPRS (§3).
+  `gsmnet.py start --sgsn PATH` runs a patched build instead; §3 shows how to build one.
 - **Not run:** the bts project's MMSC, WAP gateway (Kannel), Squid, dnsmasq and NAT rules
   (operator proxies and MMS centres redirected to local services), and the settings push by SMS.
   They need the GGSN's network.
@@ -234,7 +242,50 @@ follow the phone's receive schedule, not a real BCCH/CCCH rate. Signal and SNR f
 
 ## 3. Stock phones on the Osmocom network
 
-(pending: filled in when the network could run)
+The network ran natively with `gsmnet.py` once S8.3's network had stopped (§1.2). Phone A is the
+EL71 (IMSI 001010000001000, number 1000), phone B the S75 (IMSI 001010000001001, number 1001), each
+on its own cell (ARFCN 512 and 517). `tools/gsmnet/stock_check.py` drives both over AT commands and
+records audio (`--wav`) and screenshots:
+
+```sh
+python3 tools/gsmnet/gsmnet.py start --sgsn PATCHED_SGSN       # see "SGSN patch" below
+python3 tools/gsmnet/stock_check.py --out tmp/gsm/osmo [--skip sms,call,gprs]
+python3 tools/gsmnet/gsmnet.py stop
+```
+
+| Check | Result | Evidence (in `tmp/gsm/`) |
+|---|---|---|
+| Registration | both phones: `+CREG: 0,1`, `+COPS: 0,0,"CC 001 NC 01 "` within 25 s. The MSC counts 2 location updates completed, 0 failed; the HLR lists both IMSIs attached for CS and PS (`CSPS`) with MSISDN 1000 and 1001; the MSC gives each a TMSI | `osmo-full/check.log`, `msc-stats.txt`, `hlr-subscribers.txt` |
+| SMS A → B | works. The EL71 has no text mode, so the script sends a PDU (`AT+CMGS`, GSM 7-bit "FW89 S8.1"): `+CMGS: 0`. The MSC counts "SMS MO 1 submitted", "SMS MT 1 delivered"; the S75 shows "1 new message". The S75 keeps incoming SMS in phone memory, which `AT+CPMS?`/`AT+CMGL` don't list (they only see the SIM's `"SM"` store), so the check reads the MSC's counter; the S75 also rejects `AT+CNMI=1,1,0,0,0` | `osmo-full/b-sms.png`, `msc-stats.txt`, `*-serial.log` |
+| Voice call A → B | works: `ATD1001;` → `OK`, B gets `RING`, `ATA` → `OK`, A's `AT+CLCC` shows the call active, both screens show the connected call. The MSC counts "MO Calls 1 setup, 1 connect ack", "MT Calls 1 setup, 1 connect". The BSC has both phones on TCH/F (TS2) with `SPEECH_V1` (FR); the EL71 reports RXLEV −59 dBm, RXQUAL 0, TA 0, MS power 6 dBm | `osmo-full/{a,b}-call.png`, `bsc-lchans.txt` |
+| Call audio | both WAVs are recorded but carry no speech: the uplinks are digital silence because the microphone model always delivers zeros ([gap](../emu-gaps/2026-12-06-microphone-input-silent.md)). The EL71's earpiece gets the decoded far-end silence (about −82 dBFS of codec noise, not zeros), so its downlink speech path runs; the S75's earpiece gets exact zeros after it answers (it also has the [measurement gap](../emu-gaps/2026-12-06-s75-tch-measurements-invalid.md) on unciphered calls) | `osmo-full/{a,b}-audio.wav`, `tools/emu/audio.py info` |
+| GPRS attach, packaged osmo-sgsn | **fails.** Run 1: authentication repeats, then "GMM ATTACH REJECT: MS identity cannot be derived by the network"; run 2: authentication repeats for 150 s and `AT+CGACT` never answers | `osmo-default/net-logs/sgsn.log`, `osmo-sms-gprs/` |
+| GPRS attach, patched osmo-sgsn | works: `+CGATT: 1`, `+CGREG: 0,1`. The PDP context is rejected (`+CME ERROR: unspecified GPRS error`; SGSN "Create PDP ctx req timed out", "ACTIVATE PDP CONTEXT REJ: Network Failure") because there is no GGSN | `osmo-full/`, `osmo-gprs-patched/` |
+| IP data, MMS | not possible here: no GGSN (§1.2) | – |
+
+`stock_check.py` printed PASS for every check of the full run (`osmo-full/check.log`) except the
+PDP context, which can't work without a GGSN; the script now reports that check as SKIP when
+there is no `/dev/net/tun` (changed after the run).
+
+**SGSN patch.** The bts project builds osmo-sgsn with `patches/osmo-sgsn-llc-ui-command.patch`,
+which sends downlink LLC UI frames with C/R=1 (as commands). The stock phones evidently need it:
+without it they keep answering the same authentication request and never finish the attach. The
+patched binary was built from the Ubuntu source package without installing it, in `tmp/`; the
+patch is applied from the emulator's checkout and not copied into FW89 (the bts project has no
+licence file):
+
+```sh
+echo "deb-src [signed-by=/usr/share/keyrings/osmocom-latest.gpg] $R/ ./" \
+    | sudo tee /etc/apt/sources.list.d/osmocom-latest-src.list    # $R as in §1.2
+sudo apt-get update && sudo apt-get install -y dpkg-dev
+sudo apt-get build-dep -y osmo-sgsn && apt-get source osmo-sgsn     # 1.13.2
+cd osmo-sgsn-1.13.2 && patch -p1 < /workspace/pmb887x-emu/bts/patches/osmo-sgsn-llc-ui-command.patch
+DEB_BUILD_OPTIONS="nocheck nodoc" dpkg-buildpackage -b -uc -us
+dpkg-deb -x ../osmo-sgsn_1.13.2_amd64.deb extract     # PATCHED_SGSN=extract/usr/bin/osmo-sgsn
+```
+
+This is a fact about the stock firmware's LLC on a real Osmocom core, not an emulator gap: FW89's
+LLC (G2) should accept downlink UI frames with either C/R value.
 
 ## 4. What is modelled
 
@@ -251,26 +302,26 @@ means the BTS side is real osmo-bts-trx: the emulator only supplies bursts throu
 | Channel combination | TS0 CCCH+SDCCH/4 (only subchannel 0 used), TS7 PDCH, TS1–6 dummy | TS0 CCCH+SDCCH/4, TS1 SDCCH/8+CBCH, TS2–5 dynamic TCH/F/PDCH, TS6–7 PDCH | `gsm-bts.c:39-46,881-909,1097-1127`; `bts/config/osmo-bsc-bts.cfg` |
 | System information | SI1, 2, 3, 4, 13 on BCCH; SI5, 6 on SACCH; SI2bis/ter/quater, 7, 8, 9 not sent | osmo-bsc's full set | `gsm-bts.c:636-649,848-879` |
 | RACH control | max retrans 7, Tx-integer code 9, all access classes, no re-establishment | osmo-bsc | `gsm-bts.c:338-343` |
-| Location update | LU Accept with LAI only: no TMSI, no authentication, no ciphering; T3212 0 (no periodic LU) | real MSC/HLR: TMSI, authentication optional | `gsm-bts.c:685-710,100-108` |
-| Paging | never (CCCH filler is an empty Paging Request 1) | real | `gsm-bts.c:577-634` |
+| Location update | LU Accept with LAI only: no TMSI, no authentication, no ciphering; T3212 0 (no periodic LU) | real MSC/HLR: TMSI; authentication with the virtual SIM's XOR test algorithm works (`--a5 1`, §5) | `gsm-bts.c:685-710,100-108` |
+| Paging | never (CCCH filler is an empty Paging Request 1) | real; MT calls and SMS page the S75 successfully | `gsm-bts.c:577-634` |
 | Calls, SMS, USSD | CM Service Reject 0x20; SAPI 3 dropped | real (MSC, internal MNCC, SMSC) | `gsm-bts.c:697-705,766`; §2.4 |
-| TCH/F, FACCH, speech | none | osmo-bts-trx; FR only in the bts config | `bts/config/osmo-bsc.cfg` |
-| Speech codecs | – | FR (template); EFR, AMR by `gsmnet.py --codecs` (§5) | |
+| TCH/F, FACCH, speech | none | osmo-bts-trx; calls connect on TCH/F (dynamic TS2), RTP through the MGW. Speech content can't be checked: the microphone delivers zeros ([gap](../emu-gaps/2026-12-06-microphone-input-silent.md)) | §3 |
+| Speech codecs | – | FR and EFR work; AMR is assigned but the call drops (radio link timeout, [gap](../emu-gaps/2026-12-06-amr-call-radio-link-timeout.md)); HR not tried | §5 |
 | Timing advance | always 0; uplink burst found anywhere in a 156-symbol window | the emulator reports a real ToA from the burst position; no propagation delay, so TA stays 0 | `gsm-bts.c:557`, `gsm-coding.c:254-283`, `gsm-osmotrx.c:306` |
 | Power control | MS power level fixed at 5 on SACCH, the phone's TX level is ignored | uplink RSSI fixed −60 dBm, C/I 30 dB; downlink attenuation ignored | `gsm-bts.c:198,852`, `gsm-osmotrx.c:26-27,184-201,311-314` |
 | Downlink level | fixed −60 dBm in every RF chip model, about 50 dB SNR, no fading, no frequency offset; uplink has no noise | same | `hd15515x/hd15515x.c:36`, `gsm-air.c:16-23` |
-| Measurement reports | uplink SACCH not decoded | forwarded to osmo-bts | `gsm-bts.c:1097-1106` |
+| Measurement reports | uplink SACCH not decoded | forwarded to osmo-bts: EL71 RXLEV −59 dBm, RXQUAL 0, TA 0; the S75's are flagged invalid on unciphered calls ([gap](../emu-gaps/2026-12-06-s75-tch-measurements-invalid.md)) | `gsm-bts.c:1097-1106`; §3 |
 | Neighbours, reselection, handover | none: empty BA lists, one cell | none: each phone hears only its own cell's ARFCN | `gsm-bts.c:450,871-876`; `gsm-osmotrx.c:266` |
 | DTX | MS told not to use DTX; no downlink DTX | osmo-bts | `gsm-bts.c:109,125` |
-| A5 ciphering on the air | none | DSP cipher peripheral models A5/1, A5/2, A5/3; network A5/0 in the template, A5/1 or A5/3 by `--a5` (§5) | `hw/arm/pmb887x/dsp/peripheral/cipher.c:68-277` |
+| A5 ciphering on the air | none | A5/1 works (Ciphering Mode Complete decodes, calls and SMS run ciphered). The DSP cipher peripheral also models A5/2 and A5/3, but the phones offer A5/1 (EL71) or A5/1+A5/2 (S75) only | `hw/arm/pmb887x/dsp/peripheral/cipher.c:68-277`; §5 |
 | GPRS ciphering | none (LLC plaintext, no authentication) | GEA0/GEA3 offered by the SGSN by default; phone side GEA1/2 (`gea.c`) and GEA3 (KGCORE) | `gsm-bts-gprs.c:462-472,479-512`, `hw/arm/pmb887x/gprscu.c:79-100`, `bts/.env.default` |
 | GPRS coding schemes | CS-1 only | osmo-pcu chooses CS-1–4 | `gsm-bts-gprs.c:95,1574,1601` |
 | Multislot | ignored: one timeslot (TS7) | osmo-pcu allocates per multislot class over TS2–7 | `gsm-bts-gprs.c:1061-1065,1103-1107` |
 | RLC/MAC | one uplink and one downlink TBF, acknowledged mode, window 64, dynamic allocation, RRBP N+13, one- and two-phase access | osmo-pcu | `gsm-bts-gprs.c:15-49,1214-1281,1474-1556` |
-| LLC | UI only, N201-U 500, XID echoed; uplink frames over 251 bytes dropped | osmo-sgsn (packaged version lacks the bts project's C/R patch) | [gap](../emu-gaps/2026-12-06-builtin-cell-large-llc-frames.md) |
+| LLC | UI only, N201-U 500, XID echoed; uplink frames over 251 bytes dropped | osmo-sgsn; the stock phones attach only with the bts project's C/R patch (§3) | [gap](../emu-gaps/2026-12-06-builtin-cell-large-llc-frames.md) |
 | SNDCP | unacknowledged, segmentation both ways; no V.42bis/RFC 1144 compression | osmo-sgsn | `gsm-bts-gprs.c:635-699` |
 | GMM, SM | Attach and RAU accepted (no P-TMSI, periodic RAU off); one PDP context, IPv4 10.0.2.15, DNS 10.0.2.3, APN not checked | real; GGSN 172.16.32.0/24 (needs tun) | `gsm-bts-gprs.c:479-633` |
-| EDGE (EGPRS) | no (SI13 has no EGPRS extension; no MCS) | GMSK MCS-1–4 bursts fit TRXD v1; 8PSK MCS-5–9 don't (148 hard bits only) | `gsm-bts-gprs.c:512-538`, `gsm-osmotrx.c:184-202` |
+| EDGE (EGPRS) | no (SI13 has no EGPRS extension; no MCS) | doesn't work: on an EDGE cell the phone acks its EGPRS uplink TBF and never sends ([gap](../emu-gaps/2026-12-06-egprs-uplink-tbf-silent.md)); the TRX link takes only 148-bit (GMSK) downlink bursts | `gsm-bts-gprs.c:512-538`, `gsm-osmotrx.c:184-202`; §5 |
 | GSMTAP | yes (§2.5) | no (emulator side) | `gsm-bts.c:49-53,587-613` |
 | Several phones | no | one cell per phone, shared core | `bts/trxmux/trxmux.py` |
 | SIM | GSM 11.11 virtual card: SELECT, GET RESPONSE, STATUS, READ/UPDATE BINARY and RECORD, SEEK, INCREASE, INVALIDATE, REHABILITATE, RUN GSM ALGORITHM, CHV commands, TERMINAL PROFILE, FETCH, TERMINAL RESPONSE, ENVELOPE; not SLEEP | same | `hw/smartcard/gsm-sim.c:511-577` |
@@ -281,16 +332,27 @@ means the BTS side is real osmo-bts-trx: the emulator only supplies bursts throu
 
 ## 5. Osmocom settings that can be varied
 
-`gsmnet.py start` options; each changes only the rendered copies in `build/gsmnet/cfg/`.
+`gsmnet.py start` options; each changes only the rendered copies in `build/gsmnet/cfg/`. Every
+row was run with both stock phones and `stock_check.py` (patched SGSN); the runs' logs are in
+`tmp/gsm/var-NAME/` (`check.log`, `cfg/`, `net-logs/`, `bsc-lchans.txt`, debug logs taken
+from the VTYs where noted).
 
-| Option | Changes | Stock phone |
-|---|---|---|
-| `--a5 1` / `--a5 3` | BSC and MSC `encryption a5 0 1` (or `0 3`); MSC `authentication required` | pending (§3) |
-| `--codecs fr,efr,amr` | BSC `codec-list fr1 fr2 fr3` | pending |
-| `--egprs` | BSC `gprs mode egprs`, PCU `egprs only` | pending |
-| `--no-gprs-ciphering` | SGSN `auth-policy accept-all`, no GEA | pending |
-| `--cells N` | cells for N phones (default 2) | – |
-| a second cell for one phone | **not possible:** trxmux gives each phone its own cell and the emulator hears only that cell's ARFCN, so neighbour measurements, reselection and handover can't be tested | – |
+| Option | Changes | Stock phones | Run |
+|---|---|---|---|
+| (none) | template defaults: A5/0, FR, GPRS | register, call on TCH/F `SPEECH_V1` | `base` |
+| `--a5 1` | BSC and MSC `encryption a5 0 1`; MSC `authentication required` | **work**: authentication (XOR test algorithm), Ciphering Mode Command with A5/1 and Ciphering Mode Complete from both phones; SMS and call work ciphered. Needs the subscribers provisioned before the phones start (§1.2) | `a5-1`, `a5-1-debug` (MSC, BSC debug) |
+| `--a5 3` | the same with `0 3` | register and call, **unciphered**: neither phone offers A5/3 ([hw](../hw/radio-capabilities.md)), so the network falls back to A5/0 | `a5-3` |
+| `--codecs efr,fr` | BSC `codec-list fr2 fr1` | **work**: call on TCH/F `SPEECH_EFR` | `efr` |
+| `--codecs amr,fr` | BSC `codec-list fr3 fr1` | **fail**: TCH/F `SPEECH_AMR` is assigned, then both phones drop on radio link timeout ([gap](../emu-gaps/2026-12-06-amr-call-radio-link-timeout.md)) | `amr` (MSC, BSC debug) |
+| `--codecs fr,efr,amr` | BSC `codec-list fr1 fr2 fr3` | call on FR: the BSC takes the first codec of its list that the MSC permits, so the option's order is the preference order | `codecs` (MSC, BSC debug) |
+| `--egprs` | BSC `gprs mode egprs` | register; **GPRS attach fails**: the phones announce EDGE, the PCU assigns EGPRS uplink TBFs, the phone acknowledges and never sends ([gap](../emu-gaps/2026-12-06-egprs-uplink-tbf-silent.md)) | `egprs` (PCU debug), `egprs-2` |
+| `--no-gprs-ciphering` | SGSN `auth-policy accept-all`, no GEA | attach works (`+CGATT: 1`); PDP rejected as always without a GGSN. With the default (GEA0/GEA3 offered) attach also works | `nociph` |
+| `--cells N` | cells for N phones (default 2) | – | – |
+| a second cell for one phone | **not possible:** trxmux gives each phone its own cell and the emulator hears only that cell's ARFCN, so neighbour measurements, reselection and handover can't be tested | – | – |
+
+Seen in every run: osmo-bts logs "We were N FN slower/faster than TRX, compensated" and osmo-pcu
+"Detected FN jump" (hundreds per run), because the emulator's frame clock is emulated time and
+drifts against the host clock. It didn't break registration, calls or GPRS.
 
 ## 6. Recommendations for G1 and G2
 
@@ -301,13 +363,28 @@ means the BTS side is real osmo-bts-trx: the emulator only supplies bursts throu
 - **What the built-in cell can't show:** authentication, ciphering, TMSI, paging and anything
   timing- or level-dependent (TA, power control, measurement reports, RXLEV changes). These need
   the Osmocom network (authentication, A5/1, TMSI, paging) or hardware (TA, levels).
-- **G1 acceptance on Osmocom** ("HLR shows the IMSI attached") can use
-  `gsmnet.py vty hlr show subscriber imsi …` and `vty msc show subscriber all`.
+- **G1 on Osmocom:** the stock phones show that authentication (XOR test algorithm against the
+  virtual SIM), A5/1 ciphering, TMSI allocation and paging all work there, so G1 can be tested
+  against them; announce A5/1 only, like the EL71. The acceptance "HLR shows the IMSI attached"
+  can use `gsmnet.py vty hlr show subscriber imsi …` and `vty msc show subscriber cache`. With
+  authentication on, provision the IMSI first (`gsmnet.py subscriber IMSI`).
+- **Use the EL71 as the reference phone.** The S75 sends invalid measurement reports on
+  unciphered traffic channels ([gap](../emu-gaps/2026-12-06-s75-tch-measurements-invalid.md));
+  run S75 calls with `--a5 1`.
 - **G2 on the built-in cell, with care:** GMM attach, PDP context, CS-1 RLC/MAC and SNDCP work,
   but the LLC gap limits uplink IP packets to about 240 bytes. FW89's LLC must negotiate N201-U
   properly and must not shrink its MSS for this emulator (D13); large transfers need the Osmocom
   network with a GGSN, i.e. the owner's host until this container gets a tun device. CS-2–4 and
   multislot exist only on the Osmocom network.
+- **G2 on Osmocom:** run the bts project's patched osmo-sgsn (`gsmnet.py start --sgsn`, §3);
+  FW89's LLC should accept downlink UI frames with either C/R value, so that it also works with
+  an unpatched SGSN (the stock firmware doesn't). FW89 should announce GPRS only, without an
+  EGPRS multislot class, until the [EGPRS gap](../emu-gaps/2026-12-06-egprs-uplink-tbf-silent.md)
+  is fixed.
+- **G4 later:** test calls with FR or EFR (`--codecs efr,fr`); AMR drops in the emulator, and no
+  call can carry speech until the microphone model delivers sound. `stock_check.py` is the
+  template for FW89's own two-phone checks: it drives any firmware that speaks the same AT
+  commands.
 - **Tooling:** keep GSMTAP captures of the stock phones as the reference for G1/G2
   (`gsmtap.py capture`/`summary`/`llc`); FW89's layer 1 can be checked against them without
   any Siemens data entering the repository (the captures stay in `tmp/`).

@@ -50,6 +50,10 @@ added three.
 | [2026-12-06-cfi-flash-instant-operations.md](2026-12-06-cfi-flash-instant-operations.md) | el71, s75 | NOR program and erase finish at once; suspend (0xB0) does nothing |
 | [2026-12-06-ebu-flash-write-protect-ignored.md](2026-12-06-ebu-flash-write-protect-ignored.md) | el71, s75 | The BUSCON WRITE bit doesn't protect flash windows, only RAM |
 | [2026-12-06-builtin-cell-large-llc-frames.md](2026-12-06-builtin-cell-large-llc-frames.md) | el71 (any phone) | Built-in cell: uplink LLC frames over 251 bytes are dropped and XID accepts N201-U 1520, so large IP packets never reach the host |
+| [2026-12-06-microphone-input-silent.md](2026-12-06-microphone-input-silent.md) | el71, s75 | The microphone ADC always delivers zeros: recordings and call uplinks are silent |
+| [2026-12-06-s75-tch-measurements-invalid.md](2026-12-06-s75-tch-measurements-invalid.md) | s75 | In an unciphered call the S75 reports invalid measurements and its uplink has RXQUAL 7 (EL71, and the S75 with A5/1, are clean) |
+| [2026-12-06-amr-call-radio-link-timeout.md](2026-12-06-amr-call-radio-link-timeout.md) | el71, s75 | AMR calls drop on radio link timeout right after assignment; FR and EFR work |
+| [2026-12-06-egprs-uplink-tbf-silent.md](2026-12-06-egprs-uplink-tbf-silent.md) | el71 | On an EDGE cell the phone acks its EGPRS uplink assignment but never sends; GPRS attach fails |
 
 Not a gap: older automation scripts use `PMB887X_KEYSEQ`, which the current emulator no longer
 supports; the scripts are outdated.

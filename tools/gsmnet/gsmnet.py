@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: MIT
 """Osmocom GSM/GPRS network for pmb887x-emu, run from native Osmocom packages.
 
-  gsmnet.py start [--cells N] [--a5 0|1|3] [--codecs fr,efr,amr] [--egprs] [--no-gprs-ciphering]
-                  [--auth-required] [--trxmux-port P]
+  gsmnet.py start [--cells N] [--a5 0|1|3] [--codecs amr,efr,fr] [--egprs] [--no-gprs-ciphering]
+                  [--auth-required] [--trxmux-port P] [--sgsn PATH]
   gsmnet.py stop
   gsmnet.py status
   gsmnet.py vty ELEMENT COMMAND...      (hlr, msc, bsc, sgsn, ggsn, mgw, stp, bts0, pcu0, ...)
@@ -118,8 +118,6 @@ def render(opts, run):
         configs[f'bts{cell}'] = replace_line(bts, r'pcu-socket .*', f'pcu-socket {sock}')
         pcu = template('osmo-pcu.cfg', values)
         pcu = replace_line(pcu, r'pcu-socket .*', f'pcu-socket {sock}')
-        if opts['egprs']:
-            pcu += ' egprs only\n'
         configs[f'pcu{cell}'] = pcu
 
     programs = {'stp': 'osmo-stp', 'hlr': 'osmo-hlr', 'mgw': 'osmo-mgw', 'msc': 'osmo-msc',
@@ -131,6 +129,8 @@ def render(opts, run):
         program = programs.get(name) or ('osmo-bts-trx' if name.startswith('bts') else 'osmo-pcu')
         argv[name] = [program, '-c', str(path)]
     argv['hlr'] += ['-l', str(run / 'hlr.db')]
+    if opts.get('sgsn'):
+        argv['sgsn'][0] = opts['sgsn']
     argv['trxmux'] = [sys.executable, str(BTS / 'trxmux' / 'trxmux.py'), '--cells',
                       str(opts['cells']), '--client-address', '127.0.0.1',
                       '--client-port', str(opts['trxmux_port'])]
@@ -181,10 +181,17 @@ def msisdn(imsi):
 def provision(imsi):
     """Gives IMSI the virtual SIM's Ki (XOR-3G, for GSM and GPRS authentication) and an MSISDN
     from its last digits: 001010000001000 becomes 1000."""
-    if 'not found' in vty('hlr', f'show subscriber imsi {imsi}').lower():
-        vty('hlr', f'subscriber imsi {imsi} create')
-    vty('hlr', f'subscriber imsi {imsi} update aud3g xor-3g k {SIM_KI}')
-    vty('hlr', f'subscriber imsi {imsi} update msisdn {msisdn(imsi)}')
+    if 'No subscriber' in vty('hlr', f'show subscriber imsi {imsi}'):
+        hlr_command(f'subscriber imsi {imsi} create')
+    hlr_command(f'subscriber imsi {imsi} update aud3g xor-3g k {SIM_KI}')
+    hlr_command(f'subscriber imsi {imsi} update msisdn {msisdn(imsi)}')
+
+
+def hlr_command(command):
+    out = vty('hlr', command)
+    m = re.search(r'^% (?!Created|Updated|Deleted).*', out, re.M)
+    if m:
+        raise NetError(f'HLR: {command}: {m.group(0)}')
 
 
 def provision_loop(run):
@@ -281,6 +288,8 @@ def busy_ports(opts):
     busy = []
     for proto, port, what in ports:
         s = socket.socket(socket.AF_INET, socket.SOCK_STREAM if proto == 'tcp' else socket.SOCK_DGRAM)
+        # As the Osmocom programs do, so that connections in TIME_WAIT don't count.
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         try:
             s.bind(('0.0.0.0', port))
         except OSError:
@@ -379,12 +388,16 @@ def main():
     p.add_argument('--cells', type=int, default=2, help='one cell per phone (default 2)')
     p.add_argument('--a5', choices=('0', '1', '3'), default='0',
                    help='strongest A5 cipher allowed on the air (default 0: none)')
-    p.add_argument('--codecs', default='fr', help='speech codecs, from fr,efr,amr,hr,amr-hr')
-    p.add_argument('--egprs', action='store_true', help='EDGE (gprs mode egprs, PCU egprs only)')
+    p.add_argument('--codecs', default='fr',
+                   help='speech codecs in preference order (the BSC takes the first one the call '
+                        'allows), from fr,efr,amr,hr,amr-hr')
+    p.add_argument('--egprs', action='store_true', help='EDGE cell (BSC gprs mode egprs)')
     p.add_argument('--no-gprs-ciphering', action='store_true',
                    help='SGSN accepts everyone without authentication and GEA')
     p.add_argument('--auth-required', action='store_true', help='MSC requires authentication')
     p.add_argument('--trxmux-port', type=int, default=TRXMUX_PORT)
+    p.add_argument('--sgsn', metavar='PATH',
+                   help='osmo-sgsn binary to run instead of the installed one')
     sub.add_parser('stop')
     sub.add_parser('status')
     p = sub.add_parser('vty')
@@ -404,7 +417,8 @@ def main():
             start({'cells': a.cells, 'a5': a.a5, 'codecs': codecs, 'egprs': a.egprs,
                    'gprs_ciphering': not a.no_gprs_ciphering,
                    'auth_required': a.auth_required or a.a5 != '0',
-                   'trxmux_port': a.trxmux_port})
+                   'trxmux_port': a.trxmux_port,
+                   'sgsn': a.sgsn and str(Path(a.sgsn).resolve())})
         elif a.cmd == 'stop':
             stop()
         elif a.cmd == 'status':

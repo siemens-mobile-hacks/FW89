@@ -16,6 +16,7 @@ sys.path.insert(0, str(ROOT / 'tools' / 'gsmnet'))
 import emu  # noqa: E402
 import gsmnet  # noqa: E402
 import gsmtap  # noqa: E402
+import stock_check  # noqa: E402
 
 
 def gsmtap_frame(sub, payload, arfcn=512, uplink=False, ts=0):
@@ -159,8 +160,11 @@ class Render(unittest.TestCase):
         self.assertIn('encryption a5 0 1', cfg['msc'])
         self.assertIn('authentication required', cfg['msc'])
         self.assertIn('gprs mode egprs', cfg['bsc'])
-        self.assertIn('egprs only', cfg['pcu0'])
         self.assertIn('auth-policy accept-all', cfg['sgsn'])
+
+    def test_other_sgsn(self):
+        argv, _ = self.render(sgsn='/opt/sgsn/osmo-sgsn')
+        self.assertEqual(argv['sgsn'][0], '/opt/sgsn/osmo-sgsn')
 
     def test_changed_template_is_an_error(self):
         saved = TEMPLATES['osmo-bsc.cfg']
@@ -174,6 +178,16 @@ class Render(unittest.TestCase):
     def test_msisdn(self):
         self.assertEqual(gsmnet.msisdn('001010000001000'), '1000')
         self.assertEqual(gsmnet.msisdn('001010000001001'), '1001')
+
+
+class StockCheck(unittest.TestCase):
+    def test_submit_pdu(self):
+        # The PDU the MSC accepted and delivered in the S8.1 runs.
+        self.assertEqual(stock_check.submit_pdu('1001', 'FW89 S8.1').hex().upper(),
+                         '1100048101100000AA09C62B2E079AE25C31')
+
+    def test_gsm7_pack(self):
+        self.assertEqual(stock_check.gsm7_pack('hellohello').hex(), 'e8329bfd4697d9ec37')
 
 
 if __name__ == '__main__':
