@@ -26,6 +26,12 @@ extern "C" {
 #define AUDIOD_EQ_BANDS   5
 #define AUDIOD_EQ_DB_MAX  12 /* band gains -12 .. +12 dB */
 
+#ifdef FW89_RAMBOOT
+#define AUDIOD_VOLUME_DEFAULT 1 /* RAM boot starts at the lowest audible step (doc/ramboot.md) */
+#else
+#define AUDIOD_VOLUME_DEFAULT (AUDIOD_VOLUME_MAX * 6 / 10)
+#endif
+
 /*
  * Message types are AUDIOD_REQ_* and AUDIOD_EVT_* in lib/bus's registry (bus/types.h):
  *   PATH (part: a piece of a path for a slot), OPEN (open: the slot's path, now or as the next

@@ -55,6 +55,8 @@ static const struct allow allowed[] = {
         ONE(D1094XX_I2S_RX_CONTROL, 0x72),
         ONE(D1094XX_DAC_CONTROL, 0x00),
         ONE(D1094XX_DAC_CONTROL, 0x72),
+        /* Stereo: dsp-audio-s75.md fact 16, dsp-audio-el71.md fact 49. */
+        ONE(D1094XX_DAC_CONTROL, 0x70),
         ONE(D1094XX_SWITCH_MUX_4, 0x00),
         ONE(D1094XX_SWITCH_MUX_4, 0x03),
         ONE(D1094XX_MONO_CONTROL, 0x00),
@@ -75,6 +77,7 @@ static const struct allow allowed[] = {
         ONE(D1094XX_AMPLIFIER_GAIN_7_8, 0xB9),
         ONE(D1094XX_SAMPLE_RATE, 0x60),
         ONE(D1094XX_SAMPLE_RATE, 0x70),
+        ONE(D1094XX_SAMPLE_RATE, 0x80),
 #if defined(FW89_BOARD_S75)
         ONE(D1094XX_I2S_TX_CONTROL, 0x72),
         ONE(D1094XX_MONO_CONTROL, 0x01),
@@ -82,13 +85,13 @@ static const struct allow allowed[] = {
         EVERY(D1094XX_AMPLIFIER_GAIN_4_5, 0x87, 0xA3, 2),
 #else
         ONE(D1094XX_MONO_CONTROL, 0x02),
-        ONE(D1094XX_SAMPLE_RATE, 0x80),
         /* Loudspeaker steps 2-16 (dsp-audio-el71.md fact 38). */
         EVERY(D1094XX_AMPLIFIER_GAIN_4_5, 0x88, 0x98, 2),
         RANGE(D1094XX_AMPLIFIER_GAIN_4_5, 0x82, 0x87),
-        /* Headset (facts 35, 39): its route and steps 2-16. */
+        /* Headset (facts 35, 39, 49): its mono and stereo route and steps 2-16. */
         ONE(D1094XX_SWITCH_MUX_5, 0x0C),
         ONE(D1094XX_STEREO_CONTROL, 0x22),
+        ONE(D1094XX_STEREO_CONTROL, 0x01),
         EVERY(D1094XX_AMPLIFIER_GAIN_7_8, 0x91, 0xAD, 2),
         /* The switch-off request (pmic.md fact 13); the S75 never writes POWER (fact 14). */
         ONE(D1094XX_POWER, 0x14),

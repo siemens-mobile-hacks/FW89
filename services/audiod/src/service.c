@@ -23,7 +23,7 @@ enum {
 static const int8_t eq_custom_default[AUDIOD_EQ_BANDS];
 
 static const struct settings_key audio_keys[] = {
-        SETTINGS_KEY_INT(KEY_VOLUME, "volume", AUDIOD_VOLUME_MAX * 6 / 10, 0, AUDIOD_VOLUME_MAX),
+        SETTINGS_KEY_INT(KEY_VOLUME, "volume", AUDIOD_VOLUME_DEFAULT, 0, AUDIOD_VOLUME_MAX),
         SETTINGS_KEY_INT(KEY_EQ, "eq", AUDIOD_EQ_FLAT, 0, AUDIOD_EQ_PRESETS - 1),
         SETTINGS_KEY_BLOB(
                 KEY_EQ_CUSTOM, "eq_custom", eq_custom_default, AUDIOD_EQ_BANDS, AUDIOD_EQ_BANDS),

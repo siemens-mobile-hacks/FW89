@@ -44,7 +44,7 @@ for every second one, `—` for none.
 | 0x40 | AMPLIFIER_GAIN_0 | 1C, 24, 39 | 1C, 24, 39 | boot (24 and 1C about 9.9 s after start); S75 39 also at playback stop |
 | 0x41 | AMPLIFIER_GAIN_1 | 39 | 39 | boot; S75 also at playback stop |
 | 0x42 | MONO_CONTROL | 00, 01, 04, 08 | 00, 02, 04, 08, 0A | playback start S75 01, EL71 02; stop 00; 04 at boot; EL71 08 and 0A key clicks; 08 switch-off |
-| 0x43 | STEREO_CONTROL | 00 | 00, 22 | boot, playback stop; EL71 22 headset ([dsp-audio-el71.md](dsp-audio-el71.md) fact 35) |
+| 0x43 | STEREO_CONTROL | 00 | 00, 01, 22 | boot, playback stop; EL71 22 headset mono, 01 headset stereo ([dsp-audio-el71.md](dsp-audio-el71.md) facts 35, 49) |
 | 0x44 | AMPLIFIER_GAIN_2 | 24, 79 | 24, 62, 79 | 79 boot; EL71 62 key click; 24 switch-off |
 | 0x45 | AMPLIFIER_GAIN_3 | 39 | 39 | boot |
 | 0x46 | — | 00, 5F | 5F, 67 | S75 00 boot; EL71 67 first key click; 5F switch-off |
@@ -53,12 +53,12 @@ for every second one, `—` for none.
 | 0x4F | SWITCH_MUX_4 | 00, 03 | 00, 03 | 03 playback start, 00 stop |
 | 0x50 | AMPLIFIER_GAIN_4_5 | 39, B9, 87-A3/2 | 39, B9, 82-87, 88-98/2 | 39 boot; B9 mute and stop; loudspeaker steps below |
 | 0x51 | AMPLIFIER_GAIN_6 | 39 | 39 | boot |
-| 0x52 | DAC_CONTROL | 00, 70, 72 | 00, 72 | 72 playback start, 00 stop; S75 70 then 72 at 44.1 kHz ([dsp-audio-s75.md](dsp-audio-s75.md) fact 10) |
+| 0x52 | DAC_CONTROL | 00, 70, 72 | 00, 70, 72 | 72 playback start, 00 stop; S75 70 then 72 at 44.1 kHz and for stereo ([dsp-audio-s75.md](dsp-audio-s75.md) facts 10, 16); EL71 70 for headset stereo ([dsp-audio-el71.md](dsp-audio-el71.md) fact 49) |
 | 0x53 | AMPLIFIER_GAIN_7_8 | 39, B9 | 39, B9, 91-AD/2 | 39 boot, B9 stop; EL71 headset steps 2-16 ([dsp-audio-el71.md](dsp-audio-el71.md) fact 39) |
 | 0x54 | AMPLIFIER_GAIN_9 | 39 | 39 | boot |
 | 0x55 | SWITCH_MUX_5 | 00 | 00, 0C | boot, stop; EL71 0C headset (fact 35) |
 | 0x58 | — | 02 | 02, 06 | boot |
-| 0x59 | SAMPLE_RATE | 00, 60, 70 | 60, 70, 80 | 70 for 44.1 kHz, 60 for the 32 kHz family (the switch-on and switch-off tunes); EL71 80 for 48 kHz ([dsp-audio-el71.md](dsp-audio-el71.md) fact 12); S75 00 at boot |
+| 0x59 | SAMPLE_RATE | 00, 60, 70, 80 | 60, 70, 80 | 70 for 44.1 kHz, 60 for the 32 kHz family (the switch-on and switch-off tunes), 80 for 48 kHz ([dsp-audio-el71.md](dsp-audio-el71.md) fact 12, [dsp-audio-s75.md](dsp-audio-s75.md) fact 16); S75 00 at boot |
 | 0x5A | STEREO_MODE | 03 | 03 | boot, playback start; EL71 also at stop |
 | 0x5B | I2S_RX_CONTROL | 00, 72 | 72 | 72 playback start; S75 00 at boot |
 | 0x5C | I2S_TX_CONTROL | 00, 72 | — | S75 only: 00 boot, 72 playback start |

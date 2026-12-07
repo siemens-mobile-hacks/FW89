@@ -657,7 +657,7 @@ int player_create(const struct player_config *cfg, struct player **out) {
 	if (!p->ring || !p->pcm || !p->rsout || !p->blk)
 		goto fail;
 	p->beep_req = -1;
-	p->level = AUDIOD_VOLUME_MAX * 6 / 10;
+	p->level = AUDIOD_VOLUME_DEFAULT;
 	audiod_volume_map(p->cfg.step_db10[0], p->level, &p->vol);
 	audiod_eq_init(&p->eq, 44100);
 	audiod_beep_init(&p->beep);
