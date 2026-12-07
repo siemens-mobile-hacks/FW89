@@ -3,6 +3,9 @@
  * Polled I2C v2 master after the bsp's validated lib/i2c-v2.c: the controller packs up to four
  * bytes per TXD/RXD word, asks for each word with a request bit in RIS and reports the end of
  * the packet, NACK and errors in PIRQSS/ERRIRQSS.
+ *
+ * In RAM-boot images every write to the PMIC passes the stock allow-list first (pmic-allow.h):
+ * this is the only way to the bus, so nothing above can get around it.
  */
 #include <errno.h>
 #include <stdbool.h>
@@ -10,6 +13,12 @@
 #include <hal/i2c.h>
 #include <hal/os.h>
 #include <pmb887x.h>
+
+#ifdef FW89_RAMBOOT
+#include <board.h>
+
+#include "../pmic/pmic-allow.h"
+#endif
 
 #define TIMEOUT_US 20000u
 
@@ -160,11 +169,38 @@ static int read_locked(uint8_t addr, uint8_t *data, size_t n) {
 	return finish(-ETIMEDOUT);
 }
 
+#ifdef FW89_RAMBOOT
+/* data[0] is the register; the PMIC increments it for each further byte. */
+static int pmic_gate(uint8_t addr, const uint8_t *data, size_t n) {
+	if (addr != FW89_BOARD_PMIC_I2C_ADDR)
+		return 0;
+	for (size_t i = 1; i < n; i++) {
+		uint8_t reg = (uint8_t)(data[0] + i - 1);
+
+		if (!hal_pmic_allowed(reg, data[i])) {
+			hal_log(HAL_LOG_ERR, "pmic: refused 0x%02x = 0x%02x (not a stock write)", reg, data[i]);
+			return -EPERM;
+		}
+	}
+	return 0;
+}
+#else
+static int pmic_gate(uint8_t addr, const uint8_t *data, size_t n) {
+	(void)addr;
+	(void)data;
+	(void)n;
+	return 0;
+}
+#endif
+
 int hal_i2c_write(uint8_t addr, const uint8_t *data, size_t n) {
 	if (!initialized)
 		return -EINVAL;
+	int ret = pmic_gate(addr, data, n);
+	if (ret < 0)
+		return ret;
 	hal_mutex_lock(&lock);
-	int ret = write_locked(addr, NULL, 0, data, n);
+	ret = write_locked(addr, NULL, 0, data, n);
 	hal_mutex_unlock(&lock);
 	return ret;
 }
@@ -194,8 +230,12 @@ int hal_i2c_read_reg(uint8_t addr, uint8_t reg, uint8_t *data, size_t n) {
 int hal_i2c_write_reg(uint8_t addr, uint8_t reg, uint8_t value) {
 	if (!initialized)
 		return -EINVAL;
+	const uint8_t data[] = {reg, value};
+	int ret = pmic_gate(addr, data, 2);
+	if (ret < 0)
+		return ret;
 	hal_mutex_lock(&lock);
-	int ret = write_locked(addr, &reg, 1, &value, 1);
+	ret = write_locked(addr, &reg, 1, &value, 1);
 	hal_mutex_unlock(&lock);
 	return ret;
 }

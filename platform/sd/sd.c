@@ -296,7 +296,20 @@ int sd_read(uint32_t lba, void *buf, uint32_t count) {
 }
 
 int sd_write(uint32_t lba, const void *buf, uint32_t count) {
+#if defined(FW89_RAMBOOT) && !defined(FW89_RAMBOOT_CARD_WRITE)
+	/* RAM-boot images leave the owner's card unchanged unless built with --card-write (D38). */
+	static bool told;
+
+	(void)buf;
+	if (!told) {
+		told = true;
+		hal_log(HAL_LOG_WARN, "sd: write of %lu+%lu refused: card writes are off in RAM boot",
+		        (unsigned long)lba, (unsigned long)count);
+	}
+	return -EROFS;
+#else
 	return sd_access(true, lba, (uint8_t *)(uintptr_t)buf, count);
+#endif
 }
 
 void sd_get_info(struct sd_info *out) {
