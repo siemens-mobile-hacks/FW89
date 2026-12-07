@@ -3,7 +3,9 @@
  * Test settings and the status bar's inputs.
  *
  * Test settings (debug builds; fw89-test.cfg lines or "fw89 test-cfg KEY=VALUE ..."):
- *   trace=0|1        print "ui: key ..." and "ui: shown ..." lines (test/emu/uidemo.py reads them)
+ *   trace=0|1        print "ui: key ...", "ui: shown ..." lines (test/emu/uidemo.py reads them),
+ *                    "ui: battery N [charging]", "ui: autolock" and "ui: key woke the screen"
+ *                    (test/emu/powerd_test.py)
  *   noanim=0|1       no marquee, no blinking cursor, no boot screen
  *   hold=0|1         toasts, the HUD, the lock hint, multi-tap letters and the boot screen stay
  *                    until a key; the battery-empty countdown stands still; the shutdown
@@ -12,7 +14,8 @@
  *   date=YYYY-MM-DD  fixed date
  *   lang=en|ru       interface language
  *   theme=dark|light
- * Status (until powerd, storaged and audiod publish it; "fw89 ui-status KEY=VALUE ..."):
+ * Status ("fw89 ui-status KEY=VALUE ..."; batt and charging override powerd's from then on,
+ * card storaged's until its next event, play until audiod publishes playback):
  *   batt=0..100  charging=0|1  card=0|1  play=none|paused|playing  locked=0|1  h24=0|1
  */
 #include <stdlib.h>
@@ -109,10 +112,13 @@ static bool set_status(const char *k, const char *v) {
 		if (!parse_int(v, 0, 100, &n))
 			return false;
 		ui_status.battery = (uint8_t)n;
+		ui_power.batt_override = true;
 		return true;
 	}
-	if (!strcmp(k, "charging"))
+	if (!strcmp(k, "charging")) {
+		ui_power.batt_override = true;
 		return parse_bool(v, &ui_status.charging);
+	}
 	if (!strcmp(k, "card"))
 		return parse_bool(v, &ui_status.card);
 	if (!strcmp(k, "locked"))

@@ -68,14 +68,16 @@ void dsp_get_info(struct dsp_info *info);
 /*
  * Sends a command on a pipe and waits for it to complete. *reply gets pipe word 0 (−id when
  * accepted). Returns -EIO when the DSP rejected it, -ETIMEDOUT when it didn't answer.
- * Callers of one pipe are served in turn.
+ * Callers of one pipe are served in turn. A powered-down DSP is woken first and kept awake until
+ * the command completes.
  */
 int dsp_command(enum dsp_pipe pipe, uint16_t id, const uint16_t *params, size_t n);
 /* The same, also copying back the first n_out parameter words (the reply data). */
 int dsp_command_reply(enum dsp_pipe pipe, uint16_t id, const uint16_t *params, size_t n,
         uint16_t *out, size_t n_out);
 
-/* Standby power-down (PW_DOWN) when no playback runs, and the wake-up (reset, FAST, BRANCH). */
+/* Standby power-down (PW_DOWN, or the clock gated when PW_DOWN is refused) when no playback
+   runs: -EBUSY while PCM plays or a command is in progress. The wake-up (reset, FAST, BRANCH). */
 int dsp_power_down(void);
 int dsp_wake(void);
 

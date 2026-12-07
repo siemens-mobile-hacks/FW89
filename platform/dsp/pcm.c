@@ -266,14 +266,16 @@ static int start_locked(const struct dsp_pcm_config *config) {
 	        config->volume < AUDIO_VOLUME_MUTE || config->volume > AUDIO_VOLUME_STEPS ||
 	        (config->output != AUDIO_SPEAKER && config->output != AUDIO_HEADSET))
 		return -EINVAL;
-	if (info.powered_down && (ret = dsp_wake()) < 0)
+	if ((ret = dsp_power_hold()) < 0)
 		return ret;
 
 	pcm.personality = dsp_current_personality();
 	pcm.graph =
 	        dsp_personality_graph(pcm.personality, config->output, config->channels, config->rate);
-	if (!pcm.graph)
+	if (!pcm.graph) {
+		dsp_power_release();
 		return -ENOTSUP;
+	}
 	pcm.config = *config;
 	pcm.len = BLOCK_MAX;
 	pcm.started = false;
@@ -293,6 +295,7 @@ static int start_locked(const struct dsp_pcm_config *config) {
 	if ((ret = configure()) < 0) {
 		stop_sequence();
 		pcm.running = false;
+		dsp_power_release();
 	}
 	return ret;
 }
@@ -388,6 +391,7 @@ static int stop_locked(void) {
 	pcm.started = false;
 	ret = stop_sequence();
 	pcm.running = false;
+	dsp_power_release();
 	return ret;
 }
 

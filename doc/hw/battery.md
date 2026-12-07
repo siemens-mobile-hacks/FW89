@@ -31,6 +31,33 @@ Results in the emulator (battery input emulated at 3700 mV): EL71 3715 mV, S75 3
 | 11 | Which code the stock puts into fact 9 (the normal one, or one corrected with the inverted one) is not known. FW89 uses (normal + 0x1000 − inverted) / 2, which removes the ADC's offset if fact 5 holds; in the emulator it equals the normal code. | el71, s75 | — | inference |
 | 12 | The EELITE partition: SG layout (S75: 128 KiB, header "EELITE" at the start, 16-byte index entries from the end, data with a trailing version byte, first valid entry counts) and NSG layout (EL71: 256 KiB, header in the last 32 bytes of the fourth 64 KiB block, 32-byte entries, blocks up to 16 bytes stored inline, the last valid entry counts). Entry states masked with 0xAAAAAAAA: 0xAAAAAA80 valid. | el71, s75 | bsp `unit/eeprom.c` (MIT); FW89's own reader `platform/power/eelite.c`, checked on both fullflashes | verified (fullflash) |
 
+## Facts: the stock's battery gauge
+
+Read in Ghidra /es89/EL71 and in the emulated RAM of both stock firmwares (T4.3: stock started
+with the data cable, RAM read 30 s after start with `emu.py mon NAME xp` and `pmemsave`). The
+"battery indicator" process is AKKU_ANZEIGE (process table A01D7284).
+
+| # | Fact | Phones | Source | Confidence |
+|---|---|---|---|---|
+| 13 | Interpolation tables ("type 1"): a descriptor (+8 input shift, +9 output shift, +0xC input offset, +0x10 output offset, +0x14 a sub-structure with the segment count at +8 and the segments at +0xC). A segment is 0x1C bytes: x0, x1, y0, y1 (32 bit), a slope word, then the indices of the previous and next segment (0xFFFF at the ends). The result is piecewise linear between (x0, y0) and (x1, y1). | el71 | Ghidra FUN_a01ae894 (case 1) and its helpers; segment layout from the emulated RAM | from stock code; verified (emulated) |
+| 14 | Each battery type has two voltage curves, an idle one and one for a loaded battery (chosen by flag A8E07367; FUN_a01a7a18 decides which cut-off applies). The type comes from GetBattTypeByIndex (FUN_a01a64dc); the pointer pairs are at A01D9C14 (8 bytes per type). The curves are built in RAM at start; the descriptors in flash point there. | el71 | Ghidra FUN_a01a8550, FUN_a01a64dc, table A01D9C14 | from stock code |
+| 15 | **The curve maps mV to "used capacity" in per mille.** EL71, type 2 (the type the stock picks in the emulator), idle: 3398→1000, 3590→970, 3641→956, 3657→941, 3669→913, 3694→870, 3734→799, 3769→698, 3787→598, 3814→499, 3867→399, 3925→299, 3997→186, 4141→0. Loaded: 3046→1000 … 4037→0 (12 points). | el71 | emulated RAM A8F5F14C (idle), A8F5F2D4 (loaded); descriptors A01DEDCC, A01DEDF4 | verified (emulated) |
+| 16 | The S75's stock holds the same set of curves (twelve types, the EL71's type-2 pair among them) and picks another one in the emulator. Idle: 3452→1000, 3548→986, 3613→971, 3649→957, 3662→943, 3681→900, 3711→857, 3738→800, 3771→700, 3786→600, 3812→500, 3839→443, 3920→300, 3999→171, 4139→0 (loaded: 3129→1000 … 4028→0, 17 points). | s75 | emulated RAM A8E9591C (idle), A8E95AC0 (loaded); descriptor pointers at A8D03784/A8D03788 → A042F1B8, A042F1E0 | verified (emulated) |
+| 17 | **Capacity:** capacity = 100 − 100 · T(mV) / T(cut-off), clamped to 0–100, where T is the curve of fact 15 and the cut-off the idle one (fact 19). Without a charger the stored capacity only goes down: a higher result is ignored (A8D8378A keeps the minimum). With a full charge (charger state 3 in FUN_a01a892c) it is set to 100. | el71 | Ghidra FUN_a01a85d0, FUN_a01a86c8, FUN_a01a892c | from stock code |
+| 18 | **Shown level** (RamCap, A8D83788) = the capacity through a second table (A01D9BF4, output shifted by 4): 0–50 → 0–60 %, 50–80 → 60–90 %, 80–100 → 90–100 %, linear in between. The S75's flash has the same segments (A03F7AE8). | el71, s75 | Ghidra FUN_a01a8598; table A01D9B74; S75 fullflash search | from stock code; S75 by pattern |
+| 19 | **Cut-off (battery empty):** the battery counts as empty when the measured voltage is at or below the cut-off: the idle one, or the loaded one under load. Defaults from the battery parameter block (pointer A8D8385C → A01DA1DC on the EL71, A8D0379C → A0418920 on the S75), +0x36 idle and +0x38 loaded: **EL71 3480 and 3400 mV, S75 3450 and 3350 mV**. The stock adapts them at run time from the battery type and a correction (FUN_a01a9d00), limited to +0x2A..+0x2C (EL71 3260–4050, S75 3235–4050) for the idle one and +0x2E..+0x30 (EL71 3210–3720, S75 3190–3640) for the loaded one, otherwise back to the default. In the emulator the adapted values were EL71 3597/3530 and S75 3357/3283 mV. | el71, s75 | Ghidra FUN_a01a3c4c, FUN_a01a44cc, FUN_a01a4318; flash blocks; emulated RAM A8D83858, A8D03798 | from stock code; verified (emulated) |
+| 20 | Empty and no charger: capacity is forced to 0 (FUN_a01a96cc) and the empty handling starts (FUN_a01a8f24(1)); what that shows was not followed. | el71 | Ghidra FUN_a01a9220 → FUN_a01a96cc | from stock code |
+| 21 | **Levels:** the shown level becomes 0–10 steps: above 90 → 10, 80 → 9, 70 → 8, 60 → 7, 50 → 6, 40 → 5, 30 → 4, 20 → 3, 10 → 2, 5 → 1, else 0. When it drops to 0 (5 % or less) without a charger, the stock calls a handler at A09E2955/A09E296D (Thumb code Ghidra hasn't disassembled). | el71 | Ghidra FUN_a01a8f40, FUN_a01a8fbc, FUN_a01a903c | from stock code; handler unknown |
+| 22 | A value set to 5 when the capacity is below 11 and 60 otherwise (A8E0736C) is most likely the measuring period in seconds. | el71 | Ghidra FUN_a01a9200 | inference |
+| 23 | In the emulator the stock EL71 measured 3746 mV (A8D83792) and showed 15 % (capacity 13, curve result 21): the emulated battery is near empty for the stock gauge. | el71 | emulated RAM A8D83784–A8D83794 | verified (emulated) |
+
+**FW89's gauge** (`services/powerd`, T4.3) uses facts 15–19 per board: the board overlay's
+`[battery]` table holds the idle curve and the default idle cut-off (`boards/*.toml`), FW89
+computes capacity and the shown level as the stock does, holds the level while discharging,
+and calls the battery empty at the cut-off. It doesn't use the loaded curve, the adapted cut-off
+or the battery type (FW89 has no battery identification): the curve is the one the stock picks
+in the emulator.
+
 ## Sequence
 
 1. `power_init()` at board start (`os/nuttx/boards/pmb887x/src/pmb887x_power.c`): fact 1, then
@@ -43,3 +70,7 @@ Results in the emulator (battery input emulated at 3700 mV): EL71 3715 mV, S75 3
 - The hardware's real battery reading: compare `fw89 power-info` with a multimeter on a phone.
 - Whether the stock corrects the code with the inverted conversion (fact 11).
 - The temperature input and the charger's current (types 1–4) are not used in v1.
+- Which battery type (fact 14) real phones report, and whether the stock switches curves at run
+  time: FW89 uses the curve the stock picked in the emulator on each phone. Check with the
+  stock's type variable on hardware before trusting the gauge's low end.
+- The stock's adapted cut-off (fact 19) on hardware: FW89 uses the default cut-off.

@@ -204,6 +204,23 @@ def board_h(board, root):
         '',
         'extern const struct fw89_board_adc fw89_board_adc[FW89_BOARD_ADC_COUNT];',
         '',
+        '/* Battery gauge (doc/hw/battery.md facts 15-19): the idle curve from mV to used capacity',
+        ' * in per mille, rising in mV; the battery is empty at the cut-off. */',
+        'struct fw89_board_battery_point {',
+        '\tuint16_t mv;',
+        '\tuint16_t used;',
+        '};',
+        '',
+        _defines([
+            ('FW89_BOARD_BATTERY_POINTS', str(len(board.battery['curve']))),
+            ('FW89_BOARD_BATTERY_CUTOFF_MV', str(board.battery['cutoff_mv'])),
+            ('FW89_BOARD_BATTERY_START_MIN_MV', str(board.battery['start_min_mv']),
+             'normal start needs more'),
+        ]),
+        '',
+        'extern const struct fw89_board_battery_point',
+        '        fw89_board_battery_curve[FW89_BOARD_BATTERY_POINTS];',
+        '',
         '/* Flash map (FW89\'s own, D8); region ids as in the image header (tools/fw89img/README.md) */',
         _defines([
             ('FW89_FLASH_BASE', f'0x{board.flash["base"]:08X}u'),
@@ -256,7 +273,10 @@ def board_c(board, root):
     lines.append('const struct fw89_board_adc fw89_board_adc[FW89_BOARD_ADC_COUNT] = {')
     lines += [f'\t{{{ch}, {ADC_ENUM[kind]}, {r1}, {r2}, {value}}},'
               for ch, kind, r1, r2, value in board.adc]
-    lines += ['};', '', 'const struct fw89_board_region fw89_board_regions[FW89_FLASH_REGION_COUNT] = {']
+    lines += ['};', '', _array('const struct fw89_board_battery_point '
+                               'fw89_board_battery_curve[FW89_BOARD_BATTERY_POINTS]',
+                               [f'{{{mv}, {used}}}' for mv, used in board.battery['curve']])]
+    lines += ['', 'const struct fw89_board_region fw89_board_regions[FW89_FLASH_REGION_COUNT] = {']
     lines += [f'\t{{"{r.name}", 0x{r.id:02X}, {int(r.kind == "kept")}, 0x{r.start:08X}u, '
               f'0x{r.size:08X}u}},' for r in board.regions]
     lines += ['};', '']

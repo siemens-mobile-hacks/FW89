@@ -219,6 +219,19 @@ tier_emu() {
 			status=1
 		grep -E '^(==|pmic|card|flash|FAIL|PASS)' "build/check-emu-$board-ramboot-mmc.log"
 		# --- end of T7.5 RAM boot
+		# --- T4.3 powerd: the gauge for the emulated voltage, backlight timeout and keypad lock on
+		# the PMIC trace, settings kept, faked charger, low and empty battery to the switch-off,
+		# charge-only mode and switching on with END (screenshots in tmp/powerd-shots)
+		python3 test/emu/powerd_test.py --board "$board" --name "$tree-powerd-$board" \
+			>"build/check-emu-$board-powerd.log" 2>&1 || status=1
+		grep -E '^(start|gauge|status|sleep|after reset|low|empty|charge|FAIL|PASS)' \
+			"build/check-emu-$board-powerd.log"
+		# --- end of T4.3 powerd
+		# --- S8.2 GSM sync: power scan, FCCH and SCH of the emulator's cell (BSIC, frame number)
+		python3 test/emu/gsm-sync/run.py --board "$board" --name "$tree-gsm-sync" \
+			>"build/check-emu-$board-gsm-sync.log" 2>&1 || status=1
+		grep -E '^(PASS|FAIL|[a-z0-9]+: BSIC)' "build/check-emu-$board-gsm-sync.log"
+		# --- end of S8.2 GSM sync
 	done
 	[ "$ran" -eq 1 ] || return "$SKIP"
 	return "$status"

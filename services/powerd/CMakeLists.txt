@@ -1,0 +1,10 @@
+# SPDX-License-Identifier: MIT
+#
+# services/powerd: the power policy (powerd/powerd.h, doc/powerd.md). Firmware build only: it
+# calls platform/power, platform/display and platform/dsp, which the chip's NuttX library
+# provides. The pure parts (src/gauge.c, src/policy.c) are also built by test/host/powerd.
+add_library(fw89_powerd STATIC src/powerd.c src/gauge.c src/policy.c)
+target_include_directories(fw89_powerd PUBLIC include PRIVATE src
+	"${FW89_ROOT}/services/audiod/include")
+target_link_libraries(fw89_powerd PUBLIC fw89_bus fw89_platform fw89_settings)
+target_compile_definitions(fw89_powerd PRIVATE _POSIX_C_SOURCE=200809L)

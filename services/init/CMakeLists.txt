@@ -23,7 +23,7 @@ add_library(fw89_init OBJECT
 	src/svc_test.c
 )
 target_link_libraries(fw89_init PUBLIC fw89_bus fw89_platform fw89_safefile fw89_settings fw89_ui
-	fw89_storaged fw89_audiod_dsp fw89_mediad_daemon)
+	fw89_storaged fw89_audiod_dsp fw89_mediad_daemon fw89_powerd)
 target_compile_definitions(fw89_init PRIVATE _POSIX_C_SOURCE=200809L FW89_BOARD_NAME="${FW89_BOARD}")
 if(FW89_RAMBOOT_SAMPLES)
 	file(GLOB samples LIST_DIRECTORIES false CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/assets/samples/*.*")

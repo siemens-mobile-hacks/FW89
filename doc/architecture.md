@@ -386,6 +386,8 @@ audio tests have no S75 board (risk 3 in the roadmap).
 - the backlight timeout and brightness, and the keypad lock;
 - sleep: wait-for-interrupt with a tickless kernel now, deeper clock gating later.
 
+T4.3's implementation, its thresholds and what it leaves out: [powerd.md](powerd.md).
+
 **Charging** on real phones is safety-critical: conservative limits, temperature check, and owner
 review before any hardware test. In the emulator, charging is mostly unmodelled and is checked by
 PMIC traces.

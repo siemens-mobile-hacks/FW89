@@ -24,6 +24,23 @@ struct power_battery {
 	bool calibrated;
 };
 
+/*
+ * The board's battery gauge data (boards/<board>.toml [battery]; doc/hw/battery.md facts 15-19):
+ * the stock's idle curve from mV to used capacity in per mille, rising in mV and ending at 0,
+ * the cut-off where the battery is empty, and the voltage a normal start needs.
+ */
+struct power_battery_point {
+	uint16_t mv;
+	uint16_t used;
+};
+struct power_battery_profile {
+	const struct power_battery_point *curve;
+	unsigned int points;
+	uint16_t cutoff_mv;
+	uint16_t start_min_mv;
+};
+void power_battery_profile(struct power_battery_profile *out);
+
 /* The ADC and the calibration. Returns 0 or a negative errno. */
 int power_init(void);
 void power_calibration_get(struct power_calibration *cal);

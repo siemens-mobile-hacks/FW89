@@ -64,11 +64,25 @@ uint32_t ui_port_us(void) {
 	return (uint32_t)ts.tv_sec * 1000000u + (uint32_t)(ts.tv_nsec / 1000);
 }
 
+static volatile bool frozen;
+
+void ui_port_freeze(void) {
+	frozen = true;
+}
+
 void ui_port_switch_off(void) {
+	frozen = true;
+	if (ui_power_off())
+		return;
 	printf("ui: sync\n");
 	fflush(stdout);
 	sync();
 	power_off();
+}
+
+void ui_port_lit(void) {
+	if (!ui_power_lit())
+		display_backlight_set(DISPLAY_BACKLIGHT_DEFAULT);
 }
 
 static uint32_t tick_ms(void) {
@@ -164,7 +178,7 @@ static int setup(void) {
 #endif
 	ui_core_init();
 	lv_refr_now(disp);
-	display_backlight_set(DISPLAY_BACKLIGHT_DEFAULT);
+	ui_port_lit();
 	return 0;
 }
 
@@ -183,14 +197,14 @@ static void *ui_thread(void *arg) {
 	for (;;) {
 		watchdog_beat(wdt);
 		uint32_t next = LV_NO_TIMER_READY;
-		if (!ui_core_paused())
+		if (!ui_core_paused() && !frozen)
 			next = lv_timer_handler();
 		struct input_event ev;
 		while (keys_fd >= 0 && read(keys_fd, &ev, sizeof(ev)) == (ssize_t)sizeof(ev))
 			key_in(&ev);
 		bus_in();
 		command_in();
-		if (!ui_core_paused()) {
+		if (!ui_core_paused() && !frozen) {
 			ui_core_tick();
 			ui_core_trace();
 		}

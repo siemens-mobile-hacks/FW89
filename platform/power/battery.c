@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /* Battery voltage from the ADC's two conversions (doc/hw/battery.md, "Converting"). Pure. */
+#include <assert.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -65,4 +66,14 @@ void power_calibration_parse(
 		}
 		at += ENTRY_HEADER + len;
 	}
+}
+
+static_assert(sizeof(struct power_battery_point) == sizeof(struct fw89_board_battery_point),
+        "battery point layout");
+
+void power_battery_profile(struct power_battery_profile *out) {
+	out->curve = (const struct power_battery_point *)fw89_board_battery_curve;
+	out->points = FW89_BOARD_BATTERY_POINTS;
+	out->cutoff_mv = FW89_BOARD_BATTERY_CUTOFF_MV;
+	out->start_min_mv = FW89_BOARD_BATTERY_START_MIN_MV;
 }

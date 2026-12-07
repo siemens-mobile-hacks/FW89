@@ -1,0 +1,466 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+"""powerd in the emulator (doc/tasks/T4.3-powerd.md, doc/powerd.md), for one board.
+
+The emulator has no charger and a fixed battery voltage (doc/emu-gaps/2026-12-06-pmic-d1094xx.md,
+doc/emu-gaps/2026-12-06-battery-adc-fixed.md), so the battery levels and the charger are faked through powerd's debug
+requests ("fw89 powerd fake-mv / fake-charger"); the gauge itself is tested on simulated
+discharges by test/host/powerd. Two instances, one after the other:
+
+  normal: FW89 on the user's fullflash, with the PMIC trace.
+    1. The start: "powerd: start mode=normal reason=key", the gauge's percentage for the emulated
+       voltage as boards/<board>.toml's curve gives it (doc/hw/battery.md facts 15-18), the UI's
+       "ui: battery N", powerd's status (brightness 5, backlight 30 s, keypad lock 60 s).
+    2. Sleep: backlight 5 s and keypad lock 12 s set over the bus; dimmed to level 1 5 s after
+       the last key, off 5 s later (LIGHT_PWM1 in the PMIC trace), the DSP clock gated, then
+       the keypad lock in powerd and the UI. A key while dark only lights the screen
+       ("ui: key woke the screen", no unlock hint); the next key shows the unlock hint.
+       Screenshot: locked.
+    3. The settings are kept over a reset (backlight 60 s, keypad lock never).
+    4. A charger (faked): "ui: battery N charging", the charging toast. Screenshot.
+    5. Low battery (faked voltage): "powerd: alert low", the dialog. Screenshot. Then empty:
+       "powerd: alert empty", the countdown dialog (screenshot), the UI's switch-off after it,
+       "powerd: shutdown request", "powerd: sync", "power: off", and in the trace
+       SUPPLY_ENABLE_1 = 0x0D, the backlight off, then POWER = POWEROFF.
+  charge: the same flash with /data/powerd-test.cfg "start=charger" (the start reason the
+    emulator can't give) and /data/fw89-test.cfg "trace=1".
+    6. "powerd: start mode=charge reason=charger", the UI before the DSP, the charging screen
+       (screenshot), no "fw89_main: dsp" until END is held; END held: "powerd: switch on", the
+       DSP, audiod and the home screen.
+    7. After a reset (charge-only again): the charger taken out ("fake-charger none") switches
+       the phone off: "powerd: shutdown charger-removed", "power: off".
+Screenshots go to tmp/powerd-shots/<board>-*.png (not goldens: the emulator draws the frame
+buffer whatever the backlight). Instances are stopped at the end.
+
+  test/emu/powerd_test.py --board el71|s75 [--name PREFIX] [--no-build] [--shots DIR]
+"""
+import argparse
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+import tomllib
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from key_log import QEMU_KEYS  # noqa: E402
+
+EMU = [sys.executable, str(ROOT / 'tools/emu/emu.py')]
+FW89IMG = str(ROOT / 'tools/fw89img/fw89img')
+
+TRACE = re.compile(r'^\[\s*([0-9.]+)\]\s+\[(\w+)\]\s+(READ|WRITE)\[\d\]\s+([0-9A-Fa-f]+):\s+'
+                   r'([0-9A-Fa-f]+)')
+LIGHT_PWM1 = 0x12  # doc/hw/display.md
+PWM = [0, 8, 16, 28, 40, 64]  # backlight levels 0-5 (platform/display)
+PMIC_POWER, POWEROFF = 0x0E, 0x04
+PMIC_SUPPLY_ENABLE_1, SWITCH_OFF_SUPPLIES = 0x06, 0x0D
+LONG_MS = 1500
+NL = rb'\r?\n'
+
+
+def run(cmd):
+    print('+', ' '.join(str(c) for c in cmd), flush=True)
+    subprocess.run(cmd, cwd=ROOT, check=True)
+
+
+def emu_ok(*args):
+    return subprocess.run(EMU + [str(a) for a in args], cwd=ROOT).returncode == 0
+
+
+class Gauge:
+    """services/powerd/src/gauge.c for one reading (the filter then equals the reading)."""
+
+    def __init__(self, board):
+        bat = tomllib.loads((ROOT / f'boards/{board}.toml').read_text())['battery']
+        self.curve = [tuple(p) for p in bat['curve']]
+        self.cutoff = bat['cutoff_mv']
+
+    def used(self, mv):
+        c = self.curve
+        if mv <= c[0][0]:
+            return c[0][1]
+        for (x0, y0), (x1, y1) in zip(c, c[1:]):
+            if mv <= x1:
+                return y0 - (y0 - y1) * (mv - x0) // (x1 - x0)
+        return c[-1][1]
+
+    def percent(self, mv):
+        part = self.used(mv) * 100 // self.used(self.cutoff)
+        cap = 0 if part >= 100 else 100 - part
+        if cap <= 0:
+            return 0
+        if cap >= 100:
+            return 100
+        m = [(0, 0), (50, 960), (80, 1440), (100, 1600)]
+        i = 1
+        while cap > m[i][0]:
+            i += 1
+        return (m[i - 1][1] + (m[i][1] - m[i - 1][1]) * (cap - m[i - 1][0]) //
+                (m[i][0] - m[i - 1][0])) // 16
+
+    def mv_for(self, lo, hi):
+        """The highest whole 10 mV with a percentage in lo..hi."""
+        return max(mv for mv in range(3300, 4200, 10) if lo <= self.percent(mv) <= hi)
+
+
+class Phone:
+    def __init__(self, name, board, shots):
+        self.name, self.board, self.shots = name, board, shots
+        self.dir = ROOT / 'build/run' / name
+        roles = tomllib.loads((ROOT / f'boards/{board}.toml').read_text())['keys']
+        self.keys = {role: QEMU_KEYS[key] for role, key in roles.items()}
+
+    def log(self):
+        p = self.dir / 'serial.log'
+        return p.read_bytes() if p.exists() else b''
+
+    def wait(self, pattern, start, timeout=30):
+        deadline = time.monotonic() + timeout
+        rx = re.compile(pattern)
+        while time.monotonic() < deadline:
+            m = rx.search(self.log(), start)
+            if m:
+                return m
+            time.sleep(0.1)
+        return None
+
+    def command(self, text, answer, timeout=20):
+        """Sends "fw89 TEXT"; returns the output from the command on, once ANSWER came."""
+        start = len(self.log())
+        emu_ok('serial', self.name, '--send', f'fw89 {text}\\r')
+        m = self.wait(answer, start, timeout)
+        return self.log()[start:m.end()].decode(errors='replace') if m else None
+
+    def key(self, role, hold):
+        return emu_ok('key', self.name, f'{self.keys[role]}:{hold}')
+
+    def shot(self, what):
+        self.shots.mkdir(parents=True, exist_ok=True)
+        out = self.shots / f'{self.board}-{what}.png'
+        if emu_ok('shot', self.name, out):
+            print(f'shot: {out.relative_to(ROOT)}', flush=True)
+
+    def release_end(self, since):
+        log = self.log()[since:]
+        if b'END held at start' in log and b'END released' not in log:
+            start = len(self.log())
+            self.key('end', 120)
+            self.wait(rb'input: END released', start, 20)
+
+    def pmic_writes(self):
+        """(trace time, register, value) of every PMIC write of the last start."""
+        p = self.dir / 'trace.log'
+        starts = [[]]
+        for line in p.read_text(errors='replace').splitlines() if p.exists() else []:
+            if line.startswith('CPU Reset') and starts[-1]:
+                starts.append([])
+            m = TRACE.match(line)
+            if m and m.group(2) == 'PMIC' and m.group(3) == 'WRITE':
+                starts[-1].append((float(m.group(1)), int(m.group(4), 16), int(m.group(5), 16)))
+        return starts[-1]
+
+
+def field(text, key):
+    m = re.search(rf'\b{key}=(\S+)', text or '')
+    return m.group(1) if m else None
+
+
+def status(phone, failures, label):
+    text = phone.command('powerd status', rb'powerd: status [^\r\n]*' + NL)
+    if text is None:
+        failures.append(f'{label}: no answer to "fw89 powerd status"')
+        return ''
+    line = re.search(r'powerd: status [^\r\n]*', text).group(0)
+    print(f'{label}: {line}', flush=True)
+    return line
+
+
+def expect(phone, pattern, start, failures, what, timeout=30):
+    m = phone.wait(pattern, start, timeout)
+    if not m:
+        failures.append(what)
+    return m
+
+
+def boot(phone, flash, failures):
+    run(EMU + ['start', phone.name, '--device', f'siemens-{phone.board}', '--flash', flash,
+               '--serial', '--trace-io', 'PMIC', '--trace-time'])
+    if not phone.wait(rb'fw89_main: ui -?\d+' + NL, 0, 120):
+        failures.append('FW89 did not start')
+        return False
+    return True
+
+
+def check_start(phone, gauge, failures):
+    log = phone.log().decode(errors='replace')
+    start = re.search(r'powerd: start [^\r\n]*', log)
+    bat = re.search(r'powerd: battery [^\r\n]*', log)
+    print(f'start: {start.group(0) if start else None}', flush=True)
+    print(f'start: {bat.group(0) if bat else None}', flush=True)
+    if not start or (field(start.group(0), 'mode'), field(start.group(0), 'reason')) != \
+            ('normal', 'key'):
+        failures.append('start: no "powerd: start mode=normal reason=key"')
+    if not bat:
+        failures.append('start: no "powerd: battery" line')
+        return
+    raw = int(field(bat.group(0), 'raw'))
+    want = gauge.percent(raw)
+    got = int(field(bat.group(0), 'percent'))
+    print(f'gauge: {raw} mV -> {got} % (expected {want} % from boards/{phone.board}.toml)',
+          flush=True)
+    if got != want:
+        failures.append(f'gauge: {raw} mV shows {got} %, expected {want} %')
+    if field(bat.group(0), 'charger') != 'none':
+        failures.append('start: a charger in the emulator')
+    if not phone.command('test-cfg trace=1', rb'test-cfg: (OK|FAIL)[^\r\n]*' + NL):
+        failures.append('test-cfg: no answer')
+    line = status(phone, failures, 'status')
+    want_fields = {'mode': 'normal', 'start': 'key', 'percent': str(want), 'screen': 'on',
+                   'level': '5', 'brightness': '5', 'backlight': '30', 'autolock': '60',
+                   'inhibit': '0'}
+    bad = {k: field(line, k) for k, v in want_fields.items() if field(line, k) != v}
+    if bad:
+        failures.append(f'status: {bad}, expected {want_fields}')
+
+
+def check_sleep(phone, failures):
+    start = len(phone.log())
+    if not phone.command('powerd set autolock 12', rb'powerd: set -?\d+' + NL) or \
+            'powerd: set 0' not in phone.log()[start:].decode(errors='replace'):
+        failures.append('sleep: "powerd set autolock 12" failed')
+        return
+    t_set = phone.pmic_writes()[-1][0] if phone.pmic_writes() else 0
+    start = len(phone.log())
+    if not phone.command('powerd set backlight 5', rb'powerd: set -?\d+' + NL):
+        failures.append('sleep: "powerd set backlight 5" failed')
+        return
+    for pattern, what in ((rb'powerd: screen dim level=1', 'no dimming'),
+                          (rb'powerd: screen off level=0', 'no backlight off'),
+                          (rb'powerd: dsp gated 0', 'DSP clock not gated with the screen off'),
+                          (rb'powerd: autolock', 'no keypad lock in powerd'),
+                          (rb'ui: autolock', 'the UI did not lock the keypad')):
+        if not expect(phone, pattern, start, failures, f'sleep: {what}', 40):
+            return
+    pwm = [(t, v) for t, reg, v in phone.pmic_writes() if reg == LIGHT_PWM1 and t >= t_set]
+    on = [t for t, v in pwm if v == PWM[5]]
+    dim = [t for t, v in pwm if v == PWM[1]]
+    off = [t for t, v in pwm if v == PWM[0]]
+    if not on or not dim or not off:
+        failures.append(f'sleep: LIGHT_PWM1 writes {pwm}, expected 64, 8, 0')
+    else:
+        t_on = max(t for t in on if t < dim[0])
+        print(f'sleep: LIGHT_PWM1 64 at {t_on:.3f}, 8 at {dim[0]:.3f} (+{dim[0] - t_on:.2f} s), '
+              f'0 at {off[0]:.3f} (+{off[0] - dim[0]:.2f} s) (trace time)', flush=True)
+        if abs(dim[0] - t_on - 5) > 0.6 or abs(off[0] - dim[0] - 5) > 0.6:
+            failures.append('sleep: not dimmed after 5 s and off 5 s later')
+    log = phone.log()[start:].decode(errors='replace')
+    order = [log.find(s) for s in ('powerd: screen off', 'powerd: autolock')]
+    if order[0] > order[1]:
+        failures.append('sleep: the keypad locked before the backlight went off (12 s > 10 s)')
+
+    start = len(phone.log())
+    phone.key('down', 120)
+    if expect(phone, rb'ui: key woke the screen', start, failures, 'wake: no "key woke"', 20):
+        expect(phone, rb'powerd: screen on level=5', start, failures, 'wake: screen not lit')
+        m = expect(phone, rb'ui: shown (\S*) keys \d+' + NL, start, failures,
+                   'wake: no "ui: shown" after the key', 10)
+        if m and b'+lock' in m.group(1):
+            failures.append('wake: the key that woke the screen reached the UI (lock hint)')
+    # With the screen lit, the same key reaches the locked UI: the unlock hint.
+    start = len(phone.log())
+    phone.key('down', 120)
+    if expect(phone, rb'ui: shown \S*\+lock', start, failures,
+              'wake: a key on the lit, locked screen shows no lock hint', 10):
+        phone.shot('locked')
+    for cmd in ('powerd set backlight 60', 'powerd set autolock 0'):
+        start = len(phone.log())
+        if not phone.command(cmd, rb'powerd: set -?\d+' + NL) or \
+                b'powerd: set 0' not in phone.log()[start:]:
+            failures.append(f'settings: "{cmd}" failed')
+
+
+def check_settings_kept(phone, failures):
+    start = len(phone.log())
+    emu_ok('mon', phone.name, 'system_reset')
+    if not phone.wait(rb'fw89_main: ui -?\d+' + NL, start, 120):
+        failures.append('reset: FW89 did not start again')
+        return False
+    line = status(phone, failures, 'after reset')
+    if (field(line, 'backlight'), field(line, 'autolock')) != ('60', '0'):
+        failures.append('settings: backlight 60 s and keypad lock never not kept over a reset')
+    if not phone.command('test-cfg trace=1', rb'test-cfg: (OK|FAIL)[^\r\n]*' + NL):
+        failures.append('test-cfg: no answer after the reset')
+    return True
+
+
+def check_charger(phone, failures):
+    start = len(phone.log())
+    phone.command('powerd fake-charger charger', rb'powerd: fake-charger -?\d+' + NL)
+    if expect(phone, rb'powerd: battery [^\r\n]*charger=charger', start, failures,
+              'charger: powerd did not publish the charger') and \
+            expect(phone, rb'ui: battery \d+ charging', start, failures,
+                   'charger: the UI did not show charging'):
+        phone.wait(rb'ui: shown \S*\+toast', start, 5)
+        phone.shot('charger')
+    start = len(phone.log())
+    phone.command('powerd fake-charger off', rb'powerd: fake-charger -?\d+' + NL)
+    expect(phone, rb'ui: battery \d+' + NL, start, failures, 'charger: no update when removed')
+
+
+def check_low_empty(phone, gauge, failures):
+    low_mv = gauge.mv_for(4, 10)
+    empty_mv = gauge.mv_for(0, 3)
+    print(f'low: {low_mv} mV = {gauge.percent(low_mv)} %, empty: {empty_mv} mV = '
+          f'{gauge.percent(empty_mv)} %', flush=True)
+    phone.release_end(0)
+    start = len(phone.log())
+    phone.command(f'powerd fake-mv {low_mv}', rb'powerd: fake-mv -?\d+' + NL)
+    if expect(phone, rb'powerd: alert low percent=%d' % gauge.percent(low_mv), start, failures,
+              'low: no "powerd: alert low"') and \
+            expect(phone, rb'ui: shown \S*\+lowbattery', start, failures,
+                   'low: no low-battery dialog'):
+        phone.shot('low-battery')
+    start = len(phone.log())
+    phone.command(f'powerd fake-mv {empty_mv}', rb'powerd: fake-mv -?\d+' + NL)
+    if not expect(phone, rb'powerd: alert empty', start, failures, 'empty: no alert') or \
+            not expect(phone, rb'ui: shown \S*\+batteryempty', start, failures,
+                       'empty: no battery-empty dialog'):
+        return
+    phone.shot('battery-empty')
+    steps = [(rb'ui: switch off', 'the countdown did not switch off', 30),
+             (rb'ui: shown \S*\+shutdown', 'no shutdown screen', 10),
+             (rb'powerd: shutdown request', 'the UI did not ask powerd', 10),
+             (rb'powerd: sync', 'no sync', 10),
+             (rb'power: off', 'no "power: off"', 10)]
+    for pattern, what, timeout in steps:
+        if not expect(phone, pattern, start, failures, f'empty: {what}', timeout):
+            return
+    time.sleep(2)  # the trace file is written behind the console
+    w = phone.pmic_writes()
+    sup = [t for t, reg, v in w if reg == PMIC_SUPPLY_ENABLE_1 and v == SWITCH_OFF_SUPPLIES]
+    dark = [t for t, reg, v in w if reg == LIGHT_PWM1 and v == 0]
+    off = [t for t, reg, v in w if reg == PMIC_POWER and v & POWEROFF]
+    print(f'empty: SUPPLY_ENABLE_1 = 0x0D at {sup[-1] if sup else None}, backlight 0 at '
+          f'{dark[-1] if dark else None}, POWEROFF at {off[-1] if off else None} (trace time)',
+          flush=True)
+    if not sup or not dark or not off or not sup[-1] <= dark[-1] <= off[-1]:
+        failures.append('empty: not SUPPLY_ENABLE_1 = 0x0D, backlight off, POWEROFF in order')
+
+
+def check_charge_mode(phone, failures):
+    log = phone.log().decode(errors='replace')
+    start = re.search(r'powerd: start [^\r\n]*', log)
+    print(f'charge: {start.group(0) if start else None}', flush=True)
+    if not start or (field(start.group(0), 'mode'), field(start.group(0), 'reason')) != \
+            ('charge', 'charger'):
+        failures.append('charge: no "powerd: start mode=charge reason=charger"')
+        return
+    if 'fw89_main: powerd 1' not in log:
+        failures.append('charge: fw89_main did not get the charge mode')
+    phone.release_end(0)
+    if not phone.wait(rb'ui: shown \S*\+charging', 0, 20):
+        failures.append('charge: no charging screen')
+    phone.shot('charging')
+    line = status(phone, failures, 'charge')
+    if (field(line, 'mode'), field(line, 'charger')) != ('charge', 'charger'):
+        failures.append('charge: status is not mode=charge charger=charger')
+    if b'fw89_main: dsp' in phone.log():
+        failures.append('charge: the DSP started in charge-only mode')
+        return
+    start = len(phone.log())
+    phone.key('end', LONG_MS)
+    for pattern, what in ((rb'powerd: switch on', 'END held did not switch on'),
+                          (rb'fw89_main: dsp 0', 'no DSP after switching on'),
+                          (rb'fw89_main: audiod 0', 'no audiod after switching on'),
+                          (rb'ui: shown home', 'no home screen after switching on')):
+        if not expect(phone, pattern, start, failures, f'switch on: {what}', 60):
+            return
+    phone.shot('switched-on')
+
+
+def check_charger_removed(phone, failures):
+    start = len(phone.log())
+    emu_ok('mon', phone.name, 'system_reset')
+    if not phone.wait(rb'fw89_main: ui -?\d+' + NL, start, 120):
+        failures.append('removed: FW89 did not start again')
+        return
+    if not phone.wait(rb'powerd: start mode=charge', start, 5):
+        failures.append('removed: not charge-only mode after the reset')
+        return
+    phone.release_end(start)
+    phone.wait(rb'ui: shown \S*\+charging', start, 20)
+    start = len(phone.log())
+    emu_ok('serial', phone.name, '--send', 'fw89 powerd fake-charger none\\r')
+    for pattern, what in ((rb'powerd: shutdown charger-removed', 'no switch-off'),
+                          (rb'ui: shown \S*\+shutdown', 'no shutdown screen'),
+                          (rb'powerd: sync', 'no sync'),
+                          (rb'power: off', 'no "power: off"')):
+        if not expect(phone, pattern, start, failures, f'removed: {what}', 20):
+            return
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    p.add_argument('--board', required=True, choices=['el71', 's75'])
+    p.add_argument('--base', help='fullflash (default: $FW89_FULLFLASH_<BOARD>)')
+    p.add_argument('--name', help='instance name prefix (default: powerd-test-<board>)')
+    p.add_argument('--no-build', action='store_true', help='use the existing image')
+    p.add_argument('--shots', default=str(ROOT / 'tmp/powerd-shots'), help='screenshot folder')
+    a = p.parse_args()
+    base = a.base or os.environ.get(f'FW89_FULLFLASH_{a.board.upper()}')
+    if not base:
+        sys.exit(f'powerd_test: set FW89_FULLFLASH_{a.board.upper()} or --base')
+    base = Path(base).resolve()
+    out = ROOT / 'build' / f'{a.board}-debug'
+    if not a.no_build:
+        run([sys.executable, str(ROOT / 'tools/fw89.py'), 'build', '--board', a.board, '--debug'])
+    work = out / 'powerd-test'
+    work.mkdir(exist_ok=True)
+    flash = work / 'flash.bin'
+    run([FW89IMG, 'build-flash', '--flashmap', out / 'gen/flashmap.json', '--base', base,
+         '--image', out / f'fw89-{a.board}.img', '--out', flash])
+    data = work / 'data'
+    shutil.rmtree(data, ignore_errors=True)
+    data.mkdir()
+    (data / 'powerd-test.cfg').write_text('start=charger\n')
+    (data / 'fw89-test.cfg').write_text('trace=1\n')
+    run([sys.executable, str(ROOT / 'tools/fw89.py'), 'flash', '--board', a.board, '--debug',
+         '--base', base, '--data-dir', data])
+    charge = work / 'flash-charge.bin'
+    shutil.copy(out / 'flash.bin', charge)
+    if (out / 'flash.bin.esn').exists():
+        shutil.copy(out / 'flash.bin.esn', charge.with_name('flash-charge.bin.esn'))
+
+    gauge = Gauge(a.board)
+    prefix = a.name or f'powerd-test-{a.board}'
+    shots = Path(a.shots)
+    failures = []
+    phone = Phone(f'{prefix}-normal', a.board, shots)
+    try:
+        if boot(phone, flash, failures):
+            phone.release_end(0)
+            check_start(phone, gauge, failures)
+            check_sleep(phone, failures)
+            if check_settings_kept(phone, failures):
+                check_charger(phone, failures)
+                check_low_empty(phone, gauge, failures)
+    finally:
+        emu_ok('stop', phone.name)
+    phone = Phone(f'{prefix}-charge', a.board, shots)
+    try:
+        if boot(phone, charge, failures):
+            check_charge_mode(phone, failures)
+            check_charger_removed(phone, failures)
+    finally:
+        emu_ok('stop', phone.name)
+    for f in failures:
+        print(f'FAIL {a.board}: {f}')
+    print(f'{"PASS" if not failures else "FAIL"} {a.board}: powerd-test')
+    sys.exit(1 if failures else 0)
+
+
+if __name__ == '__main__':
+    main()
