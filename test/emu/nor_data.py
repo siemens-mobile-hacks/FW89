@@ -20,7 +20,8 @@ Builds FW89's debug image (unless --no-build) and runs, each from the flash the 
              from the .tmp when a cut fell inside NuttX's unlink-then-rename, must hold the last
              version completed before the cut or the one in flight (the settings never the
              defaults once saved), and the file system must mount without formatting;
-  verify     fw89img verify on the last flash: the kept regions are untouched.
+  verify     fw89img verify on the last flash: the kept regions are untouched, and the apps
+             region (D43) is still erased.
   rate       only with --only: on an erased region (a fresh format), "fw89 fs rate" runs the
              stress pattern for --rate-seconds of phone time and prints the updates per second
              in each 5 s window (doc/hw/nor-flash.md, "metadata_max").
@@ -30,6 +31,7 @@ Every instance is stopped. Prints "PASS <board>: nor-data" or FAIL lines.
                        [--only STEP[,STEP]] [--rate-seconds S]
 """
 import argparse
+import json
 import os
 import random
 import re
@@ -314,6 +316,13 @@ class Board:
         run([FW89IMG, 'verify', '--flashmap', self.out / 'gen/flashmap.json', '--base', self.base,
              '--flash', flash])
         print('verify: fw89img verify passed on the last flash', flush=True)
+        fmap = json.loads((self.out / 'gen/flashmap.json').read_text())
+        apps = next(r for r in fmap['flash']['region'] if r['kind'] == 'apps')
+        with open(flash, 'rb') as f:
+            f.seek(apps['start'] - fmap['flash']['base'])
+            if f.read(apps['size']).strip(b'\xff'):
+                raise Failure('the apps region was written')
+        print('verify: the apps region is still erased', flush=True)
         return flash
 
 

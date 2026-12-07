@@ -229,7 +229,7 @@ def board_h(board, root):
             ('FW89_FLASH_MAP_VERSION', str(board.flash['map_version'])),
             ('FW89_FLASH_REGION_COUNT', str(len(board.regions))),
         ] + [
-            row for r in board.regions if r.kind in ('fw', 'stock', 'crashlog', 'data')
+            row for r in board.regions if r.kind in ('fw', 'stock', 'crashlog', 'apps', 'data')
             for row in ((f'FW89_FLASH_{r.kind.upper()}_START', f'0x{r.start:08X}u'),
                         (f'FW89_FLASH_{r.kind.upper()}_SIZE', f'0x{r.size:08X}u'))
         ]),

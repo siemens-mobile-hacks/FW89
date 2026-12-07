@@ -66,7 +66,8 @@ overrides it (dirty only with `--dirty`). The version defaults to 0.0.0.
    size, SHA-256, hardware ID (when the board sets one), stock address, the flash map and its
    version, `CJKT` and both entry forms. An image larger than the fw region is refused.
 4. Starts from a copy of the base, erases every region that isn't kept, writes the image to fw,
-   the stock region (index and blobs) and `--data-image` (if given; it must fit) to data.
+   the stock region (index and blobs) and `--data-image` (if given; it must fit) to data. The
+   apps region (D43) is left erased.
 5. Checks the kept regions against the base, in memory and again on the written file.
 6. Copies the base's ESN sidecar to `OUT.esn`: `BASE.esn` if it exists, else
    `build/cache/esn/<sha256 of base>.esn`, the cache `tools/emu/emu.py esn` fills. Without one it
@@ -91,11 +92,11 @@ hardware_id = 407              # optional: expected hardware ID, written into th
 base = 0xA0000000              # address of file offset 0
 size = 0x4000000               # flash size = fullflash size
 block = 0x40000                # erase block; every region is aligned to it
-map_version = 1                # bump when the map changes (littlefs is lost otherwise)
+map_version = 2                # bump when the map changes (littlefs is lost otherwise)
 
 [[flash.region]]               # one per region, any order
 name = "BCORE"
-kind = "kept"                  # kept, fw, stock, crashlog, data or spare
+kind = "kept"                  # kept, fw, stock, crashlog, apps, data or spare
 start = 0xA0000000
 size = 0x40000
 
@@ -111,8 +112,10 @@ stream_sha256 = ["e8c1…"]      # accepted SHA-256 of the stream; empty: stock 
 
 The loader refuses a map with gaps, overlaps or regions not aligned to `block`, one that doesn't
 cover the whole flash, kept regions other than BCORE, EELITE and EEFULL (all three are
-required), anything but exactly one fw, stock, crashlog and data region, a fw region not at
-`base + 0x80000`, duplicate names, and more than 10 regions (the header's limit).
+required), anything but exactly one fw, stock, crashlog, apps and data region, a fw region not at
+`base + 0x80000`, an apps region out of ARM `BL` reach of the fw region (more than 32 MiB from
+one end of the two to the other; D43), duplicate names, and more than 10 regions (the header's
+limit).
 
 The bootcore offsets come from web-tools' and node-sie-ffs' fullflash readers and were checked in
 EL71v45 (BC85 v0300) and S75v40lg1 (BC75 v0202).
@@ -146,7 +149,8 @@ All values little-endian.
 
 A flash map entry: `u8 id, u8 flags (bit 0: kept), u16 0, u32 start, u32 size`. Region ids:
 BCORE 0x01, EELITE 0x02, EEFULL 0x03 (kept regions by name); fw 0x10, stock 0x11, crashlog 0x12,
-data 0x13, spare 0x14 (FW89's regions by kind; the S75's two spares both have id 0x14).
+data 0x13, spare 0x14, apps 0x15 (FW89's regions by kind; the S75's two spares both have id 0x14).
+The S75's map uses all 10 entries.
 
 ## Stock region layout
 
