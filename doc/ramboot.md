@@ -223,6 +223,9 @@ On the EL71 the same with `el71` in the paths.
 
 ## Hardware instructions (for T7.4)
 
+The full staged procedure, with each stage's status and what to watch, is
+[hardware-bringup.md](hardware-bringup.md); the steps below are its common part.
+
 1. **Before:** charger unplugged; battery charged; the cable in the phone's connector and the
    FT232R in the PC; the phone **switched off**. Build the payloads on the PC first.
 2. **Enter UART boot:** run the `boot.sh` line. It prints `Waiting for BootROM...`, sends the
