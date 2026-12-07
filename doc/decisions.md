@@ -830,3 +830,17 @@ the flash LED is held off, as in the stock. The probe reads exactly the stock's 
 Open, needing an owner decision or a W2182 emulator model: the W2182 clock trim (register 0x88
 against counts in 0x94/0xA0) can't be derived statically; before FW89 writes registers 0x408–0x418
 it must read GPIO3's pin function back again.
+
+## D49. Idle screen, menu and wallpaper (T6.1)
+
+*Coordinator, 2026-12-07, from T6.1's report:*
+- The idle screen and the main menu stay system screens in ui/appmgr, not apps. The menu's live
+  status lines are chosen by app id (music: the queued song; files: the card's free space).
+- Release builds list Music, Files, Settings in that order; debug builds put the debug apps first
+  (the walks expect them there).
+- A user wallpaper is fitted once (centre-crop) and kept as RGB565 in `/data/settings/wallpaper`;
+  SDK 0.3 adds `fw89_wallpaper_set`. PNGs are limited to 800×800 (decoding can take about 5 MiB).
+- Navigation the user starts (idle screen, menu, switcher) clears the app's return links, as the
+  mockup does. The clock applies the time-zone setting; the RTC stays in UTC.
+- Open: the EL71 slider lock (the slider can't move in the emulator; its polarity is unknown,
+  D27), the headset button (no SDK role yet).
