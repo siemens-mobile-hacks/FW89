@@ -155,6 +155,20 @@ void w2182_seq_power_down(const struct w2182_io *io) {
 	io->pin_write(W2182_PIN_RESET, false);
 }
 
+int w2182_seq_hold_flash_off(const struct w2182_io *io, struct hal_w2182_report *r) {
+	r->gpio = -ENODEV;
+	r->gpio_0_15 = 0;
+	r->gpio_16_31 = 0;
+	r->power_up = w2182_seq_power_up(io, &r->id);
+	if (r->power_up == 0)
+		r->gpio = w2182_seq_gpio_safe(io, &r->gpio_0_15, &r->gpio_16_31);
+	if (r->gpio < 0) {
+		w2182_seq_power_down(io);
+		return r->power_up < 0 ? r->power_up : r->gpio;
+	}
+	return 0;
+}
+
 bool w2182_write_allowed(uint32_t reg, uint32_t value) {
 	for (size_t i = 0; i < sizeof(w2182_gpio_setup) / sizeof(w2182_gpio_setup[0]); i++) {
 		if (w2182_gpio_setup[i].reg == reg && w2182_gpio_setup[i].value == value)
