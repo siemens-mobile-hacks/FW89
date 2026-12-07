@@ -154,8 +154,8 @@ static int tree_at(size_t len, size_t top, unsigned *files) {
 			printf("card: tree dir %s\n", g_tree + top + 1);
 			err = tree_at(len + (size_t)w, top, files);
 		} else {
-			uint64_t size;
-			uint32_t crc;
+			uint64_t size = 0;
+			uint32_t crc = 0;
 			int r = crc_of(g_tree, &size, &crc);
 			if (r)
 				err = fail("read", r);
