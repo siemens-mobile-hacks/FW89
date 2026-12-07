@@ -62,6 +62,7 @@ added three.
 | [2026-12-06-usart-rate-not-enforced.md](2026-12-06-usart-rate-not-enforced.md) | el71, s75 | Any USART rate works: a host rate mismatch or a lost SET_SPEED can't be seen |
 | [2026-12-06-bsp-set-speed-unrecoverable.md](2026-12-06-bsp-set-speed-unrecoverable.md) | any (bsp, @sie-js/serial) | bsp report: a lost SET_SPEED isn't answered, retried or recovered, and the phone then switches off |
 | [2026-12-06-bsp-default-speed-ft232r.md](2026-12-06-bsp-default-speed-ft232r.md) | any (bsp) | bsp report: the default 1,625,000 baud can't be made by an FT232R |
+| [2026-12-06-memory-timing-uncached-code-fetch.md](2026-12-06-memory-timing-uncached-code-fetch.md) | el71, s75 | Memory-timing mode charges code fetched from uncached NOR like cached code |
 
 Not a gap: older automation scripts use `PMB887X_KEYSEQ`, which the current emulator no longer
 supports; the scripts are outdated.
