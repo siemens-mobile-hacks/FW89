@@ -2,7 +2,10 @@
 # SPDX-License-Identifier: MIT
 #
 # FW89 debug build (tools/fw89.py build --debug): NuttX's assertions and error and warning
-# output on the console.
+# output on the console. Stacks are colored: /proc/<pid>/stack gives each thread's high-water
+# mark, and every context switch (and every IRQ, for the IRQ stack) asserts that the bottom
+# STACKCHECK_MARGIN bytes of the stack were never touched, so an overflow stops the phone instead
+# of corrupting the heap.
 #
 #include "base.defconfig"
 #include "boardgen.defconfig"
@@ -14,3 +17,5 @@ CONFIG_DEBUG_ERROR=y
 CONFIG_DEBUG_FEATURES=y
 CONFIG_DEBUG_WARN=y
 CONFIG_SCHED_CPULOAD_SYSCLK=y
+CONFIG_STACKCHECK_MARGIN=256
+CONFIG_STACK_COLORATION=y
