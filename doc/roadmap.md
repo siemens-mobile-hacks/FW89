@@ -77,7 +77,7 @@ what a task agent works from.
 | [T7.1](tasks/T7.1-two-board-parity.md) | B | EL71 and S75 at parity; full v1 walkthrough | M6 | Full walkthrough on both phones |
 | [T7.2](tasks/T7.2-budgets.md) | A | RAM, flash and CPU budgets, 8 MiB build | M6 | Budget report; 8 MiB configuration boots |
 | [T7.3](tasks/T7.3-elf-loader.md) | A | ELF loader (stretch goal) | T4.4 | A test app loads from `/card` |
-| [T7.3a](tasks/T7.3a-app-area.md) | A | Reserve the app area in the flash map (D43: 8 MiB EL71, 4 MiB S75) | S9.2 | Region erased in images; check.sh |
+| [T7.3a](tasks/T7.3a-app-area.md) | A | Reserve the app area in the flash map (D43: 8 MiB on both, resizable later) | S9.2 | Region erased in images; check.sh |
 | [T7.4](tasks/T7.4-hardware-checklist.md) | C | Hardware bring-up checklist for the owner | T3.5, T3.6, T4.3, T7.5 | Checklist reviewed by the owner |
 | [T7.5](tasks/T7.5-ram-boot.md) | A | RAM-boot builds over UART: no flash write code, stock PMIC writes only (D38) | T3.5 | Both phones UART-boot in the emulator; flash unchanged |
 

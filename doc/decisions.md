@@ -732,6 +732,9 @@ that there is no delay and it doesn't use up RAM?"; measured in [S9.2](spikes/S9
   D40's "install apps into `/data`", with direct calls in ARM code, imports through the D16 table, a
   blank-check format of the area, and `platform/sd` bouncing DMA for non-identity buffers. The
   prototype stays on branch `fw89-xipapps`.
-- **Owner, 2026-12-06: reserve the area now.** v1's flash map has an app area of 8 MB (EL71) and
-  4 MB (S75) taken from `/data`, so installing apps later needs no move of users' `/data`
-  (task T7.3a).
+- **Owner, 2026-12-06: reserve the area now, 8 MiB on both phones** ("Let's make that partition
+  8Mb on S75 too"), taken from `/data`, so installing apps later needs no move of users' `/data`
+  (task T7.3a). **The user must be able to change its size later** ("I want to let user adjust its
+  size in the future"): the boundary between `/data` and the app area is a stored value, not a
+  compile-time constant, and v1's layout must allow moving it without losing `/data` (the resize
+  itself and its UI come with T7.3).
