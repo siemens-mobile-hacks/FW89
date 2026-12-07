@@ -13,6 +13,7 @@ struct dec {
 
 static const struct dec_backend *backends[DEC_MAX_BACKENDS];
 static unsigned n_backends;
+static const struct dec_backend *preferred;
 
 int dec_register(const struct dec_backend *b) {
 	unsigned i;
@@ -33,6 +34,8 @@ int dec_register(const struct dec_backend *b) {
 }
 
 void dec_unregister(const struct dec_backend *b) {
+	if (preferred == b)
+		preferred = NULL;
 	for (unsigned i = 0; i < n_backends; i++) {
 		if (backends[i] == b) {
 			memmove(&backends[i], &backends[i + 1], (n_backends - i - 1) * sizeof(backends[0]));
@@ -75,6 +78,17 @@ const struct dec_backend *dec_backend_for(uint8_t format) {
 		if (backends[i]->format == format)
 			return backends[i];
 	return NULL;
+}
+
+const struct dec_backend *dec_backend_named(const char *name) {
+	for (unsigned i = 0; i < n_backends; i++)
+		if (strcmp(backends[i]->name, name) == 0)
+			return backends[i];
+	return NULL;
+}
+
+void dec_prefer(const struct dec_backend *b) {
+	preferred = b;
 }
 
 static ssize_t probe_pread(void *ctx, void *buf, size_t n, uint64_t off) {
@@ -145,7 +159,31 @@ int dec_probe(const struct dec_reader *rd, const char *name, struct dec_probe *o
 	return out->format == TAGS_FMT_UNKNOWN ? DEC_ERR_FORMAT : DEC_OK;
 }
 
+/* Opens b on the probed stream: DEC_OK, or b's error. */
+static int try_open(struct dec **out, const struct dec_reader *rd, const struct dec_probe *p,
+        const struct dec_backend *b) {
+	struct dec *d = calloc(1, sizeof(*d) + b->state_size);
+	int r;
+
+	if (!d)
+		return DEC_ERR_NOMEM;
+	if (rd->seek(rd->ctx, 0) != 0) {
+		free(d);
+		return DEC_ERR_IO;
+	}
+	r = b->open(d->state, rd, p);
+	if (r != DEC_OK) {
+		free(d);
+		return r;
+	}
+	d->b = b;
+	b->info(d->state, &d->info);
+	*out = d;
+	return DEC_OK;
+}
+
 int dec_open(struct dec **out, const struct dec_reader *rd, const char *name) {
+	const struct dec_backend *first = preferred;
 	struct dec_probe p;
 	int r, err = DEC_ERR_UNSUPPORTED;
 
@@ -153,25 +191,18 @@ int dec_open(struct dec **out, const struct dec_reader *rd, const char *name) {
 	r = dec_probe(rd, name, &p);
 	if (r != DEC_OK)
 		return r;
+	if (first && first->format == p.format) {
+		err = try_open(out, rd, &p, first);
+		if (err == DEC_OK || err == DEC_ERR_IO || err == DEC_ERR_NOMEM)
+			return err;
+	}
 	for (unsigned i = 0; i < n_backends; i++) {
 		const struct dec_backend *b = backends[i];
-		if (b->format != p.format)
+		if (b->format != p.format || b == first)
 			continue;
-		struct dec *d = calloc(1, sizeof(*d) + b->state_size);
-		if (!d)
-			return DEC_ERR_NOMEM;
-		if (rd->seek(rd->ctx, 0) != 0) {
-			free(d);
-			return DEC_ERR_IO;
-		}
-		r = b->open(d->state, rd, &p);
-		if (r == DEC_OK) {
-			d->b = b;
-			b->info(d->state, &d->info);
-			*out = d;
+		r = try_open(out, rd, &p, b);
+		if (r == DEC_OK)
 			return DEC_OK;
-		}
-		free(d);
 		/* A lower-ranked backend may still take the stream (a busy DSP, an unsupported
 		 * variant); a damaged or unreadable file stays that way. */
 		err = r;
@@ -179,6 +210,22 @@ int dec_open(struct dec **out, const struct dec_reader *rd, const char *name) {
 			break;
 	}
 	return err;
+}
+
+int dec_open_with(struct dec **out, const struct dec_reader *rd, const char *name,
+        const struct dec_backend *b) {
+	struct dec_probe p;
+	int r;
+
+	*out = NULL;
+	if (!b)
+		return DEC_ERR_ARG;
+	r = dec_probe(rd, name, &p);
+	if (r != DEC_OK)
+		return r;
+	if (b->format != p.format)
+		return DEC_ERR_FORMAT;
+	return try_open(out, rd, &p, b);
 }
 
 void dec_get_info(const struct dec *d, struct dec_info *out) {

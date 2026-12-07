@@ -77,8 +77,8 @@ The emulator tier runs in two steps, each with up to `CHECK_JOBS` jobs at once (
 
 1. **Prepare** (`emu_prepare`): everything the tests share is built first: the images of the
    build tier (skipped when that tier passed in the same run), the RAM-boot payloads, the ESN
-   sidecar cache of each fullflash (`emu.py esn`), test/host's `audiod_render` and `amrtool`,
-   `build/tools/mklfs`, the bsp's node_modules (`boot.sh --help`) and the card image
+   sidecar cache of each fullflash (`emu.py esn`), test/host's `audiod_render`, `amrtool` and
+   `pcmdec`, `build/tools/mklfs`, the bsp's node_modules (`boot.sh --help`) and the card image
    `build/check-card.img`. Logs: `build/check-emu-prepare-<what>.log`.
 2. **Tests** (`emu_tests`): one line per test,
    ```sh

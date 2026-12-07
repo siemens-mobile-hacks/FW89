@@ -1,0 +1,81 @@
+SPDX-License-Identifier: MIT
+Spike S-lfs-block-size: the SmartFS trial (doc/spikes/S-lfs-block-size.md, "SmartFS").
+A debug-build experiment, never merged: SmartFS on 1 KiB sectors replaces littlefs on /data.
+Apply to a scratch checkout with git apply, then: tools/fw89.py build --board el71 --debug.
+
+diff --git a/os/nuttx/boards/pmb887x/configs/fw89-debug/defconfig b/os/nuttx/boards/pmb887x/configs/fw89-debug/defconfig
+index 182fe38..39f79c5 100644
+--- a/os/nuttx/boards/pmb887x/configs/fw89-debug/defconfig
++++ b/os/nuttx/boards/pmb887x/configs/fw89-debug/defconfig
+@@ -19,3 +19,8 @@ CONFIG_DEBUG_WARN=y
+ CONFIG_SCHED_CPULOAD_SYSCLK=y
+ CONFIG_STACKCHECK_MARGIN=256
+ CONFIG_STACK_COLORATION=y
++CONFIG_MTD_SMART=y
++CONFIG_FS_SMARTFS=y
++CONFIG_MTD_SMART_SECTOR_SIZE=1024
++CONFIG_SMARTFS_MAXNAMLEN=32
++CONFIG_MTD_SMART_WEAR_LEVEL=y
+diff --git a/os/nuttx/boards/pmb887x/src/fw89_data.c b/os/nuttx/boards/pmb887x/src/fw89_data.c
+index c7f1c1c..1c32ac4 100644
+--- a/os/nuttx/boards/pmb887x/src/fw89_data.c
++++ b/os/nuttx/boards/pmb887x/src/fw89_data.c
+@@ -30,6 +30,8 @@
+ #include <nuttx/kmalloc.h>
+ #include <nuttx/mtd/mtd.h>
+ #include <nuttx/mutex.h>
++#include <nuttx/fs/ioctl.h>
++#include <nuttx/fs/smart.h>
+ 
+ #include "fw89_data.h"
+ 
+@@ -186,6 +188,42 @@ int fw89_data_mount(void) {
+ 	d->mtd.read = data_read;
+ 	d->mtd.ioctl = data_ioctl;
+ 	d->mtd.name = "data";
++#ifdef CONFIG_FS_SMARTFS
++	/* TEMPORARY spike trial: SmartFS on the data region. */
++	int ret = smart_initialize(0, &d->mtd, "data");
++	if (ret < 0) {
++		syslog(LOG_ERR, "data: FAIL smart %d\n", ret);
++		return ret;
++	}
++	ret = nx_mount("/dev/smart0data", "/data", "smartfs", 0, NULL);
++	if (ret < 0) {
++		struct inode *inode;
++		syslog(LOG_WARNING, "data: smartfs mount failed (%d), formatting\n", ret);
++		ret = open_blockdriver("/dev/smart0data", 0, &inode);
++		if (ret == 0) {
++			ret = inode->u.i_bops->ioctl(inode, BIOC_LLFORMAT,
++			        (unsigned long)CONFIG_MTD_SMART_SECTOR_SIZE << 16);
++			/* The root directory, as apps/fsutils/mksmartfs makes it. */
++			uint8_t type = 1;
++			struct smart_read_write_s req = { .logsector = 3, .offset = 0, .count = 1, .buffer = &type };
++			if (ret == 0)
++				ret = inode->u.i_bops->ioctl(inode, BIOC_ALLOCSECT, 3);
++			if (ret == 3)
++				ret = inode->u.i_bops->ioctl(inode, BIOC_WRITESECT, (unsigned long)&req);
++			close_blockdriver(inode);
++		}
++		syslog(LOG_INFO, "data: llformat %d\n", ret);
++		ret = nx_mount("/dev/smart0data", "/data", "smartfs", 0, NULL);
++	}
++	if (ret < 0) {
++		syslog(LOG_ERR, "data: FAIL mount %d\n", ret);
++		return ret;
++	}
++	syslog(LOG_INFO, "data: /data smartfs, %lu blocks of %lu KiB at 0x%08lx\n",
++	        (unsigned long)map->blocks, (unsigned long)(map->block >> 10),
++	        (unsigned long)map->start);
++	return OK;
++#else
+ 	int ret = register_mtddriver(DATA_DEV, &d->mtd, 0755, NULL);
+ 	if (ret < 0) {
+ 		syslog(LOG_ERR, "data: FAIL register %d\n", ret);
+@@ -204,5 +242,6 @@ int fw89_data_mount(void) {
+ 	        (unsigned long)map->blocks, (unsigned long)(map->block >> 10),
+ 	        (unsigned long)map->start);
+ 	return OK;
++#endif
+ }
+ #endif /* CONFIG_FW89_RAMBOOT */

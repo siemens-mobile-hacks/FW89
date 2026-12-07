@@ -97,6 +97,10 @@ emu_tests() {
 	# unplug pause, a 3-minute MP3 under a UI key script (EL71); the WAV match (S75)
 	emu_test audiod 'el71 s75' '^(headset|pipeline|info|eq|seek|pitch|unplug|underruns|FAIL|PASS)' \
 		test/emu/audiod_test.py --no-build
+	# T5.1d DSP FLAC decoder (EL71): every FLAC fixture's PCM hash with flac-dsp and dr_flac against
+	# the host, a 44.1 kHz sine without dropouts, tone and volume afterwards, and the ARM decoder
+	# alone with audio.dsp_decoders = 0
+	emu_test flac-dsp el71 '^(time|sine|tone|vol|FAIL|PASS)' test/emu/flac_dsp_test.py --no-build
 	# T5.4 player: every built-in sample from the idle screen against the host render, the Music
 	# walk against test/emu/<board>/goldens/player-*.png, a card's track
 	emu_test player 'el71 s75' '^(play|ui|card|0[1-6]-|FAIL|PASS)' test/emu/player_test.py --no-build
@@ -149,7 +153,7 @@ emu_prepare() {
 		prepare "$board esn" python3 tools/emu/emu.py esn "${!var}" --device "siemens-$board"
 	done
 	prepare host-tools sh -c 'cmake -S test/host -B build/host >/dev/null &&
-		cmake --build build/host --target audiod_render amrtool'
+		cmake --build build/host --target audiod_render amrtool pcmdec'
 	prepare mklfs python3 -c 'import sys; sys.path[:0] = ["tools"]; import fw89; fw89.build_mklfs()'
 	# boot.sh installs the bsp's node_modules on its first run.
 	prepare bsp-boot third_party/bsp/boot.sh --help

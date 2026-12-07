@@ -5,10 +5,12 @@
  *
  *   fw89 fs write PATH SIZE SEED   a file of SIZE pseudo-random bytes from SEED
  *   fw89 fs check PATH SIZE SEED   compares a file with what write would have written
- *   fw89 fs fill DIR N SIZE        N files DIR/sNNN of SIZE bytes (settings-sized files)
+ *   fw89 fs fill DIR N SIZE [MAX]  N files DIR/sNNN of SIZE bytes (settings-sized files), or of
+ *                                  pseudo-random sizes from SIZE to MAX
  *   fw89 fs rm PATH                a file, or a directory and the files in it
  *   fw89 fs df [PATH]              blocks in use of /data's littlefs, or of PATH's file system
  *   fw89 fs ls DIR
+ *   fw89 fs tree [DIR]             every directory and file under DIR (default /data)
  *   fw89 fs stress F               rewrites F files round-robin and a settings file until
  *                                  reset (power-cut test)
  *   fw89 fs verify F               checks the stress files and the settings after a restart
@@ -19,8 +21,9 @@
  *
  * Serial lines, one per result, all starting "fs: " or "rww: ":
  *   fs: write PATH SIZE ok | fs: check PATH ok | bad | missing
- *   fs: fill N ok | fs: rm PATH ok | fs: df blocks <total> used <used> bsize <bytes>
+ *   fs: fill N ok bytes <total> | fs: rm PATH ok | fs: df blocks <total> used <used> bsize <bytes>
  *   fs: ls NAME SIZE
+ *   fs: tree PATH/ dir | fs: tree PATH SIZE, then fs: tree done files <n> bytes <n>
  *   fs: stress start <i0>, then fs: stress <i> after each completed rewrite
  *   fs: verify <k> <version> [tmp] | fs: verify <k> missing | fs: verify <k> BAD
  *     (tmp: the version was in fNN.tmp because its rename was cut; reading completed it)
@@ -182,6 +185,34 @@ static int fs_rm(const char *path) {
 		return rmdir(path);
 	}
 	return unlink(path);
+}
+
+/* Prints every directory and file under path; *files and *bytes count the files. */
+static int fs_tree(const char *path, unsigned *files, unsigned long *bytes) {
+	DIR *d = opendir(path);
+	struct dirent *e;
+	struct stat st;
+	char sub[320];
+
+	if (!d)
+		return -1;
+	printf("fs: tree %s/ dir\n", path);
+	while ((e = readdir(d))) {
+		if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, ".."))
+			continue;
+		snprintf(sub, sizeof(sub), "%s/%s", path, e->d_name);
+		if (stat(sub, &st) < 0)
+			continue;
+		if (S_ISDIR(st.st_mode)) {
+			fs_tree(sub, files, bytes);
+		} else {
+			printf("fs: tree %s %lu\n", sub, (unsigned long)st.st_size);
+			(*files)++;
+			*bytes += (unsigned long)st.st_size;
+		}
+	}
+	closedir(d);
+	return 0;
 }
 
 static size_t stress_size(uint32_t i) {
@@ -374,14 +405,19 @@ int fs_cmd(int argc, char *argv[]) {
 	} else if (argc >= 5 && !strcmp(argv[1], "fill")) {
 		unsigned n = strtoul(argv[3], NULL, 0);
 		size_t size = strtoul(argv[4], NULL, 0);
+		size_t max = argc >= 6 ? strtoul(argv[5], NULL, 0) : size;
+		uint32_t s = seed_of(n);
+		unsigned long total = 0;
 		char path[96];
 		mkdir(argv[2], 0755);
 		for (unsigned i = 0; i < n; i++) {
+			size_t len = max > size ? size + rng_next(&s) % (max - size + 1) : size;
 			snprintf(path, sizeof(path), "%s/s%03u", argv[2], i);
-			if (write_file(path, NULL, 0, size, i) < 0)
+			if (write_file(path, NULL, 0, len, i) < 0)
 				return fail("fill");
+			total += len;
 		}
-		printf("fs: fill %u ok\n", n);
+		printf("fs: fill %u ok bytes %lu\n", n, total);
 	} else if (argc >= 3 && !strcmp(argv[1], "rm")) {
 		if (fs_rm(argv[2]) < 0)
 			return fail("rm");
@@ -402,6 +438,12 @@ int fs_cmd(int argc, char *argv[]) {
 		}
 		closedir(d);
 		printf("fs: ls done\n");
+	} else if (argc >= 2 && !strcmp(argv[1], "tree")) {
+		unsigned files = 0;
+		unsigned long bytes = 0;
+		if (fs_tree(argc >= 3 ? argv[2] : "/data", &files, &bytes) < 0)
+			return fail("tree");
+		printf("fs: tree done files %u bytes %lu\n", files, bytes);
 	} else if (argc >= 3 && !strcmp(argv[1], "stress")) {
 		unsigned files = strtoul(argv[2], NULL, 0);
 		return files && files <= STRESS_MAX ? stress(files) : fail("stress");

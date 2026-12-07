@@ -18,6 +18,7 @@ add_library(fw89_init OBJECT
 	src/dsp_cmd.c
 	src/card_cmd.c
 	src/audio_cmd.c
+	src/decode_cmd.c
 	src/media_cmd.c
 	src/power_cmd.c
 	src/svc_test.c

@@ -9,6 +9,9 @@
  *   -c CHUNK  PCM frames per decode call (default 1152)
  *   -p N      play N frames;  -s MS  seek to MS. Applied in order; then the rest is played.
  *   -q        don't play the rest after the last -p/-s
+ *   -b NAME   open with that backend only ("dr_flac", "flac-dsp", ...)
+ *   -D N      (host build) register "flac-dsp" with the C model of the DSP decoder
+ *             (flacmodel.c), refusing every Nth frame (0: none) so that dr_flac takes those
  *
  * Prints one JSON object: the stream info, frames decoded, positions reached by the seeks,
  * the decode result, the peak heap (and on ARM the stack depth) of the decoder.
@@ -22,6 +25,9 @@
 
 #include "audiod/decoder.h"
 #include "memcount.h"
+#ifdef PCMDEC_FLAC_MODEL
+#include "flacmodel.h"
+#endif
 
 #ifndef PCMDEC_MEM_ONLY
 #include <fcntl.h>
@@ -112,17 +118,28 @@ static void *read_all(const char *path, size_t *size) {
 int main(int argc, char **argv) {
 	struct op ops[MAX_OPS];
 	int nops = 0;
-	const char *outpath = NULL, *path = NULL;
+	const char *outpath = NULL, *path = NULL, *backend = NULL;
 	size_t chunk = 1152;
 	bool mem = false, rest = true;
+#ifdef PCMDEC_FLAC_MODEL
+	struct flacmodel model = {0};
+	bool use_model = false;
+#endif
 
 	for (int i = 1; i < argc; i++) {
 		const char *a = argv[i];
-		if (a[0] == '-' && a[1] && !a[2] && strchr("ocps", a[1]) && i + 1 < argc) {
+		if (a[0] == '-' && a[1] && !a[2] && strchr("ocpsbD", a[1]) && i + 1 < argc) {
 			const char *v = argv[++i];
 			if (a[1] == 'o')
 				outpath = v;
-			else if (a[1] == 'c')
+			else if (a[1] == 'b')
+				backend = v;
+			else if (a[1] == 'D') {
+#ifdef PCMDEC_FLAC_MODEL
+				use_model = true;
+				model.refuse_every = (uint32_t)strtoul(v, NULL, 0);
+#endif
+			} else if (a[1] == 'c')
 				chunk = (size_t)strtoul(v, NULL, 0);
 			else if (nops < MAX_OPS)
 				ops[nops++] = (struct op){a[1], strtol(v, NULL, 0)};
@@ -135,7 +152,8 @@ int main(int argc, char **argv) {
 		}
 	}
 	if (!path || chunk == 0 || chunk > MAX_CHUNK) {
-		fprintf(stderr, "usage: pcmdec [-m] [-o OUT] [-c CHUNK] [-p N | -s MS]... [-q] FILE\n");
+		fprintf(stderr, "usage: pcmdec [-m] [-o OUT] [-c CHUNK] [-p N | -s MS]... [-q] [-b NAME] "
+		                "[-D N] FILE\n");
 		return 2;
 	}
 #ifdef PCMDEC_MEM_ONLY
@@ -182,6 +200,13 @@ int main(int argc, char **argv) {
 	}
 
 	dec_register_arm();
+#ifdef PCMDEC_FLAC_MODEL
+	if (use_model) {
+		const struct dec_flac_dsp_ops fops = {flacmodel_frame, &model};
+		dec_flac_dsp_init(&fops);
+		dec_register(&dec_backend_flac_dsp);
+	}
+#endif
 	memcount_reset_peak();
 	size_t heap_base = memcount_current();
 #ifdef PCMDEC_STACK_PAINT
@@ -189,7 +214,12 @@ int main(int argc, char **argv) {
 #endif
 	clock_t t0 = clock();
 	struct dec *d = NULL;
-	int r = dec_open(&d, rd, path);
+	int r;
+	if (backend)
+		r = dec_backend_named(backend) ? dec_open_with(&d, rd, path, dec_backend_named(backend))
+		                               : DEC_ERR_ARG;
+	else
+		r = dec_open(&d, rd, path);
 	struct dec_info info;
 	long decoded = 0, err = 0, seeks[MAX_OPS];
 	int nseeks = 0;
@@ -221,6 +251,14 @@ int main(int argc, char **argv) {
 	        info.seekable ? "true" : "false", decoded, err, (unsigned long)heap, cpu);
 #ifdef PCMDEC_STACK_PAINT
 	printf(", \"stack\": %lu", (unsigned long)stack);
+#endif
+#ifdef PCMDEC_FLAC_MODEL
+	if (use_model) {
+		struct dec_flac_dsp_stats st;
+		dec_flac_dsp_stats(&st, true);
+		printf(", \"dsp_frames\": %lu, \"arm_frames\": %lu", (unsigned long)st.dsp_frames,
+		        (unsigned long)st.arm_frames);
+	}
 #endif
 	printf(", \"seeks\": [");
 	for (int i = 0; i < nseeks; i++)

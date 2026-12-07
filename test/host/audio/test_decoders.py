@@ -16,6 +16,7 @@ Accuracy, against FFmpeg's decode unless noted (thresholds in doc/audiod-decoder
 import hashlib
 import json
 import os
+import random
 import shutil
 import subprocess
 import unittest
@@ -45,7 +46,7 @@ def fixtures_dir():
     """Generates the fixtures once per gen.sh/variants.py version and optional tool set."""
     out = WORK / "fixtures"
     h = hashlib.sha256()
-    for f in (GEN, GEN.with_name("variants.py")):
+    for f in (GEN, GEN.with_name("variants.py"), GEN.with_name("flacgen.py")):
         h.update(f.read_bytes())
     h.update(f"{bool(AMRTOOL)} {bool(AACENC_HE)}".encode())
     stamp = out / ".stamp"
@@ -335,6 +336,61 @@ class Behaviour(unittest.TestCase):
                 r = subprocess.run([DECFUZZ, str(FX / name), "150", "89"], capture_output=True,
                                    text=True, timeout=900)
                 self.assertEqual(r.returncode, 0, r.stderr[-3000:])
+
+
+class FlacDsp(unittest.TestCase):
+    """The "flac-dsp" backend (T5.1d) with the C model of the DSP decoder (pcmdec -D): its
+    output is dr_flac's, bit for bit, whether the model decodes every frame or refuses some
+    (dr_flac decodes those), and its seeks land where dr_flac's do."""
+
+    REFUSE = (0, 3)  # pcmdec -D: refuse no frame, every third frame
+
+    def test_matches_dr_flac(self):
+        for name in fixtures("flac_"):
+            ref_info, ref = HOST.run(FX / name)
+            for refuse in self.REFUSE:
+                with self.subTest(name, refuse=refuse):
+                    info, pcm = HOST.run(FX / name, "-D", refuse)
+                    self.assertEqual(info["result"], 0)
+                    self.assertTrue(np.array_equal(pcm, ref), "differs from dr_flac")
+                    if name.startswith("flac_24_"):
+                        self.assertEqual(info["backend"], "dr_flac")  # 24-bit: not taken
+                        continue
+                    self.assertEqual(info["backend"], "flac-dsp")
+                    if refuse == 0:
+                        self.assertEqual(info["arm_frames"], 0)
+                    else:
+                        self.assertGreater(info["arm_frames"], 0)
+                    for k in ("rate", "channels", "duration_ms", "frames", "seekable",
+                              "bitrate"):
+                        self.assertEqual(info[k], ref_info[k], k)
+
+    def test_seeks(self):
+        for name in ("flac_16_44k_st.flac", "flac_noseek_22k_mo.flac", "flac_lpc32_48k_st.flac",
+                     "flac_gen_var_48k_st.flac", "flac_gen_16_44k_st.flac"):
+            for ops in (["-s", 1000], ["-p", 5000, "-s", 2600], ["-s", 1700, "-p", 100, "-s", 0],
+                        ["-p", 100, "-s", 4999], ["-s", 99999]):
+                with self.subTest(name, ops=ops):
+                    want, ref = HOST.run(FX / name, *ops)
+                    info, pcm = HOST.run(FX / name, "-D", 0, *ops)
+                    self.assertEqual(info["seeks"], want["seeks"])
+                    self.assertTrue(np.array_equal(pcm, ref))
+
+    def test_damaged(self):
+        """Truncated and corrupted streams: no crash (ASan, UBSan), no hang."""
+        work = WORK / "flacdsp"
+        work.mkdir(parents=True, exist_ok=True)
+        rnd = random.Random(89)
+        for name in ("flac_16_44k_st.flac", "flac_gen_16_44k_st.flac", "flac_8_22k_mo.flac"):
+            data = (FX / name).read_bytes()
+            for i in range(12):
+                b = bytearray(data[:len(data) * (i + 1) // 12])
+                for _ in range(i * 4):
+                    b[rnd.randrange(42, len(b))] ^= 1 << rnd.randrange(8)
+                p = work / f"{i}-{name}"
+                p.write_bytes(b)
+                with self.subTest(name, i=i):
+                    HOST.run(p, "-D", 0, "-s", 1500, "-p", 4000, "-s", 0, pcm=False)
 
 
 @unittest.skipUnless(REGTEST, "REGTEST not set")
