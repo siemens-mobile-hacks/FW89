@@ -7,14 +7,17 @@
  *
  * It also boots the DSP (platform/dsp.h); a refused stream is logged and the rest goes on. Before
  * the bus check it starts storaged, which mounts the memory card at /card and logs
- * "storaged: ..." lines (storaged/storaged.h). After the DSP it starts audiod
- * (services/audiod), then mediad (services/mediad: the library of /card and /data/music, the
- * play queue), then the UI.
+ * "storaged: ..." lines (storaged/storaged.h). After the bus check it starts powerd
+ * (powerd/powerd.h), which decides the start mode: in charge-only mode the UI starts at once with
+ * the charging screen and the rest of the start waits on its own thread until END is held (the
+ * debug console runs meanwhile). The rest: the DSP, audiod (services/audiod), then mediad
+ * (services/mediad: the library of /card and /data/music, the play queue); then the UI.
  *
  * Serial lines, matched by test/emu/nuttx_nsh.py and test/emu/dsp_test.py:
  *   fw89_main: start board=<board> build=<release|debug>
  *   fw89_main: bus OK
  *   fw89_main: bus FAIL <step> <errno>
+ *   fw89_main: powerd <0 normal|1 charge|-errno>
  *   fw89_main: dsp <0|-errno>
  *   fw89_main: audiod <0|-errno>
  *   fw89_main: mediad <0|-errno>
@@ -29,12 +32,16 @@
 #include <bus/bus.h>
 #include <ui/ui.h>
 #include <platform/dsp.h>
+#include <powerd/powerd.h>
 #include <storaged/storaged.h>
 
 #include "audiod/service.h"
 #include "mediad/daemon.h"
 
 #include "debug_cmd.h"
+
+/* The DSP stream loader and audiod_start() run here after charge-only mode. */
+#define REST_STACK_SIZE 16384
 
 #ifdef FW89_TELEPHONY
 #include <telephony/telephony.h>
@@ -124,6 +131,24 @@ static void start_mediad(void) {
 	fflush(stdout);
 }
 
+/* The DSP, audiod and mediad: before the UI, or after charge-only mode (END held). */
+static void start_rest(void) {
+	printf("fw89_main: dsp %d\n", dsp_init());
+	fflush(stdout);
+	start_audiod();
+	start_mediad();
+}
+
+static void *start_after_charging(void *arg) {
+	(void)arg;
+	powerd_wait_normal();
+	start_rest();
+#ifdef FW89_TELEPHONY
+	telephony_start();
+#endif
+	return NULL;
+}
+
 int fw89_main(int argc, char *argv[]) {
 	(void)argc;
 	(void)argv;
@@ -134,15 +159,30 @@ int fw89_main(int argc, char *argv[]) {
 	if (bus_check() == 0)
 		printf("fw89_main: bus OK\n");
 	fflush(stdout);
-	printf("fw89_main: dsp %d\n", dsp_init());
+	int mode = powerd_start();
+	printf("fw89_main: powerd %d\n", mode);
 	fflush(stdout);
-	start_audiod();
-	start_mediad();
-	printf("fw89_main: ui %d\n", ui_start());
-	fflush(stdout);
+	if (mode == POWERD_MODE_CHARGE) {
+		printf("fw89_main: ui %d\n", ui_start());
+		fflush(stdout);
+		pthread_attr_t attr;
+		pthread_t th;
+		pthread_attr_init(&attr);
+		pthread_attr_setstacksize(&attr, REST_STACK_SIZE);
+		int ret = pthread_create(&th, &attr, start_after_charging, NULL);
+		pthread_attr_destroy(&attr);
+		if (ret == 0)
+			pthread_detach(th);
+		else
+			printf("fw89_main: start thread %d\n", -ret);
+	} else {
+		start_rest();
+		printf("fw89_main: ui %d\n", ui_start());
+		fflush(stdout);
 #ifdef FW89_TELEPHONY
-	telephony_start();
+		telephony_start();
 #endif
+	}
 #ifdef FW89_DEBUG
 	tone_keys_start();
 	debug_cmd_loop();

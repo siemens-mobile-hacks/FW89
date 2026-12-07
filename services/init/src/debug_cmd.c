@@ -33,6 +33,7 @@ static const struct {
         {"poweroff", poweroff_cmd, false},
         {"time", time_cmd, false},
         {"wdt-hang", wdt_hang_cmd, false},
+        {"powerd", powerd_cmd, false},
         {"svc-test", svc_test, false},
 };
 

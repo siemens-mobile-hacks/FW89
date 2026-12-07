@@ -54,3 +54,4 @@ Step-by-step, where order matters.
 | `mmci.md` | T3.4 |
 | `pmic.md`, `battery.md`, `rtc.md` | T3.5 |
 | `radio-capabilities.md` (what the stock firmware announces to the network) | S8.1 |
+| `gsm-l1.md` (TPU, interrupts, sequence), `gsm-l1-rf.md`, `gsm-l1-dsp.md`, `gsm-l1-calibration.md` (also IMEI and SIM) | S8.2 |

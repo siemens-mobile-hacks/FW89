@@ -51,7 +51,10 @@ PMIC_END_OUT = 'ON_OFF_OUT'
 KP_GND = 'GND'
 
 TOP_KEYS = {'bsp', 'hardware_id', 'flash', 'bootcore', 'dsp', 'panel', 'adc', 'keys', 'slider',
-            'card'}
+            'card', 'battery'}
+# The battery gauge's curve: mV to used capacity in per mille (doc/hw/battery.md facts 15-19).
+BATTERY_USED_MAX = 1000
+BATTERY_POINTS_MAX = 32
 # The level of MMC_CD with a card in the slot (doc/hw/mmci.md fact 13).
 CARD_DETECT = ('high', 'low')
 
@@ -94,6 +97,7 @@ class Board:
     adc_battery: int
     slider: list = field(default_factory=list)  # (board name, CPU pin)
     card: dict = field(default_factory=dict)    # detect ('high'/'low'), detect_needs_power
+    battery: dict = field(default_factory=dict)  # curve [(mV, used)], cutoff_mv, start_min_mv
 
 
 def _hex(value):
@@ -312,6 +316,27 @@ def _adc(c, cfg, overlay):
     return channels, channel
 
 
+def _battery(c, overlay):
+    table = c.table(overlay, 'battery', '')
+    c.only(table, {'curve', 'cutoff_mv', 'start_min_mv'}, 'battery.')
+    curve = table.get('curve')
+    if not isinstance(curve, list) or not 2 <= len(curve) <= BATTERY_POINTS_MAX or not all(
+            isinstance(p, list) and len(p) == 2 and all(
+                isinstance(v, int) and not isinstance(v, bool) for v in p) for p in curve):
+        c.fail(f'"battery.curve" must be 2-{BATTERY_POINTS_MAX} [mV, used] pairs of integers')
+    points = [tuple(p) for p in curve]
+    for i, (mv, used) in enumerate(points):
+        if not 2000 <= mv <= 5000 or not 0 <= used <= BATTERY_USED_MAX:
+            c.fail(f'battery.curve[{i}] = {list(points[i])} is out of range')
+        if i and (mv <= points[i - 1][0] or used > points[i - 1][1]):
+            c.fail('"battery.curve" must rise in mV and fall in used capacity')
+    if points[-1][1] != 0:
+        c.fail('"battery.curve" must end at used capacity 0 (full)')
+    cutoff = c.int(table, 'cutoff_mv', 'battery.', 2000, points[-1][0])
+    start = c.int(table, 'start_min_mv', 'battery.', 2000, 5000)
+    return {'curve': points, 'cutoff_mv': cutoff, 'start_min_mv': start}
+
+
 def _roles(c, overlay, key_names):
     table = c.table(overlay, 'keys', '')
     c.only(table, set(ROLES), 'keys.')
@@ -463,10 +488,11 @@ def load(name, boards_dir, data_dir):
             resolve(pin)
         card = {'detect': detect, 'detect_needs_power': needs_power}
 
+    battery_profile = _battery(c, overlay)
     hardware_id = c.int(overlay, 'hardware_id', '', 0, 0xFFFF, required=False)
     return Board(
         name=name, overlay=path, bsp_name=bsp_name, bsp_files=bsp_files, cpu=cpu,
         hardware_id=hardware_id or 0, ram_size=ram_size, flash=flash, regions=regions,
         bootcore=bootcore, dsp=dsp, panel=panel, pmic=pmic, has_card='SD_SLOT' in peripherals,
         gpios=gpios, kp_out=kp_out, kp_in=kp_in, keys=keys, end=end, roles=roles,
-        adc=adc, adc_battery=battery, slider=slider, card=card)
+        adc=adc, adc_battery=battery, slider=slider, card=card, battery=battery_profile)

@@ -1,0 +1,77 @@
+# GSM layer 1: DSP interface
+
+## Summary
+
+The DSP does the signal processing: FCCH search, SCH and normal-burst equalising, channel decoding
+and encoding, power monitors, A5 ciphering and the GSM modulator. It runs the stock startup stream,
+which FW89 loads from the stock region ([dsp-boot.md](dsp-boot.md), D12, D29). The ARM side:
+
+- sends commands on pipe 0, with ciphering keys on pipe 2;
+- sets per-burst parameters in fixed shared-RAM words;
+- reads results from other fixed words, each frame.
+
+The TPU's decoder signals (FCON, SCON, EQON, MONON, RXON, TXON, CODON, FRAME; [gsm-l1.md](gsm-l1.md)
+fact 5) tell the DSP when a burst is on the air. The commands only set the mode.
+
+Shared word *n* is at ARM address 0xF6001000 + 2n (D:D000 + n; [dsp-memory-map.md](dsp-memory-map.md)).
+Trace names are defined in [gsm-l1.md](gsm-l1.md#summary).
+
+## Facts
+
+### Commands
+
+| # | Fact | Phones | Source | Confidence |
+|---|---|---|---|---|
+| 1 | Pipe protocol: pipe 0 starts at word 0x05, pipe 1 at 0x21, pipe 2 at 0x3D. The ARM writes the command and parameters, sets COM flag 0/1/2 (COM_SET 0xF600001C) and pulses SCU_DSP_INT line 0/1/2. The DSP replaces the command word with −ID on acceptance (0 on rejection) and clears the flag. CCH_RX, CCH_TX, TCH_26 and PDCH take effect at the next frame; the other commands at once. | el71, s75 | bsp `rom/dsp/0801.md` ("Runtime command pipes"); T-EL71-IDLE | verified |
+| 2 | GSM command IDs: 1 FC_INIT (MODE, THRSH, HYST), 2 MODU_INIT (IOFFS, QOFFS, IAMP, QAMP, GMSK_FREQ, DUMMY, IQ_SETUP, UNK7, UNK8), 3 IQ_SWAP_1, 4 IQ_SWAP_2 (SWITCH), 5 DEC_INIT, 6 CIPH_KEY (SWITCH, CIPH, SS, CKEY0–7), 7 CCH_RX (CIPH, TSC, EARLY, UNK3–6), 8 CCH_TX (CIPH, TSC), 9 TCH_26 (CHT, CIPH, TSC, INIT, PAR1–8), 10 LOOP, 11 PDCH (TSC, MODE), 12 BB_TIMESLOT_CONFIG, 13 BB_OFF, 14 IDLE, 29 PDCH_OFF, 30 DTX_ON, 67 RF_ADAPT (BB_NB_FILTER_SWITCH, BB_ADAPT_THRES, SMARTIPATCH, BB_CTRL, UPDATE, PAR0–12). | el71, s75 | bsp `rom/dsp/0801.md` | from stock code |
+| 3 | Stock GSM set-up after BRANCH, all on pipe 0. EL71 (1.257–1.262 s): 13 × DEC_INIT (Ghidra `dsp_channel_decoder_init_profiles` A0A748C8), MODU_INIT, RF_ADAPT `0000 0599 0001 0010 0000` (pipe word 0x18 = parameter 18 also written, by A0A74D6C), word 0x57A = 0xC000 (A0A75FC6), IDLE, IQ_SWAP_1 = 1, IQ_SWAP_2 = 1, MODU_INIT again with IQ_SETUP = 1, IDLE. S75 sends the same sequence at 1.096–1.099 s. MODU_INIT's IOFFS, QOFFS and UNK8 differ between the two phones (IAMP = QAMP = 220, DUMMY = 21 on both): per-phone calibration, values not recorded. | el71, s75 | T-EL71-IDLE, T-S75-IDLE (`tmp/l1trace.py cmd`) | verified |
+| 4 | FW89's test sends MODU_INIT (IOFFS, QOFFS and UNK8 0, IAMP = QAMP = 220, DUMMY 21), RF_ADAPT as fact 3, word 0x57A = 0xC000, IDLE, IQ_SWAP_1/2 = 1, MODU_INIT with IQ_SETUP = 1, IDLE, and no DEC_INIT. All are acknowledged, and FCCH and SCH work in the emulator. | el71, s75 | gsm-sync test 6 | verified |
+| 5 | FC_INIT parameters: the stock sends `0000 0073 0023` (MODE 0, THRSH 0x73, HYST 0x23) after BB_OFF (6.976 s), in the frame the FCCH window starts (7.0131 s). The S75 sends it twice (`0000 0073 0023`, then `0000 007D 0023`). The bsp's first search uses MODE 1 with HYST 0x21, which no stock trace shows. | el71, s75 | T-EL71-IDLE, T-S75-IDLE; bsp `gsm-l1.c:1055-1069` | verified |
+| 6 | CCH_RX (wrapper `dsp_start_cch_rx` A0A74EAC): the stock first writes words 2–4 from layer-1 state. Then CIPH (0xFFFF = off), TSC, EARLY = 2, UNK3 (0 or 7), UNK4 = 0, then UNK5/UNK6 (low and high byte of a burst-type parameter). BCCH reads `FFFF 0000 0002 0007 0000 0001 0001` every 51 frames; paging `FFFF 0000 0002 0007 0000 0002 0003` every 102 frames (0.471 s), followed by BB_OFF and IDLE three frames later. CCH_TX `FFFF 0000` (CIPH, TSC) alternates with CCH_RX on the SDCCH (8.04–9.54 s). | el71, s75 | T-EL71-IDLE; Ghidra A0A74EAC | verified |
+| 7 | TCH_26 (`dsp_start_tch26` A0A74FDC): words 2–4 as for CCH_RX. Words 0x18A–0x18B are cleared. CHT comes from a per-channel-mode table at A0C6B4B6 (values 0–12). For CHT 3 and 10 (the AMR types), word 0x241 = 1 and word 0x196 = a mode byte. Then CIPH = 0xFFFF, TSC, the constant 3, a parameter, the constant 4, a parameter, and for the AMR types two more. | el71 | Ghidra A0A74FDC | from stock code |
+| 8 | PDCH (`dsp_start_pdch` A0B1FDEA, 8 arguments): TSC, MODE, 0, then six more words. Word 0x247 = 0xFFFF after the command. PDCH_OFF (29) is `dsp_stop_pdch` A0B1FE78; BB_TIMESLOT_CONFIG (12) is built by `dsp_configure_bb_timeslot_profile` A0B20370 ([0801.md](../../third_party/bsp/rom/dsp/0801.md) describes the record). | el71 | Ghidra A0B1FDEA; bsp `rom/dsp/0801.md` | from stock code |
+| 9 | CIPH_KEY goes on **pipe 2** (word 0x3D, COM flag 2), not pipe 0 (`dsp_cipher_set_mode_and_key` A0A75264): SWITCH = 3 (mode and key), CIPH = mode + 1, SS = 0. Kc bytes 0–7 are packed as big-endian 16-bit words into CKEY3, CKEY2, CKEY1, CKEY0 (Kc[0..1] → CKEY3), and CKEY4–7 repeat CKEY0–3 (A5/3 uses all eight). Other forms: `dsp_cipher_set_mode` A0A7523E (mode only), `dsp_cipher_disable_and_set_key` A0A752C8. | el71 | Ghidra A0A75264 and its comment | from stock code |
+| 10 | Ciphering is in two places. GSM A5/1, A5/2 and A5/3 run in the DSP's cipher unit (D:E100; bsp `unit/dsp/lle` cipher tests). GPRS GEA runs on the ARM side in the GPRSCU module (bsp `unit/gprscu/test.c`, GEA3 vectors). | el71, s75 | bsp tests | from stock code |
+| 11 | Pipes 1 and 2 otherwise carry audio (commands 41–50, COM flags 0x0002/0x0004, from 3.36 s). COM flag 9 (0x0200) is the audio player's (every 20 ms during the start-up melody). Layer 1 itself uses pipe 0 only. | el71 | T-EL71-IDLE | verified |
+
+### Shared-RAM buffers and results
+
+| # | Fact | Phones | Source | Confidence |
+|---|---|---|---|---|
+| 12 | **FCCH result**: words 89 status (2 = found), 90 start (burst position, bits), 91 quality, 92 RMS, 93 frequency offset (signed). Ready when COM_STATUS bits 3 and 4 are clear. FW89's test writes sentinels (0xA500 + i) before FC_INIT, as the bsp does. In the stock read at 7.0639 s: status 2, start 0x2E15, quality 0x92. The stock subtracts 6 from word 90 before using it (`dsp_fc_get_start_adjusted` A0A754F4). It treats COM_STATUS bit 3 still set at that point as an error. | el71, s75 | T-EL71-IDLE (reads by A0A754E2–A0A755E4); Ghidra A0A754F4; bsp `gsm-l1.c:79-87`; gsm-sync | verified |
+| 13 | **SCH result**: words 112 metric, 113 status (0 = decoded), 114–115 data (low, high), 103 equalizer position (signed). The stock reads them one frame after the SCH window, at 7.0676 s. It also reads words 99–106 and 0x70–0x73 in that block. The data bits: BSIC = bits 7:2; T1 = bit 23, bits 15:8, bits 1:0 (as T1 bit 0, bits 8:1, bits 10:9); T2 = bits 22:18; T3′ = bit 24 and bits 17:16 (as T3′ bit 0, bits 2:1). T3 = 10·T3′ + 1, FN = 51·26·T1 + 51·((T3 − T2) mod 26) + T3 (3GPP TS 45.002 3.3.2.2.1). | el71, s75 | T-EL71-IDLE; bsp `gsm-l1.c:89-95,1269-1277`; gsm-sync (BSIC 0, FN 633 = T1 0, T2 9, T3 21 on both phones; the emulator's BSIC is 0, `qemu/hw/gsm/gsm-bts.h:12`) | verified |
+| 14 | **Power monitors**: word 191 is the index of the next result slot. The ARM sets it to 4 for a scan frame, and the DSP writes results to words 192 + index onwards (196–199 for four monitors). After reading, the ARM writes the word back with bit 15 set (stock A0A7456A; FW89 writes 0xFFFF). During idle the neighbour monitors use words 192–194: read-modify-write by A0B20754/A0B20770. Value encoding: [gsm-l1-rf.md](gsm-l1-rf.md) fact 12. | el71, s75 | T-EL71-IDLE; gsm-sync | verified |
+| 15 | **Per-frame status block**: words 0x87–0xBE are copied from the DSP every frame in the TPU interrupt (`copy_from_gsm_ram` A0A766F4, LR A0984ED5). Word 0x8A is the received-burst level: 0xFF80 = invalid, otherwise value >> 2 keeping the sign. The ARM sets bit 15 after reading (A0A75982). Word 0x90 is written by A0A75A26 with (value & 0x3FFF) + 0x4000. | el71 | T-EL71-IDLE (`tmp/ranges.py`) | verified |
+| 16 | **Downlink block**: word 0xDA holds the status. Bit 1 = bad block (CRC); the low nibble 4 or 8 is the block type, gated by COM_STATUS bit 5. The ARM rewrites the low nibble and keeps bits 7:4. Words 0xDB–0xE6 hold the decoded 23-byte block (12 words), read by A062C688 (LR A058C087). Word 0xD9 is read by A0A75AB2/A0A75ADA. | el71 | T-EL71-IDLE | verified |
+| 17 | **Uplink block**: words 0xCD–0xD8, 12 words (23 bytes), copied in by A058C087 before CCH_TX. **RACH**: at 8.0813 s, words 0xC8–0xCC are written by A0A74F44 (called from A0BAE8EC, LR A0BAE955): 0xCB = 0x000D, 0xCC = 0, 0xC9 = 0, 0xCA = 0, 0xC8 = 1. The caller's state picks 0xC8 = 1 or 2 and 0xC9 = 0, 1 or 2 (inference: burst type and the training sequence of the access burst), and 0xCB = the access byte. | el71 | T-EL71-IDLE; Ghidra A0BAE8EC | from stock code |
+| 18 | Word 0x57A carries a signed 14-bit value, written each frame by A0A75F66 from the AFC process (LR A0B231BB). 0x4000 means out of range. The stock writes 0xC000 at start-up, before the first IDLE. | el71 | T-EL71-IDLE; Ghidra A0A75F66 | verified |
+| 19 | Words 0x57B–0x5DA are the audio player's PCM buffer (A06DFxxx), not layer 1. | el71 | T-EL71-IDLE | verified |
+| 20 | In the emulator, the FCCH frequency result varies between runs within about ±15 (EL71 7 and 15, S75 −15 and 10 at AFC 0x4800). So does the SCH equalizer position (EL71 22–36, S75 20). One FC_INIT and one SCH attempt suffice. The SCH is decoded 46 ms after the FCCH search starts. | el71, s75 | gsm-sync | verified |
+
+## Sequence
+
+1. Boot the stock stream (dsp-boot.md). Send the set-up of fact 3 (FW89 test: fact 4). Set word 191
+   to 0 and words 192–199 to 0xFFFF.
+2. Power scan: word 191 = 4 per scan frame; read words 196–199 two frames after the window
+   (fact 14).
+3. FCCH: BB_OFF, then sentinels in words 89–93 and FC_INIT `0 0x73 0x23` in the start frame.
+   Read fact 12 when COM_STATUS bits 3 and 4 are clear.
+4. SCH: sentinels in words 112–115. The SCH window ([gsm-l1.md](gsm-l1.md) fact 15) runs in the next
+   frame. When COM_STATUS bit 3 is clear, read words 112–115 and 103 one frame later.
+5. BCCH/CCCH: CCH_RX (fact 6) for each block's first burst. Read the block at words 0xDA–0xE6 after
+   the fourth burst (fact 16).
+6. Access: RACH words 0xC8–0xCC and the transmit window; then CCH_TX with the uplink block in words
+   0xCD–0xD8.
+7. Ciphering: CIPH_KEY on pipe 2 (fact 9) once the network commands it.
+
+## Open questions
+
+1. Packet transfer (PDCH, BB_TIMESLOT_CONFIG, USF, CS1–CS4): only the wrappers are known (fact 8).
+   The idle trace has no PDCH: the GPRS attach happens but no data was sent. The next step is a
+   trace with a PDP context activated over the data cable (AT+CGDCONT, ATD*99#).
+2. TCH/F FR: only the wrapper (fact 7). The built-in cell does not set up calls. A trace needs the
+   Osmocom network ([../telephony-plan.md](../telephony-plan.md)).
+3. Where the decoded block's 23 bytes start inside words 0xDB–0xE6, and the byte order.
+4. The meanings of CCH_RX's UNK3–UNK6 and MODU_INIT's UNK7/UNK8 (bsp 0801.md lists them as open too).
+5. Measurement reports: where the serving cell's RXLEV/RXQUAL for the SACCH come from (word 0x8A and
+   the 0x87–0xBE block are candidates).

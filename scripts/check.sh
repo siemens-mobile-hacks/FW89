@@ -41,13 +41,14 @@ declare -A DESCRIPTION=(
 #     and tools/fw89.py and os/bare/build.sh refuse to build shared outputs);
 #   - writes only files of its own: under build/run/<its --name>*, or named after its test;
 #   - judges time by the phone's clock or output, never by the host's: other jobs load the host.
-# Anything new a test needs built goes into emu_prepare.
+# Anything new a test needs built goes into emu_prepare. A test that must compare the phone with
+# the host's clock is marked "emu_test --alone ...": it runs after the others, one at a time.
 emu_tests() {
 	# T1.3 bare-metal first light; T2.1 NuttX NSH with the uptime check; T2.2 FW89's image,
 	# release and debug, up to fw89_main's banner and bus check
 	emu_test bare-hello 'el71 s75' '^(PM_WADOG|FAIL|PASS)' \
 		test/emu/bare_hello.py --no-build --heartbeats 10
-	emu_test nuttx-nsh 'el71 s75' '^(uptime|PM_WADOG|FAIL|PASS)' \
+	emu_test --alone nuttx-nsh 'el71 s75' '^(uptime|PM_WADOG|FAIL|PASS)' \
 		test/emu/nuttx_nsh.py --no-build --uptime 30
 	emu_test fw89-release 'el71 s75' '^(PM_WADOG|FAIL|PASS)' \
 		test/emu/nuttx_nsh.py --no-build --config fw89 --banner-timeout 30 --main-timeout 30 --idle 5
@@ -107,6 +108,14 @@ emu_tests() {
 		test/emu/ramboot_test.py --no-build
 	emu_test ramboot-mmc 'el71 s75' '^(==|pmic|card|flash|FAIL|PASS)' \
 		test/emu/ramboot_test.py --no-build --payload fw89 --card mmc
+	# T4.3 powerd: the gauge for the emulated voltage, backlight timeout and keypad lock on the PMIC
+	# trace, settings kept, faked charger, low and empty battery to the switch-off, charge-only mode
+	# and switching on with END (screenshots in tmp/powerd-shots)
+	emu_test powerd 'el71 s75' '^(start|gauge|status|sleep|after reset|low|empty|charge|FAIL|PASS)' \
+		test/emu/powerd_test.py --no-build
+	# S8.2 GSM sync: power scan, FCCH and SCH of the emulator's cell (BSIC, frame number); a HAL-test
+	# suite that builds its own image, named after the instance
+	emu_test gsm-sync 'el71 s75' '^(PASS|FAIL|[a-z0-9]+: BSIC)' test/emu/gsm-sync/run.py
 }
 
 # What the emulator tests share, built before they run, at the same time (for the boards in
@@ -140,9 +149,9 @@ prepare() {
 }
 
 # --- Jobs ----------------------------------------------------------------------------------------
-# queue_job LABEL LOG COMMAND... queues a command; run_jobs runs the queue with up to $JOBS at
-# once, each in its own process group with its output in LOG, longest first by the times of the
-# last run ($TIMES) unless JOBS is 1, and sets JOB_STATUS[LABEL] (exit status) and
+# queue_job LABEL LOG COMMAND... queues a command; run_jobs [LIMIT] runs the queue with up to
+# LIMIT (default $JOBS) at once, each in its own process group with its output in LOG, longest
+# first by the times of the last run ($TIMES) unless LIMIT is 1, and sets JOB_STATUS[LABEL] (exit status) and
 # JOB_TIME[LABEL] (seconds). After each job, JOB_CLEANUP[LABEL], if set, is evaluated. Ctrl-C or
 # TERM interrupts every running job, cleans up after it and makes run_jobs return 130.
 declare -a Q_LABEL=() Q_LOG=() Q_CMD=()
@@ -176,7 +185,7 @@ save_times() {
 
 job_order() {
 	local i
-	if [ "$JOBS" -eq 1 ]; then
+	if [ "$1" -eq 1 ]; then
 		printf '%s\n' "${!Q_LABEL[@]}"
 		return
 	fi
@@ -189,16 +198,17 @@ job_order() {
 INTERRUPTED=0
 
 run_jobs() {
+	local limit=${1:-$JOBS}
 	local -a order
 	local -A job_of=() started=()
 	local i pid next=0 running=0 done_pid st
-	mapfile -t order < <(job_order)
+	mapfile -t order < <(job_order "$limit")
 	mkdir -p build
 	INTERRUPTED=0
 	trap 'INTERRUPTED=1' INT TERM
 	set -m
 	while ((next < ${#order[@]} || running > 0)); do
-		while ((INTERRUPTED == 0 && next < ${#order[@]} && running < JOBS)); do
+		while ((INTERRUPTED == 0 && next < ${#order[@]} && running < limit)); do
 			i=${order[next]}
 			next=$((next + 1))
 			(eval "${Q_CMD[$i]}") >"${Q_LOG[$i]}" 2>&1 </dev/null &
@@ -364,14 +374,24 @@ tier_host() {
 	return "$status"
 }
 
-# emu_test NAME BOARDS PATTERN SCRIPT [ARGS...]: see emu_tests above.
+# emu_test [--alone] NAME BOARDS PATTERN SCRIPT [ARGS...]: see emu_tests above. emu_tests is
+# called twice: EMU_ALONE=0 records every test and queues the parallel ones, EMU_ALONE=1 queues
+# the --alone ones.
 EMU_NAMES=() EMU_BOARDS_OF=() EMU_PATTERN=()
 emu_test() {
+	local alone=0
+	if [ "$1" = --alone ]; then
+		alone=1
+		shift
+	fi
 	local name=$1 boards=$2 pattern=$3 board
 	shift 3
-	EMU_NAMES+=("$name")
-	EMU_BOARDS_OF+=("$boards")
-	EMU_PATTERN+=("$pattern")
+	if ((EMU_ALONE == 0)); then
+		EMU_NAMES+=("$name")
+		EMU_BOARDS_OF+=("$boards")
+		EMU_PATTERN+=("$pattern")
+	fi
+	((alone == EMU_ALONE)) || return 0
 	for board in $boards; do
 		[[ " $EMU_BOARDS " == *" $board "* ]] || continue
 		local instance="$TREE-$name-$board" label="emu $board $name"
@@ -415,10 +435,17 @@ tier_emu() {
 	[ "$status" -eq 0 ] || return 1
 
 	EMU_NAMES=() EMU_BOARDS_OF=() EMU_PATTERN=()
+	EMU_ALONE=0
 	emu_tests
 	echo "running ${#Q_LABEL[@]} tests, up to $JOBS at once"
 	export FW89_CHECK_PARALLEL=1
 	run_jobs || status=$?
+	if [ "$status" -ne 130 ]; then
+		EMU_ALONE=1
+		emu_tests
+		echo "running ${#Q_LABEL[@]} tests alone (--alone), one at a time"
+		run_jobs 1 || status=$?
+	fi
 	unset FW89_CHECK_PARALLEL
 	[ "$status" -ne 130 ] || return 1
 	for board in $EMU_BOARDS; do

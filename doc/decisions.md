@@ -473,6 +473,12 @@ from `doc/ui/tokens.json` so that a rework stays cheap.
 - **Radio on real phones:** only by the owner, after emulator acceptance, in a shielded or
   licensed setup first. The IMEI is never changed.
 
+*Update, 2026-12-06 (S8.2, `doc/spikes/S8.2-gsm-l1.md`):* FW89's own layer-1 code syncs to the
+emulator's cell on both phones (power scan, FCCH, SCH: BSIC and frame number), with the stock DSP
+stream. Layer 1 runs from ordinary IRQs as in the stock (no FIQ needed for idle). Idle mode is
+feasible from the facts gathered; access is mapped up to the PA ramp, packet and traffic modes only
+as far as the DSP command wrappers.
+
 ## D31. UI framework (T4.2)
 
 *Coordinator, 2026-12-06, from T4.2's report:*
@@ -747,3 +753,24 @@ that there is no delay and it doesn't use up RAM?"; measured in [S9.2](spikes/S9
 - FW89's four differences from the stock (CMD8 first, CMD1 with the sector-mode bit, one EXT_CSD
   read on cards over 2 GB, a 10 ms poll for up to 1 s, multi-block transfers) are reads or
   arguments a card ignores: risk class "none" under D38.
+
+## D45. powerd owns the backlight, alerts and start modes (T4.3)
+
+*Coordinator, 2026-12-06, from T4.3's report (`doc/powerd.md`, `doc/hw/battery.md` facts 13–23):*
+- powerd owns the backlight; the UI reports keys as activity. On a dark screen the first press
+  only lights it, except volume, play/pause and END. At the timeout the backlight dims to level
+  1, then goes off 5 s later; the panel is not put to sleep (FW89's panel sleep isn't the stock's
+  sequence yet).
+- The gauge follows the stock's method: the board's idle curve and default cut-off live in the
+  board file's `[battery]` table; the shown level maps capacity as the stock does. Low alert at
+  ≤10 % (again only after rising above 10 %), empty at ≤3 % or the cut-off with a 10 s countdown;
+  powerd switches off by itself 15 s after the empty alert, waiting 1 s for the shutdown screen.
+- Charge-only start: the DSP, audiod, mediad and telephony start on a separate thread once END is
+  held; the debug console stays usable; removing the charger switches off.
+- Defaults: brightness 5 (D26), backlight 30 s, keypad lock 60 s.
+- A DSP command wakes the DSP, and power-down is refused while it's in use.
+- Debug-only fakes of the voltage and charger stand in for what the emulator can't model
+  (`doc/emu-gaps/2026-12-06-pmic-d1094xx.md`, `...-battery-adc-fixed.md`); `ui-status batt=`
+  stays a test override.
+- Open: no backlight fade (stock: one step per 27.7 ms), no keypad-light control, the loaded
+  curve and battery-type detection unused, idle CPU load unmeasured.

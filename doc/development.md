@@ -82,14 +82,15 @@ The emulator tier runs in two steps, each with up to `CHECK_JOBS` jobs at once (
    `build/check-card.img`. Logs: `build/check-emu-prepare-<what>.log`.
 2. **Tests** (`emu_tests`): one line per test,
    ```sh
-   emu_test NAME BOARDS PATTERN SCRIPT [ARGS...]
+   emu_test [--alone] NAME BOARDS PATTERN SCRIPT [ARGS...]
    ```
    run on each board of `BOARDS` (`'el71 s75'` or one) whose fullflash is set as
    `python3 SCRIPT ARGS... --board <b> --name <tree>-NAME-<b>`, output in
    `build/check-emu-<b>-NAME.log`. When all have finished, each test's result and time and its
    log's lines matching `PATTERN` (`grep -E`) are printed in the table's order; the tier fails if
    any test failed. Jobs start longest first, by the times of the last run in
-   `build/check-times.txt` (`CHECK_JOBS=1` keeps the table's order).
+   `build/check-times.txt` (`CHECK_JOBS=1` keeps the table's order); the `--alone` tests come
+   last.
 
 **Adding a test** is one `emu_test` line. Because tests run at the same time, a test
 - builds nothing shared: it takes `--no-build` and uses what `emu_prepare` built (add anything
@@ -100,10 +101,41 @@ The emulator tier runs in two steps, each with up to `CHECK_JOBS` jobs at once (
   after its test, never `build/<board>/flash.bin` and the like (`fw89.py flash --out FILE` names
   the flash, its data image and staging directory);
 - judges time by the phone (its clock, its trace times, its console output), not by the host's
-  clock: other jobs load the host.
+  clock: other jobs load the host. A test that has to compare the phone with the host's clock is
+  written `emu_test --alone ...`: it runs after the parallel tests, one at a time. Only
+  `nuttx-nsh` is (its uptime check, below).
 
 Ctrl-C (or SIGTERM) stops every running test: SIGINT to each job's process group, SIGTERM after
 10 s, SIGKILL after 5 s more, then `emu.py stop` on every instance of the job that still runs.
+
+**Timings** (wall clock per tier, 32-core host, both fullflashes; 37 emulator tests before T4.3
+and S8.2 were merged):
+
+| Tier | Before (one at a time) | `CHECK_JOBS=1` | `CHECK_JOBS=4` | `CHECK_JOBS=8` | `CHECK_JOBS=16` |
+|---|---|---|---|---|---|
+| build, cold | 2 min 47 s | | | 1 min 37 s | |
+| build, nothing to do | 30 s | 22 s | | 4–6 s | |
+| host | 2 min 49 s | 2 min 30 s | | 52–71 s | |
+| emu | 31 min 49 s | 30 min 48 s | 7 min 48 s | 4 min 46 s – 5 min 42 s | 4 min 59 s |
+
+The emulator tier at 8 jobs takes about as long as its longest test (EL71 `audiod`, 4 min 40 s)
+plus the preparation (5–15 s); the slowest of the three runs was the first, without
+`build/check-times.txt` to start the longest tests first. **Why 8:** 8 already reaches the
+longest-test floor, so 16 is no faster; 4 is 3 minutes slower. An emulator test keeps at most
+about one core busy (QEMU's TCG thread plus the test script; the 5-minute load average stayed
+under 11 with 16 jobs), so 8 jobs leave most of the 32 cores to the other agents' checks on the
+same machine. At 16 the host's latency shows in the one check that compares
+the phone with the host's clock (the NSH uptime ratio moved from 1.0000 ± 0.0004 to 1.006,
+against a 1 % limit), which is why `nuttx-nsh` runs alone.
+
+The measured values of three runs at 8 jobs, one at 1, 4 and 16, and the old serial run agree.
+The values that differ between any two runs do so for reasons the job count doesn't change: the
+host's clock (power's `CLOCK_REALTIME` and trace times of the commands the test sends, the player's
+"played to" of a track skipped by a key, the key-log's first event, the number of key presses
+in audiod's underrun test), random input (nor-data's power cuts and RWW address range), the
+10 ms tick (svc 10 or 20 µs a round trip, one PM_WADOG interval of 1010 ms instead of 1001 ms
+when a console command lands at the heartbeat) and small jitter (audiod's correlations 0.9994
+or 1.0000, positions ±0.05 s, display ±1 µs, card throughput 1122 or 1125 KiB/s).
 
 ### Lint rules
 
@@ -114,7 +146,7 @@ Each violation is printed as `rule: path[:line]: message`.
 | Rule | What it refuses |
 |---|---|
 | `layering-nuttx` | `#include <nuttx/…>` or `<arch/…>` outside `os/` |
-| `layering-regs` | a register header outside `hal/`, `os/nuttx/arch/` and the bare-metal test programs (`test/hal/`, `test/emu/el71/dsp-hello/`): anything under a `regs/` directory (FW89's shim `hal/regs/pmb887x.h`), the bsp's generated `gen/cpu.h`, `gen/dsp.h`, `gen/board*.h`, `gen/peripheral/…`, and `pmb887x.h` / `pmb887*_regs.h` / `pmb887*_dsp.h` |
+| `layering-regs` | a register header outside `hal/`, `os/nuttx/arch/` and the bare-metal test programs (`test/hal/`, `test/emu/el71/dsp-hello/`, `test/emu/gsm-sync/`): anything under a `regs/` directory (FW89's shim `hal/regs/pmb887x.h`), the bsp's generated `gen/cpu.h`, `gen/dsp.h`, `gen/board*.h`, `gen/peripheral/…`, and `pmb887x.h` / `pmb887*_regs.h` / `pmb887*_dsp.h` |
 | `layering-lib` | in `lib/`, an include other than a C17/POSIX header, a public header of a library in `lib/` (`lib/<name>/include/…`) or a `"…"` file inside `lib/` |
 | `layering-apps` | in `apps/`, a `<…>` include other than `<fw89/…>` or a C17/POSIX header, or a `"…"` include that leaves the app's own directory `apps/<app>/` |
 | `spdx` | a `.c .h .S .py .ts .mjs .sh .cmake` file or `CMakeLists.txt` without `SPDX-License-Identifier:` in its first 20 lines |

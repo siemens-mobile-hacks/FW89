@@ -8,6 +8,7 @@ the NuttX defconfig fragment and flashmap.json (tools/boardgen/README.md).
 """
 
 import argparse
+import os
 import sys
 from pathlib import Path
 
@@ -32,7 +33,8 @@ def generate(board_name, out=None, boards=DEFAULT_BOARDS, bsp_data=DEFAULT_BSP_D
         for name, text in emit.outputs(board, ROOT).items():
             path = out / name
             if not path.exists() or path.read_text(encoding='utf-8') != text:
-                tmp = path.with_name(path.name + '.tmp')
+                # The four image builds of a board run boardgen at the same time (check.sh).
+                tmp = path.with_name(f'{path.name}.{os.getpid()}.tmp')
                 tmp.write_text(text, encoding='utf-8')
                 tmp.replace(path)
     return board

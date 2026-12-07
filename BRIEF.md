@@ -88,7 +88,8 @@ original.
   log `build/check-emu-B-NAME.log`; `PATTERN` picks the lines it prints). The tests run in
   parallel, so a test takes `--no-build` and builds nothing shared (anything new it needs goes into
   `emu_prepare`), writes only files named after its `--name` or its test (`fw89.py flash --out`),
-  and judges time by the phone's clock or output, never by the host's (doc/development.md,
+  and judges time by the phone's clock or output, never by the host's (a test that must compare
+  with the host's clock is `emu_test --alone ...` and runs on its own; doc/development.md,
   "Emulator tests in check.sh"). When you merge main, convert other tasks' test lines to this
   format.
 

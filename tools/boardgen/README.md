@@ -62,6 +62,11 @@ gpio = ["OPEN_CLOSE_SW1", "OPEN_CLOSE_SW2"]
 [card]                     # required when the bsp board has an SD_SLOT, refused otherwise
 detect = "high"            # MMC_CD's level with a card: "high" or "low"
 detect_needs_power = true  # the level is valid only while MMC_VCC_EN powers the card
+
+[battery]                  # required: the gauge (doc/hw/battery.md facts 15-19)
+curve = [[3398, 1000], [3590, 970], [4141, 0]]  # [mV, used capacity per mille], rising in mV,
+cutoff_mv = 3480           #   used falling to 0; the battery is empty at cutoff_mv
+start_min_mv = 3200        # a normal start needs more (doc/hw/charging.md fact 23)
 ```
 
 Unknown keys are refused, so typos don't go unnoticed.
@@ -82,13 +87,15 @@ base + 0x80000, at most 10 regions):
   exist; the END key's line resolves (through the PMIC's `ON_OFF_OUT`);
 - the battery channel exists and is a divider; slider GPIO names resolve;
 - `[card]` is given exactly when the bsp board has an `SD_SLOT`, and `MMC_CD` and `MMC_VCC_EN`
-  resolve.
+  resolve;
+- `[battery]`: 2-32 points, mV rising, used capacity (0-1000) never rising and ending at 0, the
+  cut-off at most the last point's mV.
 
 ## Outputs (`--out DIR`)
 
 | File | Contents |
 |---|---|
-| `board.h` | `FW89_BOARD_*` facts (id, bsp, CPU, hardware ID, RAM size, card slot, panel id and size, backlight, PMIC type, I2C address and revision, DSP ROM and personality); `FW89_GPIO_<name>` for every bsp GPIO name; `enum fw89_key` and `FW89_KEY_ROLE_*`; the key-matrix, ADC, slider and flash-map declarations; `FW89_BOARD_CARD_CD_ACTIVE_HIGH` and `FW89_BOARD_CARD_CD_NEEDS_POWER` from `[card]`; `FW89_FLASH_*` for the base, size, block, map version and the fw/stock/crashlog/data regions |
+| `board.h` | `FW89_BOARD_*` facts (id, bsp, CPU, hardware ID, RAM size, card slot, panel id and size, backlight, PMIC type, I2C address and revision, DSP ROM and personality); `FW89_GPIO_<name>` for every bsp GPIO name; `enum fw89_key` and `FW89_KEY_ROLE_*`; the key-matrix, ADC, slider and flash-map declarations; `FW89_BOARD_CARD_CD_ACTIVE_HIGH` and `FW89_BOARD_CARD_CD_NEEDS_POWER` from `[card]`; `FW89_BOARD_BATTERY_*` and `fw89_board_battery_curve[]` from `[battery]`; `FW89_FLASH_*` for the base, size, block, map version and the fw/stock/crashlog/data regions |
 | `board.c` | the tables: `fw89_board_kp_out`/`kp_in` (CPU pin of each matrix line, `FW89_KP_PIN_GND` for a line tied to ground), `fw89_board_keys` (key code, out line, in line), `fw89_board_slider_gpio`, `fw89_board_adc` (channel, type, r1, r2, value), `fw89_board_regions` (name, header id, kept, start, size) |
 | `defconfig.fragment` | `CONFIG_RAM_SIZE` and `CONFIG_FW89_*` board options (board, hardware ID, panel, DSP personality, flash block, data and crashlog regions, card, slider), to be declared by FW89's NuttX board Kconfig |
 | `flashmap.json` | fw89img's board data: the board file's keys with decimal integers, plus `"format": 1`, `"board"`, `"bsp"` and the source files. `fw89img --flashmap FILE` reads it |

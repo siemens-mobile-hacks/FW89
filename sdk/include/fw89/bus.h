@@ -6,8 +6,9 @@
  * on the UI thread, as struct fw89_event. Apps never see the bus's own messages.
  *
  * Sources: the card from storaged (BUS_TOPIC_STORAGE); playback from audiod (BUS_TOPIC_PLAYBACK);
- * the library and the queue from mediad (BUS_TOPIC_MEDIA); battery and charger from the debug
- * command "ui-status" until powerd (T4.3) publishes them.
+ * the library and the queue from mediad (BUS_TOPIC_MEDIA); battery and charger from powerd
+ * (BUS_TOPIC_BATTERY, doc/powerd.md). "ui-status batt= / charging=" still overrides powerd for
+ * tests.
  */
 #pragma once
 
