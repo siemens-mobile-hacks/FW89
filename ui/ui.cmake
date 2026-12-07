@@ -5,9 +5,14 @@
 #
 #   fw89_ui_generate(<dir> <board>)   the generated sources of a board's density, into <dir>:
 #       ui_tokens.h     tools/ui/gen_theme.py, from doc/ui/tokens.json
-#       icons.ttf       tools/ui/gen_icons.py, from assets/icons/phosphor
-#       ui_fonts.h, ui_font_*.c  tools/fonts/build_fonts.py, from assets/fonts and
-#                       tools/fonts/fonts.toml (--list names the files at configure time)
+#       ui_fonts.h, ui_font_*.c  the fonts and icon fonts, by the density's fontSource in
+#                       doc/ui/tokens.json (--list names the files at configure time):
+#         noto (regular, EL71): tools/ui/gen_icons.py makes icons.ttf from
+#                       assets/icons/phosphor, tools/fonts/build_fonts.py converts it and the
+#                       Noto subsets of assets/fonts
+#         pixel (compact, S75, D35): tools/fonts/build_pixel_fonts.py converts the bitmap fonts
+#                       of tools/fonts/pixel.toml (assets/fonts/pixel), tools/ui/gen_pixel_icons.py
+#                       the pixel-art icons of assets/icons/pixel, both at 1 bpp
 #       ui_strings.[ch] tools/i18n/gen_strings.py, from assets/strings
 #       ui_images.[ch]  tools/ui/gen_images.py: wallpaper and boot image, from doc/ui/tokens.json
 #                       and assets/images/boot
@@ -55,29 +60,57 @@ function(fw89_ui_generate dir board)
 	else()
 		set(density regular)
 	endif()
-	file(GLOB svgs "${root}/assets/icons/phosphor/*/*.svg")
-	file(GLOB ttfs "${root}/assets/fonts/*.ttf")
 	file(GLOB strings "${root}/assets/strings/*.toml")
 	add_custom_command(OUTPUT "${dir}/ui_tokens.h"
 		COMMAND "${py}" "${root}/tools/ui/gen_theme.py" --board ${board} --out "${dir}"
 		DEPENDS "${root}/tools/ui/gen_theme.py" "${root}/doc/ui/tokens.json"
 		COMMENT "UI theme (${board})" VERBATIM)
-	add_custom_command(OUTPUT "${dir}/icons.ttf"
-		COMMAND "${py}" "${root}/tools/ui/gen_icons.py" --out "${dir}"
-		DEPENDS "${root}/tools/ui/gen_icons.py" "${root}/assets/icons/phosphor/ICONS" ${svgs}
-		COMMENT "UI icon font" VERBATIM)
-	execute_process(COMMAND "${py}" "${root}/tools/fonts/build_fonts.py" --density ${density} --list
-		OUTPUT_VARIABLE font_files OUTPUT_STRIP_TRAILING_WHITESPACE COMMAND_ERROR_IS_FATAL ANY)
-	list(TRANSFORM font_files PREPEND "${dir}/")
 	set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
-		"${root}/tools/fonts/fonts.toml" "${root}/doc/ui/tokens.json")
-	add_custom_command(OUTPUT ${font_files} "${dir}/ui_fonts.h"
-		COMMAND "${py}" "${root}/tools/fonts/build_fonts.py" --density ${density}
-			--icons "${dir}/icons.ttf" --out "${dir}"
-		DEPENDS "${dir}/icons.ttf" ${ttfs} "${root}/tools/fonts/build_fonts.py"
-			"${root}/tools/fonts/fontcfg.py" "${root}/tools/fonts/fonts.toml"
-			"${root}/tools/fonts/sources.toml" "${root}/doc/ui/tokens.json"
-		COMMENT "UI fonts (${density})" VERBATIM)
+		"${root}/tools/fonts/fonts.toml" "${root}/tools/fonts/pixel.toml" "${root}/doc/ui/tokens.json")
+	execute_process(COMMAND "${py}" "${root}/tools/fonts/build_fonts.py" --density ${density} --source
+		OUTPUT_VARIABLE font_source OUTPUT_STRIP_TRAILING_WHITESPACE COMMAND_ERROR_IS_FATAL ANY)
+	if(font_source STREQUAL "pixel")
+		execute_process(COMMAND "${py}" "${root}/tools/fonts/build_pixel_fonts.py" --list
+			OUTPUT_VARIABLE font_files OUTPUT_STRIP_TRAILING_WHITESPACE COMMAND_ERROR_IS_FATAL ANY)
+		set(icon_files ${font_files})
+		list(FILTER icon_files INCLUDE REGEX "^ui_font_icon_")
+		list(FILTER font_files EXCLUDE REGEX "^ui_font_icon_")
+		list(TRANSFORM icon_files PREPEND "${dir}/")
+		list(TRANSFORM font_files PREPEND "${dir}/")
+		file(GLOB bdfs "${root}/assets/fonts/pixel/*.bdf")
+		file(GLOB grids "${root}/assets/icons/pixel/*.txt")
+		add_custom_command(OUTPUT ${font_files} "${dir}/ui_fonts.h"
+			COMMAND "${py}" "${root}/tools/fonts/build_pixel_fonts.py" --out "${dir}"
+			DEPENDS ${bdfs} "${root}/tools/fonts/build_pixel_fonts.py" "${root}/tools/fonts/bdf.py"
+				"${root}/tools/fonts/lvgl_bitmap_font.py" "${root}/tools/fonts/fontcfg.py"
+				"${root}/tools/fonts/fonts.toml" "${root}/tools/fonts/pixel.toml"
+				"${root}/doc/ui/tokens.json"
+			COMMENT "UI pixel fonts (${density})" VERBATIM)
+		add_custom_command(OUTPUT ${icon_files}
+			COMMAND "${py}" "${root}/tools/ui/gen_pixel_icons.py" --out "${dir}"
+			DEPENDS ${grids} "${root}/tools/ui/gen_pixel_icons.py" "${root}/tools/fonts/bdf.py"
+				"${root}/tools/fonts/lvgl_bitmap_font.py" "${root}/assets/icons/phosphor/ICONS"
+				"${root}/doc/ui/tokens.json"
+			COMMENT "UI pixel icons (${density})" VERBATIM)
+		list(APPEND font_files ${icon_files})
+	else()
+		file(GLOB svgs "${root}/assets/icons/phosphor/*/*.svg")
+		file(GLOB ttfs "${root}/assets/fonts/*.ttf")
+		add_custom_command(OUTPUT "${dir}/icons.ttf"
+			COMMAND "${py}" "${root}/tools/ui/gen_icons.py" --out "${dir}"
+			DEPENDS "${root}/tools/ui/gen_icons.py" "${root}/assets/icons/phosphor/ICONS" ${svgs}
+			COMMENT "UI icon font" VERBATIM)
+		execute_process(COMMAND "${py}" "${root}/tools/fonts/build_fonts.py" --density ${density} --list
+			OUTPUT_VARIABLE font_files OUTPUT_STRIP_TRAILING_WHITESPACE COMMAND_ERROR_IS_FATAL ANY)
+		list(TRANSFORM font_files PREPEND "${dir}/")
+		add_custom_command(OUTPUT ${font_files} "${dir}/ui_fonts.h"
+			COMMAND "${py}" "${root}/tools/fonts/build_fonts.py" --density ${density}
+				--icons "${dir}/icons.ttf" --out "${dir}"
+			DEPENDS "${dir}/icons.ttf" ${ttfs} "${root}/tools/fonts/build_fonts.py"
+				"${root}/tools/fonts/fontcfg.py" "${root}/tools/fonts/fonts.toml"
+				"${root}/tools/fonts/sources.toml" "${root}/doc/ui/tokens.json"
+			COMMENT "UI fonts (${density})" VERBATIM)
+	endif()
 	add_custom_command(OUTPUT "${dir}/ui_strings.c" "${dir}/ui_strings.h"
 		COMMAND "${py}" "${root}/tools/i18n/gen_strings.py" --out "${dir}"
 		DEPENDS "${root}/tools/i18n/gen_strings.py" ${strings}

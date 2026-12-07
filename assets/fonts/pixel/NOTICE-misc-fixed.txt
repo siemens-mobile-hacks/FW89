@@ -1,0 +1,7 @@
+misc-fixed 6x12 and 9x15 (Markus Kuhn's ucs-fonts, https://www.cl.cam.ac.uk/~mgk25/ucs-fonts.html)
+
+The fonts are in the public domain. Their BDF files say so in the COPYRIGHT property:
+  6x12.bdf: COPYRIGHT "Public domain terminal emulator font.  Share and enjoy."
+  9x15.bdf: COPYRIGHT "Public domain font.  Share and enjoy."
+and the package's README: "By sending me extensions to these fonts, you agree that the resulting
+improved font files will remain in the public domain for everyone's free use."

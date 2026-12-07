@@ -782,13 +782,19 @@ changed byte: refused, console still answering.
 
 The UI (`ui/`, T4.2) starts from `fw89_main` in every build: LVGL runs on its own thread, which
 reads `/dev/keys`, the bus and the debug commands between `lv_timer_handler()` runs. The fonts,
-strings, theme and images are generated at build time (`ui/ui.cmake`): the fonts by
-`tools/fonts/build_fonts.py` (lv_font_conv, from the subsets in `assets/fonts/`, which
-`tools/fonts/subset.py` makes from the ranges in `tools/fonts/fonts.toml`), the strings by
+strings, theme and images are generated at build time (`ui/ui.cmake`): the fonts, by each
+density's `fontSource` in `doc/ui/tokens.json`, on the EL71 by `tools/fonts/build_fonts.py`
+(lv_font_conv, from the Noto subsets in `assets/fonts/`, with the Phosphor icon font of
+`tools/ui/gen_icons.py`) and on the S75 by `tools/fonts/build_pixel_fonts.py` (1 bpp, from the
+bitmap fonts in `assets/fonts/pixel/` named in `tools/fonts/pixel.toml`) with the pixel-art icons
+of `tools/ui/gen_pixel_icons.py` (D35); `tools/fonts/subset.py` makes both kinds of subsets from
+the ranges in `tools/fonts/fonts.toml`. The strings by
 `tools/i18n/gen_strings.py` from `assets/strings/<lang>.toml`, the theme by
 `tools/ui/gen_theme.py` and the wallpaper and boot image by `tools/ui/gen_images.py`, both from
 `doc/ui/tokens.json`. `build_fonts.py --density D --cost --out DIR` prints the flash cost of each
-range; `tools/fonts/check_glyphs.py` fails when a string uses a character the fonts don't have.
+Noto range; `tools/fonts/check_glyphs.py` fails when a string uses a character the fonts of
+either density don't have, and the host test `ui.noblend.s75` (`test/host/ui/noblend.c`) when
+any S75 text or icon pixel is blended.
 
 The demo app `apps/uidemo` (debug builds) shows every widget and screen type. One walk,
 `test/ui/uidemo.walk`, drives both tests: `cfg`, `status` and `alert` lines are the commands
