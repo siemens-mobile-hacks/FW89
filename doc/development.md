@@ -836,6 +836,11 @@ above, `key ROLE[:long]` presses a key by role (or `0`–`9`, `star`, `hash`), `
   `ui: shown … keys <n>`; screenshots go to `build/run/<name>/` and are compared with
   `test/emu/<board>/goldens/uidemo-NAME.png`. It ends with `ui-bench`. The emulator's screenshots
   equal the host's.
+- **Idle screen, menu and lock** (T6.1): `test/ui/idle.walk` runs on the host (`ui.idle.<board>`)
+  and, with the emulator-only `test/emu/idle-apps.walk` (every app from the menu, a song on the
+  widget, a user wallpaper), in `test/emu/idle_test.py --board B [--no-build]
+  [--update-goldens]`, which also checks the lock on the trace lines, the widget's play/pause on
+  the WAV capture and the wallpaper over a reset.
 
 `key-log` lines name keys by boardgen's (the bsp's) names and roles by FW89's (`-` for none).
 Slider levels are hex, bit n = `fw89_board_slider_gpio[n]` high. At boot the input driver logs
