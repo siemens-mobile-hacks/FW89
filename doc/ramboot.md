@@ -325,6 +325,7 @@ MMC card, which FW89 refused then. FW89 now reads MMC, RS-MMC and MMCmobile card
 | RTC (date and time) | FW89 never sets the clock at start (D34); `fw89 time set` and a clock setting in the UI would change it: don't use them in RAM-boot tests (the stock firmware sets the time again) |
 | Battery | no charging, so a long session discharges it; the PMIC's undervoltage cut-off protects it as with stock |
 | Speaker and backlight | start at the lowest level; the highest reachable levels are the stock's own maxima. On the S75 the backlight stays off (below) |
+| Camera flash LED and slider LED (EL71) | their switches are SGOLD2 pins (GPIO 63, 112, 17), put in the stock's rest state, output low, by `hal_light_init()` before the boost can start; the gates have 100K pull-downs too; the emulator test checks the three pins are at rest before LIGHT_CONTROL first enables the boost ([hw/board-el71.md](hw/board-el71.md) facts 63, 64) |
 | Camera flash LED (S75) | its supply is the backlight's boost and its enable a W2182 output: RAM boot leaves the W2182 unpowered, `hal_light_display()` refuses to start the boost and the allow-list refuses LIGHT_CONTROL 3E on the S75; the emulator test checks that GPIO 63 and 112 are never driven high and that LIGHT_CONTROL never enables the boost |
 | SIM and radio | RAM-boot builds have no telephony (`--telephony` is refused with `--ram`); FW89 v1 doesn't talk to the SIM |
 | GPIOs, DSP, display, SDRAM | volatile, reset with the battery |
@@ -343,4 +344,5 @@ golden (on the S75: that the display is refused with the W2182 unpowered), key l
 unchanged), a 2 s stereo 44.1 kHz MP3 played from the card by audiod at the start volume (status
 and WAV), that every PMIC write is a stock one and none goes to CHARGE_CONTROL, that the flash
 LED's pins stay off (GPIO 63 and 112 never driven high; on the S75 no LIGHT_CONTROL write with
-EXTBOOST_EN), and that the flash copy is byte-identical afterwards.
+EXTBOOST_EN; on the EL71 GPIO 63, 112 and 17 at rest before the boost starts), and that the
+flash copy is byte-identical afterwards.

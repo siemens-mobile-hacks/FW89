@@ -21,8 +21,9 @@ writes every flash change back to the copy), loaded by the bsp's boot.sh over th
 Both: no "pmic: refused" line; every PMIC write in the trace is one the stock firmware makes on
 that phone (doc/hw/pmic-stock-writes.md) and none goes to CHARGE_CONTROL; the flash LED stays
 off: GPIO 63 and 112 are never driven high (the EL71's LED_FL_EN and LED_FL_TRIG, the S75's
-MM_INT1 and the W2182's MM_EN) and on the S75 LIGHT_CONTROL never enables the boost; after the
-instance is stopped the copy's SHA-256 equals the original's. Every instance is stopped.
+MM_INT1 and the W2182's MM_EN) and on the S75 LIGHT_CONTROL never enables the boost; on the EL71
+GPIO 63, 112 and 17 (the flash and slider LED switches) are in the stock's rest state, manual
+output low, before LIGHT_CONTROL first enables the boost; after the instance is stopped the copy's SHA-256 equals the original's. Every instance is stopped.
 
   test/emu/ramboot_test.py --board el71|s75 [--payload bare|fw89] [--card dir|mmc] [--name N]
                            [--no-build]
@@ -50,6 +51,10 @@ CHARGE_CONTROL = 0x10
 LIGHT_CONTROL, LIGHT_CONTROL_LED2 = 0x14, 0x04
 FLASH_PIN_HIGH = re.compile(r'^\[\s*([0-9.]+)\]\s+\[GPIO\] WRITE\[4\] [0-9A-F]+: [0-9A-F]+ '
                             r'\(GPIO_PIN(63|112)_\w*\):.*DATA\(HIGH\).*DIR\(OUT\)')
+GPIO_WRITE = re.compile(r'^\[\s*([0-9.]+)\]\s+\[GPIO\] WRITE\[4\] [0-9A-F]+: ([0-9A-F]+) '
+                        r'\(GPIO_PIN(\d+)_')
+REST_LOW = 0x500  # manual output low (doc/hw/board-el71.md fact 63)
+EL71_REST_PINS = (63, 112, 17)
 UI_UP = {'el71': r'fw89_main: ui 0', 's75': r'fw89_main: ui -19'}
 BANNER = r'FW89 [0-9a-f]{8}(-dirty)? board=BOARD hwid=\d+ cpu=104 .*ram-boot \(flash read-only\)'
 SPEED = {'bare': 115200, 'fw89': 921600}
@@ -116,6 +121,29 @@ def check_pmic(rundir, board, failures):
         if boost:
             failures.append(f'S75: LIGHT_CONTROL enabled the boost (EXTBOOST_EN) at '
                             f'{boost[0]:.3f} s')
+
+
+def check_rest_before_boost(rundir, failures):
+    """EL71: the LED switches on VBOOST are at rest before the boost first starts."""
+    state, boost_at = {}, None
+    for line in (rundir / 'trace.log').read_text(errors='replace').splitlines():
+        m = GPIO_WRITE.match(line)
+        if m:
+            state[int(m.group(3))] = int(m.group(2), 16)
+            continue
+        m = PMIC_WRITE.match(line)
+        if m and int(m.group(2), 16) == LIGHT_CONTROL and int(m.group(3), 16) & LIGHT_CONTROL_LED2:
+            boost_at = m.group(1)
+            break
+    if boost_at is None:
+        failures.append('EL71: the backlight boost was never started (no rest check possible)')
+        return
+    bad = {pin: state.get(pin) for pin in EL71_REST_PINS if state.get(pin) != REST_LOW}
+    print(f'EL71 rest pins before the boost at {boost_at} s: '
+          f'{"ok" if not bad else bad}', flush=True)
+    for pin, value in bad.items():
+        failures.append(f'EL71: GPIO {pin} is {"unset" if value is None else hex(value)} when '
+                        f'the boost starts at {boost_at} s, not the rest state 0x500')
 
 
 def check_flash_pins(rundir, failures):
@@ -373,6 +401,8 @@ def run_payload(a, payload_kind, failures):
                      if 'pmic: refused' in line]
     check_pmic(rundir, a.board, failures)
     check_flash_pins(rundir, failures)
+    if a.board == 'el71' and payload_kind == 'fw89':
+        check_rest_before_boost(rundir, failures)
     if payload_kind == 'fw89' and (rundir / 'audio.wav').exists():
         check_tone(rundir, failures)
     if payload_kind == 'fw89':
