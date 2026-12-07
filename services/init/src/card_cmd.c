@@ -8,9 +8,10 @@
  *   fw89 card raw N       reads N blocks from block 0 through platform/sd, with the time taken
  *
  * Serial lines:
- *   card: info state <none|mounted|failed> error <e> blocks <n> sdhc <0|1> clock <hz> gen <g>
- *         cd <high|low> probes <n> read <blocks> written <blocks> retries <n> errors <n>
+ *   card: info state <none|mounted|failed> error <e> blocks <n> sdhc <0|1> mmc <0|1> clock <hz>
+ *         gen <g> cd <high|low> probes <n> read <blocks> written <blocks> retries <n> errors <n>
  *         cd-events <n>
+ *         (sdhc 1: block addressing, an SDHC card or an MMC card in sector mode)
  *   card: sum <size> <crc32, 8 hex digits> us <us> kib/s <k>
  *   card: raw <blocks> us <us> kib/s <k>
  *   card: FAIL <what> <errno>
@@ -73,11 +74,12 @@ static int info(void) {
 
 	storaged_get(&card);
 	sd_get_stats(&st);
-	printf("card: info state %s error %d blocks %lu sdhc %u clock %lu gen %lu cd %s probes %lu "
-	       "read %lu written %lu retries %lu errors %lu cd-events %lu\n",
+	printf("card: info state %s error %d blocks %lu sdhc %u mmc %u clock %lu gen %lu cd %s "
+	       "probes %lu read %lu written %lu retries %lu errors %lu cd-events %lu\n",
 	        card.state < 3 ? states[card.state] : "?", card.error, (unsigned long)card.blocks,
-	        card.high_capacity, (unsigned long)card.clock_hz, (unsigned long)card.generation,
-	        sd_cd_level() ? "high" : "low", (unsigned long)st.probes, (unsigned long)st.blocks_read,
+	        card.high_capacity, card.mmc, (unsigned long)card.clock_hz,
+	        (unsigned long)card.generation, sd_cd_level() ? "high" : "low",
+	        (unsigned long)st.probes, (unsigned long)st.blocks_read,
 	        (unsigned long)st.blocks_written, (unsigned long)st.retries, (unsigned long)st.errors,
 	        (unsigned long)st.cd_events);
 	return 0;
