@@ -732,5 +732,6 @@ that there is no delay and it doesn't use up RAM?"; measured in [S9.2](spikes/S9
   D40's "install apps into `/data`", with direct calls in ARM code, imports through the D16 table, a
   blank-check format of the area, and `platform/sd` bouncing DMA for non-identity buffers. The
   prototype stays on branch `fw89-xipapps`.
-- Open: whether v1's flash map reserves the area now (8 MB of the EL71's 47 MB `/data`, 4 MB of
-  the S75's 48 MB), or `/data` moves once when T7.3 lands. Owner's call.
+- **Owner, 2026-12-06: reserve the area now.** v1's flash map has an app area of 8 MB (EL71) and
+  4 MB (S75) taken from `/data`, so installing apps later needs no move of users' `/data`
+  (task T7.3a).
