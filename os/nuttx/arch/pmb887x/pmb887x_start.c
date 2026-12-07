@@ -19,9 +19,13 @@
 #include "arm_internal.h"
 #include "chip.h"
 
-/* The image header that fw89img mkimage fills in (tools/fw89img/README.md). */
-#define HEADER_GIT_ID (*(const volatile uint32_t *)(0xA0080000u + 0x4C))
-#define HEADER_FLAGS  (*(const volatile uint16_t *)(0xA0080000u + 0x50))
+/*
+ * The image header that fw89img mkimage (or tools/ramboot/mkram.py) fills in
+ * (tools/fw89img/README.md), at the image's first byte (ld.script).
+ */
+extern const uint8_t _fw89_header[];
+#define HEADER_GIT_ID (*(const volatile uint32_t *)(_fw89_header + 0x4C))
+#define HEADER_FLAGS  (*(const volatile uint16_t *)(_fw89_header + 0x50))
 #define HEADER_DIRTY  0x1
 
 /* The idle stack sits right after .bss (boards/pmb887x/scripts/ld.script); the heap follows. */
@@ -47,7 +51,16 @@ static void put_u32(uint32_t v, unsigned int base, unsigned int min_digits) {
 		hal_usart0_putc(buf[--n]);
 }
 
-/* "FW89 <git id> board=<b> hwid=<n> cpu=<MHz> os=nuttx": test/emu/nuttx_nsh.py matches it. */
+uint32_t pmb887x_console_baud(void) {
+	uint32_t baud = hal_boot_console_baud();
+
+	return baud ? baud : CONFIG_UART0_BAUD;
+}
+
+/*
+ * "FW89 <git id> board=<b> hwid=<n> cpu=<MHz> os=nuttx": test/emu/nuttx_nsh.py matches it. RAM-boot
+ * images add " ram-boot (flash read-only)" (test/emu/ramboot_test.py).
+ */
 static void banner(uint32_t boot_flags) {
 	pmb887x_lowputs("FW89 ");
 	put_u32(HEADER_GIT_ID, 16, 8);
@@ -57,7 +70,10 @@ static void banner(uint32_t boot_flags) {
 	put_u32(hal_boot_hwid(), 10, 1);
 	pmb887x_lowputs(" cpu=");
 	put_u32(hal_clock_cpu_hz() / 1000000, 10, 1);
-	pmb887x_lowputs(" os=nuttx\n");
+	pmb887x_lowputs(" os=nuttx");
+	if (boot_flags & HAL_BOOT_RAM)
+		pmb887x_lowputs(" ram-boot (flash read-only)");
+	pmb887x_lowputs("\n");
 	if (boot_flags & HAL_BOOT_SCU_WDT_ON)
 		pmb887x_lowputs("WARN scu watchdog still on\n");
 }
@@ -73,7 +89,7 @@ static void init_ram(void) {
 }
 
 _Noreturn void fw89_os_start(uint32_t boot_flags) {
-	hal_usart0_init(CONFIG_UART0_BAUD);
+	hal_usart0_init(pmb887x_console_baud());
 	pmb887x_mmu_init();
 	init_ram();
 #ifdef USE_EARLYSERIALINIT

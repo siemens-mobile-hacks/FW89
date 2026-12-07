@@ -6,6 +6,8 @@
 
 /* 8N1 at the given rate. Call again after FPI1 changes: the divider is derived from it. */
 void hal_usart0_init(uint32_t baud);
+/* The rate USART0 runs at now, from its dividers and FPI1. */
+uint32_t hal_usart0_baud(void);
 void hal_usart0_putc(char c);
 void hal_usart0_puts(const char *s);
 /* Waits until the last character has left the shift register. */

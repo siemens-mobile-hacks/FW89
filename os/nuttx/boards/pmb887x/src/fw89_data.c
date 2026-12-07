@@ -9,8 +9,13 @@
  * from the CONFIG_FS_LITTLEFS_*_FACTOR options (configs/common/fw89.defconfig); tools/mklfs
  * uses the same values.
  *
+ * RAM-boot images (CONFIG_FW89_RAMBOOT) never touch the flash: /data is littlefs on a NuttX RAM
+ * MTD of CONFIG_FW89_RAMBOOT_DATA_SIZE bytes from the heap, formatted at every start
+ * (configs/common/ram.defconfig).
+ *
  * Console lines:
  *   data: /data littlefs, <n> blocks of <k> KiB at 0x<addr>
+ *   data: /data littlefs in RAM, <n> KiB
  *   data: mount failed (<errno>), formatting
  *   data: FAIL <step> <error>
  */
@@ -22,15 +27,42 @@
 #include <syslog.h>
 
 #include <nuttx/fs/fs.h>
+#include <nuttx/kmalloc.h>
 #include <nuttx/mtd/mtd.h>
 #include <nuttx/mutex.h>
 
+#include "fw89_data.h"
+
+#define DATA_DEV "/dev/data"
+
+#ifdef CONFIG_FW89_RAMBOOT
+int fw89_data_mount(void) {
+	uint8_t *ram = kmm_malloc(CONFIG_FW89_RAMBOOT_DATA_SIZE);
+	struct mtd_dev_s *mtd = ram ? rammtd_initialize(ram, CONFIG_FW89_RAMBOOT_DATA_SIZE) : NULL;
+
+	if (!mtd) {
+		syslog(LOG_ERR, "data: FAIL ram %d\n", -ENOMEM);
+		kmm_free(ram);
+		return -ENOMEM;
+	}
+	int ret = register_mtddriver(DATA_DEV, mtd, 0755, NULL);
+	if (ret < 0) {
+		syslog(LOG_ERR, "data: FAIL register %d\n", ret);
+		return ret;
+	}
+	ret = nx_mount(DATA_DEV, "/data", "littlefs", 0, "forceformat");
+	if (ret < 0) {
+		syslog(LOG_ERR, "data: FAIL mount %d\n", ret);
+		return ret;
+	}
+	syslog(LOG_INFO, "data: /data littlefs in RAM, %u KiB\n",
+	        (unsigned int)(CONFIG_FW89_RAMBOOT_DATA_SIZE >> 10));
+	return OK;
+}
+#else
 #include <hal/cfi.h>
 #include <platform/flashmap.h>
 
-#include "fw89_data.h"
-
-#define DATA_DEV  "/dev/data"
 #define DATA_PROG 16u
 
 struct data_mtd {
@@ -173,3 +205,4 @@ int fw89_data_mount(void) {
 	        (unsigned long)map->start);
 	return OK;
 }
+#endif /* CONFIG_FW89_RAMBOOT */

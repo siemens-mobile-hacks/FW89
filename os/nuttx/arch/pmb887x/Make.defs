@@ -41,12 +41,18 @@ HAL_CSRCS = boot.c wdt.c clock.c ebu.c hwid.c stm.c usart.c dif.c w2182.c i2c.c 
 HAL_CSRCS += dsp.c pmic_audio.c mmci.c pmic.c pmic_charger.c rtc.c adc.c
 CHIP_CSRCS += $(HAL_CSRCS)
 CHIP_CSRCS += display.c jbt6k71.c ssd1286.c
-CHIP_CSRCS += flashmap.c
 CHIP_CSRCS += sd.c sd_regs.c
 
-# The NOR driver is .ramfunc and calls the timer and the OS in flash (hal/src/cfi/cfi.c).
+# The NOR driver is .ramfunc and calls the timer and the OS in flash (hal/src/cfi/cfi.c). RAM-boot
+# images leave it and the flash map's writer out: they contain no flash program or erase code
+# (doc/ramboot.md; tools/ramboot/check_flash_free.py checks the linked image).
+ifeq ($(CONFIG_FW89_RAMBOOT),y)
+CHIP_CSRCS += pmic_allow.c
+else
+CHIP_CSRCS += flashmap.c
 CHIP_CSRCS += cfi.c
 cfi$(OBJEXT): CFLAGS += -fno-tree-loop-distribute-patterns -mlong-calls
+endif
 CHIP_CSRCS += hal_os.c
 CHIP_CSRCS += input.c input_core.c names.c board.c
 CHIP_CSRCS += manager.c pcm.c stream.c sha256.c personality.c route.c accessory.c

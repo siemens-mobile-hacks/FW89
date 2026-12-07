@@ -3,6 +3,10 @@
  * Bare-metal first light (task T1.3): banner, SDRAM test, .data and .bss, then a heartbeat. The
  * serial lines are matched by test/emu/bare_hello.py; their format is in
  * doc/tasks/T1.3-bare-hello.md.
+ *
+ * The RAM-boot build (os/bare/build.sh --ram, doc/ramboot.md) runs from SDRAM: it adds
+ * " ram-boot (flash read-only)" to the banner, tests only the SDRAM above its own image and keeps
+ * the console at the rate boot.sh set (test/emu/ramboot_test.py).
  */
 #include <stdbool.h>
 #include <stdint.h>
@@ -19,10 +23,20 @@ _Static_assert(HAL_SDRAM_SIZE == FW89_BOARD_RAM_SIZE, "the bsp board's RAM size"
 
 #define BAUD 115200
 
-/* The image header that fw89img mkimage fills in (tools/fw89img/README.md). */
-#define HEADER_GIT_ID (*(const volatile uint32_t *)(0xA0080000u + 0x4C))
-#define HEADER_FLAGS  (*(const volatile uint16_t *)(0xA0080000u + 0x50))
+/* The image header that fw89img mkimage or mkram fills in, at the image's first byte. */
+extern const uint8_t _fw89_header[];
+#define HEADER_GIT_ID (*(const volatile uint32_t *)(_fw89_header + 0x4C))
+#define HEADER_FLAGS  (*(const volatile uint16_t *)(_fw89_header + 0x50))
 #define HEADER_DIRTY  0x1
+
+#ifdef FW89_RAMBOOT
+/* The image ends at _ebss; the test covers the SDRAM above it, from the next 4 KiB. */
+extern uint32_t _ebss[];
+#define TEST_BASE (((uint32_t)_ebss + 0xFFFu) & ~0xFFFu)
+#else
+#define TEST_BASE HAL_SDRAM_BASE
+#endif
+#define TEST_SIZE (HAL_SDRAM_BASE + HAL_SDRAM_SIZE - TEST_BASE)
 
 static void put_u32(uint32_t v, unsigned base, unsigned min_digits) {
 	char buf[11];
@@ -47,6 +61,9 @@ static void banner(void) {
 	put_u32(hal_clock_cpu_hz() / 1000000, 10, 1);
 	hal_usart0_puts(" sdram=");
 	put_u32(HAL_SDRAM_SIZE >> 20, 10, 1);
+#ifdef FW89_RAMBOOT
+	hal_usart0_puts(" ram-boot (flash read-only)");
+#endif
 	hal_usart0_puts("\n");
 }
 
@@ -63,12 +80,12 @@ static uint32_t own_address(uint32_t index, uint32_t addr) {
 #define WDT_POLL_WORDS 0x10000u
 
 /*
- * Fills all of SDRAM with pattern(), then reads it back. Runs from flash with its stack in SRAM:
- * nothing may live in SDRAM yet.
+ * Fills the SDRAM under test with pattern(), then reads it back. The flash image runs from flash
+ * with its stack in SRAM, so nothing lives in SDRAM yet and all of it is tested.
  */
 static bool sdram_pass(uint32_t (*pattern)(uint32_t index, uint32_t addr)) {
-	volatile uint32_t *mem = (volatile uint32_t *)HAL_SDRAM_BASE;
-	const uint32_t words = HAL_SDRAM_SIZE / 4;
+	volatile uint32_t *mem = (volatile uint32_t *)TEST_BASE;
+	const uint32_t words = TEST_SIZE / 4;
 
 	for (uint32_t i = 0; i < words; i++) {
 		if (i % WDT_POLL_WORDS == 0)
@@ -100,7 +117,9 @@ static volatile uint32_t hb_period_us = 1000000;
 static uint32_t hb_count;
 
 _Noreturn void fw89_os_start(uint32_t boot_flags) {
-	hal_usart0_init(BAUD);
+	uint32_t baud = hal_boot_console_baud();
+
+	hal_usart0_init(baud ? baud : BAUD);
 	banner();
 	if (boot_flags & HAL_BOOT_SCU_WDT_ON)
 		hal_usart0_puts("WARN scu watchdog still on\n");
@@ -110,7 +129,7 @@ _Noreturn void fw89_os_start(uint32_t boot_flags) {
 			hal_pmic_wdt_poll();
 	}
 	hal_usart0_puts("SDRAM OK ");
-	put_u32(HAL_SDRAM_SIZE >> 20, 10, 1);
+	put_u32(TEST_SIZE >> 20, 10, 1);
 	hal_usart0_puts("\n");
 
 	bare_init_ram();

@@ -79,8 +79,11 @@ int power_charger_init(void) {
 	bool key = hal_keypad_end_held();
 	hal_pmic_charge_uc_low();
 	int ret = hal_pmic_init();
+#ifndef FW89_RAMBOOT
+	/* RAM-boot images never write CHARGE_CONTROL (D38); bit 3 is clear after reset. */
 	if (ret == 0)
 		ret = hal_pmic_charge_bit3_clear();
+#endif
 	if (ret == 0)
 		ret = hal_pmic_irq_masks_init();
 	uint8_t status[2];

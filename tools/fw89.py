@@ -2,7 +2,8 @@
 # SPDX-License-Identifier: MIT
 """FW89's build front end (doc/development.md, "Building FW89").
 
-  tools/fw89.py build --board el71|s75 [--debug] [--config fw89|nsh] [--fresh] [-v]
+  tools/fw89.py build --board el71|s75 [--debug] [--config fw89|nsh|bare] [--fresh] [-v]
+                      [--ram [--card-write]]
   tools/fw89.py flash --board B [--debug] [--config C] [--base FULLFLASH] [--data-dir DIR]
                       [--no-samples]
   tools/fw89.py run   --board B [--debug] [--config C] [--name NAME] [--seconds S]
@@ -34,6 +35,12 @@ OUT is build/<board> (release) or build/<board>-debug (--debug, NuttX config fw8
 --telephony mobile|modem builds the Osmocom upper stack and that layer23 app in (S8.3, D30; the
 image is then AGPL-3.0): OUT gets the suffix -tel-<app>, NuttX gets configs/telephony.defconfig,
 and the sources come from tools/telephony/fetch_osmocom.py. Without it nothing changes.
+--ram builds a RAM-boot payload for the bsp's boot.sh instead of a flash image (doc/ramboot.md,
+D38): OUT is build/<board>-ram[-debug], NuttX config fw89-ram[-debug], the payload
+OUT/fw89-<board>.bin. The build fails if the ELF has flash write or erase code
+(tools/ramboot/check_flash_free.py). --card-write lets it write the memory card (off by default;
+OUT gets -cardwrite). --config bare builds os/bare's first light (os/bare/build.sh), with --ram
+as build/<board>-ram/fw89-bare.bin.
 """
 
 import argparse
@@ -50,7 +57,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 BOARDS = ('el71', 's75')
-CONFIGS = ('fw89', 'nsh')
+CONFIGS = ('fw89', 'nsh', 'bare')
 CROSS = 'arm-none-eabi-'
 FW89IMG = ROOT / 'tools/fw89img/fw89img'
 MKLFS_SRC = [ROOT / 'tools/mklfs/mklfs.c', ROOT / 'third_party/littlefs/lfs.c',
@@ -66,6 +73,8 @@ TELEPHONY_FRAGMENT = NUTTX_CONFIGS / 'telephony.defconfig'
 OSMOCOM_SRC = ROOT / 'build/osmocom-src'
 VERBOSE = False
 TELEPHONY = None
+RAM = False
+CARD_WRITE = False
 
 
 class BuildError(Exception):
@@ -101,7 +110,11 @@ def git(repo, *args):
 
 
 def out_dir(board, debug):
-    name = f'{board}-debug' if debug else board
+    name = board
+    if RAM:
+        name += '-ram-cardwrite' if CARD_WRITE else '-ram'
+    if debug:
+        name += '-debug'
     return ROOT / 'build' / (f'{name}-tel-{TELEPHONY}' if TELEPHONY else name)
 
 
@@ -115,7 +128,16 @@ def nuttx_config(config, debug):
         if debug:
             raise BuildError('--debug applies to the fw89 configuration only')
         return 'nsh'
-    return 'fw89-debug' if debug else 'fw89'
+    cfg = 'fw89-ram' if RAM else 'fw89'
+    return f'{cfg}-debug' if debug else cfg
+
+
+def config_extra():
+    """Kconfig lines appended to boardgen's fragment for this build's options."""
+    content = TELEPHONY_FRAGMENT.read_bytes() if TELEPHONY else b''
+    if CARD_WRITE:
+        content += b'CONFIG_FW89_RAMBOOT_CARD_WRITE=y\n'
+    return content
 
 
 def sync_tree(src, dst, manifest):
@@ -191,8 +213,9 @@ def apply_patches(nuttx):
 
 def tree_stamp(cfg, fragment):
     h = hashlib.sha256()
-    for f in config_inputs(cfg) + [fragment] + ([TELEPHONY_FRAGMENT] if TELEPHONY else []):
+    for f in config_inputs(cfg) + [fragment]:
         h.update(f.relative_to(ROOT).as_posix().encode() + b'\0' + f.read_bytes() + b'\0')
+    h.update(config_extra())
     return {name: git(ROOT / 'third_party' / name, 'rev-parse', 'HEAD')
             for name in ('nuttx', 'nuttx-apps', 'littlefs')} | {'config': h.hexdigest()}
 
@@ -234,9 +257,7 @@ def prepare_tree(tree, cfg, gen, fresh, logfile):
     sync_tree(gen, fw89 / 'gen', tree / 'sync/gen')
     sync_tree(ROOT / 'third_party/bsp/lib/gen', fw89 / 'bsp/lib/gen', tree / 'sync/bsp')
     frag = fw89 / 'os/nuttx/boards/pmb887x/configs/common/boardgen.defconfig'
-    content = (gen / 'defconfig.fragment').read_bytes()
-    if TELEPHONY:
-        content += TELEPHONY_FRAGMENT.read_bytes()
+    content = (gen / 'defconfig.fragment').read_bytes() + config_extra()
     if not frag.exists() or frag.read_bytes() != content:
         frag.write_bytes(content)
 
@@ -347,11 +368,34 @@ def build_fw89(board, debug, fresh, jobs):
          f'-DFW89_BOARD={board}', f'-DFW89_OUT={out}', f'-DNUTTX_EXPORT={export}',
          f'-DNUTTX_HEAD_OBJ={head}', f'-DFW89_LDSCRIPT={ldscript}',
          f'-DFW89_PYTHON={sys.executable}', f'-DFW89_TELEPHONY={TELEPHONY or "OFF"}',
-         f'-DFW89_OSMOCOM_SRC={OSMOCOM_SRC}'])
+         f'-DFW89_OSMOCOM_SRC={OSMOCOM_SRC}', f'-DFW89_RAMBOOT={"ON" if RAM else "OFF"}',
+         f'-DFW89_RAMBOOT_CARD_WRITE={"ON" if CARD_WRITE else "OFF"}'])
     run(['cmake', '--build', cmake_dir, '--parallel', str(jobs)])
 
+    if RAM:
+        return finish_ram(board, out, out / f'fw89-{board}.elf', debug)
     return finish_image(board, out, gen, out / f'fw89-{board}.elf', out / f'fw89-{board}.img',
                         debug)
+
+
+def build_bare(board):
+    run(['os/bare/build.sh', *(['--ram'] if RAM else []), board])
+    out = out_dir(board, False)
+    return out / ('fw89-bare.bin' if RAM else 'fw89-bare.img')
+
+
+def finish_ram(board, out, elf, debug):
+    """Checks that the ELF can't write the flash, then makes the boot.sh payload."""
+    payload = out / f'fw89-{board}.bin'
+    payload.unlink(missing_ok=True)
+    run([sys.executable, ROOT / 'tools/ramboot/check_flash_free.py', elf])
+    run([sys.executable, ROOT / 'tools/ramboot/mkram.py', '--elf', elf, '--board', board,
+         '--out', payload] + (['--debug'] if debug else []))
+    end = max(addr + sz for name, sz, addr in sections(elf) if 0xA8000000 <= addr < 0xB0000000)
+    subprocess.run([f'{CROSS}size', str(elf)], check=True)
+    log(f'{payload.relative_to(ROOT)}: {payload.stat().st_size} bytes; image and .bss end at '
+        f'{end:#010x}, the heap gets the SDRAM above')
+    return payload
 
 
 def sections(elf):
@@ -399,6 +443,10 @@ def cmd_build(a):
         if a.config == 'nsh':
             nuttx_config('nsh', a.debug)
             build_nsh(board, a.fresh, a.jobs)
+        elif a.config == 'bare':
+            if a.debug:
+                raise BuildError('--debug applies to the fw89 configuration only')
+            build_bare(board)
         else:
             build_fw89(board, a.debug, a.fresh, a.jobs)
         log(f'{board} done in {time.monotonic() - t0:.0f} s')
@@ -547,7 +595,7 @@ def cmd_clean(a):
 
 
 def main():
-    global VERBOSE, TELEPHONY
+    global VERBOSE, TELEPHONY, RAM, CARD_WRITE
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0],
                                 formatter_class=argparse.RawDescriptionHelpFormatter,
                                 epilog='\n'.join(__doc__.splitlines()[2:]))
@@ -572,6 +620,10 @@ def main():
     common(sp)
     sp.add_argument('--fresh', action='store_true',
                     help='make the NuttX tree and the CMake directory afresh')
+    sp.add_argument('--ram', action='store_true',
+                    help='RAM-boot payload for the bsp\'s boot.sh (doc/ramboot.md)')
+    sp.add_argument('--card-write', action='store_true',
+                    help='with --ram: let the payload write the memory card')
     sp.set_defaults(func=cmd_build)
 
     sp = sub.add_parser('flash', help='make an emulator flash from FW89_FULLFLASH_<BOARD>')
@@ -616,8 +668,16 @@ def main():
     a = p.parse_args()
     VERBOSE = getattr(a, 'verbose', False)
     TELEPHONY = getattr(a, 'telephony', None)
-    if TELEPHONY and getattr(a, 'config', 'fw89') != 'fw89':
-        sys.exit('fw89: error: --telephony applies to the fw89 configuration only')
+    RAM = getattr(a, 'ram', False)
+    CARD_WRITE = getattr(a, 'card_write', False)
+    if TELEPHONY and (getattr(a, 'config', 'fw89') != 'fw89' or RAM):
+        sys.exit('fw89: error: --telephony applies to the fw89 flash configuration only')
+    if getattr(a, 'config', 'fw89') == 'bare' and a.cmd != 'build':
+        sys.exit('fw89: error: --config bare is only built (os/bare/build.sh)')
+    if CARD_WRITE and not RAM:
+        sys.exit('fw89: error: --card-write applies to --ram builds')
+    if RAM and getattr(a, 'config', 'fw89') == 'nsh':
+        sys.exit('fw89: error: --ram builds the fw89 or bare configuration')
     if a.cmd != 'run' and not a.board:
         a.board = list(BOARDS)
     try:

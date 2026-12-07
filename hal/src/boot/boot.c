@@ -2,11 +2,20 @@
 #include <stdint.h>
 
 #include <hal/boot.h>
+#include <hal/usart.h>
+#include <pmb887x.h>
 
 #include "boot-internal.h"
 
-/* Linker symbols: .ramfunc's place in SRAM and its load address in flash. */
+/* Linker symbols: .ramfunc's place in SRAM and its load address in the image. */
 extern uint32_t _sramfunc[], _eramfunc[], _framfunc[];
+
+/* Set before .bss is cleared, so it lives in SRAM. */
+static uint32_t console_baud HAL_SRAM_NOINIT;
+
+uint32_t hal_boot_console_baud(void) {
+	return console_baud;
+}
 
 static void copy_ramfunc(void) {
 	const volatile uint32_t *src = _framfunc;
@@ -18,11 +27,28 @@ static void copy_ramfunc(void) {
 	__asm__ volatile("mcr p15, 0, %0, c7, c5, 0" : : "r"(0) : "memory");
 }
 
+#ifndef FW89_RAMBOOT
 /* No flash fetch between the EBU clock switch and the final flash timings. */
 static HAL_RAMFUNC void clocks_and_memory(void) {
 	hal_boot_clocks();
 	hal_boot_ebu();
 }
+#else
+/*
+ * The code runs from SDRAM, so the switch runs from SRAM with the SDRAM in self-refresh, as the
+ * bsp's flasher89 does. The SDRAM controller keeps the preloader's settings; EBU_CON too, which
+ * hal_boot_clocks()' handshake changes.
+ */
+static HAL_RAMFUNC void clocks_and_memory(void) {
+	uint32_t ebu_con = EBU_CON;
+
+	hal_boot_sdram_self_refresh(true);
+	hal_boot_clocks();
+	EBU_CON = ebu_con;
+	hal_boot_sdram_self_refresh(false);
+	hal_boot_ebu_ram();
+}
+#endif
 
 uint32_t hal_boot_early(void) {
 	uint32_t flags = 0;
@@ -30,7 +56,14 @@ uint32_t hal_boot_early(void) {
 	if (!hal_scu_wdt_disable())
 		flags |= HAL_BOOT_SCU_WDT_ON;
 	hal_stm_init();
+#ifdef FW89_RAMBOOT
+	hal_pmic_wdt_take_over();
+	flags |= HAL_BOOT_RAM;
+	console_baud = hal_usart0_baud();
+#else
+	console_baud = 0;
 	hal_pmic_wdt_start();
+#endif
 	copy_ramfunc();
 	clocks_and_memory();
 	return flags;

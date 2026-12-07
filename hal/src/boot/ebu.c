@@ -14,7 +14,14 @@
  *   The EL71 therefore ends with CS2 and CS6 cleared instead of the probe's disabled 0x90000000
  *   windows.
  * - SDRMREF0 is written as 0x19 rather than 0xA19 (fact 6a).
+ *
+ * RAM-boot images (FW89_RAMBOOT, doc/ramboot.md) run from SDRAM that the bsp's preloader set up,
+ * so they use hal_boot_ebu_ram() instead: the SDRAM controller keeps the preloader's settings, as
+ * the bsp's hardware-validated flasher89 does after the same clock switch, and the flash is mapped
+ * read-only with the stock's asynchronous timing. No flash command is sent (no burst mode, so no
+ * read configuration register write).
  */
+#include <stdbool.h>
 #include <stdint.h>
 
 #include <board.h>
@@ -80,6 +87,7 @@
 #define ENABLE EBU_ADDRSEL_REGENAB
 #define WP     EBU_BUSCON_WRITE
 
+#ifndef FW89_RAMBOOT
 /* Fact 5. */
 static HAL_ALWAYS_INLINE void sdram_set_mode(void) {
 	EBU_SDRMOD(0) = SDRAM_SDRMOD;
@@ -199,3 +207,46 @@ HAL_RAMFUNC void hal_boot_ebu(void) {
 	EBU_EMUAS = CS3_WINDOW;
 	EBU_ADDRSEL(3) = CS3_WINDOW | ENABLE;
 }
+#else /* FW89_RAMBOOT */
+
+/* Puts the SDRAM into self-refresh or takes it out (the bsp's flasher89 clocks.c). */
+HAL_RAMFUNC void hal_boot_sdram_self_refresh(bool enter) {
+	uint32_t cmd = enter ? EBU_SDRMREF_SELFREN : EBU_SDRMREF_SELFREX;
+
+	EBU_SDRMREF(0) |= cmd;
+	EBU_SDRMREF(0) &= ~cmd;
+}
+
+/*
+ * After hal_boot_clocks(), from SRAM. CS1 (SDRAM, already moved to 0xA8000000 by head.S) is left
+ * alone. Every flash window is write-protected (BUSCON WRITE, fact 19).
+ */
+HAL_RAMFUNC void hal_boot_ebu_ram(void) {
+	for (unsigned n = 2; n <= 6; n++) {
+		EBU_ADDRSEL(n) = 0;
+		EBU_BUSCON(n) = 0;
+		EBU_BUSAP(n) = 0;
+	}
+	EBU_EMUAS = 0;
+	EBU_EMUBC = 0;
+	EBU_EMUBAP = 0;
+
+	/* Fact 5's asynchronous CS0, write-protected. */
+	EBU_ADDRSEL(0) = FLASH_WINDOW;
+	EBU_BUSCON(0) = FLASH_ASYNC_BUSCON | WP;
+	EBU_BUSAP(0) = FLASH_ASYNC_BUSAP;
+	EBU_ADDRSEL(0) = FLASH_WINDOW | ENABLE;
+
+#if defined(FW89_BOARD_S75)
+	/* Fact 18, write-protected. */
+	EBU_BUSCON(2) = FLASH2_BUSCON | WP;
+	EBU_BUSAP(2) = FLASH2_BUSAP;
+	EBU_ADDRSEL(2) = FLASH2_WINDOW | ENABLE;
+#endif
+
+	/* Step 9. */
+	EBU_BUSCON(3) = CS3_BUSCON;
+	EBU_BUSAP(3) = CS3_BUSAP;
+	EBU_ADDRSEL(3) = CS3_WINDOW | ENABLE;
+}
+#endif /* FW89_RAMBOOT */

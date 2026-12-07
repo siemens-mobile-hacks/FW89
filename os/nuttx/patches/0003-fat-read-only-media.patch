@@ -1,0 +1,125 @@
+SPDX-License-Identifier: Apache-2.0
+FW89 patch for NuttX 13.1.1 (third_party/nuttx), applied by tools/fw89.py to the NuttX build
+copy; the submodule stays unmodified (doc/decisions.md D28, doc/development.md "NuttX patches").
+
+fs/fat: mount a medium that isn't write-able read-only.
+
+Why: fat_mount() refused a block driver whose geometry says geo_writeenabled = false (-EACCES),
+so a write-protected card couldn't be read at all, and NuttX's mount() ignores MS_RDONLY. With
+a driver that refuses writes instead, fat_open(O_CREAT) builds the new directory entry in the
+sector cache, the write-back fails, and every later cache reload fails with the dirty sector
+still pending: the card can't be read until it is remounted (found by T7.5's RAM-boot test,
+test/emu/ramboot_test.py, where the card is read-only). Now such a medium mounts with
+fs_readonly set; open for writing or with O_CREAT/O_TRUNC, unlink, mkdir, rmdir and rename fail
+with -EROFS before they touch the cache, and fat_hwwrite() refuses as a backstop.
+
+diff -ruN a/fs/fat/fs_fat32.c b/fs/fat/fs_fat32.c
+--- a/fs/fat/fs_fat32.c
++++ b/fs/fat/fs_fat32.c
+@@ -468,6 +468,12 @@
+     }
+ 
+   ret = fat_checkmount(fs);
++  if (ret == OK && fs->fs_readonly &&
++      ((oflags & O_ACCMODE) != O_RDONLY || (oflags & (O_CREAT | O_TRUNC)) != 0))
++    {
++      ret = -EROFS;
++    }
++
+   if (ret != OK)
+     {
+       goto errout_with_lock;
+@@ -3355,6 +3361,11 @@
+     }
+ 
+   ret = fat_checkmount(fs);
++  if (ret == OK && fs->fs_readonly)
++    {
++      ret = -EROFS;
++    }
++
+   if (ret == OK)
+     {
+       /* If the file is open, fat_remove() removes the file name but
+@@ -3408,6 +3419,11 @@
+     }
+ 
+   ret = fat_checkmount(fs);
++  if (ret == OK && fs->fs_readonly)
++    {
++      ret = -EROFS;
++    }
++
+   if (ret != OK)
+     {
+       goto errout_with_lock;
+@@ -3624,6 +3640,11 @@
+     }
+ 
+   ret = fat_checkmount(fs);
++  if (ret == OK && fs->fs_readonly)
++    {
++      ret = -EROFS;
++    }
++
+   if (ret == OK)
+     {
+       /* If the directory is open, the correct behavior is to remove the
+@@ -3679,6 +3700,11 @@
+     }
+ 
+   ret = fat_checkmount(fs);
++  if (ret == OK && fs->fs_readonly)
++    {
++      ret = -EROFS;
++    }
++
+   if (ret != OK)
+     {
+       goto errout_with_lock;
+diff -ruN a/fs/fat/fs_fat32.h b/fs/fat/fs_fat32.h
+--- a/fs/fat/fs_fat32.h
++++ b/fs/fat/fs_fat32.h
+@@ -887,6 +887,7 @@
+   uint16_t fs_rootentcnt;          /* MBR: Count of 32-bit root directory entries */
+   bool     fs_mounted;             /* true: The file system is ready */
+   bool     fs_dirty;               /* true: fs_buffer is dirty */
++  bool     fs_readonly;            /* true: write-protected medium, mounted read-only */
+   bool     fs_fsidirty;            /* true: FSINFO sector must be written to disk */
+   uint8_t  fs_type;                /* FSTYPE_FAT12, FSTYPE_FAT16, or FSTYPE_FAT32 */
+   uint8_t  fs_fatnumfats;          /* MBR: Number of FATs (probably 2) */
+diff -ruN a/fs/fat/fs_fat32util.c b/fs/fat/fs_fat32util.c
+--- a/fs/fat/fs_fat32util.c
++++ b/fs/fat/fs_fat32util.c
+@@ -496,15 +496,11 @@
+       goto errout;
+     }
+ 
+-  /* Make sure that that the media is write-able (if write access is
+-   * needed).
++  /* A medium that isn't write-able is mounted read-only: everything that
++   * would change it fails with -EROFS before it touches the sector cache.
+    */
+ 
+-  if (writeable && !geo.geo_writeenabled)
+-    {
+-      ret = -EACCES;
+-      goto errout;
+-    }
++  fs->fs_readonly = !writeable || !geo.geo_writeenabled;
+ 
+   /* Save the hardware geometry */
+ 
+@@ -771,7 +767,11 @@
+   int ret;
+ 
+   ret = -ENODEV;
+-  if (fs && fs->fs_blkdriver)
++  if (fs && fs->fs_readonly)
++    {
++      ret = -EROFS;
++    }
++  else if (fs && fs->fs_blkdriver)
+     {
+       struct inode *inode;
+ 
