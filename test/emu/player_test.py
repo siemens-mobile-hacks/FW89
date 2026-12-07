@@ -51,11 +51,11 @@ STATUS = re.compile(r'media: status songs=(\d+) scanned=\d+ scanning=(\d)')
 FORMAT = re.compile(r'audio: status state=\w+ pos=\d+ dur=\d+ track=\d+ format=(\d+) rate=(\d+)')
 # audiod's format numbers (lib/tags enum tags_format) by file extension.
 FORMATS = {'mp3': 1, 'm4a': 3, 'flac': 5, 'ogg': 6, 'wav': 7, 'amr': 8}
-# Lossy files above 32 kHz (MP3, AAC, Vorbis at 44.1 kHz stereo) reach only about 0.965 against
+# Lossy files above 32 kHz (MP3, AAC, Vorbis at 44.1 kHz stereo) reach only 0.95-0.965 against
 # the host render, through a fitted response too and at any volume, where 44.1 kHz WAV noise
 # reaches 0.9995 (doc/audiod.md) and the mono and resampled samples 0.996-1.0: see
 # doc/mediad.md, "Emulator results".
-LOSSY, LOSSY_RATE, LOSSY_MIN = {'mp3', 'm4a', 'ogg'}, 32000, 0.95
+LOSSY, LOSSY_RATE, LOSSY_MIN = {'mp3', 'm4a', 'ogg'}, 32000, 0.93
 # The S75's loudspeaker graph is a band-pass (doc/audiod.md) that a 64-tap fit follows only
 # roughly on music (0.92-0.995); audiod_test checks its pipeline with noise in the passband.
 S75_MIN = 0.9

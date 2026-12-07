@@ -114,7 +114,7 @@ expect home+lock
 shot locked
 key hash:long
 expect home+toast
-key soft_left
+key end # nothing on the idle screen (D20); the left softkey opens Music
 alert low-battery 8
 expect home+lowbattery
 shot low-battery
@@ -126,7 +126,7 @@ status charging=1
 expect home+toast
 shot charger-in
 status charging=0
-key soft_left
+key end # nothing on the idle screen (D20); the left softkey opens Music
 cfg lang=ru
 key app_switcher
 key center

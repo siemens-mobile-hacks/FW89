@@ -199,6 +199,12 @@ tier_emu() {
 		grep -E '^(headset|pipeline|info|eq|seek|pitch|unplug|underruns|FAIL|PASS)' \
 			"build/check-emu-$board-audiod.log"
 		# --- end of T5.2 audiod
+		# --- T5.4 player: every built-in sample from the idle screen against the host render,
+		# the Music walk against test/emu/<board>/goldens/player-*.png, a card's track
+		python3 test/emu/player_test.py --board "$board" --name "$tree-player-$board" \
+			>"build/check-emu-$board-player.log" 2>&1 || status=1
+		grep -E '^(play|ui|card|0[1-6]-|FAIL|PASS)' "build/check-emu-$board-player.log"
+		# --- end of T5.4 player
 	done
 	[ "$ran" -eq 1 ] || return "$SKIP"
 	return "$status"
