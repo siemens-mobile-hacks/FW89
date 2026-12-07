@@ -10,16 +10,18 @@ import bsp
 from bsp import BoardError
 
 # Flash map rules, the same as fw89img's loader (tools/fw89img/src/board.ts).
-KINDS = ('kept', 'fw', 'stock', 'crashlog', 'data', 'spare')
+KINDS = ('kept', 'fw', 'stock', 'crashlog', 'apps', 'data', 'spare')
 KEPT_NAMES = ('BCORE', 'EELITE', 'EEFULL')
-SINGLE_KINDS = ('fw', 'stock', 'crashlog', 'data')
+SINGLE_KINDS = ('fw', 'stock', 'crashlog', 'apps', 'data')
 FW_SLOT_OFFSET = 0x80000
+# Installed apps call the firmware and are called by it with ARM BL (D43, S9.2).
+BL_REACH = 32 << 20
 MAX_REGIONS = 10
 # Region ids of the image header's flash map (tools/fw89img/README.md): kept regions by name,
 # FW89's regions by kind.
 REGION_IDS = {
     'BCORE': 0x01, 'EELITE': 0x02, 'EEFULL': 0x03,
-    'fw': 0x10, 'stock': 0x11, 'crashlog': 0x12, 'data': 0x13, 'spare': 0x14,
+    'fw': 0x10, 'stock': 0x11, 'crashlog': 0x12, 'data': 0x13, 'spare': 0x14, 'apps': 0x15,
 }
 
 # Key codes: the bsp's key names, numbered from 1 in this order on every board. Codes are part of
@@ -216,6 +218,10 @@ def _check_flash(c, doc, chips):
     if fw.start != flash['base'] + FW_SLOT_OFFSET:
         c.fail(f'the fw region must start at {_hex(flash["base"] + FW_SLOT_OFFSET)}, '
                'where the bootcore starts the firmware')
+    apps = next(r for r in regions if r.kind == 'apps')
+    if max(apps.start + apps.size, fw.start + fw.size) - min(apps.start, fw.start) > BL_REACH:
+        c.fail(f'the apps region at {_hex(apps.start)} is out of BL reach of the fw region '
+               '(32 MiB)')
     return flash, regions
 
 

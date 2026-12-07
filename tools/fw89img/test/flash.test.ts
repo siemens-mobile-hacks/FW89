@@ -73,7 +73,9 @@ test('steps 3-5: the flash holds the image, the stock index and erased FW89 regi
 	assert.deepEqual(slice('fw').subarray(0, image.length), image);
 	assert.ok(slice('fw').subarray(image.length).every((b) => b === 0xFF), 'the old firmware is gone');
 	assert.equal(readStock(slice('stock'))![0].sha256, sha256(dspStream()));
-	for (const name of ['crashlog', 'data', 'spare'])
+	for (const name of ['apps', 'data'])
+		assert.ok(baseSlice(name).some((b) => b !== 0xFF), `the base has old data in ${name}`);
+	for (const name of ['crashlog', 'apps', 'data', 'spare'])
 		assert.ok(slice(name).every((b) => b === 0xFF), `${name} is erased`);
 	for (const name of ['BCORE', 'EELITE', 'EEFULL'])
 		assert.deepEqual(slice(name), baseSlice(name));
@@ -86,8 +88,10 @@ test('step 4: a data image is written into the data region; one too large is ref
 	const data = regionOf(board, 'data');
 	assert.deepEqual(flash.subarray(offsetOf(board, data.start), offsetOf(board, data.start) + dataImage.length), dataImage);
 	assert.ok(flash.subarray(offsetOf(board, data.start) + dataImage.length, offsetOf(board, data.start + data.size)).every((b) => b === 0xFF));
+	const apps = regionOf(board, 'apps');
+	assert.ok(flash.subarray(offsetOf(board, apps.start), offsetOf(board, apps.start + apps.size)).every((b) => b === 0xFF), 'apps stays erased');
 	assert.throws(() => buildFlash({ base: testBase(), board, image: dummyImage(board), dataImage: new Uint8Array(data.size + 1), warn: noWarnings }),
-		/the data image is 786433 bytes; the data region holds 786432/);
+		/the data image is 524289 bytes; the data region holds 524288/);
 });
 
 test('step 5: a changed kept-region byte is found', () => {

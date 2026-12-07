@@ -12,7 +12,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[3]
 MKLFS = os.environ.get('MKLFS', str(ROOT / 'build/tools/mklfs'))
 # Data block size and count per board (architecture.md section 4; boardgen's flashmap.json).
-GEOMETRY = {'el71': (256 << 10, 189), 's75': (128 << 10, 381)}
+GEOMETRY = {'el71': (256 << 10, 157), 's75': (128 << 10, 317)}
 
 
 def fnv1a(data):

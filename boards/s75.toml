@@ -13,7 +13,7 @@ hardware_id = 400          # 400 + HW_DET_MOB_TYPE4..1, the only value the stock
 base = 0xA0000000
 size = 0x4000000           # 64 MiB, two 32 MiB Intel chips
 block = 0x20000            # 128 KiB erase blocks
-map_version = 1
+map_version = 2            # 2: the apps region (D43)
 
 [[flash.region]]
 name = "BCORE"
@@ -51,11 +51,19 @@ kind = "crashlog"
 start = 0xA0FC0000
 size = 0x40000
 
+# Installed apps (D43): 8 MiB within direct-call reach of fw, whole read-while-write
+# partitions below /data. v1 leaves it erased and never writes it.
+[[flash.region]]
+name = "apps"
+kind = "apps"
+start = 0xA1000000
+size = 0x800000
+
 [[flash.region]]
 name = "data"
 kind = "data"
-start = 0xA1000000
-size = 0x2FA0000
+start = 0xA1800000
+size = 0x27A0000
 
 [[flash.region]]
 name = "EEFULL"

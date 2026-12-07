@@ -23,23 +23,24 @@ test('mkimage fills in both entry forms and the header', () => {
 	const h = readHeader(image)!;
 	assert.equal(h.board, 'el71');
 	assert.equal(h.headerVersion, 1);
-	assert.equal(h.mapVersion, 1);
+	assert.equal(h.mapVersion, 2);
 	assert.equal(versionText(h.fwVersion), '0.1.2');
 	assert.equal(h.gitId, 0x1234ABCD);
 	assert.equal(h.imageSize, image.length);
 	assert.equal(h.stock, 0xA0F80000);
 	assert.equal(h.sha256, imageHash(image));
-	assert.deepEqual(h.regions.map((r) => regionIdName(r.id)), ['BCORE', 'EELITE', 'fw', 'stock', 'crashlog', 'data', 'EEFULL', 'spare']);
-	assert.deepEqual(h.regions.map((r) => r.flags), [1, 1, 0, 0, 0, 0, 1, 0]);
+	assert.deepEqual(h.regions.map((r) => regionIdName(r.id)), ['BCORE', 'EELITE', 'fw', 'stock', 'crashlog', 'apps', 'data', 'EEFULL', 'spare']);
+	assert.deepEqual(h.regions.map((r) => r.id), [0x01, 0x02, 0x10, 0x11, 0x12, 0x15, 0x13, 0x03, 0x14]);
+	assert.deepEqual(h.regions.map((r) => r.flags), [1, 1, 0, 0, 0, 0, 0, 1, 0]);
 	assert.equal(checkImage(image, el71).board, 'el71');
 
 	const forms = entryForms(image, 0xA0080000);
 	assert.deepEqual(forms, { pointer: 0xA0080000, cjkt: true, trampoline: 0xA0080100, entry: 0xA0080100 });
 });
 
-test('the S75 map with nine regions fits the header', () => {
+test('the S75 map with ten regions fits the header', () => {
 	const h = readHeader(dummyImage(s75))!;
-	assert.equal(h.regions.length, 9);
+	assert.equal(h.regions.length, 10);
 	assert.equal(h.board, 's75');
 });
 
@@ -83,8 +84,8 @@ test('checkImage refuses images for another board, damaged or oversized ones', (
 	const { board: other } = testBoard();
 	assert.throws(() => checkImage(new Uint8Array(0x80001), other), /the fw region holds 524288/);
 
-	const remapped = { ...el71, flash: { ...el71.flash, mapVersion: 2 } };
-	assert.throws(() => checkImage(image, remapped), /flash map \(version 1\) differs/);
+	const remapped = { ...el71, flash: { ...el71.flash, mapVersion: 3 } };
+	assert.throws(() => checkImage(image, remapped), /flash map \(version 2\) differs/);
 
 	const noCjkt = Uint8Array.from(image);
 	noCjkt[0x3C] = 0;

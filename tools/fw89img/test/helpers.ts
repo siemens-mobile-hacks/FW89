@@ -35,7 +35,8 @@ export function boardToml(overrides: { hashes?: string[]; extra?: string; region
 		['fw', 'fw', 0xA0080000, 0x80000],
 		['stock', 'stock', 0xA0100000, 0x10000],
 		['crashlog', 'crashlog', 0xA0110000, 0x10000],
-		['data', 'data', 0xA0120000, 0xC0000],
+		['apps', 'apps', 0xA0120000, 0x40000],
+		['data', 'data', 0xA0160000, 0x80000],
 		['EEFULL', 'kept', 0xA01E0000, 0x10000],
 		['spare', 'spare', 0xA01F0000, 0x10000],
 	].map(([name, kind, start, size]) => `[[flash.region]]\nname = "${name}"\nkind = "${kind}"\nstart = 0x${start.toString(16)}\nsize = 0x${size.toString(16)}\n`).join('\n');
@@ -73,7 +74,7 @@ function fill(data: Uint8Array, start: number, length: number, seed: number): vo
 }
 
 // A base fullflash for the test board: kept regions with data, a bootcore marker, an old firmware
-// with a DSP stream, and old file-system data.
+// with a DSP stream, and old file-system data under the apps and data regions.
 export function testBase(): Uint8Array {
 	const base = new Uint8Array(0x200000).fill(0xFF);
 	fill(base, 0x2000, 0x3E000, 1);
@@ -83,7 +84,7 @@ export function testBase(): Uint8Array {
 	base.set([0x00, 0x03, 0x4C, 0x53], 0x1200);
 	fill(base, 0x80000, 0x80000, 4);
 	base.set(dspStream(), STREAM_ADDRESS - 0xA0000000);
-	fill(base, 0x120000, 0x40000, 5);
+	fill(base, 0x120000, 0x80000, 5);
 	return base;
 }
 
