@@ -98,6 +98,12 @@ static const struct allow allowed[] = {
 #endif
 };
 
+bool hal_pmic_id_allowed(uint8_t id) {
+	uint8_t signature = id & 0x87u;
+
+	return signature == 0x85u || signature == 0x05u;
+}
+
 bool hal_pmic_allowed(uint8_t reg, uint8_t value) {
 	for (unsigned i = 0; i < sizeof(allowed) / sizeof(allowed[0]); i++) {
 		const struct allow *a = &allowed[i];
