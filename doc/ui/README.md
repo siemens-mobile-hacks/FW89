@@ -6,7 +6,7 @@ reference: where this text and the page differ, the page wins.
 | What | Where |
 |---|---|
 | Mockup page (works from the file alone) | [mockups/index.html](mockups/index.html) |
-| Published copy (private artifact) | https://claude.ai/artifact/SAE2CoPcxzJSTNiCti7ufA (version `1796576191-bfc8`, draft 2; draft 1 was `1796574778-1d23`) |
+| Published copy (private artifact) | https://claude.ai/artifact/SAE2CoPcxzJSTNiCti7ufA (version `1796608802-810b`: draft 2 with the S75 pixel fonts and icons of D35; draft 2 was `1796576191-bfc8`, draft 1 `1796574778-1d23`) |
 | Design tokens (T4.2 generates the LVGL theme from them) | [tokens.json](tokens.json) |
 | Icons | EL71: [assets/icons/phosphor/](../../assets/icons/phosphor/); S75: [assets/icons/pixel/](../../assets/icons/pixel/) (D35) |
 | Fonts | EL71: [assets/fonts/](../../assets/fonts/) (Noto); S75: [assets/fonts/pixel/](../../assets/fonts/pixel/) (D35) |
