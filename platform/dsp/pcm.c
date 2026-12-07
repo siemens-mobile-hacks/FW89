@@ -28,7 +28,12 @@
 #define PCMA_FLAGS      0x0400u
 #define JTAB_MAX_RECORD (DSP_PIPE_PARAMS)
 
+/* audiod's output thread drives the stream; power_off() stops it from another thread, so every
+ * call that changes the stream holds lock, and after dsp_pcm_shutdown() no stream starts. */
 static struct {
+	hal_mutex_t lock;
+	bool lock_ready;
+	bool shut;
 	bool running;          /* configured, until stopped */
 	volatile bool started; /* the DSP is asking for blocks */
 	volatile bool draining;
@@ -74,6 +79,10 @@ static void block_request(int irq, void *arg) {
 }
 
 int dsp_pcm_init(void) {
+	if (!pcm.lock_ready) {
+		hal_mutex_init(&pcm.lock);
+		pcm.lock_ready = true;
+	}
 	hal_sem_init(&pcm.free, RING);
 	hal_sem_init(&pcm.tail, 0);
 	return hal_dsp_irq_attach(DSP_PCM_IRQ_LINE, block_request, NULL);
@@ -244,7 +253,7 @@ static int stop_sequence(void) {
 	return ret;
 }
 
-int dsp_pcm_start(const struct dsp_pcm_config *config) {
+static int start_locked(const struct dsp_pcm_config *config) {
 	struct dsp_info info;
 	int ret;
 
@@ -321,7 +330,7 @@ static int commit(void) {
 	return 0;
 }
 
-int dsp_pcm_write(const int16_t *samples, size_t n) {
+static int write_locked(const int16_t *samples, size_t n) {
 	if (!pcm.running)
 		return -EINVAL;
 	while (n) {
@@ -345,7 +354,7 @@ int dsp_pcm_write(const int16_t *samples, size_t n) {
 	return 0;
 }
 
-int dsp_pcm_volume(unsigned int step) {
+static int volume_locked(unsigned int step) {
 	int ret;
 
 	if (step < AUDIO_VOLUME_MUTE || step > AUDIO_VOLUME_STEPS)
@@ -358,7 +367,7 @@ int dsp_pcm_volume(unsigned int step) {
 	return audio_route_volume(pcm.config.output, step);
 }
 
-int dsp_pcm_stop(void) {
+static int stop_locked(void) {
 	int ret;
 
 	if (!pcm.running)
@@ -379,5 +388,41 @@ int dsp_pcm_stop(void) {
 	pcm.started = false;
 	ret = stop_sequence();
 	pcm.running = false;
+	return ret;
+}
+
+#define LOCKED(call)                                                                               \
+	do {                                                                                       \
+		if (!pcm.lock_ready)                                                               \
+			return -ENODEV;                                                            \
+		hal_mutex_lock(&pcm.lock);                                                         \
+		int ret_ = (call);                                                                 \
+		hal_mutex_unlock(&pcm.lock);                                                       \
+		return ret_;                                                                       \
+	} while (0)
+
+int dsp_pcm_start(const struct dsp_pcm_config *config) {
+	LOCKED(pcm.shut ? -ESHUTDOWN : start_locked(config));
+}
+
+int dsp_pcm_write(const int16_t *samples, size_t n) {
+	LOCKED(write_locked(samples, n));
+}
+
+int dsp_pcm_volume(unsigned int step) {
+	LOCKED(volume_locked(step));
+}
+
+int dsp_pcm_stop(void) {
+	LOCKED(stop_locked());
+}
+
+int dsp_pcm_shutdown(void) {
+	if (!pcm.lock_ready)
+		return 0;
+	hal_mutex_lock(&pcm.lock);
+	pcm.shut = true;
+	int ret = stop_locked();
+	hal_mutex_unlock(&pcm.lock);
 	return ret;
 }

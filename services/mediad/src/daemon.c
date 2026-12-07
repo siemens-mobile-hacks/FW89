@@ -14,10 +14,15 @@
  * next_started: mediad moves on) or stops (no next, or the next couldn't be opened): mediad then
  * opens the next track itself. A track that can't be opened is reported to mediad as failed,
  * after the call that tried it returned (mediad's calls into the player must not nest).
+ *
+ * Player calls made while a request is handled are queued and run after the reply: opening a
+ * track can take longer than a client waits (on hardware, seconds), and the client only needs to
+ * know the queue was set.
  */
 #include <errno.h>
 #include <pthread.h>
 #include <sched.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
@@ -53,6 +58,14 @@ struct daemon {
 	int scan_result; /* of the last scan: 0 or a MEDIAD_E* */
 	bool dirty;      /* the queue changed since it was saved */
 	uint32_t save_ms;
+
+	bool defer; /* a request is being handled: player calls wait for the reply */
+	unsigned int n_ops;
+	struct deferred_op {
+		enum { OP_PLAY, OP_PRELOAD, OP_STOP } kind;
+		uint32_t track, start_ms;
+		char path[MDX_PATH_MAX];
+	} ops[3];
 };
 
 static struct daemon *dmn;
@@ -72,9 +85,25 @@ static uint32_t audiod_track(struct daemon *d) {
 	return st.track;
 }
 
+static bool deferred(struct daemon *d, int kind, uint32_t track, const char *path, uint32_t start_ms) {
+	if (!d->defer)
+		return false;
+	if (d->n_ops == sizeof(d->ops) / sizeof(d->ops[0])) {
+		memmove(&d->ops[0], &d->ops[1], sizeof(d->ops) - sizeof(d->ops[0]));
+		d->n_ops--;
+	}
+	struct deferred_op *o = &d->ops[d->n_ops++];
+	o->kind = kind;
+	o->track = track;
+	o->start_ms = start_ms;
+	snprintf(o->path, sizeof(o->path), "%s", path ? path : "");
+	return true;
+}
+
 static void op_play(void *ctx, uint32_t track, const char *path, uint32_t start_ms) {
 	struct daemon *d = ctx;
-	(void)track;
+	if (deferred(d, OP_PLAY, track, path, start_ms))
+		return;
 	int err = audiod_client_open(d->bus, path, 0, start_ms, 1, CALL_MS);
 	d->atrack = err ? 0 : audiod_track(d);
 	d->astate = err ? AUDIOD_STOPPED : AUDIOD_PLAYING;
@@ -86,6 +115,8 @@ static void op_play(void *ctx, uint32_t track, const char *path, uint32_t start_
 
 static void op_preload(void *ctx, uint32_t track, const char *path) {
 	struct daemon *d = ctx;
+	if (deferred(d, OP_PRELOAD, track, path, 0))
+		return;
 	if (track == MDX_NONE || d->at_end || !d->atrack)
 		return;
 	/* A next track that can't be opened is found again when the current one ends. */
@@ -94,6 +125,8 @@ static void op_preload(void *ctx, uint32_t track, const char *path) {
 
 static void op_stop(void *ctx) {
 	struct daemon *d = ctx;
+	if (deferred(d, OP_STOP, 0, NULL, 0))
+		return;
 	audiod_client_call(d->bus, AUDIOD_REQ_STOP, NULL, 0, NULL, CALL_MS);
 	d->atrack = 0;
 	d->astate = AUDIOD_STOPPED;
@@ -273,12 +306,24 @@ static void request_in(struct daemon *d, const struct bus_msg *m) {
 		memset(&reply, 0, sizeof(reply));
 		reply.type = req.type;
 	} else {
+		d->defer = true;
 		mediad_handle(d->md, &req, &reply);
+		d->defer = false;
 	}
 	if (m->h.kind != BUS_K_SEND)
 		bus_reply(d->bus, m, reply.status, &reply, sizeof(reply));
 	if (mutates(req.type))
 		d->dirty = true;
+	for (unsigned int i = 0; i < d->n_ops; i++) {
+		struct deferred_op *o = &d->ops[i];
+		if (o->kind == OP_PLAY)
+			op_play(d, o->track, o->path, o->start_ms);
+		else if (o->kind == OP_PRELOAD)
+			op_preload(d, o->track, o->path);
+		else
+			op_stop(d);
+	}
+	d->n_ops = 0;
 }
 
 static void storage_in(struct daemon *d, const struct bus_msg *m) {

@@ -17,6 +17,7 @@
  *   fw89_main: bus FAIL <step> <errno>
  *   fw89_main: dsp <0|-errno>
  *   fw89_main: audiod <0|-errno>
+ *   fw89_main: samples <n> files, <k> KiB   (RAM builds with --samples, ram_samples.c)
  *   fw89_main: mediad <0|-errno>
  * Telephony builds (FW89_TELEPHONY) then start services/telephony.
  */
@@ -35,6 +36,9 @@
 #include "mediad/daemon.h"
 
 #include "debug_cmd.h"
+#ifdef FW89_RAMBOOT_SAMPLES
+#include "ram_samples.h"
+#endif
 
 #ifdef FW89_TELEPHONY
 #include <telephony/telephony.h>
@@ -137,6 +141,10 @@ int fw89_main(int argc, char *argv[]) {
 	printf("fw89_main: dsp %d\n", dsp_init());
 	fflush(stdout);
 	start_audiod();
+#ifdef FW89_RAMBOOT_SAMPLES
+	ram_samples_install();
+	fflush(stdout);
+#endif
 	start_mediad();
 	printf("fw89_main: ui %d\n", ui_start());
 	fflush(stdout);
