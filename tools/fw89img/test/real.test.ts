@@ -94,6 +94,10 @@ for (const name of ['el71', 's75'] as const) {
 			assert.equal(index![0].sha256, doc.stream.sha256);
 			assert.equal(index![0].length, doc.stream.length);
 			assert.doesNotMatch(r.stderr, /DSP startup stream/);
+			const apps = regionOf(board, 'apps');
+			const appsRange = [offsetOf(board, apps.start), offsetOf(board, apps.start + apps.size)];
+			assert.ok(readFileSync(base).subarray(appsRange[0], appsRange[1]).some((b) => b !== 0xFF), 'the stock firmware has data under apps');
+			assert.ok(flash.subarray(appsRange[0], appsRange[1]).every((b) => b === 0xFF), 'the apps region is erased (D43)');
 			const v = runTool(['verify', '--board', name, '--base', base, '--flash', out]);
 			assert.equal(v.status, 0, v.stderr);
 

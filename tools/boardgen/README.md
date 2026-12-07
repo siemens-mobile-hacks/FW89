@@ -74,8 +74,8 @@ Unknown keys are refused, so typos don't go unnoticed.
 ## Checks
 
 On top of fw89img's flash-map rules (no gaps or overlaps, regions aligned to `block`, the map
-covers the flash, BCORE/EELITE/EEFULL kept, exactly one fw/stock/crashlog/data, fw at
-base + 0x80000, at most 10 regions):
+covers the flash, BCORE/EELITE/EEFULL kept, exactly one fw/stock/crashlog/apps/data, fw at
+base + 0x80000, apps within 32 MiB of fw, at most 10 regions):
 
 - `[flash] size` is the sum of the bsp's flash chips and `block` is their largest erase block
   (256 KiB on the EL71's M58PR512LE, 128 KiB on the S75's Intel chips, whose four 32 KiB
@@ -95,7 +95,7 @@ base + 0x80000, at most 10 regions):
 
 | File | Contents |
 |---|---|
-| `board.h` | `FW89_BOARD_*` facts (id, bsp, CPU, hardware ID, RAM size, card slot, panel id and size, backlight, PMIC type, I2C address and revision, DSP ROM and personality); `FW89_GPIO_<name>` for every bsp GPIO name; `enum fw89_key` and `FW89_KEY_ROLE_*`; the key-matrix, ADC, slider and flash-map declarations; `FW89_BOARD_CARD_CD_ACTIVE_HIGH` and `FW89_BOARD_CARD_CD_NEEDS_POWER` from `[card]`; `FW89_BOARD_BATTERY_*` and `fw89_board_battery_curve[]` from `[battery]`; `FW89_FLASH_*` for the base, size, block, map version and the fw/stock/crashlog/data regions |
+| `board.h` | `FW89_BOARD_*` facts (id, bsp, CPU, hardware ID, RAM size, card slot, panel id and size, backlight, PMIC type, I2C address and revision, DSP ROM and personality); `FW89_GPIO_<name>` for every bsp GPIO name; `enum fw89_key` and `FW89_KEY_ROLE_*`; the key-matrix, ADC, slider and flash-map declarations; `FW89_BOARD_CARD_CD_ACTIVE_HIGH` and `FW89_BOARD_CARD_CD_NEEDS_POWER` from `[card]`; `FW89_BOARD_BATTERY_*` and `fw89_board_battery_curve[]` from `[battery]`; `FW89_FLASH_*` for the base, size, block, map version and the fw/stock/crashlog/apps/data regions |
 | `board.c` | the tables: `fw89_board_kp_out`/`kp_in` (CPU pin of each matrix line, `FW89_KP_PIN_GND` for a line tied to ground), `fw89_board_keys` (key code, out line, in line), `fw89_board_slider_gpio`, `fw89_board_adc` (channel, type, r1, r2, value), `fw89_board_regions` (name, header id, kept, start, size) |
 | `defconfig.fragment` | `CONFIG_RAM_SIZE` and `CONFIG_FW89_*` board options (board, hardware ID, panel, DSP personality, flash block, data and crashlog regions, card, slider), to be declared by FW89's NuttX board Kconfig |
 | `flashmap.json` | fw89img's board data: the board file's keys with decimal integers, plus `"format": 1`, `"board"`, `"bsp"` and the source files. `fw89img --flashmap FILE` reads it |

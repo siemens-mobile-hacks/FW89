@@ -145,8 +145,8 @@ The header carries both entry forms seen in stock firmware: the EL71 jumps throu
 ### EL71 flash map
 
 One ST M58PR512LE with eight read-while-write partitions of 8 MiB ([hw/nor-flash.md](hw/nor-flash.md)
-facts 1, 6; verified in the emulator). fw, stock and crashlog lie in partitions 0–1; the data
-region starts at partition 2.
+facts 1, 6; verified in the emulator). fw, stock and crashlog lie in partitions 0–1, apps is
+partition 2, and the data region starts at partition 3.
 
 | Region | Range | Use |
 |---|---|---|
@@ -154,16 +154,18 @@ region starts at partition 2.
 | fw | A0080000–A0F7FFFF | FW89 image, partitions 0–1 |
 | stock | A0F80000–A0FBFFFF | Vendor code copied from the user's fullflash at build time (D19): the DSP startup stream, plus any temporary stock routines, behind an index ([layout](../tools/fw89img/README.md#stock-region-layout)). Kept outside the image so it survives updates |
 | crashlog | A0FC0000–A0FFFFFF | panic dump |
-| data | A1000000–A3F3FFFF | littlefs `/data`: everything up to EEFULL (old firmware tail, TEGIC, the FFS regions, the empty unnamed region) |
+| apps | A1000000–A17FFFFF | 8 MiB for installed apps (D43); v1 leaves it erased and never writes it |
+| data | A1800000–A3F3FFFF | littlefs `/data`: everything up to EEFULL (old firmware tail, TEGIC, the FFS regions, the empty unnamed region) |
 | EEFULL | A3F40000–A3FBFFFF | kept; readable for calibration |
 | spare | A3FC0000–A3FFFFFF | FW89's (stock EXIT); v1 leaves it erased |
 
 ### S75 flash map
 
 Two 32 MiB Intel chips with 128 KiB blocks. Chip 1 (A0000000) has sixteen read-while-write
-partitions of 2 MiB: fw, stock and crashlog lie in partitions 0–7, the data region starts at
-partition 8. Chip 2 is at A2000000 (CS2) and declares no partitions: the data region's tail and
-EEFULL share it ([hw/nor-flash.md](hw/nor-flash.md) facts 2, 3, 6, 7; verified in the emulator).
+partitions of 2 MiB: fw, stock and crashlog lie in partitions 0–7, apps in partitions 8–11, and the
+data region starts at partition 12. Chip 2 is at A2000000 (CS2) and declares no partitions: the data
+region's tail and EEFULL share it ([hw/nor-flash.md](hw/nor-flash.md) facts 2, 3, 6, 7; verified in
+the emulator).
 
 | Region | Range | Use |
 |---|---|---|
@@ -172,16 +174,24 @@ EEFULL share it ([hw/nor-flash.md](hw/nor-flash.md) facts 2, 3, 6, 7; verified i
 | fw | A0080000–A0F7FFFF | FW89 image |
 | stock | A0F80000–A0FBFFFF | vendor code from the user's fullflash (D19) |
 | crashlog | A0FC0000–A0FFFFFF | panic dump |
-| data | A1000000–A3F9FFFF | littlefs `/data`: everything up to EEFULL (old firmware tail, the FFS regions, the empty unnamed region) |
+| apps | A1000000–A17FFFFF | 8 MiB for installed apps (D43); v1 leaves it erased and never writes it |
+| data | A1800000–A3F9FFFF | littlefs `/data`: everything up to EEFULL (old firmware tail, the FFS regions, the empty unnamed region) |
 | EEFULL | A3FA0000–A3FDFFFF | kept; readable for calibration |
 | spare | A3FE0000–A3FFFFFF | FW89's (stock EXIT); v1 leaves it erased |
 
 **Rules:**
 - **FW89's own layout (D8).** The stock partition table is ignored. Only the kept regions
   (BCORE, EELITE, EEFULL) are fixed; everything else is laid out here.
-- **Same slots on both phones.** fw, stock and crashlog sit at the same addresses on both
+- **Same slots on both phones.** fw, stock, crashlog and apps sit at the same addresses on both
   phones, so most of the image layout is shared. Only the data region's end and block size
   differ.
+- **The apps region (D43)** is reserved now so that installing apps later (T7.3) needs no move of
+  users' `/data`. It is whole read-while-write partitions between the fw banks and `/data`, and
+  within ARM `BL` reach (32 MiB) of the fw region, so installed ARM code calls the firmware
+  directly ([spikes/S9.2-xip-apps.md](spikes/S9.2-xip-apps.md)); boardgen and fw89img refuse a
+  map that breaks the reach. Every image and emulator flash leaves it erased (a blank area saves
+  T7.3 a first-use erase), and `platform/flashmap` refuses to write it. Its size is in the board
+  files only; changing it later moves the apps/data boundary, which is a map change (below).
 - **Code and data never share a bank.** The fw banks are never programmed while FW89 runs (only
   the crash writer touches crashlog, from RAM with interrupts off). Writing littlefs therefore
   never stalls code fetches, on both phones ([hw/nor-flash.md](hw/nor-flash.md) facts 7, 15).
@@ -201,7 +211,7 @@ EEFULL share it ([hw/nor-flash.md](hw/nor-flash.md) facts 2, 3, 6, 7; verified i
 | `.data`, `.bss`, NuttX heap (~14 MiB on EL71) | SDRAM at 0xA8000000 |
 
 **MMU attributes:**
-- fw banks: cacheable.
+- fw banks and the apps region: cacheable, read-only.
 - data banks: uncached, because littlefs caches in RAM and CFI status reads must not be cached.
 - Peripherals and DSP shared RAM: strongly ordered.
 
@@ -234,15 +244,16 @@ fit the 8 MiB phones.
 2. Extract the DSP startup stream (address from the board overlay, verified against the accepted
    SHA-256 list), and any stock routines the board lists (D19), into the stock region with an
    index.
-3. Write the image and erase the data region. littlefs is formatted by FW89 on first boot; a host
-   formatter (`tools/mklfs`, from the littlefs submodule) can pre-load test files.
+3. Write the image and erase the apps and data regions. littlefs is formatted by FW89 on first boot;
+   a host formatter (`tools/mklfs`, from the littlefs submodule) can pre-load test files.
 4. Verify that the kept regions (BCORE, EELITE, EEFULL) are byte-identical to the base.
    Refuse to write the output otherwise.
 5. Put the emulator's `.esn` sidecar next to the output: the base's own, or the one cached for
    the base's hash ([research/emulator.md](research/emulator.md)).
 
 **For real phones,** the same tool will later produce a region file for the flashers (sieflasher,
-web-tools, V_Klay). It never contains the bootcore.
+web-tools, V_Klay). It never contains the bootcore. The apps region gets no file: the manifest
+lists it as "leave erased" (T7.4).
 
 ## 5. Boot
 
