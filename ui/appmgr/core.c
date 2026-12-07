@@ -114,8 +114,8 @@ static int command(int argc, char *argv[]) {
 			return fail(cmd, "bad", bad);
 		if (ui_status.charging != charging)
 			ui_charger_changed();
-		ui_status_changed();
 		ui_sdk_status_events();
+		ui_status_changed();
 		printf("ui-status: OK\n");
 		return 0;
 	}
