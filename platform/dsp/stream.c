@@ -129,3 +129,27 @@ bool dsp_stream_accepted(
 			return true;
 	return false;
 }
+
+static bool accepted_at(const uint8_t *area, size_t size, size_t at, uint16_t mask,
+        size_t max_words, const uint8_t (*accepted)[SHA256_BYTES], size_t count,
+        struct dsp_stream *s) {
+	return dsp_stream_at(area + at, size - at, mask, s) == 0 &&
+	       dsp_stream_check(s, max_words) == 0 && dsp_stream_accepted(s, accepted, count);
+}
+
+int dsp_stream_search(const uint8_t *area, size_t size, size_t hint, uint16_t mask,
+        size_t max_words, const uint8_t (*accepted)[SHA256_BYTES], size_t count,
+        struct dsp_stream *s) {
+	if (hint < size && accepted_at(area, size, hint, mask, max_words, accepted, count, s))
+		return 0;
+	for (size_t at = 0; size >= 6 && at <= size - 6; at += 2) {
+		uint16_t words = dsp_le16(area + at + 4);
+
+		if (dsp_le16(area + at) != RECORD_PLOAD || dsp_le16(area + at + 2) != 0 || words == 0 ||
+		        words > max_words || at == hint)
+			continue;
+		if (accepted_at(area, size, at, mask, max_words, accepted, count, s))
+			return 0;
+	}
+	return -ENOENT;
+}

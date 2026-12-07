@@ -10,7 +10,7 @@
  * the panel's colour order, which a UI palette can't show as clearly.
  *
  * Serial lines:
- *   display-test: panel <name> <w>x<h> id 0x<id> <ok|mismatch>
+ *   display-test: panel <name> <w>x<h> id 0x<id> <ok|mismatch|unread> detected <name|none>
  *   display-test: patterns drawn
  *   display-test: full-screen update avg <us> us min <us> max <us> runs <n>
  *   display-test: backlight off | backlight on level <n> | sleep in | sleep out
@@ -152,8 +152,12 @@ int display_test(int argc, char *argv[]) {
 	display_get_info(&info);
 	w = info.width;
 	h = info.height;
-	printf("display-test: panel %s %ux%u id 0x%04lx %s\n", info.panel, w, h,
-	        (unsigned long)info.panel_id, info.panel_id_matches ? "ok" : "mismatch");
+	printf("display-test: panel %s %ux%u id 0x%04lx %s detected %s\n", info.panel, w, h,
+	        (unsigned long)info.panel_id,
+	        !info.panel_id_read     ? "unread"
+	        : info.panel_id_matches ? "ok"
+	                                : "mismatch",
+	        info.detected ? info.detected : "none");
 	if ((ret = display_backlight_set(DISPLAY_BACKLIGHT_DEFAULT)) < 0)
 		return fail("backlight", ret);
 	printf("display-test: backlight on level %u\n", display_backlight_get());

@@ -14,5 +14,8 @@
  */
 int hal_light_init(void);
 
-/* pwm 1..HAL_LIGHT_PWM_MAX: on at that level, boost enabled; 0: off. */
+/*
+ * pwm 1..HAL_LIGHT_PWM_MAX: on at that level, boost enabled; 0: off. The S75's RAM boot refuses
+ * to switch on (-EPERM): the boost also feeds its flash LED (doc/hw/board-s75.md facts 45-47).
+ */
 int hal_light_display(unsigned int pwm);

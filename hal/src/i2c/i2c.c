@@ -16,6 +16,7 @@
 
 #ifdef FW89_RAMBOOT
 #include <board.h>
+#include <hal/pmic.h>
 
 #include "../pmic/pmic-allow.h"
 #endif
@@ -174,6 +175,11 @@ static int read_locked(uint8_t addr, uint8_t *data, size_t n) {
 static int pmic_gate(uint8_t addr, const uint8_t *data, size_t n) {
 	if (addr != FW89_BOARD_PMIC_I2C_ADDR)
 		return 0;
+	if (n > 1 && !hal_pmic_id_allowed(hal_pmic_id())) {
+		hal_log(HAL_LOG_ERR, "pmic: refused 0x%02x (PMIC id 0x%02x: no stock values traced for it)",
+		        data[0], hal_pmic_id());
+		return -EPERM;
+	}
 	for (size_t i = 1; i < n; i++) {
 		uint8_t reg = (uint8_t)(data[0] + i - 1);
 

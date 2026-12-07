@@ -27,11 +27,11 @@
 #include "ui/ui.h"
 #include "ui_assert.h"
 
-#define BUF_ROWS     (UI_DENSITY_COMPACT ? 44 : 40)
-#define STACK_SIZE   16384
-#define MAX_WAIT_MS  50
-#define CFG_DATA     "/data/fw89-test.cfg"
-#define CFG_CARD     "/card/fw89-test.cfg"
+#define BUF_ROWS    (UI_DENSITY_COMPACT ? 44 : 40)
+#define STACK_SIZE  16384
+#define MAX_WAIT_MS 50
+#define CFG_DATA    "/data/fw89-test.cfg"
+#define CFG_CARD    "/card/fw89-test.cfg"
 /* A UI thread stuck this long switches the phone off (platform/watchdog.h). */
 #define WDT_TIMEOUT_MS 20000
 
@@ -258,4 +258,7 @@ void ui_pause(void) {
 	char *argv[] = {a0, a1};
 	if (cmd.started)
 		ui_command(2, argv);
+	/* LVGL returns before its last area has left by DMA; the caller wants the display free. */
+	while (flushing)
+		usleep(1000);
 }

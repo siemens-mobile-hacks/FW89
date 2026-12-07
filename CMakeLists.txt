@@ -134,6 +134,7 @@ endfunction()
 # hal/ and platform/ do through the NuttX board's Make.defs.
 option(FW89_RAMBOOT "RAM-boot payload" OFF)
 option(FW89_RAMBOOT_CARD_WRITE "RAM-boot payload that may write the card" OFF)
+option(FW89_RAMBOOT_SAMPLES "RAM-boot payload that writes assets/samples to /data/music/samples" OFF)
 if(FW89_RAMBOOT)
 	add_compile_definitions(FW89_RAMBOOT=1)
 	if(FW89_RAMBOOT_CARD_WRITE)

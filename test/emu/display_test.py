@@ -7,8 +7,9 @@ user's fullflash, boots it with the serial console and a PMIC and GPIO trace, se
 "fw89 display-test" and checks
   - the screen after the windowed drawing and again after the timed full-screen updates, each
     equal to test/emu/<board>/goldens/display-test.png (exactly);
-  - the panel id line: "ok" on the EL71; on the S75 the emulator's SSD1286 can't be read
-    (doc/emu-gaps/2026-12-06-ssd1286-no-id-read.md), so a mismatch is only reported;
+  - the panel line: id "ok" on the EL71; on the S75 the id isn't read (as in stock) and the panel
+    strap says "unknown" in the emulator, which reads it as all low
+    (doc/emu-gaps/2026-12-06-s75-panel-strap.md), so FW89 takes the SSD1286 as the stock does;
   - the full-screen update time, printed as "full-screen update: ...";
   - the backlight in the PMIC trace: LIGHT_CONTROL 0x3E (boost on), then LIGHT_PWM1 0 and
     LIGHT_CONTROL 0x3A (off), then 0x3E again; LED_FL_OFF (GPIO 43) driven low. The emulator
@@ -129,17 +130,23 @@ def check(a, base):
     for line in serial.splitlines():
         if line.startswith('display-test: FAIL'):
             failures.append(line.strip())
-    m = re.search(r'display-test: panel (\S+) (\d+x\d+) id (0x[0-9a-f]+) (ok|mismatch)', serial)
+    m = re.search(r'display-test: panel (\S+) (\d+x\d+) id (0x[0-9a-f]+) (ok|mismatch|unread) '
+                  r'detected (\S+)', serial)
     if not m:
         failures.append('no panel line')
     else:
-        print(f'panel: {m.group(1)} {m.group(2)} id {m.group(3)} {m.group(4)}', flush=True)
-        if m.group(4) != 'ok':
-            if a.board == 's75':
-                print('panel: id not readable in the emulator '
-                      '(doc/emu-gaps/2026-12-06-ssd1286-no-id-read.md)', flush=True)
+        print(f'panel: {m.group(1)} {m.group(2)} id {m.group(3)} {m.group(4)} '
+              f'detected {m.group(5)}', flush=True)
+        if a.board == 's75':
+            if m.group(4) != 'unread':
+                failures.append(f'S75 panel id read ({m.group(4)}); the stock never reads it')
+            if m.group(5) != 'unknown':
+                failures.append(f'S75 panel strap {m.group(5)}; the emulator reads it as unknown')
             else:
-                failures.append(f'panel id {m.group(3)} does not match')
+                print('panel: strap unknown in the emulator '
+                      '(doc/emu-gaps/2026-12-06-s75-panel-strap.md)', flush=True)
+        elif m.group(4) != 'ok' or m.group(5) != 'none':
+            failures.append(f'panel id {m.group(3)} {m.group(4)}, detected {m.group(5)}')
     m = re.search(r'display-test: full-screen update avg (\d+) us min (\d+) max (\d+) runs (\d+)',
                   serial)
     if not m:

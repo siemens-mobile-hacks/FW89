@@ -102,4 +102,9 @@ int dsp_pcm_write(const int16_t *samples, size_t n);
 int dsp_pcm_volume(unsigned int step);
 /* Plays out what is queued, then silence, and stops (the stock stop sequence). */
 int dsp_pcm_stop(void);
+/* Stops the stream for good (switch-off): a later dsp_pcm_start() returns -ESHUTDOWN. Safe while
+ * another thread is writing. */
+int dsp_pcm_shutdown(void);
 bool dsp_pcm_running(void);
+/* The volume step playback runs at, 0 when stopped. */
+unsigned int dsp_pcm_step(void);

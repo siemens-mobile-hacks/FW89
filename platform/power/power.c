@@ -74,8 +74,7 @@ int power_battery_read(struct power_battery *bat) {
 
 void power_off(void) {
 	hal_log(HAL_LOG_INFO, "power: off");
-	if (dsp_pcm_running())
-		dsp_pcm_stop();
+	dsp_pcm_shutdown();
 	dsp_power_down();
 	int ret = hal_pmic_switch_off_supplies();
 	if (ret < 0)

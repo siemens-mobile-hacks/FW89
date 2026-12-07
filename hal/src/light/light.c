@@ -7,6 +7,10 @@
  *
  * The boost converter also needs not both VSIM1CTRL and LED_FL_OFF high; FW89 drives LED_FL_OFF
  * low as a GPIO, where the stock firmware hands the pin to the TPU (T_OUT0) at level low.
+ *
+ * VBOOST also feeds the camera flash LED and the slider LED. On the EL71 their switches are SGOLD2
+ * pins, put in the stock's rest state (output low) before the boost can start; the stock later
+ * hands LED_FL_TRIG to ALT4 at level low (doc/hw/board-el71.md facts 51, 52, 63).
  */
 #include <errno.h>
 #include <stdbool.h>
@@ -27,7 +31,9 @@
 	        D1094XX_LIGHT_CONTROL_PWM2_EN | D1094XX_LIGHT_CONTROL_MASTER_EN)
 #define CONTROL_BOOST (CONTROL_IDLE | D1094XX_LIGHT_CONTROL_LED2_EN)
 
-static bool on;
+#define OUT_LOW (GPIO_PS_MANUAL | GPIO_DIR_OUT | GPIO_DATA_LOW)
+
+static bool on, initialized;
 
 int hal_light_init(void) {
 	static const uint8_t regs[][2] = {
@@ -40,9 +46,16 @@ int hal_light_init(void) {
 
 	if (ret < 0)
 		return ret;
-	GPIO_PIN(FW89_GPIO_LED_FL_OFF) = GPIO_PS_MANUAL | GPIO_DIR_OUT | GPIO_DATA_LOW;
+#ifdef FW89_BOARD_EL71
+	GPIO_PIN(FW89_GPIO_LED_FL_EN) = OUT_LOW;
+	GPIO_PIN(FW89_GPIO_LED_FL_TRIG) = OUT_LOW;
+	GPIO_PIN(FW89_GPIO_LIGHT_PWM3) = OUT_LOW;
+#endif
+	GPIO_PIN(FW89_GPIO_LED_FL_OFF) = OUT_LOW;
 	on = false;
-	return hal_pmic_write_seq(regs, sizeof(regs) / sizeof(regs[0]));
+	ret = hal_pmic_write_seq(regs, sizeof(regs) / sizeof(regs[0]));
+	initialized = ret == 0;
+	return ret;
 }
 
 int hal_light_display(unsigned int pwm) {
@@ -58,6 +71,12 @@ int hal_light_display(unsigned int pwm) {
 	}
 	if (on)
 		return hal_pmic_write(D1094XX_LIGHT_PWM1, (uint8_t)pwm);
+	if (!initialized)
+		return -ENODEV;
+#if defined(FW89_BOARD_S75) && defined(FW89_RAMBOOT)
+	/* VBOOST also feeds the flash LED, which FW89 can't hold off yet (board-s75.md facts 45-47). */
+	return -EPERM;
+#endif
 
 	static const uint8_t boost_on[][2] = {
 	        {D1094XX_LIGHT_ENABLE, ENABLE_ALL},

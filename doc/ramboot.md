@@ -17,7 +17,7 @@ python3 tools/fw89.py build --board s75 --config bare --ram   # the bare-metal f
 |---|---|
 | `build/<board>-ram-debug/fw89-<board>.bin` | full FW89, debug build (NuttX config `fw89-ram-debug`) |
 | `build/<board>-ram/fw89-<board>.bin` | full FW89, release build (`fw89-ram`) |
-| `build/<board>-ram/fw89-bare.bin` | `os/bare`'s first light: banner, SDRAM test above the image, 1 s heartbeats |
+| `build/<board>-ram/fw89-bare.bin` | `os/bare`'s first light: banner, SDRAM test above the image, 1 s heartbeats; after 20 it stops serving the PMIC watchdog ("Ending a session") |
 | `build/<board>-ram-cardwrite[-debug]/` | `--ram --card-write`: the same, allowed to write the memory card |
 
 The `.bin` is the payload for `boot.sh`: an ARM branch at 0x00, the bsp's `PMB8876` header at 0x04
@@ -39,7 +39,7 @@ release, 3.24 MB debug; bare 4.8 KB.
 | PMIC watchdog | pin driven low then high | pin level kept, first toggle 1 s later ([hw/uart-boot.md](hw/uart-boot.md) fact 13) |
 | Console | 115200 | the rate `boot.sh --speed` set, measured from USART0 before the clock switch |
 | `/data` | littlefs on the flash's data region | littlefs on a 1 MiB RAM MTD, empty at every start (`CONFIG_FW89_RAMBOOT_DATA_SIZE`) |
-| DSP stream | from FW89's stock region | read in place from the stock firmware (`[dsp] stream` of the board overlay), same hash check |
+| DSP stream | from FW89's stock region | read in place from the stock firmware: the board overlay's `[dsp] stream` address first, else a search of the stock firmware's area for a stream with an accepted hash, so other firmware versions work too (the owner's S75 v47 has it at 0xA0CBE718, [hw/dsp-boot.md](hw/dsp-boot.md) fact 23) |
 | Memory card | read/write | **read-only**: the card driver reports it as not write-able, so FAT mounts it read-only (NuttX patch 0003) and refuses changes with EROFS; `platform/sd` refuses every write as well (`--card-write` turns writes on) |
 | PMIC | every value FW89 needs | **only the stock's values** (below); CHARGE_CONTROL never written |
 | Backlight, volume at start | level 5, step 10/12 | level 1 (PWM 0x08), step 2 |
@@ -76,15 +76,22 @@ S-S75 and S-EL71, and the earlier audio traces). `test/host/tools/test_ramboot.p
 compiled list against that table for both boards; `test/emu/ramboot_test.py` checks every PMIC
 write in its traces against it.
 
+The list was traced on the Dialog part 0x85. It holds for the stock's PMIC types 2 and 3
+(signatures 0x85 and 0x05, any revision), which take the same code paths
+([hw/pmic.md](hw/pmic.md) facts 16-19); the owner's S75 has the ST part 0x25 (type 3). Before
+the list, `hal/i2c` checks the identification read at start (`hal_pmic_id_allowed()`): for any
+other part every PMIC write is refused with `pmic: refused 0x<reg> (PMIC id 0x<id>: no stock
+values traced for it)`. Register reads are never refused.
+
 | Register | Allowed values | Stock source |
 |---|---|---|
 | 0x03 IRQ_MASK_1 | 0A | boot, both |
 | 0x04 IRQ_MASK_2 | 40 | boot, both |
 | 0x06 SUPPLY_ENABLE_1 | 0D, 1D | boot (0D, then 1D with audio), switch-off 0D, both |
 | 0x0A SUPPLY_MODE | 06 | boot, both |
-| 0x0C LIGHT_ENABLE | 05, 07 | backlight on, both |
+| 0x0C LIGHT_ENABLE | 07; EL71 also 05 | light init; EL71 backlight on |
 | 0x12, 0x13 LIGHT_PWM1/2 | S75 00-28 and 40; EL71 00-40 | backlight fade and boot peak |
-| 0x14 LIGHT_CONTROL | 3A, 3E | backlight off/on, both |
+| 0x14 LIGHT_CONTROL | 3A; EL71 also 3E | boost off; EL71 boost on (backlight) |
 | 0x40, 0x41, 0x45, 0x51, 0x54 GAIN_0/1/3/6/9 | 39 | boot; S75 playback stop (40, 41) |
 | 0x44 GAIN_2 | 79 | boot, both |
 | 0x42 MONO_CONTROL | 00; S75 01, EL71 02 | playback stop / start |
@@ -104,7 +111,24 @@ write in its traces against it.
 Not allowed, on purpose: CHARGE_CONTROL (0x10; D38: RAM boot never touches charging, so
 `power_charger_init()` skips its start-up bit-3 clear, and the fault-event clear would be refused
 and logged); POWER on the S75 (its switch-off then ends as the stock's does, with the 112.5 ms
-watchdog toggles, [hw/pmic.md](hw/pmic.md) fact 14); the S75 headset route (never traced, D11).
+watchdog toggles, [hw/pmic.md](hw/pmic.md) fact 14); the S75 headset route (never traced, D11);
+the S75's backlight-on values LIGHT_ENABLE 05 and LIGHT_CONTROL 3E. LIGHT_CONTROL's LED2 bit is
+EXTBOOST_EN, and the S75's boost output VBOOST also feeds the camera flash LED, whose enable is a
+W2182 output FW89 can't set yet ([hw/board-s75.md](hw/board-s75.md) facts 45–47). With them
+the owner's S75 lit the flash LED steadily (run 6,
+[hw/s75-hardware-run-1.md](hw/s75-hardware-run-1.md)).
+
+**S75 display: off in RAM boot.** For the same reason the S75's RAM boot leaves the W2182
+unpowered (MM_EN, GPIO 112, is never driven, as the boot ROM leaves it), `hal_dif_init()` returns
+-ENODEV with `dif: W2182 left unpowered: without its set-up the flash LED turns on`, the display
+and UI don't start (`fw89_main: ui -19`), and `hal_light_display()` refuses to switch the
+backlight on. The S75 display needs the stock's W2182 register set-up first
+([hw/display.md](hw/display.md) facts 30, 31, 45). The EL71 is unchanged.
+
+**S75 sound: none in RAM boot.** The S75's I2S link from the SGOLD2 to the PMIC passes through
+the W2182 too ([hw/board-s75.md](hw/board-s75.md) facts 29, 48, 49): tones and the player run and
+the PMIC is set up with the stock's values, but the speaker stays silent until the W2182 set-up
+exists.
 FW89's audio supply write is the stock's whole value 0x1D in RAM-boot images, not the
 read-modify-write of the flash image (which gives 0x3F after reset, a value the stock never
 writes).
@@ -114,19 +138,40 @@ volume starts at step 2 (S75 0xA3, EL71 0x98): the DSP manager's default step an
 default level (1 of 20, which maps to step 2). Its top step is the stock's maximum (0x87 and
 0x82).
 
-## Loading with boot.sh (S75 first, PL2303 cable)
+## Loading with boot.sh (S75 first, FT232R cable)
 
 `boot.sh` sends the preloader at the boot ROM's 115200 baud, switches to `--speed` with SET_SPEED,
 loads the payload in 4 KiB LZ4-compressed requests and starts it, then prints the phone's serial
 output until a NUL byte or Ctrl-C. It doesn't send the keyboard to the phone. FW89 keeps the
 console at the `--speed` rate.
 
-**Speed.** The bsp's default is 1,625,000 baud, which is exact for the phone (26 MHz / 16) but not
-a standard rate: only PL2303 chips that take a free divisor (HXD, TA, GC) can make it, and
-counterfeit "HX" chips often can't. Don't use it. **921600** is a standard rate of every PL2303 HX
-family chip (the phone makes 920,410, −0.13 %); **115200** works on every PL2303 and is the
-fallback. The bsp's host lists the PL2303 (067B:2303) among its adapters; `doc/wine_baudrate_fix`
-is only about non-standard rates under Wine.
+**Speed: 115200 is the reliable path; faster rates need the host fix.** The owner's cable is an
+FTDI **FT232R** (the PL2303 one was broken). On the owner's S75
+([hw/s75-hardware-run-1.md](hw/s75-hardware-run-1.md); [hw/uart-boot.md](hw/uart-boot.md)
+facts 14-18):
+
+- **The race:** boot.sh's host library sends SET_SPEED, waits for `drain()` and switches its own
+  rate at once. With the FT232R the end of the request was still leaving the adapter, the phone
+  got a broken request, dropped it without an answer and stayed at 115200; every HELLO at the new
+  rate then failed (`Timeout, preloader is not responding.` right after `CPU detected`). 921600
+  failed once in one try, 460800 twice in three.
+- **The fix:** a 20 ms pause after `drain()` in `Preloader89.setSpeed()` (@sie-js/serial). With it
+  the owner's phone loaded at 460800 and 614400 without a failure. It is a local change in the
+  owner's copy (/workspace/FW89-hw/bsp/node_modules), not in the bsp or this repo; the report for
+  the bsp and @sie-js/serial is
+  [emu-gaps/2026-12-06-bsp-set-speed-unrecoverable.md](emu-gaps/2026-12-06-bsp-set-speed-unrecoverable.md).
+- **Measured with the FT232R:** 115200 (no switch: works without the fix); with the fix 460800,
+  614400 and **921600** load and run (921600: about 30 s for the S75 debug payload; the owner's
+  helper now defaults to it). **1228800 isn't usable:** the FT232R makes 1.2 MBd there (−2.3 %);
+  the load completed but FW89's console was garbled.
+- **Without the fix:** use 115200 (`./s75.sh fw89-slow` on the owner's PC; the S75 debug load
+  takes about 2.5 min). 460800 then works about one time in three; after a timeout take the
+  battery out and try again (the preloader stops serving the PMIC watchdog after a lost switch,
+  and the phone switches itself off a few seconds later anyway).
+- The bsp's default **1,625,000** (exact for the phone: 26 MHz / 16, BG 0, FDV 0) **can't be made
+  by an FT232R**: it divides 3 MHz by n ≥ 2 in steps of 1/8 (plus the special 3 MHz and 2 MHz),
+  so the nearest rates are 1.5 MBd (−7.7 %) and 2 MBd (+23 %). Always pass `--speed`
+  ([emu-gaps/2026-12-06-bsp-default-speed-ft232r.md](emu-gaps/2026-12-06-bsp-default-speed-ft232r.md)).
 
 **Load times** (`node tools/ramboot/loadtime.mjs PAYLOAD…`: the bytes on the wire after the host's
 own LZ4, the preloader's bitwise CRC at 26 MHz per request and at GO, and 2 ms of USB turnaround
@@ -140,15 +185,15 @@ per request; an estimate, check it against the first real load):
 | EL71 release | 3.15 MB | 2.17 MB (69 %) | ~3 min 30 s | ~66 s | ~42 s |
 | EL71 debug | 3.24 MB | 2.24 MB (69 %) | ~3 min 35 s | ~68 s | ~44 s |
 
-About 11 s of the S75 debug load at 921600 is the preloader's bitwise CRC (11 ms per request and
+About 11 s of the S75 debug load is the preloader's bitwise CRC (11 ms per request and
 5.7 s at GO), not the cable. The full image is acceptable even at 115200 (two and a half minutes),
 so no smaller payload is needed. The release build saves little (the decoders are in both) and has
 no console commands, so use the debug build. A smaller payload (a small first stage that
 unpacks the rest on the phone) would gain little: the host already compresses every 4 KiB
 request with LZ4, and even deflate over the whole image (`gzip -9`, 1.17 MB for the S75 debug
-payload against 1.59 MB on the wire) would save about 5 s at 921600 and 40 s at 115200.
+payload against 1.59 MB on the wire) would save about 9 s at 460800 and 40 s at 115200.
 
-**Command lines** (Linux; the PL2303 shows up as `/dev/ttyUSB0`, check with `ls -l /dev/serial/by-id/`):
+**Command lines** (Linux; the FT232R shows up as `/dev/ttyUSB0`, check with `ls -l /dev/serial/by-id/`):
 
 ```sh
 cd /path/to/FW89
@@ -161,12 +206,13 @@ cmake -S third_party/bsp/examples/chip_id -B tmp/chip_id -DBOARD=siemens-s75 && 
 third_party/bsp/boot.sh -d /dev/ttyUSB0 --speed 115200 tmp/chip_id/app.bin
 # 1. FW89's bare-metal payload, slow and small
 third_party/bsp/boot.sh -d /dev/ttyUSB0 --speed 115200 build/s75-ram/fw89-bare.bin
-# 2. full FW89 with the debug console
-third_party/bsp/boot.sh -d /dev/ttyUSB0 --speed 921600 build/s75-ram-debug/fw89-s75.bin
-#    the same at the fallback rate, if 921600 loses bytes (the load stops with a timeout)
+# 2. full FW89 with the debug console, at the reliable rate (no speed switch)
 third_party/bsp/boot.sh -d /dev/ttyUSB0 --speed 115200 build/s75-ram-debug/fw89-s75.bin
-# 3. typing commands: after "fw89_main: ui 0", Ctrl-C boot.sh and open a terminal at the same rate
-picocom --baud 921600 --noreset /dev/ttyUSB0
+#    faster: needs the 20 ms pause after drain() in the host library (see "Speed"); without it
+#    the switch often fails ("preloader is not responding"): battery out, try again
+third_party/bsp/boot.sh -d /dev/ttyUSB0 --speed 921600 build/s75-ram-debug/fw89-s75.bin
+# 3. typing commands: after "fw89_main: ui …", Ctrl-C boot.sh and open a terminal at the same rate
+picocom --baud 115200 --noreset /dev/ttyUSB0
 ```
 
 On the EL71 the same with `el71` in the paths.
@@ -174,7 +220,7 @@ On the EL71 the same with `el71` in the paths.
 ## Hardware instructions (for T7.4)
 
 1. **Before:** charger unplugged; battery charged; the cable in the phone's connector and the
-   PL2303 in the PC; the phone **switched off**. Build the payloads on the PC first.
+   FT232R in the PC; the phone **switched off**. Build the payloads on the PC first.
 2. **Enter UART boot:** run the `boot.sh` line. It prints `Waiting for BootROM...`, sends the
    boot ROM's wake-up bytes and toggles DTR (which switches the phone on with cables wired for
    it). Then press the red key briefly (don't hold it). The boot ROM answers the host instead of
@@ -194,18 +240,32 @@ On the EL71 the same with `el71` in the paths.
    HB 2
    ```
 
-   Full FW89 adds `pmic: id 0x85 …`, `data: /data littlefs in RAM, 1024 KiB`,
-   `dsp: booted mask 0x0801 stream 14752 bytes sha256 c7e5cd6a …`, `display: ssd1286 132x176`,
-   `fw89_main: ui 0`, and the screen lights at its lowest level.
+   Full FW89 adds `tick: GPTU0 … Hz against the STM` right at the start and, 1 s later,
+   `tick: 100 ticks in … GPTU0 interrupts`: note both numbers ([hw/timers.md](hw/timers.md)
+   facts 9, 11). Then `pmic: id 0x85 …` (0x25 on the owner's S75, an ST part),
+   `data: /data littlefs in RAM, 1024 KiB`, on a stock version other than the overlay's
+   `dsp: stream found at 0x…, not 0x…`, `dsp: booted mask 0x0801 stream 14752 bytes sha256
+   c7e5cd6a …`, then on the S75 `dif: W2182 left unpowered: …` and `fw89_main: ui -19` (screen
+   and backlight stay dark, the console keeps working), on the EL71 `fw89_main: ui 0` and the
+   screen lights at its lowest level.
 4. **Stop and investigate, don't retry blindly, if:**
    - `EBL code is denied by bootloader.`: the chip is a secure-boot (r17) part; the bsp's
      unsigned preloader is refused and nothing ran. FW89 has no signed path (and won't forge one).
    - nothing after `Waiting for BootROM...`: wrong port, cable not seated, or the key press came
      too early or late; take the battery out, put it back, try again.
+   - `Timeout, preloader is not responding.` right after `CPU detected`: the speed switch was
+     lost (the race under "Speed"). Battery out, then again, or use 115200.
    - the load stops with a timeout: use 115200.
-   - any line `pmic: refused …`: FW89 wanted a PMIC value the stock never writes; it wasn't
-     written. Note the line for the coordinator.
-5. **Back to stock:** take the battery out. Nothing on the phone was changed.
+   - any line `pmic: refused …`: FW89 wanted a PMIC value the stock never writes, or the PMIC
+     isn't a part the list holds for; it wasn't written. Note the line for the coordinator.
+   - **any light from the camera flash LED** on the back, or the S75's screen backlight coming on:
+     take the battery out at once (a flash LED left on heats up) and report it; FW89 must never
+     switch either on in RAM boot.
+   - `display: panel strap abc: lr38826a` or `pcf8882`: a panel FW89 has no driver for; the
+     display stays off, the rest runs.
+   - `dif: DMA timeout: …` (two lines): the display's pixel DMA didn't finish; note both lines.
+5. **Back to stock:** end the session without the battery where possible (below, "Ending a
+   session"); otherwise take the battery out. Nothing on the phone was changed.
 
 ## Reading the S75's RS-MMC card (T3.4b)
 
@@ -224,8 +284,9 @@ MMC card, which FW89 refused then. FW89 now reads MMC, RS-MMC and MMCmobile card
   refuses writes (two layers, above). The PMIC sees only the allow-listed stock writes.
 - **Steps** (card in the phone, as it is; charger unplugged):
   ```sh
+  # 921600 needs the host fix under "Speed" above; without it use 115200 in both lines
   third_party/bsp/boot.sh -d /dev/ttyUSB0 --speed 921600 build/s75-ram-debug/fw89-s75.bin
-  # after "fw89_main: ui 0": Ctrl-C, then
+  # after "fw89_main: ui …" (the card works without the UI): Ctrl-C, then
   picocom --baud 921600 --noreset /dev/ttyUSB0
   fw89 card info
   fw89 fs ls /card
@@ -256,6 +317,25 @@ MMC card, which FW89 refused then. FW89 now reads MMC, RS-MMC and MMCmobile card
   `mmc … clock 12000000` line, the read-only mount, a refused write, MP3 playback from the card
   and that the card image is byte-identical afterwards.
 
+## Ending a session
+
+The EL71's battery is hard to take out, so every payload can end on its own:
+
+- **Bare payload:** after `HB 20` it prints `PM_WADOG: no longer served, the PMIC switches the
+  phone off within about 3 s` and stops serving the PMIC watchdog, as a stock hang would
+  ([hw/watchdog.md](hw/watchdog.md) facts 10, 11, 21: the maximum is probably 3 s, at least
+  2.2 s). The PMIC turns the phone off and records "watchdog max" (TURNOFF_REASON bit 1). It
+  turns off, not resets: with no charger the phone stays off until the red key is pressed (from
+  the register's meaning; not yet seen on hardware). `FW89_BARE_HEARTBEATS=N os/bare/build.sh
+  --ram <board>` changes the count; 0 serves forever.
+- **Full FW89:** `fw89 poweroff` on the console, or holding the red key in the UI, runs the
+  stock switch-off: DSP down, SUPPLY_ENABLE_1 = 0x0D, backlight off, PM_CHARGE_UC low, then the
+  request POWER = 0x14 ([hw/pmic.md](hw/pmic.md) fact 13; allow-listed for the EL71 only) and the
+  stock's watchdog loop (a toggle every 112.5 ms, below the window's minimum). If the request
+  fails (refused or I2C error), the same loop is the fallback, as in the stock. The S75 never
+  writes POWER, so there the loop alone switches the phone off, as the stock's S75 does.
+- If none of that ends it: battery out.
+
 ## What can still change the phone's state, and how it is prevented
 
 | What | Why it's safe or how it's prevented |
@@ -266,11 +346,13 @@ MMC card, which FW89 refused then. FW89 now reads MMC, RS-MMC and MMCmobile card
 | Memory card | read-only unless built with `--card-write`, in two layers: FAT mounts a card that isn't write-able read-only and refuses opens for writing, creating, truncating, unlink, mkdir, rmdir and rename with EROFS before anything reaches its cache, and its sector writer refuses as a backstop (`os/nuttx/patches/0003-fat-read-only-media.patch`; NuttX's `mount()` ignores `MS_RDONLY`); below it `platform/sd` refuses every write. Refusing in the driver alone isn't enough: FAT caches the new directory entry, fails to write it back and can't read the card any more until it is remounted (found by this task's test) |
 | RTC (date and time) | FW89 never sets the clock at start (D34); `fw89 time set` and a clock setting in the UI would change it: don't use them in RAM-boot tests (the stock firmware sets the time again) |
 | Battery | no charging, so a long session discharges it; the PMIC's undervoltage cut-off protects it as with stock |
-| Speaker and backlight | start at the lowest level; the highest reachable levels are the stock's own maxima |
+| Speaker and backlight | start at the lowest level; the highest reachable levels are the stock's own maxima. On the S75 the backlight stays off (below) |
+| Camera flash LED and slider LED (EL71) | their switches are SGOLD2 pins (GPIO 63, 112, 17), put in the stock's rest state, output low, by `hal_light_init()` before the boost can start; the gates have 100K pull-downs too; the emulator test checks the three pins are at rest before LIGHT_CONTROL first enables the boost ([hw/board-el71.md](hw/board-el71.md) facts 63, 64) |
+| Camera flash LED (S75) | its supply is the backlight's boost and its enable a W2182 output: RAM boot leaves the W2182 unpowered, `hal_light_display()` refuses to start the boost and the allow-list refuses LIGHT_CONTROL 3E on the S75; the emulator test checks that GPIO 63 and 112 are never driven high and that LIGHT_CONTROL never enables the boost |
 | SIM and radio | RAM-boot builds have no telephony (`--telephony` is refused with `--ram`); FW89 v1 doesn't talk to the SIM |
 | GPIOs, DSP, display, SDRAM | volatile, reset with the battery |
 | Serial-switch enable (SERIAL_EN) | never driven by FW89, so the console stays as the boot ROM left it |
-| A hang | the PMIC watchdog switches the phone off as it would on stock; take the battery out |
+| A hang | the PMIC watchdog switches the phone off as it would on stock (the bare payload ends this way on purpose after 20 heartbeats); take the battery out if it doesn't |
 
 ## Emulator test
 
@@ -278,8 +360,13 @@ MMC card, which FW89 refused then. FW89 now reads MMC, RS-MMC and MMCmobile card
 payloads through `boot.sh` in the emulator's serial-boot mode (`emu.py start … --rw --serial
 --wait-serial`: the emulator waits in the boot ROM; `boot.sh -d build/run/<name>/serial.pty`) on a
 copy of the user's fullflash, and checks the banner, display test against the flash build's
-golden, key log, `power-info`, `dsp-info`, a 1 s tone at step 2 in the WAV, a read-only card
+golden (on the S75: that the display is refused with the W2182 unpowered), key log,
+`power-info`, `dsp-info`, a 1 s tone at step 2 in the WAV, a read-only card
 (listing works, a write fails with EROFS and leaves no file behind, the card directory is
 unchanged), a 2 s stereo 44.1 kHz MP3 played from the card by audiod at the start volume (status
-and WAV), that every PMIC write is a stock one and none goes to CHARGE_CONTROL, and that the
-flash copy is byte-identical afterwards.
+and WAV), the tick's two lines (GPTU0 measured at 26 MHz, 100 ticks in about 100 interrupts)
+and `fw89 time` advancing with the RTC over 30 s, that every PMIC write is a stock one and none goes to CHARGE_CONTROL, that the flash
+LED's pins stay off (GPIO 63 and 112 never driven high; on the S75 no LIGHT_CONTROL write with
+EXTBOOST_EN; on the EL71 GPIO 63, 112 and 17 at rest before the boost starts), that the bare
+payload gives up PM_WADOG after `HB 20`, that `fw89 poweroff` on the EL71 writes POWER = 0x14
+(the emulator doesn't switch off), and that the flash copy is byte-identical afterwards.

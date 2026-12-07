@@ -30,11 +30,16 @@ static const struct allow allowed[] = {
         ONE(D1094XX_SUPPLY_ENABLE_1, 0x0D),
         ONE(D1094XX_SUPPLY_ENABLE_1, 0x1D),
         ONE(D1094XX_SUPPLY_MODE, 0x06),
-        /* Backlight (display.md facts 33-35): every PWM value of the stock's fade. */
-        ONE(D1094XX_LIGHT_ENABLE, 0x05),
+        /*
+         * Backlight (display.md facts 33-35): every PWM value of the stock's fade. Not the S75's
+         * boost: VBOOST also feeds its flash LED (board-s75.md facts 45-47).
+         */
         ONE(D1094XX_LIGHT_ENABLE, 0x07),
         ONE(D1094XX_LIGHT_CONTROL, 0x3A),
+#ifndef FW89_BOARD_S75
+        ONE(D1094XX_LIGHT_ENABLE, 0x05),
         ONE(D1094XX_LIGHT_CONTROL, 0x3E),
+#endif
 #if defined(FW89_BOARD_S75)
         RANGE(D1094XX_LIGHT_PWM1, 0x00, 0x28),
         ONE(D1094XX_LIGHT_PWM1, 0x40),
@@ -97,6 +102,12 @@ static const struct allow allowed[] = {
         ONE(D1094XX_POWER, 0x14),
 #endif
 };
+
+bool hal_pmic_id_allowed(uint8_t id) {
+	uint8_t signature = id & 0x87u;
+
+	return signature == 0x85u || signature == 0x05u;
+}
 
 bool hal_pmic_allowed(uint8_t reg, uint8_t value) {
 	for (unsigned i = 0; i < sizeof(allowed) / sizeof(allowed[0]); i++) {

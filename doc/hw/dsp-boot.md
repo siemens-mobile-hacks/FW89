@@ -30,6 +30,7 @@ are the stream's own record payloads. The SHA-256 values are of the extractor's 
 | el71 | 0801 | 0xA0C83C18 | 14742 | 6809 | 452 | P:0020 | e8c1e3dd24bc5814349e15d35405751c5e9f6bfe6b5ae7b935859e7fcb50dc7b | 2fe0576add776a29994cbe1f5fd14b63139fcad5c88f05049bd70b63839674b2 | 800f0be08c69b165d33b8a3b8a8bcb5526dab1b833139c83c40f9f2ca274b125 |
 | s75 | 0800 | 0xA0CBE7B0 | 3536 | 1646 | 93 | P:0020 | identical to el71 0800 | identical | identical |
 | s75 | 0801 | 0xA0CBF584 | 14752 | 6814 | 452 | P:0020 | c7e5cd6a4ca0e5fb52810a3c783b8c28d1898150ee5a866522dfe5ac3a49977b | ce623da5cdda96764c4c69ef924e873d61f4c75cad40ef67c83b5828c26d4811 | 800f0be08c69b165d33b8a3b8a8bcb5526dab1b833139c83c40f9f2ca274b125 (= el71) |
+| s75 (v47, owner's phone) | 0801 | 0xA0CBE718 | 14752 | 6814 | 452 | P:0020 | identical to s75 v40 0801 | — | — |
 
 Fullflashes used: EL71v45 (`FW89_FULLFLASH_EL71`, SHA-256 467c166b…8e2c27), S75v40
 (`FW89_FULLFLASH_S75`, SHA-256 ac28e7b1…cd177d9).
@@ -47,7 +48,9 @@ perl third_party/bsp/tools/dsp/extract_dsp_firmware.pl --address 0xA0CBF584 --ou
 (cd tmp/x && sha256sum */container.bin */pram.bin */dram.bin)
 ```
 
-Checked on 2026-12-06: all twelve hashes match the table.
+Checked on 2026-12-06: all twelve hashes match the table. The v47 row comes from FW89's own
+parser (`dsp_stream_at()`/`dsp_stream_check()` over the owner's S75 v47 backup, 36 records, the
+same SHA-256 as v40's), not from the extractor; the backup isn't committed or named here.
 
 ## Facts
 
@@ -75,9 +78,10 @@ Trace names are defined under [How the traces were made](#how-the-traces-were-ma
 
 | 18 | The streams are **stored** as records of at most 256 words (EL71: 26 × 256 + 89 program words from P:0000, then P:1FC0 and the DLOAD records of fact 8; S75 the same with 94). The stock firmware sends the stored records as they are; fact 8's chunking is the stream's own. FW89 sends them unchanged too. | el71, s75 | walk of the records at 0xA0C83C18 and 0xA0CBF584 (36 records each, closing BRANCH P:0020); FW89 runs F-EL71, F-S75 (`dsp-info: records=36`) | verified |
 | 19 | **FW89 boot** with the sequence below: mask ID 0x0801 read after DSP_CLC, CGU_OSC and CGU_CON2 as in facts 3–4 without any SCU reset, 36 records and BRANCH in about 1.1 ms of emulated time, and the first runtime command after the BRANCH (READ_DSP, pipe 0) is acknowledged at once. The stock firmware's start has no SCU_RST_REQ write either; a reset (SCU_RST_REQ bit 0, as the bsp's tests do) also returns the DSP to the boot loop with word 0 = 0x0801. | el71, s75 | trace T-EL71-HS 1.2561 s (CLC, OSC, CON2, SCU_DSP_INT, no RST_REQ); FW89 runs F-EL71, F-S75 (`dsp: booted … in 1110 us`); HAL suite `dsp` (start, reset, mask) | verified (emulated) |
-| 20 | **PW_DOWN (31) is refused** after a boot without the stock modem set-up of fact 11: the handler at P:2B5A rejects (clears b1) while D:7CA6 is negative, and D:7CA6 reads 0xFFFF. The stock firmware was never seen sending 31; it gates the DSP clock instead (fact 13). FW89 tries PW_DOWN and falls back to gating; after `hal_dsp_clock(true)` the stream answers READ_DSP again and plays. | el71 | mask ROM listing `0801.txt` P:2B5A–2B63; FW89 run (`dsp: PW_DOWN refused (-5, D:7CA6 = 0xffff), clock gated instead`, tone afterwards); no 31 in traces T-EL71-HS, T-S75-WAV2 | verified (emulated); from stock code (condition) |
+| 20 | **PW_DOWN (31) is refused** (also on the owner's EL71 at `fw89 poweroff`, [el71-hardware-run-1.md](el71-hardware-run-1.md)) after a boot without the stock modem set-up of fact 11: the handler at P:2B5A rejects (clears b1) while D:7CA6 is negative, and D:7CA6 reads 0xFFFF. The stock firmware was never seen sending 31; it gates the DSP clock instead (fact 13). FW89 tries PW_DOWN and falls back to gating; after `hal_dsp_clock(true)` the stream answers READ_DSP again and plays. | el71 | mask ROM listing `0801.txt` P:2B5A–2B63; FW89 run (`dsp: PW_DOWN refused (-5, D:7CA6 = 0xffff), clock gated instead`, tone afterwards); no 31 in traces T-EL71-HS, T-S75-WAV2 | verified (emulated); from stock code (condition) |
 | 21 | **DSP-to-ARM interrupts:** at start-up the stock EL71 enables SCU_DSP_SRC0, SRC1 and SRC3 by setting SRE (0x1000, read-modify-write) and gives VIC lines 57, 58 and 60 priority 0x0A; the S75 enables SRC0 and SRC1 and VIC 57, 58, 60. During PCM playback only SRC1 (VIC 58) fires. | el71, s75 | trace T-EL71-HS 0.964 s (PCs A098576E, A0985788, A0985754); T-S75-WAV2 (PCs A09A2BAA, A09A2BC4) | verified (emulated) |
 | 22 | The boot-pipe round trips work without the stream: DLOAD then DREAD of 8 words at D:1000 and PLOAD then PREAD of 4 words at P:1B00 return the words, before and after a reset. | el71, s75 | HAL suite `dsp` (`tools/emu/haltest.py --suite dsp`) | verified (emulated) |
+| 23 | **RAM boot finds the stream in any stock version.** The stream's flash address changes between firmware versions (S75 v40 0xA0CBF584, v47 0xA0CBE718) while its bytes don't. In RAM boot FW89 tries the board overlay's `[dsp] stream` address, then scans the stock firmware's area (`[flash] fw`, 0xA0080000 + 15 MiB) in 2-byte steps for a chain of records that starts with a PLOAD to P:0000 (fact 18) and ends with a BRANCH, and takes the first whose SHA-256 is one of the overlay's `stream_sha256` (`dsp_stream_search()`); otherwise the DSP is refused as before. When the address differs it logs `dsp: stream found at 0x…, not 0x…, in <n> ms`. | s75 (el71 the same code) | `platform/dsp/stream.c`, `platform/dsp/manager.c`; host test `test_dsp` (`test_search`); `dsp_stream_search()` built for the host and run over the S75 v40 flash and the owner's v47 backup (no hint and the v40 hint): 0xA0CBF584 and 0xA0CBE718, 36 records each | verified (host run on both flashes; emulator v40) |
 
 ## Sequence
 

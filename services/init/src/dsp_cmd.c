@@ -12,10 +12,10 @@
  *   tone: start freq=<hz> seconds=<s> volume=<step> output=<speaker|headset>
  *   tone: done blocks=<n> underruns=<n> silence=<n>
  *   tone: FAIL <step> <errno>
- *   dsp-info: state=<0|-errno> mask=0x<id> personality=<name> volume=<step>
+ *   dsp-info: state=<0|-errno> mask=0x<id> personality=<name> volume=<start step>
  *   dsp-info: stream bytes=<n> records=<n> words=<n> from=0x<addr> sha256=<hex> accepted=<0|1>
  *   dsp-info: pipe<p> sent=<n> rejected=<n> timeouts=<n> max_us=<n>
- *   dsp-info: pcm blocks=<n> requests=<n> underruns=<n> silence=<n>
+ *   dsp-info: pcm blocks=<n> requests=<n> underruns=<n> silence=<n> step=<n>
  *   dsp-power: <down|wake> <0|-errno>
  */
 #include <errno.h>
@@ -241,9 +241,9 @@ int dsp_info_cmd(int argc, char *argv[]) {
 		printf("dsp-info: pipe%u sent=%lu rejected=%lu timeouts=%lu max_us=%lu\n", p,
 		        (unsigned long)info.pipes[p].sent, (unsigned long)info.pipes[p].rejected,
 		        (unsigned long)info.pipes[p].timeouts, (unsigned long)info.pipes[p].max_us);
-	printf("dsp-info: pcm blocks=%lu requests=%lu underruns=%lu silence=%lu\n",
+	printf("dsp-info: pcm blocks=%lu requests=%lu underruns=%lu silence=%lu step=%u\n",
 	        (unsigned long)info.pcm.blocks, (unsigned long)info.pcm.requests,
-	        (unsigned long)info.pcm.underruns, (unsigned long)info.pcm.silence);
+	        (unsigned long)info.pcm.underruns, (unsigned long)info.pcm.silence, dsp_pcm_step());
 	return 0;
 }
 

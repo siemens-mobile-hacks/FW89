@@ -40,7 +40,7 @@ CHIP_CSRCS += pmb887x_idle.c pmb887x_cache.c pmb887x_rtc.c
 HAL_CSRCS = boot.c wdt.c clock.c ebu.c hwid.c stm.c usart.c dif.c w2182.c i2c.c light.c gpio.c keypad.c
 HAL_CSRCS += dsp.c pmic_audio.c mmci.c pmic.c pmic_charger.c rtc.c adc.c w2182_chip.c w2182_seq.c
 CHIP_CSRCS += $(HAL_CSRCS)
-CHIP_CSRCS += display.c jbt6k71.c ssd1286.c
+CHIP_CSRCS += display.c panel_detect.c jbt6k71.c ssd1286.c
 CHIP_CSRCS += sd.c sd_regs.c
 
 # The NOR driver is .ramfunc and calls the timer and the OS in flash (hal/src/cfi/cfi.c). RAM-boot

@@ -7,7 +7,8 @@
 # commands from the console (src/debug_cmd.c; power and time in src/power_cmd.c); the display
 # test calls the display and DSP platform APIs (platform/include), which the chip's NuttX library
 # provides. The /data tests (src/data_test.c) write through lib/safefile and lib/settings.
-# src/svc_test.c is the SVC behaviour test (T4.4, D17).
+# src/svc_test.c is the SVC behaviour test (T4.4, D17). RAM builds with --samples add
+# src/ram_samples.c and the samples it writes to /data/music/samples (tools/ramboot/samples_asm.py).
 add_library(fw89_init OBJECT
 	src/fw89_main.c
 	src/debug_cmd.c
@@ -24,6 +25,15 @@ add_library(fw89_init OBJECT
 target_link_libraries(fw89_init PUBLIC fw89_bus fw89_platform fw89_safefile fw89_settings fw89_ui
 	fw89_storaged fw89_audiod_dsp fw89_mediad_daemon fw89_powerd)
 target_compile_definitions(fw89_init PRIVATE _POSIX_C_SOURCE=200809L FW89_BOARD_NAME="${FW89_BOARD}")
+if(FW89_RAMBOOT_SAMPLES)
+	file(GLOB samples LIST_DIRECTORIES false CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/assets/samples/*.*")
+	set(samples_asm "${CMAKE_CURRENT_BINARY_DIR}/ram_samples_data.S")
+	add_custom_command(OUTPUT "${samples_asm}"
+		COMMAND "${FW89_PYTHON}" "${PROJECT_SOURCE_DIR}/tools/ramboot/samples_asm.py" --out "${samples_asm}" ${samples}
+		DEPENDS ${samples} "${PROJECT_SOURCE_DIR}/tools/ramboot/samples_asm.py")
+	target_sources(fw89_init PRIVATE src/ram_samples.c "${samples_asm}")
+	target_compile_definitions(fw89_init PRIVATE FW89_RAMBOOT_SAMPLES=1)
+endif()
 if(FW89_TELEPHONY)
 	target_link_libraries(fw89_init PUBLIC fw89_telephony)
 	target_compile_definitions(fw89_init PRIVATE FW89_TELEPHONY=1)

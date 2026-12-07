@@ -85,6 +85,27 @@ static void test_init(void) {
 	tap_ok((DMAC_CONFIG & DMAC_CONFIG_ENABLE) != 0, "DMAC enabled");
 	tap_eq_u32("words per packet", JBT ? 0xFF0u : 0xFFFu, (uint32_t)hal_dif_packet_words());
 	tap_ok(hal_dif_init() == 0, "hal_dif_init again");
+	tap_eq_u32("IMSC: the TX requests (as the bsp)", 0xF0u, DIF_IMSC);
+}
+
+/* S75: the strap read leaves the three pins as hal_dif_init set them. */
+static void test_strap(void) {
+	const unsigned int pins[3] = {GPIO_DIF_CS1, GPIO_DIF_CD, GPIO_DIF_D0};
+	uint32_t before[3];
+
+	if (JBT) {
+		tap_eq_u32("panel strap: not on this board", (uint32_t)-ENOTSUP,
+		        (uint32_t)hal_dif_panel_strap());
+		return;
+	}
+	for (int i = 0; i < 3; i++)
+		before[i] = GPIO_PIN(pins[i]) & ~GPIO_DATA;
+	int bits = hal_dif_panel_strap();
+	tap_ok(bits >= 0 && bits <= 7, "panel strap read: %d", bits);
+	tap_diag("strap %d (the emulator reads all low: doc/emu-gaps/2026-12-06-s75-panel-strap.md)",
+	        bits);
+	for (int i = 0; i < 3; i++)
+		tap_eq_u32("pin back on the DIF", before[i], GPIO_PIN(pins[i]) & ~GPIO_DATA);
 }
 
 static void test_bytes_and_id(void) {
@@ -182,6 +203,7 @@ static void test_blocking_and_errors(void) {
 
 HALTEST_SUITE(dif) {
 	test_init();
+	test_strap();
 	test_bytes_and_id();
 	test_dma(4 * hal_dif_packet_words() + 1001, "three packets, odd count");
 	test_dma(2 * hal_dif_packet_words(), "exactly one packet");
