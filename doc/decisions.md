@@ -876,3 +876,18 @@ it must read GPIO3's pin function back again.
 - SDK 0.5: `fw89_format_size`, `fw89_collate`, `fw89_same_name`, `fw89_list_path`, and
   `menu_hidden` in `struct fw89_app_def` (About uses it, D50).
 - Debug builds have a pause-file hook (`/data/apps/files.pause`) that holds a copy for the tests.
+
+## D52. Boot, shutdown, charging and low-battery screens (T6.4)
+
+*Coordinator, 2026-12-07, from T6.4's report:*
+- The boot, shutdown and charging screens stay system screens in `ui/chrome/layer.c` (not
+  `apps/charge/` as the brief said): they must exist before and after any app runs.
+- Start order: powerd, then the UI (boot screen), then the DSP, audiod and mediad, then
+  `ui_started()` closes the boot screen (at least 1.5 s). `fw89_main: ui N` still means "start
+  complete". Alerts raised while the boot screen is up are held and shown when it closes.
+- Shutdown steps are shown in their real order: "Stopping audio" (only when something is playing
+  or paused; the UI stops audiod itself) then "Saving files". The mockup's order is superseded.
+- "Battery low" repeats every 5 minutes while the level stays at or below 10 % without a charger
+  (FW89's choice, not a stock fact); D45's immediate alert still needs a rise above 10 % first.
+- The charging screen's level pulses (`chargePulseMs`, 2.4 s) and pauses while the backlight is off.
+- Not yet verified: a real charger, charger events and a real discharge (hardware only).
