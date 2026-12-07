@@ -54,3 +54,4 @@ Step-by-step, where order matters.
 | `mmci.md` | T3.4 |
 | `pmic.md`, `battery.md`, `rtc.md` | T3.5 |
 | `radio-capabilities.md` (what the stock firmware announces to the network) | S8.1 |
+| `uart-boot.md`, `s75-hardware-run-1.md`, `el71-hardware-run-1.md` (the owner's hardware runs) | T7.5, H1 |
