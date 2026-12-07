@@ -47,9 +47,9 @@ REGS_INCLUDE_RE = re.compile(
     r"|(^|/)pmb887[0-9x]\w*\.h$"
 )
 # Bare-metal emulator test programs that drive the hardware without FW89's layers, and the HAL
-# tests, which check the register state the HAL leaves.
-REGS_ALLOWED = (
-    "hal/", "os/nuttx/arch/", "test/emu/el71/dsp-hello/", "test/emu/gsm-sync/", "test/hal/")
+# tests, which check the register state the HAL leaves. The layer-1 emulator tests go through
+# hal/tpu and hal/rf (since the GSM task), so they are not on this list.
+REGS_ALLOWED = ("hal/", "os/nuttx/arch/", "test/emu/el71/dsp-hello/", "test/hal/")
 
 # C17 and POSIX.1-2017 headers: the only system headers apps/ may include besides <fw89/...>.
 LIBC_POSIX_HEADERS = set("""

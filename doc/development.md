@@ -79,7 +79,7 @@ Each violation is printed as `rule: path[:line]: message`.
 | Rule | What it refuses |
 |---|---|
 | `layering-nuttx` | `#include <nuttx/…>` or `<arch/…>` outside `os/` |
-| `layering-regs` | a register header outside `hal/`, `os/nuttx/arch/` and the bare-metal test programs (`test/hal/`, `test/emu/el71/dsp-hello/`, `test/emu/gsm-sync/`): anything under a `regs/` directory (FW89's shim `hal/regs/pmb887x.h`), the bsp's generated `gen/cpu.h`, `gen/dsp.h`, `gen/board*.h`, `gen/peripheral/…`, and `pmb887x.h` / `pmb887*_regs.h` / `pmb887*_dsp.h` |
+| `layering-regs` | a register header outside `hal/`, `os/nuttx/arch/` and the bare-metal test programs (`test/hal/`, `test/emu/el71/dsp-hello/`; the GSM tests go through `hal/tpu` and `hal/rf`): anything under a `regs/` directory (FW89's shim `hal/regs/pmb887x.h`), the bsp's generated `gen/cpu.h`, `gen/dsp.h`, `gen/board*.h`, `gen/peripheral/…`, and `pmb887x.h` / `pmb887*_regs.h` / `pmb887*_dsp.h` |
 | `layering-lib` | in `lib/`, an include other than a C17/POSIX header, a public header of a library in `lib/` (`lib/<name>/include/…`) or a `"…"` file inside `lib/` |
 | `layering-apps` | in `apps/`, a `<…>` include other than `<fw89/…>` or a C17/POSIX header, or a `"…"` include that leaves the app's own directory `apps/<app>/` |
 | `spdx` | a `.c .h .S .py .ts .mjs .sh .cmake` file or `CMakeLists.txt` without `SPDX-License-Identifier:` in its first 20 lines |

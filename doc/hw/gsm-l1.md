@@ -28,6 +28,7 @@ the emulator's cell and prints its BSIC and frame number.
 | **T-EL71-SIM** | EL71 as above with `--trace-io I2C,SIM,USART1` |
 | **T-EL71-PMIC** | EL71 as above with `--trace-io PMIC` |
 | **gsm-sync** | `test/emu/gsm-sync/run.py` on both phones |
+| **T-EL71-IDLE-IO** | as T-EL71-IDLE with `--trace TPU,DSP,SIM,RF --trace-time` (register accesses too), about 10 s emulated: register accesses of the DSP shared RAM, the SIM and the TPU event log. Taken 2026-12-07 for the GSM task; the built-in cell on DCS1800 512, and the same with `--gsm-arfcn 700` and `--gsm-arfcn 30` |
 
 Times in the facts are emulated seconds from reset. The traces themselves stay in `tmp/` and are not
 committed. Emulated time is not hardware time: the latencies below are lower bounds. They show the

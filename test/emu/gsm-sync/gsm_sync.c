@@ -1,11 +1,11 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * S8.2 GSM sync test (doc/hw/gsm-l1.md, doc/spikes/S8.2-gsm-l1.md). FW89's own layer-1 code
- * written from the facts in doc/hw/gsm-l1*.md: it boots the DSP with the stock stream from the
- * stock region, programs the TPU and the HD155153NP, scans all four bands with the DSP's power
- * monitor, searches the FCCH on the strongest channel, aligns the TPU frame to it and decodes the
- * SCH. Prints the BSIC and the frame number. Runs on os/bare as a HAL-test suite, on both phones
- * (test/emu/gsm-sync/run.py).
+ * written from the facts in doc/hw/gsm-l1*.md, through the HAL drivers hal/tpu, hal/rf and
+ * hal/afc: it boots the DSP with the stock stream from the stock region, programs the TPU and
+ * the HD155153NP, scans all four bands with the DSP's power monitor, searches the FCCH on the
+ * strongest channel, aligns the TPU frame to it and decodes the SCH. Prints the BSIC and the
+ * frame number. Runs on os/bare as a HAL-test suite, on both phones (test/emu/gsm-sync/run.py).
  *
  * The sequence follows the stock EL71v45 trace (doc/hw/gsm-l1.md, "Sequence") and the bsp's
  * unit/dsp/hle/gsm-l1/gsm-l1.c (MIT), which reproduces the same trace. Channel telegrams are
@@ -17,52 +17,40 @@
 #include <string.h>
 
 #include <board.h>
+#include <hal/afc.h>
 #include <hal/dsp.h>
-#include <hal/gpio.h>
-#include <hal/i2c.h>
 #include <hal/os.h>
+#include <hal/rf.h>
+#include <hal/tpu.h>
 #include <hal/wdt.h>
-#include <peripheral/pmic/D1094XX.h>
-#include <pmb887x.h>
 
 #include "../../../platform/dsp/stream.h"
 #include "../../hal/tap.h"
 
-/* ---- TPU (doc/hw/gsm-l1.md facts 1-10) ---- */
+/* ---- TPU windows (doc/hw/gsm-l1.md facts 11-16), through hal/tpu ---- */
 
-#define FRAME_TICKS    10000u
-#define TIMER_RAM      512u  /* first timer-RAM word */
-#define BANK1_EVENTS   0xFFu /* bank 1's first event, relative to TIMER_RAM */
-#define RF_RAM         64u   /* first RF-control-RAM word */
-#define RF_SLOT_WORDS  4u
-#define BANK_RF_SLOTS  20u
-#define RF_TRIGGER_0   8u /* trigger 8 sends RF slot 0 */
-#define EVENT_WORDS    3u
 #define BITS_PER_FRAME 1250u
 #define TICKS_PER_BIT  8u
+#define BIT(n)         (1u << (n))
 
-enum ev_op {
-	REPL = 0x0000,
-	SET = 0x4000,
-	CLR = 0x8000,
-	TA = 0xC000
-};
-enum ev_dec {
-	D_EQON = 1,
-	D_MONON = 2,
-	D_SCON = 3,
-	D_FCON = 4,
-	D_RX_CLEAR = 5,
-	D_RXON = 6,
-	D_RXOFF = 7,
-	D_GP0 = 10,
-	D_FRAME = 15,
-};
+#define REPL HAL_TPU_REPLACE
+#define SET  HAL_TPU_SET
+#define CLR  HAL_TPU_CLEAR
+#define TA   HAL_TPU_ADVANCE
 
-#define DEC(d)  ((uint32_t)(d) << 6)
-#define RF(s)   ((uint32_t)(s) + RF_TRIGGER_0) /* bank 0 slot; bank 1 adds BANK_RF_SLOTS */
-#define ADC     BIT(11)
-#define TOUT(n) BIT(12 + (n))
+#define DEC(d)  HAL_TPU_DEC(d)
+#define D_EQON      HAL_TPU_EQON
+#define D_MONON     HAL_TPU_MONON
+#define D_SCON      HAL_TPU_SCON
+#define D_FCON      HAL_TPU_FCON
+#define D_RX_CLEAR  HAL_TPU_RX_CLEAR
+#define D_RXON      HAL_TPU_RXON
+#define D_RXOFF     HAL_TPU_RXOFF
+#define D_GP0       HAL_TPU_GP0
+#define D_FRAME     HAL_TPU_FRAME
+#define RF(s)   HAL_TPU_RF(s) /* bank 0 slot; hal_tpu_publish moves bank 1's to 28 + slot */
+#define ADC     HAL_TPU_ADC
+#define TOUT(n) HAL_TPU_TOUT(n)
 
 struct ev {
 	uint16_t op;
@@ -71,8 +59,10 @@ struct ev {
 	uint32_t trig;
 };
 
+_Static_assert(sizeof(struct ev) == sizeof(struct hal_tpu_event), "the test's windows are hal_tpu_events");
+
 /* RF work-table slots (gsm-l1-rf.md fact 9). */
-enum {
+enum hal_rf_slot {
 	SLOT_MON_CHANNEL = 0, /* 0-3: the four monitors' R1 */
 	SLOT_FC_GAIN = 2,     /* FCCH/SCH R2 */
 	SLOT_FC_CHANNEL = 3,  /* FCCH/SCH R1 */
@@ -169,31 +159,6 @@ static const struct ev W_IDLE[] = {
 #define SCH_BOUNDARY    0x0E8Bu /* the stock's CORRECTION 0x0E8A after the SCH window */
 #define FCCH_ADVANCE    72u     /* ticks before the burst start (bsp gsm-l1.c) */
 
-/* ---- HD155153NP (doc/hw/gsm-l1-rf.md) ---- */
-
-#define R1_CHANNEL    1u
-#define R2_GAIN       2u
-#define R1_RECEIVE    BIT(16)
-#define R1_TX_OFFSET  BIT(18)
-#define INITIAL_GAIN  0x4Fu /* stock start-up gain state: range 1, step 15 */
-#define GAIN_RANGE(g) (((g) >> 6) & 3u)
-#define GAIN_STEP(g)  ((g) & 0x3Fu)
-#define RF_STR0_PIN   56u /* bsp lib/data/pmb8876.cfg: RF_STR0, ALT0 = TPU RFSTR0 */
-
-enum band {
-	B900,
-	B1800,
-	B1900,
-	B850,
-	BANDS
-};
-static const char *const BAND_NAME[BANDS] = {"GSM900", "DCS1800", "PCS1900", "GSM850"};
-
-struct channel {
-	uint8_t band;
-	uint16_t arfcn;
-};
-
 /* ---- DSP (doc/hw/gsm-l1-dsp.md) ---- */
 
 #define PIPE0          0x05u
@@ -218,7 +183,6 @@ struct channel {
 #define FLAG_SCH       BIT(3)
 #define FCCH_SENTINEL  0xA500u
 #define SCH_SENTINEL   0x5A00u
-#define AFC_START      0x4800u /* stock AFCVAL before the AFC loop runs */
 
 /* ---- sequencer state, shared with the frame interrupt ---- */
 
@@ -257,7 +221,7 @@ static struct {
 	int16_t level[SCAN_CHANNELS];
 	uint8_t measured[SCAN_CHANNELS];
 	/* FCCH and SCH */
-	struct channel target;
+	struct hal_rf_channel target;
 	volatile bool fc_request;
 	unsigned int fc_frames;
 	unsigned int fc_tries;
@@ -273,113 +237,53 @@ static struct {
 	uint32_t lat_n;
 } l1;
 
-static struct channel channel_at(unsigned int i) {
-	if (i < 125)
-		return (struct channel){B900, (uint16_t)i};
-	if ((i -= 125) < 49)
-		return (struct channel){B900, (uint16_t)(975 + i)};
-	if ((i -= 49) < 374)
-		return (struct channel){B1800, (uint16_t)(512 + i)};
-	if ((i -= 374) < 299)
-		return (struct channel){B1900, (uint16_t)(512 + i)};
-	return (struct channel){B850, (uint16_t)(128 + i - 299)};
+static struct hal_rf_channel channel_at(unsigned int i) {
+	return hal_rf_channel(i);
 }
 
-/*
- * R1 for receiving a channel (gsm-l1-rf.md fact 6): band code, the downlink frequency in 100 kHz
- * steps (GSM850/900) or 200 kHz steps (DCS/PCS), RECEIVE, and TX_OFFSET in the stock's ranges.
- */
-static uint32_t r1_receive(struct channel c) {
-	uint32_t div, band, txo = 0;
+static const char *const BAND_NAME[HAL_RF_BANDS] = {"GSM900", "DCS1800", "PCS1900", "GSM850"};
 
-	switch (c.band) {
-		case B900:
-			band = 1;
-			div = c.arfcn >= 975 ? 9350u - 2u * (1024u - c.arfcn) : 9350u + 2u * c.arfcn;
-			txo = c.arfcn >= 975;
-			break;
-		case B1800:
-			band = 2;
-			div = 9026u + (c.arfcn - 512u);
-			txo = c.arfcn >= 662;
-			break;
-		case B1900:
-			band = 3;
-			div = 9651u + (c.arfcn - 512u);
-			break;
-		default:
-			band = 0;
-			div = 8692u + 2u * (c.arfcn - 128u);
-			txo = c.arfcn >= 205 && c.arfcn <= 213;
-			break;
-	}
-	return band | div << 2 | R1_RECEIVE | (txo ? R1_TX_OFFSET : 0);
-}
-
-/* R2: FRONT_END from the gain range (range 0 = 3, 1 = 2, 2 = 0) and the PGA step. */
-static uint32_t r2_gain(uint16_t gain) {
-	static const uint8_t FRONT_END[3] = {3, 2, 0};
-
-	return (uint32_t)FRONT_END[GAIN_RANGE(gain) % 3] << 6 | GAIN_STEP(gain);
-}
+/* R1 and R2 of a receive window: the stock's start-up gain (gsm-l1-rf.md fact 11). */
+#define INITIAL_GAIN HAL_RF_GAIN_INITIAL
 
 /* A telegram of bytes (1-3) bytes, MSB first: register value << 3 | address. */
 static void slot_write(
         unsigned int bank, unsigned int slot, uint32_t addr, uint32_t value, unsigned int bytes) {
-	uint32_t t = value << 3 | addr;
-	unsigned int w = RF_RAM + (bank * BANK_RF_SLOTS + slot) * RF_SLOT_WORDS;
-
-	TPU_RAM(w) = 0x0300u | (bytes - 1u) << 4; /* MSB first, strobe 0 */
-	for (unsigned int i = 0; i < 3; i++)
-		TPU_RAM(w + 1 + i) = i < bytes ? (t >> (8 * (bytes - 1 - i))) & 0xFFu : 0;
+	hal_tpu_slot(bank, slot, value << 3 | addr, bytes);
 }
 
-/* RF init telegrams (gsm-l1-rf.md fact 8) less R6 slots 5-7, which are per phone. */
+/* RF init telegrams (gsm-l1-rf.md fact 8) less R6 sub-registers 5-7, which are per phone. */
 static void slots_init(unsigned int bank) {
-	static const uint32_t R6[] = {0x026060, 0x001151, 0x00F252, 0x0E0004};
+	struct hal_rf_init_telegram init[HAL_RF_INIT_TELEGRAMS];
 
-	slot_write(bank, 0, R1_CHANNEL, 0, 3);
-	slot_write(bank, 1, 5, 0x000008, 3);
-	for (unsigned int i = 0; i < 4; i++)
-		slot_write(bank, 2 + i, 6, R6[i], 3);
-	slot_write(bank, 6, 7, 0, 1);
-	slot_write(bank, SLOT_RX_END, 4, 0, 1);
+	hal_rf_init_telegrams(init);
+	for (unsigned int i = 0; i < HAL_RF_INIT_TELEGRAMS; i++)
+		hal_tpu_slot(bank, i, init[i].telegram, init[i].bytes);
+	hal_tpu_slot(bank, SLOT_RX_END, 4u, 1);
 }
 
 static void slots_monitor(unsigned int bank, const uint16_t *req) {
 	for (unsigned int m = 0; m < MONITORS; m++) {
 		if (req[m] == UINT16_MAX)
-			slot_write(bank, SLOT_MON_CHANNEL + m, 4, 0, 1);
+			hal_tpu_slot_disable(bank, SLOT_MON_CHANNEL + m);
 		else
-			slot_write(bank, SLOT_MON_CHANNEL + m, R1_CHANNEL, r1_receive(channel_at(req[m])), 3);
-		slot_write(bank, SLOT_MON_GAIN + m, R2_GAIN, r2_gain(INITIAL_GAIN), 2);
+			hal_tpu_slot(bank, SLOT_MON_CHANNEL + m,
+			        hal_rf_receive(channel_at(req[m]).band, channel_at(req[m]).arfcn,
+			                HAL_RF_MODE_RX),
+			        3);
+		hal_tpu_slot(bank, SLOT_MON_GAIN + m, hal_rf_gain(INITIAL_GAIN), 2);
 	}
 	slot_write(bank, SLOT_RX_END, 4, 0, 1);
 }
 
-static void slots_receive(unsigned int bank, struct channel c) {
-	slot_write(bank, SLOT_FC_CHANNEL, R1_CHANNEL, r1_receive(c), 3);
-	slot_write(bank, SLOT_FC_GAIN, R2_GAIN, r2_gain(INITIAL_GAIN), 2);
+static void slots_receive(unsigned int bank, struct hal_rf_channel c) {
+	hal_tpu_slot(bank, SLOT_FC_CHANNEL, hal_rf_receive(c.band, c.arfcn, HAL_RF_MODE_RX), 3);
+	hal_tpu_slot(bank, SLOT_FC_GAIN, hal_rf_gain(INITIAL_GAIN), 2);
 	slot_write(bank, SLOT_RX_END, 4, 0, 1);
 }
 
 static void publish(unsigned int bank, const struct ev *ev, unsigned int n, uint32_t tger) {
-	unsigned int first = bank ? BANK1_EVENTS : 0;
-
-	for (unsigned int i = 0; i < n; i++) {
-		uint32_t trig = ev[i].trig;
-		uint32_t rf = trig & 0x3Fu;
-		unsigned int w = TIMER_RAM + first + i * EVENT_WORDS;
-
-		if (bank && rf >= RF_TRIGGER_0 && rf < RF_TRIGGER_0 + BANK_RF_SLOTS)
-			trig += BANK_RF_SLOTS;
-		TPU_RAM(w) = ev[i].op | (uint32_t)ev[i].group << 9 | ((trig >> 16) & 0x1FFu);
-		TPU_RAM(w + 1) = ev[i].tick | ((trig >> 25) & 1u) << 15;
-		TPU_RAM(w + 2) = trig & 0xFFFFu;
-	}
-	TPU_EAPT = first + n * EVENT_WORDS;
-	TPU_EAPB = first;
-	TPU_TGER = tger;
+	hal_tpu_publish(bank, (const struct hal_tpu_event *)ev, n, tger);
 }
 
 #define PUBLISH(bank, w, tger) publish((bank), (w), sizeof(w) / sizeof((w)[0]), (tger))
@@ -431,7 +335,7 @@ static void fcch_reset(void) {
 static uint16_t fcch_tick(uint16_t start) {
 	int32_t t = (int32_t)(start % BITS_PER_FRAME) * TICKS_PER_BIT - FCCH_ADVANCE;
 
-	return (uint16_t)(t < 0 ? t + (int32_t)FRAME_TICKS : t);
+	return (uint16_t)(t < 0 ? t + (int32_t)HAL_TPU_FRAME_TICKS : t);
 }
 
 static void fcch_frame(unsigned int bank) {
@@ -475,7 +379,7 @@ static void fcch_frame(unsigned int bank) {
 				hal_dsp_shared_read(W_FCCH_RESULT, l1.fcch, 5);
 				if (l1.fcch[0] == 2) {
 					l1.fc_tick = fcch_tick(l1.fcch[1]);
-					TPU_CORRECTION = (uint32_t)(l1.fc_tick - 1u);
+					hal_tpu_shorten_frame(l1.fc_tick);
 					for (unsigned int i = 0; i < 4; i++)
 						hal_dsp_shared_set(W_SCH_RESULT + i, (uint16_t)(SCH_SENTINEL + i));
 					PUBLISH(bank, W_SCH, TGER_SCH);
@@ -498,7 +402,7 @@ static void fcch_frame(unsigned int bank) {
 static void sch_frame(unsigned int bank) {
 	if (l1.phase == P_SCH_RX) {
 		if ((hal_dsp_flags() & FLAG_SCH) == 0) {
-			TPU_CORRECTION = SCH_BOUNDARY - 1u;
+			hal_tpu_shorten_frame(SCH_BOUNDARY);
 			l1.phase = P_SCH_READ;
 		}
 		PUBLISH(bank, W_IDLE, TGER_SEARCH);
@@ -520,12 +424,11 @@ static void sch_frame(unsigned int bank) {
 }
 
 static void on_frame(int irq, void *arg) {
-	uint16_t entry = (uint16_t)TPU_COUNTER;
+	uint16_t entry = hal_tpu_counter();
 	unsigned int bank;
 
 	(void)irq;
 	(void)arg;
-	TPU_SRC(0) = TPU_SRC(0) | MOD_SRC_CLRR;
 	l1.frames++;
 	bank = l1.bank ^= 1u;
 	switch (l1.phase) {
@@ -570,7 +473,7 @@ static void on_frame(int irq, void *arg) {
 			break;
 	}
 
-	uint16_t done = (uint16_t)TPU_COUNTER;
+	uint16_t done = hal_tpu_counter();
 
 	if (entry < 5000u) {
 		if (entry > l1.lat_entry_max)
@@ -659,56 +562,26 @@ static bool dsp_gsm_init(void) {
 /* ---- board: RF pins, rails, AFC, TPU (gsm-l1-rf.md facts 1-4, gsm-l1.md fact 1) ---- */
 
 static bool rf_board_init(void) {
-	hal_gpio_config(FW89_GPIO_RF_FE_CTR_GSM, HAL_GPIO_OUT_ALT(0));
-	hal_gpio_config(FW89_GPIO_RF_FE_CTR_DCS, HAL_GPIO_OUT_ALT(0));
-	hal_gpio_config(FW89_GPIO_RF_BAND_SW, HAL_GPIO_OUT_ALT(0));
-	hal_gpio_config(RF_STR0_PIN, HAL_GPIO_OUT_ALT(0));
-	hal_gpio_config(FW89_GPIO_PM_RF2_EN, HAL_GPIO_MANUAL | HAL_GPIO_OUTPUT | HAL_GPIO_HIGH);
+	/* RF pins and rails (hal/rf), the AFC at its start-up value with the output on, then the
+	 * TPU (gsm-l1.md facts 1-3, 9) with the power-up window published and the frame interrupt
+	 * at the stock's priority 8 (fact 19). */
+	int ret = hal_rf_board_init();
 
-	/* As the stock does at 1.268 s (gsm-l1-rf.md fact 3), VRF3's level kept. */
-	uint8_t volt = 0;
-	int ret = hal_i2c_init();
-	if (ret == 0)
-		ret = hal_i2c_read_reg(D1094XX_I2C_ADDR, D1094XX_RF_VOLTAGE, &volt, 1);
-	volt &= (uint8_t)~(D1094XX_RF_VOLTAGE_VRF1_LEVEL | D1094XX_RF_VOLTAGE_VRF2_LEVEL);
-	if (ret == 0)
-		ret = hal_i2c_write_reg(D1094XX_I2C_ADDR, D1094XX_RF_VOLTAGE,
-		        volt | D1094XX_RF_VOLTAGE_VRF1_LEVEL_2850MV | D1094XX_RF_VOLTAGE_VRF2_LEVEL_2850MV);
-	if (ret == 0)
-		ret = hal_i2c_write_reg(D1094XX_I2C_ADDR, D1094XX_RF_ENABLE,
-		        D1094XX_RF_ENABLE_VRF1_EN | D1094XX_RF_ENABLE_VRF2_EN);
 	tap_eq_u32("PMIC VRF1/VRF2 at 2.85 V", 0, (uint32_t)ret);
-	hal_udelay(1000);
-
-	AFC_CLC = 0x100;
-	AFC_AFCVAL = AFC_START;
-	TPU_CLC = 0x100;
-	TPU_RFCON1 = TPU_RFCON1_STBSEL_ACTIVE_HIGH;
-	TPU_RFCON2 = 0;
-	for (unsigned int i = 0; i < TPU_RAM_SIZE / 4; i++)
-		TPU_RAM(i) = 0;
-	TPU_GSMCLK1 = 1;
-	TPU_GSMCLK2 = 4;
-	TPU_GSMCLK3 = TPU_GSMCLK3_INIT;
-	TPU_OVERFLOW = FRAME_TICKS - 1u;
-	TPU_OFFSET = 0;
-	TPU_INT(0) = 0;
-	TPU_SRC(0) = MOD_SRC_CLRR | MOD_SRC_SRE;
+	hal_afc_init();
+	hal_afc_set(HAL_AFC_START, true);
+	hal_tpu_init(HAL_TPU_FRAME_TICKS);
 	l1.phase = P_POWER_UP;
 	l1.bank = 0;
 	PUBLISH(0, W_POWER_UP, TGER_POWER_UP);
-	hal_irq_attach(VIC_TPU_INT0_IRQ, on_frame, NULL);
-	hal_irq_set_prio(VIC_TPU_INT0_IRQ, 8);
-	hal_irq_enable(VIC_TPU_INT0_IRQ);
-	TPU_PARAM = TPU_PARAM_TINI | TPU_PARAM_FDIS;
-	AFC_AFCVAL = AFC_START | AFC_AFCVAL_ENAFC;
+	hal_tpu_irq_attach(on_frame, NULL, 8);
+	hal_tpu_irq_enable(true);
+	hal_tpu_start();
 	return true;
 }
 
 static void rf_board_stop(void) {
-	TPU_PARAM = 0;
-	hal_irq_disable(VIC_TPU_INT0_IRQ);
-	TPU_SRC(0) = MOD_SRC_CLRR;
+	hal_tpu_stop();
 	(void)command(CMD_BB_OFF, NULL, 0);
 	(void)command(CMD_IDLE, NULL, 0);
 }
@@ -799,7 +672,7 @@ HALTEST_SUITE(gsm_sync) {
 		        BAND_NAME[channel_at(best[k]).band], channel_at(best[k]).arfcn, l1.level[best[k]],
 		        INITIAL_GAIN);
 	l1.target = channel_at(b0);
-	tap_ok(l1.target.band == B1800 && l1.target.arfcn == 512,
+	tap_ok(l1.target.band == HAL_RF_DCS1800 && l1.target.arfcn == 512,
 	        "strongest channel is the emulator's cell, DCS1800 ARFCN 512");
 
 	/* FCCH, frame alignment, SCH. */

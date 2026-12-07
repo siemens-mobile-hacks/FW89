@@ -1,0 +1,191 @@
+/* SPDX-License-Identifier: MIT */
+/*
+ * HD155153NP telegrams (doc/hw/gsm-l1-rf.md): the receive channel telegram from the band and the
+ * ARFCN (fact 6), the transmit one at the uplink frequency + 80 MHz, or + 82 MHz where the stock
+ * sets TX_OFFSET (fact 7; the stock's DCS 512, DCS 700 and GSM900 30 telegrams), the gain
+ * telegram from the gain state (fact 11). The pin and rail sequence is the stock's (facts 1-3).
+ */
+#include <errno.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#include <board.h>
+#include <hal/gpio.h>
+#include <hal/os.h>
+#include <hal/pmic.h>
+#include <hal/rf.h>
+#include <peripheral/pmic/D1094XX.h>
+
+/* RF_STR0, ALT0 = TPU RFSTR0 (bsp lib/data/pmb8876.cfg; both phones). */
+#define RF_STR0_PIN 56u
+
+/* R1: bits 1:0 band (0 GSM850, 1 GSM900, 2 DCS1800, 3 PCS1900: fact 5), bits 15:2 divider, bit
+ * 16 RECEIVE, bit 18 TX_OFFSET, bits 20:19 MODE. A telegram is the register's value in bits
+ * 23:3 and its address in bits 2:0. */
+#define R1 1u
+#define R2 2u
+#define R1_BAND(b)     ((uint32_t)(b) << 3)
+#define R1_DIVIDER(d)  ((uint32_t)(d) << 5)
+#define R1_RECEIVE     (1u << 19)
+#define R1_TX_OFFSET   (1u << 21)
+#define R1_MODE(m)     ((uint32_t)(m) << 22)
+#define R2_FRONT_END(f) ((uint32_t)(f) << 9)
+#define R2_PGA(p)      ((uint32_t)(p) << 3)
+
+/* The chip's band code of each band. */
+static const uint8_t BAND_CODE[HAL_RF_BANDS] = {1, 2, 3, 0};
+
+struct band_desc {
+	uint16_t first, last; /* ARFCNs: one range here, E-GSM is in divider() */
+	uint32_t duplex_hz; /* downlink minus uplink */
+};
+
+static const struct band_desc BANDS[HAL_RF_BANDS] = {
+        {0, 124, 45000000u},
+        {512, 885, 95000000u},
+        {512, 810, 80000000u},
+        {128, 251, 45000000u},
+};
+
+/* The scan order of gsm-l1.md fact 13: E-GSM follows GSM900. */
+static const struct {
+	uint8_t band;
+	uint16_t first, count;
+} SCAN[] = {
+        {HAL_RF_GSM900, 0, 125},
+        {HAL_RF_GSM900, 975, 49},
+        {HAL_RF_DCS1800, 512, 374},
+        {HAL_RF_PCS1900, 512, 299},
+        {HAL_RF_GSM850, 128, 124},
+};
+
+struct hal_rf_channel hal_rf_channel(unsigned int index) {
+	for (size_t i = 0; i < sizeof(SCAN) / sizeof(SCAN[0]); i++) {
+		if (index < SCAN[i].count)
+			return (struct hal_rf_channel){SCAN[i].band, (uint16_t)(SCAN[i].first + index)};
+		index -= SCAN[i].count;
+	}
+	return (struct hal_rf_channel){HAL_RF_BANDS, 0};
+}
+
+unsigned int hal_rf_index(uint8_t band, uint16_t arfcn) {
+	unsigned int index = 0;
+
+	if (band >= HAL_RF_BANDS)
+		return HAL_RF_CHANNELS;
+	for (size_t i = 0; i < sizeof(SCAN) / sizeof(SCAN[0]); i++) {
+		if (SCAN[i].band == band && arfcn >= SCAN[i].first &&
+		        arfcn < SCAN[i].first + SCAN[i].count)
+			return index + (arfcn - SCAN[i].first);
+		index += SCAN[i].count;
+	}
+	return HAL_RF_CHANNELS;
+}
+
+static bool low_band(uint8_t band) {
+	return band == HAL_RF_GSM900 || band == HAL_RF_GSM850;
+}
+
+/*
+ * The downlink in the divider's units: 200 kHz in the DCS 1800 and PCS 1900 bands and 100 kHz in
+ * the low ones (fact 6). E-GSM 975-1023 lies below the GSM 900 range's end.
+ */
+static uint32_t divider(uint8_t band, uint16_t arfcn) {
+	if (band >= HAL_RF_BANDS || hal_rf_index(band, arfcn) == HAL_RF_CHANNELS)
+		return 0;
+	switch (band) {
+		case HAL_RF_GSM900:
+			return arfcn >= 975 ? 9350u - 2u * (1024u - arfcn) : 9350u + 2u * arfcn;
+		case HAL_RF_DCS1800:
+			return 9026u + (arfcn - 512u);
+		case HAL_RF_PCS1900:
+			return 9651u + (arfcn - 512u);
+		default:
+			return 8692u + 2u * (arfcn - 128u);
+	}
+}
+
+uint32_t hal_rf_downlink_hz(uint8_t band, uint16_t arfcn) {
+	return divider(band, arfcn) * (low_band(band) ? 100000u : 200000u);
+}
+
+/* The stock sets TX_OFFSET for E-GSM 975-1023, DCS 662-885 and GSM850 205-213 (fact 6). */
+static bool tx_offset(uint8_t band, uint16_t arfcn) {
+	switch (band) {
+		case HAL_RF_GSM900:
+			return arfcn >= 975;
+		case HAL_RF_DCS1800:
+			return arfcn >= 662;
+		case HAL_RF_GSM850:
+			return arfcn >= 205 && arfcn <= 213;
+		default:
+			return false;
+	}
+}
+
+uint32_t hal_rf_receive(uint8_t band, uint16_t arfcn, unsigned int mode) {
+	if (divider(band, arfcn) == 0)
+		return 0;
+	return R1 | R1_DIVIDER(divider(band, arfcn)) | R1_BAND(BAND_CODE[band]) | R1_RECEIVE |
+	        (tx_offset(band, arfcn) ? R1_TX_OFFSET : 0) | R1_MODE(mode & 3u);
+}
+
+uint32_t hal_rf_transmit(uint8_t band, uint16_t arfcn) {
+	if (divider(band, arfcn) == 0)
+		return 0;
+	/* The synthesiser at the uplink frequency + 80 MHz, or + 82 MHz with TX_OFFSET: the offset
+	 * in the divider's units (DCS 512: 9026 - 75 = 0x22F7; DCS 700: 9214 - 65 = 0x23BD; GSM900
+	 * 30: 9410 + 350 = 0x2620). */
+	uint32_t unit = low_band(band) ? 100000u : 200000u;
+	uint32_t offset = (tx_offset(band, arfcn) ? 82000000u : 80000000u) / unit;
+	uint32_t div = divider(band, arfcn) + offset - BANDS[band].duplex_hz / unit;
+
+	return R1 | R1_DIVIDER(div) | R1_BAND(BAND_CODE[band]) |
+	        (tx_offset(band, arfcn) ? R1_TX_OFFSET : 0);
+}
+
+uint32_t hal_rf_gain(uint16_t gain) {
+	static const uint8_t FRONT_END[3] = {3, 2, 0};
+
+	return R2 | R2_FRONT_END(FRONT_END[HAL_RF_GAIN_RANGE(gain) % 3u]) | R2_PGA(HAL_RF_GAIN_STEP(gain));
+}
+
+void hal_rf_init_telegrams(struct hal_rf_init_telegram slots[HAL_RF_INIT_TELEGRAMS]) {
+	/* R6's value carries its sub-register number in bits 3:0 (stock RF init window, 2.071 s). */
+	static const uint32_t R6[] = {0x026060, 0x001151, 0x00F252, 0x0E0004};
+
+	slots[0] = (struct hal_rf_init_telegram){0u << 3 | 1, 3};    /* R1 = 0 */
+	slots[1] = (struct hal_rf_init_telegram){0x000008u << 3 | 5, 3}; /* R5 */
+	for (unsigned int i = 0; i < 4; i++)
+		slots[2 + i] = (struct hal_rf_init_telegram){R6[i] << 3 | 6, 3};
+	slots[6] = (struct hal_rf_init_telegram){7u, 1}; /* R7 = 0 */
+}
+
+int hal_rf_board_init(void) {
+#ifdef FW89_RAMBOOT
+	return -ENOTSUP;
+#else
+	uint8_t volt = 0;
+	int ret;
+
+	hal_gpio_config(FW89_GPIO_RF_FE_CTR_GSM, HAL_GPIO_OUT_ALT(0));
+	hal_gpio_config(FW89_GPIO_RF_FE_CTR_DCS, HAL_GPIO_OUT_ALT(0));
+	hal_gpio_config(FW89_GPIO_RF_BAND_SW, HAL_GPIO_OUT_ALT(0));
+	hal_gpio_config(RF_STR0_PIN, HAL_GPIO_OUT_ALT(0));
+	hal_gpio_config(FW89_GPIO_PM_RF2_EN, HAL_GPIO_MANUAL | HAL_GPIO_OUTPUT | HAL_GPIO_HIGH);
+
+	/* As the stock does at 1.268 s (fact 3): both rails at 2.85 V, VRF3's level kept, then on. */
+	if ((ret = hal_pmic_init()) == 0)
+		ret = hal_pmic_read(D1094XX_RF_VOLTAGE, &volt);
+	if (ret < 0)
+		return ret;
+	volt &= (uint8_t)~(D1094XX_RF_VOLTAGE_VRF1_LEVEL | D1094XX_RF_VOLTAGE_VRF2_LEVEL);
+	if ((ret = hal_pmic_write(D1094XX_RF_VOLTAGE,
+	            volt | D1094XX_RF_VOLTAGE_VRF1_LEVEL_2850MV |
+	            D1094XX_RF_VOLTAGE_VRF2_LEVEL_2850MV)) == 0)
+		ret = hal_pmic_write(D1094XX_RF_ENABLE,
+		        D1094XX_RF_ENABLE_VRF1_EN | D1094XX_RF_ENABLE_VRF2_EN);
+	hal_udelay(1000);
+	return ret;
+#endif
+}
