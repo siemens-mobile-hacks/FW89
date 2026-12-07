@@ -50,9 +50,18 @@ CHANGED = {'language': '1', 'clock_24h': '0', 'timezone_min': '180', 'volume': '
            'backlight_s': '120', 'autolock_s': '120', 'legacy_cp1251': '1', 'key_clicks': '1',
            'slider_lock': '0'}
 
+
+
+def menu_digit(app):
+    """The digit of an app's row in the debug menu, which lists every app in FW89_APP_ORDER."""
+    order = re.search(r'set\(FW89_APP_ORDER ([^)]*)\)', (ROOT / 'CMakeLists.txt').read_text())
+    return str(order.group(1).split().index(app) + 1)
+
+
+SETTINGS_DIGIT = menu_digit('settings')
 # From the home screen to every change of CHANGED, through the screens (rows as in
-# apps/settings; Up and Down skip section rows). "4" is Settings' row in the debug menu.
-SCRIPT_SOUND = ['center', '4', 'center', 'left', 'left', 'left', 'left', 'left', 'down', 'right',
+# apps/settings; Up and Down skip section rows).
+SCRIPT_SOUND = ['center', SETTINGS_DIGIT, 'center', 'left', 'left', 'left', 'left', 'left', 'down', 'right',
                 'right', 'down', 'center', 'down', 'center', 'down', 'center', 'soft_right',
                 'down', 'center', 'soft_right']
 SCRIPT_DISPLAY = ['down', 'center', 'left', 'left', 'down', 'center', 'down', 'down', 'center',
@@ -244,7 +253,7 @@ def check(a, base):
             check_values(phone, CHANGED, failures, 'after restart', slider)
             check_pwm(rundir, 3, failures, 'after restart')
             level_kept = beep_db(phone, rundir, failures, 'volume 4 after restart')
-            if keys(phone, ['center', '4'], failures, 'restart') and phone.path != \
+            if keys(phone, ['center', SETTINGS_DIGIT], failures, 'restart') and phone.path != \
                     'settings/settings':
                 failures.append(f'restart: front is {phone.path}, expected settings/settings')
             shot(phone, a, rundir, 'restart-ru', failures)
