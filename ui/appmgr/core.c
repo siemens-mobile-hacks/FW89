@@ -72,6 +72,8 @@ bool ui_core_paused(void) {
 }
 
 int ui_is_command(const char *name) {
+	if (!strcmp(name, "sys"))
+		return 1;
 	for (unsigned i = 0; i < sizeof(commands) / sizeof(commands[0]); i++)
 		if (!strcmp(name, commands[i]))
 			return 1;
@@ -94,6 +96,8 @@ int ui_core_command(int argc, char *argv[]) {
 static int command(int argc, char *argv[]) {
 	const char *bad = NULL, *cmd = argv[0];
 	char path[96];
+	if (!strcmp(cmd, "sys"))
+		return ui_sys_command(argc, argv);
 	if (!strcmp(cmd, "ui-state")) {
 		ui_front_path(path, sizeof(path));
 		printf("ui-state: %s keys %u\n", path, releases);

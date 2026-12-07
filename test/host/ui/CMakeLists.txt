@@ -55,6 +55,7 @@ foreach(board el71 s75)
 	target_link_libraries(${name} PRIVATE ui_host_assets_${board} ui_host_lvgl ui_host_png
 		fw89_text fw89_settings fw89_safefile fw89_path fw89_bus fw89_audiod fw89_mediad
 		Threads::Threads)
+	add_dependencies(${name} fw89_build_info_${board})
 	add_test(NAME ui.walk.${board} COMMAND ${name} --walk "${FW89_ROOT}/test/ui/uidemo.walk"
 		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}"
 		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
