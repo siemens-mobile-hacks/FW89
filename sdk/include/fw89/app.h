@@ -41,6 +41,9 @@ struct fw89_app_def {
 	/* Started by fw89_app_start() with an argument ("now-playing", a path), after create or
 	   resume. May be NULL. */
 	void (*open)(fw89_app *app, const char *arg);
+	/* Not listed in the main menu; another app starts it with fw89_app_start() (About, from
+	   Settings). The switcher shows it while it runs. */
+	bool menu_hidden;
 };
 
 struct fw89_screen_def {

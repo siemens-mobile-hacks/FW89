@@ -128,7 +128,8 @@ something, the major; `sdk/README.md` lists what each version added.
   (`fw89_audio_beep` plays at the key tones' level, silent at 0); `battery_mv` in
   `struct fw89_status`.
 - **0.5** (T6.2): `fw89_format_size`, `fw89_collate` and `fw89_same_name` in `app.h`;
-  `fw89_list_path` in `ui.h` (the destination picker's path line).
+  `fw89_list_path` in `ui.h` (the destination picker's path line); `menu_hidden` at the end of
+  `struct fw89_app_def` (an app the main menu doesn't list, About).
 
 ## The function table
 
