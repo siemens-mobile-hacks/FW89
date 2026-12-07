@@ -9,6 +9,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/statvfs.h>
 #include <unistd.h>
 
 #include <audiod/audiod.h>
@@ -21,6 +22,7 @@
 
 #include <fw89/bus.h>
 #include <fw89/canvas.h>
+#include <fw89/fs.h>
 #include <fw89/media.h>
 #include <fw89/settings.h>
 #include <fw89/timer.h>
@@ -236,6 +238,14 @@ void ui_sdk_status_events(void) {
 		deliver(&ev);
 	}
 	last = now;
+}
+
+bool ui_card_free(uint64_t *bytes) {
+	struct statvfs v;
+	if (ui_card_state != FW89_CARD_MOUNTED || statvfs(FW89_DIR_CARD, &v) != 0)
+		return false;
+	*bytes = (uint64_t)v.f_bavail * (v.f_frsize ? v.f_frsize : v.f_bsize);
+	return true;
 }
 
 static bool card_in(const struct bus_msg *m) {
@@ -554,7 +564,7 @@ int fw89_sys_get(int id, int32_t *value) {
 			*value = ui_status.h24;
 			return 0;
 		case FW89_SYS_TIMEZONE_MIN:
-			*value = sys_open(false) ? settings_get_int(sys, SYS_TIMEZONE) : 0;
+			*value = ui_status.tz_min;
 			return 0;
 		case FW89_SYS_VOLUME:
 			*value = (int32_t)fw89_audio_volume();
@@ -596,6 +606,10 @@ int fw89_sys_set(int id, int32_t value) {
 			if (value < -720 || value > 840)
 				return -ERANGE;
 			ret = sys_open(true) ? settings_set_int(sys, SYS_TIMEZONE, value) : -errno;
+			if (ret >= 0) {
+				ui_status.tz_min = (int16_t)value;
+				ui_status_changed();
+			}
 			break;
 		case FW89_SYS_VOLUME:
 			ret = fw89_audio_set_volume((unsigned)value);
@@ -635,7 +649,9 @@ void ui_sdk_start(struct bus *bus) {
 	if (sys_open(false)) {
 		ui_lang_set((enum ui_lang)settings_get_int(sys, SYS_LANGUAGE));
 		ui_status.h24 = settings_get_bool(sys, SYS_CLOCK_24H);
+		ui_status.tz_min = (int16_t)settings_get_int(sys, SYS_TIMEZONE);
 	}
+	ui_wallpaper_load();
 	playback_start();
 }
 

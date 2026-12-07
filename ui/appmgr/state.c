@@ -168,7 +168,7 @@ int ui_status_set(int argc, char *argv[], const char **bad) {
 }
 
 void ui_now(int *hour, int *min, int *wday, int *mday, int *mon, int *year) {
-	time_t t = time(NULL);
+	time_t t = time(NULL) + (time_t)ui_status.tz_min * 60;
 	struct tm tm;
 	gmtime_r(&t, &tm);
 	if (ui_test.clock_min >= 0) {

@@ -38,6 +38,7 @@ set(FW89_UI_SOURCES
 	${FW89_UI_DIR}/appmgr/core.c
 	${FW89_UI_DIR}/appmgr/screen.c
 	${FW89_UI_DIR}/appmgr/state.c
+	${FW89_UI_DIR}/appmgr/wallpaper.c
 	${FW89_UI_DIR}/chrome/chrome.c
 	${FW89_UI_DIR}/chrome/layer.c
 	${FW89_UI_DIR}/i18n/i18n.c

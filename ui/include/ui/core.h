@@ -87,6 +87,9 @@ const char *ui_tr(const char *key);
 const char *ui_trn(const char *key, long n, char *buf, size_t len);
 /* "Sun, 6 Dec" */
 void ui_date_short(char *buf, size_t len, int wday, int mday, int mon);
+/* "3.0 GB", "512 KB" (the mockup's size()); "3.0 GB free" */
+void ui_size_text(char *buf, size_t len, uint64_t bytes);
+void ui_free_text(char *buf, size_t len, uint64_t bytes);
 
 /* --- Test configuration and status (ui/appmgr/state.c) -------------------------------------- */
 
@@ -106,6 +109,7 @@ struct ui_status {
 	int8_t playing; /* -1 nothing queued, 0 paused, 1 playing */
 	bool locked;
 	bool h24;
+	int16_t tz_min; /* the time zone's UTC offset (fw89_sys FW89_SYS_TIMEZONE_MIN) */
 };
 extern struct ui_status ui_status;
 
@@ -269,6 +273,15 @@ void ui_bench(void);
 /* The app's timers and event subscriptions go when it closes (ui/sdk). */
 void ui_sdk_app_closed(fw89_app *app);
 
+/* The wallpaper (ui/appmgr/wallpaper.c): the user's picture if one is set, else the theme's. */
+#define UI_WALLPAPER_FILE "/data/settings/wallpaper"
+const lv_image_dsc_t *ui_wallpaper(void);
+bool ui_wallpaper_custom(void);
+/* Reads the stored picture (at start). */
+void ui_wallpaper_load(void);
+/* Fits the picture at path to the screen and stores it; NULL for the theme's. 0 or -errno. */
+int ui_wallpaper_set(const char *path);
+
 /* The LVGL screen everything is drawn on. */
 lv_obj_t *ui_root(void);
 /* Something visible changed (for the "ui: shown" trace). */
@@ -411,6 +424,8 @@ void ui_sdk_bus_in(const struct bus_msg *m);
 void ui_sdk_start(struct bus *bus);
 /* The card's state as storaged reported it (enum fw89_card). */
 extern uint8_t ui_card_state;
+/* Free bytes on the mounted card; false without one. */
+bool ui_card_free(uint64_t *bytes);
 /* The last playback state audiod reported, and the queue as mediad reported it. */
 struct fw89_playback;
 struct fw89_now;
