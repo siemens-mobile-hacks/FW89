@@ -40,3 +40,8 @@ $E stop emu-adc
 
 The battery gauge can be checked at one fixed level only. Low-battery warning, low-battery
 shutdown and the charging screen (D10 "Power") can't be tested in the emulator.
+
+**powerd (T4.3):** the gauge is checked in the emulator at the fixed level only (EL71 3715 mV →
+19 %, S75 3686 mV → 13 %). The filter, the held level, the low and empty alerts and the
+switch-off are tested on simulated discharges in `test/host/powerd`, and in the emulator with a
+voltage faked inside powerd (`fw89 powerd fake-mv`), after the ADC ([../powerd.md](../powerd.md)).

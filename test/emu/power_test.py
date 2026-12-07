@@ -16,7 +16,8 @@ with the serial console and the PMIC, GPIO and RTC I/O traces. One instance, thr
   2. After a system reset: CLOCK_REALTIME is the RTC's counter again and FW89 never wrote the
      counter at start (it keeps the time; the emulator itself reseeds the counter at reset,
      doc/emu-gaps/2026-12-06-rtc-reseeded-at-reset.md). Then the UI's switch-off: END long, the power-off
-     dialog's soft key, the shutdown screen, "ui: sync" and "power: off" on the console, the
+     dialog's soft key, the shutdown screen, the UI's request to powerd, "powerd: sync" and
+     "power: off" on the console, the
      PMIC's POWER register written with POWEROFF, then PM_WADOG toggled every 112.5 ms (the
      stock watchdog switch-off).
   3. After another reset: the hang test. "fw89 wdt-hang 1000" registers a client that never
@@ -259,8 +260,10 @@ def check_poweroff(phone, since, failures):
     if not phone.wait(rb'ui: shown \S*\+shutdown', start, 20):
         failures.append('poweroff: no shutdown screen')
         return
-    if not phone.wait(rb'ui: sync\r?\n', start, 20):
-        failures.append('poweroff: no "ui: sync" after the shutdown screen')
+    if not phone.wait(rb'powerd: shutdown request\r?\n', start, 20):
+        failures.append('poweroff: the UI did not ask powerd to switch off')
+    if not phone.wait(rb'powerd: sync\r?\n', start, 20):
+        failures.append('poweroff: no "powerd: sync" after the shutdown screen')
     if not phone.wait(rb'power: off\r?\n', start, 20):
         failures.append('poweroff: no "power: off"')
     time.sleep(3)
