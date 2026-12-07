@@ -24,7 +24,7 @@ enum pmic_turnoff {
 
 /* What powered the phone up. Only what the PMIC reports is known (doc/hw/pmic.md). */
 enum pmic_charger {
-	PMIC_CHARGER_UNKNOWN, /* FW89 can't tell yet: see doc/hw/pmic.md, "Charger" */
+	PMIC_CHARGER_UNKNOWN, /* the PMIC didn't answer at start (doc/hw/charging.md) */
 	PMIC_CHARGER_ABSENT,
 	PMIC_CHARGER_PRESENT,
 };

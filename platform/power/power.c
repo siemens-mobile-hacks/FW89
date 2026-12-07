@@ -9,6 +9,7 @@
 #include <board.h>
 #include <hal/adc.h>
 #include <hal/os.h>
+#include <hal/pmic.h>
 #include <hal/wdt.h>
 #include <platform/display.h>
 #include <platform/dsp.h>
@@ -76,17 +77,16 @@ void power_off(void) {
 	if (dsp_pcm_running())
 		dsp_pcm_stop();
 	dsp_power_down();
+	int ret = hal_pmic_switch_off_supplies();
+	if (ret < 0)
+		hal_log(HAL_LOG_ERR, "power: SUPPLY_ENABLE_1 failed (%d)", ret);
 	display_backlight_set(0);
 	display_sleep(true);
+	hal_pmic_charge_uc_low();
 
-	/*
-	 * The stock order: the PMIC's switch-off request, then, as the stock firmware does when the
-	 * request fails and as the EL71 does at every switch-off in the emulator, PM_WADOG toggled
-	 * faster than the window allows (doc/hw/pmic.md facts 9-11). Whichever the PMIC honours
-	 * first switches the phone off; the next start's turn-off reason tells which.
-	 */
-	int ret = pmic_power_off();
+	/* The stock order (doc/hw/pmic.md, "Switching off"): the request, then the watchdog loop. */
+	ret = pmic_power_off();
 	if (ret < 0)
 		hal_log(HAL_LOG_ERR, "power: PMIC switch-off request failed (%d)", ret);
-	hal_pmic_wdt_force_off();
+	hal_pmic_wdt_force_off(ret == 0);
 }
