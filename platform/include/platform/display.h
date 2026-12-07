@@ -50,7 +50,12 @@ uint32_t display_last_flush_us(void);
 int display_sleep(bool sleep);
 
 /* Backlight brightness: 0 is off, DISPLAY_BACKLIGHT_LEVELS the brightest. */
-#define DISPLAY_BACKLIGHT_LEVELS  5
+#define DISPLAY_BACKLIGHT_LEVELS 5
+#ifdef FW89_RAMBOOT
+/* RAM-boot images start at the lowest level (D38). */
+#define DISPLAY_BACKLIGHT_DEFAULT 1
+#else
 #define DISPLAY_BACKLIGHT_DEFAULT 5
+#endif
 int display_backlight_set(unsigned int level);
 unsigned int display_backlight_get(void);

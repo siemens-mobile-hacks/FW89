@@ -1,0 +1,69 @@
+/* SPDX-License-Identifier: MIT */
+/*
+ * The Music app (doc/ui/README.md, "Player"): Now playing, the library and its lists, the queue,
+ * the options, the equalizer and song info. It only uses the SDK: the library and the queue are
+ * mediad's (fw89/media.h), playback and volume audiod's (fw89/audio.h).
+ */
+#pragma once
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#include <fw89/fw89.h>
+
+/* What the screen in front is, for the events. */
+enum music_kind {
+	MK_NOW,
+	MK_LIBRARY,
+	MK_LIST,
+	MK_QUEUE,
+	MK_EQ,
+	MK_INFO,
+};
+
+struct music {
+	fw89_app *app;
+	int sub;
+	fw89_screen *front; /* the screen built last, while it is in front */
+	uint8_t front_kind; /* enum music_kind */
+	struct fw89_now now;
+	struct fw89_playback play;
+	struct fw89_song song; /* now.song's */
+	bool have_song;
+	/* Now playing's elements, valid while it is in front. */
+	fw89_el el_pos, el_bar;
+	uint32_t cover_key;
+	int cover_edge;
+	uint16_t *cover; /* player size, square */
+	int eq_before;   /* the equalizer screen restores it on Back */
+};
+
+/* A list screen's context: a view of the library. */
+struct music_view {
+	int view;
+	uint32_t parent;
+	char title[FW89_MEDIA_TEXT];
+};
+
+struct music *music_of(fw89_screen *s);
+void music_built(fw89_screen *s, int kind);
+/* A screen's destroy: forgets it if it was in front. */
+void music_screen_gone(fw89_screen *s);
+
+/* Screens of the library (library.c). */
+extern const struct fw89_screen_def music_library_def, music_groups_def, music_songs_def,
+        music_queue_def, music_info_def;
+/* Pushes a list of a view (groups or songs) with its title. */
+void music_push_view(fw89_app *app, int view, uint32_t parent, const char *title);
+/* Song info of a song. */
+void music_push_info(fw89_app *app, uint32_t song);
+/* Now playing (music.c). */
+void music_push_now(fw89_app *app);
+void music_push_queue(fw89_app *app);
+
+/* Text helpers. */
+void music_mmss(char *buf, size_t len, uint32_t ms);
+/* fw89_tr(key) with "{i}" and "{n}" replaced. */
+const char *music_of_n(char *buf, size_t len, uint32_t i, uint32_t n);
+const char *music_or(const char *s, const char *key);

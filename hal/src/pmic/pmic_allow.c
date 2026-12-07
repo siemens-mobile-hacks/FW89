@@ -1,0 +1,109 @@
+/* SPDX-License-Identifier: MIT */
+/*
+ * The PMIC writes RAM-boot images may make: registers FW89 writes, with only the values the stock
+ * firmware writes to them on the same phone (doc/hw/pmic-stock-writes.md; doc/ramboot.md,
+ * "PMIC allow-list"). test/host/tools/test_ramboot.py checks this list against that table.
+ * CHARGE_CONTROL (0x10) is not listed: RAM-boot images never touch charging (D38).
+ */
+#include <stdbool.h>
+#include <stdint.h>
+
+#include <board.h>
+#include <peripheral/pmic/D1094XX.h>
+
+#include "pmic-allow.h"
+
+/* reg may be written with lo, lo + step, ... up to hi. */
+struct allow {
+	uint8_t reg, lo, hi, step;
+};
+
+#define ONE(r, v)            {(r), (v), (v), 1}
+#define RANGE(r, lo, hi)     {(r), (lo), (hi), 1}
+#define EVERY(r, lo, hi, st) {(r), (lo), (hi), (st)}
+
+static const struct allow allowed[] = {
+        /* Charger interrupt masks at start (charging.md fact 5). */
+        ONE(D1094XX_IRQ_MASK_1, 0x0A),
+        ONE(D1094XX_IRQ_MASK_2, 0x40),
+        /* Supplies: audio regulator A on, and the switch-off value. */
+        ONE(D1094XX_SUPPLY_ENABLE_1, 0x0D),
+        ONE(D1094XX_SUPPLY_ENABLE_1, 0x1D),
+        ONE(D1094XX_SUPPLY_MODE, 0x06),
+        /* Backlight (display.md facts 33-35): every PWM value of the stock's fade. */
+        ONE(D1094XX_LIGHT_ENABLE, 0x05),
+        ONE(D1094XX_LIGHT_ENABLE, 0x07),
+        ONE(D1094XX_LIGHT_CONTROL, 0x3A),
+        ONE(D1094XX_LIGHT_CONTROL, 0x3E),
+#if defined(FW89_BOARD_S75)
+        RANGE(D1094XX_LIGHT_PWM1, 0x00, 0x28),
+        ONE(D1094XX_LIGHT_PWM1, 0x40),
+        RANGE(D1094XX_LIGHT_PWM2, 0x00, 0x28),
+        ONE(D1094XX_LIGHT_PWM2, 0x40),
+#else
+        RANGE(D1094XX_LIGHT_PWM1, 0x00, 0x40),
+        RANGE(D1094XX_LIGHT_PWM2, 0x00, 0x40),
+#endif
+        /* Audio: the boot mutes, playback start and stop. */
+        ONE(D1094XX_AMPLIFIER_GAIN_0, 0x39),
+        ONE(D1094XX_AMPLIFIER_GAIN_1, 0x39),
+        ONE(D1094XX_AMPLIFIER_GAIN_2, 0x79),
+        ONE(D1094XX_AMPLIFIER_GAIN_3, 0x39),
+        ONE(D1094XX_AMPLIFIER_GAIN_6, 0x39),
+        ONE(D1094XX_AMPLIFIER_GAIN_9, 0x39),
+        ONE(D1094XX_STEREO_MODE, 0x03),
+        ONE(D1094XX_I2S_RX_CONTROL, 0x72),
+        ONE(D1094XX_DAC_CONTROL, 0x00),
+        ONE(D1094XX_DAC_CONTROL, 0x72),
+        /* Stereo: dsp-audio-s75.md fact 16, dsp-audio-el71.md fact 49. */
+        ONE(D1094XX_DAC_CONTROL, 0x70),
+        ONE(D1094XX_SWITCH_MUX_4, 0x00),
+        ONE(D1094XX_SWITCH_MUX_4, 0x03),
+        ONE(D1094XX_MONO_CONTROL, 0x00),
+        ONE(D1094XX_STEREO_CONTROL, 0x00),
+        ONE(D1094XX_ADC_CONTROL, 0x00),
+        ONE(D1094XX_PP_AMPLIFIER_1, 0x00),
+        ONE(D1094XX_PP_AMPLIFIER_2, 0x00),
+        ONE(D1094XX_PP_ROUTE_1, 0x00),
+        ONE(D1094XX_PP_ROUTE_2, 0x00),
+        ONE(D1094XX_MUX_INPUT, 0x00),
+        ONE(D1094XX_SWITCH_MUX_1, 0x00),
+        ONE(D1094XX_SWITCH_MUX_2, 0x00),
+        ONE(D1094XX_SWITCH_MUX_3, 0x00),
+        ONE(D1094XX_SWITCH_MUX_5, 0x00),
+        ONE(D1094XX_AMPLIFIER_GAIN_4_5, 0x39),
+        ONE(D1094XX_AMPLIFIER_GAIN_4_5, 0xB9),
+        ONE(D1094XX_AMPLIFIER_GAIN_7_8, 0x39),
+        ONE(D1094XX_AMPLIFIER_GAIN_7_8, 0xB9),
+        ONE(D1094XX_SAMPLE_RATE, 0x60),
+        ONE(D1094XX_SAMPLE_RATE, 0x70),
+        ONE(D1094XX_SAMPLE_RATE, 0x80),
+#if defined(FW89_BOARD_S75)
+        ONE(D1094XX_I2S_TX_CONTROL, 0x72),
+        ONE(D1094XX_MONO_CONTROL, 0x01),
+        /* Loudspeaker steps 2-16. */
+        EVERY(D1094XX_AMPLIFIER_GAIN_4_5, 0x87, 0xA3, 2),
+#else
+        ONE(D1094XX_MONO_CONTROL, 0x02),
+        /* Loudspeaker steps 2-16 (dsp-audio-el71.md fact 38). */
+        EVERY(D1094XX_AMPLIFIER_GAIN_4_5, 0x88, 0x98, 2),
+        RANGE(D1094XX_AMPLIFIER_GAIN_4_5, 0x82, 0x87),
+        /* Headset (facts 35, 39, 49): its mono and stereo route and steps 2-16. */
+        ONE(D1094XX_SWITCH_MUX_5, 0x0C),
+        ONE(D1094XX_STEREO_CONTROL, 0x22),
+        ONE(D1094XX_STEREO_CONTROL, 0x01),
+        EVERY(D1094XX_AMPLIFIER_GAIN_7_8, 0x91, 0xAD, 2),
+        /* The switch-off request (pmic.md fact 13); the S75 never writes POWER (fact 14). */
+        ONE(D1094XX_POWER, 0x14),
+#endif
+};
+
+bool hal_pmic_allowed(uint8_t reg, uint8_t value) {
+	for (unsigned i = 0; i < sizeof(allowed) / sizeof(allowed[0]); i++) {
+		const struct allow *a = &allowed[i];
+
+		if (a->reg == reg && value >= a->lo && value <= a->hi && (value - a->lo) % a->step == 0)
+			return true;
+	}
+	return false;
+}

@@ -84,7 +84,7 @@ static void imsc_modify(uint32_t clear, uint32_t set) {
 }
 
 static void usart_hw_init(void) {
-	hal_usart0_init(CONFIG_UART0_BAUD);
+	hal_usart0_init(pmb887x_console_baud());
 	USART_IMSC(USART0) = 0;
 	USART_RXFCON(USART0) = USART_RXFCON_RXFEN | RX_LEVEL << USART_RXFCON_RXFITL_SHIFT;
 	USART_TXFCON(USART0) = USART_TXFCON_TXFEN | TX_LEVEL << USART_TXFCON_TXFITL_SHIFT;

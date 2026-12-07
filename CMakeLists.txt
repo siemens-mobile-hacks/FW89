@@ -130,6 +130,17 @@ endfunction()
 # Telephony (D30, S8.3): off by default, and then nothing below changes. "mobile" or "modem"
 # builds the Osmocom upper stack (third_party/osmocom) and that layer23 app into the image,
 # started by services/telephony. A firmware with it is AGPL-3.0 as a whole.
+# RAM-boot payloads (tools/fw89.py build --ram, doc/ramboot.md): every layer sees FW89_RAMBOOT, as
+# hal/ and platform/ do through the NuttX board's Make.defs.
+option(FW89_RAMBOOT "RAM-boot payload" OFF)
+option(FW89_RAMBOOT_CARD_WRITE "RAM-boot payload that may write the card" OFF)
+if(FW89_RAMBOOT)
+	add_compile_definitions(FW89_RAMBOOT=1)
+	if(FW89_RAMBOOT_CARD_WRITE)
+		add_compile_definitions(FW89_RAMBOOT_CARD_WRITE=1)
+	endif()
+endif()
+
 set(FW89_TELEPHONY OFF CACHE STRING "OFF, mobile or modem (tools/fw89.py build --telephony)")
 if(FW89_TELEPHONY)
 	if(NOT FW89_TELEPHONY MATCHES "^(mobile|modem)$")

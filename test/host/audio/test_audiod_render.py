@@ -94,7 +94,9 @@ class Render(unittest.TestCase):
         bands = {150: (30, 60), 400: (370, 430), 1000: (950, 1050), 2500: (2400, 2600),
                  6000: (12000, 16000)}
         presets = {'bass': (6, 2, 0, 0, 0), 'treble': (0, 0, 0, 2, 6),
-                   'vocal': (-2, 0, 3, 2, -1), 'rock': (4, 1, -2, 1, 4)}
+                   'vocal': (-2, 0, 3, 2, -1), 'rock': (4, 1, -2, 1, 4),
+                   'pop': (-1, 2, 4, 2, -1), 'jazz': (3, 1, -1, 1, 3),
+                   'classical': (4, 3, -1, 2, 3)}
         for name, gains in presets.items():
             _, _, x = render(src, '--eq', name)
             for (centre, (lo, hi)), g in zip(bands.items(), gains):

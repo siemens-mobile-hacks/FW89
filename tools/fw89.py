@@ -2,10 +2,12 @@
 # SPDX-License-Identifier: MIT
 """FW89's build front end (doc/development.md, "Building FW89").
 
-  tools/fw89.py build --board el71|s75 [--debug] [--config fw89|nsh] [--fresh] [-v]
+  tools/fw89.py build --board el71|s75 [--debug] [--config fw89|nsh|bare] [--fresh] [-v]
+                      [--ram [--card-write]]
   tools/fw89.py flash --board B [--debug] [--config C] [--base FULLFLASH] [--data-dir DIR]
+                      [--no-samples]
   tools/fw89.py run   --board B [--debug] [--config C] [--name NAME] [--seconds S]
-                      [--sdcard DIR|IMG] [--data-dir DIR] [-- QEMU args]
+                      [--sdcard DIR|IMG] [--data-dir DIR] [--no-samples] [-- QEMU args]
   tools/fw89.py mklfs --board B [--debug] --out IMG [--dir DIR]
   tools/fw89.py clean [--board B] [--debug]
   (build, flash, run and clean take --telephony mobile|modem)
@@ -23,13 +25,22 @@ build (config fw89, the default), following doc/spikes/S0.1-nuttx.md:
      and links OUT/fw89-<board>.elf;
   5. the image size is checked against the fw region, and fw89img mkimage writes
      OUT/fw89-<board>.img.
-flash and run with --data-dir put a littlefs image of DIR in the data region (tools/mklfs, built
-into build/tools/); without it the region is erased and the firmware formats it at boot.
+flash and run put a littlefs image in the data region (tools/mklfs, built into build/tools/)
+holding the sample music of assets/samples/ in /data/music/samples/ (D37) and, with --data-dir,
+the files in DIR (a file of DIR wins over a sample at the same path; both are staged in
+OUT/data-staging/, DIR is not changed). With --no-samples and no --data-dir the region is erased
+and the firmware formats it at boot.
 OUT is build/<board> (release) or build/<board>-debug (--debug, NuttX config fw89-debug).
 --config nsh builds NuttX's own image with NSH for bring-up: OUT/nuttx-nsh.elf and .img.
 --telephony mobile|modem builds the Osmocom upper stack and that layer23 app in (S8.3, D30; the
 image is then AGPL-3.0): OUT gets the suffix -tel-<app>, NuttX gets configs/telephony.defconfig,
 and the sources come from tools/telephony/fetch_osmocom.py. Without it nothing changes.
+--ram builds a RAM-boot payload for the bsp's boot.sh instead of a flash image (doc/ramboot.md,
+D38): OUT is build/<board>-ram[-debug], NuttX config fw89-ram[-debug], the payload
+OUT/fw89-<board>.bin. The build fails if the ELF has flash write or erase code
+(tools/ramboot/check_flash_free.py). --card-write lets it write the memory card (off by default;
+OUT gets -cardwrite). --config bare builds os/bare's first light (os/bare/build.sh), with --ram
+as build/<board>-ram/fw89-bare.bin.
 """
 
 import argparse
@@ -46,12 +57,15 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 BOARDS = ('el71', 's75')
-CONFIGS = ('fw89', 'nsh')
+CONFIGS = ('fw89', 'nsh', 'bare')
 CROSS = 'arm-none-eabi-'
 FW89IMG = ROOT / 'tools/fw89img/fw89img'
 MKLFS_SRC = [ROOT / 'tools/mklfs/mklfs.c', ROOT / 'third_party/littlefs/lfs.c',
              ROOT / 'third_party/littlefs/lfs_util.c']
 MKLFS = ROOT / 'build/tools/mklfs'
+SAMPLES = ROOT / 'assets/samples'
+SAMPLES_DEST = 'music/samples'
+SAMPLE_SUFFIXES = ('.mp3', '.m4a', '.wav', '.amr', '.flac', '.ogg')
 NUTTX_CONFIGS = ROOT / 'os/nuttx/boards/pmb887x/configs'
 NUTTX_PATCHES = ROOT / 'os/nuttx/patches'
 TELEPHONY_APPS = ('mobile', 'modem')
@@ -59,6 +73,8 @@ TELEPHONY_FRAGMENT = NUTTX_CONFIGS / 'telephony.defconfig'
 OSMOCOM_SRC = ROOT / 'build/osmocom-src'
 VERBOSE = False
 TELEPHONY = None
+RAM = False
+CARD_WRITE = False
 
 
 class BuildError(Exception):
@@ -94,7 +110,11 @@ def git(repo, *args):
 
 
 def out_dir(board, debug):
-    name = f'{board}-debug' if debug else board
+    name = board
+    if RAM:
+        name += '-ram-cardwrite' if CARD_WRITE else '-ram'
+    if debug:
+        name += '-debug'
     return ROOT / 'build' / (f'{name}-tel-{TELEPHONY}' if TELEPHONY else name)
 
 
@@ -108,7 +128,16 @@ def nuttx_config(config, debug):
         if debug:
             raise BuildError('--debug applies to the fw89 configuration only')
         return 'nsh'
-    return 'fw89-debug' if debug else 'fw89'
+    cfg = 'fw89-ram' if RAM else 'fw89'
+    return f'{cfg}-debug' if debug else cfg
+
+
+def config_extra():
+    """Kconfig lines appended to boardgen's fragment for this build's options."""
+    content = TELEPHONY_FRAGMENT.read_bytes() if TELEPHONY else b''
+    if CARD_WRITE:
+        content += b'CONFIG_FW89_RAMBOOT_CARD_WRITE=y\n'
+    return content
 
 
 def sync_tree(src, dst, manifest):
@@ -184,8 +213,9 @@ def apply_patches(nuttx):
 
 def tree_stamp(cfg, fragment):
     h = hashlib.sha256()
-    for f in config_inputs(cfg) + [fragment] + ([TELEPHONY_FRAGMENT] if TELEPHONY else []):
+    for f in config_inputs(cfg) + [fragment]:
         h.update(f.relative_to(ROOT).as_posix().encode() + b'\0' + f.read_bytes() + b'\0')
+    h.update(config_extra())
     return {name: git(ROOT / 'third_party' / name, 'rev-parse', 'HEAD')
             for name in ('nuttx', 'nuttx-apps', 'littlefs')} | {'config': h.hexdigest()}
 
@@ -227,9 +257,7 @@ def prepare_tree(tree, cfg, gen, fresh, logfile):
     sync_tree(gen, fw89 / 'gen', tree / 'sync/gen')
     sync_tree(ROOT / 'third_party/bsp/lib/gen', fw89 / 'bsp/lib/gen', tree / 'sync/bsp')
     frag = fw89 / 'os/nuttx/boards/pmb887x/configs/common/boardgen.defconfig'
-    content = (gen / 'defconfig.fragment').read_bytes()
-    if TELEPHONY:
-        content += TELEPHONY_FRAGMENT.read_bytes()
+    content = (gen / 'defconfig.fragment').read_bytes() + config_extra()
     if not frag.exists() or frag.read_bytes() != content:
         frag.write_bytes(content)
 
@@ -340,11 +368,34 @@ def build_fw89(board, debug, fresh, jobs):
          f'-DFW89_BOARD={board}', f'-DFW89_OUT={out}', f'-DNUTTX_EXPORT={export}',
          f'-DNUTTX_HEAD_OBJ={head}', f'-DFW89_LDSCRIPT={ldscript}',
          f'-DFW89_PYTHON={sys.executable}', f'-DFW89_TELEPHONY={TELEPHONY or "OFF"}',
-         f'-DFW89_OSMOCOM_SRC={OSMOCOM_SRC}'])
+         f'-DFW89_OSMOCOM_SRC={OSMOCOM_SRC}', f'-DFW89_RAMBOOT={"ON" if RAM else "OFF"}',
+         f'-DFW89_RAMBOOT_CARD_WRITE={"ON" if CARD_WRITE else "OFF"}'])
     run(['cmake', '--build', cmake_dir, '--parallel', str(jobs)])
 
+    if RAM:
+        return finish_ram(board, out, out / f'fw89-{board}.elf', debug)
     return finish_image(board, out, gen, out / f'fw89-{board}.elf', out / f'fw89-{board}.img',
                         debug)
+
+
+def build_bare(board):
+    run(['os/bare/build.sh', *(['--ram'] if RAM else []), board])
+    out = out_dir(board, False)
+    return out / ('fw89-bare.bin' if RAM else 'fw89-bare.img')
+
+
+def finish_ram(board, out, elf, debug):
+    """Checks that the ELF can't write the flash, then makes the boot.sh payload."""
+    payload = out / f'fw89-{board}.bin'
+    payload.unlink(missing_ok=True)
+    run([sys.executable, ROOT / 'tools/ramboot/check_flash_free.py', elf])
+    run([sys.executable, ROOT / 'tools/ramboot/mkram.py', '--elf', elf, '--board', board,
+         '--out', payload] + (['--debug'] if debug else []))
+    end = max(addr + sz for name, sz, addr in sections(elf) if 0xA8000000 <= addr < 0xB0000000)
+    subprocess.run([f'{CROSS}size', str(elf)], check=True)
+    log(f'{payload.relative_to(ROOT)}: {payload.stat().st_size} bytes; image and .bss end at '
+        f'{end:#010x}, the heap gets the SDRAM above')
+    return payload
 
 
 def sections(elf):
@@ -392,6 +443,10 @@ def cmd_build(a):
         if a.config == 'nsh':
             nuttx_config('nsh', a.debug)
             build_nsh(board, a.fresh, a.jobs)
+        elif a.config == 'bare':
+            if a.debug:
+                raise BuildError('--debug applies to the fw89 configuration only')
+            build_bare(board)
         else:
             build_fw89(board, a.debug, a.fresh, a.jobs)
         log(f'{board} done in {time.monotonic() - t0:.0f} s')
@@ -436,15 +491,46 @@ def make_data_image(board, debug, src, dest):
     return dest
 
 
-def make_flash(board, debug, config, base, data_dir=None):
+def stage_data(board, debug, data_dir, samples):
+    """The directory to image: DATA_DIR itself, or with SAMPLES a copy of it in OUT/data-staging
+    with assets/samples added under /data/music/samples (DATA_DIR's own files win)."""
+    if not samples:
+        return Path(data_dir) if data_dir else None
+    if data_dir and not Path(data_dir).is_dir():
+        raise BuildError(f'--data-dir {data_dir} is not a directory')
+    stage = out_dir(board, debug) / 'data-staging'
+    if stage.exists():
+        shutil.rmtree(stage)
+    try:
+        if data_dir:
+            shutil.copytree(data_dir, stage)
+        dest = stage / SAMPLES_DEST
+        dest.mkdir(parents=True, exist_ok=True)
+        added = 0
+        for f in sorted(SAMPLES.iterdir()):
+            if f.suffix in SAMPLE_SUFFIXES and not (dest / f.name).exists():
+                shutil.copyfile(f, dest / f.name)
+                added += 1
+    except OSError as e:
+        raise BuildError(f'staging /data: {e} (--no-samples leaves the samples out)')
+    log(f'/data/{SAMPLES_DEST}: {added} samples from {SAMPLES.relative_to(ROOT)}')
+    return stage
+
+
+def make_flash(board, debug, config, base, data_dir=None, samples=False):
+    """SAMPLES (the CLI's default) adds assets/samples to /data; direct callers opt in."""
     out = out_dir(board, debug)
     img = image_path(board, debug, config)
     if not img.exists():
         raise BuildError(f'{img.relative_to(ROOT)} does not exist; run fw89.py build first')
     flash = out / ('flash.bin' if config == 'fw89' else f'flash-{config}.bin')
     data = []
-    if data_dir:
-        data = ['--data-image', make_data_image(board, debug, Path(data_dir), out / 'data.lfs')]
+    src = stage_data(board, debug, data_dir, samples)
+    if src:
+        try:
+            data = ['--data-image', make_data_image(board, debug, src, out / 'data.lfs')]
+        except BuildError as e:
+            raise BuildError(f'{e}; --no-samples leaves the samples out' if samples else e)
     run([FW89IMG, 'build-flash', '--flashmap', out / 'gen/flashmap.json', '--base', base,
          '--image', img, '--out', flash] + data)
     log(f'{flash.relative_to(ROOT)}')
@@ -453,7 +539,8 @@ def make_flash(board, debug, config, base, data_dir=None):
 
 def cmd_flash(a):
     for board in a.board:
-        make_flash(board, a.debug, a.config, base_for(board, a.base), a.data_dir)
+        make_flash(board, a.debug, a.config, base_for(board, a.base), a.data_dir,
+                   not a.no_samples)
 
 
 def cmd_mklfs(a):
@@ -468,7 +555,7 @@ def cmd_run(a):
             build_nsh(board, False, a.jobs)
         else:
             build_fw89(board, a.debug, False, a.jobs)
-    flash = make_flash(board, a.debug, a.config, base, a.data_dir)
+    flash = make_flash(board, a.debug, a.config, base, a.data_dir, not a.no_samples)
     name = a.name or f'{ROOT.name}-run-{board}'
     emu = [sys.executable, str(ROOT / 'tools/emu/emu.py')]
     extra = a.qemu[1:] if a.qemu[:1] == ['--'] else a.qemu
@@ -508,7 +595,7 @@ def cmd_clean(a):
 
 
 def main():
-    global VERBOSE, TELEPHONY
+    global VERBOSE, TELEPHONY, RAM, CARD_WRITE
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0],
                                 formatter_class=argparse.RawDescriptionHelpFormatter,
                                 epilog='\n'.join(__doc__.splitlines()[2:]))
@@ -533,12 +620,18 @@ def main():
     common(sp)
     sp.add_argument('--fresh', action='store_true',
                     help='make the NuttX tree and the CMake directory afresh')
+    sp.add_argument('--ram', action='store_true',
+                    help='RAM-boot payload for the bsp\'s boot.sh (doc/ramboot.md)')
+    sp.add_argument('--card-write', action='store_true',
+                    help='with --ram: let the payload write the memory card')
     sp.set_defaults(func=cmd_build)
 
     sp = sub.add_parser('flash', help='make an emulator flash from FW89_FULLFLASH_<BOARD>')
     common(sp)
     sp.add_argument('--base', help='fullflash (default: $FW89_FULLFLASH_<BOARD>)')
     sp.add_argument('--data-dir', metavar='DIR', help='pre-load /data with the files in DIR')
+    sp.add_argument('--no-samples', action='store_true',
+                    help='leave the sample music (assets/samples) out of /data/music/samples')
     sp.set_defaults(func=cmd_flash)
 
     sp = sub.add_parser('run', help='build, flash and boot in the emulator, printing the console')
@@ -551,6 +644,8 @@ def main():
     sp.add_argument('--sdcard', metavar='DIR|IMG',
                     help='memory card: a directory, or a FAT image (copied, the original is kept)')
     sp.add_argument('--data-dir', metavar='DIR', help='pre-load /data with the files in DIR')
+    sp.add_argument('--no-samples', action='store_true',
+                    help='leave the sample music (assets/samples) out of /data/music/samples')
     sp.add_argument('qemu', nargs=argparse.REMAINDER, help='-- and arguments for QEMU')
     sp.set_defaults(func=cmd_run)
 
@@ -573,8 +668,16 @@ def main():
     a = p.parse_args()
     VERBOSE = getattr(a, 'verbose', False)
     TELEPHONY = getattr(a, 'telephony', None)
-    if TELEPHONY and getattr(a, 'config', 'fw89') != 'fw89':
-        sys.exit('fw89: error: --telephony applies to the fw89 configuration only')
+    RAM = getattr(a, 'ram', False)
+    CARD_WRITE = getattr(a, 'card_write', False)
+    if TELEPHONY and (getattr(a, 'config', 'fw89') != 'fw89' or RAM):
+        sys.exit('fw89: error: --telephony applies to the fw89 flash configuration only')
+    if getattr(a, 'config', 'fw89') == 'bare' and a.cmd != 'build':
+        sys.exit('fw89: error: --config bare is only built (os/bare/build.sh)')
+    if CARD_WRITE and not RAM:
+        sys.exit('fw89: error: --card-write applies to --ram builds')
+    if RAM and getattr(a, 'config', 'fw89') == 'nsh':
+        sys.exit('fw89: error: --ram builds the fw89 or bare configuration')
     if a.cmd != 'run' and not a.board:
         a.board = list(BOARDS)
     try:

@@ -12,6 +12,11 @@
  * 2016-2026).
  *
  * Linker symbol: _boot_stack_top, the top of the early stack in SRAM (8-byte aligned).
+ *
+ * RAM-boot images (FW89_RAMBOOT, doc/ramboot.md) are linked at 0xA8000000 but entered at
+ * 0xB0000100: the bsp's preloader maps SDRAM at 0xB0000000 (CS1) and boot.sh loads the image
+ * there. Up to the window move everything here is position-independent; the move itself runs from
+ * SRAM, since the code it is fetched from changes address. The SDRAM contents are kept.
  */
 	.syntax	unified
 	.arm
@@ -27,6 +32,12 @@
 
 	@ ITCM region register: base 0x01000000, 8 KiB, enabled (doc/architecture.md section 4)
 	.equ	ITCM_REGION, 0x01000011
+
+	@ EBU_ADDRSEL1 and FW89's SDRAM window: 0xA8000000, 16 MiB, enabled (ebu-sdram.md fact 1)
+	.equ	EBU_ADDRSEL1, 0xF0000088
+	.equ	SDRAM_WINDOW, 0xA8000031
+	@ Where the window move runs: the start of internal SRAM, unused until the MMU tables
+	.equ	MOVE_STUB, 0x00080000
 
 	.section .head, "ax"
 	.global	__start
@@ -61,8 +72,35 @@ __start:
 	ldr	r0, =ITCM_REGION
 	mcr	p15, 0, r0, c9, c1, 1
 
+#ifdef FW89_RAMBOOT
+	adr	r0, window_move
+	adr	r1, window_move_end
+	ldr	r2, =MOVE_STUB
+	mov	r3, r2
+3:	ldr	r12, [r0], #4
+	str	r12, [r3], #4
+	cmp	r0, r1
+	blo	3b
+	mov	r0, #0
+	mcr	p15, 0, r0, c7, c10, 4
+	mcr	p15, 0, r0, c7, c5, 0
+	ldr	r0, =EBU_ADDRSEL1
+	ldr	r1, =SDRAM_WINDOW
+	ldr	r3, =4f
+	bx	r2
+4:
+#endif
 	bl	hal_boot_early
 	bl	fw89_os_start
 2:	b	2b
+#ifdef FW89_RAMBOOT
+	@ Copied to MOVE_STUB: r0 = EBU_ADDRSEL1, r1 = the new window, r3 = where to go on (linked
+	@ address). The read-back makes sure the write is done before the jump.
+window_move:
+	str	r1, [r0]
+	ldr	r1, [r0]
+	bx	r3
+window_move_end:
+#endif
 	.size	__start, . - __start
 	.ltorg

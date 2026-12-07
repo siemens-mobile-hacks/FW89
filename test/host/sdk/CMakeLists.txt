@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 #
-# The SDK outside the UI (sdk/src: settings, files, surfaces, sound, version) on the host, with
+# The SDK outside the UI (sdk/src: settings, files, surfaces, sound, media, version) on the host, with
 # ASan and UBSan, and the function table's check (tools/sdk/gen_api_table.py). The UI calls are
 # tested by the walks in test/host/ui (test/ui/hello.walk), which also link the whole table.
 enable_language(C)
@@ -11,6 +11,7 @@ set(SDK_SANITIZE -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omi
 add_executable(test_sdk test_sdk.c
 	"${FW89_ROOT}/sdk/src/audio.c"
 	"${FW89_ROOT}/sdk/src/fs.c"
+	"${FW89_ROOT}/sdk/src/media.c"
 	"${FW89_ROOT}/sdk/src/port.c"
 	"${FW89_ROOT}/sdk/src/settings.c"
 	"${FW89_ROOT}/sdk/src/surface.c")
@@ -21,7 +22,7 @@ target_compile_definitions(test_sdk PRIVATE _POSIX_C_SOURCE=200809L)
 target_compile_options(test_sdk PRIVATE -g -O1 ${SDK_WARNINGS} ${SDK_SANITIZE})
 target_link_options(test_sdk PRIVATE ${SDK_SANITIZE})
 target_link_libraries(test_sdk PRIVATE fw89_settings fw89_safefile fw89_path fw89_bus
-	Threads::Threads)
+	fw89_audiod fw89_mediad Threads::Threads)
 add_test(NAME sdk.test_sdk COMMAND test_sdk "${CMAKE_CURRENT_BINARY_DIR}/work")
 set_tests_properties(sdk.test_sdk PROPERTIES ENVIRONMENT
 	"ASAN_OPTIONS=detect_leaks=1:exitcode=99;UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:exitcode=98")

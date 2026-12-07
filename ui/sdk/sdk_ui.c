@@ -11,13 +11,17 @@
 #include <string.h>
 #include <unistd.h>
 
+#include <audiod/audiod.h>
 #include <bus/bus.h>
+#include <mediad/index.h>
+#include <mediad/msg.h>
 #include <powerd/powerd.h>
 #include <settings/settings.h>
 #include <storaged/storaged.h>
 
 #include <fw89/bus.h>
 #include <fw89/canvas.h>
+#include <fw89/media.h>
 #include <fw89/settings.h>
 #include <fw89/timer.h>
 
@@ -378,13 +382,122 @@ bool ui_power_lit(void) {
 	return bus_send(sdk_port_bus(), BUS_EP_POWERD, POWERD_REQ_ACTIVITY, &req, sizeof(req)) >= 0;
 }
 
+/* --- Playback (audiod) and the queue (mediad) ----------------------------------------------- */
+
+static struct fw89_playback play_now;
+static struct fw89_now media_now = {.song = FW89_MEDIA_NONE, .pos = FW89_MEDIA_NONE};
+
+const struct fw89_playback *ui_play_now(void) {
+	return &play_now;
+}
+
+const struct fw89_now *ui_media_now(void) {
+	return &media_now;
+}
+
+/* The status bar's play icon: playing, paused (something queued), or nothing. */
+static bool update_playing(void) {
+	bool queued = media_now.song != FW89_MEDIA_NONE || play_now.state != FW89_PLAY_STOPPED;
+	int8_t playing = play_now.state == FW89_PLAY_PLAYING ? 1 : queued ? 0 : -1;
+	if (playing == ui_status.playing)
+		return false;
+	ui_status.playing = playing;
+	return true;
+}
+
+static void now_from(const struct mediad_msg *mm) {
+	media_now.song = mm->u.now.track;
+	media_now.pos = mm->u.now.pos;
+	media_now.len = mm->u.now.len;
+	media_now.position_ms = mm->u.now.position_ms;
+	media_now.generation = mm->u.now.generation;
+	media_now.state = mm->u.now.state;
+	media_now.shuffle = mm->u.now.shuffle;
+	media_now.repeat = mm->u.now.repeat;
+}
+
+static bool playback_in(const struct bus_msg *m) {
+	const struct audiod_msg *a = (const struct audiod_msg *)m->data;
+	struct fw89_event ev;
+	if (m->h.kind != BUS_K_EVENT)
+		return false;
+	memset(&ev, 0, sizeof(ev));
+	ev.type = FW89_EV_PLAYBACK;
+	switch (m->h.type) {
+		case AUDIOD_EVT_STATE: {
+			uint8_t was = play_now.state;
+			sdk_audio_from_status(&a->u.state, &play_now);
+			sdk_audio_volume_heard(play_now.volume);
+			ev.u.playback = play_now;
+			if (update_playing() || was != play_now.state)
+				ui_status_changed();
+			break;
+		}
+		case AUDIOD_EVT_ERROR:
+			ev.u.playback = play_now;
+			ev.u.playback.error = a->u.error.error;
+			if (a->u.error.where != AUDIOD_AT_OUTPUT)
+				ui_toast_show(ui_tr("ui.cant_play"), FW89_ICON_WARNING);
+			break;
+		default:
+			return true;
+	}
+	deliver(&ev);
+	ui_home_playback();
+	return true;
+}
+
+static bool media_in(const struct bus_msg *m) {
+	struct mediad_msg mm;
+	struct fw89_event ev;
+	if (m->h.kind != BUS_K_EVENT)
+		return false;
+	memset(&mm, 0, sizeof(mm));
+	memcpy(&mm, m->data, sizeof(mm));
+	memset(&ev, 0, sizeof(ev));
+	ev.type = FW89_EV_MEDIA;
+	if (m->h.type == MEDIAD_EVT_LIBRARY) {
+		sdk_media_library_changed();
+		ev.u.media.library = true;
+	} else if (m->h.type == MEDIAD_EVT_NOW) {
+		now_from(&mm);
+	} else {
+		return true;
+	}
+	ev.u.media.now = media_now;
+	update_playing();
+	deliver(&ev);
+	ui_status_changed();
+	return true;
+}
+
 void ui_sdk_bus_in(const struct bus_msg *m) {
 	if (powerd_in(m))
 		return;
+	uint16_t block = m->h.type & 0xFF00;
+	if (block == 0x0400) {
+		playback_in(m);
+		return;
+	}
+	if (block == 0x0300) {
+		media_in(m);
+		return;
+	}
 	if (!card_in(m))
 		return;
 	ui_status_changed();
 	ui_sdk_status_events();
+}
+
+/* The state at start: mediad restored the queue (without playing), audiod may play already. */
+static void playback_start(void) {
+	struct fw89_now now;
+	if (fw89_audio_state(&play_now) != 0)
+		memset(&play_now, 0, sizeof(play_now));
+	if (fw89_media_now(&now) == 0)
+		media_now = now;
+	if (sdk_port_bus())
+		update_playing();
 }
 
 /* --- The phone's settings ------------------------------------------------------------------- */
@@ -523,4 +636,13 @@ void ui_sdk_start(struct bus *bus) {
 		ui_lang_set((enum ui_lang)settings_get_int(sys, SYS_LANGUAGE));
 		ui_status.h24 = settings_get_bool(sys, SYS_CLOCK_24H);
 	}
+	playback_start();
+}
+
+void ui_cover_sizes(uint16_t sizes[3], uint32_t *bg) {
+	sizes[0] = UI_COVER_THUMB;
+	sizes[1] = UI_COVER_WIDGET;
+	sizes[2] = UI_COVER_PLAYER;
+	lv_color_t c = ui_color(UI_C_RAISED);
+	*bg = (uint32_t)c.red << 16 | (uint32_t)c.green << 8 | c.blue;
 }

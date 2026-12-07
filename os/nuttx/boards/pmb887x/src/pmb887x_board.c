@@ -29,10 +29,15 @@ static_assert(CONFIG_RAM_START == HAL_SDRAM_BASE && CONFIG_RAM_SIZE == FW89_BOAR
 #define DATA_SECTIONS (FW89_FLASH_DATA_START & ~(MIB(1) - 1))
 
 const struct pmb887x_map g_pmb887x_map[] = {
+#ifdef CONFIG_FW89_RAMBOOT
+        /* The whole flash read-only: a store to it faults before it reaches the bus. */
+        {FW89_FLASH_BASE, FW89_FLASH_SIZE, PMB887X_ROM_CACHED},
+#else
         /* Code banks: BCORE, EELITE, fw, stock and crashlog; XIP, read-only. */
         {FW89_FLASH_BASE, DATA_SECTIONS - FW89_FLASH_BASE, PMB887X_ROM_CACHED},
         /* Data banks: littlefs caches in RAM and CFI status reads must not be cached. */
         {DATA_SECTIONS, FW89_FLASH_BASE + FW89_FLASH_SIZE - DATA_SECTIONS, PMB887X_RAM_UNCACHED},
+#endif
         {HAL_SDRAM_BASE, FW89_BOARD_RAM_SIZE, PMB887X_RAM_CACHED},
         /* Internal SRAM shares the first MiB with VA 0, which stays unmapped. */
         {0x00080000, 0x00018000, PMB887X_RAM_CACHED},

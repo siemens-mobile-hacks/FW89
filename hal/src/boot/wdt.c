@@ -66,6 +66,21 @@ void hal_pmic_wdt_start(void) {
 	stopped = false;
 }
 
+/*
+ * The preloader drives the pin as a software output and toggles it at least every 550 ms, also
+ * while it checks the image before the jump (bsp lib/wdt.c, loaders/preloader). Rewriting the level
+ * here could make a second edge inside the PMIC's minimum interval, so the level is kept and the
+ * first toggle comes a whole period from now: at most 550 ms + HAL_PMIC_WDT_PERIOD_US after the
+ * preloader's last one.
+ */
+void hal_pmic_wdt_take_over(void) {
+	GPIO_CLC = (1 << MOD_CLC_RMC_SHIFT) | MOD_CLC_EDIS;
+	GPIO_PIN(FW89_GPIO_PM_WADOG) = WADOG_PIN_OUT | (GPIO_PIN(FW89_GPIO_PM_WADOG) & GPIO_DATA);
+	wadog_last_us = hal_stm_us();
+	leased = false;
+	stopped = false;
+}
+
 static void toggle(uint32_t now) {
 	GPIO_PIN(FW89_GPIO_PM_WADOG) ^= GPIO_DATA;
 	wadog_last_us = now;

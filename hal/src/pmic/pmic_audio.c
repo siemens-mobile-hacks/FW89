@@ -17,6 +17,9 @@
 
 #define AUDIO_MODES (D1094XX_SUPPLY_MODE_VAUDREGA_MODE | D1094XX_SUPPLY_MODE_VAUDREGB_MODE)
 
+/* VREG1, VSIMREGA, VSIMREGB and VAUDREGA. */
+#define SUPPLIES_AUDIO_ON 0x1Du
+
 #ifdef FW89_BOARD_S75
 #define MONO_ON 0x01u
 #else
@@ -41,9 +44,19 @@ int hal_pmic_audio_init(void) {
 		ret = hal_pmic_write_seq(muted, N(muted));
 	if (ret == 0)
 		ret = hal_pmic_update(D1094XX_SUPPLY_MODE, AUDIO_MODES, AUDIO_MODES);
+#ifdef FW89_RAMBOOT
+	/*
+	 * RAM boot writes only the stock's values: its whole SUPPLY_ENABLE_1 with audio on
+	 * (doc/hw/pmic.md fact 4). The read-modify-write below would keep the regulators the
+	 * stock switches off and make a value the stock never writes.
+	 */
+	if (ret == 0)
+		ret = hal_pmic_write(D1094XX_SUPPLY_ENABLE_1, SUPPLIES_AUDIO_ON);
+#else
 	if (ret == 0)
 		ret = hal_pmic_update(D1094XX_SUPPLY_ENABLE_1, D1094XX_SUPPLY_ENABLE_1_VAUDREGA_EN,
 		        D1094XX_SUPPLY_ENABLE_1_VAUDREGA_EN);
+#endif
 	return ret;
 }
 

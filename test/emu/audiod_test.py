@@ -569,8 +569,9 @@ def main():
     run(['cmake', '--build', HOST, '--target', 'audiod_render', 'amrtool'],
         stdout=subprocess.DEVNULL)
     data, ref_dir, fx = fixtures(a.board, out)
+    # Without the built-in samples, so mediad has nothing to index while audiod is measured.
     run([sys.executable, ROOT / 'tools/fw89.py', 'flash', '--board', a.board, '--debug',
-         '--base', Path(base).resolve(), '--data-dir', data])
+         '--base', Path(base).resolve(), '--data-dir', data, '--no-samples'])
     flash = out / 'audiod-test' / 'flash.bin'
     shutil.copy(out / 'flash.bin', flash)
     if (out / 'flash.bin.esn').exists():

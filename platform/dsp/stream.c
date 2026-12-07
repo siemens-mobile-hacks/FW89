@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 #include <errno.h>
+#include <stdint.h>
 #include <string.h>
 
 #include "stream.h"
@@ -43,6 +44,29 @@ int dsp_stream_find(const uint8_t *region, size_t size, struct dsp_stream *s) {
 		return 0;
 	}
 	return -ENOENT;
+}
+
+int dsp_stream_at(const uint8_t *data, size_t size, uint16_t mask, struct dsp_stream *s) {
+	size_t at = 0;
+
+	while (size - at >= 4) {
+		uint16_t type = dsp_le16(data + at);
+
+		if (type == RECORD_BRANCH) {
+			memset(s, 0, sizeof(*s));
+			s->data = data;
+			s->size = at + 4;
+			s->mask = mask;
+			s->from = (uint32_t)(uintptr_t)data;
+			return 0;
+		}
+		if ((type != RECORD_PLOAD && type != RECORD_DLOAD) || size - at < 6)
+			return -EBADMSG;
+		at += 6 + (size_t)dsp_le16(data + at + 4) * 2;
+		if (at > size)
+			return -EBADMSG;
+	}
+	return -EBADMSG;
 }
 
 int dsp_stream_check(struct dsp_stream *s, size_t max_words) {

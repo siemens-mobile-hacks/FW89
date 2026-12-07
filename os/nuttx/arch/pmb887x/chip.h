@@ -47,6 +47,9 @@ void pmb887x_fiq_selftest(void);
 #endif
 
 void pmb887x_lowputs(const char *s);
+
+/* CONFIG_UART0_BAUD, or in a RAM-boot image the rate boot.sh's host is set to. */
+uint32_t pmb887x_console_baud(void);
 #endif
 
 #endif

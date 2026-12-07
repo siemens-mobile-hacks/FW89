@@ -146,7 +146,19 @@ static int refuse(int err, const char *fmt, ...) {
 	return err;
 }
 
-static int find_stream(void) {
+#if defined(FW89_RAMBOOT) && defined(FW89_BOARD_DSP_STREAM_ADDR)
+/* RAM boot: the flash holds the stock firmware, so the stream is read where it keeps it. */
+static int locate_stream(void) {
+	const uint8_t *at = (const uint8_t *)FW89_BOARD_DSP_STREAM_ADDR;
+	size_t size = FW89_FLASH_BASE + FW89_FLASH_SIZE - FW89_BOARD_DSP_STREAM_ADDR;
+
+	if (dsp_stream_at(at, size, FW89_BOARD_DSP_ROM, &dsp.stream) < 0)
+		return refuse(-ENOENT, "no DSP stream in the stock firmware at 0x%08lx",
+		        (unsigned long)FW89_BOARD_DSP_STREAM_ADDR);
+	return 0;
+}
+#else
+static int locate_stream(void) {
 	const uint8_t *region = (const uint8_t *)FW89_FLASH_STOCK_START;
 	int ret = dsp_stream_find(region, FW89_FLASH_STOCK_SIZE, &dsp.stream);
 
@@ -156,6 +168,13 @@ static int find_stream(void) {
 	if (ret < 0)
 		return refuse(ret, "stock region index at 0x%08lx is damaged",
 		        (unsigned long)FW89_FLASH_STOCK_START);
+	return 0;
+}
+#endif
+
+static int find_stream(void) {
+	if (locate_stream() < 0)
+		return dsp.state;
 	if (dsp_stream_check(&dsp.stream, HAL_DSP_BOOT_MAX_WORDS) < 0)
 		return refuse(-EBADMSG, "stream at 0x%08lx (%lu bytes) is malformed",
 		        (unsigned long)(uintptr_t)dsp.stream.data, (unsigned long)dsp.stream.size);
@@ -329,7 +348,12 @@ void dsp_get_info(struct dsp_info *info) {
 	info->sha256_accepted = dsp.accepted;
 	info->boot_us = dsp.boot_us;
 	info->personality = dsp.personality ? dsp.personality->name : "none";
+#ifdef FW89_RAMBOOT
+	/* RAM-boot images start at the lowest audible step (D38). */
+	info->volume = dsp.personality ? AUDIO_VOLUME_MUTE + 1 : AUDIO_VOLUME_MUTE;
+#else
 	info->volume = dsp.personality ? dsp.personality->volume : AUDIO_VOLUME_MUTE;
+#endif
 	memcpy(info->pipes, dsp.stats, sizeof(info->pipes));
 	dsp_pcm_stats(&info->pcm);
 }

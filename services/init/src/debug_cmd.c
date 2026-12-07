@@ -21,11 +21,14 @@ static const struct {
         {"key-log", key_log, true},
         {"fs", fs_cmd, false},
         {"card", card_cmd, false},
+#ifndef FW89_RAMBOOT
         {"rww", rww_cmd, false},
+#endif
         {"tone", tone, false},
         {"dsp-info", dsp_info_cmd, false},
         {"dsp-power", dsp_power, false},
         {"audio", audio_cmd, false},
+        {"media", media_cmd, false},
         {"power-info", power_info_cmd, false},
         {"poweroff", poweroff_cmd, false},
         {"time", time_cmd, false},

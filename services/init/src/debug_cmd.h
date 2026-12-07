@@ -14,11 +14,14 @@ int display_test(int argc, char *argv[]);
 int key_log(int argc, char *argv[]);
 int fs_cmd(int argc, char *argv[]);
 int card_cmd(int argc, char *argv[]);
+#ifndef FW89_RAMBOOT
 int rww_cmd(int argc, char *argv[]);
+#endif
 int tone(int argc, char *argv[]);
 int dsp_info_cmd(int argc, char *argv[]);
 int dsp_power(int argc, char *argv[]);
 int audio_cmd(int argc, char *argv[]);
+int media_cmd(int argc, char *argv[]);
 int power_info_cmd(int argc, char *argv[]);
 int poweroff_cmd(int argc, char *argv[]) __attribute__((noreturn));
 int time_cmd(int argc, char *argv[]);

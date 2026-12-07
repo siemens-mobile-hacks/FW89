@@ -9,8 +9,21 @@
  * - SRAM: the L1 page table (16 KiB aligned), the vector page, the coarse tables, .ramfunc
  *   (copied by hal_boot_early()), .sram_noinit, and the boot stack at the top.
  * - .data, .bss, the idle stack (CONFIG_IDLETHREAD_STACKSIZE after .bss) and the heap in SDRAM.
+ *
+ * RAM-boot images (CONFIG_FW89_RAMBOOT, doc/ramboot.md) put everything in SDRAM from its start:
+ * the header and .text at 0xA8000000, .data in place (nothing to copy), then .bss, the idle stack
+ * and the heap. boot.sh loads them at 0xB0000000, where the bsp's preloader maps SDRAM; head.S
+ * moves the window to 0xA8000000 first thing. _fw89_header is the image's first byte either way.
  */
 #include <nuttx/config.h>
+
+#ifdef CONFIG_FW89_RAMBOOT
+#  define IMAGE sdram
+#  define DATA_PLACEMENT > sdram
+#else
+#  define IMAGE flash
+#  define DATA_PLACEMENT > sdram AT > flash
+#endif
 
 MEMORY
 {
@@ -41,21 +54,22 @@ SECTIONS
 		*(.gcc_except_table)
 		*(.gnu.linkonce.r.*)
 		_etext = ABSOLUTE(.);
-	} > flash
+	} > IMAGE
+	_fw89_header = ADDR(.text);
 
 	.init_section : ALIGN(4) {
 		_sinit = ABSOLUTE(.);
 		KEEP(*(SORT_BY_INIT_PRIORITY(.init_array.*)))
 		KEEP(*(.init_array))
 		_einit = ABSOLUTE(.);
-	} > flash
+	} > IMAGE
 
-	.ARM.extab : { *(.ARM.extab*) } > flash
+	.ARM.extab : { *(.ARM.extab*) } > IMAGE
 	.ARM.exidx : {
 		__exidx_start = ABSOLUTE(.);
 		*(.ARM.exidx*)
 		__exidx_end = ABSOLUTE(.);
-	} > flash
+	} > IMAGE
 
 	.pgtable (NOLOAD) : ALIGN(16384) {
 		*(.pgtable.l1)
@@ -68,7 +82,7 @@ SECTIONS
 		*(.ramfunc .ramfunc.*)
 		. = ALIGN(4);
 		_eramfunc = .;
-	} > sram AT > flash
+	} > sram AT > IMAGE
 	_framfunc = LOADADDR(.ramfunc);
 
 	.sram_noinit (NOLOAD) : ALIGN(4) {
@@ -86,7 +100,7 @@ SECTIONS
 		CONSTRUCTORS
 		. = ALIGN(4);
 		_edata = ABSOLUTE(.);
-	} > sdram AT > flash
+	} DATA_PLACEMENT
 	_eronly = LOADADDR(.data);
 
 	.bss (NOLOAD) : ALIGN(8) {

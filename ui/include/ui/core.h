@@ -411,3 +411,10 @@ void ui_sdk_bus_in(const struct bus_msg *m);
 void ui_sdk_start(struct bus *bus);
 /* The card's state as storaged reported it (enum fw89_card). */
 extern uint8_t ui_card_state;
+/* The last playback state audiod reported, and the queue as mediad reported it. */
+struct fw89_playback;
+struct fw89_now;
+const struct fw89_playback *ui_play_now(void);
+const struct fw89_now *ui_media_now(void);
+/* A new playback state: the idle widget's time and bar follow it (ui/appmgr). */
+void ui_home_playback(void);

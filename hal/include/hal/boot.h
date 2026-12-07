@@ -10,6 +10,7 @@
 
 /* Flags returned by hal_boot_early(). */
 #define HAL_BOOT_SCU_WDT_ON (1u << 0) /* the SCU watchdog did not report itself disabled */
+#define HAL_BOOT_RAM        (1u << 1) /* a RAM-boot image, started by the bsp's preloader */
 
 /*
  * Called by head.S in SVC mode with IRQ and FIQ masked and a stack in SRAM. Switches the SCU
@@ -24,6 +25,12 @@ uint32_t hal_boot_early(void);
  * hal_boot_early() with that function's flags. .data and .bss are not initialised yet.
  */
 _Noreturn void fw89_os_start(uint32_t boot_flags);
+
+/*
+ * RAM boot: the console rate the preloader's USART0 ran at (boot.sh's --speed), so the console
+ * keeps the host's rate after the clock switch. 0 in flash images.
+ */
+uint32_t hal_boot_console_baud(void);
 
 /* 400 + the HW_DET_MOB_TYPE4..1 pins (doc/hw/boot-handover.md, "Hardware ID"). */
 uint32_t hal_boot_hwid(void);
