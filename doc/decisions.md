@@ -844,3 +844,21 @@ it must read GPIO3's pin function back again.
   mockup does. The clock applies the time-zone setting; the RTC stays in UTC.
 - Open: the EL71 slider lock (the slider can't move in the emulator; its polarity is unknown,
   D27), the headset button (no SDK role yet).
+
+## D50. Settings and About (T6.3)
+
+*Coordinator, 2026-12-07, from T6.3's report:*
+- Settings is an app (`apps/settings`); About is its own app (`apps/about`), opened from Settings'
+  last row. Licences come from THIRD_PARTY.md through `tools/licenses`; the build fails when a
+  vendored component has no licence file; NuttX notices are filtered to the build's configuration
+  and shown in ~8 KB pages (a 64 KB label crashed LVGL's `lv_text_ap_proc`).
+- SDK 0.4 (on T6.1's 0.3): every phone setting through `fw89_sys_get/_set`, `fw89_sys_reset`,
+  `fw89_time_set`, device info. `POWERD_VALUE_DEFAULT` (INT32_MIN) means "back to default";
+  `MEDIAD_REQ_LEGACY` carries the legacy tag encoding.
+- Defaults: key clicks off; key tones level 8 at 2.5 dB per step; lock on close on (stored only
+  until the EL71 slider can be tested).
+- "Reset settings" resets phone settings and the wallpaper; files, the music library, apps' own
+  settings and the time are kept.
+- Open for the owner: About shows in the main menu as a fifth item (the approved menu has three);
+  hiding it needs a "hidden from menu" flag in the app definition. The boot image
+  (`assets/images/boot`) is exempt in `licenses.toml` until the owner confirms its licence.
