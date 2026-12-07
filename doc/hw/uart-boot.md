@@ -35,6 +35,8 @@ ROM sources: the emulator's ROM images (`/workspace/pmb887x-emu` ef7555cf19,
 
 ## Open questions
 
-- The owner's phones' PMB8876 revision (r16 or secure r17): `boot.sh`'s first lines answer it.
+- The owner's phones' PMB8876 revision (r16 or secure r17): `boot.sh`'s first lines answer it,
+  and the bsp's `examples/chip_id` prints SCU_CHIPID (the emulator, rev 0x10: 0x1B10; that the
+  low byte is the revision is an inference from that one value).
 - SERIAL_EN's level and pull: not drawn; irrelevant as long as FW89 doesn't drive the pin.
 - The preloader's real CRC speed (fact 10 is a count of instructions, not a measurement).

@@ -152,7 +152,14 @@ payload against 1.59 MB on the wire) would save about 5 s at 921600 and 40 s at 
 
 ```sh
 cd /path/to/FW89
-# 1. the bsp's own hardware-validated path first: FW89's bare-metal payload, slow and small
+# 0. (T7.4's step, before any FW89 code, D38) a bsp example over the same path, for example
+#    examples/chip_id (prints SCU_MANID and SCU_CHIPID, serves the watchdog, nothing else),
+#    built outside the submodule (once: git -C third_party/bsp submodule update --init third_party/printf).
+#    The emulator prints SCU_MANID=1823 SCU_CHIPID=1B10; the low byte is the chip revision
+#    (0x10 as in the bsp's board files), which tells whether the phone is a secure-boot part
+cmake -S third_party/bsp/examples/chip_id -B tmp/chip_id -DBOARD=siemens-s75 && cmake --build tmp/chip_id
+third_party/bsp/boot.sh -d /dev/ttyUSB0 --speed 115200 tmp/chip_id/app.bin
+# 1. FW89's bare-metal payload, slow and small
 third_party/bsp/boot.sh -d /dev/ttyUSB0 --speed 115200 build/s75-ram/fw89-bare.bin
 # 2. full FW89 with the debug console
 third_party/bsp/boot.sh -d /dev/ttyUSB0 --speed 921600 build/s75-ram-debug/fw89-s75.bin
