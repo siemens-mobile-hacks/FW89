@@ -599,7 +599,10 @@ static struct settings *sys_open(bool create) {
 }
 
 static int32_t sys_int(uint16_t key) {
-	return sys_open(false) ? settings_get_int(sys, key) : sys_keys[key - 1].def;
+	if (!sys_open(false))
+		return sys_keys[key - 1].def;
+	return sys_keys[key - 1].type == SETTINGS_BOOL ? settings_get_bool(sys, key)
+	                                               : settings_get_int(sys, key);
 }
 
 static int sys_store(uint16_t key, int32_t value) {
