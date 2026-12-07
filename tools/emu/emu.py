@@ -3,8 +3,8 @@
 # Based on SE89's tools/emu.py by its owner, relicensed under MIT for FW89 (doc/decisions.md D15).
 """Headless pmb887x-emu driver for FW89.
 
-  emu.py start NAME --device D --flash FILE [--rw] [--serial] [--wav] [--sdcard DIR|IMG]
-                [--accessory A] [--startup S] [--gdb] [--trace CH] [--trace-io CH]
+  emu.py start NAME --device D --flash FILE [--rw] [--serial [--wait-serial]] [--wav]
+                [--sdcard DIR|IMG] [--accessory A] [--startup S] [--gdb] [--trace CH] [--trace-io CH]
                 [--trace-log CH] [--trace-time]
                 [--gsm cell|off|trxmux[:HOST:PORT]|osmotrx:HOST:PORT] [--gsm-arfcn N]
                 [--gsm-pcs1900] [--gsm-gsmtap HOST] [--sim virtual|none] [--sim-imsi IMSI]
@@ -26,18 +26,23 @@ they are never modified. See doc/development.md, "Emulator driver".
 """
 import argparse
 import codecs
+import fcntl
 import hashlib
 import os
+import pty
 import re
+import select
 import shutil
 import signal
 import socket
 import struct
 import subprocess
 import sys
+import termios
 import threading
 import time
 import tomllib
+import tty
 import zlib
 from pathlib import Path
 
@@ -148,13 +153,21 @@ def ensure_esn(base, device):
 
 # --- serial bridge -------------------------------------------------------------------------------
 # QEMU connects to serial.sock as a client. The bridge logs everything it receives to serial.log
-# and forwards whatever clients of serial-in.sock send to the phone.
+# and forwards whatever clients of serial-in.sock send to the phone. serial.pty links to a
+# pseudo-terminal that works like a USB-serial adapter: what the phone sends can be read from
+# it, and what is written to it goes to the phone. The bsp's boot.sh uses it (-d serial.pty).
+# Nobody has to read it: when its buffer is full, unread output is dropped there (serial.log
+# keeps everything).
 
 def bridge(name):
     d = rundir(name)
-    qemu_path, in_path = d / 'serial.sock', d / 'serial-in.sock'
-    for p in (qemu_path, in_path):
+    qemu_path, in_path, pty_link = d / 'serial.sock', d / 'serial-in.sock', d / 'serial.pty'
+    for p in (qemu_path, in_path, pty_link):
         p.unlink(missing_ok=True)
+    master, slave = pty.openpty()
+    tty.setraw(slave)
+    os.set_blocking(master, False)
+    pty_link.symlink_to(os.ttyname(slave))
     srv = socket.socket(socket.AF_UNIX)
     srv.bind(str(qemu_path))
     srv.listen(1)
@@ -177,10 +190,40 @@ def bridge(name):
             c, _ = inp.accept()
             threading.Thread(target=forward_client, args=(c,), daemon=True).start()
 
+    def forward_pty():
+        while True:
+            select.select([master], [], [])
+            try:
+                chunk = os.read(master, 65536)
+            except BlockingIOError:
+                continue
+            except OSError:
+                time.sleep(0.05)
+                continue
+            with lock:
+                conn.sendall(chunk)
+
+    def to_pty(chunk):
+        while chunk:
+            try:
+                chunk = chunk[os.write(master, chunk):]
+            except BlockingIOError:
+                termios.tcflush(slave, termios.TCIFLUSH)
+
+    # Serial-port libraries open the pty exclusively (TIOCEXCL); on a pty that outlasts the close,
+    # so a second boot.sh would get EBUSY. The bridge holds the slave and clears it.
+    def clear_exclusive():
+        while True:
+            fcntl.ioctl(slave, termios.TIOCNXCL)
+            time.sleep(0.5)
+
     threading.Thread(target=accept_inputs, daemon=True).start()
+    threading.Thread(target=forward_pty, daemon=True).start()
+    threading.Thread(target=clear_exclusive, daemon=True).start()
     with open(d / 'serial.log', 'ab', buffering=0) as log:
         while chunk := conn.recv(65536):
             log.write(chunk)
+            to_pty(chunk)
 
 
 def start_bridge(name):
@@ -270,7 +313,7 @@ def sim_args(sim=None, imsi=None, operator=None, ki=None, pin1=None, storage=Non
 
 def start(name, device, flash, serial=False, wav=False, sdcard=None, accessory=None,
         startup=None, gdb=False, trace=None, trace_io=None, trace_log=None, trace_time=False,
-        rw=False, gsm=(), sim=(), qemu=()):
+        rw=False, gsm=(), sim=(), qemu=(), wait_serial=False):
     d = rundir(name)
     stop(name, quiet=True)
     shutil.rmtree(d, ignore_errors=True)
@@ -317,9 +360,15 @@ def start(name, device, flash, serial=False, wav=False, sdcard=None, accessory=N
             shutil.copyfile(sd, d / 'sdcard.img')
             sd = d / 'sdcard.img'
         args += ['--sdcard', str(sd)]
+    if wait_serial and not serial:
+        raise EmuError('--wait-serial needs --serial')
     if serial:
         start_bridge(name)
         args += ['--serial', f'unix:{d / "serial.sock"}']
+    # Serial-boot mode: a stub waits for the first byte on USART0, then enters the boot ROM, which
+    # loads a program over the serial line (the bsp's boot.sh, doc/research/emulator.md).
+    if wait_serial:
+        args.append('--wait-for-serial')
     extra = []
     if wav:
         extra += ['-audio', f'driver=wav,path={d / "audio.wav"},out.frequency={AUDIO_RATE}']
@@ -507,6 +556,8 @@ def add_start_options(p):
     p.add_argument('--rw', action='store_true',
                    help='keep what the phone writes to flash in build/run/NAME/flash.bin')
     p.add_argument('--serial', action='store_true', help='USART0 to build/run/NAME/serial.log')
+    p.add_argument('--wait-serial', action='store_true',
+                   help='serial-boot mode: wait for the first serial byte, then the boot ROM')
     p.add_argument('--wav', action='store_true', help='record audio to build/run/NAME/audio.wav')
     p.add_argument('--sdcard', metavar='DIR|IMG', help='memory card (an image is copied first)')
     p.add_argument('--accessory')
@@ -536,7 +587,7 @@ def start_kwargs(a, qemu):
         trace_log=a.trace_log, trace_time=a.trace_time,
         gsm=gsm_args(a.gsm, a.gsm_arfcn, a.gsm_pcs1900, a.gsm_gsmtap),
         sim=sim_args(a.sim, a.sim_imsi, a.sim_operator, a.sim_ki, a.sim_pin1, a.sim_storage),
-        qemu=qemu)
+        qemu=qemu, wait_serial=a.wait_serial)
 
 
 def decode_text(text):
