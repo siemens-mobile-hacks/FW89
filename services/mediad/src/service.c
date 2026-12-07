@@ -280,6 +280,10 @@ void mediad_handle(struct mediad *md, const struct mediad_msg *req, struct media
 			reply->u.now.shuffle = now.shuffle;
 			reply->u.now.repeat = now.repeat;
 			break;
+		case MEDIAD_REQ_PLAY:
+			mediad_now(md, &now);
+			r = now.track == MDX_NONE ? MEDIAD_ERANGE : mediad_resume(md);
+			break;
 		case MEDIAD_REQ_QUEUE_SAVE: {
 			char name[MEDIAD_NAME_MAX];
 			if (!memchr(req->u.name, '\0', sizeof(req->u.name))) {
