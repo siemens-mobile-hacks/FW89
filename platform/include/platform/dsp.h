@@ -19,7 +19,7 @@
 
 /* What the architecture gives each pipe. */
 enum dsp_pipe {
-	DSP_PIPE_RESERVED = 0, /* the stock code's own use; FW89 only for READ_DSP checks */
+	DSP_PIPE_RESERVED = 0, /* layer 1's (platform/gsm-l1); READ_DSP checks at boot and wake */
 	DSP_PIPE_CONFIG = 1,
 	DSP_PIPE_PCM = 2,
 };
@@ -76,10 +76,28 @@ int dsp_command(enum dsp_pipe pipe, uint16_t id, const uint16_t *params, size_t 
 int dsp_command_reply(enum dsp_pipe pipe, uint16_t id, const uint16_t *params, size_t n,
         uint16_t *out, size_t n_out);
 
+/*
+ * Layer 1's commands (doc/architecture.md section 6) go out from the frame interrupt without
+ * waiting: dsp_irq_send() writes the command and pulses the interrupt, dsp_irq_pending() tells
+ * whether the DSP took it and dsp_irq_reply() reads its answer. The DSP must be awake for the
+ * whole session: hold it with dsp_power_hold(). Pipe 0 is layer 1's alone; pipe 2 is shared with
+ * the PCM configuration, so a busy pipe is -EBUSY and the caller tries again later.
+ */
+int dsp_irq_send(enum dsp_pipe pipe, uint16_t id, const uint16_t *params, size_t n);
+bool dsp_irq_pending(enum dsp_pipe pipe);
+/* 0 once the DSP took the command (−id in the pipe), -EIO if it refused it, -EBUSY if pending. */
+int dsp_irq_reply(enum dsp_pipe pipe);
+
 /* Standby power-down (PW_DOWN, or the clock gated when PW_DOWN is refused) when no playback
    runs: -EBUSY while PCM plays or a command is in progress. The wake-up (reset, FAST, BRANCH). */
 int dsp_power_down(void);
 int dsp_wake(void);
+/*
+ * Keeps the DSP awake across several commands or a session: each hold pairs with a release, and
+ * a held DSP is not powered down in between (so its state survives). -ENODEV before dsp_init().
+ */
+int dsp_power_hold(void);
+void dsp_power_release(void);
 
 /* PCM output. Rates 32000, 44100 and 48000 (D22); 1 or 2 channels, stereo interleaved with the
  * left channel first. -ENOTSUP if the personality has no graph for the combination. */

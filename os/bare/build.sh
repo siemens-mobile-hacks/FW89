@@ -72,7 +72,7 @@ cflags=(-mcpu=arm926ej-s -marm -mfloat-abi=soft -std=c17 -O2 -g -ffreestanding -
 # boardgen's directory comes before the bsp's gen/, which has a board.h of its own.
 hal_inc=(-Ihal/include -I"$out/gen" -Ihal/regs -Ithird_party/bsp/lib/gen)
 os_inc=(-Ihal/include -I"$out/gen")
-test_inc=("${hal_inc[@]}" -Ios/bare)
+test_inc=("${hal_inc[@]}" -Ios/bare -Iplatform/include)
 
 hal_src=(hal/src/boot/head.S hal/src/boot/boot.c hal/src/boot/wdt.c hal/src/boot/clock.c
 	hal/src/boot/ebu.c hal/src/boot/hwid.c hal/src/stm/stm.c hal/src/usart/usart.c

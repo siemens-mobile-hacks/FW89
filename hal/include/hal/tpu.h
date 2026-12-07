@@ -109,3 +109,10 @@ uint16_t hal_tpu_counter(void);
  */
 int hal_tpu_irq_attach(hal_irq_handler_t handler, void *arg, unsigned int priority);
 void hal_tpu_irq_enable(bool enable);
+/*
+ * The second interrupt, INT1, at hal_tpu_mid_irq_tick() within every frame (0 until set): the
+ * layer 1's mid-frame step, after the DSP has decoded the frame's bursts.
+ */
+int hal_tpu_mid_irq_attach(hal_irq_handler_t handler, void *arg, unsigned int priority);
+void hal_tpu_mid_irq_tick(uint32_t tick);
+void hal_tpu_mid_irq_enable(bool enable);

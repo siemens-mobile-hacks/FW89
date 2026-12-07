@@ -118,3 +118,38 @@ void hal_tpu_irq_enable(bool enable) {
 	else
 		hal_irq_disable(VIC_TPU_INT0_IRQ);
 }
+
+static hal_irq_handler_t mid_handler;
+static void *mid_arg;
+
+static void on_mid(int irq, void *arg) {
+	(void)irq;
+	(void)arg;
+	TPU_SRC(1) = TPU_SRC(1) | SRC0_ACK;
+	if (mid_handler)
+		mid_handler(irq, mid_arg);
+}
+
+int hal_tpu_mid_irq_attach(hal_irq_handler_t handler, void *arg, unsigned int priority) {
+	if (handler == NULL)
+		return -EINVAL;
+	mid_handler = handler;
+	mid_arg = arg;
+	TPU_SRC(1) = MOD_SRC_CLRR | MOD_SRC_SRE;
+	int ret = hal_irq_attach(VIC_TPU_INT1_IRQ, on_mid, NULL);
+
+	if (ret < 0)
+		return ret;
+	return hal_irq_set_prio(VIC_TPU_INT1_IRQ, priority);
+}
+
+void hal_tpu_mid_irq_tick(uint32_t tick) {
+	TPU_INT(1) = tick;
+}
+
+void hal_tpu_mid_irq_enable(bool enable) {
+	if (enable)
+		hal_irq_enable(VIC_TPU_INT1_IRQ);
+	else
+		hal_irq_disable(VIC_TPU_INT1_IRQ);
+}

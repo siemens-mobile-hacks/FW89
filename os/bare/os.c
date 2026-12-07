@@ -252,29 +252,39 @@ void *hal_dma_alloc(size_t size) {
 	return p;
 }
 
-static void put_number(uint32_t v, unsigned int base, bool negative, unsigned int width, char pad) {
-	char buf[12];
-	unsigned int n = 0;
+/*
+ * Enough of printf for driver messages: %c %s %d %i %u %x %p %%, a width and the 0 and l flags,
+ * written through put(). The console uses it through hal_usart0_putc(), vsnprintf() below into a
+ * buffer, for the platform code a HAL test links (the DSP manager's refusals).
+ */
+typedef void (*bare_put_t)(void *ctx, char c);
 
-	do {
-		buf[n++] = "0123456789abcdef"[v % base];
-		v /= base;
-	} while (v != 0);
-	if (negative)
-		buf[n++] = '-';
-	while (width > n) {
-		hal_usart0_putc(pad);
-		width--;
+static void bare_vformat(bare_put_t put, void *ctx, const char *fmt, va_list ap) {
+	void put_str(const char *s) {
+		while (*s)
+			put(ctx, *s++);
 	}
-	while (n > 0)
-		hal_usart0_putc(buf[--n]);
-}
+	void put_number(uint32_t v, unsigned int base, bool negative, unsigned int width, char pad) {
+		char buf[12];
+		unsigned int n = 0;
 
-/* Enough of printf for driver messages: %c %s %d %i %u %x %p %%, a width and the 0 and l flags. */
-void bare_vprintf(const char *fmt, va_list ap) {
+		do {
+			buf[n++] = "0123456789abcdef"[v % base];
+			v /= base;
+		} while (v != 0);
+		if (negative)
+			buf[n++] = '-';
+		while (width > n) {
+			put(ctx, pad);
+			width--;
+		}
+		while (n > 0)
+			put(ctx, buf[--n]);
+	}
+
 	for (; *fmt; fmt++) {
 		if (*fmt != '%') {
-			hal_usart0_putc(*fmt);
+			put(ctx, *fmt);
 			continue;
 		}
 		char pad = ' ';
@@ -288,11 +298,11 @@ void bare_vprintf(const char *fmt, va_list ap) {
 			fmt++;
 		switch (*fmt) {
 			case 'c':
-				hal_usart0_putc((char)va_arg(ap, int));
+				put(ctx, (char)va_arg(ap, int));
 				break;
 			case 's': {
 				const char *s = va_arg(ap, const char *);
-				hal_usart0_puts(s ? s : "(null)");
+				put_str(s ? s : "(null)");
 				break;
 			}
 			case 'd':
@@ -309,16 +319,57 @@ void bare_vprintf(const char *fmt, va_list ap) {
 				put_number(va_arg(ap, unsigned int), 16, false, width, pad);
 				break;
 			case 'p':
-				hal_usart0_puts("0x");
+				put_str("0x");
 				put_number((uint32_t)(uintptr_t)va_arg(ap, void *), 16, false, 8, '0');
 				break;
 			case '%':
-				hal_usart0_putc('%');
+				put(ctx, '%');
 				break;
 			default:
 				return;
 		}
 	}
+}
+
+static void put_serial(void *ctx, char c) {
+	(void)ctx;
+	hal_usart0_putc(c);
+}
+
+void bare_vprintf(const char *fmt, va_list ap) {
+	bare_vformat(put_serial, NULL, fmt, ap);
+}
+
+struct buf_sink {
+	char *buf;
+	size_t size;
+	size_t n;
+};
+
+static void put_buf(void *ctx, char c) {
+	struct buf_sink *s = ctx;
+
+	if (s->n + 1 < s->size)
+		s->buf[s->n] = c;
+	s->n++;
+}
+
+/* The length the text would have had, as C's vsnprintf; always terminated when size > 0. */
+int vsnprintf(char *buf, size_t size, const char *fmt, va_list ap) {
+	struct buf_sink s = {buf, size, 0};
+
+	bare_vformat(put_buf, &s, fmt, ap);
+	if (size)
+		buf[s.n < size ? s.n : size - 1] = '\0';
+	return (int)s.n;
+}
+
+int strcmp(const char *a, const char *b) {
+	while (*a && *a == *b) {
+		a++;
+		b++;
+	}
+	return (unsigned char)*a - (unsigned char)*b;
 }
 
 void bare_printf(const char *fmt, ...) {

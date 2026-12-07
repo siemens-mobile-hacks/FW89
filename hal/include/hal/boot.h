@@ -2,6 +2,7 @@
 /* Early boot: watchdogs, clocks, flash timings and SDRAM (doc/architecture.md section 5). */
 #pragma once
 
+#include <stdbool.h>
 #include <stdint.h>
 
 /* SDRAM as hal_boot_early() maps it: CS1 (doc/hw/ebu-sdram.md fact 1). */
@@ -34,6 +35,9 @@ uint32_t hal_boot_console_baud(void);
 
 /* 400 + the HW_DET_MOB_TYPE4..1 pins (doc/hw/boot-handover.md, "Hardware ID"). */
 uint32_t hal_boot_hwid(void);
+
+/* The mixed-signal domain's clock: the PLL (104 MHz) or the oscillator (26 MHz). */
+void hal_clock_ms_pll(bool on);
 
 /* Current clock frequencies in Hz, computed from the CGU registers. */
 uint32_t hal_clock_cpu_hz(void);

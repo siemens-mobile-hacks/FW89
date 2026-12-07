@@ -57,6 +57,15 @@ HAL_RAMFUNC void hal_boot_clocks(void) {
 	CGU_CON2 = CGU_CON2_EBU_CLKSEL_AHB | CGU_CON2_AFC32K_EN;
 }
 
+void hal_clock_ms_pll(bool on) {
+	/* The mixed-signal domain from the PLL (104 MHz): the DSP's modulator clocks one symbol out
+	 * every 384 MS cycles (emulator MODULATOR_MS_CYCLES_PER_WORD), so 270.833 ksymbol/s needs
+	 * the PLL; the stock's 208 MHz mode selects it (clocks.md fact 8). */
+	uint32_t con2 = CGU_CON2 & ~CGU_CON2_MS_CLKSEL;
+
+	CGU_CON2 = con2 | (on ? CGU_CON2_MS_CLKSEL_PLL : CGU_CON2_MS_CLKSEL_CLK_IN);
+}
+
 static uint32_t pll_core_hz(void) {
 	uint32_t osc = CGU_OSC;
 	uint32_t ndiv = (osc & CGU_OSC_NDIV) >> CGU_OSC_NDIV_SHIFT;

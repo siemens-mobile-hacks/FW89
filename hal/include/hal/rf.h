@@ -59,6 +59,8 @@ uint32_t hal_rf_transmit(uint8_t band, uint16_t arfcn);
 #define HAL_RF_GAIN_STEP(g)  ((g) & 0x3Fu)
 /* R2: FRONT_END from the range (0 -> 3, 1 -> 2, 2 -> 0) and the PGA step. */
 uint32_t hal_rf_gain(uint16_t gain);
+/* The gain telegram of a raw R2 value: bits 5:0 PGA step, bits 7:6 front end (fact 5). */
+uint32_t hal_rf_gain_r2(uint8_t r2);
 
 /* The RF init telegrams of gsm-l1-rf.md fact 8, less R6 sub-registers 5-7, which are per phone:
  * R1 = 0, R5 = 0x000008, R6 sub-registers 0, 1, 2 and 4, then R7 = 0 (one byte). */

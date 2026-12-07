@@ -144,6 +144,10 @@ uint32_t hal_rf_transmit(uint8_t band, uint16_t arfcn) {
 	        (tx_offset(band, arfcn) ? R1_TX_OFFSET : 0);
 }
 
+uint32_t hal_rf_gain_r2(uint8_t r2) {
+	return R2 | (uint32_t)r2 << 3;
+}
+
 uint32_t hal_rf_gain(uint16_t gain) {
 	static const uint8_t FRONT_END[3] = {3, 2, 0};
 

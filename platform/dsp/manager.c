@@ -42,6 +42,7 @@ static struct {
 	hal_mutex_t pipe_lock[DSP_PIPES];
 	hal_mutex_t power_lock;
 	unsigned int holds; /* users that need it running: PCM output, commands in flight */
+	uint16_t irq_id[DSP_PIPES]; /* the last command sent from the frame interrupt, per pipe */
 	struct dsp_pipe_stats stats[DSP_PIPES];
 } dsp;
 
@@ -105,6 +106,52 @@ int dsp_command_reply(enum dsp_pipe pipe, uint16_t id, const uint16_t *params, s
 	ret = pipe_send(pipe, id, params, n, out, n_out);
 	dsp_power_release();
 	return ret;
+}
+
+static int irq_send(enum dsp_pipe pipe, uint16_t id, const uint16_t *params, size_t n) {
+	unsigned int base = pipe_base[pipe];
+	uint16_t flag = (uint16_t)(1u << pipe);
+
+	if (!dsp.initialised)
+		return -ENODEV;
+	if (dsp.state < 0)
+		return dsp.state;
+	if (n > DSP_PIPE_PARAMS)
+		return -EINVAL;
+	if (hal_dsp_flags() & flag)
+		return -EBUSY;
+	dsp.irq_id[pipe] = id;
+	hal_dsp_shared_set(base, id);
+	hal_dsp_shared_write(base + 1, params, n);
+	hal_dsp_flags_set(flag);
+	hal_dsp_signal(flag);
+	return 0;
+}
+
+static bool irq_pending(enum dsp_pipe pipe) {
+	return (hal_dsp_flags() & (1u << pipe)) != 0;
+}
+
+static int irq_reply(enum dsp_pipe pipe) {
+	if (irq_pending(pipe))
+		return -EBUSY;
+	return hal_dsp_shared_get(pipe_base[pipe]) == (uint16_t)-dsp.irq_id[pipe] ? 0 : -EIO;
+}
+
+int dsp_irq_send(enum dsp_pipe pipe, uint16_t id, const uint16_t *params, size_t n) {
+	if ((unsigned int)pipe >= DSP_PIPES)
+		return -EINVAL;
+	return irq_send(pipe, id, params, n);
+}
+
+bool dsp_irq_pending(enum dsp_pipe pipe) {
+	return (unsigned int)pipe < DSP_PIPES && irq_pending(pipe);
+}
+
+int dsp_irq_reply(enum dsp_pipe pipe) {
+	if ((unsigned int)pipe >= DSP_PIPES)
+		return -EINVAL;
+	return irq_reply(pipe);
 }
 
 int dsp_command(enum dsp_pipe pipe, uint16_t id, const uint16_t *params, size_t n) {

@@ -35,9 +35,3 @@ void dsp_pcm_stats(struct dsp_pcm_stats *stats);
 /* Attaches the block request interrupt. */
 int dsp_pcm_init(void);
 
-/*
- * Keeps the DSP running for a user (PCM output, a command): wakes it if it was powered down, and
- * dsp_power_down() refuses with -EBUSY until every hold is released.
- */
-int dsp_power_hold(void);
-void dsp_power_release(void);
