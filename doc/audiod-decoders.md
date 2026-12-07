@@ -224,7 +224,7 @@ On the phone, `services/audiod/src/out_dsp.c` plugs in `dsp_flac_decode()` from
 `platform/dsp/flac.c`:
 - the frame goes to D:1280 with WRITE_DSP, staged through shared RAM;
 - FLAC_FRAME (53) sets it up;
-- FLAC_RUN (54) decodes up to 384 samples per command into shared RAM, plus a subframe's
+- FLAC_RUN (54) decodes up to 128 samples per command into shared RAM, plus a subframe's
   warm-up samples.
 
 The DSP code is `dsp/flac/flac.asm`. `dsp/flac/gen.py` assembles it into
@@ -248,7 +248,7 @@ decodes.
 - audiod resamples (48 kHz and other rates), applies the EQ and volume, and owns the PCM path's
   mutex and `dsp_pcm_shutdown()` contract. PCM written straight into the stock PCM buffer would
   bypass all of that, and would only work for 44.1 kHz.
-- Reading the PCM back costs part of the 67 ms per 5 s measured below for all transfers
+- Reading the PCM back costs part of the 69 ms per 5 s measured below for all transfers
   (1.3 % of the ARM).
 - So only the one mode exists (proposed in T5.1d's report).
 
@@ -266,7 +266,7 @@ decodes.
 | P-RAM | P:1A5E–1DDE, 897 words | 1378 from P:1A5E (481 left) |
 | Routes | IDs 53 and 54 (P:1FE4–1FE7) | 53–66 |
 | XRAM | D:0080–3A7F: first channel 0080–127F, frame 1280–37FF, variables and tables 3800–38FF, LPC coefficients and history 3840–3A7F | free ranges of doc/hw/dsp-memory-map.md fact 20 |
-| Shared RAM | 0x380–0x6BF: one slice's PCM (2 × 416 words), or the WRITE_DSP/WRITE_PROG staging (0x200 words) between slices | below the PCM buffer at 0x6DB |
+| Shared RAM | 0x380–0x57F: one slice's PCM (2 × 160 words), or the WRITE_DSP/WRITE_PROG staging (0x200 words) between slices | below the PCM buffer at 0x6DB |
 | DSP interrupt line | 2 (TOMCU2) | |
 
 **DSP instructions per sample** (per channel). These come from Teakra's interpreter, run one
@@ -275,14 +275,14 @@ cycles.
 
 | Fixture | Instructions per sample | Slices |
 |---|---:|---:|
-| flac_16_44k_st (flac -8, 44.1 kHz stereo) | 100.7 | 1184 |
-| flac_ls_44k_st / flac_rs_44k_st | 94.6 / 94.9 | 1196 |
-| flac_lpc32_48k_st (LPC order 32, the worst) | 143.6 | 1303 |
-| flac_gen_var_48k_st | 105.3 | 63 |
-| flac_gen_16_44k_st, flac_indep_32k_st | 79.9, 78.6 | 444, 722 |
-| flac_16_8k_mo, flac_8_22k_mo, flac_gen_12_32k_st | 77.1, 72.7, 76.5 | 111, 237, 88 |
-| flac_fixed_24k_st, flac_gen_8_16k_mo | 65.4, 57.3 | 584, 20 |
-| sine_44k_st (1 kHz, flac -8) | 49.3 | 1895 |
+| flac_16_44k_st (flac -8, 44.1 kHz stereo) | 102.1 | 3499 |
+| flac_ls_44k_st / flac_rs_44k_st | 96.0 / 96.3 | 3493 |
+| flac_lpc32_48k_st (LPC order 32, the worst) | 145.0 | 3803 |
+| flac_gen_var_48k_st | 106.7 | 178 |
+| flac_gen_16_44k_st, flac_indep_32k_st | 81.3, 80.0 | 1296, 2056 |
+| flac_16_8k_mo, flac_8_22k_mo, flac_gen_12_32k_st | 78.5, 74.1, 77.9 | 278, 711, 260 |
+| flac_fixed_24k_st, flac_gen_8_16k_mo | 66.8, 58.7 | 1584, 50 |
+| sine_44k_st (1 kHz, flac -8) | 50.7 | 5599 |
 
 Where CD stereo spends them (128-sample slices, 102 per sample):
 - LPC prediction: 32;
@@ -292,10 +292,10 @@ Where CD stereo spends them (128-sample slices, 102 per sample):
 - the rest: 4.
 
 At 138.67 MHz (doc/hw/dsp-audio-el71.md fact 29) and one instruction per cycle:
-- 44.1 kHz stereo is 8.9 M per second, 6.4 % of the DSP;
-- the LPC-32 48 kHz stream is 13.8 M, 9.9 %.
+- 44.1 kHz stereo is 9.0 M per second, 6.5 % of the DSP;
+- the LPC-32 48 kHz stream is 13.9 M, 10.0 %.
 
-The longest command is about 85,000 instructions (0.6 ms). S0.3 estimated 570 words and about
+The longest command is about 29,300 instructions (0.21 ms). S0.3 estimated 570 words and about
 5 MHz for order-12 streams; the decoder handles more (order 32, every assignment, wasted bits),
 hence 897 words.
 
@@ -303,8 +303,8 @@ hence 897 words.
 - An 8 s 1 kHz sine played at 44.1 kHz with flac-dsp and with dr_flac: 1000.0 Hz, no gap over
   5 ms and no underruns either way.
 - `fw89 tone 440 3` and a volume change still work afterwards.
-- FLAC_RUN time against the audio's length: 44.1 kHz stereo decodes 9.7–12.1× faster than
-  real time, and the LPC-32 48 kHz stream 6.2× faster. That is in the emulator's default
+- FLAC_RUN time against the audio's length: 44.1 kHz stereo decodes 6.8–7.9× faster than
+  real time, and the LPC-32 48 kHz stream 5.9× faster. That is in the emulator's default
   host-clocked time, so it depends on the host.
 - The emulator runs the DSP's real interrupt handling, so these numbers include the stock code's
   share.
@@ -314,18 +314,26 @@ hence 897 words.
 | Measurement | dr_flac | flac-dsp |
 |---|---:|---:|
 | ARM926 instructions of the decoding code (qemu-arm, -O2, C model of the DSP removed; flac_16_44k_st) | 7.63 M per s | 2.24 M per s (−71 %): framing and CRC 1.1, buffers 1.0 |
-| Emulator, instruction-clocked (`--qemu-icount shift=3`: 8 ns per ARM instruction), `fw89 decode --time`, 5 s of flac_16_44k_st | 340 ms | 700 ms wall: 475 ms in FLAC_RUN, the thread asleep; 67 ms copying frames in and PCM out plus the other commands; 158 ms framing and reading the file |
-| Emulator, default host-clocked, same file | 630 ms | 870 ms wall, 412 ms in FLAC_RUN: 458 ms outside (−27 %) |
+| Emulator, instruction-clocked (`--qemu-icount shift=3`: 8 ns per ARM instruction), `fw89 decode --time`, 5 s of flac_16_44k_st | 340 ms | 770 ms wall: 538 ms in FLAC_RUN, the thread asleep; 69 ms copying frames in and PCM out plus the other commands; 163 ms framing and reading the file |
+| Emulator, default host-clocked, same file | 630 ms | 1120 ms wall, 633 ms in FLAC_RUN: 487 ms outside (−23 %) |
 
 Reading the table:
-- Outside the DSP's runs, the ARM spends 225 ms instead of 340 ms per 5 s of CD audio (−34 %,
+- Outside the DSP's runs, the ARM spends 232 ms instead of 340 ms per 5 s of CD audio (−32 %,
   instruction-clocked). The decoding work itself shrinks to under a third.
-- Moving the data and running about 1300 commands per 5 s costs what remains:
+- Moving the data and running about 3600 commands per 5 s costs what remains:
   - each command is a pipe command, an interrupt and two context switches;
   - the FLAC_RUN time includes that ARM work, and NuttX has no per-thread CPU time to separate
     it (`CONFIG_SCHED_CRITMONITOR` is off).
-- Slices of 384 instead of 128 samples (3499 → 1184 commands) took 64 ms off the FLAC_RUN time
-  of this file, instruction-clocked.
+- Longer slices would mean fewer commands, but the stock player can't wait for them (doc/hw/
+  dsp-boot.md fact 16):
+  - with 384 samples per slice (3499 → 1184 commands, 63 ms less FLAC_RUN time, instruction-
+    clocked), the stock PCM output dropped and repeated samples whenever the DSP decoded; the
+    emulator's audiod and player tests caught it;
+  - with 16 and with 128 samples, a WAV playing while flac-dsp decoded was captured identical to
+    the same playback beside a dr_flac decode.
+
+  128 stays, about 0.21 ms of DSP time per command. S0.3 suggested 64 with a margin for voice
+  calls, to be settled on an EL71.
 - CPU load during playback (`fw89 powerd load`) differed by less than its noise, ±3 points
   around 30–40 %, in both clock modes.
 - The phone will differ: shared-RAM accesses and command latency on the real EL71 are not
