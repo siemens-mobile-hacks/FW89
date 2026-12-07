@@ -8,9 +8,10 @@
 The sources are text grids, one file per size: assets/icons/pixel/<size>.txt. Each icon of
 assets/icons/phosphor/ICONS has a block "== name" (one drawing for both weights) or the two
 blocks "== name bold" and "== name fill", followed by exactly <size> rows of <size> characters,
-"#" for ink and "." for none; comment lines start with "# ". The glyphs are 1 bpp at U+E000 + n (bold) and U+E100 + n (fill),
-n being the icon's line in ICONS, as tools/ui/gen_icons.py numbers them for the regular density;
-LVGL tints them with the text colour.
+"#" for ink and "." for none; comment lines start with "# ". The glyphs are 1 bpp at U+E000 + n
+(bold) and U+E100 + n (fill), n being the icon's line in ICONS, as tools/ui/gen_icons.py numbers
+them for the regular density; LVGL tints them with the text colour. Each size is drawn on its own,
+never scaled from another.
 """
 
 import argparse

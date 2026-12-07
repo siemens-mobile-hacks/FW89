@@ -1,0 +1,161 @@
+# SPDX-License-Identifier: MIT
+#
+# The compact density's pixel fonts (D35): bitmap fonts drawn for their size, converted at their
+# native size with 1 bit per pixel by tools/fonts/build_pixel_fonts.py.
+#
+# [upstream.*]  the pinned upstream archives; tools/fonts/subset.py downloads them into
+#               build/fonts-src/ (never committed)
+# [[subset]]    assets/fonts/pixel/<name>.bdf (or <name>-<n>.bdf when split under the 512 KiB blob
+#               limit): the BDF "member" of an upstream archive, cut to the characters of the
+#               enabled ranges of tools/fonts/fonts.toml whose family is in "families", minus
+#               those of the subsets named in "except"; glyphs are copied unchanged
+# [source.*]    a face: BDF files of assets/fonts/pixel/ by name, the first one that has a
+#               character wins; "embolden" adds one pixel to the right of every ink pixel
+# [cjk.<n>]     the CJK fallback font ui_font_cjk_<n> (the ranges with cjk = true): its faces
+# [style.*]     per type style of doc/ui/tokens.json: its faces in order, "embolden", the CJK
+#               fallback ("cjk"), and "base" when the baseline isn't the capital height centred
+#               in the line
+#
+# FW89's own BDFs in assets/fonts/pixel/ are edited by hand: fw89-clock.bdf (the clock's digits,
+# MIT) and fw89-ark<n>-extra.bdf (characters Ark Pixel lacks, composed from its own glyphs, OFL
+# like Ark Pixel).
+
+[upstream.ark-pixel-10]
+url = "https://github.com/TakWolf/ark-pixel-font/releases/download/2026.11.10/ark-pixel-font-10px-proportional-bdf-v2026.11.10.zip"
+sha256 = "4ff006d3c3566ecc744e5e89bbe3ba7ffbafd7aed7941c54970e47e767324ca5"
+
+[upstream.ark-pixel-12]
+url = "https://github.com/TakWolf/ark-pixel-font/releases/download/2026.11.10/ark-pixel-font-12px-proportional-bdf-v2026.11.10.zip"
+sha256 = "f8f2880a97acb8347927db683b6934ac6d65ac78ed7121a097420f0e2edb7dfd"
+
+# 2026.09.01 is the last release with the 16 px size.
+[upstream.ark-pixel-16]
+url = "https://github.com/TakWolf/ark-pixel-font/releases/download/2026.09.01/ark-pixel-font-16px-proportional-bdf-v2026.09.01.zip"
+sha256 = "a2c835905b7ccf9a3bd6f4fb116cd37a077f4853a1548d94cc2fc6f8d9855882"
+
+[upstream.fusion-pixel-12]
+url = "https://github.com/TakWolf/fusion-pixel-font/releases/download/2026.11.10/fusion-pixel-font-12px-proportional-bdf-v2026.11.10.zip"
+sha256 = "a578bd89ef70f7b17dd8208046de12e70925a4fbda7142242c03de6d8334a275"
+
+# Markus Kuhn's ucs-fonts (the misc-fixed fonts of X11), public domain. Not versioned upstream;
+# the hash pins the file of 2026-12-06.
+[upstream.ucs-fonts]
+url = "https://www.cl.cam.ac.uk/~mgk25/download/ucs-fonts.tar.gz"
+sha256 = "702fd1cdef9123e1871622a897727977c0933a420c50c94198f5bb22de8f0f8a"
+
+[upstream.unifont]
+url = "https://unifoundry.com/pub/unifont/unifont-18.0.02/font-builds/unifont-18.0.02.bdf.gz"
+sha256 = "3d73068bacf35522cd5f6d13bdc7491f933e320a7c04662162b61b05700085aa"
+
+[[subset]]
+name = "ark-pixel-10"
+upstream = "ark-pixel-10"
+member = "ark-pixel-10px-proportional-latin.bdf"
+families = ["sans"]
+
+[[subset]]
+name = "ark-pixel-12"
+upstream = "ark-pixel-12"
+member = "ark-pixel-12px-proportional-latin.bdf"
+families = ["sans"]
+
+[[subset]]
+name = "ark-pixel-16"
+upstream = "ark-pixel-16"
+member = "ark-pixel-16px-proportional-latin.bdf"
+families = ["sans"]
+
+# Japanese glyph shapes for the arrows, kana and kanji; the Korean variant for Hangul.
+[[subset]]
+name = "fusion-pixel-12-ja"
+upstream = "fusion-pixel-12"
+member = "fusion-pixel-12px-proportional-ja.bdf"
+families = ["jp"]
+split = 1800
+
+[[subset]]
+name = "fusion-pixel-12-ko"
+upstream = "fusion-pixel-12"
+member = "fusion-pixel-12px-proportional-ko.bdf"
+families = ["kr"]
+split = 1800
+
+[[subset]]
+name = "misc-fixed-6x12"
+upstream = "ucs-fonts"
+member = "6x12.bdf"
+families = ["hebrew"]
+
+[[subset]]
+name = "misc-fixed-9x15"
+upstream = "ucs-fonts"
+member = "9x15.bdf"
+families = ["arabic"]
+
+# The ten Arabic presentation forms 9x15 lacks (OFL 1.1, Unifont's dual licence).
+[[subset]]
+name = "unifont"
+upstream = "unifont"
+member = "unifont-18.0.02.bdf"
+families = ["arabic"]
+except = ["misc-fixed-9x15"]
+
+[source.ark10]
+files = ["ark-pixel-10", "fw89-ark10-extra"]
+
+[source.ark12]
+files = ["ark-pixel-12", "fw89-ark12-extra"]
+
+[source.ark16]
+files = ["ark-pixel-16", "fw89-ark16-extra"]
+
+[source.hebrew]
+files = ["misc-fixed-6x12"]
+
+[source.arabic]
+files = ["misc-fixed-9x15", "unifont"]
+
+[source.cjk12]
+files = ["fusion-pixel-12-ja", "fusion-pixel-12-ko"]
+
+[source.clock]
+files = ["fw89-clock"]
+
+# One 12 px CJK font for every style: LVGL places a fallback glyph on the line of the style's own
+# font, so the same glyphs serve the 12, 15 and 16 px lines.
+[cjk.12]
+faces = ["cjk12"]
+line = 12
+base = 2
+
+[style.caption]
+faces = ["ark10", "hebrew", "arabic"]
+cjk = 12
+
+# Regular, not emboldened: a 1 px bold of the 10 px face is about 20 % wider and truncates
+# softkey labels such as "Switch off" (D35).
+[style.captionStrong]
+faces = ["ark10", "hebrew", "arabic"]
+cjk = 12
+
+[style.body]
+faces = ["ark12", "hebrew", "arabic"]
+cjk = 12
+
+[style.bodyStrong]
+faces = ["ark12", "hebrew", "arabic"]
+embolden = true
+cjk = 12
+
+[style.title]
+faces = ["ark12", "hebrew", "arabic"]
+embolden = true
+cjk = 12
+
+[style.headline]
+faces = ["ark16", "hebrew", "arabic"]
+embolden = true
+
+[style.display]
+faces = ["clock"]
+base = 6

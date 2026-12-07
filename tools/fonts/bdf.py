@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""Reads BDF bitmap fonts (and pixel-outline TTFs) into glyph bitmaps.
+"""Reads BDF bitmap fonts into glyph bitmaps, and cuts BDF files down to a set of characters.
 
 A glyph is (advance, x offset, y offset, rows): rows are lists of 0/1 from the top, the offsets
 place the bottom-left of the bitmap relative to the pen position on the baseline, as in BDF's
@@ -112,3 +112,33 @@ def embolden(font):
                  for k in range(len(r) + 1)] for r in g.rows]
         out.glyphs[cp] = Glyph(g.adv + (1 if g.rows else 0), g.x, g.y, rows)
     return out
+
+
+def subset_text(text, keep):
+    """A BDF's header lines and the glyph blocks whose ENCODING is in keep, copied unchanged."""
+    lines = text.splitlines()
+    first = next(i for i, ln in enumerate(lines) if ln.startswith('STARTCHAR'))
+    header = [ln for ln in lines[:first] if not ln.startswith('CHARS ')]
+    blocks, i = [], first
+    while i < len(lines):
+        if not lines[i].startswith('STARTCHAR'):
+            i += 1
+            continue
+        j = i
+        while not lines[j].startswith('ENDCHAR'):
+            j += 1
+        block = lines[i:j + 1]
+        enc = next(int(ln.split()[1]) for ln in block if ln.startswith('ENCODING'))
+        if enc in keep:
+            blocks.append((enc, block))
+        i = j + 1
+    return header, blocks
+
+
+def write_text(path, header, blocks, comment=None):
+    out = [header[0]] + ([f'COMMENT {comment}'] if comment else []) + header[1:]
+    out.append(f'CHARS {len(blocks)}')
+    for _, block in blocks:
+        out += block
+    out.append('ENDFONT')
+    Path(path).write_text('\n'.join(out) + '\n', encoding='latin-1')

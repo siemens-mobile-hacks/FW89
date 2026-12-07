@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""Reads tools/fonts/fonts.toml and sources.toml (shared by subset.py and build_fonts.py)."""
+"""Reads tools/fonts/fonts.toml, sources.toml and pixel.toml (shared by the font tools)."""
 
 import tomllib
 from pathlib import Path
@@ -7,6 +7,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 ASSETS = ROOT / 'assets/fonts'
+PIXEL = ASSETS / 'pixel'
 
 
 def load(path):
@@ -74,3 +75,15 @@ def instance_files(name):
     if one.exists():
         return [one]
     return sorted(ASSETS.glob(f'{name}-[0-9].ttf'))
+
+
+def pixel(path=HERE / 'pixel.toml'):
+    return load(path)
+
+
+def pixel_files(name):
+    """The assets/fonts/pixel BDF files of a name, in order (one, or the parts of a split one)."""
+    one = PIXEL / f'{name}.bdf'
+    if one.exists():
+        return [one]
+    return sorted(PIXEL.glob(f'{name}-[0-9].bdf'))

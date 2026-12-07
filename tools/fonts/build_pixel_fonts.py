@@ -2,14 +2,17 @@
 # SPDX-License-Identifier: MIT
 """Converts FW89's pixel fonts to LVGL C sources, 1 bpp at their native size (D35).
 
-  tools/fonts/build_pixel_fonts.py [--config FILE] --out DIR [--icons DIR]
+  tools/fonts/build_pixel_fonts.py --out DIR [--report]
+  tools/fonts/build_pixel_fonts.py --list
 
-The config (default tools/fonts/pixel.toml) names the bitmap sources (BDF) and, per type style
-of doc/ui/tokens.json, the faces it takes glyphs from in order. The characters are the enabled
-ranges of tools/fonts/fonts.toml: ranges with cjk = true go into the CJK fallback font that the
-style names, the others into the style's own font. Writes the files build_fonts.py writes for a
-density (ui_font_<style>.c, ui_font_cjk_<n>.c, ui_font_icon_<key>.c, ui_fonts.h, fonts.txt); the
-icon fonts come from tools/ui/gen_pixel_icons.py.
+The config (tools/fonts/pixel.toml) names the faces (BDF files in assets/fonts/pixel/) and, per
+type style of doc/ui/tokens.json, the faces it takes glyphs from in order. The characters are the
+enabled ranges of tools/fonts/fonts.toml: ranges with cjk = true go into the CJK fallback font
+that the style names, the others into the style's own font; the clock (display) holds
+clock_symbols. Writes into DIR what build_fonts.py writes for the regular density: ui_font_<style>.c,
+ui_font_cjk_<n>.c, ui_fonts.h (which also declares the icon fonts of tools/ui/gen_pixel_icons.py)
+and fonts.txt. No anti-aliasing: 1 bit per pixel, no kerning, no scaling. --list prints the C
+files of both tools, for CMake.
 """
 
 import argparse
@@ -38,7 +41,13 @@ class Faces:
     def get(self, name):
         if name not in self.cache:
             src = self.cfg['source'][name]
-            fonts = [bdf.read_bdf(fontcfg.ROOT / p) for p in src['files']]
+            fonts = []
+            for n in src['files']:
+                files = fontcfg.pixel_files(n)
+                if not files:
+                    sys.exit(f'build_pixel_fonts: no assets/fonts/pixel/{n}*.bdf; run '
+                             'tools/fonts/subset.py --pixel')
+                fonts += [bdf.read_bdf(f) for f in files]
             f = bdf.merge(*fonts)
             if src.get('embolden'):
                 f = bdf.embolden(f)
@@ -91,10 +100,19 @@ def main():
     p.add_argument('--fonts', type=Path, default=fontcfg.HERE / 'fonts.toml')
     p.add_argument('--tokens', type=Path, default=fontcfg.ROOT / 'doc/ui/tokens.json')
     p.add_argument('--density', default='compact')
-    p.add_argument('--out', type=Path, required=True)
+    p.add_argument('--out', type=Path)
     p.add_argument('--report', action='store_true', help='print missing and overflowing glyphs')
+    p.add_argument('--list', action='store_true', help='print the C files and stop')
     a = p.parse_args()
     cfg = fontcfg.load(a.config)
+    if a.list:
+        names = [f'ui_font_cjk_{k}' for k in cfg.get('cjk', {})]
+        names += [f'ui_font_{c_ident(s)}' for s in STYLES]
+        names += [f'ui_font_icon_{k}' for k in ICON_SIZES]
+        print(';'.join(f'{n}.c' for n in names))
+        return
+    if not a.out:
+        p.error('--out is required')
     fcfg = fontcfg.config(a.fonts)
     dens = json.loads(a.tokens.read_text())['density'][a.density]
     faces = Faces(cfg)
