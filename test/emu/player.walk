@@ -15,7 +15,7 @@ expect music/songs
 shot songs
 key down
 key down
-key center # Pocket March (WAV)
+key center # Night Bells (AMR), the third song after card-tone
 expect music/now-playing
 fw89 audio pause
 fw89 audio seek 0
@@ -33,7 +33,7 @@ expect music/equalizer
 shot equalizer
 key down
 key center # Bass, with a toast
-expect music/now-playing
+expect music/now-playing+toast
 shot eq-kept
 key soft_left
 key up # Song info (the sheet wraps)
@@ -64,11 +64,10 @@ expect music/groups
 shot folders
 key soft_right
 key soft_right
-key soft_right
 expect music/now-playing
 key up # volume, with the HUD
 shot volume
-key end
+key end:long # idle; Music keeps running
 expect home
 shot home-paused
 key play_pause # background play from the idle screen
@@ -92,5 +91,4 @@ key center # Folders
 expect music/groups
 key center # the card's Music folder
 expect music/songs
-key center # card-tone.wav plays to its end (player_test.py checks the capture)
-expect music/now-playing
+# player_test.py plugs a headset, plays card-tone.wav from here and checks the capture.

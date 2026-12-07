@@ -10,12 +10,12 @@ Two instances, one after the other:
     audiod_render of the same file. EL71: on a stereo headset, the correlation through a fitted
     linear response (audiod_test.equalised) must be >= PLAY_MIN for each; the plain correlation
     is printed (the stock graphs at 44.1 kHz filter, doc/audiod.md); lossy files at 44.1 kHz
-    need only LOSSY_MIN. S75 (D11): the loudspeaker graph's fade-in is skipped and the same
-    check applies.
+    need only LOSSY_MIN. S75 (D11): no headset in the emulator, so on the loudspeaker graph, its
+    fade-in skipped, at S75_MIN.
   - ui: a card with card-tone.wav (made here) in /card/Music. test/emu/player.walk runs through
     the Music screens with screenshot goldens (test/emu/<board>/goldens/player-*.png,
-    --update-goldens writes them) and ends by playing the card's track from Folders, which
-    must play to its end and be found in the capture.
+    --update-goldens writes them) and ends in the card's folder; then (EL71: on a headset) its
+    track is played with the centre key, must play to its end and be found in the capture.
 
   test/emu/player_test.py --board el71|s75 [--base FLASH] [--name N] [--no-build]
                           [--update-goldens] [--only play|ui]
@@ -56,6 +56,9 @@ FORMATS = {'mp3': 1, 'm4a': 3, 'flac': 5, 'ogg': 6, 'wav': 7, 'amr': 8}
 # reaches 0.9995 (doc/audiod.md) and the mono and resampled samples 0.996-1.0: see
 # doc/mediad.md, "Emulator results".
 LOSSY, LOSSY_RATE, LOSSY_MIN = {'mp3', 'm4a', 'ogg'}, 32000, 0.95
+# The S75's loudspeaker graph is a band-pass (doc/audiod.md) that a 64-tap fit follows only
+# roughly on music (0.92-0.995); audiod_test checks its pipeline with noise in the passband.
+S75_MIN = 0.9
 
 
 def run(cmd, **kw):
@@ -64,12 +67,13 @@ def run(cmd, **kw):
 
 
 def card_tone(path):
-    """8 s at 32 kHz stereo: different chords left and right over quiet noise."""
+    """8 s at 32 kHz stereo: different chords left and right over quiet noise, inside the S75
+    loudspeaker graph's passband (0.7-2 kHz)."""
     rate, n = 32000, 8 * 32000
     t = np.arange(n) / rate
     rng = np.random.default_rng(89)
-    left = sum(np.sin(2 * np.pi * f * t) for f in (262, 330, 392)) / 3
-    right = sum(np.sin(2 * np.pi * f * t) for f in (294, 370, 440)) / 3
+    left = sum(np.sin(2 * np.pi * f * t) for f in (1047, 1319, 1568)) / 3
+    right = sum(np.sin(2 * np.pi * f * t) for f in (1175, 1480, 1760)) / 3
     x = np.stack([left, right], 1) * 0.5 + rng.normal(0, 0.05, (n, 2))
     x *= np.minimum(1, np.minimum(t, t[-1] - t) / 0.05)[:, None]
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -138,7 +142,13 @@ def start(name, board, flash, sdcard=None):
     if sdcard:
         args += ['--sdcard', sdcard]
     run(at.EMU + args)
-    return at.emu('wait', name, '--serial', r'fw89_main: ui -?\d+', '--timeout', 180)
+    if not at.emu('wait', name, '--serial', r'fw89_main: ui -?\d+', '--timeout', 180):
+        return False
+    # Keys count once the END the emulator holds at start-up is released (key_log.ONLINE_MS).
+    log = ROOT / 'build/run' / name / 'serial.log'
+    if 'END held at start' in log.read_text(errors='replace'):
+        return at.emu('wait', name, '--serial', 'input: END released', '--timeout', 30)
+    return True
 
 
 def check_capture(name, board, plays, refs, failures, cursor=None):
@@ -156,7 +166,9 @@ def check_capture(name, board, plays, refs, failures, cursor=None):
             continue
         s, t = m.s[skip:], m.t[skip:]
         want = PLAY_MIN
-        if src_rate > LOSSY_RATE and wav.stem.split('.')[1] in LOSSY:
+        if board == 's75':
+            want = S75_MIN
+        elif src_rate > LOSSY_RATE and wav.stem.split('.')[1] in LOSSY:
             want = LOSSY_MIN
         c, e = at.corr(s, t), at.equalised(s, t)
         print(f'{label}: at {m.at / rate:.2f} s, {len(m.s) / rate:.2f} s long; correlation '
@@ -203,7 +215,7 @@ def play_run(a, flash, refs, failures):
         if i == len(played) - 1 and p['dur'] - p['pos'] > 200:
             failures.append(f'play: {f} stopped at {p["pos"]} of {p["dur"]} ms')
         plays.append((f, refs[f][0], p['rate']))
-    missing = set(want) - {p for p, _ in plays}
+    missing = set(want) - {p[0] for p in plays}
     if missing:
         failures.append(f'play: never played {sorted(missing)}')
     check_capture(name, a.board, plays, refs, failures)
@@ -229,6 +241,10 @@ def ui_run(a, flash, card, refs, failures):
         failures += walk_failures
         if walk_failures:
             return
+        if a.board == 'el71':
+            ph.plug('headset-stereo')
+            time.sleep(1)
+        ph.key('center')
         played = ph.play_queue(refs[CARD_TONE][1] / 1000 + 30)
     finally:
         at.emu('stop', name)
@@ -236,8 +252,9 @@ def ui_run(a, flash, card, refs, failures):
     if not played or abs(played[0]['dur'] - refs[CARD_TONE][1]) > 100:
         failures.append(f'ui: the card track did not play ({played})')
         return
+    # QEMU's WAV holds only the time the output was on, so the track is at the end.
     rate, x = audio.read_wav(rundir / 'audio.wav')
-    tail = max(0, len(x) - int((refs[CARD_TONE][1] / 1000 + 20) * rate))
+    tail = max(0, len(x) - int((refs[CARD_TONE][1] / 1000 + 3) * rate))
     check_capture(name, a.board, [(f'card {CARD_TONE}', refs[CARD_TONE][0], 32000)], refs, failures,
                   tail)
 
