@@ -75,7 +75,7 @@ VERBOSE = False
 TELEPHONY = None
 RAM = False
 CARD_WRITE = False
-SAMPLES = False
+RAM_SAMPLES = False
 
 
 class BuildError(Exception):
@@ -114,7 +114,7 @@ def out_dir(board, debug):
     name = board
     if RAM:
         name += '-ram-cardwrite' if CARD_WRITE else '-ram'
-        if SAMPLES:
+        if RAM_SAMPLES:
             name += '-samples'
     if debug:
         name += '-debug'
@@ -140,7 +140,7 @@ def config_extra():
     content = TELEPHONY_FRAGMENT.read_bytes() if TELEPHONY else b''
     if CARD_WRITE:
         content += b'CONFIG_FW89_RAMBOOT_CARD_WRITE=y\n'
-    if SAMPLES:
+    if RAM_SAMPLES:
         content += b'CONFIG_FW89_RAMBOOT_DATA_SIZE=0x300000\n'
     return content
 
@@ -375,7 +375,7 @@ def build_fw89(board, debug, fresh, jobs):
          f'-DFW89_PYTHON={sys.executable}', f'-DFW89_TELEPHONY={TELEPHONY or "OFF"}',
          f'-DFW89_OSMOCOM_SRC={OSMOCOM_SRC}', f'-DFW89_RAMBOOT={"ON" if RAM else "OFF"}',
          f'-DFW89_RAMBOOT_CARD_WRITE={"ON" if CARD_WRITE else "OFF"}',
-         f'-DFW89_RAMBOOT_SAMPLES={"ON" if SAMPLES else "OFF"}'])
+         f'-DFW89_RAMBOOT_SAMPLES={"ON" if RAM_SAMPLES else "OFF"}'])
     run(['cmake', '--build', cmake_dir, '--parallel', str(jobs)])
 
     if RAM:
@@ -601,7 +601,7 @@ def cmd_clean(a):
 
 
 def main():
-    global VERBOSE, TELEPHONY, RAM, CARD_WRITE, SAMPLES
+    global VERBOSE, TELEPHONY, RAM, CARD_WRITE, RAM_SAMPLES
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0],
                                 formatter_class=argparse.RawDescriptionHelpFormatter,
                                 epilog='\n'.join(__doc__.splitlines()[2:]))
@@ -679,7 +679,7 @@ def main():
     TELEPHONY = getattr(a, 'telephony', None)
     RAM = getattr(a, 'ram', False)
     CARD_WRITE = getattr(a, 'card_write', False)
-    SAMPLES = getattr(a, 'samples', False)
+    RAM_SAMPLES = getattr(a, 'samples', False)
     if TELEPHONY and (getattr(a, 'config', 'fw89') != 'fw89' or RAM):
         sys.exit('fw89: error: --telephony applies to the fw89 flash configuration only')
     if getattr(a, 'config', 'fw89') == 'bare' and a.cmd != 'build':
