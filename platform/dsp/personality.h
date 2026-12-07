@@ -6,6 +6,7 @@
  */
 #pragma once
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -39,6 +40,9 @@ struct dsp_personality {
 	size_t n_graphs;
 	struct dsp_jtab after_mic; /* one DCONF_JTAB after DSET_MIC_MODE, sent as is */
 	unsigned int volume;       /* the stock player's starting step */
+	/* FW89's own DSP code (dsp/flac) may be loaded: P-RAM from P:1A5E, XRAM D:0080-3A7F and
+	 * shared RAM 0x380-0x6BF are free while the stock code plays (doc/hw/dsp-memory-map.md). */
+	bool fw89_code;
 };
 
 /* The personality by name, NULL if there's none. */
