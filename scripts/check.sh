@@ -207,6 +207,13 @@ tier_emu() {
 			>"build/check-emu-$board-player.log" 2>&1 || status=1
 		grep -E '^(play|ui|card|0[1-6]-|FAIL|PASS)' "build/check-emu-$board-player.log"
 		# --- end of T5.4 player
+		# --- T6.1 idle screen, menu and keypad lock: test/ui/idle.walk and test/emu/idle-apps.walk
+		# against test/emu/<board>/goldens/idle-*.png (every app from the menu and back), the lock's
+		# event log, the idle widget's play/pause on the WAV capture, the user wallpaper
+		python3 test/emu/idle_test.py --board "$board" --name "$tree-idle-$board" \
+			>"build/check-emu-$board-idle.log" 2>&1 || status=1
+		grep -E '^(lock|widget|wallpaper|FAIL|PASS)' "build/check-emu-$board-idle.log"
+		# --- end of T6.1 idle
 		# --- T7.5 RAM boot: the bare and fw89 payloads through the bsp's boot.sh in serial-boot
 		# mode; display, keys, power-info, a quiet tone, a read-only card, stock PMIC writes only,
 		# and the flash byte-identical afterwards
