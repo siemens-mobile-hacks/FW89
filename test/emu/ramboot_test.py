@@ -13,12 +13,16 @@ writes every flash change back to the copy), loaded by the bsp's boot.sh over th
     display-test (both screens equal to the flash build's golden, backlight level 1), key-log
     (two keys pressed and released), power-info, dsp-info (volume step 2) and a 1 s tone at
     step 2, found in the WAV capture; a directory card (emulator vvfat) mounted read-only, its
-    file listed, a write refused by platform/sd and the directory unchanged afterwards.
+    file listed, a write refused by platform/sd and the directory unchanged afterwards. With
+    --card mmc the same files are on a FAT image presented as an MMC card (QEMU's eMMC model,
+    doc/emu-gaps/2026-12-06-no-mmc-card.md), which must be identified as "mmc" at 12 MHz and be
+    byte-identical afterwards: the owner's RS-MMC step on the S75 (doc/ramboot.md).
 Both: no "pmic: refused" line; every PMIC write in the trace is one the stock firmware makes on
 that phone (doc/hw/pmic-stock-writes.md) and none goes to CHARGE_CONTROL; after the instance is
 stopped the copy's SHA-256 equals the original's. Every instance is stopped.
 
-  test/emu/ramboot_test.py --board el71|s75 [--payload bare|fw89] [--name N] [--no-build]
+  test/emu/ramboot_test.py --board el71|s75 [--payload bare|fw89] [--card dir|mmc] [--name N]
+                           [--no-build]
 """
 import argparse
 import hashlib
@@ -159,8 +163,23 @@ def tree_hash(path):
     return h.hexdigest()
 
 
-def check_card(name, serial, failures):
+def card_image(card, img):
+    """A 128 MiB FAT32 image (test/fixtures/card/gen.py's layout) holding card's files."""
+    sys.path.insert(0, str(ROOT / 'test/fixtures/card'))
+    import gen  # noqa: E402
+    size = 128 << 20
+    with open(img, 'wb') as f:
+        f.truncate(size)
+        f.write(gen.mbr(size // gen.SECTOR))
+    run(['mkfs.vfat', '-F', '32', '-S', str(gen.SECTOR), '-s', '2', '--offset',
+         str(gen.PART_START), str(img), str((size - gen.PART_START * gen.SECTOR) // 1024)])
+    run(['mcopy', '-i', gen.part_spec(img)] + sorted(str(f) for f in card.iterdir()) + ['::'])
+
+
+def check_card(name, serial, failures, mmc=False):
     text = serial.read_text(errors='replace')
+    if mmc and not re.search(r'storaged: card \d+ blocks \d+ MiB mmc clock 12000000 ', text):
+        failures.append('card: not identified as an MMC card at 12 MHz')
     if not re.search(r'storaged: mounted /card read-only\r?\n', text):
         failures.append('card: not mounted read-only')
         return
@@ -180,9 +199,9 @@ def check_card(name, serial, failures):
             failures.append('card: the refused file is listed')
 
 
-def check_fw89(name, board, rundir, failures):
+def check_fw89(name, board, rundir, failures, mmc=False):
     serial = rundir / 'serial.log'
-    check_card(name, serial, failures)
+    check_card(name, serial, failures, mmc)
     golden = ROOT / 'test/emu' / board / 'goldens/display-test.png'
     if expect(name, 'fw89 display-test', r'display-test: (patterns drawn|FAIL[^\r\n]*)\r?\n',
               failures):
@@ -289,9 +308,17 @@ def run_payload(a, payload_kind, failures):
                         '-ac', '2', '-c:a', 'libmp3lame', '-b:a', '128k', card / MP3_FILE],
                        check=True)
         card_before = tree_hash(card)
+    mmc = payload_kind == 'fw89' and a.card == 'mmc'
+    if mmc:
+        img = card.with_suffix('.img')
+        card_image(card, img)
+        card_before = sha256(img)
+        card_args = ['--wav', '--', '-drive', f'if=none,id=mmc0,format=raw,file={img}',
+                     '-device', 'emmc,drive=mmc0,bus=CARD']
+    else:
+        card_args = ['--wav', '--sdcard', card] if payload_kind == 'fw89' else []
     run(EMU + ['start', name, '--device', f'siemens-{a.board}', '--flash', a.base, '--rw',
-               '--serial', '--wait-serial', '--trace-io', 'PMIC', '--trace-time'] +
-        (['--wav', '--sdcard', card] if payload_kind == 'fw89' else []))
+               '--serial', '--wait-serial', '--trace-io', 'PMIC', '--trace-time'] + card_args)
     before = sha256(a.base)
     try:
         banner = BANNER.replace('BOARD', a.board)
@@ -305,7 +332,7 @@ def run_payload(a, payload_kind, failures):
                             r'dsp: booted mask 0x0801'):
                 if not re.search(pattern, text):
                     failures.append(f'fw89 boot: no {pattern!r}')
-            check_fw89(name, a.board, rundir, failures)
+            check_fw89(name, a.board, rundir, failures, mmc)
     finally:
         emu_ok('stop', name)
     serial = (rundir / 'serial.log').read_text(errors='replace')
@@ -316,11 +343,13 @@ def run_payload(a, payload_kind, failures):
     if payload_kind == 'fw89' and (rundir / 'audio.wav').exists():
         check_tone(rundir, failures)
     if payload_kind == 'fw89':
-        unchanged = tree_hash(card) == card_before
-        print(f'card: mounted read-only, write refused with EROFS, directory '
+        what = card.with_suffix('.img') if mmc else card
+        unchanged = (sha256(what) if mmc else tree_hash(card)) == card_before
+        print(f'card: {"MMC image" if mmc else "directory"} card mounted read-only, write '
+              f'refused with EROFS, {"image" if mmc else "directory"} '
               f'{"unchanged" if unchanged else "CHANGED"}', flush=True)
         if not unchanged:
-            failures.append(f'card: {card.relative_to(ROOT)} changed')
+            failures.append(f'card: {what.relative_to(ROOT)} changed')
     after = sha256(rundir / 'flash.bin')
     print(f'flash: original {before[:16]}, run copy after {after[:16]}', flush=True)
     if after != before:
@@ -333,6 +362,8 @@ def main():
     p.add_argument('--payload', choices=('bare', 'fw89'), action='append',
                    help='repeatable (default: both)')
     p.add_argument('--base', help='fullflash (default: $FW89_FULLFLASH_<BOARD>)')
+    p.add_argument('--card', choices=('dir', 'mmc'), default='dir',
+                   help='fw89 payload: a directory SD card (default) or an MMC image card')
     p.add_argument('--name', help='instance name prefix (default: ramboot-<board>)')
     p.add_argument('--no-build', action='store_true')
     a = p.parse_args()

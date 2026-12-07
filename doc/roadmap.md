@@ -44,6 +44,7 @@ what a task agent works from.
 | [T0.2](tasks/T0.2-emulator-driver.md) | B | Emulator driver (from es89 emu.py) and an audit of the emulator's models | T0.1 | Stock EL71 and S75: screenshot, key script, WAV; gaps written up |
 | [T0.3](tasks/T0.3-ui-mockups.md) | C | Interactive mockup page; **owner approval** | – | Owner signs off; tokens JSON committed |
 | [T0.4](tasks/T0.4-boot-handover-facts.md) | A | CPU state at the bootcore's jump; clocks, EBU, SDRAM, PMIC watchdog facts | – | doc/hw/boot-handover.md, clocks.md, ebu-sdram.md, watchdog.md |
+| [T0.5](tasks/T0.5-parallel-check.md) | B | Faster check.sh: emulator tests in parallel with a job limit | – | 3 parallel runs match the serial results |
 | [T1.1](tasks/T1.1-fw89img.md) | B | Image tool: board check, kept regions, DSP extraction, flash merge | T0.1 | Tests on copies of EL71v45 and S75v40 |
 | [T1.2](tasks/T1.2-boardgen.md) | B | Board generator and `boards/*.toml` | T0.1 | Output matches the bsp's generated headers |
 | [T1.3](tasks/T1.3-bare-hello.md) | A | Bare-metal first light: header, head.S, watchdogs, clocks, SDRAM, polled UART | T0.4, T1.1, T1.2, T0.2 | Banner and SDRAM test on both phones |
@@ -77,7 +78,7 @@ what a task agent works from.
 | [T7.1](tasks/T7.1-two-board-parity.md) | B | EL71 and S75 at parity; full v1 walkthrough | M6 | Full walkthrough on both phones |
 | [T7.2](tasks/T7.2-budgets.md) | A | RAM, flash and CPU budgets, 8 MiB build | M6 | Budget report; 8 MiB configuration boots |
 | [T7.3](tasks/T7.3-elf-loader.md) | A | ELF loader (stretch goal) | T4.4 | A test app loads from `/card` |
-| [T7.3a](tasks/T7.3a-app-area.md) | A | Reserve the app area in the flash map (D43: 8 MiB on both, resizable later) | S9.2 | Region erased in images; check.sh |
+| [T7.3a](tasks/T7.3a-app-area.md) | A | Reserve the app area in the flash map (D43: 8 MiB on both phones) | S9.2 | Region erased in images; check.sh |
 | [T7.4](tasks/T7.4-hardware-checklist.md) | C | Hardware bring-up checklist for the owner | T3.5, T3.6, T4.3, T7.5 | Checklist reviewed by the owner |
 | [T7.5](tasks/T7.5-ram-boot.md) | A | RAM-boot builds over UART: no flash write code, stock PMIC writes only (D38) | T3.5 | Both phones UART-boot in the emulator; flash unchanged |
 

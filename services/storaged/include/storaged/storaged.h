@@ -11,7 +11,8 @@
  *
  * Console lines (test/emu/card_test.py):
  *   storaged: no card (cd <high|low>)
- *   storaged: card <blocks> blocks <MiB> MiB <sdsc|sdhc> clock <Hz> cid <mid> <oid> <pnm> (cd ..)
+ *   storaged: card <blocks> blocks <MiB> MiB <sdsc|sdhc|mmc|mmchc> clock <Hz> cid <mid> <oid> <pnm>
+ *             (cd ..)
  *   storaged: mounted /card
  *   storaged: card unusable <errno> (cd ..)       storaged: mount failed <errno>
  *   storaged: cd edge, level <high|low>           storaged: card still there
@@ -35,12 +36,13 @@ enum storaged_state {
 };
 
 struct storaged_card {
-	uint8_t state; /* enum storaged_state */
-	uint8_t high_capacity;
-	int16_t error;       /* STORAGED_FAILED: the negative errno */
-	uint32_t blocks;     /* 512-byte blocks */
-	uint32_t generation; /* changes with every card inserted */
+	uint8_t state;         /* enum storaged_state */
+	uint8_t high_capacity; /* block addressing: SDHC, or MMC in sector mode */
+	int16_t error;         /* STORAGED_FAILED: the negative errno */
+	uint32_t blocks;       /* 512-byte blocks */
+	uint32_t generation;   /* changes with every card inserted */
 	uint32_t clock_hz;
+	uint8_t mmc; /* an MMC, RS-MMC or MMCmobile card */
 };
 
 static_assert(sizeof(struct storaged_card) <= BUS_PAYLOAD_MAX, "storaged payload");

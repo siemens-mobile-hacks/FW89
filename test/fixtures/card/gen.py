@@ -93,9 +93,10 @@ def part_spec(img):
 
 
 def make_image(out, mib):
-    # FAT32 wants 65525 clusters; the emulator takes at most 1 GiB as a standard-capacity card.
-    if not 64 <= mib <= 1024:
-        sys.exit('gen.py: the size must be 64 to 1024 MiB')
+    # FAT32 wants 65525 clusters; the emulator takes at most 1 GiB as a standard-capacity card
+    # (an SD card needs a power of two above that) and makes cards over 2 GiB high capacity.
+    if not (64 <= mib <= 1024 or mib in (2048, 4096)):
+        sys.exit('gen.py: the size must be 64 to 1024, 2048 or 4096 MiB')
     size = mib << 20
     with open(out, 'wb') as f:
         f.truncate(size)

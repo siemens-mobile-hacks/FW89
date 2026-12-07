@@ -72,13 +72,14 @@ static void attach(void) {
 	}
 	sd_get_info(&info);
 	g_card.high_capacity = info.high_capacity;
+	g_card.mmc = info.mmc;
 	g_card.blocks = info.csd.blocks;
 	g_card.generation = info.generation;
 	g_card.clock_hz = info.clock_hz;
 	say("card %lu blocks %lu MiB %s clock %lu cid %02X %s %s (cd %s)",
 	        (unsigned long)info.csd.blocks, (unsigned long)(info.csd.blocks / 2048u),
-	        info.high_capacity ? "sdhc" : "sdsc", (unsigned long)info.clock_hz, info.cid.mid,
-	        info.cid.oid, info.cid.pnm, level());
+	        sd_type_name(&info), (unsigned long)info.clock_hz, info.cid.mid, info.cid.oid,
+	        info.cid.pnm, level());
 	publish(STORAGED_EVT_INSERTED);
 
 	ret = mount(STORAGED_DEVICE, STORAGED_MOUNTPOINT, "vfat", MOUNT_FLAGS, NULL);
