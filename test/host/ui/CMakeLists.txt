@@ -8,6 +8,9 @@
 # sdk/src and the lib/ libraries it uses.
 #   build/host/ui/ui_host_<board> --walk test/ui/uidemo.walk --out DIR --goldens DIR --update
 # rewrites the goldens (add --prefix hello- for hello.walk).
+# ui_settings_<board> has the apps settings and about (T6.3) and renders test/ui/settings.walk
+# ("settings-"), with the licence data tools/licenses makes for the board's density (no NuttX
+# objects on the host, so only NuttX's general notices).
 enable_language(C)
 find_package(Threads REQUIRED)
 set(Python3_EXECUTABLE "${FW89_PYTHON}")
@@ -30,6 +33,7 @@ if(NOT TARGET fw89_text)
 endif()
 
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table.c" uidemo hello)
+fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_settings.c" settings about)
 file(GLOB sdk_srcs "${FW89_ROOT}/sdk/src/*.c")
 
 foreach(board el71 s75)
@@ -56,13 +60,43 @@ foreach(board el71 s75)
 		fw89_text fw89_settings fw89_safefile fw89_path fw89_bus fw89_audiod fw89_mediad
 		Threads::Threads)
 	add_dependencies(${name} fw89_build_info_${board})
+	if(board STREQUAL "s75")
+		set(density compact)
+	else()
+		set(density regular)
+	endif()
+	set(lic "${CMAKE_CURRENT_BINARY_DIR}/licenses-${board}")
+	add_custom_command(OUTPUT "${lic}/fw89_licenses.c" "${lic}/fw89_licenses.h"
+		COMMAND "${FW89_PYTHON}" "${FW89_ROOT}/tools/licenses/gen_licenses.py" --density ${density}
+			--out "${lic}"
+		DEPENDS "${FW89_ROOT}/tools/licenses/gen_licenses.py"
+			"${FW89_ROOT}/tools/licenses/licenses.toml" "${FW89_ROOT}/THIRD_PARTY.md"
+		COMMENT "Licences (${density}, host)" VERBATIM)
+	set(sname ui_settings_${board})
+	add_executable(${sname} runner.c ${FW89_UI_SOURCES} ${sdk_srcs}
+		"${FW89_ROOT}/apps/settings/settings.c" "${FW89_ROOT}/apps/settings/datetime.c"
+		"${FW89_ROOT}/apps/about/about.c" "${lic}/fw89_licenses.c"
+		"${CMAKE_CURRENT_BINARY_DIR}/apps_table_settings.c" "${gen}/ui_tokens.h")
+	add_dependencies(${sname} fw89_build_info_${board})
+	set_target_properties(${sname} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+	get_target_property(dirs ${name} INCLUDE_DIRECTORIES)
+	target_include_directories(${sname} PRIVATE ${dirs} "${lic}")
+	target_compile_definitions(${sname} PRIVATE _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE)
+	target_compile_options(${sname} PRIVATE -g -O1 ${UI_WARNINGS} ${UI_SANITIZE})
+	target_link_options(${sname} PRIVATE ${UI_SANITIZE})
+	target_link_libraries(${sname} PRIVATE ui_host_assets_${board} ui_host_lvgl ui_host_png
+		fw89_text fw89_settings fw89_safefile fw89_path fw89_bus fw89_audiod fw89_mediad
+		Threads::Threads)
+	add_test(NAME ui.settings.${board} COMMAND ${sname} --walk "${FW89_ROOT}/test/ui/settings.walk"
+		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix settings-
+		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
 	add_test(NAME ui.walk.${board} COMMAND ${name} --walk "${FW89_ROOT}/test/ui/uidemo.walk"
 		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}"
 		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
 	add_test(NAME ui.hello.${board} COMMAND ${name} --walk "${FW89_ROOT}/test/ui/hello.walk"
 		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix hello-
 		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
-	set_tests_properties(ui.walk.${board} ui.hello.${board} PROPERTIES ENVIRONMENT
+	set_tests_properties(ui.walk.${board} ui.hello.${board} ui.settings.${board} PROPERTIES ENVIRONMENT
 		"ASAN_OPTIONS=detect_leaks=0:exitcode=99;UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:exitcode=98")
 endforeach()
 

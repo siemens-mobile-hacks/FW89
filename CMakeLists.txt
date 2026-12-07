@@ -119,7 +119,9 @@ endif()
 # Apps: apps/<name>/CMakeLists.txt calls fw89_app(<name> <sources>); the app's definition is
 # fw89_app_<name> (sdk/include/fw89/app.h). ui/ lists them in its app table, which is the main
 # menu's order: the apps named in FW89_APP_ORDER first, in that order, then the others by name.
-set(FW89_APP_ORDER uidemo)
+# Settings opens About (apps/about), which comes last; the debug builds' demo and sample apps come
+# first, where the walks (test/ui/*.walk) expect them.
+set(FW89_APP_ORDER uidemo hello music settings about)
 set_property(GLOBAL PROPERTY FW89_APPS)
 function(fw89_app name)
 	add_library(fw89_app_${name} STATIC ${ARGN})

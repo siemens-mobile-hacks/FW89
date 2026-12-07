@@ -1,0 +1,312 @@
+/* SPDX-License-Identifier: MIT */
+/*
+ * Settings > Date and time: the date and the time with their editors, the 24-hour clock and the
+ * time zone (doc/ui/README.md). The editors are panels of fields: Left and Right move between
+ * them, Up and Down step the value, digits type it (a field moves on when it is full); while
+ * typing the right softkey clears what was typed, else it goes back. The left softkey or Centre
+ * sets the clock.
+ */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "settings.h"
+
+#define TZ_MIN  (-720)
+#define TZ_MAX  840
+#define TZ_STEP 30
+
+static const char *date_text(char *buf, size_t len, int mday, int mon, int year) {
+	snprintf(buf, len, "%02d.%02d.%04d", mday, mon, year);
+	return buf;
+}
+
+const char *datetime_now_text(char *buf, size_t len) {
+	struct fw89_datetime t;
+	char d[16], c[16];
+	fw89_now(&t);
+	fw89_format_clock(c, sizeof(c));
+	snprintf(buf, len, "%s · %s", date_text(d, sizeof(d), t.mday, t.mon, t.year), c);
+	return buf;
+}
+
+/* "UTC+03:00", "UTC−05:30" (a minus sign, not a hyphen). */
+static const char *tz_text(char *buf, size_t len, int32_t min) {
+	int32_t a = min < 0 ? -min : min;
+	snprintf(buf, len, "UTC%s%02ld:%02ld", min < 0 ? "−" : "+", (long)(a / 60), (long)(a % 60));
+	return buf;
+}
+
+/* --- Editors -------------------------------------------------------------------------------- */
+
+struct editor {
+	bool date;  /* else the time */
+	int v[3];   /* day, month, year; or hour, minute */
+	int before; /* the focused field's value before typing */
+	int field;  /* the focused one */
+	int typed;  /* digits typed into it */
+	fw89_el val[3], up[3], down[3], sub;
+};
+
+static int fields(const struct editor *e) {
+	return e->date ? 3 : 2;
+}
+
+static int width(const struct editor *e, int f) {
+	return e->date && f == 2 ? 4 : 2;
+}
+
+static int days_in(int mon, int year) {
+	static const uint8_t days[] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
+	bool leap = (year % 4 == 0 && year % 100 != 0) || year % 400 == 0;
+	return days[mon - 1] + (mon == 2 && leap);
+}
+
+static void range(const struct editor *e, int f, int *lo, int *hi) {
+	if (!e->date) {
+		*lo = 0;
+		*hi = f == 0 ? 23 : 59;
+	} else if (f == 0) {
+		*lo = 1;
+		*hi = days_in(e->v[1], e->v[2]);
+	} else {
+		*lo = f == 1 ? 1 : 2000;
+		*hi = f == 1 ? 12 : 2099;
+	}
+}
+
+static int clamp(int v, int lo, int hi) {
+	return v < lo ? lo : v > hi ? hi : v;
+}
+
+/* Sakamoto's method: 0 is Sunday. */
+static int weekday(int d, int m, int y) {
+	static const int t[] = {0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4};
+	y -= m < 3;
+	return (y + y / 4 - y / 100 + y / 400 + t[m - 1] + d) % 7;
+}
+
+static void show(fw89_screen *s, struct editor *e) {
+	char buf[32];
+	for (int f = 0; f < fields(e); f++) {
+		bool on = f == e->field;
+		if (on && e->typed)
+			/* "1_", "20__": what was typed so far. */
+			snprintf(buf, sizeof(buf), "%0*d%.*s", e->typed, e->v[f], width(e, f) - e->typed,
+			        "____");
+		else
+			snprintf(buf, sizeof(buf), "%0*d", width(e, f), e->v[f]);
+		fw89_el_set_text(s, e->val[f], buf);
+		fw89_el_set_color(s, e->val[f], on ? FW89_C_ACCENT : FW89_C_TEXT);
+		fw89_el_set_color(s, e->up[f], on ? FW89_C_ACCENT : FW89_C_BG);
+		fw89_el_set_color(s, e->down[f], on ? FW89_C_ACCENT : FW89_C_BG);
+	}
+	if (e->date && !e->typed) {
+		snprintf(buf, sizeof(buf), "settings.weekdays.%d", weekday(e->v[0], e->v[1], e->v[2]));
+		fw89_el_set_text(s, e->sub, fw89_tr(buf));
+	}
+	fw89_softkeys(s, fw89_tr("settings.done"), FW89_ICON_CHECK,
+	        fw89_tr(e->typed ? "ui.clear" : "ui.back"));
+}
+
+/* Ends typing: a value out of range becomes the nearest one; the day follows the month. */
+static void settle(struct editor *e) {
+	int lo, hi;
+	e->typed = 0;
+	for (int f = fields(e) - 1; f >= 0; f--) {
+		range(e, f, &lo, &hi);
+		e->v[f] = clamp(e->v[f], lo, hi);
+	}
+}
+
+static void editor_build(fw89_screen *s) {
+	struct editor *e = fw89_screen_ctx(s);
+	fw89_title(s, fw89_tr(e->date ? "settings.date" : "settings.time"));
+	fw89_el root = fw89_panel(s, FW89_GAP_S);
+	fw89_el_box(s, root, FW89_EL_GROW, FW89_GAP_0);
+	fw89_el row = fw89_el_box(s, root, FW89_EL_ROW | FW89_EL_CENTER | FW89_EL_FILL, FW89_GAP_XS);
+	for (int f = 0; f < fields(e); f++) {
+		/* Built with the widest value, so that the field keeps its width. */
+		const char *wide = width(e, f) == 4 ? "0000" : "00";
+		if (f)
+			fw89_el_text(s, row, 0, FW89_TEXT_HEADLINE, FW89_C_TEXT3, e->date ? "." : ":");
+		fw89_el col = fw89_el_box(s, row, FW89_EL_CENTER, FW89_GAP_0);
+		e->up[f] = fw89_el_icon(
+		        s, col, 0, FW89_ICON_CARET_UP | FW89_ICON_FILL, FW89_ICONSIZE_SMALL, FW89_C_BG);
+		e->val[f] = fw89_el_text(s, col, 0, FW89_TEXT_HEADLINE, FW89_C_TEXT, wide);
+		e->down[f] = fw89_el_icon(
+		        s, col, 0, FW89_ICON_CARET_DOWN | FW89_ICON_FILL, FW89_ICONSIZE_SMALL, FW89_C_BG);
+	}
+	e->sub = fw89_el_text(s, root, FW89_EL_CENTER, FW89_TEXT_BODY, FW89_C_TEXT2,
+	        e->date ? "-" : fw89_tr("settings.h24"));
+	fw89_el_text(s, root, FW89_EL_CENTER, FW89_TEXT_CAPTION, FW89_C_TEXT3,
+	        fw89_tr("settings.type_hint"));
+	fw89_el_box(s, root, FW89_EL_GROW, FW89_GAP_0);
+	show(s, e);
+}
+
+static void editor_set(fw89_screen *s, struct editor *e) {
+	settle(e);
+	struct fw89_datetime t;
+	fw89_now(&t);
+	if (e->date) {
+		t.mday = e->v[0];
+		t.mon = e->v[1];
+		t.year = e->v[2];
+	} else {
+		t.hour = e->v[0];
+		t.min = e->v[1];
+	}
+	if (fw89_time_set(&t) < 0) {
+		fw89_toast(fw89_tr("settings.time_failed"), FW89_ICON_WARNING);
+		show(s, e);
+		return;
+	}
+	fw89_screen_pop(s);
+}
+
+static bool editor_key(fw89_screen *s, const struct fw89_key *k) {
+	struct editor *e = fw89_screen_ctx(s);
+	if (k->type != FW89_KEY_PRESS && k->type != FW89_KEY_REPEAT)
+		return false;
+	int d = fw89_key_digit(k), lo, hi;
+	if (d >= 0 && k->type == FW89_KEY_PRESS) {
+		if (!e->typed)
+			e->before = e->v[e->field];
+		e->v[e->field] = e->typed ? e->v[e->field] * 10 + d : d;
+		if (++e->typed == width(e, e->field)) {
+			settle(e);
+			if (e->field < fields(e) - 1)
+				e->field++;
+		}
+	} else if (k->role == FW89_ROLE_LEFT || k->role == FW89_ROLE_RIGHT) {
+		settle(e);
+		int n = fields(e);
+		e->field = (e->field + (k->role == FW89_ROLE_RIGHT ? 1 : n - 1)) % n;
+	} else if (k->role == FW89_ROLE_UP || k->role == FW89_ROLE_DOWN) {
+		settle(e);
+		range(e, e->field, &lo, &hi);
+		int v = e->v[e->field] + (k->role == FW89_ROLE_UP ? 1 : -1);
+		e->v[e->field] = v > hi ? lo : v < lo ? hi : v;
+		settle(e);
+	} else if (k->role == FW89_ROLE_SOFT_RIGHT && e->typed) {
+		e->v[e->field] = e->before;
+		e->typed = 0;
+	} else if ((k->role == FW89_ROLE_SOFT_LEFT || k->role == FW89_ROLE_CENTER) &&
+	           k->type == FW89_KEY_PRESS) {
+		editor_set(s, e);
+		return true;
+	} else {
+		return false;
+	}
+	show(s, e);
+	return true;
+}
+
+static void editor_destroy(fw89_screen *s) {
+	free(fw89_screen_ctx(s));
+}
+
+static const struct fw89_screen_def date_def = {
+        .id = "date", .build = editor_build, .key = editor_key, .destroy = editor_destroy};
+static const struct fw89_screen_def time_def = {
+        .id = "time", .build = editor_build, .key = editor_key, .destroy = editor_destroy};
+
+static void editor_push(fw89_app *app, bool date) {
+	struct editor *e = calloc(1, sizeof(*e));
+	if (!e)
+		return;
+	struct fw89_datetime t;
+	fw89_now(&t);
+	e->date = date;
+	if (date) {
+		e->v[0] = t.mday;
+		e->v[1] = t.mon;
+		e->v[2] = clamp(t.year, 2000, 2099);
+	} else {
+		e->v[0] = t.hour;
+		e->v[1] = t.min;
+	}
+	if (!fw89_screen_push(app, date ? &date_def : &time_def, e))
+		free(e);
+}
+
+/* --- Date and time -------------------------------------------------------------------------- */
+
+enum {
+	T_DATE,
+	T_TIME,
+	T_24H,
+	T_ZONE,
+	T_COUNT
+};
+
+static void datetime_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
+	(void)s;
+	static char sub[T_COUNT][24];
+	struct fw89_datetime t;
+	switch (i) {
+		case T_DATE:
+			fw89_now(&t);
+			r->icon = FW89_ICON_CALENDAR_BLANK;
+			r->label = fw89_tr("settings.date");
+			r->sub = date_text(sub[i], sizeof(sub[i]), t.mday, t.mon, t.year);
+			r->tail = FW89_TAIL_NEXT;
+			break;
+		case T_TIME:
+			fw89_format_clock(sub[i], sizeof(sub[i]));
+			r->icon = FW89_ICON_CLOCK;
+			r->label = fw89_tr("settings.time");
+			r->sub = sub[i];
+			r->tail = FW89_TAIL_NEXT;
+			break;
+		case T_24H:
+			r->kind = FW89_ROW_SINGLE;
+			r->label = fw89_tr("settings.clock_24h");
+			r->tail = FW89_TAIL_TOGGLE;
+			r->on = st_get(FW89_SYS_CLOCK_24H);
+			return;
+		default:
+			r->icon = FW89_ICON_GLOBE;
+			r->label = fw89_tr("settings.time_zone");
+			r->sub = tz_text(sub[i], sizeof(sub[i]), st_get(FW89_SYS_TIMEZONE_MIN));
+			break;
+	}
+	r->kind = FW89_ROW_DOUBLE;
+}
+
+static void datetime_build(fw89_screen *s) {
+	fw89_title(s, fw89_tr("settings.date_time"));
+	fw89_list(s, T_COUNT, -1, datetime_row, 0);
+	fw89_softkeys(s, NULL, FW89_ICON_CHECK, fw89_tr("ui.back"));
+}
+
+static bool datetime_key(fw89_screen *s, const struct fw89_key *k) {
+	if ((k->type != FW89_KEY_PRESS && k->type != FW89_KEY_REPEAT) || fw89_list_focus(s) != T_ZONE ||
+	        (k->role != FW89_ROLE_LEFT && k->role != FW89_ROLE_RIGHT))
+		return false;
+	int32_t tz = st_get(FW89_SYS_TIMEZONE_MIN) + (k->role == FW89_ROLE_RIGHT ? TZ_STEP : -TZ_STEP);
+	if (tz >= TZ_MIN && tz <= TZ_MAX)
+		st_set(FW89_SYS_TIMEZONE_MIN, tz);
+	fw89_list_set_focus(s, T_ZONE);
+	return true;
+}
+
+static void datetime_activate(fw89_screen *s, unsigned row) {
+	if (row == T_DATE || row == T_TIME) {
+		editor_push(fw89_screen_app(s), row == T_DATE);
+		return;
+	}
+	if (row == T_24H)
+		st_set(FW89_SYS_CLOCK_24H, !st_get(FW89_SYS_CLOCK_24H));
+	fw89_list_set_focus(s, row);
+}
+
+static const struct fw89_screen_def datetime_def = {.id = "date-time",
+        .build = datetime_build,
+        .key = datetime_key,
+        .activate = datetime_activate};
+
+void datetime_push(fw89_app *app) {
+	fw89_screen_push(app, &datetime_def, NULL);
+}
