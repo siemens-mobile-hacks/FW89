@@ -64,6 +64,7 @@ what a task agent works from.
 | [T4.2b](tasks/T4.2b-s75-pixel-fonts-icons.md) | B | S75: pixel fonts and pixel-art icons (D35); owner approves a sample sheet first | T4.2, T4.4 | Sheet approved; no anti-aliased text or icons on the S75; EL71 unchanged |
 | [T4.3](tasks/T4.3-powerd.md) | A | Power service: gauge, low battery, backlight, keylock, sleep, charge mode | T3.5, T3.5b, T4.1 | Screenshots and traces |
 | [T4.4](tasks/T4.4-sdk.md) | A | SDK v0.1 and the SVC behaviour test (D17) | T4.2, T4.1 | Apps build against the SDK only |
+| [T4.4b](tasks/T4.4b-fixes-from-s9.1.md) | A | Fixes from S9.1: FAT full-length 8.3 names, SDK table struct returns, debug command stack | T3.4, T4.4 | Card test, table self-test |
 | [T5.1](tasks/T5.1-arm-codecs.md) | C | ARM fallback decoders and the decoder registry (host first) | S0.2 | Golden decodes within tolerance |
 | [T5.1d](tasks/T5.1d-dsp-decoders.md) | C | FW89 DSP decoders, FLAC first | S0.3, T3.6, T5.1, T3.1 | Bit-exact PCM hashes; preferred by the registry |
 | [T5.2](tasks/T5.2-audiod.md) | C | Audio service: buffering, resampling, volume, EQ, routing | T3.6, T5.1, T4.1 | WAV matches reference; EQ changes the spectrum |

@@ -5,7 +5,8 @@
 #
 # - tools/fonts/subset.py keeps the enabled ranges of each family when it writes assets/fonts/.
 # - tools/fonts/build_fonts.py converts them with lv_font_conv for one density, one LVGL font per
-#   type style of doc/ui/tokens.json. Ranges with cjk = true go into a separate fallback font per
+#   type style of doc/ui/tokens.json; a density whose fontSource there is "pixel" is built by
+#   tools/fonts/build_pixel_fonts.py instead, from the bitmap fonts of tools/fonts/pixel.toml (D35). Ranges with cjk = true go into a separate fallback font per
 #   text size (the style's cjkSize where it has one), which the style's font names as its
 #   LVGL fallback.
 #
@@ -13,7 +14,7 @@
 # subset.py computes from Python's codecs: "jisx0208-level1" (2965 kanji, EUC-JP rows 16-47),
 # "ksx1001-hangul" (2350 syllables, EUC-KR rows 16-40).
 
-# Bits per pixel of the main fonts and of the CJK fallback fonts.
+# Bits per pixel of the Noto fonts, main and CJK fallback (pixel fonts are always 1 bpp).
 bpp = 4
 cjk_bpp = 2
 # Type styles whose text may be data (names, tags, paths), so they get the CJK fallback.

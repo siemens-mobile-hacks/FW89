@@ -6,9 +6,10 @@ reference: where this text and the page differ, the page wins.
 | What | Where |
 |---|---|
 | Mockup page (works from the file alone) | [mockups/index.html](mockups/index.html) |
-| Published copy (private artifact) | https://claude.ai/artifact/SAE2CoPcxzJSTNiCti7ufA (version `1796576191-bfc8`, draft 2; draft 1 was `1796574778-1d23`) |
+| Published copy (private artifact) | https://claude.ai/artifact/SAE2CoPcxzJSTNiCti7ufA (version `1796608802-810b`: draft 2 with the S75 pixel fonts and icons of D35; draft 2 was `1796576191-bfc8`, draft 1 `1796574778-1d23`) |
 | Design tokens (T4.2 generates the LVGL theme from them) | [tokens.json](tokens.json) |
-| Icons | [assets/icons/phosphor/](../../assets/icons/phosphor/) |
+| Icons | EL71: [assets/icons/phosphor/](../../assets/icons/phosphor/); S75: [assets/icons/pixel/](../../assets/icons/pixel/) (D35) |
+| Fonts | EL71: [assets/fonts/](../../assets/fonts/) (Noto); S75: [assets/fonts/pixel/](../../assets/fonts/pixel/) (D35) |
 | Boot image (owner-supplied) | [assets/images/boot/](../../assets/images/boot/) |
 
 **Status: approved for version 1 (D21).** The approved design is draft 2, artifact version
@@ -40,9 +41,14 @@ Open `mockups/index.html` in a browser. Both phones run the same state: the S75 
   softkey in the rename editor.
 - *Fit check* renders every screen at both sizes in English and Russian and measures all fixed
   interface text. Draft 2: 232 renders, nothing clipped (the switcher's thumbnails included).
+  With the S75's pixel fonts (D35) three texts on screens not built yet are wider than their
+  place: "Recently added" (playlists, 2 px), "Карта памяти 4:\" (files, 5 px; the firmware
+  shows no drive letters, D17) and "Стартовый код DSP" (licences, 2 px).
 
 **Rebuilding the page:** the fonts, icons, tokens and the boot image are embedded between
-`@generated` markers. After editing `tokens.json`, the icon list or the boot image, run
+`@generated` markers; the S75 view uses the pixel fonts and pixel-art icons of the firmware
+(D35), rebuilt from `assets/fonts/pixel` and `assets/icons/pixel` on every run. After editing
+`tokens.json`, the icon list, the pixel icons or fonts, or the boot image, run
 
 ```sh
 python3 tools/ui/mockup_assets.py                       # icons, tokens, boot image
@@ -50,7 +56,7 @@ python3 tools/ui/mockup_assets.py --phosphor DIR \      # also re-copy icons fro
     --noto 'NotoSans[wdth,wght].ttf' --noto-jp 'NotoSansJP[wght].ttf'   # and re-subset fonts
 ```
 
-Font work needs `pip install fonttools brotli`. The CJK subset holds only the characters the page
+It needs fontTools and brotli (`tools/requirements.txt`). The CJK subset holds only the characters the page
 uses, so re-run with the fonts after adding CJK sample text, or after changing a `cjkSize` in the
 tokens (the scaled CJK caption face is generated from it).
 
@@ -280,10 +286,12 @@ focused) are also shown on their own in the page's *Common elements* section.
   | headline | 16/19 | 22/27 |
   | clock | 34, condensed | 60, condensed |
 
-  Bold styles are SemiBold 600. CJK falls back to Noto Sans JP at the text size, except in
-  compact captions, where it is drawn at 12 px in the same 12 px line (`cjkSize` in the tokens;
-  D20). That is the largest size that fits: the line height stays 12, so no layout changes, and
-  the fit check passes. CJK is never smaller than 12 px on either phone.
+  **Regular (EL71):** Noto Sans; bold styles are SemiBold 600. CJK falls back to Noto Sans JP at
+  the text size. **Compact (S75):** pixel fonts at their native size, 1 bit per pixel (D35, see
+  [Fonts on the S75](#fonts-on-the-s75-pixel-fonts-d35)): the sizes and lines above stay, the
+  strong styles are Ark Pixel with a 1 px bold except captionStrong (softkeys), which stays
+  regular so labels such as "Switch off" fit. CJK comes from a 12 px pixel font in every style,
+  also in 10 px captions (`cjkSize`, D20). CJK is never smaller than 12 px on either phone.
 - **Sizes:** status bar 14/20, header 18/28, softkey bar 16/26. List rows 21/35 (one line) and
   32/49 (two lines); these fill the list area exactly (6 or 4 rows on the S75, 7 or 5 on the
   EL71). Icons 10–32 and 14–56. Boot image 120 and 216 (`bootImage`). The rest is in
@@ -307,7 +315,32 @@ data: URI (37 KB of base64).
   separate layer: an LVGL radial gradient, or a small pre-rendered background image. Don't bake
   it into the snowflake.
 
-## Icons: Phosphor (MIT)
+## Icons
+
+The two densities draw the same 73 icons (`assets/icons/phosphor/ICONS`, the names and numbers
+of `sdk/include/fw89/icons.h`) in two weights, bold and fill: the EL71 (`iconSource`
+`phosphor` in `tokens.json`) as Phosphor vectors converted to 4 bpp, the S75 (`iconSource`
+`pixel`) as FW89's own pixel art at 1 bpp (D35).
+
+### Pixel-art icons on the S75 (MIT, D35)
+
+Drawn by FW89 pixel by pixel at each compact icon size (status 10, inline 12, list 14, menu 18,
+hero 32), never scaled; approved by the owner as drawn (2026-12-06). The source is
+[assets/icons/pixel/](../../assets/icons/pixel/)`<size>.txt`, one text grid per icon: a block
+`== name` (both weights) or `== name bold` and `== name fill`, then `<size>` rows of `#` (ink)
+and `.`. `tools/ui/gen_pixel_icons.py` turns them into the 1 bpp icon fonts (`--check`
+validates the grids; a host test runs it). LVGL tints the glyphs with the text colour, so an
+icon takes the colour of its text, as with Phosphor.
+
+Drawing rules, so that new icons match:
+- Strokes are 1 px at 10, 12 and 14 px, 2 px at 18 and 3 px at 32. A shape with an odd stroke
+  in an even box is drawn in the box less its last row and column, so it has a centre pixel.
+- Fill: the shape filled; line symbols (check, x, info, power, plus, asterisk, list) are
+  knocked out of a filled disc or rounded square, as in Phosphor's fill weight. Where the
+  knocked-out symbol would be lost at 10–12 px, fill keeps the outline (power).
+- Battery levels keep a 1 px gap between the frame and the level bar.
+
+## Icons on the EL71: Phosphor (MIT)
 
 [Phosphor Icons](https://github.com/phosphor-icons/core) 2.1.1, MIT. FW89 uses two weights:
 `bold` for line icons (lists, softkeys, empty states) and `fill` for status icons, transport
@@ -326,7 +359,46 @@ Why Phosphor over the other allowed sets:
 - **One gap:** Phosphor has no SD-card icon. The `sim-card` shape (a card with a cut corner)
   stands for the memory card.
 
-## Fonts: Noto (OFL-1.1)
+## Fonts on the S75: pixel fonts (D35)
+
+`tools/fonts/build_pixel_fonts.py` converts each type style from bitmap fonts at their native
+size, 1 bit per pixel, no kerning, no scaling (`fontSource` `pixel` in `tokens.json`; the faces
+are in `tools/fonts/pixel.toml`, the sources in
+[assets/fonts/pixel/](../../assets/fonts/pixel/) with `PROVENANCE`). Approved by the owner
+(2026-12-06) from the comparison of all 37 screens with Terminus, the rejected alternative.
+
+| Style (size/line) | Face |
+|---|---|
+| caption, captionStrong (10/12) | Ark Pixel 10 px, regular in both |
+| body (12/15) | Ark Pixel 12 px |
+| bodyStrong (12/15), title (13/16) | Ark Pixel 12 px with a 1 px bold (each ink pixel doubled to the right) |
+| headline (16/19) | Ark Pixel 16 px with a 1 px bold |
+| display, the clock (34/36) | FW89 Clock: FW89's own digits, `0-9 : A M P`, 13×24 with 3 px strokes |
+| CJK, kana, Hangul, arrows (every style but headline and the clock) | Fusion Pixel 12 px (Japanese forms; Korean for Hangul) |
+| Hebrew | misc-fixed 6×12 |
+| Arabic | misc-fixed 9×15, ten presentation forms from GNU Unifont |
+
+- **Licences:** Ark Pixel and Fusion Pixel (TakWolf), SIL OFL 1.1, no Reserved Font Name;
+  misc-fixed, public domain; Unifont, OFL 1.1 (of its dual licence); FW89 Clock, MIT. FW89's 28
+  additions to Ark Pixel (soft hyphen, spacing accents, `Ђ Љ Њ Ћ ђ љ њ`, the Kazakh `Ғ ғ Қ қ Ң ң`,
+  `‹ › ⁄ € ₽ −`) are composed from Ark Pixel's own glyphs, so they are OFL like it.
+- **Coverage:** every enabled range of `tools/fonts/fonts.toml`, the same 6522 characters as the
+  EL71; `tools/fonts/check_glyphs.py` checks the UI's strings against both densities.
+- **Baseline:** the capital height centred in the style's line, as the browser puts Noto. LVGL
+  draws a fallback glyph on the line of the style's own font, so one 12 px CJK font serves the
+  12, 15 and 16 px lines.
+- **Known overhangs:** in 10/12 caption lines some accented capitals (`Å`) reach 1 px above the
+  line and descenders such as `ç ą` 1 px below; Arabic from 9×15 reaches 2 px past caption lines
+  (accepted, D35).
+- **No blending:** `test/host/ui/noblend.c` (host test `ui.noblend.s75`) draws every glyph of
+  every compact font and icon font in the theme's text colours and fails on any pixel that is
+  neither the text nor the background colour.
+- **Flash** (S75 firmware objects, `.rodata`): fonts 877 979 → 308 452 bytes, icons 96 468 →
+  37 291 bytes, together 974 447 → 345 743 bytes (−614 KiB); the 13 px CJK font is gone.
+- **Regenerating:** `tools/fonts/subset.py --pixel` cuts the pinned upstream BDFs to the enabled
+  ranges (after changing `fonts.toml`); FW89's own BDFs (`fw89-*.bdf`) are edited by hand.
+
+## Fonts on the EL71: Noto (OFL-1.1)
 
 | Font | Use | Source | Subset in the page |
 |---|---|---|---|
@@ -346,8 +418,8 @@ which FW89 does not use).
   `fallback`, and check that the fallback glyphs sit on the line (the ideographs' em box is
   12 px tall, so the line height leaves no spare room).
 - CJK legibility is **unverified** (D20): the owner can't read CJK, so nobody has judged whether
-  12 px Noto Sans JP on the S75's LCD is readable. If a CJK reader finds it too small, the
-  options are a larger CJK line (which changes row heights) or a bitmap CJK font.
+  12 px CJK on the S75's LCD is readable. Since D35 the S75 draws it with Fusion Pixel 12, a
+  bitmap font drawn for 12 px; a larger CJK line would change row heights.
 - The condensed clock needs only digits, `:`, `AM`, `PM`.
 
 ## Decisions made in draft 2

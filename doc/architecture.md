@@ -420,9 +420,11 @@ PMIC traces.
 - **Theme:** generated from the approved mockups' design tokens (JSON), with two density classes:
   compact (132x176) and regular (240x320). The approved mockup page is the reference (D9; T0.3).
 - **Fonts and text:**
-  - Noto fonts (OFL), subset with `lv_font_conv`. Latin, Greek, Cyrillic, Hebrew and Arabic
-    (with LVGL's shaping and BiDi) at 4 bpp.
-  - CJK, kana and Hangul at 1–2 bpp as a fallback for tags and file names.
+  - Regular density (EL71): Noto fonts (OFL), subset with `lv_font_conv`. Latin, Greek,
+    Cyrillic, Hebrew and Arabic (with LVGL's shaping and BiDi) at 4 bpp; CJK, kana and Hangul at
+    2 bpp as a fallback for tags and file names.
+  - Compact density (S75): pixel fonts at their native size, 1 bpp, and pixel-art icons (D35):
+    Ark Pixel, Fusion Pixel 12 for CJK, misc-fixed and Unifont for Hebrew and Arabic.
   - Rarely used scripts are left out. Flash cost is measured in T4.2.
 - **i18n:** string catalogs compiled to C tables. English first; translations are files.
 - **Text input:** multi-tap, with no T9 (proprietary).

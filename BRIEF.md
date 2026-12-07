@@ -338,6 +338,10 @@ exactly these names.
     `audiod_render` gives the exact PCM audiod would send.
   - Emulator WAV captures leave out the time the DSP is stopped; compare through
     `test/emu/audiod_test.py`'s helpers, not raw sample offsets.
+- **T4.2b** (D35, `doc/ui/README.md` "S75 fonts and icons"): the S75 uses pixel fonts and pixel-art
+  icons at native size, 1 bpp. A new icon needs both a Phosphor icon (EL71) and pixel art in
+  `assets/icons/pixel/{10,12,14,18,32}.txt` (S75), drawn per size, never scaled. New UI text must fit
+  the S75's pixel fonts (`check_glyphs.py`, the mockup's fit check); `ui.noblend.s75` must pass.
 - **Process lookups:** never use `pkill -f` or `pgrep -f` with a pattern that also appears in
   your own shell's command line: it matches that shell (and kills it, or a waiter never ends).
   Use saved PIDs or `pgrep -x <name>`.
