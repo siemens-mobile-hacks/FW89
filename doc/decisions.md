@@ -820,3 +820,13 @@ entries the image header allows: a new S75 region needs a header format change.
 - `fw89_surface_new` joins the SDK table without a version bump: the header declared it since 0.1
   and v1 doesn't use the table. `gen_api_table.py` now fails on any SDK declaration it can't place.
 - NuttX patch 0004: FAT looks up full-length 8.3 names (12 characters) as short names (D28).
+
+*Update to D46, 2026-12-07 (T3.2c part 2, `doc/hw/w2182.md` facts 18–25):* the gate is in for RAM
+and flash builds: `hal_dif_init()` runs `hal_w2182_hold_flash_off()` first; the boost values
+(LIGHT_CONTROL 0x3E, LIGHT_ENABLE 0x05) are accepted only while the hold-off is confirmed. Without
+it, RAM boot has no display (`ui -19`) and flash builds draw through the DIF with the backlight
+refused (`hal_light_display()` writes only the PWM level and returns -EPERM). GPIO 87 stays low while
+the flash LED is held off, as in the stock. The probe reads exactly the stock's 38 set-up reads.
+Open, needing an owner decision or a W2182 emulator model: the W2182 clock trim (register 0x88
+against counts in 0x94/0xA0) can't be derived statically; before FW89 writes registers 0x408–0x418
+it must read GPIO3's pin function back again.
