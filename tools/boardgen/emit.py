@@ -116,7 +116,7 @@ def board_h(board, root):
             ('FW89_BOARD_DSP_STREAM_HASHES', str(len(board.dsp['sha256'])),
              'accepted SHA-256 values of the stock stream'),
             *([('FW89_BOARD_DSP_STREAM_ADDR', f'0x{board.dsp["stream"]:08X}',
-                'the stream in the stock firmware (read in place by RAM-boot builds)')]
+                'stock stream, read in place by RAM boot')]
               if board.dsp['stream'] is not None else []),
         ]),
         '',
