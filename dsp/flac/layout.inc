@@ -18,8 +18,9 @@
 .equ WLO 3900				// predictor history, low halves (192 words)
 .equ WH 39C0				// and high parts (192 words, to D:3A7F)
 .equ HIST 0020				// history words kept in front of a slice
-.equ OUT D380				// shared 0x380: one slice's PCM (832 words, to 0x6BF)
-.equ BUDGET_MAX 0180			// samples a slice decodes, warm-up samples aside
+.equ OUT D380				// shared 0x380: one slice's PCM (320 words)
+.equ BUDGET_MAX 0080			// samples a slice decodes, warm-up samples aside: a slice
+					// adds to the stock code's interrupt latency (dsp-boot.md fact 16)
 .equ TOMCU DE10				// bit 2 raises the DSP-to-ARM line 2 (INT_TOMCU2)
 
 // Phases (V_PHASE)
