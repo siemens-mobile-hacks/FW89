@@ -335,8 +335,12 @@ def step_stack(phone, work):
     used0, size = phone.stack()
     pos = len(phone.serial())
     used, _ = phone.stack('fill 4096')
-    if not re.search(rf'fw89: stack high stack {used} of {size}\n', phone.serial()[pos:]):
-        raise Failure(f'stack: no high-water warning after using {used} of {size} bytes')
+    # The warning is a log line of its own and can follow the command's output.
+    deadline = time.monotonic() + 5
+    while not re.search(rf'fw89: stack high stack {used} of {size}\n', phone.serial()[pos:]):
+        if time.monotonic() > deadline:
+            raise Failure(f'stack: no high-water warning after using {used} of {size} bytes')
+        time.sleep(0.2)
     phone.cmd('time', r'time: [^\n]*')
     pos = len(phone.serial())
     emu('serial', phone.name, '--send', 'fw89 stack fill 128\\r')
