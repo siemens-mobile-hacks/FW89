@@ -5,6 +5,8 @@
  */
 #pragma once
 
+#include <stdint.h>
+
 /* Starts the UI thread: display, LVGL, the app manager and its home screen. Returns 0 or a
    negative errno. Prints nothing unless a test configuration asks for traces. */
 int ui_start(void);
@@ -24,3 +26,7 @@ int ui_command(int argc, char *argv[]);
 int ui_is_command(const char *name);
 /* ui-pause without its output line: for the debug commands that use the display or the keys. */
 void ui_pause(void);
+
+/* The theme's cover sizes (thumb, widget, player; doc/ui/tokens.json "cover") and the colour
+   under transparent cover pixels (0xRRGGBB), for mediad's thumbnails. */
+void ui_cover_sizes(uint16_t sizes[3], uint32_t *bg);

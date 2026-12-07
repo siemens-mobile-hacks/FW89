@@ -10,6 +10,7 @@
 #include <string.h>
 
 #include <fw89/audio.h>
+#include <fw89/media.h>
 
 #include "ui/core.h"
 
@@ -376,6 +377,115 @@ fw89_app *fw89_screen_app(fw89_screen *s) {
 
 /* --- Home ----------------------------------------------------------------------------------- */
 
+/* The now-playing widget (doc/ui/README.md, idle): cover, title, artist, elapsed time, progress,
+   play/pause and next. Its time, bar and button follow audiod's events in place. */
+static struct {
+	lv_obj_t *pos, *fill, *btn;
+	uint32_t duration_ms;
+	uint16_t cover[UI_COVER_WIDGET * UI_COVER_WIDGET];
+	lv_image_dsc_t dsc;
+} home_w;
+
+static void mmss(char *buf, size_t len, uint32_t ms) {
+	uint32_t s = ms / 1000;
+	snprintf(buf, len, "%u:%02u", (unsigned)(s / 60), (unsigned)(s % 60));
+}
+
+static void home_widget(lv_obj_t *c) {
+	const struct fw89_now *now = ui_media_now();
+	const struct fw89_playback *pl = ui_play_now();
+	struct fw89_song *song = NULL;
+	char buf[16];
+	home_w.pos = home_w.fill = home_w.btn = NULL;
+	home_w.duration_ms = 0;
+	memset(&home_w.dsc, 0, sizeof(home_w.dsc));
+	lv_obj_t *wg = ui_col(c, UI_SPACE_M);
+	lv_obj_set_width(wg, LV_PCT(100));
+	lv_obj_set_style_flex_cross_place(wg, LV_FLEX_ALIGN_START, 0);
+	ui_set_bg(wg, UI_C_SURFACE, 224);
+	lv_obj_set_style_radius(wg, UI_RADIUS_L, 0);
+	lv_obj_set_style_pad_all(wg, UI_SPACE_M, 0);
+	if (now->song != FW89_MEDIA_NONE && (song = lv_malloc(sizeof(*song))) != NULL &&
+	        fw89_media_song(now->song, song) == 0) {
+		lv_obj_t *r = ui_row(wg, UI_SPACE_M);
+		lv_obj_set_width(r, LV_PCT(100));
+		int edge = fw89_media_cover(song->cover, FW89_SIZE_COVER_WIDGET, home_w.cover,
+		        sizeof(home_w.cover) / sizeof(home_w.cover[0]));
+		if (edge > 0) {
+			home_w.dsc.header.magic = LV_IMAGE_HEADER_MAGIC;
+			home_w.dsc.header.cf = LV_COLOR_FORMAT_RGB565;
+			home_w.dsc.header.w = (uint32_t)edge;
+			home_w.dsc.header.h = (uint32_t)edge;
+			home_w.dsc.header.stride = (uint32_t)edge * 2;
+			home_w.dsc.data_size = (uint32_t)(edge * edge * 2);
+			home_w.dsc.data = (const uint8_t *)home_w.cover;
+			lv_obj_t *img = lv_image_create(r);
+			lv_image_set_src(img, &home_w.dsc);
+			lv_obj_set_style_radius(img, UI_RADIUS_S, 0);
+		} else {
+			lv_obj_t *b = ui_box(r);
+			lv_obj_set_size(b, UI_COVER_WIDGET, UI_COVER_WIDGET);
+			ui_set_bg(b, UI_C_RAISED, LV_OPA_COVER);
+			lv_obj_set_style_radius(b, UI_RADIUS_S, 0);
+			lv_obj_center(
+			        ui_icon(b, FW89_ICON_MUSIC_NOTES | FW89_ICON_FILL, UI_IS_LIST, UI_C_TEXT3));
+		}
+		lv_obj_t *tx = ui_col(r, 0);
+		lv_obj_set_flex_grow(tx, 1);
+		lv_obj_set_style_flex_cross_place(tx, LV_FLEX_ALIGN_START, 0);
+		lv_obj_t *t = ui_label(tx, UI_T_BODY_STRONG, UI_C_TEXT, song->title);
+		lv_obj_set_width(t, LV_PCT(100));
+		ui_label_data(t, false);
+		lv_obj_t *a = ui_label(tx, UI_T_CAPTION, UI_C_TEXT2,
+		        song->artist[0] ? song->artist : ui_tr("ui.unknown_artist"));
+		lv_obj_set_width(a, LV_PCT(100));
+		ui_label_data(a, false);
+		home_w.duration_ms = pl->duration_ms ? pl->duration_ms : song->duration_ms;
+		uint32_t at = pl->state != FW89_PLAY_STOPPED ? pl->position_ms : now->position_ms;
+
+		lv_obj_t *ctl = ui_row(wg, UI_SPACE_M);
+		lv_obj_set_width(ctl, LV_PCT(100));
+		mmss(buf, sizeof(buf), at);
+		home_w.pos = ui_label(ctl, UI_T_CAPTION, UI_C_TEXT2, buf);
+		lv_obj_t *track = ui_box(ctl);
+		lv_obj_set_height(track, UI_PROGRESS);
+		lv_obj_set_flex_grow(track, 1);
+		lv_obj_set_style_radius(track, 2, 0);
+		ui_set_bg(track, UI_C_LINE, LV_OPA_COVER);
+		home_w.fill = ui_box(track);
+		lv_obj_set_size(home_w.fill,
+		        LV_PCT(home_w.duration_ms ? (int32_t)((uint64_t)at * 100 / home_w.duration_ms) : 0),
+		        UI_PROGRESS);
+		lv_obj_set_style_radius(home_w.fill, 2, 0);
+		ui_set_bg(home_w.fill, UI_C_ACCENT, LV_OPA_COVER);
+		home_w.btn = ui_icon(ctl,
+		        (pl->state == FW89_PLAY_PLAYING ? FW89_ICON_PAUSE : FW89_ICON_PLAY) |
+		                FW89_ICON_FILL,
+		        UI_IS_INLINE, UI_C_TEXT);
+		ui_icon(ctl, FW89_ICON_SKIP_FORWARD | FW89_ICON_FILL, UI_IS_INLINE, UI_C_TEXT);
+	} else {
+		ui_label(wg, UI_T_BODY_STRONG, UI_C_TEXT, ui_tr("ui.nothing_playing"));
+		ui_label(wg, UI_T_CAPTION, UI_C_TEXT2,
+		        ui_tr(fw89_media_count(FW89_MV_SONGS, FW89_MEDIA_NONE) ? "ui.up_plays_all"
+		                                                               : "ui.no_music"));
+	}
+	lv_free(song);
+}
+
+void ui_home_playback(void) {
+	if (built != home_s || !home_s->obj || !home_w.pos)
+		return;
+	const struct fw89_playback *pl = ui_play_now();
+	char buf[16];
+	mmss(buf, sizeof(buf), pl->position_ms);
+	lv_label_set_text(home_w.pos, buf);
+	uint32_t d = pl->duration_ms ? pl->duration_ms : home_w.duration_ms;
+	lv_obj_set_width(home_w.fill, LV_PCT(d ? (int32_t)((uint64_t)pl->position_ms * 100 / d) : 0));
+	ui_icon_set(home_w.btn,
+	        (pl->state == FW89_PLAY_PLAYING ? FW89_ICON_PAUSE : FW89_ICON_PLAY) | FW89_ICON_FILL);
+	ui_changed();
+}
+
 static void home_body(fw89_screen *s, lv_obj_t *body) {
 	(void)s;
 	int h, m, wd, md, mo, y;
@@ -410,15 +520,7 @@ static void home_body(fw89_screen *s, lv_obj_t *body) {
 	ui_label(card, UI_T_CAPTION, UI_C_TEXT2, ui_tr(ui_status.card ? "ui.card_in" : "ui.no_card"));
 
 	lv_obj_set_flex_grow(ui_box(c), 1);
-
-	lv_obj_t *wg = ui_col(c, 0);
-	lv_obj_set_width(wg, LV_PCT(100));
-	lv_obj_set_style_flex_cross_place(wg, LV_FLEX_ALIGN_START, 0);
-	ui_set_bg(wg, UI_C_SURFACE, 224);
-	lv_obj_set_style_radius(wg, UI_RADIUS_L, 0);
-	lv_obj_set_style_pad_all(wg, UI_SPACE_M, 0);
-	ui_label(wg, UI_T_BODY_STRONG, UI_C_TEXT, ui_tr("ui.nothing_playing"));
-	ui_label(wg, UI_T_CAPTION, UI_C_TEXT2, ui_tr("ui.no_music"));
+	home_widget(c);
 }
 
 static void home_build(fw89_screen *s) {
@@ -426,6 +528,33 @@ static void home_build(fw89_screen *s) {
 	s->noclock = true;
 	s->body = UI_BODY_CUSTOM;
 	fw89_softkeys(s, ui_tr("ui.music"), FW89_ICON_SQUARES_FOUR, ui_tr("ui.files"));
+}
+
+/* Starts Music in the background when playback starts outside it (doc/ui/README.md, "Running
+   apps"), so that it shows in the switcher. */
+static void music_background(void) {
+	struct fw89_app *a = app_by_id("music");
+	if (!a || a->running)
+		return;
+	a->running = true;
+	a->used = ++use_seq;
+	if (a->def->create(a) < 0 || !a->top)
+		close_app(a);
+}
+
+/* Play or pause; toast: outside the Music app a toast confirms it. */
+static void media_toggle(bool toast) {
+	bool was = ui_play_now()->state == FW89_PLAY_PLAYING;
+	if (fw89_media_play_pause() < 0) {
+		if (toast)
+			ui_toast_show(ui_tr("ui.no_music"), FW89_ICON_MUSIC_NOTES);
+		return;
+	}
+	if (!was)
+		music_background();
+	if (toast)
+		ui_toast_show(ui_tr(was ? "ui.paused" : "ui.playing"),
+		        (was ? FW89_ICON_PAUSE : FW89_ICON_PLAY) | FW89_ICON_FILL);
 }
 
 static bool home_key(fw89_screen *s, const struct fw89_key *k) {
@@ -449,6 +578,18 @@ static bool home_key(fw89_screen *s, const struct fw89_key *k) {
 			a = app_by_id(k->role == FW89_ROLE_SOFT_LEFT ? "music" : "files");
 			if (a)
 				open_app(a, NULL);
+			return true;
+		case FW89_ROLE_UP:
+			media_toggle(false);
+			return true;
+		case FW89_ROLE_LEFT:
+			fw89_media_prev();
+			return true;
+		case FW89_ROLE_RIGHT:
+			fw89_media_next();
+			return true;
+		case FW89_ROLE_DOWN:
+			fw89_app_start("music", "now-playing");
 			return true;
 		case FW89_ROLE_END:
 			return true;
@@ -665,6 +806,22 @@ static bool sysmodal_key(const struct fw89_key *k) {
 	return true;
 }
 
+/* MUSIC opens Now playing in Music, and goes back on the second press. */
+static void music_key(void) {
+	struct fw89_app *m = app_by_id("music");
+	fw89_screen *f = ui_front();
+	if (!m)
+		return;
+	if (!sw_open && fg == m && f->app == m && !strcmp(f->def->id, "now-playing")) {
+		if (f->ov != UI_OV_NONE)
+			ui_screen_overlay_close(f);
+		ui_back(f);
+		return;
+	}
+	sw_open = false;
+	fw89_app_start("music", "now-playing");
+}
+
 static void end_long(void) {
 	ui_lock_hint_close();
 	enum ui_sysmodal m = ui_sysmodal_get();
@@ -704,6 +861,13 @@ static void dispatch(const struct fw89_key *k) {
 		end_long();
 		return;
 	}
+	if (k->role == FW89_ROLE_PLAY_PAUSE) {
+		if (k->type == FW89_KEY_PRESS) {
+			struct fw89_app *m = app_by_id("music");
+			media_toggle(!(m && fg == m && !sw_open));
+		}
+		return;
+	}
 	if (ui_status.locked && ui_sysmodal_get() != UI_SYS_POWEROFF) {
 		if (k->code == FW89_KC_HASH && k->type == FW89_KEY_LONG) {
 			ui_status.locked = false;
@@ -717,6 +881,11 @@ static void dispatch(const struct fw89_key *k) {
 	}
 	if (ui_sysmodal_get() != UI_SYS_NONE) {
 		sysmodal_key(k);
+		return;
+	}
+	if (k->role == FW89_ROLE_MUSIC) {
+		if (k->type == FW89_KEY_PRESS)
+			music_key();
 		return;
 	}
 	if (k->role == FW89_ROLE_APP_SWITCHER && !sw_open) {
