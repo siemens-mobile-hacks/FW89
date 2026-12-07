@@ -951,3 +951,17 @@ it must read GPIO3's pin function back again.
   −23…−32 %, but wall time per decode is higher because of ~3600 commands per 5 s. Hardware
   measurement comes before the next DSP decoder (MP3 synthesis, proposed as T5.1e).
 - dspasm refuses r6/r7 as address registers; decoded PCM returns to the ARM.
+
+## D56. Parallel check.sh (T0.5)
+
+*Coordinator, 2026-12-07, from T0.5's report:*
+- check.sh runs the emulator tests as parallel jobs, longest first (`build/check-times.txt`);
+  `CHECK_JOBS` sets the limit, default 8 because other agents share the 32-core machine; 12 on a
+  quiet machine brings the emu tier down to its longest test (~6 min). `CHECK_JOBS=1` is the old
+  serial behaviour. Shared inputs are built once in a preparation step; while jobs run
+  (`FW89_CHECK_PARALLEL=1`) the build and flash tools refuse to write shared outputs.
+- Adding a test is one `emu_test [--alone] NAME BOARDS PATTERN SCRIPT ARGS` line (BRIEF.md,
+  AGENTS.md). Only `nuttx-nsh` runs alone: its uptime check compares with the host clock.
+- Measured with 48 tests: 10–11 min wall at 8 jobs (emu 8:45), 62.5 min at 1 job; values match
+  the serial run except load-independent noise and PM_WADOG's longest interval (one tick later
+  under load, inside its window).
