@@ -6,6 +6,8 @@
  *   fw89 card sum PATH    CRC-32 (zlib's) of a file, read in 32 KiB pieces, with the time taken;
  *                         PATH may contain single spaces
  *   fw89 card raw N       reads N blocks from block 0 through platform/sd, with the time taken
+ *   fw89 card tree DIR    every file under DIR (on /card or /data) with its size and CRC-32,
+ *                         and every folder; DIR may hold single spaces (T6.2, files_test.py)
  *
  * Serial lines:
  *   card: info state <none|mounted|failed> error <e> blocks <n> sdhc <0|1> mmc <0|1> clock <hz>
@@ -14,15 +16,19 @@
  *         (sdhc 1: block addressing, an SDHC card or an MMC card in sector mode)
  *   card: sum <size> <crc32, 8 hex digits> us <us> kib/s <k>
  *   card: raw <blocks> us <us> kib/s <k>
+ *   card: tree <size> <crc32> <path under DIR>   card: tree dir <path under DIR>
+ *   card: tree done <files>
  *   card: FAIL <what> <errno>
  * Times are emulated (CLOCK_MONOTONIC).
  */
+#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -108,6 +114,74 @@ static int sum(const char *path) {
 	return 0;
 }
 
+static char g_tree[512];
+
+static int crc_of(const char *path, uint64_t *size, uint32_t *crc) {
+	int fd = open(path, O_RDONLY);
+	ssize_t n;
+	if (fd < 0)
+		return errno;
+	*size = 0;
+	*crc = 0;
+	while ((n = read(fd, g_piece, PIECE)) > 0) {
+		*crc = crc32_update(*crc, g_piece, (size_t)n);
+		*size += (uint64_t)n;
+	}
+	int err = n < 0 ? errno : 0;
+	close(fd);
+	return err;
+}
+
+/* g_tree holds the folder (len bytes); top is the length of DIR's part. */
+static int tree_at(size_t len, size_t top, unsigned *files) {
+	DIR *d = opendir(g_tree);
+	struct dirent *e;
+	int err = 0;
+	if (!d)
+		return fail("opendir", errno);
+	while (!err && (e = readdir(d))) {
+		struct stat st;
+		if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, ".."))
+			continue;
+		int w = snprintf(g_tree + len, sizeof(g_tree) - len, "/%s", e->d_name);
+		if (w < 0 || (size_t)w >= sizeof(g_tree) - len) {
+			err = fail("path", ENAMETOOLONG);
+			break;
+		}
+		if (stat(g_tree, &st) != 0) {
+			err = fail("stat", errno);
+		} else if (S_ISDIR(st.st_mode)) {
+			printf("card: tree dir %s\n", g_tree + top + 1);
+			err = tree_at(len + (size_t)w, top, files);
+		} else {
+			uint64_t size;
+			uint32_t crc;
+			int r = crc_of(g_tree, &size, &crc);
+			if (r)
+				err = fail("read", r);
+			else
+				printf("card: tree %llu %08lX %s\n", (unsigned long long)size, (unsigned long)crc,
+				        g_tree + top + 1);
+			(*files)++;
+		}
+		g_tree[len] = '\0';
+	}
+	closedir(d);
+	return err;
+}
+
+static int tree(const char *dir) {
+	unsigned files = 0;
+	size_t len = strlen(dir);
+	if (len >= sizeof(g_tree))
+		return fail("path", ENAMETOOLONG);
+	memcpy(g_tree, dir, len + 1);
+	if (tree_at(len, len, &files))
+		return -1;
+	printf("card: tree done %u\n", files);
+	return 0;
+}
+
 static int raw(uint32_t blocks) {
 	uint32_t per = PIECE / SD_BLOCK;
 
@@ -127,7 +201,7 @@ static int raw(uint32_t blocks) {
 int card_cmd(int argc, char *argv[]) {
 	if (argc >= 2 && !strcmp(argv[1], "info"))
 		return info();
-	if (argc >= 3 && !strcmp(argv[1], "sum")) {
+	if (argc >= 3 && (!strcmp(argv[1], "sum") || !strcmp(argv[1], "tree"))) {
 		char path[320];
 		size_t len = 0;
 		path[0] = 0;
@@ -137,7 +211,7 @@ int card_cmd(int argc, char *argv[]) {
 				return fail("path", ENAMETOOLONG);
 			len += (size_t)w;
 		}
-		return sum(path);
+		return argv[1][0] == 's' ? sum(path) : tree(path);
 	}
 	if (argc >= 3 && !strcmp(argv[1], "raw"))
 		return raw((uint32_t)strtoul(argv[2], NULL, 0));
