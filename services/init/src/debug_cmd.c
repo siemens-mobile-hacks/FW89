@@ -97,6 +97,8 @@ static const struct {
         {"dsp-info", dsp_info_cmd, false},
         {"dsp-power", dsp_power, false},
         {"audio", audio_cmd, false},
+        {"play", play_cmd, false},
+        {"decode", decode_cmd, false},
         {"media", media_cmd, false},
         {"power-info", power_info_cmd, false},
         {"poweroff", poweroff_cmd, false},
