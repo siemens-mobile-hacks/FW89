@@ -10,7 +10,10 @@
 #                                                  build/<board>/haltest.elf and .img
 #   os/bare/build.sh --ram el71|s75                the first light as a RAM-boot payload for the
 #                                                  bsp's boot.sh (doc/ramboot.md):
-#                                                  build/<board>-ram/fw89-bare.elf and .bin
+#                                                  build/<board>-ram/fw89-bare.elf and .bin;
+#                                                  it stops serving the PMIC watchdog after
+#                                                  FW89_BARE_HEARTBEATS heartbeats (default 20,
+#                                                  0 = never), so the PMIC switches the phone off
 # The image header is filled in by fw89img mkimage (tools/ramboot/mkram.py for --ram); board data
 # comes from boardgen in build/<board>/gen/.
 set -euo pipefail
@@ -66,7 +69,7 @@ hal_src=(hal/src/boot/head.S hal/src/boot/boot.c hal/src/boot/wdt.c hal/src/boot
 	hal/src/rtc/rtc.c hal/src/adc/adc.c hal/src/mmci/mmci.c "$out/gen/board.c")
 # The NOR driver is left out of RAM-boot payloads: they contain no flash write or erase code.
 if [ $ram = 1 ]; then
-	cflags+=(-DFW89_RAMBOOT=1)
+	cflags+=(-DFW89_RAMBOOT=1 -DFW89_BARE_HEARTBEATS="${FW89_BARE_HEARTBEATS:-20}")
 	hal_src+=(hal/src/pmic/pmic_allow.c)
 else
 	hal_src+=(hal/src/cfi/cfi.c)

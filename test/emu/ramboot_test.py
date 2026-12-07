@@ -7,7 +7,8 @@ For one board, each payload on a fresh copy of the user's fullflash that the emu
 read-write (emu.py start --rw --serial --wait-serial: it waits in the boot ROM's UART mode and
 writes every flash change back to the copy), loaded by the bsp's boot.sh over the bridge's pty:
   - bare (tools/fw89.py build --config bare --ram) at 115200 baud: the banner with
-    "ram-boot (flash read-only)", "SDRAM OK", heartbeats HB 1-3 at the same rate;
+    "ram-boot (flash read-only)", "SDRAM OK", heartbeats HB 1-3 at the same rate, and after
+    HB 20 the line saying PM_WADOG is no longer served (the emulator doesn't switch off);
   - fw89 (tools/fw89.py build --ram --debug) at 921600 baud: the banner, /data in RAM, the DSP
     stream accepted from the stock firmware, fw89_main up; then on the console at that rate
     display-test (both screens equal to the flash build's golden, backlight level 1; on the S75
@@ -48,6 +49,7 @@ BOOT_SH = ROOT / 'third_party/bsp/boot.sh'
 STOCK_WRITES = ROOT / 'doc/hw/pmic-stock-writes.md'
 PMIC_WRITE = re.compile(r'^\[\s*([0-9.]+)\]\s+\[PMIC\] WRITE\[1\] ([0-9A-F]{2}): ([0-9A-F]{2})')
 CHARGE_CONTROL = 0x10
+POWER = 0x0E
 LIGHT_CONTROL, LIGHT_CONTROL_LED2 = 0x14, 0x04
 FLASH_PIN_HIGH = re.compile(r'^\[\s*([0-9.]+)\]\s+\[GPIO\] WRITE\[4\] [0-9A-F]+: [0-9A-F]+ '
                             r'\(GPIO_PIN(63|112)_\w*\):.*DATA\(HIGH\).*DIR\(OUT\)')
@@ -256,7 +258,7 @@ def check_fw89(name, board, rundir, failures, mmc=False):
             failures.append('S75: no "dif: W2182 left unpowered" line')
     else:
         check_display(name, board, rundir, serial, failures)
-    check_rest(name, board, serial, failures)
+    check_rest(name, board, rundir, serial, failures)
 
 
 def check_display(name, board, rundir, serial, failures):
@@ -273,7 +275,7 @@ def check_display(name, board, rundir, serial, failures):
         failures.append('display-test: the backlight was not at level 1')
 
 
-def check_rest(name, board, serial, failures):
+def check_rest(name, board, rundir, serial, failures):
     if expect(name, 'fw89 key-log', r'key-log: on', failures):
         for qemu_key, key in KEYS[board]:
             emu_ok('key', name, qemu_key)
@@ -297,6 +299,21 @@ def check_rest(name, board, serial, failures):
             failures.append('tone: FAIL')
 
     check_player(name, failures)
+    if board == 'el71':
+        check_poweroff(name, rundir, failures)
+
+
+def check_poweroff(name, rundir, failures):
+    """EL71: fw89 poweroff sends the stock's request, POWER = 0x14 (the emulator stays on)."""
+    if not expect(name, 'fw89 poweroff', r'power: off\r?\n', failures, 30):
+        return
+    time.sleep(1)
+    writes = [m for m in map(PMIC_WRITE.match,
+                             (rundir / 'trace.log').read_text(errors='replace').splitlines()) if m]
+    if not any(int(m.group(2), 16) == POWER and int(m.group(3), 16) == 0x14 for m in writes):
+        failures.append('poweroff: no PMIC write POWER = 0x14')
+    else:
+        print('poweroff: POWER = 0x14 written', flush=True)
 
 
 def check_player(name, failures):
@@ -383,9 +400,12 @@ def run_payload(a, payload_kind, failures):
     try:
         banner = BANNER.replace('BOARD', a.board)
         if payload_kind == 'bare':
-            text = boot(name, payload, SPEED['bare'], r'HB 3\r?\n', 120, failures)
+            text = boot(name, payload, SPEED['bare'], r'PM_WADOG: no longer served', 120,
+                        failures)
             if not re.search(banner + r'\r?\nSDRAM OK \d+\r?\nHB 1\r?\nHB 2\r?\n', text):
                 failures.append('bare: no banner, "SDRAM OK" and heartbeats in boot.sh\'s output')
+            if not re.search(r'HB 20\r?\nPM_WADOG: no longer served', text):
+                failures.append('bare: PM_WADOG not given up after HB 20')
         else:
             text = boot(name, payload, SPEED['fw89'], UI_UP[a.board], 240, failures)
             for pattern in (banner, r'data: /data littlefs in RAM',

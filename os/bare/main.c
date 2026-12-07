@@ -6,7 +6,9 @@
  *
  * The RAM-boot build (os/bare/build.sh --ram, doc/ramboot.md) runs from SDRAM: it adds
  * " ram-boot (flash read-only)" to the banner, tests only the SDRAM above its own image and keeps
- * the console at the rate boot.sh set (test/emu/ramboot_test.py).
+ * the console at the rate boot.sh set (test/emu/ramboot_test.py). After FW89_BARE_HEARTBEATS
+ * heartbeats (build.sh sets 20; 0 = never) it stops serving the PMIC watchdog, so the PMIC switches
+ * the phone off and no battery has to come out (doc/ramboot.md, "Ending a session").
  */
 #include <stdbool.h>
 #include <stdint.h>
@@ -142,6 +144,13 @@ _Noreturn void fw89_os_start(uint32_t boot_flags) {
 			hal_usart0_puts("HB ");
 			put_u32(++hb_count, 10, 1);
 			hal_usart0_puts("\n");
+#if defined(FW89_BARE_HEARTBEATS) && FW89_BARE_HEARTBEATS > 0
+			if (hb_count == FW89_BARE_HEARTBEATS) {
+				hal_pmic_wdt_stop();
+				hal_usart0_puts("PM_WADOG: no longer served, the PMIC switches the phone off "
+				                "within about 3 s\n");
+			}
+#endif
 		}
 	}
 }

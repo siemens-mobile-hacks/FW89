@@ -17,7 +17,7 @@ python3 tools/fw89.py build --board s75 --config bare --ram   # the bare-metal f
 |---|---|
 | `build/<board>-ram-debug/fw89-<board>.bin` | full FW89, debug build (NuttX config `fw89-ram-debug`) |
 | `build/<board>-ram/fw89-<board>.bin` | full FW89, release build (`fw89-ram`) |
-| `build/<board>-ram/fw89-bare.bin` | `os/bare`'s first light: banner, SDRAM test above the image, 1 s heartbeats |
+| `build/<board>-ram/fw89-bare.bin` | `os/bare`'s first light: banner, SDRAM test above the image, 1 s heartbeats; after 20 it stops serving the PMIC watchdog ("Ending a session") |
 | `build/<board>-ram-cardwrite[-debug]/` | `--ram --card-write`: the same, allowed to write the memory card |
 
 The `.bin` is the payload for `boot.sh`: an ARM branch at 0x00, the bsp's `PMB8876` header at 0x04
@@ -262,7 +262,8 @@ On the EL71 the same with `el71` in the paths.
    - `display: panel strap abc: lr38826a` or `pcf8882`: a panel FW89 has no driver for; the
      display stays off, the rest runs.
    - `dif: DMA timeout: …` (two lines): the display's pixel DMA didn't finish; note both lines.
-5. **Back to stock:** take the battery out. Nothing on the phone was changed.
+5. **Back to stock:** end the session without the battery where possible (below, "Ending a
+   session"); otherwise take the battery out. Nothing on the phone was changed.
 
 ## Reading the S75's RS-MMC card (T3.4b)
 
@@ -314,6 +315,25 @@ MMC card, which FW89 refused then. FW89 now reads MMC, RS-MMC and MMCmobile card
   `mmc … clock 12000000` line, the read-only mount, a refused write, MP3 playback from the card
   and that the card image is byte-identical afterwards.
 
+## Ending a session
+
+The EL71's battery is hard to take out, so every payload can end on its own:
+
+- **Bare payload:** after `HB 20` it prints `PM_WADOG: no longer served, the PMIC switches the
+  phone off within about 3 s` and stops serving the PMIC watchdog, as a stock hang would
+  ([hw/watchdog.md](hw/watchdog.md) facts 10, 11, 21: the maximum is probably 3 s, at least
+  2.2 s). The PMIC turns the phone off and records "watchdog max" (TURNOFF_REASON bit 1). It
+  turns off, not resets: with no charger the phone stays off until the red key is pressed (from
+  the register's meaning; not yet seen on hardware). `FW89_BARE_HEARTBEATS=N os/bare/build.sh
+  --ram <board>` changes the count; 0 serves forever.
+- **Full FW89:** `fw89 poweroff` on the console, or holding the red key in the UI, runs the
+  stock switch-off: DSP down, SUPPLY_ENABLE_1 = 0x0D, backlight off, PM_CHARGE_UC low, then the
+  request POWER = 0x14 ([hw/pmic.md](hw/pmic.md) fact 13; allow-listed for the EL71 only) and the
+  stock's watchdog loop (a toggle every 112.5 ms, below the window's minimum). If the request
+  fails (refused or I2C error), the same loop is the fallback, as in the stock. The S75 never
+  writes POWER, so there the loop alone switches the phone off, as the stock's S75 does.
+- If none of that ends it: battery out.
+
 ## What can still change the phone's state, and how it is prevented
 
 | What | Why it's safe or how it's prevented |
@@ -330,7 +350,7 @@ MMC card, which FW89 refused then. FW89 now reads MMC, RS-MMC and MMCmobile card
 | SIM and radio | RAM-boot builds have no telephony (`--telephony` is refused with `--ram`); FW89 v1 doesn't talk to the SIM |
 | GPIOs, DSP, display, SDRAM | volatile, reset with the battery |
 | Serial-switch enable (SERIAL_EN) | never driven by FW89, so the console stays as the boot ROM left it |
-| A hang | the PMIC watchdog switches the phone off as it would on stock; take the battery out |
+| A hang | the PMIC watchdog switches the phone off as it would on stock (the bare payload ends this way on purpose after 20 heartbeats); take the battery out if it doesn't |
 
 ## Emulator test
 
@@ -344,5 +364,6 @@ golden (on the S75: that the display is refused with the W2182 unpowered), key l
 unchanged), a 2 s stereo 44.1 kHz MP3 played from the card by audiod at the start volume (status
 and WAV), that every PMIC write is a stock one and none goes to CHARGE_CONTROL, that the flash
 LED's pins stay off (GPIO 63 and 112 never driven high; on the S75 no LIGHT_CONTROL write with
-EXTBOOST_EN; on the EL71 GPIO 63, 112 and 17 at rest before the boost starts), and that the
-flash copy is byte-identical afterwards.
+EXTBOOST_EN; on the EL71 GPIO 63, 112 and 17 at rest before the boost starts), that the bare
+payload gives up PM_WADOG after `HB 20`, that `fw89 poweroff` on the EL71 writes POWER = 0x14
+(the emulator doesn't switch off), and that the flash copy is byte-identical afterwards.
