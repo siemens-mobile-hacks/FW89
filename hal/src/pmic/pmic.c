@@ -16,6 +16,14 @@
 
 #define PMIC FW89_BOARD_PMIC_I2C_ADDR
 
+/* doc/hw/charging.md fact 2: the stock never writes these CHARGE_CONTROL bits. */
+#define CHARGE_CONTROL_FORBIDDEN 0x24u
+/* doc/hw/charging.md fact 5 */
+#define IRQ_MASK_1_START 0x0Au
+#define IRQ_MASK_2_START 0x40u
+/* doc/hw/pmic.md facts 13-14 */
+#define SWITCH_OFF_SUPPLIES 0x0Du
+
 static hal_mutex_t lock;
 static bool initialized;
 static uint8_t id;
@@ -51,6 +59,8 @@ int hal_pmic_read(uint8_t reg, uint8_t *value) {
 int hal_pmic_write(uint8_t reg, uint8_t value) {
 	if (!initialized)
 		return -EINVAL;
+	if (reg == D1094XX_CHARGE_CONTROL)
+		return -EPERM;
 	hal_mutex_lock(&lock);
 	int ret = hal_i2c_write_reg(PMIC, reg, value);
 	hal_mutex_unlock(&lock);
@@ -62,6 +72,8 @@ int hal_pmic_update(uint8_t reg, uint8_t mask, uint8_t bits) {
 
 	if (!initialized)
 		return -EINVAL;
+	if (reg == D1094XX_CHARGE_CONTROL && (mask & CHARGE_CONTROL_FORBIDDEN) != 0)
+		return -EPERM;
 	hal_mutex_lock(&lock);
 	int ret = hal_i2c_read_reg(PMIC, reg, &v, 1);
 	if (ret == 0)
@@ -75,6 +87,9 @@ int hal_pmic_write_seq(const uint8_t (*regs)[2], size_t n) {
 
 	if (!initialized)
 		return -EINVAL;
+	for (size_t i = 0; i < n; i++)
+		if (regs[i][0] == D1094XX_CHARGE_CONTROL)
+			return -EPERM;
 	hal_mutex_lock(&lock);
 	for (size_t i = 0; i < n && ret == 0; i++)
 		ret = hal_i2c_write_reg(PMIC, regs[i][0], regs[i][1]);
@@ -94,4 +109,21 @@ int hal_pmic_irq_status(uint8_t status[2]) {
 
 int hal_pmic_power_off(void) {
 	return hal_pmic_update(D1094XX_POWER, D1094XX_POWER_POWEROFF, D1094XX_POWER_POWEROFF);
+}
+
+int hal_pmic_switch_off_supplies(void) {
+	return hal_pmic_write(D1094XX_SUPPLY_ENABLE_1, SWITCH_OFF_SUPPLIES);
+}
+
+int hal_pmic_irq_masks_init(void) {
+	static const uint8_t masks[][2] = {
+	        {D1094XX_IRQ_MASK_1, IRQ_MASK_1_START},
+	        {D1094XX_IRQ_MASK_2, IRQ_MASK_2_START},
+	};
+
+	return hal_pmic_write_seq(masks, sizeof(masks) / sizeof(masks[0]));
+}
+
+int hal_pmic_charge_bit3_clear(void) {
+	return hal_pmic_update(D1094XX_CHARGE_CONTROL, D1094XX_CHARGE_CONTROL_CHARGE_EN, 0);
 }

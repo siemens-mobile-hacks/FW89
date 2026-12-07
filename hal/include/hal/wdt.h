@@ -33,9 +33,11 @@ void hal_pmic_wdt_stop(void);
 bool hal_pmic_wdt_stopped(void);
 
 /*
- * The stock firmware's power-off fallback (watchdog.md fact 18): toggles every
- * HAL_PMIC_WDT_FORCE_OFF_US, below the window's minimum, so that the PMIC switches off. Never
- * returns; interrupts are masked.
+ * The stock firmware's switch-off loop (doc/hw/pmic.md facts 10-11, watchdog.md fact 18): with
+ * interrupts masked, toggles whenever more than HAL_PMIC_WDT_FORCE_OFF_US have passed, below the
+ * window's minimum, so that the PMIC switches off. With guarded, first one toggle if at least
+ * HAL_PMIC_WDT_MIN_US have passed, as the stock does after a successful switch-off request.
+ * Never returns.
  */
 #define HAL_PMIC_WDT_FORCE_OFF_US 112500u
-void hal_pmic_wdt_force_off(void) __attribute__((noreturn));
+void hal_pmic_wdt_force_off(bool guarded) __attribute__((noreturn));

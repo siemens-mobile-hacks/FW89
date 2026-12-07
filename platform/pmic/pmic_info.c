@@ -8,6 +8,7 @@
 #include <hal/os.h>
 #include <hal/pmic.h>
 #include <platform/pmic.h>
+#include <platform/power.h>
 
 static struct pmic_boot boot;
 static bool done;
@@ -83,7 +84,9 @@ const char *pmic_turnoff_name(uint8_t reason) {
 }
 
 enum pmic_charger pmic_charger(void) {
-	return PMIC_CHARGER_UNKNOWN;
+	if (!power_charger_known())
+		return PMIC_CHARGER_UNKNOWN;
+	return power_charger() == POWER_CHARGER_NONE ? PMIC_CHARGER_ABSENT : PMIC_CHARGER_PRESENT;
 }
 
 int pmic_power_off(void) {

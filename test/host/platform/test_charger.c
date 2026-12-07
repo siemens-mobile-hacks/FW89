@@ -1,0 +1,331 @@
+/* SPDX-License-Identifier: MIT */
+/*
+ * Charger detection (doc/hw/charging.md): the stock's rules of fact 7 and the start reason of
+ * fact 25, then hal/pmic and platform/power's charger code on simulated PMIC registers, for what
+ * the emulator can't model (it has no charger and no PMIC interrupt).
+ */
+#include <errno.h>
+#include <setjmp.h>
+#include <stdarg.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+
+#include <hal/i2c.h>
+#include <hal/keypad.h>
+#include <hal/os.h>
+#include <hal/pmic.h>
+#include <platform/power.h>
+#include <peripheral/pmic/D1094XX.h>
+
+#include "../lib/check.h"
+
+/* Simulated PMIC and hardware. */
+static uint8_t regs[256];
+static unsigned int writes[256];
+static unsigned int i2c_ops;
+static bool i2c_fail;
+static bool end_held;
+static unsigned int charge_uc_low;
+static hal_pmic_irq_handler_t irq_handler;
+static void *irq_arg;
+static jmp_buf off_jmp;
+static unsigned int off_calls;
+
+int hal_i2c_init(void) {
+	return 0;
+}
+
+int hal_i2c_read_reg(uint8_t addr, uint8_t reg, uint8_t *data, size_t n) {
+	(void)addr;
+	i2c_ops++;
+	if (i2c_fail)
+		return -EIO;
+	for (size_t i = 0; i < n; i++)
+		data[i] = regs[(uint8_t)(reg + i)];
+	return 0;
+}
+
+int hal_i2c_write_reg(uint8_t addr, uint8_t reg, uint8_t value) {
+	(void)addr;
+	i2c_ops++;
+	if (i2c_fail)
+		return -EIO;
+	regs[reg] = value;
+	writes[reg]++;
+	return 0;
+}
+
+void hal_mutex_init(hal_mutex_t *m) {
+	memset(m, 0, sizeof(*m));
+}
+
+void hal_mutex_lock(hal_mutex_t *m) {
+	CHECK(m->opaque[0] == 0);
+	m->opaque[0] = 1;
+}
+
+void hal_mutex_unlock(hal_mutex_t *m) {
+	CHECK(m->opaque[0] == 1);
+	m->opaque[0] = 0;
+}
+
+void hal_sem_init(hal_sem_t *s, unsigned int value) {
+	memset(s, 0, sizeof(*s));
+	s->opaque[0] = (unsigned char)value;
+}
+
+void hal_sem_wait(hal_sem_t *s) {
+	CHECK(s->opaque[0] > 0); /* single-threaded: a wait must not block */
+	if (s->opaque[0] > 0)
+		s->opaque[0]--;
+}
+
+bool hal_sem_timedwait(hal_sem_t *s, uint32_t timeout_ms) {
+	(void)timeout_ms;
+	if (s->opaque[0] == 0)
+		return false;
+	s->opaque[0]--;
+	return true;
+}
+
+void hal_sem_post(hal_sem_t *s) {
+	s->opaque[0]++;
+}
+
+void hal_log(enum hal_log_level level, const char *fmt, ...) {
+	va_list ap;
+
+	(void)level;
+	va_start(ap, fmt);
+	vprintf(fmt, ap);
+	va_end(ap);
+	putchar('\n');
+}
+
+bool hal_keypad_end_held(void) {
+	return end_held;
+}
+
+void hal_pmic_charge_uc_low(void) {
+	charge_uc_low++;
+}
+
+int hal_pmic_irq_attach(hal_pmic_irq_handler_t handler, void *arg) {
+	irq_handler = handler;
+	irq_arg = arg;
+	return 0;
+}
+
+void power_off(void) {
+	off_calls++;
+	longjmp(off_jmp, 1);
+}
+
+/* The PMIC raises its interrupt with these status bytes; the charger thread services it. */
+static void interrupt(uint8_t s1, uint8_t s2) {
+	regs[D1094XX_IRQ_STATUS_1] = s1;
+	regs[D1094XX_IRQ_STATUS_2] = s2;
+	CHECK(irq_handler != NULL);
+	if (irq_handler == NULL)
+		return;
+	irq_handler(irq_arg);
+	power_charger_service();
+}
+
+static uint32_t next_events(void) {
+	struct power_charger_event ev;
+
+	return power_charger_wait(&ev, 0) ? ev.events : 0;
+}
+
+/* charging.md fact 7, one rule at a time. */
+static void test_eval(void) {
+	enum power_charger st = POWER_CHARGER_NONE;
+
+	CHECK_INT(power_charger_eval(&st, 0, 0), 0);
+	CHECK_INT(st, POWER_CHARGER_NONE);
+
+	/* (b) charger */
+	CHECK_INT(power_charger_eval(&st, 0x01, 0), POWER_CHARGER_EVT_CHARGER);
+	CHECK_INT(st, POWER_CHARGER_CHARGER);
+	CHECK_INT(power_charger_eval(&st, 0x01, 0), 0);
+	/* (a) gone */
+	CHECK_INT(power_charger_eval(&st, 0, 0), POWER_CHARGER_EVT_REMOVED);
+	CHECK_INT(st, POWER_CHARGER_NONE);
+	CHECK_INT(power_charger_eval(&st, 0, 0), 0);
+
+	/* (c) USB, then (b) wins over the USB state when bit 0 comes */
+	CHECK_INT(power_charger_eval(&st, 0, 0x10), POWER_CHARGER_EVT_USB);
+	CHECK_INT(st, POWER_CHARGER_USB);
+	CHECK_INT(power_charger_eval(&st, 0x01, 0), POWER_CHARGER_EVT_CHARGER);
+	CHECK_INT(st, POWER_CHARGER_CHARGER);
+	/* both: (b) then (c), ends at USB */
+	st = POWER_CHARGER_NONE;
+	CHECK_INT(
+	        power_charger_eval(&st, 0x01, 0x10), POWER_CHARGER_EVT_CHARGER | POWER_CHARGER_EVT_USB);
+	CHECK_INT(st, POWER_CHARGER_USB);
+	/* both again: state 2 stays, bit 0 moves it to 1 and bit 4 back, as the stock's order does */
+	CHECK_INT(
+	        power_charger_eval(&st, 0x01, 0x10), POWER_CHARGER_EVT_CHARGER | POWER_CHARGER_EVT_USB);
+	CHECK_INT(st, POWER_CHARGER_USB);
+
+	/* (d)-(g) and overtemperature are events only, in any state */
+	st = POWER_CHARGER_NONE;
+	CHECK_INT(power_charger_eval(&st, 0, 0x08), POWER_CHARGER_EVT_UNKNOWN4);
+	CHECK_INT(power_charger_eval(&st, 0, 0x02), POWER_CHARGER_EVT_SHORT);
+	CHECK_INT(power_charger_eval(&st, 0, 0x04), POWER_CHARGER_EVT_UNEXPECTED);
+	CHECK_INT(power_charger_eval(&st, 0, 0x20), POWER_CHARGER_EVT_OVERVOLTAGE);
+	CHECK_INT(power_charger_eval(&st, 0x04, 0), POWER_CHARGER_EVT_OVERTEMP);
+	CHECK_INT(st, POWER_CHARGER_NONE);
+
+	/* bits the stock doesn't use for the charger: audio and SIM undervoltage, bit 3, others */
+	CHECK_INT(power_charger_eval(&st, 0xEA, 0xC1), 0);
+	CHECK_INT(st, POWER_CHARGER_NONE);
+
+	/* a fault doesn't end a charger state while the charger bit stays */
+	st = POWER_CHARGER_CHARGER;
+	CHECK_INT(power_charger_eval(&st, 0x01, 0x02), POWER_CHARGER_EVT_SHORT);
+	CHECK_INT(st, POWER_CHARGER_CHARGER);
+	CHECK_INT(
+	        power_charger_eval(&st, 0, 0x02), POWER_CHARGER_EVT_REMOVED | POWER_CHARGER_EVT_SHORT);
+	CHECK_INT(st, POWER_CHARGER_NONE);
+}
+
+/* charging.md fact 25 */
+static void test_start(void) {
+	CHECK_INT(power_start_decide(true, true, POWER_CHARGER_CHARGER), POWER_START_ALARM);
+	CHECK_INT(power_start_decide(false, true, POWER_CHARGER_CHARGER), POWER_START_KEY);
+	CHECK_INT(power_start_decide(false, true, POWER_CHARGER_NONE), POWER_START_KEY);
+	CHECK_INT(power_start_decide(false, false, POWER_CHARGER_CHARGER), POWER_START_CHARGER);
+	CHECK_INT(power_start_decide(false, false, POWER_CHARGER_USB), POWER_START_CHARGER);
+	CHECK_INT(power_start_decide(false, false, POWER_CHARGER_NONE), POWER_START_NONE);
+	CHECK_STR(power_start_name(POWER_START_KEY), "key");
+	CHECK_STR(power_start_name(POWER_START_CHARGER), "charger");
+	CHECK_STR(power_start_name(POWER_START_ALARM), "alarm");
+	CHECK_STR(power_start_name(POWER_START_NONE), "none");
+	CHECK_STR(power_charger_name(POWER_CHARGER_CHARGER), "charger");
+	CHECK_STR(power_charger_name(POWER_CHARGER_USB), "usb");
+	CHECK_STR(power_charger_name(POWER_CHARGER_NONE), "none");
+}
+
+/* hal/pmic refuses what the stock refuses (charging.md fact 2), without touching the bus. */
+static void test_guard(void) {
+	regs[D1094XX_CHARGE_CONTROL] = 0x5A;
+	unsigned int ops = i2c_ops;
+	static const uint8_t seq[][2] = {{D1094XX_IRQ_MASK_1, 0}, {D1094XX_CHARGE_CONTROL, 0}};
+
+	CHECK_INT(hal_pmic_write(D1094XX_CHARGE_CONTROL, 0x08), -EPERM);
+	CHECK_INT(hal_pmic_write_seq(seq, 2), -EPERM);
+	CHECK_INT(hal_pmic_update(D1094XX_CHARGE_CONTROL, 0x04, 0x04), -EPERM);
+	CHECK_INT(hal_pmic_update(D1094XX_CHARGE_CONTROL, 0x20, 0), -EPERM);
+	CHECK_INT(hal_pmic_update(D1094XX_CHARGE_CONTROL, 0xFF, 0), -EPERM);
+	CHECK_INT(i2c_ops, ops);
+	CHECK_INT(regs[D1094XX_CHARGE_CONTROL], 0x5A);
+
+	/* bit 3 alone, as a read-modify-write that keeps every other bit */
+	CHECK_INT(hal_pmic_charge_bit3_clear(), 0);
+	CHECK_INT(regs[D1094XX_CHARGE_CONTROL], 0x52);
+	CHECK_INT(i2c_ops, ops + 2);
+
+	CHECK_INT(hal_pmic_switch_off_supplies(), 0);
+	CHECK_INT(regs[D1094XX_SUPPLY_ENABLE_1], 0x0D);
+	regs[D1094XX_POWER] = 0x10;
+	CHECK_INT(hal_pmic_power_off(), 0);
+	CHECK_INT(regs[D1094XX_POWER], 0x14);
+}
+
+static void reset_pmic(void) {
+	memset(regs, 0, sizeof(regs));
+	memset(writes, 0, sizeof(writes));
+	regs[D1094XX_IRQ_MASK_1] = 0xFF;
+	regs[D1094XX_IRQ_MASK_2] = 0xFF;
+}
+
+/* The start of FW89 with a charger plugged in and END not held, then plug events. */
+static void test_runtime(void) {
+	reset_pmic();
+	regs[D1094XX_CHARGE_CONTROL] = 0x88; /* bit 3 and bit 7 set, as if left on */
+	regs[D1094XX_IRQ_STATUS_1] = 0x01;
+	CHECK_INT(power_charger(), POWER_CHARGER_NONE);
+	CHECK(!power_charger_known());
+
+	CHECK_INT(power_charger_init(), 0);
+	CHECK(power_charger_known());
+	CHECK_INT(charge_uc_low, 1);
+	CHECK_INT(regs[D1094XX_CHARGE_CONTROL], 0x80); /* only bit 3 cleared */
+	CHECK_INT(writes[D1094XX_CHARGE_CONTROL], 1);
+	CHECK_INT(regs[D1094XX_IRQ_MASK_1], 0x0A);
+	CHECK_INT(regs[D1094XX_IRQ_MASK_2], 0x40);
+	CHECK_INT(power_charger(), POWER_CHARGER_CHARGER);
+	CHECK_INT(power_start_reason(), POWER_START_CHARGER);
+	CHECK(irq_handler != NULL);
+	CHECK_INT(next_events(), POWER_CHARGER_EVT_CHARGER);
+	CHECK_INT(next_events(), 0);
+	CHECK_INT(power_charger_init(), 0); /* second call: nothing */
+	CHECK_INT(writes[D1094XX_CHARGE_CONTROL], 1);
+
+	interrupt(0, 0);
+	CHECK_INT(power_charger(), POWER_CHARGER_NONE);
+	CHECK_INT(next_events(), POWER_CHARGER_EVT_REMOVED);
+	interrupt(0, 0x10);
+	CHECK_INT(power_charger(), POWER_CHARGER_USB);
+	CHECK_INT(next_events(), POWER_CHARGER_EVT_USB);
+
+	/* faults: bit 3 cleared again, the rest of CHARGE_CONTROL kept */
+	regs[D1094XX_CHARGE_CONTROL] = 0x9B;
+	interrupt(0, 0x12);
+	CHECK_INT(regs[D1094XX_CHARGE_CONTROL], 0x93);
+	CHECK_INT(next_events(), POWER_CHARGER_EVT_SHORT);
+	regs[D1094XX_CHARGE_CONTROL] = 0x08;
+	interrupt(0, 0x14);
+	CHECK_INT(regs[D1094XX_CHARGE_CONTROL], 0x00);
+	CHECK_INT(next_events(), POWER_CHARGER_EVT_UNEXPECTED);
+	unsigned int before = writes[D1094XX_CHARGE_CONTROL];
+	interrupt(0, 0x30);
+	CHECK_INT(next_events(), POWER_CHARGER_EVT_OVERVOLTAGE);
+	interrupt(0, 0x18);
+	CHECK_INT(next_events(), POWER_CHARGER_EVT_UNKNOWN4);
+	CHECK_INT(writes[D1094XX_CHARGE_CONTROL], before);
+
+	/* the queue keeps the newest events when nobody reads it */
+	for (int i = 0; i < 20; i++)
+		interrupt(i & 1, 0);
+	unsigned int n = 0;
+	struct power_charger_event ev, last = {0, POWER_CHARGER_NONE};
+	while (power_charger_wait(&ev, 0)) {
+		last = ev;
+		n++;
+	}
+	CHECK_INT(n, 8);
+	CHECK_INT(last.events, POWER_CHARGER_EVT_CHARGER);
+	CHECK_INT(last.state, POWER_CHARGER_CHARGER);
+
+	/* a failed status read changes nothing */
+	i2c_fail = true;
+	irq_handler(irq_arg);
+	power_charger_service();
+	i2c_fail = false;
+	CHECK_INT(power_charger(), POWER_CHARGER_CHARGER);
+	CHECK_INT(next_events(), 0);
+
+	/* overtemperature: logged, queued, then the switch-off */
+	if (setjmp(off_jmp) == 0)
+		interrupt(0x05, 0);
+	CHECK_INT(off_calls, 1);
+	CHECK_INT(next_events(), POWER_CHARGER_EVT_OVERTEMP);
+
+	/* no write of CHARGE_CONTROL bit 3 = 1, bit 2, bit 5, or a current, at any point */
+	CHECK((regs[D1094XX_CHARGE_CONTROL] & 0x2C) == 0);
+}
+
+int main(void) {
+	end_held = false;
+	test_eval();
+	test_start();
+	CHECK_INT(hal_pmic_init(), 0);
+	test_guard();
+	test_runtime();
+	return check_result("test_charger");
+}

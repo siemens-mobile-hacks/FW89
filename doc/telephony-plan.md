@@ -21,14 +21,18 @@ first; real radio use comes last, with the owner.
   GSM850/900/1800/1900), **GPRS through the host**, no calls or SMS. GSMTAP copy of the air
   traffic for Wireshark (`--gsm-gsmtap`).
 - **Osmocom network** (`bts/`, Docker): OsmoBTS-TRX, BSC, MSC, HLR, SGSN, GGSN, PCU, SMSC, MMSC.
-  Calls, SMS, MMS and internet; **several emulators in one cell** (`--gsm-trxmux`, own
-  `--sim-imsi` each; the number is the IMSI's last digits). Configured for DCS1800, GPRS (no EDGE),
-  codec FR only, no ciphering (A5/0). The configuration is ours to vary in a FW89 copy (A5/1,
-  EFR/AMR, EDGE) without touching the emulator project.
+  Calls, SMS, MMS and internet; several emulators on one network (`--gsm-trxmux`, own
+  `--sim-imsi` each; **each emulator gets its own cell**, so no handover). DCS1800, GPRS (no EDGE).
+  The configuration is ours to vary (A5/1, EFR/AMR, EDGE) without touching the emulator project;
+  S8.1's `tools/gsmnet` runs it natively when Docker isn't available (no GGSN without
+  `/dev/net/tun`).
 - **SIM:** a virtual SIM by default (IMSI, Ki with the TS 34.108 test algorithm, PIN/PUK, files kept
   in a JSON file), or a real card through a PC/SC reader.
-- Stock EL71/S75 firmware registers, calls, texts and browses on both networks, so every layer can
-  be compared against stock behaviour and GSMTAP traces.
+- **What the stock phones do (S8.1, [research/emulator-gsm.md](research/emulator-gsm.md)):** on
+  the built-in cell they register and attach to GPRS (no calls or SMS by design; large uplink
+  frames are lost, so browsing fails). On Osmocom they register, text and call each other on FR and
+  EFR (no speech: the microphone gap; AMR calls drop) and attach to GPRS with the bts project's
+  patched osmo-sgsn. GSMTAP traces come from the built-in cell.
 
 **In the bsp (MIT, pinned in `third_party/bsp`):** `unit/dsp/hle/gsm-l1/` and
 `gsm-channel-scan.c`: a validated layer-1 start on the ARM with the stock DSP startup stream:
@@ -89,6 +93,10 @@ in the request; G3 and G4 need the Osmocom network. The order of G2–G4 is deci
 
 ### Spike results
 
+- **S8.1 (D36):** the emulator audit: model table, five gaps (large uplink LLC frames on the
+  built-in cell, silent microphone, AMR calls dropping, EGPRS uplink silent, S75 measurements on
+  unciphered calls). FW89 announces GPRS only and A5/1 until the EDGE gap is fixed; test calls use
+  FR or EFR; one Osmocom network per machine.
 - **S8.3 (go, D33):** the Osmocom upper stack builds and boots on FW89's NuttX behind
   `--telephony`, and registers and attaches to GPRS on the host. G1 starts with its own task and a
   panic hook (`exit()`/`abort()` in layer23), then the layer-1 bridge. G2 needs a combined

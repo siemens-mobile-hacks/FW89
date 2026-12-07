@@ -1,0 +1,100 @@
+# Stock EL71 on the built-in cell, from power-on: point the browser's UMC context at its GPRS
+# access point without the WAP proxy (192.168.10.1, unreachable on the built-in cell), then open
+# http://10.0.2.2:18089/ (a server on the host's port 18089). Menus remember their last entry, so
+# the script uses digit shortcuts or starts from a fresh boot.
+sleep 25
+# Settings > Connectivity > Online settings > UMC > Options > Edit
+key kp_enter
+sleep 2
+key kp_divide
+sleep 2
+key 6
+sleep 2
+key up up kp_enter
+sleep 2
+shot contexts
+key f1
+sleep 2
+key kp_enter
+sleep 2
+# Applications tab > WAP browser > profile "UMC WAP" > Options > Edit > Connect. list
+key right
+sleep 1.5
+key f1
+sleep 2
+key f1
+sleep 2
+key kp_enter
+sleep 2
+key down
+sleep 1
+key kp_enter
+sleep 2
+# Options > Select conn. > "UMC WAP GPRS", then save the list and the profile
+key f1
+sleep 2
+key down down
+sleep 1
+key kp_enter
+sleep 2
+key down down
+sleep 1
+key kp_enter
+sleep 2
+shot connection
+key f1
+sleep 1.5
+key kp_enter
+sleep 2
+key f1
+sleep 2
+key down
+sleep 1
+key kp_enter
+sleep 2
+key f4
+sleep 2
+# Internet > Enter URL; digits are long presses, "." and ":" are on key 0 (". / :")
+key kp_enter
+sleep 2
+key 3
+sleep 3
+key 2
+sleep 2
+key 1:1500
+sleep 1.8
+key 0:1500
+sleep 1.8
+key 0
+sleep 1.8
+key 0:1500
+sleep 1.8
+key 0
+sleep 1.8
+key 2:1500
+sleep 1.8
+key 0
+sleep 1.8
+key 2:1500
+sleep 1.8
+key 0:100 0:100 0:100
+sleep 1.8
+key 1:1500
+sleep 1.8
+key 8:1500
+sleep 1.8
+key 0:1500
+sleep 1.8
+key 8:1500
+sleep 1.8
+key 9:1500
+sleep 1.8
+shot url
+# Options > OK, then accept "GPRS: Go online using [UMC WAP GPRS]"
+key kp_enter
+sleep 1.5
+key kp_enter
+sleep 4
+key kp_enter
+sleep 30
+shot page
