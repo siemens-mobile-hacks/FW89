@@ -1,0 +1,380 @@
+/* SPDX-License-Identifier: MIT */
+/*
+ * Camped on a cell: the frame step that receives the BCCH and CCCH blocks and the dedicated
+ * channel's, measures the serving and the neighbour cells and sends the access bursts and uplink
+ * blocks (the positions are 3GPP TS 45.002 3.3.2-3.3.3; the command pattern is the stock's,
+ * gsm-l1-dsp.md fact 6).
+ */
+#include <string.h>
+
+#include <hal/dsp.h>
+#include <hal/tpu.h>
+
+#include "l1_internal.h"
+
+#define BCCH_FIRST 2u /* T3 2-5 */
+#define MF         51u
+#define SACCH_MF   102u /* the SACCH multiframe: two control multiframes */
+#define BLOCK      4u   /* bursts a block */
+
+/* CCCH block starts (T3) in the control multiframe. */
+static const uint8_t CCCH_NON_COMBINED[] = {6, 12, 16, 22, 26, 32, 36, 42, 46};
+static const uint8_t CCCH_COMBINED[] = {6, 12, 16};
+
+static bool in_block(unsigned int pos, unsigned int start, unsigned int modulo) {
+	return (pos + modulo - start) % modulo < BLOCK;
+}
+
+static unsigned int block_pos(unsigned int pos, unsigned int start, unsigned int modulo) {
+	return (pos + modulo - start) % modulo;
+}
+
+/* The start of the CCCH block at t3, or 0xFF. */
+static unsigned int ccch_block(unsigned int t3, bool combined) {
+	const uint8_t *starts = combined ? CCCH_COMBINED : CCCH_NON_COMBINED;
+	unsigned int n = combined ? 3u : 9u;
+
+	for (unsigned int i = 0; i < n; i++)
+		if (in_block(t3, starts[i], MF))
+			return starts[i];
+	return 0xFFu;
+}
+
+/* The SDCCH sub-channel's block starts: SDCCH downlink and uplink (T3), and SACCH (a position
+ * in the SACCH multiframe, which wraps past its end for the uplink). */
+static unsigned int dl_sdcch(bool sdcch8, unsigned int s) {
+	return sdcch8 ? 4u * s : 22u + 4u * s;
+}
+static unsigned int ul_sdcch(bool sdcch8, unsigned int s) {
+	return sdcch8 ? 15u + 4u * s : 37u + 4u * s;
+}
+static unsigned int dl_sacch(bool sdcch8, unsigned int s) {
+	return sdcch8 ? 32u + 4u * s + (s >= 4u ? MF : 0u) : 42u + 4u * s + (s >= 2u ? MF : 0u);
+}
+static unsigned int ul_sacch(bool sdcch8, unsigned int s) {
+	return (dl_sacch(sdcch8, s) + 15u) % SACCH_MF;
+}
+
+bool l1_rach_frame_ok(uint32_t fn) {
+	unsigned int t3 = fn % MF;
+
+	if (!l1.dm) {
+		/* With a combined CCCH, TS0's uplink carries the SDCCH/4 and their SACCHs
+		 * elsewhere: T3 37-50, 0, 1, and 6-21 in the odd multiframes. */
+		if (t3 >= 37u || t3 < 2u)
+			return false;
+		if (fn % SACCH_MF >= MF && t3 >= 6u && t3 < 22u)
+			return false;
+	}
+	return true;
+}
+
+void l1_camp(void) {
+	l1.mode = L1_MODE_CAMP;
+	l1.tsc = l1.bsic & 7u;
+}
+
+/* ---- results of the window that ran last frame (its record is two interrupts old) ---- */
+
+/* The serving cell's level from a burst the DSP equalised: word 0x8A (RX_LEVEL) of the per-frame
+ * block the stock reads after every burst (T-EL71-IDLE 7.3105 s). Its scale is the monitor's. */
+static void read_burst_level(void) {
+	int16_t level = (int16_t)hal_dsp_shared_get(0x8Au);
+
+	if (level > 0)
+		l1.rxlev = l1_rxlev_of(level);
+}
+
+/* The downlink block, read at the mid-frame interrupt of its fourth burst's frame (the DSP
+ * decodes the burst's samples first); given up four frames later. */
+static void poll_dl_block(void) {
+	struct gsm_l1_msg ind;
+	unsigned int status;
+
+	if (l1.rx_bursts == 0 || l1.fn < l1.rx_fn + BLOCK - 1u)
+		return;
+	memset(&ind, 0, sizeof(ind));
+	if (l1_dsp_dl_block(ind.data_ind.block, &status)) {
+		ind.type = GSM_L1_DATA_IND;
+		ind.data_ind.chan_nr = l1.rx_chan_nr;
+		ind.data_ind.link_id = l1.rx_link_id;
+		ind.data_ind.fn = l1.rx_fn;
+		read_burst_level();
+		ind.data_ind.rx_level = l1.rxlev;
+		ind.data_ind.fire_crc = status & L1_DL_SUSPECT ? GSM_L1_CRC_BAD : GSM_L1_CRC_OK;
+		(void)l1_ring_put(&l1.ind, &ind);
+		l1.rx_bursts = 0;
+		hal_dsp_flags_clear(0x0002u); /* the stock's "block taken" (w8 = 2 after each CCH_RX) */
+	} else if (l1.fn >= l1.rx_fn + 2u * BLOCK) {
+		l1.rx_bursts = 0;
+	}
+}
+
+#define NEIGH_SAMPLES 8u /* averaged into one NEIGH_PM_IND per cell */
+
+static void read_monitors(const struct l1_mon_hist *h) {
+	if (h->serving) {
+		int16_t level = l1_serving_level(L1_MON_REGION);
+
+		if (level > 0)
+			l1.rxlev = l1_rxlev_of(level);
+	} else if (h->neighbours) {
+		for (unsigned int k = 0; k < L1_NB_PER_FRAME; k++) {
+			unsigned int i = h->nb_slots[k];
+			int16_t level = l1_dsp_mon_level(L1_MON_REGION + k);
+			struct gsm_l1_msg ind;
+
+			if (i >= l1.nb_n || level <= 0)
+				continue;
+			l1.nb[i].sum += l1_rxlev_of(level);
+			if (++l1.nb[i].count < NEIGH_SAMPLES)
+				continue;
+			memset(&ind, 0, sizeof(ind));
+			ind.type = GSM_L1_NEIGH_PM_IND;
+			ind.neigh_pm_ind.n = 1;
+			ind.neigh_pm_ind.cells[0].c = l1.nb[i].c;
+			ind.neigh_pm_ind.cells[0].tn = l1.nb[i].tn;
+			ind.neigh_pm_ind.cells[0].rxlev = (uint8_t)(l1.nb[i].sum / l1.nb[i].count);
+			l1.nb[i].sum = 0;
+			l1.nb[i].count = 0;
+			(void)l1_ring_put(&l1.ind, &ind);
+		}
+	}
+}
+
+static void tx_conf(uint8_t link_id) {
+	struct gsm_l1_msg conf;
+
+	memset(&conf, 0, sizeof(conf));
+	conf.type = GSM_L1_DATA_CONF;
+	conf.data_conf.chan_nr = l1.dm_chan_nr;
+	conf.data_conf.link_id = link_id;
+	(void)l1_ring_put(&l1.ind, &conf);
+}
+
+static void rach_conf(uint32_t fn, bool combined) {
+	struct gsm_l1_msg conf;
+
+	memset(&conf, 0, sizeof(conf));
+	conf.type = GSM_L1_RACH_CONF;
+	conf.rach_conf.fn = fn;
+	conf.rach_conf.combined = combined;
+	(void)l1_ring_put(&l1.ind, &conf);
+}
+
+/* The slot whose uplink block starts at fn: the frame CCH_TX goes in (gsm-l1.md fact 22). */
+static struct l1_tx_slot *block_start_slot(uint32_t fn) {
+	if (fn % MF == ul_sdcch(l1.dm_sdcch8, l1.dm_sub))
+		return &l1.tx_dcch;
+	if (fn % SACCH_MF == ul_sacch(l1.dm_sdcch8, l1.dm_sub))
+		return &l1.tx_acch;
+	return NULL;
+}
+
+/*
+ * The frame start (tick 0), as the stock's: a block's words go into the shared RAM one frame
+ * before its CCH_TX (T-EL71-IDLE 8.3998 s), CCH_TX at the next frame's start (8.4044 s), after
+ * the DSP's own frame task has run (it clears the request word there). The DSP's bursts follow in
+ * the four frames after the command's. A block queued too late for the words' frame still goes
+ * out with the command.
+ */
+void l1_camp_frame_tx(void) {
+	if (!l1.dm || !l1.dsp_ready)
+		return;
+	struct l1_tx_slot *ahead = block_start_slot(l1.fn + 2u);
+	struct l1_tx_slot *slot = block_start_slot(l1.fn + 1u);
+
+	if (ahead && ahead->pending && !ahead->written) {
+		l1_dsp_ul_block(ahead->block);
+		ahead->written = true;
+	}
+	if (!slot || !slot->pending)
+		return;
+	if (!slot->written)
+		l1_dsp_ul_block(slot->block);
+	(void)l1_dsp_cch_tx(l1.dm_tsc, l1.dm_cipher, l1.fn + 1u);
+	slot->pending = false;
+	slot->written = false;
+	slot->active = true;
+	slot->last_fn = l1.fn + 1u + BLOCK; /* the fourth burst's frame: the DSP starts a frame late */
+}
+
+void l1_camp_frame_start(void) {
+	uint32_t next;
+	unsigned int t3, c102;
+
+	l1.tx_kind = L1_TX_NONE;
+	if (!l1.have_fn || l1.mode != L1_MODE_CAMP)
+		return;
+	l1.dsp_ready = l1_dsp_setup_poll();
+	next = l1.fn + 1u;
+	t3 = next % MF;
+	c102 = next % SACCH_MF;
+
+	/* the uplink blocks sent: confirmed once their fourth burst is over */
+	if (l1.tx_dcch.active && l1.fn >= l1.tx_dcch.last_fn) {
+		l1.tx_dcch.active = false;
+		tx_conf(0);
+	}
+	if (l1.tx_acch.active && l1.fn >= l1.tx_acch.last_fn) {
+		l1.tx_acch.active = false;
+		tx_conf(GSM_L1_LINK_SACCH);
+	}
+
+	if (l1.rach_pending) {
+		if (next == l1.rach_fn) {
+			l1_dsp_rach_words(l1.rach_ra, l1.bsic);
+			l1.rach_pending = false;
+			l1.tx_kind = L1_TX_RACH;
+			rach_conf(l1.rach_fn, l1.ccch_mode == GSM_L1_CCCH_COMBINED);
+		} else if (next > l1.rach_fn) {
+			l1.rach_pending = false; /* too late for it */
+		}
+		return;
+	}
+	if (!l1.dm || !l1.dsp_ready)
+		return;
+	unsigned int ul = ul_sdcch(l1.dm_sdcch8, l1.dm_sub);
+	unsigned int sacch = ul_sacch(l1.dm_sdcch8, l1.dm_sub);
+	struct l1_tx_slot *slot;
+
+	/*
+	 * The window published here runs in the frame after `next' (the interrupt is the frame's
+	 * own, the bank swaps at its end), so the four frames from the block's start get the
+	 * transmit window, and they are the frames of the DSP's bursts: CCH_TX goes at the frame
+	 * start of the block's first frame (T-EL71-IDLE 8.4044 s, T3 37) and the DSP encodes and
+	 * sends from the next frame on (8.4090-8.4248 s, T3 38-41).
+	 */
+	if (in_block(t3, ul, MF))
+		slot = &l1.tx_dcch;
+	else if (in_block(c102, sacch, SACCH_MF))
+		slot = &l1.tx_acch;
+	else
+		return;
+	if (slot->active) {
+		l1.tx_kind = L1_TX_BLOCK; /* a later burst of the block */
+	} else if (slot->pending) {
+		l1_dsp_ul_block(slot->block);
+		(void)l1_dsp_cch_tx(l1.dm_tsc, l1.dm_cipher, next);
+		slot->pending = false;
+		slot->written = false;
+		slot->active = true;
+		slot->last_fn = next + BLOCK; /* the fourth burst's frame */
+		l1.tx_kind = L1_TX_BLOCK;
+	}
+}
+
+
+void l1_sched_camp_frame(unsigned int bank) {
+	uint32_t next = l1.fn + 1u;
+	unsigned int t3 = next % MF, c102 = next % SACCH_MF;
+	bool combined = l1.ccch_mode == GSM_L1_CCCH_COMBINED;
+	struct l1_mon_hist *hist = &l1.hist[l1.frames % 3u];
+	struct l1_win *w = l1_win_begin();
+	bool rx = false, tx = false, rach = false;
+	enum l1_blk_class cls = L1_BLK_DED;
+	uint8_t chan_nr = 0, link_id = 0;
+	unsigned int start = 0, tsc = l1.tsc;
+
+	(void)l1_cipher_poll();
+	read_monitors(hist);
+	poll_dl_block();
+	memset(hist, 0, sizeof(*hist));
+
+	/* ---- the next frame's receive ----
+	 * A dedicated channel takes the frames: the stock reads neither the BCCH nor the CCCH
+	 * while it holds one (T-EL71-IDLE 8.38-8.67 s), and the DSP's decoders are to be idle
+	 * when the next transmit burst is built at CODON. */
+	if (l1.dm) {
+		tsc = l1.dm_tsc;
+		chan_nr = l1.dm_chan_nr;
+		if (in_block(t3, dl_sdcch(l1.dm_sdcch8, l1.dm_sub), MF)) {
+			rx = true;
+			cls = L1_BLK_DED;
+			start = dl_sdcch(l1.dm_sdcch8, l1.dm_sub);
+		} else if (in_block(c102, dl_sacch(l1.dm_sdcch8, l1.dm_sub), SACCH_MF)) {
+			rx = true;
+			cls = L1_BLK_SACCH;
+			link_id = GSM_L1_LINK_SACCH;
+			start = dl_sacch(l1.dm_sdcch8, l1.dm_sub);
+		}
+	} else if (in_block(t3, BCCH_FIRST, MF)) {
+		rx = true;
+		cls = L1_BLK_BCCH;
+		chan_nr = GSM_L1_CHAN_BCCH;
+		start = BCCH_FIRST;
+	} else if (l1.ccch_mode != GSM_L1_CCCH_NONE && ccch_block(t3, combined) != 0xFFu) {
+		rx = true;
+		cls = L1_BLK_PCH;
+		chan_nr = GSM_L1_CHAN_CCCH;
+		start = ccch_block(t3, combined);
+	}
+
+	/* ---- the next frame's transmit: decided at the frame start (l1_camp_frame_start) ---- */
+	rach = l1.tx_kind == L1_TX_RACH;
+	tx = l1.tx_kind == L1_TX_BLOCK;
+	if (tx || rach)
+		l1_slots_transmit(bank, l1.cell); /* every transmit frame: each bank carries its own slots */
+
+	/*
+	 * ---- the window ----
+	 * As the stock's idle mode: the BCCH and CCCH frames carry no monitor, the free frames
+	 * measure the neighbours three at a time (or the serving cell when there are none). With a
+	 * dedicated channel every frame measures the serving cell and the neighbours rest (T-EL71-IDLE
+	 * 8.38-8.67 s): the DSP's monitor jobs must be over when the next burst is built at CODON,
+	 * or the modulator reads words of the burst before it is written (gsm-l1.md fact 13).
+	 */
+	l1_win_frame(w);
+	if (rx) {
+		l1_slots_receive(bank, l1.cell);
+		l1_win_rx(w);
+	}
+	if (tx || rach)
+		l1_win_tx(w, l1.cell_dcs1800, rach ? 0u : l1.dm_ta, !rach);
+	if (l1.dm || (!rx && !tx && !rach && l1.nb_n == 0)) {
+		l1_slots_monitor(bank, l1.cell);
+		l1_win_monitor(w);
+		hist->serving = true;
+	} else if (!rx && !tx && !rach) {
+		unsigned int k = 0;
+
+		for (; k < L1_NB_PER_FRAME; k++) {
+			unsigned int i = l1.nb_at % l1.nb_n;
+
+			hist->nb_slots[k] = (uint8_t)i;
+			l1_slots_neighbour(bank, k, l1.nb[i].c, true);
+			l1_win_neighbour(w, k);
+			l1.nb_at++;
+		}
+		hist->neighbours = true;
+	}
+	l1_win_close(w);
+	/* The DSP works the monitor results over at its frame interrupt, and with a transmit block
+	 * coming that work costs the frame its burst preparation (the first burst of a block goes
+	 * out empty). The stock leaves the index at 0xffff once it holds a dedicated channel
+	 * (T-EL71-IDLE: word 0xBF is 0xffff through its SDCCH), so the serving cell's level is not
+	 * read from the monitor words there. */
+	if (hist->serving || hist->neighbours)
+		l1_dsp_mon_index(l1.dm ? UINT16_MAX : L1_MON_REGION);
+
+	/* ---- the DSP's receive, before the block's first burst ---- */
+	if (rx) {
+		unsigned int pos = cls == L1_BLK_SACCH ? block_pos(c102, start, SACCH_MF)
+		                                       : block_pos(t3, start, MF);
+
+		if (pos == 0 && l1.rx_bursts == 0 && l1.dsp_ready) {
+			bool cipher = l1.dm && chan_nr == l1.dm_chan_nr;
+
+			/* The DSP takes a new receive only once the block before is read: a block that
+			 * follows another back to back is left to the air when the DSP is late. */
+			(void)l1_dsp_cch_rx(tsc, cipher ? l1.dm_cipher : 0, cls, next);
+			hal_dsp_flags_clear(0x0002u);
+			l1.rx_chan_nr = chan_nr;
+			l1.rx_link_id = link_id;
+			l1.rx_fn = next;
+			l1.rx_bursts = BLOCK;
+		}
+	}
+
+	l1_publish(bank, w);
+}

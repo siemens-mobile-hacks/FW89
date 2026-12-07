@@ -49,6 +49,10 @@ uint32_t hal_rf_receive(uint8_t band, uint16_t arfcn, unsigned int mode);
  */
 uint32_t hal_rf_transmit(uint8_t band, uint16_t arfcn);
 
+/* R3 as the stock sends it 170 us after the transmit R1 (T-EL71-IDLE 8.0924 s, 8.4109 s): the
+ * register's meaning is unknown, the value is 0x3F81 on every transmit seen. */
+uint32_t hal_rf_transmit_aux(void);
+
 /*
  * Gain state (fact 11): bits 15:8 a signed residual (dB x 8), bits 7:6 the front-end range, bits
  * 5:0 the PGA step. HAL_RF_GAIN_INITIAL is the stock's start-up gain: range 1, step 15.

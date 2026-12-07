@@ -1,0 +1,134 @@
+/* SPDX-License-Identifier: MIT */
+/*
+ * GSM layer 1's thread side (platform/gsm_l1.h): the session's start and end, the request queue
+ * to the frame scheduler and the indications from it.
+ */
+#include <errno.h>
+#include <string.h>
+
+#include <hal/boot.h>
+#include <hal/os.h>
+#include <platform/dsp.h>
+
+#include "l1_internal.h"
+
+#define L1_IND_DEPTH 64u
+
+static struct {
+	bool up;
+	gsm_l1_indication_t cb;
+	void *ctx;
+	hal_sem_t wake;
+	struct gsm_l1_msg req_slot[GSM_L1_QUEUE_DEPTH];
+	struct gsm_l1_msg ind_slot[L1_IND_DEPTH];
+} api;
+
+int gsm_l1_start(gsm_l1_indication_t cb, void *ctx) {
+	int ret;
+
+	if (api.up)
+		return -EBUSY;
+	if (!cb)
+		return -EINVAL;
+	memset(&l1, 0, sizeof(l1));
+	api.cb = cb;
+	api.ctx = ctx;
+	hal_sem_init(&api.wake, 0);
+	l1.req.slot = api.req_slot;
+	l1.req.size = GSM_L1_QUEUE_DEPTH;
+	l1.req.head = l1.req.tail = 0;
+	l1.ind.slot = api.ind_slot;
+	l1.ind.size = L1_IND_DEPTH;
+	l1.ind.head = l1.ind.tail = 0;
+	l1.wake = &api.wake;
+
+	ret = dsp_init();
+	if (ret < 0)
+		goto fail;
+	/* The modulator's symbol rate needs the PLL in the mixed-signal domain (hal/boot.h). */
+	hal_clock_ms_pll(true);
+	ret = l1_dsp_setup();
+	if (ret < 0)
+		goto fail;
+	ret = l1_sched_start();
+	if (ret < 0)
+		goto fail_dsp;
+	api.up = true;
+	return 0;
+fail_dsp:
+	l1_dsp_release();
+fail:
+	l1.wake = NULL;
+	return ret;
+}
+
+void gsm_l1_stop(void) {
+	if (!api.up)
+		return;
+	api.up = false;
+	l1_sched_stop();
+	l1_dsp_sleep();
+	l1_dsp_release();
+	hal_sem_destroy(&api.wake);
+	memset(&l1, 0, sizeof(l1));
+}
+
+int gsm_l1_request(const struct gsm_l1_msg *req) {
+	if (!api.up)
+		return -ENOTCONN;
+	switch (req->type) {
+		case GSM_L1_RESET_REQ:
+		case GSM_L1_PM_REQ:
+		case GSM_L1_FBSB_REQ:
+		case GSM_L1_CCCH_MODE_REQ:
+		case GSM_L1_RACH_REQ:
+		case GSM_L1_DM_EST_REQ:
+		case GSM_L1_DM_REL_REQ:
+		case GSM_L1_DATA_REQ:
+		case GSM_L1_PARAM_REQ:
+		case GSM_L1_CRYPTO_REQ:
+		case GSM_L1_NEIGH_PM_REQ:
+			return l1_ring_put(&l1.req, req) ? 0 : -ENOBUFS;
+		default:
+			return -EINVAL;
+	}
+}
+
+unsigned int gsm_l1_work(unsigned timeout_ms) {
+	struct gsm_l1_msg m;
+	uint64_t deadline = hal_time_us() + (uint64_t)timeout_ms * 1000u;
+	unsigned int n = 0;
+
+	if (!api.up)
+		return 0;
+	while (!l1_ring_get(&l1.ind, &m)) {
+		uint64_t now = hal_time_us();
+
+		if (now >= deadline || !hal_sem_timedwait(&api.wake, (uint32_t)((deadline - now) / 1000u)))
+			return 0;
+	}
+	do {
+		api.cb(api.ctx, &m);
+		n++;
+	} while (l1_ring_get(&l1.ind, &m));
+	return n;
+}
+
+bool gsm_l1_fbsb_trace(unsigned int attempt, struct gsm_l1_fbsb_trace *out) {
+	bool done = attempt < l1.fc_tries;
+	bool running = attempt == l1.fc_tries && l1.fbsb_trace[attempt].outcome != 0xFF;
+
+	if (!done && !running)
+		return false;
+	*out = l1.fbsb_trace[attempt];
+	return true;
+}
+
+int gsm_l1_sim(const uint8_t *apdu, size_t len, uint8_t *resp, size_t max) {
+	(void)apdu;
+	(void)len;
+	(void)resp;
+	(void)max;
+	/* No SIM driver yet (doc/hw/gsm-l1-calibration.md facts 10-13 are the facts). */
+	return -ENOSYS;
+}

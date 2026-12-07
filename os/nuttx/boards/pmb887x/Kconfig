@@ -72,6 +72,13 @@ config FW89_WATCHDOG
 		the tick serves the PMIC watchdog only while every registered thread is alive. Off,
 		the tick serves it unconditionally (bring-up and NSH, whose ostest hogs the CPU).
 
+config FW89_GSM_L1
+	bool "GSM layer 1"
+	default n
+	---help---
+		platform/gsm-l1 in the image (doc/hw/gsm-l1.md): telephony builds only, through
+		configs/telephony.defconfig, so the default images don't change.
+
 config FW89_RAMBOOT
 	bool "RAM-boot image"
 	default n

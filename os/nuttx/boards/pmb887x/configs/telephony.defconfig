@@ -9,6 +9,8 @@
 # needs no C++ support). It wakes its select loop with an eventfd (osmo_it_q, the in-process
 # L1CTL transport) and runs periodic statistics on a timerfd.
 #
+# The layer 1 it talks to (platform/gsm-l1) is part of the NuttX board's sources.
+CONFIG_FW89_GSM_L1=y
 CONFIG_EVENT_FD=y
 CONFIG_HAVE_CXXINITIALIZE=y
 CONFIG_TIMER_FD=y

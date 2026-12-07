@@ -1,0 +1,357 @@
+/* SPDX-License-Identifier: MIT */
+/*
+ * The frame scheduler: the TPU's frame interrupt runs one step per TDMA frame (l1_sched_frame),
+ * taking the thread side's requests, running the mode's step for the frame that just started and
+ * publishing the next frame's window (doc/hw/gsm-l1.md facts 6, 10, 19).
+ */
+#include <string.h>
+
+#include <hal/afc.h>
+#include <hal/dsp.h>
+#include <hal/rf.h>
+#include <hal/tpu.h>
+
+#include "l1_internal.h"
+
+struct l1_sched_state l1;
+
+_Static_assert((int)GSM_L1_BAND_GSM900 == HAL_RF_GSM900 && (int)GSM_L1_BAND_DCS1800 == HAL_RF_DCS1800 &&
+		       (int)GSM_L1_BAND_PCS1900 == HAL_RF_PCS1900 && (int)GSM_L1_BAND_GSM850 == HAL_RF_GSM850,
+        "the bands are the RF scan table's");
+
+/* ---- rings ---- */
+
+/* One core: the slot is copied before the index is published, the barrier keeps the compiler
+ * from moving the copy after the store. */
+#define L1_BARRIER() __asm__ volatile("" : : : "memory")
+
+bool l1_ring_put(struct l1_ring *r, const struct gsm_l1_msg *m) {
+	unsigned int head = r->head;
+	unsigned int next = head + 1 == r->size ? 0 : head + 1;
+
+	if (next == r->tail)
+		return false;
+	r->slot[head] = *m;
+	L1_BARRIER();
+	r->head = next;
+	return true;
+}
+
+bool l1_ring_get(struct l1_ring *r, struct gsm_l1_msg *m) {
+	unsigned int tail = r->tail;
+
+	if (tail == r->head)
+		return false;
+	*m = r->slot[tail];
+	L1_BARRIER();
+	r->tail = tail + 1 == r->size ? 0 : tail + 1;
+	return true;
+}
+
+/* ---- helpers ---- */
+
+/*
+ * RXLEV of a monitor level, the DSP's quarter dB (gsm-l1-dsp.md fact 12). Provisional until the
+ * calibration blocks are read (gsm-l1-calibration.md facts 3, 5): the emulator's only signal,
+ * −60 dBm, reads 48 at the start-up gain, and a quarter dB of signal moves the level by one.
+ */
+uint8_t l1_rxlev_of(int16_t level) {
+	int32_t rxlev;
+
+	if (level <= 0)
+		return 0;
+	rxlev = 50 - (48 - level) / 4;
+	if (rxlev < 0)
+		return 0;
+	if (rxlev > 63)
+		return 63;
+	return (uint8_t)rxlev;
+}
+
+/* The serving cell's monitor result at word L1_W_MON_VALUES + region, in quarter dB; 0 when
+ * nothing was measured. Read once: the stock marks the word with bit 15 (gsm-l1-dsp.md fact 9). */
+int16_t l1_serving_level(unsigned int region) {
+	uint16_t raw = hal_dsp_shared_get(L1_W_MON_VALUES + region);
+
+	if (raw & 0x8000u)
+		return 0;
+	hal_dsp_shared_set(L1_W_MON_VALUES + region, raw | 0x8000u);
+	if (raw == UINT16_MAX || raw == 0xFF80u || (int16_t)raw < 0)
+		return 0;
+	return (int16_t)(raw >> 2);
+}
+
+/* ---- requests ---- */
+
+/* Back to idle: the dedicated channel and the queued bursts are dropped, and a scan in
+ * progress is reported as far as it got. */
+static void to_idle(void) {
+	if (l1.mode == L1_MODE_SCAN)
+		l1_flush_scan();
+	l1.dm = false;
+	l1.tx_dcch.pending = false;
+	l1.tx_acch.pending = false;
+	l1.rach_pending = false;
+	l1.mode = L1_MODE_IDLE;
+}
+
+void l1_sched_apply(struct gsm_l1_msg *m) {
+	struct gsm_l1_msg conf;
+
+	memset(&conf, 0, sizeof(conf));
+	switch (m->type) {
+		case GSM_L1_RESET_REQ:
+			to_idle();
+			conf.type = GSM_L1_RESET_CONF;
+			(void)l1_ring_put(&l1.ind, &conf);
+			break;
+		case GSM_L1_PM_REQ:
+			to_idle();
+			l1.scan_bands = m->pm_req.band == GSM_L1_BAND_ANY ? 0 : (uint8_t)(1u << m->pm_req.band);
+			if (l1.scan_bands) {
+				unsigned int i = hal_rf_index(m->pm_req.band, m->pm_req.from);
+				l1.scan_from = i;
+				l1.scan_to = i;
+				/* to the index of the last channel <= to */
+				for (unsigned int j = i; j < HAL_RF_CHANNELS; j++) {
+					struct hal_rf_channel c = hal_rf_channel(j);
+					if (c.band != m->pm_req.band || c.arfcn > m->pm_req.to)
+						break;
+					l1.scan_to = j + 1;
+				}
+			} else {
+				l1.scan_from = 0;
+				l1.scan_to = HAL_RF_CHANNELS;
+			}
+			l1.scan_at = l1.scan_from;
+			l1.scan_tail = 0;
+			memset(l1.hist, 0, sizeof(l1.hist));
+			for (unsigned int h = 0; h < 3; h++)
+				for (unsigned int m = 0; m < L1_NB_PER_FRAME; m++)
+					l1.hist[h].scan_req[m] = UINT16_MAX;
+			hal_dsp_shared_fill(L1_W_MON_VALUES, UINT16_MAX, 8);
+			l1.scan_ind.type = GSM_L1_PM_IND;
+			l1.scan_ind.flags = 0;
+			l1.scan_ind.pm_ind.n = 0;
+			l1_dsp_mon_index(4);
+			l1.mode = L1_MODE_SCAN;
+			break;
+		case GSM_L1_FBSB_REQ:
+			to_idle();
+			l1.cell = m->fbsb_req.cell;
+			l1.cell_dcs1800 = l1.cell.band == GSM_L1_BAND_DCS1800;
+			l1.fbsb_ccch_mode = m->fbsb_req.ccch_mode;
+			l1.fbsb_timeout_frames = m->fbsb_req.timeout_frames ? m->fbsb_req.timeout_frames : 20000u;
+			l1.fc_tries = 0;
+			memset(l1.fbsb_trace, 0, sizeof(l1.fbsb_trace));
+			l1.sch_tries = 0;
+			l1.count = 0;
+			l1.have_fn = false;
+			l1.fbsb = L1_FBSB_RF_QUIET;
+			l1.mode = L1_MODE_FBSB;
+			break;
+		case GSM_L1_CCCH_MODE_REQ:
+			l1.ccch_mode = m->ccch_mode.mode;
+			break;
+		case GSM_L1_RACH_REQ:
+			if (l1.mode != L1_MODE_CAMP || !l1.have_fn || l1.rach_pending)
+				break;
+			l1.rach_ra = m->rach_req.ra;
+			/* The request is taken at a frame start; the earliest burst is the frame being
+			 * published. L1CTL's offset counts from the frame that starts then, and a
+			 * burst never goes out in a frame TS0's uplink reserves for a dedicated
+			 * channel. */
+			l1.rach_fn = l1.fn + 1u + m->rach_req.offset;
+			while (!l1_rach_frame_ok(l1.rach_fn))
+				l1.rach_fn++;
+			l1.rach_pending = true;
+			break;
+		case GSM_L1_DM_EST_REQ: {
+			uint8_t nr = m->dm_est.chan_nr;
+
+			if (l1.mode != L1_MODE_CAMP || !l1.have_fn)
+				break;
+			l1.dm_sdcch8 = (nr & 0xF0u) == 0x40u;
+			l1.dm_sub = nr & 7u;
+			l1.dm_chan_nr = nr;
+			l1.dm_tsc = m->dm_est.tsc & 7u;
+			l1.dm_ta = 0;
+			l1.dm_cipher = m->dm_est.cipher;
+			memcpy(l1.dm_key, m->dm_est.key, GSM_L1_KEY_BYTES);
+			if (l1.dm_cipher)
+				l1_cipher_key(l1.dm_cipher, l1.dm_key, m->dm_est.key_len);
+			l1.tx_dcch.pending = false;
+			l1.tx_acch.pending = false;
+			l1.dm = true;
+			/* The receive of the cell's common channels ends here, as the stock's does once it
+			 * has the assignment (T-EL71-IDLE 8.2890 s, before the channel's first receive at
+			 * 8.3352 s); the channel's receives follow at the mid-frame interrupt. */
+			(void)l1_dsp_send(L1_CMD_BB_OFF, NULL, 0);
+			break;
+		}
+		case GSM_L1_DM_REL_REQ:
+			l1.dm = false;
+			l1.tx_dcch.pending = false;
+			l1.tx_acch.pending = false;
+			l1.dm_cipher = 0;
+			break;
+		case GSM_L1_DATA_REQ: {
+			struct l1_tx_slot *slot;
+
+			if (!l1.dm || m->data_req.chan_nr != l1.dm_chan_nr)
+				break;
+			slot = (m->data_req.link_id & GSM_L1_LINK_SACCH) ? &l1.tx_acch : &l1.tx_dcch;
+			if (slot->pending)
+				break; /* one block ahead is all the scheduler holds */
+			memcpy(slot->block, m->data_req.block, GSM_L1_BLOCK_BYTES);
+			slot->written = false;
+			slot->pending = true;
+			break;
+		}
+		case GSM_L1_PARAM_REQ:
+			l1.dm_ta = m->param.timing_advance & 0x3Fu;
+			l1.dm_power = m->param.tx_power;
+			break;
+		case GSM_L1_CRYPTO_REQ:
+			l1.dm_cipher = m->crypto.algo;
+			memcpy(l1.dm_key, m->crypto.key, GSM_L1_KEY_BYTES);
+			if (l1.dm_cipher)
+				l1_cipher_key(l1.dm_cipher, l1.dm_key, m->crypto.key_len);
+			break;
+		case GSM_L1_NEIGH_PM_REQ:
+			if (m->neigh_pm_req.n > L1_NB_MAX)
+				break;
+			l1.nb_n = m->neigh_pm_req.n;
+			for (unsigned int i = 0; i < l1.nb_n; i++) {
+				l1.nb[i].c = m->neigh_pm_req.n_cells[i].c;
+				l1.nb[i].tn = m->neigh_pm_req.n_cells[i].tn;
+				l1.nb[i].sum = 0;
+				l1.nb[i].count = 0;
+			}
+			l1.nb_at = 0;
+			break;
+		default:
+			break;
+	}
+}
+
+/* ---- the frame interrupt ---- */
+
+static unsigned int boot_frames;
+
+static void on_frame(int irq, void *arg) {
+	(void)irq;
+	(void)arg;
+	l1_sched_frame();
+}
+
+/* Mid-frame (INT1): the camp's step, once the frame's bursts are decoded (l1_camp.c). */
+static void on_mid(int irq, void *arg) {
+	(void)irq;
+	(void)arg;
+	if (l1.mode == L1_MODE_CAMP) {
+		l1_camp_frame_start();
+		l1_sched_camp_frame(l1.bank ^= 1u);
+	}
+	if (l1.ind.head != l1.ind_tail_seen && l1.wake)
+		hal_sem_post(l1.wake);
+	l1.ind_tail_seen = l1.ind.tail;
+}
+
+/*
+ * The frame interrupt (tick 0): the frame count, the requests, and the step of every mode but
+ * the camp's, whose windows and receives run at the mid-frame interrupt (so that its DSP
+ * commands follow the decode of the frame's last burst) and whose uplink blocks start here.
+ * Each step publishes the next frame's window in the other bank.
+ */
+void l1_sched_frame(void) {
+	struct gsm_l1_msg m;
+	unsigned int bank = l1.bank;
+	unsigned int ind_tail = l1.ind_tail_seen;
+
+	l1.frames++;
+	if (l1.mode != L1_MODE_CAMP)
+		l1.bank = bank ^= 1u;
+
+	while (l1_ring_get(&l1.req, &m))
+		l1_sched_apply(&m);
+	if (l1.have_fn)
+		l1.fn++;
+
+	switch (l1.mode) {
+		case L1_MODE_OFF:
+			/* The start-up sequence (gsm-l1.md fact 12): power-up, RF init, two quiet
+			 * frames, RF init again; then the idle windows. */
+			switch (boot_frames++) {
+				case 0:
+					hal_tpu_publish(bank, (const struct hal_tpu_event[]){{HAL_TPU_ADVANCE, 31, 0, 0}}, 1, 0x8000C000u);
+					break;
+				case 1:
+					l1_publish_rf_init(bank, true);
+					break;
+				case 2:
+				case 3:
+					l1_publish_quiet(bank);
+					break;
+				case 4:
+					l1_publish_rf_init(bank, false);
+					break;
+				default:
+					l1.mode = L1_MODE_IDLE;
+					l1_publish_idle(bank);
+					break;
+			}
+			break;
+		case L1_MODE_IDLE:
+			l1_publish_idle(bank);
+			break;
+		case L1_MODE_SCAN:
+			if (!l1_sched_scan_frame(bank)) {
+				l1_flush_scan();
+				l1.mode = L1_MODE_IDLE;
+				l1_publish_idle(bank);
+			}
+			break;
+		case L1_MODE_FBSB:
+			l1_sched_fbsb_frame(bank);
+			break;
+		case L1_MODE_CAMP:
+			l1_dsp_frame_ack();
+			l1_camp_frame_tx(); /* the uplink block and CCH_TX, at the frame start as the stock's */
+			break;
+	}
+	if (l1.ind.head != ind_tail && l1.wake)
+		hal_sem_post(l1.wake);
+	l1.ind_tail_seen = l1.ind.tail;
+}
+
+int l1_sched_start(void) {
+	int ret;
+
+	boot_frames = 0;
+	l1.mode = L1_MODE_OFF;
+	ret = hal_rf_board_init();
+	if (ret < 0)
+		return ret;
+	hal_afc_init();
+	hal_afc_set(HAL_AFC_START, true);
+	hal_tpu_init(HAL_TPU_FRAME_TICKS);
+	ret = hal_tpu_irq_attach(on_frame, NULL, 8);
+	if (ret == 0)
+		ret = hal_tpu_mid_irq_attach(on_mid, NULL, 8);
+	if (ret < 0)
+		return ret;
+	l1.bank = 0;
+	hal_tpu_mid_irq_tick(L1_MID_FRAME_TICKS);
+	hal_tpu_irq_enable(true);
+	hal_tpu_mid_irq_enable(true);
+	hal_tpu_start();
+	return 0;
+}
+
+void l1_sched_stop(void) {
+	hal_tpu_stop();
+	hal_tpu_irq_enable(false);
+	hal_tpu_mid_irq_enable(false);
+	l1.mode = L1_MODE_OFF;
+}

@@ -24,6 +24,7 @@
  * 23:3 and its address in bits 2:0. */
 #define R1 1u
 #define R2 2u
+#define R3 3u
 #define R1_BAND(b)     ((uint32_t)(b) << 3)
 #define R1_DIVIDER(d)  ((uint32_t)(d) << 5)
 #define R1_RECEIVE     (1u << 19)
@@ -142,6 +143,10 @@ uint32_t hal_rf_transmit(uint8_t band, uint16_t arfcn) {
 
 	return R1 | R1_DIVIDER(div) | R1_BAND(BAND_CODE[band]) |
 	        (tx_offset(band, arfcn) ? R1_TX_OFFSET : 0);
+}
+
+uint32_t hal_rf_transmit_aux(void) {
+	return R3 | 0x3F81u << 3;
 }
 
 uint32_t hal_rf_gain_r2(uint8_t r2) {
