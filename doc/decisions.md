@@ -701,3 +701,20 @@ measured in [S9.1](spikes/S9.1-app-load-speed.md):*
   emulator (mono and resampled files 0.996–1.0); to be explained (audiod/decoders). The equalizer
   curve, album thumbnails (SDK list rows with images) and a value column in option sheets are
   missing against the approved design.
+
+## D42. RAM-boot builds (T7.5) and the first S75 hardware runs
+
+*Coordinator, 2026-12-06, from T7.5's report (`doc/ramboot.md`) and the owner's runs:*
+- RAM-boot builds (`tools/fw89.py build --ram`) are the only way FW89 runs on hardware until the
+  owner decides on a flash write (D38). Their guarantees: no flash write or erase code (four
+  layers), PMIC writes limited to the stock's values (`hal/src/pmic/pmic_allow.c`), the card
+  read-only (NuttX patch 0003, adopted as a D28 patch), /data on a RAM disk, lowest backlight and
+  volume. `ramboot_test.py` is part of check.sh.
+- Flash builds take the stock's whole value 0x1D for SUPPLY_ENABLE_1 (proposed by T7.5; the
+  read-modify-write gives 0x3F, which the stock never writes) — to be done before any flash write.
+- **Hardware, owner's S75 (SW v47), 2026-12-06:** chip_id (SCU_CHIPID 0x1B10, revision 0x10, no
+  secure boot), the bare payload (SDRAM, PMIC watchdog) and full FW89 load and run. The cable is an
+  FT232R. The bsp host's speed switch races the adapter's FIFO (`drain()` returns before the bytes
+  leave); with a 20 ms pause (owner's local copy only, reported for the bsp) 460800, 614400 and
+  921600 work; 1228800 doesn't (the FT232R makes 1.2 MBd). Findings (ST PMIC 0x25, DSP stream on
+  v47, display, RS-MMC) are task H1's and T3.4b's.
