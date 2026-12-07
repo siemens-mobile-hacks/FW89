@@ -859,6 +859,6 @@ it must read GPIO3's pin function back again.
   until the EL71 slider can be tested).
 - "Reset settings" resets phone settings and the wallpaper; files, the music library, apps' own
   settings and the time are kept.
-- Open for the owner: About shows in the main menu as a fifth item (the approved menu has three);
-  hiding it needs a "hidden from menu" flag in the app definition. The boot image
-  (`assets/images/boot`) is exempt in `licenses.toml` until the owner confirms its licence.
+- Owner, 2026-12-07: About is not in the main menu; it is reached only from Settings' last row (a
+  "hidden from menu" flag in the app definition, T6.2). The boot image (`assets/images/boot`, the
+  Viktor89 snowflake) is CC0-1.0 ("the freest licence possible") and About lists it.
