@@ -1,0 +1,317 @@
+/* SPDX-License-Identifier: MIT */
+/*
+ * platform/sd against the scripted cards of fake_card.c: identification of SD, SDHC and MMC cards
+ * (RS-MMC 3.x, 2 GB byte mode, MMC 4.x sector mode with EXT_CSD), the stock's MMC sequence and
+ * limits (doc/hw/mmci.md facts 21-27: RCA 1, 200 kHz identification, at most 12 MHz, no CMD6),
+ * refusals (wrong voltage, a card that never gets ready, no card), and reads and writes with byte
+ * and sector addresses. Built with FW89_RAMBOOT it checks that no write reaches the card.
+ */
+#include <errno.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include <platform/sd.h>
+
+#include "../lib/check.h"
+#include "fake_card.h"
+
+#define V_27_36  0x00FF8000u /* 2.7-3.6 V */
+#define V_18     0x00000080u /* 1.65-1.95 V only */
+#define MAX_DATA 12000000u   /* the stock's data clock, MCLK / 2 */
+
+static const struct fc_spec SD1 = {
+        .kind = FC_SD1, .voltage = V_27_36, .blocks = 262144, .busy = 3, .tran_speed = 0x32};
+static const struct fc_spec SDHC = {.kind = FC_SDHC,
+        .voltage = V_27_36,
+        .sector = true,
+        .blocks = 15523840,
+        .busy = 3,
+        .structure = 1,
+        .tran_speed = 0x32};
+/* A 512 MB RS-MMC (MMC 3.x): CSD 1.2, 20 MHz. */
+static const struct fc_spec RSMMC = {.kind = FC_MMC,
+        .voltage = V_27_36,
+        .blocks = 1048576,
+        .busy = 12,
+        .structure = 2,
+        .spec_vers = 3,
+        .tran_speed = 0x2A,
+        .read_bl_len = 9};
+/* A 2 GB MMCmobile in byte mode: 1024-byte READ_BL_LEN, 26 MHz. */
+static const struct fc_spec MMC2G = {.kind = FC_MMC,
+        .voltage = V_27_36 | V_18,
+        .blocks = 4194304,
+        .busy = 2,
+        .structure = 2,
+        .spec_vers = 4,
+        .tran_speed = 0x32,
+        .read_bl_len = 10};
+/* An 8 GB MMCplus in sector mode, capacity only in EXT_CSD. */
+static const struct fc_spec MMC8G = {.kind = FC_MMC,
+        .voltage = V_27_36,
+        .sector = true,
+        .blocks = 15269888,
+        .busy = 5,
+        .structure = 3,
+        .spec_vers = 4,
+        .tran_speed = 0x32};
+
+static uint8_t buf[32 * 512];
+static uint8_t want[512];
+
+/* The commands an identification sent, in order, as "CMD0 CMD8 ..." (ACMDs as "A41"). */
+static void sequence(char *out, size_t size) {
+	size_t n = 0;
+
+	out[0] = 0;
+	for (unsigned int i = 0; i < fc.n_log && n + 8 < size; i++)
+		n += (size_t)snprintf(out + n, size - n, "%s%s%u", i ? " " : "",
+		        fc.log[i].app ? "A" : "CMD", fc.log[i].index);
+}
+
+/* Reads blocks one at a time and as one multiple-block run and compares with the card. */
+static void check_reads(uint32_t lba, uint32_t count) {
+	CHECK_INT(sd_read(lba, buf, count), 0);
+	for (uint32_t i = 0; i < count; i++) {
+		fc_block(lba + i, want);
+		CHECK(memcmp(buf + 512 * i, want, 512) == 0);
+	}
+	/* unaligned buffer: the bounce path */
+	CHECK_INT(sd_read(lba, buf + 1, 1), 0);
+	fc_block(lba, want);
+	CHECK(memcmp(buf + 1, want, 512) == 0);
+}
+
+static void check_write(uint32_t lba, uint32_t count) {
+	for (uint32_t i = 0; i < count * 512; i++)
+		buf[i] = (uint8_t)(i * 7 + lba);
+	int ret = sd_write(lba, buf, count);
+#if defined(FW89_RAMBOOT) && !defined(FW89_RAMBOOT_CARD_WRITE)
+	CHECK_INT(ret, -EROFS);
+	CHECK_INT(fc.blocks_written, 0);
+#else
+	CHECK_INT(ret, 0);
+	for (uint32_t i = 0; i < count; i++) {
+		fc_block(lba + i, want);
+		CHECK(memcmp(buf + 512 * i, want, 512) == 0);
+	}
+#endif
+}
+
+static void probe_ok(const struct fc_spec *spec, struct sd_info *info) {
+	fc_insert(spec);
+	CHECK_INT(sd_probe(), 0);
+	sd_get_info(info);
+	CHECK(info->present);
+	CHECK_INT(fc.violations, 0);
+	CHECK(fc.max_id_clock <= 400000u);
+	CHECK_INT(fc.max_id_clock, 200000);
+	CHECK_INT(fc_count(6, false), 0);
+}
+
+static void test_sd(void) {
+	struct sd_info info;
+	char seq[256];
+
+	probe_ok(&SD1, &info);
+	CHECK(!info.mmc);
+	CHECK(!info.high_capacity);
+	CHECK_STR(sd_type_name(&info), "sdsc");
+	CHECK_INT(info.csd.blocks, SD1.blocks);
+	CHECK_INT(info.clock_hz, MAX_DATA);
+	CHECK_INT(fc_count(1, false), 0);
+	CHECK_INT(fc_arg(16, false), 512);
+	sequence(seq, sizeof(seq));
+	CHECK_STR(seq, "CMD0 CMD8 CMD55 A41 CMD55 A41 CMD55 A41 CMD55 A41 CMD2 CMD3 CMD9 CMD7 CMD16");
+	fc_clear_log();
+	check_reads(1000, 20);
+	check_write(77, 3);
+	CHECK_INT(fc.violations, 0);
+	CHECK_INT(fc.max_data_clock, MAX_DATA);
+
+	probe_ok(&SDHC, &info);
+	CHECK(!info.mmc);
+	CHECK(info.high_capacity);
+	CHECK_STR(sd_type_name(&info), "sdhc");
+	CHECK_INT(info.csd.blocks, SDHC.blocks);
+	CHECK_INT(fc_count(16, false), 0);
+	fc_clear_log();
+	check_reads(SDHC.blocks - 20, 20);
+	CHECK_INT(fc.log[0].arg, SDHC.blocks - 20); /* block address */
+	check_write(SDHC.blocks - 1, 1);
+	CHECK_INT(sd_read(SDHC.blocks - 1, buf, 2), -ERANGE);
+	CHECK_INT(fc.violations, 0);
+}
+
+/* What every MMC identification must look like: the stock's sequence (fact 22) with FW89's two
+ * additions, CMD8 before CMD55 (the SD 2.0 probe) and the sector-mode bit in CMD1. */
+static void check_mmc_identification(const struct fc_spec *spec) {
+	char seq[512], want_seq[512];
+	size_t n;
+
+	sequence(seq, sizeof(seq));
+	n = (size_t)snprintf(want_seq, sizeof(want_seq), "CMD0 CMD8 CMD55 CMD0 CMD1");
+	for (unsigned int i = 0; i <= spec->busy; i++)
+		n += (size_t)snprintf(want_seq + n, sizeof(want_seq) - n, " CMD1");
+	snprintf(want_seq + n, sizeof(want_seq) - n, " CMD2 CMD3 CMD9 CMD7 %s",
+	        spec->sector ? "CMD8" : "CMD16");
+	CHECK_STR(seq, want_seq);
+	CHECK_INT(fc.log[4].arg, 0);          /* CMD1 inquiry, as the stock */
+	CHECK_INT(fc.log[5].arg, 0x40030000); /* the stock's window + sector mode */
+	CHECK_INT(fc_arg(3, false), 0x00010000);
+	CHECK_INT(fc_arg(9, false), 0x00010000);
+	CHECK_INT(fc_arg(7, false), 0x00010000);
+	for (unsigned int i = 0; i < fc.n_log; i++)
+		CHECK_INT(fc.log[i].clock_hz, i < fc.n_log - 1 ? 200000u : MAX_DATA);
+}
+
+static void test_rsmmc(void) {
+	struct sd_info info;
+
+	probe_ok(&RSMMC, &info);
+	check_mmc_identification(&RSMMC);
+	CHECK(info.mmc);
+	CHECK(!info.high_capacity);
+	CHECK_STR(sd_type_name(&info), "mmc");
+	CHECK_INT(info.rca, 1);
+	CHECK_INT(info.csd.blocks, RSMMC.blocks);
+	CHECK_INT(info.csd.spec_vers, 3);
+	CHECK_INT(info.csd.tran_speed, 20000000);
+	CHECK_INT(info.clock_hz, MAX_DATA);
+	CHECK_INT(info.cid.mid, 0x15);
+	CHECK_STR(info.cid.oid, "01");
+	CHECK_STR(info.cid.pnm, "RSMMC1");
+	CHECK_INT(info.cid.year, 2006);
+	CHECK(!info.csd.write_protected);
+
+	fc_clear_log();
+	check_reads(0, 1);
+	CHECK_INT(fc.log[0].index, 17);
+	check_reads(RSMMC.blocks - 32, 32);
+	CHECK_INT(fc_count(18, false), 2);
+	CHECK_INT(fc_count(12, false), 2);
+	CHECK_INT(fc_arg(18, false), (RSMMC.blocks - 32) * 512u); /* byte address */
+	check_write(4096, 1);
+	check_write(5000, 17);
+	CHECK_INT(sd_read(RSMMC.blocks, buf, 1), -ERANGE);
+	CHECK_INT(fc.violations, 0);
+	CHECK_INT(fc.max_data_clock, MAX_DATA);
+
+	CHECK(sd_alive());
+	struct sd_info again;
+	CHECK_INT(sd_probe(), 0);
+	sd_get_info(&again);
+	CHECK_INT(again.generation, info.generation + 1);
+}
+
+static void test_mmc_2g(void) {
+	struct sd_info info;
+
+	probe_ok(&MMC2G, &info);
+	check_mmc_identification(&MMC2G);
+	CHECK_STR(sd_type_name(&info), "mmc");
+	CHECK_INT(info.csd.blocks, 4194304);
+	CHECK_INT(info.csd.tran_speed, 26000000); /* MMC multiplier 2.6, not SD's 2.5 */
+	CHECK_INT(fc_arg(16, false), 512);
+	fc_clear_log();
+	check_reads(4194304 - 16, 16);
+	CHECK_INT(fc.log[0].arg, (4194304u - 16u) * 512u);
+	check_write(4194304 - 1, 1);
+	CHECK_INT(fc.violations, 0);
+}
+
+static void test_mmc_sector(void) {
+	struct sd_info info;
+
+	probe_ok(&MMC8G, &info);
+	check_mmc_identification(&MMC8G);
+	CHECK(info.mmc);
+	CHECK(info.high_capacity);
+	CHECK_STR(sd_type_name(&info), "mmchc");
+	CHECK_INT(info.csd.blocks, MMC8G.blocks);
+	CHECK_INT(info.ocr & 0x60000000u, 0x40000000u);
+	CHECK_INT(fc_count(16, false), 0);
+	fc_clear_log();
+	/* past 4 GiB: only a block address can say this */
+	check_reads(MMC8G.blocks - 16, 16);
+	CHECK_INT(fc.log[0].arg, MMC8G.blocks - 16);
+	check_write(MMC8G.blocks - 2, 2);
+	CHECK_INT(sd_read(MMC8G.blocks - 1, buf, 2), -ERANGE);
+	CHECK_INT(fc.violations, 0);
+	CHECK_INT(fc.max_data_clock, MAX_DATA);
+
+	/* sector mode without EXT_CSD (claims MMC 3.x): refused, EXT_CSD never asked for */
+	struct fc_spec odd = MMC8G;
+	odd.spec_vers = 3;
+	fc_insert(&odd);
+	CHECK_INT(sd_probe(), -EMEDIUMTYPE);
+	CHECK_INT(fc.violations, 0);
+	CHECK_INT(fc_count(8, false), 1); /* only the SD probe */
+}
+
+static void test_mmc_clock_and_wp(void) {
+	struct sd_info info;
+	struct fc_spec slow = RSMMC;
+
+	slow.tran_speed = 0x29; /* 2 MHz */
+	probe_ok(&slow, &info);
+	CHECK_INT(info.clock_hz, 2000000);
+	fc_clear_log();
+	check_reads(10, 2);
+	CHECK_INT(fc.max_data_clock, 2000000);
+
+	struct fc_spec wp = RSMMC;
+	wp.tmp_write_protect = true;
+	probe_ok(&wp, &info);
+	CHECK(info.csd.write_protected);
+}
+
+static void test_refusals(void) {
+	struct sd_info info;
+
+	fc_insert(NULL);
+	CHECK_INT(sd_probe(), -ENODEV);
+	sd_get_info(&info);
+	CHECK(!info.present);
+	CHECK_INT(sd_read(0, buf, 1), -ENODEV);
+
+	/* 1.8 V only: refused after the inquiry, before a CMD1 that would make it inactive */
+	struct fc_spec low = RSMMC;
+	low.voltage = V_18;
+	fc_insert(&low);
+	CHECK_INT(sd_probe(), -EMEDIUMTYPE);
+	CHECK_INT(fc_count(1, false), 1);
+	CHECK_INT(fc.violations, 0);
+
+	struct fc_spec stuck = RSMMC;
+	stuck.never_ready = true;
+	fc_insert(&stuck);
+	CHECK_INT(sd_probe(), -ETIMEDOUT);
+	CHECK(fc_count(1, false) > 10);
+	CHECK_INT(fc_count(2, false), 0);
+	sd_get_info(&info);
+	CHECK(!info.present);
+
+	/* a card that is not MMC either: nothing answers CMD1 */
+	struct fc_spec sd_stuck = SD1;
+	sd_stuck.never_ready = true;
+	fc_insert(&sd_stuck);
+	CHECK_INT(sd_probe(), -ETIMEDOUT);
+	CHECK_INT(fc_count(1, false), 0);
+}
+
+int main(void) {
+	CHECK_INT(sd_init(), 0);
+	test_sd();
+	test_rsmmc();
+	test_mmc_2g();
+	test_mmc_sector();
+	test_mmc_clock_and_wp();
+	test_refusals();
+#if defined(FW89_RAMBOOT) && !defined(FW89_RAMBOOT_CARD_WRITE)
+	return check_result("sd_card (RAM boot: writes refused)");
+#else
+	return check_result("sd_card");
+#endif
+}

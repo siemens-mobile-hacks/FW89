@@ -14,8 +14,13 @@ then runs, each on a fresh boot:
            new card generation, a file reads again;
   image    a 128 MiB FAT32 image with an MBR: a 5 MiB file and a Cyrillic-named file written by
            "fw89 fs write"; the instance stopped and the image booted again: both read back
-           ("fw89 fs check") and an original file checksummed; on the host fsck.vfat -n passes on
-           the image and the 5 MiB file copied out with mtools equals the expected bytes.
+           ("fw89 fs check") and the original files checksummed; on the host fsck.vfat -n passes
+           on the image and the 5 MiB file copied out with mtools equals the expected bytes.
+  mmc      the image step with the 128 MiB image as an MMC card (byte addressing): QEMU's eMMC
+           model attached to the MCI's card bus with -device, because --sdcard presents only SD
+           cards (doc/emu-gaps/2026-12-06-no-mmc-card.md); storaged must report "mmc" at
+           12 MHz with RCA 1 (doc/hw/mmci.md facts 21-27);
+  mmchc    the same with a 4 GiB image: an MMC card in sector mode, its capacity from EXT_CSD.
 Prints "throughput: ..." and "hotplug: ..." lines, then "PASS <board>: card" or FAIL lines. Every
 instance is stopped.
 
@@ -37,7 +42,7 @@ EMU = [sys.executable, str(ROOT / 'tools/emu/emu.py')]
 FW89 = [sys.executable, str(ROOT / 'tools/fw89.py')]
 FW89IMG = str(ROOT / 'tools/fw89img/fw89img')
 GEN = [sys.executable, str(ROOT / 'test/fixtures/card/gen.py')]
-STEPS = ('nocard', 'dir', 'image')
+STEPS = ('nocard', 'dir', 'image', 'mmc', 'mmchc')
 BIG = ('/card/big5.dat', 5 << 20, 77)
 CYRILLIC = ('/card/Документы/запись.dat', 33333, 78)
 SLOT = '/machine/peripheral/SD_SLOT'
@@ -87,11 +92,16 @@ class Phone:
                 raise Failure(f'no {pattern!r} within {timeout} s')
             time.sleep(0.2)
 
-    def boot(self, card=None):
+    def boot(self, card=None, mmc=None):
+        """card: --sdcard DIR|IMG (emu.py copies an image); mmc: an image used in place as an
+        MMC card (QEMU's eMMC model on the MCI's card bus)."""
         args = ['start', self.name, '--device', f'siemens-{self.a.board}', '--flash', self.flash,
                 '--serial']
         if card:
             args += ['--sdcard', card]
+        if mmc:
+            args += ['--', '-drive', f'if=none,id=mmc0,format=raw,file={Path(mmc).resolve()}',
+                     '-device', 'emmc,drive=mmc0,bus=CARD']
         emu(*args)
         self.running = True
         self.wait(0, r'fw89_main: bus (OK|FAIL)')
@@ -221,43 +231,78 @@ def step_dir(phone, work):
           f'(generation {gen0} -> {info["gen"]}, {info["cd-events"]} detect edges)', flush=True)
 
 
-def step_image(phone, work):
-    img = work / 'card.img'
-    run(GEN + ['image', img], stdout=subprocess.DEVNULL)
+def copy_sparse(src, dst):
+    run(['cp', '--sparse=always', src, dst])
+
+
+def image_cycle(phone, work, label, mib, mmc_type=None):
+    """Writes two files, reboots, reads everything back, fsck and mtools on the host. With
+    mmc_type the image is an MMC card and storaged must name that type."""
+    img = work / f'{label}.img'
+    run(GEN + ['image', img, '--mib', mib], stdout=subprocess.DEVNULL)
     manifest = json.loads(img.with_suffix('.json').read_text())
-    log = phone.boot(img)
+    if mmc_type:
+        card = work / f'{label}-run.img'
+        copy_sparse(img, card)
+        log = phone.boot(mmc=card)
+        m = re.search(r'storaged: card (\d+) blocks \d+ MiB (\S+) clock (\d+) cid ', log)
+        if not m or m[2] != mmc_type or int(m[1]) != (mib << 11) or m[3] != '12000000':
+            raise Failure(f'{label}: storaged: {m[0] if m else "no card line"}, expected '
+                          f'{mib << 11} blocks {mmc_type} clock 12000000')
+    else:
+        log = phone.boot(img)
     if 'storaged: mounted /card' not in log:
-        raise Failure('image: /card not mounted at boot')
+        raise Failure(f'{label}: /card not mounted at boot')
+    if phone.ls('/card') != expect_tree(manifest, ''):
+        raise Failure(f'{label}: /card lists {sorted(phone.ls("/card"))}')
     for path, size, seed in (BIG, CYRILLIC):
         out = phone.cmd(f'fs write {path} {size} {seed}', r'fs: write [^\n]*', timeout=600)
         if f'fs: write {path} {size} ok' not in out:
-            raise Failure(f'image: fs write {path}: {out.strip()[-120:]}')
+            raise Failure(f'{label}: fs write {path}: {out.strip()[-120:]}')
     phone.stop()
-    written = work / 'card-written.img'
-    shutil.copyfile(phone.run_dir / 'sdcard.img', written)
+    written = work / f'{label}-written.img'
+    copy_sparse(card if mmc_type else phone.run_dir / 'sdcard.img', written)
 
-    log = phone.boot(written)
+    log = phone.boot(mmc=written) if mmc_type else phone.boot(written)
     if 'storaged: mounted /card' not in log:
-        raise Failure('image: /card not mounted after the reboot')
+        raise Failure(f'{label}: /card not mounted after the reboot')
     for path, size, seed in (BIG, CYRILLIC):
         out = phone.cmd(f'fs check {path} {size} {seed}', r'fs: check [^\n]*', timeout=600)
         if f'fs: check {path} ok' not in out:
-            raise Failure(f'image: after the reboot {path}: {out.strip()[-120:]}')
-    checked = check_files(phone, [e for e in manifest if e['path'] != gen.BENCH], 'image')
+            raise Failure(f'{label}: after the reboot {path}: {out.strip()[-120:]}')
+    checked = check_files(phone, [e for e in manifest if e['path'] != gen.BENCH], label)
+    info = phone.info()
     phone.stop()
-    final = work / 'card-final.img'
-    shutil.copyfile(phone.run_dir / 'sdcard.img', final)
+    final = work / f'{label}-final.img'
+    copy_sparse(written if mmc_type else phone.run_dir / 'sdcard.img', final)
 
     r = subprocess.run(GEN + ['fsck', final], cwd=ROOT, capture_output=True, text=True)
     if r.returncode:
-        raise Failure(f'image: fsck.vfat -n: {(r.stdout + r.stderr).strip()[-300:]}')
-    out = work / 'big5.dat'
+        raise Failure(f'{label}: fsck.vfat -n: {(r.stdout + r.stderr).strip()[-300:]}')
+    out = work / f'{label}-big5.dat'
     run(GEN + ['get', final, BIG[0][len('/card/'):], out])
     if out.read_bytes() != gen.stream(BIG[1], BIG[2]):
-        raise Failure('image: the 5 MiB file copied out with mtools differs')
-    print(f'image: 5 MiB and Cyrillic-named files written, read back after a reboot, '
+        raise Failure(f'{label}: the 5 MiB file copied out with mtools differs')
+    kind = f'{mmc_type} card (sdhc {info["sdhc"]} mmc {info["mmc"]}, clock {info["clock"]} Hz), ' \
+        if mmc_type else ''
+    print(f'{label}: {kind}5 MiB and Cyrillic-named files written, read back after a reboot, '
           f'{checked} original files match; fsck.vfat -n clean; mtools copy matches '
           f'(crc {zlib.crc32(out.read_bytes()):08X})', flush=True)
+    for p in (img, written, final, card if mmc_type else None):
+        if p:
+            p.unlink(missing_ok=True)
+
+
+def step_image(phone, work):
+    image_cycle(phone, work, 'image', 128)
+
+
+def step_mmc(phone, work):
+    image_cycle(phone, work, 'mmc', 128, 'mmc')
+
+
+def step_mmchc(phone, work):
+    image_cycle(phone, work, 'mmchc', 4096, 'mmchc')
 
 
 def main():

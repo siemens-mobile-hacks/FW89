@@ -1,8 +1,9 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * The SD protocol on hal/mmci (doc/hw/mmci.md, "Sequence"): identification at 200 kHz with the
- * stock's 2.8-3.0 V window plus CMD8 and SDHC, transfers of up to HAL_MMCI_MAX_BLOCKS per
- * command, three attempts per transfer, and presence by probing (D25).
+ * The SD and MMC protocols on hal/mmci (doc/hw/mmci.md, "Sequence"): identification at 200 kHz
+ * with the stock's 2.8-3.0 V window, SD plus CMD8 and SDHC, MMC as the stock does it plus sector
+ * mode; the 1-bit bus at no more than the stock's 12 MHz; transfers of up to HAL_MMCI_MAX_BLOCKS
+ * per command, three attempts per transfer, and presence by probing (D25).
  */
 #include <errno.h>
 #include <stdbool.h>
@@ -17,8 +18,10 @@
 #define ID_HZ        200000u     /* the stock's identification clock (fact 6) */
 #define MAX_HZ       25000000u   /* default speed; hal_mmci caps it at MCLK / 2 */
 #define OCR_WINDOW   0x00030000u /* 2.8-3.0 V, as the stock asks (fact 15) */
-#define OCR_HCS      (1u << 30)
+#define OCR_HCS      (1u << 30)  /* SD: high capacity; MMC: sector mode (access mode 10b) */
+#define OCR_ACCESS   (3u << 29)
 #define OCR_BUSY     (1u << 31)
+#define MMC_RCA      1u     /* the stock's (doc/hw/mmci.md fact 22) */
 #define CMD8_ARG     0x1AAu /* 2.7-3.6 V, check pattern 0xAA */
 #define INIT_MS      1000u
 #define BUSY_MS      1000u
@@ -29,6 +32,7 @@
 
 #define R1_READY    (1u << 8)
 #define R1_STATE(r) (((r) >> 9) & 0xFu)
+#define STATE_IDENT 2u
 #define STATE_TRAN  4u
 /* OUT_OF_RANGE, ADDRESS_ERROR, BLOCK_LEN_ERROR, WP_VIOLATION, LOCK_UNLOCK_FAILED, CARD_ECC_FAILED,
  * CC_ERROR, ERROR: errors of the command just answered. */
@@ -75,12 +79,78 @@ static int app_cmd(unsigned int index, uint32_t arg, enum hal_mmci_resp type, ui
 	return ret < 0 ? ret : hal_mmci_cmd(index, arg, type, r);
 }
 
-/* An MMC card answers CMD1 (in the idle state), an SD card doesn't. */
-static bool is_mmc(void) {
+/* After CMD9: selects the card and moves the bus to the card's speed, at most MAX_HZ. */
+static int select_card(void) {
 	uint32_t r[4];
+	int ret = hal_mmci_cmd(7, (uint32_t)info.rca << 16, HAL_MMCI_RESP_SHORT, r);
+
+	if (ret < 0)
+		return ret;
+	uint32_t hz = info.csd.tran_speed ? info.csd.tran_speed : ID_HZ;
+	info.clock_hz = hal_mmci_set_clock(hz < MAX_HZ ? hz : MAX_HZ);
+	return 0;
+}
+
+/*
+ * MMC, RS-MMC and MMCmobile (doc/hw/mmci.md facts 21-27): the stock's CMD0, CMD1 inquiry, CMD1
+ * with the 2.8-3.0 V window until ready, CMD2, CMD3 with RCA 1, CMD9, CMD7. FW89 adds the
+ * sector-mode bit to CMD1 and, for a card in sector mode, reads EXT_CSD for its capacity. No
+ * CMD6: the bus stays 1-bit at the default timing.
+ */
+static int identify_mmc(void) {
+	uint32_t r[4], raw[4];
+	int ret;
 
 	hal_mmci_cmd(0, 0, HAL_MMCI_RESP_NONE, NULL);
-	return hal_mmci_cmd(1, OCR_WINDOW, HAL_MMCI_RESP_SHORT_NOCRC, r) == 0;
+	ret = hal_mmci_cmd(1, 0, HAL_MMCI_RESP_SHORT_NOCRC, r);
+	if (ret < 0)
+		return ret == -ETIMEDOUT ? -ENODEV : ret;
+	if ((r[0] & OCR_WINDOW) == 0)
+		return -EMEDIUMTYPE;
+
+	uint64_t start = hal_time_us();
+	for (;;) {
+		ret = hal_mmci_cmd(1, OCR_WINDOW | OCR_HCS, HAL_MMCI_RESP_SHORT_NOCRC, r);
+		if (ret < 0)
+			return ret;
+		if (r[0] & OCR_BUSY)
+			break;
+		if (hal_time_us() - start > INIT_MS * 1000u)
+			return -ETIMEDOUT;
+		hal_msleep(10);
+	}
+	info.mmc = true;
+	info.ocr = r[0];
+	info.high_capacity = (info.ocr & OCR_ACCESS) == OCR_HCS;
+
+	if ((ret = hal_mmci_cmd(2, 0, HAL_MMCI_RESP_LONG, raw)) < 0)
+		return ret;
+	mmc_parse_cid(raw, &info.cid);
+	if ((ret = hal_mmci_cmd(3, MMC_RCA << 16, HAL_MMCI_RESP_SHORT, r)) < 0)
+		return ret;
+	if ((r[0] & R1_ERRORS) || R1_STATE(r[0]) != STATE_IDENT)
+		return -EIO;
+	info.rca = MMC_RCA;
+	if ((ret = hal_mmci_cmd(9, (uint32_t)info.rca << 16, HAL_MMCI_RESP_LONG, raw)) < 0)
+		return ret;
+	if ((ret = mmc_parse_csd(raw, &info.csd)) < 0)
+		return ret;
+	if ((ret = select_card()) < 0)
+		return ret;
+
+	if (!info.high_capacity)
+		return hal_mmci_cmd(16, SD_BLOCK, HAL_MMCI_RESP_SHORT, r);
+	/* Sector mode exists from MMC 4.2 on, which has EXT_CSD (CMD8, one 512-byte block). */
+	if (info.csd.spec_vers < 4)
+		return -EMEDIUMTYPE;
+	uint32_t r1 = 0;
+	ret = hal_mmci_read(8, 0, bounce, 1, &r1);
+	if (ret == 0 && (r1 & R1_ERRORS))
+		ret = -EIO;
+	if (ret < 0)
+		return ret;
+	info.csd.blocks = mmc_ext_csd_blocks(bounce);
+	return info.csd.blocks ? 0 : -EMEDIUMTYPE;
 }
 
 static int identify(void) {
@@ -103,8 +173,9 @@ static int identify(void) {
 	uint64_t start = hal_time_us();
 	for (;;) {
 		ret = app_cmd(41, OCR_WINDOW | (info.v2 ? OCR_HCS : 0), HAL_MMCI_RESP_SHORT_NOCRC, r);
+		/* An MMC card doesn't know CMD55 (nor CMD8); the stock takes that as "MMC" too. */
 		if (ret == -ETIMEDOUT && !info.v2)
-			return is_mmc() ? -EMEDIUMTYPE : -ENODEV;
+			return identify_mmc();
 		if (ret < 0)
 			return ret == -ETIMEDOUT ? -ENODEV : ret;
 		if (r[0] & OCR_BUSY)
@@ -130,13 +201,10 @@ static int identify(void) {
 		return ret;
 	if ((info.csd.structure == 1) != info.high_capacity)
 		return -EMEDIUMTYPE;
-	if ((ret = hal_mmci_cmd(7, (uint32_t)info.rca << 16, HAL_MMCI_RESP_SHORT, r)) < 0)
+	if ((ret = select_card()) < 0)
 		return ret;
 	if (!info.high_capacity && (ret = hal_mmci_cmd(16, SD_BLOCK, HAL_MMCI_RESP_SHORT, r)) < 0)
 		return ret;
-
-	uint32_t hz = info.csd.tran_speed ? info.csd.tran_speed : ID_HZ;
-	info.clock_hz = hal_mmci_set_clock(hz < MAX_HZ ? hz : MAX_HZ);
 	return 0;
 }
 

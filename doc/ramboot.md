@@ -243,6 +243,56 @@ On the EL71 the same with `el71` in the paths.
    - `dif: DMA timeout: …` (two lines): the display's pixel DMA didn't finish; note both lines.
 5. **Back to stock:** take the battery out. Nothing on the phone was changed.
 
+## Reading the S75's RS-MMC card (T3.4b)
+
+The first S75 RAM boot printed `storaged: card unusable -124 (cd low)`: the card answered as an
+MMC card, which FW89 refused then. FW89 now reads MMC, RS-MMC and MMCmobile cards
+([hw/mmci.md](hw/mmci.md) facts 21–27). This step reads the owner's card without changing it.
+
+- **Payload:** the debug RAM-boot build, read-only card (the default; **not** `--card-write`):
+  `python3 tools/fw89.py build --board s75 --ram --debug` → `build/s75-ram-debug/fw89-s75.bin`.
+- **Risk class (D38): none.** The card is driven only with the stock S75's values for MMC cards:
+  identification at 200 kHz, voltage window 2.8–3.0 V (OCR 0x00030000, the 2.9 V regulator),
+  RCA 1, data at 12 MHz on the 1-bit bus, no bus-width or high-speed switch (no CMD6). The
+  commands beyond the stock's are reads: CMD8 at the start (an MMC card ignores it in that state;
+  it already got it in the first run), the sector-mode bit in CMD1, and on a card over 2 GB one
+  512-byte EXT_CSD read. Nothing is written: FAT mounts the card read-only and `platform/sd`
+  refuses writes (two layers, above). The PMIC sees only the allow-listed stock writes.
+- **Steps** (card in the phone, as it is; charger unplugged):
+  ```sh
+  # 921600 needs the host fix under "Speed" above; without it use 115200 in both lines
+  third_party/bsp/boot.sh -d /dev/ttyUSB0 --speed 921600 build/s75-ram-debug/fw89-s75.bin
+  # after "fw89_main: ui …" (the card works without the UI): Ctrl-C, then
+  picocom --baud 921600 --noreset /dev/ttyUSB0
+  fw89 card info
+  fw89 fs ls /card
+  fw89 card sum /card/<a file you also have on the PC>
+  fw89 card raw 2048
+  ```
+- **Expected** (an example: blocks, size and CID depend on the card; "mmchc" instead of "mmc" for
+  a card over 2 GB):
+  ```
+  storaged: card 1003520 blocks 490 MiB mmc clock 12000000 cid 15 01 RSMMC1 (cd low)
+  storaged: mounted /card read-only
+  card: info state mounted error 0 blocks 1003520 sdhc 0 mmc 1 clock 12000000 gen 1 cd low ...
+  fs: ls <the card's files and folders, with sizes> ... fs: ls done
+  card: sum <size> <CRC-32> us <us> kib/s <k>
+  card: raw 2048 us <us> kib/s <k>
+  ```
+  The CRC-32 must equal the PC's (`python3 -c "import sys, zlib;
+  print('%08X' % zlib.crc32(open(sys.argv[1], 'rb').read()))" FILE`). The emulator gives about
+  1400 KiB/s raw at 12 MHz; a real card may be slower.
+- **If it fails,** note the line and stop: `card unusable -110` (ETIMEDOUT: the card stayed busy
+  in CMD1 for 1 s; the stock allows 5 s), `-124` (EMEDIUMTYPE: no 2.8–3.0 V bit, or a sector-mode
+  card without EXT_CSD), `-5` (EIO: an error bit in a response), `mount failed` (not FAT),
+  `sd: read … failed (-84), retrying` lines (CRC errors on the bus: the pull-up question of
+  [hw/mmci.md](hw/mmci.md) fact 12). None of these changes the card or the phone.
+- **Rehearsed in the emulator:** `test/emu/ramboot_test.py --board s75 --payload fw89 --card mmc`
+  loads the same payload through `boot.sh` with an MMC card (QEMU's eMMC model,
+  [emu-gaps/2026-12-06-no-mmc-card.md](emu-gaps/2026-12-06-no-mmc-card.md)) and checks the
+  `mmc … clock 12000000` line, the read-only mount, a refused write, MP3 playback from the card
+  and that the card image is byte-identical afterwards.
+
 ## What can still change the phone's state, and how it is prevented
 
 | What | Why it's safe or how it's prevented |

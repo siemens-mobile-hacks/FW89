@@ -1,12 +1,13 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * The memory card (doc/hw/mmci.md): SD 1.x, SD 2.0 standard and high capacity cards on the
- * MMCI, 512-byte blocks. Presence is decided by probing the card, at boot and after every card
- * detect edge, never by the detect pin's level (D25); the level is only reported.
+ * The memory card (doc/hw/mmci.md): SD 1.x, SD 2.0 standard and high capacity cards, and MMC,
+ * RS-MMC and MMCmobile cards (byte and sector addressing) on the MMCI's 1-bit bus, 512-byte
+ * blocks. Presence is decided by probing the card, at boot and after every card detect edge,
+ * never by the detect pin's level (D25); the level is only reported.
  *
  * Threads: every call but sd_wait_event is serialised by one lock; sd_wait_event is for one
  * thread (storaged). Errors are negative errno values: -ENODEV (no card, or the card went
- * away), -EMEDIUMTYPE (a card FW89 does not support: MMC, SDUC, wrong voltage), -EIO,
+ * away), -EMEDIUMTYPE (a card FW89 does not support: SDUC, wrong voltage), -EIO,
  * -ETIMEDOUT, -EINVAL, -ERANGE (blocks past the end).
  */
 #pragma once
@@ -16,21 +17,22 @@
 
 #define SD_BLOCK 512u
 
-/* Fields of the CID register (SD Physical Layer 5.2). */
+/* Fields of the CID register (SD Physical Layer 5.2; MMC: JESD84 7.2). */
 struct sd_cid {
 	uint8_t mid;   /* manufacturer */
-	char oid[3];   /* OEM/application, 2 characters */
-	char pnm[6];   /* product name, 5 characters */
+	char oid[3];   /* OEM/application: SD 2 characters; MMC 2 hex digits of its 8-bit OID */
+	char pnm[7];   /* product name: SD 5 characters, MMC 6 */
 	uint8_t prv;   /* revision, BCD n.m */
 	uint32_t psn;  /* serial number */
 	uint16_t year; /* manufacturing date */
 	uint8_t month;
 };
 
-/* Fields of the CSD register (SD Physical Layer 5.3), versions 1.0 and 2.0. */
+/* Fields of the CSD register (SD Physical Layer 5.3, versions 1.0 and 2.0; MMC: JESD84 7.3). */
 struct sd_csd {
-	uint8_t structure;   /* 0: version 1.0, 1: version 2.0 */
-	uint32_t blocks;     /* capacity in 512-byte blocks */
+	uint8_t structure;   /* SD: 0 version 1.0, 1 version 2.0; MMC: CSD_STRUCTURE 0-3 */
+	uint8_t spec_vers;   /* MMC only: SPEC_VERS (4: MMC 4.x, which has an EXT_CSD) */
+	uint32_t blocks;     /* capacity in 512-byte blocks (MMC in sector mode: from EXT_CSD) */
 	uint32_t tran_speed; /* maximum bus clock, Hz */
 	uint16_t ccc;        /* command classes */
 	bool write_protected;
@@ -44,10 +46,27 @@ int sd_parse_csd(const uint32_t r[4], struct sd_csd *csd);
 /* The TRAN_SPEED byte's rate in Hz; 0 for a reserved code. */
 uint32_t sd_tran_speed_hz(uint8_t code);
 
+void mmc_parse_cid(const uint32_t r[4], struct sd_cid *cid);
+/*
+ * An MMC CSD (any CSD_STRUCTURE). blocks comes from C_SIZE, which a sector-mode card sets to
+ * 0xFFF; its capacity is mmc_ext_csd_blocks(). 0, or -EMEDIUMTYPE for an impossible block length.
+ */
+int mmc_parse_csd(const uint32_t r[4], struct sd_csd *csd);
+/* MMC's TRAN_SPEED: the same units as SD, its own multipliers (2.6, 5.2). */
+uint32_t mmc_tran_speed_hz(uint8_t code);
+/* SEC_COUNT of an EXT_CSD (512 bytes): the capacity of a sector-mode card in 512-byte blocks. */
+uint32_t mmc_ext_csd_blocks(const uint8_t ext_csd[512]);
+
+/* EXT_CSD bytes (JESD84 7.4) FW89 reads. */
+#define MMC_EXT_CSD_REV       192
+#define MMC_EXT_CSD_CARD_TYPE 196
+#define MMC_EXT_CSD_SEC_COUNT 212
+
 struct sd_info {
 	bool present;
-	bool high_capacity;  /* SDHC: block addressing */
-	bool v2;             /* answered CMD8 */
+	bool mmc;            /* an MMC card (identified with CMD1) */
+	bool high_capacity;  /* SDHC or MMC in sector mode: block addressing */
+	bool v2;             /* SD only: answered CMD8 */
 	uint32_t generation; /* counts successful probes; a new card gets a new number */
 	uint32_t ocr;
 	uint16_t rca;
@@ -85,6 +104,8 @@ bool sd_alive(void);
 void sd_release(void);
 
 void sd_get_info(struct sd_info *info);
+/* "sdsc", "sdhc", "mmc" or "mmchc" (sector mode). */
+const char *sd_type_name(const struct sd_info *info);
 void sd_get_stats(struct sd_stats *stats);
 
 /* MMC_CD's level, for logs only (true = high). */

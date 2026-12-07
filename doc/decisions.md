@@ -736,3 +736,14 @@ that there is no delay and it doesn't use up RAM?"; measured in [S9.2](spikes/S9
   8Mb on S75 too"), taken from `/data`, so installing apps later needs no move of users' `/data`
   (task T7.3a). The owner wants users to be able to change its size some day, but **resizing is
   not designed now** ("let's not get more into resizing for now"): T7.3a only reserves the area.
+
+## D44. MMC and RS-MMC cards (T3.4b; amends D32)
+
+*Coordinator, 2026-12-06, from T3.4b's report and `doc/hw/mmci.md` facts 21–27:*
+- MMC, RS-MMC and MMCmobile cards (byte and sector addressing) are supported in v1 with the
+  stock's values: OCR 2.8–3.0 V, RCA 1 assigned by the phone, 200 kHz set-up, data clock up to
+  12 MHz, 1-bit bus, no CMD6. Tested on QEMU's unmodified eMMC model (attached by hand, see
+  `doc/emu-gaps/2026-12-06-no-mmc-card.md`) and host tests against a scripted card.
+- FW89's four differences from the stock (CMD8 first, CMD1 with the sector-mode bit, one EXT_CSD
+  read on cards over 2 GB, a 10 ms poll for up to 1 s, multi-block transfers) are reads or
+  arguments a card ignores: risk class "none" under D38.
