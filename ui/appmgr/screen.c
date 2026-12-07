@@ -8,7 +8,6 @@
 #include <string.h>
 
 #include "ui/core.h"
-#include "ui_images.h"
 
 char *ui_strdup(const char *s) {
 	if (!s)
@@ -74,7 +73,7 @@ void ui_screen_build(fw89_screen *s) {
 	ui_set_bg(s->obj, UI_C_BG, LV_OPA_COVER);
 	if (s->wall) {
 		lv_obj_t *wall = lv_image_create(s->obj);
-		lv_image_set_src(wall, ui_img_wall[ui_theme_get()]);
+		lv_image_set_src(wall, ui_wallpaper());
 	}
 	s->status = ui_statusbar_create(s->obj, !s->noclock);
 	s->counter = NULL;

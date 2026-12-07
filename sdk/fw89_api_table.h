@@ -10,7 +10,7 @@
 
 #include <fw89/fw89.h>
 
-#define FW89_API_COUNT 124
+#define FW89_API_COUNT 125
 
 struct fw89_api {
 	unsigned version; /* FW89_API_VERSION */
@@ -139,6 +139,7 @@ struct fw89_api {
 	void (*fw89_sheet)(fw89_screen *s, const char *title, const char *const *items, unsigned count, unsigned focus, void (*chosen)(fw89_screen *s, int index));
 	void (*fw89_progress_show)(fw89_screen *s, uint16_t icon, const char *title, void (*cancelled)(fw89_screen *s));
 	void (*fw89_progress_update)(fw89_screen *s, const char *item, const char *counts, unsigned percent, const char *bytes);
+	int (*fw89_wallpaper_set)(const char *path);
 };
 
 /* The firmware's table (sdk/src/api_table.c). */
@@ -270,4 +271,5 @@ struct fw89_api {
 		fw89_sheet, \
 		fw89_progress_show, \
 		fw89_progress_update, \
+		fw89_wallpaper_set, \
 	}

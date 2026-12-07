@@ -152,6 +152,11 @@ conventions above.
 | `menu` | **List (approved):** Music, Files, Settings, each with a 28/40 px icon tile and a live status line (playing song, free space) | Up/Down, centre opens (a running app resumes), 1–3 open directly |
 | `menu-grid` | Grid, for comparison only (not used) | joystick in two columns |
 
+The menu's order is `FW89_APP_ORDER` in the top-level `CMakeLists.txt`; debug builds put their
+demo and sample apps (UI demo, Hello) before Music, so 1–3 are those two and Music there. The
+status line is live for Music (the queued song) and Files (the card's free space, "{size} free");
+the other apps show their own status string.
+
 Why a list at 132×176: a three-column grid cell is 41 px wide, too narrow for "Настройки" at the
 10 px label size; even the two-column grid on the page clips it by 1 px (the fit check reports
 it), and it shows only four items per screen. A list row gives each label about 90 px, carries a
@@ -275,7 +280,9 @@ focused) are also shown on their own in the page's *Common elements* section.
 - **Focus:** a full-width accent bar with `onAccent` text and icons. Secondary text on it is 78 %
   opaque.
 - **Wallpaper:** the idle screen's is a dark gradient with a coral glow and faint rings in the
-  bottom left corner. In the firmware it is an image, not drawn.
+  bottom left corner. In the firmware it is an image, not drawn. A picture of the user's (JPEG or
+  PNG, `fw89_wallpaper_set`) replaces it: mediad's decoders fit it to the screen, cropping the
+  middle, once, and the result is kept as RGB565 in `/data/settings/wallpaper` (T6.1).
 - **Covers:** in the mockup they are drawn shapes standing in for embedded art. Songs without art
   get a neutral placeholder with a note icon.
 - **Type:** two densities, `compact` and `regular`:

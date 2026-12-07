@@ -1,0 +1,80 @@
+# SPDX-License-Identifier: MIT
+#
+# The idle screen and the main menu with the phone's apps and services (doc/tasks/T6.1-idle-menu.md),
+# run by test/emu/idle_test.py after test/ui/idle.walk, with the built-in samples in
+# /data/music/samples and a card holding two pictures (idle_test.py makes them). Emulator-only
+# ("fw89", "ui" and "sleep" steps); playback is paused at 0:00 before every shot of a song.
+# The debug build's menu: 1 UI demo, 2 Hello, 3 Music.
+cfg noanim=1 hold=1 clock=09:05 date=2026-12-07 lang=en theme=dark
+status batt=100 charging=0 card=1  # the card is in (idle.walk said it wasn't)
+expect home
+shot home-card                 # the card's free space; "Up plays all songs"
+key center
+expect menu
+shot menu                      # Music's line is its own while nothing is queued
+# Every app from the menu, by digit or with the centre key, and back to the idle screen with END
+# held; each keeps running.
+key 1
+expect uidemo/index
+key end:long
+expect home
+key center
+expect menu
+key down
+key center
+expect hello/main
+key end:long
+expect home
+key center
+key 3
+expect music/library
+key end:long
+expect home
+key app_switcher
+expect switcher
+shot switcher                  # all three, Music the most recent
+key soft_right
+expect home
+# The menu resumes a running app where it was; backing out of its first screen closes it and
+# returns to the menu, then to the idle screen.
+key center
+key 1
+expect uidemo/index
+key end
+expect menu
+key end
+expect home
+# Music from the idle softkey. A song started there shows on the idle widget and in the menu.
+key soft_left
+expect music/library
+key center                     # All songs
+expect music/songs
+key center                     # the first song
+expect music/now-playing
+fw89 audio pause
+fw89 audio seek 0
+sleep 1
+key end:long
+expect home
+shot home-widget
+key center
+expect menu
+shot menu-song                 # Music's line is the song
+key end
+expect home
+key down                       # Now playing
+expect music/now-playing
+key end:long
+expect home
+key soft_left                  # Music, resumed where it was
+expect music/now-playing
+key end:long
+expect home
+# A picture of the user's as the wallpaper: fitted and stored when it is set.
+ui wallpaper /card/Pictures/wall.png
+expect home
+shot wallpaper
+key center
+expect menu
+key end
+expect home

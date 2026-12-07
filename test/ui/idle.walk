@@ -1,0 +1,75 @@
+# SPDX-License-Identifier: MIT
+#
+# The idle screen, the main menu and the keypad lock (doc/tasks/T6.1-idle-menu.md), shared by the
+# host golden test (test/host/ui/runner.c, ctest ui.idle.<board>; shots goldens/<board>/idle-NAME.png)
+# and the emulator (test/emu/idle_test.py, test/emu/<board>/goldens/idle-NAME.png). It opens no
+# app, so it runs with whatever apps the build has; test/emu/idle-apps.walk opens them.
+cfg noanim=1 hold=1 clock=09:05 date=2026-12-07 lang=en theme=dark
+status batt=76 card=0 play=none charging=0 locked=0 h24=1
+expect home
+shot home                     # no card, nothing playing
+status h24=0
+cfg clock=21:05
+shot home-12h                 # the 12-hour clock (fw89_sys FW89_SYS_CLOCK_24H)
+status h24=1 batt=9 charging=1
+cfg lang=ru
+expect home+toast             # the charger toast
+key end                       # closes it (hold=1); END does nothing else on the idle screen
+expect home
+shot home-ru
+status batt=76 charging=0
+cfg lang=en theme=light
+key end
+expect home
+shot home-light
+cfg theme=dark
+key center
+expect menu
+shot menu
+key end
+expect home
+# Keypad lock: hold # on the idle screen; then every key but the media keys, END held and # held
+# only shows the lock card (test/emu/idle_test.py checks the event log).
+key hash:long
+expect home+toast
+shot locked
+key center
+expect home+lock
+shot lock-card
+key soft_left
+expect home+lock
+key up
+expect home+lock
+key 5
+expect home+lock
+key app_switcher
+expect home+lock
+key end
+expect home+lock
+key volume_down               # volume works while locked
+expect home+hud
+key volume_up
+expect home+hud
+key end:long                  # held: the power-off confirmation, also while locked
+expect home+poweroff
+key soft_right                # Cancel: still locked
+expect home
+key soft_left
+expect home+lock
+key hash:long                 # held: unlocked
+expect home+toast
+shot unlocked
+key center
+expect menu
+key end
+expect home
+# Automatic lock (powerd's POWERD_EVT_AUTOLOCK, here from the status): the same lock.
+status locked=1
+expect home
+shot locked-auto
+key 1
+expect home+lock
+key hash:long
+expect home+toast
+key end
+expect home

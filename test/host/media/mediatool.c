@@ -5,6 +5,7 @@
  *   mediatool dump [--legacy cp1251] [--compact] CACHE
  *   mediatool thumb CACHE KEY
  *   mediatool cover [--bg RRGGBB] IMAGE
+ *   mediatool fit IMAGE W H X,Y...   (mediad/image.h: the colours at the points X,Y)
  * Output is JSON on stdout.
  */
 #include <fcntl.h>
@@ -14,6 +15,7 @@
 #include <unistd.h>
 
 #include "internal.h"
+#include "mediad/image.h"
 #include "mediad/mediad.h"
 
 static void json_str(const char *s) {
@@ -358,6 +360,30 @@ static int cmd_cover(int argc, char **argv) {
 	return 0;
 }
 
+static int cmd_fit(int argc, char **argv) {
+	static const char *const err[] = {
+	        "ok", "io", "format", "missing", "too_big", "decode", "nomem"};
+	if (argc < 3)
+		return 64;
+	unsigned w = (unsigned)strtoul(argv[1], NULL, 10), h = (unsigned)strtoul(argv[2], NULL, 10);
+	uint16_t *px = malloc((size_t)w * h * 2 + 2);
+	size_t before, peak;
+	mediad_mem_reset_peak();
+	int r = mdi_fit_file(argv[0], (uint16_t)w, (uint16_t)h, 0x102030, px);
+	mediad_mem_stats(&before, &peak);
+	printf("{\"result\": \"%s\", \"mem_peak\": %zu, \"points\": [", err[r < 0 ? -r : 0], peak);
+	for (int i = 3; r == MDT_OK && i < argc; i++) {
+		unsigned x = 0, y = 0;
+		int c[3];
+		sscanf(argv[i], "%u,%u", &x, &y);
+		rgb(px[(y < h ? y : h - 1) * w + (x < w ? x : w - 1)], c);
+		printf("%s[%d, %d, %d]", i > 3 ? ", " : "", c[0], c[1], c[2]);
+	}
+	printf("]}\n");
+	free(px);
+	return 0;
+}
+
 int main(int argc, char **argv) {
 	int r = 64;
 
@@ -370,6 +396,8 @@ int main(int argc, char **argv) {
 			r = cmd_thumb(argc - 2, argv + 2);
 		else if (!strcmp(argv[1], "cover"))
 			r = cmd_cover(argc - 2, argv + 2);
+		else if (!strcmp(argv[1], "fit"))
+			r = cmd_fit(argc - 2, argv + 2);
 	}
 	if (r == 64)
 		fprintf(stderr, "usage: see the comment at the top of mediatool.c\n");

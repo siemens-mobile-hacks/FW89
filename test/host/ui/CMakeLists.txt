@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: MIT
 #
-# The UI on the host (T4.2, T4.4): per board, ui_host_<board> renders test/ui/uidemo.walk and
-# test/ui/hello.walk (the SDK's sample app; its shots are prefixed "hello-") off-screen and
+# The UI on the host (T4.2, T4.4, T6.1): per board, ui_host_<board> renders test/ui/uidemo.walk,
+# test/ui/hello.walk (the SDK's sample app; its shots are prefixed "hello-") and test/ui/idle.walk
+# (the idle screen, menu and keypad lock; "idle-") off-screen and
 # compares each screenshot with test/host/ui/goldens/<board>/ exactly; the multi-tap logic has a
 # unit test; the generators' --check modes run; on the S75, ui_noblend_s75 checks that no text or
 # icon pixel is blended (D35). Built with ASan and UBSan (LVGL without), with
@@ -96,7 +97,11 @@ foreach(board el71 s75)
 	add_test(NAME ui.hello.${board} COMMAND ${name} --walk "${FW89_ROOT}/test/ui/hello.walk"
 		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix hello-
 		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
-	set_tests_properties(ui.walk.${board} ui.hello.${board} ui.settings.${board} PROPERTIES ENVIRONMENT
+	add_test(NAME ui.idle.${board} COMMAND ${name} --walk "${FW89_ROOT}/test/ui/idle.walk"
+		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix idle-
+		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
+	set_tests_properties(ui.walk.${board} ui.hello.${board} ui.idle.${board} ui.settings.${board}
+		PROPERTIES ENVIRONMENT
 		"ASAN_OPTIONS=detect_leaks=0:exitcode=99;UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:exitcode=98")
 endforeach()
 

@@ -56,6 +56,9 @@ up_plays_all = "Up plays all songs"
 unknown_artist = "Unknown artist"
 weekdays = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
 months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+free = "{size} free"
+size_units = ["B", "KB", "MB", "GB"]
+decimal = "."
 
 
 [music]

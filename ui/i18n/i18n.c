@@ -58,13 +58,11 @@ static const char *plural(long n) {
 	return a == 1 ? "one" : "other";
 }
 
-static void subst(char *buf, size_t len, const char *fmt, const char *name, long v) {
-	char num[24];
+static void subst(char *buf, size_t len, const char *fmt, const char *name, const char *value) {
 	size_t o = 0, nl = strlen(name);
-	snprintf(num, sizeof(num), "%ld", v);
 	for (const char *p = fmt; *p && o + 1 < len; p++) {
 		if (p[0] == '{' && strncmp(p + 1, name, nl) == 0 && p[1 + nl] == '}') {
-			for (const char *q = num; *q && o + 1 < len; q++)
+			for (const char *q = value; *q && o + 1 < len; q++)
 				buf[o++] = *q;
 			p += nl + 1;
 		} else {
@@ -84,7 +82,9 @@ const char *ui_trn(const char *key, long n, char *buf, size_t len) {
 	}
 	if (!fmt)
 		fmt = ui_tr(key);
-	subst(buf, len, fmt, "n", n);
+	char num[24];
+	snprintf(num, sizeof(num), "%ld", n);
+	subst(buf, len, fmt, "n", num);
 	return buf;
 }
 
@@ -93,6 +93,32 @@ void ui_date_short(char *buf, size_t len, int wday, int mday, int mon) {
 	snprintf(kw, sizeof(kw), "ui.weekdays.%d", wday);
 	snprintf(km, sizeof(km), "ui.months.%d", mon);
 	snprintf(buf, len, "%s, %d %s", ui_tr(kw), mday, ui_tr(km));
+}
+
+/* The mockup's size(): bytes, whole KB, then MB and GB with one decimal. */
+void ui_size_text(char *buf, size_t len, uint64_t bytes) {
+	static const uint64_t unit[] = {1, 1024, 1024 * 1024, 1024 * 1024 * 1024};
+	char k[32];
+	int u = 3;
+	while (u > 0 && bytes < unit[u])
+		u--;
+	snprintf(k, sizeof(k), "ui.size_units.%d", u);
+	if (u == 0) {
+		snprintf(buf, len, "%u %s", (unsigned)bytes, ui_tr(k));
+	} else if (u == 1) {
+		uint64_t kb = (bytes + 512) / 1024;
+		snprintf(buf, len, "%u %s", (unsigned)(kb ? kb : 1), ui_tr(k));
+	} else {
+		uint64_t tenths = (bytes * 10 + unit[u] / 2) / unit[u];
+		snprintf(buf, len, "%u%s%u %s", (unsigned)(tenths / 10), ui_tr("ui.decimal"),
+		        (unsigned)(tenths % 10), ui_tr(k));
+	}
+}
+
+void ui_free_text(char *buf, size_t len, uint64_t bytes) {
+	char size[48];
+	ui_size_text(size, sizeof(size), bytes);
+	subst(buf, len, ui_tr("ui.free"), "size", size);
 }
 
 const char *fw89_tr(const char *key) {

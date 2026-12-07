@@ -64,8 +64,8 @@ void ui_core_trace(void) {
 	snprintf(printed_path, sizeof(printed_path), "%s", path);
 }
 
-static const char *const commands[] = {
-        "ui-state", "test-cfg", "ui-status", "ui-alert", "ui-bench", "ui-pause", "ui-resume"};
+static const char *const commands[] = {"ui-state", "test-cfg", "ui-status", "ui-alert", "ui-bench",
+        "ui-pause", "ui-resume", "wallpaper"};
 
 bool ui_core_paused(void) {
 	return paused;
@@ -118,8 +118,8 @@ static int command(int argc, char *argv[]) {
 			return fail(cmd, "bad", bad);
 		if (ui_status.charging != charging)
 			ui_charger_changed();
-		ui_status_changed();
 		ui_sdk_status_events();
+		ui_status_changed();
 		printf("ui-status: OK\n");
 		return 0;
 	}
@@ -161,6 +161,17 @@ static int command(int argc, char *argv[]) {
 		lv_obj_invalidate(lv_layer_top());
 		ui_rebuild_all();
 		printf("ui-resume: OK\n");
+		return 0;
+	}
+	if (!strcmp(cmd, "wallpaper")) {
+		if (argc != 2)
+			return fail(cmd, "usage", "PATH | default");
+		int err = ui_wallpaper_set(strcmp(argv[1], "default") ? argv[1] : NULL);
+		if (err < 0) {
+			printf("wallpaper: FAIL %d\n", err);
+			return -1;
+		}
+		printf("wallpaper: OK\n");
 		return 0;
 	}
 	if (!strcmp(cmd, "ui-bench")) {

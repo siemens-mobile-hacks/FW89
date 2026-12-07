@@ -7,6 +7,7 @@
 #include <unistd.h>
 
 #include "internal.h"
+#include "mediad/image.h"
 #include "lodepng.h"
 #include "safefile/safefile.h"
 #include "tjpgd.h"
@@ -26,45 +27,62 @@ void lodepng_free(void *ptr) {
 	md_free(ptr);
 }
 
-/* Area averaging of a centre-cropped S x S square into a G x G grid. */
+/* Area averaging of a centre-cropped CW x CH rectangle (the target's aspect) into a GW x GH
+   grid, at most the target's size. */
 struct acc {
-	uint32_t ox, oy, s, g;
-	uint16_t *sum; /* G * G * 3 */
-	uint8_t *cnt;  /* G: source pixels per grid column (= per row) */
-	uint32_t bg;
+	uint32_t ox, oy, cw, ch, gw, gh;
+	uint16_t *sum;    /* GW * GH * 3 */
+	uint8_t *cx, *cy; /* source pixels per grid column, per grid row */
 };
 
-static int acc_init(struct acc *a, uint32_t w, uint32_t h, uint32_t target) {
-	a->s = w < h ? w : h;
-	a->ox = (w - a->s) / 2;
-	a->oy = (h - a->s) / 2;
-	a->g = a->s < target ? a->s : target;
-	if (a->s == 0)
+/* The centred crop of a w x h picture to the aspect of tw x th. */
+static void crop(uint32_t w, uint32_t h, uint32_t tw, uint32_t th, uint32_t *cw, uint32_t *ch) {
+	if ((uint64_t)w * th > (uint64_t)h * tw) {
+		*ch = h;
+		*cw = (uint32_t)((uint64_t)h * tw / th);
+	} else {
+		*cw = w;
+		*ch = (uint32_t)((uint64_t)w * th / tw);
+	}
+}
+
+static int acc_init(struct acc *a, uint32_t w, uint32_t h, uint32_t tw, uint32_t th) {
+	crop(w, h, tw, th, &a->cw, &a->ch);
+	a->ox = (w - a->cw) / 2;
+	a->oy = (h - a->ch) / 2;
+	a->gw = a->cw < tw ? a->cw : tw;
+	a->gh = a->ch < th ? a->ch : th;
+	if (a->cw == 0 || a->ch == 0)
 		return MDT_ERR_DECODE;
-	if ((a->s + a->g - 1) / a->g > MAX_BUCKET_EDGE)
+	if ((a->cw + a->gw - 1) / a->gw > MAX_BUCKET_EDGE ||
+	        (a->ch + a->gh - 1) / a->gh > MAX_BUCKET_EDGE)
 		return MDT_ERR_TOO_BIG;
-	a->sum = md_calloc((size_t)a->g * a->g * 3, sizeof(uint16_t));
-	a->cnt = md_calloc(a->g, 1);
-	if (!a->sum || !a->cnt)
+	a->sum = md_calloc((size_t)a->gw * a->gh * 3, sizeof(uint16_t));
+	a->cx = md_calloc(a->gw, 1);
+	a->cy = md_calloc(a->gh, 1);
+	if (!a->sum || !a->cx || !a->cy)
 		return MDT_ERR_NOMEM;
-	for (uint32_t i = 0; i < a->s; i++)
-		a->cnt[(uint64_t)i * a->g / a->s]++;
+	for (uint32_t i = 0; i < a->cw; i++)
+		a->cx[(uint64_t)i * a->gw / a->cw]++;
+	for (uint32_t i = 0; i < a->ch; i++)
+		a->cy[(uint64_t)i * a->gh / a->ch]++;
 	return MDT_OK;
 }
 
 static void acc_free(struct acc *a) {
 	md_free(a->sum);
-	md_free(a->cnt);
+	md_free(a->cx);
+	md_free(a->cy);
 	a->sum = NULL;
-	a->cnt = NULL;
+	a->cx = a->cy = NULL;
 }
 
 static inline void acc_put(struct acc *a, uint32_t x, uint32_t y, const uint8_t *rgb) {
-	if (x < a->ox || y < a->oy || x >= a->ox + a->s || y >= a->oy + a->s)
+	if (x < a->ox || y < a->oy || x >= a->ox + a->cw || y >= a->oy + a->ch)
 		return;
-	uint32_t gx = (uint32_t)((uint64_t)(x - a->ox) * a->g / a->s);
-	uint32_t gy = (uint32_t)((uint64_t)(y - a->oy) * a->g / a->s);
-	uint16_t *p = a->sum + ((size_t)gy * a->g + gx) * 3;
+	uint32_t gx = (uint32_t)((uint64_t)(x - a->ox) * a->gw / a->cw);
+	uint32_t gy = (uint32_t)((uint64_t)(y - a->oy) * a->gh / a->ch);
+	uint16_t *p = a->sum + ((size_t)gy * a->gw + gx) * 3;
 	p[0] = (uint16_t)(p[0] + rgb[0]);
 	p[1] = (uint16_t)(p[1] + rgb[1]);
 	p[2] = (uint16_t)(p[2] + rgb[2]);
@@ -72,8 +90,8 @@ static inline void acc_put(struct acc *a, uint32_t x, uint32_t y, const uint8_t 
 
 /* Average colour of grid cell (x, y). */
 static void acc_px(const struct acc *a, uint32_t x, uint32_t y, uint8_t rgb[3]) {
-	const uint16_t *p = a->sum + ((size_t)y * a->g + x) * 3;
-	uint32_t n = (uint32_t)a->cnt[x] * a->cnt[y];
+	const uint16_t *p = a->sum + ((size_t)y * a->gw + x) * 3;
+	uint32_t n = (uint32_t)a->cx[x] * a->cy[y];
 
 	for (int c = 0; c < 3; c++)
 		rgb[c] = (uint8_t)((p[c] + n / 2) / n);
@@ -83,24 +101,24 @@ static uint16_t rgb565(const uint8_t *p) {
 	return (uint16_t)(((p[0] & 0xF8) << 8) | ((p[1] & 0xFC) << 3) | (p[2] >> 3));
 }
 
-/* Scales the G x G grid to t x t RGB565: area average down, nearest up. */
-static void emit(const struct acc *a, uint32_t t, uint16_t *out) {
-	uint32_t g = a->g;
+/* Grid cells [*c0, *c1) of output column or row t of n: area average down, nearest up. */
+static void span(uint32_t t, uint32_t n, uint32_t g, uint32_t *c0, uint32_t *c1) {
+	*c0 = t * g / n;
+	*c1 = (t + 1) * g / n;
+	if (*c1 <= *c0)
+		*c1 = *c0 + 1;
+}
+
+/* Scales the grid to tw x th RGB565. */
+static void emit(const struct acc *a, uint32_t tw, uint32_t th, uint16_t *out) {
 	uint8_t px[3];
 
-	if (t >= g) {
-		for (uint32_t y = 0; y < t; y++) {
-			for (uint32_t x = 0; x < t; x++) {
-				acc_px(a, x * g / t, y * g / t, px);
-				out[y * t + x] = rgb565(px);
-			}
-		}
-		return;
-	}
-	for (uint32_t ty = 0; ty < t; ty++) {
-		uint32_t y0 = ty * g / t, y1 = (ty + 1) * g / t;
-		for (uint32_t tx = 0; tx < t; tx++) {
-			uint32_t x0 = tx * g / t, x1 = (tx + 1) * g / t, s[3] = {0, 0, 0}, n = 0;
+	for (uint32_t ty = 0; ty < th; ty++) {
+		uint32_t y0, y1;
+		span(ty, th, a->gh, &y0, &y1);
+		for (uint32_t tx = 0; tx < tw; tx++) {
+			uint32_t x0, x1, s[3] = {0, 0, 0}, n = 0;
+			span(tx, tw, a->gw, &x0, &x1);
 			for (uint32_t y = y0; y < y1; y++) {
 				for (uint32_t x = x0; x < x1; x++) {
 					acc_px(a, x, y, px);
@@ -112,7 +130,7 @@ static void emit(const struct acc *a, uint32_t t, uint16_t *out) {
 			}
 			for (int c = 0; c < 3; c++)
 				px[c] = (uint8_t)((s[c] + n / 2) / n);
-			out[ty * t + tx] = rgb565(px);
+			out[ty * tw + tx] = rgb565(px);
 		}
 	}
 }
@@ -134,12 +152,11 @@ static uint16_t largest(const struct md_thumb_cfg *cfg) {
 	return t;
 }
 
-static int finish(const struct md_thumb_cfg *cfg, struct acc *a, uint16_t *out) {
+static void finish(const struct md_thumb_cfg *cfg, struct acc *a, uint16_t *out) {
 	for (int i = 0; i < MDT_SIZES; i++) {
-		emit(a, cfg->sizes[i], out);
+		emit(a, cfg->sizes[i], cfg->sizes[i], out);
 		out += (size_t)cfg->sizes[i] * cfg->sizes[i];
 	}
-	return MDT_OK;
 }
 
 /* JPEG */
@@ -181,11 +198,18 @@ static int j_out(JDEC *jd, void *bitmap, JRECT *rect) {
 	return 1;
 }
 
-static int decode_jpeg(const struct md_thumb_cfg *cfg, md_read_fn read, void *ctx, uint16_t *out) {
+/* The crop of a w x h picture is at least tw x th. */
+static bool covers(uint32_t w, uint32_t h, uint32_t tw, uint32_t th) {
+	uint32_t cw, ch;
+	crop(w, h, tw, th, &cw, &ch);
+	return cw >= tw && ch >= th;
+}
+
+static int decode_jpeg(const struct md_thumb_cfg *cfg, uint32_t tw, uint32_t th, md_read_fn read,
+        void *ctx, struct acc *a) {
 	struct jctx j;
 	JDEC jd;
 	void *pool = md_alloc(JPEG_POOL);
-	uint16_t t = largest(cfg);
 	uint8_t scale = 0;
 	int ret;
 
@@ -198,8 +222,8 @@ static int decode_jpeg(const struct md_thumb_cfg *cfg, md_read_fn read, void *ct
 		md_free(pool);
 		return j.failed ? MDT_ERR_IO : MDT_ERR_DECODE;
 	}
-	uint32_t w = jd.width, h = jd.height, edge = w < h ? w : h;
-	while (scale < 3 && (edge >> (scale + 1)) >= t)
+	uint32_t w = jd.width, h = jd.height;
+	while (scale < 3 && covers(w >> (scale + 1), h >> (scale + 1), tw, th))
 		scale++;
 	w >>= scale;
 	h >>= scale;
@@ -207,15 +231,16 @@ static int decode_jpeg(const struct md_thumb_cfg *cfg, md_read_fn read, void *ct
 		md_free(pool);
 		return MDT_ERR_TOO_BIG;
 	}
-	ret = acc_init(&j.acc, w, h, t);
+	ret = acc_init(&j.acc, w, h, tw, th);
 	if (ret == MDT_OK) {
 		JRESULT r = jd_decomp(&jd, j_out, scale);
 		if (r != JDR_OK)
 			ret = j.failed ? MDT_ERR_IO : MDT_ERR_DECODE;
-		else
-			ret = finish(cfg, &j.acc, out);
 	}
-	acc_free(&j.acc);
+	if (ret == MDT_OK)
+		*a = j.acc;
+	else
+		acc_free(&j.acc);
 	md_free(pool);
 	return ret;
 }
@@ -284,16 +309,14 @@ static int read_png(const struct md_thumb_cfg *cfg, size_t size, md_read_fn read
 	return MDT_OK;
 }
 
-static int decode_png(
-        const struct md_thumb_cfg *cfg, size_t size, md_read_fn read, void *ctx, uint16_t *out) {
+static int decode_png(const struct md_thumb_cfg *cfg, uint32_t tw, uint32_t th, size_t size,
+        md_read_fn read, void *ctx, struct acc *a) {
 	uint8_t *in, *img = NULL;
 	size_t len;
 	unsigned w, h, err, bpp;
 	LodePNGState st;
-	struct acc a;
 	int ret;
 
-	memset(&a, 0, sizeof(a));
 	if ((ret = read_png(cfg, size, read, ctx, &in, &len)) != MDT_OK)
 		return ret;
 	lodepng_state_init(&st);
@@ -315,7 +338,7 @@ static int decode_png(
 		lodepng_free(img);
 		return MDT_ERR_DECODE;
 	}
-	ret = acc_init(&a, w, h, largest(cfg));
+	ret = acc_init(a, w, h, tw, th);
 	if (ret == MDT_OK) {
 		uint8_t bg[3] = {(uint8_t)(cfg->bg >> 16), (uint8_t)(cfg->bg >> 8), (uint8_t)cfg->bg};
 		for (uint32_t y = 0; y < h; y++) {
@@ -325,23 +348,78 @@ static int decode_png(
 				uint32_t alpha = bpp == 4 ? p[3] : 255;
 				for (int c = 0; c < 3; c++)
 					rgb[c] = (uint8_t)((p[c] * alpha + bg[c] * (255 - alpha) + 127) / 255);
-				acc_put(&a, x, y, rgb);
+				acc_put(a, x, y, rgb);
 			}
 		}
-		ret = finish(cfg, &a, out);
+	} else {
+		acc_free(a);
 	}
-	acc_free(&a);
 	lodepng_free(img);
 	return ret;
 }
 
+static int decode(const struct md_thumb_cfg *cfg, int mime, uint32_t tw, uint32_t th, size_t size,
+        md_read_fn read, void *ctx, struct acc *a) {
+	memset(a, 0, sizeof(*a));
+	if (mime == TAGS_MIME_JPEG)
+		return decode_jpeg(cfg, tw, th, read, ctx, a);
+	if (mime == TAGS_MIME_PNG)
+		return decode_png(cfg, tw, th, size, read, ctx, a);
+	return MDT_ERR_DECODE;
+}
+
 int md_thumb_decode(const struct md_thumb_cfg *cfg, int mime, size_t size, md_read_fn read,
         void *ctx, uint16_t *out) {
-	if (mime == TAGS_MIME_JPEG)
-		return decode_jpeg(cfg, read, ctx, out);
-	if (mime == TAGS_MIME_PNG)
-		return decode_png(cfg, size, read, ctx, out);
-	return MDT_ERR_DECODE;
+	struct acc a;
+	uint16_t t = largest(cfg);
+	int ret = decode(cfg, mime, t, t, size, read, ctx, &a);
+	if (ret == MDT_OK)
+		finish(cfg, &a, out);
+	acc_free(&a);
+	return ret;
+}
+
+/* Pictures (mediad/image.h) */
+
+struct fd_src {
+	int fd;
+};
+
+static long fd_read(void *ctx, void *buf, size_t n) {
+	return (long)read(((struct fd_src *)ctx)->fd, buf, n);
+}
+
+int mdi_fit_file(const char *path, uint16_t w, uint16_t h, uint32_t bg, uint16_t *out) {
+	struct md_thumb_cfg cfg = {
+	        .bg = bg,
+	        .png_max_pixels = MDI_PNG_MAX_PIXELS,
+	        .jpeg_max_pixels = MDI_JPEG_MAX_PIXELS,
+	        .max_input = MDI_MAX_INPUT,
+	};
+	struct fd_src src = {.fd = open(path, O_RDONLY)};
+	uint8_t head[8];
+	struct stat st;
+	struct acc a;
+	int mime, ret;
+
+	if (w == 0 || h == 0)
+		return MDT_ERR_DECODE;
+	if (src.fd < 0)
+		return MDT_ERR_MISSING;
+	if (fstat(src.fd, &st) != 0 || read(src.fd, head, sizeof(head)) != (ssize_t)sizeof(head) ||
+	        lseek(src.fd, 0, SEEK_SET) != 0) {
+		close(src.fd);
+		return MDT_ERR_IO;
+	}
+	mime = head[0] == 0xFF && head[1] == 0xD8          ? TAGS_MIME_JPEG
+	       : memcmp(head, "\x89PNG\r\n\x1a\n", 8) == 0 ? TAGS_MIME_PNG
+	                                                   : TAGS_MIME_OTHER;
+	ret = decode(&cfg, mime, w, h, (size_t)st.st_size, fd_read, &src, &a);
+	if (ret == MDT_OK)
+		emit(&a, w, h, out);
+	acc_free(&a);
+	close(src.fd);
+	return ret;
 }
 
 /* The pack */

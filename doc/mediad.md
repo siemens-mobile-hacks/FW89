@@ -150,6 +150,15 @@ A pack made for other sizes is deleted when mediad starts.
 - **Refused:** progressive JPEG (TJpgDec can't decode it) and over-limit images. Their tracks
   have no cover.
 
+**Fitting a picture to a screen** (`mediad/image.h`, T6.1): `mdi_fit_file(path, w, h, bg, out)`
+decodes a JPEG or PNG with the same code into a w×h RGB565 buffer, centre-cropped to the screen's
+aspect (area-averaged down, nearest neighbour up), compositing transparency over `bg`. It runs
+in the caller's thread; the UI uses it once when a wallpaper is set and keeps the result. Its
+limits are its own: files up to 4 MiB; a JPEG is decoded at the smallest 1/1–1/8 scale that still
+covers the screen, and that must be at most 2048×2048 pixels (a 4000×3000 photo decodes at
+500×375); PNG up to 800×800 (lodepng holds the whole image, about 5 MiB for the
+largest RGBA one). `mediatool fit` and `test_library.Fit` check the crop on the host.
+
 **Budget:** `thumb_pack_budget` (default 4 MiB). Past it, new covers are stored without the
 player size (`mask` 3); the player can then decode that one cover live.
 
