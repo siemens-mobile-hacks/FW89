@@ -3,6 +3,8 @@
 #
 # Runs FW89's checks in tiers and prints PASS, FAIL or SKIP for each.
 # Usage: scripts/check.sh [lint] [build] [host] [emu]   (no arguments: all tiers)
+# CHECK_JOBS=N: how many builds, host tests and emulator tests run at once (default 8, which
+# leaves room for other checks on the machine; 1 runs them one after another, in table order).
 # Exits non-zero if any tier fails.
 
 # shellcheck disable=SC2329 # the tier_* functions are called as "tier_$tier"
@@ -11,6 +13,15 @@ cd "$(dirname "$0")/.." || exit 1
 
 readonly SKIP=77
 readonly ALL_TIERS=(lint build host emu)
+readonly JOBS=${CHECK_JOBS:-8}
+if ! [[ $JOBS =~ ^[1-9][0-9]*$ ]]; then
+	echo "check.sh: CHECK_JOBS must be a positive number, not '$JOBS'" >&2
+	exit 2
+fi
+TREE=$(basename "$PWD")
+# make -j for each build, so that $JOBS builds at once use about every core.
+BUILD_J=$(( ($(nproc) + JOBS - 1) / JOBS ))
+TIMES=build/check-times.txt
 
 declare -A DESCRIPTION=(
 	[lint]="layering, SPDX, blob guard"
@@ -18,6 +29,254 @@ declare -A DESCRIPTION=(
 	[host]="host tests (ctest)"
 	[emu]="emulator tests"
 )
+
+# --- Emulator tests ------------------------------------------------------------------------------
+# One line each:  emu_test NAME BOARDS PATTERN SCRIPT [ARGS...]
+# On each board of BOARDS ('el71 s75' or one) whose fullflash is set, the tier runs
+#   python3 SCRIPT ARGS... --board BOARD --name <tree>-NAME-BOARD
+# with its output in build/check-emu-BOARD-NAME.log, and once every test has run it prints the
+# lines of each log that match PATTERN (grep -E), in this table's order. The tests run in
+# parallel after emu_prepare (below) has built what they share, so a test
+#   - builds nothing shared: it takes --no-build (while the tests run, FW89_CHECK_PARALLEL is set
+#     and tools/fw89.py and os/bare/build.sh refuse to build shared outputs);
+#   - writes only files of its own: under build/run/<its --name>*, or named after its test;
+#   - judges time by the phone's clock or output, never by the host's: other jobs load the host.
+# Anything new a test needs built goes into emu_prepare.
+emu_tests() {
+	# T1.3 bare-metal first light; T2.1 NuttX NSH with the uptime check; T2.2 FW89's image,
+	# release and debug, up to fw89_main's banner and bus check
+	emu_test bare-hello 'el71 s75' '^(PM_WADOG|FAIL|PASS)' \
+		test/emu/bare_hello.py --no-build --heartbeats 10
+	emu_test nuttx-nsh 'el71 s75' '^(uptime|PM_WADOG|FAIL|PASS)' \
+		test/emu/nuttx_nsh.py --no-build --uptime 30
+	emu_test fw89-release 'el71 s75' '^(PM_WADOG|FAIL|PASS)' \
+		test/emu/nuttx_nsh.py --no-build --config fw89 --banner-timeout 30 --main-timeout 30 --idle 5
+	emu_test fw89-debug 'el71 s75' '^(PM_WADOG|FAIL|PASS)' \
+		test/emu/nuttx_nsh.py --no-build --config fw89 --debug --banner-timeout 30 --main-timeout 30 \
+		--idle 5
+	# T2.3 HAL tests: every suite in test/hal/suites/ (haltest.py builds its own image, named after
+	# the instance); on the EL71 also the selftest whose failing assertion must fail the run
+	emu_test haltest 'el71 s75' '^(PM_WADOG|FAIL|PASS)' tools/emu/haltest.py
+	emu_test haltest-fail el71 '^(FAIL|PASS)' \
+		tools/emu/haltest.py --suite fail --expect-fail 'fail: deliberately failing assertion'
+	# T3.3 keypad: every key, a long END and a repeat through `fw89 key-log`, against
+	# test/emu/<board>/goldens/key-log.txt, with END held at start (ONLINE)
+	emu_test keylog 'el71 s75' '^(END held|FAIL|PASS)' test/emu/key_log.py --no-build
+	# T3.2 display: display-test screenshots, update time, backlight trace
+	emu_test display 'el71 s75' '^(panel|full-screen update|backlight|W2182 step|FAIL|PASS)' \
+		test/emu/display_test.py --no-build
+	# T3.1 /data: mklfs pre-load, persistence, FS overhead, RWW proof, power cuts (5 here; the
+	# acceptance run is test/emu/nor_data.py --runs 20), fw89img verify
+	emu_test nor-data 'el71 s75' '^(preload|persist|overhead|rww|powercut:|verify|FAIL|PASS)' \
+		test/emu/nor_data.py --no-build --runs 5
+	# T3.6 DSP: tone, volume step and headset route (EL71), corrupted stream refused
+	emu_test dsp 'el71 s75' '^(dsp: booted|tone tone|volume|speaker|headset|corrupted: dsp|FAIL|PASS)' \
+		test/emu/dsp_test.py --no-build
+	# T3.5 power: PMIC, battery within 2 %, RTC and CLOCK_REALTIME across a reset, the UI's
+	# switch-off on the PMIC trace, the watchdog hang test
+	emu_test power 'el71 s75' \
+		'^(boot|power-info: battery|start|after reset|rtc|poweroff|hang|PM_WADOG|FAIL|PASS)' \
+		test/emu/power_test.py --no-build
+	# T4.2 UI and T4.4 SDK: the uidemo and hello walks (test/ui/*.walk) against
+	# test/emu/<board>/goldens/{uidemo,hello}-*.png, LVGL heap and list render time from ui-bench
+	emu_test uidemo 'el71 s75' '^(ui-bench|FAIL|PASS)' \
+		test/emu/uidemo.py --no-build --walk test/ui/uidemo.walk --walk test/ui/hello.walk
+	# T4.4 SVC: NuttX's own SVCs (context switches) work, a foreign "svc #0x8001" panics in
+	# arm_syscall.c with its return address (no foreign-SWI hook, D17)
+	emu_test svc 'el71 s75' '^(svc-test|foreign|FAIL|PASS)' test/emu/svc_test.py --no-build
+	# T3.4 memory card: no card; a directory card (names, checksums, read throughput, hot plug); an
+	# image card (5 MiB write, reboot, read back, fsck.vfat -n); the same with MMC cards in byte and
+	# sector mode (T3.4b, QEMU's eMMC model); the mmci HAL suite with an image card (identification,
+	# single and multiple block DMA transfers)
+	emu_test card 'el71 s75' '^(nocard|dir|throughput|hotplug|image|mmc|mmchc|FAIL|PASS)' \
+		test/emu/card_test.py --no-build
+	emu_test haltest-card 'el71 s75' '^(# CMD18|FAIL|PASS)' \
+		tools/emu/haltest.py --suite mmci --sdcard build/check-card.img
+	# T5.2 audiod: per-format match with the host pipeline, EQ, seek, pitch, headset hot plug and
+	# unplug pause, a 3-minute MP3 under a UI key script (EL71); the WAV match (S75)
+	emu_test audiod 'el71 s75' '^(headset|pipeline|info|eq|seek|pitch|unplug|underruns|FAIL|PASS)' \
+		test/emu/audiod_test.py --no-build
+	# T5.4 player: every built-in sample from the idle screen against the host render, the Music
+	# walk against test/emu/<board>/goldens/player-*.png, a card's track
+	emu_test player 'el71 s75' '^(play|ui|card|0[1-6]-|FAIL|PASS)' test/emu/player_test.py --no-build
+	# T7.5 RAM boot: the bare and fw89 payloads through the bsp's boot.sh in serial-boot mode;
+	# display, keys, power-info, a quiet tone, a read-only card, stock PMIC writes only, and the
+	# flash byte-identical afterwards. T3.4b: the fw89 payload with an MMC card (the owner's S75
+	# RS-MMC step), read-only
+	emu_test ramboot 'el71 s75' '^(==|pmic|tone|card|player|flash|FAIL|PASS)' \
+		test/emu/ramboot_test.py --no-build
+	emu_test ramboot-mmc 'el71 s75' '^(==|pmic|card|flash|FAIL|PASS)' \
+		test/emu/ramboot_test.py --no-build --payload fw89 --card mmc
+}
+
+# What the emulator tests share, built before they run, at the same time (for the boards in
+# $EMU_BOARDS): prepare WHAT COMMAND... logs to build/check-emu-prepare-WHAT.log. The images of
+# the build tier are skipped when that tier passed in this run.
+emu_prepare() {
+	local board var
+	for board in $EMU_BOARDS; do
+		if [ "${RESULT[build]:-}" != PASS ]; then
+			queue_images "$board" emu-prepare
+		fi
+		prepare "$board ram-bare" python3 tools/fw89.py build --board "$board" --config bare --ram
+		prepare "$board ram-debug" python3 tools/fw89.py build --board "$board" --ram --debug \
+			-j "$BUILD_J"
+		# The ESN sidecar of the stock fullflash, which fw89img build-flash copies next to a flash.
+		var=FW89_FULLFLASH_${board^^}
+		prepare "$board esn" python3 tools/emu/emu.py esn "${!var}" --device "siemens-$board"
+	done
+	prepare host-tools sh -c 'cmake -S test/host -B build/host >/dev/null &&
+		cmake --build build/host --target audiod_render amrtool'
+	prepare mklfs python3 -c 'import sys; sys.path[:0] = ["tools"]; import fw89; fw89.build_mklfs()'
+	# boot.sh installs the bsp's node_modules on its first run.
+	prepare bsp-boot third_party/bsp/boot.sh --help
+	prepare card-image python3 test/fixtures/card/gen.py image build/check-card.img
+}
+
+prepare() {
+	local what=$1
+	shift
+	queue_job "emu-prepare $what" "build/check-emu-prepare-${what// /-}.log" "$@"
+}
+
+# --- Jobs ----------------------------------------------------------------------------------------
+# queue_job LABEL LOG COMMAND... queues a command; run_jobs runs the queue with up to $JOBS at
+# once, each in its own process group with its output in LOG, longest first by the times of the
+# last run ($TIMES) unless JOBS is 1, and sets JOB_STATUS[LABEL] (exit status) and
+# JOB_TIME[LABEL] (seconds). After each job, JOB_CLEANUP[LABEL], if set, is evaluated. Ctrl-C or
+# TERM interrupts every running job, cleans up after it and makes run_jobs return 130.
+declare -a Q_LABEL=() Q_LOG=() Q_CMD=()
+declare -A JOB_STATUS=() JOB_TIME=() JOB_CLEANUP=() LAST_TIME=()
+
+queue_job() {
+	local label=$1 log=$2
+	shift 2
+	Q_LABEL+=("$label")
+	Q_LOG+=("$log")
+	Q_CMD+=("$(printf '%q ' "$@")")
+}
+
+load_times() {
+	local line
+	[ -f "$TIMES" ] || return 0
+	while IFS= read -r line; do
+		LAST_TIME[${line% *}]=${line##* }
+	done <"$TIMES"
+}
+
+save_times() {
+	local label
+	for label in "${!JOB_TIME[@]}"; do
+		LAST_TIME[$label]=${JOB_TIME[$label]}
+	done
+	for label in "${!LAST_TIME[@]}"; do
+		printf '%s %s\n' "$label" "${LAST_TIME[$label]}"
+	done | sort >"$TIMES.new" && mv "$TIMES.new" "$TIMES"
+}
+
+job_order() {
+	local i
+	if [ "$JOBS" -eq 1 ]; then
+		printf '%s\n' "${!Q_LABEL[@]}"
+		return
+	fi
+	# Jobs without a time from an earlier run first, then the longest.
+	for i in "${!Q_LABEL[@]}"; do
+		printf '%s %s\n' "${LAST_TIME[${Q_LABEL[$i]}]:-999999}" "$i"
+	done | sort -k1,1nr -k2,2n | cut -d' ' -f2
+}
+
+INTERRUPTED=0
+
+run_jobs() {
+	local -a order
+	local -A job_of=() started=()
+	local i pid next=0 running=0 done_pid st
+	mapfile -t order < <(job_order)
+	mkdir -p build
+	INTERRUPTED=0
+	trap 'INTERRUPTED=1' INT TERM
+	set -m
+	while ((next < ${#order[@]} || running > 0)); do
+		while ((INTERRUPTED == 0 && next < ${#order[@]} && running < JOBS)); do
+			i=${order[next]}
+			next=$((next + 1))
+			(eval "${Q_CMD[$i]}") >"${Q_LOG[$i]}" 2>&1 </dev/null &
+			pid=$!
+			job_of[$pid]=$i
+			started[$i]=$SECONDS
+			running=$((running + 1))
+		done
+		if ((INTERRUPTED)); then
+			stop_jobs "${!job_of[@]}"
+			for pid in "${!job_of[@]}"; do
+				i=${job_of[$pid]}
+				JOB_STATUS[${Q_LABEL[$i]}]=130
+				[ -z "${JOB_CLEANUP[${Q_LABEL[$i]}]:-}" ] || eval "${JOB_CLEANUP[${Q_LABEL[$i]}]}"
+			done
+			break
+		fi
+		done_pid=
+		wait -n -p done_pid
+		st=$?
+		[ -n "${done_pid:-}" ] && [ -n "${job_of[$done_pid]+x}" ] || continue
+		i=${job_of[$done_pid]}
+		unset "job_of[$done_pid]"
+		running=$((running - 1))
+		JOB_STATUS[${Q_LABEL[$i]}]=$st
+		JOB_TIME[${Q_LABEL[$i]}]=$((SECONDS - started[$i]))
+		[ -z "${JOB_CLEANUP[${Q_LABEL[$i]}]:-}" ] || eval "${JOB_CLEANUP[${Q_LABEL[$i]}]}"
+	done
+	set +m
+	trap - INT TERM
+	Q_LABEL=() Q_LOG=() Q_CMD=()
+	if ((INTERRUPTED)); then
+		echo "interrupted: every job stopped"
+		return 130
+	fi
+	save_times
+}
+
+# Ends the jobs' process groups: SIGINT first (the tests stop their emulators on
+# KeyboardInterrupt), SIGTERM after 10 s (SIGINT is ignored when check.sh itself was started in
+# the background), SIGKILL after 5 s more. The emulators run in sessions of their own: the
+# jobs' JOB_CLEANUP stops those.
+stop_jobs() {
+	local pid sig wait
+	for sig in INT:10 TERM:5 KILL:0; do
+		for pid in "$@"; do
+			kill -"${sig%:*}" -- "-$pid" 2>/dev/null
+		done
+		wait=$((SECONDS + ${sig#*:}))
+		while [ -n "$(jobs -rp)" ] && ((SECONDS < wait)); do
+			sleep 0.5
+		done
+	done
+	for pid in "$@"; do
+		wait "$pid" 2>/dev/null
+	done
+}
+
+# Stops every instance named PREFIX or PREFIX-* that still runs.
+stop_instances() {
+	local d
+	for d in "build/run/$1" "build/run/$1"-*; do
+		if [ -f "$d/pid" ] || [ -f "$d/bridge.pid" ]; then
+			python3 tools/emu/emu.py stop "${d#build/run/}"
+		fi
+	done
+}
+
+job_result() {
+	case ${JOB_STATUS[$1]:-} in
+		0) echo PASS ;;
+		"$SKIP") echo SKIP ;;
+		'') echo "NOT RUN" ;;
+		*) echo FAIL ;;
+	esac
+}
+
+# --- Tiers ---------------------------------------------------------------------------------------
 
 tier_lint() {
 	if ! command -v python3 >/dev/null; then
@@ -32,9 +291,24 @@ tier_lint() {
 	return "$status"
 }
 
-# Both boards: the bare-metal image of T1.3 (os/bare/build.sh), NuttX's NSH image for bring-up
-# and FW89's image in release and debug (tools/fw89.py build). fw89.py's output goes to
-# build/check-build-<board>-<what>.log.
+# queue_images BOARD TIER: the images of the build tier for BOARD: the bare-metal image of T1.3
+# (os/bare/build.sh), NuttX's NSH image for bring-up and FW89's image in release and debug
+# (tools/fw89.py build). Logs: build/check-TIER-BOARD-WHAT.log.
+IMAGES=(bare nsh release debug)
+queue_images() {
+	local board=$1 tier=$2 what
+	for what in "${IMAGES[@]}"; do
+		set -- python3 tools/fw89.py build --board "$board" -j "$BUILD_J"
+		case $what in
+			bare) set -- os/bare/build.sh "$board" ;;
+			nsh) set -- "$@" --config nsh ;;
+			debug) set -- "$@" --debug ;;
+		esac
+		queue_job "$tier $board $what" "build/check-$tier-$board-$what.log" "$@"
+	done
+}
+
+# Both boards' images, built at the same time.
 tier_build() {
 	if ! command -v arm-none-eabi-gcc >/dev/null; then
 		echo "skipped: arm-none-eabi-gcc not found; run scripts/setup-toolchain.sh"
@@ -44,22 +318,20 @@ tier_build() {
 		echo "skipped: node or fw89img's dependencies missing; run scripts/setup-toolchain.sh"
 		return "$SKIP"
 	fi
-	mkdir -p build
-	local status=0 board what log
+	local status=0 board what label
+	queue_images el71 build
+	queue_images s75 build
+	run_jobs || status=$?
+	[ "$status" -ne 130 ] || return 1
 	for board in el71 s75; do
-		echo "bare image, $board:"
-		os/bare/build.sh "$board" || status=1
-		for what in nsh release debug; do
-			echo "$what image, $board:"
-			log=build/check-build-$board-$what.log
-			case $what in
-				nsh) set -- --config nsh ;;
-				release) set -- ;;
-				debug) set -- --debug ;;
-			esac
-			python3 tools/fw89.py build --board "$board" "$@" >"$log" 2>&1 ||
-				{ tail -40 "$log"; status=1; }
-			grep -E '^fw89: .*(\.img:|error)' "$log"
+		for what in "${IMAGES[@]}"; do
+			label="build $board $what"
+			echo "$what image, $board: $(job_result "$label") (${JOB_TIME[$label]:-?} s)"
+			if [ "${JOB_STATUS[$label]:-1}" -ne 0 ]; then
+				tail -n 40 "build/check-build-$board-$what.log"
+				status=1
+			fi
+			grep -E '^(fw89: .*(\.img:|error)|wrote )' "build/check-build-$board-$what.log"
 		done
 	done
 	return "$status"
@@ -86,141 +358,79 @@ tier_host() {
 	cmake --build build/host --parallel >/dev/null || cmake --build build/host || return 1
 	find build/host -name '*.gcda' -delete
 	local status=0
-	ctest --test-dir build/host --output-on-failure || status=1
+	ctest --test-dir build/host --output-on-failure -j "$JOBS" || status=1
 	echo "coverage:"
 	python3 scripts/coverage.py --build build/host || status=1
 	return "$status"
 }
 
-# On each board whose fullflash is named: the bare-metal first light (T1.3), the NuttX NSH boot
-# with the uptime check (T2.1), and FW89's image, release and debug, up to fw89_main's banner and
-# bus check (T2.2). Instance names start with the tree's directory name, as BRIEF.md asks.
+# emu_test NAME BOARDS PATTERN SCRIPT [ARGS...]: see emu_tests above.
+EMU_NAMES=() EMU_BOARDS_OF=() EMU_PATTERN=()
+emu_test() {
+	local name=$1 boards=$2 pattern=$3 board
+	shift 3
+	EMU_NAMES+=("$name")
+	EMU_BOARDS_OF+=("$boards")
+	EMU_PATTERN+=("$pattern")
+	for board in $boards; do
+		[[ " $EMU_BOARDS " == *" $board "* ]] || continue
+		local instance="$TREE-$name-$board" label="emu $board $name"
+		queue_job "$label" "build/check-emu-$board-$name.log" \
+			python3 "$@" --board "$board" --name "$instance"
+		JOB_CLEANUP[$label]="stop_instances $(printf '%q' "$instance")"
+	done
+}
+
+# On each board whose fullflash is named: emu_prepare, then the tests of emu_tests, in parallel.
+# Instance names start with the tree's directory name, as BRIEF.md asks.
 tier_emu() {
-	local status=0 ran=0 board var tree debug log
-	tree=$(basename "$PWD")
+	local board var status=0 i label log
+	EMU_BOARDS=
 	for board in el71 s75; do
 		var=FW89_FULLFLASH_${board^^}
 		if [ -z "${!var:-}" ]; then
 			echo "$board: skipped ($var not set)"
-			continue
+		else
+			EMU_BOARDS+=" $board"
 		fi
-		ran=1
-		python3 test/emu/bare_hello.py --board "$board" --heartbeats 10 \
-			--name "$tree-bare-hello-$board" || status=1
-		log=build/check-emu-$board-nsh.log
-		python3 test/emu/nuttx_nsh.py --board "$board" --uptime 30 \
-			--name "$tree-nuttx-nsh-$board" >"$log" 2>&1 || status=1
-		grep -E '^(uptime|PM_WADOG|FAIL|PASS)' "$log"
-		for debug in release debug; do
-			log=build/check-emu-$board-fw89-$debug.log
-			set --
-			if [ "$debug" = debug ]; then set -- --debug; fi
-			python3 test/emu/nuttx_nsh.py --board "$board" --config fw89 "$@" \
-				--banner-timeout 30 --main-timeout 30 --idle 5 \
-				--name "$tree-fw89-$board" >"$log" 2>&1 || status=1
-			grep -E '^(PM_WADOG|FAIL|PASS)' "$log"
-		done
-		# --- T2.3 HAL tests: every suite in test/hal/suites/, built by os/bare/build.sh; on the
-		# EL71 also the selftest whose failing assertion must fail the run (doc/development.md).
-		python3 tools/emu/haltest.py --board "$board" \
-			--name "$tree-haltest-$board" >"build/check-emu-$board-haltest.log" 2>&1 ||
-			status=1
-		grep -E '^(PM_WADOG|FAIL|PASS)' "build/check-emu-$board-haltest.log"
-		if [ "$board" = el71 ]; then
-			python3 tools/emu/haltest.py --board el71 --suite fail \
-				--expect-fail 'fail: deliberately failing assertion' \
-				--name "$tree-haltest-fail-el71" >build/check-emu-el71-haltest-fail.log 2>&1 ||
-				status=1
-			grep -E '^(FAIL|PASS)' build/check-emu-el71-haltest-fail.log
-		fi
-		# --- end of T2.3 HAL tests
-		# --- T3.3 keypad: every key, a long END and a repeat through `fw89 key-log`, against
-		# test/emu/<board>/goldens/key-log.txt, with END held at start (ONLINE).
-		python3 test/emu/key_log.py --board "$board" --name "$tree-keylog-$board" \
-			>"build/check-emu-$board-keylog.log" 2>&1 || status=1
-		grep -E '^(END held|FAIL|PASS)' "build/check-emu-$board-keylog.log"
-		# --- end of T3.3 keypad
-		# --- T3.2 display: display-test screenshots, update time, backlight trace
-		python3 test/emu/display_test.py --board "$board" --name "$tree-display-$board" \
-			>"build/check-emu-$board-display.log" 2>&1 || status=1
-		grep -E '^(panel|full-screen update|backlight|W2182 step|FAIL|PASS)' \
-			"build/check-emu-$board-display.log"
-		# --- end of T3.2 display
-		# --- T3.1 /data: mklfs pre-load, persistence, FS overhead, RWW proof, power cuts (5 here;
-		# the acceptance run is test/emu/nor_data.py --runs 20), fw89img verify
-		python3 test/emu/nor_data.py --board "$board" --runs 5 --name "$tree-nor-data-$board" \
-			>"build/check-emu-$board-nor-data.log" 2>&1 || status=1
-		grep -E '^(preload|persist|overhead|rww|powercut:|verify|FAIL|PASS)' \
-			"build/check-emu-$board-nor-data.log"
-		# --- end of T3.1 /data
-		# --- T3.6 DSP: tone, volume step and headset route (EL71), corrupted stream refused
-		python3 test/emu/dsp_test.py --board "$board" --name "$tree-dsp-$board" \
-			>"build/check-emu-$board-dsp.log" 2>&1 || status=1
-		grep -E '^(dsp: booted|tone tone|volume|speaker|headset|corrupted: dsp|FAIL|PASS)' \
-			"build/check-emu-$board-dsp.log"
-		# --- end of T3.6 DSP
-		# --- T3.5 power: PMIC, battery within 2 %, RTC and CLOCK_REALTIME across a reset, the
-		# UI's switch-off on the PMIC trace, the watchdog hang test
-		python3 test/emu/power_test.py --board "$board" --name "$tree-power-$board" \
-			>"build/check-emu-$board-power.log" 2>&1 || status=1
-		grep -E '^(boot|power-info: battery|start|after reset|rtc|poweroff|hang|PM_WADOG|FAIL|PASS)' \
-			"build/check-emu-$board-power.log"
-		# --- end of T3.5 power
-		# --- T4.2 UI and T4.4 SDK: the uidemo and hello walks (test/ui/*.walk) against
-		# test/emu/<board>/goldens/{uidemo,hello}-*.png, LVGL heap and list render time from ui-bench
-		python3 test/emu/uidemo.py --board "$board" --name "$tree-uidemo-$board" \
-			--walk test/ui/uidemo.walk --walk test/ui/hello.walk \
-			>"build/check-emu-$board-uidemo.log" 2>&1 || status=1
-		grep -E '^(ui-bench|FAIL|PASS)' "build/check-emu-$board-uidemo.log"
-		# --- end of T4.2 UI
-		# --- T4.4 SVC: NuttX's own SVCs (context switches) work, a foreign "svc #0x8001" panics in
-		# arm_syscall.c with its return address (no foreign-SWI hook, D17)
-		python3 test/emu/svc_test.py --board "$board" --name "$tree-svc-$board" \
-			>"build/check-emu-$board-svc.log" 2>&1 || status=1
-		grep -E '^(svc-test|foreign|FAIL|PASS)' "build/check-emu-$board-svc.log"
-		# --- end of T4.4 SVC
-		# --- T3.4 memory card: no card; a directory card (names, checksums, read throughput, hot
-		# plug); an image card (5 MiB write, reboot, read back, fsck.vfat -n); the same with MMC
-		# cards in byte and sector mode (T3.4b, QEMU's eMMC model); the mmci HAL suite with an
-		# image card (identification, single and multiple block DMA transfers)
-		python3 test/emu/card_test.py --board "$board" --name "$tree-card-$board" \
-			>"build/check-emu-$board-card.log" 2>&1 || status=1
-		grep -E '^(nocard|dir|throughput|hotplug|image|mmc|mmchc|FAIL|PASS)' \
-			"build/check-emu-$board-card.log"
-		log=build/check-emu-$board-haltest-card.log
-		{ python3 test/fixtures/card/gen.py image "build/check-card-$board.img" &&
-			python3 tools/emu/haltest.py --board "$board" --suite mmci \
-				--sdcard "build/check-card-$board.img" --name "$tree-haltest-card-$board"; } \
-			>"$log" 2>&1 || status=1
-		grep -E '^(# CMD18|FAIL|PASS)' "$log"
-		# --- end of T3.4 memory card
-		# --- T5.2 audiod: per-format match with the host pipeline, EQ, seek, pitch, headset hot
-		# plug and unplug pause, a 3-minute MP3 under a UI key script (EL71); the WAV match (S75)
-		python3 test/emu/audiod_test.py --board "$board" --name "$tree-audiod-$board" \
-			>"build/check-emu-$board-audiod.log" 2>&1 || status=1
-		grep -E '^(headset|pipeline|info|eq|seek|pitch|unplug|underruns|FAIL|PASS)' \
-			"build/check-emu-$board-audiod.log"
-		# --- end of T5.2 audiod
-		# --- T5.4 player: every built-in sample from the idle screen against the host render,
-		# the Music walk against test/emu/<board>/goldens/player-*.png, a card's track
-		python3 test/emu/player_test.py --board "$board" --name "$tree-player-$board" \
-			>"build/check-emu-$board-player.log" 2>&1 || status=1
-		grep -E '^(play|ui|card|0[1-6]-|FAIL|PASS)' "build/check-emu-$board-player.log"
-		# --- end of T5.4 player
-		# --- T7.5 RAM boot: the bare and fw89 payloads through the bsp's boot.sh in serial-boot
-		# mode; display, keys, power-info, a quiet tone, a read-only card, stock PMIC writes only,
-		# and the flash byte-identical afterwards
-		python3 test/emu/ramboot_test.py --board "$board" --name "$tree-ramboot-$board" \
-			>"build/check-emu-$board-ramboot.log" 2>&1 || status=1
-		grep -E '^(==|pmic|tone|card|player|flash|FAIL|PASS)' "build/check-emu-$board-ramboot.log"
-		# T3.4b: the RAM-boot payload with an MMC card (the owner's S75 RS-MMC step), read-only
-		python3 test/emu/ramboot_test.py --board "$board" --payload fw89 --card mmc --no-build \
-			--name "$tree-ramboot-mmc-$board" >"build/check-emu-$board-ramboot-mmc.log" 2>&1 ||
-			status=1
-		grep -E '^(==|pmic|card|flash|FAIL|PASS)' "build/check-emu-$board-ramboot-mmc.log"
-		# --- end of T7.5 RAM boot
 	done
-	[ "$ran" -eq 1 ] || return "$SKIP"
+	[ -n "$EMU_BOARDS" ] || return "$SKIP"
+	EMU_BOARDS+=" "
+
+	local start=$SECONDS
+	emu_prepare
+	local n=${#Q_LABEL[@]}
+	run_jobs || status=$?
+	[ "$status" -ne 130 ] || return 1
+	for label in "${!JOB_STATUS[@]}"; do
+		[[ $label == emu-prepare* ]] || continue
+		if [ "${JOB_STATUS[$label]}" -ne 0 ]; then
+			echo "$label: FAIL"
+			tail -n 40 "build/check-${label// /-}.log"
+			status=1
+		fi
+	done
+	echo "prepare: $n jobs $( ((status)) && echo FAIL || echo PASS) in $((SECONDS - start)) s" \
+		"(logs build/check-emu-prepare-*.log)"
+	[ "$status" -eq 0 ] || return 1
+
+	EMU_NAMES=() EMU_BOARDS_OF=() EMU_PATTERN=()
+	emu_tests
+	echo "running ${#Q_LABEL[@]} tests, up to $JOBS at once"
+	export FW89_CHECK_PARALLEL=1
+	run_jobs || status=$?
+	unset FW89_CHECK_PARALLEL
+	[ "$status" -ne 130 ] || return 1
+	for board in $EMU_BOARDS; do
+		for i in "${!EMU_NAMES[@]}"; do
+			[[ " ${EMU_BOARDS_OF[$i]} " == *" $board "* ]] || continue
+			label="emu $board ${EMU_NAMES[$i]}"
+			log=build/check-emu-$board-${EMU_NAMES[$i]}.log
+			echo "-- $board ${EMU_NAMES[$i]}: $(job_result "$label") (${JOB_TIME[$label]:-?} s, $log)"
+			[ "${JOB_STATUS[$label]:-1}" -eq 0 ] || status=1
+			grep -E "${EMU_PATTERN[$i]}" "$log"
+		done
+	done
 	return "$status"
 }
 
@@ -235,20 +445,26 @@ for tier in "${tiers[@]}"; do
 	fi
 done
 
-declare -A RESULT
+load_times
+declare -A RESULT TIER_TIME
 failed=0
 for tier in "${tiers[@]}"; do
 	echo "== $tier: ${DESCRIPTION[$tier]}"
+	start=$SECONDS
 	"tier_$tier"
 	case $? in
 		0) RESULT[$tier]=PASS ;;
 		"$SKIP") RESULT[$tier]=SKIP ;;
 		*) RESULT[$tier]=FAIL; failed=1 ;;
 	esac
+	TIER_TIME[$tier]=$((SECONDS - start))
+	((INTERRUPTED == 0)) || break
 done
 
-echo "== summary"
+echo "== summary (CHECK_JOBS=$JOBS)"
 for tier in "${tiers[@]}"; do
-	printf '%-6s %s\n' "$tier" "${RESULT[$tier]}"
+	printf '%-6s %-7s %s\n' "$tier" "${RESULT[$tier]:-NOT RUN}" \
+		"${TIER_TIME[$tier]+$((TIER_TIME[$tier] / 60)) min $((TIER_TIME[$tier] % 60)) s}"
 done
+((INTERRUPTED == 0)) || exit 130
 exit $failed

@@ -58,17 +58,52 @@ data matches the emulator binary. The bsp is read-only to FW89 (architecture §3
 ```sh
 scripts/check.sh               # all tiers
 scripts/check.sh lint          # one or more tiers by name: lint build host emu
+CHECK_JOBS=1 scripts/check.sh  # one job at a time, in table order (for debugging)
 ```
 
-Each tier prints its output, then the summary lists every tier as PASS, FAIL or SKIP. The script
-exits non-zero if any tier fails.
+Each tier prints its output, then the summary lists every tier as PASS, FAIL or SKIP with its
+wall-clock time. The script exits non-zero if any tier fails.
 
 | Tier | What | State |
 |---|---|---|
 | `lint` | `scripts/lint.py` over the repository, then its self-tests | implemented |
-| `build` | both board images, release and debug | for each board: the bare-metal image (`os/bare/build.sh`, T1.3), the NSH image (`fw89.py build --config nsh`) and FW89's image in release and debug (`fw89.py build [--debug]`); logs in `build/check-build-<board>-<what>.log`. Skipped without `arm-none-eabi-gcc` or fw89img's dependencies |
-| `host` | host tests, ctest over `test/host/` (`cmake -S test/host -B build/host`, `cmake --build build/host`, then `ctest`) | implemented: `test/host/tools/` (T0.2), `test/host/fw89img/` (T1.1), `test/host/boardgen/` (T1.2), `test/host/lib/` (T4.1), `test/host/media/` (T5.3), `test/host/flashmap/` and `test/host/mklfs/` (T3.1); more from T4.x, T5.x. After ctest, `scripts/coverage.py` reports the line coverage of `lib/` (gcov; target 80 %) |
-| `emu` | emulator tests, when `FW89_FULLFLASH_EL71` / `FW89_FULLFLASH_S75` are set | on each board whose fullflash is set: `test/emu/bare_hello.py` with 10 heartbeats (T1.3), `test/emu/nuttx_nsh.py` for `nsh` (30 s uptime check, T2.1), then FW89's release and debug images up to `fw89_main: bus OK` (30 s for the banner, 30 s more for `fw89_main`) and 5 s idle (T2.2), then the HAL tests, `tools/emu/haltest.py` with every suite, plus the deliberately failing selftest on the EL71 (T2.3, [HAL tests](#hal-tests)), then `test/emu/display_test.py` (T3.2), `test/emu/key_log.py` (T3.3) and `test/emu/nor_data.py` with 5 power cuts (T3.1) and `test/emu/dsp_test.py` (T3.6), then `test/emu/card_test.py` and the `mmci` HAL suite with an image card (T3.4, [Memory card](#memory-card)), all through [Debug commands](#debug-commands); logs in `build/check-emu-<board>-*.log`. More from T7.1 |
+| `build` | both board images, release and debug | for each board: the bare-metal image (`os/bare/build.sh`, T1.3), the NSH image (`fw89.py build --config nsh`) and FW89's image in release and debug (`fw89.py build [--debug]`), all eight at the same time; logs in `build/check-build-<board>-<what>.log`. Skipped without `arm-none-eabi-gcc` or fw89img's dependencies |
+| `host` | host tests, ctest over `test/host/` (`cmake -S test/host -B build/host`, `cmake --build build/host`, then `ctest -j`) | implemented: `test/host/tools/` (T0.2), `test/host/fw89img/` (T1.1), `test/host/boardgen/` (T1.2), `test/host/lib/` (T4.1), `test/host/media/` (T5.3), `test/host/flashmap/` and `test/host/mklfs/` (T3.1); more from T4.x, T5.x. After ctest, `scripts/coverage.py` reports the line coverage of `lib/` (gcov; target 80 %) |
+| `emu` | emulator tests, when `FW89_FULLFLASH_EL71` / `FW89_FULLFLASH_S75` are set | on each board whose fullflash is set, every test of the table `emu_tests` in `scripts/check.sh`, in parallel after a preparation step ([Emulator tests in check.sh](#emulator-tests-in-checksh)); logs in `build/check-emu-<board>-<name>.log` |
+
+### Emulator tests in check.sh
+
+The emulator tier runs in two steps, each with up to `CHECK_JOBS` jobs at once (default 8):
+
+1. **Prepare** (`emu_prepare`): everything the tests share is built first: the images of the
+   build tier (skipped when that tier passed in the same run), the RAM-boot payloads, the ESN
+   sidecar cache of each fullflash (`emu.py esn`), test/host's `audiod_render` and `amrtool`,
+   `build/tools/mklfs`, the bsp's node_modules (`boot.sh --help`) and the card image
+   `build/check-card.img`. Logs: `build/check-emu-prepare-<what>.log`.
+2. **Tests** (`emu_tests`): one line per test,
+   ```sh
+   emu_test NAME BOARDS PATTERN SCRIPT [ARGS...]
+   ```
+   run on each board of `BOARDS` (`'el71 s75'` or one) whose fullflash is set as
+   `python3 SCRIPT ARGS... --board <b> --name <tree>-NAME-<b>`, output in
+   `build/check-emu-<b>-NAME.log`. When all have finished, each test's result and time and its
+   log's lines matching `PATTERN` (`grep -E`) are printed in the table's order; the tier fails if
+   any test failed. Jobs start longest first, by the times of the last run in
+   `build/check-times.txt` (`CHECK_JOBS=1` keeps the table's order).
+
+**Adding a test** is one `emu_test` line. Because tests run at the same time, a test
+- builds nothing shared: it takes `--no-build` and uses what `emu_prepare` built (add anything
+  new it needs there). While the tests run, check.sh sets `FW89_CHECK_PARALLEL=1`, and
+  `tools/fw89.py build`, `fw89.py flash` without `--out` and `os/bare/build.sh` (except a HAL test
+  program with `--name`) refuse to run;
+- writes only files of its own: its instances (`--name`, and suffixes of it) and files named
+  after its test, never `build/<board>/flash.bin` and the like (`fw89.py flash --out FILE` names
+  the flash, its data image and staging directory);
+- judges time by the phone (its clock, its trace times, its console output), not by the host's
+  clock: other jobs load the host.
+
+Ctrl-C (or SIGTERM) stops every running test: SIGINT to each job's process group, SIGTERM after
+10 s, SIGKILL after 5 s more, then `emu.py stop` on every instance of the job that still runs.
 
 ### Lint rules
 
@@ -364,8 +399,10 @@ block DMA transfers, which write in the middle of the card: give it a copy, as e
 an image).
 
 **How a run works:**
-- `haltest.py` builds the image with `os/bare/build.sh <board> haltest <suite files>`, writes it
-  into FW89's slot of a copy of the fullflash (`fw89img build-flash` → `build/<board>/haltest-flash.bin`),
+- `haltest.py` builds the image with `os/bare/build.sh --name <name> <board> haltest <suite
+  files>` (`build/<board>/<name>.img`, named after the instance so that runs with different
+  suites can go on at the same time), writes it into FW89's slot of a copy of the fullflash
+  (`fw89img build-flash` → `build/<board>/<name>-flash.bin`),
   boots it with `--serial --trace-io GPIO --trace-time`, waits (`--timeout`, 120 s) for the
   result line or a `PANIC` line, stops the instance and judges the log
   (`build/run/<name>/serial.log`). The instance is `haltest-<board>` unless `--name` says otherwise.
@@ -472,7 +509,9 @@ image of the board's data region, which `fw89img build-flash --data-image` write
 holds the sample music of `assets/samples/` in `/data/music/samples/` (D37; one file per format,
 made by `tools/samples/gen.py`, see `assets/samples/PROVENANCE`) plus, with `--data-dir`, the
 files of that directory: both are copied into `<out>/data-staging/`, the directory itself is not
-changed, and its files win over a sample at the same path. `--no-samples` leaves the samples out;
+changed, and its files win over a sample at the same path. `flash --out FILE` writes the flash to
+FILE, the data image to FILE's stem + `-data.lfs` and stages in FILE's stem + `-data-staging/`
+(tests that run in parallel use it). `--no-samples` leaves the samples out;
 with neither, the region is erased and the firmware formats it at its first boot. `mklfs` images
 only `--dir`. The emulator keeps
 nothing the phone writes unless the instance is started with `emu.py start --rw`.
