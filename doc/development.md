@@ -265,6 +265,12 @@ $E stop emu-el71
   `serial --expect` and `wait --serial` search the whole log; `serial --send T --expect R` only
   searches what arrives after the send. `--send` understands `\r`, `\n` and `\xNN`. Headset
   accessories take the console lines, so the console is silent in headset tests.
+- **Serial boot:** `start … --serial --wait-serial` starts the emulator in its boot ROM's UART mode
+  (the emulator's `--wait-for-serial`) instead of the bootcore, and the bridge also offers the
+  console as a pty, `build/run/<name>/serial.pty`, that behaves like a USB-serial adapter. The
+  bsp's loader then runs as on hardware: `third_party/bsp/boot.sh -d build/run/<name>/serial.pty
+  --speed 921600 PAYLOAD`. Everything still lands in `serial.log`, and `serial --send` works after
+  `boot.sh` is stopped (RAM boot, [ramboot.md](ramboot.md)).
 - **Scripts:** one command per line: `sleep S`, `key K[:ms] …`, `shot NAME` (to
   `OUTDIR/NAME.png`), `send TEXT` (to the serial console, with the same escapes as `--send`),
   `expect REGEX [TIMEOUT]` (each expect searches after the previous match or send), `# comment`.
@@ -536,6 +542,8 @@ To make or rebase a patch, change a scratch copy of the NuttX files and write a 
 | `build/<board>/cmake/` | CMake build directory of the userland |
 | `build/<board>/nuttx-nsh/`, `nuttx-nsh.{elf,img,log}` | the NSH image (`--config nsh`) |
 | `build/<board>-debug/` | the same for `--debug`, with the tree `nuttx-fw89-debug/` |
+| `build/<board>-ram/`, `build/<board>-ram-debug/` | RAM-boot builds (`--ram`, [ramboot.md](ramboot.md)): `fw89-<board>.bin` (the `boot.sh` payload), `.elf`, `.map`; trees `nuttx-fw89-ram[-debug]/`; `build/<board>-ram/fw89-bare.bin` from `--config bare --ram` |
+| `build/<board>-ram-cardwrite[-debug]/` | the same with `--card-write` |
 
 ### Release and debug
 
@@ -817,6 +825,15 @@ test presses every key of the board's table, END for 1.5 s and NAV_DOWN for 0.9 
 masked, must equal `test/emu/<board>/goldens/key-log.txt`; the test also checks the long-press and
 repeat times and that the log was on during the hold. It waits for each key's release line before
 the next key, because emulated time doesn't keep pace with the wall clock.
+
+## RAM boot
+
+`tools/fw89.py build --ram [--debug] [--card-write]` and `--config bare --ram` build payloads that
+the bsp's `boot.sh` loads over the serial cable into SDRAM, with no flash write code at all; they
+are how FW89 runs on a real phone (D38). Build options, the guarantees, the PMIC allow-list, the
+`boot.sh` command lines and load times, and the hardware steps are in [ramboot.md](ramboot.md);
+the boot ROM and preloader facts in [hw/uart-boot.md](hw/uart-boot.md). The emulator test is
+`test/emu/ramboot_test.py --board el71|s75` (in `scripts/check.sh`).
 
 ## Debugging FW89 with gdb
 
