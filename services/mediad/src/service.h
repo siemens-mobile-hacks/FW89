@@ -23,6 +23,7 @@ struct mediad {
 
 	struct scan *scan;
 	struct mediad_scan_stats stats;
+	bool reparse; /* the next scan reads every file again (mediad_set_legacy) */
 
 	/* Queue: items in their base order, order[] the play order (indices into items). */
 	uint32_t *items, *order;

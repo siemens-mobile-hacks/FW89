@@ -104,6 +104,10 @@ struct mediad *mediad_create(const struct mediad_config *cfg);
 /* Saves the queue state and frees everything. */
 void mediad_destroy(struct mediad *md);
 
+/* Tags without an encoding are read as legacy (enum tags_legacy) from now on; when it changed,
+ * or reparse is set, the next scan reads every file again instead of reusing the index. */
+void mediad_set_legacy(struct mediad *md, uint8_t legacy, bool reparse);
+
 /* Scanning runs in steps, so that the service can answer requests between them and run the
  * scan at a low priority. */
 int mediad_scan_start(struct mediad *md);
