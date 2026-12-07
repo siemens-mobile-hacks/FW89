@@ -29,6 +29,8 @@
 static uint8_t g_prio[NR_IRQS];
 
 void up_irqinitialize(void) {
+	/* With CONFIG_STACK_COLORATION: the IRQ stack's high-water mark and margin check. */
+	arm_color_intstack();
 	for (int irq = 0; irq < NR_IRQS; irq++) {
 		VIC_CON(irq) = 0;
 		g_prio[irq] = HAL_IRQ_PRIO_DEFAULT;

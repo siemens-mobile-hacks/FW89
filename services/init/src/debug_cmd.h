@@ -2,11 +2,19 @@
 /*
  * Debug-build commands on the serial console: one line per command, "fw89 <name> [args]" (the
  * "fw89 " prefix is optional). Each command prints its results as "<name>: ..." lines. The UI's
- * commands (ui/include/ui/ui.h: ui-state, test-cfg, ...) run on the UI thread.
+ * commands (ui/include/ui/ui.h: ui-state, test-cfg, ...) run on the UI thread, the others on the
+ * command thread (32 KiB of stack). Its stack lines, from procfs (CONFIG_STACK_COLORATION in debug
+ * builds):
+ *   fw89: stack <used> of <size>              "fw89 stack [fill LEFT]": the command thread's
+ *                                             high-water mark (after using the stack down to
+ *                                             LEFT bytes above its bottom)
+ *   fw89: stack unknown                       the same without stack coloration
+ *   fw89: stack high <command> <used> of <size>
+ *                                             <command> took the mark above 3/4 of the stack
  */
 #pragma once
 
-/* Reads and runs commands from stdin; returns only at end of input. */
+/* Reads and runs commands from stdin on the command thread; returns only at end of input. */
 void debug_cmd_loop(void);
 
 /* The commands. */

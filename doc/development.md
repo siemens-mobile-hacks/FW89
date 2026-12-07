@@ -535,6 +535,7 @@ header saying what it changes and why, and must be rebased when the NuttX pin mo
 | `0001-littlefs-metadata-max.patch` | `fs/littlefs`: option `CONFIG_FS_LITTLEFS_METADATA_MAX` (default 0, NuttX's behaviour) sets `lfs_config.metadata_max`; `configs/common/data.defconfig` sets 16384, and `tools/mklfs` formats with the same value | without it a littlefs metadata log grows to a whole erase block before it is compacted, and updates on `/data` slow from 10 to 1.4 a second within a minute in the emulator; with 16 KiB they stay at about 12 a second ([hw/nor-flash.md](hw/nor-flash.md#littlefs-under-nuttx), D28) |
 | `0002-fat-lfn-utf8-short-names.patch` | `fs/fat`: `fat_path2dirname()` narrows the long name (UCS-2 with `CONFIG_FAT_LFN_UTF8`) character by character before trying it as a short name, and terminates it | with `CONFIG_FAT_LFN_UTF8` it read the UCS-2 buffer as a C string: `big5.dat` was created as `B`, and files that have only a short name (as mtools and Windows write `README.TXT`) couldn't be opened on `/card` (T3.4, `test/emu/card_test.py`'s image card) |
 | `0003-fat-read-only-media.patch` | `fs/fat`: a block driver whose geometry says it isn't write-able is mounted read-only (it was refused with `EACCES`); open for writing, `O_CREAT`, `O_TRUNC`, unlink, mkdir, rmdir and rename fail with `EROFS`, and `fat_hwwrite()` refuses as a backstop | RAM-boot images keep the owner's card unchanged ([ramboot.md](ramboot.md)); NuttX's `mount()` ignores `MS_RDONLY`, and a driver that refuses writes leaves FAT with a cached directory entry it can't write back, after which every read of the card fails until it is remounted (T7.5, `test/emu/ramboot_test.py`). Physically write-protected cards now mount read-only too |
+| `0004-fat-full-length-short-names.patch` | `fs/fat`: `fat_path2dirname()` tries names of up to 12 characters (8 + dot + 3) as short names, not 11 | a file stored with a short name only (as mtools and Windows store names that fit 8.3) whose name uses all 12 characters, such as `hellodec.elf`, gave `ENOENT` (S9.1; `test/emu/card_test.py`'s image card has `fullname.dat` and `UPPERNAM.TXT`) |
 
 To make or rebase a patch, change a scratch copy of the NuttX files and write a `diff -u` with
 `a/` and `b/` prefixes relative to NuttX's top directory below the header.
@@ -556,7 +557,7 @@ To make or rebase a patch, change a scratch copy of the NuttX files and write a 
 
 | | release | debug (`--debug`) |
 |---|---|---|
-| NuttX config | `configs/fw89` (`CONFIG_NDEBUG`) | `configs/fw89-debug`: assertions, error and warning output |
+| NuttX config | `configs/fw89` (`CONFIG_NDEBUG`) | `configs/fw89-debug`: assertions, error and warning output, stack checks ([Debug commands](#debug-commands)) |
 | userland | `-Os -g -DNDEBUG` | `-Og -g -DFW89_DEBUG=1` |
 | image header | | debug flag (bit 1) |
 
@@ -707,6 +708,15 @@ Debug builds read commands from the serial console after `fw89_main: bus OK`, on
 `fw89 <command> [args]` (the `fw89 ` is optional). They print `<command>: …` lines; the list is
 in `services/init/src/debug_cmd.c`.
 
+**Stack.** The commands run on their own thread with 32 KiB of stack (the init task's 4 KiB
+overflowed in a FLAC decode, S9.1). Debug builds colour every stack (`CONFIG_STACK_COLORATION`):
+`/proc/<pid>/stack` gives a thread's high-water mark, and NuttX asserts at every context switch,
+and every IRQ for the IRQ stack, that the bottom 256 bytes of the stack (`CONFIG_STACKCHECK_MARGIN`)
+were never touched (`Assertion failed : at file: sched/nxsched_checkstackoverflow.c`), so an
+overflow stops the phone instead of corrupting the heap. A command that takes the command
+thread's high-water mark above 3/4 prints `fw89: stack high <command> <used> of <size>`;
+`test/emu/card_test.py`'s image steps fail on that line, and its `stack` step checks both mechanisms.
+
 | Command | Does |
 |---|---|
 | `fw89 key-log` | `key-log: on t=<ms> slider=<levels>`, then a line per `/dev/keys` event until `fw89 key-log off` (`key-log: off`): `key-log: <ms> <press\|release\|long> <key> <role>`, `key-log: <ms> repeat <key> <role> <n>`, `key-log: <ms> slider <levels>` |
@@ -726,6 +736,7 @@ in `services/init/src/debug_cmd.c`.
 | `fw89 ui-alert low-battery N\|battery-empty N\|boot\|shutdown\|charging\|none` | shows a system screen or dialog (`ui-alert: OK`) |
 | `fw89 ui-bench` | `ui-bench: full-screen list render+update avg <us> us (<n> frames/s), list step avg <us> us` and `ui-bench: heap <bytes> bytes, used <n>, max used <n>, frag <n> %` (LVGL's heap) |
 | `fw89 ui-pause`, `fw89 ui-resume` | stop and restart the UI's drawing and key handling; `display-test` and `key-log` pause it first, and it stays paused until `ui-resume` |
+| `fw89 stack [fill LEFT]` | the command thread's high-water mark: `fw89: stack <used> of <size>` (`fw89: stack unknown` without stack colouring); `fill` first uses the stack down to about LEFT bytes above its bottom, to test the warning and the margin check |
 | `fw89 display-test` | draws colour bars, a 1-pixel grid and gradients in separate windows (`display-test: patterns drawn`), waits up to 10 s for Enter, clears the screen, redraws it with 10 timed full-screen DMA updates (`display-test: full-screen update avg <us> us …`), switches the backlight off and on and the panel to sleep and back (`display-test: done`) |
 
 `test/emu/display_test.py --board B [--no-build] [--update-goldens]` runs it in the emulator

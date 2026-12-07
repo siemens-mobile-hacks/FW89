@@ -4,16 +4,20 @@
 
   gen_api_table.py              write the table from sdk/include/fw89/*.h
   gen_api_table.py --check      fail (exit 1) if the table isn't what the headers give: a public
-                                function missing from it, one it has that the headers dropped, or
-                                a changed prototype
-  gen_api_table.py --self-test  check that --check catches a new function missing from the table
+                                function missing from it, one it has that the headers dropped, a
+                                changed prototype, or a declaration it can't place
+  gen_api_table.py --self-test  check that --check catches new functions (also ones returning a
+                                struct pointer) and declarations it can't place
 
 Every function declared in the SDK headers (not the static inline ones) is a member of
 struct fw89_api, in a fixed order: the order already in the table, then new functions in header
 order. A loaded app gets a pointer to such a table; the firmware's instance is
 FW89_API_TABLE_INIT (sdk/src/api_table.c, compiled by every build, so a prototype that doesn't
 match its function fails the build). The headers are expected in FW89's style: one declaration
-per statement, no function-pointer return types.
+per statement, functions named fw89_*, no function-pointer return types, nothing after the
+parameter list. Any other statement with parentheses that isn't a typedef, a static function or
+a static assertion is an error, both here and in --check: the table must never silently miss a
+public function.
 """
 import argparse
 import re
@@ -62,20 +66,45 @@ def statements(text):
     return out
 
 
+def declaration(st):
+    """(name, member declaration) for a function declaration, None for a statement that declares
+    no function; raises ValueError for a function declaration the table can't hold."""
+    if (not st or '(' not in st or '{' in st or st.startswith(('typedef ', 'static '))
+            or re.match(r'(_Static_assert|static_assert)\b', st)):
+        return None
+    st = re.sub(r'^extern\s+', '', st)
+    m = re.match(r'^([^()]*?)\b([A-Za-z_]\w*)\s*\(', st)
+    if not m:
+        raise ValueError
+    ret, name = m.group(1).strip(), m.group(2)
+    depth, end = 0, m.end() - 1
+    for end in range(m.end() - 1, len(st)):
+        depth += {'(': 1, ')': -1}.get(st[end], 0)
+        if depth == 0:
+            break
+    if not ret or not name.startswith('fw89_') or depth or st[end + 1:].strip():
+        raise ValueError
+    params = st[m.end():end].strip()
+    sep = '' if ret.endswith('*') else ' '
+    return name, f'{ret}{sep}(*{name})({params});'
+
+
 def prototypes(include):
-    """[(name, member declaration, header)] in header order."""
-    found = []
+    """[(name, member declaration, header)] in header order, and an error for every function
+    declaration that can't be placed in the table."""
+    found, errors = [], []
     for header in sorted(include.glob('*.h')):
         for st in statements(strip(header.read_text())):
-            if not st or st.startswith(('typedef', 'struct', 'enum', 'union', 'extern')) or '(' not in st:
+            try:
+                d = declaration(st)
+            except ValueError:
+                errors.append(f'{rel(header)}: error: "{st};" is not a declaration the table can '
+                              'hold (one function named fw89_*, no function-pointer return type, '
+                              'nothing after the parameters)')
                 continue
-            m = re.match(r'^(.*?)\b(fw89_\w+)\s*\((.*)\)$', st)
-            if not m or '{' in st:
-                continue
-            ret, name, params = m.group(1).strip(), m.group(2), m.group(3).strip()
-            sep = '' if ret.endswith('*') else ' '
-            found.append((name, f'{ret}{sep}(*{name})({params});', header.name))
-    return found
+            if d:
+                found.append((d[0], d[1], header.name))
+    return found, errors
 
 
 def render(protos, old_order):
@@ -110,42 +139,64 @@ def render(protos, old_order):
     return '\n'.join(lines)
 
 
+def rel(path):
+    return path.relative_to(ROOT) if path.is_relative_to(ROOT) else path
+
+
 def old_order(table):
     return MEMBER.findall(table.read_text()) if table.exists() else []
 
 
 def check(include, table):
-    protos = prototypes(include)
+    protos, errors = prototypes(include)
     want = render(protos, old_order(table))
     have = table.read_text() if table.exists() else ''
     if want == have:
-        return []
+        return errors
     names = {n for n, _, _ in protos}
     listed = set(old_order(table))
-    errors = [f'{n} ({h}) is missing from the table' for n, _, h in protos if n not in listed]
-    errors += [f'{n} is in the table but in no header' for n in sorted(listed - names)]
-    return errors or ['the table differs from the headers (a changed prototype?)']
+    stale = [f'{n} ({h}) is missing from the table' for n, _, h in protos if n not in listed]
+    stale += [f'{n} is in the table but in no header' for n in sorted(listed - names)]
+    stale = stale or ['the table differs from the headers (a changed prototype?)']
+    return errors + [f'{rel(table)}: error: {e}; run tools/sdk/gen_api_table.py' for e in stale]
 
 
 def self_test():
+    def fail(what, errors=None):
+        print(f'self-test: FAIL {what}', *([errors] if errors is not None else []))
+        return 1
+
+    if 'fw89_surface_new' not in old_order(TABLE):
+        return fail('fw89_surface_new (returns a struct pointer) is not in the table')
     with tempfile.TemporaryDirectory() as tmp:
         inc = Path(tmp) / 'fw89'
         shutil.copytree(INCLUDE, inc)
         table = Path(tmp) / 'fw89_api_table.h'
-        table.write_text(render(prototypes(inc), old_order(TABLE)))
+        table.write_text(render(prototypes(inc)[0], old_order(TABLE)))
         if check(inc, table):
-            print('self-test: FAIL a fresh table does not pass --check')
-            return 1
+            return fail('a fresh table does not pass --check', check(inc, table))
+        new = ('int fw89_self_test_new(int a,\n        int b);\n',
+               'const struct fw89_app_def *fw89_self_test_struct(void);\n')
         with (inc / 'app.h').open('a') as f:
-            f.write('\n/* A new public function. */\nint fw89_self_test_new(int a,\n        int b);\n')
+            f.write('\n/* New public functions. */\n' + ''.join(new))
         errors = check(inc, table)
-        if not any('fw89_self_test_new' in e for e in errors):
-            print('self-test: FAIL --check missed a new function:', errors)
-            return 1
-        table.write_text(render(prototypes(inc), old_order(table)))
-        if check(inc, table) or old_order(table)[-1] != 'fw89_self_test_new':
-            print('self-test: FAIL the new function is not appended at the end')
-            return 1
+        for name in ('fw89_self_test_new', 'fw89_self_test_struct'):
+            if not any(name in e for e in errors):
+                return fail(f'--check missed the new function {name}:', errors)
+        table.write_text(render(prototypes(inc)[0], old_order(table)))
+        if check(inc, table) or old_order(table)[-2:] != ['fw89_self_test_new',
+                                                          'fw89_self_test_struct']:
+            return fail('the new functions are not appended at the end')
+        for bad in ('void (*fw89_self_test_fp(int a))(void);',
+                    'int self_test_unprefixed(void);',
+                    'int fw89_self_test_attr(void) __attribute__((deprecated));',
+                    'int (*fw89_self_test_var)(void);'):
+            text = (inc / 'app.h').read_text()
+            (inc / 'app.h').write_text(text + bad + '\n')
+            errors = check(inc, table)
+            (inc / 'app.h').write_text(text)
+            if not any(bad in e for e in errors):
+                return fail(f'--check passed an unplaceable declaration "{bad}":', errors)
     print('self-test: OK')
     return 0
 
@@ -160,10 +211,14 @@ def main():
     if a.check:
         errors = check(INCLUDE, TABLE)
         for e in errors:
-            print(f'{TABLE.relative_to(ROOT)}: error: {e}; run tools/sdk/gen_api_table.py',
-                  file=sys.stderr)
+            print(e, file=sys.stderr)
         return 1 if errors else 0
-    TABLE.write_text(render(prototypes(INCLUDE), old_order(TABLE)))
+    protos, errors = prototypes(INCLUDE)
+    for e in errors:
+        print(e, file=sys.stderr)
+    if errors:
+        return 1
+    TABLE.write_text(render(protos, old_order(TABLE)))
     print(f'{TABLE.relative_to(ROOT)}: {len(old_order(TABLE))} functions')
     return 0
 

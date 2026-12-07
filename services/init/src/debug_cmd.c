@@ -1,6 +1,9 @@
 /* SPDX-License-Identifier: MIT */
+#include <pthread.h>
 #include <stdbool.h>
+#include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include <ui/ui.h>
@@ -9,6 +12,72 @@
 
 /* Room for card paths with spaces (card_cmd.c). */
 #define MAX_ARGS 32
+
+/* Commands run on their own thread: the init task's 4 KiB stack was too small for a FLAC decode
+   (doc/spikes/S9.1-app-load-speed.md), which then corrupted the heap. */
+#define CMD_STACK_SIZE (32 * 1024)
+/* A command that takes the thread's high-water mark above this prints a warning. */
+#define CMD_STACK_WARN (CMD_STACK_SIZE * 3 / 4)
+
+static long stack_high;
+
+/* The calling thread's stack bottom, size and high-water mark from procfs; -1 without
+   CONFIG_STACK_COLORATION (release builds). */
+static int stack_usage(long *size, long *used, void **base) {
+	FILE *f = fopen("/proc/self/stack", "r");
+	char line[48];
+
+	*size = *used = -1;
+	*base = NULL;
+	if (!f)
+		return -1;
+	while (fgets(line, sizeof(line), f)) {
+		sscanf(line, "StackBase: %p", base);
+		sscanf(line, "StackSize: %ld", size);
+		sscanf(line, "StackUsed: %ld", used);
+	}
+	fclose(f);
+	return *size > 0 && *used >= 0 && *base ? 0 : -1;
+}
+
+static void __attribute__((noinline)) stack_touch(size_t n) {
+	char buf[n];
+
+	memset(buf, 0, n);
+	__asm__ volatile("" : : "r"(buf) : "memory");
+}
+
+static void stack_check(const char *cmd) {
+	long size, used;
+	void *base;
+
+	if (stack_usage(&size, &used, &base) || used <= stack_high)
+		return;
+	stack_high = used;
+	if (used > CMD_STACK_WARN)
+		printf("fw89: stack high %s %ld of %ld\n", cmd, used, size);
+}
+
+/* "stack": the high-water mark; "stack fill LEFT": use the stack down to about LEFT bytes above its
+   bottom, to test the warning and NuttX's margin check (CONFIG_STACKCHECK_MARGIN). */
+static int stack_cmd(int argc, char *argv[]) {
+	long size, used;
+	void *base;
+	char here;
+
+	if (stack_usage(&size, &used, &base)) {
+		printf("fw89: stack unknown\n");
+		return -1;
+	}
+	if (argc == 3 && strcmp(argv[1], "fill") == 0) {
+		uintptr_t left = strtoul(argv[2], NULL, 0), top = (uintptr_t)&here;
+		if (top - (uintptr_t)base > left)
+			stack_touch(top - (uintptr_t)base - left);
+		stack_usage(&size, &used, &base);
+	}
+	printf("fw89: stack %ld of %ld\n", used, size);
+	return 0;
+}
 
 /* screen: the command draws or reads keys itself, so the UI stops drawing and taking keys
    first (until "fw89 ui-resume"). */
@@ -35,6 +104,7 @@ static const struct {
         {"wdt-hang", wdt_hang_cmd, false},
         {"powerd", powerd_cmd, false},
         {"svc-test", svc_test, false},
+        {"stack", stack_cmd, false},
 };
 
 static int split(char *line, char *argv[]) {
@@ -45,8 +115,10 @@ static int split(char *line, char *argv[]) {
 	return argc;
 }
 
-void debug_cmd_loop(void) {
+static void *cmd_thread(void *arg) {
 	char line[384];
+
+	(void)arg;
 
 	while (fgets(line, sizeof(line), stdin)) {
 		char *argv[MAX_ARGS];
@@ -73,7 +145,26 @@ void debug_cmd_loop(void) {
 			if (commands[i].screen)
 				ui_pause();
 			commands[i].run(argc, args);
+			stack_check(args[0]);
 		}
 		fflush(stdout);
 	}
+	return NULL;
+}
+
+void debug_cmd_loop(void) {
+	pthread_attr_t attr;
+	pthread_t thread;
+	int ret;
+
+	pthread_attr_init(&attr);
+	pthread_attr_setstacksize(&attr, CMD_STACK_SIZE);
+	pthread_attr_setinheritsched(&attr, PTHREAD_INHERIT_SCHED);
+	ret = pthread_create(&thread, &attr, cmd_thread, NULL);
+	pthread_attr_destroy(&attr);
+	if (ret != 0) {
+		printf("fw89: command thread %d\n", -ret);
+		return;
+	}
+	pthread_join(thread, NULL);
 }
