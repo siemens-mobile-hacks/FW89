@@ -24,6 +24,8 @@ target_compile_definitions(fw89_audiod_decoder PRIVATE _POSIX_C_SOURCE=200809L)
 target_compile_options(fw89_audiod_decoder PRIVATE ${FW89_DEC_FLAGS})
 if(CMAKE_SYSTEM_PROCESSOR MATCHES "^arm")
 	target_compile_options(fw89_audiod_decoder PRIVATE -marm)
+	# flac-dsp's framing (CRC-16 over every byte) stands in for dr_flac, which is built at -O2.
+	set_source_files_properties(src/dec_flac_dsp.c PROPERTIES COMPILE_OPTIONS -O2)
 endif()
 
 macro(_fw89_dec opt def)

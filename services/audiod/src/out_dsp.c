@@ -8,6 +8,7 @@
  * Serial line: "audiod: dsp decoders <names>|none" */
 #include <errno.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include <platform/accessory.h>
@@ -87,17 +88,24 @@ static long flac_frame(void *ctx, const struct dec_flac_frame *f, int16_t *pcm) 
 #endif
 
 #ifdef FW89_DEBUG
+/* No sscanf scansets: NuttX is built without CONFIG_LIBC_SCANSET. */
 static void read_test_cfg(const char *path, bool *dsp_decoders) {
+	static const char key[] = "audio.dsp_decoders";
 	FILE *f = fopen(path, "r");
-	char line[96], key[32];
-	int value;
+	char line[96];
 
 	if (!f)
 		return;
-	while (fgets(line, sizeof(line), f))
-		if (sscanf(line, " %31[^= \t] = %d", key, &value) == 2 &&
-		        !strcmp(key, "audio.dsp_decoders"))
-			*dsp_decoders = value != 0;
+	while (fgets(line, sizeof(line), f)) {
+		const char *p = line + strspn(line, " \t");
+
+		if (strncmp(p, key, sizeof(key) - 1))
+			continue;
+		p += sizeof(key) - 1;
+		p += strspn(p, " \t");
+		if (*p == '=')
+			*dsp_decoders = strtol(p + 1, NULL, 10) != 0;
+	}
 	fclose(f);
 }
 #endif
