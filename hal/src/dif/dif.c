@@ -137,10 +137,12 @@ static void pins_init(void) {
 	GPIO_PIN(GPIO_DIF_VD) = PIN_IN;
 }
 
+#ifdef FW89_BOARD_S75
 static unsigned int strap_read(void) {
 	hal_msleep(STRAP_SETTLE_MS);
 	return (GPIO_PIN(GPIO_DIF_CS1) & GPIO_DATA) != 0 ? 1u : 0u;
 }
+#endif
 
 int hal_dif_panel_strap(void) {
 #ifdef FW89_BOARD_S75
