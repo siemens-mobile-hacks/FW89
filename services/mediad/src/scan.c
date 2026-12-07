@@ -30,6 +30,7 @@ struct scan {
 	char path[MDX_PATH_MAX];
 	struct tags tags;
 	struct tags_options opt;
+	bool reparse;
 	uint16_t *pixels;
 	struct album_cover *amap;
 	uint32_t amap_n, amap_cap;
@@ -300,7 +301,7 @@ static bool reuse(struct mediad *md, struct scan *s, const char *name, const str
 	char title[TAGS_TEXT_MAX], artist[TAGS_TEXT_MAX], aa[TAGS_TEXT_MAX], album[TAGS_TEXT_MAX];
 	char genre[TAGS_GENRE_MAX];
 
-	if (!mdx_is_open(x) || mdx_find_path(x, s->path, &id) != MDX_OK ||
+	if (s->reparse || !mdx_is_open(x) || mdx_find_path(x, s->path, &id) != MDX_OK ||
 	        mdx_track(x, id, &t) != MDX_OK || t.size != (uint32_t)st->st_size ||
 	        t.mtime != (uint32_t)st->st_mtime)
 		return false;
@@ -425,6 +426,8 @@ int md_scan_start(struct mediad *md) {
 	s->depth = -1;
 	tags_options_default(&s->opt);
 	s->opt.legacy = md->cfg.legacy;
+	s->reparse = md->reparse;
+	md->reparse = false;
 	s->opt.max_picture = md->cfg.thumb_max_input;
 	s->pack_bytes = stat(md->pack_path, &st) == 0 ? (uint64_t)st.st_size : 0;
 	clock_gettime(CLOCK_MONOTONIC, &s->t0);

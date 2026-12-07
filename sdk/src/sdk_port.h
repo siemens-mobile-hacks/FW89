@@ -5,6 +5,9 @@
  */
 #pragma once
 
+#include <stddef.h>
+#include <stdint.h>
+
 struct bus;
 
 /* At start, on the UI thread; bus may be NULL (host tests). */
@@ -30,3 +33,14 @@ void sdk_audio_from_status(const struct audiod_status *st, struct fw89_playback 
 unsigned sdk_audio_volume_from(unsigned level);
 /* The volume audiod reported in an event, so fw89_audio_volume() needs no call. */
 void sdk_audio_volume_heard(unsigned level);
+/* A request to audiod: 0, a negative errno, or -ENOSYS without audiod. */
+struct audiod_msg;
+int sdk_audio_call(uint16_t type, const struct audiod_msg *m, size_t len, struct audiod_status *st);
+/* The key tones level (FW89_SYS_KEY_TONES) fw89_audio_beep plays at; 0 is silent. */
+void sdk_audio_set_tones(unsigned level);
+/* A key click at that level, without waiting for audiod. */
+void sdk_audio_click(void);
+
+/* A request to mediad: 0, a negative errno, or -ENOSYS without mediad. */
+struct mediad_msg;
+int sdk_media_call(uint16_t type, const struct mediad_msg *req, struct mediad_msg *reply);

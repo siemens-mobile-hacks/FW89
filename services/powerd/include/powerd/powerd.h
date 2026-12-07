@@ -69,6 +69,9 @@ enum powerd_setting {
 	POWERD_SET_AUTOLOCK_S = 3,  /* seconds without keys before the keypad locks, 0 never */
 };
 
+/* POWERD_REQ_SET's value for the setting's default (Settings' reset). */
+#define POWERD_VALUE_DEFAULT INT32_MIN
+
 enum powerd_fake {
 	POWERD_FAKE_MV = 1,
 	POWERD_FAKE_CHARGER = 2,

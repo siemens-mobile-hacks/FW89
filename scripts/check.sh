@@ -234,6 +234,14 @@ tier_emu() {
 		grep -E '^(start|gauge|status|sleep|after reset|low|empty|charge|FAIL|PASS)' \
 			"build/check-emu-$board-powerd.log"
 		# --- end of T4.3 powerd
+		# --- T6.3 Settings and About: test/ui/settings.walk against the settings-* goldens, every
+		# setting changed by keys and kept over a restart (fw89 sys), brightness on the PMIC trace,
+		# volume in the WAV, language in a screenshot, fw89 sys reset
+		python3 test/emu/settings_test.py --board "$board" --name "$tree-settings-$board" \
+			>"build/check-emu-$board-settings.log" 2>&1 || status=1
+		grep -E '^(defaults|changed|after restart|brightness|reset|volume|default volume|FAIL|PASS)' \
+			"build/check-emu-$board-settings.log"
+		# --- end of T6.3 Settings
 		# --- S8.2 GSM sync: power scan, FCCH and SCH of the emulator's cell (BSIC, frame number)
 		python3 test/emu/gsm-sync/run.py --board "$board" --name "$tree-gsm-sync" \
 			>"build/check-emu-$board-gsm-sync.log" 2>&1 || status=1

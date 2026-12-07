@@ -10,7 +10,7 @@
 
 #include <fw89/fw89.h>
 
-#define FW89_API_COUNT 122
+#define FW89_API_COUNT 125
 
 struct fw89_api {
 	unsigned version; /* FW89_API_VERSION */
@@ -47,9 +47,6 @@ struct fw89_api {
 	void (*fw89_status_get)(struct fw89_status *out);
 	uint16_t (*fw89_rgb565)(int color);
 	void (*fw89_surface_free)(struct fw89_surface *surf);
-	void (*fw89_surface_fill)(struct fw89_surface *surf, int x, int y, int w, int h, uint16_t color);
-	void (*fw89_surface_blit)(struct fw89_surface *surf, int x, int y, const uint16_t *src, int w, int h, int stride);
-	void (*fw89_surface_line)(struct fw89_surface *surf, int x0, int y0, int x1, int y1, uint16_t color);
 	int (*fw89_fs_app_path)(const char *app_id, const char *name, char *buf, size_t len);
 	int (*fw89_fs_replace)(const char *path, const void *data, size_t len);
 	fw89_file_update *(*fw89_fs_begin)(const char *path);
@@ -73,7 +70,6 @@ struct fw89_api {
 	int (*fw89_settings_reset)(fw89_settings *st);
 	int (*fw89_sys_get)(int id, int32_t *value);
 	int (*fw89_sys_set)(int id, int32_t value);
-	fw89_timer *(*fw89_timer_start)(fw89_app *app, unsigned ms, bool repeat, void (*fn)(void *ctx), void *ctx);
 	void (*fw89_timer_stop)(fw89_timer *t);
 	uint32_t (*fw89_ms)(void);
 	void (*fw89_now)(struct fw89_datetime *t);
@@ -93,10 +89,6 @@ struct fw89_api {
 	void (*fw89_empty)(fw89_screen *s, uint16_t icon, const char *line, const char *hint);
 	fw89_el (*fw89_panel)(fw89_screen *s, int gap);
 	fw89_el (*fw89_el_box)(fw89_screen *s, fw89_el parent, unsigned flags, int gap);
-	fw89_el (*fw89_el_text)(fw89_screen *s, fw89_el parent, unsigned flags, int style, int color, const char *text);
-	fw89_el (*fw89_el_icon)(fw89_screen *s, fw89_el parent, unsigned flags, uint16_t icon, int size, int color);
-	fw89_el (*fw89_el_image)(fw89_screen *s, fw89_el parent, unsigned flags, const uint16_t *px, int w, int h, int stride);
-	fw89_el (*fw89_el_bar)(fw89_screen *s, fw89_el parent, unsigned flags, int width, unsigned value, unsigned max);
 	void (*fw89_el_set_text)(fw89_screen *s, fw89_el el, const char *text);
 	void (*fw89_el_set_color)(fw89_screen *s, fw89_el el, int color);
 	void (*fw89_el_set_icon)(fw89_screen *s, fw89_el el, uint16_t icon);
@@ -104,10 +96,7 @@ struct fw89_api {
 	void (*fw89_el_set_hidden)(fw89_screen *s, fw89_el el, bool hidden);
 	void (*fw89_el_refresh)(fw89_screen *s, fw89_el el);
 	fw89_screen *(*fw89_editor_push)(fw89_app *app, const struct fw89_editor_def *def, void *ctx);
-	void (*fw89_sheet)(fw89_screen *s, const char *title, const char *const *items, unsigned count, unsigned focus, void (*chosen)(fw89_screen *s, int index));
 	void (*fw89_dialog_show)(fw89_screen *s, const struct fw89_dialog *d);
-	void (*fw89_progress_show)(fw89_screen *s, uint16_t icon, const char *title, void (*cancelled)(fw89_screen *s));
-	void (*fw89_progress_update)(fw89_screen *s, const char *item, const char *counts, unsigned percent, const char *bytes);
 	void (*fw89_progress_close)(fw89_screen *s);
 	void (*fw89_toast)(const char *text, uint16_t icon);
 	void (*fw89_hud)(unsigned level, unsigned max);
@@ -115,7 +104,6 @@ struct fw89_api {
 	int (*fw89_media_status)(struct fw89_media_status *out);
 	int (*fw89_media_rescan)(void);
 	uint32_t (*fw89_media_count)(int view, uint32_t parent);
-	uint32_t (*fw89_media_ids)(int view, uint32_t parent, uint32_t offset, uint32_t *ids, uint32_t n);
 	uint32_t (*fw89_media_find)(int view, uint32_t parent, uint32_t id);
 	int (*fw89_media_song)(uint32_t id, struct fw89_song *out);
 	int (*fw89_media_group)(int view, uint32_t id, struct fw89_media_group *out);
@@ -136,6 +124,21 @@ struct fw89_api {
 	int (*fw89_media_set_shuffle)(bool on);
 	int (*fw89_media_set_repeat)(int repeat);
 	struct fw89_surface *(*fw89_surface_new)(int w, int h);
+	void (*fw89_device_info)(struct fw89_device *out);
+	int (*fw89_sys_reset)(void);
+	int (*fw89_time_set)(const struct fw89_datetime *t);
+	void (*fw89_surface_fill)(struct fw89_surface *surf, int x, int y, int w, int h, uint16_t color);
+	void (*fw89_surface_blit)(struct fw89_surface *surf, int x, int y, const uint16_t *src, int w, int h, int stride);
+	void (*fw89_surface_line)(struct fw89_surface *surf, int x0, int y0, int x1, int y1, uint16_t color);
+	uint32_t (*fw89_media_ids)(int view, uint32_t parent, uint32_t offset, uint32_t *ids, uint32_t n);
+	fw89_timer *(*fw89_timer_start)(fw89_app *app, unsigned ms, bool repeat, void (*fn)(void *ctx), void *ctx);
+	fw89_el (*fw89_el_text)(fw89_screen *s, fw89_el parent, unsigned flags, int style, int color, const char *text);
+	fw89_el (*fw89_el_icon)(fw89_screen *s, fw89_el parent, unsigned flags, uint16_t icon, int size, int color);
+	fw89_el (*fw89_el_image)(fw89_screen *s, fw89_el parent, unsigned flags, const uint16_t *px, int w, int h, int stride);
+	fw89_el (*fw89_el_bar)(fw89_screen *s, fw89_el parent, unsigned flags, int width, unsigned value, unsigned max);
+	void (*fw89_sheet)(fw89_screen *s, const char *title, const char *const *items, unsigned count, unsigned focus, void (*chosen)(fw89_screen *s, int index));
+	void (*fw89_progress_show)(fw89_screen *s, uint16_t icon, const char *title, void (*cancelled)(fw89_screen *s));
+	void (*fw89_progress_update)(fw89_screen *s, const char *item, const char *counts, unsigned percent, const char *bytes);
 	int (*fw89_wallpaper_set)(const char *path);
 };
 
@@ -176,9 +179,6 @@ struct fw89_api {
 		fw89_status_get, \
 		fw89_rgb565, \
 		fw89_surface_free, \
-		fw89_surface_fill, \
-		fw89_surface_blit, \
-		fw89_surface_line, \
 		fw89_fs_app_path, \
 		fw89_fs_replace, \
 		fw89_fs_begin, \
@@ -202,7 +202,6 @@ struct fw89_api {
 		fw89_settings_reset, \
 		fw89_sys_get, \
 		fw89_sys_set, \
-		fw89_timer_start, \
 		fw89_timer_stop, \
 		fw89_ms, \
 		fw89_now, \
@@ -222,10 +221,6 @@ struct fw89_api {
 		fw89_empty, \
 		fw89_panel, \
 		fw89_el_box, \
-		fw89_el_text, \
-		fw89_el_icon, \
-		fw89_el_image, \
-		fw89_el_bar, \
 		fw89_el_set_text, \
 		fw89_el_set_color, \
 		fw89_el_set_icon, \
@@ -233,10 +228,7 @@ struct fw89_api {
 		fw89_el_set_hidden, \
 		fw89_el_refresh, \
 		fw89_editor_push, \
-		fw89_sheet, \
 		fw89_dialog_show, \
-		fw89_progress_show, \
-		fw89_progress_update, \
 		fw89_progress_close, \
 		fw89_toast, \
 		fw89_hud, \
@@ -244,7 +236,6 @@ struct fw89_api {
 		fw89_media_status, \
 		fw89_media_rescan, \
 		fw89_media_count, \
-		fw89_media_ids, \
 		fw89_media_find, \
 		fw89_media_song, \
 		fw89_media_group, \
@@ -265,5 +256,20 @@ struct fw89_api {
 		fw89_media_set_shuffle, \
 		fw89_media_set_repeat, \
 		fw89_surface_new, \
+		fw89_device_info, \
+		fw89_sys_reset, \
+		fw89_time_set, \
+		fw89_surface_fill, \
+		fw89_surface_blit, \
+		fw89_surface_line, \
+		fw89_media_ids, \
+		fw89_timer_start, \
+		fw89_el_text, \
+		fw89_el_icon, \
+		fw89_el_image, \
+		fw89_el_bar, \
+		fw89_sheet, \
+		fw89_progress_show, \
+		fw89_progress_update, \
 		fw89_wallpaper_set, \
 	}

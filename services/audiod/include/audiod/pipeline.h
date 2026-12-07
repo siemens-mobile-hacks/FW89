@@ -103,9 +103,11 @@ struct audiod_beep_gen {
 	uint32_t pos, len;   /* samples into the current part */
 	uint32_t phase, inc; /* 2^32 per turn */
 	uint16_t duck;       /* the music's gain, Q15, ramped */
+	int32_t amp;         /* the tone's peak */
 };
 
 void audiod_beep_init(struct audiod_beep_gen *b);
+/* id: enum audiod_beep, with its level in bits 8-15 (AUDIOD_REQ_BEEP's value). */
 void audiod_beep_start(struct audiod_beep_gen *b, unsigned int id, unsigned int rate);
 /* True while a beep plays or the music's duck hasn't ramped back. */
 bool audiod_beep_active(const struct audiod_beep_gen *b);

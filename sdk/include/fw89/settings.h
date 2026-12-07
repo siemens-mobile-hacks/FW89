@@ -66,14 +66,19 @@ enum fw89_sys_setting {
 	FW89_SYS_CLOCK_24H,       /* 0 or 1 */
 	FW89_SYS_TIMEZONE_MIN,    /* UTC offset in minutes, -720 .. 840 */
 	FW89_SYS_VOLUME,          /* 0 .. FW89_VOLUME_MAX (fw89/audio.h) */
-	FW89_SYS_KEY_TONES,       /* 0 .. FW89_VOLUME_MAX; audiod */
+	FW89_SYS_KEY_TONES,       /* 0 .. FW89_VOLUME_MAX: the level of fw89_audio_beep, 0 silent */
 	FW89_SYS_EQ,              /* enum fw89_eq; audiod */
 	FW89_SYS_PAUSE_ON_UNPLUG, /* 0 or 1; audiod */
 	FW89_SYS_BRIGHTNESS,      /* 1 .. 5; powerd */
 	FW89_SYS_BACKLIGHT_S,     /* seconds; powerd */
 	FW89_SYS_AUTOLOCK_S,      /* seconds, 0 never; powerd */
 	FW89_SYS_LEGACY_CP1251,   /* tags without an encoding: 0 Latin-1, 1 Windows-1251; mediad */
+	FW89_SYS_KEY_CLICKS,      /* 0 or 1: a click on every key press, at the key tones' level */
+	FW89_SYS_SLIDER_LOCK,     /* 0 or 1: closing the slider locks the keypad (fw89/device.h) */
 };
 
 int fw89_sys_get(int id, int32_t *value);
 int fw89_sys_set(int id, int32_t value);
+/* Every phone setting above back to its default ("Reset settings"). Files, the library, app
+   settings and the time stay. 0, or the first error (the other settings are still reset). */
+int fw89_sys_reset(void);
