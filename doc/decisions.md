@@ -862,3 +862,17 @@ it must read GPIO3's pin function back again.
 - Owner, 2026-12-07: About is not in the main menu; it is reached only from Settings' last row (a
   "hidden from menu" flag in the app definition, T6.2). The boot image (`assets/images/boot`, the
   Viktor89 snowflake) is CC0-1.0 ("the freest licence possible") and About lists it.
+
+## D51. Files app (T6.2)
+
+*Coordinator, 2026-12-07, from T6.2's report:*
+- Files (`apps/files`) shows two drives, Phone (`/data`) and Memory card; paths read "Memory
+  card/Music"; `/data`'s system folders (apps, cache, settings) are hidden at its root. Copy, move
+  and delete run on their own thread behind a progress dialog with Cancel; a failed or cancelled
+  copy leaves nothing behind; errors name the cause (card removed, full, read-only, name too long,
+  I/O). A move whose source can't be deleted keeps the copy and reports the error.
+- "Same name" ignores case and accents. FAT dates on the card are stored as UTC
+  (`CONFIG_FS_FATTIME`).
+- SDK 0.5: `fw89_format_size`, `fw89_collate`, `fw89_same_name`, `fw89_list_path`, and
+  `menu_hidden` in `struct fw89_app_def` (About uses it, D50).
+- Debug builds have a pause-file hook (`/data/apps/files.pause`) that holds a copy for the tests.
