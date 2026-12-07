@@ -473,6 +473,12 @@ from `doc/ui/tokens.json` so that a rework stays cheap.
 - **Radio on real phones:** only by the owner, after emulator acceptance, in a shielded or
   licensed setup first. The IMEI is never changed.
 
+*Update, 2026-12-06 (S8.2, `doc/spikes/S8.2-gsm-l1.md`):* FW89's own layer-1 code syncs to the
+emulator's cell on both phones (power scan, FCCH, SCH: BSIC and frame number), with the stock DSP
+stream. Layer 1 runs from ordinary IRQs as in the stock (no FIQ needed for idle). Idle mode is
+feasible from the facts gathered; access is mapped up to the PA ramp, packet and traffic modes only
+as far as the DSP command wrappers.
+
 ## D31. UI framework (T4.2)
 
 *Coordinator, 2026-12-06, from T4.2's report:*
