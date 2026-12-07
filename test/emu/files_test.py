@@ -339,14 +339,11 @@ def main():
     if not a.no_build:
         uidemo.run([sys.executable, ROOT / 'tools/fw89.py', 'build', '--board', a.board,
                     '--debug'])
-    uidemo.run([sys.executable, ROOT / 'tools/fw89.py', 'flash', '--board', a.board, '--debug',
-                '--base', Path(base).resolve()])
     shutil.rmtree(work, ignore_errors=True)
     work.mkdir(parents=True)
     flash = work / 'flash.bin'
-    shutil.copy(out / 'flash.bin', flash)
-    if (out / 'flash.bin.esn').exists():
-        shutil.copy(out / 'flash.bin.esn', flash.with_name('flash.bin.esn'))
+    uidemo.run([sys.executable, ROOT / 'tools/fw89.py', 'flash', '--board', a.board, '--debug',
+                '--base', Path(base).resolve(), '--out', flash])
     card = work / 'card.img'
     manifest = make_card(card)
     songs = SAMPLES + sum(1 for r in manifest if r.endswith('.wav'))

@@ -399,12 +399,9 @@ def main():
     shutil.rmtree(data, ignore_errors=True)
     data.mkdir()
     (data / 'fw89-test.cfg').write_text('trace=1\n')
-    run([sys.executable, str(ROOT / 'tools/fw89.py'), 'flash', '--board', a.board, '--debug',
-         '--base', str(Path(base).resolve()), '--data-dir', data])
     flash = out / 'flash-test-power.bin'
-    shutil.copy(out / 'flash.bin', flash)
-    if (out / 'flash.bin.esn').exists():
-        shutil.copy(out / 'flash.bin.esn', flash.with_name(flash.name + '.esn'))
+    run([sys.executable, str(ROOT / 'tools/fw89.py'), 'flash', '--board', a.board, '--debug',
+         '--base', str(Path(base).resolve()), '--data-dir', data, '--out', flash])
     name = a.name or f'power-test-{a.board}'
     phone = Phone(name, a.board, Path(a.shots))
     failures = []

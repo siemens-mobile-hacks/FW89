@@ -260,13 +260,10 @@ def check(a, base):
     work = out / 'idle-test'
     if not a.no_build:
         pt.run([sys.executable, ROOT / 'tools/fw89.py', 'build', '--board', a.board, '--debug'])
-    pt.run([sys.executable, ROOT / 'tools/fw89.py', 'flash', '--board', a.board, '--debug',
-            '--base', base])
     work.mkdir(parents=True, exist_ok=True)
     flash = work / 'flash.bin'
-    shutil.copy(out / 'flash.bin', flash)
-    if (out / 'flash.bin.esn').exists():
-        shutil.copy(out / 'flash.bin.esn', flash.with_name('flash.bin.esn'))
+    pt.run([sys.executable, ROOT / 'tools/fw89.py', 'flash', '--board', a.board, '--debug',
+            '--base', base, '--out', flash])
     card = work / 'card'
     shutil.rmtree(card, ignore_errors=True)
     make_card(card)

@@ -5,9 +5,11 @@
 # Usage:
 #   os/bare/build.sh el71|s75                      the first light of task T1.3:
 #                                                  build/<board>/fw89-bare.elf and .img
-#   os/bare/build.sh el71|s75 haltest SUITE.c...   the HAL test program of task T2.3 with the
+#   os/bare/build.sh [--name NAME] el71|s75 haltest SUITE.c...
+#                                                  the HAL test program of task T2.3 with the
 #                                                  given suites, in that order:
-#                                                  build/<board>/haltest.elf and .img
+#                                                  build/<board>/NAME.elf and .img (default
+#                                                  NAME haltest)
 #   os/bare/build.sh --ram el71|s75 haltest SUITE.c...  the same as a RAM-boot payload, for the
 #                                                  suites in ram_suites only:
 #                                                  build/<board>-ram/haltest.elf and .bin
@@ -23,12 +25,23 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 
 ram=0
+haltest_name=haltest
 if [ "${1:-}" = --ram ]; then
 	ram=1
 	shift
+elif [ "${1:-}" = --name ] && [ $# -ge 2 ]; then
+	haltest_name=$2
+	shift 2
 fi
-if [ $# -lt 1 ] || { [ $# -gt 1 ] && { [ "$2" != haltest ] || [ $# -lt 3 ]; }; }; then
-	echo "usage: $0 [--ram] el71|s75 | $0 [--ram] el71|s75 haltest SUITE.c..." >&2
+if [ $# -lt 1 ] || { [ $# -gt 1 ] && { [ "$2" != haltest ] || [ $# -lt 3 ]; }; } ||
+	{ [ "$haltest_name" != haltest ] && [ "${2:-}" != haltest ]; }; then
+	echo "usage: $0 [--ram] el71|s75 | $0 [--ram | --name NAME] el71|s75 haltest SUITE.c..." >&2
+	exit 2
+fi
+# scripts/check.sh builds the shared images before its emulator tests run in parallel.
+if [ -n "${FW89_CHECK_PARALLEL:-}" ] && [ $# -eq 1 ]; then
+	echo "$0: not while check.sh's emulator tests run (FW89_CHECK_PARALLEL): the image is shared;" \
+		"give the test --no-build and build it in emu_prepare (scripts/check.sh)" >&2
 	exit 2
 fi
 # RAM-boot HAL tests run on the owner's phone (D38): only suites written for that.
@@ -54,7 +67,7 @@ if [ $# -eq 0 ]; then
 	main_src=(os/bare/main.c)
 else
 	shift
-	name=haltest
+	name=$haltest_name
 	main_src=(test/hal/main.c test/hal/tap.c "$@")
 fi
 obj=$out/$name-obj

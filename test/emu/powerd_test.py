@@ -497,12 +497,9 @@ def main():
     data.mkdir()
     (data / 'powerd-test.cfg').write_text('start=charger\n')
     (data / 'fw89-test.cfg').write_text('trace=1\n')
-    run([sys.executable, str(ROOT / 'tools/fw89.py'), 'flash', '--board', a.board, '--debug',
-         '--base', base, '--data-dir', data])
     charge = work / 'flash-charge.bin'
-    shutil.copy(out / 'flash.bin', charge)
-    if (out / 'flash.bin.esn').exists():
-        shutil.copy(out / 'flash.bin.esn', charge.with_name('flash-charge.bin.esn'))
+    run([sys.executable, str(ROOT / 'tools/fw89.py'), 'flash', '--board', a.board, '--debug',
+         '--base', base, '--data-dir', data, '--out', charge])
 
     gauge = Gauge(a.board)
     prefix = a.name or f'powerd-test-{a.board}'

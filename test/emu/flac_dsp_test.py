@@ -120,10 +120,11 @@ def flac_bps(path):
 
 
 def flash(a, data):
-    """The image with DATA in /data; emu.py copies it when an instance starts."""
+    """The image with DATA in /data, next to DATA; emu.py copies it when an instance starts."""
+    out = data.with_name(f'{data.name}-flash.bin')
     run([sys.executable, ROOT / 'tools/fw89.py', 'flash', '--board', 'el71', '--debug',
-         '--base', Path(a.base).resolve(), '--data-dir', data, '--no-samples'])
-    return ROOT / 'build/el71-debug/flash.bin'
+         '--base', Path(a.base).resolve(), '--data-dir', data, '--no-samples', '--out', out])
+    return out
 
 
 # --- The phone --------------------------------------------------------------------------------
@@ -332,9 +333,11 @@ def off_instance(a, image, ref, failures):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    p.add_argument('--board', default='el71', choices=['el71'], help='the EL71 only')
     p.add_argument('--base', help='fullflash (default: $FW89_FULLFLASH_EL71)')
     p.add_argument('--name', default='dsp-flac-test', help='emulator instance prefix')
-    p.add_argument('--no-build', action='store_true', help='use the existing image')
+    p.add_argument('--no-build', action='store_true',
+                   help='use the existing image and host tools (build/host)')
     a = p.parse_args()
     a.base = a.base or os.environ.get('FW89_FULLFLASH_EL71')
     if not a.base:
@@ -342,9 +345,11 @@ def main():
         sys.exit(77)
     if not a.no_build:
         run([sys.executable, ROOT / 'tools/fw89.py', 'build', '--board', 'el71', '--debug'])
-    if not (HOST / 'CMakeCache.txt').exists():
-        run(['cmake', '-S', ROOT / 'test/host', '-B', HOST], stdout=subprocess.DEVNULL)
-    run(['cmake', '--build', HOST, '--target', 'pcmdec'], stdout=subprocess.DEVNULL)
+        if not (HOST / 'CMakeCache.txt').exists():
+            run(['cmake', '-S', ROOT / 'test/host', '-B', HOST], stdout=subprocess.DEVNULL)
+        run(['cmake', '--build', HOST, '--target', 'pcmdec'], stdout=subprocess.DEVNULL)
+    elif not PCMDEC.exists():
+        sys.exit(f'flac_dsp_test: {PCMDEC.relative_to(ROOT)} is missing (--no-build)')
     work = ROOT / 'build/el71-debug/flac-dsp-test'
     ref = fixtures(work)
     off = work / 'data-off'

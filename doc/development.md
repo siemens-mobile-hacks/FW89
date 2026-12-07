@@ -58,17 +58,105 @@ data matches the emulator binary. The bsp is read-only to FW89 (architecture §3
 ```sh
 scripts/check.sh               # all tiers
 scripts/check.sh lint          # one or more tiers by name: lint build host emu
+CHECK_JOBS=1 scripts/check.sh  # one job at a time, in table order (for debugging)
 ```
 
-Each tier prints its output, then the summary lists every tier as PASS, FAIL or SKIP. The script
-exits non-zero if any tier fails.
+Each tier prints its output, then the summary lists every tier as PASS, FAIL or SKIP with its
+wall-clock time. The script exits non-zero if any tier fails.
 
 | Tier | What | State |
 |---|---|---|
 | `lint` | `scripts/lint.py` over the repository, then its self-tests | implemented |
-| `build` | both board images, release and debug | for each board: the bare-metal image (`os/bare/build.sh`, T1.3), the NSH image (`fw89.py build --config nsh`) and FW89's image in release and debug (`fw89.py build [--debug]`); logs in `build/check-build-<board>-<what>.log`. Skipped without `arm-none-eabi-gcc` or fw89img's dependencies |
-| `host` | host tests, ctest over `test/host/` (`cmake -S test/host -B build/host`, `cmake --build build/host`, then `ctest`) | implemented: `test/host/tools/` (T0.2), `test/host/fw89img/` (T1.1), `test/host/boardgen/` (T1.2), `test/host/lib/` (T4.1), `test/host/media/` (T5.3), `test/host/flashmap/` and `test/host/mklfs/` (T3.1); more from T4.x, T5.x. After ctest, `scripts/coverage.py` reports the line coverage of `lib/` (gcov; target 80 %) |
-| `emu` | emulator tests, when `FW89_FULLFLASH_EL71` / `FW89_FULLFLASH_S75` are set | on each board whose fullflash is set: `test/emu/bare_hello.py` with 10 heartbeats (T1.3), `test/emu/nuttx_nsh.py` for `nsh` (30 s uptime check, T2.1), then FW89's release and debug images up to `fw89_main: bus OK` (30 s for the banner, 30 s more for `fw89_main`) and 5 s idle (T2.2), then the HAL tests, `tools/emu/haltest.py` with every suite, plus the deliberately failing selftest on the EL71 (T2.3, [HAL tests](#hal-tests)), then `test/emu/display_test.py` (T3.2), `test/emu/key_log.py` (T3.3) and `test/emu/nor_data.py` with 5 power cuts (T3.1) and `test/emu/dsp_test.py` (T3.6), `test/emu/gsm-sync/run.py` (S8.2: FW89's layer-1 code finds the emulator cell's FCCH and SCH; a HAL-test suite, not a debug command), then `test/emu/card_test.py` and the `mmci` HAL suite with an image card (T3.4, [Memory card](#memory-card)), all through [Debug commands](#debug-commands); logs in `build/check-emu-<board>-*.log`. More from T7.1 |
+| `build` | both board images, release and debug | for each board: the bare-metal image (`os/bare/build.sh`, T1.3), the NSH image (`fw89.py build --config nsh`) and FW89's image in release and debug (`fw89.py build [--debug]`), all eight at the same time; logs in `build/check-build-<board>-<what>.log`. Skipped without `arm-none-eabi-gcc` or fw89img's dependencies |
+| `host` | host tests, ctest over `test/host/` (`cmake -S test/host -B build/host`, `cmake --build build/host`, then `ctest -j`) | implemented: `test/host/tools/` (T0.2), `test/host/fw89img/` (T1.1), `test/host/boardgen/` (T1.2), `test/host/lib/` (T4.1), `test/host/media/` (T5.3), `test/host/flashmap/` and `test/host/mklfs/` (T3.1); more from T4.x, T5.x. After ctest, `scripts/coverage.py` reports the line coverage of `lib/` (gcov; target 80 %) |
+| `emu` | emulator tests, when `FW89_FULLFLASH_EL71` / `FW89_FULLFLASH_S75` are set | on each board whose fullflash is set, every test of the table `emu_tests` in `scripts/check.sh`, in parallel after a preparation step ([Emulator tests in check.sh](#emulator-tests-in-checksh)); logs in `build/check-emu-<board>-<name>.log` |
+
+### Emulator tests in check.sh
+
+The emulator tier runs in two steps, each with up to `CHECK_JOBS` jobs at once (default 8):
+
+1. **Prepare** (`emu_prepare`): everything the tests share is built first: the images of the
+   build tier (skipped when that tier passed in the same run), the RAM-boot payloads, the ESN
+   sidecar cache of each fullflash (`emu.py esn`), test/host's `audiod_render`, `amrtool` and
+   `pcmdec`, `build/tools/mklfs`, the bsp's node_modules (`boot.sh --help`) and the card image
+   `build/check-card.img`. Logs: `build/check-emu-prepare-<what>.log`.
+2. **Tests** (`emu_tests`): one line per test,
+   ```sh
+   emu_test [--alone] NAME BOARDS PATTERN SCRIPT [ARGS...]
+   ```
+   run on each board of `BOARDS` (`'el71 s75'` or one) whose fullflash is set as
+   `python3 SCRIPT ARGS... --board <b> --name <tree>-NAME-<b>`, output in
+   `build/check-emu-<b>-NAME.log`. When all have finished, each test's result and time and its
+   log's lines matching `PATTERN` (`grep -E`) are printed in the table's order; the tier fails if
+   any test failed. Jobs start longest first, by the times of the last run in
+   `build/check-times.txt` (`CHECK_JOBS=1` keeps the table's order); the `--alone` tests come
+   last.
+
+**Adding a test** is one `emu_test` line. Because tests run at the same time, a test
+- builds nothing shared: it takes `--no-build` and uses what `emu_prepare` built (add anything
+  new it needs there). While the tests run, check.sh sets `FW89_CHECK_PARALLEL=1`, and
+  `tools/fw89.py build`, `fw89.py flash` without `--out` and `os/bare/build.sh` (except a HAL test
+  program with `--name`) refuse to run;
+- writes only files of its own: its instances (`--name`, and suffixes of it) and files named
+  after its test, never `build/<board>/flash.bin` and the like (`fw89.py flash --out FILE` names
+  the flash, its data image and staging directory);
+- judges time by the phone (its clock, its trace times, its console output), not by the host's
+  clock: other jobs load the host. A test that has to compare the phone with the host's clock is
+  written `emu_test --alone ...`: it runs after the parallel tests, one at a time. Only
+  `nuttx-nsh` is (its uptime check, below).
+
+Ctrl-C (or SIGTERM) stops every running test: SIGINT to each job's process group, SIGTERM after
+10 s, SIGKILL after 5 s more, then `emu.py stop` on every instance of the job that still runs.
+
+**Timings** (wall clock per tier, 32-core host, both fullflashes). "Before" is the old check.sh, one
+test after the other, with 37 emulator tests. "37 tests" is this check.sh with the same tests, all
+in parallel. "48 tests" is the current table, with T4.3, S8.2, T6.1–T6.3 and T5.1d and `nuttx-nsh`
+alone (about 66 s at the end); those runs shared the machine with other agents' check.sh runs (load
+average 11–15):
+
+| Tier | Before | 37 tests, `CHECK_JOBS=` 1 / 4 / 8 / 16 | 48 tests, `CHECK_JOBS=` 1 / 8 |
+|---|---|---|---|
+| build, cold | 2 min 47 s | – / – / 1 min 37 s / – | |
+| build, nothing to do | 30 s | 22 s / – / 4–6 s / – | 33 s / 6–9 s |
+| host | 2 min 49 s | 2 min 30 s / – / 52–71 s / – | 2 min 47 s / 79–104 s |
+| emu | 31 min 49 s | 30 min 48 s / 7 min 48 s / 4 min 46 s – 5 min 42 s / 4 min 59 s | 59 min 14 s / 8 min 43 s – 8 min 49 s |
+| whole run | 37 min 25 s (cold build) | 33 min 40 s / – / 5 min 54 s – 6 min 42 s / – | 62 min 34 s / 10 min 9 s – 10 min 42 s |
+
+With 37 tests the emulator tier at 8 jobs took about as long as its longest test (EL71 `audiod`, 4
+min 40 s) plus the preparation (5–15 s): 16 jobs were no faster, 4 were 3 minutes slower. The
+parallel tests now add up to about 3100 s, so 8 jobs need about 390 s for them, more than the
+longest test; 12 reach that floor again (47 tests: 5 min 59 s at 12 jobs against 7 min 31 s – 8 min
+50 s at 8). **Why 8** all the same: an emulator test keeps at most about one core busy (QEMU's TCG
+thread plus the test script; the 5-minute load average stayed under 11 with 16 jobs), and other
+agents run their checks on the same machine, so 8 leaves them most of its 32 cores; `CHECK_JOBS=12`
+is there for a quiet machine. At 16 jobs the host's latency showed in the one check that compares
+the phone with the host's clock: the NSH uptime ratio moved from 1.0000 ± 0.0004 to 1.006, against a
+1 % limit. That is why `nuttx-nsh` runs alone; alone it stayed within 0.9988–1.0014, while other
+checks ran on the machine.
+
+The measured values agree across the runs: 37 tests at 8 jobs three times and at 1, 4 and 16 once,
+47 tests at 8 jobs four times, at 12 once and at 1 once, 48 tests at 8 jobs three times and at 1
+once, and the old serial run. The values that differ between two runs vary in serial runs too, or
+for reasons the job count doesn't change: the host's clock (power's `CLOCK_REALTIME`; the trace
+times of what the tests send, in power and powerd, and so the watchdog-hang test's missed heartbeat,
+1062–1459 ms; the player's "played to" of a track skipped by a key; the idle widget's positions; the
+key-log's first event; the key presses in audiod's underrun test; the CPU load flac-dsp samples),
+random input (nor-data's power cuts and RWW address range), the 10 ms tick (svc 30 or 40 µs a round
+trip; dr_flac 620 or 630 ms), the phase of the PCM blocks (the silence between the DSP test's tones,
+15–45 ms: its WAV holds only what the PCM stream played, so dsp_test.py splits tones at 10 ms), the
+GSM test's frame number (633, once 643: the SCH one multiframe later; printed, not judged) and small
+jitter (audiod's correlations 0.9994 or 1.0000, positions ±0.05 s, tone lengths ±16 ms, beep levels
+±0.1 dB, display ±1 µs, card throughput 1119–1125 KiB/s). One depends on the load: the longest
+PM_WADOG interval of the release image (`fw89-release`) was 1010 ms, one tick late, in every
+parallel run on at least one board and 1003 ms in every serial run since the tick follows the STM
+(D47); power's reaches 1010 ms serially too. The window is 0.45–2.2 s, so both stay parallel.
+
+Races the parallel runs exposed, all of them in the tests and possible serially too, fixed:
+boardgen's temporary file (now per process), `test_mediad`'s work directory (made by CMake), console
+patterns without a line end (a value read from a line still being written; audiod_test's and
+player_test's helpers), card_test's stack warning (printed after the answer) and its END held at
+start (released at boot, so its "input: END released" line can't split an answer), and
+test_audiod_render's volume levels (audiod_render sometimes ends with one more silent block).
 
 ### Lint rules
 
@@ -364,8 +452,10 @@ block DMA transfers, which write in the middle of the card: give it a copy, as e
 an image).
 
 **How a run works:**
-- `haltest.py` builds the image with `os/bare/build.sh <board> haltest <suite files>`, writes it
-  into FW89's slot of a copy of the fullflash (`fw89img build-flash` → `build/<board>/haltest-flash.bin`),
+- `haltest.py` builds the image with `os/bare/build.sh --name <name> <board> haltest <suite
+  files>` (`build/<board>/<name>.img`, named after the instance so that runs with different
+  suites can go on at the same time), writes it into FW89's slot of a copy of the fullflash
+  (`fw89img build-flash` → `build/<board>/<name>-flash.bin`),
   boots it with `--serial --trace-io GPIO --trace-time`, waits (`--timeout`, 120 s) for the
   result line or a `PANIC` line, stops the instance and judges the log
   (`build/run/<name>/serial.log`). The instance is `haltest-<board>` unless `--name` says otherwise.
@@ -472,7 +562,9 @@ image of the board's data region, which `fw89img build-flash --data-image` write
 holds the sample music of `assets/samples/` in `/data/music/samples/` (D37; one file per format,
 made by `tools/samples/gen.py`, see `assets/samples/PROVENANCE`) plus, with `--data-dir`, the
 files of that directory: both are copied into `<out>/data-staging/`, the directory itself is not
-changed, and its files win over a sample at the same path. `--no-samples` leaves the samples out;
+changed, and its files win over a sample at the same path. `flash --out FILE` writes the flash to
+FILE, the data image to FILE's stem + `-data.lfs` and stages in FILE's stem + `-data-staging/`
+(tests that run in parallel use it). `--no-samples` leaves the samples out;
 with neither, the region is erased and the firmware formats it at its first boot. `mklfs` images
 only `--dir`. The emulator keeps
 nothing the phone writes unless the instance is started with `emu.py start --rw`.

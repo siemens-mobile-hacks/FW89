@@ -36,6 +36,23 @@ static void sleep_ms(long ms) {
 	nanosleep(&ts, NULL);
 }
 
+static long now_ms(void) {
+	struct timespec ts;
+
+	clock_gettime(CLOCK_MONOTONIC, &ts);
+	return ts.tv_sec * 1000L + ts.tv_nsec / 1000000L;
+}
+
+/* Threads react within their own periods, later on a loaded host: tests wait for what they
+ * expect, up to WAIT_MS, instead of sleeping a fixed time. */
+#define WAIT_MS 10000
+#define WAIT_UNTIL(cond)                     \
+	do {                                     \
+		long until_ = now_ms() + WAIT_MS;    \
+		while (!(cond) && now_ms() < until_) \
+			sleep_ms(10);                    \
+	} while (0)
+
 static char *wpath(const char *name) {
 	static char buf[4][512];
 	static int i;
@@ -399,8 +416,7 @@ static void test_cache(void) {
 	/* After a seek, the second read counts as sequential (cache.h). */
 	CHECK(f.r.read(f.r.ctx, buf, 10) == 10);
 	CHECK(f.r.read(f.r.ctx, buf, 10) == 10);
-	sleep_ms(100);
-	acache_get_stats(c, &st);
+	WAIT_UNTIL((acache_get_stats(c, &st), st.ahead_bytes >= 3 * 4096));
 	CHECK(st.ahead_bytes >= 3 * 4096);
 	acache_close(c, 1);
 	CHECK(g.r.read(g.r.ctx, buf, 10) < 0);
@@ -663,11 +679,12 @@ static void test_player_realtime(void) {
 	fakeout_init(&fo, 640, true);
 	p = make_player(&fo, &ev, false, 0);
 	CHECK_INT(player_open(p, 0, wpath("a44.wav"), 0, true), 0);
-	sleep_ms(500);
+	WAIT_UNTIL((player_status(p, &st), st.position_ms >= 200));
+	uint32_t seen = st.position_ms;
+
 	CHECK_INT(player_pause(p), 0);
-	sleep_ms(100);
-	player_status(p, &st);
-	CHECK(st.state == AUDIOD_PAUSED && st.position_ms >= 200 && st.position_ms <= 700);
+	WAIT_UNTIL((player_status(p, &st), st.state == AUDIOD_PAUSED && !fo.running));
+	CHECK(st.state == AUDIOD_PAUSED && st.position_ms >= 200 && st.position_ms <= seen + 500);
 	CHECK(!fo.running);
 	uint32_t at = st.position_ms;
 
@@ -741,8 +758,7 @@ static void test_player_realtime(void) {
 	fo.fail_start = -EIO;
 	p = make_player(&fo, &ev, false, 0);
 	CHECK_INT(player_open(p, 0, wpath("a44.wav"), 0, true), 0);
-	sleep_ms(400);
-	player_status(p, &st);
+	WAIT_UNTIL((player_status(p, &st), st.state == AUDIOD_PAUSED));
 	CHECK(st.state == AUDIOD_PAUSED);
 	int e = find_event(&ev, AUDIOD_EVT_ERROR, 0);
 
@@ -817,8 +833,7 @@ static void test_service(void) {
 
 	/* A path longer than one message, in parts. */
 	CHECK_INT(audiod_client_open(ui, longpath, 0, 0, 1, 5000), 0);
-	sleep_ms(400);
-	st = status(ui);
+	WAIT_UNTIL((st = status(ui), st.state == AUDIOD_PLAYING && fo.running));
 	CHECK(st.state == AUDIOD_PLAYING && st.sample_rate == 48000 && st.out_rate == 48000);
 	CHECK(fo.running && fo.output == AUDIOD_OUT_HEADSET);
 	CHECK_INT(audiod_client_open(ui, "/nonexistent/x.mp3", 1, 0, 0, 5000), -ENOENT);
@@ -858,8 +873,7 @@ static void test_service(void) {
 
 	/* Unplugging the headset pauses (the default) and moves to the loudspeaker. */
 	set_accessory(AUDIOD_OUT_SPEAKER);
-	sleep_ms(300);
-	st = status(ui);
+	WAIT_UNTIL((st = status(ui), st.state == AUDIOD_PAUSED && st.output == AUDIOD_OUT_SPEAKER));
 	CHECK(st.state == AUDIOD_PAUSED && st.output == AUDIOD_OUT_SPEAKER);
 	uint32_t paused_at = st.position_ms;
 
@@ -869,10 +883,11 @@ static void test_service(void) {
 	CHECK_INT(call(ui, AUDIOD_REQ_OPTIONS, &m, sizeof(m.u.options), NULL), 0);
 	CHECK_INT(call(ui, AUDIOD_REQ_PLAY, NULL, 0, NULL), 0);
 	set_accessory(AUDIOD_OUT_HEADSET);
-	sleep_ms(300);
+	WAIT_UNTIL((st = status(ui), st.output == AUDIOD_OUT_HEADSET));
+	CHECK(st.state == AUDIOD_PLAYING && st.output == AUDIOD_OUT_HEADSET);
 	set_accessory(AUDIOD_OUT_SPEAKER);
-	sleep_ms(300);
-	st = status(ui);
+	WAIT_UNTIL(
+	        (st = status(ui), st.output == AUDIOD_OUT_SPEAKER && fo.output == AUDIOD_OUT_SPEAKER));
 	CHECK(st.state == AUDIOD_PLAYING && st.output == AUDIOD_OUT_SPEAKER);
 	CHECK(fo.output == AUDIOD_OUT_SPEAKER);
 
@@ -881,7 +896,7 @@ static void test_service(void) {
 	CHECK_INT(call(ui, AUDIOD_REQ_SEEK, &m, sizeof(m.u.value), NULL), 0);
 	bool saw_state = false, saw_end = false;
 
-	for (int i = 0; i < 40 && !saw_end; i++) {
+	for (long until = now_ms() + WAIT_MS; !saw_end && now_ms() < until;) {
 		struct bus_msg ev;
 
 		if (bus_recv(ui, &ev, 100) < 0)

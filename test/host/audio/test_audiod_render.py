@@ -117,12 +117,15 @@ class Render(unittest.TestCase):
         # The PMIC step isn't in the render: what remains is the digital gain, which makes up
         # the difference between a level's target and its step (audiod_render's steps are
         # 3 dB apart), so it is between -3 and 0 dB; the top level is bit-exact.
+        # Over the source's 4 s only: a render may end with one more silent block, depending on
+        # when its output thread sees the end, which alone moves the level by 0.007 dB.
+        n = 4 * r
         _, _, x = render(src, '--volume', '20')
-        self.assertTrue(np.array_equal(x, full))
+        self.assertTrue(np.array_equal(x[:n], full[:n]))
         for level in range(1, 20):
             _, _, x = render(src, '--volume', str(level))
             with self.subTest(level=level):
-                d = audio.rms_db(x[:, 0]) - audio.rms_db(full[:, 0])
+                d = audio.rms_db(x[:n, 0]) - audio.rms_db(full[:n, 0])
                 target = -42 * (20 - level) / 19
                 step = np.ceil(target / 3 - 1e-9) * 3
                 self.assertAlmostEqual(d, target - step, delta=0.05)
