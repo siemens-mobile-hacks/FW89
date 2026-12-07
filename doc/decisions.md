@@ -810,3 +810,13 @@ entries the image header allows: a new S75 region needs a header format change.
 - EL71 RAM boot puts GPIO 63/112/17 (flash LED and slider LED switches) at the stock rest state
   before the boost; S75 RAM boot keeps the W2182 unpowered until its set-up is known (D46, T3.2c).
 - The EL71 kit's cable is a PL2303 at 1625000 baud; the S75's an FT232R up to 921600 (D42).
+
+## D48. Debug commands on their own stack; stack checks in debug builds (T4.4b)
+
+*Coordinator, 2026-12-07, from T4.4b's report:*
+- Debug commands run on their own 32 KiB thread. Debug builds (RAM-boot debug included) colour
+  stacks and assert on a 256-byte margin hit at every context switch and IRQ; a command that used
+  more than 3/4 of its stack prints `fw89: stack high ...`.
+- `fw89_surface_new` joins the SDK table without a version bump: the header declared it since 0.1
+  and v1 doesn't use the table. `gen_api_table.py` now fails on any SDK declaration it can't place.
+- NuttX patch 0004: FAT looks up full-length 8.3 names (12 characters) as short names (D28).
