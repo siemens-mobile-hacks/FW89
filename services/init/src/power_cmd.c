@@ -4,6 +4,10 @@
  * fw89 poweroff: sync, then platform/power's switch-off.
  * fw89 time [set SECONDS]: CLOCK_REALTIME and the RTC; set goes through clock_settime().
  * fw89 wdt-hang [MS]: registers a watchdog client that never beats (the hang test).
+ * fw89 powerd status | fake-mv MV|off | fake-charger none|charger|usb|off
+ *            | set brightness|backlight|autolock N | load: powerd's state, faked battery
+ *            readings and charger (powerd/powerd.h), its settings, and the CPU load
+ *            (/proc/cpuload, debug builds).
  *
  * Serial lines, matched by test/emu/power_test.py:
  *   power-info: pmic id=0x<id> known=<0|1> turnoff=0x<code> <name> irq=0x<s1>,0x<s2>
@@ -14,6 +18,11 @@
  *   time: now=<unix> rtc=<unix> state=<...>
  *   time: set <unix> <0|-errno>
  *   wdt-hang: registered <id> timeout=<ms>
+ *   powerd: status mode=<normal|charge> start=<reason> mv=<mV> raw=<mV> percent=<n>
+ *           capacity=<n> charger=<..> alert=<..> screen=<on|dim|off> level=<n>
+ *           brightness=<n> backlight=<s> autolock=<s> inhibit=<0|1>
+ *   powerd: <command> <0|-errno>
+ *   powerd: load <text of /proc/cpuload>
  */
 #include <errno.h>
 #include <stdio.h>
@@ -22,10 +31,12 @@
 #include <time.h>
 #include <unistd.h>
 
+#include <bus/bus.h>
 #include <platform/pmic.h>
 #include <platform/power.h>
 #include <platform/rtc.h>
 #include <platform/watchdog.h>
+#include <powerd/powerd.h>
 
 #include "debug_cmd.h"
 
@@ -108,4 +119,87 @@ int wdt_hang_cmd(int argc, char *argv[]) {
 	int id = watchdog_register("wdt-hang", ms);
 	printf("wdt-hang: registered %d timeout=%lu\n", id, (unsigned long)ms);
 	return id < 0 ? id : 0;
+}
+
+static int powerd_call(uint16_t type, int32_t id, int32_t value, struct bus_msg *reply) {
+	struct bus *b = bus_open(BUS_EP_TEST2, 0);
+	if (!b)
+		return -errno;
+	struct powerd_req req = {.id = id, .value = value};
+	int ret = bus_call(b, BUS_EP_POWERD, type, &req, sizeof(req), reply, 3000);
+	bus_close(b);
+	return ret < 0 ? ret : reply->h.status;
+}
+
+static const char *const screen_names[] = {"on", "dim", "off"};
+static const char *const alert_names[] = {"none", "low", "empty"};
+
+static int powerd_status_cmd(void) {
+	struct bus_msg reply;
+	int ret = powerd_call(POWERD_REQ_STATUS, 0, 0, &reply);
+	if (ret < 0) {
+		printf("powerd: status %d\n", ret);
+		return ret;
+	}
+	struct powerd_status s;
+	memcpy(&s, reply.data, sizeof(s));
+	printf("powerd: status mode=%s start=%s mv=%u raw=%u percent=%u capacity=%u charger=%s "
+	       "alert=%s screen=%s level=%u brightness=%u backlight=%u autolock=%u inhibit=%u\n",
+	        s.mode == POWERD_MODE_CHARGE ? "charge" : "normal",
+	        power_start_name((enum power_start)s.start), s.battery.mv, s.battery.raw_mv,
+	        s.battery.percent, s.battery.capacity,
+	        power_charger_name((enum power_charger)s.battery.charger),
+	        s.battery.alert < 3 ? alert_names[s.battery.alert] : "?",
+	        s.screen.state < 3 ? screen_names[s.screen.state] : "?", s.screen.level, s.brightness,
+	        s.backlight_s, s.autolock_s, s.inhibit);
+	return 0;
+}
+
+static int cpuload(void) {
+	char text[96];
+	FILE *f = fopen("/proc/cpuload", "r");
+	if (!f) {
+		printf("powerd: load %d\n", -errno);
+		return -errno;
+	}
+	size_t n = fread(text, 1, sizeof(text) - 1, f);
+	fclose(f);
+	text[n] = '\0';
+	text[strcspn(text, "\r\n")] = '\0';
+	printf("powerd: load %s\n", text);
+	return 0;
+}
+
+int powerd_cmd(int argc, char *argv[]) {
+	struct bus_msg reply;
+	int ret = -EINVAL;
+	const char *what = argc >= 2 ? argv[1] : "";
+
+	if (!strcmp(what, "status"))
+		return powerd_status_cmd();
+	if (!strcmp(what, "load"))
+		return cpuload();
+	if (!strcmp(what, "fake-mv") && argc >= 3) {
+		int32_t mv = strcmp(argv[2], "off") ? (int32_t)strtol(argv[2], NULL, 0) : 0;
+		ret = powerd_call(POWERD_REQ_FAKE, POWERD_FAKE_MV, mv, &reply);
+	} else if (!strcmp(what, "fake-charger") && argc >= 3) {
+		static const char *const names[] = {"off", "charger", "usb", "none"};
+		int32_t v = -1;
+		for (int i = 0; i < 4; i++)
+			if (!strcmp(argv[2], names[i]))
+				v = i;
+		if (v >= 0)
+			ret = powerd_call(POWERD_REQ_FAKE, POWERD_FAKE_CHARGER, v, &reply);
+	} else if (!strcmp(what, "set") && argc >= 4) {
+		static const char *const names[] = {"", "brightness", "backlight", "autolock"};
+		for (int i = 1; i < 4; i++)
+			if (!strcmp(argv[2], names[i]))
+				ret = powerd_call(POWERD_REQ_SET, i, (int32_t)strtol(argv[3], NULL, 0), &reply);
+	} else {
+		printf("powerd: usage: fw89 powerd status | fake-mv MV|off | "
+		       "fake-charger none|charger|usb|off | set brightness|backlight|autolock N | load\n");
+		return -EINVAL;
+	}
+	printf("powerd: %s %d\n", what, ret);
+	return ret;
 }

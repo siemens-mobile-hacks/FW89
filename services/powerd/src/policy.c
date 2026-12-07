@@ -1,0 +1,142 @@
+/* SPDX-License-Identifier: MIT */
+/* powerd's timers, alerts and start mode (core.h). Pure. */
+#include <stdint.h>
+
+#include "core.h"
+
+static bool reached(uint32_t now, uint32_t at) {
+	return (int32_t)(now - at) >= 0;
+}
+
+void policy_init(struct policy *p, const struct policy_cfg *cfg, uint32_t now) {
+	/* Dark until the UI has drawn its first frame and sends the first activity. */
+	*p = (struct policy){.cfg = *cfg, .last_key = now, .screen = POWERD_SCREEN_OFF};
+}
+
+uint32_t policy_activity(struct policy *p, uint32_t now) {
+	p->last_key = now;
+	p->lock_sent = false;
+	if (p->screen == POWERD_SCREEN_ON)
+		return 0;
+	p->screen = POWERD_SCREEN_ON;
+	return POLICY_ACT_SCREEN;
+}
+
+uint32_t policy_configure(struct policy *p, const struct policy_cfg *cfg, uint32_t now) {
+	p->cfg = *cfg;
+	return policy_activity(p, now) | POLICY_ACT_SCREEN;
+}
+
+uint32_t policy_inhibit(struct policy *p, bool on, uint32_t now) {
+	if (p->inhibit == on)
+		return 0;
+	p->inhibit = on;
+	return on ? 0 : policy_activity(p, now) | POLICY_ACT_SCREEN;
+}
+
+uint32_t policy_tick(struct policy *p, uint32_t now) {
+	uint32_t act = 0;
+
+	if (p->empty_due && !p->shutdown_sent && reached(now, p->empty_at + POLICY_EMPTY_GRACE_MS)) {
+		p->shutdown_sent = true;
+		act |= POLICY_ACT_SHUTDOWN;
+	}
+	if (p->inhibit)
+		return act;
+	uint32_t dim_at = p->last_key + p->cfg.backlight_ms;
+	if (p->screen == POWERD_SCREEN_ON && reached(now, dim_at)) {
+		p->screen = POWERD_SCREEN_DIM;
+		act |= POLICY_ACT_SCREEN;
+	}
+	if (p->screen == POWERD_SCREEN_DIM && reached(now, dim_at + POLICY_DIM_MS)) {
+		p->screen = POWERD_SCREEN_OFF;
+		act |= POLICY_ACT_SCREEN;
+	}
+	if (p->cfg.autolock_ms && !p->lock_sent && !p->charge_mode &&
+	        reached(now, p->last_key + p->cfg.autolock_ms)) {
+		p->lock_sent = true;
+		act |= POLICY_ACT_AUTOLOCK;
+	}
+	return act;
+}
+
+uint32_t policy_battery(struct policy *p, int percent, bool empty_mv, bool charging, uint32_t now) {
+	uint32_t act = 0;
+	uint8_t level = POWERD_ALERT_NONE;
+
+	if (!charging && (percent <= POLICY_EMPTY_PERCENT || empty_mv))
+		level = POWERD_ALERT_EMPTY;
+	else if (!charging && percent <= POLICY_LOW_PERCENT)
+		level = POWERD_ALERT_LOW;
+	if (percent > POLICY_LOW_PERCENT)
+		p->low_shown = false;
+
+	if (level == POWERD_ALERT_EMPTY && p->alert != POWERD_ALERT_EMPTY) {
+		p->empty_due = true;
+		p->empty_at = now;
+		p->low_shown = true;
+		act |= POLICY_ACT_ALERT_EMPTY;
+	} else if (level == POWERD_ALERT_LOW && !p->low_shown) {
+		p->low_shown = true;
+		act |= POLICY_ACT_ALERT_LOW;
+	}
+	if (level != POWERD_ALERT_EMPTY)
+		p->empty_due = false;
+	if (level != p->alert) {
+		p->alert = level;
+		act |= POLICY_ACT_LEVEL;
+	}
+	return act;
+}
+
+static uint32_t until(uint32_t now, uint32_t at) {
+	return reached(now, at) ? 0 : at - now;
+}
+
+uint32_t policy_wait_ms(const struct policy *p, uint32_t now) {
+	uint32_t wait = UINT32_MAX, t;
+
+	if (p->empty_due && !p->shutdown_sent &&
+	        (t = until(now, p->empty_at + POLICY_EMPTY_GRACE_MS)) < wait)
+		wait = t;
+	if (p->inhibit)
+		return wait;
+	uint32_t dim_at = p->last_key + p->cfg.backlight_ms;
+	if (p->screen == POWERD_SCREEN_ON && (t = until(now, dim_at)) < wait)
+		wait = t;
+	if (p->screen == POWERD_SCREEN_DIM && (t = until(now, dim_at + POLICY_DIM_MS)) < wait)
+		wait = t;
+	if (p->cfg.autolock_ms && !p->lock_sent && !p->charge_mode &&
+	        (t = until(now, p->last_key + p->cfg.autolock_ms)) < wait)
+		wait = t;
+	return wait;
+}
+
+unsigned int policy_level(const struct policy *p) {
+	switch (p->screen) {
+		case POWERD_SCREEN_ON:
+			return p->cfg.brightness;
+		case POWERD_SCREEN_DIM:
+			return p->cfg.brightness < POLICY_DIM_LEVEL ? p->cfg.brightness : POLICY_DIM_LEVEL;
+		default:
+			return 0;
+	}
+}
+
+int policy_start_mode(enum power_start reason, bool charger, int mv, int start_min_mv) {
+	if (reason == POWER_START_CHARGER)
+		return POWERD_MODE_CHARGE;
+	if (mv >= POLICY_PLAUSIBLE_MV && mv <= start_min_mv)
+		return charger ? POWERD_MODE_CHARGE : -1;
+	return POWERD_MODE_NORMAL;
+}
+
+const char *policy_screen_name(unsigned int state) {
+	static const char *const names[] = {"on", "dim", "off"};
+	return state < 3 ? names[state] : "?";
+}
+
+const char *policy_alert_name(unsigned int alert) {
+	static const char *const names[] = {"none", "low", "empty"};
+	return alert < 3 ? names[alert] : "?";
+}
