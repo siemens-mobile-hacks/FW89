@@ -1,13 +1,22 @@
 /* SPDX-License-Identifier: MIT */
 /* audiod's output on the phone: the DSP manager's PCM path (platform/dsp.h), the PMIC's volume
- * steps (platform/audio_route.h) and headset detection (platform/accessory.h). */
+ * steps (platform/audio_route.h) and headset detection (platform/accessory.h). Also the decoders
+ * that run on the DSP (doc/audiod-decoders.md "FLAC on the DSP"), registered when the board's
+ * DSP takes FW89 code. Debug builds leave them out with this line in /data/fw89-test.cfg or
+ * /card/fw89-test.cfg:
+ *   audio.dsp_decoders = 0
+ * Serial line: "audiod: dsp decoders <names>|none" */
 #include <errno.h>
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include <platform/accessory.h>
 #include <platform/audio_route.h>
 #include <platform/dsp.h>
 
+#include "audiod/decoder.h"
+#include "audiod/flac_dsp.h"
 #include "audiod/service.h"
 #include "player.h"
 
@@ -60,6 +69,67 @@ static int detect(void *ctx) {
 	return accessory_detect() == ACCESSORY_HEADSET ? AUDIOD_OUT_HEADSET : AUDIOD_OUT_SPEAKER;
 }
 
+#ifdef DEC_HAVE_FLAC
+static long flac_frame(void *ctx, const struct dec_flac_frame *f, int16_t *pcm) {
+	const struct dsp_flac_frame d = {
+	        .data = f->data,
+	        .len = f->len,
+	        .header_len = f->header_len,
+	        .blocksize = f->blocksize,
+	        .assignment = f->assignment,
+	        .channels = f->channels,
+	        .bps = f->bps,
+	};
+
+	(void)ctx;
+	long n = dsp_flac_decode(&d, pcm);
+	return n >= 0 ? n : DEC_ERR_UNSUPPORTED;
+}
+#endif
+
+#ifdef FW89_DEBUG
+/* No sscanf scansets: NuttX is built without CONFIG_LIBC_SCANSET. */
+static void read_test_cfg(const char *path, bool *dsp_decoders) {
+	static const char key[] = "audio.dsp_decoders";
+	FILE *f = fopen(path, "r");
+	char line[96];
+
+	if (!f)
+		return;
+	while (fgets(line, sizeof(line), f)) {
+		const char *p = line + strspn(line, " \t");
+
+		if (strncmp(p, key, sizeof(key) - 1))
+			continue;
+		p += sizeof(key) - 1;
+		p += strspn(p, " \t");
+		if (*p == '=')
+			*dsp_decoders = strtol(p + 1, NULL, 10) != 0;
+	}
+	fclose(f);
+}
+#endif
+
+static void register_dsp_decoders(void) {
+	bool enabled = true;
+	const char *names = "none";
+
+#ifdef FW89_DEBUG
+	read_test_cfg("/data/fw89-test.cfg", &enabled);
+	read_test_cfg("/card/fw89-test.cfg", &enabled);
+#endif
+#ifdef DEC_HAVE_FLAC
+	static const struct dec_flac_dsp_ops flac_ops = {.frame = flac_frame};
+
+	if (enabled && dsp_flac_available()) {
+		dec_flac_dsp_init(&flac_ops);
+		if (dec_register(&dec_backend_flac_dsp) == DEC_OK)
+			names = dec_backend_flac_dsp.name;
+	}
+#endif
+	printf("audiod: dsp decoders %s\n", names);
+}
+
 int audiod_platform_config(struct audiod_config *cfg) {
 	struct dsp_info info;
 
@@ -79,5 +149,6 @@ int audiod_platform_config(struct audiod_config *cfg) {
 		for (unsigned int s = 2; s <= AUDIO_VOLUME_STEPS; s++)
 			cfg->step_db10[o][s] = (int16_t)(-15 * ((int)audio_route_gain(route(o), s) - top));
 	}
+	register_dsp_decoders();
 	return 0;
 }

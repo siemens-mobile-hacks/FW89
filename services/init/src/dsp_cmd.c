@@ -2,7 +2,7 @@
 /*
  * fw89 tone FREQ SECONDS [VOLUME [speaker|headset]]: a sine computed on the ARM, played at
  * 44.1 kHz mono through platform/dsp.
- * fw89 dsp-info: mask ID, stream hash, pipe and PCM statistics.
+ * fw89 dsp-info [flac-reset]: mask ID, stream hash, pipe, PCM and DSP FLAC decoder statistics.
  * fw89 dsp-power down|wake: PW_DOWN and the wake-up.
  *
  * With the headset plugged in the console is gone (the headset uses USART0's lines), so debug
@@ -16,6 +16,9 @@
  *   dsp-info: stream bytes=<n> records=<n> words=<n> from=0x<addr> sha256=<hex> accepted=<0|1>
  *   dsp-info: pipe<p> sent=<n> rejected=<n> timeouts=<n> max_us=<n>
  *   dsp-info: pcm blocks=<n> requests=<n> underruns=<n> silence=<n> step=<n>
+ *   dsp-info: flac available=<0|1> frames=<n> refused=<n> slices=<n> samples=<n> busy_us=<n>
+ *             run_us=<n> max_slice_us=<n>   (one line; the DSP FLAC decoder's counters since the
+ *                                            last `fw89 decode` or `dsp-info flac-reset`)
  *   dsp-power: <down|wake> <0|-errno>
  */
 #include <errno.h>
@@ -224,8 +227,6 @@ static void print_hex(const uint8_t *p, size_t n) {
 int dsp_info_cmd(int argc, char *argv[]) {
 	struct dsp_info info;
 
-	(void)argc;
-	(void)argv;
 	dsp_get_info(&info);
 	printf("dsp-info: state=%d mask=0x%04x personality=%s volume=%u power=%s\n", info.state,
 	        info.mask, info.personality, info.volume,
@@ -244,6 +245,14 @@ int dsp_info_cmd(int argc, char *argv[]) {
 	printf("dsp-info: pcm blocks=%lu requests=%lu underruns=%lu silence=%lu step=%u\n",
 	        (unsigned long)info.pcm.blocks, (unsigned long)info.pcm.requests,
 	        (unsigned long)info.pcm.underruns, (unsigned long)info.pcm.silence, dsp_pcm_step());
+	struct dsp_flac_stats fs;
+	dsp_flac_get_stats(&fs, argc > 1 && !strcmp(argv[1], "flac-reset"));
+	printf("dsp-info: flac available=%d frames=%lu refused=%lu slices=%lu samples=%llu "
+	       "busy_us=%llu run_us=%llu max_slice_us=%lu\n",
+	        dsp_flac_available(), (unsigned long)fs.frames, (unsigned long)fs.refused,
+	        (unsigned long)fs.slices, (unsigned long long)fs.samples,
+	        (unsigned long long)fs.busy_us, (unsigned long long)fs.wait_us,
+	        (unsigned long)fs.max_slice_us);
 	return 0;
 }
 

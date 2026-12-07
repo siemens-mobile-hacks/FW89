@@ -68,6 +68,16 @@ flac -s -f --no-seektable src/22k_mo.wav -o flac_noseek_22k_mo.flac
 ff -i src/48k_st.wav -c:a flac -sample_fmt s32 -bits_per_raw_sample 24 flac_24_48k_st.flac
 ff -i src/8k_mo.wav -c:a flac flac_16_8k_mo.flac
 python3 "$here/variants.py" id3 flac_16_8k_mo.flac flac_id3_8k_mo.flac
+# Every channel assignment, LPC up to order 32 (outside the subset), fixed predictors only,
+# 8-bit samples, and flacgen.py's streams of rarely used coding choices (the DSP decoder, T5.1d).
+ff -i src/44k_st.wav -c:a flac -ch_mode left_side flac_ls_44k_st.flac
+ff -i src/44k_st.wav -c:a flac -ch_mode right_side flac_rs_44k_st.flac
+ff -i src/32k_st.wav -c:a flac -ch_mode indep flac_indep_32k_st.flac
+flac -s -f --lax -l 32 -b 4608 -r 8 src/48k_st.wav -o flac_lpc32_48k_st.flac
+flac -s -f -0 src/24k_st.wav -o flac_fixed_24k_st.flac
+ff -i src/22k_mo.wav -c:a pcm_u8 src/22k_mo_u8.wav
+flac -s -f src/22k_mo_u8.wav -o flac_8_22k_mo.flac
+python3 "$here/flacgen.py" .
 
 # --- MP3: lame and FFmpeg's libmp3lame --------------------------------------------------------
 lame --quiet -b 128 src/44k_st.wav mp3_cbr128_44k_st.mp3            # Info + LAME tag

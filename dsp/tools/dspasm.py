@@ -12,6 +12,10 @@ Source syntax is teak-assembler's, one instruction per line, plus:
   {NAME} / {NAME+N}      replaced by the 4-digit hex value of a label or constant (N hex)
   brr {label} COND       relative branch; the offset is computed from the label
 
+Teakra assembles for the 3DS's Teak, which the PMB887x's TeakLite doesn't match everywhere. Memory
+operands through r6 or r7 are refused: the TeakLite addresses memory through r0-r5 only
+(doc/hw/dsp-memory-map.md fact 23).
+
 Output: a container of PLOAD/DLOAD records (no BRANCH; see dspstream.py), and a JSON symbol map.
 
   dspasm.py SOURCE.asm --out OUT.bin [--symbols OUT.json] [--listing OUT.lst]
@@ -39,6 +43,7 @@ SEGMENT = re.compile(r"^segment\s+([pd])\s+(\S+)$")
 REF = re.compile(r"\{([A-Za-z_]\w*)(?:\s*([+-])\s*([0-9A-Fa-f]+))?\}")
 BRR = re.compile(r"^brr\s+\{([A-Za-z_]\w*)\}\s+(\w+)$")
 INCLUDE = re.compile(r'^\.include\s+"([^"]+)"$')
+R67_OPERAND = re.compile(r"\[r[67]\b")
 
 
 class AsmError(Exception):
@@ -69,6 +74,8 @@ def read_source(path, depth=0):
 		include = INCLUDE.match(text)
 		if include:
 			lines += read_source(Path(path).parent / include.group(1), depth + 1)
+		elif R67_OPERAND.search(text):
+			raise AsmError(f"{Path(path).name}:{number}: the TeakLite can't address memory through r6 or r7")
 		elif text:
 			lines.append((f"{Path(path).name}:{number}", text))
 	return lines

@@ -201,6 +201,15 @@ tier_emu() {
 		grep -E '^(headset|pipeline|info|eq|seek|pitch|unplug|underruns|FAIL|PASS)' \
 			"build/check-emu-$board-audiod.log"
 		# --- end of T5.2 audiod
+		# --- T5.1d DSP FLAC decoder (EL71): every FLAC fixture's PCM hash with flac-dsp and dr_flac
+		# against the host, a 44.1 kHz sine without dropouts, tone and volume afterwards, and the
+		# ARM decoder alone with audio.dsp_decoders = 0
+		if [ "$board" = el71 ]; then
+			python3 test/emu/flac_dsp_test.py --name "$tree-flac-dsp-$board" \
+				>"build/check-emu-$board-flac-dsp.log" 2>&1 || status=1
+			grep -E '^(time|sine|tone|vol|FAIL|PASS)' "build/check-emu-$board-flac-dsp.log"
+		fi
+		# --- end of T5.1d DSP FLAC decoder
 		# --- T5.4 player: every built-in sample from the idle screen against the host render,
 		# the Music walk against test/emu/<board>/goldens/player-*.png, a card's track
 		python3 test/emu/player_test.py --board "$board" --name "$tree-player-$board" \

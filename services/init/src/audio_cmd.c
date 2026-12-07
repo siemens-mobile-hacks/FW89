@@ -2,6 +2,10 @@
 /*
  * `fw89 audio ...`: audiod's bus API from the console (debug builds), for the emulator tests
  * (test/emu/audiod_test.py). Talks to audiod as a client on BUS_EP_TEST2.
+ *
+ * `fw89 play FILE [--backend NAME]`: plays FILE; with NAME, the decoder registry tries that
+ * backend first (dec_prefer()) until the next `fw89 play` (test/emu/flac_dsp_test.py).
+ *   play: <0 or the error>
  */
 #include <errno.h>
 #include <stdio.h>
@@ -11,6 +15,7 @@
 #include <platform/accessory.h>
 
 #include "audiod/audiod.h"
+#include "audiod/decoder.h"
 #include "audiod/service.h"
 #include "bus/bus.h"
 #include "debug_cmd.h"
@@ -125,5 +130,28 @@ int audio_cmd(int argc, char *argv[]) {
 		return -1;
 	}
 	printf("audio: %s %d\n", sub, err);
+	return err;
+}
+
+int play_cmd(int argc, char *argv[]) {
+	const struct dec_backend *backend = NULL;
+	struct bus *b = client();
+	int err;
+
+	if (argc != 2 && !(argc == 4 && !strcmp(argv[2], "--backend"))) {
+		printf("play: usage: fw89 play FILE [--backend NAME]\n");
+		return -1;
+	}
+	if (argc == 4 && !(backend = dec_backend_named(argv[3]))) {
+		printf("play: no backend %s\n", argv[3]);
+		return -1;
+	}
+	if (!b) {
+		printf("play: bus %d\n", -errno);
+		return -1;
+	}
+	dec_prefer(backend);
+	err = audiod_client_open(b, argv[1], 0, 0, true, TIMEOUT_MS);
+	printf("play: %d\n", err);
 	return err;
 }
