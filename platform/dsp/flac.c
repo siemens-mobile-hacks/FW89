@@ -27,17 +27,18 @@
 #include "dsp_flac_code.h"
 #include "dsp_internal.h"
 
-/* Shared RAM: OUT (one slice's PCM) and IN (staging), between the boot records and the PCM
- * buffer (doc/hw/dsp-memory-map.md facts 13-17). */
+/* Shared RAM between the boot records and the PCM buffer (doc/hw/dsp-memory-map.md facts 13-17):
+ * OUT (one slice's PCM) and IN (staging for WRITE_DSP and WRITE_PROG) share it, as a slice's PCM
+ * is read before the next frame is staged. */
 #define OUT         (FW89_DSP_FLAC_OUT - HAL_DSP_SHARED_DSP)
 #define OUT_WORDS   (2u * (FW89_DSP_FLAC_BUDGET_MAX + 32u))
-#define IN          0x4C0u
+#define IN          OUT
 #define IN_WORDS    0x200u
 #define FRAME_WORDS ((FW89_DSP_FLAC_STATE_PAGE << 8) - FW89_DSP_FLAC_FRAME)
 #define IRQ_LINE    2u
 #define RUN_WAIT_MS 20u
 
-_Static_assert(OUT + OUT_WORDS <= IN, "a slice's PCM ends before IN");
+_Static_assert(OUT + OUT_WORDS <= DSP_PCM_BUFFER, "a slice's PCM ends before the PCM buffer");
 _Static_assert(IN + IN_WORDS <= DSP_PCM_BUFFER, "IN ends before the PCM buffer");
 _Static_assert(DSP_FLAC_MAX_FRAME / 2u + 4u <= FRAME_WORDS, "the longest frame fits D:FRAME");
 
