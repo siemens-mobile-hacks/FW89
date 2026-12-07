@@ -14,7 +14,9 @@ First instance, DSP decoders on:
   - time: `fw89 decode --time` of a 44.1 kHz stereo stream with each backend (the emulator's
     host-clocked wall time);
   - sine: played with flac-dsp, then with dr_flac; in the capture both are within 1 % of 1 kHz
-    with no dropout over 5 ms; the CPU load (/proc/cpuload) is read during each;
+    with no dropout over 5 ms, and every 20 ms window is one clean sine (a DSP command that runs
+    too long makes the stock player drop or repeat samples, doc/hw/dsp-boot.md fact 16); the CPU
+    load (/proc/cpuload) is read during each;
   - afterwards `fw89 tone 440 3` plays (a 440 Hz tone in the capture) and `fw89 audio vol 8`
     is acknowledged.
 Second instance, /data/fw89-test.cfg with `audio.dsp_decoders = 0`:
@@ -51,6 +53,7 @@ GEN = ROOT / 'test/fixtures/audio/gen.sh'
 SINE = 'sine_44k_st.flac'
 SINE_HZ, SINE_S, SINE_TOL = 1000.0, 8, 0.01
 GAP_MAX_MS = 5.0
+PURITY_MIN = 0.98  # per 20 ms window; 0.93 is a 100-sample jump, 0.996 a single sample
 TIME_FIXTURE = 'flac_16_44k_st.flac'
 FIXTURE_VERSION = 1  # bump when the sine or the selection changes
 DECODE = re.compile(r'decode: backend=(\S+) us=(\d+) dsp_frames=(\d+) dsp_refused=(\d+) '
@@ -271,6 +274,23 @@ def main_instance(a, image, ref, failures, report):
     analyse(ROOT / 'build/run' / ph.name / 'audio.wav', failures)
 
 
+def sine_purity(x, rate, freq):
+    """The lowest share, over 20 ms windows, of a window's energy that one sine of FREQ explains.
+    Dropped or repeated samples show as phase jumps, which the gap check can't see."""
+    n = int(0.02 * rate)
+    t = np.arange(n) / rate
+    c, s = np.cos(2 * np.pi * freq * t), np.sin(2 * np.pi * freq * t)
+    edge = int(0.05 * rate)
+    worst = 1.0
+    for i in range(edge, len(x) - n - edge, n):
+        w = x[i:i + n]
+        e = float(np.dot(w, w))
+        if e > 0:
+            a, b = float(np.dot(w, c)), float(np.dot(w, s))
+            worst = min(worst, 2 * (a * a + b * b) / (n * e))
+    return worst
+
+
 def analyse(wav, failures):
     rate, x = audio.read_wav(wav)
     print(f'capture: {len(x) / rate:.1f} s at {rate} Hz')
@@ -279,10 +299,15 @@ def analyse(wav, failures):
         failures.append(f'sine: {len(spans)} spans of {SINE_HZ:.0f} Hz longer than '
                         f'{SINE_S / 2} s in the capture, want 2 (flac-dsp, dr_flac)')
     for backend, s in zip(('flac-dsp', 'dr_flac'), spans):
-        f = audio.dominant_frequency(x[int(s.start * rate):int(s.end * rate)], rate)
+        seg = x[int(s.start * rate):int(s.end * rate)]
+        f = audio.dominant_frequency(seg, rate)
         worst = max((g[1] for g in s.gaps), default=0.0)
+        purity = sine_purity(seg[:, 0] if seg.ndim > 1 else seg, rate, f)
         print(f'sine {backend}: {s.end - s.start:.2f} s, {f:.1f} Hz, {len(s.gaps)} dropouts, '
-              f'longest {worst:.1f} ms')
+              f'longest {worst:.1f} ms, purity {purity:.4f}')
+        if purity < PURITY_MIN:
+            failures.append(f'sine {backend}: a 20 ms window only {purity:.4f} one sine '
+                            f'(limit {PURITY_MIN}): samples dropped or repeated')
         if abs(f - SINE_HZ) > SINE_TOL * SINE_HZ:
             failures.append(f'sine {backend}: {f:.1f} Hz, want {SINE_HZ:.0f} +- 1 %')
         if worst > GAP_MAX_MS:
