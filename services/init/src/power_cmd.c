@@ -44,7 +44,7 @@ int power_info_cmd(int argc, char *argv[]) {
 	(void)argc;
 	(void)argv;
 	const struct pmic_boot *b = pmic_boot_info();
-	const char *why = pmic_turnoff_name(b->turnoff);
+	const char *why = b->turnoff_read ? pmic_turnoff_name(pmic_turnoff_decode(b->turnoff)) : NULL;
 
 	printf("power-info: pmic id=0x%02x known=%d turnoff=0x%02x %s irq=0x%02x,0x%02x\n", b->id,
 	        b->known, b->turnoff, why ? why : "unknown", b->irq[0], b->irq[1]);
