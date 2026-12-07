@@ -9,6 +9,7 @@
 #include <string.h>
 
 #include "ui/core.h"
+#include "ui/port.h"
 #include "ui_images.h"
 
 /* The charging screen's own colours (the mockup's .chg: the phone is off, no theme). */
@@ -357,6 +358,16 @@ void ui_switch_off(void) {
 	if (ui_test.trace)
 		printf("ui: switch off\n");
 	ui_sysmodal_show(UI_SYS_SHUTDOWN, 0);
+}
+
+/* powerd is switching off by itself (battery empty, charger out in charge-only mode). */
+void ui_power_shutdown_shown(void) {
+	if (L.modal != UI_SYS_SHUTDOWN)
+		ui_sysmodal_show(UI_SYS_SHUTDOWN, 0);
+	L.off_sent = true;
+	lv_refr_now(NULL);
+	ui_core_trace();
+	ui_port_freeze();
 }
 
 void ui_layer_tick(void) {

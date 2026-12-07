@@ -41,6 +41,7 @@ static struct {
 	const struct dsp_personality *personality;
 	hal_mutex_t pipe_lock[DSP_PIPES];
 	hal_mutex_t power_lock;
+	unsigned int holds; /* users that need it running: PCM output, commands in flight */
 	struct dsp_pipe_stats stats[DSP_PIPES];
 } dsp;
 
@@ -98,9 +99,12 @@ int dsp_command_reply(enum dsp_pipe pipe, uint16_t id, const uint16_t *params, s
 		return -ENODEV;
 	if (dsp.state < 0)
 		return dsp.state;
-	if (dsp.powered_down)
-		return -EAGAIN;
-	return pipe_send(pipe, id, params, n, out, n_out);
+	int ret = dsp_power_hold();
+	if (ret < 0)
+		return ret;
+	ret = pipe_send(pipe, id, params, n, out, n_out);
+	dsp_power_release();
+	return ret;
 }
 
 int dsp_command(enum dsp_pipe pipe, uint16_t id, const uint16_t *params, size_t n) {
@@ -255,10 +259,10 @@ int dsp_power_down(void) {
 
 	if (!dsp.initialised || dsp.state < 0)
 		return dsp.initialised ? dsp.state : -ENODEV;
-	if (dsp_pcm_running())
-		return -EBUSY;
 	hal_mutex_lock(&dsp.power_lock);
-	if (dsp.powered_down) {
+	if (dsp.holds > 0 || dsp_pcm_running()) {
+		ret = -EBUSY;
+	} else if (dsp.powered_down) {
 		ret = 0;
 	} else if ((ret = pipe_send(DSP_PIPE_CONFIG, DSP_CMD_PW_DOWN, NULL, 0, NULL, 0)) == 0) {
 		dsp.powered_down = true;
@@ -281,12 +285,10 @@ int dsp_power_down(void) {
 	return ret;
 }
 
-int dsp_wake(void) {
+/* power_lock held. */
+static int wake_locked(void) {
 	int ret = 0;
 
-	if (!dsp.initialised || dsp.state < 0)
-		return dsp.initialised ? dsp.state : -ENODEV;
-	hal_mutex_lock(&dsp.power_lock);
 	if (dsp.powered_down && dsp.gated) {
 		hal_dsp_clock(true);
 		ret = wait_ready();
@@ -301,8 +303,34 @@ int dsp_wake(void) {
 	}
 	if (ret == 0)
 		dsp.powered_down = false;
+	return ret;
+}
+
+int dsp_wake(void) {
+	if (!dsp.initialised || dsp.state < 0)
+		return dsp.initialised ? dsp.state : -ENODEV;
+	hal_mutex_lock(&dsp.power_lock);
+	int ret = wake_locked();
 	hal_mutex_unlock(&dsp.power_lock);
 	return ret;
+}
+
+int dsp_power_hold(void) {
+	if (!dsp.initialised || dsp.state < 0)
+		return dsp.initialised ? dsp.state : -ENODEV;
+	hal_mutex_lock(&dsp.power_lock);
+	int ret = wake_locked();
+	if (ret == 0)
+		dsp.holds++;
+	hal_mutex_unlock(&dsp.power_lock);
+	return ret;
+}
+
+void dsp_power_release(void) {
+	hal_mutex_lock(&dsp.power_lock);
+	if (dsp.holds > 0)
+		dsp.holds--;
+	hal_mutex_unlock(&dsp.power_lock);
 }
 
 void dsp_get_info(struct dsp_info *info) {

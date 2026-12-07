@@ -11,6 +11,7 @@
 
 #include <fw89/audio.h>
 #include <fw89/media.h>
+#include <powerd/powerd.h>
 
 #include "ui/core.h"
 
@@ -782,6 +783,32 @@ void ui_charger_changed(void) {
 	        ui_status.charging ? FW89_ICON_LIGHTNING : FW89_ICON_PLUG);
 }
 
+void ui_autolock(void) {
+	enum ui_sysmodal m = ui_sysmodal_get();
+	if (ui_status.locked || m == UI_SYS_BOOT || m == UI_SYS_SHUTDOWN || m == UI_SYS_CHARGING)
+		return;
+	ui_status.locked = true;
+	if (ui_test.trace)
+		printf("ui: autolock\n");
+	ui_status_changed();
+}
+
+void ui_power_alert(int alert, int value) {
+	enum ui_sysmodal m = ui_sysmodal_get();
+	if (m == UI_SYS_BOOT || m == UI_SYS_SHUTDOWN || m == UI_SYS_CHARGING || ui_status.charging)
+		return;
+	if (alert == POWERD_ALERT_EMPTY)
+		ui_sysmodal_show(UI_SYS_BATTERY_EMPTY, value);
+	else if (alert == POWERD_ALERT_LOW && m != UI_SYS_BATTERY_EMPTY)
+		ui_sysmodal_show(UI_SYS_LOW_BATTERY, value);
+}
+
+void ui_power_switched_on(void) {
+	ui_power.charge_mode = false;
+	if (ui_sysmodal_get() == UI_SYS_CHARGING)
+		ui_sysmodal_show(UI_SYS_BOOT, 0);
+}
+
 static bool sysmodal_key(const struct fw89_key *k) {
 	if (k->type != FW89_KEY_PRESS)
 		return true;
@@ -827,8 +854,9 @@ static void end_long(void) {
 	ui_lock_hint_close();
 	enum ui_sysmodal m = ui_sysmodal_get();
 	if (m == UI_SYS_CHARGING) {
-		/* Switching on: no power service yet, so it only shows the boot screen. */
-		ui_sysmodal_show(UI_SYS_BOOT, 0);
+		/* Switching on from charge-only mode: powerd lets the rest of the start go on. */
+		ui_power_switch_on();
+		ui_power_switched_on();
 		return;
 	}
 	if (m == UI_SYS_BATTERY_EMPTY || m == UI_SYS_BOOT || m == UI_SYS_SHUTDOWN)

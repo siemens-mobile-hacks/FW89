@@ -219,6 +219,14 @@ tier_emu() {
 			status=1
 		grep -E '^(==|pmic|card|flash|FAIL|PASS)' "build/check-emu-$board-ramboot-mmc.log"
 		# --- end of T7.5 RAM boot
+		# --- T4.3 powerd: the gauge for the emulated voltage, backlight timeout and keypad lock on
+		# the PMIC trace, settings kept, faked charger, low and empty battery to the switch-off,
+		# charge-only mode and switching on with END (screenshots in tmp/powerd-shots)
+		python3 test/emu/powerd_test.py --board "$board" --name "$tree-powerd-$board" \
+			>"build/check-emu-$board-powerd.log" 2>&1 || status=1
+		grep -E '^(start|gauge|status|sleep|after reset|low|empty|charge|FAIL|PASS)' \
+			"build/check-emu-$board-powerd.log"
+		# --- end of T4.3 powerd
 	done
 	[ "$ran" -eq 1 ] || return "$SKIP"
 	return "$status"

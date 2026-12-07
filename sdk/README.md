@@ -96,13 +96,14 @@ test/ui/hello.walk`), against screenshot goldens.
 
 | Calls | Now | Until |
 |---|---|---|
-| `fw89_sys_*`: key tones, EQ, pause on unplug, brightness, backlight, autolock, cp1251 | `-ENOSYS` | the services that own them (T5.2, T3.5, T6.3) |
-| `FW89_EV_BATTERY` | from the UI's test status only | powerd (T3.5) |
+| `fw89_sys_*`: key tones, EQ, pause on unplug, cp1251 | `-ENOSYS` | the services that own them (T5.2, T6.3) |
 
 The card state is real: it comes from storaged's events and its status at start. Playback
 (`FW89_EV_PLAYBACK`, `fw89_audio_*`) comes from audiod and the library (`FW89_EV_MEDIA`,
 `fw89_media_*`) from mediad; without them (on the host) the calls return `-ENOSYS` and the
-library is empty.
+library is empty. The battery and the charger (`FW89_EV_BATTERY`) come from powerd's events and
+its status at start, and brightness, backlight timeout and keypad lock (`fw89_sys_*`) are kept by
+powerd in its settings namespace "power" ([../doc/powerd.md](../doc/powerd.md)).
 
 ## Versions
 

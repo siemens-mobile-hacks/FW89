@@ -147,6 +147,16 @@ class Overlay(Base):
         self.refused('"card.detect_needs_power" must be true or false', 'el71',
                      (r'^detect_needs_power = true', 'detect_needs_power = 1'))
         self.refused('unknown key "card.polarity"', 's75', (r'^detect = "low"', 'polarity = 1'))
+        self.refused('[battery] is missing', 'el71', (r'^\[battery\]\n(.*\n)*', ''))
+        self.refused('must rise in mV and fall in used capacity', 'el71',
+                     (r'\[3590, 970\]', '[3390, 970]'))
+        self.refused('battery.curve[1] = [3590, 1001] is out of range', 's75',
+                     (r'\[3548, 986\]', '[3590, 1001]'))
+        self.refused('must end at used capacity 0', 'el71', (r'\[4141, 0\]', '[4141, 5]'))
+        self.refused('"battery.cutoff_mv" = 0x1194 is out of range', 'el71',
+                     (r'^cutoff_mv = \d+', 'cutoff_mv = 4500'))
+        self.refused('pairs of integers', 'el71', (r'\[3398, 1000\], ', '[3398], '))
+        self.refused('unknown key "battery.full_mv"', 's75', (r'^start_min_mv', 'full_mv'))
 
     def test_bad_board_names(self):
         for name in ('../el71', 'EL71', 'toolongname'):

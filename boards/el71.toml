@@ -115,3 +115,13 @@ gpio = ["OPEN_CLOSE_SW1", "OPEN_CLOSE_SW2"]
 [card]
 detect = "high"
 detect_needs_power = true
+
+# Battery gauge (doc/hw/battery.md facts 15-19): the stock's idle curve for the battery type it
+# picks in the emulator (type 2), mV to used capacity in per mille, and its default idle cut-off.
+# A normal start needs more than start_min_mv (doc/hw/charging.md fact 23).
+[battery]
+curve = [[3398, 1000], [3590, 970], [3641, 956], [3657, 941], [3669, 913], [3694, 870],
+	[3734, 799], [3769, 698], [3787, 598], [3814, 499], [3867, 399], [3925, 299], [3997, 186],
+	[4141, 0]]
+cutoff_mv = 3480
+start_min_mv = 3200

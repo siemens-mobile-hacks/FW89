@@ -5,6 +5,8 @@
 # /card/Music. Emulator-only: it uses "fw89" and "sleep" steps (test/emu/uidemo.py), so playback
 # is paused at 0:00 before every shot of a playing song.
 cfg noanim=1 hold=1 clock=14:41 date=2026-12-06 lang=en theme=dark
+# The goldens show a full battery; powerd reports the emulator's fixed, low voltage.
+status batt=100 charging=0
 expect home
 shot home-idle
 key soft_left
