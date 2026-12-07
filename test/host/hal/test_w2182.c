@@ -124,7 +124,7 @@ static void expect(const char *const *want, int n, int from) {
 		CHECK_STR(events[from + i], want[i]);
 }
 
-/* doc/hw/w2182.md facts 3-8 (v40 A02AE9EC, A02AEDC0, A02AF36C, A02AEC40). */
+/* doc/hw/w2182.md facts 3-7 (v40 A02AE9EC, A02AEDC0, A02AF36C, A02AEC40). */
 static const char *const power_up[] = {
         "pin 89 = 0500",
         "pin 112 = 0500",
