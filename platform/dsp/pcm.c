@@ -24,7 +24,7 @@
 #define BLOCK_MAX       640u
 #define RING            4u
 #define WRITE_TIMEOUT   1000u /* ms without a block request before the writer gives up */
-#define TAIL_BLOCKS     6u    /* silence blocks after the last one: the DSP holds about 4 */
+#define TAIL_BLOCKS     6u    /* mono silence blocks after the last one: the DSP holds about 4 */
 #define PCMA_FLAGS      0x0400u
 #define JTAB_MAX_RECORD (DSP_PIPE_PARAMS)
 
@@ -44,6 +44,7 @@ static struct {
 	hal_sem_t free;
 	hal_sem_t tail;
 	volatile unsigned int tail_blocks;
+	unsigned int tail_target; /* TAIL_BLOCKS, twice in stereo: a stereo block is half as long */
 	volatile struct dsp_pcm_stats stats;
 } pcm;
 
@@ -63,7 +64,7 @@ static void block_request(int irq, void *arg) {
 		hal_dsp_shared_fill(DSP_PCM_BUFFER, 0, pcm.len);
 		if (pcm.draining) {
 			pcm.stats.silence++;
-			if (++pcm.tail_blocks == TAIL_BLOCKS)
+			if (++pcm.tail_blocks == pcm.tail_target)
 				hal_sem_post(&pcm.tail);
 		} else {
 			pcm.stats.underruns++;
@@ -270,6 +271,7 @@ int dsp_pcm_start(const struct dsp_pcm_config *config) {
 	pcm.fill_pos = 0;
 	pcm.have_slot = false;
 	pcm.tail_blocks = 0;
+	pcm.tail_target = TAIL_BLOCKS * config->channels;
 	hal_sem_destroy(&pcm.free);
 	hal_sem_destroy(&pcm.tail);
 	hal_sem_init(&pcm.free, RING);
