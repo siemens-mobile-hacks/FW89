@@ -108,36 +108,42 @@ The emulator tier runs in two steps, each with up to `CHECK_JOBS` jobs at once (
 Ctrl-C (or SIGTERM) stops every running test: SIGINT to each job's process group, SIGTERM after
 10 s, SIGKILL after 5 s more, then `emu.py stop` on every instance of the job that still runs.
 
-**Timings** (wall clock per tier, 32-core host, both fullflashes; 37 emulator tests before T4.3
-and S8.2 were merged):
+**Timings** (wall clock per tier, 32-core host, both fullflashes). "Before" is the old
+check.sh, one test after the other, with 37 emulator tests; "37 tests" are this check.sh before
+T4.3 and S8.2 were merged, all in parallel; "41 tests" are with them, `nuttx-nsh` alone (about
+70 s at the end), three runs at 8 jobs, one of them while another agent's check.sh ran:
 
-| Tier | Before (one at a time) | `CHECK_JOBS=1` | `CHECK_JOBS=4` | `CHECK_JOBS=8` | `CHECK_JOBS=16` |
-|---|---|---|---|---|---|
-| build, cold | 2 min 47 s | | | 1 min 37 s | |
-| build, nothing to do | 30 s | 22 s | | 4–6 s | |
-| host | 2 min 49 s | 2 min 30 s | | 52–71 s | |
-| emu | 31 min 49 s | 30 min 48 s | 7 min 48 s | 4 min 46 s – 5 min 42 s | 4 min 59 s |
+| Tier | Before | 37 tests, `CHECK_JOBS=` 1 / 4 / 8 / 16 | 41 tests, `CHECK_JOBS=` 1 / 8 |
+|---|---|---|---|
+| build, cold | 2 min 47 s | – / – / 1 min 37 s / – | |
+| build, nothing to do | 30 s | 22 s / – / 4–6 s / – | 24 s / 5–6 s |
+| host | 2 min 49 s | 2 min 30 s / – / 52–71 s / – | 2 min 40 s / 59–73 s |
+| emu | 31 min 49 s | 30 min 48 s / 7 min 48 s / 4 min 46 s – 5 min 42 s / 4 min 59 s | 31 min 55 s / 5 min 51 s – 6 min 0 s |
+| sum of the tiers | 37 min 25 s (cold build) | 33 min 40 s / – / 5 min 54 s – 6 min 42 s / – | 35 min 0 s / 6 min 59 s – 7 min 10 s |
 
 The emulator tier at 8 jobs takes about as long as its longest test (EL71 `audiod`, 4 min 40 s)
-plus the preparation (5–15 s); the slowest of the three runs was the first, without
-`build/check-times.txt` to start the longest tests first. **Why 8:** 8 already reaches the
-longest-test floor, so 16 is no faster; 4 is 3 minutes slower. An emulator test keeps at most
-about one core busy (QEMU's TCG thread plus the test script; the 5-minute load average stayed
-under 11 with 16 jobs), so 8 jobs leave most of the 32 cores to the other agents' checks on the
-same machine. At 16 the host's latency shows in the one check that compares
-the phone with the host's clock (the NSH uptime ratio moved from 1.0000 ± 0.0004 to 1.006,
-against a 1 % limit), which is why `nuttx-nsh` runs alone.
+plus the preparation (5–15 s) and the `--alone` tests; the slowest 37-test run was the first,
+without `build/check-times.txt` to start the longest tests first. **Why 8:** 8 already reaches
+the longest-test floor, so 16 is no faster; 4 is 3 minutes slower. An emulator test keeps at
+most about one core busy (QEMU's TCG thread plus the test script; the 5-minute load average
+stayed under 11 with 16 jobs), so 8 jobs leave most of the 32 cores to the other agents' checks
+on the same machine. At 16 the host's latency shows in the one check that compares the phone
+with the host's clock (the NSH uptime ratio moved from 1.0000 ± 0.0004 to 1.006, against a 1 %
+limit), which is why `nuttx-nsh` runs alone; alone it stayed within 0.9997–1.0014, the 1.0014
+while another agent's check.sh ran.
 
-The measured values of three runs at 8 jobs, one at 1, 4 and 16, and the old serial run agree. The
-values that differ between any two runs do so for reasons the job count doesn't change: the host's
-clock (power's `CLOCK_REALTIME` and trace times of the commands the test sends, the player's "played
-to" of a track skipped by a key, the key-log's first event, the number of key presses in audiod's
-underrun test), random input (nor-data's power cuts and RWW address range), the 10 ms tick (svc 10
-or 20 µs a round trip, one PM_WADOG interval of 1010 ms instead of 1001 ms when a console command
-lands at the heartbeat), the phase of the PCM blocks (the silence between the DSP test's tones,
-15–45 ms: its WAV holds only what the PCM stream played, so dsp_test.py splits tones at 10 ms) and
-small jitter (audiod's correlations 0.9994 or 1.0000, positions ±0.05 s, display ±1 µs, card
-throughput 1122 or 1125 KiB/s).
+The measured values agree across the runs: 37 tests at 8 jobs three times and at 1, 4 and 16 once,
+41 tests at 8 jobs three times and at 1 once, and the old serial run. The values that differ between
+two runs do so for reasons the job count doesn't change: the host's clock (power's `CLOCK_REALTIME`,
+and the trace times of what the tests send, in power and powerd, the player's "played to" of a track
+skipped by a key, the key-log's first event, the number of key presses in audiod's underrun test),
+random input (nor-data's power cuts and RWW address range), the 10 ms tick (svc 10 or 20 µs a round
+trip), the phase of the PCM blocks (the silence between the DSP test's tones, 15–45 ms: its WAV
+holds only what the PCM stream played, so dsp_test.py splits tones at 10 ms) and small jitter
+(audiod's correlations 0.9994 or 1.0000, positions ±0.05 s, tone lengths ±16 ms, display ±1 µs, card
+throughput 1122 or 1125 KiB/s). One may depend on the load: power's longest PM_WADOG interval was
+1010 ms (one tick late) instead of 1001 ms on one board in 3 of 6 runs at 8 jobs and in none of the
+3 serial runs. Its window is 0.45–2.2 s, so it was left in parallel.
 
 ### Lint rules
 
