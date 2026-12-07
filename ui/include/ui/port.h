@@ -15,6 +15,9 @@ void ui_core_init(void);
 void ui_core_key(const struct fw89_key *k);
 void ui_core_tick(void);
 void ui_core_trace(void);
+/* A port whose services start after the UI sets ui_power.starting before ui_core_init() and
+   calls this once they have started: the boot screen can close. */
+void ui_core_started(void);
 /* One console command (ui/ui.h, ui_command), run on the UI thread. */
 int ui_core_command(int argc, char *argv[]);
 /* Applies a test configuration file, if it exists. */

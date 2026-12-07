@@ -364,11 +364,20 @@ enum ui_sysmodal {
 void ui_clock_text(char *buf, size_t len);
 /* The version the boot screen shows (the mockup's; the build has none yet). */
 #define UI_FW_VERSION "FW89 0.1.0-dev"
-/* The boot screen stays this long after start, unless test-cfg noanim=1. */
+/* The boot screen stays until the start is done (ui_core_started), and at least this long unless
+   test-cfg noanim=1. */
 #define UI_BOOT_MS 1500
+/* The shutdown screen's step, ui_sysmodal_show()'s value for UI_SYS_SHUTDOWN. */
+enum {
+	UI_SHUTDOWN_FILES,
+	UI_SHUTDOWN_AUDIO,
+};
+/* "Stopping audio" shows at least this long before "Saving files". */
+#define UI_SHUTDOWN_AUDIO_MS 500
 /*
- * Shows the shutdown screen; a second later the port syncs the files and switches the phone off
- * (ui_port_switch_off). With test-cfg hold=1 the phone stays on the screen.
+ * Shows the shutdown screen and stops audiod if something is playing or paused; a second later
+ * the port has powerd sync the files and switch the phone off (ui_port_switch_off). With
+ * test-cfg hold=1 the phone stays on the screen.
  */
 void ui_switch_off(void);
 /* The charger went in or out: closes the battery warnings and says so in a toast. */
@@ -384,6 +393,8 @@ void ui_layer_tick(void);
 void ui_layer_close_transient(void);
 bool ui_layer_transient(void);
 void ui_layer_rebuild(void);
+/* The status changed: the charging screen's clock and level, in place. */
+void ui_layer_status(void);
 /* Appends "+poweroff", "+lock", "+hud", "+toast" for what the layer shows. */
 void ui_layer_path(char *buf, size_t len);
 
@@ -398,6 +409,9 @@ struct ui_power {
 	bool swallow;       /* the rest of a key that woke the screen */
 	uint8_t swallow_code;
 	uint16_t mv;
+	bool starting;     /* the services are still starting (ui/port): the boot screen stays */
+	int pending_alert; /* enum powerd_alert_id that came before the boot screen closed, or 0 */
+	int pending_value;
 };
 extern struct ui_power ui_power;
 /* A key: tells powerd, returns false if it only woke the screen. */
@@ -414,6 +428,10 @@ void ui_autolock(void);
 void ui_power_alert(int alert, int value);
 void ui_power_switched_on(void);
 void ui_power_shutdown_shown(void);
+/* Shows the alert kept while the boot screen was up. */
+void ui_power_pending_alert(void);
+/* Closes the boot screen and shows that alert. */
+void ui_boot_done(void);
 
 /* Status inputs changed (ui-status, storaged): sends the apps the events for what changed since
    the last call. */
@@ -425,6 +443,8 @@ void ui_sdk_bus_in(const struct bus_msg *m);
 /* At start (ui/port, after the bus is open): the card's state from storaged and the persisted
    phone settings (fw89_sys_*), before the test configuration and ui_core_init. */
 void ui_sdk_start(struct bus *bus);
+/* The services started after the UI (ui_core_started): the playback state and the queue again. */
+void ui_sdk_started(void);
 /* The card's state as storaged reported it (enum fw89_card). */
 extern uint8_t ui_card_state;
 /* Free bytes on the mounted card; false without one. */

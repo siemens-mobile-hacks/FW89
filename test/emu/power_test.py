@@ -13,11 +13,14 @@ with the serial console and the PMIC, GPIO and RTC I/O traces. One instance, thr
      driven low and never high, the IRQ masks 0x0A/0x40, CHARGE_CONTROL bit 3 cleared by one
      read-modify-write and no other write of CHARGE_CONTROL; no charger (the emulator has none)
      and the start reason "key" (the emulator holds END at power-on).
+     The boot screen (T6.4) is up from right after powerd's start ("ui: shown home+boot" before
+     "fw89_main: dsp") until the start is done (the idle screen after "fw89_main: mediad").
   2. After a system reset: CLOCK_REALTIME is the RTC's counter again and FW89 never wrote the
      counter at start (it keeps the time; the emulator itself reseeds the counter at reset,
-     doc/emu-gaps/2026-12-06-rtc-reseeded-at-reset.md). Then the UI's switch-off: END long, the power-off
-     dialog's soft key, the shutdown screen, the UI's request to powerd, "powerd: sync" and
-     "power: off" on the console, the
+     doc/emu-gaps/2026-12-06-rtc-reseeded-at-reset.md). Then the UI's switch-off during playback
+     (a built-in sample playing, D37): END long, the power-off dialog's soft key, the shutdown
+     screen's steps "Stopping audio" (the UI stops audiod) and "Saving files", the UI's request
+     to powerd, "powerd: sync" and "power: off" on the console, no assertion, the
      PMIC's POWER register written with POWEROFF, then PM_WADOG toggled every 112.5 ms (the
      stock watchdog switch-off).
   3. After another reset: the hang test. "fw89 wdt-hang 1000" registers a client that never
@@ -25,13 +28,15 @@ with the serial console and the PMIC, GPIO and RTC I/O traces. One instance, thr
 All PM_WADOG intervals while FW89 serves it stay inside the PMIC's window. Trace times are the
 guest's virtual time, which runs slower than the host's clock; the checks use them, not waits. The emulator models
 neither the PMIC's switch-off nor its watchdog (doc/emu-gaps/2026-12-06-pmic-d1094xx.md), so
-the switch-offs are accepted on the traces (D13). The instance is stopped.
+the switch-offs are accepted on the traces (D13). The instance is stopped. Screenshots of the
+boot screen, the power-off dialog and the shutdown screen go to tmp/power-shots/<board>-*.png.
 
-  test/emu/power_test.py --board el71|s75 [--name N] [--no-build]
+  test/emu/power_test.py --board el71|s75 [--name N] [--no-build] [--shots DIR]
 """
 import argparse
 import os
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -60,6 +65,9 @@ LEASE_S = 2.0
 FORCE_OFF_S = 0.1125  # hal/include/hal/wdt.h, HAL_PMIC_WDT_FORCE_OFF_US
 LONG_MS = 1500
 BOOTED = re.compile(rb'fw89_main: dsp -?\d+\r?\n')
+# Two built-in samples (assets/samples), about 13 s each: still playing when the switch-off comes.
+SONG, NEXT = '/data/music/samples/03-spring-sea.flac', '/data/music/samples/01-morning-waltz.mp3'
+CRASH = re.compile(rb'up_assert|PANIC|ui: FAIL|Assertion failed')
 
 
 def run(cmd):
@@ -72,8 +80,8 @@ def emu_ok(*args):
 
 
 class Phone:
-    def __init__(self, name, board):
-        self.name = name
+    def __init__(self, name, board, shots=None):
+        self.name, self.board, self.shots = name, board, shots
         self.dir = ROOT / 'build/run' / name
         roles = tomllib.loads((ROOT / f'boards/{board}.toml').read_text())['keys']
         self.keys = {role: QEMU_KEYS[key] for role, key in roles.items()}
@@ -101,6 +109,14 @@ class Phone:
 
     def key(self, role, hold):
         return emu_ok('key', self.name, f'{self.keys[role]}:{hold}')
+
+    def shot(self, what):
+        if not self.shots:
+            return
+        self.shots.mkdir(parents=True, exist_ok=True)
+        out = self.shots / f'{self.board}-{what}.png'
+        if emu_ok('shot', self.name, out):
+            print(f'shot: {out}', flush=True)
 
     def trace(self):
         """Starts (lists of (time, channel, op, address, value)), split at QEMU's CPU resets.
@@ -246,27 +262,61 @@ def check_window(phone, failures):
         failures.append(f'PM_WADOG interval outside {WINDOW_S[0]}-{WINDOW_S[1]} s')
 
 
+def check_boot(phone, failures):
+    """The first start: the boot screen from right after powerd until the start is done."""
+    idle = phone.wait(rb'ui: shown home keys', 0, 30)
+    log = phone.log()
+    at = {k: log.find(k) for k in (b'ui: shown home+boot', b'fw89_main: powerd',
+                                   b'fw89_main: dsp', b'fw89_main: mediad')}
+    print(f'boot: offsets in the log {dict((k.decode(), v) for k, v in at.items())}, idle at '
+          f'{idle.start() if idle else None}', flush=True)
+    if not 0 <= at[b'fw89_main: powerd'] < at[b'ui: shown home+boot'] < at[b'fw89_main: dsp']:
+        failures.append('boot: the boot screen did not come between powerd and the DSP')
+    if not idle or idle.start() < at[b'fw89_main: mediad']:
+        failures.append('boot: the idle screen came before the start was done (or never)')
+
+
 def check_poweroff(phone, since, failures):
+    if not phone.wait(rb'fw89_main: ui -?\d+\r?\n', since, 60):
+        failures.append('poweroff: the start did not finish after the reset')
+        return
     if not phone.command('test-cfg trace=1 noanim=1', rb'test-cfg: (OK|FAIL)[^\r\n]*\r?\n'):
         failures.append('poweroff: no answer to test-cfg')
         return
     phone.release_end(since)
+    # The switch-off during playback (after a hardware crash: PCM stopped while audiod wrote).
+    play = phone.command(f'audio play {SONG}', rb'audio: play -?\d+\r?\n')
+    phone.command(f'audio next {NEXT}', rb'audio: next -?\d+\r?\n')
+    status = phone.command('audio status', rb'audio: status 0\r?\n')
+    if not play or 'audio: play 0' not in play or not status or 'state=playing' not in status:
+        failures.append(f'poweroff: {SONG} is not playing: {status!r}')
     start = len(phone.log())
     phone.key('end', LONG_MS)
     if not phone.wait(rb'ui: shown \S*\+poweroff', start, 20):
         failures.append('poweroff: END long shows no power-off dialog')
         return
+    phone.shot('poweroff')
     phone.key('soft_left', 120)
-    if not phone.wait(rb'ui: shown \S*\+shutdown', start, 20):
-        failures.append('poweroff: no shutdown screen')
-        return
-    if not phone.wait(rb'powerd: shutdown request\r?\n', start, 20):
-        failures.append('poweroff: the UI did not ask powerd to switch off')
-    if not phone.wait(rb'powerd: sync\r?\n', start, 20):
-        failures.append('poweroff: no "powerd: sync" after the shutdown screen')
-    if not phone.wait(rb'power: off\r?\n', start, 20):
-        failures.append('poweroff: no "power: off"')
+    at = start
+    for pattern, what in ((rb'ui: shutdown step audio\r?\n', 'no "Stopping audio" step'),
+                          (rb'ui: shown \S*\+shutdown', 'no shutdown screen'),
+                          (rb'ui: audio stopped 0\r?\n', 'the UI did not stop audiod'),
+                          (rb'ui: shutdown step files\r?\n', 'no "Saving files" step after it'),
+                          (rb'powerd: shutdown request\r?\n',
+                           'the UI did not ask powerd to switch off after the steps'),
+                          (rb'powerd: sync\r?\n', 'no "powerd: sync" after the request'),
+                          (rb'power: off\r?\n', 'no "power: off" after the sync')):
+        m = phone.wait(pattern, at, 20)
+        if not m:
+            failures.append(f'poweroff: {what}')
+            return
+        at = m.end()
+        if b'shutdown request' in pattern:
+            phone.shot('shutdown')  # the UI drew its last frame before asking
     time.sleep(3)
+    crash = CRASH.search(phone.log(), start)
+    if crash:
+        failures.append(f'poweroff: {crash.group(0).decode()} during the switch-off')
     last = phone.trace()[-1]
     off = [t for t, ch, op, reg, val in last
            if ch == 'PMIC' and op == 'WRITE' and reg == PMIC_SUPPLY_ENABLE_1
@@ -336,6 +386,7 @@ def main():
     p.add_argument('--base', help='fullflash (default: $FW89_FULLFLASH_<BOARD>)')
     p.add_argument('--name', help='emulator instance name (default: power-test-<board>)')
     p.add_argument('--no-build', action='store_true', help='use the existing image')
+    p.add_argument('--shots', default=str(ROOT / 'tmp/power-shots'), help='screenshot folder')
     a = p.parse_args()
     base = a.base or os.environ.get(f'FW89_FULLFLASH_{a.board.upper()}')
     if not base:
@@ -343,19 +394,29 @@ def main():
     out = ROOT / 'build' / f'{a.board}-debug'
     if not a.no_build:
         run([sys.executable, str(ROOT / 'tools/fw89.py'), 'build', '--board', a.board, '--debug'])
+    # The built-in samples (fw89.py flash's default) and UI traces from the start.
+    data = out / 'power-test-data'
+    shutil.rmtree(data, ignore_errors=True)
+    data.mkdir()
+    (data / 'fw89-test.cfg').write_text('trace=1\n')
+    run([sys.executable, str(ROOT / 'tools/fw89.py'), 'flash', '--board', a.board, '--debug',
+         '--base', str(Path(base).resolve()), '--data-dir', data])
     flash = out / 'flash-test-power.bin'
-    run([FW89IMG, 'build-flash', '--flashmap', out / 'gen/flashmap.json',
-         '--base', str(Path(base).resolve()), '--image', out / f'fw89-{a.board}.img',
-         '--out', flash])
+    shutil.copy(out / 'flash.bin', flash)
+    if (out / 'flash.bin.esn').exists():
+        shutil.copy(out / 'flash.bin.esn', flash.with_name(flash.name + '.esn'))
     name = a.name or f'power-test-{a.board}'
-    phone = Phone(name, a.board)
+    phone = Phone(name, a.board, Path(a.shots))
     failures = []
     run(EMU + ['start', name, '--device', f'siemens-{a.board}', '--flash', flash, '--serial',
                '--trace-io', 'PMIC,GPIO,RTC', '--trace-time'])
     try:
+        if phone.wait(rb'ui: shown home\+boot', 0, 120):
+            phone.shot('boot')
         if not phone.wait(BOOTED, 0, 120):
             failures.append('FW89 did not start')
             raise StopIteration
+        check_boot(phone, failures)
         boot = re.search(rb'pmic: id [^\r\n]*', phone.log())
         if boot:
             print(f'boot: {boot.group(0).decode().strip()}', flush=True)
