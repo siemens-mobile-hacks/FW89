@@ -5,6 +5,7 @@
  * curve wasn't traced (D11): only step 12 = 0x0F is known, the other steps assume 3 dB per step.
  */
 #include <errno.h>
+#include <stdbool.h>
 #include <stdint.h>
 
 #include <board.h>
@@ -37,7 +38,9 @@ int audio_route_init(void) {
 	return hal_pmic_audio_init();
 }
 
-int audio_route_start(enum audio_output output, unsigned int rate, unsigned int step) {
+int audio_route_start(
+        enum audio_output output, unsigned int rate, unsigned int channels, unsigned int step) {
+	bool stereo = channels == 2;
 	unsigned int code;
 	int ret;
 
@@ -54,9 +57,11 @@ int audio_route_start(enum audio_output output, unsigned int rate, unsigned int 
 		default:
 			return -EINVAL;
 	}
-	if ((ret = hal_pmic_audio_dac(code)) < 0)
+	if (channels != 1 && channels != 2)
+		return -EINVAL;
+	if ((ret = hal_pmic_audio_dac(code, pmic_output(output), stereo)) < 0)
 		return ret;
-	return hal_pmic_audio_route(pmic_output(output), audio_route_gain(output, step));
+	return hal_pmic_audio_route(pmic_output(output), audio_route_gain(output, step), stereo);
 }
 
 int audio_route_volume(enum audio_output output, unsigned int step) {

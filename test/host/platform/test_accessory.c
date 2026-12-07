@@ -1,0 +1,69 @@
+/* SPDX-License-Identifier: MIT */
+/* platform/accessory's line codes for this board (doc/hw/accessory.md facts 2-4), with AC_TX
+ * high (a phone's idle UART) and low (the emulator, doc/emu-gaps). */
+#include <stdbool.h>
+#include <stdio.h>
+
+#include <board.h>
+#include <hal/gpio.h>
+#include <platform/accessory.h>
+
+static bool pins[HAL_GPIO_PINS];
+static int failures;
+
+bool hal_gpio_read(unsigned int pin) {
+	return pin < HAL_GPIO_PINS && pins[pin];
+}
+
+void hal_gpio_config(unsigned int pin, uint32_t config) {
+	(void)pin;
+	(void)config;
+}
+
+/* rx, cts, rts, dcd: '0', '1' or 'T' (follows AC_TX). */
+static void check(const char *code, bool tx, enum accessory_kind want, const char *what) {
+	const unsigned int lines[4] = {
+	        FW89_GPIO_AC_RX, FW89_GPIO_AC_CTS, FW89_GPIO_AC_RTS, FW89_GPIO_AC_DCD};
+
+	pins[FW89_GPIO_AC_TX] = tx;
+	for (int i = 0; i < 4; i++)
+		pins[lines[i]] = code[i] == 'T' ? tx : code[i] == '1';
+	enum accessory_kind got = accessory_detect();
+
+	if (got != want) {
+		fprintf(stderr, "%s (%s, TX %d): %d, expected %d\n", what, code, tx, got, want);
+		failures++;
+	}
+}
+
+int main(void) {
+	accessory_init();
+#ifdef FW89_BOARD_S75
+	check("0111", true, ACCESSORY_NONE, "none");
+	check("0111", false, ACCESSORY_NONE, "none");
+	check("T10T", true, ACCESSORY_HEADSET, "stereo headset");
+	check("T0T0", true, ACCESSORY_HEADSET, "mono headset");
+	check("1000", true, ACCESSORY_OTHER, "data cable");
+	check("010T", true, ACCESSORY_OTHER, "desktop charger");
+	/* With TX low the headsets read as the charger and the USB cable. */
+	check("T10T", false, ACCESSORY_OTHER, "stereo headset");
+	check("T0T0", false, ACCESSORY_OTHER, "mono headset");
+#else
+	check("0011", true, ACCESSORY_NONE, "none");
+	check("0011", false, ACCESSORY_NONE, "none");
+	check("0T01", true, ACCESSORY_HEADSET, "stereo headset");
+	check("0T01", false, ACCESSORY_HEADSET, "stereo headset");
+	check("TT01", true, ACCESSORY_HEADSET, "mono headset");
+	check("TT01", false, ACCESSORY_HEADSET, "mono headset");
+	check("TT0T", true, ACCESSORY_HEADSET, "music cable");
+	check("TT0T", false, ACCESSORY_OTHER, "music cable (reads as the USB cable)");
+	check("1000", false, ACCESSORY_OTHER, "data cable");
+	check("000T", true, ACCESSORY_OTHER, "TTY");
+	check("1110", true, ACCESSORY_OTHER, "ATC device");
+#endif
+	if (failures)
+		fprintf(stderr, "test_accessory: %d check(s) failed\n", failures);
+	else
+		printf("test_accessory: all checks passed\n");
+	return failures ? 1 : 0;
+}

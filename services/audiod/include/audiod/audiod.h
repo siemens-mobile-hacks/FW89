@@ -1,0 +1,172 @@
+/* SPDX-License-Identifier: MIT */
+/*
+ * audiod's bus API (doc/audiod.md): requests to BUS_EP_AUDIOD and the events it publishes on
+ * BUS_TOPIC_PLAYBACK. Payloads are struct audiod_msg; the bus header's type says which member
+ * is used. Every request gets a reply with the request's type, status 0 or a negative errno,
+ * and (AUDIOD_REQ_STATUS) the state.
+ *
+ * Paths are longer than a bus message, so a client sends a path in parts (AUDIOD_REQ_PATH) and
+ * then opens it (AUDIOD_REQ_OPEN); audiod_client_open() does both.
+ */
+#ifndef FW89_AUDIOD_AUDIOD_H
+#define FW89_AUDIOD_AUDIOD_H
+
+#include <assert.h>
+#include <stdint.h>
+
+#include "bus/bus.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#define AUDIOD_PATH_MAX   512 /* with the NUL, as mediad's index (MDX_PATH_MAX) */
+#define AUDIOD_PART_MAX   48  /* path bytes per AUDIOD_REQ_PATH */
+#define AUDIOD_VOLUME_MAX 20  /* volume levels 0 (mute) .. 20, evenly spaced in dB */
+#define AUDIOD_EQ_BANDS   5
+#define AUDIOD_EQ_DB_MAX  12 /* band gains -12 .. +12 dB */
+
+/*
+ * Message types are AUDIOD_REQ_* and AUDIOD_EVT_* in lib/bus's registry (bus/types.h):
+ *   PATH (part: a piece of a path for a slot), OPEN (open: the slot's path, now or as the next
+ *   track), PLAY, PAUSE, STOP (no payload), SEEK (value: ms), VOLUME (volume), EQ (eq),
+ *   BEEP (value: enum audiod_beep), STATUS (no payload; the reply carries state), FOCUS (focus;
+ *   calls are reserved and answered -ENOTSUP in v1), OPTIONS (options).
+ * Events: STATE (state: on every change and every second while playing), TRACK (track: opened
+ * or started gaplessly), ERROR (error), END (end: a track played to its end).
+ */
+
+enum audiod_state {
+	AUDIOD_STOPPED = 0, /* nothing open, or a track open at its start position */
+	AUDIOD_PLAYING = 1,
+	AUDIOD_PAUSED = 2,
+};
+
+enum audiod_output {
+	AUDIOD_OUT_SPEAKER = 0,
+	AUDIOD_OUT_HEADSET = 1,
+};
+
+enum audiod_eq_preset {
+	AUDIOD_EQ_FLAT = 0,
+	AUDIOD_EQ_BASS = 1,
+	AUDIOD_EQ_TREBLE = 2,
+	AUDIOD_EQ_VOCAL = 3,
+	AUDIOD_EQ_ROCK = 4,
+	AUDIOD_EQ_CUSTOM = 5,
+	AUDIOD_EQ_PRESETS = 6,
+};
+
+enum audiod_beep {
+	AUDIOD_BEEP_KEY = 0,
+	AUDIOD_BEEP_CONFIRM = 1,
+	AUDIOD_BEEP_ERROR = 2,
+	AUDIOD_BEEP_WARNING = 3,
+	AUDIOD_BEEPS = 4,
+};
+
+/* Who wants the output. The player and beeps share it (beeps duck the player); a call will take
+ * it from both. */
+enum audiod_focus {
+	AUDIOD_FOCUS_PLAYER = 0,
+	AUDIOD_FOCUS_BEEP = 1,
+	AUDIOD_FOCUS_CALL = 2, /* reserved */
+};
+
+/* Where an error happened (struct audiod_msg.error.where). */
+enum audiod_where {
+	AUDIOD_AT_OPEN = 1,   /* probing or opening the decoder */
+	AUDIOD_AT_DECODE = 2, /* the decoder failed mid-track; the track ends there */
+	AUDIOD_AT_OUTPUT = 3, /* the DSP refused to start or stopped asking for blocks */
+	AUDIOD_AT_READ = 4,   /* the file couldn't be read */
+};
+
+struct audiod_status {
+	uint8_t state;  /* enum audiod_state */
+	uint8_t output; /* enum audiod_output */
+	uint8_t volume; /* 0 .. AUDIOD_VOLUME_MAX */
+	uint8_t eq;     /* enum audiod_eq_preset */
+	uint8_t format; /* enum tags_format of the open track, 0 without one */
+	uint8_t channels;
+	uint8_t has_next; /* a next track is preloaded */
+	uint8_t reserved;
+	uint32_t position_ms;
+	uint32_t duration_ms; /* 0 when unknown */
+	uint32_t track;       /* counts opened tracks; changes with every open and gapless switch */
+	uint32_t sample_rate; /* of the track */
+	uint32_t out_rate;    /* the DSP's: 32000, 44100 or 48000 */
+	uint32_t underruns;   /* output blocks the ring couldn't fill since start-up */
+};
+
+struct audiod_msg {
+	union {
+		struct {
+			uint8_t slot; /* 0: the track to open now, 1: the next track */
+			uint8_t len;  /* bytes in data */
+			uint16_t offset;
+			char data[AUDIOD_PART_MAX];
+		} part;
+		struct {
+			uint8_t slot;
+			uint8_t play; /* start playing at once (slot 0) */
+			uint16_t reserved;
+			uint32_t start_ms; /* slot 0: where to start */
+		} open;
+		uint32_t value;
+		struct {
+			int8_t level; /* absolute level, or -1 to use delta */
+			int8_t delta; /* relative change when level is -1 */
+		} volume;
+		struct {
+			uint8_t preset;                /* enum audiod_eq_preset */
+			int8_t gains[AUDIOD_EQ_BANDS]; /* dB, AUDIOD_EQ_CUSTOM only (stored as the custom set)
+			                                */
+		} eq;
+		struct {
+			uint8_t focus; /* enum audiod_focus */
+			uint8_t acquire;
+		} focus;
+		struct {
+			uint8_t pause_on_unplug;
+		} options;
+		struct audiod_status state;
+		struct {
+			uint32_t track;
+			uint32_t sample_rate, out_rate, bitrate, duration_ms;
+			uint8_t format, channels;
+			uint8_t gapless; /* started without a gap after the previous track */
+		} track;
+		struct {
+			int32_t error; /* negative errno or DEC_ERR_* mapped to errno */
+			uint8_t where; /* enum audiod_where */
+			uint32_t track;
+		} error;
+		struct {
+			uint32_t track;
+			uint8_t next_started; /* the preloaded track follows without a gap */
+		} end;
+	} u;
+};
+
+static_assert(sizeof(struct audiod_msg) <= BUS_PAYLOAD_MAX, "audiod message too large");
+
+/* EQ bands in Hz: band 0 is a low shelf and band 4 a high shelf with their corners (half the
+ * gain) there, flat to within 0.5 dB below 60 Hz and above 12 kHz; bands 1-3 are peaks (Q 0.9). */
+extern const uint16_t audiod_eq_freqs[AUDIOD_EQ_BANDS];
+/* The presets' band gains in dB (AUDIOD_EQ_CUSTOM's entry is the default custom set). */
+extern const int8_t audiod_eq_presets[AUDIOD_EQ_PRESETS][AUDIOD_EQ_BANDS];
+const char *audiod_eq_name(unsigned int preset);
+
+/* Client helpers: send the path in parts, then AUDIOD_REQ_OPEN; wait up to timeout_ms for each
+ * reply. Returns the reply's status or a bus error. */
+int audiod_client_open(struct bus *b, const char *path, unsigned int slot, uint32_t start_ms,
+        int play, int timeout_ms);
+/* A request with an optional payload, waited for; *status gets the reply if not NULL. */
+int audiod_client_call(struct bus *b, uint16_t type, const struct audiod_msg *m, size_t len,
+        struct audiod_status *status, int timeout_ms);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif

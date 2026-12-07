@@ -192,6 +192,13 @@ tier_emu() {
 			>"$log" 2>&1 || status=1
 		grep -E '^(# CMD18|FAIL|PASS)' "$log"
 		# --- end of T3.4 memory card
+		# --- T5.2 audiod: per-format match with the host pipeline, EQ, seek, pitch, headset hot
+		# plug and unplug pause, a 3-minute MP3 under a UI key script (EL71); the WAV match (S75)
+		python3 test/emu/audiod_test.py --board "$board" --name "$tree-audiod-$board" \
+			>"build/check-emu-$board-audiod.log" 2>&1 || status=1
+		grep -E '^(headset|pipeline|info|eq|seek|pitch|unplug|underruns|FAIL|PASS)' \
+			"build/check-emu-$board-audiod.log"
+		# --- end of T5.2 audiod
 	done
 	[ "$ran" -eq 1 ] || return "$SKIP"
 	return "$status"

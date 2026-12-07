@@ -1,0 +1,18 @@
+SpeexDSP resampler (fixed point)
+
+Upstream:  https://github.com/xiph/speexdsp
+Revision:  commit 7a158783df74efe7c2d1c6ee8363c1e695c71226 (2025-07-05)
+License:   BSD-3-Clause (LICENSE is upstream's COPYING).
+
+Imported:  libspeexdsp/resample.c, libspeexdsp/arch.h, libspeexdsp/fixed_generic.h,
+           include/speex/speex_resampler.h.
+Left out:  everything else (echo canceller, preprocessor, jitter buffer, FFTs, SSE/NEON paths,
+           the ARM4/ARM5E/Blackfin helpers, tests, build system).
+
+Build:     third_party/codecs/CMakeLists.txt, target fw89_codec_speexdsp: OUTSIDE_SPEEX,
+           RANDOM_PREFIX=fw89, FIXED_POINT, EXPORT= (no visibility attribute). So the public
+           names are fw89_resampler_init(), fw89_resampler_process_interleaved_int() and so on;
+           include speex_resampler.h with the same definitions (the target exports them).
+           The filter tables are computed at init in floating point (libm).
+
+Local changes: none.

@@ -43,6 +43,19 @@ command from PC A0A5C4F6.
 | 14 | **Fade-in:** with this graph the output stays about 24 dB down (−48 dBFS for the 0.5-amplitude test tone) for 0.8 s, then rises by about 2 dB per 100 ms to its level (−24 dBFS) at about 1.8 s. The stock player's capture and FW89's (same commands, sent without the 0.2 s pause) show the same curve. Which node does it (0x39?) is open. | s75 | WAVs of T-S75-WAV2 and FW89 run F-S75 (levels per 100 ms) | verified (emulated) |
 | 15 | FW89 plays `fw89 tone 440 3` with the sequence above: 440.0 Hz, 2.998 s, no dropout, no underrun; a stream with one changed byte is refused before the DSP is started. | s75 | FW89 run F-S75 (`test/emu/dsp_test.py --board s75`) | verified (emulated) |
 
+### T5.2: stereo and the graphs per rate
+
+Trace T-S75-ST ([dsp-boot.md](dsp-boot.md#how-the-traces-were-made)): the stock Media player on
+4 s WAVs, 440 Hz left and 880 Hz right (stereo) or 440 Hz (mono), amplitude 0.5, at the default
+step 12, from the card.
+
+| # | Fact | Phones | Source | Confidence |
+|---|---|---|---|---|
+| 16 | **Stereo start** at 32, 44.1 and 48 kHz: as fact 4 (stereo DCONF_LIB with word 3 = 0x8008, as on the EL71; len 0x0280; TXCONF 0x0010), the rate's graph (fact 17), after 25 `0002 4204 0003` and `0001 803F`; PMIC 0x5B = 0x72, 0x5C = 0x72, 0x5A = 0x03, 0x59 = rate code, **0x52 = 0x70 then 0x72**, 0x4F = 0x03, 0x42 = 0x01; DCONF_2S, DSET_VOL (step 12), DSET_MIC_MODE, 0x50 = 0x8F, `FFFE 4018 0C47`, start. Flag 8 every 10.00, 7.27 and 6.70 ms. | s75 | T-S75-ST 32.590691 s (32 kHz), 36.907335 s (44.1 kHz), 41.257849 s (48 kHz) | verified (emulated) |
+| 17 | **Stereo graph, 44.1 kHz:** `0002 6016 1430`; `0002 6116 1430`; `000B 6209 864A 8671 79B6 73BC 79B6 A40F A341 6366 54A2 6FA0`; `000B 630A` (same words); `000A 6460 01C2 FF74 0025 C000 0198 032F 7F8B 0001 0005`; `0001 6502`; `0002 6617 32B7`; `0002 6717 32B7`; `0002 685B AC44`; `0001 6902`; `000D 6A39 0C06 3000 0005 0050 0000 FE70 4000 00A0 001E FE8E 0010 0006`; `0001 6B3A`; `0001 6C3B`; `0001 6D3C`; `0015 6ED9 0000 2000 0000 0000 0000 0000 7FFF 2000 0000 0000 0000 0000 7FFF 2000 0000 0000 0000 0000 7FFF 0000`; `0015 6FDA` (same words); `0003 70DE FFFF 0005`; `0001 71DF`; `0002 7286 0000`; `0001 0000`; `0002 0107 0000`; `0002 0218 0333`; `0002 0303 0003`; `000B 410C 8000 BA16 7FFF 320E 7FFF A460 AEDC 693A 4DFC 7FFF`. **At 32 kHz** the coefficient blocks are `8896 88DF 776A 6F68 776A B512 B3AB 5A94 47CE 6A6C` and 0x5B is `7D00` (32000); **at 48 kHz** they are `85CA 85EB 7A36 74AF 7A36 A08F 9FDE 656A 579A 70CD`, 0x5B is `BB80` (48000) and the 0x39 block's eighth parameter is `0050` instead of `00A0`. | s75 | T-S75-ST 32.590–32.591 s, 36.907–36.908 s, 41.257–41.258 s | verified (traffic) |
+| 18 | **Mono graphs per rate:** fact 13's records with, at 32 kHz, the 0x09 block `8896 88DF …` (as in fact 17) and 0x5B `7D00`; at 48 kHz the 0x09 block `85CA 85EB …`, 0x5B `BB80` and the 0x39 block's eighth parameter `0080`. A 32 kHz mono file gets len 0x0280 (flag 8 every 20.00 ms), not 0x00A0. PMIC as fact 13 (0x52 = 0x72 once). | s75 | T-S75-ST 45.598240 s (32 kHz), 49.903147 s (48 kHz) | verified (traffic) |
+| 19 | **Channel order:** left first, as on the EL71 ([dsp-audio-el71.md](dsp-audio-el71.md) fact 50): the capture holds 440 Hz left and 880 Hz right for the stereo files. Each start fades in as in fact 14 (the 32 kHz stereo file reaches −26.9/−23.2 dBFS after about 1.8 s). | s75 | WAV of T-S75-ST (2–13 s) | verified (emulated) |
+
 ## Sequence (plain PCM on the S75)
 
 As on the EL71 ([dsp-audio-el71.md](dsp-audio-el71.md#sequence-fw89-pcm-playback-from-the-stock-order)),
@@ -52,8 +65,8 @@ with these S75 values:
 - `43 FFFE 4018 0C47` after DSET_MIC_MODE;
 - PMIC writes of fact 10.
 
-FW89 sends the S75's own 44.1 kHz graph (fact 13) at every rate, with the 0x5B node set to the
-rate. Whether the S75 also plays with the EL71 graph is untested (open question 2).
+FW89 sends the S75's own graph for the channel count and rate (facts 13, 17, 18). Whether the
+S75 also plays with the EL71 graph is untested (open question 2).
 
 ## What the emulator doesn't model for S75 audio
 

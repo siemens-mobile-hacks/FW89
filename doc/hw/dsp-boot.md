@@ -118,9 +118,17 @@ memos. Each file was played from the stock Media player.
 | T-EL71-GPIO, T-S75-GPIO | el71, s75 | `GPIO` | T3.6: the same WAV, for the I2S pin set-up |
 | T-S75-WAV2 | s75 | `DSP,CGU,PMIC,SCU` | T3.6: the 44.1 kHz mono WAV, start and stop |
 | F-EL71, F-S75 | el71, s75 | `PMIC` | T3.6: FW89 debug image, `test/emu/dsp_test.py` |
+| T-EL71-ST | el71 | `DSP,PMIC` | T5.2: 4 s WAVs from the card in one folder, played in turn: 32, 44.1, 48 kHz stereo (440 Hz left, 880 Hz right), 32 and 48 kHz mono 440 Hz; amplitude 0.5, step 10 |
+| T-EL71-ST2 | el71 | `DSP,PMIC` | T5.2: 44.1 kHz mono WAV, 44.1 kHz stereo MP3, 44.1 kHz mono MP3, 32 kHz stereo MP3, 48 kHz mono WAV (1 kHz) |
+| T-EL71-ST-HS | el71 | `DSP,PMIC` | T5.2: the T-EL71-ST files with a `headset-stereo` hot plug 2 s into the first one |
+| T-EL71-ST-HS3 | el71 | `DSP,PMIC` | T5.2: 48 kHz mono, 32 kHz stereo, 44.1 kHz stereo; headset hot plug during the first file, so the second starts fresh on the headset |
+| T-S75-ST | s75 | `DSP,PMIC` | T5.2: the T-EL71-ST files |
+| T-EL71-ACC | el71 | `GPIO` | T5.2: idle, then `IO_CONNECTOR accessory` set to `headset-stereo` at about 20 s |
 
-The T3.6 runs used the emulator of the T0.2 driver (`tools/emu/emu.py`, `--wav`), with the
-stock firmware on copies of the fullflashes.
+The T3.6 and T5.2 runs used the emulator of the T0.2 driver (`tools/emu/emu.py`, `--wav`), with the
+stock firmware on copies of the fullflashes; T5.2's at pmb887x-emu ef7555cf19 as well. T5.2 decoded
+the pipe commands from the shared-RAM writes before each COM_SET bit 0–2 and cut each start from
+DSET_SCAL to the DCONF_PCMA that starts the player.
 
 ## Open questions
 

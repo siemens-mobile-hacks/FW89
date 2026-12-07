@@ -174,10 +174,12 @@ static void check_jtab(const struct dsp_jtab *t) {
 }
 
 static void test_personalities(void) {
+	static const unsigned int rates[] = {32000, 44100, 48000};
 	const struct dsp_personality *board = dsp_personality(FW89_BOARD_DSP_PERSONALITY);
 
 	CHECK(board != NULL);
 	CHECK(dsp_personality("x-0801") == NULL);
+	CHECK_INT(dsp_rate_bit(22050), 0);
 	for (unsigned int k = 0; k < 2; k++) {
 		const char *name = k ? "s75-0801" : "el71-0801";
 		const struct dsp_personality *p = dsp_personality(name);
@@ -186,19 +188,36 @@ static void test_personalities(void) {
 		if (!p)
 			continue;
 		CHECK_STR(p->name, name);
-		for (unsigned int o = 0; o < 2; o++) {
-			check_jtab(&p->graph[o]);
-			check_jtab(&p->close[o]);
+		for (size_t i = 0; i < p->n_graphs; i++) {
+			check_jtab(&p->graphs[i].graph);
+			check_jtab(&p->graphs[i].close);
 		}
+		/* Every output, channel count and rate has a graph; the graph's rate node, if any,
+		 * names the rate (S75). */
+		for (unsigned int o = 0; o < 2; o++)
+			for (unsigned int ch = 1; ch <= 2; ch++)
+				for (unsigned int r = 0; r < 3; r++) {
+					const struct dsp_graph *g =
+					        dsp_personality_graph(p, (enum audio_output)o, ch, rates[r]);
+					unsigned int rate_nodes = 0;
+
+					CHECK(g != NULL);
+					if (!g)
+						continue;
+					CHECK_INT(g->channels, ch);
+					for (size_t i = 0; i < g->graph.n; i += g->graph.words[i] + 1u)
+						if (g->graph.words[i] == 2 &&
+						        DSP_JTAB_TYPE(g->graph.words[i + 1]) == DSP_JTAB_RATE) {
+							CHECK_INT(g->graph.words[i + 2], (uint16_t)rates[r]);
+							rate_nodes++;
+						}
+					CHECK_INT(rate_nodes, k ? 1u : 0u);
+				}
+		CHECK(dsp_personality_graph(p, AUDIO_SPEAKER, 1, 22050) == NULL);
+		CHECK(dsp_personality_graph(p, AUDIO_SPEAKER, 3, 44100) == NULL);
 		CHECK(p->volume >= 2 && p->volume <= 16);
 	}
 	const struct dsp_personality *s75 = dsp_personality("s75-0801");
-	unsigned int rate_nodes = 0;
-	for (size_t i = 0; s75 && i < s75->graph[0].n; i += s75->graph[0].words[i] + 1u)
-		if (s75->graph[0].words[i] == 2 &&
-		        DSP_JTAB_TYPE(s75->graph[0].words[i + 1]) == DSP_JTAB_RATE)
-			rate_nodes++;
-	CHECK_INT(rate_nodes, 1);
 	CHECK_INT(s75 ? s75->after_mic.n : 0, 3);
 }
 
