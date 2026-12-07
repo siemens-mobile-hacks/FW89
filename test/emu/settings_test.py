@@ -53,9 +53,10 @@ CHANGED = {'language': '1', 'clock_24h': '0', 'timezone_min': '180', 'volume': '
 
 
 def menu_digit(app):
-    """The digit of an app's row in the debug menu, which lists every app in FW89_APP_ORDER."""
+    """The digit of an app's row in the debug menu: the apps of FW89_APP_ORDER in apps/ first."""
     order = re.search(r'set\(FW89_APP_ORDER ([^)]*)\)', (ROOT / 'CMakeLists.txt').read_text())
-    return str(order.group(1).split().index(app) + 1)
+    built = [a for a in order.group(1).split() if (ROOT / 'apps' / a).is_dir()]
+    return str(built.index(app) + 1)
 
 
 SETTINGS_DIGIT = menu_digit('settings')
