@@ -192,6 +192,13 @@ tier_emu() {
 			>"$log" 2>&1 || status=1
 		grep -E '^(# CMD18|FAIL|PASS)' "$log"
 		# --- end of T3.4 memory card
+		# --- T7.5 RAM boot: the bare and fw89 payloads through the bsp's boot.sh in serial-boot
+		# mode; display, keys, power-info, a quiet tone, a read-only card, stock PMIC writes only,
+		# and the flash byte-identical afterwards
+		python3 test/emu/ramboot_test.py --board "$board" --name "$tree-ramboot-$board" \
+			>"build/check-emu-$board-ramboot.log" 2>&1 || status=1
+		grep -E '^(==|pmic|tone|card|flash|FAIL|PASS)' "build/check-emu-$board-ramboot.log"
+		# --- end of T7.5 RAM boot
 	done
 	[ "$ran" -eq 1 ] || return "$SKIP"
 	return "$status"

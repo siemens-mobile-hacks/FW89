@@ -1,0 +1,315 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+"""RAM-boot acceptance in the emulator's serial-boot mode (doc/tasks/T7.5-ram-boot.md,
+doc/ramboot.md).
+
+For one board, each payload on a fresh copy of the user's fullflash that the emulator opens
+read-write (emu.py start --rw --serial --wait-serial: it waits in the boot ROM's UART mode and
+writes every flash change back to the copy), loaded by the bsp's boot.sh over the bridge's pty:
+  - bare (tools/fw89.py build --config bare --ram) at 115200 baud: the banner with
+    "ram-boot (flash read-only)", "SDRAM OK", heartbeats HB 1-3 at the same rate;
+  - fw89 (tools/fw89.py build --ram --debug) at 921600 baud: the banner, /data in RAM, the DSP
+    stream accepted from the stock firmware, fw89_main up; then on the console at that rate
+    display-test (both screens equal to the flash build's golden, backlight level 1), key-log
+    (two keys pressed and released), power-info, dsp-info (volume step 2) and a 1 s tone at
+    step 2, found in the WAV capture; a directory card (emulator vvfat) mounted read-only, its
+    file listed, a write refused by platform/sd and the directory unchanged afterwards.
+Both: no "pmic: refused" line; every PMIC write in the trace is one the stock firmware makes on
+that phone (doc/hw/pmic-stock-writes.md) and none goes to CHARGE_CONTROL; after the instance is
+stopped the copy's SHA-256 equals the original's. Every instance is stopped.
+
+  test/emu/ramboot_test.py --board el71|s75 [--payload bare|fw89] [--name N] [--no-build]
+"""
+import argparse
+import hashlib
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / 'tools/emu'))
+import audio  # noqa: E402
+
+EMU = [sys.executable, str(ROOT / 'tools/emu/emu.py')]
+BOOT_SH = ROOT / 'third_party/bsp/boot.sh'
+STOCK_WRITES = ROOT / 'doc/hw/pmic-stock-writes.md'
+PMIC_WRITE = re.compile(r'^\[\s*([0-9.]+)\]\s+\[PMIC\] WRITE\[1\] ([0-9A-F]{2}): ([0-9A-F]{2})')
+CHARGE_CONTROL = 0x10
+BANNER = r'FW89 [0-9a-f]{8}(-dirty)? board=BOARD hwid=\d+ cpu=104 .*ram-boot \(flash read-only\)'
+SPEED = {'bare': 115200, 'fw89': 921600}
+KEYS = {'el71': [('up', 'NAV_UP'), ('2', 'NUM2')], 's75': [('up', 'NAV_UP'), ('2', 'NUM2')]}
+TONE_HZ = 440
+CARD_FILE, CARD_TEXT = 'ramboot.txt', b'FW89 RAM-boot card test\n' * 40
+
+
+def run(cmd):
+    print('+', ' '.join(str(c) for c in cmd), flush=True)
+    subprocess.run(cmd, cwd=ROOT, check=True)
+
+
+def emu_ok(*args):
+    return subprocess.run(EMU + [str(a) for a in args], cwd=ROOT).returncode == 0
+
+
+def sha256(path):
+    h = hashlib.sha256()
+    with open(path, 'rb') as f:
+        for chunk in iter(lambda: f.read(1 << 20), b''):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def stock_writes(board):
+    """{register: set of values} the stock firmware writes on board, from the fact table."""
+    column = {'s75': 2, 'el71': 3}[board]
+    allowed = {}
+    for line in STOCK_WRITES.read_text().splitlines():
+        cells = [c.strip() for c in line.strip().strip('|').split('|')]
+        if len(cells) < 4 or not re.fullmatch(r'(0x[0-9A-F]{2}(, )?)+', cells[0]):
+            continue
+        values = set()
+        for item in re.findall(r'[0-9A-F]{2}(?:-[0-9A-F]{2}(?:/\d+)?)?', cells[column]):
+            m = re.fullmatch(r'([0-9A-F]{2})(?:-([0-9A-F]{2})(?:/(\d+))?)?', item)
+            lo = int(m.group(1), 16)
+            hi = int(m.group(2), 16) if m.group(2) else lo
+            values.update(range(lo, hi + 1, int(m.group(3) or 1)))
+        for reg in re.findall(r'0x([0-9A-F]{2})', cells[0]):
+            allowed.setdefault(int(reg, 16), set()).update(values)
+    if not allowed:
+        raise SystemExit(f'no register rows in {STOCK_WRITES}')
+    return allowed
+
+
+def check_pmic(rundir, board, failures):
+    allowed = stock_writes(board)
+    writes = [(float(m.group(1)), int(m.group(2), 16), int(m.group(3), 16))
+              for m in map(PMIC_WRITE.match,
+                           (rundir / 'trace.log').read_text(errors='replace').splitlines()) if m]
+    bad = sorted({(r, v) for _, r, v in writes if v not in allowed.get(r, ())})
+    charge = [t for t, r, _ in writes if r == CHARGE_CONTROL]
+    print(f'pmic: {len(writes)} writes, {len({(r, v) for _, r, v in writes})} distinct, '
+          f'{len(bad)} not stock', flush=True)
+    for r, v in bad:
+        failures.append(f'PMIC write 0x{r:02X} = 0x{v:02X} is not a stock write ({STOCK_WRITES.name})')
+    if charge:
+        failures.append(f'CHARGE_CONTROL written at {charge[0]:.3f} s')
+
+
+def boot(name, payload, speed, until, timeout, failures):
+    """boot.sh on the bridge's pty; returns its output once `until` matched (boot.sh is stopped
+    then: it doesn't forward the keyboard, and the console goes on through emu.py serial)."""
+    log = ROOT / 'build/run' / name / 'boot-sh.log'
+    with open(log, 'wb') as out:
+        proc = subprocess.Popen([BOOT_SH, '-d', ROOT / 'build/run' / name / 'serial.pty',
+                                 '--speed', str(speed), payload], cwd=ROOT, stdout=out,
+                                stderr=subprocess.STDOUT)
+        deadline = time.monotonic() + timeout
+        try:
+            while time.monotonic() < deadline and proc.poll() is None:
+                text = log.read_text(errors='replace')
+                if re.search(until, text):
+                    break
+                time.sleep(0.2)
+            else:
+                failures.append(f'boot.sh: no {until!r} within {timeout} s'
+                                f'{"" if proc.poll() is None else f" (exit {proc.returncode})"}')
+        finally:
+            proc.terminate()
+            proc.wait()
+    text = log.read_text(errors='replace')
+    print(text.split('<------- cut here -------')[0].rstrip(), flush=True)
+    return text
+
+
+def expect(name, cmd, pattern, failures, timeout=60):
+    if not emu_ok('serial', name, '--send', cmd + r'\r', '--expect', pattern, '--timeout',
+                  timeout):
+        failures.append(f'"{cmd}": no {pattern!r}')
+        return False
+    return True
+
+
+def wait_log(serial, pattern, timeout=30):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if re.search(pattern, serial.read_text(errors='replace'), re.M):
+            return True
+        time.sleep(0.1)
+    return False
+
+
+def shot(name, rundir, label, golden, failures):
+    out = rundir / f'display-test-{label}.png'
+    diff = out.with_name(out.stem + '-diff.png')
+    if not emu_ok('shot', name, out, '--compare', golden, '--diff', diff):
+        failures.append(f'{out.name} differs from {golden.relative_to(ROOT)} (diff: {diff})')
+
+
+def tree_hash(path):
+    h = hashlib.sha256()
+    for f in sorted(p for p in path.rglob('*') if p.is_file()):
+        h.update(f.relative_to(path).as_posix().encode() + b'\0' + f.read_bytes())
+    return h.hexdigest()
+
+
+def check_card(name, serial, failures):
+    text = serial.read_text(errors='replace')
+    if not re.search(r'storaged: mounted /card read-only\r?\n', text):
+        failures.append('card: not mounted read-only')
+        return
+    if expect(name, 'fw89 fs ls /card', r'fs: (ls done|FAIL[^\r\n]*)\r?\n', failures):
+        if not re.search(rf'fs: ls {CARD_FILE.upper()}|fs: ls {CARD_FILE} {len(CARD_TEXT)}\r?\n',
+                         serial.read_text(errors='replace'), re.I):
+            failures.append(f'card: {CARD_FILE} not listed')
+    if expect(name, 'fw89 fs write /card/rb.bin 4096 1', r'fs: (write [^\r\n]*|FAIL [^\r\n]*)\r?\n',
+              failures):
+        text = serial.read_text(errors='replace')
+        if not re.search(r'fs: FAIL write \d+\r?\n', text) or \
+                not re.search(r'sd: write of \d+\+\d+ refused', text):
+            failures.append('card: the write was not refused by platform/sd')
+
+
+def check_fw89(name, board, rundir, failures):
+    serial = rundir / 'serial.log'
+    check_card(name, serial, failures)
+    golden = ROOT / 'test/emu' / board / 'goldens/display-test.png'
+    if expect(name, 'fw89 display-test', r'display-test: (patterns drawn|FAIL[^\r\n]*)\r?\n',
+              failures):
+        shot(name, rundir, 'windows', golden, failures)
+        if emu_ok('serial', name, '--send', r'\r', '--expect',
+                  r'display-test: (done|FAIL[^\r\n]*)\r?\n', '--timeout', 60):
+            shot(name, rundir, 'full', golden, failures)
+        else:
+            failures.append('no "display-test: done"')
+    if not re.search(r'display-test: backlight on level 1\r?\n', serial.read_text(errors='replace')):
+        failures.append('display-test: the backlight was not at level 1')
+
+    if expect(name, 'fw89 key-log', r'key-log: on', failures):
+        for qemu_key, key in KEYS[board]:
+            emu_ok('key', name, qemu_key)
+            if not wait_log(serial, rf'^key-log: \d+ release {key} '):
+                failures.append(f'key-log: no release of {key}')
+        expect(name, 'fw89 key-log off', r'key-log: off', failures)
+
+    expect(name, 'fw89 power-info', r'power-info: rtc state=\w+[^\r\n]*\r?\n', failures)
+    expect(name, 'fw89 dsp-info', r'dsp-info: pcm [^\r\n]*\r?\n', failures)
+    text = serial.read_text(errors='replace')
+    if not re.search(r'dsp-info: state=0 [^\r\n]*volume=2 ', text):
+        failures.append('dsp-info: not booted at volume step 2')
+    if not re.search(r'dsp-info: stream [^\r\n]*accepted=1', text):
+        failures.append('dsp-info: the stock stream was not accepted')
+
+    if expect(name, f'fw89 tone {TONE_HZ} 1', r'tone: (done|FAIL)[^\r\n]*\r?\n', failures):
+        text = serial.read_text(errors='replace')
+        if not re.search(rf'tone: start freq={TONE_HZ} seconds=1\.000 volume=2 ', text):
+            failures.append('tone: not played at step 2')
+        if re.search(r'tone: FAIL', text):
+            failures.append('tone: FAIL')
+
+
+def check_tone(rundir, failures):
+    rate, x = audio.read_wav(rundir / 'audio.wav')
+    spans = audio.tone_spans(x, rate, TONE_HZ)
+    if not spans:
+        failures.append(f'no {TONE_HZ} Hz tone in the WAV')
+        return
+    s = spans[0]
+    print(f'tone: {s.end - s.start:.3f} s at {s.level_db:.1f} dBFS', flush=True)
+    if abs(s.end - s.start - 1.0) > 0.05:
+        failures.append(f'tone lasted {s.end - s.start:.3f} s, expected 1 s')
+
+
+def run_payload(a, payload_kind, failures):
+    name = f'{a.name}-{payload_kind}'
+    rundir = ROOT / 'build/run' / name
+    if payload_kind == 'bare':
+        payload = ROOT / f'build/{a.board}-ram/fw89-bare.bin'
+    else:
+        payload = ROOT / f'build/{a.board}-ram-debug/fw89-{a.board}.bin'
+    if not payload.exists():
+        failures.append(f'{payload.relative_to(ROOT)} does not exist (build it, or drop --no-build)')
+        return
+    print(f'== {a.board} {payload_kind}: {payload.relative_to(ROOT)}, {payload.stat().st_size} '
+          f'bytes, {SPEED[payload_kind]} baud', flush=True)
+    card = ROOT / 'build/run' / f'{name}-card'
+    if payload_kind == 'fw89':
+        if card.exists():
+            shutil.rmtree(card)
+        card.mkdir(parents=True)
+        (card / CARD_FILE).write_bytes(CARD_TEXT)
+        card_before = tree_hash(card)
+    run(EMU + ['start', name, '--device', f'siemens-{a.board}', '--flash', a.base, '--rw',
+               '--serial', '--wait-serial', '--trace-io', 'PMIC', '--trace-time'] +
+        (['--wav', '--sdcard', card] if payload_kind == 'fw89' else []))
+    before = sha256(a.base)
+    try:
+        banner = BANNER.replace('BOARD', a.board)
+        if payload_kind == 'bare':
+            text = boot(name, payload, SPEED['bare'], r'HB 3\r?\n', 120, failures)
+            if not re.search(banner + r'\r?\nSDRAM OK \d+\r?\nHB 1\r?\nHB 2\r?\n', text):
+                failures.append('bare: no banner, "SDRAM OK" and heartbeats in boot.sh\'s output')
+        else:
+            text = boot(name, payload, SPEED['fw89'], r'fw89_main: ui 0', 240, failures)
+            for pattern in (banner, r'data: /data littlefs in RAM',
+                            r'dsp: booted mask 0x0801'):
+                if not re.search(pattern, text):
+                    failures.append(f'fw89 boot: no {pattern!r}')
+            check_fw89(name, a.board, rundir, failures)
+    finally:
+        emu_ok('stop', name)
+    serial = (rundir / 'serial.log').read_text(errors='replace')
+    if 'pmic: refused' in serial:
+        failures += [f'refused: {line.strip()}' for line in serial.splitlines()
+                     if 'pmic: refused' in line]
+    check_pmic(rundir, a.board, failures)
+    if payload_kind == 'fw89' and (rundir / 'audio.wav').exists():
+        check_tone(rundir, failures)
+    if payload_kind == 'fw89':
+        unchanged = tree_hash(card) == card_before
+        print(f'card: mounted read-only, write refused by platform/sd, directory '
+              f'{"unchanged" if unchanged else "CHANGED"}', flush=True)
+        if not unchanged:
+            failures.append(f'card: {card.relative_to(ROOT)} changed')
+    after = sha256(rundir / 'flash.bin')
+    print(f'flash: original {before[:16]}, run copy after {after[:16]}', flush=True)
+    if after != before:
+        failures.append(f'{payload_kind}: the emulated flash changed ({before[:16]} -> {after[:16]})')
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    p.add_argument('--board', required=True, choices=('el71', 's75'))
+    p.add_argument('--payload', choices=('bare', 'fw89'), action='append',
+                   help='repeatable (default: both)')
+    p.add_argument('--base', help='fullflash (default: $FW89_FULLFLASH_<BOARD>)')
+    p.add_argument('--name', help='instance name prefix (default: ramboot-<board>)')
+    p.add_argument('--no-build', action='store_true')
+    a = p.parse_args()
+    a.base = a.base or os.environ.get(f'FW89_FULLFLASH_{a.board.upper()}')
+    if not a.base:
+        sys.exit(f'set FW89_FULLFLASH_{a.board.upper()} or pass --base')
+    a.base = str(Path(a.base).resolve())
+    a.name = a.name or f'ramboot-{a.board}'
+    kinds = a.payload or ['bare', 'fw89']
+    if not a.no_build:
+        if 'bare' in kinds:
+            run([sys.executable, 'tools/fw89.py', 'build', '--board', a.board, '--config', 'bare',
+                 '--ram'])
+        if 'fw89' in kinds:
+            run([sys.executable, 'tools/fw89.py', 'build', '--board', a.board, '--ram', '--debug'])
+
+    failures = []
+    for kind in kinds:
+        run_payload(a, kind, failures)
+    for f in failures:
+        print(f'FAIL {f}', flush=True)
+    print('PASS' if not failures else f'FAIL ({len(failures)})', flush=True)
+    sys.exit(1 if failures else 0)
+
+
+if __name__ == '__main__':
+    main()
