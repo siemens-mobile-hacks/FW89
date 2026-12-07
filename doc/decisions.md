@@ -639,8 +639,8 @@ phones."* Coordinator's plan, in `doc/tasks/T7.4-hardware-checklist.md` and T7.5
   (`/workspace/web-tools`), not the bsp's flasher89, which is beta.** `fw89img` produces region
   files: one raw `.bin` per FW89 region (firmware, DSP stream, data if needed) with its
   flash-relative start address, never touching BCORE, EELITE or EEFULL; the owner writes them with
-  the web-tools flasher's partial write ("From address"), whose compare step writes only changed
-  blocks. Backups are reads with the same tool. The recovery path (bootcore intact → the web-tools
+  the web-tools flasher's partial write ("From address"), (T7.4: blocks a file covers completely are
+  erased and written without a compare; only partly covered blocks are compared). Backups are reads with the same tool. The recovery path (bootcore intact → the web-tools
   flasher writes the stock firmware region back from the backup) is shown on one block first.
 - **What RAM boot still touches:** the PMIC and peripherals. FW89's RAM-boot build writes only
   PMIC registers and values the stock firmware writes (audited list in T7.4), starts at the lowest
@@ -820,3 +820,95 @@ entries the image header allows: a new S75 region needs a header format change.
 - `fw89_surface_new` joins the SDK table without a version bump: the header declared it since 0.1
   and v1 doesn't use the table. `gen_api_table.py` now fails on any SDK declaration it can't place.
 - NuttX patch 0004: FAT looks up full-length 8.3 names (12 characters) as short names (D28).
+
+*Update to D46, 2026-12-07 (T3.2c part 2, `doc/hw/w2182.md` facts 18–25):* the gate is in for RAM
+and flash builds: `hal_dif_init()` runs `hal_w2182_hold_flash_off()` first; the boost values
+(LIGHT_CONTROL 0x3E, LIGHT_ENABLE 0x05) are accepted only while the hold-off is confirmed. Without
+it, RAM boot has no display (`ui -19`) and flash builds draw through the DIF with the backlight
+refused (`hal_light_display()` writes only the PWM level and returns -EPERM). GPIO 87 stays low while
+the flash LED is held off, as in the stock. The probe reads exactly the stock's 38 set-up reads.
+Open, needing an owner decision or a W2182 emulator model: the W2182 clock trim (register 0x88
+against counts in 0x94/0xA0) can't be derived statically; before FW89 writes registers 0x408–0x418
+it must read GPIO3's pin function back again.
+
+## D49. Idle screen, menu and wallpaper (T6.1)
+
+*Coordinator, 2026-12-07, from T6.1's report:*
+- The idle screen and the main menu stay system screens in ui/appmgr, not apps. The menu's live
+  status lines are chosen by app id (music: the queued song; files: the card's free space).
+- Release builds list Music, Files, Settings in that order; debug builds put the debug apps first
+  (the walks expect them there).
+- A user wallpaper is fitted once (centre-crop) and kept as RGB565 in `/data/settings/wallpaper`;
+  SDK 0.3 adds `fw89_wallpaper_set`. PNGs are limited to 800×800 (decoding can take about 5 MiB).
+- Navigation the user starts (idle screen, menu, switcher) clears the app's return links, as the
+  mockup does. The clock applies the time-zone setting; the RTC stays in UTC.
+- Open: the EL71 slider lock (the slider can't move in the emulator; its polarity is unknown,
+  D27), the headset button (no SDK role yet).
+
+## D50. Settings and About (T6.3)
+
+*Coordinator, 2026-12-07, from T6.3's report:*
+- Settings is an app (`apps/settings`); About is its own app (`apps/about`), opened from Settings'
+  last row. Licences come from THIRD_PARTY.md through `tools/licenses`; the build fails when a
+  vendored component has no licence file; NuttX notices are filtered to the build's configuration
+  and shown in ~8 KB pages (a 64 KB label crashed LVGL's `lv_text_ap_proc`).
+- SDK 0.4 (on T6.1's 0.3): every phone setting through `fw89_sys_get/_set`, `fw89_sys_reset`,
+  `fw89_time_set`, device info. `POWERD_VALUE_DEFAULT` (INT32_MIN) means "back to default";
+  `MEDIAD_REQ_LEGACY` carries the legacy tag encoding.
+- Defaults: key clicks off; key tones level 8 at 2.5 dB per step; lock on close on (stored only
+  until the EL71 slider can be tested).
+- "Reset settings" resets phone settings and the wallpaper; files, the music library, apps' own
+  settings and the time are kept.
+- Owner, 2026-12-07: About is not in the main menu; it is reached only from Settings' last row (a
+  "hidden from menu" flag in the app definition, T6.2). The boot image (`assets/images/boot`, the
+  Viktor89 snowflake) is CC0-1.0 ("the freest licence possible") and About lists it.
+
+## D51. Files app (T6.2)
+
+*Coordinator, 2026-12-07, from T6.2's report:*
+- Files (`apps/files`) shows two drives, Phone (`/data`) and Memory card; paths read "Memory
+  card/Music"; `/data`'s system folders (apps, cache, settings) are hidden at its root. Copy, move
+  and delete run on their own thread behind a progress dialog with Cancel; a failed or cancelled
+  copy leaves nothing behind; errors name the cause (card removed, full, read-only, name too long,
+  I/O). A move whose source can't be deleted keeps the copy and reports the error.
+- "Same name" ignores case and accents. FAT dates on the card are stored as UTC
+  (`CONFIG_FS_FATTIME`).
+- SDK 0.5: `fw89_format_size`, `fw89_collate`, `fw89_same_name`, `fw89_list_path`, and
+  `menu_hidden` in `struct fw89_app_def` (About uses it, D50).
+- Debug builds have a pause-file hook (`/data/apps/files.pause`) that holds a copy for the tests.
+
+## D52. Boot, shutdown, charging and low-battery screens (T6.4)
+
+*Coordinator, 2026-12-07, from T6.4's report:*
+- The boot, shutdown and charging screens stay system screens in `ui/chrome/layer.c` (not
+  `apps/charge/` as the brief said): they must exist before and after any app runs.
+- Start order: powerd, then the UI (boot screen), then the DSP, audiod and mediad, then
+  `ui_started()` closes the boot screen (at least 1.5 s). `fw89_main: ui N` still means "start
+  complete". Alerts raised while the boot screen is up are held and shown when it closes.
+- Shutdown steps are shown in their real order: "Stopping audio" (only when something is playing
+  or paused; the UI stops audiod itself) then "Saving files". The mockup's order is superseded.
+- "Battery low" repeats every 5 minutes while the level stays at or below 10 % without a charger
+  (FW89's choice, not a stock fact); D45's immediate alert still needs a rise above 10 % first.
+- The charging screen's level pulses (`chargePulseMs`, 2.4 s) and pauses while the backlight is off.
+- Not yet verified: a real charger, charger events and a real discharge (hardware only).
+
+## D53. Hardware bring-up checklist (T7.4)
+
+*Coordinator, 2026-12-07, from T7.4's report:*
+- `doc/hardware-bringup.md` is the owner's procedure: RAM boot first (D38), one feature per step,
+  stop conditions, every expected serial line cited by file:line; flashing FW89 is a separate,
+  gated stage that needs the owner's explicit go.
+- web-tools facts found while writing it: its built-in drivers include none for SGOLD2 (EL71 and
+  S75 need a custom `.vkd`; it should mark BCORE as bootcore and EELITE/EEFULL as nowrite); blocks a
+  file covers completely are written without a compare (D38 corrected); the flasher works through
+  the boot ROM, so a broken FW89 in the firmware slot stays recoverable.
+- web-tools hazard (reported to the owner, not FW89's code): `makeDumpFileName()` names dumps from
+  0x1000000 up with three hex digits (`_From_100`), which `getAddrFromFileName()` rejects, so the
+  flasher page reloads such a file at offset 0 — the bootcore. Fixed in sieflasher 295cea0 (four
+  digits from 16 MiB on) and picked up by web-tools; older dumps named `_From_1xx` must be renamed
+  to four digits (`_From_0100`) before loading them.
+- Proposed, not started: a `fw89img regions` task (region files `<board>-<region>_From_<HHHH>.bin`,
+  four hex digits, a manifest, refusal when a write range touches a kept region).
+- Open: whether a backup of the owner's own EL71 exists (EL71v45 may not be from that phone); the
+  bare payload's `SDRAM FAIL` loop never switches off (battery pull on the EL71); flash builds still
+  set SUPPLY_ENABLE_1 by read-modify-write (0x3F, stock 0x1D: D42's prerequisite).

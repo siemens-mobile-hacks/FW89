@@ -1,0 +1,41 @@
+# tools/licenses: About's licence data
+
+`gen_licenses.py` makes `fw89_licenses.c` and `fw89_licenses.h` for About > Licenses
+(`apps/about`): one entry per component in the image, with the name and short licence the list
+shows and the text the licence screen scrolls. The build runs it (`apps/about/CMakeLists.txt`,
+and `test/host/ui/CMakeLists.txt` for the host tests); nothing it makes is committed.
+
+    gen_licenses.py --density regular|compact --out DIR [--nuttx-libs DIR] [--telephony] [--osmocom DIR]
+    gen_licenses.py --check
+
+## What it lists
+
+`licenses.toml` names the components: FW89 itself first, then the rows of `THIRD_PARTY.md`
+whose code or data is in the image, each with its licence files. A component can depend on the
+board's density (the EL71's Noto fonts and Phosphor icons, the S75's pixel fonts), on a telephony
+build (Osmocom, from the fetched sources), or on a NuttX export library having members (NuttX
+apps). The texts are the files as they are, except that:
+
+- NuttX's `LICENSE` keeps the Apache-2.0 text and only the per-file notices of files whose
+  objects are in the NuttX export's libraries (`--nuttx-libs`, by `arm-none-eabi-ar t`) or that
+  name no file; the whole file is 416 KB, too much to show. Without `--nuttx-libs` (the host)
+  only the notices that name no file stay.
+- Paragraphs become single lines, since the screens are narrower than the files' 70-80 columns.
+- The UI's fonts are shown in ASCII: `©` becomes `(c)` and so on; a line in another script (the
+  Chinese and Japanese summaries in Cubic 11's licence) becomes one marker line.
+- Identical texts are stored once (the two PacketVideo decoders).
+
+The list ends with the DSP's startup code, which FW89 doesn't contain: the phone's own flash
+has it (D12).
+
+## What makes the build fail
+
+- a component's licence file is missing;
+- a vendored directory (`third_party/*`, `third_party/codecs/*`, `assets/fonts`,
+  `assets/fonts/pixel`, `assets/icons/phosphor`, `assets/images/boot`) has no licence file, or
+  has one that no component shows, unless `[exempt]` names it with the reason;
+- a component's row is not in `THIRD_PARTY.md`, or a row whose place is in the tree is neither a
+  component nor in `[excluded]` with the reason.
+
+So a new vendored component needs its licence file, its `THIRD_PARTY.md` row and its entry here.
+`test/host/tools/test_licenses.py` covers the rules.

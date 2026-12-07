@@ -36,7 +36,8 @@ extern "C" {
  * Message types are AUDIOD_REQ_* and AUDIOD_EVT_* in lib/bus's registry (bus/types.h):
  *   PATH (part: a piece of a path for a slot), OPEN (open: the slot's path, now or as the next
  *   track), PLAY, PAUSE, STOP (no payload), SEEK (value: ms), VOLUME (volume), EQ (eq),
- *   BEEP (value: enum audiod_beep), STATUS (no payload; the reply carries state), FOCUS (focus;
+ *   BEEP (value: enum audiod_beep in bits 0-7, its level 1-AUDIOD_BEEP_LEVELS in bits 8-15, 0
+ *   for the loudest), STATUS (no payload; the reply carries state), FOCUS (focus;
  *   calls are reserved and answered -ENOTSUP in v1), OPTIONS (options).
  * Events: STATE (state: on every change and every second while playing), TRACK (track: opened
  * or started gaplessly), ERROR (error), END (end: a track played to its end).
@@ -74,6 +75,13 @@ enum audiod_beep {
 	AUDIOD_BEEPS = 4,
 };
 
+#define AUDIOD_BEEP_LEVELS 15 /* the SDK's key tones steps; each 2.5 dB below the next */
+
+#define AUDIOD_PAUSE_ON_UNPLUG_DEFAULT 1
+
+/* struct audiod_status.flags, in STATUS replies only */
+#define AUDIOD_FLAG_PAUSE_ON_UNPLUG 0x01
+
 /* Who wants the output. The player and beeps share it (beeps duck the player); a call will take
  * it from both. */
 enum audiod_focus {
@@ -98,7 +106,7 @@ struct audiod_status {
 	uint8_t format; /* enum tags_format of the open track, 0 without one */
 	uint8_t channels;
 	uint8_t has_next; /* a next track is preloaded */
-	uint8_t reserved;
+	uint8_t flags;    /* AUDIOD_FLAG_* */
 	uint32_t position_ms;
 	uint32_t duration_ms; /* 0 when unknown */
 	uint32_t track;       /* counts opened tracks; changes with every open and gapless switch */

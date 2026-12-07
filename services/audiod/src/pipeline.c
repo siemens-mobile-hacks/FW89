@@ -343,6 +343,7 @@ static const struct {
 };
 
 #define BEEP_AMP  8192 /* -12 dBFS peak */
+#define LEVEL_DB  2.5  /* between beep levels */
 #define DUCK_Q15  8192 /* music at -12 dB under a beep */
 #define FADE_MS   3
 #define SINE_BITS 8
@@ -379,9 +380,15 @@ void audiod_beep_init(struct audiod_beep_gen *b) {
 }
 
 void audiod_beep_start(struct audiod_beep_gen *b, unsigned int id, unsigned int rate) {
-	if (id >= AUDIOD_BEEPS || rate == 0)
+	unsigned int level = id >> 8;
+
+	id &= 0xFF;
+	if (id >= AUDIOD_BEEPS || level > AUDIOD_BEEP_LEVELS || rate == 0)
 		return;
 	sine_init();
+	b->amp = level ? (int32_t)round_l(
+	                         BEEP_AMP * pow(10.0, -LEVEL_DB * (AUDIOD_BEEP_LEVELS - level) / 20.0))
+	               : BEEP_AMP;
 	b->rate = rate;
 	b->part = beeps[id].parts;
 	b->parts_left = beeps[id].n;
@@ -412,7 +419,7 @@ void audiod_beep_mix(struct audiod_beep_gen *b, int16_t *frames, size_t n) {
 				int32_t frac = (int32_t)((b->phase >> (16 - SINE_BITS)) & 0xFFFF);
 				int32_t s = sine[idx] + (((sine[idx + 1] - sine[idx]) * frac) >> 16);
 				uint32_t edge = b->pos < b->len - b->pos ? b->pos : b->len - b->pos;
-				int32_t amp = edge < fade ? (int32_t)(BEEP_AMP * edge / fade) : BEEP_AMP;
+				int32_t amp = edge < fade ? (int32_t)(b->amp * edge / fade) : b->amp;
 
 				tone = (s * amp) >> 15;
 				b->phase += b->inc;

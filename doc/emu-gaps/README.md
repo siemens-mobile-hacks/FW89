@@ -46,6 +46,7 @@ added three.
 | [2026-12-06-el71-card-detect-polarity.md](2026-12-06-el71-card-detect-polarity.md) | el71 | Card detect is active-low and ignores card power; the EL71's is active-high and only while powered |
 | [2026-12-06-s75-w2182-missing.md](2026-12-06-s75-w2182-missing.md) | s75 (sl75, c81) | No W2182 multimedia chip: LCD and I2S wired straight to the SGOLD2, GPIO 87/89 unnamed |
 | [2026-12-07-s75-w2182-host-bus.md](2026-12-07-s75-w2182-host-bus.md) | s75 | The W2182 window answers nothing (status never ready, no id, no registers): the GPIO set-up that holds the flash LED off can't be tested |
+| [2026-12-07-no-write-protected-card.md](2026-12-07-no-write-protected-card.md) | el71, s75 | A read-only drive only sets the SD model's WP switch, never the CSD write-protect bits, so a write-protected card can't be presented |
 | [2026-12-06-el71-board-names.md](2026-12-06-el71-board-names.md) | el71 | Slider switch names swapped, [1,6]/[2,6] key names differ from the schematic, HWID comment |
 | [2026-12-06-ssd1286-no-id-read.md](2026-12-06-ssd1286-no-id-read.md) | s75 | The SSD1286 model can't be read: R00 gives 0, not the device code |
 | [2026-12-06-cfi-flash-instant-operations.md](2026-12-06-cfi-flash-instant-operations.md) | el71, s75 | NOR program and erase finish at once; suspend (0xB0) does nothing |
@@ -68,6 +69,10 @@ added three.
 | [2026-12-06-afc-no-effect.md](2026-12-06-afc-no-effect.md) | el71, s75 | The AFC output doesn't pull the reference: carriers are always exact |
 | [2026-12-06-tpu-tx-decoders.md](2026-12-06-tpu-tx-decoders.md) | el71, s75 | TPU decoder codes 19–22 and RF triggers 48/49 of the stock's transmit window do nothing |
 | [2026-12-06-gptu-tick-rate.md](2026-12-06-gptu-tick-rate.md) | el71 (hardware), el71, s75 | GPTU0's T2A reload period on hardware is a quarter of the model's: GPTU clock at 104 MHz or a 16-bit reload, open |
+| [2026-12-06-ac-tx-reads-low-under-usart.md](2026-12-06-ac-tx-reads-low-under-usart.md) | el71, s75 | AC_TX reads low while USART0 owns it, so "follows TX" accessory lines read 0 |
+| [2026-12-06-ebu-sdram-timing-not-modelled.md](2026-12-06-ebu-sdram-timing-not-modelled.md) | el71, s75 | The SDRAM controller and bus timings are not modelled |
+| [2026-12-06-s75-mp3-playback-halts.md](2026-12-06-s75-mp3-playback-halts.md) | s75 | Stock MP3 playback halts the firmware |
+| [2026-12-07-s75-loudspeaker-gain-not-captured.md](2026-12-07-s75-loudspeaker-gain-not-captured.md) | s75 | The WAV capture doesn't follow the loudspeaker gain (PMIC 0x50), and equal settings vary by 2–4 dB: the S75's volume can't be checked |
 
 Not a gap: older automation scripts use `PMB887X_KEYSEQ`, which the current emulator no longer
 supports; the scripts are outdated.

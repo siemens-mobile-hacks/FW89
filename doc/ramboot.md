@@ -89,9 +89,9 @@ values traced for it)`. Register reads are never refused.
 | 0x04 IRQ_MASK_2 | 40 | boot, both |
 | 0x06 SUPPLY_ENABLE_1 | 0D, 1D | boot (0D, then 1D with audio), switch-off 0D, both |
 | 0x0A SUPPLY_MODE | 06 | boot, both |
-| 0x0C LIGHT_ENABLE | 07; EL71 also 05 | light init; EL71 backlight on |
+| 0x0C LIGHT_ENABLE | 07; EL71 also 05; S75 05 only while the W2182 holds the flash LED off | light init; backlight on |
 | 0x12, 0x13 LIGHT_PWM1/2 | S75 00-28 and 40; EL71 00-40 | backlight fade and boot peak |
-| 0x14 LIGHT_CONTROL | 3A; EL71 also 3E | boost off; EL71 boost on (backlight) |
+| 0x14 LIGHT_CONTROL | 3A; EL71 also 3E; S75 3E only while the W2182 holds the flash LED off | boost off; boost on (backlight) |
 | 0x40, 0x41, 0x45, 0x51, 0x54 GAIN_0/1/3/6/9 | 39 | boot; S75 playback stop (40, 41) |
 | 0x44 GAIN_2 | 79 | boot, both |
 | 0x42 MONO_CONTROL | 00; S75 01, EL71 02 | playback stop / start |
@@ -112,18 +112,22 @@ Not allowed, on purpose: CHARGE_CONTROL (0x10; D38: RAM boot never touches charg
 `power_charger_init()` skips its start-up bit-3 clear, and the fault-event clear would be refused
 and logged); POWER on the S75 (its switch-off then ends as the stock's does, with the 112.5 ms
 watchdog toggles, [hw/pmic.md](hw/pmic.md) fact 14); the S75 headset route (never traced, D11);
-the S75's backlight-on values LIGHT_ENABLE 05 and LIGHT_CONTROL 3E. LIGHT_CONTROL's LED2 bit is
-EXTBOOST_EN, and the S75's boost output VBOOST also feeds the camera flash LED, whose enable is a
-W2182 output FW89 can't set yet ([hw/board-s75.md](hw/board-s75.md) facts 45–47). With them
-the owner's S75 lit the flash LED steadily (run 6,
-[hw/s75-hardware-run-1.md](hw/s75-hardware-run-1.md)).
+the S75's backlight-on values LIGHT_ENABLE 05 and LIGHT_CONTROL 3E unless
+`hal_w2182_flash_held_off()` (D46). LIGHT_CONTROL's LED2 bit is EXTBOOST_EN, and the S75's boost
+output VBOOST also feeds the camera flash LED, whose enable is the W2182's GPIO3
+([hw/board-s75.md](hw/board-s75.md) facts 45–47). With them and the W2182 not set up the owner's
+S75 lit the flash LED steadily (run 6, [hw/s75-hardware-run-1.md](hw/s75-hardware-run-1.md)).
 
-**S75 display: off in RAM boot.** For the same reason the S75's RAM boot leaves the W2182
-unpowered (MM_EN, GPIO 112, is never driven, as the boot ROM leaves it), `hal_dif_init()` returns
--ENODEV with `dif: W2182 left unpowered: without its set-up the flash LED turns on`, the display
-and UI don't start (`fw89_main: ui -19`), and `hal_light_display()` refuses to switch the
-backlight on. The S75 display needs the stock's W2182 register set-up first
-([hw/display.md](hw/display.md) facts 30, 31, 45). The EL71 is unchanged.
+**S75 display: the boost gate (D46).** Before the display starts, `hal_dif_init()` runs
+`hal_w2182_hold_flash_off()` ([hw/w2182.md](hw/w2182.md), "Sequence"): the W2182 is powered, its
+GPIO block set to the stock's values and GPIO3 (the flash LED's enable) read back as an output
+driven low. Only then may the backlight boost start: `hal_light_display()` and the allow-list
+above both ask `hal_w2182_flash_held_off()`. If the read-back fails (or the chip doesn't answer,
+as in the emulator), the W2182 is powered down again, `w2182: flash LED not held off (…): powered
+down, no backlight` and `dif: no display without the W2182` are logged and the display and UI
+don't start (`fw89_main: ui -19`). With the flash LED held off the display and UI start and the
+backlight comes on at level 1, but the W2182's own display set-up isn't reproduced yet, so the
+screen probably stays white ([hw/w2182.md](hw/w2182.md) facts 18-23). The EL71 is unchanged.
 
 **S75 sound: none in RAM boot.** The S75's I2S link from the SGOLD2 to the PMIC passes through
 the W2182 too ([hw/board-s75.md](hw/board-s75.md) facts 29, 48, 49): tones and the player run and
@@ -219,6 +223,9 @@ On the EL71 the same with `el71` in the paths.
 
 ## Hardware instructions (for T7.4)
 
+The full staged procedure, with each stage's status and what to watch, is
+[hardware-bringup.md](hardware-bringup.md); the steps below are its common part.
+
 1. **Before:** charger unplugged; battery charged; the cable in the phone's connector and the
    FT232R in the PC; the phone **switched off**. Build the payloads on the PC first.
 2. **Enter UART boot:** run the `boot.sh` line. It prints `Waiting for BootROM...`, sends the
@@ -245,12 +252,14 @@ On the EL71 the same with `el71` in the paths.
    facts 9, 11). Then `pmic: id 0x85 …` (0x25 on the owner's S75, an ST part),
    `data: /data littlefs in RAM, 1024 KiB`, on a stock version other than the overlay's
    `dsp: stream found at 0x…, not 0x…`, `dsp: booted mask 0x0801 stream 14752 bytes sha256
-   c7e5cd6a …`, then on the S75 `dif: W2182 left unpowered: …` and `fw89_main: ui -19` (screen
-   and backlight stay dark, the console keeps working), on the EL71 `fw89_main: ui 0` and the
-   screen lights at its lowest level.
+   c7e5cd6a …`, then on the S75 either `w2182: id 0x574b1002, flash LED held off (…)` and
+   `fw89_main: ui 0` (backlight on at level 1, the screen probably white, the flash LED dark) or
+   `w2182: flash LED not held off (…): powered down, no backlight` and `fw89_main: ui -19`
+   (screen and backlight stay dark, the console keeps working); on the EL71 `fw89_main: ui 0` and
+   the screen lights at its lowest level.
 4. **Stop and investigate, don't retry blindly, if:**
-   - `EBL code is denied by bootloader.`: the chip is a secure-boot (r17) part; the bsp's
-     unsigned preloader is refused and nothing ran. FW89 has no signed path (and won't forge one).
+   - `EBL code is denied by bootloader.`: the chip has secure boot enabled (a fuse, not the
+     revision: the owner's EL71 is r17 and not secure); the bsp's unsigned preloader is refused and nothing ran. FW89 has no signed path (and won't forge one).
    - nothing after `Waiting for BootROM...`: wrong port, cable not seated, or the key press came
      too early or late; take the battery out, put it back, try again.
    - `Timeout, preloader is not responding.` right after `CPU detected`: the speed switch was
@@ -258,9 +267,9 @@ On the EL71 the same with `el71` in the paths.
    - the load stops with a timeout: use 115200.
    - any line `pmic: refused …`: FW89 wanted a PMIC value the stock never writes, or the PMIC
      isn't a part the list holds for; it wasn't written. Note the line for the coordinator.
-   - **any light from the camera flash LED** on the back, or the S75's screen backlight coming on:
-     take the battery out at once (a flash LED left on heats up) and report it; FW89 must never
-     switch either on in RAM boot.
+   - **any light from the camera flash LED** on the back: take the battery out at once (a flash
+     LED left on heats up) and report it; FW89 must never switch it on. On the S75 the screen
+     backlight may come on only after a `w2182: … flash LED held off` line.
    - `display: panel strap abc: lr38826a` or `pcf8882`: a panel FW89 has no driver for; the
      display stays off, the rest runs.
    - `dif: DMA timeout: …` (two lines): the display's pixel DMA didn't finish; note both lines.
@@ -348,7 +357,7 @@ The EL71's battery is hard to take out, so every payload can end on its own:
 | Battery | no charging, so a long session discharges it; the PMIC's undervoltage cut-off protects it as with stock |
 | Speaker and backlight | start at the lowest level; the highest reachable levels are the stock's own maxima. On the S75 the backlight stays off (below) |
 | Camera flash LED and slider LED (EL71) | their switches are SGOLD2 pins (GPIO 63, 112, 17), put in the stock's rest state, output low, by `hal_light_init()` before the boost can start; the gates have 100K pull-downs too; the emulator test checks the three pins are at rest before LIGHT_CONTROL first enables the boost ([hw/board-el71.md](hw/board-el71.md) facts 63, 64) |
-| Camera flash LED (S75) | its supply is the backlight's boost and its enable a W2182 output: RAM boot leaves the W2182 unpowered, `hal_light_display()` refuses to start the boost and the allow-list refuses LIGHT_CONTROL 3E on the S75; the emulator test checks that GPIO 63 and 112 are never driven high and that LIGHT_CONTROL never enables the boost |
+| Camera flash LED (S75) | its supply is the backlight's boost and its enable the W2182's GPIO3: the boost may start only after GPIO3 was read back as an output driven low (`hal_w2182_hold_flash_off()`, D46), in `hal_light_display()` and in the allow-list; otherwise the W2182 is powered down. The emulator test follows the W2182 bus in the MMICIF trace and fails any LIGHT_CONTROL boost write without that read-back (and, with no W2182 in the emulator, any boost write at all), and checks that MM_EN ends low |
 | SIM and radio | RAM-boot builds have no telephony (`--telephony` is refused with `--ram`); FW89 v1 doesn't talk to the SIM |
 | GPIOs, DSP, display, SDRAM | volatile, reset with the battery |
 | Serial-switch enable (SERIAL_EN) | never driven by FW89, so the console stays as the boot ROM left it |
@@ -366,7 +375,8 @@ golden (on the S75: that the display is refused with the W2182 unpowered), key l
 unchanged), a 2 s stereo 44.1 kHz MP3 played from the card by audiod at the start volume (status
 and WAV), the tick's two lines (GPTU0 measured at 26 MHz, 100 ticks in about 100 interrupts)
 and `fw89 time` advancing with the RTC over 30 s, that every PMIC write is a stock one and none goes to CHARGE_CONTROL, that the flash
-LED's pins stay off (GPIO 63 and 112 never driven high; on the S75 no LIGHT_CONTROL write with
-EXTBOOST_EN; on the EL71 GPIO 63, 112 and 17 at rest before the boost starts), that the bare
+LED stays off (EL71: GPIO 63 and 112 never driven high, GPIO 63, 112 and 17 at rest before the
+boost starts; S75: GPIO 63 never driven high, no LIGHT_CONTROL boost write without a W2182
+GPIO3 read-back held low, none at all in the emulator, the W2182 powered down again), that the bare
 payload gives up PM_WADOG after `HB 20`, that `fw89 poweroff` on the EL71 writes POWER = 0x14
 (the emulator doesn't switch off), and that the flash copy is byte-identical afterwards.

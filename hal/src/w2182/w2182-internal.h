@@ -9,6 +9,8 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include <hal/w2182.h>
+
 /* SGOLD2 pins (doc/hw/board-s75.md facts 25-27); w2182_chip.c checks them against the bsp's names.
  */
 #define W2182_PIN_RESET   89  /* CLKOUT2 = DIF_RESET */
@@ -69,5 +71,7 @@ int w2182_seq_read(const struct w2182_io *io, uint32_t reg, uint32_t *value);
 void w2182_seq_write(const struct w2182_io *io, uint32_t reg, uint32_t value);
 int w2182_seq_gpio_safe(const struct w2182_io *io, uint32_t *gpio_0_15, uint32_t *gpio_16_31);
 void w2182_seq_power_down(const struct w2182_io *io);
+/* hal_w2182_hold_flash_off()'s sequence; r must not be NULL. */
+int w2182_seq_hold_flash_off(const struct w2182_io *io, struct hal_w2182_report *r);
 /* RAM boot writes only the stock's (register, value) pairs (D38). */
 bool w2182_write_allowed(uint32_t reg, uint32_t value);

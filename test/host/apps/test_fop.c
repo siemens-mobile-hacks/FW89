@@ -1,0 +1,275 @@
+/* SPDX-License-Identifier: MIT */
+/*
+ * apps/files/fop.c on the host (T6.2): scan, the space a copy needs, free names, copy, move and
+ * delete of trees on the operation thread, and that a copy which fails or is cancelled leaves
+ * nothing at its destination.
+ *
+ *   test_fop WORKDIR
+ */
+#include <dirent.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+#include "fop.h"
+
+static int failures;
+static char work[256];
+
+#define CHECK(c)                                                                  \
+	do {                                                                          \
+		if (!(c)) {                                                               \
+			fprintf(stderr, "%s:%d: CHECK failed: %s\n", __FILE__, __LINE__, #c); \
+			failures++;                                                           \
+		}                                                                         \
+	} while (0)
+
+static const char *at(const char *rel) {
+	static char buf[4][FOP_PATH_MAX];
+	static int i;
+	i = (i + 1) % 4;
+	snprintf(buf[i], sizeof(buf[i]), "%s/%s", work, rel);
+	return buf[i];
+}
+
+static void write_file(const char *path, size_t size, unsigned seed) {
+	FILE *f = fopen(path, "wb");
+	CHECK(f);
+	if (!f)
+		return;
+	for (size_t i = 0; i < size; i++)
+		fputc((int)((i * 31 + seed * 7) & 0xFF), f);
+	fclose(f);
+}
+
+static bool exists(const char *path) {
+	struct stat st;
+	return lstat(path, &st) == 0;
+}
+
+static bool same_file(const char *a, const char *b) {
+	FILE *fa = fopen(a, "rb"), *fb = fopen(b, "rb");
+	bool same = fa && fb;
+	while (same) {
+		int ca = fgetc(fa), cb = fgetc(fb);
+		if (ca != cb)
+			same = false;
+		if (ca == EOF || cb == EOF)
+			break;
+	}
+	if (fa)
+		fclose(fa);
+	if (fb)
+		fclose(fb);
+	return same;
+}
+
+/* tree/: a.bin (5000), Кино/b.bin (70000), Кино/Пусто/, 宇多田.txt (0) */
+static void make_tree(const char *rel) {
+	char p[FOP_PATH_MAX];
+	mkdir(at(rel), 0755);
+	snprintf(p, sizeof(p), "%s/a.bin", at(rel));
+	write_file(p, 5000, 1);
+	snprintf(p, sizeof(p), "%s/Кино", at(rel));
+	mkdir(p, 0755);
+	snprintf(p, sizeof(p), "%s/Кино/Пусто", at(rel));
+	mkdir(p, 0755);
+	snprintf(p, sizeof(p), "%s/Кино/b.bin", at(rel));
+	write_file(p, 70000, 2);
+	snprintf(p, sizeof(p), "%s/宇多田.txt", at(rel));
+	write_file(p, 0, 3);
+}
+
+static bool same_tree(const char *a, const char *b) {
+	static const char *const files[] = {"a.bin", "Кино/b.bin", "宇多田.txt"};
+	char pa[FOP_PATH_MAX], pb[FOP_PATH_MAX];
+	for (size_t i = 0; i < sizeof(files) / sizeof(files[0]); i++) {
+		snprintf(pa, sizeof(pa), "%s/%s", a, files[i]);
+		snprintf(pb, sizeof(pb), "%s/%s", b, files[i]);
+		if (!same_file(pa, pb))
+			return false;
+	}
+	snprintf(pb, sizeof(pb), "%s/Кино/Пусто", b);
+	struct stat st;
+	return stat(pb, &st) == 0 && S_ISDIR(st.st_mode);
+}
+
+static int run(int kind, const char *src, const char *dst, struct fop_progress *last) {
+	struct fop_scan scan;
+	int err = fop_scan(src, &scan);
+	if (err)
+		return err;
+	fop *op = fop_start(kind, src, dst, &scan, 0, &err);
+	if (!op)
+		return err;
+	do {
+		fop_get(op, last);
+		usleep(1000);
+	} while (!last->finished);
+	return fop_finish(op);
+}
+
+static void test_scan(void) {
+	struct fop_scan s;
+	make_tree("scan");
+	CHECK(fop_scan(at("scan"), &s) == 0);
+	CHECK(s.files == 3);
+	CHECK(s.dirs == 3);
+	CHECK(s.bytes == 75000);
+	CHECK(s.name_max == strlen("宇多田.txt"));
+	CHECK(!strcmp(s.long_name, "宇多田.txt"));
+	CHECK(fop_scan(at("scan/a.bin"), &s) == 0);
+	CHECK(s.files == 1 && s.dirs == 0 && s.bytes == 5000);
+	CHECK(fop_scan(at("missing"), &s) == -ENOENT);
+
+	s = (struct fop_scan){.files = 3, .dirs = 3, .bytes = 75000};
+	CHECK(fop_need(&s, 0, 2) == 75000);
+	/* 19 blocks of 4096 hold 75000 bytes, plus one per file, plus 2 per folder. */
+	CHECK(fop_need(&s, 4096, 2) == (19 + 3 + 6) * 4096ull);
+	CHECK(fop_need(&s, 4096, 1) == (19 + 3 + 3) * 4096ull);
+	CHECK(fop_remove_tree(at("scan")) == 0);
+	CHECK(!exists(at("scan")));
+}
+
+static void test_unique(void) {
+	char out[FOP_PATH_MAX];
+	mkdir(at("u"), 0755);
+	CHECK(fop_unique(at("u"), "song.mp3", false, out, sizeof(out)) == 0);
+	CHECK(!strcmp(out, at("u/song.mp3")));
+	write_file(at("u/song.mp3"), 1, 0);
+	CHECK(fop_unique(at("u"), "song.mp3", false, out, sizeof(out)) == 0);
+	CHECK(!strcmp(out, at("u/song (2).mp3")));
+	write_file(at("u/song (2).mp3"), 1, 0);
+	CHECK(fop_unique(at("u"), "song.mp3", false, out, sizeof(out)) == 0);
+	CHECK(!strcmp(out, at("u/song (3).mp3")));
+	/* A folder's dot is part of its name; so is a leading dot. */
+	mkdir(at("u/v1.0"), 0755);
+	CHECK(fop_unique(at("u"), "v1.0", true, out, sizeof(out)) == 0);
+	CHECK(!strcmp(out, at("u/v1.0 (2)")));
+	write_file(at("u/.hidden"), 1, 0);
+	CHECK(fop_unique(at("u"), ".hidden", false, out, sizeof(out)) == 0);
+	CHECK(!strcmp(out, at("u/.hidden (2)")));
+	CHECK(fop_unique(at("u"), "song.mp3", false, out, 8) == -ENAMETOOLONG);
+	CHECK(fop_remove_tree(at("u")) == 0);
+}
+
+static void test_copy_move_delete(void) {
+	struct fop_progress p;
+	make_tree("src");
+	CHECK(run(FOP_COPY, at("src"), at("copy"), &p) == 0);
+	CHECK(same_tree(at("src"), at("copy")));
+	CHECK(p.finished && p.err == 0);
+	CHECK(p.index == 3 && p.files == 3);
+	CHECK(p.done == 75000 && p.total == 75000);
+
+	/* A destination that exists is never written to or removed. */
+	mkdir(at("taken"), 0755);
+	write_file(at("taken/keep"), 10, 9);
+	CHECK(run(FOP_COPY, at("src"), at("taken"), &p) == -EEXIST);
+	CHECK(exists(at("taken/keep")) && !exists(at("taken/a.bin")));
+	CHECK(run(FOP_COPY, at("src/a.bin"), at("taken/keep"), &p) == -EEXIST);
+	CHECK(fop_remove_tree(at("taken")) == 0);
+
+	/* A single file. */
+	CHECK(run(FOP_COPY, at("src/Кино/b.bin"), at("b-copy.bin"), &p) == 0);
+	CHECK(same_file(at("src/Кино/b.bin"), at("b-copy.bin")));
+	CHECK(run(FOP_DELETE, at("b-copy.bin"), NULL, &p) == 0);
+	CHECK(!exists(at("b-copy.bin")));
+
+	/* Move on one file system: a rename. */
+	CHECK(run(FOP_MOVE, at("copy"), at("moved"), &p) == 0);
+	CHECK(!exists(at("copy")));
+	CHECK(same_tree(at("src"), at("moved")));
+
+	/* Delete counts the files it removes. */
+	CHECK(run(FOP_DELETE, at("moved"), NULL, &p) == 0);
+	CHECK(!exists(at("moved")));
+	CHECK(p.index == 3);
+}
+
+/* Move to another file system (/dev/shm when it is one): a copy, then the source goes. */
+static void test_move_across(void) {
+	struct fop_progress p;
+	char other[FOP_PATH_MAX];
+	struct stat a, b;
+	snprintf(other, sizeof(other), "/dev/shm/test_fop.%d", (int)getpid());
+	if (stat("/dev/shm", &a) != 0 || stat(work, &b) != 0 || a.st_dev == b.st_dev) {
+		printf("test_fop: no second file system, move across skipped\n");
+		return;
+	}
+	CHECK(run(FOP_COPY, at("src"), at("across"), &p) == 0);
+	CHECK(run(FOP_MOVE, at("across"), other, &p) == 0);
+	CHECK(!exists(at("across")));
+	CHECK(same_tree(at("src"), other));
+	CHECK(p.done == 75000);
+	CHECK(fop_remove_tree(other) == 0);
+}
+
+/* A cancelled copy leaves nothing behind, whenever the cancel comes. */
+static void test_cancel(void) {
+	struct fop_scan scan;
+	int cancelled = 0;
+	mkdir(at("big"), 0755);
+	write_file(at("big/one.bin"), 3 << 20, 4);
+	write_file(at("big/two.bin"), 3 << 20, 5);
+	CHECK(fop_scan(at("big"), &scan) == 0);
+	for (int i = 0; i < 20; i++) {
+		int err;
+		fop *op = fop_start(FOP_COPY, at("big"), at("big-copy"), &scan, 0, &err);
+		CHECK(op);
+		if (!op)
+			return;
+		usleep((useconds_t)(i * 500));
+		fop_cancel(op);
+		err = fop_finish(op);
+		if (err == -ECANCELED) {
+			cancelled++;
+			CHECK(!exists(at("big-copy")));
+		} else {
+			CHECK(err == 0);
+			CHECK(same_file(at("big/two.bin"), at("big-copy/two.bin")));
+			CHECK(fop_remove_tree(at("big-copy")) == 0);
+		}
+	}
+	CHECK(cancelled > 0);
+	CHECK(fop_remove_tree(at("big")) == 0);
+}
+
+/* A copy that fails half way (an unreadable file) removes what it wrote. */
+static void test_failure_cleanup(void) {
+	struct fop_progress p;
+	if (geteuid() == 0) {
+		printf("test_fop: root reads any file, failure clean-up skipped\n");
+		return;
+	}
+	make_tree("bad");
+	write_file(at("bad/z-locked.bin"), 100, 6);
+	chmod(at("bad/z-locked.bin"), 0);
+	CHECK(run(FOP_COPY, at("bad"), at("bad-copy"), &p) == -EACCES);
+	CHECK(!exists(at("bad-copy")));
+	chmod(at("bad/z-locked.bin"), 0644);
+	CHECK(fop_remove_tree(at("bad")) == 0);
+}
+
+int main(int argc, char **argv) {
+	if (argc < 2) {
+		fprintf(stderr, "usage: test_fop WORKDIR\n");
+		return 2;
+	}
+	snprintf(work, sizeof(work), "%s", argv[1]);
+	fop_remove_tree(work);
+	mkdir(work, 0755);
+	test_scan();
+	test_unique();
+	test_copy_move_delete();
+	test_move_across();
+	test_cancel();
+	test_failure_cleanup();
+	CHECK(fop_remove_tree(at("src")) == 0);
+	printf("test_fop: %s\n", failures ? "FAIL" : "OK");
+	return failures ? 1 : 0;
+}

@@ -16,6 +16,9 @@
 #define MEDIAD_PAGE_MAX 9
 #define MEDIAD_NAME_MAX 48
 
+/* MEDIAD_REQ_LEGACY's u.item.flag that only reads the setting (mediad/daemon.h). */
+#define MEDIAD_LEGACY_GET 0xFF
+
 /* Views beyond enum mdx_view, served by mediad from memory. */
 enum {
 	MEDIAD_V_QUEUE = 32, /* track ids in play order */

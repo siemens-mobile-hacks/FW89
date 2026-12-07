@@ -1,7 +1,8 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * sdk/src on the host: an app's settings (persist, share, bad tables), its files on /data (names,
- * replace, steps, recovery), surfaces (clipping, lines), the volume and the version.
+ * replace, steps, recovery), surfaces (clipping, lines), the volume, the version and the names'
+ * order (fw89_collate, fw89_same_name).
  *   test_sdk WORKDIR
  */
 #include <errno.h>
@@ -12,6 +13,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include <fw89/app.h>
 #include <fw89/audio.h>
 #include <fw89/canvas.h>
 #include <fw89/fs.h>
@@ -226,8 +228,8 @@ static void test_audio(void) {
 	CHECK_INT(pb.volume, 4);
 	CHECK_INT(fw89_audio_open("/card/a.mp3", 0, true), -ENOSYS);
 	CHECK_INT(fw89_audio_set_eq(FW89_EQ_COUNT), -ERANGE);
-	CHECK_INT(fw89_api_version(), 0x0002);
-	CHECK_INT(FW89_API_VERSION, (0 << 8) | 2);
+	CHECK_INT(fw89_api_version(), 0x0005);
+	CHECK_INT(FW89_API_VERSION, (0 << 8) | 5);
 }
 
 /* No mediad and no index: everything is empty or -ENOSYS, nothing crashes. */
@@ -249,6 +251,23 @@ static void test_media(const char *dir) {
 	CHECK_STR(fw89_media_format_name(FW89_FMT_MP3), "MP3");
 }
 
+/* Names as Files sorts them: numbers by value, case and accents ignored, then bytes. */
+static void test_names(void) {
+	CHECK_INT(fw89_collate("Track 2.mp3", "Track 10.mp3"), -1);
+	CHECK_INT(fw89_collate("track 10", "Track 9"), 1);
+	CHECK_INT(fw89_collate("Ёлка", "ёлка"), -1);
+	CHECK_INT(fw89_collate("ёлка", "ёлка"), 0);
+	CHECK_INT(fw89_collate("Björk", "Bjorn"), -1);
+	CHECK_INT(fw89_collate("Яблоко", "арбуз"), 1);
+	CHECK(fw89_same_name("Music", "MUSIC"));
+	CHECK(fw89_same_name("Подкасты", "ПОДКАСТЫ"));
+	CHECK(fw89_same_name("Björk.mp3", "BJORK.MP3"));
+	CHECK(!fw89_same_name("Music", "Music2"));
+	CHECK(!fw89_same_name("Track 01", "Track 1"));
+	CHECK(!fw89_same_name("", "a"));
+	CHECK(fw89_same_name("", ""));
+}
+
 int main(int argc, char *argv[]) {
 	if (argc != 2) {
 		fprintf(stderr, "usage: test_sdk WORKDIR\n");
@@ -265,5 +284,6 @@ int main(int argc, char *argv[]) {
 	test_surface();
 	test_audio();
 	test_media(argv[1]);
+	test_names();
 	return check_result("test_sdk");
 }

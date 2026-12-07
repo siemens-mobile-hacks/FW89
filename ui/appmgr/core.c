@@ -28,9 +28,18 @@ void ui_core_init(void) {
 	ui_appmgr_init();
 	if (ui_power.charge_mode)
 		ui_sysmodal_show(UI_SYS_CHARGING, 0);
-	else if (!ui_test.noanim)
+	else if (!ui_test.noanim || ui_power.starting)
 		ui_sysmodal_show(UI_SYS_BOOT, 0);
+	else
+		ui_power_pending_alert();
 	ui_power_inhibit(ui_test.hold);
+}
+
+void ui_core_started(void) {
+	ui_power.starting = false;
+	ui_sdk_started();
+	if (ui_test.noanim && ui_sysmodal_get() == UI_SYS_BOOT)
+		ui_boot_done();
 }
 
 lv_obj_t *ui_root(void) {
@@ -64,14 +73,16 @@ void ui_core_trace(void) {
 	snprintf(printed_path, sizeof(printed_path), "%s", path);
 }
 
-static const char *const commands[] = {
-        "ui-state", "test-cfg", "ui-status", "ui-alert", "ui-bench", "ui-pause", "ui-resume"};
+static const char *const commands[] = {"ui-state", "test-cfg", "ui-status", "ui-alert", "ui-bench",
+        "ui-pause", "ui-resume", "wallpaper"};
 
 bool ui_core_paused(void) {
 	return paused;
 }
 
 int ui_is_command(const char *name) {
+	if (!strcmp(name, "sys"))
+		return 1;
 	for (unsigned i = 0; i < sizeof(commands) / sizeof(commands[0]); i++)
 		if (!strcmp(name, commands[i]))
 			return 1;
@@ -94,6 +105,8 @@ int ui_core_command(int argc, char *argv[]) {
 static int command(int argc, char *argv[]) {
 	const char *bad = NULL, *cmd = argv[0];
 	char path[96];
+	if (!strcmp(cmd, "sys"))
+		return ui_sys_command(argc, argv);
 	if (!strcmp(cmd, "ui-state")) {
 		ui_front_path(path, sizeof(path));
 		printf("ui-state: %s keys %u\n", path, releases);
@@ -114,8 +127,8 @@ static int command(int argc, char *argv[]) {
 			return fail(cmd, "bad", bad);
 		if (ui_status.charging != charging)
 			ui_charger_changed();
-		ui_status_changed();
 		ui_sdk_status_events();
+		ui_status_changed();
 		printf("ui-status: OK\n");
 		return 0;
 	}
@@ -138,7 +151,7 @@ static int command(int argc, char *argv[]) {
 			i++;
 		if (i == sizeof(alerts) / sizeof(alerts[0]))
 			return fail(cmd, "usage",
-			        "low-battery N | battery-empty N | boot | shutdown | charging | none");
+			        "low-battery N | battery-empty N | boot | shutdown [1] | charging | none");
 		if (alerts[i].m == UI_SYS_NONE)
 			ui_sysmodal_close();
 		else
@@ -157,6 +170,17 @@ static int command(int argc, char *argv[]) {
 		lv_obj_invalidate(lv_layer_top());
 		ui_rebuild_all();
 		printf("ui-resume: OK\n");
+		return 0;
+	}
+	if (!strcmp(cmd, "wallpaper")) {
+		if (argc != 2)
+			return fail(cmd, "usage", "PATH | default");
+		int err = ui_wallpaper_set(strcmp(argv[1], "default") ? argv[1] : NULL);
+		if (err < 0) {
+			printf("wallpaper: FAIL %d\n", err);
+			return -1;
+		}
+		printf("wallpaper: OK\n");
 		return 0;
 	}
 	if (!strcmp(cmd, "ui-bench")) {

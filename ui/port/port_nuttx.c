@@ -51,6 +51,7 @@ static struct {
 	int argc, ret;
 	char **argv;
 } cmd = {.mx = PTHREAD_MUTEX_INITIALIZER, .cv = PTHREAD_COND_INITIALIZER};
+static bool started_pending; /* ui_started() waits on cmd.cv until the UI thread took it */
 
 void ui_assert_failed(void) {
 	printf("ui: FAIL LVGL assert\n");
@@ -140,6 +141,11 @@ static void bus_in(void) {
 
 static void command_in(void) {
 	pthread_mutex_lock(&cmd.mx);
+	if (started_pending) {
+		ui_core_started();
+		started_pending = false;
+		pthread_cond_broadcast(&cmd.cv);
+	}
 	if (cmd.pending) {
 		cmd.ret = ui_core_command(cmd.argc, cmd.argv);
 		fflush(stdout);
@@ -172,6 +178,7 @@ static int setup(void) {
 		bus_subscribe(bus, BUS_TOPIC_MEDIA);
 	}
 	ui_sdk_start(bus);
+	ui_power.starting = true;
 #ifdef FW89_DEBUG
 	ui_core_read_cfg(CFG_DATA);
 	ui_core_read_cfg(CFG_CARD);
@@ -235,6 +242,16 @@ int ui_start(void) {
 		return start.ret;
 	cmd.started = true;
 	return 0;
+}
+
+void ui_started(void) {
+	if (!cmd.started)
+		return;
+	pthread_mutex_lock(&cmd.mx);
+	started_pending = true;
+	while (started_pending)
+		pthread_cond_wait(&cmd.cv, &cmd.mx);
+	pthread_mutex_unlock(&cmd.mx);
 }
 
 int ui_command(int argc, char *argv[]) {

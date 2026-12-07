@@ -268,5 +268,61 @@ class Covers(unittest.TestCase):
         self.assertGreaterEqual(checked, 10)
 
 
+class Fit(unittest.TestCase):
+    """mediad/image.h: a picture fitted to a screen (the idle wallpaper), centre-cropped."""
+
+    @classmethod
+    def setUpClass(cls):
+        if not os.environ.get("MEDIATOOL"):
+            raise unittest.SkipTest("MEDIATOOL not set (run through ctest)")
+        from PIL import Image
+
+        cls.dir = WORK / "fit"
+        shutil.rmtree(cls.dir, ignore_errors=True)
+        cls.dir.mkdir(parents=True)
+        wide = Image.new("RGB", (800, 400), (255, 0, 0))
+        wide.paste((0, 0, 255), (400, 0, 800, 400))
+        wide.save(cls.dir / "wide.jpg", quality=95)
+        tall = Image.new("RGBA", (200, 600), (0, 255, 0, 255))
+        tall.paste((255, 255, 255, 255), (0, 200, 200, 400))
+        tall.paste((0, 0, 0, 0), (0, 400, 200, 600))
+        tall.save(cls.dir / "tall.png")
+        big = Image.new("RGB", (4000, 3000), (255, 255, 0))
+        big.paste((0, 255, 255), (0, 1500, 4000, 3000))
+        big.save(cls.dir / "big.jpg", quality=90)
+        Image.new("RGB", (1000, 1000)).save(cls.dir / "huge.png")
+        (cls.dir / "text.jpg").write_text("not a picture")
+
+    def fit(self, name, w, h, *points):
+        return run_tool("fit", self.dir / name, w, h, *(f"{x},{y}" for x, y in points))
+
+    def test_crop_sides(self):
+        """A wide picture loses its sides: red left, blue right at 240x320 and 132x176."""
+        for w, h in ((240, 320), (132, 176)):
+            out = self.fit("wide.jpg", w, h, (w // 4, h // 2), (w * 3 // 4, h // 2))
+            self.assertEqual(out["result"], "ok")
+            self.assertTrue(close(out["points"][0], [255, 0, 0], 24), out)
+            self.assertTrue(close(out["points"][1], [0, 0, 255], 24), out)
+
+    def test_crop_top_bottom_and_upscale(self):
+        """A narrow PNG (scaled up) loses its top and bottom; transparency shows bg 0x102030."""
+        out = self.fit("tall.png", 240, 320, (120, 5), (120, 160), (120, 315))
+        self.assertEqual(out["result"], "ok")
+        for got, want in zip(out["points"], ([0, 255, 0], [255, 255, 255], [16, 32, 48])):
+            self.assertTrue(close(got, want, 8), out)
+
+    def test_big_jpeg_bounded_memory(self):
+        out = self.fit("big.jpg", 240, 320, (120, 40), (120, 280))
+        self.assertEqual(out["result"], "ok")
+        self.assertTrue(close(out["points"][0], [255, 255, 0], 24), out)
+        self.assertTrue(close(out["points"][1], [0, 255, 255], 24), out)
+        self.assertLess(out["mem_peak"], 600 * 1024)
+
+    def test_refused(self):
+        self.assertEqual(self.fit("huge.png", 240, 320)["result"], "too_big")
+        self.assertEqual(self.fit("text.jpg", 240, 320)["result"], "decode")
+        self.assertEqual(self.fit("missing.png", 240, 320)["result"], "missing")
+
+
 if __name__ == "__main__":
     unittest.main()

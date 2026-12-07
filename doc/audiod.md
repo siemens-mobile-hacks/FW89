@@ -145,8 +145,11 @@ within 1.5 dB of each band's gain and within 1 dB where it is 0. In the emulator
 
 Beeps are generated at the output rate and mixed in at -12 dBFS peak, while the music is ducked
 by 12 dB with 5 ms ramps. Key: 1 kHz 25 ms. Confirm: 880 Hz 60 ms, then 1320 Hz 80 ms. Error:
-440 Hz 120 ms twice, 60 ms apart. Warning: 660 Hz 150 ms. A beep with nothing playing starts the
-output at its own rate. Focus: the player and beeps always share the output this way; the
+440 Hz 120 ms twice, 60 ms apart. Warning: 660 Hz 150 ms. `AUDIOD_REQ_BEEP`'s value is the beep in bits 0-7 and a
+level in bits 8-15: 1-15 (`AUDIOD_BEEP_LEVELS`) lowers the -12 dBFS peak by 2.5 dB per step below
+15, 0 (old clients) is the loudest. Settings' key tones (`FW89_SYS_KEY_TONES`) are that level;
+the SDK sends no beep at key tones 0. Beeps go through the media volume like the music. A beep
+with nothing playing starts the output at its own rate. Focus: the player and beeps always share the output this way; the
 `FOCUS` request accepts both and refuses `AUDIOD_FOCUS_CALL` with -ENOTSUP. That slot is for
 calls, which will take the output and pause the player.
 

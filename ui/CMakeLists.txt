@@ -23,5 +23,6 @@ add_library(fw89_ui STATIC ${FW89_UI_SOURCES} port/port_nuttx.c "${gen}/ui_token
 target_include_directories(fw89_ui PUBLIC include PRIVATE "${gen}")
 target_link_libraries(fw89_ui PUBLIC fw89_sdk fw89_sdk_impl PRIVATE fw89_ui_assets fw89_lvgl
 	fw89_text fw89_bus fw89_settings fw89_storaged fw89_powerd fw89_platform fw89_audiod
-	fw89_mediad)
+	fw89_mediad fw89_safefile)
 target_compile_definitions(fw89_ui PRIVATE _POSIX_C_SOURCE=200809L _GNU_SOURCE)
+add_dependencies(fw89_ui fw89_build_info_${FW89_BOARD})

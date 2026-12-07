@@ -61,9 +61,10 @@ static bool chip_ok;
 static bool flash_held_off;
 
 int hal_w2182_power_up(uint32_t *id) {
+	/* The reset pulse puts GPIO3 back at its reset state. */
+	flash_held_off = false;
 	const int ret = w2182_seq_power_up(&io, id);
 	chip_ok = ret == 0;
-	flash_held_off = false;
 	return ret;
 }
 
@@ -105,6 +106,19 @@ void hal_w2182_power_down(void) {
 	w2182_seq_power_down(&io);
 }
 
+int hal_w2182_hold_flash_off(struct hal_w2182_report *r) {
+	struct hal_w2182_report local;
+
+	if (!r)
+		r = &local;
+	flash_held_off = false;
+	const int ret = w2182_seq_hold_flash_off(&io, r);
+	/* On a failure the sequence powered the chip down. */
+	chip_ok = ret == 0;
+	flash_held_off = ret == 0;
+	return ret;
+}
+
 #else
 
 int hal_w2182_power_up(uint32_t *id) {
@@ -138,6 +152,17 @@ int hal_w2182_write(uint32_t reg, uint32_t value) {
 }
 
 void hal_w2182_power_down(void) {
+}
+
+int hal_w2182_hold_flash_off(struct hal_w2182_report *r) {
+	if (r) {
+		r->power_up = -ENODEV;
+		r->gpio = -ENODEV;
+		r->id = 0;
+		r->gpio_0_15 = 0;
+		r->gpio_16_31 = 0;
+	}
+	return -ENODEV;
 }
 
 #endif

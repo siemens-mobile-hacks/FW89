@@ -1,0 +1,136 @@
+/* SPDX-License-Identifier: MIT */
+/*
+ * The Files app (doc/ui/README.md, "File manager"): the drives, folders, the options, the
+ * destination picker, delete, rename, new folder and info. Long operations run on a thread
+ * (fop.h) behind the progress dialog. It uses only the SDK and POSIX.
+ */
+#pragma once
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <time.h>
+
+#include <fw89/fw89.h>
+
+#include "fop.h"
+
+enum files_drive {
+	DRIVE_NONE = -1,
+	DRIVE_PHONE,
+	DRIVE_CARD,
+};
+
+struct files_entry {
+	char *name;
+	bool dir;
+	uint64_t size;
+	time_t mtime;
+	int32_t items; /* folders: the entries in it, -1 until counted */
+};
+
+/* A folder screen's context. */
+struct files_folder {
+	char path[FOP_PATH_MAX];
+	struct files_entry *e;
+	unsigned n;
+	bool stale;           /* read the folder again at the next build */
+	int err;              /* of the last read */
+	char focus_name[256]; /* focus this entry at the next build (a renamed or new one) */
+	fw89_screen *screen;
+	struct files_folder *next; /* the app's folders */
+};
+
+/* The destination picker's context. */
+struct files_pick {
+	int kind;               /* FOP_COPY or FOP_MOVE */
+	char src[FOP_PATH_MAX]; /* what is copied or moved */
+	bool src_dir;
+	char at[FOP_PATH_MAX]; /* the folder shown; "" for the drives */
+	char **dirs;           /* its sub-folders */
+	unsigned ndirs;
+	fw89_screen *from; /* the folder screen it was opened from */
+};
+
+/* A running operation. */
+struct files_op {
+	fop *op;
+	int kind;
+	fw89_screen *screen; /* showing the progress dialog */
+	fw89_screen *from;   /* the folder screen to show the result on */
+	char src[FOP_PATH_MAX], dst[FOP_PATH_MAX];
+	uint32_t files;
+	fw89_timer *poll;
+	bool cancelled;
+};
+
+/* The rename or new-folder editor's state (one editor at a time). */
+struct files_edit {
+	struct files_folder *d;
+	char old[256]; /* the name renamed; "" for a new folder */
+	size_t ext;    /* bytes of the kept extension */
+	int err;       /* why it failed, for the dialog once the editor is gone */
+	int drive;
+};
+
+struct files {
+	fw89_app *app;
+	int sub;
+	uint8_t card; /* enum fw89_card, as last seen */
+	struct files_folder *folders;
+	fw89_screen *front;
+	struct files_op op; /* op.op is NULL when nothing runs */
+	fw89_timer *rescan;
+	unsigned rescan_tries;
+	struct files_edit edit;
+};
+
+struct files *files_of(fw89_screen *s);
+void files_front(fw89_screen *s);
+void files_screen_gone(fw89_screen *s);
+
+/* Drives and paths. */
+int files_drive_of(const char *path);
+const char *files_drive_root(int drive);
+const char *files_drive_name(int drive);
+bool files_drive_ready(int drive);
+/* /data's own folders (apps, cache, settings), which Files doesn't show. */
+bool files_system_dir(const char *dir, const char *name);
+/* "Memory card/Music/Кино" for /card/Music/Кино. */
+void files_display_path(char *buf, size_t len, const char *path);
+/* The longest file name the drive takes, in bytes. */
+size_t files_name_max(int drive);
+/* Free and total bytes of a drive; false when it can't be read. */
+bool files_space(int drive, uint64_t *avail, uint64_t *total, uint64_t *bsize);
+/* "{size} free" */
+void files_free_text(char *buf, size_t len, uint64_t bytes);
+/* fw89_tr(key) with "{name}" replaced by value. */
+const char *files_subst(
+        char *buf, size_t len, const char *key, const char *name, const char *value);
+/* The message for an error of an operation on drive (the card's if it was involved and is gone
+   now: "was removed"). */
+const char *files_error_text(char *buf, size_t len, int err, int drive);
+/* Shows an error dialog with title key on s. */
+void files_error(fw89_screen *s, const char *title_key, int err, int drive);
+
+/* The type of a file by its name. */
+bool files_is_audio(const char *name);
+uint16_t files_icon(const char *name, bool dir);
+
+/* Folders (folder.c). */
+extern const struct fw89_screen_def files_drives_def, files_folder_def;
+void files_push_folder(fw89_app *app, const char *path);
+/* Opens a folder's entry: a folder, a song (in Music), or a toast for other files. */
+void files_open_entry(fw89_screen *s, unsigned row);
+/* Files changed: every folder is read again at its next build; the screen in front now. */
+void files_refresh(struct files *f);
+/* The card went or came: screens on it close or show it. */
+void files_card_changed(struct files *f);
+/* mediad reads the card and /data/music again if path is in them. */
+void files_media_changed(struct files *f, const char *path);
+
+/* Operations (ops.c). */
+void files_options(fw89_screen *s);
+void files_push_picker(fw89_screen *from, int kind, const char *src, bool src_dir);
+void files_push_info(fw89_screen *from, const char *path);
+bool files_busy(struct files *f);

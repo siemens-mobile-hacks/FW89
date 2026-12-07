@@ -52,6 +52,9 @@ add_test(NAME media.tags
 	WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
 set_tests_properties(media.tags PROPERTIES ENVIRONMENT "${FW89_MEDIA_ENV}")
 
+# test_mediad makes only its own directory; with ctest -j it may start before the Python tests
+# have made media-work.
+file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/media-work")
 add_test(NAME media.mediad.unit
 	COMMAND test_mediad "${CMAKE_BINARY_DIR}/media-work/mediad-unit")
 set_tests_properties(media.mediad.unit PROPERTIES ENVIRONMENT "${FW89_MEDIA_ENV}")

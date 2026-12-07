@@ -322,6 +322,25 @@ static void test_beep(void) {
 	audiod_beep_mix(&b, s, 4800);
 	CHECK(!audiod_beep_active(&b));
 	CHECK(s[2 * 4799] == 10000);
+
+	/* Levels (the key tones setting): the loudest is the full -12 dBFS, each step 2.5 dB less. */
+	int peak[AUDIOD_BEEP_LEVELS + 1];
+	for (unsigned int level = 0; level <= AUDIOD_BEEP_LEVELS; level++) {
+		audiod_beep_init(&b);
+		audiod_beep_start(&b, AUDIOD_BEEP_WARNING | level << 8, 48000);
+		memset(s, 0, sizeof(s));
+		audiod_beep_mix(&b, s, 4800);
+		peak[level] = 0;
+		for (unsigned int i = 0; i < 2 * 4800; i++)
+			peak[level] = abs(s[i]) > peak[level] ? abs(s[i]) : peak[level];
+	}
+	CHECK(abs(peak[0] - 8192) <= 2);
+	CHECK(abs(peak[AUDIOD_BEEP_LEVELS] - 8192) <= 2);
+	double db = 20 * log10((double)peak[AUDIOD_BEEP_LEVELS] / peak[1]);
+	CHECK(fabs(db - 2.5 * (AUDIOD_BEEP_LEVELS - 1)) < 0.2);
+	audiod_beep_init(&b);
+	audiod_beep_start(&b, AUDIOD_BEEP_KEY | (AUDIOD_BEEP_LEVELS + 1) << 8, 48000);
+	CHECK(!audiod_beep_active(&b));
 }
 
 /* --- Read-ahead ------------------------------------------------------------------------------ */

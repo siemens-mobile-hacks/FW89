@@ -8,7 +8,6 @@
 #include <string.h>
 
 #include "ui/core.h"
-#include "ui_images.h"
 
 char *ui_strdup(const char *s) {
 	if (!s)
@@ -41,6 +40,7 @@ static void clear_record(fw89_screen *s) {
 	ui_strset(&s->sk_right, NULL);
 	ui_strset(&s->text, NULL);
 	ui_strset(&s->hint, NULL);
+	ui_strset(&s->list_path, NULL);
 	s->sk_icon = FW89_ICON_NONE;
 	s->body = UI_BODY_NONE;
 	s->title_data = false;
@@ -74,7 +74,7 @@ void ui_screen_build(fw89_screen *s) {
 	ui_set_bg(s->obj, UI_C_BG, LV_OPA_COVER);
 	if (s->wall) {
 		lv_obj_t *wall = lv_image_create(s->obj);
-		lv_image_set_src(wall, ui_img_wall[ui_theme_get()]);
+		lv_image_set_src(wall, ui_wallpaper());
 	}
 	s->status = ui_statusbar_create(s->obj, !s->noclock);
 	s->counter = NULL;
@@ -229,6 +229,12 @@ void fw89_list(fw89_screen *s, unsigned count, int kind, fw89_row_fn row, unsign
 		s->list.scroll = 0;
 		s->list.has_state = true;
 	}
+	if (!s->building)
+		fw89_screen_rebuild(s);
+}
+
+void fw89_list_path(fw89_screen *s, const char *path) {
+	ui_strset(&s->list_path, path);
 	if (!s->building)
 		fw89_screen_rebuild(s);
 }

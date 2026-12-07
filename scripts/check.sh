@@ -100,6 +100,14 @@ emu_tests() {
 	# T5.4 player: every built-in sample from the idle screen against the host render, the Music
 	# walk against test/emu/<board>/goldens/player-*.png, a card's track
 	emu_test player 'el71 s75' '^(play|ui|card|0[1-6]-|FAIL|PASS)' test/emu/player_test.py --no-build
+	# T6.1 idle screen, menu and keypad lock: test/ui/idle.walk and test/emu/idle-apps.walk against
+	# test/emu/<board>/goldens/idle-*.png (every app from the menu and back), the lock's event log,
+	# the idle widget's play/pause on the WAV capture, the user wallpaper
+	emu_test idle 'el71 s75' '^(lock|widget|wallpaper|FAIL|PASS)' test/emu/idle_test.py --no-build
+	# T6.2 files: test/emu/files.walk against test/emu/<board>/goldens/files-*.png (copy, move,
+	# delete, rename, new folder, Unicode names, the card pulled mid-copy), /data checked with
+	# "fw89 card tree", the card image on the host and with fsck.vfat -n
+	emu_test files 'el71 s75' '^(files_test|FAIL|PASS)' test/emu/files_test.py --no-build
 	# T7.5 RAM boot: the bare and fw89 payloads through the bsp's boot.sh in serial-boot mode;
 	# display, keys, power-info, a quiet tone, a read-only card, stock PMIC writes only, and the
 	# flash byte-identical afterwards. T3.4b: the fw89 payload with an MMC card (the owner's S75
@@ -113,6 +121,12 @@ emu_tests() {
 	# and switching on with END (screenshots in tmp/powerd-shots)
 	emu_test powerd 'el71 s75' '^(start|gauge|status|sleep|after reset|low|empty|charge|FAIL|PASS)' \
 		test/emu/powerd_test.py --no-build
+	# T6.3 Settings and About: test/ui/settings.walk against the settings-* goldens, every setting
+	# changed by keys and kept over a restart (fw89 sys), brightness on the PMIC trace, volume in the
+	# WAV, language in a screenshot, fw89 sys reset
+	emu_test settings 'el71 s75' \
+		'^(defaults|changed|after restart|brightness|reset|volume|default volume|FAIL|PASS)' \
+		test/emu/settings_test.py --no-build
 	# S8.2 GSM sync: power scan, FCCH and SCH of the emulator's cell (BSIC, frame number); a HAL-test
 	# suite that builds its own image, named after the instance
 	emu_test gsm-sync 'el71 s75' '^(PASS|FAIL|[a-z0-9]+: BSIC)' test/emu/gsm-sync/run.py

@@ -27,7 +27,7 @@ static const struct settings_key audio_keys[] = {
         SETTINGS_KEY_INT(KEY_EQ, "eq", AUDIOD_EQ_FLAT, 0, AUDIOD_EQ_PRESETS - 1),
         SETTINGS_KEY_BLOB(
                 KEY_EQ_CUSTOM, "eq_custom", eq_custom_default, AUDIOD_EQ_BANDS, AUDIOD_EQ_BANDS),
-        SETTINGS_KEY_BOOL(KEY_PAUSE_ON_UNPLUG, "pause_on_unplug", 1),
+        SETTINGS_KEY_BOOL(KEY_PAUSE_ON_UNPLUG, "pause_on_unplug", AUDIOD_PAUSE_ON_UNPLUG_DEFAULT),
         SETTINGS_KEY_STR(KEY_RESUME_PATH, "resume_path", "", SETTINGS_VALUE_MAX),
         SETTINGS_KEY_INT(KEY_RESUME_MS, "resume_ms", 0, 0, INT32_MAX),
 };
@@ -197,6 +197,7 @@ static int handle(struct service *s, const struct bus_msg *req, struct audiod_st
 			return player_beep(s->pl, m->u.value);
 		case AUDIOD_REQ_STATUS:
 			player_status(s->pl, reply);
+			reply->flags = s->pause_on_unplug ? AUDIOD_FLAG_PAUSE_ON_UNPLUG : 0;
 			*with_status = true;
 			return 0;
 		case AUDIOD_REQ_FOCUS:

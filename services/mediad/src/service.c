@@ -128,6 +128,13 @@ void mediad_destroy(struct mediad *md) {
 	md_free(md);
 }
 
+void mediad_set_legacy(struct mediad *md, uint8_t legacy, bool reparse) {
+	if (legacy != md->cfg.legacy)
+		reparse = true;
+	md->cfg.legacy = legacy;
+	md->reparse = md->reparse || reparse;
+}
+
 int mediad_scan_start(struct mediad *md) {
 	return md_scan_start(md);
 }

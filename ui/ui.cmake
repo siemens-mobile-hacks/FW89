@@ -16,6 +16,8 @@
 #       ui_strings.[ch] tools/i18n/gen_strings.py, from assets/strings
 #       ui_images.[ch]  tools/ui/gen_images.py: wallpaper and boot image, from doc/ui/tokens.json
 #                       and assets/images/boot
+#       fw89_build.h    tools/buildinfo.py: the phone and the build for fw89_device_info(), by
+#                       target fw89_build_info_<board>, which runs on every build (the git commit)
 #     and sets FW89_UI_ASSETS (the fonts, strings and images, C files compiled without warnings)
 #     in the caller.
 #   fw89_ui_lvgl(<target>)  LVGL as a static library with ui/port/lv_conf.h.
@@ -38,6 +40,7 @@ set(FW89_UI_SOURCES
 	${FW89_UI_DIR}/appmgr/core.c
 	${FW89_UI_DIR}/appmgr/screen.c
 	${FW89_UI_DIR}/appmgr/state.c
+	${FW89_UI_DIR}/appmgr/wallpaper.c
 	${FW89_UI_DIR}/chrome/chrome.c
 	${FW89_UI_DIR}/chrome/layer.c
 	${FW89_UI_DIR}/i18n/i18n.c
@@ -120,6 +123,10 @@ function(fw89_ui_generate dir board)
 		DEPENDS "${root}/tools/ui/gen_images.py" "${root}/doc/ui/tokens.json"
 			"${root}/assets/images/boot/boot-source.webp"
 		COMMENT "UI images (${board})" VERBATIM)
+	add_custom_target(fw89_build_info_${board}
+		COMMAND "${py}" "${root}/tools/buildinfo.py" --board ${board} --out "${dir}/fw89_build.h"
+		BYPRODUCTS "${dir}/fw89_build.h"
+		COMMENT "Build info (${board})" VERBATIM)
 	set(FW89_UI_ASSETS ${font_files} "${dir}/ui_strings.c" "${dir}/ui_images.c" PARENT_SCOPE)
 endfunction()
 

@@ -87,6 +87,9 @@ const char *ui_tr(const char *key);
 const char *ui_trn(const char *key, long n, char *buf, size_t len);
 /* "Sun, 6 Dec" */
 void ui_date_short(char *buf, size_t len, int wday, int mday, int mon);
+/* "3.0 GB", "512 KB" (the mockup's size()); "3.0 GB free" */
+void ui_size_text(char *buf, size_t len, uint64_t bytes);
+void ui_free_text(char *buf, size_t len, uint64_t bytes);
 
 /* --- Test configuration and status (ui/appmgr/state.c) -------------------------------------- */
 
@@ -96,8 +99,11 @@ struct ui_test_cfg {
 	bool hold;           /* toasts, the HUD, the lock hint and multi-tap letters stay until a key */
 	int clock_min;       /* fixed clock, minutes after midnight; -1 for the real one */
 	int year, mon, mday; /* fixed date; year 0 for the real one */
+	bool build_fixed;    /* fw89_device_info gives a fixed commit and build date */
 };
 extern struct ui_test_cfg ui_test;
+/* "fw89 sys [reset]" (ui/sdk). */
+int ui_sys_command(int argc, char *argv[]);
 
 struct ui_status {
 	uint8_t battery; /* percent */
@@ -106,6 +112,7 @@ struct ui_status {
 	int8_t playing; /* -1 nothing queued, 0 paused, 1 playing */
 	bool locked;
 	bool h24;
+	int16_t tz_min; /* the time zone's UTC offset (fw89_sys FW89_SYS_TIMEZONE_MIN) */
 };
 extern struct ui_status ui_status;
 
@@ -217,6 +224,7 @@ struct fw89_screen {
 	uint16_t sk_icon;
 	enum ui_body body;
 	struct ui_list_state list;
+	char *list_path; /* the path line above the list (fw89_list_path) */
 	char *text; /* text view; empty state line */
 	char *hint; /* empty state hint */
 	uint16_t empty_icon;
@@ -268,6 +276,15 @@ void ui_status_changed(void);
 void ui_bench(void);
 /* The app's timers and event subscriptions go when it closes (ui/sdk). */
 void ui_sdk_app_closed(fw89_app *app);
+
+/* The wallpaper (ui/appmgr/wallpaper.c): the user's picture if one is set, else the theme's. */
+#define UI_WALLPAPER_FILE "/data/settings/wallpaper"
+const lv_image_dsc_t *ui_wallpaper(void);
+bool ui_wallpaper_custom(void);
+/* Reads the stored picture (at start). */
+void ui_wallpaper_load(void);
+/* Fits the picture at path to the screen and stores it; NULL for the theme's. 0 or -errno. */
+int ui_wallpaper_set(const char *path);
 
 /* The LVGL screen everything is drawn on. */
 lv_obj_t *ui_root(void);
@@ -348,11 +365,20 @@ enum ui_sysmodal {
 void ui_clock_text(char *buf, size_t len);
 /* The version the boot screen shows (the mockup's; the build has none yet). */
 #define UI_FW_VERSION "FW89 0.1.0-dev"
-/* The boot screen stays this long after start, unless test-cfg noanim=1. */
+/* The boot screen stays until the start is done (ui_core_started), and at least this long unless
+   test-cfg noanim=1. */
 #define UI_BOOT_MS 1500
+/* The shutdown screen's step, ui_sysmodal_show()'s value for UI_SYS_SHUTDOWN. */
+enum {
+	UI_SHUTDOWN_FILES,
+	UI_SHUTDOWN_AUDIO,
+};
+/* "Stopping audio" shows at least this long before "Saving files". */
+#define UI_SHUTDOWN_AUDIO_MS 500
 /*
- * Shows the shutdown screen; a second later the port syncs the files and switches the phone off
- * (ui_port_switch_off). With test-cfg hold=1 the phone stays on the screen.
+ * Shows the shutdown screen and stops audiod if something is playing or paused; a second later
+ * the port has powerd sync the files and switch the phone off (ui_port_switch_off). With
+ * test-cfg hold=1 the phone stays on the screen.
  */
 void ui_switch_off(void);
 /* The charger went in or out: closes the battery warnings and says so in a toast. */
@@ -368,6 +394,8 @@ void ui_layer_tick(void);
 void ui_layer_close_transient(void);
 bool ui_layer_transient(void);
 void ui_layer_rebuild(void);
+/* The status changed: the charging screen's clock and level, in place. */
+void ui_layer_status(void);
 /* Appends "+poweroff", "+lock", "+hud", "+toast" for what the layer shows. */
 void ui_layer_path(char *buf, size_t len);
 
@@ -382,6 +410,9 @@ struct ui_power {
 	bool swallow;       /* the rest of a key that woke the screen */
 	uint8_t swallow_code;
 	uint16_t mv;
+	bool starting;     /* the services are still starting (ui/port): the boot screen stays */
+	int pending_alert; /* enum powerd_alert_id that came before the boot screen closed, or 0 */
+	int pending_value;
 };
 extern struct ui_power ui_power;
 /* A key: tells powerd, returns false if it only woke the screen. */
@@ -398,6 +429,10 @@ void ui_autolock(void);
 void ui_power_alert(int alert, int value);
 void ui_power_switched_on(void);
 void ui_power_shutdown_shown(void);
+/* Shows the alert kept while the boot screen was up. */
+void ui_power_pending_alert(void);
+/* Closes the boot screen and shows that alert. */
+void ui_boot_done(void);
 
 /* Status inputs changed (ui-status, storaged): sends the apps the events for what changed since
    the last call. */
@@ -409,8 +444,12 @@ void ui_sdk_bus_in(const struct bus_msg *m);
 /* At start (ui/port, after the bus is open): the card's state from storaged and the persisted
    phone settings (fw89_sys_*), before the test configuration and ui_core_init. */
 void ui_sdk_start(struct bus *bus);
+/* The services started after the UI (ui_core_started): the playback state and the queue again. */
+void ui_sdk_started(void);
 /* The card's state as storaged reported it (enum fw89_card). */
 extern uint8_t ui_card_state;
+/* Free bytes on the mounted card; false without one. */
+bool ui_card_free(uint64_t *bytes);
 /* The last playback state audiod reported, and the queue as mediad reported it. */
 struct fw89_playback;
 struct fw89_now;

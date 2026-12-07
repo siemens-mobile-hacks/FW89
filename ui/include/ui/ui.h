@@ -7,16 +7,21 @@
 
 #include <stdint.h>
 
-/* Starts the UI thread: display, LVGL, the app manager and its home screen. Returns 0 or a
-   negative errno. Prints nothing unless a test configuration asks for traces. */
+/* Starts the UI thread: display, LVGL, the app manager and its home screen under the boot (or
+   charging) screen. Returns 0 or a negative errno. Prints nothing unless a test configuration
+   asks for traces. */
 int ui_start(void);
+/* The rest of the start (DSP, audiod, mediad) is done: the boot screen closes, and the UI reads
+   the playback state and the queue again. Returns once the UI thread has taken it. */
+void ui_started(void);
 
 /*
  * Runs a UI console command on the UI thread and waits for it (debug builds; fw89 <command>):
  *   ui-state                    current app, screen and overlay
  *   test-cfg KEY=VALUE...       test settings (fixed clock, no animations, ...; ui/README.md)
  *   ui-status KEY=VALUE...      status bar inputs until the services publish them
- *   ui-alert low-battery N | battery-empty N | none
+ *   ui-alert low-battery N | battery-empty N | boot | shutdown [1: the audio step] | charging
+ *            | none
  *   ui-bench                    list render time, update rate, LVGL heap
  *   ui-pause, ui-resume         stop drawing and taking keys, and start again
  * Returns 0, or -1 for an unknown command or a failure (printed as "<command>: FAIL ...").

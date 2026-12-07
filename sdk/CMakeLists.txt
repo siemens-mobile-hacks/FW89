@@ -21,9 +21,10 @@ add_library(fw89_sdk_impl STATIC
 	src/port.c
 	src/settings.c
 	src/surface.c
+	src/text.c
 )
 add_dependencies(fw89_sdk_impl fw89_sdk_api_check)
 target_include_directories(fw89_sdk_impl PUBLIC src PRIVATE .)
 target_link_libraries(fw89_sdk_impl PUBLIC fw89_sdk PRIVATE fw89_settings fw89_safefile fw89_path
-	fw89_bus fw89_audiod fw89_mediad)
+	fw89_text fw89_bus fw89_audiod fw89_mediad)
 target_compile_definitions(fw89_sdk_impl PRIVATE _POSIX_C_SOURCE=200809L)

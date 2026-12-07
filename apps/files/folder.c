@@ -1,0 +1,280 @@
+/* SPDX-License-Identifier: MIT */
+/* The drives and folder screens (doc/ui/README.md, "files", "folder", "folder-empty", "no-card").
+ */
+#include <dirent.h>
+#include <errno.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+
+#include "files.h"
+
+/* --- Reading a folder ----------------------------------------------------------------------- */
+
+static void free_entries(struct files_folder *d) {
+	for (unsigned i = 0; i < d->n; i++)
+		free(d->e[i].name);
+	free(d->e);
+	d->e = NULL;
+	d->n = 0;
+}
+
+static int by_name(const void *pa, const void *pb) {
+	const struct files_entry *a = pa, *b = pb;
+	if (a->dir != b->dir)
+		return a->dir ? -1 : 1;
+	return fw89_collate(a->name, b->name);
+}
+
+static int load(struct files_folder *d) {
+	char p[FOP_PATH_MAX];
+	unsigned cap = 0;
+	free_entries(d);
+	d->stale = false;
+	DIR *dir = opendir(d->path);
+	if (!dir)
+		return d->err = -errno;
+	d->err = 0;
+	struct dirent *de;
+	while ((de = readdir(dir))) {
+		struct stat st;
+		if (!strcmp(de->d_name, ".") || !strcmp(de->d_name, "..") ||
+		        files_system_dir(d->path, de->d_name))
+			continue;
+		if (snprintf(p, sizeof(p), "%s/%s", d->path, de->d_name) >= (int)sizeof(p) ||
+		        stat(p, &st) != 0)
+			continue;
+		if (d->n == cap) {
+			cap = cap ? cap * 2 : 32;
+			struct files_entry *ne = realloc(d->e, cap * sizeof(*ne));
+			if (!ne)
+				break;
+			d->e = ne;
+		}
+		struct files_entry *e = &d->e[d->n];
+		if (!(e->name = strdup(de->d_name)))
+			break;
+		e->dir = S_ISDIR(st.st_mode);
+		e->size = e->dir ? 0 : (uint64_t)st.st_size;
+		e->mtime = st.st_mtime;
+		e->items = -1;
+		d->n++;
+	}
+	closedir(dir);
+	if (d->n > 1)
+		qsort(d->e, d->n, sizeof(d->e[0]), by_name);
+	return 0;
+}
+
+static int32_t count_items(const char *dir) {
+	DIR *d = opendir(dir);
+	int32_t n = 0;
+	if (!d)
+		return 0;
+	struct dirent *de;
+	while ((de = readdir(d)))
+		if (strcmp(de->d_name, ".") && strcmp(de->d_name, "..") &&
+		        !files_system_dir(dir, de->d_name))
+			n++;
+	closedir(d);
+	return n;
+}
+
+void files_refresh(struct files *f) {
+	for (struct files_folder *d = f->folders; d; d = d->next) {
+		d->stale = true;
+		fw89_screen_rebuild(d->screen);
+	}
+	if (f->front)
+		fw89_screen_rebuild(f->front);
+}
+
+void files_card_changed(struct files *f) {
+	files_refresh(f);
+}
+
+/* --- Drives --------------------------------------------------------------------------------- */
+
+static void drives_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
+	(void)s;
+	static char sub[48];
+	uint64_t avail, total;
+	struct fw89_status st;
+	r->icon = i == DRIVE_CARD ? FW89_ICON_SIM_CARD : FW89_ICON_DEVICE_MOBILE;
+	r->label = files_drive_name((int)i);
+	if (files_space((int)i, &avail, &total, NULL)) {
+		files_free_text(sub, sizeof(sub), avail);
+		r->sub = sub;
+		r->usage = (int16_t)((total - avail) * 1000 / total);
+		return;
+	}
+	fw89_status_get(&st);
+	if (i == DRIVE_CARD) {
+		r->sub = fw89_tr(st.card == FW89_CARD_FAILED ? "files.card_failed" : "files.not_inserted");
+		r->flags |= FW89_ROW_DIM;
+	}
+}
+
+static void drives_build(fw89_screen *s) {
+	files_front(s);
+	fw89_title(s, fw89_tr("files.name"));
+	fw89_list(s, 2, FW89_ROW_DOUBLE, drives_row, 0);
+	fw89_softkeys(s, NULL, FW89_ICON_CHECK, fw89_tr("ui.back"));
+}
+
+static void drives_activate(fw89_screen *s, unsigned row) {
+	struct fw89_status st;
+	if (files_drive_ready((int)row)) {
+		files_push_folder(fw89_screen_app(s), files_drive_root((int)row));
+		return;
+	}
+	fw89_status_get(&st);
+	fw89_toast(fw89_tr(st.card == FW89_CARD_FAILED ? "files.card_failed" : "files.insert_card"),
+	        FW89_ICON_SIM_CARD);
+}
+
+const struct fw89_screen_def files_drives_def = {.id = "drives",
+        .build = drives_build,
+        .activate = drives_activate,
+        .destroy = files_screen_gone};
+
+/* --- Folders -------------------------------------------------------------------------------- */
+
+static struct files_folder *folder_of(fw89_screen *s) {
+	return fw89_screen_ctx(s);
+}
+
+static void folder_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
+	static char sub[48];
+	struct files_folder *d = folder_of(s);
+	struct files_entry *e = &d->e[i];
+	r->icon = files_icon(e->name, e->dir);
+	r->label = e->name;
+	r->flags = FW89_ROW_DATA | (e->dir ? FW89_ROW_ACCENT : 0);
+	if (e->dir) {
+		if (e->items < 0) {
+			char p[FOP_PATH_MAX];
+			int n = snprintf(p, sizeof(p), "%s/%s", d->path, e->name);
+			e->items = n < (int)sizeof(p) ? count_items(p) : 0;
+		}
+		r->sub = fw89_trn("files.items", e->items, sub, sizeof(sub));
+	} else {
+		fw89_format_size(sub, sizeof(sub), e->size);
+		r->sub = sub;
+	}
+}
+
+static const char *folder_title(struct files_folder *d) {
+	int drive = files_drive_of(d->path);
+	if (!strcmp(d->path, files_drive_root(drive)))
+		return files_drive_name(drive);
+	return fw89_path_name(d->path);
+}
+
+static void folder_build(fw89_screen *s) {
+	struct files_folder *d = folder_of(s);
+	char buf[96];
+	files_front(s);
+	fw89_title_data(s, folder_title(d));
+	if (!files_drive_ready(files_drive_of(d->path))) {
+		free_entries(d);
+		d->stale = true;
+		fw89_empty(s, FW89_ICON_SIM_CARD, fw89_tr("files.no_card"), fw89_tr("files.no_card_hint"));
+		fw89_softkeys(s, NULL, FW89_ICON_NONE, fw89_tr("ui.back"));
+		return;
+	}
+	if (d->stale)
+		load(d);
+	if (d->err) {
+		fw89_empty(s, FW89_ICON_FOLDER_OPEN, fw89_tr("files.cant_open"),
+		        files_error_text(buf, sizeof(buf), d->err, files_drive_of(d->path)));
+		fw89_softkeys(s, NULL, FW89_ICON_NONE, fw89_tr("ui.back"));
+		return;
+	}
+	if (!d->n) {
+		fw89_empty(s, FW89_ICON_FOLDER_OPEN, fw89_tr("files.folder_empty"),
+		        fw89_tr("files.folder_empty_hint"));
+		fw89_softkeys(s, fw89_tr("ui.options"), FW89_ICON_NONE, fw89_tr("ui.back"));
+		return;
+	}
+	fw89_list(s, d->n, FW89_ROW_DOUBLE, folder_row, 0);
+	if (d->focus_name[0]) {
+		for (unsigned i = 0; i < d->n; i++)
+			if (!strcmp(d->e[i].name, d->focus_name))
+				fw89_list_set_focus(s, i);
+		d->focus_name[0] = '\0';
+	}
+	fw89_softkeys(s, fw89_tr("ui.options"), FW89_ICON_CHECK, fw89_tr("ui.back"));
+}
+
+static bool folder_key(fw89_screen *s, const struct fw89_key *k) {
+	struct files_folder *d = folder_of(s);
+	if (k->type != FW89_KEY_PRESS || k->role != FW89_ROLE_SOFT_LEFT)
+		return false;
+	if (files_drive_ready(files_drive_of(d->path)) && !d->err)
+		files_options(s);
+	return true;
+}
+
+void files_open_entry(fw89_screen *s, unsigned row) {
+	struct files_folder *d = folder_of(s);
+	char p[FOP_PATH_MAX];
+	if (row >= d->n)
+		return;
+	struct files_entry *e = &d->e[row];
+	if (snprintf(p, sizeof(p), "%s/%s", d->path, e->name) >= (int)sizeof(p))
+		return;
+	if (e->dir) {
+		files_push_folder(fw89_screen_app(s), p);
+	} else if (files_is_audio(e->name)) {
+		/* The folder becomes the queue; Now playing opens in Music and Back returns here. */
+		if (fw89_media_play_file(p) == 0)
+			fw89_app_start("music", "now-playing");
+		else
+			fw89_toast(fw89_tr("files.cant_play"), FW89_ICON_WARNING | FW89_ICON_FILL);
+	} else {
+		fw89_toast(fw89_tr("files.no_viewer"), FW89_ICON_INFO | FW89_ICON_FILL);
+	}
+}
+
+static const char *folder_where(fw89_screen *s) {
+	return folder_title(folder_of(s));
+}
+
+static void folder_destroy(fw89_screen *s) {
+	struct files_folder *d = folder_of(s);
+	struct files *f = files_of(s);
+	files_screen_gone(s);
+	for (struct files_folder **p = &f->folders; *p; p = &(*p)->next) {
+		if (*p == d) {
+			*p = d->next;
+			break;
+		}
+	}
+	free_entries(d);
+	free(d);
+}
+
+const struct fw89_screen_def files_folder_def = {.id = "folder",
+        .build = folder_build,
+        .key = folder_key,
+        .activate = files_open_entry,
+        .destroy = folder_destroy,
+        .where = folder_where};
+
+void files_push_folder(fw89_app *app, const char *path) {
+	struct files *f = fw89_app_data(app);
+	struct files_folder *d = calloc(1, sizeof(*d));
+	if (!d)
+		return;
+	snprintf(d->path, sizeof(d->path), "%s", path);
+	d->stale = true;
+	d->screen = fw89_screen_push(app, &files_folder_def, d);
+	if (!d->screen) {
+		free(d);
+		return;
+	}
+	d->next = f->folders;
+	f->folders = d;
+}

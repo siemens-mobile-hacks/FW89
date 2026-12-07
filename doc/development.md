@@ -805,14 +805,17 @@ thread's high-water mark above 3/4 prints `fw89: stack high <command> <used> of 
 | `fw89 fs rate SECONDS F` | the stress pattern in a fresh `/data/rate` for SECONDS of phone time, printing the updates in each 5 s window (`fs: rate <s> <n>`, then `fs: rate done <n> in <ms>`) |
 | `fw89 card info` | storaged's state and platform/sd's counters: `card: info state <none\|mounted\|failed> error <e> blocks <n> sdhc <0\|1> clock <Hz> gen <n> cd <high\|low> probes <n> read <blocks> written <blocks> retries <n> errors <n> cd-events <n>` |
 | `fw89 card sum PATH`, `card raw N` | CRC-32 (zlib's) of a file read in 32 KiB pieces, PATH may hold single spaces: `card: sum <size> <crc> us <us> kib/s <k>`; N blocks read from block 0 through platform/sd: `card: raw <n> us <us> kib/s <k>` (emulated time) |
+| `fw89 card tree DIR` | Every file under DIR (on `/card` or `/data`, single spaces allowed) with its size and CRC-32, and every folder: `card: tree <size> <crc> <path under DIR>`, `card: tree dir <path>`, then `card: tree done <files>` (T6.2) |
 | `fw89 rww [SECONDS] [HOLD_US]` | the read-while-write proof: littlefs writes for SECONDS (5) with every program and erase holding its partition busy for HOLD_US (15000), while the tick runs from flash; `rww: ops <n> at <lo>-<hi> … ticks <n> expected <n> OK\|FAIL` |
 | `fw89 tone FREQ SECONDS [VOLUME [speaker\|headset]]` | plays a sine of FREQ Hz computed on the ARM at 44.1 kHz mono through platform/dsp, at volume step 1–16 (default: the board's starting step) on the loudspeaker or the headset: `tone: start freq=… seconds=… volume=… output=…`, then `tone: done blocks=<n> underruns=<n> silence=<n>` or `tone: FAIL <step> <errno>`. Debug builds also play `tone 440 3` on the headset when the play/pause key is held (on the EL71 the side key the bsp calls PTT), for runs without a console |
 | `fw89 dsp-info` | `dsp-info: state=<0\|-errno> mask=0x<id> personality=<name> volume=<step> power=<on\|gated\|pw_down>`, the stream line (bytes, records, words, source address, boot time, SHA-256, accepted), a line per pipe (sent, rejected, timeouts, longest µs) and the PCM counters |
 | `fw89 dsp-power down\|wake` | PW_DOWN, or clock gating when the stream refuses it, and the wake-up: `dsp-power: <down\|wake> <0\|-errno>` |
 | `fw89 ui-state` | `ui-state: <path> keys <n>`: what the UI shows and how many key releases it has handled. The path is `home`, `menu`, `switcher` or `<app>/<screen>`, plus what is over it: `+sheet`, `+dialog`, `+progress`, `+symbols`, `+poweroff`, `+lowbattery`, `+batteryempty`, `+boot`, `+shutdown`, `+charging`, `+lock`, `+hud`, `+toast` |
-| `fw89 test-cfg KEY=VALUE…` | UI test settings (`test-cfg: OK`): `trace=1` (prints `ui: key <type> <role>` per key and `ui: shown <path> keys <n>` whenever the screen has changed and is drawn), `noanim=1`, `hold=1`, `clock=HH:MM\|off`, `date=YYYY-MM-DD`, `lang=en\|ru`, `theme=dark\|light` (`ui/appmgr/state.c`). The same `KEY=VALUE` lines are read at start from `/data/fw89-test.cfg`, then `/card/fw89-test.cfg` |
+| `fw89 test-cfg KEY=VALUE…` | UI test settings (`test-cfg: OK`): `trace=1` (prints `ui: key <type> <role>` per key, `ui: locked, key <code> blocked` per key press the keypad lock stops, and `ui: shown <path> keys <n>` whenever the screen has changed and is drawn), `noanim=1`, `hold=1`, `clock=HH:MM\|off`, `date=YYYY-MM-DD`, `lang=en\|ru`, `theme=dark\|light`, `build=fixed\|real` (About's commit `0000000` and build date 2026-12-06, for goldens) (`ui/appmgr/state.c`). The same `KEY=VALUE` lines are read at start from `/data/fw89-test.cfg`, then `/card/fw89-test.cfg` |
 | `fw89 ui-status KEY=VALUE…` | the status the services will publish, set by hand: `batt=0..100`, `charging`, `card`, `play=none\|paused\|playing`, `locked`, `h24` |
+| `fw89 sys [reset]` | every phone setting as `fw89_sys_get` gives it, `-` where there is none (`sys: language=<n> clock_24h=<n> timezone_min=<n> volume=<n> key_tones=<n> eq=<n> pause_on_unplug=<n> brightness=<n> backlight_s=<n> autolock_s=<n> legacy_cp1251=<n> key_clicks=<n> slider_lock=<n>`, then `sys: OK`); `reset` is `fw89_sys_reset` (`sys: OK` or `sys: FAIL <errno>`) (`ui/sdk/sdk_ui.c`) |
 | `fw89 ui-alert low-battery N\|battery-empty N\|boot\|shutdown\|charging\|none` | shows a system screen or dialog (`ui-alert: OK`) |
+| `fw89 wallpaper PATH\|default` | fits a JPEG or PNG to the screen and keeps it as the idle wallpaper (`/data/settings/wallpaper`, the SDK's `fw89_wallpaper_set`), or goes back to the theme's: `wallpaper: OK` or `wallpaper: FAIL <errno>` |
 | `fw89 ui-bench` | `ui-bench: full-screen list render+update avg <us> us (<n> frames/s), list step avg <us> us` and `ui-bench: heap <bytes> bytes, used <n>, max used <n>, frag <n> %` (LVGL's heap) |
 | `fw89 ui-pause`, `fw89 ui-resume` | stop and restart the UI's drawing and key handling; `display-test` and `key-log` pause it first, and it stays paused until `ui-resume` |
 | `fw89 stack [fill LEFT]` | the command thread's high-water mark: `fw89: stack <used> of <size>` (`fw89: stack unknown` without stack colouring); `fill` first uses the stack down to about LEFT bytes above its bottom, to test the warning and the margin check |
@@ -913,7 +916,20 @@ above, `key ROLE[:long]` presses a key by role (or `0`–`9`, `star`, `hash`), `
   image, waits for `input: END released`, sends the walk with `trace=1` and waits for each key's
   `ui: shown … keys <n>`; screenshots go to `build/run/<name>/` and are compared with
   `test/emu/<board>/goldens/uidemo-NAME.png`. It ends with `ui-bench`. The emulator's screenshots
-  equal the host's.
+  equal the host's. A walk line `emu-only OP ARGS` runs only in the emulator (the host runner
+  skips it).
+- **Settings and About** (T6.3): `test/ui/settings.walk` runs on the host as `ui.settings.<board>`
+  (a runner with only the settings and about apps; goldens `settings-*.png`) and in
+  `test/emu/settings_test.py --board B [--no-build] [--update-goldens]`, which also changes every
+  setting by keys and reads them back with `fw89 sys` across a restart (`mon system_reset`),
+  checks the brightness as `LIGHT_PWM1` in the PMIC trace, the language in the screenshot
+  `settings-restart-ru` and the volume as the level of confirm beeps in the WAV, then
+  `fw89 sys reset`.
+- **Idle screen, menu and lock** (T6.1): `test/ui/idle.walk` runs on the host (`ui.idle.<board>`)
+  and, with the emulator-only `test/emu/idle-apps.walk` (every app from the menu, a song on the
+  widget, a user wallpaper), in `test/emu/idle_test.py --board B [--no-build]
+  [--update-goldens]`, which also checks the lock on the trace lines, the widget's play/pause on
+  the WAV capture and the wallpaper over a reset.
 
 `key-log` lines name keys by boardgen's (the bsp's) names and roles by FW89's (`-` for none).
 Slider levels are hex, bit n = `fw89_board_slider_gpio[n]` high. At boot the input driver logs
@@ -935,7 +951,9 @@ the next key, because emulated time doesn't keep pace with the wall clock.
 the bsp's `boot.sh` loads over the serial cable into SDRAM, with no flash write code at all; they
 are how FW89 runs on a real phone (D38). Build options, the guarantees, the PMIC allow-list, the
 `boot.sh` command lines and load times, and the hardware steps are in [ramboot.md](ramboot.md);
-the boot ROM and preloader facts in [hw/uart-boot.md](hw/uart-boot.md). The emulator test is
+the boot ROM and preloader facts in [hw/uart-boot.md](hw/uart-boot.md); the staged procedure for
+the real phones, its status and the emulator gaps to watch in
+[hardware-bringup.md](hardware-bringup.md). The emulator test is
 `test/emu/ramboot_test.py --board el71|s75` (in `scripts/check.sh`).
 
 ## Debugging FW89 with gdb
