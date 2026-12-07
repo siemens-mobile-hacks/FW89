@@ -1,8 +1,9 @@
 # SPDX-License-Identifier: MIT
 #
 # platform/input's state machine and names, the pure parts of platform/dsp and platform/power,
-# platform/sd's register decoding and platform/accessory's line codes, on the host, with ASan
-# and UBSan, once per board against boardgen's board.h (generated here at configure time).
+# platform/power's charger with hal/pmic on simulated registers, platform/sd's register
+# decoding and platform/accessory's line codes, on the host, with ASan and UBSan, once per
+# board against boardgen's board.h (generated here at configure time).
 enable_language(C)
 
 set(FW89_PLATFORM_SANITIZE -fsanitize=address,undefined -fno-sanitize-recover=all
@@ -42,6 +43,19 @@ foreach(board el71 s75)
 	set_target_properties(${name} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 	target_include_directories(${name} PRIVATE "${gen}" "${FW89_ROOT}/hal/include"
 		"${FW89_ROOT}/platform/include")
+	target_compile_options(${name} PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wshadow -Werror
+		${FW89_PLATFORM_SANITIZE})
+	target_link_options(${name} PRIVATE ${FW89_PLATFORM_SANITIZE})
+	add_test(NAME platform.${name} COMMAND ${name})
+
+	# hal/pmic and the charger on simulated PMIC registers (doc/hw/charging.md).
+	set(name test_charger_${board})
+	add_executable(${name} test_charger.c "${FW89_ROOT}/hal/src/pmic/pmic.c"
+		"${FW89_ROOT}/platform/power/charger.c" "${FW89_ROOT}/platform/power/charger_eval.c")
+	set_target_properties(${name} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+	target_include_directories(${name} PRIVATE "${gen}" "${FW89_ROOT}/hal/include"
+		"${FW89_ROOT}/platform/include" "${FW89_ROOT}/third_party/bsp/lib/gen"
+		"${FW89_ROOT}/third_party/bsp/lib")
 	target_compile_options(${name} PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wshadow -Werror
 		${FW89_PLATFORM_SANITIZE})
 	target_link_options(${name} PRIVATE ${FW89_PLATFORM_SANITIZE})

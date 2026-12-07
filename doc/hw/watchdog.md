@@ -59,7 +59,7 @@ trace-el71 ran for 66.7 s of emulated time and trace-s75 for 161 s.
 | 15 | A service is one toggle of DSPOUT1 bit 9 (DATA). The stock timestamps every toggle with STM_TIM0 at 1 MHz. | el71, s75 | Ghidra /es89/EL71 A04D1C74; trace | from stock code; verified in emulator |
 | 16 | Stock service period: 2 200 000 µs. Measured toggles: el71 at 0.12127 (init), 2.32472, 4.52626, 6.72780, 8.93052 s; the first gap is 2.2035 s, then 2.2015 s. s75 is the same. | el71, s75 | Ghidra /es89/EL71 constant 0x2191C0 at A04D2018, A04D1F94; trace-el71, trace-s75 (32 and 75 PM_WADOG writes) | verified (emulated) |
 | 17 | Stock minimum gap: the stock never toggles sooner than 450 000 µs after the previous toggle, and busy-waits until 450 ms have passed if asked to serve earlier. | el71 | Ghidra /es89/EL71 constant 0x6DDD0 at A04D1D3C, A04D1E3C, A04D1E90, A04D1EF4, A04D2034; wait at A04D2048 | from stock code |
-| 18 | The stock also has a path that toggles the pin every 112.5 ms without end (constant 0x1B774). This breaks the minimum window, which suggests that serving too fast is used to make the PMIC reset the phone on purpose. | el71 | Ghidra /es89/EL71 A04D1ED4 | inference |
+| 18 | The stock also has a path that toggles the pin every 112.5 ms without end (constant 0x1B774). The stock enters it when its switch-off request fails and at the end of a fatal exit; both firmwares reached it at switch-off in the emulator ([pmic.md](pmic.md) facts 10–14). It breaks the minimum window, which suggests that serving too fast is used to make the PMIC switch the phone off on purpose. | el71, s75 | Ghidra /es89/EL71 A04D1ED4; S75 fullflash A01CC23C; stock traces (T3.5b) | from stock code; verified (emulated); the purpose is an inference |
 | 19 | The bsp serves the PMIC watchdog every 550 ms (toggle, guarded by elapsed time), validated on hardware. If the pin is not already a software-controlled output, it first sets it to output high; it keeps an existing output level because "changing it here can reset the PMIC". | PMB8876 phones | bsp `lib/wdt.c:91-110, 133-146`; `loaders/flasher89/src/platform.c:7` | verified (bsp, hardware) |
 | 20 | One saved PMIC reset dump (D1094EC) has TURNOFF_REASON = 0x08 (WATCHDOG_MAX_TIME), so the reason register does record watchdog turn-offs on real hardware. | D1094EC | `new-doc/siemens_community_docs/pmb887x-dev_unit_pmic_PASIC.md`, reset dump table (register 0x05) | verified (hardware dump) |
 | 21 | Window: the minimum lies at or below 450 ms (stock never goes below it; bsp 550 ms works). The maximum lies at or above 2.2 s (stock period) and is probably 3 s (WDT_TIME = "3S"). The exact limits are not known. | el71, s75 | facts 11, 16, 17, 19 | inference |
@@ -129,8 +129,9 @@ Who serves the PMIC watchdog, and what happens on a hang (T3.5; `platform/watchd
   line ("wdt: lease ran out" if it runs late).
 - **Worst case** from a hang to the switch-off: timeout + 0.5 s check + 2 s lease + 1 s period +
   the PMIC's maximum (≤ 3 s): about 27 s for the UI.
-- **Switch-off on purpose** ([pmic.md](pmic.md), "Switching off"): POWEROFF, then toggling every
-  112.5 ms (fact 18).
+- **Switch-off on purpose** ([pmic.md](pmic.md), "Switching off"): POWEROFF, then (one toggle if
+  450 ms have passed and) toggling every 112.5 ms (fact 18), the stock's fallback that both
+  stock firmwares reached at switch-off in the emulator (pmic.md facts 10–14).
 - **No lease, no policy:** `os/bare` (HAL tests, bare-metal tools) and the NSH configuration never
   take a lease, so the tick (or the caller's polling) serves unconditionally: NuttX's ostest keeps
   the CPU busy for seconds at a time and would otherwise switch the phone off.

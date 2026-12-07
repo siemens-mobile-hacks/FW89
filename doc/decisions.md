@@ -553,14 +553,20 @@ from `doc/ui/tokens.json` so that a rework stays cheap.
   default is 2026-12-06. FW89 never writes the counter at start.
 - **Battery:** read with the phone's own calibration from EELITE block 67 (read only), the
   board's divider and nominal gain as fallback.
-- **Switch-off (owner, 2026-12-06):** follow the stock switch-off as traced, per phone: the
-  EL71 writes SUPPLY_ENABLE_1 = 0x0D and toggles PM_WADOG every 112.5 ms; the S75 writes
-  SUPPLY_ENABLE_1 = 0x0D and keeps its 2.2 s toggle (pmic.md fact 11). T3.5's POWER |= 0x04
-  request (fact 9, from stock code but not seen in a stock switch-off) is replaced by T3.5b.
-- **Charging (owner, 2026-12-06):** v1 charges. T3.5b works out the stock firmware's charger
-  detection and charging control (facts only) and FW89 follows the stock sequence exactly; until
-  it lands, FW89 doesn't touch charging and reports the charger as unknown. Charging is checked on
-  hardware with the owner present.
+- **Switch-off (owner, 2026-12-06: copy the stock trace; corrected by T3.5b):** T3.5's reading of
+  the trace was incomplete. Both stock firmwares write SUPPLY_ENABLE_1 = 0x0D, switch the
+  backlight off, drive PM_CHARGE_UC low, request POWER |= POWEROFF, and fall back to toggling
+  PM_WADOG every 112.5 ms; the S75 doesn't keep its 2.2 s toggle (`doc/hw/pmic.md` facts 9–15).
+  FW89 does exactly that on both phones. The next start's turn-off reason (6 register, 7 watchdog)
+  shows which step cut the power.
+- **Charging (owner, 2026-12-06; facts from T3.5b, `doc/hw/charging.md`):** the stock firmware
+  has no charging algorithm: the PMIC charges by itself. The stock only detects chargers
+  (IRQ_STATUS_1 bit 0 charger, IRQ_STATUS_2 bit 4 USB supply), clears CHARGE_CONTROL bit 3 on a
+  supply short or unexpected charging, and sets a charge current only during USB negotiation.
+  FW89 does the same monitoring and nothing more: it never sets a charge current or bit 3, never
+  drives PM_CHARGE_UC high, and `hal/pmic` refuses whole-register CHARGE_CONTROL writes. PMIC
+  overtemperature switches FW89 off, as the stock treats it as fatal. Charge-only start mode is
+  powerd's (T4.3).
 - **Test hook:** `hold=1` in the test config keeps the shutdown screen up instead of switching off.
 
 ## D35. Pixel fonts and pixel-art icons on the S75
@@ -576,6 +582,12 @@ icons;** the regular density (EL71) keeps the approved Noto fonts and Phosphor i
   permissive pixel set fits; same icon names as the Phosphor set so the UI code doesn't change.
 - **Approval:** the owner approves a sample sheet of the S75 screens before the firmware switches
   (T4.2b), as with the mockup (D11).
+- **Approved (owner, 2026-12-06,** from the comparison page of all 37 screens): **Ark Pixel**
+  10/12/16 px (OFL) for Latin, Greek and Cyrillic, with FW89's own added glyphs; Fusion Pixel 12
+  (OFL) for CJK in every style; misc-fixed (public domain) for Hebrew and Arabic, ten Arabic glyphs
+  from Unifont (OFL); FW89's own clock digits and all 73 pixel-art icons as drawn. Softkey labels
+  (captionStrong) stay regular at 10 px so "Switch off" fits; Arabic may reach 2 px past caption
+  lines. Terminus was the rejected alternative (wider, truncated softkeys).
 
 ## D36. GSM test setup (S8.1)
 

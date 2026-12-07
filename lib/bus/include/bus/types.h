@@ -48,6 +48,7 @@
 #define BUS_TYPES(X) \
 	X(BUS_REQ_PING,            0x0001) /* any endpoint may answer; payload echoed */ \
 	X(SETTINGS_EVT_CHANGED,    0x0101) /* struct settings_changed (settings/settings.h) */ \
+	X(POWERD_EVT_CHARGER,      0x0240) /* BUS_TOPIC_BATTERY: platform/power.h power_charger_event */ \
 	X(MEDIAD_REQ_STATUS,       0x0301) /* payloads: struct mediad_msg (mediad/msg.h) */ \
 	X(MEDIAD_REQ_RESCAN,       0x0302) \
 	X(MEDIAD_REQ_COUNT,        0x0303) \
