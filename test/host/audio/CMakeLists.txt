@@ -20,7 +20,10 @@ endif()
 if(NOT TARGET fw89_tags)
 	add_subdirectory("${FW89_ROOT}/lib/tags" "${CMAKE_CURRENT_BINARY_DIR}/lib-tags")
 endif()
-add_subdirectory("${FW89_ROOT}/services/audiod/decoder" "${CMAKE_CURRENT_BINARY_DIR}/decoder")
+# audiod itself (T5.2) without the phone's output; needs lib/bus and lib/settings (test/host/lib).
+set(FW89_AUDIOD_HOST ON)
+set(FW89_AUDIOD_FLAGS -g -O1 ${FW89_SANITIZE} ${FW89_AUDIO_WARNINGS})
+add_subdirectory("${FW89_ROOT}/services/audiod" "${CMAKE_CURRENT_BINARY_DIR}/audiod")
 
 set(FW89_MEMCOUNT_WRAP -Wl,--wrap=malloc,--wrap=calloc,--wrap=realloc,--wrap=free)
 
@@ -37,6 +40,14 @@ endfunction()
 fw89_audio_tool(pcmdec pcmdec.c)
 fw89_audio_tool(decfuzz decfuzz.c)
 fw89_audio_tool(regtest regtest.c)
+
+# audiod: unit tests of the pipeline, read-ahead and player, and the host pipeline that renders
+# the reference outputs for the emulator tests (test/emu/audiod_test.py).
+foreach(t test_audiod audiod_render)
+	fw89_audio_tool(${t} ${t}.c fakeout.c)
+	target_link_libraries(${t} PRIVATE fw89_audiod)
+	target_include_directories(${t} PRIVATE "${FW89_ROOT}/services/audiod/src")
+endforeach()
 
 # Fixture encoder and reference decoder for AMR (system libraries, host only).
 find_package(PkgConfig)
@@ -73,7 +84,17 @@ if(FW89_ARM_GCC AND FW89_QEMU_ARM)
 	list(APPEND FW89_AUDIO_ENV "PCMDEC_ARM=${CMAKE_BINARY_DIR}/audio-arm/pcmdec.elf")
 endif()
 
+list(APPEND FW89_AUDIO_ENV "AUDIOD_RENDER=$<TARGET_FILE:audiod_render>")
+
 add_test(NAME audio.decoders
 	COMMAND "${FW89_PYTHON}" -B -m unittest -v test_decoders
 	WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
 set_tests_properties(audio.decoders PROPERTIES ENVIRONMENT "${FW89_AUDIO_ENV}" TIMEOUT 1200)
+
+add_test(NAME audiod.render
+	COMMAND "${FW89_PYTHON}" -B -m unittest -v test_audiod_render
+	WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
+set_tests_properties(audiod.render PROPERTIES ENVIRONMENT "${FW89_AUDIO_ENV}" TIMEOUT 600)
+
+add_test(NAME audiod.unit COMMAND test_audiod "${CMAKE_BINARY_DIR}/audiod-work")
+set_tests_properties(audiod.unit PROPERTIES ENVIRONMENT "${FW89_AUDIO_ENV}" TIMEOUT 300)

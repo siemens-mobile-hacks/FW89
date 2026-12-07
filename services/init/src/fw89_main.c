@@ -7,13 +7,15 @@
  *
  * It also boots the DSP (platform/dsp.h); a refused stream is logged and the rest goes on. Before
  * the bus check it starts storaged, which mounts the memory card at /card and logs
- * "storaged: ..." lines (storaged/storaged.h).
+ * "storaged: ..." lines (storaged/storaged.h). After the DSP it starts audiod
+ * (services/audiod), then the UI.
  *
  * Serial lines, matched by test/emu/nuttx_nsh.py and test/emu/dsp_test.py:
  *   fw89_main: start board=<board> build=<release|debug>
  *   fw89_main: bus OK
  *   fw89_main: bus FAIL <step> <errno>
  *   fw89_main: dsp <0|-errno>
+ *   fw89_main: audiod <0|-errno>
  * Telephony builds (FW89_TELEPHONY) then start services/telephony.
  */
 #include <errno.h>
@@ -26,6 +28,8 @@
 #include <ui/ui.h>
 #include <platform/dsp.h>
 #include <storaged/storaged.h>
+
+#include "audiod/service.h"
 
 #include "debug_cmd.h"
 
@@ -92,6 +96,16 @@ out:
 	return ret;
 }
 
+static void start_audiod(void) {
+	struct audiod_config cfg;
+	int err = audiod_platform_config(&cfg);
+
+	if (!err)
+		err = audiod_start(&cfg);
+	printf("fw89_main: audiod %d\n", err);
+	fflush(stdout);
+}
+
 int fw89_main(int argc, char *argv[]) {
 	(void)argc;
 	(void)argv;
@@ -104,6 +118,7 @@ int fw89_main(int argc, char *argv[]) {
 	fflush(stdout);
 	printf("fw89_main: dsp %d\n", dsp_init());
 	fflush(stdout);
+	start_audiod();
 	printf("fw89_main: ui %d\n", ui_start());
 	fflush(stdout);
 #ifdef FW89_TELEPHONY

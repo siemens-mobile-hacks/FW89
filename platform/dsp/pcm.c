@@ -1,7 +1,8 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * PCM output through the stock player (doc/hw/dsp-audio-el71.md "Sequence", facts 1-13 and
- * 31): one shared buffer at D:D6DB that the DSP asks to be refilled with an interrupt, answered
+ * PCM output through the stock player (doc/hw/dsp-audio-el71.md "Sequence", facts 1-13, 31
+ * and 42-50): mono or stereo (interleaved, left first), 640 words per block at every rate; one
+ * shared buffer at D:D6DB that the DSP asks to be refilled with an interrupt, answered
  * by writing a whole block and setting flag 8. A ring of ARM-side buffers sits in front of it, so
  * the writer fills while the interrupt hands blocks over. The player starts once the shared
  * buffer and the ring are full, because the DSP asks for several blocks about 1 ms apart right
@@ -23,7 +24,7 @@
 #define BLOCK_MAX       640u
 #define RING            4u
 #define WRITE_TIMEOUT   1000u /* ms without a block request before the writer gives up */
-#define TAIL_BLOCKS     6u    /* silence blocks after the last one: the DSP holds about 4 */
+#define TAIL_BLOCKS     6u    /* mono silence blocks after the last one: the DSP holds about 4 */
 #define PCMA_FLAGS      0x0400u
 #define JTAB_MAX_RECORD (DSP_PIPE_PARAMS)
 
@@ -33,6 +34,7 @@ static struct {
 	volatile bool draining;
 	struct dsp_pcm_config config;
 	const struct dsp_personality *personality;
+	const struct dsp_graph *graph;
 	size_t len;
 	int16_t buf[RING][BLOCK_MAX];
 	volatile bool full[RING];
@@ -42,6 +44,7 @@ static struct {
 	hal_sem_t free;
 	hal_sem_t tail;
 	volatile unsigned int tail_blocks;
+	unsigned int tail_target; /* TAIL_BLOCKS, twice in stereo: a stereo block is half as long */
 	volatile struct dsp_pcm_stats stats;
 } pcm;
 
@@ -61,7 +64,7 @@ static void block_request(int irq, void *arg) {
 		hal_dsp_shared_fill(DSP_PCM_BUFFER, 0, pcm.len);
 		if (pcm.draining) {
 			pcm.stats.silence++;
-			if (++pcm.tail_blocks == TAIL_BLOCKS)
+			if (++pcm.tail_blocks == pcm.tail_target)
 				hal_sem_post(&pcm.tail);
 		} else {
 			pcm.stats.underruns++;
@@ -99,8 +102,8 @@ static int cmd(enum dsp_pipe pipe, uint16_t id, const uint16_t *params, size_t n
 	return ret;
 }
 
-/* DCONF_JTAB records, each count + words; the rate block gets the rate. */
-static int send_jtab(const struct dsp_jtab *t, unsigned int rate) {
+/* DCONF_JTAB records, each count + words. */
+static int send_jtab(const struct dsp_jtab *t) {
 	uint16_t rec[JTAB_MAX_RECORD];
 	int ret;
 
@@ -110,8 +113,6 @@ static int send_jtab(const struct dsp_jtab *t, unsigned int rate) {
 		if (n > JTAB_MAX_RECORD || i + n > t->n)
 			return -EINVAL;
 		memcpy(rec, &t->words[i], n * sizeof(rec[0]));
-		if (n == 3 && DSP_JTAB_TYPE(rec[1]) == DSP_JTAB_RATE)
-			rec[2] = (uint16_t)rate;
 		if ((ret = cmd(DSP_PIPE_CONFIG, DSP_CMD_DCONF_JTAB, rec, n)) < 0)
 			return ret;
 		i += n;
@@ -126,7 +127,10 @@ static int dset_vol(unsigned int step) {
 	return cmd(DSP_PIPE_CONFIG, DSP_CMD_DSET_VOL, p, 4);
 }
 
-/* DCONF_2S clock profiles (doc/hw/dsp-audio-el71.md fact 3), mono TXCONF. */
+/* DCONF_2S clock profiles (doc/hw/dsp-audio-el71.md fact 3), mono TXCONF; word 9 is TXCONF. */
+#define TXCONF_WORD   9
+#define TXCONF_STEREO 0x0010u
+
 static const uint16_t *clock_profile(unsigned int rate) {
 	static const uint16_t p32[] = {
 	        0x000C, 0x0001, 0x0007, 0x0047, 0x1010, 0x0659, 0x1040, 0x0659, 0x0015, 0x0710, 0x0808};
@@ -151,8 +155,13 @@ static int configure(void) {
 	const struct dsp_personality *pe = pcm.personality;
 	const struct dsp_pcm_config *c = &pcm.config;
 	const uint16_t scal[] = {0x2000, 0x2000};
-	const uint16_t lib[] = {0x0004, 0x003E, 0x0010, pe->lib_mono_word3, 0x00A0, 0x00A0, 0x00A0,
+	/* DCONF_LIB mono and stereo forms (doc/hw/dsp-audio-el71.md fact 6, dsp-audio-s75.md 16). */
+	const uint16_t lib_mono[] = {0x0004, 0x003E, 0x0010, pe->lib_mono_word3, 0x00A0, 0x00A0, 0x00A0,
 	        0x0960, 0x0000, 0x06A5, 0x0004, 0x0000, 0x0004, 0x0000};
+	static const uint16_t lib_stereo[] = {0x0004, 0x003E, 0x0020, 0x8008, 0x00A0, 0x00A0, 0x00A0,
+	        0x0960, 0x0001, 0x0400, 0x0004, 0x0000, 0x0004, 0x0005};
+	const uint16_t *lib = c->channels == 2 ? lib_stereo : lib_mono;
+	uint16_t clock[11];
 	const uint16_t pcma[] = {(uint16_t)pcm.len, HAL_DSP_SHARED_DSP + DSP_PCM_BUFFER, 0, PCMA_FLAGS};
 	const uint16_t aux[7] = {0};
 	const uint16_t mic[] = {0};
@@ -162,15 +171,18 @@ static int configure(void) {
 	if ((ret = cmd(DSP_PIPE_CONFIG, DSP_CMD_DSET_SCAL, scal, 2)) < 0 ||
 	        (ret = cmd(DSP_PIPE_CONFIG, DSP_CMD_DCONF_LIB, lib, 14)) < 0 ||
 	        (ret = cmd(DSP_PIPE_PCM, DSP_CMD_DCONF_PCMA, pcma, 4)) < 0 ||
-	        (ret = send_jtab(&pe->graph[c->output], c->rate)) < 0 ||
+	        (ret = send_jtab(&pcm.graph->graph)) < 0 ||
 	        (ret = cmd(DSP_PIPE_PCM, DSP_CMD_DCONF_AUX, aux, 7)) < 0 ||
-	        (ret = send_jtab(&pe->close[c->output], c->rate)) < 0)
+	        (ret = send_jtab(&pcm.graph->close)) < 0)
 		return ret;
-	if ((ret = audio_route_start(c->output, c->rate, c->volume)) < 0) {
+	if ((ret = audio_route_start(c->output, c->rate, c->channels, c->volume)) < 0) {
 		hal_log(HAL_LOG_ERR, "dsp: PMIC routing failed (%d)", ret);
 		return ret;
 	}
-	if ((ret = cmd(DSP_PIPE_CONFIG, DSP_CMD_DCONF_2S, clock_profile(c->rate), 11)) < 0 ||
+	memcpy(clock, clock_profile(c->rate), sizeof(clock));
+	if (c->channels == 2)
+		clock[TXCONF_WORD] = TXCONF_STEREO;
+	if ((ret = cmd(DSP_PIPE_CONFIG, DSP_CMD_DCONF_2S, clock, 11)) < 0 ||
 	        (ret = dset_vol(c->volume)) < 0 ||
 	        (ret = cmd(DSP_PIPE_CONFIG, DSP_CMD_DSET_MIC_MODE, mic, 1)) < 0)
 		return ret;
@@ -237,7 +249,7 @@ int dsp_pcm_start(const struct dsp_pcm_config *config) {
 		return info.state;
 	if (pcm.running)
 		return -EBUSY;
-	if (config->channels != 1 || !clock_profile(config->rate) ||
+	if ((config->channels != 1 && config->channels != 2) || !clock_profile(config->rate) ||
 	        config->volume < AUDIO_VOLUME_MUTE || config->volume > AUDIO_VOLUME_STEPS ||
 	        (config->output != AUDIO_SPEAKER && config->output != AUDIO_HEADSET))
 		return -EINVAL;
@@ -245,8 +257,12 @@ int dsp_pcm_start(const struct dsp_pcm_config *config) {
 		return ret;
 
 	pcm.personality = dsp_current_personality();
+	pcm.graph =
+	        dsp_personality_graph(pcm.personality, config->output, config->channels, config->rate);
+	if (!pcm.graph)
+		return -ENOTSUP;
 	pcm.config = *config;
-	pcm.len = config->rate == 32000 ? 160u : BLOCK_MAX;
+	pcm.len = BLOCK_MAX;
 	pcm.started = false;
 	pcm.primed = false;
 	pcm.draining = false;
@@ -255,6 +271,7 @@ int dsp_pcm_start(const struct dsp_pcm_config *config) {
 	pcm.fill_pos = 0;
 	pcm.have_slot = false;
 	pcm.tail_blocks = 0;
+	pcm.tail_target = TAIL_BLOCKS * config->channels;
 	hal_sem_destroy(&pcm.free);
 	hal_sem_destroy(&pcm.tail);
 	hal_sem_init(&pcm.free, RING);

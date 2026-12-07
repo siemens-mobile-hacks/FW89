@@ -1,0 +1,61 @@
+/* SPDX-License-Identifier: MIT */
+/*
+ * Starting audiod (doc/audiod.md): init calls audiod_start() with the phone's output
+ * (audiod_platform_config(), firmware only); the host tests pass their own.
+ */
+#ifndef FW89_AUDIOD_SERVICE_H
+#define FW89_AUDIOD_SERVICE_H
+
+#include <stdbool.h>
+#include <stdint.h>
+
+#include "audiod/audiod.h"
+#include "audiod/pipeline.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+struct player_out_ops;
+
+struct audiod_config {
+	const char *settings_dir; /* NULL: SETTINGS_DIR */
+	const struct player_out_ops *out;
+	void *out_ctx;
+	int16_t step_db10[2][AUDIOD_STEPS + 1]; /* per output, as struct player_config */
+	unsigned int ring_ms;                   /* 0: 2000 */
+	bool priorities;
+	/* The output an accessory selects (AUDIOD_OUT_*), or negative when unknown. NULL: always
+	 * the loudspeaker. Polled every accessory_poll_ms (0: 250); a change counts after two
+	 * equal readings. */
+	int (*accessory)(void *ctx);
+	void *accessory_ctx;
+	unsigned int accessory_poll_ms;
+	unsigned int save_ms; /* how often the resume position is saved while playing, 0: 30000 */
+};
+
+/* Opens the bus endpoint, reads the settings and starts the threads; returns once audiod
+ * serves requests. */
+int audiod_start(const struct audiod_config *cfg);
+/* Stops playback, saves the resume position and ends the threads. */
+void audiod_stop(void);
+
+/* Firmware: the DSP output, PMIC step gains and accessory detection (out_dsp.c). */
+int audiod_platform_config(struct audiod_config *cfg);
+
+/* Counters for `fw89 audio` and the emulator tests. */
+struct audiod_debug {
+	uint32_t underruns, underrun_ms, blocks, ring_min_ms;
+	uint32_t decode_us, output_us;
+	uint64_t decoded_frames, output_frames;
+	uint32_t cache_hits, cache_misses, cache_reads, cache_max_wait_ms, cache_ahead;
+	int32_t cache_error;
+	uint32_t accessory_changes;
+};
+int audiod_debug_stats(struct audiod_debug *out, bool reset);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif

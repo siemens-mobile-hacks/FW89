@@ -1,0 +1,390 @@
+/* SPDX-License-Identifier: MIT */
+#include <errno.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+
+#include "audiod/service.h"
+#include "bus/bus.h"
+#include "player.h"
+#include "settings/settings.h"
+#include "thread.h"
+
+enum {
+	KEY_VOLUME = 1,
+	KEY_EQ = 2,
+	KEY_EQ_CUSTOM = 3,
+	KEY_PAUSE_ON_UNPLUG = 4,
+	KEY_RESUME_PATH = 5,
+	KEY_RESUME_MS = 6,
+};
+
+static const int8_t eq_custom_default[AUDIOD_EQ_BANDS];
+
+static const struct settings_key audio_keys[] = {
+        SETTINGS_KEY_INT(KEY_VOLUME, "volume", AUDIOD_VOLUME_MAX * 6 / 10, 0, AUDIOD_VOLUME_MAX),
+        SETTINGS_KEY_INT(KEY_EQ, "eq", AUDIOD_EQ_FLAT, 0, AUDIOD_EQ_PRESETS - 1),
+        SETTINGS_KEY_BLOB(
+                KEY_EQ_CUSTOM, "eq_custom", eq_custom_default, AUDIOD_EQ_BANDS, AUDIOD_EQ_BANDS),
+        SETTINGS_KEY_BOOL(KEY_PAUSE_ON_UNPLUG, "pause_on_unplug", 1),
+        SETTINGS_KEY_STR(KEY_RESUME_PATH, "resume_path", "", SETTINGS_VALUE_MAX),
+        SETTINGS_KEY_INT(KEY_RESUME_MS, "resume_ms", 0, 0, INT32_MAX),
+};
+
+static const struct settings_ns audio_ns = {
+        .name = "audio",
+        .id = SETTINGS_NS_AUDIO,
+        .version = 1,
+        .keys = audio_keys,
+        .n_keys = sizeof(audio_keys) / sizeof(audio_keys[0]),
+};
+
+struct service {
+	struct audiod_config cfg;
+	struct bus *bus;
+	struct settings *set;
+	struct player *pl;
+	pthread_t thread;
+	pthread_mutex_t start_mu;
+	pthread_cond_t start_cv;
+	int start_err;
+	bool started;
+	volatile bool quit;
+	char path[2][AUDIOD_PATH_MAX];
+	bool pause_on_unplug;
+	int acc_last, acc_now; /* the last reading, and the output it settled on */
+	uint32_t acc_changes;
+	uint32_t last_state_ms, last_save_ms, last_poll_ms;
+	uint32_t saved_ms;
+};
+
+static struct service *svc;
+
+static uint32_t now_ms(void) {
+	struct timespec ts;
+
+	clock_gettime(CLOCK_MONOTONIC, &ts);
+	return (uint32_t)(ts.tv_sec * 1000 + ts.tv_nsec / 1000000);
+}
+
+static void on_event(void *arg, uint16_t type, const struct audiod_msg *m, size_t len) {
+	struct service *s = arg;
+
+	bus_publish(s->bus, BUS_TOPIC_PLAYBACK, type, m, len);
+}
+
+static void set_int(struct service *s, uint16_t key, int32_t v) {
+	if (s->set)
+		settings_set_int(s->set, key, v);
+}
+
+static void save_position(struct service *s, bool force) {
+	struct audiod_status st;
+	char path[AUDIOD_PATH_MAX];
+
+	player_status(s->pl, &st);
+	player_path(s->pl, path, sizeof(path));
+	if (!path[0] || strlen(path) >= SETTINGS_VALUE_MAX)
+		return;
+	if (!force && st.position_ms == s->saved_ms)
+		return;
+	if (!s->set)
+		return;
+	settings_set_str(s->set, KEY_RESUME_PATH, path);
+	settings_set_int(s->set, KEY_RESUME_MS, (int32_t)st.position_ms);
+	s->saved_ms = st.position_ms;
+}
+
+static void poll_accessory(struct service *s) {
+	int out = s->cfg.accessory ? s->cfg.accessory(s->cfg.accessory_ctx) : AUDIOD_OUT_SPEAKER;
+	struct audiod_status st;
+
+	if (out < 0 || out != s->acc_last) {
+		s->acc_last = out;
+		return;
+	}
+	if (out == s->acc_now)
+		return;
+	s->acc_changes++;
+	player_status(s->pl, &st);
+	if (s->acc_now == AUDIOD_OUT_HEADSET && out != AUDIOD_OUT_HEADSET && s->pause_on_unplug &&
+	        st.state == AUDIOD_PLAYING) {
+		player_pause(s->pl);
+		save_position(s, true);
+	}
+	s->acc_now = out;
+	player_set_output(s->pl, (unsigned int)out);
+}
+
+static int handle(struct service *s, const struct bus_msg *req, struct audiod_status *reply,
+        bool *with_status) {
+	const struct audiod_msg *m = (const struct audiod_msg *)req->data;
+	int err = 0;
+
+	*with_status = false;
+	switch (req->h.type) {
+		case AUDIOD_REQ_PATH: {
+			unsigned int slot = m->u.part.slot, off = m->u.part.offset, len = m->u.part.len;
+
+			if (slot > 1 || len > AUDIOD_PART_MAX || off + len >= AUDIOD_PATH_MAX)
+				return -EINVAL;
+			if (off == 0)
+				memset(s->path[slot], 0, AUDIOD_PATH_MAX);
+			memcpy(s->path[slot] + off, m->u.part.data, len);
+			return 0;
+		}
+		case AUDIOD_REQ_OPEN: {
+			unsigned int slot = m->u.open.slot;
+
+			if (slot > 1 || !s->path[slot][0])
+				return -EINVAL;
+			if (slot == 0)
+				save_position(s, false);
+			err = player_open(s->pl, slot, s->path[slot], m->u.open.start_ms, m->u.open.play);
+			if (!err && slot == 0)
+				save_position(s, true);
+			return err;
+		}
+		case AUDIOD_REQ_PLAY:
+			return player_play(s->pl);
+		case AUDIOD_REQ_PAUSE:
+			err = player_pause(s->pl);
+			save_position(s, false);
+			return err;
+		case AUDIOD_REQ_STOP:
+			save_position(s, false);
+			return player_stop(s->pl);
+		case AUDIOD_REQ_SEEK:
+			return player_seek(s->pl, m->u.value);
+		case AUDIOD_REQ_VOLUME: {
+			struct audiod_status st;
+			int level = m->u.volume.level;
+
+			if (level < 0) {
+				player_status(s->pl, &st);
+				level = st.volume + m->u.volume.delta;
+				level = level < 0 ? 0 : level > AUDIOD_VOLUME_MAX ? AUDIOD_VOLUME_MAX : level;
+			}
+			err = player_set_volume(s->pl, (unsigned int)level);
+			if (!err)
+				set_int(s, KEY_VOLUME, level);
+			return err;
+		}
+		case AUDIOD_REQ_EQ: {
+			unsigned int preset = m->u.eq.preset;
+			int8_t custom[AUDIOD_EQ_BANDS];
+
+			if (preset >= AUDIOD_EQ_PRESETS)
+				return -EINVAL;
+			if (preset == AUDIOD_EQ_CUSTOM) {
+				for (unsigned int b = 0; b < AUDIOD_EQ_BANDS; b++) {
+					int g = m->u.eq.gains[b];
+
+					custom[b] = (int8_t)(g > AUDIOD_EQ_DB_MAX    ? AUDIOD_EQ_DB_MAX
+					                     : g < -AUDIOD_EQ_DB_MAX ? -AUDIOD_EQ_DB_MAX
+					                                             : g);
+				}
+				if (s->set)
+					settings_set_blob(s->set, KEY_EQ_CUSTOM, custom, sizeof(custom));
+			}
+			err = player_set_eq(s->pl, preset, preset == AUDIOD_EQ_CUSTOM ? custom : NULL);
+			if (!err)
+				set_int(s, KEY_EQ, (int32_t)preset);
+			return err;
+		}
+		case AUDIOD_REQ_BEEP:
+			return player_beep(s->pl, m->u.value);
+		case AUDIOD_REQ_STATUS:
+			player_status(s->pl, reply);
+			*with_status = true;
+			return 0;
+		case AUDIOD_REQ_FOCUS:
+			if (m->u.focus.focus == AUDIOD_FOCUS_CALL)
+				return -ENOTSUP;
+			return m->u.focus.focus <= AUDIOD_FOCUS_BEEP ? 0 : -EINVAL;
+		case AUDIOD_REQ_OPTIONS:
+			s->pause_on_unplug = m->u.options.pause_on_unplug != 0;
+			if (s->set)
+				settings_set_bool(s->set, KEY_PAUSE_ON_UNPLUG, s->pause_on_unplug);
+			return 0;
+		default:
+			return -ENOSYS;
+	}
+}
+
+static void *service_main(void *arg) {
+	struct service *s = arg;
+	struct player_config pc = {0};
+	int8_t custom[AUDIOD_EQ_BANDS] = {0};
+	int err = 0;
+
+	s->bus = bus_open(BUS_EP_AUDIOD, BUS_DEPTH_DEFAULT);
+	if (!s->bus) {
+		err = -errno;
+		goto out;
+	}
+	s->set = settings_open(&audio_ns, s->cfg.settings_dir, s->bus);
+	pc.out = s->cfg.out;
+	pc.out_ctx = s->cfg.out_ctx;
+	memcpy(pc.step_db10, s->cfg.step_db10, sizeof(pc.step_db10));
+	pc.ring_ms = s->cfg.ring_ms;
+	pc.priorities = s->cfg.priorities;
+	pc.event = on_event;
+	pc.event_arg = s;
+	err = player_create(&pc, &s->pl);
+	if (err)
+		goto out;
+	if (s->set) {
+		unsigned int preset = (unsigned int)settings_get_int(s->set, KEY_EQ);
+
+		settings_get_blob(s->set, KEY_EQ_CUSTOM, custom, sizeof(custom));
+		player_set_volume(s->pl, (unsigned int)settings_get_int(s->set, KEY_VOLUME));
+		player_set_eq(s->pl, preset, custom);
+		s->pause_on_unplug = settings_get_bool(s->set, KEY_PAUSE_ON_UNPLUG);
+	} else {
+		s->pause_on_unplug = true;
+	}
+	s->acc_last = s->acc_now = AUDIOD_OUT_SPEAKER;
+	if (s->cfg.accessory) {
+		/* Start on what is plugged in now. */
+		int out = s->cfg.accessory(s->cfg.accessory_ctx);
+
+		if (out >= 0) {
+			s->acc_last = s->acc_now = out;
+			player_set_output(s->pl, (unsigned int)out);
+		}
+	}
+out:
+	pthread_mutex_lock(&s->start_mu);
+	s->start_err = err;
+	s->started = true;
+	pthread_cond_broadcast(&s->start_cv);
+	pthread_mutex_unlock(&s->start_mu);
+	if (err)
+		return NULL;
+
+	unsigned int poll = s->cfg.accessory_poll_ms ? s->cfg.accessory_poll_ms : 250;
+	unsigned int save = s->cfg.save_ms ? s->cfg.save_ms : 30000;
+
+	s->last_state_ms = s->last_save_ms = s->last_poll_ms = now_ms();
+	while (!s->quit) {
+		struct bus_msg msg;
+		int n = bus_recv(s->bus, &msg, 100);
+		uint32_t t = now_ms();
+
+		if (n >= 0 && (msg.h.kind == BUS_K_REQUEST || msg.h.kind == BUS_K_CALL ||
+		                      msg.h.kind == BUS_K_SEND)) {
+			struct audiod_status st;
+			bool with_status;
+			int status = handle(s, &msg, &st, &with_status);
+
+			if (msg.h.kind != BUS_K_SEND)
+				bus_reply(s->bus, &msg, status, with_status ? &st : NULL,
+				        with_status ? sizeof(st) : 0);
+		}
+		if (t - s->last_poll_ms >= poll) {
+			s->last_poll_ms = t;
+			poll_accessory(s);
+		}
+		struct audiod_status st;
+
+		player_status(s->pl, &st);
+		if (st.state == AUDIOD_PLAYING && t - s->last_state_ms >= 1000) {
+			struct audiod_msg m = {0};
+
+			s->last_state_ms = t;
+			m.u.state = st;
+			bus_publish(s->bus, BUS_TOPIC_PLAYBACK, AUDIOD_EVT_STATE, &m, sizeof(m.u.state));
+		}
+		if (st.state == AUDIOD_PLAYING && t - s->last_save_ms >= save) {
+			s->last_save_ms = t;
+			save_position(s, false);
+		}
+	}
+	save_position(s, false);
+	return NULL;
+}
+
+int audiod_start(const struct audiod_config *cfg) {
+	struct service *s;
+	int err;
+
+	if (svc)
+		return -EALREADY;
+	if (!cfg->out)
+		return -EINVAL;
+	s = calloc(1, sizeof(*s));
+	if (!s)
+		return -ENOMEM;
+	s->cfg = *cfg;
+	pthread_mutex_init(&s->start_mu, NULL);
+	pthread_cond_init(&s->start_cv, NULL);
+	err = audiod_thread_start(&s->thread, "audiod", cfg->priorities ? AUDIOD_PRIO_SERVICE : 0,
+	        AUDIOD_STACK_SERVICE, service_main, s);
+	if (err) {
+		free(s);
+		return -err;
+	}
+	pthread_mutex_lock(&s->start_mu);
+	while (!s->started)
+		pthread_cond_wait(&s->start_cv, &s->start_mu);
+	pthread_mutex_unlock(&s->start_mu);
+	err = s->start_err;
+	if (err) {
+		pthread_join(s->thread, NULL);
+		player_destroy(s->pl);
+		if (s->set)
+			settings_close(s->set);
+		if (s->bus)
+			bus_close(s->bus);
+		free(s);
+		return err;
+	}
+	svc = s;
+	return 0;
+}
+
+void audiod_stop(void) {
+	struct service *s = svc;
+
+	if (!s)
+		return;
+	s->quit = true;
+	pthread_join(s->thread, NULL);
+	player_destroy(s->pl);
+	if (s->set)
+		settings_close(s->set);
+	bus_close(s->bus);
+	pthread_mutex_destroy(&s->start_mu);
+	pthread_cond_destroy(&s->start_cv);
+	free(s);
+	svc = NULL;
+}
+
+int audiod_debug_stats(struct audiod_debug *out, bool reset) {
+	struct player_stats st;
+
+	if (!svc)
+		return -ESRCH;
+	player_get_stats(svc->pl, &st);
+	if (reset)
+		player_reset_stats(svc->pl);
+	memset(out, 0, sizeof(*out));
+	out->underruns = st.underruns;
+	out->underrun_ms = st.underrun_ms;
+	out->blocks = st.blocks;
+	out->ring_min_ms = st.ring_min_ms;
+	out->decode_us = st.decode_us;
+	out->output_us = st.output_us;
+	out->decoded_frames = st.decoded_frames;
+	out->output_frames = st.output_frames;
+	out->cache_hits = st.cache.hits;
+	out->cache_misses = st.cache.misses;
+	out->cache_reads = st.cache.reads;
+	out->cache_max_wait_ms = st.cache.max_wait_ms;
+	out->cache_ahead = st.cache.ahead_bytes;
+	out->cache_error = st.cache.error;
+	out->accessory_changes = svc->acc_changes;
+	return 0;
+}

@@ -16,11 +16,12 @@ add_library(fw89_init OBJECT
 	src/data_test.c
 	src/dsp_cmd.c
 	src/card_cmd.c
+	src/audio_cmd.c
 	src/power_cmd.c
 	src/svc_test.c
 )
 target_link_libraries(fw89_init PUBLIC fw89_bus fw89_platform fw89_safefile fw89_settings fw89_ui
-	fw89_storaged)
+	fw89_storaged fw89_audiod_dsp)
 target_compile_definitions(fw89_init PRIVATE _POSIX_C_SOURCE=200809L FW89_BOARD_NAME="${FW89_BOARD}")
 if(FW89_TELEPHONY)
 	target_link_libraries(fw89_init PUBLIC fw89_telephony)

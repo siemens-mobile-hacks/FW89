@@ -1,0 +1,48 @@
+# Accessory detection on the system connector
+
+## Summary
+
+Neither phone has a headset-detect pin (board-el71.md fact 47). What is plugged into the system
+connector shows on four lines next to the serial console: AC_RX (USART0 RXD), AC_CTS
+(USART0 RTS), AC_RTS (USART0 CTS) and AC_DCD (DSPOUT0). Some accessories tie a line to AC_TX
+(USART0 TXD), so its level follows what the phone drives there. With AC_TX idle high, as it is
+between console characters, a stereo or mono headset can be told from the data cable and from
+"nothing plugged" by the levels alone.
+
+T5.2 uses this for routing (speaker or headset) and for "pause when the headset is unplugged".
+The line codes are the bsp's board model, which is all the emulator knows; they have not been
+checked on real phones.
+
+## Facts
+
+Trace T-EL71-ACC ([dsp-boot.md](dsp-boot.md#how-the-traces-were-made)).
+
+| # | Fact | Phones | Source | Confidence |
+|---|---|---|---|---|
+| 1 | **Lines:** EL71 AC_RX = GPIO 11, AC_TX = 12, AC_CTS = 13, AC_RTS = 14, AC_DCD = 15 (the trace's pin names). The bsp maps USART0_RXD → AC_RX, USART0_TXD → AC_TX, USART0_RTS → AC_CTS, USART0_CTS → AC_RTS, DSPOUT0 → AC_DCD on both phones; FW89's generated `board.h` names them `FW89_GPIO_AC_*`. | el71, s75 | T-EL71-ACC (pin names); bsp `lib/data/board/include/siemens-sg2-elka.toml` and `siemens-sg2-x75.toml` `[gpio.aliases]` | verified (emulated) |
+| 2 | **EL71 line codes** (AC_RX, AC_CTS, AC_RTS, AC_DCD; "TX" = follows AC_TX): none 0 0 1 1; data cable 1 0 0 0; USB cable TX 0 0 0; boot box 1 0 1 1; TTY 0 0 0 TX; music cable TX TX 0 TX; mono headset TX TX 0 1; **stereo headset 0 TX 0 1**; ATC device 1 1 1 0. | el71 | bsp `siemens-sg2-elka.toml` `[peripheral.IO_CONNECTOR]` | from emulator model |
+| 3 | **S75 line codes:** none 0 1 1 1; data cable 1 0 0 0; USB cable 0 0 0 0; boot box 1 1 1 1; desktop charger 0 1 0 TX; TTY 0 TX 1 0; TTY (x55) TX 1 0 0; music set 0 1 1 0; mono headset TX 0 TX 0; **stereo headset TX 1 0 TX**; ATC device 1 1 1 0; A2I device 0 1 0 1. | s75 | bsp `siemens-sg2-x75.toml` `[peripheral.IO_CONNECTOR]` | from emulator model |
+| 4 | **With AC_TX high**, the codes that route audio to the headset are unique: EL71 mono and stereo headset and music cable all read CTS 1, RTS 0, DCD 1 (no other EL71 code does); S75 stereo headset reads RX 1, CTS 1, RTS 0, DCD 1 (the desktop charger differs in RX, TTY x55 in DCD) and mono headset RX 1, CTS 0, RTS 1, DCD 0 (unique). | el71, s75 | facts 2–3 | inference |
+| 5 | **Stock probe after a connector change:** the EL71 switches AC_RX, AC_TX, AC_CTS, AC_RTS and AC_DCD to GPIO inputs (0x00008100, PCs A04D1B5C), then for each line in turn reads it and writes it back (PCs A04D186C/A04D1878/A04D1884): AC_TX becomes an output driven high (0x00008700), AC_RX goes to ALT3 and AC_CTS, AC_RTS, AC_DCD to ALT2 (inputs), and it reads all four levels several times (PC A04D1BB0). At boot it does the same with the data cable in (0.840 s); at 19.98 s, when the connector changed, it read RX 0, CTS 0, RTS 1, DCD 1 ("none"). | el71 | T-EL71-ACC 0.840452–0.840655 s, 19.980020–19.981752 s | verified (emulated) |
+| 6 | Unplugging the data cable at idle runs into the known sleep stall ([../emu-gaps/2026-12-06-sleep-stall-without-data-cable.md](../emu-gaps/2026-12-06-sleep-stall-without-data-cable.md)): the trace ends 2 ms after fact 5's reads, so the stock reaction to the headset itself was not traced at idle. During playback the stock player does see the hot plug and restarts on the headset (dsp-audio-el71.md facts 34, 48). | el71 | T-EL71-ACC (no access after 19.981752 s); T-EL71-ST-HS | verified (emulated) |
+
+## Sequence (FW89)
+
+FW89 (`platform/accessory`) sets AC_CTS, AC_RTS and AC_DCD up as inputs at init and leaves AC_RX
+and AC_TX to the console UART. It reads AC_RX, AC_CTS, AC_RTS, AC_DCD and the level AC_TX reads
+back, and matches the four lines against the board's whole table of codes (facts 2-3), with "TX"
+standing for the TX level just read. A unique match names the accessory. Several matches of
+different kinds (which happens when TX reads low, fact 7) give "other"; so does no match. A
+reading taken while a character goes out can be wrong, so audiod only acts on two equal readings
+in a row.
+
+| # | Fact | Phones | Source | Confidence |
+|---|---|---|---|---|
+| 7 | **In the emulator AC_TX reads 0** while USART0 owns the pin ([../emu-gaps/2026-12-06-ac-tx-reads-low-under-usart.md](../emu-gaps/2026-12-06-ac-tx-reads-low-under-usart.md)). Matched against TX = 0, the EL71's stereo and mono headsets both read 0 0 0 1, which no other EL71 code does, so they are recognised and T5.2's plug and unplug tests run on the stereo one. The EL71 music cable reads 0 0 0 0 like its USB cable and TTY, so it is "other". The S75's stereo headset (0 1 0 0) reads like its desktop charger and its mono headset (0 0 0 0) like its USB cable, so the S75 recognises neither in the emulator. | el71, s75 | T5.2 `test/emu/audiod_test.py` (EL71 hot plug moves audiod to the headset and back) | verified (emulated) |
+
+## Open questions
+
+1. The codes are the emulator's board model. Whether real accessories pull the lines this way,
+   and whether the stock firmware also talks to them over the serial lines (Siemens accessories
+   identify themselves on the connector), is unknown.
+2. The stock firmware drives AC_TX itself while probing; FW89 relies on the UART's idle level.

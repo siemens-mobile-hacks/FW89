@@ -331,6 +331,13 @@ exactly these names.
   - Debug commands `fw89 power-info`, `poweroff`, `time [set]`, `wdt-hang`.
   - The emulator presses END at every start, including after a reset: tests send one short END
     press first. Trace timestamps are guest virtual time; don't compare them with wall-clock sleeps.
+- **T5.2** (D39, `doc/audiod.md`):
+  - Play through audiod's bus API (SDK `audio.h` wraps it); never write PCM directly. Any thread
+    that writes PCM runs above the UI's priority.
+  - Console: `fw89 audio play PATH|pause|seek MS|eq PRESET|vol N|state`; host renderer
+    `audiod_render` gives the exact PCM audiod would send.
+  - Emulator WAV captures leave out the time the DSP is stopped; compare through
+    `test/emu/audiod_test.py`'s helpers, not raw sample offsets.
 - **Process lookups:** never use `pkill -f` or `pgrep -f` with a pattern that also appears in
   your own shell's command line: it matches that shell (and kills it, or a waiter never ends).
   Use saved PIDs or `pgrep -x <name>`.

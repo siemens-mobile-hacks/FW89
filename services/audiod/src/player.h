@@ -1,0 +1,90 @@
+/* SPDX-License-Identifier: MIT */
+/*
+ * audiod's player (doc/audiod.md): the tracks, the PCM ring and the decode and output threads.
+ * The bus service (service.c) and the host tools drive it; the output is a set of callbacks, the
+ * DSP on the phone (out_dsp.c) and a buffer or a WAV file on the host.
+ *
+ * Functions return 0 or a negative errno and may be called from any one thread at a time (the
+ * service thread).
+ */
+#ifndef FW89_AUDIOD_PLAYER_H
+#define FW89_AUDIOD_PLAYER_H
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#include "audiod/audiod.h"
+#include "audiod/pipeline.h"
+#include "cache.h"
+
+struct player_out_ops {
+	/* Starts stereo output at rate on output at PMIC step. */
+	int (*start)(void *ctx, unsigned int rate, unsigned int output, unsigned int step);
+	/* Samples (both channels) per write; the output thread writes exactly this many. */
+	size_t (*block)(void *ctx);
+	/* Blocks while the output's queue is full. */
+	int (*write)(void *ctx, const int16_t *samples, size_t n);
+	int (*volume)(void *ctx, unsigned int step);
+	int (*stop)(void *ctx);
+};
+
+/* Called from the player's threads, without its lock held. */
+typedef void (*player_event_fn)(void *arg, uint16_t type, const struct audiod_msg *m, size_t len);
+
+struct player_config {
+	const struct player_out_ops *out;
+	void *out_ctx;
+	/* Gain of each PMIC step in tenths of a dB, per output (see audiod_volume_map). */
+	int16_t step_db10[2][AUDIOD_STEPS + 1];
+	unsigned int ring_ms;      /* PCM ring at 48 kHz, 0: 2000 */
+	size_t cache_block;        /* 0: 8 KiB */
+	unsigned int cache_blocks; /* 0: 32 */
+	bool priorities;           /* run the threads at AUDIOD_PRIO_* */
+	bool offline; /* the output waits for PCM instead of filling in silence (host renders) */
+	player_event_fn event;
+	void *event_arg;
+};
+
+struct player_stats {
+	uint32_t underruns;      /* output blocks short of PCM while playing */
+	uint32_t underrun_ms;    /* silence they added */
+	uint32_t blocks;         /* output blocks written */
+	uint32_t ring_min_ms;    /* lowest ring level seen while playing, since the last reset */
+	uint32_t decode_us;      /* time in the decoder, resampler and ring writes */
+	uint32_t output_us;      /* time in EQ, beep mix and gain */
+	uint64_t decoded_frames; /* source frames decoded */
+	uint64_t output_frames;  /* frames sent to the output */
+	struct acache_stats cache;
+};
+
+struct player;
+
+int player_create(const struct player_config *cfg, struct player **out);
+void player_destroy(struct player *p);
+
+/* slot 0: replaces the current track and starts at start_ms (playing if play, else paused).
+ * slot 1: the next track, which follows the current one without a gap when it ends. */
+int player_open(
+        struct player *p, unsigned int slot, const char *path, uint32_t start_ms, bool play);
+int player_play(struct player *p);
+int player_pause(struct player *p);
+int player_stop(struct player *p);
+int player_seek(struct player *p, uint32_t ms);
+/* level 0 .. AUDIOD_VOLUME_MAX */
+int player_set_volume(struct player *p, unsigned int level);
+int player_set_eq(struct player *p, unsigned int preset, const int8_t gains[AUDIOD_EQ_BANDS]);
+int player_set_output(struct player *p, unsigned int output);
+int player_beep(struct player *p, unsigned int id);
+void player_status(struct player *p, struct audiod_status *st);
+/* The path of the current track (empty without one). */
+void player_path(struct player *p, char *buf, size_t cap);
+void player_get_stats(struct player *p, struct player_stats *st);
+void player_reset_stats(struct player *p);
+/* Test hook on the reader thread (cache.h). */
+void player_set_read_hook(struct player *p, acache_hook hook, void *arg);
+/* Waits until the player is idle: stopped or paused with nothing left to do, or the end of the
+ * track reached. For the host tools; -ETIMEDOUT after timeout_ms. */
+int player_wait_idle(struct player *p, int timeout_ms);
+
+#endif
