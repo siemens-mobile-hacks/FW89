@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: MIT -->
-# FW89 SDK v0.3
+# FW89 SDK v0.4
 
 The SDK is everything an app in `apps/` may use: the headers in `sdk/include/fw89` and POSIX.
 The build rejects any other include from an app (`tools/check_includes.py`, layer `apps`), so an
@@ -80,9 +80,9 @@ test/ui/hello.walk`), against screenshot goldens.
 | Header | What it covers |
 |---|---|
 | `version.h` | `FW89_API_VERSION` (major << 8 \| minor), `fw89_api_version()` of the firmware |
-| `app.h` | The app definition (`create`, `destroy`, `open`, name, menu icon, status line), app data, keep running in the background, close; starting another app with an argument (`fw89_app_start`), the app list; screens (push, pop, rebuild, context); strings: `fw89_tr`, plurals `fw89_trn`, `fw89_lang` |
+| `app.h` | The app definition (`create`, `destroy`, `open`, name, menu icon, status line), app data, keep running in the background, close; starting another app with an argument (`fw89_app_start`), the app list; screens (push, pop, rebuild, context); strings: `fw89_tr`, plurals `fw89_trn`, `fw89_lang`, sizes `fw89_format_size`; names in the library's order `fw89_collate`, `fw89_same_name` |
 | `input.h` | Key events (press, release, repeat, long; roles and digits), `fw89_key_digit`, game actions `fw89_key_game` (Up/Down/Left/Right/Fire, A–D on 1/3/7/9) |
-| `ui.h` | Screen chrome (title, data title, pill, softkeys, wallpaper, no clock); bodies: lists (single and double rows, digits, focus), text view, empty state, and the **panel** (boxes, text, icons, images, bars with in-place setters); editor, sheets, dialogs, progress, toasts, the volume HUD; theme colours, gaps and sizes (`fw89_ui_size`); the idle wallpaper (`fw89_wallpaper_set`: a JPEG or PNG, fitted and kept in `/data`) |
+| `ui.h` | Screen chrome (title, data title, pill, softkeys, wallpaper, no clock); bodies: lists (single and double rows, digits, focus, a path line), text view, empty state, and the **panel** (boxes, text, icons, images, bars with in-place setters); editor, sheets, dialogs, progress, toasts, the volume HUD; theme colours, gaps and sizes (`fw89_ui_size`); the idle wallpaper (`fw89_wallpaper_set`: a JPEG or PNG, fitted and kept in `/data`) |
 | `icons.h` | The icon set (Phosphor), `FW89_ICON_FILL` for the filled weight |
 | `canvas.h` | RGB565 surfaces (`fw89_surface_new`, fill, blit, line), `fw89_rgb`, theme colours as RGB565; a surface is shown with `fw89_el_image` and `fw89_el_refresh` |
 | `timer.h` | UI-thread timers (one-shot or repeating, stopped with their app), a millisecond clock, the date and time, the clock and date in the user's format |
@@ -92,7 +92,7 @@ test/ui/hello.walk`), against screenshot goldens.
 | `audio.h` | Playback control on audiod (open, play, pause, stop, seek, state), volume (15 steps on audiod's 0-20), equaliser presets, beeps |
 | `media.h` | The music library (mediad): views (songs, artists, albums, genres, folders, playlists and their songs, the queue), songs and groups with their tags, covers at the theme's sizes, paths; the queue: play a view from a song, play a file, play/pause, next, previous, jump, enqueue (next or last), remove, clear, shuffle, repeat; what is playing (`fw89_media_now`) |
 
-### What v0.3 doesn't do yet
+### What v0.4 doesn't do yet
 
 | Calls | Now | Until |
 |---|---|---|
@@ -117,6 +117,8 @@ something, the major; `sdk/README.md` lists what each version added.
 - **0.2** (T5.4): `media.h` and `FW89_EV_MEDIA`; `fw89_audio_*` work (audiod); the pop, jazz and
   classical equaliser presets.
 - **0.3** (T6.1): `fw89_wallpaper_set` in `ui.h`; `FW89_SYS_TIMEZONE_MIN` is applied to the clock.
+- **0.4** (T6.2): `fw89_format_size`, `fw89_collate` and `fw89_same_name` in `app.h`;
+  `fw89_list_path` in `ui.h` (the destination picker's path line).
 
 ## The function table
 

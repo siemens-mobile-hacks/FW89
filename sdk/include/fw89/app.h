@@ -94,3 +94,12 @@ const char *fw89_tr(const char *key);
 const char *fw89_trn(const char *key, long n, char *buf, size_t len);
 /* The interface language: "en", "ru". */
 const char *fw89_lang(void);
+/* A size as the UI shows it, in the interface language: "612 B", "88 KB", "7.3 MB", "3.8 GB". */
+void fw89_format_size(char *buf, size_t len, uint64_t bytes);
+
+/* Names in the order the library sorts them (lib/text): case and accents ignored, runs of digits
+   by value ("Track 2" before "Track 10"); names equal that way are ordered by their bytes.
+   Returns -1, 0 or 1. */
+int fw89_collate(const char *a, const char *b);
+/* True if a and b are the same name to the user: equal with case and accents ignored. */
+bool fw89_same_name(const char *a, const char *b);

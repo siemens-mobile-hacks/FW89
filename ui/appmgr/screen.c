@@ -40,6 +40,7 @@ static void clear_record(fw89_screen *s) {
 	ui_strset(&s->sk_right, NULL);
 	ui_strset(&s->text, NULL);
 	ui_strset(&s->hint, NULL);
+	ui_strset(&s->list_path, NULL);
 	s->sk_icon = FW89_ICON_NONE;
 	s->body = UI_BODY_NONE;
 	s->title_data = false;
@@ -228,6 +229,12 @@ void fw89_list(fw89_screen *s, unsigned count, int kind, fw89_row_fn row, unsign
 		s->list.scroll = 0;
 		s->list.has_state = true;
 	}
+	if (!s->building)
+		fw89_screen_rebuild(s);
+}
+
+void fw89_list_path(fw89_screen *s, const char *path) {
+	ui_strset(&s->list_path, path);
 	if (!s->building)
 		fw89_screen_rebuild(s);
 }

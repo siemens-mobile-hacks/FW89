@@ -221,6 +221,7 @@ struct fw89_screen {
 	uint16_t sk_icon;
 	enum ui_body body;
 	struct ui_list_state list;
+	char *list_path; /* the path line above the list (fw89_list_path) */
 	char *text; /* text view; empty state line */
 	char *hint; /* empty state hint */
 	uint16_t empty_icon;

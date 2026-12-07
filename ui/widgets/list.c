@@ -19,6 +19,11 @@ struct list_w {
 	unsigned focus;  /* the focused row they were made with */
 };
 
+/* The rows' area: the body less the path line. */
+static int32_t view_h(const fw89_screen *s) {
+	return ui_body_height(s) - (s->list_path ? UI_BAR_PATH : 0);
+}
+
 static void fill(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	memset(r, 0, sizeof(*r));
 	r->icon = FW89_ICON_NONE;
@@ -67,7 +72,7 @@ static int first_focusable(const fw89_screen *s, const struct list_w *w) {
 }
 
 static void keep_visible(fw89_screen *s, struct list_w *w) {
-	int32_t vh = ui_body_height(s), sc = s->list.scroll, total = w->tops[s->list.count];
+	int32_t vh = view_h(s), sc = s->list.scroll, total = w->tops[s->list.count];
 	unsigned f = s->list.focus;
 	if (s->list.count == 0) {
 		s->list.scroll = 0;
@@ -107,7 +112,7 @@ static void counter(fw89_screen *s, const struct list_w *w) {
 		if (i == s->list.focus)
 			pos = n;
 	}
-	if (w->tops[s->list.count] <= ui_body_height(s) || !pos) {
+	if (w->tops[s->list.count] <= view_h(s) || !pos) {
 		lv_obj_set_hidden(s->counter, true);
 		return;
 	}
@@ -118,7 +123,7 @@ static void counter(fw89_screen *s, const struct list_w *w) {
 }
 
 static void draw(fw89_screen *s, struct list_w *w) {
-	int32_t vh = ui_body_height(s), sc = s->list.scroll, total = w->tops[s->list.count];
+	int32_t vh = view_h(s), sc = s->list.scroll, total = w->tops[s->list.count];
 	unsigned focus = s->list.focus;
 	for (unsigned i = 0; i < s->list.count; i++) {
 		bool shown = w->tops[i + 1] > sc && w->tops[i] < sc + vh;
@@ -167,11 +172,25 @@ static void on_delete(lv_event_t *e) {
 	lv_free(w);
 }
 
+/* The destination picker's path line (the mockup's .path). */
+static void path_line(fw89_screen *s) {
+	lv_obj_t *line = ui_row(s->bodyobj, UI_SPACE_S);
+	lv_obj_set_size(line, UI_SCREEN_W, UI_BAR_PATH);
+	lv_obj_set_style_pad_hor(line, UI_PAD, 0);
+	ui_set_bg(line, UI_C_SURFACE, LV_OPA_COVER);
+	ui_icon(line, FW89_ICON_FOLDER_OPEN | FW89_ICON_FILL, UI_IS_INLINE, UI_C_TEXT2);
+	lv_obj_t *l = ui_label(line, UI_T_CAPTION, UI_C_TEXT2, s->list_path);
+	lv_obj_set_flex_grow(l, 1);
+}
+
 void ui_list_build(fw89_screen *s) {
 	struct list_w *w = lv_malloc_zeroed(sizeof(*w));
 	LV_ASSERT_MALLOC(w);
+	if (s->list_path)
+		path_line(s);
 	w->area = ui_box(s->bodyobj);
-	lv_obj_set_size(w->area, UI_SCREEN_W, ui_body_height(s));
+	lv_obj_set_size(w->area, UI_SCREEN_W, view_h(s));
+	lv_obj_set_y(w->area, s->list_path ? UI_BAR_PATH : 0);
 	lv_obj_add_event_cb(w->area, on_delete, LV_EVENT_DELETE, w);
 	s->widget = w;
 	measure(s, w);

@@ -145,6 +145,9 @@ void fw89_list(fw89_screen *s, unsigned count, int kind, fw89_row_fn row, unsign
 void fw89_list_digits(fw89_screen *s, bool on);
 unsigned fw89_list_focus(fw89_screen *s);
 void fw89_list_set_focus(fw89_screen *s, unsigned focus);
+/* A path line above the list (the destination picker's): an open-folder icon and the path, which
+   is data (ends in an ellipsis when too long). NULL for none. */
+void fw89_list_path(fw89_screen *s, const char *path);
 
 /* --- Other bodies ------------------------------------------------------------------------- */
 
