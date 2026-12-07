@@ -4,8 +4,9 @@
 
   tools/fw89.py build --board el71|s75 [--debug] [--config fw89|nsh] [--fresh] [-v]
   tools/fw89.py flash --board B [--debug] [--config C] [--base FULLFLASH] [--data-dir DIR]
+                      [--no-samples]
   tools/fw89.py run   --board B [--debug] [--config C] [--name NAME] [--seconds S]
-                      [--sdcard DIR|IMG] [--data-dir DIR] [-- QEMU args]
+                      [--sdcard DIR|IMG] [--data-dir DIR] [--no-samples] [-- QEMU args]
   tools/fw89.py mklfs --board B [--debug] --out IMG [--dir DIR]
   tools/fw89.py clean [--board B] [--debug]
   (build, flash, run and clean take --telephony mobile|modem)
@@ -23,8 +24,11 @@ build (config fw89, the default), following doc/spikes/S0.1-nuttx.md:
      and links OUT/fw89-<board>.elf;
   5. the image size is checked against the fw region, and fw89img mkimage writes
      OUT/fw89-<board>.img.
-flash and run with --data-dir put a littlefs image of DIR in the data region (tools/mklfs, built
-into build/tools/); without it the region is erased and the firmware formats it at boot.
+flash and run put a littlefs image in the data region (tools/mklfs, built into build/tools/)
+holding the sample music of assets/samples/ in /data/music/samples/ (D37) and, with --data-dir,
+the files in DIR (a file of DIR wins over a sample at the same path; both are staged in
+OUT/data-staging/, DIR is not changed). With --no-samples and no --data-dir the region is erased
+and the firmware formats it at boot.
 OUT is build/<board> (release) or build/<board>-debug (--debug, NuttX config fw89-debug).
 --config nsh builds NuttX's own image with NSH for bring-up: OUT/nuttx-nsh.elf and .img.
 --telephony mobile|modem builds the Osmocom upper stack and that layer23 app in (S8.3, D30; the
@@ -52,6 +56,9 @@ FW89IMG = ROOT / 'tools/fw89img/fw89img'
 MKLFS_SRC = [ROOT / 'tools/mklfs/mklfs.c', ROOT / 'third_party/littlefs/lfs.c',
              ROOT / 'third_party/littlefs/lfs_util.c']
 MKLFS = ROOT / 'build/tools/mklfs'
+SAMPLES = ROOT / 'assets/samples'
+SAMPLES_DEST = 'music/samples'
+SAMPLE_SUFFIXES = ('.mp3', '.m4a', '.wav', '.amr', '.flac', '.ogg')
 NUTTX_CONFIGS = ROOT / 'os/nuttx/boards/pmb887x/configs'
 NUTTX_PATCHES = ROOT / 'os/nuttx/patches'
 TELEPHONY_APPS = ('mobile', 'modem')
@@ -436,15 +443,46 @@ def make_data_image(board, debug, src, dest):
     return dest
 
 
-def make_flash(board, debug, config, base, data_dir=None):
+def stage_data(board, debug, data_dir, samples):
+    """The directory to image: DATA_DIR itself, or with SAMPLES a copy of it in OUT/data-staging
+    with assets/samples added under /data/music/samples (DATA_DIR's own files win)."""
+    if not samples:
+        return Path(data_dir) if data_dir else None
+    if data_dir and not Path(data_dir).is_dir():
+        raise BuildError(f'--data-dir {data_dir} is not a directory')
+    stage = out_dir(board, debug) / 'data-staging'
+    if stage.exists():
+        shutil.rmtree(stage)
+    try:
+        if data_dir:
+            shutil.copytree(data_dir, stage)
+        dest = stage / SAMPLES_DEST
+        dest.mkdir(parents=True, exist_ok=True)
+        added = 0
+        for f in sorted(SAMPLES.iterdir()):
+            if f.suffix in SAMPLE_SUFFIXES and not (dest / f.name).exists():
+                shutil.copyfile(f, dest / f.name)
+                added += 1
+    except OSError as e:
+        raise BuildError(f'staging /data: {e} (--no-samples leaves the samples out)')
+    log(f'/data/{SAMPLES_DEST}: {added} samples from {SAMPLES.relative_to(ROOT)}')
+    return stage
+
+
+def make_flash(board, debug, config, base, data_dir=None, samples=False):
+    """SAMPLES (the CLI's default) adds assets/samples to /data; direct callers opt in."""
     out = out_dir(board, debug)
     img = image_path(board, debug, config)
     if not img.exists():
         raise BuildError(f'{img.relative_to(ROOT)} does not exist; run fw89.py build first')
     flash = out / ('flash.bin' if config == 'fw89' else f'flash-{config}.bin')
     data = []
-    if data_dir:
-        data = ['--data-image', make_data_image(board, debug, Path(data_dir), out / 'data.lfs')]
+    src = stage_data(board, debug, data_dir, samples)
+    if src:
+        try:
+            data = ['--data-image', make_data_image(board, debug, src, out / 'data.lfs')]
+        except BuildError as e:
+            raise BuildError(f'{e}; --no-samples leaves the samples out' if samples else e)
     run([FW89IMG, 'build-flash', '--flashmap', out / 'gen/flashmap.json', '--base', base,
          '--image', img, '--out', flash] + data)
     log(f'{flash.relative_to(ROOT)}')
@@ -453,7 +491,8 @@ def make_flash(board, debug, config, base, data_dir=None):
 
 def cmd_flash(a):
     for board in a.board:
-        make_flash(board, a.debug, a.config, base_for(board, a.base), a.data_dir)
+        make_flash(board, a.debug, a.config, base_for(board, a.base), a.data_dir,
+                   not a.no_samples)
 
 
 def cmd_mklfs(a):
@@ -468,7 +507,7 @@ def cmd_run(a):
             build_nsh(board, False, a.jobs)
         else:
             build_fw89(board, a.debug, False, a.jobs)
-    flash = make_flash(board, a.debug, a.config, base, a.data_dir)
+    flash = make_flash(board, a.debug, a.config, base, a.data_dir, not a.no_samples)
     name = a.name or f'{ROOT.name}-run-{board}'
     emu = [sys.executable, str(ROOT / 'tools/emu/emu.py')]
     extra = a.qemu[1:] if a.qemu[:1] == ['--'] else a.qemu
@@ -539,6 +578,8 @@ def main():
     common(sp)
     sp.add_argument('--base', help='fullflash (default: $FW89_FULLFLASH_<BOARD>)')
     sp.add_argument('--data-dir', metavar='DIR', help='pre-load /data with the files in DIR')
+    sp.add_argument('--no-samples', action='store_true',
+                    help='leave the sample music (assets/samples) out of /data/music/samples')
     sp.set_defaults(func=cmd_flash)
 
     sp = sub.add_parser('run', help='build, flash and boot in the emulator, printing the console')
@@ -551,6 +592,8 @@ def main():
     sp.add_argument('--sdcard', metavar='DIR|IMG',
                     help='memory card: a directory, or a FAT image (copied, the original is kept)')
     sp.add_argument('--data-dir', metavar='DIR', help='pre-load /data with the files in DIR')
+    sp.add_argument('--no-samples', action='store_true',
+                    help='leave the sample music (assets/samples) out of /data/music/samples')
     sp.add_argument('qemu', nargs=argparse.REMAINDER, help='-- and arguments for QEMU')
     sp.set_defaults(func=cmd_run)
 

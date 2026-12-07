@@ -268,30 +268,69 @@ The emulator scan time of 1,000 files on a card image waits for T3.4.
   the generated theme, never from literals: the defaults in `mediad_config_default` mirror
   tokens.json only so the host tests can run.
 
+## The service (T5.4)
+
+`services/mediad/src/daemon.c` (`mediad/daemon.h`) runs the core on target. `fw89_main` starts it
+after audiod, at priority 90 (below the UI's 100), with a 16 KiB stack.
+- **Roots and cache:** `/card` and `/data/music` are indexed into `/data/cache/mediad`
+  (`library.idx`, `thumbs.pack`, `queue.*`). Playlists are saved in `/data/music`. Covers are
+  packed at the theme's three sizes (`ui_cover_sizes`): 36/52/128 px on the EL71 and 22/28/56 px
+  on the S75.
+- **Scanning:** at start, on `MEDIAD_REQ_RESCAN`, and when storaged reports a card mounted or
+  removed. One `mediad_scan_step` runs whenever no request is waiting.
+- **The player:** the glue backs `mediad_player_ops` with audiod. Play opens slot 0 and preload
+  opens slot 1 (gapless). It remembers the number of the track it opened and ignores audiod's
+  events about any other track. So a replaced track's late events, or a file another client
+  opened, don't move the queue. Another client's track stops the queue where it is.
+  - When audiod ends without a preloaded track (after a skip, for example), the glue resumes
+    the next track itself.
+  - An open that fails is reported as `MEDIAD_PE_FAILED` after the request returns.
+  - Play/pause from the UI goes to audiod directly; mediad follows audiod's events.
+  - `MEDIAD_REQ_PLAY` resumes the queue's current track where it stopped. Up on the idle screen
+    and the media key use it.
+- **Saving:** the queue is saved when it changes while nothing is playing, on pause and stop,
+  and every 60 s while playing.
+- **Events:** `MEDIAD_EVT_LIBRARY` after a scan writes a new index, and `MEDIAD_EVT_NOW`. The UI
+  turns them into `FW89_EV_MEDIA`, and the SDK reopens the index.
+- **Quiet:** the service prints nothing. The emulator tests fail on asynchronous lines, so
+  `fw89 media status|now|rescan|all N|next|prev|resume` (debug builds) asks over the bus.
+
+### Emulator results (`test/emu/player_test.py`, 2026-12-06)
+
+Up on the idle screen plays All songs. The six built-in samples play to the end, in order and
+gaplessly, on both phones. Each one is found in the WAV capture against the host render
+(`audiod_render`).
+
+| Sample | EL71, headset: raw / through a fitted response | S75, loudspeaker (fitted) |
+|---|---|---|
+| 06-blue-hour.ogg, Vorbis 44.1 kHz stereo | 0.920 / 0.962 | 0.960 |
+| 05-night-bells.amr, AMR-NB 8 kHz | 0.9999 / 0.9998 | 0.995 |
+| 04-pocket-march.wav, PCM 16 kHz mono | 1.0000 / 1.0000 | 0.983 |
+| 02-sunrise-parade.m4a, AAC 44.1 kHz stereo | 0.924 / 0.964 | 0.980 |
+| 01-morning-waltz.mp3, MP3 44.1 kHz stereo | 0.937 / 0.953 | 0.922 |
+| 03-spring-sea.flac, FLAC 22.05 kHz mono | 0.955 / 0.9965 | 0.990 |
+| card-tone.wav from /card (32 kHz stereo) | 0.994 / 0.9997 | 0.9993 |
+
+- The lossy files at 44.1 kHz stereo reach only about 0.95–0.965 on the EL71's headset, even
+  through a fitted response. For comparison, 44.1 kHz WAV noise reaches 0.9995 (doc/audiod.md),
+  the mono and resampled files 0.996–1.0, and the 32 kHz pipeline fixtures 0.994–1.0.
+  - It is the same at volume 12 and at volume 20, so it isn't clipping.
+  - The capture doesn't drift against the render (the lag stays within ±1 frame per 2 s), and a
+    fit that includes the other channel doesn't help.
+  - The residual is broadband, about 12 dB below the signal.
+  - That points at a difference between the decoders on the phone and on the host at 44.1 kHz
+    stereo. It is left to audiod (T5.2), and the test asks for 0.93 there.
+- The S75's band-pass loudspeaker graph is followed only roughly by a 64-tap fit on music, so
+  the S75 check is 0.9 (the samples are there, in full and in order). audiod_test checks that
+  graph with noise in its passband.
+
 ## Still to do
 
-**The service glue** (`services/mediad/main.c`, with the first service that runs on target):
-- Write it: the service thread, which receives requests and calls
-  `mediad_handle`, publishes `library_changed` and `now_playing` as `MEDIAD_EVT_*`, runs
-  `mediad_scan_step` between requests at a low priority, and reads the legacy encoding and the
-  density from settings (and rescans when the encoding changes).
+**The service:**
+- Read the legacy encoding from settings and rescan when it changes (the scan uses the
+  default today).
+- The pack budget per phone, and moving the cache to the card if the owner decides so.
 
 **T3.4 (card):**
-- Start a scan on card insertion; on removal, abort the scan and keep the index (paths simply
-  fail to open).
-- The emulator test: a card image made from `gen.py library`, a scan on both phones, and queries
-  over the bus.
-- Report the scan time of 1,000 files.
-
-**T5.2 (audiod):**
-- Back `mediad_player_ops` with play, preload and stop.
-- Report `PLAYING`, `PAUSED`, `POSITION`, `ENDED` and `FAILED`.
-- Call `mediad_save_state` on pause.
-
-**T5.4 (player UI):**
-- Read names through `index.h` and covers through `thumbs.h`.
-- Reopen both on `MEDIAD_EVT_LIBRARY`.
-
-**Decided by the owner (proposed in the T5.3 report):**
-- Where the cache lives (`/data/cache/mediad` or on the card).
-- The pack budget per phone.
+- The emulator test with a card image made from `gen.py library`, and the scan time of 1,000
+  files.

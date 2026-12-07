@@ -8,7 +8,8 @@
  * It also boots the DSP (platform/dsp.h); a refused stream is logged and the rest goes on. Before
  * the bus check it starts storaged, which mounts the memory card at /card and logs
  * "storaged: ..." lines (storaged/storaged.h). After the DSP it starts audiod
- * (services/audiod), then the UI.
+ * (services/audiod), then mediad (services/mediad: the library of /card and /data/music, the
+ * play queue), then the UI.
  *
  * Serial lines, matched by test/emu/nuttx_nsh.py and test/emu/dsp_test.py:
  *   fw89_main: start board=<board> build=<release|debug>
@@ -16,6 +17,7 @@
  *   fw89_main: bus FAIL <step> <errno>
  *   fw89_main: dsp <0|-errno>
  *   fw89_main: audiod <0|-errno>
+ *   fw89_main: mediad <0|-errno>
  * Telephony builds (FW89_TELEPHONY) then start services/telephony.
  */
 #include <errno.h>
@@ -30,6 +32,7 @@
 #include <storaged/storaged.h>
 
 #include "audiod/service.h"
+#include "mediad/daemon.h"
 
 #include "debug_cmd.h"
 
@@ -106,6 +109,21 @@ static void start_audiod(void) {
 	fflush(stdout);
 }
 
+/* Below the UI (100): a scan never delays a key. */
+#define MEDIAD_PRIORITY 90
+
+static void start_mediad(void) {
+	struct mediad_daemon_config cfg = {
+	        .roots = {MEDIAD_ROOT_CARD, MEDIAD_ROOT_DATA},
+	        .cache_dir = MEDIAD_CACHE_DIR,
+	        .playlist_dir = MEDIAD_PLAYLIST_DIR,
+	        .priority = MEDIAD_PRIORITY,
+	};
+	ui_cover_sizes(cfg.thumb_sizes, &cfg.thumb_bg);
+	printf("fw89_main: mediad %d\n", mediad_start(&cfg));
+	fflush(stdout);
+}
+
 int fw89_main(int argc, char *argv[]) {
 	(void)argc;
 	(void)argv;
@@ -119,6 +137,7 @@ int fw89_main(int argc, char *argv[]) {
 	printf("fw89_main: dsp %d\n", dsp_init());
 	fflush(stdout);
 	start_audiod();
+	start_mediad();
 	printf("fw89_main: ui %d\n", ui_start());
 	fflush(stdout);
 #ifdef FW89_TELEPHONY

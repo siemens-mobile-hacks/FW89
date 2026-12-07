@@ -54,7 +54,10 @@ enum audiod_eq_preset {
 	AUDIOD_EQ_VOCAL = 3,
 	AUDIOD_EQ_ROCK = 4,
 	AUDIOD_EQ_CUSTOM = 5,
-	AUDIOD_EQ_PRESETS = 6,
+	AUDIOD_EQ_POP = 6,
+	AUDIOD_EQ_JAZZ = 7,
+	AUDIOD_EQ_CLASSICAL = 8,
+	AUDIOD_EQ_PRESETS = 9,
 };
 
 enum audiod_beep {

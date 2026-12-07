@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: MIT -->
-# FW89 SDK v0.1
+# FW89 SDK v0.2
 
 The SDK is everything an app in `apps/` may use: the headers in `sdk/include/fw89` and POSIX.
 The build rejects any other include from an app (`tools/check_includes.py`, layer `apps`), so an
@@ -86,22 +86,23 @@ test/ui/hello.walk`), against screenshot goldens.
 | `icons.h` | The icon set (Phosphor), `FW89_ICON_FILL` for the filled weight |
 | `canvas.h` | RGB565 surfaces (`fw89_surface_new`, fill, blit, line), `fw89_rgb`, theme colours as RGB565; a surface is shown with `fw89_el_image` and `fw89_el_refresh` |
 | `timer.h` | UI-thread timers (one-shot or repeating, stopped with their app), a millisecond clock, the date and time, the clock and date in the user's format |
-| `bus.h` | Subscriptions to battery, card, playback and setting events (`fw89_subscribe` with a mask), the current status (`fw89_status_get`) |
+| `bus.h` | Subscriptions to battery, card, playback, setting and media events (`fw89_subscribe` with a mask), the current status (`fw89_status_get`) |
 | `settings.h` | An app's own settings (a table of int, bool and string keys, stored in `/data/settings/app-<name>`, shared between opens), and the phone's settings `fw89_sys_get/_set` (language, 24-hour clock, time zone, volume) |
 | `fs.h` | `/data` and `/card`; an app's files (`fw89_fs_app_path`: `/data/apps/<id>.<name>`), safe replacement (whole or in steps, never half-written after a power cut), opening with recovery; path helpers (join, name, parent, extension, within) |
-| `audio.h` | Playback control (open, play, pause, stop, seek, state), volume, equaliser, beeps |
+| `audio.h` | Playback control on audiod (open, play, pause, stop, seek, state), volume (15 steps on audiod's 0-20), equaliser presets, beeps |
+| `media.h` | The music library (mediad): views (songs, artists, albums, genres, folders, playlists and their songs, the queue), songs and groups with their tags, covers at the theme's sizes, paths; the queue: play a view from a song, play a file, play/pause, next, previous, jump, enqueue (next or last), remove, clear, shuffle, repeat; what is playing (`fw89_media_now`) |
 
-### What v0.1 doesn't do yet
+### What v0.2 doesn't do yet
 
 | Calls | Now | Until |
 |---|---|---|
-| `fw89_audio_*` except the volume | `-ENOSYS` | audiod (T5.2) is merged |
 | `fw89_sys_*`: key tones, EQ, pause on unplug, brightness, backlight, autolock, cp1251 | `-ENOSYS` | the services that own them (T5.2, T3.5, T6.3) |
-| `FW89_EV_PLAYBACK` | from the UI's test status only | audiod |
 | `FW89_EV_BATTERY` | from the UI's test status only | powerd (T3.5) |
-| Media library (artists, albums, covers) | not in the SDK | T5.4 wraps mediad |
 
-The card state is real: it comes from storaged's events and its status at start.
+The card state is real: it comes from storaged's events and its status at start. Playback
+(`FW89_EV_PLAYBACK`, `fw89_audio_*`) comes from audiod and the library (`FW89_EV_MEDIA`,
+`fw89_media_*`) from mediad; without them (on the host) the calls return `-ENOSYS` and the
+library is empty.
 
 ## Versions
 
@@ -112,6 +113,8 @@ of structs that the SDK allocates). Every header change bumps the minor or, if i
 something, the major; `sdk/README.md` lists what each version added.
 
 - **0.1** (T4.4): the headers above.
+- **0.2** (T5.4): `media.h` and `FW89_EV_MEDIA`; `fw89_audio_*` work (audiod); the pop, jazz and
+  classical equaliser presets.
 
 ## The function table
 

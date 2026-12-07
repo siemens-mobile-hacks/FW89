@@ -10,7 +10,9 @@ press keys through the board's role table (boards/<board>.toml [keys]); after ea
 waits for the phone's "ui: shown <path> keys <n>" line, which the UI prints once the screen shows
 the result of the n-th released key. "expect" checks that path; "await PATH" waits up to 10 s
 for a "ui: shown PATH" line (a timer); "shot NAME" compares the screen with
-test/emu/<board>/goldens/<walk>-NAME.png exactly (--update-goldens writes them). Also prints
+test/emu/<board>/goldens/<walk>-NAME.png exactly (--update-goldens writes them). Two steps are
+emulator-only (test/emu/player.walk): "fw89 CMD SUB [ARGS]" runs an audio or media console
+command and wants "CMD: SUB 0" back, and "sleep S" waits S seconds. Also prints
 the LVGL heap and the list render time from "fw89 ui-bench" at the end.
 The instance is always stopped. Screenshots: build/run/<name>/<walk>-NAME.png.
 
@@ -100,6 +102,17 @@ class Phone:
         self.path = m.group(1).decode()
         return None
 
+    def console(self, args):
+        """`fw89 CMD SUB ...` (audio_cmd.c, media_cmd.c), which answers "CMD: SUB <error>"."""
+        start = self.size()
+        line = 'fw89 ' + ' '.join(args)
+        if not emu_ok('serial', self.name, '--send', line + r'\r', '--expect',
+                      rf'{args[0]}: {args[1]} -?\d+\r?\n', '--timeout', 30):
+            return f'no answer to "{line}"'
+        m = re.search(rb'%s: %s (-?\d+)\r?\n' % (args[0].encode(), args[1].encode()),
+                      self.log.read_bytes()[start:])
+        return None if m and m.group(1) == b'0' else f'"{line}" failed'
+
     def await_path(self, path, start):
         m = self.wait(re.compile(rb'ui: shown %s keys \d+\r?\n' % re.escape(path.encode())),
                       start, timeout=10)
@@ -151,6 +164,10 @@ def walk(phone, a, rundir, failures, path):
                     err = f'{out.name} differs from {golden.relative_to(ROOT)} (diff: {diff})'
         elif op == 'wait':
             pass  # host-only: the emulator's own time passes anyway
+        elif op == 'fw89':
+            err = phone.console(args)
+        elif op == 'sleep':
+            time.sleep(float(args[0]))
         else:
             err = f'unknown step {op}'
         if err:

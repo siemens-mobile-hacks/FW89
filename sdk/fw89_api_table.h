@@ -10,7 +10,7 @@
 
 #include <fw89/fw89.h>
 
-#define FW89_API_COUNT 97
+#define FW89_API_COUNT 120
 
 struct fw89_api {
 	unsigned version; /* FW89_API_VERSION */
@@ -112,6 +112,29 @@ struct fw89_api {
 	void (*fw89_toast)(const char *text, uint16_t icon);
 	void (*fw89_hud)(unsigned level, unsigned max);
 	unsigned (*fw89_api_version)(void);
+	int (*fw89_media_status)(struct fw89_media_status *out);
+	int (*fw89_media_rescan)(void);
+	uint32_t (*fw89_media_count)(int view, uint32_t parent);
+	uint32_t (*fw89_media_ids)(int view, uint32_t parent, uint32_t offset, uint32_t *ids, uint32_t n);
+	uint32_t (*fw89_media_find)(int view, uint32_t parent, uint32_t id);
+	int (*fw89_media_song)(uint32_t id, struct fw89_song *out);
+	int (*fw89_media_group)(int view, uint32_t id, struct fw89_media_group *out);
+	int (*fw89_media_path)(uint32_t id, char *buf, size_t len);
+	uint32_t (*fw89_media_song_at)(const char *path);
+	const char *(*fw89_media_format_name)(int format);
+	int (*fw89_media_cover)(uint32_t cover, int size, uint16_t *px, size_t cap_px);
+	int (*fw89_media_now)(struct fw89_now *out);
+	int (*fw89_media_play)(int view, uint32_t parent, uint32_t index);
+	int (*fw89_media_play_file)(const char *path);
+	int (*fw89_media_play_pause)(void);
+	int (*fw89_media_next)(void);
+	int (*fw89_media_prev)(void);
+	int (*fw89_media_jump)(uint32_t pos);
+	int (*fw89_media_enqueue)(uint32_t song, bool next);
+	int (*fw89_media_dequeue)(uint32_t pos);
+	int (*fw89_media_clear)(void);
+	int (*fw89_media_set_shuffle)(bool on);
+	int (*fw89_media_set_repeat)(int repeat);
 };
 
 /* The firmware's table (sdk/src/api_table.c). */
@@ -216,4 +239,27 @@ struct fw89_api {
 		fw89_toast, \
 		fw89_hud, \
 		fw89_api_version, \
+		fw89_media_status, \
+		fw89_media_rescan, \
+		fw89_media_count, \
+		fw89_media_ids, \
+		fw89_media_find, \
+		fw89_media_song, \
+		fw89_media_group, \
+		fw89_media_path, \
+		fw89_media_song_at, \
+		fw89_media_format_name, \
+		fw89_media_cover, \
+		fw89_media_now, \
+		fw89_media_play, \
+		fw89_media_play_file, \
+		fw89_media_play_pause, \
+		fw89_media_next, \
+		fw89_media_prev, \
+		fw89_media_jump, \
+		fw89_media_enqueue, \
+		fw89_media_dequeue, \
+		fw89_media_clear, \
+		fw89_media_set_shuffle, \
+		fw89_media_set_repeat, \
 	}

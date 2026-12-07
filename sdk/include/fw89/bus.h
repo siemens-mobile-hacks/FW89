@@ -5,8 +5,9 @@
  * on its topics, the UI thread receives them, and the SDK hands them to the apps that subscribed,
  * on the UI thread, as struct fw89_event. Apps never see the bus's own messages.
  *
- * Sources in v0.1: the card from storaged (BUS_TOPIC_STORAGE); battery, charger and playback from
- * the debug command "ui-status" until powerd (T4.3) and audiod (T5.2) publish them.
+ * Sources: the card from storaged (BUS_TOPIC_STORAGE); playback from audiod (BUS_TOPIC_PLAYBACK);
+ * the library and the queue from mediad (BUS_TOPIC_MEDIA); battery and charger from the debug
+ * command "ui-status" until powerd (T4.3) publishes them.
  */
 #pragma once
 
@@ -15,12 +16,14 @@
 
 #include <fw89/app.h>
 #include <fw89/audio.h>
+#include <fw89/media.h>
 
 enum fw89_event_type {
 	FW89_EV_BATTERY = 1,
 	FW89_EV_CARD,
 	FW89_EV_PLAYBACK,
 	FW89_EV_SETTING, /* a fw89_sys_set() setting changed (fw89/settings.h) */
+	FW89_EV_MEDIA,   /* the library or the queue changed (fw89/media.h) */
 };
 
 #define FW89_EV_MASK(type) (1u << (type))
@@ -51,10 +54,16 @@ struct fw89_event {
 			uint8_t state;       /* enum fw89_card */
 			uint32_t generation; /* changes with every card inserted */
 		} card;
+		/* The playback state: on every change, every second while playing, and with error set
+		   when a file couldn't be played. */
 		struct fw89_playback playback;
 		struct {
 			int id; /* enum fw89_sys_setting */
 		} setting;
+		struct {
+			bool library; /* a new library: read the views again; else the queue changed */
+			struct fw89_now now;
+		} media;
 	} u;
 };
 

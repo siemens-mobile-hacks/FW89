@@ -22,8 +22,8 @@ Endpoint `BUS_EP_AUDIOD`; messages `struct audiod_msg` (`include/audiod/audiod.h
 | `AUDIOD_REQ_VOLUME` | 0x0407 | level 0-20, or a step up or down (the volume keys) |
 | `AUDIOD_REQ_EQ` | 0x0408 | preset, or `custom` and five gains of ±12 dB |
 | `AUDIOD_REQ_BEEP` | 0x0409 | key, confirm, error, warning |
-| `AUDIOD_REQ_FOCUS` | 0x040A | player, beeps; `AUDIOD_FOCUS_CALL` is reserved for calls |
-| `AUDIOD_REQ_STATUS` | 0x040B | replies `struct audiod_status` |
+| `AUDIOD_REQ_STATUS` | 0x040A | replies `struct audiod_status` |
+| `AUDIOD_REQ_FOCUS` | 0x040B | player, beeps; `AUDIOD_FOCUS_CALL` is reserved for calls |
 | `AUDIOD_REQ_OPTIONS` | 0x040C | pause on headset unplug (default on) |
 
 Events on `BUS_TOPIC_PLAYBACK`: `AUDIOD_EVT_STATE` (0x0440: state, position, duration, format,
@@ -128,6 +128,9 @@ below 60 Hz and above 12 kHz.
 | treble | 0 0 0 2 6 |
 | vocal | -2 0 3 2 -1 |
 | rock | 4 1 -2 1 4 |
+| pop | -1 2 4 2 -1 |
+| jazz | 3 1 -1 1 3 |
+| classical | 4 3 -1 2 3 |
 | custom | user, ±12 |
 
 Coefficients are Q28; samples carry 8 extra bits inside each band and saturate. Bands at 0 dB
