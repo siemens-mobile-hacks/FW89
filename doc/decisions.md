@@ -668,3 +668,19 @@ phones."* Coordinator's plan, in `doc/tasks/T7.4-hardware-checklist.md` and T7.5
   output back to the speaker. The call focus slot is reserved for telephony (D30).
 - **Acceptance in the emulator:** the pipeline match is measured on the EL71's flat 32 kHz headset
   graph, and on the S75 through the graph's fitted response (its stock graph is a band-pass).
+
+## D40. Apps stay built in for v1 (S9.1)
+
+*Owner, 2026-12-06: "if it is significant I don't want to do this, this can wait until later";
+measured in [S9.1](spikes/S9.1-app-load-speed.md):*
+- Small apps (2–8 KB of code) would open 60–75 ms later from `/data` and 120–290 ms later from the
+  card, on top of the 230–420 ms any app open takes now. A player-sized app with its decoders would
+  open 0.4–0.9 s later from `/data` and 1.2–5 s later from the card with NuttX's loader, which reads
+  each symbol from the file separately. Loaded code runs as fast as built-in code; it keeps its code
+  in RAM.
+- **Decision: significant for the player, so everything FW89 ships stays built in; T7.3 (the ELF
+  loader) stays after v1.** If it goes ahead: install apps into `/data`, read each file once instead
+  of NuttX's per-symbol reads (estimated 60–110 ms for a 300 KB module from `/data`), fix NuttX's
+  `up_coherent_dcache` length bug on ARM926 and the missing `R_ARM_REL32` relocation, and build
+  modules with `-mlong-calls -fno-optimize-sibling-calls`. The measurement code stays on branch
+  `fw89-loadspeed`.

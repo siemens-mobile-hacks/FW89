@@ -17,7 +17,13 @@ Writes into DIR, with lv_font_conv (tools/fonts/node_modules, MIT):
 
   tools/fonts/build_fonts.py --density compact|regular --cost --out SCRATCH
 
-prints the flash cost of each enabled range instead: the range converted alone, as the build
+  tools/fonts/build_fonts.py --density compact|regular --source
+
+prints where the density's fonts come from (its fontSource in doc/ui/tokens.json): "noto" (this
+tool) or "pixel" (tools/fonts/build_pixel_fonts.py and tools/ui/gen_pixel_icons.py, which the
+build runs instead, D35).
+
+--cost prints the flash cost of each enabled range instead: the range converted alone, as the build
 converts it (sizes, bpp, compression), in lv_font_conv's binary format (bitmaps, glyph table and
 character map), summed over every font that holds it.
 The vertical metrics are set to the tokens: line_height is the style's line, and the baseline
@@ -155,10 +161,19 @@ def main():
     p.add_argument('--out', type=Path)
     p.add_argument('--list', action='store_true', help='print the C files and stop')
     p.add_argument('--cost', action='store_true', help='print the flash cost per range and stop')
+    p.add_argument('--source', action='store_true', help='print the density\'s font source and stop')
     a = p.parse_args()
     tok = json.loads(a.tokens.read_text())
     dens = tok['density'][a.density]
     cfg = fontcfg.config(a.config)
+    if a.source:
+        if dens['fontSource'] == 'pixel' and dens['iconSource'] != 'pixel':
+            p.error('pixel fonts go with pixel icons (the build makes both or neither)')
+        print(dens['fontSource'])
+        return
+    if dens['fontSource'] != 'noto':
+        p.error(f'the {a.density} density uses {dens["fontSource"]} fonts; '
+                'see tools/fonts/build_pixel_fonts.py')
     if a.list:
         cjk = any(r['enabled'] and r['cjk'] for r in cfg['range'])
         sizes = sorted({dens['type'][s].get('cjkSize', dens['type'][s]['size'])

@@ -3,7 +3,8 @@
 # The UI on the host (T4.2, T4.4): per board, ui_host_<board> renders test/ui/uidemo.walk and
 # test/ui/hello.walk (the SDK's sample app; its shots are prefixed "hello-") off-screen and
 # compares each screenshot with test/host/ui/goldens/<board>/ exactly; the multi-tap logic has a
-# unit test; the generators' --check modes run. Built with ASan and UBSan (LVGL without), with
+# unit test; the generators' --check modes run; on the S75, ui_noblend_s75 checks that no text or
+# icon pixel is blended (D35). Built with ASan and UBSan (LVGL without), with
 # sdk/src and the lib/ libraries it uses.
 #   build/host/ui/ui_host_<board> --walk test/ui/uidemo.walk --out DIR --goldens DIR --update
 # rewrites the goldens (add --prefix hello- for hello.walk).
@@ -61,6 +62,17 @@ foreach(board el71 s75)
 		"ASAN_OPTIONS=detect_leaks=0:exitcode=99;UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:exitcode=98")
 endforeach()
 
+# No blended text or icon pixels on the S75's pixel fonts (D35).
+add_executable(ui_noblend_s75 noblend.c "${CMAKE_CURRENT_BINARY_DIR}/gen-s75/ui_tokens.h")
+set_target_properties(ui_noblend_s75 PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+target_include_directories(ui_noblend_s75 PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/gen-s75")
+target_compile_options(ui_noblend_s75 PRIVATE -g -O1 ${UI_WARNINGS} ${UI_SANITIZE})
+target_link_options(ui_noblend_s75 PRIVATE ${UI_SANITIZE})
+target_link_libraries(ui_noblend_s75 PRIVATE ui_host_assets_s75 ui_host_lvgl)
+add_test(NAME ui.noblend.s75 COMMAND ui_noblend_s75)
+set_tests_properties(ui.noblend.s75 PROPERTIES ENVIRONMENT
+	"ASAN_OPTIONS=detect_leaks=0:exitcode=99;UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:exitcode=98")
+
 add_executable(test_multitap test_multitap.c "${FW89_ROOT}/ui/textinput/multitap.c")
 set_target_properties(test_multitap PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 target_include_directories(test_multitap PRIVATE "${FW89_ROOT}/ui/include")
@@ -71,4 +83,5 @@ add_test(NAME ui.test_multitap COMMAND test_multitap)
 
 add_test(NAME ui.strings_check COMMAND "${FW89_PYTHON}" "${FW89_ROOT}/tools/i18n/gen_strings.py" --check)
 add_test(NAME ui.icons_check COMMAND "${FW89_PYTHON}" "${FW89_ROOT}/tools/ui/gen_icons.py" --check)
+add_test(NAME ui.pixel_icons_check COMMAND "${FW89_PYTHON}" "${FW89_ROOT}/tools/ui/gen_pixel_icons.py" --check)
 add_test(NAME ui.glyphs_check COMMAND "${FW89_PYTHON}" "${FW89_ROOT}/tools/fonts/check_glyphs.py")

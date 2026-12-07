@@ -1,0 +1,30 @@
+The compact density's pixel fonts (D35, T4.2b). tools/fonts/pixel.toml names every file and how
+the build uses it.
+
+Upstream (pinned by URL and SHA-256 in tools/fonts/pixel.toml; taken 2026-12-06):
+  Ark Pixel Font 10 px and 12 px, release 2026.11.10, and 16 px, release 2026.09.01 (the last
+    with 16 px), proportional, BDF, "latin" variant: https://github.com/TakWolf/ark-pixel-font
+    Copyright (c) 2021, TakWolf. SIL Open Font License 1.1, OFL-ArkPixel.txt. No Reserved Font
+    Name.
+  Fusion Pixel Font 12 px, release 2026.11.10, proportional, BDF, "ja" and "ko" variants:
+    https://github.com/TakWolf/fusion-pixel-font  Copyright (c) 2022, TakWolf. SIL Open Font
+    License 1.1, OFL-FusionPixel.txt; it includes glyphs of Ark Pixel (OFL-ArkPixel.txt), Cubic 11
+    (OFL-Cubic11.txt) and Galmuri (OFL-Galmuri.txt). No Reserved Font Name.
+  misc-fixed 6x12 and 9x15 from Markus Kuhn's ucs-fonts.tar.gz:
+    https://www.cl.cam.ac.uk/~mgk25/ucs-fonts.html  Public domain, NOTICE-misc-fixed.txt.
+  GNU Unifont 18.0.02, BDF: https://unifoundry.com/unifont/  Copyright (C) 1998-2026 Roman
+    Czyborra, Paul Hardy, Qianqian Fang, Andrew Miller, Johnnie Weaver, David Corbett et al.
+    (the BDF's COPYRIGHT property); dual-licensed, used here under the SIL Open Font License 1.1,
+    OFL-Unifont.txt.
+
+Files:
+  ark-pixel-<n>.bdf, fusion-pixel-12-<ja|ko>-<n>.bdf, misc-fixed-<size>.bdf, unifont.bdf:
+    the upstream BDFs cut to the characters of the enabled ranges of tools/fonts/fonts.toml by
+    tools/fonts/subset.py --pixel (glyphs unchanged; unifont.bdf holds only the ten Arabic
+    presentation forms 9x15 lacks). These are Modified Versions under the OFL.
+  fw89-ark<n>-extra.bdf: FW89's additions to Ark Pixel at 10, 12 and 16 px (soft hyphen, spacing
+    accents, Serbian, Macedonian and Kazakh letters, guillemets, fraction slash, euro, rouble,
+    minus), composed by hand from Ark Pixel's own glyphs; OFL 1.1 like Ark Pixel.
+  fw89-clock.bdf: FW89's clock digits (0-9, colon, A, M, P, space), 34 px, drawn by FW89; MIT.
+
+Regenerate the upstream subsets: .venv/bin/python tools/fonts/subset.py --pixel
