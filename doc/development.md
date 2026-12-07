@@ -110,43 +110,46 @@ Ctrl-C (or SIGTERM) stops every running test: SIGINT to each job's process group
 
 **Timings** (wall clock per tier, 32-core host, both fullflashes). "Before" is the old check.sh, one
 test after the other, with 37 emulator tests. "37 tests" is this check.sh with the same tests, all
-in parallel. "47 tests" is the current table, with T4.3, S8.2 and T6.1–T6.3 and `nuttx-nsh` alone
-(about 66 s at the end); those runs shared the machine with other agents' check.sh runs (load
-average 10–17):
+in parallel. "48 tests" is the current table, with T4.3, S8.2, T6.1–T6.3 and T5.1d and `nuttx-nsh`
+alone (about 66 s at the end); those runs shared the machine with other agents' check.sh runs (load
+average 11–15):
 
-| Tier | Before | 37 tests, `CHECK_JOBS=` 1 / 4 / 8 / 16 | 47 tests, `CHECK_JOBS=` 1 / 8 / 12 |
+| Tier | Before | 37 tests, `CHECK_JOBS=` 1 / 4 / 8 / 16 | 48 tests, `CHECK_JOBS=` 1 / 8 |
 |---|---|---|---|
 | build, cold | 2 min 47 s | – / – / 1 min 37 s / – | |
-| build, nothing to do | 30 s | 22 s / – / 4–6 s / – | 31 s / 6–7 s / – |
-| host | 2 min 49 s | 2 min 30 s / – / 52–71 s / – | 2 min 56 s / 64–106 s / – |
-| emu | 31 min 49 s | 30 min 48 s / 7 min 48 s / 4 min 46 s – 5 min 42 s / 4 min 59 s | 50 min 19 s / 7 min 31 s – 8 min 50 s / 5 min 59 s |
-| whole run | 37 min 25 s (cold build) | 33 min 40 s / – / 5 min 54 s – 6 min 42 s / – | 53 min 46 s / 8 min 46 s – 10 min 19 s / – |
+| build, nothing to do | 30 s | 22 s / – / 4–6 s / – | 33 s / 6–9 s |
+| host | 2 min 49 s | 2 min 30 s / – / 52–71 s / – | 2 min 47 s / 79–104 s |
+| emu | 31 min 49 s | 30 min 48 s / 7 min 48 s / 4 min 46 s – 5 min 42 s / 4 min 59 s | 59 min 14 s / 8 min 43 s – 8 min 49 s |
+| whole run | 37 min 25 s (cold build) | 33 min 40 s / – / 5 min 54 s – 6 min 42 s / – | 62 min 34 s / 10 min 9 s – 10 min 42 s |
 
 With 37 tests the emulator tier at 8 jobs took about as long as its longest test (EL71 `audiod`, 4
-min 40 s) plus the preparation (5–15 s): 16 jobs were no faster, 4 were 3 minutes slower. With 47
-tests the parallel tests add up to about 3000 s, so 8 jobs need about 380 s for them, more than the
-longest test; 12 reach that floor again. **Why 8** all the same: an emulator test keeps at most
-about one core busy (QEMU's TCG thread plus the test script; the 5-minute load average stayed under
-11 with 16 jobs), and other agents run their checks on the same machine, so 8 leaves them most of
-its 32 cores; `CHECK_JOBS=12` is there for a quiet machine. At 16 jobs the host's latency showed in
-the one check that compares the phone with the host's clock: the NSH uptime ratio moved from 1.0000
-± 0.0004 to 1.006, against a 1 % limit. That is why `nuttx-nsh` runs alone; alone it stayed within
-0.9988–1.0014, while other checks ran on the machine.
+min 40 s) plus the preparation (5–15 s): 16 jobs were no faster, 4 were 3 minutes slower. The
+parallel tests now add up to about 3100 s, so 8 jobs need about 390 s for them, more than the
+longest test; 12 reach that floor again (47 tests: 5 min 59 s at 12 jobs against 7 min 31 s – 8 min
+50 s at 8). **Why 8** all the same: an emulator test keeps at most about one core busy (QEMU's TCG
+thread plus the test script; the 5-minute load average stayed under 11 with 16 jobs), and other
+agents run their checks on the same machine, so 8 leaves them most of its 32 cores; `CHECK_JOBS=12`
+is there for a quiet machine. At 16 jobs the host's latency showed in the one check that compares
+the phone with the host's clock: the NSH uptime ratio moved from 1.0000 ± 0.0004 to 1.006, against a
+1 % limit. That is why `nuttx-nsh` runs alone; alone it stayed within 0.9988–1.0014, while other
+checks ran on the machine.
 
 The measured values agree across the runs: 37 tests at 8 jobs three times and at 1, 4 and 16 once,
-47 tests at 8 jobs four times, at 12 once and at 1 once, and the old serial run. The values that
-differ between two runs vary in serial runs too, or for reasons the job count doesn't change: the
-host's clock (power's `CLOCK_REALTIME`; the trace times of what the tests send, in power and powerd,
-and so the watchdog-hang test's missed heartbeat, 1126–1459 ms; the player's "played to" of a track
-skipped by a key; the idle widget's positions; the key-log's first event; the number of key presses
-in audiod's underrun test), random input (nor-data's power cuts and RWW address range), the 10 ms
-tick (svc 30 or 40 µs a round trip; the longest PM_WADOG interval 1003 or 1010 ms, one tick late,
-seen more often at 8 jobs than serially but in both, against a 0.45–2.2 s window), the phase of the
-PCM blocks (the silence between the DSP test's tones, 15–45 ms: its WAV holds only what the PCM
-stream played, so dsp_test.py splits tones at 10 ms), the GSM test's frame number (633, once 643:
-the SCH one multiframe later; printed, not judged) and small jitter (audiod's correlations 0.9994 or
-1.0000, positions ±0.05 s, tone lengths ±16 ms, beep levels ±0.1 dB, display ±1 µs, card throughput
-1119–1125 KiB/s).
+47 tests at 8 jobs four times, at 12 once and at 1 once, 48 tests at 8 jobs three times and at 1
+once, and the old serial run. The values that differ between two runs vary in serial runs too, or
+for reasons the job count doesn't change: the host's clock (power's `CLOCK_REALTIME`; the trace
+times of what the tests send, in power and powerd, and so the watchdog-hang test's missed heartbeat,
+1062–1459 ms; the player's "played to" of a track skipped by a key; the idle widget's positions; the
+key-log's first event; the key presses in audiod's underrun test; the CPU load flac-dsp samples),
+random input (nor-data's power cuts and RWW address range), the 10 ms tick (svc 30 or 40 µs a round
+trip; dr_flac 620 or 630 ms), the phase of the PCM blocks (the silence between the DSP test's tones,
+15–45 ms: its WAV holds only what the PCM stream played, so dsp_test.py splits tones at 10 ms), the
+GSM test's frame number (633, once 643: the SCH one multiframe later; printed, not judged) and small
+jitter (audiod's correlations 0.9994 or 1.0000, positions ±0.05 s, tone lengths ±16 ms, beep levels
+±0.1 dB, display ±1 µs, card throughput 1119–1125 KiB/s). One depends on the load: the longest
+PM_WADOG interval of the release image (`fw89-release`) was 1010 ms, one tick late, in every
+parallel run on at least one board and 1003 ms in every serial run since the tick follows the STM
+(D47); power's reaches 1010 ms serially too. The window is 0.45–2.2 s, so both stay parallel.
 
 Races the parallel runs exposed, all of them in the tests and possible serially too, fixed:
 boardgen's temporary file (now per process), `test_mediad`'s work directory (made by CMake), console
