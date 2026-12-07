@@ -54,6 +54,7 @@ what a task agent works from.
 | [T3.1](tasks/T3.1-nor-littlefs.md) | A | NOR driver, MTD, littlefs at `/data` | T2.1 | Files survive reboot; power-cut test |
 | [T3.1b](tasks/T3.1b-data-updates.md) | A | Safe file updates on `/data`, littlefs `metadata_max` patch | T3.1, T4.1 | Settings survive 20 power cuts; update rate kept |
 | [T3.2](tasks/T3.2-display.md) | B | DIF, DMA, JBT6K71 and SSD1286, backlight | T2.2 | Test-pattern screenshots match goldens |
+| [T3.2c](tasks/T3.2c-w2182-setup.md) | A | S75: the W2182 set-up (display, audio through I2S, flash LED off) | H1 | Owner's S75 shows a picture and plays sound, flash off |
 | [T3.3](tasks/T3.3-keypad.md) | B | Keypad, END via the PMIC, slider, key roles | T2.2 | Key script gives the expected event log |
 | [T3.4](tasks/T3.4-sd-card.md) | B | MMCI, SD protocol, FAT at `/card` | T3.3 | Card image and directory read and write |
 | [T3.4b](tasks/T3.4b-mmc-cards.md) | B | MMC and RS-MMC cards (the S75's socket) | T3.4 | An MMC card mounts and reads/writes like SD |
