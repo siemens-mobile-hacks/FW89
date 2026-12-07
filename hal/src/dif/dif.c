@@ -238,9 +238,9 @@ static void dma_irq(int irq, void *arg) {
 int hal_dif_init(void) {
 	if (initialized)
 		return 0;
-#ifdef FW89_BOARD_S75
-	hal_dif_w2182_bypass();
-#endif
+	int bypass = hal_dif_w2182_bypass();
+	if (bypass < 0)
+		return bypass;
 
 	pins_init();
 	hal_dif_panel_reset(true);

@@ -89,9 +89,9 @@ values traced for it)`. Register reads are never refused.
 | 0x04 IRQ_MASK_2 | 40 | boot, both |
 | 0x06 SUPPLY_ENABLE_1 | 0D, 1D | boot (0D, then 1D with audio), switch-off 0D, both |
 | 0x0A SUPPLY_MODE | 06 | boot, both |
-| 0x0C LIGHT_ENABLE | 05, 07 | backlight on, both |
+| 0x0C LIGHT_ENABLE | 07; EL71 also 05 | light init; EL71 backlight on |
 | 0x12, 0x13 LIGHT_PWM1/2 | S75 00-28 and 40; EL71 00-40 | backlight fade and boot peak |
-| 0x14 LIGHT_CONTROL | 3A, 3E | backlight off/on, both |
+| 0x14 LIGHT_CONTROL | 3A; EL71 also 3E | boost off; EL71 boost on (backlight) |
 | 0x40, 0x41, 0x45, 0x51, 0x54 GAIN_0/1/3/6/9 | 39 | boot; S75 playback stop (40, 41) |
 | 0x44 GAIN_2 | 79 | boot, both |
 | 0x42 MONO_CONTROL | 00; S75 01, EL71 02 | playback stop / start |
@@ -111,7 +111,19 @@ values traced for it)`. Register reads are never refused.
 Not allowed, on purpose: CHARGE_CONTROL (0x10; D38: RAM boot never touches charging, so
 `power_charger_init()` skips its start-up bit-3 clear, and the fault-event clear would be refused
 and logged); POWER on the S75 (its switch-off then ends as the stock's does, with the 112.5 ms
-watchdog toggles, [hw/pmic.md](hw/pmic.md) fact 14); the S75 headset route (never traced, D11).
+watchdog toggles, [hw/pmic.md](hw/pmic.md) fact 14); the S75 headset route (never traced, D11);
+the S75's backlight-on values LIGHT_ENABLE 05 and LIGHT_CONTROL 3E. LIGHT_CONTROL's LED2 bit is
+EXTBOOST_EN, and the S75's boost output VBOOST also feeds the camera flash LED, whose enable is a
+W2182 output FW89 can't set yet ([hw/board-s75.md](hw/board-s75.md) facts 45–47). With them
+the owner's S75 lit the flash LED steadily (run 6,
+[hw/s75-hardware-run-1.md](hw/s75-hardware-run-1.md)).
+
+**S75 display: off in RAM boot.** For the same reason the S75's RAM boot leaves the W2182
+unpowered (MM_EN, GPIO 112, is never driven, as the boot ROM leaves it), `hal_dif_init()` returns
+-ENODEV with `dif: W2182 left unpowered: without its set-up the flash LED turns on`, the display
+and UI don't start (`fw89_main: ui -19`), and `hal_light_display()` refuses to switch the
+backlight on. The S75 display needs the stock's W2182 register set-up first
+([hw/display.md](hw/display.md) facts 30, 31, 45). The EL71 is unchanged.
 FW89's audio supply write is the stock's whole value 0x1D in RAM-boot images, not the
 read-modify-write of the flash image (which gives 0x3F after reset, a value the stock never
 writes).
@@ -226,8 +238,9 @@ On the EL71 the same with `el71` in the paths.
    Full FW89 adds `pmic: id 0x85 …` (0x25 on the owner's S75, an ST part),
    `data: /data littlefs in RAM, 1024 KiB`, on a stock version other than the overlay's
    `dsp: stream found at 0x…, not 0x…`, `dsp: booted mask 0x0801 stream 14752 bytes sha256
-   c7e5cd6a …`, on the S75 `display: panel strap abc: …`, `display: ssd1286 132x176`,
-   `fw89_main: ui 0`, and the screen lights at its lowest level.
+   c7e5cd6a …`, then on the S75 `dif: W2182 left unpowered: …` and `fw89_main: ui -19` (screen
+   and backlight stay dark, the console keeps working), on the EL71 `fw89_main: ui 0` and the
+   screen lights at its lowest level.
 4. **Stop and investigate, don't retry blindly, if:**
    - `EBL code is denied by bootloader.`: the chip is a secure-boot (r17) part; the bsp's
      unsigned preloader is refused and nothing ran. FW89 has no signed path (and won't forge one).
@@ -238,6 +251,9 @@ On the EL71 the same with `el71` in the paths.
    - the load stops with a timeout: use 115200.
    - any line `pmic: refused …`: FW89 wanted a PMIC value the stock never writes, or the PMIC
      isn't a part the list holds for; it wasn't written. Note the line for the coordinator.
+   - **any light from the camera flash LED** on the back, or the S75's screen backlight coming on:
+     take the battery out at once (a flash LED left on heats up) and report it; FW89 must never
+     switch either on in RAM boot.
    - `display: panel strap abc: lr38826a` or `pcf8882`: a panel FW89 has no driver for; the
      display stays off, the rest runs.
    - `dif: DMA timeout: …` (two lines): the display's pixel DMA didn't finish; note both lines.
@@ -303,7 +319,8 @@ MMC card, which FW89 refused then. FW89 now reads MMC, RS-MMC and MMCmobile card
 | Memory card | read-only unless built with `--card-write`, in two layers: FAT mounts a card that isn't write-able read-only and refuses opens for writing, creating, truncating, unlink, mkdir, rmdir and rename with EROFS before anything reaches its cache, and its sector writer refuses as a backstop (`os/nuttx/patches/0003-fat-read-only-media.patch`; NuttX's `mount()` ignores `MS_RDONLY`); below it `platform/sd` refuses every write. Refusing in the driver alone isn't enough: FAT caches the new directory entry, fails to write it back and can't read the card any more until it is remounted (found by this task's test) |
 | RTC (date and time) | FW89 never sets the clock at start (D34); `fw89 time set` and a clock setting in the UI would change it: don't use them in RAM-boot tests (the stock firmware sets the time again) |
 | Battery | no charging, so a long session discharges it; the PMIC's undervoltage cut-off protects it as with stock |
-| Speaker and backlight | start at the lowest level; the highest reachable levels are the stock's own maxima |
+| Speaker and backlight | start at the lowest level; the highest reachable levels are the stock's own maxima. On the S75 the backlight stays off (below) |
+| Camera flash LED (S75) | its supply is the backlight's boost and its enable a W2182 output: RAM boot leaves the W2182 unpowered, `hal_light_display()` refuses to start the boost and the allow-list refuses LIGHT_CONTROL 3E on the S75; the emulator test checks that GPIO 63 and 112 are never driven high and that LIGHT_CONTROL never enables the boost |
 | SIM and radio | RAM-boot builds have no telephony (`--telephony` is refused with `--ram`); FW89 v1 doesn't talk to the SIM |
 | GPIOs, DSP, display, SDRAM | volatile, reset with the battery |
 | Serial-switch enable (SERIAL_EN) | never driven by FW89, so the console stays as the boot ROM left it |
@@ -315,8 +332,10 @@ MMC card, which FW89 refused then. FW89 now reads MMC, RS-MMC and MMCmobile card
 payloads through `boot.sh` in the emulator's serial-boot mode (`emu.py start … --rw --serial
 --wait-serial`: the emulator waits in the boot ROM; `boot.sh -d build/run/<name>/serial.pty`) on a
 copy of the user's fullflash, and checks the banner, display test against the flash build's
-golden, key log, `power-info`, `dsp-info`, a 1 s tone at step 2 in the WAV, a read-only card
+golden (on the S75: that the display is refused with the W2182 unpowered), key log,
+`power-info`, `dsp-info`, a 1 s tone at step 2 in the WAV, a read-only card
 (listing works, a write fails with EROFS and leaves no file behind, the card directory is
 unchanged), a 2 s stereo 44.1 kHz MP3 played from the card by audiod at the start volume (status
-and WAV), that every PMIC write is a stock one and none goes to CHARGE_CONTROL, and that the
-flash copy is byte-identical afterwards.
+and WAV), that every PMIC write is a stock one and none goes to CHARGE_CONTROL, that the flash
+LED's pins stay off (GPIO 63 and 112 never driven high; on the S75 no LIGHT_CONTROL write with
+EXTBOOST_EN), and that the flash copy is byte-identical afterwards.

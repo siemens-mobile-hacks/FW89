@@ -5,13 +5,14 @@
 The owner ran FW89 for the first time on real hardware: the S75 (SW **v47**, PMIC **ST 0x25**,
 RS-MMC card, FTDI **FT232R** cable), RAM boot only (D38), payloads from fw89-ramboot b0b82f2.
 The boot ROM path, the preloader, SDRAM, FW89's take-over, the PMIC, the battery calibration and
-the RAM-backed /data worked. Three things didn't, and FW89 now handles each:
+the RAM-backed /data worked. These didn't, and FW89 now handles each:
 
 | Seen | Cause | Change (branch fw89-hwrun1) |
 |---|---|---|
 | `Timeout, preloader is not responding.` at 921600 and (2 of 3) 460800 | the host library switches its rate before the FT232R has sent SET_SPEED; the preloader drops the broken request silently ([uart-boot.md](uart-boot.md) fact 17) | docs: 115200 without the host fix; with a 20 ms pause after `drain()` 460800, 614400 and 921600 work. Report for the bsp and @sie-js/serial |
 | `dsp: refused: no DSP stream in the stock firmware at 0xa0cbf584` | v47 keeps the same stream at 0xA0CBE718; the overlay names v40's address | RAM boot searches the stock firmware for the accepted stream ([dsp-boot.md](dsp-boot.md) fact 23) |
-| `display: ssd1286 id 0x0000, expected 0x1286`, `fw89_main: ui -110`, screen and backlight off | the first pixel DMA didn't complete within 1 s; the id read of 0 proves nothing (the stock never reads it) | the stock's panel strap instead of the id read, DIF IMSC as the bsp and stock set it, a register dump on a DMA timeout ([display.md](display.md) facts 39-44); cause still open |
+| `display: ssd1286 id 0x0000, expected 0x1286`, `fw89_main: ui -110`, screen and backlight off | the first pixel DMA didn't complete within 1 s; the id read of 0 proves nothing (the stock never reads it) | the stock's panel strap instead of the id read, DIF IMSC as the bsp and stock set it, a register dump on a DMA timeout ([display.md](display.md) facts 39-44); run 6: the DMA completes |
+| Run 6: **the camera flash LED came on with the backlight** and stayed on; the screen plain white | the flash LED hangs on the backlight's boost (VBOOST) and is switched by the W2182's GPIO3, which a powered W2182 without the stock's register set-up holds high ([board-s75.md](board-s75.md) facts 45–47); white: no image reaches the panel through the W2182 | S75 RAM boot leaves the W2182 unpowered and never starts the boost, in three layers (dif, light, allow-list); the S75 display stays off until the W2182 set-up is reproduced ([../ramboot.md](../ramboot.md), "S75 display: off in RAM boot") |
 
 Also: the PMIC's vendor doesn't change any stock write FW89 makes (the allow-list holds for ST
 0x25, and RAM boot now writes the PMIC only for the two signatures it was traced for);
@@ -60,6 +61,33 @@ values 0x12, 0x08 and 0x0a at the starts of runs 3 to 5. In run 5 (614400) the o
 after `ui -110`: no stray byte, and a short red-key press then did nothing (the stock firmware
 didn't start), so FW89 was still running.
 
+Run 6 (payload from fw89-hwrun1 6b60ab3, owner's report via the coordinator):
+
+```
+FW89 6b60ab3d board=s75 hwid=400 cpu=104 os=nuttx ram-boot (flash read-only)
+pmic: id 0x25 (ST model 5 revision 4), last turn-off 0x08 by-register
+charger: none at start, start reason none
+power: battery calibration v1 gain 2987 offset 6419
+data: /data littlefs in RAM, 1024 KiB
+fw89_main: start board=s75 build=debug
+storaged: card 250816 blocks 122 MiB mmc clock 12000000 cid 02 00 SDR128 (cd low)
+storaged: mounted /card read-only
+fw89_main: bus OK
+dsp: stream found at 0xa0cbe718, not 0xa0cbf584, in 1244 ms
+dsp: booted mask 0x0801 stream 14752 bytes sha256 c7e5cd6a in 3440 us
+fw89_main: dsp 0
+fw89_main: audiod 0
+fw89_main: mediad 0
+display: panel strap 000: unknown, ssd1286 as in stock
+display: ssd1286 132x176
+wdt: ui registered, 20000 ms
+fw89_main: ui 0
+```
+
+The owner: the screen backlight came on and the screen was plain white; at the same moment the
+camera flash LED on the back came on and stayed on steadily until the battery was taken out
+(the coordinator had asked for that at once). No further full-FW89 runs until the fix below.
+
 ## Verified (hardware)
 
 | # | Fact | Source |
@@ -69,12 +97,16 @@ didn't start), so FW89 was still running.
 | 3 | Speeds with the FT232R: 115200 always (no switch); 460800, 614400 and 921600 only with the 20 ms pause; 1228800 not usable (the FT232R makes 1.2 MBd, −2.3 %). The BG 0 + fractional-divider theory is refuted. | [uart-boot.md](uart-boot.md) facts 15-18 |
 | 4 | Full FW89 starts from RAM boot on the S75 and runs its services up to the UI. | run 1 |
 | 5 | PMIC IDENTIFICATION 0x25: ST Twigo4, model 5, revision 4. | [pmic.md](pmic.md) fact 3 |
-| 6 | TURNOFF_REASON 0x4a, 0x0a, 0x12, 0x08, 0x0a at five starts: bit masks, often several bits at once. | [pmic.md](pmic.md) fact 21 |
+| 6 | TURNOFF_REASON 0x4a, 0x0a, 0x12, 0x08, 0x0a, 0x08 at six starts: bit masks, often several bits at once. | [pmic.md](pmic.md) fact 21 |
 | 7 | The battery calibration from EELITE block 67: gain 2987, offset 6419, as in the owner's v47 backup (and, unexpectedly, the S75v40 fullflash). | [battery.md](battery.md) fact 10 |
 | 8 | No charger at start; /data mounted in RAM; the RS-MMC card unusable (−124 with card detect low: the MMC case of T3.4b, as expected). | run 1 |
 | 9 | The S75 panel answered FW89's id read with 0x0000; the first pixel DMA then timed out; no picture, no backlight (the backlight is switched on only after the display started). | [display.md](display.md) fact 43 |
 | 10 | No `pmic: refused` line: every PMIC write FW89 made was on the allow-list. | run 1 |
 | 11 | With the UI failed, full FW89 kept the phone on for at least 30 s after `ui -110` (about the 30 s boot lease plus the PMIC's maximum), as the watchdog thread is meant to do. A wait of a few minutes would rule out the lease expiring just later. | run 5 |
+| 12 | On v47, RAM boot finds the accepted DSP stream at 0xA0CBE718 (1.2 s search) and boots the DSP with it. | run 6; [dsp-boot.md](dsp-boot.md) fact 23 |
+| 13 | The RS-MMC card is identified as MMC (122 MiB, 12 MHz) and mounted read-only (T3.4b). | run 6 |
+| 14 | With IMSC set the pixel DMA completes: `display: ssd1286 132x176`, `fw89_main: ui 0`, no `dif: DMA timeout`. | run 6; [display.md](display.md) fact 45 |
+| 15 | The camera flash LED lights with the backlight when the W2182 is powered without the stock's set-up; the screen stays white. | run 6; [board-s75.md](board-s75.md) fact 47 |
 
 ## From stock code (and the owner's v47 backup)
 
@@ -105,8 +137,20 @@ USART rates and the PMIC watchdog ([../emu-gaps/README.md](../emu-gaps/README.md
 
 - **`ui -110`:** −ETIMEDOUT from `hal_dif_write_pixels()`, the first full-screen clear in
   `display_init()`. The CPU-driven panel init before it worked (each byte waits for the bus), so
-  the DMA side failed: no request, a stall, or a lost terminal-count interrupt. The next run's
-  `dif: DMA timeout` lines tell which.
+  the DMA side failed. With DIF IMSC set as the bsp and stock set it, run 6 completed the DMA, so
+  the missing IMSC was the cause.
+- **The flash LED in run 6:** the S75's flash LED V4902 sits on VBOOST, the boost converter's
+  output that also feeds the backlight, and lights whenever its MOSFET V4903 conducts. V4903's
+  gate is `LED_FL_EN`, the W2182's GPIO3, with only a 100K pull-down ([board-s75.md](board-s75.md)
+  facts 45, 46). FW89 powered the W2182 and released its reset without the stock's register
+  set-up, so GPIO3 stayed at whatever the W2182 does after reset, evidently high. Nothing lit
+  until the backlight started the boost (PMIC LIGHT_CONTROL 0x3E, LED2 = EXTBOOST_EN). In runs
+  1–5 the UI failed before the backlight, so VBOOST never came up. No PMIC value and no SGOLD2
+  pin drives the flash directly; the allow-list's backlight values only enable the shared boost.
+- **The white screen in run 6:** an LCD with its backlight on and no image is white. On the S75
+  the panel's lines, its reset included, come from the W2182, which needs the stock's register
+  set-up to pass the DIF through ([display.md](display.md) facts 30, 31, 45). That set-up can't
+  be traced in the emulator (display.md fact 46).
 - **The garbage byte after `ui -110` in run 2:** FW89 prints nothing after that line unless a
   command is typed, and with the UI not started no watchdog client is registered, so the
   watchdog thread keeps serving and FW89 doesn't switch off (`services/init/src/fw89_main.c`,
@@ -121,9 +165,9 @@ USART rates and the PMIC watchdog ([../emu-gaps/README.md](../emu-gaps/README.md
 
 ## Open questions
 
-- Why the pixel DMA times out on hardware (the timeout dump), and whether the W2182 register
-  set-up the stock does (display.md facts 15, 30) is needed for the panel.
-- Which panel the owner's S75 has (the strap line).
+- The W2182 register set-up the stock does (display.md facts 15, 30, 46), and the level it gives
+  GPIO3 (the flash LED's enable): needed before the S75 display or backlight can be used.
+- Which panel the owner's S75 has (the strap reads through the W2182, so 000 says nothing yet).
 - What bit 3 of TURNOFF_REASON ("by register" in the stock's terms) records on this phone.
 - Whether the SET_SPEED fix goes into the bsp and @sie-js/serial
   ([../emu-gaps/2026-12-06-bsp-set-speed-unrecoverable.md](../emu-gaps/2026-12-06-bsp-set-speed-unrecoverable.md)).

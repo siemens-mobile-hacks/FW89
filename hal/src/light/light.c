@@ -58,6 +58,10 @@ int hal_light_display(unsigned int pwm) {
 	}
 	if (on)
 		return hal_pmic_write(D1094XX_LIGHT_PWM1, (uint8_t)pwm);
+#if defined(FW89_BOARD_S75) && defined(FW89_RAMBOOT)
+	/* VBOOST also feeds the flash LED, which FW89 can't hold off yet (board-s75.md facts 45-47). */
+	return -EPERM;
+#endif
 
 	static const uint8_t boost_on[][2] = {
 	        {D1094XX_LIGHT_ENABLE, ENABLE_ALL},

@@ -10,7 +10,8 @@ writes every flash change back to the copy), loaded by the bsp's boot.sh over th
     "ram-boot (flash read-only)", "SDRAM OK", heartbeats HB 1-3 at the same rate;
   - fw89 (tools/fw89.py build --ram --debug) at 921600 baud: the banner, /data in RAM, the DSP
     stream accepted from the stock firmware, fw89_main up; then on the console at that rate
-    display-test (both screens equal to the flash build's golden, backlight level 1), key-log
+    display-test (both screens equal to the flash build's golden, backlight level 1; on the S75
+    the display is refused instead, doc/hw/board-s75.md facts 45-47), key-log
     (two keys pressed and released), power-info, dsp-info (volume step 2) and a 1 s tone at
     step 2, found in the WAV capture; a directory card (emulator vvfat) mounted read-only, its
     file listed, a write refused by platform/sd and the directory unchanged afterwards. With
@@ -18,8 +19,10 @@ writes every flash change back to the copy), loaded by the bsp's boot.sh over th
     doc/emu-gaps/2026-12-06-no-mmc-card.md), which must be identified as "mmc" at 12 MHz and be
     byte-identical afterwards: the owner's RS-MMC step on the S75 (doc/ramboot.md).
 Both: no "pmic: refused" line; every PMIC write in the trace is one the stock firmware makes on
-that phone (doc/hw/pmic-stock-writes.md) and none goes to CHARGE_CONTROL; after the instance is
-stopped the copy's SHA-256 equals the original's. Every instance is stopped.
+that phone (doc/hw/pmic-stock-writes.md) and none goes to CHARGE_CONTROL; the flash LED stays
+off: GPIO 63 and 112 are never driven high (the EL71's LED_FL_EN and LED_FL_TRIG, the S75's
+MM_INT1 and the W2182's MM_EN) and on the S75 LIGHT_CONTROL never enables the boost; after the
+instance is stopped the copy's SHA-256 equals the original's. Every instance is stopped.
 
   test/emu/ramboot_test.py --board el71|s75 [--payload bare|fw89] [--card dir|mmc] [--name N]
                            [--no-build]
@@ -44,6 +47,10 @@ BOOT_SH = ROOT / 'third_party/bsp/boot.sh'
 STOCK_WRITES = ROOT / 'doc/hw/pmic-stock-writes.md'
 PMIC_WRITE = re.compile(r'^\[\s*([0-9.]+)\]\s+\[PMIC\] WRITE\[1\] ([0-9A-F]{2}): ([0-9A-F]{2})')
 CHARGE_CONTROL = 0x10
+LIGHT_CONTROL, LIGHT_CONTROL_LED2 = 0x14, 0x04
+FLASH_PIN_HIGH = re.compile(r'^\[\s*([0-9.]+)\]\s+\[GPIO\] WRITE\[4\] [0-9A-F]+: [0-9A-F]+ '
+                            r'\(GPIO_PIN(63|112)_\w*\):.*DATA\(HIGH\).*DIR\(OUT\)')
+UI_UP = {'el71': r'fw89_main: ui 0', 's75': r'fw89_main: ui -19'}
 BANNER = r'FW89 [0-9a-f]{8}(-dirty)? board=BOARD hwid=\d+ cpu=104 .*ram-boot \(flash read-only\)'
 SPEED = {'bare': 115200, 'fw89': 921600}
 KEYS = {'el71': [('up', 'NAV_UP'), ('2', 'NUM2')], 's75': [('up', 'NAV_UP'), ('2', 'NUM2')]}
@@ -104,6 +111,20 @@ def check_pmic(rundir, board, failures):
         failures.append(f'PMIC write 0x{r:02X} = 0x{v:02X} is not a stock write ({STOCK_WRITES.name})')
     if charge:
         failures.append(f'CHARGE_CONTROL written at {charge[0]:.3f} s')
+    if board == 's75':
+        boost = [t for t, r, v in writes if r == LIGHT_CONTROL and v & LIGHT_CONTROL_LED2]
+        if boost:
+            failures.append(f'S75: LIGHT_CONTROL enabled the boost (EXTBOOST_EN) at '
+                            f'{boost[0]:.3f} s')
+
+
+def check_flash_pins(rundir, failures):
+    """The flash LED's control pins (doc/hw/board-s75.md facts 45-47, board-el71.md fact 52)."""
+    lines = (rundir / 'trace.log').read_text(errors='replace').splitlines()
+    high = [(m.group(1), m.group(2)) for m in map(FLASH_PIN_HIGH.match, lines) if m]
+    print(f'flash LED pins: {len(high)} high writes to GPIO 63/112', flush=True)
+    for t, pin in high[:3]:
+        failures.append(f'GPIO {pin} driven high at {t} s')
 
 
 def boot(name, payload, speed, until, timeout, failures):
@@ -202,6 +223,15 @@ def check_card(name, serial, failures, mmc=False):
 def check_fw89(name, board, rundir, failures, mmc=False):
     serial = rundir / 'serial.log'
     check_card(name, serial, failures, mmc)
+    if board == 's75':
+        if not re.search(r'dif: W2182 left unpowered', serial.read_text(errors='replace')):
+            failures.append('S75: no "dif: W2182 left unpowered" line')
+    else:
+        check_display(name, board, rundir, serial, failures)
+    check_rest(name, board, serial, failures)
+
+
+def check_display(name, board, rundir, serial, failures):
     golden = ROOT / 'test/emu' / board / 'goldens/display-test.png'
     if expect(name, 'fw89 display-test', r'display-test: (patterns drawn|FAIL[^\r\n]*)\r?\n',
               failures):
@@ -214,6 +244,8 @@ def check_fw89(name, board, rundir, failures, mmc=False):
     if not re.search(r'display-test: backlight on level 1\r?\n', serial.read_text(errors='replace')):
         failures.append('display-test: the backlight was not at level 1')
 
+
+def check_rest(name, board, serial, failures):
     if expect(name, 'fw89 key-log', r'key-log: on', failures):
         for qemu_key, key in KEYS[board]:
             emu_ok('key', name, qemu_key)
@@ -318,7 +350,7 @@ def run_payload(a, payload_kind, failures):
     else:
         card_args = ['--wav', '--sdcard', card] if payload_kind == 'fw89' else []
     run(EMU + ['start', name, '--device', f'siemens-{a.board}', '--flash', a.base, '--rw',
-               '--serial', '--wait-serial', '--trace-io', 'PMIC', '--trace-time'] + card_args)
+               '--serial', '--wait-serial', '--trace-io', 'PMIC,GPIO', '--trace-time'] + card_args)
     before = sha256(a.base)
     try:
         banner = BANNER.replace('BOARD', a.board)
@@ -327,7 +359,7 @@ def run_payload(a, payload_kind, failures):
             if not re.search(banner + r'\r?\nSDRAM OK \d+\r?\nHB 1\r?\nHB 2\r?\n', text):
                 failures.append('bare: no banner, "SDRAM OK" and heartbeats in boot.sh\'s output')
         else:
-            text = boot(name, payload, SPEED['fw89'], r'fw89_main: ui 0', 240, failures)
+            text = boot(name, payload, SPEED['fw89'], UI_UP[a.board], 240, failures)
             for pattern in (banner, r'data: /data littlefs in RAM',
                             r'dsp: booted mask 0x0801'):
                 if not re.search(pattern, text):
@@ -340,6 +372,7 @@ def run_payload(a, payload_kind, failures):
         failures += [f'refused: {line.strip()}' for line in serial.splitlines()
                      if 'pmic: refused' in line]
     check_pmic(rundir, a.board, failures)
+    check_flash_pins(rundir, failures)
     if payload_kind == 'fw89' and (rundir / 'audio.wav').exists():
         check_tone(rundir, failures)
     if payload_kind == 'fw89':

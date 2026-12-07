@@ -8,7 +8,9 @@ schematic.
 
 The big difference from the EL71: the S75's **display and digital audio don't connect to the
 SGOLD2 directly**. They pass through an ATI Imageon W2182 multimedia chip (D5400), which also runs
-the camera and the LED flash (facts 25–32). On the real phone, FW89 has to power the W2182, take it
+the camera and the LED flash (facts 25–32). The flash LED shares the backlight's boost converter
+and lights whenever the W2182's GPIO3 is high; an S75 with a powered but unconfigured W2182 lit it
+(facts 45–47). On the real phone, FW89 has to power the W2182, take it
 out of reset and put it in bypass before the LCD or the PMIC's I2S link works. The emulator has no
 W2182 and wires both straight to the SGOLD2
 ([../emu-gaps/2026-12-06-s75-w2182-missing.md](../emu-gaps/2026-12-06-s75-w2182-missing.md)).
@@ -112,6 +114,9 @@ drawing.
 | 36 | Backlight sinks: PMIC LIGHT_PWM1 → V2302 → `LIGHT_DISP` (R2311 39R); LIGHT_PWM2 → V2330 → `LIGHT_KP` (R2332 120R). The keypad LEDs V11–V16 are on the keypad board, VCC_LIGHT to LIGHT_KP. | s75 | p19/sheet23; p36 | schematic |
 | 37 | All LED anodes are on VBOOST from the LM2733 boost converter N1330, whose SHDN is gated exactly as on the EL71: D1391 NAND of the PMIC's VSIM1CTRL (G3) and `LED_FL_OFF` (GPIO 43), D1392 AND with `EXTBOOST_EN` (PMIC LED2). So the backlight needs EXTBOOST_EN high and not both VSIM1CTRL and LED_FL_OFF high. | s75 | p11/sheet13 | schematic (condition: inference) |
 | 38 | Vibra: PMIC `VDD_VIBRA` → connector XG2100 (2 contacts), with RB548W V2100 across it. | s75 | p17/sheet21 | schematic |
+| 45 | LED flash (sheet49 "LED FLASHLIGHT"): VBOOST → R4903 10R → flash LED V4902 (LTW-591DS) → MOSFET V4903 (FDC633) → R4904 56R → GND. V4903's gate is `LED_FL_EN` through R4901 2K7, with R4902 100K to GND. A second FDC633, V4904, adds R4907 11R in parallel to the 56R; its gate is `LED_FL_TRIG` through R4909 2K7, with R4908 100K to GND. In the BC846S V4901, one transistor (base `LED_FL_OFF`, T_OUT0, through R4900 2K7) pulls V4904's gate low; the other (base on the 56R node) pulls V4903's gate down, a current limit of about 0.65 V / 56R ≈ 12 mA without V4904 (inference). So **the LED lights whenever LED_FL_EN is high and VBOOST is up**; `LED_FL_OFF` can only cut the flash path, not the steady one. | s75 | p26/sheet49 | schematic (current limit: inference) |
+| 46 | `LED_FL_EN` is the W2182's **GPIO3** (ball B1), `LED_FL_TRIG` its GPIO17 (J2) and `EXT_FL_TRIG` its GPIO18 (K2). Sheet49 prints DSPIN1 under LED_FL_TRIG, a label from the EL71's version of the sheet (there LED_FL_EN is DSPIN1, GPIO 63, and LED_FL_TRIG is I2S1_CLK1, GPIO 112: [board-el71.md](board-el71.md) fact 52); on the S75 the SGOLD2's DSPIN1 is `MM_INT1` (fact 26) and GPIO 112 is `MM_EN` (fact 25). No SGOLD2 pin and no PMIC output can switch the LED on; the PMIC reaches it only through VBOOST, which LIGHT_CONTROL's LED2 bit (`EXTBOOST_EN`) starts together with the backlight (fact 37). | s75 | p28/sheet54; p26/sheet49 | schematic |
+| 47 | **Hardware, owner's S75, run 6 (2026-12-06):** the camera flash LED came on steadily at the moment the screen backlight did and stayed on until the battery was taken out. FW89 had powered the W2182 (MM_EN high, its reset released, DIF_BYPASS high; [display.md](display.md) fact 31) without the stock's register set-up, then switched the backlight on (LIGHT_CONTROL 0x3E). Runs 1–5 ran the same W2182 step but never reached the backlight, and the owner saw no light. So the W2182 at its reset state (core powered, not set up) holds GPIO3 high, as an output or through a pull-up stronger than the 100K (inference). Since then RAM boot leaves the W2182 unpowered and never starts the boost ([../ramboot.md](../ramboot.md), "S75 display: off in RAM boot"). | s75 | owner's report via the coordinator; facts 37, 45, 46 | verified (hardware); cause: inference |
 
 ### Serial port, IrDA, test points, JTAG
 
@@ -170,8 +175,11 @@ Other board data:
 
 ## Open questions
 
-- How the W2182 is set up for bypass and what the stock firmware writes to it (fact 31). This
-  blocks the S75 display and audio on hardware, not in the emulator. The stock pin sequence is
+- How the W2182 is set up for bypass and what the stock firmware writes to it (fact 31),
+  including the level it gives GPIO3 (`LED_FL_EN`, fact 46). This blocks the S75 display, audio
+  and any use of the backlight on hardware (fact 47), not in the emulator. The emulator can't
+  show it: the stock polls the W2182 at 0xFA0F0000, gets 0 and gives up (v40 PC A02AF1F4,
+  18557 reads), so its set-up writes never run there. The stock pin sequence is
   in [display.md](display.md) facts 28–31; its register writes through the MMICIF are not
   decoded yet.
 - Whether DIF_BYPASS high or low selects bypass. The stock firmware drives it high once it has

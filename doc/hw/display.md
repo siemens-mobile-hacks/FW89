@@ -93,8 +93,9 @@ traces of both (`--trace-io GPIO`). v47 addresses unless marked.
 | 40 | **Detection**, after the W2182 bypass and the DIF set-up, before the panel reset: DIF_CS1 (26) becomes a manual input without pull, DIF_CD (25) and DIF_D0 (24) manual outputs, both low; about 18 ms later CS1 is read (a); CD high, wait, read (b); CD low and D0 high, wait, read (c); then CS1 and CD back to ALT0 and D0 to ALT0 with a pull-up. Decision: a = 0 and b = 1 → LR38826A; a = 0, b = 0, c = 1 → PCF8882; a = b = c = 1 → SSD1286; anything else logs "Unknown display detected" and uses the SSD1286. The routine also drives GPIO 58 (MMC_VCC_EN) low. Reading: on an SSD1286 module CS1 stays high, on the other two it follows CD or D0 (inference). | s75 | v47 A020B8DC–A020B9F4 (sets the index at A020B898), pin helpers A02AF270 (mode), A02AF7BC (write), A02AF8D8 (read), delay A00996D8(4); v40 A0209AA8; emulator traces v47 0.948–1.001 s, v40 from 0.925 s | from stock code |
 | 41 | Detection runs only for PCB types 0x20 and 0x25; type 0x2E gets the Epson (index 3) without it; other types log "PCB type unknown" and get index 0. The PCB type is 0x20 + (the halfword at A8E91FC0 & 0xF), stored at A8D19870 + 0x28. The S75 with hardware ID 400 (FW89's board, and the owner's phone) is type 0x20. | s75 | v47 A0245E2C–A0245E70, A0245ECC; v40 A0244030 | from stock code |
 | 42 | The other panels' stock code: LR38826A reset = logical pin 0x0D low, 3 ticks, high (as the SSD1286), init calls A02AEB20(0), A02B0248, A031ACE4, A031AB74(0), not decoded further; PCF8882 reset = pin 0x0D low, 1 tick, high, init = A02B0248, command 0x29, command 0x3A, data 0x05. FW89 has drivers for neither. | s75 | v47 table entries of fact 39 | from stock code (partial) |
-| 43 | **First hardware run** (owner's S75 v47, RAM boot): `display: ssd1286 id 0x0000, expected 0x1286` then `fw89_main: ui -110`, nothing on the screen, no backlight. −110 is −ETIMEDOUT from `hal_dif_write_pixels()` (DMA completion not seen within 1 s) in `display_init()`'s first clear. The panel init before it went out by CPU, each byte waiting for the bus to go idle, and none failed, so the DIF itself ran; the DMA request, flow control or interrupt side didn't finish. The backlight stays off because `display_init()` stops before the UI switches it on. | s75 | owner's log 2026-12-06 ([s75-hardware-run-1.md](s75-hardware-run-1.md)); `hal/src/dif/dif.c` | verified (hardware: log); cause open |
+| 43 | **First hardware run** (owner's S75 v47, RAM boot): `display: ssd1286 id 0x0000, expected 0x1286` then `fw89_main: ui -110`, nothing on the screen, no backlight. −110 is −ETIMEDOUT from `hal_dif_write_pixels()` (DMA completion not seen within 1 s) in `display_init()`'s first clear. The panel init before it went out by CPU, each byte waiting for the bus to go idle, and none failed, so the DIF itself ran; the DMA request, flow control or interrupt side didn't finish. The backlight stays off because `display_init()` stops before the UI switches it on. | s75 | owner's log 2026-12-06 ([s75-hardware-run-1.md](s75-hardware-run-1.md)); `hal/src/dif/dif.c` | verified (hardware: log); gone with IMSC set (fact 45) |
 | 44 | FW89 after the first run: on the S75 the strap of fact 40 is read (`hal_dif_panel_strap()`, 20 ms per step) and logged as `display: panel strap abc: <panel>`; LR38826A and PCF8882 are refused with −ENODEV; unknown takes the SSD1286 as in stock. The panel id isn't read on the S75. hal/dif sets IMSC (fact 14) and, on a DMA timeout, logs the DMA channel, DMAC and DIF status registers (`dif: DMA timeout: …`). The emulator reads the strap as 000 ([../emu-gaps/2026-12-06-s75-panel-strap.md](../emu-gaps/2026-12-06-s75-panel-strap.md)). | s75 | `platform/display/display.c`, `panel_detect.c`, `hal/src/dif/dif.c`; `test/emu/display_test.py`; HAL suite `dif` | verified (emulator) |
+| 45 | **Run 6** (owner's S75 v47, FW89 6b60ab3): `display: panel strap 000: unknown, ssd1286 as in stock`, `display: ssd1286 132x176`, `fw89_main: ui 0`, no `dif: DMA timeout`. So with IMSC set (fact 44) the pixel DMA finishes on hardware: the −110 of fact 43 is gone. The screen was **plain white** with the backlight on, and the camera flash LED came on with the backlight ([board-s75.md](board-s75.md) facts 45–47). White is what an LCD shows with its backlight on and no image, which fits pixel data that doesn't reach the panel or a panel that was never reset and set up. On the S75 every panel line, including its reset `DISP_RESET1`, is a W2182 output ([board-s75.md](board-s75.md) fact 28), and FW89 doesn't do the stock's W2182 register set-up (facts 30, 31). The strap's 000 is read through the same W2182 and says nothing about the panel yet (inference). Since then the S75's RAM boot leaves the W2182 unpowered and the display off ([../ramboot.md](../ramboot.md)). | s75 | owner's report via the coordinator ([s75-hardware-run-1.md](s75-hardware-run-1.md)) | verified (hardware: log, DMA); white screen cause: inference |
 
 ### S75: W2182
 
@@ -103,7 +104,8 @@ traces of both (`--trace-io GPIO`). v47 addresses unless marked.
 | 28 | Early pin set-up (0.133 s): CIF_HSYNC (87, `DIF_BYPASS`) output high, CLKOUT2 (89, `DIF_RESET`) output low, MM_INT0 (90) input, MM_EN (112) output low. | s75 | stock S75 PC A01CBADC | from stock code |
 | 29 | Power-up (0.8377 s): 89, 112 and 87 low; then 112 (MM_EN) high; 15.5 ms later 89 high (W2182 out of reset, 0.8533 s). | s75 | stock S75 PC A01CBF00 | from stock code |
 | 30 | Then (0.8718 s) MM_INT0 (90) ALT1 input, MM_INT1 (63) ALT2 input, 87 low; the CIF and DIF data pins switch to ALT2 (the W2182 host bus) and the firmware accesses the W2182 through the MMICIF/EBU CS6 window (0xFA000000, 0xFA0F0000, about 0.890 s). At 0.9245 s 87 goes high and the DIF pins return to ALT0. So DIF_BYPASS high most likely selects bypass (an open question in board-s75.md). | s75 | stock S75 PC A01CBBEC, A01CBF00; earlier trace with EBU and MMICIF | from stock code |
-| 31 | FW89's S75 step (`hal/src/dif/w2182.c`): 89, 112, 87 low; 112 high; 16 ms; 89 high; 70 ms; 87 high. The W2182 register writes of fact 30 and the per-frame CS2 command (fact 15) are not reproduced. **Hardware-unverified**; T7.4 has to check it first on the S75. | s75 | this file; [../emu-gaps/2026-12-06-s75-w2182-missing.md](../emu-gaps/2026-12-06-s75-w2182-missing.md) | inference |
+| 31 | FW89's S75 step (`hal/src/dif/w2182.c`): 89, 112, 87 low; 112 high; 16 ms; 89 high; 70 ms; 87 high. The W2182 register writes of fact 30 and the per-frame CS2 command (fact 15) are not reproduced. On hardware this is **not enough**: the screen stayed white and the W2182 lit the flash LED (fact 45, [board-s75.md](board-s75.md) fact 47). RAM-boot builds skip the step and return −ENODEV until the register set-up is reproduced. | s75 | this file; [../emu-gaps/2026-12-06-s75-w2182-missing.md](../emu-gaps/2026-12-06-s75-w2182-missing.md) | verified (hardware: not enough) |
+| 46 | The register set-up can't be traced in the emulator: there the stock S75 firmware (v40) sets up the MMICIF (0xF8000000, CLC 0x00010102, CONFIG 1, TRANSFER_CONFIG 0x0400090A, …; PC A02AEAA4–A02AEB34 at 0.8378 s), writes 0x0000 to 0xFA0F0000 and 0x00010000 to 0xFA000000, then reads 0xFA0F0000 18557 times (PC A02AF1F4), gets 0 and stops talking to the W2182. The writes that follow on a real phone have to come from the stock code. | s75 | stock S75 v40 in the emulator, `--trace-io GPIO,EBU,MMICIF`, 2026-12-06 | from stock code (trace) |
 
 ### Backlight
 
@@ -121,7 +123,7 @@ traces of both (`--trace-io GPIO`). v47 addresses unless marked.
 
 FW89's bring-up (`platform/display/display.c`, `display_init`):
 
-1. S75 only: the W2182 step (fact 31).
+1. S75 only: the W2182 step (fact 31); RAM boot stops here with −ENODEV (fact 45).
 2. DIF pins and set-up with the board's frame timing (facts 1–5); DMA channel 1 and its interrupt
    (facts 10–11).
 3. PMIC light init with LED_FL_OFF low (facts 33, 37); backlight off.
@@ -139,10 +141,11 @@ in packets (facts 9–13).
 - Panel sleep: `display_sleep()` uses the JBT6K71's MODE (001D) STB bit and the SSD1286's
   POWER_1 SLP bit after switching the display off. Neither sequence is from the stock firmware
   or a validated bsp test, and the emulator doesn't model either.
-- The W2182 register set-up and the per-frame CS2 command (facts 15, 30).
-- Why the pixel DMA timed out on the owner's S75 (fact 43): the next run's `dif: DMA timeout`
-  lines tell whether the channel finished (raw TC set: the interrupt was lost), never got a
-  request (transfer size untouched) or stopped part-way.
-- Which panel the owner's S75 has: the next run's `display: panel strap` line.
+- The W2182 register set-up and the per-frame CS2 command (facts 15, 30, 46), including the
+  level it gives the flash LED's enable (W2182 GPIO3). It has to come from the stock code (the
+  routine around v40 A02AF1BC and its callers), or from a W2182 model in the emulator. Until then
+  the S75 display can't work on hardware.
+- Which panel the owner's S75 has: the strap (fact 40) only means something once the W2182 passes
+  the DIF lines through.
 - Drivers for the LR38826A and PCF8882 (fact 42), if a phone has one.
 - Real bus speed: the emulator's DIF timing model (fact 8) is not a hardware measurement.

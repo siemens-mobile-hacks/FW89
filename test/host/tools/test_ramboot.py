@@ -146,6 +146,16 @@ class PmicAllowList(unittest.TestCase):
         self.assertNotIn((0x12, 0x30), s75)    # the S75 backlight stays at or below 0x28 or 0x40
         self.assertIn((0x12, 0x30), el71)
 
+    def test_s75_boost_stays_off(self):
+        # VBOOST feeds the S75's flash LED too (doc/hw/board-s75.md facts 45-47): LIGHT_CONTROL's
+        # LED2 bit is EXTBOOST_EN; the stock's "on" values 0x3E and LIGHT_ENABLE 0x05 are EL71 only.
+        s75 = set(self.allowed_pairs('s75'))
+        el71 = set(self.allowed_pairs('el71'))
+        self.assertEqual({v for r, v in s75 if r == 0x14}, {0x3A})
+        self.assertEqual({v for r, v in s75 if r == 0x0C}, {0x07})
+        self.assertIn((0x14, 0x3E), el71)
+        self.assertIn((0x0C, 0x05), el71)
+
 
 if __name__ == '__main__':
     unittest.main()
