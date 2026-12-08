@@ -177,7 +177,16 @@ files = ["{osmocom}/osmocom-bb/src/host/layer23/COPYING", "{osmocom}/libosmocore
 	"{osmocom}/libosmo-gprs/COPYING", "{osmocom}/talloc/LICENSE"]
 when = "telephony"
 
+[[component]]
+row = "phoneME Feature (Sun's open-source CLDC 1.1 HotSpot VM, MIDP 2.0 and the javacall porting layer)"
+name = "phoneME Feature"
+license = "GPL-2.0"
+files = ["third_party/phoneme/legal/license.txt", "third_party/phoneme/www/license_mr4.txt"]
+when = "java"
+
 [exempt]
+"third_party/phoneme" = "the phoneME submodule: its licence files are legal/license.txt and www/license_mr4.txt (the row's files)"
+"third_party/j2me" = "FW89's own build and port of phoneME (MIT); the licence is the phoneME row's"
 "third_party/osmocom" = "FW89's own build and port of the Osmocom sources; their licences come with the fetched sources ({osmocom})"
 "third_party/tls" = "FW89's own build and configuration of Mbed TLS (MIT); the library's licence is the row's"
 
