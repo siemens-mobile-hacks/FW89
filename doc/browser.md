@@ -238,11 +238,9 @@ python3 tools/emu/emu.py serial NAME --send '\r' --expect 'browser: (loaded|fail
 - GPRS: the PDP context (osmocom-bb's GMM/SM over `platform/gsm-l1`'s RLC/MAC), then the
   `--gprs` end-to-end test above and the first real page. The DNS server of a real context
   comes from the PCO (`sm.c`), not from `telephony.defconfig`.
-- The S75's emulator goldens of the browser (`browser-*.png`, with and without TLS), the
-  uidemo and hello walks (the menu with six apps; Hello's "SDK 0.7") and the files walk are
-  rewritten with the editor's new keys (D60), as the EL71's are; `test/emu/idle_test.py --board
-  s75` has not been run against them yet (its goldens may still show five apps): run it with
-  `--update-goldens` until the s75 emu tier is green.
+- Both boards' emulator goldens are those of the merged image (SDK 0.7, the editor's keys of
+  D60): the browser with and without TLS, the uidemo and hello walks (the menu with six apps),
+  the files walk and the idle walk, regenerated with `--update-goldens` after the merge.
 - The time: a phone on its own has no automatic time source. The stock phone took its clock
   from somewhere (the network's, one would assume; nothing in `doc/hw/` says), and FW89's GSM
   stack could set the RTC from the network once it is up; until then a user who never set the
