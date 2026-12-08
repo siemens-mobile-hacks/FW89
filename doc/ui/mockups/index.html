@@ -274,6 +274,11 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
 .empty{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:var(--g2);padding:0 var(--g5);text-align:center;color:var(--c-text3)}
 .empty .e1{font-size:var(--body-fs);line-height:var(--body-lh);font-weight:600;color:var(--c-text)}
 .empty .e2{font-size:var(--cap-fs);font-family:var(--cap-ff);line-height:var(--cap-lh);color:var(--c-text2)}
+/* browser: the address screen */
+.brw{flex:1;display:flex;flex-direction:column;gap:var(--g3);padding:var(--g3) var(--pad) var(--g2)}
+.brw .url{font-size:var(--body-fs);line-height:var(--body-lh);color:var(--c-text);overflow-wrap:anywhere}
+.brw .cap{font-size:var(--cap-fs);font-family:var(--cap-ff);line-height:var(--cap-lh);color:var(--c-text2)}
+.brw .dim{color:var(--c-text3)}
 /* editor */
 .ed{flex:1;display:flex;flex-direction:column;gap:var(--g2);padding:var(--g3) var(--pad) var(--g2)}
 .fld{background:var(--c-surface);border:1px solid var(--c-accent);border-radius:var(--r2);padding:var(--g2) var(--g3);font-size:var(--body-fs);line-height:var(--body-lh);height:calc(var(--body-lh) * 3 + 2 * var(--g2) + 2px);overflow:hidden;white-space:pre-wrap;overflow-wrap:anywhere}
@@ -723,6 +728,7 @@ const APPS = {
 	music: {ic: 'music-notes', nm: () => L('Music', 'Музыка'), root: st => cur(st) ? 'np' : 'lib'},
 	files: {ic: 'folder-simple', nm: () => L('Files', 'Файлы'), root: () => 'fm'},
 	settings: {ic: 'gear-six', nm: () => L('Settings', 'Настройки'), root: () => 'set'},
+	browser: {ic: 'globe', nm: () => L('Browser', 'Браузер'), root: () => 'web'},
 };
 const fgApp = st => top(st).app || null;
 function entry(st, id, p, f, app) {
@@ -1030,13 +1036,14 @@ def('call', {
 
 def('menu', {
 	nm: 'Main menu', t: () => L('Menu', 'Меню'), digits: true,
-	ds: 'The three v1 apps. A list: each row has a live status line and a digit shortcut. Switch "Main menu" above to compare the grid.',
+ ds: 'The v1 apps and the browser. A list: each row has a live status line and a digit shortcut. Switch "Main menu" above to compare the grid.',
 	items: st => {
 		const s = cur(st);
 		return [
 			{kind: 'menu', ic: 'music-notes', l: L('Music', 'Музыка'), s: s ? s.t : L('Library', 'Медиатека'), sdyn: !!s, go: st => openApp(st, 'music')},
 			{kind: 'menu', ic: 'folder-simple', l: L('Files', 'Файлы'), s: st.card ? L(size(freeSpace(st, '4')) + ' free', 'Свободно ' + size(freeSpace(st, '4'))) : L('Phone memory', 'Память телефона'), go: st => openApp(st, 'files')},
 			{kind: 'menu', ic: 'gear-six', l: L('Settings', 'Настройки'), s: L('Sound, display', 'Звук, экран'), go: st => openApp(st, 'settings')},
+			{kind: 'menu', ic: 'globe', l: L('Browser', 'Браузер'), s: L('Web pages as text', 'Страницы как текст'), go: st => openApp(st, 'browser')},
 		];
 	},
 	b: (st, d, e) => {
@@ -1044,12 +1051,12 @@ def('menu', {
 		return `<div class="mgrid">${SCR.menu.items(st).map((r, i) => `<div class="${i === e.f ? 'f' : ''}"><span class="tile">${I(r.ic, 'i-mn', 'f')}</span><span class="t">${esc(r.l)}</span></div>`).join('')}</div>`;
 	},
 	k: {
-		left: (st, e) => { if (st.grid) e.f = (e.f + 2) % 3; }, right: (st, e) => { if (st.grid) e.f = (e.f + 1) % 3; },
-		up: (st, e) => { e.f = st.grid ? (e.f >= 2 ? e.f - 2 : e.f) : (e.f + 2) % 3; },
-		down: (st, e) => { e.f = st.grid ? (e.f + 2 < 3 ? e.f + 2 : e.f) : (e.f + 1) % 3; },
+		left: (st, e) => { if (st.grid && e.f % 3) e.f--; }, right: (st, e) => { if (st.grid && e.f % 3 < 2 && e.f + 1 < SCR.menu.items(st).length) e.f++; },
+		up: (st, e) => { const n = SCR.menu.items(st).length; e.f = st.grid ? (e.f >= 3 ? e.f - 3 : e.f) : (e.f + n - 1) % n; },
+		down: (st, e) => { const n = SCR.menu.items(st).length; e.f = st.grid ? (e.f + 3 < n ? e.f + 3 : e.f) : (e.f + 1) % n; },
 	},
 	sk: () => ['', 'check', BACK()],
-	keys: [['Up, Down', 'move'], ['Centre', 'open (a running app resumes where you left it)'], ['1–3', 'open directly'], ['Right softkey, END', 'back to idle']],
+	keys: [['Up, Down', 'move'], ['Centre', 'open (a running app resumes where you left it)'], ['1–4', 'open directly'], ['Right softkey, END', 'back to idle']],
 });
 
 def('np', {
@@ -1298,7 +1305,7 @@ function editor(st, mode, p, name) {
 	push(st, 'ed', {mode, p, name, ext: isDir ? '' : ext, ed: {text: isDir && name ? name : base, cur: (isDir && name ? name : base).length, mode: 'Abc', lang: st.set.lang, pend: null, until: 0}});
 }
 def('ed', {
-	nm: 'Rename (multi-tap editor)', t: (st, e) => e.p.mode === 'rename' ? L('Rename', 'Новое имя') : L('New folder', 'Новая папка'),
+	nm: 'Rename (multi-tap editor)', t: (st, e) => e.p.mode === 'address' ? L('Address', 'Адрес') : e.p.mode === 'rename' ? L('Rename', 'Новое имя') : L('New folder', 'Новая папка'),
 	hdr: (st, e) => `<span class="pill t">${modeLabel(e.p.ed.mode, e.p.ed.lang)}</span>`,
 	ds: 'Multi-tap: press a key repeatedly to cycle its letters; the strip shows the candidates. # cycles Abc/abc/ABC/123, hold # for the other alphabet, * opens symbols. The right softkey erases (Clear) while there is text and goes back when the field is empty.',
 	b: (st, d, e) => {
@@ -1346,7 +1353,9 @@ function edKey(st, e, k, long) {
 	return false;
 }
 function edSave(st, e) {
-	const ed = e.p.ed, name = ed.text.trim() + e.p.ext, dir = nodeAt(st, e.p.p);
+	const ed = e.p.ed;
+	if (e.p.mode === 'address') { back(st); push(st, 'page', {url: ed.text.trim() || 'http://example.com/'}); return; }
+	const name = ed.text.trim() + e.p.ext, dir = nodeAt(st, e.p.p);
 	if (!ed.text.trim()) return toast(st, L('Name is empty', 'Пустое имя'), 'warning');
 	if (dir.k.some(c => c.n.toLowerCase() === name.toLowerCase() && c.n !== e.p.name)) return toast(st, L('That name is taken', 'Такое имя уже есть'), 'warning');
 	if (e.p.mode === 'rename') dir.k.find(c => c.n === e.p.name).n = name;
@@ -1357,6 +1366,41 @@ function edSave(st, e) {
 	toast(st, e.p.mode === 'rename' ? L('Renamed', 'Переименовано') : L('Folder created', 'Папка создана'));
 }
 function openSym(st, e) { st.pop = {sym: true, f: 0, ed: e}; }
+
+/* browser (apps/browser, doc/browser.md): the test page of the phone's own server as the text
+   the browser makes of it (the goldens), its links, a 404 and a page that can't be loaded */
+const WEB_URL = 'http://127.0.0.1/';
+const WEB_LINKS = ['http://127.0.0.1/index.html', 'http://example.com/', 'http://127.0.0.1/not-found', 'http://127.0.0.1/redirect'];
+const WEB_TEXT = ['FW89 test page', '', 'It works!', '', "This page comes from the phone's own test server on 127.0.0.1, not from the network.", '', 'What is checked', '', '• Tags are stripped: emphasis, strong.', '• Entities: & < > " © café.', '• Whitespace is collapsed and paragraphs keep their breaks.', '', 'See the first page [1], the outside world [2] and a missing page [3].', '', '© FW89 · 2026 — once more [4]', '', 'Links', ...WEB_LINKS.map((u, i) => `[${i + 1}] ${u}`)].join('\n');
+const WEB_404 = ['Not found', '', '404 Not found', '', 'No such page on this phone.'].join('\n');
+const webStatus = () => L('836 B · 4 links', '836 Б · 4 ссылки');
+function webLinks(st) {
+	openPop(st, L('Links', 'Ссылки'), () => WEB_LINKS.map((u, i) => ({l: `[${i + 1}] ${u}`, go: st => { st.pop = null; push(st, 'page', {url: u}); }})));
+}
+def('web', {
+	nm: 'Browser: address', t: () => L('Address', 'Адрес'), app: 'browser',
+	ds: "The browser's address, http://example.com/ at first. Go opens the multi-tap editor with it; the line under the hint says what was loaded last, or why nothing was. HTTP only: HTTPS pages are refused with a hint until there is a TLS stack.",
+	b: (st, d, e) => `<div class="brw fit"><div class="url">${esc(e.p.url || 'http://example.com/')}</div><div class="cap">${esc(L('Go opens the address editor. A page shows as plain text; its links are listed at the end.', '«Перейти» открывает ввод адреса. Страница показывается как текст, ссылки — списком в конце.'))}</div><div class="cap dim">${esc(e.p.status || L('HTTP only. Needs a data connection (GPRS).', 'Только HTTP. Нужна передача данных (GPRS).'))}</div></div>`,
+	sk: () => [L('Go', 'Перейти'), '', BACK()],
+	k: {ok: (st, e) => webEdit(st, e), lsk: (st, e) => webEdit(st, e)},
+	keys: [['Left softkey, Centre', 'Go: the address editor with the address'], ['Right softkey, END', 'back']],
+});
+function webEdit(st, e) {
+	const url = e.p.url || 'http://example.com/';
+	push(st, 'ed', {mode: 'address', p: null, name: null, ext: '', ed: {text: url, cur: url.length, mode: 'Abc', lang: st.set.lang, pend: null, until: 0}});
+}
+def('page', {
+	nm: 'Browser: page', t: (st, e) => e.p.url || WEB_URL, tdyn: true, app: 'browser',
+	hdr: (st, e) => `<span class="pill t">${esc(e.p.pill || ((e.p.url || '').endsWith('not-found') ? 'HTTP 404' : '836 B'))}</span>`,
+	ds: "A page as plain text: paragraphs keep their breaks, list items get a bullet, links their number and a list at the end. The pill shows the size, or the HTTP status when it isn't 200. Up and Down scroll; Left and Right turn the pages of a long text; Links opens the numbered links. While it loads: the host under a progress dialog with Cancel.",
+	b: (st, d, e) => {
+		if (e.p.fail) return empty('warning', L("Can't load the page", 'Не удалось загрузить страницу'), esc(e.p.fail));
+		return `<div class="lt" data-sc="${e.sc[d] || 0}"><div class="ltx" style="transform:translateY(${-(e.sc[d] || 0)}px)">${esc((e.p.url || '').endsWith('not-found') ? WEB_404 : WEB_TEXT)}</div><span class="sbar"><i></i></span></div>`;
+	},
+	sk: (st, e) => e.p.fail ? ['', '', BACK()] : [L('Links', 'Ссылки'), '', BACK()],
+	k: {up: (st, e) => { for (const d of DENS) e.sc[d] = Math.max(0, (e.sc[d] || 0) - D(d).type.caption.line * 3); }, down: (st, e) => { for (const d of DENS) e.sc[d] = (e.sc[d] || 0) + D(d).type.caption.line * 3; }, lsk: (st, e) => { if (!e.p.fail) webLinks(st); }, ok: (st, e) => { if (!e.p.fail) webLinks(st); }},
+	keys: [['Up, Down', 'scroll three lines'], ['Left, Right', 'the page of text before / after this one'], ['Left softkey, Centre', 'Links: the numbered links (choose one to load it)'], ['Right softkey, END', 'back to the address']],
+});
 
 /* settings */
 def('set', {
@@ -2010,6 +2054,13 @@ const TILES = [
 	['Settings', 'time', 'Time editor', st => { push(st, 'set'); push(st, 'dt'); push(st, 'timed', {v: [14, 32], f: 0, buf: ''}); }],
 	['Settings', 'language', 'Language', st => { push(st, 'set'); push(st, 'lang', {}, 1); }],
 	['Settings', 'keypad-lock', 'Keypad lock', st => { push(st, 'set'); push(st, 'klock', {}, 3); }],
+	['Browser', 'address', 'Browser: address, nothing loaded yet', st => { push(st, 'web'); }],
+	['Browser', 'address-loaded', 'Browser: address after a page', st => { push(st, 'web', {status: webStatus()}); }],
+	['Browser', 'editor', 'Browser: the address in the editor', st => { push(st, 'web'); webEdit(st, top(st)); }],
+	['Browser', 'page', 'Browser: the test page as text', st => { push(st, 'web', {status: webStatus()}); push(st, 'page', {url: WEB_URL}); }],
+	['Browser', 'links', 'Browser: the links sheet', st => { push(st, 'web'); push(st, 'page', {url: WEB_URL}); webLinks(st); }],
+	['Browser', 'not-found', 'Browser: a 404 is a page too', st => { push(st, 'page', {url: 'http://127.0.0.1/not-found'}); }],
+	['Browser', 'failed', "Browser: a page that can't be loaded", st => { push(st, 'page', {url: 'http://127.0.0.1:1/', fail: L('Connection refused', 'Соединение отклонено')}); }],
 	['Settings', 'about', 'About', st => { push(st, 'set'); push(st, 'about'); }],
 	['Settings', 'licenses', 'Licenses', st => { push(st, 'set'); push(st, 'about'); push(st, 'lic'); }],
 	['Settings', 'license-text', 'License text', st => { push(st, 'set'); push(st, 'about'); push(st, 'lic'); push(st, 'ltext', {i: 0}); }],
@@ -2031,7 +2082,7 @@ const TILES = [
 	['Telephony', 'call-ended', 'Call ended: busy', st => { st.call = {s: 'ended', num: '8 916 123-45-67', sec: 0, cause: 17, connected: false}; push(st, 'call'); }],
 	['Telephony', 'call-ended-time', 'Call ended after 0:12, the other side hung up', st => { st.call = {s: 'ended', num: '+7 916 123-45-67', sec: 12, cause: 16, connected: true}; push(st, 'call'); }],
 ];
-const GROUP_NOTE = {Boot: '', Telephony: 'SIM PIN dialog, the dialler and the call screen (telephony builds); the status bar\'s network and signal: Common elements', Idle: 'home screen', 'Main menu': 'list proposed, grid for comparison', Player: 'now playing, library, queue, options', Files: 'list, options, picker, dialogs, editor', 'Running apps': 'BROWSER on the S75, PTT on the EL71', Settings: 'list and editors', Power: 'system-modal screens'};
+const GROUP_NOTE = {Boot: '', Browser: 'the address, the page as text, its links; the main menu lists the app', Telephony: 'SIM PIN dialog, the dialler and the call screen (telephony builds); the status bar\'s network and signal: Common elements', Idle: 'home screen', 'Main menu': 'list proposed, grid for comparison', Player: 'now playing, library, queue, options', Files: 'list, options, picker, dialogs, editor', 'Running apps': 'BROWSER on the S75, PTT on the EL71', Settings: 'list and editors', Power: 'system-modal screens'};
 function tileState(t) {
 	const st = fresh();
 	st.set.lang = S.set.lang;

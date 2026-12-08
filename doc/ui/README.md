@@ -348,6 +348,30 @@ system screens without a header, so the number gets the whole width:
 Mockups: "Telephony" group, *Dialler*, *opened with the Send key*, *being dialled*, *connected*,
 *Incoming call over the Music app*, *ended: busy*, *ended after 0:12*.
 
+### Browser
+
+`apps/browser` ([doc/browser.md](../browser.md), D57): web pages as plain text over HTTP. Two
+screens of its own and the UI's editor:
+
+| Id | Screen | Keys |
+|---|---|---|
+| `address` | **Address:** the current address in the body type (data: an ellipsis when long), the hint *Go opens the address editor…*, and a status line: what was loaded last (*836 B · 4 links*) or why nothing was | *Go* (left softkey or centre) opens the editor with the address; right softkey or END leaves the app |
+| `editor` | **Address editor:** the UI's multi-tap editor (title *Address*), 255 characters at most; Done validates it (*Not a web address*, *HTTPS is not supported yet: use http://*, *Address too long* keep the editor open) | as every editor |
+| `page` | **Page:** the address as the title (data), a pill with the size (*836 B*), the HTTP status when it isn't 200 (*HTTP 404*) or *2/5* for a text in several pages; the page as text (a paragraph per block, "• " for list items, " [n]" after links, the links' URLs listed at the end) in a scrolling view; while it loads an empty state with the host, under the progress dialog (*Loading*, *Resolving…*, *Connecting…*, *Sending…*, *Receiving…*, the bytes; Cancel) | Up/Down scroll three lines; Left/Right: the page of text before/after this one; *Links* (left softkey or centre, when there are links) opens the sheet of the numbered links and choosing one loads it; right softkey or END goes back (and stops the download) |
+| `page+dialog` | **Can't load the page:** a warning dialog with the address and the cause (*No such host*, *Connection refused*, *No answer in time*, *No data connection*, *Not enough memory*, *HTTP 404 Not Found*); OK leaves the empty page screen with the same text | right softkey or centre: OK |
+| `page+sheet` | **Links:** the options sheet with "[n] url" rows (an ellipsis when long) | Up/Down, centre or left softkey loads; right softkey closes |
+
+- The app starts with the address screen at `http://example.com/`. A page that fails leaves
+  `http://` unchanged in the address; the status line names the cause. A 3xx is followed, up to
+  five times. Backing out of the page screen cancels its download.
+- In the main menu the app is "Browser" with the status *Web pages as text* and the globe icon;
+  it comes after About's position in `FW89_APP_ORDER` (by name, after the named apps).
+- Debug builds: `fw89 browser fetch URL` loads a page from the console (the app's own command,
+  SDK 0.6), which is how `test/ui/browser.walk` and the emulator test start downloads.
+
+Mockups: "Browser" group, *Address*, *Page*, *Links*, *Can't load*, *404*; the main menu lists
+the app.
+
 ## Look
 
 - **Theme:** dark by default, light as a variant; both are in `tokens.json`. One accent, a coral
