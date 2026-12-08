@@ -32,6 +32,17 @@
 # The DNS client's nameserver: the default of the choice in netdb/Kconfig (10.0.0.1), which
 # telephony.defconfig moves to the emulator's resolver; the PCO of a real PDP context is not
 # parsed yet (osmocom-bb's sm.c, "TODO: Handle PCO").
+#
+# Random numbers for TLS (the browser's HTTPS, doc/browser.md): NuttX's entropy pool
+# (CRYPTO_RANDOM_POOL: BLAKE2Xs over the interrupt timing it collects and a seed the board adds
+# at start, BOARD_INITRNGSEED: board_init_rngseed in boards/pmb887x/src/pmb887x_board.c), as
+# /dev/urandom (DEV_URANDOM_RANDOM_POOL), which the SDK's TLS client reads (sdk/src/tls.c). The
+# chip has no hardware RNG that FW89 knows of: the pool is seeded before its first use with
+# what the board has, and reseeds as it collects more.
+CONFIG_BOARD_INITRNGSEED=y
+CONFIG_CRYPTO_RANDOM_POOL=y
+CONFIG_DEV_URANDOM=y
+CONFIG_DEV_URANDOM_RANDOM_POOL=y
 CONFIG_ALLOW_BSD_COMPONENTS=y
 CONFIG_IOB_NBUFFERS=64
 CONFIG_NET=y

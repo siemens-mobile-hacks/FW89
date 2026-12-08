@@ -22,7 +22,7 @@ task has to confirm.
 ```
 apps/        idle, menu, player, files, settings, about, charge      -> sdk/include/fw89 + POSIX
 ui/          LVGL port, app manager, theme, widgets, screens          -> platform API, lib, LVGL, sdk
-sdk/src/     the SDK's calls that need no UI (settings, files, ...)   -> lib, service headers
+sdk/src/     the SDK's calls that need no UI (settings, files, TLS)   -> lib, service headers, platform API
 services/    audiod, mediad, powerd, settingsd, timed, storaged      -> platform API, lib, codecs
 lib/         bus, settings store, safefile, text and code pages, tags, paths, elfload -> POSIX only
 platform/    display, input, DSP manager, power, flash map, GSM L1, SIM, glue -> hal API, hal/os.h
@@ -39,9 +39,9 @@ os/bare/     hal/os.h for bare-metal tests                           -> hal
 | `os/nuttx/` | NuttX (`<nuttx/*>`, `<arch/*>`), `hal/`, `platform/` |
 | `lib/` | POSIX and other `lib/` only (lint rule `layering-lib`) |
 | `services/` | POSIX, `platform/` API, `lib/`, codecs (`audiod` only) |
-| `services/init` | as services, plus `ui/include/` (it starts the UI and passes it the UI's debug commands) |
+| `services/init` | as services, plus `ui/include/` (it starts the UI and passes it the UI's debug commands) and `sdk/include/fw89/` (the debug builds' TLS test server shares the SDK's TLS client: its random source, and the trust it gives the test CA) |
 | `ui/` | as services, plus LVGL and `sdk/` (ui/ implements the SDK's UI calls; `sdk/src/sdk_port.h`) |
-| `sdk/src` | POSIX, `lib/`, service headers (`services/*/include`), `sdk/` (no UI) |
+| `sdk/src` | POSIX, `lib/`, service headers (`services/*/include`), `platform/include/` (the RTC's state, for the TLS client's dates), `sdk/` (no UI) |
 | `apps/` | `sdk/include/fw89/*.h` and POSIX only |
 
 **Where early boot code lives:** `head.S`, the watchdog service, and the clock, EBU and SDRAM
@@ -96,13 +96,15 @@ FW89/
   platform/  os/nuttx/{arch/pmb887x,boards/pmb887x,adapters}/  os/bare/
   lib/  services/  ui/  apps/  sdk/{include/fw89,src}/  dsp/
   assets/{fonts,icons,strings}/    sources with their licenses
+  assets/tls/                      the root certificate bundle and its provenance
+  third_party/tls/                 FW89's configuration and build of third_party/mbedtls
   tools/                           fw89.py (build front end), boardgen/, fw89img/ (TypeScript),
                                    emu/, fonts/, i18n/, mklfs/
   test/host/  test/emu/<board>/goldens/
   doc/                             this document, decisions, roadmap, tasks, research, hw,
                                    emu-gaps, spikes, ui/
   third_party/                     git submodules: nuttx, nuttx-apps (bring-up and debug only),
-                                   lvgl, littlefs, bsp, codecs/*
+                                   lvgl, littlefs, bsp, mbedtls, codecs/*
 ```
 
 ## 3. Boards
@@ -421,8 +423,15 @@ PMIC traces.
   `osmo_tundev`/`osmo_netdev` over that device and the socket ioctls; a PDP context is a TUN
   interface with the default route through it.
 - **The browser** (`apps/browser`, [browser.md](browser.md)) is the first user: URLs, HTML to
-  text, an HTTP/1.1 client of its own on POSIX sockets, on the SDK. `services/init` has the
-  console's `net status` and the loopback test server (`httpd`) the tests load a page from.
+  text, an HTTP/1.1 client of its own on POSIX sockets and the SDK's TLS client, for `http` and
+  `https`. `services/init` has the console's `net status` and the loopback test server (`httpd`,
+  with `--tls` in debug builds) the tests load a page from.
+- **TLS** is the SDK's (`fw89_tls_*` in `sdk/src/tls.c`) on Mbed TLS, built from
+  `third_party/tls` with FW89's configuration ([D59](decisions.md)): a client that verifies a
+  server's chain against the root bundle of `assets/tls/cacert.pem` (compiled in as DER by
+  `tools/tls/gen_roots.py`), the host name and the clock (`platform/rtc.h` says whether the RTC
+  was set). Its random numbers are NuttX's entropy pool (`CONFIG_CRYPTO_RANDOM_POOL`, seeded by
+  the board) through `/dev/urandom`; there is no hardware RNG on the chip that FW89 knows of.
 
 ### Messaging
 

@@ -15,5 +15,6 @@
 #include <fw89/media.h>
 #include <fw89/settings.h>
 #include <fw89/timer.h>
+#include <fw89/tls.h>
 #include <fw89/ui.h>
 #include <fw89/version.h>

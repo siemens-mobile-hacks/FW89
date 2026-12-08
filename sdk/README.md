@@ -61,14 +61,16 @@ An app may also have a console command of its own for debug builds, `command` in
 `struct fw89_app_def`: "fw89 <id> ARGS..." reaches it on the UI thread with the running app
 (started first if need be) and ARGS after the id; it prints `<id>: ...` lines and ends with
 `<id>: OK` or `<id>: FAIL ...`, which the console tests wait for. The browser's loads a page
-(`fw89 browser fetch http://example.com/`), which is how its walks start a download
+(`fw89 browser fetch https://example.com/`), which is how its walks start a download
 (doc/browser.md).
 
 ## Rules
 
 - **Every `fw89_*` call runs on the UI thread**: in the app's callbacks, its screens' callbacks,
   timers and event handlers. Nothing here is thread-safe; an app that needs a thread hands
-  results back through a timer.
+  results back through a timer. The TLS calls (`tls.h`) are the exception, made for an app's
+  thread of its own: a session belongs to the thread that opened it, and the calls may block
+  that thread for as long as the socket does.
 - **Screens are rebuilt, not kept.** Only the front screen exists. `build()` runs again whenever
   the screen comes back to the front, the language or theme changes, or the app calls
   `fw89_screen_rebuild`. Keep state in the app's data (`fw89_app_set_data`) or the screen's
@@ -99,6 +101,7 @@ An app may also have a console command of its own for debug builds, `command` in
 | `fs.h` | `/data` and `/card`; an app's files (`fw89_fs_app_path`: `/data/apps/<id>.<name>`), safe replacement (whole or in steps, never half-written after a power cut), opening with recovery; path helpers (join, name, parent, extension, within) |
 | `audio.h` | Playback control on audiod (open, play, pause, stop, seek, state), volume (15 steps on audiod's 0-20), equaliser presets, beeps |
 | `media.h` | The music library (mediad): views (songs, artists, albums, genres, folders, playlists and their songs, the queue), songs and groups with their tags, covers at the theme's sizes, paths; the queue: play a view from a song, play a file, play/pause, next, previous, jump, enqueue (next or last), remove, clear, shuffle, repeat; what is playing (`fw89_media_now`) |
+| `tls.h` | A TLS 1.2/1.3 client for a socket of the app's (`fw89_tls_new`, `fw89_tls_open` in steps until the handshake is done, `fw89_tls_read`, `fw89_tls_write`, `fw89_tls_close`), the certificate verified against the phone's root bundle, the host name and the clock, with the reason when it refused (`fw89_tls_error`, `fw89_tls_error_text`); a root to trust until the next start (`fw89_tls_trust`); random bytes (`fw89_tls_random`). On Mbed TLS, with no thread of its own (doc/browser.md) |
 
 ### Where the phone's settings live
 
@@ -139,6 +142,9 @@ something, the major; `sdk/README.md` lists what each version added.
   `struct fw89_app_def` (an app the main menu doesn't list, About).
 - **0.6** (browser): `command` at the end of `struct fw89_app_def`: an app's own debug console
   command, "fw89 <id> ARGS..." (the browser's `fw89 browser fetch URL`), run on the UI thread.
+- **0.7** (HTTPS): `tls.h`: `fw89_tls_trust`, `fw89_tls_new`, `fw89_tls_open`, `fw89_tls_read`,
+  `fw89_tls_write`, `fw89_tls_close`, `fw89_tls_error`, `fw89_tls_error_text`,
+  `fw89_tls_random`: the TLS client the browser's `https://` runs on.
 
 ## The function table
 
@@ -155,9 +161,11 @@ public function must be implemented to link.
 ## Where the code is
 
 - `sdk/include/fw89/`: the headers (the API).
-- `sdk/src/`: the calls that don't need the UI (settings, files, surfaces, sound, version), on
-  `lib/settings`, `lib/safefile`, `lib/path` and `lib/bus`. Layer `sdk`: POSIX, `lib/`, service
-  headers, no UI.
+- `sdk/src/`: the calls that don't need the UI (settings, files, surfaces, sound, version, TLS),
+  on `lib/settings`, `lib/safefile`, `lib/path` and `lib/bus`; `tls.c` on Mbed TLS
+  (`third_party/tls`) and the root bundle the build generates from `assets/tls/cacert.pem`, and
+  on `platform/rtc.h` for the clock's state. Layer `sdk`: POSIX, `lib/`, service headers,
+  `platform/include/`, Mbed TLS's headers, no UI.
 - `ui/`: the UI calls (`ui/appmgr`, `ui/widgets/panel.c`, `ui/sdk/sdk_ui.c`: timers, events,
   status, the phone's settings).
 - Tests: `test/host/sdk` (sdk/src on the host), `test/host/ui` and `test/emu/uidemo.py` (the

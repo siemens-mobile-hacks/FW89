@@ -1,0 +1,547 @@
+/* SPDX-License-Identifier: MIT */
+/* fw89/tls.h: Mbed TLS (third_party/mbedtls, built by third_party/tls with
+ * third_party/tls/fw89_mbedtls_config.h) behind a small API. The socket's own timeouts pace
+ * every call: Mbed TLS's "want read" after a recv that timed out is -EAGAIN for the caller,
+ * which calls again when it wants more.
+ *
+ * The roots: the bundle of assets/tls/cacert.pem (tls_roots.c, generated at the build) and the
+ * roots fw89_tls_trust() added, parsed into a chain per session and freed with it.
+ *
+ * Random numbers: one generator for the whole phone, the legacy TLS code's and PSA's (TLS 1.3
+ * runs its key schedule and key exchange through PSA, which asks mbedtls_psa_external_get_random):
+ * a CTR_DRBG seeded from /dev/urandom, NuttX's entropy pool (CONFIG_CRYPTO_RANDOM_POOL, fed by
+ * the interrupt timings and the board's seed, os/nuttx/boards/pmb887x/src), with the clocks mixed
+ * in.
+ */
+#include <errno.h>
+#include <fcntl.h>
+#include <pthread.h>
+#include <stdbool.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/socket.h>
+#include <time.h>
+#include <unistd.h>
+
+#include <mbedtls/ctr_drbg.h>
+#include <mbedtls/debug.h>
+#include <mbedtls/entropy.h>
+#include <mbedtls/net_sockets.h> /* the socket callbacks' error codes, not its sockets */
+#include <mbedtls/ssl.h>
+#include <mbedtls/x509_crt.h>
+#include <psa/crypto_extra.h>
+
+#include <fw89/tls.h>
+#include <platform/rtc.h>
+
+#include "tls_roots.h"
+
+#define TRUSTED_MAX 16
+#define CLOCK_SET 1577836800 /* 1 January 2020: before it no date can be checked */
+
+struct trusted {
+	uint8_t *der;
+	size_t len;
+};
+
+struct fw89_tls {
+	mbedtls_ssl_context ssl;
+	mbedtls_ssl_config conf;
+	mbedtls_x509_crt ca;
+	struct {
+		int fd;
+		int err; /* errno of the socket call that failed */
+	} io;
+	char host[MBEDTLS_SSL_MAX_HOST_NAME_LEN];
+	int err;         /* the first failure, a negative errno; 0 while all is well */
+	int code;        /* Mbed TLS's own; 0 for a refused certificate */
+	uint32_t verify; /* the certificate's verification flags */
+	enum fw89_tls_error error;
+	bool opened;
+};
+
+static struct trusted trusted[TRUSTED_MAX];
+static unsigned trusted_n;
+static pthread_mutex_t trusted_lock = PTHREAD_MUTEX_INITIALIZER;
+
+static mbedtls_entropy_context g_entropy;
+static mbedtls_ctr_drbg_context g_drbg;
+static bool g_rng_ready;
+static pthread_mutex_t g_rng_lock = PTHREAD_MUTEX_INITIALIZER;
+
+/* --- Entropy and time ----------------------------------------------------------------------- */
+
+static int urandom(void *ctx, unsigned char *out, size_t len, size_t *olen) {
+	int fd = open("/dev/urandom", O_RDONLY);
+	size_t n = 0;
+	(void)ctx;
+	if (fd < 0)
+		return MBEDTLS_ERR_ENTROPY_SOURCE_FAILED;
+	while (n < len) {
+		ssize_t r = read(fd, out + n, len - n);
+		if (r <= 0)
+			break;
+		n += (size_t)r;
+	}
+	close(fd);
+	*olen = n;
+	return n == len ? 0 : MBEDTLS_ERR_ENTROPY_SOURCE_FAILED;
+}
+
+/* Timings and addresses: no entropy to speak of, but different from run to run. */
+static int jitter(void *ctx, unsigned char *out, size_t len, size_t *olen) {
+	struct timespec mono, real;
+	uintptr_t p = (uintptr_t)&len;
+	size_t n = 0;
+	(void)ctx;
+	clock_gettime(CLOCK_MONOTONIC, &mono);
+	clock_gettime(CLOCK_REALTIME, &real);
+	if (len >= 8) {
+		memcpy(out, &mono.tv_nsec, 4);
+		memcpy(out + 4, &real.tv_nsec, 4);
+		n = 8;
+	}
+	if (len >= n + sizeof(p)) {
+		memcpy(out + n, &p, sizeof(p));
+		n += sizeof(p);
+	}
+	*olen = n;
+	return 0;
+}
+
+/* Seeds the generator once. -ENOENT when /dev/urandom is missing: the configuration lacks the
+ * entropy pool (os/nuttx/boards/pmb887x/configs/common/net.defconfig). */
+static int rng_init(void) {
+	int ret;
+
+	if (g_rng_ready)
+		return 0;
+	mbedtls_entropy_init(&g_entropy);
+	mbedtls_ctr_drbg_init(&g_drbg);
+	mbedtls_entropy_add_source(&g_entropy, urandom, NULL, 32, MBEDTLS_ENTROPY_SOURCE_STRONG);
+	mbedtls_entropy_add_source(&g_entropy, jitter, NULL, 0, MBEDTLS_ENTROPY_SOURCE_WEAK);
+	ret = mbedtls_ctr_drbg_seed(&g_drbg, mbedtls_entropy_func, &g_entropy,
+	                            (const unsigned char *)"FW89 TLS", 8);
+	if (ret) {
+		mbedtls_ctr_drbg_free(&g_drbg);
+		mbedtls_entropy_free(&g_entropy);
+		return ret == MBEDTLS_ERR_ENTROPY_SOURCE_FAILED ||
+		               ret == MBEDTLS_ERR_CTR_DRBG_ENTROPY_SOURCE_FAILED ||
+		               ret == MBEDTLS_ERR_ENTROPY_NO_SOURCES_DEFINED ||
+		               ret == MBEDTLS_ERR_ENTROPY_NO_STRONG_SOURCE ?
+		               -ENOENT :
+		               -EIO;
+	}
+	g_rng_ready = true;
+	return 0;
+}
+
+/* The TLS sessions' f_rng: one generator between the phone's threads. */
+static int rng_bytes(void *ctx, unsigned char *out, size_t len) {
+	int ret;
+	(void)ctx;
+	pthread_mutex_lock(&g_rng_lock);
+	ret = rng_init();
+	if (!ret)
+		ret = mbedtls_ctr_drbg_random(&g_drbg, out, len);
+	pthread_mutex_unlock(&g_rng_lock);
+	return ret;
+}
+
+int fw89_tls_random(uint8_t *buf, size_t len) {
+	int ret;
+
+	if (!buf)
+		return -EINVAL;
+	ret = rng_bytes(NULL, buf, len);
+
+	if (!ret)
+		return 0;
+	pthread_mutex_lock(&g_rng_lock);
+	ret = g_rng_ready ? -EIO : -ENOENT;
+	pthread_mutex_unlock(&g_rng_lock);
+	return ret;
+}
+
+/* PSA's random numbers (MBEDTLS_PSA_CRYPTO_EXTERNAL_RNG): the same generator. */
+psa_status_t mbedtls_psa_external_get_random(mbedtls_psa_external_random_context_t *ctx,
+        uint8_t *out, size_t out_size, size_t *out_length) {
+	(void)ctx;
+	*out_length = out_size;
+	return rng_bytes(NULL, out, out_size) ? PSA_ERROR_INSUFFICIENT_ENTROPY : PSA_SUCCESS;
+}
+
+/* mbedtls_platform_gmtime_r (MBEDTLS_PLATFORM_GMTIME_R_ALT): NuttX has no gmtime_r. Days to a
+   civil date by Howard Hinnant's algorithm (public domain). */
+struct tm *mbedtls_platform_gmtime_r(const mbedtls_time_t *tt, struct tm *tm_buf) {
+	int64_t days = (int64_t)*tt / 86400, secs = (int64_t)*tt % 86400, z, era, y;
+	unsigned doe, yoe, doy, mp, m, d;
+
+	if (secs < 0) {
+		secs += 86400;
+		days--;
+	}
+	z = days + 719468;
+	era = (z >= 0 ? z : z - 146096) / 146097;
+	doe = (unsigned)(z - era * 146097);
+	yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+	y = (int64_t)yoe + era * 400;
+	doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+	mp = (5 * doy + 2) / 153;
+	d = doy - (153 * mp + 2) / 5 + 1;
+	m = mp < 10 ? mp + 3 : mp - 9;
+	y += m <= 2;
+	memset(tm_buf, 0, sizeof(*tm_buf));
+	tm_buf->tm_year = (int)y - 1900;
+	tm_buf->tm_mon = (int)m - 1;
+	tm_buf->tm_mday = (int)d;
+	tm_buf->tm_hour = (int)(secs / 3600);
+	tm_buf->tm_min = (int)(secs / 60 % 60);
+	tm_buf->tm_sec = (int)(secs % 60);
+	tm_buf->tm_wday = (int)((days % 7 + 11) % 7); /* 1 January 1970 was a Thursday */
+	return tm_buf;
+}
+
+/* Whether a certificate's dates can be checked: the RTC was set or kept its time (not the
+   default date of a phone that never had one), and the time is from 2020 on. */
+static bool clock_set(void) {
+	return rtc_state() == RTC_STATE_OK && time(NULL) >= (time_t)CLOCK_SET;
+}
+
+/* --- The socket ----------------------------------------------------------------------------- */
+
+static int tls_recv(void *ctx, unsigned char *buf, size_t len) {
+	struct fw89_tls *t = ctx;
+	ssize_t n = recv(t->io.fd, buf, len, 0);
+
+	if (n < 0) {
+		if (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK)
+			return MBEDTLS_ERR_SSL_WANT_READ;
+		t->io.err = errno;
+		return MBEDTLS_ERR_NET_RECV_FAILED;
+	}
+	return (int)n;
+}
+
+static int tls_send(void *ctx, const unsigned char *buf, size_t len) {
+	struct fw89_tls *t = ctx;
+	ssize_t n = send(t->io.fd, buf, len, 0);
+
+	if (n < 0) {
+		if (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK)
+			return MBEDTLS_ERR_SSL_WANT_WRITE;
+		t->io.err = errno;
+		return MBEDTLS_ERR_NET_SEND_FAILED;
+	}
+	return (int)n;
+}
+
+/* --- Errors --------------------------------------------------------------------------------- */
+
+static bool memory_failed(int code) {
+	return code == MBEDTLS_ERR_SSL_ALLOC_FAILED || code == MBEDTLS_ERR_X509_ALLOC_FAILED ||
+	       code == MBEDTLS_ERR_ECP_ALLOC_FAILED || code == MBEDTLS_ERR_MPI_ALLOC_FAILED ||
+	       code == MBEDTLS_ERR_PK_ALLOC_FAILED || code == MBEDTLS_ERR_CIPHER_ALLOC_FAILED;
+}
+
+/* A failed call, ret being Mbed TLS's code, becomes the errno the caller sees; the first failure
+   is the one reported. */
+static int failed(struct fw89_tls *t, int ret) {
+	if (ret == MBEDTLS_ERR_SSL_WANT_READ || ret == MBEDTLS_ERR_SSL_WANT_WRITE)
+		return -EAGAIN;
+	if (t->err)
+		return t->err;
+	t->code = ret;
+	if (t->io.err) {
+		/* A socket failure before the handshake is over is the handshake's (the peer closed
+		   or reset it: a plain HTTP server there, a version it refuses). */
+		t->error = t->opened ? FW89_TLS_ERR_IO : FW89_TLS_ERR_HANDSHAKE;
+		t->err = -t->io.err;
+	} else if (memory_failed(ret)) {
+		t->error = FW89_TLS_ERR_MEMORY;
+		t->err = -ENOMEM;
+	} else if (!t->opened) {
+		/* Before the handshake is over: the peer's alert, a version it doesn't speak, a
+		   server that isn't TLS, a malformed message. */
+		t->error = FW89_TLS_ERR_HANDSHAKE;
+		t->err = -EPROTO;
+	} else {
+		t->error = FW89_TLS_ERR_INTERNAL;
+		t->err = -EPROTO;
+	}
+	return t->err;
+}
+
+static enum fw89_tls_error certificate_error(uint32_t flags) {
+	if (flags & MBEDTLS_X509_BADCERT_NOT_TRUSTED)
+		return FW89_TLS_ERR_UNTRUSTED;
+	if (flags & (MBEDTLS_X509_BADCERT_EXPIRED | MBEDTLS_X509_BADCERT_FUTURE))
+		return FW89_TLS_ERR_EXPIRED;
+	if (flags & MBEDTLS_X509_BADCERT_CN_MISMATCH)
+		return FW89_TLS_ERR_HOSTNAME;
+	return FW89_TLS_ERR_CERT;
+}
+
+/* The verification's callback: the flags stay in the session for fw89_tls_error(). */
+static int verified(void *ctx, mbedtls_x509_crt *crt, int depth, uint32_t *flags) {
+	struct fw89_tls *t = ctx;
+	(void)crt;
+	(void)depth;
+	if (*flags && !t->verify)
+		t->verify = *flags;
+	return *flags ? MBEDTLS_ERR_X509_CERT_VERIFY_FAILED : 0;
+}
+
+#ifdef FW89_TLS_DEBUG
+/* --wrap doesn't reach here: the smoke test builds tls.c with -DFW89_TLS_DEBUG and a fprintf. */
+static void fw89_tls_log(void *ctx, int level, const char *file, int line, const char *str) {
+	(void)ctx;
+	(void)level;
+	fprintf(stderr, "%s:%d: %s", file, line, str);
+}
+#endif
+
+/* --- Sessions ------------------------------------------------------------------------------- */
+
+static void free_session(struct fw89_tls *t) {
+	mbedtls_ssl_free(&t->ssl);
+	mbedtls_ssl_config_free(&t->conf);
+	mbedtls_x509_crt_free(&t->ca);
+	free(t);
+}
+
+int fw89_tls_trust(const uint8_t *der, size_t len) {
+	mbedtls_x509_crt crt;
+	int ret;
+
+	if (!der || len < 16 || der[0] != 0x30)
+		return -EINVAL;
+	mbedtls_x509_crt_init(&crt);
+	ret = mbedtls_x509_crt_parse_der(&crt, der, len);
+	mbedtls_x509_crt_free(&crt);
+	if (ret)
+		return memory_failed(ret) ? -ENOMEM : -EINVAL;
+	ret = 0;
+	pthread_mutex_lock(&trusted_lock);
+	if (trusted_n >= TRUSTED_MAX)
+		ret = -ENOSPC;
+	else {
+		uint8_t *copy = malloc(len);
+		if (!copy)
+			ret = -ENOMEM;
+		else {
+			memcpy(copy, der, len);
+			trusted[trusted_n].der = copy;
+			trusted[trusted_n].len = len;
+			trusted_n++;
+		}
+	}
+	pthread_mutex_unlock(&trusted_lock);
+	return ret;
+}
+
+/* The bundle and the trusted roots as one chain. A root the library can't parse is left out:
+   the bundle has all it can (tools/tls checks that), and a refused root was checked when it was
+   trusted. */
+static int load_roots(struct fw89_tls *t) {
+	const uint8_t *p = fw89_tls_roots_der;
+	int ret = 0;
+
+	for (unsigned i = 0; i < fw89_tls_roots_count; i++) {
+		size_t len = fw89_tls_roots_len[i];
+		int r = mbedtls_x509_crt_parse_der(&t->ca, p, len);
+		if (r && memory_failed(r))
+			ret = -ENOMEM;
+		p += len;
+	}
+	pthread_mutex_lock(&trusted_lock);
+	for (unsigned i = 0; i < trusted_n && !ret; i++) {
+		int r = mbedtls_x509_crt_parse_der(&t->ca, trusted[i].der, trusted[i].len);
+		if (r && memory_failed(r))
+			ret = -ENOMEM;
+	}
+	pthread_mutex_unlock(&trusted_lock);
+	return ret;
+}
+
+/* The list replaces Mbed TLS's, so the TLS 1.3 suites must be in it too. */
+static const int ciphersuites[] = {
+	MBEDTLS_TLS1_3_AES_128_GCM_SHA256,
+	MBEDTLS_TLS1_3_AES_256_GCM_SHA384,
+	MBEDTLS_TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256,
+	MBEDTLS_TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384,
+	MBEDTLS_TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256,
+	MBEDTLS_TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384,
+	0,
+};
+
+static const uint16_t groups[] = {
+	MBEDTLS_SSL_IANA_TLS_GROUP_X25519,
+	MBEDTLS_SSL_IANA_TLS_GROUP_SECP256R1,
+	MBEDTLS_SSL_IANA_TLS_GROUP_SECP384R1,
+	0,
+};
+
+fw89_tls *fw89_tls_new(const char *host) {
+	struct fw89_tls *t;
+	size_t n = host ? strlen(host) : 0;
+	int ret;
+
+	if (!n || n >= sizeof(t->host)) {
+		errno = EINVAL;
+		return NULL;
+	}
+	t = calloc(1, sizeof(*t));
+	if (!t) {
+		errno = ENOMEM;
+		return NULL;
+	}
+	memcpy(t->host, host, n + 1);
+	t->io.fd = -1;
+	mbedtls_ssl_init(&t->ssl);
+	mbedtls_ssl_config_init(&t->conf);
+	mbedtls_x509_crt_init(&t->ca);
+	ret = rng_init();
+	if (ret) {
+		t->err = ret;
+		t->error = ret == -ENOENT ? FW89_TLS_ERR_INTERNAL : FW89_TLS_ERR_IO;
+	} else {
+		ret = mbedtls_ssl_config_defaults(&t->conf, MBEDTLS_SSL_IS_CLIENT,
+		                                  MBEDTLS_SSL_TRANSPORT_STREAM,
+		                                  MBEDTLS_SSL_PRESET_DEFAULT);
+		if (!ret) {
+			mbedtls_ssl_conf_rng(&t->conf, rng_bytes, NULL);
+#ifdef FW89_TLS_DEBUG
+			mbedtls_ssl_conf_dbg(&t->conf, fw89_tls_log, NULL);
+#endif
+			mbedtls_ssl_conf_authmode(&t->conf, MBEDTLS_SSL_VERIFY_REQUIRED);
+			mbedtls_ssl_conf_verify(&t->conf, verified, t);
+			mbedtls_ssl_conf_ciphersuites(&t->conf, ciphersuites);
+			mbedtls_ssl_conf_groups(&t->conf, groups);
+			ret = load_roots(t);
+		}
+		if (!ret) {
+			mbedtls_ssl_conf_ca_chain(&t->conf, &t->ca, NULL);
+			ret = mbedtls_ssl_setup(&t->ssl, &t->conf);
+		}
+		if (!ret) {
+			mbedtls_ssl_set_bio(&t->ssl, t, tls_send, tls_recv, NULL);
+			ret = mbedtls_ssl_set_hostname(&t->ssl, t->host);
+		}
+		if (ret)
+			failed(t, ret);
+	}
+	if (t->err) {
+		errno = -t->err;
+		free_session(t);
+		return NULL;
+	}
+	return t;
+}
+
+int fw89_tls_open(fw89_tls *t, int fd) {
+	int ret;
+
+	if (t->err)
+		return t->err;
+	t->io.fd = fd;
+	if (t->opened)
+		return 0;
+	t->io.err = 0;
+	if (!clock_set()) {
+		t->error = FW89_TLS_ERR_CLOCK;
+		t->err = -EPROTO;
+		return t->err;
+	}
+	ret = mbedtls_ssl_handshake(&t->ssl);
+	if (ret == 0) {
+		t->opened = true;
+		return 0;
+	}
+	if (ret == MBEDTLS_ERR_X509_CERT_VERIFY_FAILED || t->verify) {
+		t->error = certificate_error(t->verify);
+		t->err = -EPROTO;
+		return t->err;
+	}
+	return failed(t, ret);
+}
+
+int fw89_tls_read(fw89_tls *t, void *buf, size_t cap) {
+	int ret;
+
+	if (t->err)
+		return t->err;
+	t->io.err = 0;
+	ret = mbedtls_ssl_read(&t->ssl, buf, cap);
+	if (ret >= 0)
+		return ret;
+	if (ret == MBEDTLS_ERR_SSL_PEER_CLOSE_NOTIFY)
+		return 0;
+	return failed(t, ret);
+}
+
+int fw89_tls_write(fw89_tls *t, const void *buf, size_t len) {
+	int ret;
+
+	if (t->err)
+		return t->err;
+	if (!len)
+		return 0;
+	t->io.err = 0;
+	ret = mbedtls_ssl_write(&t->ssl, buf, len);
+	if (ret >= 0)
+		return ret;
+	return failed(t, ret);
+}
+
+void fw89_tls_close(fw89_tls *t) {
+	if (!t)
+		return;
+	if (t->opened && !t->err)
+		mbedtls_ssl_close_notify(&t->ssl);
+	free_session(t);
+}
+
+enum fw89_tls_error fw89_tls_error(const fw89_tls *t) {
+	return t->error;
+}
+
+void fw89_tls_error_text(const fw89_tls *t, char *buf, size_t len) {
+	static const char *const names[] = {
+		[FW89_TLS_OK] = "",
+		[FW89_TLS_ERR_HANDSHAKE] = "handshake failed",
+		[FW89_TLS_ERR_UNTRUSTED] = "untrusted certificate",
+		[FW89_TLS_ERR_EXPIRED] = "certificate expired or not yet valid",
+		[FW89_TLS_ERR_HOSTNAME] = "certificate is for another host",
+		[FW89_TLS_ERR_CERT] = "certificate refused",
+		[FW89_TLS_ERR_CLOCK] = "clock not set",
+		[FW89_TLS_ERR_IO] = "socket error",
+		[FW89_TLS_ERR_MEMORY] = "out of memory",
+		[FW89_TLS_ERR_INTERNAL] = "TLS library error",
+	};
+	char flags[256];
+	size_t n;
+
+	if (t->verify) {
+		/* Mbed TLS writes one line per flag: a comma-separated list in brackets. */
+		char text[200] = "", *line = flags, *next;
+		size_t o = 0;
+
+		mbedtls_x509_crt_verify_info(flags, sizeof(flags), "", t->verify);
+		while ((next = strchr(line, '\n')) != NULL) {
+			*next = '\0';
+			o += (size_t)snprintf(text + o, sizeof(text) - o, "%s%s", o ? ", " : "", line);
+			line = next + 1;
+		}
+		snprintf(buf, len, "%s (%s)", names[t->error], text);
+		return;
+	}
+	n = (size_t)snprintf(buf, len, "%s", names[t->error]);
+	if (n >= len)
+		return;
+	if (t->err && t->err != -EPROTO) /* the socket's errno */
+		snprintf(buf + n, len - n, " (%d)", -t->err);
+	else if (t->code) /* or Mbed TLS's code */
+		snprintf(buf + n, len - n, " (0x%X)", -t->code);
+}
