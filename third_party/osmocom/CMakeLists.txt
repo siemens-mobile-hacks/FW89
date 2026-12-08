@@ -224,7 +224,7 @@ target_link_libraries(l23_common PUBLIC osmo_vty osmo_gsm osmo_gprs_rlcmac osmo_
 	osmo_gprs_sndcp)
 if(OSMO_PORT STREQUAL "nuttx")
 	target_sources(l23_common PRIVATE "${port}/l1ctl_inproc.c" "${port}/l23_status.c"
-		"${port}/l23_sim.c")
+		"${port}/l23_sim.c" "${port}/l23_call.c")
 	target_include_directories(l23_common PUBLIC "${port}/api")
 endif()
 

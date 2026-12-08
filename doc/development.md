@@ -782,6 +782,18 @@ python3 tools/fw89.py run --board el71 --telephony mobile --data-dir DIR --secon
   ([ui/README.md](ui/README.md), "SIM PIN"): it comes up whenever the registration is
   `PIN_REQUIRED`, and Cancel leaves an *Enter PIN* row at the top of the main menu. Debug images
   also have `fw89 sim-pin 1234`, which sends the same request.
+  **Calls:** the UI's dialler and call screen ([ui/README.md](ui/README.md), "Calls") use
+  `fw89_telephony_dial()`, `answer()`, `reject()`, `hangup()`, `call_clear()` and `dtmf()`;
+  the Osmocom port runs them on layer23's own thread and tracks every call in front of the
+  app's MNCC handler (`api/osmo_l23_call.h`), the service polls that and publishes
+  `TELEPHONY_EVT_CALL`, and the SDK hands it to apps as `FW89_EV_CALL` (`fw89_call_get()`).
+  The console shows `telephony: call outgoing dialing N`, `... incoming incoming N` and
+  `telephony: call ended (cause N) N`. The emulator's built-in cell answers a CM SERVICE
+  REQUEST with a reject, so a dialled call ends at once: `test/emu/telephony.py` dials one from
+  the idle screen (the keys 1 0 0 0, Call) and `test/emu/display_test.py` checks the dialler
+  and the active, incoming and ended call screens against `goldens/call-*.png`, set by hand with
+  `fw89 ui-status call=... callms=N` (debug images; `fw89 call dial N` dials from there too).
+  A real call needs the host network's BTS (below).
   **Real phones:** this default performs a location update on whatever network the SIM allows,
   as soon as the layer 1 finds a cell; radio tests on real phones follow
   [telephony-plan.md](telephony-plan.md) (the owner, a shielded or licensed setup), and
@@ -872,8 +884,9 @@ thread's high-water mark above 3/4 prints `fw89: stack high <command> <used> of 
 | `fw89 dsp-power down\|wake` | PW_DOWN, or clock gating when the stream refuses it, and the wake-up: `dsp-power: <down\|wake> <0\|-errno>` |
 | `fw89 ui-state` | `ui-state: <path> keys <n>`: what the UI shows and how many key releases it has handled. The path is `home`, `menu`, `switcher` or `<app>/<screen>`, plus what is over it: `+sheet`, `+dialog`, `+progress`, `+symbols`, `+poweroff`, `+lowbattery`, `+batteryempty`, `+boot`, `+shutdown`, `+charging`, `+lock`, `+hud`, `+toast` |
 | `fw89 test-cfg KEY=VALUE…` | UI test settings (`test-cfg: OK`): `trace=1` (prints `ui: key <type> <role>` per key, `ui: locked, key <code> blocked` per key press the keypad lock stops, and `ui: shown <path> keys <n>` whenever the screen has changed and is drawn), `noanim=1`, `hold=1`, `clock=HH:MM\|off`, `date=YYYY-MM-DD`, `lang=en\|ru`, `theme=dark\|light`, `build=fixed\|real` (About's commit `0000000` and build date 2026-12-06, for goldens) (`ui/appmgr/state.c`). The same `KEY=VALUE` lines are read at start from `/data/fw89-test.cfg`, then `/card/fw89-test.cfg` |
-| `fw89 ui-status KEY=VALUE…` | the status the services will publish, set by hand: `batt=0..100`, `charging`, `card`, `play=none\|paused\|playing`, `locked`, `h24`, `registration=off\|searching\|unregistered\|registered\|roaming\|pin` (pin: the Enter PIN dialog), `signal=0..4`, `operator=NAME` |
+| `fw89 ui-status KEY=VALUE…` | the status the services will publish, set by hand: `batt=0..100`, `charging`, `card`, `play=none\|paused\|playing`, `locked`, `h24`, `registration=off\|searching\|unregistered\|registered\|roaming\|pin` (pin: the Enter PIN dialog), `signal=0..4`, `operator=NAME`, `call=none\|dialing\|alerting\|incoming\|active\|held\|ended`, `number=TEXT` (the other party), `cause=N` (the call screen, doc/ui/README.md "Calls") |
 | `fw89 sys [reset]` | every phone setting as `fw89_sys_get` gives it, `-` where there is none (`sys: language=<n> clock_24h=<n> timezone_min=<n> volume=<n> key_tones=<n> eq=<n> pause_on_unplug=<n> brightness=<n> backlight_s=<n> autolock_s=<n> legacy_cp1251=<n> key_clicks=<n> slider_lock=<n>`, then `sys: OK`); `reset` is `fw89_sys_reset` (`sys: OK` or `sys: FAIL <errno>`) (`ui/sdk/sdk_ui.c`) |
+| `fw89 call dial NUMBER\|answer\|hangup\|reject\|clear\|dtmf DIGITS` | calls as an app does (`fw89_telephony_dial` and friends, telephony builds): `call <op> <0\|-errno>`; the call's progress follows as `telephony: call dialing\|alerting\|incoming\|active\|held\|ended` (the built-in cell answers a call attempt with CM SERVICE REJECT, so a dialled call ends at once) |
 | `fw89 sim-pin PIN` | gives the SIM its PIN as an app does (`fw89_telephony_pin`, telephony builds): `sim-pin <0\|-errno>`; the card's answer follows as `telephony: pin ok\|wrong\|blocked` |
 | `fw89 ui-alert low-battery N\|battery-empty N\|boot\|shutdown\|charging\|none` | shows a system screen or dialog (`ui-alert: OK`) |
 | `fw89 wallpaper PATH\|default` | fits a JPEG or PNG to the screen and keeps it as the idle wallpaper (`/data/settings/wallpaper`, the SDK's `fw89_wallpaper_set`), or goes back to the theme's: `wallpaper: OK` or `wallpaper: FAIL <errno>` |
@@ -886,8 +899,10 @@ thread's high-water mark above 3/4 prints `fw89: stack high <command> <used> of 
 (T3.2): both screenshots must equal `test/emu/<board>/goldens/display-test.png`, and the PMIC
 and GPIO trace must show the backlight on, off and on (and, on the S75, the W2182 pins). It
 then shows the SIM PIN dialog over the idle screen at a fixed clock (`fw89 ui-alert pin`), which
-must equal `test/emu/<board>/goldens/pin-dialog.png`. It prints the panel id, the full-screen
-update time and the backlight sequence:
+must equal `test/emu/<board>/goldens/pin-dialog.png`, and the call screens (the dialler after
+four digits on the idle screen; the active, incoming and ended call set with `fw89 ui-status
+call=`), which must equal `test/emu/<board>/goldens/call-{dial,active,incoming,ended}.png`. It
+prints the panel id, the full-screen update time and the backlight sequence:
 
 ```sh
 FW89_FULLFLASH_EL71=… python3 test/emu/display_test.py --board el71

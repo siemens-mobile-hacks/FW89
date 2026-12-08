@@ -37,6 +37,7 @@ endif()
 
 set(FW89_UI_SOURCES
 	${FW89_UI_DIR}/appmgr/appmgr.c
+	${FW89_UI_DIR}/appmgr/call.c
 	${FW89_UI_DIR}/appmgr/core.c
 	${FW89_UI_DIR}/appmgr/screen.c
 	${FW89_UI_DIR}/appmgr/state.c

@@ -9,6 +9,9 @@ user's fullflash, boots it with the serial console and a PMIC and GPIO trace, se
     equal to test/emu/<board>/goldens/display-test.png (exactly);
   - the SIM PIN dialog (doc/ui/README.md, "SIM PIN"), shown with "fw89 ui-alert pin", equal to
     test/emu/<board>/goldens/pin-dialog.png (exactly);
+  - the call screens (doc/ui/README.md, "Calls"): the dialler after the keys 8 9 1 6 on the idle
+    screen, and the active, incoming and ended call screens set with "fw89 ui-status call=",
+    equal to test/emu/<board>/goldens/call-{dial,active,incoming,ended}.png (exactly);
   - the panel line: id "ok" on the EL71; on the S75 the id isn't read (as in stock) and the panel
     strap says "unknown" in the emulator, which reads it as all low
     (doc/emu-gaps/2026-12-06-s75-panel-strap.md), so FW89 takes the SSD1286 as the stock does;
@@ -142,6 +145,9 @@ def check(a, base):
     rundir = ROOT / 'build/run' / name
     golden = ROOT / 'test/emu' / a.board / 'goldens/display-test.png'
     pin = ROOT / 'test/emu' / a.board / 'goldens/pin-dialog.png'
+
+    def call(state):
+        return ROOT / 'test/emu' / a.board / 'goldens' / f'call-{state}.png'
     run(EMU + ['start', name, '--device', f'siemens-{a.board}', '--flash', flash, '--serial',
                '--trace-io', 'PMIC,GPIO', '--trace-time'])
     try:
@@ -171,6 +177,34 @@ def check(a, base):
                    r'ui-alert: OK\r?\n', '--timeout', 20)
         else:
             failures.append('no "ui-alert: OK" for the PIN dialog')
+        # The call screens (doc/ui/README.md, "Calls"): the dialler with a number typed on the
+        # idle screen, then what services/telephony publishes, set by hand with a frozen time.
+        if all([
+                emu_ok('serial', name, '--send', r'fw89 ui-status locked=0\r', '--expect',
+                       r'ui-status: OK\r?\n', '--timeout', 20),
+                emu_ok('key', name, '8', '9', '1', '6'),
+                emu_ok('wait', name, '--seconds', 2)]):
+            shot(name, rundir / 'call-dial.png', call('dial'), a.update_goldens, failures)
+            # Each screen from a cleared call: the status keys only change what they name.
+            for state, keys in (('active', 'call=active number=+79161234567 callms=5000'),
+                                ('incoming', 'call=incoming number=+79161234567'),
+                                ('ended', 'call=active number=+79161234567 callms=12000 '
+                                          'cause=17 call=ended')):
+                ok = all([
+                    emu_ok('serial', name, '--send', r'fw89 ui-status call=none\r', '--expect',
+                           r'ui-status: OK\r?\n', '--timeout', 20),
+                    emu_ok('serial', name, '--send', f'fw89 ui-status {keys}\r', '--expect',
+                           r'ui-status: OK\r?\n', '--timeout', 20),
+                    emu_ok('wait', name, '--seconds', 1)])
+                if ok:
+                    shot(name, rundir / f'call-{state}.png', call(state), a.update_goldens,
+                         failures)
+                else:
+                    failures.append(f'no "ui-status: OK" for the {state} call screen')
+            emu_ok('serial', name, '--send', r'fw89 ui-status call=none\r', '--expect',
+                   r'ui-status: OK\r?\n', '--timeout', 20)
+        else:
+            failures.append('no dialler for the digits typed on the idle screen')
     finally:
         emu_ok('stop', name)
 

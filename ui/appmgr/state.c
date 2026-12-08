@@ -160,6 +160,8 @@ static bool set_status(const char *k, const char *v) {
 		strcpy(ui_status.operator, v);
 		return true;
 	}
+	if (ui_call_status_set(k, v))
+		return true;
 	if (!strcmp(k, "play")) {
 		if (!strcmp(v, "none"))
 			ui_status.playing = -1;

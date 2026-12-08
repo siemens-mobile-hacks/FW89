@@ -45,5 +45,42 @@ struct telephony_pin_result {
 	uint8_t tries;
 };
 
+/* TELEPHONY_REQ_CALL: what to do with a call. text is the number to dial or the DTMF digits.
+ * The reply is 0 (queued for the stack) or -errno (-ENOTCONN when the stack is not running,
+ * -EINVAL for a bad number); the call's progress follows as TELEPHONY_EVT_CALL. */
+enum telephony_call_op {
+	TELEPHONY_CALL_DIAL = 0,
+	TELEPHONY_CALL_ANSWER,  /* the incoming call */
+	TELEPHONY_CALL_HANGUP,  /* the call being dialled, alerting or active */
+	TELEPHONY_CALL_REJECT,  /* the incoming call */
+	TELEPHONY_CALL_CLEAR,   /* the UI showed how the call ended: back to TELEPHONY_CALL_NONE */
+	TELEPHONY_CALL_DTMF,
+};
+
+#define TELEPHONY_NUMBER_MAX 32
+
+struct telephony_call_req {
+	uint8_t op; /* enum telephony_call_op */
+	char text[TELEPHONY_NUMBER_MAX + 1];
+};
+
+/* The call as the stack reports it (TELEPHONY_EVT_CALL whenever it changes). */
+enum telephony_call_state {
+	TELEPHONY_CALL_NONE = 0,
+	TELEPHONY_CALL_DIALING,  /* outgoing: the number is being called */
+	TELEPHONY_CALL_ALERTING, /* outgoing: the other phone rings */
+	TELEPHONY_CALL_INCOMING, /* the network offers a call */
+	TELEPHONY_CALL_ACTIVE,   /* connected; the UI counts the time from this event */
+	TELEPHONY_CALL_HELD,     /* connected, on hold */
+	TELEPHONY_CALL_ENDED,    /* over; cause says why, the UI clears it when it showed it */
+};
+
+struct telephony_call {
+	uint8_t state; /* enum telephony_call_state */
+	uint8_t dir;   /* 0: outgoing, 1: incoming */
+	uint8_t cause; /* of an ended call: the GSM 04.08 cause value, 0 when none */
+	char number[TELEPHONY_NUMBER_MAX + 1]; /* "+" or "0-" and the digits; "" when anonymous */
+};
+
 /* The registration now. Returns 0, or -ENOTCONN when the stack is not running. */
 int telephony_status(struct telephony_status *out);

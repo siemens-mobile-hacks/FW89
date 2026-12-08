@@ -26,6 +26,7 @@ PLATFORM = ROOT / "platform"
 FILES = [HERE / "gsm_l1_test.c", HERE / "pcm_stub.c", HERE.parent / "gsm-sync" / "mem.c",
          PLATFORM / "dsp" / "manager.c", PLATFORM / "dsp" / "stream.c",
          PLATFORM / "dsp" / "sha256.c", PLATFORM / "dsp" / "personality.c",
+         PLATFORM / "dsp" / "flac.c",
          PLATFORM / "pmic" / "route.c",
          *(PLATFORM / "gsm-l1").glob("*.c")]
 

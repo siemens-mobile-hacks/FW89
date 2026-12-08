@@ -105,6 +105,45 @@ static int sim_pin_cmd(int argc, char *argv[]) {
 }
 #endif
 
+#ifdef FW89_TELEPHONY
+/* call dial NUMBER | answer | hangup | reject | clear | dtmf DIGITS: as an app does
+   (TELEPHONY_REQ_CALL on the bus, what fw89_telephony_dial and friends send); the call's
+   progress is on the console ("telephony: call ..."). */
+static int call_cmd(int argc, char *argv[]) {
+	static const struct {
+		const char *name;
+		uint8_t op;
+		bool text;
+	} ops[] = {{"dial", TELEPHONY_CALL_DIAL, true},
+	           {"answer", TELEPHONY_CALL_ANSWER, false},
+	           {"hangup", TELEPHONY_CALL_HANGUP, false},
+	           {"reject", TELEPHONY_CALL_REJECT, false},
+	           {"clear", TELEPHONY_CALL_CLEAR, false},
+	           {"dtmf", TELEPHONY_CALL_DTMF, true}};
+	struct bus *b = bus_open(BUS_EP_TEST0, 0);
+	struct telephony_call_req c = {0};
+	struct bus_msg reply;
+	size_t n;
+	unsigned i = 0;
+
+	while (i < sizeof(ops) / sizeof(ops[0]) && (argc < 2 || strcmp(argv[1], ops[i].name)))
+		i++;
+	if (i == sizeof(ops) / sizeof(ops[0]) || argc != (ops[i].text ? 3 : 2) || !b)
+		return -1;
+	c.op = ops[i].op;
+	if (ops[i].text) {
+		n = strlen(argv[2]);
+		memcpy(c.text, argv[2], n < sizeof(c.text) ? n : sizeof(c.text) - 1);
+	}
+	n = (size_t)bus_call(b, BUS_EP_TELEPHONY, TELEPHONY_REQ_CALL, &c, sizeof(c), &reply, 500);
+	bus_close(b);
+	if ((ssize_t)n < 0)
+		return -1;
+	printf("fw89: call %s %d\n", ops[i].name, reply.h.status);
+	return reply.h.status;
+}
+#endif
+
 /* screen: the command draws or reads keys itself, so the UI stops drawing and taking keys
    first (until "fw89 ui-resume"). */
 static const struct {
@@ -135,6 +174,7 @@ static const struct {
         {"stack", stack_cmd, false},
 #ifdef FW89_TELEPHONY
         {"sim-pin", sim_pin_cmd, false},
+        {"call", call_cmd, false},
 #endif
 };
 

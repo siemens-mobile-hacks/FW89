@@ -22,6 +22,7 @@
 #include "lvgl.h"
 
 #include <fw89/app.h>
+#include <fw89/bus.h>
 #include <fw89/input.h>
 #include <fw89/ui.h>
 
@@ -277,6 +278,36 @@ void ui_rebuild_all(void);
 void ui_status_changed(void);
 /* The card's answer to the PIN screen's fw89_telephony_pin() (ui/appmgr). */
 void ui_pin_result(uint8_t result, uint8_t tries);
+/* Builds the screen in front (after a system screen opened or closed). */
+void ui_show_front(void);
+
+/* Calls (ui/appmgr/call.c, doc/ui/README.md "Calls"): the dialler and the call screen. The
+ * stack's report is ui_call_state()'s; the screens are system screens: ui_call_screen() is in
+ * front of any app while ui_call_shown, ui_dial_screen() over the home screen while
+ * ui_dial_shown. */
+struct ui_call {
+	struct fw89_call st;
+	bool connected;      /* it was connected: its time is shown after it ended too */
+	bool frozen;         /* "ui-status callms=": the time stands still at frozen_ms */
+	uint32_t active_ms;  /* ui_ms() when it connected */
+	uint32_t duration_ms;
+	uint32_t frozen_ms;
+};
+extern struct ui_call ui_call;
+extern bool ui_call_shown, ui_dial_shown;
+void ui_call_init(void);
+void ui_call_state(const struct fw89_call *c);
+/* The idle screen's digit, or the Send key (NULL): the dialler. */
+void ui_call_open_dialler(const char *digit);
+fw89_screen *ui_call_screen(void);
+fw89_screen *ui_dial_screen(void);
+/* The call screen takes its keys with the keypad locked too: ui_call_takes_keys() says so, and
+ * ui_call_key() passes them. */
+bool ui_call_takes_keys(void);
+void ui_call_key(const struct fw89_key *k);
+void ui_call_tick(void);
+/* "ui-status call= number= cause= callms=". */
+int ui_call_status_set(const char *k, const char *v);
 /* "ui-bench": render a full screen of list rows n times. */
 void ui_bench(void);
 /* The app's timers and event subscriptions go when it closes (ui/sdk). */

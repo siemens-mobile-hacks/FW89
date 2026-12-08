@@ -10,7 +10,7 @@
 
 #include <fw89/fw89.h>
 
-#define FW89_API_COUNT 130
+#define FW89_API_COUNT 137
 
 struct fw89_api {
 	unsigned version; /* FW89_API_VERSION */
@@ -145,6 +145,13 @@ struct fw89_api {
 	bool (*fw89_same_name)(const char *a, const char *b);
 	void (*fw89_list_path)(fw89_screen *s, const char *path);
 	int (*fw89_telephony_pin)(const char *pin);
+	int (*fw89_call_get)(struct fw89_call *out);
+	int (*fw89_telephony_dial)(const char *number);
+	int (*fw89_telephony_answer)(void);
+	int (*fw89_telephony_reject)(void);
+	int (*fw89_telephony_hangup)(void);
+	int (*fw89_telephony_call_clear)(void);
+	int (*fw89_telephony_dtmf)(const char *digits);
 };
 
 /* The firmware's table (sdk/src/api_table.c). */
@@ -282,4 +289,11 @@ struct fw89_api {
 		fw89_same_name, \
 		fw89_list_path, \
 		fw89_telephony_pin, \
+		fw89_call_get, \
+		fw89_telephony_dial, \
+		fw89_telephony_answer, \
+		fw89_telephony_reject, \
+		fw89_telephony_hangup, \
+		fw89_telephony_call_clear, \
+		fw89_telephony_dtmf, \
 	}

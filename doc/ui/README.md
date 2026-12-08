@@ -81,7 +81,8 @@ tokens (the scaled CJK caption face is generated from it).
 - **Media keys work everywhere,** also while the keypad is locked: volume (with an overlay),
   PLAY_PAUSE and the headset button (short: play/pause, hold: next track). Outside the player a
   toast confirms play/pause. MUSIC (both phones) opens Now playing in the Music app and goes
-  back on the second press. CAMERA and Send do nothing in v1.
+  back on the second press. CAMERA does nothing in v1. **Send** opens the dialler on the idle
+  screen and answers an incoming call ([Calls](#calls)).
 - **Keypad lock:** hold `#` on the idle screen, or auto-lock after the set time. While locked,
   any other key shows the overlay "Keypad locked, hold # to unlock" with a progress bar that
   fills during the hold. On the EL71, closing the slider locks (a setting) and opening it
@@ -315,6 +316,37 @@ type, centred: `*`, `**`, …, up to eight), then a message line in the secondar
 
 Mockups: "Telephony" group, *SIM PIN, the card asks*, *four digits typed*, *wrong: 2 tries left*,
 *blocked*.
+
+### Calls
+
+Telephony builds (the stack's built-in call control; `doc/telephony-plan.md`). Two screens, both
+system screens without a header, so the number gets the whole width:
+
+| Id | Screen | Keys |
+|---|---|---|
+| `dial` | **Dialler:** the number in the headline type (data: an ellipsis when it does not fit), with *Type a number* in its place while it is empty; the wallpaper behind | 0–9, `*`, `#` type; a held 0 is `+` |
+| `call` | **Call:** the state in a caption (*Calling…*, *Ringing…*, *Incoming call*, *On hold*, *Call ended*), the other party in the headline type (*Unknown number* when the network hid it), the cause in a caption once it ended, and the time in the display type once connected (*0:05*; kept after the call) | see below |
+
+- **Starting a call:** a digit or `*` typed on the idle screen opens the dialler with it; the
+  Send key opens it empty. **Call** (left softkey, centre or Send) dials the number; the softkeys
+  are *Clear* while there is a number and *Back* when there is none, and END clears a digit or
+  goes back. Without a network (not registered, or the stack is off) a toast says *No network.*
+- The **call screen** comes in front of whatever ran, apps included, when a call is dialled,
+  rings in, or connects, and stays until the call is over and the user is done with it.
+  - Outgoing, alerting or active: the centre icon is `x` and the right softkey *End call*; either
+    ends the call. END (short) does the same here, not "back". The time (*0:05*) shows once the
+    call connected and counts while it runs.
+  - **Incoming:** *Answer* (left softkey, centre or Send) and *Reject* (right softkey or END).
+    The call screen takes its keys with the keypad locked too, and under a system dialog it
+    waits behind the dialog.
+  - **Ended:** *Call ended* and, when the network said why, the cause (*Busy.*, *No answer.*,
+    *Number not in use.*, …); the time is the call's length if it connected. *Done* (right
+    softkey, centre or END) closes the screen, back on the idle screen (not in the dialler).
+- Hold, retrieve and DTMF are in the SDK (`fw89_telephony_dtmf()`) but have no screen in
+  version 1.
+
+Mockups: "Telephony" group, *Dialler*, *opened with the Send key*, *being dialled*, *connected*,
+*Incoming call over the Music app*, *ended: busy*, *ended after 0:12*.
 
 ## Look
 

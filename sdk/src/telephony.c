@@ -1,7 +1,8 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * The SIM's PIN (fw89/bus.h): a TELEPHONY_REQ_PIN on the bus to services/telephony, which has
- * the stack. Without a telephony build nothing answers: -ENOSYS.
+ * The SIM's PIN and the calls (fw89/bus.h): a TELEPHONY_REQ_PIN or TELEPHONY_REQ_CALL on the
+ * bus to services/telephony, which has the stack. Without a telephony build nothing answers:
+ * -ENOSYS.
  */
 #include <errno.h>
 #include <string.h>
@@ -30,4 +31,47 @@ int fw89_telephony_pin(const char *pin) {
 	if ((ssize_t)n < 0)
 		return (ssize_t)n == -ENOENT ? -ENOSYS : (int)(ssize_t)n;
 	return reply.h.status;
+}
+
+static int call_request(uint8_t op, const char *text) {
+	struct bus *b = sdk_port_bus();
+	struct telephony_call_req c = {op, {0}};
+	struct bus_msg reply;
+	size_t n, len;
+
+	if (!b)
+		return -ENOSYS;
+	len = text ? strlen(text) : 0;
+	if (len > TELEPHONY_NUMBER_MAX)
+		return -EINVAL;
+	if (text)
+		memcpy(c.text, text, len);
+	n = (size_t)bus_call(b, BUS_EP_TELEPHONY, TELEPHONY_REQ_CALL, &c, sizeof(c), &reply, CALL_MS);
+	if ((ssize_t)n < 0)
+		return (ssize_t)n == -ENOENT ? -ENOSYS : (int)(ssize_t)n;
+	return reply.h.status;
+}
+
+int fw89_telephony_dial(const char *number) {
+	return call_request(TELEPHONY_CALL_DIAL, number);
+}
+
+int fw89_telephony_answer(void) {
+	return call_request(TELEPHONY_CALL_ANSWER, NULL);
+}
+
+int fw89_telephony_reject(void) {
+	return call_request(TELEPHONY_CALL_REJECT, NULL);
+}
+
+int fw89_telephony_hangup(void) {
+	return call_request(TELEPHONY_CALL_HANGUP, NULL);
+}
+
+int fw89_telephony_call_clear(void) {
+	return call_request(TELEPHONY_CALL_CLEAR, NULL);
+}
+
+int fw89_telephony_dtmf(const char *digits) {
+	return call_request(TELEPHONY_CALL_DTMF, digits);
 }

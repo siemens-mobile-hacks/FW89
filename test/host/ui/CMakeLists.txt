@@ -9,6 +9,8 @@
 # sdk/src and the lib/ libraries it uses.
 #   build/host/ui/ui_host_<board> --walk test/ui/uidemo.walk --out DIR --goldens DIR --update
 # rewrites the goldens (add --prefix hello- for hello.walk).
+# test/ui/calls.walk (the dialler and the call screens, "call-") runs with a stand-in for
+# services/telephony on the host bus ("svc telephony", "saw" in runner.c).
 # ui_settings_<board> has the apps settings and about (T6.3) and renders test/ui/settings.walk
 # ("settings-"), with the licence data tools/licenses makes for the board's density (no NuttX
 # objects on the host, so only NuttX's general notices).
@@ -101,7 +103,11 @@ foreach(board el71 s75)
 	add_test(NAME ui.idle.${board} COMMAND ${name} --walk "${FW89_ROOT}/test/ui/idle.walk"
 		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix idle-
 		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
-	set_tests_properties(ui.walk.${board} ui.hello.${board} ui.idle.${board} ui.settings.${board}
+	add_test(NAME ui.calls.${board} COMMAND ${name} --walk "${FW89_ROOT}/test/ui/calls.walk"
+		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix call-
+		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
+	set_tests_properties(ui.walk.${board} ui.hello.${board} ui.idle.${board} ui.calls.${board}
+	                     ui.settings.${board}
 		PROPERTIES ENVIRONMENT
 		"ASAN_OPTIONS=detect_leaks=0:exitcode=99;UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:exitcode=98")
 endforeach()

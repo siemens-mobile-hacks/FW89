@@ -20,8 +20,10 @@ Then the PIN (doc/ui/README.md, "SIM PIN"): the same flash is booted with the em
 SIM locked ("--sim-pin1 1234"); the Enter PIN dialog must come up ("telephony: pin required"),
 a wrong PIN must be refused ("telephony: pin wrong"), the keys 1 2 3 4 and OK must unlock the
 card ("telephony: pin ok") and the registration must follow ("telephony: registered").
-The instances are stopped; the serial logs are build/run/<name>/serial.log and
-build/run/<name>-pin/serial.log.
+Then a call (doc/ui/README.md, "Calls"): the keys 1 0 0 0 on the idle screen open the dialler and
+Call dials ("telephony: call outgoing dialing 1000"); the built-in cell takes no calls, so it
+ends at once ("telephony: call ended"). The instances are stopped; the serial logs are
+build/run/<name>/serial.log, build/run/<name>-pin/serial.log and build/run/<name>-call/serial.log.
 
   test/emu/telephony.py [--board el71|s75 ...] [--name PREFIX] [--seconds S] [--no-build]
 
@@ -117,6 +119,46 @@ def pin_pass(board, name, flash):
 	return failures
 
 
+def call_pass(board, name, flash):
+	"""A call from the idle screen (doc/ui/README.md, "Calls"): the dialler takes the keys, Call
+	dials, and the built-in cell, which takes no calls, ends it at once (CM SERVICE REJECT)."""
+	inst = f"{name}-call"
+	failures = []
+	shots = ROOT / "build/run" / inst
+	emu("start", inst, "--device", f"siemens-{board}", "--flash", str(flash), "--serial")
+	try:
+		if emu("wait", inst, "--serial", r"telephony: registered", "--timeout", 300).returncode != 0:
+			return ["no 'telephony: registered'"]
+		emu("wait", inst, "--seconds", 3)
+		log = strip((shots / "serial.log").read_text(errors="replace"))
+		if "powerd: autolock" in log:  # the keypad locked while the phone registered
+			emu("key", inst, "hash:1000")
+			emu("wait", inst, "--seconds", 2)
+		emu("key", inst, "1", "0", "0", "0")
+		emu("wait", inst, "--seconds", 2)
+		emu("shot", inst, shots / "call-dial.png")
+		emu("key", inst, "f1")
+		for want in (r"telephony: call outgoing dialing 1000", r"telephony: call ended"):
+			if emu("wait", inst, "--serial", want, "--timeout", 90).returncode != 0:
+				failures.append(f"no '{want}' after the keys 1 0 0 0 and Call")
+				break
+		emu("wait", inst, "--seconds", 2)
+		emu("shot", inst, shots / "call-ended.png")
+		emu("key", inst, "f2")
+		emu("wait", inst, "--seconds", 2)
+	finally:
+		emu("stop", inst)
+	serial = shots / "serial.log"
+	if serial.exists():
+		log = strip(serial.read_text(errors="replace"))
+		if re.search(r"assert|panic|stack overflow|Data abort|Prefetch abort", log):
+			failures.append("a crash line in the call pass's log")
+		for line in log.splitlines():
+			if "telephony: call" in line:
+				print(f"{board}: {line.strip()[-110:]}")
+	return failures
+
+
 def main():
 	parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
 	parser.add_argument("--board", action="append", choices=["el71", "s75"])
@@ -173,6 +215,13 @@ def main():
 			ok = False
 		else:
 			print(f"PASS {board}: telephony: PIN dialog unlocked the SIM")
+		call = call_pass(board, name, flash) if flash.exists() else ["no flash.bin to boot again"]
+		for failure in call:
+			print(f"FAIL {board}: call: {failure}")
+		if call:
+			ok = False
+		else:
+			print(f"PASS {board}: telephony: a call from the idle screen was dialled and ended")
 	if not ran:
 		return SKIP
 	return 0 if ok else 1

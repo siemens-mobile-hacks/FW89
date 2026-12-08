@@ -17,16 +17,25 @@
  *   shot NAME            the screen must equal GOLDENS/<P>NAME.png (--update writes it)
  *   expect PATH          the front path (ui-state) must be PATH
  *   await PATH           time passes until the front path is PATH (a timer), at most 10 s
+ *   svc telephony        a stand-in for services/telephony on the host bus: it answers the PIN and
+ *                        call requests with 0 and queues what it got
+ *   saw TEXT             the stand-in's next request must be TEXT ("dial 8916", "hangup", ...)
  * The screen is written to OUT/<P>NAME.png either way. Exit status 1 on any mismatch.
  * Every SDK function is linked in through the API table (sdk/fw89_api_table.h).
  */
 #include <errno.h>
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <unistd.h>
 
+#include "bus/bus.h"
+#include "bus/types.h"
 #include "fw89_api_table.h"
+#include "sdk_port.h"
+#include "telephony/telephony.h"
 #include "lodepng.h"
 #include "lvgl.h"
 #include "ui/core.h"
@@ -44,6 +53,80 @@ static uint16_t fb[UI_SCREEN_W * UI_SCREEN_H];
 static uint16_t buf1[UI_SCREEN_W * BUF_ROWS], buf2[UI_SCREEN_W * BUF_ROWS];
 static uint32_t now_ms;
 static int failures;
+
+/* The telephony stand-in ("svc telephony"): its requests, in order, for "saw". */
+static struct bus *tel_bus;
+static char tel_ops[32][48];
+static unsigned tel_n;
+static pthread_mutex_t tel_lock = PTHREAD_MUTEX_INITIALIZER;
+
+static void telephony_serve(void) {
+	static const char *const ops[] = {"dial", "answer", "hangup", "reject", "clear", "dtmf"};
+	struct bus_msg m;
+
+	for (;;) {
+		ssize_t n = bus_recv(tel_bus, &m, BUS_FOREVER);
+
+		if (n < 0)
+			return;
+		if (m.h.kind != BUS_K_REQUEST && m.h.kind != BUS_K_CALL)
+			continue;
+		if (m.h.type == TELEPHONY_REQ_CALL && n >= (ssize_t)sizeof(struct telephony_call_req)) {
+			struct telephony_call_req c;
+
+			memcpy(&c, m.data, sizeof(c));
+			c.text[sizeof(c.text) - 1] = '\0';
+			pthread_mutex_lock(&tel_lock);
+			if (tel_n < sizeof(tel_ops) / sizeof(tel_ops[0]))
+				snprintf(tel_ops[tel_n++], sizeof(tel_ops[0]), "%s%s%s",
+				         c.op < 6 ? ops[c.op] : "?", c.text[0] ? " " : "",
+				         c.op < 6 ? c.text : "");
+			pthread_mutex_unlock(&tel_lock);
+			bus_reply(tel_bus, &m, 0, NULL, 0);
+		} else if (m.h.type == TELEPHONY_REQ_PIN) {
+			pthread_mutex_lock(&tel_lock);
+			if (tel_n < sizeof(tel_ops) / sizeof(tel_ops[0]))
+				snprintf(tel_ops[tel_n++], sizeof(tel_ops[0]), "pin");
+			pthread_mutex_unlock(&tel_lock);
+			bus_reply(tel_bus, &m, 0, NULL, 0);
+		} else {
+			bus_reply(tel_bus, &m, -ENOSYS, NULL, 0);
+		}
+	}
+}
+
+static int standin_start(void) {
+	char prefix[32];
+	pthread_t th;
+
+	snprintf(prefix, sizeof(prefix), "/fw89uh%d.", (int)getpid());
+	if (bus_set_prefix(prefix) < 0)
+		return -1;
+	tel_bus = bus_open(BUS_EP_TELEPHONY, 0);
+	if (!tel_bus)
+		return -1;
+	if (pthread_create(&th, NULL, (void *(*)(void *))telephony_serve, NULL) != 0)
+		return -1;
+	pthread_detach(th);
+	sdk_port_init(bus_open(BUS_EP_UI, 0));
+	return sdk_port_bus() ? 0 : -1;
+}
+
+/* "saw TEXT": the stand-in's next request, in order. */
+static int telephony_saw(const char *text) {
+	char got[48] = "";
+
+	pthread_mutex_lock(&tel_lock);
+	if (tel_n) {
+		strcpy(got, tel_ops[0]);
+		memmove(tel_ops, tel_ops + 1, --tel_n * sizeof(tel_ops[0]));
+	}
+	pthread_mutex_unlock(&tel_lock);
+	if (!strcmp(got, text))
+		return 0;
+	/* The UI sends from its own thread only between the walk's advances: nothing late. */
+	return got[0] ? -1 : -2;
+}
 
 void ui_assert_failed(void) {
 	fprintf(stderr, "ui_host: LVGL assert\n");
@@ -272,6 +355,29 @@ int main(int argc, char *argv[]) {
 				uint8_t role, code;
 				if (parse_key(k, &role, &code))
 					press(role, code, SHORT_MS);
+			}
+		} else if (!strcmp(av[0], "svc") && ac == 2 && !strcmp(av[1], "telephony")) {
+			if (standin_start() < 0)
+				fail(walk, lineno, "no telephony stand-in");
+		} else if (!strcmp(av[0], "saw") && ac >= 2) {
+			/* The UI's request is a synchronous call made while the key was pressed;
+			   the stand-in's thread needs a moment. */
+			char text[48] = "";
+			int r = -2;
+
+			for (int i = 1; i < ac; i++) {
+				if (i > 1)
+					strncat(text, " ", sizeof(text) - strlen(text) - 1);
+				strncat(text, av[i], sizeof(text) - strlen(text) - 1);
+			}
+			for (int i = 0; i < 200 && r == -2; i++) {
+				usleep(1000);
+				r = telephony_saw(text);
+			}
+			if (r != 0) {
+				snprintf(msg, sizeof(msg), "the stand-in got another request than '%s'",
+				         text);
+				fail(walk, lineno, msg);
 			}
 		} else if (!strcmp(av[0], "wait") && ac == 2) {
 			advance((uint32_t)strtoul(av[1], NULL, 10));

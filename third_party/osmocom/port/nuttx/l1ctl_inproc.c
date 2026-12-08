@@ -24,6 +24,7 @@
 #include <osmocom/core/select.h>
 
 #include "osmo_l1ctl_inproc.h"
+#include "osmo_l23_call.h"
 #include "osmo_l23_sim.h"
 
 #define RING_SIZE 4096
@@ -126,6 +127,7 @@ int layer2_open(struct osmocom_ms *ms, const char *socket_path) {
 	}
 	rx_ms = ms;
 	osmo_l23_sim_init();
+	osmo_l23_call_init();
 	return 0;
 }
 

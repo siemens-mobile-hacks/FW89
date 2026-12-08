@@ -1,7 +1,8 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * The registration as the UI shows it (telephony/telephony.h): layer23's state
- * (osmo_l23_status()) twice a second, published on the bus whenever it changes.
+ * The registration and the call as the UI shows them (telephony/telephony.h): layer23's state
+ * (osmo_l23_status(), osmo_l23_call_status()) twice a second, published on the bus whenever it
+ * changes; the PIN and call requests are answered in between.
  */
 #include <errno.h>
 #include <pthread.h>
@@ -12,6 +13,7 @@
 #include <unistd.h>
 
 #include <bus/bus.h>
+#include <osmo_l23_call.h>
 #include <osmo_l23_sim.h>
 #include <osmo_l23_status.h>
 #include <telephony/telephony.h>
@@ -22,6 +24,8 @@
 
 static struct telephony_status last;
 static bool have_last;
+static struct telephony_call last_call;
+static bool have_last_call;
 static struct bus *bus;
 
 int telephony_status(struct telephony_status *out) {
@@ -56,6 +60,63 @@ static void publish(const struct telephony_status *now) {
 	       now->operator[0] ? now->operator : "-", now->signal);
 }
 
+/* The call, as the port's plain data. -ENOTCONN when no app runs. */
+int telephony_call(struct telephony_call *out) {
+	struct l23_call l23;
+	int ret = osmo_l23_call_status(&l23);
+
+	if (ret != 0)
+		return ret;
+	out->state = l23.state;
+	out->dir = l23.dir;
+	out->cause = l23.cause;
+	memcpy(out->number, l23.number, sizeof(out->number));
+	return 0;
+}
+
+static void publish_call(const struct telephony_call *now) {
+	static const char *const names[] = {"none", "dialing", "alerting", "incoming", "active",
+	                                    "held", "ended"};
+
+	bus_publish(bus, BUS_TOPIC_TELEPHONY, TELEPHONY_EVT_CALL, now, sizeof(*now));
+	if (now->state == TELEPHONY_CALL_ENDED)
+		printf("telephony: call ended (cause %u) %s\n", now->cause, now->number);
+	else if (now->state != TELEPHONY_CALL_NONE)
+		printf("telephony: call %s %s %s\n", now->dir ? "incoming" : "outgoing",
+		       names[now->state], now->number[0] ? now->number : "-");
+	last_call = *now;
+	have_last_call = true;
+}
+
+static void call_request(const struct bus_msg *req) {
+	const struct telephony_call_req *c = (const struct telephony_call_req *)req->data;
+	int ret;
+
+	switch (c->op) {
+	case TELEPHONY_CALL_DIAL:
+		ret = osmo_l23_call_dial(c->text);
+		break;
+	case TELEPHONY_CALL_ANSWER:
+		ret = osmo_l23_call_answer();
+		break;
+	case TELEPHONY_CALL_HANGUP:
+		ret = osmo_l23_call_hangup();
+		break;
+	case TELEPHONY_CALL_REJECT:
+		ret = osmo_l23_call_reject();
+		break;
+	case TELEPHONY_CALL_CLEAR:
+		ret = osmo_l23_call_clear();
+		break;
+	case TELEPHONY_CALL_DTMF:
+		ret = osmo_l23_call_dtmf(c->text);
+		break;
+	default:
+		ret = -EINVAL;
+	}
+	bus_reply(bus, req, ret, NULL, 0);
+}
+
 static void pin_request(const struct bus_msg *req) {
 	const struct telephony_pin *p = (const struct telephony_pin *)req->data;
 	struct telephony_status now;
@@ -72,22 +133,28 @@ static void pin_request(const struct bus_msg *req) {
 	bus_reply(bus, req, ret, NULL, 0);
 }
 
-/* Polls the registration every POLL_US, answering PIN requests in between. */
+/* Polls the registration and the call every POLL_US, answering requests in between. */
 static void *status_thread(void *arg) {
 	(void)arg;
 	bus = bus_open(BUS_EP_TELEPHONY, 4);
 	for (;;) {
 		struct telephony_status now;
+		struct telephony_call call;
 		struct bus_msg msg;
 		int len;
 
 		while ((len = bus ? bus_recv(bus, &msg, 0) : -ENOTCONN) >= 0) {
 			if (msg.h.type == TELEPHONY_REQ_PIN)
 				pin_request(&msg);
+			else if (msg.h.type == TELEPHONY_REQ_CALL)
+				call_request(&msg);
 		}
 		if (telephony_status(&now) == 0 && bus &&
 		    (!have_last || memcmp(&now, &last, sizeof(now)) != 0))
 			publish(&now);
+		if (telephony_call(&call) == 0 && bus &&
+		    (!have_last_call || memcmp(&call, &last_call, sizeof(call)) != 0))
+			publish_call(&call);
 		usleep(POLL_US);
 	}
 	return NULL;

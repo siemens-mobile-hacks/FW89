@@ -211,6 +211,13 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
 .idle .date{font-family:var(--ttl-ff);font-size:var(--ttl-fs);line-height:var(--ttl-lh);font-weight:600}
 .idle .card{display:flex;gap:var(--g2);align-items:center;font-size:var(--cap-fs);font-family:var(--cap-ff);line-height:var(--cap-lh);color:var(--c-text2);margin-top:var(--g1)}
 .idle .sp{flex:1}
+.dial{flex:1;display:flex;flex-direction:column;align-items:center;text-align:center;padding:var(--g2) var(--pad)}
+.dial .hint{font-size:var(--cap-fs);font-family:var(--cap-ff);line-height:var(--cap-lh);color:var(--c-text2)}
+.dial .num,.call .num{font-family:var(--hl-ff);font-size:var(--hl-fs);line-height:var(--hl-lh);font-weight:600;margin-top:var(--g1);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.call{flex:1;display:flex;flex-direction:column;padding:var(--g2) var(--pad) var(--g3)}
+.call .st,.call .why{font-size:var(--cap-fs);font-family:var(--cap-ff);line-height:var(--cap-lh);color:var(--c-text2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.call .sp{flex:1}
+.call .tm{font-family:var(--dsp-ff);font-size:var(--dsp-fs);line-height:var(--dsp-lh);font-weight:600;font-stretch:75%;letter-spacing:-.01em}
 .wg{background:color-mix(in srgb,var(--c-surface) 88%,transparent);border-radius:var(--r3);padding:var(--g3);display:flex;flex-direction:column;gap:var(--g3)}
 .wr{display:flex;gap:var(--g3);align-items:center}
 .wr .tx{flex:1;display:flex;flex-direction:column}
@@ -696,6 +703,7 @@ function fresh() {
 		pl: {q: [4, 9, 1, 7, 11, 12, 5, 8], i: 0, playing: true, pos: 102, shuffle: false, repeat: 'all', eq: 'bass', vol: 9},
 		set: {tones: 4, clicks: true, bright: 4, bl: 30, autolock: 60, sliderLock: true, h24: true, tz: 180, enc: 'cp1251', lang: 'en'},
 		clk: 0, fs: makeFS(),
+		call: {s: 'none', num: '', sec: 0, cause: 0, connected: false},
 	};
 }
 const top = st => st.stack[st.stack.length - 1];
@@ -959,11 +967,65 @@ def('idle', {
 	},
 	sk: () => [L('Music', 'Музыка'), 'squares-four', L('Files', 'Файлы')],
 	k: {
+		any: (st, e, k, long) => {
+			if (long) return false;
+			if (/^[0-9]$/.test(k) || k === 'star') { push(st, 'dial', {n: k === 'star' ? '*' : k}); return true; }
+			if (k === 'send') { push(st, 'dial', {n: ''}); return true; }
+			return false;
+		},
 		ok: st => push(st, 'menu'), lsk: st => openApp(st, 'music'), rsk: st => openApp(st, 'files'), up: playToggle,
 		left: st => skip(st, -1), right: st => skip(st, 1), down: st => cur(st) ? showNp(st) : openApp(st, 'music'), end: () => {},
 		hash_long: st => { st.locked = true; toast(st, L('Keypad locked', 'Клавиатура заблокирована'), 'lock-simple'); },
 	},
 	keys: [['Centre', 'main menu'], ['Left softkey', 'Music, where you left it'], ['Right softkey', 'Files, where you left it'], ['Up', 'play / pause'], ['Left, Right', 'previous / next track'], ['Down', 'Now playing'], ['Hold #', 'lock the keypad'], ['Hold END', 'switch off (asks first)']],
+});
+
+/* ---------- Calls (doc/ui/README.md, "Calls") ------------------------------------------------ */
+const CALLST = {none: ['', ''], dialing: ['Calling…', 'Вызов…'], alerting: ['Ringing…', 'Гудки…'], incoming: ['Incoming call', 'Входящий вызов'], active: ['', ''], held: ['On hold', 'Удержание'], ended: ['Call ended', 'Вызов завершён']};
+const CALLCAUSE = {1: ['Number not in use.', 'Номер не используется.'], 3: ['The number cannot be reached.', 'Номер недоступен.'], 17: ['Busy.', 'Занято.'], 18: ['No reply.', 'Нет ответа.'], 19: ['No answer.', 'Абонент не отвечает.'], 21: ['Call rejected.', 'Вызов отклонён.'], 22: ['The number has changed.', 'Номер изменился.'], 27: ['Out of order.', 'Недоступен.'], 28: ['Invalid number.', 'Неверный номер.'], 34: ['No free line. Try again later.', 'Нет свободной линии. Перезвоните позже.'], 38: ['The network is not available.', 'Сеть недоступна.'], 41: ['Try again later.', 'Перезвоните позже.'], 42: ['The network is busy. Try again later.', 'Сеть перегружена. Перезвоните позже.']};
+const callTimed = c => c.s === 'active' || c.s === 'held' || (c.s === 'ended' && c.connected);
+function dialNow(st) {
+	const e = top(st);
+	if (!e.p.n) return;
+	st.call = {s: 'dialing', num: e.p.n, sec: 0, cause: 0, connected: false};
+	st.stack.pop();
+	push(st, 'call');
+}
+function callAnswer(st) {
+	if (st.call.s === 'incoming') st.call = {...st.call, s: 'active', sec: 0, connected: true};
+}
+function callEnd(st) {
+	if (st.call.s === 'incoming' || st.call.s === 'ended') { st.call = fresh().call; back(st); }
+	else st.call = {...st.call, s: 'ended', cause: 16};
+}
+def('dial', {
+	nm: 'Dialler', hd: false,
+	ds: 'The number typed on the idle screen: digits, * and #; a held 0 is +. Call dials it; the Send key opens the dialler empty.',
+	b: (st, d, e) => `<div class="dial fit"><div class="hint">${e.p.n ? '' : L('Type a number', 'Введите номер')}</div><div class="num nm">${esc(e.p.n)}</div></div>`,
+	sk: (st, e) => [e.p.n ? L('Call', 'Вызов') : '', '', e.p.n ? CLEAR() : BACK()],
+	keys: [['0–9, *, #', 'type'], ['Hold 0', '+'], ['Send, Centre, Left softkey', 'call'], ['Right softkey, END', 'a digit less; back when empty']],
+	k: {
+		any: (st, e, k, long) => {
+			if (long && k === '0') { if (!e.p.n && e.p.n.length < 32) e.p.n += '+'; return true; }
+			if (long) return false;
+			if (/^[0-9]$/.test(k) || k === 'star' || k === 'hash') { if (e.p.n.length < 32) e.p.n += k === 'star' ? '*' : k === 'hash' ? '#' : k; return true; }
+			return false;
+		},
+		send: dialNow, ok: dialNow, lsk: dialNow,
+		rsk: (st, e) => { if (e.p.n) e.p.n = e.p.n.slice(0, -1); else back(st); },
+		end: (st, e) => { if (e.p.n) e.p.n = e.p.n.slice(0, -1); else back(st); },
+	},
+});
+def('call', {
+	nm: 'Call', hd: false,
+	ds: 'In front of whatever ran: the state, the other party, and the time once connected. An incoming call is answered (left softkey, Centre, Send) or rejected (right softkey, END); a call in progress ends with Centre, the right softkey or END; when it ended, the cause stays until Done.',
+	b: (st, d, e) => {
+		const c = st.call, why = c.s === 'ended' && c.cause > 16 ? (CALLCAUSE[c.cause] || ['The call could not be connected.', 'Не удалось соединить.']) : ['', ''];
+		return `<div class="call fit"><div class="st">${L(...(CALLST[c.s] || CALLST.none))}</div><div class="num nm">${esc(c.num || L('Unknown number', 'Номер не определён'))}</div><div class="sp"></div><div class="why">${L(...why)}</div><div class="tm" data-live="calltm">${callTimed(c) ? mmss(c.sec) : ''}</div></div>`;
+	},
+	sk: st => st.call.s === 'incoming' ? [L('Answer', 'Ответить'), 'check', L('Reject', 'Отклонить')] : st.call.s === 'ended' ? ['', '', DONE()] : ['', 'x', L('End call', 'Завершить')],
+	keys: [['Left softkey, Centre, Send', 'answer (incoming)'], ['Centre, Right softkey, END', 'end the call; Done once it ended']],
+	k: { send: callAnswer, lsk: callAnswer, ok: callEnd, rsk: callEnd, end: callEnd },
 });
 
 def('menu', {
@@ -1595,7 +1657,7 @@ function phone(st, d) {
 
 /* ---------- keys ---------- */
 let S = fresh();
-const LONGABLE = new Set(['end', 'hash']);
+const LONGABLE = new Set(['end', 'hash', '0']);
 // Hold END: the idle screen (apps keep running); on the idle screen, or while locked, the power-off dialog.
 function endLong(st) {
 	st.lockHint = 0;
@@ -1684,6 +1746,7 @@ function pump() {
 			}
 		}
 		if (st.charger && st.batt < 100 && t % 4000 < 1000) { st.batt++; ch = true; syncHw(); }
+		if (st.power === 'on' && (st.call.s === 'active' || st.call.s === 'held')) st.call.sec++;
 		if (!ch) live();
 	}
 	if (ch) render();
@@ -1698,6 +1761,7 @@ function live() {
 			$$('[data-live=pos]', h).forEach(x => { x.textContent = mmss(st.pl.pos); });
 			$$('[data-live=bar]', h).forEach(x => { x.style.width = (st.pl.pos / s.d * 100).toFixed(1) + '%'; });
 		}
+		if (st.power === 'on' && callTimed(st.call)) $$('[data-live=calltm]', h).forEach(x => { x.textContent = mmss(st.call.sec); });
 	}
 }
 
@@ -1779,7 +1843,7 @@ function keyDown(k) {
 	const btn = $(`.kb[data-k="${k}"]`);
 	if (btn) btn.classList.add('dn');
 	const lbl = NAMES[k] || k;
-	if (k === 'camera' || k === 'send') { $('#lastKey').textContent = `${lbl}: no action in v1`; held[k] = {t: 0}; return; }
+	if (k === 'camera') { $('#lastKey').textContent = `${lbl}: no action in v1`; held[k] = {t: 0}; return; }
 	$('#lastKey').textContent = 'Pressed ' + lbl;
 	if (LONGABLE.has(k) || (k === 'hs')) {
 		held[k] = {t: setTimeout(() => { held[k].long = true; $('#lastKey').textContent = 'Held ' + lbl; if (k === 'hash') S.unlocking = false; press(k, true); }, MO.longPressMs)};
@@ -1959,8 +2023,15 @@ const TILES = [
 	['Telephony', 'sim-pin-typed', 'SIM PIN, four digits typed', st => { st.modal = {type: 'pin', n: 4, text: L('The SIM card asks for its PIN: 4 to 8 digits.', 'SIM-карта запрашивает PIN: от 4 до 8 цифр.')}; }],
 	['Telephony', 'sim-pin-wrong', 'SIM PIN, wrong: 2 tries left', st => { st.modal = {type: 'pin', n: 0, wrong: true, text: L('2 tries left', 'Осталось 2 попытки')}}],
 	['Telephony', 'sim-pin-blocked', 'SIM PIN, blocked', st => { st.modal = {type: 'pin', blocked: true, text: L('The SIM is blocked. It needs the PUK.', 'SIM заблокирована. Нужен PUK.')}}],
+	['Telephony', 'dial', 'Dialler: a number typed on the idle screen', st => { push(st, 'dial', {n: '8 916 123'}); }],
+	['Telephony', 'dial-empty', 'Dialler: opened with the Send key', st => { push(st, 'dial', {n: ''}); }],
+	['Telephony', 'call-dialing', 'Call: being dialled', st => { st.call = {s: 'dialing', num: '8 916 123-45-67', sec: 0, cause: 0, connected: false}; push(st, 'call'); }],
+	['Telephony', 'call-active', 'Call: connected for 0:05', st => { st.call = {s: 'active', num: '+7 916 123-45-67', sec: 5, cause: 0, connected: true}; push(st, 'call'); }],
+	['Telephony', 'call-incoming', 'Incoming call over the Music app', st => { openApp(st, 'music'); st.call = {s: 'incoming', num: '+7 916 123-45-67', sec: 0, cause: 0, connected: false}; push(st, 'call'); }],
+	['Telephony', 'call-ended', 'Call ended: busy', st => { st.call = {s: 'ended', num: '8 916 123-45-67', sec: 0, cause: 17, connected: false}; push(st, 'call'); }],
+	['Telephony', 'call-ended-time', 'Call ended after 0:12, the other side hung up', st => { st.call = {s: 'ended', num: '+7 916 123-45-67', sec: 12, cause: 16, connected: true}; push(st, 'call'); }],
 ];
-const GROUP_NOTE = {Boot: '', Telephony: 'SIM PIN dialog (telephony builds); the status bar\'s network and signal: Common elements', Idle: 'home screen', 'Main menu': 'list proposed, grid for comparison', Player: 'now playing, library, queue, options', Files: 'list, options, picker, dialogs, editor', 'Running apps': 'BROWSER on the S75, PTT on the EL71', Settings: 'list and editors', Power: 'system-modal screens'};
+const GROUP_NOTE = {Boot: '', Telephony: 'SIM PIN dialog, the dialler and the call screen (telephony builds); the status bar\'s network and signal: Common elements', Idle: 'home screen', 'Main menu': 'list proposed, grid for comparison', Player: 'now playing, library, queue, options', Files: 'list, options, picker, dialogs, editor', 'Running apps': 'BROWSER on the S75, PTT on the EL71', Settings: 'list and editors', Power: 'system-modal screens'};
 function tileState(t) {
 	const st = fresh();
 	st.set.lang = S.set.lang;

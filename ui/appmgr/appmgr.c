@@ -215,9 +215,18 @@ static void go_idle(void) {
 fw89_screen *ui_front(void) {
 	if (sw_open)
 		return sw_s;
+	/* A call is in front of any app; the dialler only comes from the idle screen. */
+	if (ui_call_shown)
+		return ui_call_screen();
 	if (fg && fg->top)
 		return fg->top;
+	if (ui_dial_shown)
+		return ui_dial_screen();
 	return menu_open ? menu_s : home_s;
+}
+
+void ui_show_front(void) {
+	show_front();
 }
 
 static void show_front(void) {
@@ -269,6 +278,8 @@ void ui_back(fw89_screen *s) {
 		sw_open = false;
 	else if (s == menu_s)
 		menu_open = false;
+	else if (s == ui_dial_screen())
+		ui_dial_shown = false;
 	else if (s->app)
 		fw89_screen_pop(s);
 	show_front();
@@ -587,6 +598,14 @@ static bool home_key(fw89_screen *s, const struct fw89_key *k) {
 	}
 	if (k->type != FW89_KEY_PRESS)
 		return false;
+	/* A digit or * starts a number: the dialler (doc/ui/README.md, "Calls"). The Send key
+	 * opens it empty. */
+	int d = fw89_key_digit(k);
+	if (d >= 0 || k->code == FW89_KC_STAR || k->role == FW89_ROLE_SEND) {
+		char digit[2] = {d >= 0 ? (char)('0' + d) : k->code == FW89_KC_STAR ? '*' : '\0'};
+		ui_call_open_dialler(digit[0] ? digit : NULL);
+		return true;
+	}
 	switch (k->role) {
 		case FW89_ROLE_CENTER:
 			menu_open = true;
@@ -974,6 +993,12 @@ static void dispatch(const struct fw89_key *k) {
 		}
 		return;
 	}
+	if (ui_call_takes_keys() && ui_sysmodal_get() == UI_SYS_NONE) {
+		/* Answered or ended with the keypad locked too. */
+		if (k->type == FW89_KEY_PRESS || k->type == FW89_KEY_REPEAT)
+			ui_call_key(k);
+		return;
+	}
 	if (ui_status.locked && ui_sysmodal_get() != UI_SYS_POWEROFF) {
 		if (k->code == FW89_KC_HASH && k->type == FW89_KEY_LONG) {
 			ui_status.locked = false;
@@ -1058,6 +1083,7 @@ void ui_appmgr_tick(void) {
 	}
 	if (built && built->body == UI_BODY_EDITOR)
 		ui_editor_tick(built);
+	ui_call_tick();
 	ui_layer_tick();
 }
 
@@ -1082,6 +1108,7 @@ void ui_appmgr_init(void) {
 	home_s = sys_screen(&home_def, home_body);
 	menu_s = sys_screen(&menu_def, NULL);
 	sw_s = sys_screen(&sw_def, sw_body);
+	ui_call_init();
 	show_front();
 }
 

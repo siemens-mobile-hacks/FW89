@@ -252,6 +252,11 @@ void fw89_status_get(struct fw89_status *out) {
 	out->battery_mv = ui_power.mv;
 }
 
+int fw89_call_get(struct fw89_call *out) {
+	*out = ui_call.st;
+	return 0;
+}
+
 void ui_sdk_status_events(void) {
 	/* "ui-status card=" fakes the card like storaged would. */
 	if (ui_status.card != (ui_card_state == FW89_CARD_MOUNTED)) {
@@ -559,6 +564,21 @@ static bool telephony_in(const struct bus_msg *m) {
 		ui_pin_result(r.result, r.tries);
 		return true;
 	}
+	if (m->h.kind == BUS_K_EVENT && m->h.type == TELEPHONY_EVT_CALL) {
+		struct telephony_call c;
+		struct fw89_event ev = {.type = FW89_EV_CALL};
+
+		memcpy(&c, m->data, sizeof(c));
+		if (ui_test.trace)
+			printf("ui: call %u cause %u %s\n", c.state, c.cause, c.number);
+		ev.u.call.state = c.state;
+		ev.u.call.dir = c.dir;
+		ev.u.call.cause = c.cause;
+		memcpy(ev.u.call.number, c.number, sizeof(ev.u.call.number));
+		deliver(&ev);
+		ui_call_state(&ev.u.call);
+		return true;
+	}
 	if (m->h.kind != BUS_K_EVENT || m->h.type != TELEPHONY_EVT_STATUS)
 		return false;
 	struct telephony_status st;
@@ -578,6 +598,11 @@ void ui_sdk_bus_in(const struct bus_msg *m) {
 	if (block == 0x0900) {
 		if (m->h.type == TELEPHONY_EVT_PIN) {
 			telephony_in(m);
+			return;
+		}
+		if (m->h.type == TELEPHONY_EVT_CALL) {
+			telephony_in(m);
+			ui_status_changed();
 			return;
 		}
 		if (telephony_in(m)) {

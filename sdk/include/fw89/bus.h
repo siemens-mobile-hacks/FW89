@@ -29,6 +29,7 @@ enum fw89_event_type {
 	FW89_EV_MEDIA,   /* the library or the queue changed (fw89/media.h) */
 	FW89_EV_TELEPHONY, /* the registration, the operator or the signal changed (below) */
 	FW89_EV_PIN,       /* the SIM's answer to fw89_telephony_pin() (below) */
+	FW89_EV_CALL,      /* the call changed: dialling, alerting, incoming, active, ended (below) */
 };
 
 #define FW89_EV_MASK(type) (1u << (type))
@@ -69,6 +70,27 @@ enum fw89_pin_result {
 	FW89_PIN_BLOCKED /* the PUK is needed */
 };
 
+/* The call, as services/telephony reports it (FW89_EV_CALL, fw89_call_get()). The same values
+   as telephony/telephony.h. */
+enum fw89_call_state {
+	FW89_CALL_NONE = 0,
+	FW89_CALL_DIALING,  /* outgoing: the number is being called */
+	FW89_CALL_ALERTING, /* outgoing: the other phone rings */
+	FW89_CALL_INCOMING, /* the network offers a call */
+	FW89_CALL_ACTIVE,   /* connected */
+	FW89_CALL_HELD,     /* connected, on hold */
+	FW89_CALL_ENDED,    /* over; cause says why (a GSM 04.08 cause value, 0 when none) */
+};
+
+#define FW89_NUMBER_MAX 32
+
+struct fw89_call {
+	uint8_t state; /* enum fw89_call_state */
+	uint8_t dir;   /* 0: outgoing, 1: incoming */
+	uint8_t cause;
+	char number[FW89_NUMBER_MAX + 1]; /* "+" or "0-" and the digits; "" when anonymous */
+};
+
 struct fw89_event {
 	uint8_t type; /* enum fw89_event_type */
 	union {
@@ -99,8 +121,23 @@ struct fw89_event {
 			uint8_t result; /* enum fw89_pin_result */
 			uint8_t tries;
 		} pin;
+		struct fw89_call call;
 	} u;
 };
+
+/* The call now (0), or -ENOSYS without a telephony build. */
+int fw89_call_get(struct fw89_call *out);
+
+/* Voice calls, with the same errors as fw89_telephony_pin() (-EINVAL for a bad number):
+   fw89_telephony_dial() starts one, answer() takes the incoming call, reject() refuses it,
+   hangup() ends the one being dialled, alerting or active, call_clear() forgets an ended call
+   once it was shown, dtmf() sends digits during a call. */
+int fw89_telephony_dial(const char *number);
+int fw89_telephony_answer(void);
+int fw89_telephony_reject(void);
+int fw89_telephony_hangup(void);
+int fw89_telephony_call_clear(void);
+int fw89_telephony_dtmf(const char *digits);
 
 /* Gives the SIM its PIN while fw89_status.registration is FW89_REG_PIN_REQUIRED: 4 to 8 digits.
    Returns 0 when the stack took it, -ENOSYS without a telephony build, -EINVAL for a bad PIN,

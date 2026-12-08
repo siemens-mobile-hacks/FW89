@@ -108,6 +108,8 @@
 	X(TELEPHONY_EVT_STATUS,    0x0901) /* BUS_TOPIC_TELEPHONY: struct telephony_status (telephony/telephony.h) */ \
 	X(TELEPHONY_REQ_PIN,       0x0902) /* to BUS_EP_TELEPHONY: char pin[9]; reply status 0 or -errno */ \
 	X(TELEPHONY_EVT_PIN,       0x0903) /* BUS_TOPIC_TELEPHONY: struct telephony_pin_result */ \
+	X(TELEPHONY_REQ_CALL,      0x0904) /* to BUS_EP_TELEPHONY: struct telephony_call_req; reply status 0 or -errno */ \
+	X(TELEPHONY_EVT_CALL,      0x0905) /* BUS_TOPIC_TELEPHONY: struct telephony_call */ \
 	X(TEST_REQ_ECHO,           0xF001) \
 	X(TEST_EVT_TICK,           0xF002) \
 	X(TEST_CMD_NOTE,           0xF003)
