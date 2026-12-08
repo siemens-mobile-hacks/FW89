@@ -10,7 +10,8 @@ keeps them unchanged, [nor-flash.md](nor-flash.md)). The receiver needs four thi
 - the AGC thresholds;
 - the AFC curve.
 
-The transmitter needs power and ramp tables, which are not mapped yet. The IMEI comes from the
+The transmitter needs power and ramp tables (facts 18–21: the stock's loaders and block layouts
+are mapped; FW89's own use of them is G6, hardware only). The IMEI comes from the
 bootcore or from encrypted EEPROM blocks, and the flash's OTP holds it too. The SIM is a T=0 smart
 card on the SIM module at 0xF1300000, clocked at FPI1 / 4 / RMC.
 
@@ -52,6 +53,27 @@ Trace names are defined in [gsm-l1.md](gsm-l1.md#summary).
 | 16 | The emulator's virtual SIM (`qemu/hw/smartcard/gsm-sim.c`): ATR 3B 10 95 (TA1: Fi 512, Di 16), the PPS echoed, SELECT answered with 9F xx, RUN GSM ALGORITHM (52.8 ms) with 9F 0C and its 12 bytes (SRES, Kc) through GET RESPONSE; a file that isn't gives 94 04, a wrong length 67 nn, INVALIDATE 98 04. A command with data (SELECT, RUN GSM ALGORITHM, VERIFY CHV, ...) whose P3 is 0 expects 256 data bytes: such an instruction is never sent as a case 1 with P3 0. | el71 | emulator | verified |
 | 17 | The card presence input STAT SIMDET is not modelled by the emulator and its polarity is not traced: FW89 takes the ATR's arrival as presence. | – | – | open |
 
+### Transmit power, ramps, the AFC model and the other loaders
+
+Facts 18–26 come from the owner's static and dynamic analysis of the EL71 stock firmware in
+Ghidra and the emulator ([gist 4207d24b](https://gist.github.com/Azq2/4207d24b705ea1881404cf8cec5cbc76),
+"EL71: GSM stack calibrations"): every loader and consumer disassembled, the blocks present
+in the phone taken from the EELITE table at A007F400 (32-byte slots: flags, id | version << 24,
+size, offset; flag C0FFFFFF marks the live entry), and the accesses confirmed in emulator runs
+(boot, `gsm-ppp`, `gsm-creg` on three bands). Layouts and addresses only, no values.
+
+| # | Fact | Where | Source |
+|---|---|---|---|
+| 18 | **Transmit power and ramps**: `tx_power_load_calibration` A0A76784, all blocks version 'K' (0x4B). Band index in layer 1: 0 GSM 900, 1 DCS 1800, 2 PCS 1900, 3 GSM 850 (the APC DAC table block 1–4 of that index; EL71 has 1–3 of 0x334 bytes: 205 u16 per modulation, GMSK and 8-PSK). Blocks 5–15 or 16–26 by RF variant (table A0C6B5A0); every block found adds to a checksum (A0C1BF34). | el71 | Ghidra A0A76784; `tx_power_build_ramp_tables` runs |
+| 19 | **Block 5** (0x400): PCL → ramp profile map, u16 per [set][modulation][band 0..3][PCL 0..31]: bits 0–11 profile number, bit 12 a flag, bits 14–15 allow the temperature and the battery-voltage correction. 0x100 one modulation, 0x200 two, 0x400 two sets. **Block 6** (0x5800): ramp profiles of 32 bytes: 16 rising DAC indices, 16 falling, byte 0x0F the final level. **Block 7** (0xF30): per-channel power correction, 972 bytes per modulation (0x3CC one set, 0x798 two): a signed nibble (±7 DAC steps), the nibble and the set chosen by bytes 0 and 1 of block 28 (absent in EL71). `tx_power_apply_channel_correction` runs for every transmit packet (5622 calls in `gsm-ppp`). | el71 | Ghidra |
+| 20 | **Multislot** blocks 8–14 are absent in EL71: 8–11 power reduction per [modulation][slots][PCL] by band, 12 sixteen inter-slot ramp weights (read through a null pointer when absent), 13 and 14 (0x11 each) the weights at a modulation change (byte 0x10 the intermediate level). The stock ran a two-slot uplink (PCU TS 6 and 7, 30 KB in 15.8 s) without them. | el71 | Osmocom-network runs |
+| 21 | **Block 15** (0x0C): six words, low/high threshold and hysteresis step for AMC channel 3 (board temperature, default 10/45/1 °C) and channel 0 (battery, default 3600/3900/50 mV); the three states of each shift the ramp profile (bits 14–15 of block 5). **TX set selection** without block 28: set 1 when the slider sensor reads state 1 and `RF_ANT_DET` (GPIO48 T_OUT5, resource 0x6D in `portmgr_rf_tpu_resources`) is 0; otherwise set 0. In the emulator the default is set 1 (24 of 24 calls). The board file `siemens-el71.toml` swaps the two slider sensors: by the schematic `DIF_HD` (PIN 99) is `OPEN_CLOSE_SW1` and `MMCI_DAT1` (PIN 39) is `OPEN_CLOSE_SW2`. | el71 | `gsm-creg` runs with three board descriptions; service manual sheets 6, 14, 32 |
+| 22 | **AMC channels the GSM stack uses** (names from the service menu `DevMenu_AMC_0` A01A7EF0; temperature in 0.1 K, 0xAAA = 0 °C): 0 battery voltage in mV (TX thresholds), 1 battery temperature (charging), 3 board temperature, one sensor for RF and LCD (TX block 15, AGC thresholds in firmware A0C6B77C, LCD compensation), 4 VCXO temperature (AFC: `GetAkku(4,3)`, monitor A0C88C68). **AMC conversion calibration**: `amc_load_calibration` A01AE194, EELITE 67, version 1, 0x1F4 bytes (module `amcconv`); without it the stock stops with `Uninitialized Calibration Block` outside service mode. | el71 | Ghidra |
+| 23 | **Transceiver AM loop** (HD155153NP / Bright 6): `hd155153np_init_calibration` A0B20BF4, EELITE 27, version 1, 0x1C bytes: four u16 pairs from 0x0C, one per band, into fields 16:11 and 19:17 of register 6's telegram. Without the block the stock stops with `RF-Cal:AmLoop` outside service mode. | el71 | Ghidra |
+| 24 | **AFC model**: `afc_load_calibration` A0B21B86 over `load_rf_calibration_blocks` A0B21A7A (fact 1), task AFC_PROCESS; the initial `AFC_AFCVAL` is 0x4800 (`rf_tpu_initialize`). **EEFULL 5439** (0x5C, `afc_load_oscillator_parameters` A0BB2BD8): 0x0C control slope, scale `1000000 / (4 × x)` from ppm to AFC DAC steps; 0x10 reference VCXO temperature; 0x24–0x30 cubic coefficients c0–c3, correction `-(c0 + c1·T + c2·T² + c3·T³) · scale` with T the VCXO temperature offset; 0x34–0x43 the learning accumulators (samples, ΣT, Σdeviation, ΣT², ΣT·deviation, recomputations); 0x46 the last learning temperature; the rest unused by EL71. Learning (A0BB2FCA) takes a sample only when the VCXO temperature moved more than 0.7 K and fits a line after 16; in the emulator the temperature is constant, so nothing is written. **EEFULL 5437** (200 bytes, saved AFC state): 0x00 version 1, 0x05 algorithm (2), 0x08 output flags, 0x18 output sub-record (0x1A bits 0–1 the output mode: 0 the EELITE 306 curve, 1–3 fixed values; word 0x3C the fixed `AFC_AFCVAL`), 0x40 algorithm sub-record (algorithm 2: bytes 0x49, 0x4A, 0x4B parameters +0x06, +0x60, +0x62, defaults 0x3F, 4, 2), 0x68 temperature model header, 0x90 RF chip type and algorithm, 0x94 five u16 process parameter overrides (defaults 0x148, 0x140, 0x158, 0x48F, 500; A0B21454). **EELITE 306**: `afc_out_steinke_init` A0BB323E (RF chip type 1; type 2 not implemented). **EELITE 308** (absent): algorithm parameters, `afc_algorithm1_initialize` A0BB45F4 (0x44 bytes) and `afc_algorithm2_initialize` A0BB3D2C (0x11C from 0x0C); without it firmware values (A0CB13DC). Blocks 64, 307 and EEFULL 5006, 5436 are loaded but never used by EL71. | el71 | Ghidra; `gsm-ppp` trace |
+| 25 | **AGC on EL71**: RF variant (DAT_A8EA2F7A, set by the HD155153NP driver at registration) is always 0, so the variant-1 blocks (16–26, 156, 157) are never requested; facts 3–5 describe variant 0 (format version 0x10; versions 10–15 are the old CX75 format). The AGC temperature compensation uses AMC channel 3 with thresholds in firmware, not EEPROM. **EELITE 299** (absent): the band mask, default 0x1B; bits 0 and 1 are checked in the AGC (`rf_load_band_mask` A0982340). On GSM 850 the EL71 neither registers nor transmits (no ramp build in 240 s): the band is switched off by the band settings, so without APC block 4 nothing is transmitted. | el71 | `gsm-creg` on GSM 900, DCS 1800, PCS 1900, GSM 850 |
+| 26 | **Not calibration**: EELITE 65 (version 6, 0x18) the DSP start parameters (A09852CA, MODEM clock client); EELITE 143 `MON_CR1..4` and the PCL routes (`pcl_monitor_initialize`); EEFULL 5005, 5028, 5029, 5037, 5038, 5079, 5097, 5417 protocol-stack data (module `pmdata`, A0940D8E). While in a network (`gsm-ppp`) the GSM stack wrote no calibration block; every EEFULL write came from other modules. The emulator's stock run `e2e/gsm-ppp` (`tools/unit.py -d siemens-el71 -f EL71.bin -u e2e/gsm-ppp`: AT over the serial port, GPRS attach, PPP, ping, HTTP 200) passes on the built-in cell at ARFCN 512: 153 ramp builds, one PDCH. | el71 | Ghidra; emulator e2e |
+
 ## Sequence
 
 Receive calibration, as the bsp applies it:
@@ -67,8 +89,9 @@ Receive calibration, as the bsp applies it:
 
 ## Open questions
 
-1. Transmit power control, ramp tables and their blocks (EELITE 307/308 and EEFULL 5006/5436/5439
-   are the candidates from fact 1).
+1. Transmit power control in FW89: the stock's blocks and loaders are known (facts 18–21), the
+   ramp the stock builds from them (11 windows of 16 DAC values in DAT_A8EF4B04, sent to TPU and
+   DSP by A0A76F18) is not traced burst by burst yet. Hardware, G6.
 2. The block and offset of MODU_INIT's I/Q offsets and of R6 slots 5–7 (fact 7).
 3. The IMEI source the stock layer 3 uses (fact 9).
 4. The SIM supply voltage (1.8/3 V class selection) and its PMIC register.

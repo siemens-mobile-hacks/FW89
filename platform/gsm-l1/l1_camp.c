@@ -222,13 +222,15 @@ void l1_camp_frame_start(void) {
 	}
 
 	if (l1.rach_pending) {
+		/* A frame may pass between the request and this pass (one skipped under load): the
+		 * current frame takes the burst if it may, else the request waits for a slot. */
+		if (next > l1.rach_fn && l1_rach_frame_ok(next))
+			l1.rach_fn = next;
 		if (next == l1.rach_fn) {
 			l1_dsp_rach_words(l1.rach_ra, l1.bsic);
 			l1.rach_pending = false;
 			l1.tx_kind = L1_TX_RACH;
 			rach_conf(l1.rach_fn, l1.ccch_mode == GSM_L1_CCCH_COMBINED);
-		} else if (next > l1.rach_fn) {
-			l1.rach_pending = false; /* too late for it */
 		}
 		return;
 	}

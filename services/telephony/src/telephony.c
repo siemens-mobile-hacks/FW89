@@ -62,6 +62,7 @@ int osmo_modem_main(int argc, char **argv);
  * (the app's defaults, common/support.c), and a location update wherever a cell lets it. The
  * IMEI is a test one until the phone's own is read from its protected data
  * (doc/telephony-plan.md). "no location-updating" keeps the stack to receiving. */
+#ifndef FW89_TELEPHONY_MODEM
 static const char DEFAULT_CONFIG[] =
 	"ms 1\n"
 	" mncc-handler internal\n"
@@ -73,6 +74,23 @@ static const char DEFAULT_CONFIG[] =
 	" support\n"
 	"  no gsm-850\n"
 	" no shutdown\n";
+#endif
+
+#ifdef FW89_TELEPHONY_MODEM
+/* The modem app: the same SIM, a PDP context for the internet APN, and the channel it syncs to
+ * (read_arfcn_option): the emulator's built-in cell until the app searches for itself. */
+static const char DEFAULT_MODEM_CONFIG[] =
+	"! fw89-arfcn 512\n"
+	"ms 1\n"
+	" sim reader\n"
+	" imei 358900000000890 0\n"
+	" imei-fixed\n"
+	" apn internet\n"
+	"  tun-device fw89tun0\n"
+	"  type-support v4\n"
+	"  no shutdown\n"
+	" no shutdown\n";
+#endif
 
 static int write_default_config(void) {
 	int fd, ret;
@@ -82,8 +100,14 @@ static int write_default_config(void) {
 	fd = open(CONFIG, O_WRONLY | O_CREAT | O_EXCL, 0644);
 	if (fd < 0)
 		return -errno;
-	ret = write(fd, DEFAULT_CONFIG, sizeof(DEFAULT_CONFIG) - 1) == sizeof(DEFAULT_CONFIG) - 1 ?
-	      0 : -EIO;
+#ifdef FW89_TELEPHONY_MODEM
+	const char *text = DEFAULT_MODEM_CONFIG;
+#else
+	const char *text = DEFAULT_CONFIG;
+#endif
+	size_t len = strlen(text);
+
+	ret = write(fd, text, len) == (ssize_t)len ? 0 : -EIO;
 	close(fd);
 	return ret;
 }
@@ -106,15 +130,49 @@ static _Noreturn void app_exited(int status) {
 	pthread_exit(NULL);
 }
 
+#ifdef FW89_TELEPHONY_MODEM
+/* The modem app syncs to one channel, its "-a" (a test app: no cell search of its own, an
+ * upstream FIXME), so the configuration names it in a comment the VTY skips: "! fw89-arfcn N". */
+static char arfcn_arg[8];
+static bool arfcn_set;
+
+static void read_arfcn_option(void) {
+	FILE *f = fopen(CONFIG, "r");
+	char line[96];
+
+	if (!f)
+		return;
+	while (fgets(line, sizeof(line), f)) {
+		int n;
+
+		if (sscanf(line, "! fw89-arfcn %d", &n) == 1 && n >= 0 && n <= 1023) {
+			snprintf(arfcn_arg, sizeof(arfcn_arg), "%d", n);
+			arfcn_set = true;
+		}
+	}
+	fclose(f);
+}
+#endif
+
 static void *stack_thread(void *arg) {
-	static char *argv[] = {APP, "-c", CONFIG, "-d", "DMM", NULL};
+	char *argv[8] = {APP, "-c", CONFIG};
+	int argc = 3;
 
 	(void)arg;
+#ifdef FW89_TELEPHONY_MODEM
+	if (arfcn_set) {
+		argv[argc++] = "-a";
+		argv[argc++] = arfcn_arg;
+	}
+#endif
+	argv[argc++] = "-d";
+	argv[argc++] = "DMM";
+	argv[argc] = NULL;
 	stack_tid = pthread_self(); /* before the app can exit on its configuration */
 #ifndef FW89_DEBUG
 	stack_sp = (uintptr_t)&arg;
 #endif
-	APP_MAIN(5, argv);
+	APP_MAIN(argc, argv);
 	printf("telephony: the app returned\n");
 	fflush(stdout);
 	l1_stop();
@@ -189,6 +247,9 @@ int telephony_start(void) {
 	ret = l1_start();
 	if (ret != 0)
 		goto out;
+#ifdef FW89_TELEPHONY_MODEM
+	read_arfcn_option();
+#endif
 	osmo_port_set_exit_hook(app_exited);
 	memset(stack, STACK_FILL, sizeof(stack));
 	pthread_attr_init(&attr);

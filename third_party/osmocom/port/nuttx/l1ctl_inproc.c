@@ -19,6 +19,7 @@
 #include <osmocom/bb/common/l1l2_interface.h>
 #include <osmocom/bb/common/logging.h>
 #include <osmocom/bb/common/ms.h>
+#include <osmocom/bb/common/sim.h>
 #include <osmocom/core/msgb.h>
 #include <osmocom/core/select.h>
 
@@ -88,12 +89,12 @@ static int efd_cb(struct osmo_fd *ofd, unsigned int what) {
 		uint16_t n;
 
 		if (!msg)
-			return -ENOMEM;
+			break;
 		pthread_mutex_lock(&lock);
 		if (used < sizeof(n)) {
 			pthread_mutex_unlock(&lock);
 			msgb_free(msg);
-			return 0;
+			break;
 		}
 		ring_get((uint8_t *)&n, sizeof(n));
 		msg->l1h = msgb_put(msg, n);
@@ -102,6 +103,10 @@ static int efd_cb(struct osmo_fd *ofd, unsigned int what) {
 		pthread_mutex_unlock(&lock);
 		l1ctl_recv(rx_ms, msg);
 	}
+	/* The SIM reader's jobs go out from layer23's own thread (common/sim.c): the mobile app
+	 * pumps them from its select loop, the modem app has no such pump, so the transport does. */
+	gsm_sim_job_dequeue(rx_ms);
+	return 0;
 }
 
 int layer2_open(struct osmocom_ms *ms, const char *socket_path) {

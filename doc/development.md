@@ -694,6 +694,12 @@ python3 tools/fw89.py run --board el71 --telephony mobile --data-dir DIR --secon
   [telephony-plan.md](telephony-plan.md) (the owner, a shielded or licensed setup), and
   `no location-updating` in the configuration keeps the stack to receiving. The IMEI in the
   default is a test one (the phone's own is not read yet).
+  The `modem` app is a test app: it syncs to one channel (its `-a`, no cell search of its own,
+  an upstream FIXME), which the configuration names in a comment the VTY skips,
+  `! fw89-arfcn 512` (the emulator's built-in cell; the written default has it). With that it
+  reads the SIM, finds SI13, sends its CHANNEL REQUEST and gets the Immediate Assignment for
+  its uplink TBF, and stops at `telephony: l1 unsupported 32` (L1CTL_GPRS_UL_TBF_CFG_REQ):
+  the PDCH layer 1 is G2's first piece ([hw/gsm-l1-dsp.md](hw/gsm-l1-dsp.md), open question 1).
   Not wired yet: GPRS, traffic channels, frequency hopping; the card's supply (PMIC) and
   presence input are open facts for hardware.
 - **Host network:** `tools/telephony/hostnet/hostnet.py build|start|ms mobile|ms modem|vty|stop`
