@@ -1063,6 +1063,7 @@ it must read GPIO3's pin function back again.
   (the stubs there, and the linker drops Mbed TLS's server side and the key). With it the
   browser's `https://` to the phone itself is tested on the host and in the emulator without a
   network.
-- The costs (the images before and after, both boards) are in the report (`tmp/https-report.md`
-  of the task): the EL71 debug image grew by about 320 KiB (the library at -Og, the roots and
-  the test server), the release images by about 200 KiB; the fetch thread's stack by 8 KiB.
+- The costs: both boards' debug images grew by 312 KiB (the library at -Og, the 120 KiB of
+  roots, the test server) and their release images by 279 KiB (the EL71 debug image: 3628496 to
+  3947592 bytes, 25.1 % of the fw region; the S75 release image: 1744296 to 2029760, 12.9 %);
+  the fetch thread's stack by 8 KiB. A TLS session's heap is about 40 KiB while a page loads.
