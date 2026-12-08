@@ -1,0 +1,510 @@
+/* SPDX-License-Identifier: MIT */
+/* One HTTP/1.1 GET on a thread (fetch.h). */
+#include <arpa/inet.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <netdb.h>
+#include <netinet/in.h>
+#include <poll.h>
+#include <pthread.h>
+#include <sched.h>
+#include <stdbool.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <strings.h>
+#include <sys/socket.h>
+#include <sys/time.h>
+#include <time.h>
+#include <unistd.h>
+
+#include "fetch.h"
+
+#define BUFFER_INITIAL 8192
+#define RETRY_MS 250 /* one recv wait: cancel and the timeout are checked between them */
+
+struct fetch {
+	pthread_t thread;
+	pthread_mutex_t lock;
+	bool cancel;
+	struct fetch_progress p;
+	struct fetch_result res;
+	char request[URL_MAX + 256];
+	struct url url;
+};
+
+static uint32_t now_ms(void) {
+	struct timespec ts;
+
+	clock_gettime(CLOCK_MONOTONIC, &ts);
+	return (uint32_t)(ts.tv_sec * 1000 + ts.tv_nsec / 1000000);
+}
+
+static void set_state(struct fetch *f, uint8_t state) {
+	pthread_mutex_lock(&f->lock);
+	f->p.state = state;
+	pthread_mutex_unlock(&f->lock);
+}
+
+static bool cancelled(struct fetch *f) {
+	bool c;
+
+	pthread_mutex_lock(&f->lock);
+	c = f->cancel;
+	pthread_mutex_unlock(&f->lock);
+	return c;
+}
+
+static void set_bytes(struct fetch *f, size_t body) {
+	pthread_mutex_lock(&f->lock);
+	f->p.bytes = body > FETCH_MAX ? FETCH_MAX : (uint32_t)body;
+	pthread_mutex_unlock(&f->lock);
+}
+
+static void set_nonblock(int fd, bool on) {
+	int flags = fcntl(fd, F_GETFL);
+
+	fcntl(fd, F_SETFL, on ? flags | O_NONBLOCK : flags & ~O_NONBLOCK);
+}
+
+static void set_timeout(int fd, int name, unsigned ms) {
+	struct timeval tv = {.tv_sec = ms / 1000, .tv_usec = (ms % 1000) * 1000};
+
+	setsockopt(fd, SOL_SOCKET, name, &tv, sizeof(tv));
+}
+
+/* A blocking connect waits for the stack's own timeout; this one gives up after ms. */
+static int connect_within(int fd, const struct sockaddr *sa, socklen_t len, unsigned ms) {
+	int err = 0;
+	socklen_t n = sizeof(err);
+	struct pollfd pfd = {.fd = fd, .events = POLLOUT};
+
+	set_nonblock(fd, true);
+	if (connect(fd, sa, len) != 0) {
+		if (errno != EINPROGRESS) {
+			err = -errno;
+			goto done;
+		}
+		if (poll(&pfd, 1, (int)ms) <= 0) {
+			err = -ETIMEDOUT;
+			goto done;
+		}
+		if (getsockopt(fd, SOL_SOCKET, SO_ERROR, &err, &n) < 0)
+			err = -errno;
+		else
+			err = err ? -err : 0;
+	}
+done:
+	set_nonblock(fd, false);
+	return err;
+}
+
+/* The address: a number, or a name for the resolver (-ENOENT when it has none). */
+static int resolve(const struct url *u, struct sockaddr_in *sa) {
+	struct addrinfo hints = {.ai_family = AF_INET, .ai_socktype = SOCK_STREAM}, *ai;
+	int r;
+
+	memset(sa, 0, sizeof(*sa));
+	sa->sin_family = AF_INET;
+	sa->sin_port = htons((uint16_t)url_port(u));
+	if (inet_pton(AF_INET, u->host, &sa->sin_addr) == 1)
+		return 0;
+	r = getaddrinfo(u->host, NULL, &hints, &ai);
+	if (r)
+		return -ENOENT;
+	*sa = *(struct sockaddr_in *)ai->ai_addr;
+	sa->sin_port = htons((uint16_t)url_port(u));
+	freeaddrinfo(ai);
+	return 0;
+}
+
+static int send_all(struct fetch *f, int fd, const char *p, size_t len) {
+	while (len) {
+		ssize_t n = send(fd, p, len, 0);
+
+		if (n < 0) {
+			if (errno == EINTR)
+				continue;
+			return errno == EAGAIN || errno == EWOULDBLOCK ? -ETIMEDOUT : -errno;
+		}
+		if (cancelled(f))
+			return -ECANCELED;
+		p += n;
+		len -= (size_t)n;
+	}
+	return 0;
+}
+
+/* Reads once: 0 with data, 1 at the end of the stream, a negative errno otherwise. *last is
+   the time of the last data, for the timeout. */
+static int recv_some(struct fetch *f, int fd, char *buf, size_t cap, size_t *len,
+        uint32_t *last) {
+	for (;;) {
+		if (cancelled(f))
+			return -ECANCELED;
+		ssize_t n = recv(fd, buf + *len, cap - *len, 0);
+
+		if (n > 0) {
+			*len += (size_t)n;
+			*last = now_ms();
+			return 0;
+		}
+		if (n == 0)
+			return 1;
+		if (errno == EINTR)
+			continue;
+		if (errno == EAGAIN || errno == EWOULDBLOCK) {
+			if (now_ms() - *last >= FETCH_TIMEOUT_MS)
+				return -ETIMEDOUT;
+			continue;
+		}
+		return -errno;
+	}
+}
+
+/* Grows the buffer to hold at least need bytes; 0, or -ENOMEM. */
+static int grow(char **buf, size_t *cap, size_t need, size_t limit) {
+	size_t ncap = *cap;
+
+	if (*cap >= need)
+		return 0;
+	while (ncap < need && ncap < limit)
+		ncap *= 2;
+	if (ncap > limit)
+		ncap = limit;
+	if (ncap < need)
+		return -ENOMEM;
+	char *n = realloc(*buf, ncap);
+
+	if (!n)
+		return -ENOMEM;
+	*buf = n;
+	*cap = ncap;
+	return 0;
+}
+
+static const char *find(const char *hay, size_t n, const char *needle) {
+	size_t m = strlen(needle);
+
+	if (m > n)
+		return NULL;
+	for (size_t i = 0; i + m <= n; i++)
+		if (!memcmp(hay + i, needle, m))
+			return hay + i;
+	return NULL;
+}
+
+static bool ifind(const char *hay, const char *needle) {
+	size_t n = strlen(needle);
+
+	for (; *hay; hay++)
+		if (!strncasecmp(hay, needle, n))
+			return true;
+	return false;
+}
+
+static bool iequals(const char *a, size_t n, const char *b) {
+	return strlen(b) == n && !strncasecmp(a, b, n);
+}
+
+static char *trim(char *s) {
+	size_t n;
+
+	while (*s == ' ' || *s == '\t')
+		s++;
+	n = strlen(s);
+	while (n && (s[n - 1] == ' ' || s[n - 1] == '\t' || s[n - 1] == '\r'))
+		s[--n] = '\0';
+	return s;
+}
+
+static void copy(char *dst, size_t cap, const char *src) {
+	snprintf(dst, cap, "%s", src);
+}
+
+/* The status line and the headers in buf[0, header_len); the body follows them. */
+static void parse_headers(struct fetch_result *res, char *buf, size_t header_len) {
+	char *line = buf, *end = buf + header_len;
+	bool first = true;
+
+	while (line < end) {
+		char *eol = memchr(line, '\n', (size_t)(end - line));
+		char *next = eol ? eol + 1 : end;
+		size_t n = eol && eol > line && eol[-1] == '\r' ? (size_t)(eol - line - 1)
+		                                                 : (size_t)((eol ? eol : end) - line);
+
+		line[n] = '\0';
+		if (first) {
+			first = false;
+			if (!strncmp(line, "HTTP/", 5)) {
+				char *sp = strchr(line + 5, ' ');
+
+				if (sp && sp[1] >= '0' && sp[1] <= '9' && sp[2] >= '0' && sp[2] <= '9' &&
+				    sp[3] >= '0' && sp[3] <= '9') {
+					res->status = (sp[1] - '0') * 100 + (sp[2] - '0') * 10 + (sp[3] - '0');
+					copy(res->reason, sizeof(res->reason), sp[4] == ' ' ? sp + 5 : sp + 4);
+				}
+				if (res->status < 200 || res->status == 204 || res->status == 304)
+					res->no_body = true;
+			}
+		} else if (n) {
+			char *colon = strchr(line, ':');
+
+			if (colon) {
+				*colon = '\0';
+				char *value = trim(colon + 1);
+				size_t name_n = (size_t)(colon - line);
+
+				if (iequals(line, name_n, "content-length")) {
+					res->content_length = strtoul(value, NULL, 10);
+				} else if (iequals(line, name_n, "transfer-encoding")) {
+					if (ifind(value, "chunked"))
+						res->chunked = true;
+				} else if (iequals(line, name_n, "location")) {
+					copy(res->location, sizeof(res->location), value);
+				} else if (iequals(line, name_n, "content-type")) {
+					copy(res->content_type, sizeof(res->content_type), value);
+				}
+			}
+		}
+		if (!eol || !n)
+			break; /* the end of the input, or the empty line that ends the headers */
+		line = next;
+	}
+}
+
+/* Decodes a chunked body in place; returns its length. An incomplete chunk ends the body. */
+static size_t dechunk(char *buf, size_t len) {
+	size_t in = 0, out = 0;
+
+	while (in < len) {
+		size_t size = 0;
+		bool any = false;
+
+		while (in < len) {
+			char c = buf[in];
+			int v = c >= '0' && c <= '9'   ? c - '0'
+			        : c >= 'a' && c <= 'f' ? c - 'a' + 10
+			        : c >= 'A' && c <= 'F' ? c - 'A' + 10
+			                               : -1;
+
+			if (v < 0)
+				break;
+			size = size * 16 + (size_t)v;
+			in++;
+			any = true;
+		}
+		if (!any)
+			break;
+		while (in < len && buf[in] != '\n')
+			in++;
+		if (in >= len)
+			break;
+		in++;
+		if (!size)
+			break; /* the last chunk; trailers are not read */
+		if (in + size > len) {
+			memmove(buf + out, buf + in, len - in);
+			out += len - in;
+			break;
+		}
+		memmove(buf + out, buf + in, size);
+		out += size;
+		in += size;
+		if (in + 2 <= len && buf[in] == '\r' && buf[in + 1] == '\n')
+			in += 2;
+		else if (in < len && buf[in] == '\n')
+			in++;
+		else
+			break;
+	}
+	return out;
+}
+
+static void *run(void *arg) {
+	struct fetch *f = arg;
+	struct fetch_result *res = &f->res;
+	struct sockaddr_in sa;
+	char *buf = NULL;
+	size_t cap = BUFFER_INITIAL, len = 0, header_len = 0, limit;
+	int fd = -1, err = 0;
+	uint32_t last = now_ms();
+
+	res->err = -EIO;
+	set_state(f, FETCH_RESOLVING);
+	err = resolve(&f->url, &sa);
+	if (err)
+		goto out;
+	set_state(f, FETCH_CONNECTING);
+	fd = socket(AF_INET, SOCK_STREAM, 0);
+	if (fd < 0) {
+		err = -errno;
+		goto out;
+	}
+	set_timeout(fd, SO_SNDTIMEO, FETCH_TIMEOUT_MS);
+	set_timeout(fd, SO_RCVTIMEO, RETRY_MS);
+	err = connect_within(fd, (struct sockaddr *)&sa, sizeof(sa), FETCH_TIMEOUT_MS);
+	if (err)
+		goto out;
+	set_state(f, FETCH_SENDING);
+	err = send_all(f, fd, f->request, strlen(f->request));
+	if (err)
+		goto out;
+	set_state(f, FETCH_RECEIVING);
+	buf = malloc(cap);
+	if (!buf) {
+		err = -ENOMEM;
+		goto out;
+	}
+	/* The status line and the headers end at an empty line. */
+	while (!find(buf, len, "\r\n\r\n") && !find(buf, len, "\n\n")) {
+		if (len >= FETCH_HEADERS_MAX || len >= cap)
+			break;
+		err = recv_some(f, fd, buf, cap, &len, &last);
+		if (err)
+			break;
+	}
+	if (err == 1) /* closed before the headers ended: what came is the answer */
+		err = 0;
+	if (err < 0)
+		goto out;
+	{
+		const char *sep = find(buf, len, "\r\n\r\n");
+
+		header_len = sep ? (size_t)(sep - buf) + 4 : 0;
+		if (!sep) {
+			sep = find(buf, len, "\n\n");
+			if (sep)
+				header_len = (size_t)(sep - buf) + 2;
+		}
+	}
+	parse_headers(res, buf, header_len);
+	if (!res->status) /* not HTTP: the whole answer is the text */
+		header_len = 0;
+	pthread_mutex_lock(&f->lock);
+	f->p.total = res->content_length > FETCH_MAX ? 0 : res->content_length;
+	pthread_mutex_unlock(&f->lock);
+	res->len = len - header_len;
+	limit = FETCH_MAX + header_len + 1;
+	if (res->chunked)
+		limit = 2 * FETCH_MAX + header_len + 1;
+	while (!res->no_body) {
+		set_bytes(f, res->len);
+		if (cancelled(f)) {
+			err = -ECANCELED;
+			break;
+		}
+		if (res->content_length && res->len >= res->content_length) {
+			res->len = res->content_length;
+			break;
+		}
+		if (len >= cap) {
+			/* The buffer is as large as it gets: the rest of the page is dropped. */
+			if (grow(&buf, &cap, cap + 1, limit) < 0) {
+				res->truncated = true;
+				break;
+			}
+		}
+		int r = recv_some(f, fd, buf, cap, &len, &last);
+
+		if (r == 1)
+			break;
+		if (r < 0) {
+			/* A reset after data is the end of the stream for this page. */
+			err = (r == -ECONNRESET || r == -EPIPE) && res->len ? 0 : r;
+			break;
+		}
+		res->len = len - header_len;
+	}
+	if (err)
+		goto out;
+	if (res->chunked)
+		res->len = dechunk(buf + header_len, res->len);
+	if (res->len >= FETCH_MAX) {
+		res->len = FETCH_MAX;
+		res->truncated = true;
+	}
+	if (res->len >= cap && grow(&buf, &cap, res->len + 1, limit + 1) < 0) {
+		err = -ENOMEM;
+		goto out;
+	}
+	memmove(buf, buf + header_len, res->len);
+	buf[res->len] = '\0';
+	res->body = buf;
+	buf = NULL;
+out:
+	free(buf);
+	if (fd >= 0)
+		close(fd);
+	res->err = err;
+	if (err)
+		res->len = 0;
+	set_bytes(f, res->len);
+	pthread_mutex_lock(&f->lock);
+	f->p.finished = true;
+	pthread_mutex_unlock(&f->lock);
+	return NULL;
+}
+
+fetch *fetch_start(const struct url *u, int prio, int *err) {
+	struct fetch *f = calloc(1, sizeof(*f));
+	pthread_attr_t attr;
+	int r;
+
+	*err = -ENOMEM;
+	if (!f)
+		return NULL;
+	f->url = *u;
+	snprintf(f->request, sizeof(f->request),
+	         "GET %s HTTP/1.1\r\n"
+	         "Host: %s%s%s\r\n"
+	         "User-Agent: FW89-browser/0.1\r\n"
+	         "Accept: text/html, text/plain;q=0.9, */*;q=0.5\r\n"
+	         "Accept-Encoding: identity\r\n"
+	         "Connection: close\r\n"
+	         "\r\n",
+	         u->path, u->host, u->port[0] ? ":" : "", u->port);
+	pthread_mutex_init(&f->lock, NULL);
+	pthread_attr_init(&attr);
+	pthread_attr_setstacksize(&attr, FETCH_STACK_SIZE);
+	if (prio > 0) {
+		struct sched_param sp = {.sched_priority = prio};
+
+		pthread_attr_setinheritsched(&attr, PTHREAD_EXPLICIT_SCHED);
+		pthread_attr_setschedpolicy(&attr, SCHED_FIFO);
+		pthread_attr_setschedparam(&attr, &sp);
+	}
+	r = pthread_create(&f->thread, &attr, run, f);
+	if (r != 0 && prio > 0) {
+		pthread_attr_setinheritsched(&attr, PTHREAD_INHERIT_SCHED);
+		r = pthread_create(&f->thread, &attr, run, f);
+	}
+	pthread_attr_destroy(&attr);
+	if (r != 0) {
+		pthread_mutex_destroy(&f->lock);
+		free(f);
+		*err = -r;
+		return NULL;
+	}
+	return f;
+}
+
+void fetch_get(fetch *f, struct fetch_progress *out) {
+	pthread_mutex_lock(&f->lock);
+	*out = f->p;
+	pthread_mutex_unlock(&f->lock);
+}
+
+void fetch_cancel(fetch *f) {
+	pthread_mutex_lock(&f->lock);
+	f->cancel = true;
+	pthread_mutex_unlock(&f->lock);
+}
+
+int fetch_finish(fetch *f, struct fetch_result *res) {
+	pthread_join(f->thread, NULL);
+	*res = f->res;
+	pthread_mutex_destroy(&f->lock);
+	free(f);
+	return res->err;
+}
