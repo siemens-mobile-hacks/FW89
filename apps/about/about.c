@@ -180,6 +180,7 @@ enum {
 	A_DEVICE,
 	A_HWID,
 	A_BUILT,
+	A_NUMBER,
 	A_PHONE,
 	A_CARD,
 	A_BATTERY,
@@ -191,6 +192,7 @@ static const char *const labels[A_COUNT] = {
         [A_DEVICE] = "settings.device",
         [A_HWID] = "settings.hardware_id",
         [A_BUILT] = "settings.built",
+        [A_NUMBER] = "settings.phone_number",
         [A_PHONE] = "settings.phone_memory",
         [A_CARD] = "settings.card",
         [A_BATTERY] = "settings.battery",
@@ -226,6 +228,10 @@ static void about_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 		case A_BUILT:
 			/* "2026-12-06" as the phone writes dates: "06.12.2026". */
 			snprintf(b, n, "%.2s.%.2s.%.4s · %s", d.built + 8, d.built + 5, d.built, d.commit);
+			break;
+		case A_NUMBER:
+			fw89_status_get(&st);
+			snprintf(b, n, "%s", st.msisdn[0] ? st.msisdn : fw89_tr("settings.unknown"));
 			break;
 		case A_PHONE:
 			free_text(b, n, FW89_DIR_DATA);

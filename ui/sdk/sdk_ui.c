@@ -249,6 +249,7 @@ void fw89_status_get(struct fw89_status *out) {
 	out->registration = ui_status.registration;
 	out->signal = ui_status.signal;
 	memcpy(out->operator, ui_status.operator, sizeof(out->operator));
+	memcpy(out->msisdn, ui_status.msisdn, sizeof(out->msisdn));
 	out->battery_mv = ui_power.mv;
 }
 
@@ -291,12 +292,13 @@ void ui_sdk_status_events(void) {
 		deliver(&ev);
 	}
 	if (now.registration != last.registration || now.signal != last.signal ||
-	    strcmp(now.operator, last.operator) != 0) {
+	    strcmp(now.operator, last.operator) != 0 || strcmp(now.msisdn, last.msisdn) != 0) {
 		memset(&ev, 0, sizeof(ev));
 		ev.type = FW89_EV_TELEPHONY;
 		ev.u.telephony.registration = now.registration;
 		ev.u.telephony.signal = now.signal;
 		memcpy(ev.u.telephony.operator, now.operator, sizeof(ev.u.telephony.operator));
+		memcpy(ev.u.telephony.msisdn, now.msisdn, sizeof(ev.u.telephony.msisdn));
 		deliver(&ev);
 	}
 	last = now;
@@ -584,10 +586,12 @@ static bool telephony_in(const struct bus_msg *m) {
 	struct telephony_status st;
 	memcpy(&st, m->data, sizeof(st));
 	if (ui_test.trace)
-		printf("ui: telephony %u %s signal %u\n", st.registration, st.operator, st.signal);
+		printf("ui: telephony %u %s signal %u%s%s\n", st.registration, st.operator, st.signal,
+		       st.msisdn[0] ? " number " : "", st.msisdn);
 	ui_status.registration = st.registration;
 	ui_status.signal = st.signal;
 	memcpy(ui_status.operator, st.operator, sizeof(ui_status.operator));
+	memcpy(ui_status.msisdn, st.msisdn, sizeof(ui_status.msisdn));
 	return true;
 }
 
