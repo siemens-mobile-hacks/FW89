@@ -142,7 +142,7 @@ def ensure_esn(base, device):
     first if needed. Tools that build a flash from BASE copy it to <flash>.esn."""
     cached = esn_cache_path(base)
     if not cached.exists():
-        name = 'esn-' + cached.stem[:12]
+        name = f'{ROOT.name}-esn-{cached.stem[:12]}'
         start(name, device, base)
         stop(name, quiet=True)
         shutil.rmtree(rundir(name), ignore_errors=True)
@@ -403,7 +403,10 @@ def start(name, device, flash, serial=False, wav=False, sdcard=None, accessory=N
     if not sidecar and written.exists():
         cached = esn_cache_path(flash)
         ESN_CACHE.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(written, cached)
+        # Other instances may read the cache meanwhile: replace the entry in one step.
+        tmp = cached.with_name(f'{cached.name}.{os.getpid()}')
+        shutil.copyfile(written, tmp)
+        tmp.replace(cached)
         esn_note = f'searched, cached as {cached.relative_to(ROOT)}'
     elif not sidecar:
         esn_note = 'unknown: the emulator could not identify the flash and uses its default'

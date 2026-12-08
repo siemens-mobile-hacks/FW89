@@ -1,0 +1,240 @@
+# SPDX-License-Identifier: MIT
+# The Files app (T6.2) on both phones, run by test/emu/files_test.py, which does the "@" lines.
+# The card: Downloads (empty) and Music (test/emu/files_test.py, TREE). Music lists Albums, Кино,
+# Подкасты, Björk – Jóga.wav, cover.jpg, notes.txt, Road trip.m3u, Земфира – Хочешь.wav,
+# 宇多田ヒカル – 花束を君に.wav, 방탄소년단 – 봄날.wav.
+cfg noanim=1 hold=1 clock=14:41 date=2026-12-07 lang=en theme=dark
+status batt=100 charging=0
+key center
+key 4
+expect files/drives
+shot drives
+key down
+key center
+shot card
+key center                      # Downloads
+shot empty
+key soft_left
+shot empty-options
+key soft_right
+key soft_right
+key down
+key center                      # Music
+shot music
+key soft_left                   # Albums
+shot options-folder
+key soft_right
+key down
+key down
+key down                        # Björk – Jóga.wav
+key soft_left
+shot options-audio
+key up
+key up
+key center                      # Info
+shot info-audio
+key soft_right
+
+# Кино to the phone, held at 200000 bytes for the progress shot.
+key up
+key up
+key soft_left
+key down
+key center                      # Copy
+expect files/copy-to
+shot picker
+key left
+key left
+shot picker-drives
+key center                      # Phone
+shot picker-phone
+@pause 200000
+key soft_left                   # Copy here
+sleep 1
+shot progress
+@resume
+@wait files/folder+toast 120
+shot copied
+@data Кино
+
+# Подкасты to the phone, cancelled half way: nothing of it stays.
+key down                        # Подкасты
+key soft_left
+key down
+key center                      # Copy
+key left
+key left
+key center                      # Phone
+@pause 50000
+key soft_left
+sleep 1
+key soft_right                  # Cancel
+@wait files/folder+toast 30
+shot stopped
+@no-data Подкасты
+@resume
+
+# And back from the phone into the card's Downloads.
+key soft_right
+key soft_right
+key up
+key center                      # Phone
+shot phone
+key down                        # Кино
+key soft_left
+key down
+key center                      # Copy
+key left
+key down
+key center                      # Memory card
+key down
+key right                       # Downloads
+shot picker-downloads
+key soft_left
+@wait files/folder+toast 120
+shot copied-back
+key soft_right
+key down
+key center                      # Memory card
+key down
+key center                      # Music
+
+# notes.txt moves to the phone (across drives: a copy, then the original goes).
+key down
+key down
+key down
+key down
+key down                        # notes.txt
+key soft_left
+key down
+key down
+key center                      # Move
+key left
+key left
+key center                      # Phone
+shot move-picker
+key soft_left                   # Move here
+@wait files/folder+toast 60
+shot moved
+@has /data/notes.txt
+
+# Delete a folder, then a file.
+key up
+key up
+key up                          # Подкасты
+key soft_left
+key down
+key down
+key down
+key center                      # Delete
+shot delete-folder
+key soft_left
+@wait files/folder+toast 60
+shot deleted
+key down                        # cover.jpg
+key soft_left
+key down
+key down
+key down
+key center
+shot delete-file
+key soft_left
+shot deleted-file
+
+# A new folder.
+key soft_left
+key up
+key center                      # New folder
+expect files/editor
+shot new-folder
+key center
+shot folder-created
+
+# The CJK name round trip: "a" added, then taken away again.
+key down
+key down
+key down
+key down
+key down                        # 宇多田ヒカル – 花束を君に.wav
+key soft_left
+key down
+key down
+key down
+key down
+key center                      # Rename
+shot rename
+key 2
+key center
+shot renamed
+@has /card/Music/宇多田ヒカル – 花束を君にa.wav
+key soft_left
+key down
+key down
+key down
+key down
+key center
+key soft_right
+key center
+@has /card/Music/宇多田ヒカル – 花束を君に.wav
+
+# The Cyrillic one, in Russian.
+cfg lang=ru
+key up                          # Земфира – Хочешь.wav
+shot music-ru
+key soft_left
+shot options-ru
+key down
+key down
+key down
+key down
+key center
+shot rename-ru
+key 2
+key center
+shot renamed-ru
+@has /card/Music/Земфира – Хочешьа.wav
+key soft_left
+key down
+key down
+key down
+key down
+key center
+key soft_right
+key center
+@has /card/Music/Земфира – Хочешь.wav
+key soft_left
+key up
+key up
+key center                      # Свойства
+shot info-ru
+key soft_right
+cfg lang=en
+
+# The card pulled in the middle of a copy: Albums/Polaris.wav, held at 32768 bytes.
+key up
+key up
+key up
+key up
+key up                          # Albums
+key soft_left
+key down
+key center
+key left
+key left
+key center                      # Phone
+@pause 32768
+key soft_left
+sleep 1
+shot progress-albums
+@card-out
+@resume
+@wait files/folder+dialog 60
+shot card-removed
+key soft_left
+shot no-card
+@no-data Albums
+@card-in
+shot card-back
+key soft_right
+key soft_right
+shot drives-end

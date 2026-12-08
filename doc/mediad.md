@@ -150,6 +150,15 @@ A pack made for other sizes is deleted when mediad starts.
 - **Refused:** progressive JPEG (TJpgDec can't decode it) and over-limit images. Their tracks
   have no cover.
 
+**Fitting a picture to a screen** (`mediad/image.h`, T6.1): `mdi_fit_file(path, w, h, bg, out)`
+decodes a JPEG or PNG with the same code into a w×h RGB565 buffer, centre-cropped to the screen's
+aspect (area-averaged down, nearest neighbour up), compositing transparency over `bg`. It runs
+in the caller's thread; the UI uses it once when a wallpaper is set and keeps the result. Its
+limits are its own: files up to 4 MiB; a JPEG is decoded at the smallest 1/1–1/8 scale that still
+covers the screen, and that must be at most 2048×2048 pixels (a 4000×3000 photo decodes at
+500×375); PNG up to 800×800 (lodepng holds the whole image, about 5 MiB for the
+largest RGBA one). `mediatool fit` and `test_library.Fit` check the crop on the host.
+
 **Budget:** `thumb_pack_budget` (default 4 MiB). Past it, new covers are stored without the
 player size (`mask` 3); the player can then decode that one cover live.
 
@@ -263,8 +272,13 @@ The emulator scan time of 1,000 files on a card image waits for T3.4.
   0x0341) in lib/bus's registry (`bus/types.h`). `struct mediad_msg` is the payload of a bus
   message (at most `BUS_PAYLOAD_MAX`, 56 bytes); its `type` repeats the bus header's. Events go
   to `BUS_TOPIC_MEDIA`.
-- **Settings:** the legacy encoding (`TAGS_LEGACY_LATIN1` or `TAGS_LEGACY_CP1251`) and the density
-  belong in the `SETTINGS_NS_MEDIA` namespace, defined by the glue. Thumbnail sizes come from
+- **Settings:** the legacy encoding (`TAGS_LEGACY_LATIN1` or `TAGS_LEGACY_CP1251`) is the
+  daemon's (`mediad/daemon.h`), in the `SETTINGS_NS_MEDIA` namespace "media": `legacy`, and
+  `index_legacy`, the encoding of the last complete scan. `MEDIAD_REQ_LEGACY` sets it (`u.item.flag`
+  0 or 1) or reads it (`MEDIAD_LEGACY_GET`); a change starts a scan that reads every file again
+  instead of reusing the index (`mediad_set_legacy`), and a start whose `index_legacy` differs
+  does the same, so a scan cut short by a restart is finished. Settings > Language sets it
+  (`FW89_SYS_LEGACY_CP1251`). Thumbnail sizes come from
   the generated theme, never from literals: the defaults in `mediad_config_default` mirror
   tokens.json only so the host tests can run.
 
@@ -327,8 +341,6 @@ gaplessly, on both phones. Each one is found in the WAV capture against the host
 ## Still to do
 
 **The service:**
-- Read the legacy encoding from settings and rescan when it changes (the scan uses the
-  default today).
 - The pack budget per phone, and moving the cache to the card if the owner decides so.
 
 **T3.4 (card):**

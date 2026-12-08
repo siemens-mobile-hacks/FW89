@@ -98,11 +98,17 @@ shot poweroff
 key soft_left
 expect home+shutdown
 shot shutdown
+alert shutdown 1               # the first step while audiod stops (T6.4)
+expect home+shutdown
+shot shutdown-audio
 alert none
 alert charging
 status batt=64
 expect home+charging
 shot charging
+status batt=100                # updated in place: "Charged"
+expect home+charging
+shot charged
 key end:long
 expect home+boot
 shot boot

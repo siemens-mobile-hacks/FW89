@@ -18,15 +18,19 @@ discharges by test/host/powerd. Two instances, one after the other:
        Screenshot: locked.
     3. The settings are kept over a reset (backlight 60 s, keypad lock never).
     4. A charger (faked): "ui: battery N charging", the charging toast. Screenshot.
-    5. Low battery (faked voltage): "powerd: alert low", the dialog. Screenshot. Then empty:
+    5. Low battery (faked voltage): "powerd: alert low", the dialog. Screenshot. OK closes it;
+       back above 10 % and low again while the boot screen is up ("ui-alert boot"): the dialog
+       waits for the boot screen to close (T6.4). Then empty:
        "powerd: alert empty", the countdown dialog (screenshot), the UI's switch-off after it,
        "powerd: shutdown request", "powerd: sync", "power: off", and in the trace
        SUPPLY_ENABLE_1 = 0x0D, the backlight off, then POWER = POWEROFF.
   charge: the same flash with /data/powerd-test.cfg "start=charger" (the start reason the
     emulator can't give) and /data/fw89-test.cfg "trace=1".
     6. "powerd: start mode=charge reason=charger", the UI before the DSP, the charging screen
-       (screenshot), no "fw89_main: dsp" until END is held; END held: "powerd: switch on", the
-       DSP, audiod and the home screen.
+       (screenshot) with its pulse, no "fw89_main: dsp" until END is held. The backlight times
+       out (5 s set over the bus), the pulse stops while dark, and a key only lights the screen
+       again (T6.4). END held: "powerd: switch on", the boot screen until the DSP, audiod and
+       mediad have started, then the home screen.
     7. After a reset (charge-only again): the charger taken out ("fake-charger none") switches
        the phone off: "powerd: shutdown charger-removed", "power: off".
 Screenshots go to tmp/powerd-shots/<board>-*.png (not goldens: the emulator draws the frame
@@ -323,6 +327,7 @@ def check_low_empty(phone, gauge, failures):
             expect(phone, rb'ui: shown \S*\+lowbattery', start, failures,
                    'low: no low-battery dialog'):
         phone.shot('low-battery')
+    check_low_during_boot(phone, gauge, low_mv, failures)
     start = len(phone.log())
     phone.command(f'powerd fake-mv {empty_mv}', rb'powerd: fake-mv -?\d+' + NL)
     if not expect(phone, rb'powerd: alert empty', start, failures, 'empty: no alert') or \
@@ -350,6 +355,62 @@ def check_low_empty(phone, gauge, failures):
         failures.append('empty: not SUPPLY_ENABLE_1 = 0x0D, backlight off, POWEROFF in order')
 
 
+def check_low_during_boot(phone, gauge, low_mv, failures):
+    """An alert that comes while the boot screen is up is shown once it has closed."""
+    start = len(phone.log())
+    phone.key('soft_left', 120)
+    if not expect(phone, rb'ui: shown home keys', start, failures, 'low: OK did not close it', 10):
+        return
+    ok_mv = gauge.mv_for(30, 60)
+    phone.command(f'powerd fake-mv {ok_mv}', rb'powerd: fake-mv -?\d+' + NL)
+    # With hold=1 the boot screen stays until a key closes it, as its time would.
+    phone.command('test-cfg hold=1', rb'test-cfg: \S+' + NL)
+    phone.command('ui-alert boot', rb'ui-alert: \S+' + NL)
+    start = len(phone.log())
+    phone.command(f'powerd fake-mv {low_mv}', rb'powerd: fake-mv -?\d+' + NL)
+    alert = expect(phone, rb'powerd: alert low', start, failures, 'boot: no second low alert')
+    if alert:
+        time.sleep(2)
+        if b'+lowbattery' in phone.log()[start:]:
+            failures.append('boot: the low-battery dialog came over the boot screen')
+    phone.key('down', 120)
+    low = expect(phone, rb'ui: shown \S*\+lowbattery', start, failures,
+                 'boot: no low-battery dialog after the boot screen', 15)
+    phone.command('test-cfg hold=0', rb'test-cfg: \S+' + NL)
+    if not alert or not low:
+        return
+    shown = re.findall(rb'ui: shown (\S+)', phone.log()[alert.end():low.start()])
+    print(f'boot: after the alert {[s.decode() for s in shown]}, then the dialog', flush=True)
+    if not shown or any(not s.endswith(b'+boot') for s in shown):
+        failures.append(f'boot: the alert did not wait for the boot screen: {shown}')
+    phone.key('soft_left', 120)
+
+
+def check_charge_dark(phone, failures):
+    """The charging screen: the backlight times out, the pulse stops, a key lights it again."""
+    if not phone.wait(rb'ui: charge pulse on', 0, 10):
+        failures.append('charge: the level does not pulse')
+    start = len(phone.log())
+    if not phone.command('powerd set backlight 5', rb'powerd: set -?\d+' + NL):
+        failures.append('charge: "powerd set backlight 5" failed')
+        return
+    for pattern, what in ((rb'powerd: screen off level=0', 'the backlight did not time out'),
+                          (rb'ui: charge pulse off', 'the pulse went on with the screen dark')):
+        if not expect(phone, pattern, start, failures, f'charge: {what}', 40):
+            return
+    start = len(phone.log())
+    phone.key('down', 120)
+    for pattern, what in ((rb'ui: key woke the screen', 'a key did not wake the screen'),
+                          (rb'powerd: screen on level=5', 'the screen was not lit'),
+                          (rb'ui: charge pulse on', 'the pulse did not start again')):
+        if not expect(phone, pattern, start, failures, f'charge: {what}', 20):
+            return
+    state = phone.command('ui-state', rb'ui-state: [^\r\n]*' + NL)
+    if not state or '+charging' not in state:
+        failures.append(f'charge: not on the charging screen after the key: {state!r}')
+    phone.command('powerd set backlight 30', rb'powerd: set -?\d+' + NL)
+
+
 def check_charge_mode(phone, failures):
     log = phone.log().decode(errors='replace')
     start = re.search(r'powerd: start [^\r\n]*', log)
@@ -367,17 +428,26 @@ def check_charge_mode(phone, failures):
     line = status(phone, failures, 'charge')
     if (field(line, 'mode'), field(line, 'charger')) != ('charge', 'charger'):
         failures.append('charge: status is not mode=charge charger=charger')
+    check_charge_dark(phone, failures)
     if b'fw89_main: dsp' in phone.log():
         failures.append('charge: the DSP started in charge-only mode')
         return
     start = len(phone.log())
     phone.key('end', LONG_MS)
+    # The boot screen comes with END held; its trace line may follow the DSP's.
+    if expect(phone, rb'ui: shown home\+boot', start, failures,
+              'switch on: no boot screen after END held', 60):
+        phone.shot('boot')
+    at = start
     for pattern, what in ((rb'powerd: switch on', 'END held did not switch on'),
                           (rb'fw89_main: dsp 0', 'no DSP after switching on'),
-                          (rb'fw89_main: audiod 0', 'no audiod after switching on'),
-                          (rb'ui: shown home', 'no home screen after switching on')):
-        if not expect(phone, pattern, start, failures, f'switch on: {what}', 60):
+                          (rb'fw89_main: audiod 0', 'no audiod after the DSP'),
+                          (rb'fw89_main: mediad 0', 'no mediad after audiod'),
+                          (rb'ui: shown home keys', 'no home screen after the start')):
+        m = expect(phone, pattern, at, failures, f'switch on: {what}', 60)
+        if not m:
             return
+        at = m.end()
     phone.shot('switched-on')
 
 
@@ -427,12 +497,9 @@ def main():
     data.mkdir()
     (data / 'powerd-test.cfg').write_text('start=charger\n')
     (data / 'fw89-test.cfg').write_text('trace=1\n')
-    run([sys.executable, str(ROOT / 'tools/fw89.py'), 'flash', '--board', a.board, '--debug',
-         '--base', base, '--data-dir', data])
     charge = work / 'flash-charge.bin'
-    shutil.copy(out / 'flash.bin', charge)
-    if (out / 'flash.bin.esn').exists():
-        shutil.copy(out / 'flash.bin.esn', charge.with_name('flash-charge.bin.esn'))
+    run([sys.executable, str(ROOT / 'tools/fw89.py'), 'flash', '--board', a.board, '--debug',
+         '--base', base, '--data-dir', data, '--out', charge])
 
     gauge = Gauge(a.board)
     prefix = a.name or f'powerd-test-{a.board}'

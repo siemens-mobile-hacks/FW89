@@ -3,6 +3,10 @@
 #pragma once
 
 #include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#include <hal/os.h>
 
 #include <platform/dsp.h>
 
@@ -12,7 +16,9 @@
 enum {
 	DSP_CMD_DCONF_AUX = 25,
 	DSP_CMD_PW_DOWN = 31,
+	DSP_CMD_WRITE_DSP = 32,
 	DSP_CMD_READ_DSP = 33,
+	DSP_CMD_WRITE_PROG = 34,
 	DSP_CMD_36 = 36,
 	DSP_CMD_DCONF_2S = 37,
 	DSP_CMD_DSET_VOL = 40,
@@ -23,6 +29,9 @@ enum {
 	DSP_CMD_DCONF_PCMA = 45,
 	DSP_CMD_49 = 49,
 	DSP_CMD_50 = 50,
+	/* FW89's own (dsp/flac/flac.asm) */
+	DSP_CMD_FLAC_FRAME = 53,
+	DSP_CMD_FLAC_RUN = 54,
 };
 
 /* Shared word of the PCM buffer, D:D6DB, and the flag that hands a block over. */
@@ -35,3 +44,22 @@ void dsp_pcm_stats(struct dsp_pcm_stats *stats);
 /* Attaches the block request interrupt. */
 int dsp_pcm_init(void);
 
+/*
+ * Keeps the DSP running for a user (PCM output, a command): wakes it if it was powered down, and
+ * dsp_power_down() refuses with -EBUSY until every hold is released.
+ */
+int dsp_power_hold(void);
+void dsp_power_release(void);
+
+/*
+ * A command without the power hold, which the caller has. done: see pipe_send_ex() in
+ * manager.c.
+ */
+int dsp_pipe_command(enum dsp_pipe pipe, uint16_t id, const uint16_t *params, size_t n,
+        uint16_t *out, size_t n_out, hal_sem_t *done);
+
+/* FW89's DSP FLAC decoder (flac.c): set-up once the DSP runs (-ENOTSUP when the personality
+ * doesn't take FW89 code), and loading its code after each boot or reset; the latter with the
+ * power lock held. */
+int dsp_flac_init(void);
+void dsp_flac_load(void);

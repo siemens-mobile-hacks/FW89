@@ -209,6 +209,175 @@ Static RAM grows by 144 bytes (registry table and dr_flac). Per library in the r
 pvmp3 39,410, registry and backends about 20 KB. The decoders allocate their state from the
 heap at open (table in "On the phone's CPU").
 
+## FLAC on the DSP (T5.1d)
+
+`flac-dsp` (`src/dec_flac_dsp.c`) is a registry backend at `DEC_RANK_DSP`, so it is tried before
+dr_flac.
+
+**What runs where.** The backend:
+- reads STREAMINFO and finds each frame: the sync code, the header's CRC-8, and the next header
+  together with this frame's CRC-16;
+- seeks by bisection over the headers' sample numbers;
+- hands each frame to a frame decoder behind `struct dec_flac_dsp_ops`.
+
+On the phone, `services/audiod/src/out_dsp.c` plugs in `dsp_flac_decode()` from
+`platform/dsp/flac.c`:
+- the frame goes to D:1280 with WRITE_DSP, staged through shared RAM;
+- FLAC_FRAME (53) sets it up;
+- FLAC_RUN (54) decodes up to 128 samples per command into shared RAM, plus a subframe's
+  warm-up samples.
+
+The DSP code is `dsp/flac/flac.asm`. `dsp/flac/gen.py` assembles it into
+`platform/dsp/dsp_flac_code.h`, and `platform/dsp` loads it with WRITE_PROG after every DSP boot,
+routes last (D23). Each FLAC_RUN raises the DSP-to-ARM line 2 at its end (TOMCU2, bit 2 of
+D:DE10). The calling thread sleeps on a semaphore until then, so the ARM is free while the DSP
+decodes.
+
+**Scope and fallbacks:**
+- Supported: up to 2 channels, 4–16 bits, blocks up to 4608 samples, frames up to 19,192 bytes;
+  every channel assignment, fixed predictors, LPC up to order 32, Rice and escaped partitions,
+  wasted bits.
+- Streams over 16 bits or 2 channels: the backend refuses them at open, and dr_flac decodes them.
+- A frame the DSP refuses or finds broken: the backend decodes it with dr_flac over a one-frame
+  stream, so the output stays dr_flac's bit for bit.
+- Any other DSP error turns the DSP decoder off until the next DSP boot.
+- On T5.1's fixtures every frame of every stream up to 16 bits ran on the DSP (`dsp_refused=0`);
+  `flac_24_48k_st` went to dr_flac at open.
+
+**Where the PCM goes: back to the ARM, into audiod's pipeline.**
+- audiod resamples (48 kHz and other rates), applies the EQ and volume, and owns the PCM path's
+  mutex and `dsp_pcm_shutdown()` contract. PCM written straight into the stock PCM buffer would
+  bypass all of that, and would only work for 44.1 kHz.
+- Reading the PCM back costs part of the 69 ms per 5 s measured below for all transfers
+  (1.3 % of the ARM).
+- So only the one mode exists (proposed in T5.1d's report).
+
+**Boards:**
+- **EL71:** in use.
+- **S75:** keeps dr_flac (`fw89_code = false` in its personality). The checks that FW89's P-RAM
+  and XRAM survive the stock code at run time (doc/hw/dsp-memory-map.md facts 19 and 20) were
+  only run on the EL71, and the S75's DSP audio isn't fully modelled (D11). Enabling it is the
+  personality flag once those checks have run on an S75.
+
+**Budget**
+
+| Resource | Used | Of |
+|---|---|---|
+| P-RAM | P:1A5E–1DDE, 897 words | 1378 from P:1A5E (481 left) |
+| Routes | IDs 53 and 54 (P:1FE4–1FE7) | 53–66 |
+| XRAM | D:0080–3A7F: first channel 0080–127F, frame 1280–37FF, variables and tables 3800–38FF, LPC coefficients and history 3840–3A7F | free ranges of doc/hw/dsp-memory-map.md fact 20 |
+| Shared RAM | 0x380–0x57F: one slice's PCM (2 × 160 words), or the WRITE_DSP/WRITE_PROG staging (0x200 words) between slices | below the PCM buffer at 0x6DB |
+| DSP interrupt line | 2 (TOMCU2) | |
+
+**DSP instructions per sample** (per channel). These come from Teakra's interpreter, run one
+instruction at a time over each fixture with a PC histogram: instruction counts, not TeakLite
+cycles.
+
+| Fixture | Instructions per sample | Slices |
+|---|---:|---:|
+| flac_16_44k_st (flac -8, 44.1 kHz stereo) | 102.1 | 3499 |
+| flac_ls_44k_st / flac_rs_44k_st | 96.0 / 96.3 | 3493 |
+| flac_lpc32_48k_st (LPC order 32, the worst) | 145.0 | 3803 |
+| flac_gen_var_48k_st | 106.7 | 178 |
+| flac_gen_16_44k_st, flac_indep_32k_st | 81.3, 80.0 | 1296, 2056 |
+| flac_16_8k_mo, flac_8_22k_mo, flac_gen_12_32k_st | 78.5, 74.1, 77.9 | 278, 711, 260 |
+| flac_fixed_24k_st, flac_gen_8_16k_mo | 66.8, 58.7 | 1584, 50 |
+| sine_44k_st (1 kHz, flac -8) | 50.7 | 5599 |
+
+Where CD stereo spends them (128-sample slices, 102 per sample):
+- LPC prediction: 32;
+- Rice decoding: 27;
+- the residual loop: 20;
+- output and stereo decorrelation: 19;
+- the rest: 4.
+
+At 138.67 MHz (doc/hw/dsp-audio-el71.md fact 29) and one instruction per cycle:
+- 44.1 kHz stereo is 9.0 M per second, 6.5 % of the DSP;
+- the LPC-32 48 kHz stream is 13.9 M, 10.0 %.
+
+The longest command is about 29,300 instructions (0.21 ms). S0.3 estimated 570 words and about
+5 MHz for order-12 streams; the decoder handles more (order 32, every assignment, wasted bits),
+hence 897 words.
+
+**Real-time margin, measured in the emulator** (`test/emu/flac_dsp_test.py`):
+- An 8 s 1 kHz sine played at 44.1 kHz with flac-dsp and with dr_flac: 1000.0 Hz, no gap over
+  5 ms and no underruns either way.
+- `fw89 tone 440 3` and a volume change still work afterwards.
+- FLAC_RUN time against the audio's length: 44.1 kHz stereo decodes 6.8–7.9× faster than
+  real time, and the LPC-32 48 kHz stream 5.9× faster. That is in the emulator's default
+  host-clocked time, so it depends on the host.
+- The emulator runs the DSP's real interrupt handling, so these numbers include the stock code's
+  share.
+
+**ARM time saved.** Three measurements, each stated as what it is:
+
+| Measurement | dr_flac | flac-dsp |
+|---|---:|---:|
+| ARM926 instructions of the decoding code (qemu-arm, -O2, C model of the DSP removed; flac_16_44k_st) | 7.63 M per s | 2.24 M per s (−71 %): framing and CRC 1.1, buffers 1.0 |
+| Emulator, instruction-clocked (`--qemu-icount shift=3`: 8 ns per ARM instruction), `fw89 decode --time`, 5 s of flac_16_44k_st | 340 ms | 770 ms wall: 538 ms in FLAC_RUN, the thread asleep; 69 ms copying frames in and PCM out plus the other commands; 163 ms framing and reading the file |
+| Emulator, default host-clocked, same file | 630 ms | 1120 ms wall, 633 ms in FLAC_RUN: 487 ms outside (−23 %) |
+
+Reading the table:
+- Outside the DSP's runs, the ARM spends 232 ms instead of 340 ms per 5 s of CD audio (−32 %,
+  instruction-clocked). The decoding work itself shrinks to under a third.
+- Moving the data and running about 3600 commands per 5 s costs what remains:
+  - each command is a pipe command, an interrupt and two context switches;
+  - the FLAC_RUN time includes that ARM work, and NuttX has no per-thread CPU time to separate
+    it (`CONFIG_SCHED_CRITMONITOR` is off).
+- Longer slices would mean fewer commands, but the stock player can't wait for them (doc/hw/
+  dsp-boot.md fact 16):
+  - with 384 samples per slice (3499 → 1184 commands, 63 ms less FLAC_RUN time, instruction-
+    clocked), the stock PCM output dropped and repeated samples whenever the DSP decoded; the
+    emulator's audiod and player tests caught it;
+  - with 16 and with 128 samples, a WAV playing while flac-dsp decoded was captured identical to
+    the same playback beside a dr_flac decode.
+
+  128 stays, about 0.21 ms of DSP time per command. S0.3 suggested 64 with a margin for voice
+  calls, to be settled on an EL71.
+- CPU load during playback (`fw89 powerd load`) differed by less than its noise, ±3 points
+  around 30–40 %, in both clock modes.
+- The phone will differ: shared-RAM accesses and command latency on the real EL71 are not
+  measured yet.
+
+**Lessons from the TeakLite** (the emulator models them; Teakra, the 3DS's Teak, doesn't):
+- dual-operand multiplies read the r4/r5 operand from YRAM only (doc/hw/dsp-memory-map.md
+  fact 22);
+- only r0–r5 address memory (fact 23); `dsp/tools/dspasm.py` now refuses `[r6]`/`[r7]` operands;
+- the stock command interrupt reloads sp through st1's data page on the way out, so handlers keep
+  st1 (doc/hw/dsp-boot.md fact 24).
+
+Teakra is therefore useful for instruction counts and quick bit-exactness runs, but the emulator
+is the test (D23).
+
+**Tests:**
+- `test/host/audio` runs the backend with `flacmodel.c`, a C model of the DSP code (`pcmdec -D`),
+  against dr_flac on every FLAC fixture: with and without refused frames, with seeks and with
+  damaged input.
+- ctest `dsp.flac_code_check` fails when `dsp_flac_code.h` is older than `flac.asm` (skipped
+  without the Teakra tools).
+- `test/emu/flac_dsp_test.py` (`scripts/check.sh`, EL71) checks:
+  - every fixture's `fw89 decode` hash with flac-dsp, dr_flac and the registry's choice against
+    `test/fixtures/audio/flac_pcm.py` on the host;
+  - the sine playback and its capture;
+  - `tone` and `audio vol`;
+  - with `audio.dsp_decoders = 0` in `/data/fw89-test.cfg`: "audiod: dsp decoders none", and
+    dr_flac with the same hashes.
+
+**Debug commands:**
+- `fw89 decode FILE [--backend NAME] [--time]` prints `PCM <frames> <sha256>`, plus the wall
+  time and the DSP counters;
+- `fw89 play FILE [--backend NAME]`;
+- `fw89 dsp-info [flac-reset]` prints the DSP decoder's counters: frames, refused, slices,
+  samples, busy and run time, longest slice.
+
+A `fw89 decode` slice sometimes shows about 70 ms. The command thread has the UI's priority, and
+NuttX here is FIFO without time slices (`CONFIG_RR_INTERVAL=0`), so a UI redraw that starts
+while the thread sleeps runs to its end first. audiod's decoding thread (priority 160) doesn't
+see this: its longest slice in playback was about 1 ms.
+
+The backend's source is built at -O2 on the ARM, like the codecs (D24). Its CRC-16 and frame
+search replace dr_flac's work.
+
 ## Vendored code
 
 Each decoder is under `third_party/codecs/<name>/` with its LICENSE and a PROVENANCE file

@@ -19,7 +19,7 @@
 
 /* What the architecture gives each pipe. */
 enum dsp_pipe {
-	DSP_PIPE_RESERVED = 0, /* layer 1's (platform/gsm-l1); READ_DSP checks at boot and wake */
+	DSP_PIPE_RESERVED = 0, /* the stock code's own use: layer 1's (platform/gsm-l1) and FW89's READ_DSP checks and decoders */
 	DSP_PIPE_CONFIG = 1,
 	DSP_PIPE_PCM = 2,
 };
@@ -126,3 +126,38 @@ int dsp_pcm_shutdown(void);
 bool dsp_pcm_running(void);
 /* The volume step playback runs at, 0 when stopped. */
 unsigned int dsp_pcm_step(void);
+
+/*
+ * FW89's FLAC decoder on the DSP (doc/audiod-decoders.md "FLAC on the DSP"): the subframes of one
+ * frame, which the caller has found and CRC-checked, to 16-bit PCM the way dr_flac converts it.
+ * Only on boards whose personality allows FW89 DSP code (the EL71); the code is loaded at boot and
+ * after each wake-up that resets the DSP.
+ */
+struct dsp_flac_frame {
+	const uint8_t *data; /* the whole frame, from the sync code to the CRC-16 */
+	uint32_t len;
+	uint16_t header_len; /* bytes before the first subframe */
+	uint16_t blocksize;
+	uint8_t assignment; /* channel assignment code: 0 mono, 1 stereo, 8-10 decorrelated stereo */
+	uint8_t channels;
+	uint8_t bps; /* 4..16 */
+};
+
+/* Frames longer than this go to the ARM decoder. */
+#define DSP_FLAC_MAX_FRAME 19192u
+
+struct dsp_flac_stats {
+	uint32_t frames;  /* decoded on the DSP */
+	uint32_t refused; /* not taken (too long, unsupported) or failed on the DSP */
+	uint32_t slices;  /* FLAC_RUN commands */
+	uint64_t samples; /* PCM samples delivered, channels counted */
+	uint64_t busy_us; /* time in dsp_flac_decode() */
+	uint64_t wait_us; /* of which in FLAC_RUN commands, asleep until the DSP is done */
+	uint32_t max_slice_us;
+};
+
+bool dsp_flac_available(void);
+/* Decodes one frame into pcm (blocksize * channels samples): the frame count, or a negative
+ * errno (-ENOTSUP for what the DSP code doesn't take); the caller decodes the frame itself then. */
+long dsp_flac_decode(const struct dsp_flac_frame *f, int16_t *pcm);
+void dsp_flac_get_stats(struct dsp_flac_stats *out, bool reset);

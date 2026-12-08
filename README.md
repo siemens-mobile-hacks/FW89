@@ -20,6 +20,8 @@ phones later.
 - [Research](doc/research/): what is known about the hardware, the stock firmware, the DSP, the
   emulator and related projects, with sources.
 - [Hardware facts](doc/hw/) and [emulator gaps](doc/emu-gaps/): written while working.
+- [Hardware bring-up checklist](doc/hardware-bringup.md): how the owner tries FW89 on the real
+  phones (RAM boot first), what has been done, and what to watch.
 - [Third-party code](THIRD_PARTY.md): dependencies and the license policy.
 - [AGENTS.md](AGENTS.md) and [BRIEF.md](BRIEF.md): rules for everyone working on FW89, people and
   agents.

@@ -455,7 +455,7 @@ def check_player(name, failures):
     states, deadline = set(), time.monotonic() + MP3_SECONDS + 20
     while time.monotonic() < deadline:
         r = subprocess.run(EMU + ['serial', name, '--send', r'fw89 audio status\r', '--expect',
-                                  r'audio: status state=[^\r\n]*', '--timeout', '15'],
+                                  r'audio: status state=[^\r\n]*\r?\n', '--timeout', '15'],
                            cwd=ROOT, capture_output=True, text=True)
         m = STATUS.search(r.stdout)
         if m:

@@ -37,7 +37,8 @@ function(fw89_audio_tool name)
 	target_link_libraries(${name} PRIVATE fw89_audiod_decoder)
 endfunction()
 
-fw89_audio_tool(pcmdec pcmdec.c)
+fw89_audio_tool(pcmdec pcmdec.c flacmodel.c)
+target_compile_definitions(pcmdec PRIVATE PCMDEC_FLAC_MODEL=1)
 fw89_audio_tool(decfuzz decfuzz.c)
 fw89_audio_tool(regtest regtest.c)
 

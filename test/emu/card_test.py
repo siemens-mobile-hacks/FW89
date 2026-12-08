@@ -113,6 +113,12 @@ class Phone:
         emu(*args)
         self.running = True
         self.wait(0, r'fw89_main: bus (OK|FAIL)')
+        # The phone starts with END held (ONLINE). Its "input: END released" line, printed
+        # whenever the key comes up, could split a command's answer line.
+        out = self.serial()
+        if 'END held at start' in out and 'END released' not in out:
+            emu('key', self.name, 'f4:120')
+            self.wait(len(out), r'input: END released\r?\n', 30)
         return self.serial()
 
     def stop(self):
@@ -335,8 +341,11 @@ def step_stack(phone, work):
     used0, size = phone.stack()
     pos = len(phone.serial())
     used, _ = phone.stack('fill 4096')
-    if not re.search(rf'fw89: stack high stack {used} of {size}\n', phone.serial()[pos:]):
-        raise Failure(f'stack: no high-water warning after using {used} of {size} bytes')
+    # The command thread checks its stack after the command's answer.
+    try:
+        phone.wait(pos, rf'fw89: stack high stack {used} of {size}\n', 30)
+    except Failure:
+        raise Failure(f'stack: no high-water warning after using {used} of {size} bytes') from None
     phone.cmd('time', r'time: [^\n]*')
     pos = len(phone.serial())
     emu('serial', phone.name, '--send', 'fw89 stack fill 128\\r')

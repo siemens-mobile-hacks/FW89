@@ -73,6 +73,15 @@ int fw89_ui_size(int size);
 /* Called from build. */
 void fw89_screen_style(fw89_screen *s, unsigned flags);
 
+/*
+ * Sets the wallpaper to a JPEG or PNG picture (on /card or /data), or back to the theme's with
+ * NULL. The picture is fitted to the screen (centre-cropped, scaled) now and kept in /data, so
+ * it may be removed afterwards; this takes a moment for a large picture. 0, or -ENOENT,
+ * -EINVAL (not a JPEG or PNG), -EFBIG (over 800 x 800 for a PNG, or 4 MiB), -ENOMEM, -EIO, or the
+ * error of the save.
+ */
+int fw89_wallpaper_set(const char *path);
+
 /* The header's title; a screen without one has no header. */
 void fw89_title(fw89_screen *s, const char *title);
 /* A title that is data (a folder name): ends in an ellipsis when too long. */
@@ -136,6 +145,9 @@ void fw89_list(fw89_screen *s, unsigned count, int kind, fw89_row_fn row, unsign
 void fw89_list_digits(fw89_screen *s, bool on);
 unsigned fw89_list_focus(fw89_screen *s);
 void fw89_list_set_focus(fw89_screen *s, unsigned focus);
+/* A path line above the list (the destination picker's): an open-folder icon and the path, which
+   is data (ends in an ellipsis when too long). NULL for none. */
+void fw89_list_path(fw89_screen *s, const char *path);
 
 /* --- Other bodies ------------------------------------------------------------------------- */
 

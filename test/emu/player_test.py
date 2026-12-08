@@ -24,7 +24,6 @@ import argparse
 import hashlib
 import os
 import re
-import shutil
 import subprocess
 import sys
 import time
@@ -100,7 +99,7 @@ def references(files, ref):
 
 class Phone(at.Phone):
     def status(self):
-        text = self.cmd('fw89 audio status', r'audio: status state=[^\r\n]*', 15)
+        text = self.cmd('fw89 audio status', r'audio: status state=[^\r\n]*' + at.NL, 15)
         st = at.STATUS.search(text or '')
         fm = FORMAT.search(text or '')
         if not st or not fm:
@@ -109,7 +108,8 @@ class Phone(at.Phone):
                 'track': int(st.group(4)), 'format': int(fm.group(1)), 'rate': int(fm.group(2))}
 
     def media_status(self):
-        m = STATUS.search(self.cmd('fw89 media status', r'media: status songs=[^\r\n]*', 15) or '')
+        m = STATUS.search(self.cmd('fw89 media status', r'media: status songs=[^\r\n]*' + at.NL,
+                                   15) or '')
         return (int(m.group(1)), m.group(2) == '1') if m else None
 
     def wait_library(self, songs, timeout=120):
@@ -264,7 +264,8 @@ def main():
     p.add_argument('--board', required=True, choices=['el71', 's75'])
     p.add_argument('--base', help='fullflash (default: $FW89_FULLFLASH_<BOARD>)')
     p.add_argument('--name', help='emulator instance prefix (default: player-test-<board>)')
-    p.add_argument('--no-build', action='store_true', help='use the existing image')
+    p.add_argument('--no-build', action='store_true',
+                   help='use the existing image and host tools (build/host)')
     p.add_argument('--update-goldens', action='store_true',
                    help='write the walk\'s screenshots as the goldens')
     p.add_argument('--only', choices=['play', 'ui'], help='run one of the two instances')
@@ -277,20 +278,17 @@ def main():
     work = out / 'player-test'
     if not a.no_build:
         run([sys.executable, ROOT / 'tools/fw89.py', 'build', '--board', a.board, '--debug'])
-    if not (HOST / 'CMakeCache.txt').exists():
-        run(['cmake', '-S', ROOT / 'test/host', '-B', HOST], stdout=subprocess.DEVNULL)
-    run(['cmake', '--build', HOST, '--target', 'audiod_render'], stdout=subprocess.DEVNULL)
+        at.build_host_tools(['audiod_render'])
+    elif not RENDER.exists():
+        sys.exit(f'player_test: --no-build, but {RENDER.relative_to(ROOT)} does not exist')
     card = work / 'card'
     card_tone(card / 'Music' / CARD_TONE)
     samples = sorted(f for f in SAMPLES.iterdir() if f.name != 'PROVENANCE')
     refs = references(samples, work / 'ref')
     card_refs = references([card / 'Music' / CARD_TONE], work / 'ref')
-    run([sys.executable, ROOT / 'tools/fw89.py', 'flash', '--board', a.board, '--debug',
-         '--base', Path(base).resolve()])
     flash = work / 'flash.bin'
-    shutil.copy(out / 'flash.bin', flash)
-    if (out / 'flash.bin.esn').exists():
-        shutil.copy(out / 'flash.bin.esn', flash.with_name('flash.bin.esn'))
+    run([sys.executable, ROOT / 'tools/fw89.py', 'flash', '--board', a.board, '--debug',
+         '--base', Path(base).resolve(), '--out', flash])
     failures = []
     if a.only in (None, 'play'):
         play_run(a, flash, refs, failures)

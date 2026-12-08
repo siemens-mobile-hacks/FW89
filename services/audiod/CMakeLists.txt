@@ -32,4 +32,7 @@ if(NOT FW89_AUDIOD_HOST)
 	set_target_properties(fw89_audiod_dsp PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON
 		C_EXTENSIONS OFF)
 	target_compile_definitions(fw89_audiod_dsp PRIVATE _POSIX_C_SOURCE=200809L)
+	if(FW89_DEC_FLAC)
+		target_compile_definitions(fw89_audiod_dsp PRIVATE DEC_HAVE_FLAC)
+	endif()
 endif()

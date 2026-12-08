@@ -8,6 +8,11 @@
  *
  * It scans its roots at start (incrementally: unchanged files aren't opened again), then after
  * every card change, one file per step between requests.
+ *
+ * The legacy encoding (enum tags_legacy, Settings' "Tags without encoding") is mediad's setting,
+ * kept in the settings namespace "media": MEDIAD_REQ_LEGACY with u.item.flag 0 or 1 sets it,
+ * MEDIAD_LEGACY_GET only reads it; the reply's u.item.flag is the setting. A change reads every
+ * file again in a new scan; if that scan is cut short, the next start does it again.
  * It prints nothing: `fw89 media status` (services/init) asks it over the bus.
  */
 #ifndef FW89_MEDIAD_DAEMON_H
@@ -29,6 +34,7 @@ struct mediad_daemon_config {
 	uint16_t thumb_sizes[MDT_SIZES]; /* the theme's cover sizes (thumb, widget, player) */
 	uint32_t thumb_bg;               /* 0xRRGGBB under transparent cover pixels */
 	int priority;                    /* SCHED_FIFO priority of the thread; 0 inherits */
+	const char *settings_dir;        /* NULL: lib/settings' default (/data/settings) */
 };
 
 /* Starts the thread; returns once it serves requests. 0 or a negative errno. */

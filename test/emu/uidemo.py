@@ -10,9 +10,10 @@ press keys through the board's role table (boards/<board>.toml [keys]); after ea
 waits for the phone's "ui: shown <path> keys <n>" line, which the UI prints once the screen shows
 the result of the n-th released key. "expect" checks that path; "await PATH" waits up to 10 s
 for a "ui: shown PATH" line (a timer); "shot NAME" compares the screen with
-test/emu/<board>/goldens/<walk>-NAME.png exactly (--update-goldens writes them). Two steps are
-emulator-only (test/emu/player.walk): "fw89 CMD SUB [ARGS]" runs an audio or media console
-command and wants "CMD: SUB 0" back, and "sleep S" waits S seconds. Also prints
+test/emu/<board>/goldens/<walk>-NAME.png exactly (--update-goldens writes them). Three steps are
+emulator-only (test/emu/player.walk, test/emu/idle-apps.walk): "fw89 CMD SUB [ARGS]" runs an
+audio or media console command and wants "CMD: SUB 0" back, "ui CMD [ARGS]" a UI command
+(ui/appmgr/core.c) that answers "CMD: OK", and "sleep S" waits S seconds. Also prints
 the LVGL heap and the list render time from "fw89 ui-bench" at the end.
 The instance is always stopped. Screenshots: build/run/<name>/<walk>-NAME.png.
 
@@ -79,9 +80,12 @@ class Phone:
         if not emu_ok('serial', self.name, '--send', f'fw89 {text}\\r', '--expect',
                       rf'{word}: (OK|FAIL[^\r\n]*)\r?\n', '--timeout', 30):
             return f'no answer to "fw89 {text}"'
-        if re.search(rf'{word}: FAIL'.encode(), self.log.read_bytes()[start:]):
+        answer = re.compile(rf'{word}: (OK|FAIL)'.encode()).search(self.log.read_bytes(), start)
+        if not answer or answer.group(1) == b'FAIL':
             return f'"fw89 {text}" failed'
-        m = self.wait(SHOWN, start)
+        # The UI draws and traces the command's result after its answer; an earlier "ui: shown"
+        # (a status event) may come before the change is drawn.
+        m = self.wait(SHOWN, answer.end())
         if not m:
             return f'no "ui: shown" after "fw89 {text}"'
         self.path = m.group(1).decode()
@@ -130,6 +134,8 @@ def walk(phone, a, rundir, failures, path):
         if not line or line.startswith('#'):
             continue
         op, *args = line.split()
+        if op == 'emu-only':
+            op, *args = args
         where = f'{path.name}:{lineno}'
         err = None
         if op in ('cfg', 'status', 'alert'):
@@ -166,6 +172,8 @@ def walk(phone, a, rundir, failures, path):
             pass  # host-only: the emulator's own time passes anyway
         elif op == 'fw89':
             err = phone.console(args)
+        elif op == 'ui':
+            err = phone.command(' '.join(args))
         elif op == 'sleep':
             time.sleep(float(args[0]))
         else:

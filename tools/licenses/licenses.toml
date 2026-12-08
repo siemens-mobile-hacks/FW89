@@ -1,0 +1,170 @@
+# SPDX-License-Identifier: MIT
+#
+# What About > Licenses lists (tools/licenses/README.md): FW89 itself, then one entry per row of
+# THIRD_PARTY.md whose code or data is in the image, in this order.
+#
+#   row      THIRD_PARTY.md's first cell, exactly ("FW89" is FW89 itself)
+#   name     the name the list shows
+#   license  the short licence the list shows under it
+#   files    the licence files shown, in order; {osmocom} is the fetched Osmocom sources
+#   when     always (default), regular or compact (the board's density: its fonts and icons),
+#            telephony (a --telephony build)
+#   nuttx    the file is NuttX's LICENSE: only the sections of files the image links are kept
+#   lib      in the image only when this NuttX export library has members beyond dummy.c
+#
+# [exempt] names the vendored directories that need no licence file here, with the reason;
+# [excluded] the THIRD_PARTY.md rows with a place in the tree that About does not list, with the
+# reason.
+
+[[component]]
+row = "FW89"
+name = "FW89"
+license = "MIT"
+files = ["LICENSE"]
+
+[[component]]
+row = "Apache NuttX"
+name = "Apache NuttX"
+license = "Apache-2.0"
+files = ["third_party/nuttx/NOTICE", "third_party/nuttx/LICENSE"]
+nuttx = true
+
+[[component]]
+row = "NuttX apps"
+name = "NuttX apps"
+license = "Apache-2.0"
+files = ["third_party/nuttx-apps/NOTICE", "third_party/nuttx-apps/LICENSE"]
+nuttx = true
+lib = "libapps.a"
+
+[[component]]
+row = "pmb887x bsp"
+name = "pmb887x bsp"
+license = "MIT"
+files = ["third_party/bsp/LICENSE"]
+
+[[component]]
+row = "LVGL v9"
+name = "LVGL"
+license = "MIT"
+files = ["third_party/lvgl/LICENCE.txt"]
+
+[[component]]
+row = "littlefs"
+name = "littlefs"
+license = "BSD-3-Clause"
+files = ["third_party/littlefs/LICENSE.md"]
+
+[[component]]
+row = "TJpgDec"
+name = "TJpgDec"
+license = "ChaN"
+files = ["third_party/tjpgd/LICENSE.txt"]
+
+[[component]]
+row = "lodepng"
+name = "lodepng"
+license = "Zlib"
+files = ["third_party/lodepng/LICENSE"]
+
+[[component]]
+row = "PacketVideo MP3 decoder (AOSP `mp3dec`)"
+name = "PacketVideo MP3"
+license = "Apache-2.0"
+files = ["third_party/codecs/pvmp3/LICENSE"]
+
+[[component]]
+row = "PacketVideo AAC decoder (AOSP/OpenCORE `aacdec`)"
+name = "PacketVideo AAC"
+license = "Apache-2.0"
+files = ["third_party/codecs/pvaac/LICENSE"]
+
+[[component]]
+row = "opencore-amr"
+name = "opencore-amr"
+license = "Apache-2.0"
+files = ["third_party/codecs/opencore-amr/LICENSE"]
+
+[[component]]
+row = "Tremor (low-memory branch)"
+name = "Tremor"
+license = "BSD-3-Clause"
+files = ["third_party/codecs/tremor/LICENSE"]
+
+[[component]]
+row = "dr_flac"
+name = "dr_flac"
+license = "MIT-0"
+files = ["third_party/codecs/dr_libs/LICENSE"]
+
+[[component]]
+row = "SpeexDSP resampler"
+name = "SpeexDSP"
+license = "BSD-3-Clause"
+files = ["third_party/codecs/speexdsp/LICENSE"]
+
+[[component]]
+row = "Noto fonts: Noto Sans (with its condensed width), Noto Sans Hebrew, Noto Sans Arabic, Noto Sans JP, Noto Sans KR"
+name = "Noto fonts"
+license = "OFL-1.1"
+files = ["assets/fonts/OFL-NotoSans.txt", "assets/fonts/OFL-NotoSansHebrew.txt",
+	"assets/fonts/OFL-NotoSansArabic.txt", "assets/fonts/OFL-NotoSansJP.txt",
+	"assets/fonts/OFL-NotoSansKR.txt"]
+when = "regular"
+
+[[component]]
+row = "Phosphor Icons 2.1.1 (`@phosphor-icons/core`)"
+name = "Phosphor Icons"
+license = "MIT"
+files = ["assets/icons/phosphor/LICENSE"]
+when = "regular"
+
+[[component]]
+row = "Ark Pixel Font 10 px and 12 px (release 2026.11.10), 16 px (2026.09.01), proportional, BDF"
+name = "Ark Pixel Font"
+license = "OFL-1.1"
+files = ["assets/fonts/pixel/OFL-ArkPixel.txt"]
+when = "compact"
+
+[[component]]
+row = "Fusion Pixel Font 12 px (release 2026.11.10), proportional, BDF, `ja` and `ko` variants; includes glyphs of Ark Pixel, Cubic 11 and Galmuri"
+name = "Fusion Pixel Font"
+license = "OFL-1.1"
+files = ["assets/fonts/pixel/OFL-FusionPixel.txt", "assets/fonts/pixel/OFL-Cubic11.txt",
+	"assets/fonts/pixel/OFL-Galmuri.txt"]
+when = "compact"
+
+[[component]]
+row = "misc-fixed 6x12 and 9x15 (Markus Kuhn's `ucs-fonts.tar.gz`)"
+name = "misc-fixed"
+license = "Public domain"
+files = ["assets/fonts/pixel/NOTICE-misc-fixed.txt"]
+when = "compact"
+
+[[component]]
+row = "GNU Unifont 18.0.02, BDF"
+name = "GNU Unifont"
+license = "OFL-1.1"
+files = ["assets/fonts/pixel/OFL-Unifont.txt"]
+when = "compact"
+
+[[component]]
+row = "Viktor89 snowflake (boot image, from SE89 commit `3b6ca34`)"
+name = "Viktor89 snowflake"
+license = "CC0-1.0"
+files = ["assets/images/boot/LICENSE-CC0.txt"]
+
+[[component]]
+row = "OsmocomBB `layer23` (mobile, modem), libosmo-gprs, libosmocore, talloc"
+name = "Osmocom"
+license = "GPL-2.0+, AGPL-3.0+"
+files = ["{osmocom}/osmocom-bb/src/host/layer23/COPYING", "{osmocom}/libosmocore/COPYING",
+	"{osmocom}/libosmo-gprs/COPYING", "{osmocom}/talloc/LICENSE"]
+when = "telephony"
+
+[exempt]
+"third_party/osmocom" = "FW89's own build and port of the Osmocom sources; their licences come with the fetched sources ({osmocom})"
+
+[excluded]
+"printf (eyalroz, the bsp's nested submodule)" = "linked only into bare-metal test programs"
+"SE89 `tools/emu.py`" = "host tool"

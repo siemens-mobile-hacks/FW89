@@ -52,8 +52,10 @@ const struct dsp_personality *dsp_current_personality(void) {
 	return dsp.personality;
 }
 
-static int pipe_send(enum dsp_pipe pipe, uint16_t id, const uint16_t *params, size_t n,
-        uint16_t *out, size_t n_out) {
+/* done: a semaphore the command's handler posts at its end (FW89's long commands); the caller
+ * sleeps on it before it polls the flag. */
+static int pipe_send_ex(enum dsp_pipe pipe, uint16_t id, const uint16_t *params, size_t n,
+        uint16_t *out, size_t n_out, hal_sem_t *done) {
 	struct dsp_pipe_stats *st = &dsp.stats[pipe];
 	unsigned int base = pipe_base[pipe];
 	uint16_t flag = (uint16_t)(1u << pipe), reply;
@@ -66,6 +68,8 @@ static int pipe_send(enum dsp_pipe pipe, uint16_t id, const uint16_t *params, si
 	start = hal_time_us();
 	hal_dsp_flags_set(flag);
 	hal_dsp_signal(flag);
+	if (done)
+		hal_sem_timedwait(done, PIPE_TIMEOUT_US / 1000u);
 	while (hal_dsp_flags() & flag) {
 		if (hal_time_us() - start > PIPE_TIMEOUT_US && (hal_dsp_flags() & flag)) {
 			hal_dsp_flags_clear(flag);
@@ -90,6 +94,16 @@ static int pipe_send(enum dsp_pipe pipe, uint16_t id, const uint16_t *params, si
 out:
 	hal_mutex_unlock(&dsp.pipe_lock[pipe]);
 	return ret;
+}
+
+static int pipe_send(enum dsp_pipe pipe, uint16_t id, const uint16_t *params, size_t n,
+        uint16_t *out, size_t n_out) {
+	return pipe_send_ex(pipe, id, params, n, out, n_out, NULL);
+}
+
+int dsp_pipe_command(enum dsp_pipe pipe, uint16_t id, const uint16_t *params, size_t n,
+        uint16_t *out, size_t n_out, hal_sem_t *done) {
+	return pipe_send_ex(pipe, id, params, n, out, n_out, done);
 }
 
 int dsp_command_reply(enum dsp_pipe pipe, uint16_t id, const uint16_t *params, size_t n,
@@ -299,6 +313,8 @@ int dsp_init(void) {
 		return refuse(ret, "PMIC audio set-up failed (%d)", ret);
 	if ((ret = dsp_pcm_init()) < 0)
 		return refuse(ret, "DSP interrupt not attached (%d)", ret);
+	if (dsp_flac_init() == 0)
+		dsp_flac_load();
 	hal_log(HAL_LOG_INFO,
 	        "dsp: booted mask 0x%04x stream %lu bytes sha256 %02x%02x%02x%02x in %lu us", dsp.mask,
 	        (unsigned long)dsp.stream.size, dsp.stream.sha256[0], dsp.stream.sha256[1],
@@ -361,6 +377,8 @@ static int wake_locked(void) {
 			ret = boot(true);
 		}
 	}
+	if (ret == 0 && dsp.powered_down && !dsp.gated)
+		dsp_flac_load(); /* the stream's start code cleared FW89's P-RAM */
 	if (ret == 0)
 		dsp.powered_down = false;
 	return ret;

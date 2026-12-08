@@ -81,7 +81,17 @@ original.
   - Stop every instance you start.
   - Boot both phones when your task touches anything board-specific.
 - **Checks:** run `scripts/check.sh` before you finish (once it exists, i.e. after T0.1). It must
-  pass, or its failures must be explained in your report.
+  pass, or its failures must be explained in your report. It runs up to `CHECK_JOBS` jobs at once
+  (default 8; `CHECK_JOBS=1` runs one at a time, for debugging).
+- **Adding an emulator test** is one line in `emu_tests` of `scripts/check.sh`:
+  `emu_test NAME BOARDS PATTERN SCRIPT [ARGS...]` (check.sh adds `--board B --name <tree>-NAME-B`;
+  log `build/check-emu-B-NAME.log`; `PATTERN` picks the lines it prints). The tests run in
+  parallel, so a test takes `--no-build` and builds nothing shared (anything new it needs goes into
+  `emu_prepare`), writes only files named after its `--name` or its test (`fw89.py flash --out`),
+  and judges time by the phone's clock or output, never by the host's (a test that must compare
+  with the host's clock is `emu_test --alone ...` and runs on its own; doc/development.md,
+  "Emulator tests in check.sh"). When you merge main, convert other tasks' test lines to this
+  format.
 
 ## Conventions
 

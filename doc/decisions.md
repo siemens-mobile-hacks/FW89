@@ -639,8 +639,8 @@ phones."* Coordinator's plan, in `doc/tasks/T7.4-hardware-checklist.md` and T7.5
   (`/workspace/web-tools`), not the bsp's flasher89, which is beta.** `fw89img` produces region
   files: one raw `.bin` per FW89 region (firmware, DSP stream, data if needed) with its
   flash-relative start address, never touching BCORE, EELITE or EEFULL; the owner writes them with
-  the web-tools flasher's partial write ("From address"), whose compare step writes only changed
-  blocks. Backups are reads with the same tool. The recovery path (bootcore intact → the web-tools
+  the web-tools flasher's partial write ("From address"), (T7.4: blocks a file covers completely are
+  erased and written without a compare; only partly covered blocks are compared). Backups are reads with the same tool. The recovery path (bootcore intact → the web-tools
   flasher writes the stock firmware region back from the backup) is shown on one block first.
 - **What RAM boot still touches:** the PMIC and peripherals. FW89's RAM-boot build writes only
   PMIC registers and values the stock firmware writes (audited list in T7.4), starts at the lowest
@@ -830,3 +830,138 @@ the flash LED is held off, as in the stock. The probe reads exactly the stock's 
 Open, needing an owner decision or a W2182 emulator model: the W2182 clock trim (register 0x88
 against counts in 0x94/0xA0) can't be derived statically; before FW89 writes registers 0x408–0x418
 it must read GPIO3's pin function back again.
+
+## D49. Idle screen, menu and wallpaper (T6.1)
+
+*Coordinator, 2026-12-07, from T6.1's report:*
+- The idle screen and the main menu stay system screens in ui/appmgr, not apps. The menu's live
+  status lines are chosen by app id (music: the queued song; files: the card's free space).
+- Release builds list Music, Files, Settings in that order; debug builds put the debug apps first
+  (the walks expect them there).
+- A user wallpaper is fitted once (centre-crop) and kept as RGB565 in `/data/settings/wallpaper`;
+  SDK 0.3 adds `fw89_wallpaper_set`. PNGs are limited to 800×800 (decoding can take about 5 MiB).
+- Navigation the user starts (idle screen, menu, switcher) clears the app's return links, as the
+  mockup does. The clock applies the time-zone setting; the RTC stays in UTC.
+- Open: the EL71 slider lock (the slider can't move in the emulator; its polarity is unknown,
+  D27), the headset button (no SDK role yet).
+
+## D50. Settings and About (T6.3)
+
+*Coordinator, 2026-12-07, from T6.3's report:*
+- Settings is an app (`apps/settings`); About is its own app (`apps/about`), opened from Settings'
+  last row. Licences come from THIRD_PARTY.md through `tools/licenses`; the build fails when a
+  vendored component has no licence file; NuttX notices are filtered to the build's configuration
+  and shown in ~8 KB pages (a 64 KB label crashed LVGL's `lv_text_ap_proc`).
+- SDK 0.4 (on T6.1's 0.3): every phone setting through `fw89_sys_get/_set`, `fw89_sys_reset`,
+  `fw89_time_set`, device info. `POWERD_VALUE_DEFAULT` (INT32_MIN) means "back to default";
+  `MEDIAD_REQ_LEGACY` carries the legacy tag encoding.
+- Defaults: key clicks off; key tones level 8 at 2.5 dB per step; lock on close on (stored only
+  until the EL71 slider can be tested).
+- "Reset settings" resets phone settings and the wallpaper; files, the music library, apps' own
+  settings and the time are kept.
+- Owner, 2026-12-07: About is not in the main menu; it is reached only from Settings' last row (a
+  "hidden from menu" flag in the app definition, T6.2). The boot image (`assets/images/boot`, the
+  Viktor89 snowflake) is CC0-1.0 ("the freest licence possible") and About lists it.
+
+## D51. Files app (T6.2)
+
+*Coordinator, 2026-12-07, from T6.2's report:*
+- Files (`apps/files`) shows two drives, Phone (`/data`) and Memory card; paths read "Memory
+  card/Music"; `/data`'s system folders (apps, cache, settings) are hidden at its root. Copy, move
+  and delete run on their own thread behind a progress dialog with Cancel; a failed or cancelled
+  copy leaves nothing behind; errors name the cause (card removed, full, read-only, name too long,
+  I/O). A move whose source can't be deleted keeps the copy and reports the error.
+- "Same name" ignores case and accents. FAT dates on the card are stored as UTC
+  (`CONFIG_FS_FATTIME`).
+- SDK 0.5: `fw89_format_size`, `fw89_collate`, `fw89_same_name`, `fw89_list_path`, and
+  `menu_hidden` in `struct fw89_app_def` (About uses it, D50).
+- Debug builds have a pause-file hook (`/data/apps/files.pause`) that holds a copy for the tests.
+
+## D52. Boot, shutdown, charging and low-battery screens (T6.4)
+
+*Coordinator, 2026-12-07, from T6.4's report:*
+- The boot, shutdown and charging screens stay system screens in `ui/chrome/layer.c` (not
+  `apps/charge/` as the brief said): they must exist before and after any app runs.
+- Start order: powerd, then the UI (boot screen), then the DSP, audiod and mediad, then
+  `ui_started()` closes the boot screen (at least 1.5 s). `fw89_main: ui N` still means "start
+  complete". Alerts raised while the boot screen is up are held and shown when it closes.
+- Shutdown steps are shown in their real order: "Stopping audio" (only when something is playing
+  or paused; the UI stops audiod itself) then "Saving files". The mockup's order is superseded.
+- "Battery low" repeats every 5 minutes while the level stays at or below 10 % without a charger
+  (FW89's choice, not a stock fact); D45's immediate alert still needs a rise above 10 % first.
+- The charging screen's level pulses (`chargePulseMs`, 2.4 s) and pauses while the backlight is off.
+- Not yet verified: a real charger, charger events and a real discharge (hardware only).
+
+## D53. Hardware bring-up checklist (T7.4)
+
+*Coordinator, 2026-12-07, from T7.4's report:*
+- `doc/hardware-bringup.md` is the owner's procedure: RAM boot first (D38), one feature per step,
+  stop conditions, every expected serial line cited by file:line; flashing FW89 is a separate,
+  gated stage that needs the owner's explicit go.
+- web-tools facts found while writing it: its built-in drivers include none for SGOLD2 (EL71 and
+  S75 need a custom `.vkd`; it should mark BCORE as bootcore and EELITE/EEFULL as nowrite); blocks a
+  file covers completely are written without a compare (D38 corrected); the flasher works through
+  the boot ROM, so a broken FW89 in the firmware slot stays recoverable.
+- web-tools hazard (reported to the owner, not FW89's code): `makeDumpFileName()` names dumps from
+  0x1000000 up with three hex digits (`_From_100`), which `getAddrFromFileName()` rejects, so the
+  flasher page reloads such a file at offset 0 — the bootcore. Fixed in sieflasher 295cea0 (four
+  digits from 16 MiB on) and picked up by web-tools; older dumps named `_From_1xx` must be renamed
+  to four digits (`_From_0100`) before loading them.
+- Proposed, not started: a `fw89img regions` task (region files `<board>-<region>_From_<HHHH>.bin`,
+  four hex digits, a manifest, refusal when a write range touches a kept region).
+- Open: whether a backup of the owner's own EL71 exists (EL71v45 may not be from that phone); the
+  bare payload's `SDRAM FAIL` loop never switches off (battery pull on the EL71); flash builds still
+  set SUPPLY_ENABLE_1 by read-modify-write (0x3F, stock 0x1D: D42's prerequisite).
+
+## D54. /data on real NOR: EL71 program regions and small files (spike, open for the owner)
+
+*Coordinator, 2026-12-07, from doc/spikes/S-lfs-block-size.md:*
+- Fact (doc/hw/nor-flash.md 16–18): the EL71's ST M58PR512LE (M18 MLC) splits each block into
+  1 KiB program regions; a region is either re-programmed only in the first 16 bytes of each
+  32-byte segment, or programmed once whole. Stock EL71 firmware keeps to this (6,054 writes, 0
+  violations); FW89's littlefs with prog_size 16 breaks it (1,390 writes a real chip would refuse,
+  12 at first boot). The emulator does not model it (emu-gap 2026-12-07-m18-program-regions).
+  RAM-boot builds are unaffected (their /data is a RAM MTD). The S75's Intel chips have no
+  program regions.
+- Fact: littlefs v2 inlines files only up to 1022 bytes (on-disk limit); every larger file takes a
+  whole erase block (EL71 256 KiB × 157 blocks, S75 128 KiB × 317), a directory two. With 1–10 KiB
+  files the EL71 is full after 128 files, the S75 after 281. The owner ruled out packing data into
+  fewer, bigger files ("not an option").
+- Fact: geometry-B phones (Spansion 0001:227E:2230:2200, command set 0x0002) are in both stock
+  firmwares' flash-ID tables; FW89's `hal/cfi` and `ebu.c` don't support them.
+- Proposed, awaiting the owner: EL71 prog_size 1024 (mandatory before any flash boot; mklfs the
+  same); metadata_max a quarter block (EL71 64 KiB, S75 32 KiB; changes D28); lookahead stays 64
+  bytes; settings saves move off the UI thread (an erase takes ~1–4 s); a follow-up spike for many
+  small files — littlefs on the dhara FTL (page = one 1 KiB region) against a SmartFS fork that
+  keeps the EL71's rules — decided before user files go into /data. JFFS2 (GPLv2+, no NuttX port,
+  full scan at mount), SPIFFS and NXFFS (no directories) are not recommended.
+
+## D55. FLAC on the DSP (T5.1d)
+
+*Coordinator, 2026-12-07, from T5.1d's report:*
+- `dsp/flac` decodes FLAC (up to 16 bits) on the TeakLite, bit-exact with dr_flac on every
+  fixture; audiod registers `flac-dsp` above dr_flac and falls back to it (`audio.dsp_decoders`).
+  EL71 only: the S75 keeps dr_flac until dsp facts 19/20 are checked on it.
+- Budget: 897 of 1378 free P-RAM words (481 left), D:0080–3A7F, shared RAM 0x380–0x57F per slice;
+  commands 53/54 on pipe 0, the DSP signals on line 2. 6.5 % of the DSP for CD stereo, 10 % worst.
+- A DSP command blocks the stock PCM interrupt (dsp-boot fact 16): slices are 128 samples
+  (0.21 ms per command); 384 broke the stock player's output. Tune on an EL71 (S0.3 suggested ~64
+  for a voice-call margin).
+- Emulator only so far: ARM instructions per second of audio −71 % (qemu-arm count), ARM busy time
+  −23…−32 %, but wall time per decode is higher because of ~3600 commands per 5 s. Hardware
+  measurement comes before the next DSP decoder (MP3 synthesis, proposed as T5.1e).
+- dspasm refuses r6/r7 as address registers; decoded PCM returns to the ARM.
+
+## D56. Parallel check.sh (T0.5)
+
+*Coordinator, 2026-12-07, from T0.5's report:*
+- check.sh runs the emulator tests as parallel jobs, longest first (`build/check-times.txt`);
+  `CHECK_JOBS` sets the limit, default 8 because other agents share the 32-core machine; 12 on a
+  quiet machine brings the emu tier down to its longest test (~6 min). `CHECK_JOBS=1` is the old
+  serial behaviour. Shared inputs are built once in a preparation step; while jobs run
+  (`FW89_CHECK_PARALLEL=1`) the build and flash tools refuse to write shared outputs.
+- Adding a test is one `emu_test [--alone] NAME BOARDS PATTERN SCRIPT ARGS` line (BRIEF.md,
+  AGENTS.md). Only `nuttx-nsh` runs alone: its uptime check compares with the host clock.
+- Measured with 48 tests: 10–11 min wall at 8 jobs (emu 8:45), 62.5 min at 1 job; values match
+  the serial run except load-independent noise and PM_WADOG's longest interval (one tick later
+  under load, inside its window).

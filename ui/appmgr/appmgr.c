@@ -20,6 +20,8 @@
 
 static struct fw89_app apps[APP_MAX];
 static unsigned napps;
+/* The apps the main menu lists (indexes into apps), without the menu_hidden ones. */
+static unsigned menu_apps[APP_MAX], nmenu;
 static fw89_screen *home_s, *menu_s, *sw_s;
 static struct fw89_app *fg; /* the app in front, or NULL for the system screens */
 static bool menu_open, sw_open;
@@ -181,6 +183,15 @@ static int open_app(struct fw89_app *a, struct fw89_app *ret) {
 	return err < 0 ? err : 0;
 }
 
+/* The user brings an app to the front (menu, idle softkeys, switcher): backing out of it no
+   longer returns to the app that once started one of its screens (doc/ui/README.md, "Running
+   apps": only "Back from Now playing returns to Files" right after Files started it). */
+static int user_open(struct fw89_app *a) {
+	for (fw89_screen *s = a->top; s; s = s->below)
+		s->ret = NULL;
+	return open_app(a, NULL);
+}
+
 static struct fw89_app *app_by_id(const char *id) {
 	for (unsigned i = 0; i < napps; i++)
 		if (!strcmp(apps[i].def->id, id))
@@ -243,14 +254,13 @@ void ui_rebuild_all(void) {
 
 void ui_status_changed(void) {
 	ui_pin_required(ui_status.registration == FW89_REG_PIN_REQUIRED);
-	if (built == home_s && home_s->obj) {
-		ui_screen_unbuild(home_s);
-		ui_screen_build(home_s);
+	if ((built == home_s || built == menu_s) && built->obj && built->ov == UI_OV_NONE) {
+		ui_screen_unbuild(built);
+		ui_screen_build(built);
 	} else if (built) {
 		ui_screen_refresh_chrome(built);
 	}
-	if (ui_sysmodal_get() == UI_SYS_CHARGING)
-		ui_layer_rebuild();
+	ui_layer_status();
 	ui_changed();
 }
 
@@ -521,7 +531,12 @@ static void home_body(fw89_screen *s, lv_obj_t *body) {
 	lv_obj_set_style_margin_top(card, UI_SPACE_XS, 0);
 	ui_icon(card, FW89_ICON_SIM_CARD | (ui_status.card ? FW89_ICON_FILL : 0), UI_IS_INLINE,
 	        UI_C_TEXT2);
-	ui_label(card, UI_T_CAPTION, UI_C_TEXT2, ui_tr(ui_status.card ? "ui.card_in" : "ui.no_card"));
+	uint64_t free_bytes;
+	if (ui_status.card && ui_card_free(&free_bytes))
+		ui_free_text(buf, sizeof(buf), free_bytes);
+	else
+		snprintf(buf, sizeof(buf), "%s", ui_tr(ui_status.card ? "ui.card_in" : "ui.no_card"));
+	ui_label(card, UI_T_CAPTION, UI_C_TEXT2, buf);
 
 	lv_obj_set_flex_grow(ui_box(c), 1);
 	home_widget(c);
@@ -581,7 +596,7 @@ static bool home_key(fw89_screen *s, const struct fw89_key *k) {
 		case FW89_ROLE_SOFT_RIGHT:
 			a = app_by_id(k->role == FW89_ROLE_SOFT_LEFT ? "music" : "files");
 			if (a)
-				open_app(a, NULL);
+				user_open(a);
 			return true;
 		case FW89_ROLE_UP:
 			media_toggle(false);
@@ -611,6 +626,29 @@ static bool pin_row(void) {
 	return ui_status.registration == FW89_REG_PIN_REQUIRED;
 }
 
+/* The live status lines of the approved menu: Music shows the queued song, Files the card's free
+   space; otherwise the app's own status line. */
+static const char *menu_status(struct fw89_app *a, char *buf, size_t len, bool *data) {
+	*data = false;
+	if (!strcmp(a->def->id, "music") && ui_media_now()->song != FW89_MEDIA_NONE) {
+		struct fw89_song *song = lv_malloc(sizeof(*song));
+		bool ok = song && fw89_media_song(ui_media_now()->song, song) == 0 && song->title[0];
+		if (ok)
+			snprintf(buf, len, "%s", song->title);
+		lv_free(song);
+		if (ok) {
+			*data = true;
+			return buf;
+		}
+	}
+	uint64_t free_bytes;
+	if (!strcmp(a->def->id, "files") && ui_card_free(&free_bytes)) {
+		ui_free_text(buf, len, free_bytes);
+		return buf;
+	}
+	return a->def->status ? ui_tr(a->def->status) : NULL;
+}
+
 static void menu_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	(void)s;
 	if (pin_row()) {
@@ -622,19 +660,24 @@ static void menu_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 		}
 		i--;
 	}
-	r->icon = apps[i].def->icon;
-	r->label = ui_tr(apps[i].def->name);
-	r->sub = apps[i].def->status ? ui_tr(apps[i].def->status) : NULL;
+	static char sub[APP_MAX][FW89_MEDIA_TEXT];
+	struct fw89_app *a = &apps[menu_apps[i]];
+	bool data;
+	r->icon = a->def->icon;
+	r->label = ui_tr(a->def->name);
+	r->sub = menu_status(a, sub[i], sizeof(sub[i]), &data);
+	if (data)
+		r->flags |= FW89_ROW_DATA2;
 }
 
 static void menu_build(fw89_screen *s) {
 	fw89_title(s, ui_tr("ui.menu"));
-	if (!napps && !pin_row()) {
+	if (!nmenu && !pin_row()) {
 		fw89_empty(s, FW89_ICON_SQUARES_FOUR, ui_tr("ui.no_apps_installed"), NULL);
 		fw89_softkeys(s, NULL, FW89_ICON_NONE, ui_tr("ui.back"));
 		return;
 	}
-	fw89_list(s, napps + (pin_row() ? 1u : 0u), FW89_ROW_MENU, menu_row, 0);
+	fw89_list(s, nmenu + (pin_row() ? 1u : 0u), FW89_ROW_MENU, menu_row, 0);
 	fw89_list_digits(s, true);
 	fw89_softkeys(s, NULL, FW89_ICON_CHECK, ui_tr("ui.back"));
 }
@@ -648,7 +691,8 @@ static void menu_activate(fw89_screen *s, unsigned row) {
 		}
 		row--;
 	}
-	open_app(&apps[row], NULL);
+	if (row < nmenu)
+		user_open(&apps[menu_apps[row]]);
 }
 
 static const struct fw89_screen_def menu_def = {
@@ -776,7 +820,7 @@ static bool sw_key(const struct fw89_key *k) {
 			if (fg != run[sw_focus]) {
 				leave_fg();
 				menu_open = false;
-				open_app(run[sw_focus], NULL);
+				user_open(run[sw_focus]);
 			}
 			show_front();
 			break;
@@ -819,6 +863,13 @@ void ui_autolock(void) {
 
 void ui_power_alert(int alert, int value) {
 	enum ui_sysmodal m = ui_sysmodal_get();
+	if (m == UI_SYS_BOOT && !ui_status.charging) {
+		if (ui_power.pending_alert != POWERD_ALERT_EMPTY) {
+			ui_power.pending_alert = alert;
+			ui_power.pending_value = value;
+		}
+		return;
+	}
 	if (m == UI_SYS_BOOT || m == UI_SYS_SHUTDOWN || m == UI_SYS_CHARGING || ui_status.charging)
 		return;
 	if (alert == POWERD_ALERT_EMPTY)
@@ -852,7 +903,7 @@ static bool sysmodal_key(const struct fw89_key *k) {
 			break;
 		case UI_SYS_BOOT:
 			if (ui_test.hold)
-				ui_sysmodal_close();
+				ui_boot_done();
 			break;
 		default:
 			break;
@@ -932,6 +983,8 @@ static void dispatch(const struct fw89_key *k) {
 		} else if (k->type == FW89_KEY_PRESS && k->code != FW89_KC_HASH) {
 			ui_lock_hint(false);
 		}
+		if (ui_test.trace && k->type == FW89_KEY_PRESS)
+			printf("ui: locked, key %u blocked\n", k->code);
 		return;
 	}
 	if (ui_sysmodal_get() != UI_SYS_NONE) {
@@ -1020,8 +1073,12 @@ static fw89_screen *sys_screen(
 
 void ui_appmgr_init(void) {
 	napps = 0;
-	for (unsigned i = 0; fw89_app_table[i] && napps < APP_MAX; i++)
+	nmenu = 0;
+	for (unsigned i = 0; fw89_app_table[i] && napps < APP_MAX; i++) {
+		if (!fw89_app_table[i]->menu_hidden)
+			menu_apps[nmenu++] = napps;
 		apps[napps++].def = fw89_app_table[i];
+	}
 	home_s = sys_screen(&home_def, home_body);
 	menu_s = sys_screen(&menu_def, NULL);
 	sw_s = sys_screen(&sw_def, sw_body);

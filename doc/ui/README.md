@@ -152,6 +152,13 @@ conventions above.
 | `menu` | **List (approved):** Music, Files, Settings, each with a 28/40 px icon tile and a live status line (playing song, free space) | Up/Down, centre opens (a running app resumes), 1–3 open directly |
 | `menu-grid` | Grid, for comparison only (not used) | joystick in two columns |
 
+The menu's order is `FW89_APP_ORDER` in the top-level `CMakeLists.txt`; debug builds put their
+demo and sample apps (UI demo, Hello) before Music, so 1–3 are those two and Music there. The
+status line is live for Music (the queued song) and Files (the card's free space, "{size} free");
+the other apps show their own status string. About (`apps/about`) is an app too, but the menu
+doesn't list it (its definition sets `menu_hidden`, SDK 0.5): it opens only from Settings' last
+row, and shows in the switcher while it runs (owner's decision, 2026-12-07).
+
 Why a list at 132×176: a three-column grid cell is 41 px wide, too narrow for "Настройки" at the
 10 px label size; even the two-column grid on the page clips it by 1 px (the fit check reports
 it), and it shows only four items per screen. A list row gives each label about 90 px, carries a
@@ -222,18 +229,20 @@ status line, and scrolls when loadable apps arrive after v1.
 
 | Id | Screen | Keys |
 |---|---|---|
-| `settings-list` | Sound, Display, Date and time, Language, Keypad lock, About; each row shows its value | centre or 1–6 |
+| `settings-list` | Sound, Display, Date and time, Language, Keypad lock, Storage, Reset settings, About; each row shows its value | centre or 1–8 |
 | `settings-scrolled` | The same list scrolled to the end (scroll bar and counter) | – |
-| `sound` | Media volume and Tones (15-step bars), Key clicks (toggle). The volume keys change Media from anywhere | Up/Down choose, Left/Right change, centre toggles |
-| `display` | Brightness (5 steps, applied at once), Backlight → timeout list | Left/Right brightness; centre on Backlight |
+| `sound` | Media volume and Tones (15-step bars), Key clicks (toggle), Equalizer › (the presets, as in Music), Pause on unplug (toggle). The volume keys change Media from anywhere | Up/Down choose, Left/Right change, centre toggles |
+| `display` | Brightness (5 steps, applied at once), Backlight → timeout list, Theme wallpaper (back from a user picture, `fw89_wallpaper_set(NULL)`; a toast confirms) | Left/Right brightness; centre on Backlight or Theme wallpaper |
 | `backlight` | 10 s, 15 s, 30 s, 1 min, 2 min, 5 min | centre chooses |
 | `date-time` | Date ›, Time ›, 24-hour clock (toggle), Time zone (UTC offset) | centre edits; Left/Right on time zone: ±30 min |
 | `date`, `time` | Field editors: the focused field is in the accent colour with carets above and below; the weekday follows the date | Up/Down change, Left/Right move between fields, digits type a field; the right softkey is *Clear* while digits are being typed (erases the last one) and *Back* otherwise; left softkey or centre sets |
 | `language` | Interface: English, Русский (switches at once). Tags without encoding: Latin-1 or Windows-1251 (mediad's legacy-encoding setting) | centre chooses |
 | `keypad-lock` | Lock automatically: Never, after 30 s, 1, 2 or 5 min; EL71 only: "Lock on close" for the slider | centre chooses |
-| `about` | Logo, version; device (EL71 or S75, PMB8876), build, free space on both drives, battery voltage and level, Licenses › | scroll |
+| `storage` | Phone memory and Memory card: free space with a usage bar; Rescan music (mediad) | centre on Rescan |
+| `reset` | Settings' dialog: every setting back to its default; files, music and the time stay. A toast confirms | left softkey resets |
+| `about` | Logo, version; device (EL71 or S75, PMB8876), hardware ID, build (date and commit), free space on both drives, battery voltage and level, Licenses ›. An app of its own (`apps/about`), opened from Settings | scroll |
 | `licenses` | Every component and its license, plus "DSP startup code: from this phone's flash" | centre opens the text |
-| `license-text` | Scrolling license text with a scroll bar | Up/Down scroll 3 lines |
+| `license-text` | Scrolling license text with a scroll bar; a long one (NuttX's notices) in pages of about 8 KB, the page in the header's pill (a label holds its text twice, too much for LVGL's heap at 64 KB) | Up/Down scroll 3 lines, Left/Right page |
 
 ### Running apps
 
@@ -251,6 +260,17 @@ status line, and scrolls when loadable apps arrive after v1.
 | `shutdown` | The boot image, "Switching off…", the current step (Saving files, Stopping audio) | – |
 | `charging` | Phone off, charger in: clock, battery with the level in green, percent, "Charging" or "Charged", "Hold ⏻ to switch on" | Hold END: switch on |
 | `low-battery` | Dialog at 10 %: "Battery low. 8 % left. Connect the charger." | Left softkey: OK |
+
+**In the firmware (T6.4):**
+- `boot` is on from the moment powerd has brought the display up until the services have started
+  (at least 1.5 s), also after switching on from `charging`.
+- `shutdown` shows the steps in the order they happen: "Stopping audio" (only with something
+  playing or paused; the UI stops audiod) then "Saving files" (powerd syncs). The page shows them
+  the other way round.
+- `charging` pulses the level as the page does (opacity 55–100 %, `chargePulseMs` 2.4 s), only
+  while the screen is lit.
+- `low-battery` comes again every 5 minutes while the level stays at or below 10 % (powerd); an
+  alert that comes during the boot screen waits for it to close.
 | `battery-empty` | Dialog at 3 %: "Switching off in N s", counting down, then shutdown; plugging in the charger cancels it | – |
 | `keypad-locked` | Keypad-lock overlay with the unlock hint | Hold `#`: unlock |
 
@@ -303,7 +323,9 @@ Mockups: "Telephony" group, *SIM PIN, the card asks*, *four digits typed*, *wron
 - **Focus:** a full-width accent bar with `onAccent` text and icons. Secondary text on it is 78 %
   opaque.
 - **Wallpaper:** the idle screen's is a dark gradient with a coral glow and faint rings in the
-  bottom left corner. In the firmware it is an image, not drawn.
+  bottom left corner. In the firmware it is an image, not drawn. A picture of the user's (JPEG or
+  PNG, `fw89_wallpaper_set`) replaces it: mediad's decoders fit it to the screen, cropping the
+  middle, once, and the result is kept as RGB565 in `/data/settings/wallpaper` (T6.1).
 - **Covers:** in the mockup they are drawn shapes standing in for embedded art. Songs without art
   get a neutral placeholder with a note icon.
 - **Type:** two densities, `compact` and `regular`:

@@ -14,6 +14,8 @@
  *   date=YYYY-MM-DD  fixed date
  *   lang=en|ru       interface language
  *   theme=dark|light
+ *   build=fixed|real fw89_device_info's commit and build date fixed (About's goldens), or real
+ *   audio.*          ignored: audiod's (services/audiod/src/out_dsp.c)
  * Status ("fw89 ui-status KEY=VALUE ..."; batt and charging override powerd's from then on,
  * card storaged's until its next event, play until audiod publishes playback):
  *   batt=0..100  charging=0|1  card=0|1  play=none|paused|playing  locked=0|1  h24=0|1
@@ -48,6 +50,9 @@ static bool parse_int(const char *v, int lo, int hi, int *out) {
 
 static bool set_test(const char *k, const char *v) {
 	int h, m;
+	/* audiod reads its own keys from the same files (services/audiod/src/out_dsp.c). */
+	if (!strncmp(k, "audio.", 6))
+		return true;
 	if (!strcmp(k, "trace"))
 		return parse_bool(v, &ui_test.trace);
 	if (!strcmp(k, "noanim"))
@@ -93,6 +98,12 @@ static bool set_test(const char *k, const char *v) {
 			}
 		}
 		return false;
+	}
+	if (!strcmp(k, "build")) {
+		if (strcmp(v, "fixed") && strcmp(v, "real"))
+			return false;
+		ui_test.build_fixed = !strcmp(v, "fixed");
+		return true;
 	}
 	if (!strcmp(k, "theme")) {
 		if (!strcmp(v, "dark"))
@@ -192,7 +203,7 @@ int ui_status_set(int argc, char *argv[], const char **bad) {
 }
 
 void ui_now(int *hour, int *min, int *wday, int *mday, int *mon, int *year) {
-	time_t t = time(NULL);
+	time_t t = time(NULL) + (time_t)ui_status.tz_min * 60;
 	struct tm tm;
 	gmtime_r(&t, &tm);
 	if (ui_test.clock_min >= 0) {

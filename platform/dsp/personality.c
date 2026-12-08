@@ -461,6 +461,7 @@ static const struct dsp_personality personalities[] = {
                 .graphs = el71_graphs,
                 .n_graphs = sizeof(el71_graphs) / sizeof(el71_graphs[0]),
                 .volume = 10,
+                .fw89_code = true,
         },
         {
                 .name = "s75-0801",

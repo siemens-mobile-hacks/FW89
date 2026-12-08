@@ -1,0 +1,318 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+"""Settings and About in the emulator (doc/tasks/T6.3-settings-about.md, "Acceptance").
+
+One instance per board, FW89's debug image on the user's fullflash, with the serial console, the
+PMIC trace and the audio captured as WAV:
+  1. `fw89 sys` gives every phone setting at its default.
+  2. test/ui/settings.walk: every Settings and About screen against
+     test/emu/<board>/goldens/settings-*.png; it ends with Reset settings.
+  3. Persistence: a key script changes every setting through the screens; `fw89 sys` reads them
+     back; the emulator restarts (monitor system_reset, which keeps the flash) and they hold.
+  4. Effects: the brightness is LIGHT_PWM1 in the PMIC trace (after the change and after the
+     restart); the language is the screenshot settings-restart-ru after the restart; the volume
+     is the RMS of confirm beeps (`fw89 audio beep 1`, its 1320 Hz part, inside the S75 stock
+     graph's passband) in the WAV: lower after the change, the same after the restart. The S75's
+     capture doesn't follow the loudspeaker gain
+     (doc/emu-gaps/2026-12-07-s75-loudspeaker-gain-not-captured.md): its levels are printed, not
+     judged.
+  5. `fw89 sys reset`: every setting back at its default, the beep level and LIGHT_PWM1 as at
+     the start; after another restart still so.
+The instance is always stopped. Screenshots: build/run/<name>/settings-*.png.
+
+  test/emu/settings_test.py --board el71|s75 [--name N] [--no-build] [--update-goldens]
+"""
+import argparse
+import os
+import re
+import sys
+import time
+from pathlib import Path
+
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools/emu'))
+import audio  # noqa: E402
+from uidemo import EMU, FW89IMG, ROOT, Phone, emu_ok, run, walk  # noqa: E402
+
+TRACE = re.compile(r'^\[\s*([0-9.]+)\]\s+\[(\w+)\]\s+(READ|WRITE)\[\d\]\s+([0-9A-Fa-f]+):\s+'
+                   r'([0-9A-Fa-f]+)')
+LIGHT_PWM1 = 0x12  # doc/hw/display.md
+PWM = [0, 8, 16, 28, 40, 64]  # backlight levels 0-5 (platform/display)
+BOOTED = re.compile(rb'fw89_main: bus OK\r?\n')
+CFG = 'test-cfg noanim=1 hold=1 clock=14:41 date=2026-12-06 theme=dark build=fixed'
+STATUS = 'ui-status batt=76 card=1 play=none charging=0 locked=0'
+
+DEFAULTS = {'language': '0', 'clock_24h': '1', 'timezone_min': '0', 'volume': '9',
+            'key_tones': '8', 'eq': '0', 'pause_on_unplug': '1', 'brightness': '5',
+            'backlight_s': '30', 'autolock_s': '60', 'legacy_cp1251': '0', 'key_clicks': '0',
+            'slider_lock': '1'}
+CHANGED = {'language': '1', 'clock_24h': '0', 'timezone_min': '180', 'volume': '4',
+           'key_tones': '10', 'eq': '1', 'pause_on_unplug': '0', 'brightness': '3',
+           'backlight_s': '120', 'autolock_s': '120', 'legacy_cp1251': '1', 'key_clicks': '1',
+           'slider_lock': '0'}
+
+
+
+def menu_digit(app):
+    """The digit of an app's row in the debug menu: the apps of FW89_APP_ORDER in apps/ first."""
+    order = re.search(r'set\(FW89_APP_ORDER ([^)]*)\)', (ROOT / 'CMakeLists.txt').read_text())
+    built = [a for a in order.group(1).split() if (ROOT / 'apps' / a).is_dir()]
+    return str(built.index(app) + 1)
+
+
+SETTINGS_DIGIT = menu_digit('settings')
+# From the home screen to every change of CHANGED, through the screens (rows as in
+# apps/settings; Up and Down skip section rows).
+SCRIPT_SOUND = ['center', SETTINGS_DIGIT, 'center', 'left', 'left', 'left', 'left', 'left', 'down',
+                'right', 'right', 'down', 'center', 'down', 'center', 'down', 'center',
+                'soft_right', 'down', 'center', 'soft_right']
+SCRIPT_DISPLAY = ['down', 'center', 'left', 'left', 'down', 'center', 'down', 'down', 'center',
+                  'soft_right', 'soft_right']
+SCRIPT_TIME = ['down', 'center', 'down', 'down', 'center', 'down'] + ['right'] * 6 + ['soft_right']
+SCRIPT_KEYPAD = ['down', 'down', 'center', 'down', 'center']
+SCRIPT_SLIDER = ['down', 'down', 'center']
+# Language last: Windows-1251, then Русский (every screen is built again).
+SCRIPT_LANGUAGE = ['soft_right', 'up', 'center', 'down', 'down', 'down', 'center', 'up', 'up',
+                   'center', 'soft_right', 'end']
+
+
+def sys_values(phone, failures, label):
+    """`fw89 sys`: {name: value} ("-" for none), or None."""
+    start = phone.size()
+    if not emu_ok('serial', phone.name, '--send', r'fw89 sys\r', '--expect',
+                  r'sys: (OK|FAIL)[^\r\n]*\r?\n', '--timeout', 30):
+        failures.append(f'{label}: no answer to "fw89 sys"')
+        return None
+    text = phone.log.read_bytes()[start:].decode(errors='replace')
+    m = re.search(r'sys:((?: \w+=-?[\d-]+)+)\r?\n', text)
+    if not m:
+        failures.append(f'{label}: no values from "fw89 sys"')
+        return None
+    values = dict(kv.split('=') for kv in m.group(1).split())
+    print(f'{label}: {m.group(0).strip()}', flush=True)
+    return values
+
+
+def check_values(phone, want, failures, label, slider):
+    got = sys_values(phone, failures, label)
+    if got is None:
+        return
+    want = dict(want)
+    if not slider:
+        want['slider_lock'] = '-'
+    for k, v in want.items():
+        if got.get(k) != v:
+            failures.append(f'{label}: {k}={got.get(k)}, expected {v}')
+
+
+def pwm_writes(rundir):
+    """LIGHT_PWM1 values written in the trace, per start (CPU Reset splits them)."""
+    p = rundir / 'trace.log'
+    starts = [[]]
+    for line in p.read_text(errors='replace').splitlines() if p.exists() else []:
+        if line.startswith('CPU Reset') and starts[-1]:
+            starts.append([])
+        m = TRACE.match(line)
+        if m and m.group(2) == 'PMIC' and m.group(3) == 'WRITE' and \
+                int(m.group(4), 16) == LIGHT_PWM1:
+            starts[-1].append(int(m.group(5), 16))
+    return starts
+
+
+def check_pwm(rundir, level, failures, label):
+    starts = pwm_writes(rundir)
+    last = starts[-1][-1] if starts[-1] else None
+    print(f'{label}: LIGHT_PWM1 last {last} (brightness {level}: {PWM[level]}), '
+          f'{len(starts)} start(s)', flush=True)
+    if last != PWM[level]:
+        failures.append(f'{label}: LIGHT_PWM1 {last}, expected {PWM[level]} (brightness {level})')
+
+
+def wav_size(wav):
+    return wav.stat().st_size if wav.exists() else 0
+
+
+def beep_db(phone, rundir, failures, label):
+    """The level of three confirm beeps: the loudest 20 ms of their 1320 Hz part, in dBFS."""
+    wav = rundir / 'audio.wav'
+    before = wav_size(wav)
+    for _ in range(3):
+        if phone.console(['audio', 'beep', '1']):
+            failures.append(f'{label}: "fw89 audio beep 1" failed')
+            return None
+        time.sleep(0.4)
+    # The capture grows only while the DSP plays: wait until it stops growing.
+    size, still = wav_size(wav), time.monotonic()
+    deadline = time.monotonic() + 30
+    while time.monotonic() < deadline and time.monotonic() - still < 2:
+        time.sleep(0.2)
+        if wav_size(wav) != size:
+            size, still = wav_size(wav), time.monotonic()
+    rate, x = audio.read_wav(wav)
+    frame = 2 * x.shape[1] if x.ndim == 2 else 2
+    first = max(0, (before - 44) // frame - rate // 10)
+    y = audio.mono(x)[first:]
+    if len(y) < rate // 10:
+        failures.append(f'{label}: no audio in the capture after the beeps')
+        return None
+    spec = np.fft.rfft(y)
+    f = np.fft.rfftfreq(len(y), 1 / rate)
+    spec[(f < 1200) | (f > 1440)] = 0
+    band = np.fft.irfft(spec, len(y))
+    n = rate // 50
+    w = band[:len(band) // n * n].reshape(-1, n)
+    db = audio.to_db(np.sqrt(np.mean(np.square(w), axis=1)).max())
+    print(f'{label}: confirm beep {db:.1f} dBFS', flush=True)
+    return db
+
+
+def keys(phone, specs, failures, label):
+    for k in specs:
+        err = phone.key(k)
+        if err:
+            failures.append(f'{label}: {err}')
+            return False
+    return True
+
+
+def setup_ui(phone, failures, label):
+    phone.traced = False
+    for cmd in (CFG.replace('test-cfg ', 'test-cfg trace=1 '), STATUS):
+        err = phone.command(cmd)
+        if err:
+            failures.append(f'{label}: {err}')
+            return False
+    phone.traced = True
+    return True
+
+
+def restart(phone, failures, label):
+    start = phone.size()
+    emu_ok('mon', phone.name, 'system_reset')
+    if not phone.wait(BOOTED, start, 120):
+        failures.append(f'{label}: FW89 did not start again')
+        return False
+    log = phone.log.read_bytes()[start:]
+    if b'input: END held at start' in log and not phone.wait(
+            re.compile(rb'input: END released\r?\n'), start, timeout=60):
+        failures.append(f'{label}: no "input: END released"')
+        return False
+    phone.releases = 0
+    phone.path = None
+    return setup_ui(phone, failures, label)
+
+
+def shot(phone, a, rundir, name, failures):
+    out = rundir / f'settings-{name}.png'
+    golden = ROOT / 'test/emu' / a.board / 'goldens' / out.name
+    if a.update_goldens:
+        if emu_ok('shot', phone.name, out):
+            golden.write_bytes(out.read_bytes())
+        else:
+            failures.append(f'screenshot {out.name} failed')
+    elif not emu_ok('shot', phone.name, out, '--compare', golden,
+                    '--diff', out.with_name(out.stem + '-diff.png')):
+        failures.append(f'{out.name} differs from {golden.relative_to(ROOT)}')
+
+
+def check(a, base):
+    failures = []
+    out = ROOT / 'build' / f'{a.board}-debug'
+    if not a.no_build:
+        run([sys.executable, str(ROOT / 'tools/fw89.py'), 'build', '--board', a.board, '--debug'])
+    flash = out / 'flash-test-settings.bin'
+    run([FW89IMG, 'build-flash', '--flashmap', out / 'gen/flashmap.json', '--base', base,
+         '--image', out / f'fw89-{a.board}.img', '--out', flash])
+    name = a.name or f'settings-{a.board}'
+    rundir = ROOT / 'build/run' / name
+    slider = a.board == 'el71'
+    # doc/emu-gaps/2026-12-07-s75-loudspeaker-gain-not-captured.md
+    levels_judged = a.board != 's75'
+    run(EMU + ['start', name, '--device', f'siemens-{a.board}', '--flash', flash, '--serial',
+               '--wav', '--trace-io', 'PMIC', '--trace-time'])
+    try:
+        phone = Phone(name, a.board)
+        if not phone.wait(BOOTED, 0, 90):
+            return ['no "fw89_main: bus OK"']
+        if b'input: END held at start' in phone.log.read_bytes() and not phone.wait(
+                re.compile(rb'input: END released\r?\n'), 0, timeout=60):
+            return ['no "input: END released"']
+        check_values(phone, DEFAULTS, failures, 'defaults', slider)
+        walk(phone, a, rundir, failures, ROOT / 'test/ui/settings.walk')
+        check_values(phone, DEFAULTS, failures, 'after the walk', slider)
+        level_default = beep_db(phone, rundir, failures, 'default volume')
+
+        if not setup_ui(phone, failures, 'script') or not keys(
+                phone, SCRIPT_SOUND + SCRIPT_DISPLAY, failures, 'script'):
+            return failures
+        check_pwm(rundir, 3, failures, 'brightness 3')
+        script = SCRIPT_TIME + SCRIPT_KEYPAD + (SCRIPT_SLIDER if slider else []) + \
+            SCRIPT_LANGUAGE
+        if not keys(phone, script, failures, 'script'):
+            return failures
+        check_values(phone, CHANGED, failures, 'changed', slider)
+        level_changed = beep_db(phone, rundir, failures, 'volume 4')
+
+        if restart(phone, failures, 'restart'):
+            check_values(phone, CHANGED, failures, 'after restart', slider)
+            check_pwm(rundir, 3, failures, 'after restart')
+            level_kept = beep_db(phone, rundir, failures, 'volume 4 after restart')
+            if keys(phone, ['center', SETTINGS_DIGIT], failures, 'restart') and phone.path != \
+                    'settings/settings':
+                failures.append(f'restart: front is {phone.path}, expected settings/settings')
+            shot(phone, a, rundir, 'restart-ru', failures)
+            keys(phone, ['end'], failures, 'restart')
+            if levels_judged and None not in (level_default, level_changed, level_kept):
+                if level_changed > level_default - 6:
+                    failures.append(f'volume: {level_changed:.1f} dBFS at 4 vs '
+                                    f'{level_default:.1f} at 9, want at least 6 dB lower')
+                if abs(level_kept - level_changed) > 1.5:
+                    failures.append(f'volume: {level_kept:.1f} dBFS after the restart vs '
+                                    f'{level_changed:.1f} before (+-1.5 dB)')
+
+        start = phone.size()
+        if not emu_ok('serial', name, '--send', r'fw89 sys reset\r', '--expect',
+                      r'sys: (OK|FAIL)[^\r\n]*\r?\n', '--timeout', 30) or \
+                b'sys: OK' not in phone.log.read_bytes()[start:]:
+            failures.append('reset: "fw89 sys reset" failed')
+        check_values(phone, DEFAULTS, failures, 'reset', slider)
+        check_pwm(rundir, 5, failures, 'reset')
+        level_reset = beep_db(phone, rundir, failures, 'volume after reset')
+        if levels_judged and None not in (level_default, level_reset) and \
+                abs(level_reset - level_default) > 1.5:
+            failures.append(f'reset: beep {level_reset:.1f} dBFS vs {level_default:.1f} '
+                            'at the start (+-1.5 dB)')
+        if restart(phone, failures, 'restart after reset'):
+            check_values(phone, DEFAULTS, failures, 'reset after restart', slider)
+            check_pwm(rundir, 5, failures, 'reset after restart')
+    finally:
+        emu_ok('stop', name)
+    for line in phone.log.read_text(errors='replace').splitlines():
+        if line.startswith('ui: FAIL') or line.startswith('fw89_main: ui -'):
+            failures.append(line.strip())
+    return failures
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    p.add_argument('--board', required=True, choices=['el71', 's75'])
+    p.add_argument('--base', help='fullflash (default: $FW89_FULLFLASH_<BOARD>)')
+    p.add_argument('--name', help='emulator instance (default: settings-<board>)')
+    p.add_argument('--no-build', action='store_true', help='use the existing image')
+    p.add_argument('--update-goldens', action='store_true',
+                   help='write the screenshots to the goldens instead of comparing')
+    a = p.parse_args()
+    base = a.base or os.environ.get(f'FW89_FULLFLASH_{a.board.upper()}')
+    if not base:
+        sys.exit(f'settings_test: set FW89_FULLFLASH_{a.board.upper()} or --base')
+    failures = check(a, str(Path(base).resolve()))
+    for f in failures:
+        print(f'FAIL {a.board}: {f}')
+    print(f'{"PASS" if not failures else "FAIL"} {a.board}: settings')
+    sys.exit(1 if failures else 0)
+
+
+if __name__ == '__main__':
+    main()

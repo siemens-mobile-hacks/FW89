@@ -1,0 +1,73 @@
+/* SPDX-License-Identifier: MIT */
+/*
+ * File operations of the Files app, off the UI thread: copy, move and delete of a file or a
+ * folder tree, with progress, cancel, and clean-up of a partial copy. POSIX only (it has host
+ * tests: test/host/apps/test_fop.c).
+ *
+ * A copy (or a move to another drive) writes a new tree at dst, which must not exist; when it
+ * fails or is cancelled, everything written there is removed again, so dst never holds a partial
+ * file. A move on one drive is a rename. A move to another drive copies, then deletes the source;
+ * if that delete fails, the copy stays and the error is reported.
+ */
+#pragma once
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#define FOP_PATH_MAX 512
+
+enum fop_kind {
+	FOP_COPY,
+	FOP_MOVE,
+	FOP_DELETE,
+};
+
+struct fop_scan {
+	uint32_t files;      /* regular files */
+	uint32_t dirs;       /* folders, the top one included */
+	uint64_t bytes;      /* of the files */
+	size_t name_max;     /* the longest name in bytes, the top one included */
+	char long_name[256]; /* that name (cut at 255 bytes) */
+};
+
+/* Counts what path holds (itself if a file). 0 or a negative errno. */
+int fop_scan(const char *path, struct fop_scan *out);
+
+/*
+ * The bytes a copy of scan needs on a file system with blocks of bsize bytes: each file rounded
+ * up to whole blocks, and each folder `dir_blocks` blocks (2 on littlefs, 1 on FAT).
+ */
+uint64_t fop_need(const struct fop_scan *scan, uint64_t bsize, unsigned dir_blocks);
+
+/* dir/name into out, or dir/"base (2).ext", "(3)", ... when that is taken (a folder's name has
+   no extension). 0, -ENAMETOOLONG, or -EEXIST when 999 are taken. */
+int fop_unique(const char *dir, const char *name, bool is_dir, char *out, size_t len);
+
+/* Deletes path and everything in it now, on the calling thread. 0 or the first error. */
+int fop_remove_tree(const char *path);
+
+struct fop_progress {
+	char item[256]; /* the name of the file being worked on */
+	uint32_t index; /* 1-based number of that file */
+	uint32_t files; /* of the scan */
+	uint64_t done;  /* bytes copied (copy, move to another drive) */
+	uint64_t total; /* bytes of the scan */
+	bool finished;
+	int err; /* when finished: 0, -ECANCELED or a negative errno */
+};
+
+typedef struct fop fop;
+
+/*
+ * Starts kind on a thread: src is a file or folder; dst the new path (copy, move; NULL for
+ * delete), scan what fop_scan said about src. prio > 0 sets the thread's priority (SCHED_FIFO).
+ * NULL with *err set on failure.
+ */
+fop *fop_start(int kind, const char *src, const char *dst, const struct fop_scan *scan, int prio,
+        int *err);
+void fop_get(fop *op, struct fop_progress *out);
+/* Asks the operation to stop at the next file piece. */
+void fop_cancel(fop *op);
+/* Waits for the thread to end and frees op; returns its result (see fop_progress.err). */
+int fop_finish(fop *op);

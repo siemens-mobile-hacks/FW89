@@ -61,6 +61,7 @@ PITCH_TOL = 0.005
 EQ_BAND = (40.0, 80.0)
 EQ_WANT_DB, EQ_TOL_DB = 6.0, 1.0
 SEEK_MS, SEEK_TOL_MS = 60000, 100
+NL = r'\r?\n'
 STATUS = re.compile(r'audio: status state=(\w+) pos=(\d+) dur=(\d+) track=(\d+) format=\d+ '
                     r'rate=(\d+) channels=(\d+) out_rate=(\d+) output=(\w+)')
 
@@ -106,6 +107,13 @@ def tone(rate, seconds, freq, channels):
 
 def ff(*args):
     run(['ffmpeg', '-nostdin', '-v', 'error', '-y', *args])
+
+
+def build_host_tools(targets):
+    """test/host's tools (in build/host, shared with check.sh's host tier)."""
+    if not (HOST / 'CMakeCache.txt').exists():
+        run(['cmake', '-S', ROOT / 'test/host', '-B', HOST], stdout=subprocess.DEVNULL)
+    run(['cmake', '--build', HOST, '--target', *targets], stdout=subprocess.DEVNULL)
 
 
 def make_fixtures(board, data, src):
@@ -183,20 +191,23 @@ class Phone:
         self.keys = {role: QEMU_KEYS[key] for role, key in roles.items()}
 
     def cmd(self, line, expect, timeout=30):
+        """Sends LINE and returns the match of EXPECT (as emu.py prints it, without a final line
+        end). EXPECT ends in NL wherever its value is read: emu.py matches serial.log as it
+        is written, so without it a line still being written can match."""
         r = emu('serial', self.name, '--send', line + r'\r', '--expect', expect, '--timeout',
                 timeout, capture=True)
         if r.returncode != 0:
             return None
         m = re.search(r"serial: '(.*)'", r.stdout)
-        return m.group(1) if m else ''
+        return re.sub(r'(\\r)?\\n$', '', m.group(1)) if m else ''
 
     def audio(self, args, timeout=30):
-        out = self.cmd(f'fw89 audio {args}', rf'audio: {args.split()[0]} -?\d+', timeout)
+        out = self.cmd(f'fw89 audio {args}', rf'audio: {args.split()[0]} -?\d+' + NL, timeout)
         m = re.search(r'(-?\d+)$', out or '')
         return int(m.group(1)) if m else None
 
     def status(self):
-        text = self.cmd('fw89 audio status', r'audio: status state=[^\r\n]*', 15)
+        text = self.cmd('fw89 audio status', r'audio: status state=[^\r\n]*' + NL, 15)
         m = STATUS.search(text or '')
         if not m:
             return None
@@ -205,8 +216,8 @@ class Phone:
                 'output': m.group(8)}
 
     def stats(self):
-        a = self.cmd('fw89 audio stats', r'audio: stats under[^\r\n]*', 15) or ''
-        b = self.cmd('fw89 audio stats', r'audio: cache [^\r\n]*', 15) or ''
+        a = self.cmd('fw89 audio stats', r'audio: stats under[^\r\n]*' + NL, 15) or ''
+        b = self.cmd('fw89 audio stats', r'audio: cache [^\r\n]*' + NL, 15) or ''
         return a + ' ' + b
 
     def play_through(self, path, timeout=60):
@@ -504,7 +515,7 @@ def el71_underruns(a, flash, failures):
         stop.set()
         t.join()
         stats = ph.stats()
-        dsp = ph.cmd('fw89 dsp-info', r'dsp-info: pcm[^\r\n]*', 15) or ''
+        dsp = ph.cmd('fw89 dsp-info', r'dsp-info: pcm[^\r\n]*' + NL, 15) or ''
         print(f'underruns: {presses[0]} key presses, {len(screens)} different screens seen; '
               f'{stats}')
         if len(screens) < 2:
@@ -554,7 +565,8 @@ def main():
     p.add_argument('--board', required=True, choices=['el71', 's75'])
     p.add_argument('--base', help='fullflash (default: $FW89_FULLFLASH_<BOARD>)')
     p.add_argument('--name', help='emulator instance prefix (default: audiod-test-<board>)')
-    p.add_argument('--no-build', action='store_true', help='use the existing image')
+    p.add_argument('--no-build', action='store_true',
+                   help='use the existing image and host tools (build/host)')
     p.add_argument('--quick', action='store_true', help='skip the 3-minute underrun run')
     a = p.parse_args()
     a.name = a.name or f'audiod-test-{a.board}'
@@ -564,18 +576,14 @@ def main():
     out = ROOT / 'build' / f'{a.board}-debug'
     if not a.no_build:
         run([sys.executable, ROOT / 'tools/fw89.py', 'build', '--board', a.board, '--debug'])
-    if not (HOST / 'CMakeCache.txt').exists():
-        run(['cmake', '-S', ROOT / 'test/host', '-B', HOST], stdout=subprocess.DEVNULL)
-    run(['cmake', '--build', HOST, '--target', 'audiod_render', 'amrtool'],
-        stdout=subprocess.DEVNULL)
+        build_host_tools(['audiod_render', 'amrtool'])
+    elif not RENDER.exists():
+        sys.exit(f'audiod_test: --no-build, but {RENDER.relative_to(ROOT)} does not exist')
     data, ref_dir, fx = fixtures(a.board, out)
     # Without the built-in samples, so mediad has nothing to index while audiod is measured.
-    run([sys.executable, ROOT / 'tools/fw89.py', 'flash', '--board', a.board, '--debug',
-         '--base', Path(base).resolve(), '--data-dir', data, '--no-samples'])
     flash = out / 'audiod-test' / 'flash.bin'
-    shutil.copy(out / 'flash.bin', flash)
-    if (out / 'flash.bin.esn').exists():
-        shutil.copy(out / 'flash.bin.esn', flash.with_name('flash.bin.esn'))
+    run([sys.executable, ROOT / 'tools/fw89.py', 'flash', '--board', a.board, '--debug',
+         '--base', Path(base).resolve(), '--data-dir', data, '--no-samples', '--out', flash])
     failures = []
     if a.board == 'el71':
         el71_main(a, flash, ref_dir, fx, failures)

@@ -223,6 +223,9 @@ On the EL71 the same with `el71` in the paths.
 
 ## Hardware instructions (for T7.4)
 
+The full staged procedure, with each stage's status and what to watch, is
+[hardware-bringup.md](hardware-bringup.md); the steps below are its common part.
+
 1. **Before:** charger unplugged; battery charged; the cable in the phone's connector and the
    FT232R in the PC; the phone **switched off**. Build the payloads on the PC first.
 2. **Enter UART boot:** run the `boot.sh` line. It prints `Waiting for BootROM...`, sends the
@@ -255,8 +258,8 @@ On the EL71 the same with `el71` in the paths.
    (screen and backlight stay dark, the console keeps working); on the EL71 `fw89_main: ui 0` and
    the screen lights at its lowest level.
 4. **Stop and investigate, don't retry blindly, if:**
-   - `EBL code is denied by bootloader.`: the chip is a secure-boot (r17) part; the bsp's
-     unsigned preloader is refused and nothing ran. FW89 has no signed path (and won't forge one).
+   - `EBL code is denied by bootloader.`: the chip has secure boot enabled (a fuse, not the
+     revision: the owner's EL71 is r17 and not secure); the bsp's unsigned preloader is refused and nothing ran. FW89 has no signed path (and won't forge one).
    - nothing after `Waiting for BootROM...`: wrong port, cable not seated, or the key press came
      too early or late; take the battery out, put it back, try again.
    - `Timeout, preloader is not responding.` right after `CPU detected`: the speed switch was

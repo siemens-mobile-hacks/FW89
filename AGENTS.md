@@ -43,6 +43,11 @@ registers. `apps/` sees only `sdk/include/fw89` and POSIX. The full table is in
 
 - Testing is done in pmb887x-emu, on a copy of the user's fullflash. The original files are
   never written.
+- Every emulator acceptance test is one `emu_test` line in `scripts/check.sh`. The tests run in
+  parallel: each takes `--board`, `--name` and `--no-build`, builds nothing shared (shared
+  inputs go into `emu_prepare`), writes only its own files and judges time by the phone's clock,
+  not the host's, or is marked `--alone`
+  ([doc/development.md](doc/development.md#emulator-tests-in-checksh)).
 - Emulator bugs and missing hardware models are not worked around. Write the problem up in
   `doc/emu-gaps/` with a minimal reproducer, say so in your report, and stop work on that item.
   Do not send patches or reports to the emulator or bsp projects yourself: the owner forwards

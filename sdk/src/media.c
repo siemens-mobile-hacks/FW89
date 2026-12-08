@@ -56,7 +56,7 @@ static bool open_index(void) {
 
 /* --- Requests ------------------------------------------------------------------------------- */
 
-static int call(uint16_t type, const struct mediad_msg *req, struct mediad_msg *reply) {
+int sdk_media_call(uint16_t type, const struct mediad_msg *req, struct mediad_msg *reply) {
 	struct bus *b = sdk_port_bus();
 	struct bus_msg r;
 	struct mediad_msg m;
@@ -95,13 +95,13 @@ static int item_call(uint16_t type, uint32_t id, uint8_t flag) {
 	memset(&m, 0, sizeof(m));
 	m.u.item.id = id;
 	m.u.item.flag = flag;
-	return call(type, &m, NULL);
+	return sdk_media_call(type, &m, NULL);
 }
 
 int fw89_media_status(struct fw89_media_status *out) {
 	struct mediad_msg r;
 	memset(out, 0, sizeof(*out));
-	int err = call(MEDIAD_REQ_STATUS, NULL, &r);
+	int err = sdk_media_call(MEDIAD_REQ_STATUS, NULL, &r);
 	if (err)
 		return err;
 	out->generation = r.u.status.generation;
@@ -111,7 +111,7 @@ int fw89_media_status(struct fw89_media_status *out) {
 }
 
 int fw89_media_rescan(void) {
-	return call(MEDIAD_REQ_RESCAN, NULL, NULL);
+	return sdk_media_call(MEDIAD_REQ_RESCAN, NULL, NULL);
 }
 
 /* --- Views ---------------------------------------------------------------------------------- */
@@ -140,7 +140,7 @@ uint32_t fw89_media_count(int view, uint32_t parent) {
 		memset(&q, 0, sizeof(q));
 		q.u.query.view = mediad_view(view);
 		q.u.query.parent = parent;
-		return call(MEDIAD_REQ_COUNT, &q, &r) ? 0 : r.u.page.total;
+		return sdk_media_call(MEDIAD_REQ_COUNT, &q, &r) ? 0 : r.u.page.total;
 	}
 	return open_index() ? mdx_view_count(&idx, (enum mdx_view)view, parent) : 0;
 }
@@ -160,7 +160,7 @@ uint32_t fw89_media_ids(int view, uint32_t parent, uint32_t offset, uint32_t *id
 		q.u.query.parent = parent;
 		q.u.query.offset = offset + got;
 		q.u.query.n = n - got < MEDIAD_PAGE_MAX ? n - got : MEDIAD_PAGE_MAX;
-		if (call(MEDIAD_REQ_PAGE, &q, &r) || r.u.page.n == 0)
+		if (sdk_media_call(MEDIAD_REQ_PAGE, &q, &r) || r.u.page.n == 0)
 			break;
 		memcpy(ids + got, r.u.page.ids, r.u.page.n * sizeof(uint32_t));
 		got += r.u.page.n;
@@ -344,7 +344,7 @@ int fw89_media_now(struct fw89_now *out) {
 	struct mediad_msg r;
 	memset(out, 0, sizeof(*out));
 	out->song = out->pos = FW89_MEDIA_NONE;
-	int err = call(MEDIAD_REQ_NOW, NULL, &r);
+	int err = sdk_media_call(MEDIAD_REQ_NOW, NULL, &r);
 	if (err)
 		return err;
 	out->song = r.u.now.track;
@@ -368,7 +368,7 @@ int fw89_media_play(int view, uint32_t parent, uint32_t index) {
 	m.u.query.view = mediad_view(view);
 	m.u.query.parent = top_level(view) ? MDX_NONE : parent;
 	m.u.query.offset = index;
-	return call(MEDIAD_REQ_QUEUE_SET, &m, NULL);
+	return sdk_media_call(MEDIAD_REQ_QUEUE_SET, &m, NULL);
 }
 
 int fw89_media_play_file(const char *path) {
@@ -390,18 +390,18 @@ int fw89_media_play_pause(void) {
 		if (p.state == FW89_PLAY_PAUSED)
 			return fw89_audio_play();
 	}
-	int err = call(MEDIAD_REQ_PLAY, NULL, NULL);
+	int err = sdk_media_call(MEDIAD_REQ_PLAY, NULL, NULL);
 	if (err == -ERANGE)
 		err = fw89_media_play(FW89_MV_SONGS, FW89_MEDIA_NONE, 0);
 	return err;
 }
 
 int fw89_media_next(void) {
-	return call(MEDIAD_REQ_NEXT, NULL, NULL);
+	return sdk_media_call(MEDIAD_REQ_NEXT, NULL, NULL);
 }
 
 int fw89_media_prev(void) {
-	return call(MEDIAD_REQ_PREV, NULL, NULL);
+	return sdk_media_call(MEDIAD_REQ_PREV, NULL, NULL);
 }
 
 int fw89_media_jump(uint32_t pos) {
@@ -417,7 +417,7 @@ int fw89_media_dequeue(uint32_t pos) {
 }
 
 int fw89_media_clear(void) {
-	return call(MEDIAD_REQ_QUEUE_CLEAR, NULL, NULL);
+	return sdk_media_call(MEDIAD_REQ_QUEUE_CLEAR, NULL, NULL);
 }
 
 int fw89_media_set_shuffle(bool on) {

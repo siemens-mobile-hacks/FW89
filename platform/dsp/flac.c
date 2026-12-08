@@ -1,0 +1,228 @@
+/* SPDX-License-Identifier: MIT */
+/*
+ * FW89's FLAC decoder on the DSP (doc/audiod-decoders.md "FLAC on the DSP"): its code
+ * (dsp/flac/flac.asm, generated into dsp_flac_code.h by dsp/flac/gen.py) is loaded with
+ * WRITE_PROG after each boot, and each frame goes through the reserved pipe:
+ *   WRITE_DSP  the frame as big-endian words, through shared IN, to D:FRAME
+ *   53 FLAC_FRAME
+ *   54 FLAC_RUN until the frame is done; each one's PCM is in shared OUT.
+ * FLAC_RUN raises the DSP-to-ARM line 2 at its end, so the caller sleeps while the DSP decodes.
+ * One frame at a time (flac.lock), with a power hold.
+ *
+ * A frame the DSP refuses (-ENOTSUP) or finds broken (-EBADMSG) goes to the ARM decoder; any other
+ * error turns the DSP decoder off until the next boot of the DSP.
+ *
+ * Serial lines (log):
+ *   dsp: flac code loaded, <words> words at P:<address>
+ *   dsp: flac code not loaded (<errno>)
+ *   dsp: flac decoder off after error <errno>
+ */
+#include <errno.h>
+#include <string.h>
+
+#include <hal/dsp.h>
+#include <hal/os.h>
+#include <platform/dsp.h>
+
+#include "dsp_flac_code.h"
+#include "dsp_internal.h"
+
+/* Shared RAM between the boot records and the PCM buffer (doc/hw/dsp-memory-map.md facts 13-17):
+ * OUT (one slice's PCM) and IN (staging for WRITE_DSP and WRITE_PROG) share it, as a slice's PCM
+ * is read before the next frame is staged. */
+#define OUT         (FW89_DSP_FLAC_OUT - HAL_DSP_SHARED_DSP)
+#define OUT_WORDS   (2u * (FW89_DSP_FLAC_BUDGET_MAX + 32u))
+#define IN          OUT
+#define IN_WORDS    0x200u
+#define FRAME_WORDS ((FW89_DSP_FLAC_STATE_PAGE << 8) - FW89_DSP_FLAC_FRAME)
+#define IRQ_LINE    2u
+#define RUN_WAIT_MS 20u
+
+_Static_assert(OUT + OUT_WORDS <= DSP_PCM_BUFFER, "a slice's PCM ends before the PCM buffer");
+_Static_assert(IN + IN_WORDS <= DSP_PCM_BUFFER, "IN ends before the PCM buffer");
+_Static_assert(DSP_FLAC_MAX_FRAME / 2u + 4u <= FRAME_WORDS, "the longest frame fits D:FRAME");
+
+enum { RUN_MORE, RUN_DONE, RUN_ERROR };
+
+static struct {
+	bool init;
+	bool loaded;
+	hal_mutex_t lock;
+	hal_sem_t done;
+	uint16_t words[IN_WORDS];
+	struct dsp_flac_stats stats;
+} flac;
+
+static void run_done(int irq, void *arg) {
+	(void)irq;
+	(void)arg;
+	hal_sem_post(&flac.done);
+}
+
+int dsp_flac_init(void) {
+	const struct dsp_personality *p = dsp_current_personality();
+
+	if (!p || !p->fw89_code)
+		return -ENOTSUP;
+	hal_mutex_init(&flac.lock);
+	hal_sem_init(&flac.done, 0);
+	int ret = hal_dsp_irq_attach(IRQ_LINE, run_done, NULL);
+	if (ret < 0) {
+		hal_log(HAL_LOG_WARN, "dsp: flac code not loaded (%d)", ret);
+		return ret;
+	}
+	flac.init = true;
+	return 0;
+}
+
+static int write_prog(uint16_t address, const uint16_t *data, size_t n) {
+	for (size_t done = 0; done < n;) {
+		size_t chunk = n - done < IN_WORDS ? n - done : IN_WORDS;
+		const uint16_t params[] = {IN, (uint16_t)(address + done), (uint16_t)chunk};
+
+		hal_dsp_shared_write(IN, data + done, chunk);
+		int ret = dsp_pipe_command(
+		        DSP_PIPE_RESERVED, DSP_CMD_WRITE_PROG, params, 3, NULL, 0, NULL);
+		if (ret < 0)
+			return ret;
+		done += chunk;
+	}
+	return 0;
+}
+
+void dsp_flac_load(void) {
+	unsigned int words = 0;
+	int ret = 0;
+
+	if (!flac.init)
+		return;
+	flac.loaded = false;
+	/* Code first, routes last: no route points at code that isn't there yet. */
+	for (int routes = 0; routes < 2 && ret == 0; routes++) {
+		for (size_t i = 0; i < FW89_DSP_FLAC_RECORDS && ret == 0; i++) {
+			const struct fw89_dsp_record *r = &fw89_dsp_flac_records[i];
+
+			if (r->kind != 0 || r->route != (routes == 1))
+				continue;
+			ret = write_prog(r->address, r->data, r->words);
+			words += r->words;
+		}
+	}
+	if (ret < 0) {
+		hal_log(HAL_LOG_WARN, "dsp: flac code not loaded (%d)", ret);
+		return;
+	}
+	flac.loaded = true;
+	hal_log(HAL_LOG_INFO, "dsp: flac code loaded, %u words at P:%04X", words,
+	        (unsigned int)FW89_DSP_FLAC_FW89_CODE);
+}
+
+bool dsp_flac_available(void) {
+	return flac.init && flac.loaded;
+}
+
+/* The frame into D:FRAME, big-endian words, and FLAC_FRAME. */
+static int send_frame(const struct dsp_flac_frame *f) {
+	uint32_t total = (f->len + 1u) / 2u;
+
+	for (uint32_t at = 0; at < total;) {
+		uint32_t n = total - at < IN_WORDS ? total - at : IN_WORDS;
+
+		for (uint32_t i = 0; i < n; i++) {
+			uint32_t b = 2u * (at + i);
+			uint16_t lo = b + 1u < f->len ? f->data[b + 1u] : 0;
+
+			flac.words[i] = (uint16_t)(f->data[b] << 8 | lo);
+		}
+		hal_dsp_shared_write(IN, flac.words, n);
+		const uint16_t params[] = {IN, (uint16_t)(FW89_DSP_FLAC_FRAME + at), (uint16_t)n};
+		int ret = dsp_pipe_command(DSP_PIPE_RESERVED, DSP_CMD_WRITE_DSP, params, 3, NULL, 0, NULL);
+		if (ret < 0)
+			return ret;
+		at += n;
+	}
+	const uint16_t params[] = {
+	        f->assignment, f->bps, f->header_len, (uint16_t)f->len, f->blocksize};
+	int ret = dsp_pipe_command(DSP_PIPE_RESERVED, DSP_CMD_FLAC_FRAME, params, 5, NULL, 0, NULL);
+	return ret == -EIO ? -ENOTSUP : ret; /* rejected: a channel assignment it doesn't take */
+}
+
+static long run(const struct dsp_flac_frame *f, int16_t *pcm) {
+	const uint16_t budget = FW89_DSP_FLAC_BUDGET_MAX;
+	uint32_t got = 0;
+
+	for (;;) {
+		uint16_t reply[2];
+		uint64_t t0 = hal_time_us();
+
+		while (hal_sem_timedwait(&flac.done, 0))
+			; /* posts of earlier commands that timed out */
+		int ret = dsp_pipe_command(
+		        DSP_PIPE_RESERVED, DSP_CMD_FLAC_RUN, &budget, 1, reply, 2, &flac.done);
+		uint32_t us = (uint32_t)(hal_time_us() - t0);
+
+		flac.stats.slices++;
+		flac.stats.wait_us += us;
+		if (us > flac.stats.max_slice_us)
+			flac.stats.max_slice_us = us;
+		if (ret < 0)
+			return ret;
+		if (reply[0] == RUN_ERROR)
+			return -EBADMSG;
+		if (reply[0] > RUN_ERROR || got + reply[1] > f->blocksize)
+			return -EIO;
+		hal_dsp_shared_read(OUT, (uint16_t *)(void *)(pcm + got * f->channels),
+		        (size_t)reply[1] * f->channels);
+		got += reply[1];
+		if (reply[0] == RUN_DONE)
+			return got == f->blocksize ? (long)got : -EIO;
+	}
+}
+
+long dsp_flac_decode(const struct dsp_flac_frame *f, int16_t *pcm) {
+	long ret;
+
+	if (!flac.init)
+		return -ENOTSUP;
+	if (f->len > DSP_FLAC_MAX_FRAME || f->len < 4u || f->blocksize == 0 || f->channels < 1 ||
+	        f->channels > 2 || f->bps < 4 || f->bps > 16 || f->header_len >= f->len) {
+		flac.stats.refused++;
+		return -ENOTSUP;
+	}
+	hal_mutex_lock(&flac.lock);
+	uint64_t t0 = hal_time_us();
+	ret = dsp_power_hold();
+	if (ret == 0) {
+		if (!flac.loaded)
+			ret = -ENODEV;
+		else if ((ret = send_frame(f)) == 0)
+			ret = run(f, pcm);
+		dsp_power_release();
+	}
+	if (ret < 0 && ret != -ENOTSUP && ret != -EBADMSG && ret != -ENODEV) {
+		/* The DSP didn't answer as it should: leave the rest to the ARM decoder. */
+		flac.loaded = false;
+		hal_log(HAL_LOG_WARN, "dsp: flac decoder off after error %ld", ret);
+	}
+	flac.stats.busy_us += hal_time_us() - t0;
+	if (ret < 0) {
+		flac.stats.refused++;
+	} else {
+		flac.stats.frames++;
+		flac.stats.samples += (uint64_t)ret * f->channels;
+	}
+	hal_mutex_unlock(&flac.lock);
+	return ret;
+}
+
+void dsp_flac_get_stats(struct dsp_flac_stats *out, bool reset) {
+	if (!flac.init) {
+		memset(out, 0, sizeof(*out));
+		return;
+	}
+	hal_mutex_lock(&flac.lock);
+	*out = flac.stats;
+	if (reset)
+		memset(&flac.stats, 0, sizeof(flac.stats));
+	hal_mutex_unlock(&flac.lock);
+}

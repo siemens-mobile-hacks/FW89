@@ -42,10 +42,11 @@ enum fw89_card {
 struct fw89_status {
 	uint8_t battery; /* percent */
 	bool charging;
-	uint8_t card; /* enum fw89_card; mounted at FW89_DIR_CARD (fw89/fs.h) */
-	bool locked;  /* the keypad */
-	bool playing; /* something is playing (the status bar's play icon) */
-	bool queued;  /* something is queued, playing or paused */
+	uint8_t card;        /* enum fw89_card; mounted at FW89_DIR_CARD (fw89/fs.h) */
+	bool locked;         /* the keypad */
+	bool playing;        /* something is playing (the status bar's play icon) */
+	bool queued;         /* something is queued, playing or paused */
+	uint16_t battery_mv; /* the battery's voltage, 0 when unknown */
 	uint8_t registration; /* enum fw89_registration */
 	uint8_t signal;       /* 0 to 4, the status bar's bars from the serving cell's level; 0 when nothing is served */
 	char operator[17];    /* the network's name or MCC-MNC; "" when the stack is off */

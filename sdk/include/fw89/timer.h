@@ -37,6 +37,9 @@ struct fw89_datetime {
 };
 
 void fw89_now(struct fw89_datetime *t);
+/* Sets the clock to t, in the time fw89_now gives (the time zone setting applies; wday is
+   ignored). 0, -EINVAL for a date or time that doesn't exist, or the error of setting it. */
+int fw89_time_set(const struct fw89_datetime *t);
 /* The clock as the status bar shows it: "14:41", or "2:41 PM" with the 12-hour setting. */
 void fw89_format_clock(char *buf, size_t len);
 /* The date as the idle screen shows it, in the interface language: "Sun, 6 Dec". */
