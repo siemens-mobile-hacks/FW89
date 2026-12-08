@@ -28,6 +28,47 @@
 
 #include "osmo_l23_call.h"
 
+/*
+ * The modem app links this file too and has no MNCC: the mobile app's strong definitions of
+ * these take precedence where they exist; the modem's calls are refused here.
+ */
+__attribute__((weak)) int mncc_call(struct osmocom_ms *ms, const char *number, enum gsm_call_type t)
+{
+	(void)ms;
+	(void)number;
+	(void)t;
+	return -ENOTSUP;
+}
+__attribute__((weak)) int mncc_hangup(struct osmocom_ms *ms)
+{
+	(void)ms;
+	return -ENOTSUP;
+}
+__attribute__((weak)) int mncc_answer(struct osmocom_ms *ms)
+{
+	(void)ms;
+	return -ENOTSUP;
+}
+__attribute__((weak)) int mncc_dtmf(struct osmocom_ms *ms, char *dtmf)
+{
+	(void)ms;
+	(void)dtmf;
+	return -ENOTSUP;
+}
+__attribute__((weak)) void mncc_set_cause(struct gsm_mncc *data, int loc, int val)
+{
+	(void)data;
+	(void)loc;
+	(void)val;
+}
+__attribute__((weak)) int mncc_tx_to_cc(void *inst, int msg_type, void *arg)
+{
+	(void)inst;
+	(void)msg_type;
+	(void)arg;
+	return 0;
+}
+
 enum req_op { REQ_DIAL = 0, REQ_ANSWER, REQ_REJECT, REQ_HANGUP, REQ_CLEAR, REQ_DTMF };
 
 struct req {

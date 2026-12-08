@@ -44,6 +44,10 @@ enum gsm_l1_ccch_mode {
 #define GSM_L1_CHAN_SDCCH8(s) (0x40u | (s))
 #define GSM_L1_LINK_SACCH   0x40u /* link_id bit: the slow associated control channel */
 
+/* A packet data channel (GPRS) on timeslot 0xFF: none. Its blocks are CS-1, the DSP's signalling
+ * coding, received on the serving cell's training sequence. */
+#define GSM_L1_PDCH_NONE 0xFFu
+
 /* What a DATA_IND's fire_crc says: 0 the block passed, 1 the DSP flagged it. */
 #define GSM_L1_CRC_OK   0u
 #define GSM_L1_CRC_BAD  1u
@@ -69,6 +73,8 @@ enum gsm_l1_msg_type {
 	GSM_L1_PARAM_REQ,
 	GSM_L1_CRYPTO_REQ,
 	GSM_L1_NEIGH_PM_REQ,
+	GSM_L1_PDCH_REQ,
+	GSM_L1_PDCH_UL_REQ,
 	/* confirmations and indications (the scheduler to the thread side) */
 	GSM_L1_RESET_CONF,
 	GSM_L1_PM_IND,
@@ -77,6 +83,9 @@ enum gsm_l1_msg_type {
 	GSM_L1_DATA_CONF,
 	GSM_L1_DATA_IND,
 	GSM_L1_NEIGH_PM_IND,
+	GSM_L1_PDCH_DL_IND,
+	GSM_L1_PDCH_RTS_IND,
+	GSM_L1_PDCH_UL_CONF,
 };
 
 struct gsm_l1_channel {
@@ -196,6 +205,46 @@ struct gsm_l1_msg {
 			uint8_t n;
 			struct gsm_l1_neigh cells[GSM_L1_NEIGH_MAX];
 		} neigh_pm_ind;
+		/* PDCH_REQ: the packet data channel on tn of the serving cell (tn GSM_L1_PDCH_NONE: off),
+		 * tsc its training sequence. uplink: the upper layers want RTS_INDs (an uplink TBF).
+		 * While it runs, the BCCH and CCCH are not received: the DSP decodes one block at a
+		 * time and the packet channel's blocks cover every frame but the idle ones. */
+		struct {
+			uint8_t tn;
+			uint8_t tsc;
+			uint8_t uplink;
+		} pdch_req;
+		/* PDCH_UL_REQ: a block for the one that starts at fn, one of the RTS_IND's. */
+		struct {
+			uint8_t tn;
+			uint32_t fn;
+			uint8_t block[GSM_L1_BLOCK_BYTES];
+		} pdch_ul;
+		/* PDCH_DL_IND: a block received, its first frame, and the USF of its header. */
+		struct {
+			uint8_t tn;
+			uint32_t fn;
+			uint8_t usf;
+			uint8_t rx_level;
+			uint8_t snr;
+			uint8_t num_biterr;
+			uint8_t fire_crc; /* GSM_L1_CRC_* */
+			uint8_t block[GSM_L1_BLOCK_BYTES];
+		} pdch_dl;
+		/* PDCH_RTS_IND: the next block the layer can transmit starts at fn (a PDCH_UL_REQ for
+		 * it is taken until the frame before), with the USF of the block received last: the
+		 * upper layers transmit only when it is theirs. */
+		struct {
+			uint8_t tn;
+			uint32_t fn;
+			uint8_t usf;
+		} pdch_rts;
+		/* PDCH_UL_CONF: the block went out, its four bursts over. */
+		struct {
+			uint8_t tn;
+			uint32_t fn;
+			uint8_t block[GSM_L1_BLOCK_BYTES];
+		} pdch_conf;
 	};
 };
 
@@ -246,6 +295,31 @@ struct gsm_l1_fbsb_trace {
 	uint8_t outcome;
 };
 bool gsm_l1_fbsb_trace(unsigned int attempt, struct gsm_l1_fbsb_trace *out);
+
+/*
+ * The packet channel's counters, for diagnostics: blocks armed and read, late interrupts taken,
+ * blocks transmitted, RTS_INDs and PDCH_UL_REQs; the last block's frame number and the DSP's
+ * status word as the layer saw it. Any context, not atomically.
+ */
+struct gsm_l1_pdch_trace {
+	uint32_t armed, read, lost, tx, rts, ul_req; /* lost: the DSP's decode ran past the step */
+	uint32_t arm_busy, arm_setup, arm_refused, rejected; /* arming refused here (a block in the
+	                                                     * decoder, the set-up not through, the pipe
+	                                                     * busy); CCH_RX rejected by the DSP */
+	uint32_t tx_late, tx_full;  /* a PDCH_UL_REQ that came too late for its block and the one
+	                            * after, or found no free uplink slot: dropped */
+	uint32_t tx_preempted;     /* data blocks put back for a control block (repeated on the nack) */
+	uint32_t tx_dummy;         /* Packet Uplink Dummy Control Blocks not taken (the network skips them) */
+	uint32_t tx_busy_fn;       /* the frame start a block found a transmit still going out at */
+	uint32_t tx_busy, tx_fail; /* a block's frame start taken by a command still out, or the
+	                            * CCH_TX refused by the DSP: the block is dropped */
+	uint32_t last_fn;
+	uint32_t read_offset; /* frames after the block's first burst that its result was taken */
+	uint8_t uplink;       /* the layer believes an uplink TBF runs (RTS_INDs wanted) */
+	uint32_t rach_fn;     /* the frame the last RACH went out in (the numbering the cell sees) */
+	unsigned int last_status;
+};
+void gsm_l1_pdch_trace(struct gsm_l1_pdch_trace *out);
 
 /*
  * The SIM: one command APDU (T=0 on hal/sim's line, platform/sim) and its answer. The card is

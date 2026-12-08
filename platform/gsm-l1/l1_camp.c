@@ -58,6 +58,8 @@ static unsigned int ul_sacch(bool sdcch8, unsigned int s) {
 bool l1_rach_frame_ok(uint32_t fn) {
 	unsigned int t3 = fn % MF;
 
+	if (l1_pdch_frame_tx(fn))
+		return false; /* the packet channel's uplink burst is in the frame */
 	if (!l1.dm) {
 		/* With a combined CCCH, TS0's uplink carries the SDCCH/4 and their SACCHs
 		 * elsewhere: T3 37-50, 0, 1, and 6-21 in the odd multiframes. */
@@ -101,7 +103,7 @@ static void poll_dl_block(void) {
 		ind.data_ind.fn = l1.rx_fn;
 		read_burst_level();
 		ind.data_ind.rx_level = l1.rxlev;
-		ind.data_ind.fire_crc = status & L1_DL_SUSPECT ? GSM_L1_CRC_BAD : GSM_L1_CRC_OK;
+		ind.data_ind.fire_crc = status & 0x02u ? GSM_L1_CRC_BAD : GSM_L1_CRC_OK; /* bit 1: the block's CRC */
 		(void)l1_ring_put(&l1.ind, &ind);
 		l1.rx_bursts = 0;
 		hal_dsp_flags_clear(0x0002u); /* the stock's "block taken" (w8 = 2 after each CCH_RX) */
@@ -267,26 +269,36 @@ void l1_camp_frame_start(void) {
 }
 
 
+/* The end of the packet channel's receive that fell past the frame: the next window's first
+ * events after its FRAME (l1_windows.c). */
+static void carry_into(struct l1_win *w) {
+	struct hal_tpu_event ev[2];
+	unsigned int n = l1_win_carry(ev, 2);
+
+	for (unsigned int i = 0; i < n; i++)
+		l1_win_add(w, ev[i].op, ev[i].group, ev[i].tick, ev[i].triggers);
+}
+
 void l1_sched_camp_frame(unsigned int bank) {
 	uint32_t next = l1.fn + 1u;
 	unsigned int t3 = next % MF, c102 = next % SACCH_MF;
 	bool combined = l1.ccch_mode == GSM_L1_CCCH_COMBINED;
+	bool pdch = l1.pdch_tn != GSM_L1_PDCH_NONE;
 	struct l1_mon_hist *hist = &l1.hist[l1.frames % 3u];
 	struct l1_win *w = l1_win_begin();
-	bool rx = false, tx = false, rach = false;
+	bool rx = false, tx = false, rach = false, pdch_rx = false, pdch_tx = false;
 	enum l1_blk_class cls = L1_BLK_DED;
 	uint8_t chan_nr = 0, link_id = 0;
 	unsigned int start = 0, tsc = l1.tsc;
 
-	(void)l1_cipher_poll();
-	read_monitors(hist);
-	poll_dl_block();
-	memset(hist, 0, sizeof(*hist));
-
 	/* ---- the next frame's receive ----
 	 * A dedicated channel takes the frames: the stock reads neither the BCCH nor the CCCH
 	 * while it holds one (T-EL71-IDLE 8.38-8.67 s), and the DSP's decoders are to be idle
-	 * when the next transmit burst is built at CODON. */
+	 * when the next transmit burst is built at CODON. The packet channel takes them while a
+	 * TBF runs on it (one decoder, and its blocks cover every frame but the idle ones; its own
+	 * arming is l1_pdch.c's, at the mid-frame step); while none does the BCCH and the CCCH
+	 * take their blocks and the packet channel gives way to them (the cell assigns the next
+	 * TBF on the CCCH, and pages there). */
 	if (l1.dm) {
 		tsc = l1.dm_tsc;
 		chan_nr = l1.dm_chan_nr;
@@ -311,6 +323,16 @@ void l1_sched_camp_frame(unsigned int bank) {
 		chan_nr = GSM_L1_CHAN_CCCH;
 		start = ccch_block(t3, combined);
 	}
+	if (pdch && l1.pdch_ul)
+		rx = false; /* a TBF runs on the packet channel: its blocks come first */
+
+	(void)l1_cipher_poll();
+	read_monitors(hist);
+	poll_dl_block();
+	memset(hist, 0, sizeof(*hist));
+	l1_pdch_frame_step(next, rx);
+	pdch_rx = l1_pdch_frame_rx(next);
+	pdch_tx = l1_pdch_frame_tx(next);
 
 	/* ---- the next frame's transmit: decided at the frame start (l1_camp_frame_start) ---- */
 	rach = l1.tx_kind == L1_TX_RACH;
@@ -324,20 +346,27 @@ void l1_sched_camp_frame(unsigned int bank) {
 	 * measure the neighbours three at a time (or the serving cell when there are none). With a
 	 * dedicated channel every frame measures the serving cell and the neighbours rest (T-EL71-IDLE
 	 * 8.38-8.67 s): the DSP's monitor jobs must be over when the next burst is built at CODON,
-	 * or the modulator reads words of the burst before it is written (gsm-l1.md fact 13).
+	 * or the modulator reads words of the burst before it is written (gsm-l1.md fact 13). The
+	 * packet channel's transmit comes before the monitors in its frame, so its neighbours rest
+	 * too; its receive is the frame's last event, and the end of it opens the next frame.
 	 */
 	l1_win_frame(w);
+	carry_into(w);
 	if (rx) {
 		l1_slots_receive(bank, l1.cell);
 		l1_win_rx(w);
 	}
 	if (tx || rach)
 		l1_win_tx(w, l1.cell_dcs1800, rach ? 0u : l1.dm_ta, !rach);
-	if (l1.dm || (!rx && !tx && !rach && l1.nb_n == 0)) {
+	if (pdch_tx) {
+		l1_slots_transmit(bank, l1.cell);
+		l1_win_tx_at(w, l1.pdch_tn, l1.cell_dcs1800, l1.dm_ta);
+	}
+	if (l1.dm || pdch || (!rx && !tx && !rach && !pdch_tx && l1.nb_n == 0)) {
 		l1_slots_monitor(bank, l1.cell);
 		l1_win_monitor(w);
 		hist->serving = true;
-	} else if (!rx && !tx && !rach) {
+	} else if (!rx && !tx && !rach && !pdch_tx) {
 		unsigned int k = 0;
 
 		for (; k < L1_NB_PER_FRAME; k++) {
@@ -350,14 +379,20 @@ void l1_sched_camp_frame(unsigned int bank) {
 		}
 		hist->neighbours = true;
 	}
+	if (pdch_rx && !rx) {
+		l1_slots_receive(bank, l1.cell);
+		l1_win_rx_at(w, l1.pdch_tn);
+	}
 	l1_win_close(w);
+	l1_win_carry_swap();
 	/* The DSP works the monitor results over at its frame interrupt, and with a transmit block
-	 * coming that work costs the frame its burst preparation (the first burst of a block goes
-	 * out empty). The stock leaves the index at 0xffff once it holds a dedicated channel
-	 * (T-EL71-IDLE: word 0xBF is 0xffff through its SDCCH), so the serving cell's level is not
-	 * read from the monitor words there. */
+	 * coming that work costs the frame its burst preparation (traced on the packet channel: the
+	 * fourth burst of the block went out empty). The stock leaves the index at 0xffff once it
+	 * holds a dedicated channel (T-EL71-IDLE: word 0xBF is 0xffff through its SDCCH), so the
+	 * serving cell's level is not read from the monitor words there; the packet channel does the
+	 * same (its level is read from its blocks). */
 	if (hist->serving || hist->neighbours)
-		l1_dsp_mon_index(l1.dm ? UINT16_MAX : L1_MON_REGION);
+		l1_dsp_mon_index((l1.dm || pdch) ? UINT16_MAX : L1_MON_REGION);
 
 	/* ---- the DSP's receive, before the block's first burst ---- */
 	if (rx) {

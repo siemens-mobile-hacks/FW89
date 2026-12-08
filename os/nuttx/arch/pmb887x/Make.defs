@@ -67,7 +67,7 @@ CHIP_CSRCS += charger_eval.c
 # GSM layer 1 (platform/gsm-l1): telephony builds only, so the default images don't change.
 ifeq ($(CONFIG_FW89_GSM_L1),y)
 VPATH += $(FW89_SRC)/platform/gsm-l1
-CHIP_CSRCS += gsm_l1.c l1_dsp.c l1_sched.c l1_sync.c l1_camp.c l1_windows.c
+CHIP_CSRCS += gsm_l1.c l1_dsp.c l1_sched.c l1_sync.c l1_camp.c l1_pdch.c l1_windows.c
 endif
 
 # .ramfunc code must not turn loops into calls to memcpy/memset in flash.

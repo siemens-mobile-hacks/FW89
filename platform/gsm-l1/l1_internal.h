@@ -53,7 +53,7 @@
 #define L1_DL_NEW      0x0u
 #define L1_DL_TAKEN    0x3u
 #define L1_DL_BUSY     0x6u
-#define L1_DL_SUSPECT  0x8u /* set with 0 on blocks the DSP decoded from two bursts */
+#define L1_DL_SUSPECT  0x8u /* the low nibble's other value: a block the DSP flagged (bit 1 is the CRC) */
 
 /*
  * A thread-context command: blocks until the DSP took it (and returns 0) or -EIO when it refused
@@ -177,6 +177,15 @@ void l1_win_monitor(struct l1_win *w);
 void l1_win_neighbour(struct l1_win *w, unsigned int k);
 /* An uplink burst (access or normal), moved by the timing advance. */
 void l1_win_tx(struct l1_win *w, bool dcs1800, unsigned int timing_advance, bool normal);
+/* The same receive on timeslot tn: the events that fall after the frame go into the next
+ * frame's window first (l1_win_carry). The same transmit on timeslot tn, in the frame after
+ * the burst's (the uplink of timeslot 7 is three slots past the frame's end). */
+void l1_win_rx_at(struct l1_win *w, unsigned int tn);
+void l1_win_tx_at(struct l1_win *w, unsigned int tn, bool dcs1800, unsigned int timing_advance);
+/* The receive's end that the frame's window could not hold; called before the next window. */
+unsigned int l1_win_carry(struct hal_tpu_event *ev, unsigned int max);
+/* After a window: its own end becomes the next one's opening. */
+void l1_win_carry_swap(void);
 
 /* The sync windows, published with the stock's group enables. */
 enum l1_fcch_step {
@@ -249,6 +258,8 @@ enum l1_fbsb_phase {
 
 /* An uplink block: pending from the thread side, active from its first burst to the frame
  * after its fourth. */
+#define L1_PDCH_TX_SLOTS 3u /* the packet channel's uplink blocks: those going out and waiting */
+
 struct l1_tx_slot {
 	volatile bool pending;
 	bool written; /* the words are in the shared RAM, the command is not sent yet */
@@ -334,6 +345,26 @@ struct l1_sched_state {
 	uint32_t rx_fn; /* of the block's first burst */
 	unsigned int rx_bursts; /* 0 when none is expected */
 
+	/* the packet data channel (l1_pdch.c): tn GSM_L1_PDCH_NONE when off */
+	volatile uint8_t pdch_tn;
+	uint8_t pdch_tsc;
+	volatile bool pdch_ul;   /* an uplink TBF: RTS_INDs are wanted */
+	uint8_t pdch_rx_bursts;  /* the block being received: bursts still to come, 0 none */
+	uint32_t pdch_rx_fn;     /* its first frame */
+	uint32_t pdch_armed_fn;  /* the first frame of the block armed last (0: none) */
+	uint8_t pdch_cmd_frames; /* steps since the last CCH_RX went out (0: none in flight) */
+	uint8_t pdch_usf;        /* the USF of the block received last */
+	uint32_t pdch_rts_fn;    /* the block of the RTS_IND sent last (0: none) */
+	bool pdch_late_read;    /* a block given up on: its result is looked for at the next step */
+	uint8_t pdch_rxlev;      /* its level, RXLEV */
+	struct {
+		struct l1_tx_slot slot;
+		uint32_t fn;        /* the block's frame: its CCH_TX goes at that frame's start */
+		uint32_t req_fn;    /* the frame the upper layers named (confirmed as such) */
+	} pdch_tx[L1_PDCH_TX_SLOTS]; /* the uplink blocks: pending for fn, then active until confirmed */
+	/* counters for the report (gsm_l1_pdch_trace) */
+	struct gsm_l1_pdch_trace pdch_stat;
+
 	/* an access burst to send */
 	volatile bool rach_pending;
 	uint8_t rach_ra;
@@ -376,6 +407,28 @@ void l1_sched_camp_frame(unsigned int bank);
 
 /* Applies a request from the thread side (scheduler context). */
 void l1_sched_apply(struct gsm_l1_msg *m);
+
+/* l1_pdch.c: the packet data channel. The blocks of the 52-frame multiframe: four frames from
+ * every frame with fn % 13 in {0, 4, 8}; the frames with fn % 13 == 12 are idle. */
+#define L1_PDCH_PERIOD 13u
+bool l1_pdch_block_start(uint32_t fn);
+/* The mid-frame step (next: the frame published now): the block whose fourth burst ended in
+ * the frame before is read and reported, with an RTS_IND for the second block start after the
+ * next frame, and the block starting in the next frame is armed (every other one). While the
+ * channel is on, the step runs at L1_PDCH_TICK (set at every frame start): after the DSP's
+ * decode, before the next frame's task. */
+#define L1_PDCH_TICK 9850u
+void l1_pdch_frame_step(uint32_t next, bool camp_rx);
+/* At the frame start: INT1's tick, the confirmation of the block sent, and the CCH_TX of a
+ * pending block whose first frame is next. */
+void l1_pdch_frame_start(void);
+/* Whether the frame published now (running in the next one) receives the PDCH, and whether it
+ * carries a transmit burst (the uplink of the frame before, three slots after its receive). */
+bool l1_pdch_frame_rx(uint32_t fn);
+bool l1_pdch_frame_tx(uint32_t fn);
+/* l1_sched.c's PDCH_REQ and PDCH_UL_REQ; the channel off (at the start, back in idle). */
+void l1_pdch_apply(const struct gsm_l1_msg *m);
+void l1_pdch_reset(void);
 
 /* Helpers shared by the steps. */
 uint8_t l1_rxlev_of(int16_t level); /* of a monitor level in quarter dB */

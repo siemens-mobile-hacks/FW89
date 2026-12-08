@@ -166,7 +166,15 @@ static void *stack_thread(void *arg) {
 	}
 #endif
 	argv[argc++] = "-d";
+#ifdef FW89_DEBUG
+	/* The debug console follows the stack at the pace the console drains (a line per packet
+	 * costs the stack its block pace, traced: every uplink block then came too late); the mask
+	 * is category,level pairs (0 debug, 1 info, 2 notice, 8 error) separated by colons, and
+	 * the packet traffic is summarized by telephony: gprs lines (l1.c). */
+	argv[argc++] = "DMM,8:DL1C,2:DGMM,1:DSM,1:DRLCMAC,2:DRSL,8";
+#else
 	argv[argc++] = "DMM";
+#endif
 	argv[argc] = NULL;
 	stack_tid = pthread_self(); /* before the app can exit on its configuration */
 #ifndef FW89_DEBUG
