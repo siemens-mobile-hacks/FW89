@@ -802,11 +802,19 @@ python3 tools/fw89.py run --board el71 --telephony mobile --data-dir DIR --secon
   The `modem` app is a test app: it syncs to one channel (its `-a`, no cell search of its own,
   an upstream FIXME), which the configuration names in a comment the VTY skips,
   `! fw89-arfcn 512` (the emulator's built-in cell; the written default has it). With that it
-  reads the SIM, finds SI13, sends its CHANNEL REQUEST and gets the Immediate Assignment for
-  its uplink TBF, and stops at `telephony: l1 unsupported 32` (L1CTL_GPRS_UL_TBF_CFG_REQ):
-  the PDCH layer 1 is G2's first piece ([hw/gsm-l1-dsp.md](hw/gsm-l1-dsp.md), open question 1).
-  Not wired yet: GPRS, traffic channels, frequency hopping; the card's supply (PMIC) and
-  presence input are open facts for hardware.
+  reads the SIM, finds SI13, sends its CHANNEL REQUEST, gets the Immediate Assignment for its
+  uplink TBF, sends the Packet Resource Request, gets the Packet Uplink Assignment, registers
+  (`Attach success`) and activates its PDP context (`Rx SM Activate PDP Context Accept`), all
+  on the serving cell's packet timeslot: the PDCH layer 1 (`platform/gsm-l1/l1_pdch.c`,
+  [hw/gsm-l1-dsp.md](hw/gsm-l1-dsp.md) sequence 8) receives CS-1 blocks with CCH_RX every other
+  block and sends them with CCH_TX in the TPU frame after the air frame's. `test/emu/telephony.py
+  --gprs` (the `gprs` row of check.sh) runs it against the built-in cell and reads the layer's
+  report (`telephony: pdch tn 7 ul=1 rach_fn=830 armed=65 read=63 lost=2 tx=12 rts=142 ul_req=13
+  blocks=63 … tx_late=0 tx_full=0 preempted=0 dummy=0 tx_busy=0@0 tx_fail=0`): no block dropped
+  and no TBF timeout. The data itself (the TUN device, SNDCP netdev) is the browser branch's
+  work; the modem app stops at `DTUN ERROR apn.c:96 … Failed to configure tun device` here.
+  Not wired yet: traffic channels, frequency hopping; the card's supply (PMIC) and presence
+  input are open facts for hardware.
 - **Host network:** `tools/telephony/hostnet/hostnet.py build|start|ms mobile|ms modem|vty|stop`
   runs Osmocom's network elements (osmocom-latest apt packages) on 127.0.89.1, with FW89's host
   build of layer23 on `virtphy` (`build/osmocom-host/`, `build/osmocom-net/`).
