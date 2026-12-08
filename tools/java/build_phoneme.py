@@ -61,6 +61,7 @@ def wrappers(out, nuttx_include):
     """gcc, g++, as and ar as phoneME's makefiles expect them under GNU_TOOLS_DIR/bin: the
     cross tools with NuttX's headers instead of newlib's and the board's CPU flags."""
     tools = out / 'tools'
+    (tools / 'bin').mkdir(parents=True)
     inc = gcc_include('arm-none-eabi-gcc')
     cpu = '-mcpu=arm926ej-s -mfloat-abi=soft -marm'
     common = f'-D__NuttX__ -include {tools}/nuttx_undefs.h -nostdinc -isystem {nuttx_include} -isystem {inc}'

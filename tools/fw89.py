@@ -633,7 +633,7 @@ def cmd_clean(a):
 
 
 def main():
-    global VERBOSE, TELEPHONY, RAM, CARD_WRITE, RAM_SAMPLES
+    global VERBOSE, TELEPHONY, JAVA, RAM, CARD_WRITE, RAM_SAMPLES
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0],
                                 formatter_class=argparse.RawDescriptionHelpFormatter,
                                 epilog='\n'.join(__doc__.splitlines()[2:]))
