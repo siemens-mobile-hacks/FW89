@@ -56,7 +56,26 @@ static void test_parse(void) {
 	CHECK(url_parse(&u, "h?q=1") == 0);
 	CHECK_STR(u.path, "/?q=1");
 
-	CHECK(url_parse(&u, "https://example.com") == -EPROTONOSUPPORT);
+	CHECK(url_parse(&u, "https://example.com") == 0);
+	CHECK(u.https && url_port(&u) == 443);
+	CHECK_STR(url_text(&u, text, sizeof(text)), "https://example.com/");
+	CHECK(url_parse(&u, "HTTPS://Example.Com:443/a") == 0);
+	CHECK(u.https && url_port(&u) == 443);
+	CHECK_STR(u.port, "");
+	CHECK_STR(url_text(&u, text, sizeof(text)), "https://example.com/a");
+	CHECK(url_parse(&u, "https://h:80/") == 0);
+	CHECK_STR(u.port, "80");
+	CHECK_STR(url_text(&u, text, sizeof(text)), "https://h:80/");
+	CHECK(url_parse(&u, "http://h:443/") == 0);
+	CHECK(!u.https && url_port(&u) == 443);
+	CHECK(url_parse(&u, "h:443/") == 0); /* no scheme: http, even on 443 */
+	CHECK(!u.https && url_port(&u) == 443);
+	CHECK(url_parse(&u, "https://u:p@Host.Example/p#f") == 0);
+	CHECK_STR(url_text(&u, text, sizeof(text)), "https://host.example/p");
+	CHECK(url_parse(&u, "https://") == -EINVAL);
+	CHECK(url_parse(&u, "https://host:0/") == -EINVAL);
+	CHECK(url_parse(&u, "https://[::1]/") == -EINVAL);
+
 	CHECK(url_parse(&u, "ftp://h/") == -EINVAL);
 	CHECK(url_parse(&u, "") == -EINVAL);
 	CHECK(url_parse(&u, "http://") == -EINVAL);
@@ -86,6 +105,7 @@ static void test_parse(void) {
 
 static void test_join(void) {
 	struct url base, out;
+	char text[64];
 
 	CHECK(url_parse(&base, "http://h/dir/page.html") == 0);
 	CHECK(url_join(&out, &base, "e.html") == 0);
@@ -117,7 +137,23 @@ static void test_join(void) {
 	CHECK_STR(out.path, "/x");
 	CHECK(url_join(&out, &base, "q?y=../z#f") == 0);
 	CHECK_STR(out.path, "/dir/q?y=../z");
-	CHECK(url_join(&out, &base, "https://h/") == -EPROTONOSUPPORT);
+	CHECK(!out.https);
+	/* http to https and back, as a link or a redirect; the scheme of "//host" is the base's. */
+	CHECK(url_join(&out, &base, "https://h:443/p") == 0);
+	CHECK(out.https && url_port(&out) == 443);
+	CHECK_STR(out.port, "");
+	CHECK_STR(url_text(&out, text, sizeof(text)), "https://h/p");
+	CHECK(url_join(&out, &base, "HTTPS://h/p") == 0);
+	CHECK(out.https);
+	CHECK(url_parse(&base, "https://h/dir/page.html") == 0);
+	CHECK(url_join(&out, &base, "//other/x") == 0);
+	CHECK(out.https && !strcmp(out.host, "other"));
+	CHECK_STR(url_text(&out, text, sizeof(text)), "https://other/x");
+	CHECK(url_join(&out, &base, "http://h/p") == 0);
+	CHECK(!out.https);
+	CHECK(url_join(&out, &base, "/x") == 0 && out.https);
+	CHECK(url_join(&out, &base, "//other:81/x") == 0 && out.https);
+	CHECK_STR(url_text(&out, text, sizeof(text)), "https://other:81/x");
 
 	CHECK(url_parse(&base, "http://h/p?q") == 0);
 	CHECK(url_join(&out, &base, "r") == 0);

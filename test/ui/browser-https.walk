@@ -1,0 +1,26 @@
+# SPDX-License-Identifier: MIT
+#
+# The browser's HTTPS (doc/browser.md) with the phone's test server over TLS ("fw89 httpd start
+# --tls" on the phone, test/emu/browser_test.py; the host runner's --httpd-tls, ctest
+# ui.browser_https.<board>): the test certificate of services/init/src/httpd_tls.h, which only
+# debug images trust. "{https}" is "127.0.0.1:<port>" in both; the clock is set. The plain
+# server's https:// refusal (its first byte check) is in browser.walk. Screenshots are
+# goldens/<board>/browser-NAME.png (host) or test/emu/<board>/goldens/browser-NAME.png.
+cfg noanim=1 hold=1 clock=14:41 date=2026-12-06 lang=en theme=dark
+status batt=76 card=1 play=none charging=0 locked=0
+expect home
+ui browser fetch https://{https}/               # the test page, over TLS
+await browser/page
+emu-only loaded                                    # the phone says when the page is in
+wait 800                                           # the download, and the dialog's closing
+shot https-page
+key soft_right                                     # Back: the address, with https
+expect browser/address
+shot https-address
+key center                                         # Go again, from the editor
+expect browser/editor
+shot https-editor
+key end
+expect browser/address
+key soft_right                                     # out of the app
+expect home

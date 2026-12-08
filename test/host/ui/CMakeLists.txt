@@ -35,6 +35,15 @@ if(NOT TARGET fw89_text)
 	add_subdirectory("${FW89_ROOT}/lib/text" "${CMAKE_CURRENT_BINARY_DIR}/lib-text")
 endif()
 
+# The SDK's TLS client (sdk/src/tls.c, in sdk_srcs below) needs Mbed TLS and the root bundle as
+# the firmware builds them, and the RTC's state (platform/rtc.h: the runner's).
+add_subdirectory("${FW89_ROOT}/third_party/tls" "${CMAKE_CURRENT_BINARY_DIR}/mbedtls")
+fw89_tls_roots(FW89_TLS_ROOTS_C)
+set(ui_link fw89_text fw89_settings fw89_safefile fw89_path fw89_bus fw89_audiod fw89_mediad
+	fw89_mbedtls Threads::Threads)
+set(ui_srcs_extra "${FW89_ROOT}/services/init/src/httpd.c"
+	"${FW89_ROOT}/services/init/src/httpd_tls.c" ${FW89_TLS_ROOTS_C})
+
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table.c" uidemo hello)
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_settings.c" settings about)
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_browser.c" browser)
@@ -50,12 +59,12 @@ foreach(board el71 s75)
 
 	set(name ui_host_${board})
 	add_executable(${name} runner.c ${FW89_UI_SOURCES} ${sdk_srcs}
-		"${FW89_ROOT}/apps/uidemo/uidemo.c" "${FW89_ROOT}/apps/hello/hello.c"
-		"${FW89_ROOT}/services/init/src/httpd.c" "${CMAKE_CURRENT_BINARY_DIR}/apps_table.c"
-		"${gen}/ui_tokens.h")
+		"${FW89_ROOT}/apps/uidemo/uidemo.c" "${FW89_ROOT}/apps/hello/hello.c" ${ui_srcs_extra}
+		"${CMAKE_CURRENT_BINARY_DIR}/apps_table.c" "${gen}/ui_tokens.h")
 	set_target_properties(${name} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 	target_include_directories(${name} PRIVATE "${FW89_ROOT}/ui/include" "${FW89_ROOT}/sdk/include"
 		"${FW89_ROOT}/sdk" "${FW89_ROOT}/sdk/src" "${FW89_ROOT}/services/storaged/include" "${gen}"
+		"${CMAKE_CURRENT_BINARY_DIR}" # tls_roots.h, as the firmware's build directory has it
 		"${FW89_ROOT}/services/audiod/include" "${FW89_ROOT}/services/mediad/include"
 		"${FW89_ROOT}/services/powerd/include" "${FW89_ROOT}/services/telephony/include"
 		"${FW89_ROOT}/platform/include" "${FW89_ROOT}/services/init/src")
@@ -63,8 +72,7 @@ foreach(board el71 s75)
 	target_compile_options(${name} PRIVATE -g -O1 ${UI_WARNINGS} ${UI_SANITIZE})
 	target_link_options(${name} PRIVATE ${UI_SANITIZE})
 	target_link_libraries(${name} PRIVATE ui_host_assets_${board} ui_host_lvgl ui_host_png
-		fw89_text fw89_settings fw89_safefile fw89_path fw89_bus fw89_audiod fw89_mediad
-		Threads::Threads)
+		${ui_link})
 	add_dependencies(${name} fw89_build_info_${board})
 	if(board STREQUAL "s75")
 		set(density compact)
@@ -81,9 +89,8 @@ foreach(board el71 s75)
 	set(sname ui_settings_${board})
 	add_executable(${sname} runner.c ${FW89_UI_SOURCES} ${sdk_srcs}
 		"${FW89_ROOT}/apps/settings/settings.c" "${FW89_ROOT}/apps/settings/datetime.c"
-		"${FW89_ROOT}/apps/about/about.c" "${lic}/fw89_licenses.c"
-		"${FW89_ROOT}/services/init/src/httpd.c" "${CMAKE_CURRENT_BINARY_DIR}/apps_table_settings.c"
-		"${gen}/ui_tokens.h")
+		"${FW89_ROOT}/apps/about/about.c" "${lic}/fw89_licenses.c" ${ui_srcs_extra}
+		"${CMAKE_CURRENT_BINARY_DIR}/apps_table_settings.c" "${gen}/ui_tokens.h")
 	add_dependencies(${sname} fw89_build_info_${board})
 	set_target_properties(${sname} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 	get_target_property(dirs ${name} INCLUDE_DIRECTORIES)
@@ -92,8 +99,7 @@ foreach(board el71 s75)
 	target_compile_options(${sname} PRIVATE -g -O1 ${UI_WARNINGS} ${UI_SANITIZE})
 	target_link_options(${sname} PRIVATE ${UI_SANITIZE})
 	target_link_libraries(${sname} PRIVATE ui_host_assets_${board} ui_host_lvgl ui_host_png
-		fw89_text fw89_settings fw89_safefile fw89_path fw89_bus fw89_audiod fw89_mediad
-		Threads::Threads)
+		${ui_link})
 	add_test(NAME ui.settings.${board} COMMAND ${sname} --walk "${FW89_ROOT}/test/ui/settings.walk"
 		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix settings-
 		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
@@ -110,12 +116,13 @@ foreach(board el71 s75)
 		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix call-
 		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
 	# The browser (apps/browser): its walk loads the phone's test page from the test HTTP server
-	# (services/init/src/httpd.c, started by the runner with --httpd) over the host's loopback.
+	# (services/init/src/httpd.c, started by the runner with --httpd) over the host's loopback;
+	# browser-https.walk and browser-clock.walk from the same server with --tls (--httpd-tls: a
+	# fixed loopback port per board, 18443 + 1 for the S75, in the screenshots).
 	set(bname ui_browser_${board})
 	add_executable(${bname} runner.c ${FW89_UI_SOURCES} ${sdk_srcs}
 		"${FW89_ROOT}/apps/browser/browser.c" "${FW89_ROOT}/apps/browser/url.c"
-		"${FW89_ROOT}/apps/browser/html.c" "${FW89_ROOT}/apps/browser/fetch.c"
-		"${FW89_ROOT}/services/init/src/httpd.c"
+		"${FW89_ROOT}/apps/browser/html.c" "${FW89_ROOT}/apps/browser/fetch.c" ${ui_srcs_extra}
 		"${CMAKE_CURRENT_BINARY_DIR}/apps_table_browser.c" "${gen}/ui_tokens.h")
 	add_dependencies(${bname} fw89_build_info_${board})
 	set_target_properties(${bname} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
@@ -125,15 +132,29 @@ foreach(board el71 s75)
 	target_compile_options(${bname} PRIVATE -g -O1 ${UI_WARNINGS} ${UI_SANITIZE})
 	target_link_options(${bname} PRIVATE ${UI_SANITIZE})
 	target_link_libraries(${bname} PRIVATE ui_host_assets_${board} ui_host_lvgl ui_host_png
-		fw89_text fw89_settings fw89_safefile fw89_path fw89_bus fw89_audiod fw89_mediad
-		Threads::Threads)
-	# A fixed loopback port per board (18080 + 1 for the S75): it is in the screenshots.
+		${ui_link})
+	# The test server with TLS is that of debug images (httpd_tls.c: the test certificate).
+	set_source_files_properties("${FW89_ROOT}/services/init/src/httpd_tls.c"
+		PROPERTIES COMPILE_DEFINITIONS FW89_DEBUG=1)
+	# A fixed loopback port per board (18080 and 18443, + 1 for the S75): they are in the
+	# screenshots.
 	add_test(NAME ui.browser.${board} COMMAND ${bname} --walk "${FW89_ROOT}/test/ui/browser.walk"
 		--httpd $<IF:$<STREQUAL:${board},el71>,18080,18081> --out
 		"${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix browser-
 		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
+	add_test(NAME ui.browser_https.${board} COMMAND ${bname}
+		--walk "${FW89_ROOT}/test/ui/browser-https.walk"
+		--httpd-tls $<IF:$<STREQUAL:${board},el71>,18443,18444> --out
+		"${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix browser-
+		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
+	add_test(NAME ui.browser_clock.${board} COMMAND ${bname}
+		--walk "${FW89_ROOT}/test/ui/browser-clock.walk" --rtc not-set
+		--httpd-tls $<IF:$<STREQUAL:${board},el71>,18443,18444> --out
+		"${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix browser-
+		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
 	set_tests_properties(ui.walk.${board} ui.hello.${board} ui.idle.${board} ui.calls.${board}
-	                     ui.settings.${board} ui.browser.${board}
+	                     ui.settings.${board} ui.browser.${board} ui.browser_https.${board}
+	                     ui.browser_clock.${board}
 		PROPERTIES ENVIRONMENT
 		"ASAN_OPTIONS=detect_leaks=0:exitcode=99;UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:exitcode=98")
 endforeach()

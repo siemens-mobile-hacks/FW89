@@ -47,5 +47,15 @@ expect browser/page
 shot failed
 key soft_right
 expect browser/address
+ui browser fetch https://{httpd}/               # https:// at the plain server: closed at once
+await browser/page+dialog
+emu-only loaded
+wait 800
+shot tls-error
+key soft_right                                     # OK: the page screen says why (a handshake)
+expect browser/page
+shot tls-failed
+key soft_right
+expect browser/address
 key soft_right                                     # out of the app
 expect home

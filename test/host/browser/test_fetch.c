@@ -2,17 +2,26 @@
 /*
  * apps/browser/fetch.c on the host: one GET against a server of this test's own (every answer
  * shape the client copes with) and against the phone's test server (services/init/src/httpd.c),
- * with ASan and UBSan.
+ * with ASan and UBSan; and HTTPS (apps/browser/fetch.c on the SDK's TLS client, sdk/src/tls.c,
+ * with Mbed TLS and the Mozilla root bundle) against a Python TLS server (tls_server.py) with
+ * the test certificates of test/fixtures/tls/gen.py: the ones it must accept and each of the
+ * ones it must refuse, with its reason. The clock is the link's --wrap=time: the test sets it.
  */
 #include <arpa/inet.h>
 #include <errno.h>
 #include <netinet/in.h>
 #include <pthread.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
+#include <sys/wait.h>
+#include <time.h>
 #include <unistd.h>
+
+#include <fw89/tls.h>
+#include <platform/rtc.h>
 
 #include "fetch.h"
 #include "httpd.h"
@@ -28,6 +37,17 @@ static int failures;
 			failures++;                                                           \
 		}                                                                         \
 	} while (0)
+
+#define CHECK_STR(got, want)                                                      \
+	do {                                                                          \
+		if (strcmp((got), (want))) {                                              \
+			fprintf(stderr, "%s:%d: got \"%s\", want \"%s\"\n", __FILE__, __LINE__, \
+			        got, want);                                                   \
+			failures++;                                                           \
+		}                                                                         \
+	} while (0)
+
+extern time_t __real_time(time_t *t);
 
 /* --- a server with canned answers ------------------------------------------------------------ */
 
@@ -292,14 +312,41 @@ static void test_cancel(void) {
 	server_stop();
 }
 
+/* GETs the URL on a thread and waits for the answer: fetch_finish's value, res holds it. */
+static int get_url(const char *text) {
+	struct url u;
+	fetch *f;
+	int err;
+
+	CHECK(url_parse(&u, text) == 0);
+	f = fetch_start(&u, 0, &err);
+	if (!f) {
+		fprintf(stderr, "fetch_start: %d\n", err);
+		failures++;
+		return err;
+	}
+	for (;;) {
+		fetch_get(f, &last_progress);
+		if (last_progress.finished)
+			break;
+		usleep(2000);
+	}
+	err = fetch_finish(f, &res);
+	if (getenv("TEST_VERBOSE"))
+		fprintf(stderr, "GET %s: %d, status %d, len %zu, tls %u (%s)\n", text, err, res.status,
+		        res.len, res.tls_error, res.tls_text);
+	return err;
+}
+
 static void test_httpd(void) {
 	struct url u;
 	fetch *f;
 	int err;
+	bool tls = false;
 	unsigned port = 0, count = 0;
 
-	CHECK(httpd_start(0) == 0);
-	CHECK(httpd_status(&port, &count) == 0);
+	CHECK(httpd_start(0, false) == 0);
+	CHECK(httpd_status(&port, &tls, &count) == 0 && !tls);
 	CHECK(url_parse(&u, "http://127.0.0.1/") == 0);
 	snprintf(u.port, sizeof(u.port), "%u", port);
 	f = fetch_start(&u, 0, &err);
@@ -308,15 +355,350 @@ static void test_httpd(void) {
 	CHECK(res.status == 200 && strstr(res.body, "<title>FW89 test page</title>"));
 	CHECK(res.len == strlen(HTTPD_PAGE) && !strcmp(res.body, HTTPD_PAGE));
 	free(res.body);
-	CHECK(httpd_status(&port, &count) == 0 && count == 1);
+	CHECK(httpd_status(&port, &tls, &count) == 0 && count == 1 && !tls);
 	CHECK(httpd_stop() == 0);
 }
 
+/* The phone's test server with TLS ("fw89 httpd start --tls", httpd_tls.c: the test
+   certificate, trusted by the client at httpd_tls_trust()): the browser's https:// to the
+   phone itself, as the emulator test loads it. */
+static void test_httpd_tls(void) {
+	char text[64];
+	bool tls = false;
+	unsigned port = 0, count = 0;
+
+	CHECK(httpd_start(0, true) == 0);
+	CHECK(httpd_status(&port, &tls, &count) == 0 && tls);
+	snprintf(text, sizeof(text), "https://127.0.0.1:%u/redirect", port);
+	CHECK(get_url(text) == 0);
+	CHECK(res.status == 302 && !strcmp(res.location, "/index.html"));
+	free(res.body);
+	snprintf(text, sizeof(text), "https://localhost:%u/", port);
+	CHECK(get_url(text) == 0);
+	CHECK(res.status == 200 && !strcmp(res.body, HTTPD_PAGE) && !res.tls_error);
+	free(res.body);
+	snprintf(text, sizeof(text), "http://127.0.0.1:%u/", port); /* plain HTTP on the TLS port */
+	CHECK(get_url(text) == -ECONNRESET || get_url(text) == -EPIPE);
+	CHECK(httpd_status(&port, &tls, &count) == 0 && count == 2);
+	CHECK(httpd_stop() == 0);
+
+	/* The other way round: https:// at the plain server, which closes at the first byte. */
+	CHECK(httpd_start(0, false) == 0);
+	CHECK(httpd_status(&port, &tls, &count) == 0 && !tls);
+	snprintf(text, sizeof(text), "https://127.0.0.1:%u/", port);
+	CHECK(get_url(text) == -ECONNRESET || get_url(text) == -EPIPE);
+	CHECK(res.tls_error == FW89_TLS_ERR_HANDSHAKE);
+	CHECK(strstr(res.tls_text, "handshake failed ("));
+	CHECK(res.body == NULL);
+	CHECK(httpd_status(&port, &tls, &count) == 0 && count == 0);
+	CHECK(httpd_stop() == 0);
+}
+
+/* --- HTTPS: the SDK's TLS client against tls_server.py ------------------------------------ */
+
+/* The clock, wrapped (-Wl,--wrap=time): 0 is the real one. */
+static time_t fake_time;
+static enum rtc_state fake_rtc = RTC_STATE_OK;
+/* The phone's RTC state (platform/rtc.h): the test's, as the clock is. */
+enum rtc_state rtc_state(void) {
+	return fake_rtc;
+}
+
+time_t __wrap_time(time_t *t) {
+	if (fake_time) {
+		if (t)
+			*t = fake_time;
+		return fake_time;
+	}
+	return __real_time(t);
+}
+
+static pid_t py_pid;
+static int py_stdin = -1;
+
+/* Starts the server with a certificate and the options (a string of arguments, or ""); its
+   port. */
+static unsigned py_start(const char *cert, const char *key, const char *opts) {
+	int in[2], out[2];
+	char line[64];
+	unsigned port;
+	int len = 0;
+
+	if (pipe(in) || pipe(out)) {
+		fprintf(stderr, "py_start: pipe\n");
+		exit(2);
+	}
+	py_pid = fork();
+	if (py_pid < 0) {
+		fprintf(stderr, "py_start: fork\n");
+		exit(2);
+	}
+	if (!py_pid) {
+		char *argv[16];
+		int argc = 0;
+		char *o = strdup(opts), *tok;
+		close(in[1]);
+		close(out[0]);
+		if (dup2(in[0], 0) < 0 || dup2(out[1], 1) < 0)
+			_exit(127);
+		argv[argc++] = (char *)PYTHON;
+		argv[argc++] = (char *)TLS_SERVER;
+		argv[argc++] = (char *)"--cert";
+		argv[argc++] = (char *)cert;
+		argv[argc++] = (char *)"--key";
+		argv[argc++] = (char *)key;
+		for (tok = strtok(o, " "); tok && argc < 15; tok = strtok(NULL, " "))
+			argv[argc++] = tok;
+		argv[argc] = NULL;
+		execv(PYTHON, argv);
+		_exit(127);
+	}
+	close(in[0]);
+	close(out[1]);
+	py_stdin = in[1];
+	for (;;) {
+		if (read(out[0], line + len, 1) <= 0)
+			break;
+		if (line[len] == '\n') {
+			line[len] = '\0';
+			break;
+		}
+		if (len < (int)sizeof(line) - 1)
+			len++;
+	}
+	close(out[0]);
+	if (sscanf(line, "PORT %u", &port) != 1) {
+		fprintf(stderr, "py_start: no port from tls_server.py: %s\n", line);
+		exit(2);
+	}
+	return port;
+}
+
+static void py_stop(void) {
+	int status;
+
+	close(py_stdin);
+	py_stdin = -1;
+	if (waitpid(py_pid, &status, 0) < 0 || !WIFEXITED(status) || WEXITSTATUS(status))
+		fprintf(stderr, "tls_server.py: ended with status %d\n", status);
+}
+
+/* A DER file's bytes in a malloc'd buffer (NULL without the file). */
+static uint8_t *der_file(const char *path, size_t *len) {
+	FILE *f = fopen(path, "rb");
+	uint8_t *buf;
+	long n;
+
+	if (!f)
+		return NULL;
+	fseek(f, 0, SEEK_END);
+	n = ftell(f);
+	fseek(f, 0, SEEK_SET);
+	buf = malloc((size_t)n);
+	if (buf && fread(buf, 1, (size_t)n, f) != (size_t)n) {
+		free(buf);
+		buf = NULL;
+	}
+	fclose(f);
+	*len = (size_t)n;
+	return buf;
+}
+
+/* GET path from a tls_server.py with the certificate stem (in the fixtures directory), the
+   options and the host to reach it by; returns get_url's value. */
+static int tls_get(const char *stem, const char *opts, const char *host, const char *path) {
+	char cert[512], key[512], text[96];
+	struct url u;
+	unsigned port;
+	int r;
+
+	snprintf(cert, sizeof(cert), "%s/%s.pem", TLS_FIXTURES, stem);
+	snprintf(key, sizeof(key), "%s/%s.key", TLS_FIXTURES, stem);
+	port = py_start(cert, key, opts);
+	snprintf(text, sizeof(text), "https://%s:%u%s", host, port, path);
+	CHECK(url_parse(&u, text) == 0 && u.https && url_port(&u) == (int)port);
+	CHECK_STR(url_text(&u, (char[128]){0}, 128), text);
+	r = get_url(text);
+	py_stop();
+	return r;
+}
+
+static void test_https(void) {
+	uint8_t *ca1, *ca2;
+	size_t n1, n2;
+
+	uint8_t *ca_ec;
+	size_t n3;
+
+	ca1 = der_file(TLS_FIXTURES "/ca1.der", &n1);
+	ca2 = der_file(TLS_FIXTURES "/ca2.der", &n2);
+	ca_ec = der_file(TLS_FIXTURES "/ca-ec.der", &n3);
+	CHECK(ca1 && n1 > 100 && ca2 && n2 > 100 && ca_ec && n3 > 100);
+
+	/* Refused before anything is trusted. */
+	CHECK(tls_get("server", "", "127.0.0.1", "/") == -EPROTO);
+	CHECK(res.tls_error == FW89_TLS_ERR_UNTRUSTED);
+	CHECK(strstr(res.tls_text, "untrusted certificate"));
+	CHECK(res.body == NULL);
+	CHECK(fw89_tls_trust(ca2, n2 - 10) == -EINVAL); /* not a certificate */
+
+	CHECK(fw89_tls_trust(ca1, n1) == 0);
+	CHECK(fw89_tls_trust(ca1, n1) == 0); /* twice is fine */
+	CHECK(fw89_tls_trust(ca_ec, n3) == 0); /* the P-384 CA */
+
+	/* TLS 1.3 and TLS 1.2, by name and by address, an EC and an RSA certificate, a P-384 CA. */
+	CHECK(tls_get("server", "", "127.0.0.1", "/echo?x=1&y=2") == 0);
+	CHECK(res.status == 200 && !strcmp(res.body, "/echo?x=1&y=2")); /* the request line, back */
+	CHECK(!res.tls_error && !res.tls_text[0]);
+	free(res.body);
+	CHECK(tls_get("server", "", "localhost", "/") == 0);
+	CHECK(res.status == 200 && !strcmp(res.body, BODY));
+	free(res.body);
+	CHECK(tls_get("server", "--max TLSv1_2", "127.0.0.1", "/") == 0);
+	CHECK(res.status == 200 && !strcmp(res.body, BODY));
+	free(res.body);
+	CHECK(tls_get("server-rsa", "", "127.0.0.1", "/") == 0); /* RSA-PSS in the chain */
+	CHECK(res.status == 200 && !strcmp(res.body, BODY));
+	free(res.body);
+	CHECK(tls_get("server-rsa", "--max TLSv1_2", "127.0.0.1", "/") == 0); /* ECDHE_RSA */
+	CHECK(res.status == 200 && !strcmp(res.body, BODY));
+	free(res.body);
+	CHECK(tls_get("server-ec", "", "localhost", "/") == 0); /* ECDSA P-384 in the chain */
+	CHECK(res.status == 200 && !strcmp(res.body, BODY));
+	free(res.body);
+
+	/* The answers over TLS: chunked, a redirect, 404, 80 KiB cut, HTTP/1.0 to the close. */
+	CHECK(tls_get("server", "", "127.0.0.1", "/chunked") == 0);
+	CHECK(res.chunked && res.len == 33 && !strcmp(res.body, "<html><body><p>phone!</p>\n</body>"));
+	free(res.body);
+	CHECK(tls_get("server", "", "127.0.0.1", "/redirect") == 0);
+	CHECK(res.status == 302 && !strcmp(res.location, "/index.html"));
+	free(res.body);
+	CHECK(tls_get("server", "", "127.0.0.1", "/404") == 0);
+	CHECK(res.status == 404 && !strcmp(res.reason, "Not Found"));
+	free(res.body);
+	CHECK(tls_get("server", "", "127.0.0.1", "/big") == 0);
+	CHECK(res.truncated && res.len == FETCH_MAX && res.body[FETCH_MAX] == '\0' &&
+	      res.body[0] == 'a' && res.body[1023] == 'a' && res.body[1024] == 'b');
+	free(res.body);
+	CHECK(tls_get("server", "", "127.0.0.1", "/close") == 0);
+	CHECK(res.status == 200 && res.len == strlen(BODY) && !strcmp(res.body, BODY));
+	free(res.body);
+
+	/* Refused, each for its reason. */
+	CHECK(tls_get("expired", "", "127.0.0.1", "/") == -EPROTO);
+	CHECK(res.tls_error == FW89_TLS_ERR_EXPIRED);
+	CHECK(strstr(res.tls_text, "expired"));
+	CHECK(res.body == NULL);
+	CHECK(tls_get("future", "", "127.0.0.1", "/") == -EPROTO);
+	CHECK(res.tls_error == FW89_TLS_ERR_EXPIRED);
+	CHECK(tls_get("otherhost", "", "127.0.0.1", "/") == -EPROTO);
+	CHECK(res.tls_error == FW89_TLS_ERR_HOSTNAME);
+	CHECK(strstr(res.tls_text, "another host"));
+	CHECK(tls_get("ca2-server", "", "127.0.0.1", "/") == -EPROTO);
+	CHECK(res.tls_error == FW89_TLS_ERR_UNTRUSTED);
+	CHECK(tls_get("selfsigned", "", "127.0.0.1", "/") == -EPROTO);
+	CHECK(res.tls_error == FW89_TLS_ERR_UNTRUSTED);
+	CHECK(tls_get("server", "--min TLSv1_1 --max TLSv1_1 --weak", "127.0.0.1", "/") == -EPROTO);
+	CHECK(res.tls_error == FW89_TLS_ERR_HANDSHAKE);
+
+	/* A server that speaks plain HTTP on the TLS port: the handshake fails, not the
+	   certificate. */
+	{
+		unsigned port = server_start();
+		char text[64];
+
+		answer_for = A_LENGTH;
+		snprintf(text, sizeof(text), "https://127.0.0.1:%u/", port);
+		CHECK(get_url(text) == -EPROTO || get_url(text) == -ECONNRESET ||
+		      get_url(text) == -EPIPE);
+		CHECK(res.tls_error == FW89_TLS_ERR_HANDSHAKE);
+		CHECK(strstr(res.tls_text, "handshake failed ("));
+		CHECK(res.body == NULL);
+		server_stop();
+	}
+
+	/* The clock: before 2020 nothing is trusted, whatever the certificate. */
+	fake_time = (time_t)86400; /* 2 January 1970 */
+	CHECK(tls_get("server", "", "127.0.0.1", "/") == -EPROTO);
+	CHECK(res.tls_error == FW89_TLS_ERR_CLOCK);
+	CHECK_STR(res.tls_text, "clock not set");
+	fake_time = 0;
+	/* The phone's default date after a boot without its RTC ever set: not a real clock. */
+	fake_rtc = RTC_STATE_RESET;
+	CHECK(tls_get("server", "", "127.0.0.1", "/") == -EPROTO);
+	CHECK(res.tls_error == FW89_TLS_ERR_CLOCK);
+	fake_rtc = RTC_STATE_NOT_SET;
+	CHECK(tls_get("server", "", "127.0.0.1", "/") == -EPROTO);
+	CHECK(res.tls_error == FW89_TLS_ERR_CLOCK);
+	fake_rtc = RTC_STATE_OK;
+	CHECK(tls_get("server", "", "127.0.0.1", "/") == 0);
+	free(res.body);
+
+	free(ca1);
+	free(ca2);
+	free(ca_ec);
+}
+
+/* Cancel and the timeout while the handshake waits for a server that never speaks. */
+static void test_https_waits(void) {
+	char text[96];
+	struct url u;
+	unsigned port = py_start(TLS_FIXTURES "/server.pem", TLS_FIXTURES "/server.key", "--silent");
+	fetch *f;
+	int err;
+
+	snprintf(text, sizeof(text), "https://127.0.0.1:%u/", port);
+	CHECK(url_parse(&u, text) == 0);
+	f = fetch_start(&u, 0, &err);
+	CHECK(f != NULL);
+	usleep(100000);
+	fetch_cancel(f);
+	CHECK(fetch_finish(f, &res) == -ECANCELED);
+	CHECK(res.body == NULL && !res.tls_text[0]);
+	f = fetch_start(&u, 0, &err);
+	CHECK(f != NULL);
+	CHECK(fetch_finish(f, &res) == -ETIMEDOUT);
+	CHECK(!res.tls_text[0]);
+	py_stop();
+}
+
+/* The SDK's calls alone: a refused certificate leaves the error readable before the close, and
+   the text names the flags. */
+/* The SDK's calls alone, without a socket. */
+static void test_tls_api(void) {
+	fw89_tls *t;
+	char text[200];
+
+	errno = 0;
+	CHECK(fw89_tls_new("") == NULL && errno == EINVAL);
+	CHECK(fw89_tls_new(NULL) == NULL && errno == EINVAL);
+	CHECK((t = fw89_tls_new("host")) != NULL);
+	CHECK(fw89_tls_error(t) == FW89_TLS_OK);
+	fw89_tls_error_text(t, text, sizeof(text));
+	CHECK_STR(text, "");
+	CHECK(fw89_tls_read(t, text, sizeof(text)) == -EBADF); /* no fd yet: the socket fails */
+	CHECK(fw89_tls_error(t) == FW89_TLS_ERR_HANDSHAKE); /* in the handshake: the handshake's */
+	fw89_tls_error_text(t, text, sizeof(text));
+	CHECK_STR(text, "handshake failed (9)");
+	CHECK(fw89_tls_random((uint8_t *)text, 16) == 0); /* the random source works */
+	CHECK(fw89_tls_random(NULL, 16) == -EINVAL);
+	CHECK(fw89_tls_write(t, text, 1) < 0);
+	fw89_tls_close(t);
+	fw89_tls_close(NULL);
+	CHECK(url_parse(&(struct url){0}, "ftp://h/") == -EINVAL);
+}
+
 int main(void) {
+	signal(SIGPIPE, SIG_IGN);
 	test_answers();
 	test_errors();
 	test_cancel();
 	test_httpd();
+	test_httpd_tls();
+	test_https();
+	test_https_waits();
+	test_tls_api();
 	if (failures) {
 		fprintf(stderr, "test_fetch: %d failure(s)\n", failures);
 		return 1;
