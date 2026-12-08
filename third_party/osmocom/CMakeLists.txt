@@ -130,7 +130,7 @@ target_sources(osmo_core PRIVATE "${gen}/src/crc8gen.c" "${gen}/src/crc16gen.c"
 target_include_directories(osmo_core PRIVATE "${core}/src/core")
 target_link_libraries(osmo_core PUBLIC osmo_talloc)
 if(OSMO_PORT STREQUAL "nuttx")
-	target_sources(osmo_core PRIVATE "${port}/osmo_port.c" "${port}/osmo_tun.c")
+	target_sources(osmo_core PRIVATE "${port}/osmo_port.c" "${port}/osmo_tun.c" "${port}/l23_pdp.c")
 	target_include_directories(osmo_flags INTERFACE "${port}/include")
 	# stats.h declares the statistics reporters only for "unix", which arm-none-eabi-gcc doesn't
 	# predefine.

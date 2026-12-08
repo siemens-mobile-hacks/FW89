@@ -30,6 +30,8 @@
 #include <net/route.h>
 #include <nuttx/net/tun.h>
 
+#include <osmo_l23_pdp.h>
+
 #include <osmocom/core/linuxlist.h>
 #include <osmocom/core/logging.h>
 #include <osmocom/core/msgb.h>
@@ -372,15 +374,21 @@ int osmo_netdev_ifupdown(struct osmo_netdev *netdev, bool ifupdown)
 	in_addr_t addr;
 	int rc;
 
-	if (!netdev->registered || !netdev->dev_name)
+	if (!netdev->registered || !netdev->dev_name) {
+		LOGP(DLGLOBAL, LOGL_ERROR, "TUN: the netdev is not registered (no name)\n");
 		return -ENODEV;
+	}
 	rc = if_ioctl_named(SIOCGIFFLAGS, netdev->dev_name, &ifr);
 	if (rc < 0) {
 		LOGP(DLGLOBAL, LOGL_ERROR, "TUN(%s): SIOCGIFFLAGS failed: %d\n", netdev->dev_name, -rc);
 		return rc;
 	}
-	if (!!(ifr.ifr_flags & IFF_UP) == ifupdown)
+	/* Already in the state asked for: the default route is still made sure of when up (the
+	 * interface may have come up with its address, before the APN FSM asked). */
+	if (!!(ifr.ifr_flags & IFF_UP) == ifupdown && !ifupdown)
 		return 0;
+	if (!!(ifr.ifr_flags & IFF_UP) == ifupdown)
+		goto route;
 	/* Down: the route first, while the interface still has its address. */
 	if (!ifupdown)
 		default_route(netdev->dev_name, dev_address(netdev->dev_name), false);
@@ -393,6 +401,7 @@ int osmo_netdev_ifupdown(struct osmo_netdev *netdev, bool ifupdown)
 		LOGP(DLGLOBAL, LOGL_ERROR, "TUN(%s): SIOCSIFFLAGS failed: %d\n", netdev->dev_name, -rc);
 		return rc;
 	}
+route:
 	LOGP(DLGLOBAL, LOGL_NOTICE, "TUN(%s,if=%s): link %s\n", netdev->name, netdev->dev_name,
 	     ifupdown ? "UP" : "DOWN");
 	if (netdev->ifupdown_ind_cb)
@@ -410,6 +419,10 @@ int osmo_netdev_ifupdown(struct osmo_netdev *netdev, bool ifupdown)
 	rc = default_route(netdev->dev_name, addr, true);
 	if (rc < 0)
 		LOGP(DLGLOBAL, LOGL_ERROR, "TUN(%s): SIOCADDRT failed: %d\n", netdev->dev_name, -rc);
+	/* The network's DNS servers for the context (the resolver has none before), and the
+	 * SNDCP's segment size for the cell (l23_pdp.c). */
+	osmo_l23_pdp_dns();
+	osmo_l23_pdp_sndcp();
 	return rc;
 }
 
