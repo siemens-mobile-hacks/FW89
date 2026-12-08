@@ -39,10 +39,10 @@ PATCHES = ROOT / 'third_party/j2me/patches'
 PREVERIFY_FLAGS = '-m32 -std=gnu89 -fcommon -Wno-deprecated-non-prototype'
 
 
-def sh(cmd, cwd, env=None, check=True):
+def sh(cmd, cwd=None, env=None, check=True):
     cmd = [str(c) for c in cmd]
     print('+', ' '.join(cmd), flush=True)
-    r = subprocess.run(cmd, cwd=str(cwd), env=env)
+    r = subprocess.run(cmd, cwd=None if cwd is None else str(cwd), env=env)
     if check and r.returncode != 0:
         sys.exit(f'build_phoneme: failed (exit {r.returncode}): {" ".join(cmd)}')
 

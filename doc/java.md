@@ -40,8 +40,10 @@ stores) is not ported yet: this document says where the work stands.
   (which must be built 32-bit: on a 64-bit host its class-file magic check fails), and runs
   `test/java/hello-cldc.jar`: the arithmetic, the threads, the math and the system properties
   all come out right.
-- **On the phone (emulator):** see the report (`tmp/phoneme-report.md`) for the state of the ARM
-  build and the emulator run.
+- **For the phone:** the VM, its ROMized class library and PCSL cross-build for ARM against
+  NuttX's headers (`tools/java/build_phoneme.py`), but the `--java` image has not been linked
+  and run in the emulator yet: nothing has run on the phone. The first `--java` build and the
+  emulator run of `hello-cldc.jar` are the next step.
 
 ## What does not run, and why
 
