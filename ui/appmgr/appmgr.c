@@ -10,6 +10,7 @@
 #include <string.h>
 
 #include <fw89/audio.h>
+#include <fw89/bus.h>
 #include <fw89/media.h>
 #include <powerd/powerd.h>
 
@@ -241,6 +242,7 @@ void ui_rebuild_all(void) {
 }
 
 void ui_status_changed(void) {
+	ui_pin_required(ui_status.registration == FW89_REG_PIN_REQUIRED);
 	if (built == home_s && home_s->obj) {
 		ui_screen_unbuild(home_s);
 		ui_screen_build(home_s);
@@ -604,8 +606,22 @@ static const struct fw89_screen_def home_def = {.id = "home", .build = home_buil
 
 /* --- Main menu ------------------------------------------------------------------------------ */
 
+/* The main menu's first row while the SIM asks for its PIN (doc/ui/README.md, "SIM PIN"). */
+static bool pin_row(void) {
+	return ui_status.registration == FW89_REG_PIN_REQUIRED;
+}
+
 static void menu_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	(void)s;
+	if (pin_row()) {
+		if (i == 0) {
+			r->icon = FW89_ICON_SIM_CARD;
+			r->label = ui_tr("ui.pin_title");
+			r->sub = NULL;
+			return;
+		}
+		i--;
+	}
 	r->icon = apps[i].def->icon;
 	r->label = ui_tr(apps[i].def->name);
 	r->sub = apps[i].def->status ? ui_tr(apps[i].def->status) : NULL;
@@ -613,18 +629,25 @@ static void menu_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 
 static void menu_build(fw89_screen *s) {
 	fw89_title(s, ui_tr("ui.menu"));
-	if (!napps) {
+	if (!napps && !pin_row()) {
 		fw89_empty(s, FW89_ICON_SQUARES_FOUR, ui_tr("ui.no_apps_installed"), NULL);
 		fw89_softkeys(s, NULL, FW89_ICON_NONE, ui_tr("ui.back"));
 		return;
 	}
-	fw89_list(s, napps, FW89_ROW_MENU, menu_row, 0);
+	fw89_list(s, napps + (pin_row() ? 1u : 0u), FW89_ROW_MENU, menu_row, 0);
 	fw89_list_digits(s, true);
 	fw89_softkeys(s, NULL, FW89_ICON_CHECK, ui_tr("ui.back"));
 }
 
 static void menu_activate(fw89_screen *s, unsigned row) {
 	(void)s;
+	if (pin_row()) {
+		if (row == 0) {
+			ui_sysmodal_show(UI_SYS_PIN, 0);
+			return;
+		}
+		row--;
+	}
 	open_app(&apps[row], NULL);
 }
 
@@ -785,7 +808,8 @@ void ui_charger_changed(void) {
 
 void ui_autolock(void) {
 	enum ui_sysmodal m = ui_sysmodal_get();
-	if (ui_status.locked || m == UI_SYS_BOOT || m == UI_SYS_SHUTDOWN || m == UI_SYS_CHARGING)
+	if (ui_status.locked || m == UI_SYS_BOOT || m == UI_SYS_SHUTDOWN || m == UI_SYS_CHARGING ||
+	    m == UI_SYS_PIN)
 		return;
 	ui_status.locked = true;
 	if (ui_test.trace)
@@ -810,6 +834,8 @@ void ui_power_switched_on(void) {
 }
 
 static bool sysmodal_key(const struct fw89_key *k) {
+	if (ui_sysmodal_get() == UI_SYS_PIN)
+		return ui_pin_key(k);
 	if (k->type != FW89_KEY_PRESS)
 		return true;
 	switch (ui_sysmodal_get()) {

@@ -19,8 +19,8 @@ bpp = 4
 cjk_bpp = 2
 # Type styles whose text may be data (names, tags, paths), so they get the CJK fallback.
 cjk_styles = ["caption", "captionStrong", "body", "bodyStrong", "title"]
-# The clock style (tokens "display") only needs these.
-clock_symbols = "0123456789:APM "
+# The clock style (tokens "display") only needs these: the clock, and the SIM PIN field's stars.
+clock_symbols = "0123456789:APM *"
 
 [[range]]
 name = "latin"

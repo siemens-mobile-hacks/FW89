@@ -7,6 +7,8 @@ user's fullflash, boots it with the serial console and a PMIC and GPIO trace, se
 "fw89 display-test" and checks
   - the screen after the windowed drawing and again after the timed full-screen updates, each
     equal to test/emu/<board>/goldens/display-test.png (exactly);
+  - the SIM PIN dialog (doc/ui/README.md, "SIM PIN"), shown with "fw89 ui-alert pin", equal to
+    test/emu/<board>/goldens/pin-dialog.png (exactly);
   - the panel line: id "ok" on the EL71; on the S75 the id isn't read (as in stock) and the panel
     strap says "unknown" in the emulator, which reads it as all low
     (doc/emu-gaps/2026-12-06-s75-panel-strap.md), so FW89 takes the SSD1286 as the stock does;
@@ -139,6 +141,7 @@ def check(a, base):
     name = a.name or f'display-test-{a.board}'
     rundir = ROOT / 'build/run' / name
     golden = ROOT / 'test/emu' / a.board / 'goldens/display-test.png'
+    pin = ROOT / 'test/emu' / a.board / 'goldens/pin-dialog.png'
     run(EMU + ['start', name, '--device', f'siemens-{a.board}', '--flash', flash, '--serial',
                '--trace-io', 'PMIC,GPIO', '--trace-time'])
     try:
@@ -152,6 +155,22 @@ def check(a, base):
                       r'display-test: (done|FAIL[^\r\n]*)\r?\n', '--timeout', 60):
             failures.append('no "display-test: done"')
         shot(name, rundir / 'display-test-full.png', golden, a.update_goldens, failures)
+        # The SIM PIN dialog (doc/ui/README.md, "SIM PIN") over the idle screen: a fixed clock
+        # for the golden, the UI draws again after "ui-resume", then the modal comes up by hand.
+        if all([
+                emu_ok('serial', name, '--send', r'fw89 test-cfg clock=10:08\r', '--expect',
+                       r'test-cfg: OK\r?\n', '--timeout', 20),
+                emu_ok('serial', name, '--send', r'fw89 ui-resume\r', '--expect',
+                       r'ui-resume: OK\r?\n', '--timeout', 20),
+                emu_ok('wait', name, '--seconds', 3),
+                emu_ok('serial', name, '--send', r'fw89 ui-alert pin\r', '--expect',
+                       r'ui-alert: OK\r?\n', '--timeout', 20),
+                emu_ok('wait', name, '--seconds', 2)]):
+            shot(name, rundir / 'pin-dialog.png', pin, a.update_goldens, failures)
+            emu_ok('serial', name, '--send', r'fw89 ui-alert none\r', '--expect',
+                   r'ui-alert: OK\r?\n', '--timeout', 20)
+        else:
+            failures.append('no "ui-alert: OK" for the PIN dialog')
     finally:
         emu_ok('stop', name)
 

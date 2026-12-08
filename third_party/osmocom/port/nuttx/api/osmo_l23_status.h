@@ -16,6 +16,7 @@ enum l23_registration {
 	L23_UNREGISTERED, /* a cell, but no registration (limited service, or registering) */
 	L23_REGISTERED,   /* registered on the home network */
 	L23_ROAMING,      /* registered on another network */
+	L23_PIN_REQUIRED, /* the SIM asks for its PIN before anything else */
 };
 
 struct l23_status {

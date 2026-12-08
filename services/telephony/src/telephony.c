@@ -92,6 +92,9 @@ static int write_default_config(void) {
 static uint8_t stack[STACK_SIZE] __attribute__((aligned(8)));
 
 static pthread_t stack_tid;
+#ifndef FW89_DEBUG
+static uintptr_t stack_sp; /* the stack thread's sp at its start, for the report */
+#endif
 
 /* exit() and _exit() of the Osmocom code come here (api/osmo_exit.h). The app's own thread, or
  * any other: the firmware goes on. */
@@ -108,6 +111,9 @@ static void *stack_thread(void *arg) {
 
 	(void)arg;
 	stack_tid = pthread_self(); /* before the app can exit on its configuration */
+#ifndef FW89_DEBUG
+	stack_sp = (uintptr_t)&arg;
+#endif
 	APP_MAIN(5, argv);
 	printf("telephony: the app returned\n");
 	fflush(stdout);
@@ -116,6 +122,7 @@ static void *stack_thread(void *arg) {
 }
 
 /* The OS keeps per-thread data at the low end of the stack, so the fill starts above it. */
+__attribute__((unused)) /* a debug build repaints the stack: nothing to measure */
 static size_t stack_used(size_t *reserved) {
 	size_t i = 0, free = 0;
 
@@ -146,9 +153,17 @@ static void *report_thread(void *arg) {
 		heap_report(now, base);
 		l1_report();
 	}
+#ifdef FW89_DEBUG
+	/* NuttX's debug build repaints new stacks with its own pattern: nothing to measure. */
+	printf("telephony: stack %u bytes (not measured in a debug build)\n", STACK_SIZE);
+#else
 	size_t reserved, used = stack_used(&reserved);
 	printf("telephony: stack used=%lu of %u (%lu reserved by the OS)\n", (unsigned long)used,
 	       STACK_SIZE, (unsigned long)reserved);
+	if (stack_sp < (uintptr_t)stack || stack_sp > (uintptr_t)stack + STACK_SIZE)
+		printf("telephony: the app runs on another stack (sp %08lx, not %p..%p)\n",
+		       (unsigned long)stack_sp, stack, stack + STACK_SIZE);
+#endif
 	struct osmo_l1ctl_inproc_stats st;
 	osmo_l1ctl_inproc_stats(&st);
 	printf("telephony: l1ctl tx=%lu tx_dropped=%lu rx=%lu rx_dropped=%lu l1_dropped=%lu\n",

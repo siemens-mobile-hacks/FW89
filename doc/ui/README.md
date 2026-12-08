@@ -270,6 +270,32 @@ focused) are also shown on their own in the page's *Common elements* section.
 - the battery icon: 5 levels, red with a warning sign at 10 % and below, green with a bolt while
   charging.
 
+### SIM PIN
+
+Telephony builds. When the SIM asks for its PIN (the registration is `PIN_REQUIRED`: at boot with a
+locked card, or after the card is swapped for one), the **Enter PIN** dialog comes up over
+whatever is on screen, above running apps, and the status bar shows neither a network nor signal
+bars until the card is unlocked. The dialog is a card like the power warnings (icon
+`sim-card`, accent tone): the title **Enter PIN**, the digits typed so far as stars (display
+type, centred: `*`, `**`, …, up to eight), then a message line in the secondary colour.
+
+- Number keys type a digit (multi-tap letters are not offered: a PIN is digits); `*` deletes
+  the last one; the field never scrolls.
+- **OK** (left softkey, or the centre key) sends the PIN; with fewer than four digits the message
+  reads *At least 4 digits.*
+- While the card checks: *Checking…*, and OK is hidden (Cancel stays).
+- A wrong PIN: the field clears and the message reads *2 tries left* in the danger colour (the
+  tries are counted, three per request, as layer23 counts them: the card's status word does not
+  say). A blocked card (the third wrong PIN): the icon turns to the danger tone, *The SIM is
+  blocked. It needs the PUK.*, and only Cancel remains: FW89 does not enter a PUK in version 1.
+- A good PIN: the dialog closes as the registration moves on (searching, then the network).
+- **Cancel** (right softkey, or END) closes it; the phone runs without the network, and the main
+  menu's first row is then **Enter PIN** (icon `sim-card`) until the card is unlocked. The dialog
+  comes back by itself when the SIM asks again. The keypad does not auto-lock under it.
+
+Mockups: "Telephony" group, *SIM PIN, the card asks*, *four digits typed*, *wrong: 2 tries left*,
+*blocked*.
+
 ## Look
 
 - **Theme:** dark by default, light as a variant; both are in `tokens.json`. One accent, a coral

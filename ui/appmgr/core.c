@@ -127,6 +127,7 @@ static int command(int argc, char *argv[]) {
 		} alerts[] = {
 		        {"low-battery", UI_SYS_LOW_BATTERY},
 		        {"battery-empty", UI_SYS_BATTERY_EMPTY},
+		        {"pin", UI_SYS_PIN},
 		        {"boot", UI_SYS_BOOT},
 		        {"shutdown", UI_SYS_SHUTDOWN},
 		        {"charging", UI_SYS_CHARGING},
@@ -138,7 +139,7 @@ static int command(int argc, char *argv[]) {
 			i++;
 		if (i == sizeof(alerts) / sizeof(alerts[0]))
 			return fail(cmd, "usage",
-			        "low-battery N | battery-empty N | boot | shutdown | charging | none");
+			        "low-battery N | battery-empty N | pin | boot | shutdown | charging | none");
 		if (alerts[i].m == UI_SYS_NONE)
 			ui_sysmodal_close();
 		else

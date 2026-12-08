@@ -23,6 +23,7 @@
 #include <osmocom/core/select.h>
 
 #include "osmo_l1ctl_inproc.h"
+#include "osmo_l23_sim.h"
 
 #define RING_SIZE 4096
 #define MSG_MAX 256
@@ -119,6 +120,7 @@ int layer2_open(struct osmocom_ms *ms, const char *socket_path) {
 		return -EIO;
 	}
 	rx_ms = ms;
+	osmo_l23_sim_init();
 	return 0;
 }
 

@@ -5,8 +5,11 @@
  * and charging screens, the keypad-lock card, the volume HUD and toasts (the mockups' modals,
  * .boot, .chg, .lockc, .hud, .toast).
  */
+#include <errno.h>
 #include <stdio.h>
 #include <string.h>
+
+#include <fw89/bus.h>
 
 #include "ui/core.h"
 #include "ui/port.h"
@@ -38,7 +41,130 @@ static struct {
 	uint32_t toast_until;
 	bool toast_shown;
 	lv_obj_t *toast_obj;
+	/* SIM PIN */
+	char pin[9];
+	unsigned pin_n;
+	enum { PIN_EDIT, PIN_CHECKING, PIN_SHORT, PIN_WRONG, PIN_BLOCKED } pin_state;
+	unsigned pin_tries;
+	bool pin_auto; /* the SIM asked for it (not the menu or ui-alert): it goes when that stops */
 } L;
+
+/* --- SIM PIN (doc/ui/README.md, "SIM PIN") -------------------------------------------------- */
+
+static const char *pin_mask(void) {
+	static char buf[sizeof(L.pin)];
+	for (unsigned i = 0; i < L.pin_n; i++)
+		buf[i] = '*';
+	buf[L.pin_n] = '\0';
+	return buf;
+}
+
+static const char *pin_message(void) {
+	static char buf[48];
+	if (L.pin_state == PIN_WRONG)
+		return L.pin_tries ? ui_trn("ui.pin_tries", (long)L.pin_tries, buf, sizeof(buf)) :
+		       ui_tr("ui.pin_wrong");
+	static const char *const keys[] = {"ui.pin_text", "ui.pin_checking", "ui.pin_short", NULL,
+	                                   "ui.pin_blocked"};
+	return ui_tr(keys[L.pin_state]);
+}
+
+static void pin_submit(void) {
+	if (L.pin_n < 4) {
+		L.pin_state = PIN_SHORT;
+	} else {
+		int ret = fw89_telephony_pin(L.pin);
+		if (ret == 0) {
+			L.pin_state = PIN_CHECKING;
+		} else if (ret == -EBUSY || ret == -ENOSYS) {
+			/* No PIN asked any more, or no stack: nothing to do here. */
+			ui_sysmodal_close();
+			return;
+		}
+	}
+	ui_layer_rebuild();
+	ui_changed();
+}
+
+bool ui_pin_key(const struct fw89_key *k) {
+	if (k->type != FW89_KEY_PRESS && k->type != FW89_KEY_REPEAT)
+		return true;
+	if (L.pin_state == PIN_BLOCKED) {
+		if (k->type == FW89_KEY_PRESS &&
+		    (k->role == FW89_ROLE_SOFT_RIGHT || k->role == FW89_ROLE_END ||
+		     k->role == FW89_ROLE_CENTER || k->role == FW89_ROLE_SOFT_LEFT))
+			ui_sysmodal_close();
+		return true;
+	}
+	if (L.pin_state != PIN_CHECKING) {
+		int d = fw89_key_digit(k);
+		if (d >= 0) {
+			if (L.pin_n < sizeof(L.pin) - 1) {
+				L.pin[L.pin_n++] = (char)('0' + d);
+				L.pin[L.pin_n] = '\0';
+			}
+			if (L.pin_state == PIN_SHORT || L.pin_state == PIN_WRONG)
+				L.pin_state = PIN_EDIT;
+			ui_layer_rebuild();
+			ui_changed();
+			return true;
+		}
+		if (k->code == FW89_KC_STAR && L.pin_n) {
+			L.pin[--L.pin_n] = '\0';
+			if (L.pin_state == PIN_SHORT || L.pin_state == PIN_WRONG)
+				L.pin_state = PIN_EDIT;
+			ui_layer_rebuild();
+			ui_changed();
+			return true;
+		}
+	}
+	if (k->type != FW89_KEY_PRESS)
+		return true;
+	switch (k->role) {
+		case FW89_ROLE_SOFT_LEFT:
+		case FW89_ROLE_CENTER:
+			pin_submit();
+			return true;
+		case FW89_ROLE_SOFT_RIGHT:
+		case FW89_ROLE_END:
+			ui_sysmodal_close();
+			return true;
+		default:
+			return true;
+	}
+}
+
+/* The card's answer (FW89_EV_PIN). After a good one the registration leaves PIN_REQUIRED,
+ * which closes the dialog. */
+void ui_pin_result(uint8_t result, uint8_t tries) {
+	if (L.modal != UI_SYS_PIN)
+		return;
+	L.pin_tries = tries;
+	L.pin_n = 0;
+	if (result == FW89_PIN_OK && !L.pin_auto) {
+		/* Opened by hand: the registration moves on without it. */
+		ui_sysmodal_close();
+		return;
+	}
+	L.pin_state = result == FW89_PIN_OK ? PIN_CHECKING : result == FW89_PIN_BLOCKED ?
+	              PIN_BLOCKED : PIN_WRONG;
+	ui_layer_rebuild();
+	ui_changed();
+}
+
+/* The SIM asks for its PIN, or stopped asking. */
+void ui_pin_required(bool required) {
+	if (required) {
+		if (L.modal == UI_SYS_PIN)
+			return;
+		if (L.modal == UI_SYS_BOOT || L.modal == UI_SYS_SHUTDOWN || L.modal == UI_SYS_CHARGING)
+			return; /* ui_status_changed asks again when that screen goes */
+		ui_sysmodal_show(UI_SYS_PIN, 0);
+		L.pin_auto = true;
+	} else if (L.modal == UI_SYS_PIN && L.pin_auto) {
+		ui_sysmodal_close();
+	}
+}
 
 static bool expired(uint32_t until) {
 	return !ui_test.hold && (int32_t)(ui_ms() - until) >= 0;
@@ -256,6 +382,25 @@ static void build_modal(void) {
 	const char *l = NULL, *r = NULL;
 	lv_obj_t *c;
 	switch (L.modal) {
+	case UI_SYS_PIN: {
+		/* The dialog card: the SIM, the digits typed as stars, then the message. */
+		lv_obj_t *col;
+		c = ui_dialog_card(area, FW89_ICON_SIM_CARD, L.pin_state == PIN_BLOCKED ? UI_C_DANGER :
+		                   UI_C_ACCENT, ui_tr("ui.pin_title"));
+		col = ui_col(c, UI_SPACE_XS);
+		lv_obj_set_width(col, LV_PCT(100));
+		lv_obj_set_style_pad_all(col, UI_SPACE_S, 0);
+		ui_label(col, UI_T_DISPLAY, UI_C_TEXT, pin_mask());
+		lv_obj_t *m = ui_label(col, UI_T_BODY, L.pin_state == PIN_WRONG ? UI_C_DANGER : UI_C_TEXT2,
+		                       pin_message());
+		lv_obj_set_width(m, LV_PCT(100));
+		ui_label_wrap(m, 0);
+		if (L.pin_state != PIN_CHECKING && L.pin_state != PIN_BLOCKED)
+			l = ui_tr("ui.ok");
+		r = ui_tr("ui.cancel");
+		text[0] = '\0';
+		break;
+	}
 		case UI_SYS_POWEROFF:
 			c = ui_dialog_card(area, FW89_ICON_POWER, UI_C_ACCENT, ui_tr("ui.switch_off_title"));
 			snprintf(text, sizeof(text), "%s", ui_tr("ui.switch_off_text"));
@@ -272,9 +417,11 @@ static void build_modal(void) {
 			fw89_trn("ui.battery_empty_text", L.value, text, sizeof(text));
 			break;
 	}
-	lv_obj_t *t = ui_label(c, UI_T_BODY, UI_C_TEXT2, text);
-	lv_obj_set_width(t, LV_PCT(100));
-	ui_label_wrap(t, 0);
+	if (text[0]) {
+		lv_obj_t *t = ui_label(c, UI_T_BODY, UI_C_TEXT2, text);
+		lv_obj_set_width(t, LV_PCT(100));
+		ui_label_wrap(t, 0);
+	}
 	ui_softkeys_create(L.modal_obj, l, FW89_ICON_NONE, r);
 }
 
@@ -334,6 +481,14 @@ void ui_lock_hint_close(void) {
 }
 
 void ui_sysmodal_show(enum ui_sysmodal m, int value) {
+	if (ui_test.trace)
+		printf("ui: sysmodal %d over %d\n", m, L.modal);
+	if (m == UI_SYS_PIN && L.modal != UI_SYS_PIN) {
+		/* A fresh field, whoever opens the dialog (ui_pin_required, the menu, ui-alert). */
+		L.pin_n = 0;
+		L.pin_state = PIN_EDIT;
+		L.pin_auto = false;
+	}
 	L.modal = m;
 	L.value = value;
 	L.modal_next = ui_ms() + (m == UI_SYS_BOOT ? UI_BOOT_MS : 1000);
@@ -344,6 +499,8 @@ void ui_sysmodal_show(enum ui_sysmodal m, int value) {
 }
 
 void ui_sysmodal_close(void) {
+	if (ui_test.trace)
+		printf("ui: sysmodal %d closed\n", L.modal);
 	L.modal = UI_SYS_NONE;
 	drop(&L.modal_obj);
 	ui_status_changed();
@@ -425,7 +582,8 @@ bool ui_layer_transient(void) {
 
 void ui_layer_path(char *buf, size_t len) {
 	static const char *const names[] = {
-	        "", "+poweroff", "+lowbattery", "+batteryempty", "+boot", "+shutdown", "+charging"};
+	        "", "+poweroff", "+lowbattery", "+batteryempty", "+pin", "+boot", "+shutdown",
+	        "+charging"};
 	size_t o = strlen(buf);
 	snprintf(buf + o, len - o, "%s%s%s%s", names[L.modal], L.lock_shown ? "+lock" : "",
 	        L.hud_shown ? "+hud" : "", L.toast_shown ? "+toast" : "");

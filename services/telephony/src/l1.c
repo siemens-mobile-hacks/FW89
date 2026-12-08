@@ -34,6 +34,7 @@
 #include <platform/gsm_l1.h>
 
 #include "l1.h"
+#include "status.h"
 
 #define MSG_MAX 512
 #define ARFCN_PCS 0x8000u /* layer23's flag on the PCS 1900 channels */
@@ -48,6 +49,7 @@ static uint8_t dm_chan_nr; /* the dedicated channel, for the requests that don't
 static unsigned int pm_parts; /* power scan parts in flight: layer23 is told "done" at the end */
 /* The traffic with layer23, by message, for the report. */
 static uint32_t reqs[11], inds[7], sims;
+static unsigned pin_fails; /* wrong PINs since the SIM last asked */
 static uint8_t reset_type; /* the reset type layer23 last asked for, echoed in the confirmation */
 static uint32_t sched_resets; /* scheduler resets, confirmed without touching the layer */
 
@@ -424,6 +426,27 @@ static int from_l23(void *data, const uint8_t *msg, size_t len) {
 		sims++;
 		r = gsm_l1_sim(p, n, resp, sizeof(resp));
 
+		/* The card's answer to the user's PIN (TELEPHONY_EVT_PIN): VERIFY CHV1 is
+		 * A0 20 00 01, and its status word ends the response. The card does not say how
+		 * many tries are left (11.11's "no access" is flat), so they are counted as
+		 * layer23 does: three per PIN request, less one for every wrong one. */
+		if (n >= 5 && p[0] == 0xA0 && p[1] == 0x20 && p[2] == 0x00 && p[3] == 0x01 && r >= 2) {
+			uint8_t sw1 = resp[r - 2], sw2 = resp[r - 1];
+			uint8_t result, tries = 0;
+
+			if (sw1 == 0x90) {
+				pin_fails = 0;
+				result = TELEPHONY_PIN_OK;
+			} else if (sw1 == 0x98 && sw2 == 0x40) {
+				result = TELEPHONY_PIN_BLOCKED;
+			} else {
+				if (pin_fails < 3)
+					pin_fails++;
+				tries = (uint8_t)(3u - pin_fails);
+				result = TELEPHONY_PIN_WRONG;
+			}
+			telephony_pin_result(result, tries);
+		}
 		send_l23(L1CTL_SIM_CONF, 0, resp, r > 0 ? (size_t)r : 0);
 		return r > 0 ? 0 : r;
 	}

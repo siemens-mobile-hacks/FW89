@@ -28,6 +28,7 @@ enum fw89_event_type {
 	FW89_EV_SETTING, /* a fw89_sys_set() setting changed (fw89/settings.h) */
 	FW89_EV_MEDIA,   /* the library or the queue changed (fw89/media.h) */
 	FW89_EV_TELEPHONY, /* the registration, the operator or the signal changed (below) */
+	FW89_EV_PIN,       /* the SIM's answer to fw89_telephony_pin() (below) */
 };
 
 #define FW89_EV_MASK(type) (1u << (type))
@@ -57,6 +58,14 @@ enum fw89_registration {
 	FW89_REG_UNREGISTERED, /* a cell, but no registration */
 	FW89_REG_REGISTERED,   /* registered on the home network */
 	FW89_REG_ROAMING,      /* registered on another network */
+	FW89_REG_PIN_REQUIRED, /* the SIM asks for its PIN: fw89_telephony_pin() */
+};
+
+/* How the SIM took the last PIN (FW89_EV_PIN). */
+enum fw89_pin_result {
+	FW89_PIN_OK = 0,
+	FW89_PIN_WRONG, /* tries: three less the wrong PINs since the SIM asked */
+	FW89_PIN_BLOCKED /* the PUK is needed */
 };
 
 struct fw89_event {
@@ -85,8 +94,17 @@ struct fw89_event {
 			uint8_t signal;
 			char operator[17];
 		} telephony;
+		struct {
+			uint8_t result; /* enum fw89_pin_result */
+			uint8_t tries;
+		} pin;
 	} u;
 };
+
+/* Gives the SIM its PIN while fw89_status.registration is FW89_REG_PIN_REQUIRED: 4 to 8 digits.
+   Returns 0 when the stack took it, -ENOSYS without a telephony build, -EINVAL for a bad PIN,
+   -EBUSY when the SIM asks for none; the card's answer follows as FW89_EV_PIN. */
+int fw89_telephony_pin(const char *pin);
 
 typedef void (*fw89_event_fn)(const struct fw89_event *ev, void *ctx);
 

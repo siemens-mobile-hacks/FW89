@@ -267,6 +267,8 @@ void ui_front_path(char *buf, size_t len);
 /* Rebuild everything (language, theme, status). */
 void ui_rebuild_all(void);
 void ui_status_changed(void);
+/* The card's answer to the PIN screen's fw89_telephony_pin() (ui/appmgr). */
+void ui_pin_result(uint8_t result, uint8_t tries);
 /* "ui-bench": render a full screen of list rows n times. */
 void ui_bench(void);
 /* The app's timers and event subscriptions go when it closes (ui/sdk). */
@@ -342,6 +344,8 @@ enum ui_sysmodal {
 	UI_SYS_POWEROFF,
 	UI_SYS_LOW_BATTERY,
 	UI_SYS_BATTERY_EMPTY,
+	/* The SIM asks for its PIN (doc/ui/README.md, "SIM PIN"). */
+	UI_SYS_PIN,
 	/* Full screens (doc/ui/README.md, "Power"). */
 	UI_SYS_BOOT,
 	UI_SYS_SHUTDOWN,
@@ -367,6 +371,11 @@ void ui_lock_hint_close(void);
 void ui_sysmodal_show(enum ui_sysmodal m, int value);
 void ui_sysmodal_close(void);
 enum ui_sysmodal ui_sysmodal_get(void);
+/* SIM PIN (ui/chrome/layer.c): the dialog comes up while the registration is PIN_REQUIRED and
+ * goes when it stops; ui_pin_key takes its keys; ui_pin_result is the card's answer. */
+void ui_pin_required(bool required);
+bool ui_pin_key(const struct fw89_key *k);
+void ui_pin_result(uint8_t result, uint8_t tries);
 void ui_layer_tick(void);
 void ui_layer_close_transient(void);
 bool ui_layer_transient(void);

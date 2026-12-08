@@ -487,6 +487,19 @@ static bool media_in(const struct bus_msg *m) {
 /* --- telephony (telephony/telephony.h) ------------------------------------------------------ */
 
 static bool telephony_in(const struct bus_msg *m) {
+	if (m->h.kind == BUS_K_EVENT && m->h.type == TELEPHONY_EVT_PIN) {
+		struct telephony_pin_result r;
+		struct fw89_event ev = {.type = FW89_EV_PIN};
+
+		memcpy(&r, m->data, sizeof(r));
+		if (ui_test.trace)
+			printf("ui: pin %u (%u tries)\n", r.result, r.tries);
+		ev.u.pin.result = r.result;
+		ev.u.pin.tries = r.tries;
+		deliver(&ev);
+		ui_pin_result(r.result, r.tries);
+		return true;
+	}
 	if (m->h.kind != BUS_K_EVENT || m->h.type != TELEPHONY_EVT_STATUS)
 		return false;
 	struct telephony_status st;
@@ -504,6 +517,10 @@ void ui_sdk_bus_in(const struct bus_msg *m) {
 		return;
 	uint16_t block = m->h.type & 0xFF00;
 	if (block == 0x0900) {
+		if (m->h.type == TELEPHONY_EVT_PIN) {
+			telephony_in(m);
+			return;
+		}
 		if (telephony_in(m)) {
 			ui_status_changed();
 			ui_sdk_status_events();

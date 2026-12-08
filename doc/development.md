@@ -68,7 +68,7 @@ exits non-zero if any tier fails.
 | `lint` | `scripts/lint.py` over the repository, then its self-tests | implemented |
 | `build` | both board images, release and debug | for each board: the bare-metal image (`os/bare/build.sh`, T1.3), the NSH image (`fw89.py build --config nsh`) and FW89's image in release and debug (`fw89.py build [--debug]`); logs in `build/check-build-<board>-<what>.log`. Skipped without `arm-none-eabi-gcc` or fw89img's dependencies |
 | `host` | host tests, ctest over `test/host/` (`cmake -S test/host -B build/host`, `cmake --build build/host`, then `ctest`) | implemented: `test/host/tools/` (T0.2), `test/host/fw89img/` (T1.1), `test/host/boardgen/` (T1.2), `test/host/lib/` (T4.1), `test/host/media/` (T5.3), `test/host/flashmap/` and `test/host/mklfs/` (T3.1); more from T4.x, T5.x. After ctest, `scripts/coverage.py` reports the line coverage of `lib/` (gcov; target 80 %) |
-| `emu` | emulator tests, when `FW89_FULLFLASH_EL71` / `FW89_FULLFLASH_S75` are set | on each board whose fullflash is set: `test/emu/bare_hello.py` with 10 heartbeats (T1.3), `test/emu/nuttx_nsh.py` for `nsh` (30 s uptime check, T2.1), then FW89's release and debug images up to `fw89_main: bus OK` (30 s for the banner, 30 s more for `fw89_main`) and 5 s idle (T2.2), then the HAL tests, `tools/emu/haltest.py` with every suite, plus the deliberately failing selftest on the EL71 (T2.3, [HAL tests](#hal-tests)), then `test/emu/display_test.py` (T3.2), `test/emu/key_log.py` (T3.3) and `test/emu/nor_data.py` with 5 power cuts (T3.1) and `test/emu/dsp_test.py` (T3.6), `test/emu/gsm-sync/run.py` (S8.2: FW89's layer-1 code finds the emulator cell's FCCH and SCH; a HAL-test suite, not a debug command), `test/emu/gsm-l1/run.py` (`platform/gsm-l1` scans, finds and camps on the emulator's cell, reads the BCCH and CCCH, sends a RACH, follows the Immediate Assignment onto the SDCCH/4 and gets the UA for its SABM), `test/emu/telephony.py` (the Osmocom `mobile` app on that layer registers on the built-in cell; skipped without the Osmocom sources), then `test/emu/card_test.py` and the `mmci` HAL suite with an image card (T3.4, [Memory card](#memory-card)), all through [Debug commands](#debug-commands); logs in `build/check-emu-<board>-*.log`. More from T7.1 |
+| `emu` | emulator tests, when `FW89_FULLFLASH_EL71` / `FW89_FULLFLASH_S75` are set | on each board whose fullflash is set: `test/emu/bare_hello.py` with 10 heartbeats (T1.3), `test/emu/nuttx_nsh.py` for `nsh` (30 s uptime check, T2.1), then FW89's release and debug images up to `fw89_main: bus OK` (30 s for the banner, 30 s more for `fw89_main`) and 5 s idle (T2.2), then the HAL tests, `tools/emu/haltest.py` with every suite, plus the deliberately failing selftest on the EL71 (T2.3, [HAL tests](#hal-tests)), then `test/emu/display_test.py` (T3.2, with the SIM PIN dialog), `test/emu/key_log.py` (T3.3) and `test/emu/nor_data.py` with 5 power cuts (T3.1) and `test/emu/dsp_test.py` (T3.6), `test/emu/gsm-sync/run.py` (S8.2: FW89's layer-1 code finds the emulator cell's FCCH and SCH; a HAL-test suite, not a debug command), `test/emu/gsm-l1/run.py` (`platform/gsm-l1` scans, finds and camps on the emulator's cell, reads the BCCH and CCCH, sends a RACH, follows the Immediate Assignment onto the SDCCH/4 and gets the UA for its SABM), `test/emu/telephony.py` (the Osmocom `mobile` app on that layer registers on the built-in cell, then unlocks a PIN-locked virtual card through the Enter PIN dialog; skipped without the Osmocom sources), then `test/emu/card_test.py` and the `mmci` HAL suite with an image card (T3.4, [Memory card](#memory-card)), all through [Debug commands](#debug-commands); logs in `build/check-emu-<board>-*.log`. More from T7.1 |
 
 ### Lint rules
 
@@ -679,6 +679,16 @@ python3 tools/fw89.py run --board el71 --telephony mobile --data-dir DIR --secon
   operator, signal), the SDK hands it to apps as `FW89_EV_TELEPHONY`, and the status bar shows
   the signal bars and, on the idle screen, the network's name; `fw89 ui-status registration=registered
   signal=4 operator=Beeline` fakes it (debug images).
+  **PIN:** a SIM with PIN1 on (the emulator's `--sim-pin1 1234`) makes the registration
+  `TELEPHONY_PIN_REQUIRED` (the console: `telephony: pin required`, from layer23's
+  "PIN is required"). An app gives the PIN with `fw89_telephony_pin()`: the service hands it to
+  layer23's own thread through the Osmocom port (a pipe into its select loop, `api/osmo_l23_sim.h`),
+  the L1CTL bridge reads the card's VERIFY CHV status word, and `FW89_EV_PIN` reports
+  `FW89_PIN_OK`, `WRONG` (with the tries the card named, 0 when it did not) or `BLOCKED`; a
+  good PIN reads the SIM on and the registration follows. The UI's **Enter PIN** dialog does it
+  ([ui/README.md](ui/README.md), "SIM PIN"): it comes up whenever the registration is
+  `PIN_REQUIRED`, and Cancel leaves an *Enter PIN* row at the top of the main menu. Debug images
+  also have `fw89 sim-pin 1234`, which sends the same request.
   **Real phones:** this default performs a location update on whatever network the SIM allows,
   as soon as the layer 1 finds a cell; radio tests on real phones follow
   [telephony-plan.md](telephony-plan.md) (the owner, a shielded or licensed setup), and
@@ -762,7 +772,8 @@ thread's high-water mark above 3/4 prints `fw89: stack high <command> <used> of 
 | `fw89 dsp-power down\|wake` | PW_DOWN, or clock gating when the stream refuses it, and the wake-up: `dsp-power: <down\|wake> <0\|-errno>` |
 | `fw89 ui-state` | `ui-state: <path> keys <n>`: what the UI shows and how many key releases it has handled. The path is `home`, `menu`, `switcher` or `<app>/<screen>`, plus what is over it: `+sheet`, `+dialog`, `+progress`, `+symbols`, `+poweroff`, `+lowbattery`, `+batteryempty`, `+boot`, `+shutdown`, `+charging`, `+lock`, `+hud`, `+toast` |
 | `fw89 test-cfg KEY=VALUE…` | UI test settings (`test-cfg: OK`): `trace=1` (prints `ui: key <type> <role>` per key and `ui: shown <path> keys <n>` whenever the screen has changed and is drawn), `noanim=1`, `hold=1`, `clock=HH:MM\|off`, `date=YYYY-MM-DD`, `lang=en\|ru`, `theme=dark\|light` (`ui/appmgr/state.c`). The same `KEY=VALUE` lines are read at start from `/data/fw89-test.cfg`, then `/card/fw89-test.cfg` |
-| `fw89 ui-status KEY=VALUE…` | the status the services will publish, set by hand: `batt=0..100`, `charging`, `card`, `play=none\|paused\|playing`, `locked`, `h24` |
+| `fw89 ui-status KEY=VALUE…` | the status the services will publish, set by hand: `batt=0..100`, `charging`, `card`, `play=none\|paused\|playing`, `locked`, `h24`, `registration=off\|searching\|unregistered\|registered\|roaming\|pin` (pin: the Enter PIN dialog), `signal=0..4`, `operator=NAME` |
+| `fw89 sim-pin PIN` | gives the SIM its PIN as an app does (`fw89_telephony_pin`, telephony builds): `sim-pin <0\|-errno>`; the card's answer follows as `telephony: pin ok\|wrong\|blocked` |
 | `fw89 ui-alert low-battery N\|battery-empty N\|boot\|shutdown\|charging\|none` | shows a system screen or dialog (`ui-alert: OK`) |
 | `fw89 ui-bench` | `ui-bench: full-screen list render+update avg <us> us (<n> frames/s), list step avg <us> us` and `ui-bench: heap <bytes> bytes, used <n>, max used <n>, frag <n> %` (LVGL's heap) |
 | `fw89 ui-pause`, `fw89 ui-resume` | stop and restart the UI's drawing and key handling; `display-test` and `key-log` pause it first, and it stays paused until `ui-resume` |
@@ -772,7 +783,9 @@ thread's high-water mark above 3/4 prints `fw89: stack high <command> <used> of 
 `test/emu/display_test.py --board B [--no-build] [--update-goldens]` runs it in the emulator
 (T3.2): both screenshots must equal `test/emu/<board>/goldens/display-test.png`, and the PMIC
 and GPIO trace must show the backlight on, off and on (and, on the S75, the W2182 pins). It
-prints the panel id, the full-screen update time and the backlight sequence:
+then shows the SIM PIN dialog over the idle screen at a fixed clock (`fw89 ui-alert pin`), which
+must equal `test/emu/<board>/goldens/pin-dialog.png`. It prints the panel id, the full-screen
+update time and the backlight sequence:
 
 ```sh
 FW89_FULLFLASH_EL71=… python3 test/emu/display_test.py --board el71

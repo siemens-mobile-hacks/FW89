@@ -16,7 +16,12 @@ it in the emulator and lets it run --seconds. Checks the serial log:
   - the location update was accepted: "Updating LOCI on SIM" (layer23 stores the location
     on the card after LOCATION UPDATING ACCEPT) and "LOCATION UPDATING ACCEPT";
   - no "Requesting channel failed" (the RR gave up on a RACH) and no assertion or panic.
-The instance is stopped; the serial log is build/run/<name>/serial.log.
+Then the PIN (doc/ui/README.md, "SIM PIN"): the same flash is booted with the emulator's virtual
+SIM locked ("--sim-pin1 1234"); the Enter PIN dialog must come up ("telephony: pin required"),
+a wrong PIN must be refused ("telephony: pin wrong"), the keys 1 2 3 4 and OK must unlock the
+card ("telephony: pin ok") and the registration must follow ("telephony: registered").
+The instances are stopped; the serial logs are build/run/<name>/serial.log and
+build/run/<name>-pin/serial.log.
 
   test/emu/telephony.py [--board el71|s75 ...] [--name PREFIX] [--seconds S] [--no-build]
 
@@ -73,6 +78,45 @@ def check(log):
 	return failures, summary
 
 
+def emu(*args):
+	return subprocess.run([sys.executable, str(ROOT / "tools/emu/emu.py"), *map(str, args)], cwd=ROOT,
+	                      stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+	                      errors="replace")
+
+
+def pin_pass(board, name, flash):
+	"""The PIN dialog on the registration pass's flash: the keys unlock the card."""
+	inst = f"{name}-pin"
+	failures = []
+	emu("start", inst, "--device", f"siemens-{board}", "--flash", str(flash), "--serial",
+	    "--sim-pin1", "1234")
+	try:
+		if emu("wait", inst, "--serial", r"telephony: pin required", "--timeout", 300).returncode != 0:
+			return ["no 'telephony: pin required' (the dialog's trigger)"]
+		emu("wait", inst, "--seconds", 3)  # the dialog is up and drawn
+		for keys, want in [(["0"] * 4 + ["f1"], "telephony: pin wrong"),
+		                   (["1", "2", "3", "4", "f1"], "telephony: pin ok")]:
+			emu("key", inst, *keys)
+			r = emu("wait", inst, "--serial", want, "--timeout", 60)
+			if r.returncode != 0:
+				failures.append(f"no '{want}' after the keys {' '.join(keys)}")
+				break
+		if not failures and emu("wait", inst, "--serial", "telephony: registered",
+		                        "--timeout", 120).returncode != 0:
+			failures.append("no 'telephony: registered' after the PIN")
+	finally:
+		emu("stop", inst)
+	serial = ROOT / "build/run" / inst / "serial.log"
+	if serial.exists():
+		log = strip(serial.read_text(errors="replace"))
+		if re.search(r"assert|panic|stack overflow|Data abort|Prefetch abort", log):
+			failures.append("a crash line in the PIN pass's log")
+		for line in log.splitlines():
+			if "telephony: pin" in line or "telephony: registered" in line:
+				print(f"{board}: {line.strip()[-110:]}")
+	return failures
+
+
 def main():
 	parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
 	parser.add_argument("--board", action="append", choices=["el71", "s75"])
@@ -121,6 +165,14 @@ def main():
 			print(f"FAIL {board}: {failure}")
 		print(f"{'PASS' if not failures else 'FAIL'} {board}: telephony: {summary}")
 		ok = ok and not failures
+		flash = ROOT / "build/run" / name / "flash.bin"
+		pin = pin_pass(board, name, flash) if flash.exists() else ["no flash.bin to boot again"]
+		for failure in pin:
+			print(f"FAIL {board}: PIN: {failure}")
+		if pin:
+			ok = False
+		else:
+			print(f"PASS {board}: telephony: PIN dialog unlocked the SIM")
 	if not ran:
 		return SKIP
 	return 0 if ok else 1

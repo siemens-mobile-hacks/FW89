@@ -134,8 +134,8 @@ static bool set_status(const char *k, const char *v) {
 	if (!strcmp(k, "registration")) {
 		/* enum fw89_registration: off, searching, unregistered, registered, roaming. */
 		static const char *const names[] = {"off", "searching", "unregistered", "registered",
-		                                    "roaming"};
-		for (uint8_t i = 0; i < 5; i++) {
+		                                    "roaming", "pin"};
+		for (uint8_t i = 0; i < 6; i++) {
 			if (!strcmp(v, names[i])) {
 				ui_status.registration = i;
 				return true;

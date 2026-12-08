@@ -37,7 +37,7 @@
 	X(BUS_TOPIC_SETTINGS, 2) /* lib/settings: SETTINGS_EVT_CHANGED */ \
 	X(BUS_TOPIC_STORAGE,  3) /* storaged: card inserted, removed, mounted */ \
 	X(BUS_TOPIC_MEDIA,    4) /* mediad: MEDIAD_EVT_LIBRARY, MEDIAD_EVT_NOW */ \
-	X(BUS_TOPIC_TELEPHONY, 5) /* services/telephony: registration, operator, signal */ \
+	X(BUS_TOPIC_TELEPHONY, 5) /* services/telephony: registration, operator, signal, PIN results */ \
 	X(BUS_TOPIC_TEST,    31)
 
 /*
@@ -105,6 +105,8 @@
 	X(STORAGED_EVT_REMOVED,    0x0642) /* /card is gone */ \
 	X(STORAGED_EVT_FAILED,     0x0643) /* a card is in but can't be used or mounted */ \
 	X(TELEPHONY_EVT_STATUS,    0x0901) /* BUS_TOPIC_TELEPHONY: struct telephony_status (telephony/telephony.h) */ \
+	X(TELEPHONY_REQ_PIN,       0x0902) /* to BUS_EP_TELEPHONY: char pin[9]; reply status 0 or -errno */ \
+	X(TELEPHONY_EVT_PIN,       0x0903) /* BUS_TOPIC_TELEPHONY: struct telephony_pin_result */ \
 	X(TEST_REQ_ECHO,           0xF001) \
 	X(TEST_EVT_TICK,           0xF002) \
 	X(TEST_CMD_NOTE,           0xF003)

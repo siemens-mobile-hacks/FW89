@@ -54,6 +54,14 @@ paused = "Paused"
 cant_play = "Can't play a file, skipped"
 up_plays_all = "Up plays all songs"
 unknown_artist = "Unknown artist"
+pin_title = "Enter PIN"
+pin_text = "The SIM card asks for its PIN: 4 to 8 digits."
+pin_checking = "Checking…"
+pin_short = "At least 4 digits."
+pin_wrong = "Wrong PIN."
+pin_blocked = "The SIM is blocked. It needs the PUK."
+pin_tries.one = "{n} try left"
+pin_tries.other = "{n} tries left"
 weekdays = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
 months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 

@@ -6,6 +6,10 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include <bus/bus.h>
+#ifdef FW89_TELEPHONY
+#include <telephony/telephony.h>
+#endif
 #include <ui/ui.h>
 
 #include "debug_cmd.h"
@@ -79,6 +83,28 @@ static int stack_cmd(int argc, char *argv[]) {
 	return 0;
 }
 
+#ifdef FW89_TELEPHONY
+/* sim-pin PIN: gives the SIM its PIN as an app does (TELEPHONY_REQ_PIN on the bus, what
+   fw89_telephony_pin sends); the card's answer is on the console ("telephony: pin ..."). */
+static int sim_pin_cmd(int argc, char *argv[]) {
+	struct bus *b = bus_open(BUS_EP_TEST0, 0);
+	struct telephony_pin p = {{0}};
+	struct bus_msg reply;
+	size_t n;
+
+	if (argc != 2 || !b)
+		return -1;
+	n = strlen(argv[1]);
+	memcpy(p.pin, argv[1], n < sizeof(p.pin) ? n : sizeof(p.pin) - 1);
+	n = (size_t)bus_call(b, BUS_EP_TELEPHONY, TELEPHONY_REQ_PIN, &p, sizeof(p), &reply, 500);
+	bus_close(b);
+	if ((ssize_t)n < 0)
+		return -1;
+	printf("fw89: sim-pin %d\n", reply.h.status);
+	return reply.h.status;
+}
+#endif
+
 /* screen: the command draws or reads keys itself, so the UI stops drawing and taking keys
    first (until "fw89 ui-resume"). */
 static const struct {
@@ -105,6 +131,9 @@ static const struct {
         {"powerd", powerd_cmd, false},
         {"svc-test", svc_test, false},
         {"stack", stack_cmd, false},
+#ifdef FW89_TELEPHONY
+        {"sim-pin", sim_pin_cmd, false},
+#endif
 };
 
 static int split(char *line, char *argv[]) {

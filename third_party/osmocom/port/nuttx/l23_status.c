@@ -32,7 +32,9 @@ int osmo_l23_status(struct l23_status *out) {
 	cs = &ms->cellsel;
 	mm = &ms->mmlayer;
 	memset(out, 0, sizeof(*out));
-	if (!ms->subscr.sim_valid) {
+	if (ms->subscr.sim_pin_required) {
+		out->registration = L23_PIN_REQUIRED;
+	} else if (!ms->subscr.sim_valid) {
 		out->registration = L23_OFF;
 	} else {
 		switch (mm->substate) {
