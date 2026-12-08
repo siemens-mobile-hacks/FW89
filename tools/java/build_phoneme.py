@@ -160,12 +160,15 @@ def main(argv=None):
                PCSL_DIST_DIR=str(out / 'pcsl/linux_arm'))
     build = src / 'cldc/build/javacall_linux_arm'
     # _release: the build without -D_DEBUG, with the error messages of the VM.
+    # phoneME's build tool (a Java program) builds first; the release variant then needs
+    # the generators, which its target pulls in.
+    args = ['ENABLE_COMPILATION_WARNINGS=true', 'ENABLE_JNI=false', 'ENABLE_PCSL=true',
+            'CPP_OPT_FLAGS_debug=-O0 -g']
+    sh(['setarch', 'linux32', 'make', f'-j{a.jobs}'] + args + ['tools'], cwd=build, env=env)
     # CPP_OPT_FLAGS_debug: the generators are "debug" builds, and their C interpreter is 2001
     # code that crashes under -O2 on a current compiler; -O0 makes the ROMizer work.
     # PCSL_DIST_DIR: phoneME looks for the libraries under javacall_arm, PCSL writes linux_arm.
-    sh(['setarch', 'linux32', 'make', f'-j{a.jobs}', 'ENABLE_COMPILATION_WARNINGS=true',
-        'ENABLE_JNI=false', 'ENABLE_PCSL=true', 'CPP_OPT_FLAGS_debug=-O0 -g', '_release'],
-       cwd=build, env=env)
+    sh(['setarch', 'linux32', 'make', f'-j{a.jobs}'] + args + ['_release'], cwd=build, env=env)
 
     lib = out / 'lib'
     lib.mkdir()
