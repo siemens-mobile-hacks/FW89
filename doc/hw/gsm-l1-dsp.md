@@ -53,6 +53,9 @@ Trace names are defined in [gsm-l1.md](gsm-l1.md#summary).
 | 24 | Words 0x242–0x245 are a second per-channel timeslot array: `FUN_a0b1ff60(n, ts)` A0B1FF60 (DSP_1486 + 2n) writes it in A0BAFACC from the profile's bytes at +0x10 (fact 25). | el71 | Ghidra | verified |
 | 25 | **PDCH profile** (38 bytes = 0x26, `DAT_a8ef3a06` + 0x26·p, index DAT_a8f1a0ee): u16 at +0: bits 0–1 mode (0: the PDCH check in A0B18F7E), bit 4 (mask 0x1F) and bits 6+ (mask 0x7F) are `dsp_start_pdch`'s last two parameters; u16 at +2: per-channel flags, 4 << n (channel off), 0x10 << n (record +8 ≠ 0), 0x40 << n (record kind ≠ 0); bytes at +0x10..0x13: the channel's timeslot (−1: none); u16 at +0x14..0x1A: four timeslots, the command's four. `dsp_start_pdch(TSC = DAT_a8ef44bc[0x34] (serving cell), EDGE = *DAT_a8ef44bc >> 6, ts1..ts4, p7, p8)`: A0BAF468 sends it only when something changed (cache DAT_a8f43628–36), A0BAF5B0 always (then A0983F52, A0B1D824 between A0B1A998(1)/(0)). | el71 | Ghidra | verified |
 | 26 | **Per-frame PDCH scheduler** A0BAF792: `FUN_a0b16a9a` returns each channel's kind (1 dedicated, 2 common, 3 the 0x10 channel, 0 idle). Kind 1: the TPU window (A0B2002E, A0B2000A or A0B20056 by the channel record's +0xC = 0/1/2) and word 0x56A + n = n (0xFFFF when off); kind 2: A0B1FFA2(n, record[8], record +0xC) or A0B205D4 (record[8] > 3 sets bit n of DAT_a8f436b4); kind 3: 0x10. Then a message to the GPRS task (A0BB2A10 → DAT_a8f1a0ed) with byte 1 = kind[0] << 4 \| type and byte 10 = type \| kind[1] << 4. A0BAFACC recomputes the 4-bit active mask DAT_a8f43700 from the words. | el71 | Ghidra | verified |
+| 27 | **CCH_TX at timeslot 7 and the emulator's air**: the four bursts are copied into the modulator buffer at the CODON tasks of the four frames after the command's frame (fact 22); a command taken at one of those frame tasks costs that burst (traced at 4.3396 s: three bursts with TSC0 at bit 61, the fourth all 0xFF). TN7's transmit window lies 7 × 1250 ticks into its TPU frame and ends past the frame's end (TXON 0x0A52, CODON 0x0B1C, tx_end 0x10C8 with the trigger at 0x15AA of the frame's 10000 ticks, 1250 ticks short in the emulator's TPU trace), and the emulator's air credits each uplink burst to the TPU frame *before* the one its window lies in: the RACH of TPU frame R is air frame R, so the uplink block of air frame F is sent in TPU frame F+1 (`l1_pdch_frame_tx`). With the air frame's own TPU frame the cell never saw the bursts (GSMTap: no TN7 uplink, T3168 timeouts). | el71 | emulator traces (DSP.TCG, TPU), GSMTap | verified in the emulator |
+| 28 | **CCH_RX at the packet channel**: the DSP writes a decoded block's status twice (word 0xDA at the block's result, pc 05231, and again at the next frame task) and ends a block with work at the frame task that would take the next block's command, so a CCH_RX there abandons the block (status low nibble 8, CRC bit set; traced). FW89 arms every other block: the mid-frame step of frame B−1 arms the block at B, the mid-frame step of B+3 (tick 9850) reads it, B+7 arms the next. The status bit 1 (0x02) is the block's CRC; the low nibble is not. | el71 | emulator traces (DSP.TCG), gsm-l1 test | verified in the emulator |
+| 29 | **Monitor results cost a burst**: with a power-monitor result slot due (word 191 < 0x1000) during a transmit block, the DSP's monitor work at its frame interrupt left the fourth burst unprepared. FW89 sets word 191 to 0xFFFF while the packet channel runs and reads the level from the blocks' status instead. | el71 | emulator trace (DSP.TCG) | verified in the emulator |
 
 ## Sequence
 
@@ -69,13 +72,21 @@ Trace names are defined in [gsm-l1.md](gsm-l1.md#summary).
 6. Access: RACH words 0xC8–0xCC and the transmit window; then CCH_TX with the uplink block in words
    0xCD–0xD8.
 7. Ciphering: CIPH_KEY on pipe 2 (fact 9) once the network commands it.
+8. Packet channel (FW89's G2, `platform/gsm-l1/l1_pdch.c`): the serving cell's packet timeslot
+   carries CS-1 blocks, four frames each. CCH_RX every other block (fact 28): armed at the
+   mid-frame step of the frame before the block, read at the mid-frame step of its fourth burst's
+   frame. CCH_TX at the frame start of an uplink block's first burst frame, in the TPU frame
+   after the air frame's (fact 27), with no command at a transmit block's burst frames, so
+   uplink blocks go out every other block start at the most and the block after one sent is not
+   received. Monitor off meanwhile (fact 29). The BCCH/CCCH blocks are received between the TBFs
+   (the packet channel is only run while a TBF is up), paging and SI13 stay current.
 
 ## Open questions
 
-1. Packet transfer (PDCH, BB_TIMESLOT_CONFIG, USF, CS1–CS4): the wrappers (fact 8) and the ARM
-   side's channel bookkeeping (facts 23–26) are known; where the DSP puts a decoded PDCH block,
-   how the ARM hands an uplink block over with its USF, and the DSP's per-block signal to the ARM
-   are not (no DSP→ARM PDCH interrupt; the ARM polls shared words). A stock trace with a PDP
+1. The DSP's own packet mode (PDCH command 11, facts 8 and 23–26): FW89 runs GPRS with the
+   signalling commands instead (facts 27–29), at every other block, 25 blocks per second on the
+   downlink and 12 on the uplink. What the DSP's mode adds (one command per TBF, the USF watched
+   in the DSP, CS-2–4, every block) needs the stock's ARM side traced: a stock trace with a PDP
    context never completed in the emulator (the stock resets under `--trace-io`), so the next
    step is a gdbstub watchpoint on the ARM's writes to word 0x56A at full speed.
 2. TCH/F FR: only the wrapper (fact 7). The built-in cell does not set up calls. A trace needs the

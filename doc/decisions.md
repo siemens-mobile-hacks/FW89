@@ -991,6 +991,32 @@ it must read GPIO3's pin function back again.
   `test/emu/browser_test.py --gprs` and exits 77 until the TUN has an address; check.sh runs the
   loopback part.
 
+## D58. GPRS on the packet channel with the signalling commands (G2)
+
+*Coordinator, 2026-12-08, from the G2 investigation (facts in [hw/gsm-l1-dsp.md](hw/gsm-l1-dsp.md) 27–29):*
+- The DSP's own packet mode (PDCH command 11, BB_TIMESLOT_CONFIG, the per-frame PDCH scheduler)
+  is documented on the ARM side but its DSP-side protocol (where the decoded block lands, how the
+  USF is watched, the per-block signal) is not; the stock's GPRS trace never completed in the
+  emulator. FW89's layer 1 therefore runs the packet channel with the signalling commands:
+  CS-1 blocks are the SACCH's code, received with CCH_RX and sent with CCH_TX.
+- Costs, traced and accepted: every other block on the downlink (a CCH_RX at the frame task that
+  ends the previous block abandons it), uplink blocks every other block start at the most, the
+  block after one sent not received, the monitor off while the channel runs (its result work
+  costs the fourth burst). That is 25 blocks/s downlink and 12 uplink, enough for the emulator
+  cell's TBFs (attach and PDP context in about a second).
+- The uplink block of timeslot 7 goes out in the TPU frame after the air frame's; the emulator's
+  air credits bursts to the frame before the one the TN7 window lies in (RACH credit check). This
+  is an emulator fact until hardware says otherwise (open question, gsm-l1.md).
+- The layer's decisions on the upper layers' behalf: a request names a block (RTS_IND, 10 frames
+  ahead); it goes out at the block start before the named one when free, else at the named one,
+  else the one after. UL_CONF carries the *named* frame (libosmo-gprs matches PACKET CONTROL ACK
+  confirmations against it). The USF of an RTS_IND is the grant only when the block before the
+  named one can go out; dummy control blocks are not sent. BCCH/CCCH reception continues
+  between TBFs and pauses while one is up.
+- Alternatives not taken: the DSP's PDCH mode (unknown protocol, see the first point), a second
+  decoder profile for the packet channel (none found), the host Osmocom network first (G2 is
+  accepted on the built-in cell, which needs no Docker).
+
 ## D59. HTTPS: Mbed TLS, the Mozilla roots and the SDK's TLS client (browser)
 
 *Task agent, 2026-12-08, from the HTTPS task's report ([browser.md](browser.md)):*

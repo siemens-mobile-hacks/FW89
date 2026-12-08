@@ -148,6 +148,9 @@ emu_tests() {
 	# platform/gsm-l1 registers on the built-in cell, and unlocks the SIM with its PIN; its image
 	# is prepared in emu_prepare, 77 is its skip without the sources
 	emu_test telephony 'el71 s75' '^(PASS|FAIL|SKIP|(el71|s75): |skipped)' test/emu/telephony.py --no-build
+	# GPRS on the packet channel (platform/gsm-l1 l1_pdch.c): the modem app's debug image
+	# attaches and activates a PDP context on the emulator cell (the same test, its GPRS pass).
+	emu_test gprs 'el71' '^(PASS|FAIL|SKIP|el71: |skipped)' test/emu/telephony.py --no-build --gprs --name gprs
 }
 
 # What the emulator tests share, built before they run, at the same time (for the boards in
@@ -166,6 +169,8 @@ emu_prepare() {
 		var=FW89_FULLFLASH_${board^^}
 		prepare "$board esn" python3 tools/emu/emu.py esn "${!var}" --device "siemens-$board"
 		prepare "$board telephony" sh -c "python3 tools/fw89.py build --board $board --telephony mobile ||
+			test ! -d build/osmocom-src"
+		prepare "$board modem" sh -c "python3 tools/fw89.py build --board $board --debug --telephony modem ||
 			test ! -d build/osmocom-src"
 	done
 	prepare host-tools sh -c 'cmake -S test/host -B build/host >/dev/null &&

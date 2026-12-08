@@ -46,6 +46,9 @@ static int started; /* 0 booting, 1 up, negative errno when the boot failed */
 static uint32_t unsupported[64 / 32];
 static uint32_t dropped;
 static uint8_t dm_chan_nr; /* the dedicated channel, for the requests that don't name it */
+static uint8_t ul_slotmask, dl_slotmask, pdch_tn = GSM_L1_PDCH_NONE; /* the packet channel */
+static uint32_t pdch_blocks, ul_blocks, ul_confs;
+#define CHAN_PDCH 0xC0u /* RSL_CHAN_OSMO_PDCH: the packet channel's chan_nr (08.58's, Osmocom's) */
 static unsigned int pm_parts; /* power scan parts in flight: layer23 is told "done" at the end */
 /* The traffic with layer23, by message, for the report. */
 static uint32_t reqs[11], inds[7], sims;
@@ -148,6 +151,52 @@ static void on_ind(void *ctx, const struct gsm_l1_msg *ind) {
 	case GSM_L1_DATA_IND:
 		send_dl(L1CTL_DATA_IND, ind);
 		break;
+	case GSM_L1_PDCH_DL_IND: {
+		/* L1CTL_GPRS_DL_BLOCK_IND: the header, the measurement, the USF, the block (CS-1). */
+		struct {
+			struct l1ctl_gprs_dl_block_ind ind;
+			uint8_t data[GSM_L1_BLOCK_BYTES];
+		} __attribute__((packed)) m;
+
+		memset(&m, 0, sizeof(m));
+		m.ind.hdr.fn = htonl(ind->pdch_dl.fn);
+		m.ind.hdr.tn = ind->pdch_dl.tn;
+		m.ind.meas.rx_lev = ind->pdch_dl.rx_level;
+		m.ind.meas.ber10k = htons(ind->pdch_dl.num_biterr * 100u);
+		m.ind.meas.ci_cb = htons((uint16_t)(int16_t)(ind->pdch_dl.snr * 10));
+		m.ind.usf = ind->pdch_dl.usf;
+		memcpy(m.data, ind->pdch_dl.block, GSM_L1_BLOCK_BYTES);
+		send_l23(L1CTL_GPRS_DL_BLOCK_IND, 0, &m, sizeof(m));
+		if (pdch_blocks++ == 0 || (pdch_blocks & 0x3Fu) == 0)
+			printf("telephony: gprs block fn %u tn %u usf %u crc %u\n", (unsigned)ind->pdch_dl.fn,
+			       ind->pdch_dl.tn, ind->pdch_dl.usf, ind->pdch_dl.fire_crc);
+		break;
+	}
+	case GSM_L1_PDCH_RTS_IND: {
+		struct l1ctl_gprs_rts_ind rts;
+
+		memset(&rts, 0, sizeof(rts));
+		rts.fn = htonl(ind->pdch_rts.fn);
+		rts.tn = ind->pdch_rts.tn;
+		rts.usf = ind->pdch_rts.usf;
+		send_l23(L1CTL_GPRS_RTS_IND, 0, &rts, sizeof(rts));
+		break;
+	}
+	case GSM_L1_PDCH_UL_CONF: {
+		struct {
+			struct l1ctl_gprs_ul_block_cnf cnf;
+			uint8_t data[GSM_L1_BLOCK_BYTES];
+		} __attribute__((packed)) m;
+
+		memset(&m, 0, sizeof(m));
+		m.cnf.fn = htonl(ind->pdch_conf.fn);
+		m.cnf.tn = ind->pdch_conf.tn;
+		memcpy(m.data, ind->pdch_conf.block, GSM_L1_BLOCK_BYTES);
+		send_l23(L1CTL_GPRS_UL_BLOCK_CNF, 0, &m, sizeof(m));
+		if (ul_confs++ == 0 || (ul_confs & 0xFu) == 0)
+			printf("telephony: gprs ul block cnf fn %u tn %u\n", (unsigned)ind->pdch_conf.fn, ind->pdch_conf.tn);
+		break;
+	}
 	case GSM_L1_NEIGH_PM_IND:
 		for (unsigned int i = 0; i < ind->neigh_pm_ind.n; i++) {
 			struct l1ctl_neigh_pm_ind pm;
@@ -277,6 +326,7 @@ static void pm_scan(uint16_t from, uint16_t to) {
 	}
 }
 
+
 static int from_l23(void *data, const uint8_t *msg, size_t len) {
 	const struct l1ctl_hdr *h = (const struct l1ctl_hdr *)msg;
 	const uint8_t *p = h->data;
@@ -345,11 +395,25 @@ static int from_l23(void *data, const uint8_t *msg, size_t len) {
 		break;
 	case L1CTL_DM_EST_REQ: {
 		const struct l1ctl_dm_est_req *req;
+		uint8_t chan_nr;
 
 		if (n < sizeof(struct l1ctl_info_ul) + sizeof(*req))
 			return -EINVAL;
-		dm_chan_nr = ((const struct l1ctl_info_ul *)p)->chan_nr;
+		chan_nr = ((const struct l1ctl_info_ul *)p)->chan_nr;
 		req = (const struct l1ctl_dm_est_req *)(p + sizeof(struct l1ctl_info_ul));
+		if ((chan_nr & 0xF8u) == CHAN_PDCH) {
+			/* The modem app establishes the packet channel this way (its PDCH
+			 * Establish.Req), before it configures the TBFs on the timeslot. */
+			memset(&m, 0, sizeof(m));
+			m.type = GSM_L1_PDCH_REQ;
+			m.pdch_req.tn = chan_nr & 7u;
+			m.pdch_req.tsc = req->tsc & 7u;
+			m.pdch_req.uplink = (ul_slotmask | dl_slotmask) != 0;
+			pdch_tn = m.pdch_req.tn;
+			printf("telephony: gprs pdch tn %u tsc %u\n", m.pdch_req.tn, m.pdch_req.tsc);
+			return queue(&m);
+		}
+		dm_chan_nr = chan_nr;
 		if (req->h != 0) {
 			note_unsupported(h->msg_type);
 			return -ENOTSUP;
@@ -360,12 +424,27 @@ static int from_l23(void *data, const uint8_t *msg, size_t len) {
 		m.dm_est.tch_mode = req->tch_mode;
 		break;
 	}
-	case L1CTL_DM_REL_REQ:
+	case L1CTL_DM_REL_REQ: {
+		uint8_t chan_nr;
+
 		if (n < sizeof(struct l1ctl_info_ul))
 			return -EINVAL;
+		chan_nr = ((const struct l1ctl_info_ul *)p)->chan_nr;
+		if ((chan_nr & 0xF8u) == CHAN_PDCH) {
+			/* the packet channel released: its TBFs end with it */
+			ul_slotmask = dl_slotmask = 0;
+			pdch_tn = GSM_L1_PDCH_NONE;
+			memset(&m, 0, sizeof(m));
+			m.type = GSM_L1_PDCH_REQ;
+			m.pdch_req.tn = GSM_L1_PDCH_NONE;
+			m.pdch_req.tsc = 0xFF;
+			printf("telephony: gprs pdch released\n");
+			return queue(&m);
+		}
 		m.type = GSM_L1_DM_REL_REQ;
-		m.dm_rel.chan_nr = ((const struct l1ctl_info_ul *)p)->chan_nr;
+		m.dm_rel.chan_nr = chan_nr;
 		break;
+	}
 	case L1CTL_DATA_REQ:
 		if (n < sizeof(struct l1ctl_info_ul) + GSM_L1_BLOCK_BYTES)
 			return -EINVAL;
@@ -450,6 +529,51 @@ static int from_l23(void *data, const uint8_t *msg, size_t len) {
 		send_l23(L1CTL_SIM_CONF, 0, resp, r > 0 ? (size_t)r : 0);
 		return r > 0 ? 0 : r;
 	}
+	case L1CTL_GPRS_UL_TBF_CFG_REQ:
+	case L1CTL_GPRS_DL_TBF_CFG_REQ: {
+		const struct l1ctl_gprs_dl_tbf_cfg_req *req = (const struct l1ctl_gprs_dl_tbf_cfg_req *)p;
+		uint8_t mask = req->slotmask;
+
+		if (n < sizeof(*req))
+			return -EINVAL;
+		if (h->msg_type == L1CTL_GPRS_UL_TBF_CFG_REQ)
+			ul_slotmask = mask;
+		else
+			dl_slotmask = mask;
+		mask = (uint8_t)(ul_slotmask | dl_slotmask);
+		memset(&m, 0, sizeof(m));
+		m.type = GSM_L1_PDCH_REQ;
+		m.pdch_req.tsc = 0xFF; /* the serving cell's */
+		/* The requests to transmit go while any TBF runs: a downlink one is acknowledged by
+		 * control blocks the upper layers send on them. */
+		m.pdch_req.uplink = mask != 0;
+		/* One packet channel: the lowest timeslot of the masks. */
+		m.pdch_req.tn = mask == 0 ? GSM_L1_PDCH_NONE : (uint8_t)__builtin_ctz(mask);
+		pdch_tn = m.pdch_req.tn;
+		printf("telephony: gprs %s tbf tn %u%s\n",
+		       h->msg_type == L1CTL_GPRS_UL_TBF_CFG_REQ ? "uplink" : "downlink",
+		       mask == 0 ? 0u : m.pdch_req.tn,
+		       (mask & (mask - 1u)) ? " (more asked)" : "");
+		break;
+	}
+	case L1CTL_GPRS_UL_BLOCK_REQ: {
+		const struct l1ctl_gprs_ul_block_req *req = (const struct l1ctl_gprs_ul_block_req *)p;
+
+		if (n < sizeof(*req) + GSM_L1_BLOCK_BYTES || pdch_tn == GSM_L1_PDCH_NONE)
+			return -EINVAL;
+		memset(&m, 0, sizeof(m));
+		m.type = GSM_L1_PDCH_UL_REQ;
+		m.pdch_ul.tn = pdch_tn;
+		m.pdch_ul.fn = ntohl(req->hdr.fn);
+		memcpy(m.pdch_ul.block, req->data, GSM_L1_BLOCK_BYTES);
+		/* The console follows the packet traffic at a distance: a line per block would cost
+		 * the stack its block pace (the console drains at the baud rate). */
+		if (ul_blocks++ == 0 || (ul_blocks & 0xFu) == 0)
+			printf("telephony: gprs ul block fn %u tn %u: %02x %02x %02x %02x %02x\n", (unsigned)m.pdch_ul.fn,
+			       m.pdch_ul.tn, m.pdch_ul.block[0], m.pdch_ul.block[1], m.pdch_ul.block[2],
+			       m.pdch_ul.block[3], m.pdch_ul.block[4]);
+		break;
+	}
 	case L1CTL_TCH_MODE_REQ:
 		/* Answered as asked: the layer runs signalling only, which is what the
 		 * mobile app asks for until a call comes. */
@@ -459,9 +583,6 @@ static int from_l23(void *data, const uint8_t *msg, size_t len) {
 		return 0;
 	case L1CTL_DM_FREQ_REQ:
 	case L1CTL_TRAFFIC_REQ:
-	case L1CTL_GPRS_UL_TBF_CFG_REQ:
-	case L1CTL_GPRS_DL_TBF_CFG_REQ:
-	case L1CTL_GPRS_UL_BLOCK_REQ:
 	case L1CTL_EXT_RACH_REQ:
 		note_unsupported(h->msg_type);
 		return -ENOTSUP;
@@ -528,4 +649,19 @@ void l1_report(void) {
 	for (unsigned int i = 0; i < sizeof(inds) / sizeof(inds[0]); i++)
 		printf(" %s=%lu", ind_names[i], (unsigned long)inds[i]);
 	printf("\n");
+	if (pdch_tn != GSM_L1_PDCH_NONE || pdch_blocks) {
+		struct gsm_l1_pdch_trace t;
+
+		gsm_l1_pdch_trace(&t);
+		printf("telephony: pdch tn %u ul=%u rach_fn=%lu armed=%lu read=%lu lost=%lu tx=%lu rts=%lu ul_req=%lu blocks=%lu "
+		       "refused=%lu/%lu/%lu rejected=%lu tx_late=%lu tx_full=%lu preempted=%lu dummy=%lu tx_busy=%lu@%lu tx_fail=%lu last fn=%lu+%lu status=%04x\n",
+		       pdch_tn, t.uplink, (unsigned long)t.rach_fn, (unsigned long)t.armed,
+		       (unsigned long)t.read, (unsigned long)t.lost, (unsigned long)t.tx, (unsigned long)t.rts,
+		       (unsigned long)t.ul_req, (unsigned long)pdch_blocks, (unsigned long)t.arm_busy,
+		       (unsigned long)t.arm_setup, (unsigned long)t.arm_refused, (unsigned long)t.rejected,
+		       (unsigned long)t.tx_late, (unsigned long)t.tx_full, (unsigned long)t.tx_preempted,
+		       (unsigned long)t.tx_dummy, (unsigned long)t.tx_busy, (unsigned long)t.tx_busy_fn,
+		       (unsigned long)t.tx_fail, (unsigned long)t.last_fn, (unsigned long)t.read_offset,
+		       t.last_status);
+	}
 }

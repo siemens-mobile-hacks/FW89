@@ -100,6 +100,16 @@ A cell search as the stock does it (T-EL71-IDLE) and as `gsm_sync.c` repeats it.
 10. From the SCH: BSIC and frame number. Then continue with the normal-burst windows (fact 16) and
     CCH_RX.
 
+11. The packet channel ([gsm-l1-dsp.md](gsm-l1-dsp.md) sequence 8): FW89's G2 uses the serving
+    cell's packet timeslot with the signalling commands, CS-1 only. Receive windows as for the
+    BCCH's timeslot shifted by 7 × 1250 ticks (ending 640 ticks into the next frame); the
+    mid-frame step of the fourth burst's frame reads the block (tick 9850). Transmit windows
+    (`l1_win_tx_at`, timeslot 7) shift by 7 × 1250 − 10000 ticks, so the window wraps into the
+    next TPU frame, and the burst goes out in the TPU frame after the air frame's:
+    `l1_pdch_frame_tx` numbers the transmit frame one past the air frame (the access burst's
+    window is in the air frame's own TPU frame, as the RACH credit is). With that, the
+    emulator's air sees the bursts of the block the cell assigned.
+
 ## Comparison with the bsp
 
 The bsp's `unit/dsp/hle/gsm-l1/gsm-l1.c` and `board/siemens-x85.c` (MIT) reproduce the same trace.

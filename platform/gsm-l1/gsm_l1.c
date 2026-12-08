@@ -90,6 +90,8 @@ int gsm_l1_request(const struct gsm_l1_msg *req) {
 		case GSM_L1_PARAM_REQ:
 		case GSM_L1_CRYPTO_REQ:
 		case GSM_L1_NEIGH_PM_REQ:
+		case GSM_L1_PDCH_REQ:
+		case GSM_L1_PDCH_UL_REQ:
 			return l1_ring_put(&l1.req, req) ? 0 : -ENOBUFS;
 		default:
 			return -EINVAL;
@@ -128,6 +130,12 @@ bool gsm_l1_fbsb_trace(unsigned int attempt, struct gsm_l1_fbsb_trace *out) {
 		return false;
 	*out = l1.fbsb_trace[attempt];
 	return true;
+}
+
+void gsm_l1_pdch_trace(struct gsm_l1_pdch_trace *out) {
+	*out = l1.pdch_stat;
+	out->uplink = l1.pdch_ul;
+	out->rach_fn = l1.rach_fn;
 }
 
 /*

@@ -92,6 +92,7 @@ static void to_idle(void) {
 	l1.tx_dcch.pending = false;
 	l1.tx_acch.pending = false;
 	l1.rach_pending = false;
+	l1_pdch_reset();
 	l1.mode = L1_MODE_IDLE;
 }
 
@@ -218,6 +219,11 @@ void l1_sched_apply(struct gsm_l1_msg *m) {
 			if (l1.dm_cipher)
 				l1_cipher_key(l1.dm_cipher, l1.dm_key, m->crypto.key_len);
 			break;
+		case GSM_L1_PDCH_REQ:
+		case GSM_L1_PDCH_UL_REQ:
+			if (l1.mode == L1_MODE_CAMP && l1.have_fn)
+				l1_pdch_apply(m);
+			break;
 		case GSM_L1_NEIGH_PM_REQ:
 			if (m->neigh_pm_req.n > L1_NB_MAX)
 				break;
@@ -316,8 +322,11 @@ void l1_sched_frame(void) {
 			l1_sched_fbsb_frame(bank);
 			break;
 		case L1_MODE_CAMP:
+			hal_tpu_mid_irq_tick(L1_MID_FRAME_TICKS); /* the stock sets INT1 every frame; the packet
+			                                          * channel moves it (l1_pdch_frame_start) */
 			l1_dsp_frame_ack();
 			l1_camp_frame_tx(); /* the uplink block and CCH_TX, at the frame start as the stock's */
+			l1_pdch_frame_start();
 			break;
 	}
 	if (l1.ind.head != ind_tail && l1.wake)
@@ -329,6 +338,7 @@ int l1_sched_start(void) {
 	int ret;
 
 	boot_frames = 0;
+	l1_pdch_reset();
 	l1.mode = L1_MODE_OFF;
 	ret = hal_rf_board_init();
 	if (ret < 0)

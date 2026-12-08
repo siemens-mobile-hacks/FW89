@@ -22,8 +22,12 @@ a wrong PIN must be refused ("telephony: pin wrong"), the keys 1 2 3 4 and OK mu
 card ("telephony: pin ok") and the registration must follow ("telephony: registered").
 Then a call (doc/ui/README.md, "Calls"): the keys 1 0 0 0 on the idle screen open the dialler and
 Call dials ("telephony: call outgoing dialing 1000"); the built-in cell takes no calls, so it
-ends at once ("telephony: call ended"). The instances are stopped; the serial logs are
-build/run/<name>/serial.log, build/run/<name>-pin/serial.log and build/run/<name>-call/serial.log.
+ends at once ("telephony: call ended"). Last, GPRS (doc/hw/gsm-l1.md, "The packet channel"):
+the modem app's debug image (tools/fw89.py run --debug --telephony modem) attaches on the
+emulator cell's packet channel ("Attach success") and activates its PDP context ("Rx SM
+Activate PDP Context Accept"), without a TBF establishment timeout. The instances are stopped;
+the serial logs are build/run/<name>/serial.log, build/run/<name>-pin/serial.log,
+build/run/<name>-call/serial.log and build/run/<name>-gprs/serial.log.
 
   test/emu/telephony.py [--board el71|s75 ...] [--name PREFIX] [--seconds S] [--no-build]
 
@@ -159,18 +163,73 @@ def call_pass(board, name, flash):
 	return failures
 
 
+def gprs_pass(board, name, args):
+	"""The modem app's debug image: a GPRS attach and a PDP context on the packet channel
+	(platform/gsm-l1 l1_pdch.c), with the layer's counters from its report."""
+	inst = f"{name}-gprs"
+	failures = []
+	cmd = [sys.executable, str(ROOT / "tools/fw89.py"), "run", "--board", board, "--debug",
+	       "--telephony", "modem", "--seconds", "40", "--name", inst, "--no-samples",
+	       *(["--no-build"] if args.no_build else [])]
+	r = subprocess.run(cmd, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+	                   errors="replace")
+	serial = ROOT / "build/run" / inst / "serial.log"
+	log = strip(serial.read_text(errors="replace")) if serial.exists() else ""
+	if "telephony: l1 start 0" not in log:
+		failures.append("the layer did not start")
+	for want in ("Attach success", "Rx SM Activate PDP Context Accept"):
+		if want not in log:
+			failures.append(f"no '{want}'")
+	if re.search(r"Timeout of T31(68|80|82|90)|T3168 timeout", log):
+		failures.append("a TBF timeout (an establishment or a final acknowledgement that never came)")
+	if re.search(r"assert|panic|stack overflow|Data abort|Prefetch abort", log):
+		failures.append("a crash line in the GPRS pass's log")
+	stats = re.findall(r"^telephony: pdch (.*)$", log, re.M)
+	pdch = stats[-1] if stats else ""
+	if pdch:
+		print(f"{board}: telephony: pdch {pdch[-100:]}")
+		m = re.search(r"tx_late=(\d+) tx_full=(\d+).*?tx_busy=(\d+)@\d+ tx_fail=(\d+)", pdch)
+		if m and any(int(v) for v in m.groups()):
+			failures.append(f"uplink blocks dropped ({m.group(0)})")
+	if not failures and not stats:
+		failures.append("no telephony: pdch report")
+	for line in log.splitlines():
+		if "telephony: gprs ul block" in line or "Attach success" in line or "PDP Context Accept" in line:
+			print(f"{board}: {line.strip()[-110:]}")
+	if failures:
+		for line in strip(r.stdout).splitlines()[-10:]:
+			print(f"{board}: {line[:160]}")
+	return failures
+
+
 def main():
 	parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
 	parser.add_argument("--board", action="append", choices=["el71", "s75"])
 	parser.add_argument("--name", default="telephony", help="instance name prefix")
 	parser.add_argument("--seconds", type=float, default=120, help="emulator seconds per board")
 	parser.add_argument("--no-build", action="store_true")
+	parser.add_argument("--gprs", action="store_true",
+	                    help="only the GPRS pass (the modem app's debug image), on el71")
 	args = parser.parse_args()
 
 	if not (ROOT / "build/osmocom-src/osmocom-bb").is_dir():
 		print("skipped (no Osmocom sources: run tools/telephony/fetch_osmocom.py first)")
 		return SKIP
 	ran, ok = 0, True
+	if args.gprs:
+		for board in args.board or ["el71"]:
+			if not os.environ.get(f"FW89_FULLFLASH_{board.upper()}"):
+				print(f"{board}: skipped (FW89_FULLFLASH_{board.upper()} not set)")
+				continue
+			ran += 1
+			gprs = gprs_pass(board, f"{args.name}-{board}", args)
+			for failure in gprs:
+				print(f"FAIL {board}: GPRS: {failure}")
+			if gprs:
+				ok = False
+			else:
+				print(f"PASS {board}: GPRS attach and PDP context on the packet channel")
+		return SKIP if not ran else 0 if ok else 1
 	for board in args.board or ["el71", "s75"]:
 		if not os.environ.get(f"FW89_FULLFLASH_{board.upper()}"):
 			print(f"{board}: skipped (FW89_FULLFLASH_{board.upper()} not set)")
