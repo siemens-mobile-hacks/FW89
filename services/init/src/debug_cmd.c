@@ -13,6 +13,7 @@
 #include <ui/ui.h>
 
 #include "debug_cmd.h"
+#include "httpd.h"
 
 /* Room for card paths with spaces (card_cmd.c). */
 #define MAX_ARGS 32
@@ -171,6 +172,8 @@ static const struct {
         {"wdt-hang", wdt_hang_cmd, false},
         {"powerd", powerd_cmd, false},
         {"svc-test", svc_test, false},
+        {"net", net_cmd, false},
+        {"httpd", httpd_cmd, false},
         {"stack", stack_cmd, false},
 #ifdef FW89_TELEPHONY
         {"sim-pin", sim_pin_cmd, false},
