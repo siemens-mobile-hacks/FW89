@@ -327,10 +327,6 @@ static bool progress_key(fw89_screen *s, const struct fw89_key *k) {
 static bool symbols_key(fw89_screen *s, const struct fw89_key *k) {
 	unsigned idx[mt_symbol_count];
 	unsigned n = symbol_list(s, idx), f = s->sym_focus;
-	if (k->type == FW89_KEY_LONG && k->code == FW89_KC_STAR) {
-		ui_editor_hold_star(s);
-		return true;
-	}
 	if (nav(k)) {
 		switch (k->role) {
 			case FW89_ROLE_LEFT:

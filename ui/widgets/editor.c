@@ -303,16 +303,6 @@ const struct mt *ui_editor_mt(fw89_screen *s) {
 	return e ? &e->m : NULL;
 }
 
-/* The symbol sheet is open (the press opened it) and * is held: the other alphabet. */
-void ui_editor_hold_star(fw89_screen *s) {
-	struct ui_editor *e = ed_of(s);
-	if (!e)
-		return;
-	ui_screen_overlay_close(s);
-	mt_next_lang(&e->m);
-	redraw(s);
-}
-
 void ui_editor_tick(fw89_screen *s) {
 	struct ui_editor *e = ed_of(s);
 	if (e && !ui_test.hold && mt_tick(&e->m, ui_ms()))
@@ -363,8 +353,8 @@ bool ui_editor_key(fw89_screen *s, const struct fw89_key *k) {
 		return true;
 	}
 	if (k->code == FW89_KC_STAR) {
-		/* A press may become a hold (the other alphabet), so the sheet waits for the
-	 * release; the pending letter is committed at once, as the sheet would. */
+		/* A press may become a hold (the other alphabet), so the sheet opens on the
+		 * release; the pending letter is committed at once, as the sheet would. */
 		if (press) {
 			mt_commit(m);
 			e->star_down = 1;
