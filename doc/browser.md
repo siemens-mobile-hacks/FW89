@@ -18,7 +18,8 @@ piece is the one nobody can test yet: `https://example.com/` through the emulato
 
 A download runs on a thread behind the progress dialog (*Loading*, with *Resolving…*,
 *Connecting…*, *Securing…* for `https`, *Sending…*, *Receiving…* and the bytes so far; Cancel
-stops it at every step, and no step may take more than 20 s in all). A page that fails shows a
+stops it at every step; connecting takes 20 s at most, so does the handshake, and 20 s without
+data ends the download). A page that fails shows a
 dialog naming the cause (no such host, connection refused, no answer in time, no data
 connection, not enough memory, "HTTP 404 Not Found" for an answer without a page, and for
 `https` the TLS client's reason: *Certificate not trusted: unknown issuer*, *Certificate
