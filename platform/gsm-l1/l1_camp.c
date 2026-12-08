@@ -106,6 +106,7 @@ static void poll_dl_block(void) {
 		ind.data_ind.fire_crc = status & 0x02u ? GSM_L1_CRC_BAD : GSM_L1_CRC_OK; /* bit 1: the block's CRC */
 		(void)l1_ring_put(&l1.ind, &ind);
 		l1.rx_bursts = 0;
+		l1.block_read = true; /* the DSP is in its receive state, just after a block (l1_sched.c) */
 		hal_dsp_flags_clear(0x0002u); /* the stock's "block taken" (w8 = 2 after each CCH_RX) */
 	} else if (l1.fn >= l1.rx_fn + 2u * BLOCK) {
 		l1.rx_bursts = 0;

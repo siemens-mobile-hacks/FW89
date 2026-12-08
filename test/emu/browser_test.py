@@ -173,12 +173,18 @@ def check(a, base):
             start = phone.size()
             emu_ok('serial', name, '--send', r'fw89 browser fetch http://example.com/\r')
             m = phone.wait(LOADED, start, timeout=90)
-            if not up or not m or m.group(1) == b'failed':
-                print(f'{a.board}: gprs: skipped ({"the TUN has no address yet: no GPRS layer 1" if not up else m.group(0).decode().strip()})')
+            if not up:
+                # No GPRS layer 1 on this board yet: the loopback part above still counts.
+                print(f'{a.board}: gprs: skipped (the TUN has no address yet: no GPRS layer 1)')
                 summary.append('gprs SKIP')
                 return failures, ', '.join(summary), True
-            print(f'{a.board}: gprs: {m.group(0).decode().strip()}')
-            summary.append('gprs OK')
+            if m and m.group(1) == b'loaded':
+                print(f'{a.board}: gprs: {m.group(0).decode().strip()}')
+                summary.append('gprs OK')
+            else:
+                failures.append('GPRS: ' + (m.group(0).decode().strip() if m else
+                                             'no answer to http://example.com/ within 90 s'))
+                summary.append('gprs FAIL')
     finally:
         emu_ok('stop', name)
     return failures, ', '.join(summary), False
@@ -193,7 +199,7 @@ def main():
     p.add_argument('--update-goldens', action='store_true',
                    help='write the screenshots to the goldens instead of comparing')
     p.add_argument('--gprs', action='store_true',
-                   help='the modem image, and http://example.com/ through GPRS (77 until it is up)')
+                   help='the modem image, and http://example.com/ through GPRS (77 without a GPRS layer 1)')
     a = p.parse_args()
     base = a.base or os.environ.get(f'FW89_FULLFLASH_{a.board.upper()}')
     if not base:

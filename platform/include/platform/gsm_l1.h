@@ -309,6 +309,7 @@ struct gsm_l1_pdch_trace {
 	uint32_t tx_late, tx_full;  /* a PDCH_UL_REQ that came too late for its block and the one
 	                            * after, or found no free uplink slot: dropped */
 	uint32_t tx_preempted;     /* data blocks put back for a control block (repeated on the nack) */
+	uint32_t tx_control;       /* control blocks placed before the idle frame (their answer is received) */
 	uint32_t tx_dummy;         /* Packet Uplink Dummy Control Blocks not taken (the network skips them) */
 	uint32_t tx_busy_fn;       /* the frame start a block found a transmit still going out at */
 	uint32_t tx_busy, tx_fail; /* a block's frame start taken by a command still out, or the

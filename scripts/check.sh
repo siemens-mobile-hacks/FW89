@@ -151,6 +151,10 @@ emu_tests() {
 	# GPRS on the packet channel (platform/gsm-l1 l1_pdch.c): the modem app's debug image
 	# attaches and activates a PDP context on the emulator cell (the same test, its GPRS pass).
 	emu_test gprs 'el71' '^(PASS|FAIL|SKIP|el71: |skipped)' test/emu/telephony.py --no-build --gprs --name gprs
+	# HTTP through it: the browser loads http://example.com/ over the modem app's TUN (apps/browser,
+	# third_party/osmocom/port/nuttx/osmo_tun.c). The browser's loopback walk is the row above.
+	emu_test gprs-ip 'el71' '^(PASS|FAIL|SKIP|el71: (gprs|browser: (failed|loaded))|skipped)' \
+		test/emu/browser_test.py --no-build --gprs --name gprs-ip
 }
 
 # What the emulator tests share, built before they run, at the same time (for the boards in

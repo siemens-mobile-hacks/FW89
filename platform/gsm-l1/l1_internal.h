@@ -273,6 +273,10 @@ struct l1_sched_state {
 	volatile uint32_t frames; /* interrupts so far */
 	volatile uint32_t fn;     /* the frame that just started, once have_fn */
 	volatile bool have_fn;
+	volatile uint8_t reset_wait; /* RESET_REQ pending: 1 until a block is read, 2 until its BB_OFF is taken */
+	uint8_t reset_frames;    /* the frames the reset waited for a block (thirty at most) */
+	bool reset_conf;         /* its confirmation follows the BB_OFF */
+	volatile bool block_read; /* a downlink block was read at the mid-frame step (the reset stops the DSP after it) */
 	unsigned int bank;
 	struct gsm_l1_channel cell;
 	bool cell_dcs1800;

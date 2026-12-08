@@ -74,6 +74,14 @@ static uint32_t transmit_block(uint32_t fn) {
 	return fn;
 }
 
+/* The block start at or after fn that precedes the channel's idle frame (its last block of
+ * thirteen). */
+static uint32_t block_before_idle(uint32_t fn) {
+	while (fn % L1_PDCH_PERIOD != L1_PDCH_PERIOD - 1u - BLOCK)
+		fn = transmit_block(fn + 1u);
+	return fn;
+}
+
 /* The block start before fn. */
 static uint32_t block_before(uint32_t fn) {
 	do {
@@ -186,6 +194,7 @@ static bool read_block(void) {
 	(void)l1_ring_put(&l1.ind, &ind);
 	hal_dsp_flags_clear(0x0002u);
 	l1.pdch_usf = ind.pdch_dl.usf;
+	l1.block_read = true; /* the DSP is in its receive state, just after a block (l1_sched.c) */
 
 	return true;
 }
@@ -193,8 +202,8 @@ static bool read_block(void) {
 /*
  * The request to transmit the block at fn (an uplink TBF runs): every block start is named
  * once, at the step RTS_LEAD frames before it, which leaves the upper layers that long to answer
- * (they take a frame or two; the console must not slow them, l1.c). The USF is the grant of the
- * last block received when the block before the named one is free (the answer goes there,
+ * (they take a frame or two; the console must not slow them, l1.c). The USF is the grant of
+ * the last block received when the block before the named one is free (the answer goes there,
  * l1_pdch_apply) and "free" otherwise: the upper layers send data blocks only on a grant, and
  * control blocks whatever the USF, which then goes out at the named block or the one after.
  */
@@ -406,6 +415,25 @@ void l1_pdch_apply(const struct gsm_l1_msg *m) {
 			break;
 		}
 		fn = m->pdch_ul.fn;
+		if ((m->pdch_ul.block[0] & 0xC0u) == 0x40u) {
+			/* A control block goes out on the block before the idle frame when it can: the
+			 * network answers a block with the one after it, and that is received only across
+			 * the idle frame (five frames on; the block four frames after a transmit cannot be
+			 * commanded: the DSP still prepares the transmit's last burst at that frame task).
+			 * Traced: the assignment asked for by a control block there came through, one
+			 * elsewhere never did, and the upper layers waited T3168. The network takes a
+			 * control block at any block start. */
+			uint32_t at = block_before_idle(fn);
+
+			if (l1.fn < at && tx_free(at, 3u * BLOCK)) {
+				memcpy(l1.pdch_tx[idx].slot.block, m->pdch_ul.block, GSM_L1_BLOCK_BYTES);
+				l1.pdch_tx[idx].slot.pending = true;
+				l1.pdch_tx[idx].fn = at;
+				l1.pdch_tx[idx].req_fn = m->pdch_ul.fn;
+				l1.pdch_stat.tx_control++;
+				break;
+			}
+		}
 		for (unsigned int i = 0; i < 3u; i++, fn = transmit_block(fn + 1u)) {
 			uint32_t at = i == 0 ? block_before(fn) : fn;
 

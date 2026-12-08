@@ -135,6 +135,22 @@ static void on_ind(void *ctx, const struct gsm_l1_msg *ind) {
 		              ind->fbsb_conf.result == GSM_L1_FBSB_NOT_FOUND ? 1 : 2;
 		m.sb.bsic = ind->fbsb_conf.bsic;
 		send_l23(L1CTL_FBSB_CONF, 0, &m, sizeof(m));
+#ifdef FW89_DEBUG
+		/* the search's tries, from the layer's trace (the HAL test prints the same): FCCH
+		 * start bit and tick, the TPU counter at the cut, the frames cut, SCH reads and the
+		 * equalizer position */
+		for (unsigned int i = 0; i < 8u; i++) {
+			struct gsm_l1_fbsb_trace tr;
+
+			if (!gsm_l1_fbsb_trace(i, &tr))
+				break;
+			printf("telephony: fbsb %u fn=%u result=%u try=%u start=%u tick=%u counter=%u late=%u "
+			       "count=%u reads=%u pos=%d sch=%04x,%04x outcome=%u\n", ind->fbsb_conf.cell.arfcn,
+			       (unsigned)ind->fbsb_conf.fn, (unsigned)ind->fbsb_conf.result, i, tr.start, tr.tick,
+			       tr.counter, tr.late, tr.count, tr.reads, tr.position, tr.result[0], tr.result[1],
+			       tr.outcome);
+		}
+#endif
 		break;
 	}
 	case GSM_L1_RACH_CONF: {
@@ -654,13 +670,13 @@ void l1_report(void) {
 
 		gsm_l1_pdch_trace(&t);
 		printf("telephony: pdch tn %u ul=%u rach_fn=%lu armed=%lu read=%lu lost=%lu tx=%lu rts=%lu ul_req=%lu blocks=%lu "
-		       "refused=%lu/%lu/%lu rejected=%lu tx_late=%lu tx_full=%lu preempted=%lu dummy=%lu tx_busy=%lu@%lu tx_fail=%lu last fn=%lu+%lu status=%04x\n",
+		       "refused=%lu/%lu/%lu rejected=%lu tx_late=%lu tx_full=%lu preempted=%lu control=%lu dummy=%lu tx_busy=%lu@%lu tx_fail=%lu last fn=%lu+%lu status=%04x\n",
 		       pdch_tn, t.uplink, (unsigned long)t.rach_fn, (unsigned long)t.armed,
 		       (unsigned long)t.read, (unsigned long)t.lost, (unsigned long)t.tx, (unsigned long)t.rts,
 		       (unsigned long)t.ul_req, (unsigned long)pdch_blocks, (unsigned long)t.arm_busy,
 		       (unsigned long)t.arm_setup, (unsigned long)t.arm_refused, (unsigned long)t.rejected,
 		       (unsigned long)t.tx_late, (unsigned long)t.tx_full, (unsigned long)t.tx_preempted,
-		       (unsigned long)t.tx_dummy, (unsigned long)t.tx_busy, (unsigned long)t.tx_busy_fn,
+		       (unsigned long)t.tx_control, (unsigned long)t.tx_dummy, (unsigned long)t.tx_busy, (unsigned long)t.tx_busy_fn,
 		       (unsigned long)t.tx_fail, (unsigned long)t.last_fn, (unsigned long)t.read_offset,
 		       t.last_status);
 	}

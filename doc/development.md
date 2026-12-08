@@ -810,9 +810,15 @@ python3 tools/fw89.py run --board el71 --telephony mobile --data-dir DIR --secon
   block and sends them with CCH_TX in the TPU frame after the air frame's. `test/emu/telephony.py
   --gprs` (the `gprs` row of check.sh) runs it against the built-in cell and reads the layer's
   report (`telephony: pdch tn 7 ul=1 rach_fn=830 armed=65 read=63 lost=2 tx=12 rts=142 ul_req=13
-  blocks=63 … tx_late=0 tx_full=0 preempted=0 dummy=0 tx_busy=0@0 tx_fail=0`): no block dropped
-  and no TBF timeout. The data itself (the TUN device, SNDCP netdev) is the browser branch's
-  work; the modem app stops at `DTUN ERROR apn.c:96 … Failed to configure tun device` here.
+  blocks=63 … tx_late=0 tx_full=0 preempted=0 control=3 dummy=0 tx_busy=0@0 tx_fail=0`): no
+  block dropped and no TBF timeout (`control`: the control blocks placed before the idle
+  frame). Debug images also print each frequency search's outcome
+  (`telephony: fbsb 512 fn=1093 result=0 try=0 start=2506 tick=0 counter=10 late=1 count=0
+  reads=1 pos=-1 sch=0000,0000 outcome=0`: the FCCH start bit and tick, the frames cut, the SCH
+  reads, the equalizer position; `result` 0 found, 1 not found, 2 bad SCH, 3 timeout), which
+  tells a dead search (`result=3 try=1 start=0 counter=0 reads=0`, every try) from a lost cell.
+  The data itself (the TUN device, SNDCP netdev) is the browser branch's work; the modem app
+  stops at `DTUN ERROR apn.c:96 … Failed to configure tun device` here.
   Not wired yet: traffic channels, frequency hopping; the card's supply (PMIC) and presence
   input are open facts for hardware.
 - **Host network:** `tools/telephony/hostnet/hostnet.py build|start|ms mobile|ms modem|vty|stop`

@@ -112,7 +112,8 @@ unsigned int gsm_l1_work(unsigned timeout_ms) {
 	while (!l1_ring_get(&l1.ind, &m)) {
 		uint64_t now = hal_time_us();
 
-		if (now >= deadline || !hal_sem_timedwait(&api.wake, (uint32_t)((deadline - now) / 1000u)))
+		if (now >= deadline ||
+		    !hal_sem_timedwait(&api.wake, (uint32_t)((deadline - now) / 1000u)))
 			return 0;
 	}
 	do {

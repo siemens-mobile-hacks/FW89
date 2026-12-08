@@ -108,7 +108,12 @@ A cell search as the stock does it (T-EL71-IDLE) and as `gsm_sync.c` repeats it.
     next TPU frame, and the burst goes out in the TPU frame after the air frame's:
     `l1_pdch_frame_tx` numbers the transmit frame one past the air frame (the access burst's
     window is in the air frame's own TPU frame, as the RACH credit is). With that, the
-    emulator's air sees the bursts of the block the cell assigned.
+    emulator's air sees the bursts of the block the cell assigned. The network answers a control
+    block with the block after it, which on timeslot 7 is received only across the idle frame:
+    control blocks go out on the block before the idle frame
+    ([gsm-l1-dsp.md](gsm-l1-dsp.md) fact 31). A RESET_REQ keeps the channel running
+    until a block is read and stops the DSP right after that (fact 30), where the stock stops
+    it; requests wait for it.
 
 ## Comparison with the bsp
 

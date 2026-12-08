@@ -102,9 +102,17 @@ void l1_sched_apply(struct gsm_l1_msg *m) {
 	memset(&conf, 0, sizeof(conf));
 	switch (m->type) {
 		case GSM_L1_RESET_REQ:
-			to_idle();
-			conf.type = GSM_L1_RESET_CONF;
-			(void)l1_ring_put(&l1.ind, &conf);
+			/* The channel keeps running until a block is read, and the DSP is stopped right
+			 * after that (l1_sched_frame), where the stock stops it: BB_OFF in the transmit state
+			 * the DSP keeps after a block, during a decode, long after a block or waiting for a
+			 * block's first burst crashed it (gsm-l1-dsp.md fact 30), and the frequency search that
+			 * follows found nothing for good. Requests wait, so the FBSB_REQ that comes next is
+			 * applied once the layer is idle (applied earlier, the search ran before the channel
+			 * was released, traced). A TPU restart instead did not help (fact 30). */
+			l1.block_read = false;
+			l1.reset_conf = true;
+			l1.reset_wait = 1;
+			l1.reset_frames = 0;
 			break;
 		case GSM_L1_PM_REQ:
 			to_idle();
@@ -148,6 +156,7 @@ void l1_sched_apply(struct gsm_l1_msg *m) {
 			l1.sch_tries = 0;
 			l1.count = 0;
 			l1.have_fn = false;
+			l1.fc_sent = false;
 			l1.fbsb = L1_FBSB_RF_QUIET;
 			l1.mode = L1_MODE_FBSB;
 			break;
@@ -272,6 +281,7 @@ static void on_mid(int irq, void *arg) {
  */
 void l1_sched_frame(void) {
 	struct gsm_l1_msg m;
+	struct gsm_l1_msg conf;
 	unsigned int bank = l1.bank;
 	unsigned int ind_tail = l1.ind_tail_seen;
 
@@ -279,7 +289,10 @@ void l1_sched_frame(void) {
 	if (l1.mode != L1_MODE_CAMP)
 		l1.bank = bank ^= 1u;
 
-	while (l1_ring_get(&l1.req, &m))
+	/* Requests wait while a reset is pending and the start-up sequence runs after it: the
+	 * FBSB_REQ that follows a RESET_REQ stays queued until the layer is idle again (applied
+	 * before the restart, it was lost with the restart, traced). */
+	while (l1.mode != L1_MODE_OFF && !l1.reset_wait && l1_ring_get(&l1.req, &m))
 		l1_sched_apply(&m);
 	if (l1.have_fn)
 		l1.fn++;
@@ -329,6 +342,25 @@ void l1_sched_frame(void) {
 			l1_pdch_frame_start();
 			break;
 	}
+	/* A pending reset ends the channel right after a block is read (the mid-frame step's, the
+	 * step before this interrupt), with BB_OFF, taken at the next frame task; without a block
+	 * for thirty frames the channel ends anyway. The confirmation follows the BB_OFF. */
+	if (l1.reset_wait == 1u && l1.mode != L1_MODE_OFF) {
+		if (l1.block_read || ++l1.reset_frames >= 30u) {
+			to_idle();
+			(void)l1_dsp_send(L1_CMD_BB_OFF, NULL, 0);
+			l1.reset_wait = l1_dsp_pending() ? 2u : 0u;
+		}
+	}
+	if (l1.reset_wait == 2u && !l1_dsp_pending())
+		l1.reset_wait = 0u;
+	if (l1.reset_wait == 0u && l1.reset_conf) {
+		l1.reset_conf = false;
+		memset(&conf, 0, sizeof(conf));
+		conf.type = GSM_L1_RESET_CONF;
+		(void)l1_ring_put(&l1.ind, &conf);
+	}
+
 	if (l1.ind.head != ind_tail && l1.wake)
 		hal_sem_post(l1.wake);
 	l1.ind_tail_seen = l1.ind.tail;

@@ -168,10 +168,13 @@ static void *stack_thread(void *arg) {
 	argv[argc++] = "-d";
 #ifdef FW89_DEBUG
 	/* The debug console follows the stack at the pace the console drains (a line per packet
-	 * costs the stack its block pace, traced: every uplink block then came too late); the mask
-	 * is category,level pairs (0 debug, 1 info, 2 notice, 8 error) separated by colons, and
-	 * the packet traffic is summarized by telephony: gprs lines (l1.c). */
-	argv[argc++] = "DMM,8:DL1C,2:DGMM,1:DSM,1:DRLCMAC,2:DRSL,8";
+	 * costs the stack its block pace, traced: every uplink block then came too late), so the
+	 * per-block lines of the packet layer stay off. The mask is category,level pairs separated
+	 * by colons; a line is shown from its level up (libosmocore: 1 debug, 3 info, 5 notice,
+	 * 7 error, 8 fatal). MM stays at info for the SIM's subscriber reads (the MSISDN line is
+	 * what tells a phone's number on the console). The packet traffic is summarized by
+	 * telephony: gprs lines (l1.c). */
+	argv[argc++] = "DMM,3:DL1C,3:DGMM,5:DSM,3:DRLCMAC,5:DRSL,8";
 #else
 	argv[argc++] = "DMM";
 #endif

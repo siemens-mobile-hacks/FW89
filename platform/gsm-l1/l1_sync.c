@@ -191,9 +191,13 @@ void l1_sched_fbsb_frame(unsigned int bank) {
 	}
 	switch (l1.fbsb) {
 		case L1_FBSB_RF_QUIET:
+			/* The receiver off first (the stock's BB_OFF before FC_INIT, gsm-l1-dsp.md fact 5):
+			 * after a dedicated or the packet channel the DSP is still decoding there. */
+			if (!l1.fc_sent && l1_dsp_send(L1_CMD_BB_OFF, NULL, 0) == 0)
+				l1.fc_sent = true;
 			l1_slots_rf_init(bank);
 			l1_publish_quiet(bank);
-			if (++l1.count >= 2)
+			if (++l1.count >= 2 && (!l1.fc_sent || !l1_dsp_pending()))
 				l1.fbsb = L1_FBSB_RF_INIT;
 			return;
 		case L1_FBSB_RF_INIT:
