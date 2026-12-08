@@ -13,7 +13,9 @@ With --gprs the image is the telephony modem image (--telephony modem: the Osmoc
 AGPL-3.0) and, after the loopback part, http://example.com/ is fetched through the emulator's
 slirp network (DNS 10.0.2.3, telephony.defconfig): the TUN only has an address once the GPRS
 layer 1 (platform/gsm-l1) brings the PDP context up, so until then that step is "SKIP" and the
-test exits 77. The instances are stopped; the serial log is build/run/<name>/serial.log.
+test exits 77. That image's status bar shows the network, so the walk's screenshots are not
+compared there (--update-goldens still writes them). The instances are stopped; the serial log
+is build/run/<name>/serial.log.
 
   test/emu/browser_test.py --board el71|s75 [--name N] [--no-build] [--update-goldens] [--gprs]
 """
@@ -100,7 +102,9 @@ def walk(phone, a, rundir, failures):
         elif op == 'shot':
             out = rundir / f'{prefix}-{args[0]}.png'
             golden = ROOT / 'test/emu' / a.board / 'goldens' / f'{prefix}-{args[0]}.png'
-            if a.update_goldens:
+            if a.gprs and not a.update_goldens:
+                pass  # the telephony image's status bar differs: its shots are not compared
+            elif a.update_goldens:
                 if emu_ok('shot', phone.name, out):
                     golden.parent.mkdir(parents=True, exist_ok=True)
                     shutil.copyfile(out, golden)
