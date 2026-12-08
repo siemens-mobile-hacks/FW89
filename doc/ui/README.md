@@ -190,12 +190,13 @@ status line, and scrolls when loadable apps arrive after v1.
 | `progress` | Progress dialog: file being copied, bar, "2 of 3", percent, bytes done/total | Right softkey: Cancel. Ends with a toast ("3 files copied") |
 | `delete` | Delete confirmation: name, size (and file count for folders), "This can't be undone." | Left softkey: Delete. Right softkey: Cancel |
 | `rename`, `rename-latin`, `rename-empty`, `new-folder` | Multi-tap editor, see below (`rename-empty`: the field erased, so the right softkey reads Back) | see below |
-| `symbols` | Symbol table (6 columns) over the editor | Joystick, centre/left softkey inserts, Back closes |
+| `symbols` | Symbol table (7 columns) over the editor | Joystick (by rows of 7), centre/left softkey inserts, Back or `*` closes; hold `*`: the other alphabet |
 | `file-info` | Name, type, size (with bytes), length for audio, file count for folders, modified, location | scroll |
 | `folder-empty`, `no-card` | Empty states: "Folder is empty / Options → New folder"; "No memory card / Insert a card to see its files" | – |
 | `toast` | Toast above the softkey bar | – |
 
-**Multi-tap editor** (rename and new folder):
+**Multi-tap editor** (rename, new folder, the browser's address): the keys are the stock
+EL71's, as facts from its firmware (the addresses are below, under *Letters*).
 - *Header:* the title and the input-mode pill: `Abc`, `abc`, `ABC`, `123` (Russian letters:
   `Абв`, `абв`, `АБВ`).
 - *Field:* three lines, accent border. The name has a blinking cursor; the letter being chosen is
@@ -203,26 +204,51 @@ status line, and scrolls when loadable apps arrive after v1.
   can't be edited.
 - *Below the field:* the alphabet (`EN`/`RU`) and a length counter out of 255 (FAT long names).
 - *Candidate strip:* while a key is cycling, all its characters, with the current one
-  highlighted. Otherwise a key legend: `#` Mode, `*` Symbols, `0` Space, `1` `.,!?`.
+  highlighted: one row, or two even ones when they don't fit (key 0's fifteen on both screens).
+  Otherwise a key legend in two columns: `#` with the current mode (`Abc`), `*` Symbols, `0`
+  `.,!?`, `1` Space, and the holds with an underlined key: hold `#` `123`, hold `*` the code of
+  the other alphabet (`RU` or `EN`).
 - *Softkeys:* Done, the check icon, and on the right *Clear* while the field has text or *Back*
   when it is empty (D20).
 - *Keys:*
   - 2–9: letters. A press within 1 s cycles to the next one; a pause or another key commits.
-  - 0: space, 0. 1: `. , - _ ! ' ( ) & @ 1`.
-  - `#`: Abc → abc → ABC → 123. Hold `#`: English ↔ Russian letters.
-  - `*`: symbol table.
+  - 0: the punctuation `.,?!'"0+-()@/:_`. 1: space, then `1`. (The stock's 1 has a newline between
+    the two; the editor is one line, so it has none.) Hold a digit key: the digit itself.
+  - `#`: Abc → abc → ABC → Abc. Hold `#`: `123`, where the keys type digits; hold `#` again goes
+    back to the case that was set, and so does `#` alone from `123`.
+  - `*`: the symbol table. Hold `*`: English ↔ Russian letters, in sentence case.
   - Right softkey: erase the character before the cursor (a letter still cycling goes first);
     held, it keeps erasing about nine characters a second until the field is empty, and stops
     there. With the cursor at the start and text after it, it does nothing. With the field
     empty, it goes back without saving.
   - Left/Right: move the cursor (and commit). Up/Down: to the start or end.
   - Left softkey or centre: save. END: back without saving.
-- *Letters:*
-  - English: 2 `abc2äàáâåæç`, 3 `def3éèêë`, 4 `ghi4íìîï`, 5 `jkl5`, 6 `mno6ñóòôöø`, 7 `pqrs7ß`,
-    8 `tuv8úùûü`, 9 `wxyz9ý`.
-  - Russian: 2 `абвг`, 3 `деёжз`, 4 `ийкл`, 5 `мноп`, 6 `рсту`, 7 `фхцч`, 8 `шщъы`, 9 `ьэюя`.
+- *Letters* (the stock EL71's cycles, from its tables; each key's digit is in its cycle, the
+  accented letters after it):
+  - English: 2 `abc2äàæåç`, 3 `def3éè`, 4 `ghi4ì`, 5 `jkl5`, 6 `mno6öøòñ`, 7 `pqrs7ß`, 8 `tuv8üù`,
+    9 `wxyz9`.
+  - Russian: 2 `абвг2abc`, 3 `деёжзє3def`, 4 `ийкл4ghiї`, 5 `мно5jkl`, 6 `прс6mno`, 7 `туфх7pqrs`,
+    8 `цчшщъ8tuv`, 9 `ыьэюя9wxyz`: the stock's Cyrillic table, which carries the Latin letters
+    after the digit (and the Ukrainian `є ї`).
+  - *Stock facts* (EL71v45, Ghidra `es89/EL71`): each language has two tables of twelve
+    `(length, pointer)` pairs in UTF-16, keys `0`–`9`, `*`, `#`, without terminators. The default
+    (Latin) language: lower case at `0xa0c76990`, upper case at `0xa0c76930` (keys `0` and `1`
+    are the same in both; `*` and `#` are empty). `FUN_a0af7e70` (`0xa0af7e70`) picks the entry
+    for (language, case, key code), `FUN_a0af7f8c` (`0xa0af7f8c`) makes the editor's candidate
+    string from it. The Cyrillic table is language 8, case 0, at `0xa0c76c30` (the stock has no
+    upper-case Cyrillic: case 1 of that language is Arabic). The stock's own upper-case tables
+    differ from its lower-case ones in the accents they list (`ABC2ÄÆÅ`, `DEF3É`, `MNO6ÖØÑ`,
+    `TUV8Ü`); FW89 derives the upper case from the lower-case table instead (`mt_upper`), so
+    every accented letter exists in both cases. The numeric mode is the stock's language `0x23`
+    (case 0, `0xa0c772f0`): digits only, `*` = `.e`, `#` = `-`; FW89 keeps `*` for the symbol
+    table there.
+- *Symbols* (`*`): 35 characters in rows of seven, the stock's special-character string
+  (`0xa0c6412c`: `¿¡_;.,?!+-"':*/()¤¥$£€@\&#[]{}%~<=>|\`^§ΓΔΘΛΞΠΣΦΨΩ` and picture glyphs) without
+  its currencies and Greek letters, with `« » №`, and in FW89's order so that an address comes
+  first: `/ : ? * = + &`, `% # @ ~ _ - .`, `, ! ' " ( ) ;`, `< > | \ ^ [ ] {`, `} $ € № « »`.
+  The stock's dialog for them was not found, so the order is FW89's own.
 - *Sentence case:* `Abc` capitalises the first letter and the one after `. `, `! ` or `? `.
-- *FAT names:* the 1 key and the symbol table leave out the characters FAT forbids
+- *FAT names:* the 0 key and the symbol table leave out the characters FAT forbids
   (`\ / : * ? " < > |`). Saving refuses an empty name and a name already in the folder,
   ignoring case.
 

@@ -5,16 +5,19 @@
 
 #include "ui/multitap.h"
 
-/* doc/ui/README.md, "Letters"; each key's digit is in its cycle. */
+/* doc/ui/README.md, "Letters": the EL71 stock's cycles, each key's digit in its cycle. */
 static const char *const letters[MT_LANG_COUNT][10] = {
-        [MT_EN] = {" 0", ".,-_!'()&@1", "abc2äàáâåæç", "def3éèêë", "ghi4íìîï", "jkl5",
-                "mno6ñóòôöø", "pqrs7ß", "tuv8úùûü", "wxyz9ý"},
-        [MT_RU] = {" 0", ".,-_!'()&@1", "абвг2", "деёжз3", "ийкл4", "мноп5", "рсту6", "фхцч7",
-                "шщъы8", "ьэюя9"},
+        [MT_EN] = {".,?!'\"0+-()@/:_", " 1", "abc2äàæåç", "def3éè", "ghi4ì", "jkl5", "mno6öøòñ",
+                "pqrs7ß", "tuv8üù", "wxyz9"},
+        [MT_RU] = {".,?!'\"0+-()@/:_", " 1", "абвг2abc", "деёжзє3def", "ийкл4ghiї", "мно5jkl",
+                "прс6mno", "туфх7pqrs", "цчшщъ8tuv", "ыьэюя9wxyz"},
 };
 
-const char *const mt_symbols[] = {".", ",", "-", "_", "!", "'", "(", ")", "&", "@", "+", "=", ";",
-        "#", "$", "%", "~", "[", "]", "{", "}", "^", "«", "»", "№", "€"};
+/* The stock's special characters (without its currencies and Greek letters; doc/ui/README.md,
+   "Symbols") in FW89's order: what an address needs first, whole rows of seven. */
+const char *const mt_symbols[] = {"/", ":", "?", "*", "=", "+", "&", "%", "#", "@", "~", "_", "-", ".",
+        ",", "!", "'", "\"", "(", ")", ";", "<", ">", "|", "\\", "^", "[", "]", "{", "}", "$", "€",
+        "№", "«", "»"};
 const unsigned mt_symbol_count = sizeof(mt_symbols) / sizeof(mt_symbols[0]);
 
 uint32_t mt_upper(uint32_t c) {
@@ -33,6 +36,15 @@ uint32_t mt_upper(uint32_t c) {
 
 static bool fat_forbidden(uint32_t c) {
 	return c < 0x20 || (c < 0x80 && strchr("\\/:*?\"<>|", (int)c));
+}
+
+bool mt_symbol_allowed(const struct mt *m, const char *sym) {
+	if (!m->fat)
+		return true;
+	for (const char *p = sym; *p;)
+		if (fat_forbidden(tx_utf8_next(&p)))
+			return false;
+	return true;
 }
 
 size_t mt_offset(const struct mt *m, unsigned n) {
@@ -150,13 +162,27 @@ bool mt_digit(struct mt *m, int digit, uint32_t now_ms, uint32_t commit_ms) {
 
 void mt_next_mode(struct mt *m) {
 	mt_commit(m);
-	m->mode = (uint8_t)((m->mode + 1) % MT_MODE_COUNT);
+	if (m->mode == MT_DIGITS)
+		m->mode = m->before_digits;
+	else
+		m->mode = (uint8_t)(m->mode == MT_UPPER ? MT_SENTENCE : m->mode + 1);
+}
+
+void mt_toggle_digits(struct mt *m) {
+	mt_commit(m);
+	if (m->mode == MT_DIGITS) {
+		m->mode = m->before_digits;
+	} else {
+		m->before_digits = m->mode;
+		m->mode = MT_DIGITS;
+	}
 }
 
 void mt_next_lang(struct mt *m) {
 	mt_commit(m);
 	m->lang = (uint8_t)((m->lang + 1) % MT_LANG_COUNT);
 	m->mode = MT_SENTENCE;
+	m->before_digits = MT_SENTENCE;
 }
 
 bool mt_insert(struct mt *m, const char *s) {
@@ -210,4 +236,9 @@ const char *mt_mode_label(const struct mt *m) {
 	        [MT_RU] = {"Абв", "абв", "АБВ", "123"},
 	};
 	return labels[m->lang][m->mode];
+}
+
+const char *mt_lang_label(enum mt_lang lang) {
+	static const char *const labels[MT_LANG_COUNT] = {[MT_EN] = "EN", [MT_RU] = "RU"};
+	return labels[lang];
 }

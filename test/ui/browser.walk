@@ -25,6 +25,16 @@ shot address
 key center                                         # Go: the editor with the address
 expect browser/editor
 shot editor
+key star                                           # the sheet: / is its first symbol
+expect browser/editor+symbols
+shot editor-symbols
+key center
+expect browser/editor
+type 00000000000000                               # 0 cycled to its 14th character, :
+wait 1200                                          # committed
+shot editor-slash-colon
+key soft_right                                     # Clear, twice
+key soft_right
 key end
 expect browser/address
 ui browser fetch http://{httpd}/not-found          # a 404 is a page too (the pill says so)
