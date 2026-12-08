@@ -10,7 +10,15 @@
 # L1CTL transport) and runs periodic statistics on a timerfd.
 #
 # The layer 1 it talks to (platform/gsm-l1) is part of the NuttX board's sources.
+#
+# The DNS client's nameserver (net.defconfig): the emulator's built-in cell reaches the host
+# through QEMU's user networking, whose resolver is 10.0.2.3 (doc/research/emulator-gsm.md).
+# A real network names its servers in the PDP context's PCO, which the stack doesn't parse yet
+# (osmocom-bb's modem/sm.c, "TODO: Handle PCO"); until it does, this address is what a phone
+# on a live network asks too, so change it there or give the network's resolver with
+# dns_add_nameserver().
 CONFIG_FW89_GSM_L1=y
 CONFIG_EVENT_FD=y
 CONFIG_HAVE_CXXINITIALIZE=y
 CONFIG_TIMER_FD=y
+CONFIG_NETDB_DNSSERVER_IPv4ADDR=0x0a000203

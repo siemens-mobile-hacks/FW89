@@ -12,6 +12,7 @@
 #include "data.defconfig"
 #include "card.defconfig"
 #include "fw89.defconfig"
+#include "net.defconfig"
 CONFIG_DEBUG_ASSERTIONS=y
 CONFIG_DEBUG_ERROR=y
 CONFIG_DEBUG_FEATURES=y

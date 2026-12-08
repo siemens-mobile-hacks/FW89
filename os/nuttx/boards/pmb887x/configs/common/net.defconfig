@@ -1,0 +1,52 @@
+#
+# SPDX-License-Identifier: MIT
+#
+# The network stack (IPv4, TCP, UDP), the loopback device, the TUN the telephony modem app's
+# APN hands its IP packets to (third_party/osmocom/port/nuttx/osmo_tun.c), a small IPv4 routing
+# table and the DNS client. Included by the fw89 configurations (fw89.defconfig's neighbours),
+# not by nsh, which brings its own. The modem app is the only user with a network beyond the
+# loopback: its PDP context is a TUN device, registered when its APN starts and given its
+# address, the default route and the interface flag IFF_UP when the network accepts the context
+# (osmocom-bb's sm.c and apn_fsm.c, as on Linux).
+#
+# TUN: 1500-byte packets (the MTU is the packet size, TUN has no link header). A packet of
+# that size is 9 I/O buffers of the pool below.
+#
+# The driver's transmit side runs on the low priority work queue (tun_txavail_work), which
+# polls the stack for the next packet whenever the TUN's reader caught up: the work queue and
+# a stack for the TCP output on it. The stack's packets come from the I/O buffer pool (MM_IOB,
+# selected by TCP's read-ahead): 64 buffers hold about seven full packets.
+#
+# ALLOW_BSD_COMPONENTS: NuttX hides its TUN driver (drivers/net/tun.c, BSD-3-Clause, like the
+# rest of NuttX permissive) behind this switch. Nothing else it gates (crypto, NFS, SPIFFS, BLE)
+# is selected.
+#
+# NETDEV_LATEINIT: the chip has no Ethernet driver for up_initialize() to start (the ARM
+# common code would want arm_netinitialize()); the loopback and /dev/net/tun register
+# themselves from NuttX's driver initialisation.
+#
+# NET_ROUTE: the default route the TUN port adds when the PDP context is up; /proc/net/route
+# shows it (fw89 net status). NET_SOCKOPTS: SO_RCVTIMEO and friends for the browser's and the
+# test server's threads.
+#
+# The DNS client's nameserver: the default of the choice in netdb/Kconfig (10.0.0.1), which
+# telephony.defconfig moves to the emulator's resolver; the PCO of a real PDP context is not
+# parsed yet (osmocom-bb's sm.c, "TODO: Handle PCO").
+CONFIG_ALLOW_BSD_COMPONENTS=y
+CONFIG_IOB_NBUFFERS=64
+CONFIG_NET=y
+CONFIG_NET_IPv4=y
+CONFIG_NET_LOOPBACK=y
+CONFIG_NETDEV_LATEINIT=y
+CONFIG_NET_ROUTE=y
+CONFIG_NET_SOCKOPTS=y
+CONFIG_NET_TCP=y
+CONFIG_NET_TUN=y
+CONFIG_NET_UDP=y
+CONFIG_NETDB_DNSCLIENT=y
+CONFIG_ROUTE_IPv4_RAMROUTE=y
+CONFIG_ROUTE_MAX_IPv4_RAMROUTES=4
+CONFIG_SCHED_LPWORK=y
+CONFIG_SCHED_LPWORKSTACKSIZE=8192
+CONFIG_TUN_NINTERFACES=1
+CONFIG_NET_TUN_PKTSIZE=1500
