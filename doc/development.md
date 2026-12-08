@@ -651,8 +651,15 @@ python3 tools/fw89.py run --board el71 --telephony mobile --data-dir DIR --secon
 - **Build:**
   - `third_party/osmocom/CMakeLists.txt` builds the stack, with the NuttX port in
     `third_party/osmocom/port/nuttx/`.
-  - `services/telephony` starts the app on `/data/telephony/<app>.cfg`, so `DIR` needs
-    `telephony/mobile.cfg` or `telephony/modem.cfg`.
+  - `services/telephony` starts the app on `/data/telephony/<app>.cfg`; when the file is
+    missing it writes a default one on the first start (`DEFAULT_CONFIG` in
+    `services/telephony/src/telephony.c`: the SIM through layer 1, any network, GSM 900/1800/1900,
+    a location update). `--data-dir DIR` with `telephony/mobile.cfg` or `telephony/modem.cfg`
+    replaces it. The emulator image with the stack:
+    `python3 tools/fw89.py flash --board el71 --telephony mobile`, then `tools/emu/emu.py start
+    tel --device siemens-el71 --flash build/el71-tel-mobile/flash.bin --serial` (or `fw89.py run
+    --board el71 --telephony mobile --seconds 600`): the idle screen shows the network and the
+    signal once registered.
   - The NuttX configuration gets `configs/telephony.defconfig` (eventfd, timerfd, constructors).
 - **Layer 1:** `platform/gsm-l1` ([doc/hw/gsm-l1.md](hw/gsm-l1.md)) is part of the telephony
   images (`CONFIG_FW89_GSM_L1`) and passes its emulator test (`test/emu/gsm-l1/run.py`: cell
@@ -669,6 +676,11 @@ python3 tools/fw89.py run --board el71 --telephony mobile --data-dir DIR --secon
   operator, signal), the SDK hands it to apps as `FW89_EV_TELEPHONY`, and the status bar shows
   the signal bars and, on the idle screen, the network's name; `fw89 ui-status registration=registered
   signal=4 operator=Beeline` fakes it (debug images).
+  **Real phones:** this default performs a location update on whatever network the SIM allows,
+  as soon as the layer 1 finds a cell; radio tests on real phones follow
+  [telephony-plan.md](telephony-plan.md) (the owner, a shielded or licensed setup), and
+  `no location-updating` in the configuration keeps the stack to receiving. The IMEI in the
+  default is a test one (the phone's own is not read yet).
   Not wired yet: GPRS, traffic channels, frequency hopping; the card's supply (PMIC) and
   presence input are open facts for hardware.
 - **Host network:** `tools/telephony/hostnet/hostnet.py build|start|ms mobile|ms modem|vty|stop`

@@ -10,8 +10,12 @@
  * registration story on the console (the SIM read, the location update, the return to idle);
  * everything else stays at its default level.
  *
+ * A missing configuration is written on the first start (DEFAULT_CONFIG): the emulator's
+ * registration story, also what a phone with its own SIM does when its layer 1 finds a network.
+ *
  * Serial lines:
  *   telephony: start <app> <0|-errno>
+ *   telephony: wrote /data/telephony/<app>.cfg
  *   telephony: heap <seconds> used=<bytes> free=<bytes> largest=<bytes>
  *   telephony: stack used=<bytes> of <bytes> (<bytes> reserved by the OS)
  *   telephony: l1 requests reset=<n> pm=<n> fbsb=<n> ... sim=<n> sched_resets=<n> | indications reset=<n> pm=<n> ...
@@ -19,10 +23,12 @@
  *   telephony: <off|searching|unregistered|registered|roaming> <operator|-> signal <0-4>
  */
 #include <errno.h>
+#include <fcntl.h>
 #include <malloc.h>
 #include <pthread.h>
 #include <stdio.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #include <osmo_l1ctl_inproc.h>
@@ -43,6 +49,38 @@ int osmo_modem_main(int argc, char **argv);
 
 #define CONFIG "/data/telephony/" APP ".cfg"
 #define STACK_SIZE 16384
+#define STACK_FILL 0xA5
+
+/* The Osmocom app's configuration (its vty_interface.c has every command): the SIM through
+ * layer 1 (the emulator's virtual card, or the phone's own), any network, every band but GSM 850
+ * (the app's defaults, common/support.c), and a location update wherever a cell lets it. The
+ * IMEI is a test one until the phone's own is read from its protected data
+ * (doc/telephony-plan.md). "no location-updating" keeps the stack to receiving. */
+static const char DEFAULT_CONFIG[] =
+	"ms 1\n"
+	" mncc-handler internal\n"
+	" sim reader\n"
+	" network-selection-mode auto\n"
+	" imei 358900000000890 0\n"
+	" imei-fixed\n"
+	" location-updating\n"
+	" support\n"
+	"  no gsm-850\n"
+	" no shutdown\n";
+
+static int write_default_config(void) {
+	int fd, ret;
+
+	if (mkdir("/data/telephony", 0755) != 0 && errno != EEXIST)
+		return -errno;
+	fd = open(CONFIG, O_WRONLY | O_CREAT | O_EXCL, 0644);
+	if (fd < 0)
+		return -errno;
+	ret = write(fd, DEFAULT_CONFIG, sizeof(DEFAULT_CONFIG) - 1) == sizeof(DEFAULT_CONFIG) - 1 ?
+	      0 : -EIO;
+	close(fd);
+	return ret;
+}
 #define STACK_FILL 0xA5
 
 static uint8_t stack[STACK_SIZE] __attribute__((aligned(8)));
@@ -105,8 +143,11 @@ int telephony_start(void) {
 	int ret;
 
 	if (access(CONFIG, R_OK) != 0) {
-		ret = -errno;
-		goto out;
+		ret = errno == ENOENT ? write_default_config() : -errno;
+		if (ret == 0)
+			printf("telephony: wrote %s\n", CONFIG);
+		if (ret != 0)
+			goto out;
 	}
 	ret = l1_start();
 	if (ret != 0)
