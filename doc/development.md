@@ -45,8 +45,9 @@ of their own submodules (the bsp's `third_party/printf` is for its test programs
 | `third_party/lvgl` | https://github.com/lvgl/lvgl.git | `v9.6.0` (latest v9) | `80ca777e37a2b176770726a02e07a6fb79ef0b39` |
 | `third_party/littlefs` | https://github.com/littlefs-project/littlefs.git | `v2.11.3` | `6cb4e86540eca0d9ba62500a298385c9d863c8be` |
 | `third_party/bsp` | https://github.com/Azq2/pmb887x-dev.git | the commit pmb887x-emu uses | `e0a593722cf0a4e7a6e138fba308e26de0742f2a` |
+| `third_party/mbedtls` | https://github.com/Mbed-TLS/mbedtls.git | `v3.6.8` (latest 3.6 LTS) | `82e69999f91126589a28b70dd75b69fbcabe2711` |
 
-The pins were taken on 2026-12-06.
+The pins were taken on 2026-12-06 (Mbed TLS: 2026-12-08).
 
 **Moving a pin:** check out the new revision inside the submodule, `git add third_party/<name>`,
 and update this table and [../THIRD_PARTY.md](../THIRD_PARTY.md) in the same commit. The bsp pin

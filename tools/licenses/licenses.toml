@@ -10,6 +10,8 @@
 #   when     always (default), regular or compact (the board's density: its fonts and icons),
 #            telephony (a --telephony build)
 #   nuttx    the file is NuttX's LICENSE: only the sections of files the image links are kept
+#   apache_only  the file is a dual licence (Apache-2.0, then another one after a line of "="):
+#            only the Apache-2.0 part is shown, with FW89's choice of it
 #   lib      in the image only when this NuttX export library has members beyond dummy.c
 #
 # [exempt] names the vendored directories that need no licence file here, with the reason;
@@ -54,6 +56,19 @@ row = "littlefs"
 name = "littlefs"
 license = "BSD-3-Clause"
 files = ["third_party/littlefs/LICENSE.md"]
+
+[[component]]
+row = "Mbed TLS 3.6.8"
+name = "Mbed TLS"
+license = "Apache-2.0"
+files = ["third_party/mbedtls/LICENSE"]
+apache_only = true
+
+[[component]]
+row = "Mozilla root certificates, as curl's `cacert.pem` distributes them (Mozilla's NSS of 3 December 2026, 113 certificates)"
+name = "Mozilla root certificates"
+license = "MPL-2.0"
+files = ["assets/tls/PROVENANCE", "assets/tls/LICENSE-MPL-2.0.txt"]
 
 [[component]]
 row = "TJpgDec"
@@ -164,6 +179,7 @@ when = "telephony"
 
 [exempt]
 "third_party/osmocom" = "FW89's own build and port of the Osmocom sources; their licences come with the fetched sources ({osmocom})"
+"third_party/tls" = "FW89's own build and configuration of Mbed TLS (MIT); the library's licence is the row's"
 
 [excluded]
 "printf (eyalroz, the bsp's nested submodule)" = "linked only into bare-metal test programs"

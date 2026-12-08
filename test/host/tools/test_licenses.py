@@ -86,6 +86,16 @@ class Licenses(unittest.TestCase):
         self.assertIn('Notice A.', kept)
         self.assertNotIn('Notice B.', kept)
 
+    def test_apache_only(self):
+        dual = 'Mbed TLS files are provided under a dual license.\n\nApache License\n' \
+               'Version 2.0\n\nEND OF TERMS\n\n=============\n\nGNU GENERAL PUBLIC LICENSE\n'
+        kept = gen.apache_only(dual)
+        self.assertIn('END OF TERMS', kept)
+        self.assertNotIn('GNU GENERAL', kept)
+        self.assertTrue(kept.endswith('under the Apache License 2.0.\n'))
+        self.assertEqual(gen.apache_only('plain\n'), 'plain\n\nFW89 takes this code '
+                         'under the Apache License 2.0.\n')
+
     def test_other_scripts(self):
         self.assertEqual(gen.plain('Copyright © 2026\n此字\n型\n'),
                          'Copyright (c) 2026\n' + gen.OTHER_SCRIPT + '\n')

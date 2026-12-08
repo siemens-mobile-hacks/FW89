@@ -13,8 +13,10 @@ reach, resolves each one with the compiler's own search path (-iquote, -I, -isys
   lib          lib/
   services     lib/, services/, platform/include/, third_party/
   init         as services, plus ui/include/ (services/init starts the UI and passes it the
-               UI's console commands)
-  sdk          lib/, services/ and sdk/ (sdk/src implements the SDK calls outside the UI)
+               UI's console commands) and sdk/include/fw89/ (the debug builds' TLS test server
+               shares the SDK's TLS client's calls)
+  sdk          lib/, services/, platform/include/ and sdk/ (sdk/src implements the SDK calls
+               outside the UI; the TLS client asks the RTC whether the clock was set)
   ui           as services, plus ui/ and sdk/ (ui/ implements the SDK's UI calls)
   apps         sdk/include/ and the app's own directory apps/<app>/
 
@@ -34,8 +36,9 @@ INCLUDE = re.compile(r'^\s*#\s*include\s*([<"])([^>"]+)[>"]')
 ALLOWED = {
     'lib': ['lib/'],
     'services': ['lib/', 'services/', 'platform/include/', 'third_party/'],
-    'init': ['lib/', 'services/', 'platform/include/', 'third_party/', 'ui/include/'],
-    'sdk': ['lib/', 'services/', 'sdk/'],
+    'init': ['lib/', 'services/', 'platform/include/', 'third_party/', 'ui/include/',
+             'sdk/include/fw89/'],
+    'sdk': ['lib/', 'services/', 'platform/include/', 'sdk/', 'third_party/mbedtls/include/'],
     'ui': ['lib/', 'services/', 'platform/include/', 'third_party/', 'ui/', 'sdk/'],
     'apps': ['sdk/include/'],
 }

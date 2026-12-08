@@ -10,10 +10,14 @@
 #include <syslog.h>
 
 #include <nuttx/board.h>
+#include <nuttx/random.h>
 #include <nuttx/fs/fs.h>
 
 #include <board.h>
+#include <hal/adc.h>
 #include <hal/boot.h>
+#include <hal/rtc.h>
+#include <hal/stm.h>
 
 #include "chip.h"
 #include "board_init.h"
@@ -47,6 +51,36 @@ const struct pmb887x_map g_pmb887x_map[] = {
         {0xF0000000, MIB(255), PMB887X_DEVICE},
 };
 const size_t g_pmb887x_nmap = sizeof(g_pmb887x_map) / sizeof(g_pmb887x_map[0]);
+
+#ifdef CONFIG_BOARD_INITRNGSEED
+/* The entropy pool's first seed (crypto/random_pool.c, for /dev/urandom: the TLS client's keys,
+   doc/browser.md). The chip has no hardware RNG that FW89 knows of, so this is what the board
+   has when /dev/urandom registers: the system timer read around the slower RTC and ADC
+   conversions, the converter's low bits of the battery input (noise on the real phone, fixed
+   values in the emulator), and an address. The pool keeps growing with the interrupt timing
+   (CONFIG_CRYPTO_RANDOM_POOL_COLLECT_IRQ_RANDOMNESS). */
+void board_init_rngseed(void) {
+	uint32_t words[16];
+	size_t n = 0;
+	unsigned i;
+
+	words[n++] = hal_stm_us();
+	hal_rtc_read(&words[n++]);
+	words[n++] = hal_stm_us();
+	words[n++] = (uint32_t)(uintptr_t)&words;
+	hal_adc_init();
+	for (i = 0; i < 4; i++) {
+		uint16_t normal, inverted;
+		uint32_t t = hal_stm_us();
+
+		if (hal_adc_measure(FW89_BOARD_ADC_BATTERY, &normal, &inverted))
+			break;
+		words[n++] = ((uint32_t)normal << 16) | inverted;
+		words[n++] = hal_stm_us() - t;
+	}
+	up_rngaddentropy(RND_SRC_HW, words, n);
+}
+#endif
 
 void board_late_initialize(void) {
 	pmb887x_power_initialize();

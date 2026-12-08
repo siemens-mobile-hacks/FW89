@@ -1,0 +1,23 @@
+# SPDX-License-Identifier: MIT
+#
+# The browser's HTTPS while the phone's clock can't be real (doc/browser.md): the RTC was never
+# set (the host runner's --rtc not-set) or the time is before 2020 (in the emulator, after
+# "fw89 time set 86400": its RTC always has the host's time), so the TLS client refuses to check
+# the test server's certificate: the error dialog, and the page screen with its reason. The
+# server is the phone's with --tls ("{https}": test/emu/browser_test.py, or the host runner's
+# --httpd-tls, ctest ui.browser_clock.<board>).
+cfg noanim=1 hold=1 clock=14:41 date=2026-12-06 lang=en theme=dark
+status batt=76 card=1 play=none charging=0 locked=0
+expect home
+ui browser fetch https://{https}/               # the clock is not set: no date can be checked
+await browser/page+dialog
+emu-only loaded
+wait 800
+shot clock-dialog
+key soft_right                                     # OK: the page screen says why
+expect browser/page
+shot clock
+key soft_right
+expect browser/address
+key soft_right                                     # out of the app
+expect home

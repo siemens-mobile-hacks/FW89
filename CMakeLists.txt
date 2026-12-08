@@ -154,6 +154,11 @@ if(FW89_TELEPHONY)
 	add_subdirectory(third_party/osmocom)
 endif()
 
+# Mbed TLS as FW89 builds it (third_party/tls: the configuration and the sources of the
+# submodule third_party/mbedtls), for the SDK's TLS client (sdk/src/tls.c). Its target is
+# defined under third_party/, so it gets neither the layer check nor -Werror.
+add_subdirectory(third_party/tls)
+
 fw89_add_layer_dirs("lib/*" lib)
 fw89_add_layer_dirs("services/*" services)
 fw89_add_layer_dirs("sdk" sdk)

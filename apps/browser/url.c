@@ -21,8 +21,8 @@ static void copy_lower(char *dst, size_t cap, const char *src, size_t n) {
 	dst[n] = '\0';
 }
 
-/* The port after the host's colon: digits only, 1 to 65535, and 80 is the default. */
-static int parse_port(char *port, const char *s, size_t n) {
+/* The port after the host's colon: digits only, 1 to 65535, and def is the default. */
+static int parse_port(char *port, const char *s, size_t n, int def) {
 	unsigned v = 0;
 
 	if (n == 0 || n > 5)
@@ -35,7 +35,7 @@ static int parse_port(char *port, const char *s, size_t n) {
 	if (!v || v > 65535)
 		return -EINVAL;
 	port[0] = '\0';
-	if (v != 80)
+	if (v != (unsigned)def)
 		snprintf(port, URL_PORT_MAX, "%u", v);
 	return 0;
 }
@@ -61,11 +61,12 @@ int url_parse(struct url *u, const char *text) {
 	if (scheme) {
 		size_t sn = (size_t)(scheme - text);
 
-		if (iequal(text, sn, "https"))
-			return -EPROTONOSUPPORT;
-		if (!iequal(text, sn, "http"))
+		if (!iequal(text, sn, "http") && !iequal(text, sn, "https"))
 			return -EINVAL;
+		u->https = iequal(text, sn, "https");
 		text = scheme + 3;
+	} else {
+		u->https = false;
 	}
 
 	authority = text;
@@ -84,7 +85,8 @@ int url_parse(struct url *u, const char *text) {
 		return -EINVAL; /* IPv6 literals: not for this phone */
 	colon = memchr(authority, ':', n);
 	if (colon) {
-		int ret = parse_port(u->port, colon + 1, n - (size_t)(colon - authority) - 1);
+		int ret = parse_port(u->port, colon + 1, n - (size_t)(colon - authority) - 1,
+		                    u->https ? 443 : 80);
 
 		if (ret < 0)
 			return ret;
@@ -114,11 +116,12 @@ int url_parse(struct url *u, const char *text) {
 }
 
 int url_port(const struct url *u) {
-	return u->port[0] ? atoi(u->port) : 80;
+	return u->port[0] ? atoi(u->port) : u->https ? 443 : 80;
 }
 
 char *url_text(const struct url *u, char *buf, size_t len) {
-	snprintf(buf, len, "http://%s%s%s%s", u->host, u->port[0] ? ":" : "", u->port, u->path);
+	snprintf(buf, len, "%s://%s%s%s%s", u->https ? "https" : "http", u->host, u->port[0] ? ":" : "",
+	         u->port, u->path);
 	return buf;
 }
 
@@ -176,12 +179,12 @@ int url_join(struct url *out, const struct url *base, const char *ref) {
 	if (strstr(ref, "://"))
 		return url_parse(out, ref);
 	if (ref[0] == '/' && ref[1] == '/') {
-		char absolute[URL_MAX + 8];
+		char absolute[URL_MAX + 8]; /* "//" and at most "https:" before the reference */
 
 		if (strlen(ref) + 6 >= sizeof(absolute))
 			return -ENAMETOOLONG;
-		strcpy(absolute, "http:");
-		strcpy(absolute + 5, ref);
+		strcpy(absolute, base->https ? "https:" : "http:");
+		strcpy(absolute + (base->https ? 6 : 5), ref);
 		return url_parse(out, absolute);
 	}
 	*out = *base;

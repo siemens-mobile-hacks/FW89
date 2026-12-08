@@ -1,31 +1,39 @@
 # Browser
 
 FW89's web browser (`apps/browser`, D57): a simplistic one, built to be the first user of the
-phone's Internet connection end to end (TUN device, routing, DNS, TCP, HTTP) once the GPRS layer
-1 (`platform/gsm-l1`, D30) brings a PDP context up. It shows a page as plain text, with its links
-numbered and listed; it does HTTP only. Everything it needs beyond the loopback is in place and
-tested on the loopback, so when GPRS lands the only missing piece is the one nobody can test
-yet: `http://example.com/` through the emulator's network.
+phone's Internet connection end to end (TUN device, routing, DNS, TCP, TLS, HTTP) once the GPRS
+layer 1 (`platform/gsm-l1`, D30) brings a PDP context up. It shows a page as plain text, with
+its links numbered and listed; it does HTTP and HTTPS, the latter with real certificate
+verification through the SDK's TLS client (`fw89_tls_*`, Mbed TLS: below). Everything it needs
+beyond the loopback is in place and tested on the loopback, so when GPRS lands the only missing
+piece is the one nobody can test yet: `https://example.com/` through the emulator's network.
 
 ## What it does
 
 | Screen | What |
 |---|---|
-| **Address** (`browser/address`, the app's first screen) | the current address; *Go* (left softkey or Centre) opens the multi-tap editor with it; a line under it says what was loaded last ("836 B · 4 links") or why nothing was. Starts at `http://example.com/`. |
-| **Editor** (`browser/editor`, the UI's own) | the address, up to 255 characters; Done validates it: `http://host[:port]/path`, the scheme may be left out, `https://` is refused with a hint (no TLS stack), fragments are dropped, the host is lower-cased, userinfo is ignored. |
-| **Page** (`browser/page`) | the page as text in a scrolling view (Up/Down: three lines); the header shows the address (an ellipsis when long) and a pill with the size, the HTTP status when it isn't 200 ("HTTP 404") or "2/5" when the text runs over several pages (Left/Right turn them). *Links* (left softkey or Centre) opens a sheet with the numbered links; choosing one loads it. Right softkey or END goes back to the address. |
+| **Address** (`browser/address`, the app's first screen) | the current address; *Go* (left softkey or Centre) opens the multi-tap editor with it; a line under it says what was loaded last ("836 B · 4 links") or why nothing was. Starts at `https://example.com/`. |
+| **Editor** (`browser/editor`, the UI's own) | the address, up to 255 characters; Done validates it: `http://host[:port]/path` or `https://host[:port]/path`, the scheme may be left out (then `http`), fragments are dropped, the host is lower-cased, userinfo is ignored; the port defaults to 80, or 443 for `https`. |
+| **Page** (`browser/page`) | the page as text in a scrolling view (Up/Down: three lines); the header shows the address (an ellipsis when long) and a pill with the size, "https" for a page that came over TLS, the HTTP status when it isn't 200 ("HTTP 404") or "2/5" when the text runs over several pages (Left/Right turn them). *Links* (left softkey or Centre) opens a sheet with the numbered links; choosing one loads it, `http:` and `https:` alike. Right softkey or END goes back to the address. |
 
 A download runs on a thread behind the progress dialog (*Loading*, with *Resolving…*,
-*Connecting…*, *Sending…*, *Receiving…* and the bytes so far; Cancel stops it). A page that
-fails shows a dialog naming the cause (no such host, connection refused, no answer in time, no
-data connection, not enough memory, or "HTTP 404 Not Found" for an answer without a page) and
-then the same on the empty page screen. A 3xx with a Location is followed, up to five times.
-Backing out of the page screen stops its download.
+*Connecting…*, *Securing…* for `https`, *Sending…*, *Receiving…* and the bytes so far; Cancel
+stops it at every step; connecting takes 20 s at most, so does the handshake, and 20 s without
+data ends the download). A page that fails shows a
+dialog naming the cause (no such host, connection refused, no answer in time, no data
+connection, not enough memory, "HTTP 404 Not Found" for an answer without a page, and for
+`https` the TLS client's reason: *Certificate not trusted: unknown issuer*, *Certificate
+expired or not yet valid*, *Certificate is for another site*, *Clock not set: can't check the
+certificate*, *Secure connection failed*) and then the same on the empty page screen. A 3xx
+with a Location is followed, up to five times, to an `http` or `https` address. Backing out of
+the page screen stops its download.
 
-What it does not do: HTTPS, gzip (it asks for `identity`), encodings other than UTF-8 (others
-pass through as they are), images (their `alt` text is shown in brackets), forms, frames,
-cookies, JavaScript (dropped with `<script>`), pages over 64 KiB (cut, with a note at the end),
-IPv6 literals. One page at a time; no history beyond Back.
+What it does not do: gzip (it asks for `identity`), encodings other than UTF-8 (others pass
+through as they are), images (their `alt` text is shown in brackets), forms, frames, cookies,
+JavaScript (dropped with `<script>`), pages over 64 KiB (cut, with a note at the end), IPv6
+literals, client certificates, TLS 1.0 and 1.1 servers (refused: *Secure connection failed*),
+a way to accept a certificate that failed verification (there is none on purpose: a page that
+doesn't verify is not shown). One page at a time; no history beyond Back.
 
 ## HTML to text (`html.c`)
 
@@ -46,13 +54,19 @@ its text twice in LVGL's heap (the About app's licence texts do the same).
 ## The HTTP client (`fetch.c`)
 
 A GET over a thread of its own (`fetch_start`, `fetch_get`, `fetch_cancel`, `fetch_finish`),
-24 KiB of stack, written for POSIX sockets because `apps/` sees only `sdk/include/fw89` and
-libc (NuttX-Apps' `webclient` is not an allowed include there, D57):
+32 KiB of stack (the TLS handshake runs on it), written for POSIX sockets and the SDK's TLS
+client because `apps/` sees only `sdk/include/fw89` and libc (NuttX-Apps' `webclient` is not an
+allowed include there, D57):
 
 - The host is a number or a name (`getaddrinfo`, IPv4; `fw89 net`'s DNS client resolves it);
   nothing found is `-ENOENT`.
 - `connect()` non-blocking with `poll()` and a 20 s limit (NuttX's blocking connect waits for
   the stack's own 120 s timeout), the result read with `SO_ERROR`.
+- For `https`, the handshake follows the connect (`fw89_tls_new`, then `fw89_tls_open` until it
+  no longer says `-EAGAIN`, Cancel and the 20 s limit heard between the steps); everything after
+  it, the request and the answer, goes through `fw89_tls_read` and `fw89_tls_write`. A failure
+  of the handshake or of the certificate ends the fetch with the TLS client's reason
+  (`tls_error`, `tls_text` in the result; the page screen shows the catalog's text for it).
 - The request is `GET path HTTP/1.1`, `Host`, `User-Agent: FW89-browser/0.1`, an `Accept` for
   text, `Accept-Encoding: identity`, `Connection: close`.
 - The answer: the status line and headers up to 4 KiB (Content-Length, Transfer-Encoding:
@@ -63,8 +77,67 @@ libc (NuttX-Apps' `webclient` is not an allowed include there, D57):
   20 s is `-ETIMEDOUT`; a reset after data is the end of that page. Cancel is `-ECANCELED`.
 
 `fetch_finish` joins the thread and returns the answer (`status`, `reason`, `location`,
-`content_type`, `content_length`, `chunked`, `truncated`, `err`, `body`). The thread's result
-body is the caller's to free.
+`content_type`, `content_length`, `chunked`, `truncated`, `err`, `tls_error`, `tls_text`,
+`body`). The thread's result body is the caller's to free.
+
+## HTTPS: the SDK's TLS client (`sdk/src/tls.c`, `fw89/tls.h`)
+
+The browser verifies certificates for real: nothing is shown over `https` whose chain doesn't
+lead to a root the phone trusts, within its dates, for the host in the address. The client is
+the SDK's, so that an app needs no third-party header (the layering of `doc/architecture.md`):
+
+- **Library**: Mbed TLS 3.6.8 (`third_party/mbedtls`, Apache-2.0; THIRD_PARTY.md), built from
+  `third_party/tls` with FW89's own configuration (`fw89_mbedtls_config.h`): a TLS 1.2 and 1.3
+  client with ECDHE over X25519, P-256 and P-384, ECDSA and RSA (PKCS#1 v1.5 and PSS)
+  certificates and signatures, AES-GCM, SHA-256/384/512, X.509 and SNI; no TLS 1.0/1.1, no CBC,
+  no static RSA key exchange, no PSK, no session resumption, no client certificates, no DTLS,
+  no sockets of Mbed TLS's own (the browser's socket feeds `mbedtls_ssl_set_bio`). Mbed TLS
+  3.6's TLS 1.3 needs its PSA core and threading, so both are in (`MBEDTLS_PSA_CRYPTO_C`,
+  `MBEDTLS_THREADING_C`): the PSA core is shared between the phone's threads. SHA-1 and P-521
+  are compiled in only because the root bundle has certificates that need them for their own
+  signatures; the profile refuses SHA-1 inside a chain, and P-521 is kept out of the key
+  exchange.
+- **Roots**: curl's CA bundle (`assets/tls/cacert.pem`, the Mozilla NSS root certificates as
+  of 3 December 2026, 113 certificates, MPL-2.0; `PROVENANCE` has the URL, the date and the
+  SHA-256), compiled in as DER arrays by `tools/tls/gen_roots.py` (the build runs it;
+  `--check` compares the bundle with `PROVENANCE`, `assets.tls_roots_check`). It is a
+  certificate bundle in memory: there is no trust store on the phone yet, and no way to add a
+  root from the UI. `fw89_tls_trust()` adds one in RAM until the next start (the debug image's
+  test CA).
+- **Verification**: `mbedtls_x509_crt_verify` against the roots with the system clock
+  (`MBEDTLS_HAVE_TIME_DATE`), the host name against the subject's CN and the subjectAltName
+  (DNS and IP entries), the chain limited to the profile's signatures and key sizes (RSA from
+  2048 bits). The result is one of `enum fw89_tls_error`: `UNTRUSTED` (no root: a self-signed
+  certificate too), `EXPIRED` (or not yet valid), `HOSTNAME`, `CERT` (anything else), and
+  `fw89_tls_error_text()` has the reason in English with Mbed TLS's own flag for the log
+  (`browser: tls untrusted certificate (The certificate is not correctly signed by the
+  trusted CA)`). Nothing is ever skipped silently: there is no "continue anyway".
+- **The clock**: the dates can only be checked against a real clock. The client asks the RTC
+  (`platform/rtc.h`, `rtc_state()`): a phone whose RTC was never set, or lost its time, runs
+  from the default date (2026-12-06, `doc/hw/rtc.md`) and the client refuses every
+  certificate with `FW89_TLS_ERR_CLOCK` (*Clock not set: can't check the certificate*), as it
+  does for a time before 2020. The user sets the clock in Settings > Date and time
+  (`fw89_time_set` writes the RTC), or in debug builds with `fw89 time set SECONDS`; the next
+  attempt works. An automatic time source for a phone on its own is open (below).
+- **Random numbers**: the TLS keys and nonces come from a CTR_DRBG that the SDK seeds once from
+  `/dev/urandom`, NuttX's entropy pool (`CONFIG_CRYPTO_RANDOM_POOL`: BLAKE2Xs over the
+  interrupt timing it collects and the seed the board adds at start, `board_init_rngseed` in
+  `os/nuttx/boards/pmb887x/src/pmb887x_board.c`: the system timer read around the RTC and the
+  ADC's battery conversions, the converter's low bits and an address), as
+  `CONFIG_DEV_URANDOM_RANDOM_POOL` in `net.defconfig`. The chip has no hardware RNG that FW89
+  knows of; on the real phone the pool's entropy is the interrupts' timing jitter and the
+  ADC's noise, which is thin for the first keys after a cold start and the reason to look for
+  a better source (below). A weak timing source of the SDK's own (clock readings and addresses)
+  is mixed in on the host and in the emulator, where interrupts are regular. PSA takes its
+  random numbers from the same generator (`MBEDTLS_PSA_CRYPTO_EXTERNAL_RNG`);
+  `fw89_tls_random()` hands them out to apps.
+- **Costs**: the stack of a fetch thread went from 24 to 32 KiB; a session's own memory is
+  about 40 KiB (Mbed TLS's 16 KiB input and 4 KiB output records and the handshake's
+  structures) besides the page; the image sizes are in `doc/decisions.md` (D57).
+- **The calls**: `fw89_tls_new(host)`, `fw89_tls_open(t, fd)` (0, `-EAGAIN` until the handshake
+  is done, then a negative errno), `fw89_tls_read`, `fw89_tls_write`, `fw89_tls_close`,
+  `fw89_tls_error`, `fw89_tls_error_text`, `fw89_tls_trust`, `fw89_tls_random` (`sdk/README.md`).
+  There is no TLS thread: the app's own thread runs the handshake between its socket waits.
 
 ## The network configuration
 
@@ -98,40 +171,61 @@ net: OK
 | Command | Lines |
 |---|---|
 | `fw89 net status` | the devices and routes above (`services/init/src/net_cmd.c`) |
-| `fw89 httpd [start [PORT]]`, `httpd stop`, `httpd status` | the test HTTP server on 127.0.0.1 with one built-in page (`httpd_page.h`): `/`, `/index.html` the page, `/redirect` 302 to it, anything else 404; `httpd: listening 127.0.0.1:<port>`, `httpd: running … served <n>`, `httpd: stopped (<n> served)` (`services/init/src/httpd.c`) |
-| `fw89 browser fetch URL`, `fw89 browser` | the app's own command (`struct fw89_app_def.command`, SDK 0.6: the UI starts the app if need be and calls the command on the UI thread; `fw89 <id> ARGS…` is a console command for any app with one): `browser: fetching <url>`, `browser: OK`; the page's arrival is `browser: loaded <url> status=<n> bytes=<n> links=<n>[ truncated]` or `browser: failed <url> <why>`; a bad address ends at once with `browser: FAIL <why>`; without `fetch`, `browser: idle\|loading <url>`, `browser: OK` |
+| `fw89 httpd [start [PORT]]`, `httpd start --tls [PORT]`, `httpd stop`, `httpd status` | the test HTTP server on 127.0.0.1 with one built-in page (`httpd_page.h`): `/`, `/index.html` the page, `/redirect` 302 to it, anything else 404; `httpd: listening 127.0.0.1:<port> [tls]`, `httpd: running … [tls ]served <n>`, `httpd: stopped (<n> served)` (`services/init/src/httpd.c`). A TLS record at the plain server (an `https://` to its port) closes the connection at once. With `--tls` (port 4443 unless given) every connection is TLS 1.2/1.3 with the test certificate of `httpd_tls.h` (`test/fixtures/tls/phone`: a test CA "FW89 Test CA" and a server certificate for `localhost` and `127.0.0.1`, valid 2026 to 2096; made by `test/fixtures/tls/gen.py --embedded`, `--check` compares). Debug images only: the image's TLS client trusts that CA (`fw89_tls_trust`) when the server starts, so the browser's `https://` to the phone itself works; release images answer `httpd: FAIL … TLS outside debug builds` and don't contain the certificate or the key |
+| `fw89 browser fetch URL`, `fw89 browser` | the app's own command (`struct fw89_app_def.command`, SDK 0.6: the UI starts the app if need be and calls the command on the UI thread; `fw89 <id> ARGS…` is a console command for any app with one): `browser: fetching <url>`, `browser: OK`; the page's arrival is `browser: loaded <url> status=<n> bytes=<n> links=<n>[ truncated]` or `browser: failed <url> <why>`, then `browser: tls <why>` when TLS refused; a bad address ends at once with `browser: FAIL <why>`; without `fetch`, `browser: idle\|loading <url>`, `browser: OK` |
+| `fw89 time`, `fw89 time set SECONDS` | the clock and the RTC (`services/init/src/power_cmd.c`): `time: now=<unix> rtc=<unix> state=<ok\|not-set\|reset\|none>`; the browser's `https://` needs `state=ok` and a date from 2020 on |
 
 ## Testing
 
 - **Host**, `scripts/check.sh` tier `host`:
-  - `apps.test_browser` (`test/host/browser/test_browser.c`): URL parsing and joining, and
-    HTML to text, with ASan and UBSan.
+  - `apps.test_browser` (`test/host/browser/test_browser.c`): URL parsing and joining (`http`
+    and `https`, the default ports, the scheme kept across links and redirects), and HTML to
+    text, with ASan and UBSan.
   - `apps.test_fetch` (`test/host/browser/test_fetch.c`): the client against a server of the
     test's own (Content-Length, chunked, 302, 404, HTTP/1.0 to the end of the connection, 80 KiB
     cut at 64 KiB, not HTTP, a timeout) and against the phone's test server (`httpd.c`, the
-    same code), plus connection refused, a name that resolves to nothing, and Cancel.
+    same code), plus connection refused, a name that resolves to nothing, and Cancel. Over
+    TLS, against a Python TLS server (`test/host/browser/tls_server.py`) with the test
+    certificates `test/fixtures/tls/gen.py` makes at build time with the openssl command: TLS
+    1.3 and TLS 1.2, by name and by address, an EC and an RSA certificate, RSA-PSS and an
+    ECDSA P-384 in the chain, every answer shape over TLS, the phone's test server with `--tls`
+    both ways round (and `https://` at the plain one); and refused, each for its reason: an
+    unknown CA, a self-signed certificate, an expired one, one not yet valid, one for another
+    host, a TLS 1.1-only server, a plain HTTP server on the TLS port; the clock (the link's
+    `--wrap=time` at 2 January 1970, and the RTC reporting `reset` and `not-set`); Cancel and
+    the timeout while the handshake waits for a server that never speaks; the SDK's calls
+    alone. `TEST_VERBOSE=1` prints each GET's result.
+  - `apps.tls_roots_check`, `apps.tls_fixtures_check`: the generators' `--check`.
   - `ui.browser.<board>`: `test/ui/browser.walk` in the UI runner with `--httpd PORT` (the test
     server in-process, port 18080 for the EL71 and 18081 for the S75: the port is in the
     screenshots), against `test/host/ui/goldens/<board>/browser-*.png`: the page, the links
-    sheet, the address, the editor, a 404, a redirect, the error dialog, the empty page.
+    sheet, the address, the editor, a 404, a redirect, the error dialog, the empty page, and
+    `https://` at the plain server (*Secure connection failed*).
+  - `ui.browser_https.<board>`: `test/ui/browser-https.walk` with `--httpd-tls PORT` (the
+    server with `--tls`, 18443 for the EL71 and 18444 for the S75): the page over TLS with the
+    `https` pill, the address with the scheme, the editor. `ui.browser_clock.<board>`:
+    `test/ui/browser-clock.walk` with `--rtc not-set` (the RTC reports a clock that never was
+    set): the *Clock not set* dialog and page. The host's test certificates are the debug
+    image's (`httpd_tls.c` compiled with `FW89_DEBUG`).
 - **Emulator**, `emu_test browser` (`test/emu/browser_test.py`, check.sh `emu_tests`): the
   plain debug image; `fw89 net status` (the loopback up), `fw89 httpd start`, the same walk with
   `{httpd}` = `127.0.0.1:80` against `test/emu/<board>/goldens/browser-*.png`. The walk's
   `emu-only loaded` step waits for the phone's `browser: loaded` line (its own clock, never
-  the host's). It ends with `httpd stop`. `--no-build` uses the build tier's image,
+  the host's). Then `fw89 httpd stop`, `fw89 httpd start --tls` (`httpd: listening
+  127.0.0.1:4443 tls`): with `fw89 time set 86400` the clock is before 2020 and
+  `browser-clock.walk` gets *Clock not set* (`browser: tls clock not set` on the serial line);
+  with `fw89 time set <the host's time>`, `browser-https.walk` loads the page over TLS
+  (`browser: loaded https://127.0.0.1:4443/ status=200 …`). The emulator's RTC always has the
+  host's time and reports it as set, so a phone whose RTC was never set is the host tests'
+  case. It ends with `httpd stop`. `--no-build` uses the build tier's image,
   `--update-goldens` writes the goldens.
-- **End to end, when GPRS lands**: `test/emu/browser_test.py --gprs` builds the modem image
-  (`--telephony modem`), and after the loopback part fetches `http://example.com/` through the
-  emulator's slirp network (DNS 10.0.2.3). Until the TUN has an address (`fw89 net status`:
-  `fw89tun0 … RUNNING` with a real address) that is `SKIP`, exit 77; then check.sh's line gets
-  `--gprs` instead of `--no-build`.
 
 ```sh
 python3 tools/fw89.py build --board el71 --telephony modem --debug
 python3 tools/fw89.py flash --board el71 --telephony modem --debug --out tmp/flash-modem.bin --no-samples
 python3 tools/emu/emu.py start NAME --device siemens-el71 --flash tmp/flash-modem.bin --serial
 python3 tools/emu/emu.py serial NAME --send 'fw89 net status\r' --expect 'net: OK' --timeout 10
-python3 tools/emu/emu.py serial NAME --send 'fw89 browser fetch http://example.com/\r' --expect 'browser: OK'
+python3 tools/emu/emu.py serial NAME --send 'fw89 browser fetch https://example.com/\r' --expect 'browser: OK'
 python3 tools/emu/emu.py serial NAME --send '\r' --expect 'browser: (loaded|failed)' --timeout 90
 ```
 
@@ -140,13 +234,29 @@ python3 tools/emu/emu.py serial NAME --send '\r' --expect 'browser: (loaded|fail
 - GPRS: the PDP context (osmocom-bb's GMM/SM over `platform/gsm-l1`'s RLC/MAC), then the
   `--gprs` end-to-end test above and the first real page. The DNS server of a real context
   comes from the PCO (`sm.c`), not from `telephony.defconfig`.
-- The S75's emulator goldens are not rewritten yet (no S75 fullflash was at hand): with
-  `FW89_FULLFLASH_S75` set, run `test/emu/browser_test.py --board s75 --update-goldens` (the
-  new `browser-*.png`), `test/emu/uidemo.py --board s75 --update-goldens --walk test/ui/uidemo.walk
-  --walk test/ui/hello.walk` and `test/emu/idle_test.py --board s75 --update-goldens` (the menu
-  with six apps; Hello's "SDK 0.6"), all with `--no-build`, until the s75 emu tier is green.
-- HTTPS needs a TLS stack (mbedTLS, Apache-2.0, is in NuttX-Apps) and memory for it: a
-  decision for the owner, not this task.
+- The S75's emulator goldens are not rewritten yet (no S75 fullflash was at hand when the
+  browser landed): with `FW89_FULLFLASH_S75` set, run `test/emu/browser_test.py --board s75
+  --update-goldens` (the `browser-*.png`, with and without TLS), `test/emu/uidemo.py --board s75
+  --update-goldens --walk test/ui/uidemo.walk --walk test/ui/hello.walk` and
+  `test/emu/idle_test.py --board s75 --update-goldens` (the menu with six apps; Hello's
+  "SDK 0.7"), all with `--no-build`, until the s75 emu tier is green.
+- The time: a phone on its own has no automatic time source. The stock phone took its clock
+  from somewhere (the network's, one would assume; nothing in `doc/hw/` says), and FW89's GSM
+  stack could set the RTC from the network once it is up; until then a user who never set the
+  clock in Settings sees *Clock not set* for every `https://` page, with no hint in the browser
+  where to set it (the Settings app's Date and time).
+- Entropy: the chip has no hardware RNG that FW89 knows of (`doc/hw/` has no write-up of one),
+  so the TLS keys rest on interrupt timing and ADC noise collected by NuttX's entropy pool,
+  which is thin on a quiet phone after a cold start. A hardware source (if the PMB887x has one:
+  the stock firmware's use of one would say), or keeping the pool's state across restarts
+  (`CONFIG_BOARD_ENTROPY_POOL`), would make the first keys better.
+- The root bundle is compiled in: it is 120 KiB of DER (113 certificates) and grows with
+  Mozilla's bundle; a trust store on the phone (and a way to add or remove a root) is a
+  settings decision for the owner. The bundle needs refreshing when Mozilla's changes
+  materially: `assets/tls/PROVENANCE` says where from, and `tools/tls/gen_roots.py --check`
+  keeps the two together.
+- A trust store of its own would also let the user accept a certificate for a private server
+  (a phone's own, a company's): there is no such way on purpose yet.
 - Pages in legacy encodings (CP1251, the S75's home market) pass through as they are, so their
   letters beyond ASCII show wrongly; the settings' `legacy_cp1251` (D50) is the place to decide
   from.

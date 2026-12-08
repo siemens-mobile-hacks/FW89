@@ -4,13 +4,21 @@
 named: the network stack and the loopback device (fw89 net status), the test HTTP server
 (fw89 httpd start), and the app's console command with the test page over the loopback, through
 test/ui/browser.walk against test/emu/<board>/goldens/browser-*.png (the page, the links sheet,
-the address, the editor, a 404, a redirect, a connection refused). The walk's "ui browser fetch
-URL" is the app's console command (struct fw89_app_def.command); after it, the emulator-only
-step "loaded" waits for the phone's "browser: loaded" line (time is judged by the phone's output,
-not the host's).
+the address, the editor, a 404, a redirect, a connection refused, and https:// at the plain
+server, refused at once). The walk's "ui browser fetch URL" is the app's console command
+(struct fw89_app_def.command); after it, the emulator-only step "loaded" waits for the phone's
+"browser: loaded" line (time is judged by the phone's output, not the host's).
+
+Then HTTPS: the test server with TLS ("fw89 httpd start --tls", the test certificate that debug
+images trust) on 127.0.0.1:4443, and the phone's clock. With the time before 2020 ("fw89 time
+set 86400") the client trusts no date, so browser-clock.walk gets "clock not set" (the error
+dialog and the page screen); with the host's time, browser-https.walk loads the page over TLS
+(the pill says https, the address keeps the scheme). The emulator's RTC always has the host's
+time and reports it as set, so a phone whose RTC was never set is the host tests' case (the
+runner's --rtc not-set, apps.test_fetch). Goldens browser-https-*.png and browser-clock-*.png.
 
 With --gprs the image is the telephony modem image (--telephony modem: the Osmocom stack,
-AGPL-3.0) and, after the loopback part, http://example.com/ is fetched through the emulator's
+AGPL-3.0) and, after the loopback part, https://example.com/ is fetched through the emulator's
 slirp network (DNS 10.0.2.3, telephony.defconfig): the TUN only has an address once the GPRS
 layer 1 (platform/gsm-l1) brings the PDP context up, so until then that step is "SKIP" and the
 test exits 77. That image's status bar shows the network, so the walk's screenshots are not
@@ -32,6 +40,9 @@ ROOT = Path(__file__).resolve().parents[2]
 EMU = [sys.executable, str(ROOT / 'tools/emu/emu.py')]
 FW89 = [sys.executable, str(ROOT / 'tools/fw89.py')]
 WALK = ROOT / 'test/ui/browser.walk'
+HTTPS_WALK = ROOT / 'test/ui/browser-https.walk'
+CLOCK_WALK = ROOT / 'test/ui/browser-clock.walk'
+TLS_PORT = 4443
 SKIP = 77
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -55,10 +66,12 @@ def console(phone, args, expect, timeout=30):
     return None if m else f'"{line}" answered otherwise'
 
 
-def walk(phone, a, rundir, failures):
-    """test/ui/browser.walk: uidemo.py's steps, plus "emu-only loaded" (the download's end)."""
-    prefix = WALK.stem
-    text = WALK.read_text().replace('{httpd}', '127.0.0.1:80')
+def walk(phone, a, rundir, failures, file=WALK, port=80):
+    """A browser walk (test/ui/browser*.walk): uidemo.py's steps, plus "emu-only loaded" (the
+    download's end). "{httpd}" and "{https}" are the test server's address, plain or TLS."""
+    prefix = 'browser'
+    text = file.read_text().replace('{httpd}', f'127.0.0.1:{port}').replace(
+        '{https}', f'127.0.0.1:{port}')
     mark = 0
     for lineno, raw in enumerate(text.splitlines(), 1):
         line = raw.split(' #')[0].strip()
@@ -68,7 +81,7 @@ def walk(phone, a, rundir, failures):
         emu_only = op == 'emu-only'
         if emu_only:
             op, *args = args
-        where = f'{WALK.name}:{lineno}'
+        where = f'{file.name}:{lineno}'
         err = None
         if op in ('cfg', 'status', 'alert'):
             cmd = {'cfg': 'test-cfg', 'status': 'ui-status', 'alert': 'ui-alert'}[op]
@@ -162,6 +175,29 @@ def check(a, base):
         summary.append('walk OK' if not failures else f'walk {len(failures)} failure(s)')
         if err := console(phone, ['httpd', 'stop'], r'httpd: stopped \(\d+ served\)'):
             failures.append(err)
+
+        # HTTPS: the test server with TLS, with a clock that can't be (before 2020), then with
+        # the time.
+        https_failures = []
+        if err := console(phone, ['httpd', 'start', '--tls', str(TLS_PORT)],
+                          rf'httpd: listening 127\.0\.0\.1:{TLS_PORT} tls'):
+            failures.append(err)
+        else:
+            if err := console(phone, ['time', 'set', '86400'], r'time: set 86400 0'):
+                https_failures.append(err)
+            start = phone.size()
+            walk(phone, a, rundir, https_failures, CLOCK_WALK, TLS_PORT)
+            clock_line = strip(phone.log.read_bytes()[start:].decode(errors='replace'))
+            if 'browser: tls clock not set' not in clock_line:
+                https_failures.append('no "browser: tls clock not set" with the time before 2020')
+            now = int(time.time())
+            if err := console(phone, ['time', 'set', str(now)], rf'time: set {now} 0'):
+                https_failures.append(err)
+            walk(phone, a, rundir, https_failures, HTTPS_WALK, TLS_PORT)
+            if err := console(phone, ['httpd', 'stop'], r'httpd: stopped \(\d+ served\)'):
+                https_failures.append(err)
+        summary.append('https OK' if not https_failures else f'https {len(https_failures)} failure(s)')
+        failures += https_failures
         # Beyond the loopback: the TUN of the modem app and the slirp network.
         if modem:
             start = phone.size()
@@ -171,7 +207,7 @@ def check(a, base):
             m = phone.wait(re.compile(rb'net: if fw89tun0 (\S+) (\S+) mtu'), start, timeout=10)
             up = m and m.group(2) == b'RUNNING' and m.group(1) != b'0.0.0.0/0'
             start = phone.size()
-            emu_ok('serial', name, '--send', r'fw89 browser fetch http://example.com/\r')
+            emu_ok('serial', name, '--send', r'fw89 browser fetch https://example.com/\r')
             m = phone.wait(LOADED, start, timeout=90)
             if not up:
                 # No GPRS layer 1 on this board yet: the loopback part above still counts.

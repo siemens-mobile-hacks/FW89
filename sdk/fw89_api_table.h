@@ -10,7 +10,7 @@
 
 #include <fw89/fw89.h>
 
-#define FW89_API_COUNT 137
+#define FW89_API_COUNT 146
 
 struct fw89_api {
 	unsigned version; /* FW89_API_VERSION */
@@ -152,6 +152,15 @@ struct fw89_api {
 	int (*fw89_telephony_hangup)(void);
 	int (*fw89_telephony_call_clear)(void);
 	int (*fw89_telephony_dtmf)(const char *digits);
+	int (*fw89_tls_trust)(const uint8_t *der, size_t len);
+	fw89_tls *(*fw89_tls_new)(const char *host);
+	int (*fw89_tls_open)(fw89_tls *t, int fd);
+	int (*fw89_tls_read)(fw89_tls *t, void *buf, size_t cap);
+	int (*fw89_tls_write)(fw89_tls *t, const void *buf, size_t len);
+	void (*fw89_tls_close)(fw89_tls *t);
+	enum fw89_tls_error (*fw89_tls_error)(const fw89_tls *t);
+	void (*fw89_tls_error_text)(const fw89_tls *t, char *buf, size_t len);
+	int (*fw89_tls_random)(uint8_t *buf, size_t len);
 };
 
 /* The firmware's table (sdk/src/api_table.c). */
@@ -296,4 +305,13 @@ struct fw89_api {
 		fw89_telephony_hangup, \
 		fw89_telephony_call_clear, \
 		fw89_telephony_dtmf, \
+		fw89_tls_trust, \
+		fw89_tls_new, \
+		fw89_tls_open, \
+		fw89_tls_read, \
+		fw89_tls_write, \
+		fw89_tls_close, \
+		fw89_tls_error, \
+		fw89_tls_error_text, \
+		fw89_tls_random, \
 	}

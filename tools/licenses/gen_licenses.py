@@ -126,6 +126,15 @@ def nuttx_license(text, linked):
     return '\n'.join(out).rstrip() + '\n'
 
 
+def apache_only(text):
+    """A dual-licence file (Apache-2.0 OR another licence, the Apache-2.0 text first, then a
+    line of "=" and the other one): the Apache-2.0 part, and FW89's choice of it."""
+    rules = [m for m in re.finditer(r'^={3,}\s*$', text, re.M)]
+    if rules:
+        text = text[:rules[0].start()]
+    return text.rstrip() + '\n\nFW89 takes this code under the Apache License 2.0.\n'
+
+
 def unwrap(lines):
     """The paragraphs as single lines, since a phone's screen is narrower than the files' 70 to 80
     columns: a long line goes on in the next one when that one is at the same indent and doesn't
@@ -179,6 +188,8 @@ def components(manifest, density, telephony, osmocom, members):
             text = path.read_text(encoding='utf-8', errors='strict')
             if c.get('nuttx') and path.name == 'LICENSE':
                 text = nuttx_license(text, linked)
+            if c.get('apache_only'):
+                text = apache_only(text)
             texts.append(plain(text))
         yield c['name'], c['license'], '\n'.join(texts)
 

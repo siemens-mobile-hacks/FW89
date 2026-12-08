@@ -4,11 +4,15 @@
  * off-screen frame buffer of the board's size, time is simulated, and a walk file
  * (test/ui/<name>.walk, shared with the emulator walk test/emu/uidemo.py) drives the keys.
  *
- *   ui_host_<board> --walk FILE --out DIR [--goldens DIR] [--prefix P] [--update] [--httpd]
+ *   ui_host_<board> --walk FILE --out DIR [--goldens DIR] [--prefix P] [--update]
+ *              [--httpd PORT | --httpd-tls PORT] [--rtc not-set]
  *
  * --httpd PORT serves the phone's test page (services/init/src/httpd.c) on the loopback port
  * for the walk (a fixed one: it is in the screenshots): "{httpd}" in a line becomes
- * "127.0.0.1:<port>".
+ * "127.0.0.1:<port>". --httpd-tls PORT is the same server with --tls (httpd_tls.c: Mbed TLS
+ * and the test certificate), for the browser's https://: "{https}" becomes "127.0.0.1:<port>".
+ * --rtc not-set makes the RTC report a clock that never was set, as a phone without its time
+ * does at start (the TLS client refuses then: the "clock not set" screen).
  *
  * Walk file lines (# comments):
  *   cfg KEY=VALUE...     fw89 test-cfg
@@ -36,6 +40,8 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include <platform/rtc.h>
+
 #include "bus/bus.h"
 #include "bus/types.h"
 #include "fw89_api_table.h"
@@ -47,6 +53,12 @@
 #include "ui/port.h"
 #include "ui_assert.h"
 #include "httpd.h"
+
+/* The phone's RTC state (platform/rtc.h): set, unless the walk is about a clock that isn't. */
+static enum rtc_state rtc = RTC_STATE_OK;
+enum rtc_state rtc_state(void) {
+	return rtc;
+}
 
 #define BUF_ROWS        (UI_DENSITY_COMPACT ? 44 : 40)
 #define SHORT_MS        120
@@ -280,7 +292,7 @@ static void fail(const char *walk, int lineno, const char *what) {
 
 int main(int argc, char *argv[]) {
 	const char *walk = NULL, *out = NULL, *goldens = NULL, *prefix = "";
-	bool update = false;
+	bool update = false, tls = false;
 	unsigned httpd_port = 0;
 	for (int i = 1; i < argc; i++) {
 		if (!strcmp(argv[i], "--walk") && i + 1 < argc)
@@ -293,12 +305,20 @@ int main(int argc, char *argv[]) {
 			prefix = argv[++i];
 		else if (!strcmp(argv[i], "--update"))
 			update = true;
-		else if (!strcmp(argv[i], "--httpd") && i + 1 < argc)
+		else if ((!strcmp(argv[i], "--httpd") || !strcmp(argv[i], "--httpd-tls")) &&
+		         i + 1 < argc) {
+			if (httpd_port) {
+				fprintf(stderr, "ui_host: one test server: --httpd or --httpd-tls\n");
+				return 2;
+			}
+			tls = !strcmp(argv[i], "--httpd-tls");
 			httpd_port = (unsigned)strtoul(argv[++i], NULL, 10); /* 0: any free port */
+		} else if (!strcmp(argv[i], "--rtc") && i + 1 < argc && !strcmp(argv[++i], "not-set"))
+			rtc = RTC_STATE_NOT_SET;
 		else {
 			fprintf(stderr,
 			        "usage: %s --walk FILE --out DIR [--goldens DIR] [--prefix P] [--update] "
-			        "[--httpd PORT]\n",
+			        "[--httpd PORT | --httpd-tls PORT] [--rtc not-set]\n",
 			        argv[0]);
 			return 2;
 		}
@@ -325,8 +345,10 @@ int main(int argc, char *argv[]) {
 
 	if (httpd_port) {
 		unsigned count;
+		bool serving_tls;
 
-		if (httpd_start(httpd_port) < 0 || httpd_status(&httpd_port, &count) < 0) {
+		if (httpd_start(httpd_port, tls) < 0 ||
+		    httpd_status(&httpd_port, &serving_tls, &count) < 0 || serving_tls != tls) {
 			fprintf(stderr, "ui_host: the test HTTP server did not start\n");
 			return 2;
 		}
@@ -348,9 +370,12 @@ int main(int argc, char *argv[]) {
 			*hash = '\0';
 		if (httpd_port) {
 			char *at;
-			while ((at = strstr(line, "{httpd}"))) {
+			const char *mark = tls ? "{https}" : "{httpd}";
+			size_t ml = strlen(mark);
+
+			while ((at = strstr(line, mark))) {
 				char tail[256];
-				snprintf(tail, sizeof(tail), "%s", at + 7);
+				snprintf(tail, sizeof(tail), "%s", at + ml);
 				snprintf(at, sizeof(line) - (size_t)(at - line), "127.0.0.1:%u%s", httpd_port,
 				         tail);
 			}

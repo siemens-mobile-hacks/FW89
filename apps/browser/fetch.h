@@ -1,14 +1,17 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * One HTTP/1.1 GET on a thread (fetch.c): the app starts it, polls its progress and joins it
- * when done. It resolves, connects, sends the request and reads the answer into one buffer of
- * at most FETCH_MAX bytes; status, headers of interest and errors come back in the result.
+ * when done. It resolves, connects, secures (https: the SDK's TLS client, fw89/tls.h), sends
+ * the request and reads the answer into one buffer of at most FETCH_MAX bytes; status, headers
+ * of interest and errors come back in the result.
  */
 #pragma once
 
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+
+#include <fw89/tls.h>
 
 #include "url.h"
 
@@ -17,11 +20,12 @@
 #ifndef FETCH_TIMEOUT_MS
 #define FETCH_TIMEOUT_MS 20000 /* without data for this long: failed */
 #endif
-#define FETCH_STACK_SIZE (24 * 1024) /* getaddrinfo and the socket calls need room */
+#define FETCH_STACK_SIZE (32 * 1024) /* getaddrinfo, the socket calls and the TLS handshake */
 
 enum fetch_state {
 	FETCH_RESOLVING,
 	FETCH_CONNECTING,
+	FETCH_SECURING,
 	FETCH_SENDING,
 	FETCH_RECEIVING,
 };
@@ -43,6 +47,8 @@ struct fetch_result {
 	bool truncated;    /* more than FETCH_MAX bytes came: the body is cut */
 	bool no_body;      /* 1xx, 204, 304 or a HEAD-like answer: nothing to read */
 	int err;           /* 0, -ECANCELED, or the errno of the failure */
+	uint8_t tls_error; /* enum fw89_tls_error: why TLS refused (0: no TLS reason, the socket's) */
+	char tls_text[96]; /* the same in English, for the log (fw89_tls_error_text) */
 	char *body;        /* malloc'd, NUL-terminated at len; NULL without one or without memory */
 	size_t len;
 };

@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: MIT */
-/* One HTTP/1.1 GET on a thread (fetch.h). */
+/* One HTTP/1.1 GET on a thread (fetch.h), over TCP or over the SDK's TLS client. */
 #include <arpa/inet.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -31,6 +31,7 @@ struct fetch {
 	struct fetch_result res;
 	char request[URL_MAX + 256];
 	struct url url;
+	fw89_tls *tls; /* from the handshake to the end of the fetch */
 };
 
 static uint32_t now_ms(void) {
@@ -118,17 +119,34 @@ static int resolve(const struct url *u, struct sockaddr_in *sa) {
 	return 0;
 }
 
+/* Writes all of it. Through TLS the socket may take a rest between records: -EAGAIN from the
+   client is a wait of up to the socket's timeout, not the end of the time (FETCH_TIMEOUT_MS
+   without progress, from the start). */
 static int send_all(struct fetch *f, int fd, const char *p, size_t len) {
-	while (len) {
-		ssize_t n = send(fd, p, len, 0);
+	uint32_t start = now_ms();
 
-		if (n < 0) {
-			if (errno == EINTR)
-				continue;
-			return errno == EAGAIN || errno == EWOULDBLOCK ? -ETIMEDOUT : -errno;
-		}
+	while (len) {
+		ssize_t n;
+
 		if (cancelled(f))
 			return -ECANCELED;
+		if (f->tls) {
+			n = fw89_tls_write(f->tls, p, len);
+			if (n == -EAGAIN) {
+				if (now_ms() - start >= FETCH_TIMEOUT_MS)
+					return -ETIMEDOUT;
+				continue;
+			}
+			if (n < 0)
+				return (int)n;
+		} else {
+			n = send(fd, p, len, 0);
+			if (n < 0) {
+				if (errno == EINTR)
+					continue;
+				return errno == EAGAIN || errno == EWOULDBLOCK ? -ETIMEDOUT : -errno;
+			}
+		}
 		p += n;
 		len -= (size_t)n;
 	}
@@ -136,29 +154,75 @@ static int send_all(struct fetch *f, int fd, const char *p, size_t len) {
 }
 
 /* Reads once: 0 with data, 1 at the end of the stream, a negative errno otherwise. *last is
-   the time of the last data, for the timeout. */
+   the time of the last data, for the timeout. Over TLS the client's own -EAGAIN (its socket
+   wait ended without a record) counts like a timed-out recv. */
 static int recv_some(struct fetch *f, int fd, char *buf, size_t cap, size_t *len,
         uint32_t *last) {
 	for (;;) {
+		ssize_t n;
+
 		if (cancelled(f))
 			return -ECANCELED;
-		ssize_t n = recv(fd, buf + *len, cap - *len, 0);
-
+		if (f->tls) {
+			n = fw89_tls_read(f->tls, buf + *len, cap - *len);
+			if (n == -EAGAIN) {
+				if (now_ms() - *last >= FETCH_TIMEOUT_MS)
+					return -ETIMEDOUT;
+				continue;
+			}
+			if (n < 0)
+				return (int)n;
+		} else {
+			n = recv(fd, buf + *len, cap - *len, 0);
+			if (n < 0) {
+				if (errno == EINTR)
+					continue;
+				if (errno == EAGAIN || errno == EWOULDBLOCK) {
+					if (now_ms() - *last >= FETCH_TIMEOUT_MS)
+						return -ETIMEDOUT;
+					continue;
+				}
+				return -errno;
+			}
+		}
 		if (n > 0) {
 			*len += (size_t)n;
 			*last = now_ms();
 			return 0;
 		}
-		if (n == 0)
-			return 1;
-		if (errno == EINTR)
-			continue;
-		if (errno == EAGAIN || errno == EWOULDBLOCK) {
-			if (now_ms() - *last >= FETCH_TIMEOUT_MS)
-				return -ETIMEDOUT;
-			continue;
-		}
+		return 1;
+	}
+}
+
+/* The TLS handshake, a step at a time: the socket's own timeouts pace it, and Cancel and the
+   limit (FETCH_TIMEOUT_MS from the start) are heard between the steps. */
+static int secure(struct fetch *f, int fd) {
+	uint32_t start = now_ms();
+	int ret;
+
+	f->tls = fw89_tls_new(f->url.host);
+	if (!f->tls)
 		return -errno;
+	for (;;) {
+		ret = fw89_tls_open(f->tls, fd);
+		if (ret != -EAGAIN)
+			return ret;
+		if (cancelled(f))
+			return -ECANCELED;
+		if (now_ms() - start >= FETCH_TIMEOUT_MS)
+			return -ETIMEDOUT;
+	}
+}
+
+/* Keeps why TLS failed with the result, for the app and the log: the TLS client's reason, when
+   it has one that isn't the socket's own (a page cut by a reset stays a socket error). */
+static void tls_failure(const struct fetch *f, struct fetch_result *res, int err) {
+	enum fw89_tls_error error = f->tls ? fw89_tls_error(f->tls) : FW89_TLS_OK;
+
+	(void)err;
+	if (error != FW89_TLS_OK && error != FW89_TLS_ERR_IO) {
+		res->tls_error = (uint8_t)fw89_tls_error(f->tls);
+		fw89_tls_error_text(f->tls, res->tls_text, sizeof(res->tls_text));
 	}
 }
 
@@ -346,6 +410,12 @@ static void *run(void *arg) {
 	err = connect_within(fd, (struct sockaddr *)&sa, sizeof(sa), FETCH_TIMEOUT_MS);
 	if (err)
 		goto out;
+	if (f->url.https) {
+		set_state(f, FETCH_SECURING);
+		err = secure(f, fd);
+		if (err)
+			goto out;
+	}
 	set_state(f, FETCH_SENDING);
 	err = send_all(f, fd, f->request, strlen(f->request));
 	if (err)
@@ -434,6 +504,11 @@ static void *run(void *arg) {
 	buf = NULL;
 out:
 	free(buf);
+	if (f->tls) {
+		tls_failure(f, res, err);
+		fw89_tls_close(f->tls);
+		f->tls = NULL;
+	}
 	if (fd >= 0)
 		close(fd);
 	res->err = err;

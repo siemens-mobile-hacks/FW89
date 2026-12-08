@@ -1,0 +1,16 @@
+# Mbed TLS's root bundle for the browser's HTTPS: the certificates that fw89_tls_* (sdk/src/tls.c)
+# verifies a server's chain against, as curl's "Certificate Authority (CA) Bundle" distributes them.
+# This file is TOML: tools/tls/gen_roots.py checks the bundle against the values below (--check).
+#
+# The root certificates of Mozilla's NSS (security/nss/lib/ckfw/builtins/certdata.txt), which
+# curl's mk-ca-bundle.pl extracts to PEM. The bundle's header puts it under the Mozilla Public
+# License 2.0 (LICENSE-MPL-2.0.txt, from https://mozilla.org/MPL/2.0/), as certdata.txt is; FW89
+# lists it with that licence (THIRD_PARTY.md, About > Licenses) and keeps this notice with the
+# data it derives from the bundle. The certificates themselves are public data. No private key
+# is here, and nothing in this directory is FW89's.
+
+source = "https://curl.se/ca/cacert.pem"
+fetched = "2026-12-08"
+mozilla-as-of = "Thu Dec  3 04:12:02 2026 GMT"
+sha256 = "e356a5219f234da64b8589947e3a6f1ed9fc0906358c8d354d804bf3c0ff2f12"
+certificates = 113

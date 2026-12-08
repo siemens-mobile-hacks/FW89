@@ -1,10 +1,11 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * The browser app (doc/browser.md): an address screen, the multi-tap editor for the address,
- * and a page screen that shows a web page as plain text with its links numbered. A download
- * runs on a thread (fetch.h) while the UI thread polls it with a timer (like the Files app's
- * operations); HTML becomes text on the UI thread once the page is in. The app also serves the
- * console: "fw89 browser fetch URL" loads that page (for the tests).
+ * and a page screen that shows a web page as plain text with its links numbered, over HTTP or
+ * HTTPS (fetch.h; the pill says "https" for a page that came over TLS). A download runs on a
+ * thread while the UI thread polls it with a timer (like the Files app's operations); HTML
+ * becomes text on the UI thread once the page is in. The app also serves the console: "fw89
+ * browser fetch URL" loads that page (for the tests).
  */
 #include <errno.h>
 #include <stdio.h>
@@ -20,7 +21,7 @@
 #define POLL_MS 200
 #define PAGE_MAX 8192 /* text per page: a label holds its text twice in LVGL's heap */
 #define REDIRECTS_MAX 5
-#define HOME "http://example.com/"
+#define HOME "https://example.com/"
 
 struct browser {
 	fw89_app *app;
@@ -88,9 +89,29 @@ static unsigned page_span(const char *text, unsigned page, const char **start, s
 
 /* --- Errors --------------------------------------------------------------------------------- */
 
+/* Why the TLS client refused (enum fw89_tls_error), as the catalog has it. */
+static const char *tls_error_text(uint8_t error) {
+	switch (error) {
+		case FW89_TLS_ERR_UNTRUSTED:
+			return fw89_tr("browser.tls_untrusted");
+		case FW89_TLS_ERR_EXPIRED:
+			return fw89_tr("browser.tls_expired");
+		case FW89_TLS_ERR_HOSTNAME:
+			return fw89_tr("browser.tls_hostname");
+		case FW89_TLS_ERR_CLOCK:
+			return fw89_tr("browser.tls_clock");
+		case FW89_TLS_ERR_MEMORY:
+			return fw89_tr("browser.no_memory");
+		default:
+			return fw89_tr("browser.tls_handshake");
+	}
+}
+
 static const char *error_text(char *buf, size_t len, const struct fetch_result *r) {
 	if (r->status && r->reason[0])
 		snprintf(buf, len, "HTTP %d %s", r->status, r->reason);
+	else if (r->tls_error) /* TLS refused: fetch kept why */
+		snprintf(buf, len, "%s", tls_error_text(r->tls_error));
 	else
 		switch (r->err) {
 			case -ENOENT:
@@ -120,9 +141,7 @@ static const char *error_text(char *buf, size_t len, const struct fetch_result *
 }
 
 static const char *bad_url_text(int r) {
-	return fw89_tr(r == -EPROTONOSUPPORT ? "browser.https"
-	                  : r == -ENAMETOOLONG ? "browser.too_long"
-	                                       : "browser.bad_url");
+	return fw89_tr(r == -ENAMETOOLONG ? "browser.too_long" : "browser.bad_url");
 }
 
 /* --- Fetching ------------------------------------------------------------------------------- */
@@ -136,6 +155,8 @@ static void fail(struct browser *b, const struct fetch_result *r, bool dialog) {
 	fw89_screen_rebuild(b->page);
 	printf("browser: failed %s %s\n", url_text(&b->loading, (char[URL_MAX + 8]){0}, URL_MAX + 8),
 	       b->error);
+	if (r->tls_text[0])
+		printf("browser: tls %s\n", r->tls_text);
 	fflush(stdout);
 	if (dialog) {
 		struct fw89_dialog d = {
@@ -235,6 +256,7 @@ static void poll(void *ctx) {
 	}
 	state = p.state == FETCH_RESOLVING  ? fw89_tr("browser.resolving")
 	        : p.state == FETCH_CONNECTING ? fw89_tr("browser.connecting")
+	        : p.state == FETCH_SECURING   ? fw89_tr("browser.securing")
 	        : p.state == FETCH_SENDING    ? fw89_tr("browser.sending")
 	                                      : fw89_tr("browser.receiving");
 	if (p.bytes)
@@ -430,6 +452,8 @@ static void page_build(fw89_screen *s) {
 		snprintf(pill, sizeof(pill), "%u/%u", b->page_no + 1, pages);
 	else if (b->result.status && b->result.status != 200)
 		snprintf(pill, sizeof(pill), "HTTP %d", b->result.status);
+	else if (b->current.https)
+		snprintf(pill, sizeof(pill), "%s", fw89_tr("browser.https_pill"));
 	else
 		fw89_format_size(pill, sizeof(pill), b->result.len);
 	fw89_title_pill(s, pill);

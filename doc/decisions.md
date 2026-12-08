@@ -979,15 +979,15 @@ it must read GPIO3's pin function back again.
   expects a gateway.
 - The browser is `apps/browser` on the SDK and POSIX only, with an HTTP client of its own
   (`fetch.c`): NuttX-Apps' `webclient` is not an allowed include for `apps/` (the layering),
-  and moving it into `services/` for one user would be the larger change. HTTPS is out (no TLS
-  stack); pages are plain text with numbered links.
+  and moving it into `services/` for one user would be the larger change. HTTPS was out at first
+  (no TLS stack; D59 brought it); pages are plain text with numbered links.
 - SDK 0.6: `command` at the end of `struct fw89_app_def`, an app's own debug console command
   ("fw89 browser fetch URL"), which the UI dispatches on its thread. It is how the tests start
   a download deterministically, and a general hook for any app.
 - A test HTTP server (`fw89 httpd`) lives in `services/init` (debug builds): one built-in page on
   the loopback address, so the browser's host walk and emulator test need no network; the same
   code runs on the host. `fw89 net status` lists `/proc/net`.
-- The GPRS end-to-end test (`http://example.com/` through the emulator's slirp) is in
+- The GPRS end-to-end test (`https://example.com/` through the emulator's slirp) is in
   `test/emu/browser_test.py --gprs` and exits 77 until the TUN has an address; check.sh runs the
   loopback part.
 
@@ -1017,3 +1017,53 @@ it must read GPIO3's pin function back again.
   decoder profile for the packet channel (none found), the host Osmocom network first (G2 is
   accepted on the built-in cell, which needs no Docker).
 
+## D59. HTTPS: Mbed TLS, the Mozilla roots and the SDK's TLS client (browser)
+
+*Task agent, 2026-12-08, from the HTTPS task's report ([browser.md](browser.md)):*
+- The TLS library is Mbed TLS 3.6.8 (Apache-2.0, dual-licensed; FW89 takes the Apache-2.0), a
+  submodule at `third_party/mbedtls` on the 3.6 LTS line, built from `third_party/tls` with
+  FW89's own configuration (a copy of `mbedtls_config.h` would drag in the defaults). Not
+  NuttX-Apps' mbedTLS: it brings the library's whole configuration and its sockets, and FW89
+  wants a client the browser's socket feeds and nothing linked that an image doesn't use. The
+  configuration is a TLS 1.2/1.3 client (ECDHE with X25519/P-256/P-384, ECDSA, RSA PKCS#1
+  v1.5 and PSS, AES-GCM, X.509, SNI) with TLS 1.0/1.1, CBC and session resumption out.
+- The root certificates are Mozilla's, as curl's `cacert.pem` distributes them (MPL-2.0):
+  `assets/tls/cacert.pem` with `PROVENANCE` (source, date, SHA-256), compiled in as DER arrays
+  by `tools/tls/gen_roots.py` (113 certificates, 120 KiB). Compiled in rather than a file on
+  /data: the browser's verification must not depend on a store an app writes; a trust store
+  with the UI to match is a later decision. The bundle is refreshed by hand, with the
+  provenance, when Mozilla's changes materially.
+- The client is the SDK's (`fw89_tls_*`, `sdk/src/tls.c`, SDK 0.7), not a library under
+  `apps/` or `services/`: the layering lets an app see only `sdk/include/fw89`, and TLS is
+  something every app that opens a socket may need. There is no TLS thread: the app's thread
+  runs the handshake between its socket waits (`fw89_tls_open` says `-EAGAIN`), so Cancel and
+  the browser's 20 s limit keep working. Two layers were widened for it: `sdk/src` may include
+  `platform/include/` (the RTC's state) and `third_party/mbedtls/include/`, and `services/init`
+  may include `sdk/include/fw89/` (the debug image's TLS test server shares the client's
+  random source and the test CA's trust).
+- Certificates are verified for real and nothing is skipped silently: an unknown or self-signed
+  issuer, a date outside the certificate's validity, another host, a server that speaks only
+  TLS 1.0/1.1, a handshake that fails: each ends the fetch with its reason, and there is no
+  "continue anyway". The root bundle is in memory; `fw89_tls_trust()` adds a root until the
+  next start, which only the debug image's test server uses.
+- The clock: the dates are checked against the RTC, and a phone whose RTC was never set or
+  lost its time runs from the default date ([rtc.md](hw/rtc.md): 2026-12-06), so `rtc_state()` is asked as
+  well as the date: a clock that isn't set (or is before 2020) is refused with "clock not set"
+  rather than trusted by luck. An automatic time source is open ([browser.md](browser.md)).
+- Random numbers: NuttX's entropy pool (`CONFIG_CRYPTO_RANDOM_POOL`) as `/dev/urandom`, with
+  a seed the board adds at start (the system timer around the RTC and the ADC's conversions,
+  `board_init_rngseed`), feeds one CTR_DRBG for the TLS sessions and PSA. There is no
+  hardware RNG that FW89 knows of on the PMB887x; the pool's entropy is thin on a quiet phone
+  after a cold start, which the report says for the owner. No random source at all (a
+  configuration without the pool) fails the handshake with `-ENOENT`, never with fixed keys.
+- The debug image's test server speaks TLS too (`fw89 httpd start --tls`): a test CA and a
+  server certificate for localhost and 127.0.0.1, with their private keys in the repository
+  (`test/fixtures/tls/phone`, made by `test/fixtures/tls/gen.py --embedded`): test material,
+  named "FW89 test", trusted by that image's TLS client alone, and not in release images
+  (the stubs there, and the linker drops Mbed TLS's server side and the key). With it the
+  browser's `https://` to the phone itself is tested on the host and in the emulator without a
+  network.
+- The costs: both boards' debug images grew by 312 KiB (the library at -Og, the 120 KiB of
+  roots, the test server) and their release images by 279 KiB (the EL71 debug image: 3628496 to
+  3947592 bytes, 25.1 % of the fw region; the S75 release image: 1744296 to 2029760, 12.9 %);
+  the fetch thread's stack by 8 KiB. A TLS session's heap is about 40 KiB while a page loads.
