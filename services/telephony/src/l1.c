@@ -55,6 +55,13 @@ static uint32_t reqs[11], inds[7], sims;
 static unsigned pin_fails; /* wrong PINs since the SIM last asked */
 static uint8_t reset_type; /* the reset type layer23 last asked for, echoed in the confirmation */
 static uint32_t sched_resets; /* scheduler resets, confirmed without touching the layer */
+/* A full reset while camped, held for the FBSB_REQ that follows (the cell the layer is on). */
+static bool reset_held;
+static struct gsm_l1_channel held_cell;
+static uint8_t held_bsic;
+static int16_t held_freq_err;
+static uint32_t held_resyncs; /* the resets answered without a search */
+static volatile uint8_t serving_rxlev; /* the serving cell's level, from its blocks */
 
 /* ---- to layer23 ---- */
 
@@ -96,10 +103,99 @@ static uint16_t band_arfcn_of(uint8_t band, uint16_t arfcn) {
 	return arfcn | (band == GSM_L1_BAND_PCS1900 ? ARFCN_PCS : 0);
 }
 
+/*
+ * The last SI1, SI3, SI4 and SI13 of the serving cell's BCCH, given to the upper layers again
+ * when the search they ask for after a packet channel's release is answered without one
+ * (replay_bcch). They call a cell usable only with all four, and those come round-robin on the
+ * BCCH over about a second: meanwhile a downlink assignment, on the AGCH or the packet channel,
+ * is refused by their radio state machine (traced: the DNS answer to the query's TBF was lost
+ * every time it came in that second). The cell did not change: the blocks are as valid as the
+ * ones still coming.
+ */
+static struct gsm_l1_msg si_cache[4];
+static bool si_have[4];
+
+static unsigned int si_index(uint8_t type) {
+	switch (type) {
+	case 0x19: return 0; /* SI1 */
+	case 0x1b: return 1; /* SI3 */
+	case 0x1c: return 2; /* SI4 */
+	case 0x00: return 3; /* SI13 */
+	default: return 4;
+	}
+}
+
+static void replay_bcch(uint32_t fn) {
+	for (unsigned int i = 0; i < 4; i++) {
+		if (!si_have[i])
+			continue;
+		struct gsm_l1_msg m = si_cache[i];
+
+		m.data_ind.fn = fn;
+		send_dl(L1CTL_DATA_IND, &m);
+	}
+}
+
+/* The search's confirmation to layer23: the cell, its BSIC, a frame number and the frequency
+ * error (0 found, 1 not found, 2 bad SCH, 3 timeout). */
+static void send_fbsb_conf(const struct gsm_l1_channel *cell, uint8_t bsic, uint32_t fn,
+                           int16_t freq_err, uint8_t result) {
+	struct {
+		struct l1ctl_info_dl dl;
+		struct l1ctl_fbsb_conf sb;
+	} __attribute__((packed)) m;
+
+	memset(&m, 0, sizeof(m));
+	m.dl.band_arfcn = htons(band_arfcn_of(cell->band, cell->arfcn));
+	m.dl.frame_nr = htonl(fn);
+	/* Hz / 10 from the layer, Hz to layer23, clamped to what the field carries */
+	m.sb.initial_freq_err = htons(freq_err > 3200 ? 3200 : freq_err < -3200 ? -3200 : freq_err * 10);
+	m.sb.result = result == GSM_L1_FBSB_OK ? 0 : result == GSM_L1_FBSB_NOT_FOUND ? 1 : 2;
+	m.sb.bsic = bsic;
+	send_l23(L1CTL_FBSB_CONF, 0, &m, sizeof(m));
+}
+
+/* The packet channel's counters as they stand when it goes (the channel is reset after). */
+static void pdch_end_report(void) {
+	struct gsm_l1_pdch_trace t;
+
+	gsm_l1_pdch_trace(&t);
+	printf("telephony: pdch end armed=%lu read=%lu lost=%lu rts=%lu ul_req=%lu tx=%lu control=%lu "
+	       "tx_late=%lu tx_full=%lu refused=%lu/%lu/%lu rejected=%lu tx_busy=%lu tx_fail=%lu "
+	       "last fn=%lu+%lu status=%04x\n", (unsigned long)t.armed, (unsigned long)t.read,
+	       (unsigned long)t.lost, (unsigned long)t.rts, (unsigned long)t.ul_req, (unsigned long)t.tx,
+	       (unsigned long)t.tx_control, (unsigned long)t.tx_late, (unsigned long)t.tx_full,
+	       (unsigned long)t.arm_busy, (unsigned long)t.arm_setup, (unsigned long)t.arm_refused,
+	       (unsigned long)t.rejected, (unsigned long)t.tx_busy, (unsigned long)t.tx_fail,
+	       (unsigned long)t.last_fn, (unsigned long)t.read_offset, t.last_status);
+}
+
+static int queue(const struct gsm_l1_msg *req);
+
+/* The held reset goes to the layer after all: another request came before the search, or the
+ * search is for another cell. */
+static void flush_reset(void) {
+	struct gsm_l1_msg m;
+
+	if (!reset_held)
+		return;
+	reset_held = false;
+	memset(&m, 0, sizeof(m));
+	m.type = GSM_L1_RESET_REQ;
+	(void)queue(&m);
+}
+
 static void on_ind(void *ctx, const struct gsm_l1_msg *ind) {
 	(void)ctx;
 	if ((unsigned int)(ind->type - GSM_L1_RESET_CONF) < sizeof(inds) / sizeof(inds[0]))
 		inds[ind->type - GSM_L1_RESET_CONF]++;
+	/* The packet channel's traffic after its release is not the stack's: it has left packet
+	 * transfer, and a request or block of the channel it has given up draws an error line a
+	 * frame long from its radio FSM (traced: forty after a resync, and the console's time is
+	 * the stack's). */
+	if (pdch_tn == GSM_L1_PDCH_NONE &&
+	    (ind->type == GSM_L1_PDCH_RTS_IND || ind->type == GSM_L1_PDCH_DL_IND || ind->type == GSM_L1_PDCH_UL_CONF))
+		return;
 	switch (ind->type) {
 	case GSM_L1_RESET_CONF: {
 		struct l1ctl_reset res = {.type = reset_type};
@@ -119,22 +215,9 @@ static void on_ind(void *ctx, const struct gsm_l1_msg *ind) {
 			         i + 1u == ind->pm_ind.n ? L1CTL_F_DONE : 0, &pm, sizeof(pm));
 		}
 		break;
-	case GSM_L1_FBSB_CONF: {
-		struct {
-			struct l1ctl_info_dl dl;
-			struct l1ctl_fbsb_conf sb;
-		} __attribute__((packed)) m;
-
-		memset(&m, 0, sizeof(m));
-		m.dl.band_arfcn = htons(band_arfcn_of(ind->fbsb_conf.cell.band, ind->fbsb_conf.cell.arfcn));
-		m.dl.frame_nr = htonl(ind->fbsb_conf.fn);
-		/* Hz / 10 from the layer, Hz to layer23, clamped to what the field carries */
-		m.sb.initial_freq_err = htons(ind->fbsb_conf.freq_err > 3200 ? 3200 :
-		                             ind->fbsb_conf.freq_err < -3200 ? -3200 : ind->fbsb_conf.freq_err * 10);
-		m.sb.result = ind->fbsb_conf.result == GSM_L1_FBSB_OK ? 0 :
-		              ind->fbsb_conf.result == GSM_L1_FBSB_NOT_FOUND ? 1 : 2;
-		m.sb.bsic = ind->fbsb_conf.bsic;
-		send_l23(L1CTL_FBSB_CONF, 0, &m, sizeof(m));
+	case GSM_L1_FBSB_CONF:
+		send_fbsb_conf(&ind->fbsb_conf.cell, ind->fbsb_conf.bsic, ind->fbsb_conf.fn,
+		               ind->fbsb_conf.freq_err, ind->fbsb_conf.result);
 #ifdef FW89_DEBUG
 		/* the search's tries, from the layer's trace (the HAL test prints the same): FCCH
 		 * start bit and tick, the TPU counter at the cut, the frames cut, SCH reads and the
@@ -152,7 +235,6 @@ static void on_ind(void *ctx, const struct gsm_l1_msg *ind) {
 		}
 #endif
 		break;
-	}
 	case GSM_L1_RACH_CONF: {
 		struct l1ctl_info_dl dl;
 
@@ -165,6 +247,16 @@ static void on_ind(void *ctx, const struct gsm_l1_msg *ind) {
 		send_dl(L1CTL_DATA_CONF, ind);
 		break;
 	case GSM_L1_DATA_IND:
+		if (ind->data_ind.rx_level)
+			serving_rxlev = ind->data_ind.rx_level;
+		if (ind->data_ind.chan_nr == 0x80u) { /* the BCCH: its system information kept (replay_bcch) */
+			unsigned int i = si_index(ind->data_ind.block[2]);
+
+			if (i < 4) {
+				si_cache[i] = *ind;
+				si_have[i] = true;
+			}
+		}
 		send_dl(L1CTL_DATA_IND, ind);
 		break;
 	case GSM_L1_PDCH_DL_IND: {
@@ -358,6 +450,8 @@ static int from_l23(void *data, const uint8_t *msg, size_t len) {
 		return -ENOTCONN;
 	memset(&m, 0, sizeof(m));
 	m.type = 0xFF;
+	if (reset_held && h->msg_type != L1CTL_RESET_REQ && h->msg_type != L1CTL_FBSB_REQ)
+		flush_reset();
 	switch (h->msg_type) {
 	case L1CTL_RESET_REQ: {
 		const struct l1ctl_reset *req;
@@ -371,6 +465,16 @@ static int from_l23(void *data, const uint8_t *msg, size_t len) {
 		if (req->type == L1CTL_RES_T_SCHED) {
 			sched_resets++;
 			send_l23(L1CTL_RESET_CONF, 0, req, sizeof(*req));
+			return 0;
+		}
+		flush_reset();
+		/* The modem app re-syncs to the cell after every packet channel release (its GRR
+		 * sends RESET_REQ and FBSB_REQ, for the CalypSo layer 1's sake), which here costs a
+		 * search of half a second and more, for a cell the layer never lost. While camped the
+		 * reset is held and the FBSB_REQ that follows, for the same cell, is answered at once
+		 * (l1_fbsb_shortcut). */
+		if (gsm_l1_camped(&held_cell, &held_bsic, NULL, &held_freq_err)) {
+			reset_held = true;
 			return 0;
 		}
 		m.type = GSM_L1_RESET_REQ;
@@ -387,6 +491,35 @@ static int from_l23(void *data, const uint8_t *msg, size_t len) {
 
 		if (n < sizeof(*req) || !channel_of(ntohs(req->band_arfcn), &m.fbsb_req.cell))
 			return -EINVAL;
+		if (reset_held && m.fbsb_req.cell.band == held_cell.band &&
+		    m.fbsb_req.cell.arfcn == held_cell.arfcn) {
+			/* The cell the layer is on: the packet channel is released, the camp goes on, and
+			 * the reset and the search are confirmed at once, with the cell's system
+			 * information given again so that the upper layers call it usable at once. */
+			struct gsm_l1_msg rel;
+			uint32_t fn = 0;
+
+			if (pdch_tn != GSM_L1_PDCH_NONE)
+				pdch_end_report();
+			reset_held = false;
+			memset(&rel, 0, sizeof(rel));
+			rel.type = GSM_L1_PDCH_REQ;
+			rel.pdch_req.tsc = 0xFF;
+			rel.pdch_req.tn = GSM_L1_PDCH_NONE;
+			if (pdch_tn != GSM_L1_PDCH_NONE)
+				(void)queue(&rel);
+			pdch_tn = GSM_L1_PDCH_NONE;
+			ul_slotmask = dl_slotmask = 0;
+			struct l1ctl_reset res = {.type = reset_type};
+
+			send_l23(L1CTL_RESET_CONF, 0, &res, sizeof(res));
+			(void)gsm_l1_camped(&held_cell, &held_bsic, &fn, &held_freq_err);
+			send_fbsb_conf(&held_cell, held_bsic, fn, held_freq_err, GSM_L1_FBSB_OK);
+			replay_bcch(fn);
+			held_resyncs++;
+			return 0;
+		}
+		flush_reset();
 		m.type = GSM_L1_FBSB_REQ;
 		m.fbsb_req.ccch_mode = req->ccch_mode;
 		m.fbsb_req.timeout_frames = ntohs(req->timeout);
@@ -570,6 +703,8 @@ static int from_l23(void *data, const uint8_t *msg, size_t len) {
 		       h->msg_type == L1CTL_GPRS_UL_TBF_CFG_REQ ? "uplink" : "downlink",
 		       mask == 0 ? 0u : m.pdch_req.tn,
 		       (mask & (mask - 1u)) ? " (more asked)" : "");
+		if (mask == 0 && pdch_tn == GSM_L1_PDCH_NONE)
+			pdch_end_report();
 		break;
 	}
 	case L1CTL_GPRS_UL_BLOCK_REQ: {
@@ -584,7 +719,7 @@ static int from_l23(void *data, const uint8_t *msg, size_t len) {
 		memcpy(m.pdch_ul.block, req->data, GSM_L1_BLOCK_BYTES);
 		/* The console follows the packet traffic at a distance: a line per block would cost
 		 * the stack its block pace (the console drains at the baud rate). */
-		if (ul_blocks++ == 0 || (ul_blocks & 0xFu) == 0)
+		if (ul_blocks++ == 0 || (ul_blocks & 0x7u) == 0)
 			printf("telephony: gprs ul block fn %u tn %u: %02x %02x %02x %02x %02x\n", (unsigned)m.pdch_ul.fn,
 			       m.pdch_ul.tn, m.pdch_ul.block[0], m.pdch_ul.block[1], m.pdch_ul.block[2],
 			       m.pdch_ul.block[3], m.pdch_ul.block[4]);
@@ -637,12 +772,27 @@ void l1_stop(void) {
 	stopping = true;
 }
 
+#define L1_PRIORITY 120 /* above the UI (100) and the apps, as the stack's (telephony.c) */
+
 int l1_start(void) {
 	pthread_t tid;
+	pthread_attr_t attr;
+	struct sched_param sp = {.sched_priority = L1_PRIORITY};
 	int ret;
 
 	osmo_l1ctl_inproc_set_sink(from_l23, NULL);
-	ret = -pthread_create(&tid, NULL, worker, NULL);
+	/* The worker carries layer 1's requests to the stack as they come: the stack answers them
+	 * within ten frames, so the worker must not wait behind an app (traced: the browser's TLS
+	 * handshake starved it, and every uplink block came late). */
+	pthread_attr_init(&attr);
+	if (pthread_attr_setschedparam(&attr, &sp) == 0 && pthread_attr_setschedpolicy(&attr, SCHED_FIFO) == 0)
+		(void)pthread_attr_setinheritsched(&attr, PTHREAD_EXPLICIT_SCHED);
+	ret = -pthread_create(&tid, &attr, worker, NULL);
+	if (ret != 0) {
+		pthread_attr_setinheritsched(&attr, PTHREAD_INHERIT_SCHED);
+		ret = -pthread_create(&tid, &attr, worker, NULL);
+	}
+	pthread_attr_destroy(&attr);
 	if (ret == 0)
 		pthread_detach(tid);
 	return ret;
@@ -650,6 +800,10 @@ int l1_start(void) {
 
 uint32_t l1_dropped(void) {
 	return dropped;
+}
+
+uint8_t l1_serving_rxlev(void) {
+	return serving_rxlev;
 }
 
 void l1_report(void) {
@@ -661,7 +815,8 @@ void l1_report(void) {
 	printf("telephony: l1 requests");
 	for (unsigned int i = 0; i < sizeof(reqs) / sizeof(reqs[0]); i++)
 		printf(" %s=%lu", req_names[i], (unsigned long)reqs[i]);
-	printf(" sim=%lu sched_resets=%lu | indications", (unsigned long)sims, (unsigned long)sched_resets);
+	printf(" sim=%lu sched_resets=%lu held_resyncs=%lu | indications", (unsigned long)sims,
+	       (unsigned long)sched_resets, (unsigned long)held_resyncs);
 	for (unsigned int i = 0; i < sizeof(inds) / sizeof(inds[0]); i++)
 		printf(" %s=%lu", ind_names[i], (unsigned long)inds[i]);
 	printf("\n");

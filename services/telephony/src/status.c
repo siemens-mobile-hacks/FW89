@@ -18,6 +18,7 @@
 #include <osmo_l23_status.h>
 #include <telephony/telephony.h>
 
+#include "l1.h"
 #include "status.h"
 
 #define POLL_US 500000
@@ -37,6 +38,7 @@ int telephony_status(struct telephony_status *out) {
 	out->registration = l23.registration;
 	out->signal = l23.signal;
 	memcpy(out->operator, l23.operator, sizeof(out->operator));
+	memcpy(out->msisdn, l23.msisdn, sizeof(out->msisdn));
 	return 0;
 }
 
@@ -56,8 +58,9 @@ static void publish(const struct telephony_status *now) {
 	bus_publish(bus, BUS_TOPIC_TELEPHONY, TELEPHONY_EVT_STATUS, now, sizeof(*now));
 	last = *now;
 	have_last = true;
-	printf("telephony: %s %s signal %u\n", names[now->registration],
-	       now->operator[0] ? now->operator : "-", now->signal);
+	printf("telephony: %s %s signal %u%s%s\n", names[now->registration],
+	       now->operator[0] ? now->operator : "-", now->signal,
+	       now->msisdn[0] ? " number " : "", now->msisdn);
 }
 
 /* The call, as the port's plain data. -ENOTCONN when no app runs. */
@@ -164,6 +167,11 @@ int telephony_status_start(void) {
 	pthread_t tid;
 	pthread_attr_t attr;
 
+#ifdef FW89_TELEPHONY_MODEM
+	/* The modem app's cell selection does not measure: the bars are the layer's level of
+	 * the serving cell. */
+	osmo_l23_set_serving_rxlev(l1_serving_rxlev);
+#endif
 	pthread_attr_init(&attr);
 	pthread_attr_setstacksize(&attr, 8192);
 	int ret = -pthread_create(&tid, &attr, status_thread, NULL);

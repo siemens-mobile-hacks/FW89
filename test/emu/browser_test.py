@@ -154,7 +154,8 @@ def check(a, base):
                       stderr=subprocess.STDOUT).returncode != 0:
         return ['flash failed'], 'no flash'
     rundir = ROOT / 'build/run' / name
-    run(EMU + ['start', name, '--device', f'siemens-{a.board}', '--flash', str(flash), '--serial'])
+    run(EMU + ['start', name, '--device', f'siemens-{a.board}', '--flash', str(flash), '--serial'] +
+        (['--gsm-gsmtap', '127.0.0.1'] if os.environ.get('FW89_GSMTAP') else []))
     summary = []
     try:
         if not emu_ok('wait', name, '--serial', r'fw89_main: bus OK', '--timeout', 90):
