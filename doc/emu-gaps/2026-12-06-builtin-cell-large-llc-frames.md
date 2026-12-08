@@ -4,7 +4,8 @@
 - Emulator: /workspace/pmb887x-emu, commit ef7555cf19 (qemu 96ef1208ad), binary
   `build-fresh/pmb887x-emu`
 - Found by: task S8.1
-- Status: open
+- Status: open for the emulator. FW89's stack limits its N201-U to 240 so that pages load on the
+  web emulator (the owner's decision, D62); the gap stays for the stock firmware.
 
 ## What happens
 

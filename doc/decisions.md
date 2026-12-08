@@ -1084,3 +1084,29 @@ editor"):*
   plus `« » №`, in rows of seven with an address's characters first; the stock's dialog for
   them was not found, so the order is FW89's. A FAT name's sheet leaves out what FAT forbids,
   as the 0 key's cycle does.
+
+## D62. The built-in cell's GPRS quirks are handled in FW89's stack (GPRS on the emulator)
+
+*Owner, 2026-12-10: the browser is to load pages over GPRS on the web emulator (emu.siepatch.dev,
+the built-in cell of pmb887x-emu), and "BTS quirks are fixed firmware-side". This relaxes D13 for
+the built-in cell: its quirks are handled where the handling is harmless on a live network, and
+each one is written down with the fact it answers.*
+
+- **Uplink LLC frames of at most 251 bytes** (`doc/emu-gaps/2026-12-06-builtin-cell-large-llc-frames.md`):
+  the SNDCP's N201-U is capped at 240 when a PDP context's TUN comes up
+  (`third_party/osmocom/port/nuttx/l23_pdp.c`), so that longer packets are segmented. Live
+  networks' N201-U is at least 270: the cap only adds segmentation there.
+- **Control blocks at any block start, answered readably only across the idle frame** (fact 31,
+  `doc/hw/gsm-l1-dsp.md`): layer 1 sends them on the block before the idle frame, or on the next
+  period's when the request comes late, and a data block waiting there gives way.
+- **The TFI of an uplink control message is read two bits early** by the cell (`rlcmac_handle_control`
+  skips the page mode), which comes out right while the downlink TFI is below 8: the cell's TFI
+  counter is left to wrap by itself; nothing is done.
+- **A downlink TBF after a packet channel's release is assigned on the AGCH** (the cell's T3192
+  bookkeeping differs from the stack's): the stack's radio state machine refuses it until the
+  cell is "usable" again, so the search the modem app asks for after a release is answered with
+  the cell's system information given again at once (`replay_bcch()`, `services/telephony/src/l1.c`).
+
+*Why:* the web emulator is how the owner tests GPRS; the stock firmware shows the same cell
+works with real stacks (the gap report), so these are the emulator's limits, not the phone's.
+
