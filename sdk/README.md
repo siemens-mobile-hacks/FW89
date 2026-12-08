@@ -57,6 +57,13 @@ bar, battery and card lines that follow bus events, a timer and a list. `test/ui
 runs it on the host (`ctest -R ui.hello`) and in the emulator (`test/emu/uidemo.py --walk
 test/ui/hello.walk`), against screenshot goldens.
 
+An app may also have a console command of its own for debug builds, `command` in
+`struct fw89_app_def`: "fw89 <id> ARGS..." reaches it on the UI thread with the running app
+(started first if need be) and ARGS after the id; it prints `<id>: ...` lines and ends with
+`<id>: OK` or `<id>: FAIL ...`, which the console tests wait for. The browser's loads a page
+(`fw89 browser fetch http://example.com/`), which is how its walks start a download
+(doc/browser.md).
+
 ## Rules
 
 - **Every `fw89_*` call runs on the UI thread**: in the app's callbacks, its screens' callbacks,
@@ -130,6 +137,8 @@ something, the major; `sdk/README.md` lists what each version added.
 - **0.5** (T6.2): `fw89_format_size`, `fw89_collate` and `fw89_same_name` in `app.h`;
   `fw89_list_path` in `ui.h` (the destination picker's path line); `menu_hidden` at the end of
   `struct fw89_app_def` (an app the main menu doesn't list, About).
+- **0.6** (browser): `command` at the end of `struct fw89_app_def`: an app's own debug console
+  command, "fw89 <id> ARGS..." (the browser's `fw89 browser fetch URL`), run on the UI thread.
 
 ## The function table
 

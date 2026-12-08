@@ -80,13 +80,21 @@ bool ui_core_paused(void) {
 	return paused;
 }
 
+/* An app with a console command of its own (struct fw89_app_def.command): "fw89 <id> ...". */
+static const struct fw89_app_def *app_command(const char *id) {
+	for (unsigned i = 0; fw89_app_table[i]; i++)
+		if (fw89_app_table[i]->command && !strcmp(fw89_app_table[i]->id, id))
+			return fw89_app_table[i];
+	return NULL;
+}
+
 int ui_is_command(const char *name) {
 	if (!strcmp(name, "sys"))
 		return 1;
 	for (unsigned i = 0; i < sizeof(commands) / sizeof(commands[0]); i++)
 		if (!strcmp(name, commands[i]))
 			return 1;
-	return 0;
+	return app_command(name) != NULL;
 }
 
 static int fail(const char *cmd, const char *why, const char *arg) {
@@ -187,6 +195,18 @@ static int command(int argc, char *argv[]) {
 	if (!strcmp(cmd, "ui-bench")) {
 		ui_bench();
 		return 0;
+	}
+	const struct fw89_app_def *app = app_command(cmd);
+
+	if (app) {
+		fw89_app *a = ui_app_running(cmd);
+
+		if (!a) {
+			if (fw89_app_start(cmd, NULL) < 0)
+				return fail(cmd, "can't start", NULL);
+			a = ui_app_running(cmd);
+		}
+		return app->command(a, argc - 1, argv + 1);
 	}
 	return fail(cmd, "unknown command", NULL);
 }

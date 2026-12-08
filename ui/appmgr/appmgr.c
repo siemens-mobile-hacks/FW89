@@ -383,6 +383,11 @@ bool fw89_app_running(const char *id) {
 	return a && a->running;
 }
 
+fw89_app *ui_app_running(const char *id) {
+	struct fw89_app *a = app_by_id(id);
+	return a && a->running ? a : NULL;
+}
+
 void fw89_screen_rebuild(fw89_screen *s) {
 	if (built != s || !s->obj)
 		return;

@@ -312,6 +312,8 @@ int ui_call_status_set(const char *k, const char *v);
 void ui_bench(void);
 /* The app's timers and event subscriptions go when it closes (ui/sdk). */
 void ui_sdk_app_closed(fw89_app *app);
+/* The running app's handle (for a console command of its own), NULL when it doesn't run. */
+fw89_app *ui_app_running(const char *id);
 
 /* The wallpaper (ui/appmgr/wallpaper.c): the user's picture if one is set, else the theme's. */
 #define UI_WALLPAPER_FILE "/data/settings/wallpaper"
