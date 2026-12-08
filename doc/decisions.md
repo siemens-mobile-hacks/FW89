@@ -966,7 +966,32 @@ it must read GPIO3's pin function back again.
   the serial run except load-independent noise and PM_WADOG's longest interval (one tick later
   under load, inside its window).
 
-## D57. GPRS on the packet channel with the signalling commands (G2)
+## D57. Browser, TUN port and the network configuration (browser)
+
+*Task agent, 2026-12-08, from the browser task's report ([browser.md](browser.md)):*
+- The network stack is a Kconfig fragment of its own, `common/net.defconfig`, included by the
+  four `fw89*` defconfig fragments; `nsh` and `bare` stay as they were. It selects
+  `CONFIG_ALLOW_BSD_COMPONENTS` only for NuttX's TUN driver (BSD-3-Clause, listed in
+  THIRD_PARTY.md) and `CONFIG_NETDEV_LATEINIT` (no Ethernet to start).
+- The modem app's TUN goes over NuttX's `/dev/net/tun` and the socket ioctls
+  (`third_party/osmocom/port/nuttx/osmo_tun.c`), replacing the stubs in `osmo_port.c`; the
+  default route of a PDP context points at the interface's own address, as osmocom-bb's APN FSM
+  expects a gateway.
+- The browser is `apps/browser` on the SDK and POSIX only, with an HTTP client of its own
+  (`fetch.c`): NuttX-Apps' `webclient` is not an allowed include for `apps/` (the layering),
+  and moving it into `services/` for one user would be the larger change. HTTPS is out (no TLS
+  stack); pages are plain text with numbered links.
+- SDK 0.6: `command` at the end of `struct fw89_app_def`, an app's own debug console command
+  ("fw89 browser fetch URL"), which the UI dispatches on its thread. It is how the tests start
+  a download deterministically, and a general hook for any app.
+- A test HTTP server (`fw89 httpd`) lives in `services/init` (debug builds): one built-in page on
+  the loopback address, so the browser's host walk and emulator test need no network; the same
+  code runs on the host. `fw89 net status` lists `/proc/net`.
+- The GPRS end-to-end test (`http://example.com/` through the emulator's slirp) is in
+  `test/emu/browser_test.py --gprs` and exits 77 until the TUN has an address; check.sh runs the
+  loopback part.
+
+## D58. GPRS on the packet channel with the signalling commands (G2)
 
 *Coordinator, 2026-12-08, from the G2 investigation (facts in [hw/gsm-l1-dsp.md](hw/gsm-l1-dsp.md) 27–29):*
 - The DSP's own packet mode (PDCH command 11, BB_TIMESLOT_CONFIG, the per-frame PDCH scheduler)

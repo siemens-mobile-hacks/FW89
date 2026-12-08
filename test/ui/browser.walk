@@ -1,0 +1,51 @@
+# SPDX-License-Identifier: MIT
+#
+# The browser (apps/browser, doc/browser.md) with the phone's test page: the host golden test
+# (test/host/ui/runner.c --httpd, ctest ui.browser.<board>) serves it on a free loopback port and
+# the emulator test (test/emu/browser_test.py) with "fw89 httpd start"; "{httpd}" is
+# "127.0.0.1:<port>" in both. "ui browser fetch URL" is the app's console command
+# (struct fw89_app_def.command), which starts the app and loads the page. Screenshots are
+# goldens/<board>/browser-NAME.png (host) or test/emu/<board>/goldens/browser-NAME.png.
+cfg noanim=1 hold=1 clock=14:41 date=2026-12-06 lang=en theme=dark
+status batt=76 card=1 play=none charging=0 locked=0
+expect home
+ui browser fetch http://{httpd}/                 # the test page
+await browser/page
+emu-only loaded                                    # the phone says when the page is in
+wait 800                                           # the download, and the dialog's closing
+shot page
+key soft_left                                      # Links: the sheet of the page's links
+expect browser/page+sheet
+shot links
+key soft_right
+expect browser/page
+key soft_right                                     # Back: the address, with what was loaded
+expect browser/address
+shot address
+key center                                         # Go: the editor with the address
+expect browser/editor
+shot editor
+key end
+expect browser/address
+ui browser fetch http://{httpd}/not-found          # a 404 is a page too (the pill says so)
+await browser/page
+emu-only loaded
+wait 800
+shot not-found
+ui browser fetch http://{httpd}/redirect           # followed to /index.html
+await browser/page
+emu-only loaded
+wait 800
+shot redirect
+ui browser fetch http://127.0.0.1:1/              # nothing listens: the error dialog
+await browser/page+dialog
+emu-only loaded
+wait 800
+shot error
+key soft_right                                     # OK: the page screen says why
+expect browser/page
+shot failed
+key soft_right
+expect browser/address
+key soft_right                                     # out of the app
+expect home

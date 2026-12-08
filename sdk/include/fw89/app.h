@@ -44,6 +44,10 @@ struct fw89_app_def {
 	/* Not listed in the main menu; another app starts it with fw89_app_start() (About, from
 	   Settings). The switcher shows it while it runs. */
 	bool menu_hidden;
+	/* A console command of the app's own for debug builds, "fw89 <id> ARGS...": called on the
+	   UI thread with the running app (started first if need be) and ARGS (argv[0] is the
+	   first word after the id). It prints "<id>: ..." lines; returns 0 or -1. May be NULL. */
+	int (*command)(fw89_app *app, int argc, char *argv[]);
 };
 
 struct fw89_screen_def {

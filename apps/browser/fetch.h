@@ -1,0 +1,60 @@
+/* SPDX-License-Identifier: MIT */
+/*
+ * One HTTP/1.1 GET on a thread (fetch.c): the app starts it, polls its progress and joins it
+ * when done. It resolves, connects, sends the request and reads the answer into one buffer of
+ * at most FETCH_MAX bytes; status, headers of interest and errors come back in the result.
+ */
+#pragma once
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#include "url.h"
+
+#define FETCH_MAX (64u * 1024u)      /* body bytes kept; the rest of a longer page is dropped */
+#define FETCH_HEADERS_MAX 4096       /* bytes of status line and headers read */
+#ifndef FETCH_TIMEOUT_MS
+#define FETCH_TIMEOUT_MS 20000 /* without data for this long: failed */
+#endif
+#define FETCH_STACK_SIZE (24 * 1024) /* getaddrinfo and the socket calls need room */
+
+enum fetch_state {
+	FETCH_RESOLVING,
+	FETCH_CONNECTING,
+	FETCH_SENDING,
+	FETCH_RECEIVING,
+};
+
+struct fetch_progress {
+	uint8_t state;    /* enum fetch_state */
+	uint32_t bytes;   /* body bytes so far */
+	uint32_t total;   /* Content-Length, 0 for none or chunked */
+	bool finished;
+};
+
+struct fetch_result {
+	int status;        /* the HTTP status code, 0 when the answer wasn't HTTP */
+	char reason[32];   /* the status line's text */
+	char location[URL_MAX + 1];
+	char content_type[48];
+	uint32_t content_length; /* the header's value, 0 for none */
+	bool chunked;
+	bool truncated;    /* more than FETCH_MAX bytes came: the body is cut */
+	bool no_body;      /* 1xx, 204, 304 or a HEAD-like answer: nothing to read */
+	int err;           /* 0, -ECANCELED, or the errno of the failure */
+	char *body;        /* malloc'd, NUL-terminated at len; NULL without one or without memory */
+	size_t len;
+};
+
+typedef struct fetch fetch;
+
+/* Starts the GET of u on a thread. prio > 0 sets the thread's priority (SCHED_FIFO). NULL with
+ *err set on failure. */
+fetch *fetch_start(const struct url *u, int prio, int *err);
+void fetch_get(fetch *f, struct fetch_progress *out);
+/* Asks the thread to stop at its next socket call. */
+void fetch_cancel(fetch *f);
+/* Waits for the thread to end and frees f. Returns res->err (0 on success, -ECANCELED, or the
+   errno negated); res gets the answer (res->body is the caller's to free). */
+int fetch_finish(fetch *f, struct fetch_result *res);

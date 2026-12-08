@@ -9,5 +9,6 @@
 #include "data.defconfig"
 #include "card.defconfig"
 #include "fw89.defconfig"
+#include "net.defconfig"
 #include "ram.defconfig"
 CONFIG_NDEBUG=y

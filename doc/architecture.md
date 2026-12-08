@@ -412,6 +412,18 @@ PMIC traces.
   ones (D28), and changes are notified on the bus. The same store later backs app record
   storage.
 
+### Network
+
+- **NuttX's IPv4 stack** (TCP, UDP, the loopback device, `/dev/net/tun`, a RAM routing table, the
+  DNS client) is selected by `os/nuttx/boards/pmb887x/configs/common/net.defconfig`, which the
+  `fw89*` defconfig fragments include; `nsh` and `bare` don't ([D57](decisions.md)).
+- **The modem app's TUN** (`third_party/osmocom/port/nuttx/osmo_tun.c`) is osmocom-bb's
+  `osmo_tundev`/`osmo_netdev` over that device and the socket ioctls; a PDP context is a TUN
+  interface with the default route through it.
+- **The browser** (`apps/browser`, [browser.md](browser.md)) is the first user: URLs, HTML to
+  text, an HTTP/1.1 client of its own on POSIX sockets, on the SDK. `services/init` has the
+  console's `net status` and the loopback test server (`httpd`) the tests load a page from.
+
 ### Messaging
 
 - **lib/bus:** each service owns a POSIX message queue.
@@ -469,6 +481,9 @@ The idle-screen widget, the side keys and the headset button send commands over 
   `sdk/fw89_api_table.h`, generated from the headers; the build checks that it is complete.
 - **`lib/elfload`** handles ARM ELF relocations (ABS32, REL32, CALL, JUMP24, THM_CALL, RELATIVE,
   GLOB_DAT, JUMP_SLOT) with an I-cache sync.
+- **An app's console command** (SDK 0.6, `struct fw89_app_def.command`, D57): in debug builds
+  "fw89 <id> ARGS..." reaches the app on the UI thread, started if need be; the browser's
+  `fw89 browser fetch URL` is the first.
 
 ## 7. Room for what comes later
 

@@ -7,7 +7,9 @@
 # commands from the console (src/debug_cmd.c; power and time in src/power_cmd.c); the display
 # test calls the display and DSP platform APIs (platform/include), which the chip's NuttX library
 # provides. The /data tests (src/data_test.c) write through lib/safefile and lib/settings.
-# src/svc_test.c is the SVC behaviour test (T4.4, D17). RAM builds with --samples add
+# src/svc_test.c is the SVC behaviour test (T4.4, D17). src/net_cmd.c ("fw89 net status") and
+# src/httpd.c ("fw89 httpd", the browser's test page on the loopback address) need the network
+# stack every FW89 configuration has (configs/common/net.defconfig). RAM builds with --samples add
 # src/ram_samples.c and the samples it writes to /data/music/samples (tools/ramboot/samples_asm.py).
 add_library(fw89_init OBJECT
 	src/fw89_main.c
@@ -22,6 +24,8 @@ add_library(fw89_init OBJECT
 	src/media_cmd.c
 	src/power_cmd.c
 	src/svc_test.c
+	src/net_cmd.c
+	src/httpd.c
 )
 target_link_libraries(fw89_init PUBLIC fw89_bus fw89_platform fw89_safefile fw89_settings fw89_ui
 	fw89_storaged fw89_audiod_dsp fw89_mediad_daemon fw89_powerd)
