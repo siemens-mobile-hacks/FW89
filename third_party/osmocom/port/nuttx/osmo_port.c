@@ -39,6 +39,30 @@
 #include <osmocom/vty/telnet_interface.h>
 #include <osmocom/vty/vty.h>
 
+#include "api/osmo_exit.h"
+
+/* --- exit (api/osmo_exit.h) ---------------------------------------------------------------- */
+static osmo_exit_hook_t *exit_hook;
+
+void osmo_port_set_exit_hook(osmo_exit_hook_t *hook) {
+	exit_hook = hook;
+}
+
+__attribute__((noreturn)) void __real_exit(int status);
+__attribute__((noreturn)) void __real__exit(int status);
+
+__attribute__((noreturn)) void __wrap_exit(int status) {
+	if (exit_hook)
+		exit_hook(status);
+	__real_exit(status);
+}
+
+__attribute__((noreturn)) void __wrap__exit(int status) {
+	if (exit_hook)
+		exit_hook(status);
+	__real__exit(status);
+}
+
 /* --- getopt --------------------------------------------------------------------------------- */
 char *optarg;
 int optind = 1, opterr = 1, optopt;

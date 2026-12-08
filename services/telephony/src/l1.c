@@ -24,6 +24,7 @@
 #include <arpa/inet.h>
 #include <errno.h>
 #include <pthread.h>
+#include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -450,6 +451,8 @@ static int from_l23(void *data, const uint8_t *msg, size_t len) {
 
 /* ---- the worker ---- */
 
+static volatile bool stopping; /* l1_stop() seen by the worker */
+
 static void *worker(void *arg) {
 	int ret = gsm_l1_start(on_ind, NULL);
 
@@ -462,9 +465,16 @@ static void *worker(void *arg) {
 	fflush(stdout);
 	if (ret != 0)
 		return NULL;
-	for (;;)
+	while (!stopping)
 		gsm_l1_work(WORK_MS);
+	gsm_l1_stop();
+	printf("telephony: l1 stop\n");
+	fflush(stdout);
 	return NULL;
+}
+
+void l1_stop(void) {
+	stopping = true;
 }
 
 int l1_start(void) {
