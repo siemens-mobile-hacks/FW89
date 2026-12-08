@@ -137,6 +137,13 @@ emu_tests() {
 	# GSM layer 1 (platform/gsm-l1): the cell, BCCH/CCCH, RACH and the assignment, the SDCCH/4
 	# with SABM and UA; a HAL-test suite that builds its own image, named after the instance
 	emu_test gsm-l1 'el71 s75' '^(PASS|FAIL|(el71|s75): (FBSB|RACH|SDCCH))' test/emu/gsm-l1/run.py
+	# The browser (apps/browser, doc/browser.md): the network stack's loopback (fw89 net status),
+	# the test HTTP server (fw89 httpd) and the browser's walk with the test page over the
+	# loopback against test/emu/<board>/goldens/browser-*.png (the page, links, address, editor,
+	# 404, redirect, connection refused). --gprs adds the modem image and http://example.com/
+	# through slirp: 77 (SKIP) until the GPRS layer 1 brings the TUN up, so it is not on yet.
+	emu_test browser 'el71 s75' '^(PASS|FAIL|SKIP|(el71|s75): (gprs|browser: (failed|loaded))|skipped)' \
+		test/emu/browser_test.py --no-build
 	# telephony (services/telephony, when the Osmocom sources are there): the mobile app on
 	# platform/gsm-l1 registers on the built-in cell, and unlocks the SIM with its PIN; its image
 	# is prepared in emu_prepare, 77 is its skip without the sources

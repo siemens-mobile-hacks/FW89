@@ -1,0 +1,211 @@
+/* SPDX-License-Identifier: MIT */
+/*
+ * apps/browser/url.c and apps/browser/html.c on the host: what the browser's address bar
+ * accepts and how a page becomes text.
+ */
+#include <errno.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "html.h"
+#include "url.h"
+
+static int failures;
+
+#define CHECK(c)                                                                  \
+	do {                                                                          \
+		if (!(c)) {                                                               \
+			fprintf(stderr, "%s:%d: CHECK failed: %s\n", __FILE__, __LINE__, #c); \
+			failures++;                                                           \
+		}                                                                         \
+	} while (0)
+
+#define CHECK_STR(got, want)                                                      \
+	do {                                                                          \
+		if (strcmp((got), (want))) {                                              \
+			fprintf(stderr, "%s:%d: got \"%s\", want \"%s\"\n", __FILE__, __LINE__, \
+			        got, want);                                                   \
+			failures++;                                                           \
+		}                                                                         \
+	} while (0)
+
+static void test_parse(void) {
+	struct url u;
+	char text[64];
+
+	CHECK(url_parse(&u, "http://example.com/") == 0);
+	CHECK_STR(u.host, "example.com");
+	CHECK_STR(u.port, "");
+	CHECK_STR(u.path, "/");
+	CHECK(url_port(&u) == 80);
+	CHECK_STR(url_text(&u, text, sizeof(text)), "http://example.com/");
+
+	CHECK(url_parse(&u, " example.com ") == 0);
+	CHECK_STR(url_text(&u, text, sizeof(text)), "http://example.com/");
+	CHECK(url_parse(&u, "EXAMPLE.Com:8080/a/b?x=1#frag") == 0);
+	CHECK_STR(u.host, "example.com");
+	CHECK_STR(u.port, "8080");
+	CHECK_STR(u.path, "/a/b?x=1");
+	CHECK(url_port(&u) == 8080);
+	CHECK_STR(url_text(&u, text, sizeof(text)), "http://example.com:8080/a/b?x=1");
+	CHECK(url_parse(&u, "http://u:p@Host.Example/p") == 0);
+	CHECK_STR(url_text(&u, text, sizeof(text)), "http://host.example/p");
+	CHECK(url_parse(&u, "http://h:80/") == 0);
+	CHECK_STR(u.port, "");
+	CHECK(url_parse(&u, "h?q=1") == 0);
+	CHECK_STR(u.path, "/?q=1");
+
+	CHECK(url_parse(&u, "https://example.com") == -EPROTONOSUPPORT);
+	CHECK(url_parse(&u, "ftp://h/") == -EINVAL);
+	CHECK(url_parse(&u, "") == -EINVAL);
+	CHECK(url_parse(&u, "http://") == -EINVAL);
+	CHECK(url_parse(&u, "http://host:0/") == -EINVAL);
+	CHECK(url_parse(&u, "host:abc/") == -EINVAL);
+	CHECK(url_parse(&u, "host:123456/") == -EINVAL);
+	CHECK(url_parse(&u, "http://[::1]/") == -EINVAL);
+	CHECK(url_parse(&u, "http://host:/") == -EINVAL);
+	{
+		char long_host[80], long_path[301], long_url[400];
+
+		memset(long_host, 'a', sizeof(long_host));
+		long_host[sizeof(long_host) - 1] = '\0';
+		CHECK(url_parse(&u, long_host) == -ENAMETOOLONG);
+		long_host[URL_HOST_MAX] = '\0';
+		CHECK(url_parse(&u, long_host) == 0);
+		memset(long_path, 'b', 300);
+		long_path[300] = '\0';
+		CHECK(url_parse(&u, long_path) == -ENAMETOOLONG);
+		snprintf(long_url, sizeof(long_url), "http://h/%s", long_path);
+		CHECK(url_parse(&u, long_url) == -ENAMETOOLONG);
+		long_path[200] = '\0';
+		snprintf(long_url, sizeof(long_url), "http://h/%s", long_path);
+		CHECK(url_parse(&u, long_url) == 0);
+	}
+}
+
+static void test_join(void) {
+	struct url base, out;
+
+	CHECK(url_parse(&base, "http://h/dir/page.html") == 0);
+	CHECK(url_join(&out, &base, "e.html") == 0);
+	CHECK_STR(out.path, "/dir/e.html");
+	CHECK_STR(out.host, "h");
+	CHECK(url_join(&out, &base, "../e") == 0);
+	CHECK_STR(out.path, "/e");
+	CHECK(url_join(&out, &base, "/x") == 0);
+	CHECK_STR(out.path, "/x");
+	CHECK(url_join(&out, &base, "//other/x") == 0);
+	CHECK_STR(out.host, "other");
+	CHECK_STR(out.path, "/x");
+	CHECK(url_join(&out, &base, "http://z:81/p") == 0);
+	CHECK_STR(out.host, "z");
+	CHECK_STR(out.port, "81");
+	CHECK(url_join(&out, &base, "?q") == 0);
+	CHECK_STR(out.path, "/dir/page.html?q");
+	CHECK(url_join(&out, &base, "") == 0);
+	CHECK_STR(out.path, "/dir/page.html");
+	CHECK(url_join(&out, &base, "#f") == 0);
+	CHECK_STR(out.path, "/dir/page.html");
+	CHECK(url_join(&out, &base, "a/../b/./c") == 0);
+	CHECK_STR(out.path, "/dir/b/c");
+	CHECK(url_join(&out, &base, "a/b/../") == 0);
+	CHECK_STR(out.path, "/dir/a/");
+	CHECK(url_join(&out, &base, "..") == 0);
+	CHECK_STR(out.path, "/");
+	CHECK(url_join(&out, &base, "../../x") == 0);
+	CHECK_STR(out.path, "/x");
+	CHECK(url_join(&out, &base, "q?y=../z#f") == 0);
+	CHECK_STR(out.path, "/dir/q?y=../z");
+	CHECK(url_join(&out, &base, "https://h/") == -EPROTONOSUPPORT);
+
+	CHECK(url_parse(&base, "http://h/p?q") == 0);
+	CHECK(url_join(&out, &base, "r") == 0);
+	CHECK_STR(out.path, "/r");
+	CHECK(url_parse(&base, "http://h") == 0);
+	CHECK(url_join(&out, &base, "r") == 0);
+	CHECK_STR(out.path, "/r");
+}
+
+static void test_html(void) {
+	struct url base;
+	struct html_links links;
+	char *t;
+	const char *doc = "<html><head><title>T &amp; U</title><style>x{}</style></head>"
+	                   "<body><h1>Head</h1><p>Hello&nbsp;<b>world</b>!</p>"
+	                   "<ul><li>One<li>Two</ul><a href=\"/x\">L</a> <a href='y.html'>M</a>"
+	                   "<img src=i alt=\"Pic\"><script>var a = '<p>'</script>"
+	                   "<p>a &lt; b &copy; &#233; &#x2026; &bogus; 5 &amp; 6</p></body></html>";
+	const char *d2 = "  a  <br> b\r\n\tc &nbsp; <div>d</div><!-- <p>x</p> -->"
+	                 "<svg><text>s</text><circle/></svg>e < f <td>g</td><td>h  ";
+
+	CHECK(url_parse(&base, "http://h/dir/page.html") == 0);
+	t = html_to_text(doc, strlen(doc), &base, &links, "Links", NULL);
+	CHECK(t != NULL);
+	CHECK_STR(t, "T & U\n\nHead\n\nHello\xc2\xa0world!\n\n\xE2\x80\xA2 One\n"
+	             "\xE2\x80\xA2 Two\n\nL [1] M [2] [Pic]\n\na < b \xc2\xa9 \xc3\xa9 \xe2\x80\xa6"
+	             " &bogus; 5 & 6\n\nLinks\n[1] http://h/x\n[2] http://h/dir/y.html");
+	CHECK(links.count == 2);
+	CHECK_STR(links.link[1].url, "http://h/dir/y.html");
+	free(t);
+
+	t = html_to_text(doc, strlen(doc), &base, NULL, NULL, "cut");
+	CHECK(strstr(t, "[1]") == NULL);
+	CHECK(strlen(t) > 10 && !strcmp(t + strlen(t) - 5, "\n\ncut"));
+	free(t);
+
+	t = html_to_text(d2, strlen(d2), &base, &links, "Links", NULL);
+	CHECK_STR(t, "a\nb c \xc2\xa0\nd\ne < f g h");
+	CHECK(links.count == 0);
+	free(t);
+
+	{
+		const char *d = "<ul><li>a<li>b</ul>";
+
+		t = html_to_text(d, strlen(d), &base, &links, "Links", NULL);
+		CHECK_STR(t, "\xE2\x80\xA2 a\n\xE2\x80\xA2 b");
+		free(t);
+	}
+	{
+		/* A link list alone, no text before it. */
+		const char *d = "<a href='/l'>x</a>";
+
+		t = html_to_text(d, strlen(d), &base, &links, "Links", NULL);
+		CHECK_STR(t, "x [1]\n\nLinks\n[1] http://h/l");
+		free(t);
+	}
+	{
+		/* More links than the list holds: the rest are left unnumbered. */
+		char d[2048];
+		size_t n = 0;
+
+		for (int i = 0; i < HTML_LINKS_MAX + 2; i++)
+			n += (size_t)snprintf(d + n, sizeof(d) - n, "<a href=/%d>x</a> ", i);
+		t = html_to_text(d, n, &base, &links, "Links", NULL);
+		CHECK(links.count == HTML_LINKS_MAX);
+		CHECK(strstr(t, "[32] http://h/31") != NULL);
+		CHECK(strstr(t, "[33]") == NULL);
+		free(t);
+	}
+	{
+		/* Unterminated constructs at the end of the input. */
+		const char *d = "<p>abc <b>bold<div class=\"x> ";
+
+		t = html_to_text(d, strlen(d), &base, &links, "Links", NULL);
+		CHECK(t != NULL);
+		CHECK_STR(t, "abc bold");
+		free(t);
+	}
+}
+
+int main(void) {
+	test_parse();
+	test_join();
+	test_html();
+	if (failures) {
+		fprintf(stderr, "test_browser: %d failure(s)\n", failures);
+		return 1;
+	}
+	printf("test_browser: OK\n");
+	return 0;
+}

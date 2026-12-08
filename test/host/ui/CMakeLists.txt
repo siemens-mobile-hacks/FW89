@@ -37,6 +37,7 @@ endif()
 
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table.c" uidemo hello)
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_settings.c" settings about)
+fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_browser.c" browser)
 file(GLOB sdk_srcs "${FW89_ROOT}/sdk/src/*.c")
 
 foreach(board el71 s75)
@@ -50,13 +51,14 @@ foreach(board el71 s75)
 	set(name ui_host_${board})
 	add_executable(${name} runner.c ${FW89_UI_SOURCES} ${sdk_srcs}
 		"${FW89_ROOT}/apps/uidemo/uidemo.c" "${FW89_ROOT}/apps/hello/hello.c"
-		"${CMAKE_CURRENT_BINARY_DIR}/apps_table.c" "${gen}/ui_tokens.h")
+		"${FW89_ROOT}/services/init/src/httpd.c" "${CMAKE_CURRENT_BINARY_DIR}/apps_table.c"
+		"${gen}/ui_tokens.h")
 	set_target_properties(${name} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 	target_include_directories(${name} PRIVATE "${FW89_ROOT}/ui/include" "${FW89_ROOT}/sdk/include"
 		"${FW89_ROOT}/sdk" "${FW89_ROOT}/sdk/src" "${FW89_ROOT}/services/storaged/include" "${gen}"
 		"${FW89_ROOT}/services/audiod/include" "${FW89_ROOT}/services/mediad/include"
 		"${FW89_ROOT}/services/powerd/include" "${FW89_ROOT}/services/telephony/include"
-		"${FW89_ROOT}/platform/include")
+		"${FW89_ROOT}/platform/include" "${FW89_ROOT}/services/init/src")
 	target_compile_definitions(${name} PRIVATE _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE)
 	target_compile_options(${name} PRIVATE -g -O1 ${UI_WARNINGS} ${UI_SANITIZE})
 	target_link_options(${name} PRIVATE ${UI_SANITIZE})
@@ -80,7 +82,8 @@ foreach(board el71 s75)
 	add_executable(${sname} runner.c ${FW89_UI_SOURCES} ${sdk_srcs}
 		"${FW89_ROOT}/apps/settings/settings.c" "${FW89_ROOT}/apps/settings/datetime.c"
 		"${FW89_ROOT}/apps/about/about.c" "${lic}/fw89_licenses.c"
-		"${CMAKE_CURRENT_BINARY_DIR}/apps_table_settings.c" "${gen}/ui_tokens.h")
+		"${FW89_ROOT}/services/init/src/httpd.c" "${CMAKE_CURRENT_BINARY_DIR}/apps_table_settings.c"
+		"${gen}/ui_tokens.h")
 	add_dependencies(${sname} fw89_build_info_${board})
 	set_target_properties(${sname} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 	get_target_property(dirs ${name} INCLUDE_DIRECTORIES)
@@ -106,8 +109,31 @@ foreach(board el71 s75)
 	add_test(NAME ui.calls.${board} COMMAND ${name} --walk "${FW89_ROOT}/test/ui/calls.walk"
 		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix call-
 		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
+	# The browser (apps/browser): its walk loads the phone's test page from the test HTTP server
+	# (services/init/src/httpd.c, started by the runner with --httpd) over the host's loopback.
+	set(bname ui_browser_${board})
+	add_executable(${bname} runner.c ${FW89_UI_SOURCES} ${sdk_srcs}
+		"${FW89_ROOT}/apps/browser/browser.c" "${FW89_ROOT}/apps/browser/url.c"
+		"${FW89_ROOT}/apps/browser/html.c" "${FW89_ROOT}/apps/browser/fetch.c"
+		"${FW89_ROOT}/services/init/src/httpd.c"
+		"${CMAKE_CURRENT_BINARY_DIR}/apps_table_browser.c" "${gen}/ui_tokens.h")
+	add_dependencies(${bname} fw89_build_info_${board})
+	set_target_properties(${bname} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+	get_target_property(dirs ${name} INCLUDE_DIRECTORIES)
+	target_include_directories(${bname} PRIVATE ${dirs})
+	target_compile_definitions(${bname} PRIVATE _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE)
+	target_compile_options(${bname} PRIVATE -g -O1 ${UI_WARNINGS} ${UI_SANITIZE})
+	target_link_options(${bname} PRIVATE ${UI_SANITIZE})
+	target_link_libraries(${bname} PRIVATE ui_host_assets_${board} ui_host_lvgl ui_host_png
+		fw89_text fw89_settings fw89_safefile fw89_path fw89_bus fw89_audiod fw89_mediad
+		Threads::Threads)
+	# A fixed loopback port per board (18080 + 1 for the S75): it is in the screenshots.
+	add_test(NAME ui.browser.${board} COMMAND ${bname} --walk "${FW89_ROOT}/test/ui/browser.walk"
+		--httpd $<IF:$<STREQUAL:${board},el71>,18080,18081> --out
+		"${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix browser-
+		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
 	set_tests_properties(ui.walk.${board} ui.hello.${board} ui.idle.${board} ui.calls.${board}
-	                     ui.settings.${board}
+	                     ui.settings.${board} ui.browser.${board}
 		PROPERTIES ENVIRONMENT
 		"ASAN_OPTIONS=detect_leaks=0:exitcode=99;UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:exitcode=98")
 endforeach()

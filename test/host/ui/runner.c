@@ -4,7 +4,11 @@
  * off-screen frame buffer of the board's size, time is simulated, and a walk file
  * (test/ui/<name>.walk, shared with the emulator walk test/emu/uidemo.py) drives the keys.
  *
- *   ui_host_<board> --walk FILE --out DIR [--goldens DIR] [--prefix P] [--update]
+ *   ui_host_<board> --walk FILE --out DIR [--goldens DIR] [--prefix P] [--update] [--httpd]
+ *
+ * --httpd PORT serves the phone's test page (services/init/src/httpd.c) on the loopback port
+ * for the walk (a fixed one: it is in the screenshots): "{httpd}" in a line becomes
+ * "127.0.0.1:<port>".
  *
  * Walk file lines (# comments):
  *   cfg KEY=VALUE...     fw89 test-cfg
@@ -13,10 +17,11 @@
  *   key NAME[:long]      a role (soft_left, center, up, end, app_switcher, volume_up, ...) or
  *                        0-9, star, hash; held 120 ms, or 1500 ms with :long, as the emulator does
  *   type DIGITS          one short key per digit
- *   wait MS              time passes
+ *   wait MS              time passes (a fifth of it in real time too, for an app's thread)
  *   shot NAME            the screen must equal GOLDENS/<P>NAME.png (--update writes it)
  *   expect PATH          the front path (ui-state) must be PATH
  *   await PATH           time passes until the front path is PATH (a timer), at most 10 s
+ *   ui CMD ARGS...       a UI console command, on the UI thread ("ui browser fetch URL")
  *   svc telephony        a stand-in for services/telephony on the host bus: it answers the PIN and
  *                        call requests with 0 and queues what it got
  *   saw TEXT             the stand-in's next request must be TEXT ("dial 8916", "hangup", ...)
@@ -41,6 +46,7 @@
 #include "ui/core.h"
 #include "ui/port.h"
 #include "ui_assert.h"
+#include "httpd.h"
 
 #define BUF_ROWS        (UI_DENSITY_COMPACT ? 44 : 40)
 #define SHORT_MS        120
@@ -275,6 +281,7 @@ static void fail(const char *walk, int lineno, const char *what) {
 int main(int argc, char *argv[]) {
 	const char *walk = NULL, *out = NULL, *goldens = NULL, *prefix = "";
 	bool update = false;
+	unsigned httpd_port = 0;
 	for (int i = 1; i < argc; i++) {
 		if (!strcmp(argv[i], "--walk") && i + 1 < argc)
 			walk = argv[++i];
@@ -286,9 +293,12 @@ int main(int argc, char *argv[]) {
 			prefix = argv[++i];
 		else if (!strcmp(argv[i], "--update"))
 			update = true;
+		else if (!strcmp(argv[i], "--httpd") && i + 1 < argc)
+			httpd_port = (unsigned)strtoul(argv[++i], NULL, 10); /* 0: any free port */
 		else {
 			fprintf(stderr,
-			        "usage: %s --walk FILE --out DIR [--goldens DIR] [--prefix P] [--update]\n",
+			        "usage: %s --walk FILE --out DIR [--goldens DIR] [--prefix P] [--update] "
+			        "[--httpd PORT]\n",
 			        argv[0]);
 			return 2;
 		}
@@ -313,6 +323,14 @@ int main(int argc, char *argv[]) {
 	ui_core_init();
 	advance(100);
 
+	if (httpd_port) {
+		unsigned count;
+
+		if (httpd_start(httpd_port) < 0 || httpd_status(&httpd_port, &count) < 0) {
+			fprintf(stderr, "ui_host: the test HTTP server did not start\n");
+			return 2;
+		}
+	}
 	FILE *f = fopen(walk, "r");
 	if (!f) {
 		fprintf(stderr, "ui_host: %s: %s\n", walk, strerror(errno));
@@ -328,6 +346,15 @@ int main(int argc, char *argv[]) {
 			continue;
 		if (hash)
 			*hash = '\0';
+		if (httpd_port) {
+			char *at;
+			while ((at = strstr(line, "{httpd}"))) {
+				char tail[256];
+				snprintf(tail, sizeof(tail), "%s", at + 7);
+				snprintf(at, sizeof(line) - (size_t)(at - line), "127.0.0.1:%u%s", httpd_port,
+				         tail);
+			}
+		}
 		int ac = split(line, av, 16);
 		if (!ac)
 			continue;
@@ -380,7 +407,9 @@ int main(int argc, char *argv[]) {
 				fail(walk, lineno, msg);
 			}
 		} else if (!strcmp(av[0], "wait") && ac == 2) {
-			advance((uint32_t)strtoul(av[1], NULL, 10));
+			uint32_t ms = (uint32_t)strtoul(av[1], NULL, 10);
+			advance(ms);
+			usleep(ms * 200); /* and a fifth of it in real time, for a thread of an app's */
 		} else if (!strcmp(av[0], "await") && ac == 2) {
 			char path[96];
 			uint32_t waited = 0;
@@ -388,11 +417,17 @@ int main(int argc, char *argv[]) {
 			        ui_front_path(path, sizeof(path))) {
 				advance(10);
 				waited += 10;
+				usleep(1000); /* real time for a thread of an app's (a download) */
 			}
 			if (strcmp(path, av[1])) {
 				snprintf(msg, sizeof(msg), "front is %s after 10 s, expected %s", path, av[1]);
 				fail(walk, lineno, msg);
 			}
+		} else if (!strcmp(av[0], "ui") && ac >= 2) {
+			/* A UI console command, on the UI thread as on the phone. */
+			if (ui_core_command(ac - 1, av + 1) < 0)
+				fail(walk, lineno, "command failed");
+			advance(100);
 		} else if (!strcmp(av[0], "expect") && ac == 2) {
 			char path[96];
 			ui_front_path(path, sizeof(path));
@@ -427,6 +462,8 @@ int main(int argc, char *argv[]) {
 		}
 	}
 	fclose(f);
+	if (httpd_port)
+		httpd_stop();
 	lv_mem_monitor_t mon;
 	lv_mem_monitor(&mon);
 	printf("ui_host %s: %d screenshots, LVGL heap max used %lu of %lu bytes\n", UI_DENSITY, shots,
