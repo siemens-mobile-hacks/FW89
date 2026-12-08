@@ -10,7 +10,7 @@
                       [--sdcard DIR|IMG] [--data-dir DIR] [--no-samples] [-- QEMU args]
   tools/fw89.py mklfs --board B [--debug] --out IMG [--dir DIR]
   tools/fw89.py clean [--board B] [--debug]
-  (build, flash, run and clean take --telephony mobile|modem)
+  (build, flash, run and clean take --telephony mobile|modem, and --java: doc/java.md)
 
 build (config fw89, the default), following doc/spikes/S0.1-nuttx.md:
   1. boardgen into OUT/gen;
@@ -34,6 +34,11 @@ and the firmware formats it at boot. flash writes OUT/flash.bin and OUT/data.lfs
 -data-staging (scripts/check.sh's tests, which run in parallel, each have their own).
 OUT is build/<board> (release) or build/<board>-debug (--debug, NuttX config fw89-debug).
 --config nsh builds NuttX's own image with NSH for bring-up: OUT/nuttx-nsh.elf and .img.
+--java links phoneME's CLDC 1.1 VM with javad (services/java), FW89's host of it: the image is
+then GPL-2.0 as a whole (D61), a prototype for the emulator and not a release. OUT gets the
+suffix -java, and tools/java/build_phoneme.py builds the VM into OUT/phoneme first (it needs
+JDK 8, a 32-bit host gcc and the arm-none-eabi toolchain). Without it nothing changes.
+
 --telephony mobile|modem builds the Osmocom upper stack and that layer23 app in (S8.3, D30; the
 image is then AGPL-3.0): OUT gets the suffix -tel-<app>, NuttX gets configs/telephony.defconfig,
 and the sources come from tools/telephony/fetch_osmocom.py. Without it nothing changes.
@@ -75,6 +80,7 @@ TELEPHONY_FRAGMENT = NUTTX_CONFIGS / 'telephony.defconfig'
 OSMOCOM_SRC = ROOT / 'build/osmocom-src'
 VERBOSE = False
 TELEPHONY = None
+JAVA = False
 RAM = False
 CARD_WRITE = False
 RAM_SAMPLES = False
@@ -120,6 +126,8 @@ def out_dir(board, debug):
             name += '-samples'
     if debug:
         name += '-debug'
+    if JAVA:
+        name += '-java'
     return ROOT / 'build' / (f'{name}-tel-{TELEPHONY}' if TELEPHONY else name)
 
 
@@ -365,6 +373,16 @@ def build_fw89(board, debug, fresh, jobs):
         shutil.copyfile(nuttx / 'arch/arm/src/head.o', head)
     ldscript = preprocess_ldscript(export, tree / 'ld.script')
 
+    java_args = []
+    if JAVA:
+        # phoneME's VM, built with its own build system into OUT/phoneme (doc/java.md).
+        log(f'phoneME CLDC VM ({board})')
+        phoneme = out / 'phoneme'
+        run([sys.executable, ROOT / 'tools/java/build_phoneme.py', '--board', board,
+             '--nuttx-include', export / 'include', '--out', phoneme, f'-j{jobs}'], cwd=ROOT,
+            logfile=logfile, env=nuttx_env())
+        java_args = ['-DFW89_JAVA=ON', f'-DFW89_PHONEME={phoneme}']
+
     log(f'CMake userland ({board} {"debug" if debug else "release"})')
     cmake_dir = out / 'cmake'
     if fresh and cmake_dir.exists():
@@ -377,7 +395,7 @@ def build_fw89(board, debug, fresh, jobs):
          f'-DFW89_PYTHON={sys.executable}', f'-DFW89_TELEPHONY={TELEPHONY or "OFF"}',
          f'-DFW89_OSMOCOM_SRC={OSMOCOM_SRC}', f'-DFW89_RAMBOOT={"ON" if RAM else "OFF"}',
          f'-DFW89_RAMBOOT_CARD_WRITE={"ON" if CARD_WRITE else "OFF"}',
-         f'-DFW89_RAMBOOT_SAMPLES={"ON" if RAM_SAMPLES else "OFF"}'])
+         f'-DFW89_RAMBOOT_SAMPLES={"ON" if RAM_SAMPLES else "OFF"}'] + java_args)
     run(['cmake', '--build', cmake_dir, '--parallel', str(jobs)])
 
     if RAM:
@@ -633,6 +651,9 @@ def main():
                             help='fw89 (default) or nsh (NuttX with NSH, for bring-up)')
         sp.add_argument('--telephony', choices=TELEPHONY_APPS,
                         help='build the Osmocom upper stack and this layer23 app in (AGPL-3.0)')
+        sp.add_argument('--java', action='store_true',
+                        help='link phoneME\'s CLDC VM and javad: a GPL-2.0 prototype image '
+                             '(doc/java.md); build/<board>[-debug]-java')
         sp.add_argument('-j', '--jobs', type=int, default=os.cpu_count() or 4)
         sp.add_argument('-v', '--verbose', action='store_true', help='show every command\'s output')
 
@@ -689,16 +710,20 @@ def main():
                     help='only the release directory')
     sp.add_argument('--telephony', choices=TELEPHONY_APPS,
                     help='the directories of a telephony build')
+    sp.add_argument('--java', action='store_true', help='the directories of a --java build')
     sp.set_defaults(func=cmd_clean)
 
     a = p.parse_args()
     VERBOSE = getattr(a, 'verbose', False)
     TELEPHONY = getattr(a, 'telephony', None)
+    JAVA = bool(getattr(a, 'java', False))
     RAM = getattr(a, 'ram', False)
     CARD_WRITE = getattr(a, 'card_write', False)
     RAM_SAMPLES = getattr(a, 'samples', False)
     if TELEPHONY and (getattr(a, 'config', 'fw89') != 'fw89' or RAM):
         sys.exit('fw89: error: --telephony applies to the fw89 flash configuration only')
+    if JAVA and (getattr(a, 'config', 'fw89') != 'fw89' or RAM):
+        sys.exit('fw89: error: --java applies to the fw89 flash configuration only')
     if getattr(a, 'config', 'fw89') == 'bare' and a.cmd != 'build':
         sys.exit('fw89: error: --config bare is only built (os/bare/build.sh)')
     if CARD_WRITE and not RAM:

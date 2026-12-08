@@ -10,7 +10,7 @@
  * (BUS_TOPIC_BATTERY, doc/powerd.md); the registration, the operator and the signal from
  * services/telephony (BUS_TOPIC_TELEPHONY, telephony builds only). "ui-status batt= /
  * charging=" still overrides powerd for tests; "ui-status signal= / operator=" fakes the
- * registration.
+ * registration; output and state of the Java host (BUS_TOPIC_JAVA, fw89/java.h).
  */
 #pragma once
 
@@ -30,6 +30,7 @@ enum fw89_event_type {
 	FW89_EV_TELEPHONY, /* the registration, the operator or the signal changed (below) */
 	FW89_EV_PIN,       /* the SIM's answer to fw89_telephony_pin() (below) */
 	FW89_EV_CALL,      /* the call changed: dialling, alerting, incoming, active, ended (below) */
+	FW89_EV_JAVA,      /* the Java host printed output or changed state (fw89/java.h) */
 };
 
 #define FW89_EV_MASK(type) (1u << (type))

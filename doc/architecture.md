@@ -38,7 +38,7 @@ os/bare/     hal/os.h for bare-metal tests                           -> hal
 | `platform/` | `hal/include/hal/*.h`, `hal/os.h` |
 | `os/nuttx/` | NuttX (`<nuttx/*>`, `<arch/*>`), `hal/`, `platform/` |
 | `lib/` | POSIX and other `lib/` only (lint rule `layering-lib`) |
-| `services/` | POSIX, `platform/` API, `lib/`, codecs (`audiod` only) |
+| `services/` | POSIX, `platform/` API, `lib/`, codecs (`audiod` only); `services/java` also the build's copy of phoneME's headers (`FW89_PHONEME/include`, outside the tree's sources) |
 | `services/init` | as services, plus `ui/include/` (it starts the UI and passes it the UI's debug commands) and `sdk/include/fw89/` (the debug builds' TLS test server shares the SDK's TLS client: its random source, and the trust it gives the test CA) |
 | `ui/` | as services, plus LVGL and `sdk/` (ui/ implements the SDK's UI calls; `sdk/src/sdk_port.h`) |
 | `sdk/src` | POSIX, `lib/`, service headers (`services/*/include`), `platform/include/` (the RTC's state, for the TLS client's dates), `sdk/` (no UI) |
@@ -499,7 +499,7 @@ The idle-screen widget, the side keys and the headset button send commands over 
 | Feature | What v1 already provides |
 |---|---|
 | Loadable apps / SDK (next) | The SDK boundary, `lib/elfload`, the app manager's app table |
-| J2ME via phoneME (D16) | javacall can be built on the SDK: canvas surfaces for LCDUI, key events with game actions, tones (MIDI to follow), files and record storage, audio through audiod. The license question must be settled first. |
+| J2ME via phoneME (D16, D61) | The CLDC 1.1 VM runs in opt-in `--java` prototype images only (phoneME is GPL-2.0-only, [java.md](java.md)): `services/java` hosts it and the SDK's `fw89/java.h` runs a jar's main class and shows its output. For MIDP later: javacall's LCD on a canvas surface, key events with game actions, tones, files and record storage, audio through audiod. How J2ME may ship is the owner's decision (D61). |
 | Telephony (after v1, D30, [plan](telephony-plan.md)) | FIQ and ITCM reserved for layer 1; DSP pipe 0 reserved; audio focus with call priority; FW89's own layer 1 in `platform/gsm-l1` and OsmocomBB layer23 + libosmo-gprs in `services/telephony` over the bus, behind a build switch (AGPL-3.0 when enabled) |
 | USB, Bluetooth | `hal/` and `platform/` slots; the emulator models neither, so these are hardware-phase work |
 

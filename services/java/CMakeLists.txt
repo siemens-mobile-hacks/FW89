@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: MIT
+#
+# services/java: javad, FW89's host of the CLDC 1.1 VM (doc/java.md). The output buffer is always
+# built (the SDK reads it); the daemon and the VM exist only with FW89_JAVA (tools/fw89.py build
+# --java), which needs tools/java/build_phoneme.py's products in FW89_PHONEME.
+add_library(fw89_java_core STATIC src/output.c)
+target_link_libraries(fw89_java_core PUBLIC fw89_bus)
+target_include_directories(fw89_java_core PUBLIC include)
+target_compile_definitions(fw89_java_core PRIVATE _POSIX_C_SOURCE=200809L)
+
+if(FW89_JAVA)
+	add_library(fw89_javad STATIC src/javad.c src/javacall.c src/vm.c)
+	target_link_libraries(fw89_javad PUBLIC fw89_java_core PRIVATE fw89_phoneme)
+	target_include_directories(fw89_javad PRIVATE "${FW89_PHONEME}/include" "${FW89_PHONEME}/javacall-inc")
+	target_compile_definitions(fw89_javad PRIVATE _POSIX_C_SOURCE=200809L)
+endif()

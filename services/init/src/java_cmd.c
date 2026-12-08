@@ -1,0 +1,90 @@
+/* SPDX-License-Identifier: MIT */
+/*
+ *   fw89 java run JAR MAIN    start the jar's main class on the VM (JAR under /data/java)
+ *   fw89 java stop            ask the running VM to stop
+ *   fw89 java status          "java: status <state> code <n> ms <n>"
+ *   fw89 java output          "java: output" followed by the VM's output since the last read
+ */
+#include <stdio.h>
+#include <string.h>
+
+#include "bus/bus.h"
+#include "java/java.h"
+
+#include "debug_cmd.h"
+
+#define TIMEOUT_MS 2000
+
+static const char *state_name(unsigned state) {
+	static const char *const names[] = {"idle", "running", "exited", "failed"};
+	return state < 4 ? names[state] : "?";
+}
+
+static int output(void) {
+	struct bus *b = bus_open(BUS_EP_TEST0, 0);
+	char buf[256];
+	size_t total = 0, n;
+	if (!b)
+		return -1;
+	printf("java: output\n");
+	while ((n = java_output_read(buf, sizeof(buf))) > 0) {
+		fwrite(buf, 1, n, stdout);
+		total += n;
+	}
+	java_output_clear_pending();
+	printf("\njava: output %lu bytes\n", (unsigned long)total);
+	bus_close(b);
+	return 0;
+}
+
+int java_cmd(int argc, char *argv[]) {
+	struct bus *b;
+	struct bus_msg reply;
+	struct java_req req;
+	struct java_status st;
+	int n;
+
+	if (argc < 2) {
+		printf("java: usage run JAR MAIN | stop | status | output\njava: FAIL usage\n");
+		return -1;
+	}
+	if (strcmp(argv[1], "output") == 0)
+		return output();
+	b = bus_open(BUS_EP_TEST0, 0);
+	if (!b) {
+		printf("java: FAIL bus\n");
+		return -1;
+	}
+	if (strcmp(argv[1], "run") == 0 && argc == 4) {
+		memset(&req, 0, sizeof(req));
+		if (strlen(argv[2]) >= sizeof(req.path) || strlen(argv[3]) >= sizeof(req.main)) {
+			printf("java: FAIL too long\n");
+			bus_close(b);
+			return -1;
+		}
+		strcpy(req.path, argv[2]);
+		strcpy(req.main, argv[3]);
+		n = bus_call(b, BUS_EP_JAVA, JAVA_REQ_RUN, &req, sizeof(req), &reply, TIMEOUT_MS);
+	} else if (strcmp(argv[1], "stop") == 0) {
+		n = bus_call(b, BUS_EP_JAVA, JAVA_REQ_STOP, NULL, 0, &reply, TIMEOUT_MS);
+	} else if (strcmp(argv[1], "status") == 0) {
+		n = bus_call(b, BUS_EP_JAVA, JAVA_REQ_STATUS, NULL, 0, &reply, TIMEOUT_MS);
+	} else {
+		printf("java: FAIL usage\n");
+		bus_close(b);
+		return -1;
+	}
+	bus_close(b);
+	if (n < 0) {
+		printf("java: FAIL %d\n", n);
+		return -1;
+	}
+	memset(&st, 0, sizeof(st));
+	if ((size_t)n >= sizeof(st))
+		memcpy(&st, reply.data, sizeof(st));
+	if (st.state != JAVA_IDLE || st.code)
+		printf("java: status %s code %d ms %lu\n", state_name(st.state), st.code,
+		        (unsigned long)st.ms);
+	printf("java: %s\n", reply.h.status ? "FAIL" : "OK");
+	return reply.h.status;
+}

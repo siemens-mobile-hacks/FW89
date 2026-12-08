@@ -20,6 +20,7 @@ add_library(fw89_sdk_impl STATIC
 	src/api_table.c
 	src/audio.c
 	src/fs.c
+	src/java.c
 	src/media.c
 	src/port.c
 	src/settings.c
@@ -32,7 +33,7 @@ add_library(fw89_sdk_impl STATIC
 add_dependencies(fw89_sdk_impl fw89_sdk_api_check)
 target_include_directories(fw89_sdk_impl PUBLIC src PRIVATE . "${CMAKE_CURRENT_BINARY_DIR}")
 target_link_libraries(fw89_sdk_impl PUBLIC fw89_sdk PRIVATE fw89_settings fw89_safefile fw89_path
-	fw89_text fw89_bus fw89_audiod fw89_mediad fw89_platform PRIVATE fw89_mbedtls)
+	fw89_text fw89_bus fw89_audiod fw89_mediad fw89_platform fw89_java_core PRIVATE fw89_mbedtls)
 if(FW89_TELEPHONY)
 	target_link_libraries(fw89_sdk_impl PRIVATE fw89_telephony_if)
 else()

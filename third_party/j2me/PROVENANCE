@@ -45,3 +45,8 @@ Local changes (patches/, applied to the copy):
                                                x87 instructions for i486
            The build also needs a prebuilt preverify under cldc/build/share/bin/linux_i386/
            (the copy gets FW89's own build of preverifier/ instead of the shipped binary).
+
+           What current tools needed, beyond the patch: the generators are built with -O0 (the
+           ROM generator's C interpreter crashes under -O2: a SIGSEGV near address 0x70), the
+           build runs under setarch linux32 (the generators have x86-32 stubs only), and the
+           wrapper compilers take care of the rest (see tools/java/build_phoneme.py).

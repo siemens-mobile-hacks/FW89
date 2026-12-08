@@ -1084,3 +1084,37 @@ editor"):*
   plus `« » №`, in rows of seven with an address's characters first; the stock's dialog for
   them was not found, so the order is FW89's. A FAT name's sheet leaves out what FAT forbids,
   as the 0 key's cycle does.
+
+## D61. J2ME: phoneME's CLDC VM as an opt-in prototype; the licence facts (J2ME)
+
+*Task agent, 2026-12-08, from the J2ME task's report; D16 asked for phoneME. Facts in
+[java.md](java.md) and `third_party/j2me/PROVENANCE`.*
+- **The licence was checked in the fetched source** (`third_party/phoneme`, the java.net
+  `phoneme~svn` archive as [magicus/phoneME](https://github.com/magicus/phoneME), commit
+  `5a13f65`). It is **GPL-2.0-only**: `legal/license.txt` is GPLv2 with no "or later" and no
+  Classpath exception. `www/license_mr4.txt` adds Sun's "Assembly Exception", whose words cover
+  only linking with Sun's own "Designated Exception Modules" and say that "the terms and
+  conditions of GPL2 cover the whole combination" for everything else. D16's and the ecosystem
+  survey's "GPLv2-only" was right; the hope that the Classpath exception might apply was wrong.
+- **D6's rule stands:** a GPL-2.0-only VM is never linked into a release next to Apache-2.0
+  NuttX. The VM is therefore built and linked **only on request** (`tools/fw89.py build
+  --java`; `build/<board>[-debug]-java/`), such images are marked as GPL-2.0 prototypes for the
+  emulator, and About lists phoneME in them alone. The default images and their goldens do not
+  change.
+- **How J2ME may ship is the owner's decision**, to be taken before anything with the VM is
+  distributed: a separately loaded VM module (the apps region and `lib/elfload` exist, D43), or
+  another VM under a permissive licence, or the owner accepting a GPL-2.0 firmware.
+- **The VM is phoneME's CLDC HotSpot Implementation 1.1** (the C++ interpreter of `cldc/`, the
+  family of the stock firmware's "Sun CLDC HotSpot VM", built through its javacall port with
+  PCSL). The "CLDC RI" C interpreter that D16's brief mentions is not in phoneME's tree (it was
+  Sun's binary distribution); the KVM-style C code in phoneME is only its ROM generator and the
+  preverifier.
+- **FW89's own parts are MIT:** the host of the VM (`services/java`: the `JVMSPI` functions,
+  the javacall functions it calls, the daemon), the SDK's calls (`fw89/java.h`, SDK 0.8), the
+  app, the build scripts and the test programs. They include phoneME's headers, so they too are
+  part of the GPL-2.0 prototype images, not of the default ones.
+- **Scope of the prototype:** the VM with the ROMized CLDC class library, run in slave mode as
+  MIDP's host runs it, a jar's main class on a thread of javad's, its output on the screen and
+  the console. MIDP 2.0 (LCDUI, MIDlets, RMS, the AMS) is not ported: it is the next step,
+  with its plan in java.md.
+

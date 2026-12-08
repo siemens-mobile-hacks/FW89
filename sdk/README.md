@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: MIT -->
-# FW89 SDK v0.5
+# FW89 SDK v0.8
 
 The SDK is everything an app in `apps/` may use: the headers in `sdk/include/fw89` and POSIX.
 The build rejects any other include from an app (`tools/check_includes.py`, layer `apps`), so an
@@ -101,6 +101,7 @@ An app may also have a console command of its own for debug builds, `command` in
 | `fs.h` | `/data` and `/card`; an app's files (`fw89_fs_app_path`: `/data/apps/<id>.<name>`), safe replacement (whole or in steps, never half-written after a power cut), opening with recovery; path helpers (join, name, parent, extension, within) |
 | `audio.h` | Playback control on audiod (open, play, pause, stop, seek, state), volume (15 steps on audiod's 0-20), equaliser presets, beeps |
 | `media.h` | The music library (mediad): views (songs, artists, albums, genres, folders, playlists and their songs, the queue), songs and groups with their tags, covers at the theme's sizes, paths; the queue: play a view from a song, play a file, play/pause, next, previous, jump, enqueue (next or last), remove, clear, shuffle, repeat; what is playing (`fw89_media_now`) |
+| `java.h` | Java: a jar's main class on the phone's CLDC 1.1 VM (`fw89_java_run`, `fw89_java_stop`, `fw89_java_status`), what it printed (`fw89_java_output`); `FW89_EV_JAVA` in `bus.h` (opt-in `--java` images only, doc/java.md) |
 | `tls.h` | A TLS 1.2/1.3 client for a socket of the app's (`fw89_tls_new`, `fw89_tls_open` in steps until the handshake is done, `fw89_tls_read`, `fw89_tls_write`, `fw89_tls_close`), the certificate verified against the phone's root bundle, the host name and the clock, with the reason when it refused (`fw89_tls_error`, `fw89_tls_error_text`); a root to trust until the next start (`fw89_tls_trust`); random bytes (`fw89_tls_random`). On Mbed TLS, with no thread of its own (doc/browser.md) |
 
 ### Where the phone's settings live
@@ -145,6 +146,10 @@ something, the major; `sdk/README.md` lists what each version added.
 - **0.7** (HTTPS): `tls.h`: `fw89_tls_trust`, `fw89_tls_new`, `fw89_tls_open`, `fw89_tls_read`,
   `fw89_tls_write`, `fw89_tls_close`, `fw89_tls_error`, `fw89_tls_error_text`,
   `fw89_tls_random`: the TLS client the browser's `https://` runs on.
+
+- **0.8** (J2ME): `java.h`: `fw89_java_run`, `fw89_java_stop`, `fw89_java_status`,
+  `fw89_java_output`, `FW89_EV_JAVA`: the CLDC 1.1 VM host javad (doc/java.md). Only `--java`
+  prototype images have the VM; elsewhere the calls fail with -ENOENT.
 
 ## The function table
 

@@ -826,6 +826,18 @@ python3 tools/fw89.py run --board el71 --telephony mobile --data-dir DIR --secon
   runs Osmocom's network elements (osmocom-latest apt packages) on 127.0.89.1, with FW89's host
   build of layer23 on `virtphy` (`build/osmocom-host/`, `build/osmocom-net/`).
 
+### Java builds (`--java`)
+
+`tools/fw89.py build|flash|run --java` adds phoneME's CLDC 1.1 VM and javad to the image
+(doc/java.md, D61): OUT gets the suffix `-java`, `tools/java/build_phoneme.py` builds the VM and
+PCSL into `OUT/phoneme` first (it needs JDK 8, `gcc-multilib`, `g++-multilib` and GNU make, and
+runs the build under `setarch linux32`), and CMake links them as `third_party/j2me`. The image
+is then GPL-2.0 as a whole: a prototype for the emulator, not a release. Without `--java`
+nothing changes. The jars go into `/data/java` with `flash --data-dir DIR` (`DIR/java/`), each
+with a `.jad` that names its main class; `tools/java/build_midlets.py` builds FW89's test jars
+(`test/java/*.jar`) with the host's javac and phoneME's preverifier (`build/tools/preverify`).
+Console: `fw89 java run JAR MAIN`, `stop`, `status`, `output`.
+
 ### NuttX side
 
 - The chip is `os/nuttx/arch/pmb887x/` and the board `os/nuttx/boards/pmb887x/`, both "custom"
