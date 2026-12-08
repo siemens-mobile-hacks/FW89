@@ -12,7 +12,7 @@ yet: `http://example.com/` through the emulator's network.
 | Screen | What |
 |---|---|
 | **Address** (`browser/address`, the app's first screen) | the current address; *Go* (left softkey or Centre) opens the multi-tap editor with it; a line under it says what was loaded last ("836 B · 4 links") or why nothing was. Starts at `http://example.com/`. |
-| **Editor** (`browser/editor`, the UI's own) | the address, up to 255 characters; Done validates it: `http://host[:port]/path`, the scheme may be left out, `https://` is refused with a hint (no TLS stack), fragments are dropped, the host is lower-cased, userinfo is ignored. |
+| **Editor** (`browser/editor`, the UI's own) | the address, up to 255 characters; Done validates it: `http://host[:port]/path`, the scheme may be left out, `https://` is refused with a hint (no TLS stack), fragments are dropped, the host is lower-cased, userinfo is ignored. Typing it: `:` is the 14th and `/` the 13th character of key 0 (the stock's punctuation key, `.,?!'"0+-()@/:_`), or the first two symbols of the `*` sheet; `?`, `=`, `+`, `&`, `%`, `#`, `@`, `~`, `_`, `-` and `.` are on the sheet's first two rows as well. |
 | **Page** (`browser/page`) | the page as text in a scrolling view (Up/Down: three lines); the header shows the address (an ellipsis when long) and a pill with the size, the HTTP status when it isn't 200 ("HTTP 404") or "2/5" when the text runs over several pages (Left/Right turn them). *Links* (left softkey or Centre) opens a sheet with the numbered links; choosing one loads it. Right softkey or END goes back to the address. |
 
 A download runs on a thread behind the progress dialog (*Loading*, with *Resolving…*,
@@ -113,7 +113,9 @@ net: OK
   - `ui.browser.<board>`: `test/ui/browser.walk` in the UI runner with `--httpd PORT` (the test
     server in-process, port 18080 for the EL71 and 18081 for the S75: the port is in the
     screenshots), against `test/host/ui/goldens/<board>/browser-*.png`: the page, the links
-    sheet, the address, the editor, a 404, a redirect, the error dialog, the empty page.
+    sheet, the address, the editor (with its symbol sheet, `/` inserted and `:` typed on
+    key 0: `browser-editor-symbols`, `browser-editor-slash-colon`), a 404, a redirect, the
+    error dialog, the empty page.
 - **Emulator**, `emu_test browser` (`test/emu/browser_test.py`, check.sh `emu_tests`): the
   plain debug image; `fw89 net status` (the loopback up), `fw89 httpd start`, the same walk with
   `{httpd}` = `127.0.0.1:80` against `test/emu/<board>/goldens/browser-*.png`. The walk's

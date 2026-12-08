@@ -247,7 +247,7 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
 .pop{position:relative;background:var(--c-raised);border-top:1px solid var(--c-line);border-radius:var(--r3) var(--r3) 0 0;padding-top:var(--g1);box-shadow:0 -1px 0 var(--c-line)}
 .pop .pt{font-size:var(--cap-fs);font-family:var(--cap-ff);line-height:var(--cap-lh);font-weight:600;color:var(--c-text2);padding:var(--g1) var(--pad) var(--g1)}
 .pop .rw{padding-right:var(--pad)}
-.symg{display:grid;grid-template-columns:repeat(6,1fr);padding:0 var(--pad) var(--g2);gap:1px}
+.symg{display:grid;grid-template-columns:repeat(7,1fr);padding:0 var(--pad) var(--g2);gap:1px}
 .symg span{height:calc(var(--row1) - 2px);display:grid;place-items:center;font-size:var(--body-fs);border-radius:var(--r1)}
 .symg span.f{background:var(--c-accent);color:var(--c-onAccent)}
 .dlg{position:relative;width:calc(var(--W) - 2 * var(--pad));max-height:calc(100% - 2 * var(--pad));background:var(--c-raised);border:1px solid var(--c-line);border-radius:var(--r3);padding:var(--g3);display:flex;flex-direction:column;gap:var(--g2);overflow:hidden}
@@ -292,6 +292,7 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
 .hints{display:grid;grid-template-columns:1fr 1fr;gap:var(--g1) var(--g3);font-size:var(--cap-fs);font-family:var(--cap-ff);line-height:var(--cap-lh);color:var(--c-text2)}
 .hints span{display:flex;gap:var(--g2);align-items:center;white-space:nowrap;overflow:hidden}
 .hints .kc{font-size:var(--cap-fs);font-family:var(--cap-ff);line-height:var(--cap-lh)}
+.hints .kc.hold{box-shadow:inset 0 -2px 0 var(--c-accent)}
 /* date and time editors */
 .dte{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:var(--g3);padding:0 var(--pad)}
 .dtf{display:flex;align-items:center;gap:var(--g1);font-family:var(--hl-ff);font-size:var(--hl-fs);line-height:var(--hl-lh);font-weight:600;font-variant-numeric:tabular-nums}
@@ -668,13 +669,17 @@ const LIC = [
 	['SpeexDSP', 'BSD-3-Clause', 'Copyright (C) 2007-2008 Jean-Marc Valin'], ['TJpgDec', 'ChaN', 'Copyright (C) 2021 ChaN'], ['lodepng', 'zlib', 'Copyright (c) 2005-2018 Lode Vandevenne'],
 ];
 const MIT = 'Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.';
+/* The EL71 stock's cycles (doc/ui/README.md, "Letters"): the stock's Cyrillic one carries the Latin letters after the digit. */
 const MT = {
-	en: {1: ".,-_!'()&@1", 2: 'abc2äàáâåæç', 3: 'def3éèêë', 4: 'ghi4íìîï', 5: 'jkl5', 6: 'mno6ñóòôöø', 7: 'pqrs7ß', 8: 'tuv8úùûü', 9: 'wxyz9ý', 0: ' 0'},
-	ru: {1: ".,-_!'()&@1", 2: 'абвг2', 3: 'деёжз3', 4: 'ийкл4', 5: 'мноп5', 6: 'рсту6', 7: 'фхцч7', 8: 'шщъы8', 9: 'ьэюя9', 0: ' 0'},
+	en: {0: ".,?!'\"0+-()@/:_", 1: ' 1', 2: 'abc2äàæåç', 3: 'def3éè', 4: 'ghi4ì', 5: 'jkl5', 6: 'mno6öøòñ', 7: 'pqrs7ß', 8: 'tuv8üù', 9: 'wxyz9'},
+	ru: {0: ".,?!'\"0+-()@/:_", 1: ' 1', 2: 'абвг2abc', 3: 'деёжзє3def', 4: 'ийкл4ghiї', 5: 'мно5jkl', 6: 'прс6mno', 7: 'туфх7pqrs', 8: 'цчшщъ8tuv', 9: 'ыьэюя9wxyz'},
 };
-const SYM = ".,-_!'()&@+=;#$%~[]{}^«»№€".split('');
-const MODES = ['Abc', 'abc', 'ABC', '123'];
+const FAT_FORBIDDEN = /[\\/:*?"<>|]/;
+const SYM = "/:?*=+&%#@~_-.,!'\"();<>|\\^[]{}$€№«»".match(/./gu);
+const SYM_COLS = 7;
+const MODES = ['Abc', 'abc', 'ABC']; /* #: the case; hold #: 123 */
 const modeLabel = (m, lang) => m === '123' ? '123' : lang === 'ru' ? {Abc: 'Абв', abc: 'абв', ABC: 'АБВ'}[m] : m;
+const LANG_CODE = {en: 'EN', ru: 'RU'};
 
 /* ---------- state ---------- */
 function makeFS() {
@@ -1313,7 +1318,7 @@ def('ed', {
 		const pend = ed.pend ? `${esc(before.slice(0, -1))}<span class="pd">${esc(before.slice(-1))}</span>` : esc(before);
 		const set = ed.pend ? MT[ed.lang][ed.pend.key] : '';
 		const cands = ed.pend ? `<div class="cand">${[...set].map((c, i) => `<span class="${i === ed.pend.idx ? 'f' : ''}${c === ' ' ? ' spc' : ''}">${c === ' ' ? '' : esc(ed.pend.up ? c.toUpperCase() : c)}</span>`).join('')}</div>`
-			: `<div class="hints"><span><span class="kc">#</span><span class="t">${L('Mode', 'Режим')}</span></span><span><span class="kc">*</span><span class="t">${L('Symbols', 'Знаки')}</span></span><span><span class="kc">0</span><span class="t">${L('Space', 'Пробел')}</span></span><span><span class="kc">1</span><span class="t">.,!?</span></span></div>`;
+			: `<div class="hints"><span><span class="kc">#</span><span class="t">${modeLabel(ed.mode, ed.lang)}</span></span><span><span class="kc">*</span><span class="t">${L('Symbols', 'Знаки')}</span></span><span><span class="kc hold">#</span><span class="t">123</span></span><span><span class="kc hold">*</span><span class="t">${LANG_CODE[ed.lang === 'en' ? 'ru' : 'en']}</span></span><span><span class="kc">0</span><span class="t">.,!?</span></span><span><span class="kc">1</span><span class="t">${L('Space', 'Пробел')}</span></span></div>`;
 		return `<div class="ed fit"><div class="fld">${pend}<i class="cur"></i>${esc(after)}<span class="c3">${esc(e.p.ext)}</span></div><div class="edm"><span class="t">${ed.lang === 'ru' ? 'RU' : 'EN'}</span><span class="t">${ed.text.length + e.p.ext.length}/255</span></div>${cands}</div>`;
 	},
 	sk: (st, e) => [DONE(), 'check', e.p.ed.text ? CLEAR() : BACK()],
@@ -1341,8 +1346,9 @@ function edKey(st, e, k, long) {
 		ed.until = Date.now() + MO.multitapCommitMs;
 		return true;
 	}
-	if (k === 'hash' && !long) { edCommit(ed); ed.mode = MODES[(MODES.indexOf(ed.mode) + 1) % 4]; return true; }
-	if (k === 'hash' && long) { edCommit(ed); ed.lang = ed.lang === 'en' ? 'ru' : 'en'; ed.mode = 'Abc'; return true; }
+	if (k === 'hash' && !long) { edCommit(ed); ed.mode = ed.mode === '123' ? (ed.beforeDigits || 'Abc') : MODES[(MODES.indexOf(ed.mode) + 1) % 3]; return true; }
+	if (k === 'hash' && long) { edCommit(ed); if (ed.mode === '123') ed.mode = ed.beforeDigits || 'Abc'; else { ed.beforeDigits = ed.mode; ed.mode = '123'; } return true; }
+	if (k === 'star' && long) { edCommit(ed); ed.lang = ed.lang === 'en' ? 'ru' : 'en'; ed.mode = 'Abc'; ed.beforeDigits = null; return true; }
 	if (k === 'star') { edCommit(ed); openSym(st, e); return true; }
 	if (k === 'rsk' && ed.text) { edCommit(ed); if (ed.cur > 0) { ed.text = ed.text.slice(0, ed.cur - 1) + ed.text.slice(ed.cur); ed.cur--; } return true; }
 	if (k === 'left') { edCommit(ed); ed.cur = Math.max(0, ed.cur - 1); return true; }
@@ -1366,6 +1372,8 @@ function edSave(st, e) {
 	toast(st, e.p.mode === 'rename' ? L('Renamed', 'Переименовано') : L('Folder created', 'Папка создана'));
 }
 function openSym(st, e) { st.pop = {sym: true, f: 0, ed: e}; }
+/* A FAT name's sheet leaves out what FAT forbids. */
+const symList = e => e.p.mode === 'rename' ? SYM.filter(c => !FAT_FORBIDDEN.test(c)) : SYM;
 
 /* browser (apps/browser, doc/browser.md): the test page of the phone's own server as the text
    the browser makes of it (the goldens), its links, a 404 and a page that can't be loaded */
@@ -1556,7 +1564,7 @@ function openPop(st, title, build) { st.pop = {title, build, f: 0}; }
 function popHtml(st, d) {
 	const p = st.pop;
 	if (p.sym) {
-		return `<div class="ov"><div class="scrim"></div><div class="pop"><div class="pt t">${L('Symbols', 'Знаки')}</div><div class="symg">${SYM.map((c, i) => `<span class="${i === p.f ? 'f' : ''}">${esc(c)}</span>`).join('')}</div></div></div>`;
+		return `<div class="ov"><div class="scrim"></div><div class="pop"><div class="pt t">${L('Symbols', 'Знаки')}</div><div class="symg">${symList(p.ed).map((c, i) => `<span class="${i === p.f ? 'f' : ''}">${esc(c)}</span>`).join('')}</div></div></div>`;
 	}
 	const it = p.build(st), R = D(d), maxH = R.screen.height - R.bar.status - R.bar.softkey - R.type.caption.line - 2 * R.space.xs - 4;
 	const n = Math.min(it.length, Math.floor(maxH / R.row.single)), s0 = clamp(p.f - Math.floor(n / 2), 0, it.length - n);
@@ -1566,10 +1574,10 @@ function popHtml(st, d) {
 function popKey(st, k) {
 	const p = st.pop;
 	if (p.sym) {
-		const n = SYM.length;
+		const list = symList(p.ed), n = list.length;
 		if (k === 'left') p.f = (p.f + n - 1) % n; else if (k === 'right') p.f = (p.f + 1) % n;
-		else if (k === 'up') p.f = (p.f + n - 6) % n; else if (k === 'down') p.f = (p.f + 6) % n;
-		else if (k === 'ok' || k === 'lsk') { edIns(p.ed.p.ed, SYM[p.f]); st.pop = null; }
+		else if (k === 'up') p.f = (p.f + n - SYM_COLS) % n; else if (k === 'down') p.f = (p.f + SYM_COLS) % n;
+		else if (k === 'ok' || k === 'lsk') { edIns(p.ed.p.ed, list[p.f]); st.pop = null; }
 		else if (k === 'rsk' || k === 'end' || k === 'star') st.pop = null;
 		return;
 	}
@@ -2035,7 +2043,7 @@ const TILES = [
 	['Files', 'rename', 'Rename, Russian letters', st => { push(st, 'fm'); push(st, 'dir', {p: ['4']}); push(st, 'dir', {p: ['4', 'Music']}, 8); push(st, 'ed', {mode: 'rename', p: ['4', 'Music'], name: 'Земфира – Хочешь.mp3', ext: '.mp3', ed: ed('Земфира – Хочешь (живо', 22, 'abc', 'ru', {key: '5', idx: 2, up: false})}); }],
 	['Files', 'rename-empty', 'Rename, field erased', st => { push(st, 'fm'); push(st, 'dir', {p: ['4']}); push(st, 'dir', {p: ['4', 'Music']}, 4); push(st, 'ed', {mode: 'rename', p: ['4', 'Music'], name: 'Björk – Jóga.flac', ext: '.flac', ed: ed('', 0, 'Abc', 'en', null)}); }],
 	['Files', 'rename-latin', 'Rename, Latin and mode', st => { push(st, 'fm'); push(st, 'dir', {p: ['4']}); push(st, 'dir', {p: ['4', 'Music']}, 4); push(st, 'ed', {mode: 'rename', p: ['4', 'Music'], name: 'Björk – Jóga.flac', ext: '.flac', ed: ed('Björk – Jóga (Live', 18, 'Abc', 'en', null)}); }],
-	['Files', 'symbols', 'Symbol table', st => { push(st, 'fm'); push(st, 'dir', {p: ['4']}); push(st, 'dir', {p: ['4', 'Music']}, 4); const e = push(st, 'ed', {mode: 'rename', p: ['4', 'Music'], name: 'Björk – Jóga.flac', ext: '.flac', ed: ed('Björk – Jóga ', 13, 'Abc', 'en', null)}); openSym(st, e); st.pop.f = 4; }],
+	['Files', 'symbols', 'Symbol table', st => { push(st, 'fm'); push(st, 'dir', {p: ['4']}); push(st, 'dir', {p: ['4', 'Music']}, 4); const e = push(st, 'ed', {mode: 'rename', p: ['4', 'Music'], name: 'Björk – Jóga.flac', ext: '.flac', ed: ed('Björk – Jóga ', 13, 'Abc', 'en', null)}); openSym(st, e); st.pop.f = 0; }],
 	['Files', 'new-folder', 'New folder', st => { push(st, 'fm'); push(st, 'dir', {p: ['4']}); editor(st, 'mkdir', ['4'], null); }],
 	['Files', 'file-info', 'File info', st => { push(st, 'fm'); push(st, 'dir', {p: ['4']}); push(st, 'dir', {p: ['4', 'Music']}, 9); push(st, 'finfo', {p: ['4', 'Music'], name: '宇多田ヒカル – 花束を君に.m4a'}); }],
 	['Files', 'folder-empty', 'Empty folder', st => { push(st, 'fm'); push(st, 'dir', {p: ['4']}); push(st, 'dir', {p: ['4', 'Downloads']}); }],

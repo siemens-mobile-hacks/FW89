@@ -990,3 +990,21 @@ it must read GPIO3's pin function back again.
 - The GPRS end-to-end test (`http://example.com/` through the emulator's slirp) is in
   `test/emu/browser_test.py --gprs` and exits 77 until the TUN has an address; check.sh runs the
   loopback part.
+
+## D58. The multi-tap editor's keys are the stock's (browser)
+
+*Task agent, 2026-12-08, from the keyboard task's report (doc/ui/README.md, "Multi-tap
+editor"):*
+- The editor's cycles are the EL71 firmware's own tables (facts with their addresses in the UI
+  README): key 0 is the punctuation key `.,?!'"0+-()@/:_`, key 1 is space then `1`, and 2–9
+  carry their accented letters after the digit; the Cyrillic table is the stock's too, with the
+  Latin letters after the digit. FW89's own additions are the upper case of the Cyrillic table
+  (the stock has none) and the two-even-rows candidate strip.
+- `#` is the letter case and a held `#` is `123`; `*` is the symbol sheet and a held `*` is the
+  other alphabet. The stock's key handler for these was not established (its editor acts on
+  its own key ids, not the key codes), so this follows the owner's request: short `#` never
+  reaches `123`, and the language switch left `#`.
+- The symbol sheet has the stock's special characters minus its currencies and Greek letters,
+  plus `« » №`, in rows of seven with an address's characters first; the stock's dialog for
+  them was not found, so the order is FW89's. A FAT name's sheet leaves out what FAT forbids,
+  as the 0 key's cycle does.
