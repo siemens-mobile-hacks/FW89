@@ -125,6 +125,30 @@ static bool set_status(const char *k, const char *v) {
 		return parse_bool(v, &ui_status.locked);
 	if (!strcmp(k, "h24"))
 		return parse_bool(v, &ui_status.h24);
+	if (!strcmp(k, "signal")) {
+		char *end;
+
+		ui_status.signal = (uint8_t)strtoul(v, &end, 10);
+		return *end == '\0' && ui_status.signal <= 4;
+	}
+	if (!strcmp(k, "registration")) {
+		/* enum fw89_registration: off, searching, unregistered, registered, roaming. */
+		static const char *const names[] = {"off", "searching", "unregistered", "registered",
+		                                    "roaming"};
+		for (uint8_t i = 0; i < 5; i++) {
+			if (!strcmp(v, names[i])) {
+				ui_status.registration = i;
+				return true;
+			}
+		}
+		return false;
+	}
+	if (!strcmp(k, "operator")) {
+		if (strlen(v) >= sizeof(ui_status.operator))
+			return false;
+		strcpy(ui_status.operator, v);
+		return true;
+	}
 	if (!strcmp(k, "play")) {
 		if (!strcmp(v, "none"))
 			ui_status.playing = -1;

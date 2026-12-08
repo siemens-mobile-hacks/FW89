@@ -5,6 +5,8 @@
  */
 #include <stdio.h>
 
+#include <fw89/bus.h>
+
 #include "ui/core.h"
 
 static uint16_t battery_icon(enum ui_color *c) {
@@ -37,6 +39,24 @@ void ui_clock_text(char *buf, size_t len) {
 }
 
 /* The status bar's children are rebuilt on every update: it has at most seven. */
+/* The signal (doc/ui/README.md, "Status bar"): four bars, the first ui_status.signal of them in
+ * the text colour, the rest dim. Only while the stack runs: no SIM, no bars. */
+static void signal_bars(lv_obj_t *bar) {
+	int32_t px = ui_icon_px(UI_IS_STATUS);
+	int32_t w = (px - 3) / 4;
+
+	if (ui_status.registration == FW89_REG_OFF)
+		return;
+	lv_obj_t *g = ui_row(bar, 1);
+	lv_obj_set_size(g, 4 * w + 3, px);
+	lv_obj_set_flex_align(g, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_END);
+	for (int i = 0; i < 4; i++) {
+		lv_obj_t *b = ui_box(g);
+		lv_obj_set_size(b, w, px * (5 + 3 * i) / 14);
+		ui_set_bg(b, i < ui_status.signal ? UI_C_TEXT : UI_C_TEXT2, LV_OPA_COVER);
+	}
+}
+
 void ui_statusbar_update(lv_obj_t *bar) {
 	bool clock = lv_obj_get_user_data(bar) != NULL;
 	char buf[16];
@@ -46,9 +66,14 @@ void ui_statusbar_update(lv_obj_t *bar) {
 		ui_clock_text(buf, sizeof(buf));
 		lv_obj_t *c = ui_label(bar, UI_T_CAPTION_STRONG, UI_C_TEXT, buf);
 		lv_obj_set_flex_grow(c, 1);
+	} else if (ui_status.registration != FW89_REG_OFF && ui_status.operator[0]) {
+		/* The idle screen: the network's name where the clock is elsewhere. */
+		lv_obj_t *c = ui_label(bar, UI_T_CAPTION_STRONG, UI_C_TEXT, ui_status.operator);
+		lv_obj_set_flex_grow(c, 1);
 	} else {
 		lv_obj_set_flex_grow(ui_box(bar), 1);
 	}
+	signal_bars(bar);
 	if (ui_status.playing >= 0)
 		ui_icon(bar, (ui_status.playing ? FW89_ICON_PLAY : FW89_ICON_PAUSE) | FW89_ICON_FILL,
 		        UI_IS_STATUS, UI_C_TEXT);

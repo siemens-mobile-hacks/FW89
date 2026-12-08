@@ -7,8 +7,10 @@
  *
  * Sources: the card from storaged (BUS_TOPIC_STORAGE); playback from audiod (BUS_TOPIC_PLAYBACK);
  * the library and the queue from mediad (BUS_TOPIC_MEDIA); battery and charger from powerd
- * (BUS_TOPIC_BATTERY, doc/powerd.md). "ui-status batt= / charging=" still overrides powerd for
- * tests.
+ * (BUS_TOPIC_BATTERY, doc/powerd.md); the registration, the operator and the signal from
+ * services/telephony (BUS_TOPIC_TELEPHONY, telephony builds only). "ui-status batt= /
+ * charging=" still overrides powerd for tests; "ui-status signal= / operator=" fakes the
+ * registration.
  */
 #pragma once
 
@@ -25,6 +27,7 @@ enum fw89_event_type {
 	FW89_EV_PLAYBACK,
 	FW89_EV_SETTING, /* a fw89_sys_set() setting changed (fw89/settings.h) */
 	FW89_EV_MEDIA,   /* the library or the queue changed (fw89/media.h) */
+	FW89_EV_TELEPHONY, /* the registration, the operator or the signal changed (below) */
 };
 
 #define FW89_EV_MASK(type) (1u << (type))
@@ -42,6 +45,18 @@ struct fw89_status {
 	bool locked;  /* the keypad */
 	bool playing; /* something is playing (the status bar's play icon) */
 	bool queued;  /* something is queued, playing or paused */
+	uint8_t registration; /* enum fw89_registration */
+	uint8_t signal;       /* 0 to 4, the status bar's bars from the serving cell's level; 0 when nothing is served */
+	char operator[17];    /* the network's name or MCC-MNC; "" when the stack is off */
+};
+
+/* The registration as services/telephony reports it (telephony/telephony.h has the same). */
+enum fw89_registration {
+	FW89_REG_OFF = 0,      /* no usable SIM, or the stack is not running */
+	FW89_REG_SEARCHING,    /* looking for a network */
+	FW89_REG_UNREGISTERED, /* a cell, but no registration */
+	FW89_REG_REGISTERED,   /* registered on the home network */
+	FW89_REG_ROAMING,      /* registered on another network */
 };
 
 struct fw89_event {
@@ -65,6 +80,11 @@ struct fw89_event {
 			bool library; /* a new library: read the views again; else the queue changed */
 			struct fw89_now now;
 		} media;
+		struct {
+			uint8_t registration; /* enum fw89_registration */
+			uint8_t signal;
+			char operator[17];
+		} telephony;
 	} u;
 };
 

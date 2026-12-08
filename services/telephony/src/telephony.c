@@ -16,6 +16,7 @@
  *   telephony: stack used=<bytes> of <bytes> (<bytes> reserved by the OS)
  *   telephony: l1 requests reset=<n> pm=<n> fbsb=<n> ... sim=<n> sched_resets=<n> | indications reset=<n> pm=<n> ...
  *   telephony: l1ctl tx=<n> tx_dropped=<n> rx=<n> rx_dropped=<n> l1_dropped=<n>
+ *   telephony: <off|searching|unregistered|registered|roaming> <operator|-> signal <0-4>
  */
 #include <errno.h>
 #include <malloc.h>
@@ -28,6 +29,7 @@
 #include <telephony/telephony.h>
 
 #include "l1.h"
+#include "status.h"
 
 #if defined(FW89_TELEPHONY_MOBILE)
 #define APP "mobile"
@@ -118,6 +120,7 @@ int telephony_start(void) {
 		pthread_detach(stack_tid);
 		if (pthread_create(&report_tid, NULL, report_thread, (void *)base) == 0)
 			pthread_detach(report_tid);
+		telephony_status_start();
 	}
 out:
 	printf("telephony: start %s %d\n", APP, ret);

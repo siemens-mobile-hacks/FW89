@@ -23,7 +23,8 @@
 	X(BUS_EP_SETTINGSD, 5, "settingsd") \
 	X(BUS_EP_TIMED,     6, "timed")     \
 	X(BUS_EP_STORAGED,  7, "storaged")  \
-	/* 8-23: future services; 24-31: tests and debug tools */ \
+	X(BUS_EP_TELEPHONY, 8, "telephony") /* telephony builds only */ \
+	/* 9-23: future services; 24-31: tests and debug tools */ \
 	X(BUS_EP_TEST0,    24, "test0")     \
 	X(BUS_EP_TEST1,    25, "test1")     \
 	X(BUS_EP_TEST2,    26, "test2")     \
@@ -36,6 +37,7 @@
 	X(BUS_TOPIC_SETTINGS, 2) /* lib/settings: SETTINGS_EVT_CHANGED */ \
 	X(BUS_TOPIC_STORAGE,  3) /* storaged: card inserted, removed, mounted */ \
 	X(BUS_TOPIC_MEDIA,    4) /* mediad: MEDIAD_EVT_LIBRARY, MEDIAD_EVT_NOW */ \
+	X(BUS_TOPIC_TELEPHONY, 5) /* services/telephony: registration, operator, signal */ \
 	X(BUS_TOPIC_TEST,    31)
 
 /*
@@ -43,7 +45,7 @@
  *   0x00xx lib/bus             0x01xx lib/settings       0x02xx powerd
  *   0x03xx mediad              0x04xx audiod (T5.2)      0x05xx decoders (T5.1, T5.1d)
  *   0x06xx storaged (T3.4)     0x07xx timed              0x08xx ui and the SDK (T4.2, T4.4)
- *   0x09xx-0xEFxx free         0xF0xx-0xFFxx tests
+ *   0x09xx telephony           0x0Axx-0xEFxx free         0xF0xx-0xFFxx tests
  */
 #define BUS_TYPES(X) \
 	X(BUS_REQ_PING,            0x0001) /* any endpoint may answer; payload echoed */ \
@@ -102,6 +104,7 @@
 	X(STORAGED_EVT_MOUNTED,    0x0641) \
 	X(STORAGED_EVT_REMOVED,    0x0642) /* /card is gone */ \
 	X(STORAGED_EVT_FAILED,     0x0643) /* a card is in but can't be used or mounted */ \
+	X(TELEPHONY_EVT_STATUS,    0x0901) /* BUS_TOPIC_TELEPHONY: struct telephony_status (telephony/telephony.h) */ \
 	X(TEST_REQ_ECHO,           0xF001) \
 	X(TEST_EVT_TICK,           0xF002) \
 	X(TEST_CMD_NOTE,           0xF003)
@@ -117,6 +120,7 @@
 	X(0x06, "storaged") \
 	X(0x07, "timed")    \
 	X(0x08, "ui")       \
+	X(0x09, "telephony") \
 	X(0xF0, "test")
 
 #define BUS_ENUM_ENTRY(name, value)         name = value,

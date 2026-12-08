@@ -158,6 +158,9 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
 .sb{height:var(--sb);flex:none;display:flex;align-items:center;gap:var(--g1);padding:0 var(--pad);font-size:var(--cap-fs);font-family:var(--cap-ff);line-height:var(--cap-lh);font-weight:600;position:relative;z-index:2}
 .sb .clk{margin-right:auto}
 .sb .pct{font-weight:600}
+.sb .sig{display:inline-flex;align-items:flex-end;gap:1px;width:calc(var(--i-st) * 0.75);height:var(--i-st);flex:none}
+.sb .sig i{flex:1;background:currentColor;border-radius:0.5px}
+.sb .sig i.o{opacity:.38}
 .hd{height:var(--hd);flex:none;display:flex;align-items:center;gap:var(--g2);padding:0 var(--pad);font-family:var(--ttl-ff);font-size:var(--ttl-fs);line-height:var(--ttl-lh);font-weight:600;border-bottom:1px solid var(--c-line)}
 .hd .ti{flex:1}
 .hd .cnt{font-size:var(--cap-fs);font-family:var(--cap-ff);line-height:var(--cap-lh);font-weight:400;color:var(--c-text2)}
@@ -687,6 +690,7 @@ function fresh() {
 		stack: [{id: 'idle', f: 0, sc: {compact: 0, regular: 0}, p: {}, app: null}],
 		bg: {music: [{id: 'np', f: 0, sc: {compact: 0, regular: 0}, p: {}, app: 'music'}]}, run: ['music'], ret: {}, sw: null,
 		power: 'on', charger: false, card: true, batt: 76, slider: true, locked: false, lockHint: 0, unlocking: false, libEmpty: false, grid: false,
+		sig: 4, op: 'Beeline',
 		modal: null, pop: null, toast: null, hud: 0, lowShown: false,
 		pl: {q: [4, 9, 1, 7, 11, 12, 5, 8], i: 0, playing: true, pos: 102, shuffle: false, repeat: 'all', eq: 'bass', vol: 9},
 		set: {tones: 4, clicks: true, bright: 4, bl: 30, autolock: 60, sliderLock: true, h24: true, tz: 180, enc: 'cp1251', lang: 'en'},
@@ -852,10 +856,14 @@ function batteryIcon(st) {
 	if (b <= 10) return I('battery-warning', 'i-st dng', 'f');
 	return I(b <= 25 ? 'battery-low' : b <= 50 ? 'battery-medium' : b <= 80 ? 'battery-high' : 'battery-full', 'i-st', 'f');
 }
+function signal(st) {
+	if (st.sig == null) return '';
+	return `<span class="sig" aria-label="signal ${st.sig} of 4">${[0, 1, 2, 3].map(i => `<i class="${i < st.sig ? '' : 'o'}" style="height:${Math.round((5 + 3 * i) / 14 * 100)}%"></i>`).join('')}</span>`;
+}
 function sb(st, d, noClock) {
 	const p = st.pl;
-	return `<div class="sb">${noClock ? '<span class="clk"></span>' : `<span class="clk t" data-live="clock">${hhmm(st)}</span>`}` +
-		(p.q.length ? I(p.playing ? 'play' : 'pause', 'i-st', 'f') : '') +
+	return `<div class="sb">${noClock ? `<span class="clk t">${esc(st.op || '')}</span>` : `<span class="clk t" data-live="clock">${hhmm(st)}</span>`}` +
+		signal(st) + (p.q.length ? I(p.playing ? 'play' : 'pause', 'i-st', 'f') : '') +
 		(st.locked ? I('lock-simple', 'i-st', 'f') : '') + (st.card ? I('sim-card', 'i-st', 'f') : '') +
 		(d === 'regular' ? `<span class="pct t">${st.batt}%</span>` : '') + batteryIcon(st) + '</div>';
 }
@@ -1982,12 +1990,13 @@ function loadTile(id, scroll) {
 function strip(d, inner, h) { return `<div class="scr ${d} th-${THEME} strip" style="height:${h || 'auto'}">${inner}</div>`; }
 function renderComp() {
 	const st = fresh(); st.set.lang = S.set.lang; LANG = st.set.lang;
-	const sbs = [['Playing, card, 76 %', s => s], ['Paused, charging', s => { s.pl.playing = false; s.charger = true; }], ['Locked, no card, 8 %', s => { s.locked = true; s.card = false; s.batt = 8; }], ['Nothing queued, 40 %', s => { s.pl.q = []; s.batt = 40; }]];
+	const sbs = [['Playing, card, 76 %', s => s], ['Paused, charging', s => { s.pl.playing = false; s.charger = true; }], ['Locked, no card, 8 %', s => { s.locked = true; s.card = false; s.batt = 8; }], ['Nothing queued, 40 %', s => { s.pl.q = []; s.batt = 40; }],
+		['Idle screen: the operator instead of the clock', s => s, true], ['Searching (no service), idle', s => { s.sig = 0; s.op = ''; }, true], ['Limited service, 1 bar, idle', s => { s.sig = 1; s.op = ''; }, true]];
 	const sks = [[OPT(), 'check', BACK()], [OPT(), 'pause', BACK()], [L('Delete', 'Удалить'), '', CANCEL()], [DONE(), 'check', CANCEL()]];
 	let h = '';
 	for (const d of DENS) {
 		h += `<div class="cbox"><h3>${DEV[d]} · ${d}</h3>`;
-		h += sbs.map(([n, f]) => { const s = fresh(); s.set.lang = st.set.lang; f(s); return `<div class="crow"><span>Status bar: ${esc(n)}</span>${strip(d, sb(s, d))}<span class="z2">${strip(d, sb(s, d))}</span></div>`; }).join('');
+		h += sbs.map(([n, f, nc]) => { const s = fresh(); s.set.lang = st.set.lang; f(s); return `<div class="crow"><span>Status bar: ${esc(n)}</span>${strip(d, sb(s, d, nc))}<span class="z2">${strip(d, sb(s, d, nc))}</span></div>`; }).join('');
 		h += sks.map(k => `<div class="crow"><span>Softkeys</span>${strip(d, sk(...k))}<span class="z2">${strip(d, sk(...k))}</span></div>`).join('');
 		const tst = `<div class="ov" style="position:static"><div class="toast">${I('check-circle', 'i-in', 'f')}<span>${esc(pl(3, 'file copied', 'files copied', 'файл скопирован', 'файла скопировано', 'файлов скопировано'))}</span></div></div>`;
 		h += `<div class="crow"><span>Toast</span>${strip(d, tst)}<span class="z2">${strip(d, tst)}</span></div>`;

@@ -48,7 +48,8 @@ foreach(board el71 s75)
 	target_include_directories(${name} PRIVATE "${FW89_ROOT}/ui/include" "${FW89_ROOT}/sdk/include"
 		"${FW89_ROOT}/sdk" "${FW89_ROOT}/sdk/src" "${FW89_ROOT}/services/storaged/include" "${gen}"
 		"${FW89_ROOT}/services/audiod/include" "${FW89_ROOT}/services/mediad/include"
-		"${FW89_ROOT}/services/powerd/include" "${FW89_ROOT}/platform/include")
+		"${FW89_ROOT}/services/powerd/include" "${FW89_ROOT}/services/telephony/include"
+		"${FW89_ROOT}/platform/include")
 	target_compile_definitions(${name} PRIVATE _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE)
 	target_compile_options(${name} PRIVATE -g -O1 ${UI_WARNINGS} ${UI_SANITIZE})
 	target_link_options(${name} PRIVATE ${UI_SANITIZE})

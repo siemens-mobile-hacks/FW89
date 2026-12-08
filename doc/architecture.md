@@ -418,7 +418,7 @@ PMIC traces.
 - **Messages:** small (≤64 bytes) and fixed-format. They carry IDs and paths, never pointers into
   another service's memory.
 - **Patterns:** request/reply, plus publish/subscribe topics (battery, playback state, settings
-  changes).
+  changes; in telephony builds the registration, for the status bar).
 - **UI loop:** the UI thread drains its queue between LVGL timer runs.
 
 ### UI

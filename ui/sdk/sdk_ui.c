@@ -18,6 +18,7 @@
 #include <powerd/powerd.h>
 #include <settings/settings.h>
 #include <storaged/storaged.h>
+#include <telephony/telephony.h>
 
 #include <fw89/bus.h>
 #include <fw89/canvas.h>
@@ -200,6 +201,9 @@ void fw89_status_get(struct fw89_status *out) {
 	out->locked = ui_status.locked;
 	out->playing = ui_status.playing == 1;
 	out->queued = ui_status.playing >= 0;
+	out->registration = ui_status.registration;
+	out->signal = ui_status.signal;
+	memcpy(out->operator, ui_status.operator, sizeof(out->operator));
 }
 
 void ui_sdk_status_events(void) {
@@ -233,6 +237,15 @@ void ui_sdk_status_events(void) {
 		ev.u.playback.state = now.playing  ? FW89_PLAY_PLAYING
 		                      : now.queued ? FW89_PLAY_PAUSED
 		                                   : FW89_PLAY_STOPPED;
+		deliver(&ev);
+	}
+	if (now.registration != last.registration || now.signal != last.signal ||
+	    strcmp(now.operator, last.operator) != 0) {
+		memset(&ev, 0, sizeof(ev));
+		ev.type = FW89_EV_TELEPHONY;
+		ev.u.telephony.registration = now.registration;
+		ev.u.telephony.signal = now.signal;
+		memcpy(ev.u.telephony.operator, now.operator, sizeof(ev.u.telephony.operator));
 		deliver(&ev);
 	}
 	last = now;
@@ -471,10 +484,32 @@ static bool media_in(const struct bus_msg *m) {
 	return true;
 }
 
+/* --- telephony (telephony/telephony.h) ------------------------------------------------------ */
+
+static bool telephony_in(const struct bus_msg *m) {
+	if (m->h.kind != BUS_K_EVENT || m->h.type != TELEPHONY_EVT_STATUS)
+		return false;
+	struct telephony_status st;
+	memcpy(&st, m->data, sizeof(st));
+	if (ui_test.trace)
+		printf("ui: telephony %u %s signal %u\n", st.registration, st.operator, st.signal);
+	ui_status.registration = st.registration;
+	ui_status.signal = st.signal;
+	memcpy(ui_status.operator, st.operator, sizeof(ui_status.operator));
+	return true;
+}
+
 void ui_sdk_bus_in(const struct bus_msg *m) {
 	if (powerd_in(m))
 		return;
 	uint16_t block = m->h.type & 0xFF00;
+	if (block == 0x0900) {
+		if (telephony_in(m)) {
+			ui_status_changed();
+			ui_sdk_status_events();
+		}
+		return;
+	}
 	if (block == 0x0400) {
 		playback_in(m);
 		return;

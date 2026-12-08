@@ -141,7 +141,7 @@ conventions above.
 | Id | Screen | Keys |
 |---|---|---|
 | `boot` | The Viktor89 snowflake (120 px on the S75, 216 px on the EL71), centred, with "FW89 0.1.0-dev" below it, on the theme background; see [Boot image](#boot-image) | – |
-| `idle` | Status bar (no clock), big clock (Noto Sans Condensed), date, card status line, now-playing widget (cover, title, artist, elapsed time, progress, play/pause and next icons), softkeys Music / menu icon / Files | Centre: main menu. Left softkey: Music, resumed where you left it (Now playing when it starts; Library when nothing is queued). Right softkey: Files, resumed. Up: play/pause. Left/Right: previous/next. Down: Now playing. Hold `#`: lock. Hold END: power-off confirmation |
+| `idle` | Status bar (no clock; the network's name instead), big clock (Noto Sans Condensed), date, card status line, now-playing widget (cover, title, artist, elapsed time, progress, play/pause and next icons), softkeys Music / menu icon / Files | Centre: main menu. Left softkey: Music, resumed where you left it (Now playing when it starts; Library when nothing is queued). Right softkey: Files, resumed. Up: play/pause. Left/Right: previous/next. Down: Now playing. Hold `#`: lock. Hold END: power-off confirmation |
 | `idle-paused` | Paused and charging (status bar shows both) | as idle |
 | `idle-empty` | Nothing queued, no card: the widget shows "Nothing playing / Up plays all songs", the card line "No memory card" | as idle |
 
@@ -258,7 +258,11 @@ Common elements (status bar states, softkey bars, toast, volume overlay, list ro
 focused) are also shown on their own in the page's *Common elements* section.
 
 **Status bar**, left to right:
-- the clock (not on the idle screen, which has a big one);
+- the clock (not on the idle screen, which has a big one; there the network's name instead
+  while the phone is registered or searching, telephony builds);
+- the signal: four bars of 2 px, as many lit as the level (0 to 4), the rest in the secondary
+  text colour (no service, or searching with nothing found: all dim; no SIM or no telephony:
+  no bars) — telephony builds;
 - play or pause while something is queued;
 - a lock while the keypad is locked;
 - the memory card while one is inserted;

@@ -109,10 +109,14 @@ def main():
 		if serial.exists():
 			log = strip(serial.read_text(errors="replace")) + "\n" + log
 		failures, summary = check(log)
+		if failures:
+			# The build's and the run's last words, for the log.
+			for line in strip(r.stdout).splitlines()[-15:]:
+				print(f"{board}: {line[:160]}")
 		for line in log.splitlines():
 			if "Updating LOCI" in line or "received IMSI" in line or \
 					"LOCATION UPDATING ACCEPT" in line or line.startswith("telephony: l1 start"):
-				print(f"{board}: {re.sub(r'^.*? [0-9]+ ', '', line)[-110:]}")
+				print(f"{board}: {re.sub(r'^\S+:\d+ ', '', re.sub(r'^.*<[0-9a-f]+> ', '', line))[-110:]}")
 		for failure in failures:
 			print(f"FAIL {board}: {failure}")
 		print(f"{'PASS' if not failures else 'FAIL'} {board}: telephony: {summary}")

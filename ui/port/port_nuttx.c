@@ -170,6 +170,7 @@ static int setup(void) {
 		bus_subscribe(bus, BUS_TOPIC_SETTINGS);
 		bus_subscribe(bus, BUS_TOPIC_STORAGE);
 		bus_subscribe(bus, BUS_TOPIC_MEDIA);
+		bus_subscribe(bus, BUS_TOPIC_TELEPHONY);
 	}
 	ui_sdk_start(bus);
 #ifdef FW89_DEBUG

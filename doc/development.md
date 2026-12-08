@@ -665,6 +665,10 @@ python3 tools/fw89.py run --board el71 --telephony mobile --data-dir DIR --secon
   and the stack use. The emulator's virtual SIM card is read too (`sim reader`: hal/sim and
   platform/sim, [doc/hw/gsm-l1-calibration.md](hw/gsm-l1-calibration.md) "SIM"; the `sim` HAL
   suite and the telephony test cover it), down to the LOCI written after the location update.
+  The service publishes the registration on the bus (`BUS_TOPIC_TELEPHONY`: registration,
+  operator, signal), the SDK hands it to apps as `FW89_EV_TELEPHONY`, and the status bar shows
+  the signal bars and, on the idle screen, the network's name; `fw89 ui-status registration=registered
+  signal=4 operator=Beeline` fakes it (debug images).
   Not wired yet: GPRS, traffic channels, frequency hopping; the card's supply (PMIC) and
   presence input are open facts for hardware.
 - **Host network:** `tools/telephony/hostnet/hostnet.py build|start|ms mobile|ms modem|vty|stop`
