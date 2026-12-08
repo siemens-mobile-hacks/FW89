@@ -123,11 +123,17 @@ def main(argv=None):
     shipped.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy(out / 'bin/preverify', shipped)
 
-    for module, extra in (('types', []), ('print', ['PRINT_MODULE=stdout']),
-                          ('memory', ['MEMORY_MODULE=malloc']), ('string', ['STRING_MODULE=utf16']),
-                          ('file', ['FILE_MODULE=posix'])):
-        sh(['make', f'-C{src}/pcsl/{module}', 'all', 'PCSL_PLATFORM=linux_arm_gcc',
-            f'GNU_TOOLS_DIR={tools}', f'PCSL_OUTPUT_DIR={out}/pcsl', '-j4'] + extra)
+    # The top-level make prepares the output directories and pcsl_config.h. Its network
+    # module is left out (it needs javacall's generated headers), so "all" ends with an
+    # error after the four libraries the VM needs are there.
+    pcsl = out / 'pcsl'
+    sh(['make', 'all', '-j4', 'PCSL_PLATFORM=linux_arm_gcc', f'GNU_TOOLS_DIR={tools}',
+        f'PCSL_OUTPUT_DIR={pcsl}', 'FILE_MODULE=posix', 'MEMORY_MODULE=malloc',
+        'PRINT_MODULE=stdout', 'STRING_MODULE=utf16', 'NETWORK_MODULE=stubs'],
+       cwd=src / 'pcsl', check=False)
+    for name in ('memory', 'print', 'string', 'file'):
+        if not (pcsl / f'linux_arm/lib/libpcsl_{name}.a').exists():
+            sys.exit(f'build_phoneme: PCSL built no libpcsl_{name}.a')
 
     # The javacall output directory phoneME's CLDC build links against: the interface headers
     # the VM includes, FW89's port of the functions it calls (services/java) as libjavacall.a,
