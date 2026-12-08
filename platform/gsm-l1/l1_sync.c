@@ -168,6 +168,19 @@ static void fbsb_fail(uint8_t result) {
 	fbsb_conf(result);
 }
 
+bool gsm_l1_camped(struct gsm_l1_channel *cell, uint8_t *bsic, uint32_t *fn, int16_t *freq_err) {
+	if (l1.mode != L1_MODE_CAMP)
+		return false;
+	*cell = l1.cell;
+	if (bsic)
+		*bsic = l1.bsic;
+	if (fn)
+		*fn = l1.fn;
+	if (freq_err)
+		*freq_err = (int16_t)l1.fcch[4];
+	return true;
+}
+
 /* The search again, as the stock's refinement does after a bad SCH; result when the tries
  * are used up. */
 static void fbsb_retry(unsigned int bank, uint8_t result) {

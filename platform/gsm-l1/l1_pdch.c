@@ -74,6 +74,11 @@ static uint32_t transmit_block(uint32_t fn) {
 	return fn;
 }
 
+/* Whether fn is the block start that precedes the channel's idle frame (its last of thirteen). */
+static bool before_idle(uint32_t fn) {
+	return fn % L1_PDCH_PERIOD == L1_PDCH_PERIOD - 1u - BLOCK;
+}
+
 /* The block start at or after fn that precedes the channel's idle frame (its last block of
  * thirteen). */
 static uint32_t block_before_idle(uint32_t fn) {
@@ -114,6 +119,33 @@ static bool tx_free(uint32_t fn, uint32_t span) {
 	}
 	return true;
 }
+
+/*
+ * A control block's place at fn, taken from the data block waiting for it: the network polls for
+ * the control block and the data block comes again on its nack. Whether fn is now free: it is
+ * when nothing else is pending or going out around it.
+ */
+static bool take_from_data(uint32_t fn) {
+	unsigned int taken = 0;
+
+	for (unsigned int i = 0; i < TX_SLOTS; i++) {
+		struct l1_tx_slot *slot = &l1.pdch_tx[i].slot;
+
+		if (slot->pending && l1.pdch_tx[i].fn == fn && (slot->block[0] & 0xC0u) != 0x40u) {
+			slot->pending = false;
+			taken++;
+		}
+	}
+	if (!taken)
+		return false;
+	if (!tx_free(fn, 3u * BLOCK)) {
+		/* Taken for nothing: another block is around (the data block's loss is on the nack). */
+		return false;
+	}
+	l1.pdch_stat.tx_preempted += taken;
+	return true;
+}
+
 
 /* Arms the decoder for the block at fn: the channel runs, the decoder is free and the DSP
  * takes the command; the refusals are counted (gsm_l1_pdch_trace). */
@@ -202,10 +234,13 @@ static bool read_block(void) {
 /*
  * The request to transmit the block at fn (an uplink TBF runs): every block start is named
  * once, at the step RTS_LEAD frames before it, which leaves the upper layers that long to answer
- * (they take a frame or two; the console must not slow them, l1.c). The USF is the grant of
- * the last block received when the block before the named one is free (the answer goes there,
- * l1_pdch_apply) and "free" otherwise: the upper layers send data blocks only on a grant, and
- * control blocks whatever the USF, which then goes out at the named block or the one after.
+ * (they take a frame or two; the console must not slow them, l1.c); the network's polls name
+ * any block start, and the control block they ask for goes out there. The USF is the grant of
+ * the last block received only for the block before the idle frame, when the block before that
+ * one is free: the upper layers send data blocks only on a grant, so every data block goes out
+ * there, where the network's acknowledgement of it is received too (gsm-l1-dsp.md fact 31);
+ * named elsewhere, a final block's acknowledgement was lost and the TBF timed out (T3180,
+ * traced: the browser over GPRS).
  */
 static void request_to_transmit(uint32_t fn) {
 	struct gsm_l1_msg rts;
@@ -217,7 +252,7 @@ static void request_to_transmit(uint32_t fn) {
 	rts.type = GSM_L1_PDCH_RTS_IND;
 	rts.pdch_rts.tn = l1.pdch_tn;
 	rts.pdch_rts.fn = fn;
-	rts.pdch_rts.usf = tx_free(block_before(fn), 3u * BLOCK) ? l1.pdch_usf : USF_FREE;
+	rts.pdch_rts.usf = before_idle(fn) && tx_free(block_before(fn), 3u * BLOCK) ? l1.pdch_usf : USF_FREE;
 	l1.pdch_stat.rts++;
 	(void)l1_ring_put(&l1.ind, &rts);
 }
@@ -422,20 +457,34 @@ void l1_pdch_apply(const struct gsm_l1_msg *m) {
 			 * commanded: the DSP still prepares the transmit's last burst at that frame task).
 			 * Traced: the assignment asked for by a control block there came through, one
 			 * elsewhere never did, and the upper layers waited T3168. The network takes a
-			 * control block at any block start. */
-			uint32_t at = block_before_idle(fn);
+			 * control block at any block start: one that arrives after its block's frame start
+			 * (the request names a frame ten ahead; the stack's answer can come later) goes at
+			 * the next period's block before the idle frame, still answered readably. A data block
+			 * waiting there gives way (take_from_data). */
+			for (unsigned int i = 0; i < 2u; i++) {
+				uint32_t at = block_before_idle(fn) + i * L1_PDCH_PERIOD;
 
-			if (l1.fn < at && tx_free(at, 3u * BLOCK)) {
-				memcpy(l1.pdch_tx[idx].slot.block, m->pdch_ul.block, GSM_L1_BLOCK_BYTES);
-				l1.pdch_tx[idx].slot.pending = true;
-				l1.pdch_tx[idx].fn = at;
-				l1.pdch_tx[idx].req_fn = m->pdch_ul.fn;
-				l1.pdch_stat.tx_control++;
-				break;
+				if (l1.fn < at && !tx_free(at, 3u * BLOCK))
+					(void)take_from_data(at);
+				if (l1.fn < at && tx_free(at, 3u * BLOCK)) {
+					memcpy(l1.pdch_tx[idx].slot.block, m->pdch_ul.block, GSM_L1_BLOCK_BYTES);
+					l1.pdch_tx[idx].slot.pending = true;
+					l1.pdch_tx[idx].fn = at;
+					l1.pdch_tx[idx].req_fn = m->pdch_ul.fn;
+					l1.pdch_stat.tx_control++;
+					break;
+				}
 			}
+			if (l1.pdch_tx[idx].slot.pending)
+				break;
+			/* Neither free: the block goes where a data block would (below), unanswered in time. */
 		}
-		for (unsigned int i = 0; i < 3u; i++, fn = transmit_block(fn + 1u)) {
-			uint32_t at = i == 0 ? block_before(fn) : fn;
+		/* A data block goes out at the block named (before the idle frame: the grant is given
+		 * only there, and its acknowledgement is received), else at the next period's, else at
+		 * the block before the named one, whose acknowledgement does not come through (the block
+		 * comes again on the nack). */
+		for (unsigned int i = 0; i < 3u; i++) {
+			uint32_t at = i == 0u ? fn : (i == 1u ? fn + L1_PDCH_PERIOD : block_before(fn));
 
 			if (l1.fn < at && tx_free(at, 3u * BLOCK)) {
 				memcpy(l1.pdch_tx[idx].slot.block, m->pdch_ul.block, GSM_L1_BLOCK_BYTES);
@@ -445,7 +494,7 @@ void l1_pdch_apply(const struct gsm_l1_msg *m) {
 				break;
 			}
 			if (i == 2u)
-				l1.pdch_stat.tx_late++; /* the request came after its block's frame start */
+				l1.pdch_stat.tx_late++; /* nothing free: the request came after its block's frame start */
 		}
 		break;
 	}
