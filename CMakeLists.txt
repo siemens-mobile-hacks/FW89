@@ -122,7 +122,9 @@ endif()
 # The v1 apps are in the approved menu's order (doc/ui/README.md, "Main menu"), then About, which
 # Settings opens (menu_hidden: the menu doesn't list it); the debug builds' demo and sample apps
 # come first, where the walks (test/ui/*.walk) expect them.
-set(FW89_APP_ORDER uidemo hello music files settings about)
+# The browser is a user app like Music and Files; Settings stays the last row (the walks wrap
+# up to it, test/ui/settings.walk).
+set(FW89_APP_ORDER uidemo hello music files browser settings about)
 set_property(GLOBAL PROPERTY FW89_APPS)
 function(fw89_app name)
 	add_library(fw89_app_${name} STATIC ${ARGN})

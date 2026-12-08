@@ -150,7 +150,7 @@ conventions above.
 
 | Id | Screen | Keys |
 |---|---|---|
-| `menu` | **List (approved):** Music, Files, Settings, each with a 28/40 px icon tile and a live status line (playing song, free space) | Up/Down, centre opens (a running app resumes), 1–3 open directly |
+| `menu` | **List (approved):** Music, Files, Browser (D57), Settings, each with a 28/40 px icon tile and a live status line (playing song, free space) | Up/Down, centre opens (a running app resumes), 1–3 open directly |
 | `menu-grid` | Grid, for comparison only (not used) | joystick in two columns |
 
 The menu's order is `FW89_APP_ORDER` in the top-level `CMakeLists.txt`; debug builds put their

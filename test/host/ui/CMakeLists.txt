@@ -147,9 +147,11 @@ foreach(board el71 s75)
 		--httpd-tls $<IF:$<STREQUAL:${board},el71>,18443,18444> --out
 		"${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix browser-
 		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
+	# The clock walk's server has its own port (18445, + 1 for the S75): the tests run at once,
+	# and one port cannot be bound twice.
 	add_test(NAME ui.browser_clock.${board} COMMAND ${bname}
 		--walk "${FW89_ROOT}/test/ui/browser-clock.walk" --rtc not-set
-		--httpd-tls $<IF:$<STREQUAL:${board},el71>,18443,18444> --out
+		--httpd-tls $<IF:$<STREQUAL:${board},el71>,18445,18446> --out
 		"${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix browser-
 		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
 	set_tests_properties(ui.walk.${board} ui.hello.${board} ui.idle.${board} ui.calls.${board}
