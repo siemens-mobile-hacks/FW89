@@ -19,6 +19,7 @@ struct ui_editor {
 	unsigned ext_len;
 	/* objects while in front */
 	lv_obj_t *field, *inner, *label, *hl, *ul, *cursor, *meta_l, *meta_r, *below;
+	int8_t star_down; /* * is down and no hold has come: its release opens the sheet */
 	lv_timer_t *blink;
 	int32_t scroll;
 };
@@ -69,7 +70,7 @@ static void blink_cb(lv_timer_t *t) {
 		lv_obj_set_hidden(c, true);
 }
 
-static lv_obj_t *keycap(lv_obj_t *parent, const char *text) {
+static lv_obj_t *keycap(lv_obj_t *parent, const char *text, bool hold) {
 	lv_obj_t *k = ui_label(parent, UI_T_CAPTION_STRONG, UI_C_TEXT, text);
 	lv_obj_set_style_min_width(k, (UI_TYPE_CAPTION_SIZE * 3 + 1) / 2, 0);
 	lv_obj_set_style_pad_hor(k, (UI_TYPE_CAPTION_SIZE + 2) / 4, 0);
@@ -77,33 +78,53 @@ static lv_obj_t *keycap(lv_obj_t *parent, const char *text) {
 	lv_obj_set_style_border_color(k, ui_color(UI_C_TEXT2), 0);
 	lv_obj_set_style_radius(k, UI_RADIUS_S, 0);
 	lv_obj_set_style_text_align(k, LV_TEXT_ALIGN_CENTER, 0);
-	lv_obj_set_height(k, (UI_TYPE_CAPTION_SIZE * 5 + 2) / 4 + 2);
+	lv_obj_set_height(k, UI_TYPE_CAPTION_LINE + 1);
+	if (hold) {
+		/* An underlined key is held. */
+		lv_obj_t *bar = ui_box(k);
+		lv_obj_set_size(bar, LV_PCT(100), 1);
+		lv_obj_align(bar, LV_ALIGN_BOTTOM_MID, 0, 0);
+		ui_set_bg(bar, UI_C_ACCENT, LV_OPA_COVER);
+	}
 	return k;
 }
+
+/* The candidate cells' least width: with it, the stock's longest cycle (key 0: 15 characters)
+   is one row or two even ones on both screens. */
+#define CELL_MIN ((UI_TYPE_BODY_SIZE * 19 + 10) / 20)
 
 static void build_below(fw89_screen *s) {
 	struct ui_editor *e = ed_of(s);
 	struct mt *m = &e->m;
 	lv_obj_clean(e->below);
 	if (m->pend >= 0) {
-		lv_obj_set_flex_flow(e->below, LV_FLEX_FLOW_ROW_WRAP);
+		lv_obj_set_flex_flow(e->below, LV_FLEX_FLOW_COLUMN);
 		lv_obj_set_style_pad_row(e->below, 1, 0);
 		lv_obj_set_style_pad_column(e->below, 1, 0);
 		const char *set = mt_letters(m, m->pend);
+		unsigned n = (unsigned)tx_utf8_length(set);
+		unsigned rows = n * (CELL_MIN + 3) > (unsigned)(UI_SCREEN_W - 2 * UI_PAD) ? 2 : 1;
+		unsigned per = (n + rows - 1) / rows;
+		lv_obj_t *row = NULL;
 		unsigned i = 0;
 		for (const char *p = set; *p; i++) {
+			if (!row || lv_obj_get_child_count(row) >= per) {
+				row = ui_row(e->below, 1);
+				lv_obj_set_width(row, LV_PCT(100));
+				lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW_WRAP);
+			}
 			uint32_t c = tx_utf8_next(&p);
 			bool f = i == m->idx;
 			char ch[5] = {0};
-			lv_obj_t *cell = ui_box(e->below);
+			lv_obj_t *cell = ui_box(row);
 			lv_obj_set_size(cell, LV_SIZE_CONTENT, UI_TYPE_BODY_LINE + 2);
-			lv_obj_set_style_min_width(cell, (UI_TYPE_BODY_SIZE * 19 + 10) / 20, 0);
+			lv_obj_set_style_min_width(cell, CELL_MIN, 0);
 			lv_obj_set_style_pad_hor(cell, 1, 0);
 			lv_obj_set_style_radius(cell, UI_RADIUS_S, 0);
 			ui_set_bg(cell, f ? UI_C_ACCENT : UI_C_SURFACE, LV_OPA_COVER);
 			enum ui_color tc = f ? UI_C_ON_ACCENT : UI_C_TEXT;
 			if (c == ' ') {
-				lv_obj_set_width(cell, (UI_TYPE_BODY_SIZE * 19 + 10) / 20);
+				lv_obj_set_width(cell, CELL_MIN);
 				lv_obj_t *sp = ui_box(cell);
 				int32_t w = (UI_TYPE_BODY_SIZE * 55 + 50) / 100, h = (UI_TYPE_BODY_SIZE * 3 + 5) / 10;
 				lv_obj_set_size(sp, w, h);
@@ -120,19 +141,19 @@ static void build_below(fw89_screen *s) {
 		}
 		return;
 	}
-	/* Key hints: two columns. */
-	static const struct {
-		const char *cap, *key;
-	} hints[] = {{"#", "ui.mode"}, {"*", "ui.symbols"}, {"0", "ui.space"}, {"1", NULL}};
+	/* Key hints: two columns; an underlined key is held. */
+	const char *texts[] = {mt_mode_label(m), ui_tr("ui.symbols"), "123",
+	        mt_lang_label(m->lang == MT_RU ? MT_EN : MT_RU), ".,!?", ui_tr("ui.space")};
+	static const char *const caps[] = {"#", "*", "#", "*", "0", "1"};
 	lv_obj_set_flex_flow(e->below, LV_FLEX_FLOW_ROW_WRAP);
-	lv_obj_set_style_pad_row(e->below, UI_SPACE_XS, 0);
+	lv_obj_set_style_pad_row(e->below, 1, 0);
 	lv_obj_set_style_pad_column(e->below, UI_SPACE_M, 0);
 	int32_t colw = (UI_SCREEN_W - 2 * UI_PAD - UI_SPACE_M) / 2;
-	for (unsigned i = 0; i < 4; i++) {
+	for (unsigned i = 0; i < 6; i++) {
 		lv_obj_t *h = ui_row(e->below, UI_SPACE_S);
 		lv_obj_set_width(h, colw);
-		keycap(h, hints[i].cap);
-		lv_obj_t *t = ui_label(h, UI_T_CAPTION, UI_C_TEXT2, hints[i].key ? ui_tr(hints[i].key) : ".,!?");
+		keycap(h, caps[i], i == 2 || i == 3);
+		lv_obj_t *t = ui_label(h, UI_T_CAPTION, UI_C_TEXT2, texts[i]);
 		lv_obj_set_flex_grow(t, 1);
 	}
 }
@@ -194,7 +215,7 @@ static void redraw(fw89_screen *s) {
 		lv_timer_reset(e->blink);
 
 	char n[24];
-	lv_label_set_text(e->meta_l, m->lang == MT_RU ? "RU" : "EN");
+	lv_label_set_text(e->meta_l, mt_lang_label(m->lang));
 	snprintf(n, sizeof(n), "%u/%u", m->len + e->ext_len, m->max + e->ext_len);
 	lv_label_set_text(e->meta_r, n);
 	build_below(s);
@@ -277,6 +298,21 @@ void ui_editor_insert(fw89_screen *s, const char *sym) {
 		redraw(s);
 }
 
+const struct mt *ui_editor_mt(fw89_screen *s) {
+	struct ui_editor *e = ed_of(s);
+	return e ? &e->m : NULL;
+}
+
+/* The symbol sheet is open (the press opened it) and * is held: the other alphabet. */
+void ui_editor_hold_star(fw89_screen *s) {
+	struct ui_editor *e = ed_of(s);
+	if (!e)
+		return;
+	ui_screen_overlay_close(s);
+	mt_next_lang(&e->m);
+	redraw(s);
+}
+
 void ui_editor_tick(fw89_screen *s) {
 	struct ui_editor *e = ed_of(s);
 	if (e && !ui_test.hold && mt_tick(&e->m, ui_ms()))
@@ -320,16 +356,25 @@ bool ui_editor_key(fw89_screen *s, const struct fw89_key *k) {
 		if (press)
 			mt_next_mode(m);
 		else if (k->type == FW89_KEY_LONG)
-			mt_next_lang(m);
+			mt_toggle_digits(m);
 		else
 			return true;
 		redraw(s);
 		return true;
 	}
 	if (k->code == FW89_KC_STAR) {
+		/* A press may become a hold (the other alphabet), so the sheet waits for the
+	 * release; the pending letter is committed at once, as the sheet would. */
 		if (press) {
 			mt_commit(m);
+			e->star_down = 1;
 			redraw(s);
+		} else if (k->type == FW89_KEY_LONG) {
+			e->star_down = 0;
+			mt_next_lang(m);
+			redraw(s);
+		} else if (k->type == FW89_KEY_RELEASE && e->star_down) {
+			e->star_down = 0;
 			ui_symbols_open(s);
 		}
 		return true;

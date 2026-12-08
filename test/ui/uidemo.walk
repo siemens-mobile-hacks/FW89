@@ -44,13 +44,21 @@ shot rename
 key 5
 key 5
 shot rename-multitap
+key 0                    # the stock's punctuation key: 15 candidates
+shot rename-punct
 key star
 expect uidemo/editor+symbols
 shot symbols
 key right
 key center
-key hash
+key hash                 # Abc → abc
 shot rename-mode
+key hash:long            # 123, and back
+shot rename-digits
+key hash:long
+key star:long            # hold *: the other alphabet
+shot rename-ru
+key star:long
 key soft_left
 expect uidemo/folder+toast
 key soft_right

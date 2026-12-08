@@ -9,7 +9,7 @@
 
 #include "ui/core.h"
 
-#define SYM_COLS 6
+#define SYM_COLS 7
 
 lv_obj_t *ui_overlay_area(lv_obj_t *parent, bool scrim, lv_flex_align_t place) {
 	lv_obj_t *a = ui_box(parent);
@@ -169,15 +169,28 @@ static void build_sheet(fw89_screen *s, lv_obj_t *area) {
 	}
 }
 
+/* The symbols the editor may insert (a FAT name refuses some), as indices into mt_symbols. */
+static unsigned symbol_list(fw89_screen *s, unsigned *idx) {
+	const struct mt *m = ui_editor_mt(s);
+	unsigned n = 0;
+	for (unsigned i = 0; i < mt_symbol_count; i++)
+		if (!m || mt_symbol_allowed(m, mt_symbols[i]))
+			idx[n++] = i;
+	if (s->sym_focus >= n)
+		s->sym_focus = 0;
+	return n;
+}
+
 static void build_symbols(fw89_screen *s, lv_obj_t *area) {
 	lv_obj_t *pop = sheet_frame(area, ui_tr("ui.symbols"));
 	lv_obj_t *grid = ui_box(pop);
 	int32_t cw = (UI_SCREEN_W - 2 * UI_PAD - (SYM_COLS - 1)) / SYM_COLS, ch = UI_ROW_SINGLE - 2;
-	unsigned rows = (mt_symbol_count + SYM_COLS - 1) / SYM_COLS;
+	unsigned idx[mt_symbol_count], n = symbol_list(s, idx);
+	unsigned rows = (n + SYM_COLS - 1) / SYM_COLS;
 	lv_obj_set_size(grid, UI_SCREEN_W, (int32_t)rows * (ch + 1) - 1 + UI_SPACE_S);
-	for (unsigned i = 0; i < mt_symbol_count; i++) {
+	for (unsigned i = 0; i < n; i++) {
 		bool f = i == s->sym_focus;
-		lv_obj_t *cell = ui_label(grid, UI_T_BODY, f ? UI_C_ON_ACCENT : UI_C_TEXT, mt_symbols[i]);
+		lv_obj_t *cell = ui_label(grid, UI_T_BODY, f ? UI_C_ON_ACCENT : UI_C_TEXT, mt_symbols[idx[i]]);
 		lv_obj_set_size(cell, cw, ch);
 		lv_obj_set_pos(cell, UI_PAD + (int32_t)(i % SYM_COLS) * (cw + 1),
 		        (int32_t)(i / SYM_COLS) * (ch + 1));
@@ -312,7 +325,12 @@ static bool progress_key(fw89_screen *s, const struct fw89_key *k) {
 }
 
 static bool symbols_key(fw89_screen *s, const struct fw89_key *k) {
-	unsigned n = mt_symbol_count, f = s->sym_focus;
+	unsigned idx[mt_symbol_count];
+	unsigned n = symbol_list(s, idx), f = s->sym_focus;
+	if (k->type == FW89_KEY_LONG && k->code == FW89_KC_STAR) {
+		ui_editor_hold_star(s);
+		return true;
+	}
 	if (nav(k)) {
 		switch (k->role) {
 			case FW89_ROLE_LEFT:
@@ -338,7 +356,7 @@ other:
 		return true;
 	if (k->role == FW89_ROLE_CENTER || k->role == FW89_ROLE_SOFT_LEFT) {
 		ui_screen_overlay_close(s);
-		ui_editor_insert(s, mt_symbols[f]);
+		ui_editor_insert(s, mt_symbols[idx[f]]);
 	} else if (k->role == FW89_ROLE_SOFT_RIGHT || k->role == FW89_ROLE_END ||
 	           k->code == FW89_KC_STAR) {
 		ui_screen_overlay_close(s);

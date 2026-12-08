@@ -368,6 +368,10 @@ bool ui_editor_key(fw89_screen *s, const struct fw89_key *k);
 void ui_editor_tick(fw89_screen *s);
 void ui_editor_free(fw89_screen *s);
 void ui_editor_insert(fw89_screen *s, const char *sym);
+/* The editor's text state (NULL on another screen). */
+const struct mt *ui_editor_mt(fw89_screen *s);
+/* Hold *: the other alphabet, the symbol sheet closed if it is open. */
+void ui_editor_hold_star(fw89_screen *s);
 void ui_symbols_open(fw89_screen *s);
 /* Pushes a screen whose editor state is ed (fw89_editor_push). */
 fw89_screen *ui_screen_push_with(
