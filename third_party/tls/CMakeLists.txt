@@ -99,3 +99,6 @@ add_library(fw89_mbedtls STATIC
 target_include_directories(fw89_mbedtls PUBLIC "${MBEDTLS}/include" "${MBEDTLS}/library"
 	"${CMAKE_CURRENT_SOURCE_DIR}")
 target_compile_definitions(fw89_mbedtls PUBLIC MBEDTLS_CONFIG_FILE="fw89_mbedtls_config.h")
+# The handshake's curve arithmetic is what a browser waits for, so the library is optimised in
+# the debug builds too (their -Og took tens of seconds for a certificate chain).
+target_compile_options(fw89_mbedtls PRIVATE -O2)

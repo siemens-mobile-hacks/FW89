@@ -160,6 +160,9 @@ endif()
 # submodule third_party/mbedtls), for the SDK's TLS client (sdk/src/tls.c). Its target is
 # defined under third_party/, so it gets neither the layer check nor -Werror.
 add_subdirectory(third_party/tls)
+# The handshake's curve arithmetic: Thumb is half the speed of ARM code for it, on a phone that
+# waits for the handshake (tlsbench on a real EL71).
+list(APPEND FW89_ARM_CODE fw89_mbedtls)
 
 fw89_add_layer_dirs("lib/*" lib)
 fw89_add_layer_dirs("services/*" services)

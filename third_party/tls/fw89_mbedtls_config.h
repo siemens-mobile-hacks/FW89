@@ -39,6 +39,13 @@
 #define MBEDTLS_ECDSA_C
 #define MBEDTLS_ECP_C
 #define MBEDTLS_ECP_DP_CURVE25519_ENABLED
+/* The NIST curves' fast reductions and combined multiplication. Without it P-256 and P-384 go
+ * through generic division: a certificate chain's ECDSA verifications were 6-9 times slower
+ * (tens of seconds for a handshake on the phone: tlsbench on a real EL71, README there). */
+#define MBEDTLS_ECP_NIST_OPTIM
+/* The bignum multiply in ARM code (the library is built in ARM mode for it, FW89_ARM_CODE):
+ * on a real EL71 it takes a quarter off an RSA verification and a third off X25519's. */
+#define MBEDTLS_HAVE_ASM
 #define MBEDTLS_ECP_DP_SECP256R1_ENABLED
 #define MBEDTLS_ECP_DP_SECP384R1_ENABLED
 #define MBEDTLS_ECP_DP_SECP521R1_ENABLED /* one root's key; never a key exchange */
