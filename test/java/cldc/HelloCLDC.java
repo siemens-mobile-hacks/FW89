@@ -22,6 +22,19 @@ public class HelloCLDC {
 		line.append(" of ").append(rt.totalMemory());
 		System.out.println(line.toString());
 		line.setLength(0);
+		/* Several heaps' worth of arrays nobody keeps: the collector has to run. */
+		int[] last = null;
+		for (int round = 0; round < 4; round++) {
+			for (int i = 0; i < 300; i++) {
+				int[] a = new int[2048];
+				a[0] = i;
+				last = i == 299 ? a : last;
+			}
+		}
+		line.append("HelloCLDC: free ").append(rt.freeMemory()).append(" after gc, kept ");
+		line.append(last[0]);
+		System.out.println(line.toString());
+		line.setLength(0);
 		line.append("HelloCLDC: configuration ").append(System.getProperty("microedition.configuration"));
 		System.out.println(line.toString());
 		line.setLength(0);

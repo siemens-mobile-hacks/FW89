@@ -86,8 +86,11 @@ static void handle(struct bus *b, const struct bus_msg *m) {
 			char path[64];
 			snprintf(path, sizeof(path), JAVA_DIR "/%s", req.path);
 			bool is_midlet = req.main[0] == 0;
-			if (access(path, R_OK) != 0 ||
-			        (is_midlet && access(JAVA_MIDP_JAR, R_OK) != 0)) {
+			ret = access(path, R_OK);
+			if (ret == 0 && is_midlet)
+				ret = access(JAVA_MIDP_JAR, R_OK);
+			if (ret != 0) {
+				printf("javad: %s: %s\n", path, strerror(errno));
 				reply(b, m, -ENOENT, NULL);
 				return;
 			}
@@ -95,8 +98,11 @@ static void handle(struct bus *b, const struct bus_msg *m) {
 				reply(b, m, -EBUSY, &status);
 				return;
 			}
+			/* A run's screen starts empty: the buffer keeps the last frame of the run
+			 * before only until now (no surface is made before a MIDlet's first one). */
+			java_frame_reset();
 			strcpy(jar, path);
-			strcpy(main_class, is_midlet ? JAVA_MIDP_MAIN : req.main);
+			strcpy(main_class, req.main);
 			midlet = is_midlet;
 			pthread_attr_t attr;
 			pthread_attr_init(&attr);
@@ -146,12 +152,10 @@ static void handle(struct bus *b, const struct bus_msg *m) {
 				return;
 			memcpy(&key, m->data, sizeof(key));
 			if (running) {
-				/* b: the digit, or 100 and 101 for * and # (the MIDP key codes are
-				 * the event loop's business). */
-				int key = key.digit >= 0 ? key.digit :
-				        key.code == FW89_KC_STAR ? 100 : key.code == FW89_KC_HASH ? 101 : -1;
-				struct midp_event ev = {.type = key.type, .a = key.game, .b = key,
-				        .c = key.role};
+				/* b: the digit, 100 or 101 for * and # (the SDK's fw89_java_key puts
+				 * them there), -1 for none: the MIDP key codes are the event loop's. */
+				struct midp_event ev = {.type = key.type, .a = key.game,
+				        .b = key.digit <= 101 ? key.digit : -1, .c = key.role};
 				midp_event_post(&ev);
 			}
 			return;

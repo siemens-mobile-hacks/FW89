@@ -14,4 +14,8 @@ if(FW89_JAVA)
 	target_link_libraries(fw89_javad PUBLIC fw89_java_core PRIVATE fw89_phoneme fw89_platform)
 	target_include_directories(fw89_javad PRIVATE "${FW89_PHONEME}/include" "${FW89_PHONEME}/javacall-inc")
 	target_compile_definitions(fw89_javad PRIVATE _POSIX_C_SOURCE=200809L)
+	# The VM's interpreter enters a native with a plain "mov pc" (ARMv5 does not switch to
+	# Thumb there), so the natives are ARM code whatever state the image is compiled in; the
+	# rest is reached through normal calls, which interwork.
+	set_source_files_properties(src/midp.c src/socket_stubs.c PROPERTIES COMPILE_OPTIONS "-marm")
 endif()

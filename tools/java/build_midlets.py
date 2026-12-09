@@ -13,7 +13,7 @@
 The MIDlets need MIDP 2.0, which the phone's VM does not host yet (doc/java.md); hello-cldc.jar
 runs on it. Each jar comes with a .jad holding the manifest's properties.
 
-How: the host's javac (JDK 9 or later) compiles against the API stubs of test/java/stubs (the
+How: the host's javac (JDK 8 or later) compiles against the API stubs of test/java/stubs (the
 CLDC 1.1 and MIDP 2.0 signatures these programs use, written from the specifications; the
 stubs have no StringBuilder, so the programs cannot use "+", which CLDC lacks); the class files
 are rewritten to format 45.3, the only one phoneME's preverifier takes; the preverifier
@@ -44,8 +44,9 @@ PROGRAMS = (
         'MIDlet-1': 'FW89 RMS, , RmsMIDlet'}),
     ('game', 'midlets/game', 'GameMIDlet', {'MIDlet-Name': 'FW89 Game',
         'MIDlet-1': 'FW89 Game, , GameMIDlet'}),
+    # Main-Class makes it a CLDC program to the Java app: there is no MIDlet in it.
     ('hello-cldc', 'cldc', 'HelloCLDC', {'MIDlet-Name': 'FW89 HelloCLDC',
-        'MIDlet-1': 'FW89 HelloCLDC, , HelloCLDC', 'Main-Class': 'HelloCLDC'}),
+        'Main-Class': 'HelloCLDC'}),
 )
 
 
@@ -113,6 +114,7 @@ def build(javac, preverify_bin, out):
         verified = out / f'{name}.verified'
         shutil.rmtree(classes, ignore_errors=True)
         shutil.rmtree(verified, ignore_errors=True)
+        classes.mkdir()  # JDK 8's javac does not create -d
         run([javac, '-source', '8', '-target', '8', '-Xlint:-options', '-bootclasspath', stub_classes,
              '-d', classes] + sorted((JAVA / src).glob('*.java')), cwd=out)
         retime(classes)
@@ -122,7 +124,8 @@ def build(javac, preverify_bin, out):
         mf.write_bytes(manifest(props).encode('utf-8'))
         jar = out / f'{name}.jar'
         jar.unlink(missing_ok=True)
-        run(['jar', '--create', '--file', jar, '--manifest', mf, '-C', verified, '.'], cwd=out)
+        # The short options of jar: JDK 8's has no long ones.
+        run(['jar', 'cfm', jar, mf, '-C', verified, '.'], cwd=out)
         (out / f'{name}.jad').write_bytes(jad(props, jar).encode('utf-8'))
 
 
@@ -130,7 +133,7 @@ def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument('--preverify', default=ROOT / 'build/tools/preverify', type=Path,
                    help='phoneME\'s preverifier (default build/tools/preverify)')
-    p.add_argument('--javac', default=shutil.which('javac'), help='javac 9 or later')
+    p.add_argument('--javac', default=shutil.which('javac'), help='javac 8 or later')
     p.add_argument('--check', action='store_true',
                    help='rebuild in a temporary directory and compare with test/java')
     a = p.parse_args(argv)

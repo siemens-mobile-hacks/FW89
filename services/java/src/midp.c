@@ -176,9 +176,8 @@ static bool ev_take(struct midp_event *ev) {
 void midp_events_check(const void *blocked_threads, int count) {
 	const JVMSPI_BlockedThreadInfo *blocked = blocked_threads;
 	int avail;
-	long long nearest = 0;
-
 	unsigned wakes;
+	long long nearest = 0;
 
 	pthread_mutex_lock(&ev_lock);
 	avail = ev_count;
@@ -194,7 +193,7 @@ void midp_events_check(const void *blocked_threads, int count) {
 			ready = true;
 		} else if (w->deadline && now_ms() >= w->deadline) {
 			ready = true;
-		} else if (ev_wakes != w->wakes) {
+		} else if (wakes != w->wakes) {
 			ready = true;
 		}
 		if (w->deadline && (nearest == 0 || w->deadline < nearest))
@@ -479,7 +478,6 @@ jobject Java_fw89_midp_Native_rmsDir(void) {
 	snprintf(path, sizeof(path), "%s/%s/", JAVA_RMS_DIR, suite);
 	KNI_StartHandles(1);
 	KNI_DeclareHandle(str_h);
-	KNI_FindClass("java/lang/String", string_class);
 	KNI_NewStringUTF(path, str_h);
 	KNI_EndHandlesAndReturnObject(str_h);
 }

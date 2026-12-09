@@ -77,8 +77,10 @@ int fw89_java_key(const struct fw89_key *key) {
 	memset(&k, 0, sizeof(k));
 	k.type = key->type;
 	k.game = (uint8_t)fw89_key_game(key);
+	/* 0-9, 100 for *, 101 for # (java/java.h); 255 when the key is none of them. */
 	k.digit = key->code >= FW89_KC_NUM0 && key->code <= FW89_KC_NUM9 ?
-	        (uint8_t)(key->code - FW89_KC_NUM0) : 255;
+	        (uint8_t)(key->code - FW89_KC_NUM0) : key->code == FW89_KC_STAR ? 100 :
+	        key->code == FW89_KC_HASH ? 101 : 255;
 	k.role = key->role;
 	k.code = key->code;
 	return bus_send(bus, BUS_EP_JAVA, JAVA_REQ_KEY, &k, sizeof(k));

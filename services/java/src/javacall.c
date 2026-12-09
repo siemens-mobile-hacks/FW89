@@ -35,7 +35,8 @@ const char *javacall_julong_format_specifier(void) {
 void javacall_os_dispose(void) {
 }
 
-/* Nothing generates code at run time: the interpreter's loop is assembled at build time. */
+/* Nothing generates code at run time: the VM is built without its dynamic compiler
+ * (build_phoneme.py), and the interpreter's loop is assembled at build time. */
 void javacall_os_flush_icache(unsigned char *address, int size) {
 	(void)address;
 	(void)size;

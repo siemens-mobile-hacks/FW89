@@ -15,6 +15,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
+#include <unistd.h>
 
 #include <jvm.h>
 #include <jvmspi.h>
@@ -39,6 +40,12 @@ void vm_stop(void) {
 
 void JVMSPI_PrintRaw(const char *s, int length) {
 	java_output_write(s, (size_t)length);
+#ifdef FW89_DEBUG
+	/* Debug images also log what the VM says: its error reports stop the phone, and the
+	 emulator tests expect a program's lines on the console. */
+	fwrite(s, 1, (size_t)length, stdout);
+	fflush(stdout);
+#endif
 }
 
 void JVMSPI_Exit(int code) {
@@ -175,6 +182,14 @@ int vm_run(struct bus *bus, const char *path, const char *main) {
 	clock_gettime(CLOCK_MONOTONIC, &start);
 	size_t heap = midlet ? JAVA_MIDP_HEAP_BYTES : JAVA_HEAP_BYTES;
 	midp_events_clear();
+#ifdef FW89_DEBUG
+	/* A file named "trace" in JAVA_DIR switches on the VM's trace of the classes and the
+	   jars it loads; the debug console shows it (JVMSPI_PrintRaw). */
+	if (access(JAVA_TRACE_FILE, F_OK) == 0) {
+		extern bool Verbose, VerboseClassLoading, TraceClassLoading, TraceJarCache;
+		Verbose = VerboseClassLoading = TraceClassLoading = TraceJarCache = true;
+	}
+#endif
 	JVM_Initialize();
 	JVM_SetConfig(JVM_CONFIG_SLAVE_MODE, KNI_TRUE);
 	JVM_SetConfig(JVM_CONFIG_HEAP_CAPACITY, heap);

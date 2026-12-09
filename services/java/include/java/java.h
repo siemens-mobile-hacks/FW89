@@ -47,6 +47,7 @@
 #define JAVA_MIDP_HEAP_BYTES  (3u * 1024u * 1024u) /* of a MIDlet suite: images need room */
 #define JAVA_OUTPUT_BYTES     4096 /* the output buffer: the newest lines are kept */
 #define JAVA_MIDLET_STOP_MS   2000 /* how long a MIDlet gets to end before the VM stops */
+#define JAVA_TRACE_FILE       JAVA_DIR "/trace" /* debug builds: its presence switches on the VM's trace */
 
 enum java_state {
 	JAVA_IDLE = 0,
@@ -64,11 +65,12 @@ struct java_req {
 };
 
 /* A key of the MIDlet's screen as the UI reports it: sdk/include/fw89/input.h's struct
-   fw89_key, its game action (fw89_key_game) and digit (fw89_key_digit, -1: none). */
+   fw89_key, with its game action (fw89_key_game) and its digit as the MIDP launcher wants
+   it (fw89_java_key fills it in). */
 struct java_key {
 	uint8_t type;  /* enum fw89_key_type: press, release, repeat */
 	uint8_t game;  /* enum fw89_game, FW89_GAME_NONE if none */
-	uint8_t digit; /* 0-9, or 255 */
+	uint8_t digit; /* 0-9, 100 for *, 101 for #, 255 for none */
 	uint8_t role;  /* enum fw89_role, FW89_ROLE_NONE if none */
 	uint8_t code;  /* enum fw89_keycode of a key without a role, else 0 */
 	uint8_t pad[3];
@@ -100,9 +102,10 @@ void java_output_clear_pending(void);
  * The MIDlet frame buffer: the screen's size in RGB565, filled by the VM's thread from the
  * pixels a MIDlet flushes and copied out on the UI thread. The buffer exists while a MIDlet
  * runs and keeps the last frame after it ended (so the screen can be shown until the user
- * leaves it). java_frame_size() returns 0 and the screen's size while a MIDlet has run since
- * javad started, -ENOENT otherwise. java_frame_read() copies the newest frame into dst (a
-   line is stride pixels) and returns its number, or -ENOENT.
+ * leaves it); the next run starts without one (java_frame_reset). java_frame_size() returns 0
+ * and the screen's size once the running MIDlet has put a frame there, -ENOENT otherwise.
+ * java_frame_read() copies the newest frame into dst (a
+ * line is stride pixels) and returns its number, or -ENOENT.
  */
 int java_frame_size(int *w, int *h);
 int java_frame_read(uint16_t *dst, int stride);
