@@ -60,14 +60,14 @@ bool l1_rach_frame_ok(uint32_t fn) {
 
 	if (l1_pdch_frame_tx(fn))
 		return false; /* the packet channel's uplink burst is in the frame */
-	if (!l1.dm) {
-		/* With a combined CCCH, TS0's uplink carries the SDCCH/4 and their SACCHs
-		 * elsewhere: T3 37-50, 0, 1, and 6-21 in the odd multiframes. */
-		if (t3 >= 37u || t3 < 2u)
-			return false;
-		if (fn % SACCH_MF >= MF && t3 >= 6u && t3 < 22u)
-			return false;
-	}
+	/* With a combined CCCH, TS0's uplink carries the SDCCH/4 and their SACCHs elsewhere:
+	 * the blocks at T3 0-3, 6-9, 10-13 and 37-50. The built-in cell (pmb887x-emu) takes an
+	 * access burst in these for an SDCCH/4 burst and drops it, combined or not (traced: the
+	 * request at T3 2, 3, 12 or 43 never arrived, the one after it did), so the frames are
+	 * left out always; a live network loses nothing by it (the other frames come a frame
+	 * later). */
+	if (t3 >= 37u || t3 < 14u)
+		return false;
 	return true;
 }
 
@@ -106,10 +106,12 @@ static void poll_dl_block(void) {
 		ind.data_ind.fire_crc = status & 0x02u ? GSM_L1_CRC_BAD : GSM_L1_CRC_OK; /* bit 1: the block's CRC */
 		(void)l1_ring_put(&l1.ind, &ind);
 		l1.rx_bursts = 0;
+		l1.pdch_stat.cell_read++;
 		l1.block_read = true; /* the DSP is in its receive state, just after a block (l1_sched.c) */
 		hal_dsp_flags_clear(0x0002u); /* the stock's "block taken" (w8 = 2 after each CCH_RX) */
 	} else if (l1.fn >= l1.rx_fn + 2u * BLOCK) {
 		l1.rx_bursts = 0;
+		l1.pdch_stat.cell_lost++;
 	}
 }
 
@@ -285,9 +287,10 @@ void l1_sched_camp_frame(unsigned int bank) {
 	unsigned int t3 = next % MF, c102 = next % SACCH_MF;
 	bool combined = l1.ccch_mode == GSM_L1_CCCH_COMBINED;
 	bool pdch = l1.pdch_tn != GSM_L1_PDCH_NONE;
+	bool rach = l1.tx_kind == L1_TX_RACH; /* an access burst goes out in the next frame (l1_camp_frame_start) */
 	struct l1_mon_hist *hist = &l1.hist[l1.frames % 3u];
 	struct l1_win *w = l1_win_begin();
-	bool rx = false, tx = false, rach = false, pdch_rx = false, pdch_tx = false;
+	bool rx = false, tx = false, pdch_rx = false, pdch_tx = false;
 	enum l1_blk_class cls = L1_BLK_DED;
 	uint8_t chan_nr = 0, link_id = 0;
 	unsigned int start = 0, tsc = l1.tsc;
@@ -326,17 +329,35 @@ void l1_sched_camp_frame(unsigned int bank) {
 	}
 	if (pdch && l1.pdch_ul)
 		rx = false; /* a TBF runs on the packet channel: its blocks come first */
+	unsigned int pos = 0; /* the next frame's place in its block */
+
+	if (rx)
+		pos = cls == L1_BLK_SACCH ? block_pos(c102, start, SACCH_MF) : block_pos(t3, start, MF);
+	if (rach) {
+		/*
+		 * A block starting in the frame of an access burst is left to the air: its CCH_RX, taken at
+		 * the same frame task, cost the burst its preparation (traced: the access request right
+		 * after a packet channel's release never reached the air, the cell's answer never came, and
+		 * the upper layers asked again half a second later). A block in progress keeps its bursts:
+		 * no command goes out for it then, and such a burst went out (the one at the start-up).
+		 * The packet channel is not armed in that frame either.
+		 */
+		l1.pdch_stat.rach_sent++;
+		if (pos == 0 && rx)
+			l1.pdch_stat.rach_on_rx++;
+		if (pos == 0)
+			rx = false;
+	}
 
 	(void)l1_cipher_poll();
 	read_monitors(hist);
 	poll_dl_block();
 	memset(hist, 0, sizeof(*hist));
-	l1_pdch_frame_step(next, rx);
+	l1_pdch_frame_step(next, rx || rach);
 	pdch_rx = l1_pdch_frame_rx(next);
 	pdch_tx = l1_pdch_frame_tx(next);
 
 	/* ---- the next frame's transmit: decided at the frame start (l1_camp_frame_start) ---- */
-	rach = l1.tx_kind == L1_TX_RACH;
 	tx = l1.tx_kind == L1_TX_BLOCK;
 	if (tx || rach)
 		l1_slots_transmit(bank, l1.cell); /* every transmit frame: each bank carries its own slots */
@@ -396,22 +417,20 @@ void l1_sched_camp_frame(unsigned int bank) {
 		l1_dsp_mon_index((l1.dm || pdch) ? UINT16_MAX : L1_MON_REGION);
 
 	/* ---- the DSP's receive, before the block's first burst ---- */
-	if (rx) {
-		unsigned int pos = cls == L1_BLK_SACCH ? block_pos(c102, start, SACCH_MF)
-		                                       : block_pos(t3, start, MF);
+	if (rx && pos == 0 && l1.rx_bursts == 0 && l1.dsp_ready) {
+		bool cipher = l1.dm && chan_nr == l1.dm_chan_nr;
 
-		if (pos == 0 && l1.rx_bursts == 0 && l1.dsp_ready) {
-			bool cipher = l1.dm && chan_nr == l1.dm_chan_nr;
-
-			/* The DSP takes a new receive only once the block before is read: a block that
-			 * follows another back to back is left to the air when the DSP is late. */
-			(void)l1_dsp_cch_rx(tsc, cipher ? l1.dm_cipher : 0, cls, next);
-			hal_dsp_flags_clear(0x0002u);
-			l1.rx_chan_nr = chan_nr;
-			l1.rx_link_id = link_id;
-			l1.rx_fn = next;
-			l1.rx_bursts = BLOCK;
-		}
+		/* The DSP takes a new receive only once the block before is read: a block that
+		 * follows another back to back is left to the air when the DSP is late. */
+		if (l1_dsp_cch_rx(tsc, cipher ? l1.dm_cipher : 0, cls, next) != 0)
+			l1.pdch_stat.cell_refused++;
+		else
+			l1.pdch_stat.cell_armed++;
+		hal_dsp_flags_clear(0x0002u);
+		l1.rx_chan_nr = chan_nr;
+		l1.rx_link_id = link_id;
+		l1.rx_fn = next;
+		l1.rx_bursts = BLOCK;
 	}
 
 	l1_publish(bank, w);

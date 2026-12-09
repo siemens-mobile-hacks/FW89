@@ -47,9 +47,12 @@
 /* Off, with nothing received or pending (l1_sched.c at the start and back in idle). */
 void l1_pdch_reset(void) {
 	l1.pdch_tn = GSM_L1_PDCH_NONE;
+	l1.pdch_ul = false;
 	l1.pdch_rx_bursts = 0;
 	l1.pdch_armed_fn = 0;
 	l1.pdch_rts_fn = 0;
+	l1.pdch_release = 0;
+	l1.pdch_release_frames = 0;
 	for (unsigned int i = 0; i < TX_SLOTS; i++) {
 		l1.pdch_tx[i].slot.pending = false;
 		l1.pdch_tx[i].slot.active = false;
@@ -236,11 +239,13 @@ static bool read_block(void) {
  * once, at the step RTS_LEAD frames before it, which leaves the upper layers that long to answer
  * (they take a frame or two; the console must not slow them, l1.c); the network's polls name
  * any block start, and the control block they ask for goes out there. The USF is the grant of
- * the last block received only for the block before the idle frame, when the block before that
- * one is free: the upper layers send data blocks only on a grant, so every data block goes out
- * there, where the network's acknowledgement of it is received too (gsm-l1-dsp.md fact 31);
- * named elsewhere, a final block's acknowledgement was lost and the TBF timed out (T3180,
- * traced: the browser over GPRS).
+ * the last block received only for the block before the idle frame, and only when the eight
+ * frames before that block are clear: one data block a period. One modem both receives and
+ * transmits, and a block sent less than about eight frames after another went out garbled
+ * (traced: the cell never acknowledged the second of two a period). Granting it there, the
+ * network's acknowledgement of the block is received too (gsm-l1-dsp.md fact 31); named
+ * elsewhere, a final block's acknowledgement was lost and the TBF timed out (T3180, traced:
+ * the browser over GPRS).
  */
 static void request_to_transmit(uint32_t fn) {
 	struct gsm_l1_msg rts;
@@ -252,7 +257,7 @@ static void request_to_transmit(uint32_t fn) {
 	rts.type = GSM_L1_PDCH_RTS_IND;
 	rts.pdch_rts.tn = l1.pdch_tn;
 	rts.pdch_rts.fn = fn;
-	rts.pdch_rts.usf = before_idle(fn) && tx_free(block_before(fn), 3u * BLOCK) ? l1.pdch_usf : USF_FREE;
+	rts.pdch_rts.usf = before_idle(fn) && tx_free(block_before(fn), 2u * BLOCK) ? l1.pdch_usf : USF_FREE;
 	l1.pdch_stat.rts++;
 	(void)l1_ring_put(&l1.ind, &rts);
 }
@@ -275,6 +280,45 @@ static void finish_block(void) {
 	}
 }
 
+static struct l1_tx_slot *tx_running(uint32_t *fn, uint32_t *req_fn);
+
+#define RELEASE_QUIET_STEPS 3u
+#define RELEASE_MAX_STEPS   30u
+
+/*
+ * The release asked for (PDCH_REQ with no timeslot, l1_pdch_apply), one step at a time until the
+ * DSP is clear of the channel: the block in flight is read or given up, a result it still holds
+ * is taken (it writes a block's status at its result and again at the next frame task, gsm-l1-dsp
+ * fact 28), a block going out is confirmed at its frame start, and the command pipe is idle.
+ * Three steps with none of that end the release, thirty whatever came. Nothing is armed or
+ * transmitted meanwhile, and the camp takes no block: its receive would come into a decoder that
+ * still holds a result. Traced: released with a block in flight, the camp's first receive read
+ * an empty block, and nothing was received or transmitted after it (the network's assignment of
+ * the next downlink TBF on the CCCH was missed, and every access burst with it).
+ */
+static void release_step(void) {
+	uint32_t fn, req_fn;
+	bool busy;
+
+	if (l1.pdch_release_frames++ >= RELEASE_MAX_STEPS) {
+		l1_pdch_reset();
+		return;
+	}
+	if (l1.pdch_rx_bursts != 0) {
+		finish_block();
+		check_reply();
+		return;
+	}
+	l1.pdch_late_read = false;
+	busy = read_block();
+	check_reply();
+	busy = busy || tx_running(&fn, &req_fn) || l1_dsp_pending();
+	l1.pdch_release = busy ? 0 : (uint8_t)(l1.pdch_release + 1u);
+	if (l1.pdch_release < RELEASE_QUIET_STEPS)
+		return;
+	l1_pdch_reset();
+}
+
 /*
  * The mid-frame step (next: the frame published now): the block received in the frame before is
  * read and reported (with the RTS_IND), any result still unread is drained, and the block
@@ -286,6 +330,10 @@ static void finish_block(void) {
 void l1_pdch_frame_step(uint32_t next, bool camp_rx) {
 	if (!active())
 		return;
+	if (l1.pdch_release_frames != 0) {
+		release_step();
+		return;
+	}
 	if (l1.pdch_rx_bursts != 0) {
 		finish_block();
 	} else if (l1.pdch_late_read) {
@@ -408,11 +456,21 @@ void l1_pdch_apply(const struct gsm_l1_msg *m) {
 	switch (m->type) {
 	case GSM_L1_PDCH_REQ:
 		if (m->pdch_req.tn == GSM_L1_PDCH_NONE) {
-			l1_pdch_reset();
-			l1.pdch_ul = false;
-		} else {
-			l1.pdch_tn = m->pdch_req.tn & 7u;
+			if (active()) {
+				/* The channel ends at the mid-frame step, once the DSP is clear of it
+				 * (release_step); nothing more is transmitted for it. */
+				for (unsigned int i = 0; i < TX_SLOTS; i++)
+					l1.pdch_tx[i].slot.pending = false;
+				l1.pdch_release = 0;
+				l1.pdch_release_frames = 1;
+			} else {
+				l1_pdch_reset();
+			}
+			break;
 		}
+		l1.pdch_release_frames = 0; /* the channel again, or another one: a release still waiting is
+		                              * called off */
+		l1.pdch_tn = m->pdch_req.tn & 7u;
 		l1.pdch_tsc = m->pdch_req.tsc;
 		l1.pdch_ul = m->pdch_req.uplink != 0;
 		break;
@@ -420,6 +478,10 @@ void l1_pdch_apply(const struct gsm_l1_msg *m) {
 		unsigned int idx = TX_SLOTS;
 
 		l1.pdch_stat.ul_req++;
+		if (l1.pdch_release_frames != 0) {
+			l1.pdch_stat.tx_late++; /* the channel is going: too late for any block */
+			break;
+		}
 		/* A block of a frame still to come (its CCH_TX goes at that frame's start): the block
 		 * start before the one named when that is free and still to come (the network answers a
 		 * block sent with the block after it, and the upper layers named the block RTS_LEAD

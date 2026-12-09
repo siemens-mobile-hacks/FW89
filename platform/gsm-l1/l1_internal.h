@@ -361,6 +361,9 @@ struct l1_sched_state {
 	uint32_t pdch_rts_fn;    /* the block of the RTS_IND sent last (0: none) */
 	bool pdch_late_read;    /* a block given up on: its result is looked for at the next step */
 	uint8_t pdch_rxlev;      /* its level, RXLEV */
+	uint8_t pdch_release;    /* a release being waited for: steps in a row with the DSP clear of the
+	                          * channel (three end it, release_step); not the flag of the release */
+	uint8_t pdch_release_frames; /* the release asked for: steps since (0: none; thirty end it whatever came) */
 	struct {
 		struct l1_tx_slot slot;
 		uint32_t fn;        /* the block's frame: its CCH_TX goes at that frame's start */

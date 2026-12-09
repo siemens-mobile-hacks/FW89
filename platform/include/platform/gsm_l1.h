@@ -306,7 +306,10 @@ bool gsm_l1_fbsb_trace(unsigned int attempt, struct gsm_l1_fbsb_trace *out);
 /*
  * The packet channel's counters, for diagnostics: blocks armed and read, late interrupts taken,
  * blocks transmitted, RTS_INDs and PDCH_UL_REQs; the last block's frame number and the DSP's
- * status word as the layer saw it. Any context, not atomically.
+ * status word as the layer saw it. Then the camp's (l1_camp.c): the cell's blocks commanded,
+ * not commanded (the pipe busy), read and given up, and the access bursts sent, with how many
+ * of them fell in a frame where a cell block starts (that block is left to the air). Any
+ * context, not atomically.
  */
 struct gsm_l1_pdch_trace {
 	uint32_t armed, read, lost, tx, rts, ul_req; /* lost: the DSP's decode ran past the step */
@@ -326,6 +329,8 @@ struct gsm_l1_pdch_trace {
 	uint8_t uplink;       /* the layer believes an uplink TBF runs (RTS_INDs wanted) */
 	uint32_t rach_fn;     /* the frame the last RACH went out in (the numbering the cell sees) */
 	unsigned int last_status;
+	uint32_t cell_armed, cell_refused, cell_read, cell_lost;
+	uint32_t rach_sent, rach_on_rx;
 };
 void gsm_l1_pdch_trace(struct gsm_l1_pdch_trace *out);
 

@@ -63,6 +63,65 @@ static int16_t held_freq_err;
 static uint32_t held_resyncs; /* the resets answered without a search */
 static volatile uint8_t serving_rxlev; /* the serving cell's level, from its blocks */
 
+#ifdef FW89_DEBUG
+/*
+ * The cell's blocks around a packet channel's release (the worker's thread): the network
+ * assigns a downlink TBF on the CCCH once the modem has none, and the built-in cell sends that
+ * assignment once. A line at the release, then one for each cell block of the 160 frames after
+ * it (b: BCCH, c: CCCH, i: an immediate assignment; upper case: its CRC failed).
+ */
+#define REL_WINDOW 160u
+static volatile bool rel_watch;
+static uint32_t rel_fn;
+static uint32_t last_cell_fn;
+static char last_cell_kind;
+static uint32_t ccch_blocks, bcch_blocks, cell_bad, ia_count;
+
+static bool cell_block(const struct gsm_l1_msg *ind) {
+	return ind->data_ind.chan_nr == GSM_L1_CHAN_CCCH || ind->data_ind.chan_nr == GSM_L1_CHAN_BCCH;
+}
+
+static void release_mark(void) {
+	uint32_t fn = 0;
+
+	(void)gsm_l1_camped(&held_cell, &held_bsic, &fn, &held_freq_err);
+	printf("telephony: gprs pdch off fn %u: the last cell block fn %u %c\n", (unsigned)fn,
+	       (unsigned)last_cell_fn, last_cell_kind);
+	rel_fn = fn;
+	rel_watch = true;
+}
+
+static void cell_block_seen(const struct gsm_l1_msg *ind) {
+	uint32_t fn = ind->data_ind.fn;
+	bool ccch = ind->data_ind.chan_nr == GSM_L1_CHAN_CCCH;
+	bool bad = ind->data_ind.fire_crc == GSM_L1_CRC_BAD;
+	char kind = ccch ? 'c' : 'b';
+	const uint8_t *b = ind->data_ind.block;
+
+	if (ccch)
+		ccch_blocks++;
+	else
+		bcch_blocks++;
+	if (bad) {
+		cell_bad++;
+		kind -= 'a' - 'A';
+	}
+	last_cell_fn = fn;
+	last_cell_kind = kind;
+	if (ccch && b[2] == 0x3f) { /* IMMEDIATE ASSIGNMENT */
+		ia_count++;
+		if (!bad)
+			kind = 'i';
+	}
+	if (rel_watch) {
+		printf("telephony: cell fn %u %c %02x %02x %02x %02x %02x %02x %02x %02x\n", (unsigned)fn, kind,
+		       b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7]);
+		if (fn - rel_fn >= REL_WINDOW)
+			rel_watch = false;
+	}
+}
+#endif
+
 /* ---- to layer23 ---- */
 
 static void send_l23(uint8_t type, uint8_t flags, const void *data, size_t len) {
@@ -238,6 +297,9 @@ static void on_ind(void *ctx, const struct gsm_l1_msg *ind) {
 	case GSM_L1_RACH_CONF: {
 		struct l1ctl_info_dl dl;
 
+#ifdef FW89_DEBUG
+		printf("telephony: rach fn %u\n", (unsigned)ind->rach_conf.fn);
+#endif
 		memset(&dl, 0, sizeof(dl));
 		dl.frame_nr = htonl(ind->rach_conf.fn);
 		send_l23(L1CTL_RACH_CONF, 0, &dl, sizeof(dl));
@@ -249,6 +311,10 @@ static void on_ind(void *ctx, const struct gsm_l1_msg *ind) {
 	case GSM_L1_DATA_IND:
 		if (ind->data_ind.rx_level)
 			serving_rxlev = ind->data_ind.rx_level;
+#ifdef FW89_DEBUG
+		if (cell_block(ind))
+			cell_block_seen(ind);
+#endif
 		if (ind->data_ind.chan_nr == 0x80u) { /* the BCCH: its system information kept (replay_bcch) */
 			unsigned int i = si_index(ind->data_ind.block[2]);
 
@@ -506,8 +572,12 @@ static int from_l23(void *data, const uint8_t *msg, size_t len) {
 			rel.type = GSM_L1_PDCH_REQ;
 			rel.pdch_req.tsc = 0xFF;
 			rel.pdch_req.tn = GSM_L1_PDCH_NONE;
-			if (pdch_tn != GSM_L1_PDCH_NONE)
+			if (pdch_tn != GSM_L1_PDCH_NONE) {
+#ifdef FW89_DEBUG
+				release_mark();
+#endif
 				(void)queue(&rel);
+			}
 			pdch_tn = GSM_L1_PDCH_NONE;
 			ul_slotmask = dl_slotmask = 0;
 			struct l1ctl_reset res = {.type = reset_type};
@@ -588,6 +658,9 @@ static int from_l23(void *data, const uint8_t *msg, size_t len) {
 			m.pdch_req.tn = GSM_L1_PDCH_NONE;
 			m.pdch_req.tsc = 0xFF;
 			printf("telephony: gprs pdch released\n");
+#ifdef FW89_DEBUG
+			release_mark();
+#endif
 			return queue(&m);
 		}
 		m.type = GSM_L1_DM_REL_REQ;
@@ -703,8 +776,12 @@ static int from_l23(void *data, const uint8_t *msg, size_t len) {
 		       h->msg_type == L1CTL_GPRS_UL_TBF_CFG_REQ ? "uplink" : "downlink",
 		       mask == 0 ? 0u : m.pdch_req.tn,
 		       (mask & (mask - 1u)) ? " (more asked)" : "");
-		if (mask == 0 && pdch_tn == GSM_L1_PDCH_NONE)
+		if (mask == 0 && pdch_tn == GSM_L1_PDCH_NONE) {
 			pdch_end_report();
+#ifdef FW89_DEBUG
+			release_mark();
+#endif
+		}
 		break;
 	}
 	case L1CTL_GPRS_UL_BLOCK_REQ: {
@@ -820,10 +897,19 @@ void l1_report(void) {
 	for (unsigned int i = 0; i < sizeof(inds) / sizeof(inds[0]); i++)
 		printf(" %s=%lu", ind_names[i], (unsigned long)inds[i]);
 	printf("\n");
+#ifdef FW89_DEBUG
+	printf("telephony: cell blocks ccch=%lu bcch=%lu bad=%lu ia=%lu\n", (unsigned long)ccch_blocks,
+	       (unsigned long)bcch_blocks, (unsigned long)cell_bad, (unsigned long)ia_count);
+#endif
 	if (pdch_tn != GSM_L1_PDCH_NONE || pdch_blocks) {
 		struct gsm_l1_pdch_trace t;
 
 		gsm_l1_pdch_trace(&t);
+#ifdef FW89_DEBUG
+		printf("telephony: cell trace armed=%lu refused=%lu read=%lu lost=%lu rach=%lu on_rx=%lu\n",
+		       (unsigned long)t.cell_armed, (unsigned long)t.cell_refused, (unsigned long)t.cell_read,
+		       (unsigned long)t.cell_lost, (unsigned long)t.rach_sent, (unsigned long)t.rach_on_rx);
+#endif
 		printf("telephony: pdch tn %u ul=%u rach_fn=%lu armed=%lu read=%lu lost=%lu tx=%lu rts=%lu ul_req=%lu blocks=%lu "
 		       "refused=%lu/%lu/%lu rejected=%lu tx_late=%lu tx_full=%lu preempted=%lu control=%lu dummy=%lu tx_busy=%lu@%lu tx_fail=%lu last fn=%lu+%lu status=%04x\n",
 		       pdch_tn, t.uplink, (unsigned long)t.rach_fn, (unsigned long)t.armed,

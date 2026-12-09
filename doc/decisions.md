@@ -1099,6 +1099,14 @@ each one is written down with the fact it answers.*
 - **Control blocks at any block start, answered readably only across the idle frame** (fact 31,
   `doc/hw/gsm-l1-dsp.md`): layer 1 sends them on the block before the idle frame, or on the next
   period's when the request comes late, and a data block waiting there gives way.
+- **One uplink data block a period** (fact 33, `doc/hw/gsm-l1-dsp.md`): a second block less
+  than about eight frames after another went out garbled, so the grant is passed on for the
+  block before the idle frame only, with the eight frames before it clear.
+- **An access burst in the SDCCH/4's uplink frames is dropped** (T3 0–13 and 37–50 of
+  timeslot 0, combined channel or not; `l1_rach_frame_ok()` in `platform/gsm-l1/l1_camp.c`):
+  the channel request waits for T3 14–36.
+- **The release with a block in flight deafened the DSP** (fact 32): the release waits for the
+  block and three quiet steps after it (`release_step()` in `platform/gsm-l1/l1_pdch.c`).
 - **The TFI of an uplink control message is read two bits early** by the cell (`rlcmac_handle_control`
   skips the page mode), which comes out right while the downlink TFI is below 8: the cell's TFI
   counter is left to wrap by itself; nothing is done.

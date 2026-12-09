@@ -112,13 +112,18 @@ A cell search as the stock does it (T-EL71-IDLE) and as `gsm_sync.c` repeats it.
     block with the block after it, which on timeslot 7 is received only across the idle frame:
     control blocks go out on the block before the idle frame
     ([gsm-l1-dsp.md](gsm-l1-dsp.md) fact 31). A RESET_REQ keeps the channel running
-    until a block is read and stops the DSP right after that (fact 30), where the stock stops
-    it; requests wait for it. The stock's `mobile` app asks for that reset before every cell
+    until the block in flight is read and stops the DSP a few quiet frames after it (fact 32),
+    where the stock stops it right after a block (then the next block came out empty and the
+    DSP was deaf); requests wait for it. The stock's `mobile` app asks for that reset before every cell
     search (`modem_sync_to_cell`, after every TBF release): while the layer is camped
     (`gsm_l1_camped()`) the telephony service holds the reset and answers the FBSB_REQ that
     follows, for the same cell, without a search, then replays the BCCH's cached SI1, SI3, SI4
     and SI13 to layer23 (`services/telephony/src/l1.c`; the cell did not change, so the cached
     blocks are as good as new ones and the stack is ready at once instead of after a search).
+    Access bursts go out in T3 14–36 of the uplink's timeslot 0 only (`l1_rach_frame_ok()`):
+    the built-in cell takes a burst in T3 0–13 or 37–50 for an SDCCH/4 burst and drops it,
+    combined channel or not (traced: every request at T3 2, 3, 12 or 43 never arrived, the one
+    after it did), and a live network loses nothing: the next frame is taken.
 
 ## Comparison with the bsp
 
