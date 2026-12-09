@@ -1,0 +1,222 @@
+/* SPDX-License-Identifier: MIT */
+package javax.microedition.lcdui;
+
+import java.util.Vector;
+
+/* FW89's choice group (doc/java.md): the choices one below the other, each with a radio
+   button (EXCLUSIVE, POPUP) or a check box (MULTIPLE); Fire toggles the focused one. */
+public class ChoiceGroup extends Item implements Choice {
+	Vector strings = new Vector(), images = new Vector(), selected = new Vector();
+	int type;
+
+	public ChoiceGroup(String label, int choiceType) {
+		this.label = label;
+		type = checkType(choiceType);
+	}
+
+	public ChoiceGroup(String label, int choiceType, String[] stringElements, Image[] imageElements) {
+		this(label, choiceType);
+		for (int i = 0; i < stringElements.length; i++)
+			append(stringElements[i], imageElements == null ? null : imageElements[i]);
+	}
+
+	private static int checkType(int t) {
+		if (t != EXCLUSIVE && t != MULTIPLE && t != POPUP)
+			throw new IllegalArgumentException();
+		return t;
+	}
+
+	public int append(String stringPart, Image imagePart) {
+		strings.addElement(stringPart);
+		images.addElement(imagePart);
+		selected.addElement(Boolean.FALSE);
+		return strings.size() - 1;
+	}
+
+	public void insert(int elementNum, String stringPart, Image imagePart) {
+		strings.insertElementAt(stringPart, elementNum);
+		images.insertElementAt(imagePart, elementNum);
+		selected.insertElementAt(Boolean.FALSE, elementNum);
+		repaint();
+	}
+
+	public void delete(int elementNum) {
+		strings.removeElementAt(elementNum);
+		images.removeElementAt(elementNum);
+		selected.removeElementAt(elementNum);
+		repaint();
+	}
+
+	public void deleteAll() {
+		strings.removeAllElements();
+		images.removeAllElements();
+		selected.removeAllElements();
+		repaint();
+	}
+
+	public void set(int elementNum, String stringPart, Image imagePart) {
+		strings.setElementAt(stringPart, elementNum);
+		images.setElementAt(imagePart, elementNum);
+		repaint();
+	}
+
+	public int size() {
+		return strings.size();
+	}
+
+	public String getString(int elementNum) {
+		return (String)strings.elementAt(elementNum);
+	}
+
+	public Image getImage(int elementNum) {
+		return (Image)images.elementAt(elementNum);
+	}
+
+	public int getSelectedIndex() {
+		if (type == MULTIPLE)
+			return -1;
+		for (int i = 0; i < selected.size(); i++) {
+			if (((Boolean)selected.elementAt(i)).booleanValue())
+				return i;
+		}
+		return -1;
+	}
+
+	public int getSelectedFlags(boolean[] selectedArray) {
+		int n = 0;
+		for (int i = 0; i < selected.size() && i < selectedArray.length; i++) {
+			selectedArray[i] = ((Boolean)selected.elementAt(i)).booleanValue();
+			if (selectedArray[i])
+				n++;
+		}
+		return n;
+	}
+
+	public boolean isSelected(int elementNum) {
+		return ((Boolean)selected.elementAt(elementNum)).booleanValue();
+	}
+
+	public void setSelectedIndex(int elementNum, boolean isSelected) {
+		if (type != MULTIPLE) {
+			for (int i = 0; i < selected.size(); i++)
+				selected.setElementAt(Boolean.FALSE, i);
+		}
+		selected.setElementAt(isSelected ? Boolean.TRUE : Boolean.FALSE, elementNum);
+		repaint();
+	}
+
+	public void setSelectedFlags(boolean[] selectedArray) {
+		if (type != MULTIPLE) {
+			for (int i = 0; i < selected.size() && i < selectedArray.length; i++)
+				if (selectedArray[i]) {
+					setSelectedIndex(i, true);
+					break;
+				}
+			return;
+		}
+		for (int i = 0; i < selected.size() && i < selectedArray.length; i++)
+			selected.setElementAt(selectedArray[i] ? Boolean.TRUE : Boolean.FALSE, i);
+		repaint();
+	}
+
+	public int getFont(int elementNum) {
+		return -1;
+	}
+
+	public void setFont(int elementNum, Font font) {
+	}
+
+	public void setFitPolicy(int fitPolicy) {
+	}
+
+	public int getFitPolicy() {
+		return 0;
+	}
+
+	public void setSelectCommand(Command command) {
+	}
+
+	boolean focusable() {
+		return strings.size() > 0;
+	}
+
+	int rowHeight(int w) {
+		int h = 0;
+		for (int i = 0; i < strings.size(); i++) {
+			int rh = Screen.drawWrapped(Item.dummyGraphics(), (String)strings.elementAt(i), 0, 0,
+			        w - 16, Integer.MAX_VALUE);
+			Image img = (Image)images.elementAt(i);
+			if (img != null)
+				rh = Math.max(rh, img.getHeight());
+			h += rh;
+		}
+		return h;
+	}
+
+	int height(Form form, int w) {
+		return labelHeight(form, w) + rowHeight(w) + 2;
+	}
+
+	int choice; /* the focused choice while the item is the form's focus */
+
+	void paint(Form form, Graphics g, int x, int y, int w, boolean focused) {
+		if (label != null)
+			y = Screen.drawWrapped(g, label, x, y, w, Integer.MAX_VALUE);
+		Font f = g.getFont();
+		int row = 0;
+		for (int i = 0; i < strings.size(); i++) {
+			int rh = Screen.drawWrapped(Item.dummyGraphics(), (String)strings.elementAt(i), 0, 0,
+			        w - 16, Integer.MAX_VALUE);
+			Image img = (Image)images.elementAt(i);
+			if (img != null)
+				rh = Math.max(rh, img.getHeight());
+			if (focused && i == choice) {
+				g.setColor(0xd0e0ff);
+				g.fillRect(x, y, w, rh);
+			}
+			g.setColor(0);
+			g.drawRect(x + 2, y + 1, 7, 7);
+			if (((Boolean)selected.elementAt(i)).booleanValue()) {
+				if (type == MULTIPLE) {
+					g.drawLine(x + 3, y + 4, x + 5, y + 7);
+					g.drawLine(x + 5, y + 7, x + 8, y + 2);
+				} else {
+					g.fillRect(x + 4, y + 3, 3, 3);
+				}
+			}
+			int tx = x + 14;
+			if (img != null) {
+				g.drawImage(img, tx, y, Graphics.TOP | Graphics.LEFT);
+				tx += img.getWidth() + 2;
+			}
+			Screen.drawWrapped(g, (String)strings.elementAt(i), tx, y, x + w - tx, rh);
+			y += rh;
+			row++;
+		}
+	}
+
+	boolean key(Form form, int type, int keyCode, int game) {
+		int n = strings.size();
+		if (type != 1 || n == 0)
+			return false;
+		if (choice < 0 || choice >= n)
+			choice = 0;
+		if (game == Canvas.UP && choice > 0) {
+			choice--;
+			return true;
+		}
+		if (game == Canvas.DOWN && choice < n - 1) {
+			choice++;
+			return true;
+		}
+		if (game == Canvas.FIRE || keyCode == Display.KEY_SOFT_LEFT) {
+			if (type == MULTIPLE)
+				setSelectedIndex(choice, !isSelected(choice));
+			else
+				setSelectedIndex(choice, true);
+			notifyChanged();
+			return true;
+		}
+		return super.key(form, type, keyCode, game);
+	}
+}

@@ -4,6 +4,7 @@
  */
 #include <errno.h>
 #include <pthread.h>
+#include <stdbool.h>
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
@@ -13,15 +14,22 @@
 #include "java/java.h"
 #include "java_internal.h"
 
-#define VM_STACK_BYTES   (256u * 1024u) /* the VM's native frames: C++ recursion */
+#define VM_STACK_BYTES   (JAVA_VM_STACK_BYTES + 64u * 1024u) /* the VM's frames and its own */
 #define LOOP_STACK_BYTES (16u * 1024u)
 
 static struct bus *bus;
 static struct java_status status;
 static volatile bool running;
-static char jar[40];
+static bool midlet; /* the running suite is a MIDlet: it ends through its event loop */
+static char jar[64];
 static char main_class[16];
 static pthread_t vm_thread;
+static pthread_cond_t ended = PTHREAD_COND_INITIALIZER;
+static pthread_mutex_t ended_lock = PTHREAD_MUTEX_INITIALIZER;
+
+struct bus *javad_bus(void) {
+	return bus;
+}
 
 void java_output_notify(struct bus *b) {
 	if (java_output_pending())
@@ -32,14 +40,22 @@ static void publish_state(void) {
 	bus_publish(bus, BUS_TOPIC_JAVA, JAVA_EVT_STATE, &status, sizeof(status));
 }
 
+/* Lets JAVA_REQ_STOP wait for a MIDlet that is ending. */
+static void finished(void) {
+	pthread_mutex_lock(&ended_lock);
+	pthread_cond_broadcast(&ended);
+	pthread_mutex_unlock(&ended_lock);
+}
+
 static void *vm_main(void *arg) {
 	(void)arg;
 	int code = vm_run(bus, jar, main_class);
 	status.ms = vm_last_ms;
 	status.code = (int16_t)code;
 	status.state = code < 0 ? JAVA_FAILED : JAVA_EXITED;
+	finished();
 	running = false;
-	printf("javad: %s %s %s %d in %lu ms\n", jar, main_class,
+	printf("javad: %s %s%s %s %d in %lu ms\n", jar, midlet ? "MIDlet " : "", main_class,
 	        code < 0 ? "failed" : "exited", code, (unsigned long)status.ms);
 	fflush(stdout);
 	publish_state();
@@ -60,15 +76,18 @@ static void handle(struct bus *b, const struct bus_msg *m) {
 	int ret;
 
 	switch (m->h.type) {
-		case JAVA_REQ_RUN:
+		case JAVA_REQ_RUN: {
 			memcpy(&req, m->data, sizeof(req));
-			if (!text(req.path, sizeof(req.path)) || !text(req.main, sizeof(req.main))) {
+			if (!text(req.path, sizeof(req.path)) || !text(req.main, sizeof(req.main)) ||
+			        strchr(req.path, '/')) {
 				reply(b, m, -EINVAL, NULL);
 				return;
 			}
 			char path[64];
 			snprintf(path, sizeof(path), JAVA_DIR "/%s", req.path);
-			if (access(path, R_OK) != 0) {
+			bool is_midlet = req.main[0] == 0;
+			if (access(path, R_OK) != 0 ||
+			        (is_midlet && access(JAVA_MIDP_JAR, R_OK) != 0)) {
 				reply(b, m, -ENOENT, NULL);
 				return;
 			}
@@ -77,7 +96,8 @@ static void handle(struct bus *b, const struct bus_msg *m) {
 				return;
 			}
 			strcpy(jar, path);
-			strcpy(main_class, req.main);
+			strcpy(main_class, is_midlet ? JAVA_MIDP_MAIN : req.main);
+			midlet = is_midlet;
 			pthread_attr_t attr;
 			pthread_attr_init(&attr);
 			pthread_attr_setstacksize(&attr, VM_STACK_BYTES);
@@ -95,19 +115,53 @@ static void handle(struct bus *b, const struct bus_msg *m) {
 			reply(b, m, 0, &status);
 			publish_state();
 			return;
+		}
 		case JAVA_REQ_STOP:
 			if (!running) {
 				reply(b, m, -EINVAL, &status);
 				return;
 			}
-			vm_stop();
+			if (midlet && !midp_exit_requested()) {
+				/* The MIDlet ends through destroyApp(); the VM stops if it does not. */
+				midp_exit_post();
+				struct timespec until;
+				clock_gettime(CLOCK_REALTIME, &until);
+				until.tv_sec += JAVA_MIDLET_STOP_MS / 1000;
+				pthread_mutex_lock(&ended_lock);
+				while (running) {
+					if (pthread_cond_timedwait(&ended, &ended_lock, &until) ==
+					        ETIMEDOUT)
+						break;
+				}
+				pthread_mutex_unlock(&ended_lock);
+			}
+			if (running)
+				vm_stop();
 			reply(b, m, 0, NULL);
 			return;
+		case JAVA_REQ_KEY: {
+			/* A key of the MIDlet's screen: its event loop takes it. */
+			struct java_key key;
+			if (m->h.kind == BUS_K_REQUEST || m->h.kind == BUS_K_CALL)
+				return;
+			memcpy(&key, m->data, sizeof(key));
+			if (running) {
+				/* b: the digit, or 100 and 101 for * and # (the MIDP key codes are
+				 * the event loop's business). */
+				int key = key.digit >= 0 ? key.digit :
+				        key.code == FW89_KC_STAR ? 100 : key.code == FW89_KC_HASH ? 101 : -1;
+				struct midp_event ev = {.type = key.type, .a = key.game, .b = key,
+				        .c = key.role};
+				midp_event_post(&ev);
+			}
+			return;
+		}
 		case JAVA_REQ_STATUS:
 			reply(b, m, 0, &status);
 			return;
 		default:
-			reply(b, m, -ENOSYS, NULL);
+			if (m->h.kind == BUS_K_REQUEST || m->h.kind == BUS_K_CALL)
+				reply(b, m, -ENOSYS, NULL);
 	}
 }
 

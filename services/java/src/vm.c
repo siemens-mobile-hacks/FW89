@@ -18,7 +18,6 @@
 
 #include <jvm.h>
 #include <jvmspi.h>
-#include <pcsl_memory.h>
 #include <sni.h>
 
 #include "java/java.h"
@@ -35,6 +34,7 @@ static struct {
 
 void vm_stop(void) {
 	running.stop = true;
+	midp_wake();
 }
 
 void JVMSPI_PrintRaw(const char *s, int length) {
@@ -77,20 +77,26 @@ void JVMSPI_FreeSystemProperty(const char *value) {
 	(void)value;
 }
 
-/* Everything Java is waiting: sleep until the VM wants to run again, in short naps so that a
-   stop request is noticed. */
+/* Everything Java is waiting. The VM's own timer may want the thread back in timeout ms
+   (-1: no limit); a MIDlet's event loop that waits in getEvent() is unblocked by its event or
+   its deadline; a stop request or an event wakes the wait. The VM's scheduler is checked
+   again before the VM runs on. */
 void JVMSPI_CheckEvents(JVMSPI_BlockedThreadInfo *blocked_threads, int blocked_threads_count,
         jlong timeout) {
-	(void)blocked_threads;
-	(void)blocked_threads_count;
+	midp_events_check(blocked_threads, blocked_threads_count);
 	if (running.stop)
 		JVM_Stop(-EINTR);
-	if (timeout > 100)
-		timeout = 100;
-	if (timeout > 0) {
-		struct timespec ts = {.tv_sec = timeout / 1000, .tv_nsec = timeout % 1000 * 1000000};
-		nanosleep(&ts, NULL);
-	}
+	long ms = midp_next_deadline();
+	if (timeout >= 0 && (ms < 0 || timeout < ms))
+		ms = timeout;
+	/* The wait ends by itself at least every second: a deadline the VM keeps to itself
+	   must not be missed. */
+	if (ms < 0 || ms > 1000)
+		ms = 1000;
+	midp_wait(ms);
+	midp_events_check(blocked_threads, blocked_threads_count);
+	if (running.stop)
+		JVM_Stop(-EINTR);
 }
 
 static void report(const char *class_name, int class_len, const char *message) {
@@ -129,30 +135,60 @@ int JVMSPI_HandleOutOfMemory(const int isolate_id, const int limit, const int re
 }
 
 int vm_run(struct bus *bus, const char *path, const char *main) {
-	jchar classpath[96];
-	size_t n = strlen(path);
+	jchar classpath[160];
+	char cp[160];
+	char suite[40];
+	char *argv[2];
 	struct timespec start, end;
+	bool midlet = main[0] == 0;
+	size_t n;
 	int code;
 
-	if (n >= sizeof(classpath) / sizeof(classpath[0]))
-		return -ENAMETOOLONG;
+	/* The suite's name, for the record stores' directory: the jar's name without ".jar". */
+	const char *base = strrchr(path, '/') ? strrchr(path, '/') + 1 : path;
+	n = strlen(base);
+	if (n >= sizeof(suite)) {
+		code = -ENAMETOOLONG;
+		goto out;
+	}
+	strcpy(suite, base);
+	if (n > 4 && strcmp(suite + n - 4, ".jar") == 0)
+		suite[n - 4] = 0;
+
+	if (midlet) {
+		midp_set_suite(suite);
+		snprintf(cp, sizeof(cp), "%s;%s", path, JAVA_MIDP_JAR);
+	}
+	else
+		snprintf(cp, sizeof(cp), "%s", path);
+	n = strlen(cp);
+	if (n >= sizeof(classpath) / sizeof(classpath[0])) {
+		code = -ENAMETOOLONG;
+		goto out;
+	}
 	for (size_t i = 0; i < n; i++)
-		classpath[i] = (jchar)(unsigned char)path[i];
+		classpath[i] = (jchar)(unsigned char)cp[i];
 	classpath[n] = 0;
 
 	memset(&running, 0, sizeof(running));
 	running.bus = bus;
 	clock_gettime(CLOCK_MONOTONIC, &start);
-	pcsl_mem_initialize(NULL, JAVA_HEAP_BYTES);
+	size_t heap = midlet ? JAVA_MIDP_HEAP_BYTES : JAVA_HEAP_BYTES;
+	midp_events_clear();
 	JVM_Initialize();
 	JVM_SetConfig(JVM_CONFIG_SLAVE_MODE, KNI_TRUE);
-	JVM_SetConfig(JVM_CONFIG_HEAP_CAPACITY, JAVA_HEAP_BYTES);
-	if (JVM_Start(classpath, (char *)main, 0, NULL) != 0) {
+	JVM_SetConfig(JVM_CONFIG_HEAP_CAPACITY, heap);
+	/* The MIDlet launcher gets the suite's name and the jar's path. */
+	argv[0] = suite;
+	argv[1] = (char *)path;
+	if (JVM_Start(classpath, (char *)(midlet ? JAVA_MIDP_MAIN : main), midlet ? 2 : 0,
+	        midlet ? argv : NULL) != 0) {
 		code = running.exited ? running.exit_code : -EINVAL;
 		if (JVM_IsStarted())
 			JVM_CleanUp();
-		pcsl_mem_finalize();
-		return code < 0 ? code : -EINVAL;
+		if (code > 0)
+			code = -EINVAL;
+		goto out;
 	}
 	for (;;) {
 		jlong timeout = JVM_TimeSlice();
@@ -168,7 +204,7 @@ int vm_run(struct bus *bus, const char *path, const char *main) {
 		code = -EINTR;
 	else if (running.exited)
 		code = running.exit_code;
-	pcsl_mem_finalize();
+out:
 	clock_gettime(CLOCK_MONOTONIC, &end);
 	vm_last_ms = (uint32_t)(end.tv_sec - start.tv_sec) * 1000u + end.tv_nsec / 1000000u -
 	        start.tv_nsec / 1000000u;

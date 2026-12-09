@@ -1,8 +1,10 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * Java: the jars under /data/java, each with a .jad naming its main class (a CLDC program:
- * Main-Class; a MIDlet: MIDlet-1), run on the phone's CLDC VM (fw89/java.h, doc/java.md). The
- * run screen shows what the program printed; leaving it asks the program to stop.
+ * Java: the jars under /data/java on the phone's Java VM (fw89/java.h, doc/java.md). A jar with
+ * a .jad naming a main class is a CLDC program: it runs and its output is shown. Anything else
+ * is a MIDlet suite: it runs on FW89's MIDP 2.0 classes, draws into the frame buffer that a
+ * full-screen surface shows, and takes every key of that screen; the End key leaves it, which
+ * ends the MIDlet.
  */
 #include <dirent.h>
 #include <stdio.h>
@@ -16,7 +18,7 @@
 #define JARS_MAX 16
 #define TEXT_MAX  2048
 
-enum kind { K_NONE, K_CLDC, K_MIDLET };
+enum kind { K_MIDLET, K_CLDC };
 
 struct jar {
 	char name[FW89_JAVA_NAME_MAX + 1];
@@ -27,11 +29,16 @@ struct jar {
 
 struct state {
 	struct jar jars[JARS_MAX];
-	struct jar current; /* the program the run screen shows */
+	struct jar current;
 	unsigned count;
 	char text[TEXT_MAX + 1];
 	size_t len;
 	fw89_screen *run_screen; /* the run screen while it exists */
+	struct fw89_surface *surf;
+	fw89_el image;
+	unsigned frame;
+	bool midlet_shown; /* the run screen shows a MIDlet's frame, not a program's output */
+	bool ended;       /* that MIDlet ended by itself */
 };
 
 static void load(struct state *st) {
@@ -48,12 +55,11 @@ static void load(struct state *st) {
 		struct jar *j = &st->jars[st->count];
 		memset(j, 0, sizeof(*j));
 		memcpy(j->name, e->d_name, n - 4);
+		j->kind = K_MIDLET;
 		char line[128], path[80];
 		snprintf(path, sizeof(path), "%s/%s.jad", FW89_JAVA_DIR, j->name);
 		FILE *f = fopen(path, "r");
-		if (!f)
-			continue;
-		while (fgets(line, sizeof(line), f)) {
+		while (f && fgets(line, sizeof(line), f)) {
 			char *value = strchr(line, ':');
 			if (!value)
 				continue;
@@ -66,22 +72,28 @@ static void load(struct state *st) {
 			if (strcmp(line, "Main-Class") == 0 && strlen(value) <= FW89_JAVA_MAIN_MAX) {
 				strcpy(j->main, value);
 				j->kind = K_CLDC;
-			} else if (strcmp(line, "MIDlet-1") == 0 && j->kind == K_NONE) {
+				break;
+			} else if (strcmp(line, "MIDlet-1") == 0) {
 				char *cls = strrchr(value, ',');
 				if (cls) {
 					cls++;
 					while (*cls == ' ')
 						cls++;
-					if (*cls && strlen(cls) <= FW89_JAVA_MAIN_MAX) {
+					if (*cls && strlen(cls) <= FW89_JAVA_MAIN_MAX)
 						strcpy(j->main, cls);
-						j->kind = K_MIDLET;
-					}
 				}
+				break;
 			}
 		}
-		fclose(f);
-		snprintf(j->sub, sizeof(j->sub), "%s %s",
-		        j->kind == K_MIDLET ? fw89_tr("j2me.midlet") : fw89_tr("j2me.cldc"), j->main);
+		if (f)
+			fclose(f);
+		const char *kind = j->kind == K_MIDLET ? fw89_tr("j2me.midlet") : fw89_tr("j2me.cldc");
+		char main_class[FW89_JAVA_MAIN_MAX + 1];
+		memcpy(main_class, j->main, sizeof(main_class));
+		if (main_class[0])
+			snprintf(j->sub, sizeof(j->sub), "%s %s", kind, main_class);
+		else
+			snprintf(j->sub, sizeof(j->sub), "%s", kind);
 		st->count++;
 	}
 	closedir(dir);
@@ -92,22 +104,19 @@ static void jar_row(fw89_screen *s, unsigned i, struct fw89_row *row) {
 	const struct jar *j = &st->jars[i];
 	(void)s;
 	row->label = j->name;
-	row->flags = FW89_ROW_DATA;
-	if (j->kind != K_NONE) {
-		row->sub = j->sub;
-		row->flags |= FW89_ROW_DATA2;
-	} else {
-		row->sub = fw89_tr("j2me.no_main");
-	}
+	row->sub = j->sub;
+	row->flags = FW89_ROW_DATA | FW89_ROW_DATA2;
 	row->icon = FW89_ICON_CARDS;
 }
 
-static struct fw89_screen_def run_def;
+/* --- CLDC programs: the output ------------------------------------------------------------- */
 
-static void run_build(fw89_screen *s) {
+static struct fw89_screen_def output_def;
+
+static void output_build(fw89_screen *s) {
 	fw89_app *app = fw89_screen_app(s);
 	struct state *st = fw89_app_data(app);
-	fw89_title_data(s, st->current.name[0] ? st->current.name : "Java");
+	fw89_title_data(s, st->current.name);
 	fw89_softkeys(s, fw89_tr("j2me.stop"), FW89_ICON_NONE, fw89_tr("ui.back"));
 	struct fw89_java_status js;
 	if (fw89_java_status(&js) == 0 && js.state == FW89_JAVA_RUNNING)
@@ -118,20 +127,20 @@ static void run_build(fw89_screen *s) {
 		fw89_textview(s, st->text);
 }
 
-static void run_destroy(fw89_screen *s) {
-	struct state *st = fw89_app_data(fw89_screen_app(s));
-	st->run_screen = NULL;
-	/* Leaving the screen ends the program: nothing else would show its output. */
-	fw89_java_stop();
-}
-
-static bool run_key(fw89_screen *s, const struct fw89_key *k) {
+static bool output_key(fw89_screen *s, const struct fw89_key *k) {
 	if (k->type != FW89_KEY_PRESS || k->role != FW89_ROLE_SOFT_LEFT)
 		return false;
 	fw89_java_stop();
 	fw89_toast(fw89_tr("j2me.stopping"), FW89_ICON_INFO);
 	(void)s;
 	return true;
+}
+
+static void output_destroy(fw89_screen *s) {
+	struct state *st = fw89_app_data(fw89_screen_app(s));
+	st->run_screen = NULL;
+	/* Leaving the screen ends the program: nothing else would show its output. */
+	fw89_java_stop();
 }
 
 /* The output so far, on the screen: the newest TEXT_MAX bytes. */
@@ -158,11 +167,67 @@ static void drain(fw89_app *app) {
 		fw89_screen_rebuild(st->run_screen);
 }
 
+/* --- MIDlets: the full-screen frame -------------------------------------------------------- */
+
+static struct fw89_screen_def midlet_def;
+
+static void midlet_build(fw89_screen *s) {
+	fw89_app *app = fw89_screen_app(s);
+	struct state *st = fw89_app_data(app);
+	fw89_screen_style(s, FW89_SCREEN_FULLSCREEN);
+	int w = 0, h = 0;
+	if (fw89_java_frame_size(&w, &h) != 0)
+		return;
+	if (!st->surf || st->surf->w != w || st->surf->h != h) {
+		fw89_surface_free(st->surf);
+		st->surf = fw89_surface_new(w, h);
+		st->frame = 0;
+	}
+	st->frame = (unsigned)fw89_java_frame(st->surf->px, st->surf->stride);
+	st->image = fw89_el_image(s, 0, 0, st->surf->px, w, h, st->surf->stride);
+}
+
+static void midlet_destroy(fw89_screen *s) {
+	struct state *st = fw89_app_data(fw89_screen_app(s));
+	st->run_screen = NULL;
+	fw89_java_stop();
+}
+
+/* Every key is the MIDlet's, the End key included only as the way back. */
+static bool midlet_key(fw89_screen *s, const struct fw89_key *k) {
+	(void)s;
+	if (k->role == FW89_ROLE_END && k->type == FW89_KEY_PRESS)
+		return false;
+	if (((struct state *)fw89_app_data(fw89_screen_app(s)))->ended) {
+		fw89_screen_pop(s);
+		return true;
+	}
+	fw89_java_key(k);
+	return true;
+}
+
 static void event(const struct fw89_event *ev, void *ctx) {
 	fw89_app *app = ctx;
+	struct state *st = fw89_app_data(app);
 	(void)ev;
-	drain(app);
+	if (!st->run_screen)
+		return;
+	if (st->midlet_shown) {
+		struct fw89_java_status js;
+		if (fw89_java_status(&js) == 0 && js.state != FW89_JAVA_RUNNING) {
+			/* The MIDlet ended by itself: its last frame stays, a key goes back. */
+			st->ended = true;
+			fw89_toast(fw89_tr("j2me.ended"), FW89_ICON_INFO);
+			return;
+		}
+		st->frame = (unsigned)fw89_java_frame(st->surf->px, st->surf->stride);
+		fw89_el_refresh(st->run_screen, st->image);
+	} else {
+		drain(app);
+	}
 }
+
+/* --- The list ------------------------------------------------------------------------------ */
 
 static void list_build(fw89_screen *s) {
 	fw89_app *app = fw89_screen_app(s);
@@ -183,22 +248,21 @@ static void list_activate(fw89_screen *s, unsigned row) {
 
 	if (row >= st->count)
 		return;
-	if (st->jars[row].kind == K_NONE) {
-		fw89_toast(fw89_tr("j2me.no_main"), FW89_ICON_INFO);
-		return;
-	}
 	struct jar chosen = st->jars[row];
 	st->len = 0;
 	st->text[0] = 0;
 	st->current = chosen;
-	int ret = fw89_java_run(chosen.name, chosen.main);
-	st->run_screen = fw89_screen_push(app, &run_def, NULL);
+	st->ended = false;
+	int ret = chosen.kind == K_CLDC ? fw89_java_run(chosen.name, chosen.main) :
+	                                  fw89_java_run_midlet(chosen.name);
+	st->midlet_shown = chosen.kind != K_CLDC;
+	st->run_screen = fw89_screen_push(app, chosen.kind == K_CLDC ? &output_def : &midlet_def,
+	                                  NULL);
 	if (ret != 0 && ret != -EBUSY) {
 		snprintf(st->text, sizeof(st->text), "%s: %s (%d)", fw89_tr("j2me.failed"),
-		        chosen.name, ret);
+		        (const char *)chosen.name, ret);
 		st->len = strlen(st->text);
-		if (st->run_screen)
-			fw89_screen_rebuild(st->run_screen);
+		fw89_toast(st->text, FW89_ICON_INFO);
 	}
 }
 
@@ -213,17 +277,23 @@ static int j2me_create(fw89_app *app) {
 			return -ENOMEM;
 		fw89_app_set_data(app, st);
 	}
-	run_def.id = "run";
-	run_def.build = run_build;
-	run_def.key = run_key;
-	run_def.destroy = run_destroy;
+	output_def.id = "output";
+	output_def.build = output_build;
+	output_def.key = output_key;
+	output_def.destroy = output_destroy;
+	midlet_def.id = "midlet";
+	midlet_def.build = midlet_build;
+	midlet_def.key = midlet_key;
+	midlet_def.destroy = midlet_destroy;
 	int id = fw89_subscribe(app, FW89_EV_MASK(FW89_EV_JAVA), event, app);
 	(void)id;
 	return fw89_screen_push(app, &list_def, NULL) ? 0 : -ENOMEM;
 }
 
 static void j2me_destroy(fw89_app *app) {
-	free(fw89_app_data(app));
+	struct state *st = fw89_app_data(app);
+	fw89_surface_free(st->surf);
+	free(st);
 }
 
 /* fw89 j2me list: the jars and their main classes; fw89 j2me run NAME: one of them. */
@@ -233,14 +303,16 @@ static int j2me_command(fw89_app *app, int argc, char *argv[]) {
 	if (argc == 2 && strcmp(argv[1], "list") == 0) {
 		for (unsigned i = 0; i < st->count; i++)
 			printf("j2me: %s %s %s\n", st->jars[i].name,
-			        st->jars[i].kind == K_MIDLET ? "MIDlet" : st->jars[i].kind == K_CLDC ? "CLDC" : "-",
-			        st->jars[i].main);
+			        st->jars[i].kind == K_MIDLET ? "MIDlet" : "CLDC",
+			        (const char *)st->jars[i].main);
 	} else if (argc == 3 && strcmp(argv[1], "run") == 0) {
 		for (unsigned i = 0; i < st->count; i++) {
-			if (strcmp(st->jars[i].name, argv[2]) == 0 && st->jars[i].kind != K_NONE) {
-				int ret = fw89_java_run(st->jars[i].name, st->jars[i].main);
+			if (strcmp(st->jars[i].name, argv[2]) == 0) {
+				int ret = st->jars[i].kind == K_CLDC ?
+				        fw89_java_run(st->jars[i].name, st->jars[i].main) :
+				        fw89_java_run_midlet(st->jars[i].name);
 				if (ret == 0)
-					printf("j2me: started %s\n", st->jars[i].main);
+					printf("j2me: started %s\n", (const char *)st->jars[i].main);
 				return ret;
 			}
 		}

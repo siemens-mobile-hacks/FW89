@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MIT */
-/* javad's internals (services/java): the output buffer, the VM host and the daemon. */
+/* javad's internals (services/java): the output buffer, the frame buffer, the VM host, the
+   MIDP natives' event queue and the daemon. */
 #ifndef FW89_SERVICES_JAVA_INTERNAL_H
 #define FW89_SERVICES_JAVA_INTERNAL_H
 
@@ -10,16 +11,18 @@
 struct bus;
 
 /*
- * Runs the main class of the jar (a path under JAVA_DIR) on the calling thread until it
- * returns, System.exit() is called, or vm_stop() asks it to stop (checked whenever every Java
- * thread waits). Returns the exit code, or a negative errno when the VM could not run it. The
- * caller's stack must be large: at least FW89_JAVA_STACK_BYTES.
+ * Runs the jar (a path under JAVA_DIR) on the calling thread until its main class returns,
+ * System.exit() is called, or vm_stop() asks it to stop (checked whenever every Java thread
+ * waits). main is the main class; empty means a MIDlet suite (java/java.h). Returns the exit
+   code, or a negative errno when the VM could not run it. The caller's stack must be large:
+   at least JAVA_VM_STACK_BYTES.
  */
 int vm_run(struct bus *bus, const char *path, const char *main);
 /* Asks the running VM to stop. */
 void vm_stop(void);
 /* How long the last run took (vm_run fills it in). */
 extern uint32_t vm_last_ms;
+#define JAVA_VM_STACK_BYTES (256u * 1024u) /* the VM's native frames: C++ recursion */
 
 /* Output buffer (java/java.h): the writer side. */
 void java_output_write(const char *s, size_t n);
@@ -29,5 +32,35 @@ bool java_output_pending(void);
 void java_output_clear_pending(void);
 /* Publishes "output is waiting" on BUS_TOPIC_JAVA when output is pending. */
 void java_output_notify(struct bus *bus);
+
+/* MIDP (midp.c): the natives' event queue. An event is four ints: the type and three
+   words of its own. */
+struct midp_event {
+	int type, a, b, c;
+};
+/* Queues an event for the MIDlet's event loop and wakes the VM's thread. Any thread. */
+void midp_event_post(const struct midp_event *ev);
+/* Queues the host's exit request: the event loop ends the MIDlet. Any thread. */
+void midp_exit_post(void);
+/* Wakes the VM's thread (a stop request too). Any thread. */
+void midp_wake(void);
+/* Names the MIDlet suite (the jar's name without ".jar") for its record stores' directory.
+   Before the VM starts. */
+void midp_set_suite(const char *name);
+/* True once an exit request was queued since the VM started. */
+bool midp_exit_requested(void);
+/* Drops the events of a finished run. */
+void midp_events_clear(void);
+
+/* The three calls below run on the VM's thread, from JVMSPI_CheckEvents: */
+/* Unblocks the threads waiting in getEvent() whose event arrived or whose wait ended. */
+void midp_events_check(const void *blocked_threads, int count);
+/* Milliseconds until the nearest getEvent() wait ends, -1 when none does. */
+long midp_next_deadline(void);
+/* Waits for an event, a wake-up or ms milliseconds (ms < 0: until something happens). */
+void midp_wait(long ms);
+
+/* Publishes on BUS_TOPIC_JAVA from the VM's thread (the daemon's bus handle). */
+struct bus *javad_bus(void);
 
 #endif

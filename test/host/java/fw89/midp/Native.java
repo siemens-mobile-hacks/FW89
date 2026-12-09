@@ -1,0 +1,166 @@
+/* SPDX-License-Identifier: MIT */
+package fw89.midp;
+
+import java.io.File;
+import java.io.IOException;
+import java.io.RandomAccessFile;
+import java.util.Vector;
+
+/*
+ * The MIDP natives for the host's JDK (tools/java/build_midp.py --host-classes): the same
+ * methods as services/java/midp/src/fw89/midp/Native.java, on a directory of the host. The
+ * screen is the size of the EL71's, flushed to nothing; events come from a queue the test
+ * fills; the record stores' directory is System property "fw89.rms".
+ */
+public final class Native {
+	private Native() {}
+
+	public static final int SCREEN_W = 240, SCREEN_H = 320;
+	private static final Vector events = new Vector();
+
+	public static void wake() {
+	}
+
+	public static int screenWidth() {
+		return SCREEN_W;
+	}
+
+	public static int screenHeight() {
+		return SCREEN_H;
+	}
+
+	public static int[] lastFlush;
+
+	public static void flush(int[] rgb, int offset, int scanlength, int x, int y, int w, int h) {
+		lastFlush = new int[] {x, y, w, h};
+	}
+
+	public static final int EV_PRESS = 1, EV_RELEASE = 2, EV_REPEAT = 3, EV_EXIT = 4;
+
+	public static void post(int type, int game, int digit, int role) {
+		synchronized (events) {
+			events.addElement(new int[] {type, game, digit, role});
+			events.notifyAll();
+		}
+	}
+
+	public static int getEvent(int[] ev, int timeout) {
+		synchronized (events) {
+			long until = System.currentTimeMillis() + timeout;
+			for (;;) {
+				if (events.size() > 0) {
+					int[] e = (int[])events.elementAt(0);
+					events.removeElementAt(0);
+					System.arraycopy(e, 0, ev, 0, 4);
+					return 1;
+				}
+				long left = timeout < 0 ? 100 : until - System.currentTimeMillis();
+				if (timeout >= 0 && left <= 0)
+					return 0;
+				try {
+					events.wait(left);
+				} catch (InterruptedException x) {
+					return 0;
+				}
+			}
+		}
+	}
+
+	public static final int READ = 1, WRITE = 2, READ_WRITE = 3;
+	private static final Vector FILES = new Vector();
+
+	private static RandomAccessFile file(int fd) throws IOException {
+		return (RandomAccessFile)FILES.elementAt(fd);
+	}
+
+	public static int open(String path, int mode) {
+		try {
+			RandomAccessFile f = new RandomAccessFile(path, mode == WRITE ? "rw" : "rws");
+			if (mode == WRITE)
+				f.setLength(0);
+			FILES.addElement(f);
+			return FILES.size() - 1;
+		} catch (IOException e) {
+			return -2;
+		}
+	}
+
+	public static int read(int fd, byte[] b, int off, int len) {
+		try {
+			RandomAccessFile f = file(fd);
+			int n = f.read(b, off, len);
+			return n < 0 ? 0 : n;
+		} catch (IOException e) {
+			return -5;
+		}
+	}
+
+	public static int write(int fd, byte[] b, int off, int len) {
+		try {
+			file(fd).write(b, off, len);
+			return len;
+		} catch (IOException e) {
+			return -5;
+		}
+	}
+
+	public static int seek(int fd, long pos) {
+		try {
+			file(fd).seek(pos);
+			return 0;
+		} catch (IOException e) {
+			return -29;
+		}
+	}
+
+	public static int length(int fd) {
+		try {
+			return (int)file(fd).length();
+		} catch (IOException e) {
+			return -5;
+		}
+	}
+
+	public static int close(int fd) {
+		try {
+			file(fd).close();
+			return 0;
+		} catch (IOException e) {
+			return -5;
+		}
+	}
+
+	public static int remove(String path) {
+		return new File(path).delete() ? 0 : -2;
+	}
+
+	public static int rename(String from, String to) {
+		return new File(from).renameTo(new File(to)) ? 0 : -1;
+	}
+
+	public static int exists(String path) {
+		return new File(path).exists() ? 1 : 0;
+	}
+
+	public static String[] list(String path) {
+		String[] names = new File(path).list();
+		return names == null ? null : names;
+	}
+
+	public static int mkdir(String path) {
+		return new File(path).mkdirs() ? 0 : -17;
+	}
+
+	public static String rmsDir() {
+		return System.getProperty("fw89.rms", "tmp/rms") + "/";
+	}
+
+	public static void vibrate(int ms) {
+	}
+
+	public static void backlight(int ms) {
+	}
+
+	public static void playTone(int note, int ms, int volume) {
+	}
+}

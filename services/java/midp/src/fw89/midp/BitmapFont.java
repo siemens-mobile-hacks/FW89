@@ -1,0 +1,94 @@
+/* SPDX-License-Identifier: MIT */
+package fw89.midp;
+
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.DataInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+
+/*
+ * A 1-bit bitmap font resource (tools/java/build_midp.py writes them from FW89's Ark Pixel
+ * BDFs): "FNV1", the pixel size, the ascent, the first code point, the glyph count, then per
+ * glyph {advance, width, height, x offset, y offset (the bitmap's bottom above the baseline),
+ * a spare byte, the offset of the rows in the pool} and the pool: each glyph's rows, the top
+ * row first, a byte per 8 pixels, MSB left.
+ */
+public final class BitmapFont {
+	public final int size, ascent, first, count;
+	private byte[] table, pool;
+
+	private BitmapFont(byte[] data) throws IOException {
+		DataInputStream in = new DataInputStream(new ByteArrayInputStream(data));
+		if (in.readInt() != 0x464e5631)
+			throw new IOException("not a font");
+		size = in.readInt();
+		ascent = in.readInt();
+		first = in.readInt();
+		count = in.readInt();
+		table = new byte[count * 8];
+		in.readFully(table);
+		pool = new byte[in.available()];
+		in.readFully(pool);
+	}
+
+	public static BitmapFont load(String resource) {
+		try {
+			/* No class literal (javac's class$ needs NoClassDefFoundError.initCause, which CLDC
+			   lacks): forName with our own loader finds the jar's resources. */
+			InputStream in = Class.forName("fw89.midp.Midp").getResourceAsStream(resource);
+			if (in == null)
+				return null;
+			ByteArrayOutputStream out = new ByteArrayOutputStream();
+			byte[] buf = new byte[4096];
+			int n;
+			while ((n = in.read(buf)) > 0)
+				out.write(buf, 0, n);
+			in.close();
+			return new BitmapFont(out.toByteArray());
+		} catch (IOException e) {
+			return null;
+		} catch (ClassNotFoundException e) {
+			return null;
+		}
+	}
+
+	public int descent() {
+		return size - ascent;
+	}
+
+	/* The glyph of a code point, -1 when the font has none. */
+	public int glyph(int cp) {
+		int i = cp - first;
+		return i >= 0 && i < count ? i : -1;
+	}
+
+	public int advance(int g) {
+		return table[g * 8] & 255;
+	}
+
+	public int width(int g) {
+		return table[g * 8 + 1] & 255;
+	}
+
+	public int height(int g) {
+		return table[g * 8 + 2] & 255;
+	}
+
+	public int xoff(int g) {
+		return table[g * 8 + 3];
+	}
+
+	public int yoff(int g) {
+		return table[g * 8 + 4];
+	}
+
+	private int offset(int g) {
+		return (table[g * 8 + 6] & 255) << 8 | table[g * 8 + 7] & 255;
+	}
+
+	public boolean ink(int g, int row, int col) {
+		int rowBytes = (width(g) + 7) >> 3;
+		return (pool[offset(g) + row * rowBytes + (col >> 3)] & 0x80 >> (col & 7)) != 0;
+	}
+}

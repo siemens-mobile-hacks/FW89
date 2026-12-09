@@ -72,6 +72,7 @@ MKLFS_SRC = [ROOT / 'tools/mklfs/mklfs.c', ROOT / 'third_party/littlefs/lfs.c',
 MKLFS = ROOT / 'build/tools/mklfs'
 SAMPLES = ROOT / 'assets/samples'
 SAMPLES_DEST = 'music/samples'
+MIDP_DEST = 'java/lib/midp20.jar'
 SAMPLE_SUFFIXES = ('.mp3', '.m4a', '.wav', '.amr', '.flac', '.ogg')
 NUTTX_CONFIGS = ROOT / 'os/nuttx/boards/pmb887x/configs'
 NUTTX_PATCHES = ROOT / 'os/nuttx/patches'
@@ -375,13 +376,17 @@ def build_fw89(board, debug, fresh, jobs):
 
     java_args = []
     if JAVA:
-        # phoneME's VM, built with its own build system into OUT/phoneme (doc/java.md).
+        # phoneME's VM, built with its own build system into OUT/phoneme (doc/java.md), and
+        # FW89's MIDP 2.0 classes (tools/java/build_midp.py, board independent) for /data.
         log(f'phoneME CLDC VM ({board})')
         phoneme = out / 'phoneme'
         run([sys.executable, ROOT / 'tools/java/build_phoneme.py', '--board', board,
              '--nuttx-include', export / 'include', '--out', phoneme, f'-j{jobs}'], cwd=ROOT,
             logfile=logfile, env=nuttx_env())
         java_args = ['-DFW89_JAVA=ON', f'-DFW89_PHONEME={phoneme}']
+        log('MIDP 2.0 classes')
+        run([sys.executable, ROOT / 'tools/java/build_midp.py', '--cldc',
+             src / 'cldc/build/classes.zip'], cwd=ROOT, logfile=logfile)
 
     log(f'CMake userland ({board} {"debug" if debug else "release"})')
     cmake_dir = out / 'cmake'
@@ -518,10 +523,11 @@ def make_data_image(board, debug, src, dest):
 
 
 def stage_data(board, debug, data_dir, samples, stage=None):
-    """The directory to image: DATA_DIR itself, or with SAMPLES a copy of it in STAGE (default
-    OUT/data-staging) with assets/samples added under /data/music/samples (DATA_DIR's own files
-    win)."""
-    if not samples:
+    """The directory to image: DATA_DIR itself, or a copy of it in STAGE (default
+    OUT/data-staging) with assets/samples added under /data/music/samples and, with --java,
+    MIDP_DEST (the MIDP 2.0 classes, tools/java/build_midp.py) added under /data/java/lib
+    (DATA_DIR's own files win). Only a plain DATA_DIR with nothing to add is imaged as is."""
+    if not samples and not JAVA:
         return Path(data_dir) if data_dir else None
     if data_dir and not Path(data_dir).is_dir():
         raise BuildError(f'--data-dir {data_dir} is not a directory')
@@ -531,16 +537,25 @@ def stage_data(board, debug, data_dir, samples, stage=None):
     try:
         if data_dir:
             shutil.copytree(data_dir, stage)
-        dest = stage / SAMPLES_DEST
-        dest.mkdir(parents=True, exist_ok=True)
+        if JAVA:
+            jar = ROOT / 'build/midp20' / 'midp20.jar'
+            dest = stage / MIDP_DEST
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            if not dest.exists():
+                shutil.copyfile(jar, dest)
+                log(f'/data/{MIDP_DEST}: {jar.stat().st_size // 1024} KiB from build/midp20')
         added = 0
-        for f in sorted(SAMPLES.iterdir()):
-            if f.suffix in SAMPLE_SUFFIXES and not (dest / f.name).exists():
-                shutil.copyfile(f, dest / f.name)
-                added += 1
+        if samples:
+            dest = stage / SAMPLES_DEST
+            dest.mkdir(parents=True, exist_ok=True)
+            for f in sorted(SAMPLES.iterdir()):
+                if f.suffix in SAMPLE_SUFFIXES and not (dest / f.name).exists():
+                    shutil.copyfile(f, dest / f.name)
+                    added += 1
     except OSError as e:
         raise BuildError(f'staging /data: {e} (--no-samples leaves the samples out)')
-    log(f'/data/{SAMPLES_DEST}: {added} samples from {SAMPLES.relative_to(ROOT)}')
+    if samples:
+        log(f'/data/{SAMPLES_DEST}: {added} samples from {SAMPLES.relative_to(ROOT)}')
     return stage
 
 

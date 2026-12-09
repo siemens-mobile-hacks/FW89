@@ -7,8 +7,9 @@
 DIR gets
   lib/         libjvm.a (the VM), NativesTable.o, ROMImage*.o (the CLDC class library, ROMized
                by the VM's own generator), libpcsl_{memory,print,string,file}.a
-  include/     the VM's public headers (jvm.h, jvmspi.h, kni.h, sni.h, ...)
+  include/     the VM's public headers (jvm.h, jvmspi.h, kni.h, sni.h, jvmconfig.h, ...)
   javacall-inc/ the javacall interface headers services/java's port is written against
+  pcsl-inc/    PCSL's generated headers (pcsl_memory.h)
 
 phoneME (third_party/phoneme) is built by its own build system, in a copy under DIR/src with
 third_party/j2me/patches applied, against NuttX's headers (the wrapper compilers in DIR/tools
@@ -45,6 +46,7 @@ def sh(cmd, cwd=None, env=None, check=True):
     r = subprocess.run(cmd, cwd=None if cwd is None else str(cwd), env=env)
     if check and r.returncode != 0:
         sys.exit(f'build_phoneme: failed (exit {r.returncode}): {" ".join(cmd)}')
+    return r.returncode
 
 
 def gcc_include(compiler):
@@ -65,22 +67,31 @@ def wrappers(out, nuttx_include):
     inc = gcc_include('arm-none-eabi-gcc')
     cpu = '-mcpu=arm926ej-s -mfloat-abi=soft -marm'
     common = f'-D__NuttX__ -include {tools}/nuttx_undefs.h -nostdinc -isystem {nuttx_include} -isystem {inc}'
+    common += f' -L{tools}/lib'
     (tools / 'nuttx_undefs.h').write_text('/* nuttx/compiler.h defines helper macros that clash with names '
                                           "phoneME's C++ uses; including it first, then undefining them, keeps "
                                           'them out. */\n#include <nuttx/compiler.h>\n'
                                           '#undef object_size\n#undef member_size\n')
-    # -m32 (the generators' flag: the build runs under setarch linux32) is not the target's.
-    filt = '#!/bin/sh\nargs=""\nfor a in "$@"; do\n\tcase "$a" in\n\t-m32) ;;\n' \
-           '\t*) args="$args $a" ;;\n\tesac\ndone\nexec '
-    write(tools / 'bin/gcc', filt + f'arm-none-eabi-gcc {cpu} {common} $args\n')
+    # The arguments stay a list: phoneME passes defines with spaces in them
+    # (-DJVM_NAME='"CLDC HotSpot ... VM"'). -m32 (the generators' flag: the build runs under
+    # setarch linux32) is not the target's.
+    filt = '#!/bin/bash\nargs=()\nfor a in "$@"; do\n\tcase "$a" in\n\t-m32) ;;\n' \
+           '\t*) args+=("$a") ;;\n\tesac\ndone\nexec '
+    passed = '"${args[@]}"'
+    write(tools / 'bin/gcc', filt + f'arm-none-eabi-gcc {cpu} {common} ' + passed + '\n')
     write(tools / 'bin/g++', filt + f'arm-none-eabi-g++ {cpu} -fno-exceptions -fno-rtti '
-                             f'-Wno-narrowing {common} $args\n')
-    write(tools / 'bin/as', '#!/bin/sh\n'
+                             f'-Wno-narrowing {common} ' + passed + '\n')
+    write(tools / 'bin/as', '#!/bin/bash\n'
           "# phoneME's makefiles pass options of 2007-era binutils; current ones reject them.\n"
-          'args=""\nfor a in "$@"; do\n\tcase "$a" in\n'
-          '\t--32|-mno-fpu|-mfpu=*) ;;\n\t*) args="$args $a" ;;\n\tesac\ndone\n'
-          'exec arm-none-eabi-as -mcpu=arm926ej-s $args\n')
+          'args=()\nfor a in "$@"; do\n\tcase "$a" in\n'
+          '\t--32|-mno-fpu|-mfpu=*) ;;\n\t*) args+=("$a") ;;\n\tesac\ndone\n'
+          'exec arm-none-eabi-as -mcpu=arm926ej-s ' + passed + '\n')
     write(tools / 'bin/ar', '#!/bin/sh\nexec arm-none-eabi-ar "$@"\n')
+    # The VM's own executable link (cldc_vm_r, never run) names -lpthread and -ldl, which NuttX
+    # has no libraries for: empty archives satisfy it.
+    (tools / 'lib').mkdir()
+    for name in ('pthread', 'dl'):
+        sh(['arm-none-eabi-ar', 'rcs', tools / f'lib/lib{name}.a'])
     return tools
 
 
@@ -109,7 +120,7 @@ def main(argv=None):
     subprocess.run(['tar', '-x', '-C', str(src)], stdin=archive.stdout, check=True)
     archive.wait()
     for patch in sorted(PATCHES.glob('*.patch')):
-        sh(['git', 'apply', str(patch)], cwd=src)
+        sh(['patch', '-p1', '-s', '-r', '-', '-i', str(patch)], cwd=src)
     tools = wrappers(out, a.nuttx_include.resolve())
 
     sh(['make', f'-C{src}/preverifier/build/linux', 'ARCH=x86', f'EXTRACFLAGS={PREVERIFY_FLAGS}',
@@ -159,23 +170,37 @@ def main(argv=None):
                # phoneME looks for PCSL under <os_family>_arm, "javacall_arm" here.
                PCSL_DIST_DIR=str(out / 'pcsl/linux_arm'))
     build = src / 'cldc/build/javacall_linux_arm'
-    # _release: the build without -D_DEBUG, with the error messages of the VM.
-    # phoneME's build tool (a Java program) builds first; the release variant then needs
-    # the generators, which its target pulls in.
+    # release: the build without -D_DEBUG, with the error messages of the VM. The targets
+    # are run one after another with a serial top-level make: "romgen" (the loop generator and
+    # the ROM generator, host programs built by the same makefiles with the host's gcc, since
+    # the generators' arch is "c", so GNU_TOOLS_DIR does not apply to them) needs the build
+    # tool of "tools" and would race it in a parallel make. The sub-makes get the jobs.
     args = ['ENABLE_COMPILATION_WARNINGS=true', 'ENABLE_JNI=false', 'ENABLE_PCSL=true',
-            'CPP_OPT_FLAGS_debug=-O0 -g']
-    sh(['setarch', 'linux32', 'make', f'-j{a.jobs}'] + args + ['tools'], cwd=build, env=env)
+            'ENABLE_DYNAMIC_NATIVE_METHODS=true', 'CPP_OPT_FLAGS_debug=-O0 -g',
+            f'PARALLEL_ARGS=-j{a.jobs}']
     # CPP_OPT_FLAGS_debug: the generators are "debug" builds, and their C interpreter is 2001
     # code that crashes under -O2 on a current compiler; -O0 makes the ROMizer work.
     # PCSL_DIST_DIR: phoneME looks for the libraries under javacall_arm, PCSL writes linux_arm.
-    sh(['setarch', 'linux32', 'make', f'-j{a.jobs}'] + args + ['_release'], cwd=build, env=env)
+    # PCSL_LIBS: the VM's own executable link (cldc_vm_r, never run) names the network
+    # library, which is not built: it gets the four that are.
+    args.append('PCSL_LIBS=' + ' '.join(
+        f'{out}/pcsl/linux_arm/lib/libpcsl_{n}.a' for n in ('memory', 'print', 'string', 'file')))
+    sh(['setarch', 'linux32', 'make'] + args + ['tools'], cwd=build, env=env)
+    sh(['setarch', 'linux32', 'make'] + args + ['romgen'], cwd=build, env=env)
+    # _release ends with the link of the VM's executable (cldc_vm_r, never run on the
+    # phone), which fails against a bare newlib: the library and the ROM objects are
+    # what is taken, so a failure there is only reported.
+    release = sh(['setarch', 'linux32', 'make'] + args + ['_release'], cwd=build, env=env,
+                 check=False)
+    target = build / 'target/release'
+    if release != 0 and not (build / 'target/bin/libcldc_vm_r.a').exists():
+        sys.exit(f'build_phoneme: the release build failed (exit {release}) without a library')
 
     lib = out / 'lib'
     lib.mkdir()
     # The VM library is libcldc_vm_r.a; the native method table and the ROM come as objects
     # (jvm.make keeps them out of the library for the executable's link).
     # (the library is target/bin/, shared by the variants; the objects are target/release/).
-    target = build / 'target/release'
     library = build / 'target/bin/libcldc_vm_r.a'
     if not library.exists():
         sys.exit(f'build_phoneme: the build left no VM library at {library}')
@@ -191,10 +216,14 @@ def main(argv=None):
     print(f'build_phoneme: {len(list(lib.iterdir()))} files, {size // 1024} KiB')
     include = out / 'include'
     include.mkdir()
-    for name in ('jvm.h', 'jvmspi.h', 'kni.h', 'sni.h', 'jvmconfig.h', 'ani.h'):
+    for name in ('jvm.h', 'jvmspi.h', 'kni.h', 'sni.h', 'ani.h'):
         if (build / 'dist/include' / name).exists():
             shutil.copy(build / 'dist/include' / name, include / name)
+    # The configuration the buildtool wrote and the ARM KNI macros: jvm.h and kni.h include them.
+    shutil.copy(target / 'generated/jvmconfig.h', include / 'jvmconfig.h')
+    shutil.copy(src / 'cldc/src/vm/cpu/arm/kni_md.h', include / 'kni_md.h')
     shutil.copytree(inc, out / 'javacall-inc')
+    shutil.copytree(out / 'pcsl/linux_arm/inc', out / 'pcsl-inc')
     (out / 'pcsl').rename(out / 'pcsl-build')
     print(f'build_phoneme: {commit[:7]} -> {out}')
     return 0

@@ -23,6 +23,15 @@
 void javacall_os_initialize(void) {
 }
 
+/* javacall_logging.h: the printf formats of javacall_int64 and javacall_uint64. */
+const char *javacall_jlong_format_specifier(void) {
+	return "%lld";
+}
+
+const char *javacall_julong_format_specifier(void) {
+	return "%llu";
+}
+
 void javacall_os_dispose(void) {
 }
 

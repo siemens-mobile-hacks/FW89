@@ -10,7 +10,8 @@
 set(P "${FW89_PHONEME}")
 file(GLOB rom_objects "${P}/lib/ROMImage*.o")
 add_library(fw89_phoneme INTERFACE)
-target_include_directories(fw89_phoneme INTERFACE "${P}/include" "${P}/javacall-inc")
+target_include_directories(
+	fw89_phoneme INTERFACE "${P}/include" "${P}/javacall-inc" "${P}/pcsl-inc")
 target_link_libraries(fw89_phoneme INTERFACE
 	"${P}/lib/libjvm.a" "${P}/lib/NativesTable.o" ${rom_objects}
 	"${P}/lib/libpcsl_memory.a" "${P}/lib/libpcsl_print.a" "${P}/lib/libpcsl_string.a"

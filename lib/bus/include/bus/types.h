@@ -24,7 +24,8 @@
 	X(BUS_EP_TIMED,     6, "timed")     \
 	X(BUS_EP_STORAGED,  7, "storaged")  \
 	X(BUS_EP_TELEPHONY, 8, "telephony") /* telephony builds only */ \
-	/* 9-23: future services; 24-31: tests and debug tools */ \
+	X(BUS_EP_JAVA,      9, "java")      /* javad: --java builds only (java/java.h) */ \
+	/* 10-23: future services; 24-31: tests and debug tools */ \
 	X(BUS_EP_TEST0,    24, "test0")     \
 	X(BUS_EP_TEST1,    25, "test1")     \
 	X(BUS_EP_TEST2,    26, "test2")     \
@@ -38,6 +39,7 @@
 	X(BUS_TOPIC_STORAGE,  3) /* storaged: card inserted, removed, mounted */ \
 	X(BUS_TOPIC_MEDIA,    4) /* mediad: MEDIAD_EVT_LIBRARY, MEDIAD_EVT_NOW */ \
 	X(BUS_TOPIC_TELEPHONY, 5) /* services/telephony: registration, operator, signal, PIN results */ \
+	X(BUS_TOPIC_JAVA,     6) /* javad: output, the VM's state, a MIDlet's frame (java/java.h) */ \
 	X(BUS_TOPIC_TEST,    31)
 
 /*
@@ -116,6 +118,8 @@
 	X(JAVA_REQ_STATUS,         0x0A03) /* reply: struct java_status */ \
 	X(JAVA_EVT_OUTPUT,         0x0A40) /* BUS_TOPIC_JAVA: output is waiting in javad's buffer */ \
 	X(JAVA_EVT_STATE,          0x0A41) /* BUS_TOPIC_JAVA: struct java_status */ \
+	X(JAVA_REQ_KEY,            0x0A04) /* to BUS_EP_JAVA, no reply: struct java_key (a key of the MIDlet's screen) */ \
+	X(JAVA_EVT_FRAME,          0x0A42) /* BUS_TOPIC_JAVA: a MIDlet put a new frame in the frame buffer */ \
 	X(TEST_REQ_ECHO,           0xF001) \
 	X(TEST_EVT_TICK,           0xF002) \
 	X(TEST_CMD_NOTE,           0xF003)

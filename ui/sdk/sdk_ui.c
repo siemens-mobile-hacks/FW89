@@ -63,6 +63,7 @@ uint16_t fw89_rgb565(int color) {
 void fw89_screen_style(fw89_screen *s, unsigned flags) {
 	s->wall = flags & FW89_SCREEN_WALLPAPER;
 	s->noclock = flags & FW89_SCREEN_NO_CLOCK;
+	s->full = flags & FW89_SCREEN_FULLSCREEN;
 }
 
 void fw89_hud(unsigned level, unsigned max) {

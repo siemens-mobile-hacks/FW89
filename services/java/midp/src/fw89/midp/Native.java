@@ -1,0 +1,54 @@
+/* SPDX-License-Identifier: MIT */
+package fw89.midp;
+
+/*
+ * FW89's natives for MIDP (services/java/src/midp.c). The VM finds them by their JNI names at
+ * their first call (doc/java.md): these classes are loaded from a jar, not ROMized.
+ *
+ * Screen: 24-bit RGB (0xRRGGBB) in an int[] the size of the screen; flush() puts a region on
+ * the phone's display. Events: the phone's keys, as the UI reports them, and the host's exit
+ * request. Files: the record stores' directory; the natives are the POSIX calls with the
+ * errno negated.
+ */
+public final class Native {
+	private Native() {}
+
+	/* Wakes the event loop: a repaint, a runnable or a screen change came from another thread. */
+	public static native void wake();
+
+	public static native int screenWidth();
+	public static native int screenHeight();
+	/* The w x h pixels of rgb (offset, scanlength per line) go to the screen at (x, y). */
+	public static native void flush(int[] rgb, int offset, int scanlength, int x, int y, int w, int h);
+
+	/* Event types (ev[0]). */
+	public static final int EV_PRESS = 1, EV_RELEASE = 2, EV_REPEAT = 3, EV_EXIT = 4;
+	/* Waits up to timeout ms (-1: forever) for an event and fills ev[0..3]: the type, the
+	   phone's game action (fw89_game), the digit (-1: none), the key's code. Returns 1, or 0
+	   when the wait ended without one. The wait is cooperative: other Java threads run. */
+	public static native int getEvent(int[] ev, int timeout);
+
+	/* File modes. */
+	public static final int READ = 1, WRITE = 2, READ_WRITE = 3;
+	/* open() returns a handle, or -errno. The other calls return what the POSIX call would,
+	   or -errno. list() returns the names in a directory, null when it cannot be read. */
+	public static native int open(String path, int mode);
+	public static native int read(int fd, byte[] b, int off, int len);
+	public static native int write(int fd, byte[] b, int off, int len);
+	public static native int seek(int fd, long pos);
+	public static native int length(int fd);
+	public static native int close(int fd);
+	public static native int remove(String path);
+	public static native int rename(String from, String to);
+	public static native int exists(String path);
+	public static native String[] list(String path);
+	public static native int mkdir(String path);
+
+	/* The suite's record stores' directory, with the trailing slash. */
+	public static native String rmsDir();
+
+	public static native void vibrate(int ms);
+	public static native void backlight(int ms);
+	/* playTone(): a MIDI note 0-127, ms, volume -1..100. */
+	public static native void playTone(int note, int ms, int volume);
+}

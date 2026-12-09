@@ -1,0 +1,505 @@
+/* SPDX-License-Identifier: MIT */
+/*
+ * FW89's MIDP natives (services/java/midp/src/fw89/midp/Native.java): the screen, the event
+ * queue, the record stores' files. The VM finds them by their JNI names at their first call
+ * (the patch of phoneME's Natives.cpp). A native reads its arguments from the VM's frame with
+ * KNI, one-based, and returns with KNI_Return*; a native that must wait blocks its Java
+ * thread with SNI_BlockThread() and is re-entered with the same arguments when the host's
+ * loop (vm.c, JVMSPI_CheckEvents) finds its event or its deadline: the reentry data tells
+ * the two calls apart.
+ */
+#include <dirent.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <pthread.h>
+#include <stdio.h>
+#include <semaphore.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <time.h>
+#include <unistd.h>
+
+#include <kni.h>
+#include <sni.h>
+
+#include "platform/display.h"
+
+#include "java/java.h"
+#include "java_internal.h"
+
+#define FW89_NATIVES(X) \
+	X(screenWidth, jint) X(screenHeight, jint) X(flush, void) X(getEvent, jint) \
+	X(open, jint) X(read, jint) X(write, jint) X(seek, jint) X(length, jint) X(close, jint) \
+	X(remove, jint) X(rename, jint) X(exists, jint) X(list, jobject) X(mkdir, jint) \
+	X(vibrate, void) X(backlight, void) X(playTone, void) X(wake, void) X(rmsDir, jobject)
+
+#define DECLARE(n, t) extern t Java_fw89_midp_Native_##n(void);
+FW89_NATIVES(DECLARE)
+#undef DECLARE
+
+/* The VM asks for a native by its JNI name at its first call (Natives.cpp). */
+void *fw89_java_lookup_native(const char *name) {
+	static const struct {
+		const char *name;
+		void *fn;
+	} table[] = {
+#define ENTRY(n, t) { "Java_fw89_midp_Native_" #n, (void *)Java_fw89_midp_Native_##n },
+		FW89_NATIVES(ENTRY)
+#undef ENTRY
+	};
+	for (size_t i = 0; i < sizeof(table) / sizeof(table[0]); i++) {
+		if (strcmp(table[i].name, name) == 0)
+			return table[i].fn;
+	}
+	return NULL;
+}
+
+static long long now_ms(void) {
+	struct timespec ts;
+	clock_gettime(CLOCK_MONOTONIC, &ts);
+	return (long long)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+}
+
+/* --- KNI helpers -------------------------------------------------------------------------- */
+
+/* Parameter index as a UTF-8 string (cut to max - 1 bytes): 0, or -errno. Names are short:
+   128 UTF-16 units cover every path a MIDlet may make. */
+static int param_string(int index, char *out, int max) {
+	jchar utf16[128];
+	jint len, n = 0;
+
+	KNI_StartHandles(1);
+	KNI_DeclareHandle(str);
+	KNI_GetParameterAsObject(index, str);
+	len = KNI_GetStringLength(str);
+	if (len > (jint)(sizeof(utf16) / sizeof(utf16[0])))
+		len = sizeof(utf16) / sizeof(utf16[0]);
+	KNI_GetStringRegion(str, 0, len, utf16);
+	KNI_EndHandles();
+	for (int i = 0; i < len; i++) {
+		unsigned c = utf16[i];
+		if (c < 0x80 && n + 1 < max) {
+			out[n++] = (char)c;
+		} else if (c < 0x800 && n + 2 < max) {
+			out[n++] = (char)(0xc0 | c >> 6);
+			out[n++] = (char)(0x80 | (c & 0x3f));
+		} else if (n + 3 < max) {
+			out[n++] = (char)(0xe0 | c >> 12);
+			out[n++] = (char)(0x80 | (c >> 6 & 0x3f));
+			out[n++] = (char)(0x80 | (c & 0x3f));
+		}
+	}
+	out[n] = 0;
+	return 0;
+}
+
+/* The parameter index as a path in out (max bytes). */
+static void param_path(char *out, size_t max) {
+	param_string(1, out, (int)max);
+}
+
+/* --- Events ------------------------------------------------------------------------------- */
+
+#define EV_MAGIC 0x4d494450u /* "MIDP" */
+#define EV_QUEUE 64
+
+struct waiter {
+	unsigned magic;
+	long long deadline; /* ms of the monotonic clock, 0: forever */
+	unsigned wakes; /* the wake-ups when the thread blocked */
+};
+
+static pthread_mutex_t ev_lock = PTHREAD_MUTEX_INITIALIZER;
+static struct midp_event ev_queue[EV_QUEUE];
+static int ev_head, ev_count;
+static bool exit_requested;
+static long long ev_deadline_next; /* the nearest waiter's deadline, 0: none */
+static sem_t ev_sem = SEM_INITIALIZER(0);
+static unsigned ev_wakes; /* Java's wake() calls: they end every getEvent() wait */
+
+static void ev_post(const struct midp_event *ev) {
+	bool fresh = false;
+	pthread_mutex_lock(&ev_lock);
+	if (ev_count == 0)
+		fresh = true;
+	if (ev_count < EV_QUEUE) {
+		ev_queue[(ev_head + ev_count) % EV_QUEUE] = *ev;
+		ev_count++;
+	}
+	pthread_mutex_unlock(&ev_lock);
+	if (fresh)
+		midp_wake();
+}
+
+void midp_event_post(const struct midp_event *ev) {
+	ev_post(ev);
+}
+
+void midp_exit_post(void) {
+	struct midp_event ev = {.type = 4};
+	pthread_mutex_lock(&ev_lock);
+	exit_requested = true;
+	pthread_mutex_unlock(&ev_lock);
+	ev_post(&ev);
+}
+
+bool midp_exit_requested(void) {
+	return exit_requested;
+}
+
+void midp_events_clear(void) {
+	pthread_mutex_lock(&ev_lock);
+	ev_head = ev_count = 0;
+	exit_requested = false;
+	ev_deadline_next = 0;
+	pthread_mutex_unlock(&ev_lock);
+}
+
+void midp_wake(void) {
+	sem_post(&ev_sem);
+}
+
+static bool ev_take(struct midp_event *ev) {
+	bool got = false;
+	pthread_mutex_lock(&ev_lock);
+	if (ev_count > 0) {
+		*ev = ev_queue[ev_head];
+		ev_head = (ev_head + 1) % EV_QUEUE;
+		ev_count--;
+		got = true;
+	}
+	pthread_mutex_unlock(&ev_lock);
+	return got;
+}
+
+void midp_events_check(const void *blocked_threads, int count) {
+	const JVMSPI_BlockedThreadInfo *blocked = blocked_threads;
+	int avail;
+	long long nearest = 0;
+
+	unsigned wakes;
+
+	pthread_mutex_lock(&ev_lock);
+	avail = ev_count;
+	wakes = ev_wakes;
+	pthread_mutex_unlock(&ev_lock);
+	for (int i = 0; i < count; i++) {
+		const struct waiter *w = blocked[i].reentry_data;
+		if (!w || w->magic != EV_MAGIC)
+			continue;
+		bool ready = false;
+		if (avail > 0) {
+			avail--;
+			ready = true;
+		} else if (w->deadline && now_ms() >= w->deadline) {
+			ready = true;
+		} else if (ev_wakes != w->wakes) {
+			ready = true;
+		}
+		if (w->deadline && (nearest == 0 || w->deadline < nearest))
+			nearest = w->deadline;
+		if (ready)
+			SNI_UnblockThread(blocked[i].thread_id);
+	}
+	ev_deadline_next = nearest;
+}
+
+long midp_next_deadline(void) {
+	if (ev_deadline_next == 0)
+		return -1;
+	long ms = (long)(ev_deadline_next - now_ms());
+	return ms > 0 ? ms : 0;
+}
+
+void midp_wait(long ms) {
+	struct timespec abs;
+	long long deadline = 0;
+
+	if (ms >= 0) {
+		deadline = now_ms() + ms;
+		clock_gettime(CLOCK_REALTIME, &abs);
+		abs.tv_sec += ms / 1000;
+		abs.tv_nsec += (ms % 1000) * 1000000L;
+		if (abs.tv_nsec >= 1000000000L) {
+			abs.tv_sec++;
+			abs.tv_nsec -= 1000000000L;
+		}
+	}
+	for (;;) {
+		int ret = ms < 0 ? sem_wait(&ev_sem) : sem_timedwait(&ev_sem, &abs);
+		if (ret == 0)
+			return;
+		if (errno != EINTR)
+			return;
+		if (deadline && now_ms() >= deadline)
+			return;
+	}
+}
+
+static int screen_size(int *w, int *h) {
+	int ret = java_frame_size(w, h);
+	if (ret != 0) {
+		struct display_info info;
+		display_get_info(&info);
+		*w = info.width;
+		*h = info.height;
+		ret = *w > 0 && *h > 0 ? 0 : -ENODEV;
+	}
+	return ret;
+}
+
+jint Java_fw89_midp_Native_screenWidth(void) {
+	int w, h;
+	KNI_ReturnInt(screen_size(&w, &h) == 0 ? w : 0);
+}
+
+jint Java_fw89_midp_Native_screenHeight(void) {
+	int w, h;
+	KNI_ReturnInt(screen_size(&w, &h) == 0 ? h : 0);
+}
+
+void Java_fw89_midp_Native_flush(void) {
+	jint offset = KNI_GetParameterAsInt(2), scan = KNI_GetParameterAsInt(3);
+	jint x = KNI_GetParameterAsInt(4), y = KNI_GetParameterAsInt(5);
+	jint w = KNI_GetParameterAsInt(6), h = KNI_GetParameterAsInt(7);
+	jint len;
+	jint *rgb;
+
+	if (w <= 0 || h <= 0 || scan < w)
+		return;
+	KNI_StartHandles(1);
+	KNI_DeclareHandle(arr);
+	KNI_GetParameterAsObject(1, arr);
+	len = KNI_GetArrayLength(arr);
+	rgb = len > 0 ? SNI_GetRawArrayPointer(arr) : NULL;
+	if (rgb && offset + (h - 1) * scan + w <= len)
+		java_frame_write(rgb, offset, scan, x, y, w, h);
+	KNI_EndHandles();
+	bus_publish(javad_bus(), BUS_TOPIC_JAVA, JAVA_EVT_FRAME, NULL, 0);
+}
+
+/* Fills the int[] of parameter 1 with an event. */
+static void event_return(const struct midp_event *ev) {
+	jint len;
+	jint *out;
+
+	KNI_StartHandles(1);
+	KNI_DeclareHandle(arr);
+	KNI_GetParameterAsObject(1, arr);
+	len = KNI_GetArrayLength(arr);
+	out = len >= 4 ? SNI_GetRawArrayPointer(arr) : NULL;
+	if (out) {
+		out[0] = ev->type;
+		out[1] = ev->a;
+		out[2] = ev->b;
+		out[3] = ev->c;
+	}
+	KNI_EndHandles();
+}
+
+jint Java_fw89_midp_Native_getEvent(void) {
+	jint timeout = KNI_GetParameterAsInt(2);
+	struct waiter *w = SNI_GetReentryData(NULL);
+	struct midp_event ev;
+
+	if (w == NULL) {
+		if (ev_take(&ev)) {
+			event_return(&ev);
+			KNI_ReturnInt(1);
+		}
+		if (timeout == 0)
+			KNI_ReturnInt(0);
+		w = SNI_AllocateReentryData(sizeof(*w));
+		if (!w)
+			KNI_ReturnInt(0);
+		w->magic = EV_MAGIC;
+		w->deadline = timeout < 0 ? 0 : now_ms() + timeout;
+		pthread_mutex_lock(&ev_lock);
+		w->wakes = ev_wakes;
+		pthread_mutex_unlock(&ev_lock);
+		SNI_BlockThread();
+		KNI_ReturnInt(0);
+	}
+	if (!ev_take(&ev))
+		KNI_ReturnInt(0);
+	event_return(&ev);
+	KNI_ReturnInt(1);
+}
+
+/* --- Files -------------------------------------------------------------------------------- */
+
+jint Java_fw89_midp_Native_open(void) {
+	char path[128];
+	jint mode = KNI_GetParameterAsInt(2);
+	int flags = mode == 1 ? O_RDONLY : mode == 2 ? O_WRONLY | O_CREAT | O_TRUNC : O_RDWR | O_CREAT;
+	int fd;
+
+	param_path(path, sizeof(path));
+	if (!path[0])
+		KNI_ReturnInt(-EINVAL);
+	fd = open(path, flags, 0644);
+	KNI_ReturnInt(fd >= 0 ? fd : -errno);
+}
+
+/* The byte[] of parameter 2 and its length: the caller's handle block holds it. */
+static jbyte *byte_array(jobject arr, jint *len) {
+	*len = KNI_GetArrayLength(arr);
+	return *len > 0 ? SNI_GetRawArrayPointer(arr) : NULL;
+}
+
+jint Java_fw89_midp_Native_read(void) {
+	jint fd = KNI_GetParameterAsInt(1), off = KNI_GetParameterAsInt(3), len = KNI_GetParameterAsInt(4);
+	jint alen;
+	jbyte *buf;
+	ssize_t n = -1;
+
+	KNI_StartHandles(1);
+	KNI_DeclareHandle(arr);
+	KNI_GetParameterAsObject(2, arr);
+	buf = byte_array(arr, &alen);
+	if (buf && off >= 0 && len >= 0 && off + len <= alen)
+		n = read(fd, buf + off, len);
+	KNI_EndHandles();
+	KNI_ReturnInt(n >= 0 ? (jint)n : -EINVAL);
+}
+
+jint Java_fw89_midp_Native_write(void) {
+	jint fd = KNI_GetParameterAsInt(1), off = KNI_GetParameterAsInt(3), len = KNI_GetParameterAsInt(4);
+	jint alen;
+	jbyte *buf;
+	ssize_t n = -1;
+
+	KNI_StartHandles(1);
+	KNI_DeclareHandle(arr);
+	KNI_GetParameterAsObject(2, arr);
+	buf = byte_array(arr, &alen);
+	if (buf && off >= 0 && len >= 0 && off + len <= alen)
+		n = write(fd, buf + off, len);
+	KNI_EndHandles();
+	KNI_ReturnInt(n >= 0 ? (jint)n : -EINVAL);
+}
+
+jint Java_fw89_midp_Native_seek(void) {
+	jint fd = KNI_GetParameterAsInt(1);
+	jlong pos = KNI_GetParameterAsLong(2);
+	off_t off = lseek(fd, (off_t)pos, SEEK_SET);
+	KNI_ReturnInt(off >= 0 ? 0 : -errno);
+}
+
+jint Java_fw89_midp_Native_length(void) {
+	jint fd = KNI_GetParameterAsInt(1);
+	struct stat st;
+	int ret = fstat(fd, &st);
+	KNI_ReturnInt(ret == 0 ? (jint)st.st_size : -errno);
+}
+
+jint Java_fw89_midp_Native_close(void) {
+	jint fd = KNI_GetParameterAsInt(1);
+	KNI_ReturnInt(close(fd) == 0 ? 0 : -errno);
+}
+
+jint Java_fw89_midp_Native_remove(void) {
+	char path[128];
+	param_path(path, sizeof(path));
+	if (!path[0])
+		KNI_ReturnInt(-EINVAL);
+	KNI_ReturnInt(remove(path) == 0 ? 0 : -errno);
+}
+
+jint Java_fw89_midp_Native_rename(void) {
+	char from[128], to[128];
+	if (param_string(1, from, sizeof(from)) < 0 || param_string(2, to, sizeof(to)) < 0)
+		KNI_ReturnInt(-EINVAL);
+	KNI_ReturnInt(rename(from, to) == 0 ? 0 : -errno);
+}
+
+jint Java_fw89_midp_Native_exists(void) {
+	char path[128];
+	struct stat st;
+	param_path(path, sizeof(path));
+	if (!path[0])
+		KNI_ReturnInt(-EINVAL);
+	KNI_ReturnInt(stat(path, &st) == 0 ? 1 : 0);
+}
+
+jobject Java_fw89_midp_Native_list(void) {
+	char path[128];
+	char *names[256];
+	int count = 0;
+	DIR *dir;
+	struct dirent *e;
+
+	param_path(path, sizeof(path));
+	if (!path[0] || !(dir = opendir(path))) {
+		return NULL;
+	}
+	while (count < 256 && (e = readdir(dir)) != NULL) {
+		if (e->d_name[0] == '.')
+			continue;
+		names[count] = strdup(e->d_name);
+		if (names[count])
+			count++;
+	}
+	closedir(dir);
+	KNI_StartHandles(3);
+	KNI_DeclareHandle(string_class);
+	KNI_DeclareHandle(arr);
+	KNI_DeclareHandle(str);
+	KNI_FindClass("java/lang/String", string_class);
+	SNI_NewObjectArray(string_class, count, arr);
+	for (int i = 0; i < count; i++) {
+		KNI_NewStringUTF(names[i], str);
+		KNI_SetObjectArrayElement(arr, i, str);
+		free(names[i]);
+	}
+	KNI_EndHandlesAndReturnObject(arr);
+}
+
+jint Java_fw89_midp_Native_mkdir(void) {
+	char path[128];
+	param_path(path, sizeof(path));
+	if (!path[0])
+		KNI_ReturnInt(-EINVAL);
+	KNI_ReturnInt(mkdir(path, 0755) == 0 ? 0 : -errno);
+}
+
+/* --- The suite's record stores ------------------------------------------------------------ */
+
+static char suite[40]; /* the MIDlet suite's name, set by vm_run() */
+
+void midp_set_suite(const char *name) {
+	snprintf(suite, sizeof(suite), "%s", name);
+}
+
+/* The suite's record stores' directory, with the trailing slash. */
+jobject Java_fw89_midp_Native_rmsDir(void) {
+	char path[128];
+
+	snprintf(path, sizeof(path), "%s/%s/", JAVA_RMS_DIR, suite);
+	KNI_StartHandles(1);
+	KNI_DeclareHandle(str_h);
+	KNI_FindClass("java/lang/String", string_class);
+	KNI_NewStringUTF(path, str_h);
+	KNI_EndHandlesAndReturnObject(str_h);
+}
+
+/* A Java thread's wake-up: ends the waits of the other threads, for a repaint, a runnable
+   or a screen change one of them queued. */
+void Java_fw89_midp_Native_wake(void) {
+	pthread_mutex_lock(&ev_lock);
+	ev_wakes++;
+	pthread_mutex_unlock(&ev_lock);
+	sem_post(&ev_sem);
+}
+
+/* --- The phone's other devices: nothing yet (doc/java.md) ---------------------------------- */
+
+void Java_fw89_midp_Native_vibrate(void) {
+}
+
+void Java_fw89_midp_Native_backlight(void) {
+}
+
+void Java_fw89_midp_Native_playTone(void) {
+}

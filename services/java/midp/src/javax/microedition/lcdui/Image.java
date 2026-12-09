@@ -1,0 +1,214 @@
+/* SPDX-License-Identifier: MIT */
+package javax.microedition.lcdui;
+
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+
+/*
+ * FW89's images (doc/java.md): ARGB pixels in an int[]; a mutable one is drawn into with its
+ * Graphics, an immutable one is decoded from PNG or copied.
+ */
+public class Image {
+	public static final int TRANS_NONE = 0;
+	public static final int TRANS_MIRROR_ROT180 = 1;
+	public static final int TRANS_MIRROR = 2;
+	public static final int TRANS_ROT180 = 3;
+	public static final int TRANS_MIRROR_ROT270 = 4;
+	public static final int TRANS_ROT90 = 5;
+	public static final int TRANS_ROT270 = 6;
+	public static final int TRANS_MIRROR_ROT90 = 7;
+
+	/* Public for the game package (doc/java.md): the pixels and the size. */
+	public int[] px;
+	public int w, h;
+	boolean mutable;
+	public boolean alpha; /* some pixel is not opaque */
+	private Graphics graphics;
+	private String name = "image";
+
+	private Image(int w, int h, int[] px, boolean mutable) {
+		this.w = w;
+		this.h = h;
+		this.px = px;
+		this.mutable = mutable;
+	}
+
+	public static Image createImage(int width, int height) {
+		if (width <= 0 || height <= 0)
+			throw new IllegalArgumentException();
+		return new Image(width, height, new int[width * height], true);
+	}
+
+	public static Image createImage(Image source) {
+		if (source == null)
+			throw new NullPointerException();
+		Image img = new Image(source.w, source.h, new int[source.px.length], false);
+		System.arraycopy(source.px, 0, img.px, 0, source.px.length);
+		img.alpha = source.alpha;
+		return img;
+	}
+
+	public static Image createImage(byte[] imageData, int imageOffset, int imageLength)
+	        throws IOException {
+		if (imageData == null)
+			throw new NullPointerException();
+		if (imageOffset + imageLength > imageData.length)
+			throw new ArrayIndexOutOfBoundsException();
+		return fw89.midp.Png.decode(imageData, imageOffset, imageLength);
+	}
+
+	public static Image createImage(InputStream stream) throws IOException {
+		if (stream == null)
+			throw new NullPointerException();
+		ByteArrayOutputStream out = new ByteArrayOutputStream();
+		byte[] buf = new byte[2048];
+		int n;
+		while ((n = stream.read(buf)) > 0)
+			out.write(buf, 0, n);
+		stream.close();
+		return fw89.midp.Png.decode(out.toByteArray(), 0, out.size());
+	}
+
+	/* A resource of the MIDlet's suite: a name starting with "/" is absolute, otherwise it is
+	   relative to this class's package (MIDP's rule is the package of the MIDlet class). */
+	public static Image createImage(String name) throws IOException {
+		if (name == null)
+			throw new NullPointerException();
+		Image img = createImage(resource(name));
+		img.name = name;
+		return img;
+	}
+
+	static InputStream resource(String name) throws IOException {
+		String path = name;
+		if (!path.startsWith("/"))
+			path = "/" + path;
+		/* No class literal (javac's class$ needs NoClassDefFoundError.initCause, which CLDC
+		   lacks); the path is absolute, so any class of ours finds it. */
+		InputStream in;
+		try {
+			in = Class.forName("fw89.midp.Midp").getResourceAsStream(path);
+		} catch (ClassNotFoundException e) {
+			throw new IOException("no class " + e.getMessage());
+		}
+		if (in == null)
+			throw new IOException("no resource " + name);
+		return in;
+	}
+
+	public static Image createImage(int width, int height, int[] rgb, int offset, int scanlength) {
+		if (rgb == null)
+			throw new NullPointerException();
+		if (width <= 0 || height <= 0 || offset < 0 || scanlength < width)
+			throw new IllegalArgumentException();
+		Image img = new Image(width, height, new int[width * height], false);
+		for (int y = 0; y < height; y++) {
+			for (int x = 0; x < width; x++) {
+				int p = rgb[offset + y * scanlength + x];
+				img.px[y * width + x] = p;
+				if ((p >>> 24) != 255)
+					img.alpha = true;
+			}
+		}
+		return img;
+	}
+
+	public static Image createImage(Image image, int x, int y, int width, int height, int transform) {
+		if (image == null)
+			throw new NullPointerException();
+		if (x < 0 || y < 0 || width <= 0 || height <= 0 || x + width > image.w || y + height > image.h)
+			throw new IllegalArgumentException();
+		if (transform < TRANS_NONE || transform > TRANS_MIRROR_ROT90)
+			throw new IllegalArgumentException();
+		boolean inverted = (transform & 4) != 0;
+		int dw = inverted ? height : width, dh = inverted ? width : height;
+		Image img = new Image(dw, dh, new int[dw * dh], false);
+		for (int dy = 0; dy < dh; dy++) {
+			for (int dx = 0; dx < dw; dx++) {
+				int sx, sy;
+				switch (transform) {
+					default:
+					case TRANS_NONE:
+						sx = dx;
+						sy = dy;
+						break;
+					case TRANS_MIRROR_ROT180:
+						sx = dx;
+						sy = height - 1 - dy;
+						break;
+					case TRANS_MIRROR:
+						sx = width - 1 - dx;
+						sy = dy;
+						break;
+					case TRANS_ROT180:
+						sx = width - 1 - dx;
+						sy = height - 1 - dy;
+						break;
+					case TRANS_MIRROR_ROT270:
+						sx = dy;
+						sy = dx;
+						break;
+					case TRANS_ROT90:
+						sx = dy;
+						sy = height - 1 - dx;
+						break;
+					case TRANS_ROT270:
+						sx = width - 1 - dy;
+						sy = dx;
+						break;
+					case TRANS_MIRROR_ROT90:
+						sx = width - 1 - dy;
+						sy = height - 1 - dx;
+						break;
+				}
+				img.px[dy * dw + dx] = image.px[(y + sy) * image.w + x + sx];
+			}
+		}
+		img.alpha = image.alpha;
+		img.name = image.name;
+		return img;
+	}
+
+	public Graphics getGraphics() {
+		if (!mutable)
+			throw new IllegalStateException("immutable");
+		/* A new one every time: the state of one drawing does not leak into the next. */
+		graphics = new Graphics(px, w, w, h);
+		graphics.owner = this;
+		return graphics;
+	}
+
+	public int getWidth() {
+		return w;
+	}
+
+	public int getHeight() {
+		return h;
+	}
+
+	public boolean isMutable() {
+		return mutable;
+	}
+
+	public void getRGB(int[] rgbData, int offset, int scanlength, int x, int y, int width, int height) {
+		if (rgbData == null)
+			throw new NullPointerException();
+		if (width <= 0 || height <= 0 || x < 0 || y < 0 || x + width > w || y + height > h ||
+		        offset < 0 || scanlength < width)
+			throw new IllegalArgumentException();
+		for (int yy = 0; yy < height; yy++)
+			System.arraycopy(px, (y + yy) * w + x, rgbData, offset + yy * scanlength, width);
+	}
+
+	/* Copies the whole image to (x, y) of g, as opaque pixels when it has no transparency. */
+	public void blitTo(Graphics g, int x, int y) {
+		g.blit(px, 0, w, x, y, w, h, alpha);
+	}
+
+	/* Copies a region of this image to (x, y) of g, as opaque pixels when it has no
+	   transparency. */
+	public void blitRegionTo(Graphics g, int sx, int sy, int width, int height, int x, int y) {
+		g.blit(px, sy * w + sx, w, x, y, width, height, alpha);
+	}
+}

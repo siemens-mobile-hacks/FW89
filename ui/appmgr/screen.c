@@ -25,11 +25,16 @@ void ui_strset(char **dst, const char *s) {
 	*dst = n;
 }
 
+/* A full-screen body (FW89_SCREEN_FULLSCREEN: a MIDlet's pixels) has no bars at all. */
 int32_t ui_body_top(const fw89_screen *s) {
+	if (s->full)
+		return 0;
 	return UI_BAR_STATUS + (s->title ? UI_BAR_HEADER : 0);
 }
 
 int32_t ui_body_height(const fw89_screen *s) {
+	if (s->full)
+		return UI_SCREEN_H;
 	return UI_SCREEN_H - UI_BAR_SOFTKEY - ui_body_top(s);
 }
 
@@ -44,7 +49,7 @@ static void clear_record(fw89_screen *s) {
 	s->sk_icon = FW89_ICON_NONE;
 	s->body = UI_BODY_NONE;
 	s->title_data = false;
-	s->wall = s->noclock = false;
+	s->wall = s->noclock = s->full = false;
 	ui_panel_free(s);
 }
 
@@ -58,7 +63,8 @@ void ui_screen_refresh_chrome(fw89_screen *s) {
 		l = r = NULL;
 		ic = FW89_ICON_LOCK_SIMPLE;
 	}
-	ui_softkeys_set(s->softkeys, l, ic, r);
+	if (s->softkeys)
+		ui_softkeys_set(s->softkeys, l, ic, r);
 	if (s->status)
 		ui_statusbar_update(s->status);
 }
@@ -76,10 +82,10 @@ void ui_screen_build(fw89_screen *s) {
 		lv_obj_t *wall = lv_image_create(s->obj);
 		lv_image_set_src(wall, ui_wallpaper());
 	}
-	s->status = ui_statusbar_create(s->obj, !s->noclock);
+	s->status = s->full ? NULL : ui_statusbar_create(s->obj, !s->noclock);
 	s->counter = NULL;
-	s->header = s->title ? ui_header_create(s->obj, s->title, s->title_data, s->pill, &s->counter)
-	                     : NULL;
+	s->header = s->title && !s->full ?
+	        ui_header_create(s->obj, s->title, s->title_data, s->pill, &s->counter) : NULL;
 	s->bodyobj = ui_box(s->obj);
 	lv_obj_set_pos(s->bodyobj, 0, ui_body_top(s));
 	lv_obj_set_size(s->bodyobj, UI_SCREEN_W, ui_body_height(s));
@@ -107,7 +113,7 @@ void ui_screen_build(fw89_screen *s) {
 		default:
 			break;
 	}
-	s->softkeys = ui_softkeys_create(s->obj, NULL, FW89_ICON_NONE, NULL);
+	s->softkeys = s->full ? NULL : ui_softkeys_create(s->obj, NULL, FW89_ICON_NONE, NULL);
 	s->ovobj = NULL;
 	if (s->ov != UI_OV_NONE)
 		ui_overlay_build(s);

@@ -1,0 +1,151 @@
+/* SPDX-License-Identifier: MIT */
+package javax.microedition.lcdui;
+
+import java.util.Vector;
+
+import fw89.midp.Native;
+
+/*
+ * What the display shows (doc/java.md): its commands in priority order, shown on the two soft
+ * keys (the right one takes the first command that goes back or ends, the left one opens the
+ * menu of all of them when there is more than one).
+ */
+public abstract class Displayable {
+	Vector commands = new Vector();
+	CommandListener listener;
+	String title;
+	Ticker ticker;
+	boolean shown;
+	public Display display; /* public for the game package (doc/java.md) */
+
+	public void addCommand(Command cmd) {
+		if (cmd == null)
+			throw new NullPointerException();
+		synchronized (commands) {
+			if (!commands.contains(cmd)) {
+				int i = 0;
+				while (i < commands.size() &&
+				        ((Command)commands.elementAt(i)).priority <= cmd.priority)
+					i++;
+				commands.insertElementAt(cmd, i);
+			}
+		}
+		repaintChrome();
+	}
+
+	public void removeCommand(Command cmd) {
+		if (cmd == null)
+			throw new NullPointerException();
+		commands.removeElement(cmd);
+		repaintChrome();
+	}
+
+	public void setCommandListener(CommandListener l) {
+		listener = l;
+		repaintChrome();
+	}
+
+	public boolean isShown() {
+		return shown;
+	}
+
+	public String getTitle() {
+		return title;
+	}
+
+	public void setTitle(String s) {
+		title = s;
+		repaintChrome();
+	}
+
+	public Ticker getTicker() {
+		return ticker;
+	}
+
+	public void setTicker(Ticker ticker) {
+		this.ticker = ticker;
+		repaintChrome();
+	}
+
+	public int getWidth() {
+		return Native.screenWidth();
+	}
+
+	public int getHeight() {
+		return Native.screenHeight();
+	}
+
+	protected void sizeChanged(int w, int h) {
+	}
+
+	void repaintChrome() {
+		if (display != null && shown)
+			display.requestRepaint(this, 0, 0, getWidth(), getHeight());
+	}
+
+	public void shown(Display d) {
+		display = d;
+		shown = true;
+	}
+
+	void hidden() {
+		shown = false;
+	}
+
+	void showNotify() {
+	}
+
+	void hideNotify() {
+	}
+
+	/* A key for this screen: the display's chrome took the soft keys already. */
+	void keyEvent(int type, int keyCode) {
+	}
+
+	boolean takesKeyEvents() {
+		return true;
+	}
+
+	/* Paints the screen into the display's buffer; the flush is the display's. */
+	abstract void paintInto(Graphics g);
+
+	/* The first command of a kind that leaves a screen, for the right soft key. */
+	Command rightCommand() {
+		for (int i = 0; i < commands.size(); i++) {
+			Command c = (Command)commands.elementAt(i);
+			if (c.type == Command.BACK || c.type == Command.EXIT || c.type == Command.CANCEL ||
+			        c.type == Command.STOP)
+				return c;
+		}
+		return null;
+	}
+
+	/* A soft key: the right one runs the leaving command, the left one opens the menu; with
+	   one command the left key runs it. */
+	boolean softKey(int key, int type) {
+		if (type != 1)
+			return true;
+		if (commands.size() == 0) {
+			if (listener == null)
+				return false;
+			return true;
+		}
+		Command run = null;
+		if (key == Display.KEY_SOFT_RIGHT && commands.size() > 1)
+			run = rightCommand();
+		if (run == null && commands.size() == 1)
+			run = (Command)commands.elementAt(0);
+		if (run != null) {
+			fireCommand(run);
+			return true;
+		}
+		Display.instance().openMenu(this);
+		return true;
+	}
+
+	void fireCommand(Command c) {
+		CommandListener l = listener;
+		if (l != null)
+			l.commandAction(c, this);
+	}
+}
