@@ -244,8 +244,13 @@ python3 tools/emu/emu.py serial NAME --send '\r' --expect 'browser: (loaded|fail
 ## Open
 
 - GPRS: a page by address loads over the built-in cell's GPRS (`http://10.0.2.2:18099/`
-  in the emulator); a page by name still fails in the packet access, so the `--gprs` test
-  above is red. The DNS servers of a context come from its PCO (above).
+  in the emulator). A page by name gets through the name resolution, the connection and the
+  server's first flight; then the TLS 1.3 handshake's certificate verification (the site's
+  chain is all ECDSA) takes 35–50 s on the emulator, the server has closed by the time the
+  request goes out, and the `--gprs` test above is red. The DNS servers of a context come from
+  its PCO (above). The fetch thread runs below the UI and mediad (priority 80): the
+  handshake computes for seconds without blocking, and at the UI's priority it kept powerd
+  from its heartbeat until the watchdog switched the phone off.
 - Both boards' emulator goldens are those of the merged image (SDK 0.8, the editor's keys of
   D60): the browser with and without TLS, the uidemo and hello walks (the menu with six apps),
   the files walk and the idle walk, regenerated with `--update-goldens` after the merge.

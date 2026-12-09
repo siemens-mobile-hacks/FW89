@@ -20,6 +20,9 @@
 
 #define POLL_MS 200
 #define PAGE_MAX 8192 /* text per page: a label holds its text twice in LVGL's heap */
+/* Below the UI's 100 and mediad's 90: a TLS handshake computes for seconds without blocking,
+   and at the UI's priority it starved powerd until the watchdog switched the phone off. */
+#define FETCH_PRIORITY 80
 #define REDIRECTS_MAX 5
 #define HOME "https://example.com/"
 
@@ -294,7 +297,7 @@ static void start_fetch(struct browser *b, const struct url *u) {
 		fw89_screen_rebuild(b->page);
 	else
 		b->page = fw89_screen_push(b->app, &page_def, NULL);
-	b->fetch = fetch_start(u, 0, &err);
+	b->fetch = fetch_start(u, FETCH_PRIORITY, &err);
 	if (!b->fetch) {
 		struct fetch_result r = {.err = -err};
 
