@@ -797,7 +797,22 @@ python3 tools/fw89.py run --board el71 --telephony mobile --data-dir DIR --secon
   the idle screen (the keys 1 0 0 0, Call) and `test/emu/display_test.py` checks the dialler
   and the active, incoming and ended call screens against `goldens/call-*.png`, set by hand with
   `fw89 ui-status call=... callms=N` (debug images; `fw89 call dial N` dials from there too).
-  A real call needs the host network's BTS (below).
+  A real call needs the host network's BTS (below), and the traffic channel: the layer runs
+  signalling only (`platform/include/platform/gsm_l1.h`, `tch_mode`), so an assignment to a
+  TCH is answered with ASSIGNMENT FAILURE and the call ends there.
+  **What each app gives on the web emulator (emu.siepatch.dev, an own fullflash under "Own
+  fullflash…", the virtual SIM and "Calls, SMS, USSD" on):** the page's *Phone number* is the
+  virtual network's number, which the relay gives only after the cell saw the phone's LOCATION
+  UPDATING (the hello carries the IMSI; pmb887x-emu-web, `doc/web/gsm-relay.md`). The `mobile`
+  app performs it, so its image gets a number a few seconds after boot (checked on 929b569,
+  22abb6c and 1d21df7: about 7 s after the phone is on, `registered` on the page with the
+  network's name on the idle screen) and its dialler reaches the network; the `modem` app has
+  no MM, so its image never gets one (4 runs of the 8edf198 modem image: no location update on
+  the relay's log, the page's number stays empty) and Call says *No network*. No image has
+  both: the `mobile` app links no GPRS (`l23_pdp.c` is weak without the `modem` app), and one
+  GSM+GPRS app is G2's open item ([telephony-plan.md](telephony-plan.md), "Spike results").
+  An image's app is told by its strings: the `modem` image has `apn internet`, the `mobile`
+  image `mncc-handler internal`.
   **Real phones:** this default performs a location update on whatever network the SIM allows,
   as soon as the layer 1 finds a cell; radio tests on real phones follow
   [telephony-plan.md](telephony-plan.md) (the owner, a shielded or licensed setup), and
@@ -822,7 +837,7 @@ python3 tools/fw89.py run --board el71 --telephony mobile --data-dir DIR --secon
   reads=1 pos=-1 sch=0000,0000 outcome=0`: the FCCH start bit and tick, the frames cut, the SCH
   reads, the equalizer position; `result` 0 found, 1 not found, 2 bad SCH, 3 timeout), which
   tells a dead search (`result=3 try=1 start=0 counter=0 reads=0`, every try) from a lost cell.
-  With the `mobile` app the data path is the browser's (doc/browser.md: the TUN device, the
+  With the `modem` app the data path is the browser's (doc/browser.md: the TUN device, the
   routes, the DNS servers of the context's PCO; `fw89 net status` shows `net: dns 10.0.2.3`
   in the emulator) and the browser loads a page by address over GPRS.
   The registration the bus carries is the GMM attach state (registered once the modem app has
