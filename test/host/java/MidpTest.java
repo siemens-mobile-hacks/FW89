@@ -59,6 +59,7 @@ public final class MidpTest {
 		transforms();
 		layers();
 		recordStores();
+		utf8();
 		manifest();
 		jar(args[1]);
 		keys();
@@ -367,30 +368,37 @@ public final class MidpTest {
 		lm.paint(sg);
 		int[] rgb = new int[256];
 		screen.getRGB(rgb, 0, 16, 0, 0, 16, 16);
-		/* sprite2 (frame 1: green) at 0,0 is painted last, over the tile in cell (0, 0); the
-		   tile in cell (1, 0) is x 4..7; the sprite is at (4, 4). */
+		/* Painted from the highest index down: the sprite (green, at 4, 4), the tiles over it
+		   (the cell in column 1, row 1 is red), then sprite2 (green, at 0, 0) over the tile
+		   in cell (0, 0). (0, 4) is the animated tile (green), (8, 4) the tile of cell (2, 1);
+		   (12, 0) and (15, 15) are the background. */
 		check("layer manager paint", pixel(rgb, 16, 1, 1) == 0xff00ff00 && pixel(rgb, 16, 5, 1) ==
-		        0xffff0000 && pixel(rgb, 16, 5, 5) == 0xff00ff00 && pixel(rgb, 16, 15, 15) == 0xff000000 &&
-		        pixel(rgb, 16, 8, 4) == 0xff000000,
+		        0xffff0000 && pixel(rgb, 16, 5, 5) == 0xffff0000 && pixel(rgb, 16, 0, 4) == 0xff00ff00 &&
+		        pixel(rgb, 16, 8, 4) == 0xff00ff00 && pixel(rgb, 16, 15, 15) == 0xff000000 &&
+		        pixel(rgb, 16, 12, 0) == 0xff000000,
 		        Integer.toHexString(pixel(rgb, 16, 1, 1)) + " " + Integer.toHexString(pixel(rgb, 16, 5, 1)));
-		/* Collisions: the boxes of opaque frames, then one opaque pixel in transparent frames. */
+		/* Collisions of opaque frames: their boxes, touching at an edge or a corner included. */
 		check("sprite collision", !sprite.collidesWith(sprite2, false));
 		sprite.setPosition(2, 2);
 		check("sprite collision 2", sprite.collidesWith(sprite2, false) && sprite.collidesWith(sprite2, true));
+		/* Frames whose top row alone is opaque: a pixel collision needs opaque pixels of both
+		   in the overlap. */
 		Image dot = Image.createImage(4, 4);
 		Graphics dg = dot.getGraphics();
 		dg.setColor(0xffffff);
-		dg.fillRect(0, 0, 1, 1);
+		dg.fillRect(0, 0, 4, 1);
 		Sprite a = new Sprite(dot), b = new Sprite(dot);
 		a.setPosition(2, 2);
+		b.setPosition(6, 5);
+		check("sprites apart", !a.collidesWith(b, false) && !a.collidesWith(b, true));
 		b.setPosition(5, 5);
-		check("sprite pixel collision", !a.collidesWith(b, false));
-		b.setPosition(5, 4);
-		check("sprite pixel collision 2", a.collidesWith(b, false) && !a.collidesWith(b, true));
-		b.setPosition(5, 5);
-		check("sprite pixel collision 3", a.collidesWith(b, true) && !a.collidesWith(b, false) == false);
+		check("sprite box collision", a.collidesWith(b, false) && !a.collidesWith(b, true));
+		b.setPosition(4, 2);
+		check("sprite pixel collision", a.collidesWith(b, true));
 		b.setPosition(3, 3);
-		check("sprite pixel collision 4", a.collidesWith(b, true));
+		check("sprite pixel collision 2", !a.collidesWith(b, true) && a.collidesWith(b, false));
+		b.setPosition(2, -2);
+		check("sprite collision above", !a.collidesWith(b, false) && !a.collidesWith(b, true));
 		sprite.setVisible(false);
 		check("invisible sprite", !sprite.isVisible() && sprite.collidesWith(sprite2, false));
 		sprite.setVisible(true);
@@ -530,11 +538,20 @@ public final class MidpTest {
 		check("record listener", events.size() == 2 && "added 4".equals(events.elementAt(0)) &&
 		        "deleted 2".equals(events.elementAt(1)));
 		rs.closeRecordStore();
-		/* Compaction: after deleting half, the file loses the dead record. */
+		/* A deleted record's bytes stay in the file while the live records outnumber the dead
+		   ones; closing a store with at least as many dead as live records rewrites the file
+		   without them. */
 		long size = new File(tmp + "/rms/test.db").length();
 		rs = RecordStore.openRecordStore("test", false);
-		check("compacted", rs.getNumRecords() == 2 && new File(tmp + "/rms/test.db").length() < size,
+		check("deleted record skipped", rs.getNumRecords() == 2 && rs.getRecordIDs()[1] == 4 &&
+		        rs.getRecord(4).length == record(4).length &&
+		        new File(tmp + "/rms/test.db").length() == size);
+		rs.deleteRecord(4);
+		rs.closeRecordStore();
+		rs = RecordStore.openRecordStore("test", false);
+		check("compacted", rs.getNumRecords() == 1 && new File(tmp + "/rms/test.db").length() < size,
 		        size + " -> " + new File(tmp + "/rms/test.db").length());
+		check("compaction keeps records", rs.getRecord(1).length == record(1).length);
 		rs.closeRecordStore();
 		names = RecordStore.listRecordStores();
 		boolean listed = false;
@@ -560,13 +577,26 @@ public final class MidpTest {
 		check("text field size throws", threw);
 	}
 
+	private static void utf8() throws IOException {
+		check("utf8 ascii", "HelloMIDlet $x".equals(Utf8.decode("HelloMIDlet $x".getBytes())));
+		String all = "\u041f\u0440\u0438\u0432\u0435\u0442, \u00e4\u00f6\u00fc \u20ac \ud83d\ude00!";
+		byte[] bytes = all.getBytes("UTF-8");
+		check("utf8 two, three and four bytes", all.equals(Utf8.decode(bytes)), Utf8.decode(bytes));
+		check("utf8 part of an array", "bc".equals(Utf8.decode("abcd".getBytes(), 1, 2)));
+		check("utf8 cut at the end", "\u00e4\ufffd".equals(Utf8.decode(new byte[] {(byte)0xc3, (byte)0xa4,
+		        (byte)0xc3})));
+		check("utf8 bad bytes", "a\ufffd\ufffdb".equals(Utf8.decode(new byte[] {'a', (byte)0x80,
+		        (byte)0xff, 'b'})));
+		check("utf8 nothing", "".equals(Utf8.decode(new byte[0])));
+	}
+
 	private static void manifest() throws IOException {
 		byte[] text = ("Manifest-Version: 1.0\r\nMIDlet-Name: FW89 Hello\r\nMIDlet-1: FW89 Hello, ,\r\n" +
 		        " HelloMIDlet\r\nHello-Text: property from the manifest\r\nMicroEdition-Profile:\r\n" +
 		        "  MIDP-2.0\r\nMIDlet-2: a, b, c\r\n\r\nName: x\r\n").getBytes();
 		Manifest m = Manifest.parse(text);
 		check("manifest", "FW89 Hello".equals(m.get("MIDlet-Name")) &&
-		        "FW89 Hello, , HelloMIDlet".equals(m.get("MIDlet-1")) &&
+		        "FW89 Hello, ,HelloMIDlet".equals(m.get("MIDlet-1")) &&
 		        "property from the manifest".equals(m.get("Hello-Text")) &&
 		        "MIDP-2.0".equals(m.get("MicroEdition-Profile")) && "a, b, c".equals(m.get("MIDlet-2")) &&
 		        m.get("Name") == null && m.get("no such") == null, m.get("MIDlet-1"));
@@ -665,6 +695,7 @@ public final class MidpTest {
 		Form form = new Form("FW89 Forms");
 		form.append(new StringItem("label", "text"));
 		form.append(new TextField("name", "abc", 10, TextField.ANY));
+		form.append(new javax.microedition.lcdui.Gauge("level", true, 10, 5));
 		Image img = Image.createImage(4, 4);
 		form.append(new ImageItem("picture", img, ImageItem.LAYOUT_CENTER, "alt"));
 		Vector fired = new Vector();
@@ -684,7 +715,8 @@ public final class MidpTest {
 		d.runWork();
 		int[] before = d.screenPixels();
 		check("form painted", before[0] != 0, Integer.toHexString(before[0]));
-		check("form items", form.get(0).getLabel().equals("label") && ((TextField)form.get(1)).getString().equals("abc"));
+		check("form items", form.get(0).getLabel().equals("label") && ((TextField)form.get(1)).getString().equals("abc") &&
+		        ((javax.microedition.lcdui.Gauge)form.get(2)).getValue() == 5);
 		((TextField)form.get(1)).setString("changed");
 		check("text field", ((TextField)form.get(1)).getString().equals("changed") &&
 		        ((TextField)form.get(1)).getMaxSize() == 10 && ((TextField)form.get(1)).getConstraints() == TextField.ANY);

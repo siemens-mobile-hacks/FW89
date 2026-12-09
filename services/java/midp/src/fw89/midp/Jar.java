@@ -16,7 +16,7 @@ final class Jar {
 	String name;
 	private byte[] data;
 	private Vector names = new Vector(), offsets = new Vector(), sizes = new Vector(),
-	        methods = new Vector();
+	        csizes = new Vector(), methods = new Vector();
 
 	Jar(String path, String name) throws IOException {
 		this.name = name;
@@ -69,11 +69,17 @@ final class Jar {
 		for (int i = 0; i < count; i++) {
 			if (u32(off) != 0x02014b50)
 				throw new IOException("bad directory entry");
-			int method = u16(off + 10), size = u32(off + 20), nameLen = u16(off + 28),
-			        extraLen = u16(off + 30), commentLen = u16(off + 32), local = u32(off + 42);
-			names.addElement(new String(data, off + 46, nameLen, "UTF-8"));
+			/* Central directory header (the zip specification, 4.3.12): the method at 10,
+			   the compressed size at 20, the uncompressed size at 24, the lengths of the
+			   name, the extra field and the comment at 28, 30 and 32, the local header's
+			   offset at 42. */
+			int method = u16(off + 10), csize = u32(off + 20), size = u32(off + 24),
+			        nameLen = u16(off + 28), extraLen = u16(off + 30),
+			        commentLen = u16(off + 32), local = u32(off + 42);
+			names.addElement(Utf8.decode(data, off + 46, nameLen));
 			methods.addElement(new Integer(method));
 			sizes.addElement(new Integer(size));
+			csizes.addElement(new Integer(csize));
 			offsets.addElement(new Integer(local + 30 + u16(local + 26) + u16(local + 28)));
 			off += 46 + nameLen + extraLen + commentLen;
 		}
@@ -110,10 +116,12 @@ final class Jar {
 		if (method == 0) {
 			System.arraycopy(data, off, out, 0, size);
 		} else if (method == 8) {
-			byte[] c = new byte[((Integer)sizes.elementAt(i)).intValue() + 512];
-			int n = Math.min(c.length, data.length - off);
-			System.arraycopy(data, off, c, 0, n);
-			new Inflater(c).readBytes(out, size);
+			/* The local header carries its own name and extra field lengths: the data
+			   does not start where the central directory's would put it. */
+			byte[] c = new byte[((Integer)csizes.elementAt(i)).intValue()];
+			System.arraycopy(data, off, c, 0, c.length);
+			Inflater z = new Inflater(c);
+			z.readBytes(out, size);
 		} else {
 			throw new IOException("method " + method);
 		}

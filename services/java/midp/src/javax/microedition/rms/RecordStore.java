@@ -13,9 +13,10 @@ import fw89.midp.Native;
 /*
  * FW89's record stores (doc/java.md): one file per store in the suite's directory,
  * <name>.db: a header (magic, version, next id) and then the records one after the other,
- * each with its id, its length (-1: deleted) and its bytes. A store is open in one place:
- * openRecordStore returns the open store. Deleted records are dropped when the file is
- * compacted, which happens when they are more than the live records.
+ * each with its id (negative once it is deleted: the length stays, so that a reader can skip
+ * its bytes), its length and its bytes. A store is open in one place: openRecordStore
+ * returns the open store. Deleted records are dropped when the file is compacted, which
+ * happens when there are at least as many of them as live records.
  */
 public class RecordStore {
 	static final int MAGIC = 0x52534442; /* "RSDB" */
@@ -132,12 +133,14 @@ public class RecordStore {
 				throw new IOException("record header at " + pos);
 			DataInputStream r = new DataInputStream(new ByteArray(rh));
 			int id = r.readInt(), l = r.readInt();
-			ids.addElement(new Integer(id));
+			if (l < 0)
+				throw new IOException("bad length " + l + " at " + pos);
+			ids.addElement(new Integer(id < 0 ? -id : id));
 			offsets.addElement(new Integer(pos + 8));
-			lengths.addElement(new Integer(l));
+			lengths.addElement(new Integer(id < 0 ? -1 : l));
 			if (id >= nextId)
 				nextId = id + 1;
-			pos += 8 + Math.max(0, l);
+			pos += 8 + l;
 		}
 		if (pos != len)
 			throw new IOException("trailing bytes at " + pos);
@@ -322,8 +325,8 @@ public class RecordStore {
 
 	private void markDeleted(int i) throws RecordStoreException {
 		byte[] h = new byte[4];
-		writeInt(h, -1);
-		if (Native.seek(fd, ((Integer)offsets.elementAt(i)).intValue() - 4) < 0 ||
+		writeInt(h, -((Integer)ids.elementAt(i)).intValue());
+		if (Native.seek(fd, ((Integer)offsets.elementAt(i)).intValue() - 8) < 0 ||
 		        Native.write(fd, h, 0, 4) != 4)
 			throw new RecordStoreException("delete");
 		lengths.setElementAt(new Integer(-1), i);

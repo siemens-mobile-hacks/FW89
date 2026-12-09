@@ -214,7 +214,8 @@ public class Sprite extends Layer {
 		int ah = transform == TRANS_ROT90 || transform == TRANS_ROT270 ||
 		        transform == TRANS_MIRROR_ROT90 || transform == TRANS_MIRROR_ROT270 ? w : h;
 		int x0 = Math.max(ax, x), y0 = Math.max(ay, y);
-		int x1 = Math.min(ax + aw, x + image.getWidth()), y1 = Math.min(ay + ah, image.getHeight());
+		int x1 = Math.min(ax + aw, x + image.getWidth());
+		int y1 = Math.min(ay + ah, y + image.getHeight());
 		if (x0 >= x1 || y0 >= y1)
 			return false;
 		if (!pixelLevel)

@@ -46,10 +46,19 @@ public class HelloMIDlet extends MIDlet implements CommandListener {
 		private int lastKey = -1;
 		private int lastGame = 0;
 		private int background = 0x102030;
+		private boolean reported;
 
 		protected void paint(Graphics g) {
 			int w = getWidth();
 			int h = getHeight();
+			if (!reported) {
+				/* To the console, not onto the screen: the number differs from run to run. */
+				reported = true;
+				StringBuffer line = new StringBuffer();
+				line.append("HelloMIDlet: canvas ").append(w).append("x").append(h);
+				line.append(" free ").append(Runtime.getRuntime().freeMemory());
+				System.out.println(line.toString());
+			}
 			g.setColor(background);
 			g.fillRect(0, 0, w, h);
 			g.setColor(0xffffff);
@@ -58,8 +67,7 @@ public class HelloMIDlet extends MIDlet implements CommandListener {
 			line.append("started ").append(started).append(" time").append(started ? "" : "s");
 			g.drawString(line.toString(), w / 2, 24, Graphics.TOP | Graphics.HCENTER);
 			line.setLength(0);
-			line.append("canvas ").append(w).append("x").append(h).append(" free ");
-			line.append(Runtime.getRuntime().freeMemory());
+			line.append("canvas ").append(w).append("x").append(h);
 			g.drawString(line.toString(), w / 2, 40, Graphics.TOP | Graphics.HCENTER);
 			line.setLength(0);
 			line.append("presses ").append(presses);

@@ -2,6 +2,6 @@ MIDlet-Name: FW89 Game
 MIDlet-Version: 1.0
 MIDlet-Vendor: FW89
 MIDlet-Jar-URL: game.jar
-MIDlet-Jar-Size: 2782
+MIDlet-Jar-Size: 2787
 MIDlet-1: FW89 Game, , GameMIDlet
 

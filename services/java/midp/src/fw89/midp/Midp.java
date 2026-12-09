@@ -43,6 +43,8 @@ public final class Midp {
 		} catch (Throwable t) {
 			System.err.println("MIDlet failed: " + t);
 			t.printStackTrace();
+			/* The run ends with 1, as one of a CLDC program whose main throws. */
+			System.exit(1);
 		}
 	}
 

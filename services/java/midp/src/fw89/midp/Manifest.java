@@ -16,7 +16,7 @@ final class Manifest {
 
 	static Manifest parse(byte[] bytes) throws IOException {
 		Manifest m = new Manifest();
-		String text = new String(bytes, "UTF-8");
+		String text = Utf8.decode(bytes);
 		int i = 0, n = text.length();
 		while (i < n) {
 			int e = text.indexOf("\n", i);
