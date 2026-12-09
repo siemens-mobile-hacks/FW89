@@ -119,8 +119,13 @@ def main(argv=None):
     archive = subprocess.Popen(['git', '-C', str(PHONEME), 'archive', commit], stdout=subprocess.PIPE)
     subprocess.run(['tar', '-x', '-C', str(src)], stdin=archive.stdout, check=True)
     archive.wait()
+    # git apply, not patch(1) (which scripts/setup-toolchain.sh does not install): no fuzz,
+    # so a patch that no longer fits stops the build. GIT_CEILING_DIRECTORIES keeps git from
+    # finding FW89's repository above src: inside a repository, git apply from a subdirectory
+    # silently skips every path that is not under it.
     for patch in sorted(PATCHES.glob('*.patch')):
-        sh(['patch', '-p1', '-s', '-r', '-', '-i', str(patch)], cwd=src)
+        sh(['git', 'apply', str(patch)], cwd=src,
+           env=dict(os.environ, GIT_CEILING_DIRECTORIES=str(out)))
     tools = wrappers(out, a.nuttx_include.resolve())
 
     sh(['make', f'-C{src}/preverifier/build/linux', 'ARCH=x86', f'EXTRACFLAGS={PREVERIFY_FLAGS}',
@@ -219,8 +224,9 @@ def main(argv=None):
     for name in ('jvm.h', 'jvmspi.h', 'kni.h', 'sni.h', 'ani.h'):
         if (build / 'dist/include' / name).exists():
             shutil.copy(build / 'dist/include' / name, include / name)
-    # The configuration the buildtool wrote and the ARM KNI macros: jvm.h and kni.h include them.
-    shutil.copy(target / 'generated/jvmconfig.h', include / 'jvmconfig.h')
+    # The configuration the buildtool wrote (target/, not target/release/) and the ARM KNI
+    # macros: jvm.h and kni.h include them.
+    shutil.copy(build / 'target/generated/jvmconfig.h', include / 'jvmconfig.h')
     shutil.copy(src / 'cldc/src/vm/cpu/arm/kni_md.h', include / 'kni_md.h')
     shutil.copytree(inc, out / 'javacall-inc')
     shutil.copytree(out / 'pcsl/linux_arm/inc', out / 'pcsl-inc')
