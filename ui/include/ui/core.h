@@ -116,6 +116,7 @@ struct ui_status {
 	uint8_t registration; /* enum fw89_registration (fw89/bus.h) */
 	uint8_t signal;       /* 0 to 4 */
 	char operator[17];    /* "" when the stack is off */
+	char msisdn[31];      /* the SIM's own number; "" when none or not read yet */
 	int16_t tz_min; /* the time zone's UTC offset (fw89_sys FW89_SYS_TIMEZONE_MIN) */
 };
 extern struct ui_status ui_status;

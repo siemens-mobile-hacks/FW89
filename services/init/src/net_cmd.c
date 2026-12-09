@@ -5,26 +5,21 @@
  * has no dev file) and /proc/net/route.
  *   net: if NAME ADDRESS/BITS STATE mtu N     every registered device (lo, the modem's TUN), its
  *                                            address and prefix, RUNNING, UP or DOWN, its MTU
- *   net: route TARGET/BITS via ROUTER         the routing table, "-" for none
+ *   net: route TARGET/BITS via ROUTER         the routing table (/proc/net/route: one line
+ *                                            per route, "SEQ. TARGET NETMASK ROUTER"), "-" for none
  *   net: routes N
+ *   net: dns ADDRESS                         the resolver's name servers (NuttX's DNS client),
+ *                                            "-" for none
  *   net: OK
  */
+#include <arpa/inet.h>
 #include <dirent.h>
+#include <platform/net.h>
 #include <net/if.h>
 #include <stdio.h>
 #include <string.h>
 
 #include "debug_cmd.h"
-
-/* The word after a route line's label, without the line's end. */
-static void word(char *dst, size_t cap, const char *src) {
-	size_t n;
-
-	snprintf(dst, cap, "%.15s", src);
-	n = strlen(dst);
-	while (n && (dst[n - 1] == '\n' || dst[n - 1] == '\r' || dst[n - 1] == ' '))
-		dst[--n] = '\0';
-}
 
 static unsigned prefix_bits(const char *mask) {
 	unsigned a, b, c, d, bits = 0;
@@ -84,35 +79,35 @@ static void interfaces(void) {
 	closedir(dir);
 }
 
-/* /proc/net/route has three lines per route: "   1. TARGET  a.b.c.d", "      NETMASK
-   a.b.c.d" and "      ROUTER  a.b.c.d". */
+/* /proc/net/route: a header, then one line per route: "SEQ. TARGET NETMASK ROUTER". */
 static void routes(FILE *f) {
-	char line[128], target[16] = "", mask[16] = "", router[16] = "";
+	char line[128];
 	unsigned n = 0;
 
 	while (fgets(line, sizeof(line), f)) {
-		const char *at;
+		unsigned seq;
+		char target[16], mask[16], router[16];
 
-		if (!strncmp(line, "      NETMASK ", 14)) {
-			word(mask, sizeof(mask), line + 14);
-		} else if (!strncmp(line, "      ROUTER  ", 14)) {
-			word(router, sizeof(router), line + 14);
-		} else if ((at = strstr(line, ". TARGET  "))) {
-			if (target[0] && mask[0]) {
-				printf("net: route %s/%u via %s\n", target, prefix_bits(mask),
-				       router[0] ? router : "-");
-				n++;
-			}
-			word(target, sizeof(target), at + 10);
-			mask[0] = router[0] = '\0';
+		if (sscanf(line, "%u. %15s %15s %15s", &seq, target, mask, router) == 4) {
+			printf("net: route %s/%u via %s\n", target, prefix_bits(mask), router);
+			n++;
 		}
 	}
-	if (target[0] && mask[0]) {
-		printf("net: route %s/%u via %s\n", target, prefix_bits(mask),
-		       router[0] ? router : "-");
-		n++;
-	}
 	printf("net: routes %u\n", n);
+}
+
+static int dns_one(void *ctx, uint32_t addr) {
+	(*(unsigned int *)ctx)++;
+	printf("net: dns %s\n", inet_ntoa(*(struct in_addr *)&addr));
+	return 0;
+}
+
+static void nameservers(void) {
+	unsigned int n = 0;
+
+	(void)platform_dns_servers(dns_one, &n);
+	if (!n)
+		printf("net: dns -\n");
 }
 
 int net_cmd(int argc, char *argv[]) {
@@ -130,6 +125,7 @@ int net_cmd(int argc, char *argv[]) {
 	}
 	routes(f);
 	fclose(f);
+	nameservers();
 	printf("net: OK\n");
 	return 0;
 }

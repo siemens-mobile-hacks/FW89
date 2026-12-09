@@ -123,9 +123,19 @@ def pin_pass(board, name, flash):
 	return failures
 
 
-def call_pass(board, name, flash):
+# The digit of Settings' row in the main menu of the mobile app's image (not a debug build: no
+# UI demo, no Hello), from FW89_APP_ORDER in the top-level CMakeLists.txt.
+def settings_digit():
+	order = re.search(r"set\(FW89_APP_ORDER ([^)]*)\)", (ROOT / "CMakeLists.txt").read_text())
+	built = [a for a in order.group(1).split()
+	         if (ROOT / "apps" / a).is_dir() and a not in ("uidemo", "hello")]
+	return str(built.index("settings") + 1)
+
+
+def call_pass(board, name, flash, update_goldens=False):
 	"""A call from the idle screen (doc/ui/README.md, "Calls"): the dialler takes the keys, Call
-	dials, and the built-in cell, which takes no calls, ends it at once (CM SERVICE REJECT)."""
+	dials, and the built-in cell, which takes no calls, ends it at once (CM SERVICE REJECT). Then
+	About (Settings' last row): the SIM's number on its row, under the registration's bars."""
 	inst = f"{name}-call"
 	failures = []
 	shots = ROOT / "build/run" / inst
@@ -150,6 +160,23 @@ def call_pass(board, name, flash):
 		emu("shot", inst, shots / "call-ended.png")
 		emu("key", inst, "f2")
 		emu("wait", inst, "--seconds", 2)
+		# The menu, Settings, Back from its first screen, up to its last row, About (doc/ui/README.md).
+		for k in ("kp_enter", settings_digit(), "kp_enter", "f2", "up", "kp_enter"):
+			emu("key", inst, k)
+			emu("wait", inst, "--seconds", 1)
+		emu("wait", inst, "--seconds", 2)
+		# The SIM's number is the fourth row past the first: selected, it is on every screen.
+		for _ in range(4):
+			emu("key", inst, "down")
+			emu("wait", inst, "--seconds", 1)
+		emu("wait", inst, "--seconds", 1)
+		golden = ROOT / "test/emu" / board / "goldens" / "telephony-about.png"
+		if update_goldens:
+			emu("shot", inst, golden)
+		elif emu("shot", inst, shots / "telephony-about.png", "--compare", golden).returncode != 0:
+			failures.append(f"About (the SIM's number) differs from {golden.relative_to(ROOT)}")
+		emu("key", inst, "f2")
+		emu("key", inst, "f4")
 	finally:
 		emu("stop", inst)
 	serial = shots / "serial.log"
@@ -210,6 +237,8 @@ def main():
 	parser.add_argument("--no-build", action="store_true")
 	parser.add_argument("--gprs", action="store_true",
 	                    help="only the GPRS pass (the modem app's debug image), on el71")
+	parser.add_argument("--update-goldens", action="store_true",
+	                    help="write the About goldens (telephony-about.png) instead of comparing")
 	args = parser.parse_args()
 
 	if not (ROOT / "build/osmocom-src/osmocom-bb").is_dir():
@@ -274,13 +303,14 @@ def main():
 			ok = False
 		else:
 			print(f"PASS {board}: telephony: PIN dialog unlocked the SIM")
-		call = call_pass(board, name, flash) if flash.exists() else ["no flash.bin to boot again"]
+		call = call_pass(board, name, flash, args.update_goldens) if flash.exists() else \
+			["no flash.bin to boot again"]
 		for failure in call:
 			print(f"FAIL {board}: call: {failure}")
 		if call:
 			ok = False
 		else:
-			print(f"PASS {board}: telephony: a call from the idle screen was dialled and ended")
+			print(f"PASS {board}: telephony: a call was dialled and ended, About shows the SIM's number")
 	if not ran:
 		return SKIP
 	return 0 if ok else 1

@@ -146,10 +146,13 @@ something, the major; `sdk/README.md` lists what each version added.
 - **0.7** (HTTPS): `tls.h`: `fw89_tls_trust`, `fw89_tls_new`, `fw89_tls_open`, `fw89_tls_read`,
   `fw89_tls_write`, `fw89_tls_close`, `fw89_tls_error`, `fw89_tls_error_text`,
   `fw89_tls_random`: the TLS client the browser's `https://` runs on.
-
-- **0.8** (J2ME): `java.h`: `fw89_java_run`, `fw89_java_stop`, `fw89_java_status`,
-  `fw89_java_output`, `FW89_EV_JAVA`: the CLDC 1.1 VM host javad (doc/java.md). Only `--java`
-  prototype images have the VM; elsewhere the calls fail with -ENOENT.
+- **0.8** (GPRS and J2ME, one version: both branches were open at the same time):
+  `msisdn` in `struct fw89_status` and in `FW89_EV_TELEPHONY`: the SIM's own number (EF-MSISDN,
+  as the stack reads it: "+" or "0" and the digits; "" when the SIM has none or it is not read
+  yet); About shows it as its "Phone number" row. And `java.h`: `fw89_java_run`,
+  `fw89_java_stop`, `fw89_java_status`, `fw89_java_output`, `FW89_EV_JAVA`: the CLDC 1.1 VM host
+  javad (doc/java.md). Only `--java` prototype images have the VM; elsewhere the calls fail with
+  -ENOENT.
 
 ## The function table
 

@@ -41,6 +41,8 @@ enum fw89_card {
 	FW89_CARD_FAILED
 };
 
+#define FW89_NUMBER_MAX 32
+
 struct fw89_status {
 	uint8_t battery; /* percent */
 	bool charging;
@@ -52,6 +54,8 @@ struct fw89_status {
 	uint8_t registration; /* enum fw89_registration */
 	uint8_t signal;       /* 0 to 4, the status bar's bars from the serving cell's level; 0 when nothing is served */
 	char operator[17];    /* the network's name or MCC-MNC; "" when the stack is off */
+	char msisdn[31];      /* the SIM's own number ("+" or "0" and digits, as EF-MSISDN keeps 30 of
+	                           * them); "" when the SIM has none or it is not read yet */
 };
 
 /* The registration as services/telephony reports it (telephony/telephony.h has the same). */
@@ -82,8 +86,6 @@ enum fw89_call_state {
 	FW89_CALL_HELD,     /* connected, on hold */
 	FW89_CALL_ENDED,    /* over; cause says why (a GSM 04.08 cause value, 0 when none) */
 };
-
-#define FW89_NUMBER_MAX 32
 
 struct fw89_call {
 	uint8_t state; /* enum fw89_call_state */
@@ -117,6 +119,7 @@ struct fw89_event {
 			uint8_t registration; /* enum fw89_registration */
 			uint8_t signal;
 			char operator[17];
+			char msisdn[31];
 		} telephony;
 		struct {
 			uint8_t result; /* enum fw89_pin_result */

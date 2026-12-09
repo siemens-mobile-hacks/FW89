@@ -31,6 +31,7 @@
 #include <fcntl.h>
 #include <malloc.h>
 #include <pthread.h>
+#include <sched.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/stat.h>
@@ -55,6 +56,10 @@ int osmo_modem_main(int argc, char **argv);
 
 #define CONFIG "/data/telephony/" APP ".cfg"
 #define STACK_SIZE 16384
+/* Above the UI (100) and the apps: the stack answers a block's request within ten frames (46 ms),
+ * and a page's rendering or a TLS handshake in an app must not take that time from it (traced:
+ * with the browser's handshake running, every uplink block came late and the download stalled). */
+#define STACK_PRIORITY 120
 #define STACK_FILL 0xA5
 
 /* The Osmocom app's configuration (its vty_interface.c has every command): the SIM through
@@ -180,6 +185,16 @@ static void *stack_thread(void *arg) {
 #endif
 	argv[argc] = NULL;
 	stack_tid = pthread_self(); /* before the app can exit on its configuration */
+#ifdef FW89_DEBUG
+	{
+		int policy;
+		struct sched_param sp;
+
+		(void)pthread_getschedparam(stack_tid, &policy, &sp);
+		printf("telephony: stack thread priority %d (%s)\n", sp.sched_priority,
+		       policy == SCHED_FIFO ? "fifo" : policy == SCHED_RR ? "rr" : "other");
+	}
+#endif
 #ifndef FW89_DEBUG
 	stack_sp = (uintptr_t)&arg;
 #endif
@@ -239,12 +254,21 @@ static void *report_thread(void *arg) {
 	       (unsigned long)st.tx, (unsigned long)st.tx_dropped, (unsigned long)st.rx,
 	       (unsigned long)st.rx_dropped, (unsigned long)l1_dropped());
 	fflush(stdout);
+	/* Then every ten seconds: the heap and the layer 1's counters while the service runs (the
+	 * GPRS data flow is followed from them, doc/hw/gsm-l1-dsp.md). */
+	for (;;) {
+		sleep(10);
+		heap_report(now += 10, base);
+		l1_report();
+		fflush(stdout);
+	}
 	return NULL;
 }
 
 int telephony_start(void) {
 	pthread_attr_t attr;
 	pthread_t stack_tid, report_tid;
+	struct sched_param stack_prio = {.sched_priority = STACK_PRIORITY};
 	size_t base = (size_t)mallinfo().uordblks;
 	int ret;
 
@@ -265,7 +289,13 @@ int telephony_start(void) {
 	memset(stack, STACK_FILL, sizeof(stack));
 	pthread_attr_init(&attr);
 	pthread_attr_setstack(&attr, stack, sizeof(stack));
+	if (pthread_attr_setschedparam(&attr, &stack_prio) == 0 && pthread_attr_setschedpolicy(&attr, SCHED_FIFO) == 0)
+		(void)pthread_attr_setinheritsched(&attr, PTHREAD_EXPLICIT_SCHED);
 	ret = -pthread_create(&stack_tid, &attr, stack_thread, NULL);
+	if (ret != 0) { /* without its own priority: the creator's */
+		pthread_attr_setinheritsched(&attr, PTHREAD_INHERIT_SCHED);
+		ret = -pthread_create(&stack_tid, &attr, stack_thread, NULL);
+	}
 	pthread_attr_destroy(&attr);
 	if (ret == 0) {
 		pthread_detach(stack_tid);

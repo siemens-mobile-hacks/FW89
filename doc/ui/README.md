@@ -158,7 +158,10 @@ demo and sample apps (UI demo, Hello) before Music, so 1–3 are those two and M
 status line is live for Music (the queued song) and Files (the card's free space, "{size} free");
 the other apps show their own status string. About (`apps/about`) is an app too, but the menu
 doesn't list it (its definition sets `menu_hidden`, SDK 0.5): it opens only from Settings' last
-row, and shows in the switcher while it runs (owner's decision, 2026-12-07).
+row, and shows in the switcher while it runs (owner's decision, 2026-12-07). Its rows: Device,
+Hardware ID, Built, Phone number (the SIM's own number as the telephony service reports it,
+"Unknown" when the SIM has none or no stack runs, SDK 0.8), Phone memory, Card, Battery and
+Licences.
 
 Why a list at 132×176: a three-column grid cell is 41 px wide, too narrow for "Настройки" at the
 10 px label size; even the two-column grid on the page clips it by 1 px (the fit check reports

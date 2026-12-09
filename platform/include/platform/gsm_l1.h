@@ -277,6 +277,13 @@ unsigned int gsm_l1_work(unsigned timeout_ms);
 bool gsm_l1_pm_channel(const struct gsm_l1_channel *c);
 
 /*
+ * The cell the layer is camped on (after FBSB_REQ's confirmation, until RESET_REQ), with its
+ * BSIC, the frame number and the frequency error in Hz / 10 (each pointer may be NULL): false
+ * in any other state. Not atomically with the frame interrupts.
+ */
+bool gsm_l1_camped(struct gsm_l1_channel *cell, uint8_t *bsic, uint32_t *fn, int16_t *freq_err);
+
+/*
  * The last search's attempts, for diagnostics: the FCCH result's start word and the frame cut
  * it caused (the tick, the TPU counter at the cut, whether the cut had to go to the next frame),
  * then the SCH's: the frames waited, the result reads, the result words, and how the attempt

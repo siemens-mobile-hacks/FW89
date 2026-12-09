@@ -150,8 +150,12 @@ packet is 9), the low priority work queue the TUN driver transmits from, and
 `CONFIG_ALLOW_BSD_COMPONENTS`, without which NuttX compiles no TUN driver (it is
 BSD-3-Clause; nothing else the switch gates is selected, THIRD_PARTY.md). `NETDEV_LATEINIT`:
 the chip has no Ethernet driver for `arm_netinitialize()`. The DNS client's nameserver is
-`telephony.defconfig`'s, the emulator's resolver 10.0.2.3; a real PDP context's PCO is not
-parsed yet (osmocom-bb's `sm.c`).
+`telephony.defconfig`'s until the PDP context is up: the modem app adds the DNS servers of
+the context's PCO when the TUN device comes up (`third_party/osmocom/port/nuttx/l23_pdp.c`,
+which reads the PCO the SM's activate-accept carries; the built-in cell's resolver is
+10.0.2.3, `fw89 net status` lists it as `net: dns ADDRESS`). The same file caps SNDCP's uplink
+N201-U at 240 bytes for the built-in cell, which drops longer uplink LLC frames
+([emu-gaps](emu-gaps/2026-12-06-builtin-cell-large-llc-frames.md)).
 
 The modem app's TUN (`third_party/osmocom/port/nuttx/osmo_tun.c`, D57) replaces the stubs that
 `osmo_port.c` had: `osmo_tundev` is `/dev/net/tun` (`TUNSETIFF`, non-blocking, registered in
@@ -222,7 +226,11 @@ net: OK
   (`browser: loaded https://127.0.0.1:4443/ status=200 …`). The emulator's RTC always has the
   host's time and reports it as set, so a phone whose RTC was never set is the host tests'
   case. It ends with `httpd stop`. `--no-build` uses the build tier's image,
-  `--update-goldens` writes the goldens.
+  `--update-goldens` writes the goldens. `--gprs` uses the modem image and, after the loopback
+  part, fetches `https://example.com/` through the built-in cell's GPRS (check.sh's
+  `gprs-ip` row); with `FW89_GSMTAP` set in the environment the emulator also sends the air's
+  frames as GSMTap to 127.0.0.1 (`tmp/gsmtap_collect.py`-style collectors listen there), for
+  decoding the RLC/MAC blocks of a failed load.
 
 ```sh
 python3 tools/fw89.py build --board el71 --telephony modem --debug
@@ -235,10 +243,10 @@ python3 tools/emu/emu.py serial NAME --send '\r' --expect 'browser: (loaded|fail
 
 ## Open
 
-- GPRS: the PDP context (osmocom-bb's GMM/SM over `platform/gsm-l1`'s RLC/MAC), then the
-  `--gprs` end-to-end test above and the first real page. The DNS server of a real context
-  comes from the PCO (`sm.c`), not from `telephony.defconfig`.
-- Both boards' emulator goldens are those of the merged image (SDK 0.7, the editor's keys of
+- GPRS: a page by address loads over the built-in cell's GPRS (`http://10.0.2.2:18099/`
+  in the emulator); a page by name still fails in the packet access, so the `--gprs` test
+  above is red. The DNS servers of a context come from its PCO (above).
+- Both boards' emulator goldens are those of the merged image (SDK 0.8, the editor's keys of
   D60): the browser with and without TLS, the uidemo and hello walks (the menu with six apps),
   the files walk and the idle walk, regenerated with `--update-goldens` after the merge.
 - The time: a phone on its own has no automatic time source. The stock phone took its clock
