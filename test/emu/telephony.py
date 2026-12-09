@@ -22,7 +22,9 @@ a wrong PIN must be refused ("telephony: pin wrong"), the keys 1 2 3 4 and OK mu
 card ("telephony: pin ok") and the registration must follow ("telephony: registered").
 Then a call (doc/ui/README.md, "Calls"): the keys 1 0 0 0 on the idle screen open the dialler and
 Call dials ("telephony: call outgoing dialing 1000"); the built-in cell takes no calls, so it
-ends at once ("telephony: call ended"). Last, GPRS (doc/hw/gsm-l1.md, "The packet channel"):
+ends at once ("telephony: call ended"); About's screen is compared with
+test/emu/<board>/goldens/telephony-about.png under telephony-about.mask.png (the clock and the
+Built value left out). Last, GPRS (doc/hw/gsm-l1.md, "The packet channel"):
 the modem app's debug image (tools/fw89.py run --debug --telephony modem) attaches on the
 emulator cell's packet channel ("Attach success") and activates its PDP context ("Rx SM
 Activate PDP Context Accept"), without a TBF establishment timeout. The instances are stopped;
@@ -170,10 +172,14 @@ def call_pass(board, name, flash, update_goldens=False):
 			emu("key", inst, "down")
 			emu("wait", inst, "--seconds", 1)
 		emu("wait", inst, "--seconds", 1)
+		# The mask leaves out the status bar's clock and the Built value: the time of the run and
+		# the image's commit, which this release image (no test settings) cannot fix.
 		golden = ROOT / "test/emu" / board / "goldens" / "telephony-about.png"
+		mask = golden.with_suffix(".mask.png")
 		if update_goldens:
 			emu("shot", inst, golden)
-		elif emu("shot", inst, shots / "telephony-about.png", "--compare", golden).returncode != 0:
+		elif emu("shot", inst, shots / "telephony-about.png", "--compare", golden,
+		         "--mask", mask).returncode != 0:
 			failures.append(f"About (the SIM's number) differs from {golden.relative_to(ROOT)}")
 		emu("key", inst, "f2")
 		emu("key", inst, "f4")
@@ -198,10 +204,13 @@ def gprs_pass(board, name, args):
 	cmd = [sys.executable, str(ROOT / "tools/fw89.py"), "run", "--board", board, "--debug",
 	       "--telephony", "modem", "--seconds", "40", "--name", inst, "--no-samples",
 	       *(["--no-build"] if args.no_build else [])]
+	serial = ROOT / "build/run" / inst / "serial.log"
+	serial.unlink(missing_ok=True)  # judged on this run's log only, never on an older run's
 	r = subprocess.run(cmd, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
 	                   errors="replace")
-	serial = ROOT / "build/run" / inst / "serial.log"
 	log = strip(serial.read_text(errors="replace")) if serial.exists() else ""
+	if r.returncode != 0:
+		failures.append(f"fw89.py run exited {r.returncode}: the build or the run failed")
 	if "telephony: l1 start 0" not in log:
 		failures.append("the layer did not start")
 	for want in ("Attach success", "Rx SM Activate PDP Context Accept"):
@@ -276,13 +285,16 @@ def main():
 		cmd = [sys.executable, str(ROOT / "tools/fw89.py"), "run", "--board", board,
 		       "--telephony", "mobile", "--data-dir", str(data), "--seconds", str(args.seconds),
 		       "--name", name, "--no-samples", *(["--no-build"] if args.no_build else [])]
+		serial = ROOT / "build/run" / name / "serial.log"
+		serial.unlink(missing_ok=True)  # judged on this run's log only, never on an older run's
 		r = subprocess.run(cmd, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
 		                   text=True, errors="replace")
 		log = strip(r.stdout)
-		serial = ROOT / "build/run" / name / "serial.log"
 		if serial.exists():
 			log = strip(serial.read_text(errors="replace")) + "\n" + log
 		failures, summary = check(log)
+		if r.returncode != 0:
+			failures.append(f"fw89.py run exited {r.returncode}: the build or the run failed")
 		if failures:
 			# The build's and the run's last words, for the log.
 			for line in strip(r.stdout).splitlines()[-15:]:

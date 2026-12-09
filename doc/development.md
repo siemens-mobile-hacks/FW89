@@ -829,8 +829,10 @@ python3 tools/fw89.py run --board el71 --telephony mobile --data-dir DIR --secon
   attached, `osmo_l23_status.h`), the signal is layer 1's serving RXLEV, and the SIM's own
   number (EF-MSISDN; the emulator's card has +999000000089) is published with it: the About
   app shows it as its *Phone number* row, and `test/emu/telephony.py` opens About at the end
-  of its call pass and compares `goldens/telephony-about.png` (`--update-goldens` rewrites
-  it).
+  of its call pass and compares `goldens/telephony-about.png` under
+  `goldens/telephony-about.mask.png`, which leaves out the status bar's clock and the *Built*
+  value (the time of the run and the image's commit; the release image has no test settings to
+  fix them). `--update-goldens` rewrites the golden.
   Not wired yet: traffic channels, frequency hopping; the card's supply (PMIC) and presence
   input are open facts for hardware.
 - **Host network:** `tools/telephony/hostnet/hostnet.py build|start|ms mobile|ms modem|vty|stop`
