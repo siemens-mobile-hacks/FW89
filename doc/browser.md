@@ -139,6 +139,15 @@ the SDK's, so that an app needs no third-party header (the layering of `doc/arch
   is done, then a negative errno), `fw89_tls_read`, `fw89_tls_write`, `fw89_tls_close`,
   `fw89_tls_error`, `fw89_tls_error_text`, `fw89_tls_trust`, `fw89_tls_random` (`sdk/README.md`).
   There is no TLS thread: the app's own thread runs the handshake between its socket waits.
+- **Speed** (from tlsbench, a benchmark of Mbed TLS on a real EL71 that the owner keeps under
+  `reference/tlsbench`): the handshake's curve arithmetic decides how long a page by name
+  takes. The library is built in ARM mode and with `-O2` in the debug images too
+  (`FW89_ARM_CODE`, as the audio codecs), the configuration has `MBEDTLS_ECP_NIST_OPTIM` and
+  `MBEDTLS_HAVE_ASM`, the root certificates are parsed once into a chain the sessions share
+  (a root trusted later makes a new chain; the old one goes with its last session), and two
+  key-exchange curves are offered (X25519 and P-256: TLS 1.3 generates a key for each before
+  its ClientHello). On the emulator that took the handshake's own computing after the
+  server's flight from 35–40 s to about 7 s, on an all-ECDSA chain.
 
 ## The network configuration
 
@@ -244,13 +253,16 @@ python3 tools/emu/emu.py serial NAME --send '\r' --expect 'browser: (loaded|fail
 ## Open
 
 - GPRS: a page by address loads over the built-in cell's GPRS (`http://10.0.2.2:18099/`
-  in the emulator). A page by name gets through the name resolution, the connection and the
-  server's first flight; then the TLS 1.3 handshake's certificate verification (the site's
-  chain is all ECDSA) takes 35–50 s on the emulator, the server has closed by the time the
-  request goes out, and the `--gprs` test above is red. The DNS servers of a context come from
-  its PCO (above). The fetch thread runs below the UI and mediad (priority 80): the
-  handshake computes for seconds without blocking, and at the UI's priority it kept powerd
-  from its heartbeat until the watchdog switched the phone off.
+  in the emulator). A page by name gets through the name resolution and the connection, and
+  its ClientHello and the server's flight cross the radio, but slowly: the socket's send of
+  the ClientHello returns after 7–8 s, during which the modem releases the packet channel,
+  requests it again and sends one block per uplink transfer where the hello is about
+  thirteen; the request goes out about 30 s after the connection and the server has closed
+  by then, so the `--gprs` test above is red. The TLS library's own part is no longer the
+  wait (above, "Speed"). The DNS servers of a context come from its PCO (above). The fetch
+  thread runs below the UI and mediad (priority 80): the handshake computes for seconds
+  without blocking, and at the UI's priority it kept powerd from its heartbeat until the
+  watchdog switched the phone off.
 - Both boards' emulator goldens are those of the merged image (SDK 0.8, the editor's keys of
   D60): the browser with and without TLS, the uidemo and hello walks (the menu with six apps),
   the files walk and the idle walk, regenerated with `--update-goldens` after the merge.

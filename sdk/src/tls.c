@@ -5,7 +5,7 @@
  * which calls again when it wants more.
  *
  * The roots: the bundle of assets/tls/cacert.pem (tls_roots.c, generated at the build) and the
- * roots fw89_tls_trust() added, parsed into a chain per session and freed with it.
+ * roots fw89_tls_trust() added, parsed once into a chain the sessions share.
  *
  * Random numbers: one generator for the whole phone, the legacy TLS code's and PSA's (TLS 1.3
  * runs its key schedule and key exchange through PSA, which asks mbedtls_psa_external_get_random):
@@ -48,7 +48,7 @@ struct trusted {
 struct fw89_tls {
 	mbedtls_ssl_context ssl;
 	mbedtls_ssl_config conf;
-	mbedtls_x509_crt ca;
+	struct roots *roots;
 	struct {
 		int fd;
 		int err; /* errno of the socket call that failed */
@@ -61,9 +61,23 @@ struct fw89_tls {
 	bool opened;
 };
 
+struct roots;
 static struct trusted trusted[TRUSTED_MAX];
 static unsigned trusted_n;
 static pthread_mutex_t trusted_lock = PTHREAD_MUTEX_INITIALIZER;
+
+/* The trusted roots as one chain, parsed once for all sessions (a second on the phone: 113
+   certificates). A session takes the current chain and releases it when it ends; a root
+   trusted later makes a new chain for the sessions that follow, and the old one is freed once
+   its last session is gone. */
+struct roots {
+	mbedtls_x509_crt chain;
+	unsigned users;
+	unsigned version;
+};
+static struct roots *g_roots;
+static void roots_put(struct roots *r);
+static unsigned trusted_version = 1;
 
 static mbedtls_entropy_context g_entropy;
 static mbedtls_ctr_drbg_context g_drbg;
@@ -307,7 +321,7 @@ static void fw89_tls_log(void *ctx, int level, const char *file, int line, const
 static void free_session(struct fw89_tls *t) {
 	mbedtls_ssl_free(&t->ssl);
 	mbedtls_ssl_config_free(&t->conf);
-	mbedtls_x509_crt_free(&t->ca);
+	roots_put(t->roots);
 	free(t);
 }
 
@@ -335,6 +349,7 @@ int fw89_tls_trust(const uint8_t *der, size_t len) {
 			trusted[trusted_n].der = copy;
 			trusted[trusted_n].len = len;
 			trusted_n++;
+			trusted_version++;
 		}
 	}
 	pthread_mutex_unlock(&trusted_lock);
@@ -344,25 +359,56 @@ int fw89_tls_trust(const uint8_t *der, size_t len) {
 /* The bundle and the trusted roots as one chain. A root the library can't parse is left out:
    the bundle has all it can (tools/tls checks that), and a refused root was checked when it was
    trusted. */
-static int load_roots(struct fw89_tls *t) {
+static int parse_roots(struct roots *r) {
 	const uint8_t *p = fw89_tls_roots_der;
 	int ret = 0;
 
-	for (unsigned i = 0; i < fw89_tls_roots_count; i++) {
+	for (unsigned i = 0; i < fw89_tls_roots_count && !ret; i++) {
 		size_t len = fw89_tls_roots_len[i];
-		int r = mbedtls_x509_crt_parse_der(&t->ca, p, len);
-		if (r && memory_failed(r))
+		if (memory_failed(mbedtls_x509_crt_parse_der(&r->chain, p, len)))
 			ret = -ENOMEM;
 		p += len;
 	}
-	pthread_mutex_lock(&trusted_lock);
 	for (unsigned i = 0; i < trusted_n && !ret; i++) {
-		int r = mbedtls_x509_crt_parse_der(&t->ca, trusted[i].der, trusted[i].len);
-		if (r && memory_failed(r))
+		int q = mbedtls_x509_crt_parse_der(&r->chain, trusted[i].der, trusted[i].len);
+		if (memory_failed(q))
 			ret = -ENOMEM;
 	}
-	pthread_mutex_unlock(&trusted_lock);
 	return ret;
+}
+
+static void roots_put(struct roots *r) {
+	if (r && --r->users == 0) {
+		mbedtls_x509_crt_free(&r->chain);
+		free(r);
+	}
+}
+
+/* With the lock held: the chain of the trusted roots as they are now, for the caller. */
+static struct roots *roots_get(void) {
+	struct roots *r = g_roots, *old = NULL;
+
+	if (!r || r->version != trusted_version) {
+		r = calloc(1, sizeof(*r));
+		if (!r) {
+			errno = ENOMEM;
+			return NULL;
+		}
+		mbedtls_x509_crt_init(&r->chain);
+		if (parse_roots(r)) {
+			mbedtls_x509_crt_free(&r->chain);
+			free(r);
+			errno = ENOMEM;
+			return NULL;
+		}
+		r->version = trusted_version;
+		r->users = 1; /* the global's own reference: the chain outlives its sessions */
+		old = g_roots;
+		g_roots = r;
+	}
+	r->users++;
+	roots_put(old); /* the global lets go of the chain that was replaced */
+	return r;
 }
 
 /* The list replaces Mbed TLS's, so the TLS 1.3 suites must be in it too. */
@@ -376,10 +422,11 @@ static const int ciphersuites[] = {
 	0,
 };
 
+/* TLS 1.3 generates a key for every group offered, before its ClientHello goes out: two are
+ * offered, the ones every current server has. */
 static const uint16_t groups[] = {
 	MBEDTLS_SSL_IANA_TLS_GROUP_X25519,
 	MBEDTLS_SSL_IANA_TLS_GROUP_SECP256R1,
-	MBEDTLS_SSL_IANA_TLS_GROUP_SECP384R1,
 	0,
 };
 
@@ -401,7 +448,6 @@ fw89_tls *fw89_tls_new(const char *host) {
 	t->io.fd = -1;
 	mbedtls_ssl_init(&t->ssl);
 	mbedtls_ssl_config_init(&t->conf);
-	mbedtls_x509_crt_init(&t->ca);
 	ret = rng_init();
 	if (ret) {
 		t->err = ret;
@@ -419,10 +465,14 @@ fw89_tls *fw89_tls_new(const char *host) {
 			mbedtls_ssl_conf_verify(&t->conf, verified, t);
 			mbedtls_ssl_conf_ciphersuites(&t->conf, ciphersuites);
 			mbedtls_ssl_conf_groups(&t->conf, groups);
-			ret = load_roots(t);
+			pthread_mutex_lock(&trusted_lock);
+			t->roots = roots_get();
+			pthread_mutex_unlock(&trusted_lock);
+			if (!t->roots)
+				ret = -errno;
 		}
 		if (!ret) {
-			mbedtls_ssl_conf_ca_chain(&t->conf, &t->ca, NULL);
+			mbedtls_ssl_conf_ca_chain(&t->conf, &t->roots->chain, NULL);
 			ret = mbedtls_ssl_setup(&t->ssl, &t->conf);
 		}
 		if (!ret) {
