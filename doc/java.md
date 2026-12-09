@@ -46,8 +46,21 @@ keys.
 
 ## What does not run, and why
 
-- **Stock Siemens jars:** they are test inputs in `tmp/` only (third-party copyrights), never
-  committed. How far each one gets is in the task's report, not here.
+- **Stock Siemens jars** (test inputs in `tmp/` only: third-party copyrights, never committed;
+  26 from the S75 firmware, EL71 in the emulator): two applications draw their screens, the two
+  mobile maps (a metro map) and the two dictionaries (a form); Opera Mini starts and ends in
+  its `destroyApp` with a NullPointerException. The others end at their first missing class
+  (`com.siemens.mp.game`, `com.siemens.mp.lcdui`, `javax.wireless.messaging`), run out of
+  memory in the 3 MiB heap (Anakonda), or fail in the VM. **Two failures of the VM stop the
+  phone** and are open: a method call on a class that is not there is resolved through a NULL
+  class (`ConstantPool::lookup_method_at` -> `Method::can_access_by`: Handy Luder after its
+  record store), and a Java thread is added to a list through a NULL handle
+  (`Scheduler::add_to_list`: Actraiser and Bubble Trouble at their start, Solitaire after an
+  uncaught `IllegalArgumentException: anchor 3`; MinesS55 also in the first one). Durak
+  (cards) and Aztec Warrior start and stay up; Chess Master and 3D Pool end in
+  an `IllegalArgumentException`, Marble Madness in an AbstractMethodError, Real Football
+  and AMF Xtreme Bowling's manifest has no `MIDlet-1`. Real Football and 2005 Real Football
+  gave no answer within 30 seconds of their boot.
 - **Networking** (`javax.microedition.io`, HTTP, sockets): FW89's MIDP has the interfaces only.
   The VM's CLDC socket natives exist as stubs that fail every open; phoneME's own network stack
   is not built.
