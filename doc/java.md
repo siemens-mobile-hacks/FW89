@@ -1,8 +1,10 @@
 # Java on FW89 (J2ME)
 
-FW89 hosts Sun's phoneME CLDC HotSpot VM (CLDC 1.1) through its javacall porting layer, as
-D16 asked, and puts a CLDC program's output on the screen. MIDP 2.0 (LCDUI, MIDlets, record
-stores) is not ported yet: this document says where the work stands.
+FW89 runs Java programs on the phone: phoneME's CLDC HotSpot VM (CLDC 1.1) through its
+javacall porting layer, as D16 asked, and on top of it **FW89's own MIDP 2.0**, written in
+Java: LCDUI with the game package, record stores and a MIDlet launcher. A CLDC program's
+output goes to the screen and the console; a MIDlet draws on the phone's display and takes its
+keys.
 
 ## Licence (the facts, checked in the source)
 
@@ -10,76 +12,86 @@ stores) is not ported yet: this document says where the work stands.
   git conversion of Sun's java.net `phoneme~svn` repository, commit `5a13f65`
   ([PROVENANCE](../third_party/j2me/PROVENANCE)).
 - **It is GPL-2.0-only.** `legal/license.txt` is GPLv2 with no "or any later version" and no
-  Classpath exception; every file header says "GNU General Public License version 2 only".
-- `www/license_mr4.txt` calls it "GPL Version 2 with Assembly Exception". That exception only
-  lets phoneME be linked with *Sun's own* "Designated Exception Modules" (binary code Sun could
-  not publish under GPL); it says nothing about any other code. "Linking this phoneME Code
-  statically or dynamically with other code is making a combined work based on this library.
-  Thus, the terms and conditions of GPL2 cover the whole combination."
-- **Consequence:** an FW89 image with the VM next to Apache-2.0 NuttX is a GPL-2.0-only work,
-  which D6 forbids for a release. So the VM is in **opt-in prototype images only**
-  (`tools/fw89.py build --java`), the default images contain none of it, and the question of
-  how J2ME may ship (a separately loaded VM module, or the owner's decision) is open ([D61](decisions.md)).
+  Classpath exception. Sun's "Assembly Exception" covers only Sun's own binary modules.
+- So an image with the VM is a GPL-2.0 work. **The owner defers the question how J2ME ships**
+  and expects to move FW89 to the GPL ([D61](decisions.md)); nothing here waits for it. Until
+  then the VM is in `--java` images only and FW89's own code stays MIT.
 
 ## What is in the tree
 
 | Piece | Where | State |
 |---|---|---|
-| phoneME (CLDC VM, CLDC class library, PCSL, preverifier) | `third_party/phoneme` (submodule) | pinned, with one build patch |
-| FW89's build of it | `tools/java/build_phoneme.py`, `third_party/j2me/` (CMake link, PROVENANCE, patches) | builds the VM and PCSL for ARM against NuttX's headers |
-| The VM's host | `services/java` (javad): the `JVMSPI_*` contract, the javacall port (time, tick timer, print, heap), the daemon on the bus | written; runs the main class of a jar in slave mode |
-| The SDK | `fw89/java.h` (SDK 0.8): `fw89_java_run`, `fw89_java_stop`, `fw89_java_status`, `fw89_java_output`, `FW89_EV_JAVA` | in every image; without the VM the calls fail with -ENOENT |
-| The app | `apps/j2me` ("Java"): the jars of `/data/java` with the main class from their `.jad`; a screen with the output; Stop | in `--java` images, after the browser in the menu |
-| Test programs | `test/java/*.jar` with `.jad` (built by `tools/java/build_midlets.py`) | `hello-cldc.jar` runs on the host VM; the four MIDlets need MIDP |
-| Console | `fw89 java run JAR MAIN`, `fw89 java stop`, `fw89 java status`, `fw89 java output`; `fw89 j2me list`, `fw89 j2me run JAR` | debug builds |
+| phoneME (CLDC VM, CLDC class library, PCSL, preverifier) | `third_party/phoneme` (submodule) | pinned, with five build patches (`third_party/j2me/patches`) |
+| FW89's build of it | `tools/java/build_phoneme.py` | cross-builds for ARM against NuttX's headers; the VM is an interpreter (no dynamic compiler), its class library is ROMized |
+| FW89's MIDP 2.0 | `services/java/midp/src` (71 sources), `tools/java/build_midp.py` → `/data/java/lib/midp20.jar` | runs on the phone |
+| The VM's host | `services/java`: `vm.c` (the `JVMSPI_*` contract, the slave-mode loop), `javacall.c`, `midp.c` (the MIDP natives), `javad.c` (the daemon on the bus), `frame.c` | runs programs, again in the same boot |
+| The SDK | `fw89/java.h` (SDK 0.8): run, stop, status, output, key, frame; `FW89_EV_JAVA` | in every image; without the VM the calls fail with -ENOENT |
+| The app | `apps/j2me` ("Java"): the jars of `/data/java`; a CLDC program's output; a MIDlet's full-screen frame | in `--java` images, after the browser in the menu |
+| Tests | `test/java/*.jar` with `.jad` (`tools/java/build_midlets.py`); `test/host/java` (the host test with a golden) | on the phone and on the host |
 
-## What runs
+## What runs (EL71 and S75 in the emulator, debug `--java` images)
 
-- **On the host:** phoneME's CLDC HotSpot VM builds from the submodule with JDK 8 and a 32-bit
-  gcc (`cldc/build/linux_i386`, without ROMizing), preverifies with phoneME's `preverifier`
-  (which must be built 32-bit: on a 64-bit host its class-file magic check fails), and runs
-  `test/java/hello-cldc.jar`: the arithmetic, the threads, the math and the system properties
-  all come out right.
-- **For the phone:** the VM, its ROMized class library and PCSL cross-build for ARM against
-  NuttX's headers (`tools/java/build_phoneme.py`), but the `--java` image has not been linked
-  and run in the emulator yet: nothing has run on the phone. The first `--java` build and the
-  emulator run of `hello-cldc.jar` are the next step.
+- **CLDC programs:** `fw89 java run hello-cldc.jar HelloCLDC` prints its lines
+  (`HelloCLDC: sum 599994 in 440 ms`, the properties, `free ... after gc`, `exit 0`); it allocates
+  about ten heaps' worth of garbage, so the collector runs several times, and it can be started
+  again in the same boot.
+- **MIDlets** (a jar with `MIDlet-1` in its manifest, started by `fw89 j2me run JAR` or from the
+  Java app): `hello.jar` (a Canvas with text that counts its keys), `forms.jar` (a Form with its
+  items and a TextBox), `rms.jar` (a record store that survives a restart), `game.jar` (a
+  GameCanvas whose square the game actions move). The screen is the MIDlet's pixels, every key
+  is the MIDlet's, and the End key leaves it (which ends it).
+- **The host test**, `python3 test/host/java/test_midp.py`: fonts, graphics, the PNG decoder,
+  transforms, game layers, record stores, the manifest and jar readers, the key map, and a whole
+  MIDlet against `test/host/java/golden/hello.png` (117 checks).
 
 ## What does not run, and why
 
-- **MIDlets** (`hello.jar`, `forms.jar`, `rms.jar`, `game.jar`, and every stock Siemens jar):
-  they need MIDP 2.0. phoneME's MIDP is 600 000 lines of Java over about 40 native libraries
-  (the AMS, LCDUI's graphics and fonts, the event system, RMS, the MIDlet scheduler) that all go
-  through javacall; none of that is ported. A MIDlet started on the phone's VM would stop at
-  `NoClassDefFoundError: javax/microedition/midlet/MIDlet`.
-- **Stock jars** (`/workspace/pmb887x-emu/.../Games/*.jar`, `.../Java/jam/.../*.jar`): the same.
-  They were not committed (third-party copyrights) and could not be tried.
-- **MIDP 2.0 security and networking** (`javax.microedition.io`, HTTP over GPRS, sockets):
-  with MIDP. The VM itself has PCSL's network module (not built) and the CLDC socket natives.
+- **Stock Siemens jars:** they are test inputs in `tmp/` only (third-party copyrights), never
+  committed. How far each one gets is in the task's report, not here.
+- **Networking** (`javax.microedition.io`, HTTP, sockets): FW89's MIDP has the interfaces only.
+  The VM's CLDC socket natives exist as stubs that fail every open; phoneME's own network stack
+  is not built.
+- **Sound, vibration, backlight** (`javax.microedition.media`, `Display.vibrate`): the natives
+  are there and do nothing.
+- **Classes of the VM's own packages cannot come from a jar:** the VM lets `java.*`,
+  `com.sun.cldc.*` and `javax.microedition.io` come from its ROM only (which is why FW89 decodes
+  UTF-8 itself, `fw89.midp.Utf8`: CLDC ships ISO8859-1 alone). `javax.microedition.io` in
+  `midp20.jar` is therefore not loadable and is dead weight until the VM is built differently.
 - **Stopping a busy program:** the VM is cooperative. Stop is honoured when every Java thread
-  waits; a program that never waits runs until the phone restarts.
-- **Sizes:** the Java heap of a run is 1 MiB (`JAVA_HEAP_BYTES`), the VM's native stack 256 KiB.
+  waits (the MIDlets' game loop sleeps, so it is); a program that never waits runs until the
+  phone restarts.
+- **A fatal VM error** (an assertion of the VM) stops the phone: the VM's `BREAKPOINT` is a
+  supervisor call NuttX does not know. In debug images the message is on the console first.
+- **Speed:** everything is interpreted (the VM's dynamic compiler is off: it would write ARM
+  code at run time and need the instruction cache flushed, which FW89's userland cannot do).
+  `HelloCLDC`'s 200 000 iterations take about 440 ms.
+- **Sizes:** the Java heap is 1 MiB for a CLDC program and 3 MiB for a MIDlet suite, the VM's
+  thread has a 320 KiB native stack; the EL71 debug image grows by about 0.9 MB with the VM.
 
-## Building a prototype image
+## Building and running
 
 ```sh
-python3 tools/fw89.py build --board el71 --debug --java      # build/el71-debug-java/
-python3 tools/fw89.py flash --board el71 --debug --java --data-dir DIR   # DIR/java/*.jar, *.jad
+export FW89_FULLFLASH_EL71=/workspace/es89/EL71v45.bin FW89_FULLFLASH_S75=/workspace/fullflashes/S75v40lg1.bin
+python3 tools/fw89.py build --board el71 --debug --java                 # build/el71-debug-java/
+python3 tools/java/build_midlets.py                                      # test/java/*.jar
+mkdir -p tmp/data-java/java && cp test/java/*.jar test/java/*.jad tmp/data-java/java/
+python3 tools/fw89.py flash --board el71 --debug --java --data-dir tmp/data-java
 python3 tools/emu/emu.py start phoneme-java --device siemens-el71 --flash build/el71-debug-java/flash.bin --serial
-fw89 java run hello-cldc.jar HelloCLDC                       # on the console
-fw89 java output
+fw89 java run hello-cldc.jar HelloCLDC          # on the console; fw89 java status, fw89 java output
+fw89 j2me run hello                             # the Java app comes to the front with the MIDlet
 ```
 
-`build_phoneme.py` needs JDK 8 (`/usr/lib/jvm/java-8-openjdk-amd64`), `gcc-multilib` and
-`g++-multilib` (the ROM generator is a 32-bit host program), `arm-none-eabi-gcc` and GNU make.
-It takes a few minutes; the products are in `build/<board>[-debug]-java/phoneme/`.
+`flash` adds `build/midp20/midp20.jar` as `/data/java/lib/midp20.jar` by itself. What the
+build needs is in [development.md](development.md), "Java builds"; the host-side facts that
+made it work (the natives in ARM code, the interpreter without its compiler, the trace file)
+are there too.
+
+In the emulator the keypad locks itself about 30 seconds after the boot: hold `#` to unlock
+(`emu.py key NAME kp_divide:1300`) after a key woke the screen; `fw89 test-cfg hold=1` keeps
+the screen on for a run of screenshots.
 
 ## Next steps
 
-1. Get the ARM build's ROMizer past its crash on modern hosts (the report says what was tried),
-   then the `--java` image on the EL71 emulator running `hello-cldc.jar` from `/data/java`.
-2. MIDP 2.0: build phoneME's MIDP classes into the ROM and its natives (PCSL's string and file
-   modules first), then javacall's LCD (a pixel buffer flushed to an SDK canvas), keys (the SDK's
-   key events with game actions) and RMS (files under `/data`). The SDK needs a full-screen
-   canvas screen (no status and softkey bars) for that, as `sdk/README.md` foresaw.
-3. Settle D61's licence question before anything with the VM is distributed.
+1. Stock jars: what they need beyond FW89's MIDP (networking first, then `com.siemens.*`).
+2. The VM's dynamic compiler, once the instruction cache can be flushed from userland.
+3. The licence decision (D61): the owner's.

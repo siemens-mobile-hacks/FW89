@@ -37,12 +37,23 @@ Imported:  the whole submodule; FW89 uses cldc/ (the VM: src/vm, src/javaapi, bu
 
 Build:     tools/java/build_phoneme.py copies the submodule with git archive, applies the
            patches below and runs phoneME's own makefiles for cldc/build/javacall_linux_arm
-           (release variant, ROMizing on, PCSL on, JNI off) and pcsl/ (linux_arm_gcc), with
-           wrapper compilers that replace newlib's headers by NuttX's.
+           (release variant, ROMizing on, PCSL on, JNI off, dynamic natives on, the
+           dynamic compiler off, PCSL's chunk memory from its heap module) and pcsl/
+           (linux_arm_gcc), with wrapper compilers that replace newlib's headers by NuttX's.
 
-Local changes (patches/, applied to the copy):
+Local changes (patches/, applied to the copy with git apply):
            0001-AsmStubs_i386-arch-i586.patch   .arch i586: current assemblers reject
                                                x87 instructions for i486
+           0002-cldc1.1-Timer-and-TimerTask-    java.util.Timer and TimerTask and the two
+                   from-1.1.1.patch             exceptions they use, from CLDC 1.1.1's sources
+                                               (FW89's MIDP uses them)
+           0003-Natives-FW89-looks-up-          the natives of classes loaded from jars
+                   dynamic-natives-...patch     come from FW89's table by JNI name
+                                               (services/java/src/midp.c), not dlopen
+           0004-OS_javacall-no-dynamic-         Os::loadLibrary returns NULL: the phone
+                   libraries.patch              has no dynamic libraries
+           0005-JVM-a-failed-start-in-          a start that fails in slave mode is
+                   slave-mode-...patch          cleaned up, so that the next run works
            The build also needs a prebuilt preverify under cldc/build/share/bin/linux_i386/
            (the copy gets FW89's own build of preverifier/ instead of the shipped binary).
 

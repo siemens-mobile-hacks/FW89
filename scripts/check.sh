@@ -85,6 +85,9 @@ emu_tests() {
 	# T4.4 SVC: NuttX's own SVCs (context switches) work, a foreign "svc #0x8001" panics in
 	# arm_syscall.c with its return address (no foreign-SWI hook, D17)
 	emu_test svc 'el71 s75' '^(svc-test|foreign|FAIL|PASS)' test/emu/svc_test.py --no-build
+	# The --java image (test/emu/<board>/goldens/java-hello.png): the VM runs a CLDC program
+	# and the hello MIDlet, a failed run is followed by a good one.
+	emu_test java 'el71 s75' '^(java:|FAIL|PASS)' test/emu/java_test.py --no-build
 	# T3.4 memory card: no card; a directory card (names, checksums, read throughput, hot plug); an
 	# image card (5 MiB write, reboot, read back, fsck.vfat -n); the same with MMC cards in byte and
 	# sector mode (T3.4b, QEMU's eMMC model); the mmci HAL suite with an image card (identification,
@@ -177,6 +180,10 @@ emu_prepare() {
 		prepare "$board modem" sh -c "python3 tools/fw89.py build --board $board --debug --telephony modem ||
 			test ! -d build/osmocom-src"
 	done
+	# One job for both boards: build_midp.py writes build/midp20 and build_phoneme.py
+	# build/tools/preverify, which the two --java builds share (doc/java.md).
+	prepare java sh -c 'python3 tools/fw89.py build --board el71 --debug --java &&
+		python3 tools/fw89.py build --board s75 --debug --java'
 	prepare host-tools sh -c 'cmake -S test/host -B build/host >/dev/null &&
 		cmake --build build/host --target audiod_render amrtool pcmdec'
 	prepare mklfs python3 -c 'import sys; sys.path[:0] = ["tools"]; import fw89; fw89.build_mklfs()'

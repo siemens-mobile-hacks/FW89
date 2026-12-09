@@ -839,15 +839,34 @@ python3 tools/fw89.py run --board el71 --telephony mobile --data-dir DIR --secon
 
 ### Java builds (`--java`)
 
-`tools/fw89.py build|flash|run --java` adds phoneME's CLDC 1.1 VM and javad to the image
-(doc/java.md, D61): OUT gets the suffix `-java`, `tools/java/build_phoneme.py` builds the VM and
-PCSL into `OUT/phoneme` first (it needs JDK 8, `gcc-multilib`, `g++-multilib` and GNU make, and
-runs the build under `setarch linux32`), and CMake links them as `third_party/j2me`. The image
-is then GPL-2.0 as a whole: a prototype for the emulator, not a release. Without `--java`
-nothing changes. The jars go into `/data/java` with `flash --data-dir DIR` (`DIR/java/`), each
-with a `.jad` that names its main class; `tools/java/build_midlets.py` builds FW89's test jars
-(`test/java/*.jar`) with the host's javac and phoneME's preverifier (`build/tools/preverify`).
-Console: `fw89 java run JAR MAIN`, `stop`, `status`, `output`.
+`tools/fw89.py build|flash|run --java` adds phoneME's CLDC 1.1 VM, FW89's MIDP 2.0 classes and
+javad to the image (doc/java.md, D61): OUT gets the suffix `-java`, and
+`tools/java/build_phoneme.py` builds the VM and PCSL into `OUT/phoneme` first. It needs JDK 8
+(`/usr/lib/jvm/java-8-openjdk-amd64`, or `JDK_DIR`), `gcc-multilib` and `g++-multilib` (the
+generators are 32-bit host programs), `arm-none-eabi-gcc` and GNU make; the build runs under
+`setarch linux32`; the patches of `third_party/j2me/patches` go to the build copy, never to the
+submodule. It also builds phoneME's preverifier into `build/tools/preverify`. Then
+`tools/java/build_midp.py` compiles `services/java/midp/src` (JDK 8's javac, `-source 1.4`,
+class files of format 45.3, phoneME's preverifier) into `build/midp20/midp20.jar`, which
+`flash` puts into `/data/java/lib` (`build_midp.py --check` fails when the jar is not what the
+sources build), and CMake links everything through `third_party/j2me`. The image is then
+GPL-2.0 as a whole: for the emulator, not a release. Without `--java` nothing changes.
+
+The VM takes class files of version 45.3 to 48 only (so JDK 8; a newer javac's output is
+rewritten before preverifying), its host generators run `-O0`, and phoneME's `preverify` must
+be a 32-bit program. The VM is built without its dynamic compiler (it would generate ARM code
+at run time, which needs the instruction cache flushed): everything runs interpreted. Its
+interpreter enters native methods with a plain `mov pc`, so `services/java/src/midp.c` (the
+MIDP natives) is compiled as ARM code while the rest of the image is Thumb-2. In debug builds,
+what the VM prints goes to the console too, and a file `/data/java/trace` (put it into the
+data directory before `flash`) switches on its trace of loaded classes and jars.
+
+`flash --data-dir DIR` takes the jars from `DIR/java/`: a `.jar` with a `.jad` naming
+`Main-Class` is a CLDC program, any other jar a MIDlet suite (`MIDlet-1` in the manifest).
+`tools/java/build_midlets.py` builds FW89's test jars (`test/java/*.jar`; `--check` compares)
+with the host's javac. Console: `fw89 java run JAR MAIN`, `stop`, `status`, `output`, and
+`fw89 j2me list`, `fw89 j2me run JAR` (the Java app comes to the front with the MIDlet). The
+host test is `python3 test/host/java/test_midp.py` (JDK 8).
 
 ### NuttX side
 

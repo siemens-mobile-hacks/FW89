@@ -149,10 +149,15 @@ something, the major; `sdk/README.md` lists what each version added.
 - **0.8** (GPRS and J2ME, one version: both branches were open at the same time):
   `msisdn` in `struct fw89_status` and in `FW89_EV_TELEPHONY`: the SIM's own number (EF-MSISDN,
   as the stack reads it: "+" or "0" and the digits; "" when the SIM has none or it is not read
-  yet); About shows it as its "Phone number" row. And `java.h`: `fw89_java_run`,
-  `fw89_java_stop`, `fw89_java_status`, `fw89_java_output`, `FW89_EV_JAVA`: the CLDC 1.1 VM host
-  javad (doc/java.md). Only `--java` prototype images have the VM; elsewhere the calls fail with
-  -ENOENT.
+  yet); About shows it as its "Phone number" row. And `java.h` (doc/java.md): `fw89_java_run`
+  runs a CLDC program (a jar under `/data/java` whose `.jad` names `Main-Class`) and
+  `fw89_java_run_midlet` a MIDlet suite (FW89's own MIDP 2.0, `services/java/midp`);
+  `fw89_java_stop` ends the run, `fw89_java_status` tells whether it runs, exited or failed
+  and its code; `fw89_java_output` drains what the program printed; `fw89_java_key` gives a
+  MIDlet a key; `fw89_java_frame_size` and `fw89_java_frame` copy the MIDlet's screen (RGB565)
+  into a surface, for `fw89_screen_style(FW89_SCREEN_FULLSCREEN)` and `fw89_el_image`; each
+  new frame, output or state change is `FW89_EV_JAVA`. Only `--java` images have the VM;
+  elsewhere the calls fail with -ENOENT.
 
 ## The function table
 
