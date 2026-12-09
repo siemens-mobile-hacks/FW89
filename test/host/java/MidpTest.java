@@ -726,6 +726,30 @@ public final class MidpTest {
 		check("form delete all", form.size() == 0);
 		/* GameCanvas key states: the display's. */
 		check("key states idle", d.getKeyStates() == 0);
+		/* A game canvas: what the game draws into its buffer reaches the screen by
+		   flushGraphics alone. */
+		GameCanvas game = new GameCanvas(false) {
+			protected void paint(Graphics gg) {
+			}
+		};
+		d.setCurrent(game);
+		d.runWork();
+		Graphics gg = game.getGraphics();
+		gg.setColor(0x00ff80);
+		gg.fillRect(10, 20, 16, 16);
+		check("game canvas before the flush", d.screenPixels()[20 * d.sw + 10] != 0xff00ff80);
+		game.flushGraphics(0, 0, 40, 40);
+		int[] shot = d.screenPixels();
+		check("game canvas flushed", shot[20 * d.sw + 10] == 0xff00ff80 && shot[35 * d.sw + 25] == 0xff00ff80,
+		        Integer.toHexString(shot[20 * d.sw + 10]));
+		gg.setColor(0xff0000);
+		gg.fillRect(0, 0, 8, 8);
+		game.flushGraphics(0, 0, 4, 4);
+		shot = d.screenPixels();
+		check("game canvas partial flush", (shot[d.sw] & 0xffffff) == 0xff0000 &&
+		        (shot[7 * d.sw + 7] & 0xffffff) != 0xff0000, Integer.toHexString(shot[d.sw]) + " " +
+		        Integer.toHexString(shot[7 * d.sw + 7]));
+		d.setCurrent(form);
 		out.println("ok forms (host)");
 	}
 

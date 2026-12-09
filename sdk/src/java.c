@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /* The SDK's Java calls (fw89/java.h) on javad's bus endpoint and the buffers of java/java.h. */
+#include <assert.h>
 #include <errno.h>
 #include <string.h>
 
@@ -74,8 +75,12 @@ int fw89_java_key(const struct fw89_key *key) {
 
 	if (!bus || !key)
 		return -ENOENT;
+	static_assert(FW89_KEY_PRESS == 1 && FW89_KEY_RELEASE == 2 && FW89_KEY_REPEAT == 3 &&
+	        FW89_KEY_LONG == 4, "java/java.h's event types follow enum fw89_key_type");
 	memset(&k, 0, sizeof(k));
-	k.type = key->type;
+	/* The event's type is the MIDP launcher's (java/java.h): a long press is the phone's
+	 * gesture, not a fourth kind of key event. */
+	k.type = key->type == FW89_KEY_LONG ? 0 : key->type;
 	k.game = (uint8_t)fw89_key_game(key);
 	/* 0-9, 100 for *, 101 for # (java/java.h); 255 when the key is none of them. */
 	k.digit = key->code >= FW89_KC_NUM0 && key->code <= FW89_KC_NUM9 ?

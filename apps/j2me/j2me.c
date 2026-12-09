@@ -21,13 +21,14 @@
 enum kind { K_MIDLET, K_CLDC };
 
 struct jar {
-	char name[FW89_JAVA_NAME_MAX + 1];
+	char name[FW89_JAVA_NAME_MAX + 1]; /* without ".jar" */
 	char main[FW89_JAVA_MAIN_MAX + 1];
 	char sub[48]; /* the row's second line */
 	uint8_t kind;
 };
 
 struct state {
+	fw89_app *app;
 	struct jar jars[JARS_MAX];
 	struct jar current;
 	unsigned count;
@@ -37,8 +38,9 @@ struct state {
 	struct fw89_surface *surf;
 	fw89_el image;
 	unsigned frame;
-	bool midlet_shown; /* the run screen shows a MIDlet's frame, not a program's output */
-	bool ended;       /* that MIDlet ended by itself */
+	bool midlet_shown;  /* the run screen shows a MIDlet's frame, not a program's output */
+	bool ended;        /* that MIDlet ended by itself */
+	bool show_pending; /* a start from the console: the next Java event shows the screen */
 };
 
 static void load(struct state *st) {
@@ -50,7 +52,7 @@ static void load(struct state *st) {
 		return;
 	while (st->count < JARS_MAX && (e = readdir(dir)) != NULL) {
 		size_t n = strlen(e->d_name);
-		if (n < 5 || n > FW89_JAVA_NAME_MAX + 4 || strcmp(e->d_name + n - 4, ".jar") != 0)
+		if (n < 5 || n > FW89_JAVA_NAME_MAX || strcmp(e->d_name + n - 4, ".jar") != 0)
 			continue;
 		struct jar *j = &st->jars[st->count];
 		memset(j, 0, sizeof(*j));
@@ -59,6 +61,10 @@ static void load(struct state *st) {
 		char line[128], path[80];
 		snprintf(path, sizeof(path), "%s/%s.jad", FW89_JAVA_DIR, j->name);
 		FILE *f = fopen(path, "r");
+		/* Main-Class makes a CLDC program of the jar, wherever it stands in the file; the
+		   class of MIDlet-1 is shown for a MIDlet suite. */
+		char main_class[FW89_JAVA_MAIN_MAX + 1] = "";
+		char midlet_class[FW89_JAVA_MAIN_MAX + 1] = "";
 		while (f && fgets(line, sizeof(line), f)) {
 			char *value = strchr(line, ':');
 			if (!value)
@@ -69,29 +75,35 @@ static void load(struct state *st) {
 			char *end = strpbrk(value, "\r\n");
 			if (end)
 				*end = 0;
-			if (strcmp(line, "Main-Class") == 0 && strlen(value) <= FW89_JAVA_MAIN_MAX) {
-				strcpy(j->main, value);
-				j->kind = K_CLDC;
+			if (strcmp(line, "Main-Class") == 0) {
+				snprintf(main_class, sizeof(main_class), "%s", value);
 				break;
-			} else if (strcmp(line, "MIDlet-1") == 0) {
+			} else if (strcmp(line, "MIDlet-1") == 0 && !midlet_class[0]) {
 				char *cls = strrchr(value, ',');
 				if (cls) {
 					cls++;
 					while (*cls == ' ')
 						cls++;
-					if (*cls && strlen(cls) <= FW89_JAVA_MAIN_MAX)
-						strcpy(j->main, cls);
+					snprintf(midlet_class, sizeof(midlet_class), "%s", cls);
 				}
-				break;
 			}
 		}
 		if (f)
 			fclose(f);
-		const char *kind = j->kind == K_MIDLET ? fw89_tr("j2me.midlet") : fw89_tr("j2me.cldc");
-		char main_class[FW89_JAVA_MAIN_MAX + 1];
-		memcpy(main_class, j->main, sizeof(main_class));
-		if (main_class[0])
-			snprintf(j->sub, sizeof(j->sub), "%s %s", kind, main_class);
+		const char *shown;
+		if (main_class[0] && strlen(main_class) <= FW89_JAVA_MAIN_MAX) {
+			j->kind = K_CLDC;
+			strcpy(j->main, main_class);
+			shown = main_class;
+		} else {
+			j->kind = K_MIDLET;
+			if (strlen(midlet_class) <= FW89_JAVA_MAIN_MAX)
+				strcpy(j->main, midlet_class);
+			shown = midlet_class;
+		}
+		const char *kind = fw89_tr(j->kind == K_MIDLET ? "j2me.midlet" : "j2me.cldc");
+		if (shown[0] && strlen(shown) <= FW89_JAVA_MAIN_MAX)
+			snprintf(j->sub, sizeof(j->sub), "%s %s", kind, shown);
 		else
 			snprintf(j->sub, sizeof(j->sub), "%s", kind);
 		st->count++;
@@ -182,14 +194,19 @@ static void midlet_build(fw89_screen *s) {
 		fw89_surface_free(st->surf);
 		st->surf = fw89_surface_new(w, h);
 		st->frame = 0;
+		if (!st->surf)
+			return;
 	}
 	st->frame = (unsigned)fw89_java_frame(st->surf->px, st->surf->stride);
-	st->image = fw89_el_image(s, 0, 0, st->surf->px, w, h, st->surf->stride);
+	st->image = fw89_el_image(s, fw89_panel(s, 0), 0, st->surf->px, w, h, st->surf->stride);
 }
 
 static void midlet_destroy(fw89_screen *s) {
 	struct state *st = fw89_app_data(fw89_screen_app(s));
 	st->run_screen = NULL;
+	/* The next run makes its own: no surface means the MIDlet has not drawn yet. */
+	fw89_surface_free(st->surf);
+	st->surf = NULL;
 	fw89_java_stop();
 }
 
@@ -206,18 +223,48 @@ static bool midlet_key(fw89_screen *s, const struct fw89_key *k) {
 	return true;
 }
 
+/* The run's screen, on the UI thread: the program's output or the MIDlet's frame, with the
+   error of a start that failed. */
+static void show(void *ctx) {
+	struct state *st = ctx;
+	st->run_screen = fw89_screen_push(st->app, st->midlet_shown ? &midlet_def : &output_def, NULL);
+	if (st->len && st->midlet_shown)
+		fw89_toast(st->text, FW89_ICON_INFO);
+}
+
 static void event(const struct fw89_event *ev, void *ctx) {
 	fw89_app *app = ctx;
 	struct state *st = fw89_app_data(app);
 	(void)ev;
+	if (st->show_pending) {
+		/* "fw89 j2me run" started the run from the console thread: its first event
+		   (the VM started) brings the screen up, here on the UI thread. */
+		st->show_pending = false;
+		show(st);
+	}
 	if (!st->run_screen)
 		return;
 	if (st->midlet_shown) {
 		struct fw89_java_status js;
 		if (fw89_java_status(&js) == 0 && js.state != FW89_JAVA_RUNNING) {
+			if (!st->surf) {
+				/* It ended before it drew anything: what it printed is shown instead
+				 * (a MIDlet that fails to start says why). */
+				fw89_screen_pop(st->run_screen);
+				st->midlet_shown = false;
+				show(st);
+				drain(app);
+				return;
+			}
 			/* The MIDlet ended by itself: its last frame stays, a key goes back. */
 			st->ended = true;
 			fw89_toast(fw89_tr("j2me.ended"), FW89_ICON_INFO);
+			return;
+		}
+		if (!st->surf) {
+			/* The screen was pushed before the MIDlet drew: its first frame is here
+			 * now, and the build makes the surface for it. */
+			fw89_screen_rebuild(st->run_screen);
 			return;
 		}
 		st->frame = (unsigned)fw89_java_frame(st->surf->px, st->surf->stride);
@@ -242,28 +289,31 @@ static void list_build(fw89_screen *s) {
 	fw89_list(s, st->count, FW89_ROW_DOUBLE, jar_row, 0);
 }
 
+/* Starts the jar: any thread. 0, or the error of fw89_java_run(). */
+static int start(struct state *st, const struct jar *j) {
+	st->len = 0;
+	st->text[0] = 0;
+	st->current = *j;
+	st->ended = false;
+	st->midlet_shown = j->kind != K_CLDC;
+	char file[sizeof(j->name) + 4];
+	snprintf(file, sizeof(file), "%s.jar", j->name);
+	int ret = j->kind == K_CLDC ? fw89_java_run(file, j->main) : fw89_java_run_midlet(file);
+	if (ret != 0 && ret != -EBUSY) {
+		snprintf(st->text, sizeof(st->text), "%s: %s (%d)", fw89_tr("j2me.failed"),
+		        (const char *)j->name, ret);
+		st->len = strlen(st->text);
+	}
+	return ret;
+}
+
 static void list_activate(fw89_screen *s, unsigned row) {
-	fw89_app *app = fw89_screen_app(s);
-	struct state *st = fw89_app_data(app);
+	struct state *st = fw89_app_data(fw89_screen_app(s));
 
 	if (row >= st->count)
 		return;
-	struct jar chosen = st->jars[row];
-	st->len = 0;
-	st->text[0] = 0;
-	st->current = chosen;
-	st->ended = false;
-	int ret = chosen.kind == K_CLDC ? fw89_java_run(chosen.name, chosen.main) :
-	                                  fw89_java_run_midlet(chosen.name);
-	st->midlet_shown = chosen.kind != K_CLDC;
-	st->run_screen = fw89_screen_push(app, chosen.kind == K_CLDC ? &output_def : &midlet_def,
-	                                  NULL);
-	if (ret != 0 && ret != -EBUSY) {
-		snprintf(st->text, sizeof(st->text), "%s: %s (%d)", fw89_tr("j2me.failed"),
-		        (const char *)chosen.name, ret);
-		st->len = strlen(st->text);
-		fw89_toast(st->text, FW89_ICON_INFO);
-	}
+	start(st, &st->jars[row]);
+	show(st);
 }
 
 static const struct fw89_screen_def list_def = {
@@ -277,6 +327,7 @@ static int j2me_create(fw89_app *app) {
 			return -ENOMEM;
 		fw89_app_set_data(app, st);
 	}
+	st->app = app;
 	output_def.id = "output";
 	output_def.build = output_build;
 	output_def.key = output_key;
@@ -300,20 +351,24 @@ static void j2me_destroy(fw89_app *app) {
 static int j2me_command(fw89_app *app, int argc, char *argv[]) {
 	struct state *st = fw89_app_data(app);
 	load(st);
-	if (argc == 2 && strcmp(argv[1], "list") == 0) {
+	if (argc == 1 && strcmp(argv[0], "list") == 0) {
 		for (unsigned i = 0; i < st->count; i++)
 			printf("j2me: %s %s %s\n", st->jars[i].name,
 			        st->jars[i].kind == K_MIDLET ? "MIDlet" : "CLDC",
 			        (const char *)st->jars[i].main);
-	} else if (argc == 3 && strcmp(argv[1], "run") == 0) {
+	} else if (argc == 2 && strcmp(argv[0], "run") == 0) {
 		for (unsigned i = 0; i < st->count; i++) {
-			if (strcmp(st->jars[i].name, argv[2]) == 0) {
-				int ret = st->jars[i].kind == K_CLDC ?
-				        fw89_java_run(st->jars[i].name, st->jars[i].main) :
-				        fw89_java_run_midlet(st->jars[i].name);
+			if (strcmp(st->jars[i].name, argv[1]) == 0) {
+				int ret = start(st, &st->jars[i]);
 				if (ret == 0)
 					printf("j2me: started %s\n", (const char *)st->jars[i].main);
-				return ret;
+				else
+					printf("j2me: FAIL %d\n", ret);
+				/* As choosing the row would: the app comes to the front, and the run's screen
+				   follows with the run's first event, on the UI thread. */
+				fw89_app_start("j2me", NULL);
+				st->show_pending = ret == 0;
+				return ret < 0 ? -1 : 0;
 			}
 		}
 		return -ENOENT;

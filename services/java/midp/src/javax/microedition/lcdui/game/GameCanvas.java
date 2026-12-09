@@ -58,7 +58,7 @@ public abstract class GameCanvas extends Canvas {
 		synchronized (d.lock) {
 			if (d.getCurrent() != this)
 				return;
-			buffer.blitRegionTo(graphics, x, y, width, height, x, y);
+			d.blitToScreen(buffer, x, y, width, height, x, y);
 			d.flushLocked(x, y, width, height);
 		}
 	}
@@ -82,8 +82,10 @@ public abstract class GameCanvas extends Canvas {
 			super.keyEvent(type, keyCode);
 	}
 
-	/* A game canvas is never painted by the event loop: the game flushes its buffer. */
+	/* The event loop does not paint a game canvas: it shows the game's buffer as it is
+	   (the game flushes it itself). */
 	void paintInto(Graphics g) {
-		paint(g);
+		if (graphics != null && display != null)
+			display.blitToScreen(buffer, 0, 0, getWidth(), getHeight(), 0, 0);
 	}
 }

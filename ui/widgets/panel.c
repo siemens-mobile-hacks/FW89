@@ -187,9 +187,12 @@ static void make_box(fw89_screen *s, struct ui_el *e, lv_obj_t *parent, bool roo
 	}
 	if (root) {
 		lv_obj_set_size(o, UI_SCREEN_W, LV_PCT(100));
-		lv_obj_set_style_pad_top(o, UI_SPACE_S, 0);
-		lv_obj_set_style_pad_bottom(o, UI_SPACE_M, 0);
-		lv_obj_set_style_pad_hor(o, UI_PAD, 0);
+		/* A full-screen body (a MIDlet's pixels) has no padding: its image is the screen. */
+		if (!s->full) {
+			lv_obj_set_style_pad_top(o, UI_SPACE_S, 0);
+			lv_obj_set_style_pad_bottom(o, UI_SPACE_M, 0);
+			lv_obj_set_style_pad_hor(o, UI_PAD, 0);
+		}
 	}
 	e->obj = o;
 }

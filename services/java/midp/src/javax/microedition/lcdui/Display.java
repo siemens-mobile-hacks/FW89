@@ -32,7 +32,7 @@ public class Display {
 	private static Display instance;
 
 	int[] screen;
-	int sw, sh;
+	public int sw, sh;
 	private Displayable current;
 	private Displayable toShow, toHide; /* set by setCurrent from any thread */
 	private Alert alert;
@@ -291,6 +291,14 @@ public class Display {
 				drawMenu(g);
 			flushLocked(x, y, w, h);
 		}
+	}
+
+	/* Part of an image onto the screen's buffer (a GameCanvas' buffer, which the event loop
+	   never paints): GameCanvas.flushGraphics follows with flushLocked. */
+	public void blitToScreen(Image img, int sx, int sy, int width, int height, int x, int y) {
+		Graphics g = new Graphics(screen, sw, sw, sh);
+		g.setClip(x, y, width, height);
+		img.blitRegionTo(g, sx, sy, width, height, x, y);
 	}
 
 	public void flushLocked(int x, int y, int w, int h) {

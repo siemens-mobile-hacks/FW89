@@ -64,11 +64,12 @@ struct java_req {
 	char main[16];
 };
 
-/* A key of the MIDlet's screen as the UI reports it: sdk/include/fw89/input.h's struct
-   fw89_key, with its game action (fw89_key_game) and its digit as the MIDP launcher wants
-   it (fw89_java_key fills it in). */
+/* A key of the MIDlet's screen as the UI reports it (sdk/include/fw89/input.h's struct
+   fw89_key), as the MIDP launcher wants it (fw89_java_key fills it in): the event types are
+   press 1, release 2 and repeat 3, as the first three of enum fw89_key_type; 0 is no event,
+   a long press (4 is the launcher's own event asking it to end). */
 struct java_key {
-	uint8_t type;  /* enum fw89_key_type: press, release, repeat */
+	uint8_t type;  /* 1 press, 2 release, 3 repeat, 0 none */
 	uint8_t game;  /* enum fw89_game, FW89_GAME_NONE if none */
 	uint8_t digit; /* 0-9, 100 for *, 101 for #, 255 for none */
 	uint8_t role;  /* enum fw89_role, FW89_ROLE_NONE if none */

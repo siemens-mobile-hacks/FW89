@@ -151,7 +151,7 @@ static void handle(struct bus *b, const struct bus_msg *m) {
 			if (m->h.kind == BUS_K_REQUEST || m->h.kind == BUS_K_CALL)
 				return;
 			memcpy(&key, m->data, sizeof(key));
-			if (running) {
+			if (running && key.type) {
 				/* b: the digit, 100 or 101 for * and # (the SDK's fw89_java_key puts
 				 * them there), -1 for none: the MIDP key codes are the event loop's. */
 				struct midp_event ev = {.type = key.type, .a = key.game,

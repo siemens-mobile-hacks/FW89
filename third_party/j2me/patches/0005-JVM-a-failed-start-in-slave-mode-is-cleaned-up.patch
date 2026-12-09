@@ -1,0 +1,20 @@
+diff --git a/cldc/src/vm/share/runtime/JVM.cpp b/cldc/src/vm/share/runtime/JVM.cpp
+index aa21c51..0ad308d 100644
+--- a/cldc/src/vm/share/runtime/JVM.cpp
++++ b/cldc/src/vm/share/runtime/JVM.cpp
+@@ -494,9 +494,12 @@ int JVM::start() {
+ 
+ done:
+ 
+-  if (!Scheduler::is_slave_mode()) {
+-    // In slave mode, we're not ready to clean up yet -- the VM is still
+-    // running.
++  // FW89: in slave mode a successful start leaves the VM running, and the host's
++  // JVM_CleanUp() cleans it up when it is done. A failed one leaves nothing running,
++  // and JVM_CleanUp() does nothing for a VM that never started, so clean up here as
++  // after a run: FW89 starts the VM once per run in a process that lives on, and the
++  // next start must not find the heap and the classes of the failed one.
++  if (!Scheduler::is_slave_mode() || !is_started()) {
+     cleanup();
+   }
+ 
