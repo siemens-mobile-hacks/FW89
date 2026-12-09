@@ -386,7 +386,7 @@ def build_fw89(board, debug, fresh, jobs):
         java_args = ['-DFW89_JAVA=ON', f'-DFW89_PHONEME={phoneme}']
         log('MIDP 2.0 classes')
         run([sys.executable, ROOT / 'tools/java/build_midp.py', '--cldc',
-             src / 'cldc/build/classes.zip'], cwd=ROOT, logfile=logfile)
+             phoneme / 'src/cldc/build/classes.zip'], cwd=ROOT, logfile=logfile)
 
     log(f'CMake userland ({board} {"debug" if debug else "release"})')
     cmake_dir = out / 'cmake'

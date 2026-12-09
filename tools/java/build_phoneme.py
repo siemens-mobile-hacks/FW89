@@ -25,7 +25,8 @@ are 32-bit. That needs
     under `setarch linux32`, so that phoneME takes the host for an i386;
   - arm-none-eabi-gcc, -g++, -as and -ar for the target;
   - GNU make.
-The preverifier (host tool of tools/java/build_midlets.py) is built here too, into DIR/bin.
+The preverifier (host tool of tools/java/build_midp.py and build_midlets.py) is built here
+too, into DIR/bin and build/tools/preverify.
 """
 import argparse
 import os
@@ -132,6 +133,11 @@ def main(argv=None):
         'LDFLAGS=-m32 -static', '-j4'])
     (out / 'bin').mkdir()
     shutil.copy(src / 'preverifier/build/linux/preverify', out / 'bin/preverify')
+    # ... and where the host tools of the Java builds take it from (build_midp.py,
+    # build_midlets.py): build/tools/ with FW89's other host tools.
+    host_tools = ROOT / 'build/tools'
+    host_tools.mkdir(parents=True, exist_ok=True)
+    shutil.copy(out / 'bin/preverify', host_tools / 'preverify')
     # phoneME's build wants its own preverify under build/share/bin/<host>/.
     host = subprocess.check_output(['setarch', 'linux32', 'uname', '-m'], text=True).strip()
     arch = 'i386' if host.startswith('i') and host.endswith('86') else host
@@ -142,10 +148,16 @@ def main(argv=None):
     # The top-level make prepares the output directories and pcsl_config.h. Its network
     # module is left out (it needs javacall's generated headers), so "all" ends with an
     # error after the four libraries the VM needs are there.
+    # The VM's Java heap is a "chunk" of PCSL's memory module. The linux platforms take it
+    # from mmap (pcsl_chunkmmap_linux: page-aligned, mprotected), which NuttX's mmap does
+    # not provide as the VM needs it (ObjectHeap.hpp asserts the chunk's 128-byte alignment);
+    # the heap implementation (malloc, and the alignment the caller asks for) is the one for
+    # systems without such mmap.
     pcsl = out / 'pcsl'
     sh(['make', 'all', '-j4', 'PCSL_PLATFORM=linux_arm_gcc', f'GNU_TOOLS_DIR={tools}',
         f'PCSL_OUTPUT_DIR={pcsl}', 'FILE_MODULE=posix', 'MEMORY_MODULE=malloc',
-        'PRINT_MODULE=stdout', 'STRING_MODULE=utf16', 'NETWORK_MODULE=stubs'],
+        'PRINT_MODULE=stdout', 'STRING_MODULE=utf16', 'NETWORK_MODULE=stubs',
+        'PCSL_CHUNKMEM_IMPL=pcsl_chunkheap', f'PCSL_CHUNKMEM_DIR={src}/pcsl/memory/heap'],
        cwd=src / 'pcsl', check=False)
     for name in ('memory', 'print', 'string', 'file'):
         if not (pcsl / f'linux_arm/lib/libpcsl_{name}.a').exists():
@@ -180,9 +192,14 @@ def main(argv=None):
     # the ROM generator, host programs built by the same makefiles with the host's gcc, since
     # the generators' arch is "c", so GNU_TOOLS_DIR does not apply to them) needs the build
     # tool of "tools" and would race it in a parallel make. The sub-makes get the jobs.
+    # ENABLE_COMPILER=false: without the VM's dynamic compiler, which turns often-run methods
+    # into ARM code at run time. That code needs the instruction cache flushed after it is
+    # written, which FW89's userland cannot do; and a collection between two compilations
+    # dereferences the compiler's state, which is NULL then (ObjectHeap::roots_do_to). The
+    # interpreter alone runs everything, slower.
     args = ['ENABLE_COMPILATION_WARNINGS=true', 'ENABLE_JNI=false', 'ENABLE_PCSL=true',
-            'ENABLE_DYNAMIC_NATIVE_METHODS=true', 'CPP_OPT_FLAGS_debug=-O0 -g',
-            f'PARALLEL_ARGS=-j{a.jobs}']
+            'ENABLE_DYNAMIC_NATIVE_METHODS=true', 'ENABLE_COMPILER=false',
+            'CPP_OPT_FLAGS_debug=-O0 -g', f'PARALLEL_ARGS=-j{a.jobs}']
     # CPP_OPT_FLAGS_debug: the generators are "debug" builds, and their C interpreter is 2001
     # code that crashes under -O2 on a current compiler; -O0 makes the ROMizer work.
     # PCSL_DIST_DIR: phoneME looks for the libraries under javacall_arm, PCSL writes linux_arm.

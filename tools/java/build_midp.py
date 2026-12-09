@@ -17,6 +17,7 @@ preverifier (build/tools/preverify, from tools/java/build_phoneme.py) adds the s
 The bitmap fonts come from FW89's Ark Pixel BDFs (assets/fonts/pixel, OFL) through
 tools/fonts/bdf.py, as the FNV1 resources BitmapFont reads: Latin, Latin-1 and Cyrillic.
 
+
 --host-classes DIR compiles the same sources for the host's JDK (with the natives of
 test/host/java in place of the phone's) for the host tests; --check rebuilds into a
 temporary directory and fails when the jar would differ.
@@ -39,6 +40,7 @@ FONT_FILES = {10: 'ark-pixel-10.bdf', 12: 'ark-pixel-12.bdf', 16: 'ark-pixel-16.
 # first to the last (glyphs the BDF lacks stay empty).
 FIRST, LAST = 0x20, 0x45f
 JAR = 'midp20.jar'
+FIXED_DATE = (2000, 1, 1, 0, 0, 0)
 FONT_NAME = '/fw89/midp/font{}.bin'
 
 sys.path.insert(0, str(ROOT / 'tools/fonts'))
@@ -224,11 +226,13 @@ def build(a, out):
         shutil.copyfile(classes / FONT_NAME.format(px).lstrip('/'), res)
     jar = out / JAR
     jar.unlink(missing_ok=True)
-    # Stored, not deflated: the jar is small and the VM reads it from littlefs.
+    # Stored, not deflated: the jar is small and the VM reads it from littlefs. Every entry
+    # has the same date, so that two builds give the same bytes (--check).
     with zipfile.ZipFile(jar, 'w', zipfile.ZIP_STORED) as z:
         for p in sorted(verified.rglob('*')):
             if p.is_file():
-                z.write(p, p.relative_to(verified).as_posix())
+                z.writestr(zipfile.ZipInfo(p.relative_to(verified).as_posix(), FIXED_DATE),
+                           p.read_bytes())
     size = jar.stat().st_size
     print(f'build_midp: {len(names)} classes, {size // 1024} KiB -> {jar}')
     return jar
@@ -273,6 +277,10 @@ def main(argv=None):
         if not found:
             sys.exit('build_midp: no classes.zip under build/*/phoneme: build the VM first')
         a.cldc = found[0]
+    # javac and the preverifier run with OUT as their working directory.
+    a.out = a.out.resolve()
+    a.cldc = a.cldc.resolve()
+    a.preverify = a.preverify.resolve()
     if a.check:
         with tempfile.TemporaryDirectory() as tmp:
             jar = build(a, Path(tmp))
