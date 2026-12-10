@@ -30,6 +30,7 @@
 #define L1_CMD_CIPH_KEY   6u
 #define L1_CMD_CCH_RX     7u
 #define L1_CMD_CCH_TX     8u
+#define L1_CMD_TCH_26     9u
 #define L1_CMD_BB_OFF     13u
 #define L1_CMD_IDLE       14u
 #define L1_CMD_RF_ADAPT   67u
@@ -46,6 +47,13 @@
 #define L1_W_UL_BLOCK     0xCDu /* 23 bytes, little-endian, in 12 words */
 #define L1_W_DL_STATUS    0xDAu
 #define L1_W_DL_BLOCK     0xDBu /* 23 bytes, little-endian, in 12 words */
+#define L1_W_TCH_UL_FACCH  0x11Du /* the uplink FACCH block, 23 bytes in 12 words; written for the DSP
+                                  * by L1_W_TCH_UL_GO */
+#define L1_W_TCH_UL_GO    0x11Cu /* 1: send the block in L1_W_TCH_UL_FACCH */
+#define L1_W_TCH_UL_SACCH  0x129u /* the uplink SACCH block: its two header bytes, then 21, in 12 words */
+#define L1_W_TCH_DL_FACCH  0x141u /* status: 1 a block is in the 12 words from 0x143; the ARM writes 3 */
+#define L1_W_TCH_DL_SACCH  0x151u /* status: 0 a block (header and 21 bytes) is in the words from 0x152;
+                                  * the ARM writes 3 */
 
 /* The DSP's block status word after a receive: bits 15:4 are the UNK5 class of the block, the
  * low nibble 0 says a new block is in L1_W_UL_BLOCK.., 3 that the ARM took it and 6 that the
@@ -122,6 +130,13 @@ enum l1_blk_class {
 int l1_dsp_cch_rx(unsigned int tsc, uint8_t cipher, enum l1_blk_class cls, uint32_t fn);
 int l1_dsp_cch_tx(unsigned int tsc, uint8_t cipher, uint32_t fn);
 /* Both are non-blocking: 0, or -EBUSY (the DSP still busy with the previous command). */
+/* TCH_26 (gsm-l1-dsp.md fact 34): the stock's full-rate speech channel. Non-blocking. */
+int l1_dsp_tch26(unsigned int tsc, uint8_t cipher, uint32_t fn);
+/* The uplink block of the traffic channel, written from its last word as the stock does. */
+void l1_dsp_tch_ul(const uint8_t block[GSM_L1_BLOCK_BYTES], unsigned int base);
+void l1_dsp_tch_facch_go(void);
+/* The downlink block at base, 23 bytes. */
+void l1_dsp_tch_dl(uint8_t block[GSM_L1_BLOCK_BYTES], unsigned int base);
 
 /* ---- the TPU windows (l1_windows.c) ---- */
 
@@ -334,6 +349,19 @@ struct l1_sched_state {
 	uint8_t dm_chan_nr;
 	uint8_t dm_sub;
 	bool dm_sdcch8;
+	/* the traffic channel (l1_tch.c): full rate on timeslot dm_tn of the serving cell. Its
+	 * phase: 1 the TCH_26 command is not sent, 2 the TPU frame runs on the timeslot, 3 released
+	 * and the frame moves back at the next frame start. */
+	bool dm_tch;
+	uint8_t dm_tn;
+	uint8_t tch_phase;
+	bool tch_restart; /* the command is to go again, the frame staying on the timeslot */
+	bool tch_again;   /* a channel asked for while its predecessor is released: it starts after */
+	struct {
+		uint32_t facch_tx, facch_rx, sacch_tx, sacch_rx, bad; /* bad: a block the DSP flagged */
+		uint32_t fn; /* the frame the channel started on */
+		uint8_t ta;
+	} tch_stat;
 	uint8_t dm_ta;
 	uint8_t dm_power;
 	uint8_t dm_tsc;
@@ -405,11 +433,22 @@ bool l1_sched_scan_frame(unsigned int bank);
 void l1_sched_fbsb_frame(unsigned int bank);
 void l1_flush_scan(void); /* the PM_IND being filled, as the last */
 
+/* l1_tch.c: the traffic channel. l1_tch_frame_start() at the frame start, l1_tch_frame_step()
+ * at the mid-frame interrupt (the downlink blocks, the uplink ones, the next frame's window);
+ * true once the step published the window. l1_tch_off() leaves it at once. */
+void l1_tch_frame_start(void);
+bool l1_tch_frame_step(unsigned int bank);
+void l1_tch_release(void); /* DM_REL_REQ */
+void l1_tch_off(void);    /* the camp ends */
+
 /* l1_sched_camp.c: camped on the cell. */
 void l1_camp(void);
 void l1_camp_frame_tx(void);    /* the frame start before an uplink block: it goes to the DSP */
 void l1_camp_frame_start(void); /* the mid-frame interrupt's first part: the uplink the next frame carries */
-bool l1_rach_frame_ok(uint32_t fn); /* TS0's uplink is a RACH frame in this configuration */
+bool l1_rach_frame_ok(uint32_t fn);
+void l1_tx_conf(uint8_t link_id);
+void l1_read_burst_level(void);
+void l1_read_monitors(const struct l1_mon_hist *h); /* TS0's uplink is a RACH frame in this configuration */
 void l1_sched_camp_frame(unsigned int bank);
 
 /* Applies a request from the thread side (scheduler context). */

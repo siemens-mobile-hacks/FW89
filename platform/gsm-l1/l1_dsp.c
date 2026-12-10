@@ -377,3 +377,45 @@ int l1_dsp_cch_tx(unsigned int tsc, uint8_t cipher, uint32_t fn) {
 	l1_dsp_frame(fn);
 	return l1_dsp_send(L1_CMD_CCH_TX, params, 2);
 }
+
+/* ---- the traffic channel (gsm-l1-dsp.md facts 34-37) ---- */
+
+/*
+ * TCH_26 as the stock sends it for a full-rate speech channel (T-EL71-TCH 210.8629 s): CHT 1, CIPH,
+ * TSC, the constant 3, the constant 2, the constant 4, then six zero words, after words 2-4 and
+ * with words 0x18A and 0x18B cleared. The stock sends it right after BB_OFF.
+ */
+int l1_dsp_tch26(unsigned int tsc, uint8_t cipher, uint32_t fn) {
+	uint16_t params[12] = {1, 0xFFFFu, (uint16_t)tsc, 3, 2, 4, 0, 0, 0, 0, 0, 0};
+
+	if (cipher)
+		params[1] = (uint16_t)(cipher + 1u);
+	l1_dsp_frame(fn);
+	hal_dsp_shared_set(0x18Au, 0);
+	hal_dsp_shared_set(0x18Bu, 0);
+	return l1_dsp_send(L1_CMD_TCH_26, params, 12);
+}
+
+void l1_dsp_tch_ul(const uint8_t block[GSM_L1_BLOCK_BYTES], unsigned int base) {
+	uint16_t words[12];
+
+	for (unsigned int i = 0; i < 12; i++)
+		words[i] = (uint16_t)(block[2 * i] | (2 * i + 1 < 23 ? block[2 * i + 1] << 8 : 0));
+	for (unsigned int i = 12; i-- > 0;)
+		hal_dsp_shared_set(base + i, words[i]);
+}
+
+void l1_dsp_tch_facch_go(void) {
+	hal_dsp_shared_set(L1_W_TCH_UL_GO, 1);
+}
+
+void l1_dsp_tch_dl(uint8_t block[GSM_L1_BLOCK_BYTES], unsigned int base) {
+	uint16_t words[12];
+
+	hal_dsp_shared_read(base, words, 12);
+	for (unsigned int i = 0; i < 12; i++) {
+		block[2 * i] = (uint8_t)words[i];
+		if (2 * i + 1 < 23)
+			block[2 * i + 1] = (uint8_t)(words[i] >> 8);
+	}
+}

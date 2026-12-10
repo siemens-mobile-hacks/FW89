@@ -1150,3 +1150,26 @@ each one is written down with the fact it answers.*
 *Why:* the web emulator is how the owner tests GPRS; the stock firmware shows the same cell
 works with real stacks (the gap report), so these are the emulator's limits, not the phone's.
 
+## D63. The traffic channel is the stock's: one TCH_26 command and the frame moved onto the timeslot (G4)
+
+*Owner, 2026-12-09: calls are to work ("Both": GSM service and GPRS in one image).*
+
+- **The DSP carries a TCH/F from one TCH_26 command** with the stock's parameters, and the TPU
+  frame is moved onto the channel's timeslot with the stock's frame correction
+  ([hw/gsm-l1-dsp.md](hw/gsm-l1-dsp.md) fact 34, [hw/gsm-l1.md](hw/gsm-l1.md) fact 23), so that
+  the receive, the transmit and the monitor keep the positions they have on timeslot 0. The
+  alternative, windows shifted by the timeslot (as the packet channel's are, D58), would be new
+  behaviour where the stock's is traced and simple.
+- **Signalling first.** Layer 1 reports the channel to layer23 as L1CTL names it (chan_nr 0x08 | tn)
+  and moves the FACCH and SACCH blocks; the speech frames stay in the DSP. A call is thereby
+  assigned, alerting and released as far as the network's signalling goes. Speech is not built on
+  the silent microphone model ([emu-gaps](emu-gaps/2026-12-06-microphone-input-silent.md)).
+- **What is not the stock's is said so:** the stock rewrites a fill frame into the FACCH buffer
+  every four frames and FW89 does not (the network decodes FW89's FACCH); the status words' bit 1
+  is taken as the CRC flag by inference. Ciphering on the channel, EFR and AMR are open.
+- **The test is the Osmocom network**, `test/emu/gsmnet_call.py`, alone in check.sh: the built-in
+  cell takes no calls. Its MSC releases a call to its own subscriber at once, so the test shows a
+  channel established and released within seconds, not a connected call.
+
+*Why:* layer 1 follows the stock where the stock is traced; a call's radio channel is the part
+every later feature (speech, handover, ciphering) stands on.

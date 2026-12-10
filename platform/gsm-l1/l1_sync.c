@@ -111,7 +111,7 @@ static uint16_t fcch_tick(uint16_t start) {
 static bool cut_frame(uint32_t tick) {
 	bool late = (uint32_t)hal_tpu_counter() + L1_CUT_MARGIN >= tick;
 
-	hal_tpu_shorten_frame(late ? tick + HAL_TPU_FRAME_TICKS : tick);
+	hal_tpu_frame_ticks(late ? tick + HAL_TPU_FRAME_TICKS : tick);
 	return late;
 }
 
@@ -305,7 +305,7 @@ void l1_sched_fbsb_frame(unsigned int bank) {
 				/* This frame runs to the stock's long boundary: the rest of the SCH frame
 				 * and the whole frame after it, so the next frame starts L1_FRAME_ADVANCE
 				 * ticks before a burst. */
-				hal_tpu_shorten_frame(L1_AFTER_SCH_TICKS);
+				hal_tpu_frame_ticks(L1_AFTER_SCH_TICKS);
 			}
 			l1_publish_idle(bank);
 			/* The DSP decodes the burst in its own time: the stock reads the result a few

@@ -379,7 +379,7 @@ static void fcch_frame(unsigned int bank) {
 				hal_dsp_shared_read(W_FCCH_RESULT, l1.fcch, 5);
 				if (l1.fcch[0] == 2) {
 					l1.fc_tick = fcch_tick(l1.fcch[1]);
-					hal_tpu_shorten_frame(l1.fc_tick);
+					hal_tpu_frame_ticks(l1.fc_tick);
 					for (unsigned int i = 0; i < 4; i++)
 						hal_dsp_shared_set(W_SCH_RESULT + i, (uint16_t)(SCH_SENTINEL + i));
 					PUBLISH(bank, W_SCH, TGER_SCH);
@@ -402,7 +402,7 @@ static void fcch_frame(unsigned int bank) {
 static void sch_frame(unsigned int bank) {
 	if (l1.phase == P_SCH_RX) {
 		if ((hal_dsp_flags() & FLAG_SCH) == 0) {
-			hal_tpu_shorten_frame(SCH_BOUNDARY);
+			hal_tpu_frame_ticks(SCH_BOUNDARY);
 			l1.phase = P_SCH_READ;
 		}
 		PUBLISH(bank, W_IDLE, TGER_SEARCH);

@@ -98,8 +98,8 @@ void hal_tpu_slot(unsigned int bank, unsigned int slot, uint32_t telegram, unsig
 /* A slot that sends only R4 = 0, the end-of-receive telegram (gsm-l1-rf.md fact 9). */
 void hal_tpu_slot_disable(unsigned int bank, unsigned int slot);
 
-/* CORRECTION: the current frame ends after ticks (ticks <= HAL_TPU_FRAME_TICKS; fact 8). */
-void hal_tpu_shorten_frame(uint32_t ticks);
+/* CORRECTION: the current frame ends after ticks, 1..0x7FFF, a short or a long frame (fact 8). */
+void hal_tpu_frame_ticks(uint32_t ticks);
 /* The counter, 0..ticks-1 within the current frame. */
 uint16_t hal_tpu_counter(void);
 

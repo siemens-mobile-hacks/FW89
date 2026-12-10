@@ -80,8 +80,8 @@ void hal_tpu_slot_disable(unsigned int bank, unsigned int slot) {
 	hal_tpu_slot(bank, slot, 4u, 1);
 }
 
-void hal_tpu_shorten_frame(uint32_t ticks) {
-	if (ticks >= 1u && ticks <= 0x4000u)
+void hal_tpu_frame_ticks(uint32_t ticks) {
+	if (ticks >= 1u && ticks <= 0x7FFFu)
 		TPU_CORRECTION = ticks - 1u;
 }
 

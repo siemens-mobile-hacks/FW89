@@ -7,9 +7,10 @@
  * runs its indications loop.
  *
  * Only what the layer runs is translated: the circuit-switched signalling of the mobile app
- * (reset, power measurement, cell search, CCCH mode, RACH, dedicated channel with its blocks
- * and ciphering, neighbour measurements, the SIM). Frequency hopping, traffic channels, GPRS
- * and the burst indications are logged and dropped.
+ * (reset, power measurement, cell search, CCCH mode, RACH, dedicated channels with their blocks
+ * and ciphering, the traffic channel's FACCH and SACCH, neighbour measurements, the SIM).
+ * Frequency hopping, the speech frames of a traffic channel (TRAFFIC_REQ) and the burst
+ * indications are logged and dropped.
  *
  * A scheduler reset (L1CTL_RES_T_SCHED, sent before every dedicated channel is established)
  * keeps the cell's sync and is only confirmed; a full reset goes to the layer.
@@ -20,6 +21,8 @@
  *              data=<n> param=<n> crypto=<n> neigh_pm=<n> sim=<n> sched_resets=<n> | indications
  *              reset=<n> pm=<n> fbsb=<n> rach=<n> data_conf=<n> data_ind=<n> neigh_pm=<n>
  *   telephony: l1 unsupported <type>, once per type
+ *   telephony: tch tn <n> tsc <n> tch_mode <n> | telephony: tch end facch=<n>/<n> sacch=<n>/<n>
+ *              bad=<n> ta=<n> fn=<n>
  */
 #include <arpa/inet.h>
 #include <errno.h>
@@ -323,6 +326,14 @@ static void on_ind(void *ctx, const struct gsm_l1_msg *ind) {
 				si_have[i] = true;
 			}
 		}
+#ifdef FW89_DEBUG
+		/* the traffic channel's blocks: the layer's FACCH and SACCH handling, in both directions */
+		if ((ind->data_ind.chan_nr & 0xF8u) == GSM_L1_CHAN_TCHF)
+			printf("telephony: tch dl %s fn %u crc %u: %02x %02x %02x %02x %02x %02x\n",
+			       ind->data_ind.link_id & GSM_L1_LINK_SACCH ? "sacch" : "facch", (unsigned)ind->data_ind.fn,
+			       ind->data_ind.fire_crc, ind->data_ind.block[0], ind->data_ind.block[1], ind->data_ind.block[2],
+			       ind->data_ind.block[3], ind->data_ind.block[4], ind->data_ind.block[5]);
+#endif
 		send_dl(L1CTL_DATA_IND, ind);
 		break;
 	case GSM_L1_PDCH_DL_IND: {
@@ -633,6 +644,8 @@ static int from_l23(void *data, const uint8_t *msg, size_t len) {
 			return queue(&m);
 		}
 		dm_chan_nr = chan_nr;
+		if ((chan_nr & 0xF8u) == GSM_L1_CHAN_TCHF)
+			printf("telephony: tch tn %u tsc %u tch_mode %u\n", chan_nr & 7u, req->tsc & 7u, req->tch_mode);
 		if (req->h != 0) {
 			note_unsupported(h->msg_type);
 			return -ENOTSUP;
@@ -665,6 +678,16 @@ static int from_l23(void *data, const uint8_t *msg, size_t len) {
 		}
 		m.type = GSM_L1_DM_REL_REQ;
 		m.dm_rel.chan_nr = chan_nr;
+		/* The request names no channel (layer23's has zeros there): the last one established. */
+		if ((dm_chan_nr & 0xF8u) == GSM_L1_CHAN_TCHF) {
+			/* the channel's counters as they stand (the layer keeps them until the next one) */
+			struct gsm_l1_tch_trace t;
+
+			gsm_l1_tch_trace(&t);
+			printf("telephony: tch end facch=%lu/%lu sacch=%lu/%lu bad=%lu ta=%u fn=%lu\n",
+			       (unsigned long)t.facch_tx, (unsigned long)t.facch_rx, (unsigned long)t.sacch_tx,
+			       (unsigned long)t.sacch_rx, (unsigned long)t.bad, t.ta, (unsigned long)t.fn);
+		}
 		break;
 	}
 	case L1CTL_DATA_REQ:
@@ -674,6 +697,13 @@ static int from_l23(void *data, const uint8_t *msg, size_t len) {
 		m.data_req.chan_nr = ((const struct l1ctl_info_ul *)p)->chan_nr;
 		m.data_req.link_id = ((const struct l1ctl_info_ul *)p)->link_id;
 		memcpy(m.data_req.block, p + sizeof(struct l1ctl_info_ul), GSM_L1_BLOCK_BYTES);
+#ifdef FW89_DEBUG
+		if ((m.data_req.chan_nr & 0xF8u) == GSM_L1_CHAN_TCHF)
+			printf("telephony: tch ul %s: %02x %02x %02x %02x %02x %02x\n",
+			       m.data_req.link_id & GSM_L1_LINK_SACCH ? "sacch" : "facch", m.data_req.block[0],
+			       m.data_req.block[1], m.data_req.block[2], m.data_req.block[3], m.data_req.block[4],
+			       m.data_req.block[5]);
+#endif
 		break;
 	case L1CTL_PARAM_REQ:
 		if (n < sizeof(struct l1ctl_par_req))

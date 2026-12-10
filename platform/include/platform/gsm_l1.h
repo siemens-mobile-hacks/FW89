@@ -36,12 +36,14 @@ enum gsm_l1_ccch_mode {
 	GSM_L1_CCCH_COMBINED = 2,
 };
 
-/* chan_nr as L1CTL has it (the 08.58 channel numbers on timeslot 0): BCCH, CCCH (PCH + AGCH),
- * SDCCH/4 sub-channel s, SDCCH/8 s. */
+/* chan_nr as L1CTL has it (08.58 channel numbers): BCCH, CCCH (PCH + AGCH), SDCCH/4 sub-channel s,
+ * SDCCH/8 s (timeslot 0), and TCH/F with its SACCH on timeslot tn. */
 #define GSM_L1_CHAN_BCCH    0x80u
 #define GSM_L1_CHAN_CCCH    0x90u
 #define GSM_L1_CHAN_SDCCH4(s) (0x20u | (s))
 #define GSM_L1_CHAN_SDCCH8(s) (0x40u | (s))
+#define GSM_L1_CHAN_TCHF      0x08u /* | tn: full rate, signalled as speech; its FACCH and SACCH
+                                    * carry the blocks, the speech frames stay in the DSP */
 #define GSM_L1_LINK_SACCH   0x40u /* link_id bit: the slow associated control channel */
 
 /* A packet data channel (GPRS) on timeslot 0xFF: none. Its blocks are CS-1, the DSP's signalling
@@ -333,6 +335,15 @@ struct gsm_l1_pdch_trace {
 	uint32_t rach_sent, rach_on_rx;
 };
 void gsm_l1_pdch_trace(struct gsm_l1_pdch_trace *out);
+
+/* The traffic channel's counters, for diagnostics: FACCH and SACCH blocks sent and received, the
+ * received ones the DSP flagged, the first frame of the last channel and its timing advance. */
+struct gsm_l1_tch_trace {
+	uint32_t facch_tx, facch_rx, sacch_tx, sacch_rx, bad;
+	uint32_t fn;
+	uint8_t tn, ta;
+};
+void gsm_l1_tch_trace(struct gsm_l1_tch_trace *out);
 
 /*
  * The SIM: one command APDU (T=0 on hal/sim's line, platform/sim) and its answer. The card is
