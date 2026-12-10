@@ -1,0 +1,1475 @@
+SPDX-License-Identifier: MIT
+FW89 patch for NuttX 13.1.1 (third_party/nuttx), applied by tools/fw89.py to the NuttX build
+copy after 0004; the submodule stays unmodified (doc/decisions.md D28, doc/development.md
+"NuttX patches").
+
+fs/sieffs: the Siemens file system of the SGOLD2 and SGOLD2 ELKA phones as a NuttX file system
+on an MTD device ("sieffs").
+
+Why: /data can be the phones' own file system instead of littlefs (tools/fw89.py build
+--data-fs sieffs; doc/decisions.md D57). fs/sieffs/sieffs_vfs.c gives the sieffs driver
+(third_party/sieffs, copied to fs/sieffs/sieffs by tools/fw89.py as littlefs is to
+fs/littlefs/littlefs) NuttX's mount point operations, a lock, its memory, and programs in the
+MTD's units. The rest registers it: fs/Makefile, fs/Kconfig and the MTD file systems' table in
+fs/mount/fs_mount.c. Everything else in NuttX is as it was.
+
+diff --git a/fs/Kconfig b/fs/Kconfig
+index b2aef67bb8..7ccd5da3fd 100644
+--- a/fs/Kconfig
++++ b/fs/Kconfig
+@@ -175,6 +175,7 @@ source "fs/binfs/Kconfig"
+ source "fs/procfs/Kconfig"
+ source "fs/spiffs/Kconfig"
+ source "fs/littlefs/Kconfig"
++source "fs/sieffs/Kconfig"
+ source "fs/unionfs/Kconfig"
+ source "fs/userfs/Kconfig"
+ source "fs/hostfs/Kconfig"
+diff --git a/fs/Makefile b/fs/Makefile
+index 316ffaadcf..371fd7478e 100644
+--- a/fs/Makefile
++++ b/fs/Makefile
+@@ -62,6 +62,7 @@ include unionfs/Make.defs
+ include userfs/Make.defs
+ include hostfs/Make.defs
+ include littlefs/Make.defs
++include sieffs/Make.defs
+ include rpmsgfs/Make.defs
+ include zipfs/Make.defs
+ include mnemofs/Make.defs
+diff --git a/fs/mount/fs_mount.c b/fs/mount/fs_mount.c
+index 39c87e95cd..b0bf5c7078 100644
+--- a/fs/mount/fs_mount.c
++++ b/fs/mount/fs_mount.c
+@@ -61,8 +61,8 @@
+ /* These file systems require MTD drivers */
+ 
+ #if (defined(CONFIG_FS_SPIFFS) || defined(CONFIG_FS_LITTLEFS) || \
+-    defined(CONFIG_FS_MNEMOFS) || defined(CONFIG_FS_XIPFS)) && \
+-    defined(CONFIG_MTD)
++    defined(CONFIG_FS_SIEFFS) || defined(CONFIG_FS_MNEMOFS) || \
++    defined(CONFIG_FS_XIPFS)) && defined(CONFIG_MTD)
+ #  define MDFS_SUPPORT 1
+ #endif
+ 
+@@ -134,6 +134,9 @@ extern const struct mountpt_operations g_spiffs_operations;
+ #ifdef CONFIG_FS_LITTLEFS
+ extern const struct mountpt_operations g_littlefs_operations;
+ #endif
++#ifdef CONFIG_FS_SIEFFS
++extern const struct mountpt_operations g_sieffs_operations;
++#endif
+ #ifdef CONFIG_FS_MNEMOFS
+ extern const struct mountpt_operations g_mnemofs_operations;
+ #endif
+@@ -149,6 +152,9 @@ static const struct fsmap_t g_mdfsmap[] =
+ #ifdef CONFIG_FS_LITTLEFS
+     { "littlefs", &g_littlefs_operations },
+ #endif
++#ifdef CONFIG_FS_SIEFFS
++    { "sieffs", &g_sieffs_operations },
++#endif
+ #ifdef CONFIG_FS_MNEMOFS
+     { "mnemofs", &g_mnemofs_operations },
+ #endif
+diff --git a/fs/sieffs/CMakeLists.txt b/fs/sieffs/CMakeLists.txt
+new file mode 100644
+index 0000000000..65ef690acd
+--- /dev/null
++++ b/fs/sieffs/CMakeLists.txt
+@@ -0,0 +1,17 @@
++# ##############################################################################
++# fs/sieffs/CMakeLists.txt
++#
++# SPDX-License-Identifier: MIT
++#
++# ##############################################################################
++
++if(CONFIG_FS_SIEFFS)
++  nuttx_add_kernel_library(sieffs)
++  target_sources(sieffs PRIVATE sieffs_vfs.c sieffs/sieffs/src/sieffs_store.c
++                                  sieffs/sieffs/src/sieffs_object.c
++                                  sieffs/sieffs/src/sieffs_name.c
++                                  sieffs/sieffs/src/sieffs_api.c
++                                  sieffs/sieffs/src/name_tables.c)
++  target_include_directories(sieffs PRIVATE ${CMAKE_CURRENT_LIST_DIR})
++  nuttx_add_library(sieffs)
++endif()
+diff --git a/fs/sieffs/Kconfig b/fs/sieffs/Kconfig
+new file mode 100644
+index 0000000000..ae854ed68e
+--- /dev/null
++++ b/fs/sieffs/Kconfig
+@@ -0,0 +1,38 @@
++#
++# For a description of the syntax of this configuration file,
++# see the file kconfig-language.txt in the NuttX tools repository.
++#
++
++config FS_SIEFFS
++	tristate "Siemens file system (SGOLD2, SGOLD2 ELKA)"
++	default n
++	depends on !DISABLE_MOUNTPOINT && MTD
++	---help---
++		The file system of the Siemens SGOLD2 and SGOLD2 ELKA phones on an
++		MTD device, written as the phones' firmware writes it.
++
++if FS_SIEFFS
++
++config FS_SIEFFS_LAYOUT
++	int "Block layout: 0 ELKA (EL71), 1 SGOLD2 (S75)"
++	default 0
++	range 0 1
++
++config FS_SIEFFS_NAME
++	string "The volumes' name in the blocks' headers"
++	default "FFS_0"
++
++config FS_SIEFFS_CHUNK_SIZE
++	int "Size of the pieces a file is cut in, a power of two"
++	default 2048
++	range 256 4096
++
++config FS_SIEFFS_RECORDS_PER_BLOCK
++	int "Record index slots for each erase block"
++	default 128
++	range 16 2048
++	---help---
++		The index is made for this many records per erase block, rounded up to
++		a power of two for the whole volume; eight bytes a slot.
++
++endif
+diff --git a/fs/sieffs/Make.defs b/fs/sieffs/Make.defs
+new file mode 100644
+index 0000000000..07f40a5b0d
+--- /dev/null
++++ b/fs/sieffs/Make.defs
+@@ -0,0 +1,26 @@
++############################################################################
++# fs/sieffs/Make.defs
++#
++# SPDX-License-Identifier: MIT
++#
++############################################################################
++
++ifeq ($(CONFIG_FS_SIEFFS),y)
++
++CSRCS += sieffs_vfs.c
++DEPPATH += --dep-path sieffs
++VPATH += :sieffs
++
++# The driver, where tools copy it from its repository.
++
++ifeq ($(wildcard sieffs/sieffs/src),)
++$(error fs/sieffs/sieffs is missing: the sieffs driver is copied there from third_party/sieffs)
++endif
++
++CSRCS += sieffs_store.c sieffs_object.c sieffs_name.c sieffs_api.c name_tables.c
++DEPPATH += --dep-path sieffs/sieffs/src
++VPATH += :sieffs/sieffs/src
++CFLAGS += ${shell $(INCDIR) "$(CC)" $(TOPDIR)/fs/sieffs}
++CFLAGS += ${shell $(INCDIR) "$(CC)" $(TOPDIR)/fs/sieffs/sieffs/include}
++
++endif
+diff --git a/fs/sieffs/sieffs_vfs.c b/fs/sieffs/sieffs_vfs.c
+new file mode 100644
+index 0000000000..687504192f
+--- /dev/null
++++ b/fs/sieffs/sieffs_vfs.c
+@@ -0,0 +1,1296 @@
++/****************************************************************************
++ * fs/sieffs/sieffs_vfs.c
++ *
++ * SPDX-License-Identifier: MIT
++ *
++ * The MIT license is in fs/sieffs/sieffs/LICENSE, with the driver's.
++ *
++ ****************************************************************************/
++
++/****************************************************************************
++ * The Siemens file system of the SGOLD2 and SGOLD2 ELKA phones on an MTD
++ * device: the driver in fs/sieffs/sieffs behind NuttX's mount point
++ * operations. The driver owns no memory and takes no lock: this file gives it
++ * both, and makes its programs fit the MTD's program unit.
++ *
++ * Mount options, comma separated:
++ *   layout=elka|sgold2   the volumes' block layout (CONFIG_FS_SIEFFS_LAYOUT)
++ *   name=NAME            the name in the blocks' headers (CONFIG_FS_SIEFFS_NAME)
++ *   chunk=N              the size of the pieces a file is cut in
++ *                        (CONFIG_FS_SIEFFS_CHUNK_SIZE)
++ *   records=N            record index slots for each erase block, rounded up
++ *                        to a power of two for the whole volume
++ *                        (CONFIG_FS_SIEFFS_RECORDS_PER_BLOCK)
++ *   format               format a volume that is not formatted yet
++ *   forceformat          format before mounting
++ *
++ * Memory: the record index, eight bytes a slot; the blocks' states; and a
++ * piece buffer for each file open for writing.
++ *
++ ****************************************************************************/
++
++/****************************************************************************
++ * Included Files
++ ****************************************************************************/
++
++#include <nuttx/config.h>
++
++#include <sys/stat.h>
++#include <sys/statfs.h>
++#include <sys/types.h>
++
++#include <errno.h>
++#include <fcntl.h>
++#include <stdint.h>
++#include <stdlib.h>
++#include <string.h>
++#include <syslog.h>
++#include <time.h>
++
++#include <nuttx/fs/fs.h>
++#include "fs_heap.h"
++#include <nuttx/mtd/mtd.h>
++#include <nuttx/mutex.h>
++
++#include "sieffs/include/sieffs.h"
++
++/****************************************************************************
++ * Pre-processor Definitions
++ ****************************************************************************/
++
++#define SIEFFS_MAGIC 0x53494546   /* "SIEF" */
++
++#define SIEFFS_MIN(a, b) ((a) < (b) ? (a) : (b))
++
++/* The largest program this file makes for the MTD: a record of the largest
++ * size the driver writes, and the program unit around it.
++ */
++
++#define IMAGE_SIZE (4096 + 1024)
++
++/****************************************************************************
++ * Private Types
++ ****************************************************************************/
++
++struct sieffs_file_s
++{
++  sieffs_file_t         file;      /* the driver's */
++  FAR uint8_t          *piece;     /* where a piece is composed, for writing */
++  int                   refs;      /* descriptions sharing this open file */
++};
++
++struct sieffs_dir_s
++{
++  struct fs_dirent_s    base;
++  sieffs_dir_t          dir;       /* the driver's */
++  char                  path[SIEFFS_PATH_MAX];
++};
++
++struct sieffs_mountpt_s
++{
++  mutex_t               lock;
++  FAR struct inode     *drv;
++  FAR struct mtd_dev_s *mtd;
++  struct mtd_geometry_s geo;
++  uint32_t              unit;      /* the MTD's program unit */
++  sieffs_config_t       cfg;
++  sieffs_flash_t        flash;
++  sieffs_volume_t       vol;
++  FAR uint32_t         *keys;      /* the driver's memory, for its volume: */
++  FAR uint32_t         *vals;
++  FAR sieffs_block_t   *blocks;
++  FAR uint8_t          *scratch;
++  FAR uint8_t          *image;     /* a program in the MTD's units */
++  uint32_t              slots;     /* record index slots, 0: from the block count */
++  uint32_t              base;      /* where the volume's blocks start in the MTD */
++  uint32_t              nblocks;   /* how many, 0: all the MTD's */
++  char                  name[9];
++};
++
++/****************************************************************************
++ * Private Function Prototypes
++ ****************************************************************************/
++
++static int     sieffs_vfs_open(FAR struct file *filep, FAR const char *relpath,
++                           int oflags, mode_t mode);
++static int     sieffs_vfs_close(FAR struct file *filep);
++static ssize_t sieffs_vfs_read(FAR struct file *filep, FAR char *buffer,
++                           size_t buflen);
++static ssize_t sieffs_vfs_write(FAR struct file *filep, FAR const char *buffer,
++                            size_t buflen);
++static off_t   sieffs_vfs_seek(FAR struct file *filep, off_t offset, int whence);
++static int     sieffs_vfs_truncate(FAR struct file *filep, off_t length);
++static int     sieffs_vfs_sync(FAR struct file *filep);
++static int     sieffs_vfs_dup(FAR const struct file *oldp, FAR struct file *newp);
++static int     sieffs_vfs_fstat(FAR const struct file *filep, FAR struct stat *buf);
++static int     sieffs_vfs_opendir(FAR struct inode *mountpt,
++                              FAR const char *relpath,
++                              FAR struct fs_dirent_s **dir);
++static int     sieffs_vfs_closedir(FAR struct inode *mountpt,
++                               FAR struct fs_dirent_s *dir);
++static int     sieffs_vfs_readdir(FAR struct inode *mountpt,
++                              FAR struct fs_dirent_s *dir,
++                              FAR struct dirent *entry);
++static int     sieffs_vfs_rewinddir(FAR struct inode *mountpt,
++                                FAR struct fs_dirent_s *dir);
++static int     sieffs_vfs_bind(FAR struct inode *driver, FAR const void *data,
++                           FAR void **handle);
++static int     sieffs_vfs_unbind(FAR void *handle, FAR struct inode **driver,
++                             unsigned int flags);
++static int     sieffs_vfs_statfs(FAR struct inode *mountpt,
++                             FAR struct statfs *buf);
++static int     sieffs_vfs_unlink(FAR struct inode *mountpt,
++                             FAR const char *relpath);
++static int     sieffs_vfs_mkdir(FAR struct inode *mountpt, FAR const char *relpath,
++                            mode_t mode);
++static int     sieffs_vfs_rmdir(FAR struct inode *mountpt,
++                            FAR const char *relpath);
++static int     sieffs_vfs_rename(FAR struct inode *mountpt,
++                             FAR const char *oldrelpath,
++                             FAR const char *newrelpath);
++static int     sieffs_vfs_stat(FAR struct inode *mountpt, FAR const char *relpath,
++                           FAR struct stat *buf);
++static int     sieffs_chstat(FAR struct inode *mountpt, FAR const char *relpath,
++                             FAR const struct stat *buf, int flags);
++
++/****************************************************************************
++ * Public Data
++ ****************************************************************************/
++
++/* See fs/mount/fs_mount.c: this structure is extern'ed there. */
++
++const struct mountpt_operations g_sieffs_operations =
++{
++  sieffs_vfs_open,            /* open */
++  sieffs_vfs_close,           /* close */
++  sieffs_vfs_read,            /* read */
++  sieffs_vfs_write,           /* write */
++  sieffs_vfs_seek,            /* seek */
++  NULL,                       /* ioctl */
++  NULL,                   /* mmap */
++  sieffs_vfs_truncate,        /* truncate */
++  NULL,                   /* poll */
++  NULL,                   /* readv */
++  NULL,                   /* writev */
++  sieffs_vfs_sync,            /* sync */
++  sieffs_vfs_dup,             /* dup */
++  sieffs_vfs_fstat,           /* fstat */
++  NULL,                   /* fchstat */
++  sieffs_vfs_opendir,         /* opendir */
++  sieffs_vfs_closedir,        /* closedir */
++  sieffs_vfs_readdir,         /* readdir */
++  sieffs_vfs_rewinddir,       /* rewinddir */
++  sieffs_vfs_bind,            /* bind */
++  sieffs_vfs_unbind,          /* unbind */
++  sieffs_vfs_statfs,          /* statfs */
++  sieffs_vfs_unlink,          /* unlink */
++  sieffs_vfs_mkdir,           /* mkdir */
++  sieffs_vfs_rmdir,           /* rmdir */
++  sieffs_vfs_rename,          /* rename */
++  sieffs_vfs_stat,            /* stat */
++  sieffs_chstat           /* chstat */
++};
++
++/****************************************************************************
++ * Private Functions
++ ****************************************************************************/
++
++/****************************************************************************
++ * Name: sieffs_errno
++ *
++ * Description: A result of the driver as an errno.
++ *
++ ****************************************************************************/
++
++static int sieffs_errno(int ret)
++{
++  switch (ret)
++    {
++      case SIEFFS_OK:
++        return OK;
++
++      case SIEFFS_ERR_INVAL:
++        return -EINVAL;
++
++      case SIEFFS_ERR_NOENT:
++        return -ENOENT;
++
++      case SIEFFS_ERR_EXIST:
++        return -EEXIST;
++
++      case SIEFFS_ERR_NOTDIR:
++        return -ENOTDIR;
++
++      case SIEFFS_ERR_ISDIR:
++        return -EISDIR;
++
++      case SIEFFS_ERR_NOTEMPTY:
++        return -ENOTEMPTY;
++
++      case SIEFFS_ERR_NOSPC:
++        return -ENOSPC;
++
++      case SIEFFS_ERR_ROFS:
++        return -EROFS;
++
++      case SIEFFS_ERR_NAMETOOLONG:
++        return -ENAMETOOLONG;
++
++      case SIEFFS_ERR_TOOBIG:
++      case SIEFFS_ERR_OVERFLOW:
++        return -ENOMEM;
++
++      case SIEFFS_ERR_RANGE:
++        return -EFBIG;
++
++      case SIEFFS_ERR_IO:
++      default:
++        return -EIO;
++    }
++}
++
++
++/****************************************************************************
++ * Name: sieffs_path
++ *
++ * Description: The driver takes a path from the volume's root ("/a/b"); NuttX
++ * gives one relative to the mount point ("a/b", and "" for the root).
++ *
++ ****************************************************************************/
++
++static void sieffs_path(FAR char *dst, FAR const char *relpath)
++{
++  dst[0] = '/';
++  strlcpy(dst + 1, relpath, SIEFFS_PATH_MAX - 1);
++}
++
++/****************************************************************************
++ * Name: sieffs_clock
++ *
++ * Description: The time the driver stamps what it writes with: the current
++ * time, as the firmware's FAT time, which is UTC on these phones.
++ *
++ ****************************************************************************/
++
++static void sieffs_clock(FAR struct sieffs_mountpt_s *fs)
++{
++  struct timespec now;
++  struct tm tm;
++
++  if (clock_gettime(CLOCK_REALTIME, &now) < 0 ||
++      gmtime_r(&now.tv_sec, &tm) == NULL)
++    {
++      return;
++    }
++
++  sieffs_set_clock(&fs->vol, sieffs_fat_time(tm.tm_year + 1900, tm.tm_mon + 1,
++                                            tm.tm_mday, tm.tm_hour,
++                                            tm.tm_min, SIEFFS_MIN(tm.tm_sec, 58)));
++}
++
++/****************************************************************************
++ * Name: sieffs_time
++ *
++ * Description: A FAT time of the volume as seconds since the epoch.
++ *
++ ****************************************************************************/
++
++static time_t sieffs_time(uint32_t fat)
++{
++  struct tm tm;
++
++  memset(&tm, 0, sizeof(tm));
++  tm.tm_year = (fat >> 25) + 80;
++  tm.tm_mon  = ((fat >> 21) & 0xF) - 1;
++  tm.tm_mday = (fat >> 16) & 0x1F;
++  tm.tm_hour = (fat >> 11) & 0x1F;
++  tm.tm_min  = (fat >> 5) & 0x3F;
++  tm.tm_sec  = (fat & 0x1F) * 2;
++  return timegm(&tm);
++}
++
++/****************************************************************************
++ * Flash access for the driver
++ ****************************************************************************/
++
++static int sieffs_flash_read(FAR sieffs_flash_t *flash, uint32_t off,
++                             FAR void *buf, uint32_t len)
++{
++  FAR struct sieffs_mountpt_s *fs = flash->ctx;
++
++  return MTD_READ(fs->mtd, fs->base + off, len, buf) == (ssize_t)len ? OK : -1;
++}
++
++/****************************************************************************
++ * Name: sieffs_flash_program
++ *
++ * Description: Programs what the driver wrote, from the first to the last
++ * program unit of the MTD it touches: what lies around it in those units is
++ * sent as it is, which a NOR program leaves unchanged. Nothing is sent when
++ * nothing would change.
++ *
++ ****************************************************************************/
++
++static int sieffs_flash_program(FAR sieffs_flash_t *flash, uint32_t off,
++                                FAR const void *buf, uint32_t len)
++{
++  FAR struct sieffs_mountpt_s *fs = flash->ctx;
++  FAR const uint8_t *src = buf;
++  uint32_t unit = fs->unit;
++  uint32_t start = off & ~(unit - 1);
++  uint32_t span = (off + len - start + unit - 1) & ~(unit - 1);
++  int ret;
++
++  if (span > IMAGE_SIZE)
++    {
++      return -1;
++    }
++
++  if (start != off || span != len)
++    {
++      if (MTD_READ(fs->mtd, fs->base + start, span, fs->image) != (ssize_t)span)
++        {
++          return -1;
++        }
++
++      memcpy(fs->image + (off - start), buf, len);
++      src = fs->image;
++    }
++
++  ret = MTD_BWRITE(fs->mtd, (fs->base + start) / unit, span / unit, src);
++  return ret == (int)(span / unit) ? OK : -1;
++}
++
++static int sieffs_flash_erase(FAR sieffs_flash_t *flash, uint32_t block)
++{
++  FAR struct sieffs_mountpt_s *fs = flash->ctx;
++
++  return MTD_ERASE(fs->mtd, block + fs->base / fs->geo.erasesize, 1) == 1 ? OK : -1;
++}
++
++/****************************************************************************
++ * Name: sieffs_fill_stat
++ *
++ * Description: What the driver knows of an object as NuttX describes one. The
++ * firmware keeps a size, a time and FAT's attributes: no owner, no modes.
++ *
++ ****************************************************************************/
++
++static void sieffs_fill_stat(FAR struct stat *buf, uint32_t size,
++                             uint32_t time, uint16_t attributes,
++                             uint32_t piece)
++{
++  memset(buf, 0, sizeof(*buf));
++  buf->st_size    = size;
++  buf->st_blksize = piece;
++  buf->st_blocks  = (size + piece - 1) / piece;
++  buf->st_mode    = S_IRWXU | S_IRWXG | S_IRWXO;
++  if (attributes & SIEFFS_ATTR_DIR)
++    {
++      buf->st_mode |= S_IFDIR;
++    }
++  else
++    {
++      buf->st_mode |= S_IFREG;
++      if (attributes & SIEFFS_ATTR_READONLY)
++        {
++          buf->st_mode &= ~(S_IWUSR | S_IWGRP | S_IWOTH);
++        }
++    }
++
++  buf->st_atim.tv_sec = buf->st_mtim.tv_sec = buf->st_ctim.tv_sec =
++    sieffs_time(time);
++}
++
++/****************************************************************************
++ * Name: sieffs_vfs_open
++ ****************************************************************************/
++
++static int sieffs_vfs_open(FAR struct file *filep, FAR const char *relpath,
++                       int oflags, mode_t mode)
++{
++  FAR struct inode *inode = filep->f_inode;
++  FAR struct sieffs_mountpt_s *fs = inode->i_private;
++  FAR struct sieffs_file_s *sf;
++  char path[SIEFFS_PATH_MAX];
++  int oflag;
++  int ret;
++
++  sf = fs_heap_zalloc(sizeof(*sf));
++  if (sf == NULL)
++    {
++      return -ENOMEM;
++    }
++
++  if ((oflags & O_ACCMODE) != O_RDONLY)
++    {
++      sf->piece = fs_heap_malloc(fs->vol.chunk_size);
++      if (sf->piece == NULL)
++        {
++          fs_heap_free(sf);
++          return -ENOMEM;
++        }
++    }
++
++  /* The driver has its own flag values, as it does not include a system header. */
++
++  oflag = (oflags & O_ACCMODE) == O_WRONLY ? SIEFFS_O_WRONLY :
++          (oflags & O_ACCMODE) == O_RDWR ? SIEFFS_O_RDWR : SIEFFS_O_RDONLY;
++  if ((oflags & O_CREAT) != 0)
++    {
++      oflag |= SIEFFS_O_CREAT;
++    }
++
++  if ((oflags & O_EXCL) != 0)
++    {
++      oflag |= SIEFFS_O_EXCL;
++    }
++
++  if ((oflags & O_TRUNC) != 0)
++    {
++      oflag |= SIEFFS_O_TRUNC;
++    }
++
++  sieffs_path(path, relpath);
++  ret = nxmutex_lock(&fs->lock);
++  if (ret < 0)
++    {
++      fs_heap_free(sf->piece);
++      fs_heap_free(sf);
++      return ret;
++    }
++
++  sieffs_clock(fs);
++  ret = sieffs_errno(sieffs_open(&fs->vol, path, oflag, sf->piece, &sf->file));
++  if (ret == OK)
++    {
++      sf->refs = 1;
++      filep->f_priv = sf;
++      if ((oflags & O_APPEND) != 0)
++        {
++          filep->f_pos = sf->file.pos = sf->file.size;
++        }
++    }
++  else
++    {
++      fs_heap_free(sf->piece);
++      fs_heap_free(sf);
++    }
++
++  nxmutex_unlock(&fs->lock);
++  return ret;
++}
++
++/****************************************************************************
++ * Name: sieffs_vfs_close
++ ****************************************************************************/
++
++static int sieffs_vfs_close(FAR struct file *filep)
++{
++  FAR struct inode *inode = filep->f_inode;
++  FAR struct sieffs_mountpt_s *fs = inode->i_private;
++  FAR struct sieffs_file_s *sf = filep->f_priv;
++  int ret;
++
++  ret = nxmutex_lock(&fs->lock);
++  if (ret < 0)
++    {
++      return ret;
++    }
++
++  ret = OK;
++  if (--sf->refs <= 0)
++    {
++      ret = sieffs_errno(sieffs_close(&sf->file));
++    }
++
++  nxmutex_unlock(&fs->lock);
++  if (sf->refs <= 0)
++    {
++      fs_heap_free(sf->piece);
++      fs_heap_free(sf);
++    }
++
++  return ret;
++}
++
++/****************************************************************************
++ * Name: sieffs_vfs_read
++ ****************************************************************************/
++
++static ssize_t sieffs_vfs_read(FAR struct file *filep, FAR char *buffer,
++                           size_t buflen)
++{
++  FAR struct inode *inode = filep->f_inode;
++  FAR struct sieffs_mountpt_s *fs = inode->i_private;
++  FAR struct sieffs_file_s *sf = filep->f_priv;
++  ssize_t ret;
++
++  ret = nxmutex_lock(&fs->lock);
++  if (ret < 0)
++    {
++      return ret;
++    }
++
++  sf->file.pos = filep->f_pos;
++  ret = sieffs_read(&sf->file, buffer, buflen);
++  if (ret > 0)
++    {
++      filep->f_pos = sf->file.pos;
++    }
++
++  nxmutex_unlock(&fs->lock);
++  return ret > 0 ? ret : sieffs_errno(ret);
++}
++
++/****************************************************************************
++ * Name: sieffs_vfs_write
++ ****************************************************************************/
++
++static ssize_t sieffs_vfs_write(FAR struct file *filep, FAR const char *buffer,
++                            size_t buflen)
++{
++  FAR struct inode *inode = filep->f_inode;
++  FAR struct sieffs_mountpt_s *fs = inode->i_private;
++  FAR struct sieffs_file_s *sf = filep->f_priv;
++  ssize_t ret;
++
++  ret = nxmutex_lock(&fs->lock);
++  if (ret < 0)
++    {
++      return ret;
++    }
++
++  sieffs_clock(fs);
++  if ((filep->f_oflags & O_APPEND) != 0)
++    {
++      filep->f_pos = sf->file.size;
++    }
++
++  sf->file.pos = filep->f_pos;
++  ret = sieffs_write(&sf->file, buffer, buflen);
++  if (ret > 0)
++    {
++      filep->f_pos = sf->file.pos;
++    }
++
++  nxmutex_unlock(&fs->lock);
++  return ret > 0 ? ret : sieffs_errno(ret);
++}
++
++/****************************************************************************
++ * Name: sieffs_vfs_seek
++ ****************************************************************************/
++
++static off_t sieffs_vfs_seek(FAR struct file *filep, off_t offset, int whence)
++{
++  FAR struct inode *inode = filep->f_inode;
++  FAR struct sieffs_mountpt_s *fs = inode->i_private;
++  FAR struct sieffs_file_s *sf = filep->f_priv;
++  int ret;
++
++  ret = nxmutex_lock(&fs->lock);
++  if (ret < 0)
++    {
++      return ret;
++    }
++
++  sf->file.pos = filep->f_pos;
++  ret = sieffs_seek(&sf->file, offset, whence);
++  if (ret >= 0)
++    {
++      filep->f_pos = sf->file.pos;
++    }
++
++  nxmutex_unlock(&fs->lock);
++  return ret >= 0 ? ret : sieffs_errno(ret);
++}
++
++
++/****************************************************************************
++ * Name: sieffs_vfs_truncate
++ ****************************************************************************/
++
++static int sieffs_vfs_truncate(FAR struct file *filep, off_t length)
++{
++  FAR struct inode *inode = filep->f_inode;
++  FAR struct sieffs_mountpt_s *fs = inode->i_private;
++  FAR struct sieffs_file_s *sf = filep->f_priv;
++  int ret;
++
++  if (length < 0)
++    {
++      return -EINVAL;
++    }
++
++  ret = nxmutex_lock(&fs->lock);
++  if (ret < 0)
++    {
++      return ret;
++    }
++
++  sieffs_clock(fs);
++  ret = sieffs_errno(sieffs_truncate(&sf->file, length));
++  if (ret == OK)
++    {
++      filep->f_pos = sf->file.pos;
++    }
++
++  nxmutex_unlock(&fs->lock);
++  return ret;
++}
++
++/****************************************************************************
++ * Name: sieffs_vfs_sync
++ *
++ * Description: fsync(). Every write is complete on the flash when it returns,
++ * so there is nothing to flush; NuttX takes a file system without this as
++ * refusing fsync.
++ *
++ ****************************************************************************/
++
++static int sieffs_vfs_sync(FAR struct file *filep)
++{
++  return OK;
++}
++
++/****************************************************************************
++ * Name: sieffs_vfs_dup
++ *
++ * Description: dup() gives a second description of one open file: both share
++ * the driver's file, and the driver's is closed when the last is.
++ *
++ ****************************************************************************/
++
++static int sieffs_vfs_dup(FAR const struct file *oldp, FAR struct file *newp)
++{
++  FAR struct sieffs_mountpt_s *fs = oldp->f_inode->i_private;
++  FAR struct sieffs_file_s *sf = oldp->f_priv;
++  int ret;
++
++  ret = nxmutex_lock(&fs->lock);
++  if (ret < 0)
++    {
++      return ret;
++    }
++
++  sf->refs++;
++  newp->f_priv = sf;
++  nxmutex_unlock(&fs->lock);
++  return OK;
++}
++
++/****************************************************************************
++ * Name: sieffs_vfs_fstat
++ ****************************************************************************/
++
++static int sieffs_vfs_fstat(FAR const struct file *filep, FAR struct stat *buf)
++{
++  FAR struct sieffs_mountpt_s *fs = filep->f_inode->i_private;
++  FAR struct sieffs_file_s *sf = filep->f_priv;
++
++  sieffs_fill_stat(buf, sf->file.size, 0, sf->file.attributes,
++                   fs->vol.chunk_size);
++  return OK;
++}
++
++/****************************************************************************
++ * Name: sieffs_vfs_opendir
++ ****************************************************************************/
++
++static int sieffs_vfs_opendir(FAR struct inode *mountpt, FAR const char *relpath,
++                          FAR struct fs_dirent_s **dir)
++{
++  FAR struct sieffs_mountpt_s *fs = mountpt->i_private;
++  FAR struct sieffs_dir_s *sd;
++  int ret;
++
++  sd = fs_heap_zalloc(sizeof(*sd));
++  if (sd == NULL)
++    {
++      return -ENOMEM;
++    }
++
++  sieffs_path(sd->path, relpath);
++  ret = nxmutex_lock(&fs->lock);
++  if (ret < 0)
++    {
++      fs_heap_free(sd);
++      return ret;
++    }
++
++  ret = sieffs_errno(sieffs_opendir(&fs->vol, sd->path, &sd->dir));
++  nxmutex_unlock(&fs->lock);
++  if (ret < 0)
++    {
++      fs_heap_free(sd);
++      return ret;
++    }
++
++  *dir = &sd->base;
++  return OK;
++}
++
++/****************************************************************************
++ * Name: sieffs_vfs_closedir
++ ****************************************************************************/
++
++static int sieffs_vfs_closedir(FAR struct inode *mountpt,
++                           FAR struct fs_dirent_s *dir)
++{
++  FAR struct sieffs_mountpt_s *fs = mountpt->i_private;
++  FAR struct sieffs_dir_s *sd = (FAR struct sieffs_dir_s *)dir;
++
++  if (nxmutex_lock(&fs->lock) >= 0)
++    {
++      sieffs_closedir(&sd->dir);
++      nxmutex_unlock(&fs->lock);
++    }
++
++  fs_heap_free(sd);
++  return OK;
++}
++
++/****************************************************************************
++ * Name: sieffs_vfs_readdir
++ ****************************************************************************/
++
++static int sieffs_vfs_readdir(FAR struct inode *mountpt,
++                          FAR struct fs_dirent_s *dir,
++                          FAR struct dirent *entry)
++{
++  FAR struct sieffs_mountpt_s *fs = mountpt->i_private;
++  FAR struct sieffs_dir_s *sd = (FAR struct sieffs_dir_s *)dir;
++  sieffs_dirent_t de;
++  int ret;
++
++  ret = nxmutex_lock(&fs->lock);
++  if (ret < 0)
++    {
++      return ret;
++    }
++
++  ret = sieffs_readdir(&sd->dir, &de);
++  nxmutex_unlock(&fs->lock);
++  if (ret < 0)
++    {
++      return sieffs_errno(ret);
++    }
++
++  if (ret == 0)
++    {
++      return -ENOENT;
++    }
++
++  entry->d_type = de.is_dir ? DTYPE_DIRECTORY : DTYPE_FILE;
++  strlcpy(entry->d_name, de.name, sizeof(entry->d_name));
++  return OK;
++}
++
++/****************************************************************************
++ * Name: sieffs_vfs_rewinddir
++ *
++ * Description: The driver reads a directory from its start and cannot go back:
++ * it is opened again.
++ *
++ ****************************************************************************/
++
++static int sieffs_vfs_rewinddir(FAR struct inode *mountpt,
++                            FAR struct fs_dirent_s *dir)
++{
++  FAR struct sieffs_mountpt_s *fs = mountpt->i_private;
++  FAR struct sieffs_dir_s *sd = (FAR struct sieffs_dir_s *)dir;
++  sieffs_dir_t again;
++  int ret;
++
++  ret = nxmutex_lock(&fs->lock);
++  if (ret < 0)
++    {
++      return ret;
++    }
++
++  ret = sieffs_errno(sieffs_opendir(&fs->vol, sd->path, &again));
++  if (ret == OK)
++    {
++      sieffs_closedir(&sd->dir);
++      sd->dir = again;
++    }
++
++  nxmutex_unlock(&fs->lock);
++  return ret;
++}
++
++/****************************************************************************
++ * Name: sieffs_options
++ *
++ * Description: The mount options over the configuration's defaults. fs->slots
++ * is the record index's size in slots, 0 to take it from the block count.
++ *
++ ****************************************************************************/
++
++static int sieffs_options(FAR struct sieffs_mountpt_s *fs,
++                          FAR const void *data, FAR bool *format,
++                          FAR bool *force)
++{
++  FAR sieffs_config_t *cfg = &fs->cfg;
++  FAR char copy[96];
++  FAR char *token;
++
++  cfg->layout = CONFIG_FS_SIEFFS_LAYOUT == 1 ? SIEFFS_LAYOUT_SGOLD2
++                                             : SIEFFS_LAYOUT_ELKA;
++  cfg->name = CONFIG_FS_SIEFFS_NAME;
++  cfg->chunk_size = CONFIG_FS_SIEFFS_CHUNK_SIZE;
++  fs->slots = 0;
++  fs->base = 0;
++  fs->nblocks = 0;
++  if (data == NULL)
++    {
++      return OK;
++    }
++
++  strlcpy(copy, data, sizeof(copy));
++  token = copy;
++  while (token != NULL)
++    {
++      FAR char *end = strchr(token, ',');
++
++      if (end != NULL)
++        {
++          *end = '\0';
++        }
++
++      if (!strcmp(token, "format"))
++        {
++          *format = true;
++        }
++      else if (!strcmp(token, "forceformat"))
++        {
++          *force = true;
++        }
++      else if (!strncmp(token, "layout=", 7))
++        {
++          if (!strcmp(token + 7, "elka"))
++            {
++              cfg->layout = SIEFFS_LAYOUT_ELKA;
++            }
++          else if (!strcmp(token + 7, "sgold2"))
++            {
++              cfg->layout = SIEFFS_LAYOUT_SGOLD2;
++            }
++          else
++            {
++              return -EINVAL;
++            }
++        }
++      else if (!strncmp(token, "name=", 5))
++        {
++          strlcpy(fs->name, token + 5, sizeof(fs->name));
++          cfg->name = fs->name;
++        }
++      else if (!strncmp(token, "chunk=", 6))
++        {
++          cfg->chunk_size = strtoul(token + 6, NULL, 0);
++        }
++      else if (!strncmp(token, "records=", 8))
++        {
++          fs->slots = strtoul(token + 8, NULL, 0);
++        }
++      else if (!strncmp(token, "base=", 5))
++        {
++          /* The volume's first block, as a byte offset in the MTD: a partition of the device. */
++          fs->base = strtoul(token + 5, NULL, 0);
++        }
++      else if (!strncmp(token, "blocks=", 7))
++        {
++          fs->nblocks = strtoul(token + 7, NULL, 0);
++        }
++      else
++        {
++          return -EINVAL;
++        }
++
++      token = end != NULL ? end + 1 : NULL;
++    }
++
++  return OK;
++}
++
++/****************************************************************************
++ * Name: sieffs_setup
++ *
++ * Description: Gives the driver what it needs for a volume on this MTD: its
++ * memory, and a flash whose blocks are the MTD's erase blocks.
++ *
++ ****************************************************************************/
++
++static int sieffs_setup(FAR struct sieffs_mountpt_s *fs)
++{
++  FAR sieffs_config_t *cfg = &fs->cfg;
++  uint32_t n = fs->slots;
++  uint32_t unit;
++  uint32_t blocks = fs->nblocks ? fs->nblocks : fs->geo.neraseblocks;
++
++  /* A volume is a run of whole erase blocks of the device. */
++
++  if (fs->base % fs->geo.erasesize != 0 || blocks == 0 ||
++      blocks > fs->geo.neraseblocks ||
++      fs->base / fs->geo.erasesize > fs->geo.neraseblocks - blocks)
++    {
++      return -EINVAL;
++    }
++
++  /* The record index is a power of two of slots that holds the records of
++   * CONFIG_FS_SIEFFS_RECORDS_PER_BLOCK a block, and three quarters of it may
++   * be used. */
++
++  if (n == 0)
++    {
++      n = CONFIG_FS_SIEFFS_RECORDS_PER_BLOCK * blocks;
++      n = (n + 3) / 3 * 4;
++    }
++
++  cfg->index.n = 1024;
++  while (cfg->index.n < n && cfg->index.n < (1u << 23))
++    {
++      cfg->index.n <<= 1;
++    }
++
++  /* The MTD's program unit, a power of two. */
++
++  unit = fs->geo.blocksize;
++  if (unit < 2 || unit > 1024 || (unit & (unit - 1)) != 0)
++    {
++      return -EINVAL;
++    }
++
++  fs->keys = fs_heap_zalloc(cfg->index.n * sizeof(uint32_t));
++  fs->vals = fs_heap_malloc(cfg->index.n * sizeof(uint32_t));
++  fs->blocks = fs_heap_zalloc(fs->geo.neraseblocks * sizeof(sieffs_block_t));
++  fs->scratch = fs_heap_malloc(sieffs_scratch_size());
++  fs->image = fs_heap_malloc(IMAGE_SIZE + unit);
++  if (!fs->keys || !fs->vals || !fs->blocks || !fs->scratch || !fs->image)
++    {
++      return -ENOMEM;
++    }
++
++  fs->unit = unit;
++  cfg->index.keys = fs->keys;
++  cfg->index.vals = fs->vals;
++  cfg->blocks = fs->blocks;
++  cfg->scratch = fs->scratch;
++  cfg->scratch_size = sieffs_scratch_size();
++
++  fs->flash.ctx = fs;
++  fs->flash.read = sieffs_flash_read;
++  fs->flash.program = sieffs_flash_program;
++  fs->flash.erase = sieffs_flash_erase;
++  fs->flash.block_size = fs->geo.erasesize;
++  fs->flash.nblocks = blocks;
++  return OK;
++}
++
++/****************************************************************************
++ * Name: sieffs_release
++ *
++ * Description: Frees what sieffs_setup() gave the driver.
++ *
++ ****************************************************************************/
++
++static void sieffs_release(FAR struct sieffs_mountpt_s *fs)
++{
++  fs_heap_free(fs->keys);
++  fs_heap_free(fs->vals);
++  fs_heap_free(fs->blocks);
++  fs_heap_free(fs->scratch);
++  fs_heap_free(fs->image);
++  fs->keys = fs->vals = NULL;
++  fs->blocks = NULL;
++  fs->scratch = fs->image = NULL;
++}
++
++/****************************************************************************
++ * Name: sieffs_vfs_bind
++ ****************************************************************************/
++
++static int sieffs_vfs_bind(FAR struct inode *driver, FAR const void *data,
++                       FAR void **handle)
++{
++  FAR struct sieffs_mountpt_s *fs;
++  bool format = false;
++  bool force = false;
++  bool fresh;
++  int ret;
++
++  if (!INODE_IS_MTD(driver))
++    {
++      return -ENODEV;
++    }
++
++  fs = fs_heap_zalloc(sizeof(*fs));
++  if (fs == NULL)
++    {
++      return -ENOMEM;
++    }
++
++  fs->drv = driver;
++  fs->mtd = driver->u.i_mtd;
++  nxmutex_init(&fs->lock);
++
++  ret = MTD_IOCTL(fs->mtd, MTDIOC_GEOMETRY, (unsigned long)&fs->geo);
++  if (ret >= 0)
++    {
++      ret = sieffs_options(fs, data, &format, &force);
++    }
++
++  /* The record index is made for the configured number of records a block; a volume the
++   * firmware filled further (the stock ones hold about 320) needs a larger one: the driver
++   * says so with SIEFFS_ERR_OVERFLOW, and the mount is tried again with twice the slots. */
++
++  for (unsigned int tries = 0; ; tries++)
++    {
++      ret = OK;
++      if (ret >= 0)
++        {
++          ret = sieffs_setup(fs);
++        }
++
++      if (ret >= 0)
++        {
++          ret = sieffs_mount(&fs->vol, &fs->flash, &fs->cfg);
++        }
++
++      if (ret != SIEFFS_ERR_OVERFLOW || tries == 4 ||
++          fs->cfg.index.n >= (1u << 21))
++        {
++          break;
++        }
++
++      sieffs_release(fs);
++      fs->slots = fs->cfg.index.n << 1;
++    }
++
++  ret = sieffs_errno(ret);
++  /* Blocks that were never formatted hold no file system: the volume is formatted when that
++   * was asked for, and stays empty and read only otherwise. */
++
++  fresh = ret == OK && !sieffs_formatted(&fs->vol);
++  if (ret == OK && (force || (fresh && format)))
++    {
++      syslog(LOG_INFO, "sieffs: formatting %lu blocks of %lu KiB\n",
++             (unsigned long)fs->flash.nblocks, (unsigned long)(fs->flash.block_size >> 10));
++      sieffs_clock(fs);
++      ret = sieffs_errno(sieffs_format(&fs->vol));
++    }
++
++  if (ret == OK)
++    {
++      syslog(LOG_INFO, "sieffs: %lu blocks of %lu KiB, %u records%s%s\n",
++             (unsigned long)fs->flash.nblocks, (unsigned long)(fs->flash.block_size >> 10),
++             (unsigned)fs->vol.nrecords, fresh ? ", formatted on mount" : "",
++             fs->vol.readonly ? ", READ ONLY (damaged)" : "");
++    }
++
++  if (ret < 0)
++    {
++      sieffs_release(fs);
++      nxmutex_destroy(&fs->lock);
++      fs_heap_free(fs);
++      return ret;
++    }
++
++  *handle = (FAR void *)fs;
++  return OK;
++}
++
++/****************************************************************************
++ * Name: sieffs_vfs_unbind
++ ****************************************************************************/
++
++static int sieffs_vfs_unbind(FAR void *handle, FAR struct inode **driver,
++                         unsigned int flags)
++{
++  FAR struct sieffs_mountpt_s *fs = handle;
++
++  sieffs_unmount(&fs->vol);
++  if (driver != NULL)
++    {
++      *driver = fs->drv;
++    }
++
++  sieffs_release(fs);
++  nxmutex_destroy(&fs->lock);
++  fs_heap_free(fs);
++  return OK;
++}
++
++/****************************************************************************
++ * Name: sieffs_vfs_statfs
++ ****************************************************************************/
++
++static int sieffs_vfs_statfs(FAR struct inode *mountpt, FAR struct statfs *buf)
++{
++  FAR struct sieffs_mountpt_s *fs = mountpt->i_private;
++  uint32_t total;
++  uint32_t freeb;
++  int ret;
++
++  ret = nxmutex_lock(&fs->lock);
++  if (ret < 0)
++    {
++      return ret;
++    }
++
++  sieffs_statvfs(&fs->vol, &total, &freeb);
++  nxmutex_unlock(&fs->lock);
++
++  memset(buf, 0, sizeof(*buf));
++  buf->f_type    = SIEFFS_MAGIC;
++  buf->f_bsize   = fs->geo.erasesize;
++  buf->f_blocks  = total / buf->f_bsize;
++  buf->f_bfree   = freeb / buf->f_bsize;
++  buf->f_bavail  = buf->f_bfree;
++  buf->f_namelen = SIEFFS_NAME_MAX;
++  return OK;
++}
++
++/****************************************************************************
++ * Name: sieffs_nameop
++ *
++ * Description: What changes one name in a directory, unlink, mkdir and rmdir:
++ * they differ only in the driver's function.
++ *
++ ****************************************************************************/
++
++static int sieffs_nameop(FAR struct inode *mountpt, FAR const char *relpath,
++                         CODE int (*op)(FAR sieffs_volume_t *,
++                                        FAR const char *))
++{
++  FAR struct sieffs_mountpt_s *fs = mountpt->i_private;
++  char path[SIEFFS_PATH_MAX];
++  int ret;
++
++  sieffs_path(path, relpath);
++  ret = nxmutex_lock(&fs->lock);
++  if (ret < 0)
++    {
++      return ret;
++    }
++
++  sieffs_clock(fs);
++  ret = sieffs_errno(op(&fs->vol, path));
++  nxmutex_unlock(&fs->lock);
++  return ret;
++}
++
++static int sieffs_vfs_unlink(FAR struct inode *mountpt, FAR const char *relpath)
++{
++  return sieffs_nameop(mountpt, relpath, sieffs_unlink);
++}
++
++static int sieffs_vfs_mkdir(FAR struct inode *mountpt, FAR const char *relpath,
++                        mode_t mode)
++{
++  return sieffs_nameop(mountpt, relpath, sieffs_mkdir);
++}
++
++static int sieffs_vfs_rmdir(FAR struct inode *mountpt, FAR const char *relpath)
++{
++  return sieffs_nameop(mountpt, relpath, sieffs_rmdir);
++}
++
++/****************************************************************************
++ * Name: sieffs_vfs_rename
++ ****************************************************************************/
++
++static int sieffs_vfs_rename(FAR struct inode *mountpt,
++                         FAR const char *oldrelpath,
++                         FAR const char *newrelpath)
++{
++  FAR struct sieffs_mountpt_s *fs = mountpt->i_private;
++  char old[SIEFFS_PATH_MAX];
++  char new[SIEFFS_PATH_MAX];
++  int ret;
++
++  sieffs_path(old, oldrelpath);
++  sieffs_path(new, newrelpath);
++  ret = nxmutex_lock(&fs->lock);
++  if (ret < 0)
++    {
++      return ret;
++    }
++
++  sieffs_clock(fs);
++  ret = sieffs_errno(sieffs_rename(&fs->vol, old, new));
++  nxmutex_unlock(&fs->lock);
++  return ret;
++}
++
++/****************************************************************************
++ * Name: sieffs_vfs_stat
++ ****************************************************************************/
++
++static int sieffs_vfs_stat(FAR struct inode *mountpt, FAR const char *relpath,
++                       FAR struct stat *buf)
++{
++  FAR struct sieffs_mountpt_s *fs = mountpt->i_private;
++  sieffs_stat_t st;
++  char path[SIEFFS_PATH_MAX];
++  int ret;
++
++  sieffs_path(path, relpath);
++  ret = nxmutex_lock(&fs->lock);
++  if (ret < 0)
++    {
++      return ret;
++    }
++
++  ret = sieffs_errno(sieffs_stat(&fs->vol, path, &st));
++  nxmutex_unlock(&fs->lock);
++  if (ret == OK)
++    {
++      sieffs_fill_stat(buf, st.size, st.time, st.attributes,
++                       fs->vol.chunk_size);
++    }
++
++  return ret;
++}
++
++/****************************************************************************
++ * Name: sieffs_chstat
++ *
++ * Description: The firmware keeps a modification time; that is all that can
++ * be changed.
++ *
++ ****************************************************************************/
++
++static int sieffs_chstat(FAR struct inode *mountpt, FAR const char *relpath,
++                         FAR const struct stat *buf, int flags)
++{
++  FAR struct sieffs_mountpt_s *fs = mountpt->i_private;
++  struct tm tm;
++  char path[SIEFFS_PATH_MAX];
++  int ret;
++
++  if ((flags & CH_STAT_MTIME) == 0)
++    {
++      return OK;
++    }
++
++  if (gmtime_r(&buf->st_mtim.tv_sec, &tm) == NULL)
++    {
++      return -EINVAL;
++    }
++
++  sieffs_path(path, relpath);
++  ret = nxmutex_lock(&fs->lock);
++  if (ret < 0)
++    {
++      return ret;
++    }
++
++  ret = sieffs_errno(sieffs_set_time(&fs->vol, path,
++      sieffs_fat_time(tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday,
++                      tm.tm_hour, tm.tm_min, SIEFFS_MIN(tm.tm_sec, 58))));
++  nxmutex_unlock(&fs->lock);
++  return ret;
++}

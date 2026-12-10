@@ -44,6 +44,7 @@ of their own submodules (the bsp's `third_party/printf` is for its test programs
 | `third_party/nuttx-apps` | https://github.com/apache/nuttx-apps.git | `nuttx-13.1.1` | `3c772ea35b9245972e18999828f7b533e6fc57cc` |
 | `third_party/lvgl` | https://github.com/lvgl/lvgl.git | `v9.6.0` (latest v9) | `80ca777e37a2b176770726a02e07a6fb79ef0b39` |
 | `third_party/littlefs` | https://github.com/littlefs-project/littlefs.git | `v2.11.3` | `6cb4e86540eca0d9ba62500a298385c9d863c8be` |
+| `third_party/sieffs` | `../sieffs` (the driver's own repository) | `main` | `bac3caa` (with `--data-fs sieffs` only) |
 | `third_party/bsp` | https://github.com/Azq2/pmb887x-dev.git | the commit pmb887x-emu uses | `e0a593722cf0a4e7a6e138fba308e26de0742f2a` |
 
 The pins were taken on 2026-12-06.
@@ -569,6 +570,16 @@ with neither, the region is erased and the firmware formats it at its first boot
 only `--dir`. The emulator keeps
 nothing the phone writes unless the instance is started with `emu.py start --rw`.
 
+`build`, `flash` and `run` take `--data-fs sieffs` (doc/decisions.md D57) for the phone's own
+file system on `/data` instead of littlefs: the output directory is `build/<board>[-debug]-sieffs`,
+the configuration gets `configs/sieffs.defconfig`, and the data image is a sieffs volume that
+`tools/mksieffs` (the driver's own `tools/sieffsimg`, built from `third_party/sieffs`) formats
+and fills from `--data-dir` (no sample music). `test/emu/nor_data.py --data-fs sieffs` runs the
+`/data` acceptance steps on it. As with the other submodules, only what is committed in
+`third_party/sieffs` is built. `--data-stock` with it (D57) mounts the base fullflash's own FFS
+partitions: the build gets `CONFIG_FW89_DATA_SIEFFS_STOCK`, and `flash` and `run` copy the base's
+data region into the flash image over the one `fw89img build-flash` erased (no `--data-dir`).
+
 ### What `build` does
 
 Following [spikes/S0.1-nuttx.md](spikes/S0.1-nuttx.md), "Recommended build flow":
@@ -628,6 +639,7 @@ header saying what it changes and why, and must be rebased when the NuttX pin mo
 | `0002-fat-lfn-utf8-short-names.patch` | `fs/fat`: `fat_path2dirname()` narrows the long name (UCS-2 with `CONFIG_FAT_LFN_UTF8`) character by character before trying it as a short name, and terminates it | with `CONFIG_FAT_LFN_UTF8` it read the UCS-2 buffer as a C string: `big5.dat` was created as `B`, and files that have only a short name (as mtools and Windows write `README.TXT`) couldn't be opened on `/card` (T3.4, `test/emu/card_test.py`'s image card) |
 | `0003-fat-read-only-media.patch` | `fs/fat`: a block driver whose geometry says it isn't write-able is mounted read-only (it was refused with `EACCES`); open for writing, `O_CREAT`, `O_TRUNC`, unlink, mkdir, rmdir and rename fail with `EROFS`, and `fat_hwwrite()` refuses as a backstop | RAM-boot images keep the owner's card unchanged ([ramboot.md](ramboot.md)); NuttX's `mount()` ignores `MS_RDONLY`, and a driver that refuses writes leaves FAT with a cached directory entry it can't write back, after which every read of the card fails until it is remounted (T7.5, `test/emu/ramboot_test.py`). Physically write-protected cards now mount read-only too |
 | `0004-fat-full-length-short-names.patch` | `fs/fat`: `fat_path2dirname()` tries names of up to 12 characters (8 + dot + 3) as short names, not 11 | a file stored with a short name only (as mtools and Windows store names that fit 8.3) whose name uses all 12 characters, such as `hellodec.elf`, gave `ENOENT` (S9.1; `test/emu/card_test.py`'s image card has `fullname.dat` and `UPPERNAM.TXT`) |
+| `0005-sieffs.patch` | `fs/sieffs/`: NuttX's binding of the sieffs driver (`CONFIG_FS_SIEFFS`, with the block layout, the volume's name, the piece size and the record index's size), compiled from `fs/sieffs/sieffs`, where `tools/fw89.py` copies `third_party/sieffs`; `fs/Kconfig`, `fs/Makefile`, `fs/mount/fs_mount.c` (the MTD file systems' table, `sieffs`) | the phone's own file system on `/data` instead of littlefs (doc/decisions.md D57); the driver itself has no NuttX dependency and stays in its own repository |
 
 To make or rebase a patch, change a scratch copy of the NuttX files and write a `diff -u` with
 `a/` and `b/` prefixes relative to NuttX's top directory below the header.

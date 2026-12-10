@@ -965,3 +965,42 @@ it must read GPIO3's pin function back again.
 - Measured with 48 tests: 10–11 min wall at 8 jobs (emu 8:45), 62.5 min at 1 job; values match
   the serial run except load-independent noise and PM_WADOG's longest interval (one tick later
   under load, inside its window).
+
+## D57. The phone's own file system on /data (sieffs, optional build)
+
+*Agent, 2026-12-09, from the owner's request for a driver for the Siemens FFS usable in place of
+littlefs:*
+- `third_party/sieffs` is the driver: one C library without operating system dependencies (MIT,
+  written from facts, no vendor code), with its facts in `doc/stock-ffs.md` there and a
+  `differences.md` for where it is not the firmware. It reads and writes the stock layout, ELKA
+  (EL71) and SGOLD2 (S75), in the stock order of flash operations, so the stock firmware's and
+  node-sie-ffs's volumes are one format with its.
+- NuttX's binding is FW89's patch `0005-sieffs.patch` (`fs/sieffs`, compiled from the copy of
+  the submodule that `tools/fw89.py` puts at `fs/sieffs/sieffs`). The board configuration chooses
+  (`FW89_DATA_FS_LITTLEFS`, default, or `FW89_DATA_FS_SIEFFS`); `tools/fw89.py --data-fs sieffs`
+  sets the latter with `configs/sieffs.defconfig` and builds into `build/<board>-sieffs[-debug]`.
+  The default build and the littlefs configurations are unchanged.
+- By default one volume, named `FFS_0`, over the whole data region, with the phone's block
+  layout; a region without a volume is formatted at mount.
+- `--data-stock` mounts the stock firmware's three partitions where the phone keeps them, in the
+  base fullflash (`FW89_DATA_SIEFFS_STOCK`): `/data` is `FFS_0`, `/cache` (`FFS_1`) and `/config` (`FFS_2`) the other
+  two; nothing is formatted, a partition that is not there mounts empty and read only, and the
+  flash step copies the base's data region instead of erasing it. For a phone that boots the
+  stock firmware as well: the stock EL71 and S75 firmware, run in the emulator over partitions
+  FW89 had written a file into each of, boots as on the untouched dump and lists the three files
+  with the same bytes.
+- Why over D54's littlefs on the EL71: the layout keeps to the M58PR512LE's program regions by
+  itself (small records lie in the first 16 bytes of each 32), and a small file costs its bytes
+  and one 32-byte index entry, not an erase block.
+- Against the findings of the `/data` report (S-lfs-block-size): measured with that spike's
+  scenario and NOR trace replay, [spikes/S-sieffs-data-fs.md](spikes/S-sieffs-data-fs.md). The
+  EL71's program regions: 88,240 programs, none refused. The 200 small files fit (two blocks);
+  no phase erased a block. Worse than littlefs: about 28 times the programs for a 3 MB file.
+- Verified in the emulator: `test/emu/nor_data.py --data-fs sieffs` passes on both boards (a
+  preloaded volume mounted without formatting, files kept over restarts, `fw89 rww` without a
+  lost tick, 8 power cuts each with every file old or new, `fw89img verify`). The emulator does
+  not model the program regions; the driver's host simulator does, and the stock firmware's own
+  trace replays under the same rules. Not verified on real hardware.
+- Open for the owner: whether `/data` should take sieffs by default; until then it is a build
+  option, and the settings and caches keep their safe-update scheme (D28), which the driver's
+  writes do not need but do not break.

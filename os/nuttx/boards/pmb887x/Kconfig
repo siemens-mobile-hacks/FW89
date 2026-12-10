@@ -72,6 +72,42 @@ config FW89_WATCHDOG
 		the tick serves the PMIC watchdog only while every registered thread is alive. Off,
 		the tick serves it unconditionally (bring-up and NSH, whose ostest hogs the CPU).
 
+choice
+	prompt "File system on /data"
+	default FW89_DATA_FS_LITTLEFS
+	---help---
+		What fw89_data.c mounts on the flash map's data region
+		(os/nuttx/boards/pmb887x/src/fw89_data.c, doc/architecture.md section 6 "Storage").
+		RAM-boot images always take littlefs, on RAM.
+
+config FW89_DATA_FS_LITTLEFS
+	bool "littlefs"
+	select FS_LITTLEFS
+	---help---
+		FW89's v2.11.3 submodule; its options are in configs/common/data.defconfig.
+
+config FW89_DATA_FS_SIEFFS
+	bool "The Siemens file system of the phone (sieffs)"
+	select FS_SIEFFS
+	---help---
+		The phone's own file system, written as its firmware writes it (doc/decisions.md
+		D57): the driver is third_party/sieffs, NuttX's glue FW89's patch 0005. The volume
+		uses the whole data region with the layout of the phone, ELKA on the EL71 and
+		SGOLD2 on the S75, and is named FFS_0. tools/fw89.py build --data-fs sieffs sets
+		this (configs/sieffs.defconfig).
+
+config FW89_DATA_SIEFFS_STOCK
+	bool "The phone's own FFS partitions, where the phone keeps them"
+	depends on FW89_DATA_FS_SIEFFS
+	---help---
+		Not one new volume over the data region, but the three the stock firmware
+		left in it (the FFS_0, FFS_1 and FFS_2 blocks of the base fullflash): /data is
+		FFS_0, /cache (FFS_1) and /config (FFS_2) the other two. Nothing is formatted; a partition that is
+		not there mounts empty and read only. tools/fw89.py --data-stock sets this and
+		keeps the base's data region in the flash image.
+
+endchoice
+
 config FW89_RAMBOOT
 	bool "RAM-boot image"
 	default n

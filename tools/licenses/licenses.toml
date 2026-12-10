@@ -56,6 +56,12 @@ license = "BSD-3-Clause"
 files = ["third_party/littlefs/LICENSE.md"]
 
 [[component]]
+row = "sieffs"
+name = "sieffs"
+license = "MIT"
+files = ["third_party/sieffs/LICENSE"]
+
+[[component]]
 row = "TJpgDec"
 name = "TJpgDec"
 license = "ChaN"

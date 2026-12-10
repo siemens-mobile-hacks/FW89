@@ -13,3 +13,6 @@
 [submodule "third_party/bsp"]
 	path = third_party/bsp
 	url = https://github.com/Azq2/pmb887x-dev.git
+[submodule "third_party/sieffs"]
+	path = third_party/sieffs
+	url = ../sieffs

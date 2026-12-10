@@ -1,0 +1,17 @@
+#
+# SPDX-License-Identifier: MIT
+#
+# --data-fs sieffs only (tools/fw89.py build --data-fs sieffs [--data-stock], doc/decisions.md
+# D57): appended to
+# the build tree's boardgen.defconfig after the common fragments, so the default configurations
+# keep littlefs. What is not said here is NuttX's (fs/sieffs/Kconfig, FW89's patch 0005).
+#
+# The record index is sized for 128 records per erase block, and three quarters of it may
+# hold a record: 32768 slots, 256 KiB, for the EL71's 157 blocks and 65536, 512 KiB, for the
+# S75's 317 (the phones' own Data volumes hold about 150 and 85 records a block).
+#
+CONFIG_FW89_DATA_FS_SIEFFS=y
+CONFIG_FS_SIEFFS_LAYOUT=0
+CONFIG_FS_SIEFFS_NAME="FFS_0"
+CONFIG_FS_SIEFFS_CHUNK_SIZE=2048
+CONFIG_FS_SIEFFS_RECORDS_PER_BLOCK=128
