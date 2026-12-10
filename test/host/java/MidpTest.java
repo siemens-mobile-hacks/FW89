@@ -193,6 +193,13 @@ public final class MidpTest {
 		g.setColor(0x777777);
 		g.fillRect(-10, -10, 20, 20);
 		check("clip fill", pixel(img, 0, 0) == 0xff777777 && pixel(img, 4, 0) != 0xff777777);
+		/* MIDP 1.0's three values, each cut to 0..255; grey when they are equal. */
+		g.setColor(300, 0x11, -5);
+		check("setColor of three", g.getColor() == 0xff1100 && g.getRedComponent() == 255 &&
+				g.getGreenComponent() == 0x11 && g.getBlueComponent() == 0);
+		g.setColor(7, 7, 7);
+		check("setColor of three, grey", g.getGrayScale() == 7);
+		g.setColor(0x777777);
 		g.translate(-10, -10);
 		g.setClip(0, 0, 32, 24);
 		/* A dashed line leaves gaps, a solid one does not. */

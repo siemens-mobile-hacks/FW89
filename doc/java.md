@@ -44,7 +44,7 @@ keys.
   is the MIDlet's, and the End key leaves it (which ends it).
 - **The host test**, `python3 test/host/java/test_midp.py`: fonts, graphics, the PNG decoder,
   transforms, game layers, record stores, the manifest and jar readers, the key map, and a whole
-  MIDlet against `test/host/java/golden/hello.png` (117 checks).
+  MIDlet against `test/host/java/golden/hello.png` (119 checks).
 
 ## What does not run, and why
 
