@@ -256,21 +256,7 @@ LOADED = re.compile(rb"browser: (loaded|failed) [^\r\n]*\r?\n")
 
 
 def both_pass(board, name, args):
-	"""One boot of the both build: GSM service and GPRS data together (D63).
-
-	The app of the debug image now and then does not come up: right after its banner its
-	initializer returns, or nothing more happens (seen 2 in 20 boots, before any of the
-	glue runs; not understood). Such a start gets one more boot, and the log says so."""
-	for attempt in (1, 2):
-		failures = both_once(board, name, args)
-		if not failures or not failures[0].startswith("the app did not start"):
-			return failures
-		print(f"{board}: both: boot {attempt}: {failures[0]}")
-		if attempt == 2:
-			return failures + ["the app did not start on two boots"]
-
-
-def both_once(board, name, args):
+	"""One boot of the both build: GSM service and GPRS data together (D63)."""
 	sys.path.insert(0, str(Path(__file__).resolve().parent))
 	from uidemo import Phone, emu_ok
 
@@ -306,7 +292,7 @@ def both_once(board, name, args):
 		if b"input: END held at start" in phone.log.read_bytes() and not phone.wait(
 				re.compile(rb"input: END released\r?\n"), 0, timeout=60):
 			return ["no \"input: END released\""]
-		started = phone.wait(re.compile(rb"telephony: (start both|the app (?:returned|exited)[^\r\n]*)\r?\n"),
+		started = phone.wait(re.compile(rb"telephony: (start both -?[0-9]+|the app (?:returned|exited)[^\r\n]*)\r?\n"),
 		                     0, timeout=180)
 		if not started or started.group(1) != b"start both":
 			why = strip(started.group(0).decode()).strip() if started else "nothing after the banner"
