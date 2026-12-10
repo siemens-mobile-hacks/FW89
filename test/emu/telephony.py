@@ -140,11 +140,11 @@ def pin_pass(board, name, flash):
 
 # The digit of Settings' row in the main menu of the mobile app's image (not a debug build: no
 # UI demo, no Hello), from FW89_APP_ORDER in the top-level CMakeLists.txt.
-def settings_digit():
-	order = re.search(r"set\(FW89_APP_ORDER ([^)]*)\)", (ROOT / "CMakeLists.txt").read_text())
-	built = [a for a in order.group(1).split()
-	         if (ROOT / "apps" / a).is_dir() and a not in ("uidemo", "hello")]
-	return str(built.index("settings") + 1)
+def settings_digit(build):
+	"""Settings' digit in the menu of the image built in build: its place in the app table the
+	build generated (debug images list uidemo and hello first)."""
+	table = (build / "cmake" / "apps_table.c").read_text()
+	return str(re.findall(r"&fw89_app_(\w+),", table).index("settings") + 1)
 
 
 def call_pass(board, name, flash, update_goldens=False):
@@ -176,7 +176,8 @@ def call_pass(board, name, flash, update_goldens=False):
 		emu("key", inst, "f2")
 		emu("wait", inst, "--seconds", 2)
 		# The menu, Settings, Back from its first screen, up to its last row, About (doc/ui/README.md).
-		for k in ("kp_enter", settings_digit(), "kp_enter", "f2", "up", "kp_enter"):
+		for k in ("kp_enter", settings_digit(ROOT / "build" / f"{board}-debug-tel-mobile"), "kp_enter", "f2",
+		          "up", "kp_enter"):
 			emu("key", inst, k)
 			emu("wait", inst, "--seconds", 1)
 		emu("wait", inst, "--seconds", 2)
@@ -298,6 +299,13 @@ def both_pass(board, name, args):
 			why = strip(started.group(0).decode()).strip() if started else "nothing after the banner"
 			return [f"the app did not start ({why})"]
 
+		# The screen stays on and the keypad unlocked (test-cfg hold=1): the pass takes minutes,
+		# and About's keys at its end must not go to a dark screen (the first only lights it, and
+		# the menu's digit then typed a letter into the browser's address).
+		if not emu_ok("serial", inst, "--send", r"fw89 test-cfg hold=1\r", "--expect", r"test-cfg: OK",
+		              "--timeout", 20):
+			return ["no \"test-cfg: OK\""]
+
 		def await_(pattern, what, timeout, start=0):
 			m = phone.wait(re.compile(pattern.encode()), start, timeout=timeout)
 			if not m:
@@ -358,17 +366,18 @@ def both_pass(board, name, args):
 		if not await_(r"-> MM IDLE, normal service", "not back in service after the call", 120,
 		              m.end() if m else start):
 			return failures
+		# Done on the call's last screen, which hold=1 keeps (it is in front of every app).
+		emu("key", inst, "f2")
+		emu("wait", inst, "--seconds", 1)
 		m = fetch("GPRS after the call", phone.size())
 		if m:
 			print(f"{board}: {strip(m.group(0).decode()).strip()[:110]}")
 		# About (doc/ui/README.md): the SIM's number on its row.
-		if b"powerd: autolock" in phone.log.read_bytes():  # the keypad locked meanwhile
-			emu("key", inst, "hash:1000")
-			emu("wait", inst, "--seconds", 2)
-		for _ in range(2):  # the browser: the address, then out of the app (test/ui/browser.walk)
-			emu("key", inst, "f2")
-			emu("wait", inst, "--seconds", 2)
-		for k in ("kp_enter", settings_digit(), "kp_enter", "f2", "up", "kp_enter"):
+		# Out of the browser: END held goes to the idle screen whatever its history holds (Back
+		# steps through the pages loaded first).
+		emu("key", inst, "f4:1500")
+		emu("wait", inst, "--seconds", 2)
+		for k in ("kp_enter", settings_digit(out), "kp_enter", "f2", "up", "kp_enter"):
 			emu("key", inst, k)
 			emu("wait", inst, "--seconds", 1)
 		emu("wait", inst, "--seconds", 2)

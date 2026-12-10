@@ -296,6 +296,15 @@ static struct l1_tx_slot *tx_running(uint32_t *fn, uint32_t *req_fn);
  * an empty block, and nothing was received or transmitted after it (the network's assignment of
  * the next downlink TBF on the CCCH was missed, and every access burst with it).
  */
+/* A control block waiting for its frame (44.060's control MAC header: the top bits 01). */
+static bool control_pending(void) {
+	for (unsigned int i = 0; i < TX_SLOTS; i++) {
+		if (l1.pdch_tx[i].slot.pending && (l1.pdch_tx[i].slot.block[0] & 0xC0u) == 0x40u)
+			return true;
+	}
+	return false;
+}
+
 static void release_step(void) {
 	uint32_t fn, req_fn;
 	bool busy;
@@ -312,7 +321,7 @@ static void release_step(void) {
 	l1.pdch_late_read = false;
 	busy = read_block();
 	check_reply();
-	busy = busy || tx_running(&fn, &req_fn) || l1_dsp_pending();
+	busy = busy || tx_running(&fn, &req_fn) || l1_dsp_pending() || control_pending();
 	l1.pdch_release = busy ? 0 : (uint8_t)(l1.pdch_release + 1u);
 	if (l1.pdch_release < RELEASE_QUIET_STEPS)
 		return;
@@ -458,9 +467,15 @@ void l1_pdch_apply(const struct gsm_l1_msg *m) {
 		if (m->pdch_req.tn == GSM_L1_PDCH_NONE) {
 			if (active()) {
 				/* The channel ends at the mid-frame step, once the DSP is clear of it
-				 * (release_step); nothing more is transmitted for it. */
-				for (unsigned int i = 0; i < TX_SLOTS; i++)
-					l1.pdch_tx[i].slot.pending = false;
+				 * (release_step). Data blocks waiting are dropped; a control block still goes:
+				 * the final Packet Downlink Ack/Nack, which waits for the block before the idle
+				 * frame, is asked for just before the upper layers let the channel go (T3192 of
+				 * 0 ms), and without it the network keeps the TBF and addresses the next
+				 * assignment to it (traced: the uplink then never came). */
+				for (unsigned int i = 0; i < TX_SLOTS; i++) {
+					if ((l1.pdch_tx[i].slot.block[0] & 0xC0u) != 0x40u)
+						l1.pdch_tx[i].slot.pending = false;
+				}
 				l1.pdch_release = 0;
 				l1.pdch_release_frames = 1;
 			} else {

@@ -115,7 +115,13 @@ A cell search as the stock does it (T-EL71-IDLE) and as `gsm_sync.c` repeats it.
     emulator's air sees the bursts of the block the cell assigned. The network answers a control
     block with the block after it, which on timeslot 7 is received only across the idle frame:
     control blocks go out on the block before the idle frame
-    ([gsm-l1-dsp.md](gsm-l1-dsp.md) fact 31). A RESET_REQ keeps the channel running
+    ([gsm-l1-dsp.md](gsm-l1-dsp.md) fact 31). A release of the channel keeps a control block
+    still waiting for that block (data blocks are dropped) and ends after it: the final Packet
+    Downlink Ack/Nack is asked for a few frames before the upper layers let the channel go,
+    with the cell's T3192 of 0 ms; dropped, the network kept the downlink TBF, resent its last
+    block, and addressed the next uplink assignment to that TFI, which the stack no longer
+    knew, so the page never went (the intermittent GPRS failure of `telephony.py --both`,
+    traced over GSMTap on 2026-12-10). A RESET_REQ keeps the channel running
     until the block in flight is read and stops the DSP a few quiet frames after it (fact 32),
     where the stock stops it right after a block (then the next block came out empty and the
     DSP was deaf); requests wait for it. The stock's `mobile` app asks for that reset before every cell
