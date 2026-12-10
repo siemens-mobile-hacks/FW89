@@ -176,7 +176,7 @@ def call_pass(board, name, flash, update_goldens=False):
 		emu("key", inst, "f2")
 		emu("wait", inst, "--seconds", 2)
 		# The menu, Settings, Back from its first screen, up to its last row, About (doc/ui/README.md).
-		for k in ("kp_enter", settings_digit(ROOT / "build" / f"{board}-debug-tel-mobile"), "kp_enter", "f2",
+		for k in ("kp_enter", settings_digit(ROOT / "build" / f"{board}-tel-mobile"), "kp_enter", "f2",
 		          "up", "kp_enter"):
 			emu("key", inst, k)
 			emu("wait", inst, "--seconds", 1)
