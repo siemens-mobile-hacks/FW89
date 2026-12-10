@@ -72,9 +72,12 @@ static int end_wait(void) {
 	uint64_t start = hal_time_us();
 
 	while (hal_time_us() - start < TIMEOUT_US) {
-		if (failed())
+		/* One read for both: a NACK and the end set between two reads looked like success. */
+		uint32_t protocol = I2C_PIRQSS;
+
+		if ((protocol & I2C_PIRQSS_NACK) != 0 || I2C_ERRIRQSS != 0)
 			return -EIO;
-		if ((I2C_PIRQSS & I2C_PIRQSS_TX_END) != 0)
+		if ((protocol & I2C_PIRQSS_TX_END) != 0)
 			return 0;
 	}
 	return -ETIMEDOUT;
