@@ -271,6 +271,7 @@ save_times() {
 
 job_order() {
 	local i
+	((${#Q_LABEL[@]})) || return 0 # printf with no arguments still prints an empty line
 	if [ "$1" -eq 1 ]; then
 		printf '%s\n' "${!Q_LABEL[@]}"
 		return

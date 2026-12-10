@@ -12,7 +12,8 @@ discharges by test/host/powerd. Two instances, one after the other:
        voltage as boards/<board>.toml's curve gives it (doc/hw/battery.md facts 15-18), the UI's
        "ui: battery N", powerd's status (brightness 5, backlight 30 s, keypad lock never).
     2. Sleep: backlight 5 s and keypad lock 12 s set over the bus; dimmed to level 1 5 s after
-       the last key, off 5 s later (LIGHT_PWM1 in the PMIC trace), the DSP clock gated, then
+       the last key, off 5 s later (LIGHT_PWM1 in the PMIC trace), the DSP asked to idle (its
+       clock gated, or "busy" while the telephony stack's layer 1 is camped on it), then
        the keypad lock in powerd and the UI. A key while dark only lights the screen
        ("ui: key woke the screen", no unlock hint); the next key shows the unlock hint.
        Screenshot: locked. Unlocked and in the menu, powerd's next keypad lock leaves the UI
@@ -244,7 +245,8 @@ def check_sleep(phone, failures):
         return
     for pattern, what in ((rb'powerd: screen dim level=1', 'no dimming'),
                           (rb'powerd: screen off level=0', 'no backlight off'),
-                          (rb'powerd: dsp gated 0', 'DSP clock not gated with the screen off'),
+                          # The telephony stack's camped layer 1 keeps the DSP (D66): busy.
+                          (rb'powerd: dsp (gated 0|busy -16)', 'the DSP not asked to idle with the screen off'),
                           (rb'powerd: autolock', 'no keypad lock in powerd'),
                           (rb'ui: autolock', 'the UI did not lock the keypad')):
         if not expect(phone, pattern, start, failures, f'sleep: {what}', 40):

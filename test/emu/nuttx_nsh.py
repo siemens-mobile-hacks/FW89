@@ -45,6 +45,8 @@ WINDOW_S = (0.45, 2.2)
 PROMPT = 'nsh> '
 UPTIME = re.compile(r'cat /proc/uptime\r?\n\s*([0-9]+\.[0-9]+)')
 OSTEST_FAILURE = re.compile(r'ERROR|FAIL\b|FAILED|nerrors=[1-9]')
+ANSI = re.compile(r'\x1b\[[0-9;]*m')
+STACK_LINE = re.compile(r'telephony: |<[0-9a-f]{4}> ')
 
 TRACE_WRITE = re.compile(r'^\[\s*([0-9.]+)\]\s+\[GPIO\]\s+WRITE\[4\]\s+' + PM_WADOG_REG +
                          r':\s+([0-9A-Fa-f]{8})')
@@ -164,8 +166,12 @@ def check_fw89(con, a, failures):
     if a.idle:
         before = len(con.text())
         emu_ok('wait', con.name, '--seconds', a.idle)
-        if con.text()[before:].strip():
-            failures.append(f'output while idle: {con.text()[before:].strip()[:80]!r}')
+        # The telephony stack (every FW89 image, D66) logs and reports while the rest is idle:
+        # its own lines, "telephony: ..." and Osmocom's "<00xx> file:line ...".
+        other = [line for line in ANSI.sub('', con.text()[before:]).splitlines()
+                 if line.strip() and not STACK_LINE.match(line.strip())]
+        if other:
+            failures.append(f'output while idle: {other[0][:80]!r}')
 
 
 def check(a, base):

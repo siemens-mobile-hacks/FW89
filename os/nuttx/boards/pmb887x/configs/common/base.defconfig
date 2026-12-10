@@ -41,3 +41,7 @@ CONFIG_START_MONTH=12
 CONFIG_START_YEAR=2026
 CONFIG_UART0_BAUD=115200
 CONFIG_UART0_SERIAL_CONSOLE=y
+# A stdio stream's buffer holds a whole console line: one write() each, which the serial driver
+# keeps together (its transmit lock), so other threads' lines (the telephony stack's log) never
+# land inside one. NuttX's default, 64 bytes, split every longer line.
+CONFIG_STDIO_BUFFER_SIZE=256

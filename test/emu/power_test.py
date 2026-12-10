@@ -266,11 +266,13 @@ def check_boot(phone, failures):
     """The first start: the boot screen from right after powerd until the start is done."""
     idle = phone.wait(rb'ui: shown home keys', 0, 30)
     log = phone.log()
-    at = {k: log.find(k) for k in (b'ui: shown home+boot', b'fw89_main: powerd',
+    # The trace's tail: hal_log's syslog lines reach the UART beside the console driver's buffer
+    # and can split a line of it ("ui: shown<another line>home+boot keys 0").
+    at = {k: log.find(k) for k in (b'home+boot keys', b'fw89_main: powerd',
                                    b'fw89_main: dsp', b'fw89_main: mediad')}
     print(f'boot: offsets in the log {dict((k.decode(), v) for k, v in at.items())}, idle at '
           f'{idle.start() if idle else None}', flush=True)
-    if not 0 <= at[b'fw89_main: powerd'] < at[b'ui: shown home+boot'] < at[b'fw89_main: dsp']:
+    if not 0 <= at[b'fw89_main: powerd'] < at[b'home+boot keys'] < at[b'fw89_main: dsp']:
         failures.append('boot: the boot screen did not come between powerd and the DSP')
     if not idle or idle.start() < at[b'fw89_main: mediad']:
         failures.append('boot: the idle screen came before the start was done (or never)')
