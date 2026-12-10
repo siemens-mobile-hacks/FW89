@@ -230,12 +230,12 @@ if(OSMO_PORT STREQUAL "nuttx")
 	# Calls go through the mobile app's MNCC handler (l23_call.c); the modem app has none.
 	target_sources(l23_common PRIVATE "${port}/l1ctl_inproc.c" "${port}/l23_status.c"
 		"${port}/l23_sim.c")
-		if(NOT FW89_TELEPHONY STREQUAL "modem")
+	if(NOT FW89_TELEPHONY STREQUAL "modem")
 		target_sources(l23_common PRIVATE "${port}/l23_call.c")
 	else()
 		target_sources(l23_common PRIVATE "${port}/l23_call_none.c")
 	endif()
-		target_include_directories(l23_common PUBLIC "${port}/api")
+	target_include_directories(l23_common PUBLIC "${port}/api")
 	if(FW89_TELEPHONY STREQUAL "both")
 		# The mobile app's l23_app_info has no TUN callback; the APNs take the modem app's
 		# (the one app_modem.c defines below under its own name).
@@ -300,12 +300,12 @@ if(OSMO_PORT STREQUAL "nuttx" AND FW89_TELEPHONY STREQUAL "both")
 	# sync call is the port's: the packet channel is released and the camp goes on.
 	set_source_files_properties("${modem}/grr.c" PROPERTIES COMPILE_DEFINITIONS
 		"modem_sync_to_cell=osmo_l23_gprs_pdch_release")
-
+endif()
 
 if(OSMO_PORT STREQUAL "nuttx")
 	# Each app's main() becomes osmo_<app>_main(), which FW89 starts in a thread
 	# (services/telephony).
-		osmo_lib(l23_mobile_main "${l23}/src/mobile" main.c)
+	osmo_lib(l23_mobile_main "${l23}/src/mobile" main.c)
 	target_compile_definitions(l23_mobile_main PRIVATE main=osmo_mobile_main)
 	target_link_libraries(l23_mobile_main PUBLIC l23_mobile)
 	if(FW89_TELEPHONY STREQUAL "both")
@@ -343,5 +343,4 @@ else()
 	foreach(t osmo_mobile osmo_modem osmo_virtphy)
 		target_link_libraries(${t} PRIVATE osmo_flags pthread m)
 	endforeach()
-endif()
 endif()
