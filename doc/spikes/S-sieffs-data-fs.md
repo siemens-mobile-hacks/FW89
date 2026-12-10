@@ -86,7 +86,8 @@ a call (the 3 MB file 83,770 on the EL71, 236,440 on the S75).
   entry left a file listed but not openable (`sieffs/doc/differences.md`).
 - **The stock file system's weaknesses** (the report, section 10): cleanup of every block with
   deleted records at boot, minutes of erasing, and a crash when no spare block is left. sieffs
-  does nothing at boot and reserves a block's worth of capacity; a volume filled to the end
+  reclaims nothing at boot (its mount writes only what the stock firmware's would after a cut of
+  power) and reserves a block's worth of capacity; a volume filled to the end
   refuses the file that does not fit and stays mounted.
 - **The report's littlefs settings** (prog_size, metadata_max, lookahead) do not apply.
 
@@ -133,7 +134,7 @@ of the stock `FFS_0`'s size (`sieffs` `tests`).
   and keeps an empty root; its first-boot row above is FW89's own files.
 - **Boot on a filled disk** costs the stock firmware thousands of operations in its first
   seconds (3,827 on the EL71, 10,602 on the S75: its cleanup of blocks with deleted records),
-  and a block now and then; sieffs reads at mount and writes nothing.
+  and a block now and then; sieffs reads at mount and writes nothing unless a cut of power left something to repair.
 - Not comparable: the OBEX transfer itself ran at 10 KB/s (the 3 MB file in 4 min 44 s), which is
   the emulator's serial link and not the file system's speed.
 
@@ -172,10 +173,18 @@ on all 49 and lists what the driver lists, and its free space after boot follows
 Two cases differ:
 
 - Where a cut leaves two complete records of one id (between the firmware's own W1 steps 5 and
-  6: the new record written, the old one's entry not yet cleared), the firmware reads the old
-  one and the driver the new one, until the file is written again. Four images (a replace, a
-  new file, a rename). Nothing is lost either way. Whether the driver should take the
-  firmware's choice is open: its rule is not established.
+  6: the new record written, the old one's entry not yet cleared), the firmware read the old
+  one and the driver the new one. Four images (a replace, a new file, a rename). The firmware's
+  mount keeps the record it finds first, in the order of its block table, and deletes the other
+  (`sieffs/doc/stock-ffs.md`, W4); the driver now does the same.
+- **Found from the decompilation since, and fixed:** the stock firmware's mount restarts the
+  phone, at every boot, on an entry left at FC or F0 with another entry under it, on a second
+  id found twice, and on a few more states (W5). The driver counted a cut entry dead and wrote
+  the next record under it: after a cut in a record's data, any further write of the driver
+  made a volume the stock firmware cannot boot on (77 of the 325 cut points of the driver's
+  power test on the EL71's layout, 75 on the S75's). The driver's mount now writes what the
+  firmware's boot writes after a cut (W2, W4, B4), and its tests check every volume they leave,
+  after first and second cuts, against a model of the firmware's mount.
 - A rename cut after its sixth operation: both list the new name, the firmware cannot read the
   file, the driver reads it whole. Whether the firmware's own rename cut at that point does the
   same is not checked.

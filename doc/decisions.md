@@ -1013,3 +1013,10 @@ littlefs:*
 - Open for the owner: whether `/data` should take sieffs by default; until then it is a build
   option, and the settings and caches keep their safe-update scheme (D28), which the driver's
   writes do not need but do not break.
+- *2026-12-10, from the owner's "parity with the firmware, full disk-level compatibility":* the
+  driver's mount writes what the stock firmware's boot writes after a cut of power, and only
+  then: a cut entry deleted, the second of two records of one id deleted, a cut format or
+  reclaim finished (`sieffs/doc/stock-ffs.md`, W2, W4, B4). Without it, a cut in a record's data
+  followed by any write of FW89 left a volume the stock firmware restarts on at every boot (W5).
+  The scan follows the phone's block table: `first=32` for the S75's `FFS_0` under
+  `--data-stock`. The mount log says how many repairs it made.

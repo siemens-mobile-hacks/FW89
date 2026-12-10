@@ -176,7 +176,7 @@ new file mode 100644
 index 0000000000..7bd8dca4d9
 --- /dev/null
 +++ b/fs/sieffs/sieffs_vfs.c
-@@ -0,0 +1,1311 @@
+@@ -0,0 +1,1317 @@
 +/****************************************************************************
 + * fs/sieffs/sieffs_vfs.c
 + *
@@ -1098,6 +1098,11 @@ index 0000000000..7bd8dca4d9
 +        {
 +          fs->nblocks = strtoul(token + 7, NULL, 0);
 +        }
++      else if (!strncmp(token, "first=", 6))
++        {
++          /* The block the phone's block table lists first: the order of the mount's scan. */
++          cfg->scan_first = strtoul(token + 6, NULL, 0);
++        }
 +      else
 +        {
 +          return -EINVAL;
@@ -1278,9 +1283,10 @@ index 0000000000..7bd8dca4d9
 +
 +  if (ret == OK)
 +    {
-+      syslog(LOG_INFO, "sieffs: %lu blocks of %lu KiB, %u records%s%s\n",
++      syslog(LOG_INFO, "sieffs: %lu blocks of %lu KiB, %u records, %u repaired%s%s\n",
 +             (unsigned long)fs->flash.nblocks, (unsigned long)(fs->flash.block_size >> 10),
-+             (unsigned)fs->vol.nrecords, fresh ? ", formatted on mount" : "",
++             (unsigned)fs->vol.nrecords, (unsigned)fs->vol.repairs,
++             fresh ? ", formatted on mount" : "",
 +             fs->vol.readonly ? ", READ ONLY (damaged)" : "");
 +    }
 +
