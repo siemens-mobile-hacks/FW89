@@ -995,7 +995,12 @@ littlefs:*
 - Against the findings of the `/data` report (S-lfs-block-size): measured with that spike's
   scenario and NOR trace replay, [spikes/S-sieffs-data-fs.md](spikes/S-sieffs-data-fs.md). The
   EL71's program regions: 88,240 programs, none refused. The 200 small files fit (two blocks);
-  no phase erased a block. Worse than littlefs: about 28 times the programs for a 3 MB file.
+  no phase erased a block. Against the stock firmware writing the same files over OBEX: a 3 MB
+  file costs the driver 83,770 programs against the firmware's 48,402 on the EL71, 236,440
+  against 25,265 on the S75, the widest gap of the comparison.
+- The capacity and free space of `df` are told as the stock firmware tells them over OBEX, to the
+  byte on the same disk (the EL71: 17,573,880 and 6,435,064); the driver's write limit is wider
+  than what it reports.
 - Verified in the emulator: `test/emu/nor_data.py --data-fs sieffs` passes on both boards (a
   preloaded volume mounted without formatting, files kept over restarts, `fw89 rww` without a
   lost tick, 8 power cuts each with every file old or new, `fw89img verify`). The emulator does
