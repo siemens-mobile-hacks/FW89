@@ -15,6 +15,9 @@ void hal_pmic_wdt_take_over(void);
 /* 104 MHz (doc/hw/clocks.md), then flash timings and SDRAM (doc/hw/ebu-sdram.md). */
 HAL_RAMFUNC void hal_boot_clocks(void);
 HAL_RAMFUNC void hal_boot_ebu(void);
-/* RAM boot (doc/ramboot.md): SDRAM self-refresh around the clock switch, then the flash windows. */
+/* Then the CPU and AHB to 208 MHz, the EBU staying at 104 MHz on the PLL. */
+HAL_RAMFUNC void hal_boot_clock_208(void);
+/* SDRAM self-refresh around a clock switch (RAM boot: the first, doc/ramboot.md; every boot: the
+   208 MHz one). RAM boot then sets the flash windows. */
 HAL_RAMFUNC void hal_boot_sdram_self_refresh(bool enter);
 HAL_RAMFUNC void hal_boot_ebu_ram(void);

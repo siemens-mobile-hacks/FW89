@@ -5,7 +5,7 @@
 
 For one board and configuration: builds the image (tools/fw89.py build) and a flash from the
 user's fullflash, boots it with the serial console and a GPIO trace, and checks
-  - the banner "FW89 <git id> board=<b> hwid=<n> cpu=104 os=nuttx" within --banner-timeout
+  - the banner "FW89 <git id> board=<b> hwid=<n> cpu=208 os=nuttx" within --banner-timeout
     seconds of wall-clock time, then "FIQ selftest OK" (nsh only);
   - nsh: the NSH prompt; then, as asked,
       --uptime S  /proc/uptime advances within 1% of wall-clock time over S seconds;
@@ -172,6 +172,9 @@ def check(a, base):
     failures = []
     board, config = a.board, a.config
     out = ROOT / 'build' / (f'{board}-debug' if a.debug else board)
+    if config == 'nsh':
+        # NuttX's own image has no Java VM: fw89.py builds it into the -nojava directory.
+        out = out.with_name(out.name + '-nojava')
     if not a.no_build:
         run([sys.executable, str(ROOT / 'tools/fw89.py'), 'build', '--board', board,
              '--config', config] + (['--debug'] if a.debug else []))
@@ -196,7 +199,7 @@ def check(a, base):
         subprocess.run(EMU + ['stop', con.name], cwd=ROOT)
 
     lines = [l.rstrip('\r') for l in con.text().splitlines()]
-    banner = re.compile(rf'^FW89 [0-9a-f]{{8}}(-dirty)? board={board} hwid={hwid} cpu=104 '
+    banner = re.compile(rf'^FW89 [0-9a-f]{{8}}(-dirty)? board={board} hwid={hwid} cpu=208 '
                         r'os=nuttx$')
     if not lines or not banner.match(lines[0]):
         failures.append(f'first line is not the banner: {lines[:1]}')

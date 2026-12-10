@@ -33,7 +33,7 @@ release, 3.24 MB debug; bare 4.8 KB.
 | Linked at | 0xA0080000 (XIP), RAM at 0xA8000000 | everything at 0xA8000000; loaded at 0xB0000000 and moved there by head.S |
 | Start | stock bootcore | boot ROM, bsp preloader (SDRAM set up, 26 MHz, [hw/uart-boot.md](hw/uart-boot.md)) |
 | SDRAM | FW89 programs it | preloader's settings kept; window moved 0xB0000000 → 0xA8000000 from SRAM |
-| Clock switch to 104 MHz | from SRAM | from SRAM with SDRAM in self-refresh, EBU_CON kept |
+| Clock switch to 104 MHz, then 208 MHz | from SRAM | from SRAM with SDRAM in self-refresh, EBU_CON kept |
 | Flash chip selects | burst mode, read configuration written | asynchronous stock timing, **write-protected** (BUSCON WRITE), no flash command at all |
 | MMU | data region uncached read/write | **whole flash read-only** |
 | PMIC watchdog | pin driven low then high | pin level kept, first toggle 1 s later ([hw/uart-boot.md](hw/uart-boot.md) fact 13) |

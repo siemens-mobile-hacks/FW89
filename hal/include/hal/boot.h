@@ -16,8 +16,8 @@
 /*
  * Called by head.S in SVC mode with IRQ and FIQ masked and a stack in SRAM. Switches the SCU
  * watchdog off, takes over the PMIC watchdog pin, copies .ramfunc to SRAM and, from there, brings
- * the clocks to 104 MHz and sets up the flash timings and SDRAM. Uses no .data or .bss, so it
- * runs before SDRAM exists. Returns HAL_BOOT_* flags.
+ * the clocks to 104 MHz, sets up the flash timings and SDRAM, then moves the CPU to 208 MHz.
+ * Uses no .data or .bss, so it runs before SDRAM exists. Returns HAL_BOOT_* flags.
  */
 uint32_t hal_boot_early(void);
 

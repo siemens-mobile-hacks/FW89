@@ -57,8 +57,28 @@ HAL_RAMFUNC void hal_boot_clocks(void) {
 	CGU_CON2 = CGU_CON2_EBU_CLKSEL_AHB | CGU_CON2_AFC32K_EN;
 }
 
+#define EBUCLC2_REQUEST BIT(0)
+#define EBUCLC2_READY   BIT(4)
+
+/*
+ * clocks.md fact 8, the stock EL71's and the bsp flasher89's 208 MHz mode: the EBU moves from the
+ * AHB to the PLL's 104 MHz first (SDRAM in self-refresh around the handshake, as flasher89 does),
+ * then the AHB and the CPU to PHASE2 (CON0_PHASES already sets it to 208 MHz). The peripheral
+ * domains stay on PLL / 2.
+ */
+HAL_RAMFUNC void hal_boot_clock_208(void) {
+	hal_boot_sdram_self_refresh(true);
+	CGU_CON2 = (CGU_CON2 & ~CGU_CON2_EBU_CLKSEL) | CGU_CON2_EBU_CLKSEL_PLL;
+	SCU_EBUCLC2 |= EBUCLC2_REQUEST;
+	while ((SCU_EBUCLC2 & EBUCLC2_READY) == 0)
+		;
+	hal_boot_sdram_self_refresh(false);
+	CGU_OSC |= CGU_OSC_PHASE2_POWER_UP | CGU_OSC_PHASE2_BYPASS_N;
+	CGU_CON1 = (CGU_CON1 & ~CGU_CON1_AHB_CLKSEL) | CGU_CON1_AHB_CLKSEL_PHASE2;
+}
+
 void hal_clock_ms_pll(bool on) {
-	/* The mixed-signal domain from the PLL (104 MHz): the DSP's modulator clocks one symbol out
+	/* The mixed-signal domain from the PLL (104 MHz, not the AHB's 208): the DSP's modulator clocks one symbol out
 	 * every 384 MS cycles (emulator MODULATOR_MS_CYCLES_PER_WORD), so 270.833 ksymbol/s needs
 	 * the PLL; the stock's 208 MHz mode selects it (clocks.md fact 8). */
 	uint32_t con2 = CGU_CON2 & ~CGU_CON2_MS_CLKSEL;

@@ -78,6 +78,12 @@ Values are identical on both phones.
 - Move to 208 MHz only after SDRAM works, using fact 8's order (EBU to the PLL first), and only on
   the EL71 until the S75 is verified.
 
+**FW89 at 208 MHz (D65), `hal_boot_clock_208()`:** after the EBU sequence, on both phones: SDRAM
+self-refresh entry, CGU_CON2.EBU_CLKSEL = PLL, SCU_EBUCLC2 bit 0 and wait for bit 4 (the bsp's
+handshake), self-refresh exit, CGU_OSC |= PHASE2 power-up and bypass-off, CGU_CON1.AHB_CLKSEL =
+PHASE2. End state: CGU_OSC = 0x00030505, CON1 = 0x00420002, CON2 = 0x00002020; CPU = AHB =
+208 MHz, EBU 104 MHz, fSYS = FPI1 = AHB_PER = 52 MHz.
+
 **FW89 (T1.3), `hal/src/boot/clock.c`:** steps 1–7, 9, 10 and 12 with the values above, from SRAM,
 followed directly by the EBU sequence ([ebu-sdram.md](ebu-sdram.md)). Without step 8, CLK48M stays
 on its handover source (the oscillator, CGU_CON2 = 0x00002070 at the end); without step 11 the DMA
@@ -107,4 +113,5 @@ FPI1 = 52 MHz (BG 27, FDV 508) before the first output.
   architecture and does it from SRAM.
 - The meaning of the SCU_EBUCLC1/EBUCLC2 bits beyond "bit 0 requests, bit 4 is ready". Both work
   (stock, bsp); the difference between them is unknown.
-- Whether the S75 hardware runs reliably at 208 MHz. Its stock firmware never uses it.
+- Whether the S75 hardware runs reliably at 208 MHz. Its stock firmware never uses it; the owner
+  says it does, and FW89 runs it there (D65).

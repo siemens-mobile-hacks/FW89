@@ -209,14 +209,6 @@ HAL_RAMFUNC void hal_boot_ebu(void) {
 }
 #else /* FW89_RAMBOOT */
 
-/* Puts the SDRAM into self-refresh or takes it out (the bsp's flasher89 clocks.c). */
-HAL_RAMFUNC void hal_boot_sdram_self_refresh(bool enter) {
-	uint32_t cmd = enter ? EBU_SDRMREF_SELFREN : EBU_SDRMREF_SELFREX;
-
-	EBU_SDRMREF(0) |= cmd;
-	EBU_SDRMREF(0) &= ~cmd;
-}
-
 /*
  * After hal_boot_clocks(), from SRAM. CS1 (SDRAM, already moved to 0xA8000000 by head.S) is left
  * alone. Every flash window is write-protected (BUSCON WRITE, fact 19).
@@ -250,3 +242,11 @@ HAL_RAMFUNC void hal_boot_ebu_ram(void) {
 	EBU_ADDRSEL(3) = CS3_WINDOW | ENABLE;
 }
 #endif /* FW89_RAMBOOT */
+
+/* Puts the SDRAM into self-refresh or takes it out (the bsp's flasher89 clocks.c). */
+HAL_RAMFUNC void hal_boot_sdram_self_refresh(bool enter) {
+	uint32_t cmd = enter ? EBU_SDRMREF_SELFREN : EBU_SDRMREF_SELFREX;
+
+	EBU_SDRMREF(0) |= cmd;
+	EBU_SDRMREF(0) &= ~cmd;
+}

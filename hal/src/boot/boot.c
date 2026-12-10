@@ -32,6 +32,7 @@ static void copy_ramfunc(void) {
 static HAL_RAMFUNC void clocks_and_memory(void) {
 	hal_boot_clocks();
 	hal_boot_ebu();
+	hal_boot_clock_208();
 }
 #else
 /*
@@ -47,6 +48,7 @@ static HAL_RAMFUNC void clocks_and_memory(void) {
 	EBU_CON = ebu_con;
 	hal_boot_sdram_self_refresh(false);
 	hal_boot_ebu_ram();
+	hal_boot_clock_208();
 }
 #endif
 

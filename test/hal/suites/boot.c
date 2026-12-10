@@ -29,10 +29,10 @@ struct reg {
 #define REG(r, v) {#r, &(r), (v)}
 
 static const struct reg clock_regs[] = {
-        REG(CGU_OSC, 0x00030101),
+        REG(CGU_OSC, 0x00030505),
         REG(CGU_CON0, 0x1120080B),
-        REG(CGU_CON1, 0x00220002),
-        REG(CGU_CON2, 0x00002070),
+        REG(CGU_CON1, 0x00420002),
+        REG(CGU_CON2, 0x00002020),
         REG(CGU_CON3, 0x00000302),
         REG(STM_CLC, 0x001A1A14),
 };
@@ -110,7 +110,7 @@ HALTEST_SUITE(boot) {
 	tap_ok((c & (SCTLR_M | SCTLR_C | SCTLR_V)) == 0 && (c & SCTLR_I) != 0,
 	        "MMU and D-cache off, I-cache on, low vectors (SCTLR %08x)", (unsigned)c);
 
-	tap_eq_u32("hal_clock_cpu_hz is 104 MHz", 104000000, hal_clock_cpu_hz());
+	tap_eq_u32("hal_clock_cpu_hz is 208 MHz", 208000000, hal_clock_cpu_hz());
 	tap_eq_u32("hal_clock_fpi1_hz is 52 MHz", 52000000, hal_clock_fpi1_hz());
 	tap_ok((CGU_STAT & CGU_STAT_LOCK) != 0, "the PLL is locked");
 	check_regs(clock_regs, sizeof(clock_regs) / sizeof(clock_regs[0]));

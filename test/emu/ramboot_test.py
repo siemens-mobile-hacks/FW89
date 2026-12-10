@@ -80,7 +80,7 @@ UI_UP = {'el71': r'fw89_main: ui 0', 's75': r'fw89_main: ui -19'}
 TIME_LINE = r'time: now=(\d+) rtc=(\d+)'
 TIME_SPAN_S = 30  # between the two "fw89 time" lines
 GPTU_HZ = 26000000  # FPI2 on the oscillator, as the emulator models it
-BANNER = r'FW89 [0-9a-f]{8}(-dirty)? board=BOARD hwid=\d+ cpu=104 .*ram-boot \(flash read-only\)'
+BANNER = r'FW89 [0-9a-f]{8}(-dirty)? board=BOARD hwid=\d+ cpu=208 .*ram-boot \(flash read-only\)'
 SPEED = {'bare': 115200, 'fw89': 921600}
 KEYS = {'el71': [('up', 'NAV_UP'), ('2', 'NUM2')], 's75': [('up', 'NAV_UP'), ('2', 'NUM2')]}
 TONE_HZ = 440

@@ -85,7 +85,7 @@ def check(board, heartbeats, base, name, banner_timeout, build):
     rundir = ROOT / 'build/run' / name
     lines = [l.rstrip('\r') for l in (rundir / 'serial.log').read_text(errors='replace')
              .splitlines()]
-    banner = re.compile(rf'^FW89 [0-9a-f]{{8}}(-dirty)? board={board} hwid={hwid} cpu=104 '
+    banner = re.compile(rf'^FW89 [0-9a-f]{{8}}(-dirty)? board={board} hwid={hwid} cpu=208 '
                         r'sdram=16$')
     expected = ['SDRAM OK 16'] + [f'HB {n}' for n in range(1, heartbeats + 1)]
     if not lines or not banner.match(lines[0]):

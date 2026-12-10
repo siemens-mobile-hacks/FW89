@@ -1204,3 +1204,17 @@ GPRS): "Both".*
   network D63 shows it with the mobile image), the routing area update after a cell
   reselection, and a transfer cut by a dedicated channel.
 
+## D65. The CPU runs at 208 MHz on both phones
+
+*Owner, 2026-12-10: "Let's set the CPU to 208 MHz, the hardware supports it."*
+
+- **`hal_boot_early()` ends at 208 MHz:** after the flash timings and SDRAM, the EBU moves from
+  the AHB to the PLL's 104 MHz (SDRAM in self-refresh around the SCU_EBUCLC2 handshake), then
+  the AHB and the CPU to phase shifter 2 (208 MHz). This is the stock EL71's mode and the bsp
+  flasher89's, validated on hardware ([hw/clocks.md](hw/clocks.md) facts 8 and 9). fSYS, FPI1
+  and AHB_PER stay at PLL / 2 (52 MHz), the EBU at 104 MHz, FPI2 and the STM as they were, so
+  no peripheral clock, baud rate or flash timing changes; time is the STM's (D47).
+- **The S75 too:** its stock firmware never selects 208 MHz (clocks.md fact 10), but the owner
+  says the hardware runs it; the first hardware run of an image with this change confirms it.
+- The boot banners say `cpu=208`, and the HAL boot suite checks the new CGU values.
+
