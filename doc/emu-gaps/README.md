@@ -74,6 +74,7 @@ added three.
 | [2026-12-06-ebu-sdram-timing-not-modelled.md](2026-12-06-ebu-sdram-timing-not-modelled.md) | el71, s75 | The SDRAM controller and bus timings are not modelled |
 | [2026-12-06-s75-mp3-playback-halts.md](2026-12-06-s75-mp3-playback-halts.md) | s75 | Stock MP3 playback halts the firmware |
 | [2026-12-07-s75-loudspeaker-gain-not-captured.md](2026-12-07-s75-loudspeaker-gain-not-captured.md) | s75 | The WAV capture doesn't follow the loudspeaker gain (PMIC 0x50), and equal settings vary by 2–4 dB: the S75's volume can't be checked |
+| [2026-12-10-cell-network-closes-host-on-phone-data.md](2026-12-10-cell-network-closes-host-on-phone-data.md) | el71 | The built-in cell's user-mode network ends the host connection when the phone sends a second data segment during a download, and acknowledges the phone's data late |
 
 Not a gap: older automation scripts use `PMB887X_KEYSEQ`, which the current emulator no longer
 supports; the scripts are outdated.

@@ -253,19 +253,23 @@ python3 tools/emu/emu.py serial NAME --send '\r' --expect 'browser: (loaded|fail
 ## Open
 
 - GPRS, in the emulator's cell: a page by address loads (`http://10.0.2.2:18099/`), and so
-  does a page by name with TLS when the answer is small: against a TLS server on the host
-  (a certificate of the phone's test CA for the host's address) the browser loaded a 20-byte
-  page over TLS 1.3, the handshake taking about 13 s end to end. What does not work yet is
-  data in both directions at once. With an 8 KiB answer (or with the 4–6 KB flight of an
-  internet server) the downlink streams at about 4 KiB/s, and the uplink barely gets through
-  while it does: the packet layer asked for uplink capacity every 0.36 s, an uplink transfer
-  timed out on its grant (T3180), and the last 15 bytes of the request, a second TLS record
-  sent once the answer was coming, were never acknowledged (traced: retransmitted for as long
-  as the download ran). The browser waits in that send for its 20 s, reads nothing meanwhile,
-  and ends with *No answer in time*; the internet servers close the connection instead. This is
-  layer 1's scheduling with a downlink and an uplink transfer up together, the next thing to
-  work on for GPRS; the `--gprs` test above stays red until then. The DNS servers of a
-  context come from its PCO (above). The fetch thread runs below the UI and mediad (priority
+  does a page by name with TLS when the phone sends nothing while the answer comes: against a
+  TLS server on the host (a certificate of the phone's test CA for the host's address) the
+  browser loaded a 20-byte page over TLS 1.3 in about 40 s, 13 s of them the handshake. What
+  does not work is a fetch in which the phone sends a second data segment during the download,
+  and the browser's own `https://` request is one: its 190 bytes go out as two TLS records, so
+  as two segments. With an 8 KiB answer the second one reaches the cell intact six times in
+  19 s and is never acknowledged; the browser waits in that send for its 20 s, reads nothing
+  meanwhile, and ends with *No answer in time*. The cause is in the emulator: its user-mode
+  network ends its connection to the host application when that segment arrives, and
+  acknowledges the phone's data seconds late
+  ([emu-gaps/2026-12-10-cell-network-closes-host-on-phone-data.md](emu-gaps/2026-12-10-cell-network-closes-host-on-phone-data.md)).
+  FW89 does not work around it (D62), so the `--gprs` test above stays red until the emulator
+  is fixed. What the air shows of the phone itself: a turn of a download takes about 4 s (one
+  1440-byte segment a round trip, about 370 B/s; the phone receives every other block, and
+  each transfer of the phone's own costs a channel request, a single-block request and an
+  assignment), and the first segment of the request is at the host application within 10 ms of
+  reaching the cell. The DNS servers of a context come from its PCO (above). The fetch thread runs below the UI and mediad (priority
   80): the handshake computes for seconds without blocking, and at the UI's priority it kept
   powerd from its heartbeat until the watchdog switched the phone off. TCP's first
   retransmission timeout is 10 s in telephony builds (`CONFIG_NET_TCP_RTO`): the round trip
