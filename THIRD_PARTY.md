@@ -9,7 +9,9 @@ These rules come from [doc/decisions.md](doc/decisions.md) D6.
   domain. Fonts may be OFL.
 - **GPL-2.0-or-later** is used only when no permissive option exists, and only with the owner's
   agreement. Linked with NuttX (Apache-2.0), it makes the firmware binary GPLv3.
-- **GPL-2.0-only** code is never linked into the same binary as NuttX.
+- **GPL-2.0-only** code is never linked into the same binary as NuttX. One exception, by the
+  owner's decision (D61): phoneME, the J2ME VM, which makes the image that contains it
+  GPL-2.0 as a whole.
 - **No Siemens, BenQ or Infineon code or data** is ever committed. The DSP startup stream is read
   from the user's fullflash at build time.
 - **Every component is listed here** with its license, its location, and what FW89 uses it for. A
@@ -68,7 +70,7 @@ Reference only, never compiled in: minimp4 (CC0), elfloader3-linux.
 |---|---|---|---|
 | OsmocomBB `layer23` (mobile, modem), libosmo-gprs, libosmocore, talloc | layer23 and libosmocore GPL-2.0-or-later with some AGPL-3.0-or-later files (all of layer23's `modem/`); libosmo-gprs AGPL-3.0-or-later with GPL-2.0-or-later CSN.1/RLC parts, LGPL-2.1-only `v42bis.c` and BSD-like `slhc.c`; libosmocore's milenage/kdf GPL-2.0 or BSD (BSD taken); talloc LGPL-3.0-or-later. Nothing GPL-2.0-only is linked (`crc16.c`, `isdnhdlc.c`, `hashtable.h`, `jhash.h` left out) | Telephony upper stack (D30), only in builds with `--telephony`: `third_party/osmocom/` is FW89's build and NuttX port (MIT), the sources are fetched at pinned commits by `tools/telephony/fetch_osmocom.py` | A telephony image is AGPL-3.0 as a whole (D30); the default image doesn't contain it. File-level inventory and pins in [doc/spikes/S8.3-osmocom.md](doc/spikes/S8.3-osmocom.md); submodules proposed for G1 |
 | Osmocom network elements (osmo-stp, -hlr, -mgw, -msc, -bsc, -bts-virtual, -pcu, -sgsn) and OsmocomBB `virtphy` | AGPL-3.0-or-later and GPL-2.0-or-later | Host test network (`tools/telephony/hostnet/`): the elements from the osmocom-latest apt repository, `virtphy` built from the fetched osmocom-bb with one local patch | Test tools, never linked or shipped (S8.3) |
-| phoneME Feature | GPL-2.0-only | J2ME (D16) | Cannot share a binary with Apache NuttX; the owner accepts settling this before J2ME ships |
+| phoneME Feature | GPL-2.0-only | J2ME (D16) | In `--java` images by the owner's decision (D61): such an image is GPL-2.0 as a whole, and About > Licenses says so |
 
 ## Patents
 

@@ -170,6 +170,15 @@ def plain(text):
     return re.sub(r'\n{3,}', '\n\n', '\n'.join(out)).strip() + '\n'
 
 
+# With phoneME (GPL-2.0-only) in the image the firmware as a whole is under the GPL: the entry
+# of FW89, whose own code is MIT, says so first (D61).
+IMAGE_LICENSE = ("FW89's own code is under the MIT License below. This image also contains "
+                 "phoneME, which is GPL-2.0-only, so the firmware as a whole is under the GNU "
+                 "General Public License version 2 (D61 in doc/decisions.md); its text is the "
+                 "entry of phoneME Feature.\n")
+IMAGE_LICENSE_SHORT = 'MIT; this image: GPL-2.0'
+
+
 def components(manifest, density, telephony, osmocom, members, java=False):
     for c in manifest['component']:
         when = c.get('when', 'always')
@@ -194,6 +203,9 @@ def components(manifest, density, telephony, osmocom, members, java=False):
             if c.get('apache_only'):
                 text = apache_only(text)
             texts.append(plain(text))
+        if java and c['row'] == 'FW89':
+            yield c['name'], IMAGE_LICENSE_SHORT, IMAGE_LICENSE + '\n'.join(texts)
+            continue
         yield c['name'], c['license'], '\n'.join(texts)
 
 

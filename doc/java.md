@@ -13,21 +13,23 @@ keys.
   ([PROVENANCE](../third_party/j2me/PROVENANCE)).
 - **It is GPL-2.0-only.** `legal/license.txt` is GPLv2 with no "or any later version" and no
   Classpath exception. Sun's "Assembly Exception" covers only Sun's own binary modules.
-- So an image with the VM is a GPL-2.0 work. **The owner defers the question how J2ME ships**
-  and expects to move FW89 to the GPL ([D61](decisions.md)); nothing here waits for it. Until
-  then the VM is in `--java` images only and FW89's own code stays MIT.
+- So an image with the VM is a GPL-2.0 work. **The owner's decision ([D61](decisions.md),
+  2026-12-09): "for now just ship it in the image."** An image with the VM ships as GPL-2.0
+  as a whole; About > Licenses says so in such an image. FW89's own code stays MIT. The VM
+  is built only on request (`--java`, which needs JDK 8); whether the default build gets it
+  too is open.
 
 ## What is in the tree
 
 | Piece | Where | State |
 |---|---|---|
-| phoneME (CLDC VM, CLDC class library, PCSL, preverifier) | `third_party/phoneme` (submodule) | pinned, with five build patches (`third_party/j2me/patches`) |
+| phoneME (CLDC VM, CLDC class library, PCSL, preverifier) | `third_party/phoneme` (submodule) | pinned, with seven build patches (`third_party/j2me/patches`) |
 | FW89's build of it | `tools/java/build_phoneme.py` | cross-builds for ARM against NuttX's headers; the VM is an interpreter (no dynamic compiler), its class library is ROMized |
 | FW89's MIDP 2.0 | `services/java/midp/src` (71 sources), `tools/java/build_midp.py` → `/data/java/lib/midp20.jar` | runs on the phone |
 | The VM's host | `services/java`: `vm.c` (the `JVMSPI_*` contract, the slave-mode loop), `javacall.c`, `midp.c` (the MIDP natives), `javad.c` (the daemon on the bus), `frame.c` | runs programs, again in the same boot |
 | The SDK | `fw89/java.h` (SDK 0.8): run, stop, status, output, key, frame; `FW89_EV_JAVA` | in every image; without the VM the calls fail with -ENOENT |
 | The app | `apps/j2me` ("Java"): the jars of `/data/java`; a CLDC program's output; a MIDlet's full-screen frame | in `--java` images, after the browser in the menu |
-| Tests | `test/java/*.jar` with `.jad` (`tools/java/build_midlets.py`); `test/host/java` (the host test with a golden) | on the phone and on the host |
+| Tests | `test/java/*.jar` with `.jad` (`tools/java/build_midlets.py`); `test/host/java` (the host test with a golden); `test/emu/java_test.py` | on the phone and on the host |
 
 ## What runs (EL71 and S75 in the emulator, debug `--java` images)
 
@@ -107,4 +109,4 @@ the screen on for a run of screenshots.
 
 1. Stock jars: what they need beyond FW89's MIDP (networking first, then `com.siemens.*`).
 2. The VM's dynamic compiler, once the instruction cache can be flushed from userland.
-3. The licence decision (D61): the owner's.
+3. Whether the default build gets the VM too (D61: it ships in `--java` images as it is).

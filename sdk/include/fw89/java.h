@@ -5,8 +5,8 @@
  * with fw89_java_output(); FW89_EV_JAVA (fw89/bus.h) says there is some, that the state changed
  * (fw89_java_status()) or that a MIDlet flushed a new frame (fw89_java_frame()).
  *
- * Only the opt-in --java prototype images have the VM (their whole firmware is then GPL-2.0):
- * on any other image fw89_java_run() fails with -ENOENT.
+ * Only --java images have the VM (their whole firmware is then GPL-2.0, D61): on any other
+ * image fw89_java_run() fails with -ENOENT.
  */
 #pragma once
 

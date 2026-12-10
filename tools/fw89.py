@@ -35,7 +35,7 @@ and the firmware formats it at boot. flash writes OUT/flash.bin and OUT/data.lfs
 OUT is build/<board> (release) or build/<board>-debug (--debug, NuttX config fw89-debug).
 --config nsh builds NuttX's own image with NSH for bring-up: OUT/nuttx-nsh.elf and .img.
 --java links phoneME's CLDC 1.1 VM with javad (services/java), FW89's host of it: the image is
-then GPL-2.0 as a whole (D61), a prototype for the emulator and not a release. OUT gets the
+then GPL-2.0 as a whole, which it ships as (D61). OUT gets the
 suffix -java, and tools/java/build_phoneme.py builds the VM into OUT/phoneme first (it needs
 JDK 8, a 32-bit host gcc and the arm-none-eabi toolchain). Without it nothing changes.
 

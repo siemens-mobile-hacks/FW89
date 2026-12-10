@@ -850,7 +850,8 @@ submodule. It also builds phoneME's preverifier into `build/tools/preverify`. Th
 class files of format 45.3, phoneME's preverifier) into `build/midp20/midp20.jar`, which
 `flash` puts into `/data/java/lib` (`build_midp.py --check` fails when the jar is not what the
 sources build), and CMake links everything through `third_party/j2me`. The image is then
-GPL-2.0 as a whole: for the emulator, not a release. Without `--java` nothing changes.
+GPL-2.0 as a whole, which is the owner's decision for such an image (D61). Without `--java`
+nothing changes.
 
 The VM takes class files of version 45.3 to 48 only (so JDK 8; a newer javac's output is
 rewritten before preverifying), its host generators run `-O0`, and phoneME's `preverify` must
