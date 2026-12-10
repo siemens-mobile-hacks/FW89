@@ -312,7 +312,9 @@ def check_no_lock_in_menu(phone, failures):
     elif m and b'+lock' in m.group(1):
         failures.append(f'menu: a key showed the unlock hint ({m.group(1)!r})')
     else:
-        print(f'menu: powerd: autolock, the UI stays unlocked ({state})', flush=True)
+        front = re.search(r'ui-state: [^\r\n]*', state or '')
+        print(f'menu: powerd: autolock, the UI stays unlocked '
+              f'({front.group(0) if front else "no ui-state"})', flush=True)
 
 
 def check_settings_kept(phone, failures):
