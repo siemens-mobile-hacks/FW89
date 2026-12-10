@@ -282,7 +282,7 @@ def both_pass(board, name, args):
 		# The page by address: a server of the test on the host (the emulator's network reaches it
 		# as 10.0.2.2). It starts after emu.py start, which clears the instance's directory.
 		www.mkdir(parents=True, exist_ok=True)
-		(www / "index.html").write_text("<html><body><p>FW89, GSM and GPRS in one image</p></body></html>\1")
+		(www / "index.html").write_text("<html><body><p>FW89, GSM and GPRS in one image</p></body></html>\n")
 		server = subprocess.Popen([sys.executable, "-m", "http.server", str(HTTP_PORT), "--bind", "0.0.0.0",
 		                           "--directory", str(www)], stdout=subprocess.DEVNULL,
 		                          stderr=subprocess.DEVNULL)
@@ -304,20 +304,31 @@ def both_pass(board, name, args):
 				failures.append(what)
 			return m
 
-		await_(r"Updating LOCI on SIM\r?\n", "no location update (Updating LOCI missing)", 600)
-		await_(r"telephony: registered [^\r\n]* number \+\d+\r?\n",
-		       "no registration with the SIM's number on the console", 60)
-		await_(r"Attach success[^\r\n]*\r?\n", "no GPRS attach (Attach success)", 300)
-		await_(r"Rx SM Activate PDP Context Accept[^\r\n]*\r?\n", "no PDP context (Activate PDP Context Accept)", 240)
+		# Each step needs the ones before it: a missing one ends the pass (or, for GPRS, skips the
+		# pages) instead of waiting out every later step's timeout.
+		# The line ends with layer23's colour code, not right after "SIM".
+		if not await_(r"Updating LOCI on SIM", "no location update (Updating LOCI missing)", 600) or \
+				not await_(r"telephony: registered [^\r\n]* number \+\d+\r?\n",
+				           "no registration with the SIM's number on the console", 60):
+			return failures
+		gprs = bool(await_(r"Attach success[^\r\n]*\r?\n", "no GPRS attach (Attach success)", 300) and
+		            await_(r"Rx SM Activate PDP Context Accept[^\r\n]*\r?\n",
+		                   "no PDP context (Activate PDP Context Accept)", 240))
 		start = phone.size()
-		if not emu_ok("serial", inst, "--send", r"fw89 net status\1", "--expect", r"net: OK",
-		              "--timeout", 20):
-			failures.append("no \"fw89 net status\" answer")
-		elif not phone.wait(re.compile(rb"net: if fw89tun0 (?!0\.0\.0\.0)(\S+) RUNNING"), start, timeout=10):
-			failures.append("the TUN has no address")
+		if gprs:
+			if not emu_ok("serial", inst, "--send", r"fw89 net status\r", "--expect", r"net: OK",
+			              "--timeout", 20):
+				failures.append("no \"fw89 net status\" answer")
+				return failures
+			if not phone.wait(re.compile(rb"net: if fw89tun0 (?!0\.0\.0\.0)(\S+) RUNNING"), start,
+			                  timeout=10):
+				failures.append("the TUN has no address")
+				gprs = False
 
 		def fetch(tag, start):
-			emu_ok("serial", inst, "--send", r"fw89 browser fetch http://10.0.2.2:%d/\1" % HTTP_PORT,
+			if not gprs:
+				return None
+			emu_ok("serial", inst, "--send", r"fw89 browser fetch http://10.0.2.2:%d/\r" % HTTP_PORT,
 			       "--expect", r"browser: OK", "--timeout", 20)
 			m = phone.wait(LOADED, start, timeout=240)
 			if not m:
@@ -331,20 +342,25 @@ def both_pass(board, name, args):
 			print(f"{board}: {strip(m.group(0).decode()).strip()[:110]}")
 		# The call, as an app dials it (the same request as the dialler's Call key).
 		start = phone.size()
-		if not emu_ok("serial", inst, "--send", r"fw89 call dial 1000\1",
+		if not emu_ok("serial", inst, "--send", r"fw89 call dial 1000\r",
 		              "--expect", r"telephony: call outgoing dialing 1000", "--timeout", 60):
 			failures.append("no 'telephony: call outgoing dialing 1000' after fw89 call dial")
+			return failures
 		await_(r"Received 'RR_EST_CNF' from RR in state wait for RR connection \(MM connection\)[^\r\n]*\r?\n",
 		       "the call got no dedicated channel (no RR_EST_CNF for the MM connection)", 180, start)
 		await_(r"CM SERVICE REQUEST[^\r\n]*\r?\n", "no CM SERVICE REQUEST on the dedicated channel", 60, start)
 		m = await_(r"telephony: call ended[^\r\n]*\r?\n", "no 'telephony: call ended'", 180, start)
 		if m:
 			print(f"{board}: {strip(m.group(0).decode()).strip()[:110]}")
+		# Back on the cell first: right after the release the layer re-syncs, and a page asked for
+		# meanwhile waits out its uplink's timers (T3180). The status line does not come again
+		# when the registration never changed; MM's return to idle does.
+		if not await_(r"-> MM IDLE, normal service", "not back in service after the call", 120,
+		              m.end() if m else start):
+			return failures
 		m = fetch("GPRS after the call", phone.size())
 		if m:
 			print(f"{board}: {strip(m.group(0).decode()).strip()[:110]}")
-		await_(r"telephony: registered [^\r\n]*\r?\n", "not registered any more after the call", 240,
-		       start)
 		# About (doc/ui/README.md): the SIM's number on its row.
 		if b"powerd: autolock" in phone.log.read_bytes():  # the keypad locked meanwhile
 			emu("key", inst, "hash:1000")

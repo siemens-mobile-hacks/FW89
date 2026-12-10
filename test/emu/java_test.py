@@ -57,7 +57,8 @@ def main():
     p.add_argument('--no-build', action='store_true', help='use the existing image')
     a = p.parse_args()
     board, name = a.board, a.name or f'java-{a.board}'
-    out = ROOT / f'build/{board}-debug'
+    # The test's own flash (check.sh's parallel tests must not write build/<board>-debug's).
+    flash_bin = ROOT / 'build/check' / f'java-{board}' / 'flash.bin'
     failures = []
 
     def run(cmd, **kw):
@@ -92,13 +93,14 @@ def main():
         for f in (ROOT / 'test/java').iterdir():
             if f.suffix in ('.jar', '.jad'):
                 shutil.copyfile(f, data / 'java' / f.name)
+        flash_bin.parent.mkdir(parents=True, exist_ok=True)
         flash = run([PY, 'tools/fw89.py', 'flash', '--board', board, '--debug',
-                     '--data-dir', data, '--no-samples'])
+                     '--data-dir', data, '--no-samples', '--out', flash_bin])
         if flash.returncode != 0:
             sys.exit(f'FAIL {board}: java: the flash failed (is FW89_FULLFLASH_'
                      f'{board.upper()} set?)')
         run([PY, 'tools/emu/emu.py', 'start', name, '--device', f'siemens-{board}', '--flash',
-             out / 'flash.bin', '--serial'])
+             flash_bin, '--serial'])
         try:
             serial('--expect', 'input: END released', '--timeout', '120')
             time.sleep(3)
