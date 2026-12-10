@@ -36,7 +36,7 @@ static const struct settings_key keys[] = {
         SETTINGS_KEY_INT(POWERD_SET_BRIGHTNESS, "brightness", DISPLAY_BACKLIGHT_DEFAULT, 1,
                 DISPLAY_BACKLIGHT_LEVELS),
         SETTINGS_KEY_INT(POWERD_SET_BACKLIGHT_S, "backlight_s", 30, 5, 600),
-        SETTINGS_KEY_INT(POWERD_SET_AUTOLOCK_S, "autolock_s", 60, 0, 3600),
+        SETTINGS_KEY_INT(POWERD_SET_AUTOLOCK_S, "autolock_s", 0, 0, 3600),
 };
 
 static const struct settings_ns power_ns = {

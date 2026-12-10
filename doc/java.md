@@ -120,9 +120,9 @@ build needs (JDK 8, `gcc-multilib`, `g++-multilib`) is in [development.md](devel
 made it work (the natives in ARM code, the interpreter without its compiler, the trace file)
 are there too.
 
-In the emulator the keypad locks itself about 30 seconds after the boot: hold `#` to unlock
-(`emu.py key NAME kp_divide:1300`) after a key woke the screen; `fw89 test-cfg hold=1` keeps
-the screen on for a run of screenshots.
+In the emulator `fw89 test-cfg hold=1` keeps the screen on for a run of screenshots. If the
+automatic keypad lock is set (it is off by default) and the phone sat on the idle screen, hold
+`#` to unlock (`emu.py key NAME kp_divide:1300`) after a key woke the screen.
 
 ## Next steps
 

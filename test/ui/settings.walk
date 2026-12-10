@@ -120,7 +120,9 @@ key center
 expect settings/keypad-lock
 shot keypad-lock
 key down
-key center                   # After 2 min
+key down
+key down
+key center                   # After 2 min (from Never, the default)
 shot keypad-lock-2min
 key soft_right
 # --- Storage

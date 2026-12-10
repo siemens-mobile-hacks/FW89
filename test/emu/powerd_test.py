@@ -10,12 +10,13 @@ discharges by test/host/powerd. Two instances, one after the other:
   normal: FW89 on the user's fullflash, with the PMIC trace.
     1. The start: "powerd: start mode=normal reason=key", the gauge's percentage for the emulated
        voltage as boards/<board>.toml's curve gives it (doc/hw/battery.md facts 15-18), the UI's
-       "ui: battery N", powerd's status (brightness 5, backlight 30 s, keypad lock 60 s).
+       "ui: battery N", powerd's status (brightness 5, backlight 30 s, keypad lock never).
     2. Sleep: backlight 5 s and keypad lock 12 s set over the bus; dimmed to level 1 5 s after
        the last key, off 5 s later (LIGHT_PWM1 in the PMIC trace), the DSP clock gated, then
        the keypad lock in powerd and the UI. A key while dark only lights the screen
        ("ui: key woke the screen", no unlock hint); the next key shows the unlock hint.
-       Screenshot: locked.
+       Screenshot: locked. Unlocked and in the menu, powerd's next keypad lock leaves the UI
+       unlocked: the automatic lock is only for the idle screen.
     3. The settings are kept over a reset (backlight 60 s, keypad lock never).
     4. A charger (faked): "ui: battery N charging", the charging toast. Screenshot.
     5. Low battery (faked voltage): "powerd: alert low", the dialog. Screenshot. OK closes it;
@@ -223,7 +224,7 @@ def check_start(phone, gauge, failures):
         failures.append('test-cfg: no answer')
     line = status(phone, failures, 'status')
     want_fields = {'mode': 'normal', 'start': 'key', 'percent': str(want), 'screen': 'on',
-                   'level': '5', 'brightness': '5', 'backlight': '30', 'autolock': '60',
+                   'level': '5', 'brightness': '5', 'backlight': '30', 'autolock': '0',
                    'inhibit': '0'}
     bad = {k: field(line, k) for k, v in want_fields.items() if field(line, k) != v}
     if bad:
@@ -279,11 +280,39 @@ def check_sleep(phone, failures):
     if expect(phone, rb'ui: shown \S*\+lock', start, failures,
               'wake: a key on the lit, locked screen shows no lock hint', 10):
         phone.shot('locked')
+    check_no_lock_in_menu(phone, failures)
     for cmd in ('powerd set backlight 60', 'powerd set autolock 0'):
         start = len(phone.log())
         if not phone.command(cmd, rb'powerd: set -?\d+' + NL) or \
                 b'powerd: set 0' not in phone.log()[start:]:
             failures.append(f'settings: "{cmd}" failed')
+
+
+def check_no_lock_in_menu(phone, failures):
+    """The automatic lock is only for the idle screen: in the menu powerd's event changes nothing."""
+    if not phone.command('ui-status locked=0', rb'ui-status: (OK|FAIL)[^\r\n]*' + NL):
+        failures.append('menu: "ui-status locked=0" failed')
+        return
+    start = len(phone.log())
+    phone.key('center', 120)
+    if not expect(phone, rb'ui: shown menu\S* keys', start, failures, 'menu: not opened', 10):
+        return
+    start = len(phone.log())
+    if not expect(phone, rb'powerd: autolock', start, failures, 'menu: no keypad lock in powerd',
+                  40):
+        return
+    state = phone.command('ui-state', rb'ui-state: [^\r\n]*' + NL)
+    keys = len(phone.log())
+    for _ in range(2):  # the first key may only light the screen
+        phone.key('down', 120)
+    m = expect(phone, rb'ui: shown (\S*) keys \d+' + NL, keys, failures,
+               'menu: no "ui: shown" after the keys', 10)
+    if b'ui: autolock' in phone.log()[start:]:
+        failures.append('menu: the UI locked the keypad outside the idle screen')
+    elif m and b'+lock' in m.group(1):
+        failures.append(f'menu: a key showed the unlock hint ({m.group(1)!r})')
+    else:
+        print(f'menu: powerd: autolock, the UI stays unlocked ({state})', flush=True)
 
 
 def check_settings_kept(phone, failures):

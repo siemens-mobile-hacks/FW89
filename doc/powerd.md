@@ -98,7 +98,7 @@ Settings, namespace `power` (`SETTINGS_NS_POWER`, `/data/settings/power`), throu
 |---|---|---|---|
 | brightness | 5 | 1–5 | D26 |
 | backlight_s | 30 | 5–600 | the UI mockup's default (list 10/15/30/60/120/300 s) |
-| autolock_s | 60 | 0 (never)–3600 | the UI mockup's default (list never/30 s/1/2/5 min) |
+| autolock_s | 0 (never) | 0 (never)–3600 | the owner, 2026-12-10 (list never/30 s/1/2/5 min) |
 
 - The screen stays dark at start until the UI has drawn its first frame and sends its first
   activity.
@@ -106,8 +106,9 @@ Settings, namespace `power` (`SETTINGS_NS_POWER`, `/data/settings/power`), throu
 - After `backlight_s` without keys the backlight dims to level 1; 5 s later it goes off.
 - With the backlight off, the first press of a key only lights the screen: the UI drops the press,
   its repeats and its release. Volume, play/pause and END act at once.
-- After `autolock_s` without keys powerd sends `POWERD_EVT_AUTOLOCK` and the UI locks the keypad
-  in place (not on the boot, shutdown or charging screens).
+- After `autolock_s` without keys powerd sends `POWERD_EVT_AUTOLOCK` and the UI locks the keypad,
+  but only on the idle screen with no overlay or system dialog. Anywhere else the UI drops the
+  event; powerd sends it again after the next key and a full `autolock_s` without keys.
 - When the backlight goes off and audiod isn't playing, powerd gates the DSP's clock
   (`dsp_power_down()`, D29). Anything that needs the DSP wakes it: `dsp_pcm_start()` and every DSP
   command hold it awake (`dsp_power_hold()`), and `dsp_power_down()` refuses (-EBUSY) while a

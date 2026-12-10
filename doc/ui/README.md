@@ -83,7 +83,8 @@ tokens (the scaled CJK caption face is generated from it).
   toast confirms play/pause. MUSIC (both phones) opens Now playing in the Music app and goes
   back on the second press. CAMERA does nothing in v1. **Send** opens the dialler on the idle
   screen and answers an incoming call ([Calls](#calls)).
-- **Keypad lock:** hold `#` on the idle screen, or auto-lock after the set time. While locked,
+- **Keypad lock:** hold `#` on the idle screen, or auto-lock after the set time (off by default;
+  when set, it locks only on the idle screen, never in an app or a dialog). While locked,
   any other key shows the overlay "Keypad locked, hold # to unlock" with a progress bar that
   fills during the hold. On the EL71, closing the slider locks (a setting) and opening it
   unlocks; locking this way goes to the idle screen and leaves apps running.

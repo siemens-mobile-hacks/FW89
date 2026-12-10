@@ -46,7 +46,7 @@ STATUS = 'ui-status batt=76 card=1 play=none charging=0 locked=0'
 
 DEFAULTS = {'language': '0', 'clock_24h': '1', 'timezone_min': '0', 'volume': '9',
             'key_tones': '8', 'eq': '0', 'pause_on_unplug': '1', 'brightness': '5',
-            'backlight_s': '30', 'autolock_s': '60', 'legacy_cp1251': '0', 'key_clicks': '0',
+            'backlight_s': '30', 'autolock_s': '0', 'legacy_cp1251': '0', 'key_clicks': '0',
             'slider_lock': '1'}
 CHANGED = {'language': '1', 'clock_24h': '0', 'timezone_min': '180', 'volume': '4',
            'key_tones': '10', 'eq': '1', 'pause_on_unplug': '0', 'brightness': '3',
@@ -71,7 +71,7 @@ SCRIPT_SOUND = ['center', SETTINGS_DIGIT, 'center', 'left', 'left', 'left', 'lef
 SCRIPT_DISPLAY = ['down', 'center', 'left', 'left', 'down', 'center', 'down', 'down', 'center',
                   'soft_right', 'soft_right']
 SCRIPT_TIME = ['down', 'center', 'down', 'down', 'center', 'down'] + ['right'] * 6 + ['soft_right']
-SCRIPT_KEYPAD = ['down', 'down', 'center', 'down', 'center']
+SCRIPT_KEYPAD = ['down', 'down', 'center', 'down', 'down', 'down', 'center']  # Never -> 2 min
 SCRIPT_SLIDER = ['down', 'down', 'center']
 # Language last: Windows-1251, then Русский (every screen is built again).
 SCRIPT_LANGUAGE = ['soft_right', 'up', 'center', 'down', 'down', 'down', 'center', 'up', 'up',

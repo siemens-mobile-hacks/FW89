@@ -874,10 +874,12 @@ void ui_charger_changed(void) {
 	        ui_status.charging ? FW89_ICON_LIGHTNING : FW89_ICON_PLUG);
 }
 
+/* Only on the idle screen: elsewhere the event is dropped, and powerd sends it again after the
+ * next key and a full timeout. */
 void ui_autolock(void) {
-	enum ui_sysmodal m = ui_sysmodal_get();
-	if (ui_status.locked || m == UI_SYS_BOOT || m == UI_SYS_SHUTDOWN || m == UI_SYS_CHARGING ||
-	    m == UI_SYS_PIN)
+	fw89_screen *f = ui_front();
+	if (ui_status.locked || ui_sysmodal_get() != UI_SYS_NONE || f != home_s ||
+	    f->ov != UI_OV_NONE)
 		return;
 	ui_status.locked = true;
 	if (ui_test.trace)

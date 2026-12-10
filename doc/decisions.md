@@ -777,7 +777,9 @@ entries the image header allows: a new S75 region needs a header format change.
   powerd switches off by itself 15 s after the empty alert, waiting 1 s for the shutdown screen.
 - Charge-only start: the DSP, audiod, mediad and telephony start on a separate thread once END is
   held; the debug console stays usable; removing the charger switches off.
-- Defaults: brightness 5 (D26), backlight 30 s, keypad lock 60 s.
+- Defaults: brightness 5 (D26), backlight 30 s, keypad lock 60 s. *Amended 2026-12-10 (owner):*
+  the automatic keypad lock is off by default (never), and when it is set it locks only on the
+  idle screen; in an app or under a dialog the timeout passes without locking.
 - A DSP command wakes the DSP, and power-down is refused while it's in use.
 - Debug-only fakes of the voltage and charger stand in for what the emulator can't model
   (`doc/emu-gaps/2026-12-06-pmic-d1094xx.md`, `...-battery-adc-fixed.md`); `ui-status batt=`
