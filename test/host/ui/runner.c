@@ -40,6 +40,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include <platform/display.h>
 #include <platform/rtc.h>
 
 #include "bus/bus.h"
@@ -58,6 +59,11 @@
 static enum rtc_state rtc = RTC_STATE_OK;
 enum rtc_state rtc_state(void) {
 	return rtc;
+}
+
+/* The panel (platform/display.h), for javad's frame buffer: the runner's screen. */
+void display_get_info(struct display_info *info) {
+	*info = (struct display_info){.width = UI_SCREEN_W, .height = UI_SCREEN_H, .panel = "host"};
 }
 
 #define BUF_ROWS        (UI_DENSITY_COMPACT ? 44 : 40)

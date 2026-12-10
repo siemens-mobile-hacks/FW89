@@ -41,8 +41,11 @@ add_subdirectory("${FW89_ROOT}/third_party/tls" "${CMAKE_CURRENT_BINARY_DIR}/mbe
 fw89_tls_roots(FW89_TLS_ROOTS_C)
 set(ui_link fw89_text fw89_settings fw89_safefile fw89_path fw89_bus fw89_audiod fw89_mediad
 	fw89_mbedtls Threads::Threads)
+# The SDK's Java calls (sdk/src/java.c) read javad's frame and output buffers directly; the
+# runner stands in for the panel (display_get_info).
 set(ui_srcs_extra "${FW89_ROOT}/services/init/src/httpd.c"
-	"${FW89_ROOT}/services/init/src/httpd_tls.c" ${FW89_TLS_ROOTS_C})
+	"${FW89_ROOT}/services/init/src/httpd_tls.c" ${FW89_TLS_ROOTS_C}
+	"${FW89_ROOT}/services/java/src/frame.c" "${FW89_ROOT}/services/java/src/output.c")
 
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table.c" uidemo hello)
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_settings.c" settings about)
@@ -67,6 +70,7 @@ foreach(board el71 s75)
 		"${CMAKE_CURRENT_BINARY_DIR}" # tls_roots.h, as the firmware's build directory has it
 		"${FW89_ROOT}/services/audiod/include" "${FW89_ROOT}/services/mediad/include"
 		"${FW89_ROOT}/services/powerd/include" "${FW89_ROOT}/services/telephony/include"
+		"${FW89_ROOT}/services/java/include"
 		"${FW89_ROOT}/platform/include" "${FW89_ROOT}/services/init/src")
 	target_compile_definitions(${name} PRIVATE _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE)
 	target_compile_options(${name} PRIVATE -g -O1 ${UI_WARNINGS} ${UI_SANITIZE})
