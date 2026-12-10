@@ -89,6 +89,7 @@ static void to_idle(void) {
 	if (l1.mode == L1_MODE_SCAN)
 		l1_flush_scan();
 	l1.dm = false;
+	l1_tch_off();
 	l1.tx_dcch.pending = false;
 	l1.tx_acch.pending = false;
 	l1.rach_pending = false;
@@ -181,6 +182,27 @@ void l1_sched_apply(struct gsm_l1_msg *m) {
 
 			if (l1.mode != L1_MODE_CAMP || !l1.have_fn)
 				break;
+			/* A full-rate channel on timeslot nr & 7; other channel numbers than the SDCCHs' and
+			 * the TCH/F's are not run. One asked for again while it runs (a channel mode modify)
+			 * takes the command once more; on another timeslot (a reassignment) the frame goes
+			 * back first and the new channel starts from there (l1_tch_frame_start). */
+			bool tch = (nr & 0xF8u) == GSM_L1_CHAN_TCHF;
+			uint8_t tn = nr & 7u;
+			bool again = tch && l1.dm_tch && l1.tch_phase == 2u;
+
+			if (again && tn != l1.dm_tn) {
+				(void)l1_dsp_send(L1_CMD_IDLE, NULL, 0);
+				l1.tch_phase = 3;
+				l1.tch_again = true;
+			}
+			if (tch && !(again && tn == l1.dm_tn)) {
+				memset(&l1.tch_stat, 0, sizeof(l1.tch_stat));
+				if (!l1.tch_again)
+					l1.tch_phase = 1;
+			}
+			l1.tch_restart = again && tn == l1.dm_tn;
+			l1.dm_tch = tch;
+			l1.dm_tn = tn;
 			l1.dm_sdcch8 = (nr & 0xF0u) == 0x40u;
 			l1.dm_sub = nr & 7u;
 			l1.dm_chan_nr = nr;
@@ -201,6 +223,7 @@ void l1_sched_apply(struct gsm_l1_msg *m) {
 		}
 		case GSM_L1_DM_REL_REQ:
 			l1.dm = false;
+			l1_tch_release();
 			l1.tx_dcch.pending = false;
 			l1.tx_acch.pending = false;
 			l1.dm_cipher = 0;
@@ -339,6 +362,7 @@ void l1_sched_frame(void) {
 			                                          * channel moves it (l1_pdch_frame_start) */
 			l1_dsp_frame_ack();
 			l1_camp_frame_tx(); /* the uplink block and CCH_TX, at the frame start as the stock's */
+			l1_tch_frame_start();
 			l1_pdch_frame_start();
 			break;
 	}

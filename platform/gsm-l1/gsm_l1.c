@@ -139,6 +139,13 @@ void gsm_l1_pdch_trace(struct gsm_l1_pdch_trace *out) {
 	out->rach_fn = l1.rach_fn;
 }
 
+void gsm_l1_tch_trace(struct gsm_l1_tch_trace *out) {
+	*out = (struct gsm_l1_tch_trace){.facch_tx = l1.tch_stat.facch_tx, .facch_rx = l1.tch_stat.facch_rx,
+	                                 .sacch_tx = l1.tch_stat.sacch_tx, .sacch_rx = l1.tch_stat.sacch_rx,
+	                                 .bad = l1.tch_stat.bad, .fn = l1.tch_stat.fn, .tn = l1.dm_tn,
+	                                 .ta = l1.tch_stat.ta};
+}
+
 /*
  * The SIM card: platform/sim's T=0 exchange on hal/sim's line, the card started at the first
  * command (the ATR takes about 25 ms). A card that doesn't answer stays absent until the next

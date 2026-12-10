@@ -80,12 +80,15 @@ void l1_camp(void) {
 
 /* The serving cell's level from a burst the DSP equalised: word 0x8A (RX_LEVEL) of the per-frame
  * block the stock reads after every burst (T-EL71-IDLE 7.3105 s). Its scale is the monitor's. */
-static void read_burst_level(void) {
+void l1_read_burst_level(void) {
 	int16_t level = (int16_t)hal_dsp_shared_get(0x8Au);
 
 	if (level > 0)
 		l1.rxlev = l1_rxlev_of(level);
 }
+
+/* l1_tch.c */
+void uplink_tch(void);
 
 /* The downlink block, read at the mid-frame interrupt of its fourth burst's frame (the DSP
  * decodes the burst's samples first); given up four frames later. */
@@ -101,7 +104,7 @@ static void poll_dl_block(void) {
 		ind.data_ind.chan_nr = l1.rx_chan_nr;
 		ind.data_ind.link_id = l1.rx_link_id;
 		ind.data_ind.fn = l1.rx_fn;
-		read_burst_level();
+		l1_read_burst_level();
 		ind.data_ind.rx_level = l1.rxlev;
 		ind.data_ind.fire_crc = status & 0x02u ? GSM_L1_CRC_BAD : GSM_L1_CRC_OK; /* bit 1: the block's CRC */
 		(void)l1_ring_put(&l1.ind, &ind);
@@ -117,7 +120,7 @@ static void poll_dl_block(void) {
 
 #define NEIGH_SAMPLES 8u /* averaged into one NEIGH_PM_IND per cell */
 
-static void read_monitors(const struct l1_mon_hist *h) {
+void l1_read_monitors(const struct l1_mon_hist *h) {
 	if (h->serving) {
 		int16_t level = l1_serving_level(L1_MON_REGION);
 
@@ -147,7 +150,7 @@ static void read_monitors(const struct l1_mon_hist *h) {
 	}
 }
 
-static void tx_conf(uint8_t link_id) {
+void l1_tx_conf(uint8_t link_id) {
 	struct gsm_l1_msg conf;
 
 	memset(&conf, 0, sizeof(conf));
@@ -219,11 +222,11 @@ void l1_camp_frame_start(void) {
 	/* the uplink blocks sent: confirmed once their fourth burst is over */
 	if (l1.tx_dcch.active && l1.fn >= l1.tx_dcch.last_fn) {
 		l1.tx_dcch.active = false;
-		tx_conf(0);
+		l1_tx_conf(0);
 	}
 	if (l1.tx_acch.active && l1.fn >= l1.tx_acch.last_fn) {
 		l1.tx_acch.active = false;
-		tx_conf(GSM_L1_LINK_SACCH);
+		l1_tx_conf(GSM_L1_LINK_SACCH);
 	}
 
 	if (l1.rach_pending) {
@@ -237,6 +240,11 @@ void l1_camp_frame_start(void) {
 			l1.tx_kind = L1_TX_RACH;
 			rach_conf(l1.rach_fn, l1.ccch_mode == GSM_L1_CCCH_COMBINED);
 		}
+		return;
+	}
+	if (l1.dm_tch) {
+		if (l1.tch_phase == 2u)
+			uplink_tch();
 		return;
 	}
 	if (!l1.dm || !l1.dsp_ready)
@@ -303,6 +311,10 @@ void l1_sched_camp_frame(unsigned int bank) {
 	 * arming is l1_pdch.c's, at the mid-frame step); while none does the BCCH and the CCCH
 	 * take their blocks and the packet channel gives way to them (the cell assigns the next
 	 * TBF on the CCCH, and pages there). */
+	if (l1.dm_tch) {
+		l1_tch_frame_step(bank);
+		return;
+	}
 	if (l1.dm) {
 		tsc = l1.dm_tsc;
 		chan_nr = l1.dm_chan_nr;
@@ -350,7 +362,7 @@ void l1_sched_camp_frame(unsigned int bank) {
 	}
 
 	(void)l1_cipher_poll();
-	read_monitors(hist);
+	l1_read_monitors(hist);
 	poll_dl_block();
 	memset(hist, 0, sizeof(*hist));
 	l1_pdch_frame_step(next, rx || rach);
