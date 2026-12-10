@@ -192,7 +192,9 @@ static void *stack_thread(void *arg) {
 	 * by colons; a line is shown from its level up (libosmocore: 1 debug, 3 info, 5 notice,
 	 * 7 error, 8 fatal). MM stays at info for the SIM's subscriber reads (the MSISDN line is
 	 * what tells a phone's number on the console). The packet traffic is summarized by
-	 * telephony: gprs lines (l1.c). */
+	 * telephony: gprs lines (l1.c). The both app shows the same (MM, GMM at debug for the
+	 * registration and the attach; RR and the packet layers stay quiet). */
+	argv[argc++] = "DMM,3:DL1C,3:DGMM,5:DSM,3:DRLCMAC,5:DRSL,8";
 #else
 	argv[argc++] = "DMM";
 #endif
