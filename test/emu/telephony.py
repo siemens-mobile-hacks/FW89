@@ -31,6 +31,19 @@ Activate PDP Context Accept"), without a TBF establishment timeout. The instance
 the serial logs are build/run/<name>/serial.log, build/run/<name>-pin/serial.log,
 build/run/<name>-call/serial.log and build/run/<name>-gprs/serial.log.
 
+With --both (check.sh's `gsm-gprs` row, el71) the image is the both build's debug one
+(tools/fw89.py build --debug --telephony both: the mobile app with the modem app's GPRS stack,
+D64) and one boot does everything, each step after the one before: the location update with the
+SIM's number ("Updating LOCI", "telephony: registered ... number"), the GPRS attach and the PDP
+context ("Attach success", "Rx SM Activate PDP Context Accept", the TUN with an address), a page
+by address over GPRS from a server of the test on the host ("browser: loaded
+http://10.0.2.2:18099/"), a call ("telephony: call outgoing dialing 1000": the network assigns
+it a dedicated channel, RR_EST_CNF and CM SERVICE REQUEST, and the built-in cell rejects it),
+the page again over GPRS after the call, and About with the SIM's number (the golden
+telephony-about.png). The built-in cell takes no calls to a traffic channel, so the assignment
+of one needs the Osmocom network. The instance is stopped; the serial log is
+build/run/<name>/serial.log.
+
   test/emu/telephony.py [--board el71|s75 ...] [--name PREFIX] [--seconds S] [--no-build]
 
 Needs the Osmocom sources (tools/telephony/fetch_osmocom.py, build/osmocom-src) and
@@ -238,6 +251,155 @@ def gprs_pass(board, name, args):
 	return failures
 
 
+HTTP_PORT = 18099
+LOADED = re.compile(rb"browser: (loaded|failed) [^\r\n]*\r?\n")
+
+
+def both_pass(board, name, args):
+	"""One boot of the both build: GSM service and GPRS data together (D64)."""
+	sys.path.insert(0, str(Path(__file__).resolve().parent))
+	from uidemo import Phone, emu_ok
+
+	inst = name
+	failures = []
+	out = ROOT / "build" / f"{board}-debug-tel-both"
+	if not args.no_build:
+		run = subprocess.run([sys.executable, str(ROOT / "tools/fw89.py"), "build", "--board", board,
+		                      "--debug", "--telephony", "both"], cwd=ROOT, stdout=subprocess.PIPE,
+		                     stderr=subprocess.STDOUT, text=True, errors="replace")
+		if run.returncode != 0:
+			return [f"the build failed: {run.stdout.strip().splitlines()[-1:] }"]
+	flash = ROOT / "tmp" / f"{inst}-flash" / "flash.bin"
+	flash.parent.mkdir(parents=True, exist_ok=True)
+	if subprocess.run([sys.executable, str(ROOT / "tools/fw89.py"), "flash", "--board", board,
+	                   "--debug", "--telephony", "both", "--no-samples", "--out", str(flash)],
+	                  cwd=ROOT, stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT).returncode != 0:
+		return ["flash failed"]
+	www = ROOT / "build/run" / inst / "www"
+	server = None
+	emu("start", inst, "--device", f"siemens-{board}", "--flash", str(flash), "--serial")
+	try:
+		# The page by address: a server of the test on the host (the emulator's network reaches it
+		# as 10.0.2.2). It starts after emu.py start, which clears the instance's directory.
+		www.mkdir(parents=True, exist_ok=True)
+		(www / "index.html").write_text("<html><body><p>FW89, GSM and GPRS in one image</p></body></html>\1")
+		server = subprocess.Popen([sys.executable, "-m", "http.server", str(HTTP_PORT), "--bind", "0.0.0.0",
+		                           "--directory", str(www)], stdout=subprocess.DEVNULL,
+		                          stderr=subprocess.DEVNULL)
+		phone = Phone(inst, board)
+		if not emu_ok("wait", inst, "--serial", r"fw89_main: bus OK", "--timeout", 90):
+			return ["no \"fw89_main: bus OK\""]
+		if b"input: END held at start" in phone.log.read_bytes() and not phone.wait(
+				re.compile(rb"input: END released\r?\n"), 0, timeout=60):
+			return ["no \"input: END released\""]
+		started = phone.wait(re.compile(rb"telephony: (start both -?[0-9]+|the app (?:returned|exited)[^\r\n]*)\r?\n"),
+		                     0, timeout=180)
+		if not started or not started.group(1).startswith(b"start both"):
+			why = strip(started.group(0).decode()).strip() if started else "nothing after the banner"
+			return [f"the app did not start ({why})"]
+
+		def await_(pattern, what, timeout, start=0):
+			m = phone.wait(re.compile(pattern.encode()), start, timeout=timeout)
+			if not m:
+				failures.append(what)
+			return m
+
+		await_(r"Updating LOCI on SIM\r?\n", "no location update (Updating LOCI missing)", 600)
+		await_(r"telephony: registered [^\r\n]* number \+\d+\r?\n",
+		       "no registration with the SIM's number on the console", 60)
+		await_(r"Attach success[^\r\n]*\r?\n", "no GPRS attach (Attach success)", 300)
+		await_(r"Rx SM Activate PDP Context Accept[^\r\n]*\r?\n", "no PDP context (Activate PDP Context Accept)", 240)
+		start = phone.size()
+		if not emu_ok("serial", inst, "--send", r"fw89 net status\1", "--expect", r"net: OK",
+		              "--timeout", 20):
+			failures.append("no \"fw89 net status\" answer")
+		elif not phone.wait(re.compile(rb"net: if fw89tun0 (?!0\.0\.0\.0)(\S+) RUNNING"), start, timeout=10):
+			failures.append("the TUN has no address")
+
+		def fetch(tag, start):
+			emu_ok("serial", inst, "--send", r"fw89 browser fetch http://10.0.2.2:%d/\1" % HTTP_PORT,
+			       "--expect", r"browser: OK", "--timeout", 20)
+			m = phone.wait(LOADED, start, timeout=240)
+			if not m:
+				failures.append(f"{tag}: no answer to the page by address over GPRS")
+			elif m.group(1) == b"failed":
+				failures.append(f"{tag}: {strip(m.group(0).decode()).strip()}")
+			return m
+
+		m = fetch("GPRS before the call", phone.size())
+		if m:
+			print(f"{board}: {strip(m.group(0).decode()).strip()[:110]}")
+		# The call, as an app dials it (the same request as the dialler's Call key).
+		start = phone.size()
+		if not emu_ok("serial", inst, "--send", r"fw89 call dial 1000\1",
+		              "--expect", r"telephony: call outgoing dialing 1000", "--timeout", 60):
+			failures.append("no 'telephony: call outgoing dialing 1000' after fw89 call dial")
+		await_(r"Received 'RR_EST_CNF' from RR in state wait for RR connection \(MM connection\)[^\r\n]*\r?\n",
+		       "the call got no dedicated channel (no RR_EST_CNF for the MM connection)", 180, start)
+		await_(r"CM SERVICE REQUEST[^\r\n]*\r?\n", "no CM SERVICE REQUEST on the dedicated channel", 60, start)
+		m = await_(r"telephony: call ended[^\r\n]*\r?\n", "no 'telephony: call ended'", 180, start)
+		if m:
+			print(f"{board}: {strip(m.group(0).decode()).strip()[:110]}")
+		m = fetch("GPRS after the call", phone.size())
+		if m:
+			print(f"{board}: {strip(m.group(0).decode()).strip()[:110]}")
+		await_(r"telephony: registered [^\r\n]*\r?\n", "not registered any more after the call", 240,
+		       start)
+		# About (doc/ui/README.md): the SIM's number on its row.
+		if b"powerd: autolock" in phone.log.read_bytes():  # the keypad locked meanwhile
+			emu("key", inst, "hash:1000")
+			emu("wait", inst, "--seconds", 2)
+		for _ in range(2):  # the browser: the address, then out of the app (test/ui/browser.walk)
+			emu("key", inst, "f2")
+			emu("wait", inst, "--seconds", 2)
+		for k in ("kp_enter", settings_digit(), "kp_enter", "f2", "up", "kp_enter"):
+			emu("key", inst, k)
+			emu("wait", inst, "--seconds", 1)
+		emu("wait", inst, "--seconds", 2)
+		for _ in range(4):
+			emu("key", inst, "down")
+			emu("wait", inst, "--seconds", 1)
+		emu("wait", inst, "--seconds", 1)
+		golden = ROOT / "test/emu" / board / "goldens" / "telephony-about.png"
+		shots = ROOT / "build/run" / inst
+		if args.update_goldens:
+			emu("shot", inst, golden)
+		elif emu("shot", inst, shots / "both-about.png", "--compare", golden,
+		         "--mask", golden.with_suffix(".mask.png")).returncode != 0:
+			failures.append(f"About (the SIM's number) differs from {golden.relative_to(ROOT)}")
+		emu("key", inst, "f2")
+		emu("key", inst, "f4")
+	finally:
+		if server:
+			server.terminate()
+		emu("stop", inst)
+	serial = ROOT / "build/run" / inst / "serial.log"
+	log = strip(serial.read_text(errors="replace")) if serial.exists() else ""
+	if "telephony: l1 start 0" not in log:
+		failures.append("the layer did not start")
+	if "Requesting channel failed" in log:
+		failures.append("the RR gave up on a RACH (Requesting channel failed)")
+	# Before the call: no TBF may have timed out. During one the dedicated channel takes the
+	# receiver, and a transfer then running ends by its timers (doc/development.md, the both app).
+	if re.search(r"Timeout of T31(68|80|82|90)|T3168 timeout", log.split("telephony: call outgoing dialing")[0]):
+		failures.append("a TBF timeout before the call (an establishment or a final acknowledgement "
+		                "that never came)")
+	if re.search(r"assert|panic|stack overflow|Data abort|Prefetch abort", log):
+		failures.append("a crash line in the log")
+	reports = re.findall(r"^telephony: l1 requests (.*) \| indications (.*)$", log, re.M)
+	if reports:
+		inds = dict(p.split("=") for p in reports[-1][1].split())
+		reqs = dict(p.split("=") for p in reports[-1][0].split())
+		if int(reqs.get("dm_est", 0)) < 2 or int(inds.get("data_ind", 0)) < 200:
+			# The location update's channel and the call's, and the cell's blocks after them.
+			failures.append(f"layer 1 traffic after the calls too low (dm_est={reqs.get('dm_est')}, "
+			                f"data_ind={inds.get('data_ind')})")
+	for line in log.splitlines():
+		if "Attach success" in line or "PDP Context Accept" in line:
+			print(f"{board}: {line.strip()[-110:]}")
+	return failures
+
+
 def main():
 	parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
 	parser.add_argument("--board", action="append", choices=["el71", "s75"])
@@ -246,6 +408,8 @@ def main():
 	parser.add_argument("--no-build", action="store_true")
 	parser.add_argument("--gprs", action="store_true",
 	                    help="only the GPRS pass (the modem app's debug image), on el71")
+	parser.add_argument("--both", action="store_true",
+	                    help="only the both pass (GSM service and GPRS in one boot), on el71")
 	parser.add_argument("--update-goldens", action="store_true",
 	                    help="write the About goldens (telephony-about.png) instead of comparing")
 	args = parser.parse_args()
@@ -254,6 +418,21 @@ def main():
 		print("skipped (no Osmocom sources: run tools/telephony/fetch_osmocom.py first)")
 		return SKIP
 	ran, ok = 0, True
+	if args.both:
+		for board in args.board or ["el71"]:
+			if not os.environ.get(f"FW89_FULLFLASH_{board.upper()}"):
+				print(f"{board}: skipped (FW89_FULLFLASH_{board.upper()} not set)")
+				continue
+			ran += 1
+			both = both_pass(board, args.name, args)
+			for failure in both:
+				print(f"FAIL {board}: both: {failure}")
+			if both:
+				ok = False
+			else:
+				print(f"PASS {board}: GSM service and GPRS in one boot: location update, number, "
+				      "page over GPRS, call dialled, page again, About")
+		return SKIP if not ran else 0 if ok else 1
 	if args.gprs:
 		for board in args.board or ["el71"]:
 			if not os.environ.get(f"FW89_FULLFLASH_{board.upper()}"):

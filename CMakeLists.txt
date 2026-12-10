@@ -134,7 +134,8 @@ endfunction()
 
 # Telephony (D30, S8.3): off by default, and then nothing below changes. "mobile" or "modem"
 # builds the Osmocom upper stack (third_party/osmocom) and that layer23 app into the image,
-# started by services/telephony. A firmware with it is AGPL-3.0 as a whole.
+# started by services/telephony; "both" (D64) is the mobile app with the modem app's GPRS stack
+# in it: GSM service and GPRS data in one image. A firmware with it is AGPL-3.0 as a whole.
 # RAM-boot payloads (tools/fw89.py build --ram, doc/ramboot.md): every layer sees FW89_RAMBOOT, as
 # hal/ and platform/ do through the NuttX board's Make.defs.
 option(FW89_RAMBOOT "RAM-boot payload" OFF)
@@ -147,10 +148,10 @@ if(FW89_RAMBOOT)
 	endif()
 endif()
 
-set(FW89_TELEPHONY OFF CACHE STRING "OFF, mobile or modem (tools/fw89.py build --telephony)")
+set(FW89_TELEPHONY OFF CACHE STRING "OFF, mobile, modem or both (tools/fw89.py build --telephony)")
 if(FW89_TELEPHONY)
-	if(NOT FW89_TELEPHONY MATCHES "^(mobile|modem)$")
-		message(FATAL_ERROR "FW89_TELEPHONY must be OFF, mobile or modem")
+	if(NOT FW89_TELEPHONY MATCHES "^(mobile|modem|both)$")
+		message(FATAL_ERROR "FW89_TELEPHONY must be OFF, mobile, modem or both")
 	endif()
 	set(OSMO_PORT nuttx)
 	add_subdirectory(third_party/osmocom)

@@ -4,6 +4,9 @@
  * src/common/l1l2_interface.c (a Unix socket to the layer-1 process) with the same three
  * functions: layer2_open(), layer2_close(), osmo_send_l1().
  *
+ * The "both" build hangs two hooks on it (l23_gprs.c): the GPRS stack starts with the transport,
+ * and sees every message layer23 sends.
+ *
  * talloc isn't thread-safe, so layer 1 never allocates msgbs: osmo_l1ctl_inproc_rx() copies the
  * bytes into a ring under a mutex and signals an eventfd; layer23's osmo_select_main() loop reads
  * the eventfd, and the msgbs are allocated in its thread and passed to l1ctl_recv().
@@ -39,6 +42,12 @@ static struct osmocom_ms *rx_ms;
 static osmo_l1ctl_sink_t sink;
 static void *sink_data;
 static struct osmo_l1ctl_inproc_stats stats;
+
+/* Weak: only the "both" build has more than layer23's own user of the layer (the mobile RR and
+ * the packet FSM, port/nuttx/l23_gprs.c), which must tell their channel requests apart. Called
+ * in layer23's thread for every message before it goes to the sink. */
+__attribute__((weak)) void osmo_l23_gprs_start(struct osmocom_ms *ms);
+__attribute__((weak)) void osmo_l23_l1ctl_tx_hook(struct osmocom_ms *ms, const struct msgb *msg);
 
 static void ring_put(const uint8_t *p, size_t n) {
 	for (size_t i = 0; i < n; i++) {
@@ -116,6 +125,8 @@ int layer2_open(struct osmocom_ms *ms, const char *socket_path) {
 	(void)socket_path;
 	if (rx_ms)
 		return -EBUSY;
+	if (osmo_l23_gprs_start)
+		osmo_l23_gprs_start(ms);
 	fd = eventfd(0, EFD_NONBLOCK);
 	if (fd < 0)
 		return -errno;
@@ -149,6 +160,8 @@ int osmo_send_l1(struct osmocom_ms *ms, struct msgb *msg) {
 
 	(void)ms;
 	DEBUGP(DL1C, "Sending: '%s'\n", osmo_hexdump(msg->data, msg->len));
+	if (osmo_l23_l1ctl_tx_hook)
+		osmo_l23_l1ctl_tx_hook(ms, msg);
 	if (sink) {
 		stats.tx++;
 		rc = sink(sink_data, msg->data, msg->len);

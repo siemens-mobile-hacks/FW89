@@ -724,9 +724,10 @@ namespaces are not available in the container): no stub was called and nothing t
 ### Telephony builds (`--telephony`)
 
 D30's switch, from spike S8.3 ([spikes/S8.3-osmocom.md](spikes/S8.3-osmocom.md)):
-`--telephony mobile` or `--telephony modem` on `build`, `flash`, `run` and `clean` builds
-OsmocomBB's layer23 app with libosmo-gprs and libosmocore into the image. Such an image is
-AGPL-3.0 as a whole. Without the switch nothing below is read and the image is unchanged.
+`--telephony mobile`, `--telephony modem` or `--telephony both` on `build`, `flash`, `run`
+and `clean` builds OsmocomBB's layer23 app with libosmo-gprs and libosmocore into the image. Such
+an image is AGPL-3.0 as a whole. Without the switch nothing below is read and the image is
+unchanged.
 
 ```sh
 python3 tools/telephony/fetch_osmocom.py                      # sources into build/osmocom-src/
@@ -842,6 +843,40 @@ python3 tools/fw89.py run --board el71 --telephony mobile --data-dir DIR --secon
   sacch=<sent>/<received> bad=<n> ta=<n> fn=<n>`. `test/emu/gsmnet_call.py` (the `gsmnet-call` row,
   alone: it starts the Osmocom network) makes such a call. `--debug` images answer `fw89 call dial
   N` on the serial console; the keys of a locked keypad do not.
+  **Both (D64):** `--telephony both` (`build/el71-tel-both/`, the debug one
+  `build/el71-debug-tel-both/`) is the mobile app with the modem app's GPRS stack running in it:
+  one boot, one layer 1, one cell selection, GSM service and GPRS data at the same time. The
+  mobile app owns the cell (search, camping, the system information, the reselections) and the
+  circuit-switched side; the packet side is the modem app's code as it is (RLC/MAC, LLC, SNDCP,
+  GMM, SM and the GPRS radio resource FSM) with `third_party/osmocom/port/nuttx/l23_gprs.c`
+  between them, and one patch the build applies to its copies of `src/modem`
+  (`third_party/osmocom/patches/modem-gprs-in-mobile.patch`: the packet access keeps its own
+  request reference and state instead of the mobile RR's, and the APN commands and their node
+  are installed by their own function, after the mobile app's number). What the glue does: the
+  stack starts with the transport (`layer2_open()`); the serving cell's BCCH and CCCH blocks
+  are copied from in front of the mobile RR to the packet FSM; each RACH confirmation goes to
+  the side that asked for it (the layer does not say: the requests are counted); when the packet
+  FSM has no transfer left, the packet channel is released and the camp goes on (the app's own
+  re-sync of the layer 1 is not done). The service writes `both.cfg` (the mobile app's default
+  plus the modem app's APN) and starts the mobile app's `main`. The default configuration is
+  the same as the mobile one's with the APN. In the emulator, in one boot
+  (`test/emu/telephony.py --both`, check.sh's `gsm-gprs` row): the location update with the
+  SIM's number on the console and in About, the GPRS attach and the PDP context, a page by
+  address over GPRS (`http://10.0.2.2:18099/`, a server of the test on the host), a call
+  dialled (the network assigns it a dedicated channel: `RR_EST_CNF` and CM SERVICE REQUEST;
+  the built-in cell then rejects it, as it does for the mobile app), the page again after the
+  call. A traffic channel needs the Osmocom network: `gsmnet-call` (above) shows its assignment
+  with the mobile image; the both image has not been run there yet.
+  **Not done in the both app:** a cell reselection is not told to GMM (no routing area update:
+  the attach stays, a routing area change needs a re-attach by the timers); a transfer that is
+  running when a dedicated channel is assigned is cut, since the dedicated channel takes the
+  receiver, and ends by its timers (a T3190 during the call in the test's log); a GPRS transfer
+  never delays a call: the RR's channel request goes out at once (layer 1 sends access bursts
+  beside the packet channel, and reads the cell's blocks between the packet channel's blocks).
+  **The held reset** (`services/telephony/src/l1.c`): a second full reset while one is held
+  joins it. Before, it was given to the layer, the layer was reset, and the search that followed
+  was answered without one: the mobile image received nothing more after its first location
+  updating (it asks for two resets, then the search).
   Not wired yet: the speech of a traffic channel, frequency hopping; the card's supply (PMIC) and presence
   input are open facts for hardware.
 - **Host network:** `tools/telephony/hostnet/hostnet.py build|start|ms mobile|ms modem|vty|stop`

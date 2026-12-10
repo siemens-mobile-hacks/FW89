@@ -119,6 +119,10 @@ the assignment on the FACCH, carries the SACCH both ways and takes the release b
   panic hook (`exit()`/`abort()` in layer23), then the layer-1 bridge. G2 needs a combined
   GSM+GPRS app (upstream has two separate programs), NuttX networking with a TUN-like device, DNS
   and a GGSN in the host network. Upper-layer effort: G1 8–10 tasks, G2 15–25, G3 4–6, G4 4–6.
+  The combined app exists since 2026-12-10 ([D64](decisions.md)): `--telephony both` is the
+  mobile app with the modem app's GPRS stack in it, one boot with GSM service and GPRS data
+  (registration with the SIM's number, a page over GPRS, a call dialled).
+  [development.md](development.md), "Telephony builds", says what it does not do yet.
 
 ## 5. Risks
 

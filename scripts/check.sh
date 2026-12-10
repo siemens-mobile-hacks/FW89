@@ -154,6 +154,10 @@ emu_tests() {
 	# GPRS on the packet channel (platform/gsm-l1 l1_pdch.c): the modem app's debug image
 	# attaches and activates a PDP context on the emulator cell (the same test, its GPRS pass).
 	emu_test gprs 'el71' '^(PASS|FAIL|SKIP|el71: |skipped)' test/emu/telephony.py --no-build --gprs --name gprs
+	# GSM service and GPRS in one image and one boot (D64, --telephony both): location update with
+	# the SIM's number, attach and PDP context, a page by address over GPRS, a call dialled to its
+	# dedicated channel, the page again, About. Its host server listens on 18099.
+	emu_test gsm-gprs 'el71' '^(PASS|FAIL|SKIP|el71: |skipped)' test/emu/telephony.py --no-build --both --name gsm-gprs
 	# HTTP through it: the browser loads http://example.com/ over the modem app's TUN (apps/browser,
 	# third_party/osmocom/port/nuttx/osmo_tun.c). The browser's loopback walk is the row above.
 	emu_test gprs-ip 'el71' '^(PASS|FAIL|SKIP|el71: (gprs|browser: (failed|loaded))|skipped)' \
@@ -183,6 +187,8 @@ emu_prepare() {
 		prepare "$board telephony" sh -c "python3 tools/fw89.py build --board $board --telephony mobile ||
 			test ! -d build/osmocom-src"
 		prepare "$board modem" sh -c "python3 tools/fw89.py build --board $board --debug --telephony modem ||
+			test ! -d build/osmocom-src"
+		prepare "$board both" sh -c "python3 tools/fw89.py build --board $board --debug --telephony both ||
 			test ! -d build/osmocom-src"
 		# The debug mobile image's flash for the call on the Osmocom network (test/emu/gsmnet_call.py):
 		# the SIM reader's configuration on /data
