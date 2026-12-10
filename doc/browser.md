@@ -252,17 +252,24 @@ python3 tools/emu/emu.py serial NAME --send '\r' --expect 'browser: (loaded|fail
 
 ## Open
 
-- GPRS: a page by address loads over the built-in cell's GPRS (`http://10.0.2.2:18099/`
-  in the emulator). A page by name gets through the name resolution and the connection, and
-  its ClientHello and the server's flight cross the radio, but slowly: the socket's send of
-  the ClientHello returns after 7–8 s, during which the modem releases the packet channel,
-  requests it again and sends one block per uplink transfer where the hello is about
-  thirteen; the request goes out about 30 s after the connection and the server has closed
-  by then, so the `--gprs` test above is red. The TLS library's own part is no longer the
-  wait (above, "Speed"). The DNS servers of a context come from its PCO (above). The fetch
-  thread runs below the UI and mediad (priority 80): the handshake computes for seconds
-  without blocking, and at the UI's priority it kept powerd from its heartbeat until the
-  watchdog switched the phone off.
+- GPRS, in the emulator's cell: a page by address loads (`http://10.0.2.2:18099/`), and so
+  does a page by name with TLS when the answer is small: against a TLS server on the host
+  (a certificate of the phone's test CA for the host's address) the browser loaded a 20-byte
+  page over TLS 1.3, the handshake taking about 13 s end to end. What does not work yet is
+  data in both directions at once. With an 8 KiB answer (or with the 4–6 KB flight of an
+  internet server) the downlink streams at about 4 KiB/s, and the uplink barely gets through
+  while it does: the packet layer asked for uplink capacity every 0.36 s, an uplink transfer
+  timed out on its grant (T3180), and the last 15 bytes of the request, a second TLS record
+  sent once the answer was coming, were never acknowledged (traced: retransmitted for as long
+  as the download ran). The browser waits in that send for its 20 s, reads nothing meanwhile,
+  and ends with *No answer in time*; the internet servers close the connection instead. This is
+  layer 1's scheduling with a downlink and an uplink transfer up together, the next thing to
+  work on for GPRS; the `--gprs` test above stays red until then. The DNS servers of a
+  context come from its PCO (above). The fetch thread runs below the UI and mediad (priority
+  80): the handshake computes for seconds without blocking, and at the UI's priority it kept
+  powerd from its heartbeat until the watchdog switched the phone off. TCP's first
+  retransmission timeout is 10 s in telephony builds (`CONFIG_NET_TCP_RTO`): the round trip
+  is about 6 s in the emulator's cell and a shorter timeout sent every segment again.
 - Both boards' emulator goldens are those of the merged image (SDK 0.8, the editor's keys of
   D60): the browser with and without TLS, the uidemo and hello walks (the menu with six apps),
   the files walk and the idle walk, regenerated with `--update-goldens` after the merge.

@@ -22,3 +22,11 @@ CONFIG_EVENT_FD=y
 CONFIG_HAVE_CXXINITIALIZE=y
 CONFIG_TIMER_FD=y
 CONFIG_NETDB_DNSSERVER_IPv4ADDR=0x0a000203
+#
+# GPRS: a segment's round trip is seconds (setting up an uplink transfer, the radio, the
+# server's answer over the radio: about six in the emulator's cell). TCP's retransmission
+# timeout starts at this many half seconds (NuttX's default is 3), and the round trip is learned
+# only from a segment that was not retransmitted: with the default every segment was sent again
+# before its acknowledgement could come, each copy taking the air for more than a second, and
+# the round trip was never learned.
+CONFIG_NET_TCP_RTO=20
