@@ -24,6 +24,7 @@ struct jar {
 	char name[FW89_JAVA_NAME_MAX + 1]; /* without ".jar" */
 	char main[FW89_JAVA_MAIN_MAX + 1];
 	char sub[48]; /* the row's second line */
+	char title[48]; /* MIDlet-Name, or the name: the switcher shows it (cut there) */
 	uint8_t kind;
 };
 
@@ -43,6 +44,10 @@ struct state {
 	bool ended;        /* that MIDlet ended by itself */
 	bool show_pending; /* a start from the console: the next Java event shows the screen */
 	bool keep;         /* a run's screen goes because the next one comes: its run goes on */
+	/* A start asked for while another jar ran: it waits for that run to end. */
+	struct jar next;
+	char next_path[FW89_JAVA_PATH_MAX + 1];
+	bool next_pending;
 };
 
 /* The jar's kind and main class from the .jad beside it (none: a MIDlet suite). */
@@ -66,7 +71,8 @@ static void describe(struct jar *j, const char *jad) {
 			*end = 0;
 		if (strcmp(line, "Main-Class") == 0) {
 			snprintf(main_class, sizeof(main_class), "%s", value);
-			break;
+		} else if (strcmp(line, "MIDlet-Name") == 0 && value[0]) {
+			snprintf(j->title, sizeof(j->title), "%s", value);
 		} else if (strcmp(line, "MIDlet-1") == 0 && !midlet_class[0]) {
 			char *cls = strrchr(value, ',');
 			if (cls) {
@@ -79,6 +85,8 @@ static void describe(struct jar *j, const char *jad) {
 	}
 	if (f)
 		fclose(f);
+	if (!j->title[0])
+		snprintf(j->title, sizeof(j->title), "%s", j->name);
 	const char *shown;
 	if (main_class[0] && strlen(main_class) <= FW89_JAVA_MAIN_MAX) {
 		j->kind = K_CLDC;
@@ -160,8 +168,10 @@ static void output_destroy(fw89_screen *s) {
 	struct state *st = fw89_app_data(fw89_screen_app(s));
 	st->run_screen = NULL;
 	/* Leaving the screen ends the program: nothing else would show its output. */
-	if (!st->keep)
+	if (!st->keep) {
 		fw89_java_stop();
+		fw89_app_set_label(st->app, NULL);
+	}
 }
 
 /* The output so far, on the screen: the newest TEXT_MAX bytes. */
@@ -216,8 +226,10 @@ static void midlet_destroy(fw89_screen *s) {
 	/* The next run makes its own: no surface means the MIDlet has not drawn yet. */
 	fw89_surface_free(st->surf);
 	st->surf = NULL;
-	if (!st->keep)
+	if (!st->keep) {
 		fw89_java_stop();
+		fw89_app_set_label(st->app, NULL);
+	}
 }
 
 /* Every key is the MIDlet's, the End key included only as the way back. */
@@ -237,15 +249,100 @@ static bool midlet_key(fw89_screen *s, const struct fw89_key *k) {
    error of a start that failed. */
 static void show(void *ctx) {
 	struct state *st = ctx;
+	fw89_app_set_label(st->app, st->current.title);
 	st->run_screen = fw89_screen_push(st->app, st->midlet_shown ? &midlet_def : &output_def, NULL);
 	if (st->len && st->midlet_shown)
 		fw89_toast(st->text, FW89_ICON_INFO);
+}
+
+static int start(struct state *st, const struct jar *j);
+
+static bool running(void) {
+	struct fw89_java_status js;
+	return fw89_java_status(&js) == 0 && js.state == FW89_JAVA_RUNNING;
+}
+
+/* The waiting start, once the run before has ended: that run's screen goes, this one's comes. */
+static void launch_next(struct state *st) {
+	st->next_pending = false;
+	if (st->run_screen) {
+		st->keep = true;
+		fw89_screen_pop(st->run_screen);
+		st->keep = false;
+	}
+	snprintf(st->path, sizeof(st->path), "%s", st->next_path);
+	start(st, &st->next);
+	show(st);
+}
+
+/* j2me.stop_text with {running} and {next} filled in. */
+static void stop_text(char *out, size_t len, const char *running_name, const char *next_name) {
+	const char *t = fw89_tr("j2me.stop_text");
+	size_t n = 0;
+	out[0] = 0;
+	while (*t && n + 1 < len) {
+		const char *v = NULL;
+		if (!strncmp(t, "{running}", 9))
+			v = running_name;
+		else if (!strncmp(t, "{next}", 6))
+			v = next_name;
+		if (v) {
+			n += (size_t)snprintf(out + n, len - n, "%s", v);
+			if (n >= len)
+				n = len - 1;
+			t += v == running_name ? 9 : 6;
+		} else {
+			out[n++] = *t++;
+			out[n] = 0;
+		}
+	}
+}
+
+static void stop_chosen(fw89_screen *s, bool left) {
+	struct state *st = fw89_app_data(fw89_screen_app(s));
+	if (!left) {
+		st->next_pending = false;
+		return;
+	}
+	/* The run's state event (javad publishes it last, once the VM's thread is done) starts
+	   the next one. */
+	fw89_java_stop();
+}
+
+/* Starts j (at path, or the list's when path is NULL) and shows it. A run of another jar is
+   stopped first if the user agrees; a run of this one comes back to the front. */
+static void request(struct state *st, const struct jar *j, const char *path) {
+	if (running() && st->run_screen) {
+		if (!strcmp(st->current.name, j->name) && !strcmp(st->path, path ? path : ""))
+			return;
+		st->next = *j;
+		snprintf(st->next_path, sizeof(st->next_path), "%s", path ? path : "");
+		st->next_pending = true;
+		char text[160];
+		stop_text(text, sizeof(text), st->current.title, j->title);
+		struct fw89_dialog d = {.icon = FW89_ICON_CARDS,
+		        .tone = FW89_TONE_WARN,
+		        .title = fw89_tr("j2me.stop_title"),
+		        .text = text,
+		        .left = fw89_tr("j2me.stop"),
+		        .right = fw89_tr("ui.cancel"),
+		        .done = stop_chosen};
+		fw89_dialog_show(st->run_screen, &d);
+		return;
+	}
+	st->next = *j;
+	snprintf(st->next_path, sizeof(st->next_path), "%s", path ? path : "");
+	launch_next(st);
 }
 
 static void event(const struct fw89_event *ev, void *ctx) {
 	fw89_app *app = ctx;
 	struct state *st = fw89_app_data(app);
 	(void)ev;
+	if (st->next_pending && !running()) {
+		launch_next(st);
+		return;
+	}
 	if (st->show_pending) {
 		/* "fw89 j2me run" started the run from the console thread: its first event
 		   (the VM started) brings the screen up, here on the UI thread. */
@@ -331,9 +428,7 @@ static void list_activate(fw89_screen *s, unsigned row) {
 
 	if (row >= st->count)
 		return;
-	st->path[0] = 0;
-	start(st, &st->jars[row]);
-	show(st);
+	request(st, &st->jars[row], NULL);
 }
 
 /* A jar anywhere, opened in Files: it runs as one of the list's would, with the .jad beside it
@@ -356,9 +451,7 @@ static void j2me_open(fw89_app *app, const char *arg) {
 	size_t len = strlen(jad);
 	jad[len - 1] = jad[len - 1] == 'R' ? 'D' : 'd';
 	describe(&j, jad);
-	strcpy(st->path, arg);
-	start(st, &j);
-	show(st);
+	request(st, &j, arg);
 }
 
 static const struct fw89_screen_def list_def = {
@@ -392,7 +485,10 @@ static void j2me_destroy(fw89_app *app) {
 	free(st);
 }
 
-/* fw89 j2me list: the jars and their main classes; fw89 j2me run NAME: one of them. */
+static void j2me_open(fw89_app *app, const char *arg);
+
+/* fw89 j2me list: the jars and their main classes; fw89 j2me run NAME: one of them; fw89 j2me
+   open PATH: a jar anywhere, as Files opens it (a run going on asks first). */
 static int j2me_command(fw89_app *app, int argc, char *argv[]) {
 	struct state *st = fw89_app_data(app);
 	load(st);
@@ -401,6 +497,9 @@ static int j2me_command(fw89_app *app, int argc, char *argv[]) {
 			printf("j2me: %s %s %s\n", st->jars[i].name,
 			        st->jars[i].kind == K_MIDLET ? "MIDlet" : "CLDC",
 			        (const char *)st->jars[i].main);
+	} else if (argc == 2 && strcmp(argv[0], "open") == 0) {
+		j2me_open(app, argv[1]);
+		printf("j2me: opened %s\n", argv[1]);
 	} else if (argc == 2 && strcmp(argv[0], "run") == 0) {
 		for (unsigned i = 0; i < st->count; i++) {
 			if (strcmp(st->jars[i].name, argv[1]) == 0) {
@@ -419,7 +518,7 @@ static int j2me_command(fw89_app *app, int argc, char *argv[]) {
 		}
 		return -ENOENT;
 	} else {
-		printf("j2me: usage list | run JAR\n");
+		printf("j2me: usage list | run JAR | open PATH\n");
 		return -EINVAL;
 	}
 	return 0;

@@ -258,6 +258,7 @@ struct fw89_app {
 	struct fw89_app *ret; /* where backing out of it returns, if still running */
 	struct fw89_screen *top;
 	uint32_t used;   /* order of use, for the switcher */
+	char label[FW89_APP_LABEL_MAX + 1]; /* fw89_app_set_label's; "" for the def's name */
 	uint16_t *thumb; /* RGB565 snapshot of its screen when it left the front */
 	lv_image_dsc_t thumb_dsc;
 };

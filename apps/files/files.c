@@ -163,6 +163,11 @@ bool files_is_jar(const char *name) {
 	return !strcasecmp(fw89_path_ext(name), "jar");
 }
 
+bool files_jar_runs_here(const char *path) {
+	return strlen(path) <= FW89_JAVA_PATH_MAX && strlen(fw89_path_name(path)) <= FW89_JAVA_NAME_MAX &&
+	       !strchr(path, ';');
+}
+
 uint16_t files_icon(const char *name, bool dir) {
 	static const char *const image[] = {"jpg", "jpeg", "png", "gif", "bmp"};
 	static const char *const text[] = {"txt"};

@@ -132,6 +132,7 @@ static void close_app(struct fw89_app *a) {
 	if (a->def->destroy)
 		a->def->destroy(a);
 	a->running = a->keep = false;
+	a->label[0] = 0;
 	a->data = NULL;
 	a->ret = NULL;
 	lv_free(a->thumb);
@@ -293,6 +294,17 @@ void *fw89_app_data(fw89_app *app) {
 
 void fw89_app_set_data(fw89_app *app, void *data) {
 	app->data = data;
+}
+
+void fw89_app_set_label(fw89_app *app, const char *label) {
+	size_t n = label ? strlen(label) : 0;
+	if (n > FW89_APP_LABEL_MAX) {
+		n = FW89_APP_LABEL_MAX;
+		while (n > 0 && ((unsigned char)label[n] & 0xC0) == 0x80)
+			n--;
+	}
+	memcpy(app->label, label ? label : "", n);
+	app->label[n] = 0;
 }
 
 const struct fw89_app_def *fw89_app_def(fw89_app *app) {
@@ -777,7 +789,8 @@ static void sw_body(fw89_screen *s, lv_obj_t *body) {
 	lv_obj_t *swa = ui_row(nm, UI_SPACE_XS);
 	lv_obj_set_style_max_width(swa, LV_PCT(100), 0);
 	ui_icon(swa, run[sw_focus]->def->icon | FW89_ICON_FILL, UI_IS_INLINE, UI_C_ACCENT);
-	lv_obj_t *t = ui_label(swa, UI_T_BODY_STRONG, UI_C_TEXT, ui_tr(run[sw_focus]->def->name));
+	lv_obj_t *t = ui_label(swa, UI_T_BODY_STRONG, UI_C_TEXT,
+	        run[sw_focus]->label[0] ? run[sw_focus]->label : ui_tr(run[sw_focus]->def->name));
 	lv_label_set_long_mode(t, LV_LABEL_LONG_MODE_DOTS);
 	lv_obj_t *w = ui_label(nm, UI_T_CAPTION, UI_C_TEXT2, app_where(run[sw_focus]));
 	lv_obj_set_style_max_width(w, LV_PCT(100), 0);

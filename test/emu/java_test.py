@@ -15,7 +15,8 @@ tools/fw89.py build --board BOARD --debug) with test/java's jars, boots it and c
     wake-up while the event loop waits (wake.jar: its 40 runnables ran) and a method that is
     in no class of the jar (missing.jar: NoSuchMethodError); then the CLDC program runs;
   - Files opens a jar on the card (Games/hello-cldc.jar, its .jad beside it): it runs in
-    Java, and Back from its output returns to Files;
+    Java, and Back from its output returns to Files; one whose name is too long to run in place
+    is installed into /data/java with its .jad (a shorter name) when asked, and runs from there;
   - a MIDlet whose thread never waits (busy.jar) leaves the phone answering: the status and
     the UI answer, and powerd keeps its heartbeat (last: it cannot be stopped).
   - the MIDlet: "fw89 j2me run hello" starts it, its canvas has the screen's size, and the
@@ -44,6 +45,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from key_log import QEMU_KEYS  # noqa: E402
 
 GOLDENS = ROOT / 'test/emu'
+LONG_JAR = 'a-program-whose-name-is-too-long-for-java'  # 45 bytes with ".jar"
 SIZES = {'el71': (240, 320), 's75': (132, 176)}
 ANSI = re.compile(r'\x1b\[[0-9;]*m')
 CLDC_LINES = ['HelloCLDC: start', 'HelloCLDC: configuration CLDC-1.1', 'HelloCLDC: platform '
@@ -99,6 +101,9 @@ def main():
         (card / 'Games').mkdir()
         for f in ('hello-cldc.jar', 'hello-cldc.jad'):
             shutil.copyfile(ROOT / 'test/java' / f, card / 'Games' / f)
+            # A name too long to run in place: Files offers to install it.
+            shutil.copyfile(ROOT / 'test/java' / f,
+                            card / 'Games' / f'{LONG_JAR}{Path(f).suffix}')
         (data / 'java').mkdir()
         # The first run ends in a fatal error of the VM (doc/java.md).
         (data / 'java' / 'fatal').touch()
@@ -150,10 +155,10 @@ def main():
                   'java: the run after a failed one')
 
             # Files (the idle screen's right soft key): the card, Games, hello-cldc.jar (after
-            # its .jad); Back returns to Files.
+            # the long name's two files and its .jad); Back returns to Files.
             roles = tomllib.loads((ROOT / f'boards/{board}.toml').read_text())['keys']
             keys = {role: QEMU_KEYS[k] for role, k in roles.items()}
-            for k in ('soft_right', 'down', 'center', 'center', 'down', 'center'):
+            for k in ('soft_right', 'down', 'center', 'center', 'down', 'down', 'down', 'center'):
                 run([PY, 'tools/emu/emu.py', 'key', name, keys[k]])
                 time.sleep(1)
             got = serial('--expect', r'javad: /card/Games/hello-cldc.jar HelloCLDC exited 0 in ',
@@ -164,6 +169,45 @@ def main():
             got = got and serial('--send', r'fw89 ui-state' + r'\n',
                                  '--expect', r'ui-state: files/', '--timeout', '5')
             check(got, 'java: Files runs a jar on the card, Back returns to Files')
+
+            # The long name, two rows up (its .jad comes first): Install copies both to
+            # /data/java under a shorter name, and it runs from there as a CLDC program.
+            for k in ('up', 'up', 'center', 'soft_left'):
+                run([PY, 'tools/emu/emu.py', 'key', name, keys[k]])
+                time.sleep(1)
+            got = serial('--expect', rf'javad: /data/java/{LONG_JAR[:22]}\.jar HelloCLDC exited 0 in ',
+                         '--timeout', '60')
+            run([PY, 'tools/emu/emu.py', 'key', name, keys['soft_right']])
+            time.sleep(1)
+            check(got, 'java: Files installs a jar whose name is too long, with its .jad, and runs it')
+
+            # A MIDlet left running (the switcher names it, END held goes to the idle screen);
+            # another jar from Files asks to stop it, then runs.
+            got = serial('--send', r'fw89 j2me run game' + r'\n', '--expect', 'j2me: started',
+                         '--timeout', '30')
+            time.sleep(3)
+            for k in ('app_switcher', 'left'):
+                run([PY, 'tools/emu/emu.py', 'key', name, keys[k]])
+                time.sleep(1)
+            tmp = ROOT / 'build/check' / f'java-{board}'
+            check(shot(tmp / 'switcher.png'), 'java: screenshot of the switcher')
+            run([PY, 'tools/emu/emu.py', 'key', name, keys['end'] + ':1500'])
+            time.sleep(1)
+            run([PY, 'tools/emu/emu.py', 'key', name, keys['soft_right']])
+            time.sleep(1)
+            for k in ('down', 'down', 'center'):
+                run([PY, 'tools/emu/emu.py', 'key', name, keys[k]])
+                time.sleep(1)
+            check(shot(tmp / 'stop-question.png'), 'java: screenshot of the stop question')
+            run([PY, 'tools/emu/emu.py', 'key', name, keys['soft_left']])
+            got = got and serial('--expect', r'javad: /data/java/game\.jar MIDlet  exited',
+                                 '--timeout', '30')
+            got = got and serial('--expect',
+                                 r'javad: /card/Games/hello-cldc\.jar HelloCLDC exited 0 in ',
+                                 '--timeout', '60')
+            run([PY, 'tools/emu/emu.py', 'key', name, keys['soft_right']])
+            time.sleep(1)
+            check(got, 'java: another jar asks to stop the running MIDlet, then runs')
 
             def suite(jar):
                 """Starts a MIDlet suite after a stop, waits for its end: the console

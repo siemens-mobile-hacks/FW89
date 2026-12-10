@@ -117,7 +117,9 @@ The three v1 apps are Music, Files and Settings. The idle screen and the main me
   "Running apps" with a position counter. Each running app is a card with a live thumbnail of its
   current screen (half size on the S75, 0.55 on the EL71). Cards are in a row, most recent
   first, with the neighbours peeking in at the sides. Below the focused card are the app's icon
-  and name, and its current screen ("Now playing · <title>", a folder name, "Display").
+  and name, and its current screen ("Now playing · <title>", a folder name, "Display"). An app
+  may name itself there while it runs (`fw89_app_set_label`): Java shows the running MIDlet's
+  name.
 - **It opens on the app you used before** (the second card) when an app is in front, so the
   switcher key and then Centre swap between two apps. On the idle screen it opens on the most
   recent app.

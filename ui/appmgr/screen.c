@@ -56,6 +56,13 @@ static void clear_record(fw89_screen *s) {
 void ui_screen_refresh_chrome(fw89_screen *s) {
 	if (!s->obj)
 		return;
+	/* A full-screen body has no bars, but an overlay on it needs its softkeys. */
+	if (s->full && s->ov != UI_OV_NONE && !s->softkeys) {
+		s->softkeys = ui_softkeys_create(s->obj, NULL, FW89_ICON_NONE, NULL);
+	} else if (s->full && s->ov == UI_OV_NONE && s->softkeys) {
+		lv_obj_delete(s->softkeys);
+		s->softkeys = NULL;
+	}
 	const char *l = s->sk_left, *r = s->sk_right;
 	uint16_t ic = s->sk_icon;
 	ui_overlay_softkeys(s, &l, &ic, &r);

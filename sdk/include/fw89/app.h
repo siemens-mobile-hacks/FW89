@@ -66,6 +66,10 @@ struct fw89_screen_def {
 
 void *fw89_app_data(fw89_app *app);
 void fw89_app_set_data(fw89_app *app, void *data);
+#define FW89_APP_LABEL_MAX 31 /* bytes of fw89_app_set_label's label (without NUL) */
+/* The name the switcher shows for the running app instead of its own (Java: the MIDlet's),
+   copied and cut at FW89_APP_LABEL_MAX bytes; NULL or "" goes back to the app's name. */
+void fw89_app_set_label(fw89_app *app, const char *label);
 const struct fw89_app_def *fw89_app_def(fw89_app *app);
 /* Backing out of the first screen leaves the app running (Music while it plays). */
 void fw89_app_keep_running(fw89_app *app, bool keep);

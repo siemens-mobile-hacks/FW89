@@ -81,6 +81,26 @@ static void op_show(struct files *f) {
 	        of_n(counts, sizeof(counts), i > p.files ? p.files : i, p.files), pct, bytes);
 }
 
+/* The jar is in FW89_JAVA_DIR: the .jad beside the original follows it under its new name (a
+   stale one of that name goes), then it runs. */
+static void install_done(const struct files_op *o) {
+	char jad[FOP_PATH_MAX], dst[FOP_PATH_MAX];
+	size_t n = strlen(o->src), m = strlen(o->dst);
+	snprintf(jad, sizeof(jad), "%.*sjad", (int)(n - 3), o->src);
+	if (o->src[n - 1] == 'R')
+		memcpy(jad + n - 3, "JAD", 3);
+	snprintf(dst, sizeof(dst), "%.*sjad", (int)(m - 3), o->dst);
+	unlink(dst);
+	struct fop_scan scan;
+	int err;
+	if (fop_scan(jad, &scan) == 0) {
+		fop *op = fop_start(FOP_COPY, jad, dst, &scan, OP_PRIORITY, &err);
+		if (op)
+			fop_finish(op);
+	}
+	fw89_app_start("j2me", o->dst);
+}
+
 /* The operation ended (err) or was cancelled: the progress dialog goes, then the result. */
 static void op_end(struct files *f, int err, bool cancelled) {
 	struct files_op o = f->op;
@@ -90,6 +110,15 @@ static void op_end(struct files *f, int err, bool cancelled) {
 	fw89_progress_close(o.screen);
 	files_refresh(f);
 	files_media_changed(f, o.src);
+	if (o.install) {
+		if (err && err != -ECANCELED)
+			files_error(o.from, "files.cant_install", err, err_drive(o.src, o.dst));
+		else if (cancelled || err)
+			fw89_toast(fw89_tr("files.stopped"), FW89_ICON_X);
+		else
+			install_done(&o);
+		return;
+	}
 	if (o.kind != FOP_DELETE) {
 		files_media_changed(f, o.dst);
 		/* Back from the picker to the folder. */
@@ -163,6 +192,69 @@ static void op_start(fw89_screen *s, fw89_screen *from, int kind, const char *sr
 	        op_title(kind), op_cancelled);
 	op_show(f);
 	f->op.poll = fw89_timer_start(f->app, POLL_MS, true, op_poll, f);
+}
+
+/* --- Installing a jar into FW89_JAVA_DIR ----------------------------------------------------- */
+
+static void space_dialog(fw89_screen *s, uint64_t need, uint64_t avail);
+
+/* name, cut at a character boundary to fit the phone's names with ".jar" and fop_unique's
+   " (999)", and without ";" (the VM's classpath separator). */
+static void install_name(char *out, size_t len, const char *name) {
+	size_t max = files_name_max(DRIVE_PHONE);
+	size_t base = strlen(name) - 4;
+	if (strlen(name) > max) {
+		base = max - 4 - 6;
+		while (base > 0 && ((unsigned char)name[base] & 0xC0) == 0x80)
+			base--;
+	}
+	snprintf(out, len, "%.*s.jar", (int)base, name);
+	for (char *c = out; *c; c++)
+		if (*c == ';')
+			*c = '_';
+}
+
+static void install_chosen(fw89_screen *s, bool left) {
+	struct files *f = files_of(s);
+	char name[64], dst[FOP_PATH_MAX];
+	struct fop_scan scan;
+	uint64_t avail, total, bsize;
+	if (!left || files_busy(f))
+		return;
+	int err = fop_scan(f->install, &scan);
+	if (!err)
+		err = mkdir(FW89_JAVA_DIR, 0777) == 0 || errno == EEXIST ? 0 : -errno;
+	if (!err && files_space(DRIVE_PHONE, &avail, &total, &bsize) &&
+	        fop_need(&scan, bsize, 2) > avail) {
+		space_dialog(s, fop_need(&scan, bsize, 2), avail);
+		return;
+	}
+	install_name(name, sizeof(name), fw89_path_name(f->install));
+	if (!err)
+		err = fop_unique(FW89_JAVA_DIR, name, false, dst, sizeof(dst));
+	if (!err && strlen(fw89_path_name(dst)) > files_name_max(DRIVE_PHONE))
+		err = -ENAMETOOLONG;
+	if (err) {
+		files_error(s, "files.cant_install", err, DRIVE_PHONE);
+		return;
+	}
+	op_start(s, s, FOP_COPY, f->install, dst, &scan);
+	if (f->op.op)
+		f->op.install = true;
+}
+
+void files_ask_install(fw89_screen *s, const char *path) {
+	struct files *f = files_of(s);
+	snprintf(f->install, sizeof(f->install), "%s", path);
+	struct fw89_dialog d = {.icon = FW89_ICON_CARDS,
+	        .tone = FW89_TONE_ACCENT,
+	        .title = fw89_tr("files.install_title"),
+	        .name = fw89_path_name(path),
+	        .text = fw89_tr("files.install_text"),
+	        .left = fw89_tr("files.install"),
+	        .right = fw89_tr("ui.cancel"),
+	        .done = install_chosen};
+	fw89_dialog_show(s, &d);
 }
 
 /* --- The destination picker ----------------------------------------------------------------- */

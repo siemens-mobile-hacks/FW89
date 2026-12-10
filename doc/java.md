@@ -118,7 +118,17 @@ A jar outside `/data/java` runs from Files: choosing it starts it as the list wo
 `.jad` of the same name beside it (`.jad` for `.jar`; none: a MIDlet suite). Its record stores
 are named after the file, as a listed jar's are. The SDK's `fw89_java_run` takes the absolute
 path; a bus message is too short for one, so the SDK stages it in `fw89_java_core` and javad
-takes it with the request (`JAVA_REQ_PATH`, `services/java/include/java/java.h`).
+takes it with the request (`JAVA_REQ_PATH`, `services/java/include/java/java.h`). A jar
+whose name or path is too long for that (over 39 bytes of name, 255 of path, or a `;`, the
+classpath's separator) is offered for installing: Files copies it and its `.jad` into
+`/data/java`, the name cut to fit the phone's 32-byte names, and runs it from there.
+
+One program runs at a time. Starting another jar while one runs (from the list or from Files)
+asks "Stop the running program?" with both names; Stop ends the running one and starts the new
+one once it has ended, Cancel goes back. Choosing the running jar again brings its screen back.
+While a jar runs, the switcher shows its `MIDlet-Name` (or its file name) instead of "Java"
+(`fw89_app_set_label`, SDK 0.9). A dialog over a MIDlet's full screen gets the softkey bar for
+as long as it is open.
 
 `flash` adds `build/midp20/midp20.jar` as `/data/java/lib/midp20.jar` by itself. What the
 build needs (JDK 8, `gcc-multilib`, `g++-multilib`) is in [development.md](development.md),
