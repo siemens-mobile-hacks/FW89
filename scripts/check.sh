@@ -164,7 +164,7 @@ emu_tests() {
 		test/emu/browser_test.py --no-build --gprs --name gprs-ip
 	# The traffic channel (platform/gsm-l1 l1_tch.c): the Osmocom network assigns a TCH/F and the
 	# image establishes it (ASSIGNMENT COMPLETE on FACCH, the SACCH both ways) and is released. The
-	# network's ports are fixed and it takes an emulator slot: alone, after the others.
+	# network's ports are fixed: alone, after the others.
 	emu_test --alone gsmnet-call 'el71' '^(PASS|FAIL|SKIP|el71: |gsmnet: |skipped)' \
 		test/emu/gsmnet_call.py --no-build
 }

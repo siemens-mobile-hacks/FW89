@@ -52,7 +52,7 @@ either side still has data to send.
 FW89_BODY=8192 python3 tmp/hosttls.py &                     # untracked: gsm/tmp, the PID file tmp/hosttls.pid
 # the smoke script starts the emulator with GSMTap on, waits for the context and trusts the test CA
 PRECMD='fw89 httpd start --tls' PREEXPECT='httpd: listening' \
-  flock -w 900 /tmp/fw89-emu-slot1 python3 tmp/https-smoke.py NAME https://<host address>:18443/
+  python3 tmp/https-smoke.py NAME https://<host address>:18443/
 grep 'recv\|closed' tmp/hosttls.log                        # the application's end of file, 6 s after the request
 python3 tmp/cellsim.py tmp/gsmtap-NAME.log 1500            # the phone's IP packets as the cell reassembled them
 ```

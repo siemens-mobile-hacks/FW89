@@ -18,8 +18,7 @@ second, with the channel established all the same. The serial log must show
     the DSP flagged, then "telephony: registered" again (the SACCH's 480 ms period is longer than
     such a call often is, so its counts are reported, not required);
 and the BSC's log must have no "Assignment failed" for the call while the MSC's has "Assignment
-done". One emulator, under the host's emulator slot 1; the network's ports are fixed, so the test
-runs alone. Exits 77 ("skip") without the Osmocom sources, the network's programs or the
+done". The network's ports are fixed, so the test runs alone. Exits 77 ("skip") without the Osmocom sources, the network's programs or the
 fullflash.
 
   test/emu/gsmnet_call.py --board el71 --name INSTANCE [--no-build]
@@ -38,7 +37,6 @@ ROOT = Path(__file__).resolve().parents[2]
 SKIP = 77
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
 IMSI = "001010000001000"
-SLOT = "/tmp/fw89-emu-slot1"
 
 
 def strip(text):
@@ -132,16 +130,7 @@ def main():
 	parser.add_argument("--board", action="append", choices=["el71"])
 	parser.add_argument("--name", default="gsmnet-call")
 	parser.add_argument("--no-build", action="store_true")
-	parser.add_argument("--locked", action="store_true", help="internal: the slot is held")
 	args, _ = parser.parse_known_args()
-	if not args.locked:
-		# Both emulator slots of the host: at most two emulators run on it at any time.
-		args.locked = True
-		cmd = ["flock", "-w", "900", SLOT, sys.executable, str(Path(__file__).resolve()), "--locked",
-		       "--name", args.name] + (["--no-build"] if args.no_build else [])
-		for b in args.board or []:
-			cmd += ["--board", b]
-		return subprocess.call(cmd)
 	if not (ROOT / "build/osmocom-src/osmocom-bb").is_dir():
 		print("skipped (no Osmocom sources: run tools/telephony/fetch_osmocom.py first)")
 		return SKIP
