@@ -193,13 +193,6 @@ static void *stack_thread(void *arg) {
 	 * 7 error, 8 fatal). MM stays at info for the SIM's subscriber reads (the MSISDN line is
 	 * what tells a phone's number on the console). The packet traffic is summarized by
 	 * telephony: gprs lines (l1.c). */
-#ifdef FW89_TELEPHONY_BOTH
-	/* The both app tells both stories: MM as the mobile app's, GMM as the modem app's, and
-	 * RR, RLC/MAC and SM at info. */
-	argv[argc++] = "DMM,3:DGMM,3:DSM,3:DRLCMAC,3:DRR,3:DRSL,8";
-#else
-	argv[argc++] = "DMM,3:DL1C,3:DGMM,5:DSM,3:DRLCMAC,5:DRSL,8";
-#endif
 #else
 	argv[argc++] = "DMM";
 #endif
