@@ -91,6 +91,23 @@ hal/         tpu, rf (HD155153NP over RFSSC), sim (ISO 7816), dsp (pipe 0, burst
 G2 comes before calls because the built-in cell already supports GPRS without Docker and GPRS is
 in the request; G3 and G4 need the Osmocom network. The order of G2–G4 is decision 3.
 
+### Where the phases stand: G4's traffic channel (2026-12-10)
+
+Layer 1 runs a TCH/F (`platform/gsm-l1/l1_tch.c`, [hw/gsm-l1.md](hw/gsm-l1.md) fact 23,
+[hw/gsm-l1-dsp.md](hw/gsm-l1-dsp.md) facts 34-37): the Osmocom network assigns it, the image answers
+the assignment on the FACCH, carries the SACCH both ways and takes the release back to idle
+(`test/emu/gsmnet_call.py`, alone in check.sh). What is verified and what rests on the spec alone:
+
+| Part | State |
+|---|---|
+| Assignment to TCH/F answered (SABM and UA on FACCH), I-frames and RR frames both ways, CHANNEL RELEASE, back to camp | verified in the emulator against Osmocom's BSC and MSC (`Assignment done`) |
+| SACCH: measurement reports up (layer23's block with its L1 header), SI5/SI6 and the timing advance down | verified in the emulator (1-6 blocks a way in calls of 0.2-3 s) |
+| Timing advance other than 0, transmit power | the window moves by the TA (the HAL's rule of eight ticks a bit); not seen: the emulator's cell gives TA 0 and power is not controlled (G6) |
+| A channel asked for again (channel mode modify: the command once more) and a reassignment to another timeslot (back to timeslot 0, then the new channel) | written, not exercised: the network's calls end before |
+| Ciphering on the traffic channel, EFR and AMR channels | not done (the stock's wrapper sends CIPH off; other CHT values are untraced) |
+| Speech | none. The DSP runs the channel as full-rate speech (CHT 1, as the stock's), so it decodes the downlink and encodes an uplink nobody feeds; `L1CTL_TCH_MODE_REQ` is confirmed as asked and `TRAFFIC_REQ` is refused. The stock starts its voiceband 2.26 s after the channel (fact 37): the call's audio needs those commands on pipes 1 and 2, the PMIC's microphone and earpiece paths (audiod gives calls priority) and the speech frames moved between the DSP's buffers and the codec; nothing of it can be checked while the microphone model is silent, so it is left for when a call can be listened to |
+| A call that lasts | the network side: on this host Osmocom's MSC (1.16.0, its built-in MNCC) logs "rx MNCC_SETUP_REQ for unknown subscriber number" for its own subscriber 1001 and releases at once, so no two-emulator call exists to test alerting, connect and answer with; S8.1 had stock phones call each other on the same package versions, which is not explained |
+
 ### Spike results
 
 - **S8.1 (D36):** the emulator audit: model table, five gaps (large uplink LLC frames on the

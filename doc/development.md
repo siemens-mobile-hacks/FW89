@@ -833,7 +833,15 @@ python3 tools/fw89.py run --board el71 --telephony mobile --data-dir DIR --secon
   `goldens/telephony-about.mask.png`, which leaves out the status bar's clock and the *Built*
   value (the time of the run and the image's commit; the release image has no test settings to
   fix them). `--update-goldens` rewrites the golden.
-  Not wired yet: traffic channels, frequency hopping; the card's supply (PMIC) and presence
+  Traffic channels are wired (`platform/gsm-l1/l1_tch.c`, [telephony-plan.md](telephony-plan.md),
+  "G4's traffic channel"): on the Osmocom network the image takes an assigned TCH/F, answers the
+  assignment on its FACCH, carries the SACCH and the release. Serial: `telephony: tch tn <n> tsc
+  <n> tch_mode <n>` when the assignment reaches the layer, in debug images `telephony: tch ul|dl
+  facch|sacch: …` for each block, and at the release `telephony: tch end facch=<sent>/<received>
+  sacch=<sent>/<received> bad=<n> ta=<n> fn=<n>`. `test/emu/gsmnet_call.py` (the `gsmnet-call` row,
+  alone: it starts the Osmocom network) makes such a call. `--debug` images answer `fw89 call dial
+  N` on the serial console; the keys of a locked keypad do not.
+  Not wired yet: the speech of a traffic channel, frequency hopping; the card's supply (PMIC) and presence
   input are open facts for hardware.
 - **Host network:** `tools/telephony/hostnet/hostnet.py build|start|ms mobile|ms modem|vty|stop`
   runs Osmocom's network elements (osmocom-latest apt packages) on 127.0.89.1, with FW89's host

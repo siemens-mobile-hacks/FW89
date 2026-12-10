@@ -28,6 +28,7 @@ the emulator's cell and prints its BSIC and frame number.
 | **T-EL71-SIM** | EL71 as above with `--trace-io I2C,SIM,USART1` |
 | **T-EL71-PMIC** | EL71 as above with `--trace-io PMIC` |
 | **gsm-sync** | `test/emu/gsm-sync/run.py` on both phones |
+| **T-EL71-TCH** | the stock EL71 on the Osmocom network (`tools/gsmnet/gsmnet.py start --cells 2`, `emu.py start … --accessory data-cable --trace-io TPU,DSP --trace-time --gsm trxmux --sim-imsi 001010000001000`), `ATD1001;` twice: 57.16 s and 210.86 s emulated. The BSC assigned TCH/F on timeslot 2 both times. Taken 2026-12-09 (`tmp/stock-a.trace` of the tch worktree, not committed) |
 | **T-EL71-IDLE-IO** | as T-EL71-IDLE with `--trace TPU,DSP,SIM,RF --trace-time` (register accesses too), about 10 s emulated: register accesses of the DSP shared RAM, the SIM and the TPU event log. Taken 2026-12-07 for the GSM task; the built-in cell on DCS1800 512, and the same with `--gsm-arfcn 700` and `--gsm-arfcn 30` |
 
 Times in the facts are emulated seconds from reset. The traces themselves stay in `tmp/` and are not
@@ -67,7 +68,10 @@ windows use triggers + 20. The same windows appear in T-S75-IDLE.
 | 17 | **Transmit** (RACH at 8.0813 s, TGER 0x8010C44B): receive part as fact 16 in group 10, then group 1: R1 (slot 4) at 0x0EF4, TXON 0x0F34, T_OUT0 0x0F8C, CODON 0x0FFE, trigger bit 25 0x1014. Band select: group 2 sets T_OUT8 (RF_BAND_SW) at 0x1028, group 3 clears it at 0x102A. Groups 20/21: decoder 22 clear / 21 set, R3 telegrams (slots 14/15) at 0x1066/0x1068. Trigger 48 at 0x1076. T_OUT2 (group 2) or T_OUT3 (group 3) at 0x10C0. Trigger 49 at 0x1372. R4 at 0x13AA. T_OUT2,3 clear 0x13AC, TXON clear 0x13C6, CODON clear 0x13C8, then decoder 22, T_OUT0, T_OUT8 and bit 25 clear at 0x13CA. Groups 2/3 and 20/21 pick the band: GSM or DCS. TXON lasts 0x13C6 − 0x0F34 = 1170 ticks (146 bits). | el71 | T-EL71-IDLE | verified |
 | 18 | The SDCCH phase alternates receive and transmit windows (TGER 0x80004441 / 0x8010C44B, 8.04–9.54 s). In idle the paging block is read every 102 frames. **A normal burst's transmit window** (the stock's first SDCCH burst, 8.4107 s) is the access burst's (fact 17) up to 0x10C0; then bit 11 set at 0x132A and cleared at 0x1334, decoder 10 set at 0x13F2, trigger 49 at 0x1552, R4 at 0x158A, T_OUT2,3 clear 0x158C, TXON clear 0x15A6, CODON clear 0x15A8, decoder 22, T_OUT0 and R4 clear at 0x15AA. TXON lasts 0x15A6 − 0x0F34 = 1646 ticks (206 bits) and CODON 0x15A8 − 0x0FFE = 1450 ticks (181 bits); the serving-cell monitor (0x1C52–0x20D0, slots 3 and 2) follows in the same frame. | el71 | T-EL71-IDLE (the io log at 8.4107–8.4136 s) | verified |
 
-### Interrupts and latency
+#| 23 | **A traffic channel keeps the windows and moves the frame.** The stock starts the channel in the frame interrupt of T3 28, six frames after the receive of the last SDCCH block (T3 22): BB_OFF, the uplink buffer filled with a fill frame, TCH_26 ([gsm-l1-dsp.md](gsm-l1-dsp.md) fact 34), and in the same interrupt CORRECTION = 0x30D3 (PC A098489C, 13 us after the command's first word): the frame starting then lasts 12 500 ticks, so every frame interrupt after it falls on timeslot 2 of the air's frame, and the window is the dedicated mode's own, tick for tick: bank 0 EAPB 0x000-0x07B and bank 1 0x0FF-0x17A, TGER 0x8010C44B, INT1 0x2328. Receive in group 10 (channel telegram at 0x003C, gain 0x00EA, RXON 0x01BE, EQON 0x0256, off 0x075A/0x075C) with R4 at 0x075A; then an ADVANCE event for group 1 (0 at TA 0); transmit in group 1 from RF slot 5 at 0x0EF4, TXON 0x0F34, CODON 0x0FFE, the normal burst's end at 0x15AA (fact 18); the serving cell's monitor in group 6 at 0x1C52-0x20D0. No event lies after 0x20D0 and the ADC, GP0, band and PA events of the transmit window (fact 17) are all there: every frame receives, transmits and measures, and the idle frame of the traffic multiframe is transmitted like the others. The release (call 1, network's channel release): IDLE at 87.979378 s (PC A0A74DBA), CORRECTION = 0x445B at the next frame interrupt (87.984043 s), a frame of 17 500 ticks from timeslot 2, which ends on timeslot 0 of the frame after the next; then BCCH receives again from 88.107 s. | el71 | T-EL71-TCH (`tmp/tpuwin.py`) | verified |
+| 24 | FW89's `l1_tch.c` does the same: TCH_26 and CORRECTION = 10 000 + 1250·tn − 1 in the frame interrupt once the DSP took BB_OFF; IDLE at the release and CORRECTION = 10 000 + 1250·(8 − tn) − 1 at the next frame start, with the frame number moved past the skipped frame. With the windows left on timeslot 0 instead (no correction) the bursts would go out on the access channel's timeslot; with the correction, Osmocom's BSC logs the assignment as done (`test/emu/gsmnet_call.py`). | el71 | test/emu/gsmnet_call.py | verified in the emulator |
+
+## Interrupts and latency
 
 | # | Fact | Phones | Source | Confidence |
 |---|---|---|---|---|
@@ -124,6 +128,15 @@ A cell search as the stock does it (T-EL71-IDLE) and as `gsm_sync.c` repeats it.
     the built-in cell takes a burst in T3 0–13 or 37–50 for an SDCCH/4 burst and drops it,
     combined channel or not (traced: every request at T3 2, 3, 12 or 43 never arrived, the one
     after it did), and a live network loses nothing: the next frame is taken.
+
+12. A traffic channel (`l1_tch.c`, fact 23): the assignment's DM_EST_REQ names it (chan_nr 0x08 | tn).
+    The frame interrupt sends BB_OFF, then TCH_26 once the DSP took it, and moves the frame onto
+    the timeslot with the stock's correction. From then every frame's window is the receive, the
+    transmit (moved by the timing advance) and the monitor; the associated control channels are
+    block buffers of the DSP ([gsm-l1-dsp.md](gsm-l1-dsp.md) facts 35, 36), read and written at
+    the mid-frame interrupt. A release sends IDLE and moves the frame back at the next frame
+    start; a channel asked for again on the same timeslot takes the command once more, on another
+    timeslot it goes back first. The speech frames stay in the DSP.
 
 ## Comparison with the bsp
 
