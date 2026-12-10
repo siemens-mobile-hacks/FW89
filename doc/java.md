@@ -83,6 +83,17 @@ keys.
   priority 50, the rest have 100; NuttX has no time slicing), so the UI, the console and
   powerd go on. At the same priority as the rest a stock game (Real Football) starved powerd,
   which switched the phone off after ten seconds. `test/java/busy.jar` is the test case.
+- **A forced stop no longer stops the phone.** A stop the program does not answer itself (a
+  CLDC program, a MIDlet whose `destroyApp()` does not end it) is the VM's `JVM_Stop()`, which
+  phoneME means for native code: inside a time slice, where it switches back to the C stack
+  frame the slice saved. FW89 runs the VM in slave mode and asked for it between slices, from
+  its own loop, after that frame was gone: the next return jumped to whatever the stack held
+  there, a mutex's address or 0, and NuttX stopped the phone ("Syscall from 0xa8000634", the
+  mutex's "no holder" word read as an instruction). `stop_vm()` in `services/java/src/vm.c`
+  clears the saved stack pointer first, which is the VM's own stop for "no thread has run":
+  the threads end, `JVM_Stop()` returns, and the loop goes on to `JVM_CleanUp()`. The run
+  reports "failed -4" (`-EINTR`), as stopped runs did. Back from a CLDC program's output
+  while it runs, or a MIDlet replaced through the stop question, reached it.
 - **A fatal VM error ends the MIDlet, the phone goes on.** The VM reports what it cannot
   recover from ("Internal Error", `ShouldNotReachHere()`) and hits its `BREAKPOINT`, a
   supervisor call NuttX has no rule for: that stopped the phone. The build now sends every

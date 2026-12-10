@@ -4,9 +4,9 @@
  * phoneME build, doc/java.md) and the loop that runs it in slave mode, as MIDP's host does.
  *
  * The VM is single-threaded and cooperative: its threads are switched by the tick timer of
- * javacall.c. System.exit() is the VM's own JVM_Stop(), and a stop request calls JVM_Stop() from
- * JVMSPI_CheckEvents(), which the VM anticipates: no Java code runs after it, JVM_TimeSlice()
- * returns -2 and JVM_CleanUp() frees the Java heap. JVMSPI_Exit() only reports fatal startup
+ * javacall.c. System.exit() is the VM's own JVM_Stop(), from a native method in a time slice. A
+ * stop request stops the VM between two time slices (stop_vm()), and the run goes on to
+ * JVM_CleanUp(), which frees the Java heap. JVMSPI_Exit() only reports fatal startup
  * errors there, where the VM cannot continue. A stop request is noticed when every Java thread
  * waits: a program that never waits runs until the phone is restarted.
  *
@@ -36,6 +36,10 @@
 
 uint32_t vm_last_ms;
 
+/* The VM's C stack pointer saved when a time slice switched to a Java thread (phoneME's
+   InterpreterSkeleton). Nothing clears it when the slice ends. */
+extern void *_primordial_sp;
+
 #ifdef FW89_DEBUG
 /* The VM's own report of an internal error (phoneME's utilities/Debug.cpp), by its C++ name:
    it prints it and hits its BREAKPOINT. */
@@ -46,6 +50,7 @@ static bool fatal_test; /* the next run reports one: the emulator test's case fo
 static struct {
 	struct bus *bus;
 	volatile bool stop;
+	bool stopped; /* stop_vm() ran */
 	bool exited; /* JVMSPI_Exit was called: a fatal error, the VM cannot go on */
 	int exit_code;
 } running;
@@ -72,6 +77,9 @@ static int run(const jchar *classpath, const char *main, bool midlet, char *argv
 			break;
 		blocked = SNI_GetBlockedThreads(&count);
 		JVMSPI_CheckEvents(blocked, count, timeout);
+		/* Stopped: the VM's threads are gone, and the next time slice would be its error. */
+		if (running.stopped)
+			break;
 	}
 	code = JVM_CleanUp();
 	if (running.stop)
@@ -216,6 +224,17 @@ void JVMSPI_FreeSystemProperty(const char *value) {
    (-1: no limit); a MIDlet's event loop that waits in getEvent() is unblocked by its event or
    its deadline; a stop request or an event wakes the wait. The VM's scheduler is checked
    again before the VM runs on. */
+/* JVM_Stop() between two time slices. It is meant for native code, where the stack of a Java
+   thread runs on top of the slice's: with _primordial_sp set it switches back to the frame the
+   slice saved there, which is gone once JVM_TimeSlice() has returned (the phone then branched
+   to whatever the stack holds now). Without it, it is the VM's stop before any thread ran: the
+   threads are ended and it returns. */
+static void stop_vm(void) {
+	_primordial_sp = NULL;
+	JVM_Stop(-EINTR);
+	running.stopped = true;
+}
+
 void JVMSPI_CheckEvents(JVMSPI_BlockedThreadInfo *blocked_threads, int blocked_threads_count,
         jlong timeout) {
 	midp_events_check(blocked_threads, blocked_threads_count);
@@ -227,8 +246,10 @@ void JVMSPI_CheckEvents(JVMSPI_BlockedThreadInfo *blocked_threads, int blocked_t
 		_Z28report_should_not_reach_herePKci("fw89: the test of the guard (vm.c)", 0);
 	}
 #endif
-	if (running.stop)
-		JVM_Stop(-EINTR);
+	if (running.stop) {
+		stop_vm();
+		return;
+	}
 	long ms = midp_next_deadline();
 	if (timeout >= 0 && (ms < 0 || timeout < ms))
 		ms = timeout;
@@ -243,7 +264,7 @@ void JVMSPI_CheckEvents(JVMSPI_BlockedThreadInfo *blocked_threads, int blocked_t
 	blocked_threads = SNI_GetBlockedThreads(&blocked_threads_count);
 	midp_events_check(blocked_threads, blocked_threads_count);
 	if (running.stop)
-		JVM_Stop(-EINTR);
+		stop_vm();
 }
 
 static void report(const char *class_name, int class_len, const char *message) {
