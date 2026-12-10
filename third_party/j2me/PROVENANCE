@@ -54,6 +54,11 @@ Local changes (patches/, applied to the copy with git apply):
                    libraries.patch              has no dynamic libraries
            0005-JVM-a-failed-start-in-          a start that fails in slave mode is
                    slave-mode-...patch          cleaned up, so that the next run works
+           0006-ConstantPool-a-method-          a method that is not found throws
+                   that-is-not-found-...patch   NoSuchMethodError (it was read as NULL)
+           0007-BREAKPOINT-goes-to-the-         the VM's BREAKPOINT calls the host's
+                   host.patch                  jvm_fw89_fatal() when it exists: the
+                                               supervisor call stops the phone
            The build also needs a prebuilt preverify under cldc/build/share/bin/linux_i386/
            (the copy gets FW89's own build of preverifier/ instead of the shipped binary).
 

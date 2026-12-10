@@ -130,7 +130,7 @@ def main(argv=None):
     tools = wrappers(out, a.nuttx_include.resolve())
 
     sh(['make', f'-C{src}/preverifier/build/linux', 'ARCH=x86', f'EXTRACFLAGS={PREVERIFY_FLAGS}',
-        'LDFLAGS=-m32 -static', '-j4'])
+        'LDFLAGS=-m32 -static', f'-j{a.jobs}'])
     (out / 'bin').mkdir()
     shutil.copy(src / 'preverifier/build/linux/preverify', out / 'bin/preverify')
     # ... and where the host tools of the Java builds take it from (build_midp.py,
@@ -154,7 +154,7 @@ def main(argv=None):
     # the heap implementation (malloc, and the alignment the caller asks for) is the one for
     # systems without such mmap.
     pcsl = out / 'pcsl'
-    sh(['make', 'all', '-j4', 'PCSL_PLATFORM=linux_arm_gcc', f'GNU_TOOLS_DIR={tools}',
+    sh(['make', 'all', f'-j{a.jobs}', 'PCSL_PLATFORM=linux_arm_gcc', f'GNU_TOOLS_DIR={tools}',
         f'PCSL_OUTPUT_DIR={pcsl}', 'FILE_MODULE=posix', 'MEMORY_MODULE=malloc',
         'PRINT_MODULE=stdout', 'STRING_MODULE=utf16', 'NETWORK_MODULE=stubs',
         'PCSL_CHUNKMEM_IMPL=pcsl_chunkheap', f'PCSL_CHUNKMEM_DIR={src}/pcsl/memory/heap'],

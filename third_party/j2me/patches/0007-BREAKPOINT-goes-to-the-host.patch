@@ -1,0 +1,38 @@
+diff --git a/cldc/src/vm/share/utilities/GlobalDefinitions_gcc.hpp b/cldc/src/vm/share/utilities/GlobalDefinitions_gcc.hpp
+--- a/cldc/src/vm/share/utilities/GlobalDefinitions_gcc.hpp
++++ b/cldc/src/vm/share/utilities/GlobalDefinitions_gcc.hpp
+@@ -81,7 +81,17 @@
+ 
+ #if ENABLE_THUMB_VM
+ 
+-#  define BREAKPOINT __asm__ ("swi 0x01")
++// FW89: the host has no supervisor call for a breakpoint: NuttX stops the phone for
++// one. The host's jvm_fw89_fatal() (services/java/src/vm.c) leaves the VM instead; a
++// program of the build itself (the generators) has no such function, and there the
++// instruction is as it was.
++extern "C" void jvm_fw89_fatal(const char *what) __attribute__((weak));
++#  define BREAKPOINT do {                                              \
++    if (jvm_fw89_fatal) {                                              \
++      jvm_fw89_fatal("breakpoint");                                    \
++    }                                                                  \
++    __asm__ volatile("swi 0x01");                                      \
++  } while (0)
+ #  define panic() __asm__ ("swi 0x01")
+ inline unsigned int _rotr(unsigned int x, unsigned int y) {
+     int result;
+@@ -91,7 +101,14 @@
+ 
+ #else
+ 
+-#  define BREAKPOINT __asm__ ("swi 0x9f0001")
++// FW89: see the Thumb branch above.
++extern "C" void jvm_fw89_fatal(const char *what) __attribute__((weak));
++#  define BREAKPOINT do {                                              \
++    if (jvm_fw89_fatal) {                                              \
++      jvm_fw89_fatal("breakpoint");                                    \
++    }                                                                  \
++    __asm__ volatile("swi 0x9f0001");                                  \
++  } while (0)
+ #  define panic()  __asm__(".word 0xE6000010")
+ inline unsigned int _rotr(unsigned int x, unsigned int y) {
+     int result;

@@ -67,6 +67,20 @@ public class Graphics {
 		gray = true;
 	}
 
+	/* MIDP 1.0's, which MIDP 2.0 kept as deprecated: older games call it (MinesS55 does). The
+	   values are cut to 0..255. */
+	public void setColor(int red, int green, int blue) {
+		red = cut(red);
+		green = cut(green);
+		blue = cut(blue);
+		argb = 0xff000000 | (red << 16) | (green << 8) | blue;
+		gray = red == green && green == blue;
+	}
+
+	private static int cut(int value) {
+		return value < 0 ? 0 : value > 255 ? 255 : value;
+	}
+
 	public int getGrayScale() {
 		return ((argb >> 16 & 255) * 76 + (argb >> 8 & 255) * 150 + (argb & 255) * 30) >> 8;
 	}

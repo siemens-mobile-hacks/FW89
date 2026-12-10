@@ -14,7 +14,7 @@
 #include "java/java.h"
 #include "java_internal.h"
 
-#define VM_STACK_BYTES   (JAVA_VM_STACK_BYTES + 64u * 1024u) /* the VM's frames and its own */
+#define VM_STACK_BYTES   LOOP_STACK_BYTES /* the VM has a thread of its own (vm.c): this one waits */
 #define LOOP_STACK_BYTES (16u * 1024u)
 
 static struct bus *bus;
@@ -104,20 +104,25 @@ static void handle(struct bus *b, const struct bus_msg *m) {
 			strcpy(jar, path);
 			strcpy(main_class, req.main);
 			midlet = is_midlet;
+			/* The run is RUNNING before its thread exists: the VM draws and prints at
+			 * once, and a reader of the status (the Java app, on its first event)
+			 * must not get the state of the run before. */
+			running = true;
+			status.state = JAVA_RUNNING;
+			status.code = 0;
+			status.ms = 0;
 			pthread_attr_t attr;
 			pthread_attr_init(&attr);
 			pthread_attr_setstacksize(&attr, VM_STACK_BYTES);
 			ret = pthread_create(&vm_thread, &attr, vm_main, NULL);
 			pthread_attr_destroy(&attr);
 			if (ret != 0) {
+				running = false;
+				status.state = JAVA_FAILED;
 				reply(b, m, -ret, &status);
 				return;
 			}
 			pthread_detach(vm_thread);
-			running = true;
-			status.state = JAVA_RUNNING;
-			status.code = 0;
-			status.ms = 0;
 			reply(b, m, 0, &status);
 			publish_state();
 			return;

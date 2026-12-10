@@ -9,6 +9,13 @@ tools/fw89.py build --board BOARD --debug --java) with test/java's jars, boots i
     "HelloCLDC exited 0";
   - a run that fails in the VM (a main class that does not exist) is reported "failed", and
     the next run works: the same program again;
+  - a fatal error of the VM ends the run and the phone goes on (the file "fatal" in the
+    jar directory makes the next run report one: "failed -5"), then the CLDC program runs;
+  - what used to stop the phone ends the MIDlet and the phone goes on (doc/java.md): a
+    wake-up while the event loop waits (wake.jar: its 40 runnables ran) and a method that is
+    in no class of the jar (missing.jar: NoSuchMethodError); then the CLDC program runs;
+  - a MIDlet whose thread never waits (busy.jar) leaves the phone answering: the status and
+    the UI answer, and powerd keeps its heartbeat (last: it cannot be stopped).
   - the MIDlet: "fw89 j2me run hello" starts it, its canvas has the screen's size, and the
     phone's screen is test/emu/<board>/goldens/java-hello.png exactly (--update writes it);
     a digit key reaches it (presses 1 on the screen).
@@ -80,6 +87,8 @@ def main():
     data = Path(tempfile.mkdtemp(prefix='java-data-'))
     try:
         (data / 'java').mkdir()
+        # The first run ends in a fatal error of the VM (doc/java.md).
+        (data / 'java' / 'fatal').touch()
         for f in (ROOT / 'test/java').iterdir():
             if f.suffix in ('.jar', '.jad'):
                 shutil.copyfile(f, data / 'java' / f.name)
@@ -103,6 +112,17 @@ def main():
                 log = lines(ROOT / 'build/run' / name / 'serial.log', start)
                 return got and log, log
 
+            ok, log = program('HelloCLDC', False)
+            # What the VM said is on the console; how the run ended is in its output.
+            start = mark()
+            got = serial('--send', r'fw89 java output' + r'\n',
+                         '--expect', r'java: output \d+ bytes', '--timeout', '10')
+            log += lines(ROOT / 'build/run' / name / 'serial.log', start)
+            check(ok and got and any('HelloCLDC failed -5 in ' in l for l in log) and
+                  any('VM Error, Internal Error' in l for l in log) and
+                  any('ShouldNotReachHere()' in l for l in log) and
+                  any('VM fatal error: breakpoint' in l for l in log),
+                  'java: a fatal error of the VM ends the run')
             ok, log = program('HelloCLDC', True)
             check(ok and all(line in log for line in CLDC_LINES) and
                   any(re.fullmatch(r'HelloCLDC: free \d+ after gc, kept 299', l) for l in log) and
@@ -115,13 +135,23 @@ def main():
                                                            for l in log),
                   'java: the run after a failed one')
 
+            def suite(jar):
+                """Starts a MIDlet suite after a stop, waits for its end: the console
+                lines since its start."""
+                start = mark()
+                serial('--send', r'fw89 java stop' + r'\n', '--timeout', '3')
+                got = serial('--send', f'fw89 j2me run {jar}' + r'\n',
+                             '--expect', r'javad: .* (exited|failed) -?\d+ in \d+ ms',
+                             '--timeout', '60')
+                return got, lines(ROOT / 'build/run' / name / 'serial.log', start)
+
+            w, h = SIZES[board]
             start = mark()
             got = serial('--send', r'fw89 j2me run hello' + r'\n', '--expect', 'j2me: started',
                          '--timeout', '30')
-            log = lines(ROOT / 'build/run' / name / 'serial.log', start)
-            w, h = SIZES[board]
-            check(got and any(l.startswith(f'HelloMIDlet: canvas {w}x{h} free') for l in log),
-                  'java: MIDlet started')
+            got = got and serial('--expect', f'HelloMIDlet: canvas {w}x{h} free',
+                                 '--timeout', '30')
+            check(got, 'java: MIDlet started')
             time.sleep(2.5)
             golden_dir = GOLDENS / board / 'goldens'
             tmp = ROOT / 'build/check' / f'java-{board}'
@@ -141,6 +171,34 @@ def main():
             check(run([PY, 'tools/emu/emu.py', 'compare', tmp / 'hello-key.png',
                        golden_dir / 'java-hello.png']).returncode != 0,
                   'java: the key changed the screen')
+            # After the golden: a MIDlet that ended leaves its toast while the UI is held.
+            ok, log = suite('wake')
+            check(ok and any('wake.jar MIDlet  exited 0 in ' in l for l in log) and
+                  any('WakeMIDlet: 40 runnables' in l for l in log),
+                  'java: wake-ups while the event loop waits')
+            ok, log = suite('missing')
+            check(ok and any('missing.jar MIDlet  exited 1 in ' in l for l in log) and
+                  any('NoSuchMethodError' in l for l in log),
+                  'java: a method that is in no class of the jar')
+            ok, log = program('HelloCLDC', True)
+            check(ok and 'HelloCLDC: exit 0' in log, 'java: the phone goes on after it')
+
+            # Last: the VM never yields for it, so the run cannot be ended. powerd switches
+            # the phone off when it misses its heartbeat for ten seconds.
+            start = mark()
+            got = serial('--send', r'fw89 j2me run busy' + r'\n', '--expect', 'j2me: started',
+                         '--timeout', '30')
+            time.sleep(13)
+            got = got and serial('--send', r'fw89 java status' + r'\n',
+                                 '--expect', r'java: status running', '--timeout', '5')
+            got = got and serial('--send', r'fw89 ui-state' + r'\n',
+                                 '--expect', r'ui-state: ', '--timeout', '5')
+            log = lines(ROOT / 'build/run' / name / 'serial.log', start)
+            check(got and any(l.startswith('java: status running') for l in log) and
+                  any(l.startswith('ui-state:') for l in log) and
+                  not any('missed its heartbeat' in l for l in log),
+                  'java: the phone answers while a MIDlet never waits')
+
         finally:
             run([PY, 'tools/emu/emu.py', 'stop', name])
     finally:

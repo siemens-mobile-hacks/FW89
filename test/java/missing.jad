@@ -1,0 +1,7 @@
+MIDlet-Name: FW89 Missing
+MIDlet-Version: 1.0
+MIDlet-Vendor: FW89
+MIDlet-Jar-URL: missing.jar
+MIDlet-Jar-Size: 1500
+MIDlet-1: FW89 Missing, , MissingMIDlet
+

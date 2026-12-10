@@ -1,0 +1,7 @@
+MIDlet-Name: FW89 Wake
+MIDlet-Version: 1.0
+MIDlet-Vendor: FW89
+MIDlet-Jar-URL: wake.jar
+MIDlet-Jar-Size: 2945
+MIDlet-1: FW89 Wake, , WakeMIDlet
+

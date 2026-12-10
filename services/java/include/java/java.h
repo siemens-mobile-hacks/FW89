@@ -47,7 +47,10 @@
 #define JAVA_MIDP_HEAP_BYTES  (3u * 1024u * 1024u) /* of a MIDlet suite: images need room */
 #define JAVA_OUTPUT_BYTES     4096 /* the output buffer: the newest lines are kept */
 #define JAVA_MIDLET_STOP_MS   2000 /* how long a MIDlet gets to end before the VM stops */
+#define JAVA_VM_PRIORITY     50 /* SCHED_FIFO, below the UI's and the system's 100: a MIDlet that
+                                   * never waits must not starve them (NuttX has no time slicing) */
 #define JAVA_TRACE_FILE       JAVA_DIR "/trace" /* debug builds: its presence switches on the VM's trace */
+#define JAVA_FATAL_FILE       JAVA_DIR "/fatal" /* debug builds: the next run ends in a fatal error of the VM */
 
 enum java_state {
 	JAVA_IDLE = 0,

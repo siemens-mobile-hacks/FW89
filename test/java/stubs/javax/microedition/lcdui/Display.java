@@ -14,6 +14,7 @@ public class Display {
 	public void setCurrent(Displayable nextDisplayable) {}
 	public void setCurrent(Alert alert, Displayable nextDisplayable) {}
 	public Displayable getCurrent() { return null; }
+	public void callSerially(Runnable r) {}
 	public void callScreenActivity(int eventType) {}
 	public boolean isColor() { return false; }
 	public int numColors() { return 0; }

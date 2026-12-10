@@ -41,6 +41,7 @@ struct state {
 	bool midlet_shown;  /* the run screen shows a MIDlet's frame, not a program's output */
 	bool ended;        /* that MIDlet ended by itself */
 	bool show_pending; /* a start from the console: the next Java event shows the screen */
+	bool keep;         /* a run's screen goes because the next one comes: its run goes on */
 };
 
 static void load(struct state *st) {
@@ -152,7 +153,8 @@ static void output_destroy(fw89_screen *s) {
 	struct state *st = fw89_app_data(fw89_screen_app(s));
 	st->run_screen = NULL;
 	/* Leaving the screen ends the program: nothing else would show its output. */
-	fw89_java_stop();
+	if (!st->keep)
+		fw89_java_stop();
 }
 
 /* The output so far, on the screen: the newest TEXT_MAX bytes. */
@@ -207,7 +209,8 @@ static void midlet_destroy(fw89_screen *s) {
 	/* The next run makes its own: no surface means the MIDlet has not drawn yet. */
 	fw89_surface_free(st->surf);
 	st->surf = NULL;
-	fw89_java_stop();
+	if (!st->keep)
+		fw89_java_stop();
 }
 
 /* Every key is the MIDlet's, the End key included only as the way back. */
@@ -240,6 +243,13 @@ static void event(const struct fw89_event *ev, void *ctx) {
 		/* "fw89 j2me run" started the run from the console thread: its first event
 		   (the VM started) brings the screen up, here on the UI thread. */
 		st->show_pending = false;
+		/* The screen of the run before goes first (with its frame: the next run has not
+		 * drawn yet), without ending the run that has started. */
+		if (st->run_screen) {
+			st->keep = true;
+			fw89_screen_pop(st->run_screen);
+			st->keep = false;
+		}
 		show(st);
 	}
 	if (!st->run_screen)

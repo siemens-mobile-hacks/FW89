@@ -15,6 +15,7 @@ public class Graphics {
 	public int getTranslateX() { return 0; }
 	public int getTranslateY() { return 0; }
 	public void setColor(int RGB) {}
+	public void setColor(int red, int green, int blue) {}
 	public int getColor() { return 0; }
 	public void setGrayScale(int value) {}
 	public int getGrayScale() { return 0; }

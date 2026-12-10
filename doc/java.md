@@ -49,20 +49,25 @@ keys.
 ## What does not run, and why
 
 - **Stock Siemens jars** (test inputs in `tmp/` only: third-party copyrights, never committed;
-  26 from the S75 firmware, EL71 in the emulator): two applications draw their screens, the two
-  mobile maps (a metro map) and the two dictionaries (a form); Opera Mini starts and ends in
-  its `destroyApp` with a NullPointerException. The others end at their first missing class
-  (`com.siemens.mp.game`, `com.siemens.mp.lcdui`, `javax.wireless.messaging`), run out of
-  memory in the 3 MiB heap (Anakonda), or fail in the VM. **Two failures of the VM stop the
-  phone** and are open: a method call on a class that is not there is resolved through a NULL
-  class (`ConstantPool::lookup_method_at` -> `Method::can_access_by`: Handy Luder after its
-  record store), and a Java thread is added to a list through a NULL handle
-  (`Scheduler::add_to_list`: Actraiser and Bubble Trouble at their start, Solitaire after an
-  uncaught `IllegalArgumentException: anchor 3`; MinesS55 also in the first one). Durak
-  (cards) and Aztec Warrior start and stay up; Chess Master and 3D Pool end in
-  an `IllegalArgumentException`, Marble Madness in an AbstractMethodError, Real Football
-  and AMF Xtreme Bowling's manifest has no `MIDlet-1`. Real Football and 2005 Real Football
-  gave no answer within 30 seconds of their boot.
+  26 from the S75 firmware, EL71 in the emulator, one boot each): six draw their screens, the
+  two mobile maps (a metro map), the two dictionaries (a form), Durak (its cards) and Actraiser
+  (its menu); Aztec Warrior, Bubble Trouble (at "Loading"), MinesS55 and Solitaire 2 (white
+  screens), Real Football and 2005 Real Football (their logos) start and stay up; Opera Mini
+  starts and ends in its `destroyApp` with a NullPointerException. Handy Luder (its logo) and
+  Solitaire go on after an `IllegalArgumentException`. The rest end at their first missing
+  class (`com.siemens.mp.game`, `com.siemens.mp.lcdui`, `javax.wireless.messaging`), at a
+  manifest without `MIDlet-1` (AMF Xtreme Bowling), in an `IllegalArgumentException` (Chess
+  Master, 3D Pool), an AbstractMethodError (Marble Madness), a ClassFormatError (MobileZip:
+  "Inconsistent stackmap") or out of memory in the 3 MiB heap (Anakonda).
+  **Three ways a MIDlet had of stopping the phone are closed** (each with a jar of FW89's own
+  in the emulator test): a wake-up while the event loop waits unblocked the waiting thread
+  twice and corrupted the VM's list of blocked threads (Actraiser, Bubble Trouble, Solitaire);
+  a method that is in no class of the jar was read as a NULL pointer in the VM (Handy Luder,
+  MinesS55: both call MIDP 1.0's `Graphics.setColor(int, int, int)`, which is there now);
+  and a MIDlet that never waits starved powerd, which switched the phone off after ten
+  seconds (Real Football). The first was FW89's (`JVMSPI_CheckEvents` walked the list of
+  blocked threads again after its wait), the second phoneME's (patch 0006), the third the
+  VM's priority (`JAVA_VM_PRIORITY`).
 - **Networking** (`javax.microedition.io`, HTTP, sockets): FW89's MIDP has the interfaces only.
   The VM's CLDC socket natives exist as stubs that fail every open; phoneME's own network stack
   is not built.
@@ -72,11 +77,25 @@ keys.
   `com.sun.cldc.*` and `javax.microedition.io` come from its ROM only (which is why FW89 decodes
   UTF-8 itself, `fw89.midp.Utf8`: CLDC ships ISO8859-1 alone). `javax.microedition.io` in
   `midp20.jar` is therefore not loadable and is dead weight until the VM is built differently.
-- **Stopping a busy program:** the VM is cooperative. Stop is honoured when every Java thread
-  waits (the MIDlets' game loop sleeps, so it is); a program that never waits runs until the
-  phone restarts.
-- **A fatal VM error** (an assertion of the VM) stops the phone: the VM's `BREAKPOINT` is a
-  supervisor call NuttX does not know. In debug images the message is on the console first.
+- **Stopping a program that never yields:** the VM is cooperative and yields only where
+  Java calls a method or allocates. Stop is honoured when every Java thread waits (the
+  MIDlets' game loop sleeps, so it is); a loop that only computes runs until the phone
+  restarts. It cannot stop the phone, though: the VM runs below every other thread (SCHED_FIFO
+  priority 50, the rest have 100; NuttX has no time slicing), so the UI, the console and
+  powerd go on. At the same priority as the rest a stock game (Real Football) starved powerd,
+  which switched the phone off after ten seconds. `test/java/busy.jar` is the test case.
+- **A fatal VM error ends the MIDlet, the phone goes on.** The VM reports what it cannot
+  recover from ("Internal Error", `ShouldNotReachHere()`) and hits its `BREAKPOINT`, a
+  supervisor call NuttX has no rule for: that stopped the phone. The build now sends every
+  `BREAKPOINT` to FW89 (`jvm_fw89_fatal()` in `services/java/src/vm.c`, phoneME patch 0007),
+  which ends the thread the VM runs on: the run is "failed -5", its output ends with
+  `VM fatal error: breakpoint`, and the heap and the classes are freed afterwards (if that
+  fails too, they stay until the phone restarts). No jar is known to reach this report (the
+  VM turns a damaged jar or class into a Java error); the emulator test reaches it through a
+  switch of debug images: a file `/data/java/fatal` makes the next run report one.
+  **Not covered:** a wrong pointer in the VM or the interpreter (a data abort: NuttX stops
+  the phone for every task's, there is no signal for it in this configuration), and what the
+  VM's own asserts would catch, which the build has off.
 - **Speed:** everything is interpreted (the VM's dynamic compiler is off: it would write ARM
   code at run time and need the instruction cache flushed, which FW89's userland cannot do).
   `HelloCLDC`'s 200 000 iterations take about 440 ms.

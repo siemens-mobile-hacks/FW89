@@ -860,7 +860,28 @@ at run time, which needs the instruction cache flushed): everything runs interpr
 interpreter enters native methods with a plain `mov pc`, so `services/java/src/midp.c` (the
 MIDP natives) is compiled as ARM code while the rest of the image is Thumb-2. In debug builds,
 what the VM prints goes to the console too, and a file `/data/java/trace` (put it into the
-data directory before `flash`) switches on its trace of loaded classes and jars.
+data directory before `flash`) switches on its trace of loaded classes and jars, and a file
+`/data/java/fatal` makes the next run end in the VM's own report of an internal error (the
+emulator test's case for the guard below; the file is used up).
+
+**The VM on a thread of its own.** `vm_run()` (`services/java/src/vm.c`) starts the VM on a
+thread it joins: the phoneME build turns every `BREAKPOINT` of the VM into a call of
+`jvm_fw89_fatal()` when that function exists (`0007-BREAKPOINT-goes-to-the-host.patch`; the
+host generators have none and keep the supervisor call). The hook ends the thread, the run is
+reported "failed -5" with `VM fatal error: ...` in its output, and `JVM_CleanUp()` runs on
+another thread under the same guard. Without it the supervisor call stopped the phone. A data
+abort still does: NuttX panics on every one, whatever task it is in.
+
+**Blocked threads are taken afresh after a wait.** `JVMSPI_CheckEvents()` walks the VM's list
+of blocked threads before and after its wait; the list is a snapshot, and a thread it
+unblocked before the wait is in it still after: taking it a second time unblocked such a
+thread twice (a wake-up came in between), which corrupted the VM's list. The list is read
+again with `SNI_GetBlockedThreads()` after the wait.
+
+The emulator test (`test/emu/java_test.py`) has FW89's own cases for both: `wake.jar`
+(a second thread queues runnables while the event loop waits) and `missing.jar` (a method
+that is in no class of the jar), and on the image before the fix each stopped the phone with
+the data aborts the stock jars showed.
 
 `flash --data-dir DIR` takes the jars from `DIR/java/`: a `.jar` with a `.jad` naming
 `Main-Class` is a CLDC program, any other jar a MIDlet suite (`MIDlet-1` in the manifest).
