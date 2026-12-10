@@ -184,7 +184,7 @@ emu_prepare() {
 		# The debug mobile image's flash for the call on the Osmocom network (test/emu/gsmnet_call.py):
 		# the SIM reader's configuration on /data
 		if [ "$board" = el71 ]; then
-			prepare "el71 gsmnet-call" sh -c "d=build/run/$TREE-gsmnet-call-el71; rm -rf \$d &&
+			prepare "el71 gsmnet-call" sh -c "d=build/check-gsmnet-call-el71; rm -rf \$d &&
 				mkdir -p \$d/data/telephony &&
 				sed 's/^ sim test\$/ sim reader/' tools/telephony/hostnet/cfg/mobile.cfg > \$d/data/telephony/mobile.cfg &&
 				{ python3 tools/fw89.py flash --board el71 --debug --telephony mobile --no-samples \
