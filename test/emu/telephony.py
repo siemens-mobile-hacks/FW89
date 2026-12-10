@@ -294,7 +294,7 @@ def both_pass(board, name, args):
 			return ["no \"input: END released\""]
 		started = phone.wait(re.compile(rb"telephony: (start both -?[0-9]+|the app (?:returned|exited)[^\r\n]*)\r?\n"),
 		                     0, timeout=180)
-		if not started or started.group(1) != b"start both":
+		if not started or not started.group(1).startswith(b"start both"):
 			why = strip(started.group(0).decode()).strip() if started else "nothing after the banner"
 			return [f"the app did not start ({why})"]
 
