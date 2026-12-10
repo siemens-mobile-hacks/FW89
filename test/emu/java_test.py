@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""FW89's Java VM in the emulator (doc/java.md), on the debug --java image.
+"""FW89's Java VM in the emulator (doc/java.md), on the debug image.
 
-Flashes build/<board>-debug-java/ (built by scripts/check.sh, or by itself with
-tools/fw89.py build --board BOARD --debug --java) with test/java's jars, boots it and checks:
+Flashes build/<board>-debug/ (built by scripts/check.sh, or by itself with
+tools/fw89.py build --board BOARD --debug) with test/java's jars, boots it and checks:
   - the CLDC program: "fw89 java run hello-cldc.jar HelloCLDC" prints its lines up to
     "HelloCLDC: exit 0", with the free memory after its collections, and javad reports
     "HelloCLDC exited 0";
@@ -57,7 +57,7 @@ def main():
     p.add_argument('--no-build', action='store_true', help='use the existing image')
     a = p.parse_args()
     board, name = a.board, a.name or f'java-{a.board}'
-    out = ROOT / f'build/{board}-debug-java'
+    out = ROOT / f'build/{board}-debug'
     failures = []
 
     def run(cmd, **kw):
@@ -81,9 +81,9 @@ def main():
     if not a.no_build:
         env = dict(os.environ, FW89_FULLFLASH_EL71=os.environ.get('FW89_FULLFLASH_EL71', ''),
                    FW89_FULLFLASH_S75=os.environ.get('FW89_FULLFLASH_S75', ''))
-        if run([PY, 'tools/fw89.py', 'build', '--board', board, '--debug', '--java'],
+        if run([PY, 'tools/fw89.py', 'build', '--board', board, '--debug'],
                env=env).returncode != 0:
-            sys.exit(f'FAIL {board}: java: the --java build failed')
+            sys.exit(f'FAIL {board}: java: the build failed')
     data = Path(tempfile.mkdtemp(prefix='java-data-'))
     try:
         (data / 'java').mkdir()
@@ -92,7 +92,7 @@ def main():
         for f in (ROOT / 'test/java').iterdir():
             if f.suffix in ('.jar', '.jad'):
                 shutil.copyfile(f, data / 'java' / f.name)
-        flash = run([PY, 'tools/fw89.py', 'flash', '--board', board, '--debug', '--java',
+        flash = run([PY, 'tools/fw89.py', 'flash', '--board', board, '--debug',
                      '--data-dir', data, '--no-samples'])
         if flash.returncode != 0:
             sys.exit(f'FAIL {board}: java: the flash failed (is FW89_FULLFLASH_'

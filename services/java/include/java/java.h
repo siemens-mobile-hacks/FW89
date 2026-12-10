@@ -8,9 +8,9 @@
  * output buffer that the UI thread reads with java_output_read(); apps get it through the SDK
  * (fw89/java.h).
  *
- * The VM is phoneME's CLDC HotSpot (GPL-2.0-only), so the service is built only with the
- * FW89_JAVA option (tools/fw89.py build --java). Without the option only the output buffer
- * exists and every request fails with -ENOENT (no endpoint answers).
+ * The VM is phoneME's CLDC HotSpot (GPL-2.0-only). The service is built with the FW89_JAVA
+ * option, which every tools/fw89.py build sets but --no-java. Without the option only the
+ * output buffer exists and every request fails with -ENOENT (no endpoint answers).
  *
  * Bus: endpoint BUS_EP_JAVA (queue "java") answers
  *   JAVA_REQ_RUN    struct java_req: the jar and its main class (empty: a MIDlet suite);

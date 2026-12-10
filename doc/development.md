@@ -19,7 +19,8 @@ FW89 doesn't need.
 when everything is present it finishes in about two seconds. It:
 
 - installs with apt (through sudo when not root) whatever is missing or no longer works:
-  `gcc-arm-none-eabi`, `libnewlib-arm-none-eabi`, `cmake`, `ninja-build`, `genromfs`,
+  `gcc-arm-none-eabi`, `libnewlib-arm-none-eabi`, `openjdk-8-jdk-headless`, `gcc-multilib`,
+  `g++-multilib` (the Java VM is in every image), `cmake`, `ninja-build`, `genromfs`,
   `python3-venv`, `perl`, `nodejs`, `node-corepack`;
 - creates the Python venv in `.venv/` and installs `tools/requirements.txt` into it (tasks that
   need a Python package add it there, pinned);
@@ -837,21 +838,26 @@ python3 tools/fw89.py run --board el71 --telephony mobile --data-dir DIR --secon
   runs Osmocom's network elements (osmocom-latest apt packages) on 127.0.89.1, with FW89's host
   build of layer23 on `virtphy` (`build/osmocom-host/`, `build/osmocom-net/`).
 
-### Java builds (`--java`)
+### Java (in every image)
 
-`tools/fw89.py build|flash|run --java` adds phoneME's CLDC 1.1 VM, FW89's MIDP 2.0 classes and
-javad to the image (doc/java.md, D61): OUT gets the suffix `-java`, and
-`tools/java/build_phoneme.py` builds the VM and PCSL into `OUT/phoneme` first. It needs JDK 8
-(`/usr/lib/jvm/java-8-openjdk-amd64`, or `JDK_DIR`), `gcc-multilib` and `g++-multilib` (the
-generators are 32-bit host programs), `arm-none-eabi-gcc` and GNU make; the build runs under
-`setarch linux32`; the patches of `third_party/j2me/patches` go to the build copy, never to the
-submodule. It also builds phoneME's preverifier into `build/tools/preverify`. Then
-`tools/java/build_midp.py` compiles `services/java/midp/src` (JDK 8's javac, `-source 1.4`,
-class files of format 45.3, phoneME's preverifier) into `build/midp20/midp20.jar`, which
-`flash` puts into `/data/java/lib` (`build_midp.py --check` fails when the jar is not what the
-sources build), and CMake links everything through `third_party/j2me`. The image is then
-GPL-2.0 as a whole, which is the owner's decision for such an image (D61). Without `--java`
-nothing changes.
+Every image of the `fw89` configuration has phoneME's CLDC 1.1 VM, FW89's MIDP 2.0 classes and
+javad (doc/java.md, D61: the owner wants the VM in every build). `--no-java` leaves them out;
+that build goes to `build/<board>[-debug]-nojava` and is not GPL-2.0. (`--config nsh` is
+NuttX's own image and has none of FW89, so it has no VM; the RAM boot image has it too.)
+
+**So every build needs JDK 8** (`/usr/lib/jvm/java-8-openjdk-amd64`, or `JDK_DIR`),
+**`gcc-multilib` and `g++-multilib`** (the generators are 32-bit host programs), besides
+`arm-none-eabi-gcc` and GNU make; `scripts/setup-toolchain.sh` installs them.
+`tools/java/build_phoneme.py` builds the VM and PCSL into `OUT/phoneme` (with the `-j` of the
+build); the build runs under `setarch linux32`; the patches of `third_party/j2me/patches` go
+to the build copy, never to the submodule. It also puts phoneME's preverifier into
+`build/tools/preverify` (renamed over the old one, since several images are built at once).
+`tools/java/build_midp.py` then compiles `services/java/midp/src` (JDK 8's javac, `-source 1.4`,
+class files of format 45.3, phoneME's preverifier) into `build/midp20/midp20.jar`, which every
+image shares, so `fw89.py` builds it one image at a time (`build/midp20.lock`);
+`flash` puts the jar into `/data/java/lib` (`build_midp.py --check` fails when the jar is not
+what the sources build), and CMake links everything through `third_party/j2me`. Every image is
+GPL-2.0 as a whole, and About > Licenses says so.
 
 The VM takes class files of version 45.3 to 48 only (so JDK 8; a newer javac's output is
 rewritten before preverifying), its host generators run `-O0`, and phoneME's `preverify` must
@@ -888,7 +894,7 @@ the data aborts the stock jars showed.
 `tools/java/build_midlets.py` builds FW89's test jars (`test/java/*.jar`; `--check` compares)
 with the host's javac. Console: `fw89 java run JAR MAIN`, `stop`, `status`, `output`, and
 `fw89 j2me list`, `fw89 j2me run JAR` (the Java app comes to the front with the MIDlet). The
-host test is `python3 test/host/java/test_midp.py` (JDK 8).
+host test is `python3 test/host/java/test_midp.py`.
 
 ### NuttX side
 

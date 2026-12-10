@@ -499,7 +499,7 @@ The idle-screen widget, the side keys and the headset button send commands over 
 | Feature | What v1 already provides |
 |---|---|
 | Loadable apps / SDK (next) | The SDK boundary, `lib/elfload`, the app manager's app table |
-| J2ME via phoneME (D16, D61) | The CLDC 1.1 VM and FW89's own MIDP 2.0 run in `--java` images only (phoneME is GPL-2.0-only, so such an image is GPL-2.0 as a whole: the owner's decision to ship it so, D61; [java.md](java.md)): `services/java` hosts the VM, `services/java/midp` is the MIDP classes with their natives, the SDK's `fw89/java.h` runs CLDC programs and MIDlets, and the Java app shows a program's output or a MIDlet's full-screen frame. Without networking, sound and the Siemens extensions |
+| J2ME via phoneME (D16, D61) | The CLDC 1.1 VM and FW89's own MIDP 2.0 are in every image (phoneME is GPL-2.0-only, so an image is GPL-2.0 as a whole: the owner's decision, D61; `--no-java` builds one without; [java.md](java.md)): `services/java` hosts the VM, `services/java/midp` is the MIDP classes with their natives, the SDK's `fw89/java.h` runs CLDC programs and MIDlets, and the Java app shows a program's output or a MIDlet's full-screen frame. Without networking, sound and the Siemens extensions |
 | Telephony (after v1, D30, [plan](telephony-plan.md)) | FIQ and ITCM reserved for layer 1; DSP pipe 0 reserved; audio focus with call priority; FW89's own layer 1 in `platform/gsm-l1` and OsmocomBB layer23 + libosmo-gprs in `services/telephony` over the bus, behind a build switch (AGPL-3.0 when enabled) |
 | USB, Bluetooth | `hal/` and `platform/` slots; the emulator models neither, so these are hardware-phase work |
 

@@ -156,15 +156,15 @@ if(FW89_TELEPHONY)
 	add_subdirectory(third_party/osmocom)
 endif()
 
-# J2ME (D16, D61): off by default, and then nothing below changes. "tools/fw89.py build --java"
-# links phoneME's CLDC 1.1 VM (GPL-2.0-only) as tools/java/build_phoneme.py built it into
-# FW89_PHONEME for this board, with javad (services/java), the VM's host. Such an image is
-# GPL-2.0 as a whole: a prototype, not a release.
-option(FW89_JAVA "Link phoneME's CLDC VM and javad (tools/fw89.py build --java)" OFF)
+# J2ME (D16, D61): every tools/fw89.py build has it ("--no-java" leaves it out). It links
+# phoneME's CLDC VM (GPL-2.0-only) as tools/java/build_phoneme.py built it into FW89_PHONEME
+# for this board, with javad (services/java), the VM's host. Such an image is GPL-2.0 as a
+# whole.
+option(FW89_JAVA "Link phoneME's CLDC VM and javad (every fw89.py build; --no-java leaves it out)" OFF)
 set(FW89_PHONEME "" CACHE PATH "tools/java/build_phoneme.py's output for this board")
 if(FW89_JAVA)
 	if(NOT FW89_PHONEME)
-		message(FATAL_ERROR "FW89_PHONEME is not set; build with tools/fw89.py build --java")
+		message(FATAL_ERROR "FW89_PHONEME is not set; built by tools/fw89.py, without --no-java")
 	endif()
 	add_compile_definitions(FW89_JAVA=1)
 	add_subdirectory(third_party/j2me)

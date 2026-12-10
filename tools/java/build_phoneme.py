@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Builds phoneME's CLDC 1.1 VM for a board (doc/java.md): what tools/fw89.py build --java links.
+"""Builds phoneME's CLDC 1.1 VM for a board (doc/java.md): what every tools/fw89.py build links (but --no-java).
 
   build_phoneme.py --board el71 --nuttx-include DIR --out DIR [-j N]
 
@@ -135,9 +135,13 @@ def main(argv=None):
     shutil.copy(src / 'preverifier/build/linux/preverify', out / 'bin/preverify')
     # ... and where the host tools of the Java builds take it from (build_midp.py,
     # build_midlets.py): build/tools/ with FW89's other host tools.
+    # Several images are built at once (scripts/check.sh), each through this script: the copy
+    # is made beside the file and renamed over it, so that nobody reads a half of it.
     host_tools = ROOT / 'build/tools'
     host_tools.mkdir(parents=True, exist_ok=True)
-    shutil.copy(out / 'bin/preverify', host_tools / 'preverify')
+    partial = host_tools / f'preverify.{os.getpid()}.tmp'
+    shutil.copy(out / 'bin/preverify', partial)
+    os.replace(partial, host_tools / 'preverify')
     # phoneME's build wants its own preverify under build/share/bin/<host>/.
     host = subprocess.check_output(['setarch', 'linux32', 'uname', '-m'], text=True).strip()
     arch = 'i386' if host.startswith('i') and host.endswith('86') else host
