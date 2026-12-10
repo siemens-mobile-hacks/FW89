@@ -1,8 +1,9 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * services/telephony (S8.3, D30): runs OsmocomBB's layer23 app, mobile or modem (the build's
- * FW89_TELEPHONY), in its own thread on the configuration /data/telephony/<app>.cfg. Only
- * telephony builds have it; such an image is AGPL-3.0 as a whole.
+ * services/telephony (S8.3, D30): runs OsmocomBB's layer23 app, mobile, modem or both (the
+ * build's FW89_TELEPHONY; both is the mobile app with the modem app's GPRS stack, D63), in its
+ * own thread on the configuration /data/telephony/<app>.cfg. Only telephony builds have it;
+ * such an image is AGPL-3.0 as a whole.
  *
  * Layer 1 is platform/gsm-l1, reached through l1.c on the in-process L1CTL transport.
  *
@@ -44,7 +45,11 @@
 #include "l1.h"
 #include "status.h"
 
-#if defined(FW89_TELEPHONY_MOBILE)
+#if defined(FW89_TELEPHONY_BOTH)
+#define APP "both"
+int osmo_both_main(int argc, char **argv);
+#define APP_MAIN osmo_both_main
+#elif defined(FW89_TELEPHONY_MOBILE)
 #define APP "mobile"
 int osmo_mobile_main(int argc, char **argv);
 #define APP_MAIN osmo_mobile_main
@@ -66,7 +71,10 @@ int osmo_modem_main(int argc, char **argv);
  * layer 1 (the emulator's virtual card, or the phone's own), any network, every band but GSM 850
  * (the app's defaults, common/support.c), and a location update wherever a cell lets it. The
  * IMEI is a test one until the phone's own is read from its protected data
- * (doc/telephony-plan.md). "no location-updating" keeps the stack to receiving. */
+ * (doc/telephony-plan.md). "no location-updating" keeps the stack to receiving.
+ *
+ * The both build adds the GPRS side, as the modem app's configuration below has it: a PDP
+ * context for the internet APN on the stack's TUN device, attached once the SIM is read. */
 #ifndef FW89_TELEPHONY_MODEM
 static const char DEFAULT_CONFIG[] =
 	"ms 1\n"
@@ -78,6 +86,12 @@ static const char DEFAULT_CONFIG[] =
 	" location-updating\n"
 	" support\n"
 	"  no gsm-850\n"
+#ifdef FW89_TELEPHONY_BOTH
+	" apn internet\n"
+	"  tun-device fw89tun0\n"
+	"  type-support v4\n"
+	"  no shutdown\n"
+#endif
 	" no shutdown\n";
 #endif
 
@@ -179,7 +193,13 @@ static void *stack_thread(void *arg) {
 	 * 7 error, 8 fatal). MM stays at info for the SIM's subscriber reads (the MSISDN line is
 	 * what tells a phone's number on the console). The packet traffic is summarized by
 	 * telephony: gprs lines (l1.c). */
+#ifdef FW89_TELEPHONY_BOTH
+	/* The both app tells both stories: MM as the mobile app's, GMM as the modem app's, and
+	 * RR, RLC/MAC and SM at info. */
+	argv[argc++] = "DMM,3:DGMM,3:DSM,3:DRLCMAC,3:DRR,3:DRSL,8";
+#else
 	argv[argc++] = "DMM,3:DL1C,3:DGMM,5:DSM,3:DRLCMAC,5:DRSL,8";
+#endif
 #else
 	argv[argc++] = "DMM";
 #endif

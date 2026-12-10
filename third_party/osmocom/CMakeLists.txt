@@ -7,10 +7,12 @@
 # Inputs:
 #   FW89_OSMOCOM_SRC  the fetched sources (default build/osmocom-src)
 #   OSMO_PORT         nuttx (the firmware) or linux (host build, for the virtual layer 1)
+#   FW89_TELEPHONY    mobile, modem or both (the firmware's layer23 app); both builds l23_gprs
 #
 # Targets (static libraries): osmo_talloc, osmo_core, osmo_gsm (with osmo_gsm_algos linked
 # whole), osmo_vty, osmo_codec, osmo_isdn, osmo_gprs_{common,csn1,rlcmac,llc,sndcp,gmm,sm},
-# l23_common, l23_mobile, l23_modem; on NuttX l23_{mobile,modem}_main (main() renamed), on Linux
+# l23_common, l23_mobile, l23_modem, and for the "both" build l23_gprs (the modem app's GPRS
+# stack inside the mobile app); on NuttX l23_{mobile,modem,both}_main (main() renamed), on Linux
 # the programs osmo_mobile, osmo_modem and osmo_virtphy.
 #
 # Left out on purpose:
@@ -228,13 +230,20 @@ if(OSMO_PORT STREQUAL "nuttx")
 	# Calls go through the mobile app's MNCC handler (l23_call.c); the modem app has none.
 	target_sources(l23_common PRIVATE "${port}/l1ctl_inproc.c" "${port}/l23_status.c"
 		"${port}/l23_sim.c")
-	if(FW89_TELEPHONY STREQUAL "mobile")
+		if(NOT FW89_TELEPHONY STREQUAL "modem")
 		target_sources(l23_common PRIVATE "${port}/l23_call.c")
 	else()
 		target_sources(l23_common PRIVATE "${port}/l23_call_none.c")
 	endif()
-	target_include_directories(l23_common PUBLIC "${port}/api")
+		target_include_directories(l23_common PUBLIC "${port}/api")
+	if(FW89_TELEPHONY STREQUAL "both")
+		# The mobile app's l23_app_info has no TUN callback; the APNs take the modem app's
+		# (the one app_modem.c defines below under its own name).
+		set_source_files_properties("${l23}/src/common/apn.c" PROPERTIES COMPILE_DEFINITIONS
+			"l23_app_info=modem_app_info")
+	endif()
 endif()
+
 
 osmo_lib(l23_mobile "${l23}/src/mobile" gsm322.c gsm480_ss.c gsm411_sms.c gsm48_cc.c
 	gsm44068_gcc_bcc.c gsm48_mm.c gsm48_rr.c gsm414.c mnccms.c mncc_sock.c primitives.c tch.c
@@ -245,12 +254,66 @@ target_link_libraries(l23_mobile PUBLIC l23_common osmo_codec osmo_isdn)
 osmo_lib(l23_modem "${l23}/src/modem" app_modem.c gmm.c grr.c llc.c rlcmac.c sm.c sndcp.c vty.c)
 target_link_libraries(l23_modem PUBLIC l23_common osmo_gprs_gmm osmo_gprs_sm)
 
+if(OSMO_PORT STREQUAL "nuttx" AND FW89_TELEPHONY STREQUAL "both")
+	# The modem app's GPRS stack inside the mobile app (port/nuttx/l23_gprs.c is the glue):
+	# the RLC/MAC, LLC, SNDCP, GMM and SM glue, the APN commands, and app_modem.c for what they
+	# share (app_data, the attach request, the TUN callback). What makes app_modem.c an app of
+	# its own (its l23_app_init, l23_app_info and layer3_app_reset) collides with the mobile
+	# app's, so those keep their names only for the modem build.
+	set(gprs_patch "${CMAKE_CURRENT_LIST_DIR}/patches/modem-gprs-in-mobile.patch")
+	# The patch (patches/modem-gprs-in-mobile.patch) gives the packet access a radio resource state
+	# of its own and the APN commands an install of their own; the patched copies are built, the
+	# fetched tree is kept. git apply takes no fuzz; the ceiling (the generated directory, as
+	# tools/fw89.py has it for NuttX's) keeps it from finding FW89's repository above the build
+	# tree; -p2 drops the osmocom-bb/ of the paths.
+	set(patched "${gen}/patched")
+	set(modem "${patched}/src/host/layer23/src/modem")
+	set(patched_files "${modem}/grr.c" "${modem}/vty.c"
+		"${patched}/src/host/layer23/include/osmocom/bb/modem/vty.h")
+	add_custom_command(OUTPUT ${patched_files}
+		COMMAND ${CMAKE_COMMAND} -E remove_directory "${patched}"
+		COMMAND ${CMAKE_COMMAND} -E make_directory "${modem}"
+			"${patched}/src/host/layer23/include/osmocom/bb/modem"
+		COMMAND ${CMAKE_COMMAND} -E copy "${l23}/src/modem/grr.c" "${l23}/src/modem/vty.c"
+			"${modem}"
+		COMMAND ${CMAKE_COMMAND} -E copy "${l23}/include/osmocom/bb/modem/vty.h"
+			"${patched}/src/host/layer23/include/osmocom/bb/modem"
+		COMMAND ${CMAKE_COMMAND} -E env "GIT_CEILING_DIRECTORIES=${gen}" git -C "${patched}"
+			apply -p2 --check "${gprs_patch}"
+		COMMAND ${CMAKE_COMMAND} -E env "GIT_CEILING_DIRECTORIES=${gen}" git -C "${patched}"
+			apply -p2 "${gprs_patch}"
+		DEPENDS "${l23}/src/modem/grr.c" "${l23}/src/modem/vty.c"
+			"${l23}/include/osmocom/bb/modem/vty.h" "${gprs_patch}" VERBATIM)
+	osmo_lib(l23_gprs "${l23}/src/modem" app_modem.c gmm.c llc.c rlcmac.c sm.c sndcp.c)
+	target_sources(l23_gprs PRIVATE "${modem}/grr.c" "${modem}/vty.c" "${port}/l23_gprs.c")
+	# The patched header comes first.
+	target_include_directories(l23_gprs BEFORE PRIVATE "${patched}/src/host/layer23/include")
+	target_include_directories(l23_gprs PUBLIC "${l23}/include")
+	target_link_libraries(l23_gprs PUBLIC l23_common osmo_gprs_gmm osmo_gprs_sm)
+	# The APN node's number: after the mobile app's five nodes, which start where the modem
+	# app's own APN node does (l23_gprs.c checks the two against each other).
+	target_compile_definitions(l23_gprs PRIVATE "MODEM_APN_NODE=(_LAST_L23VTY_NODE + 6)")
+	set_source_files_properties("${l23}/src/modem/app_modem.c" PROPERTIES COMPILE_DEFINITIONS
+		"l23_app_init=modem_app_init;layer3_app_reset=modem_layer3_app_reset;l23_app_info=modem_app_info")
+	# The app re-syncs the layer 1 to the cell after the packet channel's release (for the
+	# CalypSo layer 1's sake); here the mobile app's cell selection owns the sync, so the FSM's
+	# sync call is the port's: the packet channel is released and the camp goes on.
+	set_source_files_properties("${modem}/grr.c" PROPERTIES COMPILE_DEFINITIONS
+		"modem_sync_to_cell=osmo_l23_gprs_pdch_release")
+
+
 if(OSMO_PORT STREQUAL "nuttx")
 	# Each app's main() becomes osmo_<app>_main(), which FW89 starts in a thread
 	# (services/telephony).
-	osmo_lib(l23_mobile_main "${l23}/src/mobile" main.c)
+		osmo_lib(l23_mobile_main "${l23}/src/mobile" main.c)
 	target_compile_definitions(l23_mobile_main PRIVATE main=osmo_mobile_main)
 	target_link_libraries(l23_mobile_main PUBLIC l23_mobile)
+	if(FW89_TELEPHONY STREQUAL "both")
+		osmo_lib(l23_both_main "${l23}/src/mobile" main.c)
+		target_compile_definitions(l23_both_main PRIVATE main=osmo_both_main)
+		target_link_libraries(l23_both_main PUBLIC l23_mobile l23_gprs)
+	endif()
+
 	osmo_lib(l23_modem_main "${l23}/src/common" main.c)
 	target_compile_definitions(l23_modem_main PRIVATE main=osmo_modem_main)
 	target_link_libraries(l23_modem_main PUBLIC l23_modem)
@@ -280,4 +343,5 @@ else()
 	foreach(t osmo_mobile osmo_modem osmo_virtphy)
 		target_link_libraries(${t} PRIVATE osmo_flags pthread m)
 	endforeach()
+endif()
 endif()
