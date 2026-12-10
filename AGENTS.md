@@ -9,7 +9,7 @@ These rules bind everyone who works on FW89, people and agents. Task agents also
   source file. Host tools are Python or TypeScript, whichever fits the job.
 - Dependencies are chosen permissive first: MIT, BSD, Apache-2.0, zlib, CC0, OFL for fonts.
   GPLv2-or-later code is used only when nothing permissive exists, and only after the owner
-  agrees, because it makes the firmware binary GPLv3. GPLv2-only code is never linked with NuttX.
+  agrees, because it makes the firmware binary GPLv3.
   Every dependency is listed in [THIRD_PARTY.md](THIRD_PARTY.md) with its license.
 - No Siemens, BenQ or Infineon code or data is ever committed. This includes the DSP startup
   stream, fullflash images, EEPROM contents and the `.inc` DSP streams in bsp/unit/dsp/hle. Such
