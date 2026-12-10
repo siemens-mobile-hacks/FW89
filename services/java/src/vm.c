@@ -103,6 +103,21 @@ struct vm_body {
 	int code;
 };
 
+#ifdef FW89_DEBUG
+/* The VM prints a character at a time; the console gets whole lines, so that other threads'
+   lines (the telephony stack's log) never land inside one. */
+static char console_line[128];
+static size_t console_len;
+
+static void console_flush(void) {
+	if (console_len == 0)
+		return;
+	fwrite(console_line, 1, console_len, stdout);
+	fflush(stdout);
+	console_len = 0;
+}
+#endif
+
 /* The phoneME build's BREAKPOINT (GlobalDefinitions_gcc.hpp): the VM cannot go on. It is
    called under the VM's scheduler lock, with its frames on the stack: nothing of the VM is
    unwound, the thread simply ends, and JVM_CleanUp() frees the heap and the classes from
@@ -166,6 +181,9 @@ static int guarded(void *(*fn)(void *), struct vm_body *body, pthread_t *thread)
 	}
 	pthread_join(*thread, NULL);
 	vm_armed = false;
+#ifdef FW89_DEBUG
+	console_flush(); /* a last line without its newline */
+#endif
 	return vm_ended ? body->code : -EIO;
 }
 
@@ -179,8 +197,11 @@ void JVMSPI_PrintRaw(const char *s, int length) {
 #ifdef FW89_DEBUG
 	/* Debug images also log what the VM says: its error reports stop the phone, and the
 	 emulator tests expect a program's lines on the console. */
-	fwrite(s, 1, (size_t)length, stdout);
-	fflush(stdout);
+	for (int i = 0; i < length; i++) {
+		console_line[console_len++] = s[i];
+		if (s[i] == '\n' || console_len == sizeof(console_line))
+			console_flush();
+	}
 #endif
 }
 

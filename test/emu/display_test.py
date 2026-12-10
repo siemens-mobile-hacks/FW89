@@ -37,6 +37,9 @@ import subprocess
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from uidemo import wait_registered  # noqa: E402
+
 ROOT = Path(__file__).resolve().parents[2]
 EMU = [sys.executable, str(ROOT / 'tools/emu/emu.py')]
 FW89IMG = str(ROOT / 'tools/fw89img/fw89img')
@@ -119,6 +122,11 @@ def check_w2182(trace, serial, failures):
 
 
 def shot(name, out, golden, update, failures):
+    # The UI's screens show the status bar: taken once the phone has registered (the
+    # display-test patterns are drawn with the UI paused).
+    if not out.name.startswith('display-test') and (err := wait_registered(name)):
+        failures.append(f'{out.name}: {err}')
+        return
     if update:
         if not emu_ok('shot', name, out):
             failures.append(f'screenshot {out.name} failed')

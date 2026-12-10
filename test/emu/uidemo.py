@@ -55,8 +55,9 @@ REGISTERED = re.compile(rb'telephony: registered ')
 def wait_registered(name, timeout=90):
     """Every image registers on the emulator's cell (D66), and the status bar's signal meter is
     dim until it has: a screenshot is taken once the boot's stack ("telephony: start", the last
-    one in the log, so a restart is waited for again) has registered and the UI has drawn it (a
-    "ui: shown" after it). None, or what is missing."""
+    one in the log, so a restart is waited for again) has registered and the UI has drawn it: a
+    "ui: shown" after it when the UI's trace is on (test-cfg trace=1), else a second for the
+    redraw (the status event is drawn at the UI's next frame). None, or what is missing."""
     log = ROOT / 'build/run' / name / 'serial.log'
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
@@ -65,8 +66,11 @@ def wait_registered(name, timeout=90):
         m = REGISTERED.search(data, start) if start >= 0 else None
         if m and SHOWN.search(data, m.end()):
             return None
+        if m and not SHOWN.search(data):
+            time.sleep(1)
+            return None
         time.sleep(0.2)
-    return f'no "telephony: registered" and redraw within {timeout} s'
+    return f'no "telephony: registered" within {timeout} s'
 
 
 class Phone:
