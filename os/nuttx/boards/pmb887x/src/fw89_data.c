@@ -202,16 +202,17 @@ int fw89_data_mount(void) {
 	 * blocks (doc/hw/nor-flash.md, "The stock file system"). Nothing is formatted: what is not
 	 * there mounts empty and read only, so that a flash without them is left alone. The S75's
 	 * FFS_0 is its two runs as one from 0xA1C00000; its table lists 0xA2000000 first (first=32),
-	 * which orders the mount's scan as the firmware's (sieffs stock-ffs.md, W4). */
+	 * which orders the mount's scan as the firmware's (sieffs stock-ffs.md, W4). ids= is what each
+	 * volume's index holds in the phone's drive table (F14): a record past it stops the phone. */
 	const struct { const char *at, *name, *options; } vols[] = {
 #ifdef CONFIG_FW89_BOARD_EL71
-		{ "/data", "FFS_0", "layout=elka,name=FFS_0,base=0x1040000,blocks=71" },
-		{ "/cache", "FFS_1", "layout=elka,name=FFS_1,base=0x2200000,blocks=20" },
-		{ "/config", "FFS_2", "layout=elka,name=FFS_2,base=0x840000,blocks=32" },
+		{ "/data", "FFS_0", "layout=elka,name=FFS_0,base=0x1040000,blocks=71,ids=0xC400" },
+		{ "/cache", "FFS_1", "layout=elka,name=FFS_1,base=0x2200000,blocks=20,ids=0x3000" },
+		{ "/config", "FFS_2", "layout=elka,name=FFS_2,base=0x840000,blocks=32,ids=0x2000" },
 #else
-		{ "/data", "FFS_0", "layout=sgold2,name=FFS_0,base=0x400000,blocks=222,first=32" },
-		{ "/cache", "FFS_1", "layout=sgold2,name=FFS_1,base=0x1FC0000,blocks=16" },
-		{ "/config", "FFS_2", "layout=sgold2,name=FFS_2,base=0x21C0000,blocks=46" },
+		{ "/data", "FFS_0", "layout=sgold2,name=FFS_0,base=0x400000,blocks=222,first=32,ids=0xFFFA" },
+		{ "/cache", "FFS_1", "layout=sgold2,name=FFS_1,base=0x1FC0000,blocks=16,ids=0xC00" },
+		{ "/config", "FFS_2", "layout=sgold2,name=FFS_2,base=0x21C0000,blocks=46,ids=0x1800" },
 #endif
 	};
 	int failed = 0;

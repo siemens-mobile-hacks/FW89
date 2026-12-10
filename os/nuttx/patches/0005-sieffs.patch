@@ -176,7 +176,7 @@ new file mode 100644
 index 0000000000..7bd8dca4d9
 --- /dev/null
 +++ b/fs/sieffs/sieffs_vfs.c
-@@ -0,0 +1,1317 @@
+@@ -0,0 +1,1326 @@
 +/****************************************************************************
 + * fs/sieffs/sieffs_vfs.c
 + *
@@ -200,6 +200,10 @@ index 0000000000..7bd8dca4d9
 + *   records=N            record index slots for each erase block, rounded up
 + *                        to a power of two for the whole volume
 + *                        (CONFIG_FS_SIEFFS_RECORDS_PER_BLOCK)
++ *   base=N, blocks=N     the volume's blocks: from byte N of the MTD, N blocks
++ *   first=N              the block the phone's block table lists first
++ *   ids=N                the ids the phone's index holds for the volume: new
++ *                        records take ids below N
 + *   format               format a volume that is not formatted yet
 + *   forceformat          format before mounting
 + *
@@ -1102,6 +1106,11 @@ index 0000000000..7bd8dca4d9
 +        {
 +          /* The block the phone's block table lists first: the order of the mount's scan. */
 +          cfg->scan_first = strtoul(token + 6, NULL, 0);
++        }
++      else if (!strncmp(token, "ids=", 4))
++        {
++          /* The ids the firmware's index holds for the volume (sieffs stock-ffs.md, F14). */
++          cfg->id_limit = strtoul(token + 4, NULL, 0);
 +        }
 +      else
 +        {

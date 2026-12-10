@@ -1020,3 +1020,18 @@ littlefs:*
   followed by any write of FW89 left a volume the stock firmware restarts on at every boot (W5).
   The scan follows the phone's block table: `first=32` for the S75's `FFS_0` under
   `--data-stock`. The mount log says how many repairs it made.
+- *2026-12-10, same request:* two more of the stock firmware's boot checks the driver now keeps.
+  Its mount stops (`0x97`) unless the block with the most free room can take the live records of
+  the block it would reclaim next (W6): the driver places a record only where that block can still
+  take every other block's, else reclaims or refuses. Its index holds a fixed number of ids per
+  volume, and a record past it stops the phone (F14): the stock volumes get `ids=` from the
+  phone's drive table (EL71 `0xC400`, `0x3000`, `0x2000`; S75 `0xFFFA`, `0xC00`, `0x1800`). Both
+  were seen stopping the stock EL71 at every boot on volumes the driver had filled.
+- *2026-12-10, same request:* no operation journal. The stock firmware journals its operations
+  of several records (record 1) and completes or rolls them back at boot (`sieffs/doc/stock-ffs.md`
+  J1); the driver writes none and leaves the journal to the firmware. Its mount instead mends what
+  a cut left of its own operations, from the tree: a half-cleared or half-renamed entry, which
+  the phone lists and cannot open, and records nothing reaches, which no firmware would ever
+  reclaim. It does nothing while the firmware's journal has an operation in progress. The owner
+  chose this over the firmware's journal, which would take the driver much more code and a new way
+  to stop the phone, for what is only a cut of power in the middle of an operation.

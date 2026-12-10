@@ -185,6 +185,17 @@ Two cases differ:
   power test on the EL71's layout, 75 on the S75's). The driver's mount now writes what the
   firmware's boot writes after a cut (W2, W4, B4), and its tests check every volume they leave,
   after first and second cuts, against a model of the firmware's mount.
+- **Found by filling volumes, and fixed:** the firmware's mount stops (`0x97`) unless one block
+  can take the live records of the block it would reclaim next (W6), and on a record whose id is
+  past the volume's index (F14: `0xC400` ids on the EL71's `FFS_0`). The driver filled a volume
+  to its limit with its free room spread over many blocks, and gave ids up to `0xFFFE`: the stock
+  EL71 stopped at every boot on both (exit codes `0x97` in `fmexecc`, `5` in `ffs_inst_cbf`). The
+  driver now keeps a block able to take any other's records, and takes the ids from `ids=`.
+- **The stock suite** (`sieffs/tests/stock`, EL71 and S75 in pmb887x-emu): the firmware boots on
+  every image cut in a driver operation; booted before the driver it lists a file it cannot open
+  after three cuts (a delete after its first program, a rename after its sixth, a move after its
+  eighth), which the driver's next mount mends. Roundtrips both ways, free space and the scan
+  order pass.
 - A rename cut after its sixth operation: both list the new name, the firmware cannot read the
   file, the driver reads it whole. Whether the firmware's own rename cut at that point does the
   same is not checked.
