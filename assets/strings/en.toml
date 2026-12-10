@@ -405,6 +405,7 @@ stop = "Stop"
 stopping = "Asking the program to stop"
 failed = "Could not start"
 ended = "The MIDlet has ended"
+cant_open = "Can't run a jar with this name or path"
 
 [browser]
 name = "Browser"

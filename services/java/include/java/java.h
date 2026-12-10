@@ -14,7 +14,10 @@
  *
  * Bus: endpoint BUS_EP_JAVA (queue "java") answers
  *   JAVA_REQ_RUN    struct java_req: the jar and its main class (empty: a MIDlet suite);
- *                   reply 0, -ENOENT (no such jar), -EBUSY (a VM is running) or -ENOMEM
+ *                   reply 0, -ENOENT (no such jar), -EBUSY (a VM is running) or -ENOMEM.
+ *                   A jar anywhere else (Files opens one on the card) is a path of up to
+ *                   JAVA_PATH_MAX bytes, too long for a bus message: the caller stages it
+ *                   with java_run_path_set() and sends JAVA_REQ_PATH as the jar's name.
  *   JAVA_REQ_STOP   a CLDC program: the VM stops when every Java thread waits; a MIDlet: it
  *                   is asked to end and stopped after 2 s otherwise. Reply 0, or -EINVAL (none
  *                   is running)
@@ -51,6 +54,8 @@
                                    * never waits must not starve them (NuttX has no time slicing) */
 #define JAVA_TRACE_FILE       JAVA_DIR "/trace" /* debug builds: its presence switches on the VM's trace */
 #define JAVA_FATAL_FILE       JAVA_DIR "/fatal" /* debug builds: the next run ends in a fatal error of the VM */
+#define JAVA_PATH_MAX         255 /* bytes of a jar's absolute path (without NUL) */
+#define JAVA_REQ_PATH         "/" /* java_req.path: the path staged with java_run_path_set() */
 
 enum java_state {
 	JAVA_IDLE = 0,
@@ -98,6 +103,14 @@ static_assert(sizeof(struct java_key) <= BUS_PAYLOAD_MAX, "java_key payload");
  * for output that was read already; reading then returns 0.
  */
 size_t java_output_read(char *buf, size_t len);
+
+/*
+ * The path of the next JAVA_REQ_RUN whose jar is JAVA_REQ_PATH: java_run_path_set() stages it
+ * (an absolute path of at most JAVA_PATH_MAX bytes; -EINVAL otherwise), java_run_path_take()
+ * copies it out once (false when none is staged or it does not fit len).
+ */
+int java_run_path_set(const char *path);
+bool java_run_path_take(char *out, size_t len);
 /* True when output arrived since the last read; the reader clears it. */
 bool java_output_pending(void);
 void java_output_clear_pending(void);

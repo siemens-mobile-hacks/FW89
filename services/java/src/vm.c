@@ -282,8 +282,9 @@ int JVMSPI_HandleOutOfMemory(const int isolate_id, const int limit, const int re
 }
 
 int vm_run(struct bus *bus, const char *path, const char *main) {
-	jchar classpath[160];
-	char cp[160];
+	/* The jar's path and FW89's MIDP classes after it. */
+	jchar classpath[JAVA_PATH_MAX + sizeof(JAVA_MIDP_JAR) + 2];
+	char cp[sizeof(classpath) / sizeof(classpath[0])];
 	char suite[40];
 	char *argv[2];
 	struct timespec start, end;

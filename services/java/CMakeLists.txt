@@ -4,7 +4,7 @@
 # built (the SDK reads it); the daemon and the VM exist only with FW89_JAVA (every
 # tools/fw89.py build but --no-java), which needs tools/java/build_phoneme.py's products in
 # FW89_PHONEME.
-add_library(fw89_java_core STATIC src/output.c src/frame.c)
+add_library(fw89_java_core STATIC src/output.c src/frame.c src/runpath.c)
 target_link_libraries(fw89_java_core PUBLIC fw89_bus PRIVATE fw89_platform)
 target_include_directories(fw89_java_core PUBLIC include)
 target_compile_definitions(fw89_java_core PRIVATE _POSIX_C_SOURCE=200809L)

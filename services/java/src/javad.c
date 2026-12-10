@@ -21,7 +21,7 @@ static struct bus *bus;
 static struct java_status status;
 static volatile bool running;
 static bool midlet; /* the running suite is a MIDlet: it ends through its event loop */
-static char jar[64];
+static char jar[JAVA_PATH_MAX + 1];
 static char main_class[16];
 static pthread_t vm_thread;
 static pthread_cond_t ended = PTHREAD_COND_INITIALIZER;
@@ -78,13 +78,23 @@ static void handle(struct bus *b, const struct bus_msg *m) {
 	switch (m->h.type) {
 		case JAVA_REQ_RUN: {
 			memcpy(&req, m->data, sizeof(req));
-			if (!text(req.path, sizeof(req.path)) || !text(req.main, sizeof(req.main)) ||
-			        strchr(req.path, '/')) {
+			char path[JAVA_PATH_MAX + 1];
+			if (!text(req.path, sizeof(req.path)) || !text(req.main, sizeof(req.main))) {
 				reply(b, m, -EINVAL, NULL);
 				return;
 			}
-			char path[64];
-			snprintf(path, sizeof(path), JAVA_DIR "/%s", req.path);
+			if (strcmp(req.path, JAVA_REQ_PATH) == 0) {
+				/* A jar anywhere: its path was staged before the request (java/java.h). */
+				if (!java_run_path_take(path, sizeof(path))) {
+					reply(b, m, -EINVAL, NULL);
+					return;
+				}
+			} else if (strchr(req.path, '/')) {
+				reply(b, m, -EINVAL, NULL);
+				return;
+			} else {
+				snprintf(path, sizeof(path), JAVA_DIR "/%s", req.path);
+			}
 			bool is_midlet = req.main[0] == 0;
 			ret = access(path, R_OK);
 			if (ret == 0 && is_midlet)

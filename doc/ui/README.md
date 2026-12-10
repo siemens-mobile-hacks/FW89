@@ -188,7 +188,7 @@ status line, and scrolls when loadable apps arrive after v1.
 | Id | Screen | Keys |
 |---|---|---|
 | `files` | Drives: Phone and Memory card with free space and a usage bar; "Not inserted" when the card is out | Centre opens |
-| `folder` | Folders first (accent folder icon, item count), then files (type icon, size), sorted by name with numbers in order. Shows Latin, Cyrillic and CJK names | Centre: open folder; play audio (the folder becomes the queue, Now playing opens in Music and Back returns here); other files: "No viewer in v1" toast. Left softkey: options. Back: up one level |
+| `folder` | Folders first (accent folder icon, item count), then files (type icon, size), sorted by name with numbers in order. Shows Latin, Cyrillic and CJK names | Centre: open folder; play audio (the folder becomes the queue, Now playing opens in Music and Back returns here); run a `.jar` in Java (Back returns here); other files: "No viewer in v1" toast. Left softkey: options. Back: up one level |
 | `file-options` | Play/Open, Copy, Move, Delete, Rename, Info, New folder (only New folder in an empty folder) | as options sheets |
 | `copy-to` | Destination picker: path line, "Up one level", sub-folders only; at the top level the two drives | Centre/Right: open folder. Left: up. Left softkey: Copy here / Move here. Right softkey: Cancel |
 | `progress` | Progress dialog: file being copied, bar, "2 of 3", percent, bytes done/total | Right softkey: Cancel. Ends with a toast ("3 files copied") |

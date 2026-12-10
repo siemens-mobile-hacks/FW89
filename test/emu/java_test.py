@@ -14,6 +14,8 @@ tools/fw89.py build --board BOARD --debug) with test/java's jars, boots it and c
   - what used to stop the phone ends the MIDlet and the phone goes on (doc/java.md): a
     wake-up while the event loop waits (wake.jar: its 40 runnables ran) and a method that is
     in no class of the jar (missing.jar: NoSuchMethodError); then the CLDC program runs;
+  - Files opens a jar on the card (Games/hello-cldc.jar, its .jad beside it): it runs in
+    Java, and Back from its output returns to Files;
   - a MIDlet whose thread never waits (busy.jar) leaves the phone answering: the status and
     the UI answer, and powerd keeps its heartbeat (last: it cannot be stopped).
   - the MIDlet: "fw89 j2me run hello" starts it, its canvas has the screen's size, and the
@@ -32,10 +34,15 @@ import subprocess
 import sys
 import tempfile
 import time
+import tomllib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 PY = sys.executable
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from key_log import QEMU_KEYS  # noqa: E402
+
 GOLDENS = ROOT / 'test/emu'
 SIZES = {'el71': (240, 320), 's75': (132, 176)}
 ANSI = re.compile(r'\x1b\[[0-9;]*m')
@@ -86,7 +93,12 @@ def main():
                env=env).returncode != 0:
             sys.exit(f'FAIL {board}: java: the build failed')
     data = Path(tempfile.mkdtemp(prefix='java-data-'))
+    card = Path(tempfile.mkdtemp(prefix='java-card-'))
     try:
+        # A jar anywhere else: Files opens it in Java.
+        (card / 'Games').mkdir()
+        for f in ('hello-cldc.jar', 'hello-cldc.jad'):
+            shutil.copyfile(ROOT / 'test/java' / f, card / 'Games' / f)
         (data / 'java').mkdir()
         # The first run ends in a fatal error of the VM (doc/java.md).
         (data / 'java' / 'fatal').touch()
@@ -100,7 +112,7 @@ def main():
             sys.exit(f'FAIL {board}: java: the flash failed (is FW89_FULLFLASH_'
                      f'{board.upper()} set?)')
         run([PY, 'tools/emu/emu.py', 'start', name, '--device', f'siemens-{board}', '--flash',
-             flash_bin, '--serial'])
+             flash_bin, '--serial', '--sdcard', card])
         try:
             serial('--expect', 'input: END released', '--timeout', '120')
             time.sleep(3)
@@ -136,6 +148,22 @@ def main():
             check(ok and 'HelloCLDC: exit 0' in log and any('HelloCLDC exited 0 in' in l
                                                            for l in log),
                   'java: the run after a failed one')
+
+            # Files (the idle screen's right soft key): the card, Games, hello-cldc.jar (after
+            # its .jad); Back returns to Files.
+            roles = tomllib.loads((ROOT / f'boards/{board}.toml').read_text())['keys']
+            keys = {role: QEMU_KEYS[k] for role, k in roles.items()}
+            for k in ('soft_right', 'down', 'center', 'center', 'down', 'center'):
+                run([PY, 'tools/emu/emu.py', 'key', name, keys[k]])
+                time.sleep(1)
+            got = serial('--expect', r'javad: /card/Games/hello-cldc.jar HelloCLDC exited 0 in ',
+                         '--timeout', '60')
+            time.sleep(1)
+            run([PY, 'tools/emu/emu.py', 'key', name, keys['soft_right']])
+            time.sleep(1)
+            got = got and serial('--send', r'fw89 ui-state' + r'\n',
+                                 '--expect', r'ui-state: files/', '--timeout', '5')
+            check(got, 'java: Files runs a jar on the card, Back returns to Files')
 
             def suite(jar):
                 """Starts a MIDlet suite after a stop, waits for its end: the console
@@ -205,6 +233,7 @@ def main():
             run([PY, 'tools/emu/emu.py', 'stop', name])
     finally:
         shutil.rmtree(data, ignore_errors=True)
+        shutil.rmtree(card, ignore_errors=True)
     for f in failures:
         print(f'FAIL {board}: {f}')
     print(f'{"PASS" if not failures else "FAIL"} {board}: java')

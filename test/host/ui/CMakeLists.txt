@@ -45,7 +45,8 @@ set(ui_link fw89_text fw89_settings fw89_safefile fw89_path fw89_bus fw89_audiod
 # runner stands in for the panel (display_get_info).
 set(ui_srcs_extra "${FW89_ROOT}/services/init/src/httpd.c"
 	"${FW89_ROOT}/services/init/src/httpd_tls.c" ${FW89_TLS_ROOTS_C}
-	"${FW89_ROOT}/services/java/src/frame.c" "${FW89_ROOT}/services/java/src/output.c")
+	"${FW89_ROOT}/services/java/src/frame.c" "${FW89_ROOT}/services/java/src/output.c"
+	"${FW89_ROOT}/services/java/src/runpath.c")
 
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table.c" uidemo hello)
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_settings.c" settings about)

@@ -4,7 +4,7 @@
  * a .jad naming a main class is a CLDC program: it runs and its output is shown. Anything else
  * is a MIDlet suite: it runs on FW89's MIDP 2.0 classes, draws into the frame buffer that a
  * full-screen surface shows, and takes every key of that screen; the End key leaves it, which
- * ends the MIDlet.
+ * ends the MIDlet. Files opens a jar anywhere here (its open).
  */
 #include <dirent.h>
 #include <stdio.h>
@@ -31,6 +31,7 @@ struct state {
 	fw89_app *app;
 	struct jar jars[JARS_MAX];
 	struct jar current;
+	char path[FW89_JAVA_PATH_MAX + 1]; /* the jar Files opened, anywhere; "" for the list's */
 	unsigned count;
 	char text[TEXT_MAX + 1];
 	size_t len;
@@ -43,6 +44,58 @@ struct state {
 	bool show_pending; /* a start from the console: the next Java event shows the screen */
 	bool keep;         /* a run's screen goes because the next one comes: its run goes on */
 };
+
+/* The jar's kind and main class from the .jad beside it (none: a MIDlet suite). */
+static void describe(struct jar *j, const char *jad) {
+	j->kind = K_MIDLET;
+	char line[128];
+	FILE *f = fopen(jad, "r");
+	/* Main-Class makes a CLDC program of the jar, wherever it stands in the file; the
+	   class of MIDlet-1 is shown for a MIDlet suite. */
+	char main_class[FW89_JAVA_MAIN_MAX + 1] = "";
+	char midlet_class[FW89_JAVA_MAIN_MAX + 1] = "";
+	while (f && fgets(line, sizeof(line), f)) {
+		char *value = strchr(line, ':');
+		if (!value)
+			continue;
+		*value++ = 0;
+		while (*value == ' ')
+			value++;
+		char *end = strpbrk(value, "\r\n");
+		if (end)
+			*end = 0;
+		if (strcmp(line, "Main-Class") == 0) {
+			snprintf(main_class, sizeof(main_class), "%s", value);
+			break;
+		} else if (strcmp(line, "MIDlet-1") == 0 && !midlet_class[0]) {
+			char *cls = strrchr(value, ',');
+			if (cls) {
+				cls++;
+				while (*cls == ' ')
+					cls++;
+				snprintf(midlet_class, sizeof(midlet_class), "%s", cls);
+			}
+		}
+	}
+	if (f)
+		fclose(f);
+	const char *shown;
+	if (main_class[0] && strlen(main_class) <= FW89_JAVA_MAIN_MAX) {
+		j->kind = K_CLDC;
+		strcpy(j->main, main_class);
+		shown = main_class;
+	} else {
+		j->kind = K_MIDLET;
+		if (strlen(midlet_class) <= FW89_JAVA_MAIN_MAX)
+			strcpy(j->main, midlet_class);
+		shown = midlet_class;
+	}
+	const char *kind = fw89_tr(j->kind == K_MIDLET ? "j2me.midlet" : "j2me.cldc");
+	if (shown[0] && strlen(shown) <= FW89_JAVA_MAIN_MAX)
+		snprintf(j->sub, sizeof(j->sub), "%s %s", kind, shown);
+	else
+		snprintf(j->sub, sizeof(j->sub), "%s", kind);
+}
 
 static void load(struct state *st) {
 	DIR *dir = opendir(FW89_JAVA_DIR);
@@ -58,55 +111,9 @@ static void load(struct state *st) {
 		struct jar *j = &st->jars[st->count];
 		memset(j, 0, sizeof(*j));
 		memcpy(j->name, e->d_name, n - 4);
-		j->kind = K_MIDLET;
-		char line[128], path[80];
-		snprintf(path, sizeof(path), "%s/%s.jad", FW89_JAVA_DIR, j->name);
-		FILE *f = fopen(path, "r");
-		/* Main-Class makes a CLDC program of the jar, wherever it stands in the file; the
-		   class of MIDlet-1 is shown for a MIDlet suite. */
-		char main_class[FW89_JAVA_MAIN_MAX + 1] = "";
-		char midlet_class[FW89_JAVA_MAIN_MAX + 1] = "";
-		while (f && fgets(line, sizeof(line), f)) {
-			char *value = strchr(line, ':');
-			if (!value)
-				continue;
-			*value++ = 0;
-			while (*value == ' ')
-				value++;
-			char *end = strpbrk(value, "\r\n");
-			if (end)
-				*end = 0;
-			if (strcmp(line, "Main-Class") == 0) {
-				snprintf(main_class, sizeof(main_class), "%s", value);
-				break;
-			} else if (strcmp(line, "MIDlet-1") == 0 && !midlet_class[0]) {
-				char *cls = strrchr(value, ',');
-				if (cls) {
-					cls++;
-					while (*cls == ' ')
-						cls++;
-					snprintf(midlet_class, sizeof(midlet_class), "%s", cls);
-				}
-			}
-		}
-		if (f)
-			fclose(f);
-		const char *shown;
-		if (main_class[0] && strlen(main_class) <= FW89_JAVA_MAIN_MAX) {
-			j->kind = K_CLDC;
-			strcpy(j->main, main_class);
-			shown = main_class;
-		} else {
-			j->kind = K_MIDLET;
-			if (strlen(midlet_class) <= FW89_JAVA_MAIN_MAX)
-				strcpy(j->main, midlet_class);
-			shown = midlet_class;
-		}
-		const char *kind = fw89_tr(j->kind == K_MIDLET ? "j2me.midlet" : "j2me.cldc");
-		if (shown[0] && strlen(shown) <= FW89_JAVA_MAIN_MAX)
-			snprintf(j->sub, sizeof(j->sub), "%s %s", kind, shown);
-		else
-			snprintf(j->sub, sizeof(j->sub), "%s", kind);
+		char jad[80];
+		snprintf(jad, sizeof(jad), "%s/%s.jad", FW89_JAVA_DIR, j->name);
+		describe(j, jad);
 		st->count++;
 	}
 	closedir(dir);
@@ -299,15 +306,17 @@ static void list_build(fw89_screen *s) {
 	fw89_list(s, st->count, FW89_ROW_DOUBLE, jar_row, 0);
 }
 
-/* Starts the jar: any thread. 0, or the error of fw89_java_run(). */
+/* Starts the jar (st->path's, or the list's j->name under FW89_JAVA_DIR): any thread. 0, or
+   the error of fw89_java_run(). */
 static int start(struct state *st, const struct jar *j) {
 	st->len = 0;
 	st->text[0] = 0;
 	st->current = *j;
 	st->ended = false;
 	st->midlet_shown = j->kind != K_CLDC;
-	char file[sizeof(j->name) + 4];
-	snprintf(file, sizeof(file), "%s.jar", j->name);
+	char name[sizeof(j->name) + 4];
+	snprintf(name, sizeof(name), "%s.jar", j->name);
+	const char *file = st->path[0] ? st->path : name;
 	int ret = j->kind == K_CLDC ? fw89_java_run(file, j->main) : fw89_java_run_midlet(file);
 	if (ret != 0 && ret != -EBUSY) {
 		snprintf(st->text, sizeof(st->text), "%s: %s (%d)", fw89_tr("j2me.failed"),
@@ -322,7 +331,33 @@ static void list_activate(fw89_screen *s, unsigned row) {
 
 	if (row >= st->count)
 		return;
+	st->path[0] = 0;
 	start(st, &st->jars[row]);
+	show(st);
+}
+
+/* A jar anywhere, opened in Files: it runs as one of the list's would, with the .jad beside it
+   (same name, .jad for .jar). Back from its screen returns to Files. */
+static void j2me_open(fw89_app *app, const char *arg) {
+	struct state *st = fw89_app_data(app);
+	const char *base = strrchr(arg, '/') ? strrchr(arg, '/') + 1 : arg;
+	size_t n = strlen(base);
+	struct jar j;
+
+	memset(&j, 0, sizeof(j));
+	if (arg[0] != '/' || strlen(arg) > FW89_JAVA_PATH_MAX || n < 5 || n > FW89_JAVA_NAME_MAX ||
+	        strchr(arg, ';')) {
+		fw89_toast(fw89_tr("j2me.cant_open"), FW89_ICON_WARNING | FW89_ICON_FILL);
+		return;
+	}
+	memcpy(j.name, base, n - 4);
+	char jad[FW89_JAVA_PATH_MAX + 1];
+	strcpy(jad, arg);
+	size_t len = strlen(jad);
+	jad[len - 1] = jad[len - 1] == 'R' ? 'D' : 'd';
+	describe(&j, jad);
+	strcpy(st->path, arg);
+	start(st, &j);
 	show(st);
 }
 
@@ -369,6 +404,7 @@ static int j2me_command(fw89_app *app, int argc, char *argv[]) {
 	} else if (argc == 2 && strcmp(argv[0], "run") == 0) {
 		for (unsigned i = 0; i < st->count; i++) {
 			if (strcmp(st->jars[i].name, argv[1]) == 0) {
+				st->path[0] = 0;
 				int ret = start(st, &st->jars[i]);
 				if (ret == 0)
 					printf("j2me: started %s\n", (const char *)st->jars[i].main);
@@ -396,4 +432,5 @@ const struct fw89_app_def fw89_app_j2me = {
         .icon = FW89_ICON_CARDS,
         .create = j2me_create,
         .destroy = j2me_destroy,
+        .open = j2me_open,
         .command = j2me_command};

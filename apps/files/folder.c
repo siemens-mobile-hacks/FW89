@@ -233,6 +233,9 @@ void files_open_entry(fw89_screen *s, unsigned row) {
 			fw89_app_start("music", "now-playing");
 		else
 			fw89_toast(fw89_tr("files.cant_play"), FW89_ICON_WARNING | FW89_ICON_FILL);
+	} else if (files_is_jar(e->name)) {
+		/* It runs in Java, with the .jad beside it; Back from its screen returns here. */
+		fw89_app_start("j2me", p);
 	} else {
 		fw89_toast(fw89_tr("files.no_viewer"), FW89_ICON_INFO | FW89_ICON_FILL);
 	}

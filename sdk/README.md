@@ -157,7 +157,8 @@ something, the major; `sdk/README.md` lists what each version added.
   MIDlet a key; `fw89_java_frame_size` and `fw89_java_frame` copy the MIDlet's screen (RGB565)
   into a surface, for `fw89_screen_style(FW89_SCREEN_FULLSCREEN)` and `fw89_el_image`; each
   new frame, output or state change is `FW89_EV_JAVA`. Every image has the VM; in a
-  `--no-java` build the calls fail with -ENOENT.
+  `--no-java` build the calls fail with -ENOENT. `fw89_java_run`'s jar may also be an absolute
+  path anywhere (`FW89_JAVA_PATH_MAX`): Files runs a jar on the card that way.
 
 ## The function table
 

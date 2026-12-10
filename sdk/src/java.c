@@ -36,11 +36,21 @@ static int call(uint16_t type, const struct java_req *req, struct java_status *o
 int fw89_java_run(const char *jar, const char *main_class) {
 	struct java_req req;
 
-	if (!jar || !main_class || strlen(jar) > FW89_JAVA_NAME_MAX ||
-	        strlen(main_class) > FW89_JAVA_MAIN_MAX || strchr(jar, '/'))
+	static_assert(FW89_JAVA_PATH_MAX == JAVA_PATH_MAX, "fw89/java.h follows java/java.h");
+	if (!jar || !main_class || strlen(main_class) > FW89_JAVA_MAIN_MAX)
 		return -EINVAL;
 	memset(&req, 0, sizeof(req));
-	strcpy(req.path, jar);
+	if (jar[0] == '/') {
+		/* A jar anywhere: the path is longer than a bus message, javad takes it staged. */
+		int ret = java_run_path_set(jar);
+		if (ret < 0)
+			return ret;
+		strcpy(req.path, JAVA_REQ_PATH);
+	} else {
+		if (strlen(jar) > FW89_JAVA_NAME_MAX || strchr(jar, '/'))
+			return -EINVAL;
+		strcpy(req.path, jar);
+	}
 	strcpy(req.main, main_class);
 	return call(JAVA_REQ_RUN, &req, NULL);
 }

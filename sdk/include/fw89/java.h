@@ -16,6 +16,7 @@
 #define FW89_JAVA_DIR      "/data/java" /* the jars (with a .jad beside them: doc/java.md) */
 #define FW89_JAVA_NAME_MAX 39          /* bytes of a jar's name (without NUL) */
 #define FW89_JAVA_MAIN_MAX 15          /* bytes of a main class's name (without NUL) */
+#define FW89_JAVA_PATH_MAX 255         /* bytes of a jar's absolute path (without NUL) */
 
 enum fw89_java_state {
 	FW89_JAVA_IDLE = 0,
@@ -33,9 +34,11 @@ struct fw89_java_status {
 struct fw89_key;
 
 /*
- * Runs the main class of JAR (its name under FW89_JAVA_DIR, at most FW89_JAVA_NAME_MAX bytes;
- * main_class at most FW89_JAVA_MAIN_MAX) on a thread of javad's. 0 once it started, -ENOENT
- * (no such jar, or this image has no VM), -EBUSY (a run is going on), -EINVAL, -ENOMEM.
+ * Runs the main class of JAR on a thread of javad's: JAR is its name under FW89_JAVA_DIR (at
+ * most FW89_JAVA_NAME_MAX bytes) or an absolute path anywhere ("/card/Games/x.jar", at most
+ * FW89_JAVA_PATH_MAX bytes; its file name at most FW89_JAVA_NAME_MAX, as its record stores are
+ * named after it); main_class at most FW89_JAVA_MAIN_MAX. 0 once it started, -ENOENT (no such jar, or
+ * this image has no VM), -EBUSY (a run is going on), -EINVAL, -ENOMEM.
  */
 int fw89_java_run(const char *jar, const char *main_class);
 /*

@@ -115,6 +115,7 @@ void files_error(fw89_screen *s, const char *title_key, int err, int drive);
 
 /* The type of a file by its name. */
 bool files_is_audio(const char *name);
+bool files_is_jar(const char *name);
 uint16_t files_icon(const char *name, bool dir);
 
 /* Folders (folder.c). */

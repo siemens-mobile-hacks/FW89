@@ -27,7 +27,7 @@ keys.
 | FW89's MIDP 2.0 | `services/java/midp/src` (71 sources), `tools/java/build_midp.py` → `/data/java/lib/midp20.jar` | runs on the phone |
 | The VM's host | `services/java`: `vm.c` (the `JVMSPI_*` contract, the slave-mode loop), `javacall.c`, `midp.c` (the MIDP natives), `javad.c` (the daemon on the bus), `frame.c` | runs programs, again in the same boot |
 | The SDK | `fw89/java.h` (SDK 0.8): run, stop, status, output, key, frame; `FW89_EV_JAVA` | in every image; in a `--no-java` build the calls fail with -ENOENT |
-| The app | `apps/j2me` ("Java"): the jars of `/data/java`; a CLDC program's output; a MIDlet's full-screen frame | in every image, after the browser in the menu |
+| The app | `apps/j2me` ("Java"): the jars of `/data/java`; a CLDC program's output; a MIDlet's full-screen frame. Files opens a jar anywhere else (the card, any folder) here: it runs with the `.jad` beside it, and Back from its screen returns to Files | in every image, after the browser in the menu |
 | Tests | `test/java/*.jar` with `.jad` (`tools/java/build_midlets.py`); `test/host/java` (the host test with a golden); `test/emu/java_test.py` | on the phone and on the host |
 
 ## What runs (EL71 and S75 in the emulator, debug images)
@@ -113,6 +113,12 @@ python3 tools/emu/emu.py start phoneme-java --device siemens-el71 --flash build/
 fw89 java run hello-cldc.jar HelloCLDC          # on the console; fw89 java status, fw89 java output
 fw89 j2me run hello                             # the Java app comes to the front with the MIDlet
 ```
+
+A jar outside `/data/java` runs from Files: choosing it starts it as the list would, with the
+`.jad` of the same name beside it (`.jad` for `.jar`; none: a MIDlet suite). Its record stores
+are named after the file, as a listed jar's are. The SDK's `fw89_java_run` takes the absolute
+path; a bus message is too short for one, so the SDK stages it in `fw89_java_core` and javad
+takes it with the request (`JAVA_REQ_PATH`, `services/java/include/java/java.h`).
 
 `flash` adds `build/midp20/midp20.jar` as `/data/java/lib/midp20.jar` by itself. What the
 build needs (JDK 8, `gcc-multilib`, `g++-multilib`) is in [development.md](development.md),
