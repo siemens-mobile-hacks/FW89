@@ -10,7 +10,7 @@
 
 #include <fw89/fw89.h>
 
-#define FW89_API_COUNT 146
+#define FW89_API_COUNT 154
 
 struct fw89_api {
 	unsigned version; /* FW89_API_VERSION */
@@ -161,6 +161,14 @@ struct fw89_api {
 	enum fw89_tls_error (*fw89_tls_error)(const fw89_tls *t);
 	void (*fw89_tls_error_text)(const fw89_tls *t, char *buf, size_t len);
 	int (*fw89_tls_random)(uint8_t *buf, size_t len);
+	int (*fw89_java_run)(const char *jar, const char *main_class);
+	int (*fw89_java_stop)(void);
+	int (*fw89_java_status)(struct fw89_java_status *out);
+	int (*fw89_java_output)(char *buf, size_t len);
+	int (*fw89_java_run_midlet)(const char *jar);
+	int (*fw89_java_frame_size)(int *w, int *h);
+	int (*fw89_java_frame)(uint16_t *dst, int stride);
+	int (*fw89_java_key)(const struct fw89_key *key);
 };
 
 /* The firmware's table (sdk/src/api_table.c). */
@@ -314,4 +322,12 @@ struct fw89_api {
 		fw89_tls_error, \
 		fw89_tls_error_text, \
 		fw89_tls_random, \
+		fw89_java_run, \
+		fw89_java_stop, \
+		fw89_java_status, \
+		fw89_java_output, \
+		fw89_java_run_midlet, \
+		fw89_java_frame_size, \
+		fw89_java_frame, \
+		fw89_java_key, \
 	}

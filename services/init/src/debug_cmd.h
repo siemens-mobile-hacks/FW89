@@ -38,6 +38,7 @@ int time_cmd(int argc, char *argv[]);
 int wdt_hang_cmd(int argc, char *argv[]);
 int powerd_cmd(int argc, char *argv[]);
 int svc_test(int argc, char *argv[]);
+int java_cmd(int argc, char *argv[]);
 int net_cmd(int argc, char *argv[]);
 int httpd_cmd(int argc, char *argv[]);
 

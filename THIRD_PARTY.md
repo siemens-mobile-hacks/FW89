@@ -9,7 +9,9 @@ These rules come from [doc/decisions.md](doc/decisions.md) D6.
   domain. Fonts may be OFL.
 - **GPL-2.0-or-later** is used only when no permissive option exists, and only with the owner's
   agreement. Linked with NuttX (Apache-2.0), it makes the firmware binary GPLv3.
-- **GPL-2.0-only** code is never linked into the same binary as NuttX.
+- **GPL-2.0-only** code is never linked into the same binary as NuttX. One exception, by the
+  owner's decision (D61): phoneME, the J2ME VM, which makes the image that contains it
+  GPL-2.0 as a whole.
 - **No Siemens, BenQ or Infineon code or data** is ever committed. The DSP startup stream is read
   from the user's fullflash at build time.
 - **Every component is listed here** with its license, its location, and what FW89 uses it for. A
@@ -33,6 +35,7 @@ Status "planned" means a roadmap task will add it.
 | lodepng | zlib | `third_party/lodepng` (vendored, with `PROVENANCE`) | Cover art PNG decode in `services/mediad` (decoder only); not LVGL's bundled copy, see `doc/mediad.md`. Also the UI host tests' screenshots (`test/host/ui`, encoder too; never in the firmware) | `079d5f9` (T5.3) |
 | Mbed TLS 3.6.8 | Apache-2.0 (dual-licensed Apache-2.0 OR GPL-2.0-or-later; FW89 takes the Apache-2.0) | `third_party/mbedtls` (submodule); FW89's configuration, build and root bundle generator in `third_party/tls/` and `tools/tls/` | The browser's TLS client (`sdk/src/tls.c` on `fw89/tls.h`): TLS 1.2/1.3 with ECDSA, RSA, ECDHE and AES-GCM, X.509 verified against the Mozilla root bundle; in debug images also the TLS side of the test HTTP server (`fw89 httpd start --tls`) | submodule, `mbedtls-3.6.8` (`82e6999`), in use (HTTPS) |
 | Mozilla root certificates, as curl's `cacert.pem` distributes them (Mozilla's NSS of 3 December 2026, 113 certificates) | MPL-2.0 (the bundle's notice, `assets/tls/LICENSE-MPL-2.0.txt`); the certificates are public data | `assets/tls/cacert.pem` (with `PROVENANCE`) | The root bundle the browser's HTTPS verifies a server's chain against, compiled in as DER arrays by `tools/tls/gen_roots.py` | fetched 2026-12-08 (HTTPS) |
+| phoneME Feature (Sun's open-source CLDC 1.1 HotSpot VM, MIDP 2.0 and the javacall porting layer) | GPL-2.0-only, with Sun's narrow "Assembly Exception" (it covers only Sun's own designated binary modules, not Apache-2.0 code; `legal/license.txt`, `www/license_mr4.txt`) | `third_party/phoneme` (submodule); FW89's build scripts and port in `third_party/j2me/` and `services/java` | The CLDC 1.1 Java VM for the J2ME host (doc/java.md, D61): the javacall-ported HotSpot VM with the ROMized CLDC class library and PCSL; MIDP is not ported yet. Only in opt-in `--java` prototype builds, which are GPL-2.0 as a whole and not for distribution | submodule `magicus/phoneME` (the java.net `phoneme~svn` archive), commit `5a13f65`, prototype (J2ME) |
 | PacketVideo MP3 decoder (AOSP `mp3dec`) | Apache-2.0 | `third_party/codecs/pvmp3` (vendored, with `PROVENANCE`) | ARM fallback MP3 decoder (`services/audiod/decoder`) | `android-16.0.0_r1` (`4b21118`), one local fix (T5.1) |
 | PacketVideo AAC decoder (AOSP/OpenCORE `aacdec`) | Apache-2.0 | `third_party/codecs/pvaac` (vendored, with `PROVENANCE`) | ARM fallback AAC-LC, HE-AAC v1/v2 decoder (`services/audiod/decoder`) | `android-2.3.7_r1` (`3f28214`), local fixes (T5.1) |
 | opencore-amr | Apache-2.0 | `third_party/codecs/opencore-amr` (vendored decoder subset, with `PROVENANCE`) | AMR-NB fallback (the DSP's mask ROM decoder ranks first, D22) and the AMR-WB decoder | `v0.1.6` (`7dba8c3`), local fixes (T5.1) |
@@ -67,7 +70,7 @@ Reference only, never compiled in: minimp4 (CC0), elfloader3-linux.
 |---|---|---|---|
 | OsmocomBB `layer23` (mobile, modem), libosmo-gprs, libosmocore, talloc | layer23 and libosmocore GPL-2.0-or-later with some AGPL-3.0-or-later files (all of layer23's `modem/`); libosmo-gprs AGPL-3.0-or-later with GPL-2.0-or-later CSN.1/RLC parts, LGPL-2.1-only `v42bis.c` and BSD-like `slhc.c`; libosmocore's milenage/kdf GPL-2.0 or BSD (BSD taken); talloc LGPL-3.0-or-later. Nothing GPL-2.0-only is linked (`crc16.c`, `isdnhdlc.c`, `hashtable.h`, `jhash.h` left out) | Telephony upper stack (D30), only in builds with `--telephony`: `third_party/osmocom/` is FW89's build and NuttX port (MIT), the sources are fetched at pinned commits by `tools/telephony/fetch_osmocom.py` | A telephony image is AGPL-3.0 as a whole (D30); the default image doesn't contain it. File-level inventory and pins in [doc/spikes/S8.3-osmocom.md](doc/spikes/S8.3-osmocom.md); submodules proposed for G1 |
 | Osmocom network elements (osmo-stp, -hlr, -mgw, -msc, -bsc, -bts-virtual, -pcu, -sgsn) and OsmocomBB `virtphy` | AGPL-3.0-or-later and GPL-2.0-or-later | Host test network (`tools/telephony/hostnet/`): the elements from the osmocom-latest apt repository, `virtphy` built from the fetched osmocom-bb with one local patch | Test tools, never linked or shipped (S8.3) |
-| phoneME Feature | GPL-2.0-only | J2ME (D16) | Cannot share a binary with Apache NuttX; the owner accepts settling this before J2ME ships |
+| phoneME Feature | GPL-2.0-only | J2ME (D16) | In every image by the owner's decision (D61): an image is GPL-2.0 as a whole, and About > Licenses says so; only a build with `--no-java` has no VM |
 
 ## Patents
 

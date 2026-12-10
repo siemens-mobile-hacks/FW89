@@ -69,6 +69,8 @@ int fw89_ui_size(int size);
 /* Screen styles (fw89_screen_style). */
 #define FW89_SCREEN_WALLPAPER 0x01 /* the idle wallpaper behind the body */
 #define FW89_SCREEN_NO_CLOCK  0x02 /* no clock in the status bar (the screen shows a big one) */
+#define FW89_SCREEN_FULLSCREEN 0x04 /* no status bar, no title, no softkeys: the body is the screen (a
+                                       MIDlet's pixels, fw89/java.h); the End key still goes back */
 
 /* Called from build. */
 void fw89_screen_style(fw89_screen *s, unsigned flags);

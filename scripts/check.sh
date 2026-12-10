@@ -85,6 +85,9 @@ emu_tests() {
 	# T4.4 SVC: NuttX's own SVCs (context switches) work, a foreign "svc #0x8001" panics in
 	# arm_syscall.c with its return address (no foreign-SWI hook, D17)
 	emu_test svc 'el71 s75' '^(svc-test|foreign|FAIL|PASS)' test/emu/svc_test.py --no-build
+	# The Java VM, in every image (test/emu/<board>/goldens/java-hello.png): it runs a CLDC
+	# program and the hello MIDlet, a failed run is followed by a good one.
+	emu_test java 'el71 s75' '^(java:|FAIL|PASS)' test/emu/java_test.py --no-build
 	# T3.4 memory card: no card; a directory card (names, checksums, read throughput, hot plug); an
 	# image card (5 MiB write, reboot, read back, fsck.vfat -n); the same with MMC cards in byte and
 	# sector mode (T3.4b, QEMU's eMMC model); the mmci HAL suite with an image card (identification,

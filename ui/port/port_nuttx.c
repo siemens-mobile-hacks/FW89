@@ -177,6 +177,7 @@ static int setup(void) {
 		bus_subscribe(bus, BUS_TOPIC_STORAGE);
 		bus_subscribe(bus, BUS_TOPIC_MEDIA);
 		bus_subscribe(bus, BUS_TOPIC_TELEPHONY);
+		bus_subscribe(bus, BUS_TOPIC_JAVA);
 	}
 	ui_sdk_start(bus);
 	ui_power.starting = true;

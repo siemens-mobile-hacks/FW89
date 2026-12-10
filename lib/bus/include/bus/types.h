@@ -24,7 +24,8 @@
 	X(BUS_EP_TIMED,     6, "timed")     \
 	X(BUS_EP_STORAGED,  7, "storaged")  \
 	X(BUS_EP_TELEPHONY, 8, "telephony") /* telephony builds only */ \
-	/* 9-23: future services; 24-31: tests and debug tools */ \
+	X(BUS_EP_JAVA,      9, "java")      /* javad: every build but --no-java (java/java.h) */ \
+	/* 10-23: future services; 24-31: tests and debug tools */ \
 	X(BUS_EP_TEST0,    24, "test0")     \
 	X(BUS_EP_TEST1,    25, "test1")     \
 	X(BUS_EP_TEST2,    26, "test2")     \
@@ -38,6 +39,7 @@
 	X(BUS_TOPIC_STORAGE,  3) /* storaged: card inserted, removed, mounted */ \
 	X(BUS_TOPIC_MEDIA,    4) /* mediad: MEDIAD_EVT_LIBRARY, MEDIAD_EVT_NOW */ \
 	X(BUS_TOPIC_TELEPHONY, 5) /* services/telephony: registration, operator, signal, PIN results */ \
+	X(BUS_TOPIC_JAVA,     6) /* javad: output, the VM's state, a MIDlet's frame (java/java.h) */ \
 	X(BUS_TOPIC_TEST,    31)
 
 /*
@@ -45,7 +47,8 @@
  *   0x00xx lib/bus             0x01xx lib/settings       0x02xx powerd
  *   0x03xx mediad              0x04xx audiod (T5.2)      0x05xx decoders (T5.1, T5.1d)
  *   0x06xx storaged (T3.4)     0x07xx timed              0x08xx ui and the SDK (T4.2, T4.4)
- *   0x09xx telephony           0x0Axx-0xEFxx free         0xF0xx-0xFFxx tests
+ *   0x09xx telephony           0x0Axx javad (J2ME)          0x0Bxx-0xEFxx free
+ *   0xF0xx-0xFFxx tests
  */
 #define BUS_TYPES(X) \
 	X(BUS_REQ_PING,            0x0001) /* any endpoint may answer; payload echoed */ \
@@ -110,6 +113,13 @@
 	X(TELEPHONY_EVT_PIN,       0x0903) /* BUS_TOPIC_TELEPHONY: struct telephony_pin_result */ \
 	X(TELEPHONY_REQ_CALL,      0x0904) /* to BUS_EP_TELEPHONY: struct telephony_call_req; reply status 0 or -errno */ \
 	X(TELEPHONY_EVT_CALL,      0x0905) /* BUS_TOPIC_TELEPHONY: struct telephony_call */ \
+	X(JAVA_REQ_RUN,            0x0A01) /* to BUS_EP_JAVA: struct java_req (java/java.h); reply: status */ \
+	X(JAVA_REQ_STOP,           0x0A02) /* reply: status 0 or -EINVAL */ \
+	X(JAVA_REQ_STATUS,         0x0A03) /* reply: struct java_status */ \
+	X(JAVA_EVT_OUTPUT,         0x0A40) /* BUS_TOPIC_JAVA: output is waiting in javad's buffer */ \
+	X(JAVA_EVT_STATE,          0x0A41) /* BUS_TOPIC_JAVA: struct java_status */ \
+	X(JAVA_REQ_KEY,            0x0A04) /* to BUS_EP_JAVA, no reply: struct java_key (a key of the MIDlet's screen) */ \
+	X(JAVA_EVT_FRAME,          0x0A42) /* BUS_TOPIC_JAVA: a MIDlet put a new frame in the frame buffer */ \
 	X(TEST_REQ_ECHO,           0xF001) \
 	X(TEST_EVT_TICK,           0xF002) \
 	X(TEST_CMD_NOTE,           0xF003)
@@ -126,6 +136,7 @@
 	X(0x07, "timed")    \
 	X(0x08, "ui")       \
 	X(0x09, "telephony") \
+	X(0x0A, "java")      \
 	X(0xF0, "test")
 
 #define BUS_ENUM_ENTRY(name, value)         name = value,

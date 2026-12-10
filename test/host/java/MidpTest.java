@@ -1,0 +1,781 @@
+/* SPDX-License-Identifier: MIT */
+package fw89.midp;
+
+import java.io.ByteArrayOutputStream;
+import java.io.DataOutputStream;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.io.PrintStream;
+import java.util.Vector;
+
+import javax.microedition.lcdui.Canvas;
+import javax.microedition.lcdui.Command;
+import javax.microedition.lcdui.CommandListener;
+import javax.microedition.lcdui.Display;
+import javax.microedition.lcdui.Displayable;
+import javax.microedition.lcdui.Font;
+import javax.microedition.lcdui.Form;
+import javax.microedition.lcdui.Graphics;
+import javax.microedition.lcdui.Image;
+import javax.microedition.lcdui.ImageItem;
+import javax.microedition.lcdui.StringItem;
+import javax.microedition.lcdui.TextField;
+import javax.microedition.lcdui.game.GameCanvas;
+import javax.microedition.lcdui.game.LayerManager;
+import javax.microedition.lcdui.game.Sprite;
+import javax.microedition.lcdui.game.TiledLayer;
+import javax.microedition.rms.RecordComparator;
+import javax.microedition.rms.RecordEnumeration;
+import javax.microedition.rms.RecordFilter;
+import javax.microedition.rms.RecordStore;
+import javax.microedition.rms.RecordStoreException;
+import javax.microedition.rms.RecordStoreNotFoundException;
+
+/*
+ * FW89's MIDP 2.0 classes on the host's JDK (tools/java/build_midp.py --host-classes, run by
+ * test/host/java/test_midp.py): the parts that do not need the phone, driven through the host's
+ * natives (test/host/java/fw89/midp/Native.java): the fonts, the graphics primitives, the PNG
+ * decoder, the record stores, the jar and manifest readers, and a whole MIDlet (test/java/
+ * hello.jar) run by the application manager with its events posted by this program, its
+ * screen compared with a golden image by the Python test. Prints "ok <name>" per check and
+ * exits with 1 at the first failure.
+ *
+ * Usage: MidpTest <tmp dir> <hello.jar> <a PNG> ; writes <tmp dir>/hello.ppm
+ */
+public final class MidpTest {
+	private static int failures;
+	private static String tmp;
+	private static final PrintStream out = System.out;
+
+	public static void main(String[] args) throws Exception {
+		tmp = args[0];
+		System.setProperty("fw89.rms", tmp + "/rms");
+		fonts();
+		graphics();
+		png(args[2]);
+		transforms();
+		layers();
+		recordStores();
+		utf8();
+		manifest();
+		jar(args[1]);
+		keys();
+		midlet(args[1]);
+		if (failures != 0)
+			System.exit(1);
+		out.println("MidpTest: all passed");
+	}
+
+	private static void check(String name, boolean ok) {
+		if (ok)
+			out.println("ok " + name);
+		else {
+			failures++;
+			out.println("FAIL " + name);
+		}
+	}
+
+	private static void check(String name, boolean ok, String detail) {
+		if (!ok)
+			out.println("   " + detail);
+		check(name, ok);
+	}
+
+	private static int pixel(Image img, int x, int y) {
+		int[] rgb = new int[img.getWidth() * img.getHeight()];
+		img.getRGB(rgb, 0, img.getWidth(), 0, 0, img.getWidth(), img.getHeight());
+		return rgb[y * img.getWidth() + x];
+	}
+
+	private static int pixel(int[] rgb, int scan, int x, int y) {
+		return rgb[y * scan + x];
+	}
+
+	private static void fonts() {
+		Font small = Font.getFont(Font.FACE_PROPORTIONAL, Font.STYLE_PLAIN, Font.SIZE_SMALL);
+		Font medium = Font.getDefaultFont();
+		Font large = Font.getFont(Font.FACE_SYSTEM, Font.STYLE_BOLD, Font.SIZE_LARGE);
+		/* The heights are the ink's: the tallest glyph plus the descenders (build_midp.py). */
+		check("font sizes", small.getHeight() == 14 && medium.getHeight() == 16 && large.getHeight() == 18,
+		        small.getHeight() + " " + medium.getHeight() + " " + large.getHeight());
+		int w = medium.stringWidth("Hello");
+		check("font width", w > 20 && w < 60, "width " + w);
+		int cyr = medium.stringWidth("\u041f\u0440\u0438\u0432\u0435\u0442");
+		check("font cyrillic", cyr > 20 && cyr < 70, "width " + cyr);
+		check("font advance", medium.charWidth('W') >= medium.charWidth('i') &&
+		        medium.charWidth('i') > 0 && medium.charWidth('\u042f') > 0);
+		check("font baseline", medium.getBaselinePosition() > medium.getHeight() / 2 &&
+		        medium.getBaselinePosition() < medium.getHeight(), "baseline " +
+		        medium.getBaselinePosition());
+		check("font bold wider", large.charWidth('W') == Font.getFont(Font.FACE_SYSTEM,
+		        Font.STYLE_PLAIN, Font.SIZE_LARGE).charWidth('W') + 1);
+		check("font substring", medium.substringWidth("Hello", 1, 3) == medium.stringWidth("ell"));
+		check("font cache", Font.getDefaultFont() == medium && Font.getFont(0, 0, 8) == small);
+	}
+
+	private static void graphics() {
+		Image img = Image.createImage(32, 24);
+		Graphics g = img.getGraphics();
+		g.setColor(0x112233);
+		g.fillRect(0, 0, 32, 24);
+		check("fillRect", pixel(img, 31, 23) == 0xff112233, Integer.toHexString(pixel(img, 31, 23)));
+		g.setColor(0xffffff);
+		g.drawLine(0, 0, 31, 23);
+		check("drawLine", pixel(img, 0, 0) == 0xffffffff && pixel(img, 31, 23) == 0xffffffff &&
+		        pixel(img, 16, 12) == 0xffffffff && pixel(img, 16, 11) != 0xffffffff);
+		g.setColor(0x00ff00);
+		g.drawRect(2, 2, 5, 5);
+		check("drawRect", pixel(img, 2, 2) == 0xff00ff00 && pixel(img, 6, 6) == 0xff00ff00 &&
+		        pixel(img, 3, 3) == 0xff112233);
+		g.fillRect(10, 10, 3, 3);
+		check("fillRect 2", pixel(img, 10, 10) == 0xff00ff00 && pixel(img, 12, 12) == 0xff00ff00 &&
+		        pixel(img, 13, 12) != 0xff00ff00);
+		g.setColor(0xff0000);
+		g.fillArc(20, 2, 10, 10, 0, 90);
+		/* The arc from 3 o'clock to 6 o'clock (clockwise): the lower right quarter. */
+		check("fillArc", pixel(img, 28, 10) == 0xffff0000 && pixel(img, 22, 4) != 0xffff0000,
+		        Integer.toHexString(pixel(img, 28, 10)) + " " + Integer.toHexString(pixel(img, 22, 4)));
+		g.setColor(0x0000ff);
+		g.drawArc(20, 2, 10, 10, 180, 90);
+		/* The upper left quarter: above the centre line on the left edge. */
+		check("drawArc", pixel(img, 20, 6) == 0xff0000ff && pixel(img, 20, 8) != 0xff0000ff);
+		g.setColor(0xaaaaaa);
+		g.drawRoundRect(1, 14, 8, 8, 3, 3);
+		check("drawRoundRect", pixel(img, 2, 14) == 0xffaaaaaa && pixel(img, 1, 15) == 0xffaaaaaa);
+		g.setColor(0x123456);
+		g.fillTriangle(20, 20, 30, 20, 20, 23);
+		check("fillTriangle", pixel(img, 21, 21) == 0xff123456 && pixel(img, 25, 20) == 0xff123456 &&
+		        pixel(img, 29, 22) != 0xff123456);
+		/* Text: a glyph leaves ink. */
+		g.setColor(0x000000);
+		int before = 0;
+		g.fillRect(0, 0, 8, 10);
+		g.setColor(0xffffff);
+		g.drawString("A", 0, 0, Graphics.TOP | Graphics.LEFT);
+		int ink = 0;
+		for (int y = 0; y < 10; y++)
+			for (int x = 0; x < 8; x++)
+				if (pixel(img, x, y) == 0xffffffff)
+					ink++;
+		check("drawString ink", ink > 8 && ink < 60, "ink " + ink);
+		/* Alpha: a half-transparent red over white gives pink. */
+		Image a = Image.createImage(2, 2);
+		int[] argb = {0x80ff0000, 0x80ff0000, 0x80ff0000, 0x80ff0000};
+		Graphics ga = a.getGraphics();
+		ga.setColor(0xffffff);
+		ga.fillRect(0, 0, 2, 2);
+		ga.drawRGB(argb, 0, 2, 0, 0, 2, 2, true);
+		int p = pixel(a, 0, 0);
+		int r = p >> 16 & 255, gg = p >> 8 & 255;
+		check("drawRGB alpha", r > 240 && gg > 100 && gg < 150, Integer.toHexString(p));
+		/* Anchors: HCENTER | BOTTOM puts the string's centre 8 pixels above the bottom. */
+		g.setColor(0x010101);
+		g.drawString("IIII", 16, 24, Graphics.BOTTOM | Graphics.HCENTER);
+		/* The font's box (16 px) ends at row 23: its ink is in the lower part of it, none above. */
+		int inkRows = 0;
+		for (int y = 8; y < 24; y++)
+			for (int x = 10; x < 22; x++)
+				if (pixel(img, x, y) == 0xff010101)
+					inkRows++;
+		boolean clean = true;
+		for (int y = 0; y < 8 && clean; y++)
+			for (int x = 10; x < 22; x++)
+				if (pixel(img, x, y) == 0xff010101)
+					clean = false;
+		check("anchor", inkRows > 0 && clean, "ink " + inkRows);
+		/* Clip and translate. */
+		g.setClip(0, 0, 4, 4);
+		g.translate(10, 10);
+		check("clip", g.getClipX() == -10 && g.getClipWidth() == 4 && g.getTranslateX() == 10);
+		g.setColor(0x777777);
+		g.fillRect(-10, -10, 20, 20);
+		check("clip fill", pixel(img, 0, 0) == 0xff777777 && pixel(img, 4, 0) != 0xff777777);
+		/* MIDP 1.0's three values, each cut to 0..255; grey when they are equal. */
+		g.setColor(300, 0x11, -5);
+		check("setColor of three", g.getColor() == 0xff1100 && g.getRedComponent() == 255 &&
+				g.getGreenComponent() == 0x11 && g.getBlueComponent() == 0);
+		g.setColor(7, 7, 7);
+		check("setColor of three, grey", g.getGrayScale() == 7);
+		g.setColor(0x777777);
+		g.translate(-10, -10);
+		g.setClip(0, 0, 32, 24);
+		/* A dashed line leaves gaps, a solid one does not. */
+		int solid = 0, dashed = 0;
+		g.setColor(0);
+		g.setStrokeStyle(Graphics.SOLID);
+		g.drawLine(0, 15, 31, 15);
+		for (int x = 0; x < 32; x++)
+			if (pixel(img, x, 15) == 0xff000000)
+				solid++;
+		g.setColor(0);
+		g.setStrokeStyle(Graphics.DOTTED);
+		g.drawLine(0, 16, 31, 16);
+		for (int x = 0; x < 32; x++)
+			if (pixel(img, x, 16) == 0xff000000)
+				dashed++;
+		check("stroke style", solid == 32 && dashed > 8 && dashed < 32, solid + " " + dashed);
+		/* Gray scale: 128 gives 0x808080. */
+		g.setGrayScale(128);
+		check("gray", g.getGrayScale() == 128 && g.getRedComponent() == 128 &&
+		        g.getGreenComponent() == 128 && g.getBlueComponent() == 128);
+		g.setGrayScale(300);
+		check("gray clamp", g.getGrayScale() == 255);
+		g.setColor(0x123456);
+		check("color components", g.getRedComponent() == 0x12 && g.getGreenComponent() == 0x34 &&
+		        g.getBlueComponent() == 0x56 && g.getColor() == 0x123456);
+		/* Immutable from mutable, and a copy. */
+		Image copy = Image.createImage(img);
+		check("createImage copy", !copy.isMutable() && copy.getWidth() == 32 && pixel(copy, 1, 1) ==
+		        pixel(img, 1, 1));
+		int[] rgb = new int[32 * 24];
+		copy.getRGB(rgb, 0, 32, 0, 0, 32, 24);
+		Image fromArray = Image.createImage(32, 24, rgb, 0, 32);
+		check("createImage rgb", !fromArray.isMutable() && pixel(fromArray, 1, 1) == pixel(img, 1, 1));
+		/* Errors. */
+		boolean threw = false;
+		try {
+			img.getGraphics().drawString("x", 0, 0, 0);
+		} catch (IllegalArgumentException e) {
+			threw = true;
+		}
+		check("bad anchor throws", threw);
+		threw = false;
+		try {
+			Image.createImage(-1, 5);
+		} catch (IllegalArgumentException e) {
+			threw = true;
+		}
+		check("negative size throws", threw);
+		threw = false;
+		try {
+			copy.getGraphics();
+		} catch (IllegalStateException e) {
+			threw = true;
+		}
+		check("immutable graphics throws", threw);
+		/* A resource of the class path: the fonts. */
+		Image missing = null;
+		try {
+			missing = Image.createImage("/no/such/image.png");
+		} catch (IOException e) {
+		}
+		check("missing image throws", missing == null);
+	}
+
+	private static void png(String path) throws IOException {
+		byte[] data = read(path);
+		Image img = Image.createImage(data, 0, data.length);
+		int w = img.getWidth(), h = img.getHeight();
+		int[] rgb = new int[w * h];
+		img.getRGB(rgb, 0, w, 0, 0, w, h);
+		/* The test image (test_midp.py): 8x8, the top half red, the bottom blue, a transparent
+		   corner pixel, one green pixel at (3, 4). */
+		check("png size", w == 8 && h == 8, w + "x" + h);
+		check("png red", pixel(rgb, w, 0, 0) == 0xffff0000 && pixel(rgb, w, 7, 3) == 0xffff0000,
+		        Integer.toHexString(pixel(rgb, w, 0, 0)));
+		check("png blue", pixel(rgb, w, 0, 7) == 0xff0000ff && pixel(rgb, w, 7, 4) == 0xff0000ff);
+		check("png green", pixel(rgb, w, 3, 4) == 0xff00ff00, Integer.toHexString(pixel(rgb, w, 3, 4)));
+		check("png alpha", pixel(rgb, w, 7, 0) >>> 24 == 0 && img.alpha,
+		        Integer.toHexString(pixel(rgb, w, 7, 0)));
+		boolean threw = false;
+		try {
+			Image.createImage(new byte[] {1, 2, 3}, 0, 3);
+		} catch (IOException e) {
+			threw = true;
+		}
+		check("bad png throws", threw);
+	}
+
+	private static byte[] read(String path) throws IOException {
+		InputStream in = new File(path).toURI().toURL().openStream();
+		ByteArrayOutputStream out = new ByteArrayOutputStream();
+		byte[] buf = new byte[4096];
+		int n;
+		while ((n = in.read(buf)) > 0)
+			out.write(buf, 0, n);
+		in.close();
+		return out.toByteArray();
+	}
+
+	private static Image square(int c) {
+		Image img = Image.createImage(4, 4);
+		Graphics g = img.getGraphics();
+		g.setColor(c);
+		g.fillRect(0, 0, 4, 4);
+		g.setColor(0xffffff);
+		g.fillRect(0, 0, 1, 1);
+		return img;
+	}
+
+	private static void transforms() {
+		Image src = square(0xff0000);
+		int[] rgb = new int[16];
+		Image t = Image.createImage(src, 0, 0, 4, 4, Sprite.TRANS_ROT90);
+		int w = t.getWidth();
+		t.getRGB(rgb, 0, w, 0, 0, w, t.getHeight());
+		/* Rotating 90 degrees clockwise (the screen's y is down) moves the top-left to the top-right. */
+		check("rot90", pixel(rgb, w, 3, 0) == 0xffffffff, Integer.toHexString(pixel(rgb, w, 3, 0)));
+		t = Image.createImage(src, 0, 0, 4, 4, Sprite.TRANS_MIRROR);
+		t.getRGB(rgb, 0, w, 0, 0, w, t.getHeight());
+		check("mirror", pixel(rgb, w, 3, 0) == 0xffffffff && pixel(rgb, w, 0, 0) == 0xffff0000);
+		t = Image.createImage(src, 0, 0, 4, 4, Sprite.TRANS_ROT180);
+		t.getRGB(rgb, 0, w, 0, 0, w, t.getHeight());
+		check("rot180", pixel(rgb, w, 3, 3) == 0xffffffff, Integer.toHexString(pixel(rgb, w, 3, 3)));
+		t = Image.createImage(src, 0, 0, 4, 4, Sprite.TRANS_MIRROR_ROT270);
+		t.getRGB(rgb, 0, w, 0, 0, w, t.getHeight());
+		/* mirror then rotate 270 (counterclockwise): the transpose. */
+		check("mirror_rot270", pixel(rgb, w, 0, 0) == 0xffffffff && pixel(rgb, w, 3, 0) == 0xffff0000,
+		        Integer.toHexString(pixel(rgb, w, 0, 0)));
+		t = Image.createImage(src, 0, 0, 4, 4, Sprite.TRANS_MIRROR_ROT90);
+		t.getRGB(rgb, 0, w, 0, 0, w, t.getHeight());
+		check("mirror_rot90", pixel(rgb, w, 3, 3) == 0xffffffff && pixel(rgb, w, 0, 0) == 0xffff0000,
+		        Integer.toHexString(pixel(rgb, w, 3, 3)));
+		t = Image.createImage(src, 0, 0, 4, 4, Sprite.TRANS_MIRROR_ROT180);
+		t.getRGB(rgb, 0, w, 0, 0, w, t.getHeight());
+		check("mirror_rot180", pixel(rgb, w, 0, 3) == 0xffffffff, Integer.toHexString(pixel(rgb, w, 0, 3)));
+		t = Image.createImage(src, 1, 1, 2, 2, Sprite.TRANS_NONE);
+		check("sub image", t.getWidth() == 2 && t.getHeight() == 2 && !t.isMutable());
+	}
+
+	private static void layers() {
+		Image tiles = Image.createImage(8, 4);
+		Graphics g = tiles.getGraphics();
+		g.setColor(0xff0000);
+		g.fillRect(0, 0, 4, 4);
+		g.setColor(0x00ff00);
+		g.fillRect(4, 0, 4, 4);
+		TiledLayer tl = new TiledLayer(3, 2, tiles, 4, 4);
+		tl.setCell(0, 0, 1);
+		tl.setCell(2, 1, 2);
+		tl.fillCells(1, 0, 1, 2, 1);
+		int animated = tl.createAnimatedTile(2);
+		tl.setCell(0, 1, animated);
+		check("tiled layer size", tl.getWidth() == 12 && tl.getHeight() == 8 && tl.getCell(0, 1) ==
+		        animated && tl.getAnimatedTile(animated) == 2);
+		Sprite sprite = new Sprite(tiles, 4, 4);
+		check("sprite frames", sprite.getRawFrameCount() == 2 && sprite.getWidth() == 4 &&
+		        sprite.getFrameSequenceLength() == 2);
+		sprite.setFrame(1);
+		sprite.setPosition(4, 4);
+		Sprite sprite2 = new Sprite(sprite);
+		sprite2.setPosition(0, 0);
+		check("sprite copy", sprite2.getFrame() == 1 && sprite2.getX() == 0);
+		LayerManager lm = new LayerManager();
+		lm.append(sprite);
+		lm.append(tl);
+		lm.append(sprite2);
+		check("layer manager", lm.getSize() == 3 && lm.getLayerAt(0) == sprite2);
+		Image screen = Image.createImage(16, 16);
+		Graphics sg = screen.getGraphics();
+		sg.setColor(0);
+		sg.fillRect(0, 0, 16, 16);
+		lm.paint(sg);
+		int[] rgb = new int[256];
+		screen.getRGB(rgb, 0, 16, 0, 0, 16, 16);
+		/* Painted from the highest index down: the sprite (green, at 4, 4), the tiles over it
+		   (the cell in column 1, row 1 is red), then sprite2 (green, at 0, 0) over the tile
+		   in cell (0, 0). (0, 4) is the animated tile (green), (8, 4) the tile of cell (2, 1);
+		   (12, 0) and (15, 15) are the background. */
+		check("layer manager paint", pixel(rgb, 16, 1, 1) == 0xff00ff00 && pixel(rgb, 16, 5, 1) ==
+		        0xffff0000 && pixel(rgb, 16, 5, 5) == 0xffff0000 && pixel(rgb, 16, 0, 4) == 0xff00ff00 &&
+		        pixel(rgb, 16, 8, 4) == 0xff00ff00 && pixel(rgb, 16, 15, 15) == 0xff000000 &&
+		        pixel(rgb, 16, 12, 0) == 0xff000000,
+		        Integer.toHexString(pixel(rgb, 16, 1, 1)) + " " + Integer.toHexString(pixel(rgb, 16, 5, 1)));
+		/* Collisions of opaque frames: their boxes, touching at an edge or a corner included. */
+		check("sprite collision", !sprite.collidesWith(sprite2, false));
+		sprite.setPosition(2, 2);
+		check("sprite collision 2", sprite.collidesWith(sprite2, false) && sprite.collidesWith(sprite2, true));
+		/* Frames whose top row alone is opaque: a pixel collision needs opaque pixels of both
+		   in the overlap. */
+		Image dot = Image.createImage(4, 4);
+		Graphics dg = dot.getGraphics();
+		dg.setColor(0xffffff);
+		dg.fillRect(0, 0, 4, 1);
+		Sprite a = new Sprite(dot), b = new Sprite(dot);
+		a.setPosition(2, 2);
+		b.setPosition(6, 5);
+		check("sprites apart", !a.collidesWith(b, false) && !a.collidesWith(b, true));
+		b.setPosition(5, 5);
+		check("sprite box collision", a.collidesWith(b, false) && !a.collidesWith(b, true));
+		b.setPosition(4, 2);
+		check("sprite pixel collision", a.collidesWith(b, true));
+		b.setPosition(3, 3);
+		check("sprite pixel collision 2", !a.collidesWith(b, true) && a.collidesWith(b, false));
+		b.setPosition(2, -2);
+		check("sprite collision above", !a.collidesWith(b, false) && !a.collidesWith(b, true));
+		sprite.setVisible(false);
+		check("invisible sprite", !sprite.isVisible() && sprite.collidesWith(sprite2, false));
+		sprite.setVisible(true);
+		sprite.setTransform(Sprite.TRANS_ROT90);
+		check("sprite transform", sprite.getTransform() == Sprite.TRANS_ROT90);
+		sprite.nextFrame();
+		sprite.prevFrame();
+		sprite.defineReferencePixel(1, 1);
+		sprite.setRefPixelPosition(10, 10);
+		check("sprite reference", sprite.getX() == 9 && sprite.getY() == 9);
+	}
+
+	private static byte[] record(int n) throws IOException {
+		ByteArrayOutputStream b = new ByteArrayOutputStream();
+		DataOutputStream out = new DataOutputStream(b);
+		out.writeInt(n);
+		out.writeUTF("record " + n);
+		return b.toByteArray();
+	}
+
+	private static int REC1;
+
+	private static void recordStores() throws Exception {
+		REC1 = record(1).length;
+		String[] names = RecordStore.listRecordStores();
+		for (int i = 0; names != null && i < names.length; i++)
+			names[i] = names[i].substring(0, names[i].length() - 3);
+		for (int i = 0; names != null && i < names.length; i++) {
+			try {
+				RecordStore.deleteRecordStore(names[i]);
+			} catch (RecordStoreException e) {
+			}
+		}
+		boolean threw = false;
+		try {
+			RecordStore.openRecordStore("none", false);
+		} catch (RecordStoreNotFoundException e) {
+			threw = true;
+		}
+		check("missing store throws", threw);
+		RecordStore rs = RecordStore.openRecordStore("test", true);
+		check("new store", rs.getNumRecords() == 0 && rs.getName().equals("test") &&
+		        rs.getVersion() == 1);
+		check("same store twice", RecordStore.openRecordStore("test", true) == rs);
+		int id1 = rs.addRecord(record(1), 0, record(1).length);
+		byte[] r2 = record(2);
+		int id2 = rs.addRecord(r2, 0, r2.length);
+		int id3 = rs.addRecord(record(3), 0, record(3).length);
+		check("add records", id1 == 1 && id2 == 2 && id3 == 3 && rs.getNumRecords() == 3);
+		byte[] got = rs.getRecord(2);
+		byte[] expect = record(2);
+		boolean same = got.length == expect.length;
+		for (int i = 0; same && i < got.length; i++)
+			same = got[i] == expect[i];
+		check("get record", same && rs.getRecordSize(2) == expect.length);
+		byte[] buf = new byte[100];
+		int n = rs.getRecord(1, buf, 10);
+		buf = new byte[100];
+		n = rs.getRecord(1, buf, 10);
+		same = n == record(1).length;
+		for (int i = 0; same && i < n; i++)
+			same = buf[10 + i] == record(1)[i];
+		check("get record into buffer", same);
+		rs.setRecord(2, record(22), 0, record(22).length);
+		check("set record", rs.getRecord(2).length == record(22).length && rs.getNumRecords() == 3);
+		rs.deleteRecord(3);
+		check("delete record", rs.getNumRecords() == 2 && rs.getRecordIDs().length == 2);
+		threw = false;
+		try {
+			rs.getRecord(3);
+		} catch (javax.microedition.rms.InvalidRecordIDException e) {
+			threw = true;
+		}
+		check("deleted record throws", threw);
+		rs.closeRecordStore();
+		rs = RecordStore.openRecordStore("test", false);
+		check("reopen", rs.getNumRecords() == 2 && rs.getRecord(2).length == record(22).length &&
+		        rs.getVersion() == 4, "version " + rs.getVersion());
+		final RecordStore frs = rs;
+		RecordEnumeration e = rs.enumerateRecords(new RecordFilter() {
+			public boolean matches(byte[] candidate) {
+				return candidate.length == REC1;
+			}
+		}, null, false);
+		int count = 0;
+		while (e.hasNextElement()) {
+			e.nextRecord();
+			count++;
+		}
+		check("enumeration filter", count == 1 && e.numRecords() == 1);
+		e.destroy();
+		e = rs.enumerateRecords(null, new RecordComparator() {
+			public int compare(byte[] a, byte[] b) {
+				return a.length == b.length ? RecordComparator.EQUIVALENT :
+				        a.length < b.length ? RecordComparator.PRECEDES : RecordComparator.FOLLOWS;
+			}
+		}, false);
+		int[] order = new int[2];
+		for (int i = 0; i < 2; i++) {
+			order[i] = e.nextRecordId(); /* the next one, without moving */
+			e.nextRecord();
+		}
+		check("enumeration comparator", order[0] == 1 && order[1] == 2, order[0] + " " + order[1]);
+		e.reset();
+		check("enumeration reset", e.nextRecordId() == 1 && e.hasNextElement() &&
+		        !e.hasPreviousElement());
+		e.nextRecord();
+		e.nextRecord();
+		check("enumeration previous", e.hasPreviousElement() && e.previousRecordId() == 1 &&
+		        e.previousRecord().length == record(1).length && !e.hasPreviousElement());
+		threw = false;
+		try {
+			e.nextRecord();
+			e.nextRecord();
+			e.nextRecord();
+			e.nextRecord();
+		} catch (java.util.NoSuchElementException x) {
+			threw = true;
+		}
+		check("enumeration end throws", threw);
+		final Vector events = new Vector();
+		rs.addRecordListener(new javax.microedition.rms.RecordListener() {
+			public void recordAdded(RecordStore s, int id) {
+				events.addElement("added " + id);
+			}
+
+			public void recordChanged(RecordStore s, int id) {
+				events.addElement("changed " + id);
+			}
+
+			public void recordDeleted(RecordStore s, int id) {
+				events.addElement("deleted " + id);
+			}
+		});
+		rs.addRecord(record(4), 0, record(4).length);
+		rs.deleteRecord(2);
+		check("record listener", events.size() == 2 && "added 4".equals(events.elementAt(0)) &&
+		        "deleted 2".equals(events.elementAt(1)));
+		rs.closeRecordStore();
+		/* A deleted record's bytes stay in the file while the live records outnumber the dead
+		   ones; closing a store with at least as many dead as live records rewrites the file
+		   without them. */
+		long size = new File(tmp + "/rms/test.db").length();
+		rs = RecordStore.openRecordStore("test", false);
+		check("deleted record skipped", rs.getNumRecords() == 2 && rs.getRecordIDs()[1] == 4 &&
+		        rs.getRecord(4).length == record(4).length &&
+		        new File(tmp + "/rms/test.db").length() == size);
+		rs.deleteRecord(4);
+		rs.closeRecordStore();
+		rs = RecordStore.openRecordStore("test", false);
+		check("compacted", rs.getNumRecords() == 1 && new File(tmp + "/rms/test.db").length() < size,
+		        size + " -> " + new File(tmp + "/rms/test.db").length());
+		check("compaction keeps records", rs.getRecord(1).length == record(1).length);
+		rs.closeRecordStore();
+		names = RecordStore.listRecordStores();
+		boolean listed = false;
+		for (int i = 0; names != null && i < names.length; i++)
+			if (names[i].equals("test.db"))
+				listed = true;
+		check("list stores", listed);
+		RecordStore.deleteRecordStore("test");
+		check("store gone", !new File(tmp + "/rms/test.db").exists());
+		threw = false;
+		try {
+			RecordStore.deleteRecordStore("test");
+		} catch (RecordStoreNotFoundException x) {
+			threw = true;
+		}
+		check("delete missing store throws", threw);
+		threw = false;
+		try {
+			new javax.microedition.lcdui.TextField("x", "y", 0, 0);
+		} catch (IllegalArgumentException x) {
+			threw = true;
+		}
+		check("text field size throws", threw);
+	}
+
+	private static void utf8() throws IOException {
+		check("utf8 ascii", "HelloMIDlet $x".equals(Utf8.decode("HelloMIDlet $x".getBytes())));
+		String all = "\u041f\u0440\u0438\u0432\u0435\u0442, \u00e4\u00f6\u00fc \u20ac \ud83d\ude00!";
+		byte[] bytes = all.getBytes("UTF-8");
+		check("utf8 two, three and four bytes", all.equals(Utf8.decode(bytes)), Utf8.decode(bytes));
+		check("utf8 part of an array", "bc".equals(Utf8.decode("abcd".getBytes(), 1, 2)));
+		check("utf8 cut at the end", "\u00e4\ufffd".equals(Utf8.decode(new byte[] {(byte)0xc3, (byte)0xa4,
+		        (byte)0xc3})));
+		check("utf8 bad bytes", "a\ufffd\ufffdb".equals(Utf8.decode(new byte[] {'a', (byte)0x80,
+		        (byte)0xff, 'b'})));
+		check("utf8 nothing", "".equals(Utf8.decode(new byte[0])));
+	}
+
+	private static void manifest() throws IOException {
+		byte[] text = ("Manifest-Version: 1.0\r\nMIDlet-Name: FW89 Hello\r\nMIDlet-1: FW89 Hello, ,\r\n" +
+		        " HelloMIDlet\r\nHello-Text: property from the manifest\r\nMicroEdition-Profile:\r\n" +
+		        "  MIDP-2.0\r\nMIDlet-2: a, b, c\r\n\r\nName: x\r\n").getBytes();
+		Manifest m = Manifest.parse(text);
+		check("manifest", "FW89 Hello".equals(m.get("MIDlet-Name")) &&
+		        "FW89 Hello, ,HelloMIDlet".equals(m.get("MIDlet-1")) &&
+		        "property from the manifest".equals(m.get("Hello-Text")) &&
+		        "MIDP-2.0".equals(m.get("MicroEdition-Profile")) && "a, b, c".equals(m.get("MIDlet-2")) &&
+		        m.get("Name") == null && m.get("no such") == null, m.get("MIDlet-1"));
+		check("midlet class", "HelloMIDlet".equals(Midp.midletClass(m.get("MIDlet-1"))) &&
+		        Midp.midletClass("x") == null && Midp.midletClass("a,b") == null);
+	}
+
+	private static void jar(String hello) throws IOException {
+		Jar jar = new Jar(hello, "hello");
+		check("jar entries", jar.has("META-INF/MANIFEST.MF") && jar.has("HelloMIDlet.class") &&
+		        jar.has("HelloMIDlet$HelloCanvas.class"));
+		Manifest m = Manifest.read(jar);
+		check("jar manifest", "HelloMIDlet".equals(Midp.midletClass(m.get("MIDlet-1"))) &&
+		        "property from the manifest".equals(m.get("Hello-Text")));
+		byte[] cls = jar.read("HelloMIDlet.class");
+		check("jar class bytes", cls.length > 100 && cls[0] == (byte)0xca && cls[1] == (byte)0xfe &&
+		        cls[2] == (byte)0xba && cls[3] == (byte)0xbe);
+		Vector names = jar.list("HelloMIDlet");
+		check("jar list", names.size() == 2, names.toString());
+		boolean threw = false;
+		try {
+			jar.read("no such");
+		} catch (IOException e) {
+			threw = true;
+		}
+		check("jar missing entry throws", threw);
+	}
+
+	private static void keys() {
+		check("key digits", Midp.key(0, 5, 0) == Canvas.KEY_NUM5 && Midp.key(0, 100, 0) ==
+		        Canvas.KEY_STAR && Midp.key(0, 101, 0) == Canvas.KEY_POUND);
+		check("key games", Midp.key(1, -1, 5) == Canvas.KEY_NUM2 && Midp.key(2, -1, 6) ==
+		        Canvas.KEY_NUM8 && Midp.key(3, -1, 7) == Canvas.KEY_NUM4 && Midp.key(4, -1, 8) ==
+		        Canvas.KEY_NUM6 && Midp.key(5, -1, 4) == Canvas.KEY_NUM5 && Midp.key(6, -1, 0) ==
+		        Canvas.KEY_NUM1 && Midp.key(9, -1, 0) == Canvas.KEY_NUM9 && Midp.key(0, -1, 15) == 0);
+		check("key soft", Midp.key(0, -1, 2) == Display.KEY_SOFT_LEFT &&
+		        Midp.key(0, -1, 3) == Display.KEY_SOFT_RIGHT);
+		check("game actions", Canvas.KEY_GAMES[2] == Canvas.UP && Canvas.KEY_GAMES[8] == Canvas.DOWN &&
+		        Canvas.KEY_GAMES[4] == Canvas.LEFT && Canvas.KEY_GAMES[6] == Canvas.RIGHT &&
+		        Canvas.KEY_GAMES[5] == Canvas.FIRE && Canvas.KEY_GAMES[1] == Canvas.GAME_A);
+	}
+
+	/* A MIDlet of the class path (hello.jar) through the application manager: the events are
+	   posted by the main thread; the screen is written as a PPM for the Python test. */
+	private static void midlet(final String hello) throws Exception {
+		final int[] shown = {0};
+		Thread vm = new Thread() {
+			public void run() {
+				try {
+					Midp.main(new String[] {"hello", hello});
+				} catch (Throwable t) {
+					out.println("FAIL midlet threw " + t);
+					failures++;
+				}
+			}
+		};
+		vm.start();
+		/* The MIDlet starts and paints; then keys (5 changes the colour, 2 is up), then the
+		   exit command through the left soft key (one command: the left key runs it). */
+		sleep(500);
+		Display d = Display.instance();
+		Displayable cur = d.getCurrent();
+		check("midlet shown", cur instanceof Canvas && cur.isShown(), String.valueOf(cur));
+		int[] screen = d.screenPixels();
+		int ink = 0;
+		for (int i = 0; i < screen.length; i++)
+			if (screen[i] != 0xff102030)
+				ink++;
+		check("midlet painted", Native.SCREEN_W == 240 && Native.SCREEN_H == 320 && ink > 100,
+		        "ink " + ink);
+		writePpm(tmp + "/hello.ppm", screen, Native.SCREEN_W, Native.SCREEN_H);
+		Native.post(1, 5, 5, 4);
+		Native.post(2, 5, 5, 4);
+		sleep(300);
+		check("midlet key", d.screenPixels()[0] == 0xff301020, Integer.toHexString(d.screenPixels()[0]));
+		/* The exit command: the left soft key with one command. */
+		Native.post(1, 0, -1, 2);
+		Native.post(2, 0, -1, 2);
+		vm.join(5000);
+		check("midlet destroyed", !vm.isAlive(), "still running");
+		synchronized (Native.class) {
+			check("midlet flush", Native.lastFlush != null && Native.lastFlush[2] == 240);
+		}
+		/* A second run of the same suite starts again. */
+		vm = new Thread() {
+			public void run() {
+				Midp.main(new String[] {"hello", hello});
+			}
+		};
+		vm.start();
+		sleep(300);
+		Native.post(4, 0, 0, 0);
+		vm.join(5000);
+		check("midlet exit request", !vm.isAlive());
+		/* Forms and items on the host: a form with items paints and takes a key. */
+		Form form = new Form("FW89 Forms");
+		form.append(new StringItem("label", "text"));
+		form.append(new TextField("name", "abc", 10, TextField.ANY));
+		form.append(new javax.microedition.lcdui.Gauge("level", true, 10, 5));
+		Image img = Image.createImage(4, 4);
+		form.append(new ImageItem("picture", img, ImageItem.LAYOUT_CENTER, "alt"));
+		Vector fired = new Vector();
+		form.setCommandListener(new CommandListener() {
+			public void commandAction(Command c, Displayable dd) {
+			}
+		});
+		Command ok = new Command("OK", Command.OK, 1);
+		Command back = new Command("Back", Command.BACK, 2);
+		form.addCommand(ok);
+		form.addCommand(back);
+		check("commands added", form.get(0) != null);
+		Display.install(new Display());
+		d = Display.instance();
+		d.setCurrent(form);
+		check("form shown", d.getCurrent() == form && form.size() == 4 && form.get(1) instanceof TextField);
+		d.runWork();
+		int[] before = d.screenPixels();
+		check("form painted", before[0] != 0, Integer.toHexString(before[0]));
+		check("form items", form.get(0).getLabel().equals("label") && ((TextField)form.get(1)).getString().equals("abc") &&
+		        ((javax.microedition.lcdui.Gauge)form.get(2)).getValue() == 5);
+		((TextField)form.get(1)).setString("changed");
+		check("text field", ((TextField)form.get(1)).getString().equals("changed") &&
+		        ((TextField)form.get(1)).getMaxSize() == 10 && ((TextField)form.get(1)).getConstraints() == TextField.ANY);
+		form.delete(2);
+		check("form delete", form.size() == 3 && form.get(2) instanceof ImageItem);
+		form.deleteAll();
+		check("form delete all", form.size() == 0);
+		/* GameCanvas key states: the display's. */
+		check("key states idle", d.getKeyStates() == 0);
+		/* A game canvas: what the game draws into its buffer reaches the screen by
+		   flushGraphics alone. */
+		GameCanvas game = new GameCanvas(false) {
+			protected void paint(Graphics gg) {
+			}
+		};
+		d.setCurrent(game);
+		d.runWork();
+		Graphics gg = game.getGraphics();
+		gg.setColor(0x00ff80);
+		gg.fillRect(10, 20, 16, 16);
+		check("game canvas before the flush", d.screenPixels()[20 * d.sw + 10] != 0xff00ff80);
+		game.flushGraphics(0, 0, 40, 40);
+		int[] shot = d.screenPixels();
+		check("game canvas flushed", shot[20 * d.sw + 10] == 0xff00ff80 && shot[35 * d.sw + 25] == 0xff00ff80,
+		        Integer.toHexString(shot[20 * d.sw + 10]));
+		gg.setColor(0xff0000);
+		gg.fillRect(0, 0, 8, 8);
+		game.flushGraphics(0, 0, 4, 4);
+		shot = d.screenPixels();
+		check("game canvas partial flush", (shot[d.sw] & 0xffffff) == 0xff0000 &&
+		        (shot[7 * d.sw + 7] & 0xffffff) != 0xff0000, Integer.toHexString(shot[d.sw]) + " " +
+		        Integer.toHexString(shot[7 * d.sw + 7]));
+		d.setCurrent(form);
+		out.println("ok forms (host)");
+	}
+
+	private static void sleep(long ms) {
+		try {
+			Thread.sleep(ms);
+		} catch (InterruptedException e) {
+		}
+	}
+
+	private static void writePpm(String path, int[] rgb, int w, int h) throws IOException {
+		OutputStream out = new FileOutputStream(path);
+		StringBuffer head = new StringBuffer("P6\n").append(w).append(' ').append(h).append("\n255\n");
+		out.write(head.toString().getBytes("ISO-8859-1"));
+		for (int i = 0; i < w * h; i++) {
+			out.write(rgb[i] >> 16 & 255);
+			out.write(rgb[i] >> 8 & 255);
+			out.write(rgb[i] & 255);
+		}
+		out.close();
+	}
+}

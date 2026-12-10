@@ -1,0 +1,68 @@
+phoneME Feature (Sun's open-source CLDC HotSpot Implementation 1.1 and MIDP 2.0)
+
+Upstream:  https://github.com/magicus/phoneME, "The archived source code of the old Sun
+           phoneME project, converted to git": a conversion of the java.net Subversion
+           repository phoneme~svn (saved on archive.org as phoneme-svn.dump), with every
+           component's trunk merged into one master branch.
+Revision:  commit 5a13f65cff07b2211b7b867c51ada4bb9c7d4f32 (master, 2026-09-21; the mirror's
+           last change is a README date; the sources are Sun's final trunks of about 2010).
+           The GitHub archive of that commit (phoneME-5a13f65.tar.gz, 25880552 bytes) has the
+           SHA-256 ad9908b08ff69d5d24fe7ce727380d47fb8ae0132f3a0143b6e96d1b700791ba.
+Location:  third_party/phoneme (git submodule). FW89's build, patches and port are here, in
+           tools/java/build_phoneme.py and in services/java.
+
+License:   GPL-2.0-only. legal/license.txt is the GNU General Public License version 2, with
+           no "or any later version"; every source file header says "GNU General Public
+           License version 2 only". It is NOT the GPL with the Classpath exception.
+           www/license_mr4.txt, the entitlement of phoneME Feature Milestone Release 4, puts
+           it as "the GNU General Public License Version 2 with Assembly Exception", and quotes
+           that exception: "Linking this phoneME Code statically or dynamically with other
+           code is making a combined work based on this library. Thus, the terms and
+           conditions of GPL2 cover the whole combination. As a special exception, Sun gives
+           you permission to link this phoneME Code with certain code licensed by Sun as
+           indicated at https://phoneme.dev.java.net/downloads_page.html ('Designated
+           Exception Modules') to produce an executable, regardless of the license terms of
+           the Designated Exception Modules, and to copy and distribute the resulting
+           executable under GPL2, provided that the Designated Exception Modules continue to
+           be governed by the licenses under which they were offered by Sun." The exception
+           is for Sun's own binary modules; it does not cover Apache-2.0 code, so an image
+           with phoneME and NuttX in one binary is a GPL-2.0-only work (D6, D61).
+           The MR4 distribution also carried QSound's mQ audio (an evaluation licence) and
+           the Sun-licensed emulator; FW89 builds neither.
+
+Imported:  the whole submodule; FW89 uses cldc/ (the VM: src/vm, src/javaapi, build/),
+           pcsl/ (memory, print, string and the POSIX file module) and preverifier/ (a host
+           tool, built as 32-bit). Not built: javacall's implementations, midp/, cdc/, the
+           JSRs, the tools.
+
+Build:     tools/java/build_phoneme.py copies the submodule with git archive, applies the
+           patches below and runs phoneME's own makefiles for cldc/build/javacall_linux_arm
+           (release variant, ROMizing on, PCSL on, JNI off, dynamic natives on, the
+           dynamic compiler off, PCSL's chunk memory from its heap module) and pcsl/
+           (linux_arm_gcc), with wrapper compilers that replace newlib's headers by NuttX's.
+
+Local changes (patches/, applied to the copy with git apply):
+           0001-AsmStubs_i386-arch-i586.patch   .arch i586: current assemblers reject
+                                               x87 instructions for i486
+           0002-cldc1.1-Timer-and-TimerTask-    java.util.Timer and TimerTask and the two
+                   from-1.1.1.patch             exceptions they use, from CLDC 1.1.1's sources
+                                               (FW89's MIDP uses them)
+           0003-Natives-FW89-looks-up-          the natives of classes loaded from jars
+                   dynamic-natives-...patch     come from FW89's table by JNI name
+                                               (services/java/src/midp.c), not dlopen
+           0004-OS_javacall-no-dynamic-         Os::loadLibrary returns NULL: the phone
+                   libraries.patch              has no dynamic libraries
+           0005-JVM-a-failed-start-in-          a start that fails in slave mode is
+                   slave-mode-...patch          cleaned up, so that the next run works
+           0006-ConstantPool-a-method-          a method that is not found throws
+                   that-is-not-found-...patch   NoSuchMethodError (it was read as NULL)
+           0007-BREAKPOINT-goes-to-the-         the VM's BREAKPOINT calls the host's
+                   host.patch                  jvm_fw89_fatal() when it exists: the
+                                               supervisor call stops the phone
+           The build also needs a prebuilt preverify under cldc/build/share/bin/linux_i386/
+           (the copy gets FW89's own build of preverifier/ instead of the shipped binary).
+
+           What current tools needed, beyond the patch: the generators are built with -O0 (the
+           ROM generator's C interpreter crashes under -O2: a SIGSEGV near address 0x70), the
+           build runs under setarch linux32 (the generators have x86-32 stubs only), and the
+           wrapper compilers take care of the rest (see tools/java/build_phoneme.py).

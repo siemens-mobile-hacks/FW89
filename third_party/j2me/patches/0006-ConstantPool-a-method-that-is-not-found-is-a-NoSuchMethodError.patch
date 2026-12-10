@@ -1,0 +1,15 @@
+diff --git a/cldc/src/vm/share/handles/ConstantPool.cpp b/cldc/src/vm/share/handles/ConstantPool.cpp
+--- a/cldc/src/vm/share/handles/ConstantPool.cpp
++++ b/cldc/src/vm/share/handles/ConstantPool.cpp
+@@ -384,7 +384,10 @@
+   resolve_helper(index, name, signature, static_receiver_class JVM_CHECK_0);
+ 
+   Method::Fast m = static_receiver_class->lookup_method(name, signature);
+-  if (m().is_hidden()) {
++  // FW89: without ENABLE_MEMBER_HIDING is_hidden() is false for every method, a
++  // missing one included, and can_access_by() below read it: a data abort for a
++  // method that is not there (a class of the jar names one that its class has not).
++  if (m.is_null() || m().is_hidden()) {
+     trace_no_such_method_error(sender_class, static_receiver_class, name,
+                                signature);
+     Throw::no_such_method_error(JVM_SINGLE_ARG_THROW_0);

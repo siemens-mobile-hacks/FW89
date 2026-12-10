@@ -63,6 +63,7 @@ uint16_t fw89_rgb565(int color) {
 void fw89_screen_style(fw89_screen *s, unsigned flags) {
 	s->wall = flags & FW89_SCREEN_WALLPAPER;
 	s->noclock = flags & FW89_SCREEN_NO_CLOCK;
+	s->full = flags & FW89_SCREEN_FULLSCREEN;
 }
 
 void fw89_hud(unsigned level, unsigned max) {
@@ -595,6 +596,15 @@ static bool telephony_in(const struct bus_msg *m) {
 	return true;
 }
 
+/* javad's output and state: payload-less, the app reads with the fw89/java.h calls. */
+static void java_in(const struct bus_msg *m) {
+	struct fw89_event ev;
+	(void)m;
+	memset(&ev, 0, sizeof(ev));
+	ev.type = FW89_EV_JAVA;
+	deliver(&ev);
+}
+
 void ui_sdk_bus_in(const struct bus_msg *m) {
 	if (powerd_in(m))
 		return;
@@ -613,6 +623,10 @@ void ui_sdk_bus_in(const struct bus_msg *m) {
 			ui_status_changed();
 			ui_sdk_status_events();
 		}
+		return;
+	}
+	if (block == 0x0A00) {
+		java_in(m);
 		return;
 	}
 	if (block == 0x0400) {

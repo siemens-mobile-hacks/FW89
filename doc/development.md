@@ -19,7 +19,8 @@ FW89 doesn't need.
 when everything is present it finishes in about two seconds. It:
 
 - installs with apt (through sudo when not root) whatever is missing or no longer works:
-  `gcc-arm-none-eabi`, `libnewlib-arm-none-eabi`, `cmake`, `ninja-build`, `genromfs`,
+  `gcc-arm-none-eabi`, `libnewlib-arm-none-eabi`, `openjdk-8-jdk-headless`, `gcc-multilib`,
+  `g++-multilib` (the Java VM is in every image), `cmake`, `ninja-build`, `genromfs`,
   `python3-venv`, `perl`, `nodejs`, `node-corepack`;
 - creates the Python venv in `.venv/` and installs `tools/requirements.txt` into it (tasks that
   need a Python package add it there, pinned);
@@ -838,6 +839,64 @@ python3 tools/fw89.py run --board el71 --telephony mobile --data-dir DIR --secon
 - **Host network:** `tools/telephony/hostnet/hostnet.py build|start|ms mobile|ms modem|vty|stop`
   runs Osmocom's network elements (osmocom-latest apt packages) on 127.0.89.1, with FW89's host
   build of layer23 on `virtphy` (`build/osmocom-host/`, `build/osmocom-net/`).
+
+### Java (in every image)
+
+Every image of the `fw89` configuration has phoneME's CLDC 1.1 VM, FW89's MIDP 2.0 classes and
+javad (doc/java.md, D61: the owner wants the VM in every build). `--no-java` leaves them out;
+that build goes to `build/<board>[-debug]-nojava` and is not GPL-2.0. (`--config nsh` is
+NuttX's own image and has none of FW89, so it has no VM; the RAM boot image has it too.)
+
+**So every build needs JDK 8** (`/usr/lib/jvm/java-8-openjdk-amd64`, or `JDK_DIR`),
+**`gcc-multilib` and `g++-multilib`** (the generators are 32-bit host programs), besides
+`arm-none-eabi-gcc` and GNU make; `scripts/setup-toolchain.sh` installs them.
+`tools/java/build_phoneme.py` builds the VM and PCSL into `OUT/phoneme` (with the `-j` of the
+build); the build runs under `setarch linux32`; the patches of `third_party/j2me/patches` go
+to the build copy, never to the submodule. It also puts phoneME's preverifier into
+`build/tools/preverify` (renamed over the old one, since several images are built at once).
+`tools/java/build_midp.py` then compiles `services/java/midp/src` (JDK 8's javac, `-source 1.4`,
+class files of format 45.3, phoneME's preverifier) into `build/midp20/midp20.jar`, which every
+image shares, so `fw89.py` builds it one image at a time (`build/midp20.lock`);
+`flash` puts the jar into `/data/java/lib` (`build_midp.py --check` fails when the jar is not
+what the sources build), and CMake links everything through `third_party/j2me`. Every image is
+GPL-2.0 as a whole, and About > Licenses says so.
+
+The VM takes class files of version 45.3 to 48 only (so JDK 8; a newer javac's output is
+rewritten before preverifying), its host generators run `-O0`, and phoneME's `preverify` must
+be a 32-bit program. The VM is built without its dynamic compiler (it would generate ARM code
+at run time, which needs the instruction cache flushed): everything runs interpreted. Its
+interpreter enters native methods with a plain `mov pc`, so `services/java/src/midp.c` (the
+MIDP natives) is compiled as ARM code while the rest of the image is Thumb-2. In debug builds,
+what the VM prints goes to the console too, and a file `/data/java/trace` (put it into the
+data directory before `flash`) switches on its trace of loaded classes and jars, and a file
+`/data/java/fatal` makes the next run end in the VM's own report of an internal error (the
+emulator test's case for the guard below; the file is used up).
+
+**The VM on a thread of its own.** `vm_run()` (`services/java/src/vm.c`) starts the VM on a
+thread it joins: the phoneME build turns every `BREAKPOINT` of the VM into a call of
+`jvm_fw89_fatal()` when that function exists (`0007-BREAKPOINT-goes-to-the-host.patch`; the
+host generators have none and keep the supervisor call). The hook ends the thread, the run is
+reported "failed -5" with `VM fatal error: ...` in its output, and `JVM_CleanUp()` runs on
+another thread under the same guard. Without it the supervisor call stopped the phone. A data
+abort still does: NuttX panics on every one, whatever task it is in.
+
+**Blocked threads are taken afresh after a wait.** `JVMSPI_CheckEvents()` walks the VM's list
+of blocked threads before and after its wait; the list is a snapshot, and a thread it
+unblocked before the wait is in it still after: taking it a second time unblocked such a
+thread twice (a wake-up came in between), which corrupted the VM's list. The list is read
+again with `SNI_GetBlockedThreads()` after the wait.
+
+The emulator test (`test/emu/java_test.py`) has FW89's own cases for both: `wake.jar`
+(a second thread queues runnables while the event loop waits) and `missing.jar` (a method
+that is in no class of the jar), and on the image before the fix each stopped the phone with
+the data aborts the stock jars showed.
+
+`flash --data-dir DIR` takes the jars from `DIR/java/`: a `.jar` with a `.jad` naming
+`Main-Class` is a CLDC program, any other jar a MIDlet suite (`MIDlet-1` in the manifest).
+`tools/java/build_midlets.py` builds FW89's test jars (`test/java/*.jar`; `--check` compares)
+with the host's javac. Console: `fw89 java run JAR MAIN`, `stop`, `status`, `output`, and
+`fw89 j2me list`, `fw89 j2me run JAR` (the Java app comes to the front with the MIDlet). The
+host test is `python3 test/host/java/test_midp.py`.
 
 ### NuttX side
 

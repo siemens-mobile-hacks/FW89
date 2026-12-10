@@ -15,8 +15,12 @@ set(args --density ${density} --out "${gen}" --nuttx-libs "${NUTTX_EXPORT}/libs"
 if(FW89_TELEPHONY)
 	list(APPEND args --telephony --osmocom "${FW89_OSMOCOM_SRC}")
 endif()
+if(FW89_JAVA)
+	list(APPEND args --java)
+endif()
 file(GLOB_RECURSE licence_files CONFIGURE_DEPENDS
 	"${FW89_ROOT}/third_party/*/LICEN*" "${FW89_ROOT}/third_party/codecs/*/LICEN*"
+	"${FW89_ROOT}/third_party/phoneme/legal/*" "${FW89_ROOT}/third_party/phoneme/www/license_mr4.txt"
 	"${FW89_ROOT}/assets/fonts/*.txt" "${FW89_ROOT}/assets/icons/phosphor/LICENSE")
 add_custom_command(OUTPUT "${gen}/fw89_licenses.c" "${gen}/fw89_licenses.h"
 	COMMAND "${FW89_PYTHON}" "${FW89_ROOT}/tools/licenses/gen_licenses.py" ${args}

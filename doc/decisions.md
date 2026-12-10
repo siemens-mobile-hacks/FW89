@@ -228,7 +228,9 @@ while the foundations are laid.
 - phoneME is GPLv2-only, which conflicts with Apache NuttX in one binary (D6). The owner accepts
   that question for now. It must be settled before J2ME ships: for example a separately loaded
   module, or an OS layer compatible with GPLv2, which is one more reason to keep NuttX
-  replaceable.
+  replaceable. **Settled in [D61](#d61-j2me-phonemes-cldc-vm-with-fw89s-own-midp-20-is-in-every-image-which-is-therefore-gpl-20-as-a-whole)
+  (2026-12-09): the image with the VM ships as GPL-2.0 as a whole; since 2026-12-10 every
+  image has it.**
 
 *Why:* the owner's priorities after the media player.
 
@@ -1084,6 +1086,34 @@ editor"):*
   plus `« » №`, in rows of seven with an address's characters first; the stock's dialog for
   them was not found, so the order is FW89's. A FAT name's sheet leaves out what FAT forbids,
   as the 0 key's cycle does.
+
+## D61. J2ME: phoneME's CLDC VM with FW89's own MIDP 2.0 is in every image, which is therefore GPL-2.0 as a whole
+
+*Task agent, 2026-12-08 to 2026-12-10, from the J2ME task's reports; D16 asked for phoneME.
+The owner's decisions of 2026-12-09 and 2026-12-10 are below. What runs and what does not is in
+[java.md](java.md).*
+
+- **What it is:** phoneME's CLDC HotSpot VM 1.1 (`third_party/phoneme`, GPL-2.0-only, built by
+  `tools/java/build_phoneme.py` through its javacall port, as an interpreter: without the VM's
+  dynamic compiler) with the ROMized CLDC 1.1 class library, and **FW89's own MIDP 2.0** written
+  in Java for it (`services/java/midp/src`: LCDUI, the game package, RMS, the MIDlet launcher),
+  whose natives are in `services/java/src/midp.c`. A MIDlet suite is a jar with a `.jad` under
+  `/data/java`; the Java app and `fw89 j2me run JAR` start it.
+- **The facts:** phoneME is GPL-2.0-only (no "or later", no Classpath exception; Sun's Assembly
+  Exception covers only Sun's own modules), so an image with the VM is a GPL-2.0 work.
+- **The owner's decision (2026-12-09): "for now just ship it in the image."** An image that
+  contains the VM is GPL-2.0 as a whole and ships as that; it is not held back for its
+  licence. This is said wherever the image's licence is: in About > Licenses (the entry of
+  FW89 names it), in [THIRD_PARTY.md](../THIRD_PARTY.md) and in
+  [java.md](java.md). It is the one exception to D6's rule that GPL-2.0-only code is never
+  linked with NuttX.
+- **The owner's decision (2026-12-10): "every build should include phoneme."** The VM is in
+  every image: `tools/fw89.py build` has it by default, and `--no-java` is the opt-out (an
+  image without the VM, `build/<board>[-debug]-nojava`, which is not GPL-2.0). JDK 8 and the
+  32-bit host compilers are therefore what every build needs
+  ([development.md](development.md), "Java (in every image)").
+- **What it does not change:** FW89's own code stays MIT ([LICENSE](../LICENSE)). Open is
+  what a later move of all of FW89 to the GPL would change.
 
 ## D62. The built-in cell's GPRS quirks are handled in FW89's stack (GPRS on the emulator)
 

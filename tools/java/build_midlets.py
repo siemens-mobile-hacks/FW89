@@ -1,0 +1,197 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT -*-
+"""Builds FW89's test programs for the Java VM into test/java/ (doc/java.md).
+
+  build_midlets.py [--preverify BIN] [--javac JAVAC] [--check]
+
+  hello.jar      HelloMIDlet: a Canvas with text that reports its keys   test/java/midlets/hello
+  forms.jar      FormMIDlet: a Form with items and a TextBox            test/java/midlets/forms
+  rms.jar        RmsMIDlet: a record store that survives a restart      test/java/midlets/rms
+  game.jar       GameMIDlet: a GameCanvas moved by the game actions     test/java/midlets/game
+  hello-cldc.jar HelloCLDC: a CLDC program (no MIDP) for the VM itself  test/java/cldc
+  missing.jar    MissingMIDlet: a method that is in no class of the jar  test/java/midlets/missing
+  wake.jar       WakeMIDlet: wake-ups while the event loop waits         test/java/midlets/wake
+  busy.jar       BusyMIDlet: a thread that never waits                     test/java/midlets/busy
+  nosuper.jar    NoSuper: a CLDC program whose superclass is in no class of the jar
+
+Each jar comes with a .jad holding the manifest's properties. missing.jar is compiled
+against midlets/missing/api too, whose classes stay out of the jar: the method the MIDlet
+calls is not there when it runs ("What does not run" in doc/java.md).
+
+How: the host's javac (JDK 8 or later) compiles against the API stubs of test/java/stubs (the
+CLDC 1.1 and MIDP 2.0 signatures these programs use, written from the specifications; the
+stubs have no StringBuilder, so the programs cannot use "+", which CLDC lacks); the class files
+are rewritten to format 45.3, the only one phoneME's preverifier takes; the preverifier
+(third_party/phoneme/preverifier, built 32-bit by tools/java/build_phoneme.py) adds the stack
+maps the CLDC HotSpot VM verifies with. --check rebuilds into a temporary directory and fails
+when the committed jars would differ in their classes.
+"""
+import argparse
+import os
+import shutil
+import struct
+import subprocess
+import sys
+import tempfile
+import zipfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+JAVA = ROOT / 'test/java'
+STUBS = JAVA / 'stubs'
+PROGRAMS = (
+    # (jar name, sources directory, main class, manifest properties)
+    ('hello', 'midlets/hello', 'HelloMIDlet', {'MIDlet-Name': 'FW89 Hello',
+        'MIDlet-1': 'FW89 Hello, , HelloMIDlet', 'Hello-Text': 'property from the manifest'}),
+    ('forms', 'midlets/forms', 'FormMIDlet', {'MIDlet-Name': 'FW89 Forms',
+        'MIDlet-1': 'FW89 Forms, , FormMIDlet'}),
+    ('rms', 'midlets/rms', 'RmsMIDlet', {'MIDlet-Name': 'FW89 RMS',
+        'MIDlet-1': 'FW89 RMS, , RmsMIDlet'}),
+    ('game', 'midlets/game', 'GameMIDlet', {'MIDlet-Name': 'FW89 Game',
+        'MIDlet-1': 'FW89 Game, , GameMIDlet'}),
+    # Main-Class makes it a CLDC program to the Java app: there is no MIDlet in it.
+    ('hello-cldc', 'cldc', 'HelloCLDC', {'MIDlet-Name': 'FW89 HelloCLDC',
+        'Main-Class': 'HelloCLDC'}),
+    # What once stopped the phone (doc/java.md), each with what ends it now.
+    # 'api': a directory compiled against too, whose classes stay out of the jar.
+    ('missing', 'midlets/missing', 'MissingMIDlet', {'MIDlet-Name': 'FW89 Missing',
+        'MIDlet-1': 'FW89 Missing, , MissingMIDlet'}, {'api': 'midlets/missing/api'}),
+    ('wake', 'midlets/wake', 'WakeMIDlet', {'MIDlet-Name': 'FW89 Wake',
+        'MIDlet-1': 'FW89 Wake, , WakeMIDlet'}),
+    ('busy', 'midlets/busy', 'BusyMIDlet', {'MIDlet-Name': 'FW89 Busy',
+        'MIDlet-1': 'FW89 Busy, , BusyMIDlet'}),
+)
+
+
+def run(cmd, cwd=None, **kw):
+    # javac writes a javac.*.args dump into the working directory when it crashes.
+    r = subprocess.run([str(c) for c in cmd], cwd=cwd, **kw)
+    if r.returncode != 0:
+        sys.exit(f'build_midlets: failed (exit {r.returncode}): {" ".join(str(c) for c in cmd)}')
+
+
+def retime(classes):
+    """Class file format 45.3 (Java 1.1, CLDC's) instead of javac's: the bytecode of these
+    programs is 1.1's (no StringBuilder, invokedynamic or generics at run time)."""
+    for path in classes.rglob('*.class'):
+        data = bytearray(path.read_bytes())
+        if data[:4] != b'\xca\xfe\xba\xbe':
+            sys.exit(f'build_midlets: {path} is not a class file')
+        struct.pack_into('>HH', data, 4, 3, 45)
+        path.write_bytes(data)
+
+
+def preverify(preverify_bin, classpath, names, out):
+    out.mkdir(parents=True, exist_ok=True)
+    run([preverify_bin, '-classpath', classpath, '-d', out] + names, cwd=out.parent)
+
+
+def manifest(properties):
+    lines = ['Manifest-Version: 1.0', 'MIDlet-Version: 1.0', 'MIDlet-Vendor: FW89',
+             'MicroEdition-Profile: MIDP-2.0', 'MicroEdition-Configuration: CLDC-1.1']
+    lines += [f'{k}: {v}' for k, v in properties.items()]
+    return '\r\n'.join(lines) + '\r\n\r\n'
+
+
+def parse_manifest(data):
+    props = {}
+    key = None
+    for line in data.decode('utf-8').split('\r\n'):
+        if line.startswith(' '):
+            props[key] += line[1:]
+        elif ':' in line:
+            key, value = line.split(':', 1)
+            props[key] = value.strip()
+    return props
+
+
+def jad(props, jar):
+    size = jar.stat().st_size
+    lines = [f'{k}: {v}' for k, v in props.items() if not k.startswith('MIDlet-')]
+    lines = [f'MIDlet-Name: {props["MIDlet-Name"]}', 'MIDlet-Version: 1.0', 'MIDlet-Vendor: FW89',
+             f'MIDlet-Jar-URL: {jar.name}', f'MIDlet-Jar-Size: {size}'] + \
+            [f'{k}: {v}' for k, v in props.items() if k.startswith('MIDlet-') and k.endswith(tuple('123456789'))] + \
+            [l for l in lines if l.startswith('Main-Class')]
+    return '\r\n'.join(lines) + '\r\n\r\n'
+
+
+def build(javac, preverify_bin, out):
+    out.mkdir(parents=True, exist_ok=True)
+    stub_classes = out / 'stubs'
+    stub_classes.mkdir(exist_ok=True)
+    run([javac, '-source', '8', '-target', '8', '-Xlint:-options', '-Xprefer:source', '-d',
+         stub_classes] + sorted(STUBS.rglob('*.java')))
+    retime(stub_classes)
+    for name, src, main, props, *options in PROGRAMS:
+        options = options[0] if options else {}
+        classes = out / f'{name}.classes'
+        verified = out / f'{name}.verified'
+        shutil.rmtree(classes, ignore_errors=True)
+        shutil.rmtree(verified, ignore_errors=True)
+        classes.mkdir()  # JDK 8's javac does not create -d
+        boot = stub_classes
+        preverify_api = '' # what the preverifier may look up besides the jar's classes
+        sources = sorted((JAVA / src).glob('*.java'))
+        if 'api' in options:
+            # The classes besides the main one go in as they are; the main class is compiled
+            # alone, against the api (given the Api being compiled, javac would take that).
+            api_classes = out / f'{name}.api'
+            shutil.rmtree(api_classes, ignore_errors=True)
+            api_classes.mkdir()
+            run([javac, '-source', '8', '-target', '8', '-Xlint:-options', '-bootclasspath', stub_classes,
+                 '-d', api_classes] + sorted((JAVA / options['api']).glob('*.java')), cwd=out)
+            others = [p for p in sources if p.stem != main]
+            if others:
+                run([javac, '-source', '8', '-target', '8', '-Xlint:-options', '-bootclasspath', stub_classes,
+                     '-d', classes] + others, cwd=out)
+            sources = [JAVA / src / f'{main}.java']
+            boot = f'{stub_classes}{os.pathsep}{api_classes}'
+            preverify_api = f'{os.pathsep}{api_classes}'
+        run([javac, '-source', '8', '-target', '8', '-Xlint:-options', '-bootclasspath', boot,
+             '-d', classes] + sources, cwd=out)
+        retime(classes)
+        names = ['.'.join(p.relative_to(classes).with_suffix('').parts) for p in classes.rglob('*.class')]
+        preverify(preverify_bin, f'{stub_classes}{os.pathsep}{classes}{preverify_api}', names, verified)
+        mf = out / f'{name}.manifest'
+        mf.write_bytes(manifest(props).encode('utf-8'))
+        jar = out / f'{name}.jar'
+        jar.unlink(missing_ok=True)
+        # The short options of jar: JDK 8's has no long ones.
+        run(['jar', 'cfm', jar, mf, '-C', verified, '.'], cwd=out)
+        (out / f'{name}.jad').write_bytes(jad(props, jar).encode('utf-8'))
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    p.add_argument('--preverify', default=ROOT / 'build/tools/preverify', type=Path,
+                   help='phoneME\'s preverifier (default build/tools/preverify)')
+    p.add_argument('--javac', default=shutil.which('javac'), help='javac 8 or later')
+    p.add_argument('--check', action='store_true',
+                   help='rebuild in a temporary directory and compare with test/java')
+    a = p.parse_args(argv)
+    if not a.preverify.exists():
+        sys.exit(f'build_phoneme: {a.preverify} is missing: build it with '
+                 '"make -C third_party/phoneme/preverifier/build/linux ARCH=x86 '
+                 'EXTRACFLAGS=\'-m32 -std=gnu89 -fcommon\' LDFLAGS=\'-m32 -static\'"')
+    with tempfile.TemporaryDirectory() as tmp:
+        out = Path(tmp) / 'out'
+        build(a.javac, a.preverify, out)
+        for name, *_ in PROGRAMS:
+            for ext in ('.jar', '.jad'):
+                built, kept = out / f'{name}{ext}', JAVA / f'{name}{ext}'
+                if a.check:
+                    same = kept.exists() and (
+                        zipfile.ZipFile(built).namelist() == zipfile.ZipFile(kept).namelist() and
+                        all(zipfile.ZipFile(built).read(n) == zipfile.ZipFile(kept).read(n)
+                            for n in zipfile.ZipFile(built).namelist())) if ext == '.jar' else \
+                        kept.exists() and kept.read_bytes() == built.read_bytes()
+                    if not same:
+                        sys.exit(f'build_midlets: {kept} is not what the sources build into')
+                else:
+                    shutil.copy(built, kept)
+            print(f'build_midlets: {JAVA / (name + ".jar")}')
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

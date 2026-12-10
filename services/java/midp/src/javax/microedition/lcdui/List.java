@@ -1,0 +1,226 @@
+/* SPDX-License-Identifier: MIT */
+package javax.microedition.lcdui;
+
+import java.util.Vector;
+
+/*
+ * FW89's list (doc/java.md): the choices one below the other with a radio button or a check
+   box; Fire selects (and runs the select command or the default command when IMPLICIT), the
+   soft keys the list's commands.
+ */
+public class List extends Screen implements Choice {
+	public static final Command SELECT_COMMAND = new Command("Select", Command.SCREEN, 0);
+	Vector strings = new Vector(), images = new Vector(), selected = new Vector();
+	int type, fitPolicy, focus;
+	Command selectCommand = SELECT_COMMAND;
+
+	public List(String title, int listType) {
+		setTitle(title);
+		type = checkType(listType);
+	}
+
+	public List(String title, int listType, String[] stringElements, Image[] imageElements) {
+		this(title, listType);
+		for (int i = 0; i < stringElements.length; i++)
+			append(stringElements[i], imageElements == null ? null : imageElements[i]);
+	}
+
+	private static int checkType(int t) {
+		if (t != EXCLUSIVE && t != MULTIPLE && t != IMPLICIT)
+			throw new IllegalArgumentException();
+		return t;
+	}
+
+	public int append(String stringPart, Image imagePart) {
+		strings.addElement(stringPart);
+		images.addElement(imagePart);
+		selected.addElement(Boolean.FALSE);
+		repaintChrome();
+		return strings.size() - 1;
+	}
+
+	public void insert(int elementNum, String stringPart, Image imagePart) {
+		strings.insertElementAt(stringPart, elementNum);
+		images.insertElementAt(imagePart, elementNum);
+		selected.insertElementAt(Boolean.FALSE, elementNum);
+		repaintChrome();
+	}
+
+	public void delete(int elementNum) {
+		strings.removeElementAt(elementNum);
+		images.removeElementAt(elementNum);
+		selected.removeElementAt(elementNum);
+		if (focus >= strings.size())
+			focus = strings.size() - 1;
+		repaintChrome();
+	}
+
+	public void deleteAll() {
+		strings.removeAllElements();
+		images.removeAllElements();
+		selected.removeAllElements();
+		focus = 0;
+		repaintChrome();
+	}
+
+	public void set(int elementNum, String stringPart, Image imagePart) {
+		strings.setElementAt(stringPart, elementNum);
+		images.setElementAt(imagePart, elementNum);
+		repaintChrome();
+	}
+
+	public String getString(int elementNum) {
+		return (String)strings.elementAt(elementNum);
+	}
+
+	public Image getImage(int elementNum) {
+		return (Image)images.elementAt(elementNum);
+	}
+
+	public int size() {
+		return strings.size();
+	}
+
+	public int getSelectedIndex() {
+		if (type == MULTIPLE)
+			return -1;
+		for (int i = 0; i < selected.size(); i++) {
+			if (((Boolean)selected.elementAt(i)).booleanValue())
+				return i;
+		}
+		return -1;
+	}
+
+	public int getSelectedFlags(boolean[] selectedArray) {
+		int n = 0;
+		for (int i = 0; i < selected.size() && i < selectedArray.length; i++) {
+			selectedArray[i] = ((Boolean)selected.elementAt(i)).booleanValue();
+			if (selectedArray[i])
+				n++;
+		}
+		return n;
+	}
+
+	public boolean isSelected(int elementNum) {
+		return ((Boolean)selected.elementAt(elementNum)).booleanValue();
+	}
+
+	public void setSelectedIndex(int elementNum, boolean isSelected) {
+		if (type != MULTIPLE) {
+			for (int i = 0; i < selected.size(); i++)
+				selected.setElementAt(Boolean.FALSE, i);
+		}
+		selected.setElementAt(isSelected ? Boolean.TRUE : Boolean.FALSE, elementNum);
+		if (isSelected)
+			focus = elementNum;
+		repaintChrome();
+	}
+
+	public void setSelectedFlags(boolean[] selectedArray) {
+		if (type != MULTIPLE) {
+			for (int i = 0; i < selected.size() && i < selectedArray.length; i++) {
+				if (selectedArray[i]) {
+					setSelectedIndex(i, true);
+					break;
+				}
+			}
+			return;
+		}
+		for (int i = 0; i < selected.size() && i < selectedArray.length; i++)
+			selected.setElementAt(selectedArray[i] ? Boolean.TRUE : Boolean.FALSE, i);
+		repaintChrome();
+	}
+
+	public int getFont(int elementNum) {
+		return -1;
+	}
+
+	public void setFont(int elementNum, Font font) {
+	}
+
+	public void setFitPolicy(int fitPolicy) {
+		this.fitPolicy = fitPolicy;
+	}
+
+	public int getFitPolicy() {
+		return fitPolicy;
+	}
+
+	public void setSelectCommand(Command command) {
+		selectCommand = command;
+	}
+
+	void keyEvent(int type, int keyCode) {
+		if (type != 1 && type != 3)
+			return;
+		int game = 0;
+		if (keyCode >= Canvas.KEY_NUM0 && keyCode <= Canvas.KEY_NUM9)
+			game = Canvas.KEY_GAMES[keyCode - 48];
+		int n = strings.size();
+		if (n == 0)
+			return;
+		if (game == Canvas.UP) {
+			focus = (focus + n - 1) % n;
+			repaintChrome();
+		} else if (game == Canvas.DOWN) {
+			focus = (focus + 1) % n;
+			repaintChrome();
+		} else if (game == Canvas.FIRE && type == 1) {
+			if (type == MULTIPLE) {
+				setSelectedIndex(focus, !isSelected(focus));
+			} else {
+				setSelectedIndex(focus, true);
+			}
+			if (type == IMPLICIT && selectCommand != null) {
+				CommandListener l = listener;
+				if (l != null)
+					l.commandAction(selectCommand, this);
+			}
+		}
+	}
+
+	int paintContent(Graphics g, int y, int h) {
+		Font f = g.getFont();
+		int w = getWidth();
+		int top = 0;
+		int row = f.getHeight() + 2;
+		if (focus * row + row > h)
+			top = focus * row + row - h;
+		if (strings.size() * row < h)
+			top = 0;
+		g.setClip(0, y, w, h);
+		for (int i = 0; i < strings.size(); i++) {
+			int iy = y + i * row - top;
+			if (i == focus) {
+				g.setColor(0xd0e0ff);
+				g.fillRect(0, iy, w, row);
+			}
+			g.setColor(0);
+			g.drawRect(3, iy + 2, 8, 8);
+			if (((Boolean)selected.elementAt(i)).booleanValue()) {
+				if (type == MULTIPLE) {
+					g.drawLine(4, iy + 6, 6, iy + 9);
+					g.drawLine(6, iy + 9, 10, iy + 3);
+				} else {
+					g.fillRect(5, iy + 4, 4, 4);
+				}
+			}
+			int x = 16;
+			Image img = (Image)images.elementAt(i);
+			if (img != null) {
+				g.drawImage(img, x, iy + 1, Graphics.TOP | Graphics.LEFT);
+				x += img.getWidth() + 2;
+			}
+			g.drawString(Screen.clip((String)strings.elementAt(i), f, w - x - 2), x, iy + 1,
+			        Graphics.TOP | Graphics.LEFT);
+		}
+		g.setClip(0, y, w, h);
+		if (strings.size() * row > h) {
+			int bar = Math.max(8, h * h / (strings.size() * row));
+			int by = y + (h - bar) * top / (strings.size() * row - h);
+			g.setColor(0x808080);
+			g.fillRect(w - 2, by, 2, bar);
+		}
+		return y + h;
+	}
+}

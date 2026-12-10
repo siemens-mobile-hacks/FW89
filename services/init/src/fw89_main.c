@@ -38,6 +38,9 @@
 #include <platform/dsp.h>
 #include <powerd/powerd.h>
 #include <storaged/storaged.h>
+#ifdef FW89_JAVA
+#include <java/java.h>
+#endif
 
 #include "audiod/service.h"
 #include "mediad/daemon.h"
@@ -171,6 +174,10 @@ int fw89_main(int argc, char *argv[]) {
 	if (bus_check() == 0)
 		printf("fw89_main: bus OK\n");
 	fflush(stdout);
+#ifdef FW89_JAVA
+	printf("fw89_main: javad %d\n", javad_start());
+	fflush(stdout);
+#endif
 	int mode = powerd_start();
 	printf("fw89_main: powerd %d\n", mode);
 	fflush(stdout);

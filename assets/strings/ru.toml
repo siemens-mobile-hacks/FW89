@@ -390,6 +390,20 @@ licenses = "Лицензии"
 dsp = "Стартовый код DSP"
 dsp_sub = "Из памяти телефона"
 
+[j2me]
+name = "Java"
+status = "MIDlet и программы CLDC"
+midlet = "MIDlet"
+cldc = "CLDC"
+no_main = "Нет .jad с главным классом"
+no_jars = "Нет программ в /data/java"
+waiting = "Программа ещё ничего не вывела"
+running = "работает"
+stop = "Стоп"
+stopping = "Программе предложено остановиться"
+failed = "Не удалось запустить"
+ended = "MIDlet завершился"
+
 [browser]
 name = "Браузер"
 status = "Страницы как текст"

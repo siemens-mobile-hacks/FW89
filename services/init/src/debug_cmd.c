@@ -172,6 +172,9 @@ static const struct {
         {"wdt-hang", wdt_hang_cmd, false},
         {"powerd", powerd_cmd, false},
         {"svc-test", svc_test, false},
+#ifdef FW89_JAVA
+        {"java", java_cmd, false},
+#endif
         {"net", net_cmd, false},
         {"httpd", httpd_cmd, false},
         {"stack", stack_cmd, false},

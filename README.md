@@ -29,5 +29,7 @@ phones later.
 ## License
 
 FW89's own code is MIT licensed ([LICENSE](LICENSE)). Third-party components keep their licenses;
-see [THIRD_PARTY.md](THIRD_PARTY.md). FW89 never contains Siemens code: parts that cannot be
+see [THIRD_PARTY.md](THIRD_PARTY.md). Every image contains phoneME, the Java VM (GPL-2.0-only),
+so **an image is GPL-2.0 as a whole** ([D61](doc/decisions.md), [java.md](doc/java.md)); a
+build with `--no-java` has no VM and is not. FW89 never contains Siemens code: parts that cannot be
 rewritten, such as the DSP startup stream, are taken from the user's own fullflash at build time.

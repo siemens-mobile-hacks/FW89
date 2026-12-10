@@ -1,0 +1,20 @@
+AsmStubs_i386.s: .arch i586 instead of i486
+
+The x87 stubs of the host-side ROM generator (the C interpreter's float helpers)
+use fmul and friends, which current GNU assemblers refuse for .arch i486 ("`fmul'
+is not supported on `i486'"). i586 is the lowest architecture that accepts them.
+Applied by tools/java/build_phoneme.py to its copy of the submodule.
+
+diff --git a/cldc/src/vm/cpu/c/AsmStubs_i386.s b/cldc/src/vm/cpu/c/AsmStubs_i386.s
+index f316c86d5..5fbfe69db 100644
+--- a/cldc/src/vm/cpu/c/AsmStubs_i386.s
++++ b/cldc/src/vm/cpu/c/AsmStubs_i386.s
+@@ -24,7 +24,7 @@
+ # information or have any questions.
+ #
+ 
+-.arch i486
++.arch i586
+ .text
+ .align 16
+ 

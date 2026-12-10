@@ -10,7 +10,7 @@
                       [--sdcard DIR|IMG] [--data-dir DIR] [--no-samples] [-- QEMU args]
   tools/fw89.py mklfs --board B [--debug] --out IMG [--dir DIR]
   tools/fw89.py clean [--board B] [--debug]
-  (build, flash, run and clean take --telephony mobile|modem)
+  (build, flash, run and clean take --telephony mobile|modem and --no-java: doc/java.md)
 
 build (config fw89, the default), following doc/spikes/S0.1-nuttx.md:
   1. boardgen into OUT/gen;
@@ -34,6 +34,11 @@ and the firmware formats it at boot. flash writes OUT/flash.bin and OUT/data.lfs
 -data-staging (scripts/check.sh's tests, which run in parallel, each have their own).
 OUT is build/<board> (release) or build/<board>-debug (--debug, NuttX config fw89-debug).
 --config nsh builds NuttX's own image with NSH for bring-up: OUT/nuttx-nsh.elf and .img.
+Every image has phoneME's CLDC 1.1 VM with javad (services/java), FW89's host of it (D61): the
+image is GPL-2.0 as a whole, which it ships as. tools/java/build_phoneme.py builds the VM into
+OUT/phoneme first (it needs JDK 8, a 32-bit host gcc and the arm-none-eabi toolchain).
+--no-java leaves it out: OUT gets the suffix -nojava, and that image is not GPL-2.0.
+
 --telephony mobile|modem builds the Osmocom upper stack and that layer23 app in (S8.3, D30; the
 image is then AGPL-3.0): OUT gets the suffix -tel-<app>, NuttX gets configs/telephony.defconfig,
 and the sources come from tools/telephony/fetch_osmocom.py. Without it nothing changes.
@@ -46,6 +51,7 @@ as build/<board>-ram/fw89-bare.bin.
 """
 
 import argparse
+import fcntl
 import filecmp
 import hashlib
 import json
@@ -67,6 +73,7 @@ MKLFS_SRC = [ROOT / 'tools/mklfs/mklfs.c', ROOT / 'third_party/littlefs/lfs.c',
 MKLFS = ROOT / 'build/tools/mklfs'
 SAMPLES = ROOT / 'assets/samples'
 SAMPLES_DEST = 'music/samples'
+MIDP_DEST = 'java/lib/midp20.jar'
 SAMPLE_SUFFIXES = ('.mp3', '.m4a', '.wav', '.amr', '.flac', '.ogg')
 NUTTX_CONFIGS = ROOT / 'os/nuttx/boards/pmb887x/configs'
 NUTTX_PATCHES = ROOT / 'os/nuttx/patches'
@@ -75,6 +82,7 @@ TELEPHONY_FRAGMENT = NUTTX_CONFIGS / 'telephony.defconfig'
 OSMOCOM_SRC = ROOT / 'build/osmocom-src'
 VERBOSE = False
 TELEPHONY = None
+JAVA = True
 RAM = False
 CARD_WRITE = False
 RAM_SAMPLES = False
@@ -120,6 +128,8 @@ def out_dir(board, debug):
             name += '-samples'
     if debug:
         name += '-debug'
+    if not JAVA:
+        name += '-nojava'
     return ROOT / 'build' / (f'{name}-tel-{TELEPHONY}' if TELEPHONY else name)
 
 
@@ -365,6 +375,25 @@ def build_fw89(board, debug, fresh, jobs):
         shutil.copyfile(nuttx / 'arch/arm/src/head.o', head)
     ldscript = preprocess_ldscript(export, tree / 'ld.script')
 
+    java_args = []
+    if JAVA:
+        # phoneME's VM, built with its own build system into OUT/phoneme (doc/java.md), and
+        # FW89's MIDP 2.0 classes (tools/java/build_midp.py, board independent) for /data.
+        log(f'phoneME CLDC VM ({board})')
+        phoneme = out / 'phoneme'
+        run([sys.executable, ROOT / 'tools/java/build_phoneme.py', '--board', board,
+             '--nuttx-include', export / 'include', '--out', phoneme, f'-j{jobs}'], cwd=ROOT,
+            logfile=logfile, env=nuttx_env())
+        java_args = ['-DFW89_JAVA=ON', f'-DFW89_PHONEME={phoneme}']
+        log('MIDP 2.0 classes')
+        # build/midp20 is shared by every image, and check.sh builds several at once: one
+        # at a time.
+        (ROOT / 'build').mkdir(exist_ok=True)
+        with open(ROOT / 'build/midp20.lock', 'w') as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            run([sys.executable, ROOT / 'tools/java/build_midp.py', '--cldc',
+                 str(phoneme / 'src/cldc/build/classes.zip')], cwd=ROOT, logfile=logfile)
+
     log(f'CMake userland ({board} {"debug" if debug else "release"})')
     cmake_dir = out / 'cmake'
     if fresh and cmake_dir.exists():
@@ -377,7 +406,7 @@ def build_fw89(board, debug, fresh, jobs):
          f'-DFW89_PYTHON={sys.executable}', f'-DFW89_TELEPHONY={TELEPHONY or "OFF"}',
          f'-DFW89_OSMOCOM_SRC={OSMOCOM_SRC}', f'-DFW89_RAMBOOT={"ON" if RAM else "OFF"}',
          f'-DFW89_RAMBOOT_CARD_WRITE={"ON" if CARD_WRITE else "OFF"}',
-         f'-DFW89_RAMBOOT_SAMPLES={"ON" if RAM_SAMPLES else "OFF"}'])
+         f'-DFW89_RAMBOOT_SAMPLES={"ON" if RAM_SAMPLES else "OFF"}'] + java_args)
     run(['cmake', '--build', cmake_dir, '--parallel', str(jobs)])
 
     if RAM:
@@ -500,10 +529,11 @@ def make_data_image(board, debug, src, dest):
 
 
 def stage_data(board, debug, data_dir, samples, stage=None):
-    """The directory to image: DATA_DIR itself, or with SAMPLES a copy of it in STAGE (default
-    OUT/data-staging) with assets/samples added under /data/music/samples (DATA_DIR's own files
-    win)."""
-    if not samples:
+    """The directory to image: DATA_DIR itself, or a copy of it in STAGE (default
+    OUT/data-staging) with assets/samples added under /data/music/samples and the
+    MIDP_DEST (the MIDP 2.0 classes, tools/java/build_midp.py) added under /data/java/lib
+    (DATA_DIR's own files win). Only a plain DATA_DIR with nothing to add is imaged as is."""
+    if not samples and not JAVA:
         return Path(data_dir) if data_dir else None
     if data_dir and not Path(data_dir).is_dir():
         raise BuildError(f'--data-dir {data_dir} is not a directory')
@@ -513,16 +543,25 @@ def stage_data(board, debug, data_dir, samples, stage=None):
     try:
         if data_dir:
             shutil.copytree(data_dir, stage)
-        dest = stage / SAMPLES_DEST
-        dest.mkdir(parents=True, exist_ok=True)
+        if JAVA:
+            jar = ROOT / 'build/midp20' / 'midp20.jar'
+            dest = stage / MIDP_DEST
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            if not dest.exists():
+                shutil.copyfile(jar, dest)
+                log(f'/data/{MIDP_DEST}: {jar.stat().st_size // 1024} KiB from build/midp20')
         added = 0
-        for f in sorted(SAMPLES.iterdir()):
-            if f.suffix in SAMPLE_SUFFIXES and not (dest / f.name).exists():
-                shutil.copyfile(f, dest / f.name)
-                added += 1
+        if samples:
+            dest = stage / SAMPLES_DEST
+            dest.mkdir(parents=True, exist_ok=True)
+            for f in sorted(SAMPLES.iterdir()):
+                if f.suffix in SAMPLE_SUFFIXES and not (dest / f.name).exists():
+                    shutil.copyfile(f, dest / f.name)
+                    added += 1
     except OSError as e:
         raise BuildError(f'staging /data: {e} (--no-samples leaves the samples out)')
-    log(f'/data/{SAMPLES_DEST}: {added} samples from {SAMPLES.relative_to(ROOT)}')
+    if samples:
+        log(f'/data/{SAMPLES_DEST}: {added} samples from {SAMPLES.relative_to(ROOT)}')
     return stage
 
 
@@ -615,7 +654,7 @@ def cmd_clean(a):
 
 
 def main():
-    global VERBOSE, TELEPHONY, RAM, CARD_WRITE, RAM_SAMPLES
+    global VERBOSE, TELEPHONY, JAVA, RAM, CARD_WRITE, RAM_SAMPLES
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0],
                                 formatter_class=argparse.RawDescriptionHelpFormatter,
                                 epilog='\n'.join(__doc__.splitlines()[2:]))
@@ -633,6 +672,9 @@ def main():
                             help='fw89 (default) or nsh (NuttX with NSH, for bring-up)')
         sp.add_argument('--telephony', choices=TELEPHONY_APPS,
                         help='build the Osmocom upper stack and this layer23 app in (AGPL-3.0)')
+        sp.add_argument('--no-java', dest='java', action='store_false',
+                        help='leave out the Java VM (every image has it otherwise, doc/java.md): '
+                             'build/<board>[-debug]-nojava')
         sp.add_argument('-j', '--jobs', type=int, default=os.cpu_count() or 4)
         sp.add_argument('-v', '--verbose', action='store_true', help='show every command\'s output')
 
@@ -689,16 +731,22 @@ def main():
                     help='only the release directory')
     sp.add_argument('--telephony', choices=TELEPHONY_APPS,
                     help='the directories of a telephony build')
+    sp.add_argument('--no-java', dest='java', action='store_false',
+                    help='the directories of a build without the Java VM')
     sp.set_defaults(func=cmd_clean)
 
     a = p.parse_args()
     VERBOSE = getattr(a, 'verbose', False)
     TELEPHONY = getattr(a, 'telephony', None)
+    JAVA = bool(getattr(a, 'java', True))
     RAM = getattr(a, 'ram', False)
     CARD_WRITE = getattr(a, 'card_write', False)
     RAM_SAMPLES = getattr(a, 'samples', False)
     if TELEPHONY and (getattr(a, 'config', 'fw89') != 'fw89' or RAM):
         sys.exit('fw89: error: --telephony applies to the fw89 flash configuration only')
+    # NuttX's own image (nsh) has none of FW89's userland, so it has no Java VM either.
+    if getattr(a, 'config', 'fw89') != 'fw89':
+        JAVA = False
     if getattr(a, 'config', 'fw89') == 'bare' and a.cmd != 'build':
         sys.exit('fw89: error: --config bare is only built (os/bare/build.sh)')
     if CARD_WRITE and not RAM:

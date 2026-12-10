@@ -2,7 +2,8 @@
 # SPDX-License-Identifier: MIT
 #
 # Installs FW89's toolchain: arm-none-eabi-gcc with newlib, g++ (host tools such as the DSP
-# assembler, dsp/tools/build-teakra.sh), CMake, Ninja, genromfs, Perl, the
+# assembler, dsp/tools/build-teakra.sh), JDK 8 and the 32-bit host compilers (the Java VM is in
+# every image: tools/java/build_phoneme.py, doc/java.md), CMake, Ninja, genromfs, Perl, the
 # Python venv in .venv/ (tools/requirements.txt), checks Node and pnpm, and installs the TypeScript
 # tools' dependencies (tools/fw89img/node_modules, tools/fonts/node_modules: lv_font_conv).
 # Idempotent: rerun it whenever the container has lost packages.
@@ -37,6 +38,11 @@ readonly APT_PACKAGES=(
 	"libopencore-amrnb-dev:file /usr/include/opencore-amrnb/interf_enc.h"
 	"libopencore-amrwb-dev:file /usr/include/opencore-amrwb/dec_if.h"
 	"libvo-amrwbenc-dev:file /usr/include/vo-amrwbenc/enc_if.h"
+	# The Java VM, in every image (doc/java.md): phoneME's classes are compiled with JDK 8 and
+	# its generators are 32-bit host programs.
+	"openjdk-8-jdk-headless:file /usr/lib/jvm/java-8-openjdk-amd64/jre/lib/rt.jar"
+	"gcc-multilib:c32 int main(void) { return 0; }"
+	"g++-multilib:cxx32 int main() { return 0; }"
 )
 readonly NODE_MIN_MAJOR=20
 # pnpm 12 does not run under Ubuntu's corepack 0.24; this is used only when pnpm doesn't start.
@@ -61,7 +67,19 @@ probe() {
 		command) command -v "$arg" >/dev/null ;;
 		file) [ -e "$arg" ] ;;
 		python) python3 -c "$arg" 2>/dev/null ;;
+		# A 32-bit program compiles and links: the compilers with their multilib files.
+		c32) multilib_probe c "$arg" ;;
+		cxx32) multilib_probe c++ "$arg" ;;
 	esac
+}
+
+multilib_probe() {
+	local lang=$1 src=$2 compiler=gcc ext=c dir
+	[ "$lang" != c++ ] || compiler=g++ ext=cpp
+	dir=tmp/setup-toolchain/$lang
+	mkdir -p "$dir"
+	printf '%s\n' "$src" >"$dir/probe.$ext"
+	"$compiler" -m32 "$dir/probe.$ext" -o "$dir/probe" 2>/dev/null && "$dir/probe"
 }
 
 install_apt_packages() {

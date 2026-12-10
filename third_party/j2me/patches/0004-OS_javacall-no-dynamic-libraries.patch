@@ -1,0 +1,22 @@
+diff --git a/cldc/src/vm/os/javacall/OS_javacall.cpp b/cldc/src/vm/os/javacall/OS_javacall.cpp
+index f5ac3b5..361afd7 100644
+--- a/cldc/src/vm/os/javacall/OS_javacall.cpp
++++ b/cldc/src/vm/os/javacall/OS_javacall.cpp
+@@ -214,3 +214,17 @@ jlong Os::elapsed_frequency() {
+ }
+ 
+ #endif
++
++#if ENABLE_DYNAMIC_NATIVE_METHODS
++
++// FW89: the phone has no dynamic libraries. The natives of classes loaded from jars are
++// found in FW89's own table (Natives.cpp); nothing is ever loaded.
++void* Os::loadLibrary(const char* libName) {
++  return NULL;
++}
++
++void* Os::getSymbol(void* handle, const char* name) {
++  return NULL;
++}
++
++#endif

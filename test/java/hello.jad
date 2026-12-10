@@ -1,0 +1,7 @@
+MIDlet-Name: FW89 Hello
+MIDlet-Version: 1.0
+MIDlet-Vendor: FW89
+MIDlet-Jar-URL: hello.jar
+MIDlet-Jar-Size: 3014
+MIDlet-1: FW89 Hello, , HelloMIDlet
+
