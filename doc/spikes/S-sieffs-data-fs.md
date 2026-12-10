@@ -141,7 +141,50 @@ of the stock `FFS_0`'s size (`sieffs` `tests`).
 a merged write of a record for one operation: 48,402 for the 3 MB file on the EL71 and 25,265 on
 the S75. The figures above are the write-buffer loads, the unit the driver is counted in.)
 
-## 5. What is worse than littlefs, or not known
+## 5. The stock firmware on what the driver wrote
+
+*2026-12-10, sieffs 079a6a9.* Each phone's stock firmware in the emulator, on a copy of its own
+dump, with the driver's test tree of 70 files (empty files, 100 B, the 1 KiB boundaries, a
+100-unit name, nested directories, 40 files in one directory) put on `FFS_0` by the driver
+first; files compared over OBEX with sieobex.
+
+| | EL71 (v45) | S75 (v40) |
+|---|---|---|
+| driver writes, firmware lists and hands out | 70 of 70 identical | 70 of 70 identical |
+| firmware pushes, replaces, deletes; driver reads all three volumes | 710 of 710 identical | 772 of 772 identical |
+| listings, driver against firmware | same, plus `/System/Dex/inbox.lst` (the firmware does not hand it out) | same, plus the same file |
+| free space, firmware's answer against `statvfs` | 17,573,880 / 1,484,836, then 2,111,436 after its writes: equal | 27,085,295 / 7,223,469: equal (not re-read after its writes) |
+| firmware reclaims on blocks the driver reclaimed | yes: 7 blocks erased by the firmware | not measured |
+
+The firmware's own writes went into directories the driver made, including a replace of a
+driver-written file; only `/Cache/Browser` refused a delete (the firmware holds it).
+
+Two driver bugs were found this way and fixed before the table: a used disk (the S75's, full to
+the last slot of every block) took about 1 MB and then no more, as a reclaim had nowhere to move
+a block's records (one block is now kept empty, as the firmware keeps its spare); and a record
+whose placing ran a reclaim was written with the bytes the reclaim moved (about every second
+small file on the S75). With them fixed, `nor_data.py --data-fs sieffs` passes on both boards
+and the figures of sections 2 and 4 are unchanged.
+
+**Power cuts.** 49 images, each a cut after one of the first flash operations of a new file, a
+replace, a rename, a delete or a new directory, written by the driver: the stock firmware boots
+on all 49 and lists what the driver lists, and its free space after boot follows the driver's.
+Two cases differ:
+
+- Where a cut leaves two complete records of one id (between the firmware's own W1 steps 5 and
+  6: the new record written, the old one's entry not yet cleared), the firmware reads the old
+  one and the driver the new one, until the file is written again. Four images (a replace, a
+  new file, a rename). Nothing is lost either way. Whether the driver should take the
+  firmware's choice is open: its rule is not established.
+- A rename cut after its sixth operation: both list the new name, the firmware cannot read the
+  file, the driver reads it whole. Whether the firmware's own rename cut at that point does the
+  same is not checked.
+
+Not yet done: a file of megabytes written by the driver and read by the firmware (only files up
+to 2 KiB went through the stock firmware; the 3 MB file only through FW89), and the S75's free
+space after the firmware's writes.
+
+## 6. What is worse than littlefs, or not known
 
 - **Many small programs, still.** A record is written in the stock's order, and a write into a
   file rewrites the pieces it touches: the 3 MB copy is 17,586 operations on the EL71 (littlefs:
