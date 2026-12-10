@@ -28,7 +28,8 @@ for b in $BOARDS; do
 		exit 2
 	fi
 done
-readonly TESTS=${CHECK_TESTS//,/ }
+TESTS=${CHECK_TESTS:-}
+readonly TESTS=${TESTS//,/ }
 TREE=$(basename "$PWD")
 # make -j for each build, so that $JOBS builds at once use about every core.
 BUILD_J=$(( ($(nproc) + JOBS - 1) / JOBS ))
