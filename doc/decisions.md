@@ -303,6 +303,9 @@ damage nothing but are hard to debug, and keeps the repository free of Siemens c
 *Consequence:* the app manager runs several apps at once, each with its own screen stack, within
 the memory budget (architecture §6 "UI", §8).
 
+*Amended 2026-12-10 (owner): in the switcher the left softkey is "Idle" (to the idle screen, the
+apps keep running) and `*` closes the focused app, which the left softkey did before.*
+
 ## D21. The mockups are approved for version 1
 
 *Owner, 2026-12-06:* the T0.3 mockups (draft 1, https://claude.ai/artifact/SAE2CoPcxzJSTNiCti7ufA)

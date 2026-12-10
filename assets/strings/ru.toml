@@ -6,6 +6,8 @@
 name = "Русский"
 
 [ui]
+switcher_stop_hint = "закрыть"
+idle = "Ожидание"
 back = "Назад"
 cancel = "Отмена"
 options = "Опции"

@@ -792,9 +792,19 @@ static void sw_body(fw89_screen *s, lv_obj_t *body) {
 	lv_obj_t *t = ui_label(swa, UI_T_BODY_STRONG, UI_C_TEXT,
 	        run[sw_focus]->label[0] ? run[sw_focus]->label : ui_tr(run[sw_focus]->def->name));
 	lv_label_set_long_mode(t, LV_LABEL_LONG_MODE_DOTS);
-	lv_obj_t *w = ui_label(nm, UI_T_CAPTION, UI_C_TEXT2, app_where(run[sw_focus]));
-	lv_obj_set_style_max_width(w, LV_PCT(100), 0);
-	lv_label_set_long_mode(w, LV_LABEL_LONG_MODE_DOTS);
+	/* The compact screen has room for one line under the name: the hint takes it. */
+	if (!UI_DENSITY_COMPACT) {
+		lv_obj_t *w = ui_label(nm, UI_T_CAPTION, UI_C_TEXT2, app_where(run[sw_focus]));
+		lv_obj_set_style_max_width(w, LV_PCT(100), 0);
+		lv_label_set_long_mode(w, LV_LABEL_LONG_MODE_DOTS);
+	}
+	lv_obj_t *h = ui_row(UI_DENSITY_COMPACT ? nm : body, UI_SPACE_S);
+	ui_keycap(h, "*", false);
+	ui_label(h, UI_T_CAPTION, UI_C_TEXT2, ui_tr("ui.switcher_stop_hint"));
+	if (!UI_DENSITY_COMPACT) {
+		lv_obj_set_ignore_layout(h, true);
+		lv_obj_align(h, LV_ALIGN_BOTTOM_MID, 0, -UI_SPACE_XS);
+	}
 }
 
 static void sw_build(fw89_screen *s) {
@@ -802,10 +812,7 @@ static void sw_build(fw89_screen *s) {
 	unsigned n = running(run);
 	fw89_title(s, ui_tr("ui.running_apps"));
 	s->body = UI_BODY_CUSTOM;
-	if (n)
-		fw89_softkeys(s, ui_tr("ui.close"), FW89_ICON_CHECK, ui_tr("ui.back"));
-	else
-		fw89_softkeys(s, NULL, FW89_ICON_NONE, ui_tr("ui.back"));
+	fw89_softkeys(s, ui_tr("ui.idle"), n ? FW89_ICON_CHECK : FW89_ICON_NONE, ui_tr("ui.back"));
 }
 
 static void sw_redraw(void) {
@@ -836,8 +843,17 @@ static bool sw_key(const struct fw89_key *k) {
 		show_front();
 		return true;
 	}
+	if (press && k->role == FW89_ROLE_SOFT_LEFT) {
+		go_idle();
+		return true;
+	}
 	if (!n)
 		return true;
+	if (press && k->code == FW89_KC_STAR) {
+		close_app(run[sw_focus]);
+		sw_redraw();
+		return true;
+	}
 	switch (k->role) {
 		case FW89_ROLE_LEFT:
 		case FW89_ROLE_UP:
@@ -860,12 +876,6 @@ static bool sw_key(const struct fw89_key *k) {
 				user_open(run[sw_focus]);
 			}
 			show_front();
-			break;
-		case FW89_ROLE_SOFT_LEFT:
-			if (!press)
-				break;
-			close_app(run[sw_focus]);
-			sw_redraw();
 			break;
 		default:
 			break;

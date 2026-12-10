@@ -70,25 +70,6 @@ static void blink_cb(lv_timer_t *t) {
 		lv_obj_set_hidden(c, true);
 }
 
-static lv_obj_t *keycap(lv_obj_t *parent, const char *text, bool hold) {
-	lv_obj_t *k = ui_label(parent, UI_T_CAPTION_STRONG, UI_C_TEXT, text);
-	lv_obj_set_style_min_width(k, (UI_TYPE_CAPTION_SIZE * 3 + 1) / 2, 0);
-	lv_obj_set_style_pad_hor(k, (UI_TYPE_CAPTION_SIZE + 2) / 4, 0);
-	lv_obj_set_style_border_width(k, 1, 0);
-	lv_obj_set_style_border_color(k, ui_color(UI_C_TEXT2), 0);
-	lv_obj_set_style_radius(k, UI_RADIUS_S, 0);
-	lv_obj_set_style_text_align(k, LV_TEXT_ALIGN_CENTER, 0);
-	lv_obj_set_height(k, UI_TYPE_CAPTION_LINE + 1);
-	if (hold) {
-		/* An underlined key is held. */
-		lv_obj_t *bar = ui_box(k);
-		lv_obj_set_size(bar, LV_PCT(100), 1);
-		lv_obj_align(bar, LV_ALIGN_BOTTOM_MID, 0, 0);
-		ui_set_bg(bar, UI_C_ACCENT, LV_OPA_COVER);
-	}
-	return k;
-}
-
 /* The candidate cells' least width: with it, the stock's longest cycle (key 0: 15 characters)
    is one row or two even ones on both screens. */
 #define CELL_MIN ((UI_TYPE_BODY_SIZE * 19 + 10) / 20)
@@ -152,7 +133,7 @@ static void build_below(fw89_screen *s) {
 	for (unsigned i = 0; i < 6; i++) {
 		lv_obj_t *h = ui_row(e->below, UI_SPACE_S);
 		lv_obj_set_width(h, colw);
-		keycap(h, caps[i], i == 2 || i == 3);
+		ui_keycap(h, caps[i], i == 2 || i == 3);
 		lv_obj_t *t = ui_label(h, UI_T_CAPTION, UI_C_TEXT2, texts[i]);
 		lv_obj_set_flex_grow(t, 1);
 	}

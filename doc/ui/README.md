@@ -126,8 +126,10 @@ The three v1 apps are Music, Files and Settings. The idle screen and the main me
 - **Switcher keys:**
   - Left/Right (or Up/Down): choose.
   - Centre: switch.
-  - Left softkey *Close*: close the focused app; closing Music stops playback, and the queue is
-    kept.
+  - Left softkey *Idle*: to the idle screen; the apps keep running.
+  - `*`: close the focused app; closing Music stops playback, and the queue is kept. A line
+    with `*` boxed, as in the editor's key hints, says "to stop" (on the S75 in place of the
+    app's current screen).
   - BROWSER/PTT again: next card.
   - Right softkey or END: back.
   - With nothing running, it shows "No apps running".

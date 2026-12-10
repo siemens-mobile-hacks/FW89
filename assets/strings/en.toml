@@ -9,6 +9,8 @@
 name = "English"
 
 [ui]
+switcher_stop_hint = "to stop"
+idle = "Idle"
 back = "Back"
 cancel = "Cancel"
 options = "Options"

@@ -352,6 +352,8 @@ void ui_statusbar_update(lv_obj_t *bar);
 lv_obj_t *ui_header_create(
         lv_obj_t *parent, const char *title, bool data, const char *pill, lv_obj_t **counter);
 lv_obj_t *ui_softkeys_create(lv_obj_t *parent, const char *left, uint16_t icon, const char *right);
+/* A key in a box, as the editor's hints show it; hold underlines it (a held key). */
+lv_obj_t *ui_keycap(lv_obj_t *parent, const char *text, bool hold);
 void ui_softkeys_set(lv_obj_t *bar, const char *left, uint16_t icon, const char *right);
 
 lv_obj_t *ui_row_create(lv_obj_t *parent, const struct fw89_row *r, bool focused, bool sheet);
