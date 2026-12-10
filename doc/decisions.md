@@ -964,6 +964,8 @@ it must read GPIO3's pin function back again.
   quiet machine brings the emu tier down to its longest test (~6 min). `CHECK_JOBS=1` is the old
   serial behaviour. Shared inputs are built once in a preparation step; while jobs run
   (`FW89_CHECK_PARALLEL=1`) the build and flash tools refuse to write shared outputs.
+  *Amended 2026-12-10 (owner):* the default is half the cores (16 on this machine), for faster
+  iterations; `CHECK_TESTS` and `CHECK_BOARDS` run a subset of the emulator tests and boards.
 - Adding a test is one `emu_test [--alone] NAME BOARDS PATTERN SCRIPT ARGS` line (BRIEF.md,
   AGENTS.md). Only `nuttx-nsh` runs alone: its uptime check compares with the host clock.
 - Measured with 48 tests: 10–11 min wall at 8 jobs (emu 8:45), 62.5 min at 1 job; values match

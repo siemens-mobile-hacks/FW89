@@ -61,7 +61,12 @@ data matches the emulator binary. The bsp is read-only to FW89 (architecture §3
 scripts/check.sh               # all tiers
 scripts/check.sh lint          # one or more tiers by name: lint build host emu
 CHECK_JOBS=1 scripts/check.sh  # one job at a time, in table order (for debugging)
+CHECK_TESTS="settings idle" CHECK_BOARDS=el71 scripts/check.sh emu   # only these tests, one board
 ```
+
+`CHECK_TESTS` takes the names of `emu_tests` (space or comma separated); `emu_prepare` still
+builds everything they might share. `CHECK_BOARDS` limits the build and emulator tiers to the
+boards named.
 
 Each tier prints its output, then the summary lists every tier as PASS, FAIL or SKIP with its
 wall-clock time. The script exits non-zero if any tier fails.
@@ -75,7 +80,7 @@ wall-clock time. The script exits non-zero if any tier fails.
 
 ### Emulator tests in check.sh
 
-The emulator tier runs in two steps, each with up to `CHECK_JOBS` jobs at once (default 8):
+The emulator tier runs in two steps, each with up to `CHECK_JOBS` jobs at once (default: half the cores):
 
 1. **Prepare** (`emu_prepare`): everything the tests share is built first: the images of the
    build tier (skipped when that tier passed in the same run), the RAM-boot payloads, the ESN
@@ -132,7 +137,9 @@ longest test; 12 reach that floor again (47 tests: 5 min 59 s at 12 jobs against
 50 s at 8). **Why 8** all the same: an emulator test keeps at most about one core busy (QEMU's TCG
 thread plus the test script; the 5-minute load average stayed under 11 with 16 jobs), and other
 agents run their checks on the same machine, so 8 leaves them most of its 32 cores; `CHECK_JOBS=12`
-is there for a quiet machine. At 16 jobs the host's latency showed in the one check that compares
+is there for a quiet machine. Since 2026-12-10 the default is half the cores (16 here, the owner's
+choice for faster runs; the 60 tests then took about 6 min of build and prepare and 5–6 min of
+parallel tests, with the load under 8). At 16 jobs the host's latency showed in the one check that compares
 the phone with the host's clock: the NSH uptime ratio moved from 1.0000 ± 0.0004 to 1.006, against a
 1 % limit. That is why `nuttx-nsh` runs alone; alone it stayed within 0.9988–1.0014, while other
 checks ran on the machine.

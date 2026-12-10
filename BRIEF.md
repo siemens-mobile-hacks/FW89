@@ -82,7 +82,8 @@ original.
   - Boot both phones when your task touches anything board-specific.
 - **Checks:** run `scripts/check.sh` before you finish (once it exists, i.e. after T0.1). It must
   pass, or its failures must be explained in your report. It runs up to `CHECK_JOBS` jobs at once
-  (default 8; `CHECK_JOBS=1` runs one at a time, for debugging).
+  (default half the cores; `CHECK_JOBS=1` runs one at a time, for debugging). While iterating,
+  `CHECK_TESTS="name ..." CHECK_BOARDS=el71 scripts/check.sh emu` runs only the tests you touch.
 - **Adding an emulator test** is one line in `emu_tests` of `scripts/check.sh`:
   `emu_test NAME BOARDS PATTERN SCRIPT [ARGS...]` (check.sh adds `--board B --name <tree>-NAME-B`;
   log `build/check-emu-B-NAME.log`; `PATTERN` picks the lines it prints). The tests run in

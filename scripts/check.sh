@@ -3,8 +3,11 @@
 #
 # Runs FW89's checks in tiers and prints PASS, FAIL or SKIP for each.
 # Usage: scripts/check.sh [lint] [build] [host] [emu]   (no arguments: all tiers)
-# CHECK_JOBS=N: how many builds, host tests and emulator tests run at once (default 8, which
-# leaves room for other checks on the machine; 1 runs them one after another, in table order).
+# CHECK_JOBS=N: how many builds, host tests and emulator tests run at once (default: half the
+# cores; 1 runs them one after another, in table order).
+# CHECK_BOARDS="el71 s75": the boards the build and emulator tiers cover (default both).
+# CHECK_TESTS="NAME ...": only these emulator tests (the names of emu_tests below, for example
+# CHECK_TESTS="settings idle" scripts/check.sh emu); emu_prepare still builds everything.
 # Exits non-zero if any tier fails.
 
 # shellcheck disable=SC2329 # the tier_* functions are called as "tier_$tier"
@@ -13,11 +16,19 @@ cd "$(dirname "$0")/.." || exit 1
 
 readonly SKIP=77
 readonly ALL_TIERS=(lint build host emu)
-readonly JOBS=${CHECK_JOBS:-8}
+readonly JOBS=${CHECK_JOBS:-$(( $(nproc) / 2 > 0 ? $(nproc) / 2 : 1 ))}
 if ! [[ $JOBS =~ ^[1-9][0-9]*$ ]]; then
 	echo "check.sh: CHECK_JOBS must be a positive number, not '$JOBS'" >&2
 	exit 2
 fi
+readonly BOARDS=${CHECK_BOARDS:-el71 s75}
+for b in $BOARDS; do
+	if [ "$b" != el71 ] && [ "$b" != s75 ]; then
+		echo "check.sh: CHECK_BOARDS takes el71 and s75, not '$b'" >&2
+		exit 2
+	fi
+done
+readonly TESTS=${CHECK_TESTS//,/ }
 TREE=$(basename "$PWD")
 # make -j for each build, so that $JOBS builds at once use about every core.
 BUILD_J=$(( ($(nproc) + JOBS - 1) / JOBS ))
@@ -190,14 +201,15 @@ emu_prepare() {
 			test ! -d build/osmocom-src"
 		prepare "$board both" sh -c "python3 tools/fw89.py build --board $board --debug --telephony both ||
 			test ! -d build/osmocom-src"
-		# The debug mobile image's flash for the call on the Osmocom network (test/emu/gsmnet_call.py):
-		# the SIM reader's configuration on /data
+		# The debug mobile image (built here: flash does not build) and its flash for the call on the
+		# Osmocom network (test/emu/gsmnet_call.py), with the SIM reader's configuration on /data
 		if [ "$board" = el71 ]; then
 			prepare "el71 gsmnet-call" sh -c "d=build/check-gsmnet-call-el71; rm -rf \$d &&
 				mkdir -p \$d/data/telephony &&
 				sed 's/^ sim test\$/ sim reader/' tools/telephony/hostnet/cfg/mobile.cfg > \$d/data/telephony/mobile.cfg &&
-				{ python3 tools/fw89.py flash --board el71 --debug --telephony mobile --no-samples \
-					--data-dir \$d/data --out \$d/flash.bin || test ! -d build/osmocom-src; }"
+				{ { python3 tools/fw89.py build --board el71 --debug --telephony mobile -j $BUILD_J &&
+					python3 tools/fw89.py flash --board el71 --debug --telephony mobile --no-samples \
+					--data-dir \$d/data --out \$d/flash.bin; } || test ! -d build/osmocom-src; }"
 		fi
 	done
 	prepare host-tools sh -c 'cmake -S test/host -B build/host >/dev/null &&
@@ -384,7 +396,7 @@ queue_images() {
 	done
 }
 
-# Both boards' images, built at the same time.
+# The images of CHECK_BOARDS, built at the same time.
 tier_build() {
 	if ! command -v arm-none-eabi-gcc >/dev/null; then
 		echo "skipped: arm-none-eabi-gcc not found; run scripts/setup-toolchain.sh"
@@ -395,11 +407,12 @@ tier_build() {
 		return "$SKIP"
 	fi
 	local status=0 board what label
-	queue_images el71 build
-	queue_images s75 build
+	for board in $BOARDS; do
+		queue_images "$board" build
+	done
 	run_jobs || status=$?
 	[ "$status" -ne 130 ] || return 1
-	for board in el71 s75; do
+	for board in $BOARDS; do
 		for what in "${IMAGES[@]}"; do
 			label="build $board $what"
 			echo "$what image, $board: $(job_result "$label") (${JOB_TIME[$label]:-?} s)"
@@ -452,6 +465,7 @@ emu_test() {
 	fi
 	local name=$1 boards=$2 pattern=$3 board
 	shift 3
+	[ -z "$TESTS" ] || [[ " $TESTS " == *" $name "* ]] || return 0
 	if ((EMU_ALONE == 0)); then
 		EMU_NAMES+=("$name")
 		EMU_BOARDS_OF+=("$boards")
@@ -472,7 +486,7 @@ emu_test() {
 tier_emu() {
 	local board var status=0 i label log
 	EMU_BOARDS=
-	for board in el71 s75; do
+	for board in $BOARDS; do
 		var=FW89_FULLFLASH_${board^^}
 		if [ -z "${!var:-}" ]; then
 			echo "$board: skipped ($var not set)"
