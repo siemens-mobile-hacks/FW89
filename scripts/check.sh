@@ -155,6 +155,11 @@ emu_tests() {
 	# third_party/osmocom/port/nuttx/osmo_tun.c). The browser's loopback walk is the row above.
 	emu_test gprs-ip 'el71' '^(PASS|FAIL|SKIP|el71: (gprs|browser: (failed|loaded))|skipped)' \
 		test/emu/browser_test.py --no-build --gprs --name gprs-ip
+	# The traffic channel (platform/gsm-l1 l1_tch.c): the Osmocom network assigns a TCH/F and the
+	# image establishes it (ASSIGNMENT COMPLETE on FACCH, the SACCH both ways) and is released. The
+	# network's ports are fixed and it takes an emulator slot: alone, after the others.
+	emu_test --alone gsmnet-call 'el71' '^(PASS|FAIL|SKIP|el71: |gsmnet: |skipped)' \
+		test/emu/gsmnet_call.py --no-build
 }
 
 # What the emulator tests share, built before they run, at the same time (for the boards in
@@ -176,6 +181,15 @@ emu_prepare() {
 			test ! -d build/osmocom-src"
 		prepare "$board modem" sh -c "python3 tools/fw89.py build --board $board --debug --telephony modem ||
 			test ! -d build/osmocom-src"
+		# The debug mobile image's flash for the call on the Osmocom network (test/emu/gsmnet_call.py):
+		# the SIM reader's configuration on /data
+		if [ "$board" = el71 ]; then
+			prepare "el71 gsmnet-call" sh -c "d=build/run/$TREE-gsmnet-call-el71; rm -rf \$d &&
+				mkdir -p \$d/data/telephony &&
+				sed 's/^ sim test\$/ sim reader/' tools/telephony/hostnet/cfg/mobile.cfg > \$d/data/telephony/mobile.cfg &&
+				{ python3 tools/fw89.py flash --board el71 --debug --telephony mobile --no-samples \
+					--data-dir \$d/data --out \$d/flash.bin || test ! -d build/osmocom-src; }"
+		fi
 	done
 	prepare host-tools sh -c 'cmake -S test/host -B build/host >/dev/null &&
 		cmake --build build/host --target audiod_render amrtool pcmdec'
