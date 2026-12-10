@@ -173,10 +173,10 @@ index 0000000000..07f40a5b0d
 +endif
 diff --git a/fs/sieffs/sieffs_vfs.c b/fs/sieffs/sieffs_vfs.c
 new file mode 100644
-index 0000000000..687504192f
+index 0000000000..7bd8dca4d9
 --- /dev/null
 +++ b/fs/sieffs/sieffs_vfs.c
-@@ -0,0 +1,1296 @@
+@@ -0,0 +1,1311 @@
 +/****************************************************************************
 + * fs/sieffs/sieffs_vfs.c
 + *
@@ -603,7 +603,9 @@ index 0000000000..687504192f
 +
 +  if ((oflags & O_ACCMODE) != O_RDONLY)
 +    {
-+      sf->piece = fs_heap_malloc(fs->vol.chunk_size);
++      /* Two pieces: one to compose a record in, one for a piece that is not
++       * complete yet (sieffs_piece_size()). */
++      sf->piece = fs_heap_malloc(sieffs_piece_size(fs->vol.chunk_size));
 +      if (sf->piece == NULL)
 +        {
 +          fs_heap_free(sf);
@@ -822,15 +824,28 @@ index 0000000000..687504192f
 +/****************************************************************************
 + * Name: sieffs_vfs_sync
 + *
-+ * Description: fsync(). Every write is complete on the flash when it returns,
-+ * so there is nothing to flush; NuttX takes a file system without this as
-+ * refusing fsync.
++ * Description: fsync(). A piece that is not complete yet and the file's
++ * header wait in the driver until the file is closed; this writes them.
 + *
 + ****************************************************************************/
 +
 +static int sieffs_vfs_sync(FAR struct file *filep)
 +{
-+  return OK;
++  FAR struct inode *inode = filep->f_inode;
++  FAR struct sieffs_mountpt_s *fs = inode->i_private;
++  FAR struct sieffs_file_s *sf = filep->f_priv;
++  int ret;
++
++  ret = nxmutex_lock(&fs->lock);
++  if (ret < 0)
++    {
++      return ret;
++    }
++
++  ret = sieffs_errno(sieffs_flush(&sf->file));
++
++  nxmutex_unlock(&fs->lock);
++  return ret;
 +}
 +
 +/****************************************************************************

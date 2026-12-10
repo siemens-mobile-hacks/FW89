@@ -18,8 +18,8 @@ formatted on the host; the emulator executes programs and erases at once, so cou
 ## 1. The EL71's program regions
 
 The report's finding: littlefs with prog_size 16 makes 1,390 writes a real EL71 would refuse.
-sieffs on the EL71, whole scenario: **88,240 programs, 0 refused** by the report's replay
-(nortrace.py: 83,131 in control mode, 5,109 first programs of a region, each aligned at the
+sieffs on the EL71, whole scenario: **31,697 programs, 0 refused** by the report's replay
+(nortrace.py: 28,133 in control mode, 3,564 first programs of a region, each aligned at the
 region's first byte; none of its refused categories) and by the driver's own replay
 (`tools/trace-ops.py rules` in the sieffs repository). The layout is the reason, as the report
 says of the stock one: index entries and small records in the A halves, data in whole 1 KiB
@@ -27,33 +27,40 @@ regions programmed once. The driver's host simulator enforces the same rules ove
 
 ## 2. The scenario, phase by phase
 
-EL71 (157 blocks of 256 KiB). "Blocks" is `fw89 fs df` after the phase.
+EL71 (146 blocks of 256 KiB in use of 157; the rest stays in hand). "Blocks" is `fw89 fs df` after the phase.
 
 | Phase | littlefs: erases / programs (bytes) / refused | sieffs: erases / programs (bytes) | Blocks |
 |---|---|---|---|
-| first boot (samples) | 7 / 139 (127,008) / 12 | 0 / 605 (100,896) | 6 |
-| 20 volume changes | 0 / 80 (4,448) / 76 | 0 / 577 (15,504) | 6 |
-| wallpaper, 153,616 B | 1 / 154 (153,760) / 3 | 0 / 937 (167,840) | 7 |
+| first boot (samples) | 7 / 139 (127,008) / 12 | 0 / 566 (98,000) | 7 |
+| 20 volume changes | 0 / 80 (4,448) / 76 | 0 / 577 (15,504) | 7 |
+| wallpaper, 153,616 B | 1 / 154 (153,760) / 3 | 0 / 926 (167,520) | 7 |
 | rescan | 2 / 8 (4,016) / 4 | 0 / 36 (4,688) | 7 |
-| 120 s playback | 0 / 56 (8,256) / 48 | 0 / 1,308 (75,872) | 7 |
-| 3,000,000 B file | 12 / 2,932 (3,000,160) / 2 | 0 / **83,770 (10,641,504)** | 19 |
-| 2 app files | 2 / 9 (2,368) / 6 | 0 / 86 (8,800) | 19 |
-| 200 files of 100–4096 B | 116 / 822 (314,656) / 456; **full after 150** | 0 / 13,868 (1,451,520); all 200 | 21 |
+| 120 s playback | 0 / 56 (8,256) / 48 | 0 / 362 (12,928) | 7 |
+| 3,000,000 B file | 12 / 2,932 (3,000,160) / 2 | 0 / **17,586 (3,258,080)** | 19 |
+| 2 app files | 2 / 9 (2,368) / 6 | 0 / 47 (3,936) | 19 |
+| 200 files of 100–4096 B | 116 / 822 (314,656) / 456; **full after 150** | 0 / 5,791 (552,896); all 200 | 21 |
 | 200 volume changes | 4 / 846 (64,128) / 783 | 0 / 5,806 (181,536) | 19 |
 
-S75 (317 blocks of 128 KiB; no regions on its chips):
+S75 (295 blocks of 128 KiB in use of 317; no regions on its chips). One operation is one
+write-buffer load of its chip, 32 words:
 
 | Phase | littlefs: erases / programs (bytes) | sieffs: erases / programs (bytes) | Blocks |
 |---|---|---|---|
-| first boot | 7 / 495 (31,136) | 0 / 768 (38,112) | 12 |
-| 20 volume changes | 0 / 121 (4,448) | 0 / 632 (13,056) | 12 |
-| wallpaper | 1 / 731 (46,624) | 0 / 1,391 (74,512) | 12 |
-| rescan | 2 / 66 (4,016) | 0 / 128 (6,352) | 12 |
-| 120 s playback | 0 / 172 (8,896) | 0 / 1,787 (53,408) | 12 |
-| 3,000,000 B file | 23 / 46,881 (3,000,256) | 0 / **236,440 (11,260,944)** | 35 |
-| 2 app files | 2 / 41 (2,368) | 0 / 190 (8,176) | 35 |
-| 200 files of 100–4096 B | 162 / 7,140 (424,416); 160 blocks | 0 / 32,085 (1,410,416) | 39 |
-| 200 volume changes | 4 / 1,575 (64,128) | 0 / 6,478 (140,064) | 35 |
+| first boot | 7 / 495 (31,136) | 0 / 548 (26,320) | 11 |
+| 20 volume changes | 0 / 121 (4,448) | 0 / 632 (13,040) | 11 |
+| wallpaper | 1 / 731 (46,624) | 0 / 1,002 (51,264) | 12 |
+| rescan | 2 / 66 (4,016) | 0 / 95 (4,560) | 12 |
+| 120 s playback | 0 / 172 (8,896) | 0 / 505 (12,336) | 12 |
+| 3,000,000 B file | 23 / 46,881 (3,000,256) | 0 / **63,128 (3,253,264)** | 35 |
+| 2 app files | 2 / 41 (2,368) | 0 / 83 (3,168) | 35 |
+| 200 files of 100–4096 B | 162 / 7,140 (424,416); 160 blocks | 0 / 12,076 (507,664); all 200 | 38 |
+| 200 volume changes | 4 / 1,575 (64,128) | 0 / 6,524 (142,704) | 35 |
+
+An operation is one write-buffer load of the chip, or one single-word program: what
+`nortrace.py` counts, and what the stock firmware is counted in below. The driver writes whole
+pieces whatever the size of the calls (`sieffs/doc/differences.md`, W3), so these figures do not
+depend on how the application writes: before that, a file copied in 512 byte calls cost a record
+a call (the 3 MB file 83,770 on the EL71, 236,440 on the S75).
 
 ## 3. The report's issues, one by one
 
@@ -87,58 +94,61 @@ S75 (317 blocks of 128 KiB; no regions on its chips):
 
 The stock firmware of each phone, in the emulator on a copy of its dump, with the NOR trace; the
 files pushed over OBEX with sieobex into `Data:/Misc`, the trace cut at each phase. FFS_0 only
-(the stock firmware also writes FFS_1 at boot and from time to time). Not the same as the tables
-above in three ways: the stock `FFS_0` is 71 blocks on the EL71 and 222 on the S75 where the
-sieffs volume is 157 and 317; the files arrive as one OBEX stream, where FW89 writes its own
-loop; and the sieffs rows for the rewrites are the report's volume changes (the playback position
-and the settings), not 200 rewrites of one 300-byte file.
+(the stock firmware also writes FFS_1 at boot and from time to time). One operation is one
+write-buffer load (32 words on the S75's chip, up to 512 on the EL71's) or one single-word
+program, as in section 2. Not the same as the tables above in three ways: the stock `FFS_0` is
+71 blocks on the EL71 and 222 on the S75 where the sieffs volume is 157 and 317; the files
+arrive as one OBEX stream, where FW89 writes its own loop; and two rows have no phase in
+FW89's scenario, so the driver's figures for them are from the driver itself on a host simulator
+of the stock `FFS_0`'s size (`sieffs` `tests`).
 
-| Phase | Stock EL71: erases / programs (bytes) | sieffs EL71 | Stock S75 | sieffs S75 |
+| Phase | Stock EL71: erases / operations | Driver EL71 | Stock S75: erases / operations | Driver S75 |
 |---|---|---|---|---|
-| boot on the dump | 0 / 2,442 (176,186); 1 block erased 20 s later, 1,735 programs | nothing at mount | 1 / 1,597 (213,350) | nothing at mount |
-| wallpaper, 153,616 B | 0 / 1,835 (168,264) | 0 / 937 (167,840) | 1 / 1,153 (161,938) | 0 / 1,391 (74,512) |
-| 3,000,000 B file | 1 / **48,402 (3,680,548)** | 0 / 83,770 (10,641,504) | 25 / **25,265 (3,269,614)** | 0 / 236,440 (11,260,944) |
-| 2 app files | 0 / 75 (3,544) | 0 / 86 (8,800) | 0 / 44 (2,784) | 0 / 190 (8,176) |
-| 200 files of 100–4096 B | 0 / 13,116 (560,592) | 0 / 13,868 (1,451,520) | 4 / 9,329 (606,876) | 0 / 32,085 (1,410,416) |
-| 200 rewrites of a 300 B file | 1 / 7,248 (295,990) | see above | 1 / 3,578 (92,822) | see above |
-| all of it removed | 18 / 18,663 (695,412) | nothing written | 0 / 4,783 (19,408) | nothing written |
+| boot on the dump | 1 / 3,827 | 0 / 566 | 1 / 10,602 | 0 / 548 |
+| wallpaper, 153,616 B | 0 / 1,962 | 0 / 926 | 1 / 3,598 | 0 / 1,002 |
+| 3,000,000 B file | 1 / **51,075** | 0 / 17,586 | 25 / **74,150** | 0 / 63,128 |
+| 2 app files | 0 / 77 | 0 / 47 | 0 / 86 | 0 / 83 |
+| 200 files of 100–4096 B | 0 / 13,586 | 0 / 5,791 | 4 / 18,541 | 0 / 12,076 |
+| 200 rewrites of a 300 B file | 1 / 7,433 | 0 / 1,217 | 1 / 4,736 | 0 / 1,217 |
+| all of it removed | 18 / 19,204 | 0 / 3,903 | 0 / 5,089 | 0 / 3,903 |
 
-- **A big file costs the stock firmware a third of the bytes it costs sieffs**, and on the S75 a
-  ninth of the programs (25,265 against 236,440; 3.3 against 11.3 MB), on the EL71 a little over
-  half (48,402 against 83,770; 3.7 against 10.6 MB). The stock firmware writes a third more than
-  the file's bytes on the EL71 and a tenth more on the S75. sieffs rewrites each piece of a file
-  as a new record with its entry, and the header at every update, where the stock firmware
-  appends its 2048-byte records in three programs each. This is the widest gap found here; the
-  write path is what to work on next.
-- **The 200 small files take about the same number of programs** on the EL71 (13,116 and 13,868)
-  and fewer bytes on the stock side (560 KB against 1,451 KB); on the S75 the stock firmware
-  needs 9,329 programs against 32,085.
-- **The stock firmware erases while it writes**: 25 blocks for the 3 MB file on the S75, 4 for the
-  small files, where sieffs had room in hand and erased nothing. It reclaims when a block is full
-  rather than filling the volume first.
+- **The driver writes less than the stock firmware in every phase, on both phones**: a third of
+  its operations for the 3 MB file on the EL71, 85 % on the S75. The data of a 2,048 byte record
+  is 32 write-buffer loads to both; the stock firmware spends about 19 more a piece on the
+  record's entry, its part and the records above them, the driver 11.
+- **The firmware holds its header back too** (`sieffs/doc/stock-ffs.md`, W3): the header of the
+  3 MB file is written 89 times while it is written, about once per 16 pieces, not once per
+  request; the driver writes it once per open file.
+- **The stock firmware erases while it writes**: 25 blocks for the 3 MB file on the S75, 4 for
+  the small files, where sieffs had room in hand and erased nothing. It reclaims when a block
+  is full rather than filling the volume first.
 - **Free space as the phones tell it.** The stock EL71 reports 17,573,880 B and 6,435,064 B free on
-  its dump, the stock S75 27,085,295 and 8,747,819: the driver's `statvfs` now gives the same to
+  its dump, the stock S75 27,085,295 and 8,747,819: the driver's `statvfs` gives the same to
   the byte (`sieffs/doc/stock-ffs.md`, F13). The stock firmware counts a deleted file as free at
   once: after the removal on the S75 free space is exactly what it was, with no erase; on the
   EL71 45,772 B less, after 18 blocks erased.
 - **First boot on an empty FFS_0.** The stock firmware formats every block and builds its tree:
-  EL71 71 erases, 6,825 programs (419,838 B), done 10.3 s after reset, 251,764 B in use; S75 228
-  erases, 4,186 programs (210,206 B), 225,702 B in use. sieffs formats once (157 and 317 erases)
+  EL71 71 erases, 6,825 write-buffer loads, done 10.3 s after reset, 251,764 B in use; S75 228
+  erases, 4,186 write-buffer loads, 225,702 B in use. sieffs formats once (157 and 317 erases)
   and keeps an empty root; its first-boot row above is FW89's own files.
-- **Boot on a filled disk** costs the stock firmware 1,600 to 2,400 programs in its first
-  seconds, and a block now and then; sieffs reads at mount and writes nothing.
+- **Boot on a filled disk** costs the stock firmware thousands of operations in its first
+  seconds (3,827 on the EL71, 10,602 on the S75: its cleanup of blocks with deleted records),
+  and a block now and then; sieffs reads at mount and writes nothing.
 - Not comparable: the OBEX transfer itself ran at 10 KB/s (the 3 MB file in 4 min 44 s), which is
   the emulator's serial link and not the file system's speed.
 
+(A first count of the stock firmware's operations, in an earlier revision of this document, took
+a merged write of a record for one operation: 48,402 for the 3 MB file on the EL71 and 25,265 on
+the S75. The figures above are the write-buffer loads, the unit the driver is counted in.)
+
 ## 5. What is worse than littlefs, or not known
 
-- **Many small programs.** Every record is written in the stock's order of five programs, and
-  a write into a file rewrites the pieces it touches and the header: the 3 MB copy is 83,770
-  programs of 10.6 MB on the EL71 (littlefs: 2,932 of 3.0 MB; the stock firmware: 48,402 of
-  3.7 MB), 236,440 of 11.3 MB on the S75 (stock: 25,265 of 3.3 MB).
-  The bytes are 3.5 times the file's; the time on hardware is not measured (a word program is
-  64 µs and a full write buffer 2 ms by the CFI tables on the EL71, so most of it is command
-  overhead). The playback position saved every 30 s costs 1,308 programs where littlefs takes 56.
+- **Many small programs, still.** A record is written in the stock's order, and a write into a
+  file rewrites the pieces it touches: the 3 MB copy is 17,586 operations on the EL71 (littlefs:
+  2,932 of 3.0 MB; the stock firmware: 51,075), 63,128 on the S75 (littlefs: 46,881; stock:
+  74,150). The stock firmware writes 19 operations a piece besides the data's 32, the driver 11: there is room left on the S75, not much. The time on hardware is not measured (a
+  write-buffer load is 2 ms by the CFI tables on the EL71). The playback position saved every
+  30 s costs 362 operations where littlefs takes 56.
 - **Reclaims** were not reached by the scenario (nothing erased): a full volume's reclaim cost
   on hardware is unmeasured, and there is no wear levelling beyond the stock's (the least
   erased block is reclaimed first).
