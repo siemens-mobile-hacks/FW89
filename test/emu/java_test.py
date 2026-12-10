@@ -43,6 +43,7 @@ PY = sys.executable
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from key_log import QEMU_KEYS  # noqa: E402
+from uidemo import wait_registered  # noqa: E402
 
 GOLDENS = ROOT / 'test/emu'
 LONG_JAR = 'a-program-whose-name-is-too-long-for-java'  # 45 bytes with ".jar"
@@ -231,6 +232,8 @@ def main():
             tmp = ROOT / 'build/check' / f'java-{board}'
             tmp.mkdir(parents=True, exist_ok=True)
             actual = tmp / 'hello.png'
+            reg = wait_registered(name)
+            check(reg is None, f'java: {reg or "registered"}')
             check(shot(actual), 'java: screenshot')
             if a.update:
                 golden_dir.mkdir(parents=True, exist_ok=True)

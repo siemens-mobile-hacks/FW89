@@ -43,6 +43,12 @@ registers. `apps/` sees only `sdk/include/fw89` and POSIX. The full table is in
 
 - Testing is done in pmb887x-emu, on a copy of the user's fullflash. The original files are
   never written.
+- One image per board and build type, with every feature: no build variants (D66). A test runs
+  on the debug image unless it is about the release one.
+- Iterate quickly: build the board you changed and run the tests that cover the change; the
+  full `scripts/check.sh` and the regeneration of screenshot goldens wait for the end of a
+  major change ([doc/development.md](doc/development.md#checks)). No run longer than a few
+  minutes in the middle of the work.
 - Every emulator acceptance test is one `emu_test` line in `scripts/check.sh`. The tests run in
   parallel: each takes `--board`, `--name` and `--no-build`, builds nothing shared (shared
   inputs go into `emu_prepare`), writes only its own files and judges time by the phone's clock,

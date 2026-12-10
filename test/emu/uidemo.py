@@ -49,6 +49,26 @@ def emu_ok(*args):
     return subprocess.run(EMU + [str(a) for a in args], cwd=ROOT).returncode == 0
 
 
+REGISTERED = re.compile(rb'telephony: registered ')
+
+
+def wait_registered(name, timeout=90):
+    """Every image registers on the emulator's cell (D66), and the status bar's signal meter is
+    dim until it has: a screenshot is taken once the boot's stack ("telephony: start", the last
+    one in the log, so a restart is waited for again) has registered and the UI has drawn it (a
+    "ui: shown" after it). None, or what is missing."""
+    log = ROOT / 'build/run' / name / 'serial.log'
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        data = log.read_bytes() if log.exists() else b''
+        start = data.rfind(b'telephony: start ')
+        m = REGISTERED.search(data, start) if start >= 0 else None
+        if m and SHOWN.search(data, m.end()):
+            return None
+        time.sleep(0.2)
+    return f'no "telephony: registered" and redraw within {timeout} s'
+
+
 class Phone:
     def __init__(self, name, board):
         self.name = name
@@ -158,7 +178,9 @@ def walk(phone, a, rundir, failures, path):
         elif op == 'shot':
             out = rundir / f'{prefix}-{args[0]}.png'
             golden = ROOT / 'test/emu' / a.board / 'goldens' / f'{prefix}-{args[0]}.png'
-            if a.update_goldens:
+            if err := wait_registered(phone.name):
+                pass
+            elif a.update_goldens:
                 if emu_ok('shot', phone.name, out):
                     golden.parent.mkdir(parents=True, exist_ok=True)
                     shutil.copyfile(out, golden)

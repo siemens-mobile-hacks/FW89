@@ -1,10 +1,10 @@
 #
 # SPDX-License-Identifier: MIT
 #
-# The network stack (IPv4, TCP, UDP), the loopback device, the TUN the telephony modem app's
+# The network stack (IPv4, TCP, UDP), the loopback device, the TUN the telephony app's
 # APN hands its IP packets to (third_party/osmocom/port/nuttx/osmo_tun.c), a small IPv4 routing
 # table and the DNS client. Included by the fw89 configurations (fw89.defconfig's neighbours),
-# not by nsh, which brings its own. The modem app is the only user with a network beyond the
+# not by nsh, which brings its own. The telephony app is the only user with a network beyond the
 # loopback: its PDP context is a TUN device, registered when its APN starts and given its
 # address, the default route and the interface flag IFF_UP when the network accepts the context
 # (osmocom-bb's sm.c and apn_fsm.c, as on Linux).

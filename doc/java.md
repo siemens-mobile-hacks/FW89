@@ -16,7 +16,7 @@ keys.
 - So an image with the VM is a GPL-2.0 work. **The owner's decisions ([D61](decisions.md)):
   "for now just ship it in the image" (2026-12-09) and "every build should include phoneme"
   (2026-12-10).** Every image has the VM and is GPL-2.0 as a whole; About > Licenses says so.
-  FW89's own code stays MIT. Only a build with `--no-java` has no VM.
+  FW89's own code stays MIT. There is no build without the VM (D66).
 
 ## What is in the tree
 
@@ -26,7 +26,7 @@ keys.
 | FW89's build of it | `tools/java/build_phoneme.py` | cross-builds for ARM against NuttX's headers; the VM is an interpreter (no dynamic compiler), its class library is ROMized |
 | FW89's MIDP 2.0 | `services/java/midp/src` (71 sources), `tools/java/build_midp.py` → `/data/java/lib/midp20.jar` | runs on the phone |
 | The VM's host | `services/java`: `vm.c` (the `JVMSPI_*` contract, the slave-mode loop), `javacall.c`, `midp.c` (the MIDP natives), `javad.c` (the daemon on the bus), `frame.c` | runs programs, again in the same boot |
-| The SDK | `fw89/java.h` (SDK 0.8): run, stop, status, output, key, frame; `FW89_EV_JAVA` | in every image; in a `--no-java` build the calls fail with -ENOENT |
+| The SDK | `fw89/java.h` (SDK 0.8): run, stop, status, output, key, frame; `FW89_EV_JAVA` | in every image; without the VM (host builds) the calls fail with -ENOENT |
 | The app | `apps/j2me` ("Java"): the jars of `/data/java`; a CLDC program's output; a MIDlet's full-screen frame. Files opens a jar anywhere else (the card, any folder) here: it runs with the `.jad` beside it, and Back from its screen returns to Files | in every image, after the browser in the menu |
 | Tests | `test/java/*.jar` with `.jad` (`tools/java/build_midlets.py`); `test/host/java` (the host test with a golden); `test/emu/java_test.py` | on the phone and on the host |
 

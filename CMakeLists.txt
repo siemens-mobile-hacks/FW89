@@ -132,10 +132,6 @@ function(fw89_app name)
 	set_property(GLOBAL APPEND PROPERTY FW89_APPS ${name})
 endfunction()
 
-# Telephony (D30, S8.3): off by default, and then nothing below changes. "mobile" or "modem"
-# builds the Osmocom upper stack (third_party/osmocom) and that layer23 app into the image,
-# started by services/telephony; "both" (D64) is the mobile app with the modem app's GPRS stack
-# in it: GSM service and GPRS data in one image. A firmware with it is AGPL-3.0 as a whole.
 # RAM-boot payloads (tools/fw89.py build --ram, doc/ramboot.md): every layer sees FW89_RAMBOOT, as
 # hal/ and platform/ do through the NuttX board's Make.defs.
 option(FW89_RAMBOOT "RAM-boot payload" OFF)
@@ -148,24 +144,24 @@ if(FW89_RAMBOOT)
 	endif()
 endif()
 
-set(FW89_TELEPHONY OFF CACHE STRING "OFF, mobile, modem or both (tools/fw89.py build --telephony)")
+# Telephony (D30, S8.3, D64, D66): every image of tools/fw89.py has it, RAM-boot payloads too. The Osmocom upper stack (third_party/osmocom) with its one app, the mobile app
+# with the modem app's GPRS stack in it (GSM service and GPRS data), started by
+# services/telephony. A firmware with it is AGPL-3.0 as a whole.
+option(FW89_TELEPHONY "Link the Osmocom stack and services/telephony (every fw89.py image)" OFF)
 if(FW89_TELEPHONY)
-	if(NOT FW89_TELEPHONY MATCHES "^(mobile|modem|both)$")
-		message(FATAL_ERROR "FW89_TELEPHONY must be OFF, mobile, modem or both")
-	endif()
 	set(OSMO_PORT nuttx)
 	add_subdirectory(third_party/osmocom)
 endif()
 
-# J2ME (D16, D61): every tools/fw89.py build has it ("--no-java" leaves it out). It links
+# J2ME (D16, D61, D66): every tools/fw89.py build of FW89's userland has it. It links
 # phoneME's CLDC VM (GPL-2.0-only) as tools/java/build_phoneme.py built it into FW89_PHONEME
 # for this board, with javad (services/java), the VM's host. Such an image is GPL-2.0 as a
 # whole.
-option(FW89_JAVA "Link phoneME's CLDC VM and javad (every fw89.py build; --no-java leaves it out)" OFF)
+option(FW89_JAVA "Link phoneME's CLDC VM and javad (every fw89.py build of FW89's userland)" OFF)
 set(FW89_PHONEME "" CACHE PATH "tools/java/build_phoneme.py's output for this board")
 if(FW89_JAVA)
 	if(NOT FW89_PHONEME)
-		message(FATAL_ERROR "FW89_PHONEME is not set; built by tools/fw89.py, without --no-java")
+		message(FATAL_ERROR "FW89_PHONEME is not set; tools/fw89.py builds it")
 	endif()
 	add_compile_definitions(FW89_JAVA=1)
 	add_subdirectory(third_party/j2me)

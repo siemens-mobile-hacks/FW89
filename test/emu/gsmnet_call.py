@@ -3,8 +3,8 @@
 """A call on the Osmocom network: the traffic channel of platform/gsm-l1 (l1_tch.c).
 
 The emulator's built-in cell takes no calls (CM SERVICE REJECT), so the Osmocom network of
-tools/gsmnet/gsmnet.py is started (one cell, full-rate speech) and the telephony `mobile` debug
-image (the Osmocom stack, AGPL-3.0) boots against it with the emulator's virtual SIM
+tools/gsmnet/gsmnet.py is started (one cell, full-rate speech) and the debug image (with its
+Osmocom stack, as every image, D66) boots against it with the emulator's virtual SIM
 (IMSI 001010000001000). Once registered, `fw89 call dial 1001` makes the network assign a TCH/F:
 the image must take it (ASSIGNMENT COMPLETE: the SABM on the fast associated control channel and
 the network's UA), carry blocks both ways on it (and, when it lasts a period, on the slow one), and
@@ -63,9 +63,17 @@ def count(pattern, text):
 	return len(re.findall(pattern, text, re.M))
 
 
-def run(board, inst):
-	# inst: the instance's name; its flash.bin is emu_prepare's, outside the instance's directory
-	flash = ROOT / f"build/check-gsmnet-call-{board}" / "flash.bin"
+def run(board, inst, no_build):
+	# inst: the instance's name; its flash is outside the instance's directory, which
+	# emu.py start clears
+	flash = ROOT / "build/run" / f"{inst}-flash" / "flash.bin"
+	flash.parent.mkdir(parents=True, exist_ok=True)
+	fw89 = [sys.executable, str(ROOT / "tools/fw89.py")]
+	if not no_build and subprocess.run(fw89 + ["build", "--board", board, "--debug"], cwd=ROOT).returncode:
+		return ["the build failed"]
+	if subprocess.run(fw89 + ["flash", "--board", board, "--debug", "--no-samples", "--out", str(flash)],
+	                  cwd=ROOT, stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT).returncode:
+		return ["flash failed"]
 	failures = []
 	# The network: ours to stop only if this run started it.
 	started = net("status").returncode != 0
@@ -142,12 +150,8 @@ def main():
 		if not os.environ.get(f"FW89_FULLFLASH_{board.upper()}"):
 			print(f"{board}: skipped (FW89_FULLFLASH_{board.upper()} not set)")
 			continue
-		if not (ROOT / f"build/check-gsmnet-call-{board}" / "flash.bin").exists():
-			print(f"FAIL {board}: no flash.bin from emu_prepare")
-			ok = False
-			continue
 		ran += 1
-		failures = run(board, args.name)
+		failures = run(board, args.name, args.no_build)
 		for f in failures:
 			print(f"FAIL {board}: {f}")
 		if not failures:

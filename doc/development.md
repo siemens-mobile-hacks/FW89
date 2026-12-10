@@ -57,16 +57,32 @@ data matches the emulator binary. The bsp is read-only to FW89 (architecture §3
 
 ## Checks
 
+**Work in a quick loop; run the whole suite rarely.** While working, build the board you
+changed and run the one or two tests that cover the change, nothing longer than a few minutes:
+
+```sh
+python3 tools/fw89.py build --board el71 --debug                      # the image (about a minute)
+python3 test/emu/settings_test.py --board el71 --no-build             # one test, directly
+CHECK_TESTS="settings idle" CHECK_BOARDS=el71 scripts/check.sh build emu   # or through check.sh
+```
+
+The full `scripts/check.sh` (about ten minutes with `CHECK_JOBS=16`) runs only after major
+changes: a merge, a change across layers or boards, the end of a task before its handoff or
+a release. Never for a small fix or while diagnosing one. Screenshot goldens follow the same
+rule: an intended change of the screen is noted and its goldens are regenerated once, at the
+end of the work (`--update-goldens` of the tests involved), not after every step. Repeated
+runs to measure a rate (a boot loop, ten passes of a flaky test) belong at the end too, or to
+a diagnosis that needs them, kept as short as the question allows.
+
 ```sh
 scripts/check.sh               # all tiers
 scripts/check.sh lint          # one or more tiers by name: lint build host emu
 CHECK_JOBS=1 scripts/check.sh  # one job at a time, in table order (for debugging)
-CHECK_TESTS="settings idle" CHECK_BOARDS=el71 scripts/check.sh emu   # only these tests, one board
 ```
 
-`CHECK_TESTS` takes the names of `emu_tests` (space or comma separated); `emu_prepare` still
-builds everything they might share. `CHECK_BOARDS` limits the build and emulator tiers to the
-boards named.
+`CHECK_TESTS` takes the names of `emu_tests` (space or comma separated); the build tier and
+`emu_prepare` then make only what those tests need (`NEEDED_BY` in check.sh: most tests need
+only the debug image). `CHECK_BOARDS` limits the build and emulator tiers to the boards named.
 
 Each tier prints its output, then the summary lists every tier as PASS, FAIL or SKIP with its
 wall-clock time. The script exits non-zero if any tier fails.
@@ -74,7 +90,7 @@ wall-clock time. The script exits non-zero if any tier fails.
 | Tier | What | State |
 |---|---|---|
 | `lint` | `scripts/lint.py` over the repository, then its self-tests | implemented |
-| `build` | both board images, release and debug | for each board: the bare-metal image (`os/bare/build.sh`, T1.3), the NSH image (`fw89.py build --config nsh`) and FW89's image in release and debug (`fw89.py build [--debug]`), all eight at the same time; logs in `build/check-build-<board>-<what>.log`. Skipped without `arm-none-eabi-gcc` or fw89img's dependencies |
+| `build` | both board images, release and debug | for each board: the bare-metal image (`os/bare/build.sh`, T1.3), the NSH image (`fw89.py build --config nsh`) and FW89's image in release and debug (`fw89.py build [--debug]`, every feature in both: D66), all eight at the same time (with `CHECK_TESTS`, those the tests need); logs in `build/check-build-<board>-<what>.log`. Skipped without `arm-none-eabi-gcc` or fw89img's dependencies |
 | `host` | host tests, ctest over `test/host/` (`cmake -S test/host -B build/host`, `cmake --build build/host`, then `ctest -j`) | implemented: `test/host/tools/` (T0.2), `test/host/fw89img/` (T1.1), `test/host/boardgen/` (T1.2), `test/host/lib/` (T4.1), `test/host/media/` (T5.3), `test/host/flashmap/` and `test/host/mklfs/` (T3.1); more from T4.x, T5.x. After ctest, `scripts/coverage.py` reports the line coverage of `lib/` (gcov; target 80 %) |
 | `emu` | emulator tests, when `FW89_FULLFLASH_EL71` / `FW89_FULLFLASH_S75` are set | on each board whose fullflash is set, every test of the table `emu_tests` in `scripts/check.sh`, in parallel after a preparation step ([Emulator tests in check.sh](#emulator-tests-in-checksh)); logs in `build/check-emu-<board>-<name>.log` |
 
@@ -84,10 +100,10 @@ The emulator tier runs in two steps, each with up to `CHECK_JOBS` jobs at once (
 
 1. **Prepare** (`emu_prepare`): everything the tests share is built first: the images of the
    build tier (skipped when that tier passed in the same run), the RAM-boot payloads, the ESN
-   sidecar cache of each fullflash (`emu.py esn`), the telephony image of each board (`fw89.py build
-   --telephony mobile`; nothing fails when the Osmocom sources are absent), test/host's `audiod_render`, `amrtool` and
+   sidecar cache of each fullflash (`emu.py esn`), test/host's `audiod_render`, `amrtool` and
    `pcmdec`, `build/tools/mklfs`, the bsp's node_modules (`boot.sh --help`) and the card image
-   `build/check-card.img`. Logs: `build/check-emu-prepare-<what>.log`.
+   `build/check-card.img`. Logs: `build/check-emu-prepare-<what>.log`. With `CHECK_TESTS` only
+   what those tests need is made (`NEEDED_BY` in check.sh), in the build tier too.
 2. **Tests** (`emu_tests`): one line per test,
    ```sh
    emu_test [--alone] NAME BOARDS PATTERN SCRIPT [ARGS...]
@@ -728,18 +744,17 @@ by building both boards from a fresh clone with `http_proxy`, `https_proxy` and 
 to a closed port and `curl` and `wget` on `PATH` replaced by stubs that log and fail (network
 namespaces are not available in the container): no stub was called and nothing tried to connect.
 
-### Telephony builds (`--telephony`)
+### Telephony (in every image)
 
-D30's switch, from spike S8.3 ([spikes/S8.3-osmocom.md](spikes/S8.3-osmocom.md)):
-`--telephony mobile`, `--telephony modem` or `--telephony both` on `build`, `flash`, `run`
-and `clean` builds OsmocomBB's layer23 app with libosmo-gprs and libosmocore into the image. Such
-an image is AGPL-3.0 as a whole. Without the switch nothing below is read and the image is
-unchanged.
+D30's stack, from spike S8.3 ([spikes/S8.3-osmocom.md](spikes/S8.3-osmocom.md)), is in every
+image of FW89's userland since D66, flash images and RAM payloads, release and debug:
+OsmocomBB's layer23 with libosmo-gprs and libosmocore, as one app that does GSM service and
+GPRS (D64, **Both** below). Such an image is AGPL-3.0 as a whole. The build needs the Osmocom
+sources and stops with a hint without them.
 
 ```sh
 python3 tools/telephony/fetch_osmocom.py                      # sources into build/osmocom-src/
-python3 tools/fw89.py build --board el71 --telephony mobile   # build/el71-tel-mobile/
-python3 tools/fw89.py run --board el71 --telephony mobile --data-dir DIR --seconds 45
+python3 tools/fw89.py run --board el71 --debug --seconds 45   # registers on the emulator's cell
 ```
 
 - **Sources:** the fetch script takes libosmocore, libosmo-gprs and osmocom-bb shallowly at the
@@ -754,22 +769,20 @@ python3 tools/fw89.py run --board el71 --telephony mobile --data-dir DIR --secon
 - **Build:**
   - `third_party/osmocom/CMakeLists.txt` builds the stack, with the NuttX port in
     `third_party/osmocom/port/nuttx/`.
-  - `services/telephony` starts the app on `/data/telephony/<app>.cfg`; when the file is
+  - `services/telephony` starts the app on `/data/telephony/both.cfg`; when the file is
     missing it writes a default one on the first start (`DEFAULT_CONFIG` in
     `services/telephony/src/telephony.c`: the SIM through layer 1, any network, GSM 900/1800/1900,
-    a location update). `--data-dir DIR` with `telephony/mobile.cfg` or `telephony/modem.cfg`
-    replaces it. The emulator image with the stack:
-    `python3 tools/fw89.py flash --board el71 --telephony mobile`, then `tools/emu/emu.py start
-    tel --device siemens-el71 --flash build/el71-tel-mobile/flash.bin --serial` (or `fw89.py run
-    --board el71 --telephony mobile --seconds 600`): the idle screen shows the network and the
-    signal once registered.
+    a location update, the internet APN). `--data-dir DIR` with `telephony/both.cfg` replaces it.
+    In the emulator every image registers on the built-in cell about 9 s after the stack starts:
+    the idle screen shows the network and the signal once registered (screenshot tests wait for
+    it, `test/emu/uidemo.py` `wait_registered`).
   - The NuttX configuration gets `configs/telephony.defconfig` (eventfd, timerfd, constructors).
 - **Layer 1:** `platform/gsm-l1` ([doc/hw/gsm-l1.md](hw/gsm-l1.md)) is part of the telephony
-  images (`CONFIG_FW89_GSM_L1`) and passes its emulator test (`test/emu/gsm-l1/run.py`: cell
+  image (`CONFIG_FW89_GSM_L1`) and passes its emulator test (`test/emu/gsm-l1/run.py`: cell
   search, camping, RACH, the SDCCH/4 with SABM and UA). L1CTL reaches it through
-  `services/telephony/src/l1.c`, so in the emulator the `mobile` app finds the cell, camps and
+  `services/telephony/src/l1.c`, so in the emulator the app finds the cell, camps and
   performs a location update on the emulator's network (`python3 tools/fw89.py run --board el71
-  --telephony mobile --data-dir DIR --seconds 60`): the console shows
+  --debug --seconds 60`): the console shows
   `LOCATION UPDATING ACCEPT`, `MM IDLE, normal service` and the channel release. The serial
   console also shows `telephony: start`, the L1 traffic by message, the heap and the layer's
   counters every ten seconds. Layer23's thread and layer 1's worker run at SCHED_FIFO priority
@@ -812,33 +825,27 @@ python3 tools/fw89.py run --board el71 --telephony mobile --data-dir DIR --secon
   [telephony-plan.md](telephony-plan.md) (the owner, a shielded or licensed setup), and
   `no location-updating` in the configuration keeps the stack to receiving. The IMEI in the
   default is a test one (the phone's own is not read yet).
-  The `modem` app is a test app: it syncs to one channel (its `-a`, no cell search of its own,
-  an upstream FIXME), which the configuration names in a comment the VTY skips,
-  `! fw89-arfcn 512` (the emulator's built-in cell; the written default has it). With that it
-  reads the SIM, finds SI13, sends its CHANNEL REQUEST, gets the Immediate Assignment for its
-  uplink TBF, sends the Packet Resource Request, gets the Packet Uplink Assignment, registers
-  (`Attach success`) and activates its PDP context (`Rx SM Activate PDP Context Accept`), all
-  on the serving cell's packet timeslot: the PDCH layer 1 (`platform/gsm-l1/l1_pdch.c`,
+  **GPRS:** after the location update the app attaches and activates its PDP context
+  (`Attach success`, `Rx SM Activate PDP Context Accept`), all on the serving cell's packet
+  timeslot: the PDCH layer 1 (`platform/gsm-l1/l1_pdch.c`,
   [hw/gsm-l1-dsp.md](hw/gsm-l1-dsp.md) sequence 8) receives CS-1 blocks with CCH_RX every other
-  block and sends them with CCH_TX in the TPU frame after the air frame's. `test/emu/telephony.py
-  --gprs` (the `gprs` row of check.sh) runs it against the built-in cell and reads the layer's
-  report (`telephony: pdch tn 7 ul=1 rach_fn=830 armed=65 read=63 lost=2 tx=12 rts=142 ul_req=13
-  blocks=63 … tx_late=0 tx_full=0 preempted=0 control=3 dummy=0 tx_busy=0@0 tx_fail=0`): no
-  block dropped and no TBF timeout (`control`: the control blocks placed before the idle
-  frame; `telephony: pdch end …` repeats the counters at the channel's release). Debug images
-  also print each frequency search's outcome
+  block and sends them with CCH_TX in the TPU frame after the air frame's. The layer's report
+  (`telephony: pdch tn 7 ul=1 rach_fn=830 armed=65 read=63 lost=2 tx=12 rts=142 ul_req=13
+  blocks=63 … tx_late=0 tx_full=0 preempted=0 control=3 dummy=0 tx_busy=0@0 tx_fail=0`) shows
+  dropped blocks and TBF timeouts (`control`: the control blocks placed before the idle frame;
+  `telephony: pdch end …` repeats the counters at the channel's release). Debug images also
+  print each frequency search's outcome
   (`telephony: fbsb 512 fn=1093 result=0 try=0 start=2506 tick=0 counter=10 late=1 count=0
   reads=1 pos=-1 sch=0000,0000 outcome=0`: the FCCH start bit and tick, the frames cut, the SCH
   reads, the equalizer position; `result` 0 found, 1 not found, 2 bad SCH, 3 timeout), which
   tells a dead search (`result=3 try=1 start=0 counter=0 reads=0`, every try) from a lost cell.
-  With the `mobile` app the data path is the browser's (doc/browser.md: the TUN device, the
-  routes, the DNS servers of the context's PCO; `fw89 net status` shows `net: dns 10.0.2.3`
-  in the emulator) and the browser loads a page by address over GPRS.
-  The registration the bus carries is the GMM attach state (registered once the modem app has
-  attached, `osmo_l23_status.h`), the signal is layer 1's serving RXLEV, and the SIM's own
-  number (EF-MSISDN; the emulator's card has +999000000089) is published with it: the About
-  app shows it as its *Phone number* row, and `test/emu/telephony.py` opens About at the end
-  of its call pass and compares `goldens/telephony-about.png` under
+  The data path is the browser's (doc/browser.md: the TUN device, the routes, the DNS servers
+  of the context's PCO; `fw89 net status` shows `net: dns 10.0.2.3` in the emulator), and the
+  browser loads a page by address over GPRS.
+  The registration the bus carries is the mobility management's (`osmo_l23_status.h`), the
+  signal the cell selection's level, and the SIM's own number (EF-MSISDN; the emulator's card
+  has +999000000089) is published with it: the About app shows it as its *Phone number* row,
+  and `test/emu/telephony.py` opens About at the end of its last pass and compares `goldens/telephony-about.png` under
   `goldens/telephony-about.mask.png`, which leaves out the status bar's clock and the *Built*
   value (the time of the run and the image's commit; the release image has no test settings to
   fix them). `--update-goldens` rewrites the golden.
@@ -850,8 +857,7 @@ python3 tools/fw89.py run --board el71 --telephony mobile --data-dir DIR --secon
   sacch=<sent>/<received> bad=<n> ta=<n> fn=<n>`. `test/emu/gsmnet_call.py` (the `gsmnet-call` row,
   alone: it starts the Osmocom network) makes such a call. `--debug` images answer `fw89 call dial
   N` on the serial console; the keys of a locked keypad do not.
-  **Both (D64):** `--telephony both` (`build/el71-tel-both/`, the debug one
-  `build/el71-debug-tel-both/`) is the mobile app with the modem app's GPRS stack running in it:
+  **Both (D64):** the app is the mobile app with the modem app's GPRS stack running in it:
   one boot, one layer 1, one cell selection, GSM service and GPRS data at the same time. The
   mobile app owns the cell (search, camping, the system information, the reselections) and the
   circuit-switched side; the packet side is the modem app's code as it is (RLC/MAC, LLC, SNDCP,
@@ -865,15 +871,13 @@ python3 tools/fw89.py run --board el71 --telephony mobile --data-dir DIR --secon
   the side that asked for it (the layer does not say: the requests are counted); when the packet
   FSM has no transfer left, the packet channel is released and the camp goes on (the app's own
   re-sync of the layer 1 is not done). The service writes `both.cfg` (the mobile app's default
-  plus the modem app's APN) and starts the mobile app's `main`. The default configuration is
-  the same as the mobile one's with the APN. In the emulator, in one boot
-  (`test/emu/telephony.py --both`, check.sh's `gsm-gprs` row): the location update with the
+  plus the modem app's APN) and starts the mobile app's `main`. In the emulator, in one boot
+  (`test/emu/telephony.py`'s last pass, `--both` alone): the location update with the
   SIM's number on the console and in About, the GPRS attach and the PDP context, a page by
   address over GPRS (`http://10.0.2.2:18099/`, a server of the test on the host), a call
   dialled (the network assigns it a dedicated channel: `RR_EST_CNF` and CM SERVICE REQUEST;
-  the built-in cell then rejects it, as it does for the mobile app), the page again after the
-  call. A traffic channel needs the Osmocom network: `gsmnet-call` (above) shows its assignment
-  with the mobile image; the both image has not been run there yet.
+  the built-in cell then rejects it), the page again after the call. A traffic channel needs
+  the Osmocom network: `gsmnet-call` (above).
   **Not done in the both app:** a cell reselection is not told to GMM (no routing area update:
   the attach stays, a routing area change needs a re-attach by the timers); a transfer that is
   running when a dedicated channel is assigned is cut, since the dedicated channel takes the
@@ -882,7 +886,7 @@ python3 tools/fw89.py run --board el71 --telephony mobile --data-dir DIR --secon
   beside the packet channel, and reads the cell's blocks between the packet channel's blocks).
   **The held reset** (`services/telephony/src/l1.c`): a second full reset while one is held
   joins it. Before, it was given to the layer, the layer was reset, and the search that followed
-  was answered without one: the mobile image received nothing more after its first location
+  was answered without one: the image received nothing more after its first location
   updating (it asks for two resets, then the search).
   Not wired yet: the speech of a traffic channel, frequency hopping; the card's supply (PMIC) and presence
   input are open facts for hardware.
@@ -893,9 +897,8 @@ python3 tools/fw89.py run --board el71 --telephony mobile --data-dir DIR --secon
 ### Java (in every image)
 
 Every image of the `fw89` configuration has phoneME's CLDC 1.1 VM, FW89's MIDP 2.0 classes and
-javad (doc/java.md, D61: the owner wants the VM in every build). `--no-java` leaves them out;
-that build goes to `build/<board>[-debug]-nojava` and is not GPL-2.0. (`--config nsh` is
-NuttX's own image and has none of FW89, so it has no VM; the RAM boot image has it too.)
+javad (doc/java.md, D61, D66: every image has every feature). (`--config nsh` is NuttX's own
+image and has none of FW89, so it has no VM; the RAM boot image has it too.)
 
 **So every build needs JDK 8** (`/usr/lib/jvm/java-8-openjdk-amd64`, or `JDK_DIR`),
 **`gcc-multilib` and `g++-multilib`** (the generators are 32-bit host programs), besides

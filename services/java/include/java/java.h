@@ -9,7 +9,7 @@
  * (fw89/java.h).
  *
  * The VM is phoneME's CLDC HotSpot (GPL-2.0-only). The service is built with the FW89_JAVA
- * option, which every tools/fw89.py build sets but --no-java. Without the option only the
+ * option, which every tools/fw89.py build of FW89's userland sets. Without the option only the
  * output buffer exists and every request fails with -ENOENT (no endpoint answers).
  *
  * Bus: endpoint BUS_EP_JAVA (queue "java") answers

@@ -235,16 +235,15 @@ net: OK
   (`browser: loaded https://127.0.0.1:4443/ status=200 …`). The emulator's RTC always has the
   host's time and reports it as set, so a phone whose RTC was never set is the host tests'
   case. It ends with `httpd stop`. `--no-build` uses the build tier's image,
-  `--update-goldens` writes the goldens. `--gprs` uses the modem image and, after the loopback
-  part, fetches `https://example.com/` through the built-in cell's GPRS (check.sh's
+  `--update-goldens` writes the goldens. `--gprs`, after the loopback part, fetches `https://example.com/` through the built-in cell's GPRS (check.sh's
   `gprs-ip` row); with `FW89_GSMTAP` set in the environment the emulator also sends the air's
   frames as GSMTap to 127.0.0.1 (`tmp/gsmtap_collect.py`-style collectors listen there), for
   decoding the RLC/MAC blocks of a failed load.
 
 ```sh
-python3 tools/fw89.py build --board el71 --telephony modem --debug
-python3 tools/fw89.py flash --board el71 --telephony modem --debug --out tmp/flash-modem.bin --no-samples
-python3 tools/emu/emu.py start NAME --device siemens-el71 --flash tmp/flash-modem.bin --serial
+python3 tools/fw89.py build --board el71 --debug
+python3 tools/fw89.py flash --board el71 --debug --out tmp/flash-gprs.bin --no-samples
+python3 tools/emu/emu.py start NAME --device siemens-el71 --flash tmp/flash-gprs.bin --serial
 python3 tools/emu/emu.py serial NAME --send 'fw89 net status\r' --expect 'net: OK' --timeout 10
 python3 tools/emu/emu.py serial NAME --send 'fw89 browser fetch https://example.com/\r' --expect 'browser: OK'
 python3 tools/emu/emu.py serial NAME --send '\r' --expect 'browser: (loaded|failed)' --timeout 90

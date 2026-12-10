@@ -7,13 +7,12 @@
 # Inputs:
 #   FW89_OSMOCOM_SRC  the fetched sources (default build/osmocom-src)
 #   OSMO_PORT         nuttx (the firmware) or linux (host build, for the virtual layer 1)
-#   FW89_TELEPHONY    mobile, modem or both (the firmware's layer23 app); both builds l23_gprs
 #
 # Targets (static libraries): osmo_talloc, osmo_core, osmo_gsm (with osmo_gsm_algos linked
 # whole), osmo_vty, osmo_codec, osmo_isdn, osmo_gprs_{common,csn1,rlcmac,llc,sndcp,gmm,sm},
-# l23_common, l23_mobile, l23_modem, and for the "both" build l23_gprs (the modem app's GPRS
-# stack inside the mobile app); on NuttX l23_{mobile,modem,both}_main (main() renamed), on Linux
-# the programs osmo_mobile, osmo_modem and osmo_virtphy.
+# l23_common, l23_mobile; on NuttX l23_gprs (the modem app's GPRS stack inside the mobile app,
+# the firmware's one app, D64, D66) and l23_both_main (its main() renamed); on Linux l23_modem
+# and the programs osmo_mobile, osmo_modem and osmo_virtphy.
 #
 # Left out on purpose:
 #   crc16.c, isdnhdlc.c  GPL-2.0-only (copied from Linux); nothing the stack uses needs them
@@ -227,21 +226,14 @@ target_include_directories(l23_common PUBLIC "${l23}/include")
 target_link_libraries(l23_common PUBLIC osmo_vty osmo_gsm osmo_gprs_rlcmac osmo_gprs_llc
 	osmo_gprs_sndcp)
 if(OSMO_PORT STREQUAL "nuttx")
-	# Calls go through the mobile app's MNCC handler (l23_call.c); the modem app has none.
+	# Calls go through the mobile app's MNCC handler (l23_call.c).
 	target_sources(l23_common PRIVATE "${port}/l1ctl_inproc.c" "${port}/l23_status.c"
-		"${port}/l23_sim.c")
-	if(NOT FW89_TELEPHONY STREQUAL "modem")
-		target_sources(l23_common PRIVATE "${port}/l23_call.c")
-	else()
-		target_sources(l23_common PRIVATE "${port}/l23_call_none.c")
-	endif()
+		"${port}/l23_sim.c" "${port}/l23_call.c")
 	target_include_directories(l23_common PUBLIC "${port}/api")
-	if(FW89_TELEPHONY STREQUAL "both")
-		# The mobile app's l23_app_info has no TUN callback; the APNs take the modem app's
-		# (the one app_modem.c defines below under its own name).
-		set_source_files_properties("${l23}/src/common/apn.c" PROPERTIES COMPILE_DEFINITIONS
-			"l23_app_info=modem_app_info")
-	endif()
+	# The mobile app's l23_app_info has no TUN callback; the APNs take the modem app's (the one
+	# app_modem.c defines below under its own name).
+	set_source_files_properties("${l23}/src/common/apn.c" PROPERTIES COMPILE_DEFINITIONS
+		"l23_app_info=modem_app_info")
 endif()
 
 
@@ -251,15 +243,17 @@ osmo_lib(l23_mobile "${l23}/src/mobile" gsm322.c gsm480_ss.c gsm411_sms.c gsm48_
 	app_mobile.c)
 target_link_libraries(l23_mobile PUBLIC l23_common osmo_codec osmo_isdn)
 
-osmo_lib(l23_modem "${l23}/src/modem" app_modem.c gmm.c grr.c llc.c rlcmac.c sm.c sndcp.c vty.c)
-target_link_libraries(l23_modem PUBLIC l23_common osmo_gprs_gmm osmo_gprs_sm)
+if(NOT OSMO_PORT STREQUAL "nuttx")
+	osmo_lib(l23_modem "${l23}/src/modem" app_modem.c gmm.c grr.c llc.c rlcmac.c sm.c sndcp.c vty.c)
+	target_link_libraries(l23_modem PUBLIC l23_common osmo_gprs_gmm osmo_gprs_sm)
+endif()
 
-if(OSMO_PORT STREQUAL "nuttx" AND FW89_TELEPHONY STREQUAL "both")
+if(OSMO_PORT STREQUAL "nuttx")
 	# The modem app's GPRS stack inside the mobile app (port/nuttx/l23_gprs.c is the glue):
 	# the RLC/MAC, LLC, SNDCP, GMM and SM glue, the APN commands, and app_modem.c for what they
 	# share (app_data, the attach request, the TUN callback). What makes app_modem.c an app of
 	# its own (its l23_app_init, l23_app_info and layer3_app_reset) collides with the mobile
-	# app's, so those keep their names only for the modem build.
+	# app's, so those are renamed.
 	set(gprs_patch "${CMAKE_CURRENT_LIST_DIR}/patches/modem-gprs-in-mobile.patch")
 	# The patch (patches/modem-gprs-in-mobile.patch) gives the packet access a radio resource state
 	# of its own and the APN commands an install of their own; the patched copies are built, the
@@ -303,20 +297,11 @@ if(OSMO_PORT STREQUAL "nuttx" AND FW89_TELEPHONY STREQUAL "both")
 endif()
 
 if(OSMO_PORT STREQUAL "nuttx")
-	# Each app's main() becomes osmo_<app>_main(), which FW89 starts in a thread
+	# The app's main() becomes osmo_both_main(), which FW89 starts in a thread
 	# (services/telephony).
-	osmo_lib(l23_mobile_main "${l23}/src/mobile" main.c)
-	target_compile_definitions(l23_mobile_main PRIVATE main=osmo_mobile_main)
-	target_link_libraries(l23_mobile_main PUBLIC l23_mobile)
-	if(FW89_TELEPHONY STREQUAL "both")
-		osmo_lib(l23_both_main "${l23}/src/mobile" main.c)
-		target_compile_definitions(l23_both_main PRIVATE main=osmo_both_main)
-		target_link_libraries(l23_both_main PUBLIC l23_mobile l23_gprs)
-	endif()
-
-	osmo_lib(l23_modem_main "${l23}/src/common" main.c)
-	target_compile_definitions(l23_modem_main PRIVATE main=osmo_modem_main)
-	target_link_libraries(l23_modem_main PUBLIC l23_modem)
+	osmo_lib(l23_both_main "${l23}/src/mobile" main.c)
+	target_compile_definitions(l23_both_main PRIVATE main=osmo_both_main)
+	target_link_libraries(l23_both_main PUBLIC l23_mobile l23_gprs)
 else()
 	add_executable(osmo_mobile "${l23}/src/mobile/main.c")
 	target_link_libraries(osmo_mobile PRIVATE l23_mobile)

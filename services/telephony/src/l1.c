@@ -66,7 +66,6 @@ static struct gsm_l1_channel held_cell;
 static uint8_t held_bsic;
 static int16_t held_freq_err;
 static uint32_t held_resyncs; /* the resets answered without a search */
-static volatile uint8_t serving_rxlev; /* the serving cell's level, from its blocks */
 
 #ifdef FW89_DEBUG
 /*
@@ -319,8 +318,6 @@ static void on_ind(void *ctx, const struct gsm_l1_msg *ind) {
 		send_dl(L1CTL_DATA_CONF, ind);
 		break;
 	case GSM_L1_DATA_IND:
-		if (ind->data_ind.rx_level)
-			serving_rxlev = ind->data_ind.rx_level;
 #ifdef FW89_DEBUG
 		if (cell_block(ind))
 			cell_block_seen(ind);
@@ -927,9 +924,6 @@ uint32_t l1_dropped(void) {
 	return dropped;
 }
 
-uint8_t l1_serving_rxlev(void) {
-	return serving_rxlev;
-}
 
 void l1_report(void) {
 	static const char *const req_names[] = {"reset", "pm", "fbsb", "ccch_mode", "rach", "dm_est",

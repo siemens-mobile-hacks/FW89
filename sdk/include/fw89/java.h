@@ -5,8 +5,8 @@
  * with fw89_java_output(); FW89_EV_JAVA (fw89/bus.h) says there is some, that the state changed
  * (fw89_java_status()) or that a MIDlet flushed a new frame (fw89_java_frame()).
  *
- * Every image has the VM and is GPL-2.0 as a whole (D61); in a --no-java image
- * fw89_java_run() fails with -ENOENT.
+ * Every image has the VM (D61, D66); in a host build without it fw89_java_run() fails with
+ * -ENOENT.
  */
 #pragma once
 

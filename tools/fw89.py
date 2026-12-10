@@ -10,7 +10,6 @@
                       [--sdcard DIR|IMG] [--data-dir DIR] [--no-samples] [-- QEMU args]
   tools/fw89.py mklfs --board B [--debug] --out IMG [--dir DIR]
   tools/fw89.py clean [--board B] [--debug]
-  (build, flash, run and clean take --telephony mobile|modem and --no-java: doc/java.md)
 
 build (config fw89, the default), following doc/spikes/S0.1-nuttx.md:
   1. boardgen into OUT/gen;
@@ -33,15 +32,15 @@ and the firmware formats it at boot. flash writes OUT/flash.bin and OUT/data.lfs
 --out FILE that file, FILE's stem + -data.lfs and the staging directory FILE's stem +
 -data-staging (scripts/check.sh's tests, which run in parallel, each have their own).
 OUT is build/<board> (release) or build/<board>-debug (--debug, NuttX config fw89-debug).
---config nsh builds NuttX's own image with NSH for bring-up: OUT/nuttx-nsh.elf and .img.
-Every image has phoneME's CLDC 1.1 VM with javad (services/java), FW89's host of it (D61): the
-image is GPL-2.0 as a whole, which it ships as. tools/java/build_phoneme.py builds the VM into
-OUT/phoneme first (it needs JDK 8, a 32-bit host gcc and the arm-none-eabi toolchain).
---no-java leaves it out: OUT gets the suffix -nojava, and that image is not GPL-2.0.
-
---telephony mobile|modem builds the Osmocom upper stack and that layer23 app in (S8.3, D30; the
-image is then AGPL-3.0): OUT gets the suffix -tel-<app>, NuttX gets configs/telephony.defconfig,
-and the sources come from tools/telephony/fetch_osmocom.py. Without it nothing changes.
+--config nsh builds NuttX's own image with NSH for bring-up: build/<board>-nsh/nuttx-nsh.elf and .img.
+Every image has every feature (D66): there is one image per board and build type.
+It has phoneME's CLDC 1.1 VM with javad (services/java), FW89's host of it (D61):
+tools/java/build_phoneme.py builds the VM into OUT/phoneme first (it needs JDK 8, a 32-bit host
+gcc and the arm-none-eabi toolchain). It has the Osmocom upper stack with the layer23 app that
+does GSM service and GPRS (services/telephony, D30, D64): NuttX gets
+configs/telephony.defconfig, and the sources come from tools/telephony/fetch_osmocom.py. With
+both, the image is AGPL-3.0 as a whole. So do the RAM payloads (--ram); only the bring-up
+configurations nsh and bare have neither.
 --ram builds a RAM-boot payload for the bsp's boot.sh instead of a flash image (doc/ramboot.md,
 D38): OUT is build/<board>-ram[-debug], NuttX config fw89-ram[-debug], the payload
 OUT/fw89-<board>.bin. The build fails if the ELF has flash write or erase code
@@ -77,12 +76,12 @@ MIDP_DEST = 'java/lib/midp20.jar'
 SAMPLE_SUFFIXES = ('.mp3', '.m4a', '.wav', '.amr', '.flac', '.ogg')
 NUTTX_CONFIGS = ROOT / 'os/nuttx/boards/pmb887x/configs'
 NUTTX_PATCHES = ROOT / 'os/nuttx/patches'
-TELEPHONY_APPS = ('mobile', 'modem', 'both')
 TELEPHONY_FRAGMENT = NUTTX_CONFIGS / 'telephony.defconfig'
 OSMOCOM_SRC = ROOT / 'build/osmocom-src'
 VERBOSE = False
-TELEPHONY = None
+TELEPHONY = True
 JAVA = True
+CONFIG = 'fw89'
 RAM = False
 CARD_WRITE = False
 RAM_SAMPLES = False
@@ -128,9 +127,9 @@ def out_dir(board, debug):
             name += '-samples'
     if debug:
         name += '-debug'
-    if not JAVA:
-        name += '-nojava'
-    return ROOT / 'build' / (f'{name}-tel-{TELEPHONY}' if TELEPHONY else name)
+    if CONFIG == 'nsh':
+        name += '-nsh'  # NuttX's own image: none of FW89's userland, a tree of its own
+    return ROOT / 'build' / name
 
 
 def image_path(board, debug, config):
@@ -403,7 +402,7 @@ def build_fw89(board, debug, fresh, jobs):
          f'-DCMAKE_BUILD_TYPE={"Debug" if debug else "Release"}',
          f'-DFW89_BOARD={board}', f'-DFW89_OUT={out}', f'-DNUTTX_EXPORT={export}',
          f'-DNUTTX_HEAD_OBJ={head}', f'-DFW89_LDSCRIPT={ldscript}',
-         f'-DFW89_PYTHON={sys.executable}', f'-DFW89_TELEPHONY={TELEPHONY or "OFF"}',
+         f'-DFW89_PYTHON={sys.executable}', f'-DFW89_TELEPHONY={"ON" if TELEPHONY else "OFF"}',
          f'-DFW89_OSMOCOM_SRC={OSMOCOM_SRC}', f'-DFW89_RAMBOOT={"ON" if RAM else "OFF"}',
          f'-DFW89_RAMBOOT_CARD_WRITE={"ON" if CARD_WRITE else "OFF"}',
          f'-DFW89_RAMBOOT_SAMPLES={"ON" if RAM_SAMPLES else "OFF"}'] + java_args)
@@ -654,7 +653,7 @@ def cmd_clean(a):
 
 
 def main():
-    global VERBOSE, TELEPHONY, JAVA, RAM, CARD_WRITE, RAM_SAMPLES
+    global VERBOSE, TELEPHONY, JAVA, CONFIG, RAM, CARD_WRITE, RAM_SAMPLES
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0],
                                 formatter_class=argparse.RawDescriptionHelpFormatter,
                                 epilog='\n'.join(__doc__.splitlines()[2:]))
@@ -670,11 +669,6 @@ def main():
         if config:
             sp.add_argument('--config', choices=CONFIGS, default='fw89',
                             help='fw89 (default) or nsh (NuttX with NSH, for bring-up)')
-        sp.add_argument('--telephony', choices=TELEPHONY_APPS,
-                        help='build the Osmocom upper stack and this layer23 app in (AGPL-3.0)')
-        sp.add_argument('--no-java', dest='java', action='store_false',
-                        help='leave out the Java VM (every image has it otherwise, doc/java.md): '
-                             'build/<board>[-debug]-nojava')
         sp.add_argument('-j', '--jobs', type=int, default=os.cpu_count() or 4)
         sp.add_argument('-v', '--verbose', action='store_true', help='show every command\'s output')
 
@@ -729,24 +723,17 @@ def main():
                     help='only the debug directory')
     sp.add_argument('--release', dest='debug', action='store_false',
                     help='only the release directory')
-    sp.add_argument('--telephony', choices=TELEPHONY_APPS,
-                    help='the directories of a telephony build')
-    sp.add_argument('--no-java', dest='java', action='store_false',
-                    help='the directories of a build without the Java VM')
     sp.set_defaults(func=cmd_clean)
 
     a = p.parse_args()
     VERBOSE = getattr(a, 'verbose', False)
-    TELEPHONY = getattr(a, 'telephony', None)
-    JAVA = bool(getattr(a, 'java', True))
     RAM = getattr(a, 'ram', False)
     CARD_WRITE = getattr(a, 'card_write', False)
     RAM_SAMPLES = getattr(a, 'samples', False)
-    if TELEPHONY and (getattr(a, 'config', 'fw89') != 'fw89' or RAM):
-        sys.exit('fw89: error: --telephony applies to the fw89 flash configuration only')
-    # NuttX's own image (nsh) has none of FW89's userland, so it has no Java VM either.
-    if getattr(a, 'config', 'fw89') != 'fw89':
-        JAVA = False
+    # Every build of FW89's userland, flash image or RAM payload, has every feature (D66); NuttX's
+    # own image (nsh) and the bare first light have none of it.
+    CONFIG = getattr(a, 'config', 'fw89')
+    JAVA = TELEPHONY = CONFIG == 'fw89'
     if getattr(a, 'config', 'fw89') == 'bare' and a.cmd != 'build':
         sys.exit('fw89: error: --config bare is only built (os/bare/build.sh)')
     if CARD_WRITE and not RAM:

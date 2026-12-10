@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Builds phoneME's CLDC 1.1 VM for a board (doc/java.md): what every tools/fw89.py build links (but --no-java).
+"""Builds phoneME's CLDC 1.1 VM for a board (doc/java.md): what every tools/fw89.py build links.
 
   build_phoneme.py --board el71 --nuttx-include DIR --out DIR [-j N]
 

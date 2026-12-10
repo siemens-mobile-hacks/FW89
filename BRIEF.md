@@ -80,10 +80,14 @@ original.
   - Prefix instance names with your worktree name.
   - Stop every instance you start.
   - Boot both phones when your task touches anything board-specific.
-- **Checks:** run `scripts/check.sh` before you finish (once it exists, i.e. after T0.1). It must
-  pass, or its failures must be explained in your report. It runs up to `CHECK_JOBS` jobs at once
-  (default half the cores; `CHECK_JOBS=1` runs one at a time, for debugging). While iterating,
-  `CHECK_TESTS="name ..." CHECK_BOARDS=el71 scripts/check.sh emu` runs only the tests you touch.
+- **Checks:** while working, only the build of the board you changed and the tests that cover
+  the change (`CHECK_TESTS="name ..." CHECK_BOARDS=el71 scripts/check.sh build emu`, or the test
+  script itself with `--no-build`); nothing that takes more than a few minutes. Run the full
+  `scripts/check.sh` once before you finish a major change (a merge, a change across layers or
+  boards, the task's end): it must pass, or its failures must be explained in your report.
+  Regenerate screenshot goldens once, at the end, not while iterating. It runs up to
+  `CHECK_JOBS` jobs at once (default half the cores; `CHECK_JOBS=1` runs one at a time, for
+  debugging). doc/development.md, "Checks".
 - **Adding an emulator test** is one line in `emu_tests` of `scripts/check.sh`:
   `emu_test NAME BOARDS PATTERN SCRIPT [ARGS...]` (check.sh adds `--board B --name <tree>-NAME-B`;
   log `build/check-emu-B-NAME.log`; `PATTERN` picks the lines it prints). The tests run in
@@ -330,8 +334,8 @@ exactly these names.
   - Debug commands `fw89 card info|sum|raw`, `fw89 fs df [PATH]`.
   - Worktrees need `third_party/lvgl` initialised and `scripts/setup-toolchain.sh` run (fontTools,
     lv_font_conv) since T4.2.
-- **S8.3** (D33): telephony is `--telephony mobile|modem`, off by default. A default build must
-  stay unchanged: don't touch `third_party/osmocom/`, `services/telephony` or
+- **S8.3** (D33, D66): telephony is in every image (one app with GSM service and GPRS, D64);
+  there are no build variants. Don't touch `third_party/osmocom/`, `services/telephony` or
   `configs/telephony.defconfig` in v1 tasks unless a merge requires it.
 - **Flaky idle window:** `hal_log` lines go through syslog and can arrive after the `fw89_main:`
   lines that `printf` wrote later. Tests wait for every boot line they expect before a quiet window.

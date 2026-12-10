@@ -167,11 +167,6 @@ int telephony_status_start(void) {
 	pthread_t tid;
 	pthread_attr_t attr;
 
-#ifdef FW89_TELEPHONY_MODEM
-	/* The modem app's cell selection does not measure: the bars are the layer's level of
-	 * the serving cell. */
-	osmo_l23_set_serving_rxlev(l1_serving_rxlev);
-#endif
 	pthread_attr_init(&attr);
 	pthread_attr_setstacksize(&attr, 8192);
 	int ret = -pthread_create(&tid, &attr, status_thread, NULL);

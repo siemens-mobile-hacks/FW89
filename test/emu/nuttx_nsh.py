@@ -173,8 +173,7 @@ def check(a, base):
     board, config = a.board, a.config
     out = ROOT / 'build' / (f'{board}-debug' if a.debug else board)
     if config == 'nsh':
-        # NuttX's own image has no Java VM: fw89.py builds it into the -nojava directory.
-        out = out.with_name(out.name + '-nojava')
+        out = out.with_name(out.name + '-nsh')
     if not a.no_build:
         run([sys.executable, str(ROOT / 'tools/fw89.py'), 'build', '--board', board,
              '--config', config] + (['--debug'] if a.debug else []))

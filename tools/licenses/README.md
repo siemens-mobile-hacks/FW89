@@ -24,7 +24,7 @@ apps). The texts are the files as they are, except that:
 - The UI's fonts are shown in ASCII: `©` becomes `(c)` and so on; a line in another script (the
   Chinese and Japanese summaries in Cubic 11's licence) becomes one marker line.
 - Identical texts are stored once (the two PacketVideo decoders).
-- In an image with the Java VM (every build but `--no-java`) the entry of FW89 does not only
+- In an image with the Java VM (every FW89 image, D66) the entry of FW89 does not only
   say "MIT": its text starts with the statement that the image contains phoneME (GPL-2.0-only)
   and is therefore GPL-2.0 as a whole (D61), and the list shows "MIT; this image: GPL-2.0".
 

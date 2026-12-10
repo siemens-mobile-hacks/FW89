@@ -34,7 +34,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools/emu'))
 import audio  # noqa: E402
-from uidemo import EMU, FW89IMG, ROOT, Phone, emu_ok, run, walk  # noqa: E402
+from uidemo import EMU, FW89IMG, ROOT, Phone, emu_ok, run, wait_registered, walk  # noqa: E402
 
 TRACE = re.compile(r'^\[\s*([0-9.]+)\]\s+\[(\w+)\]\s+(READ|WRITE)\[\d\]\s+([0-9A-Fa-f]+):\s+'
                    r'([0-9A-Fa-f]+)')
@@ -207,7 +207,9 @@ def restart(phone, failures, label):
 def shot(phone, a, rundir, name, failures):
     out = rundir / f'settings-{name}.png'
     golden = ROOT / 'test/emu' / a.board / 'goldens' / out.name
-    if a.update_goldens:
+    if err := wait_registered(phone.name):
+        failures.append(f'{out.name}: {err}')
+    elif a.update_goldens:
         if emu_ok('shot', phone.name, out):
             golden.write_bytes(out.read_bytes())
         else:

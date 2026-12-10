@@ -7,7 +7,8 @@
 # cores; 1 runs them one after another, in table order).
 # CHECK_BOARDS="el71 s75": the boards the build and emulator tiers cover (default both).
 # CHECK_TESTS="NAME ...": only these emulator tests (the names of emu_tests below, for example
-# CHECK_TESTS="settings idle" scripts/check.sh emu); emu_prepare still builds everything.
+# CHECK_TESTS="settings idle" scripts/check.sh build emu); the build tier and emu_prepare then
+# make only what those tests need (NEEDED_BY). The quick loop while working (AGENTS.md).
 # Exits non-zero if any tier fails.
 
 # shellcheck disable=SC2329 # the tier_* functions are called as "tier_$tier"
@@ -155,23 +156,18 @@ emu_tests() {
 	# The browser (apps/browser, doc/browser.md): the network stack's loopback (fw89 net status),
 	# the test HTTP server (fw89 httpd) and the browser's walk with the test page over the
 	# loopback against test/emu/<board>/goldens/browser-*.png (the page, links, address, editor,
-	# 404, redirect, connection refused). --gprs adds the modem image and http://example.com/
+	# 404, redirect, connection refused). --gprs adds https://example.com/ over GPRS
 	# through slirp: 77 (SKIP) until the GPRS layer 1 brings the TUN up, so it is not on yet.
 	emu_test browser 'el71 s75' '^(PASS|FAIL|SKIP|(el71|s75): (gprs|browser: (failed|loaded))|skipped)' \
 		test/emu/browser_test.py --no-build
-	# telephony (services/telephony, when the Osmocom sources are there): the mobile app on
-	# platform/gsm-l1 registers on the built-in cell, and unlocks the SIM with its PIN; its image
-	# is prepared in emu_prepare, 77 is its skip without the sources
+	# telephony (services/telephony, D64, D66; 77 is its skip without the Osmocom sources): the
+	# debug image registers on the built-in cell and unlocks the SIM with its PIN; then one boot
+	# with the location update and the SIM's number, the GPRS attach and PDP context (the packet
+	# channel, platform/gsm-l1 l1_pdch.c), a page by address over GPRS, a call dialled to its
+	# dedicated channel, the page again, About. Its host server listens on 18099 (EL71) and 18098.
 	emu_test telephony 'el71 s75' '^(PASS|FAIL|SKIP|(el71|s75): |skipped)' test/emu/telephony.py --no-build
-	# GPRS on the packet channel (platform/gsm-l1 l1_pdch.c): the modem app's debug image
-	# attaches and activates a PDP context on the emulator cell (the same test, its GPRS pass).
-	emu_test gprs 'el71' '^(PASS|FAIL|SKIP|el71: |skipped)' test/emu/telephony.py --no-build --gprs --name gprs
-	# GSM service and GPRS in one image and one boot (D64, --telephony both): location update with
-	# the SIM's number, attach and PDP context, a page by address over GPRS, a call dialled to its
-	# dedicated channel, the page again, About. Its host server listens on 18099.
-	emu_test gsm-gprs 'el71' '^(PASS|FAIL|SKIP|el71: |skipped)' test/emu/telephony.py --no-build --both --name gsm-gprs
-	# HTTP through it: the browser loads http://example.com/ over the modem app's TUN (apps/browser,
-	# third_party/osmocom/port/nuttx/osmo_tun.c). The browser's loopback walk is the row above.
+	# HTTP over GPRS: the browser loads https://example.com/ over the telephony app's TUN
+	# (apps/browser, third_party/osmocom/port/nuttx/osmo_tun.c). The loopback walk is the row above.
 	emu_test gprs-ip 'el71' '^(PASS|FAIL|SKIP|el71: (gprs|browser: (failed|loaded))|skipped)' \
 		test/emu/browser_test.py --no-build --gprs --name gprs-ip
 	# The traffic channel (platform/gsm-l1 l1_tch.c): the Osmocom network assigns a TCH/F and the
@@ -190,35 +186,46 @@ emu_prepare() {
 		if [ "${RESULT[build]:-}" != PASS ]; then
 			queue_images "$board" emu-prepare
 		fi
-		prepare "$board ram-bare" python3 tools/fw89.py build --board "$board" --config bare --ram
-		prepare "$board ram-debug" python3 tools/fw89.py build --board "$board" --ram --debug \
-			-j "$BUILD_J"
+		needed ram-bare && prepare "$board ram-bare" python3 tools/fw89.py build --board "$board" \
+			--config bare --ram
+		needed ram-debug && prepare "$board ram-debug" python3 tools/fw89.py build --board "$board" \
+			--ram --debug -j "$BUILD_J"
 		# The ESN sidecar of the stock fullflash, which fw89img build-flash copies next to a flash.
 		var=FW89_FULLFLASH_${board^^}
-		prepare "$board esn" python3 tools/emu/emu.py esn "${!var}" --device "siemens-$board"
-		prepare "$board telephony" sh -c "python3 tools/fw89.py build --board $board --telephony mobile ||
-			test ! -d build/osmocom-src"
-		prepare "$board modem" sh -c "python3 tools/fw89.py build --board $board --debug --telephony modem ||
-			test ! -d build/osmocom-src"
-		prepare "$board both" sh -c "python3 tools/fw89.py build --board $board --debug --telephony both ||
-			test ! -d build/osmocom-src"
-		# The debug mobile image (built here: flash does not build) and its flash for the call on the
-		# Osmocom network (test/emu/gsmnet_call.py), with the SIM reader's configuration on /data
-		if [ "$board" = el71 ]; then
-			prepare "el71 gsmnet-call" sh -c "d=build/check-gsmnet-call-el71; rm -rf \$d &&
-				mkdir -p \$d/data/telephony &&
-				sed 's/^ sim test\$/ sim reader/' tools/telephony/hostnet/cfg/mobile.cfg > \$d/data/telephony/mobile.cfg &&
-				{ { python3 tools/fw89.py build --board el71 --debug --telephony mobile -j $BUILD_J &&
-					python3 tools/fw89.py flash --board el71 --debug --telephony mobile --no-samples \
-					--data-dir \$d/data --out \$d/flash.bin; } || test ! -d build/osmocom-src; }"
+		needed esn && prepare "$board esn" python3 tools/emu/emu.py esn "${!var}" --device "siemens-$board"
+	done
+	needed host-tools && prepare host-tools sh -c 'cmake -S test/host -B build/host >/dev/null &&
+		cmake --build build/host --target audiod_render amrtool pcmdec'
+	needed mklfs && prepare mklfs python3 -c 'import sys; sys.path[:0] = ["tools"]; import fw89; fw89.build_mklfs()'
+	# boot.sh installs the bsp's node_modules on its first run.
+	needed bsp-boot && prepare bsp-boot third_party/bsp/boot.sh --help
+	needed card-image && prepare card-image python3 test/fixtures/card/gen.py image build/check-card.img
+	return 0
+}
+
+# What the build tier and emu_prepare make, and the emulator tests that need it: '*' every test,
+# '!' every test but those listed (they build their own images). Without CHECK_TESTS everything
+# is made.
+declare -A NEEDED_BY=(
+	[bare]='bare-hello' [nsh]='nuttx-nsh' [release]='fw89-release'
+	[debug]='! bare-hello nuttx-nsh fw89-release haltest haltest-fail haltest-card gsm-sync gsm-l1'
+	[ram-bare]='ramboot' [ram-debug]='ramboot ramboot-mmc' [bsp-boot]='ramboot ramboot-mmc'
+	[esn]='*' [mklfs]='*' [host-tools]='audiod player flac-dsp idle'
+	[card-image]='haltest-card'
+)
+
+# needed WHAT: whether a test of CHECK_TESTS needs WHAT (always true without CHECK_TESTS).
+needed() {
+	local by=${NEEDED_BY[$1]} t
+	[ -n "$TESTS" ] && [ "$by" != '*' ] || return 0
+	for t in $TESTS; do
+		if [[ $by == '!'* ]]; then
+			[[ " ${by#!} " == *" $t "* ]] || return 0
+		elif [[ " $by " == *" $t "* ]]; then
+			return 0
 		fi
 	done
-	prepare host-tools sh -c 'cmake -S test/host -B build/host >/dev/null &&
-		cmake --build build/host --target audiod_render amrtool pcmdec'
-	prepare mklfs python3 -c 'import sys; sys.path[:0] = ["tools"]; import fw89; fw89.build_mklfs()'
-	# boot.sh installs the bsp's node_modules on its first run.
-	prepare bsp-boot third_party/bsp/boot.sh --help
-	prepare card-image python3 test/fixtures/card/gen.py image build/check-card.img
+	return 1
 }
 
 prepare() {
@@ -382,11 +389,13 @@ tier_lint() {
 
 # queue_images BOARD TIER: the images of the build tier for BOARD: the bare-metal image of T1.3
 # (os/bare/build.sh), NuttX's NSH image for bring-up and FW89's image in release and debug
-# (tools/fw89.py build). Logs: build/check-TIER-BOARD-WHAT.log.
+# (tools/fw89.py build; every feature in both, D66), those CHECK_TESTS needs (NEEDED_BY). Logs:
+# build/check-TIER-BOARD-WHAT.log.
 IMAGES=(bare nsh release debug)
 queue_images() {
 	local board=$1 tier=$2 what
 	for what in "${IMAGES[@]}"; do
+		needed "$what" || continue
 		set -- python3 tools/fw89.py build --board "$board" -j "$BUILD_J"
 		case $what in
 			bare) set -- os/bare/build.sh "$board" ;;

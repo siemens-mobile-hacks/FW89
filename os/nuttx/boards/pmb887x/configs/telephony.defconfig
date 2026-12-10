@@ -1,8 +1,8 @@
 #
 # SPDX-License-Identifier: MIT
 #
-# Telephony builds only (tools/fw89.py build --telephony, S8.3): appended to the build tree's
-# boardgen.defconfig, so the default configurations don't include it.
+# Every image of FW89's userland (tools/fw89.py, S8.3, D66; RAM payloads too): appended to the
+# build tree's boardgen.defconfig, so nsh doesn't include it.
 #
 # libosmocore sets up its global talloc contexts, select loop and algorithm tables in C
 # constructors: NuttX runs .init_array before the init task only with HAVE_CXXINITIALIZE (which

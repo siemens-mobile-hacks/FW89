@@ -17,12 +17,10 @@ dialog and the page screen); with the host's time, browser-https.walk loads the 
 time and reports it as set, so a phone whose RTC was never set is the host tests' case (the
 runner's --rtc not-set, apps.test_fetch). Goldens browser-https-*.png and browser-clock-*.png.
 
-With --gprs the image is the telephony modem image (--telephony modem: the Osmocom stack,
-AGPL-3.0) and, after the loopback part, https://example.com/ is fetched through the emulator's
-slirp network (DNS 10.0.2.3, telephony.defconfig): the TUN only has an address once the GPRS
-layer 1 (platform/gsm-l1) brings the PDP context up, so until then that step is "SKIP" and the
-test exits 77. That image's status bar shows the network, so the walk's screenshots are not
-compared there (--update-goldens still writes them). The instances are stopped; the serial log
+With --gprs, after the loopback part, https://example.com/ is fetched over GPRS through the
+emulator's slirp network (DNS 10.0.2.3, telephony.defconfig): the TUN only has an address once
+the GPRS layer 1 (platform/gsm-l1) brings the PDP context up, so until then that step is "SKIP"
+and the test exits 77. Shots are taken once the phone has registered (uidemo.wait_registered). The instances are stopped; the serial log
 is build/run/<name>/serial.log.
 
   test/emu/browser_test.py --board el71|s75 [--name N] [--no-build] [--update-goldens] [--gprs]
@@ -46,7 +44,7 @@ TLS_PORT = 4443
 SKIP = 77
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from uidemo import Phone, emu_ok, run  # noqa: E402
+from uidemo import Phone, emu_ok, run, wait_registered  # noqa: E402
 
 LOADED = re.compile(rb'browser: (loaded|failed) [^\r\n]*\r?\n')
 
@@ -115,8 +113,8 @@ def walk(phone, a, rundir, failures, file=WALK, port=80):
         elif op == 'shot':
             out = rundir / f'{prefix}-{args[0]}.png'
             golden = ROOT / 'test/emu' / a.board / 'goldens' / f'{prefix}-{args[0]}.png'
-            if a.gprs and not a.update_goldens:
-                pass  # the telephony image's status bar differs: its shots are not compared
+            if err := wait_registered(phone.name):
+                pass
             elif a.update_goldens:
                 if emu_ok('shot', phone.name, out):
                     golden.parent.mkdir(parents=True, exist_ok=True)
@@ -142,14 +140,13 @@ def walk(phone, a, rundir, failures, file=WALK, port=80):
 
 def check(a, base):
     failures = []
-    modem = a.gprs
-    out = ROOT / 'build' / (f'{a.board}-debug-tel-modem' if modem else f'{a.board}-debug')
-    telephony = ['--telephony', 'modem'] if modem else []
+    gprs = a.gprs
+    out = ROOT / 'build' / f'{a.board}-debug'
     if not a.no_build:
-        run(FW89 + ['build', '--board', a.board, '--debug'] + telephony)
+        run(FW89 + ['build', '--board', a.board, '--debug'])
     name = a.name or f'ui-browser-{a.board}'
     flash = out / 'flash-test-browser.bin'
-    if subprocess.run(FW89 + ['flash', '--board', a.board, '--debug'] + telephony + ['--base', base,
+    if subprocess.run(FW89 + ['flash', '--board', a.board, '--debug', '--base', base,
                            '--no-samples', '--out', str(flash)], cwd=ROOT, stdout=subprocess.DEVNULL,
                       stderr=subprocess.STDOUT).returncode != 0:
         return ['flash failed'], 'no flash'
@@ -199,8 +196,8 @@ def check(a, base):
                 https_failures.append(err)
         summary.append('https OK' if not https_failures else f'https {len(https_failures)} failure(s)')
         failures += https_failures
-        # Beyond the loopback: the TUN of the modem app and the slirp network.
-        if modem:
+        # Beyond the loopback: the telephony app's TUN and the slirp network.
+        if gprs:
             start = phone.size()
             if not emu_ok('serial', name, '--send', r'fw89 net status\r', '--expect', r'net: OK',
                           '--timeout', 10):
@@ -236,7 +233,7 @@ def main():
     p.add_argument('--update-goldens', action='store_true',
                    help='write the screenshots to the goldens instead of comparing')
     p.add_argument('--gprs', action='store_true',
-                   help='the modem image, and http://example.com/ through GPRS (77 without a GPRS layer 1)')
+                   help='also https://example.com/ over GPRS (77 without a GPRS layer 1)')
     a = p.parse_args()
     base = a.base or os.environ.get(f'FW89_FULLFLASH_{a.board.upper()}')
     if not base:

@@ -31,9 +31,3 @@ struct l23_status {
 /* The registration now, read from the app's state (which races the app's thread: fine for a
  * few bytes that are only displayed). Returns 0, or -ENOTCONN when no app runs. */
 int osmo_l23_status(struct l23_status *out);
-
-/*
- * The level of the serving cell as layer 1 receives it (0 to 63, GSM 05.08's RXLEV), for the
- * app whose cell selection does not measure (the modem app): asked whenever the status is read.
- */
-void osmo_l23_set_serving_rxlev(uint8_t (*rxlev)(void));

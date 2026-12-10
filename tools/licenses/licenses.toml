@@ -8,7 +8,7 @@
 #   license  the short licence the list shows under it
 #   files    the licence files shown, in order; {osmocom} is the fetched Osmocom sources
 #   when     always (default), regular or compact (the board's density: its fonts and icons),
-#            telephony (a --telephony build)
+#            telephony (an image with the Osmocom stack: every flash image)
 #   nuttx    the file is NuttX's LICENSE: only the sections of files the image links are kept
 #   apache_only  the file is a dual licence (Apache-2.0, then another one after a line of "="):
 #            only the Apache-2.0 part is shown, with FW89's choice of it

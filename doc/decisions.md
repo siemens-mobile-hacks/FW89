@@ -538,6 +538,7 @@ as far as the DSP command wrappers.
   `build/osmocom-src/`, FW89's own CMake and MIT port layer in `third_party/osmocom/`, local
   patches as files applied to copies at build time (as D28). Without the switch the image is
   unchanged. Pinned shallow submodules instead of the fetch script are G1's choice.
+  *(The switch is gone since D66: every image has the stack.)*
 - **Layer-1 interface:** layer23's L1CTL protocol over an in-process transport (ring buffer plus
   eventfd). `platform/gsm-l1` stays MIT with its own API; `services/telephony` translates. Layer 1
   must send `L1CTL_GPRS_UL_BLOCK_CNF` for every uplink GPRS block.
@@ -1116,7 +1117,7 @@ The owner's decisions of 2026-12-09 and 2026-12-10 are below. What runs and what
   linked with NuttX.
 - **The owner's decision (2026-12-10): "every build should include phoneme."** The VM is in
   every image: `tools/fw89.py build` has it by default, and `--no-java` is the opt-out (an
-  image without the VM, `build/<board>[-debug]-nojava`, which is not GPL-2.0). JDK 8 and the
+  image without the VM, `build/<board>[-debug]-nojava`, which is not GPL-2.0; removed by D66). JDK 8 and the
   32-bit host compilers are therefore what every build needs
   ([development.md](development.md), "Java (in every image)").
 - **What it does not change:** FW89's own code stays MIT ([LICENSE](../LICENSE)). Open is
@@ -1201,10 +1202,10 @@ GPRS): "Both".*
 - **Accepted by** `test/emu/telephony.py --both` (check.sh's `gsm-gprs` row): one boot with the
   location update, the SIM's number, GPRS attach and PDP context, a page by address over GPRS,
   a call dialled to its dedicated channel and the page again. The `mobile` and `modem` builds
-  stay as they were.
-- **Still missing**, in [development.md](development.md) "Telephony builds": the assignment of a
-  traffic channel in the both image (the built-in cell takes no calls to one; on the Osmocom
-  network D63 shows it with the mobile image), the routing area update after a cell
+  stay as they were *(until D66, which made "both" the only app)*.
+- **Still missing**, in [development.md](development.md) "Telephony (in every image)": the
+  assignment of a traffic channel in the both image (the built-in cell takes no calls to one; on
+  the Osmocom network D63 shows it with the mobile image), the routing area update after a cell
   reselection, and a transfer cut by a dedicated channel.
 
 ## D65. The CPU runs at 208 MHz on both phones
@@ -1221,3 +1222,30 @@ GPRS): "Both".*
   says the hardware runs it; the first hardware run of an image with this change confirms it.
 - The boot banners say `cpu=208`, and the HAL boot suite checks the new CGU values.
 
+## D66. One image per board and build type, with every feature
+
+*Owner, 2026-12-10: "Let's get rid of builds without telephony/gsm etc. All the builds we're
+testing should contain all the features. There are too many different builds now", and "RAM
+payload should build with the stack if possible".*
+
+- **Every image of FW89's userland has the Java VM and the telephony stack:** release and debug
+  flash images and the RAM-boot payloads. `tools/fw89.py` has no `--telephony` and no
+  `--no-java` any more; an image is `build/<board>` or `build/<board>-debug` (RAM payloads
+  `build/<board>-ram[-debug]`). Such an image is AGPL-3.0 as a whole (D30) and carries GPL-2.0
+  phoneME (D61).
+- **The telephony app is "both" (D64) alone:** the firmware builds no `mobile`-only or
+  `modem`-only app; their code paths in `services/telephony` and the port (the modem app's
+  fixed channel, its GMM-based status, `l23_call_none.c`) are removed. The host build of
+  layer23 (`tools/telephony/hostnet`) keeps Osmocom's own `mobile` and `modem` programs.
+- **The RAM payload fits:** 5.79 MB with the stack (EL71 debug), its image and .bss end at
+  0xA8613DA8, leaving about 9.9 MB of the 16 MiB SDRAM for the heap, against the stack's 1.4 MB
+  after registration. It still has no flash write code (`check_flash_free.py`). On a real phone
+  a RAM-booted image with a SIM registers on the network like a flashed one.
+- **What stays apart:** the bring-up configurations, NuttX's NSH image (`build/<board>-nsh`)
+  and `os/bare`'s first light, and the HAL test images, which are test harnesses, not FW89.
+- **Tests:** every emulator test runs on the debug image (the release one only for
+  `fw89-release`). Every image registers on the emulator's built-in cell, so a screenshot is
+  taken once the phone has registered (`test/emu/uidemo.py` `wait_registered`): the status bar
+  then always shows the same signal. `test/emu/telephony.py` runs the registration, the PIN and
+  the one-boot GSM and GPRS pass on both boards; check.sh's `gprs` and `gsm-gprs` rows are gone
+  into its `telephony` row.

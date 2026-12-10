@@ -101,7 +101,7 @@ An app may also have a console command of its own for debug builds, `command` in
 | `fs.h` | `/data` and `/card`; an app's files (`fw89_fs_app_path`: `/data/apps/<id>.<name>`), safe replacement (whole or in steps, never half-written after a power cut), opening with recovery; path helpers (join, name, parent, extension, within) |
 | `audio.h` | Playback control on audiod (open, play, pause, stop, seek, state), volume (15 steps on audiod's 0-20), equaliser presets, beeps |
 | `media.h` | The music library (mediad): views (songs, artists, albums, genres, folders, playlists and their songs, the queue), songs and groups with their tags, covers at the theme's sizes, paths; the queue: play a view from a song, play a file, play/pause, next, previous, jump, enqueue (next or last), remove, clear, shuffle, repeat; what is playing (`fw89_media_now`) |
-| `java.h` | Java: a jar's main class on the phone's CLDC 1.1 VM (`fw89_java_run`, `fw89_java_stop`, `fw89_java_status`), what it printed (`fw89_java_output`); `FW89_EV_JAVA` in `bus.h` (every image but `--no-java`, doc/java.md) |
+| `java.h` | Java: a jar's main class on the phone's CLDC 1.1 VM (`fw89_java_run`, `fw89_java_stop`, `fw89_java_status`), what it printed (`fw89_java_output`); `FW89_EV_JAVA` in `bus.h` (every image, doc/java.md) |
 | `tls.h` | A TLS 1.2/1.3 client for a socket of the app's (`fw89_tls_new`, `fw89_tls_open` in steps until the handshake is done, `fw89_tls_read`, `fw89_tls_write`, `fw89_tls_close`), the certificate verified against the phone's root bundle, the host name and the clock, with the reason when it refused (`fw89_tls_error`, `fw89_tls_error_text`); a root to trust until the next start (`fw89_tls_trust`); random bytes (`fw89_tls_random`). On Mbed TLS, with no thread of its own (doc/browser.md) |
 
 ### Where the phone's settings live
@@ -156,8 +156,8 @@ something, the major; `sdk/README.md` lists what each version added.
   and its code; `fw89_java_output` drains what the program printed; `fw89_java_key` gives a
   MIDlet a key; `fw89_java_frame_size` and `fw89_java_frame` copy the MIDlet's screen (RGB565)
   into a surface, for `fw89_screen_style(FW89_SCREEN_FULLSCREEN)` and `fw89_el_image`; each
-  new frame, output or state change is `FW89_EV_JAVA`. Every image has the VM; in a
-  `--no-java` build the calls fail with -ENOENT.
+  new frame, output or state change is `FW89_EV_JAVA`. Every image has the VM; without it (a
+  host build) the calls fail with -ENOENT.
 - **0.9** (Java from Files): `fw89_java_run`'s jar may be an absolute path anywhere
   (`FW89_JAVA_PATH_MAX` in `java.h`): Files runs a jar on the card that way.
   `fw89_app_set_label` (`FW89_APP_LABEL_MAX`) in `app.h`: the name the switcher shows for a
