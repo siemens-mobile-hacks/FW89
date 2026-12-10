@@ -57,6 +57,8 @@ static uint8_t reset_type; /* the reset type layer23 last asked for, echoed in t
 static uint32_t sched_resets; /* scheduler resets, confirmed without touching the layer */
 /* A full reset while camped, held for the FBSB_REQ that follows (the cell the layer is on). */
 static bool reset_held;
+static unsigned int held_resets; /* the full resets the held one answers: the mobile app asks for
+                                  * two in a row when a dedicated channel is released */
 static struct gsm_l1_channel held_cell;
 static uint8_t held_bsic;
 static int16_t held_freq_err;
@@ -232,7 +234,8 @@ static void pdch_end_report(void) {
 static int queue(const struct gsm_l1_msg *req);
 
 /* The held reset goes to the layer after all: another request came before the search, or the
- * search is for another cell. */
+ * search is for another cell. One reset of the layer answers them all; the others get their
+ * confirmations here. */
 static void flush_reset(void) {
 	struct gsm_l1_msg m;
 
@@ -242,6 +245,10 @@ static void flush_reset(void) {
 	memset(&m, 0, sizeof(m));
 	m.type = GSM_L1_RESET_REQ;
 	(void)queue(&m);
+	for (unsigned int i = 1; i < held_resets; i++)
+		send_l23(L1CTL_RESET_CONF, 0, &(struct l1ctl_reset){.type = reset_type},
+		         sizeof(struct l1ctl_reset));
+	held_resets = 0;
 }
 
 static void on_ind(void *ctx, const struct gsm_l1_msg *ind) {
@@ -533,6 +540,14 @@ static int from_l23(void *data, const uint8_t *msg, size_t len) {
 			send_l23(L1CTL_RESET_CONF, 0, req, sizeof(*req));
 			return 0;
 		}
+		/* A second full reset while one is held joins it. Given to the layer instead, as it was,
+		 * the layer was reset and then told to be on the cell it was no longer on: the search
+		 * that followed was answered without one, and nothing was received any more (the mobile
+		 * app after its first location updating asks for two resets, then the search). */
+		if (reset_held) {
+			held_resets++;
+			return 0;
+		}
 		flush_reset();
 		/* The modem app re-syncs to the cell after every packet channel release (its GRR
 		 * sends RESET_REQ and FBSB_REQ, for the CalypSo layer 1's sake), which here costs a
@@ -541,6 +556,7 @@ static int from_l23(void *data, const uint8_t *msg, size_t len) {
 		 * (l1_fbsb_shortcut). */
 		if (gsm_l1_camped(&held_cell, &held_bsic, NULL, &held_freq_err)) {
 			reset_held = true;
+			held_resets = 1;
 			return 0;
 		}
 		m.type = GSM_L1_RESET_REQ;
@@ -582,7 +598,9 @@ static int from_l23(void *data, const uint8_t *msg, size_t len) {
 			ul_slotmask = dl_slotmask = 0;
 			struct l1ctl_reset res = {.type = reset_type};
 
-			send_l23(L1CTL_RESET_CONF, 0, &res, sizeof(res));
+			for (unsigned int i = 0; i < held_resets; i++)
+				send_l23(L1CTL_RESET_CONF, 0, &res, sizeof(res));
+			held_resets = 0;
 			(void)gsm_l1_camped(&held_cell, &held_bsic, &fn, &held_freq_err);
 			send_fbsb_conf(&held_cell, held_bsic, fn, held_freq_err, GSM_L1_FBSB_OK);
 			replay_bcch(fn);
