@@ -1118,3 +1118,31 @@ each one is written down with the fact it answers.*
 *Why:* the web emulator is how the owner tests GPRS; the stock firmware shows the same cell
 works with real stacks (the gap report), so these are the emulator's limits, not the phone's.
 
+## D63. One image with GSM service and GPRS: the mobile app with the modem app's GPRS stack in it
+
+*Owner, 2026-12-10, on being shown the two separate images (mobile: the number, calls; modem:
+GPRS): "Both".*
+
+- **`--telephony both`** builds OsmocomBB's `mobile` app (MM, CC: the registration with the
+  SIM's number, calls) with the GPRS stack of its `modem` app (RLC/MAC, LLC, SNDCP, GMM, SM and
+  the GPRS radio resource FSM of `src/modem`) running in the same process, on the same layer 1
+  and under the mobile app's cell selection. The two other ways were weighed: MM and CC into
+  the modem app means its own cell selection and RR too (`gsm322.c`, `gsm48_rr.c`: the largest
+  part of the mobile app, and the modem app has no cell search of its own); two processes in one
+  image would both own the layer 1 and both reset it.
+- **Upstream's code is used as it is**; what joins the two is FW89's own
+  (`third_party/osmocom/port/nuttx/l23_gprs.c`) and one patch the build applies to copies
+  (`patches/modem-gprs-in-mobile.patch`), in the way of the virtphy patch: the fetched tree is
+  kept. The patch changes nothing for the modem app alone.
+- **The circuit-switched side owns the cell and wins the channel:** the packet FSM gets the
+  serving cell's blocks from in front of the mobile RR, each RACH confirmation goes to the side
+  that asked, and the packet channel is released without the app's re-sync of the layer 1.
+- **Accepted by** `test/emu/telephony.py --both` (check.sh's `gsm-gprs` row): one boot with the
+  location update, the SIM's number, GPRS attach and PDP context, a page by address over GPRS,
+  a call dialled to its dedicated channel and the page again. The `mobile` and `modem` builds
+  stay as they were.
+- **Still missing**, in [development.md](development.md) "Telephony builds": the assignment of a
+  traffic channel (the built-in cell takes no calls to one: the Osmocom network, which this host
+  cannot run), the routing area update after a cell reselection, and a transfer cut by a
+  dedicated channel.
+

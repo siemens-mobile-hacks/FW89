@@ -102,6 +102,10 @@ in the request; G3 and G4 need the Osmocom network. The order of G2–G4 is deci
   panic hook (`exit()`/`abort()` in layer23), then the layer-1 bridge. G2 needs a combined
   GSM+GPRS app (upstream has two separate programs), NuttX networking with a TUN-like device, DNS
   and a GGSN in the host network. Upper-layer effort: G1 8–10 tasks, G2 15–25, G3 4–6, G4 4–6.
+  The combined app exists since 2026-12-10 ([D63](decisions.md)): `--telephony both` is the
+  mobile app with the modem app's GPRS stack in it, one boot with GSM service and GPRS data
+  (registration with the SIM's number, a page over GPRS, a call dialled).
+  [development.md](development.md), "Telephony builds", says what it does not do yet.
 
 ## 5. Risks
 

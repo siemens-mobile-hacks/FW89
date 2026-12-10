@@ -26,10 +26,21 @@ Licences (from the file headers; full inventory in doc/spikes/S8.3-osmocom.md):
   talloc        LGPL-3.0-or-later
 A firmware built with telephony is AGPL-3.0 as a whole (D30).
 
-Local changes: none to upstream files. Everything FW89 needs is here, MIT:
+Local changes: none to the fetched tree. The "both" build applies one patch to its copies of
+osmocom-bb (patches/modem-gprs-in-mobile.patch, git apply in CMakeLists.txt), as the host build
+does with patches/virtphy-ul-block-cnf.patch:
+  modem/grr.c    the packet access keeps its own request reference and state (it used the
+                 circuit-switched RR's ms->rrlayer, which the mobile app owns)
+  modem/vty.c    modem_vty_apn_init(): the APN commands and their node on their own
+  modem/vty.h    its declaration; MODEM_APN_NODE gives the node its number when the mobile app's
+                 five nodes start where the modem app's APN node does
+Everything FW89 needs is here, MIT:
   CMakeLists.txt        the build, with the source lists and per-file compile options
   port/linux/config.h   config.h for the host build
   port/nuttx/           config.h, osmo_nuttx.h (forced include), osmo_port.c (stubs and
                         replacements), l1ctl_inproc.c and api/osmo_l1ctl_inproc.h (in-process
                         L1CTL), include/ (Linux and telnet header shims)
   port/talloc/replace.h the minimal libreplace talloc.c needs
+In port/nuttx/ for the both build: l23_gprs.c (the modem app's GPRS stack inside the mobile
+app, doc/decisions.md D63), api/osmo_l23_pdp.h, l23_pdp.c (the PDP context's PCO and the SNDCP
+cap). The firmware with either app is AGPL-3.0 as a whole.
