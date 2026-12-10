@@ -64,9 +64,6 @@
 #include <osmocom/vty/command.h>
 #include <osmocom/vty/vty.h>
 
-/* app_modem.c of the modem app, built into l23_gprs (third_party/osmocom/CMakeLists.txt). */
-extern const struct l23_app_info modem_app_info;
-
 int osmo_l23_gprs_pdch_release(struct osmocom_ms *ms);
 
 /* The APN node comes after the mobile app's last one (MODEM_APN_NODE, third_party/osmocom/
