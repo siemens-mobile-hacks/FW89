@@ -1,14 +1,16 @@
 // SPDX-License-Identifier: MIT
 // Layout of FW89's DSP FLAC decoder (dsp/flac/flac.asm; doc/audiod-decoders.md "FLAC on the DSP").
-// Code from P:1A5E (D22); data in XRAM D:0080-3A83, which boot and PCM playback leave alone
-// (doc/hw/dsp-memory-map.md fact 20); one slice's PCM in shared RAM.
+// Code from P:1A5E (D22); data in XRAM D:0A00-2A5F and D:3800-3A7F, which boot, PCM playback and
+// the GSM layer 1 leave alone (doc/hw/dsp-memory-map.md facts 24 and 25); one slice's PCM in shared
+// RAM.
 
 .equ FW89_CODE 1A5E			// loaded with WRITE_PROG after the BRANCH
 .equ ROUTE_FLAC_FRAME 1FE4		// trampoline of ID 53: P:1FC0 + 2 * (53 - 35)
 .equ ROUTE_FLAC_RUN 1FE6		// trampoline of ID 54
 
-.equ CH0 0080				// first channel's samples, low halves (4608 words)
-.equ FRAME 1280				// the frame, big-endian words (9600 words, to D:37FF)
+.equ CH0 0A00				// first channel's samples, low halves (4608 words)
+.equ FRAME 1C00				// the frame, big-endian words (3680 words)
+.equ FRAME_END 2A60
 .equ STATE_PAGE 0038			// variables and tables, D:3800-38FF
 .equ MASK 3810				// MASK[i] = 0xFFFF >> i, i = 0..15
 .equ MASK16 3820			// MASK + 16

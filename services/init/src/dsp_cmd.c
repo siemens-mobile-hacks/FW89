@@ -4,6 +4,10 @@
  * 44.1 kHz mono through platform/dsp.
  * fw89 dsp-info [flac-reset]: mask ID, stream hash, pipe, PCM and DSP FLAC decoder statistics.
  * fw89 dsp-power down|wake: PW_DOWN and the wake-up.
+ * fw89 dsp-mem fill|check|nonzero|read|pread ADDR COUNT (hex) | flac-code: probes of the DSP's
+ * memories (doc/hw/dsp-memory-map.md facts 24, 25): fill writes a pattern of the address, check
+ * and nonzero print the runs that differ from it or from 0 ("dsp-mem: changed D:a-b"), read and
+ * pread dump D- or P-space, flac-code reads FW89's DSP code back. fill overwrites whatever is there.
  * fw89 w2182-audio: S75 bring-up (doc/hw/w2182.md, "Audio"): a 2 s 880 Hz tone on the speaker at
  * step 12 as the chip is, then after each step of audio_route_chip_step(); the owner reports
  * after which step he heard it. The display isn't drawn meanwhile; restart afterwards.
@@ -273,6 +277,77 @@ int dsp_power(int argc, char *argv[]) {
 		return -1;
 	}
 	printf("dsp-power: %s %d\n", argv[1], ret);
+	return ret < 0 ? -1 : 0;
+}
+
+static uint16_t mem_pattern(unsigned int address) {
+	return (uint16_t)(address * 0x9E37u ^ 0x5AA5u);
+}
+
+static int dsp_mem_usage(void) {
+	printf("dsp-mem: usage: fw89 dsp-mem fill|check|nonzero|read|pread ADDR COUNT | flac-code\n");
+	return -1;
+}
+
+int dsp_mem_cmd(int argc, char *argv[]) {
+	static uint16_t buf[0x400];
+
+	if (argc == 2 && strcmp(argv[1], "flac-code") == 0) {
+		long bad = dsp_flac_check_code();
+		printf("dsp-mem: flac-code differ=%ld\n", bad);
+		return bad == 0 ? 0 : -1;
+	}
+	if (argc != 4)
+		return dsp_mem_usage();
+	unsigned long address = strtoul(argv[2], NULL, 16), count = strtoul(argv[3], NULL, 16);
+	if (address + count > 0x10000u || count == 0)
+		return dsp_mem_usage();
+	const char *op = argv[1];
+	bool nonzero = strcmp(op, "nonzero") == 0;
+	unsigned long changed = 0, run_start = 0, run_end = 0;
+	bool in_run = false;
+	int ret = 0;
+
+	for (unsigned long at = address; at < address + count && ret == 0;) {
+		size_t n = address + count - at < 0x400u ? address + count - at : 0x400u;
+
+		if (strcmp(op, "fill") == 0) {
+			for (size_t i = 0; i < n; i++)
+				buf[i] = mem_pattern(at + i);
+			ret = dsp_mem_write((uint16_t)at, buf, n);
+		} else if (nonzero || strcmp(op, "check") == 0) {
+			/* Runs of words that differ from the pattern (or from 0), gaps under 16 words joined. */
+			ret = dsp_mem_read(false, (uint16_t)at, buf, n);
+			for (size_t i = 0; i < n && ret == 0; i++) {
+				if (buf[i] == (nonzero ? 0 : mem_pattern(at + i)))
+					continue;
+				changed++;
+				if (in_run && at + i - run_end > 16u) {
+					printf("dsp-mem: changed D:%04lX-%04lX\n", run_start, run_end);
+					in_run = false;
+				}
+				if (!in_run) {
+					in_run = true;
+					run_start = at + i;
+				}
+				run_end = at + i;
+			}
+		} else if (strcmp(op, "read") == 0 || strcmp(op, "pread") == 0) {
+			ret = dsp_mem_read(op[0] == 'p', (uint16_t)at, buf, n);
+			for (size_t i = 0; i < n && ret == 0; i += 8) {
+				printf("dsp-mem: %c:%04lX", op[0] == 'p' ? 'P' : 'D', at + i);
+				for (size_t j = i; j < i + 8 && j < n; j++)
+					printf(" %04x", buf[j]);
+				printf("\n");
+			}
+		} else {
+			return dsp_mem_usage();
+		}
+		at += n;
+	}
+	if (in_run)
+		printf("dsp-mem: changed D:%04lX-%04lX\n", run_start, run_end);
+	printf("dsp-mem: %s %04lX %04lX ret=%d changed=%lu\n", op, address, count, ret, changed);
 	return ret < 0 ? -1 : 0;
 }
 

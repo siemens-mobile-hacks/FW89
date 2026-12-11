@@ -29,6 +29,7 @@ int tone(int argc, char *argv[]);
 int w2182_audio_cmd(int argc, char *argv[]);
 int dsp_info_cmd(int argc, char *argv[]);
 int dsp_power(int argc, char *argv[]);
+int dsp_mem_cmd(int argc, char *argv[]);
 int audio_cmd(int argc, char *argv[]);
 int play_cmd(int argc, char *argv[]);
 int decode_cmd(int argc, char *argv[]);

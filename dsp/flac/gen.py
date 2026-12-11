@@ -22,7 +22,7 @@ HEADER = ROOT / "platform/dsp/dsp_flac_code.h"
 NAME = "fw89_dsp_flac"
 # The layout the ARM side needs (dsp/flac/layout.inc).
 EXPORTED = ("FW89_CODE", "flac_end", "ROUTE_FLAC_FRAME", "ROUTE_FLAC_RUN", "FRAME", "STATE_PAGE",
-	"OUT", "BUDGET_MAX", "CH0", "WH")
+	"OUT", "BUDGET_MAX", "CH0", "WH", "FRAME_END")
 SKIP = 77
 
 

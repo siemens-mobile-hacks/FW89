@@ -423,9 +423,16 @@ is not enough:
   of `fw89_main.c` taken out (an experiment only, nothing else changed) all four decode on the
   DSP with no frame refused. The DSP's idle clock (0d08520's governor) is not it: the decoder
   turns off with the governor off too.
-- Neither fix is committed: without the third, they turn today's fall-back to dr_flac (correct
-  PCM) into wrong PCM. They belong together with it, in `platform/dsp/flac.c` (`IN_WORDS` 0x1E0,
-  the commands on `DSP_PIPE_CONFIG`).
+- *Found 2026-12-11:* the third collision is XRAM. Layer 1's DSP code writes D:0080–099A,
+  D:2A6B–2B5C and D:2FFB–30E2, inside the decoder's first-channel buffer and frame
+  (doc/hw/dsp-memory-map.md facts 24, 25; `fw89 dsp-mem` probes on a scanning and a camped phone).
+  P-RAM is untouched (`fw89 dsp-mem flac-code` reads back 0 differing words).
+- *Interim (this commit):* the three fixes together. Every pipe's command words now have one
+  owner at a time, thread or frame interrupt (`platform/dsp/manager.c`, the slot); FLAC's
+  commands are on `DSP_PIPE_CONFIG`; IN is 0x1E0 words; CH0 is D:0A00–1BFF and the frame
+  D:1C00–2A5F, so frames over 7352 bytes go to dr_flac. With layer 1 camped every fixture's PCM
+  hash matches dr_flac's, with no decoder switch-off; the row still fails on those refused frames
+  until the frame is streamed through a window (next).
 
 The backend's source is built at -O2 on the ARM, like the codecs (D24). Its CRC-16 and frame
 search replace dr_flac's work.

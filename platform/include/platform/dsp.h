@@ -17,11 +17,18 @@
 #define DSP_PIPES       3
 #define DSP_PIPE_PARAMS 27
 
-/* What the architecture gives each pipe. */
+/*
+ * The three command pipes. Each pipe's command words are one slot with one owner at a time, from
+ * the command until its reply is read: a thread (dsp_command*, served in turn) or the frame
+ * interrupt (dsp_irq_*, which never waits and gets -EBUSY while a thread has the slot). So any
+ * pipe may mix both, but a thread's command on a pipe the interrupt uses every frame delays it:
+ * long commands go on DSP_PIPE_CONFIG.
+ */
 enum dsp_pipe {
-	DSP_PIPE_RESERVED = 0, /* the stock code's own use: layer 1's (platform/gsm-l1) and FW89's READ_DSP checks and decoders */
-	DSP_PIPE_CONFIG = 1,
-	DSP_PIPE_PCM = 2,
+	DSP_PIPE_RESERVED = 0, /* layer 1's frame interrupt (platform/gsm-l1), its set-up, and the
+	                          manager's READ_DSP checks at boot and wake-up */
+	DSP_PIPE_CONFIG = 1,   /* threads only: configuration and FW89's own DSP clients (FLAC, MIDI) */
+	DSP_PIPE_PCM = 2,      /* PCM configuration (threads) and layer 1's cipher key (interrupt) */
 };
 
 struct dsp_pipe_stats {
@@ -80,13 +87,18 @@ int dsp_command_reply(enum dsp_pipe pipe, uint16_t id, const uint16_t *params, s
  * Layer 1's commands (doc/architecture.md section 6) go out from the frame interrupt without
  * waiting: dsp_irq_send() writes the command and pulses the interrupt, dsp_irq_pending() tells
  * whether the DSP took it and dsp_irq_reply() reads its answer. The DSP must be awake for the
- * whole session: hold it with dsp_power_hold(). Pipe 0 is layer 1's alone; pipe 2 is shared with
- * the PCM configuration, so a busy pipe is -EBUSY and the caller tries again later.
+ * whole session: hold it with dsp_power_hold(). A busy slot (the interrupt's own command not yet
+ * answered, or a thread's command in it: dsp_irq_pending() is true for both) is -EBUSY, and the
+ * caller tries again later. The reply stays readable after a thread has used the slot.
  */
 int dsp_irq_send(enum dsp_pipe pipe, uint16_t id, const uint16_t *params, size_t n);
 bool dsp_irq_pending(enum dsp_pipe pipe);
 /* 0 once the DSP took the command (−id in the pipe), -EIO if it refused it, -EBUSY if pending. */
 int dsp_irq_reply(enum dsp_pipe pipe);
+
+/* Debug access to the DSP's memories (READ_DSP, READ_PROG, WRITE_DSP): D-space or P-space words. */
+int dsp_mem_read(bool prog, uint16_t address, uint16_t *out, size_t n);
+int dsp_mem_write(uint16_t address, const uint16_t *in, size_t n);
 
 /* Standby power-down (PW_DOWN, or the clock gated when PW_DOWN is refused) when no playback
    runs: -EBUSY while PCM plays or a command is in progress. The wake-up (reset, FAST, BRANCH). */
@@ -144,7 +156,7 @@ struct dsp_flac_frame {
 };
 
 /* Frames longer than this go to the ARM decoder. */
-#define DSP_FLAC_MAX_FRAME 19192u
+#define DSP_FLAC_MAX_FRAME 7352u
 
 struct dsp_flac_stats {
 	uint32_t frames;  /* decoded on the DSP */
@@ -161,3 +173,5 @@ bool dsp_flac_available(void);
  * errno (-ENOTSUP for what the DSP code doesn't take); the caller decodes the frame itself then. */
 long dsp_flac_decode(const struct dsp_flac_frame *f, int16_t *pcm);
 void dsp_flac_get_stats(struct dsp_flac_stats *out, bool reset);
+/* Reads the loaded code back: the number of words that differ from it, or a negative errno. */
+long dsp_flac_check_code(void);

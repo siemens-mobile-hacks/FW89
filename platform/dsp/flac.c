@@ -29,17 +29,20 @@
 
 /* Shared RAM between the boot records and the PCM buffer (doc/hw/dsp-memory-map.md facts 13-17):
  * OUT (one slice's PCM) and IN (staging for WRITE_DSP and WRITE_PROG) share it, as a slice's PCM
- * is read before the next frame is staged. */
+ * is read before the next frame is staged. Both end below layer 1's PDCH timeslot words
+ * (doc/hw/gsm-l1-dsp.md facts 18, 23). */
 #define OUT         (FW89_DSP_FLAC_OUT - HAL_DSP_SHARED_DSP)
 #define OUT_WORDS   (2u * (FW89_DSP_FLAC_BUDGET_MAX + 32u))
 #define IN          OUT
-#define IN_WORDS    0x200u
-#define FRAME_WORDS ((FW89_DSP_FLAC_STATE_PAGE << 8) - FW89_DSP_FLAC_FRAME)
+#define IN_WORDS    0x1E0u
+#define L1_WORDS    0x56Au
+#define FRAME_WORDS (FW89_DSP_FLAC_FRAME_END - FW89_DSP_FLAC_FRAME)
 #define IRQ_LINE    2u
 #define RUN_WAIT_MS 20u
 
 _Static_assert(OUT + OUT_WORDS <= DSP_PCM_BUFFER, "a slice's PCM ends before the PCM buffer");
-_Static_assert(IN + IN_WORDS <= DSP_PCM_BUFFER, "IN ends before the PCM buffer");
+_Static_assert(IN + IN_WORDS <= L1_WORDS, "IN ends before layer 1's words");
+_Static_assert(OUT + OUT_WORDS <= L1_WORDS, "OUT ends before layer 1's words");
 _Static_assert(DSP_FLAC_MAX_FRAME / 2u + 4u <= FRAME_WORDS, "the longest frame fits D:FRAME");
 
 enum { RUN_MORE, RUN_DONE, RUN_ERROR };
@@ -82,7 +85,7 @@ static int write_prog(uint16_t address, const uint16_t *data, size_t n) {
 
 		hal_dsp_shared_write(IN, data + done, chunk);
 		int ret = dsp_pipe_command(
-		        DSP_PIPE_RESERVED, DSP_CMD_WRITE_PROG, params, 3, NULL, 0, NULL);
+		        DSP_PIPE_CONFIG, DSP_CMD_WRITE_PROG, params, 3, NULL, 0, NULL);
 		if (ret < 0)
 			return ret;
 		done += chunk;
@@ -117,6 +120,33 @@ void dsp_flac_load(void) {
 	        (unsigned int)FW89_DSP_FLAC_FW89_CODE);
 }
 
+long dsp_flac_check_code(void) {
+	long differ = 0;
+
+	if (!flac.init)
+		return -ENOTSUP;
+	hal_mutex_lock(&flac.lock);
+	for (size_t i = 0; i < FW89_DSP_FLAC_RECORDS && differ >= 0; i++) {
+		const struct fw89_dsp_record *r = &fw89_dsp_flac_records[i];
+
+		if (r->kind != 0)
+			continue;
+		for (size_t at = 0; at < r->words && differ >= 0; at += IN_WORDS) {
+			size_t n = r->words - at < IN_WORDS ? r->words - at : IN_WORDS;
+			int ret = dsp_mem_read(true, (uint16_t)(r->address + at), flac.words, n);
+
+			if (ret < 0) {
+				differ = ret;
+				break;
+			}
+			for (size_t k = 0; k < n; k++)
+				differ += flac.words[k] != r->data[at + k];
+		}
+	}
+	hal_mutex_unlock(&flac.lock);
+	return differ;
+}
+
 bool dsp_flac_available(void) {
 	return flac.init && flac.loaded;
 }
@@ -136,14 +166,14 @@ static int send_frame(const struct dsp_flac_frame *f) {
 		}
 		hal_dsp_shared_write(IN, flac.words, n);
 		const uint16_t params[] = {IN, (uint16_t)(FW89_DSP_FLAC_FRAME + at), (uint16_t)n};
-		int ret = dsp_pipe_command(DSP_PIPE_RESERVED, DSP_CMD_WRITE_DSP, params, 3, NULL, 0, NULL);
+		int ret = dsp_pipe_command(DSP_PIPE_CONFIG, DSP_CMD_WRITE_DSP, params, 3, NULL, 0, NULL);
 		if (ret < 0)
 			return ret;
 		at += n;
 	}
 	const uint16_t params[] = {
 	        f->assignment, f->bps, f->header_len, (uint16_t)f->len, f->blocksize};
-	int ret = dsp_pipe_command(DSP_PIPE_RESERVED, DSP_CMD_FLAC_FRAME, params, 5, NULL, 0, NULL);
+	int ret = dsp_pipe_command(DSP_PIPE_CONFIG, DSP_CMD_FLAC_FRAME, params, 5, NULL, 0, NULL);
 	return ret == -EIO ? -ENOTSUP : ret; /* rejected: a channel assignment it doesn't take */
 }
 
@@ -158,7 +188,7 @@ static long run(const struct dsp_flac_frame *f, int16_t *pcm) {
 		while (hal_sem_timedwait(&flac.done, 0))
 			; /* posts of earlier commands that timed out */
 		int ret = dsp_pipe_command(
-		        DSP_PIPE_RESERVED, DSP_CMD_FLAC_RUN, &budget, 1, reply, 2, &flac.done);
+		        DSP_PIPE_CONFIG, DSP_CMD_FLAC_RUN, &budget, 1, reply, 2, &flac.done);
 		uint32_t us = (uint32_t)(hal_time_us() - t0);
 
 		flac.stats.slices++;

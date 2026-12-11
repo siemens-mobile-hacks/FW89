@@ -43,6 +43,9 @@ static struct {
 	hal_mutex_t power_lock;
 	unsigned int holds; /* users that need it running: PCM output, commands in flight */
 	uint16_t irq_id[DSP_PIPES]; /* the last command sent from the frame interrupt, per pipe */
+	volatile uint8_t slot[DSP_PIPES]; /* SLOT_*: who owns the pipe's command words */
+	uint16_t irq_reply[DSP_PIPES];    /* the interrupt's reply, kept when a thread took the slot */
+	bool irq_reply_kept[DSP_PIPES];
 	struct dsp_pipe_stats stats[DSP_PIPES];
 } dsp;
 
@@ -50,6 +53,51 @@ _Static_assert(__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__, "stream words are sent
 
 const struct dsp_personality *dsp_current_personality(void) {
 	return dsp.personality;
+}
+
+/*
+ * A pipe's command words are one slot with one owner at a time, from sending the command until
+ * its reply is read: a thread (pipe_lock orders the threads) or the frame interrupt (dsp_irq_*).
+ * Claims are made with interrupts off. The interrupt never waits: it gets -EBUSY while a thread
+ * owns the slot. Its own ownership ends when the DSP clears the flag; a thread that takes the
+ * slot over keeps the interrupt's reply for dsp_irq_reply().
+ */
+enum { SLOT_FREE, SLOT_THREAD, SLOT_IRQ };
+
+/* Interrupts off. */
+static bool slot_claim(enum dsp_pipe pipe, uint8_t owner) {
+	uint16_t flag = (uint16_t)(1u << pipe);
+
+	if (hal_dsp_flags() & flag)
+		return false;
+	if (dsp.slot[pipe] == SLOT_IRQ) {
+		dsp.irq_reply[pipe] = hal_dsp_shared_get(pipe_base[pipe]);
+		dsp.irq_reply_kept[pipe] = true;
+		dsp.slot[pipe] = SLOT_FREE;
+	}
+	if (dsp.slot[pipe] != SLOT_FREE)
+		return false;
+	dsp.slot[pipe] = owner;
+	if (owner == SLOT_IRQ)
+		dsp.irq_reply_kept[pipe] = false;
+	return true;
+}
+
+/* Waits for the slot as a thread, pipe_lock held. */
+static int slot_wait(enum dsp_pipe pipe) {
+	uint64_t start = hal_time_us();
+
+	for (;;) {
+		hal_irqstate_t s = hal_irq_save();
+		bool ok = slot_claim(pipe, SLOT_THREAD);
+
+		hal_irq_restore(s);
+		if (ok)
+			return 0;
+		if (hal_time_us() - start > PIPE_TIMEOUT_US)
+			return -ETIMEDOUT;
+		hal_udelay(50);
+	}
 }
 
 /* done: a semaphore the command's handler posts at its end (FW89's long commands); the caller
@@ -63,6 +111,11 @@ static int pipe_send_ex(enum dsp_pipe pipe, uint16_t id, const uint16_t *params,
 	int ret = 0;
 
 	hal_mutex_lock(&dsp.pipe_lock[pipe]);
+	if ((ret = slot_wait(pipe)) < 0) {
+		st->timeouts++;
+		hal_mutex_unlock(&dsp.pipe_lock[pipe]);
+		return ret;
+	}
 	hal_dsp_shared_set(base, id);
 	hal_dsp_shared_write(base + 1, params, n);
 	start = hal_time_us();
@@ -92,6 +145,7 @@ static int pipe_send_ex(enum dsp_pipe pipe, uint16_t id, const uint16_t *params,
 	if (out)
 		hal_dsp_shared_read(base + 1, out, n_out);
 out:
+	dsp.slot[pipe] = SLOT_FREE;
 	hal_mutex_unlock(&dsp.pipe_lock[pipe]);
 	return ret;
 }
@@ -132,24 +186,38 @@ static int irq_send(enum dsp_pipe pipe, uint16_t id, const uint16_t *params, siz
 		return dsp.state;
 	if (n > DSP_PIPE_PARAMS)
 		return -EINVAL;
-	if (hal_dsp_flags() & flag)
+	hal_irqstate_t s = hal_irq_save();
+	if (!slot_claim(pipe, SLOT_IRQ)) {
+		hal_irq_restore(s);
 		return -EBUSY;
+	}
 	dsp.irq_id[pipe] = id;
 	hal_dsp_shared_set(base, id);
 	hal_dsp_shared_write(base + 1, params, n);
 	hal_dsp_flags_set(flag);
 	hal_dsp_signal(flag);
+	hal_irq_restore(s);
 	return 0;
 }
 
+/* Busy for the interrupt: its command not answered yet, or a thread's command in the slot. */
 static bool irq_pending(enum dsp_pipe pipe) {
-	return (hal_dsp_flags() & (1u << pipe)) != 0;
+	return dsp.slot[pipe] == SLOT_THREAD || (hal_dsp_flags() & (1u << pipe)) != 0;
 }
 
 static int irq_reply(enum dsp_pipe pipe) {
+	hal_irqstate_t s = hal_irq_save();
+	int ret;
+
 	if (irq_pending(pipe))
-		return -EBUSY;
-	return hal_dsp_shared_get(pipe_base[pipe]) == (uint16_t)-dsp.irq_id[pipe] ? 0 : -EIO;
+		ret = -EBUSY;
+	else if (dsp.slot[pipe] == SLOT_IRQ)
+		ret = hal_dsp_shared_get(pipe_base[pipe]) == (uint16_t)-dsp.irq_id[pipe] ? 0 : -EIO;
+	else
+		ret = dsp.irq_reply_kept[pipe] && dsp.irq_reply[pipe] == (uint16_t)-dsp.irq_id[pipe] ? 0
+		                                                                                  : -EIO;
+	hal_irq_restore(s);
+	return ret;
 }
 
 int dsp_irq_send(enum dsp_pipe pipe, uint16_t id, const uint16_t *params, size_t n) {
@@ -170,6 +238,40 @@ int dsp_irq_reply(enum dsp_pipe pipe) {
 
 int dsp_command(enum dsp_pipe pipe, uint16_t id, const uint16_t *params, size_t n) {
 	return dsp_command_reply(pipe, id, params, n, NULL, 0);
+}
+
+/* Debug access to the DSP's memories through STAGING, on the configuration pipe. */
+#define MEM_CHUNK 0x80u
+
+static hal_mutex_t mem_lock;
+
+static int mem_transfer(uint16_t id, uint16_t address, uint16_t *words, size_t n) {
+	int ret = 0;
+
+	hal_mutex_lock(&mem_lock);
+	for (size_t done = 0; done < n && ret == 0;) {
+		uint16_t chunk = (uint16_t)(n - done < MEM_CHUNK ? n - done : MEM_CHUNK);
+		uint16_t at = (uint16_t)(address + done);
+		bool write = id == DSP_CMD_WRITE_DSP;
+		const uint16_t params[] = {write ? STAGING : at, write ? at : STAGING, chunk};
+
+		if (write)
+			hal_dsp_shared_write(STAGING, words + done, chunk);
+		ret = dsp_command(DSP_PIPE_CONFIG, id, params, 3);
+		if (ret == 0 && !write)
+			hal_dsp_shared_read(STAGING, words + done, chunk);
+		done += chunk;
+	}
+	hal_mutex_unlock(&mem_lock);
+	return ret;
+}
+
+int dsp_mem_read(bool prog, uint16_t address, uint16_t *out, size_t n) {
+	return mem_transfer(prog ? DSP_CMD_READ_PROG : DSP_CMD_READ_DSP, address, out, n);
+}
+
+int dsp_mem_write(uint16_t address, const uint16_t *in, size_t n) {
+	return mem_transfer(DSP_CMD_WRITE_DSP, address, (uint16_t *)in, n);
 }
 
 /* The stream answers runtime commands: READ_DSP of one word is acknowledged. */
@@ -303,6 +405,7 @@ int dsp_init(void) {
 	for (unsigned int i = 0; i < DSP_PIPES; i++)
 		hal_mutex_init(&dsp.pipe_lock[i]);
 	hal_mutex_init(&dsp.power_lock);
+	hal_mutex_init(&mem_lock);
 
 	dsp.personality = dsp_personality(FW89_BOARD_DSP_PERSONALITY);
 	if (!dsp.personality)

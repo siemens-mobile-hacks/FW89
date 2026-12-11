@@ -230,6 +230,7 @@ static const struct {
         {"w2182-audio", w2182_audio_cmd, true},
         {"dsp-info", dsp_info_cmd, false},
         {"dsp-power", dsp_power, false},
+        {"dsp-mem", dsp_mem_cmd, false},
         {"audio", audio_cmd, false},
         {"play", play_cmd, false},
         {"decode", decode_cmd, false},
