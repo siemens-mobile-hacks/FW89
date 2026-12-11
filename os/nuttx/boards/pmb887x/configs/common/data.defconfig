@@ -16,3 +16,6 @@ CONFIG_FS_SIEFFS_LAYOUT=0
 CONFIG_FS_SIEFFS_NAME="FFS_0"
 CONFIG_FS_SIEFFS_CHUNK_SIZE=2048
 CONFIG_FS_SIEFFS_RECORDS_PER_BLOCK=128
+# board_late_initialize() mounts /data on NuttX's bring-up thread, which exits after it: the mount's
+# check of the tree took 3404 of its 4048 bytes on the EL71's stock FFS_0 (sieffs d5f6801).
+CONFIG_BOARD_INITTHREAD_STACKSIZE=8192

@@ -173,10 +173,10 @@ index 0000000000..07f40a5b0d
 +endif
 diff --git a/fs/sieffs/sieffs_vfs.c b/fs/sieffs/sieffs_vfs.c
 new file mode 100644
-index 0000000000..7bd8dca4d9
+index 0000000000..11d82ac497
 --- /dev/null
 +++ b/fs/sieffs/sieffs_vfs.c
-@@ -0,0 +1,1326 @@
+@@ -0,0 +1,1387 @@
 +/****************************************************************************
 + * fs/sieffs/sieffs_vfs.c
 + *
@@ -209,6 +209,11 @@ index 0000000000..7bd8dca4d9
 + *
 + * Memory: the record index, eight bytes a slot; the blocks' states; and a
 + * piece buffer for each file open for writing.
++ *
++ * As the phones' firmware: a file has one open for writing at a time, and 25
++ * files at most are (EBUSY). A new file is on the flash, and stat() and
++ * readdir() find it, from its first fsync() or its close. A volume whose
++ * record index is full refuses new records with ENOSPC.
 + *
 + ****************************************************************************/
 +
@@ -255,6 +260,10 @@ index 0000000000..7bd8dca4d9
 + * Private Types
 + ****************************************************************************/
 +
++/* The driver keeps a pointer to a file open for writing until its close: the
++ * file is never copied or moved, and dup() shares it.
++ */
++
 +struct sieffs_file_s
 +{
 +  sieffs_file_t         file;      /* the driver's */
@@ -287,6 +296,7 @@ index 0000000000..7bd8dca4d9
 +  uint32_t              slots;     /* record index slots, 0: from the block count */
 +  uint32_t              base;      /* where the volume's blocks start in the MTD */
 +  uint32_t              nblocks;   /* how many, 0: all the MTD's */
++  unsigned int          opened;    /* files and directories open */
 +  char                  name[9];
 +};
 +
@@ -426,12 +436,36 @@ index 0000000000..7bd8dca4d9
 +      case SIEFFS_ERR_RANGE:
 +        return -EFBIG;
 +
++      case SIEFFS_ERR_BUSY:
++        return -EBUSY;
++
 +      case SIEFFS_ERR_IO:
 +      default:
 +        return -EIO;
 +    }
 +}
 +
++/****************************************************************************
++ * Name: sieffs_lock_nointr
++ *
++ * Description: The lock for a close or an unmount, which a signal does not
++ * stop: NuttX forgets a file whose close fails, and a file the driver was not
++ * told of would stay open for writing, refusing other writers with EBUSY.
++ *
++ ****************************************************************************/
++
++static int sieffs_lock_nointr(FAR struct sieffs_mountpt_s *fs)
++{
++  int ret;
++
++  do
++    {
++      ret = nxmutex_lock(&fs->lock);
++    }
++  while (ret == -EINTR);
++
++  return ret;
++}
 +
 +/****************************************************************************
 + * Name: sieffs_path
@@ -649,6 +683,7 @@ index 0000000000..7bd8dca4d9
 +  ret = sieffs_errno(sieffs_open(&fs->vol, path, oflag, sf->piece, &sf->file));
 +  if (ret == OK)
 +    {
++      fs->opened++;
 +      sf->refs = 1;
 +      filep->f_priv = sf;
 +      if ((oflags & O_APPEND) != 0)
@@ -675,22 +710,25 @@ index 0000000000..7bd8dca4d9
 +  FAR struct inode *inode = filep->f_inode;
 +  FAR struct sieffs_mountpt_s *fs = inode->i_private;
 +  FAR struct sieffs_file_s *sf = filep->f_priv;
++  bool last;
 +  int ret;
 +
-+  ret = nxmutex_lock(&fs->lock);
++  ret = sieffs_lock_nointr(fs);
 +  if (ret < 0)
 +    {
 +      return ret;
 +    }
 +
 +  ret = OK;
-+  if (--sf->refs <= 0)
++  last = --sf->refs <= 0;
++  if (last)
 +    {
 +      ret = sieffs_errno(sieffs_close(&sf->file));
++      fs->opened--;
 +    }
 +
 +  nxmutex_unlock(&fs->lock);
-+  if (sf->refs <= 0)
++  if (last)
 +    {
 +      fs_heap_free(sf->piece);
 +      fs_heap_free(sf);
@@ -829,7 +867,8 @@ index 0000000000..7bd8dca4d9
 + * Name: sieffs_vfs_sync
 + *
 + * Description: fsync(). A piece that is not complete yet and the file's
-+ * header wait in the driver until the file is closed; this writes them.
++ * header wait in the driver until the file is closed; this writes them, and
++ * a new file's entry in its directory.
 + *
 + ****************************************************************************/
 +
@@ -918,6 +957,11 @@ index 0000000000..7bd8dca4d9
 +    }
 +
 +  ret = sieffs_errno(sieffs_opendir(&fs->vol, sd->path, &sd->dir));
++  if (ret == OK)
++    {
++      fs->opened++;
++    }
++
 +  nxmutex_unlock(&fs->lock);
 +  if (ret < 0)
 +    {
@@ -939,9 +983,10 @@ index 0000000000..7bd8dca4d9
 +  FAR struct sieffs_mountpt_s *fs = mountpt->i_private;
 +  FAR struct sieffs_dir_s *sd = (FAR struct sieffs_dir_s *)dir;
 +
-+  if (nxmutex_lock(&fs->lock) >= 0)
++  if (sieffs_lock_nointr(fs) >= 0)
 +    {
 +      sieffs_closedir(&sd->dir);
++      fs->opened--;
 +      nxmutex_unlock(&fs->lock);
 +    }
 +
@@ -1252,24 +1297,23 @@ index 0000000000..7bd8dca4d9
 +
 +  /* The record index is made for the configured number of records a block; a volume the
 +   * firmware filled further (the stock ones hold about 320) needs a larger one: the driver
-+   * says so with SIEFFS_ERR_OVERFLOW, and the mount is tried again with twice the slots. */
++   * says so with SIEFFS_ERR_OVERFLOW, and the mount is tried again with twice the slots.
++   * Mounted, the driver refuses a record that would fill the index (ENOSPC), so a volume
++   * it wrote mounts again with the index it was written with. */
 +
-+  for (unsigned int tries = 0; ; tries++)
++  for (unsigned int tries = 0; ret >= 0; tries++)
 +    {
-+      ret = OK;
-+      if (ret >= 0)
++      ret = sieffs_setup(fs);
++      if (ret < 0)
 +        {
-+          ret = sieffs_setup(fs);
++          break;
 +        }
 +
-+      if (ret >= 0)
-+        {
-+          ret = sieffs_mount(&fs->vol, &fs->flash, &fs->cfg);
-+        }
-+
++      ret = sieffs_mount(&fs->vol, &fs->flash, &fs->cfg);
 +      if (ret != SIEFFS_ERR_OVERFLOW || tries == 4 ||
 +          fs->cfg.index.n >= (1u << 21))
 +        {
++          ret = sieffs_errno(ret);
 +          break;
 +        }
 +
@@ -1277,7 +1321,6 @@ index 0000000000..7bd8dca4d9
 +      fs->slots = fs->cfg.index.n * 3 / 2 / fs->flash.nblocks;
 +    }
 +
-+  ret = sieffs_errno(ret);
 +  /* Blocks that were never formatted hold no file system: the volume is formatted when that
 +   * was asked for, and stays empty and read only otherwise. */
 +
@@ -1319,6 +1362,24 @@ index 0000000000..7bd8dca4d9
 +                         unsigned int flags)
 +{
 +  FAR struct sieffs_mountpt_s *fs = handle;
++  unsigned int opened;
++  int ret;
++
++  /* Open files point into the volume, and the driver's table of files open
++   * for writing at them: umount() is EBUSY until they are closed. */
++
++  ret = sieffs_lock_nointr(fs);
++  if (ret < 0)
++    {
++      return ret;
++    }
++
++  opened = fs->opened;
++  nxmutex_unlock(&fs->lock);
++  if (opened > 0)
++    {
++      return opened;
++    }
 +
 +  sieffs_unmount(&fs->vol);
 +  if (driver != NULL)

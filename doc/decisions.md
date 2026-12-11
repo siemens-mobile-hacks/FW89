@@ -1323,6 +1323,16 @@ littlefs:*
   reclaim. It does nothing while the firmware's journal has an operation in progress. The owner
   chose this over the firmware's journal, which would take the driver much more code and a new way
   to stop the phone, for what is only a cut of power in the middle of an operation.
+- *2026-12-10, sieffs `d5f6801` (its `review.md`):* as the firmware, a file has one handle open
+  for writing at a time and 25 files at most are open for writing; another is `EBUSY`. A new
+  file is written, data, header, entry, at its first `fsync` or its close: until then `stat`
+  and `readdir` do not find it, though its name is taken. A record that would fill the record
+  index is refused with `ENOSPC`, so a volume no longer becomes unmountable that way; a volume
+  already past the index still fails the mount (`SIEFFS_ERR_OVERFLOW`), and the glue retries it
+  with twice the slots, as before. The glue keeps each open file in place (the driver holds a
+  pointer to a writing handle until its close; `dup` shares it), closes even when the close is
+  interrupted by a signal, and refuses `umount` while files are open. The Java bridge fsyncs a
+  file it creates, so that `RecordStore.listRecordStores()` lists a store that is open.
 
 ## D68. /data is sieffs only; RAM boot overlays the phone's own FFS
 

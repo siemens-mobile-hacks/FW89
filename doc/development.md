@@ -44,7 +44,7 @@ of their own submodules (the bsp's `third_party/printf` is for its test programs
 | `third_party/nuttx` | https://github.com/apache/nuttx.git | `nuttx-13.1.1` (latest stable) | `4268617f28ad0ed7e900a081ea1b33c9347458b3` |
 | `third_party/nuttx-apps` | https://github.com/apache/nuttx-apps.git | `nuttx-13.1.1` | `3c772ea35b9245972e18999828f7b533e6fc57cc` |
 | `third_party/lvgl` | https://github.com/lvgl/lvgl.git | `v9.6.0` (latest v9) | `80ca777e37a2b176770726a02e07a6fb79ef0b39` |
-| `third_party/sieffs` | `../sieffs` (the driver's own repository) | `main` | `183cfa50f00ece43db00705a065558abbb45cb1c` |
+| `third_party/sieffs` | `../sieffs` (the driver's own repository) | `main` | `d5f6801d70c1a0c420657c225c9f448dc6957ece` |
 | `third_party/bsp` | https://github.com/Azq2/pmb887x-dev.git | the commit pmb887x-emu uses | `e0a593722cf0a4e7a6e138fba308e26de0742f2a` |
 | `third_party/mbedtls` | https://github.com/Mbed-TLS/mbedtls.git | `v3.6.8` (latest 3.6 LTS) | `82e69999f91126589a28b70dd75b69fbcabe2711` |
 

@@ -337,7 +337,13 @@ jint Java_fw89_midp_Native_open(void) {
 	param_path(path, sizeof(path));
 	if (!path[0])
 		KNI_ReturnInt(-EINVAL);
-	fd = open(path, flags, 0644);
+	/* /data lists a new file from its first fsync: RecordStore keeps a new store open, and
+	 * listRecordStores() must list it. */
+	fd = flags & O_CREAT ? open(path, flags | O_EXCL, 0644) : -1;
+	if (fd >= 0)
+		fsync(fd);
+	else if (!(flags & O_CREAT) || errno == EEXIST)
+		fd = open(path, flags, 0644);
 	KNI_ReturnInt(fd >= 0 ? fd : -errno);
 }
 
