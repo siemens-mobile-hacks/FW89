@@ -796,8 +796,15 @@ python3 tools/fw89.py run --board el71 --debug --seconds 45   # registers on the
   performs a location update on the emulator's network (`python3 tools/fw89.py run --board el71
   --debug --seconds 60`): the console shows
   `LOCATION UPDATING ACCEPT`, `MM IDLE, normal service` and the channel release. The serial
-  console also shows `telephony: start`, the L1 traffic by message, the heap and the layer's
-  counters every ten seconds. Layer23's thread and layer 1's worker run at SCHED_FIFO priority
+  console also shows `telephony: start` and a one-line `telephony: summary <s> heap … pm=<n>
+  fbsb=<n> ccch_mode=<n> dm_est=<n> data_ind=<n>` at 1, 5 and 30 s; after that nothing comes by
+  itself. `fw89 telephony report` prints the whole report (the heap, the L1 traffic by message,
+  the layer's counters, the in-process transport) once, `fw89 telephony report 10` every ten
+  seconds and `fw89 telephony report off` stops it ([Debug commands](#debug-commands)). While no
+  cell is found, the debug image's search lines (`telephony: pm scan`, `fbsb sweep` and the
+  tries of a search) come at most once a minute and sum up what came since, and the Osmocom MM's
+  "no cell found" is at debug level (`third_party/osmocom/patches/mobile-mm-no-cell-quiet.patch`),
+  so a phone that searches for hours keeps its console. Layer23's thread and layer 1's worker run at SCHED_FIFO priority
   120, above the UI's 100: the stack must answer a block request within ten frames (46 ms),
   and a TLS handshake in an app used to starve it (`telephony: stack thread priority 120
   (fifo)`). The emulator's virtual SIM card is read too (`sim reader`: hal/sim and
@@ -850,7 +857,8 @@ python3 tools/fw89.py run --board el71 --debug --seconds 45   # registers on the
   (`telephony: fbsb 512 fn=1093 result=0 try=0 start=2506 tick=0 counter=10 late=1 count=0
   reads=1 pos=-1 sch=0000,0000 outcome=0`: the FCCH start bit and tick, the frames cut, the SCH
   reads, the equalizer position; `result` 0 found, 1 not found, 2 bad SCH, 3 timeout), which
-  tells a dead search (`result=3 try=1 start=0 counter=0 reads=0`, every try) from a lost cell.
+  tells a dead search (`result=3 try=1 start=0 counter=0 reads=0`, every try) from a lost cell;
+  the tries of at most one search a minute that found a cell and one that began a sweep.
   The data path is the browser's (doc/browser.md: the TUN device, the routes, the DNS servers
   of the context's PCO; `fw89 net status` shows `net: dns 10.0.2.3` in the emulator), and the
   browser loads a page by address over GPRS.
@@ -1044,6 +1052,7 @@ thread's high-water mark above 3/4 prints `fw89: stack high <command> <used> of 
 | `fw89 sys [reset]` | every phone setting as `fw89_sys_get` gives it, `-` where there is none (`sys: language=<n> clock_24h=<n> timezone_min=<n> volume=<n> key_tones=<n> eq=<n> pause_on_unplug=<n> brightness=<n> backlight_s=<n> autolock_s=<n> legacy_cp1251=<n> key_clicks=<n> slider_lock=<n>`, then `sys: OK`); `reset` is `fw89_sys_reset` (`sys: OK` or `sys: FAIL <errno>`) (`ui/sdk/sdk_ui.c`) |
 | `fw89 call dial NUMBER\|answer\|hangup\|reject\|clear\|dtmf DIGITS` | calls as an app does (`fw89_telephony_dial` and friends, telephony builds): `call <op> <0\|-errno>`; the call's progress follows as `telephony: call dialing\|alerting\|incoming\|active\|held\|ended` (the built-in cell answers a call attempt with CM SERVICE REJECT, so a dialled call ends at once) |
 | `fw89 sim-pin PIN` | gives the SIM its PIN as an app does (`fw89_telephony_pin`, telephony builds): `sim-pin <0\|-errno>`; the card's answer follows as `telephony: pin ok\|wrong\|blocked` |
+| `fw89 telephony report [SECONDS\|off]` | services/telephony's report: `telephony: heap <s> used=… free=… largest=…`, `telephony: l1 requests … \| indications …`, in debug images `telephony: cell blocks …` (and the packet channel's lines while it runs), in release images `telephony: stack used=…`, and last `telephony: l1ctl tx=…`. Alone it prints the report once; with SECONDS (1–86400) every SECONDS from now on (`telephony: report every <s> <0\|-errno>`), `off` or 0 stops that (`telephony: report off <0\|-errno>`; -ENOTCONN when the stack never started). Off at start: only the start-up `telephony: summary` lines at 1, 5 and 30 s come by themselves |
 | `fw89 net status` | the network devices of `/proc/net/<name>` and the routes of `/proc/net/route`: `net: if NAME ADDRESS/BITS STATE mtu N` per device (`lo`, the modem app's `fw89tun0`), `net: route ...` per route, `net: routes N`, `net: dns ADDRESS` (the DNS client's servers, `-` when none; `platform/net.h`, implemented by `os/nuttx/adapters/net.c`), `net: OK` (`services/init/src/net_cmd.c`; doc/browser.md) |
 | `fw89 httpd [start [PORT]]\|stop\|status` | the test HTTP server on the loopback address with one built-in page (`httpd_page.h`): `httpd: listening 127.0.0.1:<port>` (PORT default 80), `httpd: running 127.0.0.1:<port> served <n>`, `httpd: stopped (<n> served)`, `httpd: FAIL ...` (`services/init/src/httpd.c`; doc/browser.md) |
 | `fw89 browser fetch URL`, `fw89 browser` | the browser app's own console command (`struct fw89_app_def.command`, on the UI thread): starts the app if need be and loads URL, ending with `browser: OK` (its arrival is `browser: loaded <url> status=<n> bytes=<n> links=<n>` or `browser: failed <url> <why>`); an address it can't take ends with `browser: FAIL <why>`; without `fetch`, `browser: idle\|loading <url>` then `browser: OK` (apps/browser, doc/browser.md) |

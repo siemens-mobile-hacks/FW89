@@ -2,6 +2,7 @@
 #pragma once
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 /* Starts layer 1 and its worker thread, and waits for the layer's answer: 0, or -errno when
@@ -22,3 +23,6 @@ bool l1_radio_on(void);
 uint32_t l1_dropped(void);
 /* Prints the traffic with layer23 by message: "telephony: l1 requests ... | indications ...". */
 void l1_report(void);
+/* The counters that tell a search from a camped stack, in one piece of a line:
+ * "pm=<n> fbsb=<n> ccch_mode=<n> dm_est=<n> data_ind=<n>". */
+void l1_brief(char *buf, size_t size);

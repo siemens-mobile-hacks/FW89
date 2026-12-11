@@ -270,6 +270,37 @@ static int radio_cmd(int argc, char *argv[]) {
 	return ret;
 }
 
+/* telephony report [SECONDS|off]: services/telephony's report now ("telephony: heap ..." to
+   "telephony: l1ctl ..."), or every SECONDS from now on, or no more:
+   "telephony: report every <seconds> <0|-errno>", "telephony: report off <0|-errno>". */
+static int telephony_cmd(int argc, char *argv[]) {
+	char *end = NULL;
+	unsigned long s = 0;
+	int ret;
+
+	if (argc < 2 || argc > 3 || strcmp(argv[1], "report") != 0) {
+		printf("telephony: usage telephony report [SECONDS|off]\n");
+		return -1;
+	}
+	if (argc == 2) {
+		telephony_report();
+		return 0;
+	}
+	if (strcmp(argv[2], "off") != 0) {
+		s = strtoul(argv[2], &end, 10);
+		if (*end != '\0' || s > 86400) {
+			printf("telephony: usage telephony report [SECONDS|off]\n");
+			return -1;
+		}
+	}
+	ret = telephony_report_every((unsigned)s);
+	if (s)
+		printf("telephony: report every %lu %d\n", s, ret);
+	else
+		printf("telephony: report off %d\n", ret);
+	return ret;
+}
+
 /* sim atr|status: "atr" starts the card now unless it is up (three attempts, about 0.3 s without
    a card) and hands one that answers to the stack; "status" only reports. One line either way:
    "sim: <atr|status> <0|-errno>: <state>, ATR ..., STAT ..." (platform/sim.h sim_describe). */
@@ -342,6 +373,7 @@ static const struct {
         {"call", call_cmd, false},
         {"radio", radio_cmd, false},
         {"sim", sim_cmd, false},
+        {"telephony", telephony_cmd, false},
 #endif
 };
 

@@ -459,13 +459,13 @@ where it is watched. No calls, not even emergency calls, in RAM boot.
    | `telephony: pin required - signal 0`, then `telephony: pin ok (0 tries)` | only with a PIN | `services/telephony/src/status.c:80, 70` |
    | `... Done reading SIM card (IMSI=<imsi> ...)` | the SIM was read | Osmocom `layer23/src/common/subscriber.c` |
    | `telephony: searching - signal 0` | looking for the network | `status.c:80` |
-   | `telephony: fbsb <arfcn> ... outcome=0` | a cell's FCCH and SCH found (debug lines, several are normal); a search that finds nothing is printed only for the first channel of a sweep | `l1.c` |
-   | `telephony: pm scan <n> channels=<n> rxlev min=<n> max=<n> top <arfcn>/<rxlev> ...` | one line per power scan (debug builds): the strongest channels; all near the minimum means no signal reaches the receiver | `l1.c` |
-   | `telephony: fbsb sweep <n> searches=<n> found=<n> notfound=<n> badsch=<n> timeout=<n> arfcns=<a>..<b>` | one line per sweep of the cell search (debug builds): what the channels' searches ended in | `l1.c` |
+   | `telephony: fbsb <arfcn> ... outcome=0` | a cell's FCCH and SCH found (debug lines, one per try); the tries of at most one search a minute that found a cell, and of one a minute that began a sweep and found nothing | `l1.c` |
+   | `telephony: pm scan <n> channels=<n> rxlev min=<n> max=<n> top <arfcn>/<rxlev> ... scans=<k>` | the power scans (debug builds): the first at once, then at most one line a minute for the `<k>` scans since the last, with their levels and strongest channels; all near the minimum means no signal reaches the receiver | `l1.c` |
+   | `telephony: fbsb sweep <n> searches=<n> found=<n> notfound=<n> badsch=<n> timeout=<n> arfcns=<a>..<b> sweeps=<k>` | the sweeps of the cell search (debug builds), at most one line a minute: what the searches of the `<k>` sweeps since the last line ended in | `l1.c` |
    | `telephony: unregistered <network> signal <1-4>` | **cell found**, its system information read, camped without registering | `status.c:80` |
    | `telephony: l1 receive only: request 4 refused` | the GPRS attach's access burst, refused by layer 1: expected | `l1.c:449` |
    | `sim: refused INS 0x<ins> (read-only, receive only)` | a SIM update refused (the location or the forbidden networks): expected, may not appear | `platform/gsm-l1/gsm_l1.c:178` |
-   | `telephony: l1 requests ... fbsb=<n> ccch_mode=<n> rach=0 dm_est=0 ... \| indications ... data_ind=<n>` | the counts at 1, 5 and 30 s: `data_ind` growing means the cell's blocks are received | `l1.c:1067` |
+   | `telephony: summary <s> heap ... pm=<n> fbsb=<n> ccch_mode=<n> dm_est=0 data_ind=<n>` | the counts at 1, 5 and 30 s: `data_ind` growing means the cell's blocks are received. Later counts: `fw89 telephony report` (`telephony: l1 requests ... rach=0 ... \| indications ... data_ind=<n>` and the rest of the report) | `telephony.c` |
 
    It never says `registered` (that needs a transmission). The status bar should show the
    network's name and signal bars, without service.
@@ -485,8 +485,8 @@ report it.
 
 **Send back:** the whole console log from `boot.sh` to the switch-off; which network the stock
 firmware shows on this phone at the same spot (name, bars); with no cell found after 2 minutes,
-also the output of `fw89 radio` and the last `telephony: l1 requests`, `telephony: fbsb` and
-`telephony: fbsb sweep` lines. The receive path's gain and frequency correction aren't from the phone's calibration
+also the output of `fw89 radio` and `fw89 telephony report`, and the last `telephony: fbsb`,
+`telephony: fbsb sweep` and `telephony: pm scan` lines. The receive path's gain and frequency correction aren't from the phone's calibration
 either (fact 29), so "no cell found" is a possible first result, and the log says why.
 
 ## W. S75: the W2182 steps

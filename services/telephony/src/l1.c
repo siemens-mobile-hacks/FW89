@@ -25,9 +25,12 @@
  *   telephony: tch tn <n> tsc <n> tch_mode <n> | telephony: tch end facch=<n>/<n> sacch=<n>/<n>
  *              bad=<n> ta=<n> fn=<n>
  *   (debug) telephony: fbsb <arfcn> fn=<n> result=<n> try=<n> ... per try of a search that found
- *              a cell or began a sweep, and telephony: fbsb sweep ... per sweep (fbsb_sweep())
- *   (debug) telephony: pm scan <n> channels=<n> rxlev min=<n> max=<n> top <arfcn>/<rxlev> x3,
- *              per power scan (pm_levels_summary())
+ *              a cell or began a sweep, at most one search of each kind a minute; telephony:
+ *              fbsb sweep ... sweeps=<k>, the sweeps since the last such line, at most one a
+ *              minute (fbsb_sweep())
+ *   (debug) telephony: pm scan <n> channels=<n> rxlev min=<n> max=<n> top <arfcn>/<rxlev> x3
+ *              scans=<k>, the power scans since the last such line, at most one a minute
+ *              (pm_levels_summary())
  */
 #include <arpa/inet.h>
 #include <errno.h>
@@ -36,6 +39,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+#include <time.h>
 #include <unistd.h>
 
 #include <l1ctl_proto.h>
@@ -206,11 +210,33 @@ static void replay_bcch(uint32_t fn) {
 }
 
 #ifdef FW89_DEBUG
+/* The search's lines (power scans, cell searches): the first at once, then at most one a minute
+ * that sums up what came since, so a phone that searches for hours keeps its console. */
+#define SEARCH_LINE_S 60
+
+struct line_limit {
+	bool printed;
+	uint32_t at;
+};
+
+static bool line_due(struct line_limit *l) {
+	struct timespec ts;
+
+	clock_gettime(CLOCK_MONOTONIC, &ts);
+	if (l->printed && (uint32_t)ts.tv_sec - l->at < SEARCH_LINE_S)
+		return false;
+	l->printed = true;
+	l->at = (uint32_t)ts.tv_sec;
+	return true;
+}
+
 /*
- * A power scan's levels, for a hardware log (whether any signal reaches the receiver):
- *   telephony: pm scan <n> channels=<n> rxlev min=<n> max=<n> top <arfcn>/<rxlev> x3
+ * The power scans' levels, for a hardware log (whether any signal reaches the receiver), over
+ * the scans since the last line:
+ *   telephony: pm scan <n> channels=<n> rxlev min=<n> max=<n> top <arfcn>/<rxlev> x3 scans=<k>
  */
-static uint32_t pm_scans;
+static uint32_t pm_scans, pm_held;
+static struct line_limit pm_line;
 static struct {
 	uint32_t channels;
 	uint8_t min, max, n_top;
@@ -230,6 +256,18 @@ static void pm_levels_add(uint16_t arfcn, uint8_t rxlev) {
 		pm_levels.min = rxlev;
 	if (rxlev > pm_levels.max)
 		pm_levels.max = rxlev;
+	/* A channel is in the top once, at its best level of the scans summed up. */
+	for (i = 0; i < pm_levels.n_top && pm_levels.top_arfcn[i] != arfcn; i++)
+		;
+	if (i < pm_levels.n_top) {
+		if (rxlev <= pm_levels.top_rxlev[i])
+			return;
+		for (; i + 1u < pm_levels.n_top; i++) {
+			pm_levels.top_arfcn[i] = pm_levels.top_arfcn[i + 1];
+			pm_levels.top_rxlev[i] = pm_levels.top_rxlev[i + 1];
+		}
+		pm_levels.n_top--;
+	}
 	for (i = 0; i < pm_levels.n_top && rxlev <= pm_levels.top_rxlev[i]; i++)
 		;
 	if (i == 3u)
@@ -248,53 +286,69 @@ static void pm_levels_summary(void) {
 	if (pm_levels.channels == 0)
 		return;
 	pm_scans++;
-	printf("telephony: pm scan %u channels=%u rxlev min=%u max=%u top %u/%u %u/%u %u/%u\n",
+	pm_held++;
+	if (!line_due(&pm_line))
+		return;
+	printf("telephony: pm scan %u channels=%u rxlev min=%u max=%u top %u/%u %u/%u %u/%u scans=%u\n",
 	       (unsigned)pm_scans, (unsigned)pm_levels.channels, pm_levels.min, pm_levels.max,
 	       pm_levels.top_arfcn[0], pm_levels.top_rxlev[0], pm_levels.top_arfcn[1], pm_levels.top_rxlev[1],
-	       pm_levels.top_arfcn[2], pm_levels.top_rxlev[2]);
+	       pm_levels.top_arfcn[2], pm_levels.top_rxlev[2], (unsigned)pm_held);
 	pm_levels.channels = 0;
+	pm_held = 0;
 }
 
 /*
- * The cell searches of one sweep (until a channel comes again), summarised in one line:
+ * The cell searches of the sweeps (a sweep lasts until a channel comes again) since the last
+ * line:
  *   telephony: fbsb sweep <n> searches=<n> found=<n> notfound=<n> badsch=<n> timeout=<n>
- *              arfcns=<first>..<last>
- * Returns whether this search's tries are worth their lines: a cell found, or the sweep's first.
+ *              arfcns=<first>..<last> sweeps=<k>
+ * Returns whether this search's tries are worth their lines: a cell found, or the sweep's first
+ * search, each at most once a minute.
  */
 static struct {
 	uint32_t seen[1024 / 32];
-	uint32_t sweep, searches, results[4];
+	uint32_t sweep, searches, results[4]; /* the sweeps since the last line */
+	uint32_t sweeps;
+	bool in_sweep;
 	uint16_t first, last;
+	struct line_limit line, found_tries, sweep_tries;
 } fbsb;
 
-static void fbsb_summary(void) {
+static void fbsb_sweep_end(void) {
+	fbsb.sweeps++;
+	fbsb.in_sweep = false;
+	memset(fbsb.seen, 0, sizeof(fbsb.seen));
+	if (!line_due(&fbsb.line))
+		return;
 	printf("telephony: fbsb sweep %u searches=%u found=%u notfound=%u badsch=%u timeout=%u "
-	       "arfcns=%u..%u\n",
+	       "arfcns=%u..%u sweeps=%u\n",
 	       (unsigned)fbsb.sweep, (unsigned)fbsb.searches, (unsigned)fbsb.results[0],
 	       (unsigned)fbsb.results[1], (unsigned)fbsb.results[2], (unsigned)fbsb.results[3],
-	       fbsb.first, fbsb.last);
+	       fbsb.first, fbsb.last, (unsigned)fbsb.sweeps);
+	memset(fbsb.results, 0, sizeof(fbsb.results));
+	fbsb.searches = fbsb.sweeps = 0;
 }
 
 static bool fbsb_sweep(uint16_t arfcn, uint8_t result) {
 	const unsigned int ch = arfcn % 1024u;
 	const uint32_t bit = 1u << (ch % 32u);
 
-	if (fbsb.searches && (fbsb.seen[ch / 32u] & bit)) {
-		fbsb_summary();
-		memset(fbsb.seen, 0, sizeof(fbsb.seen));
-		memset(fbsb.results, 0, sizeof(fbsb.results));
-		fbsb.searches = 0;
-	}
-	if (fbsb.searches == 0) {
+	if (fbsb.in_sweep && (fbsb.seen[ch / 32u] & bit))
+		fbsb_sweep_end();
+	const bool first = !fbsb.in_sweep;
+
+	if (first) {
+		fbsb.in_sweep = true;
 		fbsb.sweep++;
 		fbsb.first = (uint16_t)ch;
 	}
 	fbsb.seen[ch / 32u] |= bit;
 	fbsb.last = (uint16_t)ch;
 	fbsb.results[result < 4 ? result : 3]++;
-	const bool first = fbsb.searches++ == 0;
-
-	return result == 0 || first;
+	fbsb.searches++;
+	if (result == 0)
+		return line_due(&fbsb.found_tries);
+	return first && line_due(&fbsb.sweep_tries);
 }
 #endif
 
@@ -395,8 +449,8 @@ static void on_ind(void *ctx, const struct gsm_l1_msg *ind) {
 #ifdef FW89_DEBUG
 		/* the search's tries, from the layer's trace (the HAL test prints the same): FCCH
 		 * start bit and tick, the TPU counter at the cut, the frames cut, SCH reads and the
-		 * equalizer position. For a cell found, and for the first search of each sweep that
-		 * finds none (fbsb_sweep()); the rest of a sweep is its summary line. */
+		 * equalizer position. For a cell found, and for the first search of a sweep that
+		 * finds none, each at most once a minute (fbsb_sweep()); the rest is in the sweep line. */
 		if (!fbsb_sweep(ind->fbsb_conf.cell.arfcn, ind->fbsb_conf.result))
 			break;
 		for (unsigned int i = 0; i < 8u; i++) {
@@ -1177,6 +1231,12 @@ uint32_t l1_dropped(void) {
 	return dropped;
 }
 
+void l1_brief(char *buf, size_t size) {
+	snprintf(buf, size, "pm=%lu fbsb=%lu ccch_mode=%lu dm_est=%lu data_ind=%lu",
+	         (unsigned long)reqs[GSM_L1_PM_REQ], (unsigned long)reqs[GSM_L1_FBSB_REQ],
+	         (unsigned long)reqs[GSM_L1_CCCH_MODE_REQ], (unsigned long)reqs[GSM_L1_DM_EST_REQ],
+	         (unsigned long)inds[GSM_L1_DATA_IND - GSM_L1_RESET_CONF]);
+}
 
 void l1_report(void) {
 	static const char *const req_names[] = {"reset", "pm", "fbsb", "ccch_mode", "rach", "dm_est",

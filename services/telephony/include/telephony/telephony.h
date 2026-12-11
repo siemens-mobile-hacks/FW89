@@ -14,6 +14,12 @@ int telephony_start(void);
 int telephony_radio(bool on);
 /* Layer 1 runs (the radio is on). */
 bool telephony_radio_on(void);
+/* fw89 telephony report: the service's counters on the console now (the heap, layer 1's
+ * requests and indications, the in-process transport), ending with "telephony: l1ctl ...". */
+void telephony_report(void);
+/* fw89 telephony report SECONDS|off: the same report every SECONDS, or (0) none. 0, or -ENOTCONN
+ * when the service's stack never started. */
+int telephony_report_every(unsigned seconds);
 /* fw89 sim atr: the SIM started now unless it is up (platform/sim's three attempts); a card that
  * answers is handed to the stack if it has none. 0 or the start's negative errno. The telephony
  * service also does this by itself every 60 s while the stack has no card. */

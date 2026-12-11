@@ -101,6 +101,27 @@ The user turns GSM off and on in the idle screen's END menu ("Turn GSM off" / "T
 - **No emergency calls while off**, as on a phone in flight mode: the dialler refuses every
   number with "GSM is off.".
 
+### The console (2026-12-11)
+
+A phone that finds no network searches for as long as it runs, so the service prints nothing
+by itself after start but a `telephony: summary` line at 1, 5 and 30 s (heap, and the layer's
+pm, fbsb, ccch_mode, dm_est and data_ind counts). The whole report (heap, L1 traffic by message,
+the layer's counters, the in-process transport) comes on the debug console's request:
+`fw89 telephony report` once, `fw89 telephony report SECONDS` periodically, `... off` to stop
+([development.md](development.md#debug-commands)). The search's own debug lines (`telephony: pm
+scan`, `fbsb sweep`, the tries of a search) come at most once a minute and sum up the scans and
+sweeps since the last; the Osmocom MM's "no cell found" is logged at debug.
+
+The console stays responsive while the phone searches: the stack's thread and layer 1's worker
+(SCHED_FIFO 120, above the command thread's 100) block in poll and on the layer's semaphore
+between messages, and the UART sends from its interrupt. In the emulator, with no network and
+the stack power-scanning about twice a second, the CPU ran 4 % of the time and a console command
+answered as fast as on an idle phone (0.25 s round trip through `emu.py serial`, before and
+after this change). The owner's "can't type anything" on the S75 (2026-12-11) is most likely the
+typed text's echo lost among the lines; the hardware's searches that never see an FCCH can't be
+reproduced in the emulator (its cell is found, or there is no signal at all), so that case is
+not measured.
+
 ## 4. Phases
 
 | Phase | Content | Accepted in the emulator by |

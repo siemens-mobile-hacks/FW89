@@ -6,9 +6,10 @@
  *
  * Layer 1 is platform/gsm-l1, reached through l1.c on the in-process L1CTL transport.
  *
- * The app logs what its -d names at debug: DMM, the mobility management, whose lines tell the
+ * The app logs what its -d names: DMM, the mobility management, at info, whose lines tell the
  * registration story on the console (the SIM read, the location update, the return to idle);
- * everything else stays at its default level.
+ * everything else stays at its default level. (At debug, a phone with no network got two lines
+ * per power scan for as long as it searched.)
  *
  * A missing configuration is written on the first start (DEFAULT_CONFIG): the emulator's
  * registration story, also what a phone with its own SIM does when its layer 1 finds a network.
@@ -21,9 +22,13 @@
  *   telephony: start <app> <0|-errno>
  *   telephony: the app exited <status>
  *   telephony: wrote /data/telephony/<app>.cfg
+ *   telephony: summary <1|5|30> heap used=<bytes> free=<bytes> largest=<bytes> pm=<n> fbsb=<n>
+ *              ccch_mode=<n> dm_est=<n> data_ind=<n> [stack=<bytes>/<bytes>, release, at 30]
+ *   the report (fw89 telephony report [SECONDS|off]), ending with its l1ctl line:
  *   telephony: heap <seconds> used=<bytes> free=<bytes> largest=<bytes>
- *   telephony: stack used=<bytes> of <bytes> (<bytes> reserved by the OS)
  *   telephony: l1 requests reset=<n> pm=<n> fbsb=<n> ... sim=<n> sched_resets=<n> | indications reset=<n> pm=<n> ...
+ *   (debug) telephony: cell blocks ..., and the packet channel's lines while it runs (l1.c)
+ *   (release) telephony: stack used=<bytes> of <bytes> (<bytes> reserved by the OS)
  *   telephony: l1ctl tx=<n> tx_dropped=<n> rx=<n> rx_dropped=<n> l1_dropped=<n>
  *   telephony: <off|searching|unregistered|registered|roaming> <operator|-> signal <0-4>
  *   telephony: dial refused <-errno>
@@ -41,9 +46,11 @@
 #include <malloc.h>
 #include <pthread.h>
 #include <sched.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <time.h>
 #include <unistd.h>
 
 #include <osmo_exit.h>
@@ -155,7 +162,7 @@ static void *stack_thread(void *arg) {
 	 * every request and confirmation of a cell search is a line, most of a hardware log. */
 	argv[argc++] = "DMM,3:DL1C,5:DGMM,5:DSM,3:DRLCMAC,5:DRSL,8";
 #else
-	argv[argc++] = "DMM";
+	argv[argc++] = "DMM,3";
 #endif
 	argv[argc] = NULL;
 	stack_tid = pthread_self(); /* before the app can exit on its configuration */
@@ -192,51 +199,151 @@ static size_t stack_used(size_t *reserved) {
 	return STACK_SIZE - *reserved - free;
 }
 
-static void heap_report(unsigned seconds, size_t base) {
-	struct mallinfo mi = mallinfo();
+/*
+ * The report: a summary line at 1, 5 and 30 s after the start, and the whole report (the heap,
+ * layer 1's counters, the stack, the in-process transport) when the console asks for it, once
+ * or every few seconds (fw89 telephony report; the GPRS data flow is followed from it,
+ * doc/hw/gsm-l1-dsp.md). Nothing else comes by itself: a phone that searches for hours keeps its
+ * console.
+ */
+static pthread_mutex_t report_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t report_cond;
+static bool report_thread_up;
+static unsigned report_every; /* seconds, 0: no periodic report */
+static uint64_t report_next_ms, start_ms;
+static size_t heap_base;
 
-	printf("telephony: heap %u used=%lu free=%lu largest=%lu\n", seconds,
-	       (unsigned long)((size_t)mi.uordblks - base), (unsigned long)mi.fordblks,
-	       (unsigned long)mi.mxordblk);
+static uint64_t now_ms(void) {
+	struct timespec ts;
+
+	clock_gettime(CLOCK_MONOTONIC, &ts);
+	return (uint64_t)ts.tv_sec * 1000u + (uint64_t)ts.tv_nsec / 1000000u;
 }
 
-static void *report_thread(void *arg) {
-	static const unsigned at[] = {1, 5, 30};
-	size_t base = (size_t)arg;
-	unsigned now = 0;
+static unsigned uptime_s(void) {
+	return (unsigned)((now_ms() - start_ms) / 1000u);
+}
 
-	for (size_t i = 0; i < sizeof(at) / sizeof(at[0]); i++) {
-		sleep(at[i] - now);
-		now = at[i];
-		heap_report(now, base);
-		l1_report();
-	}
-#ifdef FW89_DEBUG
-	/* NuttX's debug build repaints new stacks with its own pattern: nothing to measure. */
-	printf("telephony: stack %u bytes (not measured in a debug build)\n", STACK_SIZE);
-#else
+static void report_locked(void) {
+	struct mallinfo mi = mallinfo();
+	struct osmo_l1ctl_inproc_stats st;
+
+	printf("telephony: heap %u used=%lu free=%lu largest=%lu\n", uptime_s(),
+	       (unsigned long)((size_t)mi.uordblks - heap_base), (unsigned long)mi.fordblks,
+	       (unsigned long)mi.mxordblk);
+	l1_report();
+#ifndef FW89_DEBUG /* NuttX's debug build repaints new stacks with its own pattern */
 	size_t reserved, used = stack_used(&reserved);
+
 	printf("telephony: stack used=%lu of %u (%lu reserved by the OS)\n", (unsigned long)used,
 	       STACK_SIZE, (unsigned long)reserved);
-	if (stack_sp < (uintptr_t)stack || stack_sp > (uintptr_t)stack + STACK_SIZE)
-		printf("telephony: the app runs on another stack (sp %08lx, not %p..%p)\n",
-		       (unsigned long)stack_sp, stack, stack + STACK_SIZE);
 #endif
-	struct osmo_l1ctl_inproc_stats st;
 	osmo_l1ctl_inproc_stats(&st);
 	printf("telephony: l1ctl tx=%lu tx_dropped=%lu rx=%lu rx_dropped=%lu l1_dropped=%lu\n",
 	       (unsigned long)st.tx, (unsigned long)st.tx_dropped, (unsigned long)st.rx,
 	       (unsigned long)st.rx_dropped, (unsigned long)l1_dropped());
 	fflush(stdout);
-	/* Then every ten seconds: the heap and the layer 1's counters while the service runs (the
-	 * GPRS data flow is followed from them, doc/hw/gsm-l1-dsp.md). */
+}
+
+void telephony_report(void) {
+	pthread_mutex_lock(&report_lock);
+	report_locked();
+	pthread_mutex_unlock(&report_lock);
+}
+
+int telephony_report_every(unsigned seconds) {
+	int ret = 0;
+
+	pthread_mutex_lock(&report_lock);
+	if (!report_thread_up) {
+		ret = -ENOTCONN;
+	} else {
+		report_every = seconds;
+		report_next_ms = now_ms() + (uint64_t)seconds * 1000u;
+		pthread_cond_signal(&report_cond);
+	}
+	pthread_mutex_unlock(&report_lock);
+	return ret;
+}
+
+static void summary(unsigned at) {
+	struct mallinfo mi = mallinfo();
+	char l1[96];
+
+	l1_brief(l1, sizeof(l1));
+	printf("telephony: summary %u heap used=%lu free=%lu largest=%lu %s", at,
+	       (unsigned long)((size_t)mi.uordblks - heap_base), (unsigned long)mi.fordblks,
+	       (unsigned long)mi.mxordblk, l1);
+#ifndef FW89_DEBUG
+	if (at == 30) {
+		size_t reserved;
+
+		printf(" stack=%lu/%u", (unsigned long)stack_used(&reserved), STACK_SIZE);
+	}
+#endif
+	printf("\n");
+#ifndef FW89_DEBUG
+	if (at == 30 && (stack_sp < (uintptr_t)stack || stack_sp > (uintptr_t)stack + STACK_SIZE))
+		printf("telephony: the app runs on another stack (sp %08lx, not %p..%p)\n",
+		       (unsigned long)stack_sp, stack, stack + STACK_SIZE);
+#endif
+	fflush(stdout);
+}
+
+static void *report_thread(void *arg) {
+	static const unsigned at[] = {1, 5, 30};
+	const size_t n_at = sizeof(at) / sizeof(at[0]);
+	size_t i = 0;
+
+	(void)arg;
+	pthread_mutex_lock(&report_lock);
 	for (;;) {
-		sleep(10);
-		heap_report(now += 10, base);
-		l1_report();
-		fflush(stdout);
+		uint64_t now = now_ms(), next = UINT64_MAX;
+
+		if (i < n_at)
+			next = start_ms + at[i] * 1000u;
+		if (report_every && report_next_ms < next)
+			next = report_next_ms;
+		if (now >= next) {
+			if (i < n_at && now >= start_ms + at[i] * 1000u) {
+				summary(at[i++]);
+			} else {
+				report_locked();
+				report_next_ms += (uint64_t)report_every * 1000u;
+				if (report_next_ms <= now)
+					report_next_ms = now + (uint64_t)report_every * 1000u;
+			}
+			continue;
+		}
+		if (next == UINT64_MAX) {
+			pthread_cond_wait(&report_cond, &report_lock);
+		} else {
+			struct timespec ts = {.tv_sec = (time_t)(next / 1000u),
+			                      .tv_nsec = (long)(next % 1000u) * 1000000L};
+
+			pthread_cond_timedwait(&report_cond, &report_lock, &ts);
+		}
 	}
 	return NULL;
+}
+
+static int report_start(void) {
+	pthread_condattr_t ca;
+	pthread_t tid;
+	int ret;
+
+	pthread_condattr_init(&ca);
+	pthread_condattr_setclock(&ca, CLOCK_MONOTONIC);
+	pthread_cond_init(&report_cond, &ca);
+	pthread_condattr_destroy(&ca);
+	ret = pthread_create(&tid, NULL, report_thread, NULL);
+	if (ret != 0)
+		return -ret;
+	pthread_detach(tid);
+	pthread_mutex_lock(&report_lock);
+	report_thread_up = true;
+	pthread_mutex_unlock(&report_lock);
+	return 0;
 }
 
 enum { KEY_RADIO = 1 };
@@ -295,12 +402,13 @@ bool telephony_radio_on(void) {
 
 int telephony_start(void) {
 	pthread_attr_t attr;
-	pthread_t stack_tid, report_tid;
+	pthread_t stack_tid;
 	struct sched_param stack_prio = {.sched_priority = STACK_PRIORITY};
-	size_t base = (size_t)mallinfo().uordblks;
 	bool radio = radio_setting();
 	int ret;
 
+	heap_base = (size_t)mallinfo().uordblks;
+	start_ms = now_ms();
 	telephony_status_user_off(!radio);
 	l1_radio_initial(radio);
 	ret = l1_start();
@@ -339,8 +447,7 @@ int telephony_start(void) {
 	pthread_attr_destroy(&attr);
 	if (ret == 0) {
 		pthread_detach(stack_tid);
-		if (pthread_create(&report_tid, NULL, report_thread, (void *)base) == 0)
-			pthread_detach(report_tid);
+		(void)report_start();
 		telephony_status_start(!radio);
 	}
 out:
