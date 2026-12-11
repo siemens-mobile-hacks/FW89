@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """Rebuild the owner's hardware kit in one go (doc/development.md, "The hardware kit").
 
   tools/kit.py [--kit DIR] [--board B ...] [--quick] [--allow-dirty]
