@@ -1,6 +1,6 @@
 # Stock firmware hangs in its sleep routine unless the data cable is plugged in
 
-- Phone(s): el71, s75
+- Phone(s): el71, s75, s68
 - Emulator: /workspace/pmb887x-emu, commit ef7555cf19 (qemu 96ef1208ad, bsp e0a5937), binary
   /workspace/pmb887x-emu/build-fresh/pmb887x-emu
 - Found by: task T0.2
@@ -18,6 +18,12 @@ With the default `data-cable` both phones stayed responsive in every run (up to 
 On the EL71 the CPU is stuck at PC 0x000015B8 (LR 0x00001544, SYS mode, IRQ and FIQ masked;
 R8 = 0xF4600000 SCCU, R11 = 0xF4500000 CGU), reading `SCCU_SCCUCLKSTA`, which stays `0x3`
 (CPUCLK | GSMCLK). The S75 was not traced; its symptoms are the same.
+
+2026-12-10, S68 (stock S68v52_en): the same with `--accessory headset-stereo` from power-on (stall
+after about 12 s, idle showing "Headset") and with the headset hot-plugged at the player (only
+CHARGE_CONTROL = 00 written, then the stall). The CPU is at PC 0x000015B0 with R0 = 0xF4600000,
+reading `SCCU_SCCUCLKSTA` = 0x3. It blocks tracing the S68's headset playback values
+(pmic-stock-writes.md, S-S68).
 
 EL71, `--accessory none --trace-io SCCU --trace-time`:
 

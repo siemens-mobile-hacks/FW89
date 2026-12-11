@@ -38,7 +38,7 @@ added three.
 
 | File | Phones | Gap |
 |---|---|---|
-| [2026-12-06-sleep-stall-without-data-cable.md](2026-12-06-sleep-stall-without-data-cable.md) | el71, s75 | Without the data cable the stock firmware hangs in its sleep routine (SCCU clock status never changes) |
+| [2026-12-06-sleep-stall-without-data-cable.md](2026-12-06-sleep-stall-without-data-cable.md) | el71, s75, s68 | Without the data cable the stock firmware hangs in its sleep routine (SCCU clock status never changes) |
 | [2026-12-06-pmic-d1094xx.md](2026-12-06-pmic-d1094xx.md) | el71, s75 | PMIC: no watchdog, power-off, charger, light or interrupt behaviour; no start without END |
 | [2026-12-06-battery-adc-fixed.md](2026-12-06-battery-adc-fixed.md) | el71, s75 | Battery and other analog inputs can't change while the phone runs |
 | [2026-12-06-el71-slider-fixed.md](2026-12-06-el71-slider-fixed.md) | el71 | The slider can't be opened or closed |

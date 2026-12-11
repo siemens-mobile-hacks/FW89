@@ -41,7 +41,7 @@ static const struct allow allowed[] = {
         ONE(D1094XX_LIGHT_ENABLE, 0x05),
         ONE(D1094XX_LIGHT_CONTROL, 0x3E),
 #endif
-#if defined(FW89_BOARD_S75)
+#if defined(FW89_BOARD_S75) || defined(FW89_BOARD_S68)
         RANGE(D1094XX_LIGHT_PWM1, 0x00, 0x28),
         ONE(D1094XX_LIGHT_PWM1, 0x40),
         RANGE(D1094XX_LIGHT_PWM2, 0x00, 0x28),
@@ -61,8 +61,6 @@ static const struct allow allowed[] = {
         ONE(D1094XX_I2S_RX_CONTROL, 0x72),
         ONE(D1094XX_DAC_CONTROL, 0x00),
         ONE(D1094XX_DAC_CONTROL, 0x72),
-        /* Stereo: dsp-audio-s75.md fact 16, dsp-audio-el71.md fact 49. */
-        ONE(D1094XX_DAC_CONTROL, 0x70),
         ONE(D1094XX_SWITCH_MUX_4, 0x00),
         ONE(D1094XX_SWITCH_MUX_4, 0x03),
         ONE(D1094XX_MONO_CONTROL, 0x00),
@@ -84,12 +82,23 @@ static const struct allow allowed[] = {
         ONE(D1094XX_SAMPLE_RATE, 0x60),
         ONE(D1094XX_SAMPLE_RATE, 0x70),
         ONE(D1094XX_SAMPLE_RATE, 0x80),
+#if defined(FW89_BOARD_S68)
+        /* The stock S68 keeps DAC_CONTROL at 0x72 for stereo, and its headset values were seen
+         * only in boot tones, not in playback (pmic-stock-writes.md, S-S68). */
+        ONE(D1094XX_MONO_CONTROL, 0x02),
+        /* Loudspeaker steps 2-16. */
+        EVERY(D1094XX_AMPLIFIER_GAIN_4_5, 0x84, 0xA0, 2),
+        ONE(D1094XX_POWER, 0x14),
+#else
+        /* Stereo: dsp-audio-s75.md fact 16, dsp-audio-el71.md fact 49. */
+        ONE(D1094XX_DAC_CONTROL, 0x70),
+#endif
 #if defined(FW89_BOARD_S75)
         ONE(D1094XX_I2S_TX_CONTROL, 0x72),
         ONE(D1094XX_MONO_CONTROL, 0x01),
         /* Loudspeaker steps 2-16. */
         EVERY(D1094XX_AMPLIFIER_GAIN_4_5, 0x87, 0xA3, 2),
-#else
+#elif !defined(FW89_BOARD_S68)
         ONE(D1094XX_MONO_CONTROL, 0x02),
         /* Loudspeaker steps 2-16 (dsp-audio-el71.md fact 38). */
         EVERY(D1094XX_AMPLIFIER_GAIN_4_5, 0x88, 0x98, 2),

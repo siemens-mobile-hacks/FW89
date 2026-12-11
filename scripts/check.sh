@@ -132,7 +132,7 @@ emu_tests() {
 	# display, keys, power-info, a quiet tone, a read-only card, stock PMIC writes only, and the
 	# flash byte-identical afterwards. T3.4b: the fw89 payload with an MMC card (the owner's S75
 	# RS-MMC step), read-only
-	emu_test ramboot 'el71 s75' '^(==|pmic|tone|card|player|flash|FAIL|PASS)' \
+	emu_test ramboot 'el71 s75 s68' '^(==|pmic|tone|card|player|flash|FAIL|PASS)' \
 		test/emu/ramboot_test.py --no-build
 	emu_test ramboot-mmc 'el71 s75' '^(==|pmic|card|flash|FAIL|PASS)' \
 		test/emu/ramboot_test.py --no-build --payload fw89 --card mmc

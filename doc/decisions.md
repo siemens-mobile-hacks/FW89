@@ -1403,9 +1403,9 @@ other two, chosen by boardgen's tables. Facts: [hw/board-s68.md](hw/board-s68.md
   telegrams, TX_OFFSET ranges, start-up gain and transmit R3 (board-s68.md facts 73–77); layer 1 is
   shared, with the init count and the scan's reference level from hal/rf.
 - **Audio:** the EL71's PMIC route (MONO_CONTROL 0x02, no I2S_TX) with the stock S68's own
-  loudspeaker steps. RAM boot allows only the stock S68's PMIC values (D38), which the traces
-  give for 32 kHz playback only: 44.1/48 kHz playback and the headset are refused in an S68 RAM
-  boot until a stock trace shows their values.
+  loudspeaker steps. RAM boot allows only the stock S68's PMIC values (D38): loudspeaker
+  playback at every rate, mono through DAC_CONTROL 0x72 as the stock. The headset is refused in
+  an S68 RAM boot until a stock trace shows its playback values.
 - **DSP:** the S68's startup stream is the S75's, so it takes the S75's personality until a
   stock S68 player trace says otherwise.
 - **/data:** sieffs in the ELKA layout. RAM boot mounts the stock FFS_0/1/2 with the ids of the

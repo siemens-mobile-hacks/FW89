@@ -212,7 +212,7 @@ class PmicAllowList(unittest.TestCase):
     def test_id_guard(self):
         # doc/hw/pmic.md facts 16-19: the stock's types 2 (Dialog 0x85) and 3 (ST 0x05) only;
         # 0x25 is the owner's S75, 0x85 the emulator's.
-        for board in ('el71', 's75'):
+        for board in ('el71', 's75', 's68'):
             with self.subTest(board=board):
                 ids = {i for (i,) in self.run_allow(
                     board, '\tfor (int i = 0; i < 256; i++)\n'
@@ -222,7 +222,7 @@ class PmicAllowList(unittest.TestCase):
                 self.assertFalse({0x00, 0x84, 0x04, 0x86, 0x06, 0xFF} & ids)
 
     def test_only_stock_writes(self):
-        for board, held_off in (('el71', False), ('s75', False), ('s75', True)):
+        for board, held_off in (('el71', False), ('s75', False), ('s75', True), ('s68', False)):
             with self.subTest(board=board, held_off=held_off):
                 stock = ramboot_test.stock_writes(board)
                 pairs = self.allowed_pairs(board, held_off)
@@ -255,6 +255,16 @@ class PmicAllowList(unittest.TestCase):
         self.assertIn((0x14, 0x3E), el71)
         self.assertIn((0x0C, 0x05), el71)
         self.assertEqual(el71, set(self.allowed_pairs('el71', held_off=True)))
+
+    def test_s68(self):
+        # The stock S68 (pmic-stock-writes.md, S-S68): its own loudspeaker steps, the boost values
+        # without a W2182 gate, 44.1/48 kHz rates, no DAC 0x70 and no headset values.
+        s68 = set(self.allowed_pairs('s68'))
+        self.assertEqual({v for r, v in s68 if r == 0x50} - {0x39, 0xB9}, set(range(0x84, 0xA1, 2)))
+        self.assertTrue({(0x14, 0x3E), (0x0C, 0x05), (0x0E, 0x14)} <= s68)
+        self.assertTrue({(0x59, 0x70), (0x59, 0x80)} <= s68)
+        self.assertFalse({(0x52, 0x70), (0x55, 0x0C), (0x43, 0x01)} & s68)
+        self.assertEqual(s68, set(self.allowed_pairs('s68', held_off=True)))
 
 
 if __name__ == '__main__':

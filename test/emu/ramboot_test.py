@@ -40,7 +40,7 @@ without the W2182" and `fw89_main: ui -19` while the rest runs; GPIO 63 (MM_INT1
 high. After the instance is stopped the copy's SHA-256 equals the original's. Every instance is
 stopped.
 
-  test/emu/ramboot_test.py --board el71|s75 [--payload bare|fw89] [--card dir|mmc] [--name N]
+  test/emu/ramboot_test.py --board el71|s75|s68 [--payload bare|fw89] [--card dir|mmc] [--name N]
                            [--no-build]
 """
 import argparse
@@ -67,7 +67,7 @@ POWER = 0x0E
 LIGHT_CONTROL, LIGHT_CONTROL_LED2 = 0x14, 0x04
 FLASH_PIN_HIGH = re.compile(r'^\[\s*([0-9.]+)\]\s+\[GPIO\] WRITE\[4\] [0-9A-F]+: [0-9A-F]+ '
                             r'\(GPIO_PIN(\d+)_\w*\):.*DATA\(HIGH\).*DIR\(OUT\)')
-FLASH_PINS = {'el71': ('63', '112'), 's75': ('63',)}
+FLASH_PINS = {'el71': ('63', '112'), 's75': ('63',), 's68': ('63', '112')}
 MMICIF_BUS = re.compile(r'^\[\s*([0-9.]+)\]\s+\[MMICIF\]\s+(READ|WRITE)\[(\d)\] (FA[0-9A-F]{6}): '
                         r'([0-9A-F]+)')
 # doc/hw/w2182.md facts 8, 13, 14: the stock's GPIO block, register 0x41C's GPIO3 bits.
@@ -80,14 +80,17 @@ GPIO_OUT, GPIO_HIGH = 0x400, 0x200
 GPIO_WRITE = re.compile(r'^\[\s*([0-9.]+)\]\s+\[GPIO\] WRITE\[4\] [0-9A-F]+: ([0-9A-F]+) '
                         r'\(GPIO_PIN(\d+)_')
 REST_LOW = 0x500  # manual output low (doc/hw/board-el71.md fact 63)
-EL71_REST_PINS = (63, 112, 17)
-UI_UP = {'el71': r'fw89_main: ui 0', 's75': r'fw89_main: ui -19'}
+# The S68's stock leaves 63 alone (doc/hw/board-s68.md fact 13).
+REST_PINS = {'el71': (63, 112, 17), 's68': (112, 17)}
+UI_UP = {'el71': r'fw89_main: ui 0', 's75': r'fw89_main: ui -19', 's68': r'fw89_main: ui 0'}
+# The S68 has no card slot (D69): no card steps, and no player (its MP3 is on the card).
+NO_CARD = ('s68',)
 TIME_LINE = r'time: now=(\d+) rtc=(\d+)'
 TIME_SPAN_S = 30  # between the two "fw89 time" lines
 GPTU_HZ = 26000000  # FPI2 on the oscillator, as the emulator models it
 BANNER = r'FW89 [0-9a-f]{8}(-dirty)? board=BOARD hwid=\d+ cpu=208 .*ram-boot \(flash read-only\)'
 SPEED = {'bare': 115200, 'fw89': 921600}
-KEYS = {'el71': [('up', 'NAV_UP'), ('2', 'NUM2')], 's75': [('up', 'NAV_UP'), ('2', 'NUM2')]}
+KEYS = {b: [('up', 'NAV_UP'), ('2', 'NUM2')] for b in ('el71', 's75', 's68')}
 TONE_HZ = 440
 CARD_FILE, CARD_TEXT = 'ramboot.txt', b'FW89 RAM-boot card test\n' * 40
 MP3_FILE, MP3_HZ, MP3_SECONDS = 'ramboot.mp3', 1000, 2
@@ -113,7 +116,7 @@ def sha256(path):
 
 def stock_writes(board):
     """{register: set of values} the stock firmware writes on board, from the fact table."""
-    column = {'s75': 2, 'el71': 3}[board]
+    column = {'s75': 2, 'el71': 3, 's68': 4}[board]
     allowed = {}
     for line in STOCK_WRITES.read_text().splitlines():
         cells = [c.strip() for c in line.strip().strip('|').split('|')]
@@ -147,8 +150,9 @@ def check_pmic(rundir, board, failures):
         failures.append(f'CHARGE_CONTROL written at {charge[0]:.3f} s')
 
 
-def check_rest_before_boost(rundir, failures):
-    """EL71: the LED switches on VBOOST are at rest before the boost first starts."""
+def check_rest_before_boost(rundir, board, failures):
+    """EL71, S68: the LED switches on VBOOST are at rest before the boost first starts."""
+    tag = board.upper()
     state, boost_at = {}, None
     for line in (rundir / 'trace.log').read_text(errors='replace').splitlines():
         m = GPIO_WRITE.match(line)
@@ -160,13 +164,13 @@ def check_rest_before_boost(rundir, failures):
             boost_at = m.group(1)
             break
     if boost_at is None:
-        failures.append('EL71: the backlight boost was never started (no rest check possible)')
+        failures.append(f'{tag}: the backlight boost was never started (no rest check possible)')
         return
-    bad = {pin: state.get(pin) for pin in EL71_REST_PINS if state.get(pin) != REST_LOW}
-    print(f'EL71 rest pins before the boost at {boost_at} s: '
+    bad = {pin: state.get(pin) for pin in REST_PINS[board] if state.get(pin) != REST_LOW}
+    print(f'{tag} rest pins before the boost at {boost_at} s: '
           f'{"ok" if not bad else bad}', flush=True)
     for pin, value in bad.items():
-        failures.append(f'EL71: GPIO {pin} is {"unset" if value is None else hex(value)} when '
+        failures.append(f'{tag}: GPIO {pin} is {"unset" if value is None else hex(value)} when '
                         f'the boost starts at {boost_at} s, not the rest state 0x500')
 
 
@@ -347,7 +351,12 @@ def check_card(name, serial, failures, mmc=False):
 
 def check_fw89(name, board, rundir, failures, mmc=False):
     serial = rundir / 'serial.log'
-    check_card(name, serial, failures, mmc)
+    if board in NO_CARD:
+        if not re.search(r'card: none, the phone has no slot', serial.read_text(errors='replace')):
+            failures.append('card: no "card: none, the phone has no slot" line')
+        print('card: skipped, the phone has no slot (D69)', flush=True)
+    else:
+        check_card(name, serial, failures, mmc)
     check_data(name, failures)
     if board == 's75':
         text = serial.read_text(errors='replace')
@@ -443,9 +452,13 @@ def check_rest(name, board, rundir, serial, failures):
         if re.search(r'tone: FAIL', text):
             failures.append('tone: FAIL')
 
-    check_player(name, failures)
+    if board in NO_CARD:
+        print('player: skipped, its MP3 is on the card and the phone has no slot (D69)',
+              flush=True)
+    else:
+        check_player(name, failures)
     check_tick(name, serial, start, failures)
-    if board == 'el71':
+    if board in ('el71', 's68'):
         check_dial(name, board, serial, failures)
         check_poweroff(name, rundir, failures)
 
@@ -499,7 +512,7 @@ def check_dial(name, board, serial, failures):
 
 
 def check_poweroff(name, rundir, failures):
-    """EL71: fw89 poweroff sends the stock's request, POWER = 0x14 (the emulator stays on)."""
+    """EL71, S68: fw89 poweroff sends the stock's request, POWER = 0x14 (the emulator stays on)."""
     if not expect(name, 'fw89 poweroff', r'power: off\r?\n', failures, 30):
         return
     time.sleep(1)
@@ -540,7 +553,7 @@ def band(x, rate, freq, width=50.0):
     return np.fft.irfft(spectrum, len(x))
 
 
-def check_tone(rundir, failures):
+def check_tone(rundir, board, failures):
     rate, x = audio.read_wav(rundir / 'audio.wav')
     spans = audio.tone_spans(band(x, rate, TONE_HZ), rate, TONE_HZ)
     if not spans:
@@ -550,6 +563,8 @@ def check_tone(rundir, failures):
     print(f'tone: {s.end - s.start:.3f} s at {s.level_db:.1f} dBFS', flush=True)
     if abs(s.end - s.start - 1.0) > 0.05:
         failures.append(f'tone lasted {s.end - s.start:.3f} s, expected 1 s')
+    if board in NO_CARD:
+        return
     spans = audio.tone_spans(band(x, rate, MP3_HZ), rate, MP3_HZ)
     length = sum(s.end - s.start for s in spans)
     print(f'player: {MP3_HZ} Hz for {length:.2f} s in the WAV', flush=True)
@@ -589,6 +604,8 @@ def run_payload(a, payload_kind, failures):
                      '-device', 'emmc,drive=mmc0,bus=CARD']
     else:
         card_args = ['--wav', '--sdcard', card] if payload_kind == 'fw89' else []
+        if payload_kind == 'fw89' and a.board in NO_CARD:
+            card_args = ['--wav']
     channels = 'PMIC,GPIO,MMICIF' if a.board == 's75' else 'PMIC,GPIO'
     run(EMU + ['start', name, '--device', f'siemens-{a.board}', '--flash', a.base, '--rw',
                '--serial', '--wait-serial', '--trace-io', channels, '--trace-time'] + card_args)
@@ -620,11 +637,11 @@ def run_payload(a, payload_kind, failures):
     check_flash_pins(rundir, a.board, failures)
     if a.board == 's75':
         check_w2182(rundir, payload_kind, failures)
-    if a.board == 'el71' and payload_kind == 'fw89':
-        check_rest_before_boost(rundir, failures)
+    if a.board in REST_PINS and payload_kind == 'fw89':
+        check_rest_before_boost(rundir, a.board, failures)
     if payload_kind == 'fw89' and (rundir / 'audio.wav').exists():
-        check_tone(rundir, failures)
-    if payload_kind == 'fw89':
+        check_tone(rundir, a.board, failures)
+    if payload_kind == 'fw89' and a.board not in NO_CARD:
         what = card.with_suffix('.img') if mmc else card
         unchanged = (sha256(what) if mmc else tree_hash(card)) == card_before
         print(f'card: {"MMC image" if mmc else "directory"} card mounted read-only, write '
@@ -640,7 +657,7 @@ def run_payload(a, payload_kind, failures):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    p.add_argument('--board', required=True, choices=('el71', 's75'))
+    p.add_argument('--board', required=True, choices=('el71', 's75', 's68'))
     p.add_argument('--payload', choices=('bare', 'fw89'), action='append',
                    help='repeatable (default: both)')
     p.add_argument('--base', help='fullflash (default: $FW89_FULLFLASH_<BOARD>)')
