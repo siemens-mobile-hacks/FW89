@@ -236,7 +236,10 @@ net: OK
   host's time and reports it as set, so a phone whose RTC was never set is the host tests'
   case. It ends with `httpd stop`. `--no-build` uses the build tier's image,
   `--update-goldens` writes the goldens. `--gprs`, after the loopback part, fetches `https://example.com/` through the built-in cell's GPRS (check.sh's
-  `gprs-ip` row); with `FW89_GSMTAP` set in the environment the emulator also sends the air's
+  `gprs-ip` row; red while the cell's slirp network
+  [closes the host connection](emu-gaps/2026-12-10-cell-network-closes-host-on-phone-data.md),
+  and the way around it, a GGSN, needs `CAP_NET_ADMIN`: [research/emulator-gsm.md](research/emulator-gsm.md)
+  §1.2); with `FW89_GSMTAP` set in the environment the emulator also sends the air's
   frames as GSMTap to 127.0.0.1 (`tmp/gsmtap_collect.py`-style collectors listen there), for
   decoding the RLC/MAC blocks of a failed load.
 

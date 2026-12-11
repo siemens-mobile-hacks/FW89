@@ -92,6 +92,7 @@ osmo-sgsn, and a GGSN whose TUN device gives the host's own TCP. Not usable yet 
 - hostnet starts no GGSN (osmo-sgsn.cfg points at 127.0.89.6). osmo-ggsn needs a TUN interface,
   and the development container has no CAP_NET_ADMIN: `TUNSETIFF` fails even as root, and user
   and network namespaces are refused. The container has to be started with
-  `--cap-add NET_ADMIN --device /dev/net/tun`.
+  `--cap-add NET_ADMIN --device /dev/net/tun`; what a run needs, step by step, is in
+  [../research/emulator-gsm.md](../research/emulator-gsm.md) §1.2, "GPRS IP through a GGSN".
 - In the call test's runs on hostnet, the cell's PCU answered none of the phone's uplink blocks
   (`pdch end ... read=0 lost=54`); that is still to be looked at.

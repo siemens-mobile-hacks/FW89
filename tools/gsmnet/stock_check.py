@@ -7,8 +7,9 @@ call and GPRS attach, driven over the data-cable AT interface.
                  [--skip sms,call,gprs] [--call-seconds S]
 
 Phone A (IMSI 001010000001000, number 1000) texts and calls phone B (001010000001001, number
-1001). Both record audio (--wav). Prints one line per check and exits 1 if any failed. Without
-/dev/net/tun gsmnet runs no GGSN, so the PDP context check is skipped. Logs, screenshots, WAVs and
+1001). Both record audio (--wav). Prints one line per check and exits 1 if any failed. Without a
+TUN (gsmnet.tun_error: /dev/net/tun and CAP_NET_ADMIN) gsmnet runs no GGSN, so the PDP context
+check is skipped. Logs, screenshots, WAVs and
 the BSC's channel table during the call go to DIR; the instances are stopped at the end.
 """
 import argparse
@@ -168,10 +169,10 @@ def run(a):
             st = a_.at('AT+CGATT?;+CGREG?', timeout=60)
             check(results, 'a GPRS attach', '+CGATT: 1' in st,
                   ' '.join(st.split()))
-            if os.path.exists('/dev/net/tun'):
+            if not (no_tun := gsmnet.tun_error()):
                 check(results, 'a PDP context', 'OK' in r, r.strip().splitlines()[-1])
             else:
-                print(f'SKIP  a PDP context: no GGSN without /dev/net/tun '
+                print(f'SKIP  a PDP context: no GGSN without a TUN ({no_tun}) '
                       f'({r.strip().splitlines()[-1]})', flush=True)
     finally:
         for p in phones.values():

@@ -17,12 +17,14 @@ project has no licence. Rendered configs, databases and logs go to build/gsmnet/
 change the rendered copies only. See doc/research/emulator-gsm.md.
 """
 import argparse
+import fcntl
 import json
 import os
 import re
 import shutil
 import signal
 import socket
+import struct
 import subprocess
 import sys
 import time
@@ -51,6 +53,19 @@ MAX_RESTARTS = 20
 
 class NetError(Exception):
     pass
+
+
+def tun_error():
+    """Why osmo-ggsn could not make its apn0 here, or None: it needs /dev/net/tun and
+    CAP_NET_ADMIN, which the development container lacks (TUNSETIFF fails even as root)."""
+    tunsetiff, iff_tun, iff_no_pi = 0x400454CA, 0x0001, 0x1000
+    try:
+        with open('/dev/net/tun', 'r+b', buffering=0) as tun:
+            # Not persistent: the interface goes with the descriptor.
+            fcntl.ioctl(tun, tunsetiff, struct.pack('16sH', b'gsmnetprobe%d', iff_tun | iff_no_pi))
+    except OSError as e:
+        return f'/dev/net/tun: {e.strerror}'
+    return None
 
 
 def cell_values(cell):
@@ -319,9 +334,10 @@ def start(opts):
     RUN.mkdir(parents=True)
     argv = render(opts, RUN)
     skip = []
-    if not os.path.exists('/dev/net/tun'):
+    if (why := tun_error()):
         skip.append('ggsn')
-        print('gsmnet: no /dev/net/tun: osmo-ggsn is not started, so PDP contexts are rejected '
+        print(f'gsmnet: no TUN ({why}; the container needs --cap-add NET_ADMIN --device '
+              '/dev/net/tun): osmo-ggsn is not started, so PDP contexts are rejected '
               '(GPRS attach still works)')
     (RUN / 'state.json').write_text(json.dumps({'opts': opts, 'argv': argv, 'skip': skip},
                                                indent=1))

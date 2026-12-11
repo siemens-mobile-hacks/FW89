@@ -52,7 +52,8 @@ filter-dump,id=d,netdev=gsm-net,file=F.pcap` records the phone's IP traffic, and
 
 The emulator's `bts/` project runs the network in Docker (`docker compose up -d`). This container
 has no Docker, and it can't get one: the bounding set lacks `CAP_NET_ADMIN`, user namespaces are
-refused (`unshare -Ur` fails) and there is no `/dev/net/tun`.
+refused (`unshare -Ur` fails), and a `/dev/net/tun` made with `mknod` can't make an interface
+(`TUNSETIFF`: EPERM).
 
 **Native packages work instead.** Osmocom publishes Ubuntu 26.04 builds:
 
@@ -103,9 +104,10 @@ python3 tools/gsmnet/gsmnet.py stop
   most 20 times; logs go to `build/gsmnet/logs/`.
 
 **Limits in this container:**
-- **No GGSN.** osmo-ggsn needs a tun device and `CAP_NET_ADMIN`. `gsmnet.py` skips it without
-  `/dev/net/tun`, so GPRS attach works but PDP contexts are rejected, and there is no internet
-  or MMS.
+- **No GGSN.** osmo-ggsn needs a tun device and `CAP_NET_ADMIN`. `gsmnet.py` skips it when it
+  can't make a TUN interface (`gsmnet.tun_error()`: a `TUNSETIFF` on `/dev/net/tun`), so GPRS
+  attach works but PDP contexts are rejected, and there is no internet or MMS. This blocks FW89's
+  `gprs-ip` way around the slirp gap ("GPRS IP through a GGSN" below).
 - **One Osmocom network per machine.** The BSC's OML/RSL ports (3002/3003) and the HLR's GSUP port
   (4222) are fixed and bound to all addresses. `gsmnet.py start` checks the fixed ports first and
   refuses to start when another network holds them. On 2026-12-06 the S8.3 spike's network held
@@ -130,6 +132,42 @@ docker compose down
 The Docker network uses the same ports as `gsmnet.py`; run one or the other. Without Docker, the
 native route works on a host where osmo-ggsn may create `apn0` (root or `CAP_NET_ADMIN`, and
 `/dev/net/tun`); the WAP/MMS services are then still missing.
+
+**GPRS IP through a GGSN (FW89's `gprs-ip`): blocked in this container.** check.sh's `gprs-ip`
+row fetches `https://example.com/` over the built-in cell, whose slirp network closes the host's
+connection when the phone sends a second segment during a download
+([gap](../emu-gaps/2026-12-10-cell-network-closes-host-on-phone-data.md)). The way around it is
+the Osmocom network with osmo-ggsn, whose `apn0` TUN gives the host's own TCP. Checked on
+2026-12-10: `/dev/net/tun` can be made with `mknod`, but `TUNSETIFF` fails with EPERM even as
+root, because the container's capability bounding set (`CapBnd` 0xa80425fb in
+`/proc/self/status`) has no `CAP_NET_ADMIN`, and user and network namespaces are refused. No
+package or setting inside the container changes that. A run needs:
+
+1. The container recreated with the capability and the device (a running container can't gain
+   one): `docker run … --cap-add NET_ADMIN --device /dev/net/tun …`. Then this prints `TUN ok`:
+   ```sh
+   python3 -c 'import sys; sys.path.insert(0, "tools/gsmnet"); import gsmnet; print(gsmnet.tun_error() or "TUN ok")'
+   ```
+2. osmo-ggsn allowed to make `apn0` (the template's pool 172.16.32.0/24), and that pool routed
+   out:
+   ```sh
+   sudo setcap cap_net_admin+ep "$(command -v osmo-ggsn)"
+   sudo sysctl -w net.ipv4.ip_forward=1
+   sudo iptables -t nat -A POSTROUTING -s 172.16.32.0/24 -j MASQUERADE
+   python3 tools/gsmnet/gsmnet.py start          # osmo-ggsn is started now (gsmnet.py status)
+   ```
+3. The phone on that network, and the fetch (`browser_test.py --gprs` drives the built-in cell
+   only, so by hand):
+   ```sh
+   python3 tools/fw89.py flash --board el71 --debug --out tmp/flash-ggsn.bin --no-samples
+   python3 tools/emu/emu.py start ggsn --device siemens-el71 --flash tmp/flash-ggsn.bin --serial \
+       --gsm trxmux --sim-imsi 001010000001000
+   python3 tools/emu/emu.py serial ggsn --send 'fw89 browser fetch https://example.com/\r' --expect 'browser: OK'
+   python3 tools/emu/emu.py serial ggsn --send '\r' --expect 'browser: (loaded|failed)' --timeout 120
+   python3 tools/emu/emu.py stop ggsn; python3 tools/gsmnet/gsmnet.py stop
+   ```
+Not run yet. The first thing such a run may meet: in the call test's runs on this network, the
+cell's PCU answered none of FW89's uplink blocks (the gap's "Testing around it").
 
 ## 2. Stock phones on the built-in cell
 
