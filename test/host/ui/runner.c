@@ -36,7 +36,9 @@
  * Every SDK function is linked in through the API table (sdk/fw89_api_table.h).
  */
 #include <errno.h>
+#include <mqueue.h>
 #include <pthread.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -124,13 +126,39 @@ static void telephony_serve(void) {
 	}
 }
 
+/* The bus's queues outlive the process unless unlinked: at exit, and on a crash or a kill. */
+static char queue_names[4][48];
+
+static void unlink_queues(void) {
+	for (unsigned i = 0; i < sizeof(queue_names) / sizeof(queue_names[0]); i++)
+		if (queue_names[i][0])
+			mq_unlink(queue_names[i]);
+}
+
+static void unlink_queues_and_die(int sig) {
+	unlink_queues();
+	signal(sig, SIG_DFL);
+	raise(sig);
+}
+
 static int standin_start(void) {
+	static const int fatal[] = {SIGINT, SIGTERM, SIGHUP, SIGSEGV, SIGBUS, SIGABRT, SIGFPE, SIGILL};
+	static const enum bus_endpoint eps[] = {BUS_EP_TELEPHONY, BUS_EP_UI};
 	char prefix[32];
 	pthread_t th;
 
 	snprintf(prefix, sizeof(prefix), "/fw89uh%d.", (int)getpid());
 	if (bus_set_prefix(prefix) < 0)
 		return -1;
+	for (unsigned i = 0; i < 2; i++) {
+		snprintf(queue_names[2 * i], sizeof(queue_names[0]), "%s%s", prefix,
+		         bus_endpoint_name(eps[i]));
+		snprintf(queue_names[2 * i + 1], sizeof(queue_names[0]), "%s%s.r", prefix,
+		         bus_endpoint_name(eps[i]));
+	}
+	atexit(unlink_queues);
+	for (unsigned i = 0; i < sizeof(fatal) / sizeof(fatal[0]); i++)
+		signal(fatal[i], unlink_queues_and_die);
 	tel_bus = bus_open(BUS_EP_TELEPHONY, 0);
 	if (!tel_bus)
 		return -1;
