@@ -152,6 +152,21 @@ const char *flashmap_shares_partition(uint32_t addr, uint32_t len) {
 	return NULL;
 }
 
+unsigned flashmap_protected(uint32_t addr, uint32_t len) {
+	unsigned n = 0;
+
+	for (uint32_t a = addr; a - addr < len;) {
+		const struct hal_cfi_chip *c = chip_at(a);
+		uint32_t start, size;
+		if (!c || hal_cfi_block(c, a, &start, &size))
+			return n + 1;
+		if (c->cmdset == HAL_CFI_CMDSET_AMD && hal_cfi_lock_state(c, start) != 0)
+			n++;
+		a = start + size;
+	}
+	return n;
+}
+
 _Static_assert(FLASHMAP_ERR_REFUSED == HAL_CFI_ERR_REFUSED, "flashmap.h's copy");
 
 static unsigned refusal(struct flashmap_refusal *out, unsigned n, unsigned max, uint32_t addr,

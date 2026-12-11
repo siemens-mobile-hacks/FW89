@@ -21,7 +21,10 @@ written):
 The stock idle screen the boot waits for is captured once per fullflash on a scratch copy
 (build/cache/stock-ready/, never committed: it is the phone's own picture).
 
-  test/emu/ramboot_stock_test.py --board el71|s75|s68 [--name N] [--no-build]
+  test/emu/ramboot_stock_test.py --board el71|s75|s68 [--device D] [--name N] [--no-build]
+
+--device is the emulator board for every phase, the stock's too, for example
+siemens-s75+spansion (tools/emu/emu.py, an S75 with the Spansion S29WS256N).
 """
 import argparse
 import hashlib
@@ -37,6 +40,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'test/emu'))
 import ramboot_test as rt  # noqa: E402
+
+sys.path.insert(0, str(ROOT / 'tools/emu'))
+import emu  # noqa: E402
 
 NSF = Path(os.environ.get('NODE_SIE_FFS', '/workspace/node-sie-ffs'))
 STOCK_EMU = os.environ.get('SIE_FFS_E2E_EMU', os.environ.get(
@@ -54,6 +60,9 @@ CUT = ('/cut.bin', 2000000, 6)
 CUT_AFTER_S = 0.3  # after the echo: the emulated flash takes the 2 MB in about 1.5 s
 AFTER = ('/after.bin', 4000, 7)
 FULL_DIR = '/data/fw89-stock-full'
+# Seconds for filling /data; main() raises it for the emulator's AMD part, which takes the
+# datasheet's program and erase times (ramboot_test.FILL_TIMEOUT).
+FILL_TIMEOUT = 600
 
 
 def rng(seed):
@@ -90,7 +99,7 @@ def expected():
 def ready_screen(board, base):
     """The stock idle screen of base, captured on a scratch copy the first time."""
     sha = hashlib.sha256(Path(base).read_bytes()).hexdigest()
-    png = READY_CACHE / f'{board}-{sha[:16]}.png'
+    png = READY_CACHE / f'{DEVICE or board}-{sha[:16]}.png'
     if png.exists():
         return png
     READY_CACHE.mkdir(parents=True, exist_ok=True)
@@ -116,8 +125,15 @@ def stock_copy(src, base, work):
     return copy
 
 
+DEVICE = None  # --device
+# The stock's emulator board (stock_view.mts: $STOCK_VIEW_DEVICE), set by main for --device.
+STOCK_DEVICE = None
+
+
 def node(*args, probe=None):
     env = dict(os.environ, SIE_FFS_E2E_EMU=STOCK_EMU)
+    if STOCK_DEVICE:
+        env['STOCK_VIEW_DEVICE'] = STOCK_DEVICE
     if probe:
         env['STOCK_VIEW_PROBE'] = probe
     r = subprocess.run([NSF / 'node_modules/.bin/tsx', ROOT / 'test/emu/stock_view.mts',
@@ -130,7 +146,7 @@ def node(*args, probe=None):
 
 
 def start_fw89(name, board, flash, payload, failures):
-    rt.run(rt.EMU + ['start', name, '--device', f'siemens-{board}', '--flash', flash, '--rw',
+    rt.run(rt.EMU + ['start', name, '--device', DEVICE or f'siemens-{board}', '--flash', flash, '--rw',
                      '--serial', '--wait-serial'])
     text = rt.boot(name, payload, rt.SPEED['fw89'], rt.UI_UP[board], 240, failures)
     if not re.search(r"data: /data /cache /config the phone's FFS, READ-WRITE", text):
@@ -166,7 +182,7 @@ def phase_write(a, name, payload, failures):
         fs(name, f'rm {d}{GONE[0]}', failures)
         before = rt.df_data(name, serial, failures)
         mark = len(serial.read_text(errors='replace'))
-        fs(name, f'fill {FULL_DIR} 400 65536', failures, timeout=600)
+        fs(name, f'fill {FULL_DIR} 400 65536', failures, timeout=FILL_TIMEOUT)
         err = last(serial, r'fs: FAIL fill (-?\d+)', mark)
         print(f'full: /data refused with errno {err}', flush=True)
         if err is None or abs(int(err)) != 28:
@@ -251,8 +267,15 @@ def main():
     p.add_argument('--board', required=True, choices=('el71', 's75', 's68'))
     p.add_argument('--base', help='fullflash (default: $FW89_FULLFLASH_<BOARD>)')
     p.add_argument('--name', help='instance name prefix (default: rbstock-<board>)')
+    p.add_argument('--device', help='emulator board (default: siemens-<board>)')
     p.add_argument('--no-build', action='store_true')
     a = p.parse_args()
+    global DEVICE, STOCK_DEVICE, FILL_TIMEOUT
+    if a.device:
+        DEVICE = a.device
+        if '+spansion' in a.device:
+            FILL_TIMEOUT = 3600
+        STOCK_DEVICE = emu.board_file(a.device, ROOT / 'build/run' / f'{a.name or a.board}-board')
     a.base = a.base or os.environ.get(f'FW89_FULLFLASH_{a.board.upper()}')
     if not a.base:
         sys.exit(f'set FW89_FULLFLASH_{a.board.upper()} or pass --base')

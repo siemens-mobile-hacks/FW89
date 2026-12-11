@@ -57,8 +57,9 @@ CHIP_CSRCS += pmic_allow.c
 CHIP_ASRCS += flash_id.S
 endif
 CHIP_CSRCS += flashmap.c
-CHIP_CSRCS += cfi.c
-cfi$(OBJEXT): CFLAGS += -fno-tree-loop-distribute-patterns -mlong-calls
+CHIP_CSRCS += cfi.c cfi_amd.c cfi_bus.c
+CFI_OBJS = cfi$(OBJEXT) cfi_amd$(OBJEXT) cfi_bus$(OBJEXT)
+$(CFI_OBJS): CFLAGS += -fno-tree-loop-distribute-patterns -mlong-calls
 CHIP_CSRCS += hal_os.c lagtrace.c
 # The resolver's name servers for services (platform/net.h), the one place with NuttX's headers.
 CHIP_CSRCS += net.c

@@ -14,18 +14,26 @@ EBU (hal_boot_ebu_ram), and a store to a write-protected window does not reach t
 check proves:
 - hal_cfi_put calls hal_cfi_writable before its one halfword store, and panics (hal_panic);
   hal_cfi_writable reads the board's table of stock FFS volumes;
-- no source file but the NOR driver and the boot's EBU set-up (EBU_USERS) names an EBU window
-  register (ADDRSEL, BUSCON, BUSAP), so nothing else can lift a write protection. The compiler
-  forms those addresses arithmetically, so this is checked in the sources FW89 builds from, not
-  in the disassembly.
+- no source file but the NOR driver's bus (hal/src/cfi/cfi_bus.c, which holds hal_cfi_put) and
+  the boot's EBU set-up (EBU_USERS) names an EBU window register (ADDRSEL, BUSCON, BUSAP), so
+  nothing else can lift a write protection. The compiler forms those addresses arithmetically,
+  so this is checked in the sources FW89 builds from, not in the disassembly.
+With the AMD command set (hal/src/cfi/cfi_amd.c, the functions cfi_amd_*), also:
+- hal_cfi_put calls cfi_amd_allowed, the check of each AMD cycle against the program, erase,
+  reset and identification sequences, before its store, and cfi_amd_allowed calls
+  hal_cfi_writable;
+- no cfi_amd_* function stores a halfword (but on its stack), and those that send commands call
+  hal_cfi_put: the AMD sequences reach the flash through hal_cfi_put only.
 An image without the driver (the bare payload) must hold no flash writer at all.
 
 One more routine may send flash commands: hal_boot_flash_id (hal/src/boot/flash_id.S), the
 read-only ID probe that D38's amendment of 2026-12-10 allows. Its disassembly must store nothing
-but CFI Query (0x98), Read Identifier (0x90) and Read Array (0xFF): every store a strh directly
-after the mov of one of them into the stored register, no other store, no call, no branch out of
-the routine and no other instruction than the probe needs. Any program, erase, lock or
-configuration command in it, or anything the check can't prove to be one of the three, fails.
+but CFI Query (0x98), Read Identifier (0x90), Read Array (0xFF), and AMD's unlock cycles (0xAA,
+0x55) and Reset (0xF0): every store a strh directly after the mov of one of them into the stored
+register, the two unlock cycles only as AA, 55, 90 in a row without a branch or condition (AMD's
+autoselect), no other store, no call, no branch out of the routine and no other instruction than
+the probe needs. Any program, erase, lock or configuration command in it, or anything the check
+can't prove to be one of these, fails.
 """
 
 import re
@@ -51,6 +59,11 @@ WRITERS = [
 ]
 WRITERS_RE = re.compile('|'.join(f'(?:{d})' for d in WRITERS))
 GUARD = ('hal_cfi_put', 'hal_cfi_writable', 'hal_panic')
+# The AMD command set's check of each cycle, called by hal_cfi_put, and its sequences.
+AMD_GUARD = 'cfi_amd_allowed'
+AMD_PREFIX = 'cfi_amd_'
+AMD_SENDERS = ('cfi_amd_id', 'cfi_amd_protected', 'cfi_amd_program_word_start',
+               'cfi_amd_program_buffer_start', 'cfi_amd_erase_start', 'cfi_amd_fail')
 # What hal_cfi_writable allows in a RAM boot: the board file's [[stock_ffs]] (tools/boardgen).
 STOCK_FFS = 'fw89_board_stock_ffs'
 # Must be present: proves the image is a RAM-boot build and the check reads the right file.
@@ -63,25 +76,30 @@ EBU_WINDOW_RE = re.compile(r'\bEBU_(?:ADDRSEL|BUSCON|BUSAP)\w*'
                            r'|\b0[xX][fF]0{4}(?:0[89a-fA-F]|1[0-3])[0-9a-fA-F]\b')
 # The files that may name them: the guarded write, the boot's EBU set-up (it leaves every flash
 # window write-protected) and the flash image's boot head, which moves the SDRAM window.
-EBU_USERS = {'hal/src/cfi/cfi.c', 'hal/src/boot/ebu.c', 'hal/src/boot/head.S'}
+EBU_USERS = {'hal/src/cfi/cfi_bus.c', 'hal/src/boot/ebu.c', 'hal/src/boot/head.S'}
 
 # The read-only ID probe (D38, amended 2026-12-10) and the only commands it may send.
 ID_PROBE = 'hal_boot_flash_id'
-ID_COMMANDS = {0x98: 'CFI Query', 0x90: 'Read Identifier', 0xFF: 'Read Array'}
+ID_COMMANDS = {0x98: 'CFI Query', 0x90: 'Read Identifier or AMD Autoselect',
+               0xFF: 'Read Array', 0xAA: 'AMD unlock', 0x55: 'AMD unlock', 0xF0: 'AMD Reset'}
+# The AMD unlock cycles, allowed only as the start of AA, 55, 90 (autoselect).
+UNLOCK_SEQUENCE = (0xAA, 0x55, 0x90)
 # Named in the errors: the Intel/ST and AMD commands that change the flash or its configuration.
 FORBIDDEN_COMMANDS = {
     0x01: 'lock confirm', 0x03: 'read configuration confirm', 0x10: 'word program',
     0x20: 'block erase', 0x28: 'erase', 0x2F: 'lock-down confirm', 0x30: 'erase confirm',
     0x40: 'word program', 0x41: 'word program (0x0200)', 0x50: 'clear status',
     0x60: 'lock or configuration setup', 0x70: 'read status', 0x80: 'AMD erase setup',
-    0xA0: 'AMD program', 0xAA: 'AMD unlock', 0x55: 'AMD unlock', 0xB0: 'suspend',
-    0xBC: 'blank check', 0xC0: 'protection register program', 0xD0: 'confirm or unlock',
-    0xE8: 'buffered program', 0xE9: 'buffered program (0x0200)', 0xF0: 'AMD reset',
+    0xA0: 'AMD program', 0xB0: 'suspend', 0xBC: 'blank check',
+    0xC0: 'protection register program or AMD PPB entry', 0xD0: 'confirm or unlock',
+    0xE0: 'AMD DYB entry', 0x88: 'AMD Secured Silicon entry', 0x25: 'AMD write buffer load',
+    0x29: 'AMD write buffer confirm', 0xE8: 'buffered program', 0xE9: 'buffered program (0x0200)',
 }
 CONDITIONS = ('', 'eq', 'ne', 'cs', 'hs', 'cc', 'lo', 'mi', 'pl', 'vs', 'vc', 'hi', 'ls', 'ge',
               'lt', 'gt', 'le', 'al')
 # Every instruction the probe needs; anything else in it fails.
-PROBE_MNEMONICS = ('mov', 'add', 'and', 'orr', 'lsl', 'cmp', 'tst', 'ldrh', 'strh', 'b', 'bx')
+PROBE_MNEMONICS = ('mov', 'add', 'and', 'orr', 'lsl', 'lsr', 'cmp', 'tst', 'ldrh', 'strh', 'b',
+                   'bx')
 INSN = re.compile(r'^\s*([0-9a-f]+):\s+(?:[0-9a-f]{8}\s+)?([a-z.]+)\s*([^@;<]*)(?:<([^>]*)>)?')
 
 
@@ -135,6 +153,7 @@ def check_probe(text, name=ID_PROBE):
         return [f'{name}: no code found'], set()
     start, end = insns[0][0], insns[-1][0] + 4
     errors, commands = [], set()
+    stores = []  # (instruction index, value, condition) of the proven command stores
     for i, (addr, mnemonic, ops) in enumerate(insns):
         where = f'{name}+0x{addr - start:x}: {mnemonic} {", ".join(ops)}'
         parsed = split_mnemonic(mnemonic)
@@ -161,7 +180,30 @@ def check_probe(text, name=ID_PROBE):
                 errors.append(f'{where}: command {command_name(value)}')
             else:
                 commands.add(value)
+                stores.append((i, value, cond))
+    errors += check_unlocks(insns, stores, start, name)
     return errors, commands
+
+
+def check_unlocks(insns, stores, start, name):
+    """AMD's unlock cycles only as AA, 55, 90: three stores in a row, unconditional, with no branch
+    between the first and the last."""
+    errors = []
+    for n, (i, value, cond) in enumerate(stores):
+        where = f'{name}+0x{insns[i][0] - start:x}'
+        if value == UNLOCK_SEQUENCE[1] and (n == 0 or stores[n - 1][1] != UNLOCK_SEQUENCE[0]):
+            errors.append(f'{where}: 0x55 not right after 0xAA')
+        if value != UNLOCK_SEQUENCE[0]:
+            continue
+        run = stores[n:n + 3]
+        if [v for _, v, _ in run] != list(UNLOCK_SEQUENCE) or any(c for _, _, c in run):
+            errors.append(f'{where}: the unlock cycles lead to something but an unconditional 0x90')
+            continue
+        jumps = [insns[k] for k in range(i, run[-1][0])
+                 if (split_mnemonic(insns[k][1]) or ('',))[0] in ('b', 'bx')]
+        if jumps:
+            errors.append(f'{where}: a branch between the unlock cycles and 0x90')
+    return errors
 
 
 FUNCTION = re.compile(r'^([0-9a-f]+) <([^>]+)>:$')
@@ -193,12 +235,41 @@ def constants(lines):
             yield int(n, 0) & 0xFFFFFFFF
 
 
+LITERAL_LOAD = re.compile(r'\bldr\w*\s+\w+, \[pc, #-?\d+\]\s+@\s*(?:0x)?([0-9a-f]+)')
+
+
+def literals(lines):
+    """{address: value} of a function's literal pool."""
+    return {int(m.group(1), 16): int(m.group(2), 16) for m in map(WORD.match, lines) if m}
+
+
+def references(lines, target):
+    """Indexes of the lines that call or load target (name, address): a bl to it, its address
+    as an immediate, or the load of a literal holding it (a long call), where the load is."""
+    pool = literals(lines)
+    out = []
+    for i, line in enumerate(lines):
+        if WORD.match(line):
+            continue
+        m = LITERAL_LOAD.search(line)
+        if (f'<{target[0]}>' in line or target[1] in set(constants([line]))
+                or (m and pool.get(int(m.group(1), 16)) == target[1])):
+            out.append(i)
+    return out
+
+
+def halfword_stores(lines):
+    """Indexes of a function's halfword stores, but those to its stack."""
+    return [i for i, line in enumerate(lines)
+            if (m := INSN.match(line)) and m.group(2).startswith('strh')
+            and not re.search(r'\[sp', line)]
+
+
 def check_guard(funcs, addresses):
     """hal_cfi_put: a call of hal_cfi_writable, then one halfword store, and hal_panic."""
     lines = funcs.get('hal_cfi_put', [])
     errors = []
-    calls = [i for i, line in enumerate(lines)
-             if f'<{GUARD[1]}>' in line or addresses[GUARD[1]] in set(constants([line]))]
+    calls = references(lines, (GUARD[1], addresses[GUARD[1]]))
     stores = [i for i, line in enumerate(lines)
               if (m := INSN.match(line)) and m.group(2).startswith('str')
               and not re.search(r'\[sp', line)]
@@ -209,9 +280,34 @@ def check_guard(funcs, addresses):
         errors.append(f'{GUARD[0]}: {len(halfword)} halfword stores, not one')
     elif calls and calls[0] > halfword[0]:
         errors.append(f'{GUARD[0]}: stores before it calls {GUARD[1]}')
-    if not any(f'<{GUARD[2]}>' in line or addresses[GUARD[2]] in set(constants([line]))
-               for line in lines):
+    if not references(lines, (GUARD[2], addresses[GUARD[2]])):
         errors.append(f'{GUARD[0]}: does not stop on a refused address ({GUARD[2]})')
+    return errors
+
+
+def check_amd(funcs, addresses):
+    """The AMD command set: hal_cfi_put checks each cycle with cfi_amd_allowed before its store,
+    which asks hal_cfi_writable; no cfi_amd_* function stores a halfword, and those that send
+    commands call hal_cfi_put."""
+    errors = []
+    put = funcs.get(GUARD[0], [])
+    calls = references(put, (AMD_GUARD, addresses.get(AMD_GUARD, -1)))
+    stores = halfword_stores(put)
+    if not calls:
+        errors.append(f'{GUARD[0]}: does not call {AMD_GUARD}')
+    elif stores and calls[0] > stores[0]:
+        errors.append(f'{GUARD[0]}: stores before it calls {AMD_GUARD}')
+    if not references(funcs.get(AMD_GUARD, []), (GUARD[1], addresses.get(GUARD[1], -1))):
+        errors.append(f'{AMD_GUARD}: does not call {GUARD[1]}')
+    for name in sorted(n for n in funcs if n.startswith(AMD_PREFIX)):
+        lines = funcs[name]
+        for i in halfword_stores(lines):
+            errors.append(f'{name}: stores a halfword ({lines[i].strip()}); only {GUARD[0]} may')
+        if name in AMD_SENDERS and not references(lines, (GUARD[0], addresses.get(GUARD[0], -1))):
+            errors.append(f'{name}: sends commands without {GUARD[0]}')
+    missing = [n for n in AMD_SENDERS if n not in funcs]
+    if missing:
+        errors.append(f'{", ".join(missing)}: missing, the AMD check does not cover the driver')
     return errors
 
 
@@ -254,8 +350,10 @@ def check(elf):
         listing = subprocess.run(['arm-none-eabi-objdump', '-d', '--no-show-raw-insn', str(elf)],
                                  check=True, capture_output=True, text=True).stdout
         funcs = functions(listing)
-        addresses = addresses_of(elf, GUARD + (STOCK_FFS,))
+        addresses = addresses_of(elf, GUARD + (STOCK_FFS, AMD_GUARD))
         errors += check_guard(funcs, {k: addresses.get(k, -1) for k in GUARD})
+        if AMD_GUARD in names:
+            errors += check_amd(funcs, addresses)
         if addresses.get(STOCK_FFS) not in set(constants(funcs.get(GUARD[1], []))):
             errors.append(f'{GUARD[1]}: does not read {STOCK_FFS}, the stock FFS volumes')
         errors += check_ebu_users()
@@ -280,6 +378,8 @@ def main():
         probe = f'; {ID_PROBE} sends only {", ".join(command_name(c) for c in sent)}'
     what = (f'every flash write through {GUARD[0]}, checked by {GUARD[1]}' if GUARD[0] in names
             else 'no flash write or erase code')
+    if AMD_GUARD in names:
+        what += f', AMD cycles by {AMD_GUARD}'
     print(f'check_flash_writes: {elf.name}: {what}{probe}')
 
 

@@ -44,6 +44,8 @@ const known: Record<string, any> = { el71: phonesTs.EL71, s75: phonesTs.S75 };
 const phone = {
     ...(known[board] ?? { device: `siemens-${board}`, platform: "NewSGOLD", partition: "FFS_0",
                           chunkSize: 2048 }),
+    // An emulator board of the caller's, as tools/emu/emu.py writes for siemens-s75+spansion
+    ...(process.env.STOCK_VIEW_DEVICE ? { device: process.env.STOCK_VIEW_DEVICE } : {}),
     fullflash: path.basename(fullflash),
     readyScreen: path.resolve(ready),
     firmwareFile: process.env.STOCK_VIEW_PROBE ?? "",

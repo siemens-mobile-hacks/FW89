@@ -109,7 +109,7 @@ if [ $ram = 1 ]; then
 	cflags+=(-DFW89_RAMBOOT=1 -DFW89_BARE_HEARTBEATS="${FW89_BARE_HEARTBEATS:-20}")
 	hal_src+=(hal/src/pmic/pmic_allow.c hal/src/boot/flash_id.S)
 else
-	hal_src+=(hal/src/cfi/cfi.c)
+	hal_src+=(hal/src/cfi/cfi.c hal/src/cfi/cfi_amd.c hal/src/cfi/cfi_bus.c)
 fi
 os_src=(os/bare/os.c os/bare/vectors.S)
 

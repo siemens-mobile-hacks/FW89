@@ -1,0 +1,55 @@
+// SPDX-License-Identifier: MIT
+/*
+ * A bus-level model of the owner's S75 flash: two Spansion S29WS256N dies (0001:227E:2230:2200),
+ * 32 MiB each, at 0xA0000000 (CS0, written through CS4) and 0xA2000000 (CS2). Geometry, banks,
+ * CFI and the command sequences as the datasheet has them (doc/hw/nor-flash.md, "The AMD command
+ * set"): autoselect, CFI query, word and write-buffer program, sector erase, the DQ7/DQ6/DQ5/DQ1
+ * status of the bank that is busy while the other banks read array data, the DYB of each sector.
+ * Every cycle that is not part of those sequences (protection, lock register, configuration,
+ * Secured Silicon, chip erase, unlock bypass, suspend) counts in amd_bad, as does a cycle that
+ * reaches a window whose write protection is not lifted.
+ */
+#pragma once
+
+#include <setjmp.h>
+#include <stdbool.h>
+#include <stdint.h>
+
+#define AMD_BASE      0xA0000000u
+#define AMD_DIE_SIZE  0x02000000u
+#define AMD_DIES      2
+#define AMD_SECTORS   262
+#define AMD_BANK_SIZE 0x00200000u
+#define AMD_PAGE      64u
+
+extern uint32_t amd_ebu_addrsel[8], amd_ebu_buscon[8];
+
+struct amd_cycle {
+	uint32_t addr;
+	uint16_t value;
+};
+
+#define AMD_LOG_MAX 4096
+extern struct amd_cycle amd_log[AMD_LOG_MAX];
+extern unsigned amd_nlog;      /* cycles since amd_log_clear() (the log keeps the first ones) */
+extern unsigned amd_bad;       /* cycles the model refused or that came with the window protected */
+extern char amd_bad_what[160]; /* the first of them */
+extern unsigned amd_word_programs, amd_buffer_programs, amd_erases;
+
+/* The next operation started fails: DQ5 (exceeded timing), a write-buffer abort, or never ends. */
+enum amd_inject { AMD_OK, AMD_DQ5, AMD_ABORT, AMD_STUCK };
+extern enum amd_inject amd_inject_next;
+
+extern jmp_buf amd_panic_jmp;
+extern char amd_panic_msg[256];
+
+void amd_init(bool dyb_all);
+void amd_log_clear(void);
+void amd_set_dyb(uint32_t addr, bool protected);
+bool amd_busy(uint32_t addr);
+uint8_t *amd_mem(uint32_t addr);
+uint32_t amd_sector_start(uint32_t addr);
+uint32_t amd_sector_size(uint32_t addr);
+
+uint16_t amd_chip_read(uint32_t addr);
+void amd_chip_write(uint32_t addr, uint16_t value);

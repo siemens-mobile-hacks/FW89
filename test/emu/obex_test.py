@@ -59,8 +59,9 @@ def emu(*args, check=True):
 class Port:
     """The phone's serial port as a PC sees it (build/run/NAME/serial.pty)."""
 
-    def __init__(self, path):
+    def __init__(self, path, reply=10):
         self.fd = os.open(path, os.O_RDWR | os.O_NOCTTY)
+        self.reply = reply  # seconds for an OBEX reply
         tty.setraw(self.fd)
 
     def close(self):
@@ -90,7 +91,7 @@ class Port:
         def whole(b):
             i = next((k for k, c in enumerate(b) if c & 0x80), None)
             return i is not None and len(b) - i >= 3 and len(b) - i >= struct.unpack('>H', b[i + 1:i + 3])[0]
-        b = self.read(10, whole)
+        b = self.read(self.reply, whole)
         i = next((k for k, c in enumerate(b) if c & 0x80), None)
         if i is None or not whole(b):
             raise Failure(f'no OBEX response to {packet[:8].hex()}: {b[:40]!r}')

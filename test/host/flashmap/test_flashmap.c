@@ -153,6 +153,9 @@ static void test_readonly(void) {
 int main(void) {
 	fake_init();
 	CHECK(flashmap_init() == 0, "flashmap_init");
+	/* Intel/ST blocks power up locked, but the driver unlocks each for its operation. */
+	CHECK(flashmap_protected(FW89_FLASH_DATA_START, FW89_FLASH_DATA_SIZE) == 0,
+	        "no protected Intel/ST block");
 	test_geometry();
 	test_refusals();
 	test_erase_program();

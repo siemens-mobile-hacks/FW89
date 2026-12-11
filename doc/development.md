@@ -229,7 +229,11 @@ are set.
 `test/host/flashmap/` runs `platform/flashmap` on each board's boardgen tables with a RAM model of
 `hal/cfi` (`fake_cfi.c`, the chips of [hw/nor-flash.md](hw/nor-flash.md)) under ASan and UBSan:
 only the data region is handed out, any other address panics, the S75's parameter blocks erase as
-four.
+four. `test_cfi_amd` runs the real NOR driver (`hal/src/cfi`, `hal_cfi_put` included) and the
+flash map against a bus-level model of the owner's S75 flash, two Spansion S29WS256N dies
+(`amd/amd_chip.c`), with the S75's RAM-boot rules: the ID, program and erase cycles, a protected
+sector, DQ5, write-buffer abort and time-out, reads of other banks while one is busy, and
+`hal_cfi_put` stopping every cycle outside the AMD sequences or the stock FFS volumes.
 
 **Power cuts on the host** (`test/host/lib/cut.h`, D28): tests of code that replaces files on
 `/data` link `cut.c` with `FW89_CUT_WRAP` (`-Wl,--wrap=` for `write`, `pwrite`, `fsync`,
@@ -364,7 +368,10 @@ $E stop emu-el71
   `cmdline`, `emu.log` (emulator and QEMU output), `serial.log`, `audio.wav`, `trace.log`,
   `sdcard.img` (a copy, when `--sdcard` names an image). `start` on an existing name stops that
   instance and clears its directory.
-- **Start options:** `--device` and `--flash` are required. `--serial`, `--wav`, `--sdcard`,
+- **Start options:** `--device` and `--flash` are required. A device `D+spansion` is the
+  emulator's board D with the Spansion S29WS256N on every flash chip select (the owner's S75:
+  `siemens-s75+spansion`; `+spansion-dyb` with every sector protected at power-up), as a board
+  file of its own in the run directory. `--serial`, `--wav`, `--sdcard`,
   `--accessory`, `--startup`, `--gdb` (port 1234, so one instance at a time), `--trace`,
   `--trace-io`, `--trace-log`, `--trace-time` are passed to the emulator; any trace goes to
   `trace.log`. Arguments after `--` go to QEMU, for example `-- -rtc base=2025-01-01T12:00:00`

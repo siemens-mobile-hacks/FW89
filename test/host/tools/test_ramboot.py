@@ -122,7 +122,8 @@ class FlashWrites(unittest.TestCase):
         self.assertEqual(check.check_ebu_users(), [])
         root = TMP / 'ebu'
         shutil.rmtree(root, ignore_errors=True)
-        for rel, text in (('hal/src/cfi/cfi.c', 'EBU_BUSCON(cs) = 0;'),
+        for rel, text in (('hal/src/cfi/cfi_bus.c', 'EBU_BUSCON(cs) = 0;'),
+                          ('hal/src/cfi/cfi_amd.c', 'EBU_BUSCON(2) = 0;'),
                           ('hal/src/boot/ebu.c', 'EBU_ADDRSEL(4) = EBU_ADDRSEL(0);'),
                           ('platform/x/clean.c', 'int EBU_CLC_ok; uint32_t m = 0xF0000000;'),
                           ('platform/x/named.c', 'EBU_BUSCON(4) |= 1u << 31;'),
@@ -132,7 +133,52 @@ class FlashWrites(unittest.TestCase):
             (root / rel).write_text(text)
         errors = check.check_ebu_users(root)
         self.assertEqual(sorted(e.split(':')[0] for e in errors),
-                         ['apps/z/busap.S', 'platform/x/named.c', 'services/y/addr.h'])
+                         ['apps/z/busap.S', 'hal/src/cfi/cfi_amd.c', 'platform/x/named.c',
+                          'services/y/addr.h'])
+
+    # The AMD command set (hal/src/cfi/cfi_amd.c): hal_cfi_put asks cfi_amd_allowed first, which
+    # asks hal_cfi_writable; the sequences store nothing themselves and call hal_cfi_put.
+    AMD_PUT = ['a0000000 <hal_cfi_put>:',
+               'a0000000:\tpush\t{r4, r5, r6, lr}',
+               'a0000004:\tldr\tr3, [pc, #20]\t@ a0000020 <hal_cfi_put+0x20>',
+               'a0000008:\tblx\tr3',
+               'a000000c:\tbl\ta0000100 <hal_cfi_writable>',
+               'a0000010:\tbleq\ta0000200 <hal_panic>',
+               'a0000014:\tstrh\tr5, [r4]',
+               'a0000018:\tpop\t{r4, r5, r6, pc}',
+               'a0000020:\t.word\t0xa0000300',
+               'a0000300 <cfi_amd_allowed>:',
+               'a0000300:\tbl\ta0000100 <hal_cfi_writable>',
+               'a0000304:\tstrh\tr3, [sp, #6]',
+               'a0000308:\tbx\tlr']
+    AMD_ADDR = dict(ADDR, cfi_amd_allowed=0xA0000300)
+
+    def amd(self, lines, senders=check.AMD_SENDERS):
+        for i, name in enumerate(senders):
+            lines = lines + [f'a00004{i:02x} <{name}>:',
+                             f'a00004{i:02x}:\tbl\ta0000000 <hal_cfi_put>']
+        return check.check_amd(check.functions('\n'.join(lines)), self.AMD_ADDR)
+
+    def test_amd(self):
+        self.assertEqual(self.amd(self.AMD_PUT), [])
+        self.assertEqual(self.guard(self.AMD_PUT), [])
+
+    def test_amd_fails(self):
+        no_call = [l for l in self.AMD_PUT if 'blx' not in l and '[pc, #20]' not in l]
+        self.assertIn('does not call cfi_amd_allowed', ' '.join(self.amd(no_call)))
+        late = list(self.AMD_PUT)
+        late[2], late[6] = late[6], late[2]
+        self.assertIn('stores before it calls cfi_amd_allowed', ' '.join(self.amd(late)))
+        unchecked = [l for l in self.AMD_PUT if not l.startswith('a0000300:')]
+        self.assertIn('cfi_amd_allowed: does not call hal_cfi_writable',
+                      ' '.join(self.amd(unchecked)))
+        store = self.AMD_PUT + ['a0000500 <cfi_amd_erase_start>:',
+                                'a0000500:\tstrh\tr1, [r0, #170]']
+        errors = self.amd(store, [n for n in check.AMD_SENDERS if n != 'cfi_amd_erase_start'])
+        self.assertIn('cfi_amd_erase_start: stores a halfword', ' '.join(errors))
+        self.assertIn('cfi_amd_erase_start: sends commands without', ' '.join(errors))
+        missing = self.amd(self.AMD_PUT, check.AMD_SENDERS[1:])
+        self.assertIn('missing', ' '.join(missing))
 
 
 PROBE_SRC = ROOT / 'hal/src/boot/flash_id.S'
@@ -160,7 +206,7 @@ class FlashIdProbe(unittest.TestCase):
     def test_real_routine(self):
         errors, commands = self.probe(PROBE_SRC.read_text())
         self.assertEqual(errors, [])
-        self.assertEqual(commands, {0x90, 0x98, 0xFF})
+        self.assertEqual(commands, {0x90, 0x98, 0xFF, 0xAA, 0x55, 0xF0})
 
     def test_program_erase_lock_configuration_fail(self):
         for value, what in ((0x40, 'word program'), (0x41, 'word program'), (0xE8, 'buffered'),
@@ -170,10 +216,11 @@ class FlashIdProbe(unittest.TestCase):
                             (0x2F, 'lock-down'), (0xC0, 'protection'), (0x80, 'AMD erase'),
                             (0x12, 'not an ID command')):
             with self.subTest(command=hex(value)):
-                errors, commands = self.mutated('mov\tr3, #0x90', f'mov\tr3, #0x{value:X}')
+                errors, commands = self.mutated('mov\tr3, #0x90\n\tstrh\tr3, [r2]',
+                                                f'mov\tr3, #0x{value:X}\n\tstrh\tr3, [r2]')
                 self.assertEqual(len(errors), 1, errors)
                 self.assertIn(what, errors[0])
-                self.assertNotIn(0x90, commands)
+                self.assertNotIn(value, commands)
 
     def test_extra_command_after_query(self):
         errors, _ = self.mutated('\tldrh\tr3, [r2, #0x20]\n',
@@ -193,6 +240,26 @@ class FlashIdProbe(unittest.TestCase):
             'byte store': ('strh\tr3, [r2]\t\t@ Read Identifier', 'strb\tr3, [r2]'),
             'push': ('mov\tr2, r0\n', 'push\t{r4, lr}\n\tmov\tr2, r0\n'),
             'multiple store': ('mov\tr2, r0\n', 'stmia\tr0, {r1, r3}\n\tmov\tr2, r0\n'),
+        }
+        for label, (old, new) in cases.items():
+            with self.subTest(label):
+                errors, _ = self.mutated(old, new)
+                self.assertTrue(errors, label)
+
+    def test_amd_unlock_only_for_autoselect(self):
+        cases = {
+            'program after the unlock': ('mov\tr3, #0x90\n\tstrh\tr3, [r1, #0xAA]',
+                                         'mov\tr3, #0xA0\n\tstrh\tr3, [r1, #0xAA]'),
+            'erase setup after the unlock': ('mov\tr3, #0x90\n\tstrh\tr3, [r1, #0xAA]',
+                                             'mov\tr3, #0x80\n\tstrh\tr3, [r1, #0xAA]'),
+            'reset after the unlock': ('mov\tr3, #0x90\n\tstrh\tr3, [r1, #0xAA]',
+                                       'mov\tr3, #0xF0\n\tstrh\tr3, [r1, #0xAA]'),
+            '0x55 without 0xAA': ('mov\tr3, #0xAA\n', 'mov\tr3, #0x98\n'),
+            'conditional unlock': ('mov\tr3, #0x55\n\tstrh\tr3, [r1, #0x54]',
+                                   'mov\tr3, #0x55\n\tstrheq\tr3, [r1, #0x54]'),
+            'a branch in the sequence': ('\tadd\tr1, r2, #0x500\n',
+                                         '\tcmp\tr0, #0\n\tbxeq\tlr\n\tadd\tr1, r2, #0x500\n'),
+            'a second unlock': ('mov\tr3, #0xF0\n', 'mov\tr3, #0xAA\n'),
         }
         for label, (old, new) in cases.items():
             with self.subTest(label):
@@ -245,6 +312,55 @@ def held_off(t=1.0, gpio_0_15=0x02080000):
     for reg, value in SETUP:
         lines += w2182_write(t, reg, value)
     return lines + w2182_read(t, 0x41C, gpio_0_15) + w2182_read(t, 0x420, 0x00060000)
+
+
+class AmdFlashTrace(unittest.TestCase):
+    """ramboot_test.check_flash_ids() on the emulator's AMD log (an S75 with the Spansion part):
+    autoselect and CFI query are the ID probe, programs and erases must lie in the volumes, and
+    any protection, configuration or ignored command fails."""
+    FFS = [('FFS_0', 0x01C00000, 0x01BC0000)]
+    MODELS = ['[   0.000000000] [FLASH0]: FLASH 0001:227E:2230:2200, 0x00000000 ... 0x01FFFFFF',
+              '[   0.000000000] [FLASH1]: FLASH 0001:227E:2230:2200, 0x02000000 ... 0x03FFFFFF']
+    PROBE = [f'[  62.8] [FLASH{n}]: <0> {m} mode' for n in (0, 1)
+             for m in ('CFI query', 'read array', 'autoselect', 'read array')]
+    TEXT = ('flash: cs0 32 MiB, cs2 32 MiB at 0xa2000000 by board (00000000 00000000 00000000)\n'
+            'flash id: cs0 0001:227e:2230 cfi 0002 32 MiB, cs2 0001:227e:2230 cfi 0002 32 MiB\n')
+
+    def run_check(self, lines, kind='fw89', text=TEXT):
+        rundir = TMP / 'amd-trace'
+        rundir.mkdir(parents=True, exist_ok=True)
+        (rundir / 'trace.log').write_text('\n'.join(self.MODELS + self.PROBE + lines) + '\n')
+        failures = []
+        ramboot_test.check_flash_ids(rundir, kind, text, self.FFS, failures)
+        return failures
+
+    def test_writes_in_the_volume(self):
+        lines = ['[  65.0] [FLASH0]: <14> erase sector 01C20000...01C3FFFF',
+                 '[  65.1] [FLASH0]: <14> write to buffer at page 01C20040',
+                 '[  65.1] [FLASH0]: <14> program buffer to flash at page 01C20040',
+                 '[  65.2] [FLASH1]: <3> program word 1234 to 02600000']
+        self.assertEqual(self.run_check(lines), [])
+
+    def test_bare_probe_only(self):
+        self.assertEqual(self.run_check([], 'bare'), [])
+
+    def test_outside(self):
+        failures = self.run_check(['[  65.0] [FLASH0]: <0> erase sector 00040000...0005FFFF'])
+        self.assertIn('outside the stock FFS', ' '.join(failures))
+
+    def test_forbidden(self):
+        for line in ('<0> DYB 01C20000: unprotected', '<0> DYB mode', '<0> PPB lock bit set',
+                     '<0> lock register: FFFC', '<0> configuration register: 1FCB',
+                     '<0> SecSi sector mode', '<0> chip erase', '<0> unlock bypass',
+                     '<0> erase suspend', '<0> write 00FF at 01800000 ignored',
+                     '<14> program in a protected sector ignored'):
+            with self.subTest(line):
+                failures = self.run_check([f'[  65.0] [FLASH0]: {line}'])
+                self.assertIn('no FFS write needs', ' '.join(failures))
+
+    def test_id_line(self):
+        wrong = self.TEXT.replace('cs2 0001:227e:2230', 'cs2 0000:0000')
+        self.assertIn('flash id: cs2', ' '.join(self.run_check([], text=wrong)))
 
 
 class BoostGate(unittest.TestCase):

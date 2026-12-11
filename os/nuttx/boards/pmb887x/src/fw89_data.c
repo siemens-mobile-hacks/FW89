@@ -13,12 +13,14 @@
  * [[stock_ffs]], /data FFS_0, /cache FFS_1 and /config FFS_2. Nothing is formatted; a partition
  * that is not there mounts empty and read-only. The NOR driver programs and erases those volumes'
  * blocks and nothing else (hal/cfi.h); a volume that shares a read-while-write partition with
- * what FW89 reads of the stock firmware while it runs is mounted read-only.
+ * what FW89 reads of the stock firmware while it runs, or holds a sector the chip protects (an AMD
+ * chip's DYB or PPB), is mounted read-only.
  *
  * Console lines:
  *   data: /data sieffs, <n> blocks of <k> KiB at 0x<addr>
  *   data: /data /cache /config the phone's FFS, READ-WRITE: FW89 writes the phone's flash
  *   data: <name> shares a flash partition with <region>: read-only
+ *   data: <name> has <n> sectors the flash protects: read-only
  *   data: FAIL <step> <error>
  */
 #include <nuttx/config.h>
@@ -158,8 +160,8 @@ static struct mtd_dev_s *data_mtd(void) {
 	if (err) {
 #ifdef CONFIG_FW89_RAMBOOT
 		if (err == HAL_CFI_ERR_NOCHIP && flashmap_init_readonly() == 0) {
-			syslog(LOG_ERR, "data: probe %s: the FFS mounts READ-ONLY (only Intel's command "
-			        "set is written)\n", hal_cfi_strerror(err));
+			syslog(LOG_ERR, "data: probe %s: the FFS mounts READ-ONLY (FW89 writes Intel's and "
+			        "AMD's command sets only)\n", hal_cfi_strerror(err));
 			g_readonly = true;
 		} else
 #endif
@@ -191,12 +193,16 @@ static int mount_stock(void) {
 	for (unsigned i = 0; i < FW89_BOARD_STOCK_FFS_COUNT; i++) {
 		const struct fw89_board_stock_ffs *v = &fw89_board_stock_ffs[i];
 		const char *shared = g_readonly ? NULL : flashmap_shares_partition(v->start, v->size);
+		unsigned protected = g_readonly ? 0 : flashmap_protected(v->start, v->size);
 		char options[160];
 		int n;
 
 		if (shared)
 			syslog(LOG_ERR, "data: %s shares a flash partition with %s: read-only\n", v->name,
 			        shared);
+		if (protected)
+			syslog(LOG_ERR, "data: %s has %u sectors the flash protects: read-only\n", v->name,
+			        protected);
 		n = snprintf(options, sizeof(options),
 		        "layout=%s,name=%s,base=0x%lx,blocks=%lu,ids=0x%lx,chunk=%u",
 		        v->sgold2 ? "sgold2" : "elka", v->name,
@@ -206,7 +212,7 @@ static int mount_stock(void) {
 			n += snprintf(options + n, sizeof(options) - n, ",records=%u", v->records);
 		if (v->first)
 			n += snprintf(options + n, sizeof(options) - n, ",first=%u", v->first);
-		if (shared || g_readonly)
+		if (shared || protected || g_readonly)
 			snprintf(options + n, sizeof(options) - n, ",ro");
 		int ret = nx_mount(DATA_DEV, v->mount, "sieffs", 0, options);
 		if (ret < 0) {

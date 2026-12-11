@@ -1,9 +1,10 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * Intel/ST command-set NOR driver (hal/cfi.h). Command codes, status bits and the CFI/PRI layout
- * are in doc/hw/nor-flash.md, as is the stock firmware's way of writing: every command group
- * goes through the asynchronous alias CS4 with its write protection lifted for the moment
- * (facts 9-11), and buffered programs never cross a write-buffer boundary (fact 12).
+ * NOR driver (hal/cfi.h): the probe, the geometry and the Intel/ST command sets; the AMD command
+ * set is cfi_amd.c's, every store hal_cfi_put()'s (cfi_bus.c). Command codes, status bits and the
+ * CFI/PRI layout are in doc/hw/nor-flash.md, as is the stock firmware's way of writing: every
+ * command group goes through the asynchronous alias CS4 with its write protection lifted for the
+ * moment (facts 9-11), and buffered programs never cross a write-buffer boundary (fact 12).
  *
  * The whole file is .ramfunc and is built with -mlong-calls, so the waits can call the timer and
  * the OS in flash: those calls happen between command sequences, when the partition being
@@ -16,9 +17,8 @@
 #include <hal/cfi.h>
 #include <hal/os.h>
 #include <hal/stm.h>
-#include <pmb887x.h>
 
-#include "../hal-internal.h"
+#include "cfi-internal.h"
 
 #define CMD_LOCK_CONFIRM 0x01
 #define CMD_ERASE        0x20
@@ -34,11 +34,10 @@
 #define CMD_BUFFER_EXT   0xE8
 #define CMD_BUFFER_PERF  0xE9
 #define CMD_READ_ARRAY   0xFF
+#define CMD_AMD_RESET    0xF0
 
-#define QUERY_ADDR 0x55 /* word address of the CFI query command */
+#define QUERY_ADDR 0x555 /* word address of the CFI query command, as the stock's (fact 23) */
 #define ID_LOCK    2    /* identifier word: block lock state */
-
-#define PSR_I (1u << 7)
 
 /* Polls within a command sequence (write buffer available); each is one bus read. */
 #define SEQ_POLLS 100000u
@@ -53,26 +52,12 @@ static uint32_t g_min_busy_us;
 static volatile uint32_t g_busy_count;
 static volatile int g_busy;
 
-static HAL_ALWAYS_INLINE volatile uint16_t *word(uint32_t addr) {
-	return (volatile uint16_t *)addr;
-}
-
 static HAL_ALWAYS_INLINE uint32_t irq_mask(void) {
-	uint32_t cpsr;
-
-	__asm__ volatile("mrs %0, cpsr" : "=r"(cpsr));
-	__asm__ volatile("msr cpsr_c, %0" : : "r"(cpsr | PSR_I) : "memory");
-	return cpsr;
+	return cfi_irq_mask();
 }
 
 static HAL_ALWAYS_INLINE void irq_restore(uint32_t cpsr) {
-	__asm__ volatile("msr cpsr_c, %0" : : "r"(cpsr) : "memory");
-}
-
-/* Commands that change nothing on the chip: they may go to any address of it. */
-static HAL_ALWAYS_INLINE bool harmless(uint16_t value) {
-	return value == CMD_READ_ARRAY || value == CMD_QUERY || value == CMD_READ_ID ||
-	       value == CMD_READ_STATUS || value == CMD_CLEAR_STATUS;
+	cfi_irq_restore(cpsr);
 }
 
 HAL_RAMFUNC bool hal_cfi_writable(uint32_t addr, uint32_t len) {
@@ -89,41 +74,16 @@ HAL_RAMFUNC bool hal_cfi_writable(uint32_t addr, uint32_t len) {
 #endif
 }
 
-/* The window whose write protection guards addr: the second chip's own CS2 where it is mapped,
- * else CS4, the asynchronous alias of CS0 (fact 10). */
-static HAL_ALWAYS_INLINE unsigned window(uint32_t addr) {
-	uint32_t cs2 = EBU_ADDRSEL(2);
-
-	return (cs2 & EBU_ADDRSEL_REGENAB) && addr >= (cs2 & 0xFFFFF000u) ? 2 : 4;
-}
-
-/*
- * Every write to the flash goes through here, and nothing else lifts a flash window's write
- * protection: no other file but the boot's EBU set-up names the EBU's window registers
- * (tools/ramboot/check_flash_writes.py checks both for a RAM-boot image). A command
- * that changes the chip, and a program's data, go only to hal_cfi_writable() addresses: any
- * other is a bug, and stops the phone before it reaches the bus.
- */
-HAL_RAMFUNC __attribute__((noinline)) void hal_cfi_put(uint32_t addr, uint16_t value) {
-	if (!harmless(value) && !hal_cfi_writable(addr, 2))
-		hal_panic("cfi: 0x%04x to 0x%08lx refused: outside the writable flash", value,
-		        (unsigned long)addr);
-	unsigned cs = window(addr);
-	uint32_t s = irq_mask();
-	uint32_t buscon = EBU_BUSCON(cs);
-
-	EBU_BUSCON(cs) = buscon & ~EBU_BUSCON_WRITE;
-	*word(addr) = value;
-	EBU_BUSCON(cs) = buscon;
-	irq_restore(s);
-}
-
 static HAL_ALWAYS_INLINE void put(uint32_t addr, uint16_t value) {
 	hal_cfi_put(addr, value);
 }
 
 static HAL_ALWAYS_INLINE uint16_t get(uint32_t addr) {
-	return *word(addr);
+	return cfi_get(addr);
+}
+
+static HAL_ALWAYS_INLINE bool amd(const struct hal_cfi_chip *chip) {
+	return chip->cmdset == HAL_CFI_CMDSET_AMD;
 }
 
 HAL_RAMFUNC void hal_cfi_command(uint32_t addr, uint16_t cmd) {
@@ -284,11 +244,61 @@ HAL_RAMFUNC static uint32_t parse_partitions(
 	return pos;
 }
 
+/* Size of the erase block with the given index, counting from the chip's start. */
+HAL_RAMFUNC static uint32_t sector_size(const struct hal_cfi_chip *chip, uint32_t index) {
+	for (unsigned r = 0; r < chip->nregions; r++) {
+		if (index < chip->region[r].count)
+			return chip->region[r].size;
+		index -= chip->region[r].count;
+	}
+	return 0;
+}
+
+/*
+ * The banks of an AMD PRI v1.4 (doc/hw/nor-flash.md fact 28): their count at PRI
+ * offset 0x17, then each bank's number of erase blocks. Consecutive banks of one size make one
+ * read-while-write partition region.
+ */
+HAL_RAMFUNC static void parse_banks(uint32_t q, uint32_t pri, struct hal_cfi_chip *chip) {
+	uint32_t nbanks = query_byte(q, pri + 0x17), first = 0, offset = 0;
+
+	for (uint32_t b = 0; b < nbanks; b++) {
+		uint32_t sectors = query_byte(q, pri + 0x18 + b), size = 0;
+		for (uint32_t i = 0; i < sectors; i++)
+			size += sector_size(chip, first + i);
+		first += sectors;
+		struct hal_cfi_region *last = chip->nparts ? &chip->part[chip->nparts - 1] : NULL;
+		if (last && last->size == size) {
+			last->count++;
+		} else if (chip->nparts < HAL_CFI_MAX_REGIONS && size) {
+			chip->part[chip->nparts++] = (struct hal_cfi_region){offset, 1, size};
+		} else {
+			chip->nparts = 0;
+			return;
+		}
+		offset += size;
+	}
+}
+
+/* One partition for the whole chip unless the partitions found cover it exactly. */
+HAL_RAMFUNC static int whole_chip_unless_covered(struct hal_cfi_chip *chip) {
+	uint32_t covered = 0;
+
+	for (unsigned i = 0; i < chip->nparts; i++)
+		covered += chip->part[i].count * chip->part[i].size;
+	if (covered != chip->size) {
+		chip->nparts = 1;
+		chip->part[0] = (struct hal_cfi_region){0, 1, chip->size};
+	}
+	return 0;
+}
+
 HAL_RAMFUNC static int read_query(uint32_t q, struct hal_cfi_chip *chip) {
 	if (query_byte(q, 0x10) != 'Q' || query_byte(q, 0x11) != 'R' || query_byte(q, 0x12) != 'Y')
 		return HAL_CFI_ERR_NOCHIP;
 	chip->cmdset = (uint16_t)query_le(q, 0x13, 2);
-	if (chip->cmdset != HAL_CFI_CMDSET_INTEL_EXT && chip->cmdset != HAL_CFI_CMDSET_INTEL_PERF)
+	if (chip->cmdset != HAL_CFI_CMDSET_INTEL_EXT && chip->cmdset != HAL_CFI_CMDSET_INTEL_PERF &&
+	        chip->cmdset != HAL_CFI_CMDSET_AMD)
 		return HAL_CFI_ERR_NOCHIP;
 	uint32_t pri = query_le(q, 0x15, 2);
 
@@ -322,8 +332,13 @@ HAL_RAMFUNC static int read_query(uint32_t q, struct hal_cfi_chip *chip) {
 	if (query_byte(q, pri) != 'P' || query_byte(q, pri + 1) != 'R' || query_byte(q, pri + 2) != 'I')
 		return HAL_CFI_ERR_NOCHIP;
 	bool v14 = query_byte(q, pri + 4) >= '4';
-	chip->features = query_le(q, pri + 5, 4);
 	chip->nparts = 0;
+	if (chip->cmdset == HAL_CFI_CMDSET_AMD) {
+		if (v14)
+			parse_banks(q, pri, chip);
+		return whole_chip_unless_covered(chip);
+	}
+	chip->features = query_le(q, pri + 5, 4);
 	uint32_t pos = pri + 0x0E;
 	if (chip->features & HAL_CFI_FEAT_PROTECTION) {
 		uint32_t fields = query_byte(q, pos++);
@@ -334,14 +349,7 @@ HAL_RAMFUNC static int read_query(uint32_t q, struct hal_cfi_chip *chip) {
 		pos += 1 + query_byte(q, pos);
 		parse_partitions(q, pos, v14, chip);
 	}
-	uint32_t covered = 0;
-	for (unsigned i = 0; i < chip->nparts; i++)
-		covered += chip->part[i].count * chip->part[i].size;
-	if (covered != chip->size) {
-		chip->nparts = 1;
-		chip->part[0] = (struct hal_cfi_region){0, 1, chip->size};
-	}
-	return 0;
+	return whole_chip_unless_covered(chip);
 }
 
 HAL_RAMFUNC int hal_cfi_probe(uint32_t query, struct hal_cfi_chip *chip) {
@@ -350,15 +358,26 @@ HAL_RAMFUNC int hal_cfi_probe(uint32_t query, struct hal_cfi_chip *chip) {
 	for (size_t i = 0; i < sizeof(*chip); i++)
 		((uint8_t *)chip)[i] = 0;
 
+	/* CFI Query first, from whatever mode the chip is in, as the stock (fact 23): an AMD chip
+	 * takes no Read Array (0xFF) outside a query or autoselect. */
 	uint32_t s = irq_mask();
-	put(query, CMD_READ_ARRAY);
 	put(query + QUERY_ADDR * 2, CMD_QUERY);
 	int ret = read_query(query, chip);
-	put(query, CMD_READ_ID);
-	chip->vendor = get(query);
-	chip->device = get(query + 2);
-	put(query, CMD_READ_ARRAY);
-	irq_restore(s);
+	if (ret == 0 && amd(chip)) {
+		cfi_set_amd(query);
+		put(query, CMD_AMD_RESET);
+		irq_restore(s);
+		uint64_t id = cfi_amd_id(query);
+		chip->vendor = (uint16_t)(id >> 32);
+		chip->device = (uint16_t)(id >> 16);
+		chip->device2 = (uint16_t)id;
+	} else {
+		put(query, CMD_READ_ID);
+		chip->vendor = get(query);
+		chip->device = get(query + 2);
+		put(query, CMD_READ_ARRAY);
+		irq_restore(s);
+	}
 
 	if (ret == 0)
 		chip->base = query & ~(chip->size - 1);
@@ -400,6 +419,8 @@ HAL_RAMFUNC int hal_cfi_lock_state(const struct hal_cfi_chip *chip, uint32_t add
 
 	if (hal_cfi_block(chip, addr, &start, &size))
 		return HAL_CFI_ERR_PARAM;
+	if (amd(chip))
+		return cfi_amd_protected(start);
 	uint32_t s = irq_mask();
 	put(start, CMD_READ_ID);
 	int state = get(start + ID_LOCK * 2) & 3;
@@ -416,6 +437,8 @@ HAL_RAMFUNC static int lock_command(
 		return HAL_CFI_ERR_PARAM;
 	if (!hal_cfi_writable(start, size))
 		return HAL_CFI_ERR_REFUSED;
+	if (amd(chip))
+		return confirm == CMD_CONFIRM && cfi_amd_protected(start) ? HAL_CFI_ERR_LOCKED : 0;
 	busy_begin();
 	uint32_t s = irq_mask();
 	put(start, CMD_CLEAR_STATUS);
@@ -440,25 +463,56 @@ HAL_RAMFUNC static uint32_t program_timeout(const struct hal_cfi_chip *chip) {
 	return t > MIN_PROGRAM_TIMEOUT_US ? t : MIN_PROGRAM_TIMEOUT_US;
 }
 
+HAL_RAMFUNC static uint32_t erase_timeout_us(const struct hal_cfi_chip *chip) {
+	uint32_t timeout_ms = 2 * chip->erase_max_ms;
+
+	return (timeout_ms < MIN_ERASE_TIMEOUT_MS ? MIN_ERASE_TIMEOUT_MS : timeout_ms) * 1000u;
+}
+
+/* An AMD program or erase started at sector: waits for it and ends the busy state. */
+HAL_RAMFUNC static int amd_finish(const struct hal_cfi_chip *chip, uint32_t sector, uint32_t addr,
+        bool erase) {
+	int err = cfi_amd_wait(sector, addr, hal_stm_us(),
+	        erase ? erase_timeout_us(chip) : program_timeout(chip), g_min_busy_us, erase, erase);
+
+	g_busy = 0;
+	return err;
+}
+
 HAL_RAMFUNC int hal_cfi_program_word(
         const struct hal_cfi_chip *chip, uint32_t addr, uint16_t value) {
-	if ((addr & 1) || !in_chip(chip, addr, 2))
+	uint32_t start, size;
+
+	if ((addr & 1) || !in_chip(chip, addr, 2) || hal_cfi_block(chip, addr, &start, &size))
 		return HAL_CFI_ERR_PARAM;
 	if (!hal_cfi_writable(addr, 2))
 		return HAL_CFI_ERR_REFUSED;
-	uint16_t cmd = chip->cmdset == HAL_CFI_CMDSET_INTEL_PERF ? CMD_WORD_PERF : CMD_WORD_EXT;
-
+	int err;
 	busy_begin();
-	uint32_t s = irq_mask();
-	put(addr, CMD_CLEAR_STATUS);
-	put(addr, cmd);
-	put(addr, value);
-	irq_restore(s);
-	uint32_t t0 = hal_stm_us();
-	int err = finish(addr, wait_ready(addr, t0, program_timeout(chip), false));
+	if (amd(chip)) {
+		cfi_amd_program_word_start(start, addr, value);
+		err = amd_finish(chip, start, addr, false);
+	} else {
+		uint16_t cmd = chip->cmdset == HAL_CFI_CMDSET_INTEL_PERF ? CMD_WORD_PERF : CMD_WORD_EXT;
+		uint32_t s = irq_mask();
+		put(addr, CMD_CLEAR_STATUS);
+		put(addr, cmd);
+		put(addr, value);
+		irq_restore(s);
+		uint32_t t0 = hal_stm_us();
+		err = finish(addr, wait_ready(addr, t0, program_timeout(chip), false));
+	}
 	if (err == 0 && (get(addr) & value) != get(addr))
 		err = HAL_CFI_ERR_VERIFY;
 	return err;
+}
+
+HAL_RAMFUNC static int verify(uint32_t addr, const uint8_t *src, uint32_t words) {
+	for (uint32_t i = 0; i < words; i++) {
+		if (get(addr + i * 2) != (uint16_t)(src[2 * i] | (src[2 * i + 1] << 8)))
+			return HAL_CFI_ERR_VERIFY;
+	}
+	return 0;
 }
 
 /* One buffered program; [addr, addr + len) lies in one write buffer. */
@@ -469,6 +523,13 @@ HAL_RAMFUNC static int program_chunk(
 	uint16_t sr = 0;
 
 	busy_begin();
+	if (amd(chip)) {
+		uint32_t start, size;
+		hal_cfi_block(chip, addr, &start, &size);
+		cfi_amd_program_buffer_start(start, addr, src, words);
+		int err = amd_finish(chip, start, addr + len - 2, false);
+		return err ? err : verify(addr, src, words);
+	}
 	uint32_t s = irq_mask();
 	put(addr, CMD_CLEAR_STATUS);
 	put(addr, cmd);
@@ -490,13 +551,7 @@ HAL_RAMFUNC static int program_chunk(
 	irq_restore(s);
 
 	int err = finish(addr, wait_ready(addr, hal_stm_us(), program_timeout(chip), false));
-	if (err)
-		return err;
-	for (uint32_t i = 0; i < words; i++) {
-		if (get(addr + i * 2) != (uint16_t)(src[2 * i] | (src[2 * i + 1] << 8)))
-			return HAL_CFI_ERR_VERIFY;
-	}
-	return 0;
+	return err ? err : verify(addr, src, words);
 }
 
 HAL_RAMFUNC int hal_cfi_program(
@@ -530,6 +585,10 @@ HAL_RAMFUNC int hal_cfi_erase_start(const struct hal_cfi_chip *chip, uint32_t ad
 	if (!hal_cfi_writable(start, size))
 		return HAL_CFI_ERR_REFUSED;
 	busy_begin();
+	if (amd(chip)) {
+		cfi_amd_erase_start(start);
+		return 0;
+	}
 	uint32_t s = irq_mask();
 	put(start, CMD_CLEAR_STATUS);
 	put(start, CMD_ERASE);
@@ -538,11 +597,26 @@ HAL_RAMFUNC int hal_cfi_erase_start(const struct hal_cfi_chip *chip, uint32_t ad
 	return 0;
 }
 
+/* An AMD chip ignores an erase of a protected sector: the sector must read erased afterwards. */
+HAL_RAMFUNC static int erased(uint32_t start, uint32_t size) {
+	for (uint32_t off = 0; off < size; off += 2) {
+		if (get(start + off) != 0xFFFF)
+			return HAL_CFI_ERR_VERIFY;
+	}
+	return 0;
+}
+
 HAL_RAMFUNC int hal_cfi_poll(const struct hal_cfi_chip *chip, uint32_t addr) {
 	uint32_t start, size;
 
 	if (hal_cfi_block(chip, addr, &start, &size))
 		return HAL_CFI_ERR_PARAM;
+	if (amd(chip)) {
+		int r = cfi_amd_poll(start, start, true);
+		if (r != 1)
+			g_busy = 0;
+		return r ? r : erased(start, size);
+	}
 	uint32_t s = irq_mask();
 	put(start, CMD_READ_STATUS);
 	uint16_t sr = get(start);
@@ -559,17 +633,19 @@ HAL_RAMFUNC int hal_cfi_erase(const struct hal_cfi_chip *chip, uint32_t addr) {
 	if (err)
 		return err;
 	hal_cfi_block(chip, addr, &start, &size);
-	uint32_t timeout_ms = 2 * chip->erase_max_ms;
-	if (timeout_ms < MIN_ERASE_TIMEOUT_MS)
-		timeout_ms = MIN_ERASE_TIMEOUT_MS;
+	if (amd(chip)) {
+		err = amd_finish(chip, start, start, true);
+		return err ? err : erased(start, size);
+	}
 	uint32_t t0 = hal_stm_us();
-	return finish(start, wait_ready(start, t0, timeout_ms * 1000u, true));
+	return finish(start, wait_ready(start, t0, erase_timeout_us(chip), true));
 }
 
+/* AMD chips: not supported (FW89 never needs a suspended erase, doc/hw/nor-flash.md). */
 HAL_RAMFUNC int hal_cfi_suspend(const struct hal_cfi_chip *chip, uint32_t addr) {
 	uint32_t start, size;
 
-	if (hal_cfi_block(chip, addr, &start, &size))
+	if (amd(chip) || hal_cfi_block(chip, addr, &start, &size))
 		return HAL_CFI_ERR_PARAM;
 	if (!hal_cfi_writable(start, size))
 		return HAL_CFI_ERR_REFUSED;
@@ -591,7 +667,7 @@ HAL_RAMFUNC int hal_cfi_suspend(const struct hal_cfi_chip *chip, uint32_t addr) 
 HAL_RAMFUNC int hal_cfi_resume(const struct hal_cfi_chip *chip, uint32_t addr) {
 	uint32_t start, size;
 
-	if (hal_cfi_block(chip, addr, &start, &size))
+	if (amd(chip) || hal_cfi_block(chip, addr, &start, &size))
 		return HAL_CFI_ERR_PARAM;
 	if (!hal_cfi_writable(start, size))
 		return HAL_CFI_ERR_REFUSED;

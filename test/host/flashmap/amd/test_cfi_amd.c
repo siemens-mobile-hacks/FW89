@@ -1,0 +1,397 @@
+// SPDX-License-Identifier: MIT
+/*
+ * The NOR driver's AMD command set on the host (hal/src/cfi: cfi.c, cfi_amd.c and the real
+ * hal_cfi_put of cfi_bus.c) with platform/flashmap, against amd_chip.c's model of the owner's S75
+ * flash, two S29WS256N dies, with the S75's RAM-boot rules (the stock FFS volumes only):
+ * probe, ID and banks; write-buffer programs split at the 64-byte buffer, word program, sector
+ * erase, each with the datasheet's cycles; a DYB-protected sector read-only and never written;
+ * DQ5, write-buffer abort and time-out with their resets; reads of the other banks while one is
+ * busy; and hal_cfi_put stopping every cycle outside the program, erase and ID sequences, and
+ * every Intel command that changes a chip outside the volumes.
+ */
+#include <setjmp.h>
+#include <stdarg.h>
+#include <stdbool.h>
+#include <stdio.h>
+#include <string.h>
+
+#include <board.h>
+#include <hal/cfi.h>
+#include <hal/os.h>
+#include <hal/stm.h>
+#include <platform/flashmap.h>
+
+#include "amd_chip.h"
+
+#define UNLOCK1 0xAAAu
+#define UNLOCK2 0x554u
+
+jmp_buf amd_panic_jmp;
+char amd_panic_msg[256];
+static uint32_t g_now;
+static int failures;
+
+#define CHECK(cond, ...)                                \
+	do {                                                \
+		if (!(cond)) {                                  \
+			failures++;                                 \
+			printf("FAIL %s:%d: ", __FILE__, __LINE__); \
+			printf(__VA_ARGS__);                        \
+			printf("\n");                               \
+		}                                               \
+	} while (0)
+
+uint32_t hal_stm_us(void) {
+	return g_now += 7;
+}
+
+uint64_t hal_time_us(void) {
+	return g_now;
+}
+
+void hal_msleep(uint32_t ms) {
+	g_now += ms * 1000;
+}
+
+void hal_panic(const char *fmt, ...) {
+	va_list ap;
+	va_start(ap, fmt);
+	vsnprintf(amd_panic_msg, sizeof(amd_panic_msg), fmt, ap);
+	va_end(ap);
+	longjmp(amd_panic_jmp, 1);
+}
+
+static const struct fw89_board_stock_ffs *volume(const char *name) {
+	for (unsigned i = 0; i < FW89_BOARD_STOCK_FFS_COUNT; i++) {
+		if (!strcmp(fw89_board_stock_ffs[i].name, name))
+			return &fw89_board_stock_ffs[i];
+	}
+	return NULL;
+}
+
+static uint32_t data_off(uint32_t addr) {
+	return addr - flashmap_data()->start;
+}
+
+static bool cycle(unsigned i, uint32_t addr, uint16_t value) {
+	return i < amd_nlog && amd_log[i].addr == addr && amd_log[i].value == value;
+}
+
+/* The cycles of the last operation in the log, from its first unlock. */
+static void dump(unsigned from, unsigned n) {
+	for (unsigned i = from; i < from + n && i < amd_nlog; i++)
+		printf("  %08x <- %04x\n", amd_log[i].addr, amd_log[i].value);
+}
+
+static void test_probe(void) {
+	struct hal_cfi_chip c;
+
+	for (unsigned die = 0; die < AMD_DIES; die++) {
+		uint32_t base = AMD_BASE + die * AMD_DIE_SIZE;
+		amd_log_clear();
+		CHECK(hal_cfi_probe(base, &c) == 0, "probe die %u", die);
+		CHECK(c.base == base && c.size == AMD_DIE_SIZE, "die %u at %08x, %x bytes", die, c.base,
+		        c.size);
+		CHECK(c.vendor == 0x0001 && c.device == 0x227E && c.device2 == 0x2230,
+		        "die %u id %04x:%04x:%04x", die, c.vendor, c.device, c.device2);
+		CHECK(c.cmdset == HAL_CFI_CMDSET_AMD && c.buffer_size == 64, "cmdset %04x buffer %u",
+		        c.cmdset, c.buffer_size);
+		CHECK(c.nregions == 3 && c.region[0].count == 4 && c.region[0].size == 0x8000 &&
+		                c.region[1].count == 254 && c.region[1].size == 0x20000 &&
+		                c.region[2].count == 4 && c.region[2].size == 0x8000,
+		        "erase regions");
+		CHECK(c.nparts == 1 && c.part[0].count == 16 && c.part[0].size == AMD_BANK_SIZE,
+		        "16 banks of 2 MiB: %u parts, %u x %x", c.nparts, c.part[0].count, c.part[0].size);
+		CHECK(c.word_us == 64 && c.buffer_us == 512 && c.erase_ms == 1024, "typical times");
+		/* 98 (CFI query at word 0x555), F0, then autoselect AA 55 90 and F0. */
+		CHECK(cycle(0, base + UNLOCK1, 0x98) && cycle(1, base, 0xF0) &&
+		                cycle(2, base + UNLOCK1, 0xAA) && cycle(3, base + UNLOCK2, 0x55) &&
+		                cycle(4, base + UNLOCK1, 0x90) && cycle(5, base, 0xF0) && amd_nlog == 6,
+		        "probe cycles (%u)", amd_nlog);
+	}
+	uint32_t start, size;
+	CHECK(hal_cfi_partition(&c, AMD_BASE + AMD_DIE_SIZE + 0x00345678, &start, &size) == 0 &&
+	                start == AMD_BASE + AMD_DIE_SIZE + 0x00200000 && size == AMD_BANK_SIZE,
+	        "bank of an address");
+	CHECK(hal_cfi_block(&c, AMD_BASE + 2 * AMD_DIE_SIZE - 0x10, &start, &size) == 0 &&
+	                size == 0x8000,
+	        "top sectors are 32 KiB");
+	CHECK(amd_bad == 0, "the model refused: %s", amd_bad_what);
+}
+
+static void test_banks(void) {
+	for (unsigned i = 0; i < FW89_BOARD_STOCK_FFS_COUNT; i++) {
+		const struct fw89_board_stock_ffs *v = &fw89_board_stock_ffs[i];
+		const char *shared = flashmap_shares_partition(v->start, v->size);
+		CHECK(!shared, "%s shares a bank with %s", v->name, shared);
+	}
+	const char *shared = flashmap_shares_partition(0xA0060000u, 0x20000);
+	CHECK(shared && !strcmp(shared, "EELITE"), "bank 0 holds EELITE: %s", shared ? shared : "-");
+}
+
+static void test_erase_program(void) {
+	const struct fw89_board_stock_ffs *v = volume("FFS_0");
+	uint32_t s = v->start + 5 * 0x20000, addr = s + 0x3E;
+	uint8_t buf[300], back[300];
+
+	for (unsigned i = 0; i < sizeof(buf); i++)
+		buf[i] = (uint8_t)(i * 7 + 1);
+	amd_log_clear();
+	CHECK(flashmap_erase(data_off(s)) == 0, "erase");
+	/* autoselect for the DYB (hal_cfi_unlock), then AA 55 80 AA 55 30 at the sector. */
+	CHECK(cycle(0, s + UNLOCK1, 0xAA) && cycle(1, s + UNLOCK2, 0x55) && cycle(2, s + UNLOCK1, 0x90) &&
+	                cycle(3, s, 0xF0) && cycle(4, s + UNLOCK1, 0xAA) && cycle(5, s + UNLOCK2, 0x55) &&
+	                cycle(6, s + UNLOCK1, 0x80) && cycle(7, s + UNLOCK1, 0xAA) &&
+	                cycle(8, s + UNLOCK2, 0x55) && cycle(9, s, 0x30) && amd_nlog == 10,
+	        "erase cycles");
+	if (amd_nlog != 10)
+		dump(0, amd_nlog);
+	CHECK(amd_erases == 1, "%u erases", amd_erases);
+
+	amd_log_clear();
+	unsigned before = amd_buffer_programs;
+	CHECK(flashmap_program(data_off(addr), buf, sizeof(buf)) == 0, "program");
+	/* 0x3E..0x169 in 64-byte pages: 2 + 64 + 64 + 64 + 64 + 42 bytes. */
+	CHECK(amd_buffer_programs - before == 6, "%u buffer programs", amd_buffer_programs - before);
+	CHECK(cycle(4, s + UNLOCK1, 0xAA) && cycle(5, s + UNLOCK2, 0x55) && cycle(6, addr, 0x25) &&
+	                cycle(7, addr, 0) && cycle(8, addr, buf[0] | buf[1] << 8) && cycle(9, s, 0x29),
+	        "write-buffer cycles");
+	CHECK(flashmap_read(data_off(addr), back, sizeof(back)) == 0 && !memcmp(back, buf, sizeof(buf)),
+	        "read back");
+
+	const struct hal_cfi_chip *c = NULL;
+	struct hal_cfi_chip chip;
+	CHECK(hal_cfi_probe(v->start & ~0xFFFFu, &chip) == 0, "probe");
+	c = &chip;
+	amd_log_clear();
+	CHECK(hal_cfi_program_word(c, s + 0x400, 0x1234) == 0, "word program");
+	CHECK(cycle(0, s + UNLOCK1, 0xAA) && cycle(1, s + UNLOCK2, 0x55) && cycle(2, s + UNLOCK1, 0xA0) &&
+	                cycle(3, s + 0x400, 0x1234) && amd_nlog == 4,
+	        "word program cycles");
+	CHECK(amd_mem(s + 0x400)[0] == 0x34 && amd_mem(s + 0x400)[1] == 0x12, "word programmed");
+	CHECK(amd_bad == 0, "the model refused: %s", amd_bad_what);
+}
+
+static void test_protected(void) {
+	const struct fw89_board_stock_ffs *v = volume("FFS_1");
+	uint32_t s = v->start + 3 * 0x20000;
+	struct hal_cfi_chip c;
+	uint8_t buf[64];
+
+	memset(buf, 0x5A, sizeof(buf));
+	CHECK(flashmap_protected(v->start, v->size) == 0, "FFS_1 unprotected");
+	amd_set_dyb(s, true);
+	CHECK(flashmap_protected(v->start, v->size) == 1, "one DYB-protected sector: %u",
+	        flashmap_protected(v->start, v->size));
+	CHECK(hal_cfi_probe(s & ~0xFFFFu, &c) == 0, "probe");
+	CHECK(hal_cfi_lock_state(&c, s) == 1, "lock state");
+	CHECK(hal_cfi_unlock(&c, s) == HAL_CFI_ERR_LOCKED, "unlock of a protected sector");
+	unsigned programs = amd_buffer_programs, erases = amd_erases;
+	amd_log_clear();
+	CHECK(flashmap_program(data_off(s), buf, sizeof(buf)) == HAL_CFI_ERR_LOCKED, "program refused");
+	CHECK(flashmap_erase(data_off(s)) == HAL_CFI_ERR_LOCKED, "erase refused");
+	CHECK(amd_buffer_programs == programs && amd_erases == erases, "nothing sent");
+	for (unsigned i = 0; i < amd_nlog && i < AMD_LOG_MAX; i++)
+		CHECK(amd_log[i].value == 0xAA || amd_log[i].value == 0x55 || amd_log[i].value == 0x90 ||
+		                amd_log[i].value == 0xF0,
+		        "only autoselect: %04x", amd_log[i].value);
+	/* Past hal_cfi_unlock the chip ignores the program and the erase: verify and blank check. */
+	memset(amd_mem(s), 0, 2);
+	CHECK(hal_cfi_program(&c, s + 0x100, buf, sizeof(buf)) == HAL_CFI_ERR_VERIFY, "program verify");
+	CHECK(hal_cfi_erase(&c, s) == HAL_CFI_ERR_VERIFY, "erase blank check");
+	amd_set_dyb(s, false);
+	CHECK(hal_cfi_erase(&c, s) == 0, "erase once unprotected");
+	CHECK(amd_bad == 0, "the model refused: %s", amd_bad_what);
+}
+
+static void test_failures(void) {
+	const struct fw89_board_stock_ffs *v = volume("FFS_2");
+	uint32_t s = v->start + 0x20000;
+	struct hal_cfi_chip c;
+	uint8_t buf[8] = {1, 2, 3, 4, 5, 6, 7, 8};
+
+	CHECK(hal_cfi_probe(s & ~0xFFFFu, &c) == 0, "probe");
+	amd_inject_next = AMD_DQ5;
+	amd_log_clear();
+	CHECK(hal_cfi_program(&c, s, buf, sizeof(buf)) == HAL_CFI_ERR_PROGRAM, "DQ5 on a program");
+	CHECK(amd_nlog && amd_log[amd_nlog - 1].value == 0xF0 && !amd_busy(s), "reset after DQ5");
+
+	amd_inject_next = AMD_DQ5;
+	CHECK(hal_cfi_erase(&c, s) == HAL_CFI_ERR_ERASE, "DQ5 on an erase");
+	CHECK(!amd_busy(s), "reset after the erase's DQ5");
+
+	amd_inject_next = AMD_ABORT;
+	amd_log_clear();
+	CHECK(hal_cfi_program(&c, s, buf, sizeof(buf)) == HAL_CFI_ERR_SEQUENCE, "write-buffer abort");
+	unsigned n = amd_nlog;
+	CHECK(n >= 3 && cycle(n - 3, s + UNLOCK1, 0xAA) && cycle(n - 2, s + UNLOCK2, 0x55) &&
+	                cycle(n - 1, s + UNLOCK1, 0xF0) && !amd_busy(s),
+	        "the abort's reset AA 55 F0");
+
+	amd_inject_next = AMD_STUCK;
+	CHECK(hal_cfi_program(&c, s, buf, sizeof(buf)) == HAL_CFI_ERR_TIMEOUT, "time-out");
+	CHECK(!amd_busy(s), "reset after the time-out");
+
+	CHECK(hal_cfi_erase(&c, s) == 0 && hal_cfi_program(&c, s, buf, sizeof(buf)) == 0,
+	        "works again");
+	CHECK(hal_cfi_suspend(&c, s) == HAL_CFI_ERR_PARAM && hal_cfi_resume(&c, s) == HAL_CFI_ERR_PARAM,
+	        "no suspend on AMD");
+	CHECK(amd_bad == 0, "the model refused: %s", amd_bad_what);
+}
+
+static void test_read_while_write(void) {
+	const struct fw89_board_stock_ffs *v = volume("FFS_0");
+	struct hal_cfi_chip c;
+	uint32_t s = v->start, eelite = 0xA0040000u;
+
+	amd_mem(eelite)[0] = 0x42;
+	amd_mem(eelite)[1] = 0x00;
+	CHECK(hal_cfi_probe(s & ~0xFFFFu, &c) == 0, "probe");
+	CHECK(hal_cfi_erase_start(&c, s) == 0, "erase start");
+	CHECK(amd_busy(s), "busy");
+	CHECK(amd_chip_read(eelite) == 0x0042, "EELITE reads array data while /data's bank erases");
+	int r;
+	while ((r = hal_cfi_poll(&c, s)) == 1)
+		;
+	CHECK(r == 0, "poll %d", r);
+}
+
+/* One cycle through the real hal_cfi_put: true if it panicked. */
+static bool refused(uint32_t addr, uint16_t value) {
+	if (setjmp(amd_panic_jmp))
+		return true;
+	hal_cfi_put(addr, value);
+	return false;
+}
+
+/* The phone stops at a refusal (hal_panic); the next case starts from a reset chip and guard. */
+static void stopped(void) {
+	amd_init(false);
+	CHECK(!refused(AMD_BASE, 0xF0) && !refused(AMD_BASE + AMD_DIE_SIZE, 0xF0), "reset");
+	amd_log_clear();
+}
+
+struct sequence {
+	const char *what;
+	unsigned n;
+	struct {
+		uint32_t addr; /* S + offset, or E + offset for EELITE */
+		uint16_t value;
+	} cycle[10];
+};
+
+#define S 0x0u
+#define E 0x80000000u
+
+static void test_guard(void) {
+	const uint32_t s = volume("FFS_0")->start + 0x40000, eelite = 0xA0040000u;
+	static const uint16_t after_unlock[] = {0x10, 0x20, 0x30, 0x40, 0x50, 0x60, 0x88, 0xB0,
+	                                        0xC0, 0xC6, 0xD0, 0xE0, 0x29, 0x1234};
+	static const uint16_t alone[] = {0x30, 0xB0, 0x55, 0x80, 0xA0, 0x25, 0x29, 0x0000, 0x1234};
+#define UNLOCK {S + UNLOCK1, 0xAA}, {S + UNLOCK2, 0x55}
+	static const struct sequence sequences[] = {
+	        {"word program setup in EELITE", 3, {{E + UNLOCK1, 0xAA}, {E + UNLOCK2, 0x55}, {E + UNLOCK1, 0xA0}}},
+	        {"write-buffer load in EELITE", 3, {{E + UNLOCK1, 0xAA}, {E + UNLOCK2, 0x55}, {E, 0x25}}},
+	        {"erase setup in EELITE", 3, {{E + UNLOCK1, 0xAA}, {E + UNLOCK2, 0x55}, {E + UNLOCK1, 0x80}}},
+	        {"word program data into EELITE", 4, {UNLOCK, {S + UNLOCK1, 0xA0}, {E, 0x1234}}},
+	        {"sector erase of EELITE", 6, {UNLOCK, {S + UNLOCK1, 0x80}, UNLOCK, {E, 0x30}}},
+	        {"chip erase", 6, {UNLOCK, {S + UNLOCK1, 0x80}, UNLOCK, {S + UNLOCK1, 0x10}}},
+	        {"erase with other cycles", 6, {UNLOCK, {S + UNLOCK1, 0x80}, UNLOCK, {S + UNLOCK1, 0x60}}},
+	        {"a 513-word write-buffer load", 4, {UNLOCK, {S, 0x25}, {S, 0x0200}}},
+	        {"a write-buffer word in EELITE", 5, {UNLOCK, {S, 0x25}, {S, 1}, {E, 0}}},
+	        {"write-buffer confirm in EELITE", 6, {UNLOCK, {S, 0x25}, {S, 0}, {S, 0xFFFF}, {E, 0x29}}},
+	        {"write-buffer without its confirm", 6, {UNLOCK, {S, 0x25}, {S, 0}, {S, 0xFFFF}, {S, 0x30}}},
+	};
+#undef UNLOCK
+
+	stopped();
+	for (size_t i = 0; i < sizeof(after_unlock) / sizeof(after_unlock[0]); i++) {
+		CHECK(!refused(s + UNLOCK1, 0xAA) && !refused(s + UNLOCK2, 0x55), "unlock");
+		CHECK(refused(s + UNLOCK1, after_unlock[i]), "%04x after the unlock cycles",
+		        after_unlock[i]);
+		CHECK(amd_nlog == 2 && amd_bad == 0, "%04x: the chip got %u cycles (%s)", after_unlock[i],
+		        amd_nlog, amd_bad_what);
+		stopped();
+	}
+	for (size_t i = 0; i < sizeof(alone) / sizeof(alone[0]); i++) {
+		CHECK(refused(s + UNLOCK1, alone[i]), "%04x alone", alone[i]);
+		CHECK(amd_nlog == 0, "%04x alone reached the chip", alone[i]);
+		stopped();
+	}
+	for (size_t i = 0; i < sizeof(sequences) / sizeof(sequences[0]); i++) {
+		const struct sequence *q = &sequences[i];
+		for (unsigned k = 0; k < q->n; k++) {
+			uint32_t a = q->cycle[k].addr;
+			a = (a & E ? eelite : s) + (a & ~E);
+			bool last = k == q->n - 1, r = refused(a, q->cycle[k].value);
+			CHECK(r == last, "%s: cycle %u (%04x at %08x) %s", q->what, k, q->cycle[k].value, a,
+			        r ? "refused" : "accepted");
+			if (r)
+				break;
+		}
+		CHECK(amd_nlog == q->n - 1 && amd_bad == 0, "%s: the chip got %u cycles (%s)", q->what,
+		        amd_nlog, amd_bad_what);
+		stopped();
+	}
+	/* Every store went through a lifted window, which was write-protected again after it. */
+	CHECK(amd_ebu_buscon[4] & (1u << 31) && amd_ebu_buscon[2] & (1u << 31),
+	        "the windows are write-protected again");
+
+	/* flash-refuse: every region and every volume edge refused, nothing sent. */
+	struct flashmap_refusal r[64];
+	amd_log_clear();
+	unsigned n = flashmap_refusals(r, 64);
+	CHECK(n >= FW89_FLASH_REGION_COUNT, "flash-refuse tries %u ranges", n);
+	for (unsigned i = 0; i < n; i++)
+		CHECK(r[i].err == HAL_CFI_ERR_REFUSED, "flash-refuse at %08x: %d", r[i].addr, r[i].err);
+	CHECK(amd_nlog == 0, "flash-refuse sent %u cycles", amd_nlog);
+}
+
+/* Before the probe marks a window AMD, hal_cfi_put applies the Intel/ST rule. */
+static void test_intel_rule(void) {
+	const struct fw89_board_stock_ffs *v = volume("FFS_0");
+
+	for (uint16_t value = 0; value < 0x100; value++) {
+		bool harmless = value == 0xFF || value == 0x98 || value == 0x90 || value == 0x70 ||
+		                value == 0x50;
+		if (harmless)
+			continue;
+		CHECK(refused(0xA0040000u, value), "Intel %02x to EELITE", value);
+		CHECK(refused(v->start - 2, value), "Intel %02x below FFS_0", value);
+	}
+	CHECK(amd_nlog == 0 && amd_bad == 0, "nothing reached the chip");
+}
+
+static void test_all_protected(void) {
+	amd_init(true);
+	CHECK(flashmap_init() == 0, "flashmap_init");
+	for (unsigned i = 0; i < FW89_BOARD_STOCK_FFS_COUNT; i++) {
+		const struct fw89_board_stock_ffs *v = &fw89_board_stock_ffs[i];
+		unsigned sectors = 0;
+		for (uint32_t a = v->start; a < v->start + v->size; a += amd_sector_size(a))
+			sectors++;
+		CHECK(flashmap_protected(v->start, v->size) == sectors, "%s: %u of %u sectors protected",
+		        v->name, flashmap_protected(v->start, v->size), sectors);
+	}
+	CHECK(amd_erases == 0 && amd_buffer_programs == 0 && amd_bad == 0, "nothing written");
+}
+
+int main(void) {
+	amd_init(false);
+	test_intel_rule();
+	CHECK(flashmap_init() == 0, "flashmap_init");
+	test_probe();
+	test_banks();
+	test_erase_program();
+	test_protected();
+	test_failures();
+	test_read_while_write();
+	test_guard();
+	test_all_protected();
+	if (failures) {
+		printf("%d failures\n", failures);
+		return 1;
+	}
+	printf("cfi amd: ok\n");
+	return 0;
+}

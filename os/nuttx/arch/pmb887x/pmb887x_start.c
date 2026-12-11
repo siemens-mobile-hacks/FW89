@@ -52,7 +52,8 @@ static void put_u32(uint32_t v, unsigned int base, unsigned int min_digits) {
 }
 
 #ifdef CONFIG_FW89_RAMBOOT
-/* "cs0 0020:8819 cfi 0200 64 MiB", or "cs0 none" without a CFI answer. */
+/* "cs0 0020:8819 cfi 0200 64 MiB", an AMD die "cs0 0001:227e:2230 cfi 0002 32 MiB", or "cs0 none"
+ * without a CFI answer. */
 static void put_flash_id(const char *cs, const struct hal_boot_flash_id *id) {
 	pmb887x_lowputs(cs);
 	if (!id->size_log2) {
@@ -63,6 +64,10 @@ static void put_flash_id(const char *cs, const struct hal_boot_flash_id *id) {
 	put_u32(id->vendor, 16, 4);
 	pmb887x_lowputs(":");
 	put_u32(id->device, 16, 4);
+	if (id->device2) {
+		pmb887x_lowputs(":");
+		put_u32(id->device2, 16, 4);
+	}
 	pmb887x_lowputs(" cfi ");
 	put_u32(id->cmdset, 16, 4);
 	if (id->size_log2 >= 20 && id->size_log2 < 32) {

@@ -69,6 +69,13 @@ void flashmap_check(uint32_t addr, uint32_t len);
  * read status. After flashmap_init().
  */
 const char *flashmap_shares_partition(uint32_t addr, uint32_t len);
+/*
+ * The erase blocks of [addr, addr + len) that the chip itself protects, which no program or erase
+ * changes: AMD sectors protected by their DYB or PPB (hal_cfi_lock_state; FW89 sends no command
+ * that changes them). Intel/ST blocks count as unprotected: the driver unlocks each for its
+ * operation. After flashmap_init().
+ */
+unsigned flashmap_protected(uint32_t addr, uint32_t len);
 
 /*
  * The write-refusal test (fw89 flash-refuse): asks the NOR driver to program 0xFFFF words, which

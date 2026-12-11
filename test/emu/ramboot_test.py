@@ -147,6 +147,14 @@ STOCK_MIDLET = {'s75': '/data/Games/Logic/MinesS55.jar',
                 'el71': '/data/Games/Brick Challenge/Brick Challenge.jar'}
 MIDLET_SECONDS = 8
 FULL_FILES = 400  # of 64 KiB: more than a nearly full FFS_0 holds
+# Seconds for a write that fills /data. The emulator's Intel/ST chips finish an operation at once
+# (doc/hw/nor-flash.md fact 13); its AMD part takes the datasheet's typical times (512 us a 64-byte
+# buffer, 1 s an erase, facts 27, 36), so filling a nearly full volume, which makes sieffs copy and
+# erase blocks, takes minutes there. main() raises it for an AMD device.
+FILL_TIMEOUT = 240
+# Seconds the OBEX client waits for each reply; an AMD device's push into a full /data waits on
+# sieffs's block copies and 1 s erases.
+OBEX_REPLY = 10
 BIG_FILE = 8000000  # bytes, at least: more than a nearly full FFS_0 holds
 PUSH_NAME = 'fw89-push.bin'
 
@@ -277,6 +285,18 @@ FLASH_FORBIDDEN = {'lock-down block', 'lock EFA block', 'unlock EFA block', 'loc
                    'program read configuration register',
                    'program enhanced configuration register'}
 ID_PROBE_COMMANDS = ('read cfi (98)', 'read devid (90)')
+# The AMD model's log (qemu/hw/block/cfi-flash/amd.c): its modes, of which CFI query and autoselect
+# are the ID probe's and the protection and configuration modes are forbidden; the program and
+# erase lines with their flash offsets; and the writes it ignored, none of which FW89 may send.
+AMD_MODE = re.compile(r'\[FLASH(\d)\]: <\d+> (.+) mode$')
+AMD_ID_MODES = {'CFI query': 'read cfi (98)', 'autoselect': 'read devid (90)'}
+AMD_FORBIDDEN_MODES = {'SecSi sector', 'configuration register', 'DYB', 'PPB', 'PPB lock',
+                       'lock register', 'password'}
+AMD_WRITE = re.compile(r'\[FLASH\d\]: <\d+> (write to buffer at page|program buffer to flash at page|'
+                       r'program word [0-9A-F]{4} to|erase sector) ([0-9A-F]{8})(?:\.\.\.([0-9A-F]{8}))?')
+AMD_FORBIDDEN = re.compile(r'\[FLASH\d\]: <\d+> (chip erase|unlock bypass|erase suspend|'
+                           r'program suspend|DYB [0-9A-F]{8}|PPB [0-9A-F]{8}|PPB lock bit set|all PPB erase|'
+                           r'lock register|configuration register|program SecSi|password|.* ignored)')
 FLASH_ID_LINE = re.compile(r'flash id: cs0 ([^,\r\n]+), cs2 ([^\r\n]+?)\r?$', re.M)
 
 
@@ -311,7 +331,18 @@ def check_flash_ids(rundir, payload_kind, text, ffs, failures):
             if m:
                 commands.append((m.group(1), m.group(2).strip()))
                 continue
-            m = FLASH_WRITE.search(line)
+            m = AMD_MODE.search(line.rstrip())
+            if m:
+                if m.group(2) in AMD_ID_MODES:
+                    commands.append((m.group(1), AMD_ID_MODES[m.group(2)]))
+                elif m.group(2) in AMD_FORBIDDEN_MODES:
+                    forbidden.add(f'{m.group(2)} mode')
+                continue
+            m = AMD_FORBIDDEN.search(line)
+            if m:
+                forbidden.add(m.group(1) if 'ignored' not in m.group(1) else line.split('> ', 1)[1].strip())
+                continue
+            m = FLASH_WRITE.search(line) or AMD_WRITE.search(line)
             if m:
                 if m.group(1) in FLASH_FORBIDDEN:
                     forbidden.add(m.group(1))
@@ -352,8 +383,9 @@ def check_flash_ids(rundir, payload_kind, text, ffs, failures):
     for cs, line in (('cs0', m.group(1)), ('cs2', m.group(2))):
         want = models[cs]
         ok = line == 'none' if want == 'none' else (
-            re.fullmatch(r'([0-9a-f]{4}:[0-9a-f]{4}) cfi [0-9a-f]{4} (\d+ MiB)', line) is not None
-            and ' '.join(re.fullmatch(r'(\S+) cfi \S+ (.*)', line).groups()) == want)
+            re.fullmatch(r'[0-9a-f]{4}:[0-9a-f]{4}(:[0-9a-f]{4})? cfi [0-9a-f]{4} \d+ MiB', line)
+            is not None
+            and ' '.join(re.fullmatch(r'(\w+:\w+)\S* cfi \S+ (.*)', line).groups()) == want)
         if not ok:
             failures.append(f'flash id: {cs} "{line}", the emulator models {want}')
     if models['cs0'] != 'none' and not re.search(r'flash: [^\r\n]* by (id|board) \(', text):
@@ -640,7 +672,7 @@ def check_full(name, serial, failures):
     start = df_data(name, serial, failures)
     mark = len(serial.read_text(errors='replace'))
     if not expect(name, f'fw89 fs fill /data/fw89-full {FULL_FILES} 65536',
-                  r'fs: (fill [^\r\n]*|FAIL fill -?\d+)\r?\n', failures, timeout=240):
+                  r'fs: (fill [^\r\n]*|FAIL fill -?\d+)\r?\n', failures, timeout=FILL_TIMEOUT):
         return
     expect(name, 'fw89 fs tree /data/fw89-full', r'fs: (tree done[^\r\n]*|FAIL[^\r\n]*)\r?\n',
            failures)
@@ -688,7 +720,7 @@ def check_push(name, serial, size, failures):
     as the owner's 3.5 MB push: refused part-way, it leaves no file (lib/obex removes what a
     failed PUT wrote) and /data's used space where it was."""
     start = df_data(name, serial, failures)
-    port = obex_test.Port(ROOT / 'build/run' / name / 'serial.pty')
+    port = obex_test.Port(ROOT / 'build/run' / name / 'serial.pty', reply=OBEX_REPLY)
     sent, last = 0, None
     try:
         if b'OK' not in port.at('AT^SQWE=3'):
@@ -743,7 +775,7 @@ def check_big(name, serial, size, failures):
     start = df_data(name, serial, failures)
     mark = len(serial.read_text(errors='replace'))
     expect(name, f'fw89 fs write /data/fw89-big.bin {size} 9',
-           r'fs: (write [^\r\n]*|FAIL write -?\d+)\r?\n', failures, timeout=240)
+           r'fs: (write [^\r\n]*|FAIL write -?\d+)\r?\n', failures, timeout=FILL_TIMEOUT)
     big = re.search(r'fs: (write [^\r\n]*|FAIL write -?\d+)', serial.read_text(errors='replace')[mark:])
     kept = df_data(name, serial, failures)
     mark = len(serial.read_text(errors='replace'))
@@ -1065,11 +1097,14 @@ def check_player(name, failures):
         m = STATUS.search(r.stdout)
         if m:
             states.add(m.group(1))
-            if m.group(1) == 'stopped' and 'playing' in states:
+            # A console slower than the 2 s track (flash writes) may answer only at its end.
+            if m.group(1) == 'stopped' and int(m.group(2)) == int(m.group(3)) > 0:
+                states.add('played')
+            if m.group(1) == 'stopped' and states & {'playing', 'played'}:
                 break
         time.sleep(0.5)
     print(f'player: /card/{MP3_FILE} states {sorted(states)}', flush=True)
-    if 'playing' not in states or 'stopped' not in states:
+    if not states & {'playing', 'played'} or 'stopped' not in states:
         failures.append(f'player: /card/{MP3_FILE} did not play to its end ({sorted(states)})')
 
 
@@ -1297,6 +1332,10 @@ def main():
     p.add_argument('--no-build', action='store_true')
     a = p.parse_args()
     a.device = a.device or f'siemens-{a.board}'
+    if '+spansion' in a.device:
+        global FILL_TIMEOUT, OBEX_REPLY
+        FILL_TIMEOUT = 1800
+        OBEX_REPLY = 120
     a.base = a.base or os.environ.get(f'FW89_FULLFLASH_{a.board.upper()}')
     if not a.base:
         sys.exit(f'set FW89_FULLFLASH_{a.board.upper()} or pass --base')

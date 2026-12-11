@@ -94,6 +94,14 @@ int hal_cfi_block(const struct hal_cfi_chip *chip, uint32_t addr, uint32_t *star
 	return HAL_CFI_ERR_PARAM;
 }
 
+/* Intel/ST blocks: 1 while locked; flashmap_protected() counts only AMD chips' sectors. */
+int hal_cfi_lock_state(const struct hal_cfi_chip *chip, uint32_t addr) {
+	uint32_t start, size;
+	if (hal_cfi_block(chip, addr, &start, &size))
+		return HAL_CFI_ERR_PARAM;
+	return !unlocked(start);
+}
+
 int hal_cfi_unlock(const struct hal_cfi_chip *chip, uint32_t addr) {
 	uint32_t start, size;
 	if (hal_cfi_block(chip, addr, &start, &size))

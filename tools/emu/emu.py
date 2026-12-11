@@ -23,6 +23,12 @@
 
 Run state lives in build/run/NAME/. The given flash and card image are copied there first, so
 they are never modified. See doc/development.md, "Emulator driver".
+
+A device D+VARIANT is the emulator's board D with other flash chips (FLASH_VARIANTS): a board file
+of its own, build/run/NAME/board.toml, extends the emulator's and replaces each flash peripheral's
+part. siemens-s75+spansion is an S75 with the Spansion S29WS256N (0001:227E:2230) on CS0 and CS2,
+the owner's phone (doc/hw/nor-flash.md); +spansion-dyb the same with every sector's DYB set at
+power-up (the part's other ordering option).
 """
 import argparse
 import codecs
@@ -57,6 +63,52 @@ NAME_RE = re.compile(r'^[A-Za-z0-9._-]+$')
 
 class EmuError(Exception):
     pass
+
+
+# Flash parts of the emulator's chip table (pmb887x-emu cfi-flash/parts.c) for D+VARIANT devices.
+SPANSION_S29WS256N = 'vid = 0x0001, pid = [0x227E, 0x2230, 0x2200]'
+FLASH_VARIANTS = {
+    'spansion': SPANSION_S29WS256N,
+    'spansion-dyb': SPANSION_S29WS256N + ', dyb_protected = true',
+}
+
+
+def emulator_boards():
+    """The emulator's board files (beside its build: ../bsp/lib/data/board)."""
+    return Path(EMU).resolve().parent.parent / 'bsp' / 'lib' / 'data' / 'board'
+
+
+def flash_peripherals(path):
+    """The FLASHn peripherals of a board file and the files it extends. The emulator's files are
+    not strict TOML (tomllib refuses them), hence the scan for the headers."""
+    names = set()
+    for _ in range(8):
+        text = path.read_text()
+        names |= set(re.findall(r'^\[peripheral\.(FLASH\d)\]', text, re.M))
+        extends = re.search(r'^extends\s*=\s*"([^"]+)"', text, re.M)
+        if not extends:
+            break
+        path = path.parent / extends.group(1)
+    return sorted(names)
+
+
+def board_file(device, d):
+    """The emulator's --device for DEVICE: itself, or for D+VARIANT a board file in d."""
+    if '+' not in device:
+        return device
+    base, variant = device.split('+', 1)
+    if variant not in FLASH_VARIANTS:
+        raise EmuError(f'unknown flash variant {variant!r}: {", ".join(FLASH_VARIANTS)}')
+    base_file = emulator_boards() / f'{base}.toml'
+    if not base_file.exists():
+        raise EmuError(f'no emulator board {base_file}')
+    d.mkdir(parents=True, exist_ok=True)
+    lines = ['[board]', f'extends = "{os.path.relpath(base_file, d)}"']
+    for name in flash_peripherals(base_file):
+        lines += ['', f'[peripheral.{name}]', f'flash = {{ {FLASH_VARIANTS[variant]} }}']
+    out = d / 'board.toml'
+    out.write_text('\n'.join(lines) + '\n')
+    return str(out)
 
 
 def rundir(name):
@@ -322,7 +374,7 @@ def start(name, device, flash, serial=False, wav=False, sdcard=None, accessory=N
     copy = d / 'flash.bin'
     shutil.copyfile(flash, copy)
 
-    args = [EMU, '--device', device, '--fullflash', str(copy), '--headless',
+    args = [EMU, '--device', board_file(device, d), '--fullflash', str(copy), '--headless',
             '--qemu-monitor', f'unix:{d / "mon.sock"},server=on,wait=off']
     # The emulator opens the flash read-only unless told otherwise; with --rw it writes what the
     # phone programs back into the copy (after about 1 s, and in full when the VM stops).

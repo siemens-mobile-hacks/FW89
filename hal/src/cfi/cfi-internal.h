@@ -1,0 +1,59 @@
+/* SPDX-License-Identifier: MIT */
+/*
+ * The NOR driver's parts (hal/cfi.h). cfi_bus.c is the only one that touches the bus's write side:
+ * hal_cfi_put() is the driver's only store to the flash, and the file is the only one of the three
+ * that names an EBU window register (tools/ramboot/check_flash_writes.py). cfi.c (probe, geometry,
+ * Intel/ST command sets) and cfi_amd.c (the AMD command set) send every command through
+ * hal_cfi_put() and read through cfi_get(); they build on the host, where test/host/flashmap runs
+ * them against a model of the chip.
+ */
+#pragma once
+
+#include <stdbool.h>
+#include <stdint.h>
+
+#include <hal/cfi.h>
+
+#ifdef __arm__
+#include "../hal-internal.h"
+#else
+#define HAL_RAMFUNC
+#define HAL_ALWAYS_INLINE inline __attribute__((always_inline))
+#endif
+
+/* AMD status bits (doc/hw/nor-flash.md fact 30). */
+#define CFI_AMD_DQ1 (1u << 1) /* write-buffer abort */
+#define CFI_AMD_DQ5 (1u << 5) /* exceeded timing limits */
+#define CFI_AMD_DQ6 (1u << 6) /* toggles while busy */
+
+/* cfi_bus.c */
+HAL_CFI_FN uint16_t cfi_get(uint32_t addr);
+HAL_CFI_FN uint32_t cfi_irq_mask(void);
+HAL_CFI_FN void cfi_irq_restore(uint32_t cpsr);
+/* The chip at addr answered with AMD's command set: hal_cfi_put() checks its cycles from now on
+ * with cfi_amd_allowed() instead of the Intel/ST rule. */
+HAL_CFI_FN void cfi_set_amd(uint32_t addr);
+
+/* cfi_amd.c */
+/* Whether hal_cfi_put() may send value to addr on an AMD chip, by the command sequence the cycle
+ * belongs to; window keeps the two chip selects' sequences apart. */
+HAL_CFI_FN bool cfi_amd_allowed(unsigned window, uint32_t addr, uint16_t value);
+/* Autoselect at q's bank: manufacturer << 32 | device word 1 << 16 | device word 0x0E. */
+HAL_CFI_FN uint64_t cfi_amd_id(uint32_t q);
+/* Autoselect sector protection of the sector at sector: 1 protected (DYB or PPB), 0 not. */
+HAL_CFI_FN int cfi_amd_protected(uint32_t sector);
+HAL_CFI_FN void cfi_amd_program_word_start(uint32_t sector, uint32_t addr, uint16_t value);
+/* One write-buffer program of words words from src at addr, inside sector's write buffer page. */
+HAL_CFI_FN void cfi_amd_program_buffer_start(
+        uint32_t sector, uint32_t addr, const uint8_t *src, uint32_t words);
+HAL_CFI_FN void cfi_amd_erase_start(uint32_t sector);
+/*
+ * Waits with IRQ enabled until the operation at addr (an address in its bank) ends and min_busy_us
+ * has passed since start: 0, HAL_CFI_ERR_PROGRAM or HAL_CFI_ERR_ERASE (DQ5, erase true),
+ * HAL_CFI_ERR_SEQUENCE (write-buffer abort, DQ1) or HAL_CFI_ERR_TIMEOUT; after an error the chip
+ * is reset to reading array data.
+ */
+HAL_CFI_FN int cfi_amd_wait(uint32_t sector, uint32_t addr, uint32_t start, uint32_t timeout_us,
+        uint32_t min_busy_us, bool erase, bool sleep);
+/* One look: 1 while the operation at addr runs, else what cfi_amd_wait() returns. */
+HAL_CFI_FN int cfi_amd_poll(uint32_t sector, uint32_t addr, bool erase);

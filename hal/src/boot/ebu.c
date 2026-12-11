@@ -238,6 +238,8 @@ const struct hal_boot_flash_probe *hal_boot_flash_probe(void) {
 #define PROBE_CS2_BASE 0x90000000u
 #define PROBE_WINDOW   0x00000010u /* 64 MiB */
 #define ID_ANSWERED    0x80000000u
+#define ID_AMD         0x40000000u /* command set 0x0002; bits 0-15 the third device word */
+#define CMDSET_AMD     0x0002u
 #define PSR_IRQ_FIQ    0xC0u
 
 static HAL_RAMFUNC void read_id(struct hal_boot_flash_id *out, unsigned alias, uint32_t base) {
@@ -261,7 +263,8 @@ static HAL_RAMFUNC void read_id(struct hal_boot_flash_id *out, unsigned alias, u
 		cfi = id = 0;
 	out->vendor = (uint16_t)(id >> 16);
 	out->device = (uint16_t)id;
-	out->cmdset = (uint16_t)cfi;
+	out->device2 = cfi & ID_AMD ? (uint16_t)cfi : 0;
+	out->cmdset = cfi & ID_AMD ? CMDSET_AMD : (uint16_t)cfi;
 	out->size_log2 = (uint8_t)(cfi >> 16);
 }
 

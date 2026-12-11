@@ -56,10 +56,14 @@ S68 3.99 MB; bare 4.8 KB.
 
 ## Writing the FFS
 
-A RAM boot writes the FFS only on flash with Intel's command set (CFI 0001), the one FW89's driver
-drives. Where the probe finds none (the owner's S75 answers the CFI query with AMD's 0002 and reads
-its ID as zeros, 2026-12-11), the volumes mount **read-only** (`data: probe no CFI flash: the FFS
-mounts READ-ONLY`) instead of not at all: no command reaches the chip.
+A RAM boot writes the FFS on the three kinds of flash FW89's driver drives: Intel's command set
+(CFI 0001, the emulator's S75 chips 0089:880D and 0089:881C), ST's 0200 (the EL71's and S68's
+0020:8819), and AMD's 0002 (the Spansion S29WS256N, 0001:227E:2230, two dies in the owner's S75,
+D38 amended 2026-12-11; [hw/nor-flash.md](hw/nor-flash.md) facts 27–36). On any other chip the
+volumes mount **read-only** (`data: probe no CFI flash: the FFS mounts READ-ONLY`) instead of not
+at all: no command reaches the chip. On the AMD part a volume with a sector the chip protects
+(its DYB or PPB set) mounts read-only too (`data: FFS_<n> has <n> sectors the flash protects:
+read-only`): FW89 never changes a sector's protection (below).
 
 The owner, 2026-12-11: "let's switch the RAM boots to support writes, I'm confident enough in
 sieffs now" (D38 amended). The RAM-boot image mounts the phone's FFS volumes read-write and
@@ -92,18 +96,24 @@ How everything else is kept from being written, each layer alone enough:
    board file into `fw89_board_stock_ffs[]`). Every driver entry that unlocks, locks, programs,
    erases, suspends or resumes returns `HAL_CFI_ERR_REFUSED` outside it before it sends anything,
    and the flash map (`flashmap_check`) panics on such an address.
-2. **One store routine.** `hal_cfi_put()` is the only code that stores to the flash: it refuses any
-   command but Read Array, Query, Read Identifier, Read Status and Clear Status outside the table
-   (`hal_panic`, the phone stops before the bus sees it), and lifts the window's write protection
-   for its one store, IRQ masked.
+2. **One store routine.** `hal_cfi_put()` (`hal/src/cfi/cfi_bus.c`) is the only code that stores
+   to the flash: on an Intel/ST chip it refuses any command but Read Array, Query, Read Identifier,
+   Read Status and Clear Status outside the table; on an AMD chip it lets through only the cycles
+   of the ID, program, erase and reset sequences (`cfi_amd_allowed()`), with every program word,
+   write-buffer word and confirm and sector erase inside the table, and refuses everything else,
+   every protection, lock-register, configuration, Secured Silicon, chip-erase, unlock-bypass and
+   suspend command among it (`hal_panic`, the phone stops before the bus sees it). It lifts the
+   window's write protection for its one store, IRQ masked.
 3. **EBU.** Every flash chip select keeps BUSCON bit 31 (write protection) set; only
    `hal_cfi_put` clears it, on CS4 (CS0's alias) or CS2, around its store.
 4. **MMU.** BCORE, EELITE, the firmware, the stock region, the crash log and apps are mapped
    read-only: a store there faults before it reaches the bus.
 5. **Link-time check.** `tools/ramboot/check_flash_writes.py` fails the build unless `hal_cfi_put`
-   calls `hal_cfi_writable` before its one halfword store and can panic, `hal_cfi_writable` reads
-   `fw89_board_stock_ffs`, and no FW89 source but the NOR driver and the boot's EBU set-up
-   (`hal/src/boot/ebu.c`, `head.S`) names an EBU window register (the compiler forms those
+   calls `hal_cfi_writable` and `cfi_amd_allowed` before its one halfword store and can panic,
+   `cfi_amd_allowed` calls `hal_cfi_writable`, no `cfi_amd_*` function stores a halfword itself
+   (the AMD sequences reach the flash only through `hal_cfi_put`), `hal_cfi_writable` reads
+   `fw89_board_stock_ffs`, and no FW89 source but the NOR driver's `cfi_bus.c` and the boot's EBU
+   set-up (`hal/src/boot/ebu.c`, `head.S`) names an EBU window register (the compiler forms those
    addresses arithmetically, so the sources are checked, not the disassembly). The flash-boot EBU
    routine (which writes the read configuration register), `up_progmem*`, MTD flash writers, the
    crash log's writer and stock code are still denied by name, and the ID probe is checked as
@@ -119,11 +129,25 @@ erases (`fw89_data.c`), so nothing reads a partition sieffs has put in status mo
 reads of the flash while it runs (EELITE's battery calibration at start, the DSP stream and the
 MIDI bank in the firmware) lies in other read-while-write partitions: the EL71's 8 MiB partitions
 0–2 against the volumes in 4–7; the S75's chip 1 (2 MiB partitions) up to 0xA1000000 against the
-volumes from 0xA1C00000 and on chip 2. A volume that shares a partition with those regions is
+volumes from 0xA1C00000 and on chip 2. The Spansion part's banks are 2 MiB too, sixteen per die
+(EELITE in die 0's bank 0, the firmware and stock regions in banks 0–7, the volumes in bank 14 up
+and on die 1), so the same holds on the owner's S75; `flashmap_shares_partition()` reads the banks
+from the chip's CFI. A volume that shares a partition with those regions is
 mounted read-only (`data: FFS_<n> shares a flash partition with <region>: read-only`); none does
 on the three boards. Code, fonts and `/rom` are in SDRAM. An erase takes about 1 s (at most about
-4 s by the chips' tables); the driver waits for it in 1 ms sleeps, so the watchdog's lease holders
-(the UI, 20 s; powerd, 10 s) keep running.
+4 s by the Intel/ST chips' tables, 8 s by the Spansion's); the driver waits for it in 1 ms sleeps,
+so the watchdog's lease holders (the UI, 20 s; powerd, 10 s) keep running.
+
+**On the Spansion part** (the owner's S75) every sector also has a protection bit the stock
+firmware manages itself: at its start it protects every sector (DYB) and unprotects the FFS volumes
+and EELITE again ([hw/nor-flash.md](hw/nor-flash.md) fact 34), and those bits are lost at power-off.
+FW89 sends no protection command: before each program or erase it reads the sector's protection
+(autoselect) and gives up with `HAL_CFI_ERR_LOCKED` if it is set, and it mounts a volume with a
+protected sector read-only. Whether the dies come up with every sector protected after a battery
+pull is the part's ordering option (fact 35, not established for the owner's phone); if they do,
+the first RAM boot prints `data: FFS_0 has 228 sectors the flash protects: read-only` (and the same
+for FFS_1 and FFS_2), and writes need the owner's decision on whether FW89 may clear those bits as
+the stock does.
 
 ### The ID probe
 
@@ -137,7 +161,10 @@ identification as the stock firmware does ([hw/nor-flash.md](hw/nor-flash.md) fa
 2. 0x98 (CFI Query) at 0xA0000AAA; the query words 0x10–0x14 ("QRY", the command set) and 0x27
    (the size) read; 0xFF (Read Array) at 0xA0000000.
 3. Only if "QRY" and command set 0x0001, 0x0003 or 0x0200: 0x90 (Read Identifier) at
-   0xA0000000; the manufacturer and device words read; 0xFF at 0xA0000000.
+   0xA0000000; the manufacturer and device words read; 0xFF at 0xA0000000. Command set 0x0002
+   (AMD): autoselect as the stock (fact 23): 0xAA at 0xA0000AAA, 0x55 at 0xA0000554, 0x90 at
+   0xA0000AAA; the manufacturer and device words 0x00, 0x01 and 0x0E read; 0xF0 (Reset) at
+   0xA0000000.
 4. WRITE set again, interrupts restored, CS4 cleared.
 5. The same for CS2's die through CS6 at 0x90000000.
 
@@ -154,10 +181,12 @@ flash id: cs0 0020:8819 cfi 0200 64 MiB, cs2 none
 
 `by id`, `by reads` (fallback) or `by board` (the S75, fixed two chips); the words are the first
 read sample at +0, at +32 MiB and on CS2 (0 when not read). Each die: manufacturer:device, CFI
-command set and size, or `none` without a CFI answer. In the emulator: EL71 and S68 `cs0
-0020:8819 cfi 0200 64 MiB, cs2 none`, S75 `cs0 0089:880d cfi 0001 32 MiB, cs2 0089:881c cfi 0001
-32 MiB`; the emulator's chips answer both modes, and `test/emu/ramboot_test.py` checks the line
-against them.
+command set and size, or `none` without a CFI answer; an AMD die adds its second device word
+(`0001:227e:2230 cfi 0002 32 MiB`). In the emulator: EL71 and S68 `cs0 0020:8819 cfi 0200 64 MiB,
+cs2 none`, S75 `cs0 0089:880d cfi 0001 32 MiB, cs2 0089:881c cfi 0001 32 MiB`, and with
+`--device siemens-s75+spansion` (`tools/emu/emu.py`, the owner's dies) `cs0 0001:227e:2230 cfi
+0002 32 MiB, cs2 0001:227e:2230 cfi 0002 32 MiB`; the emulator's chips answer both modes, and
+`test/emu/ramboot_test.py` checks the line against them.
 
 ## PMIC allow-list
 

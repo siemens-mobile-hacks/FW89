@@ -804,6 +804,39 @@ and asks for a fullflash backup before the first write-enabled RAM boot ([ramboo
 No build variant (D66): a read-only RAM boot, if the owner wants one again, would be a runtime
 switch (the mount option `ro` exists in the sieffs glue), not a second image.
 
+*Amended 2026-12-11, the AMD command set, after the owner's S75 printed `flash id: cs0 0000:0000
+cfi 0002 32 MiB, cs2 0000:0000 cfi 0002 32 MiB` and `data: FAIL probe no CFI flash`.* That phone
+has the Spansion S29WS256N (CFI command set 0x0002, [hw/nor-flash.md](hw/nor-flash.md) facts
+27–36), which the driver didn't drive, so the FFS mounted read-only. The writes above cover it now,
+with the same limits:
+- **The ID probe** (`flash_id.S`) reads an AMD die's ID with the stock's autoselect: 0xAA at word
+  0x555, 0x55 at word 0x2AA, 0x90 at word 0x555, the manufacturer and device words 0x01 and 0x0E,
+  then Reset (0xF0). `flash id:` prints `0001:227e:2230 cfi 0002 32 MiB`. `check_flash_writes.py`
+  accepts 0xAA and 0x55 there only as AA, 55, 90 in a row, unconditional and without a branch.
+- **Programs and erases** use the stock's sequences on the S75 (fact 33): the write-buffer program
+  (unlock, 0x25 and the word count at the program address, at most 32 words, the data, 0x29 at the
+  sector), the word program (unlock, 0xA0, the word), the sector erase (unlock, 0x80, unlock, 0x30
+  at the sector), every unlock cycle at the sector's own address + 0xAAA and + 0x554. The driver
+  waits on the DQ6 toggle, fails on DQ5 with Reset (0xF0), and on a write-buffer abort (DQ1) with
+  the abort reset (0xAA, 0x55, 0xF0); it reads the data back after a program and checks an erased
+  sector is blank. No suspend: the S75's volumes share no bank with what FW89 reads (fact 31).
+- **No protection command, ever.** FW89 sends nothing that changes a sector's DYB or PPB, the PPB
+  lock bit, the lock register, the password, the Secured Silicon sector or the configuration
+  register, and no unlock bypass, chip erase or suspend. On an AMD chip `hal_cfi_unlock()` and
+  `hal_cfi_lock()` send no command: unlock reads the sector's protection in autoselect and
+  returns `HAL_CFI_ERR_LOCKED` if the sector is protected. A volume with any protected sector is
+  mounted read-only (`data: FFS_<n> has <n> sectors the flash protects: read-only`). The stock
+  itself sets every DYB at boot and clears the FFS's again (fact 34), so on the phone the FFS is
+  unprotected once the stock has run; after a RAM boot from power-off it depends on the part's
+  ordering option (fact 35). If it is protected, the FFS stays read-only: clearing a DYB is a
+  protection change that needs the owner's go.
+- **Every AMD cycle goes through `hal_cfi_put()`,** which asks `cfi_amd_allowed()` for each cycle
+  on an AMD die's window and stops the phone on anything that isn't part of the ID, program, erase
+  or reset sequences above, and on any program data, write-buffer word or confirm, or sector
+  erase outside `hal_cfi_writable()`. `check_flash_writes.py` checks that `hal_cfi_put` calls it
+  before its store, that it calls `hal_cfi_writable`, and that no `cfi_amd_*` function stores a
+  halfword itself. `test/host/flashmap` runs the driver against a model of the chip.
+
 ## D39. Audio service (T5.2)
 
 *Coordinator, 2026-12-06, from T5.2's report and `doc/audiod.md`; extends D29:*
