@@ -1053,8 +1053,8 @@ static int open_current(struct player *p, const char *path, uint32_t start_ms, b
 	if (midi_path(path)) {
 		const struct player_midi opt = {.start_ms = start_ms, .play = play, .loops = 1,
 		        .level = 100};
-		uint8_t *data;
-		size_t len;
+		uint8_t *data = NULL;
+		size_t len = 0;
 
 		if ((err = midi_load(path, &data, &len)) < 0) {
 			pthread_mutex_lock(&p->mu);
