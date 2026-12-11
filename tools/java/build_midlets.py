@@ -13,6 +13,8 @@
   wake.jar       WakeMIDlet: wake-ups while the event loop waits         test/java/midlets/wake
   busy.jar       BusyMIDlet: a thread that never waits                     test/java/midlets/busy
   spin.jar       SpinMIDlet: a thread and a destroyApp() that never end    test/java/midlets/spin
+  keys.jar       KeysMIDlet: a game written for the Siemens key codes      test/java/midlets/keys
+  nokia.jar      NokiaMIDlet: Nokia's FullCanvas, DirectGraphics, Sound    test/java/midlets/nokia
   nosuper.jar    NoSuper: a CLDC program whose superclass is in no class of the jar
 
 Each jar comes with a .jad holding the manifest's properties. missing.jar is compiled
@@ -63,6 +65,12 @@ PROGRAMS = (
         'MIDlet-1': 'FW89 Busy, , BusyMIDlet'}),
     ('spin', 'midlets/spin', 'SpinMIDlet', {'MIDlet-Name': 'FW89 Spin',
         'MIDlet-1': 'FW89 Spin, , SpinMIDlet'}),
+    # Games of other phones (doc/java-vendor-api.md): the key set FW89 picks from a suite's
+    # code, Nokia's UI API.
+    ('keys', 'midlets/keys', 'KeysMIDlet', {'MIDlet-Name': 'FW89 Keys',
+        'MIDlet-1': 'FW89 Keys, , KeysMIDlet'}),
+    ('nokia', 'midlets/nokia', 'NokiaMIDlet', {'MIDlet-Name': 'FW89 Nokia',
+        'MIDlet-1': 'FW89 Nokia, , NokiaMIDlet'}),
 )
 
 

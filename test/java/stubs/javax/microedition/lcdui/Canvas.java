@@ -36,6 +36,7 @@ public abstract class Canvas extends Displayable {
 	public int getGameAction(int keyCode) { return 0; }
 	public int getKeyCode(int gameAction) { return 0; }
 	public String[] getKeyNames() { return null; }
+	public String getKeyName(int keyCode) { return null; }
 	public boolean hasPointerEvents() { return false; }
 	public boolean hasPointerMotionEvents() { return false; }
 	public boolean hasRepeatEvents() { return false; }

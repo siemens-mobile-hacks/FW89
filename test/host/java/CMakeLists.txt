@@ -24,3 +24,18 @@ target_link_options(test_javad PRIVATE -fsanitize=address,undefined
 	-Wl,--wrap=access,--wrap=pthread_mutex_unlock)
 target_link_libraries(test_javad PRIVATE fw89_bus Threads::Threads)
 add_test(NAME java.test_javad COMMAND test_javad)
+
+# Which phones a suite was written for (test_keyscan.c): services/java/src/keyscan.c on jars
+# the test makes.
+add_executable(test_keyscan test_keyscan.c "${FW89_ROOT}/services/java/src/keyscan.c"
+	"${FW89_ROOT}/third_party/lodepng/lodepng.c")
+set_target_properties(test_keyscan PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+target_compile_definitions(test_keyscan PRIVATE _POSIX_C_SOURCE=200809L)
+target_include_directories(test_keyscan PRIVATE "${FW89_ROOT}/services/java/src"
+	"${FW89_ROOT}/third_party/lodepng")
+set_source_files_properties(test_keyscan.c "${FW89_ROOT}/services/java/src/keyscan.c"
+	PROPERTIES COMPILE_OPTIONS "-Wall;-Wextra;-Werror")
+target_compile_options(test_keyscan PRIVATE -g -O1 -fsanitize=address,undefined
+	-fno-sanitize-recover=all)
+target_link_options(test_keyscan PRIVATE -fsanitize=address,undefined)
+add_test(NAME java.test_keyscan COMMAND test_keyscan)

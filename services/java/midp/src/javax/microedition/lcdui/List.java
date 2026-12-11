@@ -2,6 +2,7 @@
 package javax.microedition.lcdui;
 
 import java.util.Vector;
+import fw89.midp.Keys;
 
 /*
  * FW89's list (doc/java.md): the choices one below the other with a radio button or a check
@@ -153,9 +154,7 @@ public class List extends Screen implements Choice {
 	void keyEvent(int ev, int keyCode) {
 		if (ev != 1 && ev != 3)
 			return;
-		int game = 0;
-		if (keyCode >= Canvas.KEY_NUM0 && keyCode <= Canvas.KEY_NUM9)
-			game = Canvas.KEY_GAMES[keyCode - 48];
+		int game = Keys.gameAction(keyCode);
 		int n = strings.size();
 		if (n == 0)
 			return;

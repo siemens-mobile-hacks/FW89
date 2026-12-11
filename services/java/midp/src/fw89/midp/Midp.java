@@ -34,6 +34,8 @@ public final class Midp {
 			jarPath = args[1];
 			jar = new Jar(args[1], args[0]);
 			manifest = Manifest.read(jar);
+			Keys.use(Keys.choose(Native.keyScan(args[1]), manifest.get("FW89-Keys")));
+			System.out.println("MIDP: keys " + Keys.setName());
 			String cls = midletClass(manifest.get("MIDlet-1"));
 			if (cls == null)
 				throw new IOException("no MIDlet-1");
@@ -84,44 +86,18 @@ public final class Midp {
 		}
 	}
 
-	/* The MIDP key code of an event: the digits, * and #, the two soft keys (-6, -7), and the
-	   game actions as the digit keys of Canvas's map. */
+	/* The MIDP key code of an event: the digits, * and #, the soft keys and the joystick in
+	   the suite's set (Keys). */
 	static int key(int game, int digit, int role) {
-		if (digit >= 0 && digit <= 9)
-			return Canvas.KEY_NUM0 + digit;
-		if (digit == 100)
-			return Canvas.KEY_STAR;
-		if (digit == 101)
-			return Canvas.KEY_POUND;
-		switch (role) {
-			case 2:
-				return Display.KEY_SOFT_LEFT;
-			case 3:
-				return Display.KEY_SOFT_RIGHT;
-			default:
-				break;
-		}
-		switch (game) {
-			case 1:
-				return Canvas.KEY_NUM2;
-			case 2:
-				return Canvas.KEY_NUM8;
-			case 3:
-				return Canvas.KEY_NUM4;
-			case 4:
-				return Canvas.KEY_NUM6;
-			case 5:
-				return Canvas.KEY_NUM5;
-			case 6:
-				return Canvas.KEY_NUM1;
-			case 7:
-				return Canvas.KEY_NUM3;
-			case 8:
-				return Canvas.KEY_NUM7;
-			case 9:
-				return Canvas.KEY_NUM9;
-			default:
-				return 0;
+		return Keys.code(digit, role);
+	}
+
+	/* A resource of the suite by its absolute name, or null. */
+	public static java.io.InputStream resource(String name) {
+		try {
+			return Class.forName("fw89.midp.Midp").getResourceAsStream(name);
+		} catch (ClassNotFoundException e) {
+			return null;
 		}
 	}
 

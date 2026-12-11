@@ -60,4 +60,7 @@ public final class Native {
 	public static native void backlight(int ms);
 	/* playTone(): a MIDI note 0-127, ms, volume -1..100. */
 	public static native void playTone(int note, int ms, int volume);
+
+	/* The phones the jar was written for (services/java/src/keyscan.h's bits), or -errno. */
+	public static native int keyScan(String jarPath);
 }

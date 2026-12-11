@@ -20,6 +20,8 @@ tools/fw89.py build --board BOARD --debug) with test/java's jars, boots it and c
   - a MIDlet whose thread never waits (busy.jar) leaves the phone answering: the status and
     the UI answer, and powerd keeps its heartbeat; a stop reaches it (its destroyApp() ends
     the thread: "BusyMIDlet: stopped").
+  - a game written for the Siemens key codes (keys.jar) gets them, one written for Nokia's
+    (nokia.jar) gets Nokia's, and its FullCanvas, DirectGraphics and Sound work;
   - the MIDlet: "fw89 j2me run hello" starts it, its canvas has the screen's size, and the
     phone's screen is test/emu/<board>/goldens/java-hello.png exactly (--update writes it);
     a digit key reaches it (presses 1 on the screen).
@@ -277,6 +279,37 @@ def main():
                   'java: a method that is in no class of the jar')
             ok, log = program('HelloCLDC', True)
             check(ok and 'HelloCLDC: exit 0' in log, 'java: the phone goes on after it')
+
+            def keyed(jar, ready, keys, end):
+                """Runs a MIDlet, presses keys once it is ready and the end key: the console
+                lines up to its end."""
+                start = mark()
+                serial('--send', r'fw89 java stop' + r'\n', '--timeout', '3')
+                got = serial('--send', f'fw89 j2me run {jar}' + r'\n', '--expect', ready,
+                             '--timeout', '60')
+                time.sleep(1.5)
+                for k in keys + [end]:
+                    run([PY, 'tools/emu/emu.py', 'key', name, k])
+                    time.sleep(0.6)
+                got = got and serial('--expect', r'javad: .* (exited|failed) -?\d+ in \d+ ms',
+                                     '--timeout', '20')
+                return got, lines(ROOT / 'build/run' / name / 'serial.log', start)
+
+            # The key codes FW89 picks from a suite's code (doc/java.md, "Key codes").
+            ok, log = keyed('keys', 'KeysMIDlet: codes', ['up', 'f1', 'kp_enter', '5'], 'f2')
+            want = ['MIDP: keys siemens', 'KeysMIDlet: codes up -59 down -60 left -61 right -62 '
+                    'fire -26', 'KeysMIDlet: key -59 game 1', 'KeysMIDlet: key -1 game 0',
+                    'KeysMIDlet: key -26 game 8', 'KeysMIDlet: key 53 game 8',
+                    'KeysMIDlet: key -4 game 0']
+            check(ok and all(any(w in l for l in log) for w in want) and
+                  any('keys.jar MIDlet  exited 0 in ' in l for l in log),
+                  'java: a Siemens game gets the Siemens key codes')
+            ok, log = keyed('nokia', 'NokiaMIDlet: pixels', ['up', 'f1', 'kp_enter'], 'f2')
+            want = ['MIDP: keys nokia', 'NokiaMIDlet: pixels ok', 'NokiaMIDlet: key -1 game 1',
+                    'NokiaMIDlet: key -6 game 0', 'NokiaMIDlet: key -5 game 8']
+            check(ok and all(any(w in l for l in log) for w in want) and
+                  any('nokia.jar MIDlet  exited 0 in ' in l for l in log),
+                  "java: a Nokia game gets Nokia's key codes and UI API")
 
             # powerd switches the phone off when it misses its heartbeat for ten seconds.
             start = mark()

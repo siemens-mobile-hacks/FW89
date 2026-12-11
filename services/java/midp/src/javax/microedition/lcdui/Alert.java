@@ -2,10 +2,12 @@
 package javax.microedition.lcdui;
 
 import java.io.IOException;
+import fw89.midp.Keys;
 
 /* A screen with a message, shown until a key or its timeout; then its next screen. */
 public class Alert extends Screen {
 	public static final int FOREVER = -1;
+	public static final Command DISMISS_COMMAND = new Command("", Command.OK, 0);
 	String text;
 	Image image;
 	AlertType type;
@@ -69,8 +71,8 @@ public class Alert extends Screen {
 	void keyEvent(int type, int keyCode) {
 		if (type == 1 && timeout != FOREVER)
 			dismiss();
-		else if (type == 1 && (keyCode == Display.KEY_SOFT_LEFT || keyCode == Display.KEY_SOFT_RIGHT ||
-		        keyCode == Canvas.KEY_NUM5))
+		else if (type == 1 && (keyCode == Keys.softLeft() || keyCode == Keys.softRight() ||
+		        Keys.gameAction(keyCode) == Canvas.FIRE))
 			dismiss();
 	}
 

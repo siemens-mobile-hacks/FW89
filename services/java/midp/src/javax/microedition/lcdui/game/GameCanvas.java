@@ -6,6 +6,8 @@ import javax.microedition.lcdui.Display;
 import javax.microedition.lcdui.Graphics;
 import javax.microedition.lcdui.Image;
 
+import fw89.midp.Keys;
+
 /*
  * FW89's GameCanvas (doc/java.md): an off-screen image the size of the screen that the game
  * draws into and flushes itself; the key states are polled from the display.
@@ -31,9 +33,7 @@ public abstract class GameCanvas extends Canvas {
 
 	/* The bit of the key states for a key code, 0 when it is no game key. */
 	public static int bitFor(int keyCode) {
-		if (keyCode < KEY_NUM0 || keyCode > KEY_NUM9)
-			return 0;
-		int game = KEY_GAMES[keyCode - 48];
+		int game = Keys.gameAction(keyCode);
 		return game == 0 ? 0 : 1 << game;
 	}
 

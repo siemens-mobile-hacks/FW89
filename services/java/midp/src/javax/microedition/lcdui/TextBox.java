@@ -2,6 +2,7 @@
 package javax.microedition.lcdui;
 
 import fw89.midp.Midp;
+import fw89.midp.Keys;
 
 /*
  * FW89's text box (doc/java.md): a screen with the text and a caret, edited with the phone's
@@ -151,14 +152,12 @@ public class TextBox extends Screen {
 			return;
 		if ((constraints & UNEDITABLE) != 0)
 			return;
-		int game = 0;
-		if (keyCode >= Canvas.KEY_NUM0 && keyCode <= Canvas.KEY_NUM9)
-			game = Canvas.KEY_GAMES[keyCode - 48];
-		if (keyCode == Display.KEY_SOFT_LEFT || keyCode == Display.KEY_SOFT_RIGHT) {
+		int game = Keys.gameAction(keyCode);
+		if (keyCode == Keys.softLeft() || keyCode == Keys.softRight()) {
 			/* The display's chrome takes these when the screen has commands. */
 			if (commands.size() > 0)
 				return;
-			if (keyCode == Display.KEY_SOFT_LEFT)
+			if (keyCode == Keys.softLeft())
 				done();
 			else
 				delete();

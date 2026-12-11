@@ -1,6 +1,8 @@
 /* SPDX-License-Identifier: MIT */
 package javax.microedition.lcdui;
 
+import fw89.midp.Keys;
+
 /* FW89's text field (doc/java.md): shown by the form, edited in a TextBox of the display's
    when chosen. */
 public class TextField extends Item {
@@ -150,7 +152,7 @@ public class TextField extends Item {
 	}
 
 	boolean key(Form form, int type, int keyCode, int game) {
-		if (type == 1 && (game == Canvas.FIRE || keyCode == Display.KEY_SOFT_LEFT)) {
+		if (type == 1 && (game == Canvas.FIRE || keyCode == Keys.softLeft())) {
 			Display.instance().editText(this);
 			return true;
 		}

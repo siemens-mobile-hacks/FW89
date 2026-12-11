@@ -37,7 +37,28 @@ public class Image {
 	public static Image createImage(int width, int height) {
 		if (width <= 0 || height <= 0)
 			throw new IllegalArgumentException();
-		return new Image(width, height, new int[width * height], true);
+		return fw89Mutable(width, height, 0xffffffff);
+	}
+
+	/* A mutable image filled with a colour (MIDP's are white; Nokia's DirectUtils takes any,
+	   transparent too). */
+	public static Image fw89Mutable(int width, int height, int argb) {
+		int[] px = new int[width * height];
+		if (argb != 0) {
+			for (int i = 0; i < px.length; i++)
+				px[i] = argb;
+		}
+		Image img = new Image(width, height, px, true);
+		img.alpha = argb >>> 24 != 255;
+		return img;
+	}
+
+	/* A mutable copy of an image (Nokia's DirectUtils.createImage of image data). */
+	public static Image fw89MutableCopy(Image src) {
+		Image img = new Image(src.w, src.h, new int[src.px.length], true);
+		System.arraycopy(src.px, 0, img.px, 0, src.px.length);
+		img.alpha = src.alpha;
+		return img;
 	}
 
 	public static Image createImage(Image source) {

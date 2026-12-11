@@ -29,6 +29,9 @@ public class RecordStore {
 	Vector listeners = new Vector();
 	int size; /* the file's length */
 
+	public static final int AUTHMODE_PRIVATE = 0;
+	public static final int AUTHMODE_ANY = 1;
+
 	private RecordStore(String name, int fd) {
 		this.name = name;
 		this.fd = fd;
@@ -37,6 +40,15 @@ public class RecordStore {
 	public static RecordStore openRecordStore(String recordStoreName, boolean createIfNecessary)
 	        throws RecordStoreNotFoundException, RecordStoreFullException, RecordStoreException {
 		return openRecordStore(recordStoreName, createIfNecessary, 0, true);
+	}
+
+	/* Another suite's shared store: FW89's suites share nothing, so only a store of this
+	   suite's is found. */
+	public static RecordStore openRecordStore(String recordStoreName, String vendorName,
+	        String suiteName) throws RecordStoreNotFoundException, RecordStoreException {
+		if (vendorName == null || suiteName == null)
+			throw new IllegalArgumentException();
+		return openRecordStore(recordStoreName, false);
 	}
 
 	public static RecordStore openRecordStore(String recordStoreName, boolean createIfNecessary,

@@ -29,6 +29,38 @@ public class SilentPlayer implements Player, VolumeControl, ToneControl, Runnabl
 		this.type = type;
 	}
 
+	/* The content type of a locator other than the devices: a resource of the suite ("x.mid",
+	   "/x.mid", "resource:/x.mid") must exist; a file (file:) is taken as it is. Null for the
+	   rest (http:, rtsp:, capture:). */
+	public static String locatorType(String locator) {
+		String name = locator;
+		if (locator.startsWith("resource:"))
+			name = locator.substring(9);
+		else if (locator.startsWith("file:"))
+			name = null;
+		else if (locator.indexOf(':') >= 0)
+			return null;
+		if (name != null) {
+			java.io.InputStream in = Midp.resource(name.startsWith("/") ? name : "/" + name);
+			if (in == null)
+				return null;
+			try {
+				in.close();
+			} catch (java.io.IOException e) {
+			}
+		}
+		String l = locator.toLowerCase();
+		if (l.endsWith(".mid") || l.endsWith(".midi"))
+			return "audio/midi";
+		if (l.endsWith(".wav"))
+			return "audio/x-wav";
+		if (l.endsWith(".mp3"))
+			return "audio/mpeg";
+		if (l.endsWith(".amr"))
+			return "audio/amr";
+		return "audio/x-unknown";
+	}
+
 	private void check() {
 		if (state == CLOSED)
 			throw new IllegalStateException("closed");

@@ -2,6 +2,7 @@
 package javax.microedition.lcdui;
 
 import java.util.Vector;
+import fw89.midp.Keys;
 
 /* FW89's choice group (doc/java.md): the choices one below the other, each with a radio
    button (EXCLUSIVE, POPUP) or a check box (MULTIPLE); Fire toggles the focused one. */
@@ -209,7 +210,7 @@ public class ChoiceGroup extends Item implements Choice {
 			choice++;
 			return true;
 		}
-		if (game == Canvas.FIRE || keyCode == Display.KEY_SOFT_LEFT) {
+		if (game == Canvas.FIRE || keyCode == Keys.softLeft()) {
 			if (type == MULTIPLE)
 				setSelectedIndex(choice, !isSelected(choice));
 			else

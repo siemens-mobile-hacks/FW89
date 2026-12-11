@@ -2,6 +2,7 @@
 package javax.microedition.lcdui;
 
 import java.util.Vector;
+import fw89.midp.Keys;
 
 
 /*
@@ -145,7 +146,7 @@ public abstract class Item {
 
 	/* A key (press) for the focused item; true when it was used. */
 	boolean key(Form form, int type, int keyCode, int game) {
-		if (type == 1 && (game == Canvas.FIRE || keyCode == Display.KEY_SOFT_LEFT) &&
+		if (type == 1 && (game == Canvas.FIRE || keyCode == Keys.softLeft()) &&
 		        defaultCommand != null && commandListener != null) {
 			commandListener.commandAction(defaultCommand, this);
 			return true;

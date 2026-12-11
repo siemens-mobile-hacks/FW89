@@ -4,6 +4,7 @@ package javax.microedition.lcdui;
 import java.util.Vector;
 
 import fw89.midp.Native;
+import fw89.midp.Keys;
 
 /*
  * What the display shows (doc/java.md): its commands in priority order, shown on the two soft
@@ -125,13 +126,11 @@ public abstract class Displayable {
 	boolean softKey(int key, int type) {
 		if (type != 1)
 			return true;
-		if (commands.size() == 0) {
-			if (listener == null)
-				return false;
-			return true;
-		}
+		/* Without commands the keys are the screen's (a game's canvas reads them). */
+		if (commands.size() == 0)
+			return false;
 		Command run = null;
-		if (key == Display.KEY_SOFT_RIGHT && commands.size() > 1)
+		if (key == Keys.softRight() && commands.size() > 1)
 			run = rightCommand();
 		if (run == null && commands.size() == 1)
 			run = (Command)commands.elementAt(0);

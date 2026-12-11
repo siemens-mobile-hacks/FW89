@@ -34,7 +34,10 @@ public final class Manager {
 			return new SilentPlayer(TYPES[0]);
 		if (locator.equals(MIDI_DEVICE_LOCATOR))
 			return new SilentPlayer(TYPES[1]);
-		throw new MediaException("no " + locator);
+		String type = SilentPlayer.locatorType(locator);
+		if (type == null)
+			throw new MediaException("no " + locator);
+		return new SilentPlayer(type);
 	}
 
 	public static Player createPlayer(InputStream stream, String type) throws IOException,

@@ -1,11 +1,13 @@
 /* SPDX-License-Identifier: MIT */
 package javax.microedition.lcdui;
 
+import fw89.midp.Keys;
+
 /*
  * FW89's Canvas (doc/java.md): it paints straight into the screen's buffer; the event loop
- * flushes what was repainted. The phone's keys are its digits and its joystick: the game
- * actions map to the digit keys 2, 4, 6, 8 and 5 (and 1, 3, 7, 9 for A to D), so a MIDlet
- * finds them whichever way it asks.
+ * flushes what was repainted. The key codes of the soft keys and the joystick are the suite's
+ * set (fw89.midp.Keys); the game actions are the joystick's and the digits 2, 4, 6, 8, 5 (1, 3,
+ * 7, 9 for A to D).
  */
 public abstract class Canvas extends Displayable {
 	public static final int UP = 1;
@@ -29,32 +31,6 @@ public abstract class Canvas extends Displayable {
 	public static final int KEY_NUM9 = 57;
 	public static final int KEY_STAR = 42;
 	public static final int KEY_POUND = 35;
-
-	/* GAME_KEYS[game action] is the key code of the action's key; KEY_GAMES[digit] the game
-	   action of a digit key. */
-	static final int[] GAME_KEYS = new int[13];
-	public static final int[] KEY_GAMES = new int[10];
-
-	static {
-		GAME_KEYS[UP] = KEY_NUM2;
-		GAME_KEYS[LEFT] = KEY_NUM4;
-		GAME_KEYS[RIGHT] = KEY_NUM6;
-		GAME_KEYS[DOWN] = KEY_NUM8;
-		GAME_KEYS[FIRE] = KEY_NUM5;
-		GAME_KEYS[GAME_A] = KEY_NUM1;
-		GAME_KEYS[GAME_B] = KEY_NUM3;
-		GAME_KEYS[GAME_C] = KEY_NUM7;
-		GAME_KEYS[GAME_D] = KEY_NUM9;
-		KEY_GAMES[1] = GAME_A;
-		KEY_GAMES[2] = UP;
-		KEY_GAMES[3] = GAME_B;
-		KEY_GAMES[4] = LEFT;
-		KEY_GAMES[5] = FIRE;
-		KEY_GAMES[6] = RIGHT;
-		KEY_GAMES[7] = GAME_C;
-		KEY_GAMES[8] = DOWN;
-		KEY_GAMES[9] = GAME_D;
-	}
 
 	protected Canvas() {
 	}
@@ -80,32 +56,15 @@ public abstract class Canvas extends Displayable {
 	}
 
 	public int getGameAction(int keyCode) {
-		if (keyCode >= KEY_NUM0 && keyCode <= KEY_NUM9)
-			return KEY_GAMES[keyCode - 48];
-		return 0;
+		return Keys.gameAction(keyCode);
 	}
 
 	public int getKeyCode(int gameAction) {
-		if (gameAction < 0 || gameAction >= GAME_KEYS.length || GAME_KEYS[gameAction] == 0)
-			throw new IllegalArgumentException();
-		return GAME_KEYS[gameAction];
+		return Keys.keyCode(gameAction);
 	}
 
 	public String getKeyName(int keyCode) {
-		switch (keyCode) {
-			case KEY_STAR:
-				return "*";
-			case KEY_POUND:
-				return "#";
-			case Display.KEY_SOFT_LEFT:
-				return "Soft 1";
-			case Display.KEY_SOFT_RIGHT:
-				return "Soft 2";
-			default:
-				if (keyCode >= KEY_NUM0 && keyCode <= KEY_NUM9)
-					return String.valueOf(keyCode - 48);
-				return String.valueOf(keyCode);
-		}
+		return Keys.name(keyCode);
 	}
 
 	public boolean hasPointerEvents() {

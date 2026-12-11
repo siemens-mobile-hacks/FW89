@@ -7,6 +7,7 @@ import javax.microedition.lcdui.game.GameCanvas;
 import javax.microedition.midlet.MIDlet;
 
 import fw89.midp.Native;
+import fw89.midp.Keys;
 
 /*
  * FW89's display (doc/java.md): one screen buffer in RGB, the size of the phone's screen,
@@ -22,10 +23,6 @@ public class Display {
 	public static final int COLOR_HIGHLIGHTED_FOREGROUND = 3;
 	public static final int COLOR_BORDER = 4;
 	public static final int COLOR_HIGHLIGHTED_BORDER = 5;
-
-	/* The phone's two soft keys (the display's chrome, not the MIDP's key codes). */
-	public static final int KEY_SOFT_LEFT = -6;
-	public static final int KEY_SOFT_RIGHT = -7;
 
 	private static final int[] PALETTE = {0xffffff, 0x000000, 0x3050c0, 0xffffff, 0x808080,
 	        0x404040};
@@ -140,6 +137,27 @@ public class Display {
 	}
 
 	public void setColor(int colorSpecifier, int rgb) {
+	}
+
+	public static final int LIST_ELEMENT = 1;
+	public static final int CHOICE_GROUP_ELEMENT = 2;
+	public static final int ALERT = 3;
+
+	/* The image sizes FW89's screens draw best: a row's icon, an alert's picture. */
+	public int getBestImageWidth(int imageType) {
+		if (imageType < LIST_ELEMENT || imageType > ALERT)
+			throw new IllegalArgumentException();
+		return imageType == ALERT ? sw : Font.getDefaultFont().getHeight();
+	}
+
+	public int getBestImageHeight(int imageType) {
+		if (imageType < LIST_ELEMENT || imageType > ALERT)
+			throw new IllegalArgumentException();
+		return imageType == ALERT ? sh / 2 : Font.getDefaultFont().getHeight();
+	}
+
+	public int getBorderStyle(boolean highlighted) {
+		return highlighted ? Graphics.SOLID : Graphics.DOTTED;
 	}
 
 	public boolean flashBacklight(int duration) {
@@ -377,7 +395,7 @@ public class Display {
 			requestRepaint(d, 0, 0, sw, sh);
 			return;
 		}
-		if (keyCode == KEY_SOFT_LEFT || keyCode == KEY_SOFT_RIGHT) {
+		if (Keys.isSoft(keyCode)) {
 			if (d.softKey(keyCode, type))
 				return;
 		}
@@ -401,18 +419,16 @@ public class Display {
 			menuOpen = false;
 			return;
 		}
-		int game = 0;
-		if (keyCode >= Canvas.KEY_NUM0 && keyCode <= Canvas.KEY_NUM9)
-			game = Canvas.KEY_GAMES[keyCode - 48];
+		int game = Keys.gameAction(keyCode);
 		if (game == Canvas.UP)
 			menuIndex = (menuIndex + n - 1) % n;
 		else if (game == Canvas.DOWN)
 			menuIndex = (menuIndex + 1) % n;
-		else if (game == Canvas.FIRE || keyCode == KEY_SOFT_LEFT) {
+		else if (game == Canvas.FIRE || keyCode == Keys.softLeft()) {
 			Command c = (Command)cmds.elementAt(menuIndex);
 			menuOpen = false;
 			d.fireCommand(c);
-		} else if (keyCode == KEY_SOFT_RIGHT || game == Canvas.LEFT) {
+		} else if (keyCode == Keys.softRight() || game == Canvas.LEFT) {
 			menuOpen = false;
 		}
 	}

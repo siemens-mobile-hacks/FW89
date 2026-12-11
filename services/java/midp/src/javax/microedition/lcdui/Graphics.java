@@ -58,6 +58,25 @@ public class Graphics {
 		return argb & 0xffffff;
 	}
 
+	/* For the vendor APIs (com.nokia.mid.ui): the colour with its alpha, the pixels drawn into
+	   (0xAARRGGBB) and their pixels per line. */
+	public void fw89SetArgb(int color) {
+		argb = color;
+		gray = false;
+	}
+
+	public int fw89Argb() {
+		return argb;
+	}
+
+	public int[] fw89Pixels() {
+		return px;
+	}
+
+	public int fw89Scan() {
+		return scan;
+	}
+
 	public void setGrayScale(int value) {
 		if (value < 0)
 			value = 0;

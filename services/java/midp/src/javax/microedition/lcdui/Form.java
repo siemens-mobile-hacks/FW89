@@ -2,6 +2,7 @@
 package javax.microedition.lcdui;
 
 import java.util.Vector;
+import fw89.midp.Keys;
 
 /*
  * FW89's form (doc/java.md): its items one below the other, scrolled so the focused one is in
@@ -15,6 +16,19 @@ public class Form extends Screen {
 
 	public Form(String title) {
 		setTitle(title);
+	}
+
+	public Form(String title, Item[] items) {
+		setTitle(title);
+		if (items != null) {
+			for (int i = 0; i < items.length; i++) {
+				if (items[i] == null)
+					throw new NullPointerException();
+				if (items[i].form != null)
+					throw new IllegalStateException();
+				append(items[i]);
+			}
+		}
 	}
 
 	public int append(Item item) {
@@ -108,9 +122,7 @@ public class Form extends Screen {
 		}
 		if (type != 1 && type != 3)
 			return;
-		int game = 0;
-		if (keyCode >= Canvas.KEY_NUM0 && keyCode <= Canvas.KEY_NUM9)
-			game = Canvas.KEY_GAMES[keyCode - 48];
+		int game = Keys.gameAction(keyCode);
 		int n = items.size();
 		if (n == 0)
 			return;

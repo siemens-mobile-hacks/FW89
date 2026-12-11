@@ -1,6 +1,8 @@
 /* SPDX-License-Identifier: MIT */
 package javax.microedition.lcdui;
 
+import fw89.midp.Keys;
+
 /*
  * MIDP 2.0's item that paints itself (doc/java.md): the form gives it its preferred height at
  * the form's width and hands it the keys while it has the focus; up and down leave it when its
@@ -25,7 +27,7 @@ public abstract class CustomItem extends Item {
 	}
 
 	public int getGameAction(int keyCode) {
-		return keyCode >= Canvas.KEY_NUM0 && keyCode <= Canvas.KEY_NUM9 ? Canvas.KEY_GAMES[keyCode - 48] : 0;
+		return Keys.gameAction(keyCode);
 	}
 
 	protected final int getInteractionModes() {

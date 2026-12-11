@@ -30,13 +30,14 @@
 
 #include "java/java.h"
 #include "java_internal.h"
+#include "keyscan.h"
 
 #define FW89_NATIVES(X) \
 	X(screenWidth, jint) X(screenHeight, jint) X(flush, void) X(getEvent, jint) \
 	X(open, jint) X(read, jint) X(write, jint) X(seek, jint) X(length, jint) X(close, jint) \
 	X(remove, jint) X(rename, jint) X(exists, jint) X(list, jobject) X(mkdir, jint) \
 	X(vibrate, void) X(backlight, void) X(playTone, void) X(wake, void) X(rmsDir, jobject) \
-	X(stat, jint) X(space, jlong) X(truncate, jint)
+	X(stat, jint) X(space, jlong) X(truncate, jint) X(keyScan, jint)
 
 #define DECLARE(n, t) extern t Java_fw89_midp_Native_##n(void);
 FW89_NATIVES(DECLARE)
@@ -567,6 +568,13 @@ jobject Java_fw89_midp_Native_rmsDir(void) {
 	KNI_DeclareHandle(str_h);
 	KNI_NewStringUTF(path, str_h);
 	KNI_EndHandlesAndReturnObject(str_h);
+}
+
+/* The phones the suite at the path was written for (keyscan.h's bits), or -errno. */
+jint Java_fw89_midp_Native_keyScan(void) {
+	char path[256];
+	int ret = param_string(1, path, sizeof(path));
+	KNI_ReturnInt(ret < 0 ? ret : java_keyscan(path));
 }
 
 /* A Java thread's wake-up: ends the waits of the other threads, for a repaint, a runnable

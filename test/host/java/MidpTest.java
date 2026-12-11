@@ -35,6 +35,10 @@ import javax.microedition.rms.RecordStore;
 import javax.microedition.rms.RecordStoreException;
 import javax.microedition.rms.RecordStoreNotFoundException;
 
+import com.nokia.mid.ui.DirectGraphics;
+import com.nokia.mid.ui.DirectUtils;
+import com.nokia.mid.ui.FullCanvas;
+
 /*
  * FW89's MIDP 2.0 classes on the host's JDK (tools/java/build_midp.py --host-classes, run by
  * test/host/java/test_midp.py): the parts that do not need the phone, driven through the host's
@@ -64,6 +68,7 @@ public final class MidpTest {
 		manifest();
 		jar(args[1]);
 		keys();
+		vendors();
 		midp2();
 		files();
 		midlet(args[1]);
@@ -411,10 +416,10 @@ public final class MidpTest {
 		check("sprite collision 2", sprite.collidesWith(sprite2, false) && sprite.collidesWith(sprite2, true));
 		/* Frames whose top row alone is opaque: a pixel collision needs opaque pixels of both
 		   in the overlap. */
-		Image dot = Image.createImage(4, 4);
-		Graphics dg = dot.getGraphics();
-		dg.setColor(0xffffff);
-		dg.fillRect(0, 0, 4, 1);
+		int[] dotRgb = new int[16];
+		for (int i = 0; i < 4; i++)
+			dotRgb[i] = 0xffffffff;
+		Image dot = Image.createRGBImage(dotRgb, 4, 4, true);
 		Sprite a = new Sprite(dot), b = new Sprite(dot);
 		a.setPosition(2, 2);
 		b.setPosition(6, 5);
@@ -657,18 +662,143 @@ public final class MidpTest {
 		check("jar missing entry throws", threw);
 	}
 
+	/* The vendor APIs (doc/java-vendor-api.md): Nokia's UI and sound, Samsung's, the
+	   Siemens extras and the MIDP 2.0 members the corpus names. */
+	private static void vendors() throws Exception {
+		check("nokia transforms", NokiaGraphics.transform(0) == Image.TRANS_NONE &&
+		        NokiaGraphics.transform(DirectGraphics.ROTATE_90) == Image.TRANS_ROT270 &&
+		        NokiaGraphics.transform(DirectGraphics.ROTATE_270) == Image.TRANS_ROT90 &&
+		        NokiaGraphics.transform(DirectGraphics.FLIP_HORIZONTAL) == Image.TRANS_MIRROR &&
+		        NokiaGraphics.transform(DirectGraphics.FLIP_VERTICAL) == Image.TRANS_MIRROR_ROT180 &&
+		        NokiaGraphics.transform(DirectGraphics.FLIP_HORIZONTAL | DirectGraphics.ROTATE_90) ==
+		        Image.TRANS_MIRROR_ROT90 && NokiaGraphics.transform(DirectGraphics.FLIP_HORIZONTAL |
+		        DirectGraphics.FLIP_VERTICAL) == Image.TRANS_ROT180 && NokiaGraphics.transform(45) == -1);
+		/* A flip then a rotation by both ways gives the same pixels. */
+		Image src = square(0xff0000);
+		Image viaNokia = Image.createImage(4, 4), viaMidp = Image.createImage(4, 4);
+		DirectUtils.getDirectGraphics(viaNokia.getGraphics()).drawImage(src, 0, 0, 0,
+		        DirectGraphics.FLIP_VERTICAL | DirectGraphics.ROTATE_90);
+		viaMidp.getGraphics().drawRegion(src, 0, 0, 4, 4, Image.TRANS_MIRROR_ROT270, 0, 0, 0);
+		boolean same = true;
+		for (int y = 0; y < 4; y++)
+			for (int x = 0; x < 4; x++)
+				same &= pixel(viaNokia, x, y) == pixel(viaMidp, x, y);
+		/* Rotated a quarter left, the white corner (0, 0) goes to (0, 3); flipped, back to (0, 0). */
+		check("nokia flip and rotate", same && pixel(viaNokia, 0, 0) == 0xffffffff &&
+		        pixel(viaNokia, 0, 3) == 0xffff0000);
+		Image rot = Image.createImage(4, 4);
+		DirectUtils.getDirectGraphics(rot.getGraphics()).drawImage(src, 0, 0, 0,
+		        DirectGraphics.ROTATE_90);
+		check("nokia rotate 90 left", pixel(rot, 0, 3) == 0xffffffff && pixel(rot, 0, 0) == 0xffff0000);
+		Image img = Image.createImage(4, 4);
+		check("mutable image white", pixel(img, 2, 2) == 0xffffffff);
+		DirectGraphics dg = DirectUtils.getDirectGraphics(img.getGraphics());
+		short[] px4444 = {(short)0xf00f, 0x0f0f, (short)0xff00, 0x00f0};
+		dg.drawPixels(px4444, true, 0, 2, 1, 1, 2, 2, 0, DirectGraphics.TYPE_USHORT_4444_ARGB);
+		check("nokia 4444 pixels", pixel(img, 1, 1) == 0xff0000ff && pixel(img, 2, 1) ==
+		        0xffffffff && pixel(img, 1, 2) == 0xffff0000 && pixel(img, 2, 2) == 0xffffffff,
+		        Integer.toHexString(pixel(img, 1, 1)) + " " + Integer.toHexString(pixel(img, 1, 2)));
+		short[] back = new short[4];
+		dg.getPixels(back, 0, 2, 1, 1, 2, 2, DirectGraphics.TYPE_USHORT_565_RGB);
+		check("nokia getPixels 565", back[0] == 0x001f && (back[2] & 0xffff) == 0xf800 &&
+		        (back[1] & 0xffff) == 0xffff, Integer.toHexString(back[0]));
+		Image poly = Image.createImage(8, 8);
+		DirectUtils.getDirectGraphics(poly.getGraphics()).fillPolygon(new int[] {1, 6, 6, 1}, 0,
+		        new int[] {1, 1, 6, 6}, 0, 4, 0xff00ff00);
+		check("nokia fillPolygon", pixel(poly, 1, 1) == 0xff00ff00 && pixel(poly, 5, 5) ==
+		        0xff00ff00 && pixel(poly, 6, 3) == 0xffffffff && pixel(poly, 0, 0) == 0xffffffff);
+		DirectUtils.getDirectGraphics(poly.getGraphics()).fillTriangle(0, 0, 8, 0, 0, 8, 0x80000000);
+		check("nokia translucent triangle", pixel(poly, 0, 0) == 0xff7f7f7f, Integer.toHexString(
+		        pixel(poly, 0, 0)));
+		Image clear = DirectUtils.createImage(3, 3, 0x00000000);
+		check("nokia transparent image", clear.isMutable() && pixel(clear, 1, 1) == 0 &&
+		        DirectUtils.getDirectGraphics(clear.getGraphics()).getNativePixelFormat() ==
+		        DirectGraphics.TYPE_USHORT_4444_ARGB);
+		FullCanvas fc = new FullCanvas() {
+			protected void paint(Graphics g) {
+			}
+		};
+		fc.addCommand(new Command("x", Command.OK, 1));
+		check("nokia full canvas", FullCanvas.KEY_SOFTKEY1 == -6 && FullCanvas.KEY_UP_ARROW == -1 &&
+		        fc.getWidth() == Native.SCREEN_W);
+		com.nokia.mid.sound.Sound snd = new com.nokia.mid.sound.Sound(440, 100);
+		snd.play(1);
+		int afterOnce = snd.getState();
+		snd.play(0);
+		int looping = snd.getState();
+		snd.stop();
+		check("nokia sound states", afterOnce == com.nokia.mid.sound.Sound.SOUND_STOPPED &&
+		        looping == com.nokia.mid.sound.Sound.SOUND_PLAYING && snd.getState() ==
+		        com.nokia.mid.sound.Sound.SOUND_STOPPED);
+		com.samsung.util.AudioClip clip = new com.samsung.util.AudioClip(
+		        com.samsung.util.AudioClip.TYPE_MIDI, new byte[10], 0, 10);
+		clip.play(1, 3);
+		clip.stop();
+		boolean noRes = false;
+		try {
+			new com.samsung.util.AudioClip(com.samsung.util.AudioClip.TYPE_MP3, "/no-such.mp3");
+		} catch (IOException e) {
+			noRes = true;
+		}
+		check("samsung audio clip", noRes && com.samsung.util.AudioClip.isSupported());
+		Form f = new Form("items", new javax.microedition.lcdui.Item[] {new StringItem("a", "b"),
+		        new javax.microedition.lcdui.DateField("when", javax.microedition.lcdui.DateField.DATE)});
+		check("form with items", f.size() == 2 && f.get(1) instanceof javax.microedition.lcdui.DateField);
+		byte[] gsm = com.siemens.mp.misc.StringConverter.Unicode2GSM("@a$\u00e0");
+		check("gsm alphabet", gsm.length == 4 && gsm[0] == 0 && gsm[1] == 0x61 && gsm[2] == 2 &&
+		        gsm[3] == 0x7f && com.siemens.mp.misc.StringConverter.GSM2Unicode(gsm).equals(
+		        "@a$\u00e0"));
+		Object p = com.siemens.mp.media.Manager.createPlayer("device://tone");
+		check("siemens native player", p instanceof com.siemens.mp.media.NativePlayer);
+		boolean noMedia = false;
+		try {
+			com.siemens.mp.media.Manager.createPlayer("no-such.mid");
+		} catch (com.siemens.mp.media.MediaException e) {
+			noMedia = true;
+		}
+		check("siemens missing resource player", noMedia);
+	}
+
+	/* The key codes of each set (fw89.midp.Keys); roles are enum fw89_role's: 1 left soft,
+	   2 right soft, 3 centre, 4 up, 5 down, 6 left, 7 right. */
 	private static void keys() {
+		Canvas c = new Canvas() {
+			protected void paint(Graphics g) {
+			}
+		};
+		Keys.use(Keys.SIEMENS);
 		check("key digits", Midp.key(0, 5, 0) == Canvas.KEY_NUM5 && Midp.key(0, 100, 0) ==
 		        Canvas.KEY_STAR && Midp.key(0, 101, 0) == Canvas.KEY_POUND);
-		check("key games", Midp.key(1, -1, 5) == Canvas.KEY_NUM2 && Midp.key(2, -1, 6) ==
-		        Canvas.KEY_NUM8 && Midp.key(3, -1, 7) == Canvas.KEY_NUM4 && Midp.key(4, -1, 8) ==
-		        Canvas.KEY_NUM6 && Midp.key(5, -1, 4) == Canvas.KEY_NUM5 && Midp.key(6, -1, 0) ==
-		        Canvas.KEY_NUM1 && Midp.key(9, -1, 0) == Canvas.KEY_NUM9 && Midp.key(0, -1, 15) == 0);
-		check("key soft", Midp.key(0, -1, 2) == Display.KEY_SOFT_LEFT &&
-		        Midp.key(0, -1, 3) == Display.KEY_SOFT_RIGHT);
-		check("game actions", Canvas.KEY_GAMES[2] == Canvas.UP && Canvas.KEY_GAMES[8] == Canvas.DOWN &&
-		        Canvas.KEY_GAMES[4] == Canvas.LEFT && Canvas.KEY_GAMES[6] == Canvas.RIGHT &&
-		        Canvas.KEY_GAMES[5] == Canvas.FIRE && Canvas.KEY_GAMES[1] == Canvas.GAME_A);
+		check("siemens codes", Midp.key(0, -1, 1) == -1 && Midp.key(0, -1, 2) == -4 &&
+		        Midp.key(5, -1, 3) == -26 && Midp.key(1, -1, 4) == -59 && Midp.key(2, -1, 5) == -60 &&
+		        Midp.key(3, -1, 6) == -61 && Midp.key(4, -1, 7) == -62 && Midp.key(0, -1, 15) == 0);
+		check("siemens actions", c.getGameAction(-59) == Canvas.UP && c.getGameAction(-60) ==
+		        Canvas.DOWN && c.getGameAction(-61) == Canvas.LEFT && c.getGameAction(-62) ==
+		        Canvas.RIGHT && c.getGameAction(-26) == Canvas.FIRE && c.getGameAction(-1) == 0 &&
+		        c.getGameAction(Canvas.KEY_NUM2) == Canvas.UP && c.getGameAction(Canvas.KEY_NUM5) ==
+		        Canvas.FIRE && c.getGameAction(Canvas.KEY_NUM1) == Canvas.GAME_A &&
+		        c.getKeyCode(Canvas.UP) == -59 && c.getKeyCode(Canvas.FIRE) == -26 &&
+		        c.getKeyCode(Canvas.GAME_D) == Canvas.KEY_NUM9);
+		Keys.use(Keys.NOKIA);
+		check("nokia codes", Midp.key(0, -1, 1) == -6 && Midp.key(0, -1, 2) == -7 &&
+		        Midp.key(5, -1, 3) == -5 && Midp.key(1, -1, 4) == -1 && Midp.key(2, -1, 5) == -2 &&
+		        Midp.key(3, -1, 6) == -3 && Midp.key(4, -1, 7) == -4 && c.getGameAction(-1) ==
+		        Canvas.UP && c.getGameAction(-5) == Canvas.FIRE && c.getGameAction(-6) == 0);
+		Keys.use(Keys.MOTOROLA);
+		check("motorola codes", Midp.key(0, -1, 1) == -21 && Midp.key(0, -1, 2) == -22 &&
+		        Midp.key(5, -1, 3) == -20 && Midp.key(1, -1, 4) == -1 && Midp.key(2, -1, 5) == -6 &&
+		        Midp.key(3, -1, 6) == -2 && Midp.key(4, -1, 7) == -5 && c.getGameAction(-6) ==
+		        Canvas.DOWN);
+		/* keyscan.h's bits: 1 Siemens codes, 2 Nokia's, 4 Motorola's; 0x10 the Siemens API,
+		   0x20 Nokia's, 0x40 Motorola's, 0x80 Samsung's. */
+		check("key set choice", Keys.choose(0x03, null) == Keys.SIEMENS &&
+		        Keys.choose(0x12, null) == Keys.NOKIA && Keys.choose(0x20, null) == Keys.NOKIA &&
+		        Keys.choose(0x80, null) == Keys.NOKIA && Keys.choose(0x40, null) == Keys.MOTOROLA &&
+		        Keys.choose(0x04, null) == Keys.MOTOROLA && Keys.choose(0x06, null) == Keys.NOKIA &&
+		        Keys.choose(0x10, null) == Keys.SIEMENS && Keys.choose(0, null) == Keys.SIEMENS &&
+		        Keys.choose(-2, null) == Keys.SIEMENS && Keys.choose(0x02, " Siemens") ==
+		        Keys.SIEMENS && Keys.choose(0x01, "nokia") == Keys.NOKIA);
+		Keys.use(Keys.SIEMENS);
 	}
 
 	/* A MIDlet of the class path (hello.jar) through the application manager: the events are
@@ -963,8 +1093,8 @@ public final class MidpTest {
 		sleep(300);
 		check("midlet key", d.screenPixels()[0] == 0xff301020, Integer.toHexString(d.screenPixels()[0]));
 		/* The exit command: the left soft key with one command. */
-		Native.post(1, 0, -1, 2);
-		Native.post(2, 0, -1, 2);
+		Native.post(1, 0, -1, 1);
+		Native.post(2, 0, -1, 1);
 		vm.join(5000);
 		check("midlet destroyed", !vm.isAlive(), "still running");
 		synchronized (Native.class) {

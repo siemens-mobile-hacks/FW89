@@ -195,4 +195,9 @@ public final class Native {
 	public static void playTone(int note, int ms, int volume) {
 		tones++;
 	}
+
+	/* The host has no jar scan: as the phone's for a jar that names nothing. */
+	public static int keyScan(String jarPath) {
+		return 0;
+	}
 }
