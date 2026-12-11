@@ -96,8 +96,14 @@ void audiod_volume_map(
 void audiod_gain(int16_t *samples, size_t n, uint16_t gain_q15);
 
 /* Beeps: short tones mixed over the music, which is ducked while one plays. */
+struct audiod_beep_part {
+	uint16_t freq; /* 0: silence */
+	uint16_t ms;
+};
+
 struct audiod_beep_gen {
 	unsigned int rate;
+	struct audiod_beep_part tone;        /* a tone's one part (audiod_tone_start) */
 	const struct audiod_beep_part *part; /* NULL when idle */
 	unsigned int parts_left;
 	uint32_t pos, len;   /* samples into the current part */
@@ -109,6 +115,8 @@ struct audiod_beep_gen {
 void audiod_beep_init(struct audiod_beep_gen *b);
 /* id: enum audiod_beep, with its level in bits 8-15 (AUDIOD_REQ_BEEP's value). */
 void audiod_beep_start(struct audiod_beep_gen *b, unsigned int id, unsigned int rate);
+/* tone: AUDIOD_REQ_TONE's value (audiod.h); it replaces a beep or tone that plays. */
+void audiod_tone_start(struct audiod_beep_gen *b, uint32_t tone, unsigned int rate);
 /* True while a beep plays or the music's duck hasn't ramped back. */
 bool audiod_beep_active(const struct audiod_beep_gen *b);
 /* Mixes the beep into n stereo frames, ducking the music by 12 dB under it. */

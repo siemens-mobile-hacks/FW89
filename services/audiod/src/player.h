@@ -76,6 +76,8 @@ int player_set_volume(struct player *p, unsigned int level);
 int player_set_eq(struct player *p, unsigned int preset, const int8_t gains[AUDIOD_EQ_BANDS]);
 int player_set_output(struct player *p, unsigned int output);
 int player_beep(struct player *p, unsigned int id);
+/* tone: AUDIOD_REQ_TONE's value (AUDIOD_TONE()). */
+int player_tone(struct player *p, uint32_t tone);
 void player_status(struct player *p, struct audiod_status *st);
 /* The path of the current track (empty without one). */
 void player_path(struct player *p, char *buf, size_t cap);

@@ -14,7 +14,7 @@ if(FW89_JAVA)
 	src/cxx_runtime.c src/keyscan.c)
 	target_link_libraries(fw89_javad PUBLIC fw89_java_core PRIVATE fw89_phoneme fw89_platform fw89_lodepng)
 	target_include_directories(fw89_javad PRIVATE "${FW89_PHONEME}/include" "${FW89_PHONEME}/javacall-inc"
-	"${FW89_ROOT}/services/powerd/include")
+	"${FW89_ROOT}/services/powerd/include" "${FW89_ROOT}/services/audiod/include")
 	target_compile_definitions(fw89_javad PRIVATE _POSIX_C_SOURCE=200809L)
 	# The VM's interpreter enters a native with a plain "mov pc" (ARMv5 does not switch to
 	# Thumb there), so the natives are ARM code whatever state the image is compiled in; the

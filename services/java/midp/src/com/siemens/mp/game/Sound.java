@@ -11,8 +11,8 @@ public class Sound {
 		Native.playTone(note(tone_freq), tone_time, 100);
 	}
 
-	/* The MIDI note nearest to freq Hz (A4 = 69 = 440 Hz). */
-	static int note(int freq) {
+	/* The MIDI note nearest to freq Hz (A4 = 69 = 440 Hz); Nokia's Sound uses it too. */
+	public static int note(int freq) {
 		double f = 440.0;
 		int n = 69;
 		double step = 1.0594630943592953; /* 2^(1/12) */

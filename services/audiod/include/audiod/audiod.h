@@ -37,7 +37,8 @@ extern "C" {
  *   PATH (part: a piece of a path for a slot), OPEN (open: the slot's path, now or as the next
  *   track), PLAY, PAUSE, STOP (no payload), SEEK (value: ms), VOLUME (volume), EQ (eq),
  *   BEEP (value: enum audiod_beep in bits 0-7, its level 1-AUDIOD_BEEP_LEVELS in bits 8-15, 0
- *   for the loudest), STATUS (no payload; the reply carries state), FOCUS (focus;
+ *   for the loudest), TONE (value: AUDIOD_TONE()), STATUS (no payload; the reply carries
+ *   state), FOCUS (focus;
  *   calls are reserved and answered -ENOTSUP in v1), OPTIONS (options).
  * Events: STATE (state: on every change and every second while playing), TRACK (track: opened
  * or started gaplessly), ERROR (error), END (end: a track played to its end).
@@ -76,6 +77,16 @@ enum audiod_beep {
 };
 
 #define AUDIOD_BEEP_LEVELS 15 /* the SDK's key tones steps; each 2.5 dB below the next */
+
+/* AUDIOD_REQ_TONE's value: one sine tone, mixed as a beep is (Java's tones: doc/java.md). The
+   frequency in Hz (1 .. 16383; below half the output rate), the length in ms (1 .. 4095) and
+   the level as a beep's. A tone replaces the beep or tone that plays. */
+#define AUDIOD_TONE(freq, ms, level) \
+	(((uint32_t)(freq) & 0x3FFFu) | ((uint32_t)(ms) & 0xFFFu) << 14 | \
+	 ((uint32_t)(level) & 0xFu) << 26)
+#define AUDIOD_TONE_FREQ(v)  ((v) & 0x3FFFu)
+#define AUDIOD_TONE_MS(v)    ((v) >> 14 & 0xFFFu)
+#define AUDIOD_TONE_LEVEL(v) ((v) >> 26 & 0xFu)
 
 #define AUDIOD_PAUSE_ON_UNPLUG_DEFAULT 1
 

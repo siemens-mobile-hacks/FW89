@@ -341,6 +341,25 @@ static void test_beep(void) {
 	audiod_beep_init(&b);
 	audiod_beep_start(&b, AUDIOD_BEEP_KEY | (AUDIOD_BEEP_LEVELS + 1) << 8, 48000);
 	CHECK(!audiod_beep_active(&b));
+
+	/* A tone (Java's): its frequency for its length, at its level, then silence. */
+	audiod_beep_init(&b);
+	audiod_tone_start(&b, AUDIOD_TONE(1500, 60, AUDIOD_BEEP_LEVELS), 48000);
+	CHECK(audiod_beep_active(&b));
+	memset(s, 0, sizeof(s));
+	audiod_beep_mix(&b, s, 4800);
+	f = zc_freq(s + 2 * 480, 1920, 2, 48000); /* 10 to 50 ms */
+	CHECK(fabs(f - 1500) < 30);
+	int tone_peak = 0;
+	for (unsigned int i = 0; i < 2 * 2880; i++)
+		tone_peak = abs(s[i]) > tone_peak ? abs(s[i]) : tone_peak;
+	CHECK(abs(tone_peak - 8192) <= 2);
+	CHECK(s[2 * 3000] == 0 && s[2 * 4799] == 0); /* over after 60 ms */
+	/* Out of range: nothing starts. */
+	audiod_beep_init(&b);
+	audiod_tone_start(&b, AUDIOD_TONE(1000, 0, 0), 48000);
+	audiod_tone_start(&b, AUDIOD_TONE(16000, 50, 0), 8000);
+	CHECK(!audiod_beep_active(&b));
 }
 
 /* --- Read-ahead ------------------------------------------------------------------------------ */
@@ -870,6 +889,10 @@ static void test_service(void) {
 	CHECK_INT(call(ui, AUDIOD_EVT_STATE, NULL, 0, NULL), -ENOSYS);
 	m.u.value = AUDIOD_BEEP_KEY;
 	CHECK_INT(call(ui, AUDIOD_REQ_BEEP, &m, sizeof(m.u.value), NULL), 0);
+	m.u.value = AUDIOD_TONE(880, 50, 10);
+	CHECK_INT(call(ui, AUDIOD_REQ_TONE, &m, sizeof(m.u.value), NULL), 0);
+	m.u.value = AUDIOD_TONE(880, 0, 10);
+	CHECK_INT(call(ui, AUDIOD_REQ_TONE, &m, sizeof(m.u.value), NULL), -EINVAL);
 
 	/* Unplugging the headset pauses (the default) and moves to the loudspeaker. */
 	set_accessory(AUDIOD_OUT_SPEAKER);

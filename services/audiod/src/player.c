@@ -15,6 +15,7 @@
 #define DEC_CHUNK_MAX 2048 /* source frames per dec_decode() */
 #define DEC_CHUNK_OUT 4096 /* stereo frames one decode step may give */
 #define PREFILL_MS    200  /* PCM in the ring before the output starts */
+#define BEEP_REQ_TONE 0x40000000u /* beep_req holds a tone (beeps' ids are below 0x10000) */
 #define FILL_MS       300  /* below this much PCM in the ring the decoder stays above the UI */
 #define SLOT_NONE     0xFFu
 
@@ -100,7 +101,7 @@ struct player {
 	bool eq_dirty;
 	struct audiod_eq eq;
 	struct audiod_beep_gen beep;
-	int beep_req;
+	int beep_req; /* a beep's id and level, a tone's value | BEEP_REQ_TONE, -1 for none */
 	int16_t *blk;
 	size_t blk_cap;
 
@@ -552,7 +553,10 @@ static void *output_main(void *arg) {
 		if (p->beep_req >= 0) {
 			unsigned int rate = p->running ? p->run_rate : p->pi.out_rate ? p->pi.out_rate : 48000;
 
-			audiod_beep_start(&p->beep, (unsigned int)p->beep_req, rate);
+			if (p->beep_req & BEEP_REQ_TONE)
+				audiod_tone_start(&p->beep, (uint32_t)p->beep_req & ~BEEP_REQ_TONE, rate);
+			else
+				audiod_beep_start(&p->beep, (unsigned int)p->beep_req, rate);
 			p->beep_req = -1;
 		}
 		pass_marks(p);
@@ -1033,6 +1037,17 @@ int player_beep(struct player *p, unsigned int id) {
 		return -EINVAL;
 	pthread_mutex_lock(&p->mu);
 	p->beep_req = (int)id;
+	pthread_cond_broadcast(&p->out_cv);
+	pthread_mutex_unlock(&p->mu);
+	return 0;
+}
+
+int player_tone(struct player *p, uint32_t tone) {
+	if (AUDIOD_TONE_FREQ(tone) == 0 || AUDIOD_TONE_MS(tone) == 0 ||
+	    AUDIOD_TONE_LEVEL(tone) > AUDIOD_BEEP_LEVELS || tone & BEEP_REQ_TONE)
+		return -EINVAL;
+	pthread_mutex_lock(&p->mu);
+	p->beep_req = (int)(tone | BEEP_REQ_TONE);
 	pthread_cond_broadcast(&p->out_cv);
 	pthread_mutex_unlock(&p->mu);
 	return 0;

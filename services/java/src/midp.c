@@ -27,6 +27,7 @@
 #include "bus/bus.h"
 #include "platform/display.h"
 #include "powerd/powerd.h"
+#include "audiod/audiod.h"
 
 #include "java/java.h"
 #include "java_internal.h"
@@ -598,7 +599,24 @@ void Java_fw89_midp_Native_backlight(void) {
 	bus_send(javad_bus(), BUS_EP_POWERD, POWERD_REQ_ACTIVITY, &req, sizeof(req));
 }
 
-/* No tone generator in audiod yet. */
+/* Hz * 64 of MIDI notes 0-11 (C-1 to B-1, A4 = 440 Hz); each octave doubles. */
+static const uint16_t NOTE_HZ64[12] = {523, 554, 587, 622, 659, 698, 740, 784, 831, 880, 932, 988};
 
+/* playTone(note, ms, volume): a MIDI note 0-127 for ms at a volume 0-100, through audiod's tone
+   (mixed over the music as a key beep, at the media volume). Volume 0 plays nothing. */
 void Java_fw89_midp_Native_playTone(void) {
+	jint note = KNI_GetParameterAsInt(1), ms = KNI_GetParameterAsInt(2);
+	jint volume = KNI_GetParameterAsInt(3);
+	if (note < 0 || note > 127 || ms <= 0 || volume == 0)
+		KNI_ReturnVoid();
+	if (volume < 0 || volume > 100)
+		volume = 100;
+	unsigned int hz = ((unsigned int)NOTE_HZ64[note % 12] << (note / 12)) / 64;
+	if (hz < 1)
+		hz = 1;
+	struct audiod_msg m = {0};
+	m.u.value = AUDIOD_TONE(hz > 16000 ? 16000 : hz, ms > 4095 ? 4095 : ms,
+	                        1 + (unsigned int)volume * (AUDIOD_BEEP_LEVELS - 1) / 100);
+	bus_send(javad_bus(), BUS_EP_AUDIOD, AUDIOD_REQ_TONE, &m, sizeof(m.u.value));
+	KNI_ReturnVoid();
 }

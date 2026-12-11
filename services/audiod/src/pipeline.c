@@ -322,11 +322,6 @@ void audiod_gain(int16_t *samples, size_t n, uint16_t gain_q15) {
 
 /* --- Beeps ----------------------------------------------------------------------------------- */
 
-struct audiod_beep_part {
-	uint16_t freq; /* 0: silence */
-	uint16_t ms;
-};
-
 static const struct audiod_beep_part beep_key[] = {{1000, 25}};
 static const struct audiod_beep_part beep_confirm[] = {{880, 60}, {1320, 80}};
 static const struct audiod_beep_part beep_error[] = {{440, 120}, {0, 60}, {440, 120}};
@@ -379,6 +374,13 @@ void audiod_beep_init(struct audiod_beep_gen *b) {
 	b->duck = 32768;
 }
 
+/* The peak of a beep at a level (1 .. AUDIOD_BEEP_LEVELS, 0 the loudest). */
+static int32_t level_amp(unsigned int level) {
+	return level ? (int32_t)round_l(
+	                       BEEP_AMP * pow(10.0, -LEVEL_DB * (AUDIOD_BEEP_LEVELS - level) / 20.0))
+	             : BEEP_AMP;
+}
+
 void audiod_beep_start(struct audiod_beep_gen *b, unsigned int id, unsigned int rate) {
 	unsigned int level = id >> 8;
 
@@ -386,12 +388,26 @@ void audiod_beep_start(struct audiod_beep_gen *b, unsigned int id, unsigned int 
 	if (id >= AUDIOD_BEEPS || level > AUDIOD_BEEP_LEVELS || rate == 0)
 		return;
 	sine_init();
-	b->amp = level ? (int32_t)round_l(
-	                         BEEP_AMP * pow(10.0, -LEVEL_DB * (AUDIOD_BEEP_LEVELS - level) / 20.0))
-	               : BEEP_AMP;
+	b->amp = level_amp(level);
 	b->rate = rate;
 	b->part = beeps[id].parts;
 	b->parts_left = beeps[id].n;
+	part_start(b);
+}
+
+void audiod_tone_start(struct audiod_beep_gen *b, uint32_t tone, unsigned int rate) {
+	unsigned int freq = AUDIOD_TONE_FREQ(tone), ms = AUDIOD_TONE_MS(tone);
+	unsigned int level = AUDIOD_TONE_LEVEL(tone);
+
+	if (level > AUDIOD_BEEP_LEVELS || rate == 0 || ms == 0 || freq >= rate / 2)
+		return;
+	sine_init();
+	b->amp = level_amp(level);
+	b->rate = rate;
+	b->tone.freq = (uint16_t)freq;
+	b->tone.ms = (uint16_t)ms;
+	b->part = &b->tone;
+	b->parts_left = 1;
 	part_start(b);
 }
 

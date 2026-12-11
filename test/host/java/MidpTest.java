@@ -746,7 +746,9 @@ public final class MidpTest {
 		check("nokia full canvas", FullCanvas.KEY_SOFTKEY1 == -6 && FullCanvas.KEY_UP_ARROW == -1 &&
 		        fc.getWidth() == Native.SCREEN_W);
 		com.nokia.mid.sound.Sound snd = new com.nokia.mid.sound.Sound(440, 100);
+		int tonesBefore = Native.tones;
 		snd.play(1);
+		check("nokia tone played", Native.tones == tonesBefore + 1);
 		int afterOnce = snd.getState();
 		snd.play(0);
 		int looping = snd.getState();

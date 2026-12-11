@@ -195,6 +195,8 @@ static int handle(struct service *s, const struct bus_msg *req, struct audiod_st
 		}
 		case AUDIOD_REQ_BEEP:
 			return player_beep(s->pl, m->u.value);
+		case AUDIOD_REQ_TONE:
+			return player_tone(s->pl, m->u.value);
 		case AUDIOD_REQ_STATUS:
 			player_status(s->pl, reply);
 			reply->flags = s->pause_on_unplug ? AUDIOD_FLAG_PAUSE_ON_UNPLUG : 0;

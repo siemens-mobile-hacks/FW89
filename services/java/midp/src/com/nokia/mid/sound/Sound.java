@@ -5,9 +5,10 @@ import javax.microedition.lcdui.Display;
 
 /*
  * Nokia UI API 1.1's sounds (doc/java-vendor-api.md): a tone of a frequency and length, or
- * data (the Smart Messaging tone format, or WAV). FW89 plays them silently: a started sound
- * stops at once (one that loops for ever stays playing until stopped), and its listener hears
- * both on the event loop's thread.
+ * data (the Smart Messaging tone format, or WAV). FW89 plays a tone once through audiod
+ * (Native.playTone) and data silently; a started sound is reported stopped at once (one that
+ * loops for ever stays playing until stopped), and its listener hears both on the event
+ * loop's thread.
  */
 public class Sound {
 	public static final int FORMAT_TONE = 1;
@@ -23,6 +24,8 @@ public class Sound {
 	public Sound(byte[] data, int type) {
 		init(data, type);
 	}
+
+	private int toneHz, toneMs; /* a tone's (Sound(int, long)); 0 for data */
 
 	public Sound(int freq, long duration) {
 		init(freq, duration);
@@ -42,6 +45,7 @@ public class Sound {
 		if (type != FORMAT_TONE && type != FORMAT_WAV)
 			throw new IllegalArgumentException("type " + type);
 		stopNow();
+		toneHz = 0;
 		state = SOUND_STOPPED;
 	}
 
@@ -49,6 +53,8 @@ public class Sound {
 		if (freq < 0 || duration <= 0)
 			throw new IllegalArgumentException();
 		stopNow();
+		toneHz = freq;
+		toneMs = (int)Math.min(duration, 4095);
 		state = SOUND_STOPPED;
 	}
 
@@ -67,6 +73,9 @@ public class Sound {
 		stopNow();
 		state = SOUND_PLAYING;
 		post(SOUND_PLAYING);
+		if (toneHz > 0 && gain > 0)
+			fw89.midp.Native.playTone(com.siemens.mp.game.Sound.note(toneHz), toneMs,
+			        Math.max(1, gain * 100 / 255));
 		if (loop != 0) {
 			state = SOUND_STOPPED;
 			post(SOUND_STOPPED);
