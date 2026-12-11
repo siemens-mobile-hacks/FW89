@@ -11,8 +11,8 @@
  * fw89 w2182-audio: S75 bring-up (doc/hw/w2182.md, "Audio"): a 2 s 880 Hz tone on the speaker at
  * step 12 as the chip is, then after each step of audio_route_chip_step(); the owner reports
  * after which step he heard it. The display isn't drawn meanwhile; restart afterwards.
- * fw89 audio-watch [SECONDS]: S75 "sound round 4": one long tone through four chip states, the
- * state printed every second (see audio_watch_cmd()).
+ * fw89 audio-watch [SECONDS]: S75 sound rounds 4 and 5: one long tone through six chip states, the
+ * last two with the stock's I2S routing, the state printed every second (see audio_watch_cmd()).
  *
  * With the headset plugged in the console is gone (the headset uses USART0's lines), so debug
  * builds also play the tone on the headset when PLAY_PAUSE is held (tone_keys_start()).
@@ -398,7 +398,7 @@ int w2182_audio_cmd(int argc, char *argv[]) {
 }
 
 #define WATCH_FREQ      1000u /* in the S75 graph's flat band, doc/audiod.md */
-#define WATCH_PHASES    4
+#define WATCH_PHASES    6
 #define WATCH_PHASE_DEF 10
 #define WATCH_PHASE_MAX 60
 #define WATCH_STACK     8192
@@ -457,17 +457,20 @@ static void ui_resume(void) {
 }
 
 /*
- * fw89 audio-watch [SECONDS]: one continuous 1 kHz tone on the speaker at step 12 for four phases
+ * fw89 audio-watch [SECONDS]: one continuous 1 kHz tone on the speaker at step 12 for six phases
  * of SECONDS (default 10), the state printed once a second, so the owner can say at which t the
  * sound came through:
  *   A  as FW89 runs: pin bypass, the UI drawing
  *   B  pin bypass, the UI paused (no display traffic on the DIF)
  *   C  out of the pin bypass: host bus and CLK32 on (w2182-audio step 1), the UI paused
  *   D  pin bypass again (w2182-audio step 6), the UI drawing
+ *   E  the stock's I2S routing written (audio_route_chip_route()), pin bypass, the UI drawing
+ *   F  with that routing, out of the pin bypass as in C, the UI paused
  * Lines: "audio-watch: phase <X> <what>[: <ret>, flash held off <0|1>]" at each phase, then
  * "audio-watch: t=<s> <X> blocks=... underruns=... silence=... dsp=<on|gated|pw_down> chip=...
  * bypass=... clk32=... con2=... g61=... g87=... g89=... g112=... i2s=<6 configs> pmic 42=..."
- * and "audio-watch: done <0|-1>". No chip register is written; PMIC writes are the tone's.
+ * and "audio-watch: done <0|-1>". Chip register writes: E's routing only; PMIC writes are the
+ * tone's.
  */
 int audio_watch_cmd(int argc, char *argv[]) {
 	static const char *const what[WATCH_PHASES] = {
@@ -475,6 +478,8 @@ int audio_watch_cmd(int argc, char *argv[]) {
 	        "pin bypass, UI paused",
 	        "pin bypass off: host bus, CLK32 on, UI paused",
 	        "pin bypass on again, UI drawing",
+	        "I2S routing (stock property 4) written, pin bypass, UI drawing",
+	        "I2S routing, pin bypass off: host bus, CLK32 on, UI paused",
 	};
 	unsigned long phase_s = WATCH_PHASE_DEF;
 	struct watch_tone tone_arg;
@@ -525,6 +530,23 @@ int audio_watch_cmd(int argc, char *argv[]) {
 				out_of_bypass = out_of_bypass && step_ret < 0;
 				chip_step = true;
 				if (paused && !out_of_bypass) {
+					ui_resume();
+					paused = false;
+				}
+			} else if (phase >= 4) {
+				struct audio_route_chip_pins p;
+
+				if (!paused) {
+					ui_pause();
+					paused = true;
+				}
+				if (phase == 4)
+					step_ret = out_of_bypass ? -EBUSY : audio_route_chip_route(&held);
+				else
+					step_ret = audio_route_chip_step(1, &desc, &held);
+				chip_step = true;
+				out_of_bypass = audio_route_chip_pins(&p) == 0 && p.powered && !p.bypassed;
+				if (phase == 4 && step_ret == 0 && !out_of_bypass) {
 					ui_resume();
 					paused = false;
 				}

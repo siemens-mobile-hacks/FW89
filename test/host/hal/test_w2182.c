@@ -513,7 +513,18 @@ static void test_stages(void) {
 	CHECK_INT(w2182_seq_stage(&io, HAL_W2182_STAGE_830), 0);
 	static const char *const audio[] = {"w 810 = 00004000", "w 830 = 00010001"};
 	expect_writes(audio, 2);
-	CHECK_INT(w2182_seq_stage(&io, 10), -EINVAL);
+	/* Fact 66: property 4, read-modify-writes on example values (the phone's aren't known). */
+	reset();
+	bus_regs[0x1DB0 / 4] = 0x00444001;
+	bus_regs[0x1DB4 / 4] = 0x00440010;
+	bus_regs[0x1DA4 / 4] = 0x07800183;
+	bus_regs[0x1DA8 / 4] = 0x07000183;
+	CHECK_INT(w2182_seq_stage(&io, HAL_W2182_STAGE_ROUTE), 0);
+	static const char *const route[] = {"w 1d88 = 00000010", "w 1d8c = 00000001",
+	        "w 1d90 = 00000021", "w 1d84 = 800000f3", "w 1db0 = 00000001", "w 1db4 = 00000010",
+	        "w 1da4 = 00800183", "w 1da8 = 00000183"};
+	expect_writes(route, 8);
+	CHECK_INT(w2182_seq_stage(&io, 11), -EINVAL);
 	reset();
 	CHECK_INT(w2182_seq_power_up(&io, NULL), 0); /* back to polled reads after the 0x018 write */
 	never_ready = true;

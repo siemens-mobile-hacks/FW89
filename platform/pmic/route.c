@@ -132,6 +132,27 @@ int audio_route_chip_step(unsigned int step, const char **desc, bool *held_off) 
 	return ret;
 }
 
+int audio_route_chip_route(bool *held_off) {
+	int ret = -ENODEV;
+
+	*held_off = false;
+#ifdef FW89_BOARD_S75
+	const bool was_bypassed = hal_w2182_bypassed();
+
+	ret = was_bypassed ? hal_w2182_bypass(false) : 0;
+	if (ret == 0)
+		ret = hal_w2182_stage(HAL_W2182_STAGE_ROUTE);
+	if (was_bypassed && hal_w2182_flash_held_off()) {
+		const int back = hal_w2182_bypass(true);
+
+		if (ret == 0)
+			ret = back;
+	}
+	*held_off = hal_w2182_flash_held_off();
+#endif
+	return ret;
+}
+
 int audio_route_chip_regs(const uint16_t **regs, const uint32_t **stock, uint32_t *stock_id,
         uint32_t *now, size_t n, size_t *count, int *now_ret) {
 #ifdef FW89_BOARD_S75

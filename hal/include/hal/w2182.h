@@ -108,6 +108,7 @@ enum hal_w2182_stage {
 	HAL_W2182_STAGE_IDX5 = 7,
 	HAL_W2182_STAGE_C002 = 8, /* fact 53's mode 0xC002: 0x810 |= 0x4000 */
 	HAL_W2182_STAGE_830 = 9,  /* fact 53: 0x830 |= 0x00010001 */
+	HAL_W2182_STAGE_ROUTE = 10, /* fact 66: the chip's I2S routing, 0x1D84-0x1DB4 */
 };
 int hal_w2182_stage(enum hal_w2182_stage stage);
 

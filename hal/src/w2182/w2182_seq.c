@@ -394,6 +394,19 @@ static const struct stage_op stage_c002[] = {UPD(0x810, 0, 0x00004000)};
 /* The glue's clock switch with its flag set (A035DA18-A035DA60): bit 16 and bit 0. */
 static const struct stage_op stage_830[] = {UPD(0x830, 0, 0x00010001)};
 
+/* The Siemens driver's property 4 at its context open (v47 A035D1C8-A035D320; doc/hw/w2182.md
+ * fact 66): the chip's I2S routing, in the stock's order. */
+static const struct stage_op stage_route[] = {
+        WR(0x1D88, 0x00000010),
+        WR(0x1D8C, 0x00000001),
+        WR(0x1D90, 0x00000021),
+        WR(0x1D84, 0x800000F3),
+        UPD(0x1DB0, 0x00444000, 0),
+        UPD(0x1DB4, 0x00444000, 0),
+        UPD(0x1DA4, 0x07000000, 0),
+        UPD(0x1DA8, 0x07000000, 0),
+};
+
 #define STAGE(t) {t, sizeof(t) / sizeof(t[0])}
 static const struct {
 	const struct stage_op *ops;
@@ -408,6 +421,7 @@ static const struct {
         [HAL_W2182_STAGE_IDX5] = STAGE(stage_idx5),
         [HAL_W2182_STAGE_C002] = STAGE(stage_c002),
         [HAL_W2182_STAGE_830] = STAGE(stage_830),
+        [HAL_W2182_STAGE_ROUTE] = STAGE(stage_route),
 };
 
 int w2182_seq_stage(const struct w2182_io *io, unsigned int stage) {

@@ -45,6 +45,13 @@ uint8_t audio_route_gain(enum audio_output output, unsigned int step);
 int audio_route_chip_step(unsigned int step, const char **desc, bool *held_off);
 
 /*
+ * S75 bring-up: the stock's I2S routing in the chip (doc/hw/w2182.md fact 66): out of the pin
+ * bypass, the routing writes, back into the bypass (the state the stock plays its melody in).
+ * The UI must not draw meanwhile. *held_off as above; -ENODEV on other boards or without the chip.
+ */
+int audio_route_chip_route(bool *held_off);
+
+/*
  * S75 bring-up: the W2182 registers the stock uses (hal_w2182_snapshot(), hal_w2182_dump()):
  * *regs and *stock as the stock left them before FW89's reset (memory card boot; the result
  * -ENODATA after a RAM boot), and now[] read from the chip now (its own result in *now_ret).
