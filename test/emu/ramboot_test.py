@@ -26,9 +26,14 @@ writes every flash change back to the copy), loaded by the bsp's boot.sh over th
     model, doc/emu-gaps/2026-12-06-no-mmc-card.md), which must be identified as "mmc" at 12 MHz,
     pass fsck.vfat -n afterwards and hold its original files and nothing else: the owner's
     RS-MMC step on the S75 (doc/ramboot.md).
-    EL71 also: no radio (layer 1 refuses, "telephony: start both -N", status "off"); a number
-    dialled from the dialler is refused at once ("telephony: dial refused") with a toast, and the
-    call screen never comes up.
+    The radio, receive only (doc/ramboot.md, "SIM and radio"): layer 1 and the stack start, the
+    SIM is read, the stack camps on the built-in cell in limited service ("telephony:
+    unregistered 001-01"), no RACH, channel or uplink data request reaches layer 1; fw89 radio
+    off publishes "off" and fw89 radio on camps again. The cell's GSMTAP copy (on a loopback
+    address of the instance's own) has downlink blocks and no uplink burst, and the emulator's
+    SIM state file is byte-identical afterwards. EL71 and S68 also: a number dialled from the
+    dialler is refused at once ("telephony: dial refused") with a toast, and the call screen
+    never comes up.
 Both: no "pmic: refused" line; every PMIC write in the trace is one the stock firmware makes on
 that phone (doc/hw/pmic-stock-writes.md) and none goes to CHARGE_CONTROL; the flash LED stays
 off. EL71: GPIO 63 and 112 (LED_FL_EN, LED_FL_TRIG) are never driven high and GPIO 63, 112 and 17
@@ -51,9 +56,13 @@ import hashlib
 import os
 import re
 import shutil
+import socket
+import struct
 import subprocess
 import sys
+import threading
 import time
+import zlib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -98,6 +107,9 @@ TONE_HZ = 440
 CARD_FILE, CARD_TEXT = 'ramboot.txt', b'FW89 RAM-boot card test\n' * 40
 MP3_FILE, MP3_HZ, MP3_SECONDS = 'ramboot.mp3', 1000, 2
 STATUS = re.compile(r'audio: status state=(\w+) pos=(\d+) dur=(\d+) ')
+# Receive only: camped on the built-in cell (001-01) in limited service, no location update.
+CAMPED = r'telephony: unregistered 001-01 signal [1-4]'
+GSMTAP_UPLINK = 0x4000
 
 
 def run(cmd):
@@ -501,25 +513,124 @@ def check_rest(name, board, rundir, serial, failures):
     else:
         check_player(name, failures)
     check_tick(name, serial, start, failures)
+    check_radio(name, serial, failures)
     if board in ('el71', 's68'):
         check_dial(name, board, serial, failures)
         check_poweroff(name, rundir, failures)
 
 
+def l1_report(text):
+    """The last "telephony: l1 requests" line as ({request: n}, {indication: n})."""
+    found = re.findall(r'^telephony: l1 requests (.*) \| indications (.*?)\r?$', text, re.M)
+    if not found:
+        return None
+    return tuple({k: int(v) for k, v in (p.split('=') for p in part.split())} for part in found[-1])
+
+
+def check_radio(name, serial, failures):
+    """Receive only (doc/ramboot.md, "SIM and radio"): layer 1 starts, the stack finds the
+    built-in cell, reads its system information and the SIM, and camps in limited service
+    without a location update ("unregistered 001-01"); no RACH and no dedicated channel reach
+    the layer. Then fw89 radio off (the status "off") and on: the stack camps again."""
+    if not wait_log(serial, CAMPED, 90):
+        failures.append(f'radio: never camped on the cell ({CAMPED!r})')
+    text = serial.read_text(errors='replace')
+    for pattern, what in ((r'telephony: l1 start 0\r?$', 'layer 1 did not start'),
+                          (r'telephony: start both 0\r?$', 'the stack did not start'),
+                          (r'Done reading SIM card', 'the SIM was not read')):
+        if not re.search(pattern, text, re.M):
+            failures.append(f'radio: {what}')
+    report = l1_report(text)
+    if not report:
+        failures.append('radio: no "telephony: l1 requests" report')
+    else:
+        reqs, inds = report
+        print(f'radio: fbsb={reqs["fbsb"]} ccch_mode={reqs["ccch_mode"]} '
+              f'data_ind={inds["data_ind"]} rach={reqs["rach"]} dm_est={reqs["dm_est"]} '
+              f'data={reqs["data"]}', flush=True)
+        for key in ('fbsb', 'ccch_mode'):
+            if reqs[key] < 1:
+                failures.append(f'radio: no {key} request reached the layer')
+        if inds['data_ind'] < 1:
+            failures.append('radio: no block of the cell received')
+        for key in ('rach', 'dm_est', 'data'):
+            if reqs[key]:
+                failures.append(f'radio: {reqs[key]} {key} requests reached a receive-only layer')
+    mark = len(serial.read_bytes())
+    if not expect(name, 'fw89 radio off', r'radio: off 0\r?\n', failures, 20):
+        return
+    if not wait_log(serial, r'telephony: radio off', 10) or \
+            not re.search(rb'telephony: off - signal 0', serial.read_bytes()[mark:]):
+        time.sleep(1.5)  # the status thread polls every 500 ms
+        if not re.search(rb'telephony: off - signal 0', serial.read_bytes()[mark:]):
+            failures.append('radio off: no "off" status published')
+    mark = len(serial.read_bytes())
+    if not expect(name, 'fw89 radio on', r'radio: on 0\r?\n', failures, 20):
+        return
+    deadline = time.monotonic() + 90
+    while time.monotonic() < deadline:
+        if re.search(CAMPED.encode(), serial.read_bytes()[mark:], re.M):
+            print('radio: off, then on: camped again', flush=True)
+            return
+        time.sleep(1)
+    failures.append('radio on: the stack did not camp on the cell again')
+
+
+class Gsmtap(threading.Thread):
+    """The built-in cell's air traffic (--gsm-gsmtap): every downlink block it sends and every
+    uplink burst it decodes, the latter flagged in the ARFCN. Each instance listens on its own
+    loopback address, so that parallel runs don't see each other's cell."""
+
+    def __init__(self, name):
+        super().__init__(daemon=True)
+        h = zlib.crc32(name.encode())
+        self.host = f'127.89.{1 + h % 250}.{1 + (h >> 8) % 250}'
+        self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self.sock.bind((self.host, 4729))
+        self.sock.settimeout(0.5)
+        self.down = self.up = 0
+        self.running = True
+        self.start()
+
+    def run(self):
+        while self.running:
+            try:
+                d = self.sock.recv(512)
+            except socket.timeout:
+                continue
+            if len(d) >= 6 and d[0] == 2:
+                if struct.unpack('>H', d[4:6])[0] & GSMTAP_UPLINK:
+                    self.up += 1
+                else:
+                    self.down += 1
+
+    def stop(self):
+        self.running = False
+        self.join(2)
+        self.sock.close()
+
+
+def check_air(tap, sim_state, sim_before, failures):
+    """Nothing reached the cell from the phone, and the SIM's state is as it was."""
+    print(f'air: {tap.down} downlink blocks from the cell, {tap.up} uplink bursts from the phone',
+          flush=True)
+    if tap.down == 0:
+        failures.append('air: no GSMTAP downlink from the built-in cell (the capture is not working)')
+    if tap.up:
+        failures.append(f'air: the cell received {tap.up} uplink bursts from a receive-only phone')
+    sim_after = sha256(sim_state) if sim_state.exists() else None
+    print(f'sim: state {"unchanged" if sim_after == sim_before else "CHANGED"}', flush=True)
+    if sim_after != sim_before:
+        failures.append('sim: the SIM card\'s state changed')
+
+
 def check_dial(name, board, serial, failures):
-    """No radio in RAM boot: layer 1 refuses, the stack is not started, the status is "off", and
-    a number dialled from the dialler is refused at once (ENETDOWN) with a toast; the call
-    screen never comes up (it used to say "Dialling" forever, and End could not leave it)."""
+    """Receive only: a number dialled from the dialler is refused at once (not registered:
+    ENETUNREACH) with a toast; the call screen never comes up."""
     sys.path.insert(0, str(ROOT / 'test/emu'))
     import uidemo
     from uidemo import Phone, SHOWN
     uidemo.SHORT_MS = 250  # shorter taps are often lost in the emulator's serial-boot mode
-    text = serial.read_text(errors='replace')
-    m = re.search(r'telephony: start both (-?\d+)', text)
-    if not m or m.group(1) == '0':
-        failures.append(f'telephony: not refused without layer 1 ({m and m.group(0)!r})')
-    if not re.search(r'telephony: off - signal 0', text):
-        failures.append('telephony: no "off" status published')
     phone = Phone(name, board)
     # display-test and key-log, run before this, leave the UI paused.
     if not expect(name, 'fw89 ui-resume', r'ui-resume: OK', failures):
@@ -652,9 +763,16 @@ def run_payload(a, payload_kind, failures):
         if payload_kind == 'fw89' and a.board in NO_CARD:
             card_args = ['--wav']
     channels = 'PMIC,GPIO,MMICIF' if a.board == 's75' else 'PMIC,GPIO'
+    radio_args, tap, sim_state = [], None, rundir.with_name(name + '-sim.bin')
+    if payload_kind == 'fw89':
+        tap = Gsmtap(name)
+        sim_state.unlink(missing_ok=True)
+        radio_args = ['--gsm-gsmtap', tap.host, '--sim-storage', sim_state]
     run(EMU + ['start', name, '--device', f'siemens-{a.board}', '--flash', a.base, '--rw',
-               '--serial', '--wait-serial', '--trace-io', channels, '--trace-time'] + card_args)
+               '--serial', '--wait-serial', '--trace-io', channels, '--trace-time'] + radio_args +
+        card_args)
     before = sha256(a.base)
+    sim_before = sha256(sim_state) if sim_state.exists() else None
     try:
         banner = BANNER.replace('BOARD', a.board)
         if payload_kind == 'bare':
@@ -674,6 +792,10 @@ def run_payload(a, payload_kind, failures):
             check_fw89(name, a.board, rundir, failures, mmc)
     finally:
         emu_ok('stop', name)
+        if tap:
+            tap.stop()
+    if tap:
+        check_air(tap, sim_state, sim_before, failures)
     serial = (rundir / 'serial.log').read_text(errors='replace')
     if 'pmic: refused' in serial:
         failures += [f'refused: {line.strip()}' for line in serial.splitlines()

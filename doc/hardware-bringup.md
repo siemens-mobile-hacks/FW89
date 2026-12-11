@@ -46,6 +46,7 @@ phone on the cable at a time.
 | [D10. Watchdog hang](#d10-watchdog-hang) | **pending** | **pending** |
 | [D11. RTC across sessions](#d11-rtc-across-sessions) | **pending** | **pending** |
 | [D12. Headset](#d12-headset-el71) | not in v1 on the S75 (no traced route, D11) | **pending** |
+| [D13. GSM receive](#d13-gsm-receive-el71-first) | after the EL71 | **pending** (receive only, D38 amended 2026-12-10) |
 | [W1. W2182 probe](#w1-the-probe) | **pending** (T3.2c, D46) | – |
 | [W2. Gated display](#w2-full-fw89-with-the-boost-gate) | **pending**, only after W1 says "held off" | – |
 | [Optional steps](#optional-steps-risk-class-some) | not planned | not planned |
@@ -249,7 +250,7 @@ test, with no PMIC register write at all (only the PM_WADOG pin).
 
 ## D. Full FW89, feature by feature
 
-**Risk *none*** for every step D1–D12: RAM-boot debug build, PMIC writes from the stock-only
+**Risk *none*** for every step D1–D13: RAM-boot debug build, the radio receiving only, PMIC writes from the stock-only
 allow-list, lowest backlight and volume at start, `/data` in RAM (empty at every
 start). One feature per session where possible; end each session as in
 [Ending a session](#ending-a-session-and-hangs).
@@ -430,6 +431,55 @@ The headset and the serial cable share the IO connector, so this runs without a 
    sample from Music. Unplugging the headset pauses playback (D39).
 3. End from the UI (hold the red key).
 
+### D13. GSM receive (EL71 first)
+
+The owner's "let's also build EL71 with GSM on" (D38 amended 2026-12-10). The first time FW89's
+radio runs on a phone. **Risk *none*:** the receiver only. RAM-boot images never transmit and never
+write the SIM ([ramboot.md](ramboot.md), "SIM and radio": FW89's transmit power isn't from the
+phone's own calibration yet, [hw/gsm-l1-calibration.md](hw/gsm-l1-calibration.md) facts 27–29), so
+neither the network nor the SIM learns of the session; the radio's PMIC writes are the stock's own
+four values. The radio is on in every RAM-boot session from now on, D1–D12 included; this step is
+where it is watched. No calls, not even emergency calls, in RAM boot.
+
+1. The phone's own SIM in, as it is with the stock firmware; the owner's normal network in range
+   (best near a window). Load the EL71 debug payload as in [D1](#d1-start).
+2. If the SIM has a PIN, the Enter PIN dialog comes up: type it as on the stock (a wrong PIN costs
+   a try there too; stop after one wrong try).
+3. **Expected,** in about this order, within a minute or two of `fw89_main: ui 0`:
+
+   | Line | Meaning | Printed by |
+   |---|---|---|
+   | `telephony: l1 start 0` | layer 1 up: rails on, TPU, DSP | `services/telephony/src/l1.c:976` |
+   | `telephony: wrote /data/telephony/both.cfg` | the receive-only configuration (in RAM) | `services/telephony/src/telephony.c:258` |
+   | `telephony: start both 0` | the Osmocom stack started | `telephony.c:284` |
+   | `telephony: pin required - signal 0`, then `telephony: pin ok (0 tries)` | only with a PIN | `services/telephony/src/status.c:80, 70` |
+   | `... Done reading SIM card (IMSI=<imsi> ...)` | the SIM was read | Osmocom `layer23/src/common/subscriber.c` |
+   | `telephony: searching - signal 0` | looking for the network | `status.c:80` |
+   | `telephony: fbsb <arfcn> ... outcome=0` | a cell's FCCH and SCH found (debug lines, several are normal) | `l1.c` |
+   | `telephony: unregistered <network> signal <1-4>` | **cell found**, its system information read, camped without registering | `status.c:80` |
+   | `telephony: l1 receive only: request 4 refused` | the GPRS attach's access burst, refused by layer 1: expected | `l1.c:449` |
+   | `sim: refused INS 0x<ins> (read-only, receive only)` | a SIM update refused (the location or the forbidden networks): expected, may not appear | `platform/gsm-l1/gsm_l1.c:178` |
+   | `telephony: l1 requests ... fbsb=<n> ccch_mode=<n> rach=0 dm_est=0 ... \| indications ... data_ind=<n>` | the counts at 1, 5 and 30 s: `data_ind` growing means the cell's blocks are received | `l1.c:1067` |
+
+   It never says `registered` (that needs a transmission). The status bar should show the
+   network's name and signal bars, without service.
+4. Leave it 5 minutes on the idle screen, then `fw89 radio off` → `telephony: radio off`
+   (`l1.c:944`), `radio: off 0` (`services/init/src/debug_cmd.c:161`), `telephony: off - signal
+   0`. Then `fw89 radio on` → `telephony: radio on 0` (`l1.c:963`), `radio: on 0`, and
+   `telephony: unregistered <network> ...` again within about a minute.
+5. End with `fw89 poweroff` ([D9](#d9-switch-off)).
+
+**If anything looks wrong** (a `pmic: refused` line, a hang around `telephony:` lines, heat,
+anything unexpected): `fw89 radio off` at once, then end the session. A `telephony: registered`
+line can't come from a receive-only image: if it appears, `fw89 radio off`, end the session and
+report it.
+
+**Send back:** the whole console log from `boot.sh` to the switch-off; which network the stock
+firmware shows on this phone at the same spot (name, bars); with no cell found after 2 minutes,
+also the output of `fw89 radio` and the last `telephony: l1 requests` and `telephony: fbsb`
+lines. The receive path's gain and frequency correction aren't from the phone's calibration
+either (fact 29), so "no cell found" is a possible first result, and the log says why.
+
 ## W. S75: the W2182 steps
 
 From D46 and D48's update ([hw/w2182.md](hw/w2182.md), "Hardware steps"). Both are risk *none*:
@@ -527,6 +577,7 @@ anything else with `pmic: refused 0x<reg> = 0x<value> (not a stock write)`
 | D3 backlight | LIGHT_ENABLE, LIGHT_PWM1 0x08 up to 0x40, LIGHT_CONTROL 0x3E on, 0x3A off (S75: the boost values only while the W2182 holds the flash LED off) | none |
 | D7, D8 sound | SUPPLY_MODE 0x06, SUPPLY_ENABLE_1 0x1D, the audio gains and switches at the stock's values, GAIN_4_5 between step 2 and the stock's maximum | none (S75 headset: not allowed, never traced) |
 | D9 switch-off | SUPPLY_ENABLE_1 0x0D, LIGHT_CONTROL 0x3A; EL71 POWER 0x14 | S75: `pmic: refused 0x0e = 0x14` |
+| Every full FW89 start, and `fw89 radio on` (D13) | RF_VOLTAGE 0x12, RF_ENABLE 0x01, RF_VOLTAGE 0x1A, RF_ENABLE 0x03 | none |
 
 Any other `pmic: refused` line: note it, stop that feature (the write didn't happen) and report it.
 

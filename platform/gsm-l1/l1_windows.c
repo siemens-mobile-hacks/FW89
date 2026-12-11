@@ -206,7 +206,10 @@ static void tx_events(struct l1_win *w, bool dcs1800, unsigned int ta, bool norm
 	}
 }
 
+/* Receive only (gsm_l1.h): the requests that transmit are refused already; no TXON either way. */
 void l1_win_tx(struct l1_win *w, bool dcs1800, unsigned int timing_advance, bool normal) {
+	if (GSM_L1_RECEIVE_ONLY)
+		return;
 	tx_shift = 0;
 	tx_events(w, dcs1800, (timing_advance & 0x3Fu) * 8u, normal);
 }
@@ -216,6 +219,8 @@ void l1_win_tx(struct l1_win *w, bool dcs1800, unsigned int timing_advance, bool
  * burst's from timeslot 5 on (the window of the frame after carries it: l1_pdch_frame_tx()).
  */
 void l1_win_tx_at(struct l1_win *w, unsigned int tn, bool dcs1800, unsigned int timing_advance) {
+	if (GSM_L1_RECEIVE_ONLY)
+		return;
 	tx_shift = (int32_t)(tn * L1_TS_TICKS) - (tn + 3u >= 8u ? (int32_t)HAL_TPU_FRAME_TICKS : 0);
 	tx_events(w, dcs1800, (timing_advance & 0x3Fu) * 8u, true);
 }

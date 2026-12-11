@@ -20,6 +20,11 @@ void osmo_l1ctl_inproc_set_sink(osmo_l1ctl_sink_t sink, void *data);
  * transport. */
 int osmo_l1ctl_inproc_rx(const uint8_t *msg, size_t len);
 
+/* Tells layer23 the cell is lost (its S_L1CTL_LOSS_IND, raised in its thread before the messages
+ * waiting): camped, it reselects; in a dedicated channel, the RR aborts it. For a layer 1 that was
+ * stopped and started again (fw89 radio off/on). Returns 0 or -ENOTCONN. */
+int osmo_l1ctl_inproc_loss(void);
+
 struct osmo_l1ctl_inproc_stats {
 	uint32_t tx, tx_dropped, rx, rx_dropped;
 };

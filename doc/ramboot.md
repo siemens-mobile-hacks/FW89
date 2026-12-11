@@ -41,7 +41,8 @@ release, 3.24 MB debug; bare 4.8 KB.
 | DSP stream | from FW89's stock region | read in place from the stock firmware: the board overlay's `[dsp] stream` address first, else a search of the stock firmware's area for a stream with an accepted hash, so other firmware versions work too (the owner's S75 v47 has it at 0xA0CBE718, [hw/dsp-boot.md](hw/dsp-boot.md) fact 23) |
 | Memory card | read/write | read/write, the same (D38 amended 2026-12-10; read-only before) |
 | PMIC | every value FW89 needs | **only the stock's values** (below); CHARGE_CONTROL never written |
-| Radio (GSM) | layer 1 and the Osmocom stack | **off**: layer 1 refuses (-ENOTSUP), the stack isn't started, calls are refused with "No network." ("What can still change the phone's state", below) |
+| Radio (GSM) | layer 1 and the Osmocom stack, receive and transmit | **on, receive only** (D38 amended 2026-12-10): the stack finds the network, reads its system information and the SIM, and camps without registering; nothing is transmitted (no RACH, no channel, no location update, no GPRS), the SIM is read-only, and calls are refused. `fw89 radio off` stops layer 1 ("SIM and radio", below) |
+| SIM | read and written by the stack | **read-only**: only commands that read reach the card |
 | Backlight, volume at start | level 5, step 10/12 | level 1 (PWM 0x08), step 2 |
 | `fw89 rww` | yes | no (no flash writer) |
 | Banner | `FW89 … os=nuttx` | `FW89 … os=nuttx ram-boot (flash read-only)` |
@@ -89,6 +90,8 @@ values traced for it)`. Register reads are never refused.
 | 0x04 IRQ_MASK_2 | 40 | boot, both |
 | 0x06 SUPPLY_ENABLE_1 | 0D, 1D | boot (0D, then 1D with audio), switch-off 0D, both |
 | 0x0A SUPPLY_MODE | 06 | boot, both |
+| 0x08 RF_ENABLE | 01, 03 | the radio's start, all three phones (VRF1, then VRF1 and VRF2; pmic-stock-writes S-RF) |
+| 0x0B RF_VOLTAGE | 12, 1A | the radio's start, all three phones (VRF1, then VRF2 too, at 2.85 V; VRF3 level 1) |
 | 0x0C LIGHT_ENABLE | 07; EL71 also 05; S75 05 only while the W2182 holds the flash LED off | light init; backlight on |
 | 0x12, 0x13 LIGHT_PWM1/2 | S75 00-28 and 40; EL71 00-40 | backlight fade and boot peak |
 | 0x14 LIGHT_CONTROL | 3A; EL71 also 3E; S75 3E only while the W2182 holds the flash LED off | boost off; boost on (backlight) |
@@ -361,10 +364,42 @@ The EL71's battery is hard to take out, so every payload can end on its own:
 | Speaker and backlight | start at the lowest level; the highest reachable levels are the stock's own maxima. On the S75 the backlight stays off (below) |
 | Camera flash LED and slider LED (EL71) | their switches are SGOLD2 pins (GPIO 63, 112, 17), put in the stock's rest state, output low, by `hal_light_init()` before the boost can start; the gates have 100K pull-downs too; the emulator test checks the three pins are at rest before LIGHT_CONTROL first enables the boost ([hw/board-el71.md](hw/board-el71.md) facts 63, 64) |
 | Camera flash LED (S75) | its supply is the backlight's boost and its enable the W2182's GPIO3: the boost may start only after GPIO3 was read back as an output driven low (`hal_w2182_hold_flash_off()`, D46), in `hal_light_display()` and in the allow-list; otherwise the W2182 is powered down. The emulator test follows the W2182 bus in the MMICIF trace and fails any LIGHT_CONTROL boost write without that read-back (and, with no W2182 in the emulator, any boost write at all), and checks that MM_EN ends low |
-| SIM and radio | **the radio stays off**: `hal_rf_board_init()` returns -ENOTSUP in RAM-boot builds, and layer 1 (`gsm_l1_start()`) refuses before it touches the DSP, so nothing is received or transmitted and the SIM isn't read (it is reached through layer 1). The telephony service is in the payload (D66) but doesn't start the Osmocom stack without layer 1: the console says `telephony: l1 start -138` and `telephony: start both -138`, the status bar shows no network, and a call or PIN request is refused at once (-ENETDOWN; the dialler says "No network."). Why: the gate came with the layer-1 drivers (de48be7) and no reason is written in that commit or in D38; what the history does show is that the radio's supply writes (PMIC RF_ENABLE 0x08 = 01/03, RF_VOLTAGE 0x0B = 12/1A, stock values per [hw/pmic-stock-writes.md](hw/pmic-stock-writes.md)) are not on the PMIC allow-list above. Not written anywhere, but likely: a phone that registers or transmits changes state outside itself (the network, the SIM's stored location), which D38's risk rule ("battery out and the phone is exactly as before") doesn't plan for. Turning the radio on is the owner's decision |
+| SIM and radio | **receive only** (below): nothing is transmitted and the SIM isn't written, so neither the network nor the SIM learns of the session |
 | GPIOs, DSP, display, SDRAM | volatile, reset with the battery |
 | Serial-switch enable (SERIAL_EN) | never driven by FW89, so the console stays as the boot ROM left it |
 | A hang | the PMIC watchdog switches the phone off as it would on stock (the bare payload ends this way on purpose after 20 heartbeats); take the battery out if it doesn't |
+
+## SIM and radio
+
+The owner asked for GSM on in the RAM-boot images (D38, amended 2026-12-10), so layer 1 and the
+Osmocom stack start as in a flash image, with the radio's rails at the stock's values (RF_VOLTAGE
+0x12, RF_ENABLE 0x01, RF_VOLTAGE 0x1A, RF_ENABLE 0x03, the same four on all three phones,
+[hw/pmic-stock-writes.md](hw/pmic-stock-writes.md) S-RF). **Receive only:** FW89's transmit power
+doesn't follow the network's commanded level and its PA level and ramp are fixed values from the
+emulator's trace, not from the phone's own calibration
+([hw/gsm-l1-calibration.md](hw/gsm-l1-calibration.md) facts 27–29), so a RAM-boot image never
+transmits (`GSM_L1_RECEIVE_ONLY`, `platform/include/platform/gsm_l1.h`):
+
+- **Layer 1** refuses RACH, dedicated channel, uplink data and packet channel requests with
+  -EPERM, and its scheduler programs no transmit window (two layers, each enough alone). The
+  console says `telephony: l1 receive only: request <n> refused` once per kind (4 is the RACH:
+  the GPRS attach asks for one as soon as the SIM is read).
+- **The stack** is configured without location updating and without a PDP context: it finds the
+  cell, reads its system information and the SIM, and camps in limited service. The status is
+  `telephony: unregistered <network> signal <0-4>`; it never says `registered`. A call is refused
+  at once (-ENETUNREACH, the dialler's toast), emergency calls included.
+- **The SIM** is read-only: layer 1 sends the card only SELECT, STATUS, READ BINARY, READ RECORD,
+  SEEK, GET RESPONSE and VERIFY CHV; any other command (an update of the location or the
+  forbidden networks, a PIN change) is answered 98 04 without reaching it and logged once,
+  `sim: refused INS 0x<ins> (read-only, receive only)`. A PIN asked by the card is entered in the
+  UI as on the stock; a wrong PIN costs a try there as it does on the stock.
+
+**`fw89 radio off|on`** (the debug console, flash and RAM-boot images) stops layer 1 under the running stack (the
+TPU and the DSP's GSM work stop: nothing is received or sent, the rails stay at the stock's
+values, as the stock EL71 never turns them off) or starts it again: `radio: off 0`,
+`telephony: radio off`, the status `off` and calls refused -ENETDOWN; `radio: on 0`,
+`telephony: radio on 0`, and the stack searches and camps again within about half a minute.
+`fw89 radio` alone prints the state.
 
 ## Emulator test
 
@@ -382,4 +417,11 @@ LED stays off (EL71: GPIO 63 and 112 never driven high, GPIO 63, 112 and 17 at r
 boost starts; S75: GPIO 63 never driven high, no LIGHT_CONTROL boost write without a W2182
 GPIO3 read-back held low, none at all in the emulator, the W2182 powered down again), that the bare
 payload gives up PM_WADOG after `HB 20`, that `fw89 poweroff` on the EL71 writes POWER = 0x14
-(the emulator doesn't switch off), and that the flash copy is byte-identical afterwards.
+(the emulator doesn't switch off), and that the flash copy is byte-identical afterwards. The
+radio, on every board: layer 1 and the stack start, the SIM is read, the stack camps on the
+built-in cell (`telephony: unregistered 001-01 signal <1-4>`, the cell's blocks received), no
+RACH, channel or uplink data request reaches layer 1, `fw89 radio off` publishes "off" and
+`fw89 radio on` camps again; the built-in cell's GSMTAP copy (`--gsm-gsmtap` on a loopback address
+of the instance's own) holds its downlink and **no uplink burst** from the phone, and the
+emulator's SIM state file (`--sim-storage`) is byte-identical afterwards. A dialled number is
+refused at once (EL71, S68).

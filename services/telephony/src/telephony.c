@@ -28,9 +28,8 @@
  *   telephony: <off|searching|unregistered|registered|roaming> <operator|-> signal <0-4>
  *   telephony: dial refused <-errno>
  *
- * When layer 1 refuses to start (RAM-boot payloads: the radio stays off, doc/ramboot.md), the
- * app is not started: "telephony: start both <-errno>", the status "off", and every call and
- * PIN request answered -ENETDOWN at once (status.c).
+ * When layer 1 refuses to start, the app is not started: "telephony: start both <-errno>", the
+ * status "off", and every call and PIN request answered -ENETDOWN at once (status.c).
  */
 #include <errno.h>
 #include <fcntl.h>
@@ -44,6 +43,7 @@
 
 #include <osmo_exit.h>
 #include <osmo_l1ctl_inproc.h>
+#include <platform/gsm_l1.h>
 #include <telephony/telephony.h>
 
 #include "l1.h"
@@ -67,7 +67,12 @@ int osmo_both_main(int argc, char **argv);
  * (doc/telephony-plan.md). "no location-updating" keeps the stack to receiving.
  *
  * The GPRS side: a PDP context for the internet APN on the stack's TUN device, attached once the
- * SIM is read. */
+ * SIM is read.
+ *
+ * Layer 1 receives only in RAM-boot images (GSM_L1_RECEIVE_ONLY): no location update and no PDP
+ * context, so the stack finds the cell, reads its system information and the SIM, and asks for
+ * no channel. /data is the phone's own FFS there, changed in RAM only, so the file is written at
+ * every start. */
 static const char DEFAULT_CONFIG[] =
 	"ms 1\n"
 	" mncc-handler internal\n"
@@ -75,6 +80,11 @@ static const char DEFAULT_CONFIG[] =
 	" network-selection-mode auto\n"
 	" imei 358900000000890 0\n"
 	" imei-fixed\n"
+#if GSM_L1_RECEIVE_ONLY
+	" no location-updating\n"
+	" support\n"
+	"  no gsm-850\n"
+#else
 	" location-updating\n"
 	" support\n"
 	"  no gsm-850\n"
@@ -82,6 +92,7 @@ static const char DEFAULT_CONFIG[] =
 	"  tun-device fw89tun0\n"
 	"  type-support v4\n"
 	"  no shutdown\n"
+#endif
 	" no shutdown\n";
 
 static int write_default_config(void) {
@@ -216,6 +227,14 @@ static void *report_thread(void *arg) {
 		fflush(stdout);
 	}
 	return NULL;
+}
+
+int telephony_radio(bool on) {
+	return l1_radio(on);
+}
+
+bool telephony_radio_on(void) {
+	return l1_radio_on();
 }
 
 int telephony_start(void) {

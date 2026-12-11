@@ -263,9 +263,23 @@ int gsm_l1_start(gsm_l1_indication_t cb, void *ctx);
 void gsm_l1_stop(void);
 
 /*
+ * Receive only (RAM-boot images, doc/ramboot.md "SIM and radio"): FW89's transmit power doesn't
+ * follow the network's power level and its ramps don't come from the phone's own calibration
+ * (doc/hw/gsm-l1-calibration.md facts 18-21), so nothing is transmitted. RACH_REQ, DM_EST_REQ,
+ * DATA_REQ, PDCH_REQ and PDCH_UL_REQ are refused with -EPERM, the scheduler programs no transmit
+ * window, and the SIM is read-only (gsm_l1_sim()).
+ */
+#ifdef FW89_RAMBOOT
+#define GSM_L1_RECEIVE_ONLY 1
+#else
+#define GSM_L1_RECEIVE_ONLY 0
+#endif
+
+/*
  * Queues a request; the scheduler takes it at a frame start. RESET_REQ puts the scheduler back
  * to idle and is answered by RESET_CONF, the others by their own confirmations. 0, -ENOTCONN
- * before gsm_l1_start(), -ENOBUFS when the queue is full, -EINVAL for an unknown type.
+ * before gsm_l1_start(), -ENOBUFS when the queue is full, -EINVAL for an unknown type, -EPERM for
+ * a transmitting one when GSM_L1_RECEIVE_ONLY.
  */
 int gsm_l1_request(const struct gsm_l1_msg *req);
 /* Waits up to timeout_ms for indications and passes each to the callback: how many. */
@@ -349,6 +363,8 @@ void gsm_l1_tch_trace(struct gsm_l1_tch_trace *out);
  * The SIM: one command APDU (T=0 on hal/sim's line, platform/sim) and its answer. The card is
  * started at the first command; one that fails on the line stops it. Returns the answer's length
  * including SW1 SW2, or a negative errno (-ETIMEDOUT, -EIO, -EINVAL). Blocking; not to be called
- * from gsm_l1_work().
+ * from gsm_l1_work(). When GSM_L1_RECEIVE_ONLY only the commands that read are sent (SELECT,
+ * STATUS, READ BINARY, READ RECORD, SEEK, GET RESPONSE, VERIFY CHV); any other is answered 98 04
+ * (access condition not fulfilled) without reaching the card.
  */
 int gsm_l1_sim(const uint8_t *apdu, size_t len, uint8_t *resp, size_t max);

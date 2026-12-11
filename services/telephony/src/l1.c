@@ -21,6 +21,7 @@
  *              data=<n> param=<n> crypto=<n> neigh_pm=<n> sim=<n> sched_resets=<n> | indications
  *              reset=<n> pm=<n> fbsb=<n> rach=<n> data_conf=<n> data_ind=<n> neigh_pm=<n>
  *   telephony: l1 unsupported <type>, once per type
+ *   telephony: l1 receive only: request <gsm_l1 type> refused, once per type (RAM boot)
  *   telephony: tch tn <n> tsc <n> tch_mode <n> | telephony: tch end facch=<n>/<n> sacch=<n>/<n>
  *              bad=<n> ta=<n> fn=<n>
  */
@@ -31,6 +32,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+#include <unistd.h>
 
 #include <l1ctl_proto.h>
 #include <osmo_l1ctl_inproc.h>
@@ -435,12 +437,17 @@ static void note_unsupported(uint8_t type) {
 }
 
 static int queue(const struct gsm_l1_msg *req) {
+	static uint32_t refused;
 	int ret = gsm_l1_request(req);
 
 	if (ret == 0 && req->type < sizeof(reqs) / sizeof(reqs[0]))
 		reqs[req->type]++;
 	if (ret == -ENOBUFS)
 		dropped++;
+	if (ret == -EPERM && req->type < 32 && !(refused & 1u << req->type)) {
+		refused |= 1u << req->type;
+		printf("telephony: l1 receive only: request %u refused\n", req->type);
+	}
 	return ret;
 }
 
@@ -515,12 +522,24 @@ static void pm_scan(uint16_t from, uint16_t to) {
 	}
 }
 
+/*
+ * fw89 radio off|on (telephony_radio()): the worker stops layer 1 and starts it again under the
+ * running stack. While it is off the stack's power scan waits unanswered (answered at once it
+ * would scan again at once, for as long as the radio is off), a reset is confirmed here, the SIM
+ * still works and every other request is refused. Back on, a scan that was waiting or cut off
+ * is asked of the layer again; otherwise layer23 is told the cell is lost, and it searches again
+ * (camped: a reselection; searching: the next channel).
+ */
+static pthread_mutex_t radio_lock = PTHREAD_MUTEX_INITIALIZER; /* the session vs the requests */
+static volatile bool radio_wanted = true;
+static volatile bool radio_up;  /* the layer's session runs (radio_lock) */
+static bool pm_waiting;         /* a scan to ask again when the radio is back (radio_lock) */
+static uint16_t pm_from, pm_to; /* the stack's last scan */
+
+static int request(const uint8_t *msg, size_t len);
 
 static int from_l23(void *data, const uint8_t *msg, size_t len) {
-	const struct l1ctl_hdr *h = (const struct l1ctl_hdr *)msg;
-	const uint8_t *p = h->data;
-	size_t n = len - sizeof(*h);
-	struct gsm_l1_msg m;
+	int ret;
 
 	(void)data;
 	pthread_mutex_lock(&lock);
@@ -529,6 +548,39 @@ static int from_l23(void *data, const uint8_t *msg, size_t len) {
 	pthread_mutex_unlock(&lock);
 	if (started < 0)
 		return -ENOTCONN;
+	pthread_mutex_lock(&radio_lock);
+	ret = request(msg, len);
+	pthread_mutex_unlock(&radio_lock);
+	return ret;
+}
+
+static int request_radio_off(const struct l1ctl_hdr *h, size_t n) {
+	switch (h->msg_type) {
+	case L1CTL_PM_REQ:
+		if (n < sizeof(struct l1ctl_pm_req))
+			return -EINVAL;
+		pm_from = ntohs(((const struct l1ctl_pm_req *)h->data)->range.band_arfcn_from);
+		pm_to = ntohs(((const struct l1ctl_pm_req *)h->data)->range.band_arfcn_to);
+		pm_waiting = true;
+		return 0;
+	case L1CTL_RESET_REQ:
+		if (n < sizeof(struct l1ctl_reset))
+			return -EINVAL;
+		send_l23(L1CTL_RESET_CONF, 0, h->data, sizeof(struct l1ctl_reset));
+		return 0;
+	default:
+		return -ENETDOWN;
+	}
+}
+
+static int request(const uint8_t *msg, size_t len) {
+	const struct l1ctl_hdr *h = (const struct l1ctl_hdr *)msg;
+	const uint8_t *p = h->data;
+	size_t n = len - sizeof(*h);
+	struct gsm_l1_msg m;
+
+	if (!radio_up && h->msg_type != L1CTL_SIM_REQ)
+		return request_radio_off(h, n);
 	memset(&m, 0, sizeof(m));
 	m.type = 0xFF;
 	if (reset_held && h->msg_type != L1CTL_RESET_REQ && h->msg_type != L1CTL_FBSB_REQ)
@@ -573,8 +625,9 @@ static int from_l23(void *data, const uint8_t *msg, size_t len) {
 	case L1CTL_PM_REQ:
 		if (n < sizeof(struct l1ctl_pm_req))
 			return -EINVAL;
-		pm_scan(ntohs(((const struct l1ctl_pm_req *)p)->range.band_arfcn_from),
-		        ntohs(((const struct l1ctl_pm_req *)p)->range.band_arfcn_to));
+		pm_from = ntohs(((const struct l1ctl_pm_req *)p)->range.band_arfcn_from);
+		pm_to = ntohs(((const struct l1ctl_pm_req *)p)->range.band_arfcn_to);
+		pm_scan(pm_from, pm_to);
 		return 0;
 	case L1CTL_FBSB_REQ: {
 		const struct l1ctl_fbsb_req *req = (const struct l1ctl_fbsb_req *)p;
@@ -870,10 +923,52 @@ static int from_l23(void *data, const uint8_t *msg, size_t len) {
 
 static volatile bool stopping; /* l1_stop() seen by the worker */
 
+static void radio_off(void) {
+	struct l1ctl_reset res = {.type = reset_type};
+
+	pthread_mutex_lock(&radio_lock);
+	gsm_l1_stop();
+	radio_up = false;
+	if (pm_parts > 0)
+		pm_waiting = true;
+	pm_parts = 0;
+	/* Resets held for a search are confirmed: the layer is reset now. */
+	for (unsigned int i = 0; reset_held && i < held_resets; i++)
+		send_l23(L1CTL_RESET_CONF, 0, &res, sizeof(res));
+	reset_held = false;
+	held_resets = 0;
+	pdch_tn = GSM_L1_PDCH_NONE;
+	ul_slotmask = dl_slotmask = 0;
+	pthread_mutex_unlock(&radio_lock);
+	telephony_status_radio(false);
+	printf("telephony: radio off\n");
+	fflush(stdout);
+}
+
+static void radio_on(void) {
+	int ret;
+
+	pthread_mutex_lock(&radio_lock);
+	ret = gsm_l1_start(on_ind, NULL);
+	radio_up = ret == 0;
+	if (radio_up && pm_waiting) {
+		pm_waiting = false;
+		pm_scan(pm_from, pm_to);
+	} else if (radio_up) {
+		(void)osmo_l1ctl_inproc_loss();
+	}
+	pthread_mutex_unlock(&radio_lock);
+	if (radio_up)
+		telephony_status_radio(true);
+	printf("telephony: radio on %d\n", ret);
+	fflush(stdout);
+}
+
 static void *worker(void *arg) {
 	int ret = gsm_l1_start(on_ind, NULL);
 
 	(void)arg;
+	radio_up = ret == 0;
 	pthread_mutex_lock(&lock);
 	started = ret == 0 ? 1 : ret;
 	pthread_cond_broadcast(&ready);
@@ -882,12 +977,44 @@ static void *worker(void *arg) {
 	fflush(stdout);
 	if (ret != 0)
 		return NULL;
-	while (!stopping)
-		gsm_l1_work(WORK_MS);
-	gsm_l1_stop();
+	while (!stopping) {
+		if (radio_wanted != radio_up) {
+			bool was_up = radio_up;
+
+			if (radio_up)
+				radio_off();
+			else
+				radio_on();
+			if (radio_up == was_up) /* the layer did not start again: wait for the next switch */
+				radio_wanted = radio_up;
+		} else if (radio_up) {
+			gsm_l1_work(WORK_MS);
+		} else {
+			usleep(WORK_MS * 1000);
+		}
+	}
+	if (radio_up)
+		gsm_l1_stop();
 	printf("telephony: l1 stop\n");
 	fflush(stdout);
 	return NULL;
+}
+
+int l1_radio(bool on) {
+	pthread_mutex_lock(&lock);
+	int ret = started;
+	pthread_mutex_unlock(&lock);
+	if (ret <= 0 || stopping)
+		return ret < 0 ? ret : -ENOTCONN;
+	radio_wanted = on;
+	/* The worker sees it within a work turn (WORK_MS). */
+	for (unsigned int i = 0; i < 3u * WORK_MS / 50u && radio_up != on; i++)
+		usleep(50 * 1000);
+	return radio_up == on ? 0 : -EIO;
+}
+
+bool l1_radio_on(void) {
+	return started > 0 && !stopping && radio_up;
 }
 
 void l1_stop(void) {

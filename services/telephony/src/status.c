@@ -5,8 +5,9 @@
  * changes; the PIN and call requests are answered as they come, in between.
  *
  * A dial is refused at once unless the phone is registered: -ENOTCONN while the stack has not
- * started, -ENETUNREACH without a network. With layer 1 down (radio_off: RAM-boot payloads) no
- * stack runs; the status is published once as "off" and every request is answered -ENETDOWN.
+ * started, -ENETUNREACH without a network. With layer 1 down (radio_off: it refused to start, or
+ * fw89 radio off stopped it) the status is published as "off" and every request is answered
+ * -ENETDOWN.
  * Nothing the UI asks waits for a stack that cannot answer.
  */
 #include <errno.h>
@@ -34,7 +35,11 @@ static bool have_last;
 static struct telephony_call last_call;
 static bool have_last_call;
 static struct bus *bus;
-static bool radio_off;
+static volatile bool radio_off;
+
+void telephony_status_radio(bool on) {
+	radio_off = !on;
+}
 
 int telephony_status(struct telephony_status *out) {
 	struct l23_status l23;

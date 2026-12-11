@@ -1,9 +1,19 @@
 /* SPDX-License-Identifier: MIT */
 #pragma once
 
+#include <stdbool.h>
+#include <stdint.h>
+
 /* Starts the telephony stack in its own thread (FW89_TELEPHONY builds only). Returns 0 or a
  * negative errno. */
 int telephony_start(void);
+
+/* fw89 radio off|on (the debug console): layer 1 stopped under the running stack, the status
+ * "off" and calls refused; or started again, and the stack searches for the network. 0 or a
+ * negative errno (-ENOTCONN: layer 1 never started). */
+int telephony_radio(bool on);
+/* Layer 1 runs (the radio is on). */
+bool telephony_radio_on(void);
 
 /*
  * The registration, for the UI and apps: services/telephony publishes it on

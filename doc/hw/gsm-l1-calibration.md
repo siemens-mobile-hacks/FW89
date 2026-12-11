@@ -74,6 +74,18 @@ size, offset; flag C0FFFFFF marks the live entry), and the accesses confirmed in
 | 25 | **AGC on EL71**: RF variant (DAT_A8EA2F7A, set by the HD155153NP driver at registration) is always 0, so the variant-1 blocks (16–26, 156, 157) are never requested; facts 3–5 describe variant 0 (format version 0x10; versions 10–15 are the old CX75 format). The AGC temperature compensation uses AMC channel 3 with thresholds in firmware, not EEPROM. **EELITE 299** (absent): the band mask, default 0x1B; bits 0 and 1 are checked in the AGC (`rf_load_band_mask` A0982340). On GSM 850 the EL71 neither registers nor transmits (no ramp build in 240 s): the band is switched off by the band settings, so without APC block 4 nothing is transmitted. | el71 | `gsm-creg` on GSM 900, DCS 1800, PCS 1900, GSM 850 |
 | 26 | **Not calibration**: EELITE 65 (version 6, 0x18) the DSP start parameters (A09852CA, MODEM clock client); EELITE 143 `MON_CR1..4` and the PCL routes (`pcl_monitor_initialize`); EEFULL 5005, 5028, 5029, 5037, 5038, 5079, 5097, 5417 protocol-stack data (module `pmdata`, A0940D8E). While in a network (`gsm-ppp`) the GSM stack wrote no calibration block; every EEFULL write came from other modules. The emulator's stock run `e2e/gsm-ppp` (`tools/unit.py -d siemens-el71 -f EL71.bin -u e2e/gsm-ppp`: AT over the serial port, GPRS attach, PPP, ping, HTTP 200) passes on the built-in cell at ARFCN 512: 153 ramp builds, one PDCH. | el71 | Ghidra; emulator e2e |
 
+### FW89's transmitter (2026-12-10)
+
+What FW89's layer 1 sends when it transmits, and where each value comes from. Checked for the
+radio in RAM boot (D38, amended 2026-12-10): **none of it comes from the phone's own calibration,
+so RAM-boot images receive only** ([../ramboot.md](../ramboot.md), "SIM and radio").
+
+| # | Fact | Phones | Source | Confidence |
+|---|---|---|---|---|
+| 27 | **Power level:** the network's commanded power (L1CTL_PARAM_REQ `tx_power`, the SACCH's ordered level) reaches layer 1 as `GSM_L1_PARAM_REQ` and is stored in `l1.dm_power`, which nothing reads. No PCL is turned into a ramp or an APC level, and no band limit is applied. | el71, s75, s68 | `platform/gsm-l1/l1_sched.c` (`GSM_L1_PARAM_REQ`), `l1_internal.h` (`dm_power`) | from FW89 code |
+| 28 | **The PA level and ramp:** every transmit window sends one fixed telegram R3 = 0x3F81 (three bytes; the S68 R3 alone, one byte), the value seen in the emulator trace T-EL71-IDLE with every transmit channel telegram ([gsm-l1-rf.md](gsm-l1-rf.md) facts 7, 9), and the TPU's ramp strobes (decoder 10, RF triggers 48 and 49, decoder 22 at fixed ticks). No APC DAC table or ramp profile (blocks 1–7 of version 'K', facts 18–19) is read or written to the DSP or the TPU; where the ramp shape and the PA level come from on the phone is open ([gsm-l1-rf.md](gsm-l1-rf.md) open question 1). The emulator's RF model has no PA, so it accepts any of this. | el71, s75, s68 | `hal/src/rf/rf.c` (`hal_rf_transmit_aux()`), `platform/gsm-l1/l1_windows.c` (`tx_events()`) | from FW89 code |
+| 29 | **Receive calibration:** FW89 reads no RF block of EELITE or EEFULL either (facts 1–6): the gain, AGC and AFC values are fixed in the code. The only EELITE block FW89 reads is the battery's (67, `platform/power/power.c`). | el71, s75, s68 | `platform/` (`eelite_find` users) | from FW89 code |
+
 ## Sequence
 
 Receive calibration, as the bsp applies it:

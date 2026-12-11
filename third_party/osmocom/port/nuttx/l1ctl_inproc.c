@@ -13,6 +13,7 @@
  */
 #include <errno.h>
 #include <pthread.h>
+#include <stdbool.h>
 #include <stdint.h>
 #include <string.h>
 #include <sys/eventfd.h>
@@ -22,9 +23,11 @@
 #include <osmocom/bb/common/l1l2_interface.h>
 #include <osmocom/bb/common/logging.h>
 #include <osmocom/bb/common/ms.h>
+#include <osmocom/bb/common/osmocom_data.h>
 #include <osmocom/bb/common/sim.h>
 #include <osmocom/core/msgb.h>
 #include <osmocom/core/select.h>
+#include <osmocom/core/signal.h>
 
 #include "osmo_l1ctl_inproc.h"
 #include "osmo_l23_call.h"
@@ -42,6 +45,7 @@ static struct osmocom_ms *rx_ms;
 static osmo_l1ctl_sink_t sink;
 static void *sink_data;
 static struct osmo_l1ctl_inproc_stats stats;
+static bool loss_pending;
 
 /* Weak: only the "both" build has more than layer23's own user of the layer (the mobile RR and
  * the packet FSM, port/nuttx/l23_gprs.c), which must tell their channel requests apart. Called
@@ -89,11 +93,33 @@ int osmo_l1ctl_inproc_rx(const uint8_t *msg, size_t len) {
 	return 0;
 }
 
+int osmo_l1ctl_inproc_loss(void) {
+	int fd;
+
+	pthread_mutex_lock(&lock);
+	fd = efd.fd;
+	if (fd >= 0)
+		loss_pending = true;
+	pthread_mutex_unlock(&lock);
+	if (fd < 0)
+		return -ENOTCONN;
+	eventfd_write(fd, 1);
+	return 0;
+}
+
 static int efd_cb(struct osmo_fd *ofd, unsigned int what) {
 	eventfd_t count;
+	bool loss;
 
 	(void)what;
 	eventfd_read(ofd->fd, &count);
+	pthread_mutex_lock(&lock);
+	loss = loss_pending;
+	loss_pending = false;
+	pthread_mutex_unlock(&lock);
+	/* What layer23's l1ctl.c raises itself when the paging blocks stop decoding. */
+	if (loss)
+		osmo_signal_dispatch(SS_L1CTL, S_L1CTL_LOSS_IND, rx_ms);
 	for (;;) {
 		struct msgb *msg = msgb_alloc_headroom(MSG_MAX + HEADROOM, HEADROOM, "l1ctl rx");
 		uint16_t n;

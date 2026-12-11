@@ -685,6 +685,24 @@ a flash image does; card writes are no longer an optional step. The read-only ca
 of D38 stands: a RAM-boot image never writes the phone's flash (no flash write or erase code,
 the whole flash mapped read-only, the stock-only PMIC allow-list).
 
+*Amended 2026-12-10 (owner): "let's also build EL71 with GSM on".* RAM-boot images start the
+radio: layer 1 and the Osmocom stack run as in a flash image, on every board (one image per board
+and build type, D66, so no GSM variant). The radio's rails are written with the stock's four
+values only, the same on the EL71, S75 and S68 (RF_VOLTAGE 0x12 and 0x1A, RF_ENABLE 0x01 and
+0x03, traced on a network start, [hw/pmic-stock-writes.md](hw/pmic-stock-writes.md) S-RF); the
+SIM's supply was already on the list (SUPPLY_ENABLE_1 0x0D). **Receive only, for now:** FW89's
+transmit power doesn't follow the network's commanded level and its PA level and ramp are fixed
+values from the emulator, not the phone's own calibration
+([hw/gsm-l1-calibration.md](hw/gsm-l1-calibration.md) facts 27–29), so a RAM-boot image transmits
+nothing (layer 1 refuses every transmitting request and programs no transmit window) and doesn't
+write the SIM (only reading commands reach it). It finds the network, reads the system information
+and the SIM and camps without registering; calls are refused. This keeps D38's risk rule: battery
+out, and the phone, the SIM and the network's records are as before. Transmitting needs the
+transmit power from the phone's own EEPROM blocks, the way the stock builds it (G6), and the
+owner's go. `fw89 radio off|on` on the debug console stops and restarts layer 1 without a rebuild.
+The rest of D38 stands (no flash write or erase code, the flash mapped read-only,
+`check_flash_free` passes).
+
 ## D39. Audio service (T5.2)
 
 *Coordinator, 2026-12-06, from T5.2's report and `doc/audiod.md`; extends D29:*

@@ -146,6 +146,23 @@ static int call_cmd(int argc, char *argv[]) {
 }
 #endif
 
+#ifdef FW89_TELEPHONY
+/* radio [on|off]: layer 1 stopped or started again under the running stack, without a rebuild
+   (the owner's way out on hardware, doc/hardware-bringup.md). "radio: <on|off> <0|-errno>". */
+static int radio_cmd(int argc, char *argv[]) {
+	int ret = 0;
+
+	if (argc == 2 && (strcmp(argv[1], "on") == 0 || strcmp(argv[1], "off") == 0))
+		ret = telephony_radio(strcmp(argv[1], "on") == 0);
+	else if (argc != 1) {
+		printf("radio: usage radio [on|off]\n");
+		return -1;
+	}
+	printf("radio: %s %d\n", telephony_radio_on() ? "on" : "off", ret);
+	return ret;
+}
+#endif
+
 /* screen: the command draws or reads keys itself, so the UI stops drawing and taking keys
    first (until "fw89 ui-resume"). */
 static const struct {
@@ -184,6 +201,7 @@ static const struct {
 #ifdef FW89_TELEPHONY
         {"sim-pin", sim_pin_cmd, false},
         {"call", call_cmd, false},
+        {"radio", radio_cmd, false},
 #endif
 };
 

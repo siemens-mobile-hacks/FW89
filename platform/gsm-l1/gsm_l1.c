@@ -32,11 +32,6 @@ int gsm_l1_start(gsm_l1_indication_t cb, void *ctx) {
 		return -EBUSY;
 	if (!cb)
 		return -EINVAL;
-#ifdef FW89_RAMBOOT
-	/* No radio in RAM-boot images (hal_rf_board_init() refuses): refused before the DSP and the
-	 * mixed-signal PLL are touched, which a later refusal would leave set up. */
-	return -ENOTSUP;
-#endif
 	memset(&l1, 0, sizeof(l1));
 	api.cb = cb;
 	api.ctx = ctx;
@@ -84,19 +79,22 @@ int gsm_l1_request(const struct gsm_l1_msg *req) {
 	if (!api.up)
 		return -ENOTCONN;
 	switch (req->type) {
+		case GSM_L1_RACH_REQ:
+		case GSM_L1_DM_EST_REQ:
+		case GSM_L1_DATA_REQ:
+		case GSM_L1_PDCH_REQ:
+		case GSM_L1_PDCH_UL_REQ:
+			if (GSM_L1_RECEIVE_ONLY)
+				return -EPERM;
+			return l1_ring_put(&l1.req, req) ? 0 : -ENOBUFS;
 		case GSM_L1_RESET_REQ:
 		case GSM_L1_PM_REQ:
 		case GSM_L1_FBSB_REQ:
 		case GSM_L1_CCCH_MODE_REQ:
-		case GSM_L1_RACH_REQ:
-		case GSM_L1_DM_EST_REQ:
 		case GSM_L1_DM_REL_REQ:
-		case GSM_L1_DATA_REQ:
 		case GSM_L1_PARAM_REQ:
 		case GSM_L1_CRYPTO_REQ:
 		case GSM_L1_NEIGH_PM_REQ:
-		case GSM_L1_PDCH_REQ:
-		case GSM_L1_PDCH_UL_REQ:
 			return l1_ring_put(&l1.req, req) ? 0 : -ENOBUFS;
 		default:
 			return -EINVAL;
@@ -151,6 +149,16 @@ void gsm_l1_tch_trace(struct gsm_l1_tch_trace *out) {
 	                                 .ta = l1.tch_stat.ta};
 }
 
+/* The SIM commands that only read (receive only, gsm_l1.h). */
+static bool sim_reads(uint8_t ins) {
+	static const uint8_t READS[] = {0xA4, 0xF2, 0xB0, 0xB2, 0xA2, 0xC0, 0x20};
+
+	for (unsigned int i = 0; i < sizeof(READS); i++)
+		if (READS[i] == ins)
+			return true;
+	return false;
+}
+
 /*
  * The SIM card: platform/sim's T=0 exchange on hal/sim's line, the card started at the first
  * command (the ATR takes about 25 ms). A card that doesn't answer stays absent until the next
@@ -158,9 +166,21 @@ void gsm_l1_tch_trace(struct gsm_l1_tch_trace *out) {
  */
 int gsm_l1_sim(const uint8_t *apdu, size_t len, uint8_t *resp, size_t max) {
 	static bool started;
+	static uint32_t refused[256 / 32];
 	struct sim_atr atr;
 	int ret;
 
+	if (GSM_L1_RECEIVE_ONLY && len >= 2 && !sim_reads(apdu[1])) {
+		if (max < 2)
+			return -ENOSPC;
+		if (!(refused[apdu[1] / 32] & 1u << apdu[1] % 32)) {
+			refused[apdu[1] / 32] |= 1u << apdu[1] % 32;
+			hal_log(HAL_LOG_WARN, "sim: refused INS 0x%02X (read-only, receive only)", apdu[1]);
+		}
+		resp[0] = 0x98;
+		resp[1] = 0x04;
+		return 2;
+	}
 	if (!started) {
 		ret = sim_start(&atr);
 		if (ret != 0)
