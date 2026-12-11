@@ -28,7 +28,6 @@ FILES = [HERE / "gsm_l1_test.c", HERE / "pcm_stub.c", HERE.parent / "gsm-sync" /
          PLATFORM / "dsp" / "sha256.c", PLATFORM / "dsp" / "personality.c",
          PLATFORM / "dsp" / "flac.c",
          PLATFORM / "pmic" / "route.c",
-         PLATFORM / "cpu" / "cpu.c", PLATFORM / "cpu" / "cpu_policy.c",
          *(PLATFORM / "gsm-l1").glob("*.c")]
 
 

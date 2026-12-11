@@ -24,11 +24,21 @@ static void ready(void) {
 	}
 }
 
+/* With IRQ masked: switches the running clock when a change of the policy moved it. */
+static void apply(enum cpu_level was) {
+	enum cpu_level run = cpu_policy_run(&g_policy);
+
+	if (run != was)
+		hal_clock_run((enum hal_clock_level)run);
+}
+
 void cpu_request(enum cpu_client client, enum cpu_level min) {
 	hal_irqstate_t state = hal_irq_save();
 
 	ready();
+	enum cpu_level was = cpu_policy_run(&g_policy);
 	cpu_policy_request(&g_policy, client, min);
+	apply(was);
 	hal_irq_restore(state);
 }
 
@@ -48,9 +58,10 @@ int cpu_max_set(enum cpu_level max) {
 	hal_irqstate_t state = hal_irq_save();
 
 	ready();
+	enum cpu_level was = cpu_policy_run(&g_policy);
 	bool ok = cpu_policy_set_max(&g_policy, max);
 	if (ok)
-		hal_clock_run((enum hal_clock_level)max);
+		apply(was);
 	hal_irq_restore(state);
 	return ok ? 0 : -EINVAL;
 }
@@ -67,7 +78,7 @@ void cpu_stats(struct cpu_stats *out) {
 	for (int i = 0; i < CPU_CLIENTS; i++)
 		out->request[i] = g_policy.request[i];
 	out->on = g_policy.on;
-	out->max = g_policy.max;
+	out->max = g_policy.run;
 	out->cap = g_policy.max;
 	out->now_us = hal_time_us();
 	hal_irq_restore(state);
@@ -80,7 +91,7 @@ void cpu_stats_snapshot(struct cpu_snapshot *out) {
 	out->since_us = g_policy.stats.since_us;
 	for (int i = 0; i < CPU_LEVELS; i++)
 		out->wait_us[i] = g_policy.stats.level[i].wait_us;
-	out->max = g_policy.max;
+	out->max = g_policy.run;
 	out->now_us = hal_time_us();
 	hal_irq_restore(state);
 }

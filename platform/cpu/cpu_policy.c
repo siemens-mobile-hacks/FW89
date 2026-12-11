@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: MIT */
-#include <string.h>
+#include <stddef.h>
 
 #include "cpu_policy.h"
 
@@ -9,8 +9,9 @@ static void update(struct cpu_policy *p) {
 	for (int i = 0; i < CPU_CLIENTS; i++)
 		if (p->request[i] > level)
 			level = p->request[i];
-	if (!p->on || level > p->max)
-		level = p->max;
+	p->run = p->request[CPU_CLIENT_SIM] > p->max ? p->request[CPU_CLIENT_SIM] : p->max;
+	if (!p->on || level > p->run)
+		level = p->run;
 	p->level = level;
 }
 
@@ -48,6 +49,10 @@ enum cpu_level cpu_policy_level(const struct cpu_policy *p) {
 	return (enum cpu_level)p->level;
 }
 
+enum cpu_level cpu_policy_run(const struct cpu_policy *p) {
+	return (enum cpu_level)p->run;
+}
+
 void cpu_policy_account(struct cpu_policy *p, enum cpu_level used, uint32_t down_us,
         uint32_t wait_us, uint32_t up_us) {
 	if ((unsigned)used >= CPU_LEVELS)
@@ -60,12 +65,15 @@ void cpu_policy_account(struct cpu_policy *p, enum cpu_level used, uint32_t down
 		s->worst_down_us = down_us;
 	if (up_us > s->worst_up_us)
 		s->worst_up_us = up_us;
-	if (used != p->max)
+	if (used != p->run)
 		p->stats.switches++;
 }
 
 void cpu_policy_reset(struct cpu_policy *p, uint64_t now_us) {
-	memset(&p->stats, 0, sizeof(p->stats));
+	/* By hand: os/bare, which links platform/sim with this, has no libc. */
+	unsigned char *b = (unsigned char *)&p->stats;
+	for (size_t i = 0; i < sizeof(p->stats); i++)
+		b[i] = 0;
 	p->stats.since_us = now_us;
 }
 
@@ -106,7 +114,7 @@ const char *cpu_level_name(enum cpu_level level) {
 }
 
 const char *cpu_client_name(enum cpu_client client) {
-	static const char *const names[CPU_CLIENTS] = {"audio", "l1", "java"};
+	static const char *const names[CPU_CLIENTS] = {"audio", "l1", "java", "sim"};
 
 	return (unsigned)client < CPU_CLIENTS ? names[client] : "?";
 }

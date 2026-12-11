@@ -15,6 +15,7 @@
 
 #include <hal/os.h>
 #include <hal/sim.h>
+#include <platform/cpu.h>
 #include <platform/sim.h>
 
 /* Timeouts: the ATR's first byte comes within 40 000 clocks of the reset (12.3 ms at 3.25 MHz;
@@ -44,6 +45,11 @@ static void lock_take(void) {
 		lock_ready = true;
 	}
 	hal_mutex_lock(&lock);
+}
+
+/* An exchange with the card runs at 104 MHz or more, whatever the cap (D70, "The cap"). */
+static void exchange(bool on) {
+	cpu_request(CPU_CLIENT_SIM, on ? CPU_LEVEL_104M : CPU_LEVEL_6M5);
 }
 
 /* ---- the ATR ---- */
@@ -274,6 +280,7 @@ int sim_start(struct sim_atr *atr) {
 		return 0;
 	}
 	status.starts++;
+	exchange(true);
 	hal_sim_init();
 	for (unsigned int i = 0; i < SIM_ATTEMPTS; i++) {
 		if (i > 0) {
@@ -288,6 +295,7 @@ int sim_start(struct sim_atr *atr) {
 	}
 	if (ret != 0)
 		hal_sim_off();
+	exchange(false);
 	status.err = ret;
 	up = ret == 0;
 	log_change();
@@ -339,6 +347,7 @@ int sim_apdu(const uint8_t *apdu, size_t len, uint8_t *resp, size_t max) {
 	if (!up)
 		return -ENOTCONN;
 	lock_take();
+	exchange(true);
 
 	ins = apdu[1];
 	/* The header, then data to send (cases 3 and 4) or data to expect (case 2). */
@@ -418,6 +427,7 @@ int sim_apdu(const uint8_t *apdu, size_t len, uint8_t *resp, size_t max) {
 		goto out;
 	}
 out:
+	exchange(false);
 	hal_mutex_unlock(&lock);
 	return ret;
 }

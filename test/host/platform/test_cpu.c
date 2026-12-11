@@ -80,6 +80,36 @@ static void test_max(void) {
 	CHECK_INT(p.stats.switches, 1);
 }
 
+/* The SIM's request lifts the running clock above a lower cap for its exchange, and only it. */
+static void test_sim_lift(void) {
+	struct cpu_policy p;
+
+	cpu_policy_init(&p, 0);
+	CHECK_INT(cpu_policy_run(&p), CPU_LEVEL_208M);
+	CHECK(cpu_policy_set_max(&p, CPU_LEVEL_52M));
+	CHECK_INT(cpu_policy_run(&p), CPU_LEVEL_52M);
+	cpu_policy_request(&p, CPU_CLIENT_L1, CPU_LEVEL_104M);
+	CHECK_INT(cpu_policy_run(&p), CPU_LEVEL_52M);
+	CHECK_INT(cpu_policy_level(&p), CPU_LEVEL_52M);
+	cpu_policy_request(&p, CPU_CLIENT_SIM, CPU_LEVEL_104M);
+	CHECK_INT(cpu_policy_run(&p), CPU_LEVEL_104M);
+	CHECK_INT(cpu_policy_level(&p), CPU_LEVEL_104M);
+	/* A wait at the lifted clock is no switch. */
+	cpu_policy_account(&p, CPU_LEVEL_104M, 0, 100, 0);
+	CHECK_INT(p.stats.switches, 0);
+	cpu_policy_request(&p, CPU_CLIENT_SIM, CPU_LEVEL_6M5);
+	CHECK_INT(cpu_policy_run(&p), CPU_LEVEL_52M);
+	CHECK_INT(cpu_policy_level(&p), CPU_LEVEL_52M);
+	/* Under a higher cap the lift changes nothing but the waits' floor. */
+	CHECK(cpu_policy_set_max(&p, CPU_LEVEL_208M));
+	cpu_policy_request(&p, CPU_CLIENT_L1, CPU_LEVEL_6M5);
+	cpu_policy_request(&p, CPU_CLIENT_SIM, CPU_LEVEL_104M);
+	CHECK_INT(cpu_policy_run(&p), CPU_LEVEL_208M);
+	CHECK_INT(cpu_policy_level(&p), CPU_LEVEL_104M);
+	cpu_policy_set_on(&p, false);
+	CHECK_INT(cpu_policy_level(&p), CPU_LEVEL_208M);
+}
+
 static void test_counts(void) {
 	struct cpu_policy p;
 
@@ -199,6 +229,7 @@ int main(void) {
 	test_requests();
 	test_switch();
 	test_max();
+	test_sim_lift();
 	test_counts();
 	test_load();
 	test_names();

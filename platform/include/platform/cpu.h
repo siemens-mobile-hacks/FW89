@@ -4,7 +4,8 @@
  * user's cap (D65: 104 MHz as the stock S68/S75, or 52); the idle thread waits for interrupts at
  * the lowest level allowed and is back at the running clock before any interrupt handler runs. A
  * service that needs a higher level while idle holds a request; the highest request wins, never
- * above the cap. Internal to the firmware: not in the SDK.
+ * above the running clock. The SIM's request also lifts the running clock above a lower cap for
+ * the length of an exchange. Internal to the firmware: not in the SDK.
  */
 #pragma once
 
@@ -24,6 +25,7 @@ enum cpu_client {
 	CPU_CLIENT_AUDIO,
 	CPU_CLIENT_L1,
 	CPU_CLIENT_JAVA,
+	CPU_CLIENT_SIM, /* raises the running clock too, not only the waits */
 	CPU_CLIENTS
 };
 
@@ -53,7 +55,7 @@ struct cpu_stats {
 	uint32_t switches; /* waits below the running clock: each is a switch down and one up */
 	uint8_t request[CPU_CLIENTS];
 	bool on;
-	uint8_t max; /* enum cpu_level: the running clock */
+	uint8_t max; /* enum cpu_level: the running clock, the cap or the SIM's lift above it */
 	uint8_t cap; /* enum cpu_level: the user's cap */
 };
 
@@ -66,11 +68,11 @@ struct cpu_snapshot {
 	uint64_t since_us; /* the counts' start: a reset in between changes it */
 	uint64_t now_us;
 	uint64_t wait_us[CPU_LEVELS];
-	uint8_t max; /* the running clock: the cap at the snapshot */
+	uint8_t max; /* the running clock at the snapshot: the cap, or the SIM's lift */
 };
 
 struct cpu_load {
-	uint32_t khz; /* the average CPU clock: running at b's cap, each wait at its level */
+	uint32_t khz; /* the average CPU clock: running at b's running clock, each wait at its level */
 	uint8_t pct;  /* the time not waiting, 0-100 */
 };
 
