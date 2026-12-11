@@ -380,9 +380,33 @@ telephony stack, its layer 1 is camped on the DSP while a FLAC file plays. In th
 (check of 2026-12-10, EL71) the first file decoded 21 frames on the DSP, then a FLAC_RUN answer
 came back wrong (`dsp: flac decoder off after error -5`, -EIO), and every later frame was refused
 and decoded by dr_flac. The PCM stays correct (the hashes match); the ARM pays for the decoding.
-Not yet known: whether the layer 1's commands and FLAC_RUN share a pipe slot or the shared RAM
-window, or whether the layer 1's interrupts make a slice run past its budget. The row stays red
-until this is fixed.
+The row stays red until this is fixed.
+
+*Investigated 2026-12-10 (EL71, emulator, `test/emu/flac_dsp_test.py`):* the first error comes
+right after layer 1 starts (`Tx PM Req`). Two collisions with layer 1 are certain, and fixing both
+is not enough:
+- **Pipe 0.** FLAC's WRITE_DSP, FLAC_FRAME and FLAC_RUN go through `dsp_pipe_command` on pipe 0,
+  which layer 1 also uses from its frame interrupt (`dsp_irq_send`, `platform/gsm-l1/l1_dsp.c`).
+  The pipe's mutex keeps threads apart, not the interrupt: it can write its command over FLAC's
+  before the busy flag is set, or over FLAC's reply after the DSP clears the flag and before the
+  thread reads it (the -EIO). The other way, while FLAC's command is in flight layer 1's sends
+  get -EBUSY. The DSP answers FW89's routed commands on every pipe (doc/hw/dsp-boot.md fact 17),
+  and pipe 1 has thread users only.
+- **Shared RAM.** IN, the WRITE_DSP staging, is 0x200 words from 0x380, so up to 0x57F: every
+  frame staged writes over layer 1's PDCH channel timeslots (0x56A–0x56D) and its AFC word
+  (0x57A, written every frame) (doc/hw/gsm-l1-dsp.md facts 18, 23). 0x1E0 words end below them.
+  A dump of 0x380–0x57F once a second for 12 s on a camped phone without FLAC showed no other word
+  changing.
+- **Measured:** with FLAC on pipe 1 only, or with the shorter IN only, the decoder still turns off
+  (-5); with both it no longer does, but 9 of the 15 fixtures the DSP takes decode to wrong PCM
+  (the hash differs from the host's dr_flac, mostly with no frame refused), and the sine
+  playback drops samples (a 7.8 ms gap). So something else corrupts the decoder while layer 1 runs. The suspect, not yet
+  checked: FW89's XRAM (D:0080–3A7F) and P-RAM (P:1A5E–1DDE) were taken from the free ranges of
+  doc/hw/dsp-memory-map.md facts 19–20, which were measured with audio only, never with layer 1's
+  DSP code running. Next step: READ_DSP probes of those ranges on a camped phone, as fact 20's.
+- Neither fix is committed: without the third, they turn today's fall-back to dr_flac (correct
+  PCM) into wrong PCM. They belong together with it, in `platform/dsp/flac.c` (`IN_WORDS` 0x1E0,
+  the commands on `DSP_PIPE_CONFIG`).
 
 The backend's source is built at -O2 on the ARM, like the codecs (D24). Its CRC-16 and frame
 search replace dr_flac's work.
