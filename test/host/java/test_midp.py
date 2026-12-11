@@ -92,7 +92,8 @@ def main():
         ppm = ROOT / 'build/host/hello.ppm'
         ppm.parent.mkdir(parents=True, exist_ok=True)
         r = subprocess.run([str(jdk / 'bin/java'), '-cp', f'{classes}{os.pathsep}{JAR}',
-                        'fw89.midp.MidpTest', str(tmp), str(JAR), str(image)],
+                        'fw89.midp.MidpTest', str(tmp), str(JAR), str(image),
+                         str(Path(__file__).parent / 'data/halves.jpg')],
                        capture_output=True, text=True, timeout=120)
         sys.stdout.write(r.stdout)
         sys.stderr.write(r.stderr)

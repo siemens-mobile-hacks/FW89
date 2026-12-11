@@ -14,6 +14,8 @@ public final class Png {
 	private Png() {}
 
 	public static Image decode(byte[] d, int off, int len) throws IOException {
+		if (Jpeg.is(d, off, len))
+			return Jpeg.decode(d, off, len);
 		if (len < 8 || u32(d, off) != 0x89504e47 || u32(d, off + 4) != 0x0d0a1a0a)
 			throw new IOException("not a PNG");
 		int pos = off + 8, end = off + len;

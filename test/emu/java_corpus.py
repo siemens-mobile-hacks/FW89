@@ -604,7 +604,7 @@ def cmd_run(a):
         paths = paths[k::n]
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
-    flash = OUT / f'flash-{a.board}.bin'
+    flash = Path(a.flash) if a.flash else OUT / f'flash-{a.board}.bin'
     if not a.no_build or not flash.exists():
         if subprocess.run([PY, 'tools/fw89.py', 'flash', '--board', a.board, '--debug',
                            '--no-samples', '--out', flash], cwd=ROOT).returncode != 0:
@@ -728,6 +728,7 @@ def main():
     q.add_argument('--batch', type=int, default=20)
     q.add_argument('--shard', help='K/N: every Nth jar from the Kth')
     q.add_argument('--no-build', action='store_true', help='reuse the corpus flash image')
+    q.add_argument('--flash', help='the flash image (default tmp/java-corpus/flash-BOARD.bin)')
     q = sub.add_parser('reclassify')
     q.add_argument('results', nargs='+')
     q = sub.add_parser('summary')

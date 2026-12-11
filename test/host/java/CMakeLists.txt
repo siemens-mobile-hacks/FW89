@@ -39,3 +39,17 @@ target_compile_options(test_keyscan PRIVATE -g -O1 -fsanitize=address,undefined
 	-fno-sanitize-recover=all)
 target_link_options(test_keyscan PRIVATE -fsanitize=address,undefined)
 add_test(NAME java.test_keyscan COMMAND test_keyscan)
+
+# JPEG for Image.createImage (test_jpeg.c): services/java/src/jpeg.c on tjpgd, on data/*.jpg.
+add_executable(test_jpeg test_jpeg.c "${FW89_ROOT}/services/java/src/jpeg.c"
+	"${FW89_ROOT}/third_party/tjpgd/tjpgd.c")
+set_target_properties(test_jpeg PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+target_compile_definitions(test_jpeg PRIVATE DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data")
+target_include_directories(test_jpeg PRIVATE "${FW89_ROOT}/services/java/src"
+	"${FW89_ROOT}/third_party/tjpgd")
+set_source_files_properties(test_jpeg.c "${FW89_ROOT}/services/java/src/jpeg.c"
+	PROPERTIES COMPILE_OPTIONS "-Wall;-Wextra;-Werror")
+target_compile_options(test_jpeg PRIVATE -g -O1 -fsanitize=address,undefined
+	-fno-sanitize-recover=all)
+target_link_options(test_jpeg PRIVATE -fsanitize=address,undefined)
+add_test(NAME java.test_jpeg COMMAND test_jpeg)

@@ -32,13 +32,14 @@
 #include "java/java.h"
 #include "java_internal.h"
 #include "keyscan.h"
+#include "jpeg.h"
 
 #define FW89_NATIVES(X) \
 	X(screenWidth, jint) X(screenHeight, jint) X(flush, void) X(getEvent, jint) \
 	X(open, jint) X(read, jint) X(write, jint) X(seek, jint) X(length, jint) X(close, jint) \
 	X(remove, jint) X(rename, jint) X(exists, jint) X(list, jobject) X(mkdir, jint) \
 	X(vibrate, void) X(backlight, void) X(playTone, void) X(wake, void) X(rmsDir, jobject) \
-	X(stat, jint) X(space, jlong) X(truncate, jint) X(keyScan, jint)
+	X(stat, jint) X(space, jlong) X(truncate, jint) X(keyScan, jint) X(jpegDecode, jint)
 
 #define DECLARE(n, t) extern t Java_fw89_midp_Native_##n(void);
 FW89_NATIVES(DECLARE)
@@ -576,6 +577,39 @@ jint Java_fw89_midp_Native_keyScan(void) {
 	char path[256];
 	int ret = param_string(1, path, sizeof(path));
 	KNI_ReturnInt(ret < 0 ? ret : java_keyscan(path));
+}
+
+/* jpegDecode(data, off, len, pixels, size): size[0..1] is the width and height; with pixels
+   null they are filled in, otherwise pixels gets size[0] * size[1] ARGB pixels. 0 or -1. */
+jint Java_fw89_midp_Native_jpegDecode(void) {
+	jint off = KNI_GetParameterAsInt(2), len = KNI_GetParameterAsInt(3);
+	jint dlen, plen, slen;
+	int ret = -1;
+
+	KNI_StartHandles(3);
+	KNI_DeclareHandle(data);
+	KNI_DeclareHandle(pixels);
+	KNI_DeclareHandle(size);
+	KNI_GetParameterAsObject(1, data);
+	KNI_GetParameterAsObject(4, pixels);
+	KNI_GetParameterAsObject(5, size);
+	jbyte *d = byte_array(data, &dlen);
+	jint *sz = KNI_IsNullHandle(size) ? NULL : (jint *)byte_array(size, &slen);
+	if (d && sz && slen >= 2 && off >= 0 && len > 0 && off <= dlen - len) {
+		int w = sz[0], h = sz[1];
+		if (KNI_IsNullHandle(pixels)) {
+			ret = java_jpeg_decode((const uint8_t *)d + off, (size_t)len, NULL, &w, &h);
+			sz[0] = w;
+			sz[1] = h;
+		} else {
+			jint *px = (jint *)byte_array(pixels, &plen);
+			if (px && w > 0 && h > 0 && (int64_t)w * h <= plen)
+				ret = java_jpeg_decode((const uint8_t *)d + off, (size_t)len, (uint32_t *)px, &w,
+				        &h);
+		}
+	}
+	KNI_EndHandles();
+	KNI_ReturnInt(ret);
 }
 
 /* A Java thread's wake-up: ends the waits of the other threads, for a repaint, a runnable

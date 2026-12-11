@@ -60,7 +60,7 @@ public final class MidpTest {
 		System.setProperty("fw89.rms", tmp + "/rms");
 		fonts();
 		graphics();
-		png(args[2]);
+		png(args[2], args[3]);
 		transforms();
 		layers();
 		recordStores();
@@ -291,7 +291,7 @@ public final class MidpTest {
 		check("missing image throws", missing == null);
 	}
 
-	private static void png(String path) throws IOException {
+	private static void png(String path, String jpegPath) throws IOException {
 		byte[] data = read(path);
 		Image img = Image.createImage(data, 0, data.length);
 		int w = img.getWidth(), h = img.getHeight();
@@ -313,6 +313,16 @@ public final class MidpTest {
 			threw = true;
 		}
 		check("bad png throws", threw);
+
+		/* A JPEG goes to javad's decoder (the JDK's here): data/halves.jpg is red, then blue. */
+		byte[] jpg = read(jpegPath);
+		Image j = Image.createImage(jpg, 0, jpg.length);
+		int[] jrgb = new int[16 * 8];
+		j.getRGB(jrgb, 0, 16, 0, 0, 16, 8);
+		check("jpeg size", j.getWidth() == 16 && j.getHeight() == 8);
+		check("jpeg colours", (pixel(jrgb, 16, 2, 4) & 0xffc0c0c0) == 0xffc00000
+		        && (pixel(jrgb, 16, 13, 4) & 0xffc0c0c0) == 0xff0000c0,
+		        Integer.toHexString(pixel(jrgb, 16, 2, 4)) + " " + Integer.toHexString(pixel(jrgb, 16, 13, 4)));
 	}
 
 	private static byte[] read(String path) throws IOException {

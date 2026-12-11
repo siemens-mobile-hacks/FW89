@@ -1,0 +1,13 @@
+/* SPDX-License-Identifier: MIT */
+#ifndef FW89_JAVA_JPEG_H
+#define FW89_JAVA_JPEG_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+/* Baseline JPEG for Image.createImage (tjpgd; no progressive). With out NULL, only the size:
+   *w and *h. Otherwise out holds w * h ARGB pixels (opaque), row by row. 0, or -1 when the
+   data is not a JPEG tjpgd can decode or the size differs from w and h. */
+int java_jpeg_decode(const uint8_t *data, size_t len, uint32_t *out, int *w, int *h);
+
+#endif

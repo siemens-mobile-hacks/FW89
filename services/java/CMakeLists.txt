@@ -11,8 +11,9 @@ target_compile_definitions(fw89_java_core PRIVATE _POSIX_C_SOURCE=200809L)
 
 if(FW89_JAVA)
 	add_library(fw89_javad STATIC src/javad.c src/javacall.c src/vm.c src/midp.c src/socket_stubs.c
-	src/cxx_runtime.c src/keyscan.c)
-	target_link_libraries(fw89_javad PUBLIC fw89_java_core PRIVATE fw89_phoneme fw89_platform fw89_lodepng)
+	src/cxx_runtime.c src/keyscan.c src/jpeg.c)
+	target_link_libraries(fw89_javad PUBLIC fw89_java_core PRIVATE fw89_phoneme fw89_platform fw89_lodepng
+		fw89_tjpgd)
 	target_include_directories(fw89_javad PRIVATE "${FW89_PHONEME}/include" "${FW89_PHONEME}/javacall-inc"
 	"${FW89_ROOT}/services/powerd/include" "${FW89_ROOT}/services/audiod/include")
 	target_compile_definitions(fw89_javad PRIVATE _POSIX_C_SOURCE=200809L)

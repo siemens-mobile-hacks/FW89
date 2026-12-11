@@ -63,4 +63,8 @@ public final class Native {
 
 	/* The phones the jar was written for (services/java/src/keyscan.h's bits), or -errno. */
 	public static native int keyScan(String jarPath);
+
+	/* jpegDecode(): with pixels null, size gets the width and height; otherwise pixels gets the
+	   size[0] * size[1] opaque pixels. 0, or -1 for data javad cannot decode. */
+	public static native int jpegDecode(byte[] data, int off, int len, int[] pixels, int[] size);
 }

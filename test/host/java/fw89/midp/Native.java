@@ -200,4 +200,27 @@ public final class Native {
 	public static int keyScan(String jarPath) {
 		return 0;
 	}
+
+	/* The phone's tjpgd here is the JDK's decoder, which also takes progressive JPEGs. */
+	public static int jpegDecode(byte[] data, int off, int len, int[] pixels, int[] size) {
+		java.awt.image.BufferedImage img;
+		try {
+			img = javax.imageio.ImageIO.read(new java.io.ByteArrayInputStream(data, off, len));
+		} catch (IOException e) {
+			return -1;
+		}
+		if (img == null)
+			return -1;
+		if (pixels == null) {
+			size[0] = img.getWidth();
+			size[1] = img.getHeight();
+			return 0;
+		}
+		if (size[0] != img.getWidth() || size[1] != img.getHeight())
+			return -1;
+		img.getRGB(0, 0, size[0], size[1], pixels, 0, size[0]);
+		for (int i = 0; i < size[0] * size[1]; i++)
+			pixels[i] |= 0xFF000000;
+		return 0;
+	}
 }
