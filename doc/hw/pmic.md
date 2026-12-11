@@ -50,6 +50,40 @@ every load of the stored values) and Ghidra /es89/EL71; emulator PMIC traces of 
 | 20 | **TURNOFF_REASON is a bit mask.** The stock decodes 0x00 → 1, 0x01 → 9 (overvoltage VBATT), 0x02 → 8 (watchdog max), 0x04 → 7 (watchdog min), 0x08 → 6 (by register), 0x10 → 5 (undervoltage REG1), 0x20 → 4 (REG2A), 0x40 → 3 (REG3); with several bits set, bit 3 → 6, else → 2 (undervoltage VBATT). FW89 decodes the same (`pmic_turnoff_decode()`, `test_pmic_info`). | el71, s75 | EL71 PASIC_ReadTurnoffReason A04FD4E8 (case 4 of the handler); S75 v47 A0261850–A026190C | from stock code |
 | 21 | The owner's S75 read TURNOFF_REASON **0x4a**, **0x0a**, **0x12**, **0x08**, **0x0a** and **0x08** at the start of six FW89 runs (bits 6, 3, 1; 3, 1; 4, 1; 3; 3, 1; 3). The stock decodes them as "by register", "by register", "undervoltage VBATT", "by register", "by register" and "by register" (fact 20; the old payload printed 0x08 as code 8, "watchdog max", which is the raw-as-code misreading this fact replaces). Each run before them ended with FW89 at `ui -110`; how is not recorded for all (battery pulls, the phone switching itself off). In RAM boot FW89 can't write POWER on the S75 (it isn't on the allow-list), so a bit 3 after such a session is not an FW89 POWEROFF; what sets it is open, as is whether the register collects bits until it is read. Since H1 `fw89 power-info` reads it again (`now=`). | s75 | owner's logs 2026-12-06 ([s75-hardware-run-1.md](s75-hardware-run-1.md)); `hal/src/pmic/pmic_allow.c` (no 0x0E for the S75) | verified (hardware: values); meaning open |
 
+## Power audit: stock idle and FW89 (EL71)
+
+Every PMIC regulator and power pin at idle (screen on, radio on, no call): the stock from its
+traces ([pmic-stock-writes.md](pmic-stock-writes.md) S-EL71 and S-RF, [board-el71.md](board-el71.md)
+fact 63, [gsm-l1-rf.md](gsm-l1-rf.md) facts 2–3, [clocks.md](clocks.md) fact 18), FW89 from
+`fw89 power audit` on the flashed debug image in the emulator (built-in cell, no SIM, radio on,
+backlight timed out; 2026-12-11) and, for RAM boot, from the code (`hal/pmic_audio`). Loads from
+the schematic ([board-el71.md](board-el71.md)).
+
+| What | Feeds | Stock idle | FW89 idle | Note |
+|---|---|---|---|---|
+| SUPPLY_ENABLE_1 (0x06) | VREG1 2.9 V, VSIM A/B, VAUDREGA (headset amp) | 0x1D | RAM boot 0x1D; flashed 0x3F | flashed builds add audio by read-modify-write from the reset value 0x2F, keeping VREG2B and VAUDREGB on; both have no load (board-el71.md fact 65) |
+| SUPPLY_ENABLE_2 (0x07) | vibra supply, VREGUSB, VBOOST, VLPREG | 0x09 | 0x09 (reset value, not written) | same |
+| VIBRA (0x47) | vibra drive | 0x00 | 0x00 (not written) | same |
+| RF_ENABLE (0x08) | VRF1, VRF2 (transceiver) | 0x03 from 1.27 s, with or without a network | 0x03 while layer 1 runs | same; the PA's own switching is in the TPU windows, and FW89 publishes no transmit window in receive-only (G6) |
+| RF_VOLTAGE (0x0B) | VRF levels | 0x1A | 0x1A while layer 1 runs | same |
+| SUPPLY_MODE (0x0A) | regulator modes | 0x06 | 0x06 | same |
+| SUPPLY_CONTROL_1 (0x09) | VREG levels | 0xFF (reset) | 0xFF | same |
+| LIGHT_PWM1 (0x12) | display and slider-key light | fades up to 0x40 (64) | level 1 = 8, level 5 = 64 (of 80) | FW89 at the owner's level 1 draws less than the stock |
+| LIGHT_PWM2 (0x13) | base keypad light | 0x40 lit | 0x00 | FW89 lower (keypad light not driven) |
+| LIGHT_CONTROL (0x14), LIGHT_ENABLE (0x0C) | VBOOST (EXTBOOST_EN) | 0x3E / 0x05 lit | 0x3E / 0x05 lit | same |
+| CHARGE_CONTROL (0x10) | charger | 0x08 | 0x00 (bit 3 cleared, D34) | no current without a charger |
+| MONO_CONTROL, STEREO_CONTROL, DAC (0x42, 0x43, 0x52) | loudspeaker and headset amplifiers | 0x00 / 0x04 at idle | 0x00 at idle | same |
+| LED_FL_OFF, LED_FL_EN, LED_FL_TRIG, LIGHT_PWM3 | flash LED, slider LED | output low | output low | same |
+| PM_CHARGE_UC | charger | low | low | same |
+| PM_RF2_EN | RF | high | high while layer 1 runs | same |
+| MMC_VCC_EN | card supply | on with a card | on (high in the emulator) | card idle current only |
+| CPU | | 6.5 MHz 84 % of the time, between frame interrupts | 6.5 MHz 96 % of the time, layer 1 idle (no SIM) | the emulator's share; on hardware `cpu-info` in the audit |
+
+**Result:** nothing FW89 leaves on draws a load the stock doesn't: no supply, light, amplifier or
+pin is on that the stock has off, except two regulators without a load in flashed builds. The
+owner's fast fall (battery.md fact 24) is the gauge reading sag as charge
+([../powerd.md](../powerd.md), "Battery gauge").
+
 ## Switching off
 
 Both stock firmwares switch off the same way (facts 9–11): SUPPLY_ENABLE_1 = 0x0D, PM_CHARGE_UC
