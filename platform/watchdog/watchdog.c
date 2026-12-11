@@ -18,6 +18,7 @@ struct client {
 
 static struct client clients[WATCHDOG_MAX_CLIENTS];
 static bool stopped;
+static uint64_t renewed_us;
 
 int watchdog_register(const char *name, uint32_t timeout_ms) {
 	hal_irqstate_t irq = hal_irq_save();
@@ -73,5 +74,10 @@ bool watchdog_check(void) {
 		hal_log(HAL_LOG_ERR, "wdt: lease ran out, switching off");
 		return false;
 	}
+	/* The warning a starved watchdog thread gives before a later lapse switches off silently. */
+	if (renewed_us != 0 && now - renewed_us > WATCHDOG_LEASE_MS * 1000u / 2)
+		hal_log(HAL_LOG_WARN, "wdt: lease renewed late, %u ms after the last (lease %u ms)",
+		        (unsigned int)((now - renewed_us) / 1000), (unsigned int)WATCHDOG_LEASE_MS);
+	renewed_us = now;
 	return true;
 }

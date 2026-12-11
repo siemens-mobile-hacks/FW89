@@ -126,7 +126,9 @@ Who serves the PMIC watchdog, and what happens on a hang (T3.5; `platform/watchd
   maximum time (≤ 3 s, fact 21): turn-off reason 8 (TURNOFF_REASON bit 1, 0x02, [pmic.md](pmic.md) fact 20) at the next start, shown by `fw89 power-info`
   and the start log. If the watchdog thread itself can't run (a higher-priority thread or the
   kernel stuck, interrupts off for good), the lease runs out and the same happens without the log
-  line ("wdt: lease ran out" if it runs late).
+  line ("wdt: lease ran out" if it runs late). A renewal more than half a lease (1 s) after the
+  one before logs `wdt: lease renewed late, <n> ms after the last (lease 2000 ms)`: the warning
+  a starved watchdog thread gives before a longer stall switches the phone off silently.
 - **Worst case** from a hang to the switch-off: timeout + 0.5 s check + 2 s lease + 1 s period +
   the PMIC's maximum (≤ 3 s): about 27 s for the UI.
 - **Switch-off on purpose** ([pmic.md](pmic.md), "Switching off"): POWEROFF, then (one toggle if

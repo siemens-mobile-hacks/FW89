@@ -4,7 +4,8 @@
 
 Flashes build/<board>-debug/ with test/java's hello.jar and spin.jar (a MIDlet whose thread and
 destroyApp() compute without end), boots it and checks:
-  - once the phone has registered on the emulator's cell, six times: spin.jar runs, the
+  - once the phone has registered on the emulator's cell, six times: spin.jar runs (the first
+    time 4 s, longer than the watchdog's lease), the
     switcher (its key, then *) closes Java, and javad stops the VM: "stopped in N ms" by the
     phone's clock, within JAVA_MIDLET_STOP_MS plus a second; the free heap after the first is
     the baseline (a MIDlet's first run leaves its frame buffer), after each of the other five
@@ -13,6 +14,7 @@ destroyApp() compute without end), boots it and checks:
   - a run that does not take its stop (the debug images' file /data/java/hang: its stop comes
     late) is reported stuck, and Java shows why instead of a MIDlet's screen; once it has
     ended, hello.jar runs and the screen is the golden again.
+No "wdt:" line but the registrations in the whole run: no late lease renewal, no switch-off.
 The instance is always stopped; the serial log is build/run/<name>/serial.log.
 
   test/emu/java_kill_test.py --board el71 [--name NAME] [--no-build]
@@ -37,6 +39,7 @@ from uidemo import wait_registered  # noqa: E402
 
 CYCLES = 5
 STOP_MS = 1000 + 1000  # JAVA_MIDLET_STOP_MS (java/java.h) and the next time slices
+SPIN_FIRST_S = 4  # the first spin outlasts the watchdog's 2 s lease (platform/watchdog.h)
 HEAP_SLACK = 64 * 1024  # what the other services allocate or free meanwhile
 MIDLET_HEAP = 3 * 1024 * 1024 + 1536 * 1024  # JAVA_MIDP_HEAP_MIN_BYTES + JAVA_HEAP_RESERVE_BYTES
 ANSI = re.compile(r'\x1b\[[0-9;]*m')
@@ -130,7 +133,7 @@ def main():
             for i in range(CYCLES + 1):
                 start = mark()
                 ok = send('fw89 j2me run spin', 'SpinMIDlet: spinning', 30)
-                time.sleep(1)
+                time.sleep(SPIN_FIRST_S if i == 0 else 1)
                 emu('key', name, switcher)
                 time.sleep(1)
                 emu('key', name, star)
@@ -178,6 +181,8 @@ def main():
             time.sleep(2.5)
             check(ok, 'java-kill: hello starts once the stuck run has ended')
             golden('after-stuck')
+            wdt = [line for line in since(0) if line.startswith('wdt:') and 'registered' not in line]
+            check(not wdt, f'java-kill: the watchdog\'s lease kept on time while MIDlets spun {wdt}')
         finally:
             emu('stop', name)
     finally:
