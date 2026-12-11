@@ -1,8 +1,9 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * The stock S75's W2182 sequences (doc/hw/w2182.md; v40 addresses there): power-up and MMICIF
- * set-up (A02AE9EC), the host-bus pin switch (A02AEDC0), the id read (A02AF36C), the GPIO block
- * set-up (A038B3B8), register access (A03F18EC, A03F195C) and power-down (A02AEF98, A02AED38).
+ * The stock S75's W2182 sequences (doc/hw/w2182.md; v40 addresses there): power-up with the
+ * CLK32 clock and MMICIF set-up (A02AE9EC), the host-bus pin switch (A02AEDC0), the id read
+ * (A02AF36C), the GPIO block set-up (A038B3B8), register access (A03F18EC, A03F195C) and power-down
+ * (A02AEF98, A02AED38).
  */
 #include <errno.h>
 #include <stddef.h>
@@ -82,6 +83,7 @@ static int bus_read(const struct w2182_io *io, uint32_t status, uint32_t reg, ui
 int w2182_seq_power_up(const struct w2182_io *io, uint32_t *id) {
 	for (size_t i = 0; i < sizeof(power_pins); i++)
 		io->pin_config(power_pins[i], CFG_OUT_LOW);
+	io->clk32(true);
 	mmicif_setup(io);
 	io->pin_write(W2182_PIN_RESET, false);
 	io->pin_write(W2182_PIN_MM_EN, true);
@@ -153,6 +155,7 @@ void w2182_seq_power_down(const struct w2182_io *io) {
 	io->pin_write(W2182_PIN_MM_EN, false);
 	io->sleep_ms(W2182_FRAMES_MS(3));
 	io->pin_write(W2182_PIN_RESET, false);
+	io->clk32(false);
 }
 
 int w2182_seq_hold_flash_off(const struct w2182_io *io, struct hal_w2182_report *r) {

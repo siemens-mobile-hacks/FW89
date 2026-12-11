@@ -48,6 +48,8 @@
 struct w2182_io {
 	void (*pin_config)(unsigned int pin, uint32_t config);
 	void (*pin_write)(unsigned int pin, bool high);
+	/* The W2182's only clock, CLK32 on GPIO 61 (doc/hw/w2182.md fact 26). */
+	void (*clk32)(bool on);
 	uint32_t (*mmicif_read)(uint32_t off);
 	void (*mmicif_write)(uint32_t off, uint32_t value);
 	void (*bus_write16)(uint32_t off, uint16_t value);

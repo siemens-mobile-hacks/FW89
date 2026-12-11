@@ -20,6 +20,16 @@ _Static_assert(W2182_PIN_RESET == GPIO_CLKOUT2 && W2182_PIN_BYPASS == GPIO_CIF_H
 _Static_assert(W2182_PIN_MM_EN == FW89_GPIO_MM_EN && W2182_PIN_CIF_PD == GPIO_CIF_PD, "pins");
 _Static_assert(W2182_PIN_MM_INT0 == GPIO_CIF_RESET && W2182_PIN_MM_INT1 == GPIO_DSPIN1, "pins");
 
+/* GPIO 61's output function ALT1 is the CGU's CLK32 (bsp pmb8876.cfg). */
+static void clk32(bool on) {
+	if (on) {
+		hal_gpio_config(GPIO_DSPIN0, HAL_GPIO_OUT_ALT(1));
+		CGU_CON2 |= CGU_CON2_CLK32K_EN;
+	} else {
+		CGU_CON2 &= ~CGU_CON2_CLK32K_EN;
+	}
+}
+
 static uint32_t mmicif_read(uint32_t off) {
 	return MMIO32(MMICIF_BASE + off);
 }
@@ -47,6 +57,7 @@ static uint32_t bus_read32(uint32_t off) {
 static const struct w2182_io io = {
         .pin_config = hal_gpio_config,
         .pin_write = hal_gpio_write,
+        .clk32 = clk32,
         .mmicif_read = mmicif_read,
         .mmicif_write = mmicif_write,
         .bus_write16 = bus_write16,

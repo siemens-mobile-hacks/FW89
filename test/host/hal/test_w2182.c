@@ -44,6 +44,10 @@ static void pin_write(unsigned int pin, bool high) {
 	ev("pin %u %s", pin, high ? "high" : "low");
 }
 
+static void clk32(bool on) {
+	ev("clk32 %s", on ? "on" : "off");
+}
+
 static uint32_t mmicif_read(uint32_t off) {
 	return mmicif[off / 4];
 }
@@ -97,6 +101,7 @@ static uint64_t time_us(void) {
 static const struct w2182_io io = {
         .pin_config = pin_config,
         .pin_write = pin_write,
+        .clk32 = clk32,
         .mmicif_read = mmicif_read,
         .mmicif_write = mmicif_write,
         .bus_write16 = bus_write16,
@@ -124,12 +129,13 @@ static void expect(const char *const *want, int n, int from) {
 		CHECK_STR(events[from + i], want[i]);
 }
 
-/* doc/hw/w2182.md facts 3-7 (v40 A02AE9EC, A02AEDC0, A02AF36C, A02AEC40). */
+/* doc/hw/w2182.md facts 3-7 and 26 (v40 A02AE9EC, A02AEDC0, A02AF36C, A02AEC40). */
 static const char *const power_up[] = {
         "pin 89 = 0500",
         "pin 112 = 0500",
         "pin 87 = 0500",
         "pin 113 = 0500",
+        "clk32 on",
         "mmicif 00 = 00010102",
         "mmicif 08 = 00000001",
         "mmicif 2c = 02000000",
@@ -214,7 +220,7 @@ static const char *const gpio_safe[] = {
         "bus32 read 00420",
 };
 
-/* Facts 9-10 (v40 A02AEF98, A02AED38). */
+/* Facts 9-10 and 26 (v40 A02AEF98, A02AED38; the stock's CLK32 off after a failed id). */
 static const char *const power_down[] = {
         "pin 78 = c100",
         "pin 79 = c100",
@@ -240,6 +246,7 @@ static const char *const power_down[] = {
         "pin 112 low",
         "wait 14 ms",
         "pin 89 low",
+        "clk32 off",
 };
 
 static void test_power_up(void) {

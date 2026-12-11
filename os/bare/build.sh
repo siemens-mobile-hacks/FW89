@@ -45,7 +45,7 @@ if [ -n "${FW89_CHECK_PARALLEL:-}" ] && [ $# -eq 1 ]; then
 	exit 2
 fi
 # RAM-boot HAL tests run on the owner's phone (D38): only suites written for that.
-ram_suites=(test/hal/suites/w2182.c)
+ram_suites=(test/hal/suites/w2182.c test/hal/suites/w2182_diag.c)
 if [ $ram = 1 ] && [ $# -gt 1 ]; then
 	for s in "${@:3}"; do
 		if [[ " ${ram_suites[*]} " != *" $s "* ]]; then

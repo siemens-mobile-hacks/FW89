@@ -84,8 +84,10 @@ HALTEST_SUITE(w2182) {
 	tap_eq_u32("MM_EN (112) high", 0x0700, GPIO_PIN(FW89_GPIO_MM_EN));
 	tap_eq_u32("DIF_BYPASS (87) low", 0x0500, GPIO_PIN(GPIO_CIF_HSYNC));
 	tap_eq_u32("CIF_PD (113) low", 0x0500, GPIO_PIN(GPIO_CIF_PD));
-	tap_eq_u32("MM_INT0 (90)", 0x0002, GPIO_PIN(GPIO_CIF_RESET));
-	tap_eq_u32("MM_INT1 (63)", 0x0003, GPIO_PIN(GPIO_DSPIN1));
+	tap_eq_u32("MM_INT0 (90)", 0x0002, GPIO_PIN(GPIO_CIF_RESET) & ~LEVEL);
+	tap_eq_u32("MM_INT1 (63)", 0x0003, GPIO_PIN(GPIO_DSPIN1) & ~LEVEL);
+	tap_diag("MM_INT0 (90) level %u, MM_INT1 (63) level %u",
+	        hal_gpio_read(GPIO_CIF_RESET) ? 1u : 0u, hal_gpio_read(GPIO_DSPIN1) ? 1u : 0u);
 	tap_ok(pins_are(ctrl_pins, sizeof(ctrl_pins), 0x0030, 0, 0), "bus control pins out ALT2");
 	tap_eq_u32("WAITB (86)", 0xA003, GPIO_PIN(GPIO_CIF_PCLK) & ~LEVEL);
 	tap_ok(pins_are(data_pins, sizeof(data_pins), 0x0033, 0, 0), "bus data pins ALT2");
