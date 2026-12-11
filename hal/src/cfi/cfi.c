@@ -12,6 +12,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include <board.h>
 #include <hal/cfi.h>
 #include <hal/os.h>
 #include <hal/stm.h>
@@ -68,17 +69,57 @@ static HAL_ALWAYS_INLINE void irq_restore(uint32_t cpsr) {
 	__asm__ volatile("msr cpsr_c, %0" : : "r"(cpsr) : "memory");
 }
 
-/* Lifts and restores the write protection of the flash's asynchronous alias (fact 10). */
-static HAL_ALWAYS_INLINE void wp_off(void) {
-	EBU_BUSCON(4) &= ~EBU_BUSCON_WRITE;
+/* Commands that change nothing on the chip: they may go to any address of it. */
+static HAL_ALWAYS_INLINE bool harmless(uint16_t value) {
+	return value == CMD_READ_ARRAY || value == CMD_QUERY || value == CMD_READ_ID ||
+	       value == CMD_READ_STATUS || value == CMD_CLEAR_STATUS;
 }
 
-static HAL_ALWAYS_INLINE void wp_on(void) {
-	EBU_BUSCON(4) |= EBU_BUSCON_WRITE;
+HAL_RAMFUNC bool hal_cfi_writable(uint32_t addr, uint32_t len) {
+#ifdef FW89_RAMBOOT
+	for (unsigned i = 0; i < FW89_BOARD_STOCK_FFS_COUNT; i++) {
+		const struct fw89_board_stock_ffs *v = &fw89_board_stock_ffs[i];
+		if (addr >= v->start && len <= v->size && addr - v->start <= v->size - len)
+			return true;
+	}
+	return false;
+#else
+	return addr >= FW89_FLASH_DATA_START && len <= FW89_FLASH_DATA_SIZE &&
+	       addr - FW89_FLASH_DATA_START <= FW89_FLASH_DATA_SIZE - len;
+#endif
+}
+
+/* The window whose write protection guards addr: the second chip's own CS2 where it is mapped,
+ * else CS4, the asynchronous alias of CS0 (fact 10). */
+static HAL_ALWAYS_INLINE unsigned window(uint32_t addr) {
+	uint32_t cs2 = EBU_ADDRSEL(2);
+
+	return (cs2 & EBU_ADDRSEL_REGENAB) && addr >= (cs2 & 0xFFFFF000u) ? 2 : 4;
+}
+
+/*
+ * Every write to the flash goes through here, and nothing else lifts a flash window's write
+ * protection: no other file but the boot's EBU set-up names the EBU's window registers
+ * (tools/ramboot/check_flash_writes.py checks both for a RAM-boot image). A command
+ * that changes the chip, and a program's data, go only to hal_cfi_writable() addresses: any
+ * other is a bug, and stops the phone before it reaches the bus.
+ */
+HAL_RAMFUNC __attribute__((noinline)) void hal_cfi_put(uint32_t addr, uint16_t value) {
+	if (!harmless(value) && !hal_cfi_writable(addr, 2))
+		hal_panic("cfi: 0x%04x to 0x%08lx refused: outside the writable flash", value,
+		        (unsigned long)addr);
+	unsigned cs = window(addr);
+	uint32_t s = irq_mask();
+	uint32_t buscon = EBU_BUSCON(cs);
+
+	EBU_BUSCON(cs) = buscon & ~EBU_BUSCON_WRITE;
+	*word(addr) = value;
+	EBU_BUSCON(cs) = buscon;
+	irq_restore(s);
 }
 
 static HAL_ALWAYS_INLINE void put(uint32_t addr, uint16_t value) {
-	*word(addr) = value;
+	hal_cfi_put(addr, value);
 }
 
 static HAL_ALWAYS_INLINE uint16_t get(uint32_t addr) {
@@ -88,9 +129,7 @@ static HAL_ALWAYS_INLINE uint16_t get(uint32_t addr) {
 HAL_RAMFUNC void hal_cfi_command(uint32_t addr, uint16_t cmd) {
 	uint32_t s = irq_mask();
 
-	wp_off();
 	put(addr, cmd);
-	wp_on();
 	irq_restore(s);
 }
 
@@ -101,11 +140,9 @@ HAL_RAMFUNC static void read_array(uint32_t addr) {
 HAL_RAMFUNC uint16_t hal_cfi_status(uint32_t addr) {
 	uint32_t s = irq_mask();
 
-	wp_off();
 	put(addr, CMD_READ_STATUS);
 	uint16_t sr = get(addr);
 	put(addr, CMD_READ_ARRAY);
-	wp_on();
 	irq_restore(s);
 	return sr;
 }
@@ -151,6 +188,8 @@ const char *hal_cfi_strerror(int err) {
 			return "timeout";
 		case HAL_CFI_ERR_VERIFY:
 			return "verify failed";
+		case HAL_CFI_ERR_REFUSED:
+			return "outside the writable flash";
 		default:
 			return "unknown error";
 	}
@@ -195,11 +234,9 @@ HAL_RAMFUNC static int finish(uint32_t addr, uint16_t sr) {
 	int err = sr & HAL_CFI_SR_READY ? hal_cfi_decode_status(sr) : HAL_CFI_ERR_TIMEOUT;
 	uint32_t s = irq_mask();
 
-	wp_off();
 	if (err)
 		put(addr, CMD_CLEAR_STATUS);
 	put(addr, CMD_READ_ARRAY);
-	wp_on();
 	irq_restore(s);
 	g_busy = 0;
 	return err;
@@ -314,7 +351,6 @@ HAL_RAMFUNC int hal_cfi_probe(uint32_t query, struct hal_cfi_chip *chip) {
 		((uint8_t *)chip)[i] = 0;
 
 	uint32_t s = irq_mask();
-	wp_off();
 	put(query, CMD_READ_ARRAY);
 	put(query + QUERY_ADDR * 2, CMD_QUERY);
 	int ret = read_query(query, chip);
@@ -322,7 +358,6 @@ HAL_RAMFUNC int hal_cfi_probe(uint32_t query, struct hal_cfi_chip *chip) {
 	chip->vendor = get(query);
 	chip->device = get(query + 2);
 	put(query, CMD_READ_ARRAY);
-	wp_on();
 	irq_restore(s);
 
 	if (ret == 0)
@@ -366,11 +401,9 @@ HAL_RAMFUNC int hal_cfi_lock_state(const struct hal_cfi_chip *chip, uint32_t add
 	if (hal_cfi_block(chip, addr, &start, &size))
 		return HAL_CFI_ERR_PARAM;
 	uint32_t s = irq_mask();
-	wp_off();
 	put(start, CMD_READ_ID);
 	int state = get(start + ID_LOCK * 2) & 3;
 	put(start, CMD_READ_ARRAY);
-	wp_on();
 	irq_restore(s);
 	return state;
 }
@@ -381,14 +414,14 @@ HAL_RAMFUNC static int lock_command(
 
 	if (hal_cfi_block(chip, addr, &start, &size))
 		return HAL_CFI_ERR_PARAM;
+	if (!hal_cfi_writable(start, size))
+		return HAL_CFI_ERR_REFUSED;
 	busy_begin();
 	uint32_t s = irq_mask();
-	wp_off();
 	put(start, CMD_CLEAR_STATUS);
 	put(start, CMD_LOCK_SETUP);
 	put(start, confirm);
 	put(start, CMD_READ_STATUS);
-	wp_on();
 	irq_restore(s);
 	return finish(start, wait_ready(start, hal_stm_us(), MIN_PROGRAM_TIMEOUT_US, false));
 }
@@ -411,15 +444,15 @@ HAL_RAMFUNC int hal_cfi_program_word(
         const struct hal_cfi_chip *chip, uint32_t addr, uint16_t value) {
 	if ((addr & 1) || !in_chip(chip, addr, 2))
 		return HAL_CFI_ERR_PARAM;
+	if (!hal_cfi_writable(addr, 2))
+		return HAL_CFI_ERR_REFUSED;
 	uint16_t cmd = chip->cmdset == HAL_CFI_CMDSET_INTEL_PERF ? CMD_WORD_PERF : CMD_WORD_EXT;
 
 	busy_begin();
 	uint32_t s = irq_mask();
-	wp_off();
 	put(addr, CMD_CLEAR_STATUS);
 	put(addr, cmd);
 	put(addr, value);
-	wp_on();
 	irq_restore(s);
 	uint32_t t0 = hal_stm_us();
 	int err = finish(addr, wait_ready(addr, t0, program_timeout(chip), false));
@@ -437,7 +470,6 @@ HAL_RAMFUNC static int program_chunk(
 
 	busy_begin();
 	uint32_t s = irq_mask();
-	wp_off();
 	put(addr, CMD_CLEAR_STATUS);
 	put(addr, cmd);
 	for (uint32_t n = 0; n < SEQ_POLLS; n++) {
@@ -447,7 +479,6 @@ HAL_RAMFUNC static int program_chunk(
 	}
 	if (!(sr & HAL_CFI_SR_READY)) {
 		put(addr, CMD_READ_ARRAY);
-		wp_on();
 		irq_restore(s);
 		g_busy = 0;
 		return HAL_CFI_ERR_TIMEOUT;
@@ -456,7 +487,6 @@ HAL_RAMFUNC static int program_chunk(
 	for (uint32_t i = 0; i < words; i++)
 		put(addr + i * 2, (uint16_t)(src[2 * i] | (src[2 * i + 1] << 8)));
 	put(addr, CMD_CONFIRM);
-	wp_on();
 	irq_restore(s);
 
 	int err = finish(addr, wait_ready(addr, hal_stm_us(), program_timeout(chip), false));
@@ -475,6 +505,8 @@ HAL_RAMFUNC int hal_cfi_program(
 
 	if ((addr & 1) || (len & 1) || !in_chip(chip, addr, len))
 		return HAL_CFI_ERR_PARAM;
+	if (!hal_cfi_writable(addr, (uint32_t)len))
+		return HAL_CFI_ERR_REFUSED;
 	while (len) {
 		uint32_t room = chip->buffer_size - (addr & (chip->buffer_size - 1u));
 		uint32_t n = len < room ? (uint32_t)len : room;
@@ -495,13 +527,13 @@ HAL_RAMFUNC int hal_cfi_erase_start(const struct hal_cfi_chip *chip, uint32_t ad
 
 	if (hal_cfi_block(chip, addr, &start, &size))
 		return HAL_CFI_ERR_PARAM;
+	if (!hal_cfi_writable(start, size))
+		return HAL_CFI_ERR_REFUSED;
 	busy_begin();
 	uint32_t s = irq_mask();
-	wp_off();
 	put(start, CMD_CLEAR_STATUS);
 	put(start, CMD_ERASE);
 	put(start, CMD_CONFIRM);
-	wp_on();
 	irq_restore(s);
 	return 0;
 }
@@ -512,10 +544,8 @@ HAL_RAMFUNC int hal_cfi_poll(const struct hal_cfi_chip *chip, uint32_t addr) {
 	if (hal_cfi_block(chip, addr, &start, &size))
 		return HAL_CFI_ERR_PARAM;
 	uint32_t s = irq_mask();
-	wp_off();
 	put(start, CMD_READ_STATUS);
 	uint16_t sr = get(start);
-	wp_on();
 	irq_restore(s);
 	if (!(sr & HAL_CFI_SR_READY))
 		return 1;
@@ -541,11 +571,11 @@ HAL_RAMFUNC int hal_cfi_suspend(const struct hal_cfi_chip *chip, uint32_t addr) 
 
 	if (hal_cfi_block(chip, addr, &start, &size))
 		return HAL_CFI_ERR_PARAM;
+	if (!hal_cfi_writable(start, size))
+		return HAL_CFI_ERR_REFUSED;
 	uint32_t s = irq_mask();
-	wp_off();
 	put(start, CMD_SUSPEND);
 	put(start, CMD_READ_STATUS);
-	wp_on();
 	irq_restore(s);
 	uint16_t sr = wait_ready(start, hal_stm_us(), MIN_PROGRAM_TIMEOUT_US, false);
 	if (!(sr & HAL_CFI_SR_READY))
@@ -563,12 +593,12 @@ HAL_RAMFUNC int hal_cfi_resume(const struct hal_cfi_chip *chip, uint32_t addr) {
 
 	if (hal_cfi_block(chip, addr, &start, &size))
 		return HAL_CFI_ERR_PARAM;
+	if (!hal_cfi_writable(start, size))
+		return HAL_CFI_ERR_REFUSED;
 	g_busy = 1;
 	uint32_t s = irq_mask();
-	wp_off();
 	put(start, CMD_CONFIRM);
 	put(start, CMD_READ_STATUS);
-	wp_on();
 	irq_restore(s);
 	return 0;
 }

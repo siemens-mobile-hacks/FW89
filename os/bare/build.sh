@@ -144,7 +144,7 @@ done
 	-Wl,-Map="$out/$name.map" "${objs[@]}" -lgcc -o "$out/$name.elf"
 
 if [ $ram = 1 ]; then
-	python3 tools/ramboot/check_flash_free.py "$out/$name.elf"
+	python3 tools/ramboot/check_flash_writes.py "$out/$name.elf"
 	python3 tools/ramboot/mkram.py --elf "$out/$name.elf" --board "$board" --out "$out/$name.bin"
 else
 	tools/fw89img/fw89img mkimage --flashmap "$out/gen/flashmap.json" --elf "$out/$name.elf" \

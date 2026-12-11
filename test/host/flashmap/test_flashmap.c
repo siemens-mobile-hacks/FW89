@@ -56,6 +56,14 @@ static void test_refusals(void) {
 	CHECK(check(0xFFFFFFFEu, 4) != NULL, "a wrapping range is refused");
 	const char *msg = check(FW89_FLASH_FW_START + 0x100, 2);
 	CHECK(msg && strstr(msg, "fw"), "a write into the firmware names fw: %s", msg ? msg : "-");
+
+	/* fw89 flash-refuse: every region but data tried, every one refused, nothing programmed. */
+	struct flashmap_refusal r[32];
+	unsigned programs = fake_programs, n = flashmap_refusals(r, 32);
+	CHECK(n == FW89_FLASH_REGION_COUNT - 1, "flash-refuse tries %u regions", n);
+	for (unsigned i = 0; i < n; i++)
+		CHECK(r[i].err == FLASHMAP_ERR_REFUSED, "flash-refuse at %08x: %d", r[i].addr, r[i].err);
+	CHECK(fake_programs == programs, "flash-refuse programmed");
 }
 
 static void test_geometry(void) {

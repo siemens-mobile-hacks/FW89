@@ -2,9 +2,10 @@
 /*
  * RAM boot's read-only flash ID probe (doc/ramboot.md, D38 amended 2026-12-10): the stock
  * firmware's CFI Query and Read Identifier for one die (doc/hw/nor-flash.md facts 22-26), each
- * followed by Read Array. These three commands are the only flash writes in a RAM-boot image;
- * tools/ramboot/check_flash_free.py disassembles this routine and refuses the image if it stores
- * anything else, so every store is a strh directly after the mov of its command.
+ * followed by Read Array. These three commands are the only flash commands outside the NOR
+ * driver in a RAM-boot image; tools/ramboot/check_flash_writes.py disassembles this routine and
+ * refuses the image if it stores anything else, so every store is a strh directly after the mov
+ * of its command.
  *
  * uint64_t hal_boot_flash_id(uint32_t base)
  *   base: a window on the die, mapped writable by the caller, from SRAM with IRQ and FIQ masked.

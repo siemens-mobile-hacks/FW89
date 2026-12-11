@@ -84,7 +84,8 @@ uint32_t pmb887x_console_baud(void) {
 
 /*
  * "FW89 <git id> board=<b> hwid=<n> cpu=<MHz> os=nuttx": test/emu/nuttx_nsh.py matches it. RAM-boot
- * images add " ram-boot (flash read-only)" (test/emu/ramboot_test.py).
+ * images add " ram-boot (FFS read-write)": they write the phone's FFS (fw89_data.c,
+ * test/emu/ramboot_test.py).
  */
 static void banner(uint32_t boot_flags) {
 	pmb887x_lowputs("FW89 ");
@@ -97,7 +98,7 @@ static void banner(uint32_t boot_flags) {
 	put_u32(hal_clock_cpu_hz() / 1000000, 10, 1);
 	pmb887x_lowputs(" os=nuttx");
 	if (boot_flags & HAL_BOOT_RAM)
-		pmb887x_lowputs(" ram-boot (flash read-only)");
+		pmb887x_lowputs(" ram-boot (FFS read-write)");
 	pmb887x_lowputs("\n");
 #ifdef CONFIG_FW89_RAMBOOT
 	static const char *const layouts[] = {

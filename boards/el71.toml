@@ -135,3 +135,39 @@ curve = [[3398, 1000], [3590, 970], [3641, 956], [3657, 941], [3669, 913], [3694
 cutoff_mv = 3480
 cutoff_loaded_mv = 3400
 start_min_mv = 3200
+
+# The stock firmware's FFS volumes where the phone keeps them (doc/hw/nor-flash.md, "The stock
+# file system"): a RAM boot mounts them and may program and erase their blocks and nothing else
+# (D38, amended 2026-12-11). ids: what the volume's index holds in the phone's drive table (F14),
+# a record past it stops the phone; records: index slots a block (default 128); first: the block
+# the phone's table lists first, the order of the mount's scan (W4); chunk: the piece size its
+# record 0 gives.
+
+# 11,042 records of the stock firmware (EL71v45), new files in 1 KiB records: 256 slots a block.
+[[stock_ffs]]
+name = "FFS_0"
+mount = "/data"
+layout = "elka"
+start = 0xA2840000
+blocks = 71
+ids = 0xC400
+records = 256
+chunk = 2048
+
+[[stock_ffs]]
+name = "FFS_1"
+mount = "/cache"
+layout = "elka"
+start = 0xA3A00000
+blocks = 20
+ids = 0x3000
+chunk = 2048
+
+[[stock_ffs]]
+name = "FFS_2"
+mount = "/config"
+layout = "elka"
+start = 0xA2040000
+blocks = 32
+ids = 0x2000
+chunk = 4096

@@ -45,10 +45,10 @@ both, the image is AGPL-3.0 as a whole. So do the RAM payloads (--ram); only the
 configurations nsh and bare have neither.
 --ram builds a RAM-boot payload for the bsp's boot.sh instead of a flash image (doc/ramboot.md,
 D38): OUT is build/<board>-ram[-debug], NuttX config fw89-ram[-debug], the payload
-OUT/fw89-<board>.bin. The build fails if the ELF has flash write or erase code
-(tools/ramboot/check_flash_free.py). Its /data, /cache and /config are the phone's own FFS
-partitions, read from the flash, with the changes kept in RAM until the next start; the memory
-card is read and written as in a flash image. --config bare builds os/bare's first light
+OUT/fw89-<board>.bin. The build fails if the ELF can write the flash anywhere but the stock FFS
+volumes (tools/ramboot/check_flash_writes.py). Its /data, /cache and /config are the phone's own
+FFS partitions, read-write on the phone's flash (D38 amended 2026-12-11); the memory card is read
+and written as in a flash image. --config bare builds os/bare's first light
 (os/bare/build.sh), with --ram as build/<board>-ram/fw89-bare.bin.
 """
 
@@ -423,10 +423,10 @@ def build_bare(board):
 
 
 def finish_ram(board, out, elf, debug):
-    """Checks that the ELF can't write the flash, then makes the boot.sh payload."""
+    """Checks that the ELF writes no flash but the stock FFS, then makes the boot.sh payload."""
     payload = out / f'fw89-{board}.bin'
     payload.unlink(missing_ok=True)
-    run([sys.executable, ROOT / 'tools/ramboot/check_flash_free.py', elf])
+    run([sys.executable, ROOT / 'tools/ramboot/check_flash_writes.py', elf])
     run([sys.executable, ROOT / 'tools/ramboot/mkram.py', '--elf', elf, '--board', board,
          '--out', payload] + (['--debug'] if debug else []))
     end = max(addr + sz for name, sz, addr in sections(elf) if 0xA8000000 <= addr < 0xB0000000)

@@ -173,10 +173,10 @@ index 0000000000..07f40a5b0d
 +endif
 diff --git a/fs/sieffs/sieffs_vfs.c b/fs/sieffs/sieffs_vfs.c
 new file mode 100644
-index 0000000000..a462deb2d9
+index 0000000000..e988ce4a78
 --- /dev/null
 +++ b/fs/sieffs/sieffs_vfs.c
-@@ -0,0 +1,1436 @@
+@@ -0,0 +1,1429 @@
 +/****************************************************************************
 + * fs/sieffs/sieffs_vfs.c
 + *
@@ -206,6 +206,8 @@ index 0000000000..a462deb2d9
 + *                        records take ids below N
 + *   format               format a volume that is not formatted yet
 + *   forceformat          format before mounting
++ *   ro                   mount read only: nothing is written, not even what
++ *                        the mount would repair
 + *
 + * Memory: the record index, eight bytes a slot; the blocks' states; and a
 + * piece buffer for each file open for writing.
@@ -250,13 +252,6 @@ index 0000000000..a462deb2d9
 +#define SIEFFS_MAGIC 0x53494546   /* "SIEF" */
 +
 +#define SIEFFS_MIN(a, b) ((a) < (b) ? (a) : (b))
-+
-+/* An MTD that keeps the changes in RAM (FW89's RAM boot, D68) answers with the
-+ * bytes it can still take, a uint32_t: f_bavail is no more than that. The same
-+ * number is in FW89's os/nuttx/boards/pmb887x/src/fw89_data.c.
-+ */
-+
-+#define SIEFFS_MTDIOC_ROOM _MTDIOC(0x00f0)
 +
 +/* The largest program this file makes for the MTD: a record of the largest
 + * size the driver writes, and the program unit around it.
@@ -1096,7 +1091,7 @@ index 0000000000..a462deb2d9
 +                          FAR bool *force)
 +{
 +  FAR sieffs_config_t *cfg = &fs->cfg;
-+  FAR char copy[96];
++  FAR char copy[160];
 +  FAR char *token;
 +
 +  cfg->layout = CONFIG_FS_SIEFFS_LAYOUT == 1 ? SIEFFS_LAYOUT_SGOLD2
@@ -1129,6 +1124,10 @@ index 0000000000..a462deb2d9
 +      else if (!strcmp(token, "forceformat"))
 +        {
 +          *force = true;
++        }
++      else if (!strcmp(token, "ro"))
++        {
++          cfg->readonly = 1;
 +        }
 +      else if (!strncmp(token, "layout=", 7))
 +        {
@@ -1445,7 +1444,6 @@ index 0000000000..a462deb2d9
 +  FAR struct sieffs_mountpt_s *fs = mountpt->i_private;
 +  uint32_t total;
 +  uint32_t freeb;
-+  uint32_t room;
 +  int ret;
 +
 +  ret = nxmutex_lock(&fs->lock);
@@ -1463,11 +1461,6 @@ index 0000000000..a462deb2d9
 +  buf->f_blocks  = total / buf->f_bsize;
 +  buf->f_bfree   = freeb / buf->f_bsize;
 +  buf->f_bavail  = buf->f_bfree;
-+  if (MTD_IOCTL(fs->mtd, SIEFFS_MTDIOC_ROOM, (unsigned long)&room) == OK)
-+    {
-+      buf->f_bavail = SIEFFS_MIN(buf->f_bavail, room / buf->f_bsize);
-+    }
-+
 +  buf->f_namelen = SIEFFS_NAME_MAX;
 +  return OK;
 +}

@@ -49,17 +49,16 @@ CHIP_CSRCS += card.c
 CHIP_CSRCS += display.c panel_detect.c jbt6k71.c ssd1286.c l2f50333t.c
 CHIP_CSRCS += sd.c sd_regs.c
 
-# The NOR driver is .ramfunc and calls the timer and the OS in flash (hal/src/cfi/cfi.c). RAM-boot
-# images leave it and the flash map's writer out: they contain no flash program or erase code
-# (doc/ramboot.md; tools/ramboot/check_flash_free.py checks the linked image).
+# The NOR driver is .ramfunc and calls the timer and the OS out of its reach (hal/src/cfi/cfi.c).
+# RAM-boot images write the stock FFS volumes only (D38, amended 2026-12-11):
+# tools/ramboot/check_flash_writes.py checks the linked image.
 ifeq ($(CONFIG_FW89_RAMBOOT),y)
 CHIP_CSRCS += pmic_allow.c
 CHIP_ASRCS += flash_id.S
-else
+endif
 CHIP_CSRCS += flashmap.c
 CHIP_CSRCS += cfi.c
 cfi$(OBJEXT): CFLAGS += -fno-tree-loop-distribute-patterns -mlong-calls
-endif
 CHIP_CSRCS += hal_os.c lagtrace.c
 # The resolver's name servers for services (platform/net.h), the one place with NuttX's headers.
 CHIP_CSRCS += net.c

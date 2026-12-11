@@ -24,7 +24,7 @@ def load(name, path):
 
 
 mkram = load('mkram', ROOT / 'tools/ramboot/mkram.py')
-check = load('check_flash_free', ROOT / 'tools/ramboot/check_flash_free.py')
+check = load('check_flash_writes', ROOT / 'tools/ramboot/check_flash_writes.py')
 ramboot_test = load('ramboot_test', ROOT / 'test/emu/ramboot_test.py')
 
 
@@ -78,14 +78,61 @@ class Mkram(unittest.TestCase):
             mkram.make_payload(elf([(0xA8000000, b'\1' + code[1:])]), 'el71', git_id=0)
 
 
-class FlashFree(unittest.TestCase):
+class FlashWrites(unittest.TestCase):
     def test_deny_list(self):
-        for name in ('hal_cfi_program', 'hal_cfi_init', 'cfi_write_buffer', 'flashmap_erase',
-                     'flashmap_read', 'hal_boot_ebu', 'flash_set_rcr', 'up_progmem_write'):
+        for name in ('hal_boot_ebu', 'flash_set_rcr', 'up_progmem_write', 'crashlog_write',
+                     'stock_code_foo'):
             self.assertTrue(check.DENIED_RE.fullmatch(name), name)
         for name in ('hal_boot_ebu_ram', 'hal_pmic_allowed', 'dsp_stream_at', 'fw89_data_mount',
-                     'sd_write', 'rammtd_initialize', 'hal_boot_flash_id'):
+                     'sd_write', 'hal_boot_flash_id', 'hal_cfi_program', 'flashmap_erase'):
             self.assertFalse(check.DENIED_RE.fullmatch(name), name)
+        for name in ('hal_cfi_program', 'hal_cfi_init', 'cfi_write_buffer', 'flashmap_erase'):
+            self.assertTrue(check.WRITERS_RE.fullmatch(name), name)
+
+    PUT = ['a0000000 <hal_cfi_put>:',
+           'a0000000:\tpush\t{r4, r5, r6, lr}',
+           'a0000004:\tbl\ta0000100 <hal_cfi_writable>',
+           'a0000008:\tbleq\ta0000200 <hal_panic>',
+           'a000000c:\tldr\tr3, [pc, #8]\t@ a000001c <hal_cfi_put+0x1c>',
+           'a0000010:\tstrh\tr5, [r4]',
+           'a0000014:\tpop\t{r4, r5, r6, pc}',
+           'a000001c:\t.word\t0xf00000c0',
+           'a0000020 <other>:',
+           'a0000020:\tbx\tlr']
+    ADDR = {'hal_cfi_put': 0xA0000000, 'hal_cfi_writable': 0xA0000100, 'hal_panic': 0xA0000200}
+
+    def guard(self, lines):
+        return check.check_guard(check.functions('\n'.join(lines)), self.ADDR)
+
+    def test_guard(self):
+        self.assertEqual(self.guard(self.PUT), [])
+
+    def test_guard_fails(self):
+        no_call = [l for l in self.PUT if 'hal_cfi_writable>' not in l]
+        self.assertIn('does not call', ' '.join(self.guard(no_call)))
+        no_panic = [l for l in self.PUT if 'hal_panic>' not in l]
+        self.assertIn('does not stop', ' '.join(self.guard(no_panic)))
+        store_first = list(self.PUT)
+        store_first[2], store_first[5] = store_first[5], store_first[2]
+        self.assertIn('stores before', ' '.join(self.guard(store_first)))
+        two = self.PUT[:6] + ['a0000012:\tstrh\tr5, [r4, #2]'] + self.PUT[6:]
+        self.assertIn('2 halfword stores', ' '.join(self.guard(two)))
+
+    def test_ebu_users(self):
+        self.assertEqual(check.check_ebu_users(), [])
+        root = TMP / 'ebu'
+        shutil.rmtree(root, ignore_errors=True)
+        for rel, text in (('hal/src/cfi/cfi.c', 'EBU_BUSCON(cs) = 0;'),
+                          ('hal/src/boot/ebu.c', 'EBU_ADDRSEL(4) = EBU_ADDRSEL(0);'),
+                          ('platform/x/clean.c', 'int EBU_CLC_ok; uint32_t m = 0xF0000000;'),
+                          ('platform/x/named.c', 'EBU_BUSCON(4) |= 1u << 31;'),
+                          ('services/y/addr.h', '#define W (*(volatile uint32_t *)0xF00000C8)'),
+                          ('apps/z/busap.S', 'ldr r0, =0xf0000100')):
+            (root / rel).parent.mkdir(parents=True, exist_ok=True)
+            (root / rel).write_text(text)
+        errors = check.check_ebu_users(root)
+        self.assertEqual(sorted(e.split(':')[0] for e in errors),
+                         ['apps/z/busap.S', 'platform/x/named.c', 'services/y/addr.h'])
 
 
 PROBE_SRC = ROOT / 'hal/src/boot/flash_id.S'
@@ -93,7 +140,7 @@ PROBE_SRC = ROOT / 'hal/src/boot/flash_id.S'
 
 @unittest.skipUnless(shutil.which('arm-none-eabi-gcc'), 'no ARM toolchain')
 class FlashIdProbe(unittest.TestCase):
-    """check_flash_free.py's one allowed routine (D38 amended 2026-12-10): the real one passes
+    """check_flash_writes.py's ID-probe routine (D38 amended 2026-12-10): the real one passes
     with exactly CFI Query, Read Identifier and Read Array; any other command, any store it can't
     prove to be one of them, a call or a branch out fails, also inside that routine."""
 

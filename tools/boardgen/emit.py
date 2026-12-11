@@ -246,6 +246,24 @@ def board_h(board, root):
         '',
         'extern const struct fw89_board_region fw89_board_regions[FW89_FLASH_REGION_COUNT];',
         '',
+        '/* The stock firmware\'s FFS volumes: what a RAM boot mounts, and the only flash it writes */',
+        _defines([('FW89_BOARD_STOCK_FFS_COUNT', str(len(board.stock_ffs)))]),
+        '',
+        'struct fw89_board_stock_ffs {',
+        '\tconst char *name;  /* in the blocks\' headers */',
+        '\tconst char *mount;',
+        '\tuint8_t sgold2;    /* the block layout: 0 ELKA, 1 SGOLD2 */',
+        '\tuint32_t start;    /* CPU address */',
+        '\tuint32_t size;',
+        '\tuint32_t ids;      /* the ids the phone\'s index holds */',
+        '\tuint16_t records;  /* index slots a block, 0: the default */',
+        '\tuint16_t first;    /* the block the phone\'s table lists first */',
+        '\tuint16_t chunk;    /* piece size */',
+        '};',
+        '',
+        'extern const struct fw89_board_stock_ffs '
+        'fw89_board_stock_ffs[FW89_BOARD_STOCK_FFS_COUNT];',
+        '',
     ]
     return '\n'.join(parts)
 
@@ -281,6 +299,12 @@ def board_c(board, root):
     lines += ['', 'const struct fw89_board_region fw89_board_regions[FW89_FLASH_REGION_COUNT] = {']
     lines += [f'\t{{"{r.name}", 0x{r.id:02X}, {int(r.kind == "kept")}, 0x{r.start:08X}u, '
               f'0x{r.size:08X}u}},' for r in board.regions]
+    lines += ['};', '']
+    lines += ['const struct fw89_board_stock_ffs '
+              'fw89_board_stock_ffs[FW89_BOARD_STOCK_FFS_COUNT] = {']
+    lines += [f'\t{{"{v["name"]}", "{v["mount"]}", {int(v["layout"] == "sgold2")}, '
+              f'0x{v["start"]:08X}u, 0x{v["size"]:08X}u, 0x{v["ids"]:04X}u, {v["records"]}, '
+              f'{v["first"]}, {v["chunk"]}}},' for v in board.stock_ffs]
     lines += ['};', '']
     if board.dsp['sha256']:
         lines.append(f'const uint8_t {DSP_HASHES}[FW89_BOARD_DSP_STREAM_HASHES][32] = {{')
@@ -344,6 +368,8 @@ def flashmap(board, root):
         dsp['stream'] = board.dsp['stream']
     dsp['stream_sha256'] = list(board.dsp['sha256'])
     doc['dsp'] = dsp
+    doc['stock_ffs'] = [{k: v[k] for k in ('name', 'mount', 'layout', 'start', 'size', 'ids',
+                                           'records', 'first', 'chunk')} for v in board.stock_ffs]
     return json.dumps(doc, indent='\t') + '\n'
 
 

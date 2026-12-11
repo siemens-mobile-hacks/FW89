@@ -55,6 +55,27 @@ class Overlay(Base):
             self.assertEqual(overlay.load('test', self.dir, boardgen.DEFAULT_BSP_DATA).bsp_name,
                              f'siemens-{board}')
 
+    def test_stock_ffs(self):
+        """The volumes a RAM boot writes (D38 amended 2026-12-11): only whole erase blocks of the
+        data region, no two the same or overlapping."""
+        v = overlay.load('test', self.overlay('el71'), boardgen.DEFAULT_BSP_DATA).stock_ffs
+        self.assertEqual([(x['name'], x['start'], x['size']) for x in v],
+                         [('FFS_2', 0xA2040000, 32 << 18), ('FFS_0', 0xA2840000, 71 << 18),
+                          ('FFS_1', 0xA3A00000, 20 << 18)])
+        cases = [
+            ("isn't on an erase block", (r'^start = 0xA3A00000$', 'start = 0xA3A10000')),
+            ("isn't inside the data region", (r'^start = 0xA3A00000$', 'start = 0xA1000000')),
+            ("isn't inside the data region", (r'^blocks = 20$', 'blocks = 40')),
+            ('overlap', (r'^start = 0xA3A00000$', 'start = 0xA2840000')),
+            ('the same mount', (r'^mount = "/cache"$', 'mount = "/data"')),
+            ('not a power of two', (r'^chunk = 4096$', 'chunk = 3000')),
+            ('must be one of', (r'^layout = "elka"\nstart = 0xA3A00000$',
+                                'layout = "nor"\nstart = 0xA3A00000')),
+        ]
+        for message, edit in cases:
+            with self.subTest(message=message, edit=edit[1]):
+                self.refused(message, 'el71', edit)
+
     def test_flash_map(self):
         cases = [
             ('gap in the flash map at A1800000-A183FFFF', 'el71',

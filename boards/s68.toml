@@ -130,3 +130,39 @@ curve = [[3205, 1000], [3407, 988], [3509, 976], [3632, 951], [3672, 939], [3684
 cutoff_mv = 3485
 cutoff_loaded_mv = 3345
 start_min_mv = 3200
+
+# The stock firmware's FFS volumes where the phone keeps them (doc/hw/nor-flash.md, "The stock
+# file system"): a RAM boot mounts them and may program and erase their blocks and nothing else
+# (D38, amended 2026-12-11). ids: what the volume's index holds in the phone's drive table (F14),
+# a record past it stops the phone; records: index slots a block (default 128); first: the block
+# the phone's table lists first, the order of the mount's scan (W4); chunk: the piece size its
+# record 0 gives.
+
+# ELKA volumes with the S75's drive table (doc/hw/board-s68.md fact 3); 12,094 stock records.
+[[stock_ffs]]
+name = "FFS_0"
+mount = "/data"
+layout = "elka"
+start = 0xA21C0000
+blocks = 107
+ids = 0xFFFA
+records = 256
+chunk = 2048
+
+[[stock_ffs]]
+name = "FFS_1"
+mount = "/cache"
+layout = "elka"
+start = 0xA3C80000
+blocks = 10
+ids = 0x0C00
+chunk = 2048
+
+[[stock_ffs]]
+name = "FFS_2"
+mount = "/config"
+layout = "elka"
+start = 0xA1C00000
+blocks = 23
+ids = 0x1800
+chunk = 4096

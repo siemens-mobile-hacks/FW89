@@ -118,8 +118,25 @@ int hal_cfi_lock(const struct hal_cfi_chip *chip, uint32_t addr) {
 	return 0;
 }
 
+bool hal_cfi_writable(uint32_t addr, uint32_t len) {
+	return addr >= FW89_FLASH_DATA_START && len <= FW89_FLASH_DATA_SIZE &&
+	       addr - FW89_FLASH_DATA_START <= FW89_FLASH_DATA_SIZE - len;
+}
+
+int hal_cfi_partition(
+        const struct hal_cfi_chip *chip, uint32_t addr, uint32_t *start, uint32_t *size) {
+	(void)addr;
+	*start = chip->base;
+	*size = chip->size;
+	return 0;
+}
+
 int hal_cfi_program(const struct hal_cfi_chip *chip, uint32_t addr, const void *src, size_t len) {
 	uint32_t start, size;
+	if ((addr & 1) || (len & 1) || addr < chip->base || addr - chip->base + len > chip->size)
+		return HAL_CFI_ERR_PARAM;
+	if (!hal_cfi_writable(addr, (uint32_t)len))
+		return HAL_CFI_ERR_REFUSED;
 	if (hal_cfi_block(chip, addr, &start, &size) || addr + len > start + size)
 		return HAL_CFI_ERR_PARAM;
 	if (!unlocked(start))

@@ -55,9 +55,31 @@ void flashmap_reset_stats(void);
 void flashmap_set_min_busy(uint32_t us);
 
 /*
- * Panics unless [addr, addr + len) lies inside the data region; the message names the region
- * the range touches. flashmap_program and flashmap_erase call it before every chip operation.
+ * Panics unless [addr, addr + len) may be written (hal_cfi_writable: the data region, or a RAM
+ * boot's stock FFS volumes); the message names the region the range touches. flashmap_program
+ * and flashmap_erase call it before every chip operation.
  */
 void flashmap_check(uint32_t addr, uint32_t len);
+/*
+ * The board region FW89 reads while it runs (EELITE, fw, stock) that shares a read-while-write
+ * partition with [addr, addr + len), or NULL: a program or erase there would make that region
+ * read status. After flashmap_init().
+ */
+const char *flashmap_shares_partition(uint32_t addr, uint32_t len);
+
+/*
+ * The write-refusal test (fw89 flash-refuse): asks the NOR driver to program 0xFFFF words, which
+ * change nothing on a NOR flash, where it must refuse: the start of every board region outside
+ * the writable flash and, in a RAM boot, around each stock FFS volume's ends (also straddling
+ * them). err is the driver's answer, FLASHMAP_ERR_REFUSED when it refused. After
+ * flashmap_init(); only addresses of the probed chips.
+ */
+#define FLASHMAP_ERR_REFUSED (-11) /* hal/cfi.h HAL_CFI_ERR_REFUSED */
+struct flashmap_refusal {
+	uint32_t addr;
+	uint32_t len;
+	int err;
+};
+unsigned flashmap_refusals(struct flashmap_refusal *out, unsigned max);
 /* The board region containing addr, or NULL. */
 const char *flashmap_region_name(uint32_t addr);

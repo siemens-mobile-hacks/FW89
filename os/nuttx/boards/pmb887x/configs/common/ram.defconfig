@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 #
 # RAM-boot images (tools/fw89.py build --ram; doc/ramboot.md, D38). /data and the other two
-# mounts are the phone's own FFS partitions, read from the flash, with what changes kept in RAM
-# (os/nuttx/boards/pmb887x/src/fw89_data.c, CONFIG_FW89_RAMBOOT_DATA_KEEP).
+# mounts are the phone's own FFS partitions, read-write on the phone's flash
+# (os/nuttx/boards/pmb887x/src/fw89_data.c, D38 amended 2026-12-11).
 #
 CONFIG_FW89_RAMBOOT=y

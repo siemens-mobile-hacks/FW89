@@ -54,7 +54,9 @@ PMIC_END_OUT = 'ON_OFF_OUT'
 KP_GND = 'GND'
 
 TOP_KEYS = {'bsp', 'hardware_id', 'flash', 'bootcore', 'dsp', 'panel', 'adc', 'keys', 'slider',
-            'card', 'battery'}
+            'card', 'battery', 'stock_ffs'}
+STOCK_FFS_KEYS = {'name', 'mount', 'layout', 'start', 'blocks', 'ids', 'records', 'first', 'chunk'}
+STOCK_FFS_LAYOUTS = ('elka', 'sgold2')
 # The battery gauge's curve: mV to used capacity in per mille (doc/hw/battery.md facts 15-19).
 BATTERY_USED_MAX = 1000
 BATTERY_POINTS_MAX = 32
@@ -101,6 +103,7 @@ class Board:
     slider: list = field(default_factory=list)  # (board name, CPU pin)
     card: dict = field(default_factory=dict)    # detect ('high'/'low'), detect_needs_power
     battery: dict = field(default_factory=dict)  # curve [(mV, used)], cutoff_mv, cutoff_loaded_mv, start_min_mv
+    stock_ffs: list = field(default_factory=list)  # the stock FFS volumes, sorted by start
 
 
 def _hex(value):
@@ -345,6 +348,54 @@ def _battery(c, overlay):
     return {'curve': points, 'cutoff_mv': cutoff, 'cutoff_loaded_mv': loaded, 'start_min_mv': start}
 
 
+def _stock_ffs(c, overlay, flash, regions):
+    """[[stock_ffs]]: the stock firmware's FFS volumes, which a RAM boot mounts and is the only
+    flash it may program or erase (D38 amended 2026-12-11). Each lies in the data region, in whole
+    erase blocks, with none overlapping another."""
+    entries = overlay.get('stock_ffs')
+    if not isinstance(entries, list) or not entries:
+        c.fail('[[stock_ffs]] is missing: the stock FFS volumes a RAM boot mounts')
+    data = next(r for r in regions if r.kind == 'data')
+    block = flash['block']
+    volumes = []
+    for i, entry in enumerate(entries):
+        ctx = f'stock_ffs[{i}].'
+        if not isinstance(entry, dict):
+            c.fail(f'"{ctx[:-1]}" must be a table')
+        c.only(entry, STOCK_FFS_KEYS, ctx)
+        v = {
+            'name': c.str(entry, 'name', ctx, r'FFS_[0-9A-Z]'),
+            'mount': c.str(entry, 'mount', ctx, r'/[a-z]{1,15}'),
+            'layout': c.str(entry, 'layout', ctx),
+            'start': c.int(entry, 'start', ctx),
+            'blocks': c.int(entry, 'blocks', ctx, 2, 0xFFFF),
+            'ids': c.int(entry, 'ids', ctx, 0x10, 0xFFFF),
+            'records': c.int(entry, 'records', ctx, 16, 2048, required=False) or 0,
+            'first': c.int(entry, 'first', ctx, 0, 0xFFFF, required=False) or 0,
+            'chunk': c.int(entry, 'chunk', ctx, 256, 4096),
+        }
+        if v['layout'] not in STOCK_FFS_LAYOUTS:
+            c.fail(f'"{ctx}layout" = "{v["layout"]}" must be one of {", ".join(STOCK_FFS_LAYOUTS)}')
+        if v['chunk'] & (v['chunk'] - 1):
+            c.fail(f'"{ctx}chunk" = {v["chunk"]} is not a power of two')
+        if v['first'] >= v['blocks']:
+            c.fail(f'"{ctx}first" = {v["first"]} is past the volume\'s {v["blocks"]} blocks')
+        v['size'] = v['blocks'] * block
+        if v['start'] % block:
+            c.fail(f'{ctx[:-1]} at 0x{_hex(v["start"])} isn\'t on an erase block')
+        if v['start'] < data.start or v['start'] + v['size'] > data.start + data.size:
+            c.fail(f'{ctx[:-1]} 0x{_hex(v["start"])}+0x{v["size"]:X} isn\'t inside the data region')
+        volumes.append(v)
+    for kind in ('name', 'mount'):
+        if len({v[kind] for v in volumes}) != len(volumes):
+            c.fail(f'two [[stock_ffs]] have the same {kind}')
+    volumes.sort(key=lambda v: v['start'])
+    for a, b in zip(volumes, volumes[1:]):
+        if a['start'] + a['size'] > b['start']:
+            c.fail(f'stock_ffs {a["name"]} and {b["name"]} overlap')
+    return volumes
+
+
 def _roles(c, overlay, key_names):
     table = c.table(overlay, 'keys', '')
     c.only(table, set(ROLES), 'keys.')
@@ -505,10 +556,12 @@ def load(name, boards_dir, data_dir):
         card = {'detect': detect, 'detect_needs_power': needs_power}
 
     battery_profile = _battery(c, overlay)
+    stock_ffs = _stock_ffs(c, overlay, flash, regions)
     hardware_id = c.int(overlay, 'hardware_id', '', 0, 0xFFFF, required=False)
     return Board(
         name=name, overlay=path, bsp_name=bsp_name, bsp_files=bsp_files, cpu=cpu,
         hardware_id=hardware_id or 0, ram_size=ram_size, flash=flash, regions=regions,
         bootcore=bootcore, dsp=dsp, panel=panel, pmic=pmic, has_card=has_card,
         gpios=gpios, kp_out=kp_out, kp_in=kp_in, keys=keys, end=end, roles=roles,
-        adc=adc, adc_battery=battery, slider=slider, card=card, battery=battery_profile)
+        adc=adc, adc_battery=battery, slider=slider, card=card, battery=battery_profile,
+        stock_ffs=stock_ffs)

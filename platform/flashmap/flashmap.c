@@ -57,11 +57,8 @@ const char *flashmap_region_name(uint32_t addr) {
 }
 
 void flashmap_check(uint32_t addr, uint32_t len) {
-	uint32_t end = addr + len;
-
-	if (len == 0 || end < addr || addr < FW89_FLASH_DATA_START ||
-	        end > FW89_FLASH_DATA_START + FW89_FLASH_DATA_SIZE) {
-		const char *name = flashmap_region_name(addr < FW89_FLASH_DATA_START ? addr : end - 1);
+	if (len == 0 || !hal_cfi_writable(addr, len)) {
+		const char *name = flashmap_region_name(addr);
 		hal_panic("flashmap: write to %s at 0x%08lx+0x%lx refused", name ? name : "unmapped",
 		        (unsigned long)addr, (unsigned long)len);
 	}
@@ -119,6 +116,58 @@ int flashmap_init(void) {
 	        .buffer = buffer,
 	};
 	return 0;
+}
+
+/* What FW89 reads of the flash outside /data while it runs: the battery calibration in EELITE,
+ * the DSP stream and the MIDI bank in fw and stock (doc/ramboot.md, "Writing the FFS"). */
+static bool read_at_run_time(const struct fw89_board_region *r) {
+	return !strcmp(r->name, "EELITE") || !strcmp(r->name, "fw") || !strcmp(r->name, "stock");
+}
+
+const char *flashmap_shares_partition(uint32_t addr, uint32_t len) {
+	for (uint32_t a = addr; a - addr < len;) {
+		const struct hal_cfi_chip *c = chip_at(a);
+		uint32_t start, size;
+		if (!c || hal_cfi_partition(c, a, &start, &size))
+			return "unprobed flash";
+		for (unsigned i = 0; i < FW89_FLASH_REGION_COUNT; i++) {
+			const struct fw89_board_region *r = &fw89_board_regions[i];
+			if (read_at_run_time(r) && r->start < start + size && start < r->start + r->size)
+				return r->name;
+		}
+		a = start + size;
+	}
+	return NULL;
+}
+
+_Static_assert(FLASHMAP_ERR_REFUSED == HAL_CFI_ERR_REFUSED, "flashmap.h's copy");
+
+static unsigned refusal(struct flashmap_refusal *out, unsigned n, unsigned max, uint32_t addr,
+        uint32_t len) {
+	static const uint16_t ones[2] = {0xFFFF, 0xFFFF};
+	const struct hal_cfi_chip *c = chip_at(addr);
+
+	if (n == max || !c || len > sizeof(ones) || hal_cfi_writable(addr, len))
+		return n;
+	out[n] = (struct flashmap_refusal){addr, len, hal_cfi_program(c, addr, ones, len)};
+	return n + 1;
+}
+
+unsigned flashmap_refusals(struct flashmap_refusal *out, unsigned max) {
+	unsigned n = 0;
+
+	for (unsigned i = 0; i < FW89_FLASH_REGION_COUNT; i++)
+		n = refusal(out, n, max, fw89_board_regions[i].start, 2);
+#ifdef FW89_RAMBOOT
+	for (unsigned i = 0; i < FW89_BOARD_STOCK_FFS_COUNT; i++) {
+		const struct fw89_board_stock_ffs *v = &fw89_board_stock_ffs[i];
+		n = refusal(out, n, max, v->start - 2, 2);
+		n = refusal(out, n, max, v->start - 2, 4);
+		n = refusal(out, n, max, v->start + v->size - 2, 4);
+		n = refusal(out, n, max, v->start + v->size, 2);
+	}
+#endif
+	return n;
 }
 
 const struct flashmap_data *flashmap_data(void) {

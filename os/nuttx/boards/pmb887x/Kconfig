@@ -90,30 +90,8 @@ config FW89_RAMBOOT
 	default n
 	---help---
 		An image that the bsp's UART boot (boot.sh and its preloader) loads into SDRAM and
-		runs, for hardware tests that leave the phone unchanged (doc/ramboot.md, D38). It
-		contains no flash program or erase code (tools/ramboot/check_flash_free.py fails the
-		build otherwise), maps the whole flash read-only, mounts the phone's own FFS
-		partitions with their changes kept in RAM, reads the DSP
-		stream from the stock firmware in place, and writes only the PMIC registers and
-		values of the stock allow-list.
-
-config FW89_RAMBOOT_DATA_KEEP
-	hex "Heap a copy of the phone's FFS leaves free"
-	default 0x400000
-	depends on FW89_RAMBOOT
-	---help---
-		A RAM-boot image mounts the phone's own FFS partitions read from the flash; an erase
-		block it changes is copied into RAM first and changed there (fw89_data.c). A copy,
-		one whole erase block, is taken from the heap when its block first changes, while the
-		heap's largest free block keeps this much beside it: a MIDlet's least Java heap
-		(3 MiB) and 1 MiB beside it. What no copy takes stays
-		free for the rest of FW89 and a MIDlet's heap (doc/ramboot.md, "RAM for changes").
-		All of it is gone at the next start.
-
-config FW89_RAMBOOT_DATA_RESERVE
-	hex "RAM set aside at mount for changes to the phone's FFS"
-	default 0x100000
-	depends on FW89_RAMBOOT
-	---help---
-		Copies taken once FW89_RAMBOOT_DATA_KEEP stops them, as while a MIDlet runs and holds
-		its Java heap, so that it can still save. Past them a write fails with ENOMEM.
+		runs, for hardware tests (doc/ramboot.md, D38). It mounts the phone's own FFS
+		partitions read-write on the phone's flash and programs or erases nothing else
+		(tools/ramboot/check_flash_writes.py fails the build otherwise), maps the rest of the
+		flash read-only, reads the DSP stream from the stock firmware in place, and writes
+		only the PMIC registers and values of the stock allow-list.

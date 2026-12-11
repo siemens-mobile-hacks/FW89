@@ -136,3 +136,39 @@ curve = [[3452, 1000], [3548, 986], [3613, 971], [3649, 957], [3662, 943], [3681
 cutoff_mv = 3450
 cutoff_loaded_mv = 3350
 start_min_mv = 3200
+
+# The stock firmware's FFS volumes where the phone keeps them (doc/hw/nor-flash.md, "The stock
+# file system"): a RAM boot mounts them and may program and erase their blocks and nothing else
+# (D38, amended 2026-12-11). ids: what the volume's index holds in the phone's drive table (F14),
+# a record past it stops the phone; records: index slots a block (default 128); first: the block
+# the phone's table lists first, the order of the mount's scan (W4); chunk: the piece size its
+# record 0 gives.
+
+# Its two runs as one; the phone's table lists 0xA2000000 first.
+[[stock_ffs]]
+name = "FFS_0"
+mount = "/data"
+layout = "sgold2"
+start = 0xA1C00000
+blocks = 222
+ids = 0xFFFA
+first = 32
+chunk = 2048
+
+[[stock_ffs]]
+name = "FFS_1"
+mount = "/cache"
+layout = "sgold2"
+start = 0xA37C0000
+blocks = 16
+ids = 0x0C00
+chunk = 2048
+
+[[stock_ffs]]
+name = "FFS_2"
+mount = "/config"
+layout = "sgold2"
+start = 0xA39C0000
+blocks = 46
+ids = 0x1800
+chunk = 4096

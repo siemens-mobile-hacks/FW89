@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: MIT */
+#include <dirent.h>
 #include <malloc.h>
 #include <pthread.h>
 #include <stdbool.h>
@@ -71,11 +72,68 @@ static void stack_check(const char *cmd) {
 
 /* "stack": the high-water mark; "stack fill LEFT": use the stack down to about LEFT bytes above its
    bottom, to test the warning and NuttX's margin check (CONFIG_STACKCHECK_MARGIN). */
+/* One value of a /proc/<pid>/<file> line "<key><spaces><value>". */
+static bool proc_value(const char *pid, const char *file, const char *key, char *out, size_t len) {
+	char path[32], line[64];
+	bool found = false;
+
+	snprintf(path, sizeof(path), "/proc/%s/%s", pid, file);
+	FILE *f = fopen(path, "r");
+	if (!f)
+		return false;
+	while (!found && fgets(line, sizeof(line), f)) {
+		if (strncmp(line, key, strlen(key)))
+			continue;
+		const char *v = line + strlen(key);
+		while (*v == ' ')
+			v++;
+		strlcpy(out, v, len);
+		out[strcspn(out, "\r\n")] = '\0';
+		found = true;
+	}
+	fclose(f);
+	return found;
+}
+
+/* "stack all": every thread's high-water mark, "fw89: stack <pid> <name> <used> of <size>", NEAR
+   when less than STACK_NEAR bytes stay unused of a stack more than half used (a stack smaller
+   than that is judged by its share); then "fw89: stack all done <threads> near <n>". */
+#define STACK_NEAR 1024
+
+static int stack_all(void) {
+	DIR *d = opendir("/proc");
+	unsigned threads = 0, near = 0;
+
+	if (!d) {
+		printf("fw89: stack unknown\n");
+		return -1;
+	}
+	for (struct dirent *e; (e = readdir(d));) {
+		char name[24], size[16], used[16];
+		if (e->d_name[0] < '0' || e->d_name[0] > '9' ||
+		        !proc_value(e->d_name, "stack", "StackSize:", size, sizeof(size)) ||
+		        !proc_value(e->d_name, "stack", "StackUsed:", used, sizeof(used)))
+			continue;
+		if (!proc_value(e->d_name, "status", "Name:", name, sizeof(name)))
+			strlcpy(name, "?", sizeof(name));
+		long s = strtol(size, NULL, 10), u = strtol(used, NULL, 10);
+		bool tight = s - u < STACK_NEAR && u * 2 > s;
+		printf("fw89: stack %s %s %ld of %ld%s\n", e->d_name, name, u, s, tight ? " NEAR" : "");
+		threads++;
+		near += tight;
+	}
+	closedir(d);
+	printf("fw89: stack all done %u near %u\n", threads, near);
+	return 0;
+}
+
 static int stack_cmd(int argc, char *argv[]) {
 	long size, used;
 	void *base;
 	char here;
 
+	if (argc == 2 && strcmp(argv[1], "all") == 0)
+		return stack_all();
 	if (stack_usage(&size, &used, &base)) {
 		printf("fw89: stack unknown\n");
 		return -1;
@@ -244,6 +302,7 @@ static const struct {
         {"key-log", key_log, true},
         {"fs", fs_cmd, false},
         {"card", card_cmd, false},
+        {"flash-refuse", flash_refuse_cmd, false},
 #ifndef FW89_RAMBOOT
         {"rww", rww_cmd, false},
 #endif

@@ -59,9 +59,7 @@
 #include <time.h>
 #include <unistd.h>
 
-#ifndef FW89_RAMBOOT
 #include <platform/flashmap.h>
-#endif
 
 #include "debug_cmd.h"
 #include "safefile/safefile.h"
@@ -537,3 +535,28 @@ int rww_cmd(int argc, char *argv[]) {
 	return ok ? 0 : -1;
 }
 #endif
+
+/*
+ * The write-refusal test (platform/flashmap.h, flashmap_refusals): the NOR driver refuses to
+ * program outside the writable flash. "flash-refuse: 0x<addr>+<len> <err>" for each address
+ * tried, then "flash-refuse: OK <n>" when every one was refused, or "flash-refuse: FAIL ...".
+ */
+int flash_refuse_cmd(int argc, char *argv[]) {
+	struct flashmap_refusal r[32];
+	unsigned bad = 0;
+
+	(void)argc;
+	(void)argv;
+	unsigned n = flashmap_refusals(r, sizeof(r) / sizeof(r[0]));
+	for (unsigned i = 0; i < n; i++) {
+		printf("flash-refuse: 0x%08lx+%lu %d\n", (unsigned long)r[i].addr,
+		        (unsigned long)r[i].len, r[i].err);
+		bad += r[i].err != FLASHMAP_ERR_REFUSED;
+	}
+	if (!n || bad) {
+		printf("flash-refuse: FAIL %u of %u not refused\n", bad, n);
+		return -1;
+	}
+	printf("flash-refuse: OK %u\n", n);
+	return 0;
+}

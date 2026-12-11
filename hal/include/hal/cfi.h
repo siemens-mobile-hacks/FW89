@@ -10,10 +10,13 @@
  *
  * Addresses are CPU addresses inside the chip's window; program and erase take the address of
  * any byte in the block they work on. The caller decides which addresses may be written
- * (platform/flashmap); this driver checks only that an address lies in the chip.
+ * (platform/flashmap). This driver refuses, as a last line, any program, erase or lock outside
+ * hal_cfi_writable(): the data region in a flash image, the stock FFS volumes in a RAM boot
+ * (doc/decisions.md D38, amended 2026-12-11).
  */
 #pragma once
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -37,6 +40,7 @@
 #define HAL_CFI_ERR_REGION   (-8)  /* SR8/SR9: programming-region violation (0x0200 chips) */
 #define HAL_CFI_ERR_TIMEOUT  (-9)  /* not ready within the CFI maximum time */
 #define HAL_CFI_ERR_VERIFY   (-10) /* read back differs after a successful program */
+#define HAL_CFI_ERR_REFUSED  (-11) /* outside hal_cfi_writable(): nothing was sent */
 
 /* Status register bits. */
 #define HAL_CFI_SR_READY         (1u << 7)
@@ -121,6 +125,11 @@ HAL_CFI_FN int hal_cfi_poll(const struct hal_cfi_chip *chip, uint32_t addr);
 HAL_CFI_FN int hal_cfi_suspend(const struct hal_cfi_chip *chip, uint32_t addr);
 HAL_CFI_FN int hal_cfi_resume(const struct hal_cfi_chip *chip, uint32_t addr);
 
+/* Whether [addr, addr + len) may be programmed, erased or (un)locked. */
+HAL_CFI_FN bool hal_cfi_writable(uint32_t addr, uint32_t len);
+/* Writes one word to the flash with its window's write protection lifted for it: the driver's
+ * only write. A command that changes the chip outside hal_cfi_writable() panics. */
+HAL_CFI_FN void hal_cfi_put(uint32_t addr, uint16_t value);
 /* Writes a command word to addr as a sequence would (for tests of the error paths). */
 HAL_CFI_FN void hal_cfi_command(uint32_t addr, uint16_t cmd);
 /* The status register of the partition at addr; the partition is left in read-array mode. */

@@ -35,15 +35,12 @@ static_assert(CONFIG_RAM_START == HAL_SDRAM_BASE && CONFIG_RAM_SIZE == FW89_BOAR
 #define DATA_SECTIONS (FW89_FLASH_DATA_START & ~(MIB(1) - 1))
 
 const struct pmb887x_map g_pmb887x_map[] = {
-#ifdef CONFIG_FW89_RAMBOOT
-        /* The whole flash read-only: a store to it faults before it reaches the bus. */
-        {FW89_FLASH_BASE, FW89_FLASH_SIZE, PMB887X_ROM_CACHED},
-#else
-        /* Code banks: BCORE, EELITE, fw, stock, crashlog and apps; XIP, read-only. */
+        /* Code banks: BCORE, EELITE, fw, stock, crashlog and apps; read-only, a store to them
+         * faults before it reaches the bus (XIP in a flash image, the stock firmware in a RAM boot). */
         {FW89_FLASH_BASE, DATA_SECTIONS - FW89_FLASH_BASE, PMB887X_ROM_CACHED},
-        /* Data banks: sieffs keeps its own copies in RAM, and CFI status reads must not be cached. */
+        /* Data banks: sieffs keeps its own copies in RAM, and CFI status reads must not be cached.
+         * A RAM boot's stock FFS volumes lie here; the NOR driver writes nothing else (hal/cfi.h). */
         {DATA_SECTIONS, FW89_FLASH_BASE + FW89_FLASH_SIZE - DATA_SECTIONS, PMB887X_RAM_UNCACHED},
-#endif
         {HAL_SDRAM_BASE, FW89_BOARD_RAM_SIZE, PMB887X_RAM_CACHED},
         /* Internal SRAM shares the first MiB with VA 0, which stays unmapped. */
         {0x00080000, 0x00018000, PMB887X_RAM_CACHED},

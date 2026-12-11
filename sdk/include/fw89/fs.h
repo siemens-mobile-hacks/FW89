@@ -12,9 +12,8 @@
  *   (D28): a rename over an existing file removes it first, as the phone's firmware does.
  * - Names are at most FW89_NAME_MAX_DATA bytes, and case does not tell two apart ("A" and "a"
  *   are one file, kept in the case it was last given).
- * - A write that finds no room fails with ENOSPC. In a RAM-boot image (D38), whose changes to
- *   /data are kept in RAM until the phone is switched off, it fails with ENOMEM when that RAM is
- *   full while the volume itself still has room (D68).
+ * - A write that finds no room fails with ENOSPC. A RAM-boot image (D38) writes the phone's own
+ *   FFS on its flash, as a flash image writes its /data.
  */
 #pragma once
 

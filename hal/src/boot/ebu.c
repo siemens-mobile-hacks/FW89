@@ -18,9 +18,10 @@
  * RAM-boot images (FW89_RAMBOOT, doc/ramboot.md) run from SDRAM that the bsp's preloader set up,
  * so they use hal_boot_ebu_ram() instead: the SDRAM controller keeps the preloader's settings, as
  * the bsp's hardware-validated flasher89 does after the same clock switch, and the flash is mapped
- * read-only with the stock's asynchronous timing. The only flash commands are the read-only ID
- * probe's (flash_id.S, D38 amended 2026-12-10); no burst mode, so no read configuration register
- * write.
+ * write-protected with the stock's asynchronous timing, CS4 as CS0's alias for the NOR driver's
+ * commands to the stock FFS volumes (D38 amended 2026-12-11). Here, the only flash commands are
+ * the read-only ID probe's (flash_id.S, D38 amended 2026-12-10); no burst mode, so no read
+ * configuration register write.
  */
 #include <stdbool.h>
 #include <stdint.h>
@@ -401,6 +402,12 @@ HAL_RAMFUNC void hal_boot_ebu_ram(void) {
 #else
 	map_second_die();
 #endif
+
+	/* CS4 over CS0's window as the flash image has it: the asynchronous alias the NOR driver's
+	 * commands go through, its write protection lifted for each one (hal/src/cfi). */
+	EBU_BUSCON(4) = FLASH_ASYNC_BUSCON | WP;
+	EBU_BUSAP(4) = FLASH_ASYNC_BUSAP;
+	EBU_ADDRSEL(4) = EBU_ADDRSEL(0);
 
 	/* Step 9. */
 	EBU_BUSCON(3) = CS3_BUSCON;
