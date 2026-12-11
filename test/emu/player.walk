@@ -69,7 +69,7 @@ key soft_right
 expect music/now-playing
 key up # volume, with the HUD
 shot volume
-key end:long # idle; Music keeps running
+key end # idle; Music keeps running
 expect home
 shot home-paused
 key play_pause # background play from the idle screen

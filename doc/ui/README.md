@@ -67,10 +67,16 @@ tokens (the scaled CJK caption face is generated from it).
   bar; right is *Back* or *Cancel*. In text input the right softkey is *Clear* while there is
   text (see the editor below).
 - **END (D20):**
-  - Short press: back one screen, like the right softkey (Cancel in dialogs, close in options
-    sheets and the switcher). On the idle screen it opens the END menu (`power-menu`).
-  - Long press: the idle screen. The app you were in keeps running. With a dialog open, the
-    dialog is cancelled first (a copy in progress stops).
+  - Short press: the idle screen, from any app or screen (D20, amended 2026-12-11, as XTask's
+    "Hide all tasks"). Nothing is closed or backed out: every running app stays on the screen it
+    was on, and the main menu and the dialler (its number dropped) close. With a dialog,
+    options sheet or progress open, it is cancelled first (a copy in progress stops). In a call
+    END still rejects or hangs up ([Calls](#calls)). On the idle screen it opens the END menu
+    (`power-menu`). In the switcher it does nothing.
+  - Long press: back one screen, like the right softkey (Cancel in dialogs, close in options
+    sheets; in the editor back without saving), what the short press did before 2026-12-11.
+    In the switcher it closes the switcher. In a call it goes to the idle screen behind the
+    call, as before.
   - Long press on the idle screen, locked or not: the screen off, as the backlight timeout does
     (D20, amended 2026-12-11); the keypad lock stays as it was. Elsewhere while the keypad is
     locked it does nothing. When the phone is off, a long press switches it on.
@@ -107,7 +113,7 @@ tokens (the scaled CJK caption face is generated from it).
 ## Running apps and the switcher
 
 The three v1 apps are Music, Files and Settings. The idle screen and the main menu are not apps.
-- **Leaving keeps an app running:** holding END, switching in the switcher, or the MUSIC key.
+- **Leaving keeps an app running:** END, switching in the switcher, or the MUSIC key.
   Each running app keeps its own screen stack and comes back on the screen you left. Opening a
   running app again (from the menu, the idle softkeys or the switcher) resumes it; Now playing
   (idle Down, MUSIC) resumes Music and opens Now playing on top if another of its screens is in
@@ -136,7 +142,7 @@ The three v1 apps are Music, Files and Settings. The idle screen and the main me
     with `*` boxed, as in the editor's key hints, says "to stop" (on the S75 in place of the
     app's current screen).
   - BROWSER/PTT again: next card.
-  - Right softkey or END: back.
+  - Right softkey, or END held: back. A short END does nothing.
   - With nothing running, it shows "No apps running".
 - **For the app manager (T4.x):** a thumbnail is a snapshot taken when the app leaves the
   foreground, scaled to 66×88 (S75) or 132×176 (EL71) RGB565: 11.6 KB or 46 KB per app. With all
@@ -235,7 +241,8 @@ EL71's, as facts from its firmware (the addresses are below, under *Letters*).
     there. With the cursor at the start and text after it, it does nothing. With the field
     empty, it goes back without saving.
   - Left/Right: move the cursor (and commit). Up/Down: to the start or end.
-  - Left softkey or centre: save. END: back without saving.
+  - Left softkey or centre: save. END held: back without saving. END: the idle screen, the
+    editor kept as it was.
 - *Letters* (the stock EL71's cycles, from its tables; each key's digit is in its cycle, the
   accented letters after it):
   - English: 2 `abc2äàæåç`, 3 `def3éè`, 4 `ghi4ì`, 5 `jkl5`, 6 `mno6öøòñ`, 7 `pqrs7ß`, 8 `tuv8üù`,
@@ -273,7 +280,7 @@ GIF (animated), WebP (not animated), BMP, WBMP, TGA, PNM and ICO. The walk is
 
 | Id | Screen | Keys |
 |---|---|---|
-| `picture` | The picture between the bars on black, fitted and centred (never enlarged in Fit), a transparent one over white; the title is the file's name (data) with a pill: the position in the folder (`2/4`) or the zoom (`100%`). Full screen: the picture alone on the whole screen. A JPEG is turned as its Exif orientation says; an animated GIF plays. While a large picture decodes, the progress dialog *Opening* (after 0.3 s; Cancel). A picture that can't be shown: the empty state *Can't show the picture* and why (*Picture too large*, *Not enough memory*, *The file is damaged or incomplete*, *This kind of WebP isn't supported*, *Not a picture*) | Centre: full screen on/off. `#` / `*`: zoom in / out (Fit, 1:1, 2x). Joystick while zoomed: pan a quarter of the screen. Left/Right when not zoomed, `1`/`3` always: the previous/next picture in the folder (by name, wrapping). `0`: a quarter turn clockwise. `5`: Info. Left softkey: Options. Right softkey, END: back to Files. The volume keys stay the volume's (media keys work everywhere) |
+| `picture` | The picture between the bars on black, fitted and centred (never enlarged in Fit), a transparent one over white; the title is the file's name (data) with a pill: the position in the folder (`2/4`) or the zoom (`100%`). Full screen: the picture alone on the whole screen. A JPEG is turned as its Exif orientation says; an animated GIF plays. While a large picture decodes, the progress dialog *Opening* (after 0.3 s; Cancel). A picture that can't be shown: the empty state *Can't show the picture* and why (*Picture too large*, *Not enough memory*, *The file is damaged or incomplete*, *This kind of WebP isn't supported*, *Not a picture*) | Centre: full screen on/off. `#` / `*`: zoom in / out (Fit, 1:1, 2x). Joystick while zoomed: pan a quarter of the screen. Left/Right when not zoomed, `1`/`3` always: the previous/next picture in the folder (by name, wrapping). `0`: a quarter turn clockwise. `5`: Info. Left softkey: Options. Right softkey, END held: back to Files. The volume keys stay the volume's (media keys work everywhere) |
 | `picture+sheet` | Options: Full screen, Zoom in, Zoom out, Rotate, Info, Set as wallpaper (a toast: *Wallpaper set*) | as options sheets |
 | `picture-info` | Name, format and its kind (*JPEG, progressive*; *GIF, animated*; *WebP, lossless*), picture size (*320 × 240*), frames for an animation, file size, modified | scroll; Back |
 
@@ -284,7 +291,7 @@ menu): 3GP, MP4, M4V, MOV, AVI, FLV, MKV and WebM. The walk is `test/ui/video.wa
 
 | Id | Screen | Keys |
 |---|---|---|
-| `video` | The picture between the bars on black, fitted and centred (letterboxed), the title the file's name (data). It plays on opening. While paused, scrubbing and for 3 s after a key, a band over the picture's bottom shows a progress bar and the time (`0:02/0:04`), with a pause sign when paused. Landscape: full screen, the picture turned a quarter clockwise with its band along the left edge. A video that can't play: the empty state *Can't play the video* and why (*Video too large*, *Not enough memory*, *The file is damaged or not a video*, *This video's picture format isn't supported*, *Can't read the file*). The screen stays on while it plays (`fw89_app_keep_screen_on`); a call or leaving the app pauses it | Centre (the centre softkey: Play or Pause): play/pause; at the end, again from the start. Left/Right held: scrub back/forward (2 s steps, 5 s after 3 s, 10 s after 6 s), one seek at the release; pressed: the previous/next video in the folder (by name, wrapping). Up/Down and the volume keys: the volume (the HUD). `0`: landscape on/off. `5`: Info. Left softkey: Options. Right softkey, END: back to Files |
+| `video` | The picture between the bars on black, fitted and centred (letterboxed), the title the file's name (data). It plays on opening. While paused, scrubbing and for 3 s after a key, a band over the picture's bottom shows a progress bar and the time (`0:02/0:04`), with a pause sign when paused. Landscape: full screen, the picture turned a quarter clockwise with its band along the left edge. A video that can't play: the empty state *Can't play the video* and why (*Video too large*, *Not enough memory*, *The file is damaged or not a video*, *This video's picture format isn't supported*, *Can't read the file*). The screen stays on while it plays (`fw89_app_keep_screen_on`); a call or leaving the app pauses it | Centre (the centre softkey: Play or Pause): play/pause; at the end, again from the start. Left/Right held: scrub back/forward (2 s steps, 5 s after 3 s, 10 s after 6 s), one seek at the release; pressed: the previous/next video in the folder (by name, wrapping). Up/Down and the volume keys: the volume (the HUD). `0`: landscape on/off. `5`: Info. Left softkey: Options. Right softkey, END held: back to Files |
 | `video+sheet` | Options: Rotate, Info | as options sheets |
 | `video-info` | Name, format (*3GP*), picture (*H.263, 176 × 144*, *shown at half size or less* when decoded smaller), frame rate, picture bit rate, sound (*AAC, 16 kHz, mono*; *None*; *Vorbis (not played)*), sound bit rate, duration, dropped frames (*3 of 120*), file size. Opening it pauses the video | scroll; Back |
 
@@ -297,7 +304,7 @@ The MIDlet suites and CLDC programs (`apps/j2me`, D61; doc/java.md). The walk is
 |---|---|---|
 | `jars` | The jars in `/data/java`, `/data/Applications` and `/data/Games`, by name: the name (data) and the kind with its class (*MIDlet HelloMIDlet*, *CLDC HelloCLDC*). Each leads with the suite's own icon (`MIDlet-Icon`, or the icon of `MIDlet-1`, from the `.jad` or the jar's manifest), decoded in the background for the rows on screen; until then, and for a jar without one, the Java icon. Empty: *No programs in /data/java* | Centre runs the jar (a running one asks *Stop the program?* first). Left softkey: the MIDlet's options |
 | `midlet-options` | Centre on screen (Auto, On, Off) and Game size (128x128 … 176x220), D74 | as lists |
-| `midlet` | The MIDlet's frame, full screen | every key is the MIDlet's; END goes back (and ends it) |
+| `midlet` | The MIDlet's frame, full screen | every key is the MIDlet's; END goes to the idle screen, the MIDlet still running; END held goes back (and ends it) |
 | `output` | A CLDC program's output | Left softkey: Stop. Back |
 
 ### Settings
@@ -326,7 +333,7 @@ The MIDlet suites and CLDC programs (`apps/j2me`, D61; doc/java.md). The walk is
 |---|---|---|
 | `switcher` | Opened from a folder in Files with Music and Settings running: three cards, Music focused | see [above](#running-apps-and-the-switcher) |
 | `switcher-idle` | Opened on the idle screen: Files (most recent) focused, Music beside it | as above |
-| `switcher-empty` | Nothing running: "No apps running" | Right softkey, END: back |
+| `switcher-empty` | Nothing running: "No apps running" | Right softkey, END held: back |
 
 ### Power
 
@@ -410,7 +417,7 @@ type, centred: `*`, `**`, …, up to eight), then a message line in the secondar
   say). A blocked card (the third wrong PIN): the icon turns to the danger tone, *The SIM is
   blocked. It needs the PUK.*, and only Cancel remains: FW89 does not enter a PUK in version 1.
 - A good PIN: the dialog closes as the registration moves on (searching, then the network).
-- **Cancel** (right softkey, or END) closes it; the phone runs without the network, and the main
+- **Cancel** (right softkey, or END held; END goes to the idle screen) closes it; the phone runs without the network, and the main
   menu's first row is then **Enter PIN** (icon `sim-card`) until the card is unlocked. The dialog
   comes back by itself when the SIM asks again. The keypad does not auto-lock under it.
 
@@ -429,8 +436,9 @@ system screens without a header, so the number gets the whole width:
 
 - **Starting a call:** a digit or `*` typed on the idle screen opens the dialler with it; the
   Send key opens it empty. **Call** (left softkey, centre or Send) dials the number; the softkeys
-  are *Clear* while there is a number and *Back* when there is none, and END clears a digit or
-  goes back. Without a network (not registered, as in RAM boot, which receives only; the stack
+  are *Clear* while there is a number and *Back* when there is none, and END held clears a
+  digit or goes back; END closes the dialler and drops the number, as it goes to the idle
+  screen. Without a network (not registered, as in RAM boot, which receives only; the stack
   is off; or `fw89 radio off`) the dial is refused at once and a toast says *No network.* over the dialler, the
   number kept. With GSM turned off in the END menu the dialler refuses it itself, with *GSM is
   off.* and the airplane; emergency numbers too (a phone in flight mode makes no calls). A call the stack took but hasn't reported within 10 s goes back to the dialler
@@ -459,9 +467,9 @@ screens of its own and the UI's editor:
 
 | Id | Screen | Keys |
 |---|---|---|
-| `address` | **Address:** the current address in the body type (data: an ellipsis when long), the hint *Go opens the address editor…*, and a status line: what was loaded last (*836 B · 4 links*) or why nothing was | *Go* (left softkey or centre) opens the editor with the address; right softkey or END leaves the app |
+| `address` | **Address:** the current address in the body type (data: an ellipsis when long), the hint *Go opens the address editor…*, and a status line: what was loaded last (*836 B · 4 links*) or why nothing was | *Go* (left softkey or centre) opens the editor with the address; right softkey or END held leaves the app |
 | `editor` | **Address editor:** the UI's multi-tap editor (title *Address*), 255 characters at most; Done validates it (*Not a web address*, *Address too long* keep the editor open); `http://` and `https://` addresses pass | as every editor |
-| `page` | **Page:** the address as the title (data), a pill with the size (*836 B*), the HTTP status when it isn't 200 (*HTTP 404*) or *2/5* for a text in several pages; the page as text (a paragraph per block, "• " for list items, " [n]" after links, the links' URLs listed at the end) in a scrolling view; while it loads an empty state with the host, under the progress dialog (*Loading*, *Resolving…*, *Connecting…*, *Sending…*, *Receiving…*, the bytes; Cancel) | Up/Down scroll three lines; Left/Right: the page of text before/after this one; *Links* (left softkey or centre, when there are links) opens the sheet of the numbered links and choosing one loads it; right softkey or END goes back (and stops the download) |
+| `page` | **Page:** the address as the title (data), a pill with the size (*836 B*), the HTTP status when it isn't 200 (*HTTP 404*) or *2/5* for a text in several pages; the page as text (a paragraph per block, "• " for list items, " [n]" after links, the links' URLs listed at the end) in a scrolling view; while it loads an empty state with the host, under the progress dialog (*Loading*, *Resolving…*, *Connecting…*, *Sending…*, *Receiving…*, the bytes; Cancel) | Up/Down scroll three lines; Left/Right: the page of text before/after this one; *Links* (left softkey or centre, when there are links) opens the sheet of the numbered links and choosing one loads it; right softkey or END held goes back (and stops the download); END cancels the download and goes to the idle screen |
 | `page+dialog` | **Can't load the page:** a warning dialog with the address and the cause (*No such host*, *Connection refused*, *No answer in time*, *No data connection*, *Not enough memory*, *HTTP 404 Not Found*); OK leaves the empty page screen with the same text | right softkey or centre: OK |
 | `page+sheet` | **Links:** the options sheet with "[n] url" rows (an ellipsis when long) | Up/Down, centre or left softkey loads; right softkey closes |
 
@@ -639,15 +647,16 @@ which FW89 does not use).
 
 D20 set the rules; these details were left to the mockups and are part of the approved design.
 
-1. **Leaving vs. closing:** holding END, switching or MUSIC leaves an app running; backing out of
+1. **Leaving vs. closing:** END, switching or MUSIC leaves an app running; backing out of
    its first screen closes it. Music stays running while it plays, and closing it from the
    switcher stops playback but keeps the queue.
 2. **Switcher form:** a full screen with live thumbnail cards rather than a text list. It opens on
    the previous app, and the switcher key steps to the next card. The cost is one snapshot per
    running app (see above).
 3. **Back from Now playing returns to Files** when a song was started from Files.
-4. **Holding END with a dialog open cancels the dialog** and then goes to the idle screen. Held
-   on the idle screen it turns the screen off; a short END there opens the END menu (see Power).
+4. **END with a dialog open cancels the dialog** and then goes to the idle screen (D20,
+   amended 2026-12-11); held, it only cancels the dialog (back). Held on the idle screen it
+   turns the screen off; a short END there opens the END menu (see Power).
 5. **The date and time editors follow the text-input rule:** the right softkey erases typed
    digits, otherwise goes back. The softkey reads *Back* (not *Cancel*) when there is nothing to
    erase, as D20 says.

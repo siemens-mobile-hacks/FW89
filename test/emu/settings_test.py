@@ -76,7 +76,7 @@ SCRIPT_SLIDER = ['down', 'down', 'center']
 SCRIPT_CPU = ['soft_right', 'down', 'down', 'center', 'down', 'center']  # 208 -> 104 MHz
 # Language last, from Processor: Windows-1251, then Русский (every screen is built again).
 SCRIPT_LANGUAGE = ['soft_right', 'up', 'up', 'up', 'center', 'down', 'down', 'down', 'center', 'up', 'up',
-                   'center', 'soft_right', 'end']
+                   'center', 'soft_right', 'soft_right']
 
 
 def sys_values(phone, failures, label):

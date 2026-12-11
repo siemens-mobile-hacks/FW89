@@ -39,11 +39,13 @@ expect dial
 key soft_left                 # Call
 expect dial+toast
 shot dial-gsm-off
-key end                       # closes the toast and erases a digit
-key end
-key end
+key end                       # closes the toast; END leaves the dialler and drops the number
+expect home
+type 5
 expect dial
-key end                       # empty: back to the idle screen
+key soft_right                # Clear: the 5 was all there was
+expect dial
+key soft_right                # empty: Back
 expect home
 # GSM on again: the row's digit; the bars come back (searching: all dim).
 key end

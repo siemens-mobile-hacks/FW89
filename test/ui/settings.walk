@@ -195,5 +195,5 @@ key center
 shot sound-ru
 key soft_right
 cfg lang=en
-key end                      # fw89_app_start (About) left the menu: END goes home
+key end                      # END: the idle screen, Settings kept on its screen
 expect home

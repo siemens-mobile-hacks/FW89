@@ -204,7 +204,7 @@ def main():
                 time.sleep(1)
                 check(got, 'java: Files installs a jar whose name is too long, with its .jad, and runs it')
 
-                # A MIDlet left running (the switcher names it, END held goes to the idle screen);
+                # A MIDlet left running (the switcher names it, END goes to the idle screen);
                 # another jar from Files asks to stop it, then runs.
                 got = serial('--send', r'fw89 j2me run game' + r'\n', '--expect', 'j2me: started',
                              '--timeout', '30')
@@ -214,7 +214,7 @@ def main():
                     time.sleep(1)
                 tmp = ROOT / 'build/check' / f'java-{board}'
                 check(shot(tmp / 'switcher.png'), 'java: screenshot of the switcher')
-                run([PY, 'tools/emu/emu.py', 'key', name, keys['end'] + ':1500'])
+                run([PY, 'tools/emu/emu.py', 'key', name, keys['end']])
                 time.sleep(1)
                 run([PY, 'tools/emu/emu.py', 'key', name, keys['soft_right']])
                 time.sleep(1)

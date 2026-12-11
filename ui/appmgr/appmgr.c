@@ -209,6 +209,7 @@ static void go_idle(void) {
 	}
 	leave_fg();
 	menu_open = sw_open = false;
+	ui_call_close_dialler();
 	show_front();
 }
 
@@ -880,7 +881,7 @@ static bool sw_key(const struct fw89_key *k) {
 	bool press = k->type == FW89_KEY_PRESS;
 	if (!press && k->type != FW89_KEY_REPEAT)
 		return true;
-	if (press && (k->role == FW89_ROLE_SOFT_RIGHT || k->role == FW89_ROLE_END)) {
+	if (press && k->role == FW89_ROLE_SOFT_RIGHT) {
 		sw_open = false;
 		show_front();
 		return true;
@@ -1022,27 +1023,64 @@ static void music_key(void) {
 	fw89_app_start("music", "now-playing");
 }
 
-static void end_long(void) {
-	ui_lock_hint_close();
+/* END (D20, amended 2026-12-11, as XTask): a short press goes to the idle screen, every app
+   staying on the screen it was on; a held one is "back" (Cancel in dialogs, close in sheets).
+   On the idle screen a short press opens the END menu and a held one turns the screen off. In
+   the switcher a short press does nothing and a held one closes it. In a call the short press
+   is the call screen's (dispatch). */
+static void end_key(const struct fw89_key *k) {
+	bool held = k->type == FW89_KEY_LONG;
+	if (held)
+		ui_lock_hint_close();
 	enum ui_sysmodal m = ui_sysmodal_get();
-	if (m == UI_SYS_CHARGING) {
+	if (m == UI_SYS_CHARGING && held) {
 		/* Switching on from charge-only mode: powerd lets the rest of the start go on. */
 		ui_power_switch_on();
 		ui_power_switched_on();
 		return;
 	}
-	if (m == UI_SYS_BATTERY_EMPTY || m == UI_SYS_BOOT || m == UI_SYS_SHUTDOWN)
+	if (m == UI_SYS_CHARGING || m == UI_SYS_BATTERY_EMPTY || m == UI_SYS_BOOT ||
+	        m == UI_SYS_SHUTDOWN) {
+		if (!held)
+			sysmodal_key(k);
 		return;
+	}
 	fw89_screen *f = ui_front();
-	if (m == UI_SYS_NONE && f == home_s && f->ov == UI_OV_NONE && !sw_open) {
-		/* On the idle screen, locked or not: the screen off, as its timeout does. */
+	if (held && m == UI_SYS_NONE && f == home_s && f->ov == UI_OV_NONE && !sw_open) {
+		/* Locked or not: the screen off, as its timeout does. */
 		ui_power_screen_off();
 		return;
 	}
 	if (ui_status.locked)
 		return;
-	if (m != UI_SYS_NONE)
-		ui_sysmodal_close();
+	if (held && ui_call_shown) {
+		/* Held in a call: the idle screen behind the call, as before. */
+		go_idle();
+		return;
+	}
+	struct fw89_key back = *k;
+	back.type = FW89_KEY_PRESS;
+	if (m != UI_SYS_NONE) {
+		if (held)
+			sysmodal_key(&back);
+		else {
+			ui_sysmodal_close();
+			go_idle();
+		}
+		return;
+	}
+	if (sw_open) {
+		if (held) {
+			sw_open = false;
+			show_front();
+		}
+		return;
+	}
+	if (held || f == home_s) {
+		ui_screen_key(f, &back);
+		show_front();
+		return;
+	}
 	go_idle();
 }
 
@@ -1060,7 +1098,7 @@ static void dispatch(const struct fw89_key *k) {
 		return;
 	}
 	if (k->role == FW89_ROLE_END && k->type == FW89_KEY_LONG) {
-		end_long();
+		end_key(k);
 		return;
 	}
 	if (k->role == FW89_ROLE_PLAY_PAUSE) {
@@ -1087,6 +1125,10 @@ static void dispatch(const struct fw89_key *k) {
 		}
 		if (ui_test.trace && k->type == FW89_KEY_PRESS)
 			printf("ui: locked, key %u blocked\n", k->code);
+		return;
+	}
+	if (k->role == FW89_ROLE_END) {
+		end_key(k);
 		return;
 	}
 	if (ui_sysmodal_get() != UI_SYS_NONE) {

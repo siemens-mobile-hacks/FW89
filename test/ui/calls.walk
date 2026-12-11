@@ -13,7 +13,7 @@ expect dial
 shot dial
 key star
 expect dial
-key end                       # backspace: * is gone
+key soft_right                # Clear: * is gone
 expect dial
 key soft_left                 # Call
 saw dial 8916

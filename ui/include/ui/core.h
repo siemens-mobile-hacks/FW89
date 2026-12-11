@@ -306,6 +306,7 @@ void ui_call_init(void);
 void ui_call_state(const struct fw89_call *c);
 /* The idle screen's digit, or the Send key (NULL): the dialler. */
 void ui_call_open_dialler(const char *digit);
+void ui_call_close_dialler(void);
 fw89_screen *ui_call_screen(void);
 fw89_screen *ui_dial_screen(void);
 /* The call screen takes its keys with the keypad locked too: ui_call_takes_keys() says so, and

@@ -71,23 +71,23 @@ key down
 key down
 expect uidemo/settings
 shot settings
-key end
+key soft_right
 key 3
 key right
 expect uidemo/controls
 shot controls
-key end
+key soft_right
 key 4
 key up
 expect uidemo/scripts
 shot scripts
-key end
+key soft_right
 key 5
 key down
 key down
 expect uidemo/text
 shot licence
-key end
+key soft_right
 key 6
 expect uidemo/empty
 shot empty
@@ -98,7 +98,9 @@ key soft_right
 key volume_up
 expect uidemo/empty+hud
 shot volume
-key end:2500                  # held in an app: only to idle, as the stock
+key end:2500                  # held in an app: back one screen
+expect uidemo/index
+key end                       # short: the idle screen, the app kept
 expect home
 key end                       # on the idle screen: the END menu (test/ui/power-menu.walk)
 expect home+sheet
@@ -148,12 +150,17 @@ key end
 cfg lang=ru
 key app_switcher
 key center
-key end
+expect uidemo/index           # back where it was left
+key end                       # a short END in an app: the idle screen, the app kept as it was
+expect home
+key app_switcher
+key center
+expect uidemo/index
 key 2
 expect uidemo/settings
 shot settings-ru
 cfg lang=en theme=light
 shot settings-light
 cfg theme=dark
-key end
-key end
+key soft_right
+key soft_right

@@ -12,28 +12,28 @@ shot home-card                 # the card's free space; "Up plays all songs"
 key center
 expect menu
 shot menu                      # Music's line is its own while nothing is queued
-# Every app from the menu, by digit or with the centre key, and back to the idle screen with END
-# held; each keeps running.
+# Every app from the menu, by digit or with the centre key, and back to the idle screen with END;
+# each keeps running.
 key 1
 expect uidemo/index
-key end:long
+key end
 expect home
 key center
 expect menu
 key down
 key center
 expect hello/main
-key end:long
+key end
 expect home
 key center
 key 3
 expect music/library
-key end:long
+key end
 expect home
 key center
 key 4
 expect files/drives
-key end:long
+key end
 expect home
 key app_switcher
 expect switcher
@@ -45,9 +45,9 @@ expect home
 key center
 key 1
 expect uidemo/index
-key end
+key soft_right
 expect menu
-key end
+key soft_right
 expect home
 # Music from the idle softkey. A song started there shows on the idle widget and in the menu.
 key soft_left
@@ -59,7 +59,7 @@ expect music/now-playing
 fw89 audio pause
 fw89 audio seek 0
 sleep 1
-key end:long
+key end
 expect home
 shot home-widget
 key center
@@ -69,11 +69,11 @@ key end
 expect home
 key down                       # Now playing
 expect music/now-playing
-key end:long
+key end
 expect home
 key soft_left                  # Music, resumed where it was
 expect music/now-playing
-key end:long
+key end
 expect home
 # A picture of the user's as the wallpaper: fitted and stored when it is set.
 ui wallpaper /card/Pictures/wall.png

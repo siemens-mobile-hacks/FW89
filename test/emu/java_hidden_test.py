@@ -7,7 +7,7 @@ Flashes build/<board>-debug/ with test/java's tick.jar (a MIDlet whose own threa
 the phone has registered on the emulator's cell (layer 1 holds 52 MHz until then), checks:
   - shown: "fw89 j2me run tick"; cpu-info shows javad's request java=52 and no wait at 6.5 MHz
     over SHOWN_MS of the phone's time;
-  - minimized (END held: the idle screen): javad logs "hidden", the request is gone (java=-),
+  - minimized (END: the idle screen): javad logs "hidden", the request is gone (java=-),
     the waits are at 6.5 MHz now (at least HIDDEN_PCT % of HIDDEN_MS, more than at 52 MHz; the
     rest is the emulated VM running), and the MIDlet's ticks go on: every 20 of them took
     TICKS_MS to TICKS_MAX_MS;
@@ -132,10 +132,10 @@ def main():
               'java-hidden: shown, javad holds 52 MHz: no wait at 6.5 MHz')
 
         start = mark()
-        emu('key', name, keys['end'] + ':1500')
+        emu('key', name, keys['end'])
         ok = wait(r'javad: hidden', start, 10)
         ok = ok and send('fw89 ui-state', r'ui-state: home', 5)
-        check(ok, 'java-hidden: END held leaves the MIDlet running in the background')
+        check(ok, 'java-hidden: END leaves the MIDlet running in the background')
         start = mark()
         i = measure('hidden', HIDDEN_MS)
         low = i['levels'].get('6.5', {}).get('pct', 0) if i else 0

@@ -371,6 +371,11 @@ void ui_call_open_dialler(const char *digit) {
 	}
 }
 
+/* END outside a call: the dialler closes with its number. */
+void ui_call_close_dialler(void) {
+	dial_forget();
+}
+
 /* ui/appmgr's stack: the call screen over any app, the dialler over the system screens. */
 fw89_screen *ui_call_screen(void) {
 	return call_s;

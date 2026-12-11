@@ -337,6 +337,20 @@ END on idle turns off the screen." Both amendments of 2026-12-10 on the idle scr
   stock firmware (owner: "restart into stock").
 The "Switch off? Playback stops and files are saved." dialog and its strings are gone.*
 
+*Amended 2026-12-11 (owner): "Red button should minimize all windows and show Idle screen. When
+pressing the task switcher key, the current task should be active. I want to match Xtask". The
+coordinator compared XTask, XTask3 and XTask4; the owner then decided, each "like XTask":
+- **END short:** the idle screen from any app or screen, every running app left on the screen
+  it was on (nothing closed or backed out); the main menu and the dialler (its number dropped)
+  close. An open dialog, options sheet or progress is cancelled first (a copy stops), as the
+  held END did. In a call, on the idle screen (the END menu) and with the keypad locked END is
+  unchanged.
+- **END held, outside the idle screen:** back one screen, what the short press did before
+  (XTask's held red key is the firmware's own red press). On the idle screen it still turns the
+  screen off; in a call it still goes to the idle screen behind the call.
+- **In the switcher:** a short END does nothing, a held one closes the switcher.
+SDK 0.24: an app's key function sees END only when it is held (as an END press: "back").*
+
 ## D21. The mockups are approved for version 1
 
 *Owner, 2026-12-06:* the T0.3 mockups (draft 1, https://claude.ai/artifact/SAE2CoPcxzJSTNiCti7ufA)

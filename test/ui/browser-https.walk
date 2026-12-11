@@ -20,7 +20,8 @@ shot https-address
 key center                                         # Go again, from the editor
 expect browser/editor
 shot https-editor
-key end
+key soft_right:6000                                # held Clear empties the field
+key soft_right                                     # then Back, without saving
 expect browser/address
 key soft_right                                     # out of the app
 expect home

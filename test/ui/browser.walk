@@ -35,7 +35,8 @@ wait 1200                                          # committed
 shot editor-slash-colon
 key soft_right                                     # Clear, twice
 key soft_right
-key end
+key soft_right:6000                                # held Clear empties the field
+key soft_right                                     # then Back, without saving
 expect browser/address
 ui browser fetch http://{httpd}/not-found          # a 404 is a page too (the pill says so)
 await browser/page

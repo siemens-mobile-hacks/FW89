@@ -465,7 +465,7 @@ While a jar runs, the switcher shows its `MIDlet-Name` (or its file name) instea
 (`fw89_app_set_label`, SDK 0.9). A dialog over a MIDlet's full screen gets the softkey bar for
 as long as it is open.
 
-A minimized run (END held, or another app chosen in the switcher) goes on as it was: the
+A minimized run (END, or another app chosen in the switcher) goes on as it was: the
 MIDlet is not told, its threads, timers and frames go on, and nothing it draws is shown until
 Java is back in front. Only the phone's clock changes: Java's pause and resume call
 `fw89_java_shown()` (SDK 0.16), and javad drops its 52 MHz idle floor while the run is hidden

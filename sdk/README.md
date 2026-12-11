@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: MIT -->
-# FW89 SDK v0.23
+# FW89 SDK v0.24
 
 The SDK is everything an app in `apps/` may use: the headers in `sdk/include/fw89` and POSIX.
 The build rejects any other include from an app (`tools/check_includes.py`, layer `apps`), so an
@@ -209,6 +209,10 @@ something, the major; `sdk/README.md` lists what each version added.
   raised square; `FW89_ROW_IMAGE` keeps an icon in that square so rows line up;
   `fw89_list_refresh` makes the rows on screen again without building the screen (a picture
   decoded in the background).
+- **0.24** (END as XTask, D20 amended 2026-12-11): a short END no longer reaches an app: it
+  takes the user to the idle screen with the app kept on its screen (an open dialog's `done`
+  sees it as the right softkey first). A held END is "back" and reaches the app's key functions
+  as an END press, as the short one did. No function changed.
 
 ## The function table
 

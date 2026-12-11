@@ -4,8 +4,8 @@
  * sdk/README.md).
  *
  * An app is a static table entry (struct fw89_app_def, listed at build time from apps/<name>/).
- * Several apps run at once: each running app has its own stack of screens, and leaving it (END
- * held, the app switcher) pauses it without closing it. Backing out of its first screen closes it,
+ * Several apps run at once: each running app has its own stack of screens, and leaving it (END,
+ * the app switcher) pauses it without closing it. Backing out of its first screen closes it,
  * unless the app asked to keep running (fw89_app_keep_running).
  *
  * A screen is described by a struct fw89_screen_def. Its build function creates the content with

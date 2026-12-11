@@ -11,7 +11,9 @@
  *
  * Keys a screen's own key function doesn't use are handled by its body (lists: Up and Down wrap
  * around, digits 1-9 choose rows when fw89_list_digits is set, Centre activates), then by the
- * conventions: the right softkey and a short END go back one screen.
+ * conventions: the right softkey and a held END go back one screen (a held END comes as an END
+ * press). A short END never reaches an app: it goes to the idle screen, the app kept as it is (an
+ * open overlay is cancelled first).
  */
 #pragma once
 
@@ -70,7 +72,7 @@ int fw89_ui_size(int size);
 #define FW89_SCREEN_WALLPAPER 0x01 /* the idle wallpaper behind the body */
 #define FW89_SCREEN_NO_CLOCK  0x02 /* no clock in the status bar (the screen shows a big one) */
 #define FW89_SCREEN_FULLSCREEN 0x04 /* no status bar, no title, no softkeys: the body is the screen (a
-                                       MIDlet's pixels, fw89/java.h); the End key still goes back */
+                                       MIDlet's pixels, fw89/java.h); a held END still goes back */
 #define FW89_SCREEN_NO_PAD 0x08 /* the bars stay, the body has no padding: an image of the
                                    screen's width and the height between the bars fills it */
 
