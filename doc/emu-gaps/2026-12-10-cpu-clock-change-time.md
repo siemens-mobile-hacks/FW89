@@ -1,6 +1,6 @@
 # Idle CPU clock switches break GPRS after a call on the built-in cell
 
-- Phone(s): el71 (s75 and s68 not run)
+- Phone(s): el71, s75 (s68 not seen)
 - Emulator: /workspace/pmb887x-emu, commit ef7555cf19 (qemu 96ef1208ad), binary
   build-fresh/pmb887x-emu
 - Found by: the CPU clock governor (D70)
@@ -23,6 +23,11 @@ With the governor on, after the call's release the upper GPRS layer stops sendin
 channel's `ul_req=` stays at 47) and the downlink TBF times out (T3190), while layer 1 keeps
 reading blocks without loss. Registration, the location update, the PIN dialog and GPRS before
 the call pass with the governor on.
+
+Whether an image hits it depends on the image: on 2026-12-11 the S75 debug image passed at
+b6675f6 (2 runs) and failed at 09a719a (1 run, a debug command added), and with fw89_main's stack
+at 8 KiB (eb12148) it failed 3 runs with the governor on and passed 2 with it off, the same code
+otherwise. The EL71 and S68 images of those runs passed.
 
 The only difference between the passing and the failing images is the CPU's clock rate during
 the wait for interrupt (and for the two to ten instructions around it). The firmware can't see
