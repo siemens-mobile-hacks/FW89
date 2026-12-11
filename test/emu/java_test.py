@@ -57,7 +57,7 @@ NO_CARD = ('s68',)
 ANSI = re.compile(r'\x1b\[[0-9;]*m')
 CLDC_LINES = ['HelloCLDC: start', 'HelloCLDC: configuration CLDC-1.1', 'HelloCLDC: platform '
               'FW89 (phoneME CLDC HotSpot)', 'HelloCLDC: sqrt 2 = 1.4142135623730951',
-              'HelloCLDC: STRING', 'HelloCLDC: exit 0']
+              'HelloCLDC: STRING', 'HelloCLDC: utf-8 12 true', 'HelloCLDC: exit 0']
 
 
 def lines(path, start):

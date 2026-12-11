@@ -57,6 +57,18 @@ public class HelloCLDC {
 		sb.append("HelloCLDC: ");
 		sb.append("string".toUpperCase());
 		System.out.println(sb.toString());
+		/* UTF-8 (phoneME patch 0011): "Привет" is 12 bytes and comes back the same. */
+		try {
+			String hello = "Привет";
+			byte[] utf8 = hello.getBytes("UTF-8");
+			sb.setLength(0);
+			sb.append("HelloCLDC: utf-8 ").append(utf8.length).append(' ');
+			sb.append(new String(utf8, "UTF-8").equals(hello));
+		} catch (java.io.UnsupportedEncodingException e) {
+			sb.setLength(0);
+			sb.append("HelloCLDC: utf-8 unsupported");
+		}
+		System.out.println(sb.toString());
 		System.out.println("HelloCLDC: exit 0");
 	}
 }

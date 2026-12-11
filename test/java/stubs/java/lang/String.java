@@ -13,6 +13,8 @@ public final class String implements CharSequence {
 	public CharSequence subSequence(int start, int end) { return null; }
 	public void getChars(int srcBegin, int srcEnd, char[] dst, int dstBegin) {}
 	public byte[] getBytes() { return null; }
+	public String(byte[] bytes, String enc) throws java.io.UnsupportedEncodingException {}
+	public byte[] getBytes(String enc) throws java.io.UnsupportedEncodingException { return null; }
 	public boolean equals(Object anObject) { return false; }
 	public boolean equalsIgnoreCase(String anotherString) { return false; }
 	public int compareTo(String anotherString) { return 0; }

@@ -2,6 +2,6 @@ MIDlet-Name: FW89 HelloCLDC
 MIDlet-Version: 1.0
 MIDlet-Vendor: FW89
 MIDlet-Jar-URL: hello-cldc.jar
-MIDlet-Jar-Size: 1941
+MIDlet-Jar-Size: 2198
 Main-Class: HelloCLDC
 
