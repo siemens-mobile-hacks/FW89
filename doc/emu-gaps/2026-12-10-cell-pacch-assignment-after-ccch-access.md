@@ -4,7 +4,13 @@
 - Emulator: /workspace/pmb887x-emu, commit ef7555cf19 (qemu 96ef1208ad), binary
   `build-fresh/pmb887x-emu`
 - Found by: the GPRS HTTPS task (2026-12-10), `browser_test --gprs`
-- Status: open
+- Status: open, minor since 2026-12-11. Most of what it cost was FW89's: RLC/MAC never got SI13
+  and ran T3192 at 0 ms, so the phone left the PDCH at its final PACKET DOWNLINK ACK/NACK (fn
+  4530 below) while the cell kept it there for the 1.5 s it broadcasts. With SI13 forwarded the
+  phone stays for T3192 and makes no CCCH access in it, and the proposed fix below (built
+  locally, /workspace/pmb887x-emu-local/patches/0002) no longer changes the example.com timeline
+  (doc/browser.md, Open). The cell's behaviour is still wrong for an MS that ends T3192 early for
+  a CCCH access.
 
 ## What happens
 

@@ -118,7 +118,8 @@ A cell search as the stock does it (T-EL71-IDLE) and as `gsm_sync.c` repeats it.
     ([gsm-l1-dsp.md](gsm-l1-dsp.md) fact 31). A release of the channel keeps a control block
     still waiting for that block (data blocks are dropped) and ends after it: the final Packet
     Downlink Ack/Nack is asked for a few frames before the upper layers let the channel go,
-    with the cell's T3192 of 0 ms; dropped, the network kept the downlink TBF, resent its last
+    with a T3192 of 0 ms (libosmo-gprs's default: SI13 didn't reach RLC/MAC until 2026-12-11; the
+    cell broadcasts 1.5 s, which the stack now keeps); dropped, the network kept the downlink TBF, resent its last
     block, and addressed the next uplink assignment to that TFI, which the stack no longer
     knew, so the page never went (the intermittent GPRS failure of `telephony.py --both`,
     traced over GSMTap on 2026-12-10). A RESET_REQ keeps the channel running

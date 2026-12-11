@@ -296,7 +296,7 @@ python3 tools/emu/emu.py serial NAME --send '\r' --expect 'browser: (loaded|fail
   TLS 1.3) close a connection whose TLS handshake isn't done 15.2 s after the TCP connect
   (measured from the host: a client that stalls after its ClientHello gets the end of the
   connection at 15.23 s, on both of its addresses; and in every run below, 15.24–15.25 s after
-  slirp's connect), so the `--gprs` test stays red. The server's time starts when slirp
+  slirp's connect), so the `--gprs` test stays red (since 2026-12-11 by about 0.5–1 s, below). The server's time starts when slirp
   connects, as soon as the phone's SYN reaches the cell, not when the phone hears the SYN-ACK.
   The timeline (2026-12-11, el71 debug image; the phone's `tls:` trace and `browser: timeline`
   with the host's time for each serial line, and a host capture of slirp's connection to
@@ -324,28 +324,42 @@ python3 tools/emu/emu.py serial NAME --send '\r' --expect 'browser: (loaded|fail
     parsing is out of the server's time;
   - P-256 first among the key shares was tried and dropped (a HelloRetryRequest, above).
 
-  What remains:
-  - the emulator's: the SYN-ACK's downlink assignment goes on the packet channel the phone has
-    left ([emu-gaps/2026-12-10-cell-pacch-assignment-after-ccch-access.md](emu-gaps/2026-12-10-cell-pacch-assignment-after-ccch-access.md)),
-    7–8 s of the server's 15.2. With the cell assigning it on the CCCH, the connect takes about
-    1.3 s (measured with a server close to the host), and the same steps give the server the
-    client's Finished at about 1.3 + 0.1 + 1.6 + 8.2 + 1.4 + 1.1 = 13.7 s, inside its 15.2 s;
-    with main's FW89 it would have been about 17 s;
-  - FW89's (libosmo-gprs): a PACKET UPLINK ACK/NACK with the Final Ack Indicator moves the
-    uplink TBF to RELEASING, which waits for the PACKET CONTROL ACK its RRBP asks for; the
-    emulator's cell sends the final ack without a poll (S/P 0) when a downlink poll of its own
-    is pending (TS 44.060 9.3.2.4.2 allows it), nothing is ever sent, and the TBF goes only at
-    T3180, 5 s after its last block, holding the next data back: the Finished waited about 3 s more
-    in 2 of 3 runs (GSMTap: the final ack at fn 7761 with S/P 0, the TBF until T3180). That
-    would put the 13.7 s at about 17 s. Freeing the TBF at such an ack (tried in
-    `tbf_ul.c`'s handler, after the window reset) took it away, but GPRS after a call then
-    failed in all three runs of `telephony.py --both` (a new uplink TBF assigned on the CCCH,
-    granted, never sending a block) and passed without it; not understood yet, so not kept.
+  What changed since (2026-12-11, the GPRS uplink fixes, `third_party/osmocom/PROVENANCE`):
+  - **SI13 reaches RLC/MAC** (`patches/modem-gprs-in-mobile.patch`): the mobile RR decoded it
+    first into the selection's copy, which the packet FSM took as "already handled", so RLC/MAC
+    ran on its defaults: T3192 0 ms where the cell says 1.5 s (the phone left the packet channel
+    at its final PACKET DOWNLINK ACK/NACK, where the cell went on assigning on the PACCH: the
+    SYN-ACK's lost assignment above), T3168 5 s where it says 2 s;
+  - **T3168 after a single block allocation** (`patches/rlcmac-t3168-single-block.patch`): the
+    uplink TBF went back to a PACKET RESOURCE REQUEST in a block that had passed and waited
+    there for ever, granted by the cell, never sending a block and with no T3180: GPRS after a
+    call failing (about 1 in 4 on the S75), and the request that never went in 4 of 8 fetches
+    (the cell's uplink assignment addressed to a TFI the phone hadn't been given,
+    [emu-gaps/2026-12-11-cell-uplink-assignment-to-unassigned-tfi.md](emu-gaps/2026-12-11-cell-uplink-assignment-to-unassigned-tfi.md)).
+    TS 44.060 7.1.3.3: a new packet access;
+  - **a final PACKET UPLINK ACK/NACK without a poll ends the uplink TBF**
+    (`patches/rlcmac-final-ack-no-poll.patch`, TS 44.060 9.3.2.4.2): the cell sends it with S/P 0
+    when a downlink poll of its own is pending, and the TBF waited for T3180 (5 s), holding the
+    next data back. The first try of this (in the RLC/MAC handler) made GPRS after a call fail
+    3 of 3 by sending more accesses into the T3168 dead end above, which is now gone.
 
-  The answer itself is not bounded like that: the browser's 60 s count from the last byte. Also
-  seen (before and after these changes, 4 of 8 runs, always on a connection the server had
-  already reset): the uplink TBF carrying the request never sends a block although the cell
-  grants it, and the fetch ends 60 s later; not analysed yet. The DNS servers of a context come from its PCO (above). The fetch
+  The timeline after them (2026-12-11, el71 debug image, the commands above with the host's
+  time for each serial line, three on the stock emulator and three with the cell's fix of
+  [emu-gaps/2026-12-10-cell-pacch-assignment-after-ccch-access.md](emu-gaps/2026-12-10-cell-pacch-assignment-after-ccch-access.md)
+  built locally, the same within 0.3 s; seconds from the SYN's channel request, which is about
+  0.5 s before slirp's connect): the SYN-ACK heard at 1.6–1.8 (was 8.6–9.1); the ClientHello
+  ready at 1.7–1.9, its channel request at 3.3–3.6 (the phone keeps the downlink TBF for T3192,
+  1.5 s, and libosmo-gprs starts no uplink TBF until it ends); ServerHello at 7.8–8.0; the flight
+  complete at 12.9–13.3; the handshake done at 14.2–14.8, the Finished's channel request at
+  14.6–15.2: the server has its Finished at about 15.5–16 s, past its 15.2 s, and every run still
+  failed (the connection reset). What remains:
+  - the ClientHello's wait for T3192 (1.5 s): an uplink TBF asked for while the downlink TBF is
+    in T3192 (on the PACCH, or ending T3192 for an access on the CCCH: TS 44.060 has the rules)
+    would put the Finished at about 14 s;
+  - the flight's 5.2 s (3968 bytes, about 26 blocks/s on one timeslot).
+
+  The answer itself is not bounded like that: the browser's 60 s count from the last byte. The
+  DNS servers of a context come from its PCO (above). The fetch
   thread runs below the UI and mediad (priority 80): the handshake computes for seconds without
   blocking, and at the UI's priority it kept powerd from its heartbeat until the watchdog
   switched the phone off. TCP's first retransmission timeout is 10 s in telephony builds

@@ -6,8 +6,8 @@
 - Found by: the CPU clock governor (D70)
 - Status: closed, not an emulator gap. GPRS after the call fails just as often with the governor
   off, when the emulator sees no CPU clock change (2026-12-11, "Investigation" below). The
-  failure is an intermittent stall of FW89's GPRS uplink after the call, still open on FW89's
-  side. Nothing is to be reported upstream.
+  failure was an intermittent stall of FW89's GPRS uplink after the call, fixed on FW89's side
+  on 2026-12-11 ("The failure itself" below). Nothing is to be reported upstream.
 
 ## What happens
 
@@ -89,9 +89,24 @@ Passing runs stall the same way, but there T3180 of the new uplink TBF fires, th
 RACH and the page loads. In the failing runs that T3180 never fires and the stack stays on the dead
 TBF.
 
-The cause is in FW89's GPRS stack (the uplink TBF's timers after the call), not in emulated time;
-the hardware may show it too. The local build, instrumentation patch and run logs are in
-/workspace/pmb887x-emu-local (`patches/`, `runs/`, outside FW89, GPL).
+The cause is in FW89's GPRS stack, not in emulated time; the hardware may show it too. The local
+build, instrumentation patch and run logs are in /workspace/pmb887x-emu-local (`patches/`,
+`runs/`, outside FW89, GPL).
+
+Found on 2026-12-11 (`DRLCMAC` at info level): the access after the call is answered with a
+single block allocation; the phone sends its PACKET RESOURCE REQUEST, and the cell, which has
+just started a downlink TBF whose PACKET DOWNLINK ASSIGNMENT the phone hasn't got yet (or never
+gets), addresses the PACKET UPLINK ASSIGNMENT to that TBF's TFI
+([2026-12-11-cell-uplink-assignment-to-unassigned-tfi.md](2026-12-11-cell-uplink-assignment-to-unassigned-tfi.md)).
+The phone drops it (`Rx Pkt UL ASS: MS not found`); the cell's uplink TBF is granted unused until
+N3101. On the phone, T3168 expires and libosmo-gprs goes back to sending the PACKET RESOURCE
+REQUEST in the single block, which has passed: the TBF waits in that state, which has no timer,
+for ever (no T3180, no new access). Fixed in FW89 by
+`third_party/osmocom/patches/rlcmac-t3168-single-block.patch` (T3168 after a single block
+allocation: a new packet access, TS 44.060 7.1.3.3), and made rare by forwarding SI13 to
+RLC/MAC (`patches/modem-gprs-in-mobile.patch`: with the cell's T3192 the phone stays on the PACCH
+and hears the downlink assignment). `telephony.py --both` after both: S75 15 of 15, EL71 4 of 4,
+S68 4 of 4.
 
 ## Minimal reproducer
 
@@ -104,5 +119,5 @@ registration.
 
 ## Effect on FW89
 
-The governor stays on (D70). check.sh's `telephony` row fails its GPRS-after-the-call step now and
-then, with the governor on or off, until the uplink stall after a call is fixed in FW89.
+The governor stays on (D70). check.sh's `telephony` row failed its GPRS-after-the-call step now
+and then, with the governor on or off, until the uplink stall was fixed in FW89 (2026-12-11).
