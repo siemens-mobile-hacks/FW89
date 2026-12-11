@@ -6,9 +6,11 @@ public interface RecordEnumeration {
 
 	boolean hasPreviousElement();
 
-	int nextRecordId();
+	/* Both move the enumeration, as nextRecord() and previousRecord() do: a loop of
+	   hasNextElement() and nextRecordId() ends (MIDP 2.0). */
+	int nextRecordId() throws InvalidRecordIDException;
 
-	int previousRecordId();
+	int previousRecordId() throws InvalidRecordIDException;
 
 	byte[] nextRecord() throws RecordStoreException;
 

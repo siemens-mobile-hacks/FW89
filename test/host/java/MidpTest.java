@@ -27,6 +27,7 @@ import javax.microedition.lcdui.game.GameCanvas;
 import javax.microedition.lcdui.game.LayerManager;
 import javax.microedition.lcdui.game.Sprite;
 import javax.microedition.lcdui.game.TiledLayer;
+import javax.microedition.rms.InvalidRecordIDException;
 import javax.microedition.rms.RecordComparator;
 import javax.microedition.rms.RecordEnumeration;
 import javax.microedition.rms.RecordFilter;
@@ -524,25 +525,29 @@ public final class MidpTest {
 			}
 		}, false);
 		int[] order = new int[2];
-		for (int i = 0; i < 2; i++) {
-			order[i] = e.nextRecordId(); /* the next one, without moving */
-			e.nextRecord();
-		}
+		for (int i = 0; i < 2; i++)
+			order[i] = e.nextRecordId();
 		check("enumeration comparator", order[0] == 1 && order[1] == 2, order[0] + " " + order[1]);
 		e.reset();
 		check("enumeration reset", e.nextRecordId() == 1 && e.hasNextElement() &&
 		        !e.hasPreviousElement());
 		e.nextRecord();
-		e.nextRecord();
 		check("enumeration previous", e.hasPreviousElement() && e.previousRecordId() == 1 &&
-		        e.previousRecord().length == record(1).length && !e.hasPreviousElement());
+		        !e.hasPreviousElement());
+		e.nextRecord();
+		check("enumeration previous record", e.previousRecord().length == record(1).length);
+		/* Chess Master reads its settings this way: the loop ends once every id came. */
+		e.reset();
+		count = 0;
+		while (e.hasNextElement() && count < 10) {
+			e.nextRecordId();
+			count++;
+		}
+		check("enumeration nextRecordId moves on", count == 2, "" + count);
 		threw = false;
 		try {
 			e.nextRecord();
-			e.nextRecord();
-			e.nextRecord();
-			e.nextRecord();
-		} catch (java.util.NoSuchElementException x) {
+		} catch (InvalidRecordIDException x) {
 			threw = true;
 		}
 		check("enumeration end throws", threw);

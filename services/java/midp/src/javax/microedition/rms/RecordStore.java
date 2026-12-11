@@ -496,30 +496,26 @@ public class RecordStore {
 			return index > 0 && list.length > 0;
 		}
 
-		public int nextRecordId() {
+		public int nextRecordId() throws InvalidRecordIDException {
 			if (!hasNextElement())
-				throw new java.util.NoSuchElementException();
-			return list[index + 1];
+				throw new InvalidRecordIDException();
+			index++;
+			return list[index];
 		}
 
-		public int previousRecordId() {
+		public int previousRecordId() throws InvalidRecordIDException {
 			if (!hasPreviousElement())
-				throw new java.util.NoSuchElementException();
-			return list[index - 1];
+				throw new InvalidRecordIDException();
+			index--;
+			return list[index];
 		}
 
 		public byte[] nextRecord() throws RecordStoreException {
-			if (!hasNextElement())
-				throw new java.util.NoSuchElementException();
-			index++;
-			return getRecord(list[index]);
+			return getRecord(nextRecordId());
 		}
 
 		public byte[] previousRecord() throws RecordStoreException {
-			if (!hasPreviousElement())
-				throw new java.util.NoSuchElementException();
-			index--;
-			return getRecord(list[index]);
+			return getRecord(previousRecordId());
 		}
 
 		public int numRecords() {
