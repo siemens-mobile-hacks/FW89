@@ -17,13 +17,16 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <sys/statfs.h>
 #include <time.h>
 #include <unistd.h>
 
 #include <kni.h>
 #include <sni.h>
 
+#include "bus/bus.h"
 #include "platform/display.h"
+#include "powerd/powerd.h"
 
 #include "java/java.h"
 #include "java_internal.h"
@@ -32,7 +35,8 @@
 	X(screenWidth, jint) X(screenHeight, jint) X(flush, void) X(getEvent, jint) \
 	X(open, jint) X(read, jint) X(write, jint) X(seek, jint) X(length, jint) X(close, jint) \
 	X(remove, jint) X(rename, jint) X(exists, jint) X(list, jobject) X(mkdir, jint) \
-	X(vibrate, void) X(backlight, void) X(playTone, void) X(wake, void) X(rmsDir, jobject)
+	X(vibrate, void) X(backlight, void) X(playTone, void) X(wake, void) X(rmsDir, jobject) \
+	X(stat, jint) X(space, jlong) X(truncate, jint)
 
 #define DECLARE(n, t) extern t Java_fw89_midp_Native_##n(void);
 FW89_NATIVES(DECLARE)
@@ -409,7 +413,10 @@ jint Java_fw89_midp_Native_remove(void) {
 	param_path(path, sizeof(path));
 	if (!path[0])
 		KNI_ReturnInt(-EINVAL);
-	KNI_ReturnInt(remove(path) == 0 ? 0 : -errno);
+	/* FileConnection.delete() takes empty directories too. */
+	if (remove(path) == 0 || rmdir(path) == 0)
+		KNI_ReturnInt(0);
+	KNI_ReturnInt(-errno);
 }
 
 jint Java_fw89_midp_Native_rename(void) {
@@ -469,6 +476,50 @@ jint Java_fw89_midp_Native_mkdir(void) {
 	KNI_ReturnInt(mkdir(path, 0755) == 0 ? 0 : -errno);
 }
 
+/* stat(path, long[3]): the size, the time of the last change in ms since 1970 and the flags
+   (1: a directory, 2: writable). 0, or -errno. */
+jint Java_fw89_midp_Native_stat(void) {
+	char path[128];
+	struct stat st;
+	jlong *out;
+	int ret;
+
+	param_path(path, sizeof(path));
+	if (!path[0])
+		KNI_ReturnInt(-EINVAL);
+	ret = stat(path, &st) == 0 ? 0 : -errno;
+	KNI_StartHandles(1);
+	KNI_DeclareHandle(arr);
+	KNI_GetParameterAsObject(2, arr);
+	out = KNI_GetArrayLength(arr) >= 3 ? SNI_GetRawArrayPointer(arr) : NULL;
+	if (out && ret == 0) {
+		out[0] = (jlong)st.st_size;
+		out[1] = (jlong)st.st_mtime * 1000;
+		out[2] = (S_ISDIR(st.st_mode) ? 1 : 0) | (st.st_mode & S_IWUSR ? 2 : 0);
+	}
+	KNI_EndHandles();
+	KNI_ReturnInt(out ? ret : -EINVAL);
+}
+
+/* space(path, free): the bytes free (free != 0) or in all of the file system path is on, or
+   -errno. */
+jlong Java_fw89_midp_Native_space(void) {
+	char path[128];
+	jint free_bytes = KNI_GetParameterAsInt(2);
+	struct statfs st;
+
+	param_path(path, sizeof(path));
+	if (!path[0] || statfs(path, &st) != 0)
+		KNI_ReturnLong(path[0] ? -errno : -EINVAL);
+	KNI_ReturnLong((jlong)st.f_bsize * (jlong)(free_bytes ? st.f_bavail : st.f_blocks));
+}
+
+jint Java_fw89_midp_Native_truncate(void) {
+	jint fd = KNI_GetParameterAsInt(1);
+	jlong len = KNI_GetParameterAsLong(2);
+	KNI_ReturnInt(ftruncate(fd, (off_t)len) == 0 ? 0 : -errno);
+}
+
 /* --- The suite's record stores ------------------------------------------------------------ */
 
 static char suite[40]; /* the MIDlet suite's name, set by vm_run() */
@@ -497,13 +548,19 @@ void Java_fw89_midp_Native_wake(void) {
 	sem_post(&ev_sem);
 }
 
-/* --- The phone's other devices: nothing yet (doc/java.md) ---------------------------------- */
+/* --- The phone's other devices (doc/java-siemens-api.md) ------------------------------------ */
 
+/* No vibrator driver yet. */
 void Java_fw89_midp_Native_vibrate(void) {
 }
 
+/* Lights the screen as a key would: powerd's backlight timeout starts again. */
 void Java_fw89_midp_Native_backlight(void) {
+	struct powerd_req req = {0};
+	bus_send(javad_bus(), BUS_EP_POWERD, POWERD_REQ_ACTIVITY, &req, sizeof(req));
 }
+
+/* No tone generator in audiod yet. */
 
 void Java_fw89_midp_Native_playTone(void) {
 }

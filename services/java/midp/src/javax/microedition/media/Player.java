@@ -7,6 +7,7 @@ public interface Player extends Controllable {
 	int REALIZED = 200;
 	int PREFETCHED = 300;
 	int STARTED = 400;
+	long TIME_UNKNOWN = -1;
 
 	void realize() throws MediaException;
 
@@ -16,13 +17,15 @@ public interface Player extends Controllable {
 
 	void stop() throws MediaException;
 
+	void deallocate();
+
 	void close();
 
 	void setLoopCount(int count);
 
 	int getState();
 
-	int setMediaTime(long now) throws MediaException;
+	long setMediaTime(long now) throws MediaException;
 
 	long getMediaTime();
 

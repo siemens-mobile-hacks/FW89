@@ -24,9 +24,12 @@ public class Alert extends Screen {
 		type = alertType;
 	}
 
-	public int getType() {
-		return type == null ? -1 : type == AlertType.INFO ? 1 : type == AlertType.WARNING ? 2 :
-		        type == AlertType.ERROR ? 3 : type == AlertType.ALARM ? 4 : type == AlertType.CONFIRMATION ? 5 : -1;
+	public AlertType getType() {
+		return type;
+	}
+
+	public void setType(AlertType type) {
+		this.type = type;
 	}
 
 	public void setTimeout(int time) {
@@ -37,9 +40,6 @@ public class Alert extends Screen {
 		return timeout;
 	}
 
-	public AlertType getAlertType() {
-		return type;
-	}
 
 	public void setString(String str) {
 		text = str;

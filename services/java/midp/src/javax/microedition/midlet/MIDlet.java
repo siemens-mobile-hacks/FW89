@@ -44,7 +44,14 @@ public abstract class MIDlet {
 		return Midp.getAppProperty(key);
 	}
 
-	public final boolean checkPermission(String permission) {
-		return false;
+	public final int checkPermission(String permission) {
+		return 0;
+	}
+
+	/* FW89 has no browser or dialler for a MIDlet to hand a URL to. */
+	public final boolean platformRequest(String URL) throws javax.microedition.io.ConnectionNotFoundException {
+		if (URL == null || URL.length() == 0)
+			return false;
+		throw new javax.microedition.io.ConnectionNotFoundException(URL);
 	}
 }

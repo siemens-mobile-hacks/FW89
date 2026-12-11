@@ -221,6 +221,35 @@ void JVMSPI_DisplayUsage(char *message) {
 	java_output_write("\n", 1);
 }
 
+/* The rest of the properties MIDlets read (doc/java-siemens-api.md). */
+static const char *const java_properties[][2] = {
+	/* Connector finds "file:" (and FW89's other protocols) as fw89.j2me.<protocol>.Protocol in
+	   midp20.jar (phoneME patch 0008). */
+	{"javax.microedition.io.Connector.protocolpath.fallback", "fw89"},
+	{"microedition.profiles", "MIDP-2.0"},
+	/* MIDP lets it be null, but stock jars build their locale from it (Blog2Go). */
+	{"microedition.locale", "en-US"},
+	{"microedition.io.file.FileConnection.version", "1.0"},
+	{"fileconn.dir.photos", "file:///0:/Pictures/"},
+	{"fileconn.dir.tones", "file:///0:/Sounds/"},
+	{"fileconn.dir.videos", "file:///0:/Videos/"},
+	{"microedition.media.version", "1.1"},
+	/* JSR-135 defines them, and stock jars compare them without a null check (Blog2Go). */
+	{"supports.mixing", "false"},
+	{"supports.audio.capture", "false"},
+	{"supports.video.capture", "false"},
+	{"supports.recording", "false"},
+	/* The stock phones' folders, as "file:///" + the value: their FFS is FW89's /data. */
+	{"com.siemens.mp.systemfolder.pictures", "0:/Pictures/"},
+	{"com.siemens.mp.systemfolder.pictures.frames", "0:/Pictures/Frames/"},
+	{"com.siemens.mp.systemfolder.pictures.icons", "0:/Pictures/Icons/"},
+	{"com.siemens.mp.systemfolder.ringingtone", "0:/Sounds/"},
+	{"com.siemens.mp.systemfolder.videos", "0:/Videos/"},
+	{"com.siemens.mp.systemfolder.misc", "0:/Misc/"},
+	{"com.siemens.mp.systemfolder.java.games", "0:/Games/"},
+	{"com.siemens.mp.systemfolder.java.applications", "0:/Java/"},
+};
+
 char *JVMSPI_GetSystemProperty(const char *name) {
 	if (strcmp(name, "microedition.configuration") == 0)
 		return "CLDC-1.1";
@@ -230,6 +259,10 @@ char *JVMSPI_GetSystemProperty(const char *name) {
 		return "ISO8859-1";
 	if (strcmp(name, "microedition.hostname") == 0)
 		return "fw89";
+	for (size_t i = 0; i < sizeof(java_properties) / sizeof(java_properties[0]); i++) {
+		if (strcmp(name, java_properties[i][0]) == 0)
+			return (char *)java_properties[i][1];
+	}
 	return NULL;
 }
 

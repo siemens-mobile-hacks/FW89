@@ -1,0 +1,26 @@
+/* SPDX-License-Identifier: MIT */
+package com.siemens.mp.resource;
+
+/*
+ * The Siemens API's theme resources. FW89 has none of the stock phone's icon font: the icons and
+ * special characters are 0 (nothing is drawn for them). The colours are inferred from the stock
+ * apps' use (0 background, 1 text, 2 highlight; doc/java-siemens-api.md); others are black.
+ */
+public class Resource {
+	private static final int[] COLORS = {0xffffff, 0x000000, 0x3050c0};
+
+	private Resource() {
+	}
+
+	public static char getCenterKeyIcon(int id) {
+		return 0;
+	}
+
+	public static char getSpecialCharacter(int id) {
+		return 0;
+	}
+
+	public static int getColor(int id) {
+		return id >= 0 && id < COLORS.length ? COLORS[id] : 0;
+	}
+}

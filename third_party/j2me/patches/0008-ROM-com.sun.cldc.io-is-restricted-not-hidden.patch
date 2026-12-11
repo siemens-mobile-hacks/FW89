@@ -1,0 +1,15 @@
+diff --git a/cldc/src/vm/cldc_rom.cfg b/cldc/src/vm/cldc_rom.cfg
+--- a/cldc/src/vm/cldc_rom.cfg
++++ b/cldc/src/vm/cldc_rom.cfg
+@@ -75,7 +75,10 @@
+ # - none of these classes are accessible by applications
+ HiddenPackage = com.sun.cldc.i18n
+ HiddenPackage = com.sun.cldc.i18n.j2me
+-HiddenPackage = com.sun.cldc.io
++# FW89: restricted only: FW89's protocols in midp20.jar (fw89.j2me.<protocol>.Protocol,
++# Connector's fallback path) implement ConnectionBaseInterface, which a hidden package
++# keeps from every class of a jar.
++RestrictedPackage = com.sun.cldc.io
+ HiddenPackage = com.sun.cldc.util.j2me
+ HiddenPackage = com.sun.cldchi.io
+ HiddenPackage = com.sun.cldchi.ref

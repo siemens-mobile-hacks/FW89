@@ -36,9 +36,21 @@ public class Connector {
 		if (c < 0)
 			throw new IllegalArgumentException("no protocol");
 		String protocol = name.substring(0, c);
-		if (protocol.equals("file") && (mode & WRITE) == 0)
-			return new FileConnection(name.substring(c + 1));
-		throw new IOException("no " + protocol + " connections yet");
+		/* As the VM's Connector with its fallback path "fw89" (services/java/src/vm.c). */
+		Class cl;
+		try {
+			cl = Class.forName("fw89.j2me." + protocol + ".Protocol");
+		} catch (ClassNotFoundException e) {
+			throw new ConnectionNotFoundException(protocol);
+		}
+		try {
+			return ((com.sun.cldc.io.ConnectionBaseInterface)cl.newInstance()).openPrim(
+			        name.substring(c + 1), mode, timeouts);
+		} catch (InstantiationException e) {
+			throw new IOException(e.toString());
+		} catch (IllegalAccessException e) {
+			throw new IOException(e.toString());
+		}
 	}
 
 	public static DataInputStream openDataInputStream(String name) throws IOException {
@@ -55,81 +67,5 @@ public class Connector {
 
 	public static OutputStream openOutputStream(String name) throws IOException {
 		return ((OutputConnection)open(name, WRITE, false)).openOutputStream();
-	}
-
-	/* A file of the phone's flash, read only. */
-	static class FileConnection implements ContentConnection {
-		String path;
-		private int fd = -1;
-
-		FileConnection(String path) {
-			this.path = path;
-		}
-
-		private void open() throws IOException {
-			if (fd >= 0)
-				return;
-			fd = fw89.midp.Native.open(path, fw89.midp.Native.READ);
-			if (fd < 0)
-				throw new IOException("open " + path + ": " + -fd);
-		}
-
-		public InputStream openInputStream() throws IOException {
-			open();
-			return new InputStream() {
-				public int read() throws IOException {
-					byte[] b = new byte[1];
-					return read(b, 0, 1) < 0 ? -1 : b[0] & 255;
-				}
-
-				public int read(byte[] b, int off, int len) throws IOException {
-					int n = fw89.midp.Native.read(fd, b, off, len);
-					if (n < 0)
-						throw new IOException("read: " + -n);
-					return n == 0 && len > 0 ? -1 : n;
-				}
-
-				public int available() throws IOException {
-					int len = fd >= 0 ? fw89.midp.Native.length(fd) : -1;
-					return len < 0 ? 0 : len;
-				}
-
-				public void close() throws IOException {
-					FileConnection.this.close();
-				}
-			};
-		}
-
-		public DataInputStream openDataInputStream() throws IOException {
-			return new DataInputStream(openInputStream());
-		}
-
-		public OutputStream openOutputStream() throws IOException {
-			throw new IOException("read only");
-		}
-
-		public DataOutputStream openDataOutputStream() throws IOException {
-			throw new IOException("read only");
-		}
-
-		public void close() throws IOException {
-			if (fd >= 0) {
-				fw89.midp.Native.close(fd);
-				fd = -1;
-			}
-		}
-
-		public String getType() {
-			return "application/octet-stream";
-		}
-
-		public String getEncoding() {
-			return null;
-		}
-
-		public long getLength() {
-			int len = fd >= 0 ? fw89.midp.Native.length(fd) : -1;
-			return len;
-		}
 	}
 }

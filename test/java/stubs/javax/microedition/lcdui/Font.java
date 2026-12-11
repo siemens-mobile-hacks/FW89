@@ -7,8 +7,8 @@ public final class Font {
 	public static final int STYLE_ITALIC = 2;
 	public static final int STYLE_UNDERLINED = 4;
 	public static final int SIZE_SMALL = 8;
-	public static final int SIZE_MEDIUM = 16;
-	public static final int SIZE_LARGE = 32;
+	public static final int SIZE_MEDIUM = 0;
+	public static final int SIZE_LARGE = 16;
 	public static final int FACE_SYSTEM = 0;
 	public static final int FACE_MONOSPACE = 32;
 	public static final int FACE_PROPORTIONAL = 64;

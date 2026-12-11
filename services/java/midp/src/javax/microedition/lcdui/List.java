@@ -150,8 +150,8 @@ public class List extends Screen implements Choice {
 		selectCommand = command;
 	}
 
-	void keyEvent(int type, int keyCode) {
-		if (type != 1 && type != 3)
+	void keyEvent(int ev, int keyCode) {
+		if (ev != 1 && ev != 3)
 			return;
 		int game = 0;
 		if (keyCode >= Canvas.KEY_NUM0 && keyCode <= Canvas.KEY_NUM9)
@@ -159,13 +159,11 @@ public class List extends Screen implements Choice {
 		int n = strings.size();
 		if (n == 0)
 			return;
-		if (game == Canvas.UP) {
-			focus = (focus + n - 1) % n;
+		if (game == Canvas.UP || game == Canvas.DOWN) {
+			focus = (focus + (game == Canvas.UP ? n - 1 : 1)) % n;
 			repaintChrome();
-		} else if (game == Canvas.DOWN) {
-			focus = (focus + 1) % n;
-			repaintChrome();
-		} else if (game == Canvas.FIRE && type == 1) {
+			fw89Highlighted(focus);
+		} else if (game == Canvas.FIRE && ev == 1) {
 			if (type == MULTIPLE) {
 				setSelectedIndex(focus, !isSelected(focus));
 			} else {
@@ -177,6 +175,10 @@ public class List extends Screen implements Choice {
 					l.commandAction(selectCommand, this);
 			}
 		}
+	}
+
+	/* The highlighted element moved (com.siemens.mp.lcdui.XList tells its listener). */
+	protected void fw89Highlighted(int index) {
 	}
 
 	int paintContent(Graphics g, int y, int h) {

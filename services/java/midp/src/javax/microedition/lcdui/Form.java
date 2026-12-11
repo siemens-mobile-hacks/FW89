@@ -94,7 +94,18 @@ public class Form extends Screen {
 			stateListener.itemStateChanged(item);
 	}
 
+	/* com.siemens.mp.lcdui.Form's: sees each key press before the form does. */
+	com.siemens.mp.lcdui.KeyDispatcher dispatcher;
+
+	public final void fw89KeyDispatcher(com.siemens.mp.lcdui.KeyDispatcher d) {
+		dispatcher = d;
+	}
+
 	void keyEvent(int type, int keyCode) {
+		if (type == 1 && dispatcher != null && dispatcher.keyEvent(keyCode)) {
+			repaintChrome();
+			return;
+		}
 		if (type != 1 && type != 3)
 			return;
 		int game = 0;
@@ -103,6 +114,13 @@ public class Form extends Screen {
 		int n = items.size();
 		if (n == 0)
 			return;
+		/* A CustomItem may traverse inside itself before the focus moves on. */
+		if ((game == Canvas.UP || game == Canvas.DOWN) && focus >= 0 && focus < n &&
+		        items.elementAt(focus) instanceof CustomItem &&
+		        ((Item)items.elementAt(focus)).key(this, type, keyCode, game)) {
+			repaintChrome();
+			return;
+		}
 		if (game == Canvas.UP) {
 			int f = focusable(focus - 1);
 			if (f >= 0)

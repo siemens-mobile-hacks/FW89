@@ -12,13 +12,13 @@ import java.util.Vector;
  * this is for the MIDlet launcher and for a suite's resources when a MIDlet asks for a
  * file by name).
  */
-final class Jar {
+public final class Jar {
 	String name;
 	private byte[] data;
 	private Vector names = new Vector(), offsets = new Vector(), sizes = new Vector(),
 	        csizes = new Vector(), methods = new Vector();
 
-	Jar(String path, String name) throws IOException {
+	public Jar(String path, String name) throws IOException {
 		this.name = name;
 		data = readFile(path);
 		parse();
@@ -85,11 +85,11 @@ final class Jar {
 		}
 	}
 
-	int size() {
+	public int size() {
 		return names.size();
 	}
 
-	String name(int i) {
+	public String name(int i) {
 		return (String)names.elementAt(i);
 	}
 
@@ -105,7 +105,12 @@ final class Jar {
 		return find(entry) >= 0;
 	}
 
-	byte[] read(String entry) throws IOException {
+	/* The uncompressed size of entry i (com.siemens.mp.util.zip). */
+	public int entrySize(int i) {
+		return ((Integer)sizes.elementAt(i)).intValue();
+	}
+
+	public byte[] read(String entry) throws IOException {
 		int i = find(entry);
 		if (i < 0)
 			throw new IOException("no " + entry);

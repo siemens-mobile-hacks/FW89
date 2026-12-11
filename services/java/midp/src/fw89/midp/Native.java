@@ -44,10 +44,19 @@ public final class Native {
 	public static native String[] list(String path);
 	public static native int mkdir(String path);
 
+	/* stat(): out[0] the size, out[1] the last change (ms since 1970), out[2] the flags
+	   (STAT_DIR, STAT_WRITABLE). space(): the bytes free (free) or in all on path's file
+	   system. truncate(): the open file's new length. */
+	public static final int STAT_DIR = 1, STAT_WRITABLE = 2;
+	public static native int stat(String path, long[] out);
+	public static native long space(String path, boolean free);
+	public static native int truncate(int fd, long length);
+
 	/* The suite's record stores' directory, with the trailing slash. */
 	public static native String rmsDir();
 
 	public static native void vibrate(int ms);
+	/* Lights the screen as a key press would (powerd's timeout starts again). */
 	public static native void backlight(int ms);
 	/* playTone(): a MIDI note 0-127, ms, volume -1..100. */
 	public static native void playTone(int note, int ms, int volume);

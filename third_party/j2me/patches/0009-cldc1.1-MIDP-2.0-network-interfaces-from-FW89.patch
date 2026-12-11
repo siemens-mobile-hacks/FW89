@@ -1,0 +1,117 @@
+diff --git a/cldc/src/javaapi/cldc1.1/javax/microedition/io/HttpConnection.java b/cldc/src/javaapi/cldc1.1/javax/microedition/io/HttpConnection.java
+new file mode 100644
+index 0000000..eb5b33f
+--- /dev/null
++++ b/cldc/src/javaapi/cldc1.1/javax/microedition/io/HttpConnection.java
+@@ -0,0 +1,51 @@
++/* SPDX-License-Identifier: MIT */
++package javax.microedition.io;
++
++import java.io.IOException;
++import java.io.InputStream;
++import java.io.OutputStream;
++
++public interface HttpConnection extends ContentConnection {
++	String GET = "GET";
++	String POST = "POST";
++	String HEAD = "HEAD";
++	int HTTP_OK = 200;
++	int HTTP_TEMP_REDIRECT = 302;
++	int HTTP_SEE_OTHER = 303;
++	int HTTP_BAD_REQUEST = 400;
++	int HTTP_UNAUTHORIZED = 401;
++	int HTTP_FORBIDDEN = 403;
++	int HTTP_NOT_FOUND = 404;
++	int HTTP_PROXY_AUTH = 407;
++	int HTTP_INTERNAL_ERROR = 500;
++	int HTTP_NOT_IMPLEMENTED = 501;
++	int HTTP_UNAVAILABLE = 503;
++
++	void setRequestMethod(String method) throws IOException;
++
++	String getRequestMethod();
++
++	void setRequestProperty(String key, String value) throws IOException;
++
++	String getRequestProperty(String key);
++
++	int getResponseCode() throws IOException;
++
++	String getResponseMessage() throws IOException;
++
++	long getExpiration() throws IOException;
++
++	long getDate() throws IOException;
++
++	long getLastModified() throws IOException;
++
++	String getHeaderField(String name) throws IOException;
++
++	String getHeaderField(int n) throws IOException;
++
++	String getHeaderFieldKey(int n) throws IOException;
++
++	InputStream openInputStream() throws IOException;
++
++	OutputStream openOutputStream() throws IOException;
++}
+diff --git a/cldc/src/javaapi/cldc1.1/javax/microedition/io/ServerSocketConnection.java b/cldc/src/javaapi/cldc1.1/javax/microedition/io/ServerSocketConnection.java
+new file mode 100644
+index 0000000..3f77788
+--- /dev/null
++++ b/cldc/src/javaapi/cldc1.1/javax/microedition/io/ServerSocketConnection.java
+@@ -0,0 +1,10 @@
++/* SPDX-License-Identifier: MIT */
++package javax.microedition.io;
++
++import java.io.IOException;
++
++public interface ServerSocketConnection extends StreamConnectionNotifier {
++	String getLocalHost() throws IOException;
++
++	int getLocalPort() throws IOException;
++}
+diff --git a/cldc/src/javaapi/cldc1.1/javax/microedition/io/SocketConnection.java b/cldc/src/javaapi/cldc1.1/javax/microedition/io/SocketConnection.java
+new file mode 100644
+index 0000000..422c044
+--- /dev/null
++++ b/cldc/src/javaapi/cldc1.1/javax/microedition/io/SocketConnection.java
+@@ -0,0 +1,22 @@
++/* SPDX-License-Identifier: MIT */
++package javax.microedition.io;
++
++public interface SocketConnection extends StreamConnection {
++	byte DELAY = 0;
++	byte LINGER = 1;
++	byte KEEPALIVE = 2;
++	byte SNDBUF = 3;
++	byte RCVBUF = 4;
++
++	void setSocketOption(byte option, int value) throws IllegalArgumentException;
++
++	int getSocketOption(byte option) throws IllegalArgumentException;
++
++	String getLocalAddress();
++
++	int getLocalPort();
++
++	String getAddress();
++
++	int getPort();
++}
+diff --git a/cldc/src/javaapi/cldc1.1/javax/microedition/io/UDPDatagramConnection.java b/cldc/src/javaapi/cldc1.1/javax/microedition/io/UDPDatagramConnection.java
+new file mode 100644
+index 0000000..11363d9
+--- /dev/null
++++ b/cldc/src/javaapi/cldc1.1/javax/microedition/io/UDPDatagramConnection.java
+@@ -0,0 +1,10 @@
++/* SPDX-License-Identifier: MIT */
++package javax.microedition.io;
++
++import java.io.IOException;
++
++public interface UDPDatagramConnection extends DatagramConnection {
++	int getLocalPort() throws IOException;
++
++	String getLocalAddress() throws IOException;
++}

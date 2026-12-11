@@ -54,7 +54,8 @@ public class RecordStore {
 			}
 		}
 		String dir = Native.rmsDir();
-		Native.mkdir(dir);
+		/* /data/java/rms itself may be missing too (a new /data). */
+		fw89.midp.FileConn.mkdirs(dir);
 		String path = dir + "/" + recordStoreName + ".db";
 		if (!createIfNecessary && Native.exists(path) == 0)
 			throw new RecordStoreNotFoundException(recordStoreName);
@@ -212,6 +213,16 @@ public class RecordStore {
 
 	public String getName() {
 		return name;
+	}
+
+	public int getNextRecordID() {
+		return nextId;
+	}
+
+	/* The time of the store's file's last change, as System.currentTimeMillis(). */
+	public long getLastModified() {
+		long[] st = new long[3];
+		return Native.stat(Native.rmsDir() + "/" + name + ".db", st) == 0 ? st[1] : 0;
 	}
 
 	private int slot(int recordId) throws InvalidRecordIDException {

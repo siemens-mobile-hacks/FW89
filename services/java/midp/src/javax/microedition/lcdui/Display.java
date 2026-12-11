@@ -69,7 +69,9 @@ public class Display {
 	}
 
 	public void setCurrent(Displayable nextDisplayable) {
-		setCurrent(null, nextDisplayable);
+		/* null asks for the background (MIDP 2.0): FW89 keeps the screen as it is. */
+		if (nextDisplayable != null)
+			setCurrent(null, nextDisplayable);
 	}
 
 	public void setCurrent(Alert a, Displayable nextDisplayable) {
@@ -94,6 +96,16 @@ public class Display {
 			rePaintAllLocked(nextDisplayable);
 		}
 		Native.wake();
+	}
+
+	public void setCurrentItem(Item item) {
+		Form f = item.form;
+		if (f == null)
+			throw new IllegalStateException();
+		int i = f.items.indexOf(item);
+		if (i >= 0 && item.focusable())
+			f.focus = i;
+		setCurrent(f);
 	}
 
 	/* The screen buffer (0xRRGGBB), a copy: FW89's host tests read what a MIDlet painted. */
@@ -255,6 +267,9 @@ public class Display {
 		if (show != null) {
 			show.shown(this);
 			show.showNotify();
+			/* A thread showNotify started runs before the first paint, as on the stock phones,
+			   whose paint comes later: NY Nights creates its back buffer there. */
+			Thread.yield();
 		}
 		if (paint)
 			paint(target, x, y, w, h);

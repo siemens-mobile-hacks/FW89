@@ -59,6 +59,13 @@ Local changes (patches/, applied to the copy with git apply):
            0007-BREAKPOINT-goes-to-the-         the VM's BREAKPOINT calls the host's
                    host.patch                  jvm_fw89_fatal() when it exists: the
                                                supervisor call stops the phone
+           0008-ROM-com.sun.cldc.io-is-        com.sun.cldc.io is restricted, not hidden:
+                   restricted-not-hidden.patch  FW89's protocols in midp20.jar implement its
+                                               ConnectionBaseInterface (JSR-75's file:)
+           0009-cldc1.1-MIDP-2.0-network-      MIDP 2.0's HttpConnection, SocketConnection,
+                   interfaces-from-FW89.patch   ServerSocketConnection, UDPDatagramConnection
+                                               (FW89's own MIT sources) in the ROM: jars name
+                                               them, and javax.microedition.io is the ROM's
            The build also needs a prebuilt preverify under cldc/build/share/bin/linux_i386/
            (the copy gets FW89's own build of preverifier/ instead of the shipped binary).
 

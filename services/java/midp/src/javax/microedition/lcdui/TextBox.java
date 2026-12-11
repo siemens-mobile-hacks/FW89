@@ -77,12 +77,13 @@ public class TextBox extends Screen {
 		return max;
 	}
 
-	public void setMaxSize(int maxSize) {
+	public int setMaxSize(int maxSize) {
 		if (maxSize <= 0)
 			throw new IllegalArgumentException();
 		max = maxSize;
 		if (text.length() > max)
 			text = text.substring(0, max);
+		return max;
 	}
 
 	public int getCaretPosition() {
@@ -104,8 +105,11 @@ public class TextBox extends Screen {
 	public void setInitialInputMode(String characterSubset) {
 	}
 
-	public char[] getChars() {
-		return text.toCharArray();
+	public int getChars(char[] data) {
+		if (data.length < text.length())
+			throw new ArrayIndexOutOfBoundsException();
+		text.getChars(0, text.length(), data, 0);
+		return text.length();
 	}
 
 	public void insert(String src, int position) {

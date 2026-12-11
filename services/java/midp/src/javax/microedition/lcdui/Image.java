@@ -114,6 +114,28 @@ public class Image {
 		return img;
 	}
 
+	public static Image createRGBImage(int[] rgb, int width, int height, boolean processAlpha) {
+		if (rgb == null)
+			throw new NullPointerException();
+		if (width <= 0 || height <= 0)
+			throw new IllegalArgumentException();
+		if (width * height > rgb.length)
+			throw new ArrayIndexOutOfBoundsException();
+		Image img = createImage(width, height, rgb, 0, width);
+		img.mutable = false;
+		if (!processAlpha) {
+			for (int i = 0; i < img.px.length; i++)
+				img.px[i] |= 0xff000000;
+			img.alpha = false;
+		}
+		return img;
+	}
+
+	/* For the Siemens API (com.siemens.mp): a blank immutable image, filled by its caller. */
+	public static Image fw89Blank(int width, int height) {
+		return new Image(width, height, new int[width * height], false);
+	}
+
 	public static Image createImage(Image image, int x, int y, int width, int height, int transform) {
 		if (image == null)
 			throw new NullPointerException();

@@ -22,9 +22,9 @@ keys.
 
 | Piece | Where | State |
 |---|---|---|
-| phoneME (CLDC VM, CLDC class library, PCSL, preverifier) | `third_party/phoneme` (submodule) | pinned, with seven build patches (`third_party/j2me/patches`) |
+| phoneME (CLDC VM, CLDC class library, PCSL, preverifier) | `third_party/phoneme` (submodule) | pinned, with nine build patches (`third_party/j2me/patches`) |
 | FW89's build of it | `tools/java/build_phoneme.py` | cross-builds for ARM against NuttX's headers; the VM is an interpreter (no dynamic compiler), its class library is ROMized |
-| FW89's MIDP 2.0 | `services/java/midp/src` (71 sources), `tools/java/build_midp.py` → `/data/java/lib/midp20.jar` | runs on the phone |
+| FW89's MIDP 2.0 | `services/java/midp/src` (151 sources: MIDP 2.0, the Siemens API, JSR-75, the classes of JSR-135 and WMA; [java-siemens-api.md](java-siemens-api.md)), `tools/java/build_midp.py` → `/data/java/lib/midp20.jar` (328 KiB) | runs on the phone |
 | The VM's host | `services/java`: `vm.c` (the `JVMSPI_*` contract, the slave-mode loop), `javacall.c`, `midp.c` (the MIDP natives), `javad.c` (the daemon on the bus), `frame.c` | runs programs, again in the same boot |
 | The SDK | `fw89/java.h` (SDK 0.8): run, stop, status, output, key, frame; `FW89_EV_JAVA` | in every image; without the VM (host builds) the calls fail with -ENOENT |
 | The app | `apps/j2me` ("Java"): the jars of `/data/java`; a CLDC program's output; a MIDlet's full-screen frame. Files opens a jar anywhere else (the card, any folder) here: it runs with the `.jad` beside it, and Back from its screen returns to Files | in every image, after the browser in the menu |
@@ -42,24 +42,28 @@ keys.
   GameCanvas whose square the game actions move). The screen is the MIDlet's pixels, every key
   is the MIDlet's, and the End key leaves it (which ends it).
 - **The host test**, `python3 test/host/java/test_midp.py`: fonts, graphics, the PNG decoder,
-  transforms, game layers, record stores, the manifest and jar readers, the key map, and a whole
-  MIDlet against `test/host/java/golden/hello.png` (119 checks). ctest `java.test_javad` runs
+  transforms, game layers, record stores, the manifest and jar readers, the key map, the MIDP 2.0
+  extras, JSR-75 files and the Siemens API, and a whole MIDlet against
+  `test/host/java/golden/hello.png` (181 checks). ctest `java.test_javad` runs
   javad's stop of a MIDlet on lib/bus with a stub VM: the answer comes once the MIDlet has
   ended, not after `JAVA_MIDLET_STOP_MS`.
 
 ## What does not run, and why
 
 - **Stock Siemens jars** (test inputs in `tmp/` only: third-party copyrights, never committed;
-  26 from the S75 firmware, EL71 in the emulator, one boot each): six draw their screens, the
-  two mobile maps (a metro map), the two dictionaries (a form), Durak (its cards) and Actraiser
-  (its menu); Aztec Warrior, Bubble Trouble (at "Loading"), MinesS55 and Solitaire 2 (white
-  screens), Real Football and 2005 Real Football (their logos) start and stay up; Opera Mini
-  starts and ends in its `destroyApp` with a NullPointerException. Handy Luder (its logo) and
-  Solitaire go on after an `IllegalArgumentException`. The rest end at their first missing
-  class (`com.siemens.mp.game`, `com.siemens.mp.lcdui`, `javax.wireless.messaging`), at a
-  manifest without `MIDlet-1` (AMF Xtreme Bowling), in an `IllegalArgumentException` (Chess
-  Master, 3D Pool), an AbstractMethodError (Marble Madness), a ClassFormatError (MobileZip:
-  "Inconsistent stackmap") or out of memory in the 3 MiB heap (Anakonda).
+  the EL71's six in `/Applications` and 26 from the S75 firmware, EL71 debug image in the
+  emulator, 15 s each, after the Siemens API and JSR-75: [java-siemens-api.md](java-siemens-api.md)).
+  The EL71's draw their screens: Blog2Go (its welcome), Brick Challenge (its splash), Download
+  Assistant (its home screen), Mobipocket Reader (its "Getting started"), NY Nights (its logo),
+  PhotoEditor (its menu, an `XList`). Of the S75's, both dictionaries, DocViewer and MobileZip
+  (the files of `0:/`), PDFViewer, both mobile maps, Opera Mini (its start page), MicroReader
+  (its message for a missing readme), Actraiser, Bubble Trouble, Durak and Solitaire (their
+  menus or titles), Anakonda, Aztec Warrior, Handy Luder, MinesS55 and Marble Madness (their
+  logos or loading screens) draw and are stopped by `fw89 java stop`. Real Football, 2005 Real
+  Football, Chess Master and 3D Pool draw their logos and never answer a stop (a loop that
+  never waits, below); Solitaire 2 stays black and does not answer either. AMF Xtreme Bowling
+  has no `MIDlet-1` (and needs M3G). Sound, vibration, networking and messaging do nothing or
+  fail cleanly (below).
   **Three ways a MIDlet had of stopping the phone are closed** (each with a jar of FW89's own
   in the emulator test): a wake-up while the event loop waits unblocked the waiting thread
   twice and corrupted the VM's list of blocked threads (Actraiser, Bubble Trouble, Solitaire);
@@ -69,15 +73,20 @@ keys.
   seconds (Real Football). The first was FW89's (`JVMSPI_CheckEvents` walked the list of
   blocked threads again after its wait), the second phoneME's (patch 0006), the third the
   VM's priority (`JAVA_VM_PRIORITY`).
-- **Networking** (`javax.microedition.io`, HTTP, sockets): FW89's MIDP has the interfaces only.
-  The VM's CLDC socket natives exist as stubs that fail every open; phoneME's own network stack
-  is not built.
-- **Sound, vibration, backlight** (`javax.microedition.media`, `Display.vibrate`): the natives
-  are there and do nothing.
+- **Networking** (`javax.microedition.io`, HTTP, sockets): the ROM has MIDP 2.0's interfaces
+  (phoneME patch 0009: most stock jars name `HttpConnection`); opening `http:` fails with
+  `ConnectionNotFoundException`, and `socket:` with the IOException of the VM's CLDC socket
+  natives, stubs that fail every open. phoneME's own network stack is not built.
+- **Sound and vibration** (`javax.microedition.media`, `com.siemens.mp.game.Sound`,
+  `Display.vibrate`): every Player is silent and vibration does nothing (no tone request in
+  audiod, no vibrator driver). The backlight requests (`Light.setLightOn`, Siemens effects)
+  reach powerd. [java-siemens-api.md](java-siemens-api.md) lists what else does nothing.
 - **Classes of the VM's own packages cannot come from a jar:** the VM lets `java.*`,
   `com.sun.cldc.*` and `javax.microedition.io` come from its ROM only (which is why FW89 decodes
-  UTF-8 itself, `fw89.midp.Utf8`: CLDC ships ISO8859-1 alone). `javax.microedition.io` in
-  `midp20.jar` is therefore not loadable and is dead weight until the VM is built differently.
+  UTF-8 itself, `fw89.midp.Utf8`: CLDC ships ISO8859-1 alone). FW89's sources of
+  `javax.microedition.io` and `com.sun.cldc.io` are for javac and the host test only;
+  `build_midp.py` leaves them out of `midp20.jar`. Protocols come through the VM's fallback
+  package `fw89` (`fw89.j2me.file.Protocol` for JSR-75's `file:`).
 - **Stopping a program that never yields:** the VM is cooperative and yields only where
   Java calls a method or allocates. Stop is honoured when every Java thread waits (the
   MIDlets' game loop sleeps, so it is); a loop that only computes runs until the phone
@@ -111,7 +120,7 @@ keys.
 - **Speed:** everything is interpreted (the VM's dynamic compiler is off: it would write ARM
   code at run time and need the instruction cache flushed, which FW89's userland cannot do).
   `HelloCLDC`'s 200 000 iterations take about 440 ms.
-- **Sizes:** the Java heap is 1 MiB for a CLDC program and 3 MiB for a MIDlet suite, the VM's
+- **Sizes:** the Java heap is 1 MiB for a CLDC program and 6 MiB for a MIDlet suite, the VM's
   thread has a 320 KiB native stack; the VM makes the EL71 debug image about 0.9 MB larger.
 
 ## Building and running
@@ -155,7 +164,8 @@ automatic keypad lock is set (it is off by default) and the phone sat on the idl
 
 ## Next steps
 
-1. Stock jars: what they need beyond FW89's MIDP (networking first, then `com.siemens.*`).
+1. Stock jars: networking, M3G (JSR-184), JPEG, tones in audiod and a vibrator driver
+   ([java-siemens-api.md](java-siemens-api.md)).
 2. The VM's dynamic compiler, once the instruction cache can be flushed from userland.
 3. Stopping a MIDlet whose loop makes no calls, and a wrong pointer in the VM: the first
    needs the VM to yield in such a loop, the second a signal for data aborts in NuttX.

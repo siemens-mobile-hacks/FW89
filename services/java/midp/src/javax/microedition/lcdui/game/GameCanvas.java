@@ -82,6 +82,12 @@ public abstract class GameCanvas extends Canvas {
 			super.keyEvent(type, keyCode);
 	}
 
+	/* MIDP 2.0: the off-screen buffer at (0, 0); a subclass's paint may call it. */
+	public void paint(Graphics g) {
+		if (buffer != null)
+			g.drawImage(buffer, 0, 0, Graphics.TOP | Graphics.LEFT);
+	}
+
 	/* The event loop does not paint a game canvas: it shows the game's buffer as it is
 	   (the game flushes it itself). */
 	void paintInto(Graphics g) {

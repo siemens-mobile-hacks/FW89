@@ -2,16 +2,9 @@
 package javax.microedition.lcdui;
 
 public class ImageItem extends Item {
-	public static final int LAYOUT_DEFAULT = 0;
-	public static final int LAYOUT_LEFT = 1;
-	public static final int LAYOUT_RIGHT = 2;
-	public static final int LAYOUT_CENTER = 3;
-	public static final int LAYOUT_NEWLINE_BEFORE = 0x100;
-	public static final int LAYOUT_NEWLINE_AFTER = 0x200;
-
 	Image image;
 	String altText;
-	int appearance, layout;
+	int appearance;
 
 	public ImageItem(String label, Image img, int layout, String altText) {
 		this(label, img, layout, altText, PLAIN);
@@ -40,14 +33,6 @@ public class ImageItem extends Item {
 
 	public void setAltText(String text) {
 		altText = text;
-	}
-
-	public int getLayout() {
-		return layout;
-	}
-
-	public void setLayout(int layout) {
-		this.layout = layout;
 	}
 
 	public int getAppearance() {

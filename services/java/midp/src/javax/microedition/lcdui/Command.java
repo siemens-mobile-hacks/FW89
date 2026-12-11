@@ -11,13 +11,26 @@ public class Command {
 	public static final int EXIT = 7;
 	public static final int ITEM = 8;
 
-	String label;
+	String label, longLabel;
 	int type, priority;
 
 	public Command(String label, int commandType, int priority) {
-		this.label = label;
+		this(label, null, commandType, priority);
+	}
+
+	public Command(String shortLabel, String longLabel, int commandType, int priority) {
+		if (shortLabel == null)
+			throw new NullPointerException();
+		if (commandType < SCREEN || commandType > ITEM)
+			throw new IllegalArgumentException();
+		label = shortLabel;
+		this.longLabel = longLabel;
 		type = commandType;
 		this.priority = priority;
+	}
+
+	public String getLongLabel() {
+		return longLabel;
 	}
 
 	public int getCommandType() {

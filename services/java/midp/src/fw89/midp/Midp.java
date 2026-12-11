@@ -23,6 +23,7 @@ public final class Midp {
 	private static boolean destroyed;
 	private static boolean exitRequested;
 	private static int[] ev = new int[4];
+	private static String jarPath;
 
 	public static void main(String[] args) {
 		if (args.length < 2)
@@ -30,6 +31,7 @@ public final class Midp {
 		Display.install(new Display());
 		Jar jar;
 		try {
+			jarPath = args[1];
 			jar = new Jar(args[1], args[0]);
 			manifest = Manifest.read(jar);
 			String cls = midletClass(manifest.get("MIDlet-1"));
@@ -129,6 +131,18 @@ public final class Midp {
 	}
 
 	public static String getAppProperty(String key) {
-		return manifest == null ? null : manifest.get(key);
+		String v = manifest == null ? null : manifest.get(key);
+		return v == null && key.equals("Siemens-Storage-Path") ? storagePath() : v;
+	}
+
+	/* The stock phones' installer gives a suite its folder ("0:\Java\...\"); FW89's is the
+	   jar's own (Download Assistant keeps its files there). */
+	private static String storagePath() {
+		String p = jarPath;
+		int slash = p == null ? -1 : p.lastIndexOf('/');
+		String root = p == null ? null : p.startsWith("/data/") ? "0:" : p.startsWith("/card/") ? "4:" : null;
+		if (root == null)
+			return null;
+		return (root + p.substring(5, slash + 1)).replace('/', '\\');
 	}
 }

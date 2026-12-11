@@ -151,16 +151,48 @@ public final class Native {
 		return new File(path).mkdirs() ? 0 : -17;
 	}
 
+	public static final int STAT_DIR = 1, STAT_WRITABLE = 2;
+
+	public static int stat(String path, long[] out) {
+		File f = new File(path);
+		if (!f.exists())
+			return -2;
+		out[0] = f.isDirectory() ? 0 : f.length();
+		out[1] = f.lastModified();
+		out[2] = (f.isDirectory() ? STAT_DIR : 0) | (f.canWrite() ? STAT_WRITABLE : 0);
+		return 0;
+	}
+
+	public static long space(String path, boolean free) {
+		File f = new File(path);
+		return free ? f.getUsableSpace() : f.getTotalSpace();
+	}
+
+	public static int truncate(int fd, long length) {
+		try {
+			file(fd).setLength(length);
+			return 0;
+		} catch (IOException e) {
+			return -5;
+		}
+	}
+
+	/* What the MIDlet asked of the phone's devices, for the tests. */
+	public static int vibrated, lit, tones;
+
 	public static String rmsDir() {
 		return System.getProperty("fw89.rms", "tmp/rms") + "/";
 	}
 
 	public static void vibrate(int ms) {
+		vibrated += ms;
 	}
 
 	public static void backlight(int ms) {
+		lit++;
 	}
 
 	public static void playTone(int note, int ms, int volume) {
+		tones++;
 	}
 }

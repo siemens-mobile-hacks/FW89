@@ -47,6 +47,9 @@ sys.path.insert(0, str(ROOT / 'tools/fonts'))
 import bdf  # noqa: E402
 
 
+ROM_ONLY = ('javax/microedition/io', 'com/sun/cldc/io')
+
+
 def run(cmd, cwd=None, **kw):
     r = subprocess.run([str(c) for c in cmd], cwd=cwd, **kw)
     if r.returncode != 0:
@@ -228,9 +231,11 @@ def build(a, out):
     jar.unlink(missing_ok=True)
     # Stored, not deflated: the jar is small and the VM reads it from /data. Every entry
     # has the same date, so that two builds give the same bytes (--check).
+    # The VM loads no class of these packages from a jar (its ROM's are the ones used): those
+    # sources are for javac and the host tests only.
     with zipfile.ZipFile(jar, 'w', zipfile.ZIP_STORED) as z:
         for p in sorted(verified.rglob('*')):
-            if p.is_file():
+            if p.is_file() and p.parent.relative_to(verified).as_posix() not in ROM_ONLY:
                 z.writestr(zipfile.ZipInfo(p.relative_to(verified).as_posix(), FIXED_DATE),
                            p.read_bytes())
     size = jar.stat().st_size

@@ -1,0 +1,139 @@
+# The Siemens Java API and MIDP 2.0 extras (`com.siemens.mp.*`, JSR-75, WMA)
+
+Stock Siemens J2ME games and apps call the Siemens API (`com.siemens.mp.*`) and parts of
+MIDP 2.0, JSR-75 (files), JSR-135 (media) and WMA (messaging) that FW89's MIDP lacked. A class
+a MIDlet names that the VM cannot find ends it: a missing interface its own class implements
+fails it at `Class.forName` before anything runs (SPuzzle: `XListStateListener`). This page
+lists what FW89 has, where its behaviour comes from, and what does nothing.
+
+All of it is FW89's own code in `services/java/midp/src` (MIT). Nothing comes from Siemens'
+firmware or SDK: no class, no table, no picture.
+
+## Sources
+
+- **Signatures and constants:** the Siemens Mobility Toolkit (SMTK) javadoc, as mirrored at
+  `nikita36078.github.io/J2ME_Docs/docs/Siemens_API` (packages `com.siemens.mp.game`, `.ui`,
+  `.io`, `.gsm`, `.media`, `.m55`, `.color_game`, `.lcdui`, `.util`). The constants
+  (`MelodyComposer.TONE_*`, `TONELENGTH_*`, `ui.Image.COLOR_BMP_8BIT`, `io.File.*`,
+  `Ledcontrol.*`, the media locators) are the documented values.
+- **JSR-75, JSR-135, JSR-120/205, MIDP 2.0:** the public specifications.
+- **What the javadoc lacks** (`com.siemens.mp.lcdui.XList`, `XListConfig`, `XListStateListener`,
+  `KeyDispatcher`, `Form`, `Menu`, `PleaseWait`, `Graphics.setAreaColor`,
+  `lcdui.Image.clipAndScaleImage`, `writeImageToFile`, `resource.Resource`,
+  `util.HelpSystem`, `util.zip`, `effect.*`): inferred from the call sites in stock jars (the
+  descriptor of each `invoke*`, the subclasses' overriding methods, the arguments pushed), see
+  the table below. The stock firmware was used only to confirm that a class or member name
+  exists (its ROMized symbol table); none of its code was read for behaviour.
+
+| Member | Inferred from |
+|---|---|
+| `XListStateListener.highlightStateChanged(XList, int)` | PhotoEditor's class implementing it |
+| `KeyDispatcher.keyEvent(int)` → boolean | PhotoEditor's implementation; true = key used |
+| `lcdui.Form()`, `(String)`, `getKeyAction(int)`, `setKeyDispatcher` | PhotoEditor's subclass |
+| `XList(String, int, XListConfig)` a `List`; `XListConfig.setFlag(int, boolean)` | PhotoEditor |
+| `Graphics.setAreaColor(Graphics, color, x, y, w, h)` | PhotoEditor: white over an image's whole size |
+| `Image.clipAndScaleImage(img, x, y, w, h, scaledW, scaledH)` | PhotoEditor's crop |
+| `Image.writeImageToFile(img, name, type)` type 1 BMP, 2 JPEG | PhotoEditor: `pallet.bmp` with 1, `tempMMS.jpg` with 2 |
+| `Resource.getColor(0/1/2)`, `getCenterKeyIcon(int)` → char | PhotoEditor's dialogs (background, text, highlight) |
+| `EffectManager.createPlayer(int)` → `EffectPlayer`, a `Player` with `setMaxPlayTime(int)` | Brick Challenge starts it through `Player.start` |
+| `lcdui.Command` constructors with a centre-key `char` | PhotoEditor |
+| `util.zip.ZipFile(String)`, `entries`, `getEntry`, `getInputStream`; `ZipEntry` | Download Assistant |
+
+## What FW89 does
+
+| Package | Classes | Behaviour on FW89 |
+|---|---|---|
+| `com.siemens.mp` | `MIDlet`, `NotAllowedException` | statics delegate to the running MIDlet; `platformRequest` fails (`ConnectionNotFoundException`), `getCommandLine` is empty |
+| `.game` | `Light`, `Vibrator`, `Sound`, `Melody`, `MelodyComposer`, `ExtendedImage`, `GraphicObject`, `GraphicObjectManager`, `Sprite`, `TiledBackground` | the graphics are complete (1- and 2-bit images, sprites with frames and collision, the tiled background, the manager painting into an image); `Light.setLightOn` asks powerd to light the screen; vibration and sound do nothing (below) |
+| `.color_game` | `Layer`, `Sprite`, `TiledLayer`, `LayerManager`, `GameCanvas` | on MIDP 2.0's `javax.microedition.lcdui.game` |
+| `.ui` | `Image` | bitmaps (1-bit, transparent, 8-bit RRRGGGBB) and mirroring; no scaling (`createImageWithScaling` returns the image as it is) |
+| `.lcdui` | `Canvas`, `Command`, `Displayable`, `Form`, `Graphics`, `Image`, `KeyDispatcher`, `Menu`, `PleaseWait`, `XList`, `XListConfig`, `XListStateListener` | MIDP's screens with the Siemens extras: an `XList` tells its listener where the highlight moved, a `Form`'s dispatcher sees its keys first, `PleaseWait` draws its text; images from files (PNG only), pixels, crop and scale, BMP writing. Title-bar icons and texts, pop-up flags and centre-key icons are kept or ignored: FW89's screens have no place for them; `Menu.getMenuBackgroundImage` is null |
+| `.resource` | `Resource` | colours white, black, blue for 0, 1, 2; icons and special characters are 0 |
+| `.util` | `HelpSystem`, `zip.ZipFile`, `zip.ZipEntry`, `zip.ZipException` | no help dialog; zip files read whole through FW89's jar reader (stored and deflated) |
+| `.io` | `File`, `Connection`, `ConnectionListener`, `file.FileConnection`, `file.FileSystemRegistry` | `File` works (below); `Connection` (SMS/IrDA data) sends nothing: `NotAllowedException` |
+| `.gsm` | `Call`, `SMS`, `PhoneBook` | no call or SMS from Java: `NotAllowedException`; no missed-call list (null) |
+| `.media` | the pre-MMAPI copy: `Manager`, `Player`, `PlayerListener`, `Control`, `Controllable`, `TimeBase`, `MediaException`, `control.ToneControl`, `control.VolumeControl` | silent players (as `javax.microedition.media`) |
+| `.m55` | `Ledcontrol` | no LEDs on the EL71 and S75: nothing lights |
+| `.effect` | `EffectManager`, `EffectPlayer` | each effect lights the screen when started and ends at once (the effect numbers are not documented) |
+| `javax.microedition.io.file` (JSR-75 1.0) | `FileConnection`, `FileSystemRegistry`, `FileSystemListener`, `IllegalModeException`, `ConnectionClosedException` | complete on FW89's files (below); listeners are never called (no card events reach Java); hidden and read-only attributes are not kept |
+| `javax.microedition.media` (JSR-135) | `Manager`, `Player`, `PlayerListener`, `control.VolumeControl`, `ToneControl`, `GUIControl`, `VideoControl`, `RecordControl` | every `Player` is silent: it walks its states and reports `STARTED` and `END_OF_MEDIA` (a looping one stays started until stopped); `getControl` gives the volume and tone controls and null for video and recording, as the specification allows |
+| `javax.wireless.messaging` (WMA 1.1/2.0) | `Message`, `TextMessage`, `BinaryMessage`, `MultipartMessage`, `MessagePart`, `MessageConnection`, `MessageListener`, `SizeExceededException` | the classes are there; `Connector.open("sms://…")` (and `cbs:`, `mms:`) throws `ConnectionNotFoundException`, an `IOException`, because FW89 has no such protocol |
+
+Fixes to what FW89's MIDP had, found with the same jars: `Font.SIZE_MEDIUM` and `SIZE_LARGE`
+were 16 and 32 (MIDP: 0 and 16; javac copies them into every jar, so a stock jar's medium font
+threw `IllegalArgumentException`); `Display.setCurrent(null)` threw (MIDP: a request to go to
+the background; FW89 keeps the screen); a thread a screen's `showNotify` starts now runs
+before the first paint (NY Nights creates its back buffer there); a MIDlet suite's heap is
+6 MiB, was 3 (FW89's images are `int[]` in the Java heap: a 240x320 one is 300 KiB, and Brick
+Challenge ran out); `GameCanvas.paint` draws the off-screen buffer (MIDP 2.0; Download Assistant calls
+`super.paint`); a record store's directory is made with `/data/java/rms` above it when that is
+missing (a new /data; Blog2Go's and PhotoEditor's settings stores failed); a suite whose
+manifest has no `Siemens-Storage-Path` gets its jar's folder in the stock phones' form
+(`0:\java\`), which Download Assistant keeps its files under.
+
+MIDP 2.0 members added for the same jars: `Graphics.drawRegion`, `Image.createRGBImage`,
+`CustomItem`, `Item` layouts and preferred sizes, `Display.setCurrentItem`,
+`Font.getFont(int)`, `Command(short, long, type, priority)`, `Alert.setType`,
+`TextBox`/`TextField.setMaxSize` and `getChars(char[])`, `MIDlet.platformRequest` and
+`checkPermission`, `RecordStore.getNextRecordID` and `getLastModified`,
+`RecordStoreNotOpenException`, `ConnectionNotFoundException`, and `Player.deallocate` and
+`setMediaTime`.
+
+## Files: the stock roots on FW89
+
+The stock phones (SGOLD2) name their roots `0:/` (the phone's file system) and `4:/` (the
+memory card). FW89 maps them to its own:
+
+| URL / name | FW89 |
+|---|---|
+| `file:///0:/…`, `0:/…`; `a:/…` in `com.siemens.mp.io.File` (older phones) | `/data/…` |
+| `file:///4:/…`, `4:/…` | `/card/…`, listed by `FileSystemRegistry.listRoots` only when a card is mounted |
+| a plain name (`com.siemens.mp.io.File`) | the suite's own `files` directory beside its record stores |
+
+`Connector.open("file:…")` reaches FW89's handler through the VM's own lookup: the ROM's
+`Connector` tries `com.sun.cldc.io.j2me.file.Protocol` (not there), then the fallback package
+the system property `javax.microedition.io.Connector.protocolpath.fallback` names, `fw89`
+(`services/java/src/vm.c`): `fw89.j2me.file.Protocol` in `midp20.jar`, which opens a
+`fw89.midp.FileConn`. That one connection class is both JSR-75's and the Siemens API's
+`FileConnection`. The natives are `fw89.midp.Native.stat`, `space` and `truncate` besides the
+existing file calls (`services/java/src/midp.c`). A path the natives get is at most 127 bytes.
+
+## System properties
+
+`JVMSPI_GetSystemProperty` (`services/java/src/vm.c`) answers besides CLDC's own:
+`microedition.profiles` `MIDP-2.0`, `microedition.locale` `en-US` (MIDP allows null, Blog2Go
+does not), `microedition.io.file.FileConnection.version` `1.0`, JSR-75's `fileconn.dir.photos`,
+`.tones` and `.videos`, `microedition.media.version` `1.1`, JSR-135's `supports.mixing`,
+`supports.audio.capture`, `supports.video.capture` and `supports.recording` (all `false`;
+Blog2Go compares them without a null check), and the Siemens folders
+`com.siemens.mp.systemfolder.pictures` (`.frames`, `.icons`), `.ringingtone`, `.videos`,
+`.misc`, `.java.games` and `.java.applications`, root-relative as the stock apps put
+`file:///` before them (`0:/Pictures/` and so on: the stock FFS's folders, FW89's /data on a
+RAM boot). The phone's identity (`com.siemens.IMEI`, `MCC`, `MNC`) stays null.
+
+## What does nothing, and why
+
+- **Vibration** (`Vibrator`, `Display.vibrate`): FW89 has no vibrator driver.
+- **Tones and melodies** (`Sound`, `Melody`, `Manager.playTone`, every `Player`): audiod plays
+  its fixed beeps only, it has no request for a tone of a given pitch and length; the natives
+  are there (`Native.playTone`) and do nothing. Melodies still run their timing.
+- **Backlight off** (`Light.setLightOff`): powerd's timeout turns it off; Java cannot force it.
+- **SMS, calls, IrDA, WMA:** FW89 gives MIDlets no access to the modem.
+- **JPEG** (`writeImageToFile` type 2, `createImageFromFile` of a JPEG): no encoder or decoder;
+  IOException.
+- **Networking** (`HttpConnection` and the rest of `javax.microedition.io`): out of scope; the
+  VM's ROM has the CLDC part only, and its package cannot come from a jar.
+- **M3G** (`javax.microedition.m3g`, JSR-184): not there. AMF Xtreme Bowling needs it, and
+  Download Assistant names it in its constant pool; both end with `NoClassDefFoundError` when
+  they reach it.
+
+## Tests
+
+- `python3 test/host/java/test_midp.py`: `drawRegion` against `Image.createImage`'s transforms,
+  `createRGBImage`, the silent player's events and controls, `CustomItem`, the class list stock
+  jars name, `sms:` failing, JSR-75 on a directory standing for `/data` (create, write at an
+  offset, read, truncate, list with a filter, rename, `setFileConnection`, modes, closed
+  connections, a root that does not exist), `com.siemens.mp.io.File`, BMP writing, crop and
+  scale, `Light` and `EffectManager` reaching the backlight native, `ExtendedImage`,
+  `MelodyComposer`, `XList`'s highlight listener, the game and `color_game` sprites, Siemens
+  bitmaps and `Resource`.

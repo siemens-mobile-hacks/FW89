@@ -449,6 +449,68 @@ public class Graphics {
 		img.blitTo(this, x, y);
 	}
 
+	public void drawRegion(Image src, int x_src, int y_src, int width, int height, int transform,
+	        int x_dest, int y_dest, int anchor) {
+		if (src == null)
+			throw new NullPointerException();
+		if (src == owner)
+			throw new IllegalArgumentException("same image");
+		if (transform < Image.TRANS_NONE || transform > Image.TRANS_MIRROR_ROT90 || width < 0 ||
+		        height < 0 || x_src < 0 || y_src < 0 || x_src + width > src.w || y_src + height > src.h)
+			throw new IllegalArgumentException();
+		checkAnchor(anchor, IMAGE_V);
+		boolean swap = (transform & 4) != 0;
+		int dw = swap ? height : width, dh = swap ? width : height;
+		int x = anchorX(x_dest, dw, anchor), y = anchorY(y_dest, dh, anchor);
+		if (transform == Image.TRANS_NONE) {
+			blit(src.px, y_src * src.w + x_src, src.w, x, y, width, height, src.alpha);
+			return;
+		}
+		int xa = Math.max(x + transX, clipX), ya = Math.max(y + transY, clipY);
+		int xb = Math.min(x + dw + transX, clipX + clipW), yb = Math.min(y + dh + transY, clipY + clipH);
+		if (xa >= xb || ya >= yb)
+			return;
+		if (src.alpha && owner != null)
+			owner.alpha = true;
+		/* The source pixel of destination (u, v) in the region: s = base + u * du + v * dv. */
+		int base, du, dv, sw = src.w;
+		switch (transform) {
+			case Image.TRANS_MIRROR_ROT180:
+				base = (height - 1) * sw; du = 1; dv = -sw; break;
+			case Image.TRANS_MIRROR:
+				base = width - 1; du = -1; dv = sw; break;
+			case Image.TRANS_ROT180:
+				base = (height - 1) * sw + width - 1; du = -1; dv = -sw; break;
+			case Image.TRANS_MIRROR_ROT270:
+				base = 0; du = sw; dv = 1; break;
+			case Image.TRANS_ROT90:
+				base = (height - 1) * sw; du = -sw; dv = 1; break;
+			case Image.TRANS_ROT270:
+				base = width - 1; du = sw; dv = -1; break;
+			default: /* TRANS_MIRROR_ROT90 */
+				base = (height - 1) * sw + width - 1; du = -sw; dv = -1; break;
+		}
+		base += y_src * sw + x_src;
+		int[] s = src.px;
+		for (int yy = ya; yy < yb; yy++) {
+			int v = yy - y - transY;
+			int sp = base + (xa - x - transX) * du + v * dv;
+			int row = yy * scan;
+			for (int xx = xa; xx < xb; xx++, sp += du) {
+				int p = s[sp];
+				if (!src.alpha) {
+					px[row + xx] = 0xff000000 | p;
+					continue;
+				}
+				int a = p >>> 24;
+				if (a == 255)
+					px[row + xx] = p;
+				else if (a != 0)
+					px[row + xx] = blend(p, px[row + xx]);
+			}
+		}
+	}
+
 	public void drawRGB(int[] rgbData, int offset, int scanlength, int x, int y, int width,
 	        int height, boolean processAlpha) {
 		if (rgbData == null)

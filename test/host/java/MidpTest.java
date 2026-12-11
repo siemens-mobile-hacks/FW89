@@ -63,7 +63,10 @@ public final class MidpTest {
 		manifest();
 		jar(args[1]);
 		keys();
+		midp2();
+		files();
 		midlet(args[1]);
+		siemens();
 		if (failures != 0)
 			System.exit(1);
 		out.println("MidpTest: all passed");
@@ -665,6 +668,264 @@ public final class MidpTest {
 
 	/* A MIDlet of the class path (hello.jar) through the application manager: the events are
 	   posted by the main thread; the screen is written as a PPM for the Python test. */
+	/* MIDP 2.0 members the stock games use (doc/java-siemens-api.md). */
+	private static void midp2() throws Exception {
+		Image src = square(0xff0000);
+		Image dst = Image.createImage(4, 4);
+		Graphics g = dst.getGraphics();
+		g.drawRegion(src, 0, 0, 4, 4, Sprite.TRANS_ROT90, 0, 0, Graphics.TOP | Graphics.LEFT);
+		Image ref = Image.createImage(src, 0, 0, 4, 4, Sprite.TRANS_ROT90);
+		boolean same = true;
+		for (int y = 0; y < 4; y++) {
+			for (int x = 0; x < 4; x++)
+				same &= pixel(dst, x, y) == pixel(ref, x, y);
+		}
+		check("drawRegion as createImage", same);
+		g.drawRegion(src, 1, 1, 2, 2, Sprite.TRANS_NONE, 4, 4, Graphics.BOTTOM | Graphics.RIGHT);
+		check("drawRegion anchor", pixel(dst, 2, 2) == 0xffff0000);
+		boolean threw = false;
+		try {
+			g.drawRegion(dst, 0, 0, 1, 1, 0, 0, 0, 0);
+		} catch (IllegalArgumentException e) {
+			threw = true;
+		}
+		check("drawRegion onto itself", threw);
+
+		Image rgb = Image.createRGBImage(new int[] {0x80ff0000, 0xff00ff00}, 2, 1, true);
+		check("createRGBImage alpha", !rgb.isMutable() && pixel(rgb, 0, 0) == 0x80ff0000);
+		rgb = Image.createRGBImage(new int[] {0x80ff0000, 0xff00ff00}, 2, 1, false);
+		check("createRGBImage opaque", pixel(rgb, 0, 0) == 0xffff0000);
+
+		Command c = new Command("Go", "Go now", Command.OK, 1);
+		check("command long label", c.getLongLabel().equals("Go now") && c.getLabel().equals("Go"));
+		check("font getFont", Font.getFont(Font.FONT_STATIC_TEXT) != null);
+		/* Compiled into every jar: MIDP's values, or stock jars' fonts throw. */
+		check("font size constants", Font.SIZE_SMALL == 8 && Font.SIZE_MEDIUM == 0 && Font.SIZE_LARGE == 16 &&
+		        Font.getFont(Font.FACE_PROPORTIONAL, Font.STYLE_BOLD, 0).getHeight() > 0);
+
+		javax.microedition.media.Player p = javax.microedition.media.Manager.createPlayer(
+		        new java.io.ByteArrayInputStream(new byte[4]), "audio/midi");
+		final Vector events = new Vector();
+		p.addPlayerListener(new javax.microedition.media.PlayerListener() {
+			public void playerUpdate(javax.microedition.media.Player pl, String ev, Object d) {
+				events.addElement(ev);
+			}
+		});
+		p.start();
+		sleep(50);
+		check("player events", events.contains(javax.microedition.media.PlayerListener.STARTED) &&
+		        events.contains(javax.microedition.media.PlayerListener.END_OF_MEDIA), events.toString());
+		check("player volume control",
+		        p.getControl("VolumeControl") instanceof javax.microedition.media.control.VolumeControl &&
+		        p.getControl("VideoControl") == null);
+		p.deallocate();
+		p.close();
+		check("player closed", p.getState() == javax.microedition.media.Player.CLOSED);
+
+		final int[] traversed = new int[1];
+		javax.microedition.lcdui.CustomItem ci = new javax.microedition.lcdui.CustomItem("ci") {
+			protected int getMinContentWidth() { return 10; }
+			protected int getMinContentHeight() { return 10; }
+			protected int getPrefContentWidth(int h) { return 20; }
+			protected int getPrefContentHeight(int w) { return 20; }
+			protected void paint(Graphics gr, int w, int h) { gr.fillRect(0, 0, w, h); }
+			protected boolean traverse(int dir, int vw, int vh, int[] inout) {
+				traversed[0]++;
+				return false;
+			}
+		};
+		Form f = new Form("ci");
+		f.append(ci);
+		check("custom item", ci.getPreferredWidth() >= 20 && f.size() == 1);
+
+		for (int i = 0; i < CLASSES.length; i++) {
+			boolean found;
+			try {
+				Class.forName(CLASSES[i]);
+				found = true;
+			} catch (ClassNotFoundException e) {
+				found = false;
+			}
+			check("class " + CLASSES[i], found);
+		}
+		threw = false;
+		try {
+			javax.microedition.io.Connector.open("sms://+123");
+		} catch (javax.microedition.io.ConnectionNotFoundException e) {
+			threw = true;
+		}
+		check("no sms connection", threw);
+	}
+
+	/* Classes stock jars name that FW89 must have, even unused (a missing interface fails the
+	   MIDlet's own class). */
+	private static final String[] CLASSES = {
+		"com.siemens.mp.lcdui.XListStateListener", "com.siemens.mp.lcdui.KeyDispatcher",
+		"com.siemens.mp.effect.EffectPlayer", "com.siemens.mp.effect.EffectManager",
+		"javax.microedition.io.file.FileSystemListener", "javax.microedition.io.file.IllegalModeException",
+		"javax.microedition.media.control.VideoControl", "javax.microedition.media.control.RecordControl",
+		"javax.microedition.rms.RecordStoreNotOpenException", "javax.wireless.messaging.MessageListener",
+		"javax.wireless.messaging.MultipartMessage", "javax.wireless.messaging.MessagePart",
+		"com.siemens.mp.io.ConnectionListener", "com.siemens.mp.media.Manager",
+		"com.siemens.mp.util.zip.ZipFile", "com.siemens.mp.m55.Ledcontrol",
+	};
+
+	/* JSR-75 on a directory standing for /data ("0:/"); no card. */
+	private static void files() throws Exception {
+		File data = new File(tmp + "/data");
+		data.mkdirs();
+		System.setProperty("fw89.root0", data.getPath());
+		System.setProperty("fw89.root1", tmp + "/nocard");
+		java.util.Enumeration roots = javax.microedition.io.file.FileSystemRegistry.listRoots();
+		check("file roots", roots.hasMoreElements() && "0:/".equals(roots.nextElement()) &&
+		        !roots.hasMoreElements());
+
+		javax.microedition.io.file.FileConnection dir = (javax.microedition.io.file.FileConnection)
+		        javax.microedition.io.Connector.open("file:///0:/Books/");
+		check("file is siemens", dir instanceof com.siemens.mp.io.file.FileConnection);
+		check("dir absent", !dir.exists());
+		dir.mkdir();
+		check("dir made", dir.isDirectory() && new File(data, "Books").isDirectory());
+		javax.microedition.io.file.FileConnection fc = (javax.microedition.io.file.FileConnection)
+		        javax.microedition.io.Connector.open("file:///0:/Books/a.txt");
+		fc.create();
+		OutputStream os = fc.openOutputStream();
+		os.write("hello world".getBytes());
+		os.close();
+		check("file size", fc.fileSize() == 11 && fc.exists() && !fc.isDirectory());
+		check("file names", fc.getName().equals("a.txt") && fc.getPath().equals("/0:/Books/") &&
+		        fc.getURL().equals("file:///0:/Books/a.txt"), fc.getPath());
+		os = fc.openOutputStream(6);
+		os.write("there".getBytes());
+		os.close();
+		InputStream is = fc.openInputStream();
+		byte[] b = new byte[32];
+		int n = is.read(b);
+		is.close();
+		check("file read", new String(b, 0, n).equals("hello there"), new String(b, 0, n));
+		fc.truncate(5);
+		check("file truncate", fc.fileSize() == 5);
+		new File(data, "Books/sub").mkdir();
+		java.util.Vector names = new java.util.Vector();
+		for (java.util.Enumeration e = dir.list(); e.hasMoreElements();)
+			names.addElement(e.nextElement());
+		check("file list", names.size() == 2 && names.contains("a.txt") && names.contains("sub/"),
+		        names.toString());
+		check("file filter", !dir.list("*.TXT", false).nextElement().equals("sub/"));
+		check("dir size", dir.directorySize(false) == 5);
+		fc.rename("b.txt");
+		check("file rename", fc.getName().equals("b.txt") && new File(data, "Books/b.txt").exists());
+		dir.setFileConnection("sub");
+		check("set file connection", dir.getURL().equals("file:///0:/Books/sub/"), dir.getURL());
+		dir.setFileConnection("..");
+		check("set file connection up", dir.getURL().equals("file:///0:/Books/"), dir.getURL());
+		javax.microedition.io.file.FileConnection ro = (javax.microedition.io.file.FileConnection)
+		        javax.microedition.io.Connector.open("file:///0:/Books/b.txt", javax.microedition.io.Connector.READ);
+		boolean threw = false;
+		try {
+			ro.delete();
+		} catch (javax.microedition.io.file.IllegalModeException e) {
+			threw = true;
+		}
+		check("file read only", threw);
+		fc.delete();
+		check("file delete", !fc.exists());
+		fc.close();
+		threw = false;
+		try {
+			fc.exists();
+		} catch (javax.microedition.io.file.ConnectionClosedException e) {
+			threw = true;
+		}
+		check("file closed", threw);
+		threw = false;
+		try {
+			javax.microedition.io.Connector.open("file:///9:/x");
+		} catch (javax.microedition.io.ConnectionNotFoundException e) {
+			threw = true;
+		}
+		check("file bad root", threw);
+
+		com.siemens.mp.io.File sf = new com.siemens.mp.io.File();
+		int fd = sf.open("a:/c.bin");
+		sf.write(fd, new byte[] {1, 2, 3}, 0, 3);
+		check("siemens file", sf.length(fd) == 3 && com.siemens.mp.io.File.exists("0:/c.bin") == 1);
+		sf.close(fd);
+		check("siemens file inside", com.siemens.mp.io.File.checkFileName("x.dat") ==
+		        com.siemens.mp.io.File.INSIDE_STORAGE_PATH);
+
+		Image img = square(0x00ff00);
+		com.siemens.mp.lcdui.Image.writeImageToFile(img, "0:/sq.bmp", com.siemens.mp.lcdui.Image.FILE_BMP);
+		byte[] bmp = Bitmaps.readFile(data.getPath() + "/sq.bmp");
+		check("bmp written", bmp.length == 54 + 4 * 12 && bmp[0] == 'B' && bmp[54 + 3 * 12 + 1] == (byte)0xff,
+		        "" + bmp.length);
+		Image scaled = com.siemens.mp.lcdui.Image.clipAndScaleImage(img, 0, 0, 2, 2, 8, 8);
+		check("clip and scale", scaled.getWidth() == 8 && pixel(scaled, 1, 1) == 0xffffffff &&
+		        pixel(scaled, 7, 7) == 0xff00ff00);
+	}
+
+	private static void siemens() throws Exception {
+		Native.lit = 0;
+		com.siemens.mp.game.Light.setLightOn();
+		check("siemens light", Native.lit == 1);
+		com.siemens.mp.effect.EffectPlayer ep = com.siemens.mp.effect.EffectManager.createPlayer(1);
+		ep.setMaxPlayTime(500);
+		ep.start();
+		check("siemens effect", Native.lit == 2);
+
+		Image img = Image.createImage(8, 2);
+		com.siemens.mp.game.ExtendedImage ei = new com.siemens.mp.game.ExtendedImage(img);
+		ei.clear((byte)0);
+		ei.setPixel(3, 1, (byte)1);
+		check("extended image", ei.getPixel(3, 1) == 1 && ei.getPixel(2, 1) == 0 &&
+		        pixel(img, 3, 1) == 0xff000000);
+
+		com.siemens.mp.game.MelodyComposer mc = new com.siemens.mp.game.MelodyComposer();
+		mc.appendNote(com.siemens.mp.game.MelodyComposer.TONE_A2, com.siemens.mp.game.MelodyComposer.TONELENGTH_1_4);
+		check("melody composer", mc.length() == 1 && mc.getMelody() != null);
+		boolean threw = false;
+		try {
+			mc.appendNote(99, 0);
+		} catch (Exception e) {
+			threw = true;
+		}
+		check("melody bad note", threw);
+
+		com.siemens.mp.lcdui.XList xl = new com.siemens.mp.lcdui.XList("x", javax.microedition.lcdui.List.IMPLICIT,
+		        new com.siemens.mp.lcdui.XListConfig());
+		xl.append("a", null);
+		xl.append("b", null);
+		final int[] hl = {-1};
+		xl.setXListStateListener(new com.siemens.mp.lcdui.XListStateListener() {
+			public void highlightStateChanged(com.siemens.mp.lcdui.XList l, int i) {
+				hl[0] = i;
+			}
+		});
+		Display.install(new Display());
+		Display.instance().setCurrent(xl);
+		Display.instance().runWork();
+		Display.instance().handleEvent(1, Canvas.KEY_NUM8);
+		Display.instance().setCurrent(null);
+		check("set current null", Display.instance().getCurrent() == xl);
+		check("xlist highlight", hl[0] == 1, "" + hl[0]);
+
+		com.siemens.mp.game.Sprite sp = new com.siemens.mp.game.Sprite(Image.createImage(8, 16), null, 2);
+		sp.setFrame(1);
+		sp.setPosition(3, 4);
+		check("siemens sprite", sp.getFrame() == 1 && sp.getXPosition() == 3 && sp.isCollidingWithPos(4, 5));
+
+		com.siemens.mp.color_game.Sprite cs = new com.siemens.mp.color_game.Sprite(Image.createImage(4, 4));
+		cs.setPosition(2, 3);
+		com.siemens.mp.color_game.LayerManager lm = new com.siemens.mp.color_game.LayerManager();
+		lm.append(cs);
+		check("color_game", lm.getSize() == 1 && cs.getX() == 2 && cs.getY() == 3);
+
+		Image bw = Bitmaps.bw(new byte[] {(byte)0x80, 0}, 8, 2, false);
+		check("siemens bitmap", pixel(bw, 0, 0) == 0xff000000 && pixel(bw, 1, 0) == 0xffffffff);
+		new com.siemens.mp.ui.Image(new byte[] {(byte)0x80, 0}, 8, 2);
+		check("resource colour", com.siemens.mp.resource.Resource.getColor(1) == 0);
+	}
+
 	private static void midlet(final String hello) throws Exception {
 		final int[] shown = {0};
 		Thread vm = new Thread() {
@@ -753,7 +1014,7 @@ public final class MidpTest {
 		/* A game canvas: what the game draws into its buffer reaches the screen by
 		   flushGraphics alone. */
 		GameCanvas game = new GameCanvas(false) {
-			protected void paint(Graphics gg) {
+			public void paint(Graphics gg) {
 			}
 		};
 		d.setCurrent(game);
