@@ -23,6 +23,7 @@
 #include <pthread.h>
 #include <sched.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <time.h>
 #include <unistd.h>
@@ -322,6 +323,20 @@ void JVMSPI_CheckEvents(JVMSPI_BlockedThreadInfo *blocked_threads, int blocked_t
 		stop_vm();
 }
 
+/* The MIDlet heap: JAVA_MIDP_HEAP_BYTES where it fits, otherwise the largest whole MiB down to
+   JAVA_MIDP_HEAP_MIN_BYTES that does, keeping JAVA_HEAP_RESERVE_BYTES free for the rest of the
+   VM (a RAM-boot payload and its /data changes share the SDRAM). */
+static size_t midp_heap_bytes(void) {
+	for (size_t heap = JAVA_MIDP_HEAP_BYTES; heap > JAVA_MIDP_HEAP_MIN_BYTES;
+	     heap -= 1024u * 1024u) {
+		void *probe = malloc(heap + JAVA_HEAP_RESERVE_BYTES);
+		if (probe) {
+			free(probe);
+			return heap;
+		}
+	}
+	return JAVA_MIDP_HEAP_MIN_BYTES;
+}
 static void report(const char *class_name, int class_len, const char *message) {
 	char line[160];
 	int n = snprintf(line, sizeof(line), "Uncaught exception: %.*s", class_len, class_name);
@@ -397,7 +412,7 @@ int vm_run(struct bus *bus, const char *path, const char *main) {
 	memset(&running, 0, sizeof(running));
 	running.bus = bus;
 	clock_gettime(CLOCK_MONOTONIC, &start);
-	size_t heap = midlet ? JAVA_MIDP_HEAP_BYTES : JAVA_HEAP_BYTES;
+	size_t heap = midlet ? midp_heap_bytes() : JAVA_HEAP_BYTES;
 	midp_events_clear();
 #ifdef FW89_DEBUG
 	/* A file named "trace" in JAVA_DIR switches on the VM's trace of the classes and the
