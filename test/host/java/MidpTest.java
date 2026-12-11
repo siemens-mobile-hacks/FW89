@@ -649,6 +649,7 @@ public final class MidpTest {
 		        m.get("Name") == null && m.get("no such") == null, m.get("MIDlet-1"));
 		check("midlet class", "HelloMIDlet".equals(Midp.midletClass(m.get("MIDlet-1"))) &&
 		        Midp.midletClass("x") == null && Midp.midletClass("a,b") == null);
+		check("midlet class as a path", "pkg.Main".equals(Midp.midletClass("Game, , pkg/Main")));
 		/* A MIDP 1.0 suite's attributes in its .jad alone: the manifest's win. */
 		File dir = new File(System.getProperty("java.io.tmpdir"), "fw89-jad-" + System.nanoTime());
 		dir.mkdirs();
@@ -786,6 +787,16 @@ public final class MidpTest {
 		        "@a$\u00e0"));
 		Object p = com.siemens.mp.media.Manager.createPlayer("device://tone");
 		check("siemens native player", p instanceof com.siemens.mp.media.NativePlayer);
+
+		com.siemens.mp.pim.PIM pim = com.siemens.mp.pim.PIM.getInstance();
+		boolean noList = false;
+		try {
+			pim.openPIMList(com.siemens.mp.pim.PIM.CONTACT_LIST, com.siemens.mp.pim.PIM.READ_ONLY);
+		} catch (com.siemens.mp.pim.PIMException e) {
+			noList = true;
+		}
+		check("siemens pim has no lists", pim != null && noList
+		        && pim.listPIMLists(com.siemens.mp.pim.PIM.CONTACT_LIST).length == 0);
 		boolean noMedia = false;
 		try {
 			com.siemens.mp.media.Manager.createPlayer("no-such.mid");

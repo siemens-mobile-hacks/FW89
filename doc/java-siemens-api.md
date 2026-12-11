@@ -53,6 +53,7 @@ firmware or SDK: no class, no table, no picture.
 | `.io` | `File`, `Connection`, `ConnectionListener`, `file.FileConnection`, `file.FileSystemRegistry` | `File` works (below); `Connection` (SMS/IrDA data) sends nothing: `NotAllowedException` |
 | `.gsm` | `Call`, `SMS`, `PhoneBook` | no call or SMS from Java: `NotAllowedException`; no missed-call list (null) |
 | `.media` | the pre-MMAPI copy: `Manager`, `Player`, `PlayerListener`, `Control`, `Controllable`, `TimeBase`, `MediaException`, `control.ToneControl`, `control.VolumeControl` | silent players (as `javax.microedition.media`) |
+| `.pim` | `PIM`, `PIMList`, `PIMItem`, `Contact`, `ContactList`, `PIMException` (JSR-75's shape) | no lists: `listPIMLists` is empty and `openPIMList` throws `PIMException`, as JSR-75 does for a list the phone lacks (Super Bomberman's "send to a friend") |
 | `.m55` | `Ledcontrol` | no LEDs on the EL71 and S75: nothing lights |
 | `.effect` | `EffectManager`, `EffectPlayer` | each effect lights the screen when started and ends at once (the effect numbers are not documented) |
 | `javax.microedition.io.file` (JSR-75 1.0) | `FileConnection`, `FileSystemRegistry`, `FileSystemListener`, `IllegalModeException`, `ConnectionClosedException` | complete on FW89's files (below); listeners are never called (no card events reach Java); hidden and read-only attributes are not kept |
@@ -119,8 +120,9 @@ RAM boot). The phone's identity (`com.siemens.IMEI`, `MCC`, `MNC`) stays null.
   `Native.playTone` to audiod's tone (`AUDIOD_REQ_TONE`, [audiod.md](audiod.md)).
 - **Backlight off** (`Light.setLightOff`): powerd's timeout turns it off; Java cannot force it.
 - **SMS, calls, IrDA, WMA:** FW89 gives MIDlets no access to the modem.
-- **JPEG** (`writeImageToFile` type 2, `createImageFromFile` of a JPEG): no encoder or decoder;
-  IOException.
+- **JPEG out and progressive JPEG** (`writeImageToFile` type 2, `createImage` or
+  `createImageFromFile` of a progressive JPEG): no encoder, and javad's decoder (tjpgd) takes
+  baseline JPEGs only; IOException. Baseline JPEGs decode.
 - **Networking** (`HttpConnection` and the rest of `javax.microedition.io`): out of scope; the
   VM's ROM has the CLDC part only, and its package cannot come from a jar.
 - **M3G** (`javax.microedition.m3g`, JSR-184): not there. AMF Xtreme Bowling needs it, and

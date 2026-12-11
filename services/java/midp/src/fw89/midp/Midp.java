@@ -58,7 +58,8 @@ public final class Midp {
 		}
 	}
 
-	/* "name, icon, class" of a MIDlet-n property: the class. */
+	/* "name, icon, class" of a MIDlet-n property: the class. Some suites name it as a path
+	   ("pkg/Main"); that is the class pkg.Main. */
 	static String midletClass(String property) {
 		if (property == null)
 			return null;
@@ -68,7 +69,7 @@ public final class Midp {
 		int c2 = property.indexOf(',', c1 + 1);
 		if (c2 < 0)
 			return null;
-		return property.substring(c2 + 1).trim();
+		return property.substring(c2 + 1).trim().replace('/', '.');
 	}
 
 	/* The event loop. What a callback throws (paint, the keys, a command, a serial runnable)
