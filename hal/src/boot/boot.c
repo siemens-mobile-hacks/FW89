@@ -61,7 +61,7 @@ uint32_t hal_boot_early(void) {
 #ifdef FW89_RAMBOOT
 	hal_pmic_wdt_take_over();
 	flags |= HAL_BOOT_RAM;
-	console_baud = hal_usart0_baud();
+	console_baud = hal_usart0_console_baud();
 #else
 	console_baud = 0;
 	hal_pmic_wdt_start();

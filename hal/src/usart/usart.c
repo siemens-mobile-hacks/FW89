@@ -26,6 +26,13 @@ void hal_usart0_init(uint32_t baud) {
 	fdv = (uint32_t)(((uint64_t)baud * divider * FDV_SCALE + max_baud / 2) / max_baud);
 
 	USART_CLC(USART0) = 1 << MOD_CLC_RMC_SHIFT;
+	/* The stock leaves autobaud detection on (doc/hw/usart.md fact 7): off, or the line doesn't
+	 * run at the dividers' rate. */
+	USART_WHBABCON(USART0) = USART_WHBABCON_CLRABEN;
+	USART_ABCON(USART0) = 0;
+	USART_WHBABSTAT(USART0) = USART_WHBABSTAT_CLRFCSDET | USART_WHBABSTAT_CLRFCCDET |
+	                          USART_WHBABSTAT_CLRSCSDET | USART_WHBABSTAT_CLRSCCDET |
+	                          USART_WHBABSTAT_CLRDETWAIT;
 	USART_BG(USART0) = divider - 1;
 	USART_FDV(USART0) = fdv >= FDV_SCALE ? 0 : fdv;
 	USART_CON(USART0) = USART_CON_M_ASYNC_8BIT | USART_CON_STP_ONE | USART_CON_REN | USART_CON_FDE |
@@ -45,6 +52,10 @@ uint32_t hal_usart0_baud(void) {
 	if ((USART_CON(USART0) & USART_CON_FDE) == 0 || fdv == 0)
 		fdv = FDV_SCALE;
 	return (uint32_t)((uint64_t)(hal_clock_fpi1_hz() / 16) * fdv / FDV_SCALE / divider);
+}
+
+uint32_t hal_usart0_console_baud(void) {
+	return (USART_ABCON(USART0) & USART_ABCON_ABEN) ? 0 : hal_usart0_baud();
 }
 
 static uint32_t tx_level(void) {

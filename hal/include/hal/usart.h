@@ -8,6 +8,12 @@
 void hal_usart0_init(uint32_t baud);
 /* The rate USART0 runs at now, from its dividers and FPI1. */
 uint32_t hal_usart0_baud(void);
+/*
+ * The rate a host set up for the console (a RAM boot's loader): hal_usart0_baud(), or 0 while
+ * autobaud detection is on, as the stock leaves it at the memory card boot's hand-over: the line
+ * then runs at whatever the detector last found, not at the dividers' rate (doc/hw/usart.md fact 7).
+ */
+uint32_t hal_usart0_console_baud(void);
 void hal_usart0_putc(char c);
 void hal_usart0_puts(const char *s);
 /* Waits until the last character has left the shift register. */

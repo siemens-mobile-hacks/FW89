@@ -14,6 +14,10 @@ Over the PMIC and GPIO trace:
 - every such write after the first boost-on comes after a LIGHT_CONTROL read with EXTBOOST_EN
   clear, made after the last LIGHT_CONTROL write;
 - FW89 started (its banner and `fw89_main: ui`) and never enabled the boost (no W2182 here);
+- FW89's console runs at 115200 baud from its banner's first byte: the rate computed from the
+  traced CGU (FPI1) and USART0 dividers at that byte, and autobaud detection, which the stock
+  leaves on and the emulator doesn't model (on the phone it garbled the console until the host
+  happened to send "at", FW89-hw s75-card.log), switched off before it;
 - the patch itself switched the boost off while the stock still ran: LIGHT_CONTROL written with
   EXTBOOST_EN clear at least 20 ms (VBOOST's drain, as FW89 waits) before the patch's first clock
   change (a CGU write from the patch's code), and never enabled again. The jump to FW89 comes
@@ -52,6 +56,10 @@ PIN_DATA_HIGH = 0x200
 PATCH_PCS = ((0xA1500000, 0xA1600000), (0xA8FF0000, 0xA9000000), (0x00080000, 0x00098000))
 DRAIN_S = 0.020
 BANNER = re.compile(r'FW89 [0-9a-f]{8}(-dirty)? board=s75 ')
+IO_WRITE = re.compile(r'^\[\s*([0-9.]+)\]\s+\[(CGU|USART0)\] WRITE\[4\] [0-9A-F]+: ([0-9A-F]+) '
+                      r'\((\w+)\)')
+CONSOLE_BAUD = 115200
+OSC_HZ = 26000000
 TIMEOUT_S = 240
 FALLBACK_TIMEOUT_S = 120
 FALLBACK_KEY = '1'
@@ -91,6 +99,55 @@ def first_patch_clock(lines):
     return None
 
 
+def fpi1_hz(con1, osc):
+    """bsp lib/cpu.c cpu_get_fpi1_freq() over the traced CGU_CON1 and CGU_OSC."""
+    sel = con1 & 3
+    if sel == 0:
+        return OSC_HZ
+    if sel == 1:
+        return 32768
+    if sel == 2:
+        ndiv, mdiv = (osc >> 16) & 0x3F, (osc >> 24) & 0xF
+        pll = OSC_HZ // (mdiv + 1) * (ndiv + 1) if osc & 0x100 else OSC_HZ
+        return (pll // 2) >> ((con1 >> 4) & 3)
+    return 0
+
+
+def check_console(lines, first_clock):
+    """The console's rate and autobaud state at FW89's banner (the first "FW89" sent after the
+    patch's first clock change)."""
+    if first_clock is None:
+        return [], []
+    state = {'CGU_CON1': 0, 'CGU_OSC': 0, 'USART0_BG': 0, 'USART0_FDV': 0, 'USART0_CON': 0}
+    autobaud = False
+    recent = []
+    for line in lines:
+        m = IO_WRITE.match(line)
+        if not m:
+            continue
+        t, value, reg = float(m.group(1)), int(m.group(3), 16), m.group(4)
+        if reg in state:
+            state[reg] = value
+        elif reg == 'USART0_WHBABCON':
+            autobaud = (autobaud or bool(value & 2)) and not value & 1
+        elif reg == 'USART0_TXB' and t > float(first_clock):
+            recent = (recent + [value])[-4:]
+            if bytes(recent) == b'FW89':
+                fdv = state['USART0_FDV'] if state['USART0_CON'] & 0x800 and state['USART0_FDV'] else 512
+                fpi1 = fpi1_hz(state['CGU_CON1'], state['CGU_OSC'])
+                baud = fpi1 / 16 * fdv / 512 / ((state['USART0_BG'] & 0x1FFF) + 1)
+                problems = []
+                if autobaud:
+                    problems.append(f'autobaud detection still on at the banner ({t} s)')
+                if abs(baud - CONSOLE_BAUD) > CONSOLE_BAUD * 0.02:
+                    problems.append(f'console at {baud:.0f} baud at the banner ({t} s), not '
+                                    f'{CONSOLE_BAUD}')
+                return problems, [f'console at the banner ({t} s): {baud:.0f} baud (FPI1 '
+                                  f'{fpi1 / 1e6:g} MHz, BG {state["USART0_BG"]:#x}, FDV '
+                                  f'{state["USART0_FDV"]:#x}), autobaud {"on" if autobaud else "off"}']
+    return ['no "FW89" sent on USART0 after the patch\'s clock change'], []
+
+
 def stock_w2182_before_boost(lines):
     """The stock's W2182 power-up (MM_EN high, then DIF_RESET high) before its first boost-on."""
     up = released = None
@@ -113,7 +170,7 @@ def stock_w2182_before_boost(lines):
 
 
 def check(lines):
-    """Returns (problems, notes) for a PMIC+GPIO+CGU trace."""
+    """Returns (problems, notes) for a PMIC+GPIO+CGU+USART0 trace."""
     problems, notes = stock_w2182_before_boost(lines)
     boost, ever_on, confirmed, first_after = False, None, True, None
     control_writes = []
@@ -154,6 +211,9 @@ def check(lines):
         found, more = check_patch_order(control_writes, first_clock)
         problems += found
         notes += more
+    found, more = check_console(lines, first_clock)
+    problems += found
+    notes += more
     return problems, notes
 
 
@@ -275,7 +335,7 @@ def main():
             (card / 'readme.txt').write_text('no fw89.img on this card\n')
         card_args = ['--sdcard', str(card)]
     subprocess.run(EMU + ['start', a.name, '--device', 'siemens-s75', '--flash', a.flash,
-                          '--serial', *card_args, '--trace-io', 'PMIC,GPIO,CGU',
+                          '--serial', *card_args, '--trace-io', 'PMIC,GPIO,CGU,USART0',
                           '--trace-time'], cwd=ROOT, check=True)
     try:
         if a.card == 'fw89':
