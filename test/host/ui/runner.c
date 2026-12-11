@@ -36,8 +36,8 @@
  *   powerd battery PERCENT none|low|empty [charging]  powerd's battery event, as it publishes it
  *   powerd alert low|empty                            powerd's alert event (empty: the countdown)
  *   cpu PCT LEVEL        from now on the CPU (platform/cpu.h's counters, for the status bar's CPU
- *                        widget) runs PCT % of the time and waits the rest at LEVEL (6.5, 52,
- *                        104 or 208 MHz)
+ *                        widget) runs PCT % of the time at the cap (Settings > Processor) and
+ *                        waits the rest at LEVEL (6.5, 52, 104 or 208 MHz)
  * The screen is written to OUT/<P>NAME.png either way. Exit status 1 on any mismatch.
  * Every SDK function is linked in through the API table (sdk/fw89_api_table.h).
  */
@@ -83,10 +83,24 @@ static struct {
 	enum cpu_level level;
 } fake_cpu = {.pct = 100};
 
+static enum cpu_level fake_cpu_max = CPU_LEVEL_208M;
+
+int cpu_max_set(enum cpu_level max) {
+	if (max != CPU_LEVEL_52M && max != CPU_LEVEL_104M && max != CPU_LEVEL_208M)
+		return -EINVAL;
+	fake_cpu_max = max;
+	return 0;
+}
+
+enum cpu_level cpu_max(void) {
+	return fake_cpu_max;
+}
+
 void cpu_stats_snapshot(struct cpu_snapshot *out) {
 	uint64_t now = (uint64_t)now_ms * 1000u, d = now - fake_cpu.s.now_us;
 	fake_cpu.s.wait_us[fake_cpu.level] += d * (100 - fake_cpu.pct) / 100;
 	fake_cpu.s.now_us = now;
+	fake_cpu.s.max = (uint8_t)fake_cpu_max;
 	*out = fake_cpu.s;
 }
 

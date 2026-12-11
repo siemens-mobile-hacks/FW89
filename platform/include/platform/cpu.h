@@ -1,9 +1,10 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * The CPU clock governor (D70, doc/hw/clocks.md "Idle"). The CPU runs at 208 MHz; the idle
- * thread waits for interrupts at the lowest level allowed and is back at 208 MHz before any
- * interrupt handler runs. A service that needs a higher level while idle holds a request; the
- * highest request wins. Internal to the firmware: not in the SDK.
+ * The CPU clock governor (D70, doc/hw/clocks.md "Idle"). The CPU runs at 208 MHz, or at the
+ * user's cap (D65: 104 or 52 MHz, the CPU divider alone); the idle thread waits for interrupts at
+ * the lowest level allowed and is back at the running clock before any interrupt handler runs. A
+ * service that needs a higher level while idle holds a request; the highest request wins, never
+ * above the cap. Internal to the firmware: not in the SDK.
  */
 #pragma once
 
@@ -29,24 +30,30 @@ enum cpu_client {
 /* The client's minimum idle level; CPU_LEVEL_6M5 drops its request. Any thread. */
 void cpu_request(enum cpu_client client, enum cpu_level min);
 
-/* The runtime switch: off, the idle thread waits at 208 MHz as before the governor. */
+/* The runtime switch: off, the idle thread waits at the running clock as before the governor. */
 void cpu_governor_set(bool on);
 bool cpu_governor_on(void);
+
+/* The running clock's cap: CPU_LEVEL_208M (the default), CPU_LEVEL_104M or CPU_LEVEL_52M; -EINVAL
+   for another level. Any thread; applied at once. */
+int cpu_max_set(enum cpu_level max);
+enum cpu_level cpu_max(void);
 
 struct cpu_level_stats {
 	uint64_t wait_us; /* time waiting for an interrupt at this level */
 	uint32_t waits;
 	uint32_t worst_down_us; /* from the idle call to the wait */
-	uint32_t worst_up_us;   /* from the wake to 208 MHz */
+	uint32_t worst_up_us;   /* from the wake to the running clock */
 };
 
 struct cpu_stats {
 	uint64_t since_us; /* hal_time_us() when the counts started */
 	uint64_t now_us;
 	struct cpu_level_stats level[CPU_LEVELS];
-	uint32_t switches; /* waits below 208 MHz: each is a switch down and one up */
+	uint32_t switches; /* waits below the running clock: each is a switch down and one up */
 	uint8_t request[CPU_CLIENTS];
 	bool on;
+	uint8_t max; /* enum cpu_level: the running clock */
 };
 
 void cpu_stats(struct cpu_stats *out);
@@ -58,10 +65,11 @@ struct cpu_snapshot {
 	uint64_t since_us; /* the counts' start: a reset in between changes it */
 	uint64_t now_us;
 	uint64_t wait_us[CPU_LEVELS];
+	uint8_t max; /* the running clock: the cap at the snapshot */
 };
 
 struct cpu_load {
-	uint32_t khz; /* the average CPU clock: running at 208 MHz, each wait at its level */
+	uint32_t khz; /* the average CPU clock: running at b's cap, each wait at its level */
 	uint8_t pct;  /* the time not waiting, 0-100 */
 };
 

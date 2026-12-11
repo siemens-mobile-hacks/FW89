@@ -2,15 +2,18 @@
 /*
  * fw89 cpu-info [reset]: the CPU clock governor's counts since boot or the last reset (D70).
  * fw89 governor on|off: the governor's runtime switch, for the owner's battery A/B test.
+ * fw89 cpu max [208|104|52]: the running clock's cap (D65), until the next start; Settings >
+ * Processor keeps one. Without a value, prints it.
  *
  * Serial lines, matched by test/emu/cpu_test.py:
  *   cpu-info: governor=<on|off> ms=<since> switches=<n> worst_down_us=<n> worst_up_us=<n>
  *   cpu-info: level=<6.5|52|104|208> mhz=<f> waits=<n> ms=<waiting> pct=<of the time>
  *             down_us=<worst> up_us=<worst>
- *   cpu-info: running ms=<not waiting> pct=<n> mhz=<the running clock, never governed>
+ *   cpu-info: running ms=<not waiting> pct=<n> mhz=<the running clock: the cap, never governed>
  *   cpu-info: request audio=<level|-> l1=... java=...   (each client's floor for the waits only)
  *   cpu-info: reset
  *   governor: <on|off>
+ *   cpu: max=<208|104|52>
  */
 #include <stdio.h>
 #include <string.h>
@@ -37,7 +40,7 @@ int cpu_info_cmd(int argc, char *argv[]) {
 	uint64_t total = s.now_us - s.since_us;
 	for (int i = 0; i < CPU_LEVELS; i++) {
 		waiting += s.level[i].wait_us;
-		if (i != CPU_LEVEL_208M) {
+		if (i != s.max) {
 			worst_down = s.level[i].worst_down_us > worst_down ? s.level[i].worst_down_us : worst_down;
 			worst_up = s.level[i].worst_up_us > worst_up ? s.level[i].worst_up_us : worst_up;
 		}
@@ -57,12 +60,32 @@ int cpu_info_cmd(int argc, char *argv[]) {
 	}
 	uint64_t running = total > waiting ? total - waiting : 0;
 	printf("cpu-info: running ms=%llu pct=%u mhz=%lu\n", (unsigned long long)(running / 1000),
-	        pct(running, total), (unsigned long)(cpu_level_hz(CPU_LEVEL_208M) / 1000000));
+	        pct(running, total), (unsigned long)(cpu_level_hz((enum cpu_level)s.max) / 1000000));
 	printf("cpu-info: request");
 	for (int i = 0; i < CPU_CLIENTS; i++)
 		printf(" %s=%s", cpu_client_name((enum cpu_client)i),
 		        s.request[i] == CPU_LEVEL_6M5 ? "-" : cpu_level_name((enum cpu_level)s.request[i]));
 	printf("\n");
+	return 0;
+}
+
+int cpu_cmd(int argc, char *argv[]) {
+	static const enum cpu_level caps[] = {CPU_LEVEL_208M, CPU_LEVEL_104M, CPU_LEVEL_52M};
+
+	if (argc < 2 || strcmp(argv[1], "max") != 0 || argc > 3) {
+		printf("cpu: usage cpu max [208|104|52]\n");
+		return -1;
+	}
+	if (argc == 3) {
+		unsigned i = 0;
+		while (i < sizeof(caps) / sizeof(caps[0]) && strcmp(argv[2], cpu_level_name(caps[i])))
+			i++;
+		if (i == sizeof(caps) / sizeof(caps[0]) || cpu_max_set(caps[i]) < 0) {
+			printf("cpu: usage cpu max [208|104|52]\n");
+			return -1;
+		}
+	}
+	printf("cpu: max=%s\n", cpu_level_name(cpu_max()));
 	return 0;
 }
 

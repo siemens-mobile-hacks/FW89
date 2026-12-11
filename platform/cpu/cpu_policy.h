@@ -7,15 +7,22 @@
 struct cpu_policy {
 	volatile uint8_t request[CPU_CLIENTS];
 	volatile bool on;
+	volatile uint8_t max;   /* the cap (enum cpu_level) */
+	volatile uint8_t level; /* the next wait's, kept by every change: the idle path only reads it */
 	struct cpu_stats stats;
 };
 
 void cpu_policy_init(struct cpu_policy *p, uint64_t now_us);
 /* Returns false for an unknown client or level. */
 bool cpu_policy_request(struct cpu_policy *p, enum cpu_client client, enum cpu_level min);
-/* The level of the next wait: the highest request, CPU_LEVEL_208M while the governor is off. */
+/* The governor's switch. */
+void cpu_policy_set_on(struct cpu_policy *p, bool on);
+/* The cap; returns false for a level that isn't a running clock (6.5 MHz or out of range). */
+bool cpu_policy_set_max(struct cpu_policy *p, enum cpu_level max);
+/* The level of the next wait: the highest request, at most the cap; the cap while the governor is
+   off. */
 enum cpu_level cpu_policy_level(const struct cpu_policy *p);
-/* One wait at `used` (which may be above the level asked for). */
+/* One wait at `used` (which may be above the level asked for); a switch when below the cap. */
 void cpu_policy_account(struct cpu_policy *p, enum cpu_level used, uint32_t down_us,
         uint32_t wait_us, uint32_t up_us);
 void cpu_policy_reset(struct cpu_policy *p, uint64_t now_us);

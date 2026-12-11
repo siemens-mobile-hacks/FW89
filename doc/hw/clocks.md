@@ -182,6 +182,46 @@ with the EBU at 26 MHz (the emulator never forgets); the real switch times (cpu-
 `worst_down_us`/`worst_up_us`; the emulator reports 0-1 µs); the S75 and S68 at this level from
 FW89's 208 MHz (their stock switches from 104 MHz).
 
+## The running clock's cap
+
+Settings > Processor (D65) caps the running clock at 104 MHz, and `fw89 cpu max 52` at 52.
+`hal_clock_run()` writes CGU_CON2's CPU divider alone (CPU_DIV_EN, CPU_DIV = 1 or 3), the
+governor's 104 and 52 MHz idle switch, IRQ and FIQ masked: the AHB stays on phase shifter 2
+(208 MHz), the EBU at 104 MHz, fSYS and the peripherals at PLL / 2, so no baud rate, timer or
+flash timing changes. `hal_clock_wait()` restores CGU_CON2 as it read it, so every wait goes back
+to the cap, and platform/cpu never asks for a level above it.
+
+**Differs from the stock:** the stock S68 and S75 run at 104 MHz with the AHB on the PLL
+(CGU_CON1 = 0x0022xxxx, facts 10 and 21) and the CPU undivided; the stock uses the divider only
+inside its waits (fact 16). Whether the PMB8876 runs code for hours with CPU_DIV set is not
+proven on hardware: the HAL clock suite runs its tests under both caps in the emulator, and the
+owner's first capped hardware run answers it (a hang or garbage on the screen with the cap and
+not without it points here).
+
+**Other CGU_CON2 writers:** hal/src/dsp/dsp.c, the W2182 driver and `hal_clock_ms_pll()` change
+CON2 with a read-modify-write that does not mask interrupts. A cap change that preempts one of
+them is undone when it writes back (the cap is lost until the next change; cpu-info still shows
+it). Settings changes the cap rarely, so this is noted, not fixed.
+
+**In the emulator** a cap slows the guest's work in its own time (qemu advances one CPU period per
+instruction), EL71 debug, `fw89 decode FILE --time`, the share of the sample's length:
+
+| Decoder (sample) | 208 MHz | 104 MHz | 52 MHz |
+|---|---|---|---|
+| pvmp3 (44.1 kHz stereo) | 9.8 % | 20.2 % | 39.7 % |
+| pvaac (44.1 kHz stereo) | 11.5 % | 22.9 % | 46.8 % |
+| tremor (Vorbis, 44.1 kHz stereo) | 14.5 % | 26.4 % | 54.0 % |
+| opencore-amrnb (8 kHz) | 3.8 % | 7.8 % | 15.9 % |
+| dr_flac (22.05 kHz mono) | 1.8 % | 3.6 % | 7.3 % |
+| flac-dsp (22.05 kHz mono) | 4.4 % | 5.3 % | 9.0 % |
+
+flac-dsp's DSP part does not slow with the ARM. With layer 1 (EL71 debug, emulator): 8 boots at
+once on the built-in cell, counting SIM card resets until the registration with the number:
+none at 208 or 104 MHz, at least one in each of 8 at 52 MHz (one boot failed its SIM: "SIM
+failed, replace SIM"). The SIM's T=0 bytes are polled with interrupts on (hal/src/sim), so a
+preemption longer than a byte (118 µs at 32 clocks per ETU) overruns the receiver; on the
+Osmocom network one of two boots at 104 MHz lost the IMSI that way. D70 "What the cap costs".
+
 ## Java and the clock
 
 `cpu-info`'s `java=52` is javad's floor for the **idle waits** (D70), not the speed Java runs

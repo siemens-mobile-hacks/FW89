@@ -1,5 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /* The governor on hal/clock (D70). */
+#include <errno.h>
+
 #include <hal/clock.h>
 #include <hal/os.h>
 #include <platform/cpu.h>
@@ -33,12 +35,27 @@ void cpu_governor_set(bool on) {
 	hal_irqstate_t state = hal_irq_save();
 
 	ready();
-	g_policy.on = on;
+	cpu_policy_set_on(&g_policy, on);
 	hal_irq_restore(state);
 }
 
 bool cpu_governor_on(void) {
 	return !g_ready || g_policy.on;
+}
+
+int cpu_max_set(enum cpu_level max) {
+	hal_irqstate_t state = hal_irq_save();
+
+	ready();
+	bool ok = cpu_policy_set_max(&g_policy, max);
+	if (ok)
+		hal_clock_run((enum hal_clock_level)max);
+	hal_irq_restore(state);
+	return ok ? 0 : -EINVAL;
+}
+
+enum cpu_level cpu_max(void) {
+	return g_ready ? (enum cpu_level)g_policy.max : CPU_LEVEL_208M;
 }
 
 void cpu_stats(struct cpu_stats *out) {
@@ -49,6 +66,7 @@ void cpu_stats(struct cpu_stats *out) {
 	for (int i = 0; i < CPU_CLIENTS; i++)
 		out->request[i] = g_policy.request[i];
 	out->on = g_policy.on;
+	out->max = g_policy.max;
 	out->now_us = hal_time_us();
 	hal_irq_restore(state);
 }
@@ -60,6 +78,7 @@ void cpu_stats_snapshot(struct cpu_snapshot *out) {
 	out->since_us = g_policy.stats.since_us;
 	for (int i = 0; i < CPU_LEVELS; i++)
 		out->wait_us[i] = g_policy.stats.level[i].wait_us;
+	out->max = g_policy.max;
 	out->now_us = hal_time_us();
 	hal_irq_restore(state);
 }

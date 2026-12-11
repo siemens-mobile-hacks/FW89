@@ -1365,6 +1365,16 @@ GPRS): "Both".*
 - **The S75 too:** its stock firmware never selects 208 MHz (clocks.md fact 10), but the owner
   says the hardware runs it; the first hardware run of an image with this change confirms it.
 - The boot banners say `cpu=208`, and the HAL boot suite checks the new CGU values.
+- **The user may cap it** (*owner, 2026-12-11: "Also let's make the max CPU frequency a setting a
+  user can change"*): Settings > Processor offers 208 MHz (the default, as above) or 104 MHz, the
+  stock S68/S75's running clock (clocks.md fact 22), kept as `cpu_max_mhz` in the UI's
+  "system" namespace (`FW89_SYS_CPU_MAX_MHZ`, SDK 0.19) and applied when the UI starts;
+  `fw89 cpu max [208|104|52]` sets it until the next start. The cap is CGU_CON2's CPU divider
+  alone (`hal_clock_run()`), the governor's 104 and 52 MHz switch: the AHB stays at 208 MHz, the
+  EBU, the SDRAM and every peripheral clock as above, and nothing is re-derived. A stock 104 MHz
+  phone runs the AHB at the PLL instead; running for long with the divider is proven only in the
+  emulator and in the idle waits (clocks.md "The running clock's cap"). 52 MHz is in the console
+  and not in Settings (D70's "The cap" for the reasons).
 
 ## D66. One image per board and build type, with every feature
 
@@ -1680,15 +1690,17 @@ other two, chosen by boardgen's tables. Facts: [hw/board-s68.md](hw/board-s68.md
 change; proof on hardware by powerd's battery lines with the governor on and off; all three
 boards.* Facts: [hw/clocks.md](hw/clocks.md) facts 13–20 and "Idle".
 
-- **The running clock stays 208 MHz (D65).** Only the idle thread lowers it: NuttX's `up_idle()`
+- **The running clock stays 208 MHz (D65)**, or the user's cap (D65's last point, "The cap"
+  below). Only the idle thread lowers it: NuttX's `up_idle()`
   masks IRQ and calls `cpu_idle()` (platform/cpu), which waits for an interrupt through
   `hal_clock_wait()` at the lowest level allowed. The levels are the stock's: **6.5 MHz** (SDRAM
   in self-refresh, CGU_CON2 CPU / 4 with the EBU on the AHB, CGU_CON1 AHB on the oscillator; from
   SRAM), and the CPU divider alone for **52** and **104 MHz**; **208 MHz** is a plain wait.
-- **Back at 208 MHz before any handler**, as the stock: IRQ and FIQ stay masked across the wait,
-  the clock and SDRAM are restored, and the interrupt is taken after `up_idle()` unmasks. Nothing
-  is restored in the IRQ entry, so no handler (layer 1's frame interrupts, the DSP's, the
-  display's) ever runs slow. No peripheral clock changes (clocks.md's dependency table): the tick,
+- **Back at the running clock before any handler**, as the stock: IRQ and FIQ stay masked across
+  the wait, the clock and SDRAM are restored (CGU_CON1 and CON2 as read at the wait's start, so
+  with the cap's divider), and the interrupt is taken after `up_idle()` unmasks. Nothing is
+  restored in the IRQ entry, so no handler (layer 1's frame interrupts, the DSP's, the display's)
+  ever runs slower than the cap. No peripheral clock changes (clocks.md's dependency table): the tick,
   the STM, baud rates, I2C and the display bus are untouched; nothing is re-derived.
 - **Not NuttX's PM framework** (`CONFIG_PM`): its states and activity counts are for decisions
   over seconds, while the stock decides at every idle entry; the requests come from services,
@@ -1708,8 +1720,27 @@ boards.* Facts: [hw/clocks.md](hw/clocks.md) facts 13–20 and "Idle".
   DMAC_EN_CHAN shows one (the display's and the card's transfers), checked in the HAL with IRQ
   masked, where the stock has a veto word (fact 16).
 - **Runtime switch, no build variant (D66):** `fw89 governor on|off` (on at boot); off, the idle
-  thread waits at 208 MHz as before. `fw89 cpu-info [reset]`: time and waits per level, switches,
-  worst switch times, the requests.
+  thread waits at the running clock as before. `fw89 cpu-info [reset]`: time and waits per level,
+  switches, worst switch times, the requests, the cap (`mhz=` on the running line).
+- **The cap** (D65): no request goes above it (a request for 208 MHz under a 104 MHz cap waits at
+  104, a plain wait), with the governor off the waits are at the cap, and a wait at the cap is
+  not a switch. The policy keeps the next wait's level, updated by every request, switch and
+  cap change, so the idle path reads one byte instead of comparing the requests.
+- **What the cap costs** (emulator, EL71 debug, 2026-12-11; clocks.md "The running clock's
+  cap"): at **104 MHz** `telephony.py --both` (registration, number, GPRS, a call, GPRS again)
+  and audiod pass as at 208 MHz, the Osmocom call (`gsmnet_call.py`) passed 1 of 2 boots, and
+  Java runs at half the speed (a minimized tick MIDlet's 100 ms ticks take 210 ms: the debug VM
+  needs about 80 % of 208 MHz). The failed boot is the SIM: its T=0 bytes are polled with
+  interrupts on (one every 118 µs), and a longer preemption loses one; layer23 then resets the
+  card, and a mandatory file (the IMSI there) fails ("SIM failed, replace SIM"). 8 boots at
+  once on the built-in cell lost no byte at 208 or 104 MHz; at **52 MHz** all 8 reset the card,
+  one fatally. **52 MHz is therefore not in Settings**, only `fw89 cpu max 52` for experiments;
+  the ARM decoders also need up to 54 % of real time there (Vorbis) before layer 1's share.
+  Lifting the cap while a call, audio or the SIM runs was not chosen: the SIM is read at any
+  time and audio and layer 1 are most of what the phone does, so a 52 MHz cap would hardly
+  apply. The SIM's receive (an interrupt or the cap lifted for an APDU) is the open point that
+  decides whether 104 MHz is as safe as 208 (proposed in the work's report).
+
 - **Proof:** the clock HAL suite (all levels, restore before the handler, SDRAM contents), the
   host test of the policy, `test/emu/cpu_test.py` (idle residency, off/on, audiod's request
   without underruns), `test/emu/java_hidden_test.py` (javad's request gone while a MIDlet is

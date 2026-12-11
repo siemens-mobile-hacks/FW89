@@ -76,7 +76,7 @@ static void test_hz(void) {
 	tap_eq_u32("208 MHz level", 208000000, hal_clock_level_hz(HAL_CLOCK_208M));
 }
 
-static void test_level(enum hal_clock_level level, const char *name) {
+static void test_level(enum hal_clock_level level, const char *name, uint32_t run_hz) {
 	uint32_t con1 = CGU_CON1, con2 = CGU_CON2, ref = EBU_SDRMREF(0) & ~0xE00u;
 	struct hal_clock_wait w = {0};
 
@@ -96,8 +96,9 @@ static void test_level(enum hal_clock_level level, const char *name) {
 	tap_eq_u32("level used", level, w.level);
 	tap_ok(regs, "%s: CGU_CON1, CGU_CON2 and EBU_SDRMREF0 as before", name);
 	tap_ok(during == before, "%s: no handler ran before the clock was back", name);
-	tap_ok(ticks == before + 1 && handler_hz == 208000000u,
-	        "%s: the interrupt's handler ran afterwards at 208 MHz", name);
+	tap_ok(ticks == before + 1 && handler_hz == run_hz,
+	        "%s: the interrupt's handler ran afterwards at %u MHz", name,
+	        (unsigned)(run_hz / 1000000u));
 	tap_in_range("waited about one tick (us)", w.wait_us, TICK_US / 2, TICK_US * 2);
 	tap_diag("%s: down %u us, wait %u us, up %u us", name, (unsigned)w.down_us,
 	        (unsigned)w.wait_us, (unsigned)w.up_us);
@@ -123,14 +124,32 @@ static void test_pending(void) {
 	tap_in_range("an interrupt already pending ends the wait at once (us)", w.wait_us, 0, 50);
 }
 
+/* The running clock capped by the divider alone: the waits come back to the cap, not to 208. */
+static void test_capped(void) {
+	uint32_t con1 = CGU_CON1;
+
+	hal_clock_run(HAL_CLOCK_104M);
+	tap_eq_u32("capped at 104 MHz", 104000000, hal_clock_cpu_hz());
+	tap_ok(CGU_CON1 == con1, "capped: CGU_CON1 (the AHB) unchanged");
+	test_level(HAL_CLOCK_104M, "104 MHz cap, plain wait", 104000000u);
+	test_level(HAL_CLOCK_52M, "104 MHz cap, 52 MHz wait", 104000000u);
+	test_level(HAL_CLOCK_6M5, "104 MHz cap, 6.5 MHz wait", 104000000u);
+	hal_clock_run(HAL_CLOCK_52M);
+	tap_eq_u32("capped at 52 MHz", 52000000, hal_clock_cpu_hz());
+	test_level(HAL_CLOCK_6M5, "52 MHz cap, 6.5 MHz wait", 52000000u);
+	hal_clock_run(HAL_CLOCK_208M);
+	tap_eq_u32("cap lifted", 208000000, hal_clock_cpu_hz());
+}
+
 HALTEST_SUITE(clock) {
 	test_hz();
 	tick_start();
-	test_level(HAL_CLOCK_208M, "208 MHz");
-	test_level(HAL_CLOCK_104M, "104 MHz");
-	test_level(HAL_CLOCK_52M, "52 MHz");
-	test_level(HAL_CLOCK_6M5, "6.5 MHz");
+	test_level(HAL_CLOCK_208M, "208 MHz", 208000000u);
+	test_level(HAL_CLOCK_104M, "104 MHz", 208000000u);
+	test_level(HAL_CLOCK_52M, "52 MHz", 208000000u);
+	test_level(HAL_CLOCK_6M5, "6.5 MHz", 208000000u);
 	test_pending();
+	test_capped();
 	tick_stop();
 	tap_eq_u32("hal_clock_cpu_hz afterwards", 208000000, hal_clock_cpu_hz());
 }

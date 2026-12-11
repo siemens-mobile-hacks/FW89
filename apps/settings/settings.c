@@ -13,7 +13,7 @@
 
 /* --- Values --------------------------------------------------------------------------------- */
 
-#define SYS_COUNT (FW89_SYS_CPU_WIDGET + 1)
+#define SYS_COUNT (FW89_SYS_CPU_MAX_MHZ + 1)
 
 static int32_t vals[SYS_COUNT] = {
         [FW89_SYS_LANGUAGE] = 0,
@@ -30,6 +30,7 @@ static int32_t vals[SYS_COUNT] = {
         [FW89_SYS_KEY_CLICKS] = 0,
         [FW89_SYS_SLIDER_LOCK] = 1,
         [FW89_SYS_CPU_WIDGET] = 0,
+        [FW89_SYS_CPU_MAX_MHZ] = 208,
 };
 static bool setting; /* inside st_set: its own FW89_EV_SETTING needs no reading back */
 
@@ -513,6 +514,51 @@ static void storage_activate(fw89_screen *s, unsigned row) {
 static const struct fw89_screen_def storage_def = {
         .id = "storage", .build = storage_build, .activate = storage_activate};
 
+/* --- Processor ----------------------------------------------------------------------------- */
+
+/* The running clock's caps (D65), fastest first. */
+static const int16_t cpu_caps[] = {208, 104};
+#define N_CPU_CAPS (sizeof(cpu_caps) / sizeof(cpu_caps[0]))
+
+static const char *mhz_text(char *buf, size_t len, const char *key, int32_t mhz) {
+	char n[12];
+	snprintf(n, sizeof(n), "%ld", (long)mhz);
+	return st_subst(buf, len, key, n);
+}
+
+static void processor_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
+	(void)s;
+	static char label[N_CPU_CAPS][16];
+	if (i == 0) {
+		r->kind = FW89_ROW_SECTION;
+		r->label = fw89_tr("settings.cpu_max");
+		return;
+	}
+	r->kind = FW89_ROW_DOUBLE;
+	radio(r, mhz_text(label[i - 1], sizeof(label[i - 1]), "settings.mhz", cpu_caps[i - 1]),
+	        st_get(FW89_SYS_CPU_MAX_MHZ) == cpu_caps[i - 1]);
+	r->sub = fw89_tr(i == 1 ? "settings.cpu_fastest" : "settings.cpu_saving");
+}
+
+static void processor_build(fw89_screen *s) {
+	unsigned focus = 1;
+	for (unsigned i = 0; i < N_CPU_CAPS; i++)
+		if (cpu_caps[i] == st_get(FW89_SYS_CPU_MAX_MHZ))
+			focus = 1 + i;
+	fw89_title(s, fw89_tr("settings.processor"));
+	fw89_list(s, 1 + N_CPU_CAPS, -1, processor_row, focus);
+	back_softkeys(s, true);
+}
+
+static void processor_activate(fw89_screen *s, unsigned row) {
+	if (row >= 1 && row <= N_CPU_CAPS)
+		st_set(FW89_SYS_CPU_MAX_MHZ, cpu_caps[row - 1]);
+	fw89_list_set_focus(s, row);
+}
+
+static const struct fw89_screen_def processor_def = {
+        .id = "processor", .build = processor_build, .activate = processor_activate};
+
 /* --- The list ------------------------------------------------------------------------------- */
 
 enum {
@@ -522,6 +568,7 @@ enum {
 	R_LANGUAGE,
 	R_KEYPAD,
 	R_STORAGE,
+	R_PROCESSOR,
 	R_RESET,
 	R_ABOUT,
 	R_COUNT
@@ -538,6 +585,7 @@ static const struct {
         [R_LANGUAGE] = {FW89_ICON_GLOBE, "settings.language", &language_def},
         [R_KEYPAD] = {FW89_ICON_LOCK_SIMPLE, "settings.keypad_lock", &keypad_def},
         [R_STORAGE] = {FW89_ICON_FOLDER_SIMPLE, "settings.storage", &storage_def},
+        [R_PROCESSOR] = {FW89_ICON_LIGHTNING, "settings.processor", &processor_def},
         [R_RESET] = {FW89_ICON_WARNING, "settings.reset", NULL},
         [R_ABOUT] = {FW89_ICON_INFO, "settings.about", NULL},
 };
@@ -572,6 +620,9 @@ static void list_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 			break;
 		case R_STORAGE:
 			st_free_text(b, n, FW89_DIR_DATA);
+			break;
+		case R_PROCESSOR:
+			mhz_text(b, n, "settings.cpu_up_to", st_get(FW89_SYS_CPU_MAX_MHZ));
 			break;
 		case R_RESET:
 			snprintf(b, n, "%s", fw89_tr("settings.reset_sub"));

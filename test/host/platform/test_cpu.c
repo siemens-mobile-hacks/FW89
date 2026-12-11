@@ -35,15 +35,49 @@ static void test_switch(void) {
 
 	cpu_policy_init(&p, 0);
 	cpu_policy_request(&p, CPU_CLIENT_L1, CPU_LEVEL_52M);
-	p.on = false;
+	cpu_policy_set_on(&p, false);
 	CHECK_INT(cpu_policy_level(&p), CPU_LEVEL_208M);
-	p.on = true;
+	cpu_policy_set_on(&p, true);
 	CHECK_INT(cpu_policy_level(&p), CPU_LEVEL_52M);
 	/* Requests made while off count once it is on again. */
-	p.on = false;
+	cpu_policy_set_on(&p, false);
 	cpu_policy_request(&p, CPU_CLIENT_L1, CPU_LEVEL_6M5);
-	p.on = true;
+	cpu_policy_set_on(&p, true);
 	CHECK_INT(cpu_policy_level(&p), CPU_LEVEL_6M5);
+}
+
+/* The cap (D65): the waits never go above it, and with the governor off they are at it. */
+static void test_max(void) {
+	struct cpu_policy p;
+
+	cpu_policy_init(&p, 0);
+	CHECK_INT(p.max, CPU_LEVEL_208M);
+	CHECK(!cpu_policy_set_max(&p, CPU_LEVEL_6M5));
+	CHECK(!cpu_policy_set_max(&p, CPU_LEVELS));
+	CHECK_INT(p.max, CPU_LEVEL_208M);
+	CHECK(cpu_policy_set_max(&p, CPU_LEVEL_104M));
+	CHECK_INT(cpu_policy_level(&p), CPU_LEVEL_6M5);
+	cpu_policy_request(&p, CPU_CLIENT_AUDIO, CPU_LEVEL_52M);
+	CHECK_INT(cpu_policy_level(&p), CPU_LEVEL_52M);
+	cpu_policy_request(&p, CPU_CLIENT_L1, CPU_LEVEL_208M);
+	CHECK_INT(cpu_policy_level(&p), CPU_LEVEL_104M);
+	CHECK(cpu_policy_set_max(&p, CPU_LEVEL_52M));
+	CHECK_INT(cpu_policy_level(&p), CPU_LEVEL_52M);
+	cpu_policy_set_on(&p, false);
+	CHECK_INT(cpu_policy_level(&p), CPU_LEVEL_52M);
+	cpu_policy_set_on(&p, true);
+	/* Lifting the cap brings the requests back. */
+	CHECK(cpu_policy_set_max(&p, CPU_LEVEL_208M));
+	CHECK_INT(cpu_policy_level(&p), CPU_LEVEL_208M);
+	cpu_policy_request(&p, CPU_CLIENT_L1, CPU_LEVEL_6M5);
+	CHECK_INT(cpu_policy_level(&p), CPU_LEVEL_52M);
+
+	/* A wait at the cap is a plain wait, not a switch. */
+	CHECK(cpu_policy_set_max(&p, CPU_LEVEL_104M));
+	cpu_policy_account(&p, CPU_LEVEL_104M, 0, 100, 0);
+	CHECK_INT(p.stats.switches, 0);
+	cpu_policy_account(&p, CPU_LEVEL_52M, 0, 100, 0);
+	CHECK_INT(p.stats.switches, 1);
 }
 
 static void test_counts(void) {
@@ -79,6 +113,7 @@ static void test_counts(void) {
 static void snap(struct cpu_snapshot *s, uint64_t now, uint64_t w65, uint64_t w52, uint64_t w104,
         uint64_t w208) {
 	memset(s, 0, sizeof(*s));
+	s->max = CPU_LEVEL_208M;
 	s->now_us = now;
 	s->wait_us[CPU_LEVEL_6M5] = w65;
 	s->wait_us[CPU_LEVEL_52M] = w52;
@@ -139,6 +174,17 @@ static void test_load(void) {
 	snap(&b, 2000000, 600000, 0, 0, 0);
 	b.since_us = 1500000;
 	CHECK(!cpu_load(&a, &b, &l));
+
+	/* Capped at 104 MHz: running time counts at 104, never above it. */
+	snap(&b, 2000000, 500 + 660000, 0, 0, 0);
+	b.max = CPU_LEVEL_104M;
+	CHECK(cpu_load(&a, &b, &l));
+	CHECK_INT(l.pct, 34);
+	CHECK_INT(l.khz, 39650); /* 0.34 x 104 + 0.66 x 6.5 */
+	snap(&b, 2000000, 500, 0, 0, 0);
+	b.max = CPU_LEVEL_52M;
+	CHECK(cpu_load(&a, &b, &l));
+	CHECK_INT(l.khz, 52000);
 }
 
 static void test_names(void) {
@@ -152,6 +198,7 @@ static void test_names(void) {
 int main(void) {
 	test_requests();
 	test_switch();
+	test_max();
 	test_counts();
 	test_load();
 	test_names();

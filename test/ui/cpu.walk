@@ -56,6 +56,27 @@ key up
 key center
 expect settings/settings
 key down
+key down
+key down
+key down
+key down
+key down
+key center
+expect settings/processor
+key down
+key center                   # capped at 104 MHz: the running time counts at 104
+cpu 100 6.5
+wait 2000
+shot capped
+key up
+key center                   # 208 again
+key soft_right
+expect settings/settings
+key up
+key up
+key up
+key up
+key up
 key center
 expect settings/display
 key down

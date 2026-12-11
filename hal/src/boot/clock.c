@@ -273,6 +273,20 @@ void hal_clock_wait(enum hal_clock_level level, struct hal_clock_wait *out) {
 	}
 }
 
+void hal_clock_run(enum hal_clock_level level) {
+	uint32_t psr;
+
+	__asm__ volatile("mrs %0, cpsr" : "=r"(psr));
+	__asm__ volatile("msr cpsr_c, %0" : : "r"(psr | PSR_IF) : "memory");
+	uint32_t con2 = CGU_CON2 & ~(CGU_CON2_CPU_DIV | CGU_CON2_CPU_DIV_EN);
+	if (level == HAL_CLOCK_104M)
+		con2 = cpu_divided(con2, 2);
+	else if (level == HAL_CLOCK_52M || level == HAL_CLOCK_6M5)
+		con2 = cpu_divided(con2, 4);
+	CGU_CON2 = con2;
+	__asm__ volatile("msr cpsr_c, %0" : : "r"(psr) : "memory");
+}
+
 uint32_t hal_clock_level_hz(enum hal_clock_level level) {
 	switch (level) {
 		case HAL_CLOCK_6M5:

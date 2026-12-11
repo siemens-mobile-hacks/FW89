@@ -108,8 +108,8 @@ An app may also have a console command of its own for debug builds, `command` in
 ### Where the phone's settings live
 
 Every `fw89_sys_*` setting is kept by the part of the system that uses it, so it holds across
-restarts without the UI: language, 24-hour clock, time zone, key tones, key clicks, slider lock
-and the CPU widget in the UI's namespace "system"; volume, EQ and pause on unplug by audiod; brightness, backlight
+restarts without the UI: language, 24-hour clock, time zone, key tones, key clicks, slider lock,
+the CPU widget and the CPU's top speed in the UI's namespace "system"; volume, EQ and pause on unplug by audiod; brightness, backlight
 timeout and keypad lock by powerd (namespace "power"); the legacy tag encoding by mediad (namespace
 "media", [../doc/mediad.md](../doc/mediad.md)). `fw89_sys_reset` sets each back to its default;
 files, the library, apps' own settings and the time stay. `fw89 sys` prints them all and
@@ -190,9 +190,10 @@ something, the major; `sdk/README.md` lists what each version added.
   `FW89_SCREEN_NO_PAD` in `ui.h`: the bars stay and the body has no padding, so an image of the
   screen's width and the height between the bars fills it. `fw89_wallpaper_set` takes every
   format of `picture.h`.
-- **0.19** (the CPU widget): `FW89_SYS_CPU_WIDGET` in `settings.h`: the status bar shows the
-  CPU's average clock and load over the last second (doc/ui/README.md, "Status bar"); off by
-  default.
+- **0.19** (the CPU widget, the CPU's top speed): `FW89_SYS_CPU_WIDGET` in `settings.h`: the
+  status bar shows the CPU's average clock and load over the last second (doc/ui/README.md,
+  "Status bar"); off by default. `FW89_SYS_CPU_MAX_MHZ`: the running clock's cap, 208 (default)
+  or 104 MHz (D65), applied at once and at every start.
 
 ## The function table
 

@@ -3,10 +3,23 @@
 
 #include "cpu_policy.h"
 
+static void update(struct cpu_policy *p) {
+	uint8_t level = CPU_LEVEL_6M5;
+
+	for (int i = 0; i < CPU_CLIENTS; i++)
+		if (p->request[i] > level)
+			level = p->request[i];
+	if (!p->on || level > p->max)
+		level = p->max;
+	p->level = level;
+}
+
 void cpu_policy_init(struct cpu_policy *p, uint64_t now_us) {
 	for (int i = 0; i < CPU_CLIENTS; i++)
 		p->request[i] = CPU_LEVEL_6M5;
 	p->on = true;
+	p->max = CPU_LEVEL_208M;
+	update(p);
 	cpu_policy_reset(p, now_us);
 }
 
@@ -14,18 +27,25 @@ bool cpu_policy_request(struct cpu_policy *p, enum cpu_client client, enum cpu_l
 	if ((unsigned)client >= CPU_CLIENTS || (unsigned)min >= CPU_LEVELS)
 		return false;
 	p->request[client] = (uint8_t)min;
+	update(p);
+	return true;
+}
+
+void cpu_policy_set_on(struct cpu_policy *p, bool on) {
+	p->on = on;
+	update(p);
+}
+
+bool cpu_policy_set_max(struct cpu_policy *p, enum cpu_level max) {
+	if (max != CPU_LEVEL_52M && max != CPU_LEVEL_104M && max != CPU_LEVEL_208M)
+		return false;
+	p->max = (uint8_t)max;
+	update(p);
 	return true;
 }
 
 enum cpu_level cpu_policy_level(const struct cpu_policy *p) {
-	enum cpu_level level = CPU_LEVEL_6M5;
-
-	if (!p->on)
-		return CPU_LEVEL_208M;
-	for (int i = 0; i < CPU_CLIENTS; i++)
-		if (p->request[i] > level)
-			level = (enum cpu_level)p->request[i];
-	return level;
+	return (enum cpu_level)p->level;
 }
 
 void cpu_policy_account(struct cpu_policy *p, enum cpu_level used, uint32_t down_us,
@@ -40,7 +60,7 @@ void cpu_policy_account(struct cpu_policy *p, enum cpu_level used, uint32_t down
 		s->worst_down_us = down_us;
 	if (up_us > s->worst_up_us)
 		s->worst_up_us = up_us;
-	if (used != CPU_LEVEL_208M)
+	if (used != p->max)
 		p->stats.switches++;
 }
 
@@ -69,10 +89,12 @@ bool cpu_load(const struct cpu_snapshot *a, const struct cpu_snapshot *b, struct
 		waiting = elapsed;
 	uint64_t running = elapsed - waiting;
 
-	khz_us += running * level_khz[CPU_LEVEL_208M];
+	uint32_t run_khz = level_khz[b->max < CPU_LEVELS ? b->max : CPU_LEVEL_208M];
+
+	khz_us += running * run_khz;
 	uint64_t khz = (khz_us + elapsed / 2) / elapsed;
 
-	out->khz = (uint32_t)(khz < level_khz[CPU_LEVEL_208M] ? khz : level_khz[CPU_LEVEL_208M]);
+	out->khz = (uint32_t)(khz < run_khz ? khz : run_khz);
 	out->pct = (uint8_t)((running * 100 + elapsed / 2) / elapsed);
 	return true;
 }

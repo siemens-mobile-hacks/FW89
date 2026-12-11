@@ -17,6 +17,7 @@
 #include <bus/bus.h>
 #include <mediad/index.h>
 #include <mediad/msg.h>
+#include <platform/cpu.h>
 #include <platform/lagtrace.h>
 #include <powerd/powerd.h>
 #include <settings/settings.h>
@@ -675,6 +676,7 @@ enum {
 	SYS_KEY_CLICKS = 5,
 	SYS_SLIDER_LOCK = 6,
 	SYS_CPU_WIDGET = 7,
+	SYS_CPU_MAX = 8,
 };
 
 #define KEY_TONES_DEFAULT 8
@@ -687,6 +689,7 @@ static const struct settings_key sys_keys[] = {
         SETTINGS_KEY_BOOL(SYS_KEY_CLICKS, "key_clicks", 0),
         SETTINGS_KEY_BOOL(SYS_SLIDER_LOCK, "slider_lock", 1),
         SETTINGS_KEY_BOOL(SYS_CPU_WIDGET, "cpu_widget", 0),
+        SETTINGS_KEY_INT(SYS_CPU_MAX, "cpu_max_mhz", 208, 52, 208),
 };
 
 static const struct settings_ns sys_ns = {
@@ -745,6 +748,15 @@ static int legacy_call(uint8_t value, int32_t *out) {
 	return ret;
 }
 
+/* The running clock's cap (D65) in MHz, as Settings offers it: CPU_LEVELS for another value. */
+static enum cpu_level cpu_cap(int32_t mhz) {
+	return mhz == 208 ? CPU_LEVEL_208M : mhz == 104 ? CPU_LEVEL_104M : CPU_LEVELS;
+}
+
+static int32_t cpu_cap_mhz(enum cpu_level level) {
+	return level == CPU_LEVEL_104M ? 104 : level == CPU_LEVEL_52M ? 52 : 208;
+}
+
 int fw89_sys_get(int id, int32_t *value) {
 	switch (id) {
 		case FW89_SYS_LANGUAGE:
@@ -772,6 +784,9 @@ int fw89_sys_get(int id, int32_t *value) {
 			return 0;
 		case FW89_SYS_CPU_WIDGET:
 			*value = ui_status.cpu;
+			return 0;
+		case FW89_SYS_CPU_MAX_MHZ:
+			*value = cpu_cap_mhz(cpu_max());
 			return 0;
 		case FW89_SYS_EQ: {
 			struct fw89_playback pb;
@@ -864,6 +879,12 @@ int fw89_sys_set(int id, int32_t value) {
 				ui_status_changed();
 			}
 			break;
+		case FW89_SYS_CPU_MAX_MHZ:
+			if (cpu_cap(value) == CPU_LEVELS)
+				return -ERANGE;
+			ret = sys_store(SYS_CPU_MAX, value);
+			cpu_max_set(cpu_cap(value));
+			break;
 		case FW89_SYS_EQ:
 			if (value < 0 || value >= FW89_EQ_COUNT)
 				return -ERANGE;
@@ -909,6 +930,7 @@ int fw89_sys_reset(void) {
 	        {FW89_SYS_KEY_CLICKS, sys_keys[SYS_KEY_CLICKS - 1].def},
 	        {FW89_SYS_SLIDER_LOCK, sys_keys[SYS_SLIDER_LOCK - 1].def},
 	        {FW89_SYS_CPU_WIDGET, sys_keys[SYS_CPU_WIDGET - 1].def},
+	        {FW89_SYS_CPU_MAX_MHZ, sys_keys[SYS_CPU_MAX - 1].def},
 	        {FW89_SYS_EQ, AUDIOD_EQ_FLAT},
 	        {FW89_SYS_PAUSE_ON_UNPLUG, AUDIOD_PAUSE_ON_UNPLUG_DEFAULT},
 	        {FW89_SYS_LEGACY_CP1251, 0},
@@ -956,6 +978,7 @@ int ui_sys_command(int argc, char *argv[]) {
 	        [FW89_SYS_KEY_CLICKS] = "key_clicks",
 	        [FW89_SYS_SLIDER_LOCK] = "slider_lock",
 	        [FW89_SYS_CPU_WIDGET] = "cpu_widget",
+	        [FW89_SYS_CPU_MAX_MHZ] = "cpu_max_mhz",
 	};
 	if (argc == 2 && !strcmp(argv[1], "reset")) {
 		int ret = fw89_sys_reset();
@@ -1011,6 +1034,9 @@ void ui_sdk_start(struct bus *bus) {
 		ui_status.h24 = settings_get_bool(sys, SYS_CLOCK_24H);
 		ui_status.tz_min = (int16_t)settings_get_int(sys, SYS_TIMEZONE);
 		ui_status.cpu = settings_get_bool(sys, SYS_CPU_WIDGET);
+		enum cpu_level cap = cpu_cap(settings_get_int(sys, SYS_CPU_MAX));
+		if (cap != CPU_LEVELS)
+			cpu_max_set(cap);
 	}
 	sdk_audio_set_tones((unsigned)sys_int(SYS_KEY_TONES));
 	key_clicks = sys_int(SYS_KEY_CLICKS);

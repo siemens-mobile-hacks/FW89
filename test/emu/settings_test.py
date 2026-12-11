@@ -47,11 +47,11 @@ STATUS = 'ui-status batt=76 card=1 play=none charging=0 locked=0'
 DEFAULTS = {'language': '0', 'clock_24h': '1', 'timezone_min': '0', 'volume': '9',
             'key_tones': '8', 'eq': '0', 'pause_on_unplug': '1', 'brightness': '5',
             'backlight_s': '30', 'autolock_s': '0', 'legacy_cp1251': '0', 'key_clicks': '0',
-            'slider_lock': '1'}
+            'slider_lock': '1', 'cpu_widget': '0', 'cpu_max_mhz': '208'}
 CHANGED = {'language': '1', 'clock_24h': '0', 'timezone_min': '180', 'volume': '4',
            'key_tones': '10', 'eq': '1', 'pause_on_unplug': '0', 'brightness': '3',
            'backlight_s': '120', 'autolock_s': '120', 'legacy_cp1251': '1', 'key_clicks': '1',
-           'slider_lock': '0'}
+           'slider_lock': '0', 'cpu_widget': '0', 'cpu_max_mhz': '104'}
 
 
 
@@ -73,8 +73,9 @@ SCRIPT_DISPLAY = ['down', 'center', 'left', 'left', 'down', 'center', 'down', 'd
 SCRIPT_TIME = ['down', 'center', 'down', 'down', 'center', 'down'] + ['right'] * 6 + ['soft_right']
 SCRIPT_KEYPAD = ['down', 'down', 'center', 'down', 'down', 'down', 'center']  # Never -> 2 min
 SCRIPT_SLIDER = ['down', 'down', 'center']
-# Language last: Windows-1251, then Русский (every screen is built again).
-SCRIPT_LANGUAGE = ['soft_right', 'up', 'center', 'down', 'down', 'down', 'center', 'up', 'up',
+SCRIPT_CPU = ['soft_right', 'down', 'down', 'center', 'down', 'center']  # 208 -> 104 MHz
+# Language last, from Processor: Windows-1251, then Русский (every screen is built again).
+SCRIPT_LANGUAGE = ['soft_right', 'up', 'up', 'up', 'center', 'down', 'down', 'down', 'center', 'up', 'up',
                    'center', 'soft_right', 'end']
 
 
@@ -251,7 +252,7 @@ def check(a, base):
             return failures
         check_pwm(rundir, 3, failures, 'brightness 3')
         script = SCRIPT_TIME + SCRIPT_KEYPAD + (SCRIPT_SLIDER if slider else []) + \
-            SCRIPT_LANGUAGE
+            SCRIPT_CPU + SCRIPT_LANGUAGE
         if not keys(phone, script, failures, 'script'):
             return failures
         check_values(phone, CHANGED, failures, 'changed', slider)

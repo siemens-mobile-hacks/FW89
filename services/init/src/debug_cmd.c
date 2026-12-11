@@ -320,6 +320,7 @@ static const struct {
         {"power", power_cmd, false},
         {"cpu-info", cpu_info_cmd, false},
         {"governor", governor_cmd, false},
+        {"cpu", cpu_cmd, false},
         {"poweroff", poweroff_cmd, false},
         {"time", time_cmd, false},
         {"wdt-hang", wdt_hang_cmd, false},

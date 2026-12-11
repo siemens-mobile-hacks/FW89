@@ -131,6 +131,16 @@ key center
 expect settings/storage
 shot storage
 key soft_right
+# --- Processor
+key down
+key center
+expect settings/processor
+shot processor
+key down
+key center                   # 104 MHz
+shot processor-104
+key soft_right
+shot list-processor
 # --- Reset
 key down
 key center

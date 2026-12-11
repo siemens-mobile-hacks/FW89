@@ -276,7 +276,7 @@ GIF (animated), WebP (not animated), BMP, WBMP, TGA, PNM and ICO. The walk is
 
 | Id | Screen | Keys |
 |---|---|---|
-| `settings-list` | Sound, Display, Date and time, Language, Keypad lock, Storage, Reset settings, About; each row shows its value | centre or 1–8 |
+| `settings-list` | Sound, Display, Date and time, Language, Keypad lock, Storage, Processor, Reset settings, About; each row shows its value | centre or 1–9 |
 | `settings-scrolled` | The same list scrolled to the end (scroll bar and counter) | – |
 | `sound` | Media volume and Tones (15-step bars), Key clicks (toggle), Equalizer › (the presets, as in Music), Pause on unplug (toggle). The volume keys change Media from anywhere | Up/Down choose, Left/Right change, centre toggles |
 | `display` | Brightness (5 steps, applied at once), Backlight → timeout list, Theme wallpaper (back from a user picture, `fw89_wallpaper_set(NULL)`; a toast confirms), CPU in status bar (toggle, off by default; the status bar's CPU widget) | Left/Right brightness; centre on Backlight, Theme wallpaper or the toggle |
@@ -286,6 +286,7 @@ GIF (animated), WebP (not animated), BMP, WBMP, TGA, PNM and ICO. The walk is
 | `language` | Interface: English, Русский (switches at once). Tags without encoding: Latin-1 or Windows-1251 (mediad's legacy-encoding setting) | centre chooses |
 | `keypad-lock` | Lock automatically: Never, after 30 s, 1, 2 or 5 min; EL71 only: "Lock on close" for the slider | centre chooses |
 | `storage` | Phone memory and Memory card: free space with a usage bar; Rescan music (mediad) | centre on Rescan |
+| `processor` | Top speed: 208 MHz "Fastest (default)" or 104 MHz "Saves battery" (D65: the running clock's cap, `FW89_SYS_CPU_MAX_MHZ`; applied at once and at every start); the list row shows "Up to N MHz" | centre chooses |
 | `reset` | Settings' dialog: every setting back to its default; files, music and the time stay. A toast confirms | left softkey resets |
 | `about` | Logo, version; device (EL71 or S75, PMB8876), hardware ID, build (date and commit), free space on both drives, battery voltage and level, Licenses ›. An app of its own (`apps/about`), opened from Settings | scroll |
 | `licenses` | Every component and its license, plus "DSP startup code: from this phone's flash" | centre opens the text |
