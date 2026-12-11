@@ -367,24 +367,26 @@ int fw89_data_mount(void) {
 	 * the phone's drive table (F14): a record past it stops the phone. The EL71's FFS_0 holds
 	 * 11,042 records of the stock firmware (EL71v45) and writes files in 1 KiB records: with
 	 * data.defconfig's 128 slots a block its index holds 12,288 and filled up after 1.2 MB of
-	 * new files. 256 a block: 32,768 slots (256 KiB of RAM), room for its 6 MB free. */
+	 * new files. 256 a block: 32,768 slots (256 KiB of RAM), room for its 6 MB free. FFS_2 cuts
+	 * files in 4096-byte pieces on all three phones, FFS_0 and FFS_1 in data.defconfig's 2048: a
+	 * volume of larger pieces than chunk= does not mount (sieffs 455ba90). */
 	static const struct {
 		const char *at, *name, *options;
 	} vols[] = {
 #ifdef CONFIG_FW89_BOARD_EL71
 		{"/data", "FFS_0", "layout=elka,name=FFS_0,base=0x1040000,blocks=71,ids=0xC400,records=256"},
 		{"/cache", "FFS_1", "layout=elka,name=FFS_1,base=0x2200000,blocks=20,ids=0x3000"},
-		{"/config", "FFS_2", "layout=elka,name=FFS_2,base=0x840000,blocks=32,ids=0x2000"},
+		{"/config", "FFS_2", "layout=elka,name=FFS_2,base=0x840000,blocks=32,ids=0x2000,chunk=4096"},
 #elif defined(CONFIG_FW89_BOARD_S68)
 		/* ELKA volumes with the S75's drive table (doc/hw/board-s68.md fact 3); FFS_0 holds
 		 * 12,094 stock records (S68v52), so 256 slots a block as on the EL71. */
 		{"/data", "FFS_0", "layout=elka,name=FFS_0,base=0x9C0000,blocks=107,ids=0xFFFA,records=256"},
 		{"/cache", "FFS_1", "layout=elka,name=FFS_1,base=0x2480000,blocks=10,ids=0xC00"},
-		{"/config", "FFS_2", "layout=elka,name=FFS_2,base=0x400000,blocks=23,ids=0x1800"},
+		{"/config", "FFS_2", "layout=elka,name=FFS_2,base=0x400000,blocks=23,ids=0x1800,chunk=4096"},
 #else
 		{"/data", "FFS_0", "layout=sgold2,name=FFS_0,base=0x400000,blocks=222,first=32,ids=0xFFFA"},
 		{"/cache", "FFS_1", "layout=sgold2,name=FFS_1,base=0x1FC0000,blocks=16,ids=0xC00"},
-		{"/config", "FFS_2", "layout=sgold2,name=FFS_2,base=0x21C0000,blocks=46,ids=0x1800"},
+		{"/config", "FFS_2", "layout=sgold2,name=FFS_2,base=0x21C0000,blocks=46,ids=0x1800,chunk=4096"},
 #endif
 	};
 	int failed = 0;

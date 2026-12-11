@@ -1494,6 +1494,15 @@ littlefs:*
   pointer to a writing handle until its close; `dup` shares it), closes even when the close is
   interrupted by a signal, and refuses `umount` while files are open. The Java bridge fsyncs a
   file it creates, so that `RecordStore.listRecordStores()` lists a store that is open.
+- *2026-12-11, sieffs `09aa5b8` (its second and third reviews):* a volume whose pieces are
+  larger than `chunk=` no longer mounts (`SIEFFS_ERR_OVERFLOW`): the phones' `FFS_2` has 4096-byte
+  pieces on all three boards, so the RAM boot mounts `/config` with `chunk=4096`, and the glue
+  retries an `OVERFLOW` with a larger index only when the scan filled the index, otherwise it
+  logs `sieffs: <name> has larger pieces than chunk=<n>` and fails the mount (`EINVAL`). A volume
+  whose root can't be read, or whose repair the flash refuses, mounts read-only and formatted, so
+  `format` never formats over it; a format that would overwrite another volume's blocks is
+  refused (`EXIST`), and the glue then leaves the volume mounted empty and read-only. The mount
+  line says `not formatted` for a volume without a file system.
 
 ## D68. /data is sieffs only; RAM boot overlays the phone's own FFS
 

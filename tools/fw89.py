@@ -75,6 +75,7 @@ FW89IMG = ROOT / 'tools/fw89img/fw89img'
 # The host tool that images a sieffs volume: the driver's own (third_party/sieffs/tools).
 MKSIEFFS_SRC = [ROOT / 'third_party/sieffs/tools/sieffsimg.c'] + \
     sorted((ROOT / 'third_party/sieffs/src').glob('*.c'))
+MKSIEFFS_DEPS = MKSIEFFS_SRC + sorted((ROOT / 'third_party/sieffs').glob('*/*.h'))
 MKSIEFFS = ROOT / 'build/tools/mksieffs'
 SAMPLES = ROOT / 'assets/samples'
 SAMPLES_DEST = 'music/samples'
@@ -511,7 +512,7 @@ def data_geometry(board, debug):
 def build_mksieffs():
     """Builds tools/mksieffs: the sieffs driver's image tool (third_party/sieffs/tools)."""
     if MKSIEFFS.exists() and all(MKSIEFFS.stat().st_mtime >= s.stat().st_mtime
-                                 for s in MKSIEFFS_SRC):
+                                 for s in MKSIEFFS_DEPS):
         return MKSIEFFS
     MKSIEFFS.parent.mkdir(parents=True, exist_ok=True)
     run(['cc', '-std=c17', '-O2', '-Wall', '-Wextra', '-Wno-unused-parameter', '-D_DEFAULT_SOURCE',

@@ -173,10 +173,10 @@ index 0000000000..07f40a5b0d
 +endif
 diff --git a/fs/sieffs/sieffs_vfs.c b/fs/sieffs/sieffs_vfs.c
 new file mode 100644
-index 0000000000..11d82ac497
+index 0000000000..a462deb2d9
 --- /dev/null
 +++ b/fs/sieffs/sieffs_vfs.c
-@@ -0,0 +1,1413 @@
+@@ -0,0 +1,1436 @@
 +/****************************************************************************
 + * fs/sieffs/sieffs_vfs.c
 + *
@@ -1317,9 +1317,11 @@ index 0000000000..11d82ac497
 +
 +  /* The record index is made for the configured number of records a block; a volume the
 +   * firmware filled further (the stock ones hold about 320) needs a larger one: the driver
-+   * says so with SIEFFS_ERR_OVERFLOW, and the mount is tried again with twice the slots.
-+   * Mounted, the driver refuses a record that would fill the index (ENOSPC), so a volume
-+   * it wrote mounts again with the index it was written with. */
++   * says so with SIEFFS_ERR_OVERFLOW, its scan having filled three quarters of the slots,
++   * and the mount is tried again with twice the slots. Mounted, the driver refuses a record
++   * that would fill the index (ENOSPC), so a volume it wrote mounts again with the index it
++   * was written with. An OVERFLOW with the index not full is a volume of larger pieces than
++   * chunk= (the firmware's FFS_2 has 4096 bytes): that does not mount. */
 +
 +  for (unsigned int tries = 0; ret >= 0; tries++)
 +    {
@@ -1330,6 +1332,15 @@ index 0000000000..11d82ac497
 +        }
 +
 +      ret = sieffs_mount(&fs->vol, &fs->flash, &fs->cfg);
++      if (ret == SIEFFS_ERR_OVERFLOW &&
++          fs->vol.nrecords < fs->cfg.index.n / 4 * 3)
++        {
++          syslog(LOG_ERR, "sieffs: %s has larger pieces than chunk=%lu\n",
++                 fs->cfg.name, (unsigned long)fs->cfg.chunk_size);
++          ret = -EINVAL;
++          break;
++        }
++
 +      if (ret != SIEFFS_ERR_OVERFLOW || tries == 4 ||
 +          fs->cfg.index.n >= (1u << 21))
 +        {
@@ -1342,7 +1353,10 @@ index 0000000000..11d82ac497
 +    }
 +
 +  /* Blocks that were never formatted hold no file system: the volume is formatted when that
-+   * was asked for, and stays empty and read only otherwise. */
++   * was asked for, and stays empty and read only otherwise. A volume the driver mounts read
++   * only but formatted (damaged, or a root it cannot read) is never formatted over. The
++   * driver does not format over blocks of another volume's name (EXIST): mounted again, the
++   * volume is empty and read only. */
 +
 +  fresh = ret == OK && !sieffs_formatted(&fs->vol);
 +  if (ret == OK && (force || (fresh && format)))
@@ -1350,7 +1364,15 @@ index 0000000000..11d82ac497
 +      syslog(LOG_INFO, "sieffs: formatting %lu blocks of %lu KiB\n",
 +             (unsigned long)fs->flash.nblocks, (unsigned long)(fs->flash.block_size >> 10));
 +      sieffs_clock(fs);
-+      ret = sieffs_errno(fs, sieffs_format(&fs->vol));
++      ret = sieffs_format(&fs->vol);
++      if (ret == SIEFFS_ERR_EXIST)
++        {
++          syslog(LOG_ERR, "sieffs: not formatted: the blocks are another volume's than %s\n",
++                 fs->cfg.name);
++          ret = sieffs_mount(&fs->vol, &fs->flash, &fs->cfg);
++        }
++
++      ret = sieffs_errno(fs, ret);
 +    }
 +
 +  if (ret == OK)
@@ -1358,6 +1380,7 @@ index 0000000000..11d82ac497
 +      syslog(LOG_INFO, "sieffs: %lu blocks of %lu KiB, %u records, %u repaired%s%s\n",
 +             (unsigned long)fs->flash.nblocks, (unsigned long)(fs->flash.block_size >> 10),
 +             (unsigned)fs->vol.nrecords, (unsigned)fs->vol.repairs,
++             !sieffs_formatted(&fs->vol) ? ", not formatted" :
 +             fresh ? ", formatted on mount" : "",
 +             fs->vol.readonly ? ", READ ONLY (damaged)" : "");
 +    }
