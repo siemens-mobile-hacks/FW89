@@ -1,7 +1,7 @@
 /build/
 /tmp/
 /.venv/
-node_modules/
+node_modules
 
 # Flash images and fullflash data are never committed (see AGENTS.md).
 *.bin
