@@ -10,6 +10,7 @@
 
 #include <board.h>
 #include <hal/pmic_audio.h>
+#include <hal/w2182.h>
 #include <platform/audio_route.h>
 
 #define MUTE HAL_PMIC_GAIN_MUTE
@@ -80,4 +81,52 @@ int audio_route_mute(void) {
 
 int audio_route_off(void) {
 	return hal_pmic_audio_off();
+}
+
+int audio_route_chip_step(unsigned int step, const char **desc, bool *held_off) {
+	static const char *const names[AUDIO_CHIP_STEPS] = {
+	        "pin bypass off (chip on the host bus, CLK32 on)",
+	        "+ 0x028 = 0x32002083 (fact 20, has mode 0xC002's 0x28 bits)",
+	        "+ mode 0xC002: 0x810 |= 0x4000",
+	        "+ 0x830 |= 0x00010001",
+	        "+ 0x018, 0x024, index 5 (fact 20)",
+	        "pin bypass on again",
+	};
+	int ret = -ENODEV;
+
+	*desc = step >= 1 && step <= AUDIO_CHIP_STEPS ? names[step - 1] : "?";
+	*held_off = false;
+#ifdef FW89_BOARD_S75
+	static const enum hal_w2182_stage fact20[] = {
+	        HAL_W2182_STAGE_CLK18, HAL_W2182_STAGE_CLK24, HAL_W2182_STAGE_IDX5};
+
+	switch (step) {
+		case 1:
+			ret = hal_w2182_bypass(false);
+			break;
+		case 2:
+			ret = hal_w2182_stage(HAL_W2182_STAGE_CLK28);
+			break;
+		case 3:
+			ret = hal_w2182_stage(HAL_W2182_STAGE_C002);
+			break;
+		case 4:
+			ret = hal_w2182_stage(HAL_W2182_STAGE_830);
+			break;
+		case 5:
+			ret = 0;
+			for (unsigned int i = 0; i < sizeof(fact20) / sizeof(fact20[0]) && ret == 0; i++)
+				ret = hal_w2182_stage(fact20[i]);
+			break;
+		case 6:
+			ret = hal_w2182_bypass(true);
+			break;
+		default:
+			ret = -EINVAL;
+	}
+	*held_off = hal_w2182_flash_held_off();
+#else
+	(void)step;
+#endif
+	return ret;
 }

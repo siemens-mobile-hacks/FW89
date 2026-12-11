@@ -338,6 +338,13 @@ static const struct stage_op stage_clk18[] = {UPD(0x018, 0x00000B00, 0x0C000000)
 static const struct stage_op stage_clk24[] = {UPD(0x024, 0, 0x08000000)};
 static const struct stage_op stage_idx5[] = {IDX(5, 0x11)};
 
+/* The glue's mode 0xC002 (A035D03C-A035D0A8, called at A038E4A0 in the set-up); its other write,
+   0x28 |= 0x30000000, is already in stage_clk28's value. */
+static const struct stage_op stage_c002[] = {UPD(0x810, 0, 0x00004000)};
+
+/* The glue's clock switch with its flag set (A035DA18-A035DA60): bit 16 and bit 0. */
+static const struct stage_op stage_830[] = {UPD(0x830, 0, 0x00010001)};
+
 #define STAGE(t) {t, sizeof(t) / sizeof(t[0])}
 static const struct {
 	const struct stage_op *ops;
@@ -350,6 +357,8 @@ static const struct {
         [HAL_W2182_STAGE_CLK18] = STAGE(stage_clk18),
         [HAL_W2182_STAGE_CLK24] = STAGE(stage_clk24),
         [HAL_W2182_STAGE_IDX5] = STAGE(stage_idx5),
+        [HAL_W2182_STAGE_C002] = STAGE(stage_c002),
+        [HAL_W2182_STAGE_830] = STAGE(stage_830),
 };
 
 int w2182_seq_stage(const struct w2182_io *io, unsigned int stage) {

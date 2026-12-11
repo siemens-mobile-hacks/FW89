@@ -503,7 +503,13 @@ static void test_stages(void) {
 	CHECK_INT(w2182_seq_stage(&io, HAL_W2182_STAGE_IDX5), 0);
 	expect_writes(clk, 4);
 	CHECK_INT(w2182_seq_stage(&io, 0), -EINVAL);
-	CHECK_INT(w2182_seq_stage(&io, 8), -EINVAL);
+	reset();
+	bus_regs[0x830 / 4] = 0x00010000;
+	CHECK_INT(w2182_seq_stage(&io, HAL_W2182_STAGE_C002), 0);
+	CHECK_INT(w2182_seq_stage(&io, HAL_W2182_STAGE_830), 0);
+	static const char *const audio[] = {"w 810 = 00004000", "w 830 = 00010001"};
+	expect_writes(audio, 2);
+	CHECK_INT(w2182_seq_stage(&io, 10), -EINVAL);
 	reset();
 	CHECK_INT(w2182_seq_power_up(&io, NULL), 0); /* back to polled reads after the 0x018 write */
 	never_ready = true;

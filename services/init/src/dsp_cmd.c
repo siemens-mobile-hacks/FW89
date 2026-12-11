@@ -4,6 +4,9 @@
  * 44.1 kHz mono through platform/dsp.
  * fw89 dsp-info [flac-reset]: mask ID, stream hash, pipe, PCM and DSP FLAC decoder statistics.
  * fw89 dsp-power down|wake: PW_DOWN and the wake-up.
+ * fw89 w2182-audio: S75 bring-up (doc/hw/w2182.md, "Audio"): a 2 s 880 Hz tone on the speaker at
+ * step 12 as the chip is, then after each step of audio_route_chip_step(); the owner reports
+ * after which step he heard it. The display isn't drawn meanwhile; restart afterwards.
  *
  * With the headset plugged in the console is gone (the headset uses USART0's lines), so debug
  * builds also play the tone on the headset when PLAY_PAUSE is held (tone_keys_start()).
@@ -20,6 +23,7 @@
  *             run_us=<n> max_slice_us=<n>   (one line; the DSP FLAC decoder's counters since the
  *                                            last `fw89 decode` or `dsp-info flac-reset`)
  *   dsp-power: <down|wake> <0|-errno>
+ *   w2182-audio: step <n> <description>: <0|-errno>, flash held off <0|1>
  */
 #include <errno.h>
 #include <fcntl.h>
@@ -32,6 +36,7 @@
 #include <string.h>
 #include <unistd.h>
 
+#include <platform/audio_route.h>
 #include <platform/dsp.h>
 #include <platform/input.h>
 
@@ -269,4 +274,43 @@ int dsp_power(int argc, char *argv[]) {
 	}
 	printf("dsp-power: %s %d\n", argv[1], ret);
 	return ret < 0 ? -1 : 0;
+}
+
+#define CHIP_TONE_S 2.0
+#define CHIP_GAP_US 3000000u
+#define CHIP_FREQ   880u
+/* The stock S75's default step (doc/hw/dsp-audio-s75.md fact 9), not the RAM boot's quiet 2. */
+#define CHIP_VOLUME 12u
+
+/* The S75's one speaker serves calls and ringing (doc/hw/board-s75.md fact 34); the headset shares
+ * USART0's lines with the console, so the probe uses the speaker only. */
+static void chip_tone(void) {
+	tone_locked(CHIP_FREQ, CHIP_TONE_S, CHIP_VOLUME, AUDIO_SPEAKER);
+	usleep(CHIP_GAP_US);
+}
+
+int w2182_audio_cmd(int argc, char *argv[]) {
+	int ret = 0;
+
+	(void)argv;
+	if (argc != 1) {
+		printf("w2182-audio: usage: fw89 w2182-audio\n");
+		return -1;
+	}
+	printf("w2182-audio: step 0 as started\n");
+	fflush(stdout);
+	chip_tone();
+	for (unsigned int step = 1; step <= AUDIO_CHIP_STEPS; step++) {
+		const char *desc;
+		bool held;
+
+		ret = audio_route_chip_step(step, &desc, &held);
+		printf("w2182-audio: step %u %s: %d, flash held off %d\n", step, desc, ret, held);
+		fflush(stdout);
+		if (ret < 0 || !held)
+			break;
+		chip_tone();
+	}
+	printf("w2182-audio: done %d; switch the phone off and on before using it\n", ret);
+	return ret;
 }

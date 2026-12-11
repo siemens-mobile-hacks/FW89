@@ -26,6 +26,7 @@ int card_cmd(int argc, char *argv[]);
 int rww_cmd(int argc, char *argv[]);
 #endif
 int tone(int argc, char *argv[]);
+int w2182_audio_cmd(int argc, char *argv[]);
 int dsp_info_cmd(int argc, char *argv[]);
 int dsp_power(int argc, char *argv[]);
 int audio_cmd(int argc, char *argv[]);

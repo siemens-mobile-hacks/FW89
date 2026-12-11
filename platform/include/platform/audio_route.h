@@ -9,6 +9,7 @@
  */
 #pragma once
 
+#include <stdbool.h>
 #include <stdint.h>
 
 enum audio_output {
@@ -32,3 +33,12 @@ int audio_route_off(void);
 
 /* The PMIC gain code for a step (for dsp-info and the tests). */
 uint8_t audio_route_gain(enum audio_output output, unsigned int step);
+
+/*
+ * S75 bring-up: one step of the W2182 audio probe (doc/hw/w2182.md, "Audio"), cumulative from 1
+ * to AUDIO_CHIP_STEPS: 1 the display's pin bypass off (CLK32 on), 2-5 stock register writes, 6
+ * the pin bypass on again. *desc names the step; *held_off is hal/w2182's flash LED hold-off
+ * after it. -ENODEV on other boards or without the chip, -EINVAL for an unknown step.
+ */
+#define AUDIO_CHIP_STEPS 6
+int audio_route_chip_step(unsigned int step, const char **desc, bool *held_off);

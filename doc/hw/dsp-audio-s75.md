@@ -17,7 +17,9 @@ differences:
 - it sends one extra JTAB parameter update after DSET_MIC_MODE;
 - its PMIC set-up also writes I2S_TX_CONTROL and uses MONO_CONTROL = 0x01.
 
-A 22.05 kHz mono WAV produced a clean 440 Hz tone in the emulator. MP3 playback halts the stock
+A 22.05 kHz mono WAV produced a clean 440 Hz tone in the emulator. On the phone the I2S path to
+the PMIC runs through the W2182 ([board-s75.md](board-s75.md) facts 29, 48): with the chip in the
+display's pin bypass FW89's tones are silent ([w2182.md](w2182.md) facts 51-54, hardware step 5). MP3 playback halts the stock
 S75 in the emulator before or during the DSP start ([emu-gaps/2026-12-06-s75-mp3-playback-halts.md](../emu-gaps/2026-12-06-s75-mp3-playback-halts.md)).
 
 ## Facts

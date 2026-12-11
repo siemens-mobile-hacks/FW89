@@ -93,6 +93,9 @@ static int recheck_flash(uint32_t *gpio_0_15) {
 	if (ret == 0 && (lo & (HAL_W2182_GPIO3_OE | HAL_W2182_GPIO3_LEVEL)) != HAL_W2182_GPIO3_OE)
 		ret = -EIO;
 	flash_held_off = flash_held_off && ret == 0;
+	/* The boost may already be on (the display's backlight): off before anything else. */
+	if (ret < 0)
+		(void)hal_light_boost_off();
 	return ret;
 }
 
@@ -196,7 +199,8 @@ int hal_w2182_bypass(bool on) {
 	if (on != bypassed)
 		w2182_seq_bypass(&io, on);
 	bypassed = on;
-	return 0;
+	/* Back on the host bus: 0x41C can be read again. */
+	return on ? 0 : recheck_flash(NULL);
 }
 
 bool hal_w2182_bypassed(void) {

@@ -227,6 +227,7 @@ static const struct {
         {"rww", rww_cmd, false},
 #endif
         {"tone", tone, false},
+        {"w2182-audio", w2182_audio_cmd, true},
         {"dsp-info", dsp_info_cmd, false},
         {"dsp-power", dsp_power, false},
         {"audio", audio_cmd, false},

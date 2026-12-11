@@ -105,6 +105,8 @@ enum hal_w2182_stage {
 	HAL_W2182_STAGE_CLK18 = 5, /* from here on register reads don't wait for the ready bit */
 	HAL_W2182_STAGE_CLK24 = 6,
 	HAL_W2182_STAGE_IDX5 = 7,
+	HAL_W2182_STAGE_C002 = 8, /* fact 53's mode 0xC002: 0x810 |= 0x4000 */
+	HAL_W2182_STAGE_830 = 9,  /* fact 53: 0x830 |= 0x00010001 */
 };
 int hal_w2182_stage(enum hal_w2182_stage stage);
 
@@ -112,7 +114,8 @@ int hal_w2182_stage(enum hal_w2182_stage stage);
  * The pin bypass the stock writes the panel through (fact 40). on: host-bus data pins back to
  * idle and DIF_BYPASS (GPIO 87) high, CLK32 off, then the DIF pins on the DIF (ALT0), so DIF
  * cycles pass the chip to the panel; the chip's registers can't be reached until it is off again.
- * off: CLK32 on and the host bus back as at power-up (fact 6). -ENODEV without a chip.
+ * off: CLK32 on and the host bus back as at power-up (fact 6), then 0x41C re-checked as after a
+ * write (its result). -ENODEV without a chip.
  */
 int hal_w2182_bypass(bool on);
 bool hal_w2182_bypassed(void);
