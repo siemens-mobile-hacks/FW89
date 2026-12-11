@@ -22,9 +22,14 @@ Two instances, one after the other:
     PLAYING event for the new track, before audiod's decoder first filled its ring (that fill
     runs below the UI, doc/audiod.md), and at most one full rebuild of the screen (Music changes
     it in place when only the song changed).
+  - folder: a card whose /.loose (outside the library: mediad skips dot folders) holds three
+    WAV files of 3, 4 and 5 s made here, and notes.txt. test/emu/player-folder.walk opens the
+    first from Files: each must play to its end and the next follow, in Files' order, then the
+    player stops; opened again, Right, Right and Left (within 3 s) step through the folder, and
+    Now playing shows "2/3" (test/emu/<board>/goldens/player-folder-now.png).
 
   test/emu/player_test.py --board el71|s75 [--base FLASH] [--name N] [--no-build]
-                          [--update-goldens] [--only play|ui|lag]
+                          [--update-goldens] [--only play|ui|lag|seek|folder]
 """
 import argparse
 import hashlib
@@ -43,12 +48,16 @@ sys.path.insert(0, str(ROOT / 'tools/emu'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import audio  # noqa: E402
 import audiod_test as at  # noqa: E402
+import files_test  # noqa: E402
 import uidemo  # noqa: E402
 
 SAMPLES = ROOT / 'assets/samples'
 HOST = ROOT / 'build/host'
 RENDER = HOST / 'audio/audiod_render'
 WALK = Path(__file__).resolve().parent / 'player.walk'
+FOLDER_WALK = Path(__file__).resolve().parent / 'player-folder.walk'
+# The folder run's files: name, seconds, tone (Hz).
+FOLDER_FILES = (('a-one.wav', 3, 523), ('b-two.wav', 4, 659), ('c-three.wav', 5, 784))
 PLAY_MIN = 0.99
 S75_FADE_S = 2.5  # the stock graph fades in (doc/hw/dsp-audio-s75.md fact 14)
 CARD_TONE = 'card-tone.wav'
@@ -98,6 +107,19 @@ def card_tone(path):
         w.setsampwidth(2)
         w.setframerate(rate)
         w.writeframes((np.clip(x, -1, 1) * 32767).astype('<i2').tobytes())
+
+
+def tone(path, seconds, hz):
+    """A stereo tone at 32 kHz, faded in and out."""
+    rate = 32000
+    t = np.arange(seconds * rate) / rate
+    x = np.sin(2 * np.pi * hz * t) * 0.4 * np.minimum(1, np.minimum(t, t[-1] - t) / 0.05)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with wave.open(str(path), 'wb') as w:
+        w.setnchannels(2)
+        w.setsampwidth(2)
+        w.setframerate(rate)
+        w.writeframes((np.stack([x, x], 1) * 32767).astype('<i2').tobytes())
 
 
 def references(files, ref):
@@ -400,6 +422,64 @@ def seek_run(a, flash, failures):
         at.emu('stop', name)
 
 
+class FolderRun(files_test.Run):
+    """player-folder.walk, with its "@" lines."""
+    WALK = FOLDER_WALK
+
+    def status(self):
+        out = self.cmd('audio status', r'audio: status state=[^\n]*\n', 15) or ''
+        m = at.STATUS.search(out)
+        return (m.group(1), int(m.group(2)), int(m.group(3)), int(m.group(4))) if m else None
+
+    def action(self, where, op, arg):
+        if op == 'played':
+            want = [int(d) for d in arg.split()]
+            seen, deadline = [], time.monotonic() + sum(want) / 1000 + 30
+            while time.monotonic() < deadline:
+                st = self.status()
+                if st and (seen or st[0] == 'playing'):
+                    if not seen or seen[-1][3] != st[3]:
+                        seen.append(list(st))
+                    seen[-1][0], seen[-1][1] = st[0], max(seen[-1][1], st[1])
+                    if st[0] == 'stopped':
+                        break
+                time.sleep(0.3)
+            print(f'player_test: folder played {seen}')
+            # A WAV's duration is its frames: within a few ms of the seconds made.
+            durs = [round(s[2] / 100) * 100 for s in seen]
+            if durs != want:
+                return self.fail(where, f'played tracks of {durs} ms, want {want}')
+            if seen[-1][0] != 'stopped' or seen[-1][2] - seen[-1][1] > 200:
+                return self.fail(where, f'the last did not stop at its end ({seen[-1]})')
+            return True
+        if op == 'track':
+            want, deadline, st = int(arg), time.monotonic() + 10, None
+            while time.monotonic() < deadline:
+                st = self.status()
+                if st and st[0] == 'playing' and abs(st[2] - want) < 100:
+                    print(f'player_test: folder at the track of {want} ms ({st})')
+                    return True
+                time.sleep(0.2)
+            return self.fail(where, f'no playing track of {want} ms (last {st})')
+        return self.fail(where, f'unknown action @{op}')
+
+
+def folder_run(a, flash, card, failures):
+    """Files plays the first of three files outside the library; the folder follows."""
+    name = f'{a.name}-folder'
+    run = FolderRun(a, name, {})
+    ph = Phone(name, a.board)
+    try:
+        if not start(name, a.board, flash, card):
+            failures.append('folder: no "fw89_main: ui" at boot')
+            return
+        print(f'folder: library has {ph.wait_library(1)} songs')
+        run.walk()
+    finally:
+        at.emu('stop', name)
+    failures += [f'folder: {f}' for f in run.failures]
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument('--board', required=True, choices=['el71', 's75'])
@@ -409,7 +489,7 @@ def main():
                    help='use the existing image and host tools (build/host)')
     p.add_argument('--update-goldens', action='store_true',
                    help='write the walk\'s screenshots as the goldens')
-    p.add_argument('--only', choices=['play', 'ui', 'lag', 'seek'],
+    p.add_argument('--only', choices=['play', 'ui', 'lag', 'seek', 'folder'],
                    help='run one of the instances')
     a = p.parse_args()
     a.name = a.name or f'player-test-{a.board}'
@@ -425,6 +505,10 @@ def main():
         sys.exit(f'player_test: --no-build, but {RENDER.relative_to(ROOT)} does not exist')
     card = work / 'card'
     card_tone(card / 'Music' / CARD_TONE)
+    folder_card = work / 'card-folder'
+    for f, seconds, hz in FOLDER_FILES:
+        tone(folder_card / '.loose' / f, seconds, hz)
+    (folder_card / '.loose' / 'notes.txt').write_text('not audio\n')
     samples = sorted(f for f in SAMPLES.iterdir() if f.name != 'PROVENANCE')
     refs = references(samples, work / 'ref')
     card_refs = references([card / 'Music' / CARD_TONE], work / 'ref')
@@ -440,6 +524,8 @@ def main():
         lag_run(a, flash, failures)
     if a.only in (None, 'seek'):
         seek_run(a, flash, failures)
+    if a.only in (None, 'folder'):
+        folder_run(a, flash, folder_card, failures)
     for f in failures:
         print(f'FAIL {a.board}: {f}')
     print(f'{"PASS" if not failures else "FAIL"} {a.board}: player-test')

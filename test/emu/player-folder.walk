@@ -1,0 +1,33 @@
+# SPDX-License-Identifier: MIT
+#
+# The folder queue of files outside the library (apps/music/folder.c), run by
+# test/emu/player_test.py --only folder (which does the "@" lines): the card's /.loose holds
+# a-one.wav, b-two.wav and c-three.wav (3, 4 and 5 s, made by the test; mediad skips folders
+# whose name starts with a dot) and notes.txt. "@played D..." polls audiod until it stops and
+# wants tracks of those durations in that order; "@track D" waits for a playing track of D ms.
+cfg noanim=1 hold=1 clock=14:41 date=2026-12-06 lang=en theme=dark
+status batt=100 charging=0
+expect home
+key center
+key 4
+expect files/drives
+key down
+key center                      # the card: .loose
+key center                      # .loose: a-one.wav, b-two.wav, c-three.wav, notes.txt
+key center                      # a-one.wav
+expect music/now-playing
+@played 3000 4000 5000          # each to its end, in Files' order, then the player stops
+key soft_right                  # back to Files, the folder
+key center                      # a-one.wav again
+expect music/now-playing
+@track 3000
+key right
+@track 4000
+key right
+@track 5000
+key left                        # within its first 3 s: the file before
+@track 4000
+fw89 audio pause
+fw89 audio seek 0
+sleep 1
+shot now                        # b-two, 2/3, WAV

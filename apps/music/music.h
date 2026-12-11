@@ -12,6 +12,30 @@
 
 #include <fw89/fw89.h>
 
+#define MUSIC_NAME_MAX   255  /* bytes of a file name the folder queue takes */
+#define MUSIC_FOLDER_MAX 2000 /* audio files of a folder it reads, at most */
+
+/* The folder queue of a file outside the library (folder.c): the folder's audio files in
+   Files' order, read again at each step. */
+struct music_folder {
+	bool on;
+	bool shuffled; /* played, back and n_played are a shuffle's */
+	char dir[512];
+	char name[MUSIC_NAME_MAX + 1]; /* the file playing */
+	uint32_t pos, len;             /* its place (in play order when shuffled) and the files */
+	uint32_t n_played;
+	uint8_t played[MUSIC_FOLDER_MAX / 8]; /* by number in directory order */
+	uint16_t back[16];                    /* shuffled: the files played before, for Previous */
+	uint8_t n_back;
+	uint32_t rng;
+};
+
+enum music_step {
+	MUSIC_STEP_END, /* the file ended: the next, or the same one again (Repeat one) */
+	MUSIC_STEP_NEXT,
+	MUSIC_STEP_PREV, /* or the start of the file after its first 3 s */
+};
+
 /* What the screen in front is, for the events. */
 enum music_kind {
 	MK_NOW,
@@ -32,10 +56,13 @@ struct music {
 	struct fw89_song song; /* now.song's, or the loose file's */
 	bool have_song;
 	/* A file outside the library that Files started (music_open's "now-playing:PATH"): shown
-	 * while audiod still plays the track it opened. */
+	 * while audiod still plays the track it opened; at its end the next file of its folder
+	 * plays (folder). */
 	bool loose;
 	uint32_t loose_track;
 	char loose_path[512];
+	struct music_folder folder; /* the loose file's folder */
+	uint8_t folder_failed;      /* the loose track reported an error */
 	/* The song changed: play still describes audiod's track old_track, the one before. */
 	bool switching;
 	uint32_t old_track;
@@ -78,6 +105,13 @@ void music_push_info(fw89_app *app, uint32_t song);
 /* Now playing (music.c). */
 void music_push_now(fw89_app *app);
 void music_push_queue(fw89_app *app);
+
+/* The folder queue (folder.c). Start reads path's folder; false when it has no audio file
+   there. A step opens the file (0), seeks to 0 (Previous), or fails (-ERANGE: no file that
+   way). */
+bool music_is_audio(const char *name);
+bool music_folder_start(struct music *m, const char *path);
+int music_folder_step(struct music *m, enum music_step how);
 
 /* Text helpers. */
 void music_mmss(char *buf, size_t len, uint32_t ms);

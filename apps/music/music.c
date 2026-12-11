@@ -83,9 +83,13 @@ static void load_loose(struct music *m) {
 static void load_song(struct music *m) {
 	int cs = fw89_ui_size(FW89_SIZE_COVER_PLAYER);
 	m->have_song = m->now.song != FW89_MEDIA_NONE && fw89_media_song(m->now.song, &m->song) == 0;
-	if (m->play.track != m->loose_track)
+	if ((int32_t)(m->play.track - m->loose_track) > 0) {
 		m->loose_path[0] = 0;
-	m->loose = !m->have_song && m->loose_path[0] && m->play.state != FW89_PLAY_STOPPED;
+		m->folder.on = false;
+	}
+	/* Before the library's song: the file isn't in the library, and the queue stopped when it
+	   was opened. */
+	m->loose = m->loose_path[0] && m->play.state != FW89_PLAY_STOPPED;
 	if (m->loose) {
 		load_loose(m);
 		m->have_song = true;
@@ -194,7 +198,10 @@ static void now_build(fw89_screen *s) {
 	m->el_img = fw89_el_image(s, top, 0, m->cover_edge > 0 ? m->cover : NULL, cs, cs, cs);
 	fw89_el meta = fw89_el_box(s, top, FW89_EL_GROW | FW89_EL_FILL, FW89_GAP_XS);
 	if (m->loose) {
-		/* No queue and no tags: the file's type in place of the position, format and rate. */
+		/* No tags: the place in the folder, and the file's type in place of format and rate. */
+		if (m->folder.on && m->folder.len)
+			fw89_el_text(s, meta, 0, FW89_TEXT_CAPTION, FW89_C_TEXT2,
+			        music_of_n(buf, sizeof(buf), m->folder.pos + 1, m->folder.len));
 		const char *dot = strrchr(m->loose_path, '.');
 		snprintf(buf, sizeof(buf), "%s", dot ? dot + 1 : "");
 		for (char *c = buf; *c; c++)
@@ -255,7 +262,21 @@ static void begin_switch(struct music *m) {
 	m->track_ahead = false;
 }
 
+/* The file the folder queue opened, on the screen (its title, place and length). */
+static void folder_shown(struct music *m) {
+	load_song(m);
+	fw89_app_keep_running(m->app, m->play.state == FW89_PLAY_PLAYING);
+	if (m->front && m->front_kind == MK_NOW)
+		fw89_screen_rebuild(m->front);
+}
+
 static void switch_song(struct music *m, bool next) {
+	if (m->loose && m->folder.on) {
+		m->folder_failed = 0;
+		if (music_folder_step(m, next ? MUSIC_STEP_NEXT : MUSIC_STEP_PREV) == 0)
+			folder_shown(m);
+		return;
+	}
 	begin_switch(m);
 	if ((next ? fw89_media_next() : fw89_media_prev()) < 0)
 		m->switching = false;
@@ -513,11 +534,27 @@ static void on_event(const struct fw89_event *ev, void *ctx) {
 	fw89_screen *f = m->front;
 	bool on_now = f && m->front_kind == MK_NOW;
 	if (ev->type == FW89_EV_PLAYBACK) {
+		/* The track before the loose file's, stopped as the file opened. */
+		if (m->loose_path[0] && (int32_t)(ev->u.playback.track - m->loose_track) < 0)
+			return;
 		uint8_t was = m->play.state, eq = m->play.eq;
 		bool was_loose = m->loose;
 		uint32_t was_ms = m->song.duration_ms;
 		uint32_t track_was = m->play.track;
 		m->play = ev->u.playback;
+		if (m->play.error && m->play.track == m->loose_track)
+			m->folder_failed = 1;
+		/* The folder's file ended (audiod stops at its end, its position the duration) or
+		   failed: the next one. A stop elsewhere leaves it where it is. */
+		if (m->folder.on && m->loose_path[0] && m->play.track == m->loose_track &&
+		        track_was == m->loose_track && was != FW89_PLAY_STOPPED &&
+		        m->play.state == FW89_PLAY_STOPPED &&
+		        (m->folder_failed || m->play.position_ms + 500 >= m->play.duration_ms)) {
+			m->folder_failed = 0;
+			music_folder_step(m, MUSIC_STEP_END);
+			folder_shown(m);
+			return;
+		}
 		if (m->switching && (m->play.track != m->old_track || m->play.state == FW89_PLAY_STOPPED))
 			m->switching = false;
 		else if (m->play.track != track_was)
@@ -584,11 +621,21 @@ static void music_open(fw89_app *app, const char *arg) {
 	static const char now[] = "now-playing";
 	if (strncmp(arg, now, sizeof(now) - 1) || (arg[sizeof(now) - 1] && arg[sizeof(now) - 1] != ':'))
 		return;
-	m->loose_path[0] = 0;
+	/* A file the library plays is the library's song; "now-playing" alone keeps the file. */
 	if (arg[sizeof(now) - 1] == ':') {
 		struct fw89_playback p;
-		snprintf(m->loose_path, sizeof(m->loose_path), "%s", arg + sizeof(now));
-		m->loose_track = fw89_audio_state(&p) == 0 ? p.track : 0;
+		struct fw89_now q;
+		const char *path = arg + sizeof(now);
+		uint32_t id = fw89_media_song_at(path);
+		m->loose_path[0] = 0;
+		m->folder.on = false;
+		if (id == FW89_MEDIA_NONE || fw89_media_now(&q) != 0 || q.song != id) {
+			snprintf(m->loose_path, sizeof(m->loose_path), "%s", path);
+			m->loose_track = fw89_audio_state(&p) == 0 ? p.track : 0;
+			m->folder_failed = 0;
+			fw89_media_now(&m->now);
+			music_folder_start(m, path);
+		}
 	}
 	refresh(m);
 	if (m->have_song)
