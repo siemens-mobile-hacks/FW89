@@ -1207,6 +1207,25 @@ the real phones, its status and the emulator gaps to watch in
 [hardware-bringup.md](hardware-bringup.md). The emulator test is
 `test/emu/ramboot_test.py --board el71|s75` (in `scripts/check.sh`).
 
+### The hardware kit
+
+`tools/kit.py` rebuilds every image the owner uses in one go, from a committed tree, into the kit
+folder (default `../FW89-hw`):
+- **RAM boot:** `<board>/fw89-<board>-debug.bin` (S68: also `fw89-s68-cs2.bin`), and on the EL71
+  `el71/fw89-el71-music.bin`.
+- **Memory card:** `sdcard/<board>/fw89.img` on the EL71 and S75, keeping the image it replaces as
+  `fw89-previous.img`.
+- **Emulator:** the whole flash, `emu/fw89-<board>-emu.bin`.
+
+It then runs the RAM-boot test on every board and the card-boot test on the EL71 and S75, all in
+parallel, retrying a failure once alone, and installs only the boards that passed. It also
+recomputes the kit's `SHA256SUMS` and writes `BUILD.txt`.
+- **Options:** `--board B` limits the run; `--quick` skips the tests.
+- **Fullflashes:** the stock fullflashes come from `FW89_FULLFLASH_<B>` (the tests' base, the
+  owner's firmware) and `FW89_EMU_FULLFLASH_<B>` (the emulator image's base), set in the
+  environment or in the kit's `kit.env`.
+- **Logs:** in `build/kit/logs/`.
+
 ## Debugging FW89 with gdb
 
 The emulator has a gdb server. `emu.py start … --gdb` listens on port 1234 with the CPU halted;
