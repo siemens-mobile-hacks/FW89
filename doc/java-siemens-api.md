@@ -114,9 +114,9 @@ RAM boot). The phone's identity (`com.siemens.IMEI`, `MCC`, `MNC`) stays null.
 ## What does nothing, and why
 
 - **Vibration** (`Vibrator`, `Display.vibrate`): FW89 has no vibrator driver.
-- **Tones and melodies** (`Sound`, `Melody`, `Manager.playTone`, every `Player`): audiod plays
-  its fixed beeps only, it has no request for a tone of a given pitch and length; the natives
-  are there (`Native.playTone`) and do nothing. Melodies still run their timing.
+- **Melodies of data and files** (every `Player` of a file or a tone sequence): silent. Single
+  tones play: `Sound.playTone`, `Manager.playTone` and `Melody`'s notes go through
+  `Native.playTone` to audiod's tone (`AUDIOD_REQ_TONE`, [audiod.md](audiod.md)).
 - **Backlight off** (`Light.setLightOff`): powerd's timeout turns it off; Java cannot force it.
 - **SMS, calls, IrDA, WMA:** FW89 gives MIDlets no access to the modem.
 - **JPEG** (`writeImageToFile` type 2, `createImageFromFile` of a JPEG): no encoder or decoder;

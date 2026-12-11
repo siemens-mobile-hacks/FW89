@@ -25,6 +25,7 @@ Endpoint `BUS_EP_AUDIOD`; messages `struct audiod_msg` (`include/audiod/audiod.h
 | `AUDIOD_REQ_STATUS` | 0x040A | replies `struct audiod_status` |
 | `AUDIOD_REQ_FOCUS` | 0x040B | player, beeps; `AUDIOD_FOCUS_CALL` is reserved for calls |
 | `AUDIOD_REQ_OPTIONS` | 0x040C | pause on headset unplug (default on) |
+| `AUDIOD_REQ_TONE` | 0x040D | one tone: Hz, ms and a beep's level (`AUDIOD_TONE()`; Java's tones) |
 
 Events on `BUS_TOPIC_PLAYBACK`: `AUDIOD_EVT_STATE` (0x0440: state, position, duration, format,
 rate, output, volume, EQ, next track; on every change and once a second while playing),
@@ -159,6 +160,11 @@ the SDK sends no beep at key tones 0. Beeps go through the media volume like the
 with nothing playing starts the output at its own rate. Focus: the player and beeps always share the output this way; the
 `FOCUS` request accepts both and refuses `AUDIOD_FOCUS_CALL` with -ENOTSUP. That slot is for
 calls, which will take the output and pause the player.
+
+A tone (`AUDIOD_REQ_TONE`, Java's `playTone` and Nokia's `Sound`) is a beep of one part: a
+sine of 1-16383 Hz (below half the output rate) for 1-4095 ms at a beep's level, packed by
+`AUDIOD_TONE(freq, ms, level)`. It replaces the beep or tone that plays, so a melody's notes
+follow each other.
 
 ## Routing
 
