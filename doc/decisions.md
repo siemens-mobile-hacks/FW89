@@ -2025,3 +2025,35 @@ possible without using up too much flash space. At minimum png, gif, jpg, webp".
 - **Thumbnails** in Files are not part of this: they would cost a decode of every picture of
   a folder (seconds for a large photo on the phone) and a cache like mediad's `thumbs.pack`,
   about 2.6 KB a picture at 36x36 on the EL71.
+
+## D77. Video: FFmpeg whole, the sound through audiod
+
+*Owner, 2026-12-11: "A: FFmpeg whole"*, after the survey
+([spikes/S-video-decoders.md](spikes/S-video-decoders.md)). The same day, on the brief's questions:
+the licence comes after performance, compatibility and quality, and LGPL FFmpeg is fine; when
+decoding is too slow, drop frames and keep the sound in sync and continuous; the formats are
+3GP, MP4/M4V, AVI, FLV and MKV/WebM with H.264, H.263, MPEG-4 Part 2 (Xvid, DivX), MJPEG and
+VP8, and AMR-NB, AAC, MP3 and PCM/ADPCM sound. Details: [video.md](video.md).
+
+- **Decision: FFmpeg 9.1's libavformat and libavcodec, one copy for every container and video
+  codec**, vendored as the subset that is compiled (`third_party/ffmpeg`, PROVENANCE), with
+  three patches: 8-bit H.264 only, no log text, and a macro clash with NuttX's headers.
+  - Not the survey's recommendation (B: libavcodec with FW89's own MP4/3GP, AVI, FLV and
+    MKV/WebM demuxers, about 300 KB less). libavformat brings FFmpeg's container coverage
+    (fragmented MP4, edit lists, odd AVIs, MKV lacing and compressed tracks) and its
+    fuzzing, at about 1.1 MB in all.
+  - Licence: LGPL-2.1-or-later, linked statically. The image is already GPL-2.0 as a whole
+    (phoneME, D61) and AGPL-3.0 with telephony (D30), both compatible with it, and its source
+    is public. Nothing is configured GPL. Every part's licence is in PROVENANCE,
+    THIRD_PARTY.md and About.
+  - MJPEG: FFmpeg's (TJpgDec in the image would save nothing worth a second path).
+- **Sound: one demuxer, audiod decodes.** The player reads the file once; its AAC, MP3 and AMR
+  packets go to audiod as a *feed* track (`AUDIOD_REQ_FEED`, [audiod.md](audiod.md), "Feed"),
+  which decodes them with the decoders music uses and plays them with its mixer, volume, EQ
+  and output; PCM and ADPCM are decoded by FFmpeg in the player and fed as PCM. Opening the
+  file in audiod as well would read the card twice and hold libavformat's index twice (24
+  bytes a sample). Vorbis and Opus (some WebM) play without sound.
+- **Clock and drops:** the sound is the clock (audiod's position, smoothed with the system
+  clock), the system clock when there is none. A late decoder first skips the H.264 loop
+  filter, then non-reference frames, then everything to the next key frame; a frame that is
+  late when decoded is not shown. The sound is never held back for the picture.

@@ -1,0 +1,35 @@
+--- a/libavutil/internal.h
++++ b/libavutil/internal.h
+@@ -153,4 +153,10 @@
+     return x;
+ }
+ 
++
++#if FW89_LAVC_NOLOG && !defined(FW89_LAVC_LOG_IMPL)
++#undef avpriv_request_sample
++#define avpriv_request_sample(...) ((void)0)
++#define avpriv_report_missing_feature(...) ((void)0)
++#endif
+ #endif /* AVUTIL_INTERNAL_H */
+--- a/libavutil/log.c
++++ b/libavutil/log.c
+@@ -24,6 +24,7 @@
+  * logging functions
+  */
+ 
++#define FW89_LAVC_LOG_IMPL 1
+ #include "config.h"
+ 
+ #if HAVE_UNISTD_H
+--- a/libavutil/log.h
++++ b/libavutil/log.h
+@@ -424,4 +424,9 @@
+  * @}
+  */
+ 
++
++#if FW89_LAVC_NOLOG && !defined(FW89_LAVC_LOG_IMPL)
++#define av_log(...) ((void)0)
++#define av_vlog(...) ((void)0)
++#endif
+ #endif /* AVUTIL_LOG_H */

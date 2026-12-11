@@ -1,0 +1,44 @@
+diff -ru a/libavcodec/lcevctab.h b/libavcodec/lcevctab.h
+--- a/libavcodec/lcevctab.h	2026-12-11 13:10:54.652696655 -0600
++++ b/libavcodec/lcevctab.h	2026-12-11 13:10:54.653696681 -0600
+@@ -24,11 +24,11 @@
+ #include "libavutil/attributes_internal.h"
+ #include "libavutil/pixfmt.h"
+ 
+-EXTERN const struct FFLCEVCDim {
++FF_EXTERN const struct FFLCEVCDim {
+     uint16_t width;
+     uint16_t height;
+ } ff_lcevc_resolution_type[63];
+ 
+-EXTERN const enum AVPixelFormat ff_lcevc_depth_type[4][4];
++FF_EXTERN const enum AVPixelFormat ff_lcevc_depth_type[4][4];
+ 
+ #endif /* AVCODEC_LCEVCTAB_H */
+diff -ru a/libavcodec/mathops.h b/libavcodec/mathops.h
+--- a/libavcodec/mathops.h	2026-12-11 13:10:54.638696290 -0600
++++ b/libavcodec/mathops.h	2026-12-11 13:10:54.642696394 -0600
+@@ -32,9 +32,9 @@
+ 
+ extern const uint32_t ff_inverse[257];
+ extern const uint8_t ff_log2_run[41];
+-EXTERN const uint32_t ff_square_tab[512];
++FF_EXTERN const uint32_t ff_square_tab[512];
+ extern const uint8_t ff_sqrt_tab[256];
+-EXTERN const uint8_t ff_crop_tab[256 + 2 * MAX_NEG_CROP];
++FF_EXTERN const uint8_t ff_crop_tab[256 + 2 * MAX_NEG_CROP];
+ extern const uint8_t ff_zigzag_direct[64];
+ extern const uint8_t ff_zigzag_scan[16+1];
+ 
+diff -ru a/libavutil/attributes_internal.h b/libavutil/attributes_internal.h
+--- a/libavutil/attributes_internal.h	2026-12-11 13:10:54.627696004 -0600
++++ b/libavutil/attributes_internal.h	2026-12-11 13:10:54.629985896 -0600
+@@ -31,7 +31,7 @@
+ #    define FF_VISIBILITY_POP_HIDDEN
+ #endif
+ 
+-#define EXTERN extern attribute_visibility_hidden
++#define FF_EXTERN extern attribute_visibility_hidden
+ 
+ #if (AV_HAS_ATTRIBUTE(nonstring) && (AV_GCC_VERSION_AT_LEAST(15,1) || defined(__clang__)))
+ // Attribute to mark a variable initialized via a string literal as not

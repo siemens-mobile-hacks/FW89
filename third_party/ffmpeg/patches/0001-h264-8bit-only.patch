@@ -1,0 +1,212 @@
+--- a/libavcodec/h264_ps.c
++++ b/libavcodec/h264_ps.c
+@@ -738,7 +738,7 @@
+     pps->sps = av_refstruct_ref_c(ps->sps_list[pps->sps_id]);
+     sps      = pps->sps;
+ 
+-    if (sps->bit_depth_luma > 14) {
++    if (sps->bit_depth_luma > (FW89_LAVC_8BIT ? 8 : 14) || (FW89_LAVC_8BIT && sps->bit_depth_chroma > 8)) {
+         av_log(avctx, AV_LOG_ERROR,
+                "Invalid luma bit depth=%d\n",
+                sps->bit_depth_luma);
+--- a/libavcodec/h264dsp.c
++++ b/libavcodec/h264dsp.c
+@@ -39,21 +39,29 @@
+ #include "h264dsp_template.c"
+ #undef BIT_DEPTH
+ 
++#if !FW89_LAVC_8BIT
+ #define BIT_DEPTH 9
+ #include "h264dsp_template.c"
+ #undef BIT_DEPTH
++#endif
+ 
++#if !FW89_LAVC_8BIT
+ #define BIT_DEPTH 10
+ #include "h264dsp_template.c"
+ #undef BIT_DEPTH
++#endif
+ 
++#if !FW89_LAVC_8BIT
+ #define BIT_DEPTH 12
+ #include "h264dsp_template.c"
+ #undef BIT_DEPTH
++#endif
+ 
++#if !FW89_LAVC_8BIT
+ #define BIT_DEPTH 14
+ #include "h264dsp_template.c"
+ #undef BIT_DEPTH
++#endif
+ 
+ #define BIT_DEPTH 8
+ #include "h264addpx_template.c"
+@@ -78,9 +86,12 @@
+     c->add_pixels4_clear = FUNC(ff_h264_add_pixels4, depth);\
+     c->add_pixels8_clear = FUNC(ff_h264_add_pixels8, depth)
+ 
++#if !FW89_LAVC_8BIT
+     if (bit_depth > 8 && bit_depth <= 16) {
+         SET_PIXSIZE_FUNCS(16);
+-    } else {
++    } else
++#endif
++    {
+         SET_PIXSIZE_FUNCS(8);
+     }
+ 
+@@ -133,6 +144,7 @@
+     c->loop_filter_strength = NULL;
+ 
+     switch (bit_depth) {
++#if !FW89_LAVC_8BIT
+     case 9:
+         H264_DSP(9);
+         break;
+@@ -145,6 +157,7 @@
+     case 14:
+         H264_DSP(14);
+         break;
++#endif
+     default:
+         av_assert0(bit_depth<=8);
+         H264_DSP(8);
+--- a/libavcodec/h264idct.c
++++ b/libavcodec/h264idct.c
+@@ -31,18 +31,26 @@
+ #include "h264idct_template.c"
+ #undef BIT_DEPTH
+ 
++#if !FW89_LAVC_8BIT
+ #define BIT_DEPTH 9
+ #include "h264idct_template.c"
+ #undef BIT_DEPTH
++#endif
+ 
++#if !FW89_LAVC_8BIT
+ #define BIT_DEPTH 10
+ #include "h264idct_template.c"
+ #undef BIT_DEPTH
++#endif
+ 
++#if !FW89_LAVC_8BIT
+ #define BIT_DEPTH 12
+ #include "h264idct_template.c"
+ #undef BIT_DEPTH
++#endif
+ 
++#if !FW89_LAVC_8BIT
+ #define BIT_DEPTH 14
+ #include "h264idct_template.c"
+ #undef BIT_DEPTH
++#endif
+--- a/libavcodec/h264pred.c
++++ b/libavcodec/h264pred.c
+@@ -37,21 +37,29 @@
+ #include "h264pred_template.c"
+ #undef BIT_DEPTH
+ 
++#if !FW89_LAVC_8BIT
+ #define BIT_DEPTH 9
+ #include "h264pred_template.c"
+ #undef BIT_DEPTH
++#endif
+ 
++#if !FW89_LAVC_8BIT
+ #define BIT_DEPTH 10
+ #include "h264pred_template.c"
+ #undef BIT_DEPTH
++#endif
+ 
++#if !FW89_LAVC_8BIT
+ #define BIT_DEPTH 12
+ #include "h264pred_template.c"
+ #undef BIT_DEPTH
++#endif
+ 
++#if !FW89_LAVC_8BIT
+ #define BIT_DEPTH 14
+ #include "h264pred_template.c"
+ #undef BIT_DEPTH
++#endif
+ 
+ static void pred4x4_127_dc_c(uint8_t *src, const uint8_t *topright,
+                              ptrdiff_t _stride)
+@@ -538,6 +546,7 @@
+     h->pred16x16_add[ HOR_PRED8x8]= FUNCC(pred16x16_horizontal_add        , depth);\
+ 
+     switch (bit_depth) {
++#if !FW89_LAVC_8BIT
+         case 9:
+             H264_PRED(9)
+             break;
+@@ -550,6 +559,7 @@
+         case 14:
+             H264_PRED(14)
+             break;
++#endif
+         default:
+             av_assert0(bit_depth<=8);
+             H264_PRED(8)
+--- a/libavcodec/h264qpel.c
++++ b/libavcodec/h264qpel.c
+@@ -28,23 +28,31 @@
+ #include "h264qpel_template.c"
+ #undef BIT_DEPTH
+ 
++#if !FW89_LAVC_8BIT
+ #define BIT_DEPTH 9
+ #include "h264qpel_template.c"
+ #undef BIT_DEPTH
++#endif
+ 
++#if !FW89_LAVC_8BIT
+ #define BIT_DEPTH 10
+ #include "h264qpel_template.c"
+ #undef BIT_DEPTH
++#endif
+ #undef pixeltmp
+ 
+ #define pixeltmp int32_t
++#if !FW89_LAVC_8BIT
+ #define BIT_DEPTH 12
+ #include "h264qpel_template.c"
+ #undef BIT_DEPTH
++#endif
+ 
++#if !FW89_LAVC_8BIT
+ #define BIT_DEPTH 14
+ #include "h264qpel_template.c"
+ #undef BIT_DEPTH
++#endif
+ 
+ 
+ av_cold void ff_h264qpel_init(H264QpelContext *c, int bit_depth)
+@@ -80,14 +88,18 @@
+ #define FPEL(PFX, IDX, NUM, depth) c->PFX ## _pixels_tab[IDX][0] = FUNCC(PFX ## NUM ## _mc00, depth);
+     if (bit_depth <= 8) {
+         SET_QPEL(FPEL, 8);
+-    } else {
++    }
++#if !FW89_LAVC_8BIT
++    else {
+         SET_QPEL(FPEL, 16);
+     }
++#endif
+ 
+     switch (bit_depth) {
+     default:
+         SET_QPEL(dspfunc2, 8);
+         break;
++#if !FW89_LAVC_8BIT
+     case 9:
+         SET_QPEL(dspfunc2, 9);
+         break;
+@@ -100,6 +112,7 @@
+     case 14:
+         SET_QPEL(dspfunc2, 14);
+         break;
++#endif
+     }
+ 
+ #if ARCH_AARCH64

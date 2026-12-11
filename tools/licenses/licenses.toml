@@ -95,6 +95,12 @@ license = "BSD-3-Clause"
 files = ["third_party/simplewebp/LICENSE"]
 
 [[component]]
+row = "FFmpeg (libavformat, libavcodec, libavutil)"
+name = "FFmpeg"
+license = "LGPL-2.1-or-later"
+files = ["third_party/ffmpeg/NOTICE", "third_party/ffmpeg/COPYING.LGPLv2.1"]
+
+[[component]]
 row = "miniz"
 name = "miniz"
 license = "MIT"

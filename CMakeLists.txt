@@ -171,6 +171,11 @@ add_subdirectory(third_party/tls)
 # waits for the handshake (tlsbench on a real EL71).
 list(APPEND FW89_ARM_CODE fw89_mbedtls)
 
+# FFmpeg's demuxers and decoders for the video player (D77, doc/video.md): LGPL-2.1-or-later,
+# vendored by tools/video/vendor_ffmpeg.py; ARM code, as the audio codecs.
+add_subdirectory(third_party/ffmpeg)
+list(APPEND FW89_ARM_CODE fw89_ffmpeg)
+
 fw89_add_layer_dirs("lib/*" lib)
 fw89_add_layer_dirs("services/*" services)
 fw89_add_layer_dirs("sdk" sdk)

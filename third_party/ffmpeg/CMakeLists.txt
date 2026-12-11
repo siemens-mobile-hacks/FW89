@@ -1,0 +1,31 @@
+# SPDX-License-Identifier: MIT
+#
+# FFmpeg's libavformat, libavcodec and libavutil as tools/video/vendor_ffmpeg.py vendored them
+# (D77, doc/video.md): the phone's configuration (gen-arm, ARM code with ARMv5TE assembly) in the
+# firmware, the host's (gen-host, plain C) in the host tests. FFmpeg is LGPL-2.1-or-later.
+# Not thread-safe as configured (no threads, dummy atomics): one thread at a time uses it
+# (services/video's engine thread).
+include("${CMAKE_CURRENT_LIST_DIR}/sources.cmake")
+
+if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
+	set(_ff_gen gen-arm)
+	set(_ff_sources ${FFMPEG_SOURCES_ARM})
+else()
+	set(_ff_gen gen-host)
+	set(_ff_sources ${FFMPEG_SOURCES_HOST})
+endif()
+
+add_library(fw89_ffmpeg STATIC ${_ff_sources})
+target_include_directories(fw89_ffmpeg
+	PUBLIC "${CMAKE_CURRENT_LIST_DIR}/src" "${CMAKE_CURRENT_LIST_DIR}/${_ff_gen}"
+	PRIVATE "${CMAKE_CURRENT_LIST_DIR}/src/compat/atomics/dummy")
+target_compile_definitions(fw89_ffmpeg PRIVATE HAVE_AV_CONFIG_H _ISOC11_SOURCE
+	_FILE_OFFSET_BITS=64 _LARGEFILE_SOURCE _XOPEN_SOURCE=600 FW89_LAVC_8BIT=1 FW89_LAVC_NOLOG=1)
+set_target_properties(fw89_ffmpeg PROPERTIES C_STANDARD 17 C_EXTENSIONS ON)
+# FFmpeg's own warning set is long; its code is not held to FW89's.
+target_compile_options(fw89_ffmpeg PRIVATE -w -Wno-error=incompatible-pointer-types -fomit-frame-pointer -fno-math-errno
+	-fno-signed-zeros $<$<COMPILE_LANGUAGE:C>:-Os>)
+if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
+	target_compile_options(fw89_ffmpeg PRIVATE -marm -mcpu=arm926ej-s
+		$<$<COMPILE_LANGUAGE:ASM>:-DHAVE_AV_CONFIG_H>)
+endif()
