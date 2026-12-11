@@ -86,9 +86,11 @@ int w2182_seq_stage(const struct w2182_io *io, unsigned int stage);
 void w2182_seq_bypass(const struct w2182_io *io, bool on);
 /*
  * The registers the stock's code reads or writes by a constant number (v40, the chip library
- * A0350000-A0440000), for hal_w2182_snapshot() and hal_w2182_dump().
+ * A0350000-A0440000: 297), and four more the stock's set-up writes through other paths (0x190,
+ * the PLL; 0x400 and 0x7C0, the display port, facts 45 and 47; 0x490, the strap input, fact 38),
+ * for hal_w2182_snapshot() and hal_w2182_dump().
  */
-#define W2182_DUMP_REGS 297
+#define W2182_DUMP_REGS 301
 extern const uint16_t w2182_dump_regs[W2182_DUMP_REGS];
 /*
  * Reads, without a write to the chip, a chip that something else powered and set up (the stock

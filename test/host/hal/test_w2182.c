@@ -25,6 +25,7 @@ static int bus_state; /* 0 idle, 1 command latched (write expects data) */
 static uint32_t chip_id = HAL_W2182_CHIP_ID;
 static bool never_ready;
 static bool gpio3_stuck_high;
+static bool needs_44_bits; /* the stock's chip at hand-over (doc/hw/w2182.md fact 58) */
 static uint64_t now_us;
 static uint8_t index_regs[0x20];
 static unsigned int index_sel;
@@ -108,6 +109,9 @@ static uint32_t bus_read32(uint32_t off) {
 		bool level = bus_regs[0x48C / 4] == 0x80400000u ? strap_a : strap_b;
 		return level ? 1u << 18 : 0;
 	}
+	/* Without MMICIF 0x44's 0x18 (fact 7) the owner's chip decoded only address bits 0-2. */
+	if (needs_44_bits && (mmicif[W2182_MMICIF_44 / 4] & 0x18u) != 0x18u)
+		reg &= 7u;
 	return reg == 0 ? chip_id : bus_regs[reg / 4];
 }
 
@@ -583,13 +587,18 @@ static void test_snapshot(void) {
 
 	reset();
 	never_ready = true;
+	needs_44_bits = true;
+	mmicif[W2182_MMICIF_44 / 4] = 0x18u; /* as the stock left it; mmicif_setup() clears bit 4 */
 	for (size_t i = 0; i < W2182_DUMP_REGS; i++)
 		bus_regs[w2182_dump_regs[i] / 4] = 0xA5000000u + w2182_dump_regs[i];
 	CHECK_INT(w2182_seq_snapshot(&io, &id, values), 0);
 	CHECK_INT((long)id, (long)HAL_W2182_CHIP_ID);
 	CHECK_INT(n_writes, 0);
-	for (size_t i = 1; i < W2182_DUMP_REGS; i++)
-		CHECK_INT((long)values[i], (long)(0xA5000000u + w2182_dump_regs[i]));
+	CHECK_INT((long)(mmicif[W2182_MMICIF_44 / 4] & 0x18u), 0x18);
+	for (size_t i = 1; i < W2182_DUMP_REGS; i++) {
+		if (w2182_dump_regs[i] != 0x490) /* the fake's strap input */
+			CHECK_INT((long)values[i], (long)(0xA5000000u + w2182_dump_regs[i]));
+	}
 	for (int i = 0; i < n_events; i++) {
 		CHECK(strcmp(events[i], "pin 89 low") != 0);
 		CHECK(strcmp(events[i], "pin 112 low") != 0);
@@ -599,6 +608,7 @@ static void test_snapshot(void) {
 	for (size_t i = 1; i < W2182_DUMP_REGS; i++)
 		CHECK(w2182_dump_regs[i] > w2182_dump_regs[i - 1] && w2182_dump_regs[i] < 0x2400);
 
+	needs_44_bits = false;
 	reset();
 	chip_id = 0xFFFFFFFFu;
 	CHECK_INT(w2182_seq_snapshot(&io, &id, values), -ENODEV);
