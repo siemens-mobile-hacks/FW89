@@ -77,6 +77,8 @@ added three.
 | [2026-12-07-s75-loudspeaker-gain-not-captured.md](2026-12-07-s75-loudspeaker-gain-not-captured.md) | s75, s68 | The WAV capture doesn't follow the loudspeaker gain (PMIC 0x50), and equal settings vary by 2–4 dB: the S75's volume can't be checked |
 | [2026-12-10-cell-network-closes-host-on-phone-data.md](2026-12-10-cell-network-closes-host-on-phone-data.md) | el71 | The built-in cell's user-mode network ends the host connection when the phone sends a second data segment during a download, and acknowledges the phone's data late |
 | [2026-12-10-tpu-access-before-clock.md](2026-12-10-tpu-access-before-clock.md) | el71, s75 | A TPU register write before TPU_CLC switches the module on is taken; on both phones it is a data abort |
+| [2026-12-10-sdram-self-refresh.md](2026-12-10-sdram-self-refresh.md) | el71, s75, s68 | SDRAM self-refresh isn't modelled: the status bits always read 1 and SDRAM stays accessible |
+| [2026-12-10-cpu-clock-change-time.md](2026-12-10-cpu-clock-change-time.md) | el71 | Idle CPU clock switches break GPRS after a call on the built-in cell (time across CPU rate changes) |
 
 Not a gap: older automation scripts use `PMB887X_KEYSEQ`, which the current emulator no longer
 supports; the scripts are outdated.

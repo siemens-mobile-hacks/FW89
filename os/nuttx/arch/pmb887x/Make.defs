@@ -30,6 +30,7 @@ VPATH += $(FW89_SRC)/platform/display $(FW89_SRC)/platform/input $(FW89_SRC)/pla
 VPATH += $(FW89_SRC)/platform/dsp $(FW89_SRC)/platform/pmic $(FW89_SRC)/platform/sd
 VPATH += $(FW89_SRC)/platform/accessory
 VPATH += $(FW89_SRC)/platform/power $(FW89_SRC)/platform/rtc $(FW89_SRC)/platform/watchdog
+VPATH += $(FW89_SRC)/platform/cpu
 VPATH += $(FW89_SRC)/gen
 VPATH += $(FW89_SRC)/os/nuttx/adapters
 
@@ -65,6 +66,7 @@ CHIP_CSRCS += input.c input_core.c names.c board.c
 CHIP_CSRCS += manager.c pcm.c flac.c stream.c sha256.c personality.c route.c accessory.c
 CHIP_CSRCS += power.c battery.c eelite.c rtc_time.c watchdog.c pmic_info.c charger.c
 CHIP_CSRCS += charger_eval.c
+CHIP_CSRCS += cpu.c cpu_policy.c
 
 # GSM layer 1 (platform/gsm-l1): telephony builds only, so the default images don't change.
 ifeq ($(CONFIG_FW89_GSM_L1),y)

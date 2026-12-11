@@ -16,6 +16,7 @@
 add_library(fw89_init OBJECT
 	src/fw89_main.c
 	src/debug_cmd.c
+	src/cpu_cmd.c
 	src/display_test.c
 	src/key_log.c
 	src/data_test.c

@@ -1,0 +1,78 @@
+/* SPDX-License-Identifier: MIT */
+/*
+ * fw89 cpu-info [reset]: the CPU clock governor's counts since boot or the last reset (D70).
+ * fw89 governor on|off: the governor's runtime switch, for the owner's battery A/B test.
+ *
+ * Serial lines, matched by test/emu/cpu_test.py:
+ *   cpu-info: governor=<on|off> ms=<since> switches=<n> worst_down_us=<n> worst_up_us=<n>
+ *   cpu-info: level=<6.5|52|104|208> mhz=<f> waits=<n> ms=<waiting> pct=<of the time>
+ *             down_us=<worst> up_us=<worst>
+ *   cpu-info: running ms=<not waiting> pct=<n>
+ *   cpu-info: request audio=<level|-> l1=... java=...
+ *   cpu-info: reset
+ *   governor: <on|off>
+ */
+#include <stdio.h>
+#include <string.h>
+
+#include <platform/cpu.h>
+
+#include "debug_cmd.h"
+
+static unsigned int pct(uint64_t part, uint64_t whole) {
+	return whole ? (unsigned int)(part * 100 / whole) : 0;
+}
+
+int cpu_info_cmd(int argc, char *argv[]) {
+	struct cpu_stats s;
+	uint32_t worst_down = 0, worst_up = 0;
+	uint64_t waiting = 0;
+
+	if (argc == 2 && strcmp(argv[1], "reset") == 0) {
+		cpu_stats_reset();
+		printf("cpu-info: reset\n");
+		return 0;
+	}
+	cpu_stats(&s);
+	uint64_t total = s.now_us - s.since_us;
+	for (int i = 0; i < CPU_LEVELS; i++) {
+		waiting += s.level[i].wait_us;
+		if (i != CPU_LEVEL_208M) {
+			worst_down = s.level[i].worst_down_us > worst_down ? s.level[i].worst_down_us : worst_down;
+			worst_up = s.level[i].worst_up_us > worst_up ? s.level[i].worst_up_us : worst_up;
+		}
+	}
+	printf("cpu-info: governor=%s ms=%llu switches=%lu worst_down_us=%lu worst_up_us=%lu\n",
+	        s.on ? "on" : "off", (unsigned long long)(total / 1000), (unsigned long)s.switches,
+	        (unsigned long)worst_down, (unsigned long)worst_up);
+	for (int i = 0; i < CPU_LEVELS; i++) {
+		const struct cpu_level_stats *l = &s.level[i];
+		uint32_t hz = cpu_level_hz((enum cpu_level)i);
+
+		printf("cpu-info: level=%s mhz=%lu.%lu waits=%lu ms=%llu pct=%u down_us=%lu up_us=%lu\n",
+		        cpu_level_name((enum cpu_level)i), (unsigned long)(hz / 1000000),
+		        (unsigned long)(hz / 100000 % 10), (unsigned long)l->waits,
+		        (unsigned long long)(l->wait_us / 1000), pct(l->wait_us, total),
+		        (unsigned long)l->worst_down_us, (unsigned long)l->worst_up_us);
+	}
+	uint64_t running = total > waiting ? total - waiting : 0;
+	printf("cpu-info: running ms=%llu pct=%u\n", (unsigned long long)(running / 1000),
+	        pct(running, total));
+	printf("cpu-info: request");
+	for (int i = 0; i < CPU_CLIENTS; i++)
+		printf(" %s=%s", cpu_client_name((enum cpu_client)i),
+		        s.request[i] == CPU_LEVEL_6M5 ? "-" : cpu_level_name((enum cpu_level)s.request[i]));
+	printf("\n");
+	return 0;
+}
+
+int governor_cmd(int argc, char *argv[]) {
+	if (argc == 2 && (strcmp(argv[1], "on") == 0 || strcmp(argv[1], "off") == 0))
+		cpu_governor_set(strcmp(argv[1], "on") == 0);
+	else if (argc != 1) {
+		printf("governor: usage governor [on|off]\n");
+		return -1;
+	}
+	printf("governor: %s\n", cpu_governor_on() ? "on" : "off");
+	return 0;
+}

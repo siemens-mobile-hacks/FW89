@@ -124,6 +124,9 @@ emu_tests() {
 	# test/emu/<board>/goldens/idle-*.png (every app from the menu and back), the lock's event log,
 	# the idle widget's play/pause on the WAV capture, the user wallpaper
 	emu_test idle 'el71 s75' '^(lock|widget|wallpaper|FAIL|PASS)' test/emu/idle_test.py --no-build
+	# D70 CPU clock governor: 6.5 MHz residency on the idle screen, governor off/on, audiod's request
+	# while a sample plays (no underrun)
+	emu_test cpu 'el71 s75 s68' '^(idle|off|on|audio|FAIL|PASS)' test/emu/cpu_test.py --no-build
 	# T6.2 files: test/emu/files.walk against test/emu/<board>/goldens/files-*.png (copy, move,
 	# delete, rename, new folder, Unicode names, the card pulled mid-copy), /data checked with
 	# "fw89 card tree", the card image on the host and with fsck.vfat -n

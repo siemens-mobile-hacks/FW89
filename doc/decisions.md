@@ -1417,3 +1417,44 @@ other two, chosen by boardgen's tables. Facts: [hw/board-s68.md](hw/board-s68.md
 - **/data:** sieffs in the ELKA layout. RAM boot mounts the stock FFS_0/1/2 with the ids of the
   S68's drive table, which are the S75's.
 
+## D70. The CPU clock governor: 6.5 MHz while idle, as the stock
+
+*Owner, 2026-12-10: "battery, stock-like"; minimum-speed requests for services only, no SDK
+change; proof on hardware by powerd's battery lines with the governor on and off; all three
+boards.* Facts: [hw/clocks.md](hw/clocks.md) facts 13–20 and "Idle".
+
+- **The running clock stays 208 MHz (D65).** Only the idle thread lowers it: NuttX's `up_idle()`
+  masks IRQ and calls `cpu_idle()` (platform/cpu), which waits for an interrupt through
+  `hal_clock_wait()` at the lowest level allowed. The levels are the stock's: **6.5 MHz** (SDRAM
+  in self-refresh, CGU_CON2 CPU / 4 with the EBU on the AHB, CGU_CON1 AHB on the oscillator; from
+  SRAM), and the CPU divider alone for **52** and **104 MHz**; **208 MHz** is a plain wait.
+- **Back at 208 MHz before any handler**, as the stock: IRQ and FIQ stay masked across the wait,
+  the clock and SDRAM are restored, and the interrupt is taken after `up_idle()` unmasks. Nothing
+  is restored in the IRQ entry, so no handler (layer 1's frame interrupts, the DSP's, the
+  display's) ever runs slow. No peripheral clock changes (clocks.md's dependency table): the tick,
+  the STM, baud rates, I2C and the display bus are untouched; nothing is re-derived.
+- **Not NuttX's PM framework** (`CONFIG_PM`): its states and activity counts are for decisions
+  over seconds, while the stock decides at every idle entry; the requests come from services,
+  which may not include NuttX headers anyway; and the whole policy is one comparison.
+- **Requests** (`platform/cpu.h`, internal, not in the SDK): a client asks for a minimum idle
+  level; the highest wins. audiod holds 52 MHz while the DSP plays (out_dsp's start to stop),
+  javad while a suite runs (vm_run), layer 1 during the scan, the synchronisation and a dedicated
+  or packet channel. **Layer 1 holds nothing while camped**: the stock idles at 6.5 MHz between
+  frame interrupts while camped (fact 18), and the wake costs microseconds. **The UI holds
+  nothing**: animations and scrolling run on threads at 208 MHz, their timer wakes the CPU at full
+  speed, and the display's DMA is covered by the next point.
+- **A running DMA channel forbids self-refresh:** the 6.5 MHz level falls back to 52 MHz while
+  DMAC_EN_CHAN shows one (the display's and the card's transfers), checked in the HAL with IRQ
+  masked, where the stock has a veto word (fact 16).
+- **Runtime switch, no build variant (D66):** `fw89 governor on|off` (on at boot); off, the idle
+  thread waits at 208 MHz as before. `fw89 cpu-info [reset]`: time and waits per level, switches,
+  worst switch times, the requests.
+- **Proof:** the clock HAL suite (all levels, restore before the handler, SDRAM contents), the
+  host test of the policy, `test/emu/cpu_test.py` (idle residency, off/on, audiod's request
+  without underruns), the telephony run (registration, location update and PIN pass; GPRS after
+  a call fails in the emulator whenever the CPU clock changes,
+  [emu-gaps/2026-12-10-cpu-clock-change-time.md](emu-gaps/2026-12-10-cpu-clock-change-time.md),
+  not worked around). The emulator models neither current nor SDRAM self-refresh
+  ([emu-gaps/2026-12-10-sdram-self-refresh.md](emu-gaps/2026-12-10-sdram-self-refresh.md)):
+  the saving and the self-refresh are proven on the owner's hardware (clocks.md, "Hardware check
+  for the owner").

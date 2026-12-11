@@ -7,6 +7,7 @@
 
 #include <pmb887x.h>
 #include <hal/boot.h>
+#include <hal/clock.h>
 
 #include "boot-internal.h"
 
@@ -154,5 +155,133 @@ uint32_t hal_clock_fpi1_hz(void) {
 			return (pll_hz() / 2) >> ((con1 & CGU_CON1_FPI1_CLKDIV) >> CGU_CON1_FPI1_CLKDIV_SHIFT);
 		default:
 			return 0;
+	}
+}
+
+#define PSR_IF (BIT(7) | BIT(6))
+
+/*
+ * clocks.md facts 13-15, the stock's idle switch: write buffer drained, SDRAM into self-refresh;
+ * CON2 (EBU on the AHB, CPU / 4) then CON1 (AHB on the oscillator); wait for interrupt; CON1 and
+ * CON2 back, self-refresh exit. One asm block from SRAM: nothing between entry and exit may touch
+ * SDRAM (the page tables are in SRAM too).
+ */
+HAL_RAMFUNC static void wait_6m5(uint32_t con1, uint32_t con2, uint32_t times[2]) {
+	uint32_t con1_low = (con1 & ~CGU_CON1_AHB_CLKSEL) | CGU_CON1_AHB_CLKSEL_BYPASS;
+	uint32_t con2_low = con2 | CGU_CON2_CPU_DIV_EN | CGU_CON2_CPU_DIV | CGU_CON2_EBU_CLKSEL_AHB;
+	uint32_t t1, t2, tmp;
+
+	__asm__ volatile("mov %[tmp], #0\n\t"
+	                 "mcr p15, 0, %[tmp], c7, c10, 4\n\t"
+	                 "nop\n\t"
+	                 "nop\n\t"
+	                 "nop\n\t"
+	                 "ldr %[tmp], [%[ref]]\n\t"
+	                 "orr %[tmp], %[tmp], %[en]\n\t"
+	                 "str %[tmp], [%[ref]]\n"
+	                 "1:\tldr %[tmp], [%[ref]]\n\t"
+	                 "tst %[tmp], %[en_st]\n\t"
+	                 "beq 1b\n\t"
+	                 "bic %[tmp], %[tmp], %[en]\n\t"
+	                 "str %[tmp], [%[ref]]\n\t"
+	                 "str %[con2_low], [%[con2_reg]]\n\t"
+	                 "str %[con1_low], [%[con1_reg]]\n\t"
+	                 "ldr %[t1], [%[stm]]\n\t"
+	                 "mov %[tmp], #0\n\t"
+	                 "mcr p15, 0, %[tmp], c7, c10, 4\n\t"
+	                 "mcr p15, 0, %[tmp], c7, c0, 4\n\t"
+	                 "ldr %[t2], [%[stm]]\n\t"
+	                 "str %[con1], [%[con1_reg]]\n\t"
+	                 "str %[con2], [%[con2_reg]]\n\t"
+	                 "ldr %[tmp], [%[ref]]\n\t"
+	                 "orr %[tmp], %[tmp], %[ex]\n\t"
+	                 "str %[tmp], [%[ref]]\n"
+	                 "2:\tldr %[tmp], [%[ref]]\n\t"
+	                 "tst %[tmp], %[ex_st]\n\t"
+	                 "beq 2b\n\t"
+	                 "bic %[tmp], %[tmp], %[ex]\n\t"
+	                 "str %[tmp], [%[ref]]"
+	        : [t1] "=&r"(t1), [t2] "=&r"(t2), [tmp] "=&r"(tmp)
+	        : [ref] "r"(&EBU_SDRMREF(0)), [con1_reg] "r"(&CGU_CON1), [con2_reg] "r"(&CGU_CON2),
+	        [stm] "r"(&STM_TIM0), [con1] "r"(con1), [con2] "r"(con2), [con1_low] "r"(con1_low),
+	        [con2_low] "r"(con2_low), [en] "I"(EBU_SDRMREF_SELFREN),
+	        [en_st] "I"(EBU_SDRMREF_SELFRENST), [ex] "I"(EBU_SDRMREF_SELFREX),
+	        [ex_st] "I"(EBU_SDRMREF_SELFREXST)
+	        : "cc", "memory");
+	times[0] = t1;
+	times[1] = t2;
+}
+
+/* The CPU divider alone (clocks.md fact 16), or a plain wait when con2_low is con2. */
+static void wait_divided(uint32_t con2, uint32_t con2_low, uint32_t times[2]) {
+	uint32_t t1, t2, tmp;
+
+	__asm__ volatile("str %[con2_low], [%[con2_reg]]\n\t"
+	                 "ldr %[t1], [%[stm]]\n\t"
+	                 "mov %[tmp], #0\n\t"
+	                 "mcr p15, 0, %[tmp], c7, c10, 4\n\t"
+	                 "mcr p15, 0, %[tmp], c7, c0, 4\n\t"
+	                 "ldr %[t2], [%[stm]]\n\t"
+	                 "str %[con2], [%[con2_reg]]"
+	        : [t1] "=&r"(t1), [t2] "=&r"(t2), [tmp] "=&r"(tmp)
+	        : [con2_reg] "r"(&CGU_CON2), [stm] "r"(&STM_TIM0), [con2] "r"(con2),
+	        [con2_low] "r"(con2_low)
+	        : "memory");
+	times[0] = t1;
+	times[1] = t2;
+}
+
+static uint32_t cpu_divided(uint32_t con2, uint32_t div) {
+	return (con2 & ~(CGU_CON2_CPU_DIV | CGU_CON2_CPU_DIV_EN)) | CGU_CON2_CPU_DIV_EN |
+	       ((div - 1) << CGU_CON2_CPU_DIV_SHIFT);
+}
+
+void hal_clock_wait(enum hal_clock_level level, struct hal_clock_wait *out) {
+	uint32_t psr, times[2];
+
+	__asm__ volatile("mrs %0, cpsr" : "=r"(psr));
+	__asm__ volatile("msr cpsr_c, %0" : : "r"(psr | PSR_IF) : "memory");
+
+	uint32_t con1 = CGU_CON1, con2 = CGU_CON2;
+	/* SDRAM can't self-refresh under a running DMA transfer (clocks.md, "Idle"). */
+	if (level == HAL_CLOCK_6M5 && DMAC_EN_CHAN != 0)
+		level = HAL_CLOCK_52M;
+	uint32_t t0 = STM_TIM0;
+	switch (level) {
+		case HAL_CLOCK_6M5:
+			wait_6m5(con1, con2, times);
+			break;
+		case HAL_CLOCK_52M:
+			wait_divided(con2, cpu_divided(con2, 4), times);
+			break;
+		case HAL_CLOCK_104M:
+			wait_divided(con2, cpu_divided(con2, 2), times);
+			break;
+		default:
+			level = HAL_CLOCK_208M;
+			wait_divided(con2, con2, times);
+			break;
+	}
+	uint32_t t3 = STM_TIM0;
+
+	__asm__ volatile("msr cpsr_c, %0" : : "r"(psr) : "memory");
+	if (out) {
+		out->level = level;
+		out->down_us = times[0] - t0;
+		out->wait_us = times[1] - times[0];
+		out->up_us = t3 - times[1];
+	}
+}
+
+uint32_t hal_clock_level_hz(enum hal_clock_level level) {
+	switch (level) {
+		case HAL_CLOCK_6M5:
+			return OSC_HZ / 4;
+		case HAL_CLOCK_52M:
+			return ahb_hz() / 4;
+		case HAL_CLOCK_104M:
+			return ahb_hz() / 2;
+		default:
+			return ahb_hz();
 	}
 }

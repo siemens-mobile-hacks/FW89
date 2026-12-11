@@ -10,6 +10,7 @@
 #include <hal/dsp.h>
 #include <hal/rf.h>
 #include <hal/tpu.h>
+#include <platform/cpu.h>
 
 #include "l1_internal.h"
 
@@ -277,11 +278,26 @@ void l1_sched_apply(struct gsm_l1_msg *m) {
 /* ---- the frame interrupt ---- */
 
 static unsigned int boot_frames;
+static enum cpu_level cpu_held;
+
+/* The scan, the synchronisation and a dedicated or packet channel keep the idle clock up (D70);
+ * the camp's idle frames don't, as on the stock (doc/hw/clocks.md fact 18). */
+static void cpu_hold(void) {
+	bool busy = l1.mode == L1_MODE_SCAN || l1.mode == L1_MODE_FBSB ||
+	            (l1.mode == L1_MODE_CAMP && (l1.dm || l1.pdch_tn != GSM_L1_PDCH_NONE));
+	enum cpu_level want = busy ? CPU_LEVEL_52M : CPU_LEVEL_6M5;
+
+	if (want != cpu_held) {
+		cpu_held = want;
+		cpu_request(CPU_CLIENT_L1, want);
+	}
+}
 
 static void on_frame(int irq, void *arg) {
 	(void)irq;
 	(void)arg;
 	l1_sched_frame();
+	cpu_hold();
 }
 
 /* Mid-frame (INT1): the camp's step, once the frame's bursts are decoded (l1_camp.c). */
@@ -423,4 +439,6 @@ void l1_sched_stop(void) {
 	hal_tpu_irq_enable(false);
 	hal_tpu_mid_irq_enable(false);
 	l1.mode = L1_MODE_OFF;
+	cpu_held = CPU_LEVEL_6M5;
+	cpu_request(CPU_CLIENT_L1, CPU_LEVEL_6M5);
 }

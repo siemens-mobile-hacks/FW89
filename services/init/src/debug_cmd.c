@@ -167,6 +167,8 @@ static const struct {
         {"decode", decode_cmd, false},
         {"media", media_cmd, false},
         {"power-info", power_info_cmd, false},
+        {"cpu-info", cpu_info_cmd, false},
+        {"governor", governor_cmd, false},
         {"poweroff", poweroff_cmd, false},
         {"time", time_cmd, false},
         {"wdt-hang", wdt_hang_cmd, false},

@@ -48,6 +48,14 @@ Trace names (trace-el71, trace-s75, gdb dumps) are defined in
 | 10 | The stock S75 stays at 104 MHz throughout boot; it never selects PHASE2. | s75 | trace-s75 (no fCPU 208 MHz line in 40 s) | verified (emulated) |
 | 11 | The stock firmware lowers the clock when idle: AHB → oscillator and CPU divider on (CPU 6.5 MHz), then back. This is power management, not part of the boot. | el71, s75 | trace (`fCPU: ... -> 6500000 Hz` at 2.95 s el71, 3.29 s s75) | verified (emulated) |
 | 12 | USART0's baud rate is derived from FPI1 (`lib/usart.c:32-40`). The boot ROM's 115200 baud setting (BG 0x0C, FDV 0x1D8 at 26 MHz) gives about 230 kBd once FPI1 is 52 MHz. | el71, s75 | bsp; [boot-handover.md](boot-handover.md) fact 14 | inference |
+| 13 | **The stock's idle switch** (step list under "Idle"), from TCM: write buffer drained; SDRAM into self-refresh (EBU_SDRMREF0 \|= SELFREN, poll SELFRENST, clear SELFREN); CGU_CON2 \|= 0x1370 (CPU_DIV 3 with CPU_DIV_EN, EBU_CLKSEL = AHB) when the word at 0x802C4+0x18 is set, else \|= 0x1300 (the divider only); CGU_CON1 &= ~0x00700000 (AHB_CLKSEL = BYPASS, the oscillator); write buffer drained, wait for interrupt; CGU_CON1, then CGU_CON2 back to their saved values; SDRAM out of self-refresh (SELFREX, poll SELFREXST, clear). Traced values: el71 (208 MHz) CON2 0x2000E123 → 0x2000F373, CON1 0x00420002 → 0x00020002; s75 (104 MHz) CON2 0x2000E073 → 0x2000F373, CON1 0x00220002 → 0x00020002; SDRMREF0 0x0A19 → 0x1A19 → 0x0A19, then 0x0E19 → 0x0A19 on both. | el71, s75, s68 | TCM dumps (gdb at 12 s): el71 0x1424–0x1524 (deep path PCs 0x146C–0x1490), s75 0x1448–0x1548 (PCs 0x1500–0x1520), s68 PCs 0x14E4/0x14FC; drain helper el71 A07FD154 (`mcr c7,c10,4` + three NOPs); trace-idle | verified (emulated) |
+| 14 | The idle level is CPU = 26 MHz / 4 = **6.5 MHz**, AHB = EBU = 26 MHz. CON1's FPI1 and fSYS fields and CON3 are not written: **fSYS, FPI1 and AHB_PER stay at PLL / 2 = 52 MHz**, FPI2 on the oscillator, the DSP on PHASE1 and the MS clock on the PLL; the PLL stays locked. Fact 11's "AHB → oscillator" changes no peripheral clock (table under "Idle"). | el71, s75, s68 | trace-idle (`fCPU`/`fAHB` lines only; no `fSYS` line at the switch); fact 13's values | verified (emulated) |
+| 15 | **Back to full speed before any handler:** the routine is entered with IRQ and FIQ masked (CPSR 0x600001DF at TCM 0x1424 on the el71, called from the idle task at A04D8070, which masks through A07FCA28). The wait for interrupt ends on the pending interrupt, the clock and SDRAM are restored, and the interrupt is taken after the caller unmasks. The IRQ entry restores nothing. | el71 | gdb breakpoint at 0x1424; Ghidra-free disassembly of A04D7F78–A04D8110, A07FCA28–A07FCA5C | verified (emulated) |
+| 16 | **A lighter idle** when the sleep-veto word (SDRAM 0xA8D956FC, the pointer at A04D6C18 + 0x4BC) has a bit of 0x1004: A04D7CF4 jumps to TCM 0x1420 instead. el71: a plain wait for interrupt at 208/104 MHz. s75: CON2 = (CON2 & ~0x1300) \| 0x1100 (CPU / 2 = 52 MHz) around the wait, no self-refresh (traced 278 times in 69 s). The word is set and cleared bitwise by A04D66C4/A04D66F8 and A04D6BC4/A04D6BE8; values seen 0x00000000–0x48582000 (bit 0x1000 often, bit 0x4 once). Which driver owns which bit is not identified. | el71, s75 | disassembly A04D7CF4–A04D7D10, A07FEBF4/A07FEBFC veneers, TCM 0x1420; gdb write watchpoint on 0xA8D956FC (90 s) | verified (emulated) |
+| 17 | The idle task picks a mode from the byte at 0x81030+0x54 (0–6): modes 2 and 5 take fact 13/16's switch; modes 3, 4 and 6 test SCCU_SLPCTRL and SCCU_REF (A054ED6C, A054EDB0) for the SCCU's sleep. In 69 s with the emulator's cell, the SCCU sees only SLPCTRL.REFEN toggling (0x21/0x20, about 4200 writes) and its one-time set-up; no oscillator-off sleep. | el71, s75 | disassembly A04D7F78–A04D8110; trace-idle (SCCU) | verified (emulated); the SCCU sleep itself not studied |
+| 18 | **Residency** (stock, 69 s from power-on, the emulator's cell): el71 83.6 % at 6.5 MHz (26 328 waits, median 1.78 ms, longest 4.13 ms); s75 80.8 % (median 0.81 ms, longest 4.11 ms); s68 67.5 % (45 s). No wait is longer than a TDMA frame (4.615 ms): the stock idles at 6.5 MHz between layer 1's frame interrupts, it holds no request for layer 1 while camped. | el71, s75, s68 | trace-idle, `fCPU` lines | verified (emulated) |
+| 19 | Switch times in the emulator: about 0.27 µs from self-refresh entry to the AHB switch and 0.15 µs from the AHB's return to the self-refresh exit. Emulated time is not cycle-accurate; there is no hardware value. | el71, s75 | trace-idle (EBU + CGU timestamps) | emulated only |
+| 20 | The stock el71 also changes the running clock: 208 MHz from 2.07 to 12.76 s and for 4 ms at 44.80 s (fact 8's sequence, PC A054E844), 104 MHz otherwise (CON1 = 0x00220002 at A054E790). | el71 | trace-idle | verified (emulated) |
 
 ## Sequence
 
@@ -92,6 +100,86 @@ watchdog is taken over, because the watchdog service needs a timestamp; FPI2 sta
 oscillator, so the STM runs at 1 MHz either way. USART0 is reprogrammed for 115200 baud at
 FPI1 = 52 MHz (BG 27, FDV 508) before the first output.
 
+## Idle
+
+**How it was captured (trace-idle):** stock EL71v45, S75v40 and S68v52 on copies, 70 s each:
+`pmb887x-emu --device siemens-<board> --fullflash <copy> --headless --trace 'CGU,SCU,GPTU*,STM'
+--trace-time` (and again with `'SCCU,EBU,CGU'`); TCM dumps and breakpoints with
+`... -- -gdb tcp:127.0.0.1:<port>` and `gdb-multiarch` (`dump binary memory tcm.bin 0 0x4000`,
+`break *0x1424`, `watch *(unsigned*)0xA8D956FC`). Emulator ef7555cf19 (qemu 96ef1208ad).
+
+**The stock's sequence** (fact 13), with IRQ and FIQ masked:
+1. Drain the write buffer (`mcr p15, 0, r0, c7, c10, 4`), three NOPs.
+2. EBU_SDRMREF0 |= SELFREN; wait for SELFRENST; clear SELFREN.
+3. CGU_CON2 |= CPU_DIV_EN | CPU_DIV(3), and EBU_CLKSEL = AHB if the EBU is on the PLL.
+4. CGU_CON1.AHB_CLKSEL = BYPASS. **CPU 6.5 MHz, AHB and EBU 26 MHz.**
+5. Drain the write buffer, wait for interrupt.
+6. CGU_CON1, then CGU_CON2 back. **Full speed.**
+7. EBU_SDRMREF0 |= SELFREX; wait for SELFREXST; clear SELFREX.
+
+Between 2 and 7 nothing touches SDRAM or the flash: the stock runs it from TCM. For one
+instruction after step 3 (and before the last store of step 6) the EBU is on the AHB at its fast
+rate, with SDRAM in self-refresh.
+
+**Clock dependencies.** Module clocks and buses from the bsp's `lib/data/pmb8876.cfg` (columns 5
+and 6), sources from FW89's state after `hal_boot_early()` (D65):
+
+| Domain | Running (FW89) | At 6.5 MHz | What hangs off it | Changes? |
+|---|---|---|---|---|
+| CPU | AHB = 208 MHz | AHB / 4 = 6.5 MHz | the code; the DSP's and layer 1's interrupt handlers | yes: only while waiting, never in a handler (fact 15) |
+| AHB | PHASE2, 208 MHz | oscillator, 26 MHz | CPU bus, SRAM, VIC; DMAC (ML-AHB) | yes |
+| EBU | PLL, 104 MHz | AHB, 26 MHz | NOR flash, SDRAM, the SDRAM refresh counter (REFRESHC 0x19 × 64 EBU clocks) | yes: SDRAM is in self-refresh, nothing reads the flash |
+| SDRAM | auto refresh | self-refresh | everything in SDRAM, every DMA transfer to or from it | no access possible: a running DMA transfer forbids the level |
+| fSYS (FPI3) | PLL / 2, 52 MHz | the same | EBU, ADC, AFC, TPU (layer 1's frame timer), GPRSCU, MMICIF | no |
+| FPI1 | PLL / 2, 52 MHz | the same | USART0/1 baud rate, SSC, SIM, USB's bus side | no |
+| AHB_PER | PLL / 2, 52 MHz | the same | DIF (the display bus), I2C (PMIC, audio), MMCI/MCI, USIF, CIF | no |
+| FPI2 | oscillator, 26 MHz | the same | STM (time, D47), GPTU0 (the tick, its rate measured at start), GPTU1, CAPCOM, GPIO, SCU, CGU, RTC, keypad | no |
+| DSP | PHASE1, 138.67 MHz | the same | the DSP: PCM playback, the radio's DSP side | no |
+| MS | PLL, 104 MHz (with layer 1) | the same | the modulator | no |
+| CLK48M, MMCI clock | as set | the same | USB, the card's bus clock | no |
+| 32 kHz | the crystal, AFC32K | the same | RTC, SCCU, the S75 W2182's CLK32 | no |
+| PLL | locked, 104 MHz | the same | every PLL / 2 domain, PHASE1/2 | no |
+
+**The rule:** an idle switch changes only CGU_CON2.CPU_DIV(_EN), CGU_CON1.AHB_CLKSEL and
+CGU_CON2.EBU_CLKSEL; the last two only with SDRAM in self-refresh, no DMA channel running and
+no flash access. Everything clocked from the PLL's divider or the oscillator keeps its rate, so no
+baud rate, I2C or MMCI timing, tick or display bus changes, and nothing has to be re-derived.
+
+**FW89 (D70):** `hal_clock_wait()` (hal/src/boot/clock.c) is steps 1-7 as one asm block in
+`.ramfunc` (SRAM; NuttX's page tables are in SRAM too, so a TLB walk touches no SDRAM). FW89's
+CON2 has EBU_CLKSEL = PLL (D65), so step 3 is the el71's 0x1370 form on every board. The stock's
+jump to a cache-line-aligned wait instruction in TCM (0x1400–0x1418) is not copied: FW89's code
+is in SRAM, not TCM, and why the stock does it is not known. Other levels, for requests (fact 16):
+52 MHz (CPU / 4) and 104 MHz (CPU / 2) change only the divider, as the stock S75's light idle;
+208 MHz is a plain wait, as the stock EL71's. The 6.5 MHz level falls back to 52 MHz while
+DMAC_EN_CHAN shows a running channel (the display's and the card's DMA): FW89 checks the
+hardware where the stock has its veto word.
+
+**Hardware check for the owner** (D70; the emulator models neither current nor self-refresh,
+[../emu-gaps/2026-12-10-sdram-self-refresh.md](../emu-gaps/2026-12-10-sdram-self-refresh.md)):
+1. Charge the phone full, take the charger off and let it rest for 15 minutes.
+2. Boot the image (RAM boot from the kit, or the flashed debug image), no SIM card needed. Close
+   the kit's terminal session except for the console.
+3. `fw89 governor off`, then `fw89 powerd status`: note `mv=` and `percent=`. Leave the phone on
+   the home screen until `screen=off` (the backlight's timeout), then untouched for **2 hours**.
+4. `fw89 powerd status` again (note `mv=`, `percent=`) and `fw89 cpu-info` (with the governor
+   off, `switches=0`).
+5. Recharge full, rest 15 minutes, boot again, and repeat 3-4 with `fw89 governor on`.
+   `fw89 cpu-info` at the end should show most of the time at `level=6.5`.
+6. Compare the two drops (mV and percent over the same 2 h, from the same full charge). Doing
+   "on" first one day and "off" first the next cancels the battery's own drift.
+
+**What to expect:** with the governor on, a smaller drop. The size isn't known: there is no
+current figure for a PMB8876 at 208 MHz in WFI against 6.5 MHz with SDRAM in self-refresh. A
+difference below 10 mV or one percent over 2 h is within the gauge's noise; then run 4 hours.
+A hang or a reset during step 5, or wrong colours or garbage on the screen when it lights again,
+point at the self-refresh or the EBU switch: report the console log.
+
+**Only on hardware:** the current saved; that SDRAM keeps its contents across self-refresh
+with the EBU at 26 MHz (the emulator never forgets); the real switch times (cpu-info's
+`worst_down_us`/`worst_up_us`; the emulator reports 0-1 µs); the S75 and S68 at this level from
+FW89's 208 MHz (their stock switches from 104 MHz).
+
 ## Compared with the bsp (flasher89, validated on hardware)
 
 | Point | Stock firmware | bsp `loaders/flasher89/src/clocks.c` |
@@ -113,5 +201,8 @@ FPI1 = 52 MHz (BG 27, FDV 508) before the first output.
   architecture and does it from SRAM.
 - The meaning of the SCU_EBUCLC1/EBUCLC2 bits beyond "bit 0 requests, bit 4 is ready". Both work
   (stock, bsp); the difference between them is unknown.
+- Which stock drivers set which bits of the sleep-veto word (fact 16), and the SCCU sleep of the
+  idle task's modes 3, 4 and 6 (fact 17), which the 69 s traces never entered.
+- Why the stock's wait instruction is reached through a jump to TCM 0x1400 (fact 13's step 5).
 - Whether the S75 hardware runs reliably at 208 MHz. Its stock firmware never uses it; the owner
   says it does, and FW89 runs it there (D65).

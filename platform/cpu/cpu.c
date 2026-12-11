@@ -1,0 +1,74 @@
+/* SPDX-License-Identifier: MIT */
+/* The governor on hal/clock (D70). */
+#include <hal/clock.h>
+#include <hal/os.h>
+#include <platform/cpu.h>
+
+#include "cpu_policy.h"
+
+_Static_assert((int)CPU_LEVEL_6M5 == (int)HAL_CLOCK_6M5 && (int)CPU_LEVEL_52M == (int)HAL_CLOCK_52M &&
+                (int)CPU_LEVEL_104M == (int)HAL_CLOCK_104M &&
+                (int)CPU_LEVEL_208M == (int)HAL_CLOCK_208M && (int)CPU_LEVELS == (int)HAL_CLOCK_LEVELS,
+        "platform/cpu.h's levels are hal/clock.h's");
+
+static struct cpu_policy g_policy;
+static bool g_ready;
+
+static void ready(void) {
+	if (!g_ready) {
+		cpu_policy_init(&g_policy, hal_time_us());
+		g_ready = true;
+	}
+}
+
+void cpu_request(enum cpu_client client, enum cpu_level min) {
+	hal_irqstate_t state = hal_irq_save();
+
+	ready();
+	cpu_policy_request(&g_policy, client, min);
+	hal_irq_restore(state);
+}
+
+void cpu_governor_set(bool on) {
+	hal_irqstate_t state = hal_irq_save();
+
+	ready();
+	g_policy.on = on;
+	hal_irq_restore(state);
+}
+
+bool cpu_governor_on(void) {
+	return !g_ready || g_policy.on;
+}
+
+void cpu_stats(struct cpu_stats *out) {
+	hal_irqstate_t state = hal_irq_save();
+
+	ready();
+	*out = g_policy.stats;
+	for (int i = 0; i < CPU_CLIENTS; i++)
+		out->request[i] = g_policy.request[i];
+	out->on = g_policy.on;
+	out->now_us = hal_time_us();
+	hal_irq_restore(state);
+}
+
+void cpu_stats_reset(void) {
+	hal_irqstate_t state = hal_irq_save();
+
+	ready();
+	cpu_policy_reset(&g_policy, hal_time_us());
+	hal_irq_restore(state);
+}
+
+uint32_t cpu_level_hz(enum cpu_level level) {
+	return hal_clock_level_hz((enum hal_clock_level)level);
+}
+
+void cpu_idle(void) {
+	struct hal_clock_wait w;
+
+	ready();
+	hal_clock_wait((enum hal_clock_level)cpu_policy_level(&g_policy), &w);
+	cpu_policy_account(&g_policy, (enum cpu_level)w.level, w.down_us, w.wait_us, w.up_us);
+}

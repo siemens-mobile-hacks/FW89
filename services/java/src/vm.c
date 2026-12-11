@@ -30,6 +30,7 @@
 #include <jvm.h>
 #include <jvmspi.h>
 #include <sni.h>
+#include <platform/cpu.h>
 
 #include "java/java.h"
 #include "java_internal.h"
@@ -385,6 +386,8 @@ int vm_run(struct bus *bus, const char *path, const char *main) {
 	JVM_Initialize();
 	JVM_SetConfig(JVM_CONFIG_SLAVE_MODE, KNI_TRUE);
 	JVM_SetConfig(JVM_CONFIG_HEAP_CAPACITY, heap);
+	/* While a suite runs, idle keeps SDRAM and the PLL clocks (D70). */
+	cpu_request(CPU_CLIENT_JAVA, CPU_LEVEL_52M);
 	{
 		struct vm_body body = {.classpath = classpath, .main = main, .midlet = midlet,
 		                       .argv = argv, .code = -EIO};
@@ -399,6 +402,7 @@ int vm_run(struct bus *bus, const char *path, const char *main) {
 				(void)guarded(cleanup_main, &body, &thread);
 		}
 	}
+	cpu_request(CPU_CLIENT_JAVA, CPU_LEVEL_6M5);
 out:
 	clock_gettime(CLOCK_MONOTONIC, &end);
 	vm_last_ms = (uint32_t)(end.tv_sec - start.tv_sec) * 1000u + end.tv_nsec / 1000000u -

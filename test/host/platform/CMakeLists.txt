@@ -124,6 +124,16 @@ target_compile_options(test_sd PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wshadow 
 target_link_options(test_sd PRIVATE ${FW89_PLATFORM_SANITIZE})
 add_test(NAME platform.test_sd COMMAND test_sd)
 
+# platform/cpu's governor policy (D70): no board dependency, built once.
+add_executable(test_cpu test_cpu.c "${FW89_ROOT}/platform/cpu/cpu_policy.c")
+set_target_properties(test_cpu PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+target_include_directories(test_cpu PRIVATE "${FW89_ROOT}/platform/include"
+	"${FW89_ROOT}/platform/cpu")
+target_compile_options(test_cpu PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wshadow -Werror
+	${FW89_PLATFORM_SANITIZE})
+target_link_options(test_cpu PRIVATE ${FW89_PLATFORM_SANITIZE})
+add_test(NAME platform.test_cpu COMMAND test_cpu)
+
 # The DSP FLAC decoder's committed header matches dsp/flac/flac.asm (dsp/flac/gen.py); skipped
 # without the Teakra tools (dsp/tools/build-teakra.sh).
 add_test(NAME dsp.flac_code_check COMMAND "${FW89_PYTHON}" "${FW89_ROOT}/dsp/flac/gen.py" --check)

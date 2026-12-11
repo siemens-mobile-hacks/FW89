@@ -13,6 +13,7 @@
 
 #include <platform/accessory.h>
 #include <platform/audio_route.h>
+#include <platform/cpu.h>
 #include <platform/dsp.h>
 
 #include "audiod/decoder.h"
@@ -33,7 +34,12 @@ static int o_start(void *ctx, unsigned int rate, unsigned int output, unsigned i
 	};
 
 	(void)ctx;
-	return dsp_pcm_start(&c);
+	/* While the DSP plays, idle keeps SDRAM and the PLL clocks (D70). */
+	cpu_request(CPU_CLIENT_AUDIO, CPU_LEVEL_52M);
+	int err = dsp_pcm_start(&c);
+	if (err)
+		cpu_request(CPU_CLIENT_AUDIO, CPU_LEVEL_6M5);
+	return err;
 }
 
 static size_t o_block(void *ctx) {
@@ -53,7 +59,9 @@ static int o_volume(void *ctx, unsigned int step) {
 
 static int o_stop(void *ctx) {
 	(void)ctx;
-	return dsp_pcm_stop();
+	int err = dsp_pcm_stop();
+	cpu_request(CPU_CLIENT_AUDIO, CPU_LEVEL_6M5);
+	return err;
 }
 
 static const struct player_out_ops dsp_ops = {

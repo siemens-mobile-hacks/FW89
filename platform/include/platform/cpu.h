@@ -1,0 +1,59 @@
+/* SPDX-License-Identifier: MIT */
+/*
+ * The CPU clock governor (D70, doc/hw/clocks.md "Idle"). The CPU runs at 208 MHz; the idle
+ * thread waits for interrupts at the lowest level allowed and is back at 208 MHz before any
+ * interrupt handler runs. A service that needs a higher level while idle holds a request; the
+ * highest request wins. Internal to the firmware: not in the SDK.
+ */
+#pragma once
+
+#include <stdbool.h>
+#include <stdint.h>
+
+/* The idle levels, lowest first (hal/clock.h's). */
+enum cpu_level {
+	CPU_LEVEL_6M5,
+	CPU_LEVEL_52M,
+	CPU_LEVEL_104M,
+	CPU_LEVEL_208M,
+	CPU_LEVELS
+};
+
+enum cpu_client {
+	CPU_CLIENT_AUDIO,
+	CPU_CLIENT_L1,
+	CPU_CLIENT_JAVA,
+	CPU_CLIENTS
+};
+
+/* The client's minimum idle level; CPU_LEVEL_6M5 drops its request. Any thread. */
+void cpu_request(enum cpu_client client, enum cpu_level min);
+
+/* The runtime switch: off, the idle thread waits at 208 MHz as before the governor. */
+void cpu_governor_set(bool on);
+bool cpu_governor_on(void);
+
+struct cpu_level_stats {
+	uint64_t wait_us; /* time waiting for an interrupt at this level */
+	uint32_t waits;
+	uint32_t worst_down_us; /* from the idle call to the wait */
+	uint32_t worst_up_us;   /* from the wake to 208 MHz */
+};
+
+struct cpu_stats {
+	uint64_t since_us; /* hal_time_us() when the counts started */
+	uint64_t now_us;
+	struct cpu_level_stats level[CPU_LEVELS];
+	uint32_t switches; /* waits below 208 MHz: each is a switch down and one up */
+	uint8_t request[CPU_CLIENTS];
+	bool on;
+};
+
+void cpu_stats(struct cpu_stats *out);
+void cpu_stats_reset(void);
+uint32_t cpu_level_hz(enum cpu_level level);
+const char *cpu_level_name(enum cpu_level level);
+const char *cpu_client_name(enum cpu_client client);
+
+/* The idle thread's body, from os/, with IRQ masked. */
+void cpu_idle(void);
