@@ -84,14 +84,21 @@ def fixtures(prefix=""):
 
 
 class Decoder:
-    def __init__(self, cmd):
+    def __init__(self, cmd, short_paths=False):
         self.cmd = cmd
+        # newlib's semihosting start-up (rdimon) reads at most 255 bytes of command line: the
+        # ARM build gets no arguments at all from a deep checkout unless its paths are short.
+        self.short_paths = short_paths
 
     def run(self, path, *args, pcm=True):
         """Runs pcmdec; returns its JSON and the PCM as (frames, channels) int16."""
         out = WORK / f"out-{os.getpid()}.raw"
         cmd = self.cmd + (["-o", str(out)] if pcm else []) + [str(a) for a in args] + [str(path)]
-        r = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
+        cwd = None
+        if self.short_paths:
+            cwd = WORK
+            cmd = [cmd[0]] + [os.path.relpath(a, WORK) if os.path.isabs(a) else a for a in cmd[1:]]
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=600, cwd=cwd)
         if r.returncode != 0:
             raise AssertionError(f"{' '.join(cmd)}: exit {r.returncode}\n{r.stderr[-3000:]}")
         info = json.loads(r.stdout)
@@ -272,7 +279,7 @@ class HostAccuracy(Accuracy, unittest.TestCase):
 
 @unittest.skipUnless(PCMDEC_ARM and QEMU_ARM, "ARM build or qemu-arm missing")
 class ArmAccuracy(Accuracy, unittest.TestCase):
-    decoder = Decoder([QEMU_ARM or "qemu-arm", PCMDEC_ARM or ""])
+    decoder = Decoder([QEMU_ARM or "qemu-arm", PCMDEC_ARM or ""], short_paths=True)
     has_ps = True
 
 
