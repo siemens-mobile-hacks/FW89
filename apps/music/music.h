@@ -49,6 +49,11 @@ struct music {
 	int cover_edge;
 	uint16_t *cover; /* player size, square */
 	int eq_before;   /* the equalizer screen restores it on Back */
+	/* Left or right held on Now playing: its role while down, and whether the hold is scrubbing
+	   (the shown position is scrub_ms; the release seeks there instead of changing the song). */
+	uint8_t lr_role;
+	bool scrubbing;
+	uint32_t scrub_ms, scrub_track;
 };
 
 /* A list screen's context: a view of the library. */

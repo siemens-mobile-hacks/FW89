@@ -68,6 +68,13 @@ LAG_PRESSES = 3
 LAG_MAX_MS = 1000
 LAG_AFTER_PLAYING_MS = 150
 LAG_LINE = re.compile(r'lag: next ([^\r\n]*) ms rebuilds (\d+) frames (\d+)')
+# A 1 s hold gives about 4 repeats of 2 s (repeats every 150 ms after 500 ms, platform/input);
+# the samples are 17-20 s long.
+SEEK_HOLD_MS = 1000
+SEEK_END_HOLD_MS = 4000
+SEEK_MIN_GAIN_MS = 5000
+SEEK_SLACK_MS = 3000  # playback goes on between the key and the status
+SEEK_SETTLE_S = 1.5   # the seek happens at the release; audiod applies it in its own time
 
 
 def run(cmd, **kw):
@@ -116,6 +123,9 @@ class Phone(at.Phone):
             return None
         return {'state': st.group(1), 'pos': int(st.group(2)), 'dur': int(st.group(3)),
                 'track': int(st.group(4)), 'format': int(fm.group(1)), 'rate': int(fm.group(2))}
+
+    def hold(self, role, ms):
+        return at.emu('key', self.name, f'{self.keys[role]}:{ms}')
 
     def media_status(self):
         m = STATUS.search(self.cmd('fw89 media status', r'media: status songs=[^\r\n]*' + at.NL,
@@ -327,6 +337,69 @@ def lag_run(a, flash, failures):
         at.emu('stop', name)
 
 
+def seek_run(a, flash, failures):
+    """Left and Right held in Now playing: the song seeks (2 s per repeat at first) and stays."""
+    name = f'{a.name}-seek'
+    ph = Phone(name, a.board)
+    try:
+        if not start(name, a.board, flash):
+            failures.append('seek: no "fw89_main: ui" at boot')
+            return
+        if not ph.wait_library(1):
+            failures.append('seek: no library')
+            return
+        for role in ('soft_left', 'center', 'center'):  # Music, Songs, the first song
+            ph.key(role)
+            time.sleep(1.5)
+        time.sleep(2)
+        before = ph.status()
+        if not before or before['state'] != 'playing':
+            failures.append(f'seek: nothing playing ({before})')
+            return
+        # Back first, so the samples (17-20 s) have room for the steps after it.
+        ph.hold('left', SEEK_HOLD_MS)
+        time.sleep(SEEK_SETTLE_S)
+        first = ph.status()
+        print(f'seek: left held {SEEK_HOLD_MS} ms: {before["pos"]} -> {first and first["pos"]} ms')
+        if not first or first['track'] != before['track']:
+            failures.append(f'seek: left held changed the track ({before} -> {first})')
+            return
+        if first['pos'] > SEEK_SLACK_MS:
+            failures.append(f'seek: left held from {before["pos"]} ms left it at {first["pos"]}')
+        before = first
+        ph.hold('right', SEEK_HOLD_MS)
+        time.sleep(SEEK_SETTLE_S)
+        fwd = ph.status()
+        print(f'seek: right held {SEEK_HOLD_MS} ms: {before["pos"]} -> {fwd and fwd["pos"]} ms '
+              f'of {before["dur"]}')
+        if not fwd or fwd['track'] != before['track']:
+            failures.append(f'seek: right held changed the track ({before} -> {fwd})')
+            return
+        if fwd['pos'] < before['pos'] + SEEK_MIN_GAIN_MS:
+            failures.append(f'seek: right held reached {fwd["pos"]} ms from {before["pos"]}')
+        ph.hold('left', SEEK_HOLD_MS)
+        time.sleep(SEEK_SETTLE_S)
+        back = ph.status()
+        print(f'seek: left held {SEEK_HOLD_MS} ms: {fwd["pos"]} -> {back and back["pos"]} ms')
+        if not back or back['track'] != before['track']:
+            failures.append(f'seek: left held changed the track ({fwd} -> {back})')
+            return
+        if back['pos'] > fwd['pos'] - SEEK_MIN_GAIN_MS + SEEK_SLACK_MS:
+            failures.append(f'seek: left held went back only to {back["pos"]} ms from '
+                            f'{fwd["pos"]}')
+        # Held to the end: it stops a second short, so the song doesn't change under the key.
+        ph.hold('right', SEEK_END_HOLD_MS)
+        end = ph.status()
+        print(f'seek: right held {SEEK_END_HOLD_MS} ms: {back["pos"]} -> {end and end["pos"]} ms '
+              f'of {back["dur"]}')
+        if not end or end['track'] != before['track'] and end['pos'] > SEEK_SLACK_MS:
+            failures.append(f'seek: right held to the end: {end}')
+        elif end['track'] == before['track'] and end['pos'] < before['dur'] - 1000 - SEEK_SLACK_MS:
+            failures.append(f'seek: right held to the end stopped at {end["pos"]} ms')
+    finally:
+        at.emu('stop', name)
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument('--board', required=True, choices=['el71', 's75'])
@@ -336,7 +409,8 @@ def main():
                    help='use the existing image and host tools (build/host)')
     p.add_argument('--update-goldens', action='store_true',
                    help='write the walk\'s screenshots as the goldens')
-    p.add_argument('--only', choices=['play', 'ui', 'lag'], help='run one of the instances')
+    p.add_argument('--only', choices=['play', 'ui', 'lag', 'seek'],
+                   help='run one of the instances')
     a = p.parse_args()
     a.name = a.name or f'player-test-{a.board}'
     base = a.base or os.environ.get(f'FW89_FULLFLASH_{a.board.upper()}')
@@ -364,6 +438,8 @@ def main():
         ui_run(a, flash, card, {**refs, **card_refs}, failures)
     if a.only in (None, 'lag'):
         lag_run(a, flash, failures)
+    if a.only in (None, 'seek'):
+        seek_run(a, flash, failures)
     for f in failures:
         print(f'FAIL {a.board}: {f}')
     print(f'{"PASS" if not failures else "FAIL"} {a.board}: player-test')

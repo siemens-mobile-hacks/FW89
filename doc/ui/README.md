@@ -177,7 +177,7 @@ status line, and scrolls when loadable apps arrive after v1.
 
 | Id | Screen | Keys |
 |---|---|---|
-| `now-playing` | Cover (56/128 px; a placeholder note when there is no art), queue position, format and bitrate, shuffle and repeat icons (accent when on), EQ preset; title (scrolls), artist, album; progress bar, elapsed and total time | Centre: play/pause. Left/Right: previous (restart after 3 s) / next. Up/Down: volume. Left softkey: options. 1: Library. 2: Queue |
+| `now-playing` | Cover (56/128 px; a placeholder note when there is no art), queue position, format and bitrate, shuffle and repeat icons (accent when on), EQ preset; title (scrolls), artist, album; progress bar, elapsed and total time | Centre: play/pause. Left/Right: previous (restart after 3 s) / next, at the release; held, they rewind / fast-forward: the time and bar move while held (2 s per repeat, 5 s after 3 s held, 10 s after 6 s; forward stops 1 s short of the end) and one seek happens at the release. Up/Down: volume. Left softkey: options. 1: Library. 2: Queue |
 | `now-playing-volume` | Volume overlay (15 steps), and a song without cover art | – |
 | `player-options` | Options sheet: Library, Queue, Shuffle (On/Off), Repeat (Off/All/One), Equalizer, Go to album, Song info. Shuffle and Repeat change in place | Up/Down, centre or left softkey chooses, 1–9 |
 | `equalizer` | Curve of the focused preset over 60 Hz–14 kHz; radio list Flat, Bass, Treble, Vocal, Rock, Pop, Jazz, Classical | Moving previews; centre keeps; Back restores |

@@ -114,6 +114,8 @@ static void refresh(struct music *m) {
 static uint32_t elapsed(const struct music *m) {
 	if (m->switching)
 		return 0;
+	if (m->scrubbing)
+		return m->scrub_ms;
 	return m->play.state != FW89_PLAY_STOPPED ? m->play.position_ms : m->now.position_ms;
 }
 
@@ -172,6 +174,9 @@ static bool now_update(struct music *m, fw89_screen *s, bool cover_changed) {
 static void now_build(fw89_screen *s) {
 	struct music *m = music_of(s);
 	char buf[80], key[32];
+	/* Shown afresh: a hold that started before can't end here, its release went elsewhere. */
+	if (m->front != s)
+		m->scrubbing = false, m->lr_role = 0;
 	music_built(s, MK_NOW);
 	m->el_pos = m->el_bar = m->el_dur = m->el_of = m->el_fmt = -1;
 	if (!m->have_song) {
@@ -314,9 +319,70 @@ static void options(fw89_screen *s, unsigned focus) {
 	        options_chosen);
 }
 
+/* A held key's scrub step: 2 s per repeat (every 150 ms, so about 13x), 5 s after 3 s held,
+   10 s after 6 s. */
+static uint32_t scrub_step_ms(unsigned repeats) {
+	return repeats < 20 ? 2000 : repeats < 40 ? 5000 : 10000;
+}
+
+/* Moves the shown position only: one seek at the release, so slow seeks never pile up. */
+static void scrub(struct music *m, fw89_screen *s, bool forward, unsigned repeats) {
+	if (!m->scrubbing) {
+		struct fw89_playback p;
+		if (m->switching || fw89_audio_state(&p) != 0 || p.state == FW89_PLAY_STOPPED)
+			return;
+		m->play = p;
+		m->scrubbing = true;
+		m->scrub_ms = p.position_ms;
+		m->scrub_track = p.track;
+	}
+	uint32_t step = scrub_step_ms(repeats), d = duration(m);
+	if (forward) {
+		/* A second short of the end, so the release doesn't land in the next song. */
+		uint32_t last = d > 1000 ? d - 1000 : 0;
+		m->scrub_ms = d && m->scrub_ms + step > last ? (last > m->scrub_ms ? last : m->scrub_ms)
+		                                            : m->scrub_ms + step;
+	} else {
+		m->scrub_ms = m->scrub_ms > step ? m->scrub_ms - step : 0;
+	}
+	now_times(m, s);
+}
+
+static void scrub_end(struct music *m, fw89_screen *s) {
+	struct fw89_playback p;
+	m->scrubbing = false;
+	/* The song may have changed under the key (its end, or another app): then nothing seeks. */
+	if (fw89_audio_state(&p) == 0 && p.track == m->scrub_track && p.state != FW89_PLAY_STOPPED &&
+	        fw89_audio_seek(m->scrub_ms) == 0) {
+		m->play = p;
+		m->play.position_ms = m->scrub_ms;
+	}
+	now_times(m, s);
+}
+
 static bool now_key(fw89_screen *s, const struct fw89_key *k) {
 	struct music *m = music_of(s);
 	bool press = k->type == FW89_KEY_PRESS;
+	if (k->role == FW89_ROLE_LEFT || k->role == FW89_ROLE_RIGHT) {
+		bool forward = k->role == FW89_ROLE_RIGHT;
+		/* A short press changes the song at its release; a held one seeks instead. */
+		if (press) {
+			m->lr_role = k->role;
+			m->scrubbing = false;
+		} else if (k->type == FW89_KEY_REPEAT && m->lr_role == k->role) {
+			if (m->have_song)
+				scrub(m, s, forward, k->count);
+		} else if (k->type == FW89_KEY_RELEASE && m->lr_role == k->role) {
+			if (m->scrubbing)
+				scrub_end(m, s);
+			else
+				switch_song(m, forward);
+			m->lr_role = 0;
+		} else {
+			return false;
+		}
+		return true;
+	}
 	if (k->type != FW89_KEY_PRESS && k->type != FW89_KEY_REPEAT)
 		return false;
 	switch (k->role) {
@@ -330,11 +396,6 @@ static bool now_key(fw89_screen *s, const struct fw89_key *k) {
 		case FW89_ROLE_CENTER:
 			if (press && m->have_song)
 				fw89_media_play_pause();
-			return true;
-		case FW89_ROLE_LEFT:
-		case FW89_ROLE_RIGHT:
-			if (press)
-				switch_song(m, k->role == FW89_ROLE_RIGHT);
 			return true;
 		case FW89_ROLE_SOFT_LEFT:
 			if (press)
