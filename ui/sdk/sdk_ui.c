@@ -337,6 +337,10 @@ static bool card_in(const struct bus_msg *m) {
 /* notify: after start, with the screens built. */
 static void battery_in(const struct powerd_battery *b, bool notify) {
 	ui_power.mv = b->mv;
+	bool cleared = ui_power.alert == POWERD_ALERT_EMPTY && b->alert != POWERD_ALERT_EMPTY;
+	ui_power.alert = b->alert;
+	if (cleared)
+		ui_power_empty_cleared();
 	if (ui_power.batt_override)
 		return;
 	bool was = ui_status.charging;

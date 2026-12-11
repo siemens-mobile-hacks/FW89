@@ -934,6 +934,16 @@ void ui_power_alert(int alert, int value) {
 		ui_sysmodal_show(UI_SYS_LOW_BATTERY, value);
 }
 
+void ui_power_empty_cleared(void) {
+	if (ui_power.pending_alert == POWERD_ALERT_EMPTY)
+		ui_power.pending_alert = 0;
+	if (ui_sysmodal_get() == UI_SYS_BATTERY_EMPTY) {
+		if (ui_test.trace)
+			printf("ui: battery-empty cancelled\n");
+		ui_sysmodal_close();
+	}
+}
+
 void ui_power_switched_on(void) {
 	ui_power.charge_mode = false;
 	if (ui_sysmodal_get() == UI_SYS_CHARGING)

@@ -32,6 +32,8 @@
  *   svc telephony refuse ERRNO|0  from now on the stand-in answers the call requests with
  *                        -ERRNO (ENETDOWN, ENETUNREACH, ENOTCONN), or 0 again
  *   saw TEXT             the stand-in's next request must be TEXT ("dial 8916", "hangup", ...)
+ *   powerd battery PERCENT none|low|empty [charging]  powerd's battery event, as it publishes it
+ *   powerd alert low|empty                            powerd's alert event (empty: the countdown)
  * The screen is written to OUT/<P>NAME.png either way. Exit status 1 on any mismatch.
  * Every SDK function is linked in through the API table (sdk/fw89_api_table.h).
  */
@@ -55,6 +57,7 @@
 #include "telephony/telephony.h"
 #include "lodepng.h"
 #include "lvgl.h"
+#include "powerd/powerd.h"
 #include "ui/core.h"
 #include "ui/port.h"
 #include "ui_assert.h"
@@ -492,6 +495,35 @@ int main(int argc, char *argv[]) {
 				         text);
 				fail(walk, lineno, msg);
 			}
+		} else if (!strcmp(av[0], "powerd") && ac >= 3) {
+			static const char *const alerts[] = {"none", "low", "empty"};
+			const char *name = !strcmp(av[1], "battery") && ac >= 4 ? av[3] : av[2];
+			struct bus_msg m = {.h = {.sender = BUS_EP_POWERD, .kind = BUS_K_EVENT}};
+			uint8_t alert = 0;
+
+			while (alert < 3 && strcmp(name, alerts[alert]))
+				alert++;
+			if (alert == 3) {
+				fail(walk, lineno, "unknown alert");
+			} else if (!strcmp(av[1], "battery") && ac >= 4) {
+				struct powerd_battery b = {
+				        .mv = 3700,
+				        .percent = (uint8_t)strtoul(av[2], NULL, 10),
+				        .alert = alert,
+				        .charging = ac == 5 && !strcmp(av[4], "charging"),
+				};
+				m.h.type = POWERD_EVT_BATTERY;
+				memcpy(m.data, &b, sizeof(b));
+				ui_sdk_bus_in(&m);
+			} else if (!strcmp(av[1], "alert") && alert) {
+				struct powerd_alert a = {.alert = alert, .seconds = POWERD_EMPTY_COUNTDOWN_S};
+				m.h.type = POWERD_EVT_ALERT;
+				memcpy(m.data, &a, sizeof(a));
+				ui_sdk_bus_in(&m);
+			} else {
+				fail(walk, lineno, "bad powerd line");
+			}
+			advance(100);
 		} else if (!strcmp(av[0], "wait") && ac == 2) {
 			uint32_t ms = (uint32_t)strtoul(av[1], NULL, 10);
 			advance(ms);

@@ -466,6 +466,7 @@ struct ui_power {
 	bool starting;     /* the services are still starting (ui/port): the boot screen stays */
 	int pending_alert; /* enum powerd_alert_id that came before the boot screen closed, or 0 */
 	int pending_value;
+	uint8_t alert; /* enum powerd_alert_id: the level's state in powerd's last battery event */
 };
 extern struct ui_power ui_power;
 /* A key: tells powerd, returns false if it only woke the screen. */
@@ -480,6 +481,9 @@ bool ui_power_lit(void);
 /* powerd's events, handled by the app manager and the system layer. */
 void ui_autolock(void);
 void ui_power_alert(int alert, int value);
+/* powerd's battery is no longer empty (a charger, a recovered or faked voltage): the countdown
+ * stops. */
+void ui_power_empty_cleared(void);
 void ui_power_switched_on(void);
 void ui_power_shutdown_shown(void);
 /* Shows the alert kept while the boot screen was up. */

@@ -1,0 +1,29 @@
+# SPDX-License-Identifier: MIT
+#
+# The battery-empty countdown follows powerd's alert (doc/powerd.md, "Alerts and switch-off"):
+# it stops when powerd's battery event no longer says empty (the voltage back above the cut-off,
+# a faked value, a charger), and switches off when it stays. Host only (test/host/ui/runner.c,
+# ctest ui.battery.<board>): powerd's events are handed to the UI as powerd publishes them.
+cfg noanim=1 hold=0 clock=09:05 date=2026-12-07 lang=en theme=dark
+expect home
+powerd battery 3 empty
+powerd alert empty
+expect home+batteryempty
+wait 3000
+powerd battery 3 low              # back above the cut-off
+expect home
+wait 12000
+expect home                       # no switch-off
+powerd battery 0 empty
+powerd alert empty
+expect home+batteryempty
+wait 2000
+powerd battery 0 none charging    # a charger
+expect home+toast
+wait 12000
+expect home
+powerd battery 0 empty            # unplugged, still empty: this time it switches off
+powerd alert empty
+expect home+batteryempty+toast    # and the "charger unplugged" toast
+wait 11000
+expect home+shutdown

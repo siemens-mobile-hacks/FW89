@@ -306,7 +306,7 @@ EL71's, as facts from its firmware (the addresses are below, under *Letters*).
   while the screen is lit.
 - `low-battery` comes again every 5 minutes while the level stays at or below 10 % (powerd); an
   alert that comes during the boot screen waits for it to close.
-| `battery-empty` | Dialog at 3 %: "Switching off in N s", counting down, then shutdown; plugging in the charger cancels it | – |
+| `battery-empty` | Dialog at the cut-off voltage (powerd's empty alert; the design page shows it at 3 %): "Switching off in N s", counting down, then shutdown; the charger, or powerd's alert clearing, cancels it | – |
 | `keypad-locked` | Keypad-lock overlay with the unlock hint | Hold `#`: unlock |
 
 Common elements (status bar states, softkey bars, toast, volume overlay, list rows normal and
