@@ -860,7 +860,7 @@ entries the image header allows: a new S75 region needs a header format change.
   sequence yet).
 - The gauge follows the stock's method: the board's idle curve and default cut-off live in the
   board file's `[battery]` table; the shown level maps capacity as the stock does. Low alert at
-  ≤10 % (again only after rising above 10 %), empty at ≤3 % or the cut-off with a 10 s countdown;
+  ≤10 % (again only after rising above 10 %), empty at ≤3 % or the cut-off (the cut-off only since the 2026-12-11 amendment below) with a 10 s countdown;
   powerd switches off by itself 15 s after the empty alert, waiting 1 s for the shutdown screen.
   *Amended 2026-12-11 (coordinator, from 204136b, d12e390; the owner's EL71 log, battery.md fact
   24, where an old battery's sag under load read as 69 → 16 % in 150 s):* the curve is applied to
@@ -877,7 +877,9 @@ entries the image header allows: a new S75 region needs a header format change.
   emulator (3631 mV, 3 %), where the stock shows 2 % and runs on. Once empty, it stays empty
   until the charger changes or a faked value restarts the gauge (the stock clears its empty state
   when charging starts), so the countdown doesn't flicker near the cut-off. When powerd's empty
-  alert clears, the UI stops its countdown (the stock sends "empty off").
+  alert clears, the UI stops its countdown (the stock sends "empty off"). The owner confirmed
+  this on 2026-12-11: FW89 switches off only at the cut-off voltage, as the stock does; no
+  level-based empty.
 - Charge-only start: the DSP, audiod, mediad and telephony start on a separate thread once END is
   held; the debug console stays usable; removing the charger switches off.
 - Defaults: brightness 5 (D26), backlight 30 s, keypad lock 60 s. *Amended 2026-12-10 (owner):*
