@@ -88,7 +88,8 @@ unsigned int hal_rf_init_telegrams(struct hal_rf_init_telegram slots[HAL_RF_INIT
 
 /*
  * The radio's pins and rails (facts 1-3): T_OUT2, T_OUT3, T_OUT8 and RF_STR0 to the TPU, PM_RF2_EN
- * high, then VRF1 and VRF2 at 2.85 V keeping VRF3's level. Returns 0 or a negative errno; a
- * RAM-boot image has no radio: -ENOTSUP.
+ * high, then the stock's supply writes RF_VOLTAGE 0x12, RF_ENABLE 0x01, RF_VOLTAGE 0x1A,
+ * RF_ENABLE 0x03 (VRF1, then VRF2, at 2.85 V; VRF3's level 1 as the stock sets it). Returns 0 or a
+ * negative errno.
  */
 int hal_rf_board_init(void);

@@ -228,10 +228,20 @@ unsigned int hal_rf_init_telegrams(struct hal_rf_init_telegram slots[HAL_RF_INIT
 #endif
 
 int hal_rf_board_init(void) {
-#ifdef FW89_RAMBOOT
-	return -ENOTSUP;
-#else
-	uint8_t volt = 0;
+	/* The stock's whole values (fact 3; the EL71, S75 and S68 write the same four, also with no
+	 * network: doc/hw/pmic-stock-writes.md): a read-modify-write could give a value the stock never
+	 * writes, which RAM-boot images refuse (D38). */
+	static const struct {
+		uint8_t reg, value;
+	} supply[] = {
+	        {D1094XX_RF_VOLTAGE, D1094XX_RF_VOLTAGE_VRF1_LEVEL_2850MV |
+	                                     1u << D1094XX_RF_VOLTAGE_VRF3_LEVEL_SHIFT},
+	        {D1094XX_RF_ENABLE, D1094XX_RF_ENABLE_VRF1_EN},
+	        {D1094XX_RF_VOLTAGE, D1094XX_RF_VOLTAGE_VRF1_LEVEL_2850MV |
+	                                     D1094XX_RF_VOLTAGE_VRF2_LEVEL_2850MV |
+	                                     1u << D1094XX_RF_VOLTAGE_VRF3_LEVEL_SHIFT},
+	        {D1094XX_RF_ENABLE, D1094XX_RF_ENABLE_VRF1_EN | D1094XX_RF_ENABLE_VRF2_EN},
+	};
 	int ret;
 
 	hal_gpio_config(FW89_GPIO_RF_FE_CTR_GSM, HAL_GPIO_OUT_ALT(0));
@@ -240,18 +250,9 @@ int hal_rf_board_init(void) {
 	hal_gpio_config(RF_STR0_PIN, HAL_GPIO_OUT_ALT(0));
 	hal_gpio_config(FW89_GPIO_PM_RF2_EN, HAL_GPIO_MANUAL | HAL_GPIO_OUTPUT | HAL_GPIO_HIGH);
 
-	/* As the stock does at 1.268 s (fact 3): both rails at 2.85 V, VRF3's level kept, then on. */
-	if ((ret = hal_pmic_init()) == 0)
-		ret = hal_pmic_read(D1094XX_RF_VOLTAGE, &volt);
-	if (ret < 0)
-		return ret;
-	volt &= (uint8_t)~(D1094XX_RF_VOLTAGE_VRF1_LEVEL | D1094XX_RF_VOLTAGE_VRF2_LEVEL);
-	if ((ret = hal_pmic_write(D1094XX_RF_VOLTAGE,
-	            volt | D1094XX_RF_VOLTAGE_VRF1_LEVEL_2850MV |
-	            D1094XX_RF_VOLTAGE_VRF2_LEVEL_2850MV)) == 0)
-		ret = hal_pmic_write(D1094XX_RF_ENABLE,
-		        D1094XX_RF_ENABLE_VRF1_EN | D1094XX_RF_ENABLE_VRF2_EN);
+	ret = hal_pmic_init();
+	for (unsigned int i = 0; ret == 0 && i < sizeof(supply) / sizeof(supply[0]); i++)
+		ret = hal_pmic_write(supply[i].reg, supply[i].value);
 	hal_udelay(1000);
 	return ret;
-#endif
 }

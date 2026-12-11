@@ -32,6 +32,15 @@ static const struct allow allowed[] = {
         ONE(D1094XX_SUPPLY_ENABLE_1, 0x1D),
         ONE(D1094XX_SUPPLY_MODE, 0x06),
         /*
+         * The radio's rails, the stock's sequence on all three phones (gsm-l1-rf.md fact 3; traced
+         * on a network start and with no network, pmic-stock-writes.md S-RF): VRF1, then VRF2, at
+         * 2.85 V with VRF3 at level 1. The SIM's supply is SUPPLY_ENABLE_1's 0x0D above.
+         */
+        ONE(D1094XX_RF_VOLTAGE, 0x12),
+        ONE(D1094XX_RF_VOLTAGE, 0x1A),
+        ONE(D1094XX_RF_ENABLE, 0x01),
+        ONE(D1094XX_RF_ENABLE, 0x03),
+        /*
          * Backlight (display.md facts 33-35): every PWM value of the stock's fade. The boost
          * values on the S75 only through boost_allowed().
          */

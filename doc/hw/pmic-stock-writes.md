@@ -32,6 +32,17 @@ for every second one, `—` for none.
   the emulator's sleep stall ([emu gap](../emu-gaps/2026-12-06-sleep-stall-without-data-cable.md));
   no headset playback, volume steps or 43 = 01. Not traced on the S68: headset playback, calls,
   ringing, vibra and charging; those registers have only the values seen.
+- **S-RF** (2026-12-10, radio on in RAM boot): a network start on each stock phone, 60 s from
+  power-on on the emulator's built-in cell (`emu.py start rfon-stock-<board>-cell --device
+  siemens-<board> --flash <fullflash> --trace-io PMIC --trace-time`; EL71v45, S75v40, S68v52).
+  All three registered (the idle screen shows "CC 001 NC 01", the EL71 and S75 with GPRS). The
+  radio's rails are written once, the same on all three: `0B=12` at boot (EL71 0.270 s, S75 0.187
+  s, S68 0.267 s; the S75 and S68 also `08=00` then), and `0B=12 08=01 0B=1A 08=03` together at
+  1.268 s (EL71), 1.105 s (S75), 1.106 s (S68). Nothing more to 0x08 or 0x0B in the 60 s. The
+  EL71 run again with `--gsm off` (no network) wrote the same values at the same times: the
+  stock turns the rails on at start whether or not it finds a network. The SIM's supply is
+  SUPPLY_ENABLE_1's VSIMREGA and VSIMREGB (0x0D, from boot); nothing else is written for the
+  card.
 - Values marked in the Source column come from earlier traces in [dsp-audio-el71.md](dsp-audio-el71.md)
   and [dsp-audio-s75.md](dsp-audio-s75.md) (their "How the traces were made").
 
@@ -43,10 +54,10 @@ for every second one, `—` for none.
 | 0x04 | IRQ_MASK_2 | 40 | 40 | 40 | boot |
 | 0x06 | SUPPLY_ENABLE_1 | 0D, 1D | 0D, 1D | 0D, 1D | boot 0D then 1D (audio regulator A on); switch-off 0D |
 | 0x07 | — | 09 | 09 | 09 | boot |
-| 0x08 | — | 00, 01, 03 | 01, 03 | 00, 01, 03 | boot |
+| 0x08 | RF_ENABLE | 00, 01, 03 | 01, 03 | 00, 01, 03 | boot: S75, S68 00; the radio's start 01 (VRF1) then 03 (VRF1, VRF2), with or without a network (S-RF) |
 | 0x09 | — | FF | — | FF | boot |
 | 0x0A | SUPPLY_MODE | 06 | 06 | 06 | boot |
-| 0x0B | — | 12, 1A | 12, 1A | 12, 1A | boot |
+| 0x0B | RF_VOLTAGE | 12, 1A | 12, 1A | 12, 1A | boot 12; the radio's start 12, then 1A between the two RF_ENABLE writes (S-RF; [gsm-l1-rf.md](gsm-l1-rf.md) fact 3) |
 | 0x0C | LIGHT_ENABLE | 05, 07 | 05, 07 | 05, 07 | backlight on: 07 then 05, at every wake |
 | 0x0D | — | 00 | — | 00 | boot |
 | 0x0E | POWER | 10 | 14 | 10, 14 | S75 at boot, never at switch-off ([pmic.md](pmic.md) fact 14); EL71 at switch-off |
@@ -101,4 +112,4 @@ for every second one, `—` for none.
   POWER write; EL71 06 = 0D, the tune, 14 = 3A, 0E = 14, then 44, 46, 42 as on the S75
   ([pmic.md](pmic.md) facts 13-14).
 
-Confidence: verified (emulated), traces S-S75 and S-EL71 (2026-12-06), S-S68 (2026-12-10), every value seen written.
+Confidence: verified (emulated), traces S-S75 and S-EL71 (2026-12-06), S-S68 and S-RF (2026-12-10), every value seen written.
