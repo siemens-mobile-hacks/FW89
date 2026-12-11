@@ -26,12 +26,12 @@ static bool step(void) {
 	if (!armed)
 		return false;
 	steps++;
-	if (steps < armed || (steps > armed && cut_mode != CUT_FAIL_ALL))
+	if (steps < armed || (steps > armed && cut_mode != CUT_FAIL_ALL && cut_mode != CUT_FAIL_ROFS))
 		return false;
 	reached = true;
 	if (cut_mode == CUT_STOP || cut_mode == CUT_HALF)
 		_exit(EXIT_CUT);
-	errno = EIO;
+	errno = cut_mode == CUT_FAIL_ROFS ? EROFS : EIO;
 	return true;
 }
 

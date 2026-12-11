@@ -122,7 +122,8 @@ size_t settings_get_blob(struct settings *s, uint16_t key, void *buf, size_t cap
 /*
  * Setters save and publish when the value changes. -ENOENT for an unknown key, -EINVAL for the
  * wrong type, -ERANGE outside the key's range, -E2BIG over its capacity, -EILSEQ for a string
- * that isn't UTF-8, or the error of the save (the old value then stays).
+ * that isn't UTF-8, or the error of the save (the old value then stays). A save refused with
+ * -EROFS (a read-only /data) isn't an error: the new value holds, unsaved, until the next start.
  */
 int settings_set_int(struct settings *s, uint16_t key, int32_t value);
 int settings_set_bool(struct settings *s, uint16_t key, bool value);

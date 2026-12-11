@@ -576,6 +576,10 @@ static int set_value(
 		goto out;
 	if (!st->migrating) {
 		r = save(st);
+		/* A read-only /data (a RAM boot on a damaged FFS) never takes a save: the value holds
+		 * until the next start instead of being refused. */
+		if (r == -EROFS)
+			r = 1;
 		if (r < 0) {
 			assign(st, (size_t)idx, before.i, saved, before.len);
 			goto out;

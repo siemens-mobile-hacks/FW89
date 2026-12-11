@@ -275,6 +275,15 @@ static void test_values(void) {
 	CHECK_INT(settings_get_int(s, K_VOLUME), 7);
 	CHECK(!exists(wdir("values/test.tmp")));
 
+	/* On a read-only /data the new value holds for the session; the file keeps the old one. */
+	long saved = file_size(wdir("values/test"));
+	cut_arm(1, CUT_FAIL_ROFS);
+	CHECK_INT(settings_set_int(s, K_VOLUME, 3), 0);
+	cut_arm(0, CUT_STOP);
+	CHECK_INT(settings_get_int(s, K_VOLUME), 3);
+	CHECK_INT(file_size(wdir("values/test")), saved);
+	CHECK_INT(settings_set_int(s, K_VOLUME, 7), 0);
+
 	/* Values equal to their defaults are not stored. */
 	CHECK_INT(settings_set_int(s, K_VOLUME, 5), 0);
 	CHECK_INT(settings_set_bool(s, K_MUTED, false), 0);

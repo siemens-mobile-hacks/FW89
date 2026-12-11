@@ -225,19 +225,23 @@ int telephony_start(void) {
 	size_t base = (size_t)mallinfo().uordblks;
 	int ret;
 
-	if (access(CONFIG, R_OK) != 0) {
-		ret = errno == ENOENT ? write_default_config() : -errno;
-		if (ret == 0)
-			printf("telephony: wrote %s\n", CONFIG);
-		if (ret != 0)
-			goto out;
-	}
 	ret = l1_start();
 	if (ret != 0) {
 		/* Without layer 1 the app could never read the SIM or find a cell: it is not started,
 		 * and the requests are refused at once (status.c, radio off). */
 		telephony_status_start(true);
 		goto out;
+	}
+	/* Only the app reads the configuration, so a read-only /data stops nothing before this. */
+	if (access(CONFIG, R_OK) != 0) {
+		ret = errno == ENOENT ? write_default_config() : -errno;
+		if (ret == 0)
+			printf("telephony: wrote %s\n", CONFIG);
+		if (ret != 0) {
+			l1_stop();
+			telephony_status_start(true);
+			goto out;
+		}
 	}
 	osmo_port_set_exit_hook(app_exited);
 	memset(stack, STACK_FILL, sizeof(stack));

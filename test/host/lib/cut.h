@@ -19,7 +19,8 @@ enum cut_mode {
 	CUT_STOP,
 	CUT_HALF,
 	CUT_FAIL,
-	CUT_FAIL_ALL, /* step n and every one after it fail */
+	CUT_FAIL_ALL,  /* step n and every one after it fail */
+	CUT_FAIL_ROFS, /* as CUT_FAIL_ALL, with EROFS: a read-only file system */
 };
 
 enum cut_result {
