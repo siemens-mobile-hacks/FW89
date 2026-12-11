@@ -151,13 +151,19 @@ emu_tests() {
 	emu_test pictures el71 '^(pictures_test|FAIL|PASS)' test/emu/pictures_test.py --no-build
 	# T7.5 RAM boot: the bare and fw89 payloads through the bsp's boot.sh in serial-boot mode;
 	# display, keys, power-info, a quiet tone, a file written, renamed and deleted on the card,
-	# stock PMIC writes only, and the flash byte-identical afterwards; on a nearly full FFS_0
-	# (D68): the start, MIDP on /rom, a stock MIDlet, /data filled until ENOMEM or ENOSPC. T3.4b:
+	# stock PMIC writes only, flash-refuse, and the flash changed only in the stock FFS volumes
+	# (bare: byte-identical); on a nearly full FFS_0: the start, MIDP on /rom, a stock MIDlet,
+	# /data filled until ENOSPC and its space back once removed, every thread's stack. T3.4b:
 	# the fw89 payload with an MMC card (the owner's S75 RS-MMC step), on the stock FFS as it is
-	emu_test ramboot 'el71 s75 s68' '^(==|pmic|tone|card|player|midlet|full|flash|FAIL|PASS)' \
+	emu_test ramboot 'el71 s75 s68' '^(==|pmic|tone|card|player|midlet|full|flash|stacks|FAIL|PASS)' \
 		test/emu/ramboot_test.py --no-build
 	emu_test ramboot-mmc 'el71 s75' '^(==|pmic|card|flash|FAIL|PASS)' \
 		test/emu/ramboot_test.py --no-build --payload fw89 --card mmc --stock-data
+	# D38 amended 2026-12-11: what a RAM boot writes to /data (files, a directory, a rename, a
+	# delete, a full disk, a power cut mid-write), the stock firmware finds over OBEX
+	# (node-sie-ffs's harness; 77 is its skip without it)
+	emu_test ramboot-stock 'el71 s75 s68' '^(full|power cut|after the cut|stock|SKIP|FAIL|PASS)' \
+		test/emu/ramboot_stock_test.py --no-build
 	# T4.3 powerd: the gauge for the emulated voltage, backlight timeout and keypad lock on the PMIC
 	# trace, settings kept, faked charger, low and empty battery to the switch-off, charge-only mode
 	# and switching on with END (screenshots in tmp/powerd-shots)

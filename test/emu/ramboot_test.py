@@ -9,9 +9,10 @@ writes every flash change back to the copy), loaded by the bsp's boot.sh over th
   - bare (tools/fw89.py build --config bare --ram) at 115200 baud: the banner with
     "ram-boot (flash read-only)", "SDRAM OK", heartbeats HB 1-3 at the same rate, and after
     HB 20 the line saying PM_WADOG is no longer served (the emulator doesn't switch off);
-  - fw89 (tools/fw89.py build --ram --debug) at 921600 baud: the banner, the phone's own FFS
-    partitions on /data, /cache and /config (a file written to /data and read back: kept in
-    RAM, the flash stays byte-identical), the DSP
+  - fw89 (tools/fw89.py build --ram --debug) at 921600 baud: the banner with "ram-boot (FFS
+    read-write)", the phone's own FFS partitions read-write on /data, /cache and /config ("data:
+    ... READ-WRITE"; a file written to /data and read back), the NOR driver refusing to program
+    outside them ("fw89 flash-refuse", D38 amended 2026-12-11), the DSP
     stream accepted from the stock firmware, fw89_main up; then on the console at that rate
     display-test (both screens equal to the flash build's golden, backlight level 1; on the S75
     the display is refused instead, doc/hw/board-s75.md facts 45-47), key-log
@@ -31,12 +32,11 @@ writes every flash change back to the copy), loaded by the bsp's boot.sh over th
     RS-MMC step on the S75 (doc/ramboot.md).
     The fw89 payload runs on a copy whose FFS_0 is first filled nearly full (EL71, S75; not
     with --stock-data): about 45,000 records on the S75, as the owner's, 300 KiB free
-    (test/emu/sieffs_fill.c, built in the test's directory; nothing stock is committed). The
-    start may not run out of RAM for changes ("data: RAM for changes full"), FW89's MIDP is on
-    /rom ("fw89_main: midp <k> KiB in /rom", D68), a MIDlet of the phone's own /data/Games runs
-    on it for 8 s without a missing class ("fw89 java midlet PATH"), and last, 64 KiB files go
-    into /data until one is refused: with ENOMEM (RAM for changes full) or ENOSPC, never EIO; the
-    test prints how much fitted and the phone still answers. Removed, the files leave /data's used
+    (test/emu/sieffs_fill.c, built in the test's directory; nothing stock is committed). FW89's
+    MIDP is on /rom ("fw89_main: midp <k> KiB in /rom", D68), a MIDlet of the phone's own
+    /data/Games runs on it for 8 s without a missing class ("fw89 java midlet PATH"), and last,
+    64 KiB files go into /data until one is refused with ENOSPC, never EIO or ENOMEM; the test
+    prints how much fitted and the phone still answers. Removed, the files leave /data's used
     space (df) where it started, and so does an 8 MB file refused part-way.
     The radio, receive only (doc/ramboot.md, "SIM and radio"): layer 1 and the stack start, the
     SIM is read, the stack camps on the built-in cell in limited service ("telephony:
@@ -57,16 +57,21 @@ other register write since (boost_gate()); the emulator has no W2182, so the rea
 succeeds: no boost write at all, the W2182 powered down again (MM_EN low) with the line
 "w2182: flash LED not held off ... powered down", and in the fw89 payload "dif: no display
 without the W2182" and `fw89_main: ui -19` while the rest runs; GPIO 63 (MM_INT1) is never driven
-high. The flash trace holds no command but the read-only ID probe's, one CFI Query and one Read
-Identifier per emulated chip (D38 amended 2026-12-10), and the fw89 payload's "flash id:" line
-names the emulated chips (FLASH0 on CS0, FLASH1 on CS2) with their sizes. After the instance is
-stopped the copy's SHA-256 equals the original's. Every instance is stopped.
+high. The flash: bare's trace holds no command but the read-only ID probe's, one CFI Query and
+one Read Identifier per emulated chip (D38 amended 2026-12-10), and the copy is byte-identical to
+the original afterwards. fw89's trace has the ID probe's commands for every chip, and every
+unlock, lock, erase and program in it lies inside the board's stock FFS volumes (boards/<board>.toml
+[[stock_ffs]], flashmap.json); no configuration register, protection or lock-down command. After
+the instance is stopped the copy differs from the original only inside those volumes, and /data's
+(FFS_0's) blocks did change (D38 amended 2026-12-11). The fw89 payload's "flash id:" line names
+the emulated chips (FLASH0 on CS0, FLASH1 on CS2) with their sizes. Every instance is stopped.
 
   test/emu/ramboot_test.py --board el71|s75|s68 [--payload bare|fw89] [--card dir|mmc] [--name N]
                            [--stock-data] [--device D] [--no-build]
 """
 import argparse
 import hashlib
+import json
 import os
 import re
 import shutil
@@ -119,7 +124,8 @@ MIDI_FILE, MIDI_NOTES = 'ram.mid', ((76, 659.26), (79, 783.99))
 TIME_LINE = r'time: now=(\d+) rtc=(\d+)'
 TIME_SPAN_S = 30  # between the two "fw89 time" lines
 GPTU_HZ = 26000000  # FPI2 on the oscillator, as the emulator models it
-BANNER = r'FW89 [0-9a-f]{8}(-dirty)? board=BOARD hwid=\d+ cpu=208 .*ram-boot \(flash read-only\)'
+BANNER = {'bare': r'FW89 [0-9a-f]{8}(-dirty)? board=BOARD hwid=\d+ cpu=208 .*ram-boot \(flash read-only\)',
+          'fw89': r'FW89 [0-9a-f]{8}(-dirty)? board=BOARD hwid=\d+ cpu=208 .*ram-boot \(FFS read-write\)'}
 SPEED = {'bare': 115200, 'fw89': 921600}
 KEYS = {b: [('up', 'NAV_UP'), ('2', 'NUM2')] for b in ('el71', 's75', 's68')}
 TONE_HZ = 440
@@ -140,8 +146,8 @@ FILL_SEED = 7
 STOCK_MIDLET = {'s75': '/data/Games/Logic/MinesS55.jar',
                 'el71': '/data/Games/Brick Challenge/Brick Challenge.jar'}
 MIDLET_SECONDS = 8
-FULL_FILES = 400  # of 64 KiB: more than the RAM for changes holds
-BIG_FILE = 8000000  # bytes: more than a nearly full volume and the RAM for changes hold
+FULL_FILES = 400  # of 64 KiB: more than a nearly full FFS_0 holds
+BIG_FILE = 8000000  # bytes, at least: more than a nearly full FFS_0 holds
 PUSH_NAME = 'fw89-push.bin'
 
 
@@ -260,41 +266,85 @@ def check_flash_pins(rundir, board, failures):
 FLASH_MODEL = re.compile(r'\[FLASH(\d)\]: FLASH ([0-9A-F]{4}):([0-9A-F]{4}):[0-9A-F:]+, '
                          r'0x([0-9A-F]+) \.\.\. 0x([0-9A-F]+)')
 FLASH_COMMAND = re.compile(r'\[FLASH(\d)\]: <\d+> cmd (.+)$', re.M)
+# What the emulator logs for a command that changes the chip, with its flash offsets
+# (pmb887x-emu qemu/hw/block/cfi-flash/intel.c).
+FLASH_WRITE = re.compile(r'\[FLASH\d\]: <\d+> ((?:un)?lock(?:-down)? (?:EFA )?block|confirm erase block|'
+                         r'erase EFA block|program (?:single |EFA |protection )?word \[\d+\]: \w+ to|'
+                         r'program (?:enhanced )?(?:read )?configuration register)'
+                         r' ?([0-9A-F]{8})?(?:\.\.\.([0-9A-F]{8}))?')
+FLASH_FORBIDDEN = {'lock-down block', 'lock EFA block', 'unlock EFA block', 'lock-down EFA block',
+                   'erase EFA block', 'program configuration register',
+                   'program read configuration register',
+                   'program enhanced configuration register'}
 ID_PROBE_COMMANDS = ('read cfi (98)', 'read devid (90)')
 FLASH_ID_LINE = re.compile(r'flash id: cs0 ([^,\r\n]+), cs2 ([^\r\n]+?)\r?$', re.M)
 
 
-def flash_models(trace):
-    """The emulator's chips as the probe should report them: FLASH0 on CS0, FLASH1 on CS2."""
-    found = {'cs0': 'none', 'cs2': 'none'}
-    for m in FLASH_MODEL.finditer(trace):
-        size = (int(m.group(5), 16) - int(m.group(4), 16) + 1) >> 20
-        found['cs0' if m.group(1) == '0' else 'cs2'] = \
-            f'{m.group(2).lower()}:{m.group(3).lower()} {size} MiB'
-    return found
+def stock_ffs(board):
+    """The board's stock FFS volumes as (name, file offset, size) (boardgen's flashmap.json)."""
+    fm = json.loads((ROOT / f'build/{board}-ram-debug/gen/flashmap.json').read_text())
+    return [(v['name'], v['start'] - fm['flash']['base'], v['size']) for v in fm['stock_ffs']]
 
 
-def check_flash_ids(rundir, payload_kind, text, failures):
-    """The read-only ID probe (D38 amended 2026-12-10): the only flash commands in the whole run
-    are one CFI Query and one Read Identifier per modelled chip (each followed by Read Array,
-    which the emulator logs as "back to read array mode"), and the fw89 payload's "flash id:"
-    line names the emulator's chips with their sizes."""
-    trace = (rundir / 'trace.log').read_text(errors='replace')
-    commands = [(m.group(1), m.group(2).strip()) for m in FLASH_COMMAND.finditer(trace)]
-    others = [f'FLASH{n}: {c}' for n, c in commands if c not in ID_PROBE_COMMANDS]
-    if others:
-        failures.append(f'{payload_kind}: flash commands other than the ID probe\'s: '
-                        f'{", ".join(sorted(set(others)))}')
-    models = flash_models(trace)
-    for n in sorted({m.group(1) for m in FLASH_MODEL.finditer(trace)}):
-        got = sorted(c for m, c in commands if m == n)
-        if got != sorted(ID_PROBE_COMMANDS):
-            failures.append(f'{payload_kind}: FLASH{n} got {got or "no command"}, expected one '
-                            'CFI Query and one Read Identifier')
-    print(f'flash commands: {len(commands)}, all ID probe: {not others}; models {models}',
-          flush=True)
-    if payload_kind != 'fw89':
+def check_flash_ids(rundir, payload_kind, text, ffs, failures):
+    """The flash commands. bare (D38 amended 2026-12-10): the only ones in the whole run are one
+    CFI Query and one Read Identifier per modelled chip (each followed by Read Array, which the
+    emulator logs as "back to read array mode"). fw89 (D38 amended 2026-12-11): the ID probe's for
+    every chip, and every unlock, lock, erase and program inside a stock FFS volume, nothing that
+    configures, protects or locks down. The fw89 payload's "flash id:" line names the emulator's
+    chips with their sizes."""
+    commands, outside, forbidden, writes = [], [], set(), 0
+    models = {'cs0': 'none', 'cs2': 'none'}
+    chips = set()
+    with open(rundir / 'trace.log', errors='replace') as f:
+        for line in f:
+            if '[FLASH' not in line:
+                continue
+            m = FLASH_MODEL.search(line)
+            if m:
+                chips.add(m.group(1))
+                size = (int(m.group(5), 16) - int(m.group(4), 16) + 1) >> 20
+                models['cs0' if m.group(1) == '0' else 'cs2'] = \
+                    f'{m.group(2).lower()}:{m.group(3).lower()} {size} MiB'
+                continue
+            m = FLASH_COMMAND.search(line)
+            if m:
+                commands.append((m.group(1), m.group(2).strip()))
+                continue
+            m = FLASH_WRITE.search(line)
+            if m:
+                if m.group(1) in FLASH_FORBIDDEN:
+                    forbidden.add(m.group(1))
+                    continue
+                writes += 1
+                lo = int(m.group(2), 16)
+                hi = int(m.group(3), 16) if m.group(3) else lo
+                if not any(o <= lo and hi < o + n for _, o, n in ffs):
+                    outside.append(f'{m.group(1)} {lo:08X}')
+    if payload_kind == 'bare':
+        others = [f'FLASH{n}: {c}' for n, c in commands if c not in ID_PROBE_COMMANDS]
+        if others or writes or forbidden:
+            failures.append(f'{payload_kind}: flash commands other than the ID probe\'s: '
+                            f'{", ".join(sorted(set(others)) or [f"{writes} writes"])}')
+        for n in sorted(chips):
+            got = sorted(c for m, c in commands if m == n)
+            if got != sorted(ID_PROBE_COMMANDS):
+                failures.append(f'{payload_kind}: FLASH{n} got {got or "no command"}, expected '
+                                'one CFI Query and one Read Identifier')
+        print(f'flash commands: {len(commands)}, all ID probe: {not others}; models {models}',
+              flush=True)
         return
+    for n in sorted(chips):
+        got = {c for m, c in commands if m == n}
+        if not set(ID_PROBE_COMMANDS) <= got:
+            failures.append(f'fw89: FLASH{n} got no ID probe ({sorted(got)})')
+    if forbidden:
+        failures.append(f'fw89: flash commands that no FFS write needs: {", ".join(sorted(forbidden))}')
+    if outside:
+        failures.append(f'fw89: {len(outside)} flash writes outside the stock FFS volumes, first '
+                        f'{", ".join(outside[:5])}')
+    print(f'flash commands: {len(commands)}, {writes} unlocks, locks, erases and programs, '
+          f'{len(outside)} outside the stock FFS; models {models}', flush=True)
     m = FLASH_ID_LINE.search(text)
     if not m:
         failures.append('fw89 boot: no "flash id:" line')
@@ -523,6 +573,7 @@ def check_fw89(name, board, rundir, failures, mmc=False):
     else:
         check_card(name, serial, failures, mmc)
     check_data(name, failures)
+    check_refuse(name, serial, failures)
     if board == 's75':
         text = serial.read_text(errors='replace')
         for pattern in (r'w2182: flash LED not held off \(power-up -\d+, [^\r\n]*\): powered '
@@ -580,8 +631,8 @@ def df_data(name, serial, failures):
 
 def check_full(name, serial, failures):
     """Last but the power-off. 64 KiB files into /data until it refuses one, as an owner's copies
-    would. The refusal is ENOMEM (the RAM for changes is full, fw89/fs.h) or ENOSPC (the volume
-    is), not EIO, and the phone goes on; prints how much fitted. Then a new file larger than what
+    would. The refusal is ENOSPC (the volume is full), not EIO or ENOMEM, and the phone goes on;
+    prints how much fitted. Then a new file larger than what
     /data takes, as an owner's OBEX push. A write refused part-way leaves its file listed with
     what the flash took, or, when its close cannot list it, nothing at all (sieffs 17ef7ff;
     before, those records stayed with no name until the next start). So once the files are
@@ -596,29 +647,43 @@ def check_full(name, serial, failures):
     text = serial.read_text(errors='replace')[mark:]
     err = re.search(r'fs: FAIL fill (-?\d+)', text)
     done = re.search(r'fs: tree done files (\d+) bytes (\d+)', text)
-    pool = re.search(r'data: RAM for changes full \((\d+) blocks\)', text)
     why = ('nothing refused' if not err else
-           {12: 'ENOMEM, RAM for changes full', 28: 'ENOSPC, volume full'}.get(
-               abs(int(err[1])), f'errno {abs(int(err[1]))}'))
-    print(f'full: {int(done[2]) // 1024 if done else "?"} KiB copied to /data, then {why}'
-          f'{f" ({pool[1]} blocks)" if pool else ""}', flush=True)
-    if err and abs(int(err[1])) not in (12, 28):
-        failures.append(f'full: /data refused a write with errno {abs(int(err[1]))}, '
-                        'not ENOMEM or ENOSPC')
-    if err and abs(int(err[1])) == 12 and not pool:
-        failures.append('full: ENOMEM without "data: RAM for changes full"')
+           {28: 'ENOSPC, volume full'}.get(abs(int(err[1])), f'errno {abs(int(err[1]))}'))
+    print(f'full: {int(done[2]) // 1024 if done else "?"} KiB copied to /data, then {why}',
+          flush=True)
+    if not err:
+        failures.append(f'full: /data took {FULL_FILES} files of 64 KiB')
+    elif abs(int(err[1])) != 28:
+        failures.append(f'full: /data refused a write with errno {abs(int(err[1]))}, not ENOSPC')
     if expect(name, 'fw89 fs rm /data/fw89-full', r'fs: (rm [^\r\n]*|FAIL[^\r\n]*)\r?\n', failures):
         end = df_data(name, serial, failures)
         print(f'full: the files removed: used {start and start[0]} -> {end and end[0]}, avail '
               f'{start and start[1]} -> {end and end[1]}', flush=True)
         if start and end and end[0] != start[0]:
             failures.append(f'full: {end[0] - start[0]} KiB stay used after the files were removed')
-    check_big(name, serial, failures)
-    check_push(name, serial, failures)
+    # Past what /data has free, also on a volume left as the phone has it (the S68's).
+    avail = df_data(name, serial, failures)
+    big = max(BIG_FILE, ((avail[1] if avail else 0) + 1024) * 1024)
+    check_big(name, serial, big, failures)
+    check_push(name, serial, big, failures)
     expect(name, 'fw89 heap', r'fw89: heap [^\r\n]*\r?\n', failures)
+    check_stacks(name, serial, failures)
 
 
-def check_push(name, serial, failures):
+def check_stacks(name, serial, failures):
+    """Every thread's stack high-water mark after the run (fw89 stack all); prints those that
+    came within 1 KiB of their size (doc/development.md)."""
+    mark = len(serial.read_text(errors='replace'))
+    if not expect(name, 'fw89 stack all', r'fw89: (stack all done[^\r\n]*|stack unknown)', failures):
+        return
+    text = serial.read_text(errors='replace')[mark:]
+    rows = re.findall(r'fw89: stack (\d+) (.+?) (\d+) of (\d+)( NEAR)?\r?\n', text)
+    near = [f'{n} {u}/{s}' for _, n, u, s, flag in rows if flag]
+    print(f'stacks: {len(rows)} threads; NEAR (within 1 KiB of their size): '
+          f'{", ".join(near) or "none"}', flush=True)
+
+
+def check_push(name, serial, size, failures):
     """An OBEX push larger than /data takes, with no Length for the server to refuse it by first,
     as the owner's 3.5 MB push: refused part-way, it leaves no file (lib/obex removes what a
     failed PUT wrote) and /data's used space where it was."""
@@ -640,7 +705,7 @@ def check_push(name, serial, failures):
         port.obex(obex_test.packet(0x85, bytes([2, 0]) + data))
         first = obex_test.header(0x01, PUSH_NAME.encode('utf-16-be') + b'\0\0')
         body = bytes(range(256)) * (chunk // 256 + 1)
-        while sent < BIG_FILE:
+        while sent < size:
             req = first + obex_test.header(0x48, body[:chunk - len(first)])
             last = port.obex(obex_test.packet(0x02, req))[0]
             sent += chunk - len(first)
@@ -665,18 +730,19 @@ def check_push(name, serial, failures):
     print(f'full: OBEX push {what}; {"listed" if listed else "not listed"}; used '
           f'{start and start[0]} -> {end and end[0]}', flush=True)
     if last in (None, 0x90):
-        failures.append(f'push: {BIG_FILE} bytes were not refused')
+        failures.append(f'push: {size} bytes were not refused')
     if listed:
         failures.append(f'push: /data/{PUSH_NAME} is listed after the refused push')
     if start and end and end[0] != start[0]:
         failures.append(f'push: the refused push left {end[0] - start[0]} KiB used')
 
 
-def check_big(name, serial, failures):
-    """A BIG_FILE-byte file, refused part-way, then removed: /data's used space is where it was."""
+def check_big(name, serial, size, failures):
+    """A file larger than /data has free, refused part-way, then removed: /data's used space is
+    where it was."""
     start = df_data(name, serial, failures)
     mark = len(serial.read_text(errors='replace'))
-    expect(name, f'fw89 fs write /data/fw89-big.bin {BIG_FILE} 9',
+    expect(name, f'fw89 fs write /data/fw89-big.bin {size} 9',
            r'fs: (write [^\r\n]*|FAIL write -?\d+)\r?\n', failures, timeout=240)
     big = re.search(r'fs: (write [^\r\n]*|FAIL write -?\d+)', serial.read_text(errors='replace')[mark:])
     kept = df_data(name, serial, failures)
@@ -684,11 +750,11 @@ def check_big(name, serial, failures):
     expect(name, 'fw89 fs rm /data/fw89-big.bin', r'fs: (rm [^\r\n]*|FAIL rm -?\d+)\r?\n', failures)
     listed = 'fs: rm /data/fw89-big.bin ok' in serial.read_text(errors='replace')[mark:]
     end = df_data(name, serial, failures)
-    print(f'full: a {BIG_FILE}-byte file: {big[1] if big else "?"}; used {start and start[0]} -> '
+    print(f'full: a {size}-byte file: {big[1] if big else "?"}; used {start and start[0]} -> '
           f'{kept and kept[0]} ({"listed" if listed else "not listed"}), {end and end[0]} once '
           f'removed', flush=True)
     if big and big[1].startswith('write'):
-        failures.append(f'full: /data took a {BIG_FILE}-byte file')
+        failures.append(f'full: /data took a {size}-byte file')
     elif start and end and end[0] != start[0]:
         failures.append(f'full: the refused file left {end[0] - start[0]} KiB used')
 
@@ -709,8 +775,22 @@ def fill_ffs(a, name):
     return str(copy)
 
 
+def check_refuse(name, serial, failures):
+    """fw89 flash-refuse: the NOR driver refuses to program (0xFFFF words, which change nothing)
+    at each board region outside the FFS volumes and around the volumes' ends."""
+    mark = len(serial.read_text(errors='replace'))
+    if expect(name, 'fw89 flash-refuse', r'flash-refuse: (OK \d+|FAIL[^\r\n]*)', failures):
+        text = serial.read_text(errors='replace')[mark:]
+        tried = re.findall(r'flash-refuse: (0x[0-9a-f]{8})\+(\d+) (-?\d+)', text)
+        ok = re.search(r'flash-refuse: OK (\d+)', text)
+        print(f'flash-refuse: {len(tried)} addresses tried, '
+              f'{sum(e == "-11" for _, _, e in tried)} refused', flush=True)
+        if not ok:
+            failures.append(f'flash-refuse: {re.search(r"flash-refuse: FAIL[^\r\n]*", text)[0]}')
+
+
 def check_data(name, failures):
-    """A file on the phone's FFS: changed in RAM only (the flash is compared at the end)."""
+    """A file on the phone's FFS, on the flash (the flash is compared at the end)."""
     if expect(name, 'fw89 fs write /data/fw89-ramboot.bin 70000 5',
               r'fs: write /data/fw89-ramboot.bin [^\r\n]*\r?\n', failures):
         expect(name, 'fw89 fs check /data/fw89-ramboot.bin 70000 5',
@@ -1101,7 +1181,7 @@ def run_payload(a, payload_kind, failures):
     sim_before = sha256(sim_state) if sim_state.exists() else None
     text = ''
     try:
-        banner = BANNER.replace('BOARD', a.board)
+        banner = BANNER[payload_kind].replace('BOARD', a.board)
         if payload_kind == 'bare':
             text = boot(name, payload, SPEED['bare'], r'PM_WADOG: no longer served', 120,
                         failures)
@@ -1111,13 +1191,13 @@ def run_payload(a, payload_kind, failures):
                 failures.append('bare: PM_WADOG not given up after HB 20')
         else:
             text = boot(name, payload, SPEED['fw89'], UI_UP[a.board], 240, failures)
-            for pattern in (banner, r"data: /data /cache /config the phone's FFS",
+            for pattern in (banner, r"data: /data /cache /config the phone's FFS, READ-WRITE",
                             r'fw89_main: midp \d+ KiB in /rom',
                             r'dsp: booted mask 0x0801'):
                 if not re.search(pattern, text):
                     failures.append(f'fw89 boot: no {pattern!r}')
-            if 'RAM for changes full' in text:
-                failures.append('fw89 boot: the RAM for changes to /data ran out during the start')
+            if re.search(r'data: FFS_\w+ shares a flash partition', text):
+                failures.append('fw89 boot: an FFS volume shares a partition with the stock code')
             check_fw89(name, a.board, rundir, failures, mmc)
     finally:
         emu_ok('stop', name)
@@ -1133,7 +1213,8 @@ def run_payload(a, payload_kind, failures):
     if payload_kind == 'fw89':
         check_supply_control(rundir, a.board, serial, failures)
     check_flash_pins(rundir, a.board, failures)
-    check_flash_ids(rundir, payload_kind, text, failures)
+    ffs = stock_ffs(a.board)
+    check_flash_ids(rundir, payload_kind, text, ffs, failures)
     if a.board == 's75':
         check_w2182(rundir, payload_kind, failures)
     if a.board in REST_PINS and payload_kind == 'fw89':
@@ -1142,10 +1223,61 @@ def run_payload(a, payload_kind, failures):
         check_tone(rundir, a.board, failures)
     if payload_kind == 'fw89' and a.board not in NO_CARD:
         check_card_after(card, card_before, mmc, failures)
-    after = sha256(rundir / 'flash.bin')
-    print(f'flash: original {before[:16]}, run copy after {after[:16]}', flush=True)
-    if after != before:
-        failures.append(f'{payload_kind}: the emulated flash changed ({before[:16]} -> {after[:16]})')
+    check_flash_changes(base, rundir / 'flash.bin', payload_kind, ffs, before, failures)
+
+
+def changed_ranges(a, b, chunk=1 << 20):
+    """[(offset, end)) where files a and b differ, merged within 64 KiB."""
+    out = []
+    with open(a, 'rb') as fa, open(b, 'rb') as fb:
+        off = 0
+        while True:
+            x, y = fa.read(chunk), fb.read(chunk)
+            if not x and not y:
+                break
+            if x != y:
+                n = min(len(x), len(y))
+                diff = np.flatnonzero(np.frombuffer(x[:n], np.uint8) != np.frombuffer(y[:n], np.uint8))
+                if len(x) != len(y):
+                    diff = np.append(diff, n)
+                cut = np.flatnonzero(np.diff(diff) > 65536)
+                for lo, hi in zip(np.r_[diff[0], diff[cut + 1]], np.r_[diff[cut], diff[-1]] + 1):
+                    lo, hi = off + int(lo), off + int(hi)
+                    if out and lo - out[-1][1] <= 65536:
+                        out[-1] = (out[-1][0], hi)
+                    else:
+                        out.append((lo, hi))
+            off += len(x)
+    return out
+
+
+def check_flash_changes(base, copy, payload_kind, ffs, before, failures):
+    """bare: the copy is the original. fw89: they differ only inside the stock FFS volumes, and
+    FFS_0 (/data, written by the test) did change."""
+    after = sha256(copy)
+    if payload_kind == 'bare' or after == before:
+        print(f'flash: original {before[:16]}, run copy after {after[:16]}', flush=True)
+        if after != before and payload_kind == 'bare':
+            failures.append(f'bare: the emulated flash changed ({before[:16]} -> {after[:16]})')
+        elif payload_kind == 'fw89':
+            failures.append('fw89: the flash did not change: nothing was written to /data')
+        return
+    ranges = changed_ranges(base, copy)
+    per = {name: 0 for name, _, _ in ffs}
+    outside = []
+    for lo, hi in ranges:
+        hit = [(name, o, n) for name, o, n in ffs if o <= lo and hi <= o + n]
+        if hit:
+            per[hit[0][0]] += hi - lo
+        else:
+            outside.append(f'0x{lo:07X}-0x{hi - 1:07X}')
+    print(f'flash: changed only in the stock FFS: {not outside}; '
+          f'{", ".join(f"{k} {v >> 10} KiB" for k, v in per.items())}', flush=True)
+    if outside:
+        failures.append(f'fw89: the flash changed outside the stock FFS volumes: '
+                        f'{", ".join(outside[:5])}')
+    if not per.get('FFS_0'):
+        failures.append('fw89: FFS_0 (/data) did not change')
 
 
 def main():
