@@ -80,7 +80,6 @@ key soft_right
 key up
 key center                      # Phone
 shot phone
-key down                        # music (java, from the Java VM's jars, is first)
 key down                        # telephony (the stack's configuration, written at its start)
 key down                        # Кино
 key soft_left

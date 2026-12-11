@@ -196,7 +196,7 @@ class Run:
 
     def action(self, where, op, arg):
         if op == 'pause':
-            self.cmd('fs fill /data/apps 0 0', r'fs: (fill 0 ok|FAIL[^\n]*)\n')
+            self.cmd('fs fill /data/apps 0 0', r'fs: (fill 0 ok[^\n]*|FAIL[^\n]*)\n')
             out = self.cmd(f'fs write {PAUSE} {arg} 1', r'fs: (write [^\n]*|FAIL[^\n]*)\n')
             return out and 'FAIL' not in out or self.fail(where, 'no pause file')
         if op == 'resume':
