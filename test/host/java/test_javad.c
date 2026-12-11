@@ -5,6 +5,7 @@
  * midp_exit_post(); the wrapped pthread_mutex_unlock holds the VM's thread right after it lets
  * go of a lock, so a waiter that is woken before the run is marked ended sees it still running.
  */
+#include <dirent.h>
 #include <errno.h>
 #include <pthread.h>
 #include <semaphore.h>
@@ -21,6 +22,7 @@
 #include "../lib/check.h"
 
 int javad_start(void);
+int javad_stop(void);
 
 uint32_t vm_last_ms;
 static sem_t vm_end;
@@ -93,6 +95,21 @@ static long now_ms(void) {
 	return ts.tv_sec * 1000L + ts.tv_nsec / 1000000L;
 }
 
+/* The queues in /dev/mqueue whose names start with prefix (0 where it is not mounted). */
+static int left_queues(const char *prefix) {
+	DIR *d = opendir("/dev/mqueue");
+	struct dirent *e;
+	int n = 0;
+
+	if (!d)
+		return 0;
+	while ((e = readdir(d)) != NULL)
+		if (strncmp(e->d_name, prefix, strlen(prefix)) == 0)
+			n++;
+	closedir(d);
+	return n;
+}
+
 int main(void) {
 	char prefix[24];
 	struct bus_msg reply;
@@ -128,5 +145,8 @@ int main(void) {
 	memcpy(&st, reply.data, sizeof(st));
 	CHECK(n >= 0 && st.state == JAVA_EXITED);
 	bus_close(b);
+	/* Its queues go with it: none of this test's are left in /dev/mqueue. */
+	CHECK_INT(javad_stop(), 0);
+	CHECK_INT(left_queues(prefix + 1), 0);
 	return check_result("test_javad");
 }

@@ -148,3 +148,6 @@ unsigned java_frame_write(const int *rgb, int offset, int scanlength, int x, int
 /* Starts the daemon's thread (services/init, before the UI; FW89_JAVA builds only). 0 or
    -errno. */
 int javad_start(void);
+/* Ends the daemon's thread and closes and unlinks its endpoint's queues. -EBUSY while a run
+   exists (its VM still uses the endpoint, a stuck one too). 0 or -errno. */
+int javad_stop(void);

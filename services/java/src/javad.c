@@ -26,6 +26,8 @@ static bool midlet; /* the running suite is a MIDlet: it ends through its event 
 static char jar[JAVA_PATH_MAX + 1];
 static char main_class[16];
 static pthread_t vm_thread;
+static pthread_t loop_thread;
+static volatile bool quit; /* javad_stop(): the loop ends after the message that wakes it */
 /* status and running change together under it: the VM's thread ends a run while javad's marks
    it stuck. */
 static pthread_mutex_t ended_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -280,20 +282,40 @@ static void *loop(void *arg) {
 		if (bus_recv(bus, &m, stopping.phase == STOP_NONE ? BUS_FOREVER : STOP_POLL_MS) >= 0)
 			handle(bus, &m);
 		stop_progress();
+		if (quit)
+			break;
 	}
+	bus_close(bus);
+	bus = NULL;
 	return NULL;
 }
 
 /* Called by services/init before the UI; returns 0 or -errno. */
 int javad_start(void) {
-	pthread_t th;
 	pthread_attr_t attr;
 	pthread_attr_init(&attr);
 	pthread_attr_setstacksize(&attr, LOOP_STACK_BYTES);
-	int ret = pthread_create(&th, &attr, loop, NULL);
+	quit = false;
+	int ret = pthread_create(&loop_thread, &attr, loop, NULL);
 	pthread_attr_destroy(&attr);
-	if (ret != 0)
-		return -ret;
-	pthread_detach(th);
+	return -ret;
+}
+
+int javad_stop(void) {
+	struct java_key none;
+
+	if (running)
+		return -EBUSY;
+	if (!bus)
+		return -ENOENT;
+	quit = true;
+	/* A key without a type: the loop ignores it, then sees quit. */
+	memset(&none, 0, sizeof(none));
+	int ret = bus_send(bus, BUS_EP_JAVA, JAVA_REQ_KEY, &none, sizeof(none));
+	if (ret < 0) {
+		quit = false;
+		return ret;
+	}
+	pthread_join(loop_thread, NULL);
 	return 0;
 }
