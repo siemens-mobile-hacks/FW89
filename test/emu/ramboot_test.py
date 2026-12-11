@@ -934,6 +934,7 @@ def check_radio(name, serial, failures):
     the layer. Then fw89 radio off (the status "off") and on: the stack camps again."""
     if not wait_log(serial, CAMPED, 90):
         failures.append(f'radio: never camped on the cell ({CAMPED!r})')
+    expect(name, 'fw89 telephony report', r'telephony: l1ctl tx=', failures, 20)
     text = serial.read_text(errors='replace')
     for pattern, what in ((r'telephony: l1 start 0\r?$', 'layer 1 did not start'),
                           (r'telephony: start both 0\r?$', 'the stack did not start'),

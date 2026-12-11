@@ -354,6 +354,8 @@ def both_pass(board, name, args):
 			failures.append(f"About (the SIM's number) differs from {golden.relative_to(ROOT)}")
 		emu("key", inst, "f2")
 		emu("key", inst, "f4")
+		emu_ok("serial", inst, "--send", r"fw89 telephony report\r",
+		       "--expect", r"telephony: l1ctl tx=", "--timeout", 20)
 	finally:
 		if server:
 			server.terminate()
@@ -374,7 +376,9 @@ def both_pass(board, name, args):
 	if re.search(r"assert|panic|stack overflow|Data abort|Prefetch abort", log):
 		failures.append("a crash line in the log")
 	reports = re.findall(r"^telephony: l1 requests (.*) \| indications (.*)$", log, re.M)
-	if reports:
+	if not reports:
+		failures.append("no answer to fw89 telephony report")
+	else:
 		inds = dict(p.split("=") for p in reports[-1][1].split())
 		reqs = dict(p.split("=") for p in reports[-1][0].split())
 		if int(reqs.get("dm_est", 0)) < 2 or int(inds.get("data_ind", 0)) < 200:
@@ -427,12 +431,15 @@ def main():
 def registration_pass(board, name, args):
 	"""The registration, then the PIN on the same flash; True when both passed."""
 	cmd = [sys.executable, str(ROOT / "tools/fw89.py"), "run", "--board", board, "--debug",
-	       "--seconds", str(args.seconds), "--name", name, "--no-samples",
+	       "--seconds", str(args.seconds), "--name", name, "--no-samples", "--keep",
 	       *(["--no-build"] if args.no_build else [])]
 	serial = ROOT / "build/run" / name / "serial.log"
 	serial.unlink(missing_ok=True)  # judged on this run's log only, never on an older run's
 	r = subprocess.run(cmd, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
 	                   text=True, errors="replace")
+	emu("serial", name, "--send", r"fw89 telephony report\r", "--expect", r"telephony: l1ctl tx=",
+	    "--timeout", 20)
+	emu("stop", name)
 	log = strip(r.stdout)
 	if serial.exists():
 		log = strip(serial.read_text(errors="replace")) + "\n" + log

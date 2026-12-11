@@ -8,8 +8,8 @@ traces on, boots it with the serial console and checks, each step after the one 
   gsm off: once services/telephony reports a registration state, Turn GSM off (the third row)
            keeps the setting ("telephony: gsm off 0"), stops layer 1 ("telephony: radio off")
            and the status is "gsm off"; the stack's search stopped: layer 1's indication
-           counters in two of telephony's 10 s reports after that are the same, and no other
-           status comes;
+           counters in two of telephony's reports 10 s apart after that ("fw89 telephony
+           report 10") are the same, and no other status comes;
   restart: Restart (the second row) goes through powerd ("powerd: restart request",
            "power: restart", the SCU reset) and FW89 starts again, with GSM still off: the
            setting read at start ("telephony: l1 start 0, radio off", status "gsm off");
@@ -76,11 +76,14 @@ def gsm_off(phone):
     need(phone, rb'telephony: gsm off - signal 0', start, 'gsm off: the status is not "gsm off"')
     phone.shot('gsm-off')
     print('gsm off: kept, layer 1 stopped, status "gsm off"', flush=True)
+    if not phone.command('telephony report 10', rb'telephony: report every 10 0\r?\n'):
+        raise Failed('gsm off: no answer to "fw89 telephony report 10"')
     reports = []
     deadline = time.monotonic() + 90
     while len(reports) < 2 and time.monotonic() < deadline:
         reports = REPORT.findall(phone.log(), off.end())
         time.sleep(1)
+    phone.command('telephony report off', rb'telephony: report off 0\r?\n')
     if len(reports) < 2:
         raise Failed('gsm off: fewer than two layer 1 reports after the radio went off')
     print(f'gsm off: indications {reports[0].decode()} then {reports[1].decode()}', flush=True)
