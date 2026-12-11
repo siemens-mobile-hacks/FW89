@@ -1310,6 +1310,29 @@ payload should build with the stack if possible".*
   the one-boot GSM and GPRS pass on both boards; check.sh's `gprs` and `gsm-gprs` rows are gone
   into its `telephony` row.
 
+*Owner, 2026-12-10, on making the RAM-boot payload smaller: "Do 1,2,3. Keep CJK for the full
+firmware, but not for the RAM boot. For wallpaper and boot keep one copy and tint."*
+
+- **CJK only in flash images.** RAM-boot payloads leave out the kana, kanji and Hangul ranges
+  (`flash_only = true` in `tools/fonts/fonts.toml`, `--ram-boot` of the font builders, passed for
+  `FW89_RAMBOOT` builds). A payload holds its fonts in SDRAM beside the heap; a flash image reads
+  them in place, so it keeps every range. This is a build-type difference, not a feature variant:
+  every image still has every feature. The CJK fallback fonts stay with the arrows the UI's
+  strings use; a CJK character in a file name or a tag draws as LVGL's missing glyph. About 1 MB
+  of the EL71 debug payload ([ramboot.md](ramboot.md), the comparison table).
+- **The licence texts are packed** (raw deflate, 240 KB to 65 KB): About unpacks the text it
+  shows with the SDK's `fw89_inflate` (lodepng's inflate, already in the image for cover art).
+- **One copy of the theme wallpaper:** the dark one is stored, and the light one is tinted from it
+  at run time by an affine colour map that `tools/ui/gen_images.py` fits by least squares. Its
+  pixels differ from the old light copy by at most 1 level of red, 4 of green and 2 of blue in
+  RGB565 (mean 0.23 levels, mostly the dither); the faint rings are a little fainter. The
+  tinted copy takes 150 KB of heap (EL71) while the light theme is shown. **The boot image still
+  has two copies, until the owner chooses:** the snowflake picture is the same in both themes, but it sits on a radial glow
+  that is dark in one theme and flat white in the other, and its dark parts touch the dark
+  background, so no colour map turns one copy into the other (the best affine fit is off by
+  up to 55 levels in 99 % of the pixels). Storing the picture once with an alpha channel and
+  drawing the glow at run time would give one copy.
+
 ## D67. The phone's own file system on /data (sieffs, optional build)
 
 *Agent, 2026-12-09, from the owner's request for a driver for the Siemens FFS usable in place of
