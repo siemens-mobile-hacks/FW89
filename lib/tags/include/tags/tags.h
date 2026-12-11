@@ -180,6 +180,26 @@ struct tags_adts_frame {
 /* Parses a 7-byte ADTS header. */
 bool tags_adts_frame(const uint8_t b[7], struct tags_adts_frame *f);
 
+/* ADIF (ISO 13818-7 adif_header): one header, then raw data blocks with no framing. The values
+ * are the first program config element's. */
+struct tags_adif_header {
+	uint32_t sample_rate;
+	uint32_t bitrate;    /* bits per second (the peak when variable); 0 when not known */
+	uint32_t header_len; /* bytes up to the first raw data block */
+	uint8_t channels;    /* front, side and back elements and LFE, an SCE 1, a CPE 2 */
+	uint8_t elements;    /* those elements */
+	uint8_t first_id;    /* the first front element: syntax id (0 SCE, 1 CPE) and instance tag */
+	uint8_t first_tag;
+	uint8_t object_type; /* MPEG-4 audio object type (the profile + 1) */
+	uint8_t rate_index;
+	bool variable_rate;
+};
+
+/* Parses an ADIF header from the n bytes at b ("ADIF" first). Headers longer than
+ * TAGS_ADIF_MAX bytes (many program configs with long comments) are refused. */
+#define TAGS_ADIF_MAX 1024u
+bool tags_adif_header(const uint8_t *b, size_t n, struct tags_adif_header *h);
+
 /* Streaming a picture found by tags_read(). */
 struct tags_picture_stream {
 	const struct tags_io *io;

@@ -11,6 +11,8 @@ Accuracy, against FFmpeg's decode unless noted (thresholds in doc/audiod-decoder
   MP3, Vorbis, AAC   SNR >= SNR_MIN after alignment, which must be 0 (gapless as FFmpeg)
   HE-AAC             core band SNR, band energy above the SBR crossover (parametric)
   AAC with PNS       level only (the substituted noise differs between decoders)
+  ADIF               bit-exact with the ADTS fixture it was made from, and that one's FFmpeg
+                     check (FFmpeg 8 doesn't decode ADIF)
 """
 
 import hashlib
@@ -207,6 +209,11 @@ class Accuracy:
             self.assertEqual(len(ours), len(ref))
             self.assertTrue(np.array_equal(ours, ref), "differs from opencore-amr")
             return info
+        if "_adif_" in name:
+            # The same raw data blocks as the ADTS fixture: the same PCM, which is checked there.
+            adts = FX / name.replace("_adif_", "_lc_")
+            self.assertTrue(np.array_equal(ours, self.decoder.run(adts)[1]), "differs from ADTS")
+            path = adts
         rate, ref = ffmpeg_ref(path)
         self.assertEqual(info["rate"], rate)
         if k == "chained":
@@ -328,6 +335,7 @@ class Behaviour(unittest.TestCase):
     def test_fuzz(self):
         for name in ("wav_ima_44k_st.wav", "wav_pcm24_48k_st.wav", "flac_16_8k_mo.flac",
                      "mp3_cbr64_32k_mo.mp3", "mp3_vbri_44k_st.mp3", "aac_lc_8k_mo.aac",
+                     "aac_adif_8k_mo.aac",
                      "aac_lc_22k_mo.m4a", "aac_he_22k_mo.aac", "ogg_q2_8k_mo.ogg",
                      "amr_122.amr", "awb_660.awb"):
             if not (FX / name).exists():
@@ -418,12 +426,15 @@ class Seeking(unittest.TestCase):
         "mp3_mpeg25_8k_mo.mp3": (1700,), "mp3_cbr_long_44k_st.mp3": (60000, 100000),
         "aac_lc_44k_st.m4a": (1000, 2600), "aac_lc_fast_44k_st.m4a": (1700,),
         "aac_lc_48k_st.aac": (1000, 2600), "aac_lc_long_44k_st.m4a": (100000,),
+        "aac_adif_48k_st.aac": (1000,), "aac_adif_8k_mo.aac": (1700,),
         "ogg_q4_44k_st.ogg": (1000, 2600), "ogg_long_44k_st.ogg": (100000,),
         "ogg_chained_32k_st.ogg": (2000, 5000),
     }
-    # Past the 1 MiB scan: from the Xing table of contents (1 % steps) or the scanned AU size.
+    # Past the 1 MiB scan: from the Xing table of contents (1 % steps) or the scanned AU size;
+    # ADIF more than about 2 s past the last decoded block: the byte rate and a resync.
     ESTIMATED = {"mp3_vbr_long_44k_st.mp3": (60000, 100000),
-                 "aac_lc_long_44k_st.aac": (100000, 119000)}
+                 "aac_lc_long_44k_st.aac": (100000, 119000),
+                 "aac_adif_long_44k_st.aac": (100000, 119000), "aac_adif_48k_st.aac": (2600,)}
     ESTIMATE_MS = 500
     HE = {"aac_he_44k_st.aac": (1000, 2600), "aac_he_22k_mo.aac": (1700,),
           "aac_hev2_44k_st.m4a": (2600,)}

@@ -439,6 +439,8 @@ int tags_read(const struct tags_io *io, const struct tags_options *opt, struct t
 		amr_parse(&c, off);
 	else if (memcmp(h + 4, "ftyp", 4) == 0)
 		mp4_parse(&c);
+	else if (memcmp(h, "ADIF", 4) == 0)
+		adif_parse(&c, off);
 	else
 		mpeg_parse(&c, off);
 

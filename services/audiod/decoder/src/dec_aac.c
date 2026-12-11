@@ -1,8 +1,13 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * AAC (LC, LTP, HE-AAC v1 and v2) through PacketVideo's decoder, from raw ADTS (.aac) or from
- * MP4/M4A through FW89's demuxer (mp4.c). Both feed raw access units with an
- * AudioSpecificConfig (from esds, or built from the first ADTS header).
+ * AAC (LC, LTP, HE-AAC v1 and v2) through PacketVideo's decoder, from raw ADTS or ADIF (.aac) or
+ * from MP4/M4A through FW89's demuxer (mp4.c). All feed raw access units with an
+ * AudioSpecificConfig (from esds, or built from the first ADTS header or the ADIF header).
+ *
+ * ADIF (the phones' own ringtones) has no framing: each raw data block is as long as the decoder
+ * finds it. Seeks go forward by decoding from the last indexed block; beyond AAC_ADIF_FORWARD
+ * blocks they estimate the offset from the byte rate and resynchronise on a block that starts
+ * with the stream's first element and decodes, with the two after it.
  *
  * PV assumes implicit SBR for AAC-LC at 24 kHz and below, so open() decodes the first access
  * units, looks at what the stream really carries, and initialises the decoder again with SBR
@@ -17,17 +22,23 @@
 #include "mp4.h"
 #include "pvmp4audiodecoder_api.h"
 
-#define AAC_MAX_AU 8192
-#define AAC_AU_PAD 16 /* zeros after the access unit, for the bit reader */
-#define AAC_IN_BUF 8192
-#define AAC_SYNC   (64u * 1024)
-#define AAC_OUT    4096 /* 2048 frames of stereo (SBR doubles 1024) */
-#define AOT_LC     2
-#define AOT_LTP    4
-#define AOT_PS     29
+#define AAC_MAX_AU       8192
+#define AAC_AU_PAD       16 /* zeros after the access unit, for the bit reader */
+#define AAC_IN_BUF       8192
+#define AAC_SYNC         (64u * 1024)
+#define AAC_OUT          4096 /* 2048 frames of stereo (SBR doubles 1024) */
+#define AAC_ADIF_BLOCK   2048 /* a raw data block of two channels is at most 1536 bytes */
+#define AAC_ADIF_FORWARD 96   /* about 2 s of decoding forward, exact; further on a resync */
+#define AAC_ADIF_TRIAL   3    /* blocks that must decode in a row at a resync point */
+#define AOT_LC           2
+#define AOT_LTP          4
+#define AOT_PS           29
 
 struct aac {
 	bool mp4;
+	bool adif;
+	uint8_t lead; /* ADIF: the first byte of a block, without its last bit */
+	bool adif_end;
 	void *mem;
 	tPVMP4AudioDecoderExternal ext;
 	uint8_t asc[MP4_ASC_MAX];
@@ -111,6 +122,18 @@ static bool adts_sync(struct aac *s, struct tags_adts_frame *f, bool first) {
 	return false;
 }
 
+/* ADIF: the bytes from the current position that can hold the next block, into au_buf. */
+static long adif_fill(struct aac *s) {
+	uint32_t n = din_need(&s->in, AAC_ADIF_BLOCK);
+	if (n == 0)
+		return s->in.error ? DEC_ERR_IO : 0;
+	memcpy(s->au_buf, din_ptr(&s->in), n);
+	s->au_len = n;
+	s->au_used = 0;
+	s->blocks_left = 1;
+	return 1;
+}
+
 /* Reads the next access unit into au_buf. 1, 0 at the end, or DEC_ERR_*. */
 static long read_au(struct aac *s) {
 	if (s->mp4) {
@@ -125,6 +148,14 @@ static long read_au(struct aac *s) {
 		s->au_len = size;
 		s->au_used = 0;
 		s->blocks_left = 1;
+	} else if (s->adif) {
+		if (s->adif_end)
+			return 0;
+		uint64_t at = din_tell(&s->in);
+		long r = adif_fill(s);
+		if (r <= 0)
+			return r;
+		dec_seekidx_add(&s->idx, s->au, at);
 	} else {
 		struct tags_adts_frame f;
 		if (din_need(&s->in, 7) < 7)
@@ -164,7 +195,48 @@ static int decode_block(struct aac *s) {
 		s->blocks_left--;
 	if (s->au_used >= s->au_len)
 		s->blocks_left = 0;
+	if (s->adif) {
+		/* A block the decoder took nothing from would be read again forever. */
+		din_skip(&s->in, s->au_used ? s->au_used : s->au_len);
+		s->blocks_left = 0;
+	}
 	return e;
+}
+
+/* ADIF: whether AAC_ADIF_TRIAL blocks from at decode, each followed by a block start or the end.
+ * Leaves the decoder in an undefined state. */
+static bool adif_trial(struct aac *s, uint64_t at) {
+	if (init_decoder(s, s->aac_plus) != DEC_OK)
+		return false;
+	for (unsigned i = 0; i < AAC_ADIF_TRIAL; i++) {
+		din_seek(&s->in, at);
+		if (adif_fill(s) != 1)
+			return false;
+		uint32_t n = s->au_len;
+		if (decode_block(s) != MP4AUDEC_SUCCESS || s->au_used == 0)
+			return false;
+		at += s->au_used;
+		if (at >= s->end)
+			return true;
+		if (s->au_used >= n || (s->au_buf[s->au_used] & 0xFE) != s->lead)
+			return false;
+	}
+	return true;
+}
+
+/* ADIF: moves to the first resync point at or after from (within AAC_SYNC bytes). */
+static bool adif_resync(struct aac *s, uint64_t from) {
+	for (uint64_t at = from; at < s->end && at - from < AAC_SYNC; at++) {
+		din_seek(&s->in, at);
+		if (din_need(&s->in, 1) < 1)
+			return false;
+		if ((din_ptr(&s->in)[0] & 0xFE) == s->lead && adif_trial(s, at)) {
+			din_seek(&s->in, at);
+			s->blocks_left = 0;
+			return true;
+		}
+	}
+	return false;
 }
 
 /* Next block of output into pcm. 1, 0 at the end, or DEC_ERR_*. */
@@ -178,6 +250,11 @@ static long next_frame(struct aac *s) {
 	int e = decode_block(s);
 	uint32_t n = s->spf;
 	if (e != MP4AUDEC_SUCCESS) {
+		if (s->adif) {
+			/* The block's end is lost with it: go on at the next block that decodes. */
+			if (!adif_resync(s, din_tell(&s->in)) || init_decoder(s, s->aac_plus) != DEC_OK)
+				s->adif_end = true;
+		}
 		memset(s->out, 0, (size_t)n * 2 * sizeof(int16_t));
 	}
 	if (s->ch == 1) {
@@ -192,6 +269,7 @@ static long next_frame(struct aac *s) {
 static void rewind_stream(struct aac *s) {
 	s->au = 0;
 	s->blocks_left = 0;
+	s->adif_end = false;
 	if (s->mp4)
 		mp4_seek_sample(s->rd, &s->trk, &s->cur, 0);
 	else
@@ -278,6 +356,46 @@ static int adts_open(void *state, const struct dec_reader *rd, const struct dec_
 	return DEC_OK;
 }
 
+static int adif_open(void *state, const struct dec_reader *rd, const struct dec_probe *p) {
+	struct aac *s = state;
+	struct tags_adif_header h;
+
+	ssize_t n = dec_pread_some(rd, s->au_buf, TAGS_ADIF_MAX, p->audio_start);
+	if (n < 0)
+		return DEC_ERR_IO;
+	if (!tags_adif_header(s->au_buf, (size_t)n, &h))
+		return DEC_ERR_FORMAT;
+	/* One SCE or CPE: what the phones' files carry. More is refused like other multichannel. */
+	if (h.elements != 1 || h.channels > 2)
+		return DEC_ERR_UNSUPPORTED;
+	s->adif = true;
+	s->end = p->audio_end;
+	s->first = p->audio_start + h.header_len;
+	din_init(&s->in, rd, s->in_buf, sizeof(s->in_buf), s->first, p->audio_end);
+	/* A block starts with its channel element (a fill element may come first, rarely). */
+	s->lead = (uint8_t)(h.first_id << 5 | h.first_tag << 1);
+	s->asc[0] = (uint8_t)(h.object_type << 3 | h.rate_index >> 1);
+	s->asc[1] = (uint8_t)((h.rate_index & 1) << 7 | h.channels << 3);
+	s->asc_len = 2;
+	dec_seekidx_init(&s->idx, 43);
+	int r = open_common(s);
+	if (r != DEC_OK)
+		return r;
+	s->duration_ms = p->duration_ms;
+	s->bitrate = p->bitrate;
+	s->aus = (uint64_t)s->duration_ms * s->rate / 1000 / s->spf;
+	return DEC_OK;
+}
+
+/* .aac: ADTS, or ADIF when the file starts with its header. */
+static int aac_open(void *state, const struct dec_reader *rd, const struct dec_probe *p) {
+	uint8_t b[4];
+
+	if (dec_pread(rd, b, 4, p->audio_start) && memcmp(b, "ADIF", 4) == 0)
+		return adif_open(state, rd, p);
+	return adts_open(state, rd, p);
+}
+
 static int m4a_open(void *state, const struct dec_reader *rd, const struct dec_probe *p) {
 	struct aac *s = state;
 	int r;
@@ -359,6 +477,30 @@ static long aac_decode(void *state, int16_t *pcm, size_t max) {
 	return (long)done;
 }
 
+/* ADIF: from the last indexed block at or before target, or a resync near the estimated offset
+ * when that is more than AAC_ADIF_FORWARD blocks before it. */
+static void adif_seek_au(struct aac *s, uint64_t target) {
+	uint64_t at_au, at_off, last_au, last_off;
+
+	if (!dec_seekidx_find(&s->idx, target, &at_au, &at_off)) {
+		at_au = 0;
+		at_off = s->first;
+	}
+	if (target - at_au > AAC_ADIF_FORWARD && s->aus) {
+		uint64_t off;
+		if (dec_seekidx_find(&s->idx, UINT64_MAX, &last_au, &last_off) && last_au > 0)
+			off = last_off + (last_off - s->first) * (target - last_au) / last_au;
+		else
+			off = s->first + (s->end - s->first) * target / s->aus;
+		if (off < s->end && adif_resync(s, off)) {
+			s->au = target;
+			return;
+		}
+	}
+	din_seek(&s->in, at_off);
+	s->au = at_au;
+}
+
 /* ADTS: positions the input at access unit `target`, exactly when the index or a short scan
  * reaches it, else by the average byte rate. */
 static void adts_seek_au(struct aac *s, uint64_t target) {
@@ -414,9 +556,12 @@ static long aac_seek(void *state, uint32_t ms) {
 		if (!mp4_seek_sample(s->rd, &s->trk, &s->cur, (uint32_t)from))
 			return DEC_ERR_CORRUPT;
 		s->au = from;
+	} else if (s->adif) {
+		adif_seek_au(s, from);
 	} else {
 		adts_seek_au(s, from);
 	}
+	s->adif_end = false;
 	/* A fresh decoder rather than PVMP4AudioDecoderResetBuffer, which leaves SBR state behind:
 	 * the output after a seek then does not depend on what was played before. */
 	int r = init_decoder(s, s->aac_plus);
@@ -440,7 +585,7 @@ const struct dec_backend dec_backend_aac = {
         .format = TAGS_FMT_AAC,
         .rank = DEC_RANK_ARM,
         .state_size = sizeof(struct aac),
-        .open = adts_open,
+        .open = aac_open,
         .info = aac_info,
         .decode = aac_decode,
         .seek = aac_seek,

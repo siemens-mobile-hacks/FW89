@@ -6,6 +6,8 @@
   variants.py id3v1 IN OUT        append an ID3v1 tag
   variants.py co64 IN OUT         rewrite an MP4's stco boxes as co64 (moov must follow mdat)
   variants.py vbri IN OUT         prepend a VBRI header frame to an MP3 without one
+  variants.py adif IN OUT         rewrite ADTS AAC as ADIF (one header, the raw data blocks after
+                                  it), the container of the phones' own ringtones
   variants.py noise N OUT         N pseudo-random bytes (fixed seed)
 """
 
@@ -92,6 +94,68 @@ def vbri(data):
     return bytes(frame) + data
 
 
+class Bits:
+    def __init__(self):
+        self.out = bytearray()
+        self.acc = 0
+        self.n = 0
+
+    def put(self, value, width):
+        for i in reversed(range(width)):
+            self.acc = self.acc << 1 | (value >> i) & 1
+            self.n += 1
+            if self.n == 8:
+                self.out.append(self.acc)
+                self.acc = self.n = 0
+
+    def align(self):
+        while self.n:
+            self.put(0, 1)
+
+
+def adif(data):
+    """ADTS frames (one raw data block each, as FFmpeg writes them) as an ADIF stream."""
+    blocks = []
+    pos = 0
+    first = None
+    while pos + 7 <= len(data):
+        h = data[pos:pos + 7]
+        if h[0] != 0xFF or (h[1] & 0xF6) != 0xF0 or (h[6] & 3) != 0:
+            sys.exit("variants.py adif: not single-block ADTS")
+        size = (h[3] & 3) << 11 | h[4] << 3 | h[5] >> 5
+        hdr = 7 if h[1] & 1 else 9
+        first = first or h
+        blocks.append(data[pos + hdr:pos + size])
+        pos += size
+    profile = first[2] >> 6
+    rate_index = (first[2] >> 2) & 0xF
+    channels = (first[2] & 1) << 2 | first[3] >> 6
+    if channels not in (1, 2):
+        sys.exit("variants.py adif: mono or stereo only")
+    rate = (96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025,
+            8000)[rate_index]
+    raw = sum(len(b) for b in blocks)
+    b = Bits()
+    b.out += b"ADIF"
+    b.put(0, 1)  # copyright_id_present
+    b.put(0, 2)  # original_copy, home
+    b.put(0, 1)  # bitstream_type: constant rate, as the phones' files
+    b.put(raw * 8 * rate // (1024 * len(blocks)), 23)
+    b.put(0, 4)  # one program config element
+    b.put(0, 20)  # adif_buffer_fullness
+    b.put(0, 4)  # element_instance_tag
+    b.put(profile, 2)
+    b.put(rate_index, 4)
+    b.put(1, 4)  # front elements
+    b.put(0, 4 + 4 + 2 + 3 + 4)  # side, back, LFE, data, coupling
+    b.put(0, 3)  # no mixdowns, no matrix
+    b.put(channels == 2, 1)  # front element: CPE or SCE
+    b.put(0, 4)
+    b.align()
+    b.put(0, 8)  # comment_field_bytes
+    return bytes(b.out) + b"".join(blocks)
+
+
 def main():
     cmd = sys.argv[1]
     if cmd == "noise":
@@ -108,6 +172,8 @@ def main():
         data = co64(data)
     elif cmd == "vbri":
         data = vbri(data)
+    elif cmd == "adif":
+        data = adif(data)
     else:
         sys.exit(f"variants.py: unknown command {cmd}")
     open(sys.argv[3], "wb").write(data)

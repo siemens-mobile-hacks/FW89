@@ -37,7 +37,7 @@ firmware build. The API is `include/audiod/decoder.h`.
 | Format | Backend | Containers and variants |
 |---|---|---|
 | MP3 | pvmp3 (`dec_mp3.c`) | MPEG-1/2/2.5 layer III; ID3v2 (also several, and appended), ID3v1, APEv2 skipped; Xing/Info, LAME, VBRI header frames |
-| AAC | PV aacdec (`dec_aac.c`, `mp4.c`) | ADTS (several raw blocks per frame), MP4/M4A (own demuxer); AAC-LC, HE-AAC v1 (SBR), HE-AAC v2 (PS, phone build only) |
+| AAC | PV aacdec (`dec_aac.c`, `mp4.c`) | ADTS (several raw blocks per frame), ADIF (one SCE or CPE), MP4/M4A (own demuxer); AAC-LC, HE-AAC v1 (SBR), HE-AAC v2 (PS, phone build only) |
 | AMR-NB, AMR-WB | opencore-amr (`dec_amr.c`) | `.amr`/`.awb` storage format, all modes, SID/NO_DATA, bad-frame flag |
 | Vorbis | Tremor lowmem (`dec_vorbis.c`) | Ogg, chained files (until a link changes rate or channels) |
 | FLAC | dr_flac (`dec_flac.c`) | native FLAC, 8-24 bit (to 16), with or without SEEKTABLE, leading ID3v2 |
@@ -55,6 +55,16 @@ entries and `wave`), `stts`, `stsc`, `stsz`, `stco` or `co64`, `mdhd`, `mvhd`, a
 two-hour file costs no more RAM than a song. The edit list is applied like FFmpeg (priming cut,
 length from the edit). `moov` before or after `mdat` both work.
 
+**ADIF** is the container of the phones' own `.aac` files ([hw/dsp-aac-el71.md](hw/dsp-aac-el71.md)
+fact 1): an `ADIF` header with a program config element, then raw data blocks with no framing.
+`lib/tags` reads the header (`tags_adif_header()`: rate, channels, the stated bitrate, and the
+length from it). `dec_aac.c` builds the AudioSpecificConfig from the first program config
+element (one SCE or CPE; more channels are refused) and takes each block as long as PV's decoder
+found it (it byte-aligns after each block). Without frame headers a damaged block can't be
+skipped by its length: the backend resynchronises on the next offset whose byte is the element
+the program config names (id and tag) and from which three blocks in a row decode, each followed
+by such a byte; without one within 64 KiB the stream ends.
+
 **AAC and SBR.** PV aacdec assumes implicit SBR for LC streams at 24 kHz and below when SBR is
 enabled. The backend therefore decodes the first AUs once with SBR on, reads what the decoder
 found (output rate doubled, extension object type, PS), and restarts with the right setting.
@@ -68,6 +78,8 @@ Mono streams are delivered as mono unless PS makes them stereo.
 | MP3 | frame index (128 entries, grows as frames are seen) or a forward scan up to 1 MiB, then 7 frames of pre-roll for the bit reservoir | bit-exact |
 | MP3, beyond the scan | CBR: computed; VBR: Xing table of contents; else byte rate | measured 130-160 ms off in a 120 s file; tested within 500 ms, then bit-exact |
 | ADTS | as MP3; beyond the scan, the average AU size seen by the scan | measured ≤ 50 ms off; tested within 500 ms |
+| ADIF | from the last indexed block (one per second of what was decoded), decoding forward up to 96 blocks (about 2 s) | bit-exact |
+| ADIF, further | the byte rate decoded so far (or the stated bitrate), then the resync above | measured 46 ms (FFmpeg fixture) and 139 ms (a phone's own file) off, then bit-exact; tested within 500 ms |
 | AAC with SBR | 8 AUs of pre-roll: PV's SBR envelopes take that long to reach their level | core band ≥ 35 dB, SBR band energy within 2 dB (SBR noise is not reproducible) |
 | AMR | header scan, then 16 frames of pre-roll with a fresh decoder | position exact; AMR-NB ≥ 15-20 dB against the continuous decode, AMR-WB position only (its high band is seeded noise) |
 
@@ -91,6 +103,7 @@ when gen.sh changes) and compares:
 | Vorbis | FFmpeg, aligned | SNR ≥ 78 dB | 80.8-81.3 dB |
 | AAC-LC (no PNS) | FFmpeg, aligned | SNR ≥ 75 dB | 78.0-78.5 dB |
 | AAC-LC with PNS | FFmpeg | level within 1 dB | (SNR 27 dB: the noise differs by design) |
+| AAC-LC in ADIF | the ADTS fixture it was made from (FFmpeg 8 misreads ADIF) | bit-exact, and that fixture's FFmpeg check | bit-exact |
 | HE-AAC v1/v2 | FFmpeg | below 3 kHz SNR ≥ 45 dB; above, energy within 2 dB per channel | 52-77 dB; 0.3-1.2 dB |
 | Lengths | FFmpeg; M4A: the source | equal | equal |
 
@@ -113,7 +126,7 @@ three; AMR, AAC-LC, HE-AAC v1, FLAC and WAV are bit-identical between host and A
 **Fixtures** come from synthetic signals (chirp, tones, noise bursts, background noise, a silent
 gap; 8-48 kHz, mono and stereo, 4-5 s and 120 s) and open encoders: FFmpeg, LAME, flac, oggenc,
 and opencore-amr/vo-amrwbenc through `amrtool`. Byte-level variants (ID3 in front and behind,
-`co64`, a VBRI header) come from `variants.py`. Nothing is downloaded or committed.
+`co64`, a VBRI header, ADIF made from the ADTS fixtures) come from `variants.py`. Nothing is downloaded or committed.
 
 **HE-AAC fixtures** need an HE-AAC encoder, which no package has (Ubuntu's fdk-aac is built
 without SBR and PS). Build fdk-aac's example encoder (host only; its license is not FW89's

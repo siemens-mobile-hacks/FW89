@@ -109,6 +109,11 @@ aac src/48k_st.wav -b:a 160k aac_lc_48k_st.aac
 aac src/22k_mo.wav -b:a 48k aac_lc_22k_mo.m4a
 aac src/8k_mo.wav -b:a 24k aac_lc_8k_mo.aac
 aac src/44k_st_long.wav -b:a 96k aac_lc_long_44k_st.aac
+# ADIF, the container of the phones' own .aac ringtones: the ADTS fixtures' raw data blocks
+# behind one ADIF header.
+python3 "$here/variants.py" adif aac_lc_48k_st.aac aac_adif_48k_st.aac
+python3 "$here/variants.py" adif aac_lc_8k_mo.aac aac_adif_8k_mo.aac
+python3 "$here/variants.py" adif aac_lc_long_44k_st.aac aac_adif_long_44k_st.aac
 aac src/44k_st_long.wav -b:a 96k aac_lc_long_44k_st.m4a
 ff -i src/44k_st.wav -c:a aac -b:a 96k aac_pns_44k_st.m4a
 # HE-AAC: no packaged encoder makes it (Ubuntu's fdk-aac has SBR and PS removed). With
