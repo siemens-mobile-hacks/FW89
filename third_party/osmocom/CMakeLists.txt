@@ -196,9 +196,23 @@ target_link_libraries(osmo_gprs_csn1 PUBLIC osmo_core)
 osmo_lib(osmo_gprs_rlcmac "${gprs}/src/rlcmac" codel.c coding_scheme.c csn1_ts_24_008.c
 	csn1_ts_44_018.c csn1_ts_44_060.c gre.c pdch_ul_controller.c llc_queue.c rlc_window.c
 	rlc_window_dl.c rlc_window_ul.c rlc.c rlcmac.c rlcmac_dec.c rlcmac_enc.c rlcmac_prim.c sched.c
-	tbf.c tbf_dl.c tbf_dl_fsm.c tbf_ul.c tbf_ul_fsm.c tbf_ul_ass_fsm.c tbf_dl_ass_fsm.c
+	tbf.c tbf_dl.c tbf_dl_fsm.c tbf_ul_fsm.c tbf_ul_ass_fsm.c tbf_dl_ass_fsm.c
 	ts_44_060.c ts_44_064.c misc.c)
 target_link_libraries(osmo_gprs_rlcmac PUBLIC osmo_gprs_csn1 osmo_gsm)
+# tbf_ul.c is built from a patched copy (patches/rlcmac-n3104-freed-tbf.patch: no T3180 on a TBF
+# that N3104_MAX freed); the fetched tree is kept.
+set(rlcmac_patch "${CMAKE_CURRENT_LIST_DIR}/patches/rlcmac-n3104-freed-tbf.patch")
+set(rlcmac_patched "${gen}/patched-gprs")
+add_custom_command(OUTPUT "${rlcmac_patched}/src/rlcmac/tbf_ul.c"
+	COMMAND ${CMAKE_COMMAND} -E remove_directory "${rlcmac_patched}"
+	COMMAND ${CMAKE_COMMAND} -E make_directory "${rlcmac_patched}/src/rlcmac"
+	COMMAND ${CMAKE_COMMAND} -E copy "${gprs}/src/rlcmac/tbf_ul.c" "${rlcmac_patched}/src/rlcmac"
+	COMMAND ${CMAKE_COMMAND} -E env "GIT_CEILING_DIRECTORIES=${gen}" git -C "${rlcmac_patched}"
+		apply -p1 --check "${rlcmac_patch}"
+	COMMAND ${CMAKE_COMMAND} -E env "GIT_CEILING_DIRECTORIES=${gen}" git -C "${rlcmac_patched}"
+		apply -p1 "${rlcmac_patch}"
+	DEPENDS "${gprs}/src/rlcmac/tbf_ul.c" "${rlcmac_patch}" VERBATIM)
+target_sources(osmo_gprs_rlcmac PRIVATE "${rlcmac_patched}/src/rlcmac/tbf_ul.c")
 osmo_lib(osmo_gprs_llc "${gprs}/src/llc" crc24.c llc.c llc_bssgp.c llc_grr.c llc_ll.c
 	llc_llgmm.c llc_pdu.c llc_prim.c llc_xid.c misc.c)
 target_link_libraries(osmo_gprs_llc PUBLIC osmo_gsm)
