@@ -18,7 +18,8 @@
 
 static uint8_t pmic_id_value;
 static int turnoff_ret;
-static char last_log[200];
+static char logs[4][200];
+static unsigned int log_count;
 
 int hal_pmic_init(void) {
 	return 0;
@@ -42,6 +43,11 @@ int hal_pmic_power_off(void) {
 	return 0;
 }
 
+int hal_pmic_supply_control_init(uint8_t *before) {
+	*before = 0x7F;
+	return 0;
+}
+
 bool power_charger_known(void) {
 	return true;
 }
@@ -55,7 +61,8 @@ void hal_log(enum hal_log_level level, const char *fmt, ...) {
 
 	(void)level;
 	va_start(ap, fmt);
-	vsnprintf(last_log, sizeof(last_log), fmt, ap);
+	if (log_count < sizeof(logs) / sizeof(logs[0]))
+		vsnprintf(logs[log_count++], sizeof(logs[0]), fmt, ap);
 	va_end(ap);
 }
 
@@ -91,7 +98,9 @@ static void test_init(void) {
 	CHECK(pmic_boot_info()->known);
 	CHECK(pmic_boot_info()->turnoff_read);
 	CHECK_INT(pmic_boot_info()->turnoff, 0x4A);
-	CHECK_STR(last_log, "pmic: id 0x25 (ST model 5 revision 4), last turn-off 0x4a by-register");
+	CHECK_INT(log_count, 2);
+	CHECK_STR(logs[0], "pmic: id 0x25 (ST model 5 revision 4), last turn-off 0x4a by-register");
+	CHECK_STR(logs[1], "pmic: SUPPLY_CONTROL_1 0x7f, now 0xff as the stock");
 }
 
 static void test_known(void) {

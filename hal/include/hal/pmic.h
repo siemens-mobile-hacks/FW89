@@ -38,6 +38,12 @@ int hal_pmic_irq_status(uint8_t status[2]);
 int hal_pmic_power_off(void);
 /* SUPPLY_ENABLE_1 = 0x0D, the value both stock firmwares write at switch-off (pmic.md 13-14). */
 int hal_pmic_switch_off_supplies(void);
+/*
+ * SUPPLY_CONTROL_1 (0x09: VREG1_MODE, the VREG2/VREG3 levels, STEPDOWN_MODE) as the stock S75
+ * and S68 write it at boot, 0xFF (doc/hw/pmic.md fact 23). before gets the value read first.
+ * Returns -ENOTSUP on a board whose stock firmware doesn't write it (the EL71).
+ */
+int hal_pmic_supply_control_init(uint8_t *before);
 
 /*
  * Charger (doc/hw/charging.md). IRQ_MASK_1 = 0x0A and IRQ_MASK_2 = 0x40, the stock's start-up

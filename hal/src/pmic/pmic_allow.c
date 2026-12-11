@@ -31,6 +31,10 @@ static const struct allow allowed[] = {
         ONE(D1094XX_SUPPLY_ENABLE_1, 0x0D),
         ONE(D1094XX_SUPPLY_ENABLE_1, 0x1D),
         ONE(D1094XX_SUPPLY_MODE, 0x06),
+#if defined(FW89_BOARD_S75) || defined(FW89_BOARD_S68)
+        /* VREG1's and the step-down's modes, the stock's boot value; the EL71's never writes it. */
+        ONE(D1094XX_SUPPLY_CONTROL_1, 0xFF),
+#endif
         /*
          * The radio's rails, the stock's sequence on all three phones (gsm-l1-rf.md fact 3; traced
          * on a network start and with no network, pmic-stock-writes.md S-RF): VRF1, then VRF2, at

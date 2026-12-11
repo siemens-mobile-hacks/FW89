@@ -23,6 +23,8 @@
 #define IRQ_MASK_2_START 0x40u
 /* doc/hw/pmic.md facts 13-14 */
 #define SWITCH_OFF_SUPPLIES 0x0Du
+/* doc/hw/pmic.md fact 23 */
+#define SUPPLY_CONTROL_1_START 0xFFu
 
 static hal_mutex_t lock;
 static bool initialized;
@@ -113,6 +115,17 @@ int hal_pmic_power_off(void) {
 
 int hal_pmic_switch_off_supplies(void) {
 	return hal_pmic_write(D1094XX_SUPPLY_ENABLE_1, SWITCH_OFF_SUPPLIES);
+}
+
+int hal_pmic_supply_control_init(uint8_t *before) {
+#if defined(FW89_BOARD_S75) || defined(FW89_BOARD_S68)
+	int ret = hal_pmic_read(D1094XX_SUPPLY_CONTROL_1, before);
+
+	return ret < 0 ? ret : hal_pmic_write(D1094XX_SUPPLY_CONTROL_1, SUPPLY_CONTROL_1_START);
+#else
+	(void)before;
+	return -ENOTSUP;
+#endif
 }
 
 int hal_pmic_irq_masks_init(void) {

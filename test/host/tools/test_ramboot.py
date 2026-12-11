@@ -312,6 +312,9 @@ class PmicAllowList(unittest.TestCase):
         self.assertNotIn((0x50, 0xA3), el71)
         self.assertIn((0x0E, 0x14), el71)      # the S75 never writes POWER
         self.assertNotIn((0x0E, 0x14), s75)
+        self.assertIn((0x09, 0xFF), s75)       # SUPPLY_CONTROL_1: the S75's and S68's boot value
+        self.assertIn((0x09, 0xFF), set(self.allowed_pairs('s68')))
+        self.assertFalse([p for p in el71 if p[0] == 0x09])
         self.assertNotIn((0x12, 0x30), s75)    # the S75 backlight stays at or below 0x28 or 0x40
         self.assertIn((0x12, 0x30), el71)
 

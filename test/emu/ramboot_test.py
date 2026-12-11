@@ -192,6 +192,30 @@ def check_pmic(rundir, board, failures):
         failures.append(f'CHARGE_CONTROL written at {charge[0]:.3f} s')
 
 
+SUPPLY_ENABLE_1, SUPPLY_CONTROL_1, VREG1_EN = 0x06, 0x09, 0x01
+
+
+def check_supply_control(rundir, board, serial, failures):
+    """REG1 as the stock configures it (doc/hw/pmic.md fact 23): SUPPLY_CONTROL_1 = 0xFF once at
+    start on the S75 and S68, never written on the EL71; no SUPPLY_ENABLE_1 write without
+    VREG1_EN."""
+    writes = [(int(m.group(2), 16), int(m.group(3), 16))
+              for m in map(PMIC_WRITE.match,
+                           (rundir / 'trace.log').read_text(errors='replace').splitlines()) if m]
+    control = [v for r, v in writes if r == SUPPLY_CONTROL_1]
+    want = [] if board == 'el71' else [0xFF]
+    if control != want:
+        failures.append(f'SUPPLY_CONTROL_1 writes {[hex(v) for v in control]}, the stock '
+                        f'{[hex(v) for v in want]}')
+    if want and not re.search(r'pmic: SUPPLY_CONTROL_1 0x[0-9a-f]{2}, now 0xff as the stock',
+                              serial):
+        failures.append('no "pmic: SUPPLY_CONTROL_1 ..., now 0xff" line')
+    off = [v for r, v in writes if r == SUPPLY_ENABLE_1 and not v & VREG1_EN]
+    if off:
+        failures.append(f'SUPPLY_ENABLE_1 written without VREG1_EN: {[hex(v) for v in off]}')
+    print(f'supply: SUPPLY_CONTROL_1 {[hex(v) for v in control]}', flush=True)
+
+
 def check_rest_before_boost(rundir, board, failures):
     """EL71, S68: the LED switches on VBOOST are at rest before the boost first starts."""
     tag = board.upper()
@@ -1064,6 +1088,8 @@ def run_payload(a, payload_kind, failures):
         failures += [f'refused: {line.strip()}' for line in serial.splitlines()
                      if 'pmic: refused' in line]
     check_pmic(rundir, a.board, failures)
+    if payload_kind == 'fw89':
+        check_supply_control(rundir, a.board, serial, failures)
     check_flash_pins(rundir, a.board, failures)
     check_flash_ids(rundir, payload_kind, text, failures)
     if a.board == 's75':

@@ -65,7 +65,16 @@ int pmic_init(void) {
 	        "pmic: id 0x%02x (%s model %u revision %u)%s, last turn-off 0x%02x %s", boot.id,
 	        dialog ? "Dialog" : "ST", model, revision, boot.known ? "" : " not supported",
 	        boot.turnoff, why ? why : "unknown");
-	return boot.known ? 0 : -ENODEV;
+	if (!boot.known)
+		return -ENODEV;
+
+	uint8_t before = 0;
+	ret = hal_pmic_supply_control_init(&before);
+	if (ret == 0)
+		hal_log(HAL_LOG_INFO, "pmic: SUPPLY_CONTROL_1 0x%02x, now 0xff as the stock", before);
+	else if (ret != -ENOTSUP)
+		hal_log(HAL_LOG_ERR, "pmic: SUPPLY_CONTROL_1 not set: %d", ret);
+	return 0;
 }
 
 const struct pmic_boot *pmic_boot_info(void) {
