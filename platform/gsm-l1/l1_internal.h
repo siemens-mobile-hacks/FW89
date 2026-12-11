@@ -440,6 +440,7 @@ void l1_tch_frame_start(void);
 bool l1_tch_frame_step(unsigned int bank);
 void l1_tch_release(void); /* DM_REL_REQ */
 void l1_tch_off(void);    /* the camp ends */
+void l1_tch_xram_release(void); /* layer 1 stops */
 
 /* l1_sched_camp.c: camped on the cell. */
 void l1_camp(void);

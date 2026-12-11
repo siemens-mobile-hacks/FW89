@@ -240,6 +240,36 @@ int dsp_command(enum dsp_pipe pipe, uint16_t id, const uint16_t *params, size_t 
 	return dsp_command_reply(pipe, id, params, n, NULL, 0);
 }
 
+static struct {
+	volatile unsigned int claims;
+	volatile uint32_t epoch; /* claims made since boot */
+} xram;
+
+void dsp_xram_claim(void) {
+	hal_irqstate_t s = hal_irq_save();
+
+	xram.claims++;
+	xram.epoch++;
+	hal_irq_restore(s);
+}
+
+void dsp_xram_release(void) {
+	hal_irqstate_t s = hal_irq_save();
+
+	if (xram.claims > 0)
+		xram.claims--;
+	hal_irq_restore(s);
+}
+
+uint32_t dsp_xram_epoch(bool *claimed) {
+	hal_irqstate_t s = hal_irq_save();
+	uint32_t epoch = xram.epoch;
+
+	*claimed = xram.claims > 0;
+	hal_irq_restore(s);
+	return epoch;
+}
+
 /* Debug access to the DSP's memories through STAGING, on the configuration pipe. */
 #define MEM_CHUNK 0x80u
 

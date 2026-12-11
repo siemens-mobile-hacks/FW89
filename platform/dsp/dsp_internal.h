@@ -59,6 +59,9 @@ void dsp_power_release(void);
 int dsp_pipe_command(enum dsp_pipe pipe, uint16_t id, const uint16_t *params, size_t n,
         uint16_t *out, size_t n_out, hal_sem_t *done);
 
+/* The number of dsp_xram_claim() calls since boot; *claimed: one is held now. */
+uint32_t dsp_xram_epoch(bool *claimed);
+
 /* FW89's DSP FLAC decoder (flac.c): set-up once the DSP runs (-ENOTSUP when the personality
  * doesn't take FW89 code), and loading its code after each boot or reset; the latter with the
  * power lock held. */

@@ -12,6 +12,7 @@
 
 #include <hal/dsp.h>
 #include <hal/tpu.h>
+#include <platform/dsp.h>
 
 #include "l1_internal.h"
 
@@ -22,6 +23,24 @@
 #define FACCH_FRAMES 8u /* a FACCH/F block takes half of each of eight frames */
 #define SACCH_DL   12u /* the SACCH blocks' first frames (T3 of 104) */
 #define SACCH_UL   37u
+
+/* The channel's DSP work uses XRAM that FW89's DSP decoders use too (doc/hw/dsp-memory-map.md
+ * fact 26): claimed while dm_tch, from before its TCH_26. Not in l1, which the start clears. */
+static bool xram_claimed;
+
+static void tch_xram(bool claim) {
+	if (claim == xram_claimed)
+		return;
+	xram_claimed = claim;
+	if (claim)
+		dsp_xram_claim();
+	else
+		dsp_xram_release();
+}
+
+void l1_tch_xram_release(void) {
+	tch_xram(false);
+}
 
 static void dl_ind(uint8_t link_id, uint32_t fn, const uint8_t block[GSM_L1_BLOCK_BYTES], bool bad) {
 	struct gsm_l1_msg ind;
@@ -100,6 +119,7 @@ void uplink_tch(void) {
  * end of a release, which moves it back.
  */
 void l1_tch_frame_start(void) {
+	tch_xram(l1.dm_tch);
 	if (!l1.dm_tch)
 		return;
 	if (l1.tch_restart) {
@@ -178,6 +198,7 @@ void l1_tch_release(void) {
 /* The channel left at once, with the scheduler leaving the camp: IDLE, and the frame back on
  * timeslot 0 in the frame that starts now, whose successor is the frame after the next. */
 void l1_tch_off(void) {
+	tch_xram(false);
 	if (!l1.dm_tch)
 		return;
 	if (l1.tch_phase == 2u)

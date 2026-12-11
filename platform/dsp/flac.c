@@ -244,13 +244,19 @@ long dsp_flac_decode(const struct dsp_flac_frame *f, int16_t *pcm) {
 	hal_mutex_lock(&flac.lock);
 	uint64_t t0 = hal_time_us();
 	uint32_t sent = 0;
-	ret = dsp_power_hold();
+	bool claimed;
+	uint32_t epoch = dsp_xram_epoch(&claimed);
+
+	ret = claimed ? -ENOTSUP : dsp_power_hold();
 	if (ret == 0) {
 		if (!flac.loaded)
 			ret = -ENODEV;
 		else if ((ret = send_frame(f, &sent)) == 0)
 			ret = run(f, pcm, sent);
 		dsp_power_release();
+		/* Stock work in our XRAM began meanwhile: whatever came back may be wrong. */
+		if (dsp_xram_epoch(&claimed) != epoch || claimed)
+			ret = -ENOTSUP;
 	}
 	if (ret < 0 && ret != -ENOTSUP && ret != -EBADMSG && ret != -ENODEV) {
 		/* The DSP didn't answer as it should: leave the rest to the ARM decoder. */

@@ -69,6 +69,7 @@ void gsm_l1_stop(void) {
 		return;
 	api.up = false;
 	l1_sched_stop();
+	l1_tch_xram_release();
 	l1_dsp_sleep();
 	l1_dsp_release();
 	hal_sem_destroy(&api.wake);

@@ -96,6 +96,15 @@ bool dsp_irq_pending(enum dsp_pipe pipe);
 /* 0 once the DSP took the command (−id in the pipe), -EIO if it refused it, -EBUSY if pending. */
 int dsp_irq_reply(enum dsp_pipe pipe);
 
+/*
+ * Stock DSP work that uses the XRAM FW89's own DSP code works in (doc/hw/dsp-memory-map.md fact
+ * 26: a traffic channel), marked by its owner from any context, claim before its first command.
+ * Meanwhile FW89's DSP decoders leave frames to the ARM's, and a frame they were decoding when a
+ * claim came is decoded again on the ARM. Claims count.
+ */
+void dsp_xram_claim(void);
+void dsp_xram_release(void);
+
 /* Debug access to the DSP's memories (READ_DSP, READ_PROG, WRITE_DSP): D-space or P-space words. */
 int dsp_mem_read(bool prog, uint16_t address, uint16_t *out, size_t n);
 int dsp_mem_write(uint16_t address, const uint16_t *in, size_t n);

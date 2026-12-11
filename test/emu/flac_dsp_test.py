@@ -13,10 +13,11 @@ First instance, DSP decoders on:
     the host's; flac-dsp must refuse no frame of a 16-bit stream;
   - time: `fw89 decode --time` of a 44.1 kHz stereo stream with each backend (the emulator's
     host-clocked wall time);
-  - sine: played with flac-dsp, then with dr_flac; in the capture both are within 1 % of 1 kHz
-    with no dropout over 5 ms, and every 20 ms window is one clean sine (a DSP command that runs
-    too long makes the stock player drop or repeat samples, doc/hw/dsp-boot.md fact 16); the CPU
-    load (/proc/cpuload) is read during each;
+  - sine: played with flac-dsp, then with dr_flac (the capture holds only what the DSP plays,
+    so the fixture starts and ends with 0.25 s of silence to keep the two apart); in the capture
+    both are within 1 % of 1 kHz with no dropout over 5 ms, and every 20 ms window is one clean
+    sine (a DSP command that runs too long makes the stock player drop or repeat samples,
+    doc/hw/dsp-boot.md fact 16); the CPU load (/proc/cpuload) is read during each;
   - afterwards `fw89 tone 440 3` plays (a 440 Hz tone in the capture) and `fw89 audio vol 8`
     is acknowledged.
 Second instance, /data/fw89-test.cfg with `audio.dsp_decoders = 0`:
@@ -55,7 +56,8 @@ SINE_HZ, SINE_S, SINE_TOL = 1000.0, 8, 0.01
 GAP_MAX_MS = 5.0
 PURITY_MIN = 0.98  # per 20 ms window; 0.93 is a 100-sample jump, 0.996 a single sample
 TIME_FIXTURE = 'flac_16_44k_st.flac'
-FIXTURE_VERSION = 1  # bump when the sine or the selection changes
+SINE_PAD_S = 0.25  # silence before and after, so two plays are apart in the capture
+FIXTURE_VERSION = 2  # bump when the sine or the selection changes
 DECODE = re.compile(r'decode: backend=(\S+) us=(\d+) dsp_frames=(\d+) dsp_refused=(\d+) '
                     r'dsp_us=(\d+) dsp_run_us=(\d+) slices=(\d+) max_slice_us=(\d+)')
 FLAC_INFO = re.compile(r'dsp-info: flac available=(\d) frames=(\d+) refused=(\d+) slices=(\d+) '
@@ -77,6 +79,8 @@ def emu(*args, capture=False):
 def sine_wav(path):
     t = np.arange(44100 * SINE_S) / 44100
     x = np.round(0.5 * 32767 * np.sin(2 * np.pi * SINE_HZ * t)).astype('<i2')
+    pad = np.zeros(int(44100 * SINE_PAD_S), '<i2')
+    x = np.concatenate((pad, x, pad))
     with wave.open(str(path), 'wb') as w:
         w.setnchannels(2)
         w.setsampwidth(2)
