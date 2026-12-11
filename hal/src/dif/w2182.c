@@ -51,6 +51,10 @@ static int chip_path(void) {
 	        HAL_W2182_STAGE_PORT, HAL_W2182_STAGE_SETUP, HAL_W2182_STAGE_7C0};
 	for (size_t i = 0; i < sizeof(stages) / sizeof(stages[0]) && ret == 0; i++)
 		ret = hal_w2182_stage(stages[i]);
+	/* The stock's I2S routing (doc/hw/w2182.md fact 66); without it the speaker stays silent. */
+	const int route = ret == 0 ? hal_w2182_stage(HAL_W2182_STAGE_ROUTE) : 0;
+	if (route < 0)
+		hal_log(HAL_LOG_ERR, "w2182: I2S routing %d: no sound", route);
 	if (ret == 0)
 		ret = hal_w2182_bypass(true);
 	if (ret < 0) {
