@@ -44,7 +44,12 @@ public final class Midp {
 			midlet = (MIDlet)c.newInstance();
 			midlet.fw89Start();
 			run();
-			midlet.fw89Destroy(true);
+			/* What destroyApp throws on the way out is the MIDlet's: the run still ended. */
+			try {
+				midlet.fw89Destroy(true);
+			} catch (Throwable t) {
+				System.out.println("MIDP: destroyApp threw " + t);
+			}
 		} catch (Throwable t) {
 			System.err.println("MIDlet failed: " + t);
 			t.printStackTrace();
