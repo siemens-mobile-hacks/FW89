@@ -674,6 +674,7 @@ enum {
 	SYS_KEY_TONES = 4,
 	SYS_KEY_CLICKS = 5,
 	SYS_SLIDER_LOCK = 6,
+	SYS_CPU_WIDGET = 7,
 };
 
 #define KEY_TONES_DEFAULT 8
@@ -685,6 +686,7 @@ static const struct settings_key sys_keys[] = {
         SETTINGS_KEY_INT(SYS_KEY_TONES, "key_tones", KEY_TONES_DEFAULT, 0, FW89_VOLUME_MAX),
         SETTINGS_KEY_BOOL(SYS_KEY_CLICKS, "key_clicks", 0),
         SETTINGS_KEY_BOOL(SYS_SLIDER_LOCK, "slider_lock", 1),
+        SETTINGS_KEY_BOOL(SYS_CPU_WIDGET, "cpu_widget", 0),
 };
 
 static const struct settings_ns sys_ns = {
@@ -768,6 +770,9 @@ int fw89_sys_get(int id, int32_t *value) {
 				return -ENOSYS;
 			*value = sys_int(SYS_SLIDER_LOCK);
 			return 0;
+		case FW89_SYS_CPU_WIDGET:
+			*value = ui_status.cpu;
+			return 0;
 		case FW89_SYS_EQ: {
 			struct fw89_playback pb;
 			int ret = fw89_audio_state(&pb);
@@ -850,6 +855,15 @@ int fw89_sys_set(int id, int32_t value) {
 				return -ERANGE;
 			ret = sys_store(SYS_SLIDER_LOCK, value);
 			break;
+		case FW89_SYS_CPU_WIDGET:
+			if (!is_bool(value))
+				return -ERANGE;
+			ret = sys_store(SYS_CPU_WIDGET, value);
+			if (ui_status.cpu != (bool)value) {
+				ui_status.cpu = value;
+				ui_status_changed();
+			}
+			break;
 		case FW89_SYS_EQ:
 			if (value < 0 || value >= FW89_EQ_COUNT)
 				return -ERANGE;
@@ -894,6 +908,7 @@ int fw89_sys_reset(void) {
 	        {FW89_SYS_KEY_TONES, sys_keys[SYS_KEY_TONES - 1].def},
 	        {FW89_SYS_KEY_CLICKS, sys_keys[SYS_KEY_CLICKS - 1].def},
 	        {FW89_SYS_SLIDER_LOCK, sys_keys[SYS_SLIDER_LOCK - 1].def},
+	        {FW89_SYS_CPU_WIDGET, sys_keys[SYS_CPU_WIDGET - 1].def},
 	        {FW89_SYS_EQ, AUDIOD_EQ_FLAT},
 	        {FW89_SYS_PAUSE_ON_UNPLUG, AUDIOD_PAUSE_ON_UNPLUG_DEFAULT},
 	        {FW89_SYS_LEGACY_CP1251, 0},
@@ -940,6 +955,7 @@ int ui_sys_command(int argc, char *argv[]) {
 	        [FW89_SYS_LEGACY_CP1251] = "legacy_cp1251",
 	        [FW89_SYS_KEY_CLICKS] = "key_clicks",
 	        [FW89_SYS_SLIDER_LOCK] = "slider_lock",
+	        [FW89_SYS_CPU_WIDGET] = "cpu_widget",
 	};
 	if (argc == 2 && !strcmp(argv[1], "reset")) {
 		int ret = fw89_sys_reset();
@@ -994,6 +1010,7 @@ void ui_sdk_start(struct bus *bus) {
 		ui_lang_set((enum ui_lang)settings_get_int(sys, SYS_LANGUAGE));
 		ui_status.h24 = settings_get_bool(sys, SYS_CLOCK_24H);
 		ui_status.tz_min = (int16_t)settings_get_int(sys, SYS_TIMEZONE);
+		ui_status.cpu = settings_get_bool(sys, SYS_CPU_WIDGET);
 	}
 	sdk_audio_set_tones((unsigned)sys_int(SYS_KEY_TONES));
 	key_clicks = sys_int(SYS_KEY_CLICKS);

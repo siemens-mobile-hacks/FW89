@@ -4,8 +4,10 @@
  * .hd and .sk.
  */
 #include <stdio.h>
+#include <string.h>
 
 #include <fw89/bus.h>
+#include <platform/cpu.h>
 
 #include "ui/core.h"
 
@@ -57,23 +59,132 @@ static void signal_bars(lv_obj_t *bar) {
 	}
 }
 
+/*
+ * The CPU widget (doc/ui/README.md, "Status bar"; Settings > Display): the average clock in MHz
+ * and the share of time not waiting, over the last second, "13 3%". Sampled from the UI loop's
+ * tick, at most once a second, only while on and the screen is lit; its label is redrawn only
+ * when the text changes.
+ */
+enum cpu_fit {
+	CPU_NONE,
+	CPU_LOAD,
+	CPU_FULL
+};
+
+static struct {
+	lv_obj_t *label;
+	enum cpu_fit fit;
+	struct cpu_snapshot last;
+	uint32_t last_ms;
+	bool have, shown;
+	struct cpu_load load;
+	char text[16];
+} cpu;
+
+static void cpu_format(char *buf, size_t len, enum cpu_fit fit, const struct cpu_load *l) {
+	uint32_t tenths = (l->khz + 50) / 100;
+
+	if (fit == CPU_LOAD)
+		snprintf(buf, len, "%u%%", l->pct);
+	else if (tenths < 100)
+		snprintf(buf, len, "%lu.%lu %u%%", (unsigned long)(tenths / 10),
+		        (unsigned long)(tenths % 10), l->pct);
+	else
+		snprintf(buf, len, "%lu %u%%", (unsigned long)((l->khz + 500) / 1000), l->pct);
+}
+
+static int32_t text_w(enum ui_type t, const char *s) {
+	lv_point_t sz;
+	lv_text_get_size(&sz, s, ui_font(t), 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+	return sz.x;
+}
+
+/* The widest text of a kind: each digit as the font's widest. */
+static int32_t cpu_width(enum cpu_fit fit) {
+	const lv_font_t *f = ui_font(UI_T_CAPTION);
+	char d = '0', s[12];
+	for (char c = '1'; c <= '9'; c++)
+		if (lv_font_get_glyph_width(f, (uint32_t)c, 0) > lv_font_get_glyph_width(f, (uint32_t)d, 0))
+			d = c;
+	if (fit == CPU_LOAD)
+		snprintf(s, sizeof(s), "%c%c%c%%", d, d, d);
+	else
+		snprintf(s, sizeof(s), "%c%c%c %c%c%c%%", d, d, d, d, d, d);
+	return text_w(UI_T_CAPTION, s);
+}
+
+static void cpu_label_deleted(lv_event_t *e) {
+	if (lv_event_get_target(e) == cpu.label)
+		cpu.label = NULL;
+}
+
+static void cpu_show(void) {
+	char buf[sizeof(cpu.text)];
+	if (!cpu.label || !cpu.shown)
+		return;
+	cpu_format(buf, sizeof(buf), cpu.fit, &cpu.load);
+	if (strcmp(buf, cpu.text)) {
+		snprintf(cpu.text, sizeof(cpu.text), "%s", buf);
+		lv_label_set_text(cpu.label, cpu.text);
+	}
+}
+
+/* What the clock (or the network's name) and the icons leave, with the widget among the bar's
+   children: the MHz go first, then the widget. */
+static enum cpu_fit cpu_fit(lv_obj_t *bar, int32_t used) {
+	int32_t free = UI_SCREEN_W - 2 * UI_PAD - used;
+	free -= (int32_t)(lv_obj_get_child_count(bar) - 1) * UI_SPACE_XS;
+	if (free >= cpu_width(CPU_FULL))
+		return CPU_FULL;
+	if (free >= cpu_width(CPU_LOAD))
+		return CPU_LOAD;
+	return CPU_NONE;
+}
+
+void ui_cpu_tick(void) {
+	if (!ui_status.cpu) {
+		cpu.have = cpu.shown = false;
+		return;
+	}
+	if (ui_power.dark)
+		return;
+	uint32_t now = ui_ms();
+	if (cpu.have && now - cpu.last_ms < 1000)
+		return;
+	struct cpu_snapshot s;
+	cpu_stats_snapshot(&s);
+	if (cpu.have && cpu_load(&cpu.last, &s, &cpu.load)) {
+		cpu.shown = true;
+		cpu_show();
+	}
+	cpu.last = s;
+	cpu.last_ms = now;
+	cpu.have = true;
+}
+
 void ui_statusbar_update(lv_obj_t *bar) {
 	bool clock = lv_obj_get_user_data(bar) != NULL;
 	char buf[16];
+	int32_t used = 0, px = ui_icon_px(UI_IS_STATUS);
+	lv_obj_t *left;
 
 	lv_obj_clean(bar);
 	if (clock) {
 		ui_clock_text(buf, sizeof(buf));
-		lv_obj_t *c = ui_label(bar, UI_T_CAPTION_STRONG, UI_C_TEXT, buf);
-		lv_obj_set_flex_grow(c, 1);
+		left = ui_label(bar, UI_T_CAPTION_STRONG, UI_C_TEXT, buf);
+		used += text_w(UI_T_CAPTION_STRONG, buf);
 	} else if (ui_status.registration != FW89_REG_OFF && ui_status.operator[0]) {
 		/* The idle screen: the network's name where the clock is elsewhere. */
-		lv_obj_t *c = ui_label(bar, UI_T_CAPTION_STRONG, UI_C_TEXT, ui_status.operator);
-		lv_obj_set_flex_grow(c, 1);
+		left = ui_label(bar, UI_T_CAPTION_STRONG, UI_C_TEXT, ui_status.operator);
+		used += text_w(UI_T_CAPTION_STRONG, ui_status.operator);
 	} else {
-		lv_obj_set_flex_grow(ui_box(bar), 1);
+		left = ui_box(bar);
 	}
+	lv_obj_set_flex_grow(left, 1);
+	lv_obj_t *cpu_label = ui_status.cpu ? ui_label(bar, UI_T_CAPTION, UI_C_TEXT2, "") : NULL;
 	signal_bars(bar);
+	if (ui_status.registration != FW89_REG_OFF)
+		used += 4 * ((px - 3) / 4) + 3;
 	if (ui_status.playing >= 0)
 		ui_icon(bar, (ui_status.playing ? FW89_ICON_PLAY : FW89_ICON_PAUSE) | FW89_ICON_FILL,
 		        UI_IS_STATUS, UI_C_TEXT);
@@ -81,13 +192,29 @@ void ui_statusbar_update(lv_obj_t *bar) {
 		ui_icon(bar, FW89_ICON_LOCK_SIMPLE | FW89_ICON_FILL, UI_IS_STATUS, UI_C_TEXT);
 	if (ui_status.card)
 		ui_icon(bar, FW89_ICON_SIM_CARD | FW89_ICON_FILL, UI_IS_STATUS, UI_C_TEXT);
+	used += px * ((ui_status.playing >= 0) + ui_status.locked + ui_status.card + 1);
 	if (!UI_DENSITY_COMPACT) {
 		snprintf(buf, sizeof(buf), "%u%%", ui_status.battery);
 		ui_label(bar, UI_T_CAPTION_STRONG, UI_C_TEXT, buf);
+		used += text_w(UI_T_CAPTION_STRONG, buf);
 	}
 	enum ui_color bc;
 	uint16_t bi = battery_icon(&bc);
 	ui_icon(bar, bi, UI_IS_STATUS, bc);
+	if (!cpu_label)
+		return;
+	cpu.fit = cpu_fit(bar, used);
+	if (cpu.fit == CPU_NONE) {
+		lv_obj_delete(cpu_label);
+		return;
+	}
+	/* A fixed width: a new text redraws only the label's own area. */
+	cpu.label = cpu_label;
+	lv_obj_set_width(cpu.label, cpu_width(cpu.fit));
+	lv_obj_set_style_text_align(cpu.label, LV_TEXT_ALIGN_RIGHT, 0);
+	lv_obj_add_event_cb(cpu.label, cpu_label_deleted, LV_EVENT_DELETE, NULL);
+	cpu.text[0] = '\0';
+	cpu_show();
 }
 
 lv_obj_t *ui_statusbar_create(lv_obj_t *parent, bool clock) {

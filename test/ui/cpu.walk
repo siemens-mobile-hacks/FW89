@@ -1,0 +1,69 @@
+# SPDX-License-Identifier: MIT
+#
+# The status bar's CPU widget (doc/ui/README.md, "Status bar"; Settings > Display > CPU in status
+# bar), on the host only: the runner's "cpu" line sets what platform/cpu's counters show
+# (test/host/ui/runner.c), so every value is fixed. Run by ctest ui.cpu.<board> with the settings
+# runner; shots are compared with goldens/<board>/cpu-NAME.png.
+cfg noanim=1 hold=1 clock=14:41 date=2026-12-06 lang=en theme=dark build=fixed
+status batt=76 card=0 play=none charging=0 locked=0 h24=1
+cpu 3 6.5
+key center
+expect menu
+key up                       # wraps to Settings
+key center
+expect settings/settings
+key down
+key center
+expect settings/display
+key down
+key down
+key down                     # CPU in status bar, off by default
+shot display-off
+key center                   # on: the first second has no value yet
+shot display-on-empty
+wait 1100                    # idle: 3 % running, waits at 6.5 MHz -> 12.5 MHz
+shot display-on
+cpu 34 52                    # audio's floor: 0.34 x 208 + 0.66 x 52 = 105 MHz
+wait 2000                    # a whole second at the new rates
+shot audio
+cpu 100 208
+wait 2000
+shot busy
+cpu 0 6.5
+wait 2000
+shot idle-deepest            # 6.5 MHz, one decimal below 10
+wait 300                     # the same text again: nothing to redraw
+cfg theme=light
+shot light
+cfg theme=dark
+status play=playing card=1 h24=0
+cpu 34 52
+wait 2000
+shot icons-12h               # 12-hour clock, play and card: the widget still fits
+status locked=1
+wait 1000
+shot locked                  # one more icon: on the S75 the MHz go
+status locked=0 play=none card=0 h24=1
+key soft_right
+expect settings/settings
+key soft_right
+key end
+expect home
+wait 1000
+shot home                    # the idle screen: no clock in the bar
+key center
+key up
+key center
+expect settings/settings
+key down
+key center
+expect settings/display
+key down
+key down
+key down
+key center                   # off again: the bar as before
+shot display-off-again
+key soft_right
+key soft_right
+key end
+expect home

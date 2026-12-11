@@ -75,6 +75,7 @@ enum fw89_sys_setting {
 	FW89_SYS_LEGACY_CP1251,   /* tags without an encoding: 0 Latin-1, 1 Windows-1251; mediad */
 	FW89_SYS_KEY_CLICKS,      /* 0 or 1: a click on every key press, at the key tones' level */
 	FW89_SYS_SLIDER_LOCK,     /* 0 or 1: closing the slider locks the keypad (fw89/device.h) */
+	FW89_SYS_CPU_WIDGET,      /* 0 or 1: the CPU's clock and load in the status bar (SDK 0.19) */
 };
 
 int fw89_sys_get(int id, int32_t *value);

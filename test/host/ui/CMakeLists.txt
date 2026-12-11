@@ -47,7 +47,9 @@ set(ui_link fw89_text fw89_settings fw89_safefile fw89_path fw89_bus fw89_audiod
 set(ui_srcs_extra "${FW89_ROOT}/services/init/src/httpd.c"
 	"${FW89_ROOT}/services/init/src/httpd_tls.c" ${FW89_TLS_ROOTS_C}
 	"${FW89_ROOT}/services/java/src/frame.c" "${FW89_ROOT}/services/java/src/output.c"
-	"${FW89_ROOT}/services/java/src/runpath.c")
+	"${FW89_ROOT}/services/java/src/runpath.c"
+	# The CPU widget's load from platform/cpu's counters (the runner stands in for the counters).
+	"${FW89_ROOT}/platform/cpu/cpu_policy.c")
 
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table.c" uidemo hello)
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_settings.c" settings about)
@@ -131,6 +133,10 @@ foreach(board el71 s75)
 	add_test(NAME ui.settings.${board} COMMAND ${sname} --walk "${FW89_ROOT}/test/ui/settings.walk"
 		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix settings-
 		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
+	# The status bar's CPU widget, with the runner's counters ("cpu" lines): host only.
+	add_test(NAME ui.cpu.${board} COMMAND ${sname} --walk "${FW89_ROOT}/test/ui/cpu.walk"
+		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix cpu-
+		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
 	add_test(NAME ui.walk.${board} COMMAND ${name} --walk "${FW89_ROOT}/test/ui/uidemo.walk"
 		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}"
 		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
@@ -203,8 +209,8 @@ foreach(board el71 s75)
 	# The Info screen shows the pictures' dates: fixed ones after a checkout.
 	set_tests_properties(ui.pictures.${board} PROPERTIES FIXTURES_REQUIRED ui_pictures_mtime)
 	set_tests_properties(ui.walk.${board} ui.hello.${board} ui.idle.${board} ui.calls.${board}
-	                     ui.settings.${board} ui.browser.${board} ui.browser_https.${board}
-	                     ui.browser_clock.${board} ui.pictures.${board}
+	                     ui.settings.${board} ui.cpu.${board} ui.browser.${board}
+	                     ui.browser_https.${board} ui.browser_clock.${board} ui.pictures.${board}
 		PROPERTIES ENVIRONMENT
 		"ASAN_OPTIONS=detect_leaks=0:exitcode=99;UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:exitcode=98")
 endforeach()

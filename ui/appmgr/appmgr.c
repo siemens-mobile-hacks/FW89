@@ -1157,6 +1157,7 @@ void ui_appmgr_tick(void) {
 		ui_editor_tick(built);
 	ui_call_tick();
 	ui_layer_tick();
+	ui_cpu_tick();
 }
 
 static fw89_screen *sys_screen(

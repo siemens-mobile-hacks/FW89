@@ -35,6 +35,9 @@
  *   saw TEXT             the stand-in's next request must be TEXT ("dial 8916", "hangup", ...)
  *   powerd battery PERCENT none|low|empty [charging]  powerd's battery event, as it publishes it
  *   powerd alert low|empty                            powerd's alert event (empty: the countdown)
+ *   cpu PCT LEVEL        from now on the CPU (platform/cpu.h's counters, for the status bar's CPU
+ *                        widget) runs PCT % of the time and waits the rest at LEVEL (6.5, 52,
+ *                        104 or 208 MHz)
  * The screen is written to OUT/<P>NAME.png either way. Exit status 1 on any mismatch.
  * Every SDK function is linked in through the API table (sdk/fw89_api_table.h).
  */
@@ -48,6 +51,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include <platform/cpu.h>
 #include <platform/display.h>
 #include <platform/rtc.h>
 
@@ -70,6 +74,22 @@ enum rtc_state rtc_state(void) {
 	return rtc;
 }
 
+static uint32_t now_ms;
+
+/* The CPU's counters (platform/cpu.h) as the walk's "cpu" line has them run. */
+static struct {
+	struct cpu_snapshot s;
+	unsigned pct;
+	enum cpu_level level;
+} fake_cpu = {.pct = 100};
+
+void cpu_stats_snapshot(struct cpu_snapshot *out) {
+	uint64_t now = (uint64_t)now_ms * 1000u, d = now - fake_cpu.s.now_us;
+	fake_cpu.s.wait_us[fake_cpu.level] += d * (100 - fake_cpu.pct) / 100;
+	fake_cpu.s.now_us = now;
+	*out = fake_cpu.s;
+}
+
 /* The panel (platform/display.h), for javad's frame buffer: the runner's screen. */
 void display_get_info(struct display_info *info) {
 	*info = (struct display_info){.width = UI_SCREEN_W, .height = UI_SCREEN_H, .panel = "host"};
@@ -84,7 +104,6 @@ void display_get_info(struct display_info *info) {
 
 static uint16_t fb[UI_SCREEN_W * UI_SCREEN_H];
 static uint16_t buf1[UI_SCREEN_W * BUF_ROWS], buf2[UI_SCREEN_W * BUF_ROWS];
-static uint32_t now_ms;
 static int failures;
 
 /* The telephony stand-in ("svc telephony"): its requests, in order, for "saw". */
@@ -532,6 +551,20 @@ int main(int argc, char *argv[]) {
 				fail(walk, lineno, "bad powerd line");
 			}
 			advance(100);
+		} else if (!strcmp(av[0], "cpu") && ac == 3) {
+			static const char *const levels[CPU_LEVELS] = {"6.5", "52", "104", "208"};
+			struct cpu_snapshot now;
+			int level = 0;
+			while (level < CPU_LEVELS && strcmp(av[2], levels[level]))
+				level++;
+			unsigned pct = (unsigned)strtoul(av[1], NULL, 10);
+			if (level == CPU_LEVELS || pct > 100) {
+				fail(walk, lineno, "cpu PCT 6.5|52|104|208");
+			} else {
+				cpu_stats_snapshot(&now); /* the time so far at the old rates */
+				fake_cpu.pct = pct;
+				fake_cpu.level = (enum cpu_level)level;
+			}
 		} else if (!strcmp(av[0], "wait") && ac == 2) {
 			uint32_t ms = (uint32_t)strtoul(av[1], NULL, 10);
 			advance(ms);

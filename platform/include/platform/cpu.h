@@ -51,6 +51,23 @@ struct cpu_stats {
 
 void cpu_stats(struct cpu_stats *out);
 void cpu_stats_reset(void);
+
+/* The wait counters alone, for the status bar's CPU widget: a copy, nothing added to the idle
+   path. */
+struct cpu_snapshot {
+	uint64_t since_us; /* the counts' start: a reset in between changes it */
+	uint64_t now_us;
+	uint64_t wait_us[CPU_LEVELS];
+};
+
+struct cpu_load {
+	uint32_t khz; /* the average CPU clock: running at 208 MHz, each wait at its level */
+	uint8_t pct;  /* the time not waiting, 0-100 */
+};
+
+void cpu_stats_snapshot(struct cpu_snapshot *out);
+/* What the CPU did from a to b; false when no time passed or the counts were reset. */
+bool cpu_load(const struct cpu_snapshot *a, const struct cpu_snapshot *b, struct cpu_load *out);
 uint32_t cpu_level_hz(enum cpu_level level);
 const char *cpu_level_name(enum cpu_level level);
 const char *cpu_client_name(enum cpu_client client);

@@ -76,6 +76,71 @@ static void test_counts(void) {
 	CHECK_INT(cpu_policy_level(&p), CPU_LEVEL_52M);
 }
 
+static void snap(struct cpu_snapshot *s, uint64_t now, uint64_t w65, uint64_t w52, uint64_t w104,
+        uint64_t w208) {
+	memset(s, 0, sizeof(*s));
+	s->now_us = now;
+	s->wait_us[CPU_LEVEL_6M5] = w65;
+	s->wait_us[CPU_LEVEL_52M] = w52;
+	s->wait_us[CPU_LEVEL_104M] = w104;
+	s->wait_us[CPU_LEVEL_208M] = w208;
+}
+
+/* The status bar's CPU widget: load and average clock between two snapshots. */
+static void test_load(void) {
+	struct cpu_snapshot a, b;
+	struct cpu_load l;
+
+	/* Idle: 3 % running at 208, the rest waiting at 6.5 -> 6.24 + 6.305 MHz. */
+	snap(&a, 1000000, 500, 0, 0, 0);
+	snap(&b, 2000000, 500 + 970000, 0, 0, 0);
+	CHECK(cpu_load(&a, &b, &l));
+	CHECK_INT(l.pct, 3);
+	CHECK_INT(l.khz, 12545);
+	/* Audio's 52 MHz floor, 34 % busy: 0.34 x 208 + 0.66 x 52 = 105.04 MHz. */
+	snap(&b, 2000000, 500, 660000, 0, 0);
+	CHECK(cpu_load(&a, &b, &l));
+	CHECK_INT(l.pct, 34);
+	CHECK_INT(l.khz, 105040);
+	/* The governor off: every wait at 208 MHz. */
+	snap(&b, 2000000, 500, 0, 0, 900000);
+	CHECK(cpu_load(&a, &b, &l));
+	CHECK_INT(l.pct, 10);
+	CHECK_INT(l.khz, 208000);
+	/* Busy all the time; mixed levels. */
+	snap(&b, 2000000, 500, 0, 0, 0);
+	CHECK(cpu_load(&a, &b, &l));
+	CHECK_INT(l.pct, 100);
+	CHECK_INT(l.khz, 208000);
+	snap(&b, 2000000, 500 + 250000, 250000, 250000, 250000);
+	CHECK(cpu_load(&a, &b, &l));
+	CHECK_INT(l.pct, 0);
+	CHECK_INT(l.khz, 92625);
+	/* Rounding: 0.5 % running rounds up, 0.4 % down. */
+	snap(&b, 2000000, 500 + 995000, 0, 0, 0);
+	CHECK(cpu_load(&a, &b, &l));
+	CHECK_INT(l.pct, 1);
+	snap(&b, 2000000, 500 + 996000, 0, 0, 0);
+	CHECK(cpu_load(&a, &b, &l));
+	CHECK_INT(l.pct, 0);
+	/* More waiting than time (a clock read early): never above 100 % idle or 208 MHz. */
+	snap(&b, 2000000, 500, 0, 0, 2000000);
+	CHECK(cpu_load(&a, &b, &l));
+	CHECK_INT(l.pct, 0);
+	CHECK_INT(l.khz, 208000);
+
+	/* No time, time backwards, a reset in between: nothing. */
+	snap(&b, 1000000, 500, 0, 0, 0);
+	CHECK(!cpu_load(&a, &b, &l));
+	snap(&b, 999999, 500, 0, 0, 0);
+	CHECK(!cpu_load(&a, &b, &l));
+	snap(&b, 2000000, 100, 0, 0, 0);
+	CHECK(!cpu_load(&a, &b, &l));
+	snap(&b, 2000000, 600000, 0, 0, 0);
+	b.since_us = 1500000;
+	CHECK(!cpu_load(&a, &b, &l));
+}
+
 static void test_names(void) {
 	CHECK_STR(cpu_level_name(CPU_LEVEL_6M5), "6.5");
 	CHECK_STR(cpu_level_name(CPU_LEVEL_208M), "208");
@@ -88,6 +153,7 @@ int main(void) {
 	test_requests();
 	test_switch();
 	test_counts();
+	test_load();
 	test_names();
 	return check_result("test_cpu");
 }

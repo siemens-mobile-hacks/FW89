@@ -53,6 +53,17 @@ void cpu_stats(struct cpu_stats *out) {
 	hal_irq_restore(state);
 }
 
+void cpu_stats_snapshot(struct cpu_snapshot *out) {
+	hal_irqstate_t state = hal_irq_save();
+
+	ready();
+	out->since_us = g_policy.stats.since_us;
+	for (int i = 0; i < CPU_LEVELS; i++)
+		out->wait_us[i] = g_policy.stats.level[i].wait_us;
+	out->now_us = hal_time_us();
+	hal_irq_restore(state);
+}
+
 void cpu_stats_reset(void) {
 	hal_irqstate_t state = hal_irq_save();
 

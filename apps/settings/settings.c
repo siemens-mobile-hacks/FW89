@@ -13,7 +13,7 @@
 
 /* --- Values --------------------------------------------------------------------------------- */
 
-#define SYS_COUNT (FW89_SYS_SLIDER_LOCK + 1)
+#define SYS_COUNT (FW89_SYS_CPU_WIDGET + 1)
 
 static int32_t vals[SYS_COUNT] = {
         [FW89_SYS_LANGUAGE] = 0,
@@ -29,6 +29,7 @@ static int32_t vals[SYS_COUNT] = {
         [FW89_SYS_LEGACY_CP1251] = 0,
         [FW89_SYS_KEY_CLICKS] = 0,
         [FW89_SYS_SLIDER_LOCK] = 1,
+        [FW89_SYS_CPU_WIDGET] = 0,
 };
 static bool setting; /* inside st_set: its own FW89_EV_SETTING needs no reading back */
 
@@ -263,6 +264,7 @@ enum {
 	D_BRIGHTNESS,
 	D_BACKLIGHT,
 	D_WALLPAPER,
+	D_CPU,
 	D_COUNT
 };
 
@@ -281,6 +283,10 @@ static void display_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 		r->kind = FW89_ROW_SINGLE;
 		r->icon = FW89_ICON_FILE_IMAGE;
 		r->label = fw89_tr("settings.wallpaper_reset");
+		return;
+	}
+	if (i == D_CPU) {
+		toggle(r, "settings.cpu_widget", st_get(FW89_SYS_CPU_WIDGET));
 		return;
 	}
 	r->kind = FW89_ROW_DOUBLE;
@@ -308,6 +314,10 @@ static void display_activate(fw89_screen *s, unsigned row) {
 		fw89_screen_push(fw89_screen_app(s), &backlight_def, NULL);
 	else if (row == D_WALLPAPER && fw89_wallpaper_set(NULL) == 0)
 		fw89_toast(fw89_tr("settings.wallpaper_done"), FW89_ICON_CHECK_CIRCLE);
+	else if (row == D_CPU) {
+		st_set(FW89_SYS_CPU_WIDGET, !st_get(FW89_SYS_CPU_WIDGET));
+		fw89_list_set_focus(s, row);
+	}
 }
 
 static const struct fw89_screen_def display_def = {

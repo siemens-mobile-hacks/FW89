@@ -49,6 +49,34 @@ void cpu_policy_reset(struct cpu_policy *p, uint64_t now_us) {
 	p->stats.since_us = now_us;
 }
 
+/* The levels' nominal clocks (hal_clock_level_hz() with FW89's PLL), without reading the CGU. */
+static const uint32_t level_khz[CPU_LEVELS] = {6500, 52000, 104000, 208000};
+
+bool cpu_load(const struct cpu_snapshot *a, const struct cpu_snapshot *b, struct cpu_load *out) {
+	if (a->since_us != b->since_us || b->now_us <= a->now_us)
+		return false;
+	uint64_t elapsed = b->now_us - a->now_us, waiting = 0, khz_us = 0;
+
+	for (int i = 0; i < CPU_LEVELS; i++) {
+		if (b->wait_us[i] < a->wait_us[i])
+			return false;
+		uint64_t w = b->wait_us[i] - a->wait_us[i];
+
+		waiting += w;
+		khz_us += w * level_khz[i];
+	}
+	if (waiting > elapsed)
+		waiting = elapsed;
+	uint64_t running = elapsed - waiting;
+
+	khz_us += running * level_khz[CPU_LEVEL_208M];
+	uint64_t khz = (khz_us + elapsed / 2) / elapsed;
+
+	out->khz = (uint32_t)(khz < level_khz[CPU_LEVEL_208M] ? khz : level_khz[CPU_LEVEL_208M]);
+	out->pct = (uint8_t)((running * 100 + elapsed / 2) / elapsed);
+	return true;
+}
+
 const char *cpu_level_name(enum cpu_level level) {
 	static const char *const names[CPU_LEVELS] = {"6.5", "52", "104", "208"};
 

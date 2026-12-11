@@ -279,7 +279,7 @@ GIF (animated), WebP (not animated), BMP, WBMP, TGA, PNM and ICO. The walk is
 | `settings-list` | Sound, Display, Date and time, Language, Keypad lock, Storage, Reset settings, About; each row shows its value | centre or 1–8 |
 | `settings-scrolled` | The same list scrolled to the end (scroll bar and counter) | – |
 | `sound` | Media volume and Tones (15-step bars), Key clicks (toggle), Equalizer › (the presets, as in Music), Pause on unplug (toggle). The volume keys change Media from anywhere | Up/Down choose, Left/Right change, centre toggles |
-| `display` | Brightness (5 steps, applied at once), Backlight → timeout list, Theme wallpaper (back from a user picture, `fw89_wallpaper_set(NULL)`; a toast confirms) | Left/Right brightness; centre on Backlight or Theme wallpaper |
+| `display` | Brightness (5 steps, applied at once), Backlight → timeout list, Theme wallpaper (back from a user picture, `fw89_wallpaper_set(NULL)`; a toast confirms), CPU in status bar (toggle, off by default; the status bar's CPU widget) | Left/Right brightness; centre on Backlight, Theme wallpaper or the toggle |
 | `backlight` | 10 s, 15 s, 30 s, 1 min, 2 min, 5 min | centre chooses |
 | `date-time` | Date ›, Time ›, 24-hour clock (toggle), Time zone (UTC offset) | centre edits; Left/Right on time zone: ±30 min |
 | `date`, `time` | Field editors: the focused field is in the accent colour with carets above and below; the weekday follows the date | Up/Down change, Left/Right move between fields, digits type a field; the right softkey is *Clear* while digits are being typed (erases the last one) and *Back* otherwise; left softkey or centre sets |
@@ -330,12 +330,36 @@ focused) are also shown on their own in the page's *Common elements* section.
 - the signal: four bars of 2 px, as many lit as the level (0 to 4), the rest in the secondary
   text colour (no service, or searching with nothing found: all dim; no SIM or no telephony:
   no bars) — telephony builds;
+- the CPU widget, when Settings › Display › CPU in status bar is on (below);
 - play or pause while something is queued;
 - a lock while the keypad is locked;
 - the memory card while one is inserted;
 - on the EL71, the battery percentage;
 - the battery icon: 5 levels, red with a warning sign at 10 % and below, green with a bolt while
   charging.
+
+**The CPU widget** (off by default; `FW89_SYS_CPU_WIDGET`, kept in the UI's "system"
+namespace) shows what the CPU did over the last second, in the caption font and the secondary
+text colour, right-aligned in a label of fixed width: the **average clock** in MHz and the **load**,
+the share of the time not waiting for an interrupt (platform/cpu's counters, D70): `13 3%` idle
+(3 % running at 208 MHz, the waits at 6.5 MHz), `105 34%` with audiod's 52 MHz floor, `208 100%`
+busy, `6.5 0%` (one decimal below 10 MHz). The average is the running clock weighted by the
+running time plus each wait's level weighted by its time, so it shows both how busy the CPU is
+and how deep it idles; with the governor off every wait is at the running clock, so it shows the
+running clock. **Space:** the clock (or the network's name) and the icons come first; when the
+widest text (every digit as the widest) doesn't fit in what they leave, the MHz go (`34%`), and
+when that doesn't fit either, the widget. On the EL71 it fits with every icon and a 12-hour
+clock; on the S75 and S68 the MHz go with the 12-hour clock, play, the lock and the card.
+**Cost:** no thread or timer of its own: the UI loop's tick (the one that checks the clock's
+minute) takes a snapshot of the counters at most once a second, only while it is on and the
+screen is lit, and the label is set only when its text changes; while the screen is dark nothing
+is sampled, and the first tick after it lights shows the average over the dark time. Measured on
+the EL71 debug image in the emulator (2026-12-11, temporary STM timing): about 0.25 ms per
+sample (snapshot, text, label) and about 1.35 ms to draw and send the label's area when the text
+changed (four seconds in five at idle), so about 1.3 ms of CPU a second (0.13 %). `fw89 cpu-info`
+on the idle screen showed no difference beyond the runs' own spread: running 2 % and the
+6.5 MHz waits at 96-97 % with it on or off (1.3-1.5 s of 60 s running either way); with the screen
+dark, the same as off.
 
 ### SIM PIN
 
