@@ -47,6 +47,7 @@ Step-by-step, where order matters.
 | `boot-handover.md`, `clocks.md`, `watchdog.md`, `ebu-sdram.md` | T0.4 |
 | `board-el71.md`, `board-s75.md` (service-schematic facts and pin cross-check) | schematics research |
 | `dsp-boot.md`, `dsp-audio-el71.md`, `dsp-audio-s75.md`, `dsp-memory-map.md` | S0.2 |
+| `dsp-aac-el71.md` (where the stock firmware decodes AAC, and its ADIF files) | AAC on the DSP |
 | `interrupts.md`, `timers.md`, `usart.md` | T2.1 |
 | `nor-flash.md` | T3.1 |
 | `display.md` | T3.2 |

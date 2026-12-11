@@ -101,7 +101,9 @@ The validated EL71 configuration (`el71.c`, lines 320–340):
 Mono and stereo both work; rates are 32, 44.1 and 48 kHz ([../hw/dsp-audio-el71.md](../hw/dsp-audio-el71.md)).
 
 There is **no evidence of an MP3 or AAC decoder in the DSP**. The stock firmware decodes MP3 and
-AAC on the ARM with PacketVideo ([stock-firmware.md](stock-firmware.md)). AMR is decoded on the
+AAC on the ARM with PacketVideo ([stock-firmware.md](stock-firmware.md); for AAC traced and
+followed to the ARM decoder in [../hw/dsp-aac-el71.md](../hw/dsp-aac-el71.md)). AMR is decoded on
+the
 DSP by the mask ROM (command 25; D22).
 
 ## Running FW89 code on the DSP
