@@ -524,6 +524,28 @@ then an 8 MB file refused part-way, once removed leave `fs: df used` where it wa
 push without LENGTH is answered E0 part-way and leaves no file and the used space as it was. `f_bavail` does not come back: the copies a refused write took stay in RAM
 until the next start, and `f_bavail` counts the copies still to be had.
 
+## From the memory card (S75 v47, EL71 v45)
+
+The same RAM-boot image also starts from the card, with no cable: a `.vkp` patch for the stock
+firmware (FW89-hw `vkp/`, its `NOTES.md` has the code, the stock addresses and the tests) loads
+`fw89.img` from the card's root when the stock creates its startup CSM, switches the backlight
+and keypad lights off with the stock's own steps, and hands over in the state the bsp's preloader
+leaves (26 MHz clocks, USART0 at 115200, flash in async reads, SDRAM at 0xB0000000). Without the
+file, or with an image for another phone, the stock starts as usual. Nothing is written to flash.
+The packages for the owner are FW89-hw `sdcard/s75/` and `sdcard/el71/`.
+
+FW89 needs nothing special for it: the stock leaves USART0's autobaud detection on, which
+`hal_usart0_init()` clears, and the console then runs at 115200 ([hw/usart.md](hw/usart.md) fact
+7). The hand-over order on each board is in [hw/w2182.md](hw/w2182.md) fact 50 (S75) and
+[hw/board-el71.md](hw/board-el71.md) facts 113 and 114 (EL71).
+
+`test/emu/sdboot_test.py --board s75|el71 --flash PATCHED [--card fw89|nofile|none]` (not in
+`check.sh`: it needs the patched stock flash) checks the light-off before the patch's first
+clock change, the guarded pins (S75: the W2182's power pins; EL71: the flash LED and slider LED
+switches), the console's rate and autobaud state at FW89's banner, and the stock's normal start
+without the file or without a card. The patched flash is made with FW89-hw `vkp/build.py apply
+VKP STOCK OUT`, with the stock's `.esn` sidecar copied next to it.
+
 ## Emulator test
 
 `test/emu/ramboot_test.py --board el71|s75` (in `scripts/check.sh`'s emulator tier) boots both
