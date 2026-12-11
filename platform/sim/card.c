@@ -1,33 +1,42 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * The SIM card's protocol in software on hal/sim's byte-synchronous line (platform/sim.h). The
- * sequences are the stock's (doc/hw/gsm-l1-calibration.md facts 11-13): reset, the ATR, the PPS
- * FF 10 <TA1> <PCK> when TA1 names a rate, then BRF = Fi / Di / 4. T=0 follows ISO 7816-3
- * section 10: after the five header bytes the card answers with the procedure byte, INS for all
- * the remaining data, ~INS for one byte, anything else for the status.
+ * sequences are the stock's (doc/hw/gsm-l1-calibration.md facts 11-14, doc/hw/sim.md): the
+ * activation, the ATR, the PPS FF 10 <TA1> <PCK> when TA1 names a rate, then BRF = Fi / Di / 4;
+ * without an ATR the card is deactivated and tried again 92 ms later, three times in all. T=0
+ * follows ISO 7816-3 section 10: after the five header bytes the card answers with the procedure
+ * byte, INS for all the remaining data, ~INS for one byte, anything else for the status.
  */
 #include <errno.h>
+#include <stdarg.h>
 #include <stdbool.h>
 #include <stdint.h>
+#include <stdio.h>
 
 #include <hal/os.h>
 #include <hal/sim.h>
 #include <platform/sim.h>
 
-/* Timeouts in ETUs: the ATR's first byte comes within 40 000 to 80 000 clocks (12 to 25 ms at
- * 3.25 MHz); the card's first byte after a command or data within the work waiting time, for
- * which the standard's maximum is about 2 s at the default rate; a byte in a block within a few
- * ETU, generously. Null bytes (0x60) extend the wait, bounded by WORK_MAX_US. */
+/* Timeouts: the ATR's first byte comes within 40 000 clocks of the reset (12.3 ms at 3.25 MHz;
+ * the stock waits 13.8 ms); its other bytes within 9600 ETU of each other (ISO 7816-3 8.2); the
+ * card's first byte after a command or data within the work waiting time, for which the
+ * standard's maximum is about 2 s at the default rate; a byte in a block within a few ETU,
+ * generously. Null bytes (0x60) extend the wait, bounded by WORK_MAX_US. */
 #define ATR_FIRST_US  30000u
-#define ATR_BYTE_US   5000u
+#define ATR_GAP_ETU   9600u
 #define PPS_US        10000u
 #define ANSWER_US     2000000u
 #define BYTE_US       20000u
 #define WORK_MAX_US   10000000u
+/* doc/hw/sim.md fact 9: 20 ticks of 4.615 ms between attempts. */
+#define RETRY_MS      92u
 
 static hal_mutex_t lock;
 static bool lock_ready, up;
 static unsigned int etu_us;
+static struct sim_status status;
+static uint8_t logged_state = SIM_OFF;
+static int logged_err;
 
 static void lock_take(void) {
 	if (!lock_ready) {
@@ -42,73 +51,78 @@ static void lock_take(void) {
 static const uint16_t FI[] = {372, 372, 558, 744, 1116, 1488, 1864, 0, 0, 512, 768, 1024, 1536, 2048, 0, 0};
 static const uint8_t DI[] = {0, 1, 2, 4, 8, 16, 32, 0, 12, 20, 0, 0, 0, 0, 0, 0};
 
+static int atr_byte(struct sim_atr *atr, uint8_t *b, uint32_t timeout_us) {
+	int ret = hal_sim_receive(b, timeout_us);
+
+	if (ret == 0 && atr->len < SIM_ATR_MAX)
+		atr->bytes[atr->len++] = *b;
+	return ret;
+}
+
+/* The ATR into atr; status gets the convention, the first byte's delay and the class indicator. */
 static int atr_read(struct sim_atr *atr) {
+	uint32_t gap_us = ATR_GAP_ETU * hal_sim_etu_us();
 	bool tck = false, first = true;
-	uint8_t y, k, ts, t0;
+	uint8_t y, k, ts, t0, t = 0;
+	uint64_t reset = hal_time_us();
 	int ret;
 
-	ret = hal_sim_receive(&ts, ATR_FIRST_US);
+	ret = atr_byte(atr, &ts, ATR_FIRST_US);
 	if (ret != 0)
 		return ret;
-	if (ts != 0x3Bu)
+	status.first_byte_us = (uint32_t)(hal_time_us() - reset);
+	if (ts == 0x03u) {
+		/* An inverse-convention card's 3F as the direct receiver sees it. */
+		hal_sim_inverse(true);
+		status.inverse = true;
+		atr->bytes[0] = 0x3Fu;
+	} else if (ts != 0x3Bu) {
 		return -ENOTSUP;
-	ret = hal_sim_receive(&t0, ATR_BYTE_US);
+	}
+	ret = atr_byte(atr, &t0, gap_us);
 	if (ret != 0)
 		return ret;
-	atr->bytes[0] = ts;
-	atr->bytes[1] = t0;
-	atr->len = 2;
 	y = t0 >> 4;
 	k = t0 & 0x0Fu;
 	while (y != 0 && atr->len + 4u <= SIM_ATR_MAX) {
 		uint8_t ta = 0, tb = 0, tc = 0, td = 0;
 
-		if ((y & 1u) != 0) {
-			ret = hal_sim_receive(&ta, ATR_BYTE_US);
-			if (ret != 0)
-				return ret;
-			atr->bytes[atr->len++] = ta;
-		}
-		if ((y & 2u) != 0) {
-			ret = hal_sim_receive(&tb, ATR_BYTE_US);
-			if (ret != 0)
-				return ret;
-			atr->bytes[atr->len++] = tb;
-		}
-		if ((y & 4u) != 0) {
-			ret = hal_sim_receive(&tc, ATR_BYTE_US);
-			if (ret != 0)
-				return ret;
-			atr->bytes[atr->len++] = tc;
-		}
-		if ((y & 8u) != 0) {
-			ret = hal_sim_receive(&td, ATR_BYTE_US);
-			if (ret != 0)
-				return ret;
-			atr->bytes[atr->len++] = td;
-			tck = tck || (td & 0x0Fu) == 15u;
-			y = td >> 4;
-		} else {
-			y = 0;
-		}
+		if ((y & 1u) != 0 && (ret = atr_byte(atr, &ta, gap_us)) != 0)
+			return ret;
+		if ((y & 2u) != 0 && (ret = atr_byte(atr, &tb, gap_us)) != 0)
+			return ret;
+		if ((y & 4u) != 0 && (ret = atr_byte(atr, &tc, gap_us)) != 0)
+			return ret;
+		/* The first TA after T = 15 is the class indicator (ISO 7816-3 8.3). */
+		if (!first && t == 15u && (y & 1u) != 0 && status.classes == 0)
+			status.classes = ta & 0x3Fu;
 		/* The first group's TA1 is the clock rate and bit rate the card wants. */
-		if (first && (t0 & 0x10u) != 0) {
+		if (first && (y & 1u) != 0) {
 			atr->fi = ta >> 4;
 			atr->di = ta & 0x0Fu;
 		}
 		first = false;
+		if ((y & 8u) != 0) {
+			if ((ret = atr_byte(atr, &td, gap_us)) != 0)
+				return ret;
+			t = td & 0x0Fu;
+			tck = tck || t != 0;
+			y = td >> 4;
+		} else {
+			y = 0;
+		}
 	}
-	for (uint8_t i = 0; i < k && atr->len < SIM_ATR_MAX; i++) {
-		ret = hal_sim_receive(&atr->bytes[atr->len], ATR_BYTE_US);
-		if (ret != 0)
+	for (uint8_t i = 0; i < k; i++) {
+		uint8_t h;
+
+		if ((ret = atr_byte(atr, &h, gap_us)) != 0)
 			return ret;
-		atr->len++;
 	}
-	if (tck && atr->len < SIM_ATR_MAX) {
-		ret = hal_sim_receive(&atr->bytes[atr->len], ATR_BYTE_US);
-		if (ret != 0)
+	if (tck) {
+		uint8_t c;
+
+		if ((ret = atr_byte(atr, &c, gap_us)) != 0)
 			return ret;
-		atr->len++;
 	}
 	return 0;
 }
@@ -136,30 +150,147 @@ static int pps(const struct sim_atr *atr) {
 	return 0;
 }
 
-int sim_start(struct sim_atr *atr) {
-	unsigned int clocks = HAL_SIM_ETU_DEFAULT;
+static void append(char *buf, size_t len, size_t *at, const char *fmt, ...) {
+	va_list ap;
+	int n;
+
+	if (*at >= len)
+		return;
+	va_start(ap, fmt);
+	n = vsnprintf(buf + *at, len - *at, fmt, ap);
+	va_end(ap);
+	if (n > 0)
+		*at = *at + (size_t)n < len ? *at + (size_t)n : len - 1;
+}
+
+static const char *const STATE_NAMES[] = {"off", "up", "no ATR", "ATR cut short", "bad ATR",
+                                          "parity errors only", "line overrun", "PPS not echoed"};
+
+void sim_describe(const struct sim_status *s, char *buf, size_t len) {
+	size_t at = 0;
+
+	if (len == 0)
+		return;
+	buf[0] = '\0';
+	append(buf, len, &at, "%s", s->state < sizeof(STATE_NAMES) / sizeof(STATE_NAMES[0]) ?
+	                                    STATE_NAMES[s->state] : "?");
+	if (s->state == SIM_OFF)
+		return;
+	if (s->state != SIM_UP)
+		append(buf, len, &at, " (%d) after %u attempt%s", s->err, s->attempts,
+		       s->attempts == 1 ? "" : "s");
+	if (s->len > 0) {
+		append(buf, len, &at, s->state == SIM_UP ? ", ATR" : ", bytes");
+		for (unsigned int i = 0; i < s->len; i++)
+			append(buf, len, &at, " %02x", s->bytes[i]);
+		append(buf, len, &at, ", first byte %u us", (unsigned int)s->first_byte_us);
+	}
+	if (s->state == SIM_UP) {
+		append(buf, len, &at, ", %s, %u clocks/ETU%s", s->inverse ? "inverse" : "direct",
+		       s->etu, s->pps ? " (PPS)" : "");
+		if (s->classes != 0)
+			append(buf, len, &at, ", class%s%s%s", (s->classes & 1u) ? " A 5V" : "",
+			       (s->classes & 2u) ? " B 3V" : "", (s->classes & 4u) ? " C 1.8V" : "");
+		else
+			append(buf, len, &at, ", no class indicator");
+	}
+	append(buf, len, &at, ", STAT 0x%x RIS 0x%x, parity %u", (unsigned int)s->stat,
+	       (unsigned int)s->ris, s->parity);
+	if (s->supply != 0)
+		append(buf, len, &at, ", supply %d", s->supply);
+}
+
+static void log_change(void) {
+	char line[200];
+
+	if (status.state == logged_state && status.err == logged_err)
+		return;
+	logged_state = status.state;
+	logged_err = status.err;
+	sim_describe(&status, line, sizeof(line));
+	hal_log(status.state <= SIM_UP ? HAL_LOG_INFO : HAL_LOG_WARN, "sim: %s", line);
+}
+
+static uint8_t failure(int ret, const struct sim_atr *atr) {
+	if (ret == -ENOTSUP)
+		return SIM_BAD_ATR;
+	if (ret == -EIO)
+		return SIM_LINE_ERROR;
+	if (atr->len > 0)
+		return SIM_ATR_CUT;
+	return hal_sim_parity_errors() > 0 ? SIM_PARITY : SIM_NO_ATR;
+}
+
+/* One activation: the ATR and, unless skipped, the PPS. */
+static int attempt(struct sim_atr *atr, bool skip_pps) {
 	int ret;
 
-	lock_take();
-	up = false;
-	hal_sim_init();
-	hal_sim_reset();
 	/* No memset in the bare builds: clear the ATR by hand. */
 	for (unsigned int i = 0; i < SIM_ATR_MAX; i++)
 		atr->bytes[i] = 0;
 	atr->len = atr->fi = atr->di = 0;
+	status.inverse = status.pps = false;
+	status.classes = 0;
+	status.first_byte_us = 0;
+	status.supply = hal_sim_activate();
 	etu_us = hal_sim_etu_us();
 	ret = atr_read(atr);
-	if (ret == 0 && atr->fi < 16 && atr->di < 16 && FI[atr->fi] != 0 && DI[atr->di] != 0 &&
-	    FI[atr->fi] / DI[atr->di] != HAL_SIM_ETU_DEFAULT) {
-		/* The card wants another rate: ask for it; at its refusal the default stays. */
-		if (pps(atr) == 0) {
-			clocks = FI[atr->fi] / DI[atr->di];
-			hal_sim_etu(clocks);
+	status.state = ret == 0 ? SIM_UP : failure(ret, atr);
+	if (ret == 0 && !skip_pps && atr->fi < 16 && atr->di < 16 && FI[atr->fi] != 0 &&
+	    DI[atr->di] != 0 && FI[atr->fi] / DI[atr->di] != HAL_SIM_ETU_DEFAULT) {
+		/* The card wants another rate: ask for it. A card that doesn't echo the PPS is
+		 * reset, and the next attempt stays at the default rate (ISO 7816-3 9.3). */
+		ret = pps(atr);
+		if (ret == 0) {
+			hal_sim_etu(FI[atr->fi] / DI[atr->di]);
 			etu_us = hal_sim_etu_us();
+			status.pps = true;
+		} else {
+			status.state = SIM_PPS_FAILED;
 		}
 	}
+	status.len = atr->len;
+	for (unsigned int i = 0; i < atr->len; i++)
+		status.bytes[i] = atr->bytes[i];
+	status.parity = (uint16_t)hal_sim_parity_errors();
+	status.stat = hal_sim_stat();
+	status.ris = hal_sim_ris();
+	status.etu = (uint16_t)(status.pps ? FI[atr->fi] / DI[atr->di] : HAL_SIM_ETU_DEFAULT);
+	if (ret == 0)
+		hal_sim_error_signal(true);
+	return ret;
+}
+
+int sim_start(struct sim_atr *atr) {
+	bool skip_pps = false;
+	int ret = -ETIMEDOUT;
+
+	lock_take();
+	if (up) {
+		for (unsigned int i = 0; i < status.len; i++)
+			atr->bytes[i] = status.bytes[i];
+		atr->len = status.len;
+		hal_mutex_unlock(&lock);
+		return 0;
+	}
+	status.starts++;
+	hal_sim_init();
+	for (unsigned int i = 0; i < SIM_ATTEMPTS; i++) {
+		if (i > 0) {
+			hal_sim_off();
+			hal_msleep(RETRY_MS);
+		}
+		status.attempts = (uint8_t)(i + 1u);
+		ret = attempt(atr, skip_pps);
+		if (ret == 0)
+			break;
+		skip_pps = status.state == SIM_PPS_FAILED;
+	}
+	if (ret != 0)
+		hal_sim_off();
+	status.err = ret;
 	up = ret == 0;
+	log_change();
 	hal_mutex_unlock(&lock);
 	return ret;
 }
@@ -168,6 +299,19 @@ void sim_stop(void) {
 	lock_take();
 	up = false;
 	hal_sim_off();
+	status.state = SIM_OFF;
+	status.err = 0;
+	log_change();
+	hal_mutex_unlock(&lock);
+}
+
+bool sim_up(void) {
+	return up;
+}
+
+void sim_status(struct sim_status *out) {
+	lock_take();
+	*out = status;
 	hal_mutex_unlock(&lock);
 }
 

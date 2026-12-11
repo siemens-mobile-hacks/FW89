@@ -160,13 +160,24 @@ static bool sim_reads(uint8_t ins) {
 	return false;
 }
 
+/* GSM 11.11 9.4.6 "technical problem with no diagnostic given": what layer23 gets for a card
+ * that doesn't answer. It ends the job with an error, so layer23 gives the card up and searches
+ * for a cell without it (limited service) instead of waiting for an answer that never comes. */
+static int sim_dead(uint8_t *resp, size_t max) {
+	if (max < 2)
+		return -ENOSPC;
+	resp[0] = 0x6F;
+	resp[1] = 0x00;
+	return 2;
+}
+
 /*
  * The SIM card: platform/sim's T=0 exchange on hal/sim's line, the card started at the first
- * command (the ATR takes about 25 ms). A card that doesn't answer stays absent until the next
- * command tries again.
+ * command (the ATR takes about 30 ms, 0.3 s when no card answers: platform/sim tries three
+ * times). A card that doesn't answer is reported dead (sim_dead()) and stays off until something
+ * starts it again (services/telephony retries).
  */
 int gsm_l1_sim(const uint8_t *apdu, size_t len, uint8_t *resp, size_t max) {
-	static bool started;
 	static uint32_t refused[256 / 32];
 	struct sim_atr atr;
 	int ret;
@@ -182,16 +193,12 @@ int gsm_l1_sim(const uint8_t *apdu, size_t len, uint8_t *resp, size_t max) {
 		resp[1] = 0x04;
 		return 2;
 	}
-	if (!started) {
-		ret = sim_start(&atr);
-		if (ret != 0)
-			return ret;
-		started = true;
-	}
+	if (!sim_up() && sim_start(&atr) != 0)
+		return sim_dead(resp, max);
 	ret = sim_apdu(apdu, len, resp, max);
 	if (ret == -ETIMEDOUT || ret == -EIO) {
 		sim_stop();
-		started = false;
+		return sim_dead(resp, max);
 	}
 	return ret;
 }

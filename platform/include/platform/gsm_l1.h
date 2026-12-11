@@ -361,8 +361,9 @@ void gsm_l1_tch_trace(struct gsm_l1_tch_trace *out);
 
 /*
  * The SIM: one command APDU (T=0 on hal/sim's line, platform/sim) and its answer. The card is
- * started at the first command; one that fails on the line stops it. Returns the answer's length
- * including SW1 SW2, or a negative errno (-ETIMEDOUT, -EIO, -EINVAL). Blocking; not to be called
+ * started at the first command; one that fails on the line stops it. A card that doesn't start or
+ * stops answering gets 6F 00 (technical problem), so the caller's job ends with an error. Returns
+ * the answer's length including SW1 SW2, or a negative errno (-EINVAL). Blocking; not to be called
  * from gsm_l1_work(). When GSM_L1_RECEIVE_ONLY only the commands that read are sent (SELECT,
  * STATUS, READ BINARY, READ RECORD, SEEK, GET RESPONSE, VERIFY CHV); any other is answered 98 04
  * (access condition not fulfilled) without reaching the card.

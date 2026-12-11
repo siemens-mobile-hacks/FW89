@@ -1,12 +1,14 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * The SIM interface: an ISO 7816 smart card on the SGOLD2 SIM module (doc/hw/gsm-l1-calibration.md
- * facts 10-13), in character mode. The module frames one byte at a time: a write to TXB sends a
- * byte, and every byte sent or received raises the UARTOK status, which the functions below wait
- * for. The protocol (ATR, PPS, T=0) is platform/sim's; this is the line.
+ * facts 10-13), in character mode, powered by the PMIC (doc/hw/sim.md). The module frames one
+ * byte at a time: a write to TXB sends a byte, and every byte sent or received raises the UARTOK
+ * status, which the functions below wait for. The protocol (ATR, PPS, T=0) is platform/sim's;
+ * this is the line.
  */
 #pragma once
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -18,17 +20,30 @@
 /* The module's clock and event mask (stock 1.2558 s): RMC 4, byte complete, parity error and
  * overrun as events, no interrupt unmasked. Call once at boot. */
 void hal_sim_init(void);
-/* The card's reset: the interface, 372 clocks per ETU, the I/O line, the clock and the UART on,
- * reset low for the standard's 40 000 clocks, then reset high (stock 2.0651 s). */
-void hal_sim_reset(void);
+/* The card's activation, the stock's (doc/hw/sim.md facts 5-6): the interface, the supply, the
+ * I/O line, the clock, the UART, 13.8 ms with reset low, then reset high: the card's ATR follows.
+ * Error signalling is off until hal_sim_error_signal(true). Returns 0, or the PMIC's negative
+ * errno when the supply could not be switched (the activation goes on regardless). */
+int hal_sim_activate(void);
+/* The receiver's convention: inverse (an ATR that starts with 0x03 read directly) or direct. */
+void hal_sim_inverse(bool inverse);
+/* Parity error signalling and repetition (ERROFF clear): off for the ATR and the PPS, on for T=0. */
+void hal_sim_error_signal(bool on);
 /* Clocks per ETU from now on: BRF = clocks / 4 (the ATR's TA1 and a PPS give 32, so BRF 8, the
  * stock's value). The byte timings below follow. */
 void hal_sim_etu(unsigned int clocks);
 /* The ETU in microseconds at the current setting. */
 unsigned int hal_sim_etu_us(void);
 /* One byte either way, waiting up to timeout_us for the line to finish it. -ETIMEDOUT when the
- * line stays silent, -EIO on a parity error or an overrun. */
+ * line stays silent, -EIO on an overrun. A received byte with a parity error is waited past (the
+ * sender repeats it) and counted. */
 int hal_sim_send(uint8_t byte, uint32_t timeout_us);
 int hal_sim_receive(uint8_t *byte, uint32_t timeout_us);
-/* Card off: reset low, then the UART, the clock, the I/O line and the interface off. */
+/* Parity errors seen since the last activation. */
+unsigned int hal_sim_parity_errors(void);
+/* SIM_STAT and SIM_RIS, for diagnostics. */
+uint32_t hal_sim_stat(void);
+uint32_t hal_sim_ris(void);
+/* The card's deactivation, the stock's (doc/hw/sim.md fact 8): reset low, the clock, the I/O
+ * line and the supply off, the interface off. */
 void hal_sim_off(void);
