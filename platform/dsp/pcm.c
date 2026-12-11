@@ -56,6 +56,8 @@ static struct {
 static void block_request(int irq, void *arg) {
 	(void)irq;
 	(void)arg;
+	if (dsp_midi_request())
+		return;
 	pcm.stats.requests++;
 	if (!pcm.started)
 		return;
@@ -107,7 +109,7 @@ size_t dsp_pcm_block_words(void) {
 	return pcm.running ? pcm.len : 0;
 }
 
-static int cmd(enum dsp_pipe pipe, uint16_t id, const uint16_t *params, size_t n) {
+int dsp_audio_command(enum dsp_pipe pipe, uint16_t id, const uint16_t *params, size_t n) {
 	int ret = dsp_command(pipe, id, params, n);
 
 	if (ret < 0)
@@ -115,8 +117,7 @@ static int cmd(enum dsp_pipe pipe, uint16_t id, const uint16_t *params, size_t n
 	return ret;
 }
 
-/* DCONF_JTAB records, each count + words. */
-static int send_jtab(const struct dsp_jtab *t) {
+int dsp_audio_jtab(const struct dsp_jtab *t) {
 	uint16_t rec[JTAB_MAX_RECORD];
 	int ret;
 
@@ -126,25 +127,22 @@ static int send_jtab(const struct dsp_jtab *t) {
 		if (n > JTAB_MAX_RECORD || i + n > t->n)
 			return -EINVAL;
 		memcpy(rec, &t->words[i], n * sizeof(rec[0]));
-		if ((ret = cmd(DSP_PIPE_CONFIG, DSP_CMD_DCONF_JTAB, rec, n)) < 0)
+		if ((ret = dsp_audio_command(DSP_PIPE_CONFIG, DSP_CMD_DCONF_JTAB, rec, n)) < 0)
 			return ret;
 		i += n;
 	}
 	return 0;
 }
 
-static int dset_vol(unsigned int step) {
+int dsp_audio_volume(unsigned int step) {
 	const uint16_t p[] = {
 	        step > AUDIO_VOLUME_MUTE ? 0x4000 : 0, 0, AUDIO_VOLUME_STEPS, (uint16_t)step};
 
-	return cmd(DSP_PIPE_CONFIG, DSP_CMD_DSET_VOL, p, 4);
+	return dsp_audio_command(DSP_PIPE_CONFIG, DSP_CMD_DSET_VOL, p, 4);
 }
 
-/* DCONF_2S clock profiles (doc/hw/dsp-audio-el71.md fact 3), mono TXCONF; word 9 is TXCONF. */
-#define TXCONF_WORD   9
-#define TXCONF_STEREO 0x0010u
-
-static const uint16_t *clock_profile(unsigned int rate) {
+/* DCONF_2S clock profiles (doc/hw/dsp-audio-el71.md fact 3), mono TXCONF. */
+const uint16_t *dsp_audio_clock(unsigned int rate) {
 	static const uint16_t p32[] = {
 	        0x000C, 0x0001, 0x0007, 0x0047, 0x1010, 0x0659, 0x1040, 0x0659, 0x0015, 0x0710, 0x0808};
 	static const uint16_t p44[] = {
@@ -164,48 +162,57 @@ static const uint16_t *clock_profile(unsigned int rate) {
 	}
 }
 
+/* DCONF_LIB mono and stereo forms (doc/hw/dsp-audio-el71.md fact 6, dsp-audio-s75.md 16). */
+void dsp_audio_lib(const struct dsp_personality *pe, unsigned int channels,
+        uint16_t lib[DSP_LIB_WORDS]) {
+	static const uint16_t stereo[DSP_LIB_WORDS] = {0x0004, 0x003E, 0x0020, 0x8008, 0x00A0, 0x00A0,
+	        0x00A0, 0x0960, 0x0001, 0x0400, 0x0004, 0x0000, 0x0004, 0x0005};
+	static const uint16_t mono[DSP_LIB_WORDS] = {0x0004, 0x003E, 0x0010, 0x0000, 0x00A0, 0x00A0,
+	        0x00A0, 0x0960, 0x0000, 0x06A5, 0x0004, 0x0000, 0x0004, 0x0000};
+
+	memcpy(lib, channels == 2 ? stereo : mono, sizeof(stereo));
+	if (channels != 2)
+		lib[3] = pe->lib_mono_word3;
+}
+
 static int configure(void) {
 	const struct dsp_personality *pe = pcm.personality;
 	const struct dsp_pcm_config *c = &pcm.config;
 	const uint16_t scal[] = {0x2000, 0x2000};
-	/* DCONF_LIB mono and stereo forms (doc/hw/dsp-audio-el71.md fact 6, dsp-audio-s75.md 16). */
-	const uint16_t lib_mono[] = {0x0004, 0x003E, 0x0010, pe->lib_mono_word3, 0x00A0, 0x00A0, 0x00A0,
-	        0x0960, 0x0000, 0x06A5, 0x0004, 0x0000, 0x0004, 0x0000};
-	static const uint16_t lib_stereo[] = {0x0004, 0x003E, 0x0020, 0x8008, 0x00A0, 0x00A0, 0x00A0,
-	        0x0960, 0x0001, 0x0400, 0x0004, 0x0000, 0x0004, 0x0005};
-	const uint16_t *lib = c->channels == 2 ? lib_stereo : lib_mono;
+	uint16_t lib[DSP_LIB_WORDS];
 	uint16_t clock[11];
 	const uint16_t pcma[] = {(uint16_t)pcm.len, HAL_DSP_SHARED_DSP + DSP_PCM_BUFFER, 0, PCMA_FLAGS};
 	const uint16_t aux[7] = {0};
 	const uint16_t mic[] = {0};
 	int ret;
 
+	dsp_audio_lib(pe, c->channels, lib);
 	hal_dsp_i2s_pins();
-	if ((ret = cmd(DSP_PIPE_CONFIG, DSP_CMD_DSET_SCAL, scal, 2)) < 0 ||
-	        (ret = cmd(DSP_PIPE_CONFIG, DSP_CMD_DCONF_LIB, lib, 14)) < 0 ||
-	        (ret = cmd(DSP_PIPE_PCM, DSP_CMD_DCONF_PCMA, pcma, 4)) < 0 ||
-	        (ret = send_jtab(&pcm.graph->graph)) < 0 ||
-	        (ret = cmd(DSP_PIPE_PCM, DSP_CMD_DCONF_AUX, aux, 7)) < 0 ||
-	        (ret = send_jtab(&pcm.graph->close)) < 0)
+	if ((ret = dsp_audio_command(DSP_PIPE_CONFIG, DSP_CMD_DSET_SCAL, scal, 2)) < 0 ||
+	        (ret = dsp_audio_command(DSP_PIPE_CONFIG, DSP_CMD_DCONF_LIB, lib, DSP_LIB_WORDS)) < 0 ||
+	        (ret = dsp_audio_command(DSP_PIPE_PCM, DSP_CMD_DCONF_PCMA, pcma, 4)) < 0 ||
+	        (ret = dsp_audio_jtab(&pcm.graph->graph)) < 0 ||
+	        (ret = dsp_audio_command(DSP_PIPE_PCM, DSP_CMD_DCONF_AUX, aux, 7)) < 0 ||
+	        (ret = dsp_audio_jtab(&pcm.graph->close)) < 0)
 		return ret;
 	if ((ret = audio_route_start(c->output, c->rate, c->channels, c->volume)) < 0) {
 		hal_log(HAL_LOG_ERR, "dsp: PMIC routing failed (%d)", ret);
 		return ret;
 	}
-	memcpy(clock, clock_profile(c->rate), sizeof(clock));
+	memcpy(clock, dsp_audio_clock(c->rate), sizeof(clock));
 	if (c->channels == 2)
-		clock[TXCONF_WORD] = TXCONF_STEREO;
-	if ((ret = cmd(DSP_PIPE_CONFIG, DSP_CMD_DCONF_2S, clock, 11)) < 0 ||
-	        (ret = dset_vol(c->volume)) < 0 ||
-	        (ret = cmd(DSP_PIPE_CONFIG, DSP_CMD_DSET_MIC_MODE, mic, 1)) < 0)
+		clock[DSP_TXCONF_WORD] = DSP_TXCONF_STEREO;
+	if ((ret = dsp_audio_command(DSP_PIPE_CONFIG, DSP_CMD_DCONF_2S, clock, 11)) < 0 ||
+	        (ret = dsp_audio_volume(c->volume)) < 0 ||
+	        (ret = dsp_audio_command(DSP_PIPE_CONFIG, DSP_CMD_DSET_MIC_MODE, mic, 1)) < 0)
 		return ret;
 	if (pe->after_mic.n)
-		ret = cmd(DSP_PIPE_CONFIG, DSP_CMD_DCONF_JTAB, pe->after_mic.words, pe->after_mic.n);
+		ret = dsp_audio_command(DSP_PIPE_CONFIG, DSP_CMD_DCONF_JTAB, pe->after_mic.words, pe->after_mic.n);
 	return ret;
 }
 
 /* The stock stop (doc/hw/dsp-audio-el71.md facts 11 and 13): back to the voiceband idle state. */
-static int stop_sequence(void) {
+int dsp_audio_stop_sequence(size_t pcm_len) {
 	static const uint16_t aux[] = {0, 0, 0, 0x7FFF, 0, 0x7FFF, 0};
 	static const uint16_t vol[] = {0, 0, AUDIO_VOLUME_STEPS, AUDIO_VOLUME_MUTE};
 	static const uint16_t mic[] = {1};
@@ -226,7 +233,7 @@ static int stop_sequence(void) {
 	        0x0000, 0x0000, 0x0000, 0x0000, 0x0004, 0x0000};
 	static const uint16_t stop8[] = {0x0008, 0x0000};
 	static const uint16_t stop4[] = {0x0004, 0x0000};
-	const uint16_t off[] = {(uint16_t)pcm.len, HAL_DSP_SHARED_DSP + DSP_PCM_BUFFER, 0, PCMA_FLAGS};
+	const uint16_t off[] = {(uint16_t)pcm_len, HAL_DSP_SHARED_DSP + DSP_PCM_BUFFER, 0, PCMA_FLAGS};
 	int ret = 0, r;
 
 #define STEP(x)                    \
@@ -234,20 +241,21 @@ static int stop_sequence(void) {
 		if ((r = (x)) < 0 && !ret) \
 			ret = r;               \
 	} while (0)
-	STEP(cmd(DSP_PIPE_PCM, DSP_CMD_DCONF_PCMA, off, 4));
-	STEP(cmd(DSP_PIPE_PCM, DSP_CMD_DCONF_AUX, aux, 7));
+	if (pcm_len)
+		STEP(dsp_audio_command(DSP_PIPE_PCM, DSP_CMD_DCONF_PCMA, off, 4));
+	STEP(dsp_audio_command(DSP_PIPE_PCM, DSP_CMD_DCONF_AUX, aux, 7));
 	STEP(audio_route_mute());
-	STEP(cmd(DSP_PIPE_CONFIG, DSP_CMD_DSET_VOL, vol, 4));
-	STEP(cmd(DSP_PIPE_CONFIG, DSP_CMD_DSET_MIC_MODE, mic, 1));
-	STEP(cmd(DSP_PIPE_CONFIG, DSP_CMD_DCONF_JTAB, jtab, 2));
-	STEP(cmd(DSP_PIPE_CONFIG, DSP_CMD_36, c36, 3));
-	STEP(cmd(DSP_PIPE_PCM, DSP_CMD_DCONF_PCMA, pcma, 4));
-	STEP(cmd(DSP_PIPE_PCM, DSP_CMD_49, c49, 4));
+	STEP(dsp_audio_command(DSP_PIPE_CONFIG, DSP_CMD_DSET_VOL, vol, 4));
+	STEP(dsp_audio_command(DSP_PIPE_CONFIG, DSP_CMD_DSET_MIC_MODE, mic, 1));
+	STEP(dsp_audio_command(DSP_PIPE_CONFIG, DSP_CMD_DCONF_JTAB, jtab, 2));
+	STEP(dsp_audio_command(DSP_PIPE_CONFIG, DSP_CMD_36, c36, 3));
+	STEP(dsp_audio_command(DSP_PIPE_PCM, DSP_CMD_DCONF_PCMA, pcma, 4));
+	STEP(dsp_audio_command(DSP_PIPE_PCM, DSP_CMD_49, c49, 4));
 	for (unsigned int i = 0; i < 4; i++)
-		STEP(cmd(DSP_PIPE_CONFIG, DSP_CMD_DCONF_2S, idle[i], 20));
-	STEP(cmd(DSP_PIPE_CONFIG, DSP_CMD_DCONF_LIB, lib, 14));
-	STEP(cmd(DSP_PIPE_PCM, DSP_CMD_50, stop8, 2));
-	STEP(cmd(DSP_PIPE_PCM, DSP_CMD_50, stop4, 2));
+		STEP(dsp_audio_command(DSP_PIPE_CONFIG, DSP_CMD_DCONF_2S, idle[i], 20));
+	STEP(dsp_audio_command(DSP_PIPE_CONFIG, DSP_CMD_DCONF_LIB, lib, 14));
+	STEP(dsp_audio_command(DSP_PIPE_PCM, DSP_CMD_50, stop8, 2));
+	STEP(dsp_audio_command(DSP_PIPE_PCM, DSP_CMD_50, stop4, 2));
 	STEP(audio_route_off());
 #undef STEP
 	return ret;
@@ -260,9 +268,9 @@ static int start_locked(const struct dsp_pcm_config *config) {
 	dsp_get_info(&info);
 	if (info.state < 0)
 		return info.state;
-	if (pcm.running)
+	if (pcm.running || dsp_midi_running())
 		return -EBUSY;
-	if ((config->channels != 1 && config->channels != 2) || !clock_profile(config->rate) ||
+	if ((config->channels != 1 && config->channels != 2) || !dsp_audio_clock(config->rate) ||
 	        config->volume < AUDIO_VOLUME_MUTE || config->volume > AUDIO_VOLUME_STEPS ||
 	        (config->output != AUDIO_SPEAKER && config->output != AUDIO_HEADSET))
 		return -EINVAL;
@@ -293,7 +301,7 @@ static int start_locked(const struct dsp_pcm_config *config) {
 	hal_sem_init(&pcm.tail, 0);
 	pcm.running = true;
 	if ((ret = configure()) < 0) {
-		stop_sequence();
+		dsp_audio_stop_sequence(pcm.len);
 		pcm.running = false;
 		dsp_power_release();
 	}
@@ -305,7 +313,7 @@ static int start_player(void) {
 	        (uint16_t)pcm.len, HAL_DSP_SHARED_DSP + DSP_PCM_BUFFER, (uint16_t)pcm.len, PCMA_FLAGS};
 
 	pcm.started = true;
-	int ret = cmd(DSP_PIPE_PCM, DSP_CMD_DCONF_PCMA, start, 4);
+	int ret = dsp_audio_command(DSP_PIPE_PCM, DSP_CMD_DCONF_PCMA, start, 4);
 	if (ret < 0)
 		pcm.started = false;
 	return ret;
@@ -365,7 +373,7 @@ static int volume_locked(unsigned int step) {
 	if (!pcm.running)
 		return -EINVAL;
 	pcm.config.volume = step;
-	if ((ret = dset_vol(step)) < 0)
+	if ((ret = dsp_audio_volume(step)) < 0)
 		return ret;
 	return audio_route_volume(pcm.config.output, step);
 }
@@ -389,7 +397,7 @@ static int stop_locked(void) {
 			hal_log(HAL_LOG_WARN, "dsp: no block requests while draining");
 	}
 	pcm.started = false;
-	ret = stop_sequence();
+	ret = dsp_audio_stop_sequence(pcm.len);
 	pcm.running = false;
 	dsp_power_release();
 	return ret;
@@ -435,6 +443,10 @@ int dsp_pcm_shutdown(void) {
 	hal_mutex_lock(&pcm.lock);
 	pcm.shut = true;
 	int ret = stop_locked();
+	int midi_ret = dsp_midi_shutdown();
+
+	if (!ret && midi_ret != -ENODEV)
+		ret = midi_ret;
 	hal_mutex_unlock(&pcm.lock);
 	return ret;
 }

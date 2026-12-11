@@ -35,6 +35,7 @@ enum tags_format {
 	TAGS_FMT_WAV,
 	TAGS_FMT_AMR,
 	TAGS_FMT_AMR_WB,
+	TAGS_FMT_MIDI, /* Standard MIDI File: title (the first track's name) and duration */
 	TAGS_FMT_COUNT
 };
 

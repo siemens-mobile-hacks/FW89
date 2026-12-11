@@ -30,6 +30,20 @@ struct dsp_record {
 	const uint8_t *data; /* count little-endian words */
 };
 
+/* Stock region entry types (tools/fw89img/README.md, "Stock region layout"). */
+#define DSP_STOCK_STREAM    1u
+#define DSP_STOCK_MIDI_BANK 2u
+
+struct dsp_stock_entry {
+	const uint8_t *data;
+	size_t size;
+	uint16_t extra; /* the type-specific word */
+	uint32_t from;  /* the stock firmware address it was copied from */
+};
+
+/* The first entry of type in the stock region: 0, -ENOENT or -EBADMSG as dsp_stream_find(). */
+int dsp_stock_entry(const uint8_t *region, size_t size, uint16_t type, struct dsp_stock_entry *e);
+
 /*
  * Finds the DSP stream entry in the stock region at region (size bytes). Returns 0, -ENOENT
  * when the region has no index or no DSP stream, -EBADMSG when the index is inconsistent.

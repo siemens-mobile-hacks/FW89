@@ -14,6 +14,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include <midi/midi.h>
+
 #include "audiod/audiod.h"
 #include "audiod/pipeline.h"
 #include "cache.h"
@@ -27,6 +29,11 @@ struct player_out_ops {
 	int (*write)(void *ctx, const int16_t *samples, size_t n);
 	int (*volume)(void *ctx, unsigned int step);
 	int (*stop)(void *ctx);
+	/* The DSP synth (lib/midi frames; NULL midi_bank: no MIDI). volume() also sets its level. */
+	int (*midi_bank)(void *ctx, struct midi_bank *bank);
+	int (*midi_start)(void *ctx, unsigned int output, unsigned int step, const uint16_t *frame);
+	int (*midi_write)(void *ctx, const uint16_t *frame);
+	int (*midi_stop)(void *ctx);
 };
 
 /* Called from the player's threads, without its lock held. */
@@ -78,6 +85,19 @@ int player_set_output(struct player *p, unsigned int output);
 int player_beep(struct player *p, unsigned int id);
 /* tone: AUDIOD_REQ_TONE's value (AUDIOD_TONE()). */
 int player_tone(struct player *p, uint32_t tone);
+
+/* MIDI data as the current track (Java's players); the player keeps a copy. loops 0 or 1: once,
+ * -1: for ever. level 0-100 scales the synth (VolumeControl), under the media volume. */
+struct player_midi {
+	uint32_t start_ms;
+	bool play;
+	int loops;
+	unsigned int level;
+};
+int player_open_midi(struct player *p, const uint8_t *data, size_t len,
+        const struct player_midi *opt);
+/* The level of the current MIDI track, 0-100; -ENOENT without one. */
+int player_midi_level(struct player *p, unsigned int level);
 void player_status(struct player *p, struct audiod_status *st);
 /* The path of the current track (empty without one). */
 void player_path(struct player *p, char *buf, size_t cap);

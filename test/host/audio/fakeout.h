@@ -25,6 +25,9 @@ struct fakeout {
 	size_t start_at[FAKEOUT_STARTS]; /* samples collected before each start */
 	int16_t *buf;
 	size_t n, cap; /* samples */
+	/* The DSP synth: starts, stops, frames and lanes with a record. */
+	bool no_bank, midi_running;
+	unsigned int midi_starts, midi_stops, midi_frames, midi_records;
 };
 
 extern const struct player_out_ops fakeout_ops;

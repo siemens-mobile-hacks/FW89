@@ -197,6 +197,17 @@ static int handle(struct service *s, const struct bus_msg *req, struct audiod_st
 			return player_beep(s->pl, m->u.value);
 		case AUDIOD_REQ_TONE:
 			return player_tone(s->pl, m->u.value);
+		case AUDIOD_REQ_MIDI: {
+			const struct player_midi opt = {.start_ms = m->u.midi.start_ms,
+			        .play = m->u.midi.play != 0,
+			        .loops = m->u.midi.loops,
+			        .level = m->u.midi.level};
+
+			return player_open_midi(
+			        s->pl, (const uint8_t *)(uintptr_t)m->u.midi.data, m->u.midi.len, &opt);
+		}
+		case AUDIOD_REQ_MIDI_LEVEL:
+			return player_midi_level(s->pl, m->u.value);
 		case AUDIOD_REQ_STATUS:
 			player_status(s->pl, reply);
 			reply->flags = s->pause_on_unplug ? AUDIOD_FLAG_PAUSE_ON_UNPLUG : 0;

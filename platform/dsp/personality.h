@@ -43,6 +43,10 @@ struct dsp_personality {
 	/* FW89's own DSP code (dsp/flac) may be loaded: P-RAM from P:1A5E, XRAM D:0080-3A7F and
 	 * shared RAM 0x380-0x6BF are free while the stock code plays (doc/hw/dsp-memory-map.md). */
 	bool fw89_code;
+	/* The MIDI synth's graph, sent for both outputs, and its channel count (doc/hw/dsp-midi.md
+	 * facts 5-6). */
+	struct dsp_jtab midi_graph;
+	unsigned int midi_channels;
 };
 
 /* The personality by name, NULL if there's none. */

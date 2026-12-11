@@ -9,7 +9,7 @@
 #define INDEX_VERSION     1u
 #define INDEX_HEADER      0x10u
 #define ENTRY_SIZE        0x40u
-#define TYPE_DSP_STREAM   1u
+#define TYPE_DSP_STREAM   DSP_STOCK_STREAM
 #define RECORD_PLOAD      0u
 #define RECORD_DLOAD      1u
 #define RECORD_BRANCH     2u
@@ -19,7 +19,7 @@ static uint32_t le32(const uint8_t *p) {
 	return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
 }
 
-int dsp_stream_find(const uint8_t *region, size_t size, struct dsp_stream *s) {
+int dsp_stock_entry(const uint8_t *region, size_t size, uint16_t type, struct dsp_stock_entry *e) {
 	if (size < INDEX_HEADER || memcmp(region, INDEX_MAGIC, 4) != 0)
 		return -ENOENT;
 	if (dsp_le16(region + 4) != INDEX_VERSION)
@@ -29,21 +29,34 @@ int dsp_stream_find(const uint8_t *region, size_t size, struct dsp_stream *s) {
 	if (INDEX_HEADER + (size_t)entries * ENTRY_SIZE > size)
 		return -EBADMSG;
 	for (uint16_t i = 0; i < entries; i++) {
-		const uint8_t *e = region + INDEX_HEADER + (size_t)i * ENTRY_SIZE;
-		uint32_t offset = le32(e + 0x14), length = le32(e + 0x18);
+		const uint8_t *x = region + INDEX_HEADER + (size_t)i * ENTRY_SIZE;
+		uint32_t offset = le32(x + 0x14), length = le32(x + 0x18);
 
-		if (dsp_le16(e + 0x10) != TYPE_DSP_STREAM)
+		if (dsp_le16(x + 0x10) != type)
 			continue;
 		if (offset > size || length > size - offset)
 			return -EBADMSG;
-		memset(s, 0, sizeof(*s));
-		s->data = region + offset;
-		s->size = length;
-		s->mask = dsp_le16(e + 0x12);
-		s->from = le32(e + 0x1C);
+		e->data = region + offset;
+		e->size = length;
+		e->extra = dsp_le16(x + 0x12);
+		e->from = le32(x + 0x1C);
 		return 0;
 	}
 	return -ENOENT;
+}
+
+int dsp_stream_find(const uint8_t *region, size_t size, struct dsp_stream *s) {
+	struct dsp_stock_entry e;
+	int ret = dsp_stock_entry(region, size, TYPE_DSP_STREAM, &e);
+
+	if (ret < 0)
+		return ret;
+	memset(s, 0, sizeof(*s));
+	s->data = e.data;
+	s->size = e.size;
+	s->mask = e.extra;
+	s->from = e.from;
+	return 0;
 }
 
 int dsp_stream_at(const uint8_t *data, size_t size, uint16_t mask, struct dsp_stream *s) {

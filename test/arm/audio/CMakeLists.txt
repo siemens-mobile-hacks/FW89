@@ -14,6 +14,7 @@ set(FW89_CODEC_FLAGS -g ${FW89_ARM_OPT} ${_sections})
 set(FW89_DEC_FLAGS -g ${FW89_ARM_OPT} ${_sections} -Wall -Wextra -Wpedantic -Wshadow -Werror)
 
 add_subdirectory("${FW89_ROOT}/lib/text" lib-text)
+add_subdirectory("${FW89_ROOT}/lib/midi" lib-midi)
 add_subdirectory("${FW89_ROOT}/lib/tags" lib-tags)
 foreach(t fw89_text fw89_tags)
 	target_compile_options(${t} PRIVATE ${FW89_ARM_OPT} ${_sections})

@@ -39,7 +39,9 @@ extern "C" {
  *   BEEP (value: enum audiod_beep in bits 0-7, its level 1-AUDIOD_BEEP_LEVELS in bits 8-15, 0
  *   for the loudest), TONE (value: AUDIOD_TONE()), STATUS (no payload; the reply carries
  *   state), FOCUS (focus;
- *   calls are reserved and answered -ENOTSUP in v1), OPTIONS (options).
+ *   calls are reserved and answered -ENOTSUP in v1), OPTIONS (options), MIDI (midi: MIDI data
+ *   as the current track, doc/audiod.md "MIDI"), MIDI_LEVEL (value: 0-100, the current MIDI
+ *   track's level).
  * Events: STATE (state: on every change and every second while playing), TRACK (track: opened
  * or started gaplessly), ERROR (error), END (end: a track played to its end).
  */
@@ -157,6 +159,16 @@ struct audiod_msg {
 		struct {
 			uint8_t pause_on_unplug;
 		} options;
+		struct {
+			/* SMF bytes in the sender's memory (one address space): audiod copies them before
+			 * it replies, so the sender may free them then. */
+			uint64_t data;
+			uint32_t len;
+			uint32_t start_ms;
+			int16_t loops; /* plays, -1 for ever; 0 is once */
+			uint8_t play;
+			uint8_t level; /* 0-100, under the media volume */
+		} midi;
 		struct audiod_status state;
 		struct {
 			uint32_t track;

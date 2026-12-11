@@ -3,9 +3,12 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <time.h>
 
+#include <midi/midi.h>
 #include <platform/lagtrace.h>
+#include <tags/tags.h>
 
 #include "player.h"
 #include "thread.h"
@@ -18,6 +21,7 @@
 #define BEEP_REQ_TONE 0x40000000u /* beep_req holds a tone (beeps' ids are below 0x10000) */
 #define FILL_MS       300  /* below this much PCM in the ring the decoder stays above the UI */
 #define SLOT_NONE     0xFFu
+#define MIDI_RATE     32000u /* the DSP synth's output rate */
 
 struct track {
 	bool used;
@@ -108,6 +112,19 @@ struct player {
 	struct event ev[EVENTS];
 	unsigned int n_ev;
 	struct player_stats st;
+
+	/* MIDI (doc/audiod.md "MIDI"): the DSP synth plays the current track instead of the ring.
+	 * midi and its data change with the lock held; the output thread renders frames with it held
+	 * and drives the synth. */
+	struct midi_player *midi;
+	uint8_t *midi_data;
+	char midi_path[AUDIOD_PATH_MAX];
+	bool midi_on;      /* the synth runs */
+	bool midi_restart; /* stop the synth; it starts again at the player's position */
+	unsigned int midi_output;
+	struct midi_bank bank;
+	bool have_bank;
+	uint16_t frame[MIDI_FRAME_WORDS];
 };
 
 /* A track was opened: lagtrace's LAG_RING waits for its first full ring. */
@@ -298,6 +315,8 @@ static void flush_ring(struct player *p) {
 }
 
 static uint32_t position_ms(const struct player *p) {
+	if (p->midi)
+		return midi_player_position_ms(p->midi);
 	if (!p->pi.out_rate)
 		return 0;
 	return p->pos_ms + (uint32_t)((p->rd - p->pos_frame) * 1000 / p->pi.out_rate);
@@ -545,11 +564,74 @@ static void end_of_track(struct player *p) {
 	emit_state(p);
 }
 
+static void midi_out_stop(struct player *p) {
+	if (!p->midi_on)
+		return;
+	pthread_mutex_unlock(&p->mu);
+	p->cfg.out->midi_stop(p->cfg.out_ctx);
+	pthread_mutex_lock(&p->mu);
+	p->midi_on = false;
+}
+
+/* One frame of the MIDI track to the synth, starting it first. Lock held, dropped around the
+ * output's calls; the frame buffer is the output thread's own. */
+static void midi_step(struct player *p) {
+	if (p->running) {
+		out_stop(p);
+		return;
+	}
+	p->midi_restart = false;
+	if (!midi_player_frame(p->midi, p->frame)) {
+		midi_out_stop(p);
+		end_of_track(p);
+		deliver(p);
+		return;
+	}
+	bool start = !p->midi_on, vol = p->vol_dirty;
+	unsigned int output = p->output, step = p->vol.step;
+	int err;
+
+	p->vol_dirty = false;
+	pthread_mutex_unlock(&p->mu);
+	if (start) {
+		err = p->cfg.out->midi_start(p->cfg.out_ctx, output, step, p->frame);
+	} else {
+		if (vol)
+			p->cfg.out->volume(p->cfg.out_ctx, step);
+		err = p->cfg.out->midi_write(p->cfg.out_ctx, p->frame);
+	}
+	pthread_mutex_lock(&p->mu);
+	if (start && !err) {
+		p->midi_on = true;
+		p->midi_output = output;
+	}
+	if (err) {
+		midi_out_stop(p);
+		emit_error(p, err, AUDIOD_AT_OUTPUT, p->pi.id);
+		if (p->state == AUDIOD_PLAYING)
+			p->state = AUDIOD_PAUSED;
+		emit_state(p);
+	}
+	p->st.blocks++;
+	deliver(p);
+}
+
 static void *output_main(void *arg) {
 	struct player *p = arg;
 
 	pthread_mutex_lock(&p->mu);
 	while (!p->quit) {
+		if (p->midi_on && (!p->midi || p->state != AUDIOD_PLAYING || p->midi_restart ||
+		                          p->midi_output != p->output)) {
+			midi_out_stop(p);
+			p->midi_restart = false;
+			continue;
+		}
+		if (p->midi && p->state == AUDIOD_PLAYING && !p->at_end) {
+			p->beep_req = -1; /* no beeps over the synth */
+			midi_step(p);
+			continue;
+		}
 		if (p->beep_req >= 0) {
 			unsigned int rate = p->running ? p->run_rate : p->pi.out_rate ? p->pi.out_rate : 48000;
 
@@ -672,6 +754,7 @@ static void *output_main(void *arg) {
 		deliver(p);
 	}
 	out_stop(p);
+	midi_out_stop(p);
 	pthread_mutex_unlock(&p->mu);
 	return NULL;
 }
@@ -777,13 +860,149 @@ static void close_detached(struct player *p, struct track *old[2]) {
 		}
 }
 
+/* --- MIDI ------------------------------------------------------------------------------------ */
+
+static bool midi_path(const char *path) {
+	const char *dot = strrchr(path, '.');
+
+	return dot && (strcasecmp(dot, ".mid") == 0 || strcasecmp(dot, ".midi") == 0 ||
+	                  strcasecmp(dot, ".kar") == 0);
+}
+
+/* Drops the MIDI track; the output thread stops the synth. Lock held. */
+static void midi_close_locked(struct player *p) {
+	free(p->midi);
+	free(p->midi_data);
+	p->midi = NULL;
+	p->midi_data = NULL;
+	p->midi_path[0] = '\0';
+}
+
+static int midi_load(const char *path, uint8_t **data, size_t *len) {
+	FILE *f = fopen(path, "rb");
+	long size;
+	int err = 0;
+
+	*data = NULL;
+	if (!f)
+		return -errno;
+	if (fseek(f, 0, SEEK_END) != 0 || (size = ftell(f)) < 0 || fseek(f, 0, SEEK_SET) != 0)
+		err = -EIO;
+	else if ((unsigned long)size > MIDI_FILE_MAX)
+		err = -EFBIG;
+	else if (!(*data = malloc(size ? (size_t)size : 1)))
+		err = -ENOMEM;
+	else if (fread(*data, 1, (size_t)size, f) != (size_t)size)
+		err = -EIO;
+	fclose(f);
+	if (err) {
+		free(*data);
+		*data = NULL;
+	}
+	*len = err ? 0 : (size_t)size;
+	return err;
+}
+
+/* Opens MIDI data (taking it over) as the current track. */
+static int open_midi(struct player *p, uint8_t *data, size_t len, const char *path,
+        const struct player_midi *opt) {
+	struct midi_player *mp = calloc(1, sizeof(*mp));
+	struct midi_info info;
+	struct track *old[2];
+	int err = mp ? 0 : -ENOMEM;
+
+	if (!err && !p->have_bank)
+		err = p->cfg.out->midi_bank ? p->cfg.out->midi_bank(p->cfg.out_ctx, &p->bank) : -ENOTSUP;
+	if (!err) {
+		p->have_bank = true;
+		err = midi_player_open(mp, data, len, &p->bank);
+	}
+	if (!err)
+		err = midi_info(data, len, &info);
+	pthread_mutex_lock(&p->mu);
+	if (err) {
+		free(mp);
+		free(data);
+		emit_error(p, err, AUDIOD_AT_OPEN, ++p->track_ids);
+		emit_state(p);
+		deliver(p);
+		pthread_mutex_unlock(&p->mu);
+		return err;
+	}
+	mp->loops = opt->loops ? opt->loops : 1;
+	mp->synth.master = (uint8_t)((opt->level > 100 ? 100 : opt->level) * 127 / 100);
+	if (opt->start_ms)
+		midi_player_seek(mp, opt->start_ms);
+	detach_all(p, old);
+	midi_close_locked(p);
+	p->midi = mp;
+	p->midi_data = data;
+	snprintf(p->midi_path, sizeof(p->midi_path), "%s", path ? path : "");
+	p->midi_restart = true;
+	memset(&p->pi, 0, sizeof(p->pi));
+	p->pi.id = ++p->track_ids;
+	p->pi.format = TAGS_FMT_MIDI;
+	p->pi.channels = 2;
+	p->pi.sample_rate = p->pi.out_rate = MIDI_RATE;
+	p->pi.duration_ms = info.duration_ms;
+	p->state = opt->play ? AUDIOD_PLAYING : AUDIOD_PAUSED;
+	emit_track(p, &p->pi, false);
+	emit_state(p);
+	pthread_cond_broadcast(&p->out_cv);
+	deliver(p);
+	pthread_mutex_unlock(&p->mu);
+	close_detached(p, old);
+	return 0;
+}
+
+int player_open_midi(struct player *p, const uint8_t *data, size_t len,
+        const struct player_midi *opt) {
+	if (!data || !len)
+		return -EINVAL;
+	uint8_t *copy = malloc(len);
+
+	if (!copy)
+		return -ENOMEM;
+	memcpy(copy, data, len);
+	return open_midi(p, copy, len, NULL, opt);
+}
+
+int player_midi_level(struct player *p, unsigned int level) {
+	int err = 0;
+
+	pthread_mutex_lock(&p->mu);
+	if (p->midi)
+		midi_synth_set_master(&p->midi->synth, (uint8_t)((level > 100 ? 100 : level) * 127 / 100));
+	else
+		err = -ENOENT;
+	pthread_mutex_unlock(&p->mu);
+	return err;
+}
+
 static int open_current(struct player *p, const char *path, uint32_t start_ms, bool play) {
 	struct track *old[2], *t;
 	uint32_t pos = 0;
 	int err;
 
+	if (midi_path(path)) {
+		const struct player_midi opt = {.start_ms = start_ms, .play = play, .loops = 1,
+		        .level = 100};
+		uint8_t *data;
+		size_t len;
+
+		if ((err = midi_load(path, &data, &len)) < 0) {
+			pthread_mutex_lock(&p->mu);
+			emit_error(p, err, AUDIOD_AT_READ, ++p->track_ids);
+			emit_state(p);
+			deliver(p);
+			pthread_mutex_unlock(&p->mu);
+			return err;
+		}
+		return open_midi(p, data, len, path, &opt);
+	}
 	pthread_mutex_lock(&p->mu);
 	detach_all(p, old);
+	midi_close_locked(p);
 	p->dec_busy = true;
 	p->state = AUDIOD_STOPPED;
 	memset(&p->pi, 0, sizeof(p->pi));
@@ -832,9 +1051,14 @@ static int open_next(struct player *p, const char *path) {
 	int err;
 
 	pthread_mutex_lock(&p->mu);
-	if (!p->cur || p->at_end) {
+	if (!p->midi && (!p->cur || p->at_end)) {
 		pthread_mutex_unlock(&p->mu);
 		return open_current(p, path, 0, true);
+	}
+	/* No gapless start into or out of the synth: the client opens it at the end (mediad does). */
+	if (p->midi || midi_path(path)) {
+		pthread_mutex_unlock(&p->mu);
+		return -ENOTSUP;
 	}
 	wait_not_busy(p);
 	old = p->next;
@@ -930,6 +1154,7 @@ int player_stop(struct player *p) {
 
 	pthread_mutex_lock(&p->mu);
 	detach_all(p, old);
+	midi_close_locked(p);
 	bool changed = p->state != AUDIOD_STOPPED || p->pi.id;
 
 	p->state = AUDIOD_STOPPED;
@@ -949,6 +1174,16 @@ static int seek_locked(struct player *p, uint32_t ms) {
 	struct track *t;
 	long r;
 
+	if (p->midi) {
+		midi_player_seek(p->midi, ms);
+		p->midi_restart = true;
+		p->at_end = false;
+		if (p->state == AUDIOD_STOPPED)
+			p->state = AUDIOD_PAUSED;
+		pthread_cond_broadcast(&p->out_cv);
+		emit_state(p);
+		return 0;
+	}
 	wait_not_busy(p);
 	t = p->cur;
 	if (!t)
@@ -1087,7 +1322,7 @@ void player_path(struct player *p, char *buf, size_t cap) {
 	for (unsigned int i = 0; i < 2; i++)
 		if (p->tracks[i].used && p->tracks[i].id == p->pi.id && p->pi.id)
 			t = &p->tracks[i];
-	snprintf(buf, cap, "%s", t ? t->path : "");
+	snprintf(buf, cap, "%s", t ? t->path : p->midi ? p->midi_path : "");
 	pthread_mutex_unlock(&p->mu);
 }
 
@@ -1115,7 +1350,7 @@ int player_wait_idle(struct player *p, int timeout_ms) {
 	int waited = 0, err = 0;
 
 	pthread_mutex_lock(&p->mu);
-	while ((p->state == AUDIOD_PLAYING || p->running || p->beep_req >= 0 ||
+	while ((p->state == AUDIOD_PLAYING || p->running || p->midi_on || p->beep_req >= 0 ||
 	        audiod_beep_active(&p->beep))) {
 		if (timeout_ms >= 0 && waited >= timeout_ms) {
 			err = -ETIMEDOUT;

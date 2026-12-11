@@ -54,12 +54,46 @@ static int o_write(void *ctx, const int16_t *s, size_t n) {
 
 static int o_volume(void *ctx, unsigned int step) {
 	(void)ctx;
-	return dsp_pcm_volume(step);
+	return dsp_midi_running() ? dsp_midi_volume(step) : dsp_pcm_volume(step);
 }
 
 static int o_stop(void *ctx) {
 	(void)ctx;
 	int err = dsp_pcm_stop();
+	cpu_request(CPU_CLIENT_AUDIO, CPU_LEVEL_6M5);
+	return err;
+}
+
+/* MIDI: the DSP synth with the bank from the flash (doc/audiod.md "MIDI"). */
+static int o_midi_bank(void *ctx, struct midi_bank *bank) {
+	struct dsp_midi_bank b;
+	int err = dsp_midi_bank(&b);
+
+	(void)ctx;
+	if (err)
+		return err;
+	bank->table = b.table;
+	bank->words = b.table_words;
+	return 0;
+}
+
+static int o_midi_start(void *ctx, unsigned int output, unsigned int step, const uint16_t *frame) {
+	(void)ctx;
+	cpu_request(CPU_CLIENT_AUDIO, CPU_LEVEL_52M);
+	int err = dsp_midi_start(route(output), step, frame);
+	if (err)
+		cpu_request(CPU_CLIENT_AUDIO, CPU_LEVEL_6M5);
+	return err;
+}
+
+static int o_midi_write(void *ctx, const uint16_t *frame) {
+	(void)ctx;
+	return dsp_midi_write(frame);
+}
+
+static int o_midi_stop(void *ctx) {
+	(void)ctx;
+	int err = dsp_midi_stop();
 	cpu_request(CPU_CLIENT_AUDIO, CPU_LEVEL_6M5);
 	return err;
 }
@@ -70,6 +104,10 @@ static const struct player_out_ops dsp_ops = {
         .write = o_write,
         .volume = o_volume,
         .stop = o_stop,
+        .midi_bank = o_midi_bank,
+        .midi_start = o_midi_start,
+        .midi_write = o_midi_write,
+        .midi_stop = o_midi_stop,
 };
 
 static int detect(void *ctx) {

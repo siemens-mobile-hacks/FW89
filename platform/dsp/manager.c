@@ -446,6 +446,7 @@ int dsp_init(void) {
 		return refuse(ret, "PMIC audio set-up failed (%d)", ret);
 	if ((ret = dsp_pcm_init()) < 0)
 		return refuse(ret, "DSP interrupt not attached (%d)", ret);
+	dsp_midi_init();
 	if (dsp_flac_init() == 0)
 		dsp_flac_load();
 	hal_log(HAL_LOG_INFO,

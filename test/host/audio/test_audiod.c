@@ -25,6 +25,7 @@
 #include "fakeout.h"
 #include "player.h"
 #include "settings/settings.h"
+#include "tags/tags.h"
 
 #define PI 3.14159265358979323846
 
@@ -597,6 +598,89 @@ static void test_player_basic(void) {
 	fakeout_free(&fo);
 }
 
+/* Two notes, at 0 and 250 ms, and the end at 500 ms (480 per quarter at 500 ms). */
+static const uint8_t two_notes[] = {'M', 'T', 'h', 'd', 0, 0, 0, 6, 0, 0, 0, 1, 0x01, 0xE0, 'M',
+        'T', 'r', 'k', 0, 0, 0, 29, 0, 0xFF, 0x03, 3, 'T', 'w', 'o', 0, 0x90, 60, 100, 0x81, 0x70,
+        0x80, 60, 0, 0, 0x90, 62, 100, 0x81, 0x70, 0x80, 62, 0, 0, 0xFF, 0x2F, 0};
+
+static void test_player_midi(void) {
+	struct fakeout fo;
+	struct events ev;
+	struct player *p;
+	struct audiod_status st;
+	char path[512];
+
+	snprintf(path, sizeof(path), "%s", wpath("two.mid"));
+	FILE *f = fopen(path, "wb");
+
+	CHECK(f && fwrite(two_notes, 1, sizeof(two_notes), f) == sizeof(two_notes));
+	if (f)
+		fclose(f);
+	make_wav("short.wav", 0.2, 32000, 1);
+	fakeout_init(&fo, 640, false);
+	p = make_player(&fo, &ev, true, 0);
+
+	/* A file: the synth starts, takes the records (on, off + on, off) and stops at the end. */
+	CHECK_INT(player_open(p, 0, path, 0, true), 0);
+	CHECK_INT(player_wait_idle(p, 20000), 0);
+	player_status(p, &st);
+	CHECK(st.state == AUDIOD_STOPPED && st.format == TAGS_FMT_MIDI && st.duration_ms == 500);
+	CHECK_INT(st.position_ms, 500);
+	CHECK(fo.midi_starts == 1 && fo.midi_stops == 1 && fo.midi_records == 3);
+	CHECK_INT(fo.starts, 0);
+	int t = find_event(&ev, AUDIOD_EVT_TRACK, 0), e = find_event(&ev, AUDIOD_EVT_END, 0);
+
+	CHECK(t >= 0 && e > t && ev.m[t].u.track.format == TAGS_FMT_MIDI);
+	char got[512];
+
+	player_path(p, got, sizeof(got));
+	CHECK(strstr(got, "two.mid") != NULL);
+
+	/* No gapless start into or out of the synth. */
+	CHECK_INT(player_open(p, 0, path, 0, false), 0);
+	CHECK_INT(player_open(p, 1, wpath("short.wav"), 0, true), -ENOTSUP);
+
+	/* Data, twice over: the records twice, one start. A seek restarts the synth. */
+	struct player_midi opt = {.play = true, .loops = 2, .level = 50};
+
+	fo.midi_records = fo.midi_starts = fo.midi_stops = 0;
+	CHECK_INT(player_open_midi(p, two_notes, sizeof(two_notes), &opt), 0);
+	CHECK_INT(player_wait_idle(p, 20000), 0);
+	CHECK(fo.midi_starts == 1 && fo.midi_stops == 1 && fo.midi_records == 6);
+	CHECK_INT(player_midi_level(p, 80), 0);
+	opt.play = false;
+	opt.loops = 1;
+	fo.midi_records = fo.midi_starts = 0;
+	CHECK_INT(player_open_midi(p, two_notes, sizeof(two_notes), &opt), 0);
+	CHECK_INT(player_seek(p, 300), 0);
+	player_status(p, &st);
+	CHECK(st.state == AUDIOD_PAUSED && st.position_ms == 300);
+	CHECK_INT(player_play(p), 0);
+	CHECK_INT(player_wait_idle(p, 20000), 0);
+	CHECK(fo.midi_starts == 1 && fo.midi_records == 0); /* the second note started before 300 ms */
+
+	/* PCM after MIDI uses the PCM output again. */
+	CHECK_INT(player_open(p, 0, wpath("short.wav"), 0, true), 0);
+	CHECK_INT(player_wait_idle(p, 20000), 0);
+	CHECK_INT(fo.starts, 1);
+
+	/* Without a bank, or with damaged data, nothing opens. */
+	CHECK_INT(player_open_midi(p, (const uint8_t *)"MThd", 4, &opt), -EINVAL);
+	player_destroy(p);
+	fakeout_free(&fo);
+
+	fakeout_init(&fo, 640, false);
+	fo.no_bank = true;
+	p = make_player(&fo, &ev, true, 0);
+	unsigned int before = ev.n;
+
+	CHECK_INT(player_open(p, 0, path, 0, true), -ENOENT);
+	e = find_event(&ev, AUDIOD_EVT_ERROR, before);
+	CHECK(e >= 0 && ev.m[e].u.error.where == AUDIOD_AT_OPEN);
+	player_destroy(p);
+	fakeout_free(&fo);
+}
+
 static void test_player_gapless(void) {
 	struct fakeout fo;
 	struct events ev;
@@ -988,6 +1072,7 @@ int main(int argc, char **argv) {
 	test_cache();
 	test_player_basic();
 	test_player_gapless();
+	test_player_midi();
 	test_player_realtime();
 	test_service();
 	return check_result("test_audiod");

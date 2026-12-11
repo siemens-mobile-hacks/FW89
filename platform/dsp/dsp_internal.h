@@ -15,6 +15,7 @@
 /* Command IDs: the bsp's names (commands.h, bsp rom/dsp/0801.md); 36, 49 and 50 by number. */
 enum {
 	DSP_CMD_DCONF_AUX = 25,
+	DSP_CMD_MIDI_WAVES = 28, /* a chunk of the synth's wave data (doc/hw/dsp-midi.md fact 4) */
 	DSP_CMD_PW_DOWN = 31,
 	DSP_CMD_WRITE_DSP = 32,
 	DSP_CMD_READ_DSP = 33,
@@ -40,7 +41,30 @@ enum {
 #define DSP_PCM_FLAG     (1u << 8)
 #define DSP_PCM_IRQ_LINE 1u
 
+/* The DCONF_2S profile's TXCONF word and its stereo value (mono profiles are in pcm.c). */
+#define DSP_TXCONF_WORD   9
+#define DSP_TXCONF_STEREO 0x0010u
+
 const struct dsp_personality *dsp_current_personality(void);
+
+/* pcm.c's command helpers, shared with midi.c: a command (logged when it fails), DCONF_JTAB
+ * records, DSET_VOL, the DCONF_2S profile for a rate (NULL for others), and the stock stop
+ * sequence; pcm_len 0 leaves out its first DCONF_PCMA, as the MIDI stop does. */
+int dsp_audio_command(enum dsp_pipe pipe, uint16_t id, const uint16_t *params, size_t n);
+int dsp_audio_jtab(const struct dsp_jtab *t);
+int dsp_audio_volume(unsigned int step);
+const uint16_t *dsp_audio_clock(unsigned int rate);
+int dsp_audio_stop_sequence(size_t pcm_len);
+#define DSP_LIB_WORDS 14
+/* DCONF_LIB's mono or stereo form for the personality. */
+void dsp_audio_lib(const struct dsp_personality *pe, unsigned int channels,
+        uint16_t lib[DSP_LIB_WORDS]);
+
+/* midi.c: the request interrupt is the synth's while MIDI plays (true: handled). */
+bool dsp_midi_request(void);
+int dsp_midi_init(void);
+/* Stops MIDI for good (switch-off, with dsp_pcm_shutdown()). */
+int dsp_midi_shutdown(void);
 void dsp_pcm_stats(struct dsp_pcm_stats *stats);
 /* Attaches the block request interrupt. */
 int dsp_pcm_init(void);

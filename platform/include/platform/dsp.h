@@ -149,6 +149,34 @@ bool dsp_pcm_running(void);
 unsigned int dsp_pcm_step(void);
 
 /*
+ * MIDI on the DSP's wavetable synth, as the stock plays it (doc/hw/dsp-midi.md). The instrument
+ * bank is in the flash: the stock firmware's when RAM-booted, found by content, or the stock
+ * region's `midi-bank` entry. lib/midi turns files into frames; this sends them. MIDI and PCM
+ * share the DSP's audio path and request interrupt, so one of them plays at a time (-EBUSY).
+ */
+#define DSP_MIDI_FRAME_WORDS 256 /* 4 lanes of 64 words, one lane per 5 ms */
+
+struct dsp_midi_bank {
+	const uint16_t *table; /* the instrument table, read by the ARM only */
+	size_t table_words;
+	const uint16_t *waves; /* the wave data, downloaded to the DSP at each start */
+	size_t wave_words;
+	uintptr_t at; /* where the table was found */
+	bool stock;   /* the stock firmware's bank (its SHA-256) */
+};
+
+/* The bank, found once and kept. -ENOENT when the flash has none. */
+int dsp_midi_bank(struct dsp_midi_bank *bank);
+/* Configures the synth, downloads the waves and starts with frame as the first 20 ms. */
+int dsp_midi_start(enum audio_output output, unsigned int volume, const uint16_t *frame);
+/* Queues the next frame, waiting while four are queued. -ETIMEDOUT if the DSP stops asking. */
+int dsp_midi_write(const uint16_t *frame);
+int dsp_midi_volume(unsigned int step);
+/* Silences every voice (the stock's five voices-off frames) and stops (the stock stop). */
+int dsp_midi_stop(void);
+bool dsp_midi_running(void);
+
+/*
  * FW89's FLAC decoder on the DSP (doc/audiod-decoders.md "FLAC on the DSP"): the subframes of one
  * frame, which the caller has found and CRC-checked, to 16-bit PCM the way dr_flac converts it.
  * Only on boards whose personality allows FW89 DSP code (the EL71); the code is loaded at boot and

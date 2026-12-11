@@ -85,12 +85,81 @@ static int f_stop(void *ctx) {
 	return 0;
 }
 
+/* A made-up instrument table: every program and drum key on one zone. */
+static uint16_t bank_table[MIDI_BANK_INDEX + MIDI_ZONE_WORDS];
+
+static int f_midi_bank(void *ctx, struct midi_bank *bank) {
+	struct fakeout *f = ctx;
+
+	if (f->no_bank)
+		return -ENOENT;
+	for (unsigned int i = 0; i < MIDI_BANK_INDEX; i += 6)
+		bank_table[i] = MIDI_BANK_INDEX;
+	bank_table[MIDI_BANK_INDEX] = 0x7F00;
+	bank_table[MIDI_BANK_INDEX + 1] = 0x0001;
+	bank->table = bank_table;
+	bank->words = sizeof(bank_table) / sizeof(bank_table[0]);
+	return 0;
+}
+
+static void midi_frame(struct fakeout *f, const uint16_t *frame) {
+	f->midi_frames++;
+	for (unsigned int k = 0; k < MIDI_LANES; k++)
+		if (frame[k * MIDI_LANE_WORDS] != MIDI_LANE_EMPTY)
+			f->midi_records++;
+}
+
+static int f_midi_start(void *ctx, unsigned int output, unsigned int step, const uint16_t *frame) {
+	struct fakeout *f = ctx;
+	int err;
+
+	pthread_mutex_lock(&f->mu);
+	err = f->fail_start;
+	if (!err) {
+		f->midi_starts++;
+		f->midi_running = true;
+		f->output = output;
+		f->step = step;
+		midi_frame(f, frame);
+	}
+	pthread_mutex_unlock(&f->mu);
+	return err;
+}
+
+static int f_midi_write(void *ctx, const uint16_t *frame) {
+	struct fakeout *f = ctx;
+
+	pthread_mutex_lock(&f->mu);
+	midi_frame(f, frame);
+	pthread_mutex_unlock(&f->mu);
+	if (f->realtime) {
+		struct timespec ts = {0, MIDI_FRAME_US * 1000L};
+
+		nanosleep(&ts, NULL);
+	}
+	return 0;
+}
+
+static int f_midi_stop(void *ctx) {
+	struct fakeout *f = ctx;
+
+	pthread_mutex_lock(&f->mu);
+	f->midi_running = false;
+	f->midi_stops++;
+	pthread_mutex_unlock(&f->mu);
+	return 0;
+}
+
 const struct player_out_ops fakeout_ops = {
         .start = f_start,
         .block = f_block,
         .write = f_write,
         .volume = f_volume,
         .stop = f_stop,
+        .midi_bank = f_midi_bank,
+        .midi_start = f_midi_start,
+        .midi_write = f_midi_write,
+        .midi_stop = f_midi_stop,
 };
 
 void fakeout_init(struct fakeout *f, size_t block, bool realtime) {
