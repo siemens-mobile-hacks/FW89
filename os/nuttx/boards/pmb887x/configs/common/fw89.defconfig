@@ -15,6 +15,10 @@
 # while obexd is busy; a PC sends one request at a time.
 # FS_ROMFS: /rom, the image's own read-only files, FW89's MIDP 2.0 classes (src/fw89_rom.c, D68).
 #
+# INIT_STACKSIZE: fw89_main's stack. powerd_start() reads its settings from /data on it, and a
+# sieffs lookup takes about 1.4 KiB below sieffs_open(): with saved settings fw89_main used 3856 of
+# 4048 bytes and hit the debug builds' 256-byte margin (since 6fbe8e2's /data layout).
+#
 CONFIG_BOARD_LATE_INITIALIZE=y
 CONFIG_DEBUG_OPT_UNUSED_SECTIONS=y
 CONFIG_DISABLE_MQUEUE=n
@@ -22,6 +26,7 @@ CONFIG_FS_PROCFS=y
 CONFIG_FS_ROMFS=y
 CONFIG_FW89_WATCHDOG=y
 CONFIG_INIT_ENTRYPOINT="fw89_main"
+CONFIG_INIT_STACKSIZE=8192
 CONFIG_MQ_MAXMSGSIZE=64
 CONFIG_PMB887X_CONSOLE_GATE=y
 CONFIG_PREALLOC_MQ_MSGS=64
