@@ -49,6 +49,8 @@ struct data_mtd {
 };
 
 static struct data_mtd g_data_mtd;
+/* The flash isn't one FW89 can write (RAM boot): the volumes mount read-only. */
+static bool g_readonly;
 
 static int to_errno(int err) {
 	switch (err) {
@@ -154,8 +156,17 @@ static struct mtd_dev_s *data_mtd(void) {
 	int err = flashmap_init();
 
 	if (err) {
-		syslog(LOG_ERR, "data: FAIL probe %s\n", hal_cfi_strerror(err));
-		return NULL;
+#ifdef CONFIG_FW89_RAMBOOT
+		if (err == HAL_CFI_ERR_NOCHIP && flashmap_init_readonly() == 0) {
+			syslog(LOG_ERR, "data: probe %s: the FFS mounts READ-ONLY (only Intel's command "
+			        "set is written)\n", hal_cfi_strerror(err));
+			g_readonly = true;
+		} else
+#endif
+		{
+			syslog(LOG_ERR, "data: FAIL probe %s\n", hal_cfi_strerror(err));
+			return NULL;
+		}
 	}
 	struct data_mtd *d = &g_data_mtd;
 
@@ -195,7 +206,7 @@ static int mount_stock(void) {
 			n += snprintf(options + n, sizeof(options) - n, ",records=%u", v->records);
 		if (v->first)
 			n += snprintf(options + n, sizeof(options) - n, ",first=%u", v->first);
-		if (shared)
+		if (shared || g_readonly)
 			snprintf(options + n, sizeof(options) - n, ",ro");
 		int ret = nx_mount(DATA_DEV, v->mount, "sieffs", 0, options);
 		if (ret < 0) {
@@ -204,7 +215,9 @@ static int mount_stock(void) {
 				failed = ret;
 		}
 	}
-	if (!failed)
+	if (!failed && g_readonly)
+		syslog(LOG_WARNING, "data: /data /cache /config the phone's FFS, read-only\n");
+	else if (!failed)
 		syslog(LOG_WARNING, "data: /data /cache /config the phone's FFS, READ-WRITE: FW89 writes "
 		        "the phone's flash\n");
 	return failed;

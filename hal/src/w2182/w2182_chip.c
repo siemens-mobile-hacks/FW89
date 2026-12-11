@@ -208,6 +208,8 @@ bool hal_w2182_bypassed(void) {
 	return bypassed;
 }
 
+#define W2182_STOCK_SNAPSHOT 0
+
 static int snapshot_ret = -ENODATA;
 static uint32_t snapshot_id;
 static uint32_t snapshot_values[W2182_DUMP_REGS];
@@ -295,7 +297,10 @@ int hal_w2182_hold_flash_off(struct hal_w2182_report *r) {
 		chip_ok = false;
 		return -EIO;
 	}
-	take_snapshot();
+	/* Off: on the owner's S75 every read of the chip as the stock left it was a data abort
+	 * (doc/hw/w2182.md facts 59-60). */
+	if (W2182_STOCK_SNAPSHOT)
+		take_snapshot();
 	const int ret = w2182_seq_hold_flash_off(&io, r);
 	/* On a failure the sequence powered the chip down. */
 	chip_ok = ret == 0;

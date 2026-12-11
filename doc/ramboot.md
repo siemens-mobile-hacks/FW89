@@ -56,6 +56,11 @@ S68 3.99 MB; bare 4.8 KB.
 
 ## Writing the FFS
 
+A RAM boot writes the FFS only on flash with Intel's command set (CFI 0001), the one FW89's driver
+drives. Where the probe finds none (the owner's S75 answers the CFI query with AMD's 0002 and reads
+its ID as zeros, 2026-12-11), the volumes mount **read-only** (`data: probe no CFI flash: the FFS
+mounts READ-ONLY`) instead of not at all: no command reaches the chip.
+
 The owner, 2026-12-11: "let's switch the RAM boots to support writes, I'm confident enough in
 sieffs now" (D38 amended). The RAM-boot image mounts the phone's FFS volumes read-write and
 writes them with sieffs as the stock firmware's own file system (D67); the stock firmware reads

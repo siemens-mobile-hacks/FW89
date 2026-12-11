@@ -135,12 +135,28 @@ static void test_erase_program(void) {
 #endif
 }
 
+/* A chip FW89 can't drive: the region reads, every program and erase fails, nothing is sent. */
+static void test_readonly(void) {
+	uint8_t buf[16], back[16];
+	unsigned erases = fake_erases, programs = fake_programs;
+
+	memset(buf, 0x5A, sizeof(buf));
+	CHECK(flashmap_init_readonly() == 0, "flashmap_init_readonly");
+	const struct flashmap_data *d = flashmap_data();
+	CHECK(d->blocks == FW89_FLASH_DATA_SIZE / FW89_FLASH_BLOCK, "read-only geometry");
+	CHECK(flashmap_read(0, back, sizeof(back)) == 0, "read-only: reads");
+	CHECK(flashmap_program(0, buf, sizeof(buf)) != 0, "read-only: program fails");
+	CHECK(flashmap_erase(0) != 0, "read-only: erase fails");
+	CHECK(fake_erases == erases && fake_programs == programs, "read-only: no command sent");
+}
+
 int main(void) {
 	fake_init();
 	CHECK(flashmap_init() == 0, "flashmap_init");
 	test_geometry();
 	test_refusals();
 	test_erase_program();
+	test_readonly();
 	printf("%s: %s\n", FW89_BOARD_NAME_STR, failures ? "FAIL" : "PASS");
 	return failures != 0;
 }

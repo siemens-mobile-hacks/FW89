@@ -25,6 +25,9 @@ struct flashmap_data {
 
 /* Probes the chips under the data region and checks their geometry. 0 or a HAL_CFI_ERR_*. */
 int flashmap_init(void);
+/* The data region for reading only, without a probe: for a chip FW89 can't drive (a command
+ * set other than Intel's, as AMD's 0002). No chip is known, so every program and erase fails. */
+int flashmap_init_readonly(void);
 /* The data region; valid after flashmap_init() succeeded. */
 const struct flashmap_data *flashmap_data(void);
 

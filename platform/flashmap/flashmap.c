@@ -118,6 +118,18 @@ int flashmap_init(void) {
 	return 0;
 }
 
+int flashmap_init_readonly(void) {
+	g_nchips = 0;
+	g_data = (struct flashmap_data){
+	        .start = FW89_FLASH_DATA_START,
+	        .size = FW89_FLASH_DATA_SIZE,
+	        .block = FW89_FLASH_BLOCK,
+	        .blocks = FW89_FLASH_DATA_SIZE / FW89_FLASH_BLOCK,
+	        .buffer = 0,
+	};
+	return 0;
+}
+
 /* What FW89 reads of the flash outside /data while it runs: the battery calibration in EELITE,
  * the DSP stream and the MIDI bank in fw and stock (doc/ramboot.md, "Writing the FFS"). */
 static bool read_at_run_time(const struct fw89_board_region *r) {
