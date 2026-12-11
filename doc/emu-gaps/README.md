@@ -75,6 +75,7 @@ added three.
 | [2026-12-06-s75-mp3-playback-halts.md](2026-12-06-s75-mp3-playback-halts.md) | s75 | Stock MP3 playback halts the firmware |
 | [2026-12-07-s75-loudspeaker-gain-not-captured.md](2026-12-07-s75-loudspeaker-gain-not-captured.md) | s75 | The WAV capture doesn't follow the loudspeaker gain (PMIC 0x50), and equal settings vary by 2–4 dB: the S75's volume can't be checked |
 | [2026-12-10-cell-network-closes-host-on-phone-data.md](2026-12-10-cell-network-closes-host-on-phone-data.md) | el71 | The built-in cell's user-mode network ends the host connection when the phone sends a second data segment during a download, and acknowledges the phone's data late |
+| [2026-12-10-tpu-access-before-clock.md](2026-12-10-tpu-access-before-clock.md) | el71, s75 | A TPU register write before TPU_CLC switches the module on is taken; on both phones it is a data abort |
 
 Not a gap: older automation scripts use `PMB887X_KEYSEQ`, which the current emulator no longer
 supports; the scripts are outdated.

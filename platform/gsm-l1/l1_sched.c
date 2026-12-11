@@ -394,7 +394,6 @@ int l1_sched_start(void) {
 	int ret;
 
 	boot_frames = 0;
-	l1_pdch_reset();
 	l1.mode = L1_MODE_OFF;
 	ret = hal_rf_board_init();
 	if (ret < 0)
@@ -402,6 +401,9 @@ int l1_sched_start(void) {
 	hal_afc_init();
 	hal_afc_set(HAL_AFC_START, true);
 	hal_tpu_init(HAL_TPU_FRAME_TICKS);
+	/* After hal_tpu_init: the reset programs INT1, and on the phone a TPU register access before
+	 * the module's clock is on is a data abort (the emulator takes it). */
+	l1_pdch_reset();
 	ret = hal_tpu_irq_attach(on_frame, NULL, 8);
 	if (ret == 0)
 		ret = hal_tpu_mid_irq_attach(on_mid, NULL, 8);
