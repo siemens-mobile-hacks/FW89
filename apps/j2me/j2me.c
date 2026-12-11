@@ -11,12 +11,13 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 
 #include <errno.h>
 
 #include <fw89/fw89.h>
 
-#define JARS_MAX 16
+#define JARS_MAX 64
 #define TEXT_MAX  2048
 
 enum kind { K_MIDLET, K_CLDC };
@@ -27,6 +28,7 @@ struct jar {
 	char sub[48]; /* the row's second line */
 	char title[48]; /* MIDlet-Name, or the name: the switcher shows it (cut there) */
 	uint8_t kind;
+	char path[FW89_JAVA_PATH_MAX + 1]; /* outside FW89_JAVA_DIR: the jar's absolute path */
 };
 
 struct state {
@@ -111,26 +113,59 @@ static void describe(struct jar *j, const char *jad) {
 		snprintf(j->sub, sizeof(j->sub), "%s", kind);
 }
 
-static void load(struct state *st) {
-	DIR *dir = opendir(FW89_JAVA_DIR);
-	struct dirent *e;
+/* The stock firmware's folders for Java, under /data (the phone's FFS): a suite is a jar
+   there, or in a folder of its own there ("Games/Chess/Chess.jar" and its .jad). */
+static const char *const stock_dirs[] = {"/data/Applications", "/data/Games"};
 
-	st->count = 0;
-	if (!dir)
+/* Adds the jar dir/file (a ".jar" name) to the list; path stays empty for FW89_JAVA_DIR's. */
+static void add_jar(struct state *st, const char *dir, const char *file, bool stock) {
+	size_t n = strlen(file);
+	char path[FW89_JAVA_PATH_MAX + 1];
+	if (st->count >= JARS_MAX || n < 5 || n > FW89_JAVA_NAME_MAX ||
+	        strcasecmp(file + n - 4, ".jar") != 0)
 		return;
-	while (st->count < JARS_MAX && (e = readdir(dir)) != NULL) {
-		size_t n = strlen(e->d_name);
-		if (n < 5 || n > FW89_JAVA_NAME_MAX || strcmp(e->d_name + n - 4, ".jar") != 0)
+	if ((size_t)snprintf(path, sizeof(path), "%s/%s", dir, file) >= sizeof(path))
+		return;
+	struct jar *j = &st->jars[st->count];
+	memset(j, 0, sizeof(*j));
+	memcpy(j->name, file, n - 4);
+	/* The list's own jars run by name, which needs the ".jar" spelt that way. */
+	if (stock || strcmp(file + n - 4, ".jar") != 0)
+		memcpy(j->path, path, strlen(path) + 1);
+	char jad[FW89_JAVA_PATH_MAX + 1];
+	memcpy(jad, path, strlen(path) + 1);
+	size_t len = strlen(jad);
+	jad[len - 1] = jad[len - 1] == 'R' ? 'D' : 'd';
+	describe(j, jad);
+	st->count++;
+}
+
+static void load_dir(struct state *st, const char *dir, bool stock, bool subdirs) {
+	DIR *d = opendir(dir);
+	struct dirent *e;
+	if (!d)
+		return;
+	while (st->count < JARS_MAX && (e = readdir(d)) != NULL) {
+		if (e->d_name[0] == '.')
 			continue;
-		struct jar *j = &st->jars[st->count];
-		memset(j, 0, sizeof(*j));
-		memcpy(j->name, e->d_name, n - 4);
-		char jad[80];
-		snprintf(jad, sizeof(jad), "%s/%s.jad", FW89_JAVA_DIR, j->name);
-		describe(j, jad);
-		st->count++;
+		size_t n = strlen(e->d_name);
+		if (n >= 4 && strcasecmp(e->d_name + n - 4, ".jar") == 0) {
+			add_jar(st, dir, e->d_name, stock);
+		} else if (subdirs) {
+			/* Any other name may be a suite's folder; opendir() refuses a file. */
+			char sub[FW89_JAVA_PATH_MAX + 1];
+			if ((size_t)snprintf(sub, sizeof(sub), "%s/%s", dir, e->d_name) < sizeof(sub))
+				load_dir(st, sub, stock, false);
+		}
 	}
-	closedir(dir);
+	closedir(d);
+}
+
+static void load(struct state *st) {
+	st->count = 0;
+	load_dir(st, FW89_JAVA_DIR, false, false);
+	for (size_t i = 0; i < sizeof(stock_dirs) / sizeof(stock_dirs[0]); i++)
+		load_dir(st, stock_dirs[i], true, true);
 }
 
 static void jar_row(fw89_screen *s, unsigned i, struct fw89_row *row) {
@@ -592,7 +627,8 @@ static void list_activate(fw89_screen *s, unsigned row) {
 
 	if (row >= st->count)
 		return;
-	request(st, &st->jars[row], NULL);
+	const struct jar *j = &st->jars[row];
+	request(st, j, j->path[0] ? j->path : NULL);
 }
 
 /* A jar anywhere, opened in Files: it runs as one of the list's would, with the .jad beside it
@@ -708,7 +744,7 @@ static int j2me_command(fw89_app *app, int argc, char *argv[]) {
 					printf("j2me: FAIL %d\n", -EBUSY);
 					return -1;
 				}
-				st->path[0] = 0;
+				snprintf(st->path, sizeof(st->path), "%s", st->jars[i].path);
 				int ret = start(st, &st->jars[i]);
 				if (ret == 0)
 					printf("j2me: started %s\n", (const char *)st->jars[i].main);

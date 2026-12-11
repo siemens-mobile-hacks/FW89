@@ -123,6 +123,11 @@ def main():
         for f in (ROOT / 'test/java').iterdir():
             if f.suffix in ('.jar', '.jad'):
                 shutil.copyfile(f, data / 'java' / f.name)
+        # The stock firmware's place for a suite: a folder of its own under /data/Games.
+        stock = data / 'Games' / 'StockCLDC'
+        stock.mkdir(parents=True)
+        for f in ('hello-cldc.jar', 'hello-cldc.jad'):
+            shutil.copyfile(ROOT / 'test/java' / f, stock / f'stockcldc{Path(f).suffix}')
         flash_bin.parent.mkdir(parents=True, exist_ok=True)
         flash = run([PY, 'tools/fw89.py', 'flash', '--board', board, '--debug',
                      '--data-dir', data, '--no-samples', '--out', flash_bin])
@@ -236,6 +241,11 @@ def main():
                              '--expect', r'javad: .* (exited|failed) -?\d+ in \d+ ms',
                              '--timeout', '60')
                 return got, lines(ROOT / 'build/run' / name / 'serial.log', start)
+
+            got, out = suite('stockcldc')
+            check(got and any('javad: /data/Games/StockCLDC/stockcldc.jar' in l and
+                              ' exited 0 in ' in l for l in out),
+                  'java: a suite in /data/Games/<folder>/ is listed and runs')
 
             w, h = SIZES[board]
             start = mark()

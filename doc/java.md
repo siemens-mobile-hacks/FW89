@@ -420,6 +420,11 @@ fw89 java run hello-cldc.jar HelloCLDC          # on the console; fw89 java stat
 fw89 j2me run hello                             # the Java app comes to the front with the MIDlet
 ```
 
+The Java app's list holds the jars in `/data/java` and, as the stock firmware keeps them, those
+in `/data/Applications` and `/data/Games` on the phone's FFS: a jar there, or in a folder of its
+own there (`/data/Games/Chess/Chess.jar` with its `.jad`), at most 64 in all. Those run by their
+path, as from Files below.
+
 A jar outside `/data/java` runs from Files: choosing it starts it as the list would, with the
 `.jad` of the same name beside it (`.jad` for `.jar`; none: a MIDlet suite). Its record stores
 are named after the file, as a listed jar's are. The SDK's `fw89_java_run` takes the absolute
