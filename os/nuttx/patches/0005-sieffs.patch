@@ -176,7 +176,7 @@ new file mode 100644
 index 0000000000..11d82ac497
 --- /dev/null
 +++ b/fs/sieffs/sieffs_vfs.c
-@@ -0,0 +1,1387 @@
+@@ -0,0 +1,1405 @@
 +/****************************************************************************
 + * fs/sieffs/sieffs_vfs.c
 + *
@@ -229,6 +229,7 @@ index 0000000000..11d82ac497
 +
 +#include <errno.h>
 +#include <fcntl.h>
++#include <stdbool.h>
 +#include <stdint.h>
 +#include <stdlib.h>
 +#include <string.h>
@@ -297,6 +298,8 @@ index 0000000000..11d82ac497
 +  uint32_t              base;      /* where the volume's blocks start in the MTD */
 +  uint32_t              nblocks;   /* how many, 0: all the MTD's */
 +  unsigned int          opened;    /* files and directories open */
++  bool                  nospc;     /* the MTD refused with ENOSPC: no room for a
++                                    * change (a RAM-boot image's copies in RAM) */
 +  char                  name[9];
 +};
 +
@@ -395,8 +398,19 @@ index 0000000000..11d82ac497
 + *
 + ****************************************************************************/
 +
-+static int sieffs_errno(int ret)
++static int sieffs_errno(FAR struct sieffs_mountpt_s *fs, int ret)
 +{
++  /* The driver reports any failed program or erase as an I/O error; an MTD
++   * without room for the change (a RAM-boot image's copies in RAM) said
++   * ENOSPC: that is ENOMEM, as the volume itself may have room.
++   */
++
++  if (ret == SIEFFS_ERR_IO && fs->nospc)
++    {
++      fs->nospc = false;
++      return -ENOMEM;
++    }
++
 +  switch (ret)
 +    {
 +      case SIEFFS_OK:
@@ -575,6 +589,7 @@ index 0000000000..11d82ac497
 +    }
 +
 +  ret = MTD_BWRITE(fs->mtd, (fs->base + start) / unit, span / unit, src);
++  fs->nospc |= ret == -ENOSPC;
 +  return ret == (int)(span / unit) ? OK : -1;
 +}
 +
@@ -582,7 +597,10 @@ index 0000000000..11d82ac497
 +{
 +  FAR struct sieffs_mountpt_s *fs = flash->ctx;
 +
-+  return MTD_ERASE(fs->mtd, block + fs->base / fs->geo.erasesize, 1) == 1 ? OK : -1;
++  int ret = MTD_ERASE(fs->mtd, block + fs->base / fs->geo.erasesize, 1);
++
++  fs->nospc |= ret == -ENOSPC;
++  return ret == 1 ? OK : -1;
 +}
 +
 +/****************************************************************************
@@ -680,7 +698,7 @@ index 0000000000..11d82ac497
 +    }
 +
 +  sieffs_clock(fs);
-+  ret = sieffs_errno(sieffs_open(&fs->vol, path, oflag, sf->piece, &sf->file));
++  ret = sieffs_errno(fs, sieffs_open(&fs->vol, path, oflag, sf->piece, &sf->file));
 +  if (ret == OK)
 +    {
 +      fs->opened++;
@@ -723,7 +741,7 @@ index 0000000000..11d82ac497
 +  last = --sf->refs <= 0;
 +  if (last)
 +    {
-+      ret = sieffs_errno(sieffs_close(&sf->file));
++      ret = sieffs_errno(fs, sieffs_close(&sf->file));
 +      fs->opened--;
 +    }
 +
@@ -763,7 +781,7 @@ index 0000000000..11d82ac497
 +    }
 +
 +  nxmutex_unlock(&fs->lock);
-+  return ret > 0 ? ret : sieffs_errno(ret);
++  return ret > 0 ? ret : sieffs_errno(fs, ret);
 +}
 +
 +/****************************************************************************
@@ -798,7 +816,7 @@ index 0000000000..11d82ac497
 +    }
 +
 +  nxmutex_unlock(&fs->lock);
-+  return ret > 0 ? ret : sieffs_errno(ret);
++  return ret > 0 ? ret : sieffs_errno(fs, ret);
 +}
 +
 +/****************************************************************************
@@ -826,7 +844,7 @@ index 0000000000..11d82ac497
 +    }
 +
 +  nxmutex_unlock(&fs->lock);
-+  return ret >= 0 ? ret : sieffs_errno(ret);
++  return ret >= 0 ? ret : sieffs_errno(fs, ret);
 +}
 +
 +
@@ -853,7 +871,7 @@ index 0000000000..11d82ac497
 +    }
 +
 +  sieffs_clock(fs);
-+  ret = sieffs_errno(sieffs_truncate(&sf->file, length));
++  ret = sieffs_errno(fs, sieffs_truncate(&sf->file, length));
 +  if (ret == OK)
 +    {
 +      filep->f_pos = sf->file.pos;
@@ -885,7 +903,7 @@ index 0000000000..11d82ac497
 +      return ret;
 +    }
 +
-+  ret = sieffs_errno(sieffs_flush(&sf->file));
++  ret = sieffs_errno(fs, sieffs_flush(&sf->file));
 +
 +  nxmutex_unlock(&fs->lock);
 +  return ret;
@@ -956,7 +974,7 @@ index 0000000000..11d82ac497
 +      return ret;
 +    }
 +
-+  ret = sieffs_errno(sieffs_opendir(&fs->vol, sd->path, &sd->dir));
++  ret = sieffs_errno(fs, sieffs_opendir(&fs->vol, sd->path, &sd->dir));
 +  if (ret == OK)
 +    {
 +      fs->opened++;
@@ -1017,7 +1035,7 @@ index 0000000000..11d82ac497
 +  nxmutex_unlock(&fs->lock);
 +  if (ret < 0)
 +    {
-+      return sieffs_errno(ret);
++      return sieffs_errno(fs, ret);
 +    }
 +
 +  if (ret == 0)
@@ -1052,7 +1070,7 @@ index 0000000000..11d82ac497
 +      return ret;
 +    }
 +
-+  ret = sieffs_errno(sieffs_opendir(&fs->vol, sd->path, &again));
++  ret = sieffs_errno(fs, sieffs_opendir(&fs->vol, sd->path, &again));
 +  if (ret == OK)
 +    {
 +      sieffs_closedir(&sd->dir);
@@ -1313,7 +1331,7 @@ index 0000000000..11d82ac497
 +      if (ret != SIEFFS_ERR_OVERFLOW || tries == 4 ||
 +          fs->cfg.index.n >= (1u << 21))
 +        {
-+          ret = sieffs_errno(ret);
++          ret = sieffs_errno(fs, ret);
 +          break;
 +        }
 +
@@ -1330,7 +1348,7 @@ index 0000000000..11d82ac497
 +      syslog(LOG_INFO, "sieffs: formatting %lu blocks of %lu KiB\n",
 +             (unsigned long)fs->flash.nblocks, (unsigned long)(fs->flash.block_size >> 10));
 +      sieffs_clock(fs);
-+      ret = sieffs_errno(sieffs_format(&fs->vol));
++      ret = sieffs_errno(fs, sieffs_format(&fs->vol));
 +    }
 +
 +  if (ret == OK)
@@ -1447,7 +1465,7 @@ index 0000000000..11d82ac497
 +    }
 +
 +  sieffs_clock(fs);
-+  ret = sieffs_errno(op(&fs->vol, path));
++  ret = sieffs_errno(fs, op(&fs->vol, path));
 +  nxmutex_unlock(&fs->lock);
 +  return ret;
 +}
@@ -1490,7 +1508,7 @@ index 0000000000..11d82ac497
 +    }
 +
 +  sieffs_clock(fs);
-+  ret = sieffs_errno(sieffs_rename(&fs->vol, old, new));
++  ret = sieffs_errno(fs, sieffs_rename(&fs->vol, old, new));
 +  nxmutex_unlock(&fs->lock);
 +  return ret;
 +}
@@ -1514,7 +1532,7 @@ index 0000000000..11d82ac497
 +      return ret;
 +    }
 +
-+  ret = sieffs_errno(sieffs_stat(&fs->vol, path, &st));
++  ret = sieffs_errno(fs, sieffs_stat(&fs->vol, path, &st));
 +  nxmutex_unlock(&fs->lock);
 +  if (ret == OK)
 +    {
@@ -1558,7 +1576,7 @@ index 0000000000..11d82ac497
 +      return ret;
 +    }
 +
-+  ret = sieffs_errno(sieffs_set_time(&fs->vol, path,
++  ret = sieffs_errno(fs, sieffs_set_time(&fs->vol, path,
 +      sieffs_fat_time(tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday,
 +                      tm.tm_hour, tm.tm_min, SIEFFS_MIN(tm.tm_sec, 58))));
 +  nxmutex_unlock(&fs->lock);

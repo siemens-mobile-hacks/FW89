@@ -911,8 +911,8 @@ to the build copy, never to the submodule. It also puts phoneME's preverifier in
 `tools/java/build_midp.py` then compiles `services/java/midp/src` (JDK 8's javac, `-source 1.4`,
 class files of format 45.3, phoneME's preverifier) into `build/midp20/midp20.jar`, which every
 image shares, so `fw89.py` builds it one image at a time (`build/midp20.lock`);
-`flash` puts the jar into `/data/java/lib` (`build_midp.py --check` fails when the jar is not
-what the sources build), and CMake links everything through `third_party/j2me`. Every image is
+the image carries the jar on `/rom` (`tools/romfs.py`, linked in by `services/init`, D68;
+`build_midp.py --check` fails when the jar is not what the sources build), and CMake links everything through `third_party/j2me`. Every image is
 GPL-2.0 as a whole, and About > Licenses says so.
 
 The VM takes class files of version 45.3 to 48 only (so JDK 8; a newer javac's output is

@@ -112,6 +112,9 @@ const char *files_error_text(char *buf, size_t len, int err, int drive) {
 	/* ENODEV: storaged took the card away before the UI heard of it. */
 	if ((drive == DRIVE_CARD && !files_drive_ready(DRIVE_CARD)) || err == -ENODEV)
 		return fw89_tr("files.err_removed");
+	/* A RAM boot's RAM for changes to /data is full (fw89/fs.h). */
+	if (err == -ENOMEM && drive != DRIVE_CARD)
+		return fw89_tr("files.err_ram_full");
 	switch (err) {
 		case -ENOSPC:
 			return fw89_tr(drive == DRIVE_CARD ? "files.err_card_full" : "files.err_phone_full");

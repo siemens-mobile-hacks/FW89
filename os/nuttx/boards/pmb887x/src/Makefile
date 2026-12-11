@@ -20,4 +20,8 @@ ifeq ($(CONFIG_FS_FAT),y)
 CSRCS += fw89_card.c
 endif
 
+ifeq ($(CONFIG_FS_ROMFS),y)
+CSRCS += fw89_rom.c
+endif
+
 include $(TOPDIR)/boards/Board.mk

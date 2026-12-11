@@ -26,6 +26,14 @@ writes every flash change back to the copy), loaded by the bsp's boot.sh over th
     model, doc/emu-gaps/2026-12-06-no-mmc-card.md), which must be identified as "mmc" at 12 MHz,
     pass fsck.vfat -n afterwards and hold its original files and nothing else: the owner's
     RS-MMC step on the S75 (doc/ramboot.md).
+    The fw89 payload runs on a copy whose FFS_0 is first filled nearly full (EL71, S75; not
+    with --stock-data): about 45,000 records on the S75, as the owner's, 300 KiB free
+    (test/emu/sieffs_fill.c, built in the test's directory; nothing stock is committed). The
+    start may not run out of RAM for changes ("data: RAM for changes full"), FW89's MIDP is on
+    /rom ("fw89_main: midp <k> KiB in /rom", D68), a MIDlet of the phone's own /data/Games runs
+    on it for 8 s without a missing class ("fw89 java midlet PATH"), and last, 64 KiB files go
+    into /data until one is refused: with ENOMEM (RAM for changes full) or ENOSPC, never EIO;
+    the test prints how much fitted, and the phone still answers.
     The radio, receive only (doc/ramboot.md, "SIM and radio"): layer 1 and the stack start, the
     SIM is read, the stack camps on the built-in cell in limited service ("telephony:
     unregistered 001-01"), no RACH, channel or uplink data request reaches layer 1; fw89 radio
@@ -49,7 +57,7 @@ high. After the instance is stopped the copy's SHA-256 equals the original's. Ev
 stopped.
 
   test/emu/ramboot_test.py --board el71|s75|s68 [--payload bare|fw89] [--card dir|mmc] [--name N]
-                           [--no-build]
+                           [--stock-data] [--no-build]
 """
 import argparse
 import hashlib
@@ -110,6 +118,18 @@ STATUS = re.compile(r'audio: status state=(\w+) pos=(\d+) dur=(\d+) ')
 # Receive only: camped on the built-in cell (001-01) in limited service, no location update.
 CAMPED = r'telephony: unregistered 001-01 signal [1-4]'
 GSMTAP_UPLINK = 0x4000
+# The phone's FFS_0 in its fullflash (os/nuttx/boards/pmb887x/src/fw89_data.c's table): offset,
+# block size, blocks, layout, name, ids, the block its table lists first; then the fill
+# (test/emu/sieffs_fill.c): records and KiB left free. The S75's is about the owner's (45,281
+# records, D68); the EL71's FFS_0 has a third of the room. The S68 is left as it is.
+FFS0 = {'s75': ('0x1C00000', '0x20000', '222', 'SGOLD2', 'FFS_0', '0xFFFA', '32', '45200', '300'),
+        'el71': ('0x2840000', '0x40000', '71', 'ELKA', 'FFS_0', '0xC400', '0', '20000', '300')}
+FILL_SEED = 7
+# A MIDlet suite the stock firmware ships on /data (skipped when the fullflash has none).
+STOCK_MIDLET = {'s75': '/data/Games/Logic/MinesS55.jar',
+                'el71': '/data/Games/Brick Challenge/Brick Challenge.jar'}
+MIDLET_SECONDS = 8
+FULL_FILES = 400  # of 64 KiB: more than the RAM for changes holds
 
 
 def run(cmd):
@@ -421,7 +441,84 @@ def check_fw89(name, board, rundir, failures, mmc=False):
                 failures.append(f'S75: no {pattern!r} line')
     else:
         check_display(name, board, rundir, serial, failures)
+    check_midlet(name, board, serial, failures)
     check_rest(name, board, rundir, serial, failures)
+
+
+def check_midlet(name, board, serial, failures):
+    """A MIDlet of the phone's own /data/Games runs on the MIDP classes of /rom (D68)."""
+    jar = STOCK_MIDLET.get(board)
+    if not jar:
+        return
+    mark = len(serial.read_text(errors='replace'))
+    if not expect(name, f'fw89 java midlet {jar}', r'java: (OK|FAIL)[^\r\n]*\r?\n', failures):
+        return
+    text = serial.read_text(errors='replace')[mark:]
+    if re.search(r'javad: [^\r\n]*: errno 2', text) and jar in text:
+        print(f'midlet: skipped, this fullflash has no {jar}', flush=True)
+        return
+    time.sleep(MIDLET_SECONDS)
+    expect(name, 'fw89 java status', r'java: (OK|FAIL)\r?\n', failures)
+    emu_ok('serial', name, '--send', r'fw89 java stop\r', '--expect',
+           r'javad: [^\r\n]* MIDlet [^\r\n]* in \d+ ms', '--timeout', 30)
+    text = serial.read_text(errors='replace')[mark:]
+    # A class of FW89's MIDP or of CLDC missing is the failure (the owner's S75 before D68's
+    # amendment: fw89/midp/Midp); one of a maker's own API is a gap of the MIDP, reported only.
+    missing = re.findall(r'(?:NoClassDefFoundError|ClassNotFoundException): ([\w/.$]+)', text)
+    ours = [c for c in missing if re.match(r'(fw89|javax[/.]microedition|java)[/.]', c)]
+    refused = re.search(r'javad: [^\r\n]* MIDlet +failed -(22|2) ', text)
+    started = 'fw89.midp.Midp.main' in text or re.search(r'java: status running', text)
+    state = ('ran' if re.search(r'java: status running', text) else
+             'started, then ended' if started else 'DID NOT START')
+    print(f'midlet: {jar} {state}' +
+          (f', needs {missing[0]} (not in FW89\'s MIDP)' if missing and not ours else ''),
+          flush=True)
+    if ours or refused or not started:
+        failures.append(f'midlet: {jar} did not start on /rom\'s MIDP classes'
+                        f'{": missing " + ours[0] if ours else ""}')
+
+
+def check_full(name, serial, failures):
+    """Last but the power-off: 64 KiB files into /data until it refuses one, as an owner's copies would. The refusal
+    is ENOMEM (the RAM for changes is full, fw89/fs.h) or ENOSPC (the volume is), not EIO, and
+    the phone goes on; prints how much fitted."""
+    mark = len(serial.read_text(errors='replace'))
+    if not expect(name, f'fw89 fs fill /data/fw89-full {FULL_FILES} 65536',
+                  r'fs: (fill [^\r\n]*|FAIL fill -?\d+)\r?\n', failures, timeout=240):
+        return
+    expect(name, 'fw89 fs tree /data/fw89-full', r'fs: (tree done[^\r\n]*|FAIL[^\r\n]*)\r?\n',
+           failures)
+    text = serial.read_text(errors='replace')[mark:]
+    err = re.search(r'fs: FAIL fill (-?\d+)', text)
+    done = re.search(r'fs: tree done files (\d+) bytes (\d+)', text)
+    pool = re.search(r'data: RAM for changes full \((\d+) blocks\)', text)
+    why = ('nothing refused' if not err else
+           {12: 'ENOMEM, RAM for changes full', 28: 'ENOSPC, volume full'}.get(
+               abs(int(err[1])), f'errno {abs(int(err[1]))}'))
+    print(f'full: {int(done[2]) // 1024 if done else "?"} KiB copied to /data, then {why}'
+          f'{f" ({pool[1]} blocks)" if pool else ""}', flush=True)
+    if err and abs(int(err[1])) not in (12, 28):
+        failures.append(f'full: /data refused a write with errno {abs(int(err[1]))}, '
+                        'not ENOMEM or ENOSPC')
+    if err and abs(int(err[1])) == 12 and not pool:
+        failures.append('full: ENOMEM without "data: RAM for changes full"')
+    expect(name, 'fw89 heap', r'fw89: heap [^\r\n]*\r?\n', failures)
+
+
+def fill_ffs(a, name):
+    """A copy of the fullflash whose FFS_0 is nearly full (test/emu/sieffs_fill.c), in the
+    test's own directory; the original is not touched."""
+    work = ROOT / 'build/run' / f'{name}-full'
+    if work.exists():
+        shutil.rmtree(work)
+    work.mkdir(parents=True)
+    tool, copy = work / 'sieffs_fill', work / 'flash.bin'
+    run(['cc', '-std=c17', '-O2', '-D_DEFAULT_SOURCE', '-I', ROOT / 'third_party/sieffs/include',
+         '-I', ROOT / 'third_party/sieffs/src', ROOT / 'test/emu/sieffs_fill.c',
+         *sorted((ROOT / 'third_party/sieffs/src').glob('*.c')), '-o', tool])
+    shutil.copyfile(a.base, copy)
+    run([tool, copy, *FFS0[a.board], str(FILL_SEED)])
+    return str(copy)
 
 
 def check_data(name, failures):
@@ -516,6 +613,8 @@ def check_rest(name, board, rundir, serial, failures):
     check_radio(name, serial, failures)
     if board in ('el71', 's68'):
         check_dial(name, board, serial, failures)
+    check_full(name, serial, failures)
+    if board in ('el71', 's68'):
         check_poweroff(name, rundir, failures)
 
 
@@ -763,15 +862,18 @@ def run_payload(a, payload_kind, failures):
         if payload_kind == 'fw89' and a.board in NO_CARD:
             card_args = ['--wav']
     channels = 'PMIC,GPIO,MMICIF' if a.board == 's75' else 'PMIC,GPIO'
+    base = a.base
+    if payload_kind == 'fw89' and a.board in FFS0 and not a.stock_data:
+        base = fill_ffs(a, name)
     radio_args, tap, sim_state = [], None, rundir.with_name(name + '-sim.bin')
     if payload_kind == 'fw89':
         tap = Gsmtap(name)
         sim_state.unlink(missing_ok=True)
         radio_args = ['--gsm-gsmtap', tap.host, '--sim-storage', sim_state]
-    run(EMU + ['start', name, '--device', f'siemens-{a.board}', '--flash', a.base, '--rw',
+    run(EMU + ['start', name, '--device', f'siemens-{a.board}', '--flash', base, '--rw',
                '--serial', '--wait-serial', '--trace-io', channels, '--trace-time'] + radio_args +
         card_args)
-    before = sha256(a.base)
+    before = sha256(base)
     sim_before = sha256(sim_state) if sim_state.exists() else None
     try:
         banner = BANNER.replace('BOARD', a.board)
@@ -785,10 +887,12 @@ def run_payload(a, payload_kind, failures):
         else:
             text = boot(name, payload, SPEED['fw89'], UI_UP[a.board], 240, failures)
             for pattern in (banner, r"data: /data /cache /config the phone's FFS",
-                            r'fw89_main: midp \d+ KiB in /data/java/lib',
+                            r'fw89_main: midp \d+ KiB in /rom',
                             r'dsp: booted mask 0x0801'):
                 if not re.search(pattern, text):
                     failures.append(f'fw89 boot: no {pattern!r}')
+            if 'RAM for changes full' in text:
+                failures.append('fw89 boot: the RAM for changes to /data ran out during the start')
             check_fw89(name, a.board, rundir, failures, mmc)
     finally:
         emu_ok('stop', name)
@@ -824,6 +928,9 @@ def main():
     p.add_argument('--base', help='fullflash (default: $FW89_FULLFLASH_<BOARD>)')
     p.add_argument('--card', choices=('dir', 'mmc'), default='dir',
                    help='fw89 payload: a directory SD card (default) or an MMC image card')
+    p.add_argument('--stock-data', action='store_true',
+                   help="fw89 payload: the phone's FFS as the fullflash has it (default: its "
+                        'FFS_0 filled nearly full first, on the EL71 and the S75)')
     p.add_argument('--name', help='instance name prefix (default: ramboot-<board>)')
     p.add_argument('--no-build', action='store_true')
     a = p.parse_args()

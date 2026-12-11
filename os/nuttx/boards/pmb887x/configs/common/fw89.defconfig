@@ -13,11 +13,13 @@
 # PMB887X_CONSOLE_GATE: the PC link (services/obexd) can mute the console's log (doc/obex.md).
 # UART0_RXBUFSIZE: a whole OBEX request (8203 bytes, BFB framing on top) fits, so none is lost
 # while obexd is busy; a PC sends one request at a time.
+# FS_ROMFS: /rom, the image's own read-only files, FW89's MIDP 2.0 classes (src/fw89_rom.c, D68).
 #
 CONFIG_BOARD_LATE_INITIALIZE=y
 CONFIG_DEBUG_OPT_UNUSED_SECTIONS=y
 CONFIG_DISABLE_MQUEUE=n
 CONFIG_FS_PROCFS=y
+CONFIG_FS_ROMFS=y
 CONFIG_FW89_WATCHDOG=y
 CONFIG_INIT_ENTRYPOINT="fw89_main"
 CONFIG_MQ_MAXMSGSIZE=64

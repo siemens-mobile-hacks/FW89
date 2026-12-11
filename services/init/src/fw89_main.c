@@ -18,6 +18,9 @@
  *   fw89_main: start board=<board> build=<release|debug>
  *   fw89_main: bus OK
  *   fw89_main: bus FAIL <step> <errno>
+ *   fw89_main: midp <k> KiB in /rom | midp FAIL <-errno>   (builds with Java: the image's MIDP
+ *              classes, JAVA_MIDP_JAR, on the board's read-only /rom; D68)
+ *   fw89_main: javad <0|-errno>
  *   fw89_main: powerd <0 normal|1 charge|-errno>
  *   fw89_main: dsp <0|-errno>
  *   fw89_main: audiod <0|-errno>
@@ -31,6 +34,7 @@
 #include <pthread.h>
 #include <stdio.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #include <bus/bus.h>
@@ -49,9 +53,6 @@
 #include "debug_cmd.h"
 #ifdef FW89_RAMBOOT_SAMPLES
 #include "ram_samples.h"
-#endif
-#ifdef FW89_RAMBOOT_JAVA
-#include "ram_java.h"
 #endif
 
 /* The DSP stream loader and audiod_start() run here after charge-only mode. */
@@ -179,9 +180,11 @@ int fw89_main(int argc, char *argv[]) {
 		printf("fw89_main: bus OK\n");
 	fflush(stdout);
 #ifdef FW89_JAVA
-#ifdef FW89_RAMBOOT_JAVA
-	ram_java_install();
-#endif
+	struct stat midp;
+	if (stat(JAVA_MIDP_JAR, &midp) == 0)
+		printf("fw89_main: midp %lu KiB in " JAVA_MIDP_DIR "\n", (unsigned long)(midp.st_size >> 10));
+	else
+		printf("fw89_main: midp FAIL %d\n", -errno);
 	printf("fw89_main: javad %d\n", javad_start());
 	fflush(stdout);
 #endif

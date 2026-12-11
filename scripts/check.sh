@@ -138,12 +138,13 @@ emu_tests() {
 	emu_test files 'el71 s75' '^(files_test|FAIL|PASS)' test/emu/files_test.py --no-build
 	# T7.5 RAM boot: the bare and fw89 payloads through the bsp's boot.sh in serial-boot mode;
 	# display, keys, power-info, a quiet tone, a file written, renamed and deleted on the card,
-	# stock PMIC writes only, and the flash byte-identical afterwards. T3.4b: the fw89 payload
-	# with an MMC card (the owner's S75 RS-MMC step)
-	emu_test ramboot 'el71 s75 s68' '^(==|pmic|tone|card|player|flash|FAIL|PASS)' \
+	# stock PMIC writes only, and the flash byte-identical afterwards; on a nearly full FFS_0
+	# (D68): the start, MIDP on /rom, a stock MIDlet, /data filled until ENOMEM or ENOSPC. T3.4b:
+	# the fw89 payload with an MMC card (the owner's S75 RS-MMC step), on the stock FFS as it is
+	emu_test ramboot 'el71 s75 s68' '^(==|pmic|tone|card|player|midlet|full|flash|FAIL|PASS)' \
 		test/emu/ramboot_test.py --no-build
 	emu_test ramboot-mmc 'el71 s75' '^(==|pmic|card|flash|FAIL|PASS)' \
-		test/emu/ramboot_test.py --no-build --payload fw89 --card mmc
+		test/emu/ramboot_test.py --no-build --payload fw89 --card mmc --stock-data
 	# T4.3 powerd: the gauge for the emulated voltage, backlight timeout and keypad lock on the PMIC
 	# trace, settings kept, faked charger, low and empty battery to the switch-off, charge-only mode
 	# and switching on with END (screenshots in tmp/powerd-shots)

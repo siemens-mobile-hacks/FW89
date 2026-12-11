@@ -2,8 +2,7 @@
 # SPDX-License-Identifier: MIT
 """Writes an assembler file that carries the given files and a table of them, `SYMBOL[]` of
 {name, data, size} ended by a NULL name: ram_samples for services/init/src/ram_samples.c (RAM-boot
-builds with --samples), ram_java_lib for src/ram_java.c (every RAM-boot build with Java;
-doc/ramboot.md)."""
+builds with --samples; doc/ramboot.md)."""
 import argparse
 from pathlib import Path
 

@@ -23,6 +23,7 @@
 #include "board_init.h"
 #include "fw89_card.h"
 #include "fw89_data.h"
+#include "fw89_rom.h"
 #include "fw89_syslog.h"
 
 static_assert(CONFIG_FW89_HARDWARE_ID == FW89_BOARD_HARDWARE_ID,
@@ -93,6 +94,9 @@ void board_late_initialize(void) {
 		syslog(LOG_ERR, "procfs mount failed: %d\n", ret);
 #endif
 	pmb887x_input_initialize();
+#ifdef CONFIG_FS_ROMFS
+	fw89_rom_mount();
+#endif
 #ifdef CONFIG_FS_SIEFFS
 	fw89_data_mount();
 #endif

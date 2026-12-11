@@ -42,8 +42,8 @@
 #include "bus/bus.h"
 
 #define JAVA_DIR              "/data/java"
-#define JAVA_LIB_DIR          JAVA_DIR "/lib"
-#define JAVA_MIDP_JAR         JAVA_LIB_DIR "/midp20.jar" /* FW89's MIDP 2.0 classes */
+#define JAVA_MIDP_DIR         "/rom" /* the image's own read-only files (D68) */
+#define JAVA_MIDP_JAR         JAVA_MIDP_DIR "/midp20.jar" /* FW89's MIDP 2.0 classes */
 #define JAVA_RMS_DIR          JAVA_DIR "/rms" /* a directory per suite, a file per store */
 #define JAVA_MIDP_MAIN        "fw89.midp.Midp" /* their entry point */
 #define JAVA_HEAP_BYTES       (1024u * 1024u) /* the Java heap of a CLDC program */

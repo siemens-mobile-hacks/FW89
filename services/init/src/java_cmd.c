@@ -1,6 +1,8 @@
 /* SPDX-License-Identifier: MIT */
 /*
  *   fw89 java run JAR MAIN    start the jar's main class on the VM (JAR under /data/java)
+ *   fw89 java midlet PATH     start the MIDlet suite at PATH (anywhere, as Files does; spaces
+ *                             as typed), without the UI
  *   fw89 java stop            ask the running VM to stop: "java: stop <ms> ms", how long javad took
  *   fw89 java status          "java: status <state> code <n> ms <n>"
  *   fw89 java output          "java: output" followed by the VM's output since the last read
@@ -46,7 +48,8 @@ int java_cmd(int argc, char *argv[]) {
 	int n;
 
 	if (argc < 2) {
-		printf("java: usage run JAR MAIN | stop | status | output\njava: FAIL usage\n");
+		printf("java: usage run JAR MAIN | midlet PATH | stop | status | output\n"
+		       "java: FAIL usage\n");
 		return -1;
 	}
 	if (strcmp(argv[1], "output") == 0)
@@ -65,6 +68,19 @@ int java_cmd(int argc, char *argv[]) {
 		}
 		strcpy(req.path, argv[2]);
 		strcpy(req.main, argv[3]);
+		n = bus_call(b, BUS_EP_JAVA, JAVA_REQ_RUN, &req, sizeof(req), &reply, TIMEOUT_MS);
+	} else if (strcmp(argv[1], "midlet") == 0 && argc >= 3) {
+		char path[JAVA_PATH_MAX + 1] = "";
+		size_t len = 0;
+		for (int i = 2; i < argc && len < sizeof(path); i++)
+			len += (size_t)snprintf(path + len, sizeof(path) - len, "%s%s", i > 2 ? " " : "", argv[i]);
+		memset(&req, 0, sizeof(req));
+		if (len >= sizeof(path) || java_run_path_set(path) != 0) {
+			printf("java: FAIL path\n");
+			bus_close(b);
+			return -1;
+		}
+		strcpy(req.path, JAVA_REQ_PATH);
 		n = bus_call(b, BUS_EP_JAVA, JAVA_REQ_RUN, &req, sizeof(req), &reply, TIMEOUT_MS);
 	} else if (strcmp(argv[1], "stop") == 0) {
 		struct timespec t0, t1;

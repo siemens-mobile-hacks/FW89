@@ -7,6 +7,7 @@
 #include <stdbool.h>
 #include <stdio.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -114,6 +115,12 @@ static void handle(struct bus *b, const struct bus_msg *m) {
 			/* A run's screen starts empty: the buffer keeps the last frame of the run
 			 * before only until now (no surface is made before a MIDlet's first one). */
 			java_frame_reset();
+			/* A MIDlet's record stores go under JAVA_RMS_DIR; nothing else makes it (the
+			 * MIDP classes are on /rom, D68), and a RAM boot's /data starts without it. */
+			if (is_midlet) {
+				mkdir(JAVA_DIR, 0755);
+				mkdir(JAVA_RMS_DIR, 0755);
+			}
 			strcpy(jar, path);
 			strcpy(main_class, req.main);
 			midlet = is_midlet;

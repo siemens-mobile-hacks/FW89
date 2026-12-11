@@ -37,7 +37,8 @@ release, 3.24 MB debug; bare 4.8 KB.
 | MMU | data region uncached read/write | **whole flash read-only** |
 | PMIC watchdog | pin driven low then high | pin level kept, first toggle 1 s later ([hw/uart-boot.md](hw/uart-boot.md) fact 13) |
 | Console | 115200 | the rate `boot.sh --speed` set, measured from USART0 before the clock switch |
-| `/data` | sieffs, one `FFS_0` volume over the flash's data region (D68) | the phone's own FFS partitions where the stock firmware keeps them, `/data` (`FFS_0`), `/cache` (`FFS_1`), `/config` (`FFS_2`), read from the flash; an erase block that changes is copied into RAM and changed there, 3 MiB of such copies (4 MiB in the samples payload; `CONFIG_FW89_RAMBOOT_DATA_SIZE`, `ENOSPC` past it), all gone at the next start (D68); a volume that can't be read mounts read-only, and a setting changed then holds until the next start (`lib/settings`, `-EROFS`) |
+| `/data` | sieffs, one `FFS_0` volume over the flash's data region (D68) | the phone's own FFS partitions where the stock firmware keeps them, `/data` (`FFS_0`), `/cache` (`FFS_1`), `/config` (`FFS_2`), read from the flash; an erase block that changes is copied into RAM and changed there, as many copies as the free SDRAM holds with `CONFIG_FW89_RAMBOOT_DATA_KEEP` left to FW89 (at least `CONFIG_FW89_RAMBOOT_DATA_SIZE`, 3 MiB, 4 MiB in the samples payload; a write past them fails with `ENOMEM`), all gone at the next start (D68, "RAM for changes" below); a volume that can't be read mounts read-only, and a setting changed then holds until the next start (`lib/settings`, `-EROFS`) |
+| `/rom` | FW89's MIDP 2.0 classes, read in place from the flash | the same, from SDRAM: nothing is copied to `/data` (D68) |
 | DSP stream | from FW89's stock region | read in place from the stock firmware: the board overlay's `[dsp] stream` address first, else a search of the stock firmware's area for a stream with an accepted hash, so other firmware versions work too (the owner's S75 v47 has it at 0xA0CBE718, [hw/dsp-boot.md](hw/dsp-boot.md) fact 23) |
 | Memory card | read/write | read/write, the same (D38 amended 2026-12-10; read-only before) |
 | PMIC | every value FW89 needs | **only the stock's values** (below); CHARGE_CONTROL never written |
@@ -255,7 +256,8 @@ The full staged procedure, with each stage's status and what to watch, is
    `tick: GPTU0 … Hz against the STM` right at the start and, 1 s later,
    `tick: 100 ticks in … GPTU0 interrupts`: note both numbers ([hw/timers.md](hw/timers.md)
    facts 9, 11). Then `pmic: id 0x85 …` (0x25 on the owner's S75, an ST part),
-   `data: /data /cache /config the phone's FFS, 3072 KiB of RAM for changes`, on a stock version other than the overlay's
+   `rom: /rom romfs, 224 KiB`, `data: /data /cache /config the phone's FFS, <k> KiB of RAM for changes`
+   (5376 on the S75, 3584 on the EL71), `fw89_main: midp 223 KiB in /rom`, on a stock version other than the overlay's
    `dsp: stream found at 0x…, not 0x…`, `dsp: booted mask 0x0801 stream 14752 bytes sha256
    c7e5cd6a …`, then on the S75 either `w2182: id 0x574b1002, flash LED held off (…)` and
    `fw89_main: ui 0` (backlight on at level 1, the screen probably white, the flash LED dark) or
@@ -400,6 +402,40 @@ values, as the stock EL71 never turns them off) or starts it again: `radio: off 
 `telephony: radio off`, the status `off` and calls refused -ENETDOWN; `radio: on 0`,
 `telephony: radio on 0`, and the stack searches and camps again within about half a minute.
 `fw89 radio` alone prints the state.
+
+## RAM for changes
+
+`/data`, `/cache` and `/config` are the phone's own FFS volumes; an erase block that a write
+changes is copied into RAM first (`fw89_data.c`, D68). The copies get the free SDRAM at mount
+less `CONFIG_FW89_RAMBOOT_DATA_KEEP` (6 MiB), at least `CONFIG_FW89_RAMBOOT_DATA_SIZE` (3 MiB,
+4 MiB with the samples): the console's `data: … <k> KiB of RAM for changes`. Past them a write
+fails with `ENOMEM` (`data: RAM for changes full (<n> blocks), block <b> refused` on the
+console; Files: "The RAM that keeps changes to the phone's memory in a RAM boot is full").
+
+**What a write costs.** sieffs puts each 2 KiB record into the fullest block it fits and keeps
+the stock firmware's room rule; when room runs out it reclaims blocks, moving their live
+records. Each block a write touches costs a whole copy (128 KiB on the S75, 256 KiB on the
+EL71), so the cost grows steeply as the volume fills. Measured on the host with the driver on
+copies of the S75's FFS_0 (sieffsimg with a counter of the blocks programmed or erased; the
+fills by `test/emu/sieffs_fill.c`, three seeds; 24 blocks were the 3 MiB pool):
+
+| Writer (in boot order) | Stock S75v40 (18,626 records, 8.7 MB free) | 45,000 records, 1–2 MB free | 45,000 records, 150–250 KiB free |
+|---|---|---|---|
+| `mkdir /data/java`, `/data/java/lib` (gone since the fix) | 3–4 | 2 | 3–4 |
+| MIDP jar, 223 KiB (gone since the fix: `/rom`) | 9 | 6–12 | 15–19 |
+| `/data/settings`, `/data/cache/mediad` (audiod, mediad) | 0 | 0 | 0 |
+| `library.idx` through `lib/safefile`, written twice | 1 | 1 | 1–3 |
+| `/data/telephony/both.cfg` | 0 | 0 | 0 |
+| An owner's copy, per 256 KiB | 2 | 5–10 | 16–17 |
+
+The sieffs driver before `55e68c7` (183cfa5) touched the same blocks on every volume. The owner's
+S75 (45,281 records at 22:04, 45,125 at 21:04) is past the right-hand column: there the MIDP
+copy alone took all 24 blocks. Copying 1 KiB pages instead of whole blocks would save 20–25 % at
+the right-hand column, where the reclaims' moves dominate; it was not done.
+
+**Memory.** FW89 needs about 1.7 MB of heap at idle besides the copies and about 3.7 MB more
+while a MIDlet runs (S75, debug payload: 4.8 MB free with 5,376 KiB of copies, 1.2 MB while a
+MIDlet runs): `fw89 heap` prints the heap's use.
 
 ## Emulator test
 

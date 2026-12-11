@@ -77,7 +77,6 @@ MKSIEFFS_SRC = [ROOT / 'third_party/sieffs/tools/sieffsimg.c'] + \
 MKSIEFFS = ROOT / 'build/tools/mksieffs'
 SAMPLES = ROOT / 'assets/samples'
 SAMPLES_DEST = 'music/samples'
-MIDP_DEST = 'java/lib/midp20.jar'
 SAMPLE_SUFFIXES = ('.mp3', '.m4a', '.wav', '.amr', '.flac', '.ogg')
 NUTTX_CONFIGS = ROOT / 'os/nuttx/boards/pmb887x/configs'
 NUTTX_PATCHES = ROOT / 'os/nuttx/patches'
@@ -381,7 +380,7 @@ def build_fw89(board, debug, fresh, jobs):
     java_args = []
     if JAVA:
         # phoneME's VM, built with its own build system into OUT/phoneme (doc/java.md), and
-        # FW89's MIDP 2.0 classes (tools/java/build_midp.py, board independent) for /data.
+        # FW89's MIDP 2.0 classes (tools/java/build_midp.py, board independent) for /rom.
         log(f'phoneME CLDC VM ({board})')
         phoneme = out / 'phoneme'
         run([sys.executable, ROOT / 'tools/java/build_phoneme.py', '--board', board,
@@ -538,10 +537,10 @@ def make_data_image(board, debug, src, dest):
 
 def stage_data(board, debug, data_dir, samples, stage=None):
     """The directory to image: DATA_DIR itself, or a copy of it in STAGE (default
-    OUT/data-staging) with assets/samples added under /data/music/samples and the
-    MIDP_DEST (the MIDP 2.0 classes, tools/java/build_midp.py) added under /data/java/lib
-    (DATA_DIR's own files win). Only a plain DATA_DIR with nothing to add is imaged as is."""
-    if not samples and not JAVA:
+    OUT/data-staging) with assets/samples added under /data/music/samples (DATA_DIR's own
+    files win). Only a plain DATA_DIR with nothing to add is imaged as is. The MIDP 2.0
+    classes are not on /data: the image carries them on /rom (tools/romfs.py, D68)."""
+    if not samples:
         return Path(data_dir) if data_dir else None
     if data_dir and not Path(data_dir).is_dir():
         raise BuildError(f'--data-dir {data_dir} is not a directory')
@@ -551,13 +550,6 @@ def stage_data(board, debug, data_dir, samples, stage=None):
     try:
         if data_dir:
             shutil.copytree(data_dir, stage)
-        if JAVA:
-            jar = ROOT / 'build/midp20' / 'midp20.jar'
-            dest = stage / MIDP_DEST
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            if not dest.exists():
-                shutil.copyfile(jar, dest)
-                log(f'/data/{MIDP_DEST}: {jar.stat().st_size // 1024} KiB from build/midp20')
         added = 0
         if samples:
             dest = stage / SAMPLES_DEST

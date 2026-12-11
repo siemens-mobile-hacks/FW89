@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: MIT -->
-# FW89 SDK v0.11
+# FW89 SDK v0.12
 
 The SDK is everything an app in `apps/` may use: the headers in `sdk/include/fw89` and POSIX.
 The build rejects any other include from an app (`tools/check_includes.py`, layer `apps`), so an
@@ -167,6 +167,9 @@ something, the major; `sdk/README.md` lists what each version added.
 - **0.11** (HTTPS over GPRS): `fw89_tls_received` in `tls.h`: the bytes the client has taken
   from its socket, whole records or not, so that a caller's timeout can count a record still
   arriving over a slow link as an answer (the browser's 60 s without a byte).
+- **0.12** (RAM boot's RAM for changes, D68): a write to /data in a RAM-boot image fails with
+  `ENOMEM` when the RAM that holds its changes is full (`ENOSPC` stays "the volume is full");
+  Files says so.
 
 ## The function table
 

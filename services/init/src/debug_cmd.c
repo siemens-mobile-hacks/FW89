@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: MIT */
+#include <malloc.h>
 #include <pthread.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -82,6 +83,15 @@ static int stack_cmd(int argc, char *argv[]) {
 		stack_usage(&size, &used, &base);
 	}
 	printf("fw89: stack %ld of %ld\n", used, size);
+	return 0;
+}
+
+static int heap_cmd(int argc, char *argv[]) {
+	(void)argc;
+	(void)argv;
+	struct mallinfo mi = mallinfo();
+	printf("fw89: heap used=%lu free=%lu largest=%lu\n", (unsigned long)mi.uordblks,
+	       (unsigned long)mi.fordblks, (unsigned long)mi.mxordblk);
 	return 0;
 }
 
@@ -198,6 +208,7 @@ static const struct {
         {"net", net_cmd, false},
         {"httpd", httpd_cmd, false},
         {"stack", stack_cmd, false},
+        {"heap", heap_cmd, false},
 #ifdef FW89_TELEPHONY
         {"sim-pin", sim_pin_cmd, false},
         {"call", call_cmd, false},

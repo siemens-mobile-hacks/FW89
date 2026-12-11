@@ -11,8 +11,8 @@
 # src/httpd.c ("fw89 httpd", the browser's test page on the loopback address) need the network
 # stack every FW89 configuration has (configs/common/net.defconfig). RAM builds with --samples add
 # src/ram_samples.c and the samples it writes to /data/music/samples (tools/ramboot/samples_asm.py).
-# RAM builds with Java carry the MIDP classes the same way (src/ram_java.c): their /data is the
-# phone's own FFS, which has no /data/java/lib/midp20.jar.
+# Builds with Java carry the MIDP classes as the ROMFS image the board mounts on /rom
+# (tools/romfs.py, os/nuttx/boards/pmb887x/src/fw89_rom.c; D68): nothing is copied to /data.
 add_library(fw89_init OBJECT
 	src/fw89_main.c
 	src/debug_cmd.c
@@ -57,14 +57,12 @@ if(FW89_JAVA)
 	target_sources(fw89_init PRIVATE src/java_cmd.c)
 	target_link_libraries(fw89_init PUBLIC fw89_javad)
 	target_include_directories(fw89_init PRIVATE "${FW89_ROOT}/services/java/include")
-	if(FW89_RAMBOOT)
-		set(midp_jar "${FW89_ROOT}/build/midp20/midp20.jar")
-		set(java_asm "${CMAKE_CURRENT_BINARY_DIR}/ram_java_data.S")
-		add_custom_command(OUTPUT "${java_asm}"
-			COMMAND "${FW89_PYTHON}" "${PROJECT_SOURCE_DIR}/tools/ramboot/samples_asm.py"
-			        --symbol ram_java_lib --out "${java_asm}" "${midp_jar}"
-			DEPENDS "${midp_jar}" "${PROJECT_SOURCE_DIR}/tools/ramboot/samples_asm.py")
-		target_sources(fw89_init PRIVATE src/ram_java.c "${java_asm}")
-		target_compile_definitions(fw89_init PRIVATE FW89_RAMBOOT_JAVA=1)
-	endif()
+	set(midp_jar "${FW89_ROOT}/build/midp20/midp20.jar")
+	set(rom_img "${CMAKE_CURRENT_BINARY_DIR}/rom.img")
+	set(rom_asm "${CMAKE_CURRENT_BINARY_DIR}/rom_data.S")
+	add_custom_command(OUTPUT "${rom_img}" "${rom_asm}"
+		COMMAND "${FW89_PYTHON}" "${PROJECT_SOURCE_DIR}/tools/romfs.py"
+		        --img "${rom_img}" --asm "${rom_asm}" "${midp_jar}"
+		DEPENDS "${midp_jar}" "${PROJECT_SOURCE_DIR}/tools/romfs.py")
+	target_sources(fw89_init PRIVATE "${rom_asm}")
 endif()

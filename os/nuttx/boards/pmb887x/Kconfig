@@ -98,11 +98,22 @@ config FW89_RAMBOOT
 		values of the stock allow-list.
 
 config FW89_RAMBOOT_DATA_SIZE
-	hex "RAM for the changes to the phone's FFS"
+	hex "Least RAM for the changes to the phone's FFS"
 	default 0x300000
 	depends on FW89_RAMBOOT
 	---help---
 		A RAM-boot image mounts the phone's own FFS partitions read from the flash; an erase
-		block it changes is copied into RAM first and changed there (fw89_data.c). This much
-		RAM holds those copies, whole erase blocks; past it a write fails with ENOSPC. All of
-		it is gone at the next start.
+		block it changes is copied into RAM first and changed there (fw89_data.c). The copies,
+		whole erase blocks, get the free SDRAM at mount but FW89_RAMBOOT_DATA_KEEP, and at
+		least this much; past them a write fails with ENOMEM. All of it is gone at the next
+		start.
+
+config FW89_RAMBOOT_DATA_KEEP
+	hex "RAM left to the rest of FW89 by the copies of the phone's FFS"
+	default 0x600000
+	depends on FW89_RAMBOOT
+	---help---
+		What the copies leave of the free SDRAM at mount (but never below
+		FW89_RAMBOOT_DATA_SIZE of copies): the
+		heap FW89 itself needs at its peak, a MIDlet's 3 MiB Java heap included, with a
+		margin (doc/ramboot.md, "RAM for changes").

@@ -1418,6 +1418,50 @@ littlefs:*
   `test/emu/ramboot_test.py` writes a file to `/data`, reads it back and checks that the flash is
   byte-identical afterwards.
 
+*Amended 2026-12-10, after the owner's S75 (FFS_0 with 45,281 records) ran out of RAM for
+changes at the start: `data: RAM for changes full (24 blocks)`, `fw89_main: midp FAIL -5`, and no
+MIDlet ran (`NoClassDefFoundError: fw89/midp/Midp`). The numbers are in
+[ramboot.md](ramboot.md), "RAM for changes".*
+
+- **Why:** a write into a nearly full stock volume costs far more than its size. sieffs places
+  each record in the fullest block it fits (B1) and keeps the stock firmware's room rule (W6), so
+  a file's records scatter over many partly filled blocks, and when room runs out it reclaims
+  blocks, moving their live records. Every block touched costs a whole 128 KiB copy. The 223 KiB
+  MIDP jar cost 9 of the 24 blocks on the stock S75v40 volume (18,626 records, 8.7 MB free) and
+  6 to 19 on volumes filled to 45,000 records with 2 MB to 150 KiB free. The other writers of
+  a start cost 1 to 3 blocks together. The driver update of the same day (sieffs d5f6801,
+  `55e68c7`) changed nothing here: the old driver (183cfa5) touched the same blocks on every test
+  volume. The 21:04 run worked and the 22:04 one did not because the volume had moved closer to
+  full in between (45,125 → 45,281 records, as the stock firmware ran): the MIDP copy alone took
+  the whole pool.
+- **FW89's MIDP 2.0 classes are on `/rom` in every image**, not on `/data`: `tools/romfs.py` makes
+  a ROMFS image of `build/midp20/midp20.jar` that `services/init` links in, and the board mounts
+  it read only on `/rom` (`os/nuttx/boards/pmb887x/src/fw89_rom.c`, `CONFIG_FS_ROMFS`) through
+  a RAM disk over the image's own bytes, read in place: from the flash in a flash image, from
+  SDRAM in a RAM boot. `JAVA_MIDP_JAR` is `/rom/midp20.jar`. A RAM boot copies nothing
+  (`services/init/src/ram_java.c` is gone), and `fw89.py flash` no longer adds the jar to the
+  data image, which leaves an erased region erased again (`nor_data.py`'s overhead step).
+  javad makes `/data/java/rms` when a MIDlet starts. Console: `rom: /rom romfs, <k> KiB`,
+  `fw89_main: midp <k> KiB in /rom`.
+- **The RAM for changes is sized from the free SDRAM:** at mount the copies get the largest free
+  block of the heap less `CONFIG_FW89_RAMBOOT_DATA_KEEP` (6 MiB: FW89 at its peak, a MIDlet's
+  3 MiB Java heap included, with about 1 MiB to spare), and never less than
+  `CONFIG_FW89_RAMBOOT_DATA_SIZE` (now the least, 3 MiB; 4 MiB with the samples). The S75 gets
+  5,376 KiB, the EL71, whose payload is larger, 3,584 KiB.
+- **A write past that RAM fails with `ENOMEM`**, not `EIO`: the sieffs glue (patch 0005) notes
+  the MTD's `ENOSPC` and reports the driver's I/O error as `ENOMEM`; `ENOSPC` still means the
+  volume is full. **SDK 0.12** says so in `fw89/fs.h`, and Files shows "The RAM that keeps
+  changes to the phone's memory in a RAM boot is full. They are gone at switch-off." for it.
+- **Not done:** the other writers of a start stay where their roles put them (`/data/settings`,
+  `/data/cache/mediad`, `/data/telephony`): they cost 1 to 3 blocks. Copy-on-write of 1 KiB
+  pages instead of whole blocks would save only 20 to 25 % on a nearly full volume, where the
+  reclaims' moves dominate, and was left out.
+- **Tests:** `test/emu/ramboot_test.py` fills a copy's FFS_0 first (EL71, S75; about the owner's
+  45,000 records on the S75, 300 KiB free; `test/emu/sieffs_fill.c`, built at test time), checks
+  that the start leaves RAM for changes, that MIDP is on `/rom`, runs a MIDlet of the phone's own
+  `/data/Games` on it (`fw89 java midlet PATH`), and last fills `/data` until a write is refused
+  with `ENOMEM` or `ENOSPC`, printing how much fitted. `--stock-data` leaves the FFS as it is.
+
 ## D69. The S68 is the third board
 
 *Owner, 2026-12-10: "FW89 on the BenQ-Siemens S68, first in the emulator".* The S68 is a board,
