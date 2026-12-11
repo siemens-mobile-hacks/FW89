@@ -19,7 +19,20 @@
 #include <nuttx/fs/fs.h>
 #include <nuttx/syslog/syslog.h>
 
+#ifdef CONFIG_PMB887X_CONSOLE_GATE
+#include <platform/console.h>
+#endif
+
 #include "fw89_syslog.h"
+
+/* With the console gate (pmb887x_serial.c) the channel writes the UART itself and honours the
+   mute here: a second file layer under every line would overflow the small kernel threads that
+   log (the watchdog's 1 KiB stack). */
+#ifdef CONFIG_PMB887X_CONSOLE_GATE
+#define CONSOLE_PATH "/dev/ttyS0"
+#else
+#define CONSOLE_PATH "/dev/console"
+#endif
 
 static struct file g_console;
 
@@ -39,6 +52,10 @@ static int force_putc(FAR syslog_channel_t *channel, int ch) {
 static ssize_t console_write(FAR syslog_channel_t *channel, FAR const char *buf, size_t len) {
 	if (up_interrupt_context())
 		return force_write(channel, buf, len);
+#ifdef CONFIG_PMB887X_CONSOLE_GATE
+	if (platform_console_muted())
+		return (ssize_t)len;
+#endif
 	return file_write(&g_console, buf, len);
 }
 
@@ -57,10 +74,10 @@ static const struct syslog_channel_ops_s g_ops = {
 static syslog_channel_t g_channel = {.sc_ops = &g_ops};
 
 void fw89_syslog_initialize(void) {
-	int ret = file_open(&g_console, "/dev/console", O_WRONLY);
+	int ret = file_open(&g_console, CONSOLE_PATH, O_WRONLY);
 
 	if (ret < 0) {
-		syslog(LOG_ERR, "syslog: /dev/console %d, characters stay unlocked\n", ret);
+		syslog(LOG_ERR, "syslog: " CONSOLE_PATH " %d, characters stay unlocked\n", ret);
 		return;
 	}
 	syslog_channel_register(&g_channel);

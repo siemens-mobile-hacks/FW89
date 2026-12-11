@@ -5,6 +5,11 @@
  * interrupts. Receive: RX is raised when the receive FIFO holds RXFITL characters. Transmit: TB
  * is raised when the transmit FIFO drains to TXFITL characters; it is an event, so enabling it
  * fills the FIFO directly.
+ *
+ * With PMB887X_CONSOLE_GATE the UART is /dev/ttyS0 and /dev/console a gate in front of it: the
+ * same port, but platform_console_mute() drops what is written through the gate (stdio) while a
+ * PC's OBEX link owns the port (services/obexd, doc/obex.md). The link writes to /dev/ttyS0, and
+ * so does syslog, which checks platform_console_muted() itself (fw89_syslog.c).
  */
 #include <nuttx/config.h>
 
@@ -13,8 +18,12 @@
 #include <stdint.h>
 
 #include <nuttx/arch.h>
+#include <nuttx/fs/fs.h>
 #include <nuttx/irq.h>
+#include <nuttx/kmalloc.h>
 #include <nuttx/serial/serial.h>
+
+#include <platform/console.h>
 
 #include <hal/usart.h>
 #include <pmb887x.h>
@@ -202,14 +211,91 @@ void arm_earlyserialinit(void) {
 	usart_hw_init();
 }
 
+#ifdef CONFIG_PMB887X_CONSOLE_GATE
+static volatile bool g_console_muted;
+
+static int gate_open(FAR struct file *filep) {
+	FAR struct file *uart = kmm_zalloc(sizeof(*uart));
+	int ret;
+
+	if (!uart)
+		return -ENOMEM;
+	ret = file_open(uart, "/dev/ttyS0", filep->f_oflags);
+	if (ret < 0) {
+		kmm_free(uart);
+		return ret;
+	}
+	filep->f_priv = uart;
+	return OK;
+}
+
+static int gate_close(FAR struct file *filep) {
+	FAR struct file *uart = filep->f_priv;
+	int ret = file_close(uart);
+
+	kmm_free(uart);
+	return ret;
+}
+
+static ssize_t gate_read(FAR struct file *filep, FAR char *buf, size_t len) {
+	return file_read(filep->f_priv, buf, len);
+}
+
+static ssize_t gate_write(FAR struct file *filep, FAR const char *buf, size_t len) {
+	if (g_console_muted)
+		return (ssize_t)len;
+	return file_write(filep->f_priv, buf, len);
+}
+
+static int gate_ioctl(FAR struct file *filep, int cmd, unsigned long arg) {
+	return file_ioctl(filep->f_priv, cmd, arg);
+}
+
+static int gate_poll(FAR struct file *filep, FAR struct pollfd *fds, bool setup) {
+	return file_poll(filep->f_priv, fds, setup);
+}
+
+static const struct file_operations g_gate_ops = {
+        .open = gate_open,
+        .close = gate_close,
+        .read = gate_read,
+        .write = gate_write,
+        .ioctl = gate_ioctl,
+        .poll = gate_poll,
+};
+#endif
+
 void arm_serialinit(void) {
+#ifdef CONFIG_PMB887X_CONSOLE_GATE
+	uart_register("/dev/ttyS0", &g_usart0);
+	register_driver("/dev/console", &g_gate_ops, 0666, NULL);
+#else
 #ifdef CONFIG_UART0_SERIAL_CONSOLE
 	uart_register("/dev/console", &g_usart0);
 #endif
 	uart_register("/dev/ttyS0", &g_usart0);
+#endif
 }
 
 #endif /* USE_SERIALDRIVER */
+
+int platform_console_muted(void) {
+#if defined(USE_SERIALDRIVER) && defined(CONFIG_PMB887X_CONSOLE_GATE)
+	return g_console_muted;
+#else
+	return 0;
+#endif
+}
+
+int platform_console_mute(int on) {
+#if defined(USE_SERIALDRIVER) && defined(CONFIG_PMB887X_CONSOLE_GATE)
+	g_console_muted = on != 0;
+	return 0;
+#else
+	UNUSED(on);
+	return -ENOSYS;
+#endif
+}
 
 /* Polled, for syslog and crash dumps; SYSLOG_CRLF already turns "\n" into "\r\n". */
 /* Syslog's path from interrupt context and before the console exists: CR LF as the console

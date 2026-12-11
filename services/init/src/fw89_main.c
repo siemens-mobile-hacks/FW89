@@ -36,6 +36,7 @@
 #include <bus/bus.h>
 #include <ui/ui.h>
 #include <platform/dsp.h>
+#include <obexd/obexd.h>
 #include <powerd/powerd.h>
 #include <storaged/storaged.h>
 #ifdef FW89_JAVA
@@ -210,9 +211,15 @@ int fw89_main(int argc, char *argv[]) {
 		telephony_start();
 #endif
 	}
+	int obex = obexd_init(FW89_BOARD_NAME);
+	if (obex < 0)
+		printf("fw89_main: obexd %d\n", obex);
 #ifdef FW89_DEBUG
 	tone_keys_start();
 	debug_cmd_loop();
+#else
+	if (obex == 0)
+		obexd_start_thread();
 #endif
 	for (;;)
 		sleep(60);

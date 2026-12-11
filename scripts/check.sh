@@ -109,6 +109,11 @@ emu_tests() {
 		test/emu/card_test.py --no-build
 	emu_test haltest-card 'el71 s75' '^(# CMD18|FAIL|PASS)' \
 		tools/emu/haltest.py --suite mmci --sdcard build/check-card.img
+	# D71 PC file access (doc/obex.md): the stock's AT answers, the capacity query against statfs,
+	# sieobex's list, push, pull and delete in /Data and on the card, the console after the session.
+	# Alone: the "+++" guards and sieobex's response timeouts run on the host's clock.
+	emu_test --alone obex 'el71 s75' '^(at|info|sieobex|console|FAIL|PASS)' \
+		test/emu/obex_test.py --no-build
 	# T5.2 audiod: per-format match with the host pipeline, EQ, seek, pitch, headset hot plug and
 	# unplug pause, a 3-minute MP3 under a UI key script (EL71); the WAV match (S75)
 	emu_test audiod 'el71 s75 s68' '^(headset|pipeline|info|eq|seek|pitch|unplug|underruns|FAIL|PASS)' \

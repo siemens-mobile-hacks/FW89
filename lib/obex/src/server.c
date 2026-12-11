@@ -1,0 +1,792 @@
+/* SPDX-License-Identifier: MIT */
+#include <dirent.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <strings.h>
+#include <sys/stat.h>
+#include <time.h>
+#include <unistd.h>
+
+#include <obex/packet.h>
+#include <obex/server.h>
+
+static const uint8_t uuid_flexmem[16] = {0x6B, 0x01, 0xCB, 0x31, 0x41, 0x06, 0x11, 0xD4,
+                                         0x9A, 0x77, 0x00, 0x50, 0xDA, 0x3F, 0x47, 0x1F};
+/* OBEX Folder Browsing, which gammu asks for after AT^SQWE=3; the stock firmware takes it. */
+static const uint8_t uuid_fbs[16] = {0xF9, 0xEC, 0x7B, 0xC4, 0x95, 0x3C, 0x11, 0xD2,
+                                     0x98, 0x4E, 0x52, 0x54, 0x00, 0xDC, 0x9E, 0x09};
+static const char irmc_sync[] = "IRMC-SYNC";
+
+/* The stock firmware's first connection id; every CONNECT still open adds 0x10000. */
+#define CONN_ID_BASE 0x400
+
+#define ROOT_MODIFIED "19970101T000000"
+#define LISTING_TYPE  "x-obex/folder-listing"
+
+#define TLV_INFO   0x32
+#define TLV_OP     0x34
+#define TLV_SRC    0x35
+#define TLV_DST    0x36
+#define TLV_OFFSET 0x37
+#define TLV_ATTR   0x38
+
+#define INFO_TOTAL 0x01
+#define INFO_FREE  0x02
+
+#define COPY_CHUNK 2048
+
+/* What a request carries, its headers sorted out. */
+struct req {
+	uint8_t op;
+	const uint8_t *name; /* NULL: no NAME header; else its value (maybe empty) */
+	size_t name_len;
+	const uint8_t *type;
+	size_t type_len;
+	const uint8_t *target;
+	size_t target_len;
+	const uint8_t *params;
+	size_t params_len;
+	const uint8_t *body;
+	size_t body_len;
+	int has_body; /* BODY or END-OF-BODY */
+};
+
+static int parse_headers(const uint8_t *p, size_t n, size_t off, struct req *r) {
+	struct obex_hdr h;
+	int ret;
+
+	while ((ret = obex_hdr_next(p, n, &off, &h)) > 0) {
+		switch (h.id) {
+		case OBEX_HDR_NAME:
+			r->name = h.data;
+			r->name_len = h.len;
+			break;
+		case OBEX_HDR_TYPE:
+			r->type = h.data;
+			r->type_len = h.len;
+			break;
+		case OBEX_HDR_TARGET:
+			r->target = h.data;
+			r->target_len = h.len;
+			break;
+		case OBEX_HDR_APP_PARAMS:
+			r->params = h.data;
+			r->params_len = h.len;
+			break;
+		case OBEX_HDR_BODY:
+		case OBEX_HDR_END_BODY:
+			/* One body per packet is what every client sends; a second one replaces the first. */
+			r->body = h.data;
+			r->body_len = h.len;
+			r->has_body = 1;
+			break;
+		default:
+			break;
+		}
+	}
+	return ret;
+}
+
+/* The value of TLV tag in Siemens application parameters, or NULL. */
+static const uint8_t *find_tlv(const uint8_t *p, size_t n, uint8_t tag, size_t *len) {
+	size_t i = 0;
+
+	while (p && n - i >= 2) {
+		size_t l = p[i + 1];
+		if (l > n - i - 2)
+			return NULL;
+		if (p[i] == tag) {
+			*len = l;
+			return p + i + 2;
+		}
+		i += 2 + l;
+	}
+	return NULL;
+}
+
+static uint8_t errno_rsp(int err) {
+	switch (err) {
+	case ENOENT:
+	case ENOTDIR:
+	case ENAMETOOLONG:
+	case EINVAL:
+	case EILSEQ:
+		return OBEX_RSP_NOT_FOUND;
+	case ENOTEMPTY:
+		return OBEX_RSP_PRECONDITION;
+	case EEXIST:
+	case EACCES:
+	case EPERM:
+	case EROFS:
+	case EISDIR:
+	case EBUSY:
+	case EXDEV:
+		return OBEX_RSP_FORBIDDEN;
+	case ENOSPC:
+	case EFBIG:
+		return OBEX_RSP_DATABASE_FULL;
+	default:
+		return OBEX_RSP_INTERNAL;
+	}
+}
+
+static size_t simple(uint8_t *rsp, size_t cap, uint8_t code) {
+	struct obex_builder b;
+
+	obex_build_start(&b, rsp, cap, code);
+	return obex_build_end(&b);
+}
+
+/* A file or folder name: no separators, no "." or "..", no control characters. */
+static int valid_name(const char *name) {
+	if (!name[0] || !strcmp(name, ".") || !strcmp(name, ".."))
+		return 0;
+	for (const unsigned char *c = (const unsigned char *)name; *c; c++)
+		if (*c < 0x20 || *c == '/' || *c == '\\' || *c == ':' || *c == 0x7F)
+			return 0;
+	return 1;
+}
+
+/* A NAME header's value as a valid name; -1 when it is not one. */
+static int decode_name(const struct req *r, char *out, size_t cap) {
+	return obex_utf16_to_utf8(r->name, r->name_len, out, cap) > 0 && valid_name(out) ? 0 : -1;
+}
+
+static int join(char *dst, size_t cap, const char *dir, const char *name) {
+	int n = snprintf(dst, cap, "%s/%s", dir, name);
+	return n > 0 && (size_t)n < cap ? 0 : -1;
+}
+
+static int find_root(const struct obex_server *s, const char *name) {
+	for (size_t i = 0; i < s->cfg.nroots; i++)
+		if (!strcasecmp(s->cfg.roots[i].name, name))
+			return (int)i;
+	return -1;
+}
+
+static int root_present(const struct obex_server *s, size_t i, uint64_t *total, uint64_t *avail) {
+	uint64_t t, a;
+
+	if (!s->cfg.ops.space)
+		return 0;
+	return s->cfg.ops.space(s->cfg.ops.ctx, s->cfg.roots[i].path, total ? total : &t, avail ? avail : &a) == 0;
+}
+
+static void end_xfer(struct obex_server *s) {
+	if (s->fd >= 0)
+		close(s->fd);
+	s->fd = -1;
+	free(s->listing);
+	s->listing = NULL;
+	s->listing_len = s->listing_off = 0;
+	s->remaining = 0;
+	s->xfer = OBEX_XFER_NONE;
+}
+
+void obex_server_init(struct obex_server *s, const struct obex_server_config *cfg) {
+	memset(s, 0, sizeof(*s));
+	s->cfg = *cfg;
+	if (s->cfg.max_packet < OBEX_MIN_PACKET)
+		s->cfg.max_packet = OBEX_MIN_PACKET;
+	s->fd = -1;
+	s->root = -1;
+	s->peer_max = OBEX_MIN_PACKET;
+}
+
+void obex_server_reset(struct obex_server *s) {
+	end_xfer(s);
+	s->connected = 0;
+	s->root = -1;
+	s->cwd[0] = 0;
+	s->peer_max = OBEX_MIN_PACKET;
+}
+
+void obex_server_free(struct obex_server *s) {
+	end_xfer(s);
+}
+
+/* --- CONNECT, DISCONNECT ------------------------------------------------------------------------ */
+
+static size_t do_connect(struct obex_server *s, const uint8_t *req, size_t n, uint8_t *rsp, size_t cap) {
+	struct req r = {0};
+	struct obex_builder b;
+	uint16_t peer;
+	int known;
+
+	if (n < 7 || parse_headers(req, n, 7, &r) < 0)
+		return simple(rsp, cap, OBEX_RSP_BAD_REQUEST);
+	known = !r.target ||
+	        (r.target_len == 16 && (!memcmp(r.target, uuid_flexmem, 16) || !memcmp(r.target, uuid_fbs, 16))) ||
+	        (r.target_len == sizeof(irmc_sync) - 1 && !memcmp(r.target, irmc_sync, r.target_len));
+	if (!known)
+		return simple(rsp, cap, OBEX_RSP_FORBIDDEN);
+	end_xfer(s);
+	peer = (uint16_t)(req[5] << 8 | req[6]);
+	s->peer_max = peer < s->cfg.max_packet ? peer : s->cfg.max_packet;
+	if (s->peer_max < OBEX_MIN_PACKET)
+		s->peer_max = OBEX_MIN_PACKET;
+	s->connected = 1;
+	s->root = -1;
+	s->cwd[0] = 0;
+	obex_build_start(&b, rsp, cap, OBEX_RSP_SUCCESS);
+	obex_build_u8(&b, 0x10);
+	obex_build_u8(&b, 0);
+	obex_build_u16(&b, s->cfg.max_packet);
+	if (r.target) {
+		obex_build_hdr_u32(&b, OBEX_HDR_CONN_ID, CONN_ID_BASE + (s->sessions << 16));
+		obex_build_hdr(&b, OBEX_HDR_WHO, r.target, r.target_len);
+	}
+	s->sessions++;
+	return obex_build_end(&b);
+}
+
+static size_t do_disconnect(struct obex_server *s, uint8_t *rsp, size_t cap) {
+	if (s->connected && s->sessions)
+		s->sessions--;
+	obex_server_reset(s);
+	return simple(rsp, cap, OBEX_RSP_SUCCESS);
+}
+
+/* --- SETPATH ------------------------------------------------------------------------------------ */
+
+static size_t do_setpath(struct obex_server *s, const uint8_t *req, size_t n, uint8_t *rsp, size_t cap) {
+	struct req r = {0};
+	char name[OBEX_PATH_MAX], path[OBEX_PATH_MAX];
+	struct stat st;
+	uint8_t flags;
+
+	if (n < 5 || parse_headers(req, n, 5, &r) < 0)
+		return simple(rsp, cap, OBEX_RSP_BAD_REQUEST);
+	end_xfer(s);
+	flags = req[3];
+	if (flags & 0x01) {
+		/* Up: from a root's top to the virtual root; the virtual root stays where it is. */
+		if (s->root >= 0 && strlen(s->cwd) <= strlen(s->cfg.roots[s->root].path)) {
+			s->root = -1;
+			s->cwd[0] = 0;
+		} else if (s->root >= 0)
+			*strrchr(s->cwd, '/') = 0;
+		if (!r.name || !r.name_len)
+			return simple(rsp, cap, OBEX_RSP_SUCCESS);
+	} else if (!r.name || !r.name_len) {
+		s->root = -1;
+		s->cwd[0] = 0;
+		return simple(rsp, cap, OBEX_RSP_SUCCESS);
+	}
+	if (decode_name(&r, name, sizeof(name)))
+		return simple(rsp, cap, OBEX_RSP_NOT_FOUND);
+	if (s->root < 0) {
+		int i = find_root(s, name);
+		if (i < 0 || !root_present(s, (size_t)i, NULL, NULL))
+			return simple(rsp, cap, OBEX_RSP_NOT_FOUND);
+		s->root = i;
+		snprintf(s->cwd, sizeof(s->cwd), "%s", s->cfg.roots[i].path);
+		return simple(rsp, cap, OBEX_RSP_SUCCESS);
+	}
+	if (join(path, sizeof(path), s->cwd, name))
+		return simple(rsp, cap, OBEX_RSP_NOT_FOUND);
+	if (stat(path, &st) == 0) {
+		if (!S_ISDIR(st.st_mode))
+			return simple(rsp, cap, OBEX_RSP_NOT_FOUND);
+	} else if (errno != ENOENT || (flags & 0x02))
+		return simple(rsp, cap, errno_rsp(errno));
+	else if (mkdir(path, 0777) != 0)
+		return simple(rsp, cap, errno_rsp(errno));
+	snprintf(s->cwd, sizeof(s->cwd), "%s", path);
+	return simple(rsp, cap, OBEX_RSP_SUCCESS);
+}
+
+/* --- GET ---------------------------------------------------------------------------------------- */
+
+struct buf {
+	char *p;
+	size_t len, cap, max;
+	int failed;
+};
+
+static void put(struct buf *b, const char *s, size_t n) {
+	if (b->failed)
+		return;
+	if (b->len + n > b->cap) {
+		size_t cap = b->cap ? b->cap : 1024;
+		char *p;
+		while (cap < b->len + n)
+			cap *= 2;
+		if (cap > b->max)
+			cap = b->max;
+		if (b->len + n > cap || !(p = realloc(b->p, cap))) {
+			b->failed = 1;
+			return;
+		}
+		b->p = p;
+		b->cap = cap;
+	}
+	memcpy(b->p + b->len, s, n);
+	b->len += n;
+}
+
+static void puts_(struct buf *b, const char *s) {
+	put(b, s, strlen(s));
+}
+
+/* XML-escaped: the stock firmware writes names as they are, which a name with & < > " or '
+   turns into a listing no parser takes (doc/obex.md, differences). */
+static void put_escaped(struct buf *b, const char *s) {
+	for (; *s; s++) {
+		switch (*s) {
+		case '&': puts_(b, "&amp;"); break;
+		case '<': puts_(b, "&lt;"); break;
+		case '>': puts_(b, "&gt;"); break;
+		case '"': puts_(b, "&quot;"); break;
+		case '\'': puts_(b, "&apos;"); break;
+		default: put(b, s, 1); break;
+		}
+	}
+}
+
+static void put_entry(struct buf *b, int dir, const char *name, unsigned long long size, const char *modified,
+                      const char *user, const char *group) {
+	char num[24];
+
+	puts_(b, dir ? "<folder name=\"" : "<file name=\"");
+	put_escaped(b, name);
+	if (!dir) {
+		snprintf(num, sizeof(num), "%llu", size);
+		puts_(b, "\" size=\"");
+		puts_(b, num);
+	}
+	puts_(b, "\" modified=\"");
+	puts_(b, modified);
+	puts_(b, "\" user-perm=\"");
+	puts_(b, user);
+	puts_(b, "\" group-perm=\"");
+	puts_(b, group);
+	puts_(b, "\" />\r\n");
+}
+
+static void format_time(time_t t, char out[32]) {
+	struct tm tm;
+
+	if (!localtime_r(&t, &tm) || tm.tm_year < -1900 || tm.tm_year > 9999 - 1900) {
+		snprintf(out, 32, "%s", ROOT_MODIFIED);
+		return;
+	}
+	snprintf(out, 32, "%04d%02d%02dT%02d%02d%02d", tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday, tm.tm_hour,
+	         tm.tm_min, tm.tm_sec);
+}
+
+/* The listing of dir (NULL: the virtual root), or -errno / -ENOMEM. */
+static int build_listing(struct obex_server *s, const char *dir, int root, struct buf *b) {
+	puts_(b, "<?xml version=\"1.0\"?>\r\n"
+	         "<!DOCTYPE folder-listing SYSTEM \"obex-folder-listing.dtd\">\r\n"
+	         "<folder-listing version=\"1.0\">\r\n");
+	if (!dir) {
+		for (size_t i = 0; i < s->cfg.nroots; i++)
+			if (root_present(s, i, NULL, NULL))
+				put_entry(b, 1, s->cfg.roots[i].name, 0, ROOT_MODIFIED, "W", s->cfg.roots[i].group_perm);
+	} else {
+		DIR *d = opendir(dir);
+		struct dirent *e;
+		char path[OBEX_PATH_MAX], modified[32];
+		struct stat st;
+
+		if (!d)
+			return -errno;
+		while ((e = readdir(d)) != NULL && !b->failed) {
+			if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..") || join(path, sizeof(path), dir, e->d_name) ||
+			    stat(path, &st) != 0)
+				continue;
+			format_time(st.st_mtime, modified);
+			if (S_ISDIR(st.st_mode))
+				put_entry(b, 1, e->d_name, 0, modified, "RWD", "");
+			else
+				put_entry(b, 0, e->d_name, (unsigned long long)st.st_size, modified,
+				          st.st_mode & S_IWUSR ? "RWD" : "RD", s->cfg.roots[root].file_group);
+		}
+		closedir(d);
+	}
+	puts_(b, "</folder-listing>\r\n");
+	return b->failed ? -ENOMEM : 0;
+}
+
+/* The bytes of body one GET response carries. */
+static size_t chunk_size(const struct obex_server *s) {
+	size_t c = (size_t)s->peer_max - 11;
+	return s->cfg.body_chunk && s->cfg.body_chunk < c ? s->cfg.body_chunk : c;
+}
+
+/* The next response of a GET in progress; first adds LENGTH. A listing ends with an empty
+   END-OF-BODY after its data, a file with its last data, as the stock firmware sends them. */
+static size_t get_next(struct obex_server *s, uint8_t *rsp, size_t cap, int first) {
+	struct obex_builder b;
+	size_t limit = cap < s->peer_max ? cap : s->peer_max, chunk = chunk_size(s);
+
+	if (s->xfer == OBEX_XFER_GET_LISTING) {
+		size_t left = s->listing_len - s->listing_off, take = left < chunk ? left : chunk;
+		obex_build_start(&b, rsp, limit, take ? OBEX_RSP_CONTINUE : OBEX_RSP_SUCCESS);
+		if (first)
+			obex_build_hdr_u32(&b, OBEX_HDR_LENGTH, (uint32_t)s->listing_len);
+		obex_build_hdr(&b, take ? OBEX_HDR_BODY : OBEX_HDR_END_BODY, s->listing + s->listing_off, take);
+		s->listing_off += take;
+		if (!take)
+			end_xfer(s);
+		return obex_build_end(&b);
+	}
+	{
+		size_t take = s->remaining < chunk ? s->remaining : chunk, got = 0;
+		int last = take == s->remaining;
+		uint8_t *data;
+
+		obex_build_start(&b, rsp, limit, last ? OBEX_RSP_SUCCESS : OBEX_RSP_CONTINUE);
+		if (first)
+			obex_build_hdr_u32(&b, OBEX_HDR_LENGTH, s->remaining);
+		obex_build_hdr(&b, last ? OBEX_HDR_END_BODY : OBEX_HDR_BODY, NULL, 0);
+		if (b.overflow || take > b.cap - b.len) {
+			end_xfer(s);
+			return simple(rsp, cap, OBEX_RSP_INTERNAL);
+		}
+		data = b.buf + b.len;
+		while (got < take) {
+			ssize_t r = read(s->fd, data + got, take - got);
+			if (r <= 0) {
+				end_xfer(s);
+				return simple(rsp, cap, r < 0 ? errno_rsp(errno) : OBEX_RSP_INTERNAL);
+			}
+			got += (size_t)r;
+		}
+		/* The body header went in empty: give it its length now. */
+		data[-2] = (uint8_t)((take + 3) >> 8);
+		data[-1] = (uint8_t)(take + 3);
+		b.len += take;
+		s->remaining -= (uint32_t)take;
+		if (last)
+			end_xfer(s);
+		return obex_build_end(&b);
+	}
+}
+
+static size_t do_info(struct obex_server *s, const struct req *r, uint8_t *rsp, size_t cap) {
+	size_t len, which = 0;
+	const uint8_t *v = find_tlv(r->params, r->params_len, TLV_INFO, &len);
+	uint64_t total = 0, avail = 0xFFFFFFFFu, value;
+	struct obex_builder b;
+	uint8_t tlv[6];
+
+	if (!v || len < 1 || (v[0] != INFO_TOTAL && v[0] != INFO_FREE))
+		return simple(rsp, cap, OBEX_RSP_BAD_REQUEST);
+	/* "32 <n> <kind> <len> \Name": a partition by its folder's name. Without the backslash, or
+	   with a name of no partition, the stock firmware answers for the first (Data). */
+	if (len >= 2 && v[1] <= len - 2) {
+		char name[64];
+		if (obex_utf16_to_utf8(v + 2, v[1], name, sizeof(name)) > 1 && name[0] == '\\') {
+			int i = find_root(s, name + 1);
+			if (i >= 0)
+				which = (size_t)i;
+		}
+	}
+	if (s->cfg.nroots == 0 || !root_present(s, which, &total, &avail)) {
+		total = 0;
+		avail = 0xFFFFFFFFu;
+	}
+	value = v[0] == INFO_TOTAL ? total : avail;
+	if (value > 0xFFFFFFFFu)
+		value = 0xFFFFFFFFu;
+	tlv[0] = TLV_INFO;
+	tlv[1] = 4;
+	tlv[2] = (uint8_t)(value >> 24);
+	tlv[3] = (uint8_t)(value >> 16);
+	tlv[4] = (uint8_t)(value >> 8);
+	tlv[5] = (uint8_t)value;
+	obex_build_start(&b, rsp, cap, OBEX_RSP_SUCCESS);
+	obex_build_hdr(&b, OBEX_HDR_APP_PARAMS, tlv, sizeof(tlv));
+	return obex_build_end(&b);
+}
+
+static size_t do_get(struct obex_server *s, const uint8_t *req, size_t n, uint8_t *rsp, size_t cap) {
+	struct req r = {0};
+	char name[OBEX_PATH_MAX], path[OBEX_PATH_MAX];
+	struct stat st;
+
+	if (parse_headers(req, n, 3, &r) < 0) {
+		end_xfer(s);
+		return simple(rsp, cap, OBEX_RSP_BAD_REQUEST);
+	}
+	if (s->xfer == OBEX_XFER_GET_FILE || s->xfer == OBEX_XFER_GET_LISTING) {
+		if (!r.name && !r.type && !r.params)
+			return get_next(s, rsp, cap, 0);
+		end_xfer(s);
+	} else if (s->xfer != OBEX_XFER_NONE)
+		end_xfer(s);
+
+	if (r.type) {
+		struct buf b = {.max = s->cfg.listing_max ? s->cfg.listing_max : 65536};
+		const char *dir = s->root < 0 ? NULL : s->cwd;
+		int root = s->root, ret;
+
+		if (r.type_len != sizeof(LISTING_TYPE) || memcmp(r.type, LISTING_TYPE, sizeof(LISTING_TYPE)))
+			return simple(rsp, cap, OBEX_RSP_FORBIDDEN);
+		if (r.name && r.name_len) {
+			if (decode_name(&r, name, sizeof(name)))
+				return simple(rsp, cap, OBEX_RSP_NOT_FOUND);
+			if (root < 0) {
+				root = find_root(s, name);
+				if (root < 0 || !root_present(s, (size_t)root, NULL, NULL))
+					return simple(rsp, cap, OBEX_RSP_NOT_FOUND);
+				snprintf(path, sizeof(path), "%s", s->cfg.roots[root].path);
+			} else if (join(path, sizeof(path), s->cwd, name))
+				return simple(rsp, cap, OBEX_RSP_NOT_FOUND);
+			dir = path;
+		}
+		ret = build_listing(s, dir, root, &b);
+		if (ret < 0) {
+			free(b.p);
+			return simple(rsp, cap, ret == -ENOMEM ? OBEX_RSP_INTERNAL : errno_rsp(-ret));
+		}
+		s->listing = b.p;
+		s->listing_len = b.len;
+		s->listing_off = 0;
+		s->xfer = OBEX_XFER_GET_LISTING;
+		return get_next(s, rsp, cap, 1);
+	}
+	if (r.params && !r.name)
+		return do_info(s, &r, rsp, cap);
+	if (!r.name)
+		return simple(rsp, cap, OBEX_RSP_SUCCESS);
+	if (decode_name(&r, name, sizeof(name)))
+		return simple(rsp, cap, OBEX_RSP_NOT_FOUND);
+	if (s->root < 0)
+		return simple(rsp, cap, find_root(s, name) >= 0 ? OBEX_RSP_FORBIDDEN : OBEX_RSP_NOT_FOUND);
+	if (join(path, sizeof(path), s->cwd, name) || stat(path, &st) != 0)
+		return simple(rsp, cap, OBEX_RSP_NOT_FOUND);
+	if (S_ISDIR(st.st_mode))
+		return simple(rsp, cap, OBEX_RSP_FORBIDDEN);
+	if ((s->fd = open(path, O_RDONLY)) < 0)
+		return simple(rsp, cap, errno_rsp(errno));
+	s->remaining = (uint64_t)st.st_size > 0xFFFFFFFFu ? 0xFFFFFFFFu : (uint32_t)st.st_size;
+	{
+		size_t len;
+		const uint8_t *v = find_tlv(r.params, r.params_len, TLV_OFFSET, &len);
+		if (v && len == 4) {
+			uint32_t off = (uint32_t)v[0] << 24 | (uint32_t)v[1] << 16 | (uint32_t)v[2] << 8 | v[3];
+			/* Past the end the stock firmware sends empty packets for ever; FW89 an empty file. */
+			if (off > s->remaining)
+				off = s->remaining;
+			if (lseek(s->fd, (off_t)off, SEEK_SET) < 0) {
+				end_xfer(s);
+				return simple(rsp, cap, errno_rsp(errno));
+			}
+			s->remaining -= off;
+		}
+	}
+	s->xfer = OBEX_XFER_GET_FILE;
+	return get_next(s, rsp, cap, 1);
+}
+
+/* --- PUT ---------------------------------------------------------------------------------------- */
+
+/* An absolute path of the move and copy parameters, "/Data/Misc/a.txt", to the file system's. */
+static int map_path(struct obex_server *s, const uint8_t *v, size_t len, char *out, size_t cap) {
+	char obex[OBEX_PATH_MAX], *part, *save = NULL;
+	size_t used;
+	int root;
+
+	if (obex_utf16_to_utf8(v, len, obex, sizeof(obex)) < 2 || obex[0] != '/')
+		return -1;
+	part = strtok_r(obex + 1, "/", &save);
+	if (!part || (root = find_root(s, part)) < 0 || !root_present(s, (size_t)root, NULL, NULL))
+		return -1;
+	used = (size_t)snprintf(out, cap, "%s", s->cfg.roots[root].path);
+	if (used >= cap)
+		return -1;
+	while ((part = strtok_r(NULL, "/", &save)) != NULL) {
+		int n;
+		if (!valid_name(part))
+			return -1;
+		n = snprintf(out + used, cap - used, "/%s", part);
+		if (n < 0 || (size_t)n >= cap - used)
+			return -1;
+		used += (size_t)n;
+	}
+	return 0;
+}
+
+static int copy_file(const char *src, const char *dst) {
+	uint8_t buf[COPY_CHUNK];
+	int in = open(src, O_RDONLY), out, err = 0;
+	ssize_t n;
+
+	if (in < 0)
+		return errno;
+	out = open(dst, O_WRONLY | O_CREAT | O_EXCL, 0666);
+	if (out < 0) {
+		err = errno;
+		close(in);
+		return err;
+	}
+	while ((n = read(in, buf, sizeof(buf))) > 0) {
+		for (ssize_t done = 0; done < n;) {
+			ssize_t w = write(out, buf + done, (size_t)(n - done));
+			if (w <= 0) {
+				err = w < 0 ? errno : ENOSPC;
+				goto out;
+			}
+			done += w;
+		}
+	}
+	if (n < 0)
+		err = errno;
+out:
+	if (close(out) != 0 && !err)
+		err = errno;
+	close(in);
+	if (err)
+		unlink(dst);
+	return err;
+}
+
+static size_t do_move(struct obex_server *s, const struct req *r, const uint8_t *op, size_t oplen, uint8_t *rsp,
+                      size_t cap) {
+	size_t slen, dlen;
+	const uint8_t *sv = find_tlv(r->params, r->params_len, TLV_SRC, &slen);
+	const uint8_t *dv = find_tlv(r->params, r->params_len, TLV_DST, &dlen);
+	char src[OBEX_PATH_MAX], dst[OBEX_PATH_MAX];
+	struct stat st;
+	int copy = oplen == 4 && !memcmp(op, "copy", 4);
+
+	if (!copy && !(oplen == 4 && !memcmp(op, "move", 4)))
+		return simple(rsp, cap, OBEX_RSP_NOT_IMPLEMENTED);
+	if (!sv || !dv)
+		return simple(rsp, cap, OBEX_RSP_BAD_REQUEST);
+	if (map_path(s, sv, slen, src, sizeof(src)) || map_path(s, dv, dlen, dst, sizeof(dst)) ||
+	    stat(src, &st) != 0)
+		return simple(rsp, cap, OBEX_RSP_NOT_FOUND);
+	if (!strcmp(src, dst))
+		return simple(rsp, cap, OBEX_RSP_SUCCESS);
+	{
+		struct stat dst_st;
+		if (stat(dst, &dst_st) == 0)
+			return simple(rsp, cap, OBEX_RSP_FORBIDDEN);
+	}
+	if (copy) {
+		int err;
+		if (S_ISDIR(st.st_mode))
+			return simple(rsp, cap, OBEX_RSP_FORBIDDEN);
+		err = copy_file(src, dst);
+		return simple(rsp, cap, err ? errno_rsp(err) : OBEX_RSP_SUCCESS);
+	}
+	if (rename(src, dst) == 0)
+		return simple(rsp, cap, OBEX_RSP_SUCCESS);
+	/* Between two volumes a file is copied and the original removed. */
+	if (errno == EXDEV && !S_ISDIR(st.st_mode)) {
+		int err = copy_file(src, dst);
+		if (!err && unlink(src) != 0)
+			err = errno;
+		return simple(rsp, cap, err ? errno_rsp(err) : OBEX_RSP_SUCCESS);
+	}
+	return simple(rsp, cap, errno_rsp(errno));
+}
+
+static int write_all(int fd, const uint8_t *p, size_t n) {
+	while (n) {
+		ssize_t w = write(fd, p, n);
+		if (w <= 0)
+			return w < 0 ? errno : ENOSPC;
+		p += w;
+		n -= (size_t)w;
+	}
+	return 0;
+}
+
+static size_t put_body(struct obex_server *s, const struct req *r, int final, uint8_t *rsp, size_t cap) {
+	int err = r->has_body ? write_all(s->fd, r->body, r->body_len) : 0;
+
+	if (final || err) {
+		if (close(s->fd) != 0 && !err)
+			err = errno;
+		s->fd = -1;
+		s->xfer = OBEX_XFER_NONE;
+	}
+	if (err)
+		return simple(rsp, cap, errno_rsp(err));
+	return simple(rsp, cap, final ? OBEX_RSP_SUCCESS : OBEX_RSP_CONTINUE);
+}
+
+static size_t do_put(struct obex_server *s, const uint8_t *req, size_t n, uint8_t *rsp, size_t cap) {
+	struct req r = {0};
+	char name[OBEX_PATH_MAX], path[OBEX_PATH_MAX];
+	int final = req[0] & OBEX_FINAL;
+	struct stat st;
+	const uint8_t *v;
+	size_t len;
+
+	if (parse_headers(req, n, 3, &r) < 0) {
+		end_xfer(s);
+		return simple(rsp, cap, OBEX_RSP_BAD_REQUEST);
+	}
+	if (s->xfer == OBEX_XFER_PUT)
+		return put_body(s, &r, final, rsp, cap);
+	end_xfer(s);
+
+	if ((v = find_tlv(r.params, r.params_len, TLV_OP, &len)) != NULL)
+		return do_move(s, &r, v, len, rsp, cap);
+	if (!r.name)
+		return simple(rsp, cap, OBEX_RSP_FORBIDDEN);
+	if (decode_name(&r, name, sizeof(name)))
+		return simple(rsp, cap, OBEX_RSP_NOT_FOUND);
+	/* Nothing is created or deleted beside the partitions' folders. */
+	if (s->root < 0)
+		return simple(rsp, cap, final && !r.has_body ? OBEX_RSP_NOT_FOUND : OBEX_RSP_FORBIDDEN);
+	if (join(path, sizeof(path), s->cwd, name))
+		return simple(rsp, cap, OBEX_RSP_NOT_FOUND);
+	if (find_tlv(r.params, r.params_len, TLV_ATTR, &len)) {
+		/* Permissions are not kept: FW89's file systems have no attributes to change. */
+		return simple(rsp, cap, stat(path, &st) == 0 ? OBEX_RSP_SUCCESS : OBEX_RSP_NOT_FOUND);
+	}
+	if (final && !r.has_body) {
+		if (stat(path, &st) != 0)
+			return simple(rsp, cap, OBEX_RSP_NOT_FOUND);
+		if ((S_ISDIR(st.st_mode) ? rmdir(path) : unlink(path)) != 0)
+			return simple(rsp, cap, errno_rsp(errno == EEXIST ? ENOTEMPTY : errno));
+		return simple(rsp, cap, OBEX_RSP_SUCCESS);
+	}
+	if (stat(path, &st) == 0 && S_ISDIR(st.st_mode))
+		return simple(rsp, cap, OBEX_RSP_FORBIDDEN);
+	if ((s->fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0666)) < 0)
+		return simple(rsp, cap, errno_rsp(errno));
+	s->xfer = OBEX_XFER_PUT;
+	return put_body(s, &r, final, rsp, cap);
+}
+
+/* --- dispatch ----------------------------------------------------------------------------------- */
+
+size_t obex_server_request(struct obex_server *s, const uint8_t *req, size_t n, uint8_t *rsp, size_t cap) {
+	if (n < 3 || obex_packet_length(req, n) != n)
+		return simple(rsp, cap, OBEX_RSP_BAD_REQUEST);
+	switch (req[0]) {
+	case OBEX_OP_CONNECT:
+		return do_connect(s, req, n, rsp, cap);
+	case OBEX_OP_DISCONNECT:
+		return do_disconnect(s, rsp, cap);
+	case OBEX_OP_ABORT:
+		end_xfer(s);
+		return simple(rsp, cap, OBEX_RSP_SUCCESS);
+	case OBEX_OP_SETPATH:
+	case OBEX_OP_GET:
+	case OBEX_OP_GET | OBEX_FINAL:
+	case OBEX_OP_PUT:
+	case OBEX_OP_PUT | OBEX_FINAL:
+		if (!s->connected)
+			return simple(rsp, cap, OBEX_RSP_FORBIDDEN);
+		if (req[0] == OBEX_OP_SETPATH)
+			return do_setpath(s, req, n, rsp, cap);
+		if ((req[0] & 0x7F) == OBEX_OP_GET)
+			return do_get(s, req, n, rsp, cap);
+		return do_put(s, req, n, rsp, cap);
+	default:
+		end_xfer(s);
+		return simple(rsp, cap, OBEX_RSP_NOT_IMPLEMENTED);
+	}
+}

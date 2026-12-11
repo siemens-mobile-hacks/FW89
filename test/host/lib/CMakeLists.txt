@@ -1,14 +1,15 @@
 # SPDX-License-Identifier: MIT
 #
-# lib/bus, lib/settings, lib/safefile, lib/path and lib/text on the host, built with ASan, UBSan
-# and gcov coverage. scripts/coverage.py reports the line coverage of lib/ after ctest (check.sh tier 3).
+# lib/bus, lib/settings, lib/safefile, lib/path, lib/text and lib/obex on the host, built with ASan,
+# UBSan and gcov coverage. scripts/coverage.py reports the line coverage of lib/ after ctest (check.sh
+# tier 3).
 enable_language(C)
 find_package(Threads REQUIRED)
 
 set(FW89_LIB_WARNINGS -Wall -Wextra -Wpedantic -Wshadow -Werror)
 set(FW89_SANITIZE -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer)
 
-foreach(lib text path bus safefile settings)
+foreach(lib text path bus safefile settings obex)
 	add_subdirectory("${FW89_ROOT}/lib/${lib}" "${CMAKE_CURRENT_BINARY_DIR}/lib-${lib}")
 	target_compile_options(fw89_${lib} PRIVATE
 		-g -O0 --coverage ${FW89_SANITIZE} ${FW89_LIB_WARNINGS})
@@ -34,6 +35,8 @@ set(FW89_LIB_TEST_ARGS "${CMAKE_CURRENT_BINARY_DIR}/safefile-work")
 fw89_lib_test(test_safefile fw89_safefile)
 set(FW89_LIB_TEST_ARGS "${CMAKE_CURRENT_BINARY_DIR}/settings-work")
 fw89_lib_test(test_settings fw89_settings)
+set(FW89_LIB_TEST_ARGS "${CMAKE_CURRENT_BINARY_DIR}/obex-work")
+fw89_lib_test(test_obex fw89_obex)
 # Power cuts at every step (cut.h; FW89_CUT_WRAP from ../CMakeLists.txt).
 foreach(t test_safefile test_settings)
 	target_sources(${t} PRIVATE cut.c)

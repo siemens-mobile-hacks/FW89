@@ -1,0 +1,1058 @@
+/* SPDX-License-Identifier: MIT */
+/*
+ * lib/obex on the host: the OBEX packet reader and builder, BFB framing, the FlexMem server over a
+ * temporary directory and the link (AT interpreter, echo, mode switches, the "+++" escape, BFB).
+ * The expected bytes are what the stock EL71 and S75 firmware answer (doc/obex.md). Malformed,
+ * truncated and random input runs under ASan and UBSan: nothing may crash or read out of bounds.
+ *
+ *   test_obex WORKDIR
+ */
+#include <errno.h>
+#include <fcntl.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+#include <obex/bfb.h>
+#include <obex/link.h>
+#include <obex/packet.h>
+#include <obex/server.h>
+
+#include "check.h"
+
+static const uint8_t flexmem[16] = {0x6B, 0x01, 0xCB, 0x31, 0x41, 0x06, 0x11, 0xD4,
+                                    0x9A, 0x77, 0x00, 0x50, 0xDA, 0x3F, 0x47, 0x1F};
+
+static char work[256], data_dir[300], card_dir[300];
+static int card_present = 1;
+
+static int space(void *ctx, const char *path, uint64_t *total, uint64_t *avail) {
+	(void)ctx;
+	if (!strcmp(path, data_dir)) {
+		*total = 17573880;
+		*avail = 6313788;
+		return 0;
+	}
+	if (!strcmp(path, card_dir) && card_present) {
+		*total = 0x1F800000;
+		*avail = 0x1F7A6000;
+		return 0;
+	}
+	return -1;
+}
+
+static const struct obex_root roots[] = {
+        {"Data", data_dir, "W", ""},
+        {"Cache", "/nonexistent-cache", "W", ""},
+        {"MMCard", card_dir, "RW", "R"},
+};
+
+static struct obex_server_config server_cfg(uint16_t max) {
+	struct obex_server_config c = {
+	        .roots = roots,
+	        .nroots = 3,
+	        .max_packet = max,
+	        .body_chunk = 8192,
+	        .listing_max = 65536,
+	        .ops = {.space = space},
+	};
+	return c;
+}
+
+/* --- request building ---------------------------------------------------------------------------- */
+
+static uint8_t req[70000], rsp[70000];
+static size_t req_len;
+
+static struct obex_builder rb;
+
+static void begin(uint8_t op) {
+	obex_build_start(&rb, req, sizeof(req), op);
+}
+
+static void name_hdr(const char *name) {
+	uint8_t u[1024];
+	int n = obex_utf8_to_utf16(name, u, sizeof(u) - 2);
+	CHECK(n >= 0);
+	if (n > 0) {
+		u[n] = u[n + 1] = 0;
+		n += 2;
+	}
+	obex_build_hdr(&rb, OBEX_HDR_NAME, u, (size_t)(n < 0 ? 0 : n));
+}
+
+static size_t finish(void) {
+	req_len = obex_build_end(&rb);
+	CHECK(req_len > 0);
+	return req_len;
+}
+
+static size_t call(struct obex_server *s) {
+	return obex_server_request(s, req, req_len, rsp, s->cfg.max_packet);
+}
+
+static uint8_t code(struct obex_server *s) {
+	size_t n = call(s);
+	CHECK(n >= 3);
+	CHECK_INT(obex_packet_length(rsp, n), n);
+	return rsp[0];
+}
+
+static void connect_flexmem(uint16_t peer) {
+	begin(OBEX_OP_CONNECT);
+	obex_build_u8(&rb, 0x10);
+	obex_build_u8(&rb, 0);
+	obex_build_u16(&rb, peer);
+	obex_build_hdr(&rb, OBEX_HDR_TARGET, flexmem, 16);
+	finish();
+}
+
+static uint8_t setpath(struct obex_server *s, uint8_t flags, const char *name) {
+	begin(OBEX_OP_SETPATH);
+	obex_build_u8(&rb, flags);
+	obex_build_u8(&rb, 0);
+	if (name)
+		name_hdr(name);
+	finish();
+	return code(s);
+}
+
+/* A whole GET: the body in out, the codes of all responses in codes (as a string of hex). */
+static size_t get_all(struct obex_server *s, uint8_t *out, size_t cap, uint32_t *length, int *packets) {
+	size_t got = 0, n = call(s);
+	*packets = 0;
+	*length = 0xFFFFFFFF;
+	for (;;) {
+		size_t off = 3;
+		struct obex_hdr h;
+		(*packets)++;
+		if (rsp[0] != OBEX_RSP_CONTINUE && rsp[0] != OBEX_RSP_SUCCESS)
+			return (size_t)-1;
+		while (obex_hdr_next(rsp, n, &off, &h) > 0) {
+			if (h.id == OBEX_HDR_LENGTH)
+				*length = h.value;
+			if ((h.id == OBEX_HDR_BODY || h.id == OBEX_HDR_END_BODY) && got + h.len <= cap) {
+				memcpy(out + got, h.data, h.len);
+				got += h.len;
+			}
+		}
+		if (rsp[0] == OBEX_RSP_SUCCESS)
+			return got;
+		begin(OBEX_OP_GET | OBEX_FINAL);
+		finish();
+		n = call(s);
+	}
+}
+
+static char listing[70000];
+
+static const char *list(struct obex_server *s) {
+	uint32_t len;
+	int packets;
+	size_t n;
+	begin(OBEX_OP_GET | OBEX_FINAL);
+	obex_build_hdr(&rb, OBEX_HDR_TYPE, "x-obex/folder-listing", 22);
+	finish();
+	n = get_all(s, (uint8_t *)listing, sizeof(listing) - 1, &len, &packets);
+	if (n == (size_t)-1)
+		return "";
+	listing[n] = 0;
+	CHECK_INT(len, n);
+	CHECK(packets >= 2); /* the data, then an empty END-OF-BODY, as the stock firmware sends it */
+	return listing;
+}
+
+static uint8_t put_file(struct obex_server *s, const char *name, const uint8_t *data, size_t n, size_t piece) {
+	size_t off = 0;
+	begin(OBEX_OP_PUT);
+	name_hdr(name);
+	finish();
+	if (code(s) != OBEX_RSP_CONTINUE)
+		return rsp[0];
+	do {
+		size_t take = n - off < piece ? n - off : piece;
+		int last = off + take == n;
+		begin(last ? OBEX_OP_PUT | OBEX_FINAL : OBEX_OP_PUT);
+		obex_build_hdr(&rb, last ? OBEX_HDR_END_BODY : OBEX_HDR_BODY, data + off, take);
+		finish();
+		off += take;
+		if (code(s) != (last ? OBEX_RSP_SUCCESS : OBEX_RSP_CONTINUE))
+			return rsp[0];
+	} while (off < n);
+	return OBEX_RSP_SUCCESS;
+}
+
+static uint8_t delete(struct obex_server *s, const char *name) {
+	begin(OBEX_OP_PUT | OBEX_FINAL);
+	name_hdr(name);
+	finish();
+	return code(s);
+}
+
+static uint32_t info(struct obex_server *s, uint8_t kind, const char *partition) {
+	uint8_t tlv[80];
+	size_t n = 0, off = 3;
+	struct obex_hdr h;
+	tlv[n++] = 0x32;
+	if (!partition) {
+		tlv[n++] = 1;
+		tlv[n++] = kind;
+	} else {
+		int u = obex_utf8_to_utf16(partition, tlv + 4, sizeof(tlv) - 6);
+		tlv[4 + u] = tlv[5 + u] = 0;
+		tlv[1] = (uint8_t)(u + 4);
+		tlv[2] = kind;
+		tlv[3] = (uint8_t)(u + 2);
+		n = (size_t)u + 6;
+	}
+	begin(OBEX_OP_GET | OBEX_FINAL);
+	obex_build_hdr(&rb, OBEX_HDR_APP_PARAMS, tlv, n);
+	finish();
+	n = call(s);
+	CHECK_INT(rsp[0], OBEX_RSP_SUCCESS);
+	CHECK_INT(n, 12);
+	if (obex_hdr_next(rsp, n, &off, &h) <= 0 || h.id != OBEX_HDR_APP_PARAMS || h.len != 6 || h.data[0] != 0x32)
+		return 0xDEAD;
+	return (uint32_t)h.data[2] << 24 | (uint32_t)h.data[3] << 16 | (uint32_t)h.data[4] << 8 | h.data[5];
+}
+
+static uint8_t move(struct obex_server *s, const char *op, const char *src, const char *dst) {
+	uint8_t tlv[600];
+	size_t n = 0;
+	int u;
+	tlv[n++] = 0x34;
+	tlv[n++] = 4;
+	memcpy(tlv + n, op, 4);
+	n += 4;
+	tlv[n++] = 0x35;
+	u = obex_utf8_to_utf16(src, tlv + n + 1, 255);
+	tlv[n] = (uint8_t)u;
+	n += 1 + (size_t)u;
+	tlv[n++] = 0x36;
+	u = obex_utf8_to_utf16(dst, tlv + n + 1, 255);
+	tlv[n] = (uint8_t)u;
+	n += 1 + (size_t)u;
+	begin(OBEX_OP_PUT | OBEX_FINAL);
+	obex_build_hdr(&rb, OBEX_HDR_APP_PARAMS, tlv, n);
+	finish();
+	return code(s);
+}
+
+/* --- packet ------------------------------------------------------------------------------------- */
+
+static void test_packet(void) {
+	struct obex_hdr h;
+	size_t off;
+	uint8_t buf[16];
+	char utf8[32];
+	struct obex_builder b;
+
+	/* A header that runs past the packet, or says it is shorter than its prefix. */
+	const uint8_t trunc[] = {0x83, 0x00, 0x08, 0x01, 0x00, 0x09, 0x00, 0x41};
+	off = 3;
+	CHECK_INT(obex_hdr_next(trunc, sizeof(trunc), &off, &h), -1);
+	const uint8_t short_len[] = {0x83, 0x00, 0x06, 0x42, 0x00, 0x02};
+	off = 3;
+	CHECK_INT(obex_hdr_next(short_len, sizeof(short_len), &off, &h), -1);
+	const uint8_t u32_cut[] = {0x83, 0x00, 0x06, 0xCB, 0x00, 0x00};
+	off = 3;
+	CHECK_INT(obex_hdr_next(u32_cut, sizeof(u32_cut), &off, &h), -1);
+	const uint8_t ok[] = {0x83, 0x00, 0x0B, 0xCB, 0x00, 0x00, 0x04, 0x00, 0x49, 0x00, 0x03};
+	off = 3;
+	CHECK_INT(obex_hdr_next(ok, sizeof(ok), &off, &h), 1);
+	CHECK_INT(h.value, 0x400);
+	CHECK_INT(obex_hdr_next(ok, sizeof(ok), &off, &h), 1);
+	CHECK_INT(h.id, 0x49);
+	CHECK_INT(h.len, 0);
+	CHECK_INT(obex_hdr_next(ok, sizeof(ok), &off, &h), 0);
+	CHECK_INT(obex_packet_length(ok, 2), 0);
+
+	obex_build_start(&b, buf, sizeof(buf), 0xA0);
+	obex_build_hdr(&b, OBEX_HDR_BODY, "0123456789", 10);
+	CHECK_INT(obex_build_end(&b), 16);
+	obex_build_start(&b, buf, sizeof(buf), 0xA0);
+	obex_build_hdr(&b, OBEX_HDR_BODY, "0123456789A", 11);
+	CHECK_INT(obex_build_end(&b), 0);
+	obex_build_start(&b, buf, 2, 0xA0);
+	CHECK_INT(obex_build_end(&b), 0);
+
+	/* UTF-16BE names: with and without the terminator, surrogate pairs, bad ones. */
+	const uint8_t data[] = {0x00, 'D', 0x00, 'a', 0x00, 0x00};
+	CHECK_INT(obex_utf16_to_utf8(data, 6, utf8, sizeof(utf8)), 2);
+	CHECK_STR(utf8, "Da");
+	CHECK_INT(obex_utf16_to_utf8(data, 4, utf8, sizeof(utf8)), 2);
+	CHECK_INT(obex_utf16_to_utf8(data, 5, utf8, sizeof(utf8)), -1);
+	const uint8_t pair[] = {0xD8, 0x3D, 0xDE, 0x00};
+	CHECK_INT(obex_utf16_to_utf8(pair, 4, utf8, sizeof(utf8)), 4);
+	CHECK_STR(utf8, "\xF0\x9F\x98\x80");
+	CHECK_INT(obex_utf16_to_utf8(pair, 2, utf8, sizeof(utf8)), -1);
+	CHECK_INT(obex_utf16_to_utf8(pair + 2, 2, utf8, sizeof(utf8)), -1);
+	const uint8_t nul[] = {0x00, 'a', 0x00, 0x00, 0x00, 'b'};
+	CHECK_INT(obex_utf16_to_utf8(nul, 6, utf8, sizeof(utf8)), -1);
+	CHECK_INT(obex_utf16_to_utf8(data, 6, utf8, 2), -1);
+	CHECK_INT(obex_utf8_to_utf16("\xF0\x9F\x98\x80", buf, sizeof(buf)), 4);
+	CHECK(!memcmp(buf, pair, 4));
+	CHECK_INT(obex_utf8_to_utf16("\xC3", buf, sizeof(buf)), -1);
+	CHECK_INT(obex_utf8_to_utf16("abc", buf, 4), -1);
+}
+
+/* --- BFB ---------------------------------------------------------------------------------------- */
+
+static void test_bfb(void) {
+	struct bfb_frame_rx fr;
+	struct bfb_packet_rx pr;
+	uint8_t wire[4096], pkt[600], obex[512], ch, len;
+	const uint8_t *payload;
+	size_t n, frames = 0;
+
+	CHECK_INT(bfb_crc((const uint8_t *)"123456789", 9), 0x906E);
+
+	/* The link probe and its answer (doc/obex.md, BFB). */
+	n = bfb_encode_frame(BFB_CH_CORE, (const uint8_t[]){0x14}, 1, wire, sizeof(wire));
+	CHECK_INT(n, 4);
+	CHECK(!memcmp(wire, "\x02\x01\x03\x14", 4));
+	n = bfb_encode_frame(BFB_CH_DATA, (const uint8_t[]){0x01, 0xFE}, 2, wire, sizeof(wire));
+	CHECK(!memcmp(wire, "\x16\x02\x14\x01\xFE", 5));
+	CHECK_INT(bfb_encode_frame(1, wire, 33, wire, sizeof(wire)), 0);
+
+	/* Noise before a frame, and a header with a wrong check byte, are skipped. */
+	bfb_frame_rx_init(&fr);
+	const uint8_t noisy[] = {0x55, 0x02, 0x01, 0x04, 0x02, 0x01, 0x03, 0x14, 0x06, 0x00, 0x06};
+	for (size_t i = 0; i < sizeof(noisy); i++)
+		if (bfb_frame_rx_byte(&fr, noisy[i], &ch, &payload, &len)) {
+			frames++;
+			if (frames == 1) {
+				CHECK_INT(ch, 2);
+				CHECK_INT(len, 1);
+				CHECK_INT(payload[0], 0x14);
+			} else {
+				CHECK_INT(ch, 6);
+				CHECK_INT(len, 0);
+			}
+		}
+	CHECK_INT(frames, 2);
+
+	/* A packet over several frames comes back whole; a flipped bit fails its CRC. */
+	for (size_t i = 0; i < sizeof(obex); i++)
+		obex[i] = (uint8_t)(i * 7 + 1);
+	n = bfb_encode_packet(BFB_PACKET_FIRST, 5, obex, 200, wire, sizeof(wire));
+	CHECK_INT(n, bfb_encoded_size(200));
+	for (int flip = 0; flip < 2; flip++) {
+		enum bfb_packet_result last = BFB_PKT_MORE;
+		if (flip)
+			wire[40] ^= 0x10;
+		bfb_frame_rx_init(&fr);
+		bfb_packet_rx_init(&pr, pkt, sizeof(pkt));
+		for (size_t i = 0; i < n; i++)
+			if (bfb_frame_rx_byte(&fr, wire[i], &ch, &payload, &len)) {
+				CHECK_INT(ch, BFB_CH_DATA);
+				last = bfb_packet_rx_frame(&pr, payload, len);
+			}
+		CHECK_INT(last, flip ? BFB_PKT_BAD : BFB_PKT_DONE);
+		if (!flip) {
+			CHECK_INT(pkt[2], 5);
+			CHECK(!memcmp(pkt + 5, obex, 200));
+		}
+	}
+	/* Too long for the buffer: dropped whole, the next packet is taken again. */
+	bfb_packet_rx_init(&pr, pkt, 100);
+	n = bfb_encode_packet(BFB_PACKET_NEXT, 1, obex, 200, wire, sizeof(wire));
+	{
+		enum bfb_packet_result last = BFB_PKT_MORE;
+		bfb_frame_rx_init(&fr);
+		for (size_t i = 0; i < n; i++)
+			if (bfb_frame_rx_byte(&fr, wire[i], &ch, &payload, &len))
+				last = bfb_packet_rx_frame(&pr, payload, len);
+		CHECK_INT(last, BFB_PKT_BAD);
+	}
+	CHECK_INT(bfb_packet_rx_frame(&pr, (const uint8_t[]){0x01, 0xFE}, 2), BFB_PKT_ACK);
+	CHECK_INT(bfb_packet_rx_frame(&pr, (const uint8_t[]){0x09, 0x09}, 2), BFB_PKT_NOISE);
+	CHECK_INT(bfb_encode_packet(2, 0, obex, 200, wire, 10), 0);
+}
+
+/* --- server ------------------------------------------------------------------------------------- */
+
+static void test_server(void) {
+	struct obex_server s;
+	struct obex_server_config cfg = server_cfg(0x200B);
+	static uint8_t big[20000], back[20000];
+	uint32_t length;
+	int packets;
+	size_t n;
+	struct stat st;
+	const char *l;
+	char path[400];
+
+	obex_server_init(&s, &cfg);
+
+	/* Before CONNECT: Forbidden, as the stock firmware answers. ABORT is always answered. */
+	CHECK_INT(setpath(&s, 2, ""), OBEX_RSP_FORBIDDEN);
+	begin(OBEX_OP_ABORT);
+	finish();
+	CHECK_INT(code(&s), OBEX_RSP_SUCCESS);
+
+	/* CONNECT: the stock EL71's answer, max packet 0x200B, id 0x400, WHO = the target. */
+	connect_flexmem(0x4006);
+	n = call(&s);
+	const uint8_t expect[] = {0xA0, 0x00, 0x1F, 0x10, 0x00, 0x20, 0x0B, 0xCB, 0x00, 0x00, 0x04, 0x00, 0x4A, 0x00, 0x13};
+	CHECK_INT(n, 0x1F);
+	CHECK(!memcmp(rsp, expect, sizeof(expect)));
+	CHECK(!memcmp(rsp + 15, flexmem, 16));
+	CHECK_INT(s.peer_max, 0x200B);
+	/* A second CONNECT without DISCONNECT counts on, as on the stock firmware. */
+	connect_flexmem(0x0806);
+	call(&s);
+	CHECK_INT(rsp[9], 0x01);
+	CHECK_INT(s.peer_max, 0x0806);
+	begin(OBEX_OP_DISCONNECT);
+	finish();
+	CHECK_INT(code(&s), OBEX_RSP_SUCCESS);
+	connect_flexmem(0x4006);
+	CHECK_INT(code(&s), OBEX_RSP_SUCCESS);
+
+	/* Unknown target: refused. No target: accepted without id or WHO. */
+	begin(OBEX_OP_CONNECT);
+	obex_build_u8(&rb, 0x10);
+	obex_build_u8(&rb, 0);
+	obex_build_u16(&rb, 0x4006);
+	obex_build_hdr(&rb, OBEX_HDR_TARGET, "nonsense", 8);
+	finish();
+	CHECK_INT(code(&s), OBEX_RSP_FORBIDDEN);
+	begin(OBEX_OP_CONNECT);
+	obex_build_u8(&rb, 0x10);
+	obex_build_u8(&rb, 0);
+	obex_build_u16(&rb, 0x4006);
+	finish();
+	CHECK_INT(call(&s), 7);
+	connect_flexmem(0x4006);
+	CHECK_INT(code(&s), OBEX_RSP_SUCCESS);
+
+	/* Unknown opcodes: Not implemented (0x86, 0x04 on the stock S75). */
+	begin(0x86);
+	finish();
+	CHECK_INT(code(&s), OBEX_RSP_NOT_IMPLEMENTED);
+
+	/* The root: the partitions that are there, as the stock firmware lists them. */
+	CHECK_INT(setpath(&s, 2, ""), OBEX_RSP_SUCCESS);
+	l = list(&s);
+	CHECK_STR(l, "<?xml version=\"1.0\"?>\r\n"
+	             "<!DOCTYPE folder-listing SYSTEM \"obex-folder-listing.dtd\">\r\n"
+	             "<folder-listing version=\"1.0\">\r\n"
+	             "<folder name=\"Data\" modified=\"19970101T000000\" user-perm=\"W\" group-perm=\"W\" />\r\n"
+	             "<folder name=\"MMCard\" modified=\"19970101T000000\" user-perm=\"W\" group-perm=\"RW\" />\r\n"
+	             "</folder-listing>\r\n");
+	CHECK_INT(setpath(&s, 2, "Cache"), OBEX_RSP_NOT_FOUND);
+	CHECK_INT(setpath(&s, 0, "NewRoot"), OBEX_RSP_NOT_FOUND);
+	CHECK_INT(delete(&s, "Data"), OBEX_RSP_NOT_FOUND);
+	begin(OBEX_OP_PUT | OBEX_FINAL);
+	name_hdr("r.txt");
+	obex_build_hdr(&rb, OBEX_HDR_END_BODY, "x", 1);
+	finish();
+	CHECK_INT(code(&s), OBEX_RSP_FORBIDDEN);
+	CHECK_INT(setpath(&s, 3, NULL), OBEX_RSP_SUCCESS);
+
+	/* Capacity and free space: the partition-less form asks about Data. */
+	CHECK_INT(info(&s, 1, NULL), 17573880);
+	CHECK_INT(info(&s, 2, NULL), 6313788);
+	CHECK_INT(info(&s, 1, "\\Data"), 17573880);
+	CHECK_INT(info(&s, 1, "\\MMCard"), 0x1F800000);
+	CHECK_INT(info(&s, 2, "\\mmcard"), 0x1F7A6000);
+	CHECK_INT(info(&s, 1, "MMCard"), 17573880);
+	CHECK_INT(info(&s, 1, "\\Cache"), 0);
+	CHECK_INT(info(&s, 2, "\\Cache"), 0xFFFFFFFF);
+	card_present = 0;
+	CHECK_INT(info(&s, 2, "\\MMCard"), 0xFFFFFFFF);
+	CHECK(!strstr(list(&s), "MMCard"));
+	card_present = 1;
+
+	/* Folders: enter, make, not found. */
+	CHECK_INT(setpath(&s, 2, "data"), OBEX_RSP_SUCCESS);
+	CHECK_INT(setpath(&s, 2, "NoSuch"), OBEX_RSP_NOT_FOUND);
+	CHECK_INT(setpath(&s, 0, "Misc"), OBEX_RSP_SUCCESS);
+	snprintf(path, sizeof(path), "%s/Misc", data_dir);
+	CHECK(stat(path, &st) == 0 && S_ISDIR(st.st_mode));
+	CHECK_INT(setpath(&s, 3, NULL), OBEX_RSP_SUCCESS);
+	CHECK_INT(setpath(&s, 0, "Misc"), OBEX_RSP_SUCCESS); /* there already: entered */
+	CHECK_INT(setpath(&s, 2, ".."), OBEX_RSP_NOT_FOUND);
+	CHECK_INT(setpath(&s, 0, "a/b"), OBEX_RSP_NOT_FOUND);
+	CHECK_STR(s.cwd, path);
+
+	/* An empty folder still gets its listing. */
+	l = list(&s);
+	CHECK(strstr(l, "<folder-listing version=\"1.0\">\r\n</folder-listing>\r\n") != NULL);
+
+	/* PUT in pieces, GET in the stock firmware's packets: 8192 bytes of body each. */
+	for (size_t i = 0; i < sizeof(big); i++)
+		big[i] = (uint8_t)(i * 7 + 3);
+	CHECK_INT(put_file(&s, "big.bin", big, sizeof(big), 8000), OBEX_RSP_SUCCESS);
+	begin(OBEX_OP_GET | OBEX_FINAL);
+	name_hdr("big.bin");
+	finish();
+	n = get_all(&s, back, sizeof(back), &length, &packets);
+	CHECK_INT(n, sizeof(big));
+	CHECK_INT(length, sizeof(big));
+	CHECK_INT(packets, 3);
+	CHECK(!memcmp(back, big, sizeof(big)));
+	/* From an offset (S75: any offset), and past the end: empty. */
+	{
+		uint8_t off[6] = {0x37, 4, 0, 0, 0x10, 0x00};
+		begin(OBEX_OP_GET | OBEX_FINAL);
+		name_hdr("big.bin");
+		obex_build_hdr(&rb, OBEX_HDR_APP_PARAMS, off, 6);
+		finish();
+		n = get_all(&s, back, sizeof(back), &length, &packets);
+		CHECK_INT(n, sizeof(big) - 4096);
+		CHECK_INT(length, sizeof(big) - 4096);
+		CHECK(!memcmp(back, big + 4096, n));
+		off[4] = 0xA0;
+		begin(OBEX_OP_GET | OBEX_FINAL);
+		name_hdr("big.bin");
+		obex_build_hdr(&rb, OBEX_HDR_APP_PARAMS, off, 6);
+		finish();
+		n = get_all(&s, back, sizeof(back), &length, &packets);
+		CHECK_INT(n, 0);
+		CHECK_INT(packets, 1);
+	}
+	/* A small file is one SUCCESS packet with LENGTH and END-OF-BODY. */
+	CHECK_INT(put_file(&s, "a.txt", (const uint8_t *)"hello", 5, 100), OBEX_RSP_SUCCESS);
+	begin(OBEX_OP_GET | OBEX_FINAL);
+	name_hdr("a.txt");
+	finish();
+	n = call(&s);
+	CHECK_INT(n, 16);
+	CHECK(!memcmp(rsp, "\xA0\x00\x10\xC3\x00\x00\x00\x05\x49\x00\x08hello", 16));
+	/* A PUT replaces the file; an empty END-OF-BODY makes an empty file. */
+	CHECK_INT(put_file(&s, "a.txt", (const uint8_t *)"XY", 2, 100), OBEX_RSP_SUCCESS);
+	snprintf(path, sizeof(path), "%s/Misc/a.txt", data_dir);
+	CHECK(stat(path, &st) == 0 && st.st_size == 2);
+	begin(OBEX_OP_PUT | OBEX_FINAL);
+	name_hdr("e.bin");
+	obex_build_hdr(&rb, OBEX_HDR_END_BODY, NULL, 0);
+	finish();
+	CHECK_INT(code(&s), OBEX_RSP_SUCCESS);
+	/* Errors: missing file, a folder, a bad name, PUT without NAME, an unknown TYPE. */
+	begin(OBEX_OP_GET | OBEX_FINAL);
+	name_hdr("zzz.txt");
+	finish();
+	CHECK_INT(code(&s), OBEX_RSP_NOT_FOUND);
+	CHECK_INT(setpath(&s, 0, "sub"), OBEX_RSP_SUCCESS);
+	CHECK_INT(setpath(&s, 1, NULL), OBEX_RSP_SUCCESS);
+	begin(OBEX_OP_GET | OBEX_FINAL);
+	name_hdr("sub");
+	finish();
+	CHECK_INT(code(&s), OBEX_RSP_FORBIDDEN);
+	begin(OBEX_OP_PUT | OBEX_FINAL);
+	name_hdr("a:b.txt");
+	obex_build_hdr(&rb, OBEX_HDR_END_BODY, "u", 1);
+	finish();
+	CHECK_INT(code(&s), OBEX_RSP_NOT_FOUND);
+	begin(OBEX_OP_PUT | OBEX_FINAL);
+	obex_build_hdr(&rb, OBEX_HDR_END_BODY, "abc", 3);
+	finish();
+	CHECK_INT(code(&s), OBEX_RSP_FORBIDDEN);
+	begin(OBEX_OP_GET | OBEX_FINAL);
+	obex_build_hdr(&rb, OBEX_HDR_TYPE, "x-obex/capability", 18);
+	finish();
+	CHECK_INT(code(&s), OBEX_RSP_FORBIDDEN);
+	begin(OBEX_OP_GET | OBEX_FINAL);
+	finish();
+	CHECK_INT(code(&s), OBEX_RSP_SUCCESS);
+
+	/* Names the XML must escape, and non-ASCII ones. */
+	CHECK_INT(put_file(&s, "a&b<c>\"d'.txt", (const uint8_t *)"u", 1, 100), OBEX_RSP_SUCCESS);
+	CHECK_INT(put_file(&s, "\xD0\x9F\xD1\x80\xD0\xB8 \xC3\xBC.txt", (const uint8_t *)"u", 1, 100), OBEX_RSP_SUCCESS);
+	l = list(&s);
+	CHECK(strstr(l, "<file name=\"a&amp;b&lt;c&gt;&quot;d&apos;.txt\" size=\"1\" modified=\"") != NULL);
+	CHECK(strstr(l, "<file name=\"\xD0\x9F\xD1\x80\xD0\xB8 \xC3\xBC.txt\" size=\"1\"") != NULL);
+	CHECK(strstr(l, "<file name=\"big.bin\" size=\"20000\" modified=\"") != NULL);
+	CHECK(strstr(l, "user-perm=\"RWD\" group-perm=\"\" />\r\n") != NULL);
+	CHECK(strstr(l, "<folder name=\"sub\" modified=\"") != NULL);
+
+	/* Delete: a missing file, a folder with something in it, an empty folder. */
+	CHECK_INT(delete(&s, "nosuch"), OBEX_RSP_NOT_FOUND);
+	CHECK_INT(setpath(&s, 2, "sub"), OBEX_RSP_SUCCESS);
+	CHECK_INT(put_file(&s, "x", (const uint8_t *)"1", 1, 100), OBEX_RSP_SUCCESS);
+	CHECK_INT(setpath(&s, 3, NULL), OBEX_RSP_SUCCESS);
+	CHECK_INT(delete(&s, "sub"), OBEX_RSP_PRECONDITION);
+	CHECK_INT(setpath(&s, 2, "sub"), OBEX_RSP_SUCCESS);
+	CHECK_INT(delete(&s, "x"), OBEX_RSP_SUCCESS);
+	CHECK_INT(setpath(&s, 3, NULL), OBEX_RSP_SUCCESS);
+	CHECK_INT(delete(&s, "sub"), OBEX_RSP_SUCCESS);
+
+	/* Move and copy: absolute paths only; onto an existing name is Forbidden. */
+	CHECK_INT(move(&s, "move", "big.bin", "big2.bin"), OBEX_RSP_NOT_FOUND);
+	CHECK_INT(move(&s, "move", "/Data/Misc/big.bin", "/Data/Misc/big2.bin"), OBEX_RSP_SUCCESS);
+	CHECK_INT(move(&s, "copy", "/Data/Misc/big2.bin", "/Data/big3.bin"), OBEX_RSP_SUCCESS);
+	CHECK_INT(move(&s, "move", "/Data/big3.bin", "/Data/Misc/big2.bin"), OBEX_RSP_FORBIDDEN);
+	CHECK_INT(move(&s, "move", "/Data/Misc/nosuch", "/Data/Misc/nosuch2"), OBEX_RSP_NOT_FOUND);
+	CHECK_INT(move(&s, "move", "/Data/big3.bin", "/MMCard/big3.bin"), OBEX_RSP_SUCCESS);
+	CHECK_INT(move(&s, "move", "/Data/Misc/../x", "/Data/y"), OBEX_RSP_NOT_FOUND);
+	CHECK_INT(move(&s, "frob", "/Data/Misc/a.txt", "/Data/y"), OBEX_RSP_NOT_IMPLEMENTED);
+	snprintf(path, sizeof(path), "%s/big3.bin", card_dir);
+	CHECK(stat(path, &st) == 0 && st.st_size == sizeof(big));
+	/* The card's files have group-perm R, as on the stock firmware. */
+	CHECK_INT(setpath(&s, 2, ""), OBEX_RSP_SUCCESS);
+	CHECK_INT(setpath(&s, 2, "MMCard"), OBEX_RSP_SUCCESS);
+	CHECK(strstr(list(&s), "<file name=\"big3.bin\" size=\"20000\" modified=\"") != NULL);
+	CHECK(strstr(listing, "user-perm=\"RWD\" group-perm=\"R\" />") != NULL);
+
+	/* ABORT in a GET: the next request starts afresh. */
+	CHECK_INT(setpath(&s, 2, ""), OBEX_RSP_SUCCESS);
+	CHECK_INT(setpath(&s, 2, "Data"), OBEX_RSP_SUCCESS);
+	CHECK_INT(setpath(&s, 2, "Misc"), OBEX_RSP_SUCCESS);
+	begin(OBEX_OP_GET | OBEX_FINAL);
+	name_hdr("big2.bin");
+	finish();
+	CHECK_INT(code(&s), OBEX_RSP_CONTINUE);
+	begin(OBEX_OP_ABORT);
+	finish();
+	CHECK_INT(code(&s), OBEX_RSP_SUCCESS);
+	CHECK_INT(s.xfer, OBEX_XFER_NONE);
+	/* ABORT in a PUT keeps what was written, as the stock firmware does. */
+	begin(OBEX_OP_PUT);
+	name_hdr("half.bin");
+	finish();
+	CHECK_INT(code(&s), OBEX_RSP_CONTINUE);
+	begin(OBEX_OP_ABORT);
+	finish();
+	CHECK_INT(code(&s), OBEX_RSP_SUCCESS);
+	snprintf(path, sizeof(path), "%s/Misc/half.bin", data_dir);
+	CHECK(stat(path, &st) == 0);
+
+	/* A small peer: every response fits its 255 bytes. */
+	connect_flexmem(100);
+	CHECK_INT(code(&s), OBEX_RSP_SUCCESS);
+	CHECK_INT(s.peer_max, 255);
+	CHECK_INT(setpath(&s, 2, "Data"), OBEX_RSP_SUCCESS);
+	CHECK_INT(setpath(&s, 2, "Misc"), OBEX_RSP_SUCCESS);
+	begin(OBEX_OP_GET | OBEX_FINAL);
+	name_hdr("big2.bin");
+	finish();
+	packets = 0;
+	while ((n = call(&s)) >= 3 && rsp[0] == OBEX_RSP_CONTINUE && packets < 200) {
+		CHECK(n <= 255);
+		packets++;
+		begin(OBEX_OP_GET | OBEX_FINAL);
+		finish();
+	}
+	CHECK_INT(rsp[0], OBEX_RSP_SUCCESS);
+	CHECK_INT(packets, 81); /* 20000 bytes, 244 a packet: 81 and the last */
+	obex_server_free(&s);
+}
+
+/* Random and truncated requests: answered, never a crash. */
+static void test_server_fuzz(void) {
+	struct obex_server s;
+	struct obex_server_config cfg = server_cfg(600);
+	static const uint8_t ops[] = {0x80, 0x81, 0x02, 0x82, 0x03, 0x83, 0x85, 0xFF, 0x86, 0x00};
+	uint32_t seed = 12345;
+
+	obex_server_init(&s, &cfg);
+	connect_flexmem(0x4006);
+	code(&s);
+	for (int round = 0; round < 20000; round++) {
+		size_t n;
+		seed = seed * 1103515245 + 12345;
+		n = 3 + (seed >> 16) % 80;
+		req[0] = ops[(seed >> 8) % sizeof(ops)];
+		for (size_t i = 3; i < n; i++) {
+			seed = seed * 1103515245 + 12345;
+			/* Mostly header ids and lengths that almost fit. */
+			uint8_t r = (uint8_t)(seed >> 16);
+			req[i] = i % 5 == 3 ? (uint8_t[]){0x01, 0x42, 0x48, 0x49, 0x4C, 0xC3, 0xCB, r}[r % 8] : r % 3 ? (uint8_t)(r % 12) : r;
+		}
+		req[1] = (uint8_t)(n >> 8);
+		req[2] = (uint8_t)n;
+		if (round % 7 == 0)
+			req[2] ^= 1; /* a length that does not match */
+		size_t len = obex_server_request(&s, req, n, rsp, cfg.max_packet);
+		CHECK(len >= 3 && len <= cfg.max_packet);
+		if (round % 50 == 0) {
+			setpath(&s, 2, "");
+			setpath(&s, 2, "Data");
+		}
+	}
+	/* Truncated versions of real requests. */
+	connect_flexmem(0x4006);
+	for (size_t cut = 0; cut <= req_len; cut++)
+		CHECK(obex_server_request(&s, req, cut, rsp, cfg.max_packet) >= 3);
+	obex_server_free(&s);
+}
+
+/* --- link --------------------------------------------------------------------------------------- */
+
+static uint8_t port[200000];
+static size_t port_len;
+static int data_mode;
+
+static void port_write(void *ctx, const uint8_t *p, size_t n) {
+	(void)ctx;
+	CHECK(port_len + n <= sizeof(port));
+	if (port_len + n <= sizeof(port)) {
+		memcpy(port + port_len, p, n);
+		port_len += n;
+	}
+}
+
+static void port_mode(void *ctx, int on) {
+	(void)ctx;
+	data_mode = on;
+}
+
+static const char *feed(struct obex_link *l, const void *p, size_t n, uint32_t now) {
+	static char got[OBEX_LINE_MAX + 1];
+	const char *line;
+	size_t used = 0;
+	got[0] = 0;
+	while (used < n) {
+		used += obex_link_input(l, (const uint8_t *)p + used, n - used, now, &line);
+		if (line)
+			snprintf(got, sizeof(got), "%s", line);
+	}
+	return got;
+}
+
+static const char *feeds(struct obex_link *l, const char *s, uint32_t now) {
+	return feed(l, s, strlen(s), now);
+}
+
+static int port_is_n(const char *expect, size_t n) {
+	int ok = port_len == n && !memcmp(port, expect, n);
+	if (!ok)
+		fprintf(stderr, "port: \"%.*s\" (%zu bytes), expected %zu bytes\n", (int)port_len, port, port_len, n);
+	port_len = 0;
+	return ok;
+}
+
+#define port_is(lit) port_is_n(lit, sizeof(lit) - 1)
+
+static void link_init(struct obex_link *l, struct obex_server *s) {
+	struct obex_server_config cfg = server_cfg(0x200B);
+	struct obex_link_config lc = {
+	        .ident = {"SIEMENS", "EL71", "FW89", NULL},
+	        .server = s,
+	        .ops = {.write = port_write, .data_mode = port_mode},
+	        .baud = 115200,
+	};
+	obex_server_init(s, &cfg);
+	CHECK_INT(obex_link_init(l, &lc), 0);
+	port_len = 0;
+	data_mode = 0;
+}
+
+/* The response packets in port[], one after another. */
+static int port_packet(size_t *off, uint8_t *code_out, size_t *len) {
+	if (*off + 3 > port_len)
+		return 0;
+	*code_out = port[*off];
+	*len = obex_packet_length(port + *off, port_len - *off);
+	if (*len < 3 || *off + *len > port_len)
+		return 0;
+	*off += *len;
+	return 1;
+}
+
+static void test_link_at(void) {
+	struct obex_server s;
+	struct obex_link l;
+
+	link_init(&l, &s);
+	/* As the stock EL71 answers, echo included. */
+	CHECK_STR(feeds(&l, "AT\r", 0), "");
+	CHECK(port_is("AT\r\r\nOK\r\n"));
+	CHECK_STR(feeds(&l, "AT+CGMI;+CGMM\r", 0), "");
+	CHECK(port_is("AT+CGMI;+CGMM\r\r\nSIEMENS\r\n\r\nEL71\r\n\r\nOK\r\n"));
+	CHECK_STR(feeds(&l, "AT+FOO\r", 0), "");
+	CHECK(port_is("AT+FOO\r\r\nERROR\r\n"));
+	CHECK_STR(feeds(&l, "AT^SQWE?\r", 0), "");
+	CHECK(port_is("AT^SQWE?\r\r\n^SQWE: 2\r\n\r\nOK\r\n"));
+	feeds(&l, "AT^SQWE=?\r", 0);
+	CHECK(port_is("AT^SQWE=?\r\r\n^SQWE: (0-3,5)\r\n\r\nOK\r\n"));
+	feeds(&l, "AT^SBFB=?\r", 0);
+	CHECK(port_is("AT^SBFB=?\r\r\n^SBFB: (0-3,5)\r\n\r\nOK\r\n"));
+	feeds(&l, "AT^SIFS\r", 0);
+	CHECK(port_is("AT^SIFS\r\r\n^SIFS: WIRE\r\n\r\nOK\r\n"));
+	feeds(&l, "AT+CGSN\r", 0);
+	CHECK(port_is("AT+CGSN\r\r\nERROR\r\n"));
+	/* obexftp's probe: the binary bytes in front are not echoed. */
+	feed(&l, "\xFF\x00\x08\xCB" "ATZ\r", 8, 0);
+	CHECK(port_is("ATZ\r\r\nOK\r\n"));
+	/* Backspace edits the line. */
+	feeds(&l, "A\bAT\r", 0);
+	CHECK(port_is("A\b \bAT\r\r\nOK\r\n"));
+	/* node-sie-serial's handshake: echo off, then no echo. */
+	feeds(&l, "ATQ0 V1 E0\r", 0);
+	CHECK(port_is("ATQ0 V1 E0\r\r\nOK\r\n"));
+	feeds(&l, "AT+CGMM\r", 0);
+	CHECK(port_is("\r\nEL71\r\n\r\nOK\r\n"));
+	feeds(&l, "ATV0\r", 0);
+	CHECK(port_is("0\r"));
+	feeds(&l, "AT+FOO\r", 0);
+	CHECK(port_is("4\r"));
+	feeds(&l, "ATZ\r", 0);
+	CHECK(port_is("\r\nOK\r\n"));
+	feeds(&l, "AT\r", 0);
+	CHECK(port_is("AT\r\r\nOK\r\n"));
+	/* The console's lines: handed back, with a line feed after the echo; CR LF is one end. */
+	CHECK_STR(feeds(&l, "fw89 fs ls /data\r\n", 0), "fw89 fs ls /data");
+	CHECK(port_is("fw89 fs ls /data\r\n"));
+	CHECK_STR(feeds(&l, "data-test\n", 0), "data-test");
+	port_len = 0;
+	CHECK_STR(feeds(&l, "   \r", 0), "");
+	port_len = 0;
+	/* "+++" left over in front of an AT command, as after an escape the phone missed. */
+	feeds(&l, "+++AT\r", 0);
+	CHECK(port_is("+++AT\r\r\nOK\r\n"));
+	/* Two lines in one input: the first non-AT line stops it, the rest comes next. */
+	{
+		const char *two = "help\rAT\r";
+		const char *line;
+		size_t used = obex_link_input(&l, (const uint8_t *)two, strlen(two), 0, &line);
+		CHECK_INT(used, 5);
+		CHECK(line && !strcmp(line, "help"));
+		used = obex_link_input(&l, (const uint8_t *)two + used, strlen(two) - used, 0, &line);
+		CHECK(!line);
+		port_len = 0;
+	}
+	/* A line longer than the buffer is dropped, not cut. */
+	{
+		char lng[600];
+		memset(lng, 'x', sizeof(lng));
+		lng[sizeof(lng) - 1] = '\r';
+		CHECK_STR(feed(&l, lng, sizeof(lng), 0), "");
+		port_len = 0;
+	}
+	CHECK_INT(l.mode, OBEX_LINK_AT);
+	obex_link_free(&l);
+	obex_server_free(&s);
+}
+
+static void test_link_raw(void) {
+	struct obex_server s;
+	struct obex_link l;
+	uint8_t c;
+	size_t off = 0, len;
+	uint32_t t = 1000;
+
+	link_init(&l, &s);
+	feeds(&l, "AT^SQWE=3\r", t);
+	CHECK(port_is("AT^SQWE=3\r\r\nOK\r\n"));
+	CHECK_INT(l.mode, OBEX_LINK_RAW);
+	CHECK_INT(data_mode, 1);
+	/* CONNECT a byte at a time. */
+	connect_flexmem(0x4006);
+	for (size_t i = 0; i < req_len; i++)
+		feed(&l, req + i, 1, t += 10);
+	CHECK(port_packet(&off, &c, &len) && c == OBEX_RSP_SUCCESS && len == 0x1F);
+	/* Noise before a packet: bytes that are no request opcode are skipped. */
+	port_len = 0;
+	off = 0;
+	feed(&l, "AT\r\xFF\x00\x03", 6, t += 10);
+	CHECK(port_packet(&off, &c, &len) && c == OBEX_RSP_SUCCESS);
+	/* '+' as data: no silence before it. A SETPATH with a NAME of "+++". */
+	port_len = 0;
+	off = 0;
+	begin(OBEX_OP_SETPATH);
+	obex_build_u8(&rb, 2);
+	obex_build_u8(&rb, 0);
+	obex_build_hdr(&rb, OBEX_HDR_NAME, "\x00+\x00+\x00+\x00\x00", 8);
+	finish();
+	feed(&l, req, req_len, t += 10);
+	CHECK(port_packet(&off, &c, &len) && c == OBEX_RSP_NOT_FOUND);
+	/* "+++" after a second of silence but followed by more: data, the packet goes on. */
+	port_len = 0;
+	off = 0;
+	feed(&l, "+++", 3, t += 2000);
+	CHECK_INT(obex_link_poll(&l, t + 500), 500);
+	feed(&l, "\x00", 1, t += 600); /* 0x2B2B: a long packet, which a stall drops */
+	CHECK_INT(l.mode, OBEX_LINK_RAW);
+	CHECK(obex_link_poll(&l, t + 100) > 0);
+	CHECK_INT(obex_link_poll(&l, t + 5000), -1);
+	CHECK_INT(l.got, 0);
+	/* DISCONNECT leaves the port in OBEX mode, as on the stock firmware. */
+	feed(&l, "\x81\x00\x03", 3, t += 100);
+	CHECK(port_packet(&off, &c, &len) && c == OBEX_RSP_SUCCESS);
+	CHECK_INT(l.mode, OBEX_LINK_RAW);
+	/* Without a session a console line takes the port back (the stock firmware waits for a
+	   packet of 0x540D bytes instead): a client that left without "+++". */
+	port_len = 0;
+	feeds(&l, "AT\r", t += 100);
+	CHECK_INT(l.mode, OBEX_LINK_AT);
+	CHECK_INT(data_mode, 0);
+	CHECK(port_is("AT\r\r\nOK\r\n"));
+	/* In a session letters are data; "+++" between silences takes the port back. */
+	feeds(&l, "AT^SQWE=3\r", t += 10);
+	connect_flexmem(0x4006);
+	feed(&l, req, req_len, t += 10);
+	feeds(&l, "AT\r", t += 100);
+	CHECK_INT(l.mode, OBEX_LINK_RAW);
+	feed(&l, "+++", 3, t += 1200);
+	CHECK_INT(obex_link_poll(&l, t + 999), 1);
+	CHECK_INT(obex_link_poll(&l, t + 1000), -1);
+	CHECK_INT(l.mode, OBEX_LINK_AT);
+	CHECK_INT(data_mode, 0);
+	port_len = 0;
+	feeds(&l, "AT\r", t += 2000);
+	CHECK(port_is("AT\r\r\nOK\r\n"));
+
+	/* A packet longer than the buffer: read to its end and answered "too large". */
+	feeds(&l, "AT^SQWE=3\r", t += 10);
+	port_len = 0;
+	{
+		static uint8_t huge[0x3000];
+		memset(huge, 0, sizeof(huge));
+		huge[0] = 0x82;
+		huge[1] = 0x30;
+		huge[2] = 0x00;
+		feed(&l, huge, sizeof(huge), t += 10);
+		CHECK(port_is("\xCD\x00\x03"));
+	}
+	obex_link_free(&l);
+	obex_server_free(&s);
+}
+
+static void test_link_bfb(void) {
+	struct obex_server s;
+	struct obex_link l;
+	struct bfb_frame_rx fr;
+	struct bfb_packet_rx pr;
+	uint8_t wire[4096], pkt[9000], ch, len;
+	const uint8_t *payload;
+	size_t n;
+	uint32_t t = 100;
+	int acks = 0, done = 0;
+
+	link_init(&l, &s);
+	feeds(&l, "AT^SBFB=1\r", t);
+	CHECK(port_is("AT^SBFB=1\r\r\nOK\r\n"));
+	CHECK_INT(l.mode, OBEX_LINK_BFB);
+	/* The hello and the speed frames of siefs and SiMoCo. */
+	feed(&l, "\x02\x01\x03\x14", 4, t);
+	CHECK(port_is("\x02\x02\x00\x14\xAA"));
+	feed(&l, "\x01\x0A\x0B\xC0" "115200" "\x0D\xD2\x2B", 13, t);
+	CHECK(port_is("\x01\x01\x00\xCC"));
+	feed(&l, "\x01\x09\x08\xC0" "19200" "\xCE\x4D\xCF", 12, t);
+	CHECK(port_is("\x01\x01\x00\xCF"));
+	/* CONNECT in a data packet: acknowledged, answered in a packet of its own. */
+	connect_flexmem(0x0806);
+	n = bfb_encode_packet(BFB_PACKET_FIRST, 0, req, req_len, wire, sizeof(wire));
+	feed(&l, wire, n, t);
+	bfb_frame_rx_init(&fr);
+	bfb_packet_rx_init(&pr, pkt, sizeof(pkt));
+	for (size_t i = 0; i < port_len; i++)
+		if (bfb_frame_rx_byte(&fr, port[i], &ch, &payload, &len) && ch == BFB_CH_DATA) {
+			enum bfb_packet_result r = bfb_packet_rx_frame(&pr, payload, len);
+			acks += r == BFB_PKT_ACK;
+			if (r == BFB_PKT_DONE) {
+				done++;
+				CHECK_INT(pkt[0], BFB_PACKET_FIRST);
+				CHECK_INT(pkt[5], OBEX_RSP_SUCCESS);
+			}
+		}
+	CHECK_INT(acks, 1);
+	CHECK_INT(done, 1);
+	/* Unacknowledged: sent again after ack_ms, at most three times in all. */
+	n = port_len;
+	port_len = 0;
+	CHECK_INT(obex_link_poll(&l, t + 999), 1);
+	CHECK_INT(obex_link_poll(&l, t + 1000), 1000);
+	CHECK(port_len == n - 5);
+	port_len = 0;
+	obex_link_poll(&l, t + 2000);
+	CHECK_INT(obex_link_poll(&l, t + 3000), -1);
+	/* The same packet again (its acknowledgement lost): acknowledged, not run again. */
+	port_len = 0;
+	n = bfb_encode_packet(BFB_PACKET_FIRST, 0, req, req_len, wire, sizeof(wire));
+	feed(&l, wire, n, t);
+	CHECK(port_is("\x16\x02\x14\x01\xFE"));
+	/* A bad CRC: no acknowledgement. */
+	n = bfb_encode_packet(BFB_PACKET_NEXT, 1, req, req_len, wire, sizeof(wire));
+	wire[10] ^= 1;
+	feed(&l, wire, n, t);
+	CHECK_INT(port_len, 0);
+	/* Leaving: the AT frame of obexftp and siefs. */
+	feed(&l, "\x06\x0A\x0C" "at^sbfb=0\r", 13, t);
+	CHECK(port_is("\x06\x06\x00\r\nOK\r\n"));
+	CHECK_INT(l.mode, OBEX_LINK_AT);
+	feeds(&l, "AT\r", t);
+	CHECK(port_is("AT\r\r\nOK\r\n"));
+	obex_link_free(&l);
+	obex_server_free(&s);
+}
+
+/* Random bytes in every mode, then the way back: nothing crashes, AT answers again. */
+static void test_link_fuzz(void) {
+	struct obex_server s;
+	struct obex_link l;
+	uint32_t seed = 777, t = 0;
+	uint8_t buf[512];
+
+	link_init(&l, &s);
+	for (int round = 0; round < 3000; round++) {
+		size_t n;
+		seed = seed * 1103515245 + 12345;
+		if (round % 300 == 0) {
+			feeds(&l, round % 600 ? "AT^SBFB=1\r" : "AT^SQWE=3\r", t);
+			port_len = 0;
+		}
+		n = 1 + (seed >> 16) % sizeof(buf);
+		for (size_t i = 0; i < n; i++) {
+			seed = seed * 1103515245 + 12345;
+			buf[i] = (uint8_t)(seed >> 16);
+			if (seed % 5 == 0)
+				buf[i] = (uint8_t[]){0x16, 0x02, 0x03, 0x80, 0x00, 0x83, '+', '\r'}[seed % 8];
+		}
+		feed(&l, buf, n, t += (seed >> 20) % 1500);
+		obex_link_poll(&l, t);
+		port_len = 0;
+	}
+	/* Back to AT: from BFB with its frame, from raw OBEX with the escape. */
+	feed(&l, "\x06\x0A\x0C" "at^sbfb=0\r", 13, t += 2000);
+	feed(&l, "+++", 3, t += 2000);
+	obex_link_poll(&l, t += 1500);
+	obex_link_poll(&l, t += 6000);
+	feed(&l, "+++", 3, t += 2000);
+	obex_link_poll(&l, t += 1500);
+	CHECK_INT(l.mode, OBEX_LINK_AT);
+	port_len = 0;
+	feeds(&l, "\rATE1\r", t);
+	port_len = 0;
+	feeds(&l, "AT\r", t);
+	CHECK(port_is("AT\r\r\nOK\r\n"));
+	obex_link_free(&l);
+	obex_server_free(&s);
+}
+
+static void rmtree(const char *dir) {
+	char cmd[700];
+	snprintf(cmd, sizeof(cmd), "rm -rf '%s'", dir);
+	if (system(cmd) != 0)
+		fprintf(stderr, "could not remove %s\n", dir);
+}
+
+int main(int argc, char **argv) {
+	if (argc != 2) {
+		fprintf(stderr, "usage: test_obex WORKDIR\n");
+		return 2;
+	}
+	snprintf(work, sizeof(work), "%s", argv[1]);
+	rmtree(work);
+	snprintf(data_dir, sizeof(data_dir), "%s/data", work);
+	snprintf(card_dir, sizeof(card_dir), "%s/card", work);
+	if (mkdir(work, 0777) || mkdir(data_dir, 0777) || mkdir(card_dir, 0777)) {
+		perror(work);
+		return 2;
+	}
+	test_packet();
+	test_bfb();
+	test_server();
+	test_server_fuzz();
+	test_link_at();
+	test_link_raw();
+	test_link_bfb();
+	test_link_fuzz();
+	return check_result("test_obex");
+}

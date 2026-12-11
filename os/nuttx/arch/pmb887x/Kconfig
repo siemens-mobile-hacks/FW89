@@ -27,6 +27,15 @@ config PMB887X_GPTU_HZ
 		this only when the measurement gives no plausible clock. 26 MHz is FPI2 on the
 		oscillator (doc/hw/clocks.md), what the emulator and the bsp's tests count.
 
+config PMB887X_CONSOLE_GATE
+	bool "Console that a PC link can mute"
+	default n
+	---help---
+		/dev/console becomes a gate in front of the UART (/dev/ttyS0) whose output
+		platform_console_mute() drops, so that the system's log stays out of a PC's OBEX
+		session on the same port (services/obexd, doc/obex.md). FW89's images set it; NSH
+		builds keep the UART as the console.
+
 config PMB887X_FIQ_SELFTEST
 	bool "Raise one FIQ at boot"
 	default n

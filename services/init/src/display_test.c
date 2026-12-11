@@ -20,13 +20,13 @@
  *   display-test: FAIL <step> <errno>
  */
 #include <errno.h>
-#include <poll.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
 
+#include <obexd/obexd.h>
 #include <platform/display.h>
 
 #include "debug_cmd.h"
@@ -122,12 +122,8 @@ static int draw_windows(uint16_t *buf) {
 }
 
 static void wait_enter(void) {
-	struct pollfd pfd = {.fd = STDIN_FILENO, .events = POLLIN};
-	char line[16];
-
 	fflush(stdout);
-	if (poll(&pfd, 1, WAIT_ENTER_MS) > 0)
-		fgets(line, sizeof(line), stdin);
+	obexd_wait_line(WAIT_ENTER_MS);
 }
 
 static int timed_full(uint16_t *frame) {

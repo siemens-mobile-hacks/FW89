@@ -1417,6 +1417,7 @@ other two, chosen by boardgen's tables. Facts: [hw/board-s68.md](hw/board-s68.md
 - **/data:** sieffs in the ELKA layout. RAM boot mounts the stock FFS_0/1/2 with the ids of the
   S68's drive table, which are the S75's.
 
+
 ## D70. The CPU clock governor: 6.5 MHz while idle, as the stock
 
 *Owner, 2026-12-10: "battery, stock-like"; minimum-speed requests for services only, no SDK
@@ -1458,3 +1459,37 @@ boards.* Facts: [hw/clocks.md](hw/clocks.md) facts 13–20 and "Idle".
   ([emu-gaps/2026-12-10-sdram-self-refresh.md](emu-gaps/2026-12-10-sdram-self-refresh.md)):
   the saving and the self-refresh are proven on the owner's hardware (clocks.md, "Hardware check
   for the owner").
+
+## D71. PC file access: the Siemens OBEX server on the cable's port
+
+*Owner, 2026-12-10: "OBEX compatible with Siemens"; the stock phones' PC tools must browse, read
+and write FW89's files; sieobex is the test client against FW89 and the stock.* Details and the
+measured stock behaviour: [obex.md](obex.md).
+
+- **Transport: the data cable's serial port only.** Bluetooth and IrDA are not covered (no
+  drivers).
+- **The protocol is the stock's,** measured on EL71v45 and S75v40 in the emulator: AT, then
+  `AT^SQWE=3` into raw OBEX with the FlexMem target, the guarded `+++` back; the folder listing,
+  capacity query, move/copy and response codes as the stock answers them. `AT^SBFB=1` gives BFB
+  framing (the stock goes to BFC mode, which FW89 doesn't implement). Deviations are listed in
+  obex.md and are all on input the stock mishandles (an offset past the end, names the XML must
+  escape, a PUT into the root).
+- **One port for the console, the log and the PC.** /dev/ttyS0 is the UART, /dev/console a gate
+  in front of it (`CONFIG_PMB887X_CONSOLE_GATE`, FW89 configs only) that
+  `platform_console_mute()` silences; syslog writes the UART directly and checks the same flag, so
+  kernel threads don't carry a second file layer. obexd reads every byte in raw mode and echoes itself; AT
+  lines are answered, other lines go to the debug command loop (debug) or are dropped (release).
+  The log is muted during OBEX and for 10 s after the last AT command. So the debug console, the
+  emulator tests that drive it and a PC tool share the port without a switch.
+- **Back to AT without `+++`:** with no OBEX session open, a letter switches back to AT (the stock
+  would wait for a 0x540D-byte packet), because node-sie-serial leaves without the escape when it
+  can't set DTR.
+- **Folder map:** Data → /data, Cache → /cache, Config → /config, MMCard → /card; a root folder
+  is listed only while mounted. Capacity and free space come from `statfs()` (1 KiB blocks on
+  sieffs), not the stock's own byte count.
+- **Writes go through the file system only,** so RAM-boot images stay free of flash write and
+  erase code (D38).
+- **Layering:** the protocol is lib/obex (POSIX, host-tested with ASan and UBSan, fuzzed); the
+  port is services/obexd; NuttX is touched only in the chip's serial driver. The UART's receive
+  buffer holds a whole request (9216 bytes): with 256 an 8 KiB PUT lost bytes while obexd was
+  held off.

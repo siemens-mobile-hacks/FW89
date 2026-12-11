@@ -10,6 +10,7 @@
 #ifdef FW89_TELEPHONY
 #include <telephony/telephony.h>
 #endif
+#include <obexd/obexd.h>
 #include <ui/ui.h>
 
 #include "debug_cmd.h"
@@ -199,7 +200,8 @@ static void *cmd_thread(void *arg) {
 
 	(void)arg;
 
-	while (fgets(line, sizeof(line), stdin)) {
+	/* Through obexd, which serves a PC's AT commands and OBEX in between (doc/obex.md). */
+	while (obexd_readline(line, sizeof(line)) >= 0 || fgets(line, sizeof(line), stdin)) {
 		char *argv[MAX_ARGS];
 		int argc = split(line, argv);
 		char **args = argv;

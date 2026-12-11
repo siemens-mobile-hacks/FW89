@@ -1,0 +1,28 @@
+/* SPDX-License-Identifier: MIT */
+/*
+ * obexd: the serial port as a Siemens phone runs it for a PC (doc/obex.md). It answers AT
+ * commands, serves the phone's folders over OBEX after AT^SQWE=3 (or AT^SBFB=1) and hands every
+ * other line to the debug console. While a PC talks to the port the console's log is muted.
+ *
+ * One thread reads the port: the debug builds' command loop through obexd_readline(), or in
+ * release builds obexd's own thread (obexd_start_thread()).
+ */
+#ifndef FW89_OBEXD_H
+#define FW89_OBEXD_H
+
+#include <stddef.h>
+
+/* Opens the port; board is FW89_BOARD_NAME ("el71", "s75", "s68"). 0 or -errno. */
+int obexd_init(const char *board);
+
+/* The next console line that is not an AT command, without its line end; AT commands and OBEX
+   sessions in between are served. Returns its length, or -1 when the port fails. */
+int obexd_readline(char *buf, size_t size);
+
+/* Like obexd_readline(), but gives up after timeout_ms: 1 for a line, 0 for none. */
+int obexd_wait_line(int timeout_ms);
+
+/* Release builds: a thread that serves the port and ignores the other lines. 0 or -errno. */
+int obexd_start_thread(void);
+
+#endif

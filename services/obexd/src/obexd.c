@@ -1,0 +1,299 @@
+/* SPDX-License-Identifier: MIT */
+/*
+ * obexd: lib/obex's link on the serial port (doc/obex.md). The port is /dev/ttyS0, the same UART
+ * as /dev/console; the console is switched to raw input so that the link sees every byte and
+ * echoes itself, as the stock firmware's AT interpreter does. Output keeps the console's
+ * LF -> CR LF translation in AT mode (the link's CR LF is written as LF) and goes out untouched
+ * in OBEX mode.
+ */
+#include <errno.h>
+#include <fcntl.h>
+#include <poll.h>
+#include <pthread.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+#include <sys/statfs.h>
+#include <sys/stat.h>
+#include <termios.h>
+#include <time.h>
+#include <unistd.h>
+
+#include <obex/link.h>
+#include <obex/server.h>
+#include <platform/console.h>
+
+#include <obexd/obexd.h>
+
+#define PORT "/dev/ttyS0"
+/* After the last AT command the log stays muted this long: a PC tool's dialogue goes on. */
+#define AT_QUIET_MS 10000
+/* The debug command thread measured 7.8 KiB at its peak serving OBEX (test/emu/obex_test.py). */
+#define THREAD_STACK 16384
+
+static const struct obex_root roots[] = {
+        {"Data", "/data", "W", ""},
+        {"Cache", "/cache", "W", ""},
+        {"Config", "/config", "W", ""},
+        {"MMCard", "/card", "RW", "R"},
+};
+
+static struct {
+	int fd;
+	struct termios cooked, raw;
+	char model[8];
+	struct obex_server server;
+	struct obex_link link;
+	int ready, held_cr, muted;
+	uint32_t last_at_ms, at_count;
+	char line[OBEX_LINE_MAX + 1];
+	uint8_t buf[256]; /* read from the port, from off to len not yet given to the link */
+	size_t off, len;
+} g = {.fd = -1};
+
+static uint32_t now_ms(void) {
+	struct timespec ts;
+
+	clock_gettime(CLOCK_MONOTONIC, &ts);
+	return (uint32_t)(ts.tv_sec * 1000u + (uint32_t)(ts.tv_nsec / 1000000));
+}
+
+static int space(void *ctx, const char *path, uint64_t *total, uint64_t *avail) {
+	struct statfs st;
+
+	(void)ctx;
+	if (statfs(path, &st) < 0 || st.f_blocks == 0)
+		return -1;
+	*total = (uint64_t)st.f_blocks * (uint64_t)st.f_bsize;
+	*avail = (uint64_t)st.f_bavail * (uint64_t)st.f_bsize;
+	return 0;
+}
+
+static void put(const uint8_t *p, size_t n) {
+	while (n > 0) {
+		ssize_t w = write(g.fd, p, n);
+		if (w < 0) {
+			if (errno == EINTR)
+				continue;
+			return;
+		}
+		p += w;
+		n -= (size_t)w;
+	}
+}
+
+static void flush_cr(void) {
+	if (g.held_cr) {
+		g.held_cr = 0;
+		put((const uint8_t *)"\r", 1);
+	}
+}
+
+static void port_write(void *ctx, const uint8_t *p, size_t n) {
+	size_t start = 0;
+
+	(void)ctx;
+	if (g.link.mode != OBEX_LINK_AT) {
+		flush_cr();
+		put(p, n);
+		return;
+	}
+	/* ONLCR turns LF into CR LF: a CR in front of an LF is left out, also across writes. */
+	if (n > 0 && g.held_cr) {
+		g.held_cr = 0;
+		if (p[0] != '\n')
+			put((const uint8_t *)"\r", 1);
+	}
+	for (size_t i = 0; i < n; i++) {
+		if (p[i] != '\r')
+			continue;
+		if (i + 1 == n) {
+			put(p + start, i - start);
+			g.held_cr = 1;
+			return;
+		}
+		if (p[i + 1] == '\n') {
+			put(p + start, i - start);
+			start = i + 1;
+		}
+	}
+	put(p + start, n - start);
+}
+
+static void port_data_mode(void *ctx, int on) {
+	(void)ctx;
+	flush_cr();
+	tcsetattr(g.fd, TCSADRAIN, on ? &g.raw : &g.cooked);
+}
+
+static void set_mute(int on) {
+	if (on != g.muted) {
+		g.muted = on;
+		platform_console_mute(on);
+	}
+}
+
+static void update_mute(uint32_t now) {
+	if (g.link.at_count != g.at_count) {
+		g.at_count = g.link.at_count;
+		g.last_at_ms = now;
+		set_mute(1);
+	}
+	if (g.link.mode != OBEX_LINK_AT)
+		set_mute(1);
+	else if (g.muted && now - g.last_at_ms >= AT_QUIET_MS)
+		set_mute(0);
+}
+
+static uint16_t max_packet(const char *board) {
+	/* What the stock firmware offers in CONNECT: S75 0x2010, EL71 0x200B. */
+	return strcmp(board, "s75") == 0 ? 0x2010 : 0x200B;
+}
+
+int obexd_init(const char *board) {
+	static struct obex_server_config scfg;
+	struct obex_link_config lcfg;
+	struct termios t;
+	size_t i;
+
+	if (g.ready)
+		return 0;
+	g.fd = open(PORT, O_RDWR | O_CLOEXEC);
+	if (g.fd < 0)
+		return -errno;
+	if (tcgetattr(g.fd, &t) < 0) {
+		int err = -errno;
+		close(g.fd);
+		g.fd = -1;
+		return err;
+	}
+	t.c_lflag &= ~(tcflag_t)(ICANON | ECHO | ECHOE | ECHOK | ECHONL | ISIG | IEXTEN);
+	t.c_iflag &= ~(tcflag_t)(ICRNL | INLCR | IGNCR | IXON | IXOFF);
+	t.c_oflag |= OPOST | ONLCR;
+	t.c_cc[VMIN] = 1;
+	t.c_cc[VTIME] = 0;
+	g.cooked = t;
+	g.raw = t;
+	g.raw.c_oflag &= ~(tcflag_t)OPOST;
+	tcsetattr(g.fd, TCSANOW, &g.cooked);
+
+	for (i = 0; board[i] && i + 1 < sizeof(g.model); i++)
+		g.model[i] = (char)(board[i] >= 'a' && board[i] <= 'z' ? board[i] - 'a' + 'A' : board[i]);
+	g.model[i] = 0;
+
+	scfg = (struct obex_server_config){
+	        .roots = roots,
+	        .nroots = sizeof(roots) / sizeof(roots[0]),
+	        .max_packet = max_packet(board),
+	        .body_chunk = 8192,
+	        .listing_max = 64 * 1024,
+	        .ops = {.space = space},
+	};
+	obex_server_init(&g.server, &scfg);
+	lcfg = (struct obex_link_config){
+	        .ident = {"SIEMENS", g.model, "FW89", NULL},
+	        .server = &g.server,
+	        .ops = {.write = port_write, .data_mode = port_data_mode},
+	        .baud = 115200,
+	};
+	if (obex_link_init(&g.link, &lcfg) < 0) {
+		obex_server_free(&g.server);
+		tcsetattr(g.fd, TCSANOW, &t);
+		close(g.fd);
+		g.fd = -1;
+		return -ENOMEM;
+	}
+	g.ready = 1;
+	return 0;
+}
+
+/* Serves the port until a console line arrives (1, in g.line), timeout_ms passes (0; -1 waits
+   for ever) or the port fails (-1). */
+static int serve(int timeout_ms) {
+	uint32_t start = now_ms();
+
+	if (!g.ready)
+		return -1;
+	for (;;) {
+		struct pollfd pfd = {.fd = g.fd, .events = POLLIN};
+		uint32_t now = now_ms();
+		int wait, ret;
+
+		while (g.off < g.len) {
+			const char *line;
+			g.off += obex_link_input(&g.link, g.buf + g.off, g.len - g.off, now_ms(), &line);
+			flush_cr();
+			if (line) {
+				snprintf(g.line, sizeof(g.line), "%s", line);
+				set_mute(0);
+				return 1;
+			}
+		}
+		now = now_ms();
+		wait = obex_link_poll(&g.link, now);
+		update_mute(now);
+		if (g.muted && g.link.mode == OBEX_LINK_AT) {
+			int left = (int)(AT_QUIET_MS - (now - g.last_at_ms));
+			wait = wait < 0 || left < wait ? left : wait;
+		}
+		if (timeout_ms >= 0) {
+			int left = timeout_ms - (int)(now - start);
+			if (left <= 0)
+				return 0;
+			wait = wait < 0 || left < wait ? left : wait;
+		}
+		ret = poll(&pfd, 1, wait);
+		if (ret < 0) {
+			if (errno == EINTR)
+				continue;
+			return -1;
+		}
+		if (ret == 0)
+			continue;
+		ssize_t n = read(g.fd, g.buf, sizeof(g.buf));
+		if (n < 0) {
+			if (errno == EINTR || errno == EAGAIN)
+				continue;
+			return -1;
+		}
+		g.off = 0;
+		g.len = (size_t)n;
+	}
+}
+
+int obexd_readline(char *buf, size_t size) {
+	int ret = serve(-1);
+
+	if (ret <= 0)
+		return -1;
+	snprintf(buf, size, "%s", g.line);
+	return (int)strlen(buf);
+}
+
+int obexd_wait_line(int timeout_ms) {
+	return serve(timeout_ms) > 0;
+}
+
+static void *thread_main(void *arg) {
+	(void)arg;
+	while (serve(-1) >= 0) {
+	}
+	return NULL;
+}
+
+int obexd_start_thread(void) {
+	pthread_attr_t attr;
+	pthread_t thread;
+	int ret;
+
+	if (!g.ready)
+		return -ENODEV;
+	pthread_attr_init(&attr);
+	pthread_attr_setstacksize(&attr, THREAD_STACK);
+	ret = pthread_create(&thread, &attr, thread_main, NULL);
+	pthread_attr_destroy(&attr);
+	if (ret != 0)
+		return -ret;
+	pthread_detach(thread);
+	return 0;
+}
