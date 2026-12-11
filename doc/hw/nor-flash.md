@@ -30,6 +30,15 @@
   the .tmp when the file is missing" ("littlefs under NuttX" below), which lib/safefile does
   (D28). littlefs's `metadata_max` can't be set through stock NuttX; FW89's build-time patch sets
   it to 16 KiB, without which updates read up to ten times more and slow down as `/data` ages.
+- **The stock file system** (the phones' "FFS") keeps to the EL71's program regions by its
+  layout: records of up to 512 bytes lie in the first 16 bytes of the slots of an entry's index,
+  larger ones in whole 1 KiB regions. Its facts, with where each came from, are in the sieffs
+  repository (`third_party/sieffs/doc/stock-ffs.md`), which is the driver FW89 can put on `/data`
+  in place of littlefs (`--data-fs sieffs`, D67), on the phone's own partitions with
+  `--data-stock`; `tools/trace-ops.py TRACE LO HI rules` in that repository replays the regions
+  over an emulator flash trace. The stock firmware stalls at boot on a block filled to its last
+  index slot, and drops files of a volume whose record 0 or records 1, 3 and 4 are not its own
+  (stock-ffs.md M1, M2).
 
 Sources:
 

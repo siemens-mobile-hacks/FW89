@@ -91,7 +91,7 @@ void board_late_initialize(void) {
 		syslog(LOG_ERR, "procfs mount failed: %d\n", ret);
 #endif
 	pmb887x_input_initialize();
-#ifdef CONFIG_FS_LITTLEFS
+#if defined(CONFIG_FS_LITTLEFS) || defined(CONFIG_FS_SIEFFS)
 	fw89_data_mount();
 #endif
 #ifdef CONFIG_FS_FAT

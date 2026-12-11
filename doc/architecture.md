@@ -104,7 +104,7 @@ FW89/
   doc/                             this document, decisions, roadmap, tasks, research, hw,
                                    emu-gaps, spikes, ui/
   third_party/                     git submodules: nuttx, nuttx-apps (bring-up and debug only),
-                                   lvgl, littlefs, bsp, mbedtls, codecs/*
+                                   lvgl, littlefs, sieffs, bsp, mbedtls, codecs/*
 ```
 
 ## 3. Boards
@@ -157,7 +157,7 @@ partition 2, and the data region starts at partition 3.
 | stock | A0F80000–A0FBFFFF | Vendor code copied from the user's fullflash at build time (D19): the DSP startup stream, plus any temporary stock routines, behind an index ([layout](../tools/fw89img/README.md#stock-region-layout)). Kept outside the image so it survives updates |
 | crashlog | A0FC0000–A0FFFFFF | panic dump |
 | apps | A1000000–A17FFFFF | 8 MiB for installed apps (D43); v1 leaves it erased and never writes it |
-| data | A1800000–A3F3FFFF | littlefs `/data`: everything up to EEFULL (old firmware tail, TEGIC, the FFS regions, the empty unnamed region) |
+| data | A1800000–A3F3FFFF | `/data`: littlefs (default) or the phone's own file system (`--data-fs sieffs`, D67): everything up to EEFULL (old firmware tail, TEGIC, the FFS regions, the empty unnamed region) |
 | EEFULL | A3F40000–A3FBFFFF | kept; readable for calibration |
 | spare | A3FC0000–A3FFFFFF | FW89's (stock EXIT); v1 leaves it erased |
 
@@ -177,7 +177,7 @@ the emulator).
 | stock | A0F80000–A0FBFFFF | vendor code from the user's fullflash (D19) |
 | crashlog | A0FC0000–A0FFFFFF | panic dump |
 | apps | A1000000–A17FFFFF | 8 MiB for installed apps (D43); v1 leaves it erased and never writes it |
-| data | A1800000–A3F9FFFF | littlefs `/data`: everything up to EEFULL (old firmware tail, the FFS regions, the empty unnamed region) |
+| data | A1800000–A3F9FFFF | `/data`: littlefs (default) or the phone's own file system (`--data-fs sieffs`, D67): everything up to EEFULL (old firmware tail, the FFS regions, the empty unnamed region) |
 | EEFULL | A3FA0000–A3FDFFFF | kept; readable for calibration |
 | spare | A3FE0000–A3FFFFFF | FW89's (stock EXIT); v1 leaves it erased |
 
@@ -344,6 +344,13 @@ lists it as "leave erased" (T7.4).
   - block size 256 KiB (EL71) or 128 KiB (S75), `metadata_max` 8–16 KiB, small files inline;
   - few directories, since each costs two blocks;
   - caches (thumbnails, library index) are single pack files.
+- **The phone's own file system (D67, optional):** `tools/fw89.py --data-fs sieffs` builds
+  `third_party/sieffs` behind NuttX's `fs/sieffs` (patch 0005) in place of littlefs: one volume
+  `FFS_0` over the whole data region in the phone's block layout (ELKA on the EL71, SGOLD2 on
+  the S75), laid out and written as the stock firmware does, formatted when the region holds no
+  volume; with `--data-stock` instead the phone's own three partitions where the phone keeps
+  them (`/data`, `/cache`, `/config`), never formatted. The layout keeps to the EL71's program
+  regions by itself (`doc/hw/nor-flash.md` 16).
 - **Card** (both v1 phones): `hal/mmci` plus the SD protocol in `platform/sd` (after the
   validated bsp `unit/mmci/sdcard.c`) → block device `/dev/mmcsd0` → vfat with long names at
   `/card`, mounted and unmounted by storaged. The card is found by probing it at boot and on

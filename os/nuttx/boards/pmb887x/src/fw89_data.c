@@ -2,7 +2,11 @@
 /*
  * /data: a NuttX MTD device over the flash map's data region (platform/flashmap, which is the
  * partition: it hands out nothing else), with littlefs mounted on it (doc/architecture.md
- * section 6, "Storage"). A mount that fails formats the region and mounts again.
+ * section 6, "Storage"), or, with --data-fs sieffs, the phone's own file system (doc/decisions.md
+ * D67): one volume "FFS_0" over the whole region in the phone's layout, formatted when the region
+ * holds no volume, or with --data-stock the phone's own three partitions where they are (/data,
+ * /cache from FFS_1 and /config from FFS_2), never formatted. A mount of littlefs that fails formats the region and mounts
+ * again.
  *
  * The MTD's program unit is DATA_PROG bytes and its erase block the board's flash block
  * (256 KiB on the EL71, 128 KiB on the S75). littlefs's read, program and cache sizes follow
@@ -15,6 +19,7 @@
  *
  * Console lines:
  *   data: /data littlefs, <n> blocks of <k> KiB at 0x<addr>
+ *   data: /data sieffs, <n> blocks of <k> KiB at 0x<addr>
  *   data: /data littlefs in RAM, <n> KiB
  *   data: mount failed (<errno>), formatting
  *   data: FAIL <step> <error>
@@ -191,6 +196,53 @@ int fw89_data_mount(void) {
 		syslog(LOG_ERR, "data: FAIL register %d\n", ret);
 		return ret;
 	}
+#ifdef CONFIG_FS_SIEFFS
+#ifdef CONFIG_FW89_DATA_SIEFFS_STOCK
+	/* The stock firmware's partitions where the phone keeps them, as runs of the data region's
+	 * blocks (doc/hw/nor-flash.md, "The stock file system"). Nothing is formatted: what is not
+	 * there mounts empty and read only, so that a flash without them is left alone. The S75's
+	 * FFS_0 is its two runs as one from 0xA1C00000; its table lists 0xA2000000 first (first=32),
+	 * which orders the mount's scan as the firmware's (sieffs stock-ffs.md, W4). ids= is what each
+	 * volume's index holds in the phone's drive table (F14): a record past it stops the phone. */
+	const struct { const char *at, *name, *options; } vols[] = {
+#ifdef CONFIG_FW89_BOARD_EL71
+		{ "/data", "FFS_0", "layout=elka,name=FFS_0,base=0x1040000,blocks=71,ids=0xC400" },
+		{ "/cache", "FFS_1", "layout=elka,name=FFS_1,base=0x2200000,blocks=20,ids=0x3000" },
+		{ "/config", "FFS_2", "layout=elka,name=FFS_2,base=0x840000,blocks=32,ids=0x2000" },
+#else
+		{ "/data", "FFS_0", "layout=sgold2,name=FFS_0,base=0x400000,blocks=222,first=32,ids=0xFFFA" },
+		{ "/cache", "FFS_1", "layout=sgold2,name=FFS_1,base=0x1FC0000,blocks=16,ids=0xC00" },
+		{ "/config", "FFS_2", "layout=sgold2,name=FFS_2,base=0x21C0000,blocks=46,ids=0x1800" },
+#endif
+	};
+	int failed = 0;
+	for (size_t i = 0; i < sizeof(vols) / sizeof(vols[0]); i++) {
+		ret = nx_mount(DATA_DEV, vols[i].at, "sieffs", 0, vols[i].options);
+		if (ret < 0) {
+			syslog(LOG_ERR, "data: FAIL mount %s as %s %d\n", vols[i].name, vols[i].at, ret);
+			if (i == 0)
+				failed = ret;
+		}
+	}
+	return failed;
+#else
+	/* One volume over the whole region, in the phone's layout; a region without a volume is
+	 * formatted (os/nuttx/patches/0005-sieffs.patch lists the options). */
+	ret = nx_mount(DATA_DEV, "/data", "sieffs", 0,
+#ifdef CONFIG_FW89_BOARD_EL71
+	               "layout=elka,format");
+#else
+	               "layout=sgold2,format");
+#endif
+	if (ret < 0) {
+		syslog(LOG_ERR, "data: FAIL mount sieffs %d\n", ret);
+		return ret;
+	}
+	syslog(LOG_INFO, "data: /data sieffs, %lu blocks of %lu KiB at 0x%08lx\n",
+	        (unsigned long)map->blocks, (unsigned long)(map->block >> 10),
+	        (unsigned long)map->start);
+#endif
+#else
 	ret = nx_mount(DATA_DEV, "/data", "littlefs", 0, NULL);
 	if (ret < 0) {
 		syslog(LOG_WARNING, "data: mount failed (%d), formatting\n", ret);
@@ -203,6 +255,7 @@ int fw89_data_mount(void) {
 	syslog(LOG_INFO, "data: /data littlefs, %lu blocks of %lu KiB at 0x%08lx\n",
 	        (unsigned long)map->blocks, (unsigned long)(map->block >> 10),
 	        (unsigned long)map->start);
+#endif
 	return OK;
 }
 #endif /* CONFIG_FW89_RAMBOOT */

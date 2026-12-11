@@ -71,6 +71,12 @@ license = "MPL-2.0"
 files = ["assets/tls/PROVENANCE", "assets/tls/LICENSE-MPL-2.0.txt"]
 
 [[component]]
+row = "sieffs"
+name = "sieffs"
+license = "MIT"
+files = ["third_party/sieffs/LICENSE"]
+
+[[component]]
 row = "TJpgDec"
 name = "TJpgDec"
 license = "ChaN"

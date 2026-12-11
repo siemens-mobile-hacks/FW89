@@ -1249,3 +1249,72 @@ payload should build with the stack if possible".*
   then always shows the same signal. `test/emu/telephony.py` runs the registration, the PIN and
   the one-boot GSM and GPRS pass on both boards; check.sh's `gprs` and `gsm-gprs` rows are gone
   into its `telephony` row.
+## D67. The phone's own file system on /data (sieffs, optional build)
+
+*Agent, 2026-12-09, from the owner's request for a driver for the Siemens FFS usable in place of
+littlefs:*
+- `third_party/sieffs` is the driver: one C library without operating system dependencies (MIT,
+  written from facts, no vendor code), with its facts in `doc/stock-ffs.md` there and a
+  `differences.md` for where it is not the firmware. It reads and writes the stock layout, ELKA
+  (EL71) and SGOLD2 (S75), in the stock order of flash operations, so the stock firmware's and
+  node-sie-ffs's volumes are one format with its.
+- NuttX's binding is FW89's patch `0005-sieffs.patch` (`fs/sieffs`, compiled from the copy of
+  the submodule that `tools/fw89.py` puts at `fs/sieffs/sieffs`). The board configuration chooses
+  (`FW89_DATA_FS_LITTLEFS`, default, or `FW89_DATA_FS_SIEFFS`); `tools/fw89.py --data-fs sieffs`
+  sets the latter with `configs/sieffs.defconfig` and builds into `build/<board>-sieffs[-debug]`.
+  The default build and the littlefs configurations are unchanged.
+- By default one volume, named `FFS_0`, over the whole data region, with the phone's block
+  layout; a region without a volume is formatted at mount.
+- `--data-stock` mounts the stock firmware's three partitions where the phone keeps them, in the
+  base fullflash (`FW89_DATA_SIEFFS_STOCK`): `/data` is `FFS_0`, `/cache` (`FFS_1`) and `/config` (`FFS_2`) the other
+  two; nothing is formatted, a partition that is not there mounts empty and read only, and the
+  flash step copies the base's data region instead of erasing it. For a phone that boots the
+  stock firmware as well: the stock EL71 and S75 firmware, run in the emulator over partitions
+  FW89 had written a file into each of, boots as on the untouched dump and lists the three files
+  with the same bytes.
+- Why over D54's littlefs on the EL71: the layout keeps to the M58PR512LE's program regions by
+  itself (small records lie in the first 16 bytes of each 32), and a small file costs its bytes
+  and one 32-byte index entry, not an erase block.
+- Against the findings of the `/data` report (S-lfs-block-size): measured with that spike's
+  scenario and NOR trace replay, [spikes/S-sieffs-data-fs.md](spikes/S-sieffs-data-fs.md). The
+  EL71's program regions: 88,240 programs, none refused. The 200 small files fit (two blocks);
+  no phase erased a block. Against the stock firmware writing the same files over OBEX
+  (counted in write-buffer loads): the driver writes less in every phase on both phones, the
+  3 MB file 17,586 against 51,075 on the EL71 and 63,128 against 74,150 on the S75.
+- A piece a write leaves short of its end waits in the buffer until it is complete, and a file's
+  header is written once, at its close or `fsync`: what a file costs does not depend on the size
+  of the application's writes. Until then the header on the flash is the file's as it was
+  opened: `stat()` and other handles see the old size (`sieffs/doc/differences.md`, W3).
+- The capacity and free space of `df` are told as the stock firmware tells them over OBEX, to the
+  byte on the same disk (the EL71: 17,573,880 and 6,435,064); the driver's write limit is wider
+  than what it reports.
+- Verified in the emulator: `test/emu/nor_data.py --data-fs sieffs` passes on both boards (a
+  preloaded volume mounted without formatting, files kept over restarts, `fw89 rww` without a
+  lost tick, 8 power cuts each with every file old or new, `fw89img verify`). The emulator does
+  not model the program regions; the driver's host simulator does, and the stock firmware's own
+  trace replays under the same rules. Not verified on real hardware.
+- Open for the owner: whether `/data` should take sieffs by default; until then it is a build
+  option, and the settings and caches keep their safe-update scheme (D28), which the driver's
+  writes do not need but do not break.
+- *2026-12-10, from the owner's "parity with the firmware, full disk-level compatibility":* the
+  driver's mount writes what the stock firmware's boot writes after a cut of power, and only
+  then: a cut entry deleted, the second of two records of one id deleted, a cut format or
+  reclaim finished (`sieffs/doc/stock-ffs.md`, W2, W4, B4). Without it, a cut in a record's data
+  followed by any write of FW89 left a volume the stock firmware restarts on at every boot (W5).
+  The scan follows the phone's block table: `first=32` for the S75's `FFS_0` under
+  `--data-stock`. The mount log says how many repairs it made.
+- *2026-12-10, same request:* two more of the stock firmware's boot checks the driver now keeps.
+  Its mount stops (`0x97`) unless the block with the most free room can take the live records of
+  the block it would reclaim next (W6): the driver places a record only where that block can still
+  take every other block's, else reclaims or refuses. Its index holds a fixed number of ids per
+  volume, and a record past it stops the phone (F14): the stock volumes get `ids=` from the
+  phone's drive table (EL71 `0xC400`, `0x3000`, `0x2000`; S75 `0xFFFA`, `0xC00`, `0x1800`). Both
+  were seen stopping the stock EL71 at every boot on volumes the driver had filled.
+- *2026-12-10, same request:* no operation journal. The stock firmware journals its operations
+  of several records (record 1) and completes or rolls them back at boot (`sieffs/doc/stock-ffs.md`
+  J1); the driver writes none and leaves the journal to the firmware. Its mount instead mends what
+  a cut left of its own operations, from the tree: a half-cleared or half-renamed entry, which
+  the phone lists and cannot open, and records nothing reaches, which no firmware would ever
+  reclaim. It does nothing while the firmware's journal has an operation in progress. The owner
+  chose this over the firmware's journal, which would take the driver much more code and a new way
+  to stop the phone, for what is only a cut of power in the middle of an operation.

@@ -19,3 +19,6 @@
 [submodule "third_party/phoneme"]
 	path = third_party/phoneme
 	url = https://github.com/magicus/phoneME.git
+[submodule "third_party/sieffs"]
+	path = third_party/sieffs
+	url = ../sieffs
