@@ -17,6 +17,7 @@
 #include <bus/bus.h>
 #include <mediad/index.h>
 #include <mediad/msg.h>
+#include <platform/lagtrace.h>
 #include <powerd/powerd.h>
 #include <settings/settings.h>
 #include <storaged/storaged.h>
@@ -506,7 +507,11 @@ static bool playback_in(const struct bus_msg *m) {
 	switch (m->h.type) {
 		case AUDIOD_EVT_STATE: {
 			uint8_t was = play_now.state;
+			uint32_t was_track = play_now.track;
 			sdk_audio_from_status(&a->u.state, &play_now);
+			if (LAG_MARKED(LAG_MEDIAD) && play_now.track != was_track &&
+			        play_now.state == FW89_PLAY_PLAYING)
+				LAG_MARK(LAG_PLAYING);
 			sdk_audio_volume_heard(play_now.volume);
 			ev.u.playback = play_now;
 			if (update_playing() || was != play_now.state)
@@ -540,6 +545,7 @@ static bool media_in(const struct bus_msg *m) {
 		sdk_media_library_changed();
 		ev.u.media.library = true;
 	} else if (m->h.type == MEDIAD_EVT_NOW) {
+		LAG_MARK(LAG_NOW_IN);
 		now_from(&mm);
 	} else {
 		return true;

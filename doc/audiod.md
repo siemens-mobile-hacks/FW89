@@ -47,12 +47,19 @@ reads `resume_path` and `resume_ms` back and opens it paused at that position if
 |---|---:|---:|---|
 | output | 180 | 4 KB | takes blocks from the PCM ring, mixes beeps, EQ and gain, `dsp_pcm_write()` |
 | reader | 170 | 8 KB | serves the decoder's reads from the block cache, then reads ahead |
-| decode | 160 | 16 KB | decoder, resampler; fills the PCM ring |
+| decode | 160 (80) | 16 KB | decoder, resampler; fills the PCM ring |
 | service | 150 | 16 KB | the bus, settings, accessory polling; opens and seeks tracks (the decoders' stack) |
 | UI | 100 | | |
 
 All of them are above the UI, the output highest: the UI can't starve playback, and a slow
-decoder can't starve the output while the ring has data. The service thread needs the decoders'
+decoder can't starve the output while the ring has data. Once the ring holds 300 ms (`FILL_MS`,
+the 200 ms prefill and a margin), the decoder decodes its chunks at 80, below the UI and mediad
+(90) and above Java's VM (50): after a new track or a seek, the rest of the 2 s fill would
+otherwise hold back the UI for as long as it takes (0.35-0.55 s in the emulator, about 0.4 s of
+ARM time for a 44.1 kHz MP3 on the phone), and the screen showed the new song well after it was
+heard. Only the decoding drops: the lock is taken and held at 160, since without priority
+inheritance (not configured) the output thread would wait on it behind the UI, and the output
+thread raises a chunk still being decoded at 80 as soon as the ring falls under 300 ms. The service thread needs the decoders'
 stack because `dec_open()` and `dec_seek()` run on it: with 6 KB, opening a Vorbis file
 overflowed into the thread's TLS (found in the emulator).
 

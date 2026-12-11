@@ -8,6 +8,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include <platform/lagtrace.h>
+
 #include "ui/core.h"
 #include "ui/port.h"
 
@@ -17,6 +19,8 @@ static char printed_path[96];
 
 void ui_changed(void) {
 	dirty = true;
+	if (LAG_MARKED(LAG_NOW_IN))
+		LAG_MARK(LAG_UPDATE);
 }
 
 void ui_core_init(void) {

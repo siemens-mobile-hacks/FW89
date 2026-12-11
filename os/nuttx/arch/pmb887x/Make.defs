@@ -59,7 +59,7 @@ CHIP_CSRCS += flashmap.c
 CHIP_CSRCS += cfi.c
 cfi$(OBJEXT): CFLAGS += -fno-tree-loop-distribute-patterns -mlong-calls
 endif
-CHIP_CSRCS += hal_os.c
+CHIP_CSRCS += hal_os.c lagtrace.c
 # The resolver's name servers for services (platform/net.h), the one place with NuttX's headers.
 CHIP_CSRCS += net.c
 CHIP_CSRCS += input.c input_core.c names.c board.c

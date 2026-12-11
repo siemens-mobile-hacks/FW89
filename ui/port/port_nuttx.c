@@ -18,6 +18,7 @@
 #include <bus/bus.h>
 #include <platform/display.h>
 #include <platform/input.h>
+#include <platform/lagtrace.h>
 #include <platform/power.h>
 #include <platform/watchdog.h>
 
@@ -40,7 +41,7 @@ static uint16_t buf1[UI_SCREEN_W * BUF_ROWS] __attribute__((section(".sram_noini
 static uint16_t buf2[UI_SCREEN_W * BUF_ROWS] __attribute__((section(".sram_noinit"), aligned(4)));
 
 static sem_t flush_sem;
-static volatile bool flushing;
+static volatile bool flushing, flush_last;
 static int keys_fd = -1;
 static struct bus *bus;
 
@@ -95,12 +96,20 @@ static uint32_t tick_ms(void) {
 static void flush_done(int status, void *arg) {
 	(void)status;
 	flushing = false;
+	if (flush_last && LAG_MARKED(LAG_DRAW))
+		LAG_MARK(LAG_FLUSHED);
 	lv_display_flush_ready(arg);
 	sem_post(&flush_sem);
 }
 
 static void flush_cb(lv_display_t *disp, const lv_area_t *a, uint8_t *px) {
 	flushing = true;
+	flush_last = lv_display_flush_is_last(disp);
+	if (LAG_MARKED(LAG_UPDATE)) {
+		LAG_MARK(LAG_DRAW);
+		if (flush_last)
+			LAG_COUNT_FRAME();
+	}
 	if (display_flush_async(a->x1, a->y1, a->x2, a->y2, (const uint16_t *)px, flush_done, disp) < 0)
 		flush_done(-1, disp);
 }
@@ -119,6 +128,8 @@ static void key_in(const struct input_event *ev) {
 	struct fw89_key k = {.type = ev->type, .role = ev->role, .code = ev->key, .count = ev->value};
 	if (ui_core_paused())
 		return;
+	if (ev->type == INPUT_PRESS)
+		LAG_KEY_IN();
 	if (ui_test.trace)
 		printf("ui: key %s %s\n", input_type_name(ev->type),
 		        ev->role ? input_role_name(ev->role) : input_key_name(ev->key));
@@ -213,6 +224,7 @@ static void *ui_thread(void *arg) {
 			key_in(&ev);
 		bus_in();
 		command_in();
+		LAG_REPORT();
 		if (!ui_core_paused() && !frozen) {
 			ui_core_tick();
 			ui_core_trace();

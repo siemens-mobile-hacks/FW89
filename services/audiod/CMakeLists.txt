@@ -14,7 +14,7 @@ add_library(fw89_audiod STATIC
 	src/service.c
 	src/thread.c
 )
-target_include_directories(fw89_audiod PUBLIC include PRIVATE src)
+target_include_directories(fw89_audiod PUBLIC include PRIVATE src "${FW89_ROOT}/platform/include")
 target_link_libraries(fw89_audiod PUBLIC fw89_audiod_decoder fw89_bus fw89_settings
 	PRIVATE fw89_codec_speexdsp)
 set_target_properties(fw89_audiod PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON

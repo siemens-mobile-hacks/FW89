@@ -18,7 +18,7 @@ add_executable(test_sdk test_sdk.c
 	"${FW89_ROOT}/sdk/src/text.c")
 set_target_properties(test_sdk PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 target_include_directories(test_sdk PRIVATE "${FW89_ROOT}/sdk/include" "${FW89_ROOT}/sdk/src"
-	"${FW89_ROOT}/test/host/lib")
+	"${FW89_ROOT}/test/host/lib" "${FW89_ROOT}/platform/include")
 target_compile_definitions(test_sdk PRIVATE _POSIX_C_SOURCE=200809L)
 target_compile_options(test_sdk PRIVATE -g -O1 ${SDK_WARNINGS} ${SDK_SANITIZE})
 target_link_options(test_sdk PRIVATE ${SDK_SANITIZE})

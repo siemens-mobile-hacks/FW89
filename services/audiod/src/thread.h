@@ -7,11 +7,14 @@
 #include <stddef.h>
 
 /* NuttX priorities (1..255, the UI and the other services run at the default, 100). Output
- * above the reader above the decoder above the service, all above the UI. */
+ * above the reader above the decoder above the service, all above the UI. While the PCM ring
+ * holds enough, the decoder drops to AUDIOD_PRIO_FILL: below the UI and mediad (90), above Java's
+ * VM (50). */
 #define AUDIOD_PRIO_OUTPUT  180
 #define AUDIOD_PRIO_READER  170
 #define AUDIOD_PRIO_DECODE  160
 #define AUDIOD_PRIO_SERVICE 150
+#define AUDIOD_PRIO_FILL    80
 
 /* The decoders need up to 8 KB (Tremor's setup, doc/audiod-decoders.md): the decode thread and
  * the service thread, which opens and seeks tracks, get 16 KB. The reader runs the file systems. */

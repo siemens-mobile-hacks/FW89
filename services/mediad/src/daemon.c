@@ -31,6 +31,7 @@
 #include "audiod/audiod.h"
 #include "bus/bus.h"
 #include "mediad/daemon.h"
+#include <platform/lagtrace.h>
 #include "settings/settings.h"
 #include "storaged/storaged.h"
 #include "tags/tags.h"
@@ -129,6 +130,8 @@ static void op_play(void *ctx, uint32_t track, const char *path, uint32_t start_
 	if (deferred(d, OP_PLAY, track, path, start_ms))
 		return;
 	int err = audiod_client_open(d->bus, path, 0, start_ms, 1, CALL_MS);
+	if (LAG_MARKED(LAG_MEDIAD))
+		LAG_MARK(LAG_OPEN);
 	d->atrack = err ? 0 : audiod_track(d);
 	d->astate = err ? AUDIOD_STOPPED : AUDIOD_PLAYING;
 	d->at_end = d->follow = false;
@@ -145,6 +148,8 @@ static void op_preload(void *ctx, uint32_t track, const char *path) {
 		return;
 	/* A next track that can't be opened is found again when the current one ends. */
 	audiod_client_open(d->bus, path, 1, 0, 1, CALL_MS);
+	if (LAG_MARKED(LAG_MEDIAD))
+		LAG_MARK(LAG_PRELOAD);
 }
 
 static void op_stop(void *ctx) {
@@ -185,6 +190,8 @@ static void ev_now(void *ctx, const struct mediad_now *now) {
 	m.u.now.state = now->state;
 	m.u.now.shuffle = now->shuffle;
 	m.u.now.repeat = now->repeat;
+	if (LAG_MARKED(LAG_MEDIAD))
+		LAG_MARK(LAG_NOW_SENT);
 	bus_publish(d->bus, BUS_TOPIC_MEDIA, MEDIAD_EVT_NOW, &m, sizeof(m));
 }
 
@@ -247,6 +254,7 @@ static void on_end(struct daemon *d, uint32_t track, bool next_started) {
 	if (!d->atrack || track != d->atrack)
 		return;
 	if (next_started) {
+		LAG_START(LAG_AUTO);
 		d->follow = true;
 		mediad_player_event(d->md, MEDIAD_PE_ENDED, 0);
 		return;
@@ -342,6 +350,8 @@ static void request_in(struct daemon *d, const struct bus_msg *m) {
 	memset(&req, 0, sizeof(req));
 	memcpy(&req, m->data, sizeof(req));
 	req.type = m->h.type;
+	if (req.type == MEDIAD_REQ_NEXT || req.type == MEDIAD_REQ_PREV)
+		LAG_MARK(LAG_MEDIAD);
 	if (req.type == MEDIAD_REQ_RESCAN) {
 		scan_start(d);
 		memset(&reply, 0, sizeof(reply));

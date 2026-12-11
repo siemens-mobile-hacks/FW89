@@ -5,6 +5,8 @@
 #include <string.h>
 #include <time.h>
 
+#include <platform/lagtrace.h>
+
 #include "player.h"
 #include "thread.h"
 
@@ -13,6 +15,7 @@
 #define DEC_CHUNK_MAX 2048 /* source frames per dec_decode() */
 #define DEC_CHUNK_OUT 4096 /* stereo frames one decode step may give */
 #define PREFILL_MS    200  /* PCM in the ring before the output starts */
+#define FILL_MS       300  /* below this much PCM in the ring the decoder stays above the UI */
 #define SLOT_NONE     0xFFu
 
 struct track {
@@ -68,6 +71,7 @@ struct player {
 	bool dec_busy; /* a thread is using cur's decoder outside the lock */
 	uint32_t gen;  /* bumped when the ring is flushed; older decode results are dropped */
 	bool dec_done; /* cur decoded to its end and nothing follows */
+	bool dec_fill; /* the decoder decodes a chunk at AUDIOD_PRIO_FILL */
 	int16_t *pcm, *rsout;
 
 	/* The ring: stereo frames; wr and rd count frames since creation. */
@@ -104,6 +108,9 @@ struct player {
 	unsigned int n_ev;
 	struct player_stats st;
 };
+
+/* A track was opened: lagtrace's LAG_RING waits for its first full ring. */
+static bool lag_fill;
 
 static uint32_t now_us(void) {
 	struct timespec ts;
@@ -258,6 +265,25 @@ static void pass_marks(struct player *p) {
 	}
 }
 
+/*
+ * Above FILL_MS of PCM in the ring the decoder decodes below the UI (doc/audiod.md, "Threads"): a
+ * new track's 2 s fill would otherwise hold back the frame that shows it. Only the decoding drops:
+ * the lock is taken and held at AUDIOD_PRIO_DECODE, as without priority inheritance the output
+ * thread would wait on it behind the UI. The output thread raises a chunk that is still being
+ * decoded when the ring runs low. Called with the lock held.
+ */
+static bool dec_fill_start(struct player *p, const struct track *t) {
+	p->dec_fill = p->cfg.priorities && p->wr - p->rd >= (uint64_t)t->out_rate * FILL_MS / 1000;
+	return p->dec_fill;
+}
+
+static void dec_fill_check(struct player *p, unsigned int rate) {
+	if (p->dec_fill && p->wr - p->rd < (uint64_t)rate * FILL_MS / 1000) {
+		p->dec_fill = false;
+		pthread_setschedprio(p->dec_th, AUDIOD_PRIO_DECODE);
+	}
+}
+
 static void flush_ring(struct player *p) {
 	p->gen++;
 	p->wr = p->rd;
@@ -406,6 +432,10 @@ static void *decode_main(void *arg) {
 
 		if (!t || p->dec_done || p->dec_busy ||
 		        ring_free(p) < audiod_resampler_max_out(&t->rs, chunk_frames(t))) {
+			if (lag_fill && t && !p->dec_busy) {
+				lag_fill = false;
+				LAG_MARK(LAG_RING);
+			}
 			pthread_cond_wait(&p->dec_cv, &p->mu);
 			continue;
 		}
@@ -413,12 +443,18 @@ static void *decode_main(void *arg) {
 		size_t out = 0;
 
 		p->dec_busy = true;
+		bool fill = dec_fill_start(p, t);
 		pthread_mutex_unlock(&p->mu);
+		if (fill)
+			pthread_setschedprio(pthread_self(), AUDIOD_PRIO_FILL);
 		long n = dec_decode(t->dec, p->pcm, chunk_frames(t));
 
 		if (n > 0)
 			out = audiod_resample(&t->rs, p->pcm, (size_t)n, p->rsout, DEC_CHUNK_OUT);
+		if (fill)
+			pthread_setschedprio(pthread_self(), AUDIOD_PRIO_DECODE);
 		pthread_mutex_lock(&p->mu);
+		p->dec_fill = false;
 		p->dec_busy = false;
 		pthread_cond_broadcast(&p->busy_cv);
 		p->st.decode_us += now_us() - t0;
@@ -593,6 +629,7 @@ static void *output_main(void *arg) {
 				p->filled = true;
 			if (p->filled && !p->eos && ring_ms < p->st.ring_min_ms)
 				p->st.ring_min_ms = (uint32_t)ring_ms;
+			dec_fill_check(p, rate);
 			pthread_cond_broadcast(&p->dec_cv);
 			bool boundary = (p->eos && p->rd >= p->eos_at);
 
@@ -773,6 +810,7 @@ static int open_current(struct player *p, const char *path, uint32_t start_ms, b
 	play_info_of(t, &m.pi);
 	m.ms = pos;
 	flush_ring(p);
+	lag_fill = true;
 	add_mark(p, &m);
 	pass_marks(p);
 	p->state = play ? AUDIOD_PLAYING : AUDIOD_PAUSED;

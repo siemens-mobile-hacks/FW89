@@ -16,9 +16,15 @@ Two instances, one after the other:
     the Music screens with screenshot goldens (test/emu/<board>/goldens/player-*.png,
     --update-goldens writes them) and ends in the card's folder; then (EL71: on a headset) its
     track is played with the centre key, must play to its end and be found in the capture.
+  - lag: no card. Now playing on the first sample, then Right (next) LAG_PRESSES times: each
+    press's "lag:" line (platform/lagtrace.h, the phone's STM clock) must show the new song's
+    frame on the panel within LAG_MAX_MS of the key, at most LAG_AFTER_PLAYING_MS after audiod's
+    PLAYING event for the new track, before audiod's decoder first filled its ring (that fill
+    runs below the UI, doc/audiod.md), and at most one full rebuild of the screen (Music changes
+    it in place when only the song changed).
 
   test/emu/player_test.py --board el71|s75 [--base FLASH] [--name N] [--no-build]
-                          [--update-goldens] [--only play|ui]
+                          [--update-goldens] [--only play|ui|lag]
 """
 import argparse
 import hashlib
@@ -58,6 +64,10 @@ LOSSY, LOSSY_RATE, LOSSY_MIN = {'mp3', 'm4a', 'ogg'}, 32000, 0.93
 # The S75's loudspeaker graph is a band-pass (doc/audiod.md) that a 64-tap fit follows only
 # roughly on music (0.92-0.995); audiod_test checks its pipeline with noise in the passband.
 S75_MIN = 0.9
+LAG_PRESSES = 3
+LAG_MAX_MS = 1000
+LAG_AFTER_PLAYING_MS = 150
+LAG_LINE = re.compile(r'lag: next ([^\r\n]*) ms rebuilds (\d+) frames (\d+)')
 
 
 def run(cmd, **kw):
@@ -259,6 +269,64 @@ def ui_run(a, flash, card, refs, failures):
                   tail)
 
 
+def lag_steps(text):
+    """The step times of a "lag:" line (None for a step that didn't happen) and its rebuilds."""
+    m = LAG_LINE.search(text)
+    if not m:
+        return None, None
+    f = m.group(1).split()
+    return {f[i]: None if f[i + 1] == '-' else float(f[i + 1]) for i in range(0, len(f), 2)}, \
+        int(m.group(2))
+
+
+def lag_run(a, flash, failures):
+    """Next in Now playing: the new song on the panel together with the start of its playback."""
+    name = f'{a.name}-lag'
+    ph = Phone(name, a.board)
+    log = ROOT / 'build/run' / name / 'serial.log'
+    try:
+        if not start(name, a.board, flash):
+            failures.append('lag: no "fw89_main: ui" at boot')
+            return
+        if not ph.wait_library(LAG_PRESSES + 1):
+            failures.append('lag: no library')
+            return
+        for role in ('soft_left', 'center', 'center'):  # Music, Songs, the first song
+            ph.key(role)
+            time.sleep(1.5)
+        time.sleep(2)
+        for i in range(LAG_PRESSES):
+            mark = len(log.read_bytes())
+            ph.key('right')
+            deadline, text = time.monotonic() + 30, ''
+            while time.monotonic() < deadline and not LAG_LINE.search(text):
+                time.sleep(0.2)
+                text = log.read_bytes()[mark:].decode(errors='replace')
+            steps, rebuilds = lag_steps(text)
+            if not steps:
+                failures.append(f'lag: press {i + 1}: no "lag: next" line')
+                continue
+            print(f'lag: press {i + 1}: {LAG_LINE.search(text).group(0)}')
+            flushed, playing, ring = steps.get('flushed'), steps.get('playing'), steps.get('ring')
+            if flushed is None or playing is None:
+                failures.append(f'lag: press {i + 1}: no new frame or no playback ({steps})')
+                continue
+            if flushed > LAG_MAX_MS:
+                failures.append(f'lag: press {i + 1}: the new song shown {flushed} ms after the '
+                                f'key (max {LAG_MAX_MS})')
+            if flushed > playing + LAG_AFTER_PLAYING_MS:
+                failures.append(f'lag: press {i + 1}: the new song shown {flushed - playing:.1f} '
+                                f'ms after its playback started (max {LAG_AFTER_PLAYING_MS})')
+            if ring is not None and ring < flushed:
+                failures.append(f'lag: press {i + 1}: the frame waited for the decoder\'s ring '
+                                f'(full at {ring}, shown at {flushed} ms)')
+            if rebuilds > 1:
+                failures.append(f'lag: press {i + 1}: {rebuilds} rebuilds of Now playing')
+            time.sleep(2)
+    finally:
+        at.emu('stop', name)
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument('--board', required=True, choices=['el71', 's75'])
@@ -268,7 +336,7 @@ def main():
                    help='use the existing image and host tools (build/host)')
     p.add_argument('--update-goldens', action='store_true',
                    help='write the walk\'s screenshots as the goldens')
-    p.add_argument('--only', choices=['play', 'ui'], help='run one of the two instances')
+    p.add_argument('--only', choices=['play', 'ui', 'lag'], help='run one of the instances')
     a = p.parse_args()
     a.name = a.name or f'player-test-{a.board}'
     base = a.base or os.environ.get(f'FW89_FULLFLASH_{a.board.upper()}')
@@ -294,6 +362,8 @@ def main():
         play_run(a, flash, refs, failures)
     if a.only in (None, 'ui'):
         ui_run(a, flash, card, {**refs, **card_refs}, failures)
+    if a.only in (None, 'lag'):
+        lag_run(a, flash, failures)
     for f in failures:
         print(f'FAIL {a.board}: {f}')
     print(f'{"PASS" if not failures else "FAIL"} {a.board}: player-test')

@@ -1155,6 +1155,24 @@ above, `key ROLE[:long]` presses a key by role (or `0`–`9`, `star`, `hash`), `
   [--update-goldens]`, which also checks the lock on the trace lines, the widget's play/pause on
   the WAV capture and the wallpaper over a reset.
 
+**Key-to-screen latency** (debug builds on the phones, `platform/lagtrace.h`): after Right or
+Left in Music's Now playing, and after a gapless change to the next track, the UI prints one
+line with the STM times (ms) of each step, from the key's arrival at the UI thread (`auto`: from
+mediad's receipt of audiod's END) to the frame on the panel:
+
+```
+lag: next key 0.0 call 0.0 mediad 0.0 now_sent 0.3 reply 0.4 now_in 0.4 song 0.6 cover - update 1.0 draw 80.5 flushed 90.9 open 90.1 preload 378.9 playing 90.1 ring 359.3 ms rebuilds 0 frames 1
+```
+
+`call`/`reply`: the app's `fw89_media_next()`; `mediad`, `now_sent`: mediad took the request and
+published the NOW event; `now_in`: the UI got it; `song`, `cover`: the reads of the index and the
+thumbnail pack; `update`: Music changed the screen; `draw`, `flushed`: the first and the last area
+of the next frame left for the panel; `open`, `preload`: mediad's two audiod opens returned;
+`playing`: the UI got audiod's PLAYING state of the new track; `ring`: audiod's decoder found its
+PCM ring full the first time. `rebuilds` counts full rebuilds of the screen, `frames` the frames
+sent after the update. A step that didn't happen within 3 s is `-`. `test/emu/player_test.py
+--only lag` checks the line.
+
 `key-log` lines name keys by boardgen's (the bsp's) names and roles by FW89's (`-` for none).
 Slider levels are hex, bit n = `fw89_board_slider_gpio[n]` high. At boot the input driver logs
 `input: END held at start, ignored until released` when END is down, and `input: END released`

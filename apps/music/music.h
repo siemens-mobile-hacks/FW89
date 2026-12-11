@@ -36,8 +36,15 @@ struct music {
 	bool loose;
 	uint32_t loose_track;
 	char loose_path[512];
-	/* Now playing's elements, valid while it is in front. */
-	fw89_el el_pos, el_bar;
+	/* The song changed: play still describes audiod's track old_track, the one before. */
+	bool switching;
+	uint32_t old_track;
+	/* audiod went on to a new track (gapless) before mediad announced its song. */
+	bool track_ahead;
+	/* Now playing's elements, valid while it is in front, and what they were built for. */
+	fw89_el el_pos, el_bar, el_dur, el_of, el_fmt, el_title, el_artist, el_album, el_img;
+	int built_edge; /* the cover's edge, 0 for the placeholder */
+	uint8_t built_shuffle, built_repeat;
 	uint32_t cover_key;
 	int cover_edge;
 	uint16_t *cover; /* player size, square */

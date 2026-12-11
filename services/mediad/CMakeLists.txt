@@ -32,7 +32,7 @@ add_library(fw89_mediad_daemon STATIC src/daemon.c)
 target_link_libraries(fw89_mediad_daemon PUBLIC fw89_mediad fw89_bus PRIVATE fw89_audiod
 	fw89_settings)
 target_include_directories(fw89_mediad_daemon PRIVATE src
-	"${FW89_ROOT}/services/storaged/include")
+	"${FW89_ROOT}/services/storaged/include" "${FW89_ROOT}/platform/include")
 set_target_properties(fw89_mediad_daemon PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON
 	C_EXTENSIONS OFF)
 target_compile_definitions(fw89_mediad_daemon PRIVATE _POSIX_C_SOURCE=200809L)

@@ -319,12 +319,14 @@ void mediad_player_event(struct mediad *md, enum mediad_player_event ev, uint32_
 			md->position_ms = 0;
 			if (up == MDX_NONE) {
 				md->state = MEDIAD_STOPPED;
+				md_notify_now(md);
 			} else {
-				/* The player went on to the preloaded track by itself. */
+				/* The player went on to the preloaded track by itself. The new song is announced
+				 * first: preloading the one after it opens a file. */
 				md->cur = up;
+				md_notify_now(md);
 				preload(md);
 			}
-			md_notify_now(md);
 			break;
 		case MEDIAD_PE_FAILED:
 			up = md->cur + 1 < md->qlen            ? md->cur + 1

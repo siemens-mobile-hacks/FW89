@@ -124,7 +124,7 @@ emu_tests() {
 	emu_test flac-dsp el71 '^(time|sine|tone|vol|FAIL|PASS)' test/emu/flac_dsp_test.py --no-build
 	# T5.4 player: every built-in sample from the idle screen against the host render, the Music
 	# walk against test/emu/<board>/goldens/player-*.png, a card's track
-	emu_test player 'el71 s75' '^(play|ui|card|0[1-6]-|FAIL|PASS)' test/emu/player_test.py --no-build
+	emu_test player 'el71 s75' '^(play|ui|card|lag|0[1-6]-|FAIL|PASS)' test/emu/player_test.py --no-build
 	# T6.1 idle screen, menu and keypad lock: test/ui/idle.walk and test/emu/idle-apps.walk against
 	# test/emu/<board>/goldens/idle-*.png (every app from the menu and back), the lock's event log,
 	# the idle widget's play/pause on the WAV capture, the user wallpaper

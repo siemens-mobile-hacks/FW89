@@ -21,6 +21,8 @@
 #include <fw89/media.h>
 #include <fw89/ui.h>
 
+#include <platform/lagtrace.h>
+
 #include "sdk_port.h"
 
 #define CALL_MS 3000
@@ -238,6 +240,8 @@ int fw89_media_song(uint32_t id, struct fw89_song *out) {
 	name_of(MDX_T_ARTISTS, t.artist, out->artist, sizeof(out->artist));
 	name_of(MDX_T_ALBUMS, t.album, out->album, sizeof(out->album));
 	name_of(MDX_T_GENRES, t.genre, out->genre, sizeof(out->genre));
+	if (LAG_MARKED(LAG_NOW_IN))
+		LAG_MARK(LAG_SONG);
 	return 0;
 }
 
@@ -335,6 +339,8 @@ int fw89_media_cover(uint32_t cover, int size, uint16_t *px, size_t cap_px) {
 	if (!(mask & (1u << want)))
 		return 0;
 	int edge = mdt_get(&thumbs, cover, want, px, cap_px);
+	if (LAG_MARKED(LAG_SONG))
+		LAG_MARK(LAG_COVER);
 	return edge > 0 ? edge : (edge == MDT_ERR_MISSING ? 0 : -EIO);
 }
 
@@ -397,11 +403,17 @@ int fw89_media_play_pause(void) {
 }
 
 int fw89_media_next(void) {
-	return sdk_media_call(MEDIAD_REQ_NEXT, NULL, NULL);
+	LAG_START(LAG_NEXT);
+	int err = sdk_media_call(MEDIAD_REQ_NEXT, NULL, NULL);
+	LAG_MARK(LAG_REPLY);
+	return err;
 }
 
 int fw89_media_prev(void) {
-	return sdk_media_call(MEDIAD_REQ_PREV, NULL, NULL);
+	LAG_START(LAG_PREV);
+	int err = sdk_media_call(MEDIAD_REQ_PREV, NULL, NULL);
+	LAG_MARK(LAG_REPLY);
+	return err;
 }
 
 int fw89_media_jump(uint32_t pos) {

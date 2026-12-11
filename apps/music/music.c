@@ -104,6 +104,7 @@ static void load_song(struct music *m) {
 static void refresh(struct music *m) {
 	fw89_media_now(&m->now);
 	fw89_audio_state(&m->play);
+	m->switching = m->track_ahead = false;
 	load_song(m);
 	fw89_app_keep_running(m->app, m->play.state == FW89_PLAY_PLAYING);
 }
@@ -111,19 +112,68 @@ static void refresh(struct music *m) {
 /* --- Now playing ---------------------------------------------------------------------------- */
 
 static uint32_t elapsed(const struct music *m) {
+	if (m->switching)
+		return 0;
 	return m->play.state != FW89_PLAY_STOPPED ? m->play.position_ms : m->now.position_ms;
 }
 
 static uint32_t duration(const struct music *m) {
-	return m->play.state != FW89_PLAY_STOPPED && m->play.duration_ms ? m->play.duration_ms
-	                                                                 : m->song.duration_ms;
+	return !m->switching && m->play.state != FW89_PLAY_STOPPED && m->play.duration_ms
+	               ? m->play.duration_ms
+	               : m->song.duration_ms;
+}
+
+/* In thousandths, so the bar's maximum stays when the song changes in place. */
+static unsigned bar_value(const struct music *m) {
+	uint32_t d = duration(m), e = elapsed(m);
+	return d ? (unsigned)((uint64_t)(e < d ? e : d) * 1000u / d) : 0;
+}
+
+static void format_text(const struct music *m, char *buf, size_t len) {
+	if (m->song.bitrate_kbps)
+		snprintf(buf, len, "%s · %uk", fw89_media_format_name(m->song.format),
+		        (unsigned)m->song.bitrate_kbps);
+	else
+		snprintf(buf, len, "%s", fw89_media_format_name(m->song.format));
+}
+
+static void now_times(struct music *m, fw89_screen *s) {
+	char buf[16];
+	music_mmss(buf, sizeof(buf), elapsed(m));
+	fw89_el_set_text(s, m->el_pos, buf);
+	fw89_el_set_value(s, m->el_bar, bar_value(m));
+	music_mmss(buf, sizeof(buf), duration(m));
+	fw89_el_set_text(s, m->el_dur, buf);
+}
+
+/*
+ * Another song with the elements Now playing has: changed in place, a fraction of the time of a
+ * rebuild, which holds back the frame and the deferred start of the track alike. Returns false
+ * when the screen must be built again.
+ */
+static bool now_update(struct music *m, fw89_screen *s, bool cover_changed) {
+	char buf[80];
+	int edge = m->cover_edge > 0 ? m->cover_edge : 0;
+	if (m->el_fmt < 0 || !m->have_song || m->loose || edge != m->built_edge ||
+	        m->now.shuffle != m->built_shuffle || m->now.repeat != m->built_repeat)
+		return false;
+	fw89_el_set_text(s, m->el_of, music_of_n(buf, sizeof(buf), m->now.pos + 1, m->now.len));
+	format_text(m, buf, sizeof(buf));
+	fw89_el_set_text(s, m->el_fmt, buf);
+	fw89_el_set_text(s, m->el_title, m->song.title);
+	fw89_el_set_text(s, m->el_artist, music_or(m->song.artist, "music.unknown_artist"));
+	fw89_el_set_text(s, m->el_album, music_or(m->song.album, "music.unknown_album"));
+	if (edge && cover_changed)
+		fw89_el_refresh(s, m->el_img);
+	now_times(m, s);
+	return true;
 }
 
 static void now_build(fw89_screen *s) {
 	struct music *m = music_of(s);
 	char buf[80], key[32];
 	music_built(s, MK_NOW);
-	m->el_pos = m->el_bar = -1;
+	m->el_pos = m->el_bar = m->el_dur = m->el_of = m->el_fmt = -1;
 	if (!m->have_song) {
 		fw89_empty(s, FW89_ICON_MUSIC_NOTES, fw89_tr("ui.nothing_playing"),
 		        fw89_tr("music.nothing_hint"));
@@ -133,7 +183,10 @@ static void now_build(fw89_screen *s) {
 	fw89_el root = fw89_panel(s, FW89_GAP_M);
 	fw89_el top = fw89_el_box(s, root, FW89_EL_ROW | FW89_EL_FILL, FW89_GAP_L);
 	int cs = m->cover_edge > 0 ? m->cover_edge : fw89_ui_size(FW89_SIZE_COVER_PLAYER);
-	fw89_el_image(s, top, 0, m->cover_edge > 0 ? m->cover : NULL, cs, cs, cs);
+	m->built_edge = m->cover_edge > 0 ? m->cover_edge : 0;
+	m->built_shuffle = m->now.shuffle;
+	m->built_repeat = m->now.repeat;
+	m->el_img = fw89_el_image(s, top, 0, m->cover_edge > 0 ? m->cover : NULL, cs, cs, cs);
 	fw89_el meta = fw89_el_box(s, top, FW89_EL_GROW | FW89_EL_FILL, FW89_GAP_XS);
 	if (m->loose) {
 		/* No queue and no tags: the file's type in place of the position, format and rate. */
@@ -143,14 +196,10 @@ static void now_build(fw89_screen *s) {
 			*c = (char)toupper((unsigned char)*c);
 		fw89_el_text(s, meta, 0, FW89_TEXT_CAPTION, FW89_C_TEXT3, buf);
 	} else {
-		fw89_el_text(s, meta, 0, FW89_TEXT_CAPTION, FW89_C_TEXT2,
+		m->el_of = fw89_el_text(s, meta, 0, FW89_TEXT_CAPTION, FW89_C_TEXT2,
 		        music_of_n(buf, sizeof(buf), m->now.pos + 1, m->now.len));
-		if (m->song.bitrate_kbps)
-			snprintf(buf, sizeof(buf), "%s · %uk", fw89_media_format_name(m->song.format),
-			        (unsigned)m->song.bitrate_kbps);
-		else
-			snprintf(buf, sizeof(buf), "%s", fw89_media_format_name(m->song.format));
-		fw89_el_text(s, meta, 0, FW89_TEXT_CAPTION, FW89_C_TEXT3, buf);
+		format_text(m, buf, sizeof(buf));
+		m->el_fmt = fw89_el_text(s, meta, 0, FW89_TEXT_CAPTION, FW89_C_TEXT3, buf);
 	}
 	fw89_el icons = fw89_el_box(s, meta, FW89_EL_ROW, FW89_GAP_M);
 	fw89_el_icon(s, icons, 0, FW89_ICON_SHUFFLE | (m->now.shuffle ? FW89_ICON_FILL : 0),
@@ -166,20 +215,20 @@ static void now_build(fw89_screen *s) {
 	fw89_el_text(s, eq, 0, FW89_TEXT_CAPTION, FW89_C_TEXT2, eq_name(m->play.eq, key, sizeof(key)));
 
 	fw89_el tx = fw89_el_box(s, root, FW89_EL_FILL, FW89_GAP_0);
-	fw89_el_text(s, tx, FW89_EL_DATA, FW89_TEXT_TITLE, FW89_C_TEXT, m->song.title);
-	fw89_el_text(s, tx, FW89_EL_DATA, FW89_TEXT_BODY, FW89_C_TEXT,
+	m->el_title = fw89_el_text(s, tx, FW89_EL_DATA, FW89_TEXT_TITLE, FW89_C_TEXT, m->song.title);
+	m->el_artist = fw89_el_text(s, tx, FW89_EL_DATA, FW89_TEXT_BODY, FW89_C_TEXT,
 	        music_or(m->song.artist, "music.unknown_artist"));
-	fw89_el_text(s, tx, FW89_EL_DATA, FW89_TEXT_CAPTION, FW89_C_TEXT2,
+	m->el_album = fw89_el_text(s, tx, FW89_EL_DATA, FW89_TEXT_CAPTION, FW89_C_TEXT2,
 	        music_or(m->song.album, "music.unknown_album"));
 	fw89_el_box(s, root, FW89_EL_GROW, FW89_GAP_0);
 
 	fw89_el pg = fw89_el_box(s, root, FW89_EL_FILL, FW89_GAP_XS);
-	m->el_bar = fw89_el_bar(s, pg, FW89_EL_FILL, 0, elapsed(m), duration(m));
+	m->el_bar = fw89_el_bar(s, pg, FW89_EL_FILL, 0, bar_value(m), 1000);
 	fw89_el times = fw89_el_box(s, pg, FW89_EL_ROW | FW89_EL_FILL, FW89_GAP_0);
 	music_mmss(buf, sizeof(buf), elapsed(m));
 	m->el_pos = fw89_el_text(s, times, FW89_EL_GROW, FW89_TEXT_CAPTION, FW89_C_TEXT2, buf);
 	music_mmss(buf, sizeof(buf), duration(m));
-	fw89_el_text(s, times, 0, FW89_TEXT_CAPTION, FW89_C_TEXT2, buf);
+	m->el_dur = fw89_el_text(s, times, 0, FW89_TEXT_CAPTION, FW89_C_TEXT2, buf);
 	fw89_softkeys(s, fw89_tr("ui.options"),
 	        m->play.state == FW89_PLAY_PLAYING ? FW89_ICON_PAUSE : FW89_ICON_PLAY,
 	        fw89_tr("ui.back"));
@@ -193,6 +242,18 @@ static void volume_step(int d) {
 		v--;
 	fw89_audio_set_volume(v);
 	fw89_hud(v, FW89_VOLUME_MAX);
+}
+
+static void begin_switch(struct music *m) {
+	m->switching = m->play.state != FW89_PLAY_STOPPED;
+	m->old_track = m->play.track;
+	m->track_ahead = false;
+}
+
+static void switch_song(struct music *m, bool next) {
+	begin_switch(m);
+	if ((next ? fw89_media_next() : fw89_media_prev()) < 0)
+		m->switching = false;
 }
 
 static void options(fw89_screen *s, unsigned focus);
@@ -271,12 +332,9 @@ static bool now_key(fw89_screen *s, const struct fw89_key *k) {
 				fw89_media_play_pause();
 			return true;
 		case FW89_ROLE_LEFT:
-			if (press)
-				fw89_media_prev();
-			return true;
 		case FW89_ROLE_RIGHT:
 			if (press)
-				fw89_media_next();
+				switch_song(m, k->role == FW89_ROLE_RIGHT);
 			return true;
 		case FW89_ROLE_SOFT_LEFT:
 			if (press)
@@ -397,7 +455,12 @@ static void on_event(const struct fw89_event *ev, void *ctx) {
 		uint8_t was = m->play.state, eq = m->play.eq;
 		bool was_loose = m->loose;
 		uint32_t was_ms = m->song.duration_ms;
+		uint32_t track_was = m->play.track;
 		m->play = ev->u.playback;
+		if (m->switching && (m->play.track != m->old_track || m->play.state == FW89_PLAY_STOPPED))
+			m->switching = false;
+		else if (m->play.track != track_was)
+			m->track_ahead = true;
 		fw89_app_keep_running(m->app, m->play.state == FW89_PLAY_PLAYING);
 		if (m->loose_path[0])
 			load_song(m);
@@ -408,19 +471,23 @@ static void on_event(const struct fw89_event *ev, void *ctx) {
 			fw89_screen_rebuild(f);
 			return;
 		}
-		char buf[16];
-		music_mmss(buf, sizeof(buf), elapsed(m));
-		fw89_el_set_text(f, m->el_pos, buf);
-		fw89_el_set_value(f, m->el_bar, elapsed(m));
+		now_times(m, f);
 		return;
 	}
 	if (ev->type != FW89_EV_MEDIA)
 		return;
+	if (ev->u.media.now.song != m->now.song && ev->u.media.now.song != FW89_MEDIA_NONE &&
+	        !m->switching && !m->track_ahead)
+		begin_switch(m);
+	m->track_ahead = false;
 	m->now = ev->u.media.now;
 	if (ev->u.media.library)
 		m->cover_edge = -1;
+	uint32_t cover_was = m->cover_key;
 	load_song(m);
 	if (!f)
+		return;
+	if (on_now && !ev->u.media.library && now_update(m, f, m->cover_key != cover_was))
 		return;
 	if (on_now || m->front_kind == MK_QUEUE ||
 	        (ev->u.media.library && m->front_kind != MK_EQ && m->front_kind != MK_INFO))
@@ -435,7 +502,7 @@ static int music_create(fw89_app *app) {
 	m->app = app;
 	m->cover = malloc((size_t)(cs * cs) * sizeof(uint16_t));
 	m->cover_edge = -1;
-	m->el_pos = m->el_bar = -1;
+	m->el_pos = m->el_bar = m->el_dur = m->el_of = m->el_fmt = -1;
 	fw89_app_set_data(app, m);
 	m->sub = fw89_subscribe(
 	        app, FW89_EV_MASK(FW89_EV_PLAYBACK) | FW89_EV_MASK(FW89_EV_MEDIA), on_event, m);

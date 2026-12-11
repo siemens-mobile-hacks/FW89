@@ -12,6 +12,7 @@
 #include <fw89/audio.h>
 #include <fw89/bus.h>
 #include <fw89/media.h>
+#include <platform/lagtrace.h>
 #include <powerd/powerd.h>
 
 #include "ui/core.h"
@@ -410,6 +411,8 @@ void fw89_screen_rebuild(fw89_screen *s) {
 	ui_screen_unbuild(s);
 	ui_screen_build(s);
 	ui_changed();
+	if (LAG_MARKED(LAG_NOW_IN))
+		LAG_COUNT_REBUILD();
 }
 
 void *fw89_screen_ctx(fw89_screen *s) {
