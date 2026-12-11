@@ -21,7 +21,9 @@ writes every flash change back to the copy), loaded by the bsp's boot.sh over th
     30 s (`fw89 time` twice, doc/hw/timers.md fact 9); a directory card (emulator vvfat)
     mounted read-write, its file listed, a 64 KiB file written, read back, renamed, read back
     under the new name and deleted, and the directory's original files unchanged afterwards
-    (vvfat may keep the deleted one, doc/emu-gaps/2026-12-10-vvfat-delete-needs-next-write.md).
+    (vvfat may keep the deleted one, doc/emu-gaps/2026-12-10-vvfat-delete-needs-next-write.md);
+    a MIDI file from the card plays to its end, with the stock firmware's own MIDI bank found in
+    the flash ("dsp: MIDI bank at ... (stock)", D75).
     With --card mmc the same files are on a FAT image presented as an MMC card (QEMU's eMMC
     model, doc/emu-gaps/2026-12-06-no-mmc-card.md), which must be identified as "mmc" at 12 MHz,
     pass fsck.vfat -n afterwards and hold its original files and nothing else: the owner's
@@ -81,6 +83,7 @@ sys.path.insert(0, str(ROOT / 'tools/emu'))
 import audio  # noqa: E402
 sys.path.insert(0, str(ROOT / 'test/emu'))
 import obex_test  # noqa: E402
+import midi_test  # noqa: E402
 import numpy as np  # noqa: E402
 
 EMU = [sys.executable, str(ROOT / 'tools/emu/emu.py')]
@@ -110,6 +113,8 @@ REST_PINS = {'el71': (63, 112, 17), 's68': (112, 17)}
 UI_UP = {'el71': r'fw89_main: ui 0', 's75': r'fw89_main: ui -19', 's68': r'fw89_main: ui 0'}
 # The S68 has no card slot (D69): no card steps, and no player (its MP3 is on the card).
 NO_CARD = ('s68',)
+# test/emu/midi_test.py's file, its notes (E5, G5) away from the tone's and the MP3's bands
+MIDI_FILE, MIDI_NOTES = 'ram.mid', ((76, 659.26), (79, 783.99))
 TIME_LINE = r'time: now=(\d+) rtc=(\d+)'
 TIME_SPAN_S = 30  # between the two "fw89 time" lines
 GPTU_HZ = 26000000  # FPI2 on the oscillator, as the emulator models it
@@ -791,6 +796,7 @@ def check_rest(name, board, rundir, serial, failures):
               flush=True)
     else:
         check_player(name, failures)
+        check_midi(name, serial, failures)
     check_tick(name, serial, start, failures)
     check_radio(name, serial, failures)
     if board in ('el71', 's68'):
@@ -986,6 +992,30 @@ def check_player(name, failures):
         failures.append(f'player: /card/{MP3_FILE} did not play to its end ({sorted(states)})')
 
 
+def check_midi(name, serial, failures):
+    """A MIDI file from the card plays to its end through the DSP's synth, with the stock
+    firmware's own bank found in the flash (doc/audiod.md "MIDI", D75)."""
+    if not expect(name, f'fw89 audio play /card/{MIDI_FILE}', r'audio: play -?\d+', failures, 30):
+        return
+    states, deadline = set(), time.monotonic() + 20
+    while time.monotonic() < deadline:
+        r = subprocess.run(EMU + ['serial', name, '--send', r'fw89 audio status\r', '--expect',
+                                  r'audio: status state=[^\r\n]*\r?\n', '--timeout', '15'],
+                           cwd=ROOT, capture_output=True, text=True)
+        m = STATUS.search(r.stdout)
+        if m:
+            states.add(m.group(1))
+            if m.group(1) == 'stopped' and 'playing' in states:
+                break
+        time.sleep(0.5)
+    bank = re.search(r'dsp: MIDI bank at [^\r\n]*', serial.read_text(errors='replace'))
+    print(f'midi: {bank.group(0) if bank else "no bank"}; states {sorted(states)}', flush=True)
+    if not bank or '(stock)' not in bank.group(0):
+        failures.append('midi: the stock firmware\'s bank was not found')
+    if 'playing' not in states or 'stopped' not in states:
+        failures.append(f'midi: /card/{MIDI_FILE} did not play to its end ({sorted(states)})')
+
+
 def band(x, rate, freq, width=50.0):
     """X with only FREQ +- WIDTH Hz left: the WAV has no gaps between streams (QEMU writes only
     while one is open), so the tone and the MP3 follow each other directly."""
@@ -1032,6 +1062,7 @@ def run_payload(a, payload_kind, failures):
             shutil.rmtree(card)
         card.mkdir(parents=True)
         (card / CARD_FILE).write_bytes(CARD_TEXT)
+        (card / MIDI_FILE).write_bytes(midi_test.test_mid(MIDI_NOTES))
         subprocess.run(['ffmpeg', '-nostdin', '-v', 'error', '-y', '-f', 'lavfi', '-i',
                         f'sine=frequency={MP3_HZ}:sample_rate=44100:duration={MP3_SECONDS}',
                         '-ac', '2', '-c:a', 'libmp3lame', '-b:a', '128k', card / MP3_FILE],

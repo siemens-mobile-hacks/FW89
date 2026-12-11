@@ -224,7 +224,8 @@ path.
 - **The bank**: the stock region's `midi-bank` entry, which `tools/fw89.py flash
   --stock-midi-bank` copies from the owner's fullflash (off by default). On a RAM boot the
   stock firmware is still in the flash, and the bank is found there by content (the table's
-  first words, then its SHA-256). Without a bank a MIDI track fails to open
+  first words, then its SHA-256; 256 ms on the EL71 in the emulator, once, at the first MIDI
+  track). Without a bank a MIDI track fails to open
   (`AUDIOD_AT_OPEN`, -ENOENT).
 - **The player**: a MIDI track is a track like the others for the bus (state, position,
   duration, `format` `TAGS_FMT_MIDI`, seek, pause, volume steps through the DSP and the PMIC),
