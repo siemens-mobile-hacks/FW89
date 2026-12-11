@@ -54,6 +54,14 @@ static uint32_t bus_read32(uint32_t off) {
 	return MMIO32(MMICIF_MMAP_BASE + off);
 }
 
+static void bus_write8(uint32_t off, uint8_t value) {
+	*(volatile uint8_t *)(MMICIF_MMAP_BASE + off) = value;
+}
+
+static uint8_t bus_read8(uint32_t off) {
+	return *(volatile uint8_t *)(MMICIF_MMAP_BASE + off);
+}
+
 static const struct w2182_io io = {
         .pin_config = hal_gpio_config,
         .pin_write = hal_gpio_write,
@@ -64,16 +72,33 @@ static const struct w2182_io io = {
         .bus_read16 = bus_read16,
         .bus_write32 = bus_write32,
         .bus_read32 = bus_read32,
+        .bus_write8 = bus_write8,
+        .bus_read8 = bus_read8,
         .sleep_ms = hal_msleep,
         .time_us = hal_time_us,
 };
 
 static bool chip_ok;
 static bool flash_held_off;
+static bool bypassed;
+
+/* After writes the stock makes before its GPIO block: GPIO3 must still read as held low. */
+static int recheck_flash(uint32_t *gpio_0_15) {
+	uint32_t lo = 0;
+	int ret = w2182_seq_read(&io, HAL_W2182_REG_GPIO_0_15, &lo);
+
+	if (gpio_0_15)
+		*gpio_0_15 = lo;
+	if (ret == 0 && (lo & (HAL_W2182_GPIO3_OE | HAL_W2182_GPIO3_LEVEL)) != HAL_W2182_GPIO3_OE)
+		ret = -EIO;
+	flash_held_off = flash_held_off && ret == 0;
+	return ret;
+}
 
 int hal_w2182_power_up(uint32_t *id) {
 	/* The reset pulse puts GPIO3 back at its reset state. */
 	flash_held_off = false;
+	bypassed = false;
 	const int ret = w2182_seq_power_up(&io, id);
 	chip_ok = ret == 0;
 	return ret;
@@ -82,6 +107,8 @@ int hal_w2182_power_up(uint32_t *id) {
 int hal_w2182_gpio_safe(uint32_t *gpio_0_15, uint32_t *gpio_16_31) {
 	if (!chip_ok)
 		return -ENODEV;
+	if (bypassed)
+		return -EBUSY;
 	const int ret = w2182_seq_gpio_safe(&io, gpio_0_15, gpio_16_31);
 	flash_held_off = ret == 0;
 	return ret;
@@ -94,12 +121,16 @@ bool hal_w2182_flash_held_off(void) {
 int hal_w2182_read(uint32_t reg, uint32_t *value) {
 	if (!chip_ok)
 		return -ENODEV;
+	if (bypassed)
+		return -EBUSY;
 	return w2182_seq_read(&io, reg, value);
 }
 
 int hal_w2182_write(uint32_t reg, uint32_t value) {
 	if (!chip_ok)
 		return -ENODEV;
+	if (bypassed)
+		return -EBUSY;
 #ifdef FW89_RAMBOOT
 	if (!w2182_write_allowed(reg, value)) {
 		hal_log(HAL_LOG_ERR, "w2182: refused 0x%03lx = 0x%08lx (no stock trace)",
@@ -114,7 +145,50 @@ int hal_w2182_write(uint32_t reg, uint32_t value) {
 void hal_w2182_power_down(void) {
 	chip_ok = false;
 	flash_held_off = false;
+	bypassed = false;
 	w2182_seq_power_down(&io);
+}
+
+int hal_w2182_panel_detect(struct hal_w2182_panel *p) {
+	if (!chip_ok)
+		return -ENODEV;
+	if (bypassed)
+		return -EBUSY;
+	int ret = w2182_seq_panel_detect(&io, p);
+	const int check = recheck_flash(&p->gpio_0_15);
+	return ret < 0 ? ret : check;
+}
+
+int hal_w2182_panel_reset_release(void) {
+	if (!chip_ok)
+		return -ENODEV;
+	if (bypassed)
+		return -EBUSY;
+	w2182_seq_panel_reset_release(&io);
+	return recheck_flash(NULL);
+}
+
+int hal_w2182_cli_bypass(unsigned int step) {
+	if (!chip_ok)
+		return -ENODEV;
+	if (bypassed)
+		return -EBUSY;
+	const int ret = w2182_seq_cli_bypass(&io, step);
+	const int check = recheck_flash(NULL);
+	return ret < 0 ? ret : check;
+}
+
+int hal_w2182_bypass(bool on) {
+	if (!chip_ok)
+		return -ENODEV;
+	if (on != bypassed)
+		w2182_seq_bypass(&io, on);
+	bypassed = on;
+	return 0;
+}
+
+bool hal_w2182_bypassed(void) {
+	return bypassed;
 }
 
 int hal_w2182_hold_flash_off(struct hal_w2182_report *r) {
@@ -123,6 +197,7 @@ int hal_w2182_hold_flash_off(struct hal_w2182_report *r) {
 	if (!r)
 		r = &local;
 	flash_held_off = false;
+	bypassed = false;
 	const int ret = w2182_seq_hold_flash_off(&io, r);
 	/* On a failure the sequence powered the chip down. */
 	chip_ok = ret == 0;
@@ -163,6 +238,29 @@ int hal_w2182_write(uint32_t reg, uint32_t value) {
 }
 
 void hal_w2182_power_down(void) {
+}
+
+int hal_w2182_panel_detect(struct hal_w2182_panel *p) {
+	(void)p;
+	return -ENODEV;
+}
+
+int hal_w2182_panel_reset_release(void) {
+	return -ENODEV;
+}
+
+int hal_w2182_cli_bypass(unsigned int step) {
+	(void)step;
+	return -ENODEV;
+}
+
+int hal_w2182_bypass(bool on) {
+	(void)on;
+	return -ENODEV;
+}
+
+bool hal_w2182_bypassed(void) {
+	return false;
 }
 
 int hal_w2182_hold_flash_off(struct hal_w2182_report *r) {

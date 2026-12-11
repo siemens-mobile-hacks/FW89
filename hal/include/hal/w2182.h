@@ -58,7 +58,61 @@ struct hal_w2182_report {
  */
 int hal_w2182_hold_flash_off(struct hal_w2182_report *r);
 
-/* One register through the host bus. -ENODEV before a successful hal_w2182_power_up(). */
+/*
+ * The panel module's strap as the stock reads it through the chip (doc/hw/w2182.md fact 38): two
+ * levels a and b of the chip's register 0x490 bit 18 with the panel port's pins driven two ways.
+ * The stock's panel driver index follows from them; the SGOLD2-side strap of doc/hw/display.md
+ * fact 40 is only for phones whose id read fails.
+ */
+enum hal_w2182_panel_type {
+	HAL_W2182_PANEL_UNKNOWN = -1, /* a = 1, b = 0: the stock logs an error and takes the SSD1286 */
+	HAL_W2182_PANEL_SSD1286 = 0,  /* a = 1, b = 1 */
+	HAL_W2182_PANEL_LR38826A = 1, /* a = 0, b = 1 */
+	HAL_W2182_PANEL_PCF8882 = 2,  /* a = 0, b = 0 */
+};
+
+struct hal_w2182_panel {
+	int type;       /* enum hal_w2182_panel_type */
+	unsigned int a; /* 0x490 bit 18 with 0x48C = 0x80400000 */
+	unsigned int b; /* 0x490 bit 18 with 0x48C = 0x80500000 */
+	uint32_t raw_a; /* the two 0x490 reads */
+	uint32_t raw_b;
+	uint32_t gpio_0_15; /* 0x41C read back afterwards */
+};
+
+/*
+ * The stock's first set-up steps after the id (fact 37) and its chip-side panel strap (fact 38),
+ * which saves the six registers it uses and puts them back; then 0x41C is read again. Returns 0
+ * (p filled, flash still held off), -EIO if GPIO3 no longer reads as an output driven low (then
+ * hal_w2182_flash_held_off() is false), -EBUSY in the pin bypass, -ENODEV without a chip.
+ */
+int hal_w2182_panel_detect(struct hal_w2182_panel *p);
+
+/* The stock's release of the panel's reset through the chip's pin registers (fact 39). */
+int hal_w2182_panel_reset_release(void);
+
+/*
+ * The chip's CLI bypass registers: step 1 the writes of facts 20 and 21 without the port
+ * registers 0x408-0x418 (0x28, 0x18, 0x24, index 5, then 0x7C0 = 0x19 on its reset value 0), step
+ * 2 also the ones the stock makes just before its panel session (fact 41: 0x58 |= 0x200, 0x7C0 |=
+ * 0x60). Not part of FW89's display path: the probe payload tries them if the plain pin bypass
+ * shows nothing. 0x41C is read again afterwards, as in hal_w2182_panel_detect().
+ */
+int hal_w2182_cli_bypass(unsigned int step);
+
+/*
+ * The pin bypass the stock writes the panel through (fact 40). on: host-bus data pins back to
+ * idle and DIF_BYPASS (GPIO 87) high, CLK32 off, then the DIF pins on the DIF (ALT0), so DIF
+ * cycles pass the chip to the panel; the chip's registers can't be reached until it is off again.
+ * off: CLK32 on and the host bus back as at power-up (fact 6). -ENODEV without a chip.
+ */
+int hal_w2182_bypass(bool on);
+bool hal_w2182_bypassed(void);
+
+/*
+ * One register through the host bus. -ENODEV before a successful hal_w2182_power_up(), -EBUSY in
+ * the pin bypass.
+ */
 int hal_w2182_read(uint32_t reg, uint32_t *value);
 int hal_w2182_write(uint32_t reg, uint32_t value);
 

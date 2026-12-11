@@ -56,6 +56,8 @@ struct w2182_io {
 	uint16_t (*bus_read16)(uint32_t off);
 	void (*bus_write32)(uint32_t off, uint32_t value);
 	uint32_t (*bus_read32)(uint32_t off);
+	void (*bus_write8)(uint32_t off, uint8_t value);
+	uint8_t (*bus_read8)(uint32_t off);
 	void (*sleep_ms)(uint32_t ms);
 	uint64_t (*time_us)(void);
 };
@@ -75,5 +77,12 @@ int w2182_seq_gpio_safe(const struct w2182_io *io, uint32_t *gpio_0_15, uint32_t
 void w2182_seq_power_down(const struct w2182_io *io);
 /* hal_w2182_hold_flash_off()'s sequence; r must not be NULL. */
 int w2182_seq_hold_flash_off(const struct w2182_io *io, struct hal_w2182_report *r);
+/* The chip-side panel strap and the panel's reset release (doc/hw/w2182.md facts 37-39). */
+int w2182_seq_panel_detect(const struct w2182_io *io, struct hal_w2182_panel *p);
+void w2182_seq_panel_reset_release(const struct w2182_io *io);
+/* The CLI bypass registers (facts 20, 21 and 41); step 1 or 2 as hal_w2182_cli_bypass(). */
+int w2182_seq_cli_bypass(const struct w2182_io *io, unsigned int step);
+/* Pin bypass on (host bus off, CLK32 off, DIF pins on the DIF) or off (fact 40). */
+void w2182_seq_bypass(const struct w2182_io *io, bool on);
 /* RAM boot writes only the stock's (register, value) pairs (D38). */
 bool w2182_write_allowed(uint32_t reg, uint32_t value);

@@ -45,7 +45,7 @@ if [ -n "${FW89_CHECK_PARALLEL:-}" ] && [ $# -eq 1 ]; then
 	exit 2
 fi
 # RAM-boot HAL tests run on the owner's phone (D38): only suites written for that.
-ram_suites=(test/hal/suites/w2182.c test/hal/suites/w2182_diag.c)
+ram_suites=(test/hal/suites/w2182.c test/hal/suites/w2182_diag.c test/hal/suites/w2182_panel.c)
 if [ $ram = 1 ] && [ $# -gt 1 ]; then
 	for s in "${@:3}"; do
 		if [[ " ${ram_suites[*]} " != *" $s "* ]]; then
@@ -99,6 +99,10 @@ hal_src=(hal/src/boot/head.S hal/src/boot/boot.c hal/src/boot/wdt.c hal/src/boot
 # the bare build, compiled with the platform headers instead of the registers.
 platform_src=(platform/sim/card.c)
 platform_inc=(-Ihal/include -Iplatform/include)
+# The S75 panel payload draws with FW89's SSD1286 driver; it supplies the driver's helpers itself.
+if [[ " $* " == *" test/hal/suites/w2182_panel.c "* ]]; then
+	platform_src+=(platform/display/ssd1286.c)
+fi
 # The NOR driver is left out of RAM-boot payloads: they contain no flash write or erase code.
 if [ $ram = 1 ]; then
 	cflags+=(-DFW89_RAMBOOT=1 -DFW89_BARE_HEARTBEATS="${FW89_BARE_HEARTBEATS:-20}")

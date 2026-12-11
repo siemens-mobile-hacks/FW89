@@ -160,6 +160,10 @@ int hal_dif_panel_strap(void) {
 
 	if (!initialized)
 		return -EINVAL;
+	/* Behind the W2182 these pins reach the chip, not the panel. */
+	const int chip = hal_dif_w2182_panel_strap();
+	if (chip != -ENODEV)
+		return chip;
 	if (xfer.busy || !wait_idle())
 		return -EBUSY;
 	GPIO_PIN(GPIO_DIF_CS1) = PIN_IN;

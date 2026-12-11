@@ -6,11 +6,13 @@
  * driven low (doc/hw/w2182.md); only then may the backlight boost start (D46, hal/light). If that
  * fails the chip is powered down again.
  *
- * With the flash LED held off, DIF_BYPASS (GPIO 87) stays low, the level the stock keeps while
- * it uses the chip (doc/hw/w2182.md fact 16). The chip's own display set-up isn't reproduced yet,
- * so on hardware the DIF's traffic probably doesn't reach the panel. Without a held-off chip
- * RAM boot has no display; flash builds go on with the DIF as the stock does when its id read
- * fails (doc/hw/display.md fact 30), with the chip unpowered and no backlight.
+ * Then the stock's way to the panel (doc/hw/w2182.md facts 37-42): the panel strap read through
+ * the chip, the panel's reset released by the chip, and the pin bypass (DIF_BYPASS high, CLK32
+ * off), in which the DIF's cycles pass the chip to the panel. The stock writes the panel's set-up
+ * that way and then hands the frames to the chip's own display engine, which FW89 doesn't set up:
+ * FW89 stays in the pin bypass and writes the frames through the DIF as well. Without a held-off
+ * chip RAM boot has no display; flash builds go on with the DIF as the stock does when its id
+ * read fails (doc/hw/display.md fact 30), with the chip unpowered and no backlight.
  */
 #include <errno.h>
 
@@ -20,24 +22,63 @@
 
 #include "dif-internal.h"
 
+#ifdef FW89_BOARD_S75
+static const char *const panel_names[] = {"unknown", "ssd1286", "lr38826a", "pcf8882"};
+static int panel_type = -ENODEV;
+
+static int chip_path(void) {
+	struct hal_w2182_report r;
+	struct hal_w2182_panel p = {0};
+
+	if (hal_w2182_hold_flash_off(&r) < 0) {
+		hal_log(HAL_LOG_ERR,
+		        "w2182: flash LED not held off (power-up %d, id 0x%08lx, GPIO set-up %d, "
+		        "0x41C = 0x%08lx): powered down, no backlight",
+		        r.power_up, (unsigned long)r.id, r.gpio, (unsigned long)r.gpio_0_15);
+		return -ENODEV;
+	}
+	hal_log(HAL_LOG_INFO,
+	        "w2182: id 0x%08lx, flash LED held off (0x41C = 0x%08lx, 0x420 = 0x%08lx)",
+	        (unsigned long)r.id, (unsigned long)r.gpio_0_15, (unsigned long)r.gpio_16_31);
+
+	int ret = hal_w2182_panel_detect(&p);
+	if (ret == 0)
+		ret = hal_w2182_panel_reset_release();
+	if (ret == 0)
+		ret = hal_w2182_bypass(true);
+	if (ret < 0) {
+		hal_log(HAL_LOG_ERR, "w2182: panel set-up %d (0x41C = 0x%08lx): powered down, no backlight",
+		        ret, (unsigned long)p.gpio_0_15);
+		hal_w2182_power_down();
+		return -ENODEV;
+	}
+	panel_type = p.type;
+	hal_log(HAL_LOG_INFO,
+	        "w2182: panel strap a %u b %u (0x490 = 0x%08lx, 0x%08lx): %s; pin bypass on", p.a, p.b,
+	        (unsigned long)p.raw_a, (unsigned long)p.raw_b, panel_names[p.type + 1]);
+	return 0;
+}
+#endif
+
 int hal_dif_w2182_start(void) {
 #ifdef FW89_BOARD_S75
-	struct hal_w2182_report r;
-
-	if (hal_w2182_hold_flash_off(&r) == 0) {
-		hal_log(HAL_LOG_INFO,
-		        "w2182: id 0x%08lx, flash LED held off (0x41C = 0x%08lx, 0x420 = 0x%08lx)",
-		        (unsigned long)r.id, (unsigned long)r.gpio_0_15, (unsigned long)r.gpio_16_31);
+	if (chip_path() == 0)
 		return 0;
-	}
-	hal_log(HAL_LOG_ERR,
-	        "w2182: flash LED not held off (power-up %d, id 0x%08lx, GPIO set-up %d, "
-	        "0x41C = 0x%08lx): powered down, no backlight",
-	        r.power_up, (unsigned long)r.id, r.gpio, (unsigned long)r.gpio_0_15);
 #ifdef FW89_RAMBOOT
 	hal_log(HAL_LOG_ERR, "dif: no display without the W2182");
 	return -ENODEV;
 #endif
 #endif
 	return 0;
+}
+
+int hal_dif_w2182_panel_strap(void) {
+#ifdef FW89_BOARD_S75
+	/* The bits hal_dif_panel_strap() would read on a phone without the chip for the same panel. */
+	static const int bits[] = {1, 7, 2, 4};
+
+	if (panel_type != -ENODEV && hal_w2182_bypassed())
+		return bits[panel_type + 1];
+#endif
+	return -ENODEV;
 }

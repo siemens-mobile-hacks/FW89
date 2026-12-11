@@ -80,6 +80,28 @@ static int bus_read(const struct w2182_io *io, uint32_t status, uint32_t reg, ui
 	return ret;
 }
 
+/* Fact 6 (A02AEDC0); out of the pin bypass the clock comes back before GPIO 87 goes low. */
+static void host_bus_on(const struct w2182_io *io, bool clk32) {
+	io->pin_config(W2182_PIN_MM_INT0, CFG_MM_INT0);
+	io->pin_config(W2182_PIN_MM_INT1, CFG_MM_INT1);
+	for (size_t i = 0; i < sizeof(ctrl_pins); i++)
+		io->pin_config(ctrl_pins[i], CFG_BUS_CTRL);
+	io->pin_config(PIN_WAIT, CFG_BUS_WAIT);
+	if (clk32)
+		io->clk32(true);
+	io->pin_write(W2182_PIN_BYPASS, false);
+	io->sleep_ms(W2182_FRAMES_MS(4));
+	for (size_t i = 0; i < sizeof(data_pins); i++)
+		io->pin_config(data_pins[i], CFG_BUS_DATA);
+}
+
+/* Fact 9 (A02AEF98). */
+static void host_bus_off(const struct w2182_io *io) {
+	for (size_t i = 0; i < sizeof(data_pins); i++)
+		io->pin_config(data_pins[i], data_pins[i] == PIN_DIF_D0 ? CFG_IDLE_DIF0 : CFG_IDLE);
+	io->pin_write(W2182_PIN_BYPASS, true);
+}
+
 int w2182_seq_power_up(const struct w2182_io *io, uint32_t *id) {
 	for (size_t i = 0; i < sizeof(power_pins); i++)
 		io->pin_config(power_pins[i], CFG_OUT_LOW);
@@ -91,16 +113,7 @@ int w2182_seq_power_up(const struct w2182_io *io, uint32_t *id) {
 	io->sleep_ms(W2182_FRAMES_MS(4));
 	io->pin_write(W2182_PIN_RESET, true);
 	io->sleep_ms(W2182_FRAMES_MS(4));
-
-	io->pin_config(W2182_PIN_MM_INT0, CFG_MM_INT0);
-	io->pin_config(W2182_PIN_MM_INT1, CFG_MM_INT1);
-	for (size_t i = 0; i < sizeof(ctrl_pins); i++)
-		io->pin_config(ctrl_pins[i], CFG_BUS_CTRL);
-	io->pin_config(PIN_WAIT, CFG_BUS_WAIT);
-	io->pin_write(W2182_PIN_BYPASS, false);
-	io->sleep_ms(W2182_FRAMES_MS(4));
-	for (size_t i = 0; i < sizeof(data_pins); i++)
-		io->pin_config(data_pins[i], CFG_BUS_DATA);
+	host_bus_on(io, false);
 
 	uint32_t value;
 	int ret = bus_read(io, W2182_BUS_STATUS_FW, 0, &value);
@@ -144,9 +157,7 @@ int w2182_seq_gpio_safe(const struct w2182_io *io, uint32_t *gpio_0_15, uint32_t
 }
 
 void w2182_seq_power_down(const struct w2182_io *io) {
-	for (size_t i = 0; i < sizeof(data_pins); i++)
-		io->pin_config(data_pins[i], data_pins[i] == PIN_DIF_D0 ? CFG_IDLE_DIF0 : CFG_IDLE);
-	io->pin_write(W2182_PIN_BYPASS, true);
+	host_bus_off(io);
 
 	io->pin_write(W2182_PIN_RESET, false);
 	io->sleep_ms(W2182_FRAMES_MS(3));
@@ -170,6 +181,131 @@ int w2182_seq_hold_flash_off(const struct w2182_io *io, struct hal_w2182_report 
 		return r->power_up < 0 ? r->power_up : r->gpio;
 	}
 	return 0;
+}
+
+static uint8_t index_read(const struct w2182_io *io, unsigned int index) {
+	io->bus_write16(W2182_BUS_STATUS_ATI, (uint16_t)((index & 0xFu) | ((index & 0x10u) << 3)));
+	return io->bus_read8(W2182_BUS_DATA);
+}
+
+static void index_write(const struct w2182_io *io, unsigned int index, uint8_t value) {
+	io->bus_write16(W2182_BUS_STATUS_ATI, (uint16_t)((index & 0xFu) | ((index & 0x10u) << 3)));
+	io->bus_write8(W2182_BUS_DATA, value);
+}
+
+static int update(const struct w2182_io *io, uint32_t reg, uint32_t clear, uint32_t set) {
+	uint32_t v;
+	const int ret = w2182_seq_read(io, reg, &v);
+
+	if (ret == 0)
+		w2182_seq_write(io, reg, (v & ~clear) | set);
+	return ret;
+}
+
+/* The registers the chip-side strap uses, saved and restored in this order (A035D284-A035D30C). */
+static const uint16_t strap_regs[] = {0x408, 0x40C, 0x410, 0x470, 0x48C, 0x494};
+#define STRAP_SETTLE_MS 20u
+#define STRAP_BIT       (1u << 18)
+
+int w2182_seq_panel_detect(const struct w2182_io *io, struct hal_w2182_panel *p) {
+	uint32_t saved[sizeof(strap_regs) / sizeof(strap_regs[0])];
+	int ret;
+
+	index_write(io, 0xD, index_read(io, 0xD) & ~1u);
+	(void)index_read(io, 6);
+	(void)index_read(io, 5);
+	(void)index_read(io, 4);
+	if ((ret = update(io, 0x040, 0, 0x00400000u)) < 0 || (ret = update(io, 0x058, 0x2u, 0x4u)) < 0)
+		return ret;
+	index_write(io, 7, 0x0E);
+
+	for (size_t i = 0; i < sizeof(strap_regs) / sizeof(strap_regs[0]); i++) {
+		if ((ret = w2182_seq_read(io, strap_regs[i], &saved[i])) < 0)
+			return ret;
+	}
+	w2182_seq_write(io, 0x408, 0);
+	w2182_seq_write(io, 0x40C, 0);
+	w2182_seq_write(io, 0x410, 0x00004000u);
+	w2182_seq_write(io, 0x470, 0x00800000u);
+	w2182_seq_write(io, 0x48C, 0x80400000u);
+	io->sleep_ms(STRAP_SETTLE_MS);
+	ret = w2182_seq_read(io, 0x490, &p->raw_a);
+	if (ret == 0) {
+		w2182_seq_write(io, 0x48C, 0x80500000u);
+		io->sleep_ms(STRAP_SETTLE_MS);
+		ret = w2182_seq_read(io, 0x490, &p->raw_b);
+	}
+	for (size_t i = 0; i < sizeof(strap_regs) / sizeof(strap_regs[0]); i++)
+		w2182_seq_write(io, strap_regs[i], saved[i]);
+	if (ret < 0)
+		return ret;
+
+	p->a = (p->raw_a & STRAP_BIT) != 0;
+	p->b = (p->raw_b & STRAP_BIT) != 0;
+	static const int types[4] = {HAL_W2182_PANEL_PCF8882, HAL_W2182_PANEL_UNKNOWN,
+	        HAL_W2182_PANEL_LR38826A, HAL_W2182_PANEL_SSD1286};
+	p->type = types[p->a | p->b << 1];
+	return 0;
+}
+
+/* The pin's bit in 0x48C and 0x494 (A038BA44-A038BC0C). */
+#define PANEL_RESET_BIT (1u << 22)
+
+void w2182_seq_panel_reset_release(const struct w2182_io *io) {
+	(void)update(io, 0x48C, 0, PANEL_RESET_BIT);
+	(void)update(io, 0x494, 0, PANEL_RESET_BIT);
+	(void)update(io, 0x470, PANEL_RESET_BIT, 0);
+}
+
+int w2182_seq_cli_bypass(const struct w2182_io *io, unsigned int step) {
+	int ret;
+
+	if (step < 1 || step > 2)
+		return -EINVAL;
+	if ((ret = update(io, 0x028, 0x00000300u, 0x32000083u)) < 0 ||
+	        (ret = update(io, 0x018, 0x00000B00u, 0x0C000000u)) < 0 ||
+	        (ret = update(io, 0x024, 0, 0x08000000u)) < 0)
+		return ret;
+	index_write(io, 5, 0x11);
+	if ((ret = update(io, 0x7C0, 0x0003007Eu, 0x19u)) < 0)
+		return ret;
+	if (step == 2) {
+		if ((ret = update(io, 0x058, 0, 0x200u)) < 0 || (ret = update(io, 0x7C0, 0, 0x60u)) < 0)
+			return ret;
+	}
+	return 0;
+}
+
+/* DIF pin table A043530C: the DIF's own functions, as the stock sets them around a panel session.
+ */
+static const struct {
+	uint8_t pin;
+	uint16_t config;
+} dif_pins[] = {
+        {25, 0x0211},
+        {26, 0x0211},
+        {96, 0x0210},
+        {97, 0x0211},
+        {98, 0x0211}, /* CD CS1 CS2 WR RD */
+        {24, 0x2211},
+        {30, 0x4011},
+        {23, 0x4011},
+        {91, 0x4011},
+        {92, 0x4011}, /* DIF_D0-D4 */
+        {93, 0x4011},
+        {94, 0x4011},
+        {95, 0x4011}, /* DIF_D5-D7 */
+};
+
+void w2182_seq_bypass(const struct w2182_io *io, bool on) {
+	if (!on) {
+		host_bus_on(io, true);
+		return;
+	}
+	host_bus_off(io);
+	io->clk32(false);
+	for (size_t i = 0; i < sizeof(dif_pins) / sizeof(dif_pins[0]); i++)
+		io->pin_config(dif_pins[i].pin, dif_pins[i].config);
 }
 
 bool w2182_write_allowed(uint32_t reg, uint32_t value) {

@@ -26,6 +26,21 @@ static uint32_t chip_id = HAL_W2182_CHIP_ID;
 static bool never_ready;
 static bool gpio3_stuck_high;
 static uint64_t now_us;
+static uint8_t index_regs[0x20];
+static unsigned int index_sel;
+static bool strap_a, strap_b;
+/* Register writes only ("w 41c = 02080000", "i 05 = 11"), for the longer sequences. */
+static char writes[64][24];
+static int n_writes;
+
+static void wlog(const char *fmt, ...) {
+	va_list ap;
+
+	va_start(ap, fmt);
+	if (n_writes < 64)
+		vsnprintf(writes[n_writes++], sizeof(writes[0]), fmt, ap);
+	va_end(ap);
+}
 
 static void ev(const char *fmt, ...) {
 	va_list ap;
@@ -60,6 +75,7 @@ static void mmicif_write(uint32_t off, uint32_t value) {
 static void bus_write16(uint32_t off, uint16_t value) {
 	ev("bus16 %05x = %04x", off, value);
 	bus_state = 0;
+	index_sel = (value & 0xFu) | ((value >> 3) & 0x10u);
 }
 
 static uint16_t bus_read16(uint32_t off) {
@@ -79,6 +95,7 @@ static void bus_write32(uint32_t off, uint32_t value) {
 			value |= HAL_W2182_GPIO3_LEVEL;
 		bus_regs[reg / 4] = value;
 		bus_state = 0;
+		wlog("w %03x = %08x", reg, value);
 	}
 }
 
@@ -86,7 +103,23 @@ static uint32_t bus_read32(uint32_t off) {
 	(void)off;
 	uint32_t reg = bus_cmd - W2182_BUS_REG_CMD;
 	ev("bus32 read %05x", reg);
+	if (reg == 0x490) {
+		/* The strap's input follows the panel port's drive (doc/hw/w2182.md fact 38). */
+		bool level = bus_regs[0x48C / 4] == 0x80400000u ? strap_a : strap_b;
+		return level ? 1u << 18 : 0;
+	}
 	return reg == 0 ? chip_id : bus_regs[reg / 4];
+}
+
+static void bus_write8(uint32_t off, uint8_t value) {
+	ev("bus8 %05x = %02x", off, value);
+	index_regs[index_sel] = value;
+	wlog("i %02x = %02x", index_sel, value);
+}
+
+static uint8_t bus_read8(uint32_t off) {
+	ev("bus8 read %05x", off);
+	return index_regs[index_sel];
 }
 
 static void sleep_ms(uint32_t ms) {
@@ -108,6 +141,8 @@ static const struct w2182_io io = {
         .bus_read16 = bus_read16,
         .bus_write32 = bus_write32,
         .bus_read32 = bus_read32,
+        .bus_write8 = bus_write8,
+        .bus_read8 = bus_read8,
         .sleep_ms = sleep_ms,
         .time_us = time_us,
 };
@@ -121,6 +156,26 @@ static void reset(void) {
 	chip_id = HAL_W2182_CHIP_ID;
 	never_ready = false;
 	gpio3_stuck_high = false;
+	memset(index_regs, 0, sizeof(index_regs));
+	index_regs[4] = 0x01;
+	index_regs[5] = 0x11;
+	index_regs[0xD] = 0x03;
+	index_sel = 0;
+	strap_a = strap_b = false;
+	n_writes = 0;
+	/* Fact 36: the registers the sequences read-modify-write, as the owner's S75 read them. */
+	bus_regs[0x040 / 4] = 0x00880000;
+	bus_regs[0x408 / 4] = 0x0000FFFF;
+	bus_regs[0x410 / 4] = 0x00AAA002;
+	bus_regs[0x028 / 4] = 0x00002380;
+	bus_regs[0x018 / 4] = 0x31882900;
+	bus_regs[0x024 / 4] = 0x00038220;
+}
+
+static void expect_writes(const char *const *want, int n) {
+	CHECK_INT(n_writes, n);
+	for (int i = 0; i < n && i < n_writes; i++)
+		CHECK_STR(writes[i], want[i]);
 }
 
 static void expect(const char *const *want, int n, int from) {
@@ -352,6 +407,107 @@ static void test_hold_flash_off(void) {
 	CHECK_INT(n_events, N_POWER_UP - 1 + n_down);
 }
 
+/* Facts 37-38 (v40 A038DEB4, A035D248-A035D4D4). */
+static const char *const panel_detect[] = {
+        "i 0d = 02",
+        "w 040 = 00c80000",
+        "w 058 = 00000004",
+        "i 07 = 0e",
+        "w 408 = 00000000",
+        "w 40c = 00000000",
+        "w 410 = 00004000",
+        "w 470 = 00800000",
+        "w 48c = 80400000",
+        "w 48c = 80500000",
+        "w 408 = 0000ffff",
+        "w 40c = 00000000",
+        "w 410 = 00aaa002",
+        "w 470 = 00000000",
+        "w 48c = 00000000",
+        "w 494 = 00000000",
+};
+
+static void test_panel_detect(void) {
+	static const struct {
+		bool a, b;
+		int type;
+	} cases[] = {
+	        {true, true, HAL_W2182_PANEL_SSD1286},
+	        {false, true, HAL_W2182_PANEL_LR38826A},
+	        {false, false, HAL_W2182_PANEL_PCF8882},
+	        {true, false, HAL_W2182_PANEL_UNKNOWN},
+	};
+
+	for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+		struct hal_w2182_panel p = {0};
+
+		reset();
+		strap_a = cases[i].a;
+		strap_b = cases[i].b;
+		CHECK_INT(w2182_seq_panel_detect(&io, &p), 0);
+		CHECK_INT(p.type, cases[i].type);
+		CHECK_INT(p.a, cases[i].a);
+		CHECK_INT(p.b, cases[i].b);
+		expect_writes(panel_detect, (int)(sizeof(panel_detect) / sizeof(panel_detect[0])));
+	}
+	/* The two 20 ms waits, each after the drive change. */
+	int waits = 0;
+	for (int i = 0; i < n_events; i++)
+		waits += strcmp(events[i], "wait 20 ms") == 0;
+	CHECK_INT(waits, 2);
+}
+
+/* Fact 39 (v40 A038BA44-A038BC0C). */
+static void test_panel_reset_release(void) {
+	static const char *const want[] = {"w 48c = 00400000", "w 494 = 00400000", "w 470 = 00000000"};
+
+	reset();
+	w2182_seq_panel_reset_release(&io);
+	expect_writes(want, 3);
+}
+
+/* Facts 20, 21 and 41, on fact 36's reset values. */
+static void test_cli_bypass(void) {
+	static const char *const want[] = {"w 028 = 32002083", "w 018 = 3d882000", "w 024 = 08038220",
+	        "i 05 = 11", "w 7c0 = 00000019", "w 058 = 00000200", "w 7c0 = 00000079"};
+
+	reset();
+	CHECK_INT(w2182_seq_cli_bypass(&io, 1), 0);
+	expect_writes(want, 5);
+	reset();
+	CHECK_INT(w2182_seq_cli_bypass(&io, 2), 0);
+	expect_writes(want, 7);
+	CHECK_INT(w2182_seq_cli_bypass(&io, 3), -EINVAL);
+}
+
+/* Fact 40: the stock's switch into the panel session and back (v40 A02AEF98, A043530C, A02AEDC0).
+ */
+static void test_bypass(void) {
+	static const char *const on[] = {"pin 78 = c100", "pin 79 = c100", "pin 80 = c100",
+	        "pin 81 = c100", "pin 82 = c100", "pin 83 = c100", "pin 84 = c100", "pin 85 = c100",
+	        "pin 24 = a100", "pin 30 = c100", "pin 23 = c100", "pin 91 = c100", "pin 92 = c100",
+	        "pin 93 = c100", "pin 94 = c100", "pin 95 = c100", "pin 87 high", "clk32 off",
+	        "pin 25 = 0211", "pin 26 = 0211", "pin 96 = 0210", "pin 97 = 0211", "pin 98 = 0211",
+	        "pin 24 = 2211", "pin 30 = 4011", "pin 23 = 4011", "pin 91 = 4011", "pin 92 = 4011",
+	        "pin 93 = 4011", "pin 94 = 4011", "pin 95 = 4011"};
+	static const char *const off[] = {"pin 90 = 0002", "pin 63 = 0003", "pin 25 = 0030",
+	        "pin 26 = 0030", "pin 96 = 0030", "pin 97 = 0030", "pin 98 = 0030", "pin 86 = a003",
+	        "clk32 on", "pin 87 low", "wait 19 ms", "pin 78 = 0033", "pin 79 = 0033",
+	        "pin 80 = 0033", "pin 81 = 0033", "pin 82 = 0033", "pin 83 = 0033", "pin 84 = 0033",
+	        "pin 85 = 0033", "pin 24 = 0033", "pin 30 = 0033", "pin 23 = 0033", "pin 91 = 0033",
+	        "pin 92 = 0033", "pin 93 = 0033", "pin 94 = 0033", "pin 95 = 0033"};
+	const int n_on = (int)(sizeof(on) / sizeof(on[0])), n_off = (int)(sizeof(off) / sizeof(off[0]));
+
+	reset();
+	w2182_seq_bypass(&io, true);
+	expect(on, n_on, 0);
+	CHECK_INT(n_events, n_on);
+	reset();
+	w2182_seq_bypass(&io, false);
+	expect(off, n_off, 0);
+	CHECK_INT(n_events, n_off);
+}
+
 static void test_allow_list(void) {
 	CHECK(w2182_write_allowed(0x41C, 0x02080000));
 	CHECK(w2182_write_allowed(0x838, 0x003C0000));
@@ -372,6 +528,10 @@ int main(void) {
 	test_gpio_safe();
 	test_power_down();
 	test_hold_flash_off();
+	test_panel_detect();
+	test_panel_reset_release();
+	test_cli_bypass();
+	test_bypass();
 	test_allow_list();
 	return check_result("test_w2182");
 }
