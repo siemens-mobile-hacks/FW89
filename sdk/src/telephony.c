@@ -1,10 +1,11 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * The SIM's PIN and the calls (fw89/bus.h): a TELEPHONY_REQ_PIN or TELEPHONY_REQ_CALL on the
- * bus to services/telephony, which has the stack. Without a telephony build nothing answers:
+ * The SIM's PIN, the calls and GSM on/off (fw89/bus.h): a TELEPHONY_REQ_PIN, _CALL or _RADIO on
+ * the bus to services/telephony, which has the stack. Without a telephony build nothing answers:
  * -ENOSYS.
  */
 #include <errno.h>
+#include <stdbool.h>
 #include <string.h>
 #include <sys/types.h>
 
@@ -74,4 +75,18 @@ int fw89_telephony_call_clear(void) {
 
 int fw89_telephony_dtmf(const char *digits) {
 	return call_request(TELEPHONY_CALL_DTMF, digits);
+}
+
+int fw89_telephony_radio(bool on) {
+	struct bus *b = sdk_port_bus();
+	struct telephony_radio_req r = {.on = on};
+	struct bus_msg reply;
+	ssize_t n;
+
+	if (!b)
+		return -ENOSYS;
+	n = bus_call(b, BUS_EP_TELEPHONY, TELEPHONY_REQ_RADIO, &r, sizeof(r), &reply, CALL_MS);
+	if (n < 0)
+		return n == -ENOENT ? -ENOSYS : (int)n;
+	return reply.h.status;
 }

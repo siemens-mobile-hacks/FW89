@@ -7,7 +7,8 @@
  * A dial is refused at once unless the phone is registered: -ENOTCONN while the stack has not
  * started, -ENETUNREACH without a network. With layer 1 down (radio_off: it refused to start, or
  * fw89 radio off stopped it) the status is published as "off" and every request is answered
- * -ENETDOWN.
+ * -ENETDOWN. With GSM turned off by the user (TELEPHONY_REQ_RADIO) the status is "gsm off"
+ * (TELEPHONY_RADIO_OFF) instead, from the request on.
  * Nothing the UI asks waits for a stack that cannot answer.
  */
 #include <errno.h>
@@ -40,18 +41,23 @@ static struct telephony_call last_call;
 static bool have_last_call;
 static struct bus *bus;
 static volatile bool radio_off;
+static volatile bool user_off;
 
 void telephony_status_radio(bool on) {
 	radio_off = !on;
+}
+
+void telephony_status_user_off(bool off) {
+	user_off = off;
 }
 
 int telephony_status(struct telephony_status *out) {
 	struct l23_status l23;
 	int ret;
 
-	if (radio_off) {
+	if (radio_off || user_off) {
 		memset(out, 0, sizeof(*out));
-		out->registration = TELEPHONY_OFF;
+		out->registration = user_off ? TELEPHONY_RADIO_OFF : TELEPHONY_OFF;
 		return 0;
 	}
 	ret = osmo_l23_status(&l23);
@@ -76,7 +82,7 @@ void telephony_pin_result(uint8_t result, uint8_t tries) {
 
 static void publish(const struct telephony_status *now) {
 	static const char *const names[] = {"off", "searching", "unregistered", "registered",
-	                                    "roaming", "pin required"};
+	                                    "roaming", "pin required", "gsm off"};
 
 	bus_publish(bus, BUS_TOPIC_TELEPHONY, TELEPHONY_EVT_STATUS, now, sizeof(*now));
 	last = *now;
@@ -188,8 +194,21 @@ static void pin_request(const struct bus_msg *req) {
 	bus_reply(bus, req, ret, NULL, 0);
 }
 
-static void request(const struct bus_msg *msg) {
-	if (msg->h.type == TELEPHONY_REQ_PIN)
+static void radio_request(const struct bus_msg *req, int len) {
+	const struct telephony_radio_req *r = (const struct telephony_radio_req *)req->data;
+	struct telephony_status now;
+	int ret = len >= (int)sizeof(*r) ? telephony_radio_user(r->on != 0) : -EINVAL;
+
+	bus_reply(bus, req, ret, NULL, 0);
+	/* The new state at once, not at the next poll: the UI's menu reads it. */
+	if (ret == 0 && telephony_status(&now) == 0 && (!have_last || memcmp(&now, &last, sizeof(now))))
+		publish(&now);
+}
+
+static void request(const struct bus_msg *msg, int len) {
+	if (msg->h.type == TELEPHONY_REQ_RADIO)
+		radio_request(msg, len);
+	else if (msg->h.type == TELEPHONY_REQ_PIN)
 		pin_request(msg);
 	else if (msg->h.type == TELEPHONY_REQ_CALL)
 		call_request(msg);
@@ -250,8 +269,10 @@ static void *status_thread(void *arg) {
 		}
 		clock_gettime(CLOCK_MONOTONIC, &t0);
 		for (int left = POLL_MS; left > 0;) {
-			if (bus_recv(bus, &msg, left) >= 0)
-				request(&msg);
+			int len = bus_recv(bus, &msg, left);
+
+			if (len >= 0)
+				request(&msg, len);
 			clock_gettime(CLOCK_MONOTONIC, &t);
 			left = POLL_MS - (int)((t.tv_sec - t0.tv_sec) * 1000 + (t.tv_nsec - t0.tv_nsec) / 1000000);
 		}

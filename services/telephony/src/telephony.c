@@ -30,6 +30,11 @@
  *
  * When layer 1 refuses to start, the app is not started: "telephony: start both <-errno>", the
  * status "off", and every call and PIN request answered -ENETDOWN at once (status.c).
+ *
+ * GSM off (TELEPHONY_REQ_RADIO, the user's choice in the settings namespace "telephony"): layer 1
+ * stops, or never starts when it is off at start ("telephony: l1 start 0, radio off"); the stack
+ * runs on with its SIM, its scan waiting, and the status is "gsm off". Turned on, the layer starts
+ * and the stack's scan goes on.
  */
 #include <errno.h>
 #include <fcntl.h>
@@ -44,6 +49,7 @@
 #include <osmo_exit.h>
 #include <osmo_l1ctl_inproc.h>
 #include <platform/gsm_l1.h>
+#include <settings/settings.h>
 #include <telephony/telephony.h>
 
 #include "l1.h"
@@ -230,6 +236,52 @@ static void *report_thread(void *arg) {
 	return NULL;
 }
 
+enum { KEY_RADIO = 1 };
+
+static const struct settings_key keys[] = {SETTINGS_KEY_BOOL(KEY_RADIO, "radio", true)};
+
+static const struct settings_ns telephony_ns = {
+	.name = "telephony",
+	.id = SETTINGS_NS_TELEPHONY,
+	.version = 1,
+	.keys = keys,
+	.n_keys = sizeof(keys) / sizeof(keys[0]),
+};
+
+static struct settings *set;
+static pthread_mutex_t set_lock = PTHREAD_MUTEX_INITIALIZER;
+
+/* Opened when there is a file to read or a change to keep: a phone that never turned GSM off
+ * writes nothing. */
+static struct settings *settings(bool create) {
+	if (!set && (create || access(SETTINGS_DIR "/telephony", F_OK) == 0))
+		set = settings_open(&telephony_ns, NULL, NULL);
+	return set;
+}
+
+static bool radio_setting(void) {
+	pthread_mutex_lock(&set_lock);
+	bool on = settings(false) ? settings_get_bool(set, KEY_RADIO) : true;
+	pthread_mutex_unlock(&set_lock);
+	return on;
+}
+
+int telephony_radio_user(bool on) {
+	int ret;
+
+	pthread_mutex_lock(&set_lock);
+	ret = settings(true) ? settings_set_bool(set, KEY_RADIO, on) : -errno;
+	pthread_mutex_unlock(&set_lock);
+	printf("telephony: gsm %s %d\n", on ? "on" : "off", ret);
+	fflush(stdout);
+	if (ret < 0)
+		return ret;
+	telephony_status_user_off(!on);
+	ret = l1_radio_set(on);
+	/* Off holds even without a layer: it is down already. */
+	return on && ret != 0 ? -ENETDOWN : 0;
+}
+
 int telephony_radio(bool on) {
 	return l1_radio(on);
 }
@@ -243,8 +295,11 @@ int telephony_start(void) {
 	pthread_t stack_tid, report_tid;
 	struct sched_param stack_prio = {.sched_priority = STACK_PRIORITY};
 	size_t base = (size_t)mallinfo().uordblks;
+	bool radio = radio_setting();
 	int ret;
 
+	telephony_status_user_off(!radio);
+	l1_radio_initial(radio);
 	ret = l1_start();
 	if (ret != 0) {
 		/* Without layer 1 the app could never read the SIM or find a cell: it is not started,
@@ -279,7 +334,7 @@ int telephony_start(void) {
 		pthread_detach(stack_tid);
 		if (pthread_create(&report_tid, NULL, report_thread, (void *)base) == 0)
 			pthread_detach(report_tid);
-		telephony_status_start(false);
+		telephony_status_start(!radio);
 	}
 out:
 	printf("telephony: start %s %d\n", APP, ret);

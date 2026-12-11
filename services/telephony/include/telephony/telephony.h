@@ -10,7 +10,7 @@ int telephony_start(void);
 
 /* fw89 radio off|on (the debug console): layer 1 stopped under the running stack, the status
  * "off" and calls refused; or started again, and the stack searches for the network. 0 or a
- * negative errno (-ENOTCONN: layer 1 never started). */
+ * negative errno (-ENOTCONN: layer 1 never started). Not kept: the setting below is the user's. */
 int telephony_radio(bool on);
 /* Layer 1 runs (the radio is on). */
 bool telephony_radio_on(void);
@@ -31,6 +31,18 @@ enum telephony_registration {
 	TELEPHONY_REGISTERED,   /* registered on the home network */
 	TELEPHONY_ROAMING,      /* registered on another network */
 	TELEPHONY_PIN_REQUIRED, /* the SIM asks for its PIN before anything else */
+	TELEPHONY_RADIO_OFF,    /* FW89's own: the user turned GSM off (TELEPHONY_REQ_RADIO) */
+};
+
+/*
+ * TELEPHONY_REQ_RADIO: GSM on or off, as the user chose it (the idle screen's END menu). Kept in
+ * the settings namespace "telephony" (key "radio") and read at start: with GSM off layer 1 never
+ * starts, the stack runs without it and the status is TELEPHONY_RADIO_OFF. The reply is 0 once
+ * the choice is kept and the layer is told (it switches within a work turn), or -errno: the
+ * setting could not be written, or (on) layer 1 never started.
+ */
+struct telephony_radio_req {
+	uint8_t on;
 };
 
 struct telephony_status {

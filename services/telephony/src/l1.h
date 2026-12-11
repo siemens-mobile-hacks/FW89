@@ -13,6 +13,10 @@ void l1_stop(void);
  * running stack, within about a second. 0, -ENOTCONN when the layer never started, -EIO when it
  * did not switch (on: the layer refused to start again; the radio stays off). */
 int l1_radio(bool on);
+/* The same without waiting for the switch: 0 once the worker is told, or as l1_radio(). */
+int l1_radio_set(bool on);
+/* Before l1_start(): off keeps layer 1 down from the start (GSM off, the user's setting). */
+void l1_radio_initial(bool on);
 bool l1_radio_on(void);
 /* Requests layer23 sent that the layer's queue had no room for. */
 uint32_t l1_dropped(void);

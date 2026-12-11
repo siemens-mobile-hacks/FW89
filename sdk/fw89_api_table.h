@@ -10,7 +10,7 @@
 
 #include <fw89/fw89.h>
 
-#define FW89_API_COUNT 166
+#define FW89_API_COUNT 167
 
 struct fw89_api {
 	unsigned version; /* FW89_API_VERSION */
@@ -181,6 +181,7 @@ struct fw89_api {
 	int (*fw89_picture_open)(const char *path, const struct fw89_picture_opts *o, struct fw89_picture **out);
 	int (*fw89_picture_next)(struct fw89_picture *p);
 	void (*fw89_picture_close)(struct fw89_picture *p);
+	int (*fw89_telephony_radio)(bool on);
 };
 
 /* The firmware's table (sdk/src/api_table.c). */
@@ -354,4 +355,5 @@ struct fw89_api {
 		fw89_picture_open, \
 		fw89_picture_next, \
 		fw89_picture_close, \
+		fw89_telephony_radio, \
 	}

@@ -66,6 +66,7 @@ enum fw89_registration {
 	FW89_REG_REGISTERED,   /* registered on the home network */
 	FW89_REG_ROAMING,      /* registered on another network */
 	FW89_REG_PIN_REQUIRED, /* the SIM asks for its PIN: fw89_telephony_pin() */
+	FW89_REG_RADIO_OFF,    /* the user turned GSM off: fw89_telephony_radio() (SDK 0.20) */
 };
 
 /* How the SIM took the last PIN (FW89_EV_PIN). */
@@ -147,6 +148,12 @@ int fw89_telephony_dtmf(const char *digits);
    Returns 0 when the stack took it, -ENOSYS without a telephony build, -EINVAL for a bad PIN,
    -EBUSY when the SIM asks for none; the card's answer follows as FW89_EV_PIN. */
 int fw89_telephony_pin(const char *pin);
+
+/* GSM on or off, as the user chooses it (kept over restarts, like flight mode): off stops the
+   radio and the search, the registration becomes FW89_REG_RADIO_OFF and calls are refused; on
+   starts the search again. Returns 0 once kept, -ENOSYS without a telephony build, -ENETDOWN
+   (on) when the radio can't start. (SDK 0.20) */
+int fw89_telephony_radio(bool on);
 
 typedef void (*fw89_event_fn)(const struct fw89_event *ev, void *ctx);
 

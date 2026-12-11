@@ -76,6 +76,31 @@ hal/         tpu, rf (HD155153NP over RFSSC), sim (ISO 7816), dsp (pipe 0, burst
 - **Build switch:** telephony is a build option. Without it the firmware stays as v1 (MIT and
   permissive); with it, the licence of the chosen upper stack applies to the whole binary.
 
+### GSM off (the END menu, D20 amended 2026-12-11)
+
+The user turns GSM off and on in the idle screen's END menu ("Turn GSM off" / "Turn GSM on").
+- **API:** `TELEPHONY_REQ_RADIO` (`struct telephony_radio_req`, `telephony/telephony.h`) to
+  services/telephony; apps use `fw89_telephony_radio(bool on)` (SDK 0.20). The reply comes once
+  the choice is kept; layer 1 switches within a work turn. `fw89 radio off|on` on the debug
+  console is the same switch without keeping it (the owner's tool on hardware).
+- **Kept:** the settings namespace `telephony` (`SETTINGS_NS_TELEPHONY`, key `radio`, default on),
+  written only when the user changes it. At start services/telephony reads it before layer 1
+  starts: with GSM off the layer never starts ("telephony: l1 start 0, radio off") and the stack
+  runs without it. Settings' reset does not touch it, as flight mode survives a reset of the
+  settings on a stock phone.
+- **Off:** `gsm_l1_stop()`: the TPU frame scheduler stops (no power scan, no FCCH/SCH, no paging,
+  no transmit), the DSP's GSM firmware goes to idle (BB_OFF, IDLE) and its power vote is released,
+  so powerd can gate the DSP clock, and layer 1's CPU request drops to the 6.5 MHz floor. The
+  stack's next power scan is held unanswered (answered, it would scan again at once) and asked of
+  the layer again when GSM comes back, so the search goes on where it stopped. The status is
+  `TELEPHONY_RADIO_OFF` ("telephony: gsm off - signal 0"; the UI's airplane in place of the signal
+  bars) and every call and PIN request is answered `-ENETDOWN`.
+- **The SIM stays powered:** the stack keeps its card session, so turning GSM on again needs no
+  PIN and no new card read. An idle card draws little next to the radio and the DSP, and powering
+  it down would need the stack to give the card up and read it again (with the PIN) afterwards.
+- **No emergency calls while off**, as on a phone in flight mode: the dialler refuses every
+  number with "GSM is off.".
+
 ## 4. Phases
 
 | Phase | Content | Accepted in the emulator by |

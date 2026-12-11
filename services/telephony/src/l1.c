@@ -1072,15 +1072,16 @@ static void radio_on(void) {
 }
 
 static void *worker(void *arg) {
-	int ret = gsm_l1_start(on_ind, NULL);
+	/* GSM off (the user's setting): the layer is not started until it is turned on. */
+	int ret = radio_wanted ? gsm_l1_start(on_ind, NULL) : 0;
 
 	(void)arg;
-	radio_up = ret == 0;
+	radio_up = ret == 0 && radio_wanted;
 	pthread_mutex_lock(&lock);
 	started = ret == 0 ? 1 : ret;
 	pthread_cond_broadcast(&ready);
 	pthread_mutex_unlock(&lock);
-	printf("telephony: l1 start %d\n", ret);
+	printf(radio_up ? "telephony: l1 start %d\n" : "telephony: l1 start %d, radio off\n", ret);
 	fflush(stdout);
 	if (ret != 0)
 		return NULL;
@@ -1107,13 +1108,25 @@ static void *worker(void *arg) {
 	return NULL;
 }
 
-int l1_radio(bool on) {
+void l1_radio_initial(bool on) {
+	radio_wanted = on;
+}
+
+int l1_radio_set(bool on) {
 	pthread_mutex_lock(&lock);
 	int ret = started;
 	pthread_mutex_unlock(&lock);
 	if (ret <= 0 || stopping)
 		return ret < 0 ? ret : -ENOTCONN;
 	radio_wanted = on;
+	return 0;
+}
+
+int l1_radio(bool on) {
+	int ret = l1_radio_set(on);
+
+	if (ret != 0)
+		return ret;
 	/* The worker sees it within a work turn (WORK_MS). */
 	for (unsigned int i = 0; i < 3u * WORK_MS / 50u && radio_up != on; i++)
 		usleep(50 * 1000);
