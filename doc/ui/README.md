@@ -192,7 +192,7 @@ status line, and scrolls when loadable apps arrive after v1.
 | Id | Screen | Keys |
 |---|---|---|
 | `files` | Drives: Phone and Memory card with free space and a usage bar; "Not inserted" when the card is out | Centre opens |
-| `folder` | Folders first (accent folder icon, item count), then files (type icon, size), sorted by name with numbers in order. Shows Latin, Cyrillic and CJK names | Centre: open folder; play audio (the folder becomes the queue, Now playing opens in Music and Back returns here); run a `.jar` in Java (Back returns here); other files: "No viewer in v1" toast. Left softkey: options. Back: up one level |
+| `folder` | Folders first (accent folder icon, item count), then files (type icon, size), sorted by name with numbers in order. Shows Latin, Cyrillic and CJK names | Centre: open folder; play audio (the folder becomes the queue, Now playing opens in Music and Back returns here); run a `.jar` in Java (Back returns here); show a picture in Pictures, by its extension or its first bytes (Back returns here); other files: "No viewer in v1" toast. Left softkey: options. Back: up one level |
 | `file-options` | Play/Open, Copy, Move, Delete, Rename, Info, New folder (only New folder in an empty folder) | as options sheets |
 | `copy-to` | Destination picker: path line, "Up one level", sub-folders only; at the top level the two drives | Centre/Right: open folder. Left: up. Left softkey: Copy here / Move here. Right softkey: Cancel |
 | `progress` | Progress dialog: file being copied, bar, "2 of 3", percent, bytes done/total | Right softkey: Cancel. Ends with a toast ("3 files copied") |
@@ -259,6 +259,18 @@ EL71's, as facts from its firmware (the addresses are below, under *Letters*).
 - *FAT names:* the 0 key and the symbol table leave out the characters FAT forbids
   (`\ / : * ? " < > |`). Saving refuses an empty name and a name already in the folder,
   ignoring case.
+
+### Pictures
+
+The viewer Files opens pictures in (`apps/pictures`, D75; not in the main menu): JPEG, PNG,
+GIF (animated), WebP (not animated), BMP, WBMP, TGA, PNM and ICO. The walk is
+`test/ui/pictures.walk`.
+
+| Id | Screen | Keys |
+|---|---|---|
+| `picture` | The picture between the bars on black, fitted and centred (never enlarged in Fit), a transparent one over white; the title is the file's name (data) with a pill: the position in the folder (`2/4`) or the zoom (`100%`). Full screen: the picture alone on the whole screen. A JPEG is turned as its Exif orientation says; an animated GIF plays. While a large picture decodes, the progress dialog *Opening* (after 0.3 s; Cancel). A picture that can't be shown: the empty state *Can't show the picture* and why (*Picture too large*, *Not enough memory*, *The file is damaged or incomplete*, *This kind of WebP isn't supported*, *Not a picture*) | Centre: full screen on/off. `#` / `*`: zoom in / out (Fit, 1:1, 2x). Joystick while zoomed: pan a quarter of the screen. Left/Right when not zoomed, `1`/`3` always: the previous/next picture in the folder (by name, wrapping). `0`: a quarter turn clockwise. `5`: Info. Left softkey: Options. Right softkey, END: back to Files. The volume keys stay the volume's (media keys work everywhere) |
+| `picture+sheet` | Options: Full screen, Zoom in, Zoom out, Rotate, Info, Set as wallpaper (a toast: *Wallpaper set*) | as options sheets |
+| `picture-info` | Name, format and its kind (*JPEG, progressive*; *GIF, animated*; *WebP, lossless*), picture size (*320 × 240*), frames for an animation, file size, modified | scroll; Back |
 
 ### Settings
 

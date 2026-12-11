@@ -172,7 +172,6 @@ bool files_jar_runs_here(const char *path) {
 }
 
 uint16_t files_icon(const char *name, bool dir) {
-	static const char *const image[] = {"jpg", "jpeg", "png", "gif", "bmp"};
 	static const char *const text[] = {"txt"};
 	static const char *const list[] = {"m3u", "m3u8"};
 	if (dir)
@@ -183,7 +182,7 @@ uint16_t files_icon(const char *name, bool dir) {
 		return FW89_ICON_PLAYLIST;
 	if (files_is_jar(name))
 		return FW89_ICON_CARDS;
-	if (ext_in(name, image, sizeof(image) / sizeof(image[0])))
+	if (fw89_picture_name(name))
 		return FW89_ICON_FILE_IMAGE;
 	if (ext_in(name, text, sizeof(text) / sizeof(text[0])))
 		return FW89_ICON_FILE_TEXT;
