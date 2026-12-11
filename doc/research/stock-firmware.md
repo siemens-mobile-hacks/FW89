@@ -68,7 +68,7 @@ Plain Nucleus tasks: MODEMAN, MMCI, FFS manager, timers.
 | DSP | `dsp_select_startup_firmware` A098569C, `dsp_send_runtime_command` A098602A | See [dsp.md](dsp.md) |
 | GSM layer 1 | A0984836, A0A6BD5A–A0A78898, A0B1FD7A–A0BB1CF0 | Runs on the ARM, drives the TPU and the DSP |
 | GSM layers 2/3 and GPRS | about A0D33000–A0E32000 | — |
-| Media | PacketVideo decoder nodes on the ARM (`pvmf_mp3dec_node.cpp` A1192E54, aacdec A116DBB4, avcdec A1184984) | MIDI is rendered on the ARM (`midi_player_*` A06E36E4) |
+| Media | PacketVideo decoder nodes on the ARM (`pvmf_mp3dec_node.cpp` A1192E54, aacdec A116DBB4, avcdec A1184984) | MIDI is synthesised on the DSP from a wavetable bank in the ARM flash; the ARM (`midi_player_*` A06E36E4) parses the file and sends synth records ([dsp-midi.md](../hw/dsp-midi.md)) |
 | Java | Sun "CLDC HotSpot VM" (A0A9661C), MIDP 2.0, `csrc/core/jam*.c`; DoJa also present | — |
 | Browser | Openwave UP.Browser 7.1 "Magellan" with OpenSSL | — |
 | Bluetooth | In-house stack `implementation/btoothf/*` (A08C3BD8–A092C734), HCI over a UART | — |
