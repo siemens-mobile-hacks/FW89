@@ -197,6 +197,17 @@ def adts_frames(n, flen=200, sf_index=4, channels=2):
     return (bytes(h) + b"\0" * (flen - 7)) * n
 
 
+def midi_file(title, beats):
+    """A format-0 SMF at 120 bpm, 480 ticks a beat: a track name and one note BEATS long."""
+    events = b"\x00\xff\x03" + bytes([len(title)]) + title.encode()
+    events += b"\x00\xff\x51\x03\x07\xa1\x20\x00\x90\x3c\x64"
+    ticks = 480 * beats
+    vlq = bytes([0x80 | (ticks >> 7), ticks & 0x7F])
+    events += vlq + b"\x80\x3c\x00\x00\xff\x2f\x00"
+    return (b"MThd" + struct.pack(">IHHH", 6, 0, 1, 480) +
+            b"MTrk" + struct.pack(">I", len(events)) + events)
+
+
 def amr_file(n_frames):
     return b"#!AMR\n" + (bytes([0x3C]) + b"\0" * 31) * n_frames
 
@@ -549,6 +560,8 @@ def gen_tags(root):
            "duration_ms": 100 * 1024 * 1000 // 44100})
     # AMR
     o.add("speech.amr", amr_file(50), {"format": "AMR", "duration_ms": 1000, "sample_rate": 8000})
+    # MIDI: the first track's name and the length of its notes
+    o.add("tune.mid", midi_file("Tune", 4), {"format": "MIDI", "title": "Tune", "duration_ms": 2000})
 
     # MP4
     items = [(b"\xa9nam", mp4_text("MP4 title")), (b"\xa9ART", mp4_text("MP4 artist")),

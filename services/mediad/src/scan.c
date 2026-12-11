@@ -42,7 +42,8 @@ struct scan {
 
 /* clang-format off */
 static const char *const audio_ext[] = {
-        ".mp3", ".m4a", ".m4b", ".mp4", ".aac", ".flac", ".ogg", ".oga", ".wav", ".amr", ".awb"};
+        ".mp3", ".m4a", ".m4b", ".mp4", ".aac", ".flac", ".ogg", ".oga", ".wav", ".amr", ".awb",
+        ".mid", ".midi", ".kar"};
 static const char *const cover_names[] = {"cover.jpg", "folder.jpg", "front.jpg", "albumart.jpg",
         "cover.jpeg", "folder.jpeg", "cover.png", "folder.png", "front.png"};
 

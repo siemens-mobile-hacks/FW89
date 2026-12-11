@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: MIT -->
-# FW89 SDK v0.16
+# FW89 SDK v0.17
 
 The SDK is everything an app in `apps/` may use: the headers in `sdk/include/fw89` and POSIX.
 The build rejects any other include from an app (`tools/check_includes.py`, layer `apps`), so an
@@ -181,6 +181,8 @@ something, the major; `sdk/README.md` lists what each version added.
 - **0.16** (a minimized MIDlet idles low, D70): `fw89_java_shown` in `java.h`: the app showing
   a run says whether its screen is in front; while it is not, javad's floor for the idle waits
   is 6.5 MHz instead of 52. Java calls it from its pause and resume.
+- **0.17** (MIDI, D75): `FW89_FMT_MIDI` in `media.h`: the library lists MIDI files (`.mid`,
+  `.midi`, `.kar`) and `fw89_audio_open` plays them; `fw89_media_format_name` says "MIDI".
 
 ## The function table
 

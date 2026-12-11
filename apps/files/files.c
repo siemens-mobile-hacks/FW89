@@ -158,7 +158,7 @@ static bool ext_in(const char *name, const char *const *list, size_t n) {
 
 bool files_is_audio(const char *name) {
 	static const char *const audio[] = {
-	        "mp3", "m4a", "aac", "flac", "ogg", "oga", "wav", "amr", "awb"};
+	        "mp3", "m4a", "aac", "flac", "ogg", "oga", "wav", "amr", "awb", "mid", "midi", "kar"};
 	return ext_in(name, audio, sizeof(audio) / sizeof(audio[0]));
 }
 

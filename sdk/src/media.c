@@ -321,7 +321,7 @@ uint32_t fw89_media_song_at(const char *path) {
 
 const char *fw89_media_format_name(int format) {
 	static const char *const names[] = {
-	        "", "MP3", "AAC", "M4A", "MP4", "FLAC", "Vorbis", "WAV", "AMR", "AMR-WB"};
+	        "", "MP3", "AAC", "M4A", "MP4", "FLAC", "Vorbis", "WAV", "AMR", "AMR-WB", "MIDI"};
 	return format >= 0 && (size_t)format < sizeof(names) / sizeof(names[0]) ? names[format] : "";
 }
 

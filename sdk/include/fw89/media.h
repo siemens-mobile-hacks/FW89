@@ -48,6 +48,7 @@ enum fw89_media_format {
 	FW89_FMT_WAV,
 	FW89_FMT_AMR,
 	FW89_FMT_AMR_WB,
+	FW89_FMT_MIDI, /* the DSP synth plays it (doc/audiod.md "MIDI") */
 };
 
 enum fw89_repeat {
