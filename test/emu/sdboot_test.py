@@ -11,7 +11,11 @@ on), then the patch hands over to FW89. Over the PMIC and GPIO trace:
 - no write to DIF_RESET (GPIO 89), MM_EN (112) or CIF_PD (113) while the boost is on;
 - every such write after the first boost-on comes after a LIGHT_CONTROL read with EXTBOOST_EN
   clear, made after the last LIGHT_CONTROL write;
-- FW89 started (its banner and `fw89_main: ui`) and never enabled the boost (no W2182 here).
+- FW89 started (its banner and `fw89_main: ui`) and never enabled the boost (no W2182 here);
+- the patch itself switched the boost off while the stock still ran: LIGHT_CONTROL written with
+  EXTBOOST_EN clear at least 20 ms (VBOOST's drain, as FW89 waits) before the patch's first clock
+  change (a CGU write from the patch's code), and never enabled again. The jump to FW89 comes
+  after that clock change, so the boost is off at the jump too.
 
 Usage: sdboot_test.py --flash PATCHED_V47 [--payload BIN] [--name NAME]
 (--flash defaults to $FW89_FULLFLASH_S75_SDBOOT; the payload to build/s75-ram-debug/fw89-s75.bin,
@@ -32,21 +36,57 @@ EMU = [sys.executable, str(ROOT / 'tools/emu/emu.py')]
 PMIC = re.compile(r'^\[\s*([0-9.]+)\]\s+\[PMIC\] +(WRITE|READ)\[1\] ([0-9A-F]{2}): ([0-9A-F]{2})')
 GPIO_WRITE = re.compile(r'^\[\s*([0-9.]+)\]\s+\[GPIO\] WRITE\[4\] [0-9A-F]+: ([0-9A-F]+) '
                         r'\(GPIO_PIN(\d+)_')
+IO_PC = re.compile(r'^\[\s*([0-9.]+)\]\s+\[(\w+)\] +(WRITE|READ)\[\d\] .*\(PC: ([0-9A-F]+),')
 LIGHT_CONTROL, LED2 = 0x14, 0x04
 POWER_PINS = {89: 'DIF_RESET', 112: 'MM_EN', 113: 'CIF_PD'}
+# Where the card-boot patch runs (FW89-hw vkp/NOTES.md): its code in flash, WORK at the top of
+# SDRAM, stage3 in SRAM. FW89 later runs code in SRAM too, but only after stage3's clock writes.
+PATCH_PCS = ((0xA1500000, 0xA1600000), (0xA8FF0000, 0xA9000000), (0x00080000, 0x00098000))
+DRAIN_S = 0.020
 BANNER = re.compile(r'FW89 [0-9a-f]{8}(-dirty)? board=s75 ')
 TIMEOUT_S = 240
 
 
+def in_ranges(pc, ranges):
+    return any(lo <= pc < hi for lo, hi in ranges)
+
+
+def check_patch_order(control_writes, first_clock):
+    """The patch's own boost-off: the last LIGHT_CONTROL write before its first clock change."""
+    if first_clock is None:
+        return ['no CGU write from the patch\'s code: the hand-over isn\'t traced'], []
+    before = [(t, v) for t, v in control_writes if float(t) < float(first_clock)]
+    if not before or before[-1][1] & LED2:
+        return [f'the boost is on at the patch\'s first clock change ({first_clock} s)'], []
+    off_t = before[-1][0]
+    problems = []
+    gap = float(first_clock) - float(off_t)
+    if gap < DRAIN_S:
+        problems.append(f'boost off at {off_t} s, only {gap * 1000:.1f} ms before the patch\'s '
+                        f'first clock change ({first_clock} s)')
+    for t, v in control_writes:
+        if float(t) > float(off_t) and v & LED2:
+            problems.append(f'boost enabled again at {t} s after the patch switched it off')
+    note = (f'patch: boost off at {off_t} s, first clock change at {first_clock} s '
+            f'({gap * 1000:.1f} ms later)')
+    return problems, [note]
+
+
 def check(lines):
-    """Returns (problems, notes) for a PMIC+GPIO trace."""
+    """Returns (problems, notes) for a PMIC+GPIO+CGU trace."""
     problems, notes = [], []
     boost, ever_on, confirmed, first_after = False, None, True, None
+    control_writes, first_clock = [], None
     for line in lines:
+        m = IO_PC.match(line)
+        if (m and first_clock is None and m.group(2) == 'CGU' and m.group(3) == 'WRITE'
+                and in_ranges(int(m.group(4), 16), PATCH_PCS)):
+            first_clock = m.group(1)
         m = PMIC.match(line)
         if m and int(m.group(3), 16) == LIGHT_CONTROL:
             t, value = m.group(1), int(m.group(4), 16)
             if m.group(2) == 'WRITE':
+                control_writes.append((t, value))
                 boost = bool(value & LED2)
                 if boost and first_after is not None:
                     problems.append(f'boost enabled at {t} s after the hand-over (no W2182 here)')
@@ -74,6 +114,9 @@ def check(lines):
                      f'{first_after} s')
         if first_after is None:
             problems.append('FW89 never touched the W2182 power pins after the hand-over')
+        found, more = check_patch_order(control_writes, first_clock)
+        problems += found
+        notes += more
     return problems, notes
 
 
@@ -92,7 +135,7 @@ def main():
     card.mkdir(parents=True)
     shutil.copyfile(a.payload, card / 'fw89.img')
     subprocess.run(EMU + ['start', a.name, '--device', 'siemens-s75', '--flash', a.flash,
-                          '--serial', '--sdcard', str(card), '--trace-io', 'PMIC,GPIO',
+                          '--serial', '--sdcard', str(card), '--trace-io', 'PMIC,GPIO,CGU',
                           '--trace-time'], cwd=ROOT, check=True)
     serial = rundir / 'serial.log'
     try:
