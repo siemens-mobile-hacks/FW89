@@ -15,9 +15,13 @@ writes goes to tmp/java-corpus/ (git ignores tmp/).
   java_corpus.py missing INDEX [--top N]
       the missing classes and methods, by the number of jars that name them.
   java_corpus.py run LIST --board B [--name NAME] [--out DIR] [--batch N] [--no-build]
-      runs each jar of LIST (a file of paths) on build/<board>-debug: the jars of a batch are on
-      the memory card, the emulator is restarted for each batch and after a run that is stuck.
-      Each jar is opened from the card, screenshots at 3, 10 and 20 s with keys pressed in
+                     [--shard K/N] [--flash FILE]
+      runs each jar of LIST (a file of paths) on build/<board>-debug, which must be built first
+      (tools/fw89.py build --board B --debug): the run packs that image into the flash
+      (tmp/java-corpus/flash-B.bin, or FILE) unless --no-build reuses one. The jars of a batch
+      are on the memory card, the emulator is restarted for each batch and after a run that is
+      stuck.
+      Each jar is opened from the card, screenshots at 3, 3.7, 10 and 20 s with keys pressed in
       between, then the switcher closes it. The results go to OUT/results.csv, one sheet of
       screenshots per batch.
 """
@@ -727,7 +731,7 @@ def main():
     q.add_argument('--out', default=str(OUT / 'run'))
     q.add_argument('--batch', type=int, default=20)
     q.add_argument('--shard', help='K/N: every Nth jar from the Kth')
-    q.add_argument('--no-build', action='store_true', help='reuse the corpus flash image')
+    q.add_argument('--no-build', action='store_true', help='reuse the flash image instead of packing build/B-debug')
     q.add_argument('--flash', help='the flash image (default tmp/java-corpus/flash-BOARD.bin)')
     q = sub.add_parser('reclassify')
     q.add_argument('results', nargs='+')
