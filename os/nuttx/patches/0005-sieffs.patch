@@ -1381,7 +1381,7 @@ index 0000000000..e988ce4a78
 +             (unsigned)fs->vol.nrecords, (unsigned)fs->vol.repairs,
 +             !sieffs_formatted(&fs->vol) ? ", not formatted" :
 +             fresh ? ", formatted on mount" : "",
-+             fs->vol.readonly ? ", READ ONLY (damaged)" : "");
++             fs->vol.readonly ? (fs->cfg.readonly ? ", read only" : ", READ ONLY (damaged)") : "");
 +    }
 +
 +  if (ret < 0)

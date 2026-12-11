@@ -18,10 +18,11 @@
 
 /* Above every FW89 thread: only a hang of a registered thread or the kernel stops it. */
 #define THREAD_PRIO  220
-#define THREAD_STACK 1024
+/* 2048: a warning through syslog took more than 1024 on the owner's S75 (overflow, 2026-12-11). */
+#define THREAD_STACK 2048
 /* PMIC interrupts are rare; serviced at the input thread's priority. */
 #define CHARGER_PRIO  200
-#define CHARGER_STACK 1024
+#define CHARGER_STACK 2048
 
 static int charger_thread(int argc, char *argv[]) {
 	UNUSED(argc);

@@ -190,7 +190,7 @@ static int mount_stock(void) {
 
 	for (unsigned i = 0; i < FW89_BOARD_STOCK_FFS_COUNT; i++) {
 		const struct fw89_board_stock_ffs *v = &fw89_board_stock_ffs[i];
-		const char *shared = flashmap_shares_partition(v->start, v->size);
+		const char *shared = g_readonly ? NULL : flashmap_shares_partition(v->start, v->size);
 		char options[160];
 		int n;
 
