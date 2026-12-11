@@ -465,6 +465,9 @@ def check_dial(name, board, serial, failures):
     if not re.search(r'telephony: off - signal 0', text):
         failures.append('telephony: no "off" status published')
     phone = Phone(name, board)
+    # display-test and key-log, run before this, leave the UI paused.
+    if not expect(name, 'fw89 ui-resume', r'ui-resume: OK', failures):
+        return
     mark = phone.size()
     if not expect(name, 'fw89 test-cfg trace=1 hold=1', r'test-cfg: (OK|FAIL[^\r\n]*)', failures):
         return
