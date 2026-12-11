@@ -169,11 +169,12 @@ def check(a, base):
                       r'display-test: (done|FAIL[^\r\n]*)\r?\n', '--timeout', 60):
             failures.append('no "display-test: done"')
         shot(name, rundir / 'display-test-full.png', golden, a.update_goldens, failures)
-        # The SIM PIN dialog (doc/ui/README.md, "SIM PIN") over the idle screen: a fixed clock
-        # for the golden, the UI draws again after "ui-resume", then the modal comes up by hand.
+        # The SIM PIN dialog (doc/ui/README.md, "SIM PIN") over the idle screen: a fixed clock and
+        # date for the golden (the S75's date line shows at the dialog's edge), the UI draws again
+        # after "ui-resume", then the modal comes up by hand.
         if all([
-                emu_ok('serial', name, '--send', r'fw89 test-cfg clock=10:08\r', '--expect',
-                       r'test-cfg: OK\r?\n', '--timeout', 20),
+                emu_ok('serial', name, '--send', r'fw89 test-cfg clock=10:08 date=2026-12-07\r',
+                       '--expect', r'test-cfg: OK\r?\n', '--timeout', 20),
                 emu_ok('serial', name, '--send', r'fw89 ui-resume\r', '--expect',
                        r'ui-resume: OK\r?\n', '--timeout', 20),
                 emu_ok('wait', name, '--seconds', 3),
