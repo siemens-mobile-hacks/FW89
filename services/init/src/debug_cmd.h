@@ -29,6 +29,7 @@ int rww_cmd(int argc, char *argv[]);
 int tone(int argc, char *argv[]);
 int w2182_audio_cmd(int argc, char *argv[]);
 int w2182_dump_cmd(int argc, char *argv[]);
+int audio_watch_cmd(int argc, char *argv[]);
 int dsp_info_cmd(int argc, char *argv[]);
 int dsp_power(int argc, char *argv[]);
 int dsp_mem_cmd(int argc, char *argv[]);

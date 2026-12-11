@@ -121,6 +121,20 @@ int hal_w2182_stage(enum hal_w2182_stage stage);
 int hal_w2182_bypass(bool on);
 bool hal_w2182_bypassed(void);
 
+/* Bring-up: the SGOLD2-side state of the chip's paths, read only (no chip access). */
+struct hal_w2182_pins {
+	bool powered; /* chip_ok: powered up and answering */
+	bool bypassed;
+	bool clk32;          /* CGU_CON2.CLK32K_EN */
+	uint32_t con2;       /* CGU_CON2 */
+	uint32_t clk32_pin;  /* GPIO 61 (DSPIN0, CLK32) */
+	uint32_t dif_bypass; /* GPIO 87 */
+	uint32_t reset;      /* GPIO 89 (DIF_RESET) */
+	uint32_t mm_en;      /* GPIO 112 */
+	uint32_t i2s[6];     /* I2S2 CLK0, RX, TX, WA0, CLK1, WA1 */
+};
+int hal_w2182_pins(struct hal_w2182_pins *p);
+
 /*
  * Bring-up (doc/hw/w2182.md, "6. The stock's chip state"): the registers the stock's code uses by
  * number (*regs, *n of them). hal_w2182_snapshot() gives what hal_w2182_hold_flash_off() read from

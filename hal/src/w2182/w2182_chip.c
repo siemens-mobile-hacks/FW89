@@ -211,6 +211,23 @@ bool hal_w2182_bypassed(void) {
 	return bypassed;
 }
 
+int hal_w2182_pins(struct hal_w2182_pins *p) {
+	static const uint8_t i2s[] = {GPIO_I2S2_CLK0, GPIO_I2S2_RX, GPIO_I2S2_TX, GPIO_I2S2_WA0,
+	        GPIO_I2S2_CLK1, GPIO_I2S2_WA1};
+
+	p->powered = chip_ok;
+	p->bypassed = bypassed;
+	p->con2 = CGU_CON2;
+	p->clk32 = (p->con2 & CGU_CON2_CLK32K_EN) != 0;
+	p->clk32_pin = hal_gpio_get_config(GPIO_DSPIN0);
+	p->dif_bypass = hal_gpio_get_config(W2182_PIN_BYPASS);
+	p->reset = hal_gpio_get_config(W2182_PIN_RESET);
+	p->mm_en = hal_gpio_get_config(W2182_PIN_MM_EN);
+	for (size_t i = 0; i < sizeof(i2s); i++)
+		p->i2s[i] = hal_gpio_get_config(i2s[i]);
+	return 0;
+}
+
 #define W2182_STOCK_SNAPSHOT 0
 
 static int snapshot_ret = -ENODATA;
@@ -381,6 +398,11 @@ int hal_w2182_bypass(bool on) {
 
 bool hal_w2182_bypassed(void) {
 	return false;
+}
+
+int hal_w2182_pins(struct hal_w2182_pins *p) {
+	*p = (struct hal_w2182_pins){0};
+	return -ENODEV;
 }
 
 int hal_w2182_hold_flash_off(struct hal_w2182_report *r) {

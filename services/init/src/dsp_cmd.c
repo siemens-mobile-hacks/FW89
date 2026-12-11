@@ -11,6 +11,8 @@
  * fw89 w2182-audio: S75 bring-up (doc/hw/w2182.md, "Audio"): a 2 s 880 Hz tone on the speaker at
  * step 12 as the chip is, then after each step of audio_route_chip_step(); the owner reports
  * after which step he heard it. The display isn't drawn meanwhile; restart afterwards.
+ * fw89 audio-watch [SECONDS]: S75 "sound round 4": one long tone through four chip states, the
+ * state printed every second (see audio_watch_cmd()).
  *
  * With the headset plugged in the console is gone (the headset uses USART0's lines), so debug
  * builds also play the tone on the headset when PLAY_PAUSE is held (tone_keys_start()).
@@ -41,6 +43,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <unistd.h>
 
 #include <platform/audio_route.h>
@@ -392,6 +395,167 @@ int w2182_audio_cmd(int argc, char *argv[]) {
 	}
 	printf("w2182-audio: done %d; switch the phone off and on before using it\n", ret);
 	return ret;
+}
+
+#define WATCH_FREQ      1000u /* in the S75 graph's flat band, doc/audiod.md */
+#define WATCH_PHASES    4
+#define WATCH_PHASE_DEF 10
+#define WATCH_PHASE_MAX 60
+#define WATCH_STACK     8192
+
+static const uint8_t watch_pmic[] = {0x42, 0x4F, 0x50, 0x52, 0x59, 0x5A, 0x5B, 0x5C};
+
+struct watch_tone {
+	unsigned int seconds;
+	int ret;
+};
+
+static void *watch_tone_thread(void *arg) {
+	struct watch_tone *t = arg;
+
+	t->ret = tone_locked(WATCH_FREQ, t->seconds, CHIP_VOLUME, AUDIO_SPEAKER);
+	return NULL;
+}
+
+static void watch_line(unsigned int t, char phase, const struct dsp_info *start) {
+	struct dsp_info info;
+	struct audio_route_chip_pins p;
+	uint8_t pmic[AUDIO_PMIC_COUNT];
+
+	dsp_get_info(&info);
+	const int pins_ret = audio_route_chip_pins(&p);
+	const int pmic_ret = audio_route_pmic_regs(pmic);
+
+	printf("audio-watch: t=%u %c blocks=%lu underruns=%lu silence=%lu dsp=%s", t, phase,
+	        (unsigned long)(info.pcm.blocks - start->pcm.blocks),
+	        (unsigned long)(info.pcm.underruns - start->pcm.underruns),
+	        (unsigned long)(info.pcm.silence - start->pcm.silence),
+	        !info.powered_down ? "on"
+	        : info.gated       ? "gated"
+	                           : "pw_down");
+	if (pins_ret == 0) {
+		printf(" chip=%d bypass=%d clk32=%d con2=%08lx g61=%04lx g87=%04lx g89=%04lx g112=%04lx "
+		       "i2s=",
+		        p.powered, p.bypassed, p.clk32, (unsigned long)p.con2,
+		        (unsigned long)p.clk32_pin & 0xFFFFul, (unsigned long)p.dif_bypass & 0xFFFFul,
+		        (unsigned long)p.reset & 0xFFFFul, (unsigned long)p.mm_en & 0xFFFFul);
+		for (size_t i = 0; i < sizeof(p.i2s) / sizeof(p.i2s[0]); i++)
+			printf("%s%04lx", i ? "," : "", (unsigned long)p.i2s[i] & 0xFFFFul);
+	}
+	printf(" pmic%s", pmic_ret == 0 ? "" : "(err)");
+	for (size_t i = 0; i < sizeof(watch_pmic); i++)
+		printf(" %02x=%02x", watch_pmic[i], pmic[watch_pmic[i] - AUDIO_PMIC_FIRST]);
+	printf("\n");
+	fflush(stdout);
+}
+
+static void ui_resume(void) {
+	char resume[] = "ui-resume";
+	char *resume_argv[] = {resume};
+
+	ui_command(1, resume_argv);
+}
+
+/*
+ * fw89 audio-watch [SECONDS]: one continuous 1 kHz tone on the speaker at step 12 for four phases
+ * of SECONDS (default 10), the state printed once a second, so the owner can say at which t the
+ * sound came through:
+ *   A  as FW89 runs: pin bypass, the UI drawing
+ *   B  pin bypass, the UI paused (no display traffic on the DIF)
+ *   C  out of the pin bypass: host bus and CLK32 on (w2182-audio step 1), the UI paused
+ *   D  pin bypass again (w2182-audio step 6), the UI drawing
+ * Lines: "audio-watch: phase <X> <what>[: <ret>, flash held off <0|1>]" at each phase, then
+ * "audio-watch: t=<s> <X> blocks=... underruns=... silence=... dsp=<on|gated|pw_down> chip=...
+ * bypass=... clk32=... con2=... g61=... g87=... g89=... g112=... i2s=<6 configs> pmic 42=..."
+ * and "audio-watch: done <0|-1>". No chip register is written; PMIC writes are the tone's.
+ */
+int audio_watch_cmd(int argc, char *argv[]) {
+	static const char *const what[WATCH_PHASES] = {
+	        "pin bypass, UI drawing",
+	        "pin bypass, UI paused",
+	        "pin bypass off: host bus, CLK32 on, UI paused",
+	        "pin bypass on again, UI drawing",
+	};
+	unsigned long phase_s = WATCH_PHASE_DEF;
+	struct watch_tone tone_arg;
+	struct dsp_info start;
+	pthread_attr_t attr;
+	pthread_t thread;
+	bool paused = false, out_of_bypass = false;
+	char *end;
+
+	if (argc > 2)
+		goto usage;
+	if (argc == 2) {
+		phase_s = strtoul(argv[1], &end, 10);
+		if (*end || phase_s < 2 || phase_s > WATCH_PHASE_MAX)
+			goto usage;
+	}
+	tone_arg.seconds = (unsigned int)phase_s * WATCH_PHASES;
+	tone_arg.ret = 0;
+	dsp_get_info(&start);
+	pthread_attr_init(&attr);
+	pthread_attr_setstacksize(&attr, WATCH_STACK);
+	int ret = pthread_create(&thread, &attr, watch_tone_thread, &tone_arg);
+	pthread_attr_destroy(&attr);
+	if (ret != 0) {
+		printf("audio-watch: tone thread %d\n", -ret);
+		return -1;
+	}
+	struct timespec next;
+	clock_gettime(CLOCK_MONOTONIC, &next);
+	for (unsigned int t = 0; t <= tone_arg.seconds; t++) {
+		const unsigned int phase = t / (unsigned int)phase_s;
+
+		if (t % phase_s == 0 && phase < WATCH_PHASES) {
+			const char *desc = "";
+			bool held = true;
+			int step_ret = 0;
+			bool chip_step = false;
+
+			if (phase == 1 && !paused) {
+				ui_pause();
+				paused = true;
+			} else if (phase == 2) {
+				step_ret = audio_route_chip_step(1, &desc, &held);
+				out_of_bypass = step_ret == 0;
+				chip_step = true;
+			} else if (phase == 3) {
+				step_ret = audio_route_chip_step(AUDIO_CHIP_STEPS, &desc, &held);
+				out_of_bypass = out_of_bypass && step_ret < 0;
+				chip_step = true;
+				if (paused && !out_of_bypass) {
+					ui_resume();
+					paused = false;
+				}
+			}
+			if (chip_step)
+				printf("audio-watch: phase %c %s: %d, flash held off %d\n", 'A' + phase,
+				        what[phase], step_ret, held);
+			else
+				printf("audio-watch: phase %c %s\n", 'A' + phase, what[phase]);
+			fflush(stdout);
+		}
+		watch_line(t, (char)('A' + (phase < WATCH_PHASES ? phase : WATCH_PHASES - 1)), &start);
+		next.tv_sec++;
+		while (clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &next, NULL) == EINTR)
+			;
+	}
+	pthread_join(thread, NULL);
+	if (out_of_bypass) {
+		const char *desc;
+		bool held;
+
+		out_of_bypass = audio_route_chip_step(AUDIO_CHIP_STEPS, &desc, &held) < 0;
+	}
+	if (paused && !out_of_bypass)
+		ui_resume();
+	printf("audio-watch: done %d\n", tone_arg.ret);
+	fflush(stdout);
+	return tone_arg.ret;
+usage:
+	printf("audio-watch: usage: fw89 audio-watch [SECONDS per phase, 2-%u]\n", WATCH_PHASE_MAX);
+	return -1;
 }
 
 #define DUMP_MAX 512

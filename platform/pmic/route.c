@@ -151,6 +151,25 @@ int audio_route_chip_regs(const uint16_t **regs, const uint32_t **stock, uint32_
 #endif
 }
 
+int audio_route_chip_pins(struct audio_route_chip_pins *p) {
+	struct hal_w2182_pins h;
+	const int ret = hal_w2182_pins(&h);
+
+	*p = (struct audio_route_chip_pins){
+	        .powered = h.powered,
+	        .bypassed = h.bypassed,
+	        .clk32 = h.clk32,
+	        .con2 = h.con2,
+	        .clk32_pin = h.clk32_pin,
+	        .dif_bypass = h.dif_bypass,
+	        .reset = h.reset,
+	        .mm_en = h.mm_en,
+	};
+	for (size_t i = 0; i < sizeof(p->i2s) / sizeof(p->i2s[0]); i++)
+		p->i2s[i] = h.i2s[i];
+	return ret;
+}
+
 int audio_route_pmic_regs(uint8_t values[AUDIO_PMIC_COUNT]) {
 	int ret = 0;
 

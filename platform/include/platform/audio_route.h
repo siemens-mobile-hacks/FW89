@@ -52,6 +52,18 @@ int audio_route_chip_step(unsigned int step, const char **desc, bool *held_off);
  */
 int audio_route_chip_regs(const uint16_t **regs, const uint32_t **stock, uint32_t *stock_id,
         uint32_t *now, size_t n, size_t *count, int *now_ret);
+/*
+ * S75 bring-up: the SGOLD2 side of the chip's paths, read only: pin bypass, CLK32 (CGU_CON2 and
+ * GPIO 61), the chip's power and bypass pins and the I2S2 pins' GPIO configurations. -ENODEV on
+ * other boards.
+ */
+struct audio_route_chip_pins {
+	bool powered, bypassed, clk32;
+	uint32_t con2, clk32_pin, dif_bypass, reset, mm_en;
+	uint32_t i2s[6]; /* CLK0, RX, TX, WA0, CLK1, WA1 */
+};
+int audio_route_chip_pins(struct audio_route_chip_pins *p);
+
 /* The PMIC's audio registers 0x40-0x5D read now (read only; 0 or the first read's error). */
 #define AUDIO_PMIC_FIRST 0x40u
 #define AUDIO_PMIC_COUNT 0x1Eu

@@ -309,6 +309,7 @@ static const struct {
         {"tone", tone, false},
         {"w2182-audio", w2182_audio_cmd, true},
         {"w2182-dump", w2182_dump_cmd, true},
+        {"audio-watch", audio_watch_cmd, false},
         {"dsp-info", dsp_info_cmd, false},
         {"dsp-power", dsp_power, false},
         {"dsp-mem", dsp_mem_cmd, false},
