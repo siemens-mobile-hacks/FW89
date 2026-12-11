@@ -83,6 +83,7 @@ class Gauge:
         bat = tomllib.loads((ROOT / f'boards/{board}.toml').read_text())['battery']
         self.curve = [tuple(p) for p in bat['curve']]
         self.cutoff = bat['cutoff_mv']
+        self.cutoff_loaded = bat['cutoff_loaded_mv']
 
     def used(self, mv):
         c = self.curve
@@ -349,7 +350,9 @@ def check_charger(phone, failures):
 
 def check_low_empty(phone, gauge, failures):
     low_mv = gauge.mv_for(4, 10)
-    empty_mv = gauge.mv_for(0, 3)
+    # Empty is the cut-off, not a level (doc/hw/battery.md facts 19-21); the loaded one, below
+    # the idle one, is empty with the screen lit or dark.
+    empty_mv = min(gauge.cutoff, gauge.cutoff_loaded)
     print(f'low: {low_mv} mV = {gauge.percent(low_mv)} %, empty: {empty_mv} mV = '
           f'{gauge.percent(empty_mv)} %', flush=True)
     phone.release_end(0)

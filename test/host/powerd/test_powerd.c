@@ -9,6 +9,7 @@
 #include <stdio.h>
 
 #include "../lib/check.h"
+#include "board.h"
 #include "core.h"
 
 static struct power_battery_profile prof;
@@ -31,11 +32,18 @@ static void test_curve(void) {
 		last_used = u;
 		last_cap = cap;
 	}
-	/* Hand-computed from the curves (the same on both boards around here). */
+	/* Hand-computed from the curves (the same on the EL71 and S75 around here). */
+#if FW89_BOARD_S68
+	CHECK_INT(gauge_capacity(&prof, 3700), 11);
+	CHECK_INT(gauge_capacity(&prof, 3715), 14);
+	CHECK_INT(gauge_shown(gauge_capacity(&prof, 3715)), 16);
+	CHECK_INT(gauge_shown(gauge_capacity(&prof, 4000)), 92);
+#else
 	CHECK_INT(gauge_capacity(&prof, 3700), 13);
 	CHECK_INT(gauge_capacity(&prof, 3715), 16);
 	CHECK_INT(gauge_shown(gauge_capacity(&prof, 3715)), 19);
 	CHECK_INT(gauge_shown(gauge_capacity(&prof, 4000)), 91);
+#endif
 }
 
 static void test_shown(void) {
@@ -89,11 +97,11 @@ static void test_filter(void) {
 	for (int i = 0; i < 30 * 60; i++)
 		add(&g, 3700, false, false);
 	CHECK_INT(gauge_mv(&g), 3700);
-	CHECK_INT(gauge_percent(&g), 15);
+	CHECK_INT(gauge_percent(&g), gauge_shown(gauge_capacity(&prof, 3700)));
 	/* Plugging in restarts the filter at the new voltage, and the level follows it up. */
 	add(&g, 4000, true, false);
 	CHECK_INT(gauge_mv(&g), 4000);
-	CHECK_INT(gauge_percent(&g), 91);
+	CHECK_INT(gauge_percent(&g), gauge_shown(gauge_capacity(&prof, 4000)));
 	/* Unplugging restarts it again. */
 	add(&g, 3800, false, false);
 	CHECK_INT(gauge_mv(&g), 3800);
@@ -102,6 +110,17 @@ static void test_filter(void) {
 	add(&g, prof.cutoff_mv, false, false);
 	CHECK(gauge_empty(&g));
 	CHECK_INT(gauge_percent(&g), 0);
+	/* Kept while the reading recovers (fact 20); a charger or a restart clears it. */
+	for (int i = 0; i < 10; i++)
+		add(&g, prof.cutoff_mv + 100, false, false);
+	CHECK(gauge_empty(&g));
+	add(&g, prof.cutoff_mv, true, false);
+	CHECK(!gauge_empty(&g));
+	add(&g, prof.cutoff_mv, false, false);
+	CHECK(gauge_empty(&g));
+	gauge_reset(&g);
+	add(&g, prof.cutoff_mv + 1, false, false);
+	CHECK(!gauge_empty(&g));
 	gauge_reset(&g);
 	add(&g, prof.cutoff_loaded_mv + 10, false, true);
 	CHECK(!gauge_empty(&g));
@@ -276,7 +295,10 @@ static void test_discharge(void) {
 			empty++;
 			empty_pct = pct;
 			empty_at = now;
+			CHECK(g.median <= prof.cutoff_mv);
 		}
+		if (!empty)
+			CHECK(g.median > prof.cutoff_mv);
 		for (uint32_t t = 0; t < 2000 && !shutdown; t += 100) {
 			now += 100;
 			uint32_t tick = policy_tick(&p, now);
@@ -297,9 +319,9 @@ static void test_discharge(void) {
 	        (unsigned)(off_at - empty_at));
 	CHECK_INT(low, 1);
 	CHECK_INT(repeats, (int)((empty_at - first_low) / POLICY_LOW_REPEAT_MS));
-	CHECK(low_pct <= POLICY_LOW_PERCENT && low_pct > POLICY_EMPTY_PERCENT);
+	CHECK(low_pct <= POLICY_LOW_PERCENT && low_pct > 0);
 	CHECK_INT(empty, 1);
-	CHECK(empty_pct <= POLICY_EMPTY_PERCENT);
+	CHECK(empty_pct <= 3);
 	CHECK_INT(shutdown, 1);
 	CHECK(off_at - empty_at >= POLICY_EMPTY_GRACE_MS &&
 	        off_at - empty_at < POLICY_EMPTY_GRACE_MS + 200);
@@ -329,12 +351,49 @@ static void test_alerts(void) {
 	CHECK_INT(policy_battery(&p, 3, false, true, now), POLICY_ACT_LEVEL);
 	CHECK(!p.empty_due);
 	CHECK_INT(policy_tick(&p, now + 60000) & POLICY_ACT_SHUTDOWN, 0);
-	/* Empty straight from full (a fake reading) skips the low dialog. */
+	/* Empty straight from full (a fake reading) skips the low dialog; back above the cut-off the
+	   switch-off is cancelled. */
 	policy_init(&p, &cfg, now);
-	CHECK_INT(policy_battery(&p, 2, false, false, now), POLICY_ACT_ALERT_EMPTY | POLICY_ACT_LEVEL);
+	CHECK_INT(policy_battery(&p, 2, true, false, now), POLICY_ACT_ALERT_EMPTY | POLICY_ACT_LEVEL);
 	CHECK_INT(policy_battery(&p, 5, false, false, now), POLICY_ACT_LEVEL);
 	CHECK(!p.empty_due);
+	CHECK_INT(p.alert, POWERD_ALERT_LOW);
 	CHECK_INT(policy_wait_ms(&p, now) < UINT32_MAX, 1);
+	/* A low level above the cut-off is only low, down to 0 % (facts 19-21: the stock's level 0
+	   raises its low message, only the cut-off its empty one). */
+	policy_init(&p, &cfg, now);
+	CHECK_INT(policy_battery(&p, 3, false, false, now), POLICY_ACT_ALERT_LOW | POLICY_ACT_LEVEL);
+	CHECK_INT(policy_battery(&p, 0, false, false, now), 0);
+	CHECK(!p.empty_due);
+	CHECK_INT(policy_tick(&p, now + 60000) & POLICY_ACT_SHUTDOWN, 0);
+}
+
+/* The S68's emulated battery (doc/emu-gaps/2026-12-06-battery-adc-fixed.md: 3700 mV through the
+   phone's calibration reads 3631 mV) is low, not empty: the stock S68 shows 2 % there and runs
+   on. The owner's S68 with a new battery read 3895 mV at rest, 76 %. */
+static void test_s68_readings(void) {
+#if FW89_BOARD_S68
+	struct gauge g;
+	struct policy p;
+
+	gauge_init(&g, &prof);
+	policy_init(&p, &cfg, clock_ms);
+	add(&g, 3631, false, false);
+	CHECK_INT(gauge_percent(&g), 3);
+	CHECK(!gauge_empty(&g));
+	CHECK_INT(policy_battery(&p, gauge_percent(&g), gauge_empty(&g), false, clock_ms),
+	        POLICY_ACT_ALERT_LOW | POLICY_ACT_LEVEL);
+	for (int i = 0; i < 300; i++) {
+		add(&g, 3631, false, i >= 5);
+		CHECK_INT(policy_battery(&p, gauge_percent(&g), gauge_empty(&g), false, clock_ms) &
+		                  POLICY_ACT_ALERT_EMPTY,
+		        0);
+		CHECK_INT(policy_tick(&p, clock_ms) & POLICY_ACT_SHUTDOWN, 0);
+	}
+	gauge_reset(&g);
+	add(&g, 3895, false, false);
+	CHECK_INT(gauge_percent(&g), 76);
+#endif
 }
 
 /* "Battery low" again every POLICY_LOW_REPEAT_MS while the level stays low without a charger;
@@ -364,7 +423,7 @@ static void test_low_repeat(uint32_t t0) {
 	        POLICY_ACT_ALERT_LOW);
 	/* Once empty, no more "Battery low". */
 	now += POLICY_LOW_REPEAT_MS;
-	CHECK_INT(policy_battery(&p, 3, false, false, now) & POLICY_ACT_ALERT_EMPTY,
+	CHECK_INT(policy_battery(&p, 3, true, false, now) & POLICY_ACT_ALERT_EMPTY,
 	        POLICY_ACT_ALERT_EMPTY);
 	CHECK_INT(policy_tick(&p, now + 2 * POLICY_LOW_REPEAT_MS) & POLICY_ACT_ALERT_LOW, 0);
 }
@@ -461,6 +520,7 @@ int main(void) {
 	test_fall_rate();
 	test_discharge();
 	test_alerts();
+	test_s68_readings();
 	test_timers(1000);
 	test_timers(UINT32_MAX - 40000); /* the millisecond clock wraps */
 	test_low_repeat(1000);

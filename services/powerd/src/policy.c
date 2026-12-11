@@ -68,7 +68,7 @@ uint32_t policy_battery(struct policy *p, int percent, bool empty_mv, bool charg
 	uint32_t act = 0;
 	uint8_t level = POWERD_ALERT_NONE;
 
-	if (!charging && (percent <= POLICY_EMPTY_PERCENT || empty_mv))
+	if (!charging && empty_mv)
 		level = POWERD_ALERT_EMPTY;
 	else if (!charging && percent <= POLICY_LOW_PERCENT)
 		level = POWERD_ALERT_LOW;

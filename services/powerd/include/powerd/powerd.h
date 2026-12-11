@@ -54,7 +54,8 @@ enum powerd_mode_id {
 enum powerd_alert_id {
 	POWERD_ALERT_NONE = 0,
 	POWERD_ALERT_LOW = 1,   /* 10 % or less: "Battery low" once */
-	POWERD_ALERT_EMPTY = 2, /* 3 % or less, or at the cut-off: the switch-off countdown */
+	POWERD_ALERT_EMPTY = 2, /* at the cut-off voltage: the switch-off countdown, cancelled when it
+	                           clears (a charger, the voltage back above the cut-off) */
 };
 
 enum powerd_screen_state {

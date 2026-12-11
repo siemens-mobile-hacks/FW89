@@ -869,6 +869,15 @@ entries the image header allows: a new S75 region needs a header format change.
   is smoothed over about 2 minutes, the shown level falls at most 1 point a minute, and under load
   "empty" uses the stock's loaded cut-off (EL71 3400, S75 3350, S68 3345 mV). FW89 measures no
   current, so the level may read a little high, and an unrecognised load still counts as discharge.
+  *Amended 2026-12-11 (battery-empty follow-up; battery.md facts 20–21, 25–27):* the curve was
+  right (the S68's is its stock's; it gives the owner's 3895 mV → 76 %), the empty rule was not.
+  Empty is the cut-off only, at any level, as in the stock: its level 0 (≤ 5 %) raises the low
+  message, and only the voltage test raises the empty one. The ≤ 3 % rule came from taking that
+  level-0 handler for the switch-off; it switched FW89 off a minute after start on the S68 in the
+  emulator (3631 mV, 3 %), where the stock shows 2 % and runs on. Once empty, it stays empty
+  until the charger changes or a faked value restarts the gauge (the stock clears its empty state
+  when charging starts), so the countdown doesn't flicker near the cut-off. When powerd's empty
+  alert clears, the UI stops its countdown (the stock sends "empty off").
 - Charge-only start: the DSP, audiod, mediad and telephony start on a separate thread once END is
   held; the debug console stays usable; removing the charger switches off.
 - Defaults: brightness 5 (D26), backlight 30 s, keypad lock 60 s. *Amended 2026-12-10 (owner):*

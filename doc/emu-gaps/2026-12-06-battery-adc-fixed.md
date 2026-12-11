@@ -42,6 +42,17 @@ The battery gauge can be checked at one fixed level only. Low-battery warning, l
 shutdown and the charging screen (D10 "Power") can't be tested in the emulator.
 
 **powerd (T4.3):** the gauge is checked in the emulator at the fixed level only (EL71 3715 mV →
-19 %, S75 3686 mV → 13 %). The filter, the held level, the low and empty alerts and the
-switch-off are tested on simulated discharges in `test/host/powerd`, and in the emulator with a
-voltage faked inside powerd (`fw89 powerd fake-mv`), after the ADC ([../powerd.md](../powerd.md)).
+19 %, S75 3686 mV → 13 %, S68 3631 mV → 3 %). The filter, the held level, the low and empty
+alerts and the switch-off are tested on simulated discharges in `test/host/powerd`, and in the
+emulator with a voltage faked inside powerd (`fw89 powerd fake-mv`), after the ADC
+([../powerd.md](../powerd.md)).
+
+**The S68 (2026-12-11):** the emulator converts M_1 with the nominal gain, and each phone corrects
+the code with its own calibration (EELITE block 67, [../hw/battery.md](../hw/battery.md) facts
+9–10). The owner's S68 (gain 2931, offset 6284) turns the emulator's 3700 mV into 3631 mV: near
+empty for the stock (RamCap 2 %, a sliver in the icon, battery.md fact 27) and for FW89 (3 %, the
+low alert), though above both cut-offs, so neither switches off. The value can be set at start,
+not changed later: `pmb887x-emu --device` also takes a path to a board TOML, and one that
+`extends` the bsp's board file could set `analog.M_1`'s `value` (the bsp's include sets 3700;
+`board.extends` is resolved relative to the file's own directory, `board/board.c`). Not tried;
+FW89's tests keep the bsp's board.

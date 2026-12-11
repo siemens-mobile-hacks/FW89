@@ -52,6 +52,7 @@ struct gauge {
 	uint32_t learn_ms;  /* when the learning began */
 	uint32_t change_ms; /* when the load last changed (or the first reading) */
 	uint32_t last_ms;   /* the last reading's time */
+	bool empty;         /* reached the cut-off without a charger: kept until the gauge restarts */
 };
 
 void gauge_init(struct gauge *g, const struct power_battery_profile *p);
@@ -74,14 +75,15 @@ void gauge_add(struct gauge *g, int mv, bool charging, bool loaded, uint32_t now
 /* The estimated unloaded voltage. */
 int gauge_mv(const struct gauge *g);
 int gauge_percent(const struct gauge *g);
-/* The median reading at or below the cut-off, the loaded one under load: empty (fact 19). */
+/* Empty (fact 19): the median reading came to the cut-off, the loaded one under load, without a
+ * charger. Kept, as the stock keeps its empty state until charging starts (fact 20), until the
+ * gauge restarts: the charger plugged in or out, a faked value. */
 bool gauge_empty(const struct gauge *g);
 
 /* --- Policy --------------------------------------------------------------------------------- */
 
-#define POLICY_DIM_MS        5000u /* dimmed this long before the backlight goes off */
-#define POLICY_LOW_PERCENT   10
-#define POLICY_EMPTY_PERCENT 3
+#define POLICY_DIM_MS      5000u /* dimmed this long before the backlight goes off */
+#define POLICY_LOW_PERCENT 10
 /* While the level stays low, "Battery low" again this often (FW89's choice; not a stock fact). */
 #define POLICY_LOW_REPEAT_MS (5u * 60u * 1000u)
 /* After the battery-empty alert powerd switches off by itself if nothing else did. */
@@ -129,7 +131,8 @@ uint32_t policy_configure(struct policy *p, const struct policy_cfg *cfg, uint32
 /* Inhibit: no timeouts (the screen stays as it is); ending it counts as activity. */
 uint32_t policy_inhibit(struct policy *p, bool on, uint32_t now);
 uint32_t policy_tick(struct policy *p, uint32_t now);
-/* A new battery state; empty_mv: at or below the cut-off. */
+/* A new battery state; empty_mv: at or below the cut-off, the only "empty" whatever the level
+ * (doc/hw/battery.md facts 19-21). */
 uint32_t policy_battery(struct policy *p, int percent, bool empty_mv, bool charging, uint32_t now);
 /* Milliseconds until policy_tick() has something to do; UINT32_MAX for nothing. */
 uint32_t policy_wait_ms(const struct policy *p, uint32_t now);

@@ -924,6 +924,13 @@ def check_dial(name, board, serial, failures):
         failures.append('dial: no "ui: shown" line after test-cfg trace=1')
         return
     phone.releases = int(first.group(2))
+    if b'+lowbattery' in first.group(1):
+        # The S68's emulated battery reads 3631 mV, 3 %, where its stock shows 2 %
+        # (doc/emu-gaps/2026-12-06-battery-adc-fixed.md): "Battery low" is up. Closed as a user
+        # would.
+        if err := phone.key('soft_right'):
+            failures.append(f'dial: {err}')
+            return
     mark = phone.size()
     for key in ['1', '0', '0', '0', 'send']:
         if err := phone.key(f'{key}'):

@@ -58,6 +58,7 @@ void gauge_reset(struct gauge *g) {
 	g->capm = 0;
 	g->offset[0] = g->offset[1] = 0;
 	g->learning = false;
+	g->empty = false;
 }
 
 static int median(const struct gauge *g) {
@@ -97,6 +98,8 @@ void gauge_add(struct gauge *g, int mv, bool charging, bool loaded, uint32_t now
 		g->n++;
 	int m = median(g);
 	g->median = (uint16_t)m;
+	if (!charging && m <= (loaded ? g->prof.cutoff_loaded_mv : g->prof.cutoff_mv))
+		g->empty = true;
 
 	if (first) {
 		g->charging = charging;
@@ -171,5 +174,5 @@ int gauge_percent(const struct gauge *g) {
 }
 
 bool gauge_empty(const struct gauge *g) {
-	return g->n > 0 && g->median <= (g->loaded ? g->prof.cutoff_loaded_mv : g->prof.cutoff_mv);
+	return g->empty;
 }

@@ -57,9 +57,12 @@ From the calibrated battery voltage (`power_battery_read()`, T3.5). The method i
    expected to drain a phone). It is 0 once the battery is empty (fact 20).
 6. **Empty:** the median reading at or below the cut-off: the idle one (EL71 3480, S75 3450, S68
    3485 mV), or under load the stock's loaded one (fact 19: EL71 3400, S75 3350; S68 3345,
-   [hw/board-s68.md](hw/board-s68.md) fact 17), `cutoff_loaded_mv` in the board file.
+   [hw/board-s68.md](hw/board-s68.md) fact 17), `cutoff_loaded_mv` in the board file. Only the
+   cut-off makes it empty, not the level (facts 20–21). Once empty without a charger it stays
+   empty, as the stock's state does until charging starts (fact 26): a reading that recovers
+   doesn't open and close the countdown again near the cut-off.
 7. Plugging in or out restarts the gauge, since the voltage jumps; with a charger the level
-   follows the voltage, without offsets.
+   follows the voltage, without offsets. A faked value restarts it too.
 
 **Why** (2026-12-11, the owner's EL71, a battery that may be old): in RAM boot with the radio on
 receive-only and the screen on at level 1, the readings fell from 3861 to 3777 mV in the first
@@ -80,8 +83,9 @@ console line `powerd: battery mv=<estimate> raw=<reading> offset=<mV> load=<0|1>
 offset in use.
 
 In the emulator (fixed voltage, [emu-gaps/2026-12-06-battery-adc-fixed.md](emu-gaps/2026-12-06-battery-adc-fixed.md)):
-EL71 3715 mV → capacity 16 → 19 %; S75 3686 mV → capacity 11 → 13 %. The stock EL71 showed 15 %
-at its own reading of 3746 mV (fact 23), with its adapted cut-off.
+EL71 3715 mV → capacity 16 → 19 %; S75 3686 mV → capacity 11 → 13 %; S68 3631 mV → capacity 3 →
+3 %, low, not empty. The stock EL71 showed 15 % at its own reading of 3746 mV (fact 23), with its
+adapted cut-off; the stock S68 shows 2 % at the same 3631 mV and runs on (fact 27).
 
 Not used, and why:
 - the loaded curve and the adapted cut-off (fact 19): they depend on the stock's measurement of the
@@ -100,7 +104,7 @@ As in the approved UI design ([ui/README.md](ui/README.md), low-battery and batt
 |---|---|---|---|
 | > 10 % | – | re-arms the low alert | – |
 | ≤ 10 % | once, then every 5 min | `POWERD_EVT_ALERT` LOW | "Battery low" dialog |
-| ≤ 3 % or at the cut-off | once | `POWERD_EVT_ALERT` EMPTY | the 10 s countdown dialog, then the switch-off |
+| at the cut-off (any level) | once | `POWERD_EVT_ALERT` EMPTY | the 10 s countdown dialog, then the switch-off |
 
 While the level stays at or below 10 % without a charger, "Battery low" comes again every
 5 minutes (`POLICY_LOW_REPEAT_MS`, T6.4; FW89's choice, the stock's interval is not known). The
@@ -109,10 +113,17 @@ at a low level), and the repeats end with the charger or the empty alert. An ale
 while the UI's boot screen is up, or before the UI started (it reads the level from
 `POWERD_REQ_STATUS`), is shown when the boot screen closes.
 
-A charger clears the level and cancels the countdown (the UI closes the dialog). If nothing has
-switched the phone off 15 s after the EMPTY alert (no UI, a stuck UI), powerd does it itself
-("battery-empty"). The stock acts when its 0–10 level reaches 0 (≤ 5 %, fact 21); FW89 keeps the
-approved 3 %.
+When the empty level clears (a charger, a faked value above the cut-off), powerd cancels its own
+switch-off and its next `POWERD_EVT_BATTERY` says so (`alert` no longer EMPTY): the UI closes the
+countdown dialog, as the stock sends "empty off" when charging starts (facts 25–26). If nothing
+has switched the phone off 15 s after the EMPTY alert (no UI, a stuck UI), powerd does it itself
+("battery-empty").
+
+Empty is the cut-off only, as in the stock (facts 20–21): its 0–10 level reaching 0 (≤ 5 %)
+raises its low message, not the empty one. Until 2026-12-11 FW89 also called 3 % empty, from a
+reading of fact 21 that took that level-0 handler for the switch-off; on the S68 in the emulator
+(3631 mV, 3 %) that switched FW89 off a minute after start, where the stock shows 2 % and runs
+on (fact 27).
 
 **Start check** ([hw/charging.md](hw/charging.md) fact 25): a battery at or below 3200 mV
 (`start_min_mv`) switches off at once without a charger ("battery-low-at-start") and starts in
@@ -202,12 +213,17 @@ Debug builds only:
   (outliers, held level, charger restarts), the unloaded-voltage estimate on the owner's EL71 log,
   a key every minute during a slow discharge, the fall rate, a simulated noisy discharge (one low alert
   and its repeats, one empty alert, the switch-off 15 s later, the level never rises), the alert
-  rules, the low alert's repeats (charger, unplugged at a low level, empty; also across the clock's
-  wrap), the timers (also across the millisecond clock's wrap), the start mode.
+  rules (empty only at the cut-off, kept until the charger changes), the low alert's repeats
+  (charger, unplugged at a low level, empty; also across the clock's wrap), the timers (also
+  across the millisecond clock's wrap), the start mode; on the S68 also its emulated 3631 mV (3 %,
+  low, never empty) and the owner's 3895 mV (76 %).
+- `test/ui/battery.walk` on the host (`ui.battery.<board>`): powerd's events handed to the UI; the
+  countdown stops when the empty alert clears (back above the cut-off, a charger) and switches off
+  when it stays.
 - `test/emu/powerd_test.py` (both boards, in `scripts/check.sh`): the gauge for the emulated
   voltage, the status, backlight timeout and dimming on the PMIC trace, the DSP gating, the
   keypad lock, a dark key, settings kept over a reset, a faked charger, faked low and empty
-  levels to the switch-off on the PMIC trace, a low alert held over the boot screen, charge-only
+  levels (empty at the loaded cut-off) to the switch-off on the PMIC trace, a low alert held over the boot screen, charge-only
   mode (the backlight timing out on the charging screen, the pulse stopping and a key lighting
   it), switching on (the boot screen until mediad has started) and the charger taken out.
   Screenshots in `tmp/powerd-shots/`.
