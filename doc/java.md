@@ -26,9 +26,9 @@ keys.
 | FW89's build of it | `tools/java/build_phoneme.py` | cross-builds for ARM against NuttX's headers; the VM is an interpreter (no dynamic compiler), its class library is ROMized |
 | FW89's MIDP 2.0 | `services/java/midp/src` (151 sources: MIDP 2.0, the Siemens API, JSR-75, the classes of JSR-135 and WMA; [java-siemens-api.md](java-siemens-api.md)), `tools/java/build_midp.py` → `/rom/midp20.jar` (328 KiB, in the image, D68) | runs on the phone |
 | The VM's host | `services/java`: `vm.c` (the `JVMSPI_*` contract, the slave-mode loop), `javacall.c`, `midp.c` (the MIDP natives), `javad.c` (the daemon on the bus), `frame.c` | runs programs, again in the same boot |
-| The SDK | `fw89/java.h` (SDK 0.8): run, stop, status, output, key, frame; `FW89_EV_JAVA` | in every image; without the VM (host builds) the calls fail with -ENOENT |
+| The SDK | `fw89/java.h` (SDK 0.8, the stuck state 0.14): run, stop, status, output, key, frame; `FW89_EV_JAVA` | in every image; without the VM (host builds) the calls fail with -ENOENT |
 | The app | `apps/j2me` ("Java"): the jars of `/data/java`; a CLDC program's output; a MIDlet's full-screen frame. Files opens a jar anywhere else (the card, any folder) here: it runs with the `.jad` beside it, and Back from its screen returns to Files | in every image, after the browser in the menu |
-| Tests | `test/java/*.jar` with `.jad` (`tools/java/build_midlets.py`); `test/host/java` (the host test with a golden); `test/emu/java_test.py` | on the phone and on the host |
+| Tests | `test/java/*.jar` with `.jad` (`tools/java/build_midlets.py`); `test/host/java` (the host test with a golden); `test/emu/java_test.py`, `test/emu/java_kill_test.py` | on the phone and on the host |
 
 ## What runs (EL71 and S75 in the emulator, debug images)
 
@@ -44,9 +44,20 @@ keys.
 - **The host test**, `python3 test/host/java/test_midp.py`: fonts, graphics, the PNG decoder,
   transforms, game layers, record stores, the manifest and jar readers, the key map, the MIDP 2.0
   extras, JSR-75 files and the Siemens API, and a whole MIDlet against
-  `test/host/java/golden/hello.png` (181 checks). ctest `java.test_javad` runs
+  `test/host/java/golden/hello.png` (185 checks). ctest `java.test_javad` runs
   javad's stop of a MIDlet on lib/bus with a stub VM: the answer comes once the MIDlet has
-  ended, not after `JAVA_MIDLET_STOP_MS`.
+  ended, not after `JAVA_MIDLET_STOP_MS`; then `javad_stop()` ends javad, and none of its
+  queues are left in `/dev/mqueue` (it refuses while a run exists, whose VM uses them).
+- **The kill test**, `test/emu/java_kill_test.py --board B` (about a minute): once the phone
+  has registered, `spin.jar`, whose thread and `destroyApp()` compute without end, is closed
+  from the switcher six times. Each stop takes 1.06–1.12 s by the phone's clock, and from the
+  second on the free heap is the first's (within a few bytes) with telephony up (EL71:
+  13 806 456 bytes free, largest block 13.71 MB; S75: 13 655 720 and 13.61 MB; S68: 13 880 592
+  and 6.91 MB, where a MIDlet gets a 5 MiB heap beside the 1.5 MiB reserve; the first run of a
+  MIDlet keeps its frame buffer). `hello.jar` then shows its
+  own screen (`goldens/java-hello.png`). A run that does not take its stop (the debug images'
+  file `/data/java/hang`) is reported stuck, Java says so instead of starting another, and
+  once it has ended `hello.jar` runs again.
 
 ## What does not run, and why
 
@@ -60,8 +71,10 @@ keys.
   (its message for a missing readme), Actraiser, Bubble Trouble, Durak and Solitaire (their
   menus or titles), Anakonda, Aztec Warrior, Handy Luder, MinesS55 and Marble Madness (their
   logos or loading screens) draw and are stopped by `fw89 java stop`. Real Football, 2005 Real
-  Football, Chess Master and 3D Pool draw their logos and never answer a stop (a loop that
-  never waits, below); Solitaire 2 stays black and does not answer either. AMF Xtreme Bowling
+  Football, Chess Master, 3D Pool and Solitaire 2, which never answered a stop (a loop that
+  never waits), now stop in 1.05–1.13 s each (below), the free heap back where it was. Chess
+  Master (the S75's and the S68's) hung at its start in FW89's record stores (below); it now
+  reaches its "Enable Sound?" question. AMF Xtreme Bowling
   has no `MIDlet-1` (and needs M3G). Sound, vibration, networking and messaging do nothing or
   fail cleanly (below).
   **Three ways a MIDlet had of stopping the phone are closed** (each with a jar of FW89's own
@@ -87,13 +100,41 @@ keys.
   `javax.microedition.io` and `com.sun.cldc.io` are for javac and the host test only;
   `build_midp.py` leaves them out of `midp20.jar`. Protocols come through the VM's fallback
   package `fw89` (`fw89.j2me.file.Protocol` for JSR-75's `file:`).
-- **Stopping a program that never yields:** the VM is cooperative and yields only where
-  Java calls a method or allocates. Stop is honoured when every Java thread waits (the
-  MIDlets' game loop sleeps, so it is); a loop that only computes runs until the phone
-  restarts. It cannot stop the phone, though: the VM runs below every other thread (SCHED_FIFO
-  priority 50, the rest have 100; NuttX has no time slicing), so the UI, the console and
-  powerd go on. At the same priority as the rest a stock game (Real Football) starved powerd,
-  which switched the phone off after ten seconds. `test/java/busy.jar` is the test case.
+- **Stopping a program that never yields** ([decisions.md](decisions.md) D72): the
+  interpreter checks the VM's tick at every branch, and on a tick it gives the slave-mode loop
+  back, where a stop is taken. The tick's thread (`javacall.c`) used to be made without
+  attributes, and NuttX gives such a thread its creator's priority: the VM's 50, with no time
+  slicing, so it never ran while a Java thread computed, and such a run never saw a stop. It
+  has its own priority now, `JAVA_TICK_PRIORITY` (51, above the VM, below everything else).
+  A stop (`JAVA_REQ_STOP`, the switcher's close, Stop in Java, `fw89 java stop`) goes in
+  steps, each on javad's clock while javad keeps answering other requests:
+  1. a MIDlet gets its `destroyApp()` (the exit event) for `JAVA_MIDLET_STOP_MS` (1 s);
+  2. then the VM is stopped at its next time slice (`JVM_Stop()`, below), within
+     `JAVA_VM_STOP_MS` (2 s); a CLDC program starts here;
+  3. a run still not ended then (only native code that does not return keeps the VM from its
+     next slice) is **stuck**: the stop is answered `-ETIMEDOUT`, the status is
+     `FW89_JAVA_STUCK`, and every run is refused (`-EBUSY`) until it ends or the phone
+     restarts. Java shows "The last program did not stop…" instead of a screen.
+  The VM runs below every other thread (SCHED_FIFO priority 50, the rest have 100), so a loop
+  that only computes cannot stop the phone either: at the same priority as the rest a stock
+  game (Real Football) starved powerd, which switched the phone off after ten seconds.
+  `test/java/busy.jar` and `spin.jar` are the test cases. The files a MIDlet left open are
+  closed when its run ends (`midp_files_close()`), and a run's frame buffer is made before
+  its VM starts, where the heap still has room for it.
+- **A killed MIDlet's screen stayed** (S68, the owner's report: Chess Master hung, was killed
+  from the task manager, and every MIDlet started afterwards showed its screen). The kill's
+  stop timed out after 2 s while the VM still ran, so the next start was refused (`-EBUSY`),
+  and Java pushed the MIDlet screen anyway, which showed the frame buffer: the last run's
+  picture. Java now shows a MIDlet's screen only for a run it started, waits for a stop in
+  progress before it starts the next one ("Asking the program to stop"), and the console's
+  `fw89 j2me run` no longer touches Java's state when a run is going on.
+- **Chess Master's start hung in FW89's record stores:** its saved-game loop walks a
+  `RecordEnumeration` with `nextRecordId()` and waits for `InvalidRecordIDException` at the
+  end. FW89's `nextRecordId()` and `previousRecordId()` returned the current record without
+  moving on, so the loop never ended. They move and throw as MIDP 2.0 says now (the host test
+  checks both). On the S68 (stock jar, emulator) the game then asks "Enable Sound?" and its
+  softkeys do nothing: it waits for the Siemens key codes (-1 and -4 for the softkeys, -26 for
+  the centre key, -59 to -62 for the arrows), and FW89 sends MIDP's usual ones.
 - **A forced stop no longer stops the phone.** A stop the program does not answer itself (a
   CLDC program, a MIDlet whose `destroyApp()` does not end it) is the VM's `JVM_Stop()`, which
   phoneME means for native code: inside a time slice, where it switches back to the C stack
@@ -170,5 +211,5 @@ automatic keypad lock is set (it is off by default) and the phone sat on the idl
 1. Stock jars: networking, M3G (JSR-184), JPEG, tones in audiod and a vibrator driver
    ([java-siemens-api.md](java-siemens-api.md)).
 2. The VM's dynamic compiler, once the instruction cache can be flushed from userland.
-3. Stopping a MIDlet whose loop makes no calls, and a wrong pointer in the VM: the first
-   needs the VM to yield in such a loop, the second a signal for data aborts in NuttX.
+3. A wrong pointer in the VM: it needs a signal for data aborts in NuttX.
+4. The Siemens key codes for the jars that wait for them (Chess Master).

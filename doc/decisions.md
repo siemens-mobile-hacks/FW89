@@ -1621,3 +1621,25 @@ measured stock behaviour: [obex.md](obex.md).
   port is services/obexd; NuttX is touched only in the chip's serial driver. The UART's receive
   buffer holds a whole request (9216 bytes): with 256 an 8 KiB PUT lost bytes while obexd was
   held off.
+
+## D72. Stopping a Java run: ask, then force, then refuse
+
+*Owner, 2026-12-11: a MIDlet killed from the task manager must really end, the next one must
+start fresh with its own screen, and the UI must never show a dead MIDlet's screen; if the VM
+can't be reclaimed, say so and refuse new starts.* Details: [java.md](java.md), "Stopping a
+program that never yields".
+
+- **Three steps on javad's clock.** A MIDlet gets `destroyApp()` for 1 s
+  (`JAVA_MIDLET_STOP_MS`); then the VM is stopped at its next time slice (`JVM_Stop()`, the
+  interpreter yields on the VM's tick at every branch) and gets 2 s (`JAVA_VM_STOP_MS`); a run
+  still going after that is **stuck**. javad answers other requests meanwhile; the stop request
+  is answered when the run has ended (0) or when it is stuck (`-ETIMEDOUT`).
+- **Stuck refuses, it does not tear down.** A run that missed both steps is in native code that
+  does not return; its thread can't be ended from outside on NuttX without leaving the VM's
+  locks and heap in an unknown state. So the run keeps its memory, the status is
+  `FW89_JAVA_STUCK`, every new run gets `-EBUSY`, and Java shows why. It clears when the run
+  ends; a restart always clears it.
+- **The tick has its own priority** (`JAVA_TICK_PRIORITY`, one above the VM's 50): without
+  time slicing it is what lets a computing Java thread see a stop at all.
+- **The UI shows a MIDlet's screen only for a run it started,** and starts the next run only
+  after the last one ended.
