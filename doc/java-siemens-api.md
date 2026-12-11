@@ -52,12 +52,12 @@ firmware or SDK: no class, no table, no picture.
 | `.util` | `HelpSystem`, `zip.ZipFile`, `zip.ZipEntry`, `zip.ZipException` | no help dialog; zip files read whole through FW89's jar reader (stored and deflated) |
 | `.io` | `File`, `Connection`, `ConnectionListener`, `file.FileConnection`, `file.FileSystemRegistry` | `File` works (below); `Connection` (SMS/IrDA data) sends nothing: `NotAllowedException` |
 | `.gsm` | `Call`, `SMS`, `PhoneBook` | no call or SMS from Java: `NotAllowedException`; no missed-call list (null) |
-| `.media` | the pre-MMAPI copy: `Manager`, `Player`, `PlayerListener`, `Control`, `Controllable`, `TimeBase`, `MediaException`, `control.ToneControl`, `control.VolumeControl` | silent players (as `javax.microedition.media`) |
+| `.media` | the pre-MMAPI copy: `Manager`, `Player`, `PlayerListener`, `Control`, `Controllable`, `TimeBase`, `MediaException`, `control.ToneControl`, `control.VolumeControl` | as `javax.microedition.media`: MIDI and tone sequences play ([java.md](java.md), "Sound"), other types are silent |
 | `.pim` | `PIM`, `PIMList`, `PIMItem`, `Contact`, `ContactList`, `PIMException` (JSR-75's shape) | no lists: `listPIMLists` is empty and `openPIMList` throws `PIMException`, as JSR-75 does for a list the phone lacks (Super Bomberman's "send to a friend") |
 | `.m55` | `Ledcontrol` | no LEDs on the EL71 and S75: nothing lights |
 | `.effect` | `EffectManager`, `EffectPlayer` | each effect lights the screen when started and ends at once (the effect numbers are not documented) |
 | `javax.microedition.io.file` (JSR-75 1.0) | `FileConnection`, `FileSystemRegistry`, `FileSystemListener`, `IllegalModeException`, `ConnectionClosedException` | complete on FW89's files (below); listeners are never called (no card events reach Java); hidden and read-only attributes are not kept |
-| `javax.microedition.media` (JSR-135) | `Manager`, `Player`, `PlayerListener`, `control.VolumeControl`, `ToneControl`, `GUIControl`, `VideoControl`, `RecordControl` | every `Player` is silent: it walks its states and reports `STARTED` and `END_OF_MEDIA` (a looping one stays started until stopped); `getControl` gives the volume and tone controls and null for video and recording, as the specification allows |
+| `javax.microedition.media` (JSR-135) | `Manager`, `Player`, `PlayerListener`, `control.VolumeControl`, `ToneControl`, `GUIControl`, `VideoControl`, `RecordControl` | MIDI and tone sequences play through the DSP's synth ([java.md](java.md), "Sound"); a `Player` of another type is silent: it walks its states and reports `STARTED` and `END_OF_MEDIA` (a looping one stays started until stopped); `getControl` gives the volume and tone controls and null for video and recording, as the specification allows |
 | `javax.wireless.messaging` (WMA 1.1/2.0) | `Message`, `TextMessage`, `BinaryMessage`, `MultipartMessage`, `MessagePart`, `MessageConnection`, `MessageListener`, `SizeExceededException` | the classes are there; `Connector.open("sms://…")` (and `cbs:`, `mms:`) throws `ConnectionNotFoundException`, an `IOException`, because FW89 has no such protocol |
 
 Fixes to what FW89's MIDP had, found with the same jars: `Font.SIZE_MEDIUM` and `SIZE_LARGE`
@@ -115,9 +115,10 @@ RAM boot). The phone's identity (`com.siemens.IMEI`, `MCC`, `MNC`) stays null.
 ## What does nothing, and why
 
 - **Vibration** (`Vibrator`, `Display.vibrate`): FW89 has no vibrator driver.
-- **Melodies of data and files** (every `Player` of a file or a tone sequence): silent. Single
-  tones play: `Sound.playTone`, `Manager.playTone` and `Melody`'s notes go through
-  `Native.playTone` to audiod's tone (`AUDIOD_REQ_TONE`, [audiod.md](audiod.md)).
+- **Sounds that are not MIDI** (a `Player` of WAV, MP3 or AMR): silent. MIDI, tone sequences
+  and `Melody` play through the DSP's synth ([java.md](java.md), "Sound"); single tones
+  (`Sound.playTone`, `Manager.playTone`) go through `Native.playTone` to audiod's tone
+  (`AUDIOD_REQ_TONE`, [audiod.md](audiod.md)).
 - **Backlight off** (`Light.setLightOff`): powerd's timeout turns it off; Java cannot force it.
 - **SMS, calls, IrDA, WMA:** FW89 gives MIDlets no access to the modem.
 - **JPEG out and progressive JPEG** (`writeImageToFile` type 2, `createImage` or

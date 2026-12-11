@@ -26,6 +26,8 @@ Endpoint `BUS_EP_AUDIOD`; messages `struct audiod_msg` (`include/audiod/audiod.h
 | `AUDIOD_REQ_FOCUS` | 0x040B | player, beeps; `AUDIOD_FOCUS_CALL` is reserved for calls |
 | `AUDIOD_REQ_OPTIONS` | 0x040C | pause on headset unplug (default on) |
 | `AUDIOD_REQ_TONE` | 0x040D | one tone: Hz, ms and a beep's level (`AUDIOD_TONE()`; Java's tones) |
+| `AUDIOD_REQ_MIDI` | 0x040E | SMF bytes in the sender's memory (copied before the reply), plays (-1 for ever), level 0-100, play, start ms: the current track ("MIDI" below; Java's sounds) |
+| `AUDIOD_REQ_MIDI_LEVEL` | 0x040F | the current MIDI track's level 0-100 |
 
 Events on `BUS_TOPIC_PLAYBACK`: `AUDIOD_EVT_STATE` (0x0440: state, position, duration, format,
 rate, output, volume, EQ, next track; on every change and once a second while playing),
@@ -198,6 +200,43 @@ the expensive part (32 Minstr/s at 22.05 kHz). If it ever matters, quality 3 rou
 
 In the emulator, the service's own counters for the 3-minute VBR MP3 show 46.4 s of decode
 thread time for 180 s of audio. That is emulator time with tick resolution, not the phone's.
+
+## MIDI
+
+MIDI files (`.mid`, `.midi`, `.kar`, up to 256 KiB) and MIDI data (`AUDIOD_REQ_MIDI`, Java's
+sounds) play the way the stock firmware plays them: the DSP's mask ROM synthesises, from the
+stock instrument bank, records the ARM sends every 20 ms (D75;
+[hw/dsp-midi.md](hw/dsp-midi.md) has the protocol). There is no PCM, resampler or EQ on this
+path.
+
+- **`lib/midi`**: the SMF reader (formats 0 and 1, tracks merged in time order, tempo changes,
+  running status; a damaged track ends where the damage starts), the synth's record encoder
+  (voices, programs, drums, pitch bend, modulation, sustain, volume and pan, the stock's level
+  curve) and `midi_player`, which turns the song into one 256-word frame per 20 ms, with loops,
+  seeking and the leading silence skipped. `midi_from_tones` converts MMAPI tone sequences.
+- **`platform/dsp/midi.c`** owns the synth: the stock start sequence and output graph of the
+  board's DSP personality, the wave download, a ring of four frames answered on the DSP's
+  request interrupt, the five voices-off frames and the stock stop at the end. PCM and MIDI
+  share the DSP's audio path: one refuses to start (-EBUSY) while the other runs, and the
+  player stops one before it starts the other. While layer 1 holds the DSP's XRAM
+  (`dsp_xram_claim()`, a call's traffic channel) MIDI doesn't start and a playing track
+  pauses (-EBUSY): the synth's buffer wasn't probed during a call.
+- **The bank**: the stock region's `midi-bank` entry, which `tools/fw89.py flash
+  --stock-midi-bank` copies from the owner's fullflash (off by default). On a RAM boot the
+  stock firmware is still in the flash, and the bank is found there by content (the table's
+  first words, then its SHA-256). Without a bank a MIDI track fails to open
+  (`AUDIOD_AT_OPEN`, -ENOENT).
+- **The player**: a MIDI track is a track like the others for the bus (state, position,
+  duration, `format` `TAGS_FMT_MIDI`, seek, pause, volume steps through the DSP and the PMIC),
+  but has no gapless next track (`OPEN` slot 1 answers -ENOTSUP around one). Its level
+  (`AUDIOD_REQ_MIDI_LEVEL`) is the synth's master volume, under the media volume. An output
+  error pauses the track and is reported `AUDIOD_AT_OUTPUT`.
+- **Tags and the library**: `lib/tags` reads a MIDI file's title (the first track's name) and
+  duration; mediad lists MIDI files with the music, and Files opens them in the player.
+- **Tests**: `test/host/lib/test_midi.c` (the SMF reader, the encoder's records against the
+  stock's traced ones, the scheduler, tone sequences), `test_audiod`'s MIDI track over the fake
+  output, and `test/emu/midi_test.py` in the emulator (a MIDI file in the player and
+  `test/java/midi.jar`, captures checked).
 
 ## Size
 

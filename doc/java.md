@@ -103,10 +103,10 @@ keys.
   `ConnectionNotFoundException`, and `socket:` with the IOException of the VM's CLDC socket
   natives, stubs that fail every open. phoneME's own network stack is not built.
 - **Sound and vibration** (`javax.microedition.media`, `com.siemens.mp.game.Sound`, Nokia's
-  `Sound`, Samsung's `AudioClip`, `Display.vibrate`): single tones play through audiod's tone
-  request (the Siemens and MIDP `playTone`, Siemens melodies, Nokia's `Sound(freq, ms)`);
-  every player of a file or a tone sequence is silent and vibration does nothing (no MIDI or
-  WAV in audiod's decoders for games yet, no vibrator driver). A game never fails for it: a player
+  `Sound`, Samsung's `AudioClip`, `Display.vibrate`): MIDI and tone sequences play through the
+  DSP's synth ("Sound" below); single tones play through audiod's tone request (the Siemens and
+  MIDP `playTone`, Nokia's `Sound(freq, ms)`). WAV, MP3, AMR and MMF players are silent and
+  vibration does nothing (no vibrator driver). A game never fails for it: a silent player
   reports that it starts and ends as a real one would, and a locator of a resource the jar does
   not have fails as on the phones. The backlight requests (`Light.setLightOn`, Siemens effects)
   reach powerd. [java-siemens-api.md](java-siemens-api.md) lists what else does nothing.
@@ -182,6 +182,41 @@ keys.
   `HelloCLDC`'s 200 000 iterations take about 440 ms.
 - **Sizes:** the Java heap is 1 MiB for a CLDC program and 6 MiB for a MIDlet suite, the VM's
   thread has a 320 KiB native stack; the VM makes the EL71 debug image about 0.9 MB larger.
+
+## Sound
+
+MIDI is played the way the stock phones play it: by the DSP's synth, with the stock instrument
+bank (D75, [audiod.md](audiod.md) "MIDI"). `fw89.midp.MidiSound` is the one engine every API
+goes through:
+
+- **MMAPI** (`javax.microedition.media`, and the Siemens copy in `com.siemens.mp.media`):
+  `Manager.createPlayer` of a stream, of a resource locator (`"x.mid"`, `"/x.mid"`,
+  `"resource:/x.mid"`) or of a file (`file:///0:/x.mid`) gives a playing player when the data
+  is an SMF, whatever content type the game names (games write `audio/x-midi`, `audio/mid` or
+  nothing); `device://tone` and `audio/x-tone-seq` data play tone sequences (`ToneControl`,
+  converted to an SMF by `lib/midi`'s `midi_from_tones`). `setLoopCount`, `VolumeControl`
+  (level and mute), `setMediaTime`, `getMediaTime` and `getDuration` work; listeners hear
+  `STARTED`, `END_OF_MEDIA` (at the end of each loop, as MMAPI says) and `STOPPED`, on the event
+  loop's thread. Other types stay silent players.
+- **Siemens** `Melody` (from `MelodyComposer`) is converted to a tone sequence, its repeats
+  unrolled (up to 2000 notes; one that repeats for ever from its start loops).
+- **Samsung** `AudioClip` and **Nokia** `Sound(byte[], type)` play data that is an SMF, whatever
+  type they are given; `play(0)` of a Nokia sound loops for ever, and its listener hears
+  `SOUND_STOPPED` at the end.
+
+**One sound at a time.** javad sends the SMF to audiod (`AUDIOD_REQ_MIDI`), which copies it and
+plays it as its current track, in place of the music. A sound that starts takes the synth from
+the one playing; that player hears `STOPPED` (a `Sound`, `SOUND_STOPPED`). A watcher thread
+polls audiod every 100 ms while a sound plays, for the end, the loops and a take-over. Playing a
+sound again restarts it. The track a MIDlet left playing stops when its run ends.
+
+**Natives** (`Native.midiPlay`, `midiStatus`, `midiStop`, `midiLevel`, `midiDuration`) are a
+block of their own at the end of `services/java/src/midp.c`. javad logs a run's first MIDI play
+("javad: MIDI played, N bytes") and first refusal ("javad: MIDI refused (-E)"), which
+`test/emu/java_corpus.py`'s logs are counted by.
+
+**Tests:** `test/emu/midi_test.py` runs `test/java/midi.jar` (`test/java/midlets/midi`: every
+step above with its events) and checks that the capture sounds.
 
 ## Games
 

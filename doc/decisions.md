@@ -1818,3 +1818,38 @@ open because a game's size was not known). Details: [java.md](java.md), "Screen 
   the S75 (its 50 jars) the 43 that worked still work, and one 101x80 game is centred.
 - **Fixed on the way:** `Display`'s flush passed offset 0 for every region, so a partial
   repaint showed the buffer's top-left pixels at its place.
+
+## D75. MIDI: the DSP's own synth with the stock bank, the bank never committed
+
+*Owner, 2026-12-11: "Have another agent implement midi playback for the player and java apps.
+The midi bank already exists in the DSP, so play it the same way stock does." Earlier, on the
+bank: "For midi, can we use the bank that's already in the firmware then. It should be on the
+flash somewhere when booting from RAM. And for the full image have an option to copy it also
+(default to a free bank)".*
+
+- **Facts** ([hw/dsp-midi.md](hw/dsp-midi.md)). The stock phones don't render MIDI on the ARM:
+  the DSP's mask ROM has a wavetable synth (command 50 turns it on, 28 loads the waves, 45 its
+  buffer), and the ARM sends it records every 20 ms. The instrument bank (a 0x112D-word table
+  and 0x155D words of waves) is in the stock firmware, the same bytes in the EL71, S75 and S68
+  versions checked, at a different address in each.
+- **Decision: MIDI plays the stock way.** `lib/midi` reads the SMF and writes the synth's
+  records; `platform/dsp/midi.c` follows the stock start, download, frame and stop sequences;
+  audiod plays MIDI files and Java's MIDI data as tracks (doc/audiod.md "MIDI", java.md
+  "Sound"). The encoder is FW89's own, written from the traced records and checked against
+  them (drum pans are FW89's own table).
+- **The bank is the owner's, never committed** (as D19's other stock blobs):
+  - **RAM boot:** the stock firmware is still in the flash, so `midi.c` finds the bank there by
+    content: the table's first index words, then the SHA-256 of the whole bank.
+  - **Full image:** `tools/fw89.py flash --stock-midi-bank` (fw89img `build-flash
+    --stock-midi-bank`) copies it from the fullflash into the stock region, entry type 2
+    (`midi-bank`). **Off by default**, as the owner asked.
+  - **The default, a free bank**, is not made yet: a generator in the repository that writes a
+    bank of FW89's own (MIT) in the DSP's format. Until it exists a full image built without the
+    option has no MIDI: a MIDI track fails to open, and Java's MIDI players fall back to silence.
+- **One sound at a time.** The synth and the PCM path share the DSP's audio path; a MIDI track
+  is audiod's current track, so a game's sound replaces the music, and a sound a game starts
+  takes the synth from the one playing (that player hears `STOPPED`).
+- **Calls.** Layer 1's traffic channel claims the DSP's XRAM (`dsp_xram_claim()`). The synth's
+  buffer (D:4B6D–506C) is outside the areas the stock call code writes, but a call with MIDI
+  was never traced, so MIDI stands aside while a claim is held. A ringtone before the traffic
+  channel is not affected.

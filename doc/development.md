@@ -570,6 +570,7 @@ python3 tools/fw89.py run --board el71 --seconds 20  # build, flash, boot, print
 python3 tools/fw89.py run --board s75 --sdcard tmp/card/card  # with a memory card: a directory or FAT image (D25)
 python3 tools/fw89.py run --board el71 --data-dir tmp/data  # /data pre-loaded with the files in tmp/data
 python3 tools/fw89.py flash --board s75 --no-samples  # without the sample music in /data/music/samples
+python3 tools/fw89.py flash --board el71 --stock-midi-bank  # with the fullflash's MIDI bank (D75)
 python3 tools/fw89.py mkdata --board s75 --dir tmp/data --out tmp/data.img  # just the sieffs image of /data
 python3 tools/fw89.py clean [--board el71] [--debug|--release]
 ```
@@ -591,7 +592,9 @@ files of that directory: both are copied into `<out>/data-staging/`, the directo
 changed, and its files win over a sample at the same path. `flash --out FILE` writes the flash to
 FILE, the data image to FILE's stem + `-data.img` and stages in FILE's stem + `-data-staging/`
 (tests that run in parallel use it). `--no-samples` leaves the samples out;
-with neither, the region is erased and the firmware formats it at its first boot. `mkdata` images
+with neither, the region is erased and the firmware formats it at its first boot.
+`--stock-midi-bank` (`flash` and `run`) copies the stock MIDI bank from the fullflash into the
+stock region, for MIDI (D75; off by default, a RAM boot finds the stock one itself). `mkdata` images
 only `--dir`. The emulator keeps
 nothing the phone writes unless the instance is started with `emu.py start --rw`.
 

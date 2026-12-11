@@ -62,7 +62,7 @@ developer documentation.
 | Class | Suites | FW89 |
 |---|---|---|
 | `FullCanvas` | 960 | A `Canvas` in full-screen mode. `addCommand` and `setCommandListener` are ignored, as on Nokia's phones. The `KEY_*` constants are Nokia's codes. |
-| `Sound`, `SoundListener` | 790 | Silent. `play(n)` with n > 0 reports PLAYING, then STOPPED at once. `play(0)` loops until `stop()`. Listeners hear the changes through `Display.callSerially`. |
+| `Sound`, `SoundListener` | 790 | Data that is an SMF plays through the DSP's synth, whatever the type ([java.md](java.md), "Sound"): PLAYING, then STOPPED at its end; `play(0)` loops for ever. Tones play through audiod's tone. Other data is silent: `play(n)` with n > 0 reports PLAYING, then STOPPED at once; `play(0)` stays playing until `stop()`. Listeners hear the changes through `Display.callSerially`. |
 | `DeviceControl` | 518 | `setLights` and `flashLights` light the backlight through powerd. `startVibra` uses the vibrator request. |
 | `DirectUtils` | 421 | `getDirectGraphics(Graphics)`. `createImage(w, h, argb)` is a mutable image filled with the colour, transparency included. `createImage(byte[], …)` is MIDP's. |
 | `DirectGraphics` | 409 | `fw89.midp.NokiaGraphics`, below. |
@@ -84,7 +84,7 @@ developer documentation.
 
 | Class | Suites | FW89 |
 |---|---|---|
-| `AudioClip` | 133 | Silent. A resource that does not exist throws `IOException`, as on Samsung's phones, and the games catch it. `isSupported()` is true. |
+| `AudioClip` | 133 | MIDI data (an SMF, whatever the type) plays through the DSP's synth ([java.md](java.md), "Sound"); `play(loop, volume)` plays it `loop` times (0 as 1) at volume 0-5, `pause` and `resume` keep the position. MMF and MP3 are silent. A resource that does not exist throws `IOException`, as on Samsung's phones, and the games catch it. `isSupported()` is true. |
 | `LCDLight`, `Vibration` | | The backlight and the vibrator, as Nokia's above. |
 | `SM`, `SMS` | | `send` throws `IOException`, as a failed send does. |
 

@@ -131,6 +131,10 @@ emu_tests() {
 	# T5.4 player: every built-in sample from the idle screen against the host render, the Music
 	# walk against test/emu/<board>/goldens/player-*.png, a card's track
 	emu_test player 'el71 s75' '^(play|ui|card|lag|0[1-6]-|FAIL|PASS)' test/emu/player_test.py --no-build
+	# MIDI through the DSP synth with the stock bank copied in (doc/audiod.md "MIDI", doc/java.md
+	# "Sound"): a MIDI file in audiod and test/java/midi.jar's MMAPI and vendor sounds. The S68
+	# is left out until its DSP stops wedging in the MIDlet's run (doc/hw/dsp-midi.md).
+	emu_test midi 'el71 s75' '^(player|bank|java|FAIL|PASS)' test/emu/midi_test.py --no-build
 	# T6.1 idle screen, menu and keypad lock: test/ui/idle.walk and test/emu/idle-apps.walk against
 	# test/emu/<board>/goldens/idle-*.png (every app from the menu and back), the lock's event log,
 	# the idle widget's play/pause on the WAV capture, the user wallpaper
