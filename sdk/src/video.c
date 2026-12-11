@@ -127,4 +127,5 @@ void fw89_video_stats(fw89_video *w, struct fw89_video_stats *out) {
 	video_get_stats(w->v, &st);
 	out->shown = st.shown;
 	out->dropped = st.dropped + st.skipped;
+	out->av_ms = st.av_ms;
 }

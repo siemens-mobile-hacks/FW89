@@ -153,6 +153,11 @@ emu_tests() {
 	# D76 pictures: test/emu/pictures.walk against test/emu/<board>/goldens/pictures-*.png, the
 	# viewer opened from Files on a card, by extension and by the first bytes
 	emu_test pictures el71 '^(pictures_test|FAIL|PASS)' test/emu/pictures_test.py --no-build
+	# D77 video: the player on a card's clips, the sound in the WAV capture: the A/V offset within
+	# 100 ms, beeps 1000 ms apart, pause, seek, the end, frames dropped on a heavy clip while its
+	# tone plays without a gap
+	emu_test video 'el71 s75' '^(heap|sync|pause|seek|drops|audio|FAIL|PASS)' \
+		test/emu/video_test.py --no-build
 	# T7.5 RAM boot: the bare and fw89 payloads through the bsp's boot.sh in serial-boot mode;
 	# display, keys, power-info, a quiet tone, a file written, renamed and deleted on the card,
 	# stock PMIC writes only, flash-refuse, and the flash changed only in the stock FFS volumes

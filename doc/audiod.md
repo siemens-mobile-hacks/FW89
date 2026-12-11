@@ -28,6 +28,7 @@ Endpoint `BUS_EP_AUDIOD`; messages `struct audiod_msg` (`include/audiod/audiod.h
 | `AUDIOD_REQ_TONE` | 0x040D | one tone: Hz, ms and a beep's level (`AUDIOD_TONE()`; Java's tones) |
 | `AUDIOD_REQ_MIDI` | 0x040E | SMF bytes in the sender's memory (copied before the reply), plays (-1 for ever), level 0-100, play, start ms: the current track ("MIDI" below; Java's sounds) |
 | `AUDIOD_REQ_MIDI_LEVEL` | 0x040F | the current MIDI track's level 0-100 |
+| `AUDIOD_REQ_FEED` | 0x0410 | a feed (`audiod/feed.h`) in the sender's memory, start ms, play: the current track ("Feeds" below; the video player's sound). The reply carries the state, so the writer learns the feed's track number |
 
 Events on `BUS_TOPIC_PLAYBACK`: `AUDIOD_EVT_STATE` (0x0440: state, position, duration, format,
 rate, output, volume, EQ, next track; on every change and once a second while playing),
@@ -43,6 +44,31 @@ reads `resume_path` and `resume_ms` back and opens it paused at that position if
 `fw89 audio` (services/init/src/audio_cmd.c) drives all of it from the console: `status`,
 `stats [reset]`, `play|open|next PATH [MS]`, `resume` (play), `pause`, `stop`, `seek MS`, `vol N`,
 `eq NAME [G1..G5]`, `beep ID`, `unplug-pause 0|1`.
+
+## Feeds
+
+A feed is sound another service writes for audiod to play as its current track: the video
+player's (services/video, D77, [video.md](video.md)), which demuxes a file once and must not
+open it twice. The least invasive way in was a track whose reader is a byte ring instead of a
+file: the decoders, resampler, EQ, volume, focus, routing and output are the same as for a file,
+and nothing in them knows the difference.
+
+- **The stream** is framed as the files audiod's decoders already read: ADTS for AAC, MPEG audio
+  frames for MP3, `#!AMR\n` or `#!AMR-WB\n` storage frames, and a WAV header and s16 PCM for
+  PCM and ADPCM (the player decodes those itself). `dec_open_known` opens the decoder by the
+  feed's format without probing.
+- **The ring** (`src/feed.c`) is filled ahead by the writer; the decoder thread's reads block when
+  it is empty. 16 KiB stay behind the furthest read (`AUDIOD_FEED_BACK`) for the decoders'
+  look-back; the writer keeps at least 8 KiB queued (`AUDIOD_FEED_LOOKAHEAD`) or ends the feed.
+  Reference-counted: the writer and audiod's track each hold one, so either side may let go
+  first.
+- **Stops:** audiod aborts the feed before it waits for the decoder (a stop, a new track, a
+  focus change), so a blocked read returns at once. Another app's track replaces a feed as any
+  track; the writer then sees the feed aborted and the video plays on without sound.
+- **No seeking inside a feed:** the writer seeks the file and starts a new feed (`SEEK` on a
+  feed track is refused); `open_next` for gapless replaces it.
+- **The clock:** the writer asks STATUS for its track's position every 200 ms and smooths it
+  between the replies.
 
 ## Threads and buffering
 

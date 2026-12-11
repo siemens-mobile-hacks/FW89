@@ -1,5 +1,9 @@
 # Video decoders for the video player: survey (step 1)
 
+**Outcome:** the owner chose A, FFmpeg whole (D77, 2026-12-11). The player is in
+[video.md](../video.md); this survey's sizes were the estimate (FFmpeg links at 1,181 KB with
+the patches).
+
 *2026-12-11, for the owner's request "implement a video player... Must support 3gp, h264 and as
 many other formats as is reasonable", with the answers of the same day (licences secondary to
 performance, compatibility and quality; LGPL FFmpeg acceptable; drop frames, keep the sound).*

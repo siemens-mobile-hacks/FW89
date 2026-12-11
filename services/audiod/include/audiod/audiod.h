@@ -3,7 +3,7 @@
  * audiod's bus API (doc/audiod.md): requests to BUS_EP_AUDIOD and the events it publishes on
  * BUS_TOPIC_PLAYBACK. Payloads are struct audiod_msg; the bus header's type says which member
  * is used. Every request gets a reply with the request's type, status 0 or a negative errno,
- * and (AUDIOD_REQ_STATUS) the state.
+ * and (AUDIOD_REQ_STATUS, AUDIOD_REQ_FEED) the state.
  *
  * Paths are longer than a bus message, so a client sends a path in parts (AUDIOD_REQ_PATH) and
  * then opens it (AUDIOD_REQ_OPEN); audiod_client_open() does both.

@@ -1,0 +1,339 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+"""The video player (apps/video, D77) in the emulator: the debug image, a 128 MiB FAT32 card with
+clips made here by the system's ffmpeg in Videos/, the sound recorded as WAV (EL71: on a stereo
+headset; S75: the loudspeaker, D11). The player is driven by its console command ("fw89 video
+open PATH", as Files opens it; "state" prints its position, frames and A/V offset).
+
+  - sync: sync.mp4 (H.264, AAC; a white frame and a 1 kHz beep at every whole second) plays:
+    the position advances with the clock, frames are shown, and every "av" (the last frame shown
+    against the sound's clock) is within SYNC_MS. In the capture, the beeps follow each other
+    1000 ms apart (BEEP_TOL_MS): the sound plays whole and at its rate.
+  - pause: the position holds for 2 s, and the capture has no beep in that time.
+  - seek: to 6000 ms and playing: the position is at the key frame there and runs on; the
+    clip then ends ("ended").
+  - drops: heavy.mp4 (H.264 480 x 360 at 30 frames/s, detail everywhere: too much for the
+    emulated phone) drops frames (dropped > 0) while its 440 Hz tone plays without a gap in the
+    capture.
+
+  test/emu/video_test.py --board el71|s75 [--base FLASH] [--name N] [--no-build] [--only drops]
+"""
+import argparse
+import os
+import re
+import shutil
+import struct
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+import numpy as np
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(ROOT / 'test/fixtures/card'))
+sys.path.insert(0, str(ROOT / 'tools/emu'))
+import audio  # noqa: E402
+import files_test  # noqa: E402
+import gen  # noqa: E402
+import uidemo  # noqa: E402
+
+CARD_MIB = 128
+STATE = re.compile(r'video: (\S+) (\w+) pos (\d+) dur (\d+) shown (\d+) dropped (\d+) av (-?\d+) '
+                   r'view (\d+)x(\d+) turns (\d) err (-?\d+)')
+SYNC_MS = 100
+BEEP_TOL_MS = 30
+SEEK_MS = 6000
+TONE_MIN_MS = 7000  # of the 8 s tone
+S75_FADE_MS = 2500  # the S75 stock graph fades in (doc/hw/dsp-audio-s75.md fact 14)
+
+
+def ff(*args):
+    subprocess.run(['ffmpeg', '-nostdin', '-v', 'error', '-y', *map(str, args)], check=True)
+
+
+def make_clips(d):
+    """sync.mp4: 10 s at 15 frames/s, a white frame and a 100 ms 1 kHz beep at each second;
+    heavy.mp4: 8 s at 30 frames/s of a zooming Mandelbrot, 480 x 360 at 1.5 Mbit/s, with a
+    steady 440 Hz tone."""
+    ff('-f', 'lavfi', '-i', "color=c=0x202020:s=240x180:r=15:d=10,"
+       "geq=lum='if(lt(mod(N,15),1),235,lum(X,Y))':cb=128:cr=128",
+       '-f', 'lavfi', '-i', "aevalsrc='if(lt(mod(t,1),0.1),0.5*sin(2*PI*1000*t),0)':s=16000:d=10",
+       '-c:v', 'libx264', '-profile:v', 'baseline', '-g', '15', '-sc_threshold', '0',
+       '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '48k', '-ac', '1', '-shortest',
+       d / 'sync.mp4')
+    ff('-f', 'lavfi', '-i', 'mandelbrot=s=480x360:r=30', '-t', '8',
+       '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=16000:duration=8',
+       '-c:v', 'libx264', '-profile:v', 'main', '-b:v', '1500k', '-g', '30', '-pix_fmt', 'yuv420p',
+       '-c:a', 'aac', '-b:a', '48k', '-ac', '1', '-shortest', d / 'heavy.mp4')
+
+
+def make_card(out, clips):
+    size = CARD_MIB << 20
+    with open(out, 'wb') as f:
+        f.truncate(size)
+        f.write(gen.mbr(size // gen.SECTOR))
+    subprocess.run(['mkfs.vfat', '-F', '32', '-S', str(gen.SECTOR), '-s', '2', '-i', gen.VOLUME_ID,
+                    '-n', gen.LABEL, '--offset', str(gen.PART_START), str(out),
+                    str((size - gen.PART_START * gen.SECTOR) // 1024)],
+                   check=True, stdout=subprocess.DEVNULL)
+    with tempfile.TemporaryDirectory(dir=out.parent) as tmp:
+        top = Path(tmp) / 'Videos'
+        top.mkdir()
+        for p in sorted(clips.iterdir()):
+            shutil.copyfile(p, top / p.name)
+        files_test.mtools(['mcopy', '-s', '-m', '-i', gen.part_spec(out), str(top), '::'])
+
+
+def tone_windows(x, rate, freq, win):
+    """The level of freq in each window of win seconds (Goertzel), and its threshold."""
+    n = int(rate * win)
+    k = len(x) // n
+    w = x[:k * n].reshape(k, n)
+    t = np.arange(n) / rate
+    ref = np.exp(-2j * np.pi * freq * t)
+    level = np.abs(w @ ref) / n
+    return level, max(level.max() * 0.25, 1e-4)
+
+
+class Video:
+    def __init__(self, a, name):
+        self.a = a
+        self.name = name
+        self.run = files_test.Run(a, name, {})
+        self.failures = []
+        self.marks = {}
+
+    def fail(self, what):
+        print(f'FAIL {what}', flush=True)
+        self.failures.append(what)
+        return False
+
+    def state(self):
+        out = self.run.cmd('video state', r'video: [^\n]*\n', 20) or ''
+        m = STATE.search(out)
+        if not m:
+            return None
+        g = m.groups()
+        return {'name': g[0], 'state': g[1], 'pos': int(g[2]), 'dur': int(g[3]),
+                'shown': int(g[4]), 'dropped': int(g[5]), 'av': int(g[6])}
+
+    def send(self, text):
+        """A command that prints nothing: its echo is enough."""
+        return uidemo.emu_ok('serial', self.name, '--send', f'fw89 {text}\\r', '--expect',
+                             re.escape(text), '--timeout', 10)
+
+    def heap(self):
+        out = self.run.cmd('heap', r'fw89: heap [^\n]*\n', 20) or ''
+        m = re.search(r'fw89: heap ([^\n]*)', out)
+        print(f'heap: {m.group(1) if m else "?"}', flush=True)
+
+    def open(self, path):
+        self.heap()
+        uidemo.emu_ok('serial', self.name, '--send', f'fw89 video open {path}\\r', '--expect',
+                      r'\n', '--timeout', 30)
+        deadline = time.monotonic() + 30
+        while time.monotonic() < deadline:
+            st = self.state()
+            if st and st['name'] == Path(path).name and st['state'] == 'playing' and st['shown']:
+                return st
+            time.sleep(0.5)
+        return None
+
+    def wav_seconds(self):
+        """The capture's length so far, in seconds (from the file's size: the header's sizes
+        are written at the end)."""
+        p = ROOT / 'build/run' / self.name / 'audio.wav'
+        if not p.exists() or p.stat().st_size < 64:
+            return 0.0
+        head = p.read_bytes()[:4096]
+        fmt, data = head.find(b'fmt '), head.find(b'data')
+        if fmt < 0 or data < 0:
+            return 0.0
+        byte_rate = struct.unpack('<I', head[fmt + 16:fmt + 20])[0]
+        return max(p.stat().st_size - (data + 8), 0) / byte_rate
+
+    def sync(self):
+        st = self.open('/card/Videos/sync.mp4')
+        if not st:
+            return self.fail('sync: sync.mp4 did not start playing')
+        self.marks['sync'] = self.wav_seconds()
+        avs, p0, w0 = [], st['pos'], self.marks['sync']
+        for _ in range(10):
+            time.sleep(0.5)
+            st = self.state()
+            if not st or st['state'] != 'playing':
+                break
+            avs.append(st['av'])
+        ok = True
+        if not st:
+            return self.fail('sync: no state')
+        # Against the phone's clock: the sound captured meanwhile.
+        ran, heard = st['pos'] - p0, (self.wav_seconds() - w0) * 1000
+        print(f'sync: pos {p0} -> {st["pos"]} with {heard:.0f} ms captured, shown {st["shown"]}, '
+              f'dropped {st["dropped"]}, av {avs}', flush=True)
+        if ran < 2000 or abs(ran - heard) > 500:
+            ok = self.fail(f'sync: the position ran {ran} ms while {heard:.0f} ms were captured')
+        if st['shown'] < 15:
+            ok = self.fail(f'sync: {st["shown"]} frames shown')
+        if not avs or max(abs(v) for v in avs) > SYNC_MS:
+            ok = self.fail(f'sync: av {avs} beyond {SYNC_MS} ms')
+        return ok
+
+    def pause(self):
+        self.send('video pause')
+        time.sleep(0.5)
+        a = self.state()
+        self.marks['pause'] = self.wav_seconds()
+        time.sleep(2)
+        b = self.state()
+        self.marks['resume'] = self.wav_seconds()
+        if not a or not b:
+            return self.fail('pause: no state')
+        print(f'pause: {a["state"]} pos {a["pos"]} -> {b["state"]} pos {b["pos"]}', flush=True)
+        if a['state'] != 'paused' or b['state'] != 'paused' or abs(b['pos'] - a['pos']) > 50:
+            return self.fail(f'pause: {a["state"]} {a["pos"]}, then {b["state"]} {b["pos"]}')
+        return True
+
+    def seek(self):
+        self.send(f'video seek {SEEK_MS}')
+        self.send('video play')
+        time.sleep(1.0)
+        st = self.state()
+        if not st:
+            return self.fail('seek: no state')
+        print(f'seek: {st["state"]} pos {st["pos"]} shown {st["shown"]}', flush=True)
+        ok = True
+        if not SEEK_MS - 1000 <= st['pos'] <= SEEK_MS + 2500 or st['state'] != 'playing':
+            ok = self.fail(f'seek: {st["state"]} at {st["pos"]} after seeking to {SEEK_MS}')
+        deadline = time.monotonic() + 15
+        while time.monotonic() < deadline:
+            st = self.state()
+            if st and st['state'] == 'ended':
+                break
+            time.sleep(1)
+        self.marks['ended'] = self.wav_seconds()
+        if not st or st['state'] != 'ended':
+            ok = self.fail(f'seek: not ended ({st and st["state"]})')
+        return ok
+
+    def drops(self):
+        st = self.open('/card/Videos/heavy.mp4')
+        if not st:
+            return self.fail('drops: heavy.mp4 did not start playing')
+        self.marks['heavy'] = self.wav_seconds()
+        deadline = time.monotonic() + 30
+        while time.monotonic() < deadline:
+            time.sleep(1)
+            st = self.state() or st
+            if st['state'] != 'playing':
+                break
+        time.sleep(1)
+        self.marks['heavy_end'] = self.wav_seconds()
+        print(f'drops: {st["state"]} pos {st["pos"]} shown {st["shown"]} '
+              f'dropped {st["dropped"]} av {st["av"]}', flush=True)
+        if st['state'] != 'ended':
+            return self.fail(f'drops: {st["state"]}, not ended')
+        if st['dropped'] == 0:
+            return self.fail('drops: no frame dropped (the emulator kept up)')
+        return True
+
+    def audio(self):
+        uidemo.emu_ok('stop', self.name)
+        rate, x = audio.read_wav(ROOT / 'build/run' / self.name / 'audio.wav')
+        x = audio.mono(x)
+        ok = True
+        # The beeps of sync.mp4 before the pause: onsets 1000 ms apart.
+        lo, hi = (int(self.marks.get(k, 0) * rate) for k in ('sync', 'pause'))
+        level, thr = tone_windows(x[lo:hi], rate, 1000, 0.005)
+        on = np.flatnonzero((level[1:] > thr) & (level[:-1] <= thr)) * 5 + lo * 1000 // rate
+        gaps = np.diff(on)
+        print(f'audio: beeps at {on.tolist()} ms, gaps {gaps.tolist()}', flush=True)
+        if len(gaps) < 2 or np.any(np.abs(gaps - 1000) > BEEP_TOL_MS):
+            ok = self.fail(f'audio: the beeps are {gaps.tolist()} ms apart')
+        # No beep while paused (the pause's first 0.3 s may hold the last of the sound).
+        lo, hi = int((self.marks['pause'] + 0.3) * rate), int(self.marks['resume'] * rate)
+        if hi > lo:
+            level, _ = tone_windows(x[lo:hi], rate, 1000, 0.005)
+            if level.size and level.max() > thr:
+                ok = self.fail('audio: a beep while paused')
+        # heavy.mp4's tone, whole while frames are dropped.
+        lo, hi = int(self.marks['heavy'] * rate), int(self.marks['heavy_end'] * rate)
+        level, thr = tone_windows(x[lo:hi], rate, 440, 0.02)
+        loud = np.flatnonzero(level > thr)
+        if loud.size == 0:
+            return self.fail('audio: no 440 Hz tone for heavy.mp4')
+        span = level[loud[0]:loud[-1] + 1]
+        holes = int(np.sum(span <= thr))
+        print(f'audio: heavy tone {span.size * 20} ms, {holes} windows of 20 ms without it',
+              flush=True)
+        least = TONE_MIN_MS - (S75_FADE_MS if self.a.board == 's75' else 0)
+        if span.size * 20 < least or holes:
+            ok = self.fail(f'audio: the tone lasts {span.size * 20} ms with {holes} holes')
+        return ok
+
+
+def start(name, board, flash, card):
+    uidemo.emu_ok('stop', name)
+    if not uidemo.emu_ok('start', name, '--device', f'siemens-{board}', '--flash', flash,
+                         '--serial', '--sdcard', card, '--wav'):
+        return False
+    if not uidemo.emu_ok('wait', name, '--serial', r'fw89_main: ui -?\d+', '--timeout', 240):
+        return False
+    if board == 'el71':
+        if not uidemo.emu_ok('mon', name, 'qom-set', '/machine/peripheral/IO_CONNECTOR',
+                             'accessory', 'headset-stereo'):
+            return False
+        time.sleep(0.5)
+        # The console line typed right after a plug is lost: an empty one first.
+        uidemo.emu_ok('serial', name, '--send', r'\r', '--expect', r'\n', '--timeout', 3)
+    return uidemo.emu_ok('wait', name, '--serial', r'storaged: mounted /card', '--timeout', 60)
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    p.add_argument('--board', required=True, choices=['el71', 's75'])
+    p.add_argument('--base', help='fullflash (default: $FW89_FULLFLASH_<BOARD>)')
+    p.add_argument('--name', help='emulator instance (default: video-<board>)')
+    p.add_argument('--no-build', action='store_true', help='use the existing image')
+    p.add_argument('--only', choices=['drops'], help='only the drops part')
+    a = p.parse_args()
+    name = a.name or f'video-{a.board}'
+    base = a.base or os.environ.get(f'FW89_FULLFLASH_{a.board.upper()}')
+    if not base:
+        sys.exit(f'video_test: set FW89_FULLFLASH_{a.board.upper()} or --base')
+    out = ROOT / 'build' / f'{a.board}-debug'
+    work = out / 'video-test'
+    if not a.no_build:
+        uidemo.run([sys.executable, ROOT / 'tools/fw89.py', 'build', '--board', a.board,
+                    '--debug'])
+    shutil.rmtree(work, ignore_errors=True)
+    (work / 'clips').mkdir(parents=True)
+    make_clips(work / 'clips')
+    flash = work / 'flash.bin'
+    uidemo.run([sys.executable, ROOT / 'tools/fw89.py', 'flash', '--board', a.board, '--debug',
+                '--base', Path(base).resolve(), '--out', flash])
+    card = work / 'card.img'
+    make_card(card, work / 'clips')
+    v = Video(a, name)
+    try:
+        if not start(name, a.board, flash, card):
+            v.fail('start: no "fw89_main: ui" or no card at boot')
+        elif a.only == 'drops':
+            v.drops()
+        elif v.sync() and v.pause():
+            v.seek()
+            v.drops()
+            v.audio()
+    finally:
+        uidemo.emu_ok('stop', name)
+    (ROOT / 'build/run' / name / 'sdcard.img').unlink(missing_ok=True)
+    shutil.rmtree(work, ignore_errors=True)
+    print(f'{"PASS" if not v.failures else "FAIL"} {a.board}: video-test')
+    sys.exit(1 if v.failures else 0)
+
+
+if __name__ == '__main__':
+    main()

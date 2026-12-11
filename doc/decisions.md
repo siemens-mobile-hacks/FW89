@@ -2037,18 +2037,22 @@ VP8, and AMR-NB, AAC, MP3 and PCM/ADPCM sound. Details: [video.md](video.md).
 
 - **Decision: FFmpeg 9.1's libavformat and libavcodec, one copy for every container and video
   codec**, vendored as the subset that is compiled (`third_party/ffmpeg`, PROVENANCE), with
-  three patches: 8-bit H.264 only, no log text, and a macro clash with NuttX's headers.
+  four patches: 8-bit H.264 only, no log text, a macro clash with NuttX's headers, and no
+  network-sized I/O buffer for the player's local files (it grew to 6.8 MB for an
+  interleaved MP4 and failed the open).
   - Not the survey's recommendation (B: libavcodec with FW89's own MP4/3GP, AVI, FLV and
     MKV/WebM demuxers, about 300 KB less). libavformat brings FFmpeg's container coverage
     (fragmented MP4, edit lists, odd AVIs, MKV lacing and compressed tracks) and its
-    fuzzing, at about 1.1 MB in all.
+    fuzzing. Linked (EL71): **1,181 KB of flash** for FFmpeg, 17 KB for the engine, 7 KB for
+    the app; **702 KB of static RAM** for FFmpeg's VLC tables (filled when a decoder first
+    opens), the image at 44.9 % of the EL71's firmware region and 35.4 % of the S75's.
   - Licence: LGPL-2.1-or-later, linked statically. The image is already GPL-2.0 as a whole
     (phoneME, D61) and AGPL-3.0 with telephony (D30), both compatible with it, and its source
     is public. Nothing is configured GPL. Every part's licence is in PROVENANCE,
     THIRD_PARTY.md and About.
   - MJPEG: FFmpeg's (TJpgDec in the image would save nothing worth a second path).
 - **Sound: one demuxer, audiod decodes.** The player reads the file once; its AAC, MP3 and AMR
-  packets go to audiod as a *feed* track (`AUDIOD_REQ_FEED`, [audiod.md](audiod.md), "Feed"),
+  packets go to audiod as a *feed* track (`AUDIOD_REQ_FEED`, [audiod.md](audiod.md), "Feeds"),
   which decodes them with the decoders music uses and plays them with its mixer, volume, EQ
   and output; PCM and ADPCM are decoded by FFmpeg in the player and fed as PCM. Opening the
   file in audiod as well would read the card twice and hold libavformat's index twice (24
@@ -2057,3 +2061,14 @@ VP8, and AMR-NB, AAC, MP3 and PCM/ADPCM sound. Details: [video.md](video.md).
   clock), the system clock when there is none. A late decoder first skips the H.264 loop
   filter, then non-reference frames, then everything to the next key frame; a frame that is
   late when decoded is not shown. The sound is never held back for the picture.
+- **Speed** (survey estimates at 208 MHz, [video.md](video.md) "Speed limits"): phone videos
+  (176 x 144) and QVGA MPEG-4 play smoothly on both phones; QVGA H.264 drops frames on busy
+  scenes; larger H.264 and VP8 play with many frames dropped and the sound whole. Emulator
+  (test/emu/video_test.py): a 240 x 180 H.264 clip at 15 frames/s shows every frame, the
+  picture 13-19 ms after the sound on the EL71 and 3-9 ms on the S75; a 480 x 360 H.264 one at
+  30 frames/s shows 4-5 of its 240 frames, its sound without a gap.
+- **The SDK (0.21)** gets `fw89/video.h` and `fw89_app_keep_screen_on` (no backlight or
+  keypad-lock timeouts while a video plays). An incoming or outgoing call pauses the video.
+- **Not done: a CPU governor request (D70).** A minimum-level client for the player needs
+  `platform/cpu`, which this work didn't touch; while a video plays the CPU is rarely idle, and
+  audiod already holds 52 MHz while the DSP plays the sound.

@@ -193,7 +193,7 @@ status line, and scrolls when loadable apps arrive after v1.
 | Id | Screen | Keys |
 |---|---|---|
 | `files` | Drives: Phone and Memory card with free space and a usage bar; "Not inserted" when the card is out | Centre opens |
-| `folder` | Folders first (accent folder icon, item count), then files (type icon, size), sorted by name with numbers in order. Shows Latin, Cyrillic and CJK names | Centre: open folder; play audio (the folder becomes the queue, Now playing opens in Music and Back returns here); run a `.jar` in Java (Back returns here); show a picture in Pictures, by its extension or its first bytes (Back returns here); other files: "No viewer in v1" toast. Left softkey: options. Back: up one level |
+| `folder` | Folders first (accent folder icon, item count), then files (type icon: Play for videos; size), sorted by name with numbers in order. Shows Latin, Cyrillic and CJK names | Centre: open folder; play audio (the folder becomes the queue, Now playing opens in Music and Back returns here); run a `.jar` in Java (Back returns here); play a video in Video, by its extension or its first bytes (Back returns here); show a picture in Pictures, by its extension or its first bytes (Back returns here); other files: "No viewer in v1" toast. Left softkey: options. Back: up one level |
 | `file-options` | Play/Open, Copy, Move, Delete, Rename, Info, New folder (only New folder in an empty folder) | as options sheets |
 | `copy-to` | Destination picker: path line, "Up one level", sub-folders only; at the top level the two drives | Centre/Right: open folder. Left: up. Left softkey: Copy here / Move here. Right softkey: Cancel |
 | `progress` | Progress dialog: file being copied, bar, "2 of 3", percent, bytes done/total | Right softkey: Cancel. Ends with a toast ("3 files copied") |
@@ -272,6 +272,17 @@ GIF (animated), WebP (not animated), BMP, WBMP, TGA, PNM and ICO. The walk is
 | `picture` | The picture between the bars on black, fitted and centred (never enlarged in Fit), a transparent one over white; the title is the file's name (data) with a pill: the position in the folder (`2/4`) or the zoom (`100%`). Full screen: the picture alone on the whole screen. A JPEG is turned as its Exif orientation says; an animated GIF plays. While a large picture decodes, the progress dialog *Opening* (after 0.3 s; Cancel). A picture that can't be shown: the empty state *Can't show the picture* and why (*Picture too large*, *Not enough memory*, *The file is damaged or incomplete*, *This kind of WebP isn't supported*, *Not a picture*) | Centre: full screen on/off. `#` / `*`: zoom in / out (Fit, 1:1, 2x). Joystick while zoomed: pan a quarter of the screen. Left/Right when not zoomed, `1`/`3` always: the previous/next picture in the folder (by name, wrapping). `0`: a quarter turn clockwise. `5`: Info. Left softkey: Options. Right softkey, END: back to Files. The volume keys stay the volume's (media keys work everywhere) |
 | `picture+sheet` | Options: Full screen, Zoom in, Zoom out, Rotate, Info, Set as wallpaper (a toast: *Wallpaper set*) | as options sheets |
 | `picture-info` | Name, format and its kind (*JPEG, progressive*; *GIF, animated*; *WebP, lossless*), picture size (*320 × 240*), frames for an animation, file size, modified | scroll; Back |
+
+### Video
+
+The player Files opens videos in (`apps/video`, D77, [../video.md](../video.md); not in the main
+menu): 3GP, MP4, M4V, MOV, AVI, FLV, MKV and WebM. The walk is `test/ui/video.walk`.
+
+| Id | Screen | Keys |
+|---|---|---|
+| `video` | The picture between the bars on black, fitted and centred (letterboxed), the title the file's name (data). It plays on opening. While paused, scrubbing and for 3 s after a key, a band over the picture's bottom shows a progress bar and the time (`0:02/0:04`), with a pause sign when paused. Landscape: full screen, the picture turned a quarter clockwise with its band along the left edge. A video that can't play: the empty state *Can't play the video* and why (*Video too large*, *Not enough memory*, *The file is damaged or not a video*, *This video's picture format isn't supported*, *Can't read the file*). The screen stays on while it plays (`fw89_app_keep_screen_on`); a call or leaving the app pauses it | Centre (the centre softkey: Play or Pause): play/pause; at the end, again from the start. Left/Right held: scrub back/forward (2 s steps, 5 s after 3 s, 10 s after 6 s), one seek at the release; pressed: the previous/next video in the folder (by name, wrapping). Up/Down and the volume keys: the volume (the HUD). `0`: landscape on/off. `5`: Info. Left softkey: Options. Right softkey, END: back to Files |
+| `video+sheet` | Options: Rotate, Info | as options sheets |
+| `video-info` | Name, format (*3GP*), picture (*H.263, 176 × 144*, *shown at half size or less* when decoded smaller), frame rate, picture bit rate, sound (*AAC, 16 kHz, mono*; *None*; *Vorbis (not played)*), sound bit rate, duration, dropped frames (*3 of 120*), file size. Opening it pauses the video | scroll; Back |
 
 ### Settings
 

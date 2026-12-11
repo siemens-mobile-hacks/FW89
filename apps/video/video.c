@@ -785,11 +785,12 @@ static int video_command(fw89_app *app, int argc, char *argv[]) {
 		struct fw89_video_stats st = {0};
 		if (p->fv)
 			fw89_video_stats(p->fv, &st);
-		printf("video: %s %s pos %u dur %u shown %u dropped %u view %dx%d turns %d err %d%s\n",
+		printf("video: %s %s pos %u dur %u shown %u dropped %u av %d view %dx%d turns %d err "
+		       "%d%s\n",
 		        fw89_path_name(p->path), p->fv ? names[p->state & 3] : "closed",
 		        (unsigned)(p->fv ? fw89_video_position(p->fv) : 0), (unsigned)p->info.duration_ms,
-		        (unsigned)st.shown, (unsigned)st.dropped, p->pw, p->ph, p->turns, p->err,
-		        p->call_paused ? " call" : "");
+		        (unsigned)st.shown, (unsigned)st.dropped, (int)st.av_ms, p->pw, p->ph, p->turns,
+		        p->err, p->call_paused ? " call" : "");
 		return 0;
 	}
 	return -1;

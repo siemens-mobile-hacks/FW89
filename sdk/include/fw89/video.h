@@ -47,6 +47,7 @@ struct fw89_video_info {
 struct fw89_video_stats {
 	uint32_t shown;   /* frames shown */
 	uint32_t dropped; /* frames decoded too late to show, and frames skipped undecoded */
+	int32_t av_ms;    /* the last frame shown against the sound: + after it, - before */
 };
 
 /* A name with a video extension: .3gp .3g2 .3gpp .mp4 .m4v .mov .avi .flv .f4v .mkv .webm. */
