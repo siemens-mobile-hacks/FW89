@@ -191,6 +191,12 @@ void ff_configure_buffers_for_index(AVFormatContext *s, int64_t time_tolerance)
 
     if (proto && !(strcmp(proto, "file") && strcmp(proto, "pipe") && strcmp(proto, "cache")))
         return;
+#ifdef FW89_LAVF_LOCAL_IO
+    /* FW89: the custom I/O reads a local file (services/video): no buffer sized for a network,
+       which for an interleaved MP4 grows to megabytes. */
+    if (s->flags & AVFMT_FLAG_CUSTOM_IO)
+        return;
+#endif
 
     for (unsigned ist1 = 0; ist1 < s->nb_streams; ist1++) {
         AVStream *const st1  = s->streams[ist1];

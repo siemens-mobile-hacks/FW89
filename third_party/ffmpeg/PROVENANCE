@@ -42,6 +42,10 @@ Local changes (patches/, applied by the script; the files they touch are marked 
   the image (about 60 KB). Errors still come back as return codes.
 - 0003-nuttx-extern.patch: FFmpeg's EXTERN macro is FF_EXTERN, as NuttX's libc headers
   define and #undef EXTERN themselves.
+- 0004-local-custom-io.patch: FW89_LAVF_LOCAL_IO keeps ff_configure_buffers_for_index from
+  sizing the I/O buffer for a network when the I/O is custom (services/video reads a local
+  file; no protocol is compiled in, so FFmpeg can't tell). For an interleaved 24 Mbit/s MP4 the
+  buffer grew to 6.8 MB and the open failed for memory.
 
 nuttx_math.c (FW89's, MIT) adds the C99 math FFmpeg calls and NuttX's libm lacks: lrintf, llrint,
 exp2 and hypot.

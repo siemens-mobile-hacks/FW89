@@ -29,9 +29,9 @@
 
 #include "scale.h"
 
-#define IO_BUF       32768
-#define VQ_MAX_BYTES (1536 * 1024) /* video packets read ahead while the demuxer looks for sound \
-	                                */
+/* VQ_MAX_BYTES: video packets read ahead while the demuxer looks for sound. */
+#define IO_BUF        32768
+#define VQ_MAX_BYTES  (1536 * 1024)
 #define AQ_MAX_BYTES  (256 * 1024)
 #define Q_MAX_PKTS    1024
 #define FEED_CAP      (128 * 1024)
@@ -1106,20 +1106,28 @@ static int64_t io_seek(void *o, int64_t off, int whence) {
 	return r < 0 ? AVERROR(errno) : (int64_t)r;
 }
 
-/* Bytes the decoder will hold at most, roughly, with lowres applied. */
-static size_t decode_bytes(enum AVCodecID id, int w, int h) {
-	size_t frame = (size_t)w * h * 3 / 2;
-	unsigned int frames = id == AV_CODEC_ID_H264 ? 10 : id == AV_CODEC_ID_MJPEG ? 2 : 4;
-
-	return frame * frames + 256 * 1024;
+/* The pictures the decoder holds at most, roughly (with lowres applied). */
+static unsigned int decode_frames(enum AVCodecID id) {
+	return id == AV_CODEC_ID_H264 ? 10 : id == AV_CODEC_ID_MJPEG ? 2 : 4;
 }
 
-static bool room_for(size_t n) {
-	if (n > SIZE_MAX - RESERVE)
-		return false;
-	void *p = malloc(n + RESERVE);
+/* Whether frames pictures of w x h (4:2:0, with FFmpeg's padding) and rest bytes more fit, with
+   RESERVE left over: all held at once, in the pieces they will be allocated in, a block per
+   plane. One block would fail where the heap could hold the pieces (NuttX's largest chunk is
+   4 MiB, which also bounds a plane). */
+static bool room_for(int w, int h, unsigned int frames, size_t rest) {
+	const size_t PIECE = 64 * 1024;
+	size_t luma = (size_t)(w + 64) * (size_t)(h + 32), planes = (size_t)frames * 3;
+	size_t n = planes + (rest + RESERVE + PIECE - 1) / PIECE;
+	void **p = calloc(n, sizeof(*p));
+	bool ok = p != NULL;
+
+	for (size_t i = 0; ok && i < n; i++)
+		ok = (p[i] = malloc(i >= planes ? PIECE : i % 3 ? luma / 4 : luma)) != NULL;
+	for (size_t i = 0; p && i < n; i++)
+		free(p[i]);
 	free(p);
-	return p != NULL;
+	return ok;
 }
 
 static int open_streams(struct video *v, const char *path) {
@@ -1187,8 +1195,9 @@ static int open_streams(struct video *v, const char *path) {
 	int dw = (vp->width + (1 << lowres) - 1) >> lowres,
 	    dh = (vp->height + (1 << lowres) - 1) >> lowres;
 	if ((int64_t)vp->width * vp->height > MAX_PIXELS ||
-	        !room_for(decode_bytes(vp->codec_id, dw, dh) + VQ_MAX_BYTES + AQ_MAX_BYTES + FEED_CAP +
-	                  (size_t)v->cfg.screen_w * v->cfg.screen_h * 4))
+	        !room_for(dw, dh, decode_frames(vp->codec_id),
+	                256 * 1024 + VQ_MAX_BYTES + AQ_MAX_BYTES + FEED_CAP +
+	                        (size_t)v->cfg.screen_w * v->cfg.screen_h * 4))
 		return -EFBIG;
 
 	v->vc = avcodec_alloc_context3(vcodec);
