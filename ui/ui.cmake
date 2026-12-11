@@ -3,7 +3,9 @@
 # Building the UI, shared by the firmware (ui/CMakeLists.txt) and the host tests
 # (test/host/ui/CMakeLists.txt).
 #
-#   fw89_ui_generate(<dir> <board>)   the generated sources of a board's density, into <dir>:
+#   fw89_ui_generate(<dir> <board> [RAMBOOT])   the generated sources of a board's density, into
+#                       <dir>; RAMBOOT leaves the fonts' flash_only ranges out (kana, kanji,
+#                       Hangul: tools/fonts/fonts.toml):
 #       ui_tokens.h     tools/ui/gen_theme.py, from doc/ui/tokens.json
 #       ui_fonts.h, ui_font_*.c  the fonts and icon fonts, by the density's fontSource in
 #                       doc/ui/tokens.json (--list names the files at configure time):
@@ -59,6 +61,10 @@ set(FW89_UI_SOURCES
 function(fw89_ui_generate dir board)
 	set(root "${FW89_UI_ROOT}")
 	set(py "${FW89_UI_PYTHON}")
+	set(ram_boot)
+	if("RAMBOOT" IN_LIST ARGN)
+		set(ram_boot --ram-boot)
+	endif()
 	if(board STREQUAL "s75" OR board STREQUAL "s68")
 		set(density compact)
 	else()
@@ -84,7 +90,7 @@ function(fw89_ui_generate dir board)
 		file(GLOB bdfs "${root}/assets/fonts/pixel/*.bdf")
 		file(GLOB grids "${root}/assets/icons/pixel/*.txt")
 		add_custom_command(OUTPUT ${font_files} "${dir}/ui_fonts.h"
-			COMMAND "${py}" "${root}/tools/fonts/build_pixel_fonts.py" --out "${dir}"
+			COMMAND "${py}" "${root}/tools/fonts/build_pixel_fonts.py" --out "${dir}" ${ram_boot}
 			DEPENDS ${bdfs} "${root}/tools/fonts/build_pixel_fonts.py" "${root}/tools/fonts/bdf.py"
 				"${root}/tools/fonts/lvgl_bitmap_font.py" "${root}/tools/fonts/fontcfg.py"
 				"${root}/tools/fonts/fonts.toml" "${root}/tools/fonts/pixel.toml"
@@ -109,7 +115,7 @@ function(fw89_ui_generate dir board)
 		list(TRANSFORM font_files PREPEND "${dir}/")
 		add_custom_command(OUTPUT ${font_files} "${dir}/ui_fonts.h"
 			COMMAND "${py}" "${root}/tools/fonts/build_fonts.py" --density ${density}
-				--icons "${dir}/icons.ttf" --out "${dir}"
+				--icons "${dir}/icons.ttf" --out "${dir}" ${ram_boot}
 			DEPENDS "${dir}/icons.ttf" ${ttfs} "${root}/tools/fonts/build_fonts.py"
 				"${root}/tools/fonts/fontcfg.py" "${root}/tools/fonts/fonts.toml"
 				"${root}/tools/fonts/sources.toml" "${root}/doc/ui/tokens.json"

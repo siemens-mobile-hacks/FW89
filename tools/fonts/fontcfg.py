@@ -47,11 +47,15 @@ def parse_codepoints(spec):
     return out
 
 
-def config(path=HERE / 'fonts.toml'):
+def config(path=HERE / 'fonts.toml', ram_boot=False):
+    """The ranges with their codepoints; ram_boot leaves the flash_only ones out (disabled)."""
     cfg = load(path)
     for r in cfg['range']:
         r['cps'] = parse_codepoints(r['codepoints'])
         r.setdefault('cjk', False)
+        r.setdefault('flash_only', False)
+        if ram_boot and r['flash_only']:
+            r['enabled'] = False
     return cfg
 
 

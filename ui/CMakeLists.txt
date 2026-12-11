@@ -9,7 +9,12 @@ include(${CMAKE_CURRENT_SOURCE_DIR}/ui.cmake)
 fw89_ui_lvgl(fw89_lvgl)
 
 set(gen "${CMAKE_CURRENT_BINARY_DIR}/gen")
-fw89_ui_generate("${gen}" ${FW89_BOARD})
+# RAM-boot payloads leave the CJK scripts out of the fonts (D66's owner amendment).
+if(FW89_RAMBOOT)
+	fw89_ui_generate("${gen}" ${FW89_BOARD} RAMBOOT)
+else()
+	fw89_ui_generate("${gen}" ${FW89_BOARD})
+endif()
 
 # The generated fonts are big tables from lv_font_conv; they get the layer's include check but
 # not its warnings.

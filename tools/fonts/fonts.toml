@@ -9,6 +9,9 @@
 #   tools/fonts/build_pixel_fonts.py instead, from the bitmap fonts of tools/fonts/pixel.toml (D35). Ranges with cjk = true go into a separate fallback font per
 #   text size (the style's cjkSize where it has one), which the style's font names as its
 #   LVGL fallback.
+# - Ranges with flash_only = true are left out of RAM-boot payloads (tools/fw89.py build --ram):
+#   there the fonts take SDRAM beside the heap, in a flash image they are read in place (D66's
+#   owner amendment). Their characters are then drawn as missing glyphs.
 #
 # Codepoints: "0xA0-0x17F" ranges and single "0x20AC" values, comma separated, or a named set that
 # subset.py computes from Python's codecs: "jisx0208-level1" (2965 kanji, EUC-JP rows 16-47),
@@ -73,6 +76,7 @@ name = "kana"
 family = "jp"
 codepoints = "0x3000-0x3003,0x3005-0x3011,0x3014-0x301F,0x3041-0x3096,0x309B-0x309E,0x30A1-0x30FE,0xFF01-0xFF5E,0xFF61-0xFF9F"
 cjk = true
+flash_only = true
 enabled = true
 
 [[range]]
@@ -80,6 +84,7 @@ name = "kanji"
 family = "jp"
 codepoints = "jisx0208-level1"
 cjk = true
+flash_only = true
 enabled = true
 
 [[range]]
@@ -87,4 +92,5 @@ name = "hangul"
 family = "kr"
 codepoints = "ksx1001-hangul"
 cjk = true
+flash_only = true
 enabled = true

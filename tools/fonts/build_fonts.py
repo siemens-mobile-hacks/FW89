@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 """Converts FW89's fonts to LVGL C sources for one density (doc/ui/tokens.json).
 
-  tools/fonts/build_fonts.py --density compact|regular --icons ICONS.ttf --out DIR
+  tools/fonts/build_fonts.py --density compact|regular --icons ICONS.ttf --out DIR [--ram-boot]
 
 Writes into DIR, with lv_font_conv (tools/fonts/node_modules, MIT):
   ui_font_<style>.c   one font per type style in the tokens (caption, captionStrong, body,
@@ -14,6 +14,8 @@ Writes into DIR, with lv_font_conv (tools/fonts/node_modules, MIT):
   ui_font_icon_<n>.c  the icons (tools/ui/gen_icons.py) at each token icon size
   ui_fonts.h          declarations, and the type styles as a table
   fonts.txt           glyph counts and bitmap bytes per font
+--ram-boot leaves fonts.toml's flash_only ranges out (kana, kanji, Hangul): a RAM-boot payload
+holds its fonts in SDRAM. The CJK fallback fonts then hold only the arrows.
 
   tools/fonts/build_fonts.py --density compact|regular --cost --out SCRATCH
 
@@ -162,10 +164,11 @@ def main():
     p.add_argument('--list', action='store_true', help='print the C files and stop')
     p.add_argument('--cost', action='store_true', help='print the flash cost per range and stop')
     p.add_argument('--source', action='store_true', help='print the density\'s font source and stop')
+    p.add_argument('--ram-boot', action='store_true', help='leave the flash_only ranges out')
     a = p.parse_args()
     tok = json.loads(a.tokens.read_text())
     dens = tok['density'][a.density]
-    cfg = fontcfg.config(a.config)
+    cfg = fontcfg.config(a.config, a.ram_boot)
     if a.source:
         if dens['fontSource'] == 'pixel' and dens['iconSource'] != 'pixel':
             p.error('pixel fonts go with pixel icons (the build makes both or neither)')

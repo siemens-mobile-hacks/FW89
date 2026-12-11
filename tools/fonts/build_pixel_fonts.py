@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 """Converts FW89's pixel fonts to LVGL C sources, 1 bpp at their native size (D35).
 
-  tools/fonts/build_pixel_fonts.py --out DIR [--report]
+  tools/fonts/build_pixel_fonts.py --out DIR [--report] [--ram-boot]
   tools/fonts/build_pixel_fonts.py --list
 
 The config (tools/fonts/pixel.toml) names the faces (BDF files in assets/fonts/pixel/) and, per
@@ -12,7 +12,8 @@ that the style names, the others into the style's own font; the clock (display) 
 clock_symbols. Writes into DIR what build_fonts.py writes for the regular density: ui_font_<style>.c,
 ui_font_cjk_<n>.c, ui_fonts.h (which also declares the icon fonts of tools/ui/gen_pixel_icons.py)
 and fonts.txt. No anti-aliasing: 1 bit per pixel, no kerning, no scaling. --list prints the C
-files of both tools, for CMake.
+files of both tools, for CMake. --ram-boot leaves fonts.toml's flash_only ranges out, as
+build_fonts.py does.
 """
 
 import argparse
@@ -103,6 +104,8 @@ def main():
     p.add_argument('--out', type=Path)
     p.add_argument('--report', action='store_true', help='print missing and overflowing glyphs')
     p.add_argument('--list', action='store_true', help='print the C files and stop')
+    p.add_argument('--ram-boot', action='store_true',
+                   help="leave fonts.toml's flash_only ranges out (RAM-boot payloads)")
     a = p.parse_args()
     cfg = fontcfg.load(a.config)
     if a.list:
@@ -113,7 +116,7 @@ def main():
         return
     if not a.out:
         p.error('--out is required')
-    fcfg = fontcfg.config(a.fonts)
+    fcfg = fontcfg.config(a.fonts, a.ram_boot)
     dens = json.loads(a.tokens.read_text())['density'][a.density]
     faces = Faces(cfg)
     main_cps = sorted({c for r in fcfg['range'] if r['enabled'] and not r['cjk'] for c in r['cps']})

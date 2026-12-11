@@ -47,6 +47,7 @@ release, 3.24 MB debug; bare 4.8 KB.
 | SIM | read and written by the stack | **read-only**: only commands that read reach the card |
 | Backlight, volume at start | level 5, step 10/12 | level 1 (PWM 0x08), step 2 |
 | `fw89 rww` | yes | no (no flash writer) |
+| Fonts | every range of `tools/fonts/fonts.toml`, CJK included, read in place from the flash | **no kana, kanji or Hangul** (the `flash_only` ranges; D66's owner amendment): such characters, in file names or tags, draw as missing glyphs; the CJK fallback fonts keep only the arrows the UI's strings use. About 1 MB less in SDRAM on the EL71 |
 | Banner | `FW89 … os=nuttx` | `FW89 … os=nuttx ram-boot (flash read-only)` |
 
 ## The no-flash-write guarantee
