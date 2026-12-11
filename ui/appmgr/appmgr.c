@@ -34,7 +34,7 @@ static struct held {
 	bool long_seen;
 } held_end, held_hash;
 /* As the stock: END held this long on the unlocked idle screen switches off, with no question;
-   held anywhere else it only goes to idle (doc/ui/README.md, Power). */
+   held anywhere else it only goes to idle. Released sooner there, it asks (doc/ui/README.md, Power). */
 #define END_OFF_MS 2000
 static lv_timer_t *end_off;
 static int last_min = -1;
@@ -946,6 +946,12 @@ static bool sysmodal_key(const struct fw89_key *k) {
 	if (k->type != FW89_KEY_PRESS)
 		return true;
 	switch (ui_sysmodal_get()) {
+		case UI_SYS_POWEROFF:
+			if (k->role == FW89_ROLE_SOFT_LEFT || k->role == FW89_ROLE_CENTER)
+				ui_switch_off();
+			else if (k->role == FW89_ROLE_SOFT_RIGHT || k->role == FW89_ROLE_END)
+				ui_sysmodal_close();
+			break;
 		case UI_SYS_LOW_BATTERY:
 			if (k->role == FW89_ROLE_SOFT_LEFT || k->role == FW89_ROLE_CENTER ||
 			        k->role == FW89_ROLE_SOFT_RIGHT || k->role == FW89_ROLE_END)
@@ -1111,8 +1117,11 @@ void ui_appmgr_key(const struct fw89_key *raw) {
 				h->long_seen = true;
 				break;
 			case FW89_KEY_RELEASE:
-				if (h == &held_end)
+				if (h == &held_end && end_off) {
 					end_off_cancel();
+					ui_sysmodal_show(UI_SYS_POWEROFF, 0);
+					return;
+				}
 				if (h->long_seen)
 					return;
 				k.type = FW89_KEY_PRESS;

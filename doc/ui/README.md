@@ -291,7 +291,8 @@ EL71's, as facts from its firmware (the addresses are below, under *Letters*).
 
 | Id | Screen | Keys |
 |---|---|---|
-| `shutdown` | The boot image, "Switching off…", the current step (Saving files, Stopping audio). Shown when END has been held 2 s on the unlocked idle screen; there is no question first. Held anywhere else END only goes to the idle screen (however long), and while the keypad is locked it does nothing: all as the stock EL71 (emulator, 2026-12-10) | – |
+| `power-off` | Dialog "Switch off? Playback stops and files are saved." Opened by END released within 2 s on the unlocked idle screen (owner, 2026-12-10) | Left softkey, centre: switch off. Right softkey, END: Cancel |
+| `shutdown` | The boot image, "Switching off…", the current step (Saving files, Stopping audio). Shown when END has been held 2 s on the unlocked idle screen; there is no question then. Held anywhere else END only goes to the idle screen (however long), and while the keypad is locked it does nothing: all as the stock EL71 (emulator, 2026-12-10) | – |
 | `charging` | Phone off, charger in: clock, battery with the level in green, percent, "Charging" or "Charged", "Hold ⏻ to switch on" | Hold END: switch on |
 | `low-battery` | Dialog at 10 %: "Battery low. 8 % left. Connect the charger." | Left softkey: OK |
 

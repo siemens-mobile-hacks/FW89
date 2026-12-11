@@ -14,11 +14,15 @@ shot home-12h                 # the 12-hour clock (fw89_sys FW89_SYS_CLOCK_24H)
 status h24=1 batt=9 charging=1
 cfg lang=ru
 expect home+toast             # the charger toast
-key end                       # closes it (hold=1); END does nothing else on the idle screen
+key end                       # closes it (hold=1) and asks to switch off (D20)
+expect home+poweroff
+key end                       # closes the question
 expect home
 shot home-ru
 status batt=76 charging=0
 cfg lang=en theme=light
+key end                       # asks to switch off
+expect home+poweroff
 key end
 expect home
 shot home-light
@@ -69,5 +73,7 @@ key 1
 expect home+lock
 key hash:long
 expect home+toast
+key end                       # on the idle screen: the switch-off question
+expect home+poweroff
 key end
 expect home

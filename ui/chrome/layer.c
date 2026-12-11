@@ -448,6 +448,12 @@ static void build_modal(void) {
 		text[0] = '\0';
 		break;
 	}
+		case UI_SYS_POWEROFF:
+			c = ui_dialog_card(area, FW89_ICON_POWER, UI_C_ACCENT, ui_tr("ui.switch_off_title"));
+			snprintf(text, sizeof(text), "%s", ui_tr("ui.switch_off_text"));
+			l = ui_tr("ui.switch_off");
+			r = ui_tr("ui.cancel");
+			break;
 		case UI_SYS_LOW_BATTERY:
 			c = ui_dialog_card(area, FW89_ICON_BATTERY_WARNING, UI_C_WARN, ui_tr("ui.battery_low"));
 			fw89_trn("ui.battery_low_text", L.value, text, sizeof(text));
@@ -681,7 +687,7 @@ bool ui_layer_transient(void) {
 
 void ui_layer_path(char *buf, size_t len) {
 	static const char *const names[] = {
-	        "", "+lowbattery", "+batteryempty", "+pin", "+boot", "+shutdown",
+	        "", "+poweroff", "+lowbattery", "+batteryempty", "+pin", "+boot", "+shutdown",
 	        "+charging"};
 	size_t o = strlen(buf);
 	snprintf(buf + o, len - o, "%s%s%s%s", names[L.modal], L.lock_shown ? "+lock" : "",

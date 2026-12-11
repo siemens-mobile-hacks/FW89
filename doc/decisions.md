@@ -314,6 +314,11 @@ Match the stock firmware for this", for the duration. As the stock EL71 (emulato
 held in an app it only goes to idle, however long; with the keypad locked it does nothing. The
 power-off dialog of the coordinator's resolution above is gone.*
 
+*Amended 2026-12-10 (owner): "Do show the turn off prompt when short pressing the red key on
+idle screen". END released within 2 s on the unlocked idle screen asks "Switch off?" (left
+softkey or centre: switch off; right softkey or END: cancel); held 2 s it still switches off at
+once, as the stock. Elsewhere and while locked END is unchanged.*
+
 ## D21. The mockups are approved for version 1
 
 *Owner, 2026-12-06:* the T0.3 mockups (draft 1, https://claude.ai/artifact/SAE2CoPcxzJSTNiCti7ufA)

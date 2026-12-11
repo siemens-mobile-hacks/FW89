@@ -399,6 +399,7 @@ lv_obj_t *ui_overlay_area(lv_obj_t *parent, bool scrim, lv_flex_align_t place);
 /* The system layer (ui/chrome/layer.c) */
 enum ui_sysmodal {
 	UI_SYS_NONE,
+	UI_SYS_POWEROFF,
 	UI_SYS_LOW_BATTERY,
 	UI_SYS_BATTERY_EMPTY,
 	/* The SIM asks for its PIN (doc/ui/README.md, "SIM PIN"). */
