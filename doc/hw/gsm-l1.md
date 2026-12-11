@@ -104,28 +104,23 @@ A cell search as the stock does it (T-EL71-IDLE) and as `gsm_sync.c` repeats it.
 10. From the SCH: BSIC and frame number. Then continue with the normal-burst windows (fact 16) and
     CCH_RX.
 
-11. The packet channel ([gsm-l1-dsp.md](gsm-l1-dsp.md) sequence 8): FW89's G2 uses the serving
-    cell's packet timeslot with the signalling commands, CS-1 only. Receive windows as for the
-    BCCH's timeslot shifted by 7 × 1250 ticks (ending 640 ticks into the next frame); the
-    mid-frame step of the fourth burst's frame reads the block (tick 9850). Transmit windows
-    (`l1_win_tx_at`, timeslot 7) shift by 7 × 1250 − 10000 ticks, so the window wraps into the
-    next TPU frame, and the burst goes out in the TPU frame after the air frame's:
-    `l1_pdch_frame_tx` numbers the transmit frame one past the air frame (the access burst's
-    window is in the air frame's own TPU frame, as the RACH credit is). With that, the
-    emulator's air sees the bursts of the block the cell assigned. The network answers a control
-    block with the block after it, which on timeslot 7 is received only across the idle frame:
-    control blocks go out on the block before the idle frame
-    ([gsm-l1-dsp.md](gsm-l1-dsp.md) fact 31). A release of the channel keeps a control block
-    still waiting for that block (data blocks are dropped) and ends after it: the final Packet
+11. The packet channel ([gsm-l1-dsp.md](gsm-l1-dsp.md) sequence 8, facts 38–43): as the stock,
+    the DSP's packet mode carries it from one PDCH command, CS-1 only, and the TPU frame runs on
+    the timeslot (as for a traffic channel, fact 23), so the windows keep timeslot 0's places:
+    the receive and the monitor in every frame, the transmit in the four frames of a block
+    whose uplink record is set. Every block is received and the uplink goes in consecutive
+    blocks. (Before 2026-12-11: CCH_RX and CCH_TX per block with the windows moved by
+    7 × 1250 ticks, two downlink blocks of three and one uplink block a period, gsm-l1-dsp.md
+    facts 27–33.) A release of the channel keeps a control block still waiting (data blocks
+    are dropped) and ends after it with BB_OFF, then the frame back on timeslot 0: the final Packet
     Downlink Ack/Nack is asked for a few frames before the upper layers let the channel go,
     with a T3192 of 0 ms (libosmo-gprs's default: SI13 didn't reach RLC/MAC until 2026-12-11; the
     cell broadcasts 1.5 s, which the stack now keeps); dropped, the network kept the downlink TBF, resent its last
     block, and addressed the next uplink assignment to that TFI, which the stack no longer
     knew, so the page never went (the intermittent GPRS failure of `telephony.py --both`,
     traced over GSMTap on 2026-12-10). A RESET_REQ keeps the channel running
-    until the block in flight is read and stops the DSP a few quiet frames after it (fact 32),
-    where the stock stops it right after a block (then the next block came out empty and the
-    DSP was deaf); requests wait for it. The stock's `mobile` app asks for that reset before every cell
+    until a block is read and stops the DSP right after it (BB_OFF, the frame back); requests
+    wait for it. The stock's `mobile` app asks for that reset before every cell
     search (`modem_sync_to_cell`, after every TBF release): while the layer is camped
     (`gsm_l1_camped()`) the telephony service holds the reset and answers the FBSB_REQ that
     follows, for the same cell, without a search, then replays the BCCH's cached SI1, SI3, SI4

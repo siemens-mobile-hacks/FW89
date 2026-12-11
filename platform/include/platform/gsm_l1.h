@@ -209,8 +209,8 @@ struct gsm_l1_msg {
 		} neigh_pm_ind;
 		/* PDCH_REQ: the packet data channel on tn of the serving cell (tn GSM_L1_PDCH_NONE: off),
 		 * tsc its training sequence. uplink: the upper layers want RTS_INDs (an uplink TBF).
-		 * While it runs, the BCCH and CCCH are not received: the DSP decodes one block at a
-		 * time and the packet channel's blocks cover every frame but the idle ones. */
+		 * While it runs, the BCCH and CCCH are not received: the DSP's packet mode carries the
+		 * channel, every block of it (doc/hw/gsm-l1-dsp.md facts 38-43). */
 		struct {
 			uint8_t tn;
 			uint8_t tsc;
@@ -328,20 +328,20 @@ bool gsm_l1_fbsb_trace(unsigned int attempt, struct gsm_l1_fbsb_trace *out);
  * context, not atomically.
  */
 struct gsm_l1_pdch_trace {
-	uint32_t armed, read, lost, tx, rts, ul_req; /* lost: the DSP's decode ran past the step */
-	uint32_t arm_busy, arm_setup, arm_refused, rejected; /* arming refused here (a block in the
-	                                                     * decoder, the set-up not through, the pipe
-	                                                     * busy); CCH_RX rejected by the DSP */
-	uint32_t tx_late, tx_full;  /* a PDCH_UL_REQ that came too late for its block and the one
-	                            * after, or found no free uplink slot: dropped */
+	uint32_t armed, read, lost, tx, rts, ul_req; /* armed: PDCH commands; lost: blocks the DSP
+	                                             * flagged */
+	uint32_t arm_busy, arm_setup, arm_refused, rejected; /* arm_busy: unused; a command waiting
+	                                                     * for the pipe, refused by it; rejected
+	                                                     * by the DSP */
+	uint32_t tx_late, tx_full;  /* a PDCH_UL_REQ past its block's record (it goes at a later
+	                            * block) or with the channel off, or with no free slot: dropped */
 	uint32_t tx_preempted;     /* data blocks put back for a control block (repeated on the nack) */
-	uint32_t tx_control;       /* control blocks placed before the idle frame (their answer is received) */
+	uint32_t tx_control;       /* control blocks sent */
 	uint32_t tx_dummy;         /* Packet Uplink Dummy Control Blocks not taken (the network skips them) */
-	uint32_t tx_busy_fn;       /* the frame start a block found a transmit still going out at */
-	uint32_t tx_busy, tx_fail; /* a block's frame start taken by a command still out, or the
-	                            * CCH_TX refused by the DSP: the block is dropped */
+	uint32_t tx_busy_fn;       /* unused (the CCH_TX scheme's) */
+	uint32_t tx_busy, tx_fail; /* unused (the CCH_TX scheme's) */
 	uint32_t last_fn;
-	uint32_t read_offset; /* frames after the block's first burst that its result was taken */
+	uint32_t read_offset; /* frames after the block's first burst that its record was read */
 	uint8_t uplink;       /* the layer believes an uplink TBF runs (RTS_INDs wanted) */
 	uint32_t rach_fn;     /* the frame the last RACH went out in (the numbering the cell sees) */
 	unsigned int last_status;

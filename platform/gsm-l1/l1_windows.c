@@ -77,57 +77,6 @@ void l1_win_rx(struct l1_win *w) {
 	L1_WIN_CLR(w, L1_G_RX, 0x075C, DEC(HAL_TPU_RXOFF));
 }
 
-/* A timeslot, in ticks (1250: 10 000 a frame). */
-#define L1_TS_TICKS 1250u
-
-/* The end of a receive on timeslot 7, which falls into the next frame: the next window's first
- * events after its FRAME (l1_win_carry()). */
-static struct {
-	uint8_t n;
-	struct hal_tpu_event ev[2];
-} carry_next, carry_pending;
-
-static void rx_at_one(struct l1_win *w, uint16_t op, unsigned int tick, uint32_t tr) {
-	if (tick < HAL_TPU_FRAME_TICKS) {
-		l1_win_add(w, op, L1_G_RX, (uint16_t)tick, tr);
-		return;
-	}
-	if (carry_next.n < 2u) {
-		carry_next.ev[carry_next.n].op = op;
-		carry_next.ev[carry_next.n].group = L1_G_RX;
-		carry_next.ev[carry_next.n].tick = (uint16_t)(tick - HAL_TPU_FRAME_TICKS);
-		carry_next.ev[carry_next.n].triggers = tr;
-		carry_next.n++;
-	}
-}
-
-void l1_win_rx_at(struct l1_win *w, unsigned int tn) {
-	unsigned int off = tn * L1_TS_TICKS;
-
-	carry_next.n = 0;
-	rx_at_one(w, HAL_TPU_SET, 0x003C + off, RF(L1_SLOT_RX_CHANNEL));
-	rx_at_one(w, HAL_TPU_SET, 0x00EA + off, RF(L1_SLOT_RX_GAIN));
-	rx_at_one(w, HAL_TPU_SET, 0x01BE + off, DEC(HAL_TPU_RXON));
-	rx_at_one(w, HAL_TPU_SET, 0x0256 + off, DEC(HAL_TPU_EQON));
-	rx_at_one(w, HAL_TPU_CLEAR, 0x075A + off, DEC(HAL_TPU_RX_CLEAR) | RF(L1_SLOT_RX_END));
-	rx_at_one(w, HAL_TPU_CLEAR, 0x075C + off, DEC(HAL_TPU_RXOFF));
-}
-
-unsigned int l1_win_carry(struct hal_tpu_event *ev, unsigned int max) {
-	unsigned int n = carry_pending.n < max ? carry_pending.n : max;
-
-	for (unsigned int i = 0; i < n; i++)
-		ev[i] = carry_pending.ev[i];
-	carry_pending.n = 0;
-	return n;
-}
-
-/* The window being published takes the carry of the window before it and hands its own on. */
-void l1_win_carry_swap(void) {
-	carry_pending = carry_next;
-	carry_next.n = 0;
-}
-
 /* The serving cell's level, measured on its own in monitor mode. */
 void l1_win_monitor(struct l1_win *w) {
 	L1_WIN_SET(w, L1_G_MON, 0x1C52, RF(L1_SLOT_MON_CHANNEL));
@@ -152,8 +101,7 @@ void l1_win_neighbour(struct l1_win *w, unsigned int k) {
 	L1_WIN_CLR(w, L1_G_NB, base + 0x42C, DEC(HAL_TPU_RXOFF));
 }
 
-static int32_t tx_shift; /* added to every transmit event's tick: the timeslot (l1_win_tx_at) */
-#define TX(op, g, t, tr) l1_win_add(w, (op), (g), (uint16_t)((t) + ta + tx_shift), (tr))
+#define TX(op, g, t, tr) l1_win_add(w, (op), (g), (uint16_t)((t) + ta), (tr))
 
 /* The end of a transmit (T-EL71-IDLE): R4, the band pins, TXON, CODON, then decoder 22, T_OUT0
  * and R4 again. TXON's clear is the anchor: 0x13C6 after an access burst, 0x15A6 after a normal. */
@@ -210,19 +158,7 @@ static void tx_events(struct l1_win *w, bool dcs1800, unsigned int ta, bool norm
 void l1_win_tx(struct l1_win *w, bool dcs1800, unsigned int timing_advance, bool normal) {
 	if (GSM_L1_RECEIVE_ONLY)
 		return;
-	tx_shift = 0;
 	tx_events(w, dcs1800, (timing_advance & 0x3Fu) * 8u, normal);
-}
-
-/*
- * The uplink burst of a timeslot: three slots after its receive, so in the frame after the
- * burst's from timeslot 5 on (the window of the frame after carries it: l1_pdch_frame_tx()).
- */
-void l1_win_tx_at(struct l1_win *w, unsigned int tn, bool dcs1800, unsigned int timing_advance) {
-	if (GSM_L1_RECEIVE_ONLY)
-		return;
-	tx_shift = (int32_t)(tn * L1_TS_TICKS) - (tn + 3u >= 8u ? (int32_t)HAL_TPU_FRAME_TICKS : 0);
-	tx_events(w, dcs1800, (timing_advance & 0x3Fu) * 8u, true);
 }
 
 /* ---- the sync windows (gsm-l1.md fact 15), as the gsm-sync test validated them ---- */

@@ -417,7 +417,9 @@ collisions, all found on the EL71 emulator:
   So layer 1 claims the XRAM (`dsp_xram_claim()`, `platform/gsm-l1/l1_tch.c`) from before its
   TCH_26 until the channel ends; meanwhile `dsp_flac_decode()` refuses frames, and a frame during
   which a claim came is refused after the fact. The backend decodes refused frames with dr_flac
-  over the same buffer, so no DSP output reaches audiod while a call can touch the XRAM.
+  over the same buffer, so no DSP output reaches audiod while a call can touch the XRAM. The
+  packet channel's mode (`platform/gsm-l1/l1_pdch.c`, from its PDCH command to its BB_OFF) claims
+  it the same way; which words that mode writes is not measured.
 
 Tested on the EL71 emulator (`test/emu/flac_dsp_test.py`, layer 1 camped): every fixture's PCM
 hash equals the host's dr_flac, no frame refused, the sine has no dropout. A playback of the sine

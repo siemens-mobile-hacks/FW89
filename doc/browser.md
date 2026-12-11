@@ -266,8 +266,8 @@ net: OK
   host's time and reports it as set, so a phone whose RTC was never set is the host tests'
   case. It ends with `httpd stop`. `--no-build` uses the build tier's image,
   `--update-goldens` writes the goldens. `--gprs`, after the loopback part, fetches `https://example.com/` through the built-in cell's GPRS (check.sh's
-  `gprs-ip` row; red: example.com's servers drop a TLS handshake that isn't done 15.2 s after
-  the connect, which this cell's GPRS can't meet, Open below; the Osmocom network with a GGSN,
+  `gprs-ip` row; example.com's servers drop a TLS handshake that isn't done 15.2 s after
+  the connect, met since 2026-12-11 with 3–4.5 s to spare, Open below; the Osmocom network with a GGSN,
   the other way to run it, needs `CAP_NET_ADMIN`: [research/emulator-gsm.md](research/emulator-gsm.md)
   §1.2); with `FW89_GSMTAP` set in the environment the emulator also sends the air's
   frames as GSMTap to 127.0.0.1 (`tmp/gsmtap_collect.py`-style collectors listen there), for
@@ -292,11 +292,13 @@ python3 tools/emu/emu.py serial NAME --send '\r' --expect 'browser: (loaded|fail
   gave up while the page's one 8 KiB record was still arriving, and its close_notify then looked
   like the emulator ending the connection (the closed report in
   [emu-gaps/2026-12-10-cell-network-closes-host-on-phone-data.md](emu-gaps/2026-12-10-cell-network-closes-host-on-phone-data.md)).
-  **`https://example.com/` does not load in the emulator's cell yet:** its servers (Cloudflare,
+  **`https://example.com/` loads in the emulator's cell since 2026-12-11** (layer 1's packet
+  mode, below); before that it did not: its servers (Cloudflare,
   TLS 1.3) close a connection whose TLS handshake isn't done 15.2 s after the TCP connect
   (measured from the host: a client that stalls after its ClientHello gets the end of the
   connection at 15.23 s, on both of its addresses; and in every run below, 15.24–15.25 s after
-  slirp's connect), so the `--gprs` test stays red (since 2026-12-11 by about 0.5–1 s, below). The server's time starts when slirp
+  slirp's connect), so the `--gprs` test was red (by about 0.5–1 s after the uplink fixes,
+  below). The server's time starts when slirp
   connects, as soon as the phone's SYN reaches the cell, not when the phone hears the SYN-ACK.
   The timeline (2026-12-11, el71 debug image; the phone's `tls:` trace and `browser: timeline`
   with the host's time for each serial line, and a host capture of slirp's connection to
@@ -352,11 +354,38 @@ python3 tools/emu/emu.py serial NAME --send '\r' --expect 'browser: (loaded|fail
   1.5 s, and libosmo-gprs starts no uplink TBF until it ends); ServerHello at 7.8–8.0; the flight
   complete at 12.9–13.3; the handshake done at 14.2–14.8, the Finished's channel request at
   14.6–15.2: the server has its Finished at about 15.5–16 s, past its 15.2 s, and every run still
-  failed (the connection reset). What remains:
+  failed (the connection reset). What remained then:
   - the ClientHello's wait for T3192 (1.5 s): an uplink TBF asked for while the downlink TBF is
     in T3192 (on the PACCH, or ending T3192 for an access on the CCCH: TS 44.060 has the rules)
     would put the Finished at about 14 s;
   - the flight's 5.2 s (3968 bytes, about 26 blocks/s on one timeslot).
+
+  **Every block** (2026-12-11, `platform/gsm-l1/l1_pdch.c`, [hw/gsm-l1-dsp.md](hw/gsm-l1-dsp.md)
+  facts 38–43): layer 1 runs the packet channel as the stock does, with the DSP's packet mode
+  (one PDCH command, the frame on the timeslot), and receives every downlink block and sends in
+  consecutive uplink blocks, where it took two of three and one a period. The timeline after it
+  (el71 debug image, three runs, a capture of the cell's netdev (`filter-dump`) for slirp's side
+  and the host's time for each serial line; seconds from the SYN at slirp):
+
+  | Step | Run 1 | Run 2 | Run 3 |
+  |---|---|---|---|
+  | DNS, connect (`browser: timeline`, from the fetch) | 1.8, 4.3 | 1.5, 5.0 | 1.5, 5.0 |
+  | ClientHello ready (its computing 0.09–0.15 s) | – | 1.85 | 1.72 |
+  | ClientHello at the server | 2.80 | 3.52 | 3.52 |
+  | the server's flight sent (3968 bytes) | 2.84–4.74, a segment again at 9.34 | 3.56–5.46 | 3.56–5.46 |
+  | the flight complete at the phone | 10.4 s after the ClientHello (the segment sent again) | 8.82 | 8.69 |
+  | the computing after it (chain and CertificateVerify) | 1.2 s | 1.5 s | 1.5 s |
+  | the handshake done | 11.5 s after the ClientHello | 10.28 | 10.14 |
+  | ChangeCipherSpec and Finished at the server | 12.10 | 10.68 | 10.68 |
+  | the request at the server, the answer sent | 12.66, 12.70 | 11.24, 11.28 | 11.24, 11.29 |
+  | `browser: loaded https://example.com/ status=200 bytes=577` | yes | yes | yes |
+
+  (Run 1's serial lines reached the host about 20 s late, so its phone steps are the TLS trace's
+  own times from the ClientHello.) The Finished reaches the server 3.1–4.5 s before its 15.2 s,
+  and `browser_test.py --gprs` passes. From the ServerHello at the phone to the flight
+  complete takes 2.8 s (5.1 s in the timeline before; runs 2 and 3: ServerHello at 6.06 and
+  5.93). Still open: the ClientHello's 1.7 s
+  uplink (the T3192 wait above).
 
   The answer itself is not bounded like that: the browser's 60 s count from the last byte. The
   DNS servers of a context come from its PCO (above). The fetch

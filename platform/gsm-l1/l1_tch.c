@@ -175,7 +175,6 @@ bool l1_tch_frame_step(unsigned int bank) {
 		l1.tch_stat.ta = l1.dm_ta;
 	}
 	l1_win_close(w);
-	l1_win_carry_swap();
 	l1_dsp_mon_index(UINT16_MAX); /* the level is read from the bursts (l1_camp.c) */
 	l1_publish(bank, w);
 	return true;

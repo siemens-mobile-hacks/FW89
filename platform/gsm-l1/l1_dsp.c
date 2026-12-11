@@ -419,3 +419,63 @@ void l1_dsp_tch_dl(uint8_t block[GSM_L1_BLOCK_BYTES], unsigned int base) {
 			block[2 * i + 1] = (uint8_t)(words[i] >> 8);
 	}
 }
+
+/* ---- the packet channel (gsm-l1-dsp.md facts 38-43): channel 0 of the DSP's four ---- */
+
+#define W_PDCH_BUFFERS 0x42Au /* eight buffer offsets, 0xD0 words apart */
+#define W_PDCH_247     0x247u
+#define W_PDCH_RX      0x243u /* per channel: its timeslot of the assignment, 0xFFFF unused */
+#define W_PDCH_UL      0x26Au /* per channel, 0x52 words apart: the type, then the block */
+#define W_PDCH_UL_ON   0x56Au /* per channel: the channel's number when its uplink record is set */
+#define W_PDCH_DL      0x3B2u /* per channel, 0x1E words apart: ?, status, coding, the block */
+#define PDCH_CHANNELS  4u
+#define UL_DATA_CS1    0u
+#define UL_CONTROL     6u
+
+/* As the stock's dsp_start_pdch (A0B1FDEA) for one timeslot of GPRS: the frame of the first block
+ * in words 2-4 (FN mod 104, T3, T1), the buffer offsets, then TSC, mode 0 (GPRS), 0, the four
+ * channels' USF (8: none; 0xFFFF: the channel unused), 0, 0. */
+int l1_dsp_pdch(unsigned int tsc, unsigned int usf, uint32_t fn) {
+	uint16_t params[9] = {(uint16_t)tsc, 0, 0, (uint16_t)usf, 0xFFFFu, 0xFFFFu, 0xFFFFu, 0, 0};
+	int ret;
+
+	hal_dsp_shared_set(2, (uint16_t)(fn % 104u));
+	hal_dsp_shared_set(3, (uint16_t)(fn % 51u));
+	hal_dsp_shared_set(4, (uint16_t)((fn / 1326u) % 2048u));
+	for (unsigned int i = 0; i < 8u; i++)
+		hal_dsp_shared_set(W_PDCH_BUFFERS + i, (uint16_t)((0xA1u + i) * 0xD0u));
+	hal_dsp_shared_set(W_PDCH_DL + 1u, 0x8000u); /* nothing received yet */
+	ret = l1_dsp_send(L1_CMD_PDCH, params, 9);
+	if (ret == 0)
+		hal_dsp_shared_set(W_PDCH_247, 0xFFFFu);
+	return ret;
+}
+
+void l1_dsp_pdch_ul(const uint8_t *block, bool control) {
+	for (unsigned int n = 0; n < PDCH_CHANNELS; n++)
+		hal_dsp_shared_set(W_PDCH_UL + 0x52u * n, 0xFFFFu);
+	if (block) {
+		hal_dsp_shared_set(W_PDCH_UL, control ? UL_CONTROL : UL_DATA_CS1);
+		l1_dsp_tch_ul(block, W_PDCH_UL + 1u);
+	}
+	for (unsigned int n = 0; n < PDCH_CHANNELS; n++) {
+		hal_dsp_shared_set(W_PDCH_UL_ON + n, n == 0 && block ? 0u : 0xFFFFu);
+		hal_dsp_shared_set(W_PDCH_RX + n, n == 0 ? 0u : 0xFFFFu);
+	}
+}
+
+/* The status word: bit 15 the ARM's "taken"; for CS-1 0 and 1 are a good block (A0B2023A); the
+ * coding word: bits 1:0 the coding scheme, bit 4 a block the DSP made up itself. */
+bool l1_dsp_pdch_dl(uint8_t block[GSM_L1_BLOCK_BYTES], bool *good, bool *data) {
+	uint16_t status = hal_dsp_shared_get(W_PDCH_DL + 1u);
+	uint16_t coding;
+
+	if (status & 0x8000u)
+		return false;
+	hal_dsp_shared_set(W_PDCH_DL + 1u, status | 0x8000u);
+	coding = hal_dsp_shared_get(W_PDCH_DL + 2u);
+	*good = (coding & 3u) == 0 && status <= 1u;
+	*data = (coding & 0x10u) == 0;
+	l1_dsp_tch_dl(block, W_PDCH_DL + 3u);
+	return true;
+}
