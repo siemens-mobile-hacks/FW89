@@ -7,11 +7,11 @@
 enum hal_clock_level {
 	/* AHB on the oscillator, CPU / 4, the EBU on the AHB, SDRAM in self-refresh (the stock's). */
 	HAL_CLOCK_6M5,
-	/* CPU / 4: the AHB, the EBU and SDRAM stay as they are. */
+	/* The CPU divider on the AHB: / 4 of 208 MHz, / 2 of 104; the AHB, the EBU and SDRAM stay. */
 	HAL_CLOCK_52M,
-	/* CPU / 2. */
+	/* / 2 of 208 MHz; the AHB itself at 104. */
 	HAL_CLOCK_104M,
-	/* The running clock (D65): a plain wait for interrupt. */
+	/* The AHB on phase shifter 2 (D65). */
 	HAL_CLOCK_208M,
 	HAL_CLOCK_LEVELS
 };
@@ -28,20 +28,20 @@ struct hal_clock_wait {
 
 /*
  * Lowers the CPU clock to `level`, waits for an interrupt and restores the clock, with IRQ and
- * FIQ masked throughout: the interrupt is taken at the running clock (208 MHz, or the one set by
- * hal_clock_run()) once the caller unmasks. The level is relative to the AHB: one above the
- * running clock would raise it during the wait, so platform/cpu never asks for one. For the idle
- * thread, called with IRQ masked; expects hal_boot_early()'s clock state.
+ * FIQ masked throughout: the interrupt is taken at the running clock (hal_clock_run()'s) once the
+ * caller unmasks. A level at or above the running clock is a plain wait (out->level says which
+ * level was used). For the idle thread, called with IRQ masked.
  */
 void hal_clock_wait(enum hal_clock_level level, struct hal_clock_wait *out);
 
 /*
- * The running CPU clock: the CPU divider alone (CGU_CON2.CPU_DIV, clocks.md fact 16; the AHB, the
- * EBU and every peripheral clock stay), HAL_CLOCK_208M without a divider, HAL_CLOCK_104M / 2,
- * HAL_CLOCK_52M (and HAL_CLOCK_6M5, not a running level) / 4. hal_clock_wait() restores it after
- * each wait. Any context; IRQ and FIQ masked around the write.
+ * The running clock, the stock's settings (clocks.md "The running clock"): HAL_CLOCK_208M the AHB
+ * on phase shifter 2 (D65); HAL_CLOCK_104M the AHB on the PLL, PHASE2 off, the stock S68/S75's;
+ * HAL_CLOCK_52M (and HAL_CLOCK_6M5, not a running level) that with the CPU divider / 2. The EBU
+ * stays at 104 MHz and every peripheral clock (fSYS, FPI1, FPI2, AHB_PER, the DSP's, the MMCI's) as
+ * it is. hal_clock_wait() restores it after each wait. Any thread; IRQ and FIQ masked inside.
  */
 void hal_clock_run(enum hal_clock_level level);
 
-/* The CPU clock of a level in Hz. */
+/* The CPU clock of a level in Hz, nominal (from the PLL and CGU_CON0). */
 uint32_t hal_clock_level_hz(enum hal_clock_level level);

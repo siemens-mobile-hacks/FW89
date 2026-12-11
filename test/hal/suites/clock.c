@@ -124,21 +124,76 @@ static void test_pending(void) {
 	tap_in_range("an interrupt already pending ends the wait at once (us)", w.wait_us, 0, 50);
 }
 
-/* The running clock capped by the divider alone: the waits come back to the cap, not to 208. */
-static void test_capped(void) {
-	uint32_t con1 = CGU_CON1;
+#define CON2_CPU_EBU (CGU_CON2_CPU_DIV_EN | CGU_CON2_CPU_DIV | CGU_CON2_EBU_CLKSEL)
+#define OSC_PHASE2   (CGU_OSC_PHASE2_POWER_UP | CGU_OSC_PHASE2_BYPASS_N)
 
+static void fill(uint32_t seed) {
+	for (uint32_t i = 0; i < PATTERN_WORDS; i++)
+		pattern[i] = i * 0x9E3779B9u ^ seed;
+	hal_dcache_clean(pattern, sizeof(pattern));
+}
+
+static bool kept(uint32_t seed) {
+	bool same = true;
+
+	hal_dcache_invalidate(pattern, sizeof(pattern));
+	for (uint32_t i = 0; i < PATTERN_WORDS; i++)
+		same &= pattern[i] == (i * 0x9E3779B9u ^ seed);
+	return same;
+}
+
+/*
+ * The running clock's caps (clocks.md "The running clock"): 104 MHz is the stock S68/S75's state
+ * (CGU_CON1 0x00220002, the EBU on the AHB, PHASE2 off), 52 MHz that with the CPU divider / 2;
+ * no peripheral clock changes, and the waits come back to the cap.
+ */
+static void test_capped(void) {
+	uint32_t con1 = CGU_CON1, con2 = CGU_CON2, con3 = CGU_CON3, osc = CGU_OSC;
+	uint32_t fpi1 = hal_clock_fpi1_hz();
+
+	fill(0x104);
 	hal_clock_run(HAL_CLOCK_104M);
 	tap_eq_u32("capped at 104 MHz", 104000000, hal_clock_cpu_hz());
-	tap_ok(CGU_CON1 == con1, "capped: CGU_CON1 (the AHB) unchanged");
+	tap_eq_u32("104: AHB 104 MHz", 104000000, hal_clock_ahb_hz());
+	tap_eq_u32("104: CGU_CON1 is the stock S75's", 0x00220002, CGU_CON1);
+	tap_eq_u32("104: CGU_CON2 EBU on the AHB, no divider", CGU_CON2_EBU_CLKSEL_AHB,
+	        CGU_CON2 & CON2_CPU_EBU);
+	tap_eq_u32("104: CGU_CON2's other fields", con2 & ~CON2_CPU_EBU, CGU_CON2 & ~CON2_CPU_EBU);
+	tap_eq_u32("104: CGU_OSC PHASE2 off, the rest as before", osc & ~OSC_PHASE2, CGU_OSC);
+	tap_eq_u32("104: CGU_CON3 as before", con3, CGU_CON3);
+	tap_eq_u32("104: FPI1 as before", fpi1, hal_clock_fpi1_hz());
+	tap_ok((EBU_CON & BIT(26)) == 0, "104: EBU_CON SDCMSEL clear");
+	tap_ok((SCU_EBUCLC2 & BIT(0)) == 0, "104: SCU_EBUCLC2 released");
+	tap_ok(kept(0x104), "104: SDRAM keeps its contents across the switch");
 	test_level(HAL_CLOCK_104M, "104 MHz cap, plain wait", 104000000u);
 	test_level(HAL_CLOCK_52M, "104 MHz cap, 52 MHz wait", 104000000u);
 	test_level(HAL_CLOCK_6M5, "104 MHz cap, 6.5 MHz wait", 104000000u);
+
 	hal_clock_run(HAL_CLOCK_52M);
 	tap_eq_u32("capped at 52 MHz", 52000000, hal_clock_cpu_hz());
+	tap_eq_u32("52: CGU_CON1 as at 104", 0x00220002, CGU_CON1);
+	tap_eq_u32("52: CGU_CON2 the S75's light idle divider", CGU_CON2_CPU_DIV_EN |
+	        (1u << CGU_CON2_CPU_DIV_SHIFT) | CGU_CON2_EBU_CLKSEL_AHB, CGU_CON2 & CON2_CPU_EBU);
+	tap_eq_u32("52: FPI1 as before", fpi1, hal_clock_fpi1_hz());
+	test_level(HAL_CLOCK_52M, "52 MHz cap, plain wait", 52000000u);
 	test_level(HAL_CLOCK_6M5, "52 MHz cap, 6.5 MHz wait", 52000000u);
+	hal_clock_run(HAL_CLOCK_104M);
+	tap_eq_u32("52 to 104", 104000000, hal_clock_cpu_hz());
+
+	fill(0x208);
 	hal_clock_run(HAL_CLOCK_208M);
 	tap_eq_u32("cap lifted", 208000000, hal_clock_cpu_hz());
+	tap_eq_u32("208: CGU_CON1 as at boot", con1, CGU_CON1);
+	tap_eq_u32("208: CGU_CON2 the stock's 0x120 (EBU on the PLL)",
+	        CGU_CON2_EBU_CLKSEL_PLL | (1u << CGU_CON2_CPU_DIV_SHIFT), CGU_CON2 & CON2_CPU_EBU);
+	tap_eq_u32("208: CGU_OSC as at boot", osc, CGU_OSC);
+	tap_ok((SCU_EBUCLC2 & BIT(0)) != 0, "208: SCU_EBUCLC2 requested");
+	tap_ok(kept(0x208), "208: SDRAM keeps its contents across the switch");
+	test_level(HAL_CLOCK_6M5, "208 MHz again, 6.5 MHz wait", 208000000u);
+	hal_clock_run(HAL_CLOCK_52M);
+	tap_eq_u32("208 to 52 at once", 52000000, hal_clock_cpu_hz());
+	hal_clock_run(HAL_CLOCK_208M);
+	tap_eq_u32("52 to 208 at once", 208000000, hal_clock_cpu_hz());
 }
 
 HALTEST_SUITE(clock) {

@@ -8,6 +8,7 @@
 #include <pmb887x.h>
 #include <hal/boot.h>
 #include <hal/clock.h>
+#include <hal/os.h>
 
 #include "boot-internal.h"
 
@@ -82,9 +83,11 @@ void hal_clock_ms_pll(bool on) {
 	/* The mixed-signal domain from the PLL (104 MHz, not the AHB's 208): the DSP's modulator clocks one symbol out
 	 * every 384 MS cycles (emulator MODULATOR_MS_CYCLES_PER_WORD), so 270.833 ksymbol/s needs
 	 * the PLL; the stock's 208 MHz mode selects it (clocks.md fact 8). */
+	hal_irqstate_t state = hal_irq_save();
 	uint32_t con2 = CGU_CON2 & ~CGU_CON2_MS_CLKSEL;
 
 	CGU_CON2 = con2 | (on ? CGU_CON2_MS_CLKSEL_PLL : CGU_CON2_MS_CLKSEL_CLK_IN);
+	hal_irq_restore(state);
 }
 
 static uint32_t pll_core_hz(void) {
@@ -101,22 +104,28 @@ static uint32_t pll_hz(void) {
 	return (CGU_OSC & CGU_OSC_PLL_BYPASS_N) ? pll_core_hz() : OSC_HZ;
 }
 
-/* Phase shifter n (1-4): PLL x 12 / (K1 x 6 + K2), or the PLL output while bypassed. */
-static uint32_t phase_hz(unsigned n) {
-	uint32_t osc = CGU_OSC;
+/* Phase shifter n's setting (CGU_CON0): PLL x 12 / (K1 x 6 + K2), powered or not. */
+static uint32_t phase_set_hz(unsigned n) {
 	uint32_t config = (CGU_CON0 >> ((n - 1) * CGU_CON0_PHASE2_CONFIG_SHIFT)) & 0xFF;
 	uint32_t k1 = (config & CGU_CON0_PHASE1_K1) >> CGU_CON0_PHASE1_K1_SHIFT;
 	uint32_t k2 = config & CGU_CON0_PHASE1_K2;
 	uint32_t divider = k1 * 6 + k2;
 
-	if ((osc & (CGU_OSC_PHASE1_BYPASS_N << (n - 1))) == 0)
-		return pll_hz();
-	if ((osc & (CGU_OSC_PHASE1_POWER_UP << (n - 1))) == 0 || divider == 0)
-		return 0;
-	return (uint32_t)((uint64_t)pll_core_hz() * 12 / divider);
+	return divider ? (uint32_t)((uint64_t)pll_core_hz() * 12 / divider) : 0;
 }
 
-static uint32_t ahb_hz(void) {
+/* Phase shifter n (1-4): its setting, or the PLL output while bypassed. */
+static uint32_t phase_hz(unsigned n) {
+	uint32_t osc = CGU_OSC;
+
+	if ((osc & (CGU_OSC_PHASE1_BYPASS_N << (n - 1))) == 0)
+		return pll_hz();
+	if ((osc & (CGU_OSC_PHASE1_POWER_UP << (n - 1))) == 0)
+		return 0;
+	return phase_set_hz(n);
+}
+
+uint32_t hal_clock_ahb_hz(void) {
 	switch (CGU_CON1 & CGU_CON1_AHB_CLKSEL) {
 		case CGU_CON1_AHB_CLKSEL_BYPASS:
 			return OSC_HZ;
@@ -135,12 +144,12 @@ static uint32_t ahb_hz(void) {
 	}
 }
 
-uint32_t hal_clock_cpu_hz(void) {
-	uint32_t con2 = CGU_CON2;
+static uint32_t cpu_div(uint32_t con2) {
+	return (con2 & CGU_CON2_CPU_DIV_EN) ? ((con2 & CGU_CON2_CPU_DIV) >> CGU_CON2_CPU_DIV_SHIFT) + 1 : 1;
+}
 
-	if ((con2 & CGU_CON2_CPU_DIV_EN) == 0)
-		return ahb_hz();
-	return ahb_hz() / (((con2 & CGU_CON2_CPU_DIV) >> CGU_CON2_CPU_DIV_SHIFT) + 1);
+uint32_t hal_clock_cpu_hz(void) {
+	return hal_clock_ahb_hz() / cpu_div(CGU_CON2);
 }
 
 uint32_t hal_clock_fpi1_hz(void) {
@@ -232,8 +241,23 @@ static void wait_divided(uint32_t con2, uint32_t con2_low, uint32_t times[2]) {
 }
 
 static uint32_t cpu_divided(uint32_t con2, uint32_t div) {
-	return (con2 & ~(CGU_CON2_CPU_DIV | CGU_CON2_CPU_DIV_EN)) | CGU_CON2_CPU_DIV_EN |
-	       ((div - 1) << CGU_CON2_CPU_DIV_SHIFT);
+	con2 &= ~(CGU_CON2_CPU_DIV | CGU_CON2_CPU_DIV_EN);
+	return div > 1 ? con2 | CGU_CON2_CPU_DIV_EN | ((div - 1) << CGU_CON2_CPU_DIV_SHIFT) : con2;
+}
+
+static bool ahb_on_phase2(uint32_t con1) {
+	return (con1 & CGU_CON1_AHB_CLKSEL) == CGU_CON1_AHB_CLKSEL_PHASE2;
+}
+
+/* The levels' nominal clocks in MHz; the AHB runs at 208 (PHASE2) or 104 (the PLL). */
+static const uint16_t level_mhz[HAL_CLOCK_LEVELS] = {6, 52, 104, 208};
+
+static uint32_t ahb_mhz(uint32_t con1) {
+	return ahb_on_phase2(con1) ? 208 : 104;
+}
+
+static enum hal_clock_level level_of(uint32_t mhz) {
+	return mhz >= 208 ? HAL_CLOCK_208M : mhz >= 104 ? HAL_CLOCK_104M : HAL_CLOCK_52M;
 }
 
 void hal_clock_wait(enum hal_clock_level level, struct hal_clock_wait *out) {
@@ -247,20 +271,17 @@ void hal_clock_wait(enum hal_clock_level level, struct hal_clock_wait *out) {
 	if (level == HAL_CLOCK_6M5 && DMAC_EN_CHAN != 0)
 		level = HAL_CLOCK_52M;
 	uint32_t t0 = STM_TIM0;
-	switch (level) {
-		case HAL_CLOCK_6M5:
-			wait_6m5(con1, con2, times);
-			break;
-		case HAL_CLOCK_52M:
-			wait_divided(con2, cpu_divided(con2, 4), times);
-			break;
-		case HAL_CLOCK_104M:
-			wait_divided(con2, cpu_divided(con2, 2), times);
-			break;
-		default:
-			level = HAL_CLOCK_208M;
-			wait_divided(con2, con2, times);
-			break;
+	if (level == HAL_CLOCK_6M5) {
+		wait_6m5(con1, con2, times);
+	} else {
+		/* The divider for the level on this AHB, never below the running clock's own. */
+		uint32_t mhz = level_mhz[level < HAL_CLOCK_LEVELS ? level : HAL_CLOCK_208M];
+		uint32_t div = ahb_mhz(con1) / mhz;
+
+		if (div < cpu_div(con2))
+			div = cpu_div(con2);
+		level = level_of(ahb_mhz(con1) / div);
+		wait_divided(con2, div == cpu_div(con2) ? con2 : cpu_divided(con2, div), times);
 	}
 	uint32_t t3 = STM_TIM0;
 
@@ -273,17 +294,68 @@ void hal_clock_wait(enum hal_clock_level level, struct hal_clock_wait *out) {
 	}
 }
 
+/* CGU_CON2's CPU divider and EBU source, the fields the stock's switches rewrite (0x1370). */
+#define CON2_CPU_EBU (CGU_CON2_CPU_DIV_EN | CGU_CON2_CPU_DIV | CGU_CON2_EBU_CLKSEL)
+#define OSC_PHASE2   (CGU_OSC_PHASE2_POWER_UP | CGU_OSC_PHASE2_BYPASS_N)
+
+/*
+ * clocks.md facts 23-24, the stock EL71's clock_select_cpu_208mhz and clock_select_cpu_104mhz in
+ * the stock's order, from SRAM for the EBU's clock handshakes. The EBU stays at 104 MHz: on the PLL
+ * at 208, on the AHB (the PLL) at 104.
+ */
+HAL_RAMFUNC static void run_switch(bool to_208) {
+	if (to_208) {
+		if ((CGU_OSC & OSC_PHASE2) == 0) {
+			CGU_OSC |= OSC_PHASE2;
+			/* The stock's PLL_Enable waits one STM tick for the new output. */
+			uint32_t t = STM_TIM0;
+			while (STM_TIM0 - t < 2)
+				;
+		}
+		/* The stock's 0x120: the EBU on the PLL, CPU_DIV 1 with the divider off. */
+		CGU_CON2 = (CGU_CON2 & ~CON2_CPU_EBU) | CGU_CON2_EBU_CLKSEL_PLL |
+		           (1u << CGU_CON2_CPU_DIV_SHIFT);
+		SCU_EBUCLC2 |= EBUCLC2_REQUEST;
+		while ((SCU_EBUCLC2 & EBUCLC2_READY) == 0)
+			;
+		CGU_CON1 = (CGU_CON1 & ~CGU_CON1_AHB_CLKSEL) | CGU_CON1_AHB_CLKSEL_PHASE2;
+		return;
+	}
+	CGU_CON1 = (CGU_CON1 & ~CGU_CON1_AHB_CLKSEL) | CGU_CON1_AHB_CLKSEL_PLL;
+	SCU_EBUCLC2 &= ~EBUCLC2_REQUEST;
+	while ((SCU_EBUCLC2 & EBUCLC2_READY) == 0)
+		;
+	CGU_CON2 = (CGU_CON2 & ~CON2_CPU_EBU) | CGU_CON2_EBU_CLKSEL_AHB;
+	CGU_OSC &= ~OSC_PHASE2;
+	/* The stock lets go of its EBUCLC1 user and takes it again: SDCMSEL set, then cleared. */
+	for (int set = 1; set >= 0; set--) {
+		SCU_EBUCLC1 |= EBUCLC1_REQUEST;
+		while ((SCU_EBUCLC1 & EBUCLC1_READY) == 0)
+			;
+		if (set)
+			EBU_CON |= EBU_CON_SDCMSEL;
+		else
+			EBU_CON &= ~EBU_CON_SDCMSEL;
+		SCU_EBUCLC1 = 0;
+	}
+}
+
 void hal_clock_run(enum hal_clock_level level) {
 	uint32_t psr;
 
 	__asm__ volatile("mrs %0, cpsr" : "=r"(psr));
 	__asm__ volatile("msr cpsr_c, %0" : : "r"(psr | PSR_IF) : "memory");
-	uint32_t con2 = CGU_CON2 & ~(CGU_CON2_CPU_DIV | CGU_CON2_CPU_DIV_EN);
-	if (level == HAL_CLOCK_104M)
-		con2 = cpu_divided(con2, 2);
-	else if (level == HAL_CLOCK_52M || level == HAL_CLOCK_6M5)
-		con2 = cpu_divided(con2, 4);
-	CGU_CON2 = con2;
+	bool at_208 = ahb_on_phase2(CGU_CON1);
+
+	if (level == HAL_CLOCK_208M) {
+		if (!at_208)
+			run_switch(true);
+	} else {
+		if (at_208)
+			run_switch(false);
+		/* 52 MHz: the PLL's 104 halved, the stock S75's light idle value (clocks.md fact 16). */
+		CGU_CON2 = cpu_divided(CGU_CON2, level == HAL_CLOCK_104M ? 1 : 2);
+	}
 	__asm__ volatile("msr cpsr_c, %0" : : "r"(psr) : "memory");
 }
 
@@ -292,10 +364,10 @@ uint32_t hal_clock_level_hz(enum hal_clock_level level) {
 		case HAL_CLOCK_6M5:
 			return OSC_HZ / 4;
 		case HAL_CLOCK_52M:
-			return ahb_hz() / 4;
+			return pll_core_hz() / 2;
 		case HAL_CLOCK_104M:
-			return ahb_hz() / 2;
+			return pll_core_hz();
 		default:
-			return ahb_hz();
+			return phase_set_hz(2);
 	}
 }

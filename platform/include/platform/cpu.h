@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * The CPU clock governor (D70, doc/hw/clocks.md "Idle"). The CPU runs at 208 MHz, or at the
- * user's cap (D65: 104 or 52 MHz, the CPU divider alone); the idle thread waits for interrupts at
+ * user's cap (D65: 104 MHz as the stock S68/S75, or 52); the idle thread waits for interrupts at
  * the lowest level allowed and is back at the running clock before any interrupt handler runs. A
  * service that needs a higher level while idle holds a request; the highest request wins, never
  * above the cap. Internal to the firmware: not in the SDK.
@@ -54,6 +54,7 @@ struct cpu_stats {
 	uint8_t request[CPU_CLIENTS];
 	bool on;
 	uint8_t max; /* enum cpu_level: the running clock */
+	uint8_t cap; /* enum cpu_level: the user's cap */
 };
 
 void cpu_stats(struct cpu_stats *out);
@@ -79,6 +80,12 @@ bool cpu_load(const struct cpu_snapshot *a, const struct cpu_snapshot *b, struct
 uint32_t cpu_level_hz(enum cpu_level level);
 const char *cpu_level_name(enum cpu_level level);
 const char *cpu_client_name(enum cpu_client client);
+
+/* The clocks as the CGU has them now, in Hz: the CPU, the AHB and FPI1 (USART, SIM). */
+struct cpu_clocks {
+	uint32_t cpu_hz, ahb_hz, fpi1_hz;
+};
+void cpu_clocks(struct cpu_clocks *out);
 
 /* The idle thread's body, from os/, with IRQ masked. */
 void cpu_idle(void);

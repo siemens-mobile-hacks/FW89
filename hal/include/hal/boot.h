@@ -67,4 +67,5 @@ void hal_clock_ms_pll(bool on);
 
 /* Current clock frequencies in Hz, computed from the CGU registers. */
 uint32_t hal_clock_cpu_hz(void);
+uint32_t hal_clock_ahb_hz(void);
 uint32_t hal_clock_fpi1_hz(void);

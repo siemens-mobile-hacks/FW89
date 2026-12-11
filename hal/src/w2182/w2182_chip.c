@@ -24,12 +24,15 @@ _Static_assert(W2182_PIN_MM_INT0 == GPIO_CIF_RESET && W2182_PIN_MM_INT1 == GPIO_
 
 /* GPIO 61's output function ALT1 is the CGU's CLK32 (bsp pmb8876.cfg). */
 static void clk32(bool on) {
-	if (on) {
+	if (on)
 		hal_gpio_config(GPIO_DSPIN0, HAL_GPIO_OUT_ALT(1));
+	/* CGU_CON2 is shared with the running clock's switches (hal_clock_run()). */
+	hal_irqstate_t state = hal_irq_save();
+	if (on)
 		CGU_CON2 |= CGU_CON2_CLK32K_EN;
-	} else {
+	else
 		CGU_CON2 &= ~CGU_CON2_CLK32K_EN;
-	}
+	hal_irq_restore(state);
 }
 
 static uint32_t mmicif_read(uint32_t off) {

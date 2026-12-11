@@ -2,6 +2,7 @@
 /* The governor on hal/clock (D70). */
 #include <errno.h>
 
+#include <hal/boot.h>
 #include <hal/clock.h>
 #include <hal/os.h>
 #include <platform/cpu.h>
@@ -67,6 +68,7 @@ void cpu_stats(struct cpu_stats *out) {
 		out->request[i] = g_policy.request[i];
 	out->on = g_policy.on;
 	out->max = g_policy.max;
+	out->cap = g_policy.max;
 	out->now_us = hal_time_us();
 	hal_irq_restore(state);
 }
@@ -89,6 +91,12 @@ void cpu_stats_reset(void) {
 	ready();
 	cpu_policy_reset(&g_policy, hal_time_us());
 	hal_irq_restore(state);
+}
+
+void cpu_clocks(struct cpu_clocks *out) {
+	out->cpu_hz = hal_clock_cpu_hz();
+	out->ahb_hz = hal_clock_ahb_hz();
+	out->fpi1_hz = hal_clock_fpi1_hz();
 }
 
 uint32_t cpu_level_hz(enum cpu_level level) {

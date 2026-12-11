@@ -10,10 +10,12 @@
  *   cpu-info: level=<6.5|52|104|208> mhz=<f> waits=<n> ms=<waiting> pct=<of the time>
  *             down_us=<worst> up_us=<worst>
  *   cpu-info: running ms=<not waiting> pct=<n> mhz=<the running clock: the cap, never governed>
+ *   cpu-info: clock cap=<208|104|52> run=<208|104|52> cpu_mhz=<n> ahb_mhz=<n> fpi1_mhz=<n>
+ *             (the CGU's clocks as they are now)
  *   cpu-info: request audio=<level|-> l1=... java=...   (each client's floor for the waits only)
  *   cpu-info: reset
  *   governor: <on|off>
- *   cpu: max=<208|104|52>
+ *   cpu: max=<208|104|52> cpu_mhz=<n> ahb_mhz=<n>
  */
 #include <stdio.h>
 #include <string.h>
@@ -24,6 +26,10 @@
 
 static unsigned int pct(uint64_t part, uint64_t whole) {
 	return whole ? (unsigned int)(part * 100 / whole) : 0;
+}
+
+static unsigned long mhz(uint32_t hz) {
+	return (unsigned long)((hz + 500000) / 1000000);
 }
 
 int cpu_info_cmd(int argc, char *argv[]) {
@@ -61,6 +67,11 @@ int cpu_info_cmd(int argc, char *argv[]) {
 	uint64_t running = total > waiting ? total - waiting : 0;
 	printf("cpu-info: running ms=%llu pct=%u mhz=%lu\n", (unsigned long long)(running / 1000),
 	        pct(running, total), (unsigned long)(cpu_level_hz((enum cpu_level)s.max) / 1000000));
+	struct cpu_clocks c;
+	cpu_clocks(&c);
+	printf("cpu-info: clock cap=%s run=%s cpu_mhz=%lu ahb_mhz=%lu fpi1_mhz=%lu\n",
+	        cpu_level_name((enum cpu_level)s.cap), cpu_level_name((enum cpu_level)s.max),
+	        mhz(c.cpu_hz), mhz(c.ahb_hz), mhz(c.fpi1_hz));
 	printf("cpu-info: request");
 	for (int i = 0; i < CPU_CLIENTS; i++)
 		printf(" %s=%s", cpu_client_name((enum cpu_client)i),
@@ -85,7 +96,10 @@ int cpu_cmd(int argc, char *argv[]) {
 			return -1;
 		}
 	}
-	printf("cpu: max=%s\n", cpu_level_name(cpu_max()));
+	struct cpu_clocks c;
+	cpu_clocks(&c);
+	printf("cpu: max=%s cpu_mhz=%lu ahb_mhz=%lu\n", cpu_level_name(cpu_max()), mhz(c.cpu_hz),
+	        mhz(c.ahb_hz));
 	return 0;
 }
 
