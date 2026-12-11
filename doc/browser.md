@@ -63,9 +63,11 @@ allowed include there, D57):
   nothing found is `-ENOENT`.
 - `connect()` non-blocking with `poll()` and a 60 s limit (NuttX's blocking connect waits for
   the stack's own 120 s timeout), the result read with `SO_ERROR`.
-- For `https`, the handshake follows the connect (`fw89_tls_new`, then `fw89_tls_open` until it
-  no longer says `-EAGAIN`, Cancel and the limit heard between the steps); everything after
-  it, the request and the answer, goes through `fw89_tls_read` and `fw89_tls_write`. A failure
+- For `https`, the session is made before the connect (`fw89_tls_new`: the first one parses the
+  root certificates, and a server counts its handshake time from the connect) and the handshake
+  follows the connect (`fw89_tls_open` until it no longer says `-EAGAIN`, Cancel and the limit
+  heard between the steps); everything after it, the request and the answer, goes through
+  `fw89_tls_read` and `fw89_tls_write`. A failure
   of the handshake or of the certificate ends the fetch with the TLS client's reason
   (`tls_error`, `tls_text` in the result; the page screen shows the catalog's text for it).
 - The request is `GET path HTTP/1.1`, `Host`, `User-Agent: FW89-browser/0.1`, an `Accept` for
@@ -148,15 +150,34 @@ the SDK's, so that an app needs no third-party header (the layering of `doc/arch
   `fw89_tls_received` (the bytes taken from the socket so far, for a caller's timeout; SDK 0.11)
   (`sdk/README.md`). There is no TLS thread: the app's own thread runs the handshake between its
   socket waits.
+- **A flight in one segment**: Mbed TLS hands each record to the socket on its own, and NuttX's
+  TCP without write buffering returns from a `send()` only when the data is acknowledged: a
+  round trip per record, seconds over GPRS (TLS 1.3's ChangeCipherSpec and Finished were two
+  segments, 1.1 and 1.4 s). The session keeps the records Mbed TLS writes (512 bytes, a flight;
+  a larger record goes out alone) and sends them together when Mbed TLS wants to read, at the
+  end of the handshake, and after each `fw89_tls_write`, read and close.
+- **The trace** (debug images): a line per handshake state done, `tls: <state> done at +<ms>,
+  busy <ms>, rx <bytes>` (from the first step; busy is the time in the state's steps without the
+  socket's waits, other threads' time included), `tls: send <n> B at +<ms>, taken in <ms>` for
+  each segment before the end (the time is the acknowledgement's), and `tls: handshake <version>
+  <suite> in <ms>, busy <ms>`; the browser adds `browser: timeline dns <ms> connect <ms> tls
+  <ms> request <ms> answer <ms> end <ms> (err <n>)` (each from the fetch's start, -1 when not
+  reached).
 - **Speed** (from tlsbench, a benchmark of Mbed TLS on a real EL71 that the owner keeps under
   `reference/tlsbench`): the handshake's curve arithmetic decides how long a page by name
   takes. The library is built in ARM mode and with `-O2` in the debug images too
   (`FW89_ARM_CODE`, as the audio codecs), the configuration has `MBEDTLS_ECP_NIST_OPTIM` and
   `MBEDTLS_HAVE_ASM`, the root certificates are parsed once into a chain the sessions share
   (a root trusted later makes a new chain; the old one goes with its last session), and two
-  key-exchange curves are offered (X25519 and P-256: TLS 1.3 generates a key for each before
-  its ClientHello). On the emulator that took the handshake's own computing after the
-  server's flight from 35–40 s to about 7 s, on an all-ECDSA chain.
+  key-exchange groups are offered, X25519 first: TLS 1.3's ClientHello carries a key share for
+  the first group only. P-256 first would be cheaper on the ARM926 (tlsbench: a key and a shared
+  secret in 0.23 s, X25519 0.37 s), but example.com's servers prefer X25519 and answered a P-256
+  share with a HelloRetryRequest, a round trip (2.3 s over GPRS). On the emulator that took the
+  handshake's own computing after the server's flight from 35–40 s to about 7 s, on an
+  all-ECDSA chain; example.com's (a P-256 leaf, a P-256 and a P-384 intermediate below a P-384
+  root: two P-256 and two P-384 verifications) takes 1.3 s of the handshake's 1.4 s busy time
+  in the emulator, about 1.5 s on the EL71 by tlsbench's numbers. The CPU runs at 208 MHz all
+  the while (D70 lowers the clock only in the idle thread).
 
 ## The network configuration
 
@@ -195,7 +216,7 @@ net: OK
 |---|---|
 | `fw89 net status` | the devices and routes above (`services/init/src/net_cmd.c`) |
 | `fw89 httpd [start [PORT]]`, `httpd start --tls [PORT]`, `httpd stop`, `httpd status` | the test HTTP server on 127.0.0.1 with one built-in page (`httpd_page.h`): `/`, `/index.html` the page, `/redirect` 302 to it, anything else 404; `httpd: listening 127.0.0.1:<port> [tls]`, `httpd: running … [tls ]served <n>`, `httpd: stopped (<n> served)` (`services/init/src/httpd.c`). A TLS record at the plain server (an `https://` to its port) closes the connection at once. With `--tls` (port 4443 unless given) every connection is TLS 1.2/1.3 with the test certificate of `httpd_tls.h` (`test/fixtures/tls/phone`: a test CA "FW89 Test CA" and a server certificate for `localhost` and `127.0.0.1`, valid 2026 to 2096; made by `test/fixtures/tls/gen.py --embedded`, `--check` compares). Debug images only: the image's TLS client trusts that CA (`fw89_tls_trust`) when the server starts, so the browser's `https://` to the phone itself works; release images answer `httpd: FAIL … TLS outside debug builds` and don't contain the certificate or the key |
-| `fw89 browser fetch URL`, `fw89 browser` | the app's own command (`struct fw89_app_def.command`, SDK 0.6: the UI starts the app if need be and calls the command on the UI thread; `fw89 <id> ARGS…` is a console command for any app with one): `browser: fetching <url>`, `browser: OK`; the page's arrival is `browser: loaded <url> status=<n> bytes=<n> links=<n>[ truncated]` or `browser: failed <url> <why>`, then `browser: tls <why>` when TLS refused; a bad address ends at once with `browser: FAIL <why>`; without `fetch`, `browser: idle\|loading <url>`, `browser: OK` |
+| `fw89 browser fetch URL`, `fw89 browser` | the app's own command (`struct fw89_app_def.command`, SDK 0.6: the UI starts the app if need be and calls the command on the UI thread; `fw89 <id> ARGS…` is a console command for any app with one): `browser: fetching <url>`, `browser: OK`; the page's arrival is `browser: loaded <url> status=<n> bytes=<n> links=<n>[ truncated]` or `browser: failed <url> <why>`, then `browser: tls <why>` when TLS refused; before them the handshake's `tls:` lines and `browser: timeline …` (the trace, above); a bad address ends at once with `browser: FAIL <why>`; without `fetch`, `browser: idle\|loading <url>`, `browser: OK` |
 | `fw89 time`, `fw89 time set SECONDS` | the clock and the RTC (`services/init/src/power_cmd.c`): `time: now=<unix> rtc=<unix> state=<ok\|not-set\|reset\|none>`; the browser's `https://` needs `state=ok` and a date from 2020 on |
 
 ## Testing
@@ -271,34 +292,60 @@ python3 tools/emu/emu.py serial NAME --send '\r' --expect 'browser: (loaded|fail
   gave up while the page's one 8 KiB record was still arriving, and its close_notify then looked
   like the emulator ending the connection (the closed report in
   [emu-gaps/2026-12-10-cell-network-closes-host-on-phone-data.md](emu-gaps/2026-12-10-cell-network-closes-host-on-phone-data.md)).
-  **`https://example.com/` does not load, and cannot at this speed:** its servers close a
-  connection whose TLS handshake isn't done 15.2 s after the TCP connect (measured from the
-  host: a client that stalls after its ClientHello gets the end of the connection at 15.23 s,
-  on both of its addresses), so the `--gprs` test stays red. The budget over the cell, from the
-  phone's SYN (four runs; slirp's own captures, `-object filter-dump,netdev=gsm-net`):
-  - DNS: about 1 s (once 5.5 s: the first query went unanswered and the resolver asked again);
-  - the TCP handshake: 1.3 s at best, but 8–8.5 s in every example.com run: the phone has left
-    the packet channel for the common control channel when its SYN's uplink transfer ends, the
-    cell assigns the SYN-ACK's downlink transfer on the packet channel 0.2 s later (it does so
-    within T3192 of the DNS answer's downlink transfer, though the phone has made a packet access
-    on the common channel since), the phone never hears it, and only slirp's second SYN-ACK,
-    6.5 s later, gets through
-    ([emu-gaps/2026-12-10-cell-pacch-assignment-after-ccch-access.md](emu-gaps/2026-12-10-cell-pacch-assignment-after-ccch-access.md));
-  - the ClientHello: 0.8 s after (the two key shares);
-  - the server's flight, 3968 bytes: 10.7–11 s. The phone receives every other block of its
-    packet channel ([hw/gsm-l1-dsp.md](hw/gsm-l1-dsp.md) fact 28: the DSP's signalling
-    commands abandon a block armed too soon), 25 blocks a second, about 400 B/s; at every block
-    it would be about 5.5 s;
-  - the client's computing after the flight and its ChangeCipherSpec and Finished: 2.7 s, the
-    two records as two segments, the second sent when the first is acknowledged (NuttX's TCP
-    has no write buffering here).
+  **`https://example.com/` does not load in the emulator's cell yet:** its servers (Cloudflare,
+  TLS 1.3) close a connection whose TLS handshake isn't done 15.2 s after the TCP connect
+  (measured from the host: a client that stalls after its ClientHello gets the end of the
+  connection at 15.23 s, on both of its addresses; and in every run below, 15.24–15.25 s after
+  slirp's connect), so the `--gprs` test stays red. The server's time starts when slirp
+  connects, as soon as the phone's SYN reaches the cell, not when the phone hears the SYN-ACK.
+  The timeline (2026-12-11, el71 debug image; the phone's `tls:` trace and `browser: timeline`
+  with the host's time for each serial line, and a host capture of slirp's connection to
+  example.com; seconds from slirp's connect):
 
-  That is 15.5 s at best, 22–23 s as measured, against the server's 15.2 s; the server's FIN
-  comes while the phone is still receiving the flight, and its Finished gets a reset. What would
-  bring it under: the packet channel at every block (layer 1), the SYN-ACK heard the first time
-  (the PACCH assignment after the phone left the channel), and the ChangeCipherSpec and
-  Finished in one segment. The answer itself is not bounded like that: the browser's 60 s
-  count from the last byte. The DNS servers of a context come from its PCO (above). The fetch
+  | Step | Before (main e87b5ca) | After |
+  |---|---|---|
+  | DNS (before the connect, not in the server's time) | 1.1–7.1 s (7.1: the first query unanswered, asked again after 5 s) | 1.2–2.6 s |
+  | SYN-ACK heard, ClientHello at the server | 8.6–9.1 (the SYN-ACK's assignment lost, below; slirp sends it again 6.5 s later) | 8.6–9.1 (the same) |
+  | ClientHello's computing (X25519 key) | 0.08 s | 0.08–0.13 s |
+  | ClientHello's uplink, from the phone's send | 1.6–1.8 s | 1.6 s |
+  | the server's flight, 3968 bytes, at the phone | 10.1–10.4 s (25 blocks/s) | 7.9–8.5 s (33 blocks/s) |
+  | the computing after it (chain and CertificateVerify) | 1.2 s | 1.3–1.4 s |
+  | ChangeCipherSpec and Finished, from the handshake's end to the server | 2.5 s (two segments, 1.1 + 1.4) and more | 1.1 s (one segment); 3.4 s when T3180 holds it (below) |
+  | the server's FIN | 15.24–15.25 | 15.24–15.25 |
+  | the client's Finished at the server | after 22 (a reset) | 18.8–22.0 (a reset) |
+
+  What changed (FW89's part):
+  - **the records of a flight in one segment** (`sdk/src/tls.c`, above): one acknowledgement
+    instead of two;
+  - **two downlink blocks of three** (`platform/gsm-l1/l1_pdch.c`): the block before the idle
+    frame and the one after it are both received ([hw/gsm-l1-dsp.md](hw/gsm-l1-dsp.md) fact
+    28), the flight 2 s shorter;
+  - **the session made before the connect** (`apps/browser/fetch.c`): the first session's root
+    parsing is out of the server's time;
+  - P-256 first among the key shares was tried and dropped (a HelloRetryRequest, above).
+
+  What remains:
+  - the emulator's: the SYN-ACK's downlink assignment goes on the packet channel the phone has
+    left ([emu-gaps/2026-12-10-cell-pacch-assignment-after-ccch-access.md](emu-gaps/2026-12-10-cell-pacch-assignment-after-ccch-access.md)),
+    7–8 s of the server's 15.2. With the cell assigning it on the CCCH, the connect takes about
+    1.3 s (measured with a server close to the host), and the same steps give the server the
+    client's Finished at about 1.3 + 0.1 + 1.6 + 8.2 + 1.4 + 1.1 = 13.7 s, inside its 15.2 s;
+    with main's FW89 it would have been about 17 s;
+  - FW89's (libosmo-gprs): a PACKET UPLINK ACK/NACK with the Final Ack Indicator moves the
+    uplink TBF to RELEASING, which waits for the PACKET CONTROL ACK its RRBP asks for; the
+    emulator's cell sends the final ack without a poll (S/P 0) when a downlink poll of its own
+    is pending (TS 44.060 9.3.2.4.2 allows it), nothing is ever sent, and the TBF goes only at
+    T3180, 5 s after its last block, holding the next data back: the Finished waited about 3 s more
+    in 2 of 3 runs (GSMTap: the final ack at fn 7761 with S/P 0, the TBF until T3180). That
+    would put the 13.7 s at about 17 s. Freeing the TBF at such an ack (tried in
+    `tbf_ul.c`'s handler, after the window reset) took it away, but GPRS after a call then
+    failed in all three runs of `telephony.py --both` (a new uplink TBF assigned on the CCCH,
+    granted, never sending a block) and passed without it; not understood yet, so not kept.
+
+  The answer itself is not bounded like that: the browser's 60 s count from the last byte. Also
+  seen (before and after these changes, 4 of 8 runs, always on a connection the server had
+  already reset): the uplink TBF carrying the request never sends a block although the cell
+  grants it, and the fetch ends 60 s later; not analysed yet. The DNS servers of a context come from its PCO (above). The fetch
   thread runs below the UI and mediad (priority 80): the handshake computes for seconds without
   blocking, and at the UI's priority it kept powerd from its heartbeat until the watchdog
   switched the phone off. TCP's first retransmission timeout is 10 s in telephony builds

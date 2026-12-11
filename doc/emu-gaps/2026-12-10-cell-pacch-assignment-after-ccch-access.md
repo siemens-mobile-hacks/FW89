@@ -76,7 +76,11 @@ SYN's uplink TBF, within 1.5 s of a downlink TBF, does it.
 
 ## Effect on FW89
 
-Every TCP connect to a distant server right after a DNS lookup costs about 6.5 s more. It is one
-of the reasons `https://example.com/` can't finish its TLS handshake within its server's 15.2 s
-(doc/browser.md, Open, GPRS); the other, the phone's every-other-block reception, is FW89's.
-FW89 does not work around it (D62).
+Every TCP connect to a distant server right after a DNS lookup costs about 6.5 s more. Since
+2026-12-11 it is what keeps `https://example.com/` from finishing its TLS handshake within its
+server's 15.2 s (doc/browser.md, Open, GPRS): FW89's side now gets the client's Finished to the
+server 18.8–22.0 s after slirp's connect, 7–8 s of it the wait for the SYN-ACK; with the
+SYN-ACK heard the first time the same steps take about 13.7 s (about 17 s when libosmo-gprs
+holds the Finished for T3180, doc/browser.md). Still seen in every fetch on 2026-12-11 (the
+ClientHello reaches the server 8.6–9.8 s after the connect). FW89 does not work
+around it (D62).
