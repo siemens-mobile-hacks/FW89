@@ -237,11 +237,28 @@ public final class MidpTest {
 		/* Errors. */
 		boolean threw = false;
 		try {
-			img.getGraphics().drawString("x", 0, 0, 0);
+			img.getGraphics().drawString("x", 0, 0, Graphics.LEFT | Graphics.RIGHT | Graphics.TOP);
 		} catch (IllegalArgumentException e) {
 			threw = true;
 		}
 		check("bad anchor throws", threw);
+		threw = false;
+		try {
+			img.getGraphics().drawString("x", 0, 0, Graphics.HCENTER | Graphics.VCENTER);
+		} catch (IllegalArgumentException e) {
+			threw = true;
+		}
+		check("VCENTER text throws", threw);
+		threw = false;
+		try {
+			Graphics ig = img.getGraphics();
+			ig.drawString("x", 0, 0, 0);
+			ig.drawImage(copy, 0, 0, 0);
+			ig.drawImage(copy, 16, 12, Graphics.HCENTER | Graphics.VCENTER);
+		} catch (IllegalArgumentException e) {
+			threw = true;
+		}
+		check("anchor 0 and VCENTER image accepted", !threw);
 		threw = false;
 		try {
 			Image.createImage(-1, 5);

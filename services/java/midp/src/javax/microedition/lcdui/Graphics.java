@@ -345,13 +345,20 @@ public class Graphics {
 
 	/* --- Text ------------------------------------------------------------------------------- */
 
-	private void checkAnchor(int anchor) {
-		if ((anchor & (HCENTER | LEFT | RIGHT)) == 0 || (anchor & (TOP | BOTTOM | BASELINE)) == 0)
+	private static final int TEXT_V = TOP | BOTTOM | BASELINE, IMAGE_V = TOP | VCENTER | BOTTOM;
+
+	/* 0 is TOP | LEFT; otherwise exactly one horizontal and one vertical bit (MIDP 2.0). */
+	private static void checkAnchor(int anchor, int vertical) {
+		if (anchor == 0)
+			return;
+		int h = anchor & (LEFT | HCENTER | RIGHT), v = anchor & vertical;
+		if ((anchor & ~(LEFT | HCENTER | RIGHT | vertical)) != 0 || h == 0 || (h & (h - 1)) != 0
+		    || v == 0 || (v & (v - 1)) != 0)
 			throw new IllegalArgumentException("anchor " + anchor);
 	}
 
 	public void drawChar(char character, int x, int y, int anchor) {
-		checkAnchor(anchor);
+		checkAnchor(anchor, TEXT_V);
 		int w = font.charWidth(character), h = font.getHeight(), base = font.getBaselinePosition();
 		x = anchorX(x, w, anchor);
 		if ((anchor & BOTTOM) != 0)
@@ -370,7 +377,7 @@ public class Graphics {
 	public void drawString(String str, int x, int y, int anchor) {
 		if (str == null)
 			throw new NullPointerException();
-		checkAnchor(anchor);
+		checkAnchor(anchor, TEXT_V);
 		font.drawString(this, str, x, y, anchor);
 	}
 
@@ -379,7 +386,7 @@ public class Graphics {
 			throw new NullPointerException();
 		if (offset < 0 || len < 0 || offset + len > str.length())
 			throw new StringIndexOutOfBoundsException();
-		checkAnchor(anchor);
+		checkAnchor(anchor, TEXT_V);
 		drawString(str.substring(offset, offset + len), x, y, anchor);
 	}
 
@@ -436,7 +443,7 @@ public class Graphics {
 	public void drawImage(Image img, int x, int y, int anchor) {
 		if (img == null)
 			throw new NullPointerException();
-		checkAnchor(anchor);
+		checkAnchor(anchor, IMAGE_V);
 		x = anchorX(x, img.getWidth(), anchor);
 		y = anchorY(y, img.getHeight(), anchor);
 		img.blitTo(this, x, y);
