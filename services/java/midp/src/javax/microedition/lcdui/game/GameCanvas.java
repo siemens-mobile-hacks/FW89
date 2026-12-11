@@ -76,12 +76,12 @@ public abstract class GameCanvas extends Canvas {
 		d.clearKeyStates();
 	}
 
-	boolean takesKeyEvents() {
-		return !suppress;
-	}
-
+	/* The stock Siemens phones suppress nothing: the S68's own Chess Master makes a
+	   GameCanvas(true) and reads every key, the joystick too, from keyPressed alone. Other sets
+	   get MIDP 2.0's rule, the game keys only; a soft key is none, whatever its game action. */
 	public void keyEvent(int type, int keyCode) {
-		if (!suppress)
+		if (!suppress || Keys.set() == Keys.SIEMENS || Keys.gameAction(keyCode) == 0 ||
+		        Keys.isSoft(keyCode))
 			super.keyEvent(type, keyCode);
 	}
 

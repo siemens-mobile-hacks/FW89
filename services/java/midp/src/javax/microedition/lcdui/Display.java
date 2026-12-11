@@ -354,14 +354,30 @@ public class Display {
 		}
 		if (paint)
 			paint(target, x, y, w, h);
-		for (;;) {
+		/* Only the runnables queued before this pass, each after the repaints asked before it
+		   (MIDP): JBenchmark's frame is repaint() then callSerially(itself), and draining the
+		   queue ran that runnable for ever without a paint. */
+		int queued;
+		synchronized (lock) {
+			queued = serial.size();
+		}
+		for (int i = 0; i < queued; i++) {
 			Runnable r;
 			synchronized (lock) {
 				if (serial.isEmpty())
 					break;
 				r = (Runnable)serial.firstElement();
 				serial.removeElementAt(0);
+				paint = repaintPending;
+				target = repaintTarget;
+				x = rx;
+				y = ry;
+				w = rw;
+				h = rh;
+				repaintPending = false;
 			}
+			if (paint)
+				paint(target, x, y, w, h);
 			r.run();
 		}
 		Runnable due;

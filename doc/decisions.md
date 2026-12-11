@@ -1734,6 +1734,11 @@ facts: [java-siemens-keys.md](java-siemens-keys.md).
   The Siemens set is the default, being the hardware's own. The stock phones' behaviour comes
   with it: the soft keys report FIRE, and `getKeyName` gives the stock names. A
   `FW89-Keys` attribute overrides the choice.
+- **A GameCanvas that suppresses key events** (*2026-12-11*): with the Siemens set it still
+  gets every key in `keyPressed`, as on the stock S68, whose own Chess Master reads all its
+  keys there ([java-siemens-keys.md](java-siemens-keys.md)). With the other sets it gets MIDP
+  2.0's rule: the game keys are suppressed, but the soft keys never are. Before this, FW89
+  suppressed every key, and Chess Master could not answer "Enable Sound?".
 - **Rejected:** sending several codes per key (games act twice); a fixed Nokia set (the
   hardware is Siemens and stock Siemens games would break); asking the user per game (a
   setting nobody knows how to answer, which the scan answers for nearly every suite).

@@ -105,10 +105,6 @@ public abstract class Displayable {
 	void keyEvent(int type, int keyCode) {
 	}
 
-	boolean takesKeyEvents() {
-		return true;
-	}
-
 	/* Paints the screen into the display's buffer; the flush is the display's. */
 	abstract void paintInto(Graphics g);
 

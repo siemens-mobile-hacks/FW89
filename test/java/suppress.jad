@@ -1,0 +1,7 @@
+MIDlet-Name: FW89 Suppress
+MIDlet-Version: 1.0
+MIDlet-Vendor: FW89
+MIDlet-Jar-URL: suppress.jar
+MIDlet-Jar-Size: 2991
+MIDlet-1: FW89 Suppress, , SuppressMIDlet
+

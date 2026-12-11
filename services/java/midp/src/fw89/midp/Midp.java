@@ -121,11 +121,16 @@ public final class Midp {
 	}
 
 	private static void step(Display d) {
+		int wait;
 		if (d.hasWork()) {
+			/* A runnable that queues itself again keeps the work coming: its keys and an
+			   exit must still get in. */
 			d.runWork();
-			return;
+			wait = 0;
+		} else {
+			wait = d.waitTime();
 		}
-		if (Native.getEvent(ev, d.waitTime()) == 0)
+		if (Native.getEvent(ev, wait) == 0)
 			return;
 		if (ev[0] == EV_EXIT) {
 			exitRequested = true;

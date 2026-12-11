@@ -40,8 +40,10 @@ keys.
   Java app): `hello.jar` (a Canvas with text that counts its keys), `forms.jar` (a Form with its
   items and a TextBox), `rms.jar` (a record store that survives a restart), `game.jar` (a
   GameCanvas whose square the game actions move), `keys.jar` (a game written for the Siemens
-  key codes, which gets them) and `nokia.jar` (a FullCanvas drawn through Nokia's
-  DirectGraphics, which gets Nokia's codes). The screen is the MIDlet's pixels, every key is the
+  key codes, which gets them), `nokia.jar` (a FullCanvas drawn through Nokia's
+  DirectGraphics, which gets Nokia's codes), `suppress.jar` (a GameCanvas that suppresses key
+  events and answers its "Enable sound?" with the soft keys) and `serial.jar` (frames driven by
+  `repaint()` and `callSerially()`, as JBenchmark). The screen is the MIDlet's pixels, every key is the
   MIDlet's, and the End key leaves it (which ends it).
 - **Games written for other phones:** see "Games" below.
 - **The host test**, `python3 test/host/java/test_midp.py`: fonts, graphics, the PNG decoder,
@@ -80,7 +82,11 @@ keys.
   Football, Chess Master, 3D Pool and Solitaire 2, which never answered a stop (a loop that
   never waits), now stop in 1.05–1.13 s each (below), the free heap back where it was. Chess
   Master (the S75's and the S68's) hung at its start in FW89's record stores (below); it now
-  reaches its "Enable Sound?" question. AMF Xtreme Bowling
+  reaches its "Enable Sound?" question, and since FW89 stopped suppressing its keys it
+  answers it and plays (it makes a `GameCanvas(true)` and reads every key, the joystick too,
+  in `keyPressed`, as the stock S68 delivers them: [java-siemens-keys.md](java-siemens-keys.md)).
+  The S68's Super Stack Attack needs M3G
+  (`NoClassDefFoundError: javax/microedition/m3g/Mesh`). AMF Xtreme Bowling
   has no `MIDlet-1` (and needs M3G). Sound, vibration, networking and messaging do nothing or
   fail cleanly (below).
   **Three ways a MIDlet had of stopping the phone are closed** (each with a jar of FW89's own
@@ -291,6 +297,17 @@ screenshots show its first screens and its first answers to keys.
 
 `test/emu/java_games_test.py` reruns a list and fails when a jar that worked in a reference
 results file no longer does (exit 77 without the corpus; never part of `check.sh`).
+
+**JBenchmark** (1.0.3, a MIDP 1.0 benchmark: five 10 s tests, then a score) froze on its
+first screen, a frozen "Fps" box over the first frame (the owner's S75, 2026-12-11). Its
+frame is `repaint()` and then `Display.callSerially()` of itself, and it reads the clock in
+`paint()`. The event loop ran serial calls until none was left, so that runnable ran again
+and again and the repaint asked before it was never painted: no frame, no time, no next test
+(each test starts by filling the screen white). Now a pass of the loop runs only the serial
+calls queued before it, each after the repaints asked before it (MIDP), and the loop reads
+keys and the exit between passes. In the emulator it now reaches its results: S75 1746-1769
+(Text 902, 2D 100, 3D 187, Fill 250, Animation 321), EL71 785. These are emulator numbers, for
+comparing FW89 builds only. `serial.jar` is the regression test.
 
 ## Screen size
 

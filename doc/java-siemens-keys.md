@@ -50,6 +50,20 @@ the joystick, the digits, `*`, `#`, Send and the volume keys. FW89 gives the sam
 actions and the same names. The End key leaves the MIDlet, as before. The camera and side
 keys are not passed on.
 
+## A GameCanvas that suppresses key events (S68 v31)
+
+The stock S68 v31 does not suppress keys. Its own Chess Master (Gameloft, in the owner's FFS
+under `/Games/ChessMaster`) makes its `GameCanvas` with `suppressKeyEvents` true. It never
+calls `getKeyStates()` and reads every key in `keyPressed`. Its code compares the codes with
+-1, -4, -26 and -59 to -62, the table above. In the emulator, started from the stock Games
+menu, it answers "Enable Sound?" with the right soft key and leaves "Press any key" on the
+joystick centre. Up and left then move through its menus, and a game is played with the
+joystick. So the soft keys, the centre and the arrows all reach a suppressed canvas. The
+codes the S68 gives were not echoed one by one: Chess Master working with the Siemens set is
+consistent with the S75's and EL71's table, but is not a measurement of it. FW89 suppresses
+nothing for a Siemens-set suite either; other sets get MIDP 2.0's rule, the game keys only,
+never the soft keys (`GameCanvas.keyEvent`).
+
 ## Canvas size
 
 | | normal | `setFullScreenMode(true)` |

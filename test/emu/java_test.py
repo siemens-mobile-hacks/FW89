@@ -14,6 +14,8 @@ tools/fw89.py build --board BOARD --debug) with test/java's jars, boots it and c
   - what used to stop the phone ends the MIDlet and the phone goes on (doc/java.md): a
     wake-up while the event loop waits (wake.jar: its 40 runnables ran) and a method that is
     in no class of the jar (missing.jar: NoSuchMethodError); then the CLDC program runs;
+  - a benchmark's frame loop, repaint() then callSerially() of itself (serial.jar, as
+    JBenchmark), paints every frame and ends;
   - Files opens a jar on the card (Games/hello-cldc.jar, its .jad beside it): it runs in
     Java, and Back from its output returns to Files; one whose name is too long to run in place
     is installed into /data/java with its .jad (a shorter name) when asked, and runs from there;
@@ -21,7 +23,8 @@ tools/fw89.py build --board BOARD --debug) with test/java's jars, boots it and c
     the UI answer, and powerd keeps its heartbeat; a stop reaches it (its destroyApp() ends
     the thread: "BusyMIDlet: stopped").
   - a game written for the Siemens key codes (keys.jar) gets them, one written for Nokia's
-    (nokia.jar) gets Nokia's, and its FullCanvas, DirectGraphics and Sound work;
+    (nokia.jar) gets Nokia's, and its FullCanvas, DirectGraphics and Sound work; a
+    GameCanvas(true) (suppress.jar) still gets every key, the Siemens phones' way;
   - a game for a 132x176 phone that never asks for the size (small.jar) is centred on the
     EL71, black around it, and fills the S75's and S68's screen (D74); a key reaches it; with
     "fw89 j2me centre small 128x128" it is a centred 128x128 canvas;
@@ -276,6 +279,13 @@ def main():
             check(ok and any('wake.jar MIDlet  exited 0 in ' in l for l in log) and
                   any('WakeMIDlet: 40 runnables' in l for l in log),
                   'java: wake-ups while the event loop waits')
+            # JBenchmark's frames: repaint() and callSerially() of itself; each phase painted.
+            ok, log = suite('serial')
+            frames = [int(m.group(1)) for l in log
+                      if (m := re.search(r'SerialMIDlet: phase \d frames (\d+) in \d+ ms', l))]
+            check(ok and len(frames) == 2 and min(frames) >= 5 and
+                  any('serial.jar MIDlet  exited 0 in ' in l for l in log),
+                  f'java: frames by repaint() and callSerially() ({frames})')
             ok, log = suite('missing')
             check(ok and any('missing.jar MIDlet  exited 1 in ' in l for l in log) and
                   any('NoSuchMethodError' in l for l in log),
@@ -313,6 +323,14 @@ def main():
             check(ok and all(any(w in l for l in log) for w in want) and
                   any('nokia.jar MIDlet  exited 0 in ' in l for l in log),
                   "java: a Nokia game gets Nokia's key codes and UI API")
+            # A GameCanvas(true) gets every key with the Siemens set, as the stock phones give
+            # it (Chess Master's "Enable Sounds?").
+            ok, log = keyed('suppress', 'SuppressMIDlet: ready', ['up', 'kp_enter', 'f2'], 'f1')
+            want = ['SuppressMIDlet: key -59', 'SuppressMIDlet: key -26', 'SuppressMIDlet: key -4',
+                    'SuppressMIDlet: sound yes']
+            check(ok and all(any(w in l for l in log) for w in want) and
+                  any('suppress.jar MIDlet  exited 0 in ' in l for l in log),
+                  'java: a game canvas that suppresses key events still gets the keys')
 
             # D74: a game for a 132x176 phone that never asks for the size (small.jar) is
             # centred at that size on a larger screen, and fills a screen of its size; its

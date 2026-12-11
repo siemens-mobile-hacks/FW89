@@ -1226,6 +1226,62 @@ public final class MidpTest {
 		check("game canvas partial flush", (shot[d.sw] & 0xffffff) == 0xff0000 &&
 		        (shot[7 * d.sw + 7] & 0xffffff) != 0xff0000, Integer.toHexString(shot[d.sw]) + " " +
 		        Integer.toHexString(shot[7 * d.sw + 7]));
+		/* A game canvas that suppresses key events: with the Siemens set it gets every key, as
+		   on the stock phones (Chess Master's "Enable Sounds?" and its board); with another
+		   set it gets the soft keys and the keys of no game action, as MIDP 2.0 says. The game
+		   keys set the states either way. */
+		final StringBuffer got = new StringBuffer();
+		GameCanvas quiet = new GameCanvas(true) {
+			protected void keyPressed(int keyCode) {
+				got.append(keyCode).append(' ');
+			}
+		};
+		d.setCurrent(quiet);
+		d.runWork();
+		for (int set = fw89.midp.Keys.SIEMENS; set <= fw89.midp.Keys.NOKIA; set++) {
+			fw89.midp.Keys.use(set);
+			got.setLength(0);
+			int[] sent = {fw89.midp.Keys.softLeft(), fw89.midp.Keys.softRight(), Canvas.KEY_NUM0,
+			        Canvas.KEY_STAR, Canvas.KEY_NUM5, fw89.midp.Keys.code(-1, fw89.midp.Keys.ROLE_UP),
+			        fw89.midp.Keys.code(-1, fw89.midp.Keys.ROLE_CENTER)};
+			for (int i = 0; i < sent.length; i++) {
+				d.handleEvent(1, sent[i]);
+				d.handleEvent(2, sent[i]);
+				d.runWork();
+			}
+			check("suppressed game canvas, " + fw89.midp.Keys.setName() + " set: keys",
+			        got.toString().equals(set == fw89.midp.Keys.SIEMENS ? "-1 -4 48 42 53 -59 -26 " :
+			                "-6 -7 48 42 "), got.toString());
+			quiet.getKeyStates();
+			d.handleEvent(1, sent[5]);
+			check("suppressed game canvas, " + fw89.midp.Keys.setName() + " set: states",
+			        (quiet.getKeyStates() & GameCanvas.UP_PRESSED) != 0);
+			d.handleEvent(2, sent[5]);
+		}
+		fw89.midp.Keys.use(fw89.midp.Keys.SIEMENS);
+		/* JBenchmark's frame: repaint(), then callSerially of itself. Each pass of the event
+		   loop paints once and runs it once; draining the queue ran it for ever unpainted. */
+		final Display chainDisplay = d;
+		final int[] counts = new int[2];
+		final Canvas chain = new Canvas() {
+			protected void paint(Graphics cg) {
+				counts[0]++;
+			}
+		};
+		Runnable frame = new Runnable() {
+			public void run() {
+				if (counts[1]++ < 1000) {
+					chain.repaint();
+					chainDisplay.callSerially(this);
+				}
+			}
+		};
+		d.setCurrent(chain);
+		d.callSerially(frame);
+		for (int i = 0; i < 3; i++)
+			d.runWork();
+		check("callSerially after the repaint, once a pass", counts[0] == 3 && counts[1] == 3,
+		        counts[0] + " paints " + counts[1] + " runs");
 		d.setCurrent(form);
 		out.println("ok forms (host)");
 	}

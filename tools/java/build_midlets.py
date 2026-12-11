@@ -15,6 +15,8 @@
   spin.jar       SpinMIDlet: a thread and a destroyApp() that never end    test/java/midlets/spin
   keys.jar       KeysMIDlet: a game written for the Siemens key codes      test/java/midlets/keys
   nokia.jar      NokiaMIDlet: Nokia's FullCanvas, DirectGraphics, Sound    test/java/midlets/nokia
+  suppress.jar   SuppressMIDlet: a GameCanvas(true) answered by soft keys  test/java/midlets/suppress
+  serial.jar     SerialMIDlet: frames by repaint() and callSerially()     test/java/midlets/serial
   small.jar      SmallMIDlet: a 132x176 game that never asks for the size test/java/midlets/small
   nosuper.jar    NoSuper: a CLDC program whose superclass is in no class of the jar
 
@@ -72,6 +74,12 @@ PROGRAMS = (
         'MIDlet-1': 'FW89 Keys, , KeysMIDlet'}),
     ('nokia', 'midlets/nokia', 'NokiaMIDlet', {'MIDlet-Name': 'FW89 Nokia',
         'MIDlet-1': 'FW89 Nokia, , NokiaMIDlet'}),
+    # A GameCanvas that suppresses key events but answers its prompt with the soft keys.
+    ('suppress', 'midlets/suppress', 'SuppressMIDlet', {'MIDlet-Name': 'FW89 Suppress',
+        'MIDlet-1': 'FW89 Suppress, , SuppressMIDlet'}),
+    # A benchmark's frames: repaint() and callSerially() of itself, as JBenchmark.
+    ('serial', 'midlets/serial', 'SerialMIDlet', {'MIDlet-Name': 'FW89 Serial',
+        'MIDlet-1': 'FW89 Serial, , SerialMIDlet'}),
     # A game for a 132x176 phone that never asks for the size: centred on a larger screen (D74).
     ('small', 'midlets/small', 'SmallMIDlet', {'MIDlet-Name': 'FW89 Small',
         'MIDlet-1': 'FW89 Small, , SmallMIDlet'}),
