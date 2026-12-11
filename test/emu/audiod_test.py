@@ -562,7 +562,7 @@ def s75_main(a, flash, ref_dir, fx, failures):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    p.add_argument('--board', required=True, choices=['el71', 's75'])
+    p.add_argument('--board', required=True, choices=['el71', 's75', 's68'])
     p.add_argument('--base', help='fullflash (default: $FW89_FULLFLASH_<BOARD>)')
     p.add_argument('--name', help='emulator instance prefix (default: audiod-test-<board>)')
     p.add_argument('--no-build', action='store_true',

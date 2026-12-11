@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 """Writes the UI's images for one board as RGB565 LVGL image descriptors: ui_images.c/.h.
 
-  tools/ui/gen_images.py --board el71|s75 --out DIR
+  tools/ui/gen_images.py --board el71|s75|s68 --out DIR
 
 For each theme of doc/ui/tokens.json:
   - ui_img_wall: the idle screen's wallpaper, drawn the way the mockup's .wall CSS draws it (a
@@ -108,7 +108,7 @@ def main():
     p.add_argument('--out', type=Path, required=True)
     a = p.parse_args()
     tok = json.loads(a.tokens.read_text())
-    d = next((x for x in tok['density'].values() if x['board'] == a.board), None)
+    d = next((x for x in tok['density'].values() if a.board in [x['board'], *x.get('boards', [])]), None)
     if d is None:
         raise SystemExit(f'gen_images: no density for board {a.board} in {a.tokens}')
     themes = list(tok['color'])

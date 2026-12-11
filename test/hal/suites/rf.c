@@ -1,12 +1,14 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * hal/rf: the scan order and the channel, gain and init telegrams against the stock's
- * (doc/hw/gsm-l1-rf.md facts 6-8, 11; the stock's transmit telegrams of fact 7).
+ * (doc/hw/gsm-l1-rf.md facts 6-8, 11; the stock's transmit telegrams of fact 7). On the S68 the
+ * stock S68's telegrams instead (doc/hw/board-s68.md facts 74-77).
  */
 #include <stdbool.h>
 #include <stdint.h>
 #include <string.h>
 
+#include <board.h>
 #include <hal/rf.h>
 
 #include "../tap.h"
@@ -34,6 +36,25 @@ HALTEST_SUITE(rf) {
 	tap_eq_u32("E-GSM ARFCN 975 downlink 925.2 MHz", 925200000u, hal_rf_downlink_hz(HAL_RF_GSM900, 975));
 	tap_eq_u32("GSM 850 ARFCN 251 downlink 893.8 MHz", 893800000u, hal_rf_downlink_hz(HAL_RF_GSM850, 251));
 
+#ifdef FW89_BOARD_S68
+	/* The stock S68's telegrams (register value << 3 | address): its first scan telegram, a
+	 * channel without TX_OFFSET, a PCS one with it, the cell and its uplink (facts 75, 77). */
+	tap_eq_u32("GSM900 ARFCN 1 receive R1 = 0x059221 (TX_OFFSET)", 0x059221u << 3 | 1u, hal_rf_receive(HAL_RF_GSM900, 1, HAL_RF_MODE_RX));
+	tap_eq_u32("GSM900 ARFCN 6 receive R1 = 0x019249", 0x019249u << 3 | 1u, hal_rf_receive(HAL_RF_GSM900, 6, HAL_RF_MODE_RX));
+	tap_eq_u32("PCS1900 ARFCN 552 receive R1 = 0x05976F", 0x05976Fu << 3 | 1u, hal_rf_receive(HAL_RF_PCS1900, 552, HAL_RF_MODE_RX));
+	tap_eq_u32("DCS1800 ARFCN 512 receive R1 = 0x058D0A", 0x058D0Au << 3 | 1u, hal_rf_receive(HAL_RF_DCS1800, 512, HAL_RF_MODE_RX));
+	tap_eq_u32("DCS1800 ARFCN 512 transmit R1 = 0x048C06", 0x048C06u << 3 | 1u, hal_rf_transmit(HAL_RF_DCS1800, 512));
+	tap_eq_u32("transmit R3 = 0x00, one byte", 3u, hal_rf_transmit_aux());
+	tap_eq_u32("transmit R3 bytes", 1u, hal_rf_transmit_aux_bytes());
+	/* The stock S68's start-up gain: R2 0x16 (fact 76). */
+	tap_eq_u32("R2 of the start-up gain = 0x0016", 0x16u << 3 | 2u, hal_rf_gain(HAL_RF_GAIN_INITIAL));
+
+	const uint32_t stock[] = {0x01u << 3 | 4u, 0x000000u << 3 | 5u, 0x000A01u << 3 | 5u,
+	        0x000000u << 3 | 6u, 0x1F8989u << 3 | 6u, 0x00221Au << 3 | 6u, 0x000003u << 3 | 6u,
+	        0x000021u << 3 | 0u};
+	const unsigned int bytes[] = {1, 3, 3, 3, 3, 3, 3, 3};
+	const char *init_name = "RF init telegrams are the stock S68's eight (board-s68.md fact 74)";
+#else
 	/* Receive telegrams: the stock's first scan telegram (fact 6) and its serving-cell ones. */
 	tap_eq_u32("GSM900 ARFCN 1 receive R1 = 0x019221", 0x00C9109u, hal_rf_receive(HAL_RF_GSM900, 1, HAL_RF_MODE_RX));
 	tap_eq_u32("GSM900 ARFCN 30 receive R1 = 0x019309", 0x00C9849u, hal_rf_receive(HAL_RF_GSM900, 30, HAL_RF_MODE_RX));
@@ -56,14 +77,16 @@ HALTEST_SUITE(rf) {
 	tap_eq_u32("R2 of range 0, step 0", (0xC0u << 3) | 2u, hal_rf_gain(HAL_RF_GAIN(0, 0)));
 	tap_eq_u32("R2 of range 2, step 45", (45u << 3) | 2u, hal_rf_gain(HAL_RF_GAIN(2, 45)));
 
-	struct hal_rf_init_telegram init[HAL_RF_INIT_TELEGRAMS];
-	hal_rf_init_telegrams(init);
 	const uint32_t stock[] = {0x000001, 0x000045, 0x130306, 0x008A8E, 0x079296, 0x700026, 0x000007};
 	const unsigned int bytes[] = {3, 3, 3, 3, 3, 3, 1};
-	bool same = true;
+	const char *init_name = "RF init telegrams are the stock's slots 0-6 and 9 (fact 8)";
+#endif
+	struct hal_rf_init_telegram init[HAL_RF_INIT_TELEGRAMS];
+	unsigned int n = hal_rf_init_telegrams(init);
+	bool same = n == sizeof(stock) / sizeof(stock[0]);
 
-	for (unsigned int i = 0; i < HAL_RF_INIT_TELEGRAMS; i++)
-		same = same && init[i].telegram == stock[i] && init[i].bytes == bytes[i];
-	tap_ok(same, "RF init telegrams are the stock's slots 0-6 and 9 (fact 8)");
+	for (unsigned int i = 0; same && i < n; i++)
+		same = init[i].telegram == stock[i] && init[i].bytes == bytes[i];
+	tap_ok(same, "%s", init_name);
 	(void)memset;
 }

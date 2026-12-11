@@ -5,7 +5,7 @@
 # NuttX's notices narrowed to the objects the NuttX export links; the build fails when a
 # vendored component has no licence file (tools/licenses/README.md).
 set(gen "${CMAKE_CURRENT_BINARY_DIR}/gen")
-if(FW89_BOARD STREQUAL "s75")
+if(FW89_BOARD STREQUAL "s75" OR FW89_BOARD STREQUAL "s68")
 	set(density compact)
 else()
 	set(density regular)

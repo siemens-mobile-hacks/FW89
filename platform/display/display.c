@@ -14,8 +14,10 @@
 #define CLEAR_LINES      16
 #define FLUSH_TIMEOUT_MS 1000u
 
-static const struct panel *const panel =
-        FW89_BOARD_PANEL == FW89_PANEL_JBT6K71 ? &panel_jbt6k71 : &panel_ssd1286;
+static const struct panel *const panel = FW89_BOARD_PANEL == FW89_PANEL_JBT6K71 ? &panel_jbt6k71
+                                         : FW89_BOARD_PANEL == FW89_PANEL_L2F50333T
+                                                 ? &panel_l2f50333t
+                                                 : &panel_ssd1286;
 
 /* PWM per level, 0 = off; the top level is the stock firmware's 0x40. */
 static const uint8_t backlight_pwm[DISPLAY_BACKLIGHT_LEVELS + 1] = {0, 8, 16, 28, 40, 64};

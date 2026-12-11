@@ -42,7 +42,8 @@ added three.
 | [2026-12-06-pmic-d1094xx.md](2026-12-06-pmic-d1094xx.md) | el71, s75 | PMIC: no watchdog, power-off, charger, light or interrupt behaviour; no start without END |
 | [2026-12-06-battery-adc-fixed.md](2026-12-06-battery-adc-fixed.md) | el71, s75 | Battery and other analog inputs can't change while the phone runs |
 | [2026-12-06-el71-slider-fixed.md](2026-12-06-el71-slider-fixed.md) | el71 | The slider can't be opened or closed |
-| [2026-12-06-s68-sd-slot.md](2026-12-06-s68-sd-slot.md) | s68 (later) | The S68 board inherits a card slot the phone doesn't have |
+| [2026-12-06-s68-sd-slot.md](2026-12-06-s68-sd-slot.md) | s68 | The S68 board inherits a card slot the phone doesn't have |
+| [2026-12-10-s68-keypad-unfitted-keys.md](2026-12-10-s68-keypad-unfitted-keys.md) | s68 | The S68 board has two keys the phone lacks |
 | [2026-12-06-el71-card-detect-polarity.md](2026-12-06-el71-card-detect-polarity.md) | el71 | Card detect is active-low and ignores card power; the EL71's is active-high and only while powered |
 | [2026-12-06-s75-w2182-missing.md](2026-12-06-s75-w2182-missing.md) | s75 (sl75, c81) | No W2182 multimedia chip: LCD and I2S wired straight to the SGOLD2, GPIO 87/89 unnamed |
 | [2026-12-07-s75-w2182-host-bus.md](2026-12-07-s75-w2182-host-bus.md) | s75 | The W2182 window answers nothing (status never ready, no id, no registers): the GPIO set-up that holds the flash LED off can't be tested |

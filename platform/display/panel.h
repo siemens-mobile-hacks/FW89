@@ -35,6 +35,7 @@ struct panel {
 
 extern const struct panel panel_jbt6k71;
 extern const struct panel panel_ssd1286;
+extern const struct panel panel_l2f50333t;
 
 /*
  * One axis of a window: start and end register values and the first address, for a counter

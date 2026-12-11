@@ -49,7 +49,7 @@ GOLDENS = ROOT / 'test/emu'
 LONG_JAR = 'a-program-whose-name-is-too-long-for-java'  # 45 bytes with ".jar"
 # Installed as FW89_JAVA_NAME_MAX (39) less ".jar" and fop_unique's " (999)" (apps/files/ops.c).
 INSTALLED_BASE = 39 - 4 - 6
-SIZES = {'el71': (240, 320), 's75': (132, 176)}
+SIZES = {'el71': (240, 320), 's75': (132, 176), 's68': (132, 176)}
 ANSI = re.compile(r'\x1b\[[0-9;]*m')
 CLDC_LINES = ['HelloCLDC: start', 'HelloCLDC: configuration CLDC-1.1', 'HelloCLDC: platform '
               'FW89 (phoneME CLDC HotSpot)', 'HelloCLDC: sqrt 2 = 1.4142135623730951',

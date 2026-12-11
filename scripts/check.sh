@@ -5,7 +5,7 @@
 # Usage: scripts/check.sh [lint] [build] [host] [emu]   (no arguments: all tiers)
 # CHECK_JOBS=N: how many builds, host tests and emulator tests run at once (default: half the
 # cores; 1 runs them one after another, in table order).
-# CHECK_BOARDS="el71 s75": the boards the build and emulator tiers cover (default both).
+# CHECK_BOARDS="el71 s75 s68": the boards the build and emulator tiers cover (default all three).
 # CHECK_TESTS="NAME ...": only these emulator tests (the names of emu_tests below, for example
 # CHECK_TESTS="settings idle" scripts/check.sh build emu); the build tier and emu_prepare then
 # make only what those tests need (NEEDED_BY). The quick loop while working (AGENTS.md).
@@ -22,10 +22,10 @@ if ! [[ $JOBS =~ ^[1-9][0-9]*$ ]]; then
 	echo "check.sh: CHECK_JOBS must be a positive number, not '$JOBS'" >&2
 	exit 2
 fi
-readonly BOARDS=${CHECK_BOARDS:-el71 s75}
+readonly BOARDS=${CHECK_BOARDS:-el71 s75 s68}
 for b in $BOARDS; do
-	if [ "$b" != el71 ] && [ "$b" != s75 ]; then
-		echo "check.sh: CHECK_BOARDS takes el71 and s75, not '$b'" >&2
+	if [ "$b" != el71 ] && [ "$b" != s75 ] && [ "$b" != s68 ]; then
+		echo "check.sh: CHECK_BOARDS takes el71, s75 and s68, not '$b'" >&2
 		exit 2
 	fi
 done
@@ -45,7 +45,7 @@ declare -A DESCRIPTION=(
 
 # --- Emulator tests ------------------------------------------------------------------------------
 # One line each:  emu_test NAME BOARDS PATTERN SCRIPT [ARGS...]
-# On each board of BOARDS ('el71 s75' or one) whose fullflash is set, the tier runs
+# On each board of BOARDS ('el71 s75 s68' or some) whose fullflash is set, the tier runs
 #   python3 SCRIPT ARGS... --board BOARD --name <tree>-NAME-BOARD
 # with its output in build/check-emu-BOARD-NAME.log, and once every test has run it prints the
 # lines of each log that match PATTERN (grep -E), in this table's order. The tests run in
@@ -59,13 +59,13 @@ declare -A DESCRIPTION=(
 emu_tests() {
 	# T1.3 bare-metal first light; T2.1 NuttX NSH with the uptime check; T2.2 FW89's image,
 	# release and debug, up to fw89_main's banner and bus check
-	emu_test bare-hello 'el71 s75' '^(PM_WADOG|FAIL|PASS)' \
+	emu_test bare-hello 'el71 s75 s68' '^(PM_WADOG|FAIL|PASS)' \
 		test/emu/bare_hello.py --no-build --heartbeats 10
-	emu_test --alone nuttx-nsh 'el71 s75' '^(uptime|PM_WADOG|FAIL|PASS)' \
+	emu_test --alone nuttx-nsh 'el71 s75 s68' '^(uptime|PM_WADOG|FAIL|PASS)' \
 		test/emu/nuttx_nsh.py --no-build --uptime 30
-	emu_test fw89-release 'el71 s75' '^(PM_WADOG|FAIL|PASS)' \
+	emu_test fw89-release 'el71 s75 s68' '^(PM_WADOG|FAIL|PASS)' \
 		test/emu/nuttx_nsh.py --no-build --config fw89 --banner-timeout 30 --main-timeout 30 --idle 5
-	emu_test fw89-debug 'el71 s75' '^(PM_WADOG|FAIL|PASS)' \
+	emu_test fw89-debug 'el71 s75 s68' '^(PM_WADOG|FAIL|PASS)' \
 		test/emu/nuttx_nsh.py --no-build --config fw89 --debug --banner-timeout 30 --main-timeout 30 \
 		--idle 5
 	# T2.3 HAL tests: every suite in test/hal/suites/ (haltest.py builds its own image, named after
@@ -75,9 +75,9 @@ emu_tests() {
 		tools/emu/haltest.py --suite fail --expect-fail 'fail: deliberately failing assertion'
 	# T3.3 keypad: every key, a long END and a repeat through `fw89 key-log`, against
 	# test/emu/<board>/goldens/key-log.txt, with END held at start (ONLINE)
-	emu_test keylog 'el71 s75' '^(END held|FAIL|PASS)' test/emu/key_log.py --no-build
+	emu_test keylog 'el71 s75 s68' '^(END held|FAIL|PASS)' test/emu/key_log.py --no-build
 	# T3.2 display: display-test screenshots, update time, backlight trace
-	emu_test display 'el71 s75' '^(panel|full-screen update|backlight|W2182 step|FAIL|PASS)' \
+	emu_test display 'el71 s75 s68' '^(panel|full-screen update|backlight|W2182 step|FAIL|PASS)' \
 		test/emu/display_test.py --no-build
 	# T3.1 /data: pre-loaded sieffs image, persistence, FS overhead, RWW proof, power cuts (5 here; the
 	# acceptance run is test/emu/nor_data.py --runs 20), fw89img verify
@@ -93,7 +93,7 @@ emu_tests() {
 		test/emu/power_test.py --no-build
 	# T4.2 UI and T4.4 SDK: the uidemo and hello walks (test/ui/*.walk) against
 	# test/emu/<board>/goldens/{uidemo,hello}-*.png, LVGL heap and list render time from ui-bench
-	emu_test uidemo 'el71 s75' '^(ui-bench|FAIL|PASS)' \
+	emu_test uidemo 'el71 s75 s68' '^(ui-bench|FAIL|PASS)' \
 		test/emu/uidemo.py --no-build --walk test/ui/uidemo.walk --walk test/ui/hello.walk
 	# T4.4 SVC: NuttX's own SVCs (context switches) work, a foreign "svc #0x8001" panics in
 	# arm_syscall.c with its return address (no foreign-SWI hook, D17)
@@ -149,7 +149,7 @@ emu_tests() {
 		test/emu/settings_test.py --no-build
 	# S8.2 GSM sync: power scan, FCCH and SCH of the emulator's cell (BSIC, frame number); a HAL-test
 	# suite that builds its own image, named after the instance
-	emu_test gsm-sync 'el71 s75' '^(PASS|FAIL|[a-z0-9]+: BSIC)' test/emu/gsm-sync/run.py
+	emu_test gsm-sync 'el71 s75 s68' '^(PASS|FAIL|[a-z0-9]+: BSIC)' test/emu/gsm-sync/run.py
 	# GSM layer 1 (platform/gsm-l1): the cell, BCCH/CCCH, RACH and the assignment, the SDCCH/4
 	# with SABM and UA; a HAL-test suite that builds its own image, named after the instance
 	emu_test gsm-l1 'el71 s75' '^(PASS|FAIL|(el71|s75): (FBSB|RACH|SDCCH))' test/emu/gsm-l1/run.py
@@ -165,7 +165,7 @@ emu_tests() {
 	# with the location update and the SIM's number, the GPRS attach and PDP context (the packet
 	# channel, platform/gsm-l1 l1_pdch.c), a page by address over GPRS, a call dialled to its
 	# dedicated channel, the page again, About. Its host server listens on 18099 (EL71) and 18098.
-	emu_test telephony 'el71 s75' '^(PASS|FAIL|SKIP|(el71|s75): |skipped)' test/emu/telephony.py --no-build
+	emu_test telephony 'el71 s75 s68' '^(PASS|FAIL|SKIP|(el71|s75|s68): |skipped)' test/emu/telephony.py --no-build
 	# HTTP over GPRS: the browser loads https://example.com/ over the telephony app's TUN
 	# (apps/browser, third_party/osmocom/port/nuttx/osmo_tun.c). The loopback walk is the row above.
 	emu_test gprs-ip 'el71' '^(PASS|FAIL|SKIP|el71: (gprs|browser: (failed|loaded))|skipped)' \

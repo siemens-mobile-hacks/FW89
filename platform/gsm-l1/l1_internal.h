@@ -151,7 +151,7 @@ void l1_dsp_tch_dl(uint8_t block[GSM_L1_BLOCK_BYTES], unsigned int base);
 #define L1_SLOT_NB_GAIN     10u /* and R2 at 10 + k */
 #define L1_SLOT_TX_R4       14u /* R4 = 0 ends a receive and a transmit */
 #define L1_SLOT_RX_END      14u
-#define L1_SLOT_RF_INIT     0u /* the RF init telegrams: slots 0-6 (gsm-l1-rf.md fact 8) */
+#define L1_SLOT_RF_INIT     0u /* the RF init telegrams: slots 0-6, 0-7 on the S68 (gsm-l1-rf.md fact 8) */
 
 /* Event groups: the stock's numbering (gsm-l1.md fact 13). */
 #define L1_G_FRAME 0u

@@ -11,14 +11,26 @@ EBU sequence (but for its burst timing), PMIC and direct DIF panel path. What se
   (facts 5–11).
 - **No memory card slot.** The bsp's ELKA include still gives the S68 an `SD_SLOT`
   ([../emu-gaps/2026-12-06-s68-sd-slot.md](../emu-gaps/2026-12-06-s68-sd-slot.md)); FW89's board
-  overlay says `[card] slot = false` and never probes a card (fact 18).
+  overlay says `[card] slot = false` and never probes a card (facts 19, 60).
 - **Its software is the S75's generation on ELKA hardware:** the DSP startup stream is byte for
-  byte the S75's (fact 17) and its FFS drive table has the S75's id counts, while the FFS volumes
+  byte the S75's (fact 18) and its FFS drive table has the S75's id counts, while the FFS volumes
   are in the ELKA layout (fact 3).
 
-Facts 1–18 come from the stock S68v52 firmware: its bytes, and traces of it in pmb887x-emu
-(`--device siemens-s68`); fact 19 is FW89's answer to the emulator's card slot. The schematic
-facts (20 onwards) come from the service schematic.
+Facts 1–18, 71 and 73–77 come from the stock S68v52 firmware: its bytes, and traces of it in
+pmb887x-emu (`--device siemens-s68`); facts 19 and 72 are FW89's answers. Facts 20–70 come from the
+service schematic, checked by a separate reading of its sheets.
+
+From the schematic, beyond the stock facts:
+- **No keys at [1,6] and [2,6]** (OPERATOR, TASK, CUSTOMER not fitted, fact 23), so the S68 has no
+  music key; the side keys are two rockers (facts 25–26, 71).
+- **Many ELKA-include names are unconnected on the S68:** `LIGHT_PWM3`, `LED_FL_EN`,
+  `LED_FL_TRIG`, `I2C_2_DAT`/`I2C_2_CLK`, `MMC_VCC_EN`, `MMC_CD` (facts 59–60).
+- **The backlight boost** has the EL71's gate (EXTBOOST_EN and not both VSIM1CTRL and
+  `LED_FL_OFF`); with no LED flash, `LED_FL_OFF` only gates the boost (facts 52–54).
+- **The radio** is the HD155165BP, with its own init telegrams, TX_OFFSET ranges and gain use
+  (facts 73–77); FW89's hal/rf takes the stock S68's values.
+- The PMIC is the "Plus" D1094ED, with its SSC port wired as on the S75 (facts 27, 35);
+  DIF_VD carries the panel's tearing-effect output (fact 43).
 
 ## Sources
 
@@ -28,7 +40,7 @@ facts (20 onwards) come from the service schematic.
 - Emulator traces of the stock firmware, 2026-12-10, pmb887x-emu `--device siemens-s68`, with
   `tools/emu/emu.py start … --flash /workspace/es89/S68v52.bin --trace-time` and:
   T-IO `--trace-io DIF,PMIC,GPIO` (25 s, to the idle screen); T-LCD `--trace-log LCD0` (6 s);
-  T-DMA `--trace-io DMAC,SCU` (4 s); T-EBU `--trace-io EBU` (2 s); T-FLASH `--trace-log 'FLASH*'`
+  T-DMA `--trace-io DMAC,SCU` (4 s); T-RF `--trace RF,DSP` (30 s, facts 73–77); T-EBU `--trace-io EBU` (2 s); T-FLASH `--trace-log 'FLASH*'`
   (2 s); RAM-20 a `pmemsave` of the 16 MiB SDRAM at 20 s (the idle screen).
 - `tools/fw89img/fw89img inspect` (the stock partition table through `@sie-js/fw`), the sieffs
   image tool `build/tools/mksieffs` (`info`, `ls`, on a copy) and a scan for DSP stream record
@@ -37,7 +49,11 @@ facts (20 onwards) come from the service schematic.
   `include/siemens-sg2-elka.toml`.
 - Service schematic `/workspace/reference/schematic/S68_schem/TD_Repair_S68 Diagram Set_R1.0.pdf`
   and the service manuals in `/workspace/pmb887x-emu/new-doc/siemens_service_docs/S68 (Polaris)/`
-  (facts 20 onwards; reference only, never copied into the repo).
+  (facts 20–70; reference only, never copied into the repo), read with `pdftotext -layout` and
+  200 dpi renders of the sheet regions. Source `p6/sheet10` means PDF page 6, sheet 10 of the main
+  board ("Polaris B2+ Board", pages 1–26); pages 27–32 are the keypad board. Ball names are the
+  SGOLD2's (D1000, PMB8876), GPIO numbers the bsp's; "ToO" is the theory-of-operation manual
+  `TD_Repair_L3_Theory of Operation_S68_R1.0.pdf`.
 
 Confidence levels as in [README.md](README.md); *schematic* as in [board-el71.md](board-el71.md).
 
@@ -76,7 +92,7 @@ Confidence levels as in [README.md](README.md); *schematic* as in [board-el71.md
 
 | # | Fact | Phones | Source | Confidence |
 |---|---|---|---|---|
-| 15 | **PMIC writes of the stock boot** (25 s, to the idle screen; D1094XX at 0x31): IRQ masks 0x0A/0x40; SUPPLY_ENABLE_1 0x0D then 0x1D; SUPPLY_ENABLE_2 0x09; SUPPLY_MODE 0x06; RF_ENABLE 0x00/0x01/0x03; RF_VOLTAGE 0x12/0x1A; POWER 0x10; CHARGE_CONTROL 0x00/0x08; the audio block cleared, then the switch-on melody: SAMPLE_RATE 0x60, I2S_RX_CONTROL 0x72, DAC_CONTROL 0x72, MONO_CONTROL 0x02 (I2S to the loudspeaker, as the EL71), AMPLIFIER_GAIN_4_5 0x92 then 0xB9; MONO_CONTROL 0x04 (RINGIN) with GAIN_0 0x1C and 0x24; SWITCH_MUX_4 0x03; OUTPORT_CONTROL 0x02. The full list is `tmp/`-only output of the trace; [pmic-stock-writes.md](pmic-stock-writes.md) has the EL71 and S75 tables it is compared against. | s68 | T-IO (PMIC) | from stock code (trace) |
+| 15 | **PMIC writes of the stock boot** (25 s, to the idle screen; D1094XX at 0x31): IRQ masks 0x0A/0x40; SUPPLY_ENABLE_1 0x0D then 0x1D; SUPPLY_ENABLE_2 0x09; SUPPLY_MODE 0x06; RF_ENABLE 0x00/0x01/0x03; RF_VOLTAGE 0x12/0x1A; POWER 0x10; CHARGE_CONTROL 0x00/0x08; the audio block cleared, then the switch-on melody: SAMPLE_RATE 0x60, I2S_RX_CONTROL 0x72, DAC_CONTROL 0x72, MONO_CONTROL 0x02 (I2S to the loudspeaker, as the EL71), AMPLIFIER_GAIN_4_5 0x92 then 0xB9; MONO_CONTROL 0x04 (RINGIN) with GAIN_0 0x1C and 0x24; SWITCH_MUX_4 0x03; OUTPORT_CONTROL 0x02. The whole-session S68 column (backlight fade, playback with every loudspeaker step, switch-off) is in [pmic-stock-writes.md](pmic-stock-writes.md) (trace S-S68): loudspeaker steps 2–16 are AMPLIFIER_GAIN_4_5 0xA0 down to 0x84 in steps of 2 (FW89's `platform/pmic/route.c` S68 table), playback only at SAMPLE_RATE 0x60 (no 44.1 or 48 kHz file in phone memory), never DAC_CONTROL 0x70 or a headset value, POWER 0x14 at switch-off as the EL71. | s68 | T-IO (PMIC); S-S68 | from stock code (trace) |
 
 ### Battery
 
@@ -97,9 +113,208 @@ Confidence levels as in [README.md](README.md); *schematic* as in [board-el71.md
 |---|---|---|---|---|
 | 19 | The emulator gives the S68 a card slot (`sd-slot` with detect on MMC_CD) because the bsp's ELKA include defines one ([../emu-gaps/2026-12-06-s68-sd-slot.md](../emu-gaps/2026-12-06-s68-sd-slot.md)). FW89's S68 overlay has `[card] slot = false`: `FW89_BOARD_HAS_CARD` 0, no `CONFIG_FW89_HAVE_CARD`, `sd_init()` returns `-ENODEV`, no `/dev/mmcsd0`, and storaged reports `no card`. | s68 | `boards/s68.toml`; `tools/boardgen/overlay.py` | verified (emulator) |
 
+### Keypad, END and side keys (schematic)
+
+| # | Fact | Phones | Source | Confidence |
+|---|---|---|---|---|
+| 20 | The matrix uses KP_IN0–KP_IN4 (balls D2, D1, D5, F5, E3), KP_OUT0–KP_OUT3 (D3, F4, C2, C1) and KP_IN5 (E2) as the extra column `KP_IN5_OUT6`. KP_IN6 (E1) is `BT_WAKEUP_GSM`, which goes nowhere else (fact 57). | s68 | p6/sheet10 | schematic |
+| 21 | The keypad board connects through X2705 (14-pin board-to-board, the S75's part "14-POL. X75"): 1 VCC_LIGHT (= VBOOST through R2705 0R on the main board), 2 GND, 3 KP_OUT2, 4 KP_OUT1, 5 KP_OUT0, 6–10 KP_IN0–KP_IN4, 11 KB_ON_OFF, 12 LIGHT_KP, 13 KP_OUT3, 14 KP_IN5_OUT6. Each line has a 470P EMC capacitor on the main board. The keypad board's XG2901 has the same order. | s68 | p18/sheet27; p30 | schematic |
+| 22 | Switch positions on the keypad board, as [out, in] = [KP_INn, KP_OUTn] (in6 = KP_IN5_OUT6): digits KP_OUT0 × KP_IN1–4 = 1, 4, 7, * (SG2905, SG2910, SG2915, SG2919); KP_OUT1 × KP_IN1–4 = 2, 5, 8, 0 (SG2906, SG2911, SG2916, SG2920); KP_OUT2 × KP_IN1–4 = 3, 6, 9, # (SG2907, SG2912, SG2917, SG2921). Column KP_OUT3: KP_IN0 NAV_UP (SG2903), KP_IN1 NAV_RIGHT (SG2908), KP_IN2 NAV_CENTER (SG2913), KP_IN3 NAV_LEFT (SG2918), KP_IN4 NAV_DOWN (SG2922). Column KP_IN5_OUT6: KP_IN0 SEND (SG2900), KP_IN3 SOFT_LEFT (SG2901), KP_IN4 SOFT_RIGHT (SG2902). All agree with the ELKA include's positions. | s68 | p30 (keypad board) | schematic |
+| 23 | **No switch is drawn at [1,6] or [2,6].** The sheet's key-variant table marks 0–9, *, #, SEND, END, both soft keys, the five NAVI keys and SIDE1/SIDE2, SIDE3/SIDE4 with X and leaves OPERATOR, TASK and CUSTOMER blank: on this board those three keys are not fitted. The ToO agrees: the keypad is 0–9, *, #, two soft keys, a 5-way key, SEND and END, plus four side keys on the main board. So the bsp's MUSIC [1,6] and PLAY_PAUSE [2,6] can never be pressed on an S68. | s68 | p30; ToO §12.1 p34 | schematic |
+| 24 | END (SG2930 on the keypad board) connects `KB_ON_OFF` to GND; it is not in the matrix. KB_ON_OFF (X2705 pin 11) goes to the PMIC's ON_OFF (ball M10, pad DB_TP1301) with R1303 330K to **VDD_RTC** (the EL71 pulls it to BATT+); the PMIC's ON_OFF_OUT (M11, SW_TP1322) drives `KP_IN0`. The ToO says the same: the key idles at the RTC voltage, pulling it to 0 V starts the phone, and while on it reads as a normal key. | s68 | p30; p9/sheet13; ToO §12.1 | schematic |
+| 25 | Side keys are two 3-contact rockers on the main board, common to GND: "LEFT" SG2702 UP → R2706 0R → KP_IN3, DOWN → R2707 0R → KP_IN4; "RIGHT" SG2701 UP → R2708 100R → KP_IN2, DOWN → R2709 100R → KP_IN1 (120P C2720/C2721 to GND on the right one). Same wiring as the S75. | s68 | p18/sheet27 | schematic |
+| 26 | So in the bsp's [n,10] convention: [1,10] = right rocker down, [2,10] = right rocker up, [3,10] = left rocker up, [4,10] = left rocker down. The bsp's VOLUME_DOWN [1,10] and VOLUME_UP [2,10] are the right rocker, CAMERA [3,10] and PTT [4,10] the left. Positions agree; the schematic doesn't say which rocker is volume. The stock key codes do (fact 71): the right rocker is volume, the left sends the S75's camera and play/pause codes. | s68 | as above; bsp `siemens-s68.toml`; fact 71 | schematic; names from stock code |
+
+### PMIC (schematic)
+
+| # | Fact | Phones | Source | Confidence |
+|---|---|---|---|---|
+| 27 | D1300 is drawn as "MOZART+/TWIGO4+" (contents: "MOZART / TWIGO"); the ToO parts list names it D1094ED "MOZART+ TWIGO4+". The bsp's `d1094xx` fits. No address pin is drawn, so 0x31 can't be checked. | s68 | p9/sheet13; ToO p5 | schematic |
+| 28 | Control bus as on the EL71: TWI_CLK (P14) = I2C_CLK, TWI_DATA (P13) = I2C_DAT (SGOLD2 I2C_SCL C3 / I2C_SDA E4, R1025/R1024 3K3 to 2.65V); TWI_INT (N13) → PM_INT (SGOLD2 T13, SW_TP1012); TWI_INT_CTRL (L12) to GND. | s68 | p9/sheet13; p6/sheet10 | schematic |
+| 29 | Reset and power: RESET_N (K3) → R1399 4K7 → PM_RESET_N (TP1334, SGOLD2 RESET U14); RESET2_N (J3) → FLASH_RESET (R1320 22K to 1.8V_MEM2); POWER_ON (M8) → PM_POWER_ON (SW_TP1303), which also drives RF3EN (C4, the VDD_BT regulator); ON_OFF2 (P10) = PM_RTC_INT (SGOLD2 RTC_OUT V12). | s68 | p9/sheet13; p6/sheet10 | schematic |
+| 30 | SLEEP1_N (L3) = VCXOEN_UC (SGOLD2 VCXO_EN K19), SLEEP2_N (M2) = BT_VCXOEN (from the BRF6150's clock request); RF2EN (B3) = PM_RF2_EN (T_OUT7); OUTPORT (N14) → BT_RESET (BRF6150 NSHUT_DOWN); VSIM1CTRL (G3) → the boost gate (fact 53); VSIM2CTRL (F3) only on SW_TP1344. | s68 | p9/sheet13; p20/sheet51 | schematic |
+| 31 | Regulators: VREG1 → 2.9V; VREG3 → 2.65V; VREGMEM1/2 → 1.8V_MEM1/2; VREGUSB → VDD_USB; USBHS1 → USB_MODE; VIBRA → VDD_VIBRA; VSIMREGA → VDD_SIM; VLPREG → VDD_RTC; VAUDREGA → VAUDREGA; VRF1/2/3 → VDD_RF1/VDD_RF2/VDD_BT; VAFC → VDD_AFC; the step-down (VBUCK_LX, L1301 10U) gives VBUCK, which feeds 1.5V_UC and 1.5V_DSP through R1332/R1333 0R. The ToO says the S68 runs the core rails straight from the step-down, with VREG2A/B off, which is why it uses the "Plus" PMIC (step-down at 1.5 V from start-up). | s68 | p9/sheet13; ToO §10.1.1 | schematic |
+| 32 | The PMIC's own step-up (BOOST_OUT H12, VBOOST_FB G12, IBOOST_SENSE_P F12) is not connected; notes on the sheet ("Mozart ED: XG1392 open / Mozart BOOST PLUS: XG1392 closed", "XG1390/XG1391") describe a variant with the PMIC's boost, but those jumpers aren't drawn and the "non switchable VBOOST" box holds only TP1355. VBOOST comes from the external LM2733 (fact 53). | s68 | p9/sheet13 | schematic (variant notes: inference) |
+| 33 | Watchdog: `PM_WADOG` (DSPOUT1, ball F2, GPIO 62) → **R1308 0R** → WDOG (P8, TP1302). A second stub `PM_WADOG2` joins the PMIC side of R1308 and goes nowhere else on the main sheets (net index p2 lists it on p9 and the placement page only). | s68 | p9/sheet13; p6/sheet10 | schematic |
+| 34 | Charger as on the EL71: IO connector POWER → SI5933DC V1305-1/-2 → R1344 0R15 → BATT+; SENSE_IN1/2 (M5/M6), VDD_CHARGE (P6); CHARGE_CNTRL (N5), CHARGE_SOURCE (P5) drive the FETs. The SGOLD2's only charger pin is PM_CHARGE_UC (T_OUT1, B16, GPIO 44) → CHARGE_UC (M9, SW_TP1305). TBATT (D12) is tied to 2.65V through XG1398. | s68 | p9/sheet13 | schematic |
+| 35 | **The PMIC's SSC port is wired**, as on the S75: SSC_CLK (M12) = PM_SSC_SCLK (SGOLD2 SSC1_SCLK H15, SW_TP1090), SSC_DATA_IN (P11) = PM_SSC_MTSR (SSC1_MTSR K18, SW_TP1089), SSC_DATA_OUT (P12) = PM_SSC_MRST (SSC1_MRST J17, SW_TP1088), SSC_CS (N11) = `PM_SSC_CS` (T_OUT6, D15, GPIO 49, SW_TP1087). | s68 | p9/sheet13; p6/sheet10 | schematic |
+
+### Battery and analog inputs (schematic)
+
+| # | Fact | Phones | Source | Confidence |
+|---|---|---|---|---|
+| 36 | Battery voltage: BATT+ → R1022 330K → `VBAT` → R1023 220K → GND, into M_1 (W17): 0.4 × BATT+. Matches the bsp `M_1` divider. | s68 | p6/sheet10 | schematic |
+| 37 | M_0 (U17) = `TVCXO`, R1018 15K to GND (TP1013), the VCXO temperature sensor (hit points: "Temperature sensor X-tal"; R4055 22K NTC on sheet71). M_7 (W15) = `AKKU_TYP`. M_9 (V17) = `BREF`, R1021 15K to GND (TP1014). M_10 (W18) has R1039 100K to GND, labelled "HW_DET". M_2 (W16) and M_8 (V16) are tied to GND. IREF (M16) R1014 22K 1% to GND. | s68 | p6/sheet10; p5/sheet4; p21/sheet71 | schematic |
+| 38 | Battery connector X1400 ("BC-X85-POLARIS", parts list "BATTERY 3-POL X85"): 1 GND, 2 AKKU_TYP, 3 BATT+; the symbol's fourth pin is unconnected. Only spark gaps SP1400/SP1401 and EMC capacitors; **no BAV99T clamp** on AKKU_TYP (the EL71 and S75 have one). No temperature contact. | s68 | p10/sheet14; ToO §13.2 | schematic |
+
+### LCD (schematic)
+
+| # | Fact | Phones | Source | Confidence |
+|---|---|---|---|---|
+| 39 | Interface: 8-bit parallel on the SGOLD2's DIF, straight to the display connector: DIF_D0–D7 (A6, C7, B6, D8, E7, A5, D7, C6) → DISP_D0–D7, DIF_CS1 (A4) → DISP_CS1, DIF_CD (B5) → DISP_CD, DIF_WR (A3) → DISP_WR, DIF_RD (C5) → DISP_RD, DIF_RESET1 (D6) → DISP_RESET1, DIF_VD (B3) → DISP_VD. | s68 | p6/sheet10 | schematic |
+| 40 | DIF_HD (B4), DIF_CS2 (E6) and DIF_RESET2 (C4) are unconnected. (The hit-point sheet has a loose "DIF_RESET2" text next to XG452, a 2.9V test point; it is not a net.) | s68 | p6/sheet10; p5/sheet4 | schematic |
+| 41 | Display connector X2201 (20 pins, "BOARD TO BOARD 20-POL"): 1 DISP_D4, 2 DISP_D3, 3 DISP_D2, 4 DISP_D1, 5 DISP_D0, 6 GND, 7 VBOOST (LED anode), 8 LIGHT_DISP (LED cathode), 9 GND, 10 and 11 2.9V, 12 DISP_RESET1, 13 DISP_RD, 14 DISP_VD, 15 DISP_WR, 16 DISP_CD, 17 DISP_CS1, 18 DISP_D7, 19 DISP_D6, 20 DISP_D5. WR, CD and CS1 have 100R series resistors R2200/R2201/R2202; pin 15 has C2206 18P to GND. | s68 | p16/sheet22 | schematic |
+| 42 | The ToO's pin table gives the panel-side names: 12 XRES (reset, active low), 13 XRD, 14 "TD (VE)", 15 XWR, 16 A0 (CD), 17 XCS, 10 VDD. It calls pin 11 GND, while the schematic ties 11 to 2.9V with 10 (the ToO also misprints pin 20 as D4). | s68 | ToO §13.6 p40; p16/sheet22 | schematic |
+| 43 | DISP_VD is the panel's **tearing-effect output** ("synch pin to avoid tearing effect"), into the SGOLD2's DIF_VD (GPIO 100). The bsp's LCD0 doesn't use it. | s68 | ToO §13.6; p6/sheet10 | schematic (direction: from the ToO) |
+| 44 | The logic supply is 2.9V only (no 2.65V; the ToO: "supplied only with 2.9 V VDD"). The panel: "APUS" module, 132x176, 262k colours (18-bit), TFD active matrix, controller chip-on-glass, read-back supported; backlight 4 white LEDs in series, about 18 V at up to 15 mA. **No controller part number** is printed anywhere (the bsp says L2F50333T; TFD is Epson's technology, which fits, inference). | s68 | p16/sheet22; ToO §8 p23 | schematic (controller: inference) |
+
+### Audio (schematic)
+
+| # | Fact | Phones | Source | Confidence |
+|---|---|---|---|---|
+| 45 | Digital audio goes **straight from the SGOLD2 to the PMIC**, with crossed net names: SGOLD2 I2S2_CLK0 (J18) → net `I2S2_CLK1_RX` → PMIC RXCLO (E2); I2S2_TX (H18) → net `I2S2_RX` → RXDAO (D3); I2S2_WA0 (J19) → net `I2S2_WA1_RX` → RXWAO (C3). Back: PMIC TXCLO (C1) → net `I2S2_CLK0_TX` → I2S2_CLK1 (H17); TXDAO (C2) → net `I2S2_TX` → I2S2_RX (H19); TXWAO (B1) → net `I2S2_WA0_TX` → I2S2_WA1 (H16). Electrically the EL71's wiring (playback SGOLD2 TX → PMIC RXDAO); the net names are from the PMIC's point of view. Each PMIC pin has an SW_TP (1336–1338, 1312/1341/1313). | s68 | p6/sheet10; p9/sheet13 | schematic |
+| 46 | "TWO SPEAKER SOLUTION" (sheet17): loudspeaker = PMIC MONO1_OUT (A6) / MONO2_OUT (A7), bridged, → R1701/R1702 0R → pads XG1702/XG1703; earpiece ("RECEIVER") = the SGOLD2's own driver: EP_P1-1/EP_P1-2 joined = `REC_OUT1_SGOLD2`, EP_N1-1/EP_N1-2 = `REC_OUT2_SGOLD2`, → R1751/R1752 0R → pads XG1750. Matches the bsp (LOUDSPEAKER on PMIC:MONO, RECEIVER on DSP:AFE_EP). MONO1/2_LP_OUT loop back to MONO1/2_IN through C1381/C1382 100N. | s68 | p13/sheet17; p6/sheet10; p9/sheet13 | schematic |
+| 47 | Line path into the PMIC: SGOLD2 EP_PA1-1/-2 → C1073 100N → `VAFL` → R1336 0R → LINEB (C11); EP_PA2 → C1072 100N → `VAFR` → R1335 0R → LINEA (B10). EPREF-1 only on SW_TP1043. Matches the bsp's `LINE = DSP:AFE_EPPA`. RINGIN (N9) = PM_RINGIN (RF_STR1, GPIO 57); SHAPER_IN (P9) ← PM_SIN26M through 47P. | s68 | p6/sheet10; p9/sheet13 | schematic |
+| 48 | Microphones go into the SGOLD2, not the PMIC: handset mic (pads XG1901, sheet19) MIC1A/MIC1B → 33N → MICP1/MICN1; headset MICEA/MICEB → 33N → MICP2/MICN2. Bias: SGOLD2 VMICP → R1930 470R → `MICBIAS_F` (C1931 2U2), then R1926/R1927 2K2 to the handset mic and R1524/R1525 2K2 to MICEB/MICEA. VMICN = GND_MIC. The PMIC's MIC1A/B, MICEA/B and MICBIAS are only on test pads. | s68 | p14/sheet19; p6/sheet10; p11/sheet15; p9/sheet13 | schematic |
+| 49 | Headset on the IO connector: PMIC STEREO1_OUT (A1) → L1503 1500R → pin 10, PHANTOM_BUF_OUT (A3) → L1591 → pin 11, STEREO2_OUT (A4) → L1504 → pin 12; MICEA pin 9; MICEB = GND_MIC (pin 8) through R1508 5K6. No headset-detect pin; accessories are told apart by the serial lines (AC_*), as the bsp models it. The ToO calls 10 AUDIO_R, 11 AUDIO_REF, 12 AUDIO_L. | s68 | p11/sheet15; ToO §13.5 | schematic (detection: inference) |
+
+### Lights, vibra (schematic)
+
+| # | Fact | Phones | Source | Confidence |
+|---|---|---|---|---|
+| 50 | Display backlight: PMIC LIGHT_PWM1 (H14) → R2310 4K7 → BC846S V2302 current sink → `LIGHT_DISP` (TP2302), R2311 39R (I ≈ 0.6 V / 39 Ω ≈ 15 mA, the ToO's figure). | s68 | p17/sheet23; p9/sheet13; ToO §10.1.7 | schematic |
+| 51 | Keypad light: PMIC LIGHT_PWM2 (G13) → R2856 4K7 → V2801 (BC847BS/BC846S, R2858 10K base pull-down, R2859 68R emitter) → `LIGHT_KP` (X2705 pin 12). The keypad board has eight white LEDs V11–V18 in two strings of four (V11/V16/V13/V18 with R11 330R, V15/V12/V17/V14 with R12 330R) from VCC_LIGHT. The ToO describes an older stage (a FET, LEDs on the battery directly); the schematic has VCC_LIGHT on VBOOST through R2705 0R, which four LEDs in series need. | s68 | p19/sheet28; p30; p18/sheet27; ToO §10.1.7, §11 | schematic (ToO conflict resolved for the schematic: inference) |
+| 52 | VBOOST is the output of the LM2733 N1330 from BATT_DCDC (L1302 10U, BAT760 V1303, C1355/C1363 2U2). Feedback R1341 619K / R1340 39K: about 1.23 V × 16.9 ≈ 21 V (the ToO says 19.5 V). VBOOST feeds only the display LEDs (X2201 pin 7) and the keypad LEDs (X2705 pin 1); net index lists it on p9, p16, p18 only. | s68 | p9/sheet13; p2 index; ToO §10.1.6 | schematic (voltage: inference) |
+| 53 | Boost gate, the same as the EL71's: N1330 SHDN = D1302 NC7SZ08 (AND) of `EXTBOOST_EN` and the output of D1301 NC7SP00 (NAND) of VSIM1CTRL (PMIC G3) and `LED_FL_OFF` (T_OUT0, B17, GPIO 43). EXTBOOST_EN is the PMIC's LED2 (J2, SW_TP1314) with R1398 100K to GND; LED1 (M7) only on SW_TP1310. | s68 | p9/sheet13; p6/sheet10 | schematic |
+| 54 | So the backlights need EXTBOOST_EN high (PMIC LED2) and not both VSIM1CTRL and LED_FL_OFF high. On the S68 `LED_FL_OFF` has no other load (net index: p6, p9 only), so FW89 can simply keep it low. | s68 | p9/sheet13; p2 index | inference |
+| 55 | Vibra: PMIC VIBRA → `VDD_VIBRA` → spring pads XG2100 (2 pads; the motor is in the lower case), C2100 27P, RB548W V2100 clamping to GND and BATT+. On/off and strength are PMIC registers only. | s68 | p15/sheet21; ToO §7.6 | schematic |
+| 56 | No LED flash, no slider/status LED: nets LED_FL_EN, LED_FL_TRIG, LIGHT_PWM3 don't exist in the schematic (fact 59). | s68 | p2 index; p4 contents | schematic |
+
+### Bluetooth, RF, other interfaces (schematic)
+
+| # | Fact | Phones | Source | Confidence |
+|---|---|---|---|---|
+| 57 | Bluetooth: TI BRF6150 (D5100, sheet51 "BLUETOOTH Solution 2"): HCI_RX ← `BT_TX` (SGOLD2 IRDA_TX A2, GPIO 110), HCI_TX → `BT_RX` (USART1_RXD F17), HCI_RTS → BT_CTS (USART1_CTS F15), HCI_CTS ← BT_RTS (USART1_RTS E19); AUD_* = BT_PCM_* on I2S1_CLK0/RX/TX/WA0; NSHUT_DOWN = BT_RESET (PMIC OUTPORT); SLOW_CLK_IN = CLK32 (DSPIN0); IO0 clock request → BT_VCXOEN; supply VDD_BT (PMIC VRF3). The BRF6150's IO pins are unconnected: `BT_WAKEUP_GSM` (KP_IN6) reaches no BT pin; "KP_IN6" appears on the BT sheet only as loose text. | s68 | p20/sheet51; p6/sheet10; p5/sheet4 | schematic |
+| 58 | No camera (all CIF_* balls, CLKOUT2 and CIF_PD unconnected), no IrDA (IRDA_RX B2 only on SW_TP1046, no IrDA sheet), no USIF use (A7, B7, D9 unconnected). | s68 | p6/sheet10; p4 | schematic |
+| 59 | Unconnected or test-pad-only SGOLD2 pins the ELKA include names: USART1_TXD (G18) unconnected; DSPIN1 (G5) only SW_TP1098; I2S1_CLK1 (G16) only SW_TP1094; T_OUT9 (C14) unconnected; T_OUT11 (C13) only SW_TP1085; T_OUT12 (D17) only SW_TP1084; CLKOUT0 (H1) unconnected; FCDP_RB (G2) only SW_TP1045. | s68 | p6/sheet10 | schematic |
+| 60 | No memory card: MMCI_CMD/DAT0–3/CLK (E12, C12, D12, B12, A12, C11) unconnected, no MMC sheet, no card LDO; CLKOUT0 (the EL71's MMC_VCC_EN) and FCDP_RB (MMC_CD) as in fact 59. This confirms [s68-sd-slot](../emu-gaps/2026-12-06-s68-sd-slot.md). | s68 | p6/sheet10; p4 | schematic |
+| 61 | RF: transceiver HD155165BP-LF (D4003, sheet71 "BRIGHT 6E"; bsp `hd155165bp` agrees), front-end module HWXQ521 (D4002; LAM variant HWXQ522), PA module PF08143B (N4001). `RF_TXONPA` (T_OUT4, B14, GPIO 47) → R4007 1K5 → the PA's VTXB (TX enable), TP4000; `RF_RAMP1` (PAOUT1) → VRAMP; `RF_BAND_SW` (T_OUT8) → VBAND; `RF_FE_CTR_GSM`/`_DCS` (T_OUT2/3) → the FEM's switch inputs; `RF_ANT_DET` (T_OUT5, C18) is the switched coax socket's detect (R4090 22K / R4091 220K from VDD_RF1, sheet72). RF_STR0/RF_DATA/RF_CLK = RF_STR/RF_DAT/RF_CLK. | s68 | p21/sheet71; p22/sheet72; p6/sheet10; ToO p5 | schematic |
+| 62 | SIM: X1605 ("SIM CARD READER R65"), CC_IO/CC_CLK/CC_RST (L18, J16, M19) through IP4044CX8 Z1601, VDD_SIM from the PMIC. | s68 | p12/sheet16; p6/sheet10 | schematic |
+
+### Serial port, test points, JTAG, hardware ID (schematic)
+
+| # | Fact | Phones | Source | Confidence |
+|---|---|---|---|---|
+| 63 | IO connector X1504 ("Nano_IO_LUMBERG", 12 contacts + shield 13), pin for pin the EL71's: 1 RTS, 2 CTS, 3 TX, 4 RX, 5 GND, 6 DCD, 7 POWER (trace fuse, C1504 100N, R1512 100K to GND), 8 GND_MIC, 9 MICEA, 10 STEREO1_OUT, 11 PHANTOM_BUF_OUT, 12 STEREO2_OUT. | s68 | p11/sheet15; ToO §13.5 | schematic |
+| 64 | Z1501 (EMIF05MUX02-LF): RTS → AC_RTS (SW_TP1504), CTS → AC_CTS (SW_TP1503), TX ← AC_TX (SW_TP1502), RX → AC_RX (SW_TP1500), DCD → AC_DCD (SW_TP1501); EN (B10) = `SERIAL_EN` (T_OUT10, A16, GPIO 53; no test pad), VCC 2.65V, VBAT BATT+_F. AC_RX/AC_TX are USART0_RXD (G1) / TXD (G4); USART0_RTS (H4) is AC_CTS and USART0_CTS (G3) is AC_RTS (crossed, as in the bsp); AC_DCD is DSPOUT0 (F1). The EN level is not drawn, as on the EL71. | s68 | p11/sheet15; p6/sheet10 | schematic |
+| 65 | USB shares the RTS/CTS contacts: USB_D+ (U11) through XG1531 and USB_MODE through R1530 1K5 on RTS, USB_D- (V11) through XG1532 on CTS. | s68 | p11/sheet15 | schematic |
+| 66 | Unlike the EL71, the S68 IO sheet has **no connector-side "Bootpunkte" pads** (TP1550–1554); only the phone-side SW_TP1500–1504 on the AC_* lines. The EBU address/data lines have SW_TP1200–1284 with the note "SW-TESTPUNKTE must be available without opening the mobile case!". | s68 | p11/sheet15; p8/sheet12 | schematic |
+| 67 | JTAG: TDI (D19) DB_TP1016, TDO (E17) DB_TP1017, TMS (F16) DB_TP1018, TCK (E16) DB_TP1019, TRST (C19) DB_TP1020, RTCK (D18) DB_TP1021; TRIG_IN/MON1/MON2 on SW_TP1024–1026; ETM sync/clock and TRACEPKT2/4–7 on SW_TP1022–1034. The debug-connector sheet is "EMPTY". | s68 | p6/sheet10; p4 | schematic |
+| 68 | Hardware ID straps: HW_DET_MOB_TYPE1 (PIPESTAT0, T9) R1045 100K to GND; TYPE2 (PIPESTAT1, U9) R1010 100K to GND; **TYPE3 (PIPESTAT2, W8) R1053 100K to 2.65V**; TYPE4 (TRACEPKT0, R9) to GND through XG1012; HW_DET_BLUETOOTH (TRACEPKT1, W9) R1055 and HW_DET_BAND_SEL (TRACEPKT3, V9) R1052 100K to GND. So ID = 400 + 4 = **404**, as the bsp's `siemens-s68.toml` and `boards/s68.toml` say. | s68 | p6/sheet10 | schematic |
+
+### Flash and SDRAM (schematic)
+
+| # | Fact | Phones | Source | Confidence |
+|---|---|---|---|---|
+| 69 | One multi-chip package D1250, labelled "512MB/1x128M" (512 Mbit flash, one 128 Mbit SDRAM = 64 MiB + 16 MiB); no part number printed, none in the ToO's parts list. F1_CE (G3) = CS0_FLASH, F2_CE (G2) = CS2_FLASH, **F3_CE (H3) unconnected**, D1_CS (F2) = CS1_SDRAM, D2_CS (E3) unconnected; EBU_CS3 (P3) is unconnected on the SGOLD2 (no CS3_MEMORY net). F_CLK = BFCLKO via R1251 22R, WAIT, ADV; F_RST = FLASH_RESET; F_DPD to GND through R1280 0R; **F1_WP/F2_WP tied straight to 1.8V_MEM2_F** (the EL71 has R1252 100K; here R1252 100K pulls WAIT up); F_VPP is a separate net with test point. The ToO: flash 512 Mbit, 16-bit bus. Consistent with the bsp's ST M58PR512 (0x0020/0x8819) on CS0; whether a die answers on CS2 can't be told from the drawing. | s68 | p8/sheet12; p6/sheet10; ToO §7.4 | schematic (CS2 use: inference) |
+| 70 | Flash/SDRAM supplies: FVCC/DVCC/VCCQ from 1.8V_MEM2_F (1.8V_MEM2 through XG1252), SVCC from 1.8V_MEM1; EBU pads (VDDP_EBU) on 1.8V_MEM1. | s68 | p8/sheet12; p7/sheet11 | schematic |
+
+### Cross-check with the bsp's S68 board data
+
+Every pin the bsp names for the S68 (`siemens-s68.toml` + `include/siemens-sg2-elka.toml`), and
+SGOLD2 pins the schematic names that the bsp doesn't, against p6/sheet10 unless noted.
+
+| GPIO | bsp name | SGOLD2 pin (ball) | Schematic net | Result |
+|---|---|---|---|---|
+| 0–4, 7–10 | KP_IN0–4, KP_OUT0–3 | KP_* | same | agrees |
+| 24 | KP_IN5_OUT6 | KP_IN5 (E2) | KP_IN5_OUT6 | agrees |
+| 25 | (none) | KP_IN6 (E1) | BT_WAKEUP_GSM (to no other part) | missing in the bsp; harmless (fact 57) |
+| 11–15 | AC_RX, AC_TX, AC_CTS, AC_RTS, AC_DCD | USART0_RXD, TXD, RTS, CTS, DSPOUT0 | same | agrees |
+| 35 | BT_RX | USART1_RXD (F17) | BT_RX | agrees |
+| 36 | LIGHT_PWM3 | USART1_TXD (G18) | **unconnected** | **differs** (fact 59) |
+| 18, 19 | BT_RTS, BT_CTS | USART1_RTS, CTS | same | agrees |
+| 20–22 | (none) | SSC1_SCLK, MTSR, MRST | PM_SSC_SCLK, PM_SSC_MTSR, PM_SSC_MRST | **missing** in the bsp (fact 35) |
+| 23–27, 30, 91–98 | LCD0 on DIF (CS1, CD, WR, RD, RESET1, D0–7) | DIF_* | DISP_* | agrees (fact 39) |
+| 28, 29 | I2C (pull-ups) | I2C_SCL, I2C_SDA | I2C_CLK, I2C_DAT, 3K3 pull-ups | agrees |
+| 31–34, 102, 103 | PMIC `I2S_RX = DSP:I2S2_TX`, `I2S_TX = DSP:I2S2_RX` | I2S2_CLK0, RX, TX, WA0, CLK1, WA1 | direct to the PMIC, crossed net names | agrees (fact 45) |
+| 35–38 | BT_PCM_CLK, OUT, IN, SYNC | I2S1_CLK0, RX, TX, WA0 | same | agrees |
+| 39–41, 104–106 | SD_SLOT (`MCI:CARD`) | MMCI_* | unconnected | **differs**: no slot (fact 60) |
+| 62 | LED_FL_OFF | T_OUT0 (B17) | LED_FL_OFF | agrees; gates only the boost (fact 54) |
+| 63 | PM_CHARGE_UC | T_OUT1 | same | agrees |
+| 45, 46 | RF_FE_CTR_GSM, RF_FE_CTR_DCS | T_OUT2, T_OUT3 | same | agrees |
+| 66 | (none) | T_OUT4 (B14) | RF_TXONPA | missing in the bsp (fact 61) |
+| 67 | RF_ANT_DET | T_OUT5 (C18) | same | agrees |
+| 68 | (none) | T_OUT6 (D15) | **PM_SSC_CS** | **missing** in the bsp (fact 35) |
+| 50, 51 | PM_RF2_EN, RF_BAND_SW | T_OUT7, T_OUT8 | same | agrees |
+| 71 | I2C_2_DAT | T_OUT9 (C14) | **unconnected** | **differs** (fact 59) |
+| 72 | SERIAL_EN | T_OUT10 (A16) | SERIAL_EN | agrees (fact 64) |
+| 73 | I2C_2_CLK | T_OUT11 (C13) | **SW_TP1085 only** | **differs** (fact 59) |
+| 74 | (none) | T_OUT12 (D17) | SW_TP1084 only | – |
+| 56, 59 | (none) | RF_STR0, RF_CLK | RF_STR, RF_CLK | – (RF, bsp `TPU:RFSSC0`) |
+| 76 | PM_RINGIN | RF_STR1 (A17) | PM_RINGIN | agrees |
+| 77 | MMC_VCC_EN | CLKOUT0 (H1) | **unconnected** | **differs** (fact 60) |
+| 80 | CLK32 | DSPIN0 (F3) | CLK32 (SW_TP1095) | agrees |
+| 81 | PM_WADOG | DSPOUT1 (F2) | PM_WADOG | agrees (R1308 0R, fact 33) |
+| 82 | LED_FL_EN | DSPIN1 (G5) | **SW_TP1098 only** | **differs** (fact 59) |
+| 66–70, 72 | HW_DET_MOB_TYPE3..1, TYPE4, BLUETOOTH, BAND_SEL | PIPESTAT2..0, TRACEPKT0, 1, 3 | same; only TYPE3 pulled up | agrees; ID 404 (fact 68) |
+| 96 | MMC_CD | FCDP_RB (G2) | **SW_TP1045 only** | **differs** (fact 60) |
+| 78–90, 113 | (none) | CIF_*, CLKOUT2, CIF_PD | unconnected | – (no camera) |
+| 96, 99, 101 | (none) | DIF_CS2, DIF_HD, DIF_RESET2 | unconnected | agrees (nothing named) |
+| 119 | (none; LCD0 has no VD) | DIF_VD (B3) | DISP_VD = panel tearing-effect output | missing in the bsp (fact 43) |
+| 107–109 | (none) | USIF_* | unconnected | – |
+| 129 | BT_TX | IRDA_TX (A2) | BT_TX | agrees |
+| 130 | (none) | IRDA_RX (B2) | SW_TP1046 only | – (no IrDA) |
+| 131 | LED_FL_TRIG | I2S1_CLK1 (G16) | **SW_TP1094 only** | **differs** (fact 59) |
+
+Other board data:
+- **Keys:** every position in the ELKA include exists on the keypad board (fact 22). The S68 file's
+  MUSIC [1,6] and PLAY_PAUSE [2,6] have **no switch** (fact 23;
+  [../emu-gaps/2026-12-10-s68-keypad-unfitted-keys.md](../emu-gaps/2026-12-10-s68-keypad-unfitted-keys.md)).
+  The side keys [1..4,10] agree in position (facts 25–26) and in stock code (fact 71).
+- **END:** `PMIC ON_OFF_OUT = KP_IN0` and `END_KEY → PMIC:ON_OFF` agree (fact 24).
+- **ADC:** `M_1` 330k/220k agrees (fact 36); M_0 (TVCXO), M_7 (AKKU_TYP) and M_9 (BREF 15K) agree
+  in kind (fact 37). M_10's 100K "HW_DET" resistor isn't modelled.
+- **LCD0:** `l2f50333t` on DIF with CS1/CD/WR/RD/RESET1 agrees in wiring (fact 39); the controller
+  name isn't printed (fact 44); `rotation = 180` can't be checked.
+- **PMIC:** `d1094xx` agrees with the parts list (fact 27); address 0x31 and revision 0xED can't be
+  checked. The SSC link (fact 35) isn't modelled.
+- **Audio:** LOUDSPEAKER on PMIC:MONO, RECEIVER on DSP:AFE_EP, LINE on DSP:AFE_EPPA all agree
+  (facts 46–47).
+- **RF:** `hd155165bp` agrees (fact 61).
+- **Flash/SDRAM:** FLASH0 on CS0, SDRAM 16 MiB on CS1 agree (fact 69); CS2_FLASH is routed.
+- **SD_SLOT:** the include gives the S68 a slot it doesn't have (fact 60; known gap).
+
+### Keypad (stock key table and FW89's roles)
+
+| # | Fact | Phones | Source | Confidence |
+|---|---|---|---|---|
+| 71 | The stock S68 picks its key-code table by hardware ID, as the EL71 and S75 do ([keypad.md](keypad.md) fact 16): in the emulator RAM A8D076F8 points to the table at **A03B8060** (S68v52), entries {inverted bit mask, code}. It has the S75's codes: digits, `*`, `#` and the navigation keys as on both phones; column 6, KP_IN0–4: 0x0B (SEND), 0x11, 0x1D, 0x01, 0x04 (soft keys); the side keys KP_IN0–4 of column 8: 0x0C (END), 0x0E, 0x0D, 0x14, 0x15. So [1,10] sends volume down (0x0E), [2,10] volume up (0x0D), [3,10] the S75's camera code (0x14) and [4,10] the S75's play/pause code (0x15). Codes 0x11 and 0x1D (the S75's OPERATOR and TASK keys) are in the table, but the S68 has no switches there (fact 23). Four more tables of the same format follow it (A03B8158, A03B8250, A03B8348, A03B8440), for other IDs. | s68 | flash A03B8060 (pointer at A0175AC8); RAM-20 A8D076F8 | from stock code (data) |
+| 72 | **FW89's roles** (`boards/s68.toml`, D20, D69): by the stock codes, as on the other phones. play/pause = [4,10] (bsp PTT, code 0x15); the app switcher = [3,10] (bsp CAMERA, code 0x14; the S68 has no camera); volume up/down = [2,10]/[1,10]. There is no music key: the `music` role is optional in boardgen and unset on the S68, so `FW89_KEY_ROLE_MUSIC` is `FW89_KEY_NONE`. | s68 | `boards/s68.toml`; generated `board.h` | design |
+
+### Radio: HD155165BP (stock trace)
+
+T-RF: the stock S68v52 in pmb887x-emu, `tools/emu/emu.py start … --trace RF,DSP --trace-time` on a
+copy of the fullflash, 30 s; it camps on the emulator's built-in cell (DCS 1800 ARFCN 512; the idle
+screen shows network 001 01). Values below are register values as the emulator's decoder prints
+them (the telegram is value << 3 | address, [gsm-l1-rf.md](gsm-l1-rf.md) fact 5).
+
+| # | Fact | Phones | Source | Confidence |
+|---|---|---|---|---|
+| 73 | The S68's transceiver is the HD155165BP (schematic, fact 61), not the EL71's and S75's HD155153NP. The emulator models both with the same telegram format and tuning; they differ in the receive gain: on the HD155165BP model a set FRONT_END bit for the band (bit 0 low bands, bit 1 high bands) **removes** the front-end stage (29 dB in DCS/PCS, 38 dB in the low bands), where on the HD155153NP the bits are the two mixers' low-gain switches. FW89's EL71/S75 start-up gain (R2 0x8F, front end 2) therefore receives about 29 dB too little on the S68 in DCS: its FCCH search failed until fact 76 was applied. | s68 | pmb887x-emu `qemu/hw/gsm/hd15515x/hd15515x.c` (`hd155155npeb_receiver_gain_db`, used for `hd155165bp`); bsp `siemens-s68.toml` `[peripheral.RF]` | verified (emulator) |
+| 74 | **RF init telegrams** (80 times in 30 s, each the same, 46 µs apart = 0x64 TPU ticks): R4 = 0x01 (one byte), R5 = 0x000000, R5 = 0x000A01, R6 = 0x000000, 0x1F8989, 0x00221A, 0x000003, R0 = 0x000021 (three bytes each), first at 3.2556 s. The EL71's are R1 = 0, R5 = 0x000008, four R6 values and R7 = 0 ([gsm-l1-rf.md](gsm-l1-rf.md) fact 8). | s68 | T-RF | from stock code (trace) |
+| 75 | **TX_OFFSET** in receive telegrams (848 distinct channel telegrams): GSM900 ARFCN 0–5 and E-GSM 975–1023; every DCS 1800 channel (512–885); PCS 1900 552–570, 652–670 and 752–770; clear elsewhere. The stock S68 never tunes GSM850. The one transmit telegram seen (33 times, DCS 512) is R1 = 0x048C06: RECEIVE clear, TX_OFFSET set, the synthesiser at 1792.2 MHz = the uplink 1710.2 MHz + 82 MHz (the EL71 uses + 80 MHz there). | s68 | T-RF | from stock code (trace) |
+| 76 | **Gain telegrams:** the front-end bits are always 0. The power scan and the first search on DCS 512 use R2 = 0x16 (PGA 22); camped, the stock's AGC moves between 0x14 and 0x18 on the cell; its neighbour monitors use 0x2D (PGA 45, as on the EL71). FW89's S68 start-up gain is therefore range 2, step 22 (R2 0x16, front end 0 as in FW89's range 2). | s68 | T-RF (5,466 R2 telegrams: 0x2D 4,039, 0x16 983, 0x15 211, 0x18 146, 0x14 64, 0x17 23) | from stock code (trace) |
+| 77 | With the uplink burst the stock S68 sends **R3 = 0x00 as one byte** (33 times), where the EL71 sends R3 = 0x3F81 (three bytes). R4 = 0x00 (one byte) ends every receive and transmit window, as on the EL71. | s68 | T-RF | from stock code (trace) |
+
+## Corrections to the earlier survey
+
+[../research/schematics.md](../research/schematics.md) "Later targets", S68 column:
+- "DISP_CS1 with 100R series": WR and CD have 100R too (R2200–R2202, fact 41); the logic supply
+  is on two pins (10, 11).
+- "labels SEND, OPERATOR, TASK, CUSTOMER": OPERATOR, TASK and CUSTOMER are in the variant table
+  but **not fitted** and have no switches (fact 23).
+- "the same PMIC ('MOZART / TWIGO')": the S68's is the "Plus" part, D1094ED MOZART+/TWIGO4+ (fact
+  8). The rest (no card, direct DIF, two speakers, direct I2S2, SSC on T_OUT6, ID 404, HD155165BP,
+  KP_IN6 = BT_WAKEUP_GSM, T_OUT4 = RF_TXONPA, no camera) checks out.
+
 ## Open questions
 
 - Which DSP personality the stock S68's player follows (fact 18): a trace of the stock player
   (MP3 from FFS_0) would show its DCONF values.
 - Whether the real panel needs DISPON before the first frame (fact 10): the stock sends it late;
   FW89 follows the stock order but sends it once its first frame is out.
+- Whether the stock firmware reads the panel's tearing-effect line on DIF_VD (fact 43).
+- Whether the flash package has a second die on CS2 (fact 69): a CFI probe of CS2 on hardware or
+  the stock's EBU set-up would tell.
+- The `SERIAL_EN` level that enables Z1501 (as on the EL71 and S75).
+- What VSIM1CTRL is used for besides the boost gate (fact 53).

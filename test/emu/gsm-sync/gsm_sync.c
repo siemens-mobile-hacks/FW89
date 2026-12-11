@@ -85,6 +85,9 @@ static const struct ev W_RF_INIT[] = {
         {SET, 3, 0x0960, RF(4)},
         {SET, 3, 0x09C4, RF(5)},
         {SET, 3, 0x0A28, RF(6)},
+#ifdef FW89_BOARD_S68
+        {SET, 3, 0x0A8C, RF(7)}, /* the S68's eighth init telegram (board-s68.md fact 74) */
+#endif
         {SET, 31, 0x7FF8, TOUT(0)},
 };
 
@@ -255,9 +258,9 @@ static void slot_write(
 /* RF init telegrams (gsm-l1-rf.md fact 8) less R6 sub-registers 5-7, which are per phone. */
 static void slots_init(unsigned int bank) {
 	struct hal_rf_init_telegram init[HAL_RF_INIT_TELEGRAMS];
+	unsigned int n = hal_rf_init_telegrams(init);
 
-	hal_rf_init_telegrams(init);
-	for (unsigned int i = 0; i < HAL_RF_INIT_TELEGRAMS; i++)
+	for (unsigned int i = 0; i < n; i++)
 		hal_tpu_slot(bank, i, init[i].telegram, init[i].bytes);
 	hal_tpu_slot(bank, SLOT_RX_END, 4u, 1);
 }

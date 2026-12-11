@@ -45,7 +45,7 @@ HAL_CSRCS += tpu.c rf.c afc.c sim.c
 CHIP_CSRCS += $(HAL_CSRCS)
 # The SIM card's protocol on hal/sim's line (platform/sim).
 CHIP_CSRCS += card.c
-CHIP_CSRCS += display.c panel_detect.c jbt6k71.c ssd1286.c
+CHIP_CSRCS += display.c panel_detect.c jbt6k71.c ssd1286.c l2f50333t.c
 CHIP_CSRCS += sd.c sd_regs.c
 
 # The NOR driver is .ramfunc and calls the timer and the OS in flash (hal/src/cfi/cfi.c). RAM-boot

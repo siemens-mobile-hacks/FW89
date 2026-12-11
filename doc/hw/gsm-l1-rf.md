@@ -2,7 +2,9 @@
 
 ## Summary
 
-Both phones have a Renesas HD155153NP transceiver. The TPU programs it with 24-bit telegrams over the
+Both phones have a Renesas HD155153NP transceiver. (The S68 has the HD155165BP, with the same
+telegram format and its own init values, TX_OFFSET ranges and gain use:
+[board-s68.md](board-s68.md) facts 73–77.) The TPU programs it with 24-bit telegrams over the
 RF SSC (strobe RF_STR0). FW89 computes the channel telegram from the band and ARFCN with one
 formula. That formula matches all 971 entries of the stock's table, so the table itself is not
 needed. The gain telegram comes from a gain state (front-end range and PGA step) that the AGC

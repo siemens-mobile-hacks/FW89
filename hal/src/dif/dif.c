@@ -42,7 +42,8 @@ struct dif_board {
 	uint32_t packet_words;
 };
 
-/* doc/hw/display.md, "DIF set-up": the stock firmware's frame values for each panel. */
+/* doc/hw/display.md, "DIF set-up": the stock firmware's frame values for each panel; the S68's
+ * L2F50333T: doc/hw/board-s68.md facts 5, 6 and 11. */
 static const struct dif_board board_cfg = FW89_BOARD_PANEL == FW89_PANEL_JBT6K71
         ? (struct dif_board){
                   .tim1 = 0x00000400u,
@@ -51,6 +52,15 @@ static const struct dif_board board_cfg = FW89_BOARD_PANEL == FW89_PANEL_JBT6K71
                                 DIF_TXFIFO_CFG_TXFC,
                   .dma_burst = DMAC_CH_CONTROL_SB_SIZE_SZ_4 | DMAC_CH_CONTROL_DB_SIZE_SZ_8,
                   .packet_words = 0xFF0,
+          }
+        : FW89_BOARD_PANEL == FW89_PANEL_L2F50333T
+        ? (struct dif_board){
+                  .tim1 = 0x00010600u,
+                  .tim2 = 0x05010602u,
+                  .txfifo_cfg = DIF_TXFIFO_CFG_TXBS_8_WORD | DIF_TXFIFO_CFG_TXFA_4 |
+                                DIF_TXFIFO_CFG_TXFC,
+                  .dma_burst = DMAC_CH_CONTROL_SB_SIZE_SZ_4 | DMAC_CH_CONTROL_DB_SIZE_SZ_8,
+                  .packet_words = 0xFFF,
           }
         : (struct dif_board){
                   .tim1 = 0x00001000u,

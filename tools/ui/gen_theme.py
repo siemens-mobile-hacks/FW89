@@ -2,9 +2,9 @@
 # SPDX-License-Identifier: MIT
 """Generates the UI theme constants from the approved design tokens (doc/ui/tokens.json, D21).
 
-  tools/ui/gen_theme.py (--board el71|s75 | --density compact|regular) --out DIR
+  tools/ui/gen_theme.py (--board el71|s75|s68 | --density compact|regular) --out DIR
 
-Writes DIR/ui_tokens.h for one density, the one whose "board" is the given board:
+Writes DIR/ui_tokens.h for one density, the one whose "board" (or "boards") has the given board:
   - UI_DENSITY, the screen size, and every size of the density (bars, rows, icons, spacing,
     radii, tile, covers, boot image, scroll bar, progress bar, segment gap, type sizes and
     lines) as UI_* macros;
@@ -41,7 +41,7 @@ def main():
     a = p.parse_args()
     tok = json.loads(a.tokens.read_text())
     if a.board:
-        names = [n for n, d in tok['density'].items() if d['board'] == a.board]
+        names = [n for n, d in tok['density'].items() if a.board in [d['board'], *d.get('boards', [])]]
         if not names:
             raise SystemExit(f'gen_theme: no density for board {a.board} in {a.tokens}')
         name = names[0]

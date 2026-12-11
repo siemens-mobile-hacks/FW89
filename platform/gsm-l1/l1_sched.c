@@ -53,14 +53,15 @@ bool l1_ring_get(struct l1_ring *r, struct gsm_l1_msg *m) {
 /*
  * RXLEV of a monitor level, the DSP's quarter dB (gsm-l1-dsp.md fact 12). Provisional until the
  * calibration blocks are read (gsm-l1-calibration.md facts 3, 5): the emulator's only signal,
- * −60 dBm, reads 48 at the start-up gain, and a quarter dB of signal moves the level by one.
+ * −60 dBm, reads hal_rf_level_ref at the start-up gain, and a quarter dB of signal moves the
+ * level by one.
  */
 uint8_t l1_rxlev_of(int16_t level) {
 	int32_t rxlev;
 
 	if (level <= 0)
 		return 0;
-	rxlev = 50 - (48 - level) / 4;
+	rxlev = 50 - (hal_rf_level_ref - level) / 4;
 	if (rxlev < 0)
 		return 0;
 	if (rxlev > 63)

@@ -3,7 +3,7 @@
 ## Summary
 
 Every value the stock firmware was seen writing to each D1094 register ([pmic.md](pmic.md)), per
-phone, over a whole session: boot, idle with keys, the backlight fade, WAV playback at every
+phone (S75, EL71, S68), over a whole session: boot, idle with keys, the backlight fade, WAV playback at every
 loudspeaker volume step, and switch-off. RAM-boot images may only make writes from this table
 (D38): `hal/src/pmic/pmic_allow.c` lists the subset FW89 needs, `hal/i2c` refuses anything else,
 and `test/emu/ramboot_test.py` checks every PMIC write in its traces against this table. Its
@@ -19,49 +19,57 @@ for every second one, `—` for none.
   backlight fades), then playback with volume down to the minimum and up to the maximum one step
   at a time (S75 over seven playbacks, EL71 three), Stop, and END held 5 s at idle with 40 s more
   traced. The PMIC trace line has no writer address.
+- **S-S68** (2026-12-10, the S68 bring-up, D69): the same session on the stock S68v52 (English
+  language pack, `S68v52_en.bin`; `--device siemens-s68 --trace-io PMIC --trace-time --wav`). The
+  S68 has no card: playback was the WAV "Lama Down" and a MIDI file from My stuff > Sounds in phone
+  memory, the volume swept with the side keys (down to the minimum, then up one step at a time;
+  presses past either end write nothing), END held 5 s for switch-off. A second short run went
+  through Ringtones > Volume. Not traced on the S68: 44.1 and 48 kHz playback (no such file in
+  phone memory), the headset, calls, ringing, vibra and charging; those registers have only the
+  values seen.
 - Values marked in the Source column come from earlier traces in [dsp-audio-el71.md](dsp-audio-el71.md)
   and [dsp-audio-s75.md](dsp-audio-s75.md) (their "How the traces were made").
 
 ## Facts
 
-| Reg | Name | S75 | EL71 | When; source |
-|---|---|---|---|---|
-| 0x03 | IRQ_MASK_1 | 0A | 0A | boot; S-S75, S-EL71 |
-| 0x04 | IRQ_MASK_2 | 40 | 40 | boot |
-| 0x06 | SUPPLY_ENABLE_1 | 0D, 1D | 0D, 1D | boot 0D then 1D (audio regulator A on); switch-off 0D |
-| 0x07 | — | 09 | 09 | boot |
-| 0x08 | — | 00, 01, 03 | 01, 03 | boot |
-| 0x09 | — | FF | — | boot |
-| 0x0A | SUPPLY_MODE | 06 | 06 | boot |
-| 0x0B | — | 12, 1A | 12, 1A | boot |
-| 0x0C | LIGHT_ENABLE | 05, 07 | 05, 07 | backlight on: 07 then 05, at every wake |
-| 0x0D | — | 00 | — | boot |
-| 0x0E | POWER | 10 | 14 | S75 at boot, never at switch-off ([pmic.md](pmic.md) fact 14); EL71 at switch-off |
-| 0x10 | CHARGE_CONTROL | 00, 08 | 00, 08 | boot ([charging.md](charging.md) facts 1-3) |
-| 0x12 | LIGHT_PWM1 | 00-28, 40 | 00-40 | backlight: 40 at boot; S75 on at 28 and fades 28 to 00 one value at a time; EL71 fades through every value |
-| 0x13 | LIGHT_PWM2 | 00-28, 40 | 00-40 | as 0x12 |
-| 0x14 | LIGHT_CONTROL | 3A, 3E | 3A, 3E | 3E light on, 3A off; EL71 also 3A at switch-off |
-| 0x40 | AMPLIFIER_GAIN_0 | 1C, 24, 39 | 1C, 24, 39 | boot (24 and 1C about 9.9 s after start); S75 39 also at playback stop |
-| 0x41 | AMPLIFIER_GAIN_1 | 39 | 39 | boot; S75 also at playback stop |
-| 0x42 | MONO_CONTROL | 00, 01, 04, 08 | 00, 02, 04, 08, 0A | playback start S75 01, EL71 02; stop 00; 04 at boot; EL71 08 and 0A key clicks; 08 switch-off |
-| 0x43 | STEREO_CONTROL | 00 | 00, 01, 22 | boot, playback stop; EL71 22 headset mono, 01 headset stereo ([dsp-audio-el71.md](dsp-audio-el71.md) facts 35, 49) |
-| 0x44 | AMPLIFIER_GAIN_2 | 24, 79 | 24, 62, 79 | 79 boot; EL71 62 key click; 24 switch-off |
-| 0x45 | AMPLIFIER_GAIN_3 | 39 | 39 | boot |
-| 0x46 | — | 00, 5F | 5F, 67 | S75 00 boot; EL71 67 first key click; 5F switch-off |
-| 0x47 | — | 00 | — | boot |
-| 0x48, 0x49, 0x4A, 0x4B, 0x4C, 0x4D, 0x4E, 0x56, 0x57 | PP_AMPLIFIER_1, SWITCH_MUX_1, PP_ROUTE_1, ADC_CONTROL, PP_AMPLIFIER_2, SWITCH_MUX_2, PP_ROUTE_2, MUX_INPUT, SWITCH_MUX_3 | 00 | 00 | boot, playback stop |
-| 0x4F | SWITCH_MUX_4 | 00, 03 | 00, 03 | 03 playback start, 00 stop |
-| 0x50 | AMPLIFIER_GAIN_4_5 | 39, B9, 87-A3/2 | 39, B9, 82-87, 88-98/2 | 39 boot; B9 mute and stop; loudspeaker steps below |
-| 0x51 | AMPLIFIER_GAIN_6 | 39 | 39 | boot |
-| 0x52 | DAC_CONTROL | 00, 70, 72 | 00, 70, 72 | 72 playback start, 00 stop; S75 70 then 72 at 44.1 kHz and for stereo ([dsp-audio-s75.md](dsp-audio-s75.md) facts 10, 16); EL71 70 for headset stereo ([dsp-audio-el71.md](dsp-audio-el71.md) fact 49) |
-| 0x53 | AMPLIFIER_GAIN_7_8 | 39, B9 | 39, B9, 91-AD/2 | 39 boot, B9 stop; EL71 headset steps 2-16 ([dsp-audio-el71.md](dsp-audio-el71.md) fact 39) |
-| 0x54 | AMPLIFIER_GAIN_9 | 39 | 39 | boot |
-| 0x55 | SWITCH_MUX_5 | 00 | 00, 0C | boot, stop; EL71 0C headset (fact 35) |
-| 0x58 | — | 02 | 02, 06 | boot |
-| 0x59 | SAMPLE_RATE | 00, 60, 70, 80 | 60, 70, 80 | 70 for 44.1 kHz, 60 for the 32 kHz family (the switch-on and switch-off tunes), 80 for 48 kHz ([dsp-audio-el71.md](dsp-audio-el71.md) fact 12, [dsp-audio-s75.md](dsp-audio-s75.md) fact 16); S75 00 at boot |
-| 0x5A | STEREO_MODE | 03 | 03 | boot, playback start; EL71 also at stop |
-| 0x5B | I2S_RX_CONTROL | 00, 72 | 72 | 72 playback start; S75 00 at boot |
-| 0x5C | I2S_TX_CONTROL | 00, 72 | — | S75 only: 00 boot, 72 playback start |
+| Reg | Name | S75 | EL71 | S68 | When; source |
+|---|---|---|---|---|---|
+| 0x03 | IRQ_MASK_1 | 0A | 0A | 0A | boot; S-S75, S-EL71 |
+| 0x04 | IRQ_MASK_2 | 40 | 40 | 40 | boot |
+| 0x06 | SUPPLY_ENABLE_1 | 0D, 1D | 0D, 1D | 0D, 1D | boot 0D then 1D (audio regulator A on); switch-off 0D |
+| 0x07 | — | 09 | 09 | 09 | boot |
+| 0x08 | — | 00, 01, 03 | 01, 03 | 00, 01, 03 | boot |
+| 0x09 | — | FF | — | FF | boot |
+| 0x0A | SUPPLY_MODE | 06 | 06 | 06 | boot |
+| 0x0B | — | 12, 1A | 12, 1A | 12, 1A | boot |
+| 0x0C | LIGHT_ENABLE | 05, 07 | 05, 07 | 05, 07 | backlight on: 07 then 05, at every wake |
+| 0x0D | — | 00 | — | 00 | boot |
+| 0x0E | POWER | 10 | 14 | 10, 14 | S75 at boot, never at switch-off ([pmic.md](pmic.md) fact 14); EL71 at switch-off |
+| 0x10 | CHARGE_CONTROL | 00, 08 | 00, 08 | 00, 08 | boot ([charging.md](charging.md) facts 1-3) |
+| 0x12 | LIGHT_PWM1 | 00-28, 40 | 00-40 | 00-28, 40 | backlight: 40 at boot; S75 on at 28 and fades 28 to 00 one value at a time; EL71 fades through every value |
+| 0x13 | LIGHT_PWM2 | 00-28, 40 | 00-40 | 00-28, 40 | as 0x12 |
+| 0x14 | LIGHT_CONTROL | 3A, 3E | 3A, 3E | 3A, 3E | 3E light on, 3A off; EL71 also 3A at switch-off |
+| 0x40 | AMPLIFIER_GAIN_0 | 1C, 24, 39 | 1C, 24, 39 | 16, 1C, 24, 39 | boot (24 and 1C about 9.9 s after start); S75 39 also at playback stop |
+| 0x41 | AMPLIFIER_GAIN_1 | 39 | 39 | 39 | boot; S75 also at playback stop |
+| 0x42 | MONO_CONTROL | 00, 01, 04, 08 | 00, 02, 04, 08, 0A | 00, 02, 04, 08, 0A | playback start S75 01, EL71 02; stop 00; 04 at boot; EL71 08 and 0A key clicks; 08 switch-off |
+| 0x43 | STEREO_CONTROL | 00 | 00, 01, 22 | 00 | boot, playback stop; EL71 22 headset mono, 01 headset stereo ([dsp-audio-el71.md](dsp-audio-el71.md) facts 35, 49) |
+| 0x44 | AMPLIFIER_GAIN_2 | 24, 79 | 24, 62, 79 | 24, 62, 79 | 79 boot; EL71 62 key click; 24 switch-off |
+| 0x45 | AMPLIFIER_GAIN_3 | 39 | 39 | 39 | boot |
+| 0x46 | — | 00, 5F | 5F, 67 | 00, 5F, 67 | S75 00 boot; EL71 67 first key click; 5F switch-off |
+| 0x47 | — | 00 | — | 00 | boot |
+| 0x48, 0x49, 0x4A, 0x4B, 0x4C, 0x4D, 0x4E, 0x56, 0x57 | PP_AMPLIFIER_1, SWITCH_MUX_1, PP_ROUTE_1, ADC_CONTROL, PP_AMPLIFIER_2, SWITCH_MUX_2, PP_ROUTE_2, MUX_INPUT, SWITCH_MUX_3 | 00 | 00 | 00 | boot, playback stop |
+| 0x4F | SWITCH_MUX_4 | 00, 03 | 00, 03 | 00, 03 | 03 playback start, 00 stop |
+| 0x50 | AMPLIFIER_GAIN_4_5 | 39, B9, 87-A3/2 | 39, B9, 82-87, 88-98/2 | 39, B9, 84-A0/2 | 39 boot; B9 mute and stop; loudspeaker steps below |
+| 0x51 | AMPLIFIER_GAIN_6 | 39 | 39 | 39 | boot |
+| 0x52 | DAC_CONTROL | 00, 70, 72 | 00, 70, 72 | 00, 72 | 72 playback start, 00 stop; S75 70 then 72 at 44.1 kHz and for stereo ([dsp-audio-s75.md](dsp-audio-s75.md) facts 10, 16); EL71 70 for headset stereo ([dsp-audio-el71.md](dsp-audio-el71.md) fact 49) |
+| 0x53 | AMPLIFIER_GAIN_7_8 | 39, B9 | 39, B9, 91-AD/2 | 39, B9 | 39 boot, B9 stop; EL71 headset steps 2-16 ([dsp-audio-el71.md](dsp-audio-el71.md) fact 39) |
+| 0x54 | AMPLIFIER_GAIN_9 | 39 | 39 | 39 | boot |
+| 0x55 | SWITCH_MUX_5 | 00 | 00, 0C | 00 | boot, stop; EL71 0C headset (fact 35) |
+| 0x58 | — | 02 | 02, 06 | 02, 06 | boot |
+| 0x59 | SAMPLE_RATE | 00, 60, 70, 80 | 60, 70, 80 | 00, 60 | 70 for 44.1 kHz, 60 for the 32 kHz family (the switch-on and switch-off tunes), 80 for 48 kHz ([dsp-audio-el71.md](dsp-audio-el71.md) fact 12, [dsp-audio-s75.md](dsp-audio-s75.md) fact 16); S75 00 at boot |
+| 0x5A | STEREO_MODE | 03 | 03 | 03 | boot, playback start; EL71 also at stop |
+| 0x5B | I2S_RX_CONTROL | 00, 72 | 72 | 00, 72 | 72 playback start; S75 00 at boot |
+| 0x5C | I2S_TX_CONTROL | 00, 72 | — | 00 | S75 only: 00 boot, 72 playback start |
 
 **Loudspeaker volume steps** (AMPLIFIER_GAIN_4_5, step 1 to 16, from the volume-up sweeps):
 
@@ -69,6 +77,7 @@ for every second one, `—` for none.
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | S75 | B9 | A3 | A1 | 9F | 9D | 9B | 99 | 97 | 95 | 93 | 91 | 8F | 8D | 8B | 89 | 87 |
 | EL71 | B9 | 98 | 96 | 94 | 92 | 90 | 8E | 8C | 8A | 88 | 87 | 86 | 85 | 84 | 83 | 82 |
+| S68 | B9 | A0 | 9E | 9C | 9A | 98 | 96 | 94 | 92 | 90 | 8E | 8C | 8A | 88 | 86 | 84 |
 
 - The stock player starts at step 12 on the S75 (8F) and step 10 on the EL71 (88); presses past
   either end write nothing. The S75 writes only 0x50 per step; the EL71 writes the key click
@@ -78,8 +87,13 @@ for every second one, `—` for none.
   later; EL71 `5B=72 5A=03 59=70 52=72 4F=03 42=02 50=<gain>` together.
 - **Playback stop:** S75 `50=B9 53=B9 40=39 41=39 42=00 43=00 4B=00 52=00` then 48, 4C, 4A, 4E,
   56, 49, 4D, 57, 4F, 55, 4D = 00; EL71 the same without 40 and 41 and with 5A = 03 after 52.
+- **S68:** the player starts at step 7 (96); the switch-on and switch-off tunes write 92, short
+  system tones 96 with 40 = 16. Ringtones > Volume levels 0-5 write B9, A0, 9A, 92, 8A, 84. Each
+  press writes the key click first, as on the EL71. Playback start is the EL71's sequence with
+  59 = 60; stop is the EL71's. Switch-off: 06 = 0D, the tune, then 0E = 14 and 0.6 s later 44 = 24,
+  46 = 5F, 42 = 08. 0x58 toggles 02/06 only when the stock's Bluetooth start fails in the emulator.
 - **Switch-off:** S75 06 = 0D, the tune, then (about 30 s later) 44 = 24, 46 = 5F, 42 = 08, no
   POWER write; EL71 06 = 0D, the tune, 14 = 3A, 0E = 14, then 44, 46, 42 as on the S75
   ([pmic.md](pmic.md) facts 13-14).
 
-Confidence: verified (emulated), traces S-S75 and S-EL71 (2026-12-06), every value seen written.
+Confidence: verified (emulated), traces S-S75 and S-EL71 (2026-12-06), S-S68 (2026-12-10), every value seen written.

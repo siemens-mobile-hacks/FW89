@@ -59,7 +59,7 @@ set(FW89_UI_SOURCES
 function(fw89_ui_generate dir board)
 	set(root "${FW89_UI_ROOT}")
 	set(py "${FW89_UI_PYTHON}")
-	if(board STREQUAL "s75")
+	if(board STREQUAL "s75" OR board STREQUAL "s68")
 		set(density compact)
 	else()
 		set(density regular)

@@ -98,7 +98,7 @@ def wrappers(out, nuttx_include):
 
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    p.add_argument('--board', choices=('el71', 's75'), required=True)
+    p.add_argument('--board', choices=('el71', 's75', 's68'), required=True)
     p.add_argument('--nuttx-include', type=Path, required=True, help="the NuttX export's include/")
     p.add_argument('--out', type=Path, required=True)
     p.add_argument('--jdk', default=os.environ.get('JDK_DIR', '/usr/lib/jvm/java-8-openjdk-amd64'),

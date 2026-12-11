@@ -1399,6 +1399,13 @@ other two, chosen by boardgen's tables. Facts: [hw/board-s68.md](hw/board-s68.md
   key with code 0x14 (the S75's camera key; the S68 has no camera), play/pause the one with 0x15.
 - **Display:** a driver of its own for the Epson L2F50333T (`platform/display/l2f50333t.c`) that
   sends the stock S68's set-up bytes and timing; the DIF and DMA use the EL71's FIFO and burst.
+- **Radio:** the S68's transceiver is the HD155165BP. hal/rf takes the stock S68's init
+  telegrams, TX_OFFSET ranges, start-up gain and transmit R3 (board-s68.md facts 73–77); layer 1 is
+  shared, with the init count and the scan's reference level from hal/rf.
+- **Audio:** the EL71's PMIC route (MONO_CONTROL 0x02, no I2S_TX) with the stock S68's own
+  loudspeaker steps. RAM boot allows only the stock S68's PMIC values (D38), which the traces
+  give for 32 kHz playback only: 44.1/48 kHz playback and the headset are refused in an S68 RAM
+  boot until a stock trace shows their values.
 - **DSP:** the S68's startup stream is the S75's, so it takes the S75's personality until a
   stock S68 player trace says otherwise.
 - **/data:** sieffs in the ELKA layout. RAM boot mounts the stock FFS_0/1/2 with the ids of the

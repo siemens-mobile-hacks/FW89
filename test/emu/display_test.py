@@ -27,7 +27,7 @@ user's fullflash, boots it with the serial console and a PMIC and GPIO trace, se
   - "display-test: done" and no "FAIL" line.
 The instance is always stopped. Screenshots: build/run/<name>/display-test-{windows,full}.png.
 
-  test/emu/display_test.py --board el71|s75 [--name N] [--no-build] [--update-goldens]
+  test/emu/display_test.py --board el71|s75|s68 [--name N] [--no-build] [--update-goldens]
 """
 import argparse
 import os
@@ -235,6 +235,10 @@ def check(a, base):
             else:
                 print('panel: strap unknown in the emulator '
                       '(doc/emu-gaps/2026-12-06-s75-panel-strap.md)', flush=True)
+        elif a.board == 's68':
+            # The L2F50333T driver reads no id: the stock S68 never does (board-s68.md fact 10).
+            if m.group(4) != 'unread' or m.group(5) != 'none':
+                failures.append(f'S68 panel id {m.group(4)}, detected {m.group(5)}')
         elif m.group(4) != 'ok' or m.group(5) != 'none':
             failures.append(f'panel id {m.group(3)} {m.group(4)}, detected {m.group(5)}')
     m = re.search(r'display-test: full-screen update avg (\d+) us min (\d+) max (\d+) runs (\d+)',
@@ -257,7 +261,7 @@ def check(a, base):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    p.add_argument('--board', required=True, choices=['el71', 's75'])
+    p.add_argument('--board', required=True, choices=['el71', 's75', 's68'])
     p.add_argument('--base', help='fullflash (default: $FW89_FULLFLASH_<BOARD>)')
     p.add_argument('--name', help='emulator instance (default: display-test-<board>)')
     p.add_argument('--no-build', action='store_true', help='use the existing image')

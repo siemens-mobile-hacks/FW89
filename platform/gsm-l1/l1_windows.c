@@ -262,13 +262,15 @@ static void win_sch(void) {
 }
 
 static void win_rf_init(void) {
+	struct hal_rf_init_telegram init[HAL_RF_INIT_TELEGRAMS];
+	unsigned int n = hal_rf_init_telegrams(init);
 	struct l1_win *w = &win;
 
 	win_reset(w);
 	l1_win_frame(w);
 	L1_WIN_CLR(w, 3, 0x0004, DEC(HAL_TPU_RX_CLEAR));
 	L1_WIN_CLR(w, 3, 0x0190, TOUT(2) | TOUT(3));
-	for (unsigned int i = 0; i < HAL_RF_INIT_TELEGRAMS; i++)
+	for (unsigned int i = 0; i < n; i++)
 		L1_WIN_SET(w, 3, 0x07D0 + 0x64 * i, RF(i));
 	l1_win_close(w);
 }
@@ -362,16 +364,16 @@ void l1_slots_neighbour(unsigned int bank, unsigned int k, struct gsm_l1_channel
 
 void l1_slots_transmit(unsigned int bank, struct gsm_l1_channel c) {
 	hal_tpu_slot(bank, L1_SLOT_TX_CHANNEL, hal_rf_transmit(c.band, c.arfcn), 3);
-	hal_tpu_slot(bank, L1_SLOT_TX_POWER, hal_rf_transmit_aux(), 3);
+	hal_tpu_slot(bank, L1_SLOT_TX_POWER, hal_rf_transmit_aux(), hal_rf_transmit_aux_bytes());
 	hal_tpu_slot_disable(bank, L1_SLOT_TX_R4);
 }
 
-/* The RF work-table slots 0-6, one telegram each (gsm-l1-rf.md fact 8). */
+/* The RF work-table slots 0-6 (0-7 on the S68), one telegram each (gsm-l1-rf.md fact 8). */
 void l1_slots_rf_init(unsigned int bank) {
 	struct hal_rf_init_telegram init[HAL_RF_INIT_TELEGRAMS];
+	unsigned int n = hal_rf_init_telegrams(init);
 
-	hal_rf_init_telegrams(init);
-	for (unsigned int i = 0; i < HAL_RF_INIT_TELEGRAMS; i++)
+	for (unsigned int i = 0; i < n; i++)
 		hal_tpu_slot(bank, L1_SLOT_RF_INIT + i, init[i].telegram, init[i].bytes);
 	slot_end(bank);
 }
