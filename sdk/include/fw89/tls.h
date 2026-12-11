@@ -20,6 +20,8 @@
  *                                       enough: write the rest), a negative errno
  *   fw89_tls_close(t)                   also when open failed; the socket is the caller's
  *   fw89_tls_error(t), fw89_tls_error_text(t, buf, len)   why it failed, before the close
+ *   fw89_tls_received(t)                bytes taken from the socket so far: progress while a
+ *                                       record is still arriving
  *
  * A failure of TLS itself (a certificate refused, a handshake the server can't do) is -EPROTO
  * with fw89_tls_error(t) saying which; a socket error keeps its errno (-ECONNRESET, ...).
@@ -66,6 +68,11 @@ enum fw89_tls_error fw89_tls_error(const fw89_tls *t);
 /* A line for the log: the error above in English, with Mbed TLS's own code or the certificate
    flags. */
 void fw89_tls_error_text(const fw89_tls *t, char *buf, size_t len);
+/* The bytes read from the socket since fw89_tls_new, whole records or not. fw89_tls_open and
+   fw89_tls_read return nothing until a record is complete, and a record can be 16 KiB, which a
+   slow link (GPRS: a few hundred bytes a second) takes a minute to bring: a caller's "no answer
+   for so long" timeout counts a change here as an answer. */
+uint32_t fw89_tls_received(const fw89_tls *t);
 
 /* len random bytes from the TLS client's source (NuttX's random pool): 0, -EINVAL without a
    buffer, -ENOENT when the phone has no random source, -EIO when it failed. */

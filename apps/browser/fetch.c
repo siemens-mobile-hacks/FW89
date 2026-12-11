@@ -31,7 +31,8 @@ struct fetch {
 	struct fetch_result res;
 	char request[URL_MAX + 256];
 	struct url url;
-	fw89_tls *tls; /* from the handshake to the end of the fetch */
+	fw89_tls *tls;     /* from the handshake to the end of the fetch */
+	uint32_t received; /* fw89_tls_received() when last looked at */
 };
 
 static uint32_t now_ms(void) {
@@ -153,9 +154,20 @@ static int send_all(struct fetch *f, int fd, const char *p, size_t len) {
 	return 0;
 }
 
+/* Over TLS, bytes from the server are an answer before they make a whole record: a record of
+   16 KiB takes GPRS most of a minute. */
+static void heard(struct fetch *f, uint32_t *last) {
+	uint32_t n = fw89_tls_received(f->tls);
+
+	if (n != f->received) {
+		f->received = n;
+		*last = now_ms();
+	}
+}
+
 /* Reads once: 0 with data, 1 at the end of the stream, a negative errno otherwise. *last is
    the time of the last data, for the timeout. Over TLS the client's own -EAGAIN (its socket
-   wait ended without a record) counts like a timed-out recv. */
+   wait ended without a record) counts like a timed-out recv, unless bytes of one came. */
 static int recv_some(struct fetch *f, int fd, char *buf, size_t cap, size_t *len,
         uint32_t *last) {
 	for (;;) {
@@ -166,6 +178,7 @@ static int recv_some(struct fetch *f, int fd, char *buf, size_t cap, size_t *len
 		if (f->tls) {
 			n = fw89_tls_read(f->tls, buf + *len, cap - *len);
 			if (n == -EAGAIN) {
+				heard(f, last);
 				if (now_ms() - *last >= FETCH_TIMEOUT_MS)
 					return -ETIMEDOUT;
 				continue;
@@ -195,21 +208,23 @@ static int recv_some(struct fetch *f, int fd, char *buf, size_t cap, size_t *len
 }
 
 /* The TLS handshake, a step at a time: the socket's own timeouts pace it, and Cancel and the
-   limit (FETCH_TIMEOUT_MS from the start) are heard between the steps. */
+   limit (FETCH_TIMEOUT_MS without a byte from the server) are heard between the steps. */
 static int secure(struct fetch *f, int fd) {
-	uint32_t start = now_ms();
+	uint32_t last = now_ms();
 	int ret;
 
 	f->tls = fw89_tls_new(f->url.host);
 	if (!f->tls)
 		return -errno;
+	f->received = 0;
 	for (;;) {
 		ret = fw89_tls_open(f->tls, fd);
 		if (ret != -EAGAIN)
 			return ret;
 		if (cancelled(f))
 			return -ECANCELED;
-		if (now_ms() - start >= FETCH_TIMEOUT_MS)
+		heard(f, &last);
+		if (now_ms() - last >= FETCH_TIMEOUT_MS)
 			return -ETIMEDOUT;
 	}
 }
@@ -392,7 +407,7 @@ static void *run(void *arg) {
 	char *buf = NULL;
 	size_t cap = BUFFER_INITIAL, len = 0, header_len = 0, limit;
 	int fd = -1, err = 0;
-	uint32_t last = now_ms();
+	uint32_t last;
 
 	res->err = -EIO;
 	set_state(f, FETCH_RESOLVING);
@@ -421,6 +436,7 @@ static void *run(void *arg) {
 	if (err)
 		goto out;
 	set_state(f, FETCH_RECEIVING);
+	last = now_ms(); /* the answer's time starts with the request sent, not with the fetch */
 	buf = malloc(cap);
 	if (!buf) {
 		err = -ENOMEM;
@@ -506,6 +522,8 @@ out:
 	free(buf);
 	if (f->tls) {
 		tls_failure(f, res, err);
+		if (err) /* the close_notify is a courtesy: no waiting for a peer that isn't answering */
+			set_timeout(fd, SO_SNDTIMEO, RETRY_MS);
 		fw89_tls_close(f->tls);
 		f->tls = NULL;
 	}

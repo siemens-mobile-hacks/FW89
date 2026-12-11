@@ -61,10 +61,10 @@ allowed include there, D57):
 
 - The host is a number or a name (`getaddrinfo`, IPv4; `fw89 net`'s DNS client resolves it);
   nothing found is `-ENOENT`.
-- `connect()` non-blocking with `poll()` and a 20 s limit (NuttX's blocking connect waits for
+- `connect()` non-blocking with `poll()` and a 60 s limit (NuttX's blocking connect waits for
   the stack's own 120 s timeout), the result read with `SO_ERROR`.
 - For `https`, the handshake follows the connect (`fw89_tls_new`, then `fw89_tls_open` until it
-  no longer says `-EAGAIN`, Cancel and the 20 s limit heard between the steps); everything after
+  no longer says `-EAGAIN`, Cancel and the limit heard between the steps); everything after
   it, the request and the answer, goes through `fw89_tls_read` and `fw89_tls_write`. A failure
   of the handshake or of the certificate ends the fetch with the TLS client's reason
   (`tls_error`, `tls_text` in the result; the page screen shows the catalog's text for it).
@@ -74,8 +74,15 @@ allowed include there, D57):
   chunked, Location, Content-Type); the body to Content-Length, chunked, or to the end of the
   connection; at most 64 KiB (`FETCH_MAX`, `truncated` says so). Something that isn't HTTP is
   shown as it came (`status` 0).
-- Timeouts: `SO_RCVTIMEO` in 250 ms waits, so that Cancel is heard within one, and no data for
-  20 s is `-ETIMEDOUT`; a reset after data is the end of that page. Cancel is `-ECANCELED`.
+- Timeouts: `SO_RCVTIMEO` in 250 ms waits, so that Cancel is heard within one, and 60 s without
+  a byte from the server (`FETCH_TIMEOUT_MS`) is `-ETIMEDOUT` (*No answer in time*); a reset
+  after data is the end of that page. Cancel is `-ECANCELED`. The handshake's time and the
+  answer's are each counted from their own start (the answer's from the request sent), and over
+  TLS every byte the client takes from the socket counts (`fw89_tls_received`), not only whole
+  records: a record is up to 16 KiB, a minute of GPRS. The 60 s are for GPRS: in the emulator's
+  cell a 1440-byte segment takes about 3.7 s of air, and the server's TCP, whose retransmission
+  timer is shorter than that round trip, sends segments again that queue in the cell ahead of
+  the new ones; 22 s without a new byte were measured in an 8 KiB download that then completed.
 
 `fetch_finish` joins the thread and returns the answer (`status`, `reason`, `location`,
 `content_type`, `content_length`, `chunked`, `truncated`, `err`, `tls_error`, `tls_text`,
@@ -137,8 +144,10 @@ the SDK's, so that an app needs no third-party header (the layering of `doc/arch
   structures) besides the page; the image sizes are in `doc/decisions.md` (D57).
 - **The calls**: `fw89_tls_new(host)`, `fw89_tls_open(t, fd)` (0, `-EAGAIN` until the handshake
   is done, then a negative errno), `fw89_tls_read`, `fw89_tls_write`, `fw89_tls_close`,
-  `fw89_tls_error`, `fw89_tls_error_text`, `fw89_tls_trust`, `fw89_tls_random` (`sdk/README.md`).
-  There is no TLS thread: the app's own thread runs the handshake between its socket waits.
+  `fw89_tls_error`, `fw89_tls_error_text`, `fw89_tls_trust`, `fw89_tls_random`,
+  `fw89_tls_received` (the bytes taken from the socket so far, for a caller's timeout; SDK 0.11)
+  (`sdk/README.md`). There is no TLS thread: the app's own thread runs the handshake between its
+  socket waits.
 - **Speed** (from tlsbench, a benchmark of Mbed TLS on a real EL71 that the owner keeps under
   `reference/tlsbench`): the handshake's curve arithmetic decides how long a page by name
   takes. The library is built in ARM mode and with `-O2` in the debug images too
@@ -236,9 +245,9 @@ net: OK
   host's time and reports it as set, so a phone whose RTC was never set is the host tests'
   case. It ends with `httpd stop`. `--no-build` uses the build tier's image,
   `--update-goldens` writes the goldens. `--gprs`, after the loopback part, fetches `https://example.com/` through the built-in cell's GPRS (check.sh's
-  `gprs-ip` row; red while the cell's slirp network
-  [closes the host connection](emu-gaps/2026-12-10-cell-network-closes-host-on-phone-data.md),
-  and the way around it, a GGSN, needs `CAP_NET_ADMIN`: [research/emulator-gsm.md](research/emulator-gsm.md)
+  `gprs-ip` row; red: example.com's servers drop a TLS handshake that isn't done 15.2 s after
+  the connect, which this cell's GPRS can't meet, Open below; the Osmocom network with a GGSN,
+  the other way to run it, needs `CAP_NET_ADMIN`: [research/emulator-gsm.md](research/emulator-gsm.md)
   §1.2); with `FW89_GSMTAP` set in the environment the emulator also sends the air's
   frames as GSMTap to 127.0.0.1 (`tmp/gsmtap_collect.py`-style collectors listen there), for
   decoding the RLC/MAC blocks of a failed load.
@@ -254,28 +263,56 @@ python3 tools/emu/emu.py serial NAME --send '\r' --expect 'browser: (loaded|fail
 
 ## Open
 
-- GPRS, in the emulator's cell: a page by address loads (`http://10.0.2.2:18099/`), and so
-  does a page by name with TLS when the phone sends nothing while the answer comes: against a
-  TLS server on the host (a certificate of the phone's test CA for the host's address) the
-  browser loaded a 20-byte page over TLS 1.3 in about 40 s, 13 s of them the handshake. What
-  does not work is a fetch in which the phone sends a second data segment during the download,
-  and the browser's own `https://` request is one: its 190 bytes go out as two TLS records, so
-  as two segments. With an 8 KiB answer the second one reaches the cell intact six times in
-  19 s and is never acknowledged; the browser waits in that send for its 20 s, reads nothing
-  meanwhile, and ends with *No answer in time*. The cause is in the emulator: its user-mode
-  network ends its connection to the host application when that segment arrives, and
-  acknowledges the phone's data seconds late
-  ([emu-gaps/2026-12-10-cell-network-closes-host-on-phone-data.md](emu-gaps/2026-12-10-cell-network-closes-host-on-phone-data.md)).
-  FW89 does not work around it (D62), so the `--gprs` test above stays red until the emulator
-  is fixed. What the air shows of the phone itself: a turn of a download takes about 4 s (one
-  1440-byte segment a round trip, about 370 B/s; the phone receives every other block, and
-  each transfer of the phone's own costs a channel request, a single-block request and an
-  assignment), and the first segment of the request is at the host application within 10 ms of
-  reaching the cell. The DNS servers of a context come from its PCO (above). The fetch thread runs below the UI and mediad (priority
-  80): the handshake computes for seconds without blocking, and at the UI's priority it kept
-  powerd from its heartbeat until the watchdog switched the phone off. TCP's first
-  retransmission timeout is 10 s in telephony builds (`CONFIG_NET_TCP_RTO`): the round trip
-  is about 6 s in the emulator's cell and a shorter timeout sent every segment again.
+- GPRS, in the emulator's cell: a page by address loads (`http://10.0.2.2:18099/`), and so do
+  pages over TLS from a server that waits for the phone: an 8 KiB page from a TLS 1.3 server on
+  the host (a certificate of the phone's test CA for 10.0.2.2) loads in about 57 s, 11 s of
+  them the handshake. Until SDK 0.11 that fetch failed with *No answer in time*: the answer's
+  20 s were counted from the start of the fetch and only in whole TLS records, so the browser
+  gave up while the page's one 8 KiB record was still arriving, and its close_notify then looked
+  like the emulator ending the connection (the closed report in
+  [emu-gaps/2026-12-10-cell-network-closes-host-on-phone-data.md](emu-gaps/2026-12-10-cell-network-closes-host-on-phone-data.md)).
+  **`https://example.com/` does not load, and cannot at this speed:** its servers close a
+  connection whose TLS handshake isn't done 15.2 s after the TCP connect (measured from the
+  host: a client that stalls after its ClientHello gets the end of the connection at 15.23 s,
+  on both of its addresses), so the `--gprs` test stays red. The budget over the cell, from the
+  phone's SYN (four runs; slirp's own captures, `-object filter-dump,netdev=gsm-net`):
+  - DNS: about 1 s (once 5.5 s: the first query went unanswered and the resolver asked again);
+  - the TCP handshake: 1.3 s at best, but 8–8.5 s in every example.com run: the phone has left
+    the packet channel for the common control channel when its SYN's uplink transfer ends, the
+    cell assigns the SYN-ACK's downlink transfer on the packet channel 0.2 s later (it does so
+    within T3192 of the DNS answer's downlink transfer, though the phone has made a packet access
+    on the common channel since), the phone never hears it, and only slirp's second SYN-ACK,
+    6.5 s later, gets through
+    ([emu-gaps/2026-12-10-cell-pacch-assignment-after-ccch-access.md](emu-gaps/2026-12-10-cell-pacch-assignment-after-ccch-access.md));
+  - the ClientHello: 0.8 s after (the two key shares);
+  - the server's flight, 3968 bytes: 10.7–11 s. The phone receives every other block of its
+    packet channel ([hw/gsm-l1-dsp.md](hw/gsm-l1-dsp.md) fact 28: the DSP's signalling
+    commands abandon a block armed too soon), 25 blocks a second, about 400 B/s; at every block
+    it would be about 5.5 s;
+  - the client's computing after the flight and its ChangeCipherSpec and Finished: 2.7 s, the
+    two records as two segments, the second sent when the first is acknowledged (NuttX's TCP
+    has no write buffering here).
+
+  That is 15.5 s at best, 22–23 s as measured, against the server's 15.2 s; the server's FIN
+  comes while the phone is still receiving the flight, and its Finished gets a reset. What would
+  bring it under: the packet channel at every block (layer 1), the SYN-ACK heard the first time
+  (the PACCH assignment after the phone left the channel), and the ChangeCipherSpec and
+  Finished in one segment. The answer itself is not bounded like that: the browser's 60 s
+  count from the last byte. The DNS servers of a context come from its PCO (above). The fetch
+  thread runs below the UI and mediad (priority 80): the handshake computes for seconds without
+  blocking, and at the UI's priority it kept powerd from its heartbeat until the watchdog
+  switched the phone off. TCP's first retransmission timeout is 10 s in telephony builds
+  (`CONFIG_NET_TCP_RTO`): the round trip is about 6 s in the emulator's cell and a shorter
+  timeout sent every segment again. slirp's own retransmission timer is shorter than that round
+  trip: it sends a download's segments again, the copies queue in the cell (its LLC queue holds
+  64 frames, about 24 KiB, a minute of air) ahead of new data, and the phone can go 20 s and more
+  without a new byte.
+- GPRS, the first try: a page asked for before the PDP context is up fails at once with *No
+  such host* (the resolver has no server and no route yet). The browser can't tell a context
+  still coming up from no data service at all: the SDK has the registration state, not the
+  data connection's. Proposal: a data connection state in `struct fw89_status` (off,
+  connecting, up), and the fetch waiting in its resolving step while it is "connecting"
+  (Cancel and the 60 s heard), failing at once with a "No data connection" text when it is off.
 - Both boards' emulator goldens are those of the merged image (SDK 0.8, the editor's keys of
   D60): the browser with and without TLS, the uidemo and hello walks (the menu with six apps),
   the files walk and the idle walk, regenerated with `--update-goldens` after the merge.

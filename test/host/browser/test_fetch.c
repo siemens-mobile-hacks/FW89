@@ -635,6 +635,12 @@ static void test_https(void) {
 	CHECK(tls_get("server", "", "127.0.0.1", "/") == 0);
 	free(res.body);
 
+	/* GPRS's pace: one record that takes longer than FETCH_TIMEOUT_MS to arrive, its bytes coming
+	   all along, is an answer, not a timeout. */
+	CHECK(tls_get("server", "--trickle 0.3", "127.0.0.1", "/record") == 0);
+	CHECK(res.status == 200 && res.len == 15000);
+	free(res.body);
+
 	free(ca1);
 	free(ca2);
 	free(ca_ec);
@@ -675,6 +681,7 @@ static void test_tls_api(void) {
 	CHECK(fw89_tls_new(NULL) == NULL && errno == EINVAL);
 	CHECK((t = fw89_tls_new("host")) != NULL);
 	CHECK(fw89_tls_error(t) == FW89_TLS_OK);
+	CHECK(fw89_tls_received(t) == 0);
 	fw89_tls_error_text(t, text, sizeof(text));
 	CHECK_STR(text, "");
 	CHECK(fw89_tls_read(t, text, sizeof(text)) == -EBADF); /* no fd yet: the socket fails */

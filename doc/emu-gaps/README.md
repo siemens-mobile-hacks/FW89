@@ -75,11 +75,16 @@ added three.
 | [2026-12-06-ebu-sdram-timing-not-modelled.md](2026-12-06-ebu-sdram-timing-not-modelled.md) | el71, s75 | The SDRAM controller and bus timings are not modelled |
 | [2026-12-06-s75-mp3-playback-halts.md](2026-12-06-s75-mp3-playback-halts.md) | s75 | Stock MP3 playback halts the firmware |
 | [2026-12-07-s75-loudspeaker-gain-not-captured.md](2026-12-07-s75-loudspeaker-gain-not-captured.md) | s75, s68 | The WAV capture doesn't follow the loudspeaker gain (PMIC 0x50), and equal settings vary by 2–4 dB: the S75's volume can't be checked |
-| [2026-12-10-cell-network-closes-host-on-phone-data.md](2026-12-10-cell-network-closes-host-on-phone-data.md) | el71 | The built-in cell's user-mode network ends the host connection when the phone sends a second data segment during a download, and acknowledges the phone's data late |
 | [2026-12-10-tpu-access-before-clock.md](2026-12-10-tpu-access-before-clock.md) | el71, s75 | A TPU register write before TPU_CLC switches the module on is taken; on both phones it is a data abort |
 | [2026-12-10-sdram-self-refresh.md](2026-12-10-sdram-self-refresh.md) | el71, s75, s68 | SDRAM self-refresh isn't modelled: the status bits always read 1 and SDRAM stays accessible |
 | [2026-12-10-cpu-clock-change-time.md](2026-12-10-cpu-clock-change-time.md) | el71 | Idle CPU clock switches break GPRS after a call on the built-in cell (time across CPU rate changes) |
 | [2026-12-10-vvfat-delete-needs-next-write.md](2026-12-10-vvfat-delete-needs-next-write.md) | el71, s75 | A file deleted on a directory card (vvfat) stays in the host directory until the phone's next write |
+| [2026-12-10-cell-pacch-assignment-after-ccch-access.md](2026-12-10-cell-pacch-assignment-after-ccch-access.md) | el71 (any phone) | Built-in cell: a downlink assignment goes on the PACCH within T3192 of the last downlink TBF even after the phone has made a CCCH packet access and left the channel; the phone never hears it (a distant server's SYN-ACK costs 6.5 s) |
 
 Not a gap: older automation scripts use `PMB887X_KEYSEQ`, which the current emulator no longer
 supports; the scripts are outdated.
+
+Not a gap: [2026-12-10-cell-network-closes-host-on-phone-data.md](2026-12-10-cell-network-closes-host-on-phone-data.md)
+blamed slirp for ending the host connection when the phone sent data during a GPRS download;
+the data was the browser's own TLS close_notify, sent when its fetch timer (started with the
+fetch, not with the request) ran out. Fixed in FW89; the file says how it was found.

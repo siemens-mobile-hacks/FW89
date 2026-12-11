@@ -4,20 +4,25 @@
 certificates of test/fixtures/tls/gen.py, served on 127.0.0.1.
 
   tls_server.py --cert PEM --key PEM [--port N] [--min VER] [--max VER] [--weak] [--silent]
+                [--trickle SECONDS]
 
 It prints "PORT <n>" once it listens (a free port unless --port) and serves one connection at a
 time until its stdin closes. The pages are the test's: / the HTML page with Content-Length,
 /echo?... (the request's path and query as the body), /chunked, /redirect (302 to /), /404, /big
-(80 KiB of letters), /close (HTTP/1.0, to the end of the connection, without close_notify).
+(80 KiB of letters), /record (15000 bytes: one TLS record), /close (HTTP/1.0, to the end of the
+connection, without close_notify).
 --min and --max are TLS versions (TLSv1_1, TLSv1_2, TLSv1_3); --weak allows the old versions'
 ciphers at OpenSSL's security level 0 (the TLS 1.1-only server the client must refuse). --silent
-accepts the connection and never speaks TLS, for Cancel and the timeout.
+accepts the connection and never speaks TLS, for Cancel and the timeout. --trickle sends the
+answer's TLS bytes 2000 at a time, SECONDS apart: a record that takes longer to arrive than the
+client's timeout, with bytes all along (GPRS).
 """
 import argparse
 import select
 import socket
 import ssl
 import sys
+import time
 
 BODY = b'<html><body><p>Hello, <b>phone</b>!</p></body></html>'
 
@@ -41,6 +46,9 @@ def answer(path):
     if path == '/big':
         return (b'HTTP/1.1 200 OK\r\nContent-Length: 81920\r\nConnection: close\r\n\r\n',
                 b''.join(bytes([ord('a') + i % 26]) * 1024 for i in range(80)))
+    if path == '/record':
+        return (b'HTTP/1.1 200 OK\r\nContent-Length: 15000\r\nConnection: close\r\n\r\n',
+                bytes(ord('a') + i % 26 for i in range(15000)))
     if path == '/close':
         return b'HTTP/1.0 200 OK\r\nContent-Type: text/plain\r\n\r\n' + BODY, b''
     return b'HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n', b''
@@ -64,6 +72,40 @@ def serve(tls):
         pass
 
 
+def serve_trickled(conn, ctx, pause):
+    """serve() through memory buffers, so that the answer's bytes can be paced."""
+    inc, out = ssl.MemoryBIO(), ssl.MemoryBIO()
+    tls = ctx.wrap_bio(inc, out, server_side=True)
+
+    def flush(step=0):
+        data = out.read()
+        for i in range(0, len(data), step or len(data) or 1):
+            conn.sendall(data[i:i + (step or len(data))])
+            if step:
+                time.sleep(pause)
+
+    def call(fn, *args):
+        while True:
+            try:
+                return fn(*args)
+            except ssl.SSLWantReadError:
+                flush()
+                data = conn.recv(4096)
+                if not data:
+                    raise OSError('the client closed')
+                inc.write(data)
+
+    call(tls.do_handshake)
+    flush()
+    req = b''
+    while b'\r\n\r\n' not in req and len(req) < 4096:
+        req += call(tls.read, 1024)
+    line = req.split(b'\r\n')[0].split()
+    head, body = answer(line[1].decode() if len(line) > 1 else '/')
+    tls.write(head + body)
+    flush(2000)
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument('--cert', required=True)
@@ -73,6 +115,7 @@ def main():
     p.add_argument('--max', default=None)
     p.add_argument('--weak', action='store_true')
     p.add_argument('--silent', action='store_true', help='accept, never speak TLS')
+    p.add_argument('--trickle', type=float, default=0, metavar='SECONDS')
     a = p.parse_args()
 
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
@@ -109,7 +152,10 @@ def main():
             conn.close()
             continue
         try:
-            serve(ctx.wrap_socket(conn, server_side=True))
+            if a.trickle:
+                serve_trickled(conn, ctx, a.trickle)
+            else:
+                serve(ctx.wrap_socket(conn, server_side=True))
         except (ssl.SSLError, OSError) as e:
             print(f'tls_server: {e}', file=sys.stderr, flush=True)
         finally:

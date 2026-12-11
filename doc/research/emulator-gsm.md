@@ -107,7 +107,7 @@ python3 tools/gsmnet/gsmnet.py stop
 - **No GGSN.** osmo-ggsn needs a tun device and `CAP_NET_ADMIN`. `gsmnet.py` skips it when it
   can't make a TUN interface (`gsmnet.tun_error()`: a `TUNSETIFF` on `/dev/net/tun`), so GPRS
   attach works but PDP contexts are rejected, and there is no internet or MMS. This blocks FW89's
-  `gprs-ip` way around the slirp gap ("GPRS IP through a GGSN" below).
+  `gprs-ip` over the Osmocom network ("GPRS IP through a GGSN" below).
 - **One Osmocom network per machine.** The BSC's OML/RSL ports (3002/3003) and the HLR's GSUP port
   (4222) are fixed and bound to all addresses. `gsmnet.py start` checks the fixed ports first and
   refuses to start when another network holds them. On 2026-12-06 the S8.3 spike's network held
@@ -134,10 +134,11 @@ native route works on a host where osmo-ggsn may create `apn0` (root or `CAP_NET
 `/dev/net/tun`); the WAP/MMS services are then still missing.
 
 **GPRS IP through a GGSN (FW89's `gprs-ip`): blocked in this container.** check.sh's `gprs-ip`
-row fetches `https://example.com/` over the built-in cell, whose slirp network closes the host's
-connection when the phone sends a second segment during a download
-([gap](../emu-gaps/2026-12-10-cell-network-closes-host-on-phone-data.md)). The way around it is
-the Osmocom network with osmo-ggsn, whose `apn0` TUN gives the host's own TCP. Checked on
+row fetches `https://example.com/` over the built-in cell, too slow for that server's 15.2 s
+TLS handshake limit (../browser.md, Open; the slirp gap once blamed for it was the browser's own
+close_notify: [closed](../emu-gaps/2026-12-10-cell-network-closes-host-on-phone-data.md)). The
+other way to run it is the Osmocom network with osmo-ggsn, whose `apn0` TUN gives the host's own
+TCP. Checked on
 2026-12-10: `/dev/net/tun` can be made with `mknod`, but `TUNSETIFF` fails with EPERM even as
 root, because the container's capability bounding set (`CapBnd` 0xa80425fb in
 `/proc/self/status`) has no `CAP_NET_ADMIN`, and user and network namespaces are refused. No

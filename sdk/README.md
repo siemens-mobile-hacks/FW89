@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: MIT -->
-# FW89 SDK v0.10
+# FW89 SDK v0.11
 
 The SDK is everything an app in `apps/` may use: the headers in `sdk/include/fw89` and POSIX.
 The build rejects any other include from an app (`tools/check_includes.py`, layer `apps`), so an
@@ -102,7 +102,7 @@ An app may also have a console command of its own for debug builds, `command` in
 | `audio.h` | Playback control on audiod (open, play, pause, stop, seek, state), volume (15 steps on audiod's 0-20), equaliser presets, beeps |
 | `media.h` | The music library (mediad): views (songs, artists, albums, genres, folders, playlists and their songs, the queue), songs and groups with their tags, covers at the theme's sizes, paths; the queue: play a view from a song, play a file, play/pause, next, previous, jump, enqueue (next or last), remove, clear, shuffle, repeat; what is playing (`fw89_media_now`) |
 | `java.h` | Java: a jar's main class on the phone's CLDC 1.1 VM (`fw89_java_run`, `fw89_java_stop`, `fw89_java_status`), what it printed (`fw89_java_output`); `FW89_EV_JAVA` in `bus.h` (every image, doc/java.md) |
-| `tls.h` | A TLS 1.2/1.3 client for a socket of the app's (`fw89_tls_new`, `fw89_tls_open` in steps until the handshake is done, `fw89_tls_read`, `fw89_tls_write`, `fw89_tls_close`), the certificate verified against the phone's root bundle, the host name and the clock, with the reason when it refused (`fw89_tls_error`, `fw89_tls_error_text`); a root to trust until the next start (`fw89_tls_trust`); random bytes (`fw89_tls_random`). On Mbed TLS, with no thread of its own (doc/browser.md) |
+| `tls.h` | A TLS 1.2/1.3 client for a socket of the app's (`fw89_tls_new`, `fw89_tls_open` in steps until the handshake is done, `fw89_tls_read`, `fw89_tls_write`, `fw89_tls_close`), the certificate verified against the phone's root bundle, the host name and the clock, with the reason when it refused (`fw89_tls_error`, `fw89_tls_error_text`); the bytes it has received so far, for a timeout (`fw89_tls_received`); a root to trust until the next start (`fw89_tls_trust`); random bytes (`fw89_tls_random`). On Mbed TLS, with no thread of its own (doc/browser.md) |
 
 ### Where the phone's settings live
 
@@ -164,6 +164,9 @@ something, the major; `sdk/README.md` lists what each version added.
   running app instead of its own (Java: the running MIDlet's name).
 - **0.10** (/data on the phones' own file system, D68): `FW89_NAME_MAX_DATA` is 126 (was 32);
   names on /data fold case; folders cost no flash block of their own.
+- **0.11** (HTTPS over GPRS): `fw89_tls_received` in `tls.h`: the bytes the client has taken
+  from its socket, whole records or not, so that a caller's timeout can count a record still
+  arriving over a slow link as an answer (the browser's 60 s without a byte).
 
 ## The function table
 

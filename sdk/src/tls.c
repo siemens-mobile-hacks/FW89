@@ -52,6 +52,7 @@ struct fw89_tls {
 	struct {
 		int fd;
 		int err; /* errno of the socket call that failed */
+		uint32_t received;
 	} io;
 	char host[MBEDTLS_SSL_MAX_HOST_NAME_LEN];
 	int err;         /* the first failure, a negative errno; 0 while all is well */
@@ -235,6 +236,7 @@ static int tls_recv(void *ctx, unsigned char *buf, size_t len) {
 		t->io.err = errno;
 		return MBEDTLS_ERR_NET_RECV_FAILED;
 	}
+	t->io.received += (uint32_t)n;
 	return (int)n;
 }
 
@@ -555,6 +557,10 @@ void fw89_tls_close(fw89_tls *t) {
 
 enum fw89_tls_error fw89_tls_error(const fw89_tls *t) {
 	return t->error;
+}
+
+uint32_t fw89_tls_received(const fw89_tls *t) {
+	return t->io.received;
 }
 
 void fw89_tls_error_text(const fw89_tls *t, char *buf, size_t len) {

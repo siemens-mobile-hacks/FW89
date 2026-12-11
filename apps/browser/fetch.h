@@ -18,7 +18,7 @@
 #define FETCH_MAX (64u * 1024u)      /* body bytes kept; the rest of a longer page is dropped */
 #define FETCH_HEADERS_MAX 4096       /* bytes of status line and headers read */
 #ifndef FETCH_TIMEOUT_MS
-#define FETCH_TIMEOUT_MS 20000 /* without data for this long: failed */
+#define FETCH_TIMEOUT_MS 60000 /* without a byte for this long: failed */
 #endif
 #define FETCH_STACK_SIZE (32 * 1024) /* getaddrinfo, the socket calls and the TLS handshake */
 
