@@ -6,6 +6,7 @@
  */
 #include <errno.h>
 #include <stddef.h>
+#include <stdio.h>
 
 #include <board.h>
 #include <hal/gpio.h>
@@ -214,13 +215,27 @@ static uint32_t snapshot_values[W2182_DUMP_REGS];
 /* Only once, and only if the chip is powered and out of reset (MM_EN and DIF_RESET high). */
 static void take_snapshot(void) {
 	static bool taken;
-	const uint32_t on = HAL_GPIO_HIGH;
+	const bool mm_en = hal_gpio_get_config(W2182_PIN_MM_EN) & HAL_GPIO_HIGH;
+	const bool released = hal_gpio_get_config(W2182_PIN_RESET) & HAL_GPIO_HIGH;
 
 	if (taken)
 		return;
 	taken = true;
-	if ((hal_gpio_get_config(W2182_PIN_MM_EN) & on) && (hal_gpio_get_config(W2182_PIN_RESET) & on))
-		snapshot_ret = w2182_seq_snapshot(&io, &snapshot_id, snapshot_values);
+	if (!mm_en || !released)
+		return;
+	snapshot_ret = w2182_seq_snapshot(&io, &snapshot_id, snapshot_values);
+	hal_log(HAL_LOG_WARN, "w2182-stock: %d id=0x%08lx regs=%u", snapshot_ret,
+	        (unsigned long)snapshot_id, W2182_DUMP_REGS);
+	/* Also on the console now: after the memory card boot it may not take commands. */
+	for (size_t i = 0; snapshot_ret == 0 && i < W2182_DUMP_REGS; i += 4) {
+		char line[64];
+		size_t len = 0;
+
+		for (size_t j = i; j < i + 4 && j < W2182_DUMP_REGS; j++)
+			len += (size_t)snprintf(line + len, sizeof(line) - len, " %04x=%08lx",
+			        w2182_dump_regs[j], (unsigned long)snapshot_values[j]);
+		hal_log(HAL_LOG_WARN, "w2182-stock:%s", line);
+	}
 }
 
 int hal_w2182_snapshot(const uint16_t **regs, const uint32_t **values, size_t *n, uint32_t *id) {
