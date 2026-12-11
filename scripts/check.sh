@@ -101,6 +101,9 @@ emu_tests() {
 	# The Java VM, in every image (test/emu/<board>/goldens/java-hello.png): it runs a CLDC
 	# program and the hello MIDlet, a failed run is followed by a good one.
 	emu_test java 'el71 s75 s68' '^(java:|FAIL|PASS)' test/emu/java_test.py --no-build
+	# A MIDlet killed from the switcher ends within its grace period, the next one starts with
+	# its own screen, and the free memory comes back; a run that doesn't end is reported stuck.
+	emu_test java-kill 'el71 s75 s68' '^(java-kill|ok|FAIL|PASS)' test/emu/java_kill_test.py --no-build
 	# T3.4 memory card: no card; a directory card (names, checksums, read throughput, hot plug); an
 	# image card (5 MiB write, reboot, read back, fsck.vfat -n); the same with MMC cards in byte and
 	# sector mode (T3.4b, QEMU's eMMC model); the mmci HAL suite with an image card (identification,

@@ -12,6 +12,7 @@
   missing.jar    MissingMIDlet: a method that is in no class of the jar  test/java/midlets/missing
   wake.jar       WakeMIDlet: wake-ups while the event loop waits         test/java/midlets/wake
   busy.jar       BusyMIDlet: a thread that never waits                     test/java/midlets/busy
+  spin.jar       SpinMIDlet: a thread and a destroyApp() that never end    test/java/midlets/spin
   nosuper.jar    NoSuper: a CLDC program whose superclass is in no class of the jar
 
 Each jar comes with a .jad holding the manifest's properties. missing.jar is compiled
@@ -60,6 +61,8 @@ PROGRAMS = (
         'MIDlet-1': 'FW89 Wake, , WakeMIDlet'}),
     ('busy', 'midlets/busy', 'BusyMIDlet', {'MIDlet-Name': 'FW89 Busy',
         'MIDlet-1': 'FW89 Busy, , BusyMIDlet'}),
+    ('spin', 'midlets/spin', 'SpinMIDlet', {'MIDlet-Name': 'FW89 Spin',
+        'MIDlet-1': 'FW89 Spin, , SpinMIDlet'}),
 )
 
 

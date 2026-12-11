@@ -18,7 +18,8 @@ tools/fw89.py build --board BOARD --debug) with test/java's jars, boots it and c
     Java, and Back from its output returns to Files; one whose name is too long to run in place
     is installed into /data/java with its .jad (a shorter name) when asked, and runs from there;
   - a MIDlet whose thread never waits (busy.jar) leaves the phone answering: the status and
-    the UI answer, and powerd keeps its heartbeat (last: it cannot be stopped).
+    the UI answer, and powerd keeps its heartbeat; a stop reaches it (its destroyApp() ends
+    the thread: "BusyMIDlet: stopped").
   - the MIDlet: "fw89 j2me run hello" starts it, its canvas has the screen's size, and the
     phone's screen is test/emu/<board>/goldens/java-hello.png exactly (--update writes it);
     a digit key reaches it (presses 1 on the screen).
@@ -277,8 +278,7 @@ def main():
             ok, log = program('HelloCLDC', True)
             check(ok and 'HelloCLDC: exit 0' in log, 'java: the phone goes on after it')
 
-            # Last: the VM never yields for it, so the run cannot be ended. powerd switches
-            # the phone off when it misses its heartbeat for ten seconds.
+            # powerd switches the phone off when it misses its heartbeat for ten seconds.
             start = mark()
             got = serial('--send', r'fw89 j2me run busy' + r'\n', '--expect', 'j2me: started',
                          '--timeout', '30')
@@ -292,6 +292,12 @@ def main():
                   any(l.startswith('ui-state:') for l in log) and
                   not any('missed its heartbeat' in l for l in log),
                   'java: the phone answers while a MIDlet never waits')
+            start = mark()
+            got = serial('--send', r'fw89 java stop' + r'\n', '--expect', r'java: stop \d+ ms',
+                         '--timeout', '10')
+            log = lines(ROOT / 'build/run' / name / 'serial.log', start)
+            check(got and any('BusyMIDlet: stopped' in l for l in log),
+                  'java: a MIDlet that never waits is stopped')
 
         finally:
             run([PY, 'tools/emu/emu.py', 'stop', name])
