@@ -49,6 +49,9 @@
 #define JAVA_MIDP_DIR         "/rom" /* the image's own read-only files (D68) */
 #define JAVA_MIDP_JAR         JAVA_MIDP_DIR "/midp20.jar" /* FW89's MIDP 2.0 classes */
 #define JAVA_RMS_DIR          JAVA_DIR "/rms" /* a directory per suite, a file per store */
+/* A file per suite, named as its record stores' directory: its options (fw89_java_options_set,
+   read by fw89.midp.Centre, which has the path too): "centre=auto|on|off", "size=WxH". */
+#define JAVA_OPTIONS_DIR      JAVA_DIR "/options"
 #define JAVA_MIDP_MAIN        "fw89.midp.Midp" /* their entry point */
 #define JAVA_HEAP_BYTES       (1024u * 1024u) /* the Java heap of a CLDC program */
 #define JAVA_MIDP_HEAP_BYTES  (6u * 1024u * 1024u) /* of a MIDlet suite: images are int[] */
@@ -141,9 +144,12 @@ void java_frame_reset(void);
    exists, so that the buffer, which outlives the run, does not split the heap's memory once
    it is freed. 0 or -errno (the first flush then tries again). */
 int java_frame_prepare(void);
-/* The writer's side: the w x h ARGB pixels at (x, y) of the screen, as the VM's thread
-   flushes them. Returns the frame's number. */
+/* The writer's side: the w x h ARGB pixels at (x, y) of the window, as the VM's thread
+   flushes them (cut to the window). Returns the frame's number. */
 unsigned java_frame_write(const int *rgb, int offset, int scanlength, int x, int y, int w, int h);
+/* The window the writes go to (D74): w x h at (x, y) of the screen, the rest black. Every run
+   starts with the whole screen. 0, or -EINVAL when it does not fit the screen. */
+int java_frame_window(int x, int y, int w, int h);
 
 /* Starts the daemon's thread (services/init, before the UI; FW89_JAVA builds only). 0 or
    -errno. */

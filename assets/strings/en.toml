@@ -417,6 +417,13 @@ stop_title = "Stop the program?"
 stop_text = "{running} is running. Stop it and start {next}?"
 busy = "Another program is still running"
 stuck = "The last program did not stop. No other can run until it ends; restarting the phone ends it."
+centre = "Centre on screen"
+centre_auto = "Automatic"
+centre_on = "On"
+centre_off = "Off"
+game_size = "Game size"
+no_options = "A CLDC program has no options"
+options_failed = "Could not save the options"
 
 [browser]
 name = "Browser"

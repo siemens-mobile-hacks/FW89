@@ -10,7 +10,7 @@
 
 #include <fw89/fw89.h>
 
-#define FW89_API_COUNT 157
+#define FW89_API_COUNT 159
 
 struct fw89_api {
 	unsigned version; /* FW89_API_VERSION */
@@ -172,6 +172,8 @@ struct fw89_api {
 	void (*fw89_app_set_label)(fw89_app *app, const char *label);
 	uint32_t (*fw89_tls_received)(const fw89_tls *t);
 	long (*fw89_inflate)(void *out, size_t out_len, const void *in, size_t in_len);
+	int (*fw89_java_options_get)(const char *jar, struct fw89_java_options *out);
+	int (*fw89_java_options_set)(const char *jar, const struct fw89_java_options *options);
 };
 
 /* The firmware's table (sdk/src/api_table.c). */
@@ -336,4 +338,6 @@ struct fw89_api {
 		fw89_app_set_label, \
 		fw89_tls_received, \
 		fw89_inflate, \
+		fw89_java_options_get, \
+		fw89_java_options_set, \
 	}

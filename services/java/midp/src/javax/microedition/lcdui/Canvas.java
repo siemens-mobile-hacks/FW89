@@ -79,6 +79,18 @@ public abstract class Canvas extends Displayable {
 		return true;
 	}
 
+	/* The screen's size, or the size the suite's "Centre on screen" option gives (D74): what
+	   paint's Graphics covers, what sizeChanged reports, a GameCanvas' buffer. */
+	public int getWidth() {
+		Display d = Display.instance();
+		return d == null ? super.getWidth() : d.cw;
+	}
+
+	public int getHeight() {
+		Display d = Display.instance();
+		return d == null ? super.getHeight() : d.ch;
+	}
+
 	public void repaint() {
 		repaint(0, 0, getWidth(), getHeight());
 	}
@@ -94,7 +106,8 @@ public abstract class Canvas extends Displayable {
 	}
 
 	public void setFullScreenMode(boolean mode) {
-		/* Always the whole screen (doc/java.md): nothing changes but the MIDlet is told. */
+		/* The canvas has the same size in both modes (D74): nothing changes but the MIDlet is
+		   told. */
 		sizeChanged(getWidth(), getHeight());
 	}
 

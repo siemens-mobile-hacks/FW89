@@ -18,8 +18,12 @@ public final class Native {
 
 	public static native int screenWidth();
 	public static native int screenHeight();
-	/* The w x h pixels of rgb (offset, scanlength per line) go to the screen at (x, y). */
+	/* The w x h pixels of rgb (offset: the first one's index, scanlength per line) go to (x, y)
+	   of the window, cut to it. */
 	public static native void flush(int[] rgb, int offset, int scanlength, int x, int y, int w, int h);
+	/* The window of the screen the flushes go to (D74: a game centred at its size): w x h at
+	   (x, y), the rest of the screen black. A run starts with the whole screen. */
+	public static native void window(int x, int y, int w, int h);
 
 	/* Event types (ev[0]). */
 	public static final int EV_PRESS = 1, EV_RELEASE = 2, EV_REPEAT = 3, EV_EXIT = 4;
@@ -61,7 +65,9 @@ public final class Native {
 	/* playTone(): a MIDI note 0-127, ms, volume -1..100. */
 	public static native void playTone(int note, int ms, int volume);
 
-	/* The phones the jar was written for (services/java/src/keyscan.h's bits), or -errno. */
+	/* The phones the jar was written for (services/java/src/keyscan.h's bits, SCAN_SCREEN_SIZE
+	   among them), or -errno. */
+	public static final int SCAN_SCREEN_SIZE = 0x100;
 	public static native int keyScan(String jarPath);
 
 	/* jpegDecode(): with pixels null, size gets the width and height; otherwise pixels gets the

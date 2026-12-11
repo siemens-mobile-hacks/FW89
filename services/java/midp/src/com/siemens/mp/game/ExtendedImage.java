@@ -82,10 +82,12 @@ public class ExtendedImage {
 		if (d == null)
 			return;
 		int x0 = Math.max(x, 0), y0 = Math.max(y, 0);
-		int x1 = Math.min(x + img.w, d.sw), y1 = Math.min(y + img.h, d.sh);
+		int x1 = Math.min(x + img.w, d.cw), y1 = Math.min(y + img.h, d.ch);
 		if (x0 >= x1 || y0 >= y1)
 			return;
 		synchronized (d.lock) {
+			if (x0 == 0 && y0 == 0)
+				d.covered(x1, y1);
 			d.blitToScreen(img, x0 - x, y0 - y, x1 - x0, y1 - y0, x0, y0);
 			d.flushLocked(x0, y0, x1 - x0, y1 - y0);
 		}

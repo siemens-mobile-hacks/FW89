@@ -9,6 +9,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.io.PrintStream;
+import java.util.Arrays;
 import java.util.Vector;
 
 import javax.microedition.lcdui.Canvas;
@@ -72,6 +73,7 @@ public final class MidpTest {
 		midp2();
 		files();
 		midlet(args[1]);
+		centring();
 		siemens();
 		if (failures != 0)
 			System.exit(1);
@@ -1226,6 +1228,173 @@ public final class MidpTest {
 		        Integer.toHexString(shot[7 * d.sw + 7]));
 		d.setCurrent(form);
 		out.println("ok forms (host)");
+	}
+
+	/* A canvas that draws fill from (0, 0) (w x h) in its colour and marks (0, 0) red; it
+	   never asks for its size. It counts its keys. */
+	static final class Painter extends Canvas {
+		int w, h, color = 0x2060c0, keys;
+		Painter(int w, int h) {
+			this.w = w;
+			this.h = h;
+		}
+		protected void paint(Graphics g) {
+			g.setColor(color);
+			g.fillRect(0, 0, w, h);
+			g.setColor(0xff0000);
+			g.fillRect(0, 0, 2, 2);
+		}
+		protected void keyPressed(int keyCode) {
+			keys++;
+			color = 0x20a040;
+			repaint();
+		}
+	}
+
+	private static int frame(int x, int y) {
+		return Native.frame[y * Native.SCREEN_W + x];
+	}
+
+	private static String win(Display d) {
+		int[] w = d.window();
+		return w[0] + "," + w[1] + " " + w[2] + "x" + w[3];
+	}
+
+	/* D74: where a canvas goes on the screen (fw89.midp.Centre). */
+	private static void centring() {
+		int[] o = Centre.parse(null);
+		check("centre defaults", o[0] == Centre.AUTO && o[1] == 132 && o[2] == 176);
+		o = Centre.parse("centre=on\nsize=176x220\n");
+		check("centre options on", o[0] == Centre.ON && o[1] == 176 && o[2] == 220);
+		o = Centre.parse("centre=off\nsize=12\n");
+		check("centre options off, bad size", o[0] == Centre.OFF && o[1] == 132 && o[2] == 176);
+		check("size of a full frame", Arrays.equals(Centre.match(132, 176, 240, 320), new int[] {132, 176}) &&
+		        Arrays.equals(Centre.match(129, 173, 240, 320), new int[] {132, 176}) &&
+		        Arrays.equals(Centre.match(176, 204, 240, 320), new int[] {176, 208}) &&
+		        Arrays.equals(Centre.match(101, 64, 240, 320), new int[] {101, 64}) &&
+		        Arrays.equals(Centre.match(240, 320, 240, 320), new int[] {240, 320}));
+		check("no size for a part of a frame", Centre.match(133, 176, 240, 320) == null &&
+		        Centre.match(60, 60, 240, 320) == null && Centre.match(132, 100, 240, 320) == null);
+		/* What is drawn is cut to the canvas first: on the S75 a 176x208 frame covers 132x176. */
+		check("the S75's sizes", Arrays.equals(Centre.match(132, 176, 132, 176), new int[] {132, 176}) &&
+		        Arrays.equals(Centre.match(101, 80, 132, 176), new int[] {101, 80}) &&
+		        Arrays.equals(Centre.match(128, 128, 132, 176), new int[] {128, 128}));
+
+		/* Automatic: drawn from the top left until the first full frame, then centred. */
+		Display.install(new Display());
+		Display d = Display.instance();
+		d.centre(Centre.AUTO, 132, 176);
+		Painter p = new Painter(60, 40);
+		d.setCurrent(p);
+		d.runWork();
+		check("auto: no full frame yet", win(d).equals("0,0 240x320") && frame(0, 0) == 0xff0000,
+		        win(d));
+		check("auto: the canvas keeps the screen's size", p.getWidth() == 240 && p.getHeight() == 320);
+		p.w = 132;
+		p.h = 176;
+		p.repaint();
+		d.runWork();
+		check("auto: centred at the first full frame", win(d).equals("54,72 132x176"), win(d));
+		check("auto: the game's top left", frame(54, 72) == 0xff0000 && frame(56, 74) == 0x2060c0,
+		        Integer.toHexString(frame(54, 72)));
+		check("auto: its bottom right", frame(185, 247) == 0x2060c0);
+		check("auto: black around it", frame(53, 72) == 0 && frame(54, 71) == 0 && frame(186, 247) == 0 &&
+		        frame(185, 248) == 0 && frame(0, 0) == 0 && frame(239, 319) == 0);
+		/* Keys carry no position: they reach the centred canvas, whose next frame is centred. */
+		d.handleEvent(1, Canvas.KEY_NUM5);
+		d.runWork();
+		check("auto: a key reaches the centred canvas", p.keys == 1 && frame(100, 100) == 0x20a040 &&
+		        frame(53, 100) == 0, Integer.toHexString(frame(100, 100)));
+		/* Something beyond the game's size that is no full frame does not move it. */
+		p.w = 150;
+		p.repaint();
+		d.runWork();
+		check("auto: overflow does not move it", win(d).equals("54,72 132x176"), win(d));
+		/* A larger full frame does, once; a smaller one never. */
+		p.w = 176;
+		p.h = 208;
+		p.repaint();
+		d.runWork();
+		check("auto: a larger full frame", win(d).equals("32,56 176x208") && frame(32, 56) == 0xff0000,
+		        win(d));
+		p.w = 128;
+		p.h = 128;
+		p.repaint();
+		d.runWork();
+		check("auto: never smaller", win(d).equals("32,56 176x208"), win(d));
+		/* The other screens have the whole screen, and the canvas its window again. */
+		Form f = new Form("form");
+		d.setCurrent(f);
+		d.runWork();
+		check("auto: a form has the whole screen", win(d).equals("0,0 240x320"), win(d));
+		d.setCurrent(p);
+		d.runWork();
+		check("auto: back to the canvas", win(d).equals("32,56 176x208"), win(d));
+		/* The commands' menu opens inside the game. */
+		p.addCommand(new Command("One", Command.SCREEN, 1));
+		p.addCommand(new Command("Two", Command.SCREEN, 2));
+		d.runWork();
+		d.handleEvent(1, fw89.midp.Keys.softLeft());
+		d.runWork();
+		check("auto: the menu inside the game", frame(31, 160) == 0 && frame(208, 160) == 0 &&
+		        frame(120, 188) != 0x2060c0, Integer.toHexString(frame(120, 188)));
+		d.handleEvent(1, fw89.midp.Keys.softRight());
+		d.runWork();
+
+		/* A GameCanvas: its buffer's full frame counts. */
+		Display.install(new Display());
+		d = Display.instance();
+		d.centre(Centre.AUTO, 132, 176);
+		GameCanvas game = new GameCanvas(false) {
+		};
+		d.setCurrent(game);
+		d.runWork();
+		Graphics gg = game.getGraphics();
+		gg.setColor(0x804020);
+		gg.fillRect(0, 0, 128, 128);
+		game.flushGraphics();
+		check("auto: a game canvas centred", win(d).equals("56,96 128x128") && frame(56, 96) == 0x804020 &&
+		        frame(55, 96) == 0 && frame(184, 96) == 0, win(d));
+		d.handleEvent(1, Canvas.KEY_NUM2);
+		check("auto: key states on a centred game canvas",
+		        (game.getKeyStates() & GameCanvas.UP_PRESSED) != 0);
+
+		/* On: the canvas is the chosen size, which it is told. */
+		Display.install(new Display());
+		d = Display.instance();
+		d.centre(Centre.ON, 128, 160);
+		p = new Painter(500, 500);
+		check("on: the size told", p.getWidth() == 128 && p.getHeight() == 160);
+		d.setCurrent(p);
+		d.runWork();
+		check("on: centred from the first frame", win(d).equals("56,80 128x160") &&
+		        frame(56, 80) == 0xff0000 && frame(183, 239) == 0x2060c0 && frame(184, 239) == 0 &&
+		        frame(183, 240) == 0, win(d));
+		GameCanvas sized = new GameCanvas(true) {
+		};
+		check("on: a game canvas's buffer", sized.getWidth() == 128 && sized.getHeight() == 160);
+		Display.install(new Display());
+		d = Display.instance();
+		d.centre(Centre.ON, 176, 220);
+		check("on: a size the screen holds", d.cw == 176 && d.ch == 220);
+		d.centre(Centre.ON, 300, 220);
+		check("on: a size larger than the screen is the screen", d.cw == 240 && d.ch == 320);
+
+		/* Off: the whole screen, as before; a partial repaint puts its own pixels. */
+		Display.install(new Display());
+		d = Display.instance();
+		d.centre(Centre.OFF, 132, 176);
+		p = new Painter(132, 176);
+		d.setCurrent(p);
+		d.runWork();
+		check("off: the whole screen", win(d).equals("0,0 240x320") && frame(0, 0) == 0xff0000 &&
+		        frame(140, 0) != 0x2060c0, win(d));
+		p.color = 0x123456;
+		p.repaint(10, 20, 5, 5);
+		d.runWork();
+		check("a partial repaint flushes its own pixels", Native.lastFlush[4] == 20 * 240 + 10 &&
+		        frame(10, 20) == 0x123456 && frame(30, 30) == 0x2060c0,
+		        Native.lastFlush[4] + " " + Integer.toHexString(frame(10, 20)));
 	}
 
 	private static void sleep(long ms) {

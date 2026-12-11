@@ -30,9 +30,29 @@ public final class Native {
 	}
 
 	public static int[] lastFlush;
+	/* The screen as the phone's frame buffer holds it (javad's frame.c): flushes go into the
+	   window, which starts as the whole screen; a new window makes the rest black. */
+	public static final int[] frame = new int[SCREEN_W * SCREEN_H];
+	public static int[] lastWindow = {0, 0, SCREEN_W, SCREEN_H};
 
 	public static void flush(int[] rgb, int offset, int scanlength, int x, int y, int w, int h) {
-		lastFlush = new int[] {x, y, w, h};
+		lastFlush = new int[] {x, y, w, h, offset};
+		int[] win = lastWindow;
+		for (int yy = Math.max(y, 0); yy < Math.min(y + h, win[3]); yy++)
+			for (int xx = Math.max(x, 0); xx < Math.min(x + w, win[2]); xx++)
+				frame[(yy + win[1]) * SCREEN_W + xx + win[0]] =
+				        rgb[offset + (yy - y) * scanlength + xx - x] & 0xffffff;
+	}
+
+	public static void window(int x, int y, int w, int h) {
+		int[] win = {x, y, w, h};
+		if (java.util.Arrays.equals(win, lastWindow))
+			return;
+		lastWindow = win;
+		for (int yy = 0; yy < SCREEN_H; yy++)
+			for (int xx = 0; xx < SCREEN_W; xx++)
+				if (xx < x || yy < y || xx >= x + w || yy >= y + h)
+					frame[yy * SCREEN_W + xx] = 0;
 	}
 
 	public static final int EV_PRESS = 1, EV_RELEASE = 2, EV_REPEAT = 3, EV_EXIT = 4;
@@ -196,9 +216,13 @@ public final class Native {
 		tones++;
 	}
 
-	/* The host has no jar scan: as the phone's for a jar that names nothing. */
+	/* The host has no jar scan: as the phone's for a jar that names nothing, unless the test
+	   sets the bits. */
+	public static final int SCAN_SCREEN_SIZE = 0x100;
+	public static int scanBits;
+
 	public static int keyScan(String jarPath) {
-		return 0;
+		return scanBits;
 	}
 
 	/* The phone's tjpgd here is the JDK's decoder, which also takes progressive JPEGs. */

@@ -18,12 +18,15 @@ public class Graphics {
 
 	int[] px;
 	int scan;    /* pixels per line of px */
-	public int bw, bh;  /* the bounds: the image's size, the screen's for a Canvas */
+	public int bw, bh;  /* the bounds: the image's size, the canvas's for a Canvas (D74) */
 	int clipX, clipY, clipW, clipH;
 	int transX, transY;
 	int argb = 0xff000000;
 	boolean gray;
 	Image owner; /* the mutable image drawn into, or null for the screen */
+	/* The display that learns a game's size from what covers its canvas from (0, 0)
+	   (D74, Centre.AUTO), or null. */
+	Display tracker;
 	Font font = Font.getDefaultFont();
 	int stroke = SOLID;
 
@@ -222,6 +225,8 @@ public class Graphics {
 		int yb = Math.min(y + height + transY, clipY + clipH);
 		if (xa >= xb || ya >= yb)
 			return;
+		if (tracker != null && xa == 0 && ya == 0)
+			tracker.covered(xb, yb);
 		int a = argb >>> 24;
 		if (a == 255) {
 			for (int yy = ya; yy < yb; yy++) {
@@ -420,6 +425,8 @@ public class Graphics {
 		int yb = Math.min(dy + height + transY, clipY + clipH);
 		if (xa >= xb || ya >= yb)
 			return;
+		if (tracker != null && xa == 0 && ya == 0)
+			tracker.covered(xb, yb);
 		if (alpha && owner != null)
 			owner.alpha = true;
 		for (int y = ya; y < yb; y++) {
@@ -489,6 +496,8 @@ public class Graphics {
 		int xb = Math.min(x + dw + transX, clipX + clipW), yb = Math.min(y + dh + transY, clipY + clipH);
 		if (xa >= xb || ya >= yb)
 			return;
+		if (tracker != null && xa == 0 && ya == 0)
+			tracker.covered(xb, yb);
 		if (src.alpha && owner != null)
 			owner.alpha = true;
 		/* The source pixel of destination (u, v) in the region: s = base + u * du + v * dv. */

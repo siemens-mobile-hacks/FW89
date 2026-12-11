@@ -71,3 +71,25 @@ int fw89_java_frame_size(int *w, int *h);
 int fw89_java_frame(uint16_t *dst, int stride);
 /* A key for the MIDlet: the screen in front passes every key of a running MIDlet. */
 int fw89_java_key(const struct fw89_key *key);
+
+/* Where a MIDlet suite's canvas goes on the screen (doc/decisions.md D74). */
+enum fw89_java_centre {
+	FW89_JAVA_CENTRE_AUTO = 0, /* a suite that never asks for the canvas's size is centred at
+	                              the size it draws; one that asks has the whole screen */
+	FW89_JAVA_CENTRE_ON,       /* the canvas is w x h (getWidth, getHeight), centred */
+	FW89_JAVA_CENTRE_OFF,      /* the whole screen, drawn from the top left */
+};
+
+struct fw89_java_options {
+	uint8_t centre;  /* enum fw89_java_centre */
+	uint16_t w, h;   /* the canvas of FW89_JAVA_CENTRE_ON: 132 x 176 unless set */
+};
+
+/*
+ * A suite's options, kept per suite in /data/java and read when it starts: jar is its name or
+ * path, with ".jar" or without (the file name counts, as for its record stores). get gives
+ * the defaults (FW89_JAVA_CENTRE_AUTO, 132 x 176) when none were set. 0, or -EINVAL (a bad name
+ * or value), or the error of the save.
+ */
+int fw89_java_options_get(const char *jar, struct fw89_java_options *out);
+int fw89_java_options_set(const char *jar, const struct fw89_java_options *options);

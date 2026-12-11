@@ -6,6 +6,7 @@ import java.util.Vector;
 import javax.microedition.lcdui.game.GameCanvas;
 import javax.microedition.midlet.MIDlet;
 
+import fw89.midp.Centre;
 import fw89.midp.Native;
 import fw89.midp.Keys;
 
@@ -15,6 +16,11 @@ import fw89.midp.Keys;
  * was repainted and hands the keys on. The event loop's calls (install, instance, hasWork,
  * runWork, waitTime, handleEvent) are public for it; a MIDlet has no use for them. Other threads ask for repaints, queue runnables
  * (callSerially) or change the current screen; the lock keeps paints and flushes whole.
+ *
+ * A canvas is drawn at the top left of the buffer in its own coordinates and shown in a
+ * window of the screen (D74, fw89.midp.Centre): its size centred, or the whole screen. The
+ * other screens (forms, lists, alerts) always have the whole screen. Keys carry no position,
+ * so they need no offset; FW89's phones have no pointer (Canvas.hasPointerEvents()).
  */
 public class Display {
 	public static final int COLOR_BACKGROUND = 0;
@@ -46,11 +52,68 @@ public class Display {
 	private Displayable menuFor;
 	Thread loopThread;
 	public final Object lock = this; /* public for the game package: GameCanvas flushes */
+	/* A canvas's size: the screen's, or the size Centre.ON gives (getWidth, getHeight). */
+	public int cw, ch;
+	private int centring = Centre.OFF;
+	/* Centre.AUTO: the game's size its full frames showed, 0 before the first. */
+	private int gameW, gameH;
+	/* The window given to Native.window: where the buffer's top left goes, and its size. */
+	private int winX, winY, winW, winH;
 
 	public Display() {
 		sw = Native.screenWidth();
 		sh = Native.screenHeight();
 		screen = new int[sw * sh];
+		cw = winW = sw;
+		ch = winH = sh;
+		Native.window(0, 0, sw, sh);
+	}
+
+	/* How the suite's canvases are placed (Midp, before the MIDlet exists): Centre.AUTO for
+	   a suite that does not ask for its size, Centre.ON at w x h, or Centre.OFF. A size the
+	   screen does not hold is the whole screen. */
+	public void centre(int mode, int w, int h) {
+		synchronized (lock) {
+			centring = mode;
+			gameW = gameH = 0;
+			cw = sw;
+			ch = sh;
+			if (mode == Centre.ON && w > 0 && h > 0 && w <= sw && h <= sh) {
+				cw = w;
+				ch = h;
+			} else if (mode == Centre.ON) {
+				centring = Centre.OFF;
+			}
+		}
+	}
+
+	/* Centre.AUTO: something drawn on a canvas covers it from (0, 0) to (w, h) (public for
+	   the Siemens API's ExtendedImage, which draws on the screen itself). */
+	public void covered(int w, int h) {
+		if (centring != Centre.AUTO)
+			return;
+		int[] size = Centre.match(w, h, sw, sh);
+		if (size != null && size[0] >= gameW && size[1] >= gameH &&
+		        (size[0] != gameW || size[1] != gameH)) {
+			gameW = size[0];
+			gameH = size[1];
+			System.out.println("MIDP: game size " + gameW + "x" + gameH);
+		}
+	}
+
+	/* A Graphics drawing on the current canvas (the screen's buffer, or a GameCanvas' own):
+	   with Centre.AUTO, its full frames tell the game's size. */
+	public void track(Graphics g) {
+		g.tracker = centring == Centre.AUTO ? this : null;
+	}
+
+	/* The size of the window: the canvas's, the game's found so far, or the screen's. */
+	private int windowWidth(boolean canvas) {
+		return !canvas ? sw : centring == Centre.AUTO && gameW > 0 ? gameW : cw;
+	}
+
+	private int windowHeight(boolean canvas) {
+		return !canvas ? sh : centring == Centre.AUTO && gameW > 0 ? gameH : ch;
 	}
 
 	public static Display getDisplay(MIDlet m) {
@@ -317,11 +380,15 @@ public class Display {
 		synchronized (lock) {
 			if (target == null || target != current)
 				return;
-			Graphics g = new Graphics(screen, sw, sw, sh);
+			boolean canvas = target instanceof Canvas;
+			Graphics g = canvas ? new Graphics(screen, sw, cw, ch) : new Graphics(screen, sw, sw, sh);
 			g.setClip(x, y, w, h);
+			if (canvas)
+				track(g);
 			target.paintInto(g);
+			g.tracker = null;
 			if (menuOpen)
-				drawMenu(g);
+				drawMenu(g, windowWidth(canvas), windowHeight(canvas));
 			flushLocked(x, y, w, h);
 		}
 	}
@@ -329,13 +396,38 @@ public class Display {
 	/* Part of an image onto the screen's buffer (a GameCanvas' buffer, which the event loop
 	   never paints): GameCanvas.flushGraphics follows with flushLocked. */
 	public void blitToScreen(Image img, int sx, int sy, int width, int height, int x, int y) {
-		Graphics g = new Graphics(screen, sw, sw, sh);
+		Graphics g = new Graphics(screen, sw, cw, ch);
 		g.setClip(x, y, width, height);
 		img.blitRegionTo(g, sx, sy, width, height, x, y);
 	}
 
+	/* Puts a region of the buffer on the screen, through the window of the current screen;
+	   a window that changed (a canvas came, or its game's size was found) is put whole. */
 	public void flushLocked(int x, int y, int w, int h) {
-		Native.flush(screen, 0, sw, x, y, w, h);
+		boolean canvas = current instanceof Canvas;
+		int ww = windowWidth(canvas), wh = windowHeight(canvas);
+		int wx = (sw - ww) / 2, wy = (sh - wh) / 2;
+		if (wx != winX || wy != winY || ww != winW || wh != winH) {
+			winX = wx;
+			winY = wy;
+			winW = ww;
+			winH = wh;
+			Native.window(wx, wy, ww, wh);
+			x = y = 0;
+			w = ww;
+			h = wh;
+		}
+		int x0 = Math.max(x, 0), y0 = Math.max(y, 0);
+		int x1 = Math.min(x + w, ww), y1 = Math.min(y + h, wh);
+		if (x0 < x1 && y0 < y1)
+			Native.flush(screen, y0 * sw + x0, sw, x0, y0, x1 - x0, y1 - y0);
+	}
+
+	/* Where the buffer's top left is on the screen and the window's size (the host test). */
+	public int[] window() {
+		synchronized (lock) {
+			return new int[] {winX, winY, winW, winH};
+		}
 	}
 
 	static void serviceRepaintsStatic() {
@@ -351,9 +443,9 @@ public class Display {
 
 	void copyArea(int sx, int sy, int width, int height, int ax, int ay, int anchor) {
 		synchronized (lock) {
-			Graphics g = new Graphics(screen, sw, sw, sh);
+			Graphics g = new Graphics(screen, sw, cw, ch);
 			g.copyArea(sx, sy, width, height, ax, ay, anchor);
-			flushLocked(0, 0, sw, sh);
+			flushLocked(0, 0, cw, ch);
 		}
 	}
 
@@ -433,16 +525,18 @@ public class Display {
 		}
 	}
 
-	/* The menu over the current screen: a box in the middle with the commands' labels. */
-	private void drawMenu(Graphics g) {
+	/* The menu over the current screen: a box in the middle of its window (mw x mh) with the
+	   commands' labels. */
+	private void drawMenu(Graphics g, int mw, int mh) {
 		int n = menuCommands == null ? 0 : menuCommands.size();
 		Font f = Font.getDefaultFont();
 		int w = 0;
 		for (int i = 0; i < n; i++)
 			w = Math.max(w, f.stringWidth(((Command)menuCommands.elementAt(i)).label));
-		w = Math.min(sw - 8, w + 16);
-		int h = Math.min(sh - 8, n * f.getHeight() + 8);
-		int x0 = (sw - w) / 2, y0 = (sh - h) / 2;
+		w = Math.min(mw - 8, w + 16);
+		int h = Math.min(mh - 8, n * f.getHeight() + 8);
+		int x0 = (mw - w) / 2, y0 = (mh - h) / 2;
+		g.setClip(0, 0, mw, mh);
 		g.setColor(0xffffff);
 		g.fillRect(x0 + 2, y0 + 2, w, h);
 		g.setColor(0x000000);

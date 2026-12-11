@@ -3,8 +3,10 @@
  * Which phones a MIDlet suite was written for, from its classes (doc/java.md, "Key codes"):
  * the key codes its code compares with (the int constants it pushes or switches on) and the
  * vendor packages its constant pools name. fw89.midp.Keys picks the suite's key codes from
- * this. Runs on the VM's thread before the MIDlet is made; reads the jar's central directory
- * and inflates one class at a time.
+ * this. It also tells whether the suite asks a canvas for its size (D74, fw89.midp.Centre):
+ * the getWidth() and getHeight() its constant pools refer to, on a class of the jar resolved
+ * through the jar's superclasses. Runs on the VM's thread before the MIDlet is made; reads
+ * the jar's central directory and inflates one class at a time.
  */
 #include <errno.h>
 #include <fcntl.h>
@@ -125,6 +127,130 @@ static void scan_code(struct seen *s, const uint8_t *code, uint32_t len) {
 	}
 }
 
+/* Class names: each class of the jar with its superclass ("" for none) at the same index, and
+   the classes whose getWidth() or getHeight() the jar calls. */
+struct names {
+	char **v;
+	unsigned n, cap;
+};
+
+struct scan {
+	struct seen keys;
+	int bits;
+	struct names classes, supers, sized;
+	bool short_of_memory;
+};
+
+static void names_add(struct scan *s, struct names *l, const uint8_t *name, unsigned len, bool unique) {
+	if (unique) {
+		for (unsigned i = 0; i < l->n; i++)
+			if (strlen(l->v[i]) == len && memcmp(l->v[i], name, len) == 0)
+				return;
+	}
+	if (l->n == l->cap) {
+		unsigned cap = l->cap ? l->cap * 2 : 32;
+		char **v = realloc(l->v, cap * sizeof(*v));
+		if (!v) {
+			s->short_of_memory = true;
+			return;
+		}
+		l->v = v;
+		l->cap = cap;
+	}
+	char *c = malloc(len + 1);
+	if (!c) {
+		s->short_of_memory = true;
+		return;
+	}
+	memcpy(c, name, len);
+	c[len] = 0;
+	l->v[l->n++] = c;
+}
+
+static void names_free(struct names *l) {
+	for (unsigned i = 0; i < l->n; i++)
+		free(l->v[i]);
+	free(l->v);
+}
+
+/* The bytes of constant i if it has the tag, or NULL. at[] holds each constant's offset. */
+static const uint8_t *constant_at(const uint8_t *c, const uint32_t *at, unsigned n, unsigned i,
+        uint8_t tag) {
+	return i > 0 && i < n && at[i] && c[at[i]] == tag ? c + at[i] : NULL;
+}
+
+static const uint8_t *utf8_at(const uint8_t *c, const uint32_t *at, unsigned n, unsigned i,
+        unsigned *len) {
+	const uint8_t *e = constant_at(c, at, n, i, 1);
+	if (!e)
+		return NULL;
+	*len = be16(e + 1);
+	return e + 3;
+}
+
+static const uint8_t *class_at(const uint8_t *c, const uint32_t *at, unsigned n, unsigned i,
+        unsigned *len) {
+	const uint8_t *e = constant_at(c, at, n, i, 7);
+	return e ? utf8_at(c, at, n, be16(e + 1), len) : NULL;
+}
+
+static bool utf8_is(const uint8_t *s, unsigned len, const char *want) {
+	return s && strlen(want) == len && memcmp(s, want, len) == 0;
+}
+
+/* The class's name and superclass, and the classes of the getWidth()I and getHeight()I its
+   method references name. */
+static void scan_names(struct scan *s, const uint8_t *c, const uint32_t *at, unsigned n,
+        size_t pos) {
+	unsigned len, slen;
+	const uint8_t *self = class_at(c, at, n, be16(c + pos + 2), &len);
+	const uint8_t *super = class_at(c, at, n, be16(c + pos + 4), &slen);
+	if (self) {
+		names_add(s, &s->classes, self, len, false);
+		names_add(s, &s->supers, super ? super : (const uint8_t *)"", super ? slen : 0, false);
+		if (s->classes.n != s->supers.n)
+			s->short_of_memory = true;
+	}
+	for (unsigned i = 1; i < n; i++) {
+		const uint8_t *ref = constant_at(c, at, n, i, 10);
+		if (!ref)
+			continue;
+		const uint8_t *nat = constant_at(c, at, n, be16(ref + 3), 12);
+		if (!nat)
+			continue;
+		unsigned nlen, dlen;
+		const uint8_t *name = utf8_at(c, at, n, be16(nat + 1), &nlen);
+		const uint8_t *desc = utf8_at(c, at, n, be16(nat + 3), &dlen);
+		if (!utf8_is(desc, dlen, "()I") ||
+		        !(utf8_is(name, nlen, "getWidth") || utf8_is(name, nlen, "getHeight")))
+			continue;
+		const uint8_t *cls = class_at(c, at, n, be16(ref + 1), &len);
+		if (cls)
+			names_add(s, &s->sized, cls, len, true);
+	}
+}
+
+static const char *const SCREEN_CLASSES[] = {
+        "javax/microedition/lcdui/Displayable", "javax/microedition/lcdui/Canvas",
+        "javax/microedition/lcdui/game/GameCanvas", "com/nokia/mid/ui/FullCanvas",
+        "com/siemens/mp/color_game/GameCanvas",
+};
+
+/* Whether the class is one of SCREEN_CLASSES or extends one through the jar's classes. */
+static bool is_screen(const struct scan *s, const char *name) {
+	for (int depth = 0; name && name[0] && depth < 32; depth++) {
+		for (size_t k = 0; k < sizeof(SCREEN_CLASSES) / sizeof(SCREEN_CLASSES[0]); k++)
+			if (strcmp(name, SCREEN_CLASSES[k]) == 0)
+				return true;
+		const char *next = NULL;
+		for (unsigned i = 0; i < s->classes.n && !next; i++)
+			if (strcmp(s->classes.v[i], name) == 0)
+				next = s->supers.v[i];
+		name = next;
+	}
+	return false;
+}
+
 static const struct {
 	const char *prefix;
 	int bit;
@@ -136,31 +262,40 @@ static const struct {
 
 /* One class file: its constant pool's vendor names and its methods' code. False if it is not
    one. */
-static bool scan_class(struct seen *s, int *bits, const uint8_t *c, size_t len) {
+static bool scan_class(struct scan *sc, const uint8_t *c, size_t len) {
 	if (len < 10 || be32(c) != (int32_t)0xcafebabe)
 		return false;
+	struct seen *s = &sc->keys;
+	int *bits = &sc->bits;
 	unsigned n = be16(c + 8);
 	size_t pos = 10;
+	uint32_t *at = calloc(n ? n : 1, sizeof(*at));
+	if (!at) {
+		sc->short_of_memory = true;
+		return false;
+	}
+	bool ok = false;
 	/* Indices of the "Code" Utf8 entries (one in practice). */
 	unsigned code_index = 0;
 	for (unsigned i = 1; i < n; i++) {
 		if (pos >= len)
-			return false;
+			goto out;
+		at[i] = (uint32_t)pos;
 		uint8_t tag = c[pos];
 		if (tag == 1) {
 			if (pos + 3 > len)
-				return false;
+				goto out;
 			unsigned l = be16(c + pos + 1);
 			const uint8_t *str = c + pos + 3;
 			if (pos + 3 + l > len)
-				return false;
+				goto out;
 			if (l == 4 && memcmp(str, "Code", 4) == 0)
 				code_index = i;
 			for (size_t v = 0; v < sizeof(VENDORS) / sizeof(VENDORS[0]); v++) {
 				size_t pl = strlen(VENDORS[v].prefix);
 				/* A class name, or a descriptor naming it ("Lcom/nokia/..."). */
-				for (unsigned at = 0; at + pl <= l; at++) {
-					if ((at == 0 || str[at - 1] == 'L') && memcmp(str + at, VENDORS[v].prefix, pl) == 0) {
+				for (unsigned k = 0; k + pl <= l; k++) {
+					if ((k == 0 || str[k - 1] == 'L') && memcmp(str + k, VENDORS[v].prefix, pl) == 0) {
 						*bits |= VENDORS[v].bit;
 						break;
 					}
@@ -177,30 +312,31 @@ static bool scan_class(struct seen *s, int *bits, const uint8_t *c, size_t len) 
 		} else if (tag == 3 || tag == 4 || (tag >= 9 && tag <= 12) || tag == 18) {
 			pos += 5;
 		} else {
-			return false;
+			goto out;
 		}
 	}
 	if (pos + 8 > len)
-		return false;
+		goto out;
+	scan_names(sc, c, at, n, pos);
 	pos += 6;
 	pos += 2 + 2u * be16(c + pos);
 	for (int is_method = 0; is_method < 2; is_method++) {
 		if (pos + 2 > len)
-			return false;
+			goto out;
 		unsigned count = be16(c + pos);
 		pos += 2;
 		for (unsigned m = 0; m < count; m++) {
 			if (pos + 8 > len)
-				return false;
+				goto out;
 			unsigned na = be16(c + pos + 6);
 			pos += 8;
 			for (unsigned a = 0; a < na; a++) {
 				if (pos + 6 > len)
-					return false;
+					goto out;
 				unsigned name = be16(c + pos);
 				uint32_t alen = (uint32_t)be32(c + pos + 2);
 				if (alen > len - pos - 6)
-					return false;
+					goto out;
 				if (is_method && name == code_index && code_index && alen >= 8) {
 					uint32_t clen = (uint32_t)be32(c + pos + 10);
 					if (clen <= alen - 8)
@@ -210,7 +346,10 @@ static bool scan_class(struct seen *s, int *bits, const uint8_t *c, size_t len) 
 			}
 		}
 	}
-	return true;
+	ok = true;
+out:
+	free(at);
+	return ok;
 }
 
 int java_keyscan(const char *path) {
@@ -219,8 +358,7 @@ int java_keyscan(const char *path) {
 	if (fd < 0)
 		return -errno;
 	long size = lseek(fd, 0, SEEK_END);
-	int bits = 0;
-	struct seen s = {0};
+	struct scan sc = {0};
 	uint8_t *dir = NULL;
 
 	/* The end of the central directory: its record is within the last 22 + comment bytes;
@@ -261,14 +399,16 @@ int java_keyscan(const char *path) {
 		if (!read_at(fd, local, lh, sizeof(lh)) || le32(lh) != 0x04034b50)
 			continue;
 		uint8_t *raw = malloc(csize ? csize : 1);
-		if (!raw)
+		if (!raw) {
+			sc.short_of_memory = true;
 			break;
+		}
 		if (!read_at(fd, (long)local + 30 + le16(lh + 26) + le16(lh + 28), raw, csize)) {
 			free(raw);
 			continue;
 		}
 		if (method == 0) {
-			scan_class(&s, &bits, raw, csize);
+			scan_class(&sc, raw, csize);
 		} else {
 			unsigned char *out = NULL;
 			size_t olen = 0;
@@ -276,20 +416,30 @@ int java_keyscan(const char *path) {
 			lodepng_decompress_settings_init(&set);
 			set.max_output_size = ENTRY_MAX;
 			if (lodepng_inflate(&out, &olen, raw, csize, &set) == 0)
-				scan_class(&s, &bits, out, olen);
+				scan_class(&sc, out, olen);
 			lodepng_free(out);
 		}
 		free(raw);
 	}
 	free(dir);
 	close(fd);
+	int bits = sc.bits;
 	/* Three of the four Siemens arrows (a game may leave one direction out), both Nokia soft
 	   keys, all three of Motorola's. */
-	if (__builtin_popcount(s.siemens) >= 3)
+	if (__builtin_popcount(sc.keys.siemens) >= 3)
 		bits |= JAVA_KEYSCAN_SIEMENS_KEYS;
-	if (s.nokia == 3)
+	if (sc.keys.nokia == 3)
 		bits |= JAVA_KEYSCAN_NOKIA_KEYS;
-	if (s.motorola == 7)
+	if (sc.keys.motorola == 7)
 		bits |= JAVA_KEYSCAN_MOTOROLA_KEYS;
+	/* A scan cut short counts as asking: the suite keeps the whole screen. */
+	if (sc.short_of_memory)
+		bits |= JAVA_KEYSCAN_SCREEN_SIZE;
+	for (unsigned i = 0; i < sc.sized.n && !(bits & JAVA_KEYSCAN_SCREEN_SIZE); i++)
+		if (is_screen(&sc, sc.sized.v[i]))
+			bits |= JAVA_KEYSCAN_SCREEN_SIZE;
+	names_free(&sc.classes);
+	names_free(&sc.supers);
+	names_free(&sc.sized);
 	return bits;
 }

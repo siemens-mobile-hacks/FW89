@@ -4,7 +4,8 @@
  * a .jad naming a main class is a CLDC program: it runs and its output is shown. Anything else
  * is a MIDlet suite: it runs on FW89's MIDP 2.0 classes, draws into the frame buffer that a
  * full-screen surface shows, and takes every key of that screen; the End key leaves it, which
- * ends the MIDlet. Files opens a jar anywhere here (its open).
+ * ends the MIDlet. Files opens a jar anywhere here (its open). Options on the list opens a
+ * MIDlet's own options: "Centre on screen" and its game size (D74, fw89_java_options_set).
  */
 #include <dirent.h>
 #include <stdio.h>
@@ -49,6 +50,9 @@ struct state {
 	struct jar next;
 	char next_path[FW89_JAVA_PATH_MAX + 1];
 	bool next_pending;
+	/* The jar whose options are open, and its options. */
+	struct jar opt_jar;
+	struct fw89_java_options opt;
 };
 
 /* The jar's kind and main class from the .jad beside it (none: a MIDlet suite). */
@@ -411,19 +415,147 @@ static void event(const struct fw89_event *ev, void *ctx) {
 	}
 }
 
+/* --- A MIDlet's options (D74: where its canvas goes on the screen) ------------------------- */
+
+/* The sizes of "Game size": the screens of the phones most games were written for. */
+static const uint16_t sizes[][2] = {{128, 128}, {128, 160}, {132, 176}, {176, 220}};
+#define N_SIZES (sizeof(sizes) / sizeof(sizes[0]))
+
+static const char *const centre_keys[] = {"j2me.centre_auto", "j2me.centre_on", "j2me.centre_off"};
+
+enum {
+	O_CENTRE,
+	O_SIZE,
+	O_COUNT
+};
+
+static const struct fw89_screen_def centre_def, size_def;
+
+static void opt_save(struct state *st) {
+	if (fw89_java_options_set(st->opt_jar.name, &st->opt) != 0)
+		fw89_toast(fw89_tr("j2me.options_failed"), FW89_ICON_WARNING | FW89_ICON_FILL);
+}
+
+static void opt_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
+	struct state *st = fw89_app_data(fw89_screen_app(s));
+	static char size[16];
+	r->kind = FW89_ROW_DOUBLE;
+	r->tail = FW89_TAIL_NEXT;
+	if (i == O_CENTRE) {
+		r->label = fw89_tr("j2me.centre");
+		r->sub = fw89_tr(centre_keys[st->opt.centre]);
+		return;
+	}
+	snprintf(size, sizeof(size), "%ux%u", (unsigned)st->opt.w, (unsigned)st->opt.h);
+	r->label = fw89_tr("j2me.game_size");
+	r->sub = size;
+	if (st->opt.centre != FW89_JAVA_CENTRE_ON)
+		r->flags |= FW89_ROW_DIM;
+}
+
+static void opt_build(fw89_screen *s) {
+	struct state *st = fw89_app_data(fw89_screen_app(s));
+	fw89_title_data(s, st->opt_jar.title);
+	fw89_softkeys(s, NULL, FW89_ICON_NONE, fw89_tr("ui.back"));
+	fw89_list(s, O_COUNT, FW89_ROW_DOUBLE, opt_row, 0);
+}
+
+static void opt_activate(fw89_screen *s, unsigned row) {
+	fw89_screen_push(fw89_screen_app(s), row == O_CENTRE ? &centre_def : &size_def, NULL);
+}
+
+static const struct fw89_screen_def opt_def = {
+        .id = "midlet-options", .build = opt_build, .activate = opt_activate};
+
+static void centre_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
+	struct state *st = fw89_app_data(fw89_screen_app(s));
+	r->label = fw89_tr(centre_keys[i]);
+	r->tail = FW89_TAIL_RADIO;
+	r->on = st->opt.centre == i;
+}
+
+static void centre_build(fw89_screen *s) {
+	struct state *st = fw89_app_data(fw89_screen_app(s));
+	fw89_title(s, fw89_tr("j2me.centre"));
+	fw89_softkeys(s, NULL, FW89_ICON_CHECK, fw89_tr("ui.back"));
+	fw89_list(s, 3, FW89_ROW_SINGLE, centre_row, st->opt.centre);
+}
+
+static void centre_activate(fw89_screen *s, unsigned row) {
+	struct state *st = fw89_app_data(fw89_screen_app(s));
+	st->opt.centre = (uint8_t)row;
+	opt_save(st);
+	fw89_list_set_focus(s, row);
+}
+
+static const struct fw89_screen_def centre_def = {
+        .id = "midlet-centre", .build = centre_build, .activate = centre_activate};
+
+static void size_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
+	struct state *st = fw89_app_data(fw89_screen_app(s));
+	static char label[N_SIZES][16];
+	snprintf(label[i], sizeof(label[i]), "%ux%u", (unsigned)sizes[i][0], (unsigned)sizes[i][1]);
+	r->label = label[i];
+	r->tail = FW89_TAIL_RADIO;
+	r->on = st->opt.w == sizes[i][0] && st->opt.h == sizes[i][1];
+}
+
+static void size_build(fw89_screen *s) {
+	struct state *st = fw89_app_data(fw89_screen_app(s));
+	unsigned focus = 0;
+	for (unsigned i = 0; i < N_SIZES; i++)
+		if (st->opt.w == sizes[i][0] && st->opt.h == sizes[i][1])
+			focus = i;
+	fw89_title(s, fw89_tr("j2me.game_size"));
+	fw89_softkeys(s, NULL, FW89_ICON_CHECK, fw89_tr("ui.back"));
+	fw89_list(s, N_SIZES, FW89_ROW_SINGLE, size_row, focus);
+}
+
+/* Choosing a size turns centring on: that is what the size is for. */
+static void size_activate(fw89_screen *s, unsigned row) {
+	struct state *st = fw89_app_data(fw89_screen_app(s));
+	st->opt.w = sizes[row][0];
+	st->opt.h = sizes[row][1];
+	st->opt.centre = FW89_JAVA_CENTRE_ON;
+	opt_save(st);
+	fw89_list_set_focus(s, row);
+}
+
+static const struct fw89_screen_def size_def = {
+        .id = "midlet-size", .build = size_build, .activate = size_activate};
+
 /* --- The list ------------------------------------------------------------------------------ */
 
 static void list_build(fw89_screen *s) {
 	fw89_app *app = fw89_screen_app(s);
 	struct state *st = fw89_app_data(app);
 	fw89_title(s, fw89_tr("j2me.name"));
-	fw89_softkeys(s, NULL, FW89_ICON_NONE, fw89_tr("ui.back"));
 	load(st);
+	fw89_softkeys(s, st->count ? fw89_tr("ui.options") : NULL, FW89_ICON_NONE,
+	        fw89_tr("ui.back"));
 	if (st->count == 0) {
 		fw89_empty(s, FW89_ICON_CARDS, fw89_tr("j2me.no_jars"), FW89_JAVA_DIR);
 		return;
 	}
 	fw89_list(s, st->count, FW89_ROW_DOUBLE, jar_row, 0);
+}
+
+/* Options: the focused MIDlet's options (a CLDC program has none). */
+static bool list_key(fw89_screen *s, const struct fw89_key *k) {
+	struct state *st = fw89_app_data(fw89_screen_app(s));
+	if (k->type != FW89_KEY_PRESS || k->role != FW89_ROLE_SOFT_LEFT || st->count == 0)
+		return false;
+	unsigned i = fw89_list_focus(s);
+	if (i >= st->count)
+		return true;
+	if (st->jars[i].kind != K_MIDLET) {
+		fw89_toast(fw89_tr("j2me.no_options"), FW89_ICON_INFO);
+		return true;
+	}
+	st->opt_jar = st->jars[i];
+	fw89_java_options_get(st->opt_jar.name, &st->opt);
+	fw89_screen_push(fw89_screen_app(s), &opt_def, NULL);
+	return true;
 }
 
 /* Starts the jar (st->path's, or the list's j->name under FW89_JAVA_DIR): any thread. 0, or
@@ -484,7 +616,7 @@ static void j2me_open(fw89_app *app, const char *arg) {
 }
 
 static const struct fw89_screen_def list_def = {
-        .id = "jars", .build = list_build, .activate = list_activate};
+        .id = "jars", .build = list_build, .key = list_key, .activate = list_activate};
 
 static int j2me_create(fw89_app *app) {
 	struct state *st = fw89_app_data(app);
@@ -517,7 +649,8 @@ static void j2me_destroy(fw89_app *app) {
 static void j2me_open(fw89_app *app, const char *arg);
 
 /* fw89 j2me list: the jars and their main classes; fw89 j2me run NAME: one of them; fw89 j2me
-   open PATH: a jar anywhere, as Files opens it (a run going on asks first). */
+   open PATH: a jar anywhere, as Files opens it (a run going on asks first); fw89 j2me centre
+   NAME auto|off|WxH: its "Centre on screen" option (D74). */
 static int j2me_command(fw89_app *app, int argc, char *argv[]) {
 	struct state *st = fw89_app_data(app);
 	load(st);
@@ -529,6 +662,25 @@ static int j2me_command(fw89_app *app, int argc, char *argv[]) {
 	} else if (argc == 2 && strcmp(argv[0], "open") == 0) {
 		j2me_open(app, argv[1]);
 		printf("j2me: opened %s\n", argv[1]);
+	} else if (argc == 3 && strcmp(argv[0], "centre") == 0) {
+		struct fw89_java_options o;
+		unsigned w, h;
+		fw89_java_options_get(argv[1], &o);
+		if (strcmp(argv[2], "auto") == 0) {
+			o.centre = FW89_JAVA_CENTRE_AUTO;
+		} else if (strcmp(argv[2], "off") == 0) {
+			o.centre = FW89_JAVA_CENTRE_OFF;
+		} else if (sscanf(argv[2], "%ux%u", &w, &h) == 2 && w && h && w <= 0xffff && h <= 0xffff) {
+			o.centre = FW89_JAVA_CENTRE_ON;
+			o.w = (uint16_t)w;
+			o.h = (uint16_t)h;
+		} else {
+			printf("j2me: usage centre JAR auto | off | WxH\n");
+			return -EINVAL;
+		}
+		int ret = fw89_java_options_set(argv[1], &o);
+		printf("j2me: centre %s %s %d\n", argv[1], argv[2], ret);
+		return ret < 0 ? -1 : 0;
 	} else if (argc == 2 && strcmp(argv[0], "run") == 0) {
 		for (unsigned i = 0; i < st->count; i++) {
 			if (strcmp(st->jars[i].name, argv[1]) == 0) {
@@ -555,7 +707,7 @@ static int j2me_command(fw89_app *app, int argc, char *argv[]) {
 		}
 		return -ENOENT;
 	} else {
-		printf("j2me: usage list | run JAR | open PATH\n");
+		printf("j2me: usage list | run JAR | open PATH | centre JAR auto|off|WxH\n");
 		return -EINVAL;
 	}
 	return 0;

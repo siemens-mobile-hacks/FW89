@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: MIT -->
-# FW89 SDK v0.14
+# FW89 SDK v0.15
 
 The SDK is everything an app in `apps/` may use: the headers in `sdk/include/fw89` and POSIX.
 The build rejects any other include from an app (`tools/check_includes.py`, layer `apps`), so an
@@ -175,6 +175,9 @@ something, the major; `sdk/README.md` lists what each version added.
 - **0.14** (a killed MIDlet ends): `FW89_JAVA_STUCK` in `java.h`: a run whose VM did not end
   after its stop; nothing starts until it does. `fw89_java_stop` stops a MIDlet's VM after
   1 s (was 2 s), a thread that never waits included, and answers -ETIMEDOUT for a stuck run.
+- **0.15** (games centred, D74): `fw89_java_options_get` and `fw89_java_options_set` in
+  `java.h` (`struct fw89_java_options`, `enum fw89_java_centre`): a MIDlet suite's "Centre on
+  screen" option, kept per suite and read when it starts; Java's per-MIDlet options set it.
 
 ## The function table
 

@@ -35,8 +35,10 @@ public final class Midp {
 			jar = new Jar(args[1], args[0]);
 			manifest = Manifest.read(jar);
 			manifest.addJad(args[1]);
-			Keys.use(Keys.choose(Native.keyScan(args[1]), manifest.get("FW89-Keys")));
+			int scan = Native.keyScan(args[1]);
+			Keys.use(Keys.choose(scan, manifest.get("FW89-Keys")));
 			System.out.println("MIDP: keys " + Keys.setName());
+			centre(args[0], scan);
 			String cls = midletClass(manifest.get("MIDlet-1"));
 			if (cls == null)
 				throw new IOException("no MIDlet-1");
@@ -56,6 +58,32 @@ public final class Midp {
 			/* The run ends with 1, as one of a CLDC program whose main throws. */
 			System.exit(1);
 		}
+	}
+
+	/* Where the suite's canvases go (D74, Centre): its "Centre on screen" option; automatic
+	   centring only for a suite that never asks for the size (or whose scan failed). */
+	static void centre(String suite, int scan) {
+		int[] o = Centre.parse(readText(Centre.OPTIONS_DIR + suite));
+		int mode = o[0];
+		if (mode == Centre.AUTO && (scan < 0 || (scan & Native.SCAN_SCREEN_SIZE) != 0))
+			mode = Centre.OFF;
+		Display d = Display.instance();
+		d.centre(mode, o[1], o[2]);
+		System.out.println("MIDP: screen " + (mode == Centre.AUTO ? "auto" :
+		        d.cw + "x" + d.ch));
+	}
+
+	/* A small text file (at most 256 bytes, ISO 8859-1), or null. */
+	static String readText(String path) {
+		int fd = Native.open(path, Native.READ);
+		if (fd < 0)
+			return null;
+		byte[] b = new byte[256];
+		int n = 0, got;
+		while (n < b.length && (got = Native.read(fd, b, n, b.length - n)) > 0)
+			n += got;
+		Native.close(fd);
+		return new String(b, 0, n);
 	}
 
 	/* "name, icon, class" of a MIDlet-n property: the class. Some suites name it as a path

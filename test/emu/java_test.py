@@ -22,6 +22,9 @@ tools/fw89.py build --board BOARD --debug) with test/java's jars, boots it and c
     the thread: "BusyMIDlet: stopped").
   - a game written for the Siemens key codes (keys.jar) gets them, one written for Nokia's
     (nokia.jar) gets Nokia's, and its FullCanvas, DirectGraphics and Sound work;
+  - a game for a 132x176 phone that never asks for the size (small.jar) is centred on the
+    EL71, black around it, and fills the S75's and S68's screen (D74); a key reaches it; with
+    "fw89 j2me centre small 128x128" it is a centred 128x128 canvas;
   - the MIDlet: "fw89 j2me run hello" starts it, its canvas has the screen's size, and the
     phone's screen is test/emu/<board>/goldens/java-hello.png exactly (--update writes it);
     a digit key reaches it (presses 1 on the screen).
@@ -310,6 +313,58 @@ def main():
             check(ok and all(any(w in l for l in log) for w in want) and
                   any('nokia.jar MIDlet  exited 0 in ' in l for l in log),
                   "java: a Nokia game gets Nokia's key codes and UI API")
+
+            # D74: a game for a 132x176 phone that never asks for the size (small.jar) is
+            # centred at that size on a larger screen, and fills a screen of its size; its
+            # "Centre on screen" option centres it at the size chosen.
+            def small(path):
+                start = mark()
+                serial('--send', r'fw89 java stop' + r'\n', '--timeout', '3')
+                got = serial('--send', r'fw89 j2me run small' + r'\n',
+                             '--expect', 'SmallMIDlet: painted', '--timeout', '60')
+                time.sleep(1.5)
+                got = got and shot(path)
+                return got, lines(ROOT / 'build/run' / name / 'serial.log', start)
+
+            def placed(path, x, y, w, h, colour, corners=True):
+                """The game at (x, y), w x h: red corners (the top left only when it was cut),
+                colour inside, black around it within the screen."""
+                from PIL import Image
+                im = Image.open(path).convert('RGB')
+
+                def near(p, c):
+                    return all(abs(a - b) <= 12 for a, b in zip(p, c))
+                red = (255, 0, 0)
+                at = [(x, y, red), (x + w // 2, y + h // 2, colour)]
+                if corners:
+                    at += [(x + w - 1, y, red), (x, y + h - 1, red), (x + w - 1, y + h - 1, red)]
+                else:
+                    at += [(x + w - 1, y + h - 1, colour)]
+                around = [(x - 1, y), (x, y - 1), (x + w, y + h - 1), (x + w - 1, y + h)]
+                around = [p for p in around if 0 <= p[0] < im.width and 0 <= p[1] < im.height]
+                return (all(near(im.getpixel((px, py)), c) for px, py, c in at) and
+                        all(near(im.getpixel(p), (0, 0, 0)) for p in around))
+
+            blue, green = (0x20, 0x60, 0xc0), (0x20, 0xa0, 0x40)
+            ox, oy = (w - 132) // 2, (h - 176) // 2
+            ok, log = small(tmp / 'small.png')
+            check(ok and any('MIDP: screen auto' in l for l in log) and
+                  any('MIDP: game size 132x176' in l for l in log) and
+                  placed(tmp / 'small.png', ox, oy, 132, 176, blue),
+                  f'java: a 132x176 game that never asks for the size is at {ox},{oy}')
+            run([PY, 'tools/emu/emu.py', 'key', name, '5'])
+            time.sleep(1.5)
+            check(shot(tmp / 'small-key.png') and placed(tmp / 'small-key.png', ox, oy, 132, 176, green),
+                  'java: a key reaches the centred game')
+            got = serial('--send', r'fw89 j2me centre small 128x128' + r'\n',
+                         '--expect', r'j2me: centre small 128x128 0', '--timeout', '5')
+            ok, log = small(tmp / 'small-128.png')
+            ox, oy = (w - 128) // 2, (h - 128) // 2
+            check(got and ok and any('MIDP: screen 128x128' in l for l in log) and
+                  placed(tmp / 'small-128.png', ox, oy, 128, 128, blue, corners=False),
+                  f'java: "Centre on screen" at 128x128 puts it at {ox},{oy}')
+            serial('--send', r'fw89 j2me centre small auto' + r'\n', '--timeout', '5')
+            serial('--send', r'fw89 java stop' + r'\n', '--timeout', '5')
 
             # powerd switches the phone off when it misses its heartbeat for ten seconds.
             start = mark()

@@ -2,10 +2,14 @@
 /* The SDK's Java calls (fw89/java.h) on javad's bus endpoint and the buffers of java/java.h. */
 #include <assert.h>
 #include <errno.h>
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 
 #include <fw89/input.h>
 #include <fw89/java.h>
+#include <safefile/safefile.h>
 
 #include "bus/bus.h"
 #include "java/java.h"
@@ -108,4 +112,73 @@ int fw89_java_frame_size(int *w, int *h) {
 
 int fw89_java_frame(uint16_t *dst, int stride) {
 	return java_frame_read(dst, stride);
+}
+
+/* The suite's options file: JAVA_OPTIONS_DIR and the jar's file name without ".jar", as vm.c
+   names its record stores' directory. */
+static int options_path(const char *jar, char *path, size_t len) {
+	if (!jar)
+		return -EINVAL;
+	const char *base = strrchr(jar, '/') ? strrchr(jar, '/') + 1 : jar;
+	size_t n = strlen(base);
+	if (n > 4 && strcmp(base + n - 4, ".jar") == 0)
+		n -= 4;
+	if (n == 0 || n > FW89_JAVA_NAME_MAX || memchr(base, '\n', n))
+		return -EINVAL;
+	snprintf(path, len, "%s/%.*s", JAVA_OPTIONS_DIR, (int)n, base);
+	return 0;
+}
+
+/* A complete options file ends with its size line. */
+static bool options_valid(const char *tmp, void *ctx) {
+	char text[64];
+	(void)ctx;
+	FILE *f = fopen(tmp, "r");
+	size_t n = f ? fread(text, 1, sizeof(text) - 1, f) : 0;
+	if (f)
+		fclose(f);
+	text[n] = 0;
+	return n > 0 && text[n - 1] == '\n' && strstr(text, "size=") != NULL;
+}
+
+int fw89_java_options_get(const char *jar, struct fw89_java_options *out) {
+	char path[sizeof(JAVA_OPTIONS_DIR) + FW89_JAVA_NAME_MAX + 2];
+	int ret = options_path(jar, path, sizeof(path));
+	if (ret != 0 || !out)
+		return -EINVAL;
+	out->centre = FW89_JAVA_CENTRE_AUTO;
+	out->w = 132;
+	out->h = 176;
+	(void)safefile_recover(path, options_valid, NULL);
+	FILE *f = fopen(path, "r");
+	char line[64];
+	while (f && fgets(line, sizeof(line), f)) {
+		unsigned w, h;
+		if (strncmp(line, "centre=on", 9) == 0)
+			out->centre = FW89_JAVA_CENTRE_ON;
+		else if (strncmp(line, "centre=off", 10) == 0)
+			out->centre = FW89_JAVA_CENTRE_OFF;
+		else if (sscanf(line, "size=%ux%u", &w, &h) == 2 && w > 0 && h > 0 && w <= 0xffff &&
+		         h <= 0xffff) {
+			out->w = (uint16_t)w;
+			out->h = (uint16_t)h;
+		}
+	}
+	if (f)
+		fclose(f);
+	return 0;
+}
+
+int fw89_java_options_set(const char *jar, const struct fw89_java_options *o) {
+	char path[sizeof(JAVA_OPTIONS_DIR) + FW89_JAVA_NAME_MAX + 2];
+	int ret = options_path(jar, path, sizeof(path));
+	if (ret != 0 || !o || o->centre > FW89_JAVA_CENTRE_OFF || o->w == 0 || o->h == 0)
+		return -EINVAL;
+	static const char *const names[] = {"auto", "on", "off"};
+	char text[48];
+	int n = snprintf(text, sizeof(text), "centre=%s\nsize=%ux%u\n", names[o->centre],
+	        (unsigned)o->w, (unsigned)o->h);
+	mkdir(JAVA_DIR, 0755);
+	mkdir(JAVA_OPTIONS_DIR, 0755);
+	return safefile_replace(path, text, (size_t)n);
 }

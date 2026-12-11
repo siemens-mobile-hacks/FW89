@@ -2,7 +2,8 @@
 /*
  * javad's MIDlet frame buffer (java/java.h): the screen's size in RGB565, written by the VM's
  * thread (the flush native of a MIDlet) and read on the UI thread. A mutex keeps a frame
- * whole: a read never sees half of a write.
+ * whole: a read never sees half of a write. The MIDlet's pixels go to a window of the screen
+ * (D74: a game centred at its own size), the whole screen unless the MIDlet asks for less.
  */
 #include <errno.h>
 #include <pthread.h>
@@ -17,6 +18,8 @@ static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static uint16_t *frame;
 static int width, height;
 static unsigned number;
+/* The window; win_w 0 is the whole screen. */
+static int win_x, win_y, win_w, win_h;
 
 static int dimensions(void) {
 	if (width > 0)
@@ -84,20 +87,51 @@ void java_frame_reset(void) {
 	free(frame);
 	frame = NULL;
 	number = 0;
+	win_x = win_y = win_w = win_h = 0;
 	pthread_mutex_unlock(&lock);
+}
+
+int java_frame_window(int x, int y, int w, int h) {
+	pthread_mutex_lock(&lock);
+	int ret = allocate();
+	if (ret == 0 && (x < 0 || y < 0 || w <= 0 || h <= 0 || x + w > width || y + h > height))
+		ret = -EINVAL;
+	if (ret == 0) {
+		if (x == 0 && y == 0 && w == width && h == height)
+			w = h = 0;
+		if (x != win_x || y != win_y || w != win_w || h != win_h) {
+			/* What is outside the new window is black; inside, the next write draws. */
+			for (int yy = 0; w && yy < height; yy++) {
+				uint16_t *row = frame + (size_t)yy * width;
+				if (yy < y || yy >= y + h) {
+					memset(row, 0, (size_t)width * sizeof(*row));
+				} else {
+					memset(row, 0, (size_t)x * sizeof(*row));
+					memset(row + x + w, 0, (size_t)(width - x - w) * sizeof(*row));
+				}
+			}
+			win_x = w ? x : 0;
+			win_y = w ? y : 0;
+			win_w = w;
+			win_h = h;
+		}
+	}
+	pthread_mutex_unlock(&lock);
+	return ret;
 }
 
 unsigned java_frame_write(const int *rgb, int offset, int scanlength, int x, int y, int w, int h) {
 	unsigned ret = 0;
 	pthread_mutex_lock(&lock);
 	if (allocate() == 0) {
-		/* The region is clipped to the screen; pixels with alpha keep their colour (the
+		/* The region is clipped to the window; pixels with alpha keep their colour (the
 		   display has no alpha). */
+		int ww = win_w ? win_w : width, wh = win_w ? win_h : height;
 		int x0 = x < 0 ? 0 : x, y0 = y < 0 ? 0 : y;
-		int x1 = x + w > width ? width : x + w, y1 = y + h > height ? height : y + h;
+		int x1 = x + w > ww ? ww : x + w, y1 = y + h > wh ? wh : y + h;
 		for (int yy = y0; yy < y1; yy++) {
 			const int *src = rgb + offset + (yy - y) * scanlength + x0 - x;
-			uint16_t *dst = frame + (size_t)yy * width + x0;
+			uint16_t *dst = frame + (size_t)(yy + win_y) * width + x0 + win_x;
 			for (int xx = x0; xx < x1; xx++) {
 				int p = *src++;
 				*dst++ = (uint16_t)((p >> 8 & 0xf800) | (p >> 5 & 0x7e0) | (p >> 3 & 0x1f));

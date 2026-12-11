@@ -9,7 +9,7 @@ import javax.microedition.lcdui.Image;
 import fw89.midp.Keys;
 
 /*
- * FW89's GameCanvas (doc/java.md): an off-screen image the size of the screen that the game
+ * FW89's GameCanvas (doc/java.md): an off-screen image the size of the canvas that the game
  * draws into and flushes itself; the key states are polled from the display.
  */
 public abstract class GameCanvas extends Canvas {
@@ -41,6 +41,9 @@ public abstract class GameCanvas extends Canvas {
 		if (graphics == null) {
 			buffer = Image.createImage(getWidth(), getHeight());
 			graphics = buffer.getGraphics();
+			Display d = Display.instance();
+			if (d != null)
+				d.track(graphics);
 		}
 		return graphics;
 	}

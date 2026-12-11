@@ -6,9 +6,10 @@ import javax.microedition.lcdui.Command;
 import javax.microedition.lcdui.CommandListener;
 
 /*
- * Nokia's full-screen Canvas (Nokia UI API 1.1, doc/java-vendor-api.md). FW89's canvases cover
- * the screen anyway; the soft keys are this canvas's keys. Nokia's throws on commands; FW89
- * ignores them, since games written for several phones add them unconditionally.
+ * Nokia's full-screen Canvas (Nokia UI API 1.1, doc/java-vendor-api.md). FW89's canvases have
+ * no title or soft key bar anyway (their size: D74); the soft keys are this canvas's keys.
+ * Nokia's throws on commands; FW89 ignores them, since games written for several phones add
+ * them unconditionally.
  */
 public abstract class FullCanvas extends Canvas {
 	public static final int KEY_SOFTKEY1 = -6;

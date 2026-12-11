@@ -95,69 +95,143 @@ static void class_file(struct buf *c, const uint8_t *code, size_t code_len, cons
 	u16(c, 0); /* class attributes */
 }
 
-/* A jar of one entry, T.class, deflated or stored; its path. */
-static const char *jar(const char *name, const struct buf *cls, bool deflate) {
+/*
+ * A class "self" extending "super" whose constant pool refers to the method name with the
+ * descriptor desc of the class "on" (a Methodref, as invokevirtual names it).
+ */
+static void ref_class(struct buf *c, const char *self, const char *super, const char *on,
+        const char *name, const char *desc) {
+	const char *utf[] = {self, super, on, name, desc};
+	u32(c, 0xcafebabe);
+	u16(c, 3);
+	u16(c, 45);
+	u16(c, 11); /* 1..5 Utf8, 6..8 the classes, 9 the NameAndType, 10 the Methodref */
+	for (int i = 0; i < 5; i++) {
+		u8(c, 1);
+		u16(c, (unsigned)strlen(utf[i]));
+		bytes(c, utf[i], strlen(utf[i]));
+	}
+	for (unsigned i = 1; i <= 3; i++) {
+		u8(c, 7);
+		u16(c, i);
+	}
+	u8(c, 12);
+	u16(c, 4);
+	u16(c, 5);
+	u8(c, 10);
+	u16(c, 8);
+	u16(c, 9);
+	u16(c, 0x21);
+	u16(c, 6);
+	u16(c, 7);
+	u16(c, 0); /* interfaces */
+	u16(c, 0); /* fields */
+	u16(c, 0); /* methods */
+	u16(c, 0); /* class attributes */
+}
+
+/* A jar of the classes cls[0..count) (at most 4) as C0.class, C1.class..., deflated or
+   stored; its path. */
+static const char *jar_of(const char *name, const struct buf *const *cls, unsigned count,
+        bool deflate) {
 	static char path[256];
 	snprintf(path, sizeof(path), "%s/keyscan-%s.jar", getenv("TMPDIR") ? getenv("TMPDIR") : "/tmp", name);
-	unsigned char *data = (unsigned char *)cls->b;
-	size_t size = cls->n;
-	unsigned char *packed = NULL;
-	if (deflate) {
-		LodePNGCompressSettings set;
-		lodepng_compress_settings_init(&set);
-		size = 0; /* lodepng_deflate appends to out[0..size) */
-		if (lodepng_deflate(&packed, &size, cls->b, cls->n, &set) != 0)
-			abort();
-		data = packed;
-	}
 	static struct buf z;
 	z.n = 0;
-	const char *entry = "T.class";
-	unsigned nlen = (unsigned)strlen(entry);
-	le32(&z, 0x04034b50);
-	le16(&z, 20);
-	le16(&z, 0);
-	le16(&z, deflate ? 8 : 0);
-	le32(&z, 0);
-	le32(&z, 0); /* crc: keyscan does not check it */
-	le32(&z, (uint32_t)size);
-	le32(&z, (uint32_t)cls->n);
-	le16(&z, nlen);
-	le16(&z, 0);
-	bytes(&z, entry, nlen);
-	bytes(&z, data, size);
+	size_t local[4], size[4];
+	char entry[4][24];
+	for (unsigned k = 0; k < count; k++) {
+		unsigned char *data = (unsigned char *)cls[k]->b;
+		size[k] = cls[k]->n;
+		unsigned char *packed = NULL;
+		if (deflate) {
+			LodePNGCompressSettings set;
+			lodepng_compress_settings_init(&set);
+			size[k] = 0; /* lodepng_deflate appends to out[0..size) */
+			if (lodepng_deflate(&packed, &size[k], cls[k]->b, cls[k]->n, &set) != 0)
+				abort();
+			data = packed;
+		}
+		snprintf(entry[k], sizeof(entry[k]), "C%u.class", k);
+		unsigned nlen = (unsigned)strlen(entry[k]);
+		local[k] = z.n;
+		le32(&z, 0x04034b50);
+		le16(&z, 20);
+		le16(&z, 0);
+		le16(&z, deflate ? 8 : 0);
+		le32(&z, 0);
+		le32(&z, 0); /* crc: keyscan does not check it */
+		le32(&z, (uint32_t)size[k]);
+		le32(&z, (uint32_t)cls[k]->n);
+		le16(&z, nlen);
+		le16(&z, 0);
+		bytes(&z, entry[k], nlen);
+		bytes(&z, data, size[k]);
+		free(packed);
+	}
 	size_t dir = z.n;
-	le32(&z, 0x02014b50);
-	le16(&z, 20);
-	le16(&z, 20);
-	le16(&z, 0);
-	le16(&z, deflate ? 8 : 0);
-	le32(&z, 0);
-	le32(&z, 0);
-	le32(&z, (uint32_t)size);
-	le32(&z, (uint32_t)cls->n);
-	le16(&z, nlen);
-	le16(&z, 0);
-	le16(&z, 0);
-	le16(&z, 0);
-	le16(&z, 0);
-	le32(&z, 0);
-	le32(&z, 0); /* the local header's offset */
-	bytes(&z, entry, nlen);
+	for (unsigned k = 0; k < count; k++) {
+		unsigned nlen = (unsigned)strlen(entry[k]);
+		le32(&z, 0x02014b50);
+		le16(&z, 20);
+		le16(&z, 20);
+		le16(&z, 0);
+		le16(&z, deflate ? 8 : 0);
+		le32(&z, 0);
+		le32(&z, 0);
+		le32(&z, (uint32_t)size[k]);
+		le32(&z, (uint32_t)cls[k]->n);
+		le16(&z, nlen);
+		le16(&z, 0);
+		le16(&z, 0);
+		le16(&z, 0);
+		le16(&z, 0);
+		le32(&z, 0);
+		le32(&z, (uint32_t)local[k]);
+		bytes(&z, entry[k], nlen);
+	}
 	size_t dir_len = z.n - dir;
 	le32(&z, 0x06054b50);
 	le16(&z, 0);
 	le16(&z, 0);
-	le16(&z, 1);
-	le16(&z, 1);
+	le16(&z, count);
+	le16(&z, count);
 	le32(&z, (uint32_t)dir_len);
 	le32(&z, (uint32_t)dir);
 	le16(&z, 0);
-	free(packed);
 	FILE *f = fopen(path, "wb");
 	if (!f || fwrite(z.b, 1, z.n, f) != z.n || fclose(f) != 0)
 		abort();
 	return path;
+}
+
+static const char *jar(const char *name, const struct buf *cls, bool deflate) {
+	return jar_of(name, &cls, 1, deflate);
+}
+
+/* The scan of a jar of one ref_class "T". */
+static int scan_ref(const char *name, const char *super, const char *on, const char *method,
+        const char *desc) {
+	struct buf c = {.n = 0};
+	ref_class(&c, "T", super, on, method, desc);
+	const char *p = jar(name, &c, true);
+	int bits = java_keyscan(p);
+	remove(p);
+	return bits;
+}
+
+/* The scan of a jar of g/Mid extending base and g/Game extending g/Mid, whose reference is
+   g/Game.method()I; g/Game comes first in the jar. */
+static int scan_sub(const char *name, const char *base, const char *method) {
+	static struct buf a, b;
+	a.n = b.n = 0;
+	ref_class(&a, "g/Mid", base, "java/lang/Object", "hashCode", "()I");
+	ref_class(&b, "g/Game", "g/Mid", "g/Game", method, "()I");
+	const struct buf *both[] = {&b, &a};
+	const char *p = jar_of(name, both, 2, false);
+	int bits = java_keyscan(p);
+	remove(p);
+	return bits;
 }
 
 static int scan(const char *name, const uint8_t *code, size_t len, const char *vendor, bool deflate) {
@@ -194,6 +268,29 @@ int main(void) {
 	      true), 0);
 	check("sony ericsson counts as nokia", scan("se", ret, sizeof(ret),
 	      "com/sonyericsson/media/X", true), JAVA_KEYSCAN_NOKIA_API);
+	/* D74: whether the suite asks a canvas for its size. */
+	const char *canvas = "javax/microedition/lcdui/Canvas", *object = "java/lang/Object";
+	check("Canvas.getWidth asks for the size", scan_ref("cw", object, canvas, "getWidth", "()I"),
+	      JAVA_KEYSCAN_SCREEN_SIZE);
+	check("Displayable.getHeight asks", scan_ref("dh", object,
+	      "javax/microedition/lcdui/Displayable", "getHeight", "()I"), JAVA_KEYSCAN_SCREEN_SIZE);
+	check("GameCanvas.getHeight on itself asks", scan_ref("gc",
+	      "javax/microedition/lcdui/game/GameCanvas", "T", "getHeight", "()I"),
+	      JAVA_KEYSCAN_SCREEN_SIZE);
+	check("FullCanvas subclass asks", scan_ref("fc", "com/nokia/mid/ui/FullCanvas", "T",
+	      "getWidth", "()I"), JAVA_KEYSCAN_SCREEN_SIZE | JAVA_KEYSCAN_NOKIA_API);
+	check("Siemens GameCanvas subclass asks", scan_ref("sg", "com/siemens/mp/color_game/GameCanvas",
+	      "T", "getHeight", "()I"), JAVA_KEYSCAN_SCREEN_SIZE | JAVA_KEYSCAN_SIEMENS_API);
+	check("Image.getWidth does not", scan_ref("iw", object, "javax/microedition/lcdui/Image",
+	      "getWidth", "()I"), 0);
+	check("a Sprite subclass's getWidth does not", scan_ref("sp",
+	      "javax/microedition/lcdui/game/Sprite", "T", "getWidth", "()I"), 0);
+	check("another descriptor does not", scan_ref("ds", object, canvas, "getWidth", "(I)I"), 0);
+	check("another name does not", scan_ref("nm", object, canvas, "getClipWidth", "()I"), 0);
+	check("a canvas through the jar's own superclass asks", scan_sub("sub", canvas, "getHeight"),
+	      JAVA_KEYSCAN_SCREEN_SIZE);
+	check("an object through the jar's own superclass does not", scan_sub("subo", object,
+	      "getWidth"), 0);
 	check("missing jar", java_keyscan("/nonexistent/x.jar"), -ENOENT);
 	const char *bad = "/tmp/keyscan-bad.jar";
 	FILE *f = fopen(bad, "wb");

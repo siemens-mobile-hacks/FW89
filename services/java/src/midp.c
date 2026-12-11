@@ -35,7 +35,8 @@
 #include "jpeg.h"
 
 #define FW89_NATIVES(X) \
-	X(screenWidth, jint) X(screenHeight, jint) X(flush, void) X(getEvent, jint) \
+	X(screenWidth, jint) X(screenHeight, jint) X(flush, void) X(window, void) \
+	X(getEvent, jint) \
 	X(open, jint) X(read, jint) X(write, jint) X(seek, jint) X(length, jint) X(close, jint) \
 	X(remove, jint) X(rename, jint) X(exists, jint) X(list, jobject) X(mkdir, jint) \
 	X(vibrate, void) X(backlight, void) X(playTone, void) X(wake, void) X(rmsDir, jobject) \
@@ -279,10 +280,16 @@ void Java_fw89_midp_Native_flush(void) {
 	KNI_GetParameterAsObject(1, arr);
 	len = KNI_GetArrayLength(arr);
 	rgb = len > 0 ? SNI_GetRawArrayPointer(arr) : NULL;
-	if (rgb && offset + (h - 1) * scan + w <= len)
+	if (rgb && offset >= 0 && offset + (h - 1) * scan + w <= len)
 		java_frame_write(rgb, offset, scan, x, y, w, h);
 	KNI_EndHandles();
 	bus_publish(javad_bus(), BUS_TOPIC_JAVA, JAVA_EVT_FRAME, NULL, 0);
+}
+
+/* window(x, y, w, h): where flushes go on the screen (D74); the next flush shows it. */
+void Java_fw89_midp_Native_window(void) {
+	(void)java_frame_window(KNI_GetParameterAsInt(1), KNI_GetParameterAsInt(2),
+	        KNI_GetParameterAsInt(3), KNI_GetParameterAsInt(4));
 }
 
 /* Fills the int[] of parameter 1 with an event. */
