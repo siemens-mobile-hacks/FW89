@@ -349,7 +349,10 @@ if(OSMO_PORT STREQUAL "nuttx")
 	# The app's main() becomes osmo_both_main(), which FW89 starts in a thread
 	# (services/telephony).
 	osmo_lib(l23_both_main "${l23}/src/mobile" main.c)
-	target_compile_definitions(l23_both_main PRIVATE main=osmo_both_main)
+	# Its stderr log target is set up by the port's wrapper (osmo_port.c): plain lines for the
+	# serial console.
+	target_compile_definitions(l23_both_main PRIVATE main=osmo_both_main
+		osmo_init_logging2=osmo_port_init_logging)
 	target_link_libraries(l23_both_main PUBLIC l23_mobile l23_gprs)
 else()
 	add_executable(osmo_mobile "${l23}/src/mobile/main.c")

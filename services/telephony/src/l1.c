@@ -24,6 +24,8 @@
  *   telephony: l1 receive only: request <gsm_l1 type> refused, once per type (RAM boot)
  *   telephony: tch tn <n> tsc <n> tch_mode <n> | telephony: tch end facch=<n>/<n> sacch=<n>/<n>
  *              bad=<n> ta=<n> fn=<n>
+ *   (debug) telephony: fbsb <arfcn> fn=<n> result=<n> try=<n> ... per try of a search that found
+ *              a cell or began a sweep, and telephony: fbsb sweep ... per sweep (fbsb_sweep())
  */
 #include <arpa/inet.h>
 #include <errno.h>
@@ -201,6 +203,50 @@ static void replay_bcch(uint32_t fn) {
 	}
 }
 
+#ifdef FW89_DEBUG
+/*
+ * The cell searches of one sweep (until a channel comes again), summarised in one line:
+ *   telephony: fbsb sweep <n> searches=<n> found=<n> notfound=<n> badsch=<n> timeout=<n>
+ *              arfcns=<first>..<last>
+ * Returns whether this search's tries are worth their lines: a cell found, or the sweep's first.
+ */
+static struct {
+	uint32_t seen[1024 / 32];
+	uint32_t sweep, searches, results[4];
+	uint16_t first, last;
+} fbsb;
+
+static void fbsb_summary(void) {
+	printf("telephony: fbsb sweep %u searches=%u found=%u notfound=%u badsch=%u timeout=%u "
+	       "arfcns=%u..%u\n",
+	       (unsigned)fbsb.sweep, (unsigned)fbsb.searches, (unsigned)fbsb.results[0],
+	       (unsigned)fbsb.results[1], (unsigned)fbsb.results[2], (unsigned)fbsb.results[3],
+	       fbsb.first, fbsb.last);
+}
+
+static bool fbsb_sweep(uint16_t arfcn, uint8_t result) {
+	const unsigned int ch = arfcn % 1024u;
+	const uint32_t bit = 1u << (ch % 32u);
+
+	if (fbsb.searches && (fbsb.seen[ch / 32u] & bit)) {
+		fbsb_summary();
+		memset(fbsb.seen, 0, sizeof(fbsb.seen));
+		memset(fbsb.results, 0, sizeof(fbsb.results));
+		fbsb.searches = 0;
+	}
+	if (fbsb.searches == 0) {
+		fbsb.sweep++;
+		fbsb.first = (uint16_t)ch;
+	}
+	fbsb.seen[ch / 32u] |= bit;
+	fbsb.last = (uint16_t)ch;
+	fbsb.results[result < 4 ? result : 3]++;
+	const bool first = fbsb.searches++ == 0;
+
+	return result == 0 || first;
+}
+#endif
+
 /* The search's confirmation to layer23: the cell, its BSIC, a frame number and the frequency
  * error (0 found, 1 not found, 2 bad SCH, 3 timeout). */
 static void send_fbsb_conf(const struct gsm_l1_channel *cell, uint8_t bsic, uint32_t fn,
@@ -291,7 +337,10 @@ static void on_ind(void *ctx, const struct gsm_l1_msg *ind) {
 #ifdef FW89_DEBUG
 		/* the search's tries, from the layer's trace (the HAL test prints the same): FCCH
 		 * start bit and tick, the TPU counter at the cut, the frames cut, SCH reads and the
-		 * equalizer position */
+		 * equalizer position. For a cell found, and for the first search of each sweep that
+		 * finds none (fbsb_sweep()); the rest of a sweep is its summary line. */
+		if (!fbsb_sweep(ind->fbsb_conf.cell.arfcn, ind->fbsb_conf.result))
+			break;
 		for (unsigned int i = 0; i < 8u; i++) {
 			struct gsm_l1_fbsb_trace tr;
 

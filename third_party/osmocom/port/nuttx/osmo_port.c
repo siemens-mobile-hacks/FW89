@@ -13,6 +13,10 @@
  *   cpu_sched_vty.c     no CPU affinity on one core.
  *   talloc_ctx_vty.c    no talloc report commands (they need <regex.h>).
  *
+ * The app's logging set-up (osmo_init_logging2) goes through osmo_port_init_logging(), which
+ * makes the stderr target's lines plain for the serial console: no colours, no source file and
+ * line, the category's name instead of its number.
+ *
  * It also keeps the plain getopt variables of osmo_nuttx.h in step with NuttX's, and gives
  * osmo_daemonize() a getppid() (NuttX has it only with CONFIG_SCHED_HAVE_PARENT).
  */
@@ -25,8 +29,10 @@
 #include <sys/socket.h>
 #include <unistd.h>
 
+#include <osmocom/core/application.h>
 #include <osmocom/core/backtrace.h>
 #include <osmocom/core/linuxlist.h>
+#include <osmocom/core/logging.h>
 #include <osmocom/core/socket.h>
 #include <osmocom/core/stats_tcp.h>
 #include <osmocom/vty/cpu_sched_vty.h>
@@ -196,4 +202,21 @@ int osmo_cpu_sched_vty_init(void *tall_ctx)
 /* --- talloc_ctx_vty.c ----------------------------------------------------------------------- */
 void osmo_talloc_vty_add_cmds(void)
 {
+}
+
+/* --- logging (the app's osmo_init_logging2) ------------------------------------------------- */
+int osmo_port_init_logging(void *ctx, const struct log_info *info);
+
+int osmo_port_init_logging(void *ctx, const struct log_info *info)
+{
+	int rc = osmo_init_logging2(ctx, info);
+
+	if (rc == 0 && osmo_stderr_target) {
+		log_set_use_color(osmo_stderr_target, 0);
+		log_set_print_filename2(osmo_stderr_target, LOG_FILENAME_NONE);
+		log_set_print_category_hex(osmo_stderr_target, 0);
+		log_set_print_category(osmo_stderr_target, 1);
+		log_set_print_level(osmo_stderr_target, 1);
+	}
+	return rc;
 }
