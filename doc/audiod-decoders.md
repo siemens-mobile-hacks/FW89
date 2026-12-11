@@ -417,6 +417,11 @@ is not enough:
   checked: FW89's XRAM (D:0080–3A7F) and P-RAM (P:1A5E–1DDE) were taken from the free ranges of
   doc/hw/dsp-memory-map.md facts 19–20, which were measured with audio only, never with layer 1's
   DSP code running. Next step: READ_DSP probes of those ranges on a camped phone, as fact 20's.
+- *Checked again 2026-12-11 (EL71, 09a719a):* four fixtures through `fw89 decode --backend
+  flac-dsp` turn the decoder off (-5) with the stock image; with both `telephony_start()` calls
+  of `fw89_main.c` taken out (an experiment only, nothing else changed) all four decode on the
+  DSP with no frame refused. The DSP's idle clock (0d08520's governor) is not it: the decoder
+  turns off with the governor off too.
 - Neither fix is committed: without the third, they turn today's fall-back to dr_flac (correct
   PCM) into wrong PCM. They belong together with it, in `platform/dsp/flac.c` (`IN_WORDS` 0x1E0,
   the commands on `DSP_PIPE_CONFIG`).
