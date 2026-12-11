@@ -83,6 +83,24 @@ license = "Zlib"
 files = ["third_party/lodepng/LICENSE"]
 
 [[component]]
+row = "stb_image"
+name = "stb_image"
+license = "MIT"
+files = ["third_party/stb/LICENSE"]
+
+[[component]]
+row = "SimpleWebP"
+name = "SimpleWebP"
+license = "BSD-3-Clause"
+files = ["third_party/simplewebp/LICENSE"]
+
+[[component]]
+row = "miniz"
+name = "miniz"
+license = "MIT"
+files = ["third_party/miniz/LICENSE"]
+
+[[component]]
 row = "PacketVideo MP3 decoder (AOSP `mp3dec`)"
 name = "PacketVideo MP3"
 license = "Apache-2.0"

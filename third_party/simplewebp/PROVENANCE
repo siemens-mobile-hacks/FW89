@@ -1,0 +1,23 @@
+SimpleWebP 20260718, Miku AuahDark (a single-header WebP decoder after Google's libwebp and the
+"whale" project's lossless code)
+
+Upstream:  https://github.com/MikuAuahDark/simplewebp.git
+Revision:  749fea4390dff4fcc5dec7dcae8cb7a8da95d63a
+File:      https://raw.githubusercontent.com/MikuAuahDark/simplewebp/749fea4390dff4fcc5dec7dcae8cb7a8da95d63a/simplewebp.h
+           SHA-256 3bd5e889cc97a47998da82f7a66c4473d7c48027cd60de40976f556f7f3bce64 (as fetched)
+Fetched:   2026-12-11
+License:   BSD-3-Clause, with Google's additional grant of patent rights for WebP; see LICENSE
+           (the notices at the end of simplewebp.h)
+
+Local changes (SHA-256 of the changed file
+9327dc7b0497625f751a661842eac3d5a38037ddb4961a1a05d587d084e77109):
+- swebp__proxy_read: a read past the end of a chunk's proxy asked its input for
+  size - (length - nextpos) bytes, which wraps to more than size, so a cut-short or crafted
+  file overflowed the caller's buffer (found by FW89's fuzz under ASan). It now reads what is
+  left of the chunk, length - pos. Marked "FW89:" in the file; to report upstream.
+
+FW89 compiles it in services/mediad/src/picture/webp.c with SIMPLEWEBP_DISABLE_STDIO and
+-fwrapv (as stb_image), reading through FW89's own input callbacks.
+
+Why not libwebp: its decoder is 53 KB of Thumb code where SimpleWebP is 25 KB (doc/mediad.md,
+"Pictures"); libwebp is the better-fuzzed choice if that ever matters more than 28 KB.

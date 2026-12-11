@@ -1,0 +1,15 @@
+miniz 3.1.2, Rich Geldreich and contributors
+
+Upstream:  https://github.com/richgel999/miniz
+Archive:   https://github.com/richgel999/miniz/releases/download/3.1.2/miniz-3.1.2.zip
+           SHA-256 f0446d863f9c19926ad9483c523fdc42e42b8d4a6a431d27e09d49c79a140d9a
+Fetched:   2026-12-11
+Files:     miniz.c (SHA-256 e2c1aeb66eef9191d8c3feb164db2def2335a61d039bf04ed849f6b042433b30),
+           miniz.h (b53b62ed122e559b8f679e3cb787a0b0035fe87a58f909da0e44931678f4e85f): the
+           release's amalgamation, unchanged; LICENSE
+License:   MIT, see LICENSE
+
+Local changes: none. FW89 uses only its streaming inflate (tinfl) for the PNG decoder of
+services/mediad/src/picture/png.c: compiled with MINIZ_NO_STDIO, MINIZ_NO_ARCHIVE_APIS,
+MINIZ_NO_DEFLATE_APIS, MINIZ_NO_ZLIB_APIS, MINIZ_NO_TIME, MINIZ_NO_MALLOC and NDEBUG (about
+4.8 KB of Thumb code).
