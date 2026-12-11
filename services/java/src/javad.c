@@ -27,10 +27,14 @@ static char jar[JAVA_PATH_MAX + 1];
 static char main_class[16];
 static pthread_t vm_thread;
 static pthread_t loop_thread;
-static volatile bool quit; /* javad_stop(): the loop ends after the message that wakes it */
+static volatile bool quit; /* javad_stop(): the loop ends on the message that wakes it */
 /* status and running change together under it: the VM's thread ends a run while javad's marks
    it stuck. */
 static pthread_mutex_t ended_lock = PTHREAD_MUTEX_INITIALIZER;
+/* The VM's thread still uses the bus after its run has ended, to say so: the endpoint is closed
+   only once it is gone. Under ended_lock. */
+static bool vm_alive;
+static pthread_cond_t vm_gone = PTHREAD_COND_INITIALIZER;
 
 /* A stop in progress (JAVA_REQ_STOP): the MIDlet is asked to end, then the VM is stopped, then
    the run is reported stuck. javad's loop goes on answering meanwhile; the requests are
@@ -77,6 +81,10 @@ static void *vm_main(void *arg) {
 	        code < 0 ? "failed" : "exited", code, (unsigned long)status.ms);
 	fflush(stdout);
 	publish_state();
+	pthread_mutex_lock(&ended_lock);
+	vm_alive = false;
+	pthread_cond_signal(&vm_gone);
+	pthread_mutex_unlock(&ended_lock);
 	return NULL;
 }
 
@@ -218,6 +226,9 @@ static void handle(struct bus *b, const struct bus_msg *m) {
 			 * once, and a reader of the status (the Java app, on its first event)
 			 * must not get the state of the run before. */
 			running = true;
+			pthread_mutex_lock(&ended_lock);
+			vm_alive = true;
+			pthread_mutex_unlock(&ended_lock);
 			status.state = JAVA_RUNNING;
 			status.code = 0;
 			status.ms = 0;
@@ -227,6 +238,9 @@ static void handle(struct bus *b, const struct bus_msg *m) {
 			ret = pthread_create(&vm_thread, &attr, vm_main, NULL);
 			pthread_attr_destroy(&attr);
 			if (ret != 0) {
+				pthread_mutex_lock(&ended_lock);
+				vm_alive = false;
+				pthread_mutex_unlock(&ended_lock);
 				running = false;
 				status.state = JAVA_FAILED;
 				reply(b, m, -ret, &status);
@@ -279,12 +293,19 @@ static void *loop(void *arg) {
 	printf("javad: " JAVA_DIR "\n");
 	fflush(stdout);
 	for (;;) {
-		if (bus_recv(bus, &m, stopping.phase == STOP_NONE ? BUS_FOREVER : STOP_POLL_MS) >= 0)
+		if (bus_recv(bus, &m, stopping.phase == STOP_NONE ? BUS_FOREVER : STOP_POLL_MS) >= 0) {
+			/* Only javad_stop()'s own message ends the loop: quit may be set while the loop
+			   is still on a message before it, and javad_stop() then sends through bus. */
+			if (quit && m.h.sender == BUS_EP_JAVA && m.h.type == JAVA_REQ_KEY)
+				break;
 			handle(bus, &m);
+		}
 		stop_progress();
-		if (quit)
-			break;
 	}
+	pthread_mutex_lock(&ended_lock);
+	while (vm_alive)
+		pthread_cond_wait(&vm_gone, &ended_lock);
+	pthread_mutex_unlock(&ended_lock);
 	bus_close(bus);
 	bus = NULL;
 	return NULL;
@@ -309,7 +330,7 @@ int javad_stop(void) {
 	if (!bus)
 		return -ENOENT;
 	quit = true;
-	/* A key without a type: the loop ignores it, then sees quit. */
+	/* A key without a type, from javad's own endpoint: the loop ends on it. */
 	memset(&none, 0, sizeof(none));
 	int ret = bus_send(bus, BUS_EP_JAVA, JAVA_REQ_KEY, &none, sizeof(none));
 	if (ret < 0) {
