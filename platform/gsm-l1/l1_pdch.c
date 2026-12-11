@@ -29,7 +29,6 @@
 
 #include <hal/dsp.h>
 #include <hal/tpu.h>
-#include <platform/dsp.h>
 
 #include "l1_internal.h"
 
@@ -51,24 +50,13 @@ enum l1_pdch_phase {
 	PHASE_BACK,    /* BB_OFF sent: the frame goes back onto timeslot 0 */
 };
 
-/* The channel's DSP work is new to the XRAM survey (doc/hw/dsp-memory-map.md): FW89's decoders
- * stand aside while it runs, as for a traffic channel. */
-static bool xram_claimed;
+/* No XRAM claim: the packet mode leaves FW89's decoders' and MIDI's ranges alone
+ * (doc/hw/dsp-memory-map.md fact 27). */
 static bool moved; /* the TPU frame runs on the timeslot */
 static struct {
 	bool on; /* a channel asked for while the frame goes back: it starts after */
 	uint8_t tn, tsc, ul;
 } again;
-
-static void pdch_xram(bool claim) {
-	if (claim == xram_claimed)
-		return;
-	xram_claimed = claim;
-	if (claim)
-		dsp_xram_claim();
-	else
-		dsp_xram_release();
-}
 
 /* Off, with nothing received or pending (l1_sched.c at the start and back in idle). A DSP still
  * in the mode is stopped as the stock does (BB_OFF). */
@@ -80,7 +68,6 @@ void l1_pdch_reset(void) {
 		l1.fn++;
 		moved = false;
 	}
-	pdch_xram(false);
 	l1.pdch_tn = GSM_L1_PDCH_NONE;
 	l1.pdch_ul = false;
 	l1.pdch_phase = PHASE_OFF;
@@ -160,7 +147,6 @@ static void start(void) {
 		l1.pdch_stat.arm_setup++;
 		return;
 	}
-	pdch_xram(true);
 	if (l1_dsp_pdch(tsc, l1.pdch_new_usf, first) != 0) {
 		l1.pdch_stat.arm_refused++;
 		return;
