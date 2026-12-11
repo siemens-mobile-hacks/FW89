@@ -16,6 +16,9 @@ config FW89_BOARD_EL71
 config FW89_BOARD_S75
 	bool "S75"
 
+config FW89_BOARD_S68
+	bool "S68"
+
 config FW89_HARDWARE_ID
 	int "Expected hardware ID"
 	default 0
@@ -25,6 +28,9 @@ config FW89_PANEL_JBT6K71
 
 config FW89_PANEL_SSD1286
 	bool "SSD1286 panel"
+
+config FW89_PANEL_L2F50333T
+	bool "L2F50333T panel"
 
 config FW89_PANEL_WIDTH
 	int "Panel width"

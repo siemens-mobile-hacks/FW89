@@ -118,7 +118,7 @@ def check(board, heartbeats, base, name, banner_timeout, build):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    p.add_argument('--board', required=True, choices=['el71', 's75'])
+    p.add_argument('--board', required=True, choices=['el71', 's75', 's68'])
     p.add_argument('--heartbeats', type=int, default=120)
     p.add_argument('--base', help='fullflash (default: $FW89_FULLFLASH_<BOARD>)')
     p.add_argument('--name', help='emulator instance (default: bare-hello-<board>)')

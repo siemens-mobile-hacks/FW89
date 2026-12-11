@@ -54,6 +54,10 @@ int hal_light_init(void) {
 	GPIO_PIN(FW89_GPIO_LED_FL_EN) = OUT_LOW;
 	GPIO_PIN(FW89_GPIO_LED_FL_TRIG) = OUT_LOW;
 	GPIO_PIN(FW89_GPIO_LIGHT_PWM3) = OUT_LOW;
+#elif defined(FW89_BOARD_S68)
+	/* doc/hw/board-s68.md fact 13: the stock leaves GPIO 63 alone. */
+	GPIO_PIN(FW89_GPIO_LED_FL_TRIG) = OUT_LOW;
+	GPIO_PIN(FW89_GPIO_LIGHT_PWM3) = OUT_LOW;
 #endif
 	GPIO_PIN(FW89_GPIO_LED_FL_OFF) = OUT_LOW;
 	on = false;

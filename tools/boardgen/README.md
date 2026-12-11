@@ -53,8 +53,8 @@ battery = "M_1"            # the bsp [analog] channel of the battery; must be a 
 
 [keys]                     # role = the bsp's key name (matrix or END_KEY)
 soft_left = "SOFT_LEFT"    # required: soft_left, soft_right, center, up, down, left, right,
-app_switcher = "PTT"       #   end, app_switcher, music, play_pause, volume_up, volume_down
-camera = "CAMERA"          # optional: send, camera
+app_switcher = "PTT"       #   end, app_switcher, play_pause, volume_up, volume_down
+camera = "CAMERA"          # optional: send, camera, music
 
 [slider]                   # optional: the slider's position switches, by GPIO name
 gpio = ["OPEN_CLOSE_SW1", "OPEN_CLOSE_SW2"]
@@ -62,6 +62,8 @@ gpio = ["OPEN_CLOSE_SW1", "OPEN_CLOSE_SW2"]
 [card]                     # required when the bsp board has an SD_SLOT, refused otherwise
 detect = "high"            # MMC_CD's level with a card: "high" or "low"
 detect_needs_power = true  # the level is valid only while MMC_VCC_EN powers the card
+# or, for a phone without a slot whose bsp board still has an SD_SLOT (the S68):
+# slot = false             # alone in [card]; FW89_BOARD_HAS_CARD 0
 
 [battery]                  # required: the gauge (doc/hw/battery.md facts 15-19)
 curve = [[3398, 1000], [3590, 970], [4141, 0]]  # [mV, used capacity per mille], rising in mV,
@@ -87,7 +89,7 @@ base + 0x80000, apps within 32 MiB of fw, at most 10 regions):
   exist; the END key's line resolves (through the PMIC's `ON_OFF_OUT`);
 - the battery channel exists and is a divider; slider GPIO names resolve;
 - `[card]` is given exactly when the bsp board has an `SD_SLOT`, and `MMC_CD` and `MMC_VCC_EN`
-  resolve;
+  resolve, unless it is `slot = false` alone;
 - `[battery]`: 2-32 points, mV rising, used capacity (0-1000) never rising and ending at 0, the
   cut-off at most the last point's mV.
 

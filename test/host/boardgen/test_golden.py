@@ -26,7 +26,7 @@ import overlay  # noqa: E402
 
 BSP = ROOT / 'third_party' / 'bsp' / 'lib'
 TMP = ROOT / 'build' / 'host-tests' / 'boardgen'
-BOARDS = {'el71': 'siemens-el71', 's75': 'siemens-s75'}
+BOARDS = {'el71': 'siemens-el71', 's75': 'siemens-s75', 's68': 'siemens-s68'}
 # D20 and the bsp boards: the app switcher key, and whether there is a slider. The hardware IDs
 # are the ones the stock firmware accepts (doc/hw/boot-handover.md, "Hardware ID").
 EXPECTED = {
@@ -35,6 +35,8 @@ EXPECTED = {
              'card': ('1', '1')},
     's75': {'app_switcher': 'BROWSER', 'slider': [], 'block': 0x20000,
             'panel': ('ssd1286', 132, 176, 0), 'hardware_id': 400, 'card': ('0', '0')},
+    's68': {'app_switcher': 'CAMERA', 'slider': [], 'block': 0x40000,
+            'panel': ('l2f50333t', 132, 176, 180), 'hardware_id': 404, 'card': None},
 }
 
 
@@ -202,7 +204,8 @@ class Golden(unittest.TestCase):
             driver = EXPECTED[board]['panel'][0]
             self.assertIn(f'BOARD_HAS_LCD0_{driver.upper()}', header)
             self.assertEqual(d['panel'], [overlay.PANELS[driver], *EXPECTED[board]['panel'][1:]])
-            self.assertEqual(d['card'], int('BOARD_HAS_SD_SLOT_SD_SLOT' in header))
+            self.assertEqual(d['card'], int('BOARD_HAS_SD_SLOT_SD_SLOT' in header and
+                                            EXPECTED[board]['card'] is not None))
             self.assertIn('PMB8876', header)
 
     def test_keys_and_lines_equal_the_bsp(self):
@@ -251,6 +254,10 @@ class Golden(unittest.TestCase):
         # doc/hw/mmci.md fact 13: the EL71's detect is active high and needs card power.
         for board in BOARDS:
             d = defines(self.gen[board] / 'board.h')
+            if EXPECTED[board]['card'] is None:  # the S68: no slot, though the bsp has one
+                self.assertEqual(d['FW89_BOARD_HAS_CARD'], '0', board)
+                self.assertNotIn('FW89_BOARD_CARD_CD_ACTIVE_HIGH', d, board)
+                continue
             self.assertEqual(d['FW89_BOARD_HAS_CARD'], '1', board)
             self.assertEqual((d['FW89_BOARD_CARD_CD_ACTIVE_HIGH'],
                               d['FW89_BOARD_CARD_CD_NEEDS_POWER']), EXPECTED[board]['card'], board)

@@ -35,14 +35,14 @@ export interface InspectReport {
 	partitionsNote?: string;
 }
 
+// Phones of one platform share a bootcore (EL71 and S68): the stock model record decides.
 export function matchBoard(data: Uint8Array, dir = DEFAULT_BOARDS): Board | undefined {
 	const bootcore = readBootcore(data);
-	for (const name of listBoards(dir)) {
-		const board = loadBoard(name, dir);
-		if (board.flash.size === data.length && board.bootcore.name === bootcore.name && board.bootcore.version === bootcore.version)
-			return board;
-	}
-	return undefined;
+	const model = data.length >= VENDOR_RECORD + 16 && ascii(data, VENDOR_RECORD, 16) === 'SIEMENS'
+		? ascii(data, MODEL_RECORD, 16).toLowerCase() : undefined;
+	const matches = listBoards(dir).map((name) => loadBoard(name, dir)).filter((board) =>
+		board.flash.size === data.length && board.bootcore.name === bootcore.name && board.bootcore.version === bootcore.version);
+	return matches.find((board) => board.name === model) ?? matches[0];
 }
 
 // The stock firmware's own region table, through @sie-js/fw (for information only).

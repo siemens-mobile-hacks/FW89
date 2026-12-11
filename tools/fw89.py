@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 """FW89's build front end (doc/development.md, "Building FW89").
 
-  tools/fw89.py build --board el71|s75 [--debug] [--config fw89|nsh|bare] [--fresh] [-v]
+  tools/fw89.py build --board el71|s75|s68 [--debug] [--config fw89|nsh|bare] [--fresh] [-v]
                       [--ram [--card-write]]
   tools/fw89.py flash --board B [--debug] [--config C] [--base FULLFLASH] [--data-dir DIR] [--out FILE]
                       [--no-samples]
@@ -65,7 +65,9 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-BOARDS = ('el71', 's75')
+BOARDS = ('el71', 's75', 's68')
+# The phone's FFS layout (sieffs): ELKA or SGOLD2.
+DATA_LAYOUT = {'el71': 'elka', 's75': 'sgold2', 's68': 'elka'}
 CONFIGS = ('fw89', 'nsh', 'bare')
 CROSS = 'arm-none-eabi-'
 FW89IMG = ROOT / 'tools/fw89img/fw89img'
@@ -528,7 +530,7 @@ def make_data_image(board, debug, src, dest):
     """A sieffs volume of the data region, with SRC's tree: what fw89_data.c mounts
     (configs/common/data.defconfig)."""
     block, count = data_geometry(board, debug)
-    layout = 'elka' if board == 'el71' else 'sgold2'
+    layout = DATA_LAYOUT[board]
     dest.write_bytes(b'\xff' * (block * count))
     tool = build_mksieffs()
     args = [tool, dest, '0', block, count, layout.upper(), 'FFS_0', '2048']
@@ -673,7 +675,7 @@ def main():
     def common(sp, multi_board=True, config=True):
         if multi_board:
             sp.add_argument('--board', choices=BOARDS, action='append',
-                            help='el71 or s75 (repeatable; default: both)')
+                            help='el71, s75 or s68 (repeatable; default: all)')
         else:
             sp.add_argument('--board', choices=BOARDS, required=True)
         sp.add_argument('--debug', action='store_true', help='debug build (build/<board>-debug)')

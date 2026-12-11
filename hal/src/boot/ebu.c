@@ -47,6 +47,17 @@
 #define FLASH_BFCON_STEP   0x00004403u
 #define FLASH_BFCON        0x00004D03u
 #define FLASH_RCR          0x5003u
+#elif defined(FW89_BOARD_S68)
+/* The EL71's sequence with the S68's burst timing (doc/hw/board-s68.md fact 2). */
+#define FLASH_WINDOW       0xA0000010u
+#define FLASH_ASYNC_BUSCON 0x00522600u
+#define FLASH_ASYNC_BUSAP  0x44D15211u
+#define FLASH_BURST_STEP1  0xA0522600u
+#define FLASH_BURST_STEP2  0xA0522E00u
+#define FLASH_BURST_BUSAP  0x8D221222u
+#define FLASH_BFCON_STEP   0x00004403u
+#define FLASH_BFCON        0x00004D43u
+#define FLASH_RCR          0x2803u
 #elif defined(FW89_BOARD_S75)
 /* Facts 13, 14, 16; the window shrinks to the first 32 MiB chip. */
 #define FLASH_WINDOW       0xA0000020u

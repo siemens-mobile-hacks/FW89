@@ -40,11 +40,12 @@ ROLES = {
     'soft_left': True, 'soft_right': True, 'center': True,
     'up': True, 'down': True, 'left': True, 'right': True,
     'end': True, 'app_switcher': True,
-    'music': True, 'play_pause': True, 'volume_up': True, 'volume_down': True,
+    'play_pause': True, 'volume_up': True, 'volume_down': True,
     'send': False, 'camera': False,
+    'music': False,  # the S68 has no music key (doc/hw/board-s68.md, "Keypad")
 }
 # Panel drivers FW89 has (or will have), with their ids in the generated tables.
-PANELS = {'jbt6k71': 1, 'ssd1286': 2}
+PANELS = {'jbt6k71': 1, 'ssd1286': 2, 'l2f50333t': 3}
 BACKLIGHTS = ('pmic',)
 ADC_TYPES = {'resistor': 1, 'resistor_divider': 2, 'voltage': 3}
 # The END key reaches the CPU through this PMIC output (architecture section 6, "Input").
@@ -482,6 +483,14 @@ def load(name, boards_dir, data_dir):
         c.fail(f'[card] is set but bsp board {bsp_name} has no SD_SLOT')
     if card_table is None and 'SD_SLOT' in peripherals:
         c.fail(f'[card] is missing: bsp board {bsp_name} has an SD_SLOT')
+    has_card = 'SD_SLOT' in peripherals
+    # A phone without a slot whose bsp board still has an SD_SLOT (the S68): slot = false.
+    if card_table is not None and 'slot' in card_table:
+        c.only(card_table, {'slot'}, 'card.')
+        if card_table['slot'] is not False:
+            c.fail('"card.slot" can only be false (a bsp SD_SLOT the phone doesn\'t have)')
+        has_card = False
+        card_table = None
     if card_table is not None:
         c.only(card_table, {'detect', 'detect_needs_power'}, 'card.')
         detect = c.str(card_table, 'detect', 'card.')
@@ -499,6 +508,6 @@ def load(name, boards_dir, data_dir):
     return Board(
         name=name, overlay=path, bsp_name=bsp_name, bsp_files=bsp_files, cpu=cpu,
         hardware_id=hardware_id or 0, ram_size=ram_size, flash=flash, regions=regions,
-        bootcore=bootcore, dsp=dsp, panel=panel, pmic=pmic, has_card='SD_SLOT' in peripherals,
+        bootcore=bootcore, dsp=dsp, panel=panel, pmic=pmic, has_card=has_card,
         gpios=gpios, kp_out=kp_out, kp_in=kp_in, keys=keys, end=end, roles=roles,
         adc=adc, adc_battery=battery, slider=slider, card=card, battery=battery_profile)

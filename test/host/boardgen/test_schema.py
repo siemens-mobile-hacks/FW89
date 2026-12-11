@@ -50,7 +50,7 @@ class Base(unittest.TestCase):
 
 class Overlay(Base):
     def test_unchanged_copies_load(self):
-        for board in ('el71', 's75'):
+        for board in ('el71', 's75', 's68'):
             self.overlay(board)
             self.assertEqual(overlay.load('test', self.dir, boardgen.DEFAULT_BSP_DATA).bsp_name,
                              f'siemens-{board}')
@@ -151,6 +151,10 @@ class Overlay(Base):
         self.refused('"card.detect_needs_power" must be true or false', 'el71',
                      (r'^detect_needs_power = true', 'detect_needs_power = 1'))
         self.refused('unknown key "card.polarity"', 's75', (r'^detect = "low"', 'polarity = 1'))
+        self.refused('"card.slot" can only be false', 's68', (r'^slot = false', 'slot = true'))
+        self.refused('unknown key "card.detect"', 's68', (r'^slot = false', 'slot = false\ndetect = "low"'))
+        self.overlay('s68')
+        self.assertFalse(overlay.load('test', self.dir, boardgen.DEFAULT_BSP_DATA).has_card)
         self.refused('[battery] is missing', 'el71', (r'^\[battery\]\n(.*\n)*', ''))
         self.refused('must rise in mV and fall in used capacity', 'el71',
                      (r'\[3590, 970\]', '[3390, 970]'))
@@ -166,8 +170,8 @@ class Overlay(Base):
         for name in ('../el71', 'EL71', 'toolongname'):
             with self.assertRaisesRegex(BoardError, 'bad board name'):
                 overlay.load(name, boardgen.DEFAULT_BOARDS, boardgen.DEFAULT_BSP_DATA)
-        with self.assertRaisesRegex(BoardError, 'no board "s68"'):
-            overlay.load('s68', boardgen.DEFAULT_BOARDS, boardgen.DEFAULT_BSP_DATA)
+        with self.assertRaisesRegex(BoardError, 'no board "sl75"'):
+            overlay.load('sl75', boardgen.DEFAULT_BOARDS, boardgen.DEFAULT_BSP_DATA)
 
 
 class Cli(Base):

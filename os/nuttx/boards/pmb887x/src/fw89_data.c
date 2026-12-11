@@ -4,7 +4,7 @@
  * over the flash map's data region (doc/architecture.md section 6, "Storage").
  *
  * A flash image mounts one volume, "FFS_0", over the whole region in the board's layout (ELKA on
- * the EL71, SGOLD2 on the S75), formatted when the region holds no volume. The MTD's program
+ * the EL71 and S68, SGOLD2 on the S75), formatted when the region holds no volume. The MTD's program
  * unit is DATA_PROG bytes and its erase block the board's flash block (256 KiB on the EL71,
  * 128 KiB on the S75), through platform/flashmap.
  *
@@ -345,6 +345,12 @@ int fw89_data_mount(void) {
 		{"/data", "FFS_0", "layout=elka,name=FFS_0,base=0x1040000,blocks=71,ids=0xC400,records=256"},
 		{"/cache", "FFS_1", "layout=elka,name=FFS_1,base=0x2200000,blocks=20,ids=0x3000"},
 		{"/config", "FFS_2", "layout=elka,name=FFS_2,base=0x840000,blocks=32,ids=0x2000"},
+#elif defined(CONFIG_FW89_BOARD_S68)
+		/* ELKA volumes with the S75's drive table (doc/hw/board-s68.md fact 3); FFS_0 holds
+		 * 12,094 stock records (S68v52), so 256 slots a block as on the EL71. */
+		{"/data", "FFS_0", "layout=elka,name=FFS_0,base=0x9C0000,blocks=107,ids=0xFFFA,records=256"},
+		{"/cache", "FFS_1", "layout=elka,name=FFS_1,base=0x2480000,blocks=10,ids=0xC00"},
+		{"/config", "FFS_2", "layout=elka,name=FFS_2,base=0x400000,blocks=23,ids=0x1800"},
 #else
 		{"/data", "FFS_0", "layout=sgold2,name=FFS_0,base=0x400000,blocks=222,first=32,ids=0xFFFA"},
 		{"/cache", "FFS_1", "layout=sgold2,name=FFS_1,base=0x1FC0000,blocks=16,ids=0xC00"},
@@ -369,7 +375,7 @@ int fw89_data_mount(void) {
 	 * formatted (os/nuttx/patches/0005-sieffs.patch lists the options). */
 	const struct flashmap_data *map = flashmap_data();
 	ret = nx_mount(DATA_DEV, "/data", "sieffs", 0,
-#ifdef CONFIG_FW89_BOARD_EL71
+#if defined(CONFIG_FW89_BOARD_EL71) || defined(CONFIG_FW89_BOARD_S68)
 	        "layout=elka,format");
 #else
 	        "layout=sgold2,format");

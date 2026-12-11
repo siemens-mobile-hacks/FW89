@@ -1,0 +1,129 @@
+# SPDX-License-Identifier: MIT
+#
+# FW89 board overlay for the S68. Format: tools/boardgen/README.md (all keys) and
+# tools/fw89img/README.md, "Board files" (the keys fw89img reads).
+# The flash map is FW89's own (doc/decisions.md D8, doc/architecture.md section 4); only the kept
+# regions come from the stock layout (doc/hw/board-s68.md facts 1-3). The S68 is an ELKA phone
+# like the EL71: the same flash chip, bootcore and kept regions, so the same map.
+
+bsp = "siemens-s68"
+hardware_id = 404          # 400 + HW_DET_MOB_TYPE4..1, only TYPE3 strapped high
+                           # (doc/hw/board-s68.md fact 4)
+
+[flash]
+base = 0xA0000000
+size = 0x4000000           # 64 MiB, one ST M58PR512LE (doc/hw/board-s68.md fact 1)
+block = 0x40000            # 256 KiB erase blocks
+map_version = 2            # 2: the apps region (D43)
+
+[[flash.region]]
+name = "BCORE"
+kind = "kept"
+start = 0xA0000000
+size = 0x40000
+
+[[flash.region]]
+name = "EELITE"
+kind = "kept"
+start = 0xA0040000
+size = 0x40000
+
+[[flash.region]]
+name = "fw"
+kind = "fw"
+start = 0xA0080000
+size = 0xF00000
+
+[[flash.region]]
+name = "stock"
+kind = "stock"
+start = 0xA0F80000
+size = 0x40000
+
+[[flash.region]]
+name = "crashlog"
+kind = "crashlog"
+start = 0xA0FC0000
+size = 0x40000
+
+# Installed apps (D43): 8 MiB within direct-call reach of fw, whole read-while-write
+# partitions below /data. v1 leaves it erased and never writes it.
+[[flash.region]]
+name = "apps"
+kind = "apps"
+start = 0xA1000000
+size = 0x800000
+
+[[flash.region]]
+name = "data"
+kind = "data"
+start = 0xA1800000
+size = 0x2740000
+
+[[flash.region]]
+name = "EEFULL"
+kind = "kept"
+start = 0xA3F40000
+size = 0x80000
+
+[[flash.region]]
+name = "spare"
+kind = "spare"
+start = 0xA3FC0000
+size = 0x40000
+
+[bootcore]
+name = "BC85"              # at file offset 0xC70, as on the EL71
+version = 0x0300           # at file offset 0x1200, followed by "LS"
+
+# The DSP startup stream for mask ROM 0801 (doc/decisions.md D12, D22; doc/hw/dsp-boot.md): the
+# S68's is byte for byte the S75's (doc/hw/board-s68.md fact 18), so it takes the S75's command
+# values too until a stock S68 player trace says otherwise.
+[dsp]
+mask = 0x0801
+personality = "s75-0801"
+stream = 0xA0DBD9C4
+stream_sha256 = [
+	"c7e5cd6a4ca0e5fb52810a3c783b8c28d1898150ee5a866522dfe5ac3a49977b", # S68v52 (= S75v40)
+]
+
+[panel]
+driver = "l2f50333t"       # the bsp's LCD0, 132x176, mounted rotated by 180 degrees
+backlight = "pmic"
+
+[adc]
+battery = "M_1"            # 330k/220k divider (doc/hw/board-s68.md)
+
+# Key roles (architecture section 6, "Input"; D20, D69): role = the bsp's key name, chosen by the
+# stock key codes (doc/hw/board-s68.md, "Keypad"). The S68's keypad has no switches at [1,6] and
+# [2,6] (the bsp's MUSIC and PLAY_PAUSE), so it has no music key; the app switcher is the side key
+# with the S75's camera code 0x14 (the S68 has no camera), play/pause the one with 0x15 as on the
+# other phones.
+[keys]
+soft_left = "SOFT_LEFT"
+soft_right = "SOFT_RIGHT"
+center = "NAV_CENTER"
+up = "NAV_UP"
+down = "NAV_DOWN"
+left = "NAV_LEFT"
+right = "NAV_RIGHT"
+end = "END_CALL"
+send = "SEND"
+app_switcher = "CAMERA"
+play_pause = "PTT"
+volume_up = "VOLUME_UP"
+volume_down = "VOLUME_DOWN"
+
+# The S68 has no memory card slot; the bsp's ELKA include still gives it one
+# (doc/emu-gaps/2026-12-06-s68-sd-slot.md), which FW89 ignores.
+[card]
+slot = false
+
+# Battery gauge (doc/hw/battery.md facts 15-19, doc/hw/board-s68.md facts 16-17): the stock S68's
+# idle curve for the battery type it picks in the emulator and its default idle cut-off.
+[battery]
+curve = [[3205, 1000], [3407, 988], [3509, 976], [3632, 951], [3672, 939], [3684, 927],
+	[3703, 866], [3730, 817], [3767, 707], [3786, 598], [3810, 500], [3861, 402], [3967, 207],
+	[4015, 146], [4064, 122], [4150, 0]]
+cutoff_mv = 3485
+start_min_mv = 3200

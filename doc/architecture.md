@@ -181,6 +181,23 @@ the emulator).
 | EEFULL | A3FA0000–A3FDFFFF | kept; readable for calibration |
 | spare | A3FE0000–A3FFFFFF | FW89's (stock EXIT); v1 leaves it erased |
 
+### S68 flash map
+
+The S68 is an ELKA phone like the EL71: the same ST M58PR512LE, bootcore and kept regions
+([hw/board-s68.md](hw/board-s68.md) facts 1–3), so the same map. Its stock FFS partitions lie in
+the data region in another order (FFS_2 at A1C00000, FFS_0 at A21C0000, FFS_1 at A3C80000).
+
+| Region | Range | Use |
+|---|---|---|
+| BCORE, EELITE | A0000000–A007FFFF | kept; EELITE readable for calibration |
+| fw | A0080000–A0F7FFFF | FW89 image, partitions 0–1 |
+| stock | A0F80000–A0FBFFFF | vendor code from the user's fullflash (D19) |
+| crashlog | A0FC0000–A0FFFFFF | panic dump |
+| apps | A1000000–A17FFFFF | 8 MiB for installed apps (D43); v1 leaves it erased and never writes it |
+| data | A1800000–A3F3FFFF | `/data`: sieffs (D67, D68), as on the EL71. A RAM-boot image mounts the stock FFS partitions in it instead, with its changes in RAM |
+| EEFULL | A3F40000–A3FBFFFF | kept; readable for calibration |
+| spare | A3FC0000–A3FFFFFF | FW89's (stock EXIT); v1 leaves it erased |
+
 **Rules:**
 - **FW89's own layout (D8).** The stock partition table is ignored. Only the kept regions
   (BCORE, EELITE, EEFULL) are fixed; everything else is laid out here.

@@ -36,6 +36,8 @@ more popular model. The S75 also tests the board layer harder:
 
 The S68's no-card-slot case moves to a later phone.
 
+*2026-12-10:* work on the S68 as the third board has started (D69).
+
 ## D3. Emulator first, the bootcore stays
 
 - FW89 is developed and accepted on pmb887x-emu. Real phones come later and rarely.
@@ -1369,3 +1371,26 @@ littlefs:*
 - **Tests:** `test/emu/nor_data.py` runs the `/data` acceptance steps on the default debug image;
   `test/emu/ramboot_test.py` writes a file to `/data`, reads it back and checks that the flash is
   byte-identical afterwards.
+
+## D69. The S68 is the third board
+
+*Owner, 2026-12-10: "FW89 on the BenQ-Siemens S68, first in the emulator".* The S68 is a board,
+not a build option (D66): `boards/s68.toml`, `tools/fw89.py --board s68`, the same image as the
+other two, chosen by boardgen's tables. Facts: [hw/board-s68.md](hw/board-s68.md).
+
+- **An ELKA phone with the S75's screen size.** Flash, bootcore, kept regions and the EBU sequence
+  are the EL71's (but for the burst timing and the flash's RCR); the flash map is the EL71's. The
+  UI uses its 132x176 layouts and resources, as on the S75.
+- **No memory card.** The phone has no slot, but the bsp's ELKA include gives it one (an emulator
+  gap). The overlay says `[card] slot = false`: `FW89_BOARD_HAS_CARD` 0, `platform/sd` finds no
+  card without touching the MMCI, and tests that need a card skip on the S68 with that reason.
+- **Keys follow the stock key codes (D20):** the S68's keypad has no OPERATOR or TASK switch, so
+  it has no music key (the `music` role is now optional in boardgen); the app switcher is the side
+  key with code 0x14 (the S75's camera key; the S68 has no camera), play/pause the one with 0x15.
+- **Display:** a driver of its own for the Epson L2F50333T (`platform/display/l2f50333t.c`) that
+  sends the stock S68's set-up bytes and timing; the DIF and DMA use the EL71's FIFO and burst.
+- **DSP:** the S68's startup stream is the S75's, so it takes the S75's personality until a
+  stock S68 player trace says otherwise.
+- **/data:** sieffs in the ELKA layout. RAM boot mounts the stock FFS_0/1/2 with the ids of the
+  S68's drive table, which are the S75's.
+

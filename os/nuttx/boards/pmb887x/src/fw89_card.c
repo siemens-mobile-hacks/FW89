@@ -96,6 +96,10 @@ static const struct block_operations g_card_bops = {
 };
 
 int fw89_card_initialize(void) {
+#ifndef CONFIG_FW89_HAVE_CARD
+	syslog(LOG_INFO, "card: none, the phone has no slot\n");
+	return -ENODEV;
+#endif
 	int ret = sd_init();
 
 	if (ret < 0) {
