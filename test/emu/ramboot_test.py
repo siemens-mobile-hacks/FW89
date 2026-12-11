@@ -32,8 +32,9 @@ writes every flash change back to the copy), loaded by the bsp's boot.sh over th
     start may not run out of RAM for changes ("data: RAM for changes full"), FW89's MIDP is on
     /rom ("fw89_main: midp <k> KiB in /rom", D68), a MIDlet of the phone's own /data/Games runs
     on it for 8 s without a missing class ("fw89 java midlet PATH"), and last, 64 KiB files go
-    into /data until one is refused: with ENOMEM (RAM for changes full) or ENOSPC, never EIO;
-    the test prints how much fitted, and the phone still answers.
+    into /data until one is refused: with ENOMEM (RAM for changes full) or ENOSPC, never EIO; the
+    test prints how much fitted and the phone still answers. Removed, the files leave /data's used
+    space (df) where it started, and so does an 8 MB file refused part-way.
     The radio, receive only (doc/ramboot.md, "SIM and radio"): layer 1 and the stack start, the
     SIM is read, the stack camps on the built-in cell in limited service ("telephony:
     unregistered 001-01"), no RACH, channel or uplink data request reaches layer 1; fw89 radio
@@ -78,6 +79,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'tools/emu'))
 import audio  # noqa: E402
+sys.path.insert(0, str(ROOT / 'test/emu'))
+import obex_test  # noqa: E402
 import numpy as np  # noqa: E402
 
 EMU = [sys.executable, str(ROOT / 'tools/emu/emu.py')]
@@ -132,6 +135,8 @@ STOCK_MIDLET = {'s75': '/data/Games/Logic/MinesS55.jar',
                 'el71': '/data/Games/Brick Challenge/Brick Challenge.jar'}
 MIDLET_SECONDS = 8
 FULL_FILES = 400  # of 64 KiB: more than the RAM for changes holds
+BIG_FILE = 8000000  # bytes: more than a nearly full volume and the RAM for changes hold
+PUSH_NAME = 'fw89-push.bin'
 
 
 def run(cmd):
@@ -533,10 +538,25 @@ def check_midlet(name, board, serial, failures):
                         f'{": missing " + ours[0] if ours else ""}')
 
 
+def df_data(name, serial, failures):
+    """fw89 fs df /data: (used, avail) in 1 KiB blocks, or None."""
+    mark = len(serial.read_text(errors='replace'))
+    if not expect(name, 'fw89 fs df /data', r'fs: (df avail \d+|FAIL[^\r\n]*)\r?\n', failures):
+        return None
+    m = re.search(r'fs: df blocks \d+ used (\d+) bsize \d+\r?\nfs: df avail (\d+)',
+                  serial.read_text(errors='replace')[mark:])
+    return (int(m[1]), int(m[2])) if m else None
+
+
 def check_full(name, serial, failures):
-    """Last but the power-off: 64 KiB files into /data until it refuses one, as an owner's
-    copies would. The refusal is ENOMEM (the RAM for changes is full, fw89/fs.h) or ENOSPC (the
-    volume is), not EIO, and the phone goes on; prints how much fitted."""
+    """Last but the power-off. 64 KiB files into /data until it refuses one, as an owner's copies
+    would. The refusal is ENOMEM (the RAM for changes is full, fw89/fs.h) or ENOSPC (the volume
+    is), not EIO, and the phone goes on; prints how much fitted. Then a new file larger than what
+    /data takes, as an owner's OBEX push. A write refused part-way leaves its file listed with
+    what the flash took, or, when its close cannot list it, nothing at all (sieffs 17ef7ff;
+    before, those records stayed with no name until the next start). So once the files are
+    removed, /data's used space is where it was before them."""
+    start = df_data(name, serial, failures)
     mark = len(serial.read_text(errors='replace'))
     if not expect(name, f'fw89 fs fill /data/fw89-full {FULL_FILES} 65536',
                   r'fs: (fill [^\r\n]*|FAIL fill -?\d+)\r?\n', failures, timeout=240):
@@ -557,7 +577,90 @@ def check_full(name, serial, failures):
                         'not ENOMEM or ENOSPC')
     if err and abs(int(err[1])) == 12 and not pool:
         failures.append('full: ENOMEM without "data: RAM for changes full"')
+    if expect(name, 'fw89 fs rm /data/fw89-full', r'fs: (rm [^\r\n]*|FAIL[^\r\n]*)\r?\n', failures):
+        end = df_data(name, serial, failures)
+        print(f'full: the files removed: used {start and start[0]} -> {end and end[0]}, avail '
+              f'{start and start[1]} -> {end and end[1]}', flush=True)
+        if start and end and end[0] != start[0]:
+            failures.append(f'full: {end[0] - start[0]} KiB stay used after the files were removed')
+    check_big(name, serial, failures)
+    check_push(name, serial, failures)
     expect(name, 'fw89 heap', r'fw89: heap [^\r\n]*\r?\n', failures)
+
+
+def check_push(name, serial, failures):
+    """An OBEX push larger than /data takes, with no Length for the server to refuse it by first,
+    as the owner's 3.5 MB push: refused part-way, it leaves no file (lib/obex removes what a
+    failed PUT wrote) and /data's used space where it was."""
+    start = df_data(name, serial, failures)
+    port = obex_test.Port(ROOT / 'build/run' / name / 'serial.pty')
+    sent, last = 0, None
+    try:
+        if b'OK' not in port.at('AT^SQWE=3'):
+            failures.append('push: AT^SQWE=3 refused')
+            return
+        time.sleep(0.3)
+        r = port.obex(obex_test.packet(0x80, bytes([0x10, 0, 0x40, 0x06]) +
+                                       obex_test.header(0x46, obex_test.FLEXMEM)))
+        if r[0] != 0xA0:
+            failures.append(f'push: CONNECT {r.hex()}')
+            return
+        chunk = min(struct.unpack('>H', r[5:7])[0], 0x4006) - 16
+        data = obex_test.header(0x01, 'Data'.encode('utf-16-be') + b'\0\0')
+        port.obex(obex_test.packet(0x85, bytes([2, 0]) + data))
+        first = obex_test.header(0x01, PUSH_NAME.encode('utf-16-be') + b'\0\0')
+        body = bytes(range(256)) * (chunk // 256 + 1)
+        while sent < BIG_FILE:
+            req = first + obex_test.header(0x48, body[:chunk - len(first)])
+            last = port.obex(obex_test.packet(0x02, req))[0]
+            sent += chunk - len(first)
+            first = b''
+            if last != 0x90:
+                break
+        port.obex(obex_test.packet(0x81))
+        time.sleep(2.5)
+        port.write(b'+++')
+        time.sleep(2.5)
+        port.at('AT')
+    except obex_test.Failure as e:
+        failures.append(f'push: {e}')
+    finally:
+        port.close()
+    mark = len(serial.read_text(errors='replace'))
+    expect(name, 'fw89 fs ls /data', r'fs: (ls done|FAIL[^\r\n]*)\r?\n', failures)
+    listed = f'fs: ls {PUSH_NAME} ' in serial.read_text(errors='replace')[mark:]
+    end = df_data(name, serial, failures)
+    what = (f'refused with {last:#04x} after {sent} bytes sent' if last is not None
+            else 'not answered')
+    print(f'full: OBEX push {what}; {"listed" if listed else "not listed"}; used '
+          f'{start and start[0]} -> {end and end[0]}', flush=True)
+    if last in (None, 0x90):
+        failures.append(f'push: {BIG_FILE} bytes were not refused')
+    if listed:
+        failures.append(f'push: /data/{PUSH_NAME} is listed after the refused push')
+    if start and end and end[0] != start[0]:
+        failures.append(f'push: the refused push left {end[0] - start[0]} KiB used')
+
+
+def check_big(name, serial, failures):
+    """A BIG_FILE-byte file, refused part-way, then removed: /data's used space is where it was."""
+    start = df_data(name, serial, failures)
+    mark = len(serial.read_text(errors='replace'))
+    expect(name, f'fw89 fs write /data/fw89-big.bin {BIG_FILE} 9',
+           r'fs: (write [^\r\n]*|FAIL write -?\d+)\r?\n', failures, timeout=240)
+    big = re.search(r'fs: (write [^\r\n]*|FAIL write -?\d+)', serial.read_text(errors='replace')[mark:])
+    kept = df_data(name, serial, failures)
+    mark = len(serial.read_text(errors='replace'))
+    expect(name, 'fw89 fs rm /data/fw89-big.bin', r'fs: (rm [^\r\n]*|FAIL rm -?\d+)\r?\n', failures)
+    listed = 'fs: rm /data/fw89-big.bin ok' in serial.read_text(errors='replace')[mark:]
+    end = df_data(name, serial, failures)
+    print(f'full: a {BIG_FILE}-byte file: {big[1] if big else "?"}; used {start and start[0]} -> '
+          f'{kept and kept[0]} ({"listed" if listed else "not listed"}), {end and end[0]} once '
+          f'removed', flush=True)
+    if big and big[1].startswith('write'):
+        failures.append(f'full: /data took a {BIG_FILE}-byte file')
+    elif start and end and end[0] != start[0]:
+        failures.append(f'full: the refused file left {end[0] - start[0]} KiB used')
 
 
 def fill_ffs(a, name):

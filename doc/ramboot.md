@@ -507,15 +507,21 @@ was smaller than the 3.5 MB file of the owner's OBEX push. On the EL71 that file
 fit while a 3 MiB MIDlet heap is kept: the 16 MiB of SDRAM hold the 6 MB payload, FW89, the
 copies and the MIDlet heap.
 
-**A refused write leaves its records.** sieffs writes a new file's data before its header and
-entry (`obj_flush`); when a write or the close fails, the records written so far stay on the
-volume with no name, counted as used, until the next mount drops them. In a RAM boot that is
-the next start. The owner's EL71 OBEX push of 3,588,254 bytes ended like that (df used 14,531
-of 17,161 blocks, the file nowhere); the emulator gives the same (used 11,004 → 14,583). A host
-reproducer (sieffs only, the stock S75 FFS_0, a flash that takes 24 new blocks): a 3.5 MB file
-refused after 1,773,568 bytes leaves 1,773,598 bytes used and 1,732 records with no name; a
-remount gives back every byte. A fix belongs in sieffs (delete the records of a file that never
-got its entry when its close fails).
+**A refused write gives back its space** (sieffs 17ef7ff, "a new file its close cannot list
+goes"). Before, sieffs wrote a new file's data before its header and entry (`obj_flush`) and,
+when a write or the close failed, left the records written so far on the volume with no name,
+counted as used, until the next mount, which in a RAM boot is the next start. The owner's EL71
+OBEX push of 3,588,254 bytes ended like that (df used 14,531 of 17,161 blocks, the file
+nowhere); the emulator gave the same (used 11,004 → 14,583). A host reproducer on the S75's
+FFS_0, with the flash taking at most 4 to 24 new blocks, lost 43 KB to 1.77 MB per refused
+3 MB file at d5f6801 and nothing at 17ef7ff. `test/host/sieffs` keeps that check on a synthetic
+volume. On the phone the close usually still finds room for the header and entry in blocks
+already copied, and then the file stays listed with what the flash took (sieffs: a failed write
+leaves the file as the flash holds it); removing it gives everything back. An OBEX PUT whose
+write fails removes its file (doc/obex.md). `ramboot_test.py` checks both: the 64 KiB files,
+then an 8 MB file refused part-way, once removed leave `fs: df used` where it was, and an OBEX
+push without LENGTH is answered E0 part-way and leaves no file and the used space as it was. `f_bavail` does not come back: the copies a refused write took stay in RAM
+until the next start, and `f_bavail` counts the copies still to be had.
 
 ## Emulator test
 

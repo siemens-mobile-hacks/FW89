@@ -176,7 +176,7 @@ new file mode 100644
 index 0000000000..11d82ac497
 --- /dev/null
 +++ b/fs/sieffs/sieffs_vfs.c
-@@ -0,0 +1,1418 @@
+@@ -0,0 +1,1413 @@
 +/****************************************************************************
 + * fs/sieffs/sieffs_vfs.c
 + *
@@ -879,11 +879,6 @@ index 0000000000..11d82ac497
 +
 +  sieffs_clock(fs);
 +  ret = sieffs_errno(fs, sieffs_truncate(&sf->file, length));
-+  if (ret == OK)
-+    {
-+      filep->f_pos = sf->file.pos;
-+    }
-+
 +  nxmutex_unlock(&fs->lock);
 +  return ret;
 +}

@@ -106,7 +106,7 @@ numbers are whole KiB (the stock's are byte counts of its own reckoning: EL71 Da
 | GET file | A0 + LENGTH + END-OF-BODY when it fits, else 90 packets of 8192 bytes of body. Offset parameter (0x37) starts later. Missing file C4, a folder C3. |
 | GET without headers | A0 |
 | GET of another type | C3 |
-| PUT | creates or replaces; TIME ignored (the file gets the time of the PUT); an empty END-OF-BODY makes an empty file. No NAME: C3. |
+| PUT | creates or replaces; TIME ignored (the file gets the time of the PUT); an empty END-OF-BODY makes an empty file. No NAME: C3. A PUT whose write fails (E0 or any other error) removes what it wrote, so nothing cut short looks like a whole file; an ABORT keeps it (FW89's rule, 2026-12-11: the stock's for a failed write is not known) |
 | Delete (PUT-final, NAME, no body) | file or empty folder A0; missing C4; non-empty folder CC; Data, Cache, Config, MMCard C4 |
 | Move/copy (0x34 "move"/"copy", 0x35, 0x36) | absolute paths only (`/Data/...`, else C4); target exists C3; missing source C4; folders move; copy copies files; across volumes a move copies and deletes |
 | Attributes (0x38) | A0 when the target exists, no effect |
@@ -118,7 +118,8 @@ writing a file (a PUT, or the copy of a move or copy between volumes) is E0 as w
 RAM-boot image the phone's FFS keeps its changes in RAM (D68), and a write past that RAM gets
 ENOMEM; the server's own allocations failing stay D0. A PUT with a LENGTH header larger than the
 target volume's free space (`statfs`'s `f_bavail` × `f_bsize`, which in a RAM-boot image counts
-the RAM left for changes) is answered E0 before the file is made, so no partial file is left. A packet whose length doesn't match what arrived is C0; one longer
+the RAM left for changes) is answered E0 before the file is made, so no partial file is left; one without LENGTH that runs
+out of room part-way is answered E0 and its file removed. A packet whose length doesn't match what arrived is C0; one longer
 than the max packet is read to its end and answered CD. A packet that stops arriving is dropped
 after 5 s.
 

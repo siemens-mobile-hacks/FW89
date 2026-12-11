@@ -749,10 +749,15 @@ static size_t put_body(struct obex_server *s, const struct req *r, int final, ui
 	int err = r->has_body ? write_all(s->fd, r->body, r->body_len) : 0;
 
 	if (final || err) {
+		struct stat st;
+		int regular = fstat(s->fd, &st) == 0 && S_ISREG(st.st_mode);
 		if (close(s->fd) != 0 && !err)
 			err = errno;
 		s->fd = -1;
 		s->xfer = OBEX_XFER_NONE;
+		/* A PUT that failed leaves nothing that looks like a whole file (an ABORT keeps it). */
+		if (err && regular)
+			unlink(s->path);
 	}
 	if (err)
 		return fail_write(s, "PUT", s->path, err, rsp, cap);

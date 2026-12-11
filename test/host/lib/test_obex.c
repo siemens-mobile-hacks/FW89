@@ -9,10 +9,12 @@
  */
 #include <errno.h>
 #include <fcntl.h>
+#include <signal.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/resource.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -746,6 +748,28 @@ static void test_server_failures(void) {
 		CHECK_STR(failed.path, "/dev/full");
 		CHECK_INT(failed.err, ENOSPC);
 		CHECK_INT(failed.rsp, OBEX_RSP_DATABASE_FULL);
+		CHECK_INT(s.xfer, OBEX_XFER_NONE);
+	}
+
+	/* A PUT whose write fails part-way leaves no file: the file size limit refuses the second
+	   packet with EFBIG. */
+	{
+		static uint8_t body[3000];
+		struct rlimit old, lim;
+		CHECK_INT(setpath(&s, 2, ""), OBEX_RSP_SUCCESS);
+		CHECK_INT(setpath(&s, 2, "Data"), OBEX_RSP_SUCCESS);
+		signal(SIGXFSZ, SIG_IGN);
+		CHECK_INT(getrlimit(RLIMIT_FSIZE, &old), 0);
+		lim = old;
+		lim.rlim_cur = 1000;
+		CHECK_INT(setrlimit(RLIMIT_FSIZE, &lim), 0);
+		uint8_t got = put_file(&s, "cut.bin", body, sizeof(body), 1000);
+		CHECK_INT(setrlimit(RLIMIT_FSIZE, &old), 0);
+		CHECK(got != OBEX_RSP_SUCCESS && got != OBEX_RSP_CONTINUE);
+		CHECK_STR(failed.op, "PUT");
+		CHECK_INT(failed.err, EFBIG);
+		snprintf(path, sizeof(path), "%s/cut.bin", data_dir);
+		CHECK_INT(access(path, F_OK), -1);
 		CHECK_INT(s.xfer, OBEX_XFER_NONE);
 	}
 	obex_server_free(&s);
