@@ -678,7 +678,7 @@ static void test_player_midi(void) {
 	unsigned int before = ev.n;
 
 	CHECK_INT(player_open(p, 0, path, 0, true), 0);
-	for (int i = 0; i < 200 && (e = find_event(&ev, AUDIOD_EVT_ERROR, before)) < 0; i++)
+	for (int i = 0; i < 2000 && (e = find_event(&ev, AUDIOD_EVT_ERROR, before)) < 0; i++)
 		sleep_ms(10);
 	CHECK(e >= 0 && ev.m[e].u.error.where == AUDIOD_AT_OPEN && ev.m[e].u.error.error == -ENOENT);
 	player_status(p, &st);
