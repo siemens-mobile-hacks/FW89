@@ -7,8 +7,10 @@
  * javacall.c. System.exit() is the VM's own JVM_Stop(), from a native method in a time slice. A
  * stop request stops the VM between two time slices (stop_vm()), and the run goes on to
  * JVM_CleanUp(), which frees the Java heap. JVMSPI_Exit() only reports fatal startup
- * errors there, where the VM cannot continue. A stop request is noticed when every Java thread
- * waits: a program that never waits runs until the phone is restarted.
+ * errors there, where the VM cannot continue. A time slice ends at the latest at the next
+ * tick (the interpreter checks for one at every branch and call), so a stop reaches a Java
+ * thread that never waits too; only native code that does not return keeps it out (javad then
+ * reports the run stuck).
  *
  * A fatal error of the VM (its BREAKPOINT: the "Internal Error" it reports) must not stop
  * the phone: the phoneME build turns every BREAKPOINT into a call of
@@ -47,6 +49,8 @@ extern void *_primordial_sp;
    it prints it and hits its BREAKPOINT. */
 extern void _Z28report_should_not_reach_herePKci(const char *file_name, int line_no);
 static bool fatal_test; /* the next run reports one: the emulator test's case for the guard */
+static bool hang_test; /* the next run takes its stop late: the emulator test's stuck run */
+#define HANG_TEST_MS (JAVA_MIDLET_STOP_MS + JAVA_VM_STOP_MS + 3000)
 #endif
 
 static struct {
@@ -291,6 +295,19 @@ static void stop_vm(void) {
 	running.stopped = true;
 }
 
+static void take_stop(void) {
+#ifdef FW89_DEBUG
+	if (hang_test) {
+		/* As native code that does not return would: javad finds the run stuck, and it ends
+		   afterwards. */
+		hang_test = false;
+		for (long t = 0; t < HANG_TEST_MS; t += 100)
+			usleep(100u * 1000u);
+	}
+#endif
+	stop_vm();
+}
+
 void JVMSPI_CheckEvents(JVMSPI_BlockedThreadInfo *blocked_threads, int blocked_threads_count,
         jlong timeout) {
 	midp_events_check(blocked_threads, blocked_threads_count);
@@ -303,7 +320,7 @@ void JVMSPI_CheckEvents(JVMSPI_BlockedThreadInfo *blocked_threads, int blocked_t
 	}
 #endif
 	if (running.stop) {
-		stop_vm();
+		take_stop();
 		return;
 	}
 	long ms = midp_next_deadline();
@@ -320,7 +337,7 @@ void JVMSPI_CheckEvents(JVMSPI_BlockedThreadInfo *blocked_threads, int blocked_t
 	blocked_threads = SNI_GetBlockedThreads(&blocked_threads_count);
 	midp_events_check(blocked_threads, blocked_threads_count);
 	if (running.stop)
-		stop_vm();
+		take_stop();
 }
 
 /* The MIDlet heap: JAVA_MIDP_HEAP_BYTES where it fits, otherwise the largest whole MiB down to
@@ -428,6 +445,11 @@ int vm_run(struct bus *bus, const char *path, const char *main) {
 		unlink(JAVA_FATAL_FILE);
 		fatal_test = true;
 	}
+	/* A file named "hang": the next run takes its stop HANG_TEST_MS late. Used up too. */
+	if (access(JAVA_HANG_FILE, F_OK) == 0) {
+		unlink(JAVA_HANG_FILE);
+		hang_test = true;
+	}
 #endif
 	/* The MIDlet launcher gets the suite's name and the jar's path. */
 	argv[0] = suite;
@@ -451,6 +473,7 @@ int vm_run(struct bus *bus, const char *path, const char *main) {
 				(void)guarded(cleanup_main, &body, &thread);
 		}
 	}
+	midp_files_close();
 	cpu_request(CPU_CLIENT_JAVA, CPU_LEVEL_6M5);
 out:
 	clock_gettime(CLOCK_MONOTONIC, &end);

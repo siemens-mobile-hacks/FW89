@@ -17,6 +17,7 @@
 
 #define VM_STACK_BYTES   LOOP_STACK_BYTES /* the VM has a thread of its own (vm.c): this one waits */
 #define LOOP_STACK_BYTES (16u * 1024u)
+#define STOP_POLL_MS     50
 
 static struct bus *bus;
 static struct java_status status;
@@ -25,8 +26,22 @@ static bool midlet; /* the running suite is a MIDlet: it ends through its event 
 static char jar[JAVA_PATH_MAX + 1];
 static char main_class[16];
 static pthread_t vm_thread;
-static pthread_cond_t ended = PTHREAD_COND_INITIALIZER;
+/* status and running change together under it: the VM's thread ends a run while javad's marks
+   it stuck. */
 static pthread_mutex_t ended_lock = PTHREAD_MUTEX_INITIALIZER;
+
+/* A stop in progress (JAVA_REQ_STOP): the MIDlet is asked to end, then the VM is stopped, then
+   the run is reported stuck. javad's loop goes on answering meanwhile; the requests are
+   answered when the run has ended, or when it is found stuck. */
+enum stop_phase { STOP_NONE, STOP_ASKED, STOP_FORCED, STOP_STUCK };
+#define STOP_WAITERS 4
+static struct {
+	enum stop_phase phase;
+	long long since; /* ms of the monotonic clock: the request */
+	long long until; /* the end of the phase */
+	struct bus_msg waiters[STOP_WAITERS];
+	unsigned count;
+} stopping;
 
 struct bus *javad_bus(void) {
 	return bus;
@@ -41,27 +56,97 @@ static void publish_state(void) {
 	bus_publish(bus, BUS_TOPIC_JAVA, JAVA_EVT_STATE, &status, sizeof(status));
 }
 
-/* Lets JAVA_REQ_STOP wait for a MIDlet that is ending: running goes false under the lock, or the
-   waiter, woken while it is still true, would wait again until its timeout. */
-static void finished(void) {
-	pthread_mutex_lock(&ended_lock);
-	running = false;
-	pthread_cond_broadcast(&ended);
-	pthread_mutex_unlock(&ended_lock);
+static long long now_ms(void) {
+	struct timespec ts;
+	clock_gettime(CLOCK_MONOTONIC, &ts);
+	return (long long)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
 }
 
 static void *vm_main(void *arg) {
 	(void)arg;
 	int code = vm_run(bus, jar, main_class);
+	pthread_mutex_lock(&ended_lock);
 	status.ms = vm_last_ms;
 	status.code = (int16_t)code;
 	status.state = code < 0 ? JAVA_FAILED : JAVA_EXITED;
-	finished();
+	running = false;
+	pthread_mutex_unlock(&ended_lock);
 	printf("javad: %s %s%s %s %d in %lu ms\n", jar, midlet ? "MIDlet " : "", main_class,
 	        code < 0 ? "failed" : "exited", code, (unsigned long)status.ms);
 	fflush(stdout);
 	publish_state();
 	return NULL;
+}
+
+static void stop_answer(int ret) {
+	for (unsigned i = 0; i < stopping.count; i++)
+		bus_reply(bus, &stopping.waiters[i], ret, NULL, 0);
+	stopping.count = 0;
+}
+
+/* The stop's next step, when its phase is over: javad's loop calls it after every message and
+   at least every STOP_POLL_MS while a stop is in progress. */
+static void stop_progress(void) {
+	if (stopping.phase == STOP_NONE)
+		return;
+	if (!running) {
+		printf("javad: stopped in %lld ms\n", now_ms() - stopping.since);
+		fflush(stdout);
+		stop_answer(0);
+		stopping.phase = STOP_NONE;
+		return;
+	}
+	if (now_ms() < stopping.until)
+		return;
+	if (stopping.phase == STOP_ASKED) {
+		/* destroyApp() did not end it: the VM stops at its next time slice. */
+		printf("javad: the MIDlet did not end in %d ms, stopping the VM\n", JAVA_MIDLET_STOP_MS);
+		fflush(stdout);
+		vm_stop();
+		stopping.phase = STOP_FORCED;
+		stopping.until = now_ms() + JAVA_VM_STOP_MS;
+	} else if (stopping.phase == STOP_FORCED) {
+		bool stuck = false;
+		pthread_mutex_lock(&ended_lock);
+		if (running) {
+			status.state = JAVA_STUCK;
+			stuck = true;
+		}
+		pthread_mutex_unlock(&ended_lock);
+		if (!stuck)
+			return;
+		stopping.phase = STOP_STUCK;
+		printf("javad: %s does not stop: no run until it ends\n", jar);
+		fflush(stdout);
+		publish_state();
+		stop_answer(-ETIMEDOUT);
+	}
+}
+
+/* JAVA_REQ_STOP: answered once the run has ended (stop_progress). */
+static void stop_request(const struct bus_msg *m) {
+	if (stopping.phase == STOP_STUCK) {
+		bus_reply(bus, m, -ETIMEDOUT, NULL, 0);
+		return;
+	}
+	if (stopping.count == STOP_WAITERS) {
+		bus_reply(bus, m, -EBUSY, NULL, 0);
+		return;
+	}
+	stopping.waiters[stopping.count++] = *m;
+	if (stopping.phase != STOP_NONE)
+		return;
+	stopping.since = now_ms();
+	if (midlet && !midp_exit_requested()) {
+		/* The MIDlet ends through destroyApp(); the VM stops if it does not. */
+		midp_exit_post();
+		stopping.phase = STOP_ASKED;
+		stopping.until = now_ms() + JAVA_MIDLET_STOP_MS;
+	} else {
+		vm_stop();
+		stopping.phase = STOP_FORCED;
+		stopping.until = now_ms() + JAVA_VM_STOP_MS;
+	}
 }
 
 static void reply(struct bus *b, const struct bus_msg *req, int ret,
@@ -108,6 +193,8 @@ static void handle(struct bus *b, const struct bus_msg *m) {
 				reply(b, m, -ENOENT, NULL);
 				return;
 			}
+			/* A stop of the run before is over now: its escalation must not reach this one. */
+			stop_progress();
 			if (running) {
 				reply(b, m, -EBUSY, &status);
 				return;
@@ -120,6 +207,7 @@ static void handle(struct bus *b, const struct bus_msg *m) {
 			if (is_midlet) {
 				mkdir(JAVA_DIR, 0755);
 				mkdir(JAVA_RMS_DIR, 0755);
+				(void)java_frame_prepare();
 			}
 			strcpy(jar, path);
 			strcpy(main_class, req.main);
@@ -152,23 +240,7 @@ static void handle(struct bus *b, const struct bus_msg *m) {
 				reply(b, m, -EINVAL, &status);
 				return;
 			}
-			if (midlet && !midp_exit_requested()) {
-				/* The MIDlet ends through destroyApp(); the VM stops if it does not. */
-				midp_exit_post();
-				struct timespec until;
-				clock_gettime(CLOCK_REALTIME, &until);
-				until.tv_sec += JAVA_MIDLET_STOP_MS / 1000;
-				pthread_mutex_lock(&ended_lock);
-				while (running) {
-					if (pthread_cond_timedwait(&ended, &ended_lock, &until) ==
-					        ETIMEDOUT)
-						break;
-				}
-				pthread_mutex_unlock(&ended_lock);
-			}
-			if (running)
-				vm_stop();
-			reply(b, m, 0, NULL);
+			stop_request(m);
 			return;
 		case JAVA_REQ_KEY: {
 			/* A key of the MIDlet's screen: its event loop takes it. */
@@ -205,8 +277,9 @@ static void *loop(void *arg) {
 	printf("javad: " JAVA_DIR "\n");
 	fflush(stdout);
 	for (;;) {
-		if (bus_recv(bus, &m, BUS_FOREVER) >= 0)
+		if (bus_recv(bus, &m, stopping.phase == STOP_NONE ? BUS_FOREVER : STOP_POLL_MS) >= 0)
 			handle(bus, &m);
+		stop_progress();
 	}
 	return NULL;
 }

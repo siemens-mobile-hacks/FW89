@@ -55,6 +55,10 @@ bool midp_exit_requested(void) {
 void java_frame_reset(void) {
 }
 
+int java_frame_prepare(void) {
+	return 0;
+}
+
 bool java_run_path_take(char *out, size_t len) {
 	(void)out, (void)len;
 	return false;

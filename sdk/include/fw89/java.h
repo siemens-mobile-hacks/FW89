@@ -23,6 +23,8 @@ enum fw89_java_state {
 	FW89_JAVA_RUNNING,
 	FW89_JAVA_EXITED, /* the main class returned or called System.exit(): code is its exit code */
 	FW89_JAVA_FAILED, /* the jar could not be run: code is a negative errno */
+	FW89_JAVA_STUCK,  /* a stop was not taken: the VM's thread goes on, no run starts (-EBUSY)
+	                     until it ends; nothing of it is to be shown */
 };
 
 struct fw89_java_status {
@@ -46,8 +48,11 @@ int fw89_java_run(const char *jar, const char *main_class);
  * into the frame buffer and taking its keys from the screen in front. Same returns.
  */
 int fw89_java_run_midlet(const char *jar);
-/* Asks the running program to stop: a CLDC program ends when every Java thread waits, a
-   MIDlet when its destroyApp() returns (the VM stops it after 2 s otherwise). 0 or -EINVAL. */
+/* Asks the running program to stop: a MIDlet ends when its destroyApp() returns, and the VM
+   stops it after 1 s otherwise, a thread that never waits included; a CLDC program's VM stops
+   at once. 0 once it has ended, -EINVAL (none runs), -ETIMEDOUT (the VM did not end 2 s after
+   its stop: the run is FW89_JAVA_STUCK), or -EBUSY when the answer took longer than the call
+   waits (the stop goes on). */
 int fw89_java_stop(void);
 /* The last run's state. */
 int fw89_java_status(struct fw89_java_status *out);

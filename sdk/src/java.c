@@ -67,6 +67,7 @@ int fw89_java_status(struct fw89_java_status *out) {
 	struct java_status st;
 	int ret = call(JAVA_REQ_STATUS, NULL, &st);
 
+	static_assert((int)FW89_JAVA_STUCK == (int)JAVA_STUCK, "fw89/java.h follows java/java.h");
 	if (ret < 0)
 		return ret;
 	out->state = st.state;

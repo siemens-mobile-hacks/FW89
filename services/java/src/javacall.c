@@ -5,6 +5,7 @@
  * sockets, files and the rest of javacall belong to MIDP, which is not ported yet.
  */
 #include <pthread.h>
+#include <sched.h>
 #include <string.h>
 #include <stdlib.h>
 #include <time.h>
@@ -14,6 +15,7 @@
 #include <javacall_memory.h>
 #include <javacall_os.h>
 
+#include "java/java.h"
 #include "java_internal.h"
 
 /* javacall_time.h needs javacall_int64 and javacall_uint64, which javacall_platform_defs.h of
@@ -58,7 +60,9 @@ static struct {
 	pthread_t thread;
 } timer;
 
-/* The VM's time slice: a thread of its own calls back every ms milliseconds. */
+/* The VM's time slice: a thread of its own calls back every ms milliseconds. The tick is what
+   makes a Java thread that never waits give the VM's loop back (the interpreter checks it at
+   every branch), and so what lets a stop reach such a thread. */
 static void *tick(void *arg) {
 	(void)arg;
 	while (timer.running) {
@@ -76,7 +80,18 @@ javacall_result javacall_time_initialize_timer(int wakeup_in_milliseconds_from_n
 	timer.handle = handle;
 	timer.ms = wakeup_in_milliseconds_from_now > 0 ? wakeup_in_milliseconds_from_now : 1;
 	timer.running = 1;
-	if (pthread_create(&timer.thread, NULL, tick, NULL) != 0) {
+	/* Above the VM's thread, which starts it: NuttX gives a thread made without attributes
+	 * its creator's priority and has no time slicing, so a tick at the VM's priority waited
+	 * behind a Java thread that never waits, and that thread never saw a tick. */
+	pthread_attr_t attr;
+	struct sched_param sp = {.sched_priority = JAVA_TICK_PRIORITY};
+	pthread_attr_init(&attr);
+	pthread_attr_setinheritsched(&attr, PTHREAD_EXPLICIT_SCHED);
+	pthread_attr_setschedpolicy(&attr, SCHED_FIFO);
+	pthread_attr_setschedparam(&attr, &sp);
+	int ret = pthread_create(&timer.thread, &attr, tick, NULL);
+	pthread_attr_destroy(&attr);
+	if (ret != 0) {
 		timer.running = 0;
 		return JAVACALL_FAIL;
 	}

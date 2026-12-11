@@ -4,9 +4,11 @@
  *   fw89 java midlet PATH     start the MIDlet suite at PATH (anywhere, as Files does; spaces
  *                             as typed), without the UI
  *   fw89 java stop            ask the running VM to stop: "java: stop <ms> ms", how long javad took
- *   fw89 java status          "java: status <state> code <n> ms <n>"
+ *   fw89 java status          "java: status <state> code <n> ms <n>" and "java: heap free <n>
+ *                             largest <n>", the system heap's free bytes and largest block
  *   fw89 java output          "java: output" followed by the VM's output since the last read
  */
+#include <malloc.h>
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
@@ -17,10 +19,12 @@
 #include "debug_cmd.h"
 
 #define TIMEOUT_MS 2000
+/* A stop's two phases (java/java.h), and a second for the answer. */
+#define STOP_TIMEOUT_MS (JAVA_MIDLET_STOP_MS + JAVA_VM_STOP_MS + 1000)
 
 static const char *state_name(unsigned state) {
-	static const char *const names[] = {"idle", "running", "exited", "failed"};
-	return state < 4 ? names[state] : "?";
+	static const char *const names[] = {"idle", "running", "exited", "failed", "stuck"};
+	return state < sizeof(names) / sizeof(names[0]) ? names[state] : "?";
 }
 
 static int output(void) {
@@ -85,13 +89,16 @@ int java_cmd(int argc, char *argv[]) {
 	} else if (strcmp(argv[1], "stop") == 0) {
 		struct timespec t0, t1;
 		clock_gettime(CLOCK_MONOTONIC, &t0);
-		n = bus_call(b, BUS_EP_JAVA, JAVA_REQ_STOP, NULL, 0, &reply, TIMEOUT_MS);
+		n = bus_call(b, BUS_EP_JAVA, JAVA_REQ_STOP, NULL, 0, &reply, STOP_TIMEOUT_MS);
 		clock_gettime(CLOCK_MONOTONIC, &t1);
 		if (n >= 0)
 			printf("java: stop %ld ms\n", (long)((t1.tv_sec - t0.tv_sec) * 1000 +
 			                                      (t1.tv_nsec - t0.tv_nsec) / 1000000));
 	} else if (strcmp(argv[1], "status") == 0) {
 		n = bus_call(b, BUS_EP_JAVA, JAVA_REQ_STATUS, NULL, 0, &reply, TIMEOUT_MS);
+		struct mallinfo mi = mallinfo();
+		printf("java: heap free %lu largest %lu\n", (unsigned long)mi.fordblks,
+		        (unsigned long)mi.mxordblk);
 	} else {
 		printf("java: FAIL usage\n");
 		bus_close(b);

@@ -332,6 +332,27 @@ jint Java_fw89_midp_Native_getEvent(void) {
 
 /* --- Files -------------------------------------------------------------------------------- */
 
+/* The descriptors the running MIDlet holds: a stopped VM runs no finally block, so the run's
+   end closes what is left (midp_files_close). Only the VM's thread uses them. */
+#define FILES_MAX 32
+static int files[FILES_MAX];
+static int files_count;
+
+static bool file_forget(int fd) {
+	for (int i = 0; i < files_count; i++) {
+		if (files[i] == fd) {
+			files[i] = files[--files_count];
+			return true;
+		}
+	}
+	return false;
+}
+
+void midp_files_close(void) {
+	while (files_count > 0)
+		close(files[--files_count]);
+}
+
 jint Java_fw89_midp_Native_open(void) {
 	char path[128];
 	jint mode = KNI_GetParameterAsInt(2);
@@ -348,7 +369,14 @@ jint Java_fw89_midp_Native_open(void) {
 		fsync(fd);
 	else if (!(flags & O_CREAT) || errno == EEXIST)
 		fd = open(path, flags, 0644);
-	KNI_ReturnInt(fd >= 0 ? fd : -errno);
+	if (fd < 0)
+		KNI_ReturnInt(-errno);
+	if (files_count == FILES_MAX) {
+		close(fd);
+		KNI_ReturnInt(-EMFILE);
+	}
+	files[files_count++] = fd;
+	KNI_ReturnInt(fd);
 }
 
 /* The byte[] of parameter 2 and its length: the caller's handle block holds it. */
@@ -405,6 +433,8 @@ jint Java_fw89_midp_Native_length(void) {
 
 jint Java_fw89_midp_Native_close(void) {
 	jint fd = KNI_GetParameterAsInt(1);
+	if (!file_forget(fd))
+		KNI_ReturnInt(-EBADF); /* not the MIDlet's: javad's own, or closed already */
 	KNI_ReturnInt(close(fd) == 0 ? 0 : -errno);
 }
 

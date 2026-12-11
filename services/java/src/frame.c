@@ -47,7 +47,7 @@ int java_frame_size(int *w, int *h) {
 	int ret;
 	pthread_mutex_lock(&lock);
 	ret = dimensions();
-	if (ret == 0 && !frame)
+	if (ret == 0 && (!frame || number == 0))
 		ret = -ENOENT;
 	if (ret == 0) {
 		*w = width;
@@ -61,13 +61,20 @@ int java_frame_read(uint16_t *dst, int stride) {
 	int ret;
 	pthread_mutex_lock(&lock);
 	ret = dimensions();
-	if (ret == 0 && !frame)
+	if (ret == 0 && (!frame || number == 0))
 		ret = -ENOENT;
 	if (ret == 0) {
 		for (int y = 0; y < height; y++)
 			memcpy(dst + (size_t)y * stride, frame + (size_t)y * width,
 			        (size_t)width * sizeof(*dst));
 	}
+	pthread_mutex_unlock(&lock);
+	return ret;
+}
+
+int java_frame_prepare(void) {
+	pthread_mutex_lock(&lock);
+	int ret = allocate();
 	pthread_mutex_unlock(&lock);
 	return ret;
 }

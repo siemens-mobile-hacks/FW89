@@ -18,9 +18,13 @@
  *                   A jar anywhere else (Files opens one on the card) is a path of up to
  *                   JAVA_PATH_MAX bytes, too long for a bus message: the caller stages it
  *                   with java_run_path_set() and sends JAVA_REQ_PATH as the jar's name.
- *   JAVA_REQ_STOP   a CLDC program: the VM stops when every Java thread waits; a MIDlet: it
- *                   is asked to end and stopped after 2 s otherwise. Reply 0, or -EINVAL (none
- *                   is running)
+ *   JAVA_REQ_STOP   a MIDlet is asked to end (destroyApp) and the VM is stopped after
+ *                   JAVA_MIDLET_STOP_MS otherwise; a CLDC program's VM is stopped at once. The
+ *                   VM takes a stop at its next time slice, a Java thread that never waits
+ *                   included. Reply 0 once the run has ended, -EINVAL (none is running), or
+ *                   -ETIMEDOUT when the VM has not ended JAVA_VM_STOP_MS after its stop: the
+ *                   run is JAVA_STUCK, and no other run starts until its thread ends. javad
+ *                   answers other requests while a stop is in progress
  *   JAVA_REQ_STATUS reply struct java_status
  * and takes without a reply
  *   JAVA_REQ_KEY    struct java_key: a key of the MIDlet's screen, queued for its event loop
@@ -51,11 +55,14 @@
 #define JAVA_MIDP_HEAP_MIN_BYTES (3u * 1024u * 1024u) /* the least a suite is started with */
 #define JAVA_HEAP_RESERVE_BYTES  (1536u * 1024u) /* left free beside the heap: VM, services */
 #define JAVA_OUTPUT_BYTES     4096 /* the output buffer: the newest lines are kept */
-#define JAVA_MIDLET_STOP_MS   2000 /* how long a MIDlet gets to end before the VM stops */
+#define JAVA_MIDLET_STOP_MS   1000 /* how long a MIDlet gets to end before the VM stops */
+#define JAVA_VM_STOP_MS       2000 /* how long the stopped VM gets to end before it is stuck */
 #define JAVA_VM_PRIORITY     50 /* SCHED_FIFO, below the UI's and the system's 100: a MIDlet that
                                    * never waits must not starve them (NuttX has no time slicing) */
+#define JAVA_TICK_PRIORITY   (JAVA_VM_PRIORITY + 1) /* the VM's tick: above the VM's thread */
 #define JAVA_TRACE_FILE       JAVA_DIR "/trace" /* debug builds: its presence switches on the VM's trace */
 #define JAVA_FATAL_FILE       JAVA_DIR "/fatal" /* debug builds: the next run ends in a fatal error of the VM */
+#define JAVA_HANG_FILE        JAVA_DIR "/hang" /* debug builds: the next run takes its stop too late */
 #define JAVA_PATH_MAX         255 /* bytes of a jar's absolute path (without NUL) */
 #define JAVA_REQ_PATH         "/" /* java_req.path: the path staged with java_run_path_set() */
 
@@ -64,6 +71,7 @@ enum java_state {
 	JAVA_RUNNING,
 	JAVA_EXITED, /* main returned or System.exit(): code is its exit code */
 	JAVA_FAILED, /* the jar could not be run: code is a negative errno */
+	JAVA_STUCK,  /* a stop was not taken (JAVA_REQ_STOP): the VM's thread goes on, no run starts */
 };
 
 /* The jar's path under JAVA_DIR (at most sizeof(path) - 1 bytes) and the main class; an
@@ -129,6 +137,10 @@ void java_output_clear_pending(void);
 int java_frame_size(int *w, int *h);
 int java_frame_read(uint16_t *dst, int stride);
 void java_frame_reset(void);
+/* Makes the next run's buffer, still without a frame: javad does it before the VM's heap
+   exists, so that the buffer, which outlives the run, does not split the heap's memory once
+   it is freed. 0 or -errno (the first flush then tries again). */
+int java_frame_prepare(void);
 /* The writer's side: the w x h ARGB pixels at (x, y) of the screen, as the VM's thread
    flushes them. Returns the frame's number. */
 unsigned java_frame_write(const int *rgb, int offset, int scanlength, int x, int y, int w, int h);

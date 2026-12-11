@@ -114,7 +114,7 @@
 	X(TELEPHONY_REQ_CALL,      0x0904) /* to BUS_EP_TELEPHONY: struct telephony_call_req; reply status 0 or -errno */ \
 	X(TELEPHONY_EVT_CALL,      0x0905) /* BUS_TOPIC_TELEPHONY: struct telephony_call */ \
 	X(JAVA_REQ_RUN,            0x0A01) /* to BUS_EP_JAVA: struct java_req (java/java.h); reply: status */ \
-	X(JAVA_REQ_STOP,           0x0A02) /* reply: status 0 or -EINVAL */ \
+	X(JAVA_REQ_STOP,           0x0A02) /* reply once ended: status 0, -EINVAL or -ETIMEDOUT */ \
 	X(JAVA_REQ_STATUS,         0x0A03) /* reply: struct java_status */ \
 	X(JAVA_EVT_OUTPUT,         0x0A40) /* BUS_TOPIC_JAVA: output is waiting in javad's buffer */ \
 	X(JAVA_EVT_STATE,          0x0A41) /* BUS_TOPIC_JAVA: struct java_status */ \
