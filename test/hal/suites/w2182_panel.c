@@ -14,8 +14,9 @@
  *
  * W2182 writes: the stock's own values only (facts 13, 37-46). PMIC writes: those of
  * hal_light (the boost only while hal_w2182_flash_held_off(), D46); the backlight is off whenever
- * the chip's registers are written. In the emulator, which has no W2182, hal_dif_init() fails and
- * nothing else runs.
+ * the chip's registers are written. In the emulator, which has no W2182, hal_dif_init() fails (RAM
+ * boot) or goes on without the chip held off (the flash image of check.sh's haltest), and nothing
+ * else runs.
  */
 #include <errno.h>
 #include <stdint.h>
@@ -258,7 +259,8 @@ HALTEST_SUITE(w2182_panel) {
 	tap_skip("w2182_panel", "S75 only");
 #else
 	const int dif = hal_dif_init();
-	if (dif < 0) {
+	/* A flash image's hal_dif_init() goes on without the chip (hal/src/dif/w2182.c). */
+	if (dif < 0 || !hal_w2182_flash_held_off()) {
 		tap_diag("hal_dif_init %d: no W2182 held off, nothing else runs", dif);
 		tap_skip("w2182_panel", "no W2182 answering (as in the emulator)");
 		return;
