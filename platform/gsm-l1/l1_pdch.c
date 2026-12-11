@@ -13,10 +13,13 @@
  *   B..B+3 its four bursts at the timeslot
  *   B+3   the mid-frame step, at tick 9850 with the channel on: the block is read and reported
  *         (a block not decoded by then is read at a later step, and the next arming waits)
- *   B+7   the arming of the next block (B+8 or B+9): the DSP finishes a block shortly after
- *         the frame task that would take a command for the block after it, and a command then
- *         abandons the block (traced: a decoder reset, and a block of misaligned bursts), so
- *         every other block is received.
+ *   B+4   for the block before the idle frame (8 of the thirteen), the arming of the block
+ *         after it (B+5); for the others, at B+7, of the block at B+8. The DSP finishes a block
+ *         shortly after the frame task that would take a command for the block right after it,
+ *         and a command then abandons the block (traced: a decoder reset, and a block of
+ *         misaligned bursts); across the idle frame the next block starts a frame later, after
+ *         that work. So the blocks at 0 and 8 of each thirteen frames are received, two of
+ *         three, and the one at 4 never.
  *   U     an uplink block: its CCH_TX goes at the frame start of its first burst's frame;
  *         the DSP prepares each burst at the task of its CODON frame and takes no command
  *         there, so blocks go out every other block start at the most, and the block after one
@@ -331,8 +334,9 @@ static void release_step(void) {
 /*
  * The mid-frame step (next: the frame published now): the block received in the frame before is
  * read and reported (with the RTS_IND), any result still unread is drained, and the block
- * starting in the next frame is armed when it is the channel's turn (every other block, so
- * that the one before is read by the time the DSP takes the command at its frame task; not
+ * starting in the next frame is armed when it is the channel's turn (the blocks at 0 and 8 of
+ * the thirteen frames, so that the DSP is done with the one before by the frame task that takes
+ * the command; not
  * when the camp takes the frame for the BCCH or the CCCH, camp_rx). The step runs at
  * L1_PDCH_TICK while the channel is on: after the DSP's decode, before the next frame's task.
  */
@@ -367,10 +371,12 @@ void l1_pdch_frame_step(uint32_t next, bool camp_rx) {
 			 * the burst's preparation is lost) nor at the frame start of a block going out (the
 			 * DSP takes one command a frame), and none while the camp takes the frame for the
 			 * BCCH or the CCCH: one decoder */
-	if (l1.pdch_armed_fn != 0 && next - l1.pdch_armed_fn < 2u * BLOCK)
+	if (l1.pdch_armed_fn != 0 && next - l1.pdch_armed_fn <= BLOCK)
 		return; /* the DSP finishes a block's decode with work at the frame task that would take
 			 * the next block's command, and a command then costs that block (traced: every
-			 * other one lost): every other block */
+			 * other one lost). Across the idle frame the next block starts a frame later, after
+			 * that work: the block before the idle frame and the one after it are both
+			 * received, two blocks of three */
 	arm(next);
 }
 

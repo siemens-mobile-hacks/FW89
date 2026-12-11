@@ -829,8 +829,8 @@ python3 tools/fw89.py run --board el71 --debug --seconds 45   # registers on the
   **GPRS:** after the location update the app attaches and activates its PDP context
   (`Attach success`, `Rx SM Activate PDP Context Accept`), all on the serving cell's packet
   timeslot: the PDCH layer 1 (`platform/gsm-l1/l1_pdch.c`,
-  [hw/gsm-l1-dsp.md](hw/gsm-l1-dsp.md) sequence 8) receives CS-1 blocks with CCH_RX every other
-  block and sends them with CCH_TX in the TPU frame after the air frame's. The layer's report
+  [hw/gsm-l1-dsp.md](hw/gsm-l1-dsp.md) sequence 8) receives CS-1 blocks with CCH_RX at two
+  blocks of three and sends them with CCH_TX in the TPU frame after the air frame's. The layer's report
   (`telephony: pdch tn 7 ul=1 rach_fn=830 armed=65 read=63 lost=2 tx=12 rts=142 ul_req=13
   blocks=63 … tx_late=0 tx_full=0 preempted=0 control=3 dummy=0 tx_busy=0@0 tx_fail=0`) shows
   dropped blocks and TBF timeouts (`control`: the control blocks placed before the idle frame;

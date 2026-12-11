@@ -1069,10 +1069,12 @@ it must read GPIO3's pin function back again.
   USF is watched, the per-block signal) is not; the stock's GPRS trace never completed in the
   emulator. FW89's layer 1 therefore runs the packet channel with the signalling commands:
   CS-1 blocks are the SACCH's code, received with CCH_RX and sent with CCH_TX.
-- Costs, traced and accepted: every other block on the downlink (a CCH_RX at the frame task that
-  ends the previous block abandons it), uplink blocks every other block start at the most, the
-  block after one sent not received, the monitor off while the channel runs (its result work
-  costs the fourth burst). That is 25 blocks/s downlink and 12 uplink, enough for the emulator
+- Costs, traced and accepted: two blocks of three on the downlink, those at 0 and 8 of the
+  thirteen frames (a CCH_RX at the frame task that ends the previous block abandons it; only
+  across the idle frame is the next block late enough; every other block until 2026-12-11),
+  uplink blocks every other block start at the most, the block after one sent not received, the
+  monitor off while the channel runs (its result work costs the fourth burst). That is 33
+  blocks/s downlink and 12 uplink, enough for the emulator
   cell's TBFs (attach and PDP context in about a second).
 - The uplink block of timeslot 7 goes out in the TPU frame after the air frame's; the emulator's
   air credits bursts to the frame before the one the TN7 window lies in (RACH credit check). This
