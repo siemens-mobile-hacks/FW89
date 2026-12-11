@@ -13,6 +13,7 @@ import { Fw89ImgError, fail, hex, sha256 } from './util.ts';
 export const USAGE = `usage:
   fw89img inspect FULLFLASH [--board B] [--json]
   fw89img build-flash --board B --base FULLFLASH --image IMG [--out OUT] [--data-image LFS.bin]
+                     [--stock-midi-bank]
   fw89img mkimage --board B --elf ELF --out IMG [--version X.Y.Z] [--git-id HEX] [--dirty] [--debug]
   fw89img verify --board B --base FULLFLASH --flash FLASH
 
@@ -37,6 +38,7 @@ const OPTIONS = {
 	image: { type: 'string' },
 	out: { type: 'string' },
 	'data-image': { type: 'string' },
+	'stock-midi-bank': { type: 'boolean' },
 	elf: { type: 'string' },
 	flash: { type: 'string' },
 	version: { type: 'string' },
@@ -51,7 +53,7 @@ type Values = ReturnType<typeof parseArgs<{ options: typeof OPTIONS; allowPositi
 
 const ALLOWED: Record<string, (keyof Values)[]> = {
 	'inspect': ['board', 'boards', 'flashmap', 'json'],
-	'build-flash': ['board', 'boards', 'flashmap', 'base', 'image', 'out', 'data-image'],
+	'build-flash': ['board', 'boards', 'flashmap', 'base', 'image', 'out', 'data-image', 'stock-midi-bank'],
 	'mkimage': ['board', 'boards', 'flashmap', 'elf', 'out', 'version', 'git-id', 'dirty', 'debug'],
 	'verify': ['board', 'boards', 'flashmap', 'base', 'flash'],
 };
@@ -146,7 +148,7 @@ function cmdBuildFlash(values: Values, io: Io, board: Board): void {
 	const base = read(basePath, 'base');
 	const image = read(imagePath, 'image');
 	const dataImage = dataPath === undefined ? undefined : read(dataPath, 'data image');
-	const { flash, blobs } = buildFlash({ base, board, image, dataImage, warn: (text) => io.err(`fw89img: warning: ${text}\n`) });
+	const { flash, blobs } = buildFlash({ base, board, image, dataImage, midiBank: values['stock-midi-bank'] === true, warn: (text) => io.err(`fw89img: warning: ${text}\n`) });
 
 	const header = readHeader(image)!;
 	const lines = [

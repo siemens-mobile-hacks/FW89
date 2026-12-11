@@ -17,6 +17,7 @@ const DOCUMENTED = {
 	el71: {
 		stream: { address: 0xA0C83C18, length: 14742, sha256: 'e8c1e3dd24bc5814349e15d35405751c5e9f6bfe6b5ae7b935859e7fcb50dc7b' },
 		bootcore: { name: 'BC85', version: 0x0300 },
+		midiBank: 0xA086BA64, // doc/hw/dsp-midi.md
 		entry: { pointer: 0xA0090000, cjkt: true, entry: 0xA0090000 },
 		partitions: [
 			['BCORE', 0xA0000000, 256 * KiB], ['EELITE', 0xA0040000, 256 * KiB], ['TEGIC', 0xA2000000, 256 * KiB],
@@ -28,6 +29,7 @@ const DOCUMENTED = {
 	s75: {
 		stream: { address: 0xA0CBF584, length: 14752, sha256: 'c7e5cd6a4ca0e5fb52810a3c783b8c28d1898150ee5a866522dfe5ac3a49977b' },
 		bootcore: { name: 'BC75', version: 0x0202 },
+		midiBank: 0xA042F578,
 		entry: { pointer: 0xA0080000, cjkt: true, trampoline: 0xA0090000, entry: 0xA0090000 },
 		partitions: [
 			['BCORE', 0xA0000000, 256 * KiB], ['EELITE', 0xA0040000, 128 * KiB], ['UNUSED', 0xA0060000, 128 * KiB],
@@ -79,6 +81,19 @@ for (const name of ['el71', 's75'] as const) {
 			const text = runTool(['inspect', original!]);
 			assert.match(text.stdout, new RegExp(`bootcore {4}${doc.bootcore.name} v${doc.bootcore.version.toString(16).padStart(4, '0')}`));
 			assert.match(text.stdout, /FW89 header {6}none \(stock firmware\)/);
+		});
+
+		test('build-flash --stock-midi-bank copies the stock MIDI bank', () => {
+			const out = join(dir, 'midi.bin');
+			const r = runTool(['build-flash', '--board', name, '--base', base, '--image', image, '--out', out, '--stock-midi-bank']);
+			assert.equal(r.status, 0, r.stderr);
+			const stock = regionOf(board, 'stock');
+			const flash = readFileSync(out);
+			const index = readStock(flash.subarray(offsetOf(board, stock.start), offsetOf(board, stock.start + stock.size)));
+			assert.deepEqual(index?.map((e) => e.name), ['dsp-stream', 'midi-bank']);
+			assert.equal(index![1].source, doc.midiBank);
+			assert.equal(index![1].length, 19732);
+			assert.equal(index![1].sha256, '970e27689d1e70b62a21d001fcfc1fd3a45f4d87796e0bb7d42302a7edfc7532');
 		});
 
 		test('build-flash with a dummy image, then verify', () => {

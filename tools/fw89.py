@@ -5,9 +5,10 @@
   tools/fw89.py build --board el71|s75|s68 [--debug] [--config fw89|nsh|bare] [--fresh] [-v]
                       [--ram]
   tools/fw89.py flash --board B [--debug] [--config C] [--base FULLFLASH] [--data-dir DIR] [--out FILE]
-                      [--no-samples]
+                      [--no-samples] [--stock-midi-bank]
   tools/fw89.py run   --board B [--debug] [--config C] [--name NAME] [--seconds S]
-                      [--sdcard DIR|IMG] [--data-dir DIR] [--no-samples] [-- QEMU args]
+                      [--sdcard DIR|IMG] [--data-dir DIR] [--no-samples] [--stock-midi-bank]
+                      [-- QEMU args]
   tools/fw89.py mkdata --board B [--debug] --out IMG [--dir DIR]
   tools/fw89.py clean [--board B] [--debug]
 
@@ -563,7 +564,8 @@ def stage_data(board, debug, data_dir, samples, stage=None):
     return stage
 
 
-def make_flash(board, debug, config, base, data_dir=None, samples=False, flash=None):
+def make_flash(board, debug, config, base, data_dir=None, samples=False, flash=None,
+               midi_bank=False):
     """SAMPLES (the CLI's default) adds assets/samples to /data; direct callers opt in. FLASH
     (default OUT/flash.bin) names the output; the data image and its staging directory are
     named after it (FLASH's stem + -data.img, -data-staging) unless it is the default."""
@@ -587,7 +589,7 @@ def make_flash(board, debug, config, base, data_dir=None, samples=False, flash=N
         except BuildError as e:
             raise BuildError(f'{e}; --no-samples leaves the samples out' if samples else e)
     run([FW89IMG, 'build-flash', '--flashmap', out / 'gen/flashmap.json', '--base', base,
-         '--image', img, '--out', flash] + data)
+         '--image', img, '--out', flash] + data + (['--stock-midi-bank'] if midi_bank else []))
     log(f'{flash.relative_to(ROOT) if flash.is_relative_to(ROOT) else flash}')
     return flash
 
@@ -597,7 +599,7 @@ def cmd_flash(a):
         raise BuildError('--out takes one --board')
     for board in a.board:
         make_flash(board, a.debug, a.config, base_for(board, a.base),
-                   a.data_dir, not a.no_samples, a.out)
+                   a.data_dir, not a.no_samples, a.out, a.stock_midi_bank)
 
 
 def cmd_mkdata(a):
@@ -612,7 +614,8 @@ def cmd_run(a):
             build_nsh(board, False, a.jobs)
         else:
             build_fw89(board, a.debug, False, a.jobs)
-    flash = make_flash(board, a.debug, a.config, base, a.data_dir, not a.no_samples)
+    flash = make_flash(board, a.debug, a.config, base, a.data_dir, not a.no_samples,
+                       midi_bank=a.stock_midi_bank)
     name = a.name or f'{ROOT.name}-run-{board}'
     emu = [sys.executable, str(ROOT / 'tools/emu/emu.py')]
     extra = a.qemu[1:] if a.qemu[:1] == ['--'] else a.qemu
@@ -686,6 +689,8 @@ def main():
     common(sp)
     sp.add_argument('--base', help='fullflash (default: $FW89_FULLFLASH_<BOARD>)')
     sp.add_argument('--data-dir', metavar='DIR', help='pre-load /data with the files in DIR')
+    sp.add_argument('--stock-midi-bank', action='store_true',
+                    help='copy the stock MIDI bank from the fullflash into the stock region (D75)')
     sp.add_argument('--no-samples', action='store_true',
                     help='leave the sample music (assets/samples) out of /data/music/samples')
     sp.add_argument('--out', type=Path, metavar='FILE',
@@ -703,6 +708,8 @@ def main():
     sp.add_argument('--sdcard', metavar='DIR|IMG',
                     help='memory card: a directory, or a FAT image (copied, the original is kept)')
     sp.add_argument('--data-dir', metavar='DIR', help='pre-load /data with the files in DIR')
+    sp.add_argument('--stock-midi-bank', action='store_true',
+                    help='copy the stock MIDI bank from the fullflash into the stock region (D75)')
     sp.add_argument('--no-samples', action='store_true',
                     help='leave the sample music (assets/samples) out of /data/music/samples')
     sp.add_argument('qemu', nargs=argparse.REMAINDER, help='-- and arguments for QEMU')

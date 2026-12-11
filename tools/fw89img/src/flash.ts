@@ -3,7 +3,7 @@
 import { type Board, keptRegions, offsetOf, regionOf } from './board.ts';
 import { parseStream } from './dsp.ts';
 import { checkImage } from './header.ts';
-import { type StockBlob, TYPE_DSP_STREAM, buildStock } from './stock.ts';
+import { type StockBlob, TYPE_DSP_STREAM, TYPE_MIDI_BANK, buildStock } from './stock.ts';
 import { ascii, fail, hex, isErased, sha256, size, view } from './util.ts';
 
 // Where the bootcore keeps its name and version (web-tools' and node-sie-ffs' fullflash readers;
@@ -53,8 +53,38 @@ export function checkBase(base: Uint8Array, board: Board): void {
 	}
 }
 
-// Step 2: the vendor blobs for the stock region, each checked against the board's hashes.
-export function extractStock(base: Uint8Array, board: Board, warn: (text: string) => void): StockBlob[] {
+// The stock MIDI bank (doc/hw/dsp-midi.md facts 2-3): the instrument table and the wave data, the
+// same bytes in every EL71, S75 and S68 firmware checked, found by the table's first index words.
+const MIDI_TABLE_WORDS = 0x112D;
+const MIDI_BANK_BYTES = (MIDI_TABLE_WORDS + 0x155D) * 2;
+const MIDI_BANK_SHA256 = '970e27689d1e70b62a21d001fcfc1fd3a45f4d87796e0bb7d42302a7edfc7532';
+const MIDI_SIGNATURE = [0x00, 0x09, 0x07, 0x09, 0x0E, 0x09, 0x15, 0x09];
+
+export function findMidiBank(base: Uint8Array, board: Board): StockBlob | undefined {
+	for (let at = 0; at + MIDI_BANK_BYTES <= base.length; at += 2) {
+		if (base[at] !== 0x00 || base[at + 1] !== 0x09 || !MIDI_SIGNATURE.every((b, i) => base[at + i] === b))
+			continue;
+		const data = base.subarray(at, at + MIDI_BANK_BYTES);
+		if (sha256(data) === MIDI_BANK_SHA256)
+			return { name: 'midi-bank', type: TYPE_MIDI_BANK, param: MIDI_TABLE_WORDS, source: board.flash.base + at, data };
+	}
+	return undefined;
+}
+
+// Step 2: the vendor blobs for the stock region, each checked against the board's hashes; the
+// MIDI bank only when asked for (D75: off by default).
+export function extractStock(base: Uint8Array, board: Board, warn: (text: string) => void, midiBank = false): StockBlob[] {
+	const blobs = extractDsp(base, board, warn);
+	if (midiBank) {
+		const bank = findMidiBank(base, board);
+		if (!bank)
+			fail('--stock-midi-bank: the base has no stock MIDI bank (doc/hw/dsp-midi.md fact 3)');
+		blobs.push(bank);
+	}
+	return blobs;
+}
+
+function extractDsp(base: Uint8Array, board: Board, warn: (text: string) => void): StockBlob[] {
 	const dsp = board.dsp;
 	if (!dsp || !dsp.sha256.length) {
 		warn(`board "${board.name}" accepts no DSP startup stream yet (${board.file} lists no hashes): the stock region stays erased`);
@@ -106,12 +136,13 @@ export interface BuildInput {
 	board: Board;
 	image: Uint8Array;
 	dataImage?: Uint8Array;
+	midiBank?: boolean;
 	warn: (text: string) => void;
 }
 
-export function buildFlash({ base, board, image, dataImage, warn }: BuildInput): { flash: Uint8Array; blobs: StockBlob[] } {
+export function buildFlash({ base, board, image, dataImage, midiBank, warn }: BuildInput): { flash: Uint8Array; blobs: StockBlob[] } {
 	checkBase(base, board);
-	const blobs = extractStock(base, board, warn);
+	const blobs = extractStock(base, board, warn, midiBank);
 	checkImage(image, board);
 	const data = regionOf(board, 'data');
 	if (dataImage && dataImage.length > data.size)

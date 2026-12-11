@@ -170,12 +170,16 @@ An entry:
 | Offset | Size | Contents |
 |---|---|---|
 | 0x00 | 16 | name, ASCII, NUL-padded (`dsp-stream`) |
-| 0x10 | 2 | type: 1 = DSP startup stream |
-| 0x12 | 2 | type-specific; for the DSP stream the mask ROM revision (0x0801) |
+| 0x10 | 2 | type: 1 = DSP startup stream, 2 = MIDI bank |
+| 0x12 | 2 | type-specific: the mask ROM revision (0x0801) for the DSP stream; the instrument table's length in 16-bit words for a MIDI bank |
 | 0x14 | 4 | offset of the blob from the region start, a multiple of 0x100 |
 | 0x18 | 4 | length in bytes |
 | 0x1C | 4 | address in the stock firmware it was copied from |
 | 0x20 | 32 | SHA-256 of the blob |
+
+The MIDI bank (`midi-bank`, [doc/hw/dsp-midi.md](../../doc/hw/dsp-midi.md)) is the instrument
+table followed by the wave data. `build-flash --stock-midi-bank` copies the stock one from the
+base, found by content and checked by its SHA-256; without the option there is no bank entry (D75).
 
 The blobs follow the index, each at the next 0x100 boundary; the rest of the region is 0xFF. The
 DSP stream is stored as it is in the stock firmware: PLOAD/DLOAD records and the closing BRANCH.

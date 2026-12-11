@@ -10,13 +10,15 @@ const ENTRY_SIZE = 0x40;
 const NAME_LENGTH = 16;
 const BLOB_ALIGN = 0x100;
 
-export const STOCK_TYPES: Record<number, string> = { 1: 'DSP startup stream' };
+export const STOCK_TYPES: Record<number, string> = { 1: 'DSP startup stream', 2: 'MIDI bank' };
 export const TYPE_DSP_STREAM = 1;
+export const TYPE_MIDI_BANK = 2;
 
 export interface StockBlob {
 	name: string;
 	type: number;
-	// Type-specific: the DSP mask ROM revision for a DSP stream.
+	// Type-specific: the DSP mask ROM revision for a DSP stream, the instrument table's length in
+	// 16-bit words for a MIDI bank.
 	param: number;
 	// The address in the stock firmware it was copied from.
 	source: number;
