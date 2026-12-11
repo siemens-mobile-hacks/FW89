@@ -146,6 +146,11 @@ static int command(int argc, char *argv[]) {
 	}
 	if (!strcmp(cmd, "ui-alert")) {
 		int v = argc > 2 ? (int)strtol(argv[2], NULL, 10) : 0;
+		if (argc >= 2 && !strcmp(argv[1], "restart")) {
+			ui_shutdown_show(true, v);
+			printf("ui-alert: OK\n");
+			return 0;
+		}
 		static const struct {
 			const char *name;
 			enum ui_sysmodal m;
@@ -164,7 +169,7 @@ static int command(int argc, char *argv[]) {
 			i++;
 		if (i == sizeof(alerts) / sizeof(alerts[0]))
 			return fail(cmd, "usage",
-			        "low-battery N | battery-empty N | pin | boot | shutdown [1] | charging | none");
+			        "low-battery N | battery-empty N | pin | boot | shutdown [1] | restart [1] | charging | none");
 		if (alerts[i].m == UI_SYS_NONE)
 			ui_sysmodal_close();
 		else

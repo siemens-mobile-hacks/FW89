@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * The system layer, over every screen (LVGL's top layer): system dialogs with their own softkey
- * bar (power-off, low battery, battery empty with its countdown), the full-screen boot, shutdown
- * and charging screens, the keypad-lock card, the volume HUD and toasts (the mockups' modals,
+ * bar (low battery, battery empty with its countdown, the SIM PIN), the full-screen boot, shutdown
+ * (or restart) and charging screens, the keypad-lock card, the volume HUD and toasts (the mockups' modals,
  * .boot, .chg, .lockc, .hud, .toast).
  */
 #include <errno.h>
@@ -30,6 +30,7 @@ static struct {
 	uint32_t modal_next; /* battery empty: the next second of the countdown; boot: its end;
 	                        shutdown: the switch-off */
 	bool off_sent;
+	bool restart; /* the shutdown screen is a restart's */
 	uint32_t step_at; /* shutdown: "Stopping audio" gives way to "Saving files" */
 	lv_obj_t *modal_obj;
 	uint16_t *boot_px; /* the boot image for boot_theme, while the boot or shutdown screen is up */
@@ -574,7 +575,7 @@ static void build_modal(void) {
 			build_boot(L.modal_obj, UI_FW_VERSION, NULL);
 			return;
 		case UI_SYS_SHUTDOWN:
-			build_boot(L.modal_obj, ui_tr("ui.switching_off"),
+			build_boot(L.modal_obj, ui_tr(L.restart ? "ui.restarting" : "ui.switching_off"),
 			        ui_tr(L.value == UI_SHUTDOWN_AUDIO ? "ui.stopping_audio" : "ui.saving_files"));
 			return;
 		case UI_SYS_CHARGING:
@@ -606,12 +607,6 @@ static void build_modal(void) {
 		text[0] = '\0';
 		break;
 	}
-		case UI_SYS_POWEROFF:
-			c = ui_dialog_card(area, FW89_ICON_POWER, UI_C_ACCENT, ui_tr("ui.switch_off_title"));
-			snprintf(text, sizeof(text), "%s", ui_tr("ui.switch_off_text"));
-			l = ui_tr("ui.switch_off");
-			r = ui_tr("ui.cancel");
-			break;
 		case UI_SYS_LOW_BATTERY:
 			c = ui_dialog_card(area, FW89_ICON_BATTERY_WARNING, UI_C_WARN, ui_tr("ui.battery_low"));
 			fw89_trn("ui.battery_low_text", L.value, text, sizeof(text));
@@ -694,6 +689,8 @@ void ui_sysmodal_show(enum ui_sysmodal m, int value) {
 		L.pin_state = PIN_EDIT;
 		L.pin_auto = false;
 	}
+	if (m != UI_SYS_SHUTDOWN)
+		L.restart = false;
 	L.modal = m;
 	L.value = value;
 	L.modal_next = ui_ms() + (m == UI_SYS_BOOT ? UI_BOOT_MS : 1000);
@@ -752,13 +749,22 @@ enum ui_sysmodal ui_sysmodal_get(void) {
 	return L.modal;
 }
 
+void ui_shutdown_show(bool restart, int step) {
+	ui_sysmodal_show(UI_SYS_SHUTDOWN, step);
+	if (L.restart != restart) {
+		L.restart = restart;
+		build_modal();
+		restack();
+	}
+}
+
 /* The steps follow powerd's order: audio stops, then the files are synced. The UI stops audiod
    itself while "Stopping audio" shows; powerd syncs after the UI has asked and stopped drawing. */
-void ui_switch_off(void) {
+static void wind_down(bool restart) {
 	if (ui_test.trace)
-		printf("ui: switch off\n");
+		printf("ui: %s\n", restart ? "restart" : "switch off");
 	bool audio = audio_active();
-	ui_sysmodal_show(UI_SYS_SHUTDOWN, audio ? UI_SHUTDOWN_AUDIO : UI_SHUTDOWN_FILES);
+	ui_shutdown_show(restart, audio ? UI_SHUTDOWN_AUDIO : UI_SHUTDOWN_FILES);
 	shutdown_step(L.value);
 	if (!audio)
 		return;
@@ -769,11 +775,19 @@ void ui_switch_off(void) {
 		printf("ui: audio stopped %d\n", err);
 }
 
+void ui_switch_off(void) {
+	wind_down(false);
+}
+
+void ui_restart(void) {
+	wind_down(true);
+}
+
 /* powerd is switching off by itself (battery empty, charger out in charge-only mode): the UI
    can't draw again, so it shows the first step that applies. */
-void ui_power_shutdown_shown(void) {
+void ui_power_shutdown_shown(bool restart) {
 	if (L.modal != UI_SYS_SHUTDOWN) {
-		ui_sysmodal_show(UI_SYS_SHUTDOWN, audio_active() ? UI_SHUTDOWN_AUDIO : UI_SHUTDOWN_FILES);
+		ui_shutdown_show(restart, audio_active() ? UI_SHUTDOWN_AUDIO : UI_SHUTDOWN_FILES);
 		shutdown_step(L.value);
 	}
 	L.off_sent = true;
@@ -794,7 +808,10 @@ void ui_layer_tick(void) {
 		L.off_sent = true;
 		lv_refr_now(NULL);
 		ui_core_trace();
-		ui_port_switch_off();
+		if (L.restart)
+			ui_port_restart();
+		else
+			ui_port_switch_off();
 	}
 	if (L.modal == UI_SYS_BATTERY_EMPTY && expired(L.modal_next)) {
 		L.modal_next += 1000;
@@ -846,9 +863,10 @@ bool ui_layer_transient(void) {
 
 void ui_layer_path(char *buf, size_t len) {
 	static const char *const names[] = {
-	        "", "+poweroff", "+lowbattery", "+batteryempty", "+pin", "+boot", "+shutdown",
-	        "+charging"};
+	        "", "+lowbattery", "+batteryempty", "+pin", "+boot", "+shutdown", "+charging"};
 	size_t o = strlen(buf);
-	snprintf(buf + o, len - o, "%s%s%s%s", names[L.modal], L.lock_shown ? "+lock" : "",
+	snprintf(buf + o, len - o, "%s%s%s%s",
+	        L.modal == UI_SYS_SHUTDOWN && L.restart ? "+restart" : names[L.modal],
+	        L.lock_shown ? "+lock" : "",
 	        L.hud_shown ? "+hud" : "", L.toast_shown ? "+toast" : "");
 }

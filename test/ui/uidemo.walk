@@ -100,16 +100,12 @@ expect uidemo/empty+hud
 shot volume
 key end:2500                  # held in an app: only to idle, as the stock
 expect home
-key end:1500                  # on the idle screen, released before 2 s: the switch-off question
-expect home+poweroff
-shot poweroff
-key soft_right                # Cancel
-expect home
-key end                       # a short press asks too
-expect home+poweroff
+key end                       # on the idle screen: the END menu (test/ui/power-menu.walk)
+expect home+sheet
 key end                       # END closes it
 expect home
-key end:2500                  # 2 s on the idle screen: switch off, no question
+key end
+key center                    # Switch off, no question
 expect home+shutdown
 shot shutdown
 alert shutdown 1               # the first step while audiod stops (T6.4)
@@ -134,7 +130,7 @@ expect home+lock
 shot locked
 key hash:long
 expect home+toast
-key end # on the idle screen it asks to switch off (D20); END again closes the question
+key end # on the idle screen it opens the END menu; END again closes it
 key end
 alert low-battery 8
 expect home+lowbattery
@@ -147,7 +143,7 @@ status charging=1
 expect home+toast
 shot charger-in
 status charging=0
-key end # on the idle screen it asks to switch off (D20); END again closes the question
+key end # on the idle screen it opens the END menu; END again closes it
 key end
 cfg lang=ru
 key app_switcher

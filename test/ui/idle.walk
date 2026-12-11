@@ -14,15 +14,15 @@ shot home-12h                 # the 12-hour clock (fw89_sys FW89_SYS_CLOCK_24H)
 status h24=1 batt=9 charging=1
 cfg lang=ru
 expect home+toast             # the charger toast
-key end                       # closes it (hold=1) and asks to switch off (D20)
-expect home+poweroff
-key end                       # closes the question
+key end                       # closes it (hold=1) and opens the END menu
+expect home+sheet
+key end                       # closes the menu
 expect home
 shot home-ru
 status batt=76 charging=0
 cfg lang=en theme=light
-key end                       # asks to switch off
-expect home+poweroff
+key end                       # the END menu
+expect home+sheet
 key end
 expect home
 shot home-light
@@ -54,8 +54,11 @@ key volume_down               # volume works while locked
 expect home+hud
 key volume_up
 expect home+hud
-key end:2500                  # held while locked: nothing, as the stock
+key end:2500                  # held while locked on the idle screen: the screen off only
 expect home
+emu-only saw screen off       # powerd turned it off (the host has no powerd)
+emu-only key soft_left        # only lights it
+emu-only expect home
 key soft_left
 expect home+lock
 key hash:long                 # held: unlocked
@@ -73,7 +76,7 @@ key 1
 expect home+lock
 key hash:long
 expect home+toast
-key end                       # on the idle screen: the switch-off question
-expect home+poweroff
+key end                       # on the idle screen: the END menu
+expect home+sheet
 key end
 expect home

@@ -405,9 +405,12 @@ static bool powerd_in(const struct bus_msg *m) {
 			if (m->data[0] == POWERD_MODE_NORMAL && ui_power.charge_mode)
 				ui_power_switched_on();
 			return true;
-		case POWERD_EVT_SHUTDOWN:
-			ui_power_shutdown_shown();
+		case POWERD_EVT_SHUTDOWN: {
+			struct powerd_shutdown sd;
+			memcpy(&sd, m->data, sizeof(sd));
+			ui_power_shutdown_shown(sd.restart != 0);
 			return true;
+		}
 		default:
 			return false;
 	}
@@ -459,6 +462,18 @@ bool ui_power_off(void) {
 	if (!sdk_port_bus())
 		return false;
 	return bus_send(sdk_port_bus(), BUS_EP_POWERD, POWERD_REQ_POWEROFF, NULL, 0) >= 0;
+}
+
+bool ui_power_restart(void) {
+	if (!sdk_port_bus())
+		return false;
+	return bus_send(sdk_port_bus(), BUS_EP_POWERD, POWERD_REQ_RESTART, NULL, 0) >= 0;
+}
+
+void ui_power_screen_off(void) {
+	if (ui_test.trace)
+		printf("ui: screen off\n");
+	powerd_send(POWERD_REQ_SCREEN_OFF, 0, 0);
 }
 
 bool ui_power_lit(void) {

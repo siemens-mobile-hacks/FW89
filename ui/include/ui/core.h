@@ -10,7 +10,7 @@
  * - Each running app has its own stack of screens. The foreground is an app's top screen, the
  *   main menu or the home (idle) screen; the switcher is a system screen shown over them.
  * - Overlays of a screen (options sheet, dialog, progress, symbol table) belong to the screen.
- *   System overlays (power-off and battery dialogs, the keypad-lock card, the volume HUD, toasts)
+ *   System overlays (battery dialogs, the keypad-lock card, the volume HUD, toasts)
  *   are on LVGL's top layer.
  */
 #pragma once
@@ -133,6 +133,8 @@ uint32_t ui_port_us(void);
 /* Has powerd switch the phone off (it syncs the files), or does it itself without powerd; the
    UI stops drawing (ui/port). */
 void ui_port_switch_off(void);
+/* The same for a restart (ui_restart). */
+void ui_port_restart(void);
 /* The UI stops drawing: the phone is switching off and powerd puts the panel to sleep. */
 void ui_port_freeze(void);
 /* After the first frame: lights the screen through powerd, or itself without powerd (ui/port). */
@@ -403,7 +405,6 @@ lv_obj_t *ui_overlay_area(lv_obj_t *parent, bool scrim, lv_flex_align_t place);
 /* The system layer (ui/chrome/layer.c) */
 enum ui_sysmodal {
 	UI_SYS_NONE,
-	UI_SYS_POWEROFF,
 	UI_SYS_LOW_BATTERY,
 	UI_SYS_BATTERY_EMPTY,
 	/* The SIM asks for its PIN (doc/ui/README.md, "SIM PIN"). */
@@ -433,6 +434,10 @@ enum {
  * test-cfg hold=1 the phone stays on the screen.
  */
 void ui_switch_off(void);
+/* The same steps with "Restarting…", then the port has powerd restart the phone. */
+void ui_restart(void);
+/* The shutdown screen, a restart's or a switch-off's, at a step (UI_SHUTDOWN_*). */
+void ui_shutdown_show(bool restart, int step);
 /* The charger went in or out: closes the battery warnings and says so in a toast. */
 void ui_charger_changed(void);
 void ui_toast_show(const char *text, uint16_t icon);
@@ -453,7 +458,7 @@ bool ui_layer_transient(void);
 void ui_layer_rebuild(void);
 /* The status changed: the charging screen's clock and level, in place. */
 void ui_layer_status(void);
-/* Appends "+poweroff", "+lock", "+hud", "+toast" for what the layer shows. */
+/* Appends "+shutdown" (or "+restart"), "+lock", "+hud", "+toast" for what the layer shows. */
 void ui_layer_path(char *buf, size_t len);
 
 /* --- The SDK's state and events (ui/sdk) ---------------------------------------------------- */
@@ -480,6 +485,10 @@ void ui_power_inhibit(bool on);
 void ui_power_switch_on(void);
 /* Asks powerd to switch off; false if it can't be asked (no bus, powerd not running). */
 bool ui_power_off(void);
+/* The same for a restart. */
+bool ui_power_restart(void);
+/* Asks powerd to turn the screen off now (END held on the idle screen). */
+void ui_power_screen_off(void);
 /* The first frame is drawn: powerd lights the screen; false without powerd. */
 bool ui_power_lit(void);
 /* powerd's events, handled by the app manager and the system layer. */
@@ -489,7 +498,7 @@ void ui_power_alert(int alert, int value);
  * stops. */
 void ui_power_empty_cleared(void);
 void ui_power_switched_on(void);
-void ui_power_shutdown_shown(void);
+void ui_power_shutdown_shown(bool restart);
 /* Shows the alert kept while the boot screen was up. */
 void ui_power_pending_alert(void);
 /* Closes the boot screen and shows that alert. */

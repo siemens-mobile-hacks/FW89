@@ -143,10 +143,11 @@ static bool set_status(const char *k, const char *v) {
 		return *end == '\0' && ui_status.signal <= 4;
 	}
 	if (!strcmp(k, "registration")) {
-		/* enum fw89_registration: off, searching, unregistered, registered, roaming. */
+		/* enum fw89_registration: off, searching, unregistered, registered, roaming, PIN
+		 * required, GSM turned off. */
 		static const char *const names[] = {"off", "searching", "unregistered", "registered",
-		                                    "roaming", "pin"};
-		for (uint8_t i = 0; i < 6; i++) {
+		                                    "roaming", "pin", "gsm-off"};
+		for (uint8_t i = 0; i < 7; i++) {
 			if (!strcmp(v, names[i])) {
 				ui_status.registration = i;
 				return true;

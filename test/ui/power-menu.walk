@@ -1,0 +1,75 @@
+# SPDX-License-Identifier: MIT
+#
+# The idle screen's END menu (doc/ui/README.md, "power-menu"): a short END opens it with Switch
+# off, Restart and Turn GSM off/on; GSM off sends services/telephony's radio request (the stand-in
+# here, "saw radio off"), puts the airplane where the signal bars were and turns the row into
+# Turn GSM on; the dialler refuses calls while it is off; Back and END close the menu; END held
+# on the idle screen asks powerd for the screen off ("saw screen off"; the stand-in then sends
+# powerd's screen event) and the next key only lights it. Host golden test
+# (test/host/ui/runner.c, ctest ui.power.<board>; shots goldens/<board>/power-NAME.png).
+svc telephony
+cfg noanim=1 hold=1 clock=10:08 date=2026-12-11 lang=en theme=dark
+status batt=76 card=0 play=none charging=0 locked=0 h24=1 signal=3 registration=registered operator=Beeline
+expect home
+key end
+expect home+sheet
+shot menu                     # Switch off, Restart, Turn GSM off
+key soft_right                # Back closes it
+expect home
+key end
+expect home+sheet
+key end                       # END again closes it
+expect home
+# GSM off: the third row.
+key end
+key down
+key down
+key center
+saw radio off
+expect home+toast
+shot gsm-off                  # the airplane in place of the bars, the toast
+key end                       # closes the toast (hold=1) and opens the menu: Turn GSM on
+expect home+sheet
+shot menu-gsm-on
+key soft_right
+expect home
+# No calls while GSM is off: the dialler says so and keeps the number.
+type 112
+expect dial
+key soft_left                 # Call
+expect dial+toast
+shot dial-gsm-off
+key end                       # closes the toast and erases a digit
+key end
+key end
+expect dial
+key end                       # empty: back to the idle screen
+expect home
+# GSM on again: the row's digit; the bars come back (searching: all dim).
+key end
+key 3
+saw radio on
+expect home+toast
+key end
+expect home+sheet
+key end
+expect home
+shot gsm-on
+# END held on the idle screen: the screen off; the first key after it only lights the screen.
+key end:long
+saw screen off
+expect home
+key down                      # not Now playing: only lit
+expect home
+# Restart and Switch off from the menu, without a question (hold=1: the phone stays on the screen).
+key end
+key 2
+expect home+restart
+shot restarting
+alert none
+expect home
+key end
+key center                    # Switch off, the first row
+expect home+shutdown
+alert none
+expect home

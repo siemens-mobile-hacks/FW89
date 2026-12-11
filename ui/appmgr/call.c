@@ -267,6 +267,11 @@ static void dial_close(void) {
 static void dial_now(void) {
 	if (!dial_number[0])
 		return;
+	if (ui_status.registration == FW89_REG_RADIO_OFF) {
+		/* No emergency calls either, as in flight mode. */
+		ui_toast_show(ui_tr("ui.call_gsm_off"), FW89_ICON_AIRPLANE);
+		return;
+	}
 	int err = fw89_telephony_dial(dial_number);
 	if (err != 0) {
 		bool no_network = err == -ENETDOWN || err == -ENETUNREACH || err == -ENOTCONN;

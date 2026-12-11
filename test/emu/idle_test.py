@@ -115,7 +115,12 @@ def lock_check(walker, ph, failures):
         st = ph.status()
         if not st or st['state'] != want:
             failures.append(f'lock: play_pause left audiod {st and st["state"]}, want {want}')
-    key('end:long', 'home')  # locked: no switch-off and no question (D20)
+    start = walker.size()
+    key('end:long', 'home')  # locked: the screen off, the lock kept (D20)
+    if not walker.wait(re.compile(rb'powerd: screen off'), start, 10):
+        failures.append('lock: held END did not turn the screen off')
+    else:
+        key('soft_left', 'home')  # only lights it
     key('soft_left', 'home+lock')
     key('hash:long', 'home+toast')
     key('center', 'menu')

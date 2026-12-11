@@ -346,8 +346,9 @@ lists it as "leave erased" (T7.4).
   which keeps a queue per open file.
 - The UI maps keys to roles: softkeys left/centre/right, navigation, END, app switcher, music,
   play/pause, volume. Game actions are mapped per board for apps.
-- **END (D20):** short press goes back one screen; long press goes to the idle screen; long
-  press on the idle screen opens the power-off dialog.
+- **END (D20):** short press goes back one screen; long press goes to the idle screen. On the
+  idle screen a short press opens the END menu (switch off, restart, GSM off/on) and a long
+  press turns the screen off.
 - **App switcher (D20):** key [1,6] on both phones: BROWSER/OPERATOR on the S75, DIRECT LINE on
   the EL71. Roles are mapped to keys in `boards/<board>.toml` `[keys]`; code uses roles, never
   key names.

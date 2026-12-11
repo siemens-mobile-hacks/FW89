@@ -91,6 +91,10 @@ emu_tests() {
 	emu_test power 'el71 s75' \
 		'^(boot|power-info: battery|start|after reset|rtc|poweroff|hang|PM_WADOG|FAIL|PASS)' \
 		test/emu/power_test.py --no-build
+	# The idle screen's END menu: GSM off stops layer 1 and stays off over a restart (the
+	# setting read at start), GSM on resumes the search, Restart boots FW89 again, Switch off
+	emu_test power-menu el71 '^(menu|gsm|restart|reset|off|FAIL|PASS)' \
+		test/emu/power_menu_test.py --no-build
 	# T4.2 UI and T4.4 SDK: the uidemo and hello walks (test/ui/*.walk) against
 	# test/emu/<board>/goldens/{uidemo,hello}-*.png, LVGL heap and list render time from ui-bench
 	emu_test uidemo 'el71 s75 s68' '^(ui-bench|FAIL|PASS)' \

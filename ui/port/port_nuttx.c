@@ -82,6 +82,16 @@ void ui_port_switch_off(void) {
 	power_off();
 }
 
+void ui_port_restart(void) {
+	frozen = true;
+	if (ui_power_restart())
+		return;
+	printf("ui: sync\n");
+	fflush(stdout);
+	sync();
+	power_restart();
+}
+
 void ui_port_lit(void) {
 	if (!ui_power_lit())
 		display_backlight_set(DISPLAY_BACKLIGHT_DEFAULT);

@@ -28,11 +28,14 @@
  *   expect PATH          the front path (ui-state) must be PATH
  *   await PATH           time passes until the front path is PATH (a timer), at most 10 s
  *   ui CMD ARGS...       a UI console command, on the UI thread ("ui browser fetch URL")
- *   svc telephony        a stand-in for services/telephony on the host bus: it answers the PIN and
- *                        call requests with 0 and queues what it got
+ *   svc telephony        a stand-in for services/telephony on the host bus: it answers the PIN,
+ *                        call and radio requests with 0 and queues what it got ("radio off");
+ *                        and one for powerd, which queues "screen off" (POWERD_REQ_SCREEN_OFF)
+ *                        and ignores the rest
  *   svc telephony refuse ERRNO|0  from now on the stand-in answers the call requests with
  *                        -ERRNO (ENETDOWN, ENETUNREACH, ENOTCONN), or 0 again
- *   saw TEXT             the stand-in's next request must be TEXT ("dial 8916", "hangup", ...)
+ *   saw TEXT             the stand-in's next request must be TEXT ("dial 8916", "hangup", ...);
+ *                        "screen off" then sends powerd's POWERD_EVT_SCREEN off to the UI
  *   powerd battery PERCENT none|low|empty [charging]  powerd's battery event, as it publishes it
  *   powerd alert low|empty                            powerd's alert event (empty: the countdown)
  *   cpu PCT LEVEL        from now on the CPU (platform/cpu.h's counters, for the status bar's CPU
@@ -121,7 +124,7 @@ static uint16_t buf1[UI_SCREEN_W * BUF_ROWS], buf2[UI_SCREEN_W * BUF_ROWS];
 static int failures;
 
 /* The telephony stand-in ("svc telephony"): its requests, in order, for "saw". */
-static struct bus *tel_bus;
+static struct bus *tel_bus, *powerd_bus;
 static char tel_ops[32][48];
 static unsigned tel_n;
 static int tel_reply; /* the call requests' answer: 0 or -errno ("svc telephony refuse") */
@@ -151,6 +154,12 @@ static void telephony_serve(void) {
 			int reply = tel_reply;
 			pthread_mutex_unlock(&tel_lock);
 			bus_reply(tel_bus, &m, reply, NULL, 0);
+		} else if (m.h.type == TELEPHONY_REQ_RADIO && n >= (ssize_t)sizeof(struct telephony_radio_req)) {
+			pthread_mutex_lock(&tel_lock);
+			if (tel_n < sizeof(tel_ops) / sizeof(tel_ops[0]))
+				snprintf(tel_ops[tel_n++], sizeof(tel_ops[0]), "radio %s", m.data[0] ? "on" : "off");
+			pthread_mutex_unlock(&tel_lock);
+			bus_reply(tel_bus, &m, 0, NULL, 0);
 		} else if (m.h.type == TELEPHONY_REQ_PIN) {
 			pthread_mutex_lock(&tel_lock);
 			if (tel_n < sizeof(tel_ops) / sizeof(tel_ops[0]))
@@ -163,8 +172,27 @@ static void telephony_serve(void) {
 	}
 }
 
+static void powerd_serve(void) {
+	struct bus_msg m;
+
+	for (;;) {
+		ssize_t n = bus_recv(powerd_bus, &m, BUS_FOREVER);
+
+		if (n < 0)
+			return;
+		if (m.h.type == POWERD_REQ_SCREEN_OFF) {
+			pthread_mutex_lock(&tel_lock);
+			if (tel_n < sizeof(tel_ops) / sizeof(tel_ops[0]))
+				snprintf(tel_ops[tel_n++], sizeof(tel_ops[0]), "screen off");
+			pthread_mutex_unlock(&tel_lock);
+		}
+		if (m.h.kind == BUS_K_REQUEST || m.h.kind == BUS_K_CALL)
+			bus_reply(powerd_bus, &m, -ENOSYS, NULL, 0);
+	}
+}
+
 /* The bus's queues outlive the process unless unlinked: at exit, and on a crash or a kill. */
-static char queue_names[4][48];
+static char queue_names[6][48];
 
 static void unlink_queues(void) {
 	for (unsigned i = 0; i < sizeof(queue_names) / sizeof(queue_names[0]); i++)
@@ -180,14 +208,14 @@ static void unlink_queues_and_die(int sig) {
 
 static int standin_start(void) {
 	static const int fatal[] = {SIGINT, SIGTERM, SIGHUP, SIGSEGV, SIGBUS, SIGABRT, SIGFPE, SIGILL};
-	static const enum bus_endpoint eps[] = {BUS_EP_TELEPHONY, BUS_EP_UI};
+	static const enum bus_endpoint eps[] = {BUS_EP_TELEPHONY, BUS_EP_UI, BUS_EP_POWERD};
 	char prefix[32];
 	pthread_t th;
 
 	snprintf(prefix, sizeof(prefix), "/fw89uh%d.", (int)getpid());
 	if (bus_set_prefix(prefix) < 0)
 		return -1;
-	for (unsigned i = 0; i < 2; i++) {
+	for (unsigned i = 0; i < 3; i++) {
 		snprintf(queue_names[2 * i], sizeof(queue_names[0]), "%s%s", prefix,
 		         bus_endpoint_name(eps[i]));
 		snprintf(queue_names[2 * i + 1], sizeof(queue_names[0]), "%s%s.r", prefix,
@@ -200,6 +228,10 @@ static int standin_start(void) {
 	if (!tel_bus)
 		return -1;
 	if (pthread_create(&th, NULL, (void *(*)(void *))telephony_serve, NULL) != 0)
+		return -1;
+	pthread_detach(th);
+	powerd_bus = bus_open(BUS_EP_POWERD, 0);
+	if (!powerd_bus || pthread_create(&th, NULL, (void *(*)(void *))powerd_serve, NULL) != 0)
 		return -1;
 	pthread_detach(th);
 	sdk_port_init(bus_open(BUS_EP_UI, 0));
@@ -233,6 +265,10 @@ uint32_t ui_port_us(void) {
 
 void ui_port_switch_off(void) {
 	printf("ui_host: switch off\n");
+}
+
+void ui_port_restart(void) {
+	printf("ui_host: restart\n");
 }
 
 void ui_port_freeze(void) {
@@ -535,6 +571,14 @@ int main(int argc, char *argv[]) {
 				snprintf(msg, sizeof(msg), "the stand-in got another request than '%s'",
 				         text);
 				fail(walk, lineno, msg);
+			} else if (!strcmp(text, "screen off")) {
+				struct bus_msg m = {.h = {.sender = BUS_EP_POWERD, .kind = BUS_K_EVENT,
+				                          .type = POWERD_EVT_SCREEN}};
+				struct powerd_screen sc = {.state = POWERD_SCREEN_OFF};
+
+				memcpy(m.data, &sc, sizeof(sc));
+				ui_sdk_bus_in(&m);
+				advance(100);
 			}
 		} else if (!strcmp(av[0], "powerd") && ac >= 3) {
 			static const char *const alerts[] = {"none", "low", "empty"};

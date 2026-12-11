@@ -68,11 +68,12 @@ tokens (the scaled CJK caption face is generated from it).
   text (see the editor below).
 - **END (D20):**
   - Short press: back one screen, like the right softkey (Cancel in dialogs, close in options
-    sheets and the switcher). On the idle screen it does nothing.
+    sheets and the switcher). On the idle screen it opens the END menu (`power-menu`).
   - Long press: the idle screen. The app you were in keeps running. With a dialog open, the
     dialog is cancelled first (a copy in progress stops).
-  - Long press on the idle screen, or anywhere while the keypad is locked: the power-off
-    confirmation. When the phone is off, a long press switches it on.
+  - Long press on the idle screen, locked or not: the screen off, as the backlight timeout does
+    (D20, amended 2026-12-11); the keypad lock stays as it was. Elsewhere while the keypad is
+    locked it does nothing. When the phone is off, a long press switches it on.
 - **No `C` key (D20):** Siemens phones have none, so nothing in the UI depends on one.
 - **Running apps (D20):** see [Running apps and the switcher](#running-apps-and-the-switcher).
   BROWSER (S75) and PTT (EL71) open the switcher in the page. On the phones the switcher is key
@@ -147,7 +148,7 @@ conventions above.
 | Id | Screen | Keys |
 |---|---|---|
 | `boot` | The Viktor89 snowflake (120 px on the S75, 216 px on the EL71), centred, with "FW89 0.1.0-dev" below it, on the theme background; see [Boot image](#boot-image) | – |
-| `idle` | Status bar (no clock; the network's name instead), big clock (Noto Sans Condensed), date, card status line, now-playing widget (cover, title, artist, elapsed time, progress, play/pause and next icons), softkeys Music / menu icon / Files | Centre: main menu. Left softkey: Music, resumed where you left it (Now playing when it starts; Library when nothing is queued). Right softkey: Files, resumed. Up: play/pause. Left/Right: previous/next. Down: Now playing. Hold `#`: lock. Hold END: power-off confirmation |
+| `idle` | Status bar (no clock; the network's name instead), big clock (Noto Sans Condensed), date, card status line, now-playing widget (cover, title, artist, elapsed time, progress, play/pause and next icons), softkeys Music / menu icon / Files | Centre: main menu. Left softkey: Music, resumed where you left it (Now playing when it starts; Library when nothing is queued). Right softkey: Files, resumed. Up: play/pause. Left/Right: previous/next. Down: Now playing. Hold `#`: lock. END: the END menu (`power-menu`). Hold END: the screen off |
 | `idle-paused` | Paused and charging (status bar shows both) | as idle |
 | `idle-empty` | Nothing queued, no card: the widget shows "Nothing playing / Up plays all songs", the card line "No memory card" | as idle |
 
@@ -304,8 +305,8 @@ GIF (animated), WebP (not animated), BMP, WBMP, TGA, PNM and ICO. The walk is
 
 | Id | Screen | Keys |
 |---|---|---|
-| `power-off` | Dialog "Switch off? Playback stops and files are saved." Opened by END released within 2 s on the unlocked idle screen (owner, 2026-12-10) | Left softkey, centre: switch off. Right softkey, END: Cancel |
-| `shutdown` | The boot image, "Switching off…", the current step (Saving files, Stopping audio). Shown when END has been held 2 s on the unlocked idle screen; there is no question then. Held anywhere else END only goes to the idle screen (however long), and while the keypad is locked it does nothing: all as the stock EL71 (emulator, 2026-12-10) | – |
+| `power-menu` | The END menu: an options sheet titled "Phone" over the idle screen with *Switch off*, *Restart*, and *Turn GSM off* (or *Turn GSM on* while GSM is off). Opened by a short END on the unlocked idle screen (owner, 2026-12-11; D20) | Up/Down, centre or left softkey chooses, 1–3. *Switch off*: the `shutdown` screen at once (the menu is the question). *Restart*: the same screen with "Restarting…", then the phone restarts (a RAM boot: into the stock firmware). *Turn GSM off/on*: services/telephony's radio off or on (kept over restarts), a toast "GSM is off" / "GSM is on" with the airplane. Right softkey (Back), END: close |
+| `shutdown` | The boot image, "Switching off…" (or "Restarting…"), the current step (Saving files, Stopping audio). Shown after *Switch off* or *Restart* in the END menu, or when powerd switches off by itself. END held on the idle screen turns the screen off instead; held anywhere else it only goes to the idle screen (however long) | – |
 | `charging` | Phone off, charger in: clock, battery with the level in green, percent, "Charging" or "Charged", "Hold ⏻ to switch on" | Hold END: switch on |
 | `low-battery` | Dialog at 10 %: "Battery low. 8 % left. Connect the charger." | Left softkey: OK |
 
@@ -330,7 +331,8 @@ focused) are also shown on their own in the page's *Common elements* section.
   while the phone is registered or searching, telephony builds);
 - the signal: four bars of 2 px, as many lit as the level (0 to 4), the rest in the secondary
   text colour (no service, or searching with nothing found: all dim; no SIM or no telephony:
-  no bars) — telephony builds;
+  no bars); with GSM turned off in the END menu, the airplane (`airplane`, fill) in their
+  place — telephony builds;
 - the CPU widget, when Settings › Display › CPU in status bar is on (below);
 - play or pause while something is queued;
 - a lock while the keypad is locked;
@@ -403,7 +405,8 @@ system screens without a header, so the number gets the whole width:
   are *Clear* while there is a number and *Back* when there is none, and END clears a digit or
   goes back. Without a network (not registered, as in RAM boot, which receives only; the stack
   is off; or `fw89 radio off`) the dial is refused at once and a toast says *No network.* over the dialler, the
-  number kept. A call the stack took but hasn't reported within 10 s goes back to the dialler
+  number kept. With GSM turned off in the END menu the dialler refuses it itself, with *GSM is
+  off.* and the airplane; emergency numbers too (a phone in flight mode makes no calls). A call the stack took but hasn't reported within 10 s goes back to the dialler
   with *The call could not be made.*; until then END ends it at once.
 - The **call screen** comes in front of whatever ran, apps included, when a call is dialled,
   rings in, or connects, and stays until the call is over and the user is done with it.
@@ -527,7 +530,7 @@ Drawing rules, so that new icons match:
 
 [Phosphor Icons](https://github.com/phosphor-icons/core) 2.1.1, MIT. FW89 uses two weights:
 `bold` for line icons (lists, softkeys, empty states) and `fill` for status icons, transport
-controls, folder icons and focused tiles. The 73 icons in use are vendored in
+controls, folder icons and focused tiles. The 74 icons in use are vendored in
 `assets/icons/phosphor/` with their license and `PROVENANCE`.
 
 Why Phosphor over the other allowed sets:
@@ -617,7 +620,7 @@ D20 set the rules; these details were left to the mockups and are part of the ap
    running app (see above).
 3. **Back from Now playing returns to Files** when a song was started from Files.
 4. **Holding END with a dialog open cancels the dialog** and then goes to the idle screen. Held
-   2 s on the unlocked idle screen it switches off (see Power).
+   on the idle screen it turns the screen off; a short END there opens the END menu (see Power).
 5. **The date and time editors follow the text-input rule:** the right softkey erases typed
    digits, otherwise goes back. The softkey reads *Back* (not *Cancel*) when there is nothing to
    erase, as D20 says.

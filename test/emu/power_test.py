@@ -18,8 +18,8 @@ with the serial console and the PMIC, GPIO and RTC I/O traces. One instance, thr
   2. After a system reset: CLOCK_REALTIME is the RTC's counter again and FW89 never wrote the
      counter at start (it keeps the time; the emulator itself reseeds the counter at reset,
      doc/emu-gaps/2026-12-06-rtc-reseeded-at-reset.md). Then the UI's switch-off during playback
-     (a built-in sample playing, D37): END held 2.5 s on the idle screen, the shutdown
-     screen's steps "Stopping audio" (the UI stops audiod) and "Saving files", the UI's request
+     (a built-in sample playing, D37): END on the idle screen opens its menu and the centre key
+     chooses Switch off (doc/ui/README.md, "power-menu"), the shutdown screen's steps "Stopping audio" (the UI stops audiod) and "Saving files", the UI's request
      to powerd, "powerd: sync" and "power: off" on the console, no assertion, the
      PMIC's POWER register written with POWEROFF, then PM_WADOG toggled every 112.5 ms (the
      stock watchdog switch-off).
@@ -63,7 +63,7 @@ PM_CHARGE_UC_REG, PM_CHARGE_UC_LOW = 0xF43000D0, 0x500  # GPIO 44, charging.md f
 WINDOW_S = (0.45, 2.2)  # hal/include/hal/wdt.h
 LEASE_S = 2.0
 FORCE_OFF_S = 0.1125  # hal/include/hal/wdt.h, HAL_PMIC_WDT_FORCE_OFF_US
-OFF_HOLD_MS = 2500  # END held 2 s on the idle screen switches off, as the stock (D20)
+SHORT_MS = 120
 BOOTED = re.compile(rb'fw89_main: dsp -?\d+\r?\n')
 # Two built-in samples (assets/samples), about 13 s each: still playing when the switch-off comes.
 SONG, NEXT = '/data/music/samples/03-spring-sea.flac', '/data/music/samples/01-morning-waltz.mp3'
@@ -293,7 +293,11 @@ def check_poweroff(phone, since, failures):
     if not play or 'audio: play 0' not in play or not status or 'state=playing' not in status:
         failures.append(f'poweroff: {SONG} is not playing: {status!r}')
     start = len(phone.log())
-    phone.key('end', OFF_HOLD_MS)
+    phone.key('end', SHORT_MS)
+    if not phone.wait(rb'ui: shown home\+sheet', start, 20):
+        failures.append('poweroff: END on the idle screen did not open its menu')
+        return
+    phone.key('center', SHORT_MS)  # Switch off, the first row
     at = start
     for pattern, what in ((rb'ui: shutdown step audio\r?\n', 'no "Stopping audio" step'),
                           (rb'ui: shown \S*\+shutdown', 'no shutdown screen'),

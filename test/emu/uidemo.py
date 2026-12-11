@@ -13,7 +13,8 @@ for a "ui: shown PATH" line (a timer); "shot NAME" compares the screen with
 test/emu/<board>/goldens/<walk>-NAME.png exactly (--update-goldens writes them). Three steps are
 emulator-only (test/emu/player.walk, test/emu/idle-apps.walk): "fw89 CMD SUB [ARGS]" runs an
 audio or media console command and wants "CMD: SUB 0" back, "ui CMD [ARGS]" a UI command
-(ui/appmgr/core.c) that answers "CMD: OK", and "sleep S" waits S seconds. Also prints
+(ui/appmgr/core.c) that answers "CMD: OK", and "sleep S" waits S seconds. "saw screen off"
+waits for powerd's "powerd: screen off" after the last key (the host walk's stand-in event). Also prints
 the LVGL heap and the list render time from "fw89 ui-bench" at the end.
 The instance is always stopped. Screenshots: build/run/<name>/<walk>-NAME.png.
 
@@ -196,6 +197,9 @@ def walk(phone, a, rundir, failures, path):
                     err = f'{out.name} differs from {golden.relative_to(ROOT)} (diff: {diff})'
         elif op == 'wait':
             pass  # host-only: the emulator's own time passes anyway
+        elif op == 'saw' and args == ['screen', 'off']:
+            if not phone.wait(re.compile(rb'powerd: screen off'), mark, 10):
+                err = 'powerd did not turn the screen off'
         elif op == 'fw89':
             err = phone.console(args)
         elif op == 'ui':

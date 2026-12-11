@@ -319,6 +319,24 @@ idle screen". END released within 2 s on the unlocked idle screen asks "Switch o
 softkey or centre: switch off; right softkey or END: cancel); held 2 s it still switches off at
 once, as the stock. Elsewhere and while locked END is unchanged.*
 
+*Amended 2026-12-11 (owner): "When pressing end button on idle screen, change it to the menu with
+options "Switch Off", "Restart", "Turn GSM off/on"", and "holding end should not open it. Holding
+END on idle turns off the screen." Both amendments of 2026-12-10 on the idle screen are replaced:
+- a short END on the idle screen (unlocked) opens the END menu, an options sheet titled "Phone":
+  *Switch off* (the shutdown screen at once: the menu is the question, there is no other),
+  *Restart*, and *Turn GSM off* or *Turn GSM on* as GSM is. Back or END closes it;
+- END held on the idle screen turns the screen off, as powerd's backlight timeout does
+  (`POWERD_REQ_SCREEN_OFF`); any key lights it again (the first one only lights it, as after the
+  timeout). The keypad lock is untouched: held on a locked idle screen it also turns the screen
+  off and the lock stays; held elsewhere END still only goes to the idle screen, in a call it
+  hangs up as before. Nothing switches the phone off from a held END any more;
+- GSM off is kept over restarts, like flight mode (services/telephony's settings namespace
+  "telephony"), and no call can be made while it is off, emergency calls included;
+- *Restart* restarts the phone through the stock's SCU reset (doc/hw/watchdog.md facts 24-26):
+  a flashed FW89 starts again; a RAM-boot FW89 can't reload itself, so the phone starts in its
+  stock firmware (owner: "restart into stock").
+The "Switch off? Playback stops and files are saved." dialog and its strings are gone.*
+
 ## D21. The mockups are approved for version 1
 
 *Owner, 2026-12-06:* the T0.3 mockups (draft 1, https://claude.ai/artifact/SAE2CoPcxzJSTNiCti7ufA)
