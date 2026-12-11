@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: MIT */
+#include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -8,6 +9,7 @@
 
 #include "internal.h"
 #include "mediad/image.h"
+#include "mediad/picture.h"
 #include "lodepng.h"
 #include "safefile/safefile.h"
 #include "tjpgd.h"
@@ -389,6 +391,46 @@ static long fd_read(void *ctx, void *buf, size_t n) {
 	return (long)read(((struct fd_src *)ctx)->fd, buf, n);
 }
 
+static int pic_err(int err) {
+	return err == -ENOENT   ? MDT_ERR_MISSING
+	       : err == -EIO    ? MDT_ERR_IO
+	       : err == -EFBIG  ? MDT_ERR_TOO_BIG
+	       : err == -ENOMEM ? MDT_ERR_NOMEM
+	                        : MDT_ERR_DECODE;
+}
+
+/* The pictures the decoders above don't take (other formats, progressive JPEGs, large PNGs),
+   through mediad/picture.h: decoded to the size that covers w x h, then cropped as theirs. */
+static int fit_picture(const char *path, uint16_t w, uint16_t h, uint32_t bg, struct acc *a) {
+	struct pic_info info;
+	struct pic *p;
+	int ret = pic_probe(path, &info);
+	memset(a, 0, sizeof(*a));
+	if (ret)
+		return pic_err(ret);
+	struct pic_opts o = {.bg = bg};
+	if ((uint64_t)info.w * h > (uint64_t)info.h * w) {
+		o.max_h = h;
+		o.max_w = (uint32_t)((uint64_t)info.w * h / info.h) + 1;
+	} else {
+		o.max_w = w;
+		o.max_h = (uint32_t)((uint64_t)info.h * w / info.w) + 1;
+	}
+	if ((ret = pic_open(path, &o, &p)) != 0)
+		return pic_err(ret);
+	ret = acc_init(a, p->w, p->h, w, h);
+	for (uint32_t y = 0; ret == MDT_OK && y < p->h; y++)
+		for (uint32_t x = 0; x < p->w; x++) {
+			uint16_t c = p->px[(size_t)y * p->w + x];
+			uint8_t r = c >> 11, g = c >> 5 & 63, b = c & 31;
+			uint8_t rgb[3] = {(uint8_t)(r << 3 | r >> 2), (uint8_t)(g << 2 | g >> 4),
+			        (uint8_t)(b << 3 | b >> 2)};
+			acc_put(a, x, y, rgb);
+		}
+	pic_close(p);
+	return ret;
+}
+
 int mdi_fit_file(const char *path, uint16_t w, uint16_t h, uint32_t bg, uint16_t *out) {
 	struct md_thumb_cfg cfg = {
 	        .bg = bg,
@@ -415,10 +457,14 @@ int mdi_fit_file(const char *path, uint16_t w, uint16_t h, uint32_t bg, uint16_t
 	       : memcmp(head, "\x89PNG\r\n\x1a\n", 8) == 0 ? TAGS_MIME_PNG
 	                                                   : TAGS_MIME_OTHER;
 	ret = decode(&cfg, mime, w, h, (size_t)st.st_size, fd_read, &src, &a);
+	close(src.fd);
+	if (ret == MDT_ERR_DECODE || ret == MDT_ERR_TOO_BIG) {
+		acc_free(&a);
+		ret = fit_picture(path, w, h, bg, &a);
+	}
 	if (ret == MDT_OK)
 		emit(&a, w, h, out);
 	acc_free(&a);
-	close(src.fd);
 	return ret;
 }
 

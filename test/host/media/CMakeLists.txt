@@ -14,6 +14,8 @@ add_subdirectory("${FW89_ROOT}/services/mediad" "${CMAKE_CURRENT_BINARY_DIR}/ser
 target_compile_options(fw89_mediad PRIVATE -g -O1 ${FW89_SANITIZE} ${FW89_MEDIA_WARNINGS})
 target_compile_options(fw89_tjpgd PRIVATE -g -O1 ${FW89_SANITIZE})
 target_compile_options(fw89_lodepng PRIVATE -g -O1 ${FW89_SANITIZE})
+target_compile_options(fw89_picture PRIVATE -g -O1 ${FW89_SANITIZE} ${FW89_MEDIA_WARNINGS})
+target_compile_options(fw89_miniz PRIVATE -g -O1 ${FW89_SANITIZE})
 
 function(fw89_media_tool name)
 	add_executable(${name} ${ARGN})
@@ -26,6 +28,8 @@ endfunction()
 
 fw89_media_tool(tagdump tagdump.c)
 fw89_media_tool(tagfuzz tagfuzz.c)
+fw89_media_tool(pictool pictool.c)
+target_link_libraries(pictool PRIVATE fw89_picture)
 # These two use mediad's internal interfaces as well as its public ones.
 fw89_media_tool(mediatool mediatool.c)
 fw89_media_tool(test_mediad test_mediad.c)
@@ -42,6 +46,7 @@ set(FW89_MEDIA_ENV
 	"TAGDUMP=$<TARGET_FILE:tagdump>"
 	"TAGFUZZ=$<TARGET_FILE:tagfuzz>"
 	"MEDIATOOL=$<TARGET_FILE:mediatool>"
+	"PICTOOL=$<TARGET_FILE:pictool>"
 	"FW89_MEDIA_WORK=${CMAKE_BINARY_DIR}/media-work"
 	"FW89_ROOT=${FW89_ROOT}"
 	"ASAN_OPTIONS=detect_leaks=1:exitcode=99"
@@ -63,3 +68,9 @@ add_test(NAME media.mediad.library
 	COMMAND "${FW89_PYTHON}" -B -m unittest -v test_library
 	WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
 set_tests_properties(media.mediad.library PROPERTIES ENVIRONMENT "${FW89_MEDIA_ENV}")
+
+# The picture decoders (mediad/picture.h) against Pillow, on pictures test_pictures.py makes.
+add_test(NAME media.pictures
+	COMMAND "${FW89_PYTHON}" -B -m unittest -v test_pictures
+	WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
+set_tests_properties(media.pictures PROPERTIES ENVIRONMENT "${FW89_MEDIA_ENV}")

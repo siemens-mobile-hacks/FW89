@@ -9,9 +9,11 @@ import json
 import os
 import shutil
 import subprocess
+import struct
 import sys
 import time
 import unittest
+import zlib
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -292,6 +294,14 @@ class Fit(unittest.TestCase):
         big.save(cls.dir / "big.jpg", quality=90)
         Image.new("RGB", (1000, 1000)).save(cls.dir / "huge.png")
         (cls.dir / "text.jpg").write_text("not a picture")
+        # The rest goes through mediad/picture.h's decoders (D75).
+        wide.save(cls.dir / "wide.webp", quality=90)
+        wide.quantize(16).save(cls.dir / "wide.gif")
+        big.resize((1600, 1200)).save(cls.dir / "big-progressive.jpg", quality=90, progressive=True)
+        ihdr = struct.pack(">IIBBBBB", 20000, 20000, 8, 2, 0, 0, 0)
+        (cls.dir / "giant.png").write_bytes(
+            b"\x89PNG\r\n\x1a\n" + struct.pack(">I", 13) + b"IHDR" + ihdr
+            + struct.pack(">I", zlib.crc32(b"IHDR" + ihdr)))
 
     def fit(self, name, w, h, *points):
         return run_tool("fit", self.dir / name, w, h, *(f"{x},{y}" for x, y in points))
@@ -318,8 +328,21 @@ class Fit(unittest.TestCase):
         self.assertTrue(close(out["points"][1], [0, 255, 255], 24), out)
         self.assertLess(out["mem_peak"], 600 * 1024)
 
+    def test_other_formats(self):
+        """WebP, GIF, a progressive JPEG and a PNG past the cover-art limit (D75)."""
+        for name in ("wide.webp", "wide.gif"):
+            out = self.fit(name, 132, 176, (33, 88), (99, 88))
+            self.assertEqual(out["result"], "ok", name)
+            self.assertTrue(close(out["points"][0], [255, 0, 0], 24), (name, out))
+            self.assertTrue(close(out["points"][1], [0, 0, 255], 24), (name, out))
+        out = self.fit("big-progressive.jpg", 240, 320, (120, 40), (120, 280))
+        self.assertEqual(out["result"], "ok")
+        self.assertTrue(close(out["points"][0], [255, 255, 0], 24), out)
+        self.assertTrue(close(out["points"][1], [0, 255, 255], 24), out)
+        self.assertEqual(self.fit("huge.png", 240, 320, (120, 160))["result"], "ok")
+
     def test_refused(self):
-        self.assertEqual(self.fit("huge.png", 240, 320)["result"], "too_big")
+        self.assertEqual(self.fit("giant.png", 240, 320)["result"], "too_big")
         self.assertEqual(self.fit("text.jpg", 240, 320)["result"], "decode")
         self.assertEqual(self.fit("missing.png", 240, 320)["result"], "missing")
 
