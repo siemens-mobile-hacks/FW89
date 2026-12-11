@@ -12,6 +12,7 @@
  */
 #include <nuttx/config.h>
 
+#include <stdbool.h>
 #include <stdint.h>
 #include <syslog.h>
 
@@ -30,6 +31,8 @@
 #define TICK_SRC   6
 #define TICK_IRQ   VIC_GPTU0_SRC6_IRQ
 #define MEASURE_US 2000u
+/* Reads of STM_TIM0 that must see it step: at 208 MHz well over the 1 µs a step takes. */
+#define STM_STEP_SPINS 1000000u
 /* Ticks after which the interrupt count is logged, while the boot still prints. */
 #define REPORT_TICKS (1000000u / CONFIG_USEC_PER_TICK)
 /* T2RCCON mode of the bsp's unit/gptu/interrupts.c: reload from T2RC0 on overflow. */
@@ -64,18 +67,31 @@ static int tick_isr(int irq, void *context, void *arg) {
 	return OK;
 }
 
-/* GPTU0 T2 counting freely for MEASURE_US of STM; interrupts are still off. */
-static uint32_t measure_gptu_hz(void) {
+/*
+ * GPTU0 T2 counting freely for MEASURE_US of STM; interrupts are still off. Returns 0 if GPTU0
+ * doesn't count, and sets *stm_stopped (and returns 0) if the STM doesn't, instead of waiting for
+ * it forever. A stock that hands over leaves T2's input selection set (doc/hw/timers.md fact 12).
+ */
+static uint32_t measure_gptu_hz(bool *stm_stopped) {
 	GPTU_T012RUN(GPTU0) = GPTU_T012RUN_T2ACLRR | GPTU_T012RUN_T2BCLRR;
 	GPTU_T012RUN(GPTU0) = 0;
 	GPTU_T2CON(GPTU0) = 0;
 	GPTU_T2RCCON(GPTU0) = 0;
+	GPTU_T2AIS(GPTU0) = 0;
+	GPTU_T2BIS(GPTU0) = 0;
+	GPTU_T2ES(GPTU0) = 0;
 	GPTU_T2(GPTU0) = 0;
 	GPTU_T012RUN(GPTU0) = GPTU_T012RUN_T2ASETR;
 
-	uint32_t start = hal_stm_us(), now;
-	while ((now = hal_stm_us()) == start)
-		;
+	uint32_t start = hal_stm_us(), now, spins = 0;
+	while ((now = hal_stm_us()) == start) {
+		if (++spins == STM_STEP_SPINS) {
+			*stm_stopped = true;
+			GPTU_T012RUN(GPTU0) = GPTU_T012RUN_T2ACLRR | GPTU_T012RUN_T2BCLRR;
+			GPTU_T012RUN(GPTU0) = 0;
+			return 0;
+		}
+	}
 	uint32_t first = GPTU_T2(GPTU0);
 	start = now;
 	while ((now = hal_stm_us()) - start < MEASURE_US)
@@ -88,8 +104,16 @@ static uint32_t measure_gptu_hz(void) {
 
 void up_timer_initialize(void) {
 	GPTU_CLC(GPTU0) = 1 << MOD_CLC_RMC_SHIFT;
-	uint32_t hz = measure_gptu_hz();
-	if (hz == 0) {
+	PMB887X_MARK("gptu0 on, measuring");
+	bool stm_stopped = false;
+	uint32_t hz = measure_gptu_hz(&stm_stopped);
+	if (stm_stopped) {
+		syslog(LOG_ERR,
+		        "tick: the STM doesn't count (STM_CLC %08x, CGU_CON1 %08x), assuming GPTU0 %u Hz\n",
+		        (unsigned int)STM_CLC, (unsigned int)CGU_CON1,
+		        (unsigned int)CONFIG_PMB887X_GPTU_HZ);
+		hz = CONFIG_PMB887X_GPTU_HZ;
+	} else if (hz == 0) {
 		syslog(LOG_ERR, "tick: GPTU0 not measurable against the STM, assuming %u Hz\n",
 		        (unsigned int)CONFIG_PMB887X_GPTU_HZ);
 		hz = CONFIG_PMB887X_GPTU_HZ;

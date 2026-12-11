@@ -29,6 +29,7 @@
 static uint8_t g_prio[NR_IRQS];
 
 void up_irqinitialize(void) {
+	PMB887X_MARK("heap and fs ready, vic");
 	/* With CONFIG_STACK_COLORATION: the IRQ stack's high-water mark and margin check. */
 	arm_color_intstack();
 	for (int irq = 0; irq < NR_IRQS; irq++) {
@@ -43,16 +44,31 @@ void up_irqinitialize(void) {
 		VIC_FIQ_ACK = 1;
 	}
 #ifndef CONFIG_SUPPRESS_INTERRUPTS
+	PMB887X_MARK("vic masked, irq on");
 	up_irq_enable();
 #endif
 }
+
+#ifdef CONFIG_DEBUG_FEATURES
+/* An IRQ line held with no source behind it would retake the exception forever, silently. */
+#define SPURIOUS_STORM 100000u
+static uint32_t g_spurious_run;
+#endif
 
 uint32_t *arm_decodeirq(uint32_t *regs) {
 	uint32_t irq = VIC_IRQ_CURRENT & VIC_IRQ_CURRENT_NUM;
 
 	/* 0: the source went away before the read; no frame was opened. */
-	if (irq == 0)
+	if (irq == 0) {
+#ifdef CONFIG_DEBUG_FEATURES
+		if (++g_spurious_run == SPURIOUS_STORM)
+			pmb887x_lowputs("irq: 100000 IRQs in a row with no source in VIC_IRQ_CURRENT\n");
+#endif
 		return regs;
+	}
+#ifdef CONFIG_DEBUG_FEATURES
+	g_spurious_run = 0;
+#endif
 	if (irq < NR_IRQS)
 		regs = arm_doirq((int)irq, regs);
 	VIC_IRQ_ACK = 1;

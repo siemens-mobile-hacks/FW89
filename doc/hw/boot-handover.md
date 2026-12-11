@@ -125,6 +125,23 @@ them. The "HWID 407" comment in the bsp's EL71 TOML does not match the bits it s
 used. The formula is FW89's numbering, not Siemens': the bsp's comments for other families (CX75
 5000, S65 323) show that the stock firmware's own numbers don't follow it.
 
+### The memory-card boot: a live stock hands over (EL71)
+
+The card-boot patch (FW89-hw `vkp/NOTES.md`) starts a RAM-boot payload at 0xB0000100 from a
+running stock. Captured on 2026-12-11: EL71v45 with the FW89-hw EL71 card-boot `.vkp` and the
+owner's SDHC patch (kibab 10541) applied to a copy; card with a copy of the debug payload whose
+word at 0x100 is `b .` (header hash recomputed); `emu.py mon NAME xp` over every module at the
+stop, against the same payload loaded by `third_party/bsp/boot.sh` (cable RAM boot). Traces with
+`--trace-io DMAC,CGU` and `--trace-io GPTU0`.
+
+| # | Fact | Phones | Source | Confidence |
+|---|---|---|---|---|
+| 28 | **A DMA channel can be left enabled behind a gated DMA clock.** The stock's last card read before the hand-over sets channel 1 up for the MCI's receive request (source peripheral 6, PER2MEM with the peripheral as flow controller, CONTROL 0x9B482080: 128 words, destination 0xA825B620 incremented) and enables it (CONFIG 0xF00D, 6.8707 s, PC A04D1484). Then it writes DMAC_CONFIG = 0 (6.8711 s, PC A0806CA8) and sets CGU_CON3.DMA_CLK_DISABLE (CON3 0x10000303, 6.8727 s, PC A054E994). The patch's stage2 stops the channels only if the DMA clock runs, so it skips them. A channel still enabled there resumes as soon as the clock is on and a driver enables the controller (FW89's display and card drivers do), writing into the stock's old buffer, which is FW89's own image then (0xA825B620 is inside its code). In the emulator that read had finished; on a phone whose card is slower, or with the SDHC patch's reads, it need not have. Since 2026-12-11 `hal_boot_early()` stops all eight channels and clears their status once `hal_boot_clocks()` has ungated the clock. | el71 | trace DMAC/CGU above; `hal/src/boot/boot.c` (`dma_stop`) | verified (emulator); hardware timing not known |
+| 29 | The emulator's DMAC reads 0 while CGU_CON3.DMA_CLK_DISABLE is set, so a register dump at the hand-over shows no channel state; the trace's writes do. | el71, s75 | pmb887x-emu `qemu/hw/arm/pmb887x/dmac.c:924` | verified (emulator) |
+| 30 | The stock leaves its peripherals running at the hand-over, unlike the boot ROM: GPTU0 configured but disabled ([timers.md](timers.md) fact 12), GPTU1 running its 1 ms timer, the SCCU set up (0x10, 0x1C, 0x24 bit 23, 0x30, 0x34), the MCI, DIF, SIM, TPU, I2C, keypad, ADC, AFC, CAPCOM0/1 and USART1 configured, the EBU with CS2-CS6 windows. The patch clears every VIC_CON (all 170 read 0 at 0xB0000100), puts the clocks on the oscillator (CGU_CON1 0, CON2 0xE000, CON3 0x10000000, OSC 0x30001), stops the DSP, resets the flash's read configuration, and leaves the STM at the stock's STM_CLC 0x001A1A14 (cable: 0x00010100). FW89 rewrites the CGU, STM_CLC, USART0, the VIC, GPTU0's tick registers, PM_WADOG and the flash windows itself. | el71 | register dump, card boot against boot.sh | verified (emulator) |
+| 31 | The stock locks no TLB entry and no cache way. Its only TLB lockdown write (c10,c0,0, wrapper A07FD27C, one caller in its MMU set-up A05467A4) writes victims 0 to 7 with P = 0, which resets the victim pointer; the cache lockdown wrappers (A07FD1FC, A07FD21C) have no callers. So the TLB invalidate in FW89's MMU set-up (which skips locked entries on the ARM926) leaves nothing of the stock's. | el71 | Ghidra /es89/EL71 A05468B0–A05468D8; CP15 scan of the fullflash | from stock code |
+| 32 | The patch's jump: SVC mode with IRQ and FIQ masked (CPSR 0x600001D3), SCTLR 0x9527A (MMU and D-cache off, I-cache on, alignment checks on, R on, round-robin replacement). Since 2026-12-11 head.S clears A with M, C, I and V first thing, as after the boot ROM (fact 6); the MMU set-up clears A and R again. | el71 | FW89-hw vkp/NOTES.md (probe); `info registers` at 0xB0000100 | verified (emulator) |
+
 ## Sequence
 
 What FW89's first code has to do, in this order:

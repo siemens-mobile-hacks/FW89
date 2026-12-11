@@ -26,6 +26,7 @@
 	.equ	PSR_F, 0x40
 
 	.equ	SCTLR_M, 1 << 0
+	.equ	SCTLR_A, 1 << 1
 	.equ	SCTLR_C, 1 << 2
 	.equ	SCTLR_I, 1 << 12
 	.equ	SCTLR_V, 1 << 13
@@ -52,9 +53,10 @@ __start:
 	mov	r0, #0
 	mcr	p15, 0, r0, c7, c10, 4
 
-	@ MMU, D-cache and I-cache off, low vectors.
+	@ MMU, D-cache and I-cache off, low vectors; no alignment faults (a stock that hands over
+	@ leaves them on, doc/hw/boot-handover.md fact 32).
 	mrc	p15, 0, r0, c1, c0, 0
-	bic	r0, r0, #(SCTLR_M | SCTLR_C)
+	bic	r0, r0, #(SCTLR_M | SCTLR_A | SCTLR_C)
 	bic	r0, r0, #(SCTLR_I | SCTLR_V)
 	mcr	p15, 0, r0, c1, c0, 0
 	nop

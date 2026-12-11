@@ -52,6 +52,21 @@ static HAL_RAMFUNC void clocks_and_memory(void) {
 }
 #endif
 
+/*
+ * A stock that hands over (the memory-card boot) can leave a channel enabled behind a gated DMA
+ * clock, which its own stop skips: it resumes, into the stock's buffer, once a driver enables the
+ * controller (doc/hw/boot-handover.md fact 28). hal_boot_clocks() has ungated the clock.
+ */
+static void dma_stop(void) {
+	if (CGU_CON3 & CGU_CON3_DMA_CLK_DISABLE)
+		return;
+	DMAC_CONFIG = 0;
+	for (unsigned int ch = 0; ch < 8; ch++)
+		DMAC_CH_CONFIG(ch) = 0;
+	DMAC_TC_CLEAR = 0xFF;
+	DMAC_ERR_CLEAR = 0xFF;
+}
+
 uint32_t hal_boot_early(void) {
 	uint32_t flags = 0;
 
@@ -68,5 +83,6 @@ uint32_t hal_boot_early(void) {
 #endif
 	copy_ramfunc();
 	clocks_and_memory();
+	dma_stop();
 	return flags;
 }

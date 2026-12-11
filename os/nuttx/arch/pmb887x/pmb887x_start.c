@@ -163,6 +163,7 @@ _Noreturn void fw89_os_start(uint32_t boot_flags) {
 #ifdef CONFIG_PMB887X_FIQ_SELFTEST
 	pmb887x_fiq_selftest();
 #endif
+	PMB887X_MARK("fiq stack set, nx_start");
 
 	/* NuttX runs its threads and exception handlers in SYS mode; the exception modes' banked
 	 * stack pointers are scratch registers for arch/arm/src/arm/arm_vectors.S.

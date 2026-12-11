@@ -48,6 +48,14 @@ void pmb887x_fiq_selftest(void);
 
 void pmb887x_lowputs(const char *s);
 
+/* Debug builds: a line per step between the banner and the tick, so a log that stops there
+   shows where. */
+#ifdef CONFIG_DEBUG_FEATURES
+#define PMB887X_MARK(step) pmb887x_lowputs("boot: " step "\n")
+#else
+#define PMB887X_MARK(step) ((void)0)
+#endif
+
 /* CONFIG_UART0_BAUD, or in a RAM-boot image the rate boot.sh's host is set to. */
 uint32_t pmb887x_console_baud(void);
 #endif
