@@ -915,8 +915,14 @@ int l1_start(void) {
 		ret = -pthread_create(&tid, &attr, worker, NULL);
 	}
 	pthread_attr_destroy(&attr);
-	if (ret == 0)
-		pthread_detach(tid);
+	if (ret != 0)
+		return ret;
+	pthread_detach(tid);
+	pthread_mutex_lock(&lock);
+	while (started == 0)
+		pthread_cond_wait(&ready, &lock);
+	ret = started < 0 ? started : 0;
+	pthread_mutex_unlock(&lock);
 	return ret;
 }
 

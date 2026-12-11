@@ -28,6 +28,8 @@
  *   ui CMD ARGS...       a UI console command, on the UI thread ("ui browser fetch URL")
  *   svc telephony        a stand-in for services/telephony on the host bus: it answers the PIN and
  *                        call requests with 0 and queues what it got
+ *   svc telephony refuse ERRNO|0  from now on the stand-in answers the call requests with
+ *                        -ERRNO (ENETDOWN, ENETUNREACH, ENOTCONN), or 0 again
  *   saw TEXT             the stand-in's next request must be TEXT ("dial 8916", "hangup", ...)
  * The screen is written to OUT/<P>NAME.png either way. Exit status 1 on any mismatch.
  * Every SDK function is linked in through the API table (sdk/fw89_api_table.h).
@@ -82,6 +84,7 @@ static int failures;
 static struct bus *tel_bus;
 static char tel_ops[32][48];
 static unsigned tel_n;
+static int tel_reply; /* the call requests' answer: 0 or -errno ("svc telephony refuse") */
 static pthread_mutex_t tel_lock = PTHREAD_MUTEX_INITIALIZER;
 
 static void telephony_serve(void) {
@@ -105,8 +108,9 @@ static void telephony_serve(void) {
 				snprintf(tel_ops[tel_n++], sizeof(tel_ops[0]), "%s%s%s",
 				         c.op < 6 ? ops[c.op] : "?", c.text[0] ? " " : "",
 				         c.op < 6 ? c.text : "");
+			int reply = tel_reply;
 			pthread_mutex_unlock(&tel_lock);
-			bus_reply(tel_bus, &m, 0, NULL, 0);
+			bus_reply(tel_bus, &m, reply, NULL, 0);
 		} else if (m.h.type == TELEPHONY_REQ_PIN) {
 			pthread_mutex_lock(&tel_lock);
 			if (tel_n < sizeof(tel_ops) / sizeof(tel_ops[0]))
@@ -417,6 +421,24 @@ int main(int argc, char *argv[]) {
 		} else if (!strcmp(av[0], "svc") && ac == 2 && !strcmp(av[1], "telephony")) {
 			if (standin_start() < 0)
 				fail(walk, lineno, "no telephony stand-in");
+		} else if (!strcmp(av[0], "svc") && ac == 4 && !strcmp(av[1], "telephony") &&
+		           !strcmp(av[2], "refuse")) {
+			static const struct {
+				const char *name;
+				int err;
+			} errs[] = {{"0", 0}, {"ENETDOWN", ENETDOWN}, {"ENETUNREACH", ENETUNREACH},
+			            {"ENOTCONN", ENOTCONN}};
+			unsigned i = 0;
+
+			while (i < sizeof(errs) / sizeof(errs[0]) && strcmp(av[3], errs[i].name))
+				i++;
+			if (i == sizeof(errs) / sizeof(errs[0])) {
+				fail(walk, lineno, "unknown errno");
+			} else {
+				pthread_mutex_lock(&tel_lock);
+				tel_reply = -errs[i].err;
+				pthread_mutex_unlock(&tel_lock);
+			}
 		} else if (!strcmp(av[0], "saw") && ac >= 2) {
 			/* The UI's request is a synchronous call made while the key was pressed;
 			   the stand-in's thread needs a moment. */

@@ -364,7 +364,10 @@ system screens without a header, so the number gets the whole width:
 - **Starting a call:** a digit or `*` typed on the idle screen opens the dialler with it; the
   Send key opens it empty. **Call** (left softkey, centre or Send) dials the number; the softkeys
   are *Clear* while there is a number and *Back* when there is none, and END clears a digit or
-  goes back. Without a network (not registered, or the stack is off) a toast says *No network.*
+  goes back. Without a network (not registered, the stack is off, or the radio is off as in
+  RAM boot) the dial is refused at once and a toast says *No network.* over the dialler, the
+  number kept. A call the stack took but hasn't reported within 10 s goes back to the dialler
+  with *The call could not be made.*; until then END ends it at once.
 - The **call screen** comes in front of whatever ran, apps included, when a call is dialled,
   rings in, or connects, and stays until the call is over and the user is done with it.
   - Outgoing, alerting or active: the centre icon is `x` and the right softkey *End call*; either

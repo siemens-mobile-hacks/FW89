@@ -32,6 +32,11 @@ int gsm_l1_start(gsm_l1_indication_t cb, void *ctx) {
 		return -EBUSY;
 	if (!cb)
 		return -EINVAL;
+#ifdef FW89_RAMBOOT
+	/* No radio in RAM-boot images (hal_rf_board_init() refuses): refused before the DSP and the
+	 * mixed-signal PLL are touched, which a later refusal would leave set up. */
+	return -ENOTSUP;
+#endif
 	memset(&l1, 0, sizeof(l1));
 	api.cb = cb;
 	api.ctx = ctx;

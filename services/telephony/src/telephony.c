@@ -26,6 +26,11 @@
  *   telephony: l1 requests reset=<n> pm=<n> fbsb=<n> ... sim=<n> sched_resets=<n> | indications reset=<n> pm=<n> ...
  *   telephony: l1ctl tx=<n> tx_dropped=<n> rx=<n> rx_dropped=<n> l1_dropped=<n>
  *   telephony: <off|searching|unregistered|registered|roaming> <operator|-> signal <0-4>
+ *   telephony: dial refused <-errno>
+ *
+ * When layer 1 refuses to start (RAM-boot payloads: the radio stays off, doc/ramboot.md), the
+ * app is not started: "telephony: start both <-errno>", the status "off", and every call and
+ * PIN request answered -ENETDOWN at once (status.c).
  */
 #include <errno.h>
 #include <fcntl.h>
@@ -228,8 +233,12 @@ int telephony_start(void) {
 			goto out;
 	}
 	ret = l1_start();
-	if (ret != 0)
+	if (ret != 0) {
+		/* Without layer 1 the app could never read the SIM or find a cell: it is not started,
+		 * and the requests are refused at once (status.c, radio off). */
+		telephony_status_start(true);
 		goto out;
+	}
 	osmo_port_set_exit_hook(app_exited);
 	memset(stack, STACK_FILL, sizeof(stack));
 	pthread_attr_init(&attr);
@@ -246,7 +255,7 @@ int telephony_start(void) {
 		pthread_detach(stack_tid);
 		if (pthread_create(&report_tid, NULL, report_thread, (void *)base) == 0)
 			pthread_detach(report_tid);
-		telephony_status_start();
+		telephony_status_start(false);
 	}
 out:
 	printf("telephony: start %s %d\n", APP, ret);

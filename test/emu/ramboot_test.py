@@ -23,6 +23,9 @@ writes every flash change back to the copy), loaded by the bsp's boot.sh over th
     --card mmc the same files are on a FAT image presented as an MMC card (QEMU's eMMC model,
     doc/emu-gaps/2026-12-06-no-mmc-card.md), which must be identified as "mmc" at 12 MHz and be
     byte-identical afterwards: the owner's RS-MMC step on the S75 (doc/ramboot.md).
+    EL71 also: no radio (layer 1 refuses, "telephony: start both -N", status "off"); a number
+    dialled from the dialler is refused at once ("telephony: dial refused") with a toast, and the
+    call screen never comes up.
 Both: no "pmic: refused" line; every PMIC write in the trace is one the stock firmware makes on
 that phone (doc/hw/pmic-stock-writes.md) and none goes to CHARGE_CONTROL; the flash LED stays
 off. EL71: GPIO 63 and 112 (LED_FL_EN, LED_FL_TRIG) are never driven high and GPIO 63, 112 and 17
@@ -443,7 +446,53 @@ def check_rest(name, board, rundir, serial, failures):
     check_player(name, failures)
     check_tick(name, serial, start, failures)
     if board == 'el71':
+        check_dial(name, board, serial, failures)
         check_poweroff(name, rundir, failures)
+
+
+def check_dial(name, board, serial, failures):
+    """No radio in RAM boot: layer 1 refuses, the stack is not started, the status is "off", and
+    a number dialled from the dialler is refused at once (ENETDOWN) with a toast; the call
+    screen never comes up (it used to say "Dialling" forever, and End could not leave it)."""
+    sys.path.insert(0, str(ROOT / 'test/emu'))
+    import uidemo
+    from uidemo import Phone, SHOWN
+    uidemo.SHORT_MS = 250  # shorter taps are often lost in the emulator's serial-boot mode
+    text = serial.read_text(errors='replace')
+    m = re.search(r'telephony: start both (-?\d+)', text)
+    if not m or m.group(1) == '0':
+        failures.append(f'telephony: not refused without layer 1 ({m and m.group(0)!r})')
+    if not re.search(r'telephony: off - signal 0', text):
+        failures.append('telephony: no "off" status published')
+    phone = Phone(name, board)
+    mark = phone.size()
+    if not expect(name, 'fw89 test-cfg trace=1 hold=1', r'test-cfg: (OK|FAIL[^\r\n]*)', failures):
+        return
+    first = phone.wait(SHOWN, mark, timeout=10)
+    if not first:
+        failures.append('dial: no "ui: shown" line after test-cfg trace=1')
+        return
+    phone.releases = int(first.group(2))
+    mark = phone.size()
+    for key in ['1', '0', '0', '0', 'send']:
+        if err := phone.key(f'{key}'):
+            failures.append(f'dial: {err}')
+            break
+    refused = phone.wait(re.compile(rb'telephony: dial refused (-?\d+)'), mark, timeout=5)
+    toast = phone.wait(re.compile(rb'ui: shown dial\+toast '), mark, timeout=5)
+    shown = [p.decode() for p, _ in SHOWN.findall(serial.read_bytes()[mark:])]
+    print(f'dial: refused {refused and refused.group(1).decode()}, front {shown[-1:]}', flush=True)
+    if not refused:
+        failures.append('dial: no "telephony: dial refused" line')
+    if not toast:
+        failures.append('dial: no toast on the dialler')
+    if 'call' in shown:
+        failures.append('dial: the call screen came up without a network')
+    for key in ['up', 'end']:
+        phone.key(key)
+    if phone.path not in ('dial', 'home'):
+        failures.append(f'dial: front is {phone.path} after End')
+    expect(name, 'fw89 test-cfg trace=0 hold=0', r'test-cfg: (OK|FAIL[^\r\n]*)', failures)
 
 
 def check_poweroff(name, rundir, failures):

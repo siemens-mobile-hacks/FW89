@@ -2,7 +2,12 @@
 /*
  * The registration and the call as the UI shows them (telephony/telephony.h): layer23's state
  * (osmo_l23_status(), osmo_l23_call_status()) twice a second, published on the bus whenever it
- * changes; the PIN and call requests are answered in between.
+ * changes; the PIN and call requests are answered as they come, in between.
+ *
+ * A dial is refused at once unless the phone is registered: -ENOTCONN while the stack has not
+ * started, -ENETUNREACH without a network. With layer 1 down (radio_off: RAM-boot payloads) no
+ * stack runs; the status is published once as "off" and every request is answered -ENETDOWN.
+ * Nothing the UI asks waits for a stack that cannot answer.
  */
 #include <errno.h>
 #include <pthread.h>
@@ -10,6 +15,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+#include <time.h>
 #include <unistd.h>
 
 #include <bus/bus.h>
@@ -21,17 +27,25 @@
 #include "l1.h"
 #include "status.h"
 
-#define POLL_US 500000
+#define POLL_MS 500
 
 static struct telephony_status last;
 static bool have_last;
 static struct telephony_call last_call;
 static bool have_last_call;
 static struct bus *bus;
+static bool radio_off;
 
 int telephony_status(struct telephony_status *out) {
 	struct l23_status l23;
-	int ret = osmo_l23_status(&l23);
+	int ret;
+
+	if (radio_off) {
+		memset(out, 0, sizeof(*out));
+		out->registration = TELEPHONY_OFF;
+		return 0;
+	}
+	ret = osmo_l23_status(&l23);
 
 	if (ret != 0)
 		return ret;
@@ -66,7 +80,11 @@ static void publish(const struct telephony_status *now) {
 /* The call, as the port's plain data. -ENOTCONN when no app runs. */
 int telephony_call(struct telephony_call *out) {
 	struct l23_call l23;
-	int ret = osmo_l23_call_status(&l23);
+	int ret;
+
+	if (radio_off)
+		return -ENETDOWN;
+	ret = osmo_l23_call_status(&l23);
 
 	if (ret != 0)
 		return ret;
@@ -91,13 +109,36 @@ static void publish_call(const struct telephony_call *now) {
 	have_last_call = true;
 }
 
+/* 0 when a call can be placed now, else why not. */
+static int can_dial(void) {
+	struct telephony_status now;
+
+	if (radio_off)
+		return -ENETDOWN;
+	if (telephony_status(&now) != 0)
+		return -ENOTCONN;
+	if (now.registration != TELEPHONY_REGISTERED && now.registration != TELEPHONY_ROAMING)
+		return -ENETUNREACH;
+	return 0;
+}
+
 static void call_request(const struct bus_msg *req) {
 	const struct telephony_call_req *c = (const struct telephony_call_req *)req->data;
 	int ret;
 
+	if (radio_off) {
+		if (c->op == TELEPHONY_CALL_DIAL)
+			printf("telephony: dial refused %d\n", -ENETDOWN);
+		bus_reply(bus, req, -ENETDOWN, NULL, 0);
+		return;
+	}
 	switch (c->op) {
 	case TELEPHONY_CALL_DIAL:
-		ret = osmo_l23_call_dial(c->text);
+		ret = can_dial();
+		if (ret == 0)
+			ret = osmo_l23_call_dial(c->text);
+		else
+			printf("telephony: dial refused %d\n", ret);
 		break;
 	case TELEPHONY_CALL_ANSWER:
 		ret = osmo_l23_call_answer();
@@ -126,7 +167,9 @@ static void pin_request(const struct bus_msg *req) {
 	size_t n = strnlen(p->pin, sizeof(p->pin));
 	int ret;
 
-	if (telephony_status(&now) != 0) {
+	if (radio_off) {
+		ret = -ENETDOWN;
+	} else if (telephony_status(&now) != 0) {
 		ret = -ENOTCONN;
 	} else if (now.registration != TELEPHONY_PIN_REQUIRED) {
 		ret = -EBUSY;
@@ -136,7 +179,17 @@ static void pin_request(const struct bus_msg *req) {
 	bus_reply(bus, req, ret, NULL, 0);
 }
 
-/* Polls the registration and the call every POLL_US, answering requests in between. */
+static void request(const struct bus_msg *msg) {
+	if (msg->h.type == TELEPHONY_REQ_PIN)
+		pin_request(msg);
+	else if (msg->h.type == TELEPHONY_REQ_CALL)
+		call_request(msg);
+	else if (msg->h.kind == BUS_K_REQUEST || msg->h.kind == BUS_K_CALL)
+		bus_reply(bus, msg, -ENOSYS, NULL, 0);
+}
+
+/* Polls the registration and the call every POLL_MS; a request is answered as it comes (the
+ * SDK waits 500 ms for the answer, as long as a poll's period). */
 static void *status_thread(void *arg) {
 	(void)arg;
 	bus = bus_open(BUS_EP_TELEPHONY, 4);
@@ -144,29 +197,34 @@ static void *status_thread(void *arg) {
 		struct telephony_status now;
 		struct telephony_call call;
 		struct bus_msg msg;
-		int len;
+		struct timespec t0, t;
 
-		while ((len = bus ? bus_recv(bus, &msg, 0) : -ENOTCONN) >= 0) {
-			if (msg.h.type == TELEPHONY_REQ_PIN)
-				pin_request(&msg);
-			else if (msg.h.type == TELEPHONY_REQ_CALL)
-				call_request(&msg);
-		}
 		if (telephony_status(&now) == 0 && bus &&
 		    (!have_last || memcmp(&now, &last, sizeof(now)) != 0))
 			publish(&now);
 		if (telephony_call(&call) == 0 && bus &&
 		    (!have_last_call || memcmp(&call, &last_call, sizeof(call)) != 0))
 			publish_call(&call);
-		usleep(POLL_US);
+		if (!bus) {
+			usleep(POLL_MS * 1000);
+			continue;
+		}
+		clock_gettime(CLOCK_MONOTONIC, &t0);
+		for (int left = POLL_MS; left > 0;) {
+			if (bus_recv(bus, &msg, left) >= 0)
+				request(&msg);
+			clock_gettime(CLOCK_MONOTONIC, &t);
+			left = POLL_MS - (int)((t.tv_sec - t0.tv_sec) * 1000 + (t.tv_nsec - t0.tv_nsec) / 1000000);
+		}
 	}
 	return NULL;
 }
 
-int telephony_status_start(void) {
+int telephony_status_start(bool off) {
 	pthread_t tid;
 	pthread_attr_t attr;
 
+	radio_off = off;
 	pthread_attr_init(&attr);
 	pthread_attr_setstacksize(&attr, 8192);
 	int ret = -pthread_create(&tid, &attr, status_thread, NULL);

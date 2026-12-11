@@ -294,6 +294,8 @@ struct ui_call {
 	uint32_t active_ms;  /* ui_ms() when it connected */
 	uint32_t duration_ms;
 	uint32_t frozen_ms;
+	bool waiting;        /* dialled here, and the stack has not reported the call yet */
+	uint32_t dialled_ms; /* ui_ms() when it was dialled */
 };
 extern struct ui_call ui_call;
 extern bool ui_call_shown, ui_dial_shown;

@@ -70,3 +70,36 @@ key soft_right
 saw reject
 status call=none
 expect home
+# No network: services/telephony refuses the dial at once (layer 1 down: ENETDOWN, no
+# registration: ENETUNREACH) and the dialler says so, keeping the number.
+status locked=0
+svc telephony refuse ENETDOWN
+type 1000
+expect dial
+key soft_left                 # Call
+saw dial 1000
+expect dial+toast
+shot no-network
+key up                        # the toast goes; the number stays (hold=1: a key closes it)
+svc telephony refuse ENETUNREACH
+key soft_left
+saw dial 1000
+expect dial+toast
+# A dial the stack took but never reported (it waits for a layer 1 that is not there): the call
+# screen gives up after 10 s, back to the dialler with the number, instead of "Dialling" forever.
+svc telephony refuse 0
+key up
+key soft_left
+saw dial 1000
+expect call
+wait 11000
+saw hangup
+expect dial+toast
+# The same, ended by the user while it waits: End leaves at once.
+key up
+key soft_left
+saw dial 1000
+expect call
+key end
+saw hangup
+expect home

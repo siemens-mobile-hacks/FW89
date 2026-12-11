@@ -18,6 +18,10 @@
 struct ui_call ui_call;
 bool ui_call_shown, ui_dial_shown;
 
+/* A dialled call the stack has not reported by then has failed: the screen goes back to the
+ * dialler instead of saying "Dialling" forever (with layer 1 down nothing would ever end it). */
+#define CALL_CONFIRM_MS 10000
+
 static fw89_screen *call_s, *dial_s;
 static char dial_number[FW89_NUMBER_MAX + 1];
 
@@ -172,10 +176,30 @@ static void call_hangup(void) {
 		fw89_telephony_hangup();
 }
 
+/* The dialled call the stack never took up: cancelled, and the screen closed. */
+static void call_abandon(bool to_dialler) {
+	fw89_telephony_hangup();
+	memset(&ui_call, 0, sizeof(ui_call));
+	ui_call_shown = false;
+	if (to_dialler) {
+		ui_dial_shown = true;
+		ui_toast_show(ui_tr("ui.call_failed"), FW89_ICON_WARNING);
+	} else {
+		dial_forget();
+	}
+	ui_show_front();
+}
+
 static bool call_key(fw89_screen *s, const struct fw89_key *k) {
 	(void)s;
 	if (k->type != FW89_KEY_PRESS && k->type != FW89_KEY_REPEAT)
 		return false;
+	if (ui_call.waiting && k->type == FW89_KEY_PRESS &&
+	    (k->role == FW89_ROLE_CENTER || k->role == FW89_ROLE_SOFT_RIGHT ||
+	     k->role == FW89_ROLE_END)) {
+		call_abandon(false);
+		return true;
+	}
 	if (call_over()) {
 		if (k->type == FW89_KEY_PRESS &&
 		    (k->role == FW89_ROLE_SOFT_RIGHT || k->role == FW89_ROLE_END ||
@@ -245,12 +269,15 @@ static void dial_now(void) {
 		return;
 	int err = fw89_telephony_dial(dial_number);
 	if (err != 0) {
-		ui_toast_show(ui_tr(err == -ENOTCONN ? "ui.call_no_network" : "ui.call_failed"),
+		bool no_network = err == -ENETDOWN || err == -ENETUNREACH || err == -ENOTCONN;
+		ui_toast_show(ui_tr(no_network ? "ui.call_no_network" : "ui.call_failed"),
 		        FW89_ICON_WARNING);
 		return;
 	}
 	/* The stack's word follows within half a second; the screen shows the call from here. */
 	memset(&ui_call, 0, sizeof(ui_call));
+	ui_call.waiting = true;
+	ui_call.dialled_ms = ui_ms();
 	ui_call.st.state = FW89_CALL_DIALING;
 	snprintf(ui_call.st.number, sizeof(ui_call.st.number), "%s", dial_number);
 	ui_dial_shown = false;
@@ -374,6 +401,7 @@ void ui_call_state(const struct fw89_call *c) {
 		return;
 	}
 	ui_call.st = *c;
+	ui_call.waiting = false;
 	if (c->state == FW89_CALL_ACTIVE && before != FW89_CALL_ACTIVE && before != FW89_CALL_HELD) {
 		ui_call.connected = true;
 		ui_call.active_ms = ui_ms();
@@ -404,6 +432,10 @@ void ui_call_tick(void) {
 	char buf[16];
 	uint32_t s = call_ms() / 1000;
 
+	if (ui_call_shown && ui_call.waiting && ui_ms() - ui_call.dialled_ms >= CALL_CONFIRM_MS) {
+		call_abandon(true);
+		return;
+	}
 	if (!ui_call_shown || !call_s->obj || s == call_w.last_s)
 		return;
 	call_w.last_s = s;
