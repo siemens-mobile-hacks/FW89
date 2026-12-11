@@ -227,7 +227,7 @@ def main():
     status = {None: 'built, NOT tested (--quick)', True: 'emulator tests PASS', False: 'emulator tests FAIL: not installed'}
     report = [f'FW89 {rev}, built {now} by tools/kit.py (debug builds).', '']
     for b in boards:
-        report.append(f'{b}: {status[passed[b]]}')
+        report.append(f'{b}: FW89 {rev if b in installed else "unchanged"}, {status[passed[b]]}')
         if b in installed:
             report += [f'  {p}' for p in files[b]]
     old = (kit / 'BUILD.txt').read_text().split('\n\n', 1)[1] if (kit / 'BUILD.txt').exists() else ''
