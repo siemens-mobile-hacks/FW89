@@ -2,6 +2,7 @@
 /*
  * The Music app: its lifecycle, Now playing, the options sheet and the equalizer (music.h).
  */
+#include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -67,9 +68,28 @@ static const char *eq_name(int eq, char *key, size_t len) {
 
 /* --- State ---------------------------------------------------------------------------------- */
 
+static void load_loose(struct music *m) {
+	const char *name = strrchr(m->loose_path, '/');
+	name = name ? name + 1 : m->loose_path;
+	const char *dot = strrchr(name, '.');
+	size_t n = dot && dot != name ? (size_t)(dot - name) : strlen(name);
+	memset(&m->song, 0, sizeof(m->song));
+	m->song.id = FW89_MEDIA_NONE;
+	m->song.title_from_name = true;
+	snprintf(m->song.title, sizeof(m->song.title), "%.*s", (int)n, name);
+	m->song.duration_ms = m->play.duration_ms;
+}
+
 static void load_song(struct music *m) {
 	int cs = fw89_ui_size(FW89_SIZE_COVER_PLAYER);
 	m->have_song = m->now.song != FW89_MEDIA_NONE && fw89_media_song(m->now.song, &m->song) == 0;
+	if (m->play.track != m->loose_track)
+		m->loose_path[0] = 0;
+	m->loose = !m->have_song && m->loose_path[0] && m->play.state != FW89_PLAY_STOPPED;
+	if (m->loose) {
+		load_loose(m);
+		m->have_song = true;
+	}
 	uint32_t key = m->have_song ? m->song.cover : 0;
 	if (key == m->cover_key && m->cover_edge >= 0)
 		return;
@@ -115,14 +135,23 @@ static void now_build(fw89_screen *s) {
 	int cs = m->cover_edge > 0 ? m->cover_edge : fw89_ui_size(FW89_SIZE_COVER_PLAYER);
 	fw89_el_image(s, top, 0, m->cover_edge > 0 ? m->cover : NULL, cs, cs, cs);
 	fw89_el meta = fw89_el_box(s, top, FW89_EL_GROW | FW89_EL_FILL, FW89_GAP_XS);
-	fw89_el_text(s, meta, 0, FW89_TEXT_CAPTION, FW89_C_TEXT2,
-	        music_of_n(buf, sizeof(buf), m->now.pos + 1, m->now.len));
-	if (m->song.bitrate_kbps)
-		snprintf(buf, sizeof(buf), "%s · %uk", fw89_media_format_name(m->song.format),
-		        (unsigned)m->song.bitrate_kbps);
-	else
-		snprintf(buf, sizeof(buf), "%s", fw89_media_format_name(m->song.format));
-	fw89_el_text(s, meta, 0, FW89_TEXT_CAPTION, FW89_C_TEXT3, buf);
+	if (m->loose) {
+		/* No queue and no tags: the file's type in place of the position, format and rate. */
+		const char *dot = strrchr(m->loose_path, '.');
+		snprintf(buf, sizeof(buf), "%s", dot ? dot + 1 : "");
+		for (char *c = buf; *c; c++)
+			*c = (char)toupper((unsigned char)*c);
+		fw89_el_text(s, meta, 0, FW89_TEXT_CAPTION, FW89_C_TEXT3, buf);
+	} else {
+		fw89_el_text(s, meta, 0, FW89_TEXT_CAPTION, FW89_C_TEXT2,
+		        music_of_n(buf, sizeof(buf), m->now.pos + 1, m->now.len));
+		if (m->song.bitrate_kbps)
+			snprintf(buf, sizeof(buf), "%s · %uk", fw89_media_format_name(m->song.format),
+			        (unsigned)m->song.bitrate_kbps);
+		else
+			snprintf(buf, sizeof(buf), "%s", fw89_media_format_name(m->song.format));
+		fw89_el_text(s, meta, 0, FW89_TEXT_CAPTION, FW89_C_TEXT3, buf);
+	}
 	fw89_el icons = fw89_el_box(s, meta, FW89_EL_ROW, FW89_GAP_M);
 	fw89_el_icon(s, icons, 0, FW89_ICON_SHUFFLE | (m->now.shuffle ? FW89_ICON_FILL : 0),
 	        FW89_ICONSIZE_INLINE, m->now.shuffle ? FW89_C_ACCENT : FW89_C_TEXT3);
@@ -194,12 +223,12 @@ static void options_chosen(fw89_screen *s, int index) {
 			fw89_screen_push(app, &eq_def, NULL);
 			break;
 		case 5:
-			if (m->have_song)
+			if (m->have_song && !m->loose)
 				music_push_view(app, FW89_MV_ALBUM_SONGS, m->song.album_id,
 				        music_or(m->song.album, "music.unknown_album"));
 			break;
 		case 6:
-			if (m->have_song)
+			if (m->have_song && !m->loose)
 				music_push_info(app, m->song.id);
 			break;
 		default:
@@ -366,11 +395,16 @@ static void on_event(const struct fw89_event *ev, void *ctx) {
 	bool on_now = f && m->front_kind == MK_NOW;
 	if (ev->type == FW89_EV_PLAYBACK) {
 		uint8_t was = m->play.state, eq = m->play.eq;
+		bool was_loose = m->loose;
+		uint32_t was_ms = m->song.duration_ms;
 		m->play = ev->u.playback;
 		fw89_app_keep_running(m->app, m->play.state == FW89_PLAY_PLAYING);
+		if (m->loose_path[0])
+			load_song(m);
 		if (!on_now)
 			return;
-		if (was != m->play.state || eq != m->play.eq || m->el_pos < 0) {
+		if (was != m->play.state || eq != m->play.eq || m->el_pos < 0 || was_loose != m->loose ||
+		        (m->loose && was_ms != m->song.duration_ms)) {
 			fw89_screen_rebuild(f);
 			return;
 		}
@@ -419,8 +453,15 @@ static void music_resume(fw89_app *app) {
 
 static void music_open(fw89_app *app, const char *arg) {
 	struct music *m = fw89_app_data(app);
-	if (strcmp(arg, "now-playing"))
+	static const char now[] = "now-playing";
+	if (strncmp(arg, now, sizeof(now) - 1) || (arg[sizeof(now) - 1] && arg[sizeof(now) - 1] != ':'))
 		return;
+	m->loose_path[0] = 0;
+	if (arg[sizeof(now) - 1] == ':') {
+		struct fw89_playback p;
+		snprintf(m->loose_path, sizeof(m->loose_path), "%s", arg + sizeof(now));
+		m->loose_track = fw89_audio_state(&p) == 0 ? p.track : 0;
+	}
 	refresh(m);
 	if (m->have_song)
 		music_push_now(app);

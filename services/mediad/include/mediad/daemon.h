@@ -42,9 +42,11 @@ int mediad_start(const struct mediad_daemon_config *cfg);
 /* Saves the queue and ends the thread. */
 void mediad_stop(void);
 
-/* The defaults of the firmware: /card and /data/music, the cache in /data/cache/mediad. */
+/* The defaults of the firmware: /card, /data/music and the phone's own sound folder (/data is
+ * its FFS, D68: the stock keeps music and ringtones in Sounds), the cache in /data/cache/mediad. */
 #define MEDIAD_ROOT_CARD    "/card"
 #define MEDIAD_ROOT_DATA    "/data/music"
+#define MEDIAD_ROOT_SOUNDS  "/data/Sounds"
 #define MEDIAD_CACHE_DIR    "/data/cache/mediad"
 #define MEDIAD_PLAYLIST_DIR "/data/music"
 

@@ -29,8 +29,13 @@ struct music {
 	uint8_t front_kind; /* enum music_kind */
 	struct fw89_now now;
 	struct fw89_playback play;
-	struct fw89_song song; /* now.song's */
+	struct fw89_song song; /* now.song's, or the loose file's */
 	bool have_song;
+	/* A file outside the library that Files started (music_open's "now-playing:PATH"): shown
+	 * while audiod still plays the track it opened. */
+	bool loose;
+	uint32_t loose_track;
+	char loose_path[512];
 	/* Now playing's elements, valid while it is in front. */
 	fw89_el el_pos, el_bar;
 	uint32_t cover_key;

@@ -134,7 +134,7 @@ static void start_audiod(void) {
 
 static void start_mediad(void) {
 	struct mediad_daemon_config cfg = {
-	        .roots = {MEDIAD_ROOT_CARD, MEDIAD_ROOT_DATA},
+	        .roots = {MEDIAD_ROOT_CARD, MEDIAD_ROOT_DATA, MEDIAD_ROOT_SOUNDS},
 	        .cache_dir = MEDIAD_CACHE_DIR,
 	        .playlist_dir = MEDIAD_PLAYLIST_DIR,
 	        .priority = MEDIAD_PRIORITY,
