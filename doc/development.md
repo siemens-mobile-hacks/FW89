@@ -847,9 +847,9 @@ python3 tools/fw89.py run --board el71 --debug --seconds 45   # registers on the
   signal the cell selection's level, and the SIM's own number (EF-MSISDN; the emulator's card
   has +999000000089) is published with it: the About app shows it as its *Phone number* row,
   and `test/emu/telephony.py` opens About at the end of its last pass and compares `goldens/telephony-about.png` under
-  `goldens/telephony-about.mask.png`, which leaves out the status bar's clock and the *Built*
-  value (the time of the run and the image's commit; the release image has no test settings to
-  fix them). `--update-goldens` rewrites the golden.
+  `goldens/telephony-about.mask.png`, which leaves out the status bar's clock, the *Built*
+  value and the *Phone memory* value (the time of the run, the image's commit and the free space
+  its /data contents leave; the release image has no test settings to fix them). `--update-goldens` rewrites the golden.
   Traffic channels are wired (`platform/gsm-l1/l1_tch.c`, [telephony-plan.md](telephony-plan.md),
   "G4's traffic channel"): on the Osmocom network the image takes an assigned TCH/F, answers the
   assignment on its FACCH, carries the SACCH and the release. Serial: `telephony: tch tn <n> tsc
