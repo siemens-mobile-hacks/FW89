@@ -47,6 +47,8 @@ from uidemo import wait_registered  # noqa: E402
 
 GOLDENS = ROOT / 'test/emu'
 LONG_JAR = 'a-program-whose-name-is-too-long-for-java'  # 45 bytes with ".jar"
+# Installed as FW89_JAVA_NAME_MAX (39) less ".jar" and fop_unique's " (999)" (apps/files/ops.c).
+INSTALLED_BASE = 39 - 4 - 6
 SIZES = {'el71': (240, 320), 's75': (132, 176)}
 ANSI = re.compile(r'\x1b\[[0-9;]*m')
 CLDC_LINES = ['HelloCLDC: start', 'HelloCLDC: configuration CLDC-1.1', 'HelloCLDC: platform '
@@ -176,7 +178,7 @@ def main():
             for k in ('up', 'up', 'center', 'soft_left'):
                 run([PY, 'tools/emu/emu.py', 'key', name, keys[k]])
                 time.sleep(1)
-            got = serial('--expect', rf'javad: /data/java/{LONG_JAR[:22]}\.jar HelloCLDC exited 0 in ',
+            got = serial('--expect', rf'javad: /data/java/{LONG_JAR[:INSTALLED_BASE]}\.jar HelloCLDC exited 0 in ',
                          '--timeout', '60')
             run([PY, 'tools/emu/emu.py', 'key', name, keys['soft_right']])
             time.sleep(1)
