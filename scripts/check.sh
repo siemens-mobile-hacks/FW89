@@ -158,8 +158,9 @@ emu_tests() {
 	emu_test pictures el71 '^(pictures_test|FAIL|PASS)' test/emu/pictures_test.py --no-build
 	# D77 video: the player on a card's clips, the sound in the WAV capture: the A/V offset within
 	# 100 ms, beeps 1000 ms apart, pause, seek, the end, frames dropped on a heavy clip while its
-	# tone plays without a gap
-	emu_test video 'el71 s75' '^(heap|sync|pause|seek|drops|audio|FAIL|PASS)' \
+	# tone plays without a gap; 640 x 480 and 1024 x 576 H.264 clips open and play, a
+	# 1920 x 1080 one is refused (the memory estimate)
+	emu_test video 'el71 s75' '^(heap|sync|pause|seek|drops|large|wide|huge|audio|FAIL|PASS)' \
 		test/emu/video_test.py --no-build
 	# T7.5 RAM boot: the bare and fw89 payloads through the bsp's boot.sh in serial-boot mode;
 	# display, keys, power-info, a quiet tone, a file written, renamed and deleted on the card,

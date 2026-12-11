@@ -4,6 +4,7 @@
 # (third_party/ffmpeg). ARM code at -O2: the scaler runs for every pixel shown.
 add_library(fw89_video STATIC
 	src/engine.c
+	src/memest.c
 	src/scale.c
 )
 target_include_directories(fw89_video PUBLIC include PRIVATE src)

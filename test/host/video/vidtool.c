@@ -2,7 +2,7 @@
 /*
  * The video engine (services/video) on the host, for test_video.py.
  *
- *   vidtool info FILE
+ *   vidtool info FILE [SCREEN_W SCREEN_H]
  *   vidtool frames FILE OUT.raw [W H [TURNS]]
  *       every frame in turn, no clock and no drops, as RGB565 at the view W x H (default: the
  *       decoded size) into OUT.raw
@@ -12,12 +12,23 @@
  *       as the sound and the clock; OUT.wav gets what the output played, LOG one line per shown
  *       frame: "<host ms> <frame ms> <output frames played> <mean luma>"; --steal opens FILE
  *       in audiod at AT_MS, as another app would
+ *   vidtool mem FILE [SCREEN_W SCREEN_H]
+ *       every frame in turn as in frames, on a screen of SCREEN_W x SCREEN_H (default 240 x
+ *       320), with the heap counted by ASan's allocator hooks: dec_peak, the most the
+ *       decoder's own blocks held at once after the open (those allocated inside avcodec_*,
+ *       wrapped at link time), dec_peak_heap the same with HEAP_CHUNK bytes of heap overhead
+ *       per block, and play_peak, the most the engine held while playing beyond what it held
+ *       before the decoder's open
+ *   vidtool sps FILE
+ *       FILE's H.264 SPSs (avcC or Annex B) as the estimate reads them, and the pictures it
+ *       counts
  *
  * Every mode prints "key=value" lines: the info, then the stats. Exit status: 0, or the
  * engine's error as a positive errno.
  */
 #include <errno.h>
 #include <pthread.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -29,6 +40,7 @@
 #include "audiod/service.h"
 #include "bus/bus.h"
 #include "fakeout.h"
+#include "memest.h"
 #include "video/video.h"
 
 static FILE *out_raw, *out_log;
@@ -55,10 +67,10 @@ static void print_info(struct video *v) {
 	video_get_info(v, &in);
 	printf("container=%s\nvideo=%s\naudio=%s\nw=%d\nh=%d\nsar=%d:%d\nfps_x100=%u\n"
 	       "video_bps=%u\naudio_bps=%u\nduration_ms=%u\naudio_rate=%u\naudio_channels=%u\n"
-	       "sound=%d\nlowres=%d\n",
+	       "sound=%d\nlowres=%d\nest_pictures=%u\nest_decoder=%u\nest_buffers=%u\n",
 	        in.container, in.video, in.audio, in.w, in.h, in.sar_num, in.sar_den, in.fps_x100,
 	        in.video_bps, in.audio_bps, in.duration_ms, in.audio_rate, in.audio_channels, in.sound,
-	        in.lowres);
+	        in.lowres, in.est_pictures, in.est_decoder, in.est_buffers);
 }
 
 static void print_stats(struct video *v) {
@@ -261,11 +273,198 @@ static int cmd_play(int argc, char **argv) {
 	return err ? 1 : 0;
 }
 
+/* --- The heap, counted ------------------------------------------------------------------------ */
+
+#define HEAP_CHUNK 32 /* NuttX's chunk header and posix_memalign's rounding, per block */
+
+/* ASan's runtime (sanitizer/allocator_interface.h, not installed with every compiler). */
+size_t __sanitizer_get_allocated_size(const volatile void *p);
+int __sanitizer_install_malloc_and_free_hooks(
+        void (*m)(const volatile void *, size_t), void (*f)(const volatile void *));
+#define DEC_SLOTS (1u << 21)
+
+static pthread_mutex_t mem_mu = PTHREAD_MUTEX_INITIALIZER;
+static _Thread_local int in_dec;
+static size_t mem_cur, mem_peak, dec_cur, dec_n, dec_peak, dec_peak_heap;
+static uintptr_t dec_slot[DEC_SLOTS]; /* the decoder's live blocks; 1: deleted */
+
+static size_t slot_of(uintptr_t p) {
+	return (size_t)(((p >> 4) * 0x9E3779B97F4A7C15ull) >> 43) & (DEC_SLOTS - 1);
+}
+
+static void dec_add(uintptr_t p) {
+	for (size_t i = slot_of(p);; i = (i + 1) & (DEC_SLOTS - 1))
+		if (dec_slot[i] <= 1) {
+			dec_slot[i] = p;
+			return;
+		}
+}
+
+static bool dec_remove(uintptr_t p) {
+	for (size_t i = slot_of(p); dec_slot[i]; i = (i + 1) & (DEC_SLOTS - 1))
+		if (dec_slot[i] == p) {
+			dec_slot[i] = 1;
+			return true;
+		}
+	return false;
+}
+
+static void on_malloc(const volatile void *ptr, size_t size) {
+	pthread_mutex_lock(&mem_mu);
+	mem_cur += size;
+	if (mem_cur > mem_peak)
+		mem_peak = mem_cur;
+	if (in_dec) {
+		dec_add((uintptr_t)ptr);
+		dec_cur += size;
+		dec_n++;
+		if (dec_cur > dec_peak)
+			dec_peak = dec_cur;
+		if (dec_cur + dec_n * HEAP_CHUNK > dec_peak_heap)
+			dec_peak_heap = dec_cur + dec_n * HEAP_CHUNK;
+	}
+	pthread_mutex_unlock(&mem_mu);
+}
+
+static void on_free(const volatile void *ptr) {
+	if (!ptr)
+		return;
+	size_t size = __sanitizer_get_allocated_size((const void *)ptr);
+	pthread_mutex_lock(&mem_mu);
+	mem_cur -= size;
+	if (dec_remove((uintptr_t)ptr)) {
+		dec_cur -= size;
+		dec_n--;
+	}
+	pthread_mutex_unlock(&mem_mu);
+}
+
+/* The decoder's calls (linked with --wrap): what they allocate is the decoder's. */
+int __real_avcodec_send_packet(void *c, const void *p);
+int __real_avcodec_receive_frame(void *c, void *f);
+int __real_avcodec_open2(void *c, const void *codec, void **opts);
+void *__real_avcodec_alloc_context3(const void *codec);
+int __real_avcodec_parameters_to_context(void *c, const void *par);
+void __real_avcodec_flush_buffers(void *c);
+int __wrap_avcodec_send_packet(void *c, const void *p);
+int __wrap_avcodec_receive_frame(void *c, void *f);
+int __wrap_avcodec_open2(void *c, const void *codec, void **opts);
+void *__wrap_avcodec_alloc_context3(const void *codec);
+int __wrap_avcodec_parameters_to_context(void *c, const void *par);
+void __wrap_avcodec_flush_buffers(void *c);
+
+int __wrap_avcodec_send_packet(void *c, const void *p) {
+	in_dec++;
+	int r = __real_avcodec_send_packet(c, p);
+	in_dec--;
+	return r;
+}
+
+int __wrap_avcodec_receive_frame(void *c, void *f) {
+	in_dec++;
+	int r = __real_avcodec_receive_frame(c, f);
+	in_dec--;
+	return r;
+}
+
+int __wrap_avcodec_open2(void *c, const void *codec, void **opts) {
+	in_dec++;
+	int r = __real_avcodec_open2(c, codec, opts);
+	in_dec--;
+	return r;
+}
+
+void *__wrap_avcodec_alloc_context3(const void *codec) {
+	in_dec++;
+	void *r = __real_avcodec_alloc_context3(codec);
+	in_dec--;
+	return r;
+}
+
+int __wrap_avcodec_parameters_to_context(void *c, const void *par) {
+	in_dec++;
+	int r = __real_avcodec_parameters_to_context(c, par);
+	in_dec--;
+	return r;
+}
+
+void __wrap_avcodec_flush_buffers(void *c) {
+	in_dec++;
+	__real_avcodec_flush_buffers(c);
+	in_dec--;
+}
+
+static void count_frame(void *ctx, const uint16_t *px, int w, int h, uint32_t ms) {
+	(void)ctx;
+	(void)px;
+	(void)w;
+	(void)h;
+	(void)ms;
+	frames++;
+}
+
+static int cmd_mem(int argc, char **argv) {
+	struct video_config cfg = {.screen_w = 240, .screen_h = 320, .every_frame = true};
+	struct video *v;
+	int w, h, err;
+
+	if (argc >= 5) {
+		cfg.screen_w = atoi(argv[3]);
+		cfg.screen_h = atoi(argv[4]);
+	}
+	cfg.on_frame = count_frame;
+	__sanitizer_install_malloc_and_free_hooks(on_malloc, on_free);
+	if ((err = open_video(argv[2], &cfg, &v)))
+		return err;
+	/* From here: what the decoder holds after its open, and what playing adds. */
+	pthread_mutex_lock(&mem_mu);
+	size_t base = mem_cur - dec_cur, dec_open = dec_cur;
+	mem_peak = mem_cur;
+	dec_peak = dec_cur;
+	dec_peak_heap = dec_cur + dec_n * HEAP_CHUNK;
+	pthread_mutex_unlock(&mem_mu);
+	video_set_view(v, cfg.screen_w, cfg.screen_h, 0, &w, &h);
+	video_play(v);
+	err = wait_end(v, 600000);
+	print_stats(v);
+	pthread_mutex_lock(&mem_mu);
+	size_t play_peak = mem_peak - base;
+	pthread_mutex_unlock(&mem_mu);
+	video_close(v);
+	printf("frames=%lu\ndec_open=%zu\ndec_peak=%zu\ndec_peak_heap=%zu\nplay_peak=%zu\n", frames,
+	        dec_open, dec_peak, dec_peak_heap, play_peak);
+	return err ? 1 : 0;
+}
+
+static int cmd_sps(const char *path) {
+	static uint8_t buf[65536];
+	FILE *f = fopen(path, "rb");
+	struct vmem_sps s;
+
+	if (!f)
+		return 1;
+	size_t n = fread(buf, 1, sizeof(buf), f);
+	fclose(f);
+	int r = vmem_sps_find(buf, n, &s);
+	printf("found=%d\n", r);
+	if (r > 0)
+		printf("profile=%u\nlevel=%u\nchroma=%u\nmb_w=%u\nmb_h=%u\nref_frames=%u\npoc_type=%u\n"
+		       "restriction=%d\nreorder=%u\nmax_dec_buf=%u\n",
+		        s.profile, s.level, s.chroma, s.mb_w, s.mb_h, s.ref_frames, s.poc_type,
+		        s.restriction, s.reorder, s.max_dec_buf);
+	printf("pictures=%u\n", vmem_h264_pictures(r > 0 ? &s : NULL, 0));
+	return 0;
+}
+
 int main(int argc, char **argv) {
 	setvbuf(stdout, NULL, _IOLBF, 0);
 	if (argc >= 3 && !strcmp(argv[1], "info")) {
 		struct video_config cfg = {.screen_w = 240, .screen_h = 320};
 		struct video *v;
+		if (argc >= 5) {
+			cfg.screen_w = atoi(argv[3]);
+			cfg.screen_h = atoi(argv[4]);
+		}
 		int err = open_video(argv[2], &cfg, &v);
 		if (!err)
 			video_close(v);
@@ -275,6 +474,10 @@ int main(int argc, char **argv) {
 		return cmd_frames(argc, argv);
 	if (argc >= 5 && !strcmp(argv[1], "play"))
 		return cmd_play(argc, argv);
-	fprintf(stderr, "usage: %s info|frames|play FILE ...\n", argv[0]);
+	if (argc >= 3 && !strcmp(argv[1], "mem"))
+		return cmd_mem(argc, argv);
+	if (argc >= 3 && !strcmp(argv[1], "sps"))
+		return cmd_sps(argv[2]);
+	fprintf(stderr, "usage: %s info|frames|play|mem|sps FILE ...\n", argv[0]);
 	return 2;
 }

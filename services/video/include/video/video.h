@@ -41,6 +41,11 @@ struct video_info {
 	uint8_t audio_channels;
 	bool sound; /* the sound plays (false: none, or a codec FW89 doesn't decode) */
 	int lowres; /* the decoder's size reduction: 0 full, 1 half, 2 quarter */
+	/* The memory estimate the open checked (doc/video.md, "Memory"): the pictures the decoder
+	   and the engine hold at most, the decoder's bytes, and the read-ahead, sound feed, views
+	   and the rest; the safety margin comes on top. */
+	unsigned int est_pictures;
+	uint32_t est_decoder, est_buffers;
 };
 
 struct video_stats {

@@ -2111,3 +2111,32 @@ VP8, and AMR-NB, AAC, MP3 and PCM/ADPCM sound. Details: [video.md](video.md).
 - **Not done: a CPU governor request (D70).** A minimum-level client for the player needs
   `platform/cpu`, which this work didn't touch; while a video plays the CPU is rarely idle, and
   audiod already holds 52 MHz while the DSP plays the sound.
+
+*Amended 2026-12-11 (owner): a tighter memory estimate, so that more videos open instead of
+"Video too large"; the safety margin stays.* Details: [video.md](video.md), "Memory".
+- **The estimate follows the stream and FFmpeg's allocations** (`services/video/src/memest.c`)
+  instead of a flat count of pictures (H.264 10, MJPEG 2, others 4, each
+  (w + 64) x (h + 32) x 1.5) and a 1.5 MB read-ahead for every video. H.264's pictures come
+  from its SPS (extradata, or the first packets for Annex B in AVI): the DPB
+  (`max_dec_frame_buffering`, else the level's limit at this size, capped by the references
+  and the reorder depth FFmpeg delays), plus 3 that FFmpeg's decoder and the engine hold beyond
+  it. A missing or malformed SPS counts the old 10. Each picture is FFmpeg's padded planes plus
+  the per-macroblock tables (which the old estimate left out: a third more for H.264), and the
+  decoders' own tables are counted (H.264's context and PPSs, 820 KB).
+- **The read-ahead scales with the bit rate:** 3 s of video (384 KB to 1.5 MB) and 4 s of
+  sound (64 KB to 256 KB), queued packets counted with their overhead. A/V sync, pause and seek
+  are unchanged (the host and emulator tests).
+- **Kept:** the 1.5 MB margin for the rest of the phone (`RESERVE`), the test allocation in the
+  pieces FFmpeg allocates in, and the 2048 x 2048 limit.
+- **Measured, never under:** the decoder's real peak heap on the host for 72 clips (H.264
+  Baseline and Main with 1-4 references and B-frames, MPEG-4 ASP, H.263, MJPEG, VP8;
+  320 x 240 to 1280 x 720) is below the estimate in every case, by 2-99 %
+  (`ctest video.memory`).
+- **What it opens** (the table in video.md): H.264 Baseline with one reference needs 6.1 MB
+  with the margin at 640 x 480 (9.1 MB before), so it opens on the S75 with the 7.6 MB of the
+  owner's logs; in the emulator, with 12.4-12.6 MB free at idle, H.264 up to 1024 x 576 and
+  Baseline up to 1280 x 720 (12.2 MB) open, where the old estimate stopped at 848 x 480. A
+  1920 x 1080 High clip is still refused (about 40 MB). MPEG-4, H.263 and MJPEG decoded at a
+  reduced size can count a little more than before, which had left out their full-size
+  tables; all of them open on both phones.
+- FFmpeg is unchanged: the estimate reads its state, no patch.

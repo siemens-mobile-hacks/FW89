@@ -15,8 +15,17 @@ open PATH", as Files opens it; "state" prints its position, frames and A/V offse
   - drops: heavy.mp4 (H.264 480 x 360 at 30 frames/s, detail everywhere: too much for the
     emulated phone) drops frames (dropped > 0) while its 440 Hz tone plays without a gap in the
     capture.
+  - large: large.mp4 (H.264 Baseline with one reference, 640 x 480, which the estimate before
+    D77's amendment refused with the S75's 7.6 MB free) opens and plays: frames are shown and
+    the position advances.
+  - wide: the same for wide.mp4 (1024 x 576), which that estimate refused with the 12.4-12.6 MB
+    the emulated phones have free.
+  - huge: huge.mp4 (H.264 High, 1920 x 1080, four references and B-frames: some 40 MB by the
+    estimate, within the 2048 x 2048 limit) is refused with -EFBIG, "Video too large".
+  Before each open, "heap" prints the free heap ("fw89 heap").
 
-  test/emu/video_test.py --board el71|s75 [--base FLASH] [--name N] [--no-build] [--only drops]
+  test/emu/video_test.py --board el71|s75 [--base FLASH] [--name N] [--no-build]
+                         [--only drops|large]
 """
 import argparse
 import os
@@ -47,6 +56,7 @@ SYNC_MS = 100
 BEEP_TOL_MS = 30
 SEEK_MS = 6000
 TONE_MIN_MS = 7000  # of the 8 s tone
+EFBIG = 27
 S75_FADE_MS = 2500  # the S75 stock graph fades in (doc/hw/dsp-audio-s75.md fact 14)
 
 
@@ -57,7 +67,9 @@ def ff(*args):
 def make_clips(d):
     """sync.mp4: 10 s at 15 frames/s, a white frame and a 100 ms 1 kHz beep at each second;
     heavy.mp4: 8 s at 30 frames/s of a zooming Mandelbrot, 480 x 360 at 1.5 Mbit/s, with a
-    steady 440 Hz tone."""
+    steady 440 Hz tone; large.mp4 and wide.mp4: 8 s at 10 frames/s, 640 x 480 and 1024 x 576
+    Baseline with one reference, with sound; huge.mp4: 1 s of 1920 x 1080 High with four
+    references and B-frames."""
     ff('-f', 'lavfi', '-i', "color=c=0x202020:s=240x180:r=15:d=10,"
        "geq=lum='if(lt(mod(N,15),1),235,lum(X,Y))':cb=128:cr=128",
        '-f', 'lavfi', '-i', "aevalsrc='if(lt(mod(t,1),0.1),0.5*sin(2*PI*1000*t),0)':s=16000:d=10",
@@ -68,6 +80,19 @@ def make_clips(d):
        '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=16000:duration=8',
        '-c:v', 'libx264', '-profile:v', 'main', '-b:v', '1500k', '-g', '30', '-pix_fmt', 'yuv420p',
        '-c:a', 'aac', '-b:a', '48k', '-ac', '1', '-shortest', d / 'heavy.mp4')
+    ff('-f', 'lavfi', '-i', 'testsrc2=s=640x480:r=10:d=8',
+       '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=16000:duration=8',
+       '-c:v', 'libx264', '-profile:v', 'baseline', '-refs', '1', '-b:v', '600k', '-g', '10',
+       '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '48k', '-ac', '1', '-shortest',
+       d / 'large.mp4')
+    ff('-f', 'lavfi', '-i', 'testsrc2=s=1024x576:r=10:d=8',
+       '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=16000:duration=8',
+       '-c:v', 'libx264', '-profile:v', 'baseline', '-refs', '1', '-b:v', '1000k', '-g', '10',
+       '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '48k', '-ac', '1', '-shortest',
+       d / 'wide.mp4')
+    ff('-f', 'lavfi', '-i', 'testsrc2=s=1920x1080:r=5:d=1', '-c:v', 'libx264', '-preset',
+       'veryfast', '-profile:v', 'high', '-refs', '4', '-bf', '3', '-pix_fmt', 'yuv420p',
+       d / 'huge.mp4')
 
 
 def make_card(out, clips):
@@ -118,7 +143,7 @@ class Video:
             return None
         g = m.groups()
         return {'name': g[0], 'state': g[1], 'pos': int(g[2]), 'dur': int(g[3]),
-                'shown': int(g[4]), 'dropped': int(g[5]), 'av': int(g[6])}
+                'shown': int(g[4]), 'dropped': int(g[5]), 'av': int(g[6]), 'err': int(g[10])}
 
     def send(self, text):
         """A command that prints nothing: its echo is enough."""
@@ -130,11 +155,11 @@ class Video:
         m = re.search(r'fw89: heap ([^\n]*)', out)
         print(f'heap: {m.group(1) if m else "?"}', flush=True)
 
-    def open(self, path):
+    def open(self, path, wait=30):
         self.heap()
         uidemo.emu_ok('serial', self.name, '--send', f'fw89 video open {path}\\r', '--expect',
                       r'\n', '--timeout', 30)
-        deadline = time.monotonic() + 30
+        deadline = time.monotonic() + wait
         while time.monotonic() < deadline:
             st = self.state()
             if st and st['name'] == Path(path).name and st['state'] == 'playing' and st['shown']:
@@ -240,6 +265,43 @@ class Video:
             return self.fail('drops: no frame dropped (the emulator kept up)')
         return True
 
+    def plays(self, part):
+        """part.mp4 opens, shows frames and its position advances (slowly is fine)."""
+        st = self.open(f'/card/Videos/{part}.mp4', wait=60)
+        if not st:
+            return self.fail(f'{part}: {part}.mp4 did not start playing ({self.state()})')
+        p0 = st['pos']
+        time.sleep(6)
+        st = self.state() or st
+        print(f'{part}: {st["state"]} pos {p0} -> {st["pos"]} shown {st["shown"]} '
+              f'dropped {st["dropped"]} err {st["err"]}', flush=True)
+        if st['err'] or st['state'] not in ('playing', 'ended') or st['pos'] <= p0:
+            return self.fail(f'{part}: {st["state"]} at {st["pos"]} (from {p0}), err {st["err"]}')
+        self.send('video pause')
+        return True
+
+    def large(self):
+        return self.plays('large')
+
+    def wide(self):
+        return self.plays('wide')
+
+    def huge(self):
+        self.heap()
+        uidemo.emu_ok('serial', self.name, '--send', 'fw89 video open /card/Videos/huge.mp4\\r',
+                      '--expect', r'\n', '--timeout', 30)
+        deadline, st = time.monotonic() + 30, None
+        while time.monotonic() < deadline:
+            st = self.state()
+            if st and st['name'] == 'huge.mp4' and st['state'] == 'closed':
+                break
+            time.sleep(0.5)
+        print(f'huge: {st and st["state"]} err {st and st["err"]}', flush=True)
+        if not st or st['state'] != 'closed' or st['err'] != -EFBIG:
+            return self.fail(f'huge: {st and st["state"]}, err {st and st["err"]}, '
+                             f'not refused with {-EFBIG}')
+        return True
+
     def audio(self):
         uidemo.emu_ok('stop', self.name)
         rate, x = audio.read_wav(ROOT / 'build/run' / self.name / 'audio.wav')
@@ -298,7 +360,8 @@ def main():
     p.add_argument('--base', help='fullflash (default: $FW89_FULLFLASH_<BOARD>)')
     p.add_argument('--name', help='emulator instance (default: video-<board>)')
     p.add_argument('--no-build', action='store_true', help='use the existing image')
-    p.add_argument('--only', choices=['drops'], help='only the drops part')
+    p.add_argument('--only', choices=['drops', 'large'],
+                   help='only that part (large: and wide and huge)')
     a = p.parse_args()
     name = a.name or f'video-{a.board}'
     base = a.base or os.environ.get(f'FW89_FULLFLASH_{a.board.upper()}')
@@ -323,9 +386,16 @@ def main():
             v.fail('start: no "fw89_main: ui" or no card at boot')
         elif a.only == 'drops':
             v.drops()
+        elif a.only == 'large':
+            v.large()
+            v.wide()
+            v.huge()
         elif v.sync() and v.pause():
             v.seek()
             v.drops()
+            v.large()
+            v.wide()
+            v.huge()
             v.audio()
     finally:
         uidemo.emu_ok('stop', name)

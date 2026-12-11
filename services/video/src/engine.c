@@ -27,13 +27,12 @@
 #include "tags/tags.h"
 #include "video/video.h"
 
+#include "memest.h"
 #include "scale.h"
 
-/* VQ_MAX_BYTES: video packets read ahead while the demuxer looks for sound. */
 #define IO_BUF        32768
-#define VQ_MAX_BYTES  (1536 * 1024)
-#define AQ_MAX_BYTES  (256 * 1024)
 #define Q_MAX_PKTS    1024
+#define PEEK_PKTS     64 /* packets read at the open to find an H.264 SPS in the stream */
 #define FEED_CAP      (128 * 1024)
 #define FEED_TARGET   (32 * 1024) /* bytes kept queued in the feed (decoders read 8 KB ahead) */
 #define STATUS_MS     200
@@ -96,6 +95,7 @@ struct video {
 	AVPacket *pkt;
 	AVFrame *frame, *last, *aframe;
 	struct pktq vq, aq;
+	size_t vq_max, aq_max; /* the read-ahead (memest.c): video while looking for sound */
 	bool eof, drained, video_done, playing;
 	bool preroll;     /* after a seek: the first frame is shown at once, playing or not */
 	int64_t start_us; /* the container's start time */
@@ -272,7 +272,7 @@ static bool q_push(struct pktq *q, AVPacket *src) {
 		return false;
 	av_packet_move_ref(p, src);
 	q->p[(q->head + q->n++) % Q_MAX_PKTS] = p;
-	q->bytes += (size_t)p->size;
+	q->bytes += (size_t)p->size + VMEM_PKT_COST;
 	return true;
 }
 
@@ -282,7 +282,7 @@ static AVPacket *q_pop(struct pktq *q) {
 	AVPacket *p = q->p[q->head];
 	q->head = (q->head + 1) % Q_MAX_PKTS;
 	q->n--;
-	q->bytes -= (size_t)p->size;
+	q->bytes -= (size_t)p->size + VMEM_PKT_COST;
 	return p;
 }
 
@@ -691,7 +691,7 @@ static void audio_poll(struct video *v) {
 static bool want_more(struct video *v) {
 	if (v->eof)
 		return false;
-	if (v->vq.bytes >= VQ_MAX_BYTES || v->vq.n >= Q_MAX_PKTS - 1 || v->aq.bytes >= AQ_MAX_BYTES ||
+	if (v->vq.bytes >= v->vq_max || v->vq.n >= Q_MAX_PKTS - 1 || v->aq.bytes >= v->aq_max ||
 	        v->aq.n >= Q_MAX_PKTS - 1)
 		return false;
 	if (v->vq.n < 2)
@@ -700,6 +700,22 @@ static bool want_more(struct video *v) {
 		return false;
 	return v->aq.n == 0 && !v->a.pend_len &&
 	       (!v->a.feed || audiod_feed_queued(v->a.feed) < FEED_TARGET);
+}
+
+/* A packet read into its queue. */
+static void dispatch(struct video *v, AVPacket *pkt) {
+	if (pkt->stream_index == v->vs) {
+		if (v->floor_ms < 0) {
+			int64_t ms = ts_ms(v, v->vs, pkt->pts != AV_NOPTS_VALUE ? pkt->pts : pkt->dts);
+			v->floor_ms = ms > 0 ? ms : 0;
+		}
+		if (!q_push(&v->vq, pkt))
+			av_packet_unref(pkt);
+	} else if (pkt->stream_index == v->as && v->a.kind != A_NONE && !v->a.failed) {
+		if (!q_push(&v->aq, pkt))
+			av_packet_unref(pkt);
+	} else
+		av_packet_unref(pkt);
 }
 
 static void demux(struct video *v) {
@@ -711,19 +727,7 @@ static void demux(struct video *v) {
 				audiod_feed_end(v->a.feed);
 			break;
 		}
-		if (v->pkt->stream_index == v->vs) {
-			if (v->floor_ms < 0) {
-				int64_t ms =
-				        ts_ms(v, v->vs, v->pkt->pts != AV_NOPTS_VALUE ? v->pkt->pts : v->pkt->dts);
-				v->floor_ms = ms > 0 ? ms : 0;
-			}
-			if (!q_push(&v->vq, v->pkt))
-				av_packet_unref(v->pkt);
-		} else if (v->pkt->stream_index == v->as && v->a.kind != A_NONE && !v->a.failed) {
-			if (!q_push(&v->aq, v->pkt))
-				av_packet_unref(v->pkt);
-		} else
-			av_packet_unref(v->pkt);
+		dispatch(v, v->pkt);
 		audio_flush(v);
 	}
 	audio_flush(v);
@@ -1106,28 +1110,99 @@ static int64_t io_seek(void *o, int64_t off, int whence) {
 	return r < 0 ? AVERROR(errno) : (int64_t)r;
 }
 
-/* The pictures the decoder holds at most, roughly (with lowres applied). */
-static unsigned int decode_frames(enum AVCodecID id) {
-	return id == AV_CODEC_ID_H264 ? 10 : id == AV_CODEC_ID_MJPEG ? 2 : 4;
-}
-
-/* Whether frames pictures of w x h (4:2:0, with FFmpeg's padding) and rest bytes more fit, with
-   RESERVE left over: all held at once, in the pieces they will be allocated in, a block per
-   plane. One block would fail where the heap could hold the pieces (NuttX's largest chunk is
-   4 MiB, which also bounds a plane). */
-static bool room_for(int w, int h, unsigned int frames, size_t rest) {
+/* Whether the estimate fits with RESERVE left over: everything held at once, the pictures in the
+   pieces FFmpeg allocates them in (a block per plane and per table), the rest in 64 KiB pieces.
+   One block would fail where the heap could hold the pieces (NuttX's largest chunk is 4 MiB,
+   which also bounds a plane). */
+static bool room_for(const struct vmem *m) {
 	const size_t PIECE = 64 * 1024;
-	size_t luma = (size_t)(w + 64) * (size_t)(h + 32), planes = (size_t)frames * 3;
-	size_t n = planes + (rest + RESERVE + PIECE - 1) / PIECE;
-	void **p = calloc(n, sizeof(*p));
-	bool ok = p != NULL;
+	size_t in_pieces = 0, n = 0;
 
-	for (size_t i = 0; ok && i < n; i++)
-		ok = (p[i] = malloc(i >= planes ? PIECE : i % 3 ? luma / 4 : luma)) != NULL;
-	for (size_t i = 0; p && i < n; i++)
+	for (unsigned int i = 0; i < m->npieces; i++) {
+		in_pieces += m->piece[i].size * m->piece[i].n;
+		n += m->piece[i].n;
+	}
+	size_t rest = m->total + RESERVE - (in_pieces < m->total ? in_pieces : m->total);
+	size_t tail = (rest + PIECE - 1) / PIECE;
+	void **p = calloc(n + tail, sizeof(*p));
+	bool ok = p != NULL;
+	size_t k = 0;
+
+	for (unsigned int i = 0; ok && i < m->npieces; i++)
+		for (unsigned int j = 0; ok && j < m->piece[i].n; j++)
+			ok = (p[k++] = malloc(m->piece[i].size)) != NULL;
+	for (size_t i = 0; ok && i < tail; i++)
+		ok = (p[k++] = malloc(PIECE)) != NULL;
+	for (size_t i = 0; p && i < k; i++)
 		free(p[i]);
 	free(p);
 	return ok;
+}
+
+/* H.264's sequence parameter sets: in the extradata, or else in the first packets (Annex B
+   in AVI), which are kept in peek[] for the queues. 1 found, 0 none, -1 malformed. */
+static int find_sps(struct video *v, struct vmem_sps *sps, AVPacket **peek, int *npeek) {
+	const AVCodecParameters *vp = v->ic->streams[v->vs]->codecpar;
+	int r = vmem_sps_find(vp->extradata, (size_t)vp->extradata_size, sps);
+
+	*npeek = 0;
+	if (r)
+		return r;
+	while (*npeek < PEEK_PKTS) {
+		AVPacket *p = av_packet_alloc();
+		if (!p)
+			return 0;
+		if (av_read_frame(v->ic, p) < 0) {
+			av_packet_free(&p);
+			v->eof = true;
+			return 0;
+		}
+		peek[(*npeek)++] = p;
+		if (p->stream_index == v->vs)
+			return vmem_sps_find(p->data, (size_t)p->size, sps);
+	}
+	return 0;
+}
+
+static void info_from_streams(struct video *v, const char *path) {
+	struct video_info *in = &v->info;
+	AVStream *st = v->ic->streams[v->vs];
+	AVCodecParameters *vp = st->codecpar;
+
+	container_name(v, path, in->container, sizeof(in->container));
+	strncpy(in->video, video_codec_name(vp->codec_id), sizeof(in->video) - 1);
+	in->w = vp->width;
+	in->h = vp->height;
+	AVRational sar = av_guess_sample_aspect_ratio(v->ic, st, NULL);
+	if (sar.num > 0 && sar.den > 0 && sar.num != sar.den) {
+		in->sar_num = sar.num;
+		in->sar_den = sar.den;
+	}
+	AVRational fr = st->avg_frame_rate.num ? st->avg_frame_rate : st->r_frame_rate;
+	if (fr.num > 0 && fr.den > 0)
+		in->fps_x100 = (uint32_t)((int64_t)fr.num * 100 / fr.den);
+	if (v->ic->duration > 0)
+		in->duration_ms = (uint32_t)(v->ic->duration / 1000);
+	for (unsigned int i = 0; !in->duration_ms && i < v->ic->nb_streams; i++) {
+		const AVStream *s = v->ic->streams[i];
+		if (s->duration > 0 && ((int)i == v->vs || (int)i == v->as)) {
+			int64_t d = av_rescale_q(s->duration, s->time_base, (AVRational){1, 1000});
+			if (d > in->duration_ms)
+				in->duration_ms = (uint32_t)d;
+		}
+	}
+	in->video_bps = (uint32_t)vp->bit_rate;
+	if (v->as >= 0) {
+		AVCodecParameters *ap = v->ic->streams[v->as]->codecpar;
+		strncpy(in->audio, audio_codec_name(ap->codec_id), sizeof(in->audio) - 1);
+		in->audio_bps = (uint32_t)ap->bit_rate;
+		in->audio_rate = (uint32_t)ap->sample_rate;
+		in->audio_channels = (uint8_t)ap->ch_layout.nb_channels;
+	}
+	if (!in->video_bps && in->duration_ms && v->size > 0) {
+		uint64_t all = (uint64_t)v->size * 8000 / in->duration_ms;
+		in->video_bps = all > in->audio_bps ? (uint32_t)(all - in->audio_bps) : 0;
+	}
 }
 
 static int open_streams(struct video *v, const char *path) {
@@ -1192,66 +1267,66 @@ static int open_streams(struct video *v, const char *path) {
 	while (big > 0 && lowres < vcodec->max_lowres && lowres < 2 &&
 	        (long_side >> (lowres + 1)) >= big)
 		lowres++;
-	int dw = (vp->width + (1 << lowres) - 1) >> lowres,
-	    dh = (vp->height + (1 << lowres) - 1) >> lowres;
-	if ((int64_t)vp->width * vp->height > MAX_PIXELS ||
-	        !room_for(dw, dh, decode_frames(vp->codec_id),
-	                256 * 1024 + VQ_MAX_BYTES + AQ_MAX_BYTES + FEED_CAP +
-	                        (size_t)v->cfg.screen_w * v->cfg.screen_h * 4))
+	if ((int64_t)vp->width * vp->height > MAX_PIXELS)
 		return -EFBIG;
 
-	v->vc = avcodec_alloc_context3(vcodec);
-	if (!v->vc || avcodec_parameters_to_context(v->vc, vp) < 0)
-		return -ENOMEM;
-	v->vc->pkt_timebase = v->ic->streams[v->vs]->time_base;
-	v->vc->lowres = lowres;
-	v->vc->thread_count = 1;
-	v->vc->flags2 |= AV_CODEC_FLAG2_FAST;
-	r = avcodec_open2(v->vc, vcodec, NULL);
-	if (r < 0)
-		return r == AVERROR(ENOMEM) ? -ENOMEM : -ENOTSUP;
-
-	struct video_info *in = &v->info;
-	AVStream *st = v->ic->streams[v->vs];
-	container_name(v, path, in->container, sizeof(in->container));
-	strncpy(in->video, video_codec_name(vp->codec_id), sizeof(in->video) - 1);
-	in->w = vp->width;
-	in->h = vp->height;
-	in->lowres = lowres;
-	AVRational sar = av_guess_sample_aspect_ratio(v->ic, st, NULL);
-	if (sar.num > 0 && sar.den > 0 && sar.num != sar.den) {
-		in->sar_num = sar.num;
-		in->sar_den = sar.den;
+	struct vmem_sps sps;
+	AVPacket *peek[PEEK_PKTS];
+	int npeek = 0, found = 0;
+	if (vp->codec_id == AV_CODEC_ID_H264) {
+		found = find_sps(v, &sps, peek, &npeek);
+		if (found > 0 && (int64_t)sps.mb_w * sps.mb_h * 256 > MAX_PIXELS)
+			found = -EFBIG;
 	}
-	AVRational fr = st->avg_frame_rate.num ? st->avg_frame_rate : st->r_frame_rate;
-	if (fr.num > 0 && fr.den > 0)
-		in->fps_x100 = (uint32_t)((int64_t)fr.num * 100 / fr.den);
-	if (v->ic->duration > 0)
-		in->duration_ms = (uint32_t)(v->ic->duration / 1000);
-	for (unsigned int i = 0; !in->duration_ms && i < v->ic->nb_streams; i++) {
-		const AVStream *s = v->ic->streams[i];
-		if (s->duration > 0 && ((int)i == v->vs || (int)i == v->as)) {
-			int64_t d = av_rescale_q(s->duration, s->time_base, (AVRational){1, 1000});
-			if (d > in->duration_ms)
-				in->duration_ms = (uint32_t)d;
-		}
-	}
-	in->video_bps = (uint32_t)vp->bit_rate;
-	if (v->as >= 0) {
-		AVCodecParameters *ap = v->ic->streams[v->as]->codecpar;
-		strncpy(in->audio, audio_codec_name(ap->codec_id), sizeof(in->audio) - 1);
-		in->audio_bps = (uint32_t)ap->bit_rate;
-		in->audio_rate = (uint32_t)ap->sample_rate;
-		in->audio_channels = (uint8_t)ap->ch_layout.nb_channels;
-	}
-	if (!in->video_bps && in->duration_ms && v->size > 0) {
-		uint64_t all = (uint64_t)v->size * 8000 / in->duration_ms;
-		in->video_bps = all > in->audio_bps ? (uint32_t)(all - in->audio_bps) : 0;
-	}
+	info_from_streams(v, path);
+	v->info.lowres = lowres;
 	audio_setup(v);
-	in->sound = v->a.kind != A_NONE;
-	v->a.failed = !in->sound;
-	return 0;
+	v->info.sound = v->a.kind != A_NONE;
+	v->a.failed = !v->info.sound;
+
+	const AVPixFmtDescriptor *d = av_pix_fmt_desc_get(vp->format);
+	struct vmem_stream es = {.id = vp->codec_id,
+	        .w = vp->width,
+	        .h = vp->height,
+	        .lowres = lowres,
+	        .chroma_w = d ? d->log2_chroma_w : -1,
+	        .chroma_h = d ? d->log2_chroma_h : -1,
+	        .sps = found > 0 ? &sps : NULL,
+	        .video_delay = vp->video_delay,
+	        .video_bps = v->info.video_bps,
+	        .audio_bps = v->info.audio_bps,
+	        .fps_x100 = v->info.fps_x100,
+	        .sound = v->info.sound,
+	        .screen_w = v->cfg.screen_w,
+	        .screen_h = v->cfg.screen_h};
+	struct vmem m;
+	vmem_estimate(&es, FEED_CAP, &m);
+	v->vq_max = m.vq_max;
+	v->aq_max = m.aq_max;
+	v->info.est_pictures = m.pictures;
+	v->info.est_decoder = (uint32_t)m.decoder;
+	v->info.est_buffers = (uint32_t)m.buffers;
+	r = 0;
+	if (found == -EFBIG || !room_for(&m))
+		r = -EFBIG;
+	else if (!(v->vc = avcodec_alloc_context3(vcodec)) ||
+	         avcodec_parameters_to_context(v->vc, vp) < 0)
+		r = -ENOMEM;
+	else {
+		v->vc->pkt_timebase = v->ic->streams[v->vs]->time_base;
+		v->vc->lowres = lowres;
+		v->vc->thread_count = 1;
+		v->vc->flags2 |= AV_CODEC_FLAG2_FAST;
+		r = avcodec_open2(v->vc, vcodec, NULL);
+		if (r < 0)
+			r = r == AVERROR(ENOMEM) ? -ENOMEM : -ENOTSUP;
+	}
+	for (int i = 0; i < npeek; i++) {
+		if (!r)
+			dispatch(v, peek[i]);
+		av_packet_free(&peek[i]);
+	}
+	return r;
 }
 
 static void release(struct video *v) {

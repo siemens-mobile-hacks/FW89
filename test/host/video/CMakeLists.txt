@@ -20,10 +20,14 @@ set_target_properties(vidtool PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON
 	LINKER_LANGUAGE CXX)
 target_compile_definitions(vidtool PRIVATE _POSIX_C_SOURCE=200809L)
 target_compile_options(vidtool PRIVATE -g -O1 ${FW89_VIDEO_WARNINGS} ${FW89_SANITIZE})
-target_link_options(vidtool PRIVATE ${FW89_SANITIZE})
+# mem counts the decoder's allocations by wrapping its calls.
+target_link_options(vidtool PRIVATE ${FW89_SANITIZE}
+	-Wl,--wrap=avcodec_send_packet,--wrap=avcodec_receive_frame,--wrap=avcodec_open2
+	-Wl,--wrap=avcodec_alloc_context3,--wrap=avcodec_parameters_to_context
+	-Wl,--wrap=avcodec_flush_buffers)
 target_include_directories(vidtool PRIVATE "${FW89_ROOT}/test/host/audio"
-	"${FW89_ROOT}/services/audiod/src")
-target_link_libraries(vidtool PRIVATE fw89_video fw89_audiod fw89_bus m)
+	"${FW89_ROOT}/services/audiod/src" "${FW89_ROOT}/services/video/src")
+target_link_libraries(vidtool PRIVATE fw89_video fw89_ffmpeg fw89_audiod fw89_bus m)
 
 set(FW89_VIDEO_ENV
 	"VIDTOOL=$<TARGET_FILE:vidtool>"
@@ -39,3 +43,8 @@ add_test(NAME video.engine
 	COMMAND "${FW89_PYTHON}" -B -m unittest -v test_video
 	WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
 set_tests_properties(video.engine PROPERTIES ENVIRONMENT "${FW89_VIDEO_ENV}" TIMEOUT 1200)
+
+add_test(NAME video.memory
+	COMMAND "${FW89_PYTHON}" -B -m unittest -v test_memory
+	WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
+set_tests_properties(video.memory PROPERTIES ENVIRONMENT "${FW89_VIDEO_ENV}" TIMEOUT 1200)
