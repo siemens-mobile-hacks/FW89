@@ -93,12 +93,14 @@ The comparison tool lives in `tmp/` only, because it reads the bank from a fullf
   stops it (-EBUSY) while layer 1 holds `dsp_xram_claim()`. A ringtone before the traffic channel
   is not affected.
 - The stock's behaviour when a MIDI and a PCM sound overlap.
-- **The S68 in the emulator:** in `test/emu/midi_test.py`'s MIDlet run (many quick starts and
+- **The DSP wedges at a start (emulator; S68 and EL71):** in `test/emu/midi_test.py`'s MIDlet run (many quick starts and
   stops) the S68 image's DSP sometimes stops answering at a start: the wave download's count word
   isn't set back to 0xFFFF within 1 s (`dsp: MIDI wave download failed (-110)`), and from then
   on every DSP command times out. Once it happened in the Music player's single play as well
   (the first note missing). It happens with the emulator's GSM cell on or off. The S75 image,
-  which runs the same DSP stream (D69), passed the same run every time (three runs). Not understood yet: whether the S68's own
-  firmware does something more between a stop and a start, or the emulator; the S68 is left out
-  of check.sh's `midi` line until it is.
+  which runs the same DSP stream (D69), passed the same run every time (three runs). The EL71
+  does it too under games: 5 of the 231 corpus runs (games that start sounds often), and a
+  wedged DSP stays so, which hangs the next jars of the batch. Not understood yet: whether the
+  stock does something more between a stop and a start, or the emulator; the S68 is left out of
+  check.sh's `midi` line until it is.
 - The EL71 v41, S75 v47/v52 and S68 v31 were checked for the bank but not traced.

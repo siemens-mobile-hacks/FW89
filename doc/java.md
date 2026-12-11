@@ -215,6 +215,12 @@ block of their own at the end of `services/java/src/midp.c`. javad logs a run's 
 ("javad: MIDI played, N bytes") and first refusal ("javad: MIDI refused (-E)"), which
 `test/emu/java_corpus.py`'s logs are counted by.
 
+**Corpus** (base sample, 231 jars, EL71 with the stock bank, 2026-12-11): 45 jars played MIDI
+(none was refused). Against the run before (D74's), two jars work that didn't and nine that worked
+don't: seven end "failed -4" and one stays black because the DSP wedged at a MIDI start
+([hw/dsp-midi.md](hw/dsp-midi.md), open questions; 5 runs wedged, the rest are later jars of the
+same batch), Backgammon throws a `NullPointerException`.
+
 **Tests:** `test/emu/midi_test.py` runs `test/java/midi.jar` (`test/java/midlets/midi`: every
 step above with its events) and checks that the capture sounds.
 
