@@ -244,6 +244,7 @@ int dsp_audio_stop_sequence(size_t pcm_len) {
 	if (pcm_len)
 		STEP(dsp_audio_command(DSP_PIPE_PCM, DSP_CMD_DCONF_PCMA, off, 4));
 	STEP(dsp_audio_command(DSP_PIPE_PCM, DSP_CMD_DCONF_AUX, aux, 7));
+	hal_dsp_i2s_park();
 	STEP(audio_route_mute());
 	STEP(dsp_audio_command(DSP_PIPE_CONFIG, DSP_CMD_DSET_VOL, vol, 4));
 	STEP(dsp_audio_command(DSP_PIPE_CONFIG, DSP_CMD_DSET_MIC_MODE, mic, 1));

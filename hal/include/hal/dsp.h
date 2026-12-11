@@ -52,6 +52,12 @@ int hal_dsp_reset(uint16_t *mask);
  * peripheral, as the stock firmware does at each audio start (dsp-audio-el71.md fact 37).
  */
 void hal_dsp_i2s_pins(void);
+/*
+ * At each audio stop, before the PMIC gains are muted, the stock S75 (v47) takes the I2S2 pins back
+ * as GPIOs: the clocks and TX driven low, the word selects high, RX an input (doc/hw/w2182.md fact
+ * 61). Nothing on the other boards, whose stop wasn't traced doing it.
+ */
+void hal_dsp_i2s_park(void);
 
 /* Clock gating between jobs (dsp-boot.md fact 13): on = PHASE1, off = DSP_CLKSEL disabled. */
 void hal_dsp_clock(bool on);

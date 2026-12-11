@@ -9,6 +9,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include <board.h>
 #include <hal/dsp.h>
 #include <hal/gpio.h>
 #include <hal/os.h>
@@ -91,6 +92,25 @@ void hal_dsp_i2s_pins(void) {
 		else
 			hal_gpio_config(pin, HAL_GPIO_OUT_ALT(0) | HAL_GPIO_OUTPUT | HAL_GPIO_PULLUP);
 	}
+}
+
+void hal_dsp_i2s_park(void) {
+#ifdef FW89_BOARD_S75
+	static const struct {
+		uint8_t pin;
+		uint16_t config;
+	} park[] = {
+	        {GPIO_I2S2_CLK0, HAL_GPIO_MANUAL | HAL_GPIO_OUTPUT},
+	        {GPIO_I2S2_RX, HAL_GPIO_ENAQ | HAL_GPIO_MANUAL},
+	        {GPIO_I2S2_TX, HAL_GPIO_MANUAL | HAL_GPIO_OUTPUT},
+	        {GPIO_I2S2_WA0, HAL_GPIO_MANUAL | HAL_GPIO_HIGH | HAL_GPIO_OUTPUT},
+	        {GPIO_I2S2_CLK1, HAL_GPIO_MANUAL | HAL_GPIO_OUTPUT},
+	        {GPIO_I2S2_WA1, HAL_GPIO_MANUAL | HAL_GPIO_HIGH | HAL_GPIO_OUTPUT},
+	};
+
+	for (size_t i = 0; i < sizeof(park) / sizeof(park[0]); i++)
+		hal_gpio_config(park[i].pin, park[i].config);
+#endif
 }
 
 bool hal_dsp_active(void) {

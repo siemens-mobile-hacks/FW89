@@ -58,5 +58,9 @@ $E stop emu-actx
 - On the S75 the headsets can't be told apart from the desktop charger and the USB cable with TX
   low, so FW89 sees no headset there in the emulator (S75 audio acceptance is the WAV pipeline
   only, D11).
+- Probably the same gap: the stock S75 v47, started with the default accessory, shows
+  "Автокомплект" (car kit) on its idle screen after a few menu steps (2026-12-11), so its
+  ringtone previews couldn't be traced ([../hw/w2182.md](../hw/w2182.md) fact 61). Not checked
+  with another accessory.
 - Unrelated to the gap but seen at the same time: the console line typed right after a hot plug
   is lost (AC_RX changes level under the UART); the audiod test sends an empty line first.
