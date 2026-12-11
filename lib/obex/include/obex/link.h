@@ -90,6 +90,11 @@ void obex_link_free(struct obex_link *l);
    call. */
 size_t obex_link_input(struct obex_link *l, const uint8_t *p, size_t n, uint32_t now_ms, const char **line);
 
+/* 1 when these bytes, given to obex_link_input() next, make the line being typed in AT mode an AT
+   command, so a caller sharing the port can quiet its other writers before the echo
+   and the answer go out; else 0. */
+int obex_link_at_coming(const struct obex_link *l, const uint8_t *p, size_t n);
+
 /* Nothing came in until now_ms: completes an escape, drops a stalled packet, resends a BFB packet.
    Returns the ms until it wants to be called again, or -1 for not before the next input. */
 int obex_link_poll(struct obex_link *l, uint32_t now_ms);

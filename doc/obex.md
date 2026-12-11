@@ -36,7 +36,11 @@ The UART is shared by the debug console, the system's log and a PC tool:
   - any other line goes to the debug command loop (debug builds, `obexd_readline()` in
     services/init/src/debug_cmd.c) or is dropped (release builds, obexd's own thread).
 - **The log is muted** from the first AT command until 10 s after the last one, and for the whole
-  of an OBEX session; a console line unmutes it at once. A tool's dialogue therefore sees only its
+  of an OBEX session; a console line unmutes it at once. The mute starts as soon as a line is
+  known to be an AT command (`obex_link_at_coming()`), before its echo: muted only after the
+  answer, the first command's echo and answer had the log between them (the Osmocom stack's
+  layer23 lines at start, which go to stderr, so through the gate, from a thread above obexd's
+  priority). A tool's dialogue therefore sees only its
   answers, and a person typing `fw89 ...` sees the log as before.
 - **Output:** in AT mode LF becomes CR LF on the way out (OPOST, ONLCR), so the link's CR LF is
   written as LF; in OBEX mode OPOST is off and the bytes go out untouched.

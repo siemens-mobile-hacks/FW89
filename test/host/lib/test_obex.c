@@ -933,6 +933,24 @@ static void test_link_at(void) {
 		CHECK_STR(feed(&l, lng, sizeof(lng), 0), "");
 		port_len = 0;
 	}
+	/* Known to be an AT command before anything is echoed, typed in one go or a byte at a time. */
+	{
+#define COMING(s) obex_link_at_coming(&l, (const uint8_t *)(s), sizeof(s) - 1)
+		CHECK(COMING("AT\r"));
+		CHECK(COMING("\xFF\x00\x08\xCB" "ATZ\r"));
+		CHECK(COMING("+++at"));
+		CHECK(!COMING("A"));
+		CHECK(!COMING("fw89 fs ls\r"));
+		CHECK(!COMING("help\rAT\r"));
+		CHECK(COMING("AX\bT"));
+		feeds(&l, "A", 0);
+		CHECK(!COMING(""));
+		CHECK(COMING("T"));
+		CHECK(!COMING("\b"));
+		feeds(&l, "T\r", 0);
+		port_len = 0;
+#undef COMING
+	}
 	CHECK_INT(l.mode, OBEX_LINK_AT);
 	obex_link_free(&l);
 	obex_server_free(&s);

@@ -240,6 +240,28 @@ static const char *at_start(const char *line) {
 	return (line[0] == 'A' || line[0] == 'a') && (line[1] == 'T' || line[1] == 't') ? line : NULL;
 }
 
+int obex_link_at_coming(const struct obex_link *l, const uint8_t *p, size_t n) {
+	char line[OBEX_LINE_MAX + 1];
+	size_t len = l->line_len;
+
+	if (l->mode != OBEX_LINK_AT || l->line_over)
+		return 0;
+	memcpy(line, l->line, len);
+	for (size_t i = 0; i < n; i++) {
+		uint8_t c = p[i];
+		if (c == '\r' || c == '\n')
+			break;
+		if (c == 0x08 || c == 0x7F) {
+			if (len)
+				len--;
+		} else if ((c >= 0x20 || c == '\t') && len < OBEX_LINE_MAX) {
+			line[len++] = (char)c;
+		}
+	}
+	line[len] = 0;
+	return at_start(line) != NULL;
+}
+
 /* One byte in AT mode; 1 when a line that is not AT ended (it is in l->line). */
 static int at_byte(struct obex_link *l, uint8_t c) {
 	if (c == '\r' || c == '\n') {

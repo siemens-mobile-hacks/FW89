@@ -292,6 +292,12 @@ static int serve(int timeout_ms) {
 
 		while (g.off < g.len) {
 			const char *line;
+			/* Muted before the link echoes and answers: a log line written between them
+			   would break the tool's dialogue. */
+			if (obex_link_at_coming(&g.link, g.buf + g.off, g.len - g.off)) {
+				g.last_at_ms = now_ms();
+				set_mute(1);
+			}
 			g.off += obex_link_input(&g.link, g.buf + g.off, g.len - g.off, now_ms(), &line);
 			flush_cr();
 			if (line) {
