@@ -120,7 +120,7 @@ class Phone:
         if name not in self.keys:
             return f'no key for {name} on this board'
         start = self.size()
-        hold = LONG_MS if mode == 'long' else SHORT_MS
+        hold = LONG_MS if mode == 'long' else int(mode) if mode.isdigit() else SHORT_MS
         if not emu_ok('key', self.name, f'{self.keys[name]}:{hold}'):
             return f'emu.py key {spec} failed'
         self.releases += 1

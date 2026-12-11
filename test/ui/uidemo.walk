@@ -98,12 +98,11 @@ key soft_right
 key volume_up
 expect uidemo/empty+hud
 shot volume
-key end:long
+key end:2500                  # held in an app: only to idle, as the stock
 expect home
-key end:long
-expect home+poweroff
-shot poweroff
-key soft_left
+key end:1500                  # on the idle screen, shorter than 2 s: nothing
+expect home
+key end:2500                  # 2 s on the idle screen: switch off, no question
 expect home+shutdown
 shot shutdown
 alert shutdown 1               # the first step while audiod stops (T6.4)

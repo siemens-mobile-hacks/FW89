@@ -308,6 +308,12 @@ the memory budget (architecture §6 "UI", §8).
 *Amended 2026-12-10 (owner): in the switcher the left softkey is "Idle" (to the idle screen, the
 apps keep running) and `*` closes the focused app, which the left softkey did before.*
 
+*Amended 2026-12-10 (owner): "Holding the end key for a long time should turn the phone off ...
+Match the stock firmware for this", for the duration. As the stock EL71 (emulator): END held
+2 s on the unlocked idle screen switches off at once, with no question (1.9 s does nothing);
+held in an app it only goes to idle, however long; with the keypad locked it does nothing. The
+power-off dialog of the coordinator's resolution above is gone.*
+
 ## D21. The mockups are approved for version 1
 
 *Owner, 2026-12-06:* the T0.3 mockups (draft 1, https://claude.ai/artifact/SAE2CoPcxzJSTNiCti7ufA)

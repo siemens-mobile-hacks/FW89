@@ -50,9 +50,7 @@ key volume_down               # volume works while locked
 expect home+hud
 key volume_up
 expect home+hud
-key end:long                  # held: the power-off confirmation, also while locked
-expect home+poweroff
-key soft_right                # Cancel: still locked
+key end:2500                  # held while locked: nothing, as the stock
 expect home
 key soft_left
 expect home+lock

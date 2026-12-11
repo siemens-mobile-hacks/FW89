@@ -18,8 +18,9 @@
  *   cfg KEY=VALUE...     fw89 test-cfg
  *   status KEY=VALUE...  fw89 ui-status
  *   alert ARGS...        fw89 ui-alert
- *   key NAME[:long]      a role (soft_left, center, up, end, app_switcher, volume_up, ...) or
- *                        0-9, star, hash; held 120 ms, or 1500 ms with :long, as the emulator does
+ *   key NAME[:long|:MS]  a role (soft_left, center, up, end, app_switcher, volume_up, ...) or
+ *                        0-9, star, hash; held 120 ms, 1500 ms with :long or MS ms, as the
+ *                        emulator does
  *   type DIGITS          one short key per digit
  *   wait MS              time passes (a fifth of it in real time too, for an app's thread)
  *   shot NAME            the screen must equal GOLDENS/<P>NAME.png (--update writes it)
@@ -402,7 +403,11 @@ int main(int argc, char *argv[]) {
 			advance(100);
 		} else if (!strcmp(av[0], "key") && ac == 2) {
 			char *colon = strchr(av[1], ':');
-			bool lng = colon && !strcmp(colon, ":long");
+			uint32_t hold = SHORT_MS;
+			if (colon && !strcmp(colon, ":long"))
+				hold = LONG_MS;
+			else if (colon)
+				hold = (uint32_t)strtoul(colon + 1, NULL, 10);
 			uint8_t role, code;
 			if (colon)
 				*colon = '\0';
@@ -410,7 +415,7 @@ int main(int argc, char *argv[]) {
 				fail(walk, lineno, "unknown key");
 				continue;
 			}
-			press(role, code, lng ? LONG_MS : SHORT_MS);
+			press(role, code, hold);
 		} else if (!strcmp(av[0], "type") && ac == 2) {
 			for (const char *p = av[1]; *p; p++) {
 				char k[2] = {*p, 0};

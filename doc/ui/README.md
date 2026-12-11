@@ -291,8 +291,7 @@ EL71's, as facts from its firmware (the addresses are below, under *Letters*).
 
 | Id | Screen | Keys |
 |---|---|---|
-| `power-off` | Dialog "Switch off? Playback stops and files are saved." Opened by holding END on the idle screen (or while locked) | Left softkey: switch off. Right softkey, END: Cancel |
-| `shutdown` | The boot image, "Switching off…", the current step (Saving files, Stopping audio) | – |
+| `shutdown` | The boot image, "Switching off…", the current step (Saving files, Stopping audio). Shown when END has been held 2 s on the unlocked idle screen; there is no question first. Held anywhere else END only goes to the idle screen (however long), and while the keypad is locked it does nothing: all as the stock EL71 (emulator, 2026-12-10) | – |
 | `charging` | Phone off, charger in: clock, battery with the level in green, percent, "Charging" or "Charged", "Hold ⏻ to switch on" | Hold END: switch on |
 | `low-battery` | Dialog at 10 %: "Battery low. 8 % left. Connect the charger." | Left softkey: OK |
 
@@ -578,8 +577,8 @@ D20 set the rules; these details were left to the mockups and are part of the ap
    the previous app, and the switcher key steps to the next card. The cost is one snapshot per
    running app (see above).
 3. **Back from Now playing returns to Files** when a song was started from Files.
-4. **Holding END with a dialog open cancels the dialog** and then goes to the idle screen. While
-   the keypad is locked, holding END asks to switch off.
+4. **Holding END with a dialog open cancels the dialog** and then goes to the idle screen. Held
+   2 s on the unlocked idle screen it switches off (see Power).
 5. **The date and time editors follow the text-input rule:** the right softkey erases typed
    digits, otherwise goes back. The softkey reads *Back* (not *Cancel*) when there is nothing to
    erase, as D20 says.

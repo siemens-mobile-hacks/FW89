@@ -32,6 +32,10 @@ static struct fw89_app *opening; /* fw89_app_start's caller while the started ap
 static struct held {
 	bool long_seen;
 } held_end, held_hash;
+/* As the stock: END held this long on the unlocked idle screen switches off, with no question;
+   held anywhere else it only goes to idle (doc/ui/README.md, Power). */
+#define END_OFF_MS 2000
+static lv_timer_t *end_off;
 static int last_min = -1;
 
 static void show_front(void);
@@ -939,12 +943,6 @@ static bool sysmodal_key(const struct fw89_key *k) {
 	if (k->type != FW89_KEY_PRESS)
 		return true;
 	switch (ui_sysmodal_get()) {
-		case UI_SYS_POWEROFF:
-			if (k->role == FW89_ROLE_SOFT_LEFT)
-				ui_switch_off();
-			else if (k->role == FW89_ROLE_SOFT_RIGHT || k->role == FW89_ROLE_END)
-				ui_sysmodal_close();
-			break;
 		case UI_SYS_LOW_BATTERY:
 			if (k->role == FW89_ROLE_SOFT_LEFT || k->role == FW89_ROLE_CENTER ||
 			        k->role == FW89_ROLE_SOFT_RIGHT || k->role == FW89_ROLE_END)
@@ -987,13 +985,8 @@ static void end_long(void) {
 	}
 	if (m == UI_SYS_BATTERY_EMPTY || m == UI_SYS_BOOT || m == UI_SYS_SHUTDOWN)
 		return;
-	fw89_screen *f = ui_front();
-	if (ui_status.locked || (f == home_s && f->ov == UI_OV_NONE && m == UI_SYS_NONE)) {
-		sw_open = false;
-		show_front();
-		ui_sysmodal_show(UI_SYS_POWEROFF, 0);
+	if (ui_status.locked || end_off)
 		return;
-	}
 	if (m != UI_SYS_NONE)
 		ui_sysmodal_close();
 	go_idle();
@@ -1029,7 +1022,7 @@ static void dispatch(const struct fw89_key *k) {
 			ui_call_key(k);
 		return;
 	}
-	if (ui_status.locked && ui_sysmodal_get() != UI_SYS_POWEROFF) {
+	if (ui_status.locked) {
 		if (k->code == FW89_KC_HASH && k->type == FW89_KEY_LONG) {
 			ui_status.locked = false;
 			ui_lock_hint_close();
@@ -1066,6 +1059,29 @@ static void dispatch(const struct fw89_key *k) {
 
 /* END and # act on release when not held (a short press) and on the long press: both have a
    long meaning (idle or power-off; lock or the other alphabet). */
+static void end_off_fire(lv_timer_t *t) {
+	(void)t;
+	end_off = NULL;
+	ui_switch_off();
+}
+
+static void end_off_cancel(void) {
+	if (end_off)
+		lv_timer_delete(end_off);
+	end_off = NULL;
+}
+
+static void end_off_arm(void) {
+	fw89_screen *f = ui_front();
+	end_off_cancel();
+	if (ui_status.locked || f != home_s || f->ov != UI_OV_NONE || ui_sysmodal_get() != UI_SYS_NONE ||
+	        sw_open)
+		return;
+	end_off = lv_timer_create(end_off_fire, END_OFF_MS, NULL);
+	lv_timer_set_repeat_count(end_off, 1);
+	lv_timer_set_auto_delete(end_off, true);
+}
+
 static struct held *deferred(const struct fw89_key *k) {
 	if (k->role == FW89_ROLE_END)
 		return &held_end;
@@ -1083,13 +1099,17 @@ void ui_appmgr_key(const struct fw89_key *raw) {
 		switch (raw->type) {
 			case FW89_KEY_PRESS:
 				h->long_seen = false;
-				if (h == &held_hash && ui_status.locked && ui_sysmodal_get() != UI_SYS_POWEROFF)
+				if (h == &held_end)
+					end_off_arm();
+				if (h == &held_hash && ui_status.locked)
 					ui_lock_hint(true);
 				return;
 			case FW89_KEY_LONG:
 				h->long_seen = true;
 				break;
 			case FW89_KEY_RELEASE:
+				if (h == &held_end)
+					end_off_cancel();
 				if (h->long_seen)
 					return;
 				k.type = FW89_KEY_PRESS;
