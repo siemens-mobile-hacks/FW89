@@ -73,6 +73,9 @@ void fw89_app_set_label(fw89_app *app, const char *label);
 const struct fw89_app_def *fw89_app_def(fw89_app *app);
 /* Backing out of the first screen leaves the app running (Music while it plays). */
 void fw89_app_keep_running(fw89_app *app, bool keep);
+/* Keeps the backlight on and the keypad unlocked while on (a video playing): no timeouts until
+   the app turns it off or closes. One app at a time: the last to turn it on holds it. */
+void fw89_app_keep_screen_on(fw89_app *app, bool on);
 /* Closes the app: destroys its screens, then calls its destroy. */
 void fw89_app_close(fw89_app *app);
 

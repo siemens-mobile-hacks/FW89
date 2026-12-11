@@ -20,3 +20,4 @@
 #include <fw89/tls.h>
 #include <fw89/ui.h>
 #include <fw89/version.h>
+#include <fw89/video.h>

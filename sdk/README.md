@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: MIT -->
-# FW89 SDK v0.21
+# FW89 SDK v0.22
 
 The SDK is everything an app in `apps/` may use: the headers in `sdk/include/fw89` and POSIX.
 The build rejects any other include from an app (`tools/check_includes.py`, layer `apps`), so an
@@ -101,6 +101,7 @@ An app may also have a console command of its own for debug builds, `command` in
 | `fs.h` | `/data` and `/card`; an app's files (`fw89_fs_app_path`: `/data/apps/<id>.<name>`), safe replacement (whole or in steps, never half-written after a power cut), opening with recovery; path helpers (join, name, parent, extension, within) |
 | `audio.h` | Playback control on audiod (open, play, pause, stop, seek, state), volume (15 steps on audiod's 0-20), equaliser presets, beeps |
 | `picture.h` | Picture files (JPEG, PNG, GIF, WebP, BMP, WBMP, TGA, PNM, ICO): what a file is (`fw89_picture_probe`, `fw89_picture_name` by extension), and an RGB565 copy that fits a box (`fw89_picture_open`, an animation's next frame `fw89_picture_next`), with progress and cancel; on the app's own thread, not the UI's |
+| `video.h` | Video files (3GP, MP4/M4V/MOV, AVI, FLV, MKV/WebM; H.264, MPEG-4, H.263, MJPEG, VP8 and others, with AAC, MP3, AMR, PCM or ADPCM sound): what a file is (`fw89_video_name`, `fw89_video_probe`), playback with the sound as the clock (`fw89_video_open`, `_play`, `_pause`, `_seek`), the picture as RGB565 fitted to a view, optionally turned (`fw89_video_view`, `fw89_video_frame`), its info and dropped frames |
 | `media.h` | The music library (mediad): views (songs, artists, albums, genres, folders, playlists and their songs, the queue), songs and groups with their tags, covers at the theme's sizes, paths; the queue: play a view from a song, play a file, play/pause, next, previous, jump, enqueue (next or last), remove, clear, shuffle, repeat; what is playing (`fw89_media_now`) |
 | `java.h` | Java: a jar's main class on the phone's CLDC 1.1 VM (`fw89_java_run`, `fw89_java_stop`, `fw89_java_status`), what it printed (`fw89_java_output`); `FW89_EV_JAVA` in `bus.h` (every image, doc/java.md) |
 | `tls.h` | A TLS 1.2/1.3 client for a socket of the app's (`fw89_tls_new`, `fw89_tls_open` in steps until the handshake is done, `fw89_tls_read`, `fw89_tls_write`, `fw89_tls_close`), the certificate verified against the phone's root bundle, the host name and the clock, with the reason when it refused (`fw89_tls_error`, `fw89_tls_error_text`); the bytes it has received so far, for a timeout (`fw89_tls_received`); a root to trust until the next start (`fw89_tls_trust`); random bytes (`fw89_tls_random`). On Mbed TLS, with no thread of its own (doc/browser.md) |
@@ -198,6 +199,10 @@ something, the major; `sdk/README.md` lists what each version added.
   user chooses it, kept over restarts; `FW89_REG_RADIO_OFF`, the registration while it is off.
   `FW89_ICON_AIRPLANE` in `icons.h` (Phosphor's `airplane`), the status bar's sign for it.
 - **0.21** (the CPU's top speed at 52 MHz): `FW89_SYS_CPU_MAX_MHZ` also takes 52 (D65).
+- **0.22** (video, D77): `video.h`: video files played on a thread of the SDK's, the picture
+  copied into the app's RGB565 view and the sound through the phone's audio, in sync.
+  `fw89_app_keep_screen_on` in `app.h`: no backlight or keypad-lock timeouts while an app shows
+  something to watch.
 
 ## The function table
 

@@ -230,6 +230,8 @@ static void deliver(const struct fw89_event *ev) {
 }
 
 void ui_sdk_app_closed(fw89_app *app) {
+	if (ui_power.keeper == app)
+		fw89_app_keep_screen_on(app, false);
 	for (unsigned i = 0; i < SUB_MAX; i++)
 		if (subs[i].fn && subs[i].app == app)
 			memset(&subs[i], 0, sizeof(subs[i]));
@@ -447,11 +449,25 @@ bool ui_power_key(const struct fw89_key *k) {
 	return false;
 }
 
-void ui_power_inhibit(bool on) {
+static void power_inhibit_update(void) {
+	bool on = ui_power.core_inhibit || ui_power.keeper;
 	if (on == ui_power.inhibit)
 		return;
 	ui_power.inhibit = on;
 	powerd_send(POWERD_REQ_INHIBIT, 0, on);
+}
+
+void ui_power_inhibit(bool on) {
+	ui_power.core_inhibit = on;
+	power_inhibit_update();
+}
+
+void fw89_app_keep_screen_on(fw89_app *app, bool on) {
+	if (on)
+		ui_power.keeper = app;
+	else if (ui_power.keeper == app)
+		ui_power.keeper = NULL;
+	power_inhibit_update();
 }
 
 void ui_power_switch_on(void) {

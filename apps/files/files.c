@@ -184,6 +184,8 @@ uint16_t files_icon(const char *name, bool dir) {
 		return FW89_ICON_CARDS;
 	if (fw89_picture_name(name))
 		return FW89_ICON_FILE_IMAGE;
+	if (fw89_video_name(name))
+		return FW89_ICON_PLAY;
 	if (ext_in(name, text, sizeof(text) / sizeof(text[0])))
 		return FW89_ICON_FILE_TEXT;
 	return FW89_ICON_FILE;

@@ -1,0 +1,43 @@
+# SPDX-License-Identifier: MIT
+#
+# The video player (apps/video) on the clips of test/ui/videos (make.py): the host golden test
+# (ctest ui.video.<board>, "{root}" the source tree) opens them paused with the app's console
+# command "ui video cue PATH", so every shot is a still frame ("ui video settle" waits for it);
+# test/emu/video_test.py plays them from Files on the card. Its folder: a-qcif.3gp, b-wide.mp4, c-big.mkv, zz-broken.mp4.
+cfg noanim=1 hold=1 clock=14:41 date=2026-12-11 lang=en theme=dark
+status batt=76 card=1 play=none charging=0 locked=0
+expect home
+ui video cue {root}/test/ui/videos/a-qcif.3gp
+await video/video
+ui video settle
+shot start                                         # the first frame, the time and the pause sign
+ui video seek 2000
+ui video settle
+shot seek                                          # the key frame at 2 s
+key 0                                              # landscape: full screen, turned
+ui video settle
+shot landscape
+key 0
+ui video settle
+key soft_left                                      # Options
+expect video/video+sheet
+shot options
+key soft_right
+key 5                                              # Info
+expect video/video-info
+shot info
+key soft_right
+expect video/video
+key right                                          # next: the H.264 MP4, playing
+ui video pause
+ui video seek 1000
+ui video settle
+shot wide
+key right                                          # next: 2560 x 2048
+wait 500
+shot big
+key right                                          # next: cut short
+wait 500
+shot broken
+key soft_right                                     # Back: the app closes
+expect home

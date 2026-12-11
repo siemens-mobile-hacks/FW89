@@ -242,6 +242,9 @@ void files_open_entry(fw89_screen *s, unsigned row) {
 			fw89_app_start("j2me", p);
 		else
 			files_ask_install(s, p);
+	} else if (fw89_video_name(e->name) || fw89_video_probe(p)) {
+		/* A video, by its extension or its first bytes; Back from the player returns here. */
+		fw89_app_start("video", p);
 	} else if (fw89_picture_name(e->name) ||
 	           fw89_picture_probe(p, &(struct fw89_picture_info){0}) == 0) {
 		/* A picture, by its extension or its first bytes; Back from the viewer returns here. */

@@ -10,7 +10,7 @@
 
 #include <fw89/fw89.h>
 
-#define FW89_API_COUNT 167
+#define FW89_API_COUNT 181
 
 struct fw89_api {
 	unsigned version; /* FW89_API_VERSION */
@@ -182,6 +182,20 @@ struct fw89_api {
 	int (*fw89_picture_next)(struct fw89_picture *p);
 	void (*fw89_picture_close)(struct fw89_picture *p);
 	int (*fw89_telephony_radio)(bool on);
+	void (*fw89_app_keep_screen_on)(fw89_app *app, bool on);
+	bool (*fw89_video_name)(const char *name);
+	bool (*fw89_video_probe)(const char *path);
+	int (*fw89_video_open)(const char *path, fw89_video **out);
+	void (*fw89_video_close)(fw89_video *v);
+	void (*fw89_video_info)(fw89_video *v, struct fw89_video_info *out);
+	void (*fw89_video_view)(fw89_video *v, int box_w, int box_h, int turns, int *w, int *h);
+	int (*fw89_video_play)(fw89_video *v);
+	int (*fw89_video_pause)(fw89_video *v);
+	int (*fw89_video_seek)(fw89_video *v, uint32_t ms);
+	enum fw89_video_state (*fw89_video_state)(fw89_video *v);
+	uint32_t (*fw89_video_position)(fw89_video *v);
+	bool (*fw89_video_frame)(fw89_video *v, uint16_t *px, int stride, uint32_t *seq);
+	void (*fw89_video_stats)(fw89_video *v, struct fw89_video_stats *out);
 };
 
 /* The firmware's table (sdk/src/api_table.c). */
@@ -356,4 +370,18 @@ struct fw89_api {
 		fw89_picture_next, \
 		fw89_picture_close, \
 		fw89_telephony_radio, \
+		fw89_app_keep_screen_on, \
+		fw89_video_name, \
+		fw89_video_probe, \
+		fw89_video_open, \
+		fw89_video_close, \
+		fw89_video_info, \
+		fw89_video_view, \
+		fw89_video_play, \
+		fw89_video_pause, \
+		fw89_video_seek, \
+		fw89_video_state, \
+		fw89_video_position, \
+		fw89_video_frame, \
+		fw89_video_stats, \
 	}

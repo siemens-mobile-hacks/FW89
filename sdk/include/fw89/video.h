@@ -1,0 +1,74 @@
+/* SPDX-License-Identifier: MIT */
+/*
+ * Video files (the Video player; doc/video.md): 3GP, MP4/M4V/MOV, AVI, FLV and MKV/WebM with
+ * H.264 (8-bit), MPEG-4 Part 2 (Xvid, DivX), H.263, Sorenson, DivX 3, MJPEG, VP8 and VP6, and
+ * sound in AAC, MP3, AMR-NB, AMR-WB, PCM or ADPCM (other sound, such as Vorbis, plays silent).
+ *
+ * The picture comes as RGB565 at the size of a view: a box it fits into with its aspect kept,
+ * optionally turned a quarter clockwise (landscape). Decoding runs on a thread of its own; the
+ * sound plays through the phone's audio (the volume is fw89/audio.h's) and is the clock. When
+ * decoding can't keep up, frames are dropped and the sound goes on.
+ *
+ * One video at a time. The calls are for the UI thread and return at once, except
+ * fw89_video_open, which reads the file's headers (up to a second for a long MP4).
+ *
+ * Errors are negative errno values: -ENOENT, -EIO, -EINVAL (damaged, or not a video), -ENOTSUP
+ * (no picture in a codec FW89 decodes), -EFBIG (too large for the memory: "Video too large"),
+ * -ENOMEM, -EBUSY (another video is open).
+ */
+#pragma once
+
+#include <stdbool.h>
+#include <stdint.h>
+
+typedef struct fw89_video fw89_video;
+
+enum fw89_video_state {
+	FW89_VIDEO_PAUSED,
+	FW89_VIDEO_PLAYING,
+	FW89_VIDEO_ENDED,
+	FW89_VIDEO_FAILED, /* a read or decode error stopped it */
+};
+
+struct fw89_video_info {
+	char container[8]; /* "3GP", "MP4", "MOV", "AVI", "FLV", "MKV", "WebM" */
+	char video[12];    /* "H.264", "MPEG-4", "H.263", "Sorenson", "DivX 3", "MJPEG", "VP8", ... */
+	char audio[12];    /* "AAC", "MP3", "AMR-NB", ...; "" without sound */
+	int w, h;          /* the picture's size in the file */
+	uint32_t fps_x100; /* frames per second times 100; 0 when unknown */
+	uint32_t video_bps, audio_bps; /* bits per second; 0 when unknown */
+	uint32_t duration_ms;          /* 0 when unknown */
+	uint32_t audio_rate;
+	uint8_t audio_channels;
+	bool sound;   /* the sound plays (false: none, or a codec not decoded) */
+	bool reduced; /* decoded at half or a quarter size: larger than the screen shows */
+};
+
+struct fw89_video_stats {
+	uint32_t shown;   /* frames shown */
+	uint32_t dropped; /* frames decoded too late to show, and frames skipped undecoded */
+};
+
+/* A name with a video extension: .3gp .3g2 .3gpp .mp4 .m4v .mov .avi .flv .f4v .mkv .webm. */
+bool fw89_video_name(const char *name);
+/* The file starts like a video (MP4/3GP/MOV, AVI, FLV, Matroska); MP4 music (M4A) does not. */
+bool fw89_video_probe(const char *path);
+
+/* Opens a file, paused at its start. */
+int fw89_video_open(const char *path, fw89_video **out);
+void fw89_video_close(fw89_video *v);
+void fw89_video_info(fw89_video *v, struct fw89_video_info *out);
+/* The box the picture fits into and turns (0, or 1: a quarter clockwise); *w and *h get the
+   picture's size, which fw89_video_frame fills from then on. */
+void fw89_video_view(fw89_video *v, int box_w, int box_h, int turns, int *w, int *h);
+int fw89_video_play(fw89_video *v);
+int fw89_video_pause(fw89_video *v);
+/* To the key frame at or before ms. */
+int fw89_video_seek(fw89_video *v, uint32_t ms);
+enum fw89_video_state fw89_video_state(fw89_video *v);
+uint32_t fw89_video_position(fw89_video *v);
+/* Copies the newest picture into px (the view's size, stride pixels a line) when it isn't
+   picture *seq, and updates *seq: true when it copied. Poll it from a timer (20 ms) and redraw
+   the image element when it returns true. */
+bool fw89_video_frame(fw89_video *v, uint16_t *px, int stride, uint32_t *seq);
+void fw89_video_stats(fw89_video *v, struct fw89_video_stats *out);

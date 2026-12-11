@@ -468,7 +468,9 @@ struct ui_power {
 	bool dark;          /* the backlight is off: the next key press only lights it */
 	bool charge_mode;   /* started by the charger: the charging screen until END is held */
 	bool batt_override; /* "ui-status batt= / charging=" set: powerd's battery is ignored (tests) */
-	bool inhibit;       /* sent to powerd: no timeouts (test hold, ui-pause) */
+	bool inhibit;       /* sent to powerd: no timeouts (test hold, ui-pause, an app's keep) */
+	bool core_inhibit;  /* the core's own reason (ui_power_inhibit) */
+	fw89_app *keeper;   /* the app keeping the screen on (fw89_app_keep_screen_on) */
 	bool swallow;       /* the rest of a key that woke the screen */
 	uint8_t swallow_code;
 	uint16_t mv;
@@ -480,6 +482,7 @@ struct ui_power {
 extern struct ui_power ui_power;
 /* A key: tells powerd, returns false if it only woke the screen. */
 bool ui_power_key(const struct fw89_key *k);
+/* The core's reason for no timeouts; an app's fw89_app_keep_screen_on adds to it. */
 void ui_power_inhibit(bool on);
 /* Charging screen, END held: asks powerd for the normal start. */
 void ui_power_switch_on(void);

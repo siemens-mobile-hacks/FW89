@@ -1,0 +1,130 @@
+/* SPDX-License-Identifier: MIT */
+/* fw89/video.h on services/video's engine (video/video.h); its sound goes through the UI's bus
+   endpoint (sdk_port_bus()). */
+#include <errno.h>
+#include <fcntl.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+
+#include <fw89/ui.h>
+#include <fw89/video.h>
+#include <video/video.h>
+
+#include "sdk_port.h"
+
+_Static_assert((int)FW89_VIDEO_PAUSED == (int)VIDEO_PAUSED &&
+                       (int)FW89_VIDEO_PLAYING == (int)VIDEO_PLAYING &&
+                       (int)FW89_VIDEO_ENDED == (int)VIDEO_ENDED &&
+                       (int)FW89_VIDEO_FAILED == (int)VIDEO_FAILED,
+        "fw89/video.h follows video/video.h");
+
+struct fw89_video {
+	struct video *v;
+};
+
+static bool open_one;
+
+bool fw89_video_name(const char *name) {
+	return video_name(name);
+}
+
+bool fw89_video_probe(const char *path) {
+	uint8_t head[16];
+	int fd = open(path, O_RDONLY);
+
+	if (fd < 0)
+		return false;
+	ssize_t n = read(fd, head, sizeof(head));
+	close(fd);
+	return n > 0 && video_magic(head, (size_t)n);
+}
+
+int fw89_video_open(const char *path, fw89_video **out) {
+	struct video_config cfg = {0};
+	int err;
+
+	*out = NULL;
+	if (!path || !*path)
+		return -EINVAL;
+	if (open_one)
+		return -EBUSY;
+	fw89_video *w = calloc(1, sizeof(*w));
+	if (!w)
+		return -ENOMEM;
+	cfg.bus = sdk_port_bus();
+	cfg.screen_w = fw89_ui_size(FW89_SIZE_SCREEN_W);
+	cfg.screen_h = fw89_ui_size(FW89_SIZE_SCREEN_H);
+	err = video_open(path, &cfg, &w->v);
+	if (err) {
+		free(w);
+		return err;
+	}
+	open_one = true;
+	*out = w;
+	return 0;
+}
+
+void fw89_video_close(fw89_video *w) {
+	if (!w)
+		return;
+	video_close(w->v);
+	free(w);
+	open_one = false;
+}
+
+void fw89_video_info(fw89_video *w, struct fw89_video_info *out) {
+	struct video_info in;
+
+	video_get_info(w->v, &in);
+	memset(out, 0, sizeof(*out));
+	memcpy(out->container, in.container, sizeof(out->container));
+	memcpy(out->video, in.video, sizeof(out->video));
+	memcpy(out->audio, in.audio, sizeof(out->audio));
+	out->w = in.w;
+	out->h = in.h;
+	out->fps_x100 = in.fps_x100;
+	out->video_bps = in.video_bps;
+	out->audio_bps = in.audio_bps;
+	out->duration_ms = in.duration_ms;
+	out->audio_rate = in.audio_rate;
+	out->audio_channels = in.audio_channels;
+	out->sound = in.sound;
+	out->reduced = in.lowres > 0;
+}
+
+void fw89_video_view(fw89_video *w, int box_w, int box_h, int turns, int *pw, int *ph) {
+	video_set_view(w->v, box_w, box_h, turns, pw, ph);
+}
+
+int fw89_video_play(fw89_video *w) {
+	return video_play(w->v);
+}
+
+int fw89_video_pause(fw89_video *w) {
+	return video_pause(w->v);
+}
+
+int fw89_video_seek(fw89_video *w, uint32_t ms) {
+	return video_seek(w->v, ms);
+}
+
+enum fw89_video_state fw89_video_state(fw89_video *w) {
+	return (enum fw89_video_state)video_state(w->v);
+}
+
+uint32_t fw89_video_position(fw89_video *w) {
+	return video_position(w->v);
+}
+
+bool fw89_video_frame(fw89_video *w, uint16_t *px, int stride, uint32_t *seq) {
+	return video_frame(w->v, px, stride, seq) > 0;
+}
+
+void fw89_video_stats(fw89_video *w, struct fw89_video_stats *out) {
+	struct video_stats st;
+
+	video_get_stats(w->v, &st);
+	out->shown = st.shown;
+	out->dropped = st.dropped + st.skipped;
+}
