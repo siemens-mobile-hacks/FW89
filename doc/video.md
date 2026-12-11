@@ -1,6 +1,6 @@
 # Video
 
-The video player (D77): `apps/video` on the SDK's `fw89/video.h` (0.21), which wraps
+The video player (D77): `apps/video` on the SDK's `fw89/video.h` (0.22), which wraps
 `services/video`'s engine on FFmpeg 9.1 (`third_party/ffmpeg`). Files opens videos in it; the
 screens are in [ui/README.md](ui/README.md), "Video". The survey that chose FFmpeg is
 [spikes/S-video-decoders.md](spikes/S-video-decoders.md).

@@ -2067,7 +2067,7 @@ VP8, and AMR-NB, AAC, MP3 and PCM/ADPCM sound. Details: [video.md](video.md).
   (test/emu/video_test.py): a 240 x 180 H.264 clip at 15 frames/s shows every frame, the
   picture 13-19 ms after the sound on the EL71 and 3-9 ms on the S75; a 480 x 360 H.264 one at
   30 frames/s shows 4-5 of its 240 frames, its sound without a gap.
-- **The SDK (0.21)** gets `fw89/video.h` and `fw89_app_keep_screen_on` (no backlight or
+- **The SDK (0.22)** gets `fw89/video.h` and `fw89_app_keep_screen_on` (no backlight or
   keypad-lock timeouts while a video plays). An incoming or outgoing call pauses the video.
 - **Not done: a CPU governor request (D70).** A minimum-level client for the player needs
   `platform/cpu`, which this work didn't touch; while a video plays the CPU is rarely idle, and
