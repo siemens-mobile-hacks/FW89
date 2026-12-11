@@ -41,8 +41,9 @@ for every second one, `—` for none.
   1.268 s (EL71), 1.105 s (S75), 1.106 s (S68). Nothing more to 0x08 or 0x0B in the 60 s. The
   EL71 run again with `--gsm off` (no network) wrote the same values at the same times: the
   stock turns the rails on at start whether or not it finds a network. The SIM's supply is
-  SUPPLY_ENABLE_1's VSIMREGA and VSIMREGB (0x0D, from boot); nothing else is written for the
-  card.
+  SUPPLY_ENABLE_1 bit 4 (the bsp's `VAUDREGA_EN`), 0x0D → 0x1D at the card's activation and back
+  at its deactivation, with SUPPLY_MODE bit 1 ([sim.md](sim.md) facts 1–4; corrected
+  2026-12-11: earlier this said bits 2 and 3, and 0x1D was read as "audio regulator A on").
 - Values marked in the Source column come from earlier traces in [dsp-audio-el71.md](dsp-audio-el71.md)
   and [dsp-audio-s75.md](dsp-audio-s75.md) (their "How the traces were made").
 
@@ -52,7 +53,7 @@ for every second one, `—` for none.
 |---|---|---|---|---|---|
 | 0x03 | IRQ_MASK_1 | 0A | 0A | 0A | boot; S-S75, S-EL71 |
 | 0x04 | IRQ_MASK_2 | 40 | 40 | 40 | boot |
-| 0x06 | SUPPLY_ENABLE_1 | 0D, 1D | 0D, 1D | 0D, 1D | boot 0D then 1D (audio regulator A on); switch-off 0D |
+| 0x06 | SUPPLY_ENABLE_1 | 0D, 1D | 0D, 1D | 0D, 1D | boot 0D, then 1D at the SIM's activation (bit 4 is the card's supply, [sim.md](sim.md)), 0D at its deactivation and at switch-off |
 | 0x07 | — | 09 | 09 | 09 | boot |
 | 0x08 | RF_ENABLE | 00, 01, 03 | 01, 03 | 00, 01, 03 | boot: S75, S68 00; the radio's start 01 (VRF1) then 03 (VRF1, VRF2), with or without a network (S-RF) |
 | 0x09 | — | FF | — | FF | boot |
