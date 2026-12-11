@@ -247,7 +247,7 @@ osmo_lib(osmo_gprs_sm "${gprs}/src/sm" misc.c sm.c sm_ms_fsm.c sm_pdu.c sm_prim.
 target_link_libraries(osmo_gprs_sm PUBLIC osmo_gprs_common osmo_gsm)
 
 # --- layer23 (GPL-2.0-or-later; modem/ and a few files AGPL-3.0-or-later) ---------------------
-set(l23_common_src apn.c apn_fsm.c gps.c l1ctl.c l1ctl_lapdm_glue.c logging.c ms.c networks.c
+set(l23_common_src apn.c apn_fsm.c gps.c l1ctl_lapdm_glue.c logging.c ms.c networks.c
 	sap_fsm.c sap_proto.c sap_interface.c settings.c sim.c subscriber.c sysinfo.c
 	utils.c vty.c)
 if(NOT OSMO_PORT STREQUAL "nuttx")
@@ -271,6 +271,22 @@ add_custom_command(OUTPUT "${support_patched_file}"
 		apply -p2 "${support_patch}"
 	DEPENDS "${l23}/src/common/support.c" "${support_patch}" VERBATIM)
 target_sources(l23_common PRIVATE "${support_patched_file}")
+# l1ctl.c likewise (patches/l1ctl-fbsb-fail-info.patch: a cell search that finds nothing is
+# logged at info, not as an error).
+set(l1ctl_patch "${CMAKE_CURRENT_LIST_DIR}/patches/l1ctl-fbsb-fail-info.patch")
+set(l1ctl_patched "${gen}/patched-l1ctl")
+set(l1ctl_patched_file "${l1ctl_patched}/src/host/layer23/src/common/l1ctl.c")
+add_custom_command(OUTPUT "${l1ctl_patched_file}"
+	COMMAND ${CMAKE_COMMAND} -E remove_directory "${l1ctl_patched}"
+	COMMAND ${CMAKE_COMMAND} -E make_directory "${l1ctl_patched}/src/host/layer23/src/common"
+	COMMAND ${CMAKE_COMMAND} -E copy "${l23}/src/common/l1ctl.c"
+		"${l1ctl_patched}/src/host/layer23/src/common"
+	COMMAND ${CMAKE_COMMAND} -E env "GIT_CEILING_DIRECTORIES=${gen}" git -C "${l1ctl_patched}"
+		apply -p2 --check "${l1ctl_patch}"
+	COMMAND ${CMAKE_COMMAND} -E env "GIT_CEILING_DIRECTORIES=${gen}" git -C "${l1ctl_patched}"
+		apply -p2 "${l1ctl_patch}"
+	DEPENDS "${l23}/src/common/l1ctl.c" "${l1ctl_patch}" VERBATIM)
+target_sources(l23_common PRIVATE "${l1ctl_patched_file}")
 target_include_directories(l23_common PUBLIC "${l23}/include")
 target_link_libraries(l23_common PUBLIC osmo_vty osmo_gsm osmo_gprs_rlcmac osmo_gprs_llc
 	osmo_gprs_sndcp)
