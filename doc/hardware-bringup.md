@@ -458,6 +458,7 @@ where it is watched. No calls, not even emergency calls, in RAM boot.
    | `... Done reading SIM card (IMSI=<imsi> ...)` | the SIM was read | Osmocom `layer23/src/common/subscriber.c` |
    | `telephony: searching - signal 0` | looking for the network | `status.c:80` |
    | `telephony: fbsb <arfcn> ... outcome=0` | a cell's FCCH and SCH found (debug lines, several are normal); a search that finds nothing is printed only for the first channel of a sweep | `l1.c` |
+   | `telephony: pm scan <n> channels=<n> rxlev min=<n> max=<n> top <arfcn>/<rxlev> ...` | one line per power scan (debug builds): the strongest channels; all near the minimum means no signal reaches the receiver | `l1.c` |
    | `telephony: fbsb sweep <n> searches=<n> found=<n> notfound=<n> badsch=<n> timeout=<n> arfcns=<a>..<b>` | one line per sweep of the cell search (debug builds): what the channels' searches ended in | `l1.c` |
    | `telephony: unregistered <network> signal <1-4>` | **cell found**, its system information read, camped without registering | `status.c:80` |
    | `telephony: l1 receive only: request 4 refused` | the GPRS attach's access burst, refused by layer 1: expected | `l1.c:449` |

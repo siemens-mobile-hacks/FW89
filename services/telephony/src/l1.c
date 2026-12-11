@@ -26,6 +26,8 @@
  *              bad=<n> ta=<n> fn=<n>
  *   (debug) telephony: fbsb <arfcn> fn=<n> result=<n> try=<n> ... per try of a search that found
  *              a cell or began a sweep, and telephony: fbsb sweep ... per sweep (fbsb_sweep())
+ *   (debug) telephony: pm scan <n> channels=<n> rxlev min=<n> max=<n> top <arfcn>/<rxlev> x3,
+ *              per power scan (pm_levels_summary())
  */
 #include <arpa/inet.h>
 #include <errno.h>
@@ -205,6 +207,55 @@ static void replay_bcch(uint32_t fn) {
 
 #ifdef FW89_DEBUG
 /*
+ * A power scan's levels, for a hardware log (whether any signal reaches the receiver):
+ *   telephony: pm scan <n> channels=<n> rxlev min=<n> max=<n> top <arfcn>/<rxlev> x3
+ */
+static uint32_t pm_scans;
+static struct {
+	uint32_t channels;
+	uint8_t min, max, n_top;
+	uint16_t top_arfcn[3];
+	uint8_t top_rxlev[3];
+} pm_levels;
+
+static void pm_levels_add(uint16_t arfcn, uint8_t rxlev) {
+	unsigned int i;
+
+	if (pm_levels.channels == 0) {
+		memset(&pm_levels, 0, sizeof(pm_levels));
+		pm_levels.min = 0xFF;
+	}
+	pm_levels.channels++;
+	if (rxlev < pm_levels.min)
+		pm_levels.min = rxlev;
+	if (rxlev > pm_levels.max)
+		pm_levels.max = rxlev;
+	for (i = 0; i < pm_levels.n_top && rxlev <= pm_levels.top_rxlev[i]; i++)
+		;
+	if (i == 3u)
+		return;
+	if (pm_levels.n_top < 3u)
+		pm_levels.n_top++;
+	for (unsigned int j = pm_levels.n_top - 1u; j > i; j--) {
+		pm_levels.top_arfcn[j] = pm_levels.top_arfcn[j - 1];
+		pm_levels.top_rxlev[j] = pm_levels.top_rxlev[j - 1];
+	}
+	pm_levels.top_arfcn[i] = arfcn;
+	pm_levels.top_rxlev[i] = rxlev;
+}
+
+static void pm_levels_summary(void) {
+	if (pm_levels.channels == 0)
+		return;
+	pm_scans++;
+	printf("telephony: pm scan %u channels=%u rxlev min=%u max=%u top %u/%u %u/%u %u/%u\n",
+	       (unsigned)pm_scans, (unsigned)pm_levels.channels, pm_levels.min, pm_levels.max,
+	       pm_levels.top_arfcn[0], pm_levels.top_rxlev[0], pm_levels.top_arfcn[1], pm_levels.top_rxlev[1],
+	       pm_levels.top_arfcn[2], pm_levels.top_rxlev[2]);
+	pm_levels.channels = 0;
+}
+
+/*
  * The cell searches of one sweep (until a channel comes again), summarised in one line:
  *   telephony: fbsb sweep <n> searches=<n> found=<n> notfound=<n> badsch=<n> timeout=<n>
  *              arfcns=<first>..<last>
@@ -327,9 +378,16 @@ static void on_ind(void *ctx, const struct gsm_l1_msg *ind) {
 
 			pm.band_arfcn = htons(band_arfcn_of(ind->pm_ind.m[i].c.band, ind->pm_ind.m[i].c.arfcn));
 			pm.pm[0] = pm.pm[1] = ind->pm_ind.m[i].rxlev;
+#ifdef FW89_DEBUG
+			pm_levels_add(ind->pm_ind.m[i].c.arfcn, ind->pm_ind.m[i].rxlev);
+#endif
 			send_l23(L1CTL_PM_CONF, pm_parts == 0 && (ind->flags & GSM_L1_F_LAST) &&
 			         i + 1u == ind->pm_ind.n ? L1CTL_F_DONE : 0, &pm, sizeof(pm));
 		}
+#ifdef FW89_DEBUG
+		if (pm_parts == 0 && (ind->flags & GSM_L1_F_LAST))
+			pm_levels_summary();
+#endif
 		break;
 	case GSM_L1_FBSB_CONF:
 		send_fbsb_conf(&ind->fbsb_conf.cell, ind->fbsb_conf.bsic, ind->fbsb_conf.fn,
