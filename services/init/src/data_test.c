@@ -390,6 +390,7 @@ static int df(const char *path) {
 		return fail("statfs");
 	printf("fs: df blocks %lu used %lu bsize %lu\n", (unsigned long)st.f_blocks,
 	        (unsigned long)(st.f_blocks - st.f_bfree), (unsigned long)st.f_bsize);
+	printf("fs: df avail %lu\n", (unsigned long)st.f_bavail);
 	return 0;
 }
 

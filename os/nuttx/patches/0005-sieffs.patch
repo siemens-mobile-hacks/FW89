@@ -176,7 +176,7 @@ new file mode 100644
 index 0000000000..11d82ac497
 --- /dev/null
 +++ b/fs/sieffs/sieffs_vfs.c
-@@ -0,0 +1,1405 @@
+@@ -0,0 +1,1418 @@
 +/****************************************************************************
 + * fs/sieffs/sieffs_vfs.c
 + *
@@ -250,6 +250,13 @@ index 0000000000..11d82ac497
 +#define SIEFFS_MAGIC 0x53494546   /* "SIEF" */
 +
 +#define SIEFFS_MIN(a, b) ((a) < (b) ? (a) : (b))
++
++/* An MTD that keeps the changes in RAM (FW89's RAM boot, D68) answers with the
++ * bytes it can still take, a uint32_t: f_bavail is no more than that. The same
++ * number is in FW89's os/nuttx/boards/pmb887x/src/fw89_data.c.
++ */
++
++#define SIEFFS_MTDIOC_ROOM _MTDIOC(0x00f0)
 +
 +/* The largest program this file makes for the MTD: a record of the largest
 + * size the driver writes, and the program unit around it.
@@ -1420,6 +1427,7 @@ index 0000000000..11d82ac497
 +  FAR struct sieffs_mountpt_s *fs = mountpt->i_private;
 +  uint32_t total;
 +  uint32_t freeb;
++  uint32_t room;
 +  int ret;
 +
 +  ret = nxmutex_lock(&fs->lock);
@@ -1437,6 +1445,11 @@ index 0000000000..11d82ac497
 +  buf->f_blocks  = total / buf->f_bsize;
 +  buf->f_bfree   = freeb / buf->f_bsize;
 +  buf->f_bavail  = buf->f_bfree;
++  if (MTD_IOCTL(fs->mtd, SIEFFS_MTDIOC_ROOM, (unsigned long)&room) == OK)
++    {
++      buf->f_bavail = SIEFFS_MIN(buf->f_bavail, room / buf->f_bsize);
++    }
++
 +  buf->f_namelen = SIEFFS_NAME_MAX;
 +  return OK;
 +}

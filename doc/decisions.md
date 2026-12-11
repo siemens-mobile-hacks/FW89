@@ -1444,20 +1444,22 @@ MIDlet ran (`NoClassDefFoundError: fw89/midp/Midp`). The numbers are in
   javad makes `/data/java/rms` when a MIDlet starts. Console: `rom: /rom romfs, <k> KiB`,
   `fw89_main: midp <k> KiB in /rom`.
 - **The RAM for changes is the heap, taken as it is needed:** a block's copy is allocated when
-  the block first changes, and only while the heap's largest free block keeps
-  `CONFIG_FW89_RAMBOOT_DATA_KEEP` (1 MiB) beside it. There is no pool sized at mount any more
-  (`CONFIG_FW89_RAMBOOT_DATA_SIZE` is gone): what no copy takes stays free for FW89 and for a
-  MIDlet's 6 MiB Java heap (e94dba2), which a fixed pool could not leave on the EL71 (a 3 MiB
-  pool left 5.5 MB; "Could not allocate VM heap"). Copies and a MIDlet share the RAM: whichever
-  comes first gets it. On the nearly full test volumes a start takes 2 to 3 copies, and with a
-  game running 1.7 MB (S75) and 0.6 MB (EL71) of heap are still free. An owner can then copy
-  777 KiB (S75) or 512 KiB (EL71) onto such a volume before `ENOMEM`; on a volume with room the
-  same RAM holds several MB.
+  the block first changes, while the heap's largest free block keeps
+  `CONFIG_FW89_RAMBOOT_DATA_KEEP` (4 MiB: a MIDlet's least heap of 3 MiB, the 512 KiB the VM
+  keeps beside it, a margin) beside it; past that from `CONFIG_FW89_RAMBOOT_DATA_RESERVE`
+  (1 MiB set aside at mount, for a running MIDlet's saves). There is no pool sized at mount any
+  more (`CONFIG_FW89_RAMBOOT_DATA_SIZE` is gone): a fixed pool could not leave a MIDlet's 6 MiB
+  heap (e94dba2) on the EL71 and was smaller than the owner's 3.5 MB OBEX push. After the start
+  a MIDlet gets 6 MiB on the S75 and 5 MiB on the EL71 (0050df5 probes 6 down to 3); copies
+  never take it below 3 MiB. `statfs`'s `f_bavail` is no more than three quarters of the copies
+  still to be had, for writers that know a file's size. The EL71 still cannot take a 3.5 MB file
+  in a RAM boot with the 3 MiB floor kept.
 - **A write past that RAM fails with `ENOMEM`**, not `EIO`: the sieffs glue (patch 0005) notes
   the MTD's `ENOSPC` and reports the driver's I/O error as `ENOMEM`; `ENOSPC` still means the
   volume is full. **SDK 0.12** says so in `fw89/fs.h`, and Files shows "The RAM that keeps
   changes to the phone's memory in a RAM boot is full. They are gone at switch-off." for it.
-- **Not done:** the MIDlet heap is left at 6 MiB. The other writers of a start stay where their roles put them (`/data/settings`,
+- **Not done:** sieffs leaves the records of a new file whose write was refused, with no name,
+  until the next mount (reported, [ramboot.md](ramboot.md)). The other writers of a start stay where their roles put them (`/data/settings`,
   `/data/cache/mediad`, `/data/telephony`): they cost 1 to 3 blocks. Copy-on-write of 1 KiB
   pages instead of whole blocks would save only 20 to 25 % on a nearly full volume, where the
   reclaims' moves dominate, and was left out.

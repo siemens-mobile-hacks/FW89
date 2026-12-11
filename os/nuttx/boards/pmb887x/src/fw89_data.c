@@ -11,9 +11,11 @@
  * A RAM-boot image (CONFIG_FW89_RAMBOOT) never writes the flash (D38) and sends it no command:
  * its MTD reads the region where the flash is mapped, and an erase block it changes is copied
  * into RAM first and changed there. A copy is taken from the heap when its block first changes,
- * and only while the heap keeps CONFIG_FW89_RAMBOOT_DATA_KEEP free beside it, so what no copy
- * uses stays free for the rest of FW89, a MIDlet's heap included; past that a program or erase
- * fails with ENOSPC, which sieffs reports to the writer as ENOMEM (fw89/fs.h). Mounted
+ * while the heap keeps CONFIG_FW89_RAMBOOT_DATA_KEEP free beside it, so what no copy uses stays
+ * free for the rest of FW89 and a MIDlet's heap; past that it is one of the
+ * CONFIG_FW89_RAMBOOT_DATA_RESERVE set aside at mount, for a running MIDlet's saves. Past those
+ * a program or erase fails with ENOSPC, which sieffs reports to the writer as ENOMEM
+ * (fw89/fs.h). Mounted
  * on it are the phone's own three partitions, where the stock firmware keeps them: /data is
  * FFS_0, /cache FFS_1 and /config FFS_2. Nothing is formatted; a partition that is not there
  * mounts empty and read only. The changes last until the next start.
@@ -47,12 +49,18 @@
 #include <board.h>
 
 #define COW_BLOCKS (FW89_FLASH_DATA_SIZE / FW89_FLASH_BLOCK)
+/* What a new file may still take, for statfs's f_bavail: SIEFFS_MTDIOC_ROOM of
+ * os/nuttx/patches/0005-sieffs.patch. A file costs more copies than its size (an EL71's 3.4 MiB
+ * file took more than 4 MiB on the stock volume), so three quarters of the copies still to be
+ * had: an estimate, a nearly full volume costs far more. */
+#define COW_MTDIOC_ROOM _MTDIOC(0x00f0)
 
 struct cow_mtd {
 	struct mtd_dev_s mtd;
 	mutex_t lock;
-	uint16_t used;
+	uint16_t used, spares;
 	uint8_t *copy[COW_BLOCKS]; /* NULL: the flash's own */
+	uint8_t *spare[CONFIG_FW89_RAMBOOT_DATA_RESERVE / FW89_FLASH_BLOCK + 1];
 };
 
 static struct cow_mtd g_cow;
@@ -74,6 +82,8 @@ static uint8_t *cow_block(struct cow_mtd *c, uint32_t block, bool copy) {
 	if (c->copy[block])
 		return c->copy[block];
 	uint8_t *b = cow_room() >= FW89_FLASH_BLOCK ? kmm_malloc(FW89_FLASH_BLOCK) : NULL;
+	if (!b && c->spares)
+		b = c->spare[--c->spares];
 	if (!b) {
 		syslog(LOG_WARNING, "data: RAM for changes full (%u blocks), block %lu refused\n",
 		        (unsigned int)c->used, (unsigned long)block);
@@ -178,6 +188,14 @@ static int cow_ioctl(struct mtd_dev_s *dev, int cmd, unsigned long arg) {
 		case MTDIOC_ERASESTATE:
 			*(uint8_t *)arg = 0xFF;
 			return OK;
+		case COW_MTDIOC_ROOM: {
+			struct cow_mtd *c = (struct cow_mtd *)dev;
+			nxmutex_lock(&c->lock);
+			*(uint32_t *)arg =
+			        (uint32_t)(cow_room() / FW89_FLASH_BLOCK + c->spares) * FW89_FLASH_BLOCK / 4 * 3;
+			nxmutex_unlock(&c->lock);
+			return OK;
+		}
 		default:
 			return -ENOTTY;
 	}
@@ -186,6 +204,14 @@ static int cow_ioctl(struct mtd_dev_s *dev, int cmd, unsigned long arg) {
 static struct mtd_dev_s *data_mtd(void) {
 	struct cow_mtd *c = &g_cow;
 
+	while (c->spares < CONFIG_FW89_RAMBOOT_DATA_RESERVE / FW89_FLASH_BLOCK) {
+		uint8_t *b = kmm_malloc(FW89_FLASH_BLOCK);
+		if (!b) {
+			syslog(LOG_ERR, "data: FAIL ram %d\n", -ENOMEM);
+			return NULL;
+		}
+		c->spare[c->spares++] = b;
+	}
 	nxmutex_init(&c->lock);
 	c->mtd.erase = cow_erase;
 	c->mtd.bread = cow_bread;
@@ -372,7 +398,7 @@ int fw89_data_mount(void) {
 	}
 	if (!failed)
 		syslog(LOG_INFO, "data: /data /cache /config the phone's FFS, up to %u KiB of RAM for changes\n",
-		        (unsigned int)((cow_room() + g_cow.used * FW89_FLASH_BLOCK) >> 10));
+		        (unsigned int)((cow_room() + (g_cow.used + g_cow.spares) * FW89_FLASH_BLOCK) >> 10));
 	return failed;
 #else
 	/* One volume over the whole region, in the phone's layout; a region without a volume is
