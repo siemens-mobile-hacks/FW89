@@ -1028,6 +1028,12 @@ it must read GPIO3's pin function back again.
   EL71 only: the S75 keeps dr_flac until dsp facts 19/20 are checked on it.
 - Budget: 897 of 1378 free P-RAM words (481 left), D:0080–3A7F, shared RAM 0x380–0x57F per slice;
   commands 53/54 on pipe 0, the DSP signals on line 2. 6.5 % of the DSP for CD stereo, 10 % worst.
+  *Amended 2026-12-11 (coordinator, from b088f76, b978f6d, c25dc49): with GSM layer 1 on the same
+  DSP since D66, FLAC uses D:0A00–2A5F (frames streamed through a window at D:1C00–2A5F) and
+  shared RAM 0x380–0x55F, its commands go on pipe 1 (one owner per pipe), and it refuses frames
+  while a traffic channel claims its XRAM (`dsp_xram_claim()`); dr_flac decodes those.
+  [audiod-decoders.md](audiod-decoders.md) and [hw/dsp-memory-map.md](hw/dsp-memory-map.md) fact 26
+  have the details.*
 - A DSP command blocks the stock PCM interrupt (dsp-boot fact 16): slices are 128 samples
   (0.21 ms per command); 384 broke the stock player's output. Tune on an EL71 (S0.3 suggested ~64
   for a voice-call margin).
