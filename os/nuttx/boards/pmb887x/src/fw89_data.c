@@ -225,6 +225,8 @@ static int mount_stock(void) {
 #endif
 
 int fw89_data_mount(void) {
+	if (nx_mount(NULL, "/tmp", "tmpfs", 0, NULL) < 0)
+		syslog(LOG_ERR, "data: FAIL mount /tmp\n");
 	struct mtd_dev_s *mtd = data_mtd();
 
 	if (!mtd)

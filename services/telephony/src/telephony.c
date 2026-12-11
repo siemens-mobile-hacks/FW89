@@ -59,6 +59,9 @@
 int osmo_both_main(int argc, char **argv);
 
 #define CONFIG "/data/telephony/" APP ".cfg"
+/* Where the configuration goes when /data is read-only (an S75 whose flash FW89 can't write). */
+#define CONFIG_TMP "/tmp/" APP ".cfg"
+static const char *config_path = CONFIG;
 #define STACK_SIZE 16384
 /* Above the UI (100) and the apps: the stack answers a block's request within ten frames (46 ms),
  * and a page's rendering or a TLS handshake in an app must not take that time from it (traced:
@@ -101,12 +104,12 @@ static const char DEFAULT_CONFIG[] =
 #endif
 	" no shutdown\n";
 
-static int write_default_config(void) {
+static int write_default_config(const char *path) {
 	int fd, ret;
 
-	if (mkdir("/data/telephony", 0755) != 0 && errno != EEXIST)
+	if (!strcmp(path, CONFIG) && mkdir("/data/telephony", 0755) != 0 && errno != EEXIST)
 		return -errno;
-	fd = open(CONFIG, O_WRONLY | O_CREAT | O_EXCL, 0644);
+	fd = open(path, O_WRONLY | O_CREAT | O_EXCL, 0644);
 	if (fd < 0)
 		return -errno;
 	const char *text = DEFAULT_CONFIG;
@@ -136,7 +139,7 @@ static _Noreturn void app_exited(int status) {
 }
 
 static void *stack_thread(void *arg) {
-	char *argv[8] = {APP, "-c", CONFIG};
+	char *argv[8] = {APP, "-c", (char *)config_path};
 	int argc = 3;
 
 	(void)arg;
@@ -309,9 +312,13 @@ int telephony_start(void) {
 	}
 	/* Only the app reads the configuration, so a read-only /data stops nothing before this. */
 	if (access(CONFIG, R_OK) != 0) {
-		ret = errno == ENOENT ? write_default_config() : -errno;
+		ret = errno == ENOENT ? write_default_config(CONFIG) : -errno;
+		if (ret == -EROFS) {
+			config_path = CONFIG_TMP;
+			ret = access(CONFIG_TMP, R_OK) == 0 ? 0 : write_default_config(CONFIG_TMP);
+		}
 		if (ret == 0)
-			printf("telephony: wrote %s\n", CONFIG);
+			printf("telephony: wrote %s\n", config_path);
 		if (ret != 0) {
 			l1_stop();
 			telephony_status_start(true);
