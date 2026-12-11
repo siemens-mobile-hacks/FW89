@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
-"""RAM-boot tools (doc/ramboot.md): mkram's payload layout, the flash-free check's deny list, and
+"""RAM-boot tools (doc/ramboot.md): mkram's payload layout and page CRC table (checked with
+hal/src/boot/imgcheck_core.c compiled for the host), the flash-free check's deny list, and
 the PMIC allow-list (hal/src/pmic/pmic_allow.c, compiled for the host per board) against the stock
 writes in doc/hw/pmic-stock-writes.md."""
 
@@ -10,6 +11,7 @@ import struct
 import subprocess
 import sys
 import unittest
+import zlib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -24,6 +26,7 @@ def load(name, path):
 
 
 mkram = load('mkram', ROOT / 'tools/ramboot/mkram.py')
+imgcrc = load('imgcrc', ROOT / 'tools/ramboot/imgcrc.py')
 check = load('check_flash_writes', ROOT / 'tools/ramboot/check_flash_writes.py')
 ramboot_test = load('ramboot_test', ROOT / 'test/emu/ramboot_test.py')
 
@@ -49,7 +52,7 @@ class Mkram(unittest.TestCase):
         data = b'\xAA' * 8
         p = mkram.make_payload(elf([(0xA8000000, code), (0xA8000200, data)]), 's75',
                                debug=True, git_id=0x12345678)
-        self.assertEqual(len(p), 0x208)
+        self.assertEqual(len(p), 0x208 + imgcrc.table_size(0x208))
         self.assertEqual(struct.unpack_from('<I', p, 0)[0], 0xEA00003E)  # b 0x100
         # The bsp host's header (third_party/bsp/host/src/header.ts): offset 4, no CJKT at 0x3C.
         self.assertEqual(p[4:11], b'PMB8876')
@@ -66,7 +69,12 @@ class Mkram(unittest.TestCase):
         zeroed[0x64:0x84] = bytes(32)
         self.assertEqual(p[0x64:0x84], hashlib.sha256(zeroed).digest())
         self.assertEqual(p[0x100:0x110], code[0x100:])
-        self.assertEqual(p[0x200:], data)
+        self.assertEqual(p[0x200:0x208], data)
+        # The page CRC descriptor in the flash map's place, the table after the loaded bytes.
+        self.assertEqual(struct.unpack_from('<IIIBBH', p, 0x84), (0x43524349, 0x208, 1, 12, 8, 0))
+        self.assertEqual(p[0x94:0x100], b'\xff' * 0x6C)
+        self.assertEqual(struct.unpack_from('<I', p, 0x208)[0], zlib.crc32(zeroed[:0x208]))
+        self.assertEqual(imgcrc.bad_pages(p), [])
 
     def test_refuses(self):
         code = bytes(0x100) + b'\0' * 4
@@ -76,6 +84,71 @@ class Mkram(unittest.TestCase):
             mkram.make_payload(elf([(0xA0080000, code)], entry=0xA0080100), 'el71', git_id=0)
         with self.assertRaisesRegex(mkram.MkramError, 'not free'):
             mkram.make_payload(elf([(0xA8000000, b'\1' + code[1:])]), 'el71', git_id=0)
+
+
+class PageCrcs(unittest.TestCase):
+    """mkram's table against FW89's own check (hal/src/boot/imgcheck_core.c, compiled for the host
+    with test/host/hal/test_imgcheck.c), and imgcrc.py explain on its report."""
+
+    @classmethod
+    def setUpClass(cls):
+        TMP.mkdir(parents=True, exist_ok=True)
+        cls.exe = TMP / 'test_imgcheck'
+        subprocess.run(['cc', '-std=c17', '-O1', '-Wall', '-Wextra', '-Werror',
+                        f'-I{ROOT / "hal/src/boot"}', ROOT / 'test/host/hal/test_imgcheck.c',
+                        ROOT / 'hal/src/boot/imgcheck_core.c', '-o', cls.exe], check=True)
+        noise = b''.join(hashlib.sha256(i.to_bytes(4, 'little')).digest() for i in range(0x300))
+        code = bytes(0x100) + noise[:0x6000 - 0x100 - 0x40]
+        cls.payload = mkram.make_payload(elf([(0xA8000000, code)]), 'el71', git_id=0x1234)
+
+    def phone(self, payload):
+        path = TMP / 'imgcheck.bin'
+        path.write_bytes(payload)
+        r = subprocess.run([self.exe, path], capture_output=True, text=True)
+        return r.returncode, r.stdout
+
+    def test_good(self):
+        self.assertEqual(imgcrc.read_table(self.payload)[0], 0x5FC0)
+        self.assertEqual(self.phone(self.payload), (0, 'imgcheck: a ok, 6 pages (24512 bytes) in 1000 us at 26 MHz\n'))
+
+    def test_damage(self):
+        p = bytearray(self.payload)
+        p[0x2000:0x3000] = bytes(0x1000)
+        p[0x4000:0x5000] = self.payload[0x1000:0x2000]
+        p[0x5104] ^= 0x80
+        self.assertEqual(imgcrc.bad_pages(self.payload, p), [2, 4, 5])
+        rc, out = self.phone(bytes(p))
+        self.assertEqual(rc, 1, out)
+        self.assertIn('FAIL: 3 of 6 pages', out)
+        self.assertIn(': zeros; bad 256-byte blocks +000-fff', out)
+        self.assertIn(': a copy of page +00001000; bad 256-byte blocks +000-fff', out)
+        self.assertIn(': not a page of the image; bad 256-byte blocks +100-1ff', out)
+        lines = imgcrc.explain(self.payload, out)
+        self.assertIn('check a: page 0x00002000 (SDRAM 0xa8002000)', lines[0])
+        self.assertIn('first differing word in the dump at 0x00005104 (SDRAM 0xa8005104)',
+                      ' '.join(lines))
+        self.assertEqual(sum('first differing word' in line for line in lines), 3)
+
+    def test_header_and_table(self):
+        p = bytearray(self.payload)
+        p[0x64:0x84] = bytes(32)
+        self.assertEqual(self.phone(bytes(p))[0], 0, 'the SHA-256 field is not covered')
+        p[-8] ^= 1
+        rc, out = self.phone(bytes(p))
+        self.assertEqual(rc, 1)
+        self.assertIn('the page CRC table at +00005fc0 is damaged', out)
+        with self.assertRaisesRegex(ValueError, 'table CRC'):
+            imgcrc.read_table(bytes(p))
+        p = bytearray(self.payload)
+        p[0x84:0x94] = b'\xff' * 16
+        self.assertEqual(self.phone(bytes(p))[0], 2)
+        self.assertIsNone(imgcrc.read_table(bytes(p)))
+
+    def test_add_table_refuses(self):
+        with self.assertRaisesRegex(ValueError, 'not erased'):
+            imgcrc.add_table(bytes(0x200))
+        with self.assertRaisesRegex(ValueError, 'multiple of 4'):
+            imgcrc.add_table(b'\xff' * 0x202)
 
 
 class FlashWrites(unittest.TestCase):

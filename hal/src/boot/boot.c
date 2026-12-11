@@ -10,6 +10,9 @@
 /* Linker symbols: .ramfunc's place in SRAM and its load address in the image. */
 extern uint32_t _sramfunc[], _eramfunc[], _framfunc[];
 
+/* The OS layers' rate when the loader's isn't known (CONFIG_UART0_BAUD, os/bare's BAUD). */
+#define CONSOLE_DEFAULT_BAUD 115200
+
 /* Set before .bss is cleared, so it lives in SRAM. */
 static uint32_t console_baud HAL_SRAM_NOINIT;
 
@@ -74,9 +77,11 @@ uint32_t hal_boot_early(void) {
 		flags |= HAL_BOOT_SCU_WDT_ON;
 	hal_stm_init();
 #ifdef FW89_RAMBOOT
+	/* Registers and SRAM only up to the check: the PMIC watchdog is served during it. */
 	hal_pmic_wdt_take_over();
 	flags |= HAL_BOOT_RAM;
 	console_baud = hal_usart0_console_baud();
+	hal_boot_image_check('a', 0);
 #else
 	console_baud = 0;
 	hal_pmic_wdt_start();
@@ -84,5 +89,8 @@ uint32_t hal_boot_early(void) {
 	copy_ramfunc();
 	clocks_and_memory();
 	dma_stop();
+#ifdef FW89_RAMBOOT
+	hal_boot_image_check('b', console_baud ? console_baud : CONSOLE_DEFAULT_BAUD);
+#endif
 	return flags;
 }

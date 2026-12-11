@@ -142,6 +142,23 @@ stop, against the same payload loaded by `third_party/bsp/boot.sh` (cable RAM bo
 | 31 | The stock locks no TLB entry and no cache way. Its only TLB lockdown write (c10,c0,0, wrapper A07FD27C, one caller in its MMU set-up A05467A4) writes victims 0 to 7 with P = 0, which resets the victim pointer; the cache lockdown wrappers (A07FD1FC, A07FD21C) have no callers. So the TLB invalidate in FW89's MMU set-up (which skips locked entries on the ARM926) leaves nothing of the stock's. | el71 | Ghidra /es89/EL71 A05468B0–A05468D8; CP15 scan of the fullflash | from stock code |
 | 32 | The patch's jump: SVC mode with IRQ and FIQ masked (CPSR 0x600001D3), SCTLR 0x9527A (MMU and D-cache off, I-cache on, alignment checks on, R on, round-robin replacement). Since 2026-12-11 head.S clears A with M, C, I and V first thing, as after the boot ROM (fact 6); the MMU set-up clears A and R again. | el71 | FW89-hw vkp/NOTES.md (probe); `info registers` at 0xB0000100 | verified (emulator) |
 
+### The image FW89 is handed: checked twice
+
+The owner's EL71 card boot of FW89 f0f2ed1 (2026-12-11; EL71v45, the card-boot `.vkp`, kibab
+patch 10541) took a data abort after `tick:`: PC A82E7654 in `atomic_load_4`, FAR 0, called from
+`lib_get_tempbuffer`, which had loaded `&g_tempbuffer` from its literal pool at 0xA82EFE50 as 0 (R5
+and r2 both 0). A word of FW89's own `.text` read 0 on the phone; the same image ran from the
+cable. Three causes fit: the stock's card read (through the SDHC patch) returned wrong data, the
+patch's stage2 page move misplaced a page with the phone's heap layout, or a stock DMA wrote into
+the moved image (fact 28). Since 2026-12-11 every RAM-boot image carries page CRCs and FW89
+checks them twice ([../ramboot.md](../ramboot.md), "Image check"), which tells the three apart:
+
+| # | Fact | Phones | Source | Confidence |
+|---|---|---|---|---|
+| 33 | Check a runs at FW89's entry, at the loader's 26 MHz, before FW89 writes SDRAM or changes a clock; check b after `hal_boot_clocks()` and the DMA stop of fact 28. A bad card read shows as pages of zeros, of 0xFF or of other data in check a; a page-move bug as `a copy of page +X` in check a; a DMA channel resumed behind the gate (fact 28) as check a passing and check b failing, with the 256-byte blocks of the transfer (512 bytes at 0xA825B620 in the emulator test: blocks +600-8ff of page +0025b000). | el71, s75, s68 | `test/emu/imgcheck_test.py` (cable: zeros, copy, dma; card: good, zeros) | verified (emulator); the phone's report pending |
+| 34 | Cost of the check, emulated time: EL71 debug image (1472 pages, 6.03 MB) 961 ms at 26 MHz, 120 ms at 208 MHz; S75 (1320 pages) 875 ms and 109 ms. PM_WADOG is served between pages. | el71, s75 | `imgcheck: a ok …` lines, `ramboot_test.py`, `sdboot_test.py` | measured (emulator; not cycle-accurate) |
+| 35 | The card-boot patch's stage2 stops the DMA channels only while the DMA clock runs (CGU_CON3 bit 28 clear), by clearing each channel's enable bit; it leaves DMAC_CONFIG and the status as they are. Behind a gated clock nothing is stopped and nothing moves either (the controller has no clock); the channel can run again only once its clock is on and DMAC_CONFIG enables the controller (the stock writes DMAC_CONFIG = 0 before it gates, fact 28). FW89's `dma_stop()` comes right after its own clock set-up, before any driver enables the controller. | el71, s75 | FW89-hw `vkp/src/fw89boot.S` stage2; fact 28 | from the code |
+
 ## Sequence
 
 What FW89's first code has to do, in this order:
@@ -155,6 +172,9 @@ What FW89's first code has to do, in this order:
    ([clocks.md](clocks.md), [ebu-sdram.md](ebu-sdram.md)).
 5. Set up the TCMs, then clear SCU_ROMAMCR, before installing vectors at 0 or enabling any
    interrupt.
+
+A RAM-boot image also checks its page CRCs before step 4 and again right after it (facts
+33-35, [../ramboot.md](../ramboot.md) "Image check").
 
 ## Reproducing the dump
 

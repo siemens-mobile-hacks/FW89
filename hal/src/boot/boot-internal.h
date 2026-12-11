@@ -23,6 +23,11 @@ HAL_RAMFUNC void hal_boot_clock_208(void);
 HAL_RAMFUNC void hal_boot_sdram_self_refresh(bool enter);
 HAL_RAMFUNC void hal_boot_ebu_ram(void);
 #ifdef FW89_RAMBOOT
+/*
+ * The image's page CRCs (imgcheck.c): 'a' at the loader's clock, USART0 as the loader left it;
+ * 'b' after the clock switch, USART0 set to baud first. Returns only if the image is intact.
+ */
+void hal_boot_image_check(char which, uint32_t baud);
 /* flash_id.S: CFI Query, Read Identifier, Read Array on one die; nothing else. */
 __attribute__((long_call)) uint64_t hal_boot_flash_id(uint32_t base);
 #endif

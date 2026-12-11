@@ -381,6 +381,11 @@ def run_takeover(a, rundir):
         problems.append('no FW89 banner: the card boot didn\'t hand over')
     if 'fw89_main: ui' not in text:
         problems.append(f'no "fw89_main: ui" line within {TIMEOUT_S} s')
+    # The page CRCs of the image the patch loaded and moved (doc/ramboot.md "Image check").
+    for which, mhz in (('a', 26), ('b', 208)):
+        if not re.search(rf'imgcheck: {which} ok, \d+ pages \(\d+ bytes\) in \d+ us at {mhz} MHz',
+                         text):
+            problems.append(f'no "imgcheck: {which} ok ... at {mhz} MHz" line')
     found, notes = check(read_lines(rundir / 'trace.log'), BOARDS[a.board])
     return problems + found, notes
 

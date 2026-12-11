@@ -107,7 +107,8 @@ fi
 # The NOR driver is left out of RAM-boot payloads: they contain no flash write or erase code.
 if [ $ram = 1 ]; then
 	cflags+=(-DFW89_RAMBOOT=1 -DFW89_BARE_HEARTBEATS="${FW89_BARE_HEARTBEATS:-20}")
-	hal_src+=(hal/src/pmic/pmic_allow.c hal/src/boot/flash_id.S)
+	hal_src+=(hal/src/pmic/pmic_allow.c hal/src/boot/flash_id.S hal/src/boot/imgcheck.c
+		hal/src/boot/imgcheck_core.c)
 else
 	hal_src+=(hal/src/cfi/cfi.c hal/src/cfi/cfi_amd.c hal/src/cfi/cfi_bus.c)
 fi

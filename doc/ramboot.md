@@ -25,9 +25,104 @@ python3 tools/fw89.py build --board s75 --config bare --ram   # the bare-metal f
 
 The `.bin` is the payload for `boot.sh`: an ARM branch at 0x00, the bsp's `PMB8876` header at 0x04
 (load and start address 0xB0000000, board `siemens-<board>`), FW89's header fields at 0x40 with
-flags bit 2 (RAM-boot image), and the code from 0x100 (`tools/ramboot/mkram.py`). `boot.sh` needs
-no address options. Sizes at the time of writing (2026-12-11, debug): EL71 4.62 MB, S75 4.00 MB,
-S68 3.99 MB; bare 4.8 KB.
+flags bit 2 (RAM-boot image), in the flash map's place at 0x84 the descriptor of the page CRC
+table, the code from 0x100, and the table after the loaded bytes, inside the header's image size
+(`tools/ramboot/mkram.py`; "Image check" below). `boot.sh` needs no address options. Sizes at the
+time of writing (2026-12-11, debug, table included): EL71 6.08 MB, S75 5.45 MB, S68 5.44 MB; bare
+13 KB.
+
+## Image check
+
+FW89 checks that the image in SDRAM is the one that was built, before it runs any of it beyond
+its first steps. The owner's EL71 card boot of f0f2ed1 took a data abort because a word of
+FW89's own code read 0 (`lib_get_tempbuffer`'s literal at 0xA82EFE50); the cable boot of the
+same image ran. This check says whether the image was damaged and how, on every board and in
+both the cable and the card boot.
+
+**The table** (`tools/ramboot/imgcrc.py`, `hal/src/boot/imgcheck.h`). mkram appends it after the
+loaded bytes and puts its descriptor at 0x84: magic `ICRC`, the table's offset (= the bytes the
+pages cover), the page count, the page and block shifts (12, 8). The table holds the CRC-32
+(zlib's) of every 4 KiB page, the low 16 bits of the CRC-32 of every 256-byte block of each page,
+and the CRC-32 of the table itself; about 0.9 % of the image (53 KB on the EL71). Page 0 and its
+first block are computed with the SHA-256 field (0x64-0x83) zeroed, as the SHA-256 is. The image
+size at 0x5C includes the table, so boot.sh sends it and the card-boot patch reads it (its stage1
+checks that the size equals the file's). An image without a table (its slot at 0x84 erased) is
+not checked; any other value there that isn't a valid descriptor counts as damage.
+
+**When** (`hal/src/boot/imgcheck.c`, called from `hal_boot_early()`):
+
+- **check a**: first thing after the window move, before anything in SDRAM is written (.data and
+  .bss are untouched; only SRAM and registers are written before it: the SCU watchdog off, the STM
+  at 1 MHz, PM_WADOG taken over and served during the check, USART0's autobaud off) and before the
+  clock switch: at the loader's 26 MHz, USART0 as the loader left it (115200 after a card boot,
+  `--speed` after boot.sh). It catches a bad card read, a page the card patch moved wrong, and
+  anything that wrote into the image before FW89 started;
+- **check b**: after the clock switch to 208 MHz and the DMA stop (boot-handover.md fact 28),
+  USART0 set up for the console rate first. Passing a and failing b means something wrote into
+  the image in between: a DMA channel the stock left running, or the SDRAM through the clock
+  switch's self-refresh.
+
+Both print one line, in the emulator (2026-12-11):
+
+```
+imgcheck: a ok, 1472 pages (6027488 bytes) in 961437 us at 26 MHz
+imgcheck: b ok, 1472 pages (6027488 bytes) in 120159 us at 208 MHz
+```
+
+(EL71 debug; S75 1320 pages, 875 ms and 109 ms.) The emulator's time is not cycle-accurate. The
+CRC loop is 13 instructions per word with the slicing tables (4 KiB) in SRAM and the SDRAM read
+uncached; at the ARM926's roughly 1.3-1.5 cycles per instruction plus SDRAM latency that is about
+4-5 cycles per byte, so on the phone check a should take about 1 s for 6 MB at 26 MHz, check b an
+eighth of that. PM_WADOG is served between pages, the SCU watchdog is off, so a slower phone only
+starts later.
+
+**A damaged image** gives a report and FW89 stops: it prints, flushes and switches the phone off
+as `fw89 poweroff`'s fallback does (PM_WADOG toggled too fast, `hal_pmic_wdt_force_off()`),
+without powering anything up; the backlight stays as the loader left it (off after a card boot).
+The banner never comes. For example (EL71, one page zeroed in the file):
+
+```
+imgcheck: a FAIL: 1 of 1472 pages (6027488 bytes) in 961437 us at 26 MHz differ
+imgcheck: a page +002df000 crc c71c0011 want 96b86c8c: zeros; bad 256-byte blocks +000-fff
+imgcheck: a +002df000: 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000
+… (the first bad block's 64 words, 8 per line)
+imgcheck: a stopped: FW89's image in RAM is damaged; switching the phone off
+```
+
+- the summary line: which check, how many pages differ;
+- one line per bad page (the first 256; then `… more bad pages, the last +…`): its offset in the
+  image (SDRAM address = 0xA8000000 + offset), its CRC and the table's;
+- for the first four bad pages also what the page holds: `zeros`, `all ff`, `a copy of page +X`
+  (its CRC is the table's for page X: a page move put the wrong page there) or `not a page of the
+  image`, the 256-byte blocks that differ, and the words of the first bad block;
+- `FAIL: the page CRC table at +… is damaged` or `the header's page CRC descriptor is damaged
+  (…)` when the table itself can't be trusted.
+
+**Reading a report** on the PC, with the image the phone loaded:
+
+```sh
+python3 tools/ramboot/imgcrc.py explain fw89.img el71-card.log
+python3 tools/ramboot/imgcrc.py check fw89.img        # the file itself, on the host
+```
+
+`explain` lists each bad page and, from the dumped words, the first word that differs from the
+file, with both values.
+
+| Report | Points to |
+|---|---|
+| check a, whole pages `zeros` or `all ff`, or 512-byte runs of blocks at sector boundaries | the card read (the stock's driver, the SDHC patch) |
+| check a, `a copy of page +X` | the card patch's page move (stage2's permutation cycles) |
+| check a, a few blocks of a page with words that aren't FW89's | a stock DMA before the hand-over, or a stock write into the chunks |
+| check a passes, check b fails | a write between the two checks: a DMA channel resumed by FW89's clock set-up (fact 28), or SDRAM lost in self-refresh |
+| both pass, FW89 still crashes | not the image: something else (registers, timing) |
+
+Tests: `test/host/hal/test_imgcheck.c` (the CRC at every alignment, each kind of damage, the
+table and descriptor checks), `test/host/tools/test_ramboot.py` `PageCrcs` (mkram's table against
+the C check compiled for the host, `explain`), and `test/emu/imgcheck_test.py --board B`
+(check.sh's `imgcheck`): a good payload, one page zeroed, one page replaced by another, and 512
+bytes written at 0xA825B620 through the emulator's gdb stub between the checks (check b), each
+through boot.sh; `--card PATCHED` does the good and zeroed cases from the card.
+`ramboot_test.py` and `sdboot_test.py` require both `ok` lines.
 
 ## What is different from a flash image
 

@@ -14,6 +14,8 @@ uint32_t hal_usart0_baud(void);
  * then runs at whatever the detector last found, not at the dividers' rate (doc/hw/usart.md fact 7).
  */
 uint32_t hal_usart0_console_baud(void);
+/* Autobaud detection off, the dividers kept: the line then runs at hal_usart0_baud(). */
+void hal_usart0_autobaud_off(void);
 void hal_usart0_putc(char c);
 void hal_usart0_puts(const char *s);
 /* Waits until the last character has left the shift register. */

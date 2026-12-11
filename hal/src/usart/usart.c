@@ -14,6 +14,16 @@
 #define BG_MAX    8192
 #define FDV_SCALE 512
 
+/* The stock leaves autobaud detection on (doc/hw/usart.md fact 7): off, or the line doesn't run at
+ * the dividers' rate. */
+void hal_usart0_autobaud_off(void) {
+	USART_WHBABCON(USART0) = USART_WHBABCON_CLRABEN;
+	USART_ABCON(USART0) = 0;
+	USART_WHBABSTAT(USART0) = USART_WHBABSTAT_CLRFCSDET | USART_WHBABSTAT_CLRFCCDET |
+	                          USART_WHBABSTAT_CLRSCSDET | USART_WHBABSTAT_CLRSCCDET |
+	                          USART_WHBABSTAT_CLRDETWAIT;
+}
+
 void hal_usart0_init(uint32_t baud) {
 	uint32_t max_baud = hal_clock_fpi1_hz() / 16;
 	uint32_t divider = max_baud / baud;
@@ -26,13 +36,7 @@ void hal_usart0_init(uint32_t baud) {
 	fdv = (uint32_t)(((uint64_t)baud * divider * FDV_SCALE + max_baud / 2) / max_baud);
 
 	USART_CLC(USART0) = 1 << MOD_CLC_RMC_SHIFT;
-	/* The stock leaves autobaud detection on (doc/hw/usart.md fact 7): off, or the line doesn't
-	 * run at the dividers' rate. */
-	USART_WHBABCON(USART0) = USART_WHBABCON_CLRABEN;
-	USART_ABCON(USART0) = 0;
-	USART_WHBABSTAT(USART0) = USART_WHBABSTAT_CLRFCSDET | USART_WHBABSTAT_CLRFCCDET |
-	                          USART_WHBABSTAT_CLRSCSDET | USART_WHBABSTAT_CLRSCCDET |
-	                          USART_WHBABSTAT_CLRDETWAIT;
+	hal_usart0_autobaud_off();
 	USART_BG(USART0) = divider - 1;
 	USART_FDV(USART0) = fdv >= FDV_SCALE ? 0 : fdv;
 	USART_CON(USART0) = USART_CON_M_ASYNC_8BIT | USART_CON_STP_ONE | USART_CON_REN | USART_CON_FDE |

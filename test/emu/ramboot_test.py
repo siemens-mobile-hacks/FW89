@@ -1163,6 +1163,18 @@ def check_tone(rundir, board, failures):
         failures.append(f'player: {MP3_HZ} Hz for {length:.2f} s, expected {MP3_SECONDS} s')
 
 
+def check_imgcheck(payload_kind, text, failures):
+    """The image's page CRCs checked before the banner, at 26 and at 208 MHz (doc/ramboot.md
+    "Image check"; the damaged cases are test/emu/imgcheck_test.py's)."""
+    for which, mhz in (('a', 26), ('b', 208)):
+        m = re.search(rf'imgcheck: {which} ok, (\d+) pages \((\d+) bytes\) in (\d+) us at '
+                      rf'{mhz} MHz\r?\n', text)
+        if not m:
+            failures.append(f'{payload_kind}: no "imgcheck: {which} ok ... at {mhz} MHz" line')
+        else:
+            print(f'imgcheck {which}: {m.group(1)} pages in {m.group(3)} us', flush=True)
+
+
 def run_payload(a, payload_kind, failures):
     name = f'{a.name}-{payload_kind}'
     rundir = ROOT / 'build/run' / name
@@ -1234,6 +1246,7 @@ def run_payload(a, payload_kind, failures):
             if re.search(r'data: FFS_\w+ shares a flash partition', text):
                 failures.append('fw89 boot: an FFS volume shares a partition with the stock code')
             check_fw89(name, a.board, rundir, failures, mmc)
+        check_imgcheck(payload_kind, text, failures)
     finally:
         emu_ok('stop', name)
         if tap:

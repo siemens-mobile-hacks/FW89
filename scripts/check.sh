@@ -172,6 +172,10 @@ emu_tests() {
 		test/emu/ramboot_test.py --no-build
 	emu_test ramboot-mmc 'el71 s75' '^(==|pmic|card|flash|FAIL|PASS)' \
 		test/emu/ramboot_test.py --no-build --payload fw89 --card mmc --stock-data
+	# The image check (doc/ramboot.md "Image check"): the page CRCs at start, a good payload, a
+	# page zeroed, a page swapped for another and a write between the two checks, each reported
+	emu_test imgcheck 'el71 s75 s68' '^((el71|s75|s68) cable|zeros|copy|dma|FAIL|PASS)' \
+		test/emu/imgcheck_test.py --no-build
 	# D38 amended 2026-12-11: what a RAM boot writes to /data (files, a directory, a rename, a
 	# delete, a full disk, a power cut mid-write), the stock firmware finds over OBEX
 	# (node-sie-ffs's harness; 77 is its skip without it)
@@ -250,7 +254,7 @@ emu_prepare() {
 declare -A NEEDED_BY=(
 	[bare]='bare-hello' [nsh]='nuttx-nsh' [release]='fw89-release'
 	[debug]='! bare-hello nuttx-nsh fw89-release haltest haltest-fail haltest-card gsm-sync gsm-l1'
-	[ram-bare]='ramboot' [ram-debug]='ramboot ramboot-mmc' [bsp-boot]='ramboot ramboot-mmc'
+	[ram-bare]='ramboot' [ram-debug]='ramboot ramboot-mmc imgcheck' [bsp-boot]='ramboot ramboot-mmc imgcheck'
 	[esn]='*' [mksieffs]='*' [host-tools]='audiod player flac-dsp idle'
 	[card-image]='haltest-card'
 )

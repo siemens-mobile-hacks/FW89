@@ -12,6 +12,8 @@ The payload is the ELF's loadable segments from 0xA8000000, gaps filled with zer
         exec addresses from it (third_party/bsp/host/src/header.ts);
   0x40  FW89's header fields as fw89img mkimage writes them (tools/fw89img/README.md), with
         flags bit 2 set (RAM-boot image), no flash map, and the SHA-256 over the payload;
+  0x84  in the flash map's place, the descriptor of the page CRC table (tools/ramboot/imgcrc.py),
+        which follows the loaded image inside the image size; FW89 checks it at start;
   0x100 head.S.
 
 Nothing at 0x28 or 0x3C may look like a stock bootcode header ("SIEMENS_BOOTCODE", "CJKT"):
@@ -24,6 +26,9 @@ import struct
 import subprocess
 import sys
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import imgcrc  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 LINK_BASE = 0xA8000000
@@ -94,6 +99,7 @@ def make_payload(elf, board, debug=False, git_id=None):
                      FLAG_RAM | (FLAG_DIRTY if dirty else 0) | (FLAG_DEBUG if debug else 0), 0,
                      board.encode(), len(image), 0)
     image[0x84:0x100] = b'\xff' * 0x7C
+    image = bytearray(imgcrc.add_table(image))
     image[0x64:0x84] = hashlib.sha256(image).digest()
     assert image[0x3C:0x40] != b'CJKT' and image[0x28:0x38] != b'SIEMENS_BOOTCODE'
     return bytes(image)

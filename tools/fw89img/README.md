@@ -143,7 +143,7 @@ All values little-endian.
 | 0x5C | 4 | image size in bytes |
 | 0x60 | 4 | address of the stock region, where its index starts (the "DSP slot") |
 | 0x64 | 32 | SHA-256 of the whole image, computed with these 32 bytes set to zero |
-| 0x84 | 10 × 12 | the flash map, sorted by address; unused entries 0xFF |
+| 0x84 | 10 × 12 | the flash map, sorted by address; unused entries 0xFF. RAM-boot images (`tools/ramboot/mkram.py`) have no flash map: there 0x84-0x93 is the page CRC table's descriptor (`tools/ramboot/imgcrc.py`, doc/ramboot.md "Image check") and the rest 0xFF |
 | 0xFC | 4 | reserved, 0xFFFFFFFF |
 | 0x100 | | code (`head.S` entry) |
 
