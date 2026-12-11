@@ -18,7 +18,6 @@ python3 tools/fw89.py build --board s75 --config bare --ram   # the bare-metal f
 | `build/<board>-ram-debug/fw89-<board>.bin` | full FW89, debug build (NuttX config `fw89-ram-debug`) |
 | `build/<board>-ram/fw89-<board>.bin` | full FW89, release build (`fw89-ram`) |
 | `build/<board>-ram/fw89-bare.bin` | `os/bare`'s first light: banner, SDRAM test above the image, 1 s heartbeats; after 20 it stops serving the PMIC watchdog ("Ending a session") |
-| `build/<board>-ram-cardwrite[-debug]/` | `--ram --card-write`: the same, allowed to write the memory card |
 
 The `.bin` is the payload for `boot.sh`: an ARM branch at 0x00, the bsp's `PMB8876` header at 0x04
 (load and start address 0xB0000000, board `siemens-<board>`), FW89's header fields at 0x40 with
@@ -40,7 +39,7 @@ release, 3.24 MB debug; bare 4.8 KB.
 | Console | 115200 | the rate `boot.sh --speed` set, measured from USART0 before the clock switch |
 | `/data` | sieffs, one `FFS_0` volume over the flash's data region (D68) | the phone's own FFS partitions where the stock firmware keeps them, `/data` (`FFS_0`), `/cache` (`FFS_1`), `/config` (`FFS_2`), read from the flash; an erase block that changes is copied into RAM and changed there, 3 MiB of such copies (4 MiB in the samples payload; `CONFIG_FW89_RAMBOOT_DATA_SIZE`, `ENOSPC` past it), all gone at the next start (D68) |
 | DSP stream | from FW89's stock region | read in place from the stock firmware: the board overlay's `[dsp] stream` address first, else a search of the stock firmware's area for a stream with an accepted hash, so other firmware versions work too (the owner's S75 v47 has it at 0xA0CBE718, [hw/dsp-boot.md](hw/dsp-boot.md) fact 23) |
-| Memory card | read/write | **read-only**: the card driver reports it as not write-able, so FAT mounts it read-only (NuttX patch 0003) and refuses changes with EROFS; `platform/sd` refuses every write as well (`--card-write` turns writes on) |
+| Memory card | read/write | read/write, the same (D38 amended 2026-12-10; read-only before) |
 | PMIC | every value FW89 needs | **only the stock's values** (below); CHARGE_CONTROL never written |
 | Radio (GSM) | layer 1 and the Osmocom stack | **off**: layer 1 refuses (-ENOTSUP), the stack isn't started, calls are refused with "No network." ("What can still change the phone's state", below) |
 | Backlight, volume at start | level 5, step 10/12 | level 1 (PWM 0x08), step 2 |
@@ -281,17 +280,17 @@ The full staged procedure, with each stage's status and what to watch, is
 
 The first S75 RAM boot printed `storaged: card unusable -124 (cd low)`: the card answered as an
 MMC card, which FW89 refused then. FW89 now reads MMC, RS-MMC and MMCmobile cards
-([hw/mmci.md](hw/mmci.md) facts 21–27). This step reads the owner's card without changing it.
+([hw/mmci.md](hw/mmci.md) facts 21–27). This step reads the owner's card (FW89 mounts it
+read/write, as a flash image does, D38 amended 2026-12-10; the step's commands only read).
 
-- **Payload:** the debug RAM-boot build, read-only card (the default; **not** `--card-write`):
+- **Payload:** the debug RAM-boot build:
   `python3 tools/fw89.py build --board s75 --ram --debug` → `build/s75-ram-debug/fw89-s75.bin`.
 - **Risk class (D38): none.** The card is driven only with the stock S75's values for MMC cards:
   identification at 200 kHz, voltage window 2.8–3.0 V (OCR 0x00030000, the 2.9 V regulator),
   RCA 1, data at 12 MHz on the 1-bit bus, no bus-width or high-speed switch (no CMD6). The
   commands beyond the stock's are reads: CMD8 at the start (an MMC card ignores it in that state;
   it already got it in the first run), the sector-mode bit in CMD1, and on a card over 2 GB one
-  512-byte EXT_CSD read. Nothing is written: FAT mounts the card read-only and `platform/sd`
-  refuses writes (two layers, above). The PMIC sees only the allow-listed stock writes.
+  512-byte EXT_CSD read. The steps below only read. The PMIC sees only the allow-listed stock writes.
 - **Steps** (card in the phone, as it is; charger unplugged):
   ```sh
   # 921600 needs the host fix under "Speed" above; without it use 115200 in both lines
@@ -307,7 +306,7 @@ MMC card, which FW89 refused then. FW89 now reads MMC, RS-MMC and MMCmobile card
   a card over 2 GB):
   ```
   storaged: card 1003520 blocks 490 MiB mmc clock 12000000 cid 15 01 RSMMC1 (cd low)
-  storaged: mounted /card read-only
+  storaged: mounted /card
   card: info state mounted error 0 blocks 1003520 sdhc 0 mmc 1 clock 12000000 gen 1 cd low ...
   fs: ls <the card's files and folders, with sizes> ... fs: ls done
   card: sum <size> <CRC-32> us <us> kib/s <k>
@@ -324,8 +323,9 @@ MMC card, which FW89 refused then. FW89 now reads MMC, RS-MMC and MMCmobile card
 - **Rehearsed in the emulator:** `test/emu/ramboot_test.py --board s75 --payload fw89 --card mmc`
   loads the same payload through `boot.sh` with an MMC card (QEMU's eMMC model,
   [emu-gaps/2026-12-06-no-mmc-card.md](emu-gaps/2026-12-06-no-mmc-card.md)) and checks the
-  `mmc … clock 12000000` line, the read-only mount, a refused write, MP3 playback from the card
-  and that the card image is byte-identical afterwards.
+  `mmc … clock 12000000` line, the mount, a file written, read back, renamed and deleted, MP3
+  playback from the card, and that the card image passes `fsck.vfat -n` and holds its original
+  files afterwards.
 
 ## Ending a session
 
@@ -353,7 +353,7 @@ The EL71's battery is hard to take out, so every payload can end on its own:
 | Flash (firmware, EEPROM, FFS) | four layers above; tested byte-identical in the emulator |
 | PMIC registers | only stock values (allow-list in `hal/i2c`); all volatile, reset with the battery |
 | Charging | CHARGE_CONTROL never written; the PMIC's own charging only runs with a charger, which stays unplugged (D38) |
-| Memory card | read-only unless built with `--card-write`, in two layers: FAT mounts a card that isn't write-able read-only and refuses opens for writing, creating, truncating, unlink, mkdir, rmdir and rename with EROFS before anything reaches its cache, and its sector writer refuses as a backstop (`os/nuttx/patches/0003-fat-read-only-media.patch`; NuttX's `mount()` ignores `MS_RDONLY`); below it `platform/sd` refuses every write. Refusing in the driver alone isn't enough: FAT caches the new directory entry, fails to write it back and can't read the card any more until it is remounted (found by this task's test) |
+| Memory card | read and written as in a flash image (owner, D38 amended 2026-12-10: "card was read-only, that was not intended"); a write-protected card mounts read-only (`os/nuttx/patches/0003-fat-read-only-media.patch`). The emulator test writes, renames and deletes a file and checks the card's FAT afterwards |
 | RTC (date and time) | FW89 never sets the clock at start (D34); `fw89 time set` and a clock setting in the UI would change it: don't use them in RAM-boot tests (the stock firmware sets the time again) |
 | Battery | no charging, so a long session discharges it; the PMIC's undervoltage cut-off protects it as with stock |
 | Speaker and backlight | start at the lowest level; the highest reachable levels are the stock's own maxima. On the S75 the backlight stays off (below) |
@@ -371,9 +371,9 @@ payloads through `boot.sh` in the emulator's serial-boot mode (`emu.py start …
 --wait-serial`: the emulator waits in the boot ROM; `boot.sh -d build/run/<name>/serial.pty`) on a
 copy of the user's fullflash, and checks the banner, display test against the flash build's
 golden (on the S75: that the display is refused with the W2182 unpowered), key log,
-`power-info`, `dsp-info`, a 1 s tone at step 2 in the WAV, a read-only card
-(listing works, a write fails with EROFS and leaves no file behind, the card directory is
-unchanged), a 2 s stereo 44.1 kHz MP3 played from the card by audiod at the start volume (status
+`power-info`, `dsp-info`, a 1 s tone at step 2 in the WAV, a read/write card
+(listing works; a 64 KiB file is written, read back, renamed, read back and deleted; the card
+holds its original files afterwards), a 2 s stereo 44.1 kHz MP3 played from the card by audiod at the start volume (status
 and WAV), the tick's two lines (GPTU0 measured at 26 MHz, 100 ticks in about 100 interrupts)
 and `fw89 time` advancing with the RTC over 30 s, that every PMIC write is a stock one and none goes to CHARGE_CONTROL, that the flash
 LED stays off (EL71: GPIO 63 and 112 never driven high, GPIO 63, 112 and 17 at rest before the

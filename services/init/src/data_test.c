@@ -8,6 +8,7 @@
  *   fw89 fs fill DIR N SIZE [MAX]  N files DIR/sNNN of SIZE bytes (settings-sized files), or of
  *                                  pseudo-random sizes from SIZE to MAX
  *   fw89 fs rm PATH                a file, or a directory and the files in it
+ *   fw89 fs mv FROM TO             rename()
  *   fw89 fs df [PATH]              blocks in use of /data's file system, or of PATH's
  *   fw89 fs ls DIR
  *   fw89 fs tree [DIR]             every directory and file under DIR (default /data)
@@ -21,7 +22,7 @@
  *
  * Serial lines, one per result, all starting "fs: " or "rww: ":
  *   fs: write PATH SIZE ok | fs: check PATH ok | bad | missing
- *   fs: fill N ok bytes <total> | fs: rm PATH ok | fs: df blocks <total> used <used> bsize <bytes>
+ *   fs: fill N ok bytes <total> | fs: rm PATH ok | fs: mv FROM ok | fs: df blocks <total> used <used> bsize <bytes>
  *   fs: ls NAME SIZE
  *   fs: tree PATH/ dir | fs: tree PATH SIZE, then fs: tree done files <n> bytes <n>
  *   fs: stress start <i0>, then fs: stress <i> after each completed rewrite
@@ -421,6 +422,10 @@ int fs_cmd(int argc, char *argv[]) {
 		if (fs_rm(argv[2]) < 0)
 			return fail("rm");
 		printf("fs: rm %s ok\n", argv[2]);
+	} else if (argc >= 4 && !strcmp(argv[1], "mv")) {
+		if (rename(argv[2], argv[3]) < 0)
+			return fail("mv");
+		printf("fs: mv %s ok\n", argv[2]);
 	} else if (argc >= 2 && !strcmp(argv[1], "df")) {
 		return df(argc >= 3 ? argv[2] : "/data");
 	} else if (argc >= 3 && !strcmp(argv[1], "ls")) {

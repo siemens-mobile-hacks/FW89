@@ -106,11 +106,3 @@ config FW89_RAMBOOT_DATA_SIZE
 		block it changes is copied into RAM first and changed there (fw89_data.c). This much
 		RAM holds those copies, whole erase blocks; past it a write fails with ENOSPC. All of
 		it is gone at the next start.
-
-config FW89_RAMBOOT_CARD_WRITE
-	bool "Allow card writes in a RAM-boot image"
-	default n
-	depends on FW89_RAMBOOT
-	---help---
-		Off: the card driver refuses every write and storaged mounts /card read-only, so a
-		test can't change the owner's card (D38). tools/fw89.py build --ram --card-write.

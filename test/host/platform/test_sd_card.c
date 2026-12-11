@@ -4,7 +4,7 @@
  * (RS-MMC 3.x, 2 GB byte mode, MMC 4.x sector mode with EXT_CSD), the stock's MMC sequence and
  * limits (doc/hw/mmci.md facts 21-27: RCA 1, 200 kHz identification, at most 12 MHz, no CMD6),
  * refusals (wrong voltage, a card that never gets ready, no card), and reads and writes with byte
- * and sector addresses. Built with FW89_RAMBOOT it checks that no write reaches the card.
+ * and sector addresses.
  */
 #include <errno.h>
 #include <stdio.h>
@@ -86,17 +86,11 @@ static void check_reads(uint32_t lba, uint32_t count) {
 static void check_write(uint32_t lba, uint32_t count) {
 	for (uint32_t i = 0; i < count * 512; i++)
 		buf[i] = (uint8_t)(i * 7 + lba);
-	int ret = sd_write(lba, buf, count);
-#if defined(FW89_RAMBOOT) && !defined(FW89_RAMBOOT_CARD_WRITE)
-	CHECK_INT(ret, -EROFS);
-	CHECK_INT(fc.blocks_written, 0);
-#else
-	CHECK_INT(ret, 0);
+	CHECK_INT(sd_write(lba, buf, count), 0);
 	for (uint32_t i = 0; i < count; i++) {
 		fc_block(lba + i, want);
 		CHECK(memcmp(buf + 512 * i, want, 512) == 0);
 	}
-#endif
 }
 
 static void probe_ok(const struct fc_spec *spec, struct sd_info *info) {
@@ -309,9 +303,5 @@ int main(void) {
 	test_mmc_sector();
 	test_mmc_clock_and_wp();
 	test_refusals();
-#if defined(FW89_RAMBOOT) && !defined(FW89_RAMBOOT_CARD_WRITE)
-	return check_result("sd_card (RAM boot: writes refused)");
-#else
 	return check_result("sd_card");
-#endif
 }

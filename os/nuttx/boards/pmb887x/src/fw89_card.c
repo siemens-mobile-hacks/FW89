@@ -4,8 +4,7 @@
  * is in. Without a card the geometry says "not available" and transfers fail with -ENODEV;
  * storaged (services/storaged) probes the card and mounts and unmounts /card. A new card (a
  * new sd_info generation) is reported to the file system as a media change. A write-protected
- * card, and every card in a RAM-boot image without --card-write, is reported as not write-able,
- * which FAT mounts read-only.
+ * card is reported as not write-able, which FAT mounts read-only.
  *
  * Also fat_dma_alloc and fat_dma_free for CONFIG_FAT_DMAMEMORY: the FAT sector buffers are
  * cache-line aligned, so platform/sd moves them by DMA without its bounce buffer.
@@ -67,12 +66,7 @@ static int card_geometry(struct inode *inode, struct geometry *geo) {
 	memset(geo, 0, sizeof(*geo));
 	geo->geo_available = info.present;
 	geo->geo_mediachanged = info.present && info.generation != g_generation;
-#if defined(FW89_RAMBOOT) && !defined(FW89_RAMBOOT_CARD_WRITE)
-	/* FAT then mounts the card read-only (os/nuttx/patches/0003); platform/sd also refuses. */
-	geo->geo_writeenabled = false;
-#else
 	geo->geo_writeenabled = info.present && !info.csd.write_protected;
-#endif
 	geo->geo_nsectors = info.present ? info.csd.blocks : 0;
 	geo->geo_sectorsize = SD_BLOCK;
 	if (info.present)

@@ -79,6 +79,7 @@ added three.
 | [2026-12-10-tpu-access-before-clock.md](2026-12-10-tpu-access-before-clock.md) | el71, s75 | A TPU register write before TPU_CLC switches the module on is taken; on both phones it is a data abort |
 | [2026-12-10-sdram-self-refresh.md](2026-12-10-sdram-self-refresh.md) | el71, s75, s68 | SDRAM self-refresh isn't modelled: the status bits always read 1 and SDRAM stays accessible |
 | [2026-12-10-cpu-clock-change-time.md](2026-12-10-cpu-clock-change-time.md) | el71 | Idle CPU clock switches break GPRS after a call on the built-in cell (time across CPU rate changes) |
+| [2026-12-10-vvfat-delete-needs-next-write.md](2026-12-10-vvfat-delete-needs-next-write.md) | el71, s75 | A file deleted on a directory card (vvfat) stays in the host directory until the phone's next write |
 
 Not a gap: older automation scripts use `PMB887X_KEYSEQ`, which the current emulator no longer
 supports; the scripts are outdated.

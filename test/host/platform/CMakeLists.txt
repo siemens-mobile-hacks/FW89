@@ -81,25 +81,17 @@ foreach(board el71 s75)
 	target_link_options(${name} PRIVATE ${FW89_PLATFORM_SANITIZE})
 	add_test(NAME platform.${name} COMMAND ${name})
 
-	# platform/sd on a scripted SD or MMC card (fake_card.c); the RAM-boot build refuses writes.
-	foreach(variant normal ramboot)
-		set(name test_sd_card_${board})
-		set(defs "")
-		if(variant STREQUAL "ramboot")
-			set(name test_sd_card_ramboot_${board})
-			set(defs FW89_RAMBOOT)
-		endif()
-		add_executable(${name} test_sd_card.c fake_card.c "${FW89_ROOT}/platform/sd/sd.c"
-			"${FW89_ROOT}/platform/sd/sd_regs.c")
-		set_target_properties(${name} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
-		target_include_directories(${name} PRIVATE "${gen}" "${FW89_ROOT}/hal/include"
-			"${FW89_ROOT}/platform/include")
-		target_compile_definitions(${name} PRIVATE ${defs})
-		target_compile_options(${name} PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wshadow -Werror
-			${FW89_PLATFORM_SANITIZE})
-		target_link_options(${name} PRIVATE ${FW89_PLATFORM_SANITIZE})
-		add_test(NAME platform.${name} COMMAND ${name})
-	endforeach()
+	# platform/sd on a scripted SD or MMC card (fake_card.c).
+	set(name test_sd_card_${board})
+	add_executable(${name} test_sd_card.c fake_card.c "${FW89_ROOT}/platform/sd/sd.c"
+		"${FW89_ROOT}/platform/sd/sd_regs.c")
+	set_target_properties(${name} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+	target_include_directories(${name} PRIVATE "${gen}" "${FW89_ROOT}/hal/include"
+		"${FW89_ROOT}/platform/include")
+	target_compile_options(${name} PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wshadow -Werror
+		${FW89_PLATFORM_SANITIZE})
+	target_link_options(${name} PRIVATE ${FW89_PLATFORM_SANITIZE})
+	add_test(NAME platform.${name} COMMAND ${name})
 
 	set(name test_power_${board})
 	string(TOUPPER ${board} BOARD)

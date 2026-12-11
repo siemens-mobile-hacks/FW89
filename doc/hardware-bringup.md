@@ -57,9 +57,10 @@ phone on the cable at a time.
 
 - ***none***: take the battery out (or let the phone switch itself off) and it is exactly as
   before. Reads, UART boot, and RAM-booted FW89 doing only what the stock firmware does (its PMIC
-  writes and levels). The main checklist has only these.
-- ***some***: anything else: a flash write, charging, a PMIC write or level the stock doesn't use,
-  card writes. These are in [Optional steps](#optional-steps-risk-class-some), each with its risk,
+  writes and levels). The main checklist has only these. The memory card is the exception: FW89
+  writes it as the stock firmware does ([O2](#o2-card-writes), D38 amended 2026-12-10).
+- ***some***: anything else: a flash write, charging, a PMIC write or level the stock doesn't
+  use. These are in [Optional steps](#optional-steps-risk-class-some), each with its risk,
   and happen only if the owner asks after reading them.
 
 **What can still go wrong in a *none* step,** and how to notice it:
@@ -76,9 +77,9 @@ phone on the cable at a time.
 **Every session:**
 
 1. Charger unplugged (D38). One phone on the cable; the other stays on stock as a reference.
-2. Battery charged. The card stays in the phone as it is: RAM-boot images mount it read-only.
-3. Never: `fw89 time set` or a clock change in the UI (it would change the RTC); `--card-write`
-   builds; flasher89; a full fullflash write; "Write Memory" in the web-tools flasher outside the
+2. Battery charged. The card stays in the phone as it is: RAM-boot images mount it read/write,
+   as a flash image does ([O2](#o2-card-writes)); back it up on the PC if its files matter.
+3. Never: `fw89 time set` or a clock change in the UI (it would change the RTC); flasher89; a full fullflash write; "Write Memory" in the web-tools flasher outside the
    [flash stage](#o4-flash-stage-plan).
 4. Keep the whole console log. Note the `last turn-off` value of every FW89 start: it tells how
    the previous session ended.
@@ -249,7 +250,7 @@ test, with no PMIC register write at all (only the PM_WADOG pin).
 ## D. Full FW89, feature by feature
 
 **Risk *none*** for every step D1–D12: RAM-boot debug build, PMIC writes from the stock-only
-allow-list, lowest backlight and volume at start, card read-only, `/data` in RAM (empty at every
+allow-list, lowest backlight and volume at start, `/data` in RAM (empty at every
 start). One feature per session where possible; end each session as in
 [Ending a session](#ending-a-session-and-hangs).
 
@@ -351,7 +352,8 @@ With the card in the phone as it is ([ramboot.md](ramboot.md), "Reading the S75'
 has the full S75 procedure).
 
 - **Expected** (`storaged.c:79, 93`): `storaged: card <blocks> blocks <n> MiB <sd|sdhc|mmc|mmchc>
-  clock <hz> cid <mid> <name> <rev> (cd <high|low>)` and `storaged: mounted /card read-only`.
+  clock <hz> cid <mid> <name> <rev> (cd <high|low>)` and `storaged: mounted /card` (until
+  2026-12-10 RAM boot printed `mounted /card read-only`, D38 amended).
   Without a card `storaged: no card (cd <level>)` (`:65`).
 - Then `fw89 card info` (`services/init/src/card_cmd.c:83`), `fw89 fs ls /card`,
   `fw89 card sum /card/<file>` (`card_cmd.c:112`: its CRC-32 must equal the PC's) and
@@ -564,7 +566,9 @@ stock first as the reference (T7.4 brief, "From T3.5b"):
 
 ### O2. Card writes
 
-`--card-write` builds write the card. **Risk:** a FAT bug could damage the card's file system.
+No longer optional: every RAM-boot image writes the card as a flash image does (owner, D38
+amended 2026-12-10: "card was read-only, that was not intended"; the `--card-write` build is
+gone). **Risk:** a FAT bug could damage the card's file system.
 **Recovery:** back the card up on the PC first and restore it from there. Watch:
 `platform/sd`'s busy polling on a real card (the emulator programs instantly,
 [emu-gaps/2026-12-06-sd-card-programs-instantly.md](emu-gaps/2026-12-06-sd-card-programs-instantly.md)).
@@ -728,7 +732,7 @@ emulator.
 | [SSD1286 id not readable](emu-gaps/2026-12-06-ssd1286-no-id-read.md) | s75 | nothing in v1 (FW89 uses the strap, as the stock) | W2 |
 | [TPU TX decoders](emu-gaps/2026-12-06-tpu-tx-decoders.md) | el71, s75 | telephony only | – |
 | [USART rate not enforced](emu-gaps/2026-12-06-usart-rate-not-enforced.md) | el71, s75 | a garbled console means a rate mismatch; the rates per cable under [The kit](#the-kit) | all loads |
-| [No write-protected card](emu-gaps/2026-12-07-no-write-protected-card.md) | el71, s75 | flash builds: a card whose CSD is write-protected mounts read-only (RAM boot mounts every card read-only) | O4 |
+| [No write-protected card](emu-gaps/2026-12-07-no-write-protected-card.md) | el71, s75 | flash builds: a card whose CSD is write-protected mounts read-only | O4 |
 | [S75 loudspeaker gain not captured](emu-gaps/2026-12-07-s75-loudspeaker-gain-not-captured.md) | s75 | once S75 sound works: each volume step louder, the top step as loud as the stock's top step | D7 |
 | [S75 W2182 host bus](emu-gaps/2026-12-07-s75-w2182-host-bus.md) | s75 | the probe's id, GPIO read-back and the 38 register values | W1 |
 

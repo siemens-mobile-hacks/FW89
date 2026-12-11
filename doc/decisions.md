@@ -664,7 +664,7 @@ phones."* Coordinator's plan, in `doc/tasks/T7.4-hardware-checklist.md` and T7.5
   is "take the battery out and the phone is exactly as before": reads, UART boot, and RAM-booted
   FW89 doing only what the stock firmware does (its PMIC writes and values). Anything else —
   any flash write, charging, a PMIC write or level the stock doesn't use, a speaker or backlight
-  level above the stock's, card writes — is **not planned**: the checklist lists it as optional
+  level above the stock's, card writes (amended below) — is **not planned**: the checklist lists it as optional
   with its risk, and it happens only if the owner asks for it after reading that. FW89 can be used
   in full from RAM boot (loaded over the cable each time), so testing doesn't need flashing.
 - **One phone at a time,** the other kept on stock as a reference. **The S75 goes first** (owner,
@@ -672,6 +672,13 @@ phones."* Coordinator's plan, in `doc/tasks/T7.4-hardware-checklist.md` and T7.5
 - **Cable:** the owner's PL2303 USB-serial adapter. UART boot and the console must work at speeds
   a PL2303 handles (the bsp's default 1,625,000 baud may not be; T7.5 states the tested fallback,
   for example 115200 or 921600, and the load time at each).
+
+*Amended 2026-12-10 (owner), after the S75 RAM boot printed `storaged: mounted /card read-only`:
+"card was read-only, that was not intended."* RAM-boot images read and write the memory card as
+a flash image does; card writes are no longer an optional step. The read-only card and the
+`--card-write` build that wrote it are gone (one image per board and build type, D66). The rest
+of D38 stands: a RAM-boot image never writes the phone's flash (no flash write or erase code,
+the whole flash mapped read-only, the stock-only PMIC allow-list).
 
 ## D39. Audio service (T5.2)
 

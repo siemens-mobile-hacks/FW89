@@ -9,9 +9,10 @@ so a write-protected card couldn't be read at all, and NuttX's mount() ignores M
 a driver that refuses writes instead, fat_open(O_CREAT) builds the new directory entry in the
 sector cache, the write-back fails, and every later cache reload fails with the dirty sector
 still pending: the card can't be read until it is remounted (found by T7.5's RAM-boot test,
-test/emu/ramboot_test.py, where the card is read-only). Now such a medium mounts with
-fs_readonly set; open for writing or with O_CREAT/O_TRUNC, unlink, mkdir, rmdir and rename fail
-with -EROFS before they touch the cache, and fat_hwwrite() refuses as a backstop.
+test/emu/ramboot_test.py, when RAM-boot images still kept the card read-only). Now such a
+medium mounts with fs_readonly set; open for writing or with O_CREAT/O_TRUNC, unlink, mkdir,
+rmdir and rename fail with -EROFS before they touch the cache, and fat_hwwrite() refuses as a
+backstop.
 
 diff -ruN a/fs/fat/fs_fat32.c b/fs/fat/fs_fat32.c
 --- a/fs/fat/fs_fat32.c

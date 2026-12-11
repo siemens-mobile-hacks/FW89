@@ -137,9 +137,9 @@ emu_tests() {
 	# "fw89 card tree", the card image on the host and with fsck.vfat -n
 	emu_test files 'el71 s75' '^(files_test|FAIL|PASS)' test/emu/files_test.py --no-build
 	# T7.5 RAM boot: the bare and fw89 payloads through the bsp's boot.sh in serial-boot mode;
-	# display, keys, power-info, a quiet tone, a read-only card, stock PMIC writes only, and the
-	# flash byte-identical afterwards. T3.4b: the fw89 payload with an MMC card (the owner's S75
-	# RS-MMC step), read-only
+	# display, keys, power-info, a quiet tone, a file written, renamed and deleted on the card,
+	# stock PMIC writes only, and the flash byte-identical afterwards. T3.4b: the fw89 payload
+	# with an MMC card (the owner's S75 RS-MMC step)
 	emu_test ramboot 'el71 s75 s68' '^(==|pmic|tone|card|player|flash|FAIL|PASS)' \
 		test/emu/ramboot_test.py --no-build
 	emu_test ramboot-mmc 'el71 s75' '^(==|pmic|card|flash|FAIL|PASS)' \

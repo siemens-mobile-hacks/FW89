@@ -653,7 +653,7 @@ header saying what it changes and why, and must be rebased when the NuttX pin mo
 | Patch | Changes | Why |
 |---|---|---|
 | `0002-fat-lfn-utf8-short-names.patch` | `fs/fat`: `fat_path2dirname()` narrows the long name (UCS-2 with `CONFIG_FAT_LFN_UTF8`) character by character before trying it as a short name, and terminates it | with `CONFIG_FAT_LFN_UTF8` it read the UCS-2 buffer as a C string: `big5.dat` was created as `B`, and files that have only a short name (as mtools and Windows write `README.TXT`) couldn't be opened on `/card` (T3.4, `test/emu/card_test.py`'s image card) |
-| `0003-fat-read-only-media.patch` | `fs/fat`: a block driver whose geometry says it isn't write-able is mounted read-only (it was refused with `EACCES`); open for writing, `O_CREAT`, `O_TRUNC`, unlink, mkdir, rmdir and rename fail with `EROFS`, and `fat_hwwrite()` refuses as a backstop | RAM-boot images keep the owner's card unchanged ([ramboot.md](ramboot.md)); NuttX's `mount()` ignores `MS_RDONLY`, and a driver that refuses writes leaves FAT with a cached directory entry it can't write back, after which every read of the card fails until it is remounted (T7.5, `test/emu/ramboot_test.py`). Physically write-protected cards now mount read-only too |
+| `0003-fat-read-only-media.patch` | `fs/fat`: a block driver whose geometry says it isn't write-able is mounted read-only (it was refused with `EACCES`); open for writing, `O_CREAT`, `O_TRUNC`, unlink, mkdir, rmdir and rename fail with `EROFS`, and `fat_hwwrite()` refuses as a backstop | written for RAM-boot images that kept the card read-only (until D38's amendment of 2026-12-10); NuttX's `mount()` ignores `MS_RDONLY`, and a driver that refuses writes leaves FAT with a cached directory entry it can't write back, after which every read of the card fails until it is remounted (T7.5, `test/emu/ramboot_test.py`). Now it makes physically write-protected cards mount read-only |
 | `0004-fat-full-length-short-names.patch` | `fs/fat`: `fat_path2dirname()` tries names of up to 12 characters (8 + dot + 3) as short names, not 11 | a file stored with a short name only (as mtools and Windows store names that fit 8.3) whose name uses all 12 characters, such as `hellodec.elf`, gave `ENOENT` (S9.1; `test/emu/card_test.py`'s image card has `fullname.dat` and `UPPERNAM.TXT`) |
 | `0005-sieffs.patch` | `fs/sieffs/`: NuttX's binding of the sieffs driver (`CONFIG_FS_SIEFFS`, with the block layout, the volume's name, the piece size and the record index's size), compiled from `fs/sieffs/sieffs`, where `tools/fw89.py` copies `third_party/sieffs`; `fs/Kconfig`, `fs/Makefile`, `fs/mount/fs_mount.c` (the MTD file systems' table, `sieffs`) | the phones' own file system on `/data` (doc/decisions.md D67, D68); the driver itself has no NuttX dependency and stays in its own repository |
 
@@ -671,7 +671,6 @@ To make or rebase a patch, change a scratch copy of the NuttX files and write a 
 | `build/<board>/nuttx-nsh/`, `nuttx-nsh.{elf,img,log}` | the NSH image (`--config nsh`) |
 | `build/<board>-debug/` | the same for `--debug`, with the tree `nuttx-fw89-debug/` |
 | `build/<board>-ram/`, `build/<board>-ram-debug/` | RAM-boot builds (`--ram`, [ramboot.md](ramboot.md)): `fw89-<board>.bin` (the `boot.sh` payload), `.elf`, `.map`; trees `nuttx-fw89-ram[-debug]/`; `build/<board>-ram/fw89-bare.bin` from `--config bare --ram` |
-| `build/<board>-ram-cardwrite[-debug]/` | the same with `--card-write` |
 
 ### Release and debug
 
@@ -1189,7 +1188,7 @@ the next key, because emulated time doesn't keep pace with the wall clock.
 
 ## RAM boot
 
-`tools/fw89.py build --ram [--debug] [--card-write]` and `--config bare --ram` build payloads that
+`tools/fw89.py build --ram [--debug]` and `--config bare --ram` build payloads that
 the bsp's `boot.sh` loads over the serial cable into SDRAM, with no flash write code at all; they
 are how FW89 runs on a real phone (D38). Build options, the guarantees, the PMIC allow-list, the
 `boot.sh` command lines and load times, and the hardware steps are in [ramboot.md](ramboot.md);

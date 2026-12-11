@@ -18,13 +18,6 @@
 
 #define STACK_SIZE 8192
 
-/* RAM-boot images don't write the card (platform/sd refuses) unless built with --card-write. */
-#if defined(FW89_RAMBOOT) && !defined(FW89_RAMBOOT_CARD_WRITE)
-#define MOUNT_FLAGS MS_RDONLY
-#else
-#define MOUNT_FLAGS 0
-#endif
-
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
 static struct storaged_card g_card;
 static struct bus *g_bus;
@@ -82,7 +75,7 @@ static void attach(void) {
 	        info.cid.pnm, level());
 	publish(STORAGED_EVT_INSERTED);
 
-	ret = mount(STORAGED_DEVICE, STORAGED_MOUNTPOINT, "vfat", MOUNT_FLAGS, NULL);
+	ret = mount(STORAGED_DEVICE, STORAGED_MOUNTPOINT, "vfat", 0, NULL);
 	if (ret < 0) {
 		ret = -errno;
 		say("mount failed %d", ret);
@@ -90,7 +83,7 @@ static void attach(void) {
 		return;
 	}
 	g_card.state = STORAGED_MOUNTED;
-	say("mounted " STORAGED_MOUNTPOINT "%s", MOUNT_FLAGS & MS_RDONLY ? " read-only" : "");
+	say("mounted " STORAGED_MOUNTPOINT);
 	publish(STORAGED_EVT_MOUNTED);
 }
 

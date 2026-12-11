@@ -19,10 +19,13 @@ writes every flash change back to the copy), loaded by the bsp's boot.sh over th
     step 2, found in the WAV capture; the tick's lines (GPTU0 measured at 26 MHz against the
     STM, 100 ticks in about 100 interrupts) and CLOCK_REALTIME advancing with the RTC over
     30 s (`fw89 time` twice, doc/hw/timers.md fact 9); a directory card (emulator vvfat)
-    mounted read-only, its file listed, a write refused by platform/sd and the directory unchanged afterwards. With
-    --card mmc the same files are on a FAT image presented as an MMC card (QEMU's eMMC model,
-    doc/emu-gaps/2026-12-06-no-mmc-card.md), which must be identified as "mmc" at 12 MHz and be
-    byte-identical afterwards: the owner's RS-MMC step on the S75 (doc/ramboot.md).
+    mounted read-write, its file listed, a 64 KiB file written, read back, renamed, read back
+    under the new name and deleted, and the directory's original files unchanged afterwards
+    (vvfat may keep the deleted one, doc/emu-gaps/2026-12-10-vvfat-delete-needs-next-write.md).
+    With --card mmc the same files are on a FAT image presented as an MMC card (QEMU's eMMC
+    model, doc/emu-gaps/2026-12-06-no-mmc-card.md), which must be identified as "mmc" at 12 MHz,
+    pass fsck.vfat -n afterwards and hold its original files and nothing else: the owner's
+    RS-MMC step on the S75 (doc/ramboot.md).
     EL71 also: no radio (layer 1 refuses, "telephony: start both -N", status "off"); a number
     dialled from the dialler is refused at once ("telephony: dial refused") with a toast, and the
     call screen never comes up.
@@ -330,23 +333,63 @@ def check_card(name, serial, failures, mmc=False):
     text = serial.read_text(errors='replace')
     if mmc and not re.search(r'storaged: card \d+ blocks \d+ MiB mmc clock 12000000 ', text):
         failures.append('card: not identified as an MMC card at 12 MHz')
-    if not re.search(r'storaged: mounted /card read-only\r?\n', text):
-        failures.append('card: not mounted read-only')
+    if not re.search(r'storaged: mounted /card\r?\n', text):
+        failures.append('card: not mounted read-write')
         return
     if expect(name, 'fw89 fs ls /card', r'fs: (ls done|FAIL[^\r\n]*)\r?\n', failures):
         if not re.search(rf'fs: ls {CARD_FILE.upper()}|fs: ls {CARD_FILE} {len(CARD_TEXT)}\r?\n',
                          serial.read_text(errors='replace'), re.I):
             failures.append(f'card: {CARD_FILE} not listed')
-    # FAT mounts the card read-only (os/nuttx/patches/0003): EROFS before anything is cached, so
-    # no phantom file is listed and the card stays readable (the player check comes later).
-    if expect(name, 'fw89 fs write /card/rb.bin 4096 1', r'fs: (write [^\r\n]*|FAIL [^\r\n]*)\r?\n',
-              failures):
-        if not re.search(r'fs: FAIL write 30\r?\n', serial.read_text(errors='replace')):
-            failures.append('card: the write did not fail with EROFS')
+    steps = (('fs write /card/rb.bin 65536 1', r'fs: write /card/rb.bin 65536 ok'),
+             ('fs check /card/rb.bin 65536 1', r'fs: check /card/rb.bin ok'),
+             ('fs mv /card/rb.bin /card/rb2.bin', r'fs: mv /card/rb.bin ok'),
+             ('fs check /card/rb2.bin 65536 1', r'fs: check /card/rb2.bin ok'),
+             ('fs check /card/rb.bin 65536 1', r'fs: check /card/rb.bin missing'),
+             ('fs rm /card/rb2.bin', r'fs: rm /card/rb2.bin ok'))
+    for cmd, want in steps:
+        mark = len(serial.read_text(errors='replace'))
+        if not expect(name, f'fw89 {cmd}', r'fs: (write|check|mv|rm|FAIL)[^\r\n]*\r?\n', failures):
+            return
+        if not re.search(want, serial.read_text(errors='replace')[mark:]):
+            failures.append(f'card: "fw89 {cmd}" did not print {want!r}')
+            return
     mark = len(serial.read_text(errors='replace'))
     if expect(name, 'fw89 fs ls /card', r'fs: (ls done|FAIL[^\r\n]*)\r?\n', failures):
-        if re.search(r'fs: ls rb\.bin', serial.read_text(errors='replace')[mark:], re.I):
-            failures.append('card: the refused file is listed')
+        if re.search(r'fs: ls rb2?\.bin', serial.read_text(errors='replace')[mark:], re.I):
+            failures.append('card: the deleted file is listed')
+    print('card: a 64 KiB file written, read back, renamed and deleted', flush=True)
+
+
+def check_card_after(card, before, mmc, failures):
+    """The card holds its original files, unchanged, after the phone wrote, renamed and deleted
+    one. An MMC image must hold nothing else and pass fsck.vfat -n; a directory card may still
+    hold the deleted file (vvfat, doc/emu-gaps/2026-12-10-vvfat-delete-needs-next-write.md)."""
+    if mmc:
+        sys.path.insert(0, str(ROOT / 'test/fixtures/card'))
+        import gen  # noqa: E402
+        img = card.with_suffix('.img')
+        part = card.with_suffix('.part')
+        with open(img, 'rb') as src, open(part, 'wb') as dst:
+            src.seek(gen.PART_START * gen.SECTOR)
+            shutil.copyfileobj(src, dst, 1 << 20)
+        r = subprocess.run(['fsck.vfat', '-n', str(part)], capture_output=True, text=True)
+        part.unlink()
+        if r.returncode != 0:
+            failures.append(f'card: fsck.vfat -n: {r.stdout.strip().splitlines()[-1:]}')
+        out = card.with_name(card.name + '-after')
+        if out.exists():
+            shutil.rmtree(out)
+        out.mkdir()
+        run(['mcopy', '-s', '-n', '-i', gen.part_spec(img), '::*', str(out)])
+        same = tree_hash(out) == tree_hash(before)
+    else:
+        same = all(p.is_file() and p.read_bytes() == data for p, data in
+                   ((card / f.relative_to(before), f.read_bytes()) for f in before.iterdir()))
+    what = 'holds its original files and nothing else' if mmc else 'holds its original files'
+    print(f'card: {"MMC image" if mmc else "directory"} afterwards {what if same else "DIFFERS"}',
+          flush=True)
+    if not same:
+        failures.append(f'card: {card.relative_to(ROOT)} files differ after the run')
 
 
 def check_fw89(name, board, rundir, failures, mmc=False):
@@ -525,7 +568,7 @@ def check_poweroff(name, rundir, failures):
 
 
 def check_player(name, failures):
-    """audiod plays a stereo 44.1 kHz MP3 from the read-only card to its end."""
+    """audiod plays a stereo 44.1 kHz MP3 from the card to its end."""
     if not expect(name, f'fw89 audio play /card/{MP3_FILE}', r'audio: play -?\d+', failures, 30):
         return
     states, deadline = set(), time.monotonic() + MP3_SECONDS + 20
@@ -594,12 +637,14 @@ def run_payload(a, payload_kind, failures):
                         f'sine=frequency={MP3_HZ}:sample_rate=44100:duration={MP3_SECONDS}',
                         '-ac', '2', '-c:a', 'libmp3lame', '-b:a', '128k', card / MP3_FILE],
                        check=True)
-        card_before = tree_hash(card)
+        card_before = card.with_name(card.name + '-orig')
+        if card_before.exists():
+            shutil.rmtree(card_before)
+        shutil.copytree(card, card_before)
     mmc = payload_kind == 'fw89' and a.card == 'mmc'
     if mmc:
         img = card.with_suffix('.img')
         card_image(card, img)
-        card_before = sha256(img)
         card_args = ['--wav', '--', '-drive', f'if=none,id=mmc0,format=raw,file={img}',
                      '-device', 'emmc,drive=mmc0,bus=CARD']
     else:
@@ -642,13 +687,7 @@ def run_payload(a, payload_kind, failures):
     if payload_kind == 'fw89' and (rundir / 'audio.wav').exists():
         check_tone(rundir, a.board, failures)
     if payload_kind == 'fw89' and a.board not in NO_CARD:
-        what = card.with_suffix('.img') if mmc else card
-        unchanged = (sha256(what) if mmc else tree_hash(card)) == card_before
-        print(f'card: {"MMC image" if mmc else "directory"} card mounted read-only, write '
-              f'refused with EROFS, {"image" if mmc else "directory"} '
-              f'{"unchanged" if unchanged else "CHANGED"}', flush=True)
-        if not unchanged:
-            failures.append(f'card: {what.relative_to(ROOT)} changed')
+        check_card_after(card, card_before, mmc, failures)
     after = sha256(rundir / 'flash.bin')
     print(f'flash: original {before[:16]}, run copy after {after[:16]}', flush=True)
     if after != before:

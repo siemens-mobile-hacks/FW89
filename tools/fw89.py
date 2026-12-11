@@ -3,7 +3,7 @@
 """FW89's build front end (doc/development.md, "Building FW89").
 
   tools/fw89.py build --board el71|s75|s68 [--debug] [--config fw89|nsh|bare] [--fresh] [-v]
-                      [--ram [--card-write]]
+                      [--ram]
   tools/fw89.py flash --board B [--debug] [--config C] [--base FULLFLASH] [--data-dir DIR] [--out FILE]
                       [--no-samples]
   tools/fw89.py run   --board B [--debug] [--config C] [--name NAME] [--seconds S]
@@ -46,9 +46,9 @@ configurations nsh and bare have neither.
 D38): OUT is build/<board>-ram[-debug], NuttX config fw89-ram[-debug], the payload
 OUT/fw89-<board>.bin. The build fails if the ELF has flash write or erase code
 (tools/ramboot/check_flash_free.py). Its /data, /cache and /config are the phone's own FFS
-partitions, read from the flash, with the changes kept in RAM until the next start. --card-write lets it write the memory card (off by default;
-OUT gets -cardwrite). --config bare builds os/bare's first light (os/bare/build.sh), with --ram
-as build/<board>-ram/fw89-bare.bin.
+partitions, read from the flash, with the changes kept in RAM until the next start; the memory
+card is read and written as in a flash image. --config bare builds os/bare's first light
+(os/bare/build.sh), with --ram as build/<board>-ram/fw89-bare.bin.
 """
 
 import argparse
@@ -88,7 +88,6 @@ TELEPHONY = True
 JAVA = True
 CONFIG = 'fw89'
 RAM = False
-CARD_WRITE = False
 RAM_SAMPLES = False
 
 
@@ -127,7 +126,7 @@ def git(repo, *args):
 def out_dir(board, debug):
     name = board
     if RAM:
-        name += '-ram-cardwrite' if CARD_WRITE else '-ram'
+        name += '-ram'
         if RAM_SAMPLES:
             name += '-samples'
     if debug:
@@ -154,8 +153,6 @@ def nuttx_config(config, debug):
 def config_extra():
     """Kconfig lines appended to boardgen's fragment for this build's options."""
     content = TELEPHONY_FRAGMENT.read_bytes() if TELEPHONY else b''
-    if CARD_WRITE:
-        content += b'CONFIG_FW89_RAMBOOT_CARD_WRITE=y\n'
     if RAM_SAMPLES:
         content += b'CONFIG_FW89_RAMBOOT_DATA_SIZE=0x400000\n'
     return content
@@ -411,7 +408,6 @@ def build_fw89(board, debug, fresh, jobs):
          f'-DNUTTX_HEAD_OBJ={head}', f'-DFW89_LDSCRIPT={ldscript}',
          f'-DFW89_PYTHON={sys.executable}', f'-DFW89_TELEPHONY={"ON" if TELEPHONY else "OFF"}',
          f'-DFW89_OSMOCOM_SRC={OSMOCOM_SRC}', f'-DFW89_RAMBOOT={"ON" if RAM else "OFF"}',
-         f'-DFW89_RAMBOOT_CARD_WRITE={"ON" if CARD_WRITE else "OFF"}',
          f'-DFW89_RAMBOOT_SAMPLES={"ON" if RAM_SAMPLES else "OFF"}'] + java_args)
     run(['cmake', '--build', cmake_dir, '--parallel', str(jobs)])
 
@@ -666,7 +662,7 @@ def cmd_clean(a):
 
 
 def main():
-    global VERBOSE, TELEPHONY, JAVA, CONFIG, RAM, CARD_WRITE, RAM_SAMPLES
+    global VERBOSE, TELEPHONY, JAVA, CONFIG, RAM, RAM_SAMPLES
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0],
                                 formatter_class=argparse.RawDescriptionHelpFormatter,
                                 epilog='\n'.join(__doc__.splitlines()[2:]))
@@ -691,8 +687,6 @@ def main():
                     help='make the NuttX tree and the CMake directory afresh')
     sp.add_argument('--ram', action='store_true',
                     help='RAM-boot payload for the bsp\'s boot.sh (doc/ramboot.md)')
-    sp.add_argument('--card-write', action='store_true',
-                    help='with --ram: let the payload write the memory card')
     sp.add_argument('--samples', action='store_true',
                     help='with --ram: carry the built-in samples and write them to /data/music/samples '
                          'at start (3 MiB RAM /data)')
@@ -741,7 +735,6 @@ def main():
     a = p.parse_args()
     VERBOSE = getattr(a, 'verbose', False)
     RAM = getattr(a, 'ram', False)
-    CARD_WRITE = getattr(a, 'card_write', False)
     RAM_SAMPLES = getattr(a, 'samples', False)
     # Every build of FW89's userland, flash image or RAM payload, has every feature (D66); NuttX's
     # own image (nsh) and the bare first light have none of it.
@@ -749,8 +742,6 @@ def main():
     JAVA = TELEPHONY = CONFIG == 'fw89'
     if getattr(a, 'config', 'fw89') == 'bare' and a.cmd != 'build':
         sys.exit('fw89: error: --config bare is only built (os/bare/build.sh)')
-    if CARD_WRITE and not RAM:
-        sys.exit('fw89: error: --card-write applies to --ram builds')
     if RAM and getattr(a, 'config', 'fw89') == 'nsh':
         sys.exit('fw89: error: --ram builds the fw89 or bare configuration')
     if a.cmd != 'run' and not a.board:

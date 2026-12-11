@@ -135,13 +135,9 @@ endfunction()
 # RAM-boot payloads (tools/fw89.py build --ram, doc/ramboot.md): every layer sees FW89_RAMBOOT, as
 # hal/ and platform/ do through the NuttX board's Make.defs.
 option(FW89_RAMBOOT "RAM-boot payload" OFF)
-option(FW89_RAMBOOT_CARD_WRITE "RAM-boot payload that may write the card" OFF)
 option(FW89_RAMBOOT_SAMPLES "RAM-boot payload that writes assets/samples to /data/music/samples" OFF)
 if(FW89_RAMBOOT)
 	add_compile_definitions(FW89_RAMBOOT=1)
-	if(FW89_RAMBOOT_CARD_WRITE)
-		add_compile_definitions(FW89_RAMBOOT_CARD_WRITE=1)
-	endif()
 endif()
 
 # Telephony (D30, S8.3, D64, D66): every image of tools/fw89.py has it, RAM-boot payloads too. The Osmocom upper stack (third_party/osmocom) with its one app, the mobile app
