@@ -1,7 +1,8 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * The wallpaper (the idle screen and screens with FW89_SCREEN_WALLPAPER): the theme's, generated
- * at build time (ui_images), or a picture of the user's from /card or /data. The picture is
+ * at build time (ui_images), or a picture of the user's from /card or /data. Only one theme's is
+ * stored; another theme's is tinted from it into the heap when first shown (tint()). The picture is
  * fitted to the screen once, when it is set (mediad's JPEG and PNG decoders, mediad/image.h),
  * and stored in UI_WALLPAPER_FILE, so that a start only reads the pixels back.
  *
@@ -34,6 +35,9 @@ struct wall_head {
 static struct {
 	uint16_t *px; /* NULL: the theme's */
 	lv_image_dsc_t dsc;
+	uint16_t *tinted; /* the theme's wallpaper for tinted_theme, when it isn't the stored one */
+	int tinted_theme;
+	lv_image_dsc_t tinted_dsc;
 } W;
 
 static uint32_t fnv1a(const void *data, size_t n) {
@@ -59,8 +63,50 @@ static void use(uint16_t *px) {
 	W.dsc.data = (const uint8_t *)px;
 }
 
+/* The same computation as tint_apply() in tools/ui/gen_images.py. */
+static const lv_image_dsc_t *tint(int theme) {
+	static const uint8_t bayer[4][4] = {{0, 8, 2, 10}, {12, 4, 14, 6}, {3, 11, 1, 9}, {15, 7, 13, 5}};
+	static const int32_t max[3] = {31, 63, 31};
+	const lv_image_dsc_t *src = ui_img_wall_stored;
+	if (W.tinted && W.tinted_theme == theme)
+		return &W.tinted_dsc;
+	free(W.tinted);
+	size_t n = (size_t)src->header.w * src->header.h;
+	W.tinted = malloc(n * 2);
+	if (!W.tinted)
+		return src;
+	W.tinted_theme = theme;
+	const int32_t(*m)[4] = ui_img_wall_tint[theme];
+	const uint16_t *in = (const uint16_t *)src->data;
+	for (uint32_t y = 0; y < src->header.h; y++) {
+		for (uint32_t x = 0; x < src->header.w; x++, in++) {
+			int32_t c[3] = {*in >> 11, *in >> 5 & 63, *in & 31};
+			int32_t d = (2 * bayer[y & 3][x & 3] + 1) << (UI_IMG_TINT_SHIFT - 5);
+			uint16_t out = 0;
+			for (int k = 0; k < 3; k++) {
+				int32_t v = (m[k][0] * c[0] + m[k][1] * c[1] + m[k][2] * c[2] + m[k][3] + d) >>
+				            UI_IMG_TINT_SHIFT;
+				v = v < 0 ? 0 : v > max[k] ? max[k] : v;
+				out = (uint16_t)(out << (k == 1 ? 6 : 5) | v);
+			}
+			W.tinted[in - (const uint16_t *)src->data] = out;
+		}
+	}
+	W.tinted_dsc = *src;
+	W.tinted_dsc.data = (const uint8_t *)W.tinted;
+	return &W.tinted_dsc;
+}
+
 const lv_image_dsc_t *ui_wallpaper(void) {
-	return W.px ? &W.dsc : ui_img_wall[ui_theme_get()];
+	if (W.px)
+		return &W.dsc;
+	int theme = (int)ui_theme_get();
+	if (theme == UI_IMG_WALL_THEME) {
+		free(W.tinted);
+		W.tinted = NULL;
+		return ui_img_wall_stored;
+	}
+	return tint(theme);
 }
 
 bool ui_wallpaper_custom(void) {
