@@ -828,8 +828,14 @@ with the same limits:
   mounted read-only (`data: FFS_<n> has <n> sectors the flash protects: read-only`). The stock
   itself sets every DYB at boot and clears the FFS's again (fact 34), so on the phone the FFS is
   unprotected once the stock has run; after a RAM boot from power-off it depends on the part's
-  ordering option (fact 35). If it is protected, the FFS stays read-only: clearing a DYB is a
-  protection change that needs the owner's go.
+  ordering option (fact 35). If it is protected, the FFS stays read-only.
+- *Owner, 2026-12-11, on clearing the DYBs: approved, with conditions; implement when a log
+  shows protected FFS sectors.* FW89 may clear the volatile DYB of a sector, as the stock does at
+  every start, only for sectors inside the `[[stock_ffs]]` volumes, never touching a PPB, the
+  lock register or the PPB lock bit, and the write guard (`cfi_amd_allowed()`,
+  `check_flash_writes.py`) must enforce exactly that. It is built only once a real phone's log
+  shows `data: FFS_<n> has <n> sectors the flash protects: read-only`; until then the driver
+  sends no DYB command and the guard refuses every one.
 - **Every AMD cycle goes through `hal_cfi_put()`,** which asks `cfi_amd_allowed()` for each cycle
   on an AMD die's window and stops the phone on anything that isn't part of the ID, program, erase
   or reset sequences above, and on any program data, write-buffer word or confirm, or sector

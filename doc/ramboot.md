@@ -146,8 +146,9 @@ FW89 sends no protection command: before each program or erase it reads the sect
 protected sector read-only. Whether the dies come up with every sector protected after a battery
 pull is the part's ordering option (fact 35, not established for the owner's phone); if they do,
 the first RAM boot prints `data: FFS_0 has 228 sectors the flash protects: read-only` (and the same
-for FFS_1 and FFS_2), and writes need the owner's decision on whether FW89 may clear those bits as
-the stock does.
+for FFS_1 and FFS_2). The owner approved (2026-12-11) that FW89 then clears the DYBs of the
+volumes' sectors as the stock does, and nothing else of the protection, enforced by the write
+guard; it is built when a log shows that line.
 
 ### The ID probe
 
