@@ -1,0 +1,8 @@
+MIDlet-Name: FW89 Icon JAD
+MIDlet-Version: 1.0
+MIDlet-Vendor: FW89
+MIDlet-Jar-URL: icon-jad.jar
+MIDlet-Jar-Size: 3337
+MIDlet-1: FW89 Icon JAD, , HelloMIDlet
+MIDlet-Icon: /icons/ring.png
+

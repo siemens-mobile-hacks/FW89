@@ -105,6 +105,9 @@ emu_tests() {
 	# The Java VM, in every image (test/emu/<board>/goldens/java-hello.png): it runs a CLDC
 	# program and the hello MIDlet, a failed run is followed by a good one.
 	emu_test java 'el71 s75 s68' '^(java:|FAIL|PASS)' test/emu/java_test.py --no-build
+	# Java's list shows each suite's own icon (test/emu/<board>/goldens/java-icons-*.png), and
+	# decoding the icon of a game-sized jar takes less than half a second.
+	emu_test java-icons 'el71 s75' '^(java_icons_test|FAIL|PASS)' test/emu/java_icons_test.py --no-build
 	# A MIDlet killed from the switcher ends within its grace period, the next one starts with
 	# its own screen, and the free memory comes back; a run that doesn't end is reported stuck.
 	emu_test java-kill 'el71 s75 s68' '^(java-kill|ok|FAIL|PASS)' test/emu/java_kill_test.py --no-build

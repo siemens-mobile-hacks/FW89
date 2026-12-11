@@ -253,7 +253,8 @@ int pic_gif_next(struct pic *p) {
 
 void pic_gif_close(struct pic *p) {
 	struct gif *G = p->priv;
-	close(G->src->fd);
+	if (G->src->fd >= 0)
+		close(G->src->fd);
 	free(G->src);
 	gif_free(G);
 	p->priv = NULL;

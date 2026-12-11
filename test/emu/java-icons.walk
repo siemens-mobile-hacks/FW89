@@ -1,0 +1,27 @@
+# SPDX-License-Identifier: MIT
+# Java's list with the suites' own icons (test/emu/java_icons_test.py, which does the "@" lines):
+# /data/java holds test/java's jars (icon-jad, icon-manifest and icon-midlet name an icon each
+# way a suite may) and ten game-sized jars made by the test (zz-game-N, a 64x64 icon after 400
+# classes). "@open" starts Java from the console, "@icons" waits until the icons of the rows on
+# screen are decoded, "@measure" decodes every jar's icon again and prints the times.
+cfg noanim=1 hold=1 clock=14:41 date=2026-12-07 lang=en theme=dark
+status batt=100 charging=0
+@open
+@icons
+shot top                        # busy, forms, ...: no icons, the Java icon in their place
+key down
+key down
+key down
+key down
+key down                        # icon-jad
+@icons
+shot icons
+key up
+key up
+key up
+key up
+key up
+key up                          # up from the first row: the last, zz-game-9
+@icons
+shot games
+@measure

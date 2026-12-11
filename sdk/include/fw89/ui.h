@@ -119,6 +119,8 @@ enum fw89_row_tail {
 #define FW89_ROW_DIM    0x04 /* greyed out */
 #define FW89_ROW_KV     0x08 /* label/value pair: the label small, the secondary line large */
 #define FW89_ROW_ACCENT 0x10 /* the leading icon in the accent colour (folders) */
+#define FW89_ROW_IMAGE  0x20 /* the leading icon centred in a picture's square (row.image), so
+                                rows with and without one line up */
 
 struct fw89_row {
 	uint8_t kind;    /* enum fw89_row_kind */
@@ -133,6 +135,11 @@ struct fw89_row {
 	uint8_t level;     /* SLIDER: lit segments */
 	uint8_t max;       /* SLIDER: segments */
 	int16_t usage;     /* a usage bar under the text, per mille; -1 for none */
+	/* A leading picture instead of the icon (a game's own icon): image_w x image_h RGB565, at
+	   most fw89_ui_size(FW89_SIZE_COVER_THUMB) a side, centred on a FW89_C_RAISED square of that
+	   size. The pixels must stay until the list is built or refreshed again. NULL for none. */
+	const uint16_t *image;
+	uint16_t image_w, image_h;
 };
 
 /* Fills row i; called only for the rows on screen. The row is zeroed with icon = FW89_ICON_NONE
@@ -149,6 +156,9 @@ void fw89_list(fw89_screen *s, unsigned count, int kind, fw89_row_fn row, unsign
 void fw89_list_digits(fw89_screen *s, bool on);
 unsigned fw89_list_focus(fw89_screen *s);
 void fw89_list_set_focus(fw89_screen *s, unsigned focus);
+/* Makes the rows on screen again (row is called for them), without building the screen: for a
+   row whose content arrived later, such as a picture decoded in the background. */
+void fw89_list_refresh(fw89_screen *s);
 /* A path line above the list (the destination picker's): an open-folder icon and the path, which
    is data (ends in an ellipsis when too long). NULL for none. */
 void fw89_list_path(fw89_screen *s, const char *path);

@@ -1,0 +1,29 @@
+# SPDX-License-Identifier: MIT
+#
+# Java's list (apps/j2me) on test/java's jars, in name order: the host golden test (ctest
+# ui.j2me.<board>, "{root}" the source tree) points the list there with the app's console
+# command "ui j2me dir PATH". icon-jad, icon-manifest and icon-midlet name their icons in each
+# place a suite may (tools/java/build_midlets.py); the other jars have none and keep the
+# Java icon. "ui j2me wait" waits for the icons' thread to decode the rows on screen.
+cfg noanim=1 hold=1 clock=14:41 date=2026-12-06 lang=en theme=dark
+status batt=76 card=1 play=none charging=0 locked=0
+expect home
+ui j2me dir {root}/test/java
+await j2me/jars
+ui j2me wait
+shot top                                           # busy, forms, game, ...: no icons
+key down
+key down
+key down
+key down
+key down                                           # icon-jad focused
+ui j2me wait
+shot icons
+key down
+key down                                           # icon-midlet focused
+ui j2me wait
+shot icons-focus
+cfg theme=light
+ui j2me dir {root}/test/java                       # built again: the icons over the light theme
+ui j2me wait
+shot icons-light

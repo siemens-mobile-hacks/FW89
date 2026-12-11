@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: MIT -->
-# FW89 SDK v0.22
+# FW89 SDK v0.23
 
 The SDK is everything an app in `apps/` may use: the headers in `sdk/include/fw89` and POSIX.
 The build rejects any other include from an app (`tools/check_includes.py`, layer `apps`), so an
@@ -76,8 +76,8 @@ An app may also have a console command of its own for debug builds, `command` in
   `fw89_screen_rebuild`. Keep state in the app's data (`fw89_app_set_data`) or the screen's
   context, never in the elements. Element handles (`fw89_el`) and list rows are valid until the
   next build.
-- **Changing a value doesn't need a rebuild**: `fw89_el_set_text/_color/_icon/_value/_hidden`
-  and `fw89_list_set_focus` change the built screen in place.
+- **Changing a value doesn't need a rebuild**: `fw89_el_set_text/_color/_icon/_value/_hidden`,
+  `fw89_list_set_focus` and `fw89_list_refresh` change the built screen in place.
 - **Errors are negative errno values** (`-ENOMEM`, `-ERANGE`, ...); calls that return a pointer
   return NULL and set errno.
 - **Closing an app** stops its timers and subscriptions, frees its screens, then calls `destroy`.
@@ -203,6 +203,12 @@ something, the major; `sdk/README.md` lists what each version added.
   copied into the app's RGB565 view and the sound through the phone's audio, in sync.
   `fw89_app_keep_screen_on` in `app.h`: no backlight or keypad-lock timeouts while an app shows
   something to watch.
+- **0.23** (Java's icons): `fw89_picture_open_mem` in `picture.h`: decodes a picture held in
+  memory (one inside a jar). `image`, `image_w` and `image_h` in `struct fw89_row` (`ui.h`): a
+  leading RGB565 picture instead of the icon, at most `FW89_SIZE_COVER_THUMB` a side, on a
+  raised square; `FW89_ROW_IMAGE` keeps an icon in that square so rows line up;
+  `fw89_list_refresh` makes the rows on screen again without building the screen (a picture
+  decoded in the background).
 
 ## The function table
 

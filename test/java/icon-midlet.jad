@@ -1,0 +1,7 @@
+MIDlet-Name: FW89 Icon MIDlet-1
+MIDlet-Version: 1.0
+MIDlet-Vendor: FW89
+MIDlet-Jar-URL: icon-midlet.jar
+MIDlet-Jar-Size: 3392
+MIDlet-1: FW89 Icon MIDlet-1, /res/wide.png, HelloMIDlet
+

@@ -1,0 +1,7 @@
+MIDlet-Name: FW89 Icon Manifest
+MIDlet-Version: 1.0
+MIDlet-Vendor: FW89
+MIDlet-Jar-URL: icon-manifest.jar
+MIDlet-Jar-Size: 6132
+MIDlet-1: FW89 Icon Manifest, , HelloMIDlet
+

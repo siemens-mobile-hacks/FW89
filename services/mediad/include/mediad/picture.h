@@ -15,6 +15,7 @@
 #define FW89_MEDIAD_PICTURE_H
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 #ifdef __cplusplus
@@ -81,6 +82,8 @@ struct pic {
 
 /* Decodes the first frame. *out is NULL on errors. */
 int pic_open(const char *path, const struct pic_opts *o, struct pic **out);
+/* The same from len bytes at data, which must stay until pic_close. */
+int pic_open_mem(const void *data, size_t len, const struct pic_opts *o, struct pic **out);
 /* An animation's next frame into px (the first again after the last). 0 or an error. */
 int pic_next(struct pic *p);
 void pic_close(struct pic *p);

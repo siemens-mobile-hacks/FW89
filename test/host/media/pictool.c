@@ -4,6 +4,7 @@
  *   pictool probe FILE                       format flags frames w h turns, or the error
  *   pictool decode FILE MAXW MAXH OUT.ppm [FRAMES] [BG]
  *                                            the copy (after FRAMES-1 pic_next calls) as PPM
+ *   pictool decode-mem FILE ...              the same through pic_open_mem on the file's bytes
  *   pictool cancel FILE                      cancels at the first progress call
  *   pictool fuzz FILE ITERATIONS SEED WORK   decodes mutated copies of FILE (written to WORK)
  * Errors print as "pictool: error N" (a negative errno) with exit status 1.
@@ -113,14 +114,30 @@ int main(int argc, char *argv[]) {
 		        i.frames, (unsigned)i.w, (unsigned)i.h, i.turns);
 		return 0;
 	}
-	if (argc >= 6 && !strcmp(argv[1], "decode")) {
+	if (argc >= 6 && (!strcmp(argv[1], "decode") || !strcmp(argv[1], "decode-mem"))) {
 		struct pic_opts o = {.max_w = (uint32_t)atoi(argv[3]),
 		        .max_h = (uint32_t)atoi(argv[4]),
 		        .bg = argc > 7 ? (uint32_t)strtoul(argv[7], NULL, 16) : 0xFFFFFF};
 		struct pic *p;
-		int ret = pic_open(argv[2], &o, &p);
-		if (ret)
+		uint8_t *mem = NULL;
+		int ret;
+		if (!strcmp(argv[1], "decode-mem")) {
+			FILE *f = fopen(argv[2], "rb");
+			long size = -1;
+			if (f && fseek(f, 0, SEEK_END) == 0)
+				size = ftell(f);
+			if (size <= 0 || fseek(f, 0, SEEK_SET) != 0 || !(mem = malloc((size_t)size)) ||
+			        fread(mem, 1, (size_t)size, f) != (size_t)size)
+				return fail(-EIO);
+			fclose(f);
+			ret = pic_open_mem(mem, (size_t)size, &o, &p);
+		} else {
+			ret = pic_open(argv[2], &o, &p);
+		}
+		if (ret) {
+			free(mem);
 			return fail(ret);
+		}
 		int frames = argc > 6 ? atoi(argv[6]) : 1;
 		for (int k = 1; k < frames && !ret; k++)
 			ret = pic_next(p);
@@ -130,6 +147,7 @@ int main(int argc, char *argv[]) {
 			printf("pictool: decoded %ux%u frame %u delay %u\n", (unsigned)p->w, (unsigned)p->h,
 			        (unsigned)p->frame, (unsigned)p->delay_ms);
 		pic_close(p);
+		free(mem);
 		return ret ? fail(ret) : 0;
 	}
 	if (argc == 3 && !strcmp(argv[1], "cancel")) {
@@ -142,7 +160,7 @@ int main(int argc, char *argv[]) {
 	}
 	if (argc == 6 && !strcmp(argv[1], "fuzz"))
 		return fuzz(argv[2], atol(argv[3]), (uint32_t)strtoul(argv[4], NULL, 0) | 1, argv[5]);
-	fprintf(stderr, "usage: pictool probe FILE | decode FILE MAXW MAXH OUT.ppm [FRAMES] [BG] | "
+	fprintf(stderr, "usage: pictool probe FILE | decode[-mem] FILE MAXW MAXH OUT.ppm [FRAMES] [BG] | "
 	                "cancel FILE | fuzz FILE N SEED WORK\n");
 	return 2;
 }

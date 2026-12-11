@@ -12,7 +12,8 @@
 
 /* A range of a file, read through a buffer; the decoding's progress follows its position. */
 struct pic_src {
-	int fd;
+	int fd;             /* -1: mem holds the range */
+	const uint8_t *mem;
 	uint64_t base, size; /* the range: the whole file, or an ICO's entry */
 	uint64_t pos;        /* of buf[0], from base */
 	uint32_t len, at;    /* bytes in buf, the next one */

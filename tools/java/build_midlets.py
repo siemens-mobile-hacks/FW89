@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT -*-
 """Builds FW89's test programs for the Java VM into test/java/ (doc/java.md).
 
-  build_midlets.py [--preverify BIN] [--javac JAVAC] [--check]
+  build_midlets.py [--preverify BIN] [--javac JAVAC] [--check] [--only NAME ...]
 
   hello.jar      HelloMIDlet: a Canvas with text that reports its keys   test/java/midlets/hello
   forms.jar      FormMIDlet: a Form with items and a TextBox            test/java/midlets/forms
@@ -21,6 +21,12 @@
   small.jar      SmallMIDlet: a 132x176 game that never asks for the size test/java/midlets/small
   tick.jar       TickMIDlet: its own timing thread, minimized and back    test/java/midlets/tick
   nosuper.jar    NoSuper: a CLDC program whose superclass is in no class of the jar
+  icon-jad.jar   HelloMIDlet with a 16x16 icon named by MIDlet-Icon in the .jad only
+  icon-manifest.jar  ... a 32x32 icon named by MIDlet-Icon in the manifest (a wrapped line)
+  icon-midlet.jar    ... a 48x24 icon named by its MIDlet-1 entry ("name, icon, class")
+
+The icon jars are for the Java list's icons (doc/java.md, "The list"); their pictures are made
+here (icon_png()).
 
 Each jar comes with a .jad holding the manifest's properties. missing.jar is compiled
 against midlets/missing/api too, whose classes stay out of the jar: the method the MIDlet
@@ -42,6 +48,7 @@ import subprocess
 import sys
 import tempfile
 import zipfile
+import zlib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -91,6 +98,19 @@ PROGRAMS = (
     # Its own timing thread, minimized and back (D70: javad's floor while hidden).
     ('tick', 'midlets/tick', 'TickMIDlet', {'MIDlet-Name': 'FW89 Tick',
         'MIDlet-1': 'FW89 Tick, , TickMIDlet'}),
+    # The suites' own icons in the Java list, from each place a suite may name one.
+    ('icon-jad', 'midlets/hello', 'HelloMIDlet', {'MIDlet-Name': 'FW89 Icon JAD',
+        'MIDlet-1': 'FW89 Icon JAD, , HelloMIDlet'},
+        {'resources': {'icons/ring.png': lambda: icon_png('ring', 16, 16)},
+         'jad': {'MIDlet-Icon': '/icons/ring.png'}}),
+    ('icon-manifest', 'midlets/hello', 'HelloMIDlet', {'MIDlet-Name': 'FW89 Icon Manifest',
+        'MIDlet-1': 'FW89 Icon Manifest, , HelloMIDlet',
+        'MIDlet-Icon': 'images/launcher/fw89-test-icon-with-a-name-longer-than-a-line.png'},
+        {'resources': {'images/launcher/fw89-test-icon-with-a-name-longer-than-a-line.png':
+                       lambda: icon_png('tile', 32, 32)}}),
+    ('icon-midlet', 'midlets/hello', 'HelloMIDlet', {'MIDlet-Name': 'FW89 Icon MIDlet-1',
+        'MIDlet-1': 'FW89 Icon MIDlet-1, /res/wide.png, HelloMIDlet'},
+        {'resources': {'res/wide.png': lambda: icon_png('wide', 48, 24)}}),
 )
 
 
@@ -136,6 +156,34 @@ def tune_mid():
     return head + track(melody) + track(bass)
 
 
+def icon_png(kind, w, h):
+    """An RGBA PNG made here: 'ring' (pixel art on transparency), 'tile' (an opaque gradient
+    with a frame) or 'wide' (stripes, soft at the ends)."""
+    rows = []
+    for y in range(h):
+        row = bytearray([0])
+        for x in range(w):
+            if kind == 'ring':
+                d = (x - 7.5) ** 2 + (y - 7.5) ** 2
+                px = (255, 196, 0, 255) if 16 <= d <= 49 else (32, 160, 255, 255) if d < 9 \
+                    else (0, 0, 0, 0)
+            elif kind == 'tile':
+                edge = x in (0, w - 1) or y in (0, h - 1)
+                px = (255, 255, 255, 255) if edge else (40 + x * 192 // w, 200 - y * 160 // h,
+                                                     90 + (x + y) * 64 // w, 255)
+            else:
+                band = (y // 4) % 2
+                a = min(255, min(x, w - 1 - x) * 32)
+                px = (220, 40, 60, a) if band else (250, 250, 250, a)
+            row += bytes(px)
+        rows.append(bytes(row))
+
+    def chunk(tag, data):
+        return struct.pack('>I', len(data)) + tag + data + struct.pack('>I', zlib.crc32(tag + data))
+    return b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', w, h, 8, 6, 0, 0, 0)) + \
+        chunk(b'IDAT', zlib.compress(b''.join(rows), 9)) + chunk(b'IEND', b'')
+
+
 def manifest(properties):
     lines = ['Manifest-Version: 1.0', 'MIDlet-Version: 1.0', 'MIDlet-Vendor: FW89',
              'MicroEdition-Profile: MIDP-2.0', 'MicroEdition-Configuration: CLDC-1.1']
@@ -155,17 +203,18 @@ def parse_manifest(data):
     return props
 
 
-def jad(props, jar):
+def jad(props, jar, extra=None):
     size = jar.stat().st_size
     lines = [f'{k}: {v}' for k, v in props.items() if not k.startswith('MIDlet-')]
     lines = [f'MIDlet-Name: {props["MIDlet-Name"]}', 'MIDlet-Version: 1.0', 'MIDlet-Vendor: FW89',
              f'MIDlet-Jar-URL: {jar.name}', f'MIDlet-Jar-Size: {size}'] + \
             [f'{k}: {v}' for k, v in props.items() if k.startswith('MIDlet-') and k.endswith(tuple('123456789'))] + \
-            [l for l in lines if l.startswith('Main-Class')]
+            [l for l in lines if l.startswith('Main-Class')] + \
+            [f'{k}: {v}' for k, v in (extra or {}).items()]
     return '\r\n'.join(lines) + '\r\n\r\n'
 
 
-def build(javac, preverify_bin, out):
+def build(javac, preverify_bin, out, only=None):
     out.mkdir(parents=True, exist_ok=True)
     stub_classes = out / 'stubs'
     stub_classes.mkdir(exist_ok=True)
@@ -173,6 +222,8 @@ def build(javac, preverify_bin, out):
          stub_classes] + sorted(STUBS.rglob('*.java')))
     retime(stub_classes)
     for name, src, main, props, *options in PROGRAMS:
+        if only and name not in only:
+            continue
         options = options[0] if options else {}
         classes = out / f'{name}.classes'
         verified = out / f'{name}.verified'
@@ -211,10 +262,11 @@ def build(javac, preverify_bin, out):
         shutil.rmtree(res, ignore_errors=True)
         res.mkdir()
         for rname, make in options.get('resources', {}).items():
+            (res / rname).parent.mkdir(parents=True, exist_ok=True)
             (res / rname).write_bytes(make())
         run(['jar', 'cfm', jar, mf, '-C', verified, '.'] +
             (['-C', res, '.'] if options.get('resources') else []), cwd=out)
-        (out / f'{name}.jad').write_bytes(jad(props, jar).encode('utf-8'))
+        (out / f'{name}.jad').write_bytes(jad(props, jar, options.get('jad')).encode('utf-8'))
 
 
 def main(argv=None):
@@ -224,6 +276,7 @@ def main(argv=None):
     p.add_argument('--javac', default=shutil.which('javac'), help='javac 8 or later')
     p.add_argument('--check', action='store_true',
                    help='rebuild in a temporary directory and compare with test/java')
+    p.add_argument('--only', nargs='+', metavar='NAME', help='only these programs')
     a = p.parse_args(argv)
     if not a.preverify.exists():
         sys.exit(f'build_phoneme: {a.preverify} is missing: build it with '
@@ -231,8 +284,10 @@ def main(argv=None):
                  'EXTRACFLAGS=\'-m32 -std=gnu89 -fcommon\' LDFLAGS=\'-m32 -static\'"')
     with tempfile.TemporaryDirectory() as tmp:
         out = Path(tmp) / 'out'
-        build(a.javac, a.preverify, out)
+        build(a.javac, a.preverify, out, a.only)
         for name, *_ in PROGRAMS:
+            if a.only and name not in a.only:
+                continue
             for ext in ('.jar', '.jad'):
                 built, kept = out / f'{name}{ext}', JAVA / f'{name}{ext}'
                 if a.check:

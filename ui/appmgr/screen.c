@@ -266,6 +266,13 @@ void fw89_list_set_focus(fw89_screen *s, unsigned focus) {
 		ui_list_redraw(s);
 }
 
+void fw89_list_refresh(fw89_screen *s) {
+	if (s->building || !s->widget)
+		return;
+	ui_list_redraw(s);
+	ui_changed();
+}
+
 void fw89_textview(fw89_screen *s, const char *text) {
 	s->body = UI_BODY_TEXT;
 	ui_strset(&s->text, text);

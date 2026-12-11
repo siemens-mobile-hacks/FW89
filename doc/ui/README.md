@@ -91,7 +91,11 @@ tokens (the scaled CJK caption face is generated from it).
   unlocks; locking this way goes to the idle screen and leaves apps running.
 - **Lists:** wrap around at both ends; scroll by whole rows; a 2–3 px scroll bar on the right and
   a position counter (`3/10`) in the header when the list is longer than the screen. Digits 1–9
-  open rows directly in the main menu, Library and Settings.
+  open rows directly in the main menu, Library and Settings. A row may lead with a picture
+  instead of an icon (`fw89_row.image`, SDK 0.23: a game's icon in Java): fitted to the cover
+  thumb's square (22/36 px) on a raised tile, a picture up to half that size grown by whole
+  pixels; the rows without one keep their icon centred in the same square
+  (`FW89_ROW_IMAGE`), so the text lines up.
 - **Text that may not fit:** fixed interface text must fit (the fit check enforces it). Names
   from data (file names, tags, paths) end in an ellipsis and scroll sideways when their row is
   focused (28 px/s, 1.2 s pause at each end; LVGL `LV_LABEL_LONG_SCROLL`-style). Tag values are
@@ -283,6 +287,18 @@ menu): 3GP, MP4, M4V, MOV, AVI, FLV, MKV and WebM. The walk is `test/ui/video.wa
 | `video` | The picture between the bars on black, fitted and centred (letterboxed), the title the file's name (data). It plays on opening. While paused, scrubbing and for 3 s after a key, a band over the picture's bottom shows a progress bar and the time (`0:02/0:04`), with a pause sign when paused. Landscape: full screen, the picture turned a quarter clockwise with its band along the left edge. A video that can't play: the empty state *Can't play the video* and why (*Video too large*, *Not enough memory*, *The file is damaged or not a video*, *This video's picture format isn't supported*, *Can't read the file*). The screen stays on while it plays (`fw89_app_keep_screen_on`); a call or leaving the app pauses it | Centre (the centre softkey: Play or Pause): play/pause; at the end, again from the start. Left/Right held: scrub back/forward (2 s steps, 5 s after 3 s, 10 s after 6 s), one seek at the release; pressed: the previous/next video in the folder (by name, wrapping). Up/Down and the volume keys: the volume (the HUD). `0`: landscape on/off. `5`: Info. Left softkey: Options. Right softkey, END: back to Files |
 | `video+sheet` | Options: Rotate, Info | as options sheets |
 | `video-info` | Name, format (*3GP*), picture (*H.263, 176 × 144*, *shown at half size or less* when decoded smaller), frame rate, picture bit rate, sound (*AAC, 16 kHz, mono*; *None*; *Vorbis (not played)*), sound bit rate, duration, dropped frames (*3 of 120*), file size. Opening it pauses the video | scroll; Back |
+
+### Java
+
+The MIDlet suites and CLDC programs (`apps/j2me`, D61; doc/java.md). The walk is
+`test/ui/j2me.walk` (host) and `test/emu/java-icons.walk` (emulator).
+
+| Id | Screen | Keys |
+|---|---|---|
+| `jars` | The jars in `/data/java`, `/data/Applications` and `/data/Games`, by name: the name (data) and the kind with its class (*MIDlet HelloMIDlet*, *CLDC HelloCLDC*). Each leads with the suite's own icon (`MIDlet-Icon`, or the icon of `MIDlet-1`, from the `.jad` or the jar's manifest), decoded in the background for the rows on screen; until then, and for a jar without one, the Java icon. Empty: *No programs in /data/java* | Centre runs the jar (a running one asks *Stop the program?* first). Left softkey: the MIDlet's options |
+| `midlet-options` | Centre on screen (Auto, On, Off) and Game size (128x128 … 176x220), D74 | as lists |
+| `midlet` | The MIDlet's frame, full screen | every key is the MIDlet's; END goes back (and ends it) |
+| `output` | A CLDC program's output | Left softkey: Stop. Back |
 
 ### Settings
 

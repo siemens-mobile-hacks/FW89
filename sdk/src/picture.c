@@ -60,8 +60,8 @@ const char *fw89_picture_format_name(int format) {
 	return format >= 0 && format < (int)(sizeof(names) / sizeof(names[0])) ? names[format] : "";
 }
 
-int fw89_picture_open(
-        const char *path, const struct fw89_picture_opts *o, struct fw89_picture **out) {
+static int wrap_open(const char *path, const void *data, size_t len,
+        const struct fw89_picture_opts *o, struct fw89_picture **out) {
 	struct pic_opts po = {.max_w = o->max_w,
 	        .max_h = o->max_h,
 	        .bg = o->bg,
@@ -71,7 +71,7 @@ int fw89_picture_open(
 	*out = NULL;
 	if (!w)
 		return -ENOMEM;
-	int ret = pic_open(path, &po, &w->p);
+	int ret = path ? pic_open(path, &po, &w->p) : pic_open_mem(data, len, &po, &w->p);
 	if (ret) {
 		free(w);
 		return ret;
@@ -80,6 +80,16 @@ int fw89_picture_open(
 	sync(w);
 	*out = &w->pub;
 	return 0;
+}
+
+int fw89_picture_open(
+        const char *path, const struct fw89_picture_opts *o, struct fw89_picture **out) {
+	return wrap_open(path, NULL, 0, o, out);
+}
+
+int fw89_picture_open_mem(const void *data, size_t len, const struct fw89_picture_opts *o,
+        struct fw89_picture **out) {
+	return wrap_open(NULL, data, len, o, out);
 }
 
 int fw89_picture_next(struct fw89_picture *p) {

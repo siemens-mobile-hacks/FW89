@@ -1,0 +1,32 @@
+/* SPDX-License-Identifier: MIT */
+/*
+ * A MIDlet suite's own icon for the Java list (doc/java.md, "The list"), decoded on a thread of
+ * the app's: only for the rows on screen, kept in RAM for as long as the app runs.
+ */
+#pragma once
+
+#include <stdbool.h>
+#include <stdint.h>
+
+#include <fw89/fw89.h>
+
+struct icons;
+
+/* The cache; box is the side of the square the icons fit in, bg 0xRRGGBB under transparency. */
+struct icons *icons_new(fw89_app *app, unsigned box, uint32_t bg);
+/* Stops the thread (waits for the icon it decodes) and frees every icon. */
+void icons_free(struct icons *c);
+/* The list screen the thread's results refresh, or NULL. */
+void icons_set_screen(struct icons *c, fw89_screen *s);
+
+/* The icon of the jar at path (its .jad at jad): fills row->image when it is decoded, else asks
+   the thread for it and leaves the row as it is. UI thread. */
+void icons_row(struct icons *c, const char *path, const char *jad, struct fw89_row *row);
+
+/* Waits up to ms for the thread to decode every icon asked for, and shows them (tests). */
+bool icons_wait(struct icons *c, unsigned ms);
+
+/* What the thread does for one jar: the icon's name from the .jad or the manifest, its file read
+   from the jar and decoded into at most box x box. 0 or a negative errno. Any thread. */
+int jar_icon(const char *path, const char *jad, unsigned box, uint32_t bg, uint16_t **px,
+        uint16_t *w, uint16_t *h);

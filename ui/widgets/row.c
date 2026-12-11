@@ -58,6 +58,31 @@ static void usage_bar(lv_obj_t *parent, int per_mille, bool focused) {
 	ui_set_bg(fill, focused ? UI_C_ON_ACCENT : UI_C_TEXT2, LV_OPA_COVER);
 }
 
+static void free_dsc(lv_event_t *e) {
+	lv_free(lv_event_get_user_data(e));
+}
+
+/* The row's picture on a raised square (the cover placeholder's, doc/ui/README.md "Covers"). */
+static void row_image(lv_obj_t *row, const struct fw89_row *r) {
+	lv_obj_t *tile = ui_box(row);
+	lv_obj_set_size(tile, UI_COVER_THUMB, UI_COVER_THUMB);
+	lv_obj_set_style_radius(tile, UI_RADIUS_S, 0);
+	ui_set_bg(tile, UI_C_RAISED, LV_OPA_COVER);
+	lv_image_dsc_t *dsc = lv_malloc_zeroed(sizeof(*dsc));
+	LV_ASSERT_MALLOC(dsc);
+	dsc->header.magic = LV_IMAGE_HEADER_MAGIC;
+	dsc->header.cf = LV_COLOR_FORMAT_RGB565;
+	dsc->header.w = r->image_w;
+	dsc->header.h = r->image_h;
+	dsc->header.stride = (uint32_t)r->image_w * 2;
+	dsc->data_size = (uint32_t)r->image_w * 2 * r->image_h;
+	dsc->data = (const uint8_t *)r->image;
+	lv_obj_t *img = lv_image_create(tile);
+	lv_obj_add_event_cb(img, free_dsc, LV_EVENT_DELETE, dsc);
+	lv_image_set_src(img, dsc);
+	lv_obj_center(img);
+}
+
 lv_obj_t *ui_row_create(lv_obj_t *parent, const struct fw89_row *r, bool f, bool sheet) {
 	bool dim = r->flags & FW89_ROW_DIM;
 	bool kv = r->flags & FW89_ROW_KV;
@@ -94,8 +119,18 @@ lv_obj_t *ui_row_create(lv_obj_t *parent, const struct fw89_row *r, bool f, bool
 		lv_obj_set_width(n, (UI_TYPE_CAPTION_SIZE * 13 + 5) / 10); /* 1.3 em */
 		lv_obj_set_style_text_align(n, LV_TEXT_ALIGN_RIGHT, 0);
 		tint(n, f, UI_C_TEXT3, UI_OPA_SECONDARY, false);
+	} else if (r->image && r->image_w && r->image_h && r->image_w <= UI_COVER_THUMB &&
+	           r->image_h <= UI_COVER_THUMB) {
+		row_image(row, r);
 	} else if (r->icon != FW89_ICON_NONE) {
-		lv_obj_t *ic = ui_icon(row, r->icon, UI_IS_LIST, UI_C_TEXT2);
+		lv_obj_t *box = row;
+		if (r->flags & FW89_ROW_IMAGE) {
+			box = ui_box(row);
+			lv_obj_set_size(box, UI_COVER_THUMB, UI_COVER_THUMB);
+		}
+		lv_obj_t *ic = ui_icon(box, r->icon, UI_IS_LIST, UI_C_TEXT2);
+		if (box != row)
+			lv_obj_center(ic);
 		tint(ic, f, r->flags & FW89_ROW_ACCENT ? UI_C_ACCENT : UI_C_TEXT2, LV_OPA_COVER, dim);
 	}
 

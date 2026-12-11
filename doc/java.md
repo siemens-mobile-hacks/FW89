@@ -422,8 +422,32 @@ fw89 j2me run hello                             # the Java app comes to the fron
 
 The Java app's list holds the jars in `/data/java` and, as the stock firmware keeps them, those
 in `/data/Applications` and `/data/Games` on the phone's FFS: a jar there, or in a folder of its
-own there (`/data/Games/Chess/Chess.jar` with its `.jad`), at most 64 in all. Those run by their
-path, as from Files below.
+own there (`/data/Games/Chess/Chess.jar` with its `.jad`), at most 64 in all, in name order.
+Those run by their path, as from Files below.
+
+### The list's icons
+
+Each row leads with the suite's own icon (`apps/j2me/icon.c`): the file `MIDlet-Icon` names in the `.jad`, else in the jar's manifest,
+else the icon of the first `MIDlet-1` entry (`name, icon, class`) of either; a leading `/` is
+left out, and a name that matches no entry exactly is looked up again ignoring case. The jar is
+read as a zip: its central directory (up to 256 KiB), then the manifest (lines that start with a
+space continue the one before, as `jar` wraps them at 72 bytes) and the icon (up to 256 KiB),
+each inflated whole with `fw89_inflate`. The icon is decoded from memory with
+`fw89_picture_open_mem` (SDK 0.23; any format of `fw89/picture.h`, PNG in practice) into the
+list's picture square, the cover thumb's size (22 px on the S75, 36 px on the EL71), keeping
+its aspect, over the theme's raised colour; one of up to half that size is grown by whole
+pixels (a 16x16 icon shows at 32x32 on the EL71). A jar without an icon, or whose icon can't be
+read or decoded, keeps the Java icon.
+
+Only the rows on screen ask for their icon. A thread of the app's, below the UI thread's
+priority, decodes them one by one, the newest request first, and the list's rows are made again
+(`fw89_list_refresh`) when some are ready (polled every 100 ms). The icons stay in RAM while the
+app runs (at most 96, 2.5 KiB each on the EL71); a theme with another raised colour decodes
+them again. No file cache is kept: on the emulator a game-sized jar (400 classes, 150 KB, a
+64x64 icon) takes about 20 ms, test/java's small ones 0-10 ms (`fw89 j2me icons` prints each
+jar's time; 29 jars in 240-260 ms on the EL71 and the S75), so writing a cache to the FFS would
+cost more than it saves. `fw89 j2me wait` waits for the icons asked for and shows them (the
+tests); `test/emu/java_icons_test.py` checks the icons on both boards against goldens.
 
 A jar outside `/data/java` runs from Files: choosing it starts it as the list would, with the
 `.jad` of the same name beside it (`.jad` for `.jar`; none: a MIDlet suite). Its record stores

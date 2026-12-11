@@ -352,6 +352,27 @@ class Pictures(unittest.TestCase):
                 self.assertEqual((info['w'], info['h']), src.size)
                 self.close_to(self.decode(p), over(src), 0.01, 1, name)
 
+    def test_memory(self):
+        """pic_open_mem (a picture inside a jar) decodes as pic_open does, scaled or not, and
+        an animation's later frames too."""
+        base = scene(64, 48).convert('RGBA')
+        files = [self.save(base, 'mem.png'), self.save(base.convert('RGB'), 'mem.jpg', quality=90),
+                 self.save(base, 'mem.ico', sizes=[(16, 16), (48, 48)])]
+        frames = [Image.new('RGB', (40, 30), (40 * i, 80, 200 - 40 * i)) for i in range(3)]
+        anim = self.path('mem.gif')
+        frames[0].save(anim, save_all=True, append_images=frames[1:], duration=100, loop=0)
+        for p, n in [(f, 1) for f in files] + [(anim, 3)]:
+            for box in (10000, 20):
+                with self.subTest(p.name, box=box):
+                    self.run_tool('decode', p, box, box, self.path('file.ppm'), n)
+                    r = self.run_tool('decode-mem', p, box, box, self.path('mem.ppm'), n)
+                    self.assertEqual(r.returncode, 0, r.stdout)
+                    self.assertEqual(self.path('mem.ppm').read_bytes(),
+                                     self.path('file.ppm').read_bytes())
+        self.path('cut.png').write_bytes(files[0].read_bytes()[:100])
+        self.assertEqual(int(self.run_tool('decode-mem', self.path('cut.png'), 50, 50,
+                                           self.path('cut.ppm')).stdout.split()[-1]), -EBADMSG)
+
     # --- Scaling, limits, errors --------------------------------------------------------------
 
     def test_fit(self):

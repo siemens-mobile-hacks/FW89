@@ -15,6 +15,7 @@
 #pragma once
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 enum fw89_picture_format {
@@ -72,6 +73,10 @@ struct fw89_picture {
 /* Decodes the first frame. *out is NULL on errors. */
 int fw89_picture_open(
         const char *path, const struct fw89_picture_opts *o, struct fw89_picture **out);
+/* The same from len bytes at data (a picture inside an archive), which must stay until
+   fw89_picture_close. */
+int fw89_picture_open_mem(const void *data, size_t len, const struct fw89_picture_opts *o,
+        struct fw89_picture **out);
 /* An animation's next frame into px (the first again after the last); 0 or an error. Nothing for
    a still picture. */
 int fw89_picture_next(struct fw89_picture *p);

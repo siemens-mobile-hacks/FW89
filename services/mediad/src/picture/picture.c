@@ -26,7 +26,9 @@ static bool fill(struct pic_src *s) {
 		return false;
 	uint64_t left = s->size - s->pos;
 	size_t want = left < sizeof(s->buf) ? (size_t)left : sizeof(s->buf);
-	ssize_t r = pread(s->fd, s->buf, want, (off_t)(s->base + s->pos));
+	ssize_t r = s->mem ? (ssize_t)want : pread(s->fd, s->buf, want, (off_t)(s->base + s->pos));
+	if (s->mem)
+		memcpy(s->buf, s->mem + s->base + s->pos, want);
 	if (r <= 0) {
 		s->failed = true;
 		return false;
@@ -245,15 +247,12 @@ static int decode(struct pic_job *j) {
 	}
 }
 
-int pic_open(const char *path, const struct pic_opts *o, struct pic **out) {
-	struct stat st;
+/* Decodes from fd (closed here unless an animation keeps it), or mem when fd is -1. */
+static int open_src(int fd, const uint8_t *mem, uint64_t size, const char *name,
+        const struct pic_opts *o, struct pic **out) {
 	struct pic_job j;
 	int ret;
 
-	*out = NULL;
-	int fd = open(path, O_RDONLY);
-	if (fd < 0)
-		return errno == ENOENT || errno == ENOTDIR ? -ENOENT : -EIO;
 	memset(&j, 0, sizeof(j));
 	j.o = o;
 	j.p = calloc(1, sizeof(*j.p));
@@ -262,12 +261,9 @@ int pic_open(const char *path, const struct pic_opts *o, struct pic **out) {
 		ret = -ENOMEM;
 		goto fail;
 	}
-	if (fstat(fd, &st) != 0) {
-		ret = -EIO;
-		goto fail;
-	}
-	psrc_init(j.src, fd, 0, (uint64_t)st.st_size, o);
-	if ((ret = pic_probe_src(j.src, path, &j.info, &j.ex)) != 0)
+	psrc_init(j.src, fd, 0, size, o);
+	j.src->mem = mem;
+	if ((ret = pic_probe_src(j.src, name, &j.info, &j.ex)) != 0)
 		goto fail;
 	if (j.info.flags & PIC_F_UNSUPPORTED) {
 		ret = -ENOTSUP;
@@ -293,7 +289,8 @@ int pic_open(const char *path, const struct pic_opts *o, struct pic **out) {
 		goto fail;
 	psrc_progress(j.src, 1000);
 	if (!j.p->priv) {
-		close(fd);
+		if (fd >= 0)
+			close(fd);
 		free(j.src);
 	}
 	*out = j.p;
@@ -304,7 +301,7 @@ fail:
 		/* It holds the file and the source. */
 		pic_gif_close(j.p);
 		j.src = NULL;
-	} else {
+	} else if (fd >= 0) {
 		close(fd);
 	}
 	if (j.p)
@@ -312,6 +309,27 @@ fail:
 	free(j.p);
 	free(j.src);
 	return ret;
+}
+
+int pic_open(const char *path, const struct pic_opts *o, struct pic **out) {
+	struct stat st;
+
+	*out = NULL;
+	int fd = open(path, O_RDONLY);
+	if (fd < 0)
+		return errno == ENOENT || errno == ENOTDIR ? -ENOENT : -EIO;
+	if (fstat(fd, &st) != 0) {
+		close(fd);
+		return -EIO;
+	}
+	return open_src(fd, NULL, (uint64_t)st.st_size, path, o, out);
+}
+
+int pic_open_mem(const void *data, size_t len, const struct pic_opts *o, struct pic **out) {
+	*out = NULL;
+	if (!data || !len)
+		return -EINVAL;
+	return open_src(-1, data, len, NULL, o, out);
 }
 
 int pic_next(struct pic *p) {

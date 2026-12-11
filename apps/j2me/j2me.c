@@ -17,6 +17,8 @@
 
 #include <fw89/fw89.h>
 
+#include "icon.h"
+
 #define JARS_MAX 64
 #define TEXT_MAX  2048
 
@@ -56,6 +58,10 @@ struct state {
 	/* The jar whose options are open, and its options. */
 	struct jar opt_jar;
 	struct fw89_java_options opt;
+	fw89_screen *list; /* the list screen while it exists */
+	struct icons *icons; /* the suites' own icons, for the list */
+	uint32_t icons_bg;
+	char dir[FW89_JAVA_PATH_MAX + 1]; /* "fw89 j2me dir": the list's jars from here instead */
 };
 
 /* The jar's kind and main class from the .jad beside it (none: a MIDlet suite). */
@@ -161,21 +167,52 @@ static void load_dir(struct state *st, const char *dir, bool stock, bool subdirs
 	closedir(d);
 }
 
+static int by_name(const void *a, const void *b) {
+	return fw89_collate(((const struct jar *)a)->name, ((const struct jar *)b)->name);
+}
+
+/* The jars in name order, as Files lists them. */
 static void load(struct state *st) {
 	st->count = 0;
-	load_dir(st, FW89_JAVA_DIR, false, false);
-	for (size_t i = 0; i < sizeof(stock_dirs) / sizeof(stock_dirs[0]); i++)
-		load_dir(st, stock_dirs[i], true, true);
+	if (st->dir[0]) {
+		load_dir(st, st->dir, true, true);
+	} else {
+		load_dir(st, FW89_JAVA_DIR, false, false);
+		for (size_t i = 0; i < sizeof(stock_dirs) / sizeof(stock_dirs[0]); i++)
+			load_dir(st, stock_dirs[i], true, true);
+	}
+	qsort(st->jars, st->count, sizeof(st->jars[0]), by_name);
+}
+
+/* The jar's path and its .jad's (same name, .jad for .jar). */
+static void jar_paths(const struct jar *j, char *path, char *jad, size_t len) {
+	if (j->path[0])
+		snprintf(path, len, "%s", j->path);
+	else
+		snprintf(path, len, "%s/%s.jar", FW89_JAVA_DIR, (const char *)j->name);
+	snprintf(jad, len, "%s", path);
+	size_t n = strlen(jad);
+	if (n)
+		jad[n - 1] = jad[n - 1] == 'R' ? 'D' : 'd';
 }
 
 static void jar_row(fw89_screen *s, unsigned i, struct fw89_row *row) {
 	struct state *st = fw89_app_data(fw89_screen_app(s));
 	const struct jar *j = &st->jars[i];
-	(void)s;
+	char path[FW89_JAVA_PATH_MAX + 1], jad[FW89_JAVA_PATH_MAX + 1];
 	row->label = j->name;
 	row->sub = j->sub;
-	row->flags = FW89_ROW_DATA | FW89_ROW_DATA2;
+	row->flags = FW89_ROW_DATA | FW89_ROW_DATA2 | FW89_ROW_IMAGE;
 	row->icon = FW89_ICON_CARDS;
+	jar_paths(j, path, jad, sizeof(path));
+	icons_row(st->icons, path, jad, row);
+}
+
+/* The icons' background, the raised colour of the theme, as 0xRRGGBB. */
+static uint32_t icons_bg(void) {
+	uint16_t c = fw89_rgb565(FW89_C_RAISED);
+	uint32_t r = (c >> 11) & 0x1F, g = (c >> 5) & 0x3F, b = c & 0x1F;
+	return (r << 3 | r >> 2) << 16 | (g << 2 | g >> 4) << 8 | (b << 3 | b >> 2);
 }
 
 /* --- CLDC programs: the output ------------------------------------------------------------- */
@@ -567,6 +604,14 @@ static void list_build(fw89_screen *s) {
 	struct state *st = fw89_app_data(app);
 	fw89_title(s, fw89_tr("j2me.name"));
 	load(st);
+	/* Icons decoded over another theme's colour are made again. */
+	if (!st->icons || st->icons_bg != icons_bg()) {
+		icons_free(st->icons);
+		st->icons_bg = icons_bg();
+		st->icons = icons_new(st->app, (unsigned)fw89_ui_size(FW89_SIZE_COVER_THUMB), st->icons_bg);
+	}
+	icons_set_screen(st->icons, s);
+	st->list = s;
 	fw89_softkeys(s, st->count ? fw89_tr("ui.options") : NULL, FW89_ICON_NONE,
 	        fw89_tr("ui.back"));
 	if (st->count == 0) {
@@ -654,8 +699,17 @@ static void j2me_open(fw89_app *app, const char *arg) {
 	request(st, &j, arg);
 }
 
-static const struct fw89_screen_def list_def = {
-        .id = "jars", .build = list_build, .key = list_key, .activate = list_activate};
+static void list_destroy(fw89_screen *s) {
+	struct state *st = fw89_app_data(fw89_screen_app(s));
+	icons_set_screen(st->icons, NULL);
+	st->list = NULL;
+}
+
+static const struct fw89_screen_def list_def = {.id = "jars",
+        .build = list_build,
+        .key = list_key,
+        .activate = list_activate,
+        .destroy = list_destroy};
 
 static int j2me_create(fw89_app *app) {
 	struct state *st = fw89_app_data(app);
@@ -682,6 +736,7 @@ static int j2me_create(fw89_app *app) {
 static void j2me_destroy(fw89_app *app) {
 	struct state *st = fw89_app_data(app);
 	fw89_surface_free(st->surf);
+	icons_free(st->icons);
 	free(st);
 }
 
@@ -702,7 +757,10 @@ static void j2me_open(fw89_app *app, const char *arg);
 
 /* fw89 j2me list: the jars and their main classes; fw89 j2me run NAME: one of them; fw89 j2me
    open PATH: a jar anywhere, as Files opens it (a run going on asks first); fw89 j2me centre
-   NAME auto|off|WxH: its "Centre on screen" option (D74). */
+   NAME auto|off|WxH: its "Centre on screen" option (D74); fw89 j2me icons: each jar's icon
+   decoded again, with the time it took; fw89 j2me wait: the list's icons asked for so far are
+   decoded and shown (up to 10 s); fw89 j2me dir PATH: the list shows the jars in PATH
+   and its folders instead ("" for the usual ones; the host's UI tests). */
 static int j2me_command(fw89_app *app, int argc, char *argv[]) {
 	struct state *st = fw89_app_data(app);
 	load(st);
@@ -711,6 +769,29 @@ static int j2me_command(fw89_app *app, int argc, char *argv[]) {
 			printf("j2me: %s %s %s\n", st->jars[i].name,
 			        st->jars[i].kind == K_MIDLET ? "MIDlet" : "CLDC",
 			        (const char *)st->jars[i].main);
+	} else if (argc == 1 && strcmp(argv[0], "icons") == 0) {
+		uint32_t all = fw89_ms();
+		for (unsigned i = 0; i < st->count; i++) {
+			char path[FW89_JAVA_PATH_MAX + 1], jad[FW89_JAVA_PATH_MAX + 1];
+			uint16_t *px = NULL, w = 0, h = 0;
+			jar_paths(&st->jars[i], path, jad, sizeof(path));
+			uint32_t t0 = fw89_ms();
+			int err = jar_icon(path, jad, (unsigned)fw89_ui_size(FW89_SIZE_COVER_THUMB), icons_bg(),
+			        &px, &w, &h);
+			printf("j2me: icon %s %d %ux%u %lu ms\n", (const char *)st->jars[i].name, err,
+			        (unsigned)w, (unsigned)h, (unsigned long)(fw89_ms() - t0));
+			free(px);
+		}
+		printf("j2me: icons %u in %lu ms\n", st->count, (unsigned long)(fw89_ms() - all));
+	} else if (argc == 1 && strcmp(argv[0], "wait") == 0) {
+		bool done = !st->icons || icons_wait(st->icons, 10000);
+		printf("j2me: wait %s\n", done ? "done" : "FAIL");
+		return done ? 0 : -1;
+	} else if (argc == 2 && strcmp(argv[0], "dir") == 0) {
+		snprintf(st->dir, sizeof(st->dir), "%s", argv[1]);
+		printf("j2me: dir %s\n", st->dir);
+		if (st->list)
+			fw89_screen_rebuild(st->list);
 	} else if (argc == 2 && strcmp(argv[0], "open") == 0) {
 		j2me_open(app, argv[1]);
 		printf("j2me: opened %s\n", argv[1]);
@@ -759,7 +840,8 @@ static int j2me_command(fw89_app *app, int argc, char *argv[]) {
 		}
 		return -ENOENT;
 	} else {
-		printf("j2me: usage list | run JAR | open PATH | centre JAR auto|off|WxH\n");
+		printf("j2me: usage list | run JAR | open PATH | centre JAR auto|off|WxH | icons | wait | "
+		       "dir PATH\n");
 		return -EINVAL;
 	}
 	return 0;
