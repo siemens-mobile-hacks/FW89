@@ -74,6 +74,26 @@ static void banner(uint32_t boot_flags) {
 	if (boot_flags & HAL_BOOT_RAM)
 		pmb887x_lowputs(" ram-boot (flash read-only)");
 	pmb887x_lowputs("\n");
+#ifdef CONFIG_FW89_RAMBOOT
+	static const char *const layouts[] = {
+	        [HAL_FLASH_ONE_64] = "cs0 64 MiB",
+	        [HAL_FLASH_TWO_32] = "cs0 32 MiB, cs2 32 MiB at 0xa2000000",
+	        [HAL_FLASH_CS2_NONE] = "cs0 64 MiB, no die on cs2",
+	};
+	const struct hal_boot_flash_probe *f = hal_boot_flash_probe();
+
+	pmb887x_lowputs("flash: ");
+	pmb887x_lowputs(f->layout >= HAL_FLASH_ONE_64 && f->layout <= HAL_FLASH_CS2_NONE
+	                        ? layouts[f->layout]
+	                        : "?");
+	pmb887x_lowputs(" (");
+	put_u32(f->low, 16, 8);
+	pmb887x_lowputs(" ");
+	put_u32(f->high, 16, 8);
+	pmb887x_lowputs(" ");
+	put_u32(f->cs2, 16, 8);
+	pmb887x_lowputs(")\n");
+#endif
 	if (boot_flags & HAL_BOOT_SCU_WDT_ON)
 		pmb887x_lowputs("WARN scu watchdog still on\n");
 }

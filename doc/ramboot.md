@@ -33,11 +33,11 @@ release, 3.24 MB debug; bare 4.8 KB.
 | Start | stock bootcore | boot ROM, bsp preloader (SDRAM set up, 26 MHz, [hw/uart-boot.md](hw/uart-boot.md)) |
 | SDRAM | FW89 programs it | preloader's settings kept; window moved 0xB0000000 → 0xA8000000 from SRAM |
 | Clock switch to 104 MHz, then 208 MHz | from SRAM | from SRAM with SDRAM in self-refresh, EBU_CON kept |
-| Flash chip selects | burst mode, read configuration written | asynchronous stock timing, **write-protected** (BUSCON WRITE), no flash command at all |
+| Flash chip selects | burst mode, read configuration written | asynchronous stock timing, **write-protected** (BUSCON WRITE), no flash command at all; on the EL71 and S68 CS2 is mapped at 0xA2000000 when CS0's upper 32 MiB shows a 32 MiB die (`flash: …` after the banner, [hw/board-s68.md](hw/board-s68.md) facts 80, 81) |
 | MMU | data region uncached read/write | **whole flash read-only** |
 | PMIC watchdog | pin driven low then high | pin level kept, first toggle 1 s later ([hw/uart-boot.md](hw/uart-boot.md) fact 13) |
 | Console | 115200 | the rate `boot.sh --speed` set, measured from USART0 before the clock switch |
-| `/data` | sieffs, one `FFS_0` volume over the flash's data region (D68) | the phone's own FFS partitions where the stock firmware keeps them, `/data` (`FFS_0`), `/cache` (`FFS_1`), `/config` (`FFS_2`), read from the flash; an erase block that changes is copied into RAM and changed there, 3 MiB of such copies (4 MiB in the samples payload; `CONFIG_FW89_RAMBOOT_DATA_SIZE`, `ENOSPC` past it), all gone at the next start (D68) |
+| `/data` | sieffs, one `FFS_0` volume over the flash's data region (D68) | the phone's own FFS partitions where the stock firmware keeps them, `/data` (`FFS_0`), `/cache` (`FFS_1`), `/config` (`FFS_2`), read from the flash; an erase block that changes is copied into RAM and changed there, 3 MiB of such copies (4 MiB in the samples payload; `CONFIG_FW89_RAMBOOT_DATA_SIZE`, `ENOSPC` past it), all gone at the next start (D68); a volume that can't be read mounts read-only, and a setting changed then holds until the next start (`lib/settings`, `-EROFS`) |
 | DSP stream | from FW89's stock region | read in place from the stock firmware: the board overlay's `[dsp] stream` address first, else a search of the stock firmware's area for a stream with an accepted hash, so other firmware versions work too (the owner's S75 v47 has it at 0xA0CBE718, [hw/dsp-boot.md](hw/dsp-boot.md) fact 23) |
 | Memory card | read/write | read/write, the same (D38 amended 2026-12-10; read-only before) |
 | PMIC | every value FW89 needs | **only the stock's values** (below); CHARGE_CONTROL never written |
@@ -247,7 +247,9 @@ The full staged procedure, with each stage's status and what to watch, is
    HB 2
    ```
 
-   Full FW89 adds `tick: GPTU0 … Hz against the STM` right at the start and, 1 s later,
+   Full FW89 adds `flash: cs0 64 MiB (…)` (or, with a second die on CS2,
+   `flash: cs0 32 MiB, cs2 32 MiB at 0xa2000000 (…)`) after the banner,
+   `tick: GPTU0 … Hz against the STM` right at the start and, 1 s later,
    `tick: 100 ticks in … GPTU0 interrupts`: note both numbers ([hw/timers.md](hw/timers.md)
    facts 9, 11). Then `pmic: id 0x85 …` (0x25 on the owner's S75, an ST part),
    `data: /data /cache /config the phone's FFS, 3072 KiB of RAM for changes`, on a stock version other than the overlay's

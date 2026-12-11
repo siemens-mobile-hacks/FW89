@@ -25,6 +25,7 @@
 #include <stdint.h>
 
 #include <board.h>
+#include <hal/boot.h>
 #include <pmb887x.h>
 
 #include "boot-internal.h"
@@ -220,6 +221,90 @@ HAL_RAMFUNC void hal_boot_ebu(void) {
 }
 #else /* FW89_RAMBOOT */
 
+static struct hal_boot_flash_probe flash_probe HAL_SRAM_NOINIT;
+
+const struct hal_boot_flash_probe *hal_boot_flash_probe(void) {
+	return &flash_probe;
+}
+
+#if !defined(FW89_BOARD_S75)
+#define HALF_WINDOW   0x02000000u
+#define SAMPLE_FIRST  0x00090000u /* the stock firmware's code, in every version */
+#define SAMPLE_STEP   0x0003B000u
+#define SAMPLES       64u
+#define SAMPLE_WORDS  4u
+#define SAMPLES_LIVE  32u /* words of the code that must not read erased */
+#define ERASED        0xFFFFFFFFu
+#define HALF_CS0      0xA0000020u
+#define SECOND_WINDOW 0xA2000020u
+
+enum upper {
+	UPPER_OWN,
+	UPPER_MIRROR,
+	UPPER_FLAT
+};
+
+static HAL_RAMFUNC const volatile uint32_t *sample(unsigned i, uint32_t half) {
+	return (const volatile uint32_t *)(FW89_FLASH_BASE + half + SAMPLE_FIRST + i * SAMPLE_STEP);
+}
+
+/*
+ * What the window's upper 32 MiB shows at the samples: the lower half again (a 32 MiB die that
+ * ignores A25), one value other than erased everywhere (nothing driving the bus), or data of its
+ * own. A lower half without enough live words counts as data of its own: no answer.
+ */
+static HAL_RAMFUNC enum upper upper_half(void) {
+	uint32_t flat = *sample(0, HALF_WINDOW);
+	unsigned live = 0;
+	bool mirror = true, is_flat = flat != ERASED;
+
+	for (unsigned i = 0; i < SAMPLES; i++) {
+		for (unsigned w = 0; w < SAMPLE_WORDS; w++) {
+			uint32_t lo = sample(i, 0)[w], hi = sample(i, HALF_WINDOW)[w];
+
+			mirror = mirror && hi == lo;
+			is_flat = is_flat && hi == flat;
+			live += lo != ERASED && lo != flat;
+		}
+	}
+	if (live < SAMPLES_LIVE)
+		return UPPER_OWN;
+	return mirror ? UPPER_MIRROR : is_flat ? UPPER_FLAT : UPPER_OWN;
+}
+
+/*
+ * The S68's package may hold two 32 MiB flash dies, the second on CS2 (doc/hw/board-s68.md
+ * facts 69, 80, 81), as the S75 has two chips (doc/hw/ebu-sdram.md fact 18); the stock firmware
+ * probes CS2 for one (fact 20). Without a flash command the die's size shows by reads only: in
+ * CS0's 64 MiB window a 32 MiB die shows twice, or the upper half reads one value. Then CS0
+ * shrinks to 32 MiB and CS2 is mapped above it, write-protected, with CS0's timing; if CS2 shows
+ * no die of its own either, the 64 MiB window comes back.
+ */
+static HAL_RAMFUNC void map_second_die(void) {
+	flash_probe.low = *sample(0, 0);
+	flash_probe.high = *sample(0, HALF_WINDOW);
+	flash_probe.cs2 = 0;
+	if (upper_half() == UPPER_OWN) {
+		flash_probe.layout = HAL_FLASH_ONE_64;
+		return;
+	}
+	EBU_ADDRSEL(0) = HALF_CS0 | ENABLE;
+	EBU_BUSCON(2) = FLASH_ASYNC_BUSCON | WP;
+	EBU_BUSAP(2) = FLASH_ASYNC_BUSAP;
+	EBU_ADDRSEL(2) = SECOND_WINDOW | ENABLE;
+	flash_probe.cs2 = *sample(0, HALF_WINDOW);
+	if (upper_half() == UPPER_OWN) {
+		flash_probe.layout = HAL_FLASH_TWO_32;
+		return;
+	}
+	EBU_ADDRSEL(2) = 0;
+	EBU_BUSCON(2) = 0;
+	EBU_BUSAP(2) = 0;
+	EBU_ADDRSEL(0) = FLASH_WINDOW | ENABLE;
+	flash_probe.layout = HAL_FLASH_CS2_NONE;
+}
+#endif
+
 /*
  * After hal_boot_clocks(), from SRAM. CS1 (SDRAM, already moved to 0xA8000000 by head.S) is left
  * alone. Every flash window is write-protected (BUSCON WRITE, fact 19).
@@ -245,6 +330,9 @@ HAL_RAMFUNC void hal_boot_ebu_ram(void) {
 	EBU_BUSCON(2) = FLASH2_BUSCON | WP;
 	EBU_BUSAP(2) = FLASH2_BUSAP;
 	EBU_ADDRSEL(2) = FLASH2_WINDOW | ENABLE;
+	flash_probe = (struct hal_boot_flash_probe){.layout = HAL_FLASH_TWO_32};
+#else
+	map_second_die();
 #endif
 
 	/* Step 9. */

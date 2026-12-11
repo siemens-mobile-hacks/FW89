@@ -17,7 +17,8 @@ EBU sequence (but for its burst timing), PMIC and direct DIF panel path. What se
   are in the ELKA layout (fact 3).
 
 Facts 1–18, 71 and 73–77 come from the stock S68v52 firmware: its bytes, and traces of it in
-pmb887x-emu (`--device siemens-s68`); facts 19 and 72 are FW89's answers. Facts 20–70 come from the
+pmb887x-emu (`--device siemens-s68`); facts 19 and 72 are FW89's answers; facts 78–81 come from
+the owner's S68 (v31) and its first RAM boot. Facts 20–70 come from the
 service schematic, checked by a separate reading of its sheets.
 
 From the schematic, beyond the stock facts:
@@ -42,6 +43,8 @@ From the schematic, beyond the stock facts:
   T-IO `--trace-io DIF,PMIC,GPIO` (25 s, to the idle screen); T-LCD `--trace-log LCD0` (6 s);
   T-DMA `--trace-io DMAC,SCU` (4 s); T-RF `--trace RF,DSP` (30 s, facts 73–77); T-EBU `--trace-io EBU` (2 s); T-FLASH `--trace-log 'FLASH*'`
   (2 s); RAM-20 a `pmemsave` of the 16 MiB SDRAM at 20 s (the idle screen).
+- The owner's own S68 fullflash (S68v31, langpack 7; given 2026-12-10, never committed or named
+  here) and the owner's first RAM boot on the phone, 2026-12-10 (main 0d08520, facts 78–81).
 - `tools/fw89img/fw89img inspect` (the stock partition table through `@sie-js/fw`), the sieffs
   image tool `build/tools/mksieffs` (`info`, `ls`, on a copy) and a scan for DSP stream record
   chains as `dsp_stream_search()` does it.
@@ -296,6 +299,15 @@ them (the telegram is value << 3 | address, [gsm-l1-rf.md](gsm-l1-rf.md) fact 5)
 | 76 | **Gain telegrams:** the front-end bits are always 0. The power scan and the first search on DCS 512 use R2 = 0x16 (PGA 22); camped, the stock's AGC moves between 0x14 and 0x18 on the cell; its neighbour monitors use 0x2D (PGA 45, as on the EL71). FW89's S68 start-up gain is therefore range 2, step 22 (R2 0x16, front end 0 as in FW89's range 2). | s68 | T-RF (5,466 R2 telegrams: 0x2D 4,039, 0x16 983, 0x15 211, 0x18 146, 0x14 64, 0x17 23) | from stock code (trace) |
 | 77 | With the uplink burst the stock S68 sends **R3 = 0x00 as one byte** (33 times), where the EL71 sends R3 = 0x3F81 (three bytes). R4 = 0x00 (one byte) ends every receive and transmit window, as on the EL71. | s68 | T-RF | from stock code (trace) |
 
+### The owner's S68: firmware v31 and the first RAM boot
+
+| # | Fact | Phones | Source | Confidence |
+|---|---|---|---|---|
+| 78 | **The owner's S68 runs S68 v31**, not v52. The firmware info table at **A0081098** (found as `@sie-js/fw` finds it: the 0x000000FF, 5 × 0xFFFFFFFF pattern at A008FCE8, the table pointer at A008FD04) holds, as (field, string pointer) pairs: database `mch_x75idbi05`, baseline `m75i05#main_1.0_V79.21.2`, release `M_x75plat_MP_main_1.0`, project `M_polaremea_TH`, OFFICIAL, reconfigured 20060330T051312+0200, linked 20060329T174254+0200, **svn 31**, SIEMENS, S68, langpack 7. S68v52's table is at the same address: `mch_x75idbi14`, `m75i14#main_1.0_V79.28.4`, linked 20060322T080835+0200, svn 52, langpack 1. Both have bootcore BC85 `main_1.0_V8` svn 05 (table A001998C) and the partition table of fact 3. | s68 | the owner's fullflash; S68v52; `fw89img inspect` | from stock data |
+| 79 | **v31's 0801 DSP stream is at 0xA0DB92FC**: 35 records, 14,066 bytes, PLOAD P:0000–190E and P:1FC0 (6,479 words), DLOAD 447 words (D:61E6 169 words where v52 has 174; the other seven DLOADs as v52), BRANCH P:0020, SHA-256 **bd3e715d…9ce7ef4**. It is the only chain of more than four records in the fw area; v52's stream isn't in v31. An older build of the S75v40/S68v52 stream ([dsp-boot.md](dsp-boot.md) fact 25). | s68 | the owner's fullflash, the bsp's `extract_dsp_firmware.pl` on a copy; a scan as `dsp_stream_search()` | from stock data |
+| 80 | **First RAM boot (owner, main 0d08520):** FFS_2 at A1C00000 (below 32 MiB) mounted with **1938 records**, exactly the owner's fullflash's count; FFS_0 at A21C0000 and FFS_1 at A3C80000, both above **0xA2000000**, read as no volume ("0 records … READ ONLY (damaged)"). The fullflash itself is sound: the host's `mksieffs … ELKA … info` (on a copy) mounts FFS_0 with 8,597 records, FFS_1 475, FFS_2 1,938; so does FW89 in the emulator's one-chip S68. With a two-die model of the S68 (32 MiB on CS0, 32 MiB on CS2, the emulator reading 0 above the CS0 chip; [../emu-gaps/2026-12-10-s68-flash-second-die.md](../emu-gaps/2026-12-10-s68-flash-second-die.md)), FW89 0d08520's mapping (CS0 only, 64 MiB) prints the owner's three sieffs lines and `midp FAIL -30`. With fact 69 (F2_CE = CS2_FLASH) and the S75 platform's second chip on CS2 ([ebu-sdram.md](ebu-sdram.md) facts 18, 20): the S68's package most likely has **two 32 MiB dies, the second on CS2 at 0xA2000000**. Their IDs are unknown (no flash command in RAM boot, D38). | s68 | the owner's log; the owner's fullflash; emulator runs `s68hw-2die` | inference (strong) |
+| 81 | **FW89's RAM boot finds the second die by reads** (`hal/src/boot/ebu.c` `map_second_die()`, EL71 and S68): with CS0's 64 MiB window it compares 64 samples of 4 words from A0090000 (code in every version) with the same offsets +32 MiB. If the upper half repeats the lower (a 32 MiB die ignores A25) or reads one value other than erased (an undriven bus), CS0 becomes 32 MiB (ADDRSEL0 0xA0000021) and CS2 is mapped at 0xA2000000, 32 MiB, write-protected, with CS0's asynchronous timing; if CS2 then shows no die of its own, the 64 MiB window comes back. The line after the banner says which: `flash: cs0 64 MiB`, `flash: cs0 32 MiB, cs2 32 MiB at 0xa2000000` or `flash: cs0 64 MiB, no die on cs2`, with the first sample's word at +0, at +32 MiB and on CS2. Expected on the owner's S68 if the die repeats: `(e59f00f8 e59f00f8 ffffffff)`. In the emulator: the bsp's S68 with S68v52 `cs0 64 MiB (e59f00f8 50ee26e1 00000000)`; the two-die model with v31 `cs0 32 MiB, cs2 32 MiB at 0xa2000000 (e59f00f8 00000000 ffffffff)` and all three volumes mounted. | s68, el71 | emulator runs; the hardware answer is pending | design; verified (emulator model) |
+
 ## Corrections to the earlier survey
 
 [../research/schematics.md](../research/schematics.md) "Later targets", S68 column:
@@ -314,7 +326,7 @@ them (the telegram is value << 3 | address, [gsm-l1-rf.md](gsm-l1-rf.md) fact 5)
 - Whether the real panel needs DISPON before the first frame (fact 10): the stock sends it late;
   FW89 follows the stock order but sends it once its first frame is out.
 - Whether the stock firmware reads the panel's tearing-effect line on DIF_VD (fact 43).
-- Whether the flash package has a second die on CS2 (fact 69): a CFI probe of CS2 on hardware or
-  the stock's EBU set-up would tell.
+- Whether the flash package has a second die on CS2 (facts 69, 80): FW89's next RAM boot logs what
+  the reads show (fact 81). The dies' IDs need a CFI read, which D38 doesn't allow in RAM boot.
 - The `SERIAL_EN` level that enables Z1501 (as on the EL71 and S75).
 - What VSIM1CTRL is used for besides the boost gate (fact 53).

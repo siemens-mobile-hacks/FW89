@@ -33,6 +33,19 @@ _Noreturn void fw89_os_start(uint32_t boot_flags);
  */
 uint32_t hal_boot_console_baud(void);
 
+/* RAM boot: how hal_boot_early() mapped the flash (hal/src/boot/ebu.c, doc/ramboot.md). */
+enum hal_boot_flash_layout {
+	HAL_FLASH_ONE_64 = 1, /* one 64 MiB window on CS0, as the boot ROM left it */
+	HAL_FLASH_TWO_32,     /* 32 MiB on CS0 and 32 MiB on CS2 at +32 MiB */
+	HAL_FLASH_CS2_NONE,   /* CS0 showed a 32 MiB die but CS2 no die of its own: 64 MiB on CS0 */
+};
+struct hal_boot_flash_probe {
+	enum hal_boot_flash_layout layout;
+	uint32_t low, high; /* the first sample's word at +0 and +32 MiB in CS0's 64 MiB window */
+	uint32_t cs2;       /* the same word at +32 MiB with CS2 mapped there, else 0 */
+};
+const struct hal_boot_flash_probe *hal_boot_flash_probe(void);
+
 /* 400 + the HW_DET_MOB_TYPE4..1 pins (doc/hw/boot-handover.md, "Hardware ID"). */
 uint32_t hal_boot_hwid(void);
 
