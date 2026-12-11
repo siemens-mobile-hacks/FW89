@@ -1402,6 +1402,13 @@ GPRS): "Both".*
   suite, 8 boots at once at each cap with no SIM reset, `telephony.py --both` at 104. At 52 MHz
   GPRS after a call fails in the emulator on all three boards (GPRS before the call works,
   twice as slow), not investigated further.
+- **Amended 2026-12-11 (owner: "yes lift the cap for radio/data too"; "change the name 52 MHz to
+  52 MHz (best effort)"):** a dedicated or packet channel lifts a 52 MHz cap to 104 for as long as
+  it is open (`CPU_CLIENT_RADIO`, held by layer 1 as `CPU_CLIENT_SIM` is by the SIM driver); the
+  scan and the camp stay at the cap. Settings names the choice "52 MHz (best effort)". The
+  emulator's failure of GPRS after a call at 52 may be the known gap of a clock change during a
+  call ([emu-gaps/2026-12-10-cpu-clock-change-time.md](emu-gaps/2026-12-10-cpu-clock-change-time.md)),
+  which the lift's own switch can also meet; the phone decides.
 
 ## D66. One image per board and build type, with every feature
 

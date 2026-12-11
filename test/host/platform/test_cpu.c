@@ -100,6 +100,11 @@ static void test_sim_lift(void) {
 	cpu_policy_request(&p, CPU_CLIENT_SIM, CPU_LEVEL_6M5);
 	CHECK_INT(cpu_policy_run(&p), CPU_LEVEL_52M);
 	CHECK_INT(cpu_policy_level(&p), CPU_LEVEL_52M);
+	/* A call's or packet channel's layer 1 lifts the cap the same way. */
+	cpu_policy_request(&p, CPU_CLIENT_RADIO, CPU_LEVEL_104M);
+	CHECK_INT(cpu_policy_run(&p), CPU_LEVEL_104M);
+	cpu_policy_request(&p, CPU_CLIENT_RADIO, CPU_LEVEL_6M5);
+	CHECK_INT(cpu_policy_run(&p), CPU_LEVEL_52M);
 	/* Under a higher cap the lift changes nothing but the waits' floor. */
 	CHECK(cpu_policy_set_max(&p, CPU_LEVEL_208M));
 	cpu_policy_request(&p, CPU_CLIENT_L1, CPU_LEVEL_6M5);
@@ -222,6 +227,7 @@ static void test_names(void) {
 	CHECK_STR(cpu_level_name(CPU_LEVEL_208M), "208");
 	CHECK_STR(cpu_level_name(CPU_LEVELS), "?");
 	CHECK_STR(cpu_client_name(CPU_CLIENT_L1), "l1");
+	CHECK_STR(cpu_client_name(CPU_CLIENT_RADIO), "radio");
 	CHECK_STR(cpu_client_name(CPU_CLIENTS), "?");
 }
 

@@ -528,14 +528,16 @@ static const char *mhz_text(char *buf, size_t len, const char *key, int32_t mhz)
 
 static void processor_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	(void)s;
-	static char label[N_CPU_CAPS][16];
+	static char label[N_CPU_CAPS][40];
 	if (i == 0) {
 		r->kind = FW89_ROW_SECTION;
 		r->label = fw89_tr("settings.cpu_max");
 		return;
 	}
 	r->kind = FW89_ROW_DOUBLE;
-	radio(r, mhz_text(label[i - 1], sizeof(label[i - 1]), "settings.mhz", cpu_caps[i - 1]),
+	/* 52 MHz only where the work allows: the SIM, calls and data lift it to 104 (D70). */
+	const char *key = cpu_caps[i - 1] == 52 ? "settings.mhz_best" : "settings.mhz";
+	radio(r, mhz_text(label[i - 1], sizeof(label[i - 1]), key, cpu_caps[i - 1]),
 	        st_get(FW89_SYS_CPU_MAX_MHZ) == cpu_caps[i - 1]);
 	static const char *const subs[N_CPU_CAPS] = {"settings.cpu_fastest", "settings.cpu_saving",
 	        "settings.cpu_slowest"};

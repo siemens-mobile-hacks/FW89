@@ -9,7 +9,11 @@ static void update(struct cpu_policy *p) {
 	for (int i = 0; i < CPU_CLIENTS; i++)
 		if (p->request[i] > level)
 			level = p->request[i];
-	p->run = p->request[CPU_CLIENT_SIM] > p->max ? p->request[CPU_CLIENT_SIM] : p->max;
+	p->run = p->max;
+	if (p->request[CPU_CLIENT_SIM] > p->run)
+		p->run = p->request[CPU_CLIENT_SIM];
+	if (p->request[CPU_CLIENT_RADIO] > p->run)
+		p->run = p->request[CPU_CLIENT_RADIO];
 	if (!p->on || level > p->run)
 		level = p->run;
 	p->level = level;
@@ -114,7 +118,7 @@ const char *cpu_level_name(enum cpu_level level) {
 }
 
 const char *cpu_client_name(enum cpu_client client) {
-	static const char *const names[CPU_CLIENTS] = {"audio", "l1", "java", "sim"};
+	static const char *const names[CPU_CLIENTS] = {"audio", "l1", "java", "sim", "radio"};
 
 	return (unsigned)client < CPU_CLIENTS ? names[client] : "?";
 }

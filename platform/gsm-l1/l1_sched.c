@@ -278,18 +278,25 @@ void l1_sched_apply(struct gsm_l1_msg *m) {
 /* ---- the frame interrupt ---- */
 
 static unsigned int boot_frames;
-static enum cpu_level cpu_held;
+static enum cpu_level cpu_held, cpu_lifted;
 
 /* The scan, the synchronisation and a dedicated or packet channel keep the idle clock up (D70);
- * the camp's idle frames don't, as on the stock (doc/hw/clocks.md fact 18). */
+ * the camp's idle frames don't, as on the stock (doc/hw/clocks.md fact 18). A dedicated or packet
+ * channel also lifts a 52 MHz cap to 104: at 52 the emulator's GPRS after a call failed on every
+ * board (D70, 2026-12-11; the owner: "lift the cap for radio/data too"). */
 static void cpu_hold(void) {
-	bool busy = l1.mode == L1_MODE_SCAN || l1.mode == L1_MODE_FBSB ||
-	            (l1.mode == L1_MODE_CAMP && (l1.dm || l1.pdch_tn != GSM_L1_PDCH_NONE));
+	bool channel = l1.mode == L1_MODE_CAMP && (l1.dm || l1.pdch_tn != GSM_L1_PDCH_NONE);
+	bool busy = l1.mode == L1_MODE_SCAN || l1.mode == L1_MODE_FBSB || channel;
 	enum cpu_level want = busy ? CPU_LEVEL_52M : CPU_LEVEL_6M5;
+	enum cpu_level lift = channel ? CPU_LEVEL_104M : CPU_LEVEL_6M5;
 
 	if (want != cpu_held) {
 		cpu_held = want;
 		cpu_request(CPU_CLIENT_L1, want);
+	}
+	if (lift != cpu_lifted) {
+		cpu_lifted = lift;
+		cpu_request(CPU_CLIENT_RADIO, lift);
 	}
 }
 
@@ -441,4 +448,6 @@ void l1_sched_stop(void) {
 	l1.mode = L1_MODE_OFF;
 	cpu_held = CPU_LEVEL_6M5;
 	cpu_request(CPU_CLIENT_L1, CPU_LEVEL_6M5);
+	cpu_lifted = CPU_LEVEL_6M5;
+	cpu_request(CPU_CLIENT_RADIO, CPU_LEVEL_6M5);
 }
