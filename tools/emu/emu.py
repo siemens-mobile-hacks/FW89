@@ -454,6 +454,12 @@ def stop(name, quiet=False):
             print(f'stopped {name}')
     bpid = read_pid(d / 'bridge.pid')
     if bpid is not None:
+        # With the emulator gone the bridge ends by itself once it has logged all it was sent; a
+        # loaded host may not have read the last lines yet (nor_data's power cuts count them).
+        for _ in range(50 if pid is not None else 0):
+            if not pid_alive(bpid):
+                break
+            time.sleep(0.1)
         kill_group(bpid, f'_bridge\0{name}')
         (d / 'bridge.pid').unlink()
 
