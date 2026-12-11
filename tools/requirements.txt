@@ -3,3 +3,4 @@ numpy==2.3.5
 pillow==12.1.1
 fonttools==4.69.1
 brotli==1.2.1
+pycrate==0.8.1

@@ -199,17 +199,19 @@ osmo_lib(osmo_gprs_rlcmac "${gprs}/src/rlcmac" codel.c coding_scheme.c csn1_ts_2
 	tbf.c tbf_dl.c tbf_dl_fsm.c tbf_ul_fsm.c tbf_dl_ass_fsm.c
 	ts_44_060.c ts_44_064.c misc.c)
 target_link_libraries(osmo_gprs_rlcmac PUBLIC osmo_gprs_csn1 osmo_gsm)
-# tbf_ul.c and tbf_ul_ass_fsm.c are built from patched copies, the patches applied in this order;
-# the fetched tree is kept:
+# rlcmac's tbf_ul.c and tbf_ul_ass_fsm.c and gmm's gmm_pdu.c are built from patched copies, the
+# patches applied in this order; the fetched tree is kept:
 #   rlcmac-n3104-freed-tbf.patch      no T3180 on a TBF that N3104_MAX freed
 #   rlcmac-t3168-single-block.patch   T3168 after a single block allocation: a new packet access
 #   rlcmac-final-ack-no-poll.patch    a final PACKET UPLINK ACK/NACK without a poll ends the TBF
+#   gmm-ms-capabilities.patch         the MS network and radio access capability of what FW89 does
 set(rlcmac_patched "${gen}/patched-gprs")
 set(rlcmac_patched_files "${rlcmac_patched}/src/rlcmac/tbf_ul.c"
 	"${rlcmac_patched}/src/rlcmac/tbf_ul_ass_fsm.c")
+set(gmm_patched_files "${rlcmac_patched}/src/gmm/gmm_pdu.c")
 set(rlcmac_patch_cmds)
 set(rlcmac_patches)
-foreach(p rlcmac-n3104-freed-tbf rlcmac-t3168-single-block rlcmac-final-ack-no-poll)
+foreach(p rlcmac-n3104-freed-tbf rlcmac-t3168-single-block rlcmac-final-ack-no-poll gmm-ms-capabilities)
 	set(patch "${CMAKE_CURRENT_LIST_DIR}/patches/${p}.patch")
 	list(APPEND rlcmac_patches "${patch}")
 	list(APPEND rlcmac_patch_cmds
@@ -218,13 +220,15 @@ foreach(p rlcmac-n3104-freed-tbf rlcmac-t3168-single-block rlcmac-final-ack-no-p
 		COMMAND ${CMAKE_COMMAND} -E env "GIT_CEILING_DIRECTORIES=${gen}" git -C "${rlcmac_patched}"
 			apply -p1 "${patch}")
 endforeach()
-add_custom_command(OUTPUT ${rlcmac_patched_files}
+add_custom_command(OUTPUT ${rlcmac_patched_files} ${gmm_patched_files}
 	COMMAND ${CMAKE_COMMAND} -E remove_directory "${rlcmac_patched}"
-	COMMAND ${CMAKE_COMMAND} -E make_directory "${rlcmac_patched}/src/rlcmac"
+	COMMAND ${CMAKE_COMMAND} -E make_directory "${rlcmac_patched}/src/rlcmac" "${rlcmac_patched}/src/gmm"
 	COMMAND ${CMAKE_COMMAND} -E copy "${gprs}/src/rlcmac/tbf_ul.c" "${gprs}/src/rlcmac/tbf_ul_ass_fsm.c"
 		"${rlcmac_patched}/src/rlcmac"
+	COMMAND ${CMAKE_COMMAND} -E copy "${gprs}/src/gmm/gmm_pdu.c" "${rlcmac_patched}/src/gmm"
 	${rlcmac_patch_cmds}
-	DEPENDS "${gprs}/src/rlcmac/tbf_ul.c" "${gprs}/src/rlcmac/tbf_ul_ass_fsm.c" ${rlcmac_patches}
+	DEPENDS "${gprs}/src/rlcmac/tbf_ul.c" "${gprs}/src/rlcmac/tbf_ul_ass_fsm.c" "${gprs}/src/gmm/gmm_pdu.c"
+		${rlcmac_patches}
 	VERBATIM)
 target_sources(osmo_gprs_rlcmac PRIVATE ${rlcmac_patched_files})
 osmo_lib(osmo_gprs_llc "${gprs}/src/llc" crc24.c llc.c llc_bssgp.c llc_grr.c llc_ll.c
@@ -236,7 +240,8 @@ target_link_libraries(osmo_gprs_sndcp PUBLIC osmo_gsm)
 if(NOT OSMO_PORT STREQUAL "nuttx")
 	target_link_libraries(osmo_gprs_sndcp PUBLIC m)
 endif()
-osmo_lib(osmo_gprs_gmm "${gprs}/src/gmm" gmm.c gmm_ms_fsm.c gmm_pdu.c gmm_prim.c misc.c)
+osmo_lib(osmo_gprs_gmm "${gprs}/src/gmm" gmm.c gmm_ms_fsm.c gmm_prim.c misc.c)
+target_sources(osmo_gprs_gmm PRIVATE ${gmm_patched_files})
 target_link_libraries(osmo_gprs_gmm PUBLIC osmo_gprs_common osmo_gsm)
 osmo_lib(osmo_gprs_sm "${gprs}/src/sm" misc.c sm.c sm_ms_fsm.c sm_pdu.c sm_prim.c sm_qos.c)
 target_link_libraries(osmo_gprs_sm PUBLIC osmo_gprs_common osmo_gsm)

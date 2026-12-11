@@ -639,7 +639,11 @@ telephony phases of D30:*
   with the bts project's patched osmo-sgsn (the packaged one fails GPRS attach). Only one Osmocom
   network runs per machine (fixed ports), so G-phase tasks don't run them at the same time. A
   GGSN (PDP, internet) needs the owner's host until the container has `/dev/net/tun`.
-- **What FW89 announces** until the emulator gaps are fixed: GPRS only (no EGPRS), A5/1; test
+- **What FW89 announces** until the emulator gaps are fixed: GPRS only (no EGPRS), A5/1 (since
+  2026-12-11 really: `third_party/osmocom/patches/gmm-ms-capabilities.patch` replaced
+  libosmo-gprs's test vector with GPRS multislot class 1, GEA/0 only, no DTM, 8PSK, HSCSD or
+  UMTS, decoded by `test/host/osmocom/test_ms_capability.py`; class 1 because the layer 1
+  receives and sends on one timeslot); test
   calls use FR or EFR. The stock phones' capabilities are in `doc/hw/radio-capabilities.md`
   (multislot class 10, GEA/1–3, EL71 A5/1 only).
 - **Nothing from `bts/` is copied** (it has no licence file): `gsmnet.py` renders its templates

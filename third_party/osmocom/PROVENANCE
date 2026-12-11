@@ -35,13 +35,16 @@ does with patches/virtphy-ul-block-cnf.patch:
   modem/vty.c    modem_vty_apn_init(): the APN commands and their node on their own
   modem/vty.h    its declaration; MODEM_APN_NODE gives the node its number when the mobile app's
                  five nodes start where the modem app's APN node does
-and three, in this order, to its copies of libosmo-gprs's src/rlcmac/tbf_ul.c and
-tbf_ul_ass_fsm.c:
+and four, in this order, to its copies of libosmo-gprs's src/rlcmac/tbf_ul.c,
+tbf_ul_ass_fsm.c and src/gmm/gmm_pdu.c:
   rlcmac-n3104-freed-tbf.patch     no T3180 on a TBF that N3104_MAX freed
   rlcmac-t3168-single-block.patch  T3168 after a single block allocation: a new packet access
                                    (it waited for a block that had passed, for ever)
   rlcmac-final-ack-no-poll.patch   a final PACKET UPLINK ACK/NACK without a valid RRBP ends the
                                    TBF (it waited for T3180)
+  gmm-ms-capabilities.patch        the MS network and radio access capability of what FW89 does
+                                   (GPRS class 1, A5/1, GEA/0; the test vector claimed EGPRS,
+                                   DTM, HSCSD, UMTS); test/host/osmocom decodes them
 Everything FW89 needs is here, MIT:
   CMakeLists.txt        the build, with the source lists and per-file compile options
   port/linux/config.h   config.h for the host build
