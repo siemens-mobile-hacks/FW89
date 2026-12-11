@@ -412,7 +412,7 @@ stopping = "Asking the program to stop"
 failed = "Could not start"
 ended = "The MIDlet has ended"
 cant_open = "Can't run a jar with this name or path"
-stop_title = "Stop the running program?"
+stop_title = "Stop the program?"
 stop_text = "{running} is running. Stop it and start {next}?"
 
 [browser]

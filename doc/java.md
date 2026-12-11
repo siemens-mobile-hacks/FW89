@@ -135,7 +135,7 @@ classpath's separator) is offered for installing: Files copies it and its `.jad`
 `/data/java`, the name cut to fit `FW89_JAVA_NAME_MAX` (39 bytes), and runs it from there.
 
 One program runs at a time. Starting another jar while one runs (from the list or from Files)
-asks "Stop the running program?" with both names; Stop ends the running one and starts the new
+asks "Stop the program?" with both names; Stop ends the running one and starts the new
 one once it has ended, Cancel goes back. Choosing the running jar again brings its screen back.
 While a jar runs, the switcher shows its `MIDlet-Name` (or its file name) instead of "Java"
 (`fw89_app_set_label`, SDK 0.9). A dialog over a MIDlet's full screen gets the softkey bar for
