@@ -104,6 +104,9 @@ emu_tests() {
 	# A MIDlet killed from the switcher ends within its grace period, the next one starts with
 	# its own screen, and the free memory comes back; a run that doesn't end is reported stuck.
 	emu_test java-kill 'el71 s75 s68' '^(java-kill|ok|FAIL|PASS)' test/emu/java_kill_test.py --no-build
+	# D70: a minimized MIDlet drops javad's 52 MHz floor, its own thread keeps time, and back in
+	# front it holds 52 again and gets keys and frames.
+	emu_test java-hidden 'el71 s75 s68' '^(java-hidden|ok|FAIL|PASS)' test/emu/java_hidden_test.py --no-build
 	# T3.4 memory card: no card; a directory card (names, checksums, read throughput, hot plug); an
 	# image card (5 MiB write, reboot, read back, fsck.vfat -n); the same with MMC cards in byte and
 	# sector mode (T3.4b, QEMU's eMMC model); the mmci HAL suite with an image card (identification,

@@ -28,6 +28,9 @@
  *   JAVA_REQ_STATUS reply struct java_status
  * and takes without a reply
  *   JAVA_REQ_KEY    struct java_key: a key of the MIDlet's screen, queued for its event loop
+ *   JAVA_REQ_SHOWN  struct java_shown: whether the run's screen is in front. Hidden (its app
+ *                   in the background), javad's floor for the idle waits is 6.5 MHz instead
+ *                   of 52 (D70); nothing else changes. Every run starts shown.
  * and publishes on BUS_TOPIC_JAVA
  *   JAVA_EVT_OUTPUT  output is waiting in the buffer
  *   JAVA_EVT_STATE   struct java_status: the VM started, exited or failed
@@ -103,6 +106,11 @@ struct java_status {
 	uint8_t pad;
 	int16_t code;  /* the exit code, or the error of a failed run */
 	uint32_t ms;   /* how long the last run took */
+};
+
+struct java_shown {
+	uint8_t shown; /* 1: the run's screen is in front, 0: hidden */
+	uint8_t pad[3];
 };
 
 static_assert(sizeof(struct java_req) <= BUS_PAYLOAD_MAX, "java_req payload");

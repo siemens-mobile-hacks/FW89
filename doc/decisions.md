@@ -1648,7 +1648,11 @@ boards.* Facts: [hw/clocks.md](hw/clocks.md) facts 13–20 and "Idle".
   which may not include NuttX headers anyway; and the whole policy is one comparison.
 - **Requests** (`platform/cpu.h`, internal, not in the SDK): a client asks for a minimum idle
   level; the highest wins. audiod holds 52 MHz while the DSP plays (out_dsp's start to stop),
-  javad while a suite runs (vm_run), layer 1 during the scan, the synchronisation and a dedicated
+  javad while a suite runs and is shown (vm_run; *owner, 2026-12-11: "allow dropping below
+  java=52 if the java app is minimized", "the app/game doesn't have to know"*: Java's pause and
+  resume tell javad through `fw89_java_shown`, SDK 0.16, and a minimized run holds nothing
+  while the MIDlet sees no change; every run starts shown; a call or the switcher in front is
+  not minimized), layer 1 during the scan, the synchronisation and a dedicated
   or packet channel. **Layer 1 holds nothing while camped**: the stock idles at 6.5 MHz between
   frame interrupts while camped (fact 18), and the wake costs microseconds. **The UI holds
   nothing**: animations and scrolling run on threads at 208 MHz, their timer wakes the CPU at full
@@ -1661,7 +1665,9 @@ boards.* Facts: [hw/clocks.md](hw/clocks.md) facts 13–20 and "Idle".
   worst switch times, the requests.
 - **Proof:** the clock HAL suite (all levels, restore before the handler, SDRAM contents), the
   host test of the policy, `test/emu/cpu_test.py` (idle residency, off/on, audiod's request
-  without underruns), the telephony run (registration, location update and PIN pass; GPRS after
+  without underruns), `test/emu/java_hidden_test.py` (javad's request gone while a MIDlet is
+  minimized, its waits at 6.5 MHz and its own thread on time; 52 again, keys and frames once
+  back), the telephony run (registration, location update and PIN pass; GPRS after
   a call fails in the emulator whenever the CPU clock changes,
   [emu-gaps/2026-12-10-cpu-clock-change-time.md](emu-gaps/2026-12-10-cpu-clock-change-time.md),
   not worked around). The emulator models neither current nor SDRAM self-refresh

@@ -222,6 +222,8 @@ static void handle(struct bus *b, const struct bus_msg *m) {
 			strcpy(jar, path);
 			strcpy(main_class, req.main);
 			midlet = is_midlet;
+			/* Before the reply: a JAVA_REQ_SHOWN the starter sends after it is not undone. */
+			vm_shown(true);
 			/* The run is RUNNING before its thread exists: the VM draws and prints at
 			 * once, and a reader of the status (the Java app, on its first event)
 			 * must not get the state of the run before. */
@@ -276,6 +278,16 @@ static void handle(struct bus *b, const struct bus_msg *m) {
 		case JAVA_REQ_STATUS:
 			reply(b, m, 0, &status);
 			return;
+		case JAVA_REQ_SHOWN: {
+			struct java_shown shown;
+			if (m->h.kind == BUS_K_REQUEST || m->h.kind == BUS_K_CALL)
+				return;
+			memcpy(&shown, m->data, sizeof(shown));
+			vm_shown(shown.shown != 0);
+			printf("javad: %s\n", shown.shown ? "shown" : "hidden");
+			fflush(stdout);
+			return;
+		}
 		default:
 			if (m->h.kind == BUS_K_REQUEST || m->h.kind == BUS_K_CALL)
 				reply(b, m, -ENOSYS, NULL);

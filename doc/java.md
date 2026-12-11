@@ -26,9 +26,9 @@ keys.
 | FW89's build of it | `tools/java/build_phoneme.py` | cross-builds for ARM against NuttX's headers; the VM is an interpreter (no dynamic compiler), its class library is ROMized |
 | FW89's MIDP 2.0 | `services/java/midp/src` (151 sources: MIDP 2.0, the Siemens API, JSR-75, the classes of JSR-135 and WMA; [java-siemens-api.md](java-siemens-api.md)), `tools/java/build_midp.py` → `/rom/midp20.jar` (328 KiB, in the image, D68) | runs on the phone |
 | The VM's host | `services/java`: `vm.c` (the `JVMSPI_*` contract, the slave-mode loop), `javacall.c`, `midp.c` (the MIDP natives), `javad.c` (the daemon on the bus), `frame.c` | runs programs, again in the same boot |
-| The SDK | `fw89/java.h` (SDK 0.8, the stuck state 0.14, a suite's options 0.15): run, stop, status, output, key, frame; `FW89_EV_JAVA` | in every image; without the VM (host builds) the calls fail with -ENOENT |
+| The SDK | `fw89/java.h` (SDK 0.8, the stuck state 0.14, a suite's options 0.15, shown or minimized 0.16): run, stop, status, output, key, frame, shown; `FW89_EV_JAVA` | in every image; without the VM (host builds) the calls fail with -ENOENT |
 | The app | `apps/j2me` ("Java"): the jars of `/data/java`; a CLDC program's output; a MIDlet's full-screen frame. Files opens a jar anywhere else (the card, any folder) here: it runs with the `.jad` beside it, and Back from its screen returns to Files | in every image, after the browser in the menu |
-| Tests | `test/java/*.jar` with `.jad` (`tools/java/build_midlets.py`); `test/host/java` (the host test with a golden); `test/emu/java_test.py`, `test/emu/java_kill_test.py` | on the phone and on the host |
+| Tests | `test/java/*.jar` with `.jad` (`tools/java/build_midlets.py`); `test/host/java` (the host test with a golden); `test/emu/java_test.py`, `test/emu/java_kill_test.py`, `test/emu/java_hidden_test.py` | on the phone and on the host |
 
 ## What runs (EL71 and S75 in the emulator, debug images)
 
@@ -392,6 +392,12 @@ one once it has ended, Cancel goes back. Choosing the running jar again brings i
 While a jar runs, the switcher shows its `MIDlet-Name` (or its file name) instead of "Java"
 (`fw89_app_set_label`, SDK 0.9). A dialog over a MIDlet's full screen gets the softkey bar for
 as long as it is open.
+
+A minimized run (END held, or another app chosen in the switcher) goes on as it was: the
+MIDlet is not told, its threads, timers and frames go on, and nothing it draws is shown until
+Java is back in front. Only the phone's clock changes: Java's pause and resume call
+`fw89_java_shown()` (SDK 0.16), and javad drops its 52 MHz idle floor while the run is hidden
+(D70). A call screen or the open switcher in front of Java does not count as minimized.
 
 Every image carries `build/midp20/midp20.jar` as `/rom/midp20.jar` (`JAVA_MIDP_JAR`): a ROMFS
 image (`tools/romfs.py`) the board mounts read only (`os/nuttx/boards/pmb887x/src/fw89_rom.c`,

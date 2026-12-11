@@ -18,6 +18,7 @@
   suppress.jar   SuppressMIDlet: a GameCanvas(true) answered by soft keys  test/java/midlets/suppress
   serial.jar     SerialMIDlet: frames by repaint() and callSerially()     test/java/midlets/serial
   small.jar      SmallMIDlet: a 132x176 game that never asks for the size test/java/midlets/small
+  tick.jar       TickMIDlet: its own timing thread, minimized and back    test/java/midlets/tick
   nosuper.jar    NoSuper: a CLDC program whose superclass is in no class of the jar
 
 Each jar comes with a .jad holding the manifest's properties. missing.jar is compiled
@@ -83,6 +84,9 @@ PROGRAMS = (
     # A game for a 132x176 phone that never asks for the size: centred on a larger screen (D74).
     ('small', 'midlets/small', 'SmallMIDlet', {'MIDlet-Name': 'FW89 Small',
         'MIDlet-1': 'FW89 Small, , SmallMIDlet'}),
+    # Its own timing thread, minimized and back (D70: javad's floor while hidden).
+    ('tick', 'midlets/tick', 'TickMIDlet', {'MIDlet-Name': 'FW89 Tick',
+        'MIDlet-1': 'FW89 Tick, , TickMIDlet'}),
 )
 
 

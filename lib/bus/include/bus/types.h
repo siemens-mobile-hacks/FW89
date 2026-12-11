@@ -121,6 +121,7 @@
 	X(JAVA_EVT_STATE,          0x0A41) /* BUS_TOPIC_JAVA: struct java_status */ \
 	X(JAVA_REQ_KEY,            0x0A04) /* to BUS_EP_JAVA, no reply: struct java_key (a key of the MIDlet's screen) */ \
 	X(JAVA_EVT_FRAME,          0x0A42) /* BUS_TOPIC_JAVA: a MIDlet put a new frame in the frame buffer */ \
+	X(JAVA_REQ_SHOWN,          0x0A05) /* to BUS_EP_JAVA, no reply: struct java_shown (the run's screen in front or not) */ \
 	X(TEST_REQ_ECHO,           0xF001) \
 	X(TEST_EVT_TICK,           0xF002) \
 	X(TEST_CMD_NOTE,           0xF003)

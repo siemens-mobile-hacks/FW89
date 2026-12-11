@@ -193,7 +193,11 @@ and 18 s of work at 208 MHz since boot. In the emulator JBenchmark 1.0.3 on the 
 the governor on and 1769 with it off (1760 in a third run): the same within noise. (The
 emulator runs the same instructions per second at every clock, so it can't show a clock's
 effect; cpu-info shows there is none to show.) A higher Java floor would make only those waits
-cost more current. The stock S68 holds no floor at all for Java (fact 22).
+cost more current. The stock S68 holds no floor at all for Java (fact 22). FW89 holds it only
+while the run is shown: minimized, `java=-` and the waits go to 6.5 MHz (tick.jar in the
+emulator: EL71 20 % of the time at 52 MHz shown, 22-23 % at 6.5 MHz minimized; S75 and S68
+71 % and 74 %; its 100 ms thread kept time, 2130-2200 ms per 20 ticks against 2200-2340
+shown; `test/emu/java_hidden_test.py`).
 
 **D65 on the S68, for the owner.** The stock S68 never selects 208 MHz, neither in boot and
 idle (fact 21) nor for a MIDlet (fact 22); the S75 neither (fact 10); only the EL71 does

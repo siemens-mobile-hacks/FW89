@@ -10,6 +10,7 @@
  */
 #pragma once
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -71,6 +72,13 @@ int fw89_java_frame_size(int *w, int *h);
 int fw89_java_frame(uint16_t *dst, int stride);
 /* A key for the MIDlet: the screen in front passes every key of a running MIDlet. */
 int fw89_java_key(const struct fw89_key *key);
+/*
+ * The app showing the run says whether its screen is in front: false when the app goes to the
+ * background (its pause), true when it comes back (its resume). While hidden, the phone idles
+ * at its lowest clock between the program's wake-ups (D70); the program itself sees no change.
+ * Every run starts shown. 0, or -ENOENT (no VM).
+ */
+int fw89_java_shown(bool shown);
 
 /* Where a MIDlet suite's canvas goes on the screen (doc/decisions.md D74). */
 enum fw89_java_centre {

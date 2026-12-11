@@ -106,6 +106,15 @@ int fw89_java_key(const struct fw89_key *key) {
 	return bus_send(bus, BUS_EP_JAVA, JAVA_REQ_KEY, &k, sizeof(k));
 }
 
+int fw89_java_shown(bool shown) {
+	struct bus *bus = sdk_port_bus();
+	struct java_shown s = {.shown = shown};
+
+	if (!bus)
+		return -ENOENT;
+	return bus_send(bus, BUS_EP_JAVA, JAVA_REQ_SHOWN, &s, sizeof(s));
+}
+
 int fw89_java_frame_size(int *w, int *h) {
 	return java_frame_size(w, h);
 }

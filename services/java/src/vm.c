@@ -101,6 +101,29 @@ static bool vm_armed; /* the VM runs under the guard: the next fatal error is ca
 static bool vm_ended; /* the thread of the VM returned: it was not ended by a fatal error */
 static char vm_fatal_what[64];
 
+/* javad's idle floor (D70): 52 MHz while a run goes on and its screen is shown, 6.5 MHz
+   otherwise. The VM's thread sets floor_run, javad's thread floor_hidden. */
+static pthread_mutex_t floor_lock = PTHREAD_MUTEX_INITIALIZER;
+static bool floor_run, floor_hidden;
+
+static void floor_apply(void) {
+	cpu_request(CPU_CLIENT_JAVA, floor_run && !floor_hidden ? CPU_LEVEL_52M : CPU_LEVEL_6M5);
+}
+
+static void floor_running(bool run) {
+	pthread_mutex_lock(&floor_lock);
+	floor_run = run;
+	floor_apply();
+	pthread_mutex_unlock(&floor_lock);
+}
+
+void vm_shown(bool shown) {
+	pthread_mutex_lock(&floor_lock);
+	floor_hidden = !shown;
+	floor_apply();
+	pthread_mutex_unlock(&floor_lock);
+}
+
 struct vm_body {
 	const jchar *classpath;
 	const char *main;
@@ -457,8 +480,8 @@ int vm_run(struct bus *bus, const char *path, const char *main) {
 	JVM_Initialize();
 	JVM_SetConfig(JVM_CONFIG_SLAVE_MODE, KNI_TRUE);
 	JVM_SetConfig(JVM_CONFIG_HEAP_CAPACITY, heap);
-	/* While a suite runs, idle keeps SDRAM and the PLL clocks (D70). */
-	cpu_request(CPU_CLIENT_JAVA, CPU_LEVEL_52M);
+	/* While a suite runs and is shown, idle keeps SDRAM and the PLL clocks (D70). */
+	floor_running(true);
 	{
 		struct vm_body body = {.classpath = classpath, .main = main, .midlet = midlet,
 		                       .argv = argv, .code = -EIO};
@@ -474,7 +497,7 @@ int vm_run(struct bus *bus, const char *path, const char *main) {
 		}
 	}
 	midp_files_close();
-	cpu_request(CPU_CLIENT_JAVA, CPU_LEVEL_6M5);
+	floor_running(false);
 out:
 	clock_gettime(CLOCK_MONOTONIC, &end);
 	vm_last_ms = (uint32_t)(end.tv_sec - start.tv_sec) * 1000u + end.tv_nsec / 1000000u -

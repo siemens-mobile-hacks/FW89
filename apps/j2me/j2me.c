@@ -46,6 +46,7 @@ struct state {
 	bool show_pending; /* a start from the console: the next Java event shows the screen */
 	bool keep;         /* a run's screen goes because the next one comes: its run goes on */
 	bool started;      /* the run screen's run was started here (leaving it stops it) */
+	bool paused;       /* the app is in the background: its run is not shown */
 	/* A start asked for while another jar ran: it waits for that run to end. */
 	struct jar next;
 	char next_path[FW89_JAVA_PATH_MAX + 1];
@@ -571,6 +572,8 @@ static int start(struct state *st, const struct jar *j) {
 	const char *file = st->path[0] ? st->path : name;
 	int ret = j->kind == K_CLDC ? fw89_java_run(file, j->main) : fw89_java_run_midlet(file);
 	st->started = ret == 0;
+	if (ret == 0 && st->paused)
+		fw89_java_shown(false);
 	if (ret == -EBUSY) {
 		struct fw89_java_status js;
 		bool stuck = fw89_java_status(&js) == 0 && js.state == FW89_JAVA_STUCK;
@@ -646,6 +649,19 @@ static void j2me_destroy(fw89_app *app) {
 	free(st);
 }
 
+/* Minimized, the run goes on unchanged; only the phone's idle clock goes lower (D70). */
+static void j2me_pause(fw89_app *app) {
+	struct state *st = fw89_app_data(app);
+	st->paused = true;
+	fw89_java_shown(false);
+}
+
+static void j2me_resume(fw89_app *app) {
+	struct state *st = fw89_app_data(app);
+	st->paused = false;
+	fw89_java_shown(true);
+}
+
 static void j2me_open(fw89_app *app, const char *arg);
 
 /* fw89 j2me list: the jars and their main classes; fw89 j2me run NAME: one of them; fw89 j2me
@@ -719,6 +735,8 @@ const struct fw89_app_def fw89_app_j2me = {
         .status = "j2me.status",
         .icon = FW89_ICON_CARDS,
         .create = j2me_create,
+        .resume = j2me_resume,
+        .pause = j2me_pause,
         .destroy = j2me_destroy,
         .open = j2me_open,
         .command = j2me_command};
