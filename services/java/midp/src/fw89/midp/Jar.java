@@ -24,7 +24,7 @@ public final class Jar {
 		parse();
 	}
 
-	private static byte[] readFile(String path) throws IOException {
+	static byte[] readFile(String path) throws IOException {
 		int fd = Native.open(path, Native.READ);
 		if (fd < 0)
 			throw new IOException("open " + path + ": " + -fd);

@@ -315,7 +315,7 @@ public class Display {
 
 	private void paint(Displayable target, int x, int y, int w, int h) {
 		synchronized (lock) {
-			if (target != current)
+			if (target == null || target != current)
 				return;
 			Graphics g = new Graphics(screen, sw, sw, sh);
 			g.setClip(x, y, w, h);

@@ -17,15 +17,24 @@ public final class Keys {
 
 	/* The roles of the event (enum fw89_role in sdk/include/fw89/input.h). */
 	public static final int ROLE_SOFT_LEFT = 1, ROLE_SOFT_RIGHT = 2, ROLE_CENTER = 3, ROLE_UP = 4,
-	        ROLE_DOWN = 5, ROLE_LEFT = 6, ROLE_RIGHT = 7;
+	        ROLE_DOWN = 5, ROLE_LEFT = 6, ROLE_RIGHT = 7, ROLE_VOLUME_UP = 12, ROLE_VOLUME_DOWN = 13,
+	        ROLE_SEND = 14;
 
-	/* Per set: left soft, right soft, up, down, left, right, select (the joystick's centre). */
+	/* Per set: left soft, right soft, up, down, left, right, select (the joystick's centre), send,
+	   volume up, volume down (0: the set has no code for it, the MIDlet does not get it). The
+	   Siemens set is the stock S75's and EL71's (doc/java-siemens-keys.md). */
 	private static final int[][] SETS = {
-	        {-1, -4, -59, -60, -61, -62, -26},
-	        {-6, -7, -1, -2, -3, -4, -5},
-	        {-21, -22, -1, -6, -2, -5, -20},
+	        {-1, -4, -59, -60, -61, -62, -26, -11, -13, -14},
+	        {-6, -7, -1, -2, -3, -4, -5, -10, 0, 0},
+	        {-21, -22, -1, -6, -2, -5, -20, -10, 0, 0},
 	};
-	private static final int SOFT_L = 0, SOFT_R = 1, UP = 2, DOWN = 3, LEFT = 4, RIGHT = 5, SELECT = 6;
+	private static final int SOFT_L = 0, SOFT_R = 1, UP = 2, DOWN = 3, LEFT = 4, RIGHT = 5, SELECT = 6,
+	        SEND = 7, VOL_UP = 8, VOL_DOWN = 9;
+	/* The stock Siemens phones' names (getKeyName), in SETS' order. */
+	private static final String[] SIEMENS_NAMES = {"Softkey 1", "Softkey 4", "NAVI-UP", "NAVI-DOWN",
+	        "NAVI-LEFT", "NAVI-RIGHT", "NAVI-CENTER", "Start", "Vol. Up", "Vol. Down"};
+	private static final String[] NAMES_OTHER = {"Left soft key", "Right soft key", "Up", "Down",
+	        "Left", "Right", "Select", "Send", "Volume up", "Volume down"};
 
 	/* The game action of each digit key, and the digit of each game action's other key. */
 	private static final int[] DIGIT_GAMES = {0, Canvas.GAME_A, Canvas.UP, Canvas.GAME_B,
@@ -110,12 +119,19 @@ public final class Keys {
 				return codes[LEFT];
 			case ROLE_RIGHT:
 				return codes[RIGHT];
+			case ROLE_SEND:
+				return codes[SEND];
+			case ROLE_VOLUME_UP:
+				return codes[VOL_UP];
+			case ROLE_VOLUME_DOWN:
+				return codes[VOL_DOWN];
 			default:
 				return 0;
 		}
 	}
 
-	/* MIDP's getGameAction: the joystick and the digits 1-9. */
+	/* MIDP's getGameAction: the joystick and the digits 1-9. The stock Siemens phones also
+	   give FIRE for their soft keys. */
 	public static int gameAction(int keyCode) {
 		if (keyCode >= Canvas.KEY_NUM0 && keyCode <= Canvas.KEY_NUM9)
 			return DIGIT_GAMES[keyCode - Canvas.KEY_NUM0];
@@ -129,7 +145,7 @@ public final class Keys {
 			return Canvas.LEFT;
 		if (keyCode == codes[RIGHT])
 			return Canvas.RIGHT;
-		if (keyCode == codes[SELECT])
+		if (keyCode == codes[SELECT] || set == SIEMENS && isSoft(keyCode))
 			return Canvas.FIRE;
 		return 0;
 	}
@@ -167,20 +183,11 @@ public final class Keys {
 			return "*";
 		if (keyCode == Canvas.KEY_POUND)
 			return "#";
-		if (keyCode == codes[SOFT_L])
-			return "Left soft key";
-		if (keyCode == codes[SOFT_R])
-			return "Right soft key";
-		if (keyCode == codes[UP])
-			return "Up";
-		if (keyCode == codes[DOWN])
-			return "Down";
-		if (keyCode == codes[LEFT])
-			return "Left";
-		if (keyCode == codes[RIGHT])
-			return "Right";
-		if (keyCode == codes[SELECT])
-			return "Select";
+		String[] names = set == SIEMENS ? SIEMENS_NAMES : NAMES_OTHER;
+		for (int i = 0; i < codes.length; i++)
+			if (codes[i] != 0 && keyCode == codes[i])
+				return names[i];
+		/* MIDP would throw IllegalArgumentException; games print the name of any key. */
 		return String.valueOf(keyCode);
 	}
 }

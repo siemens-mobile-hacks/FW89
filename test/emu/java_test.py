@@ -298,9 +298,9 @@ def main():
             # The key codes FW89 picks from a suite's code (doc/java.md, "Key codes").
             ok, log = keyed('keys', 'KeysMIDlet: codes', ['up', 'f1', 'kp_enter', '5'], 'f2')
             want = ['MIDP: keys siemens', 'KeysMIDlet: codes up -59 down -60 left -61 right -62 '
-                    'fire -26', 'KeysMIDlet: key -59 game 1', 'KeysMIDlet: key -1 game 0',
+                    'fire -26', 'KeysMIDlet: key -59 game 1 name NAVI-UP', 'KeysMIDlet: key -1 game 8',
                     'KeysMIDlet: key -26 game 8', 'KeysMIDlet: key 53 game 8',
-                    'KeysMIDlet: key -4 game 0']
+                    'KeysMIDlet: key -4 game 8']
             check(ok and all(any(w in l for l in log) for w in want) and
                   any('keys.jar MIDlet  exited 0 in ' in l for l in log),
                   'java: a Siemens game gets the Siemens key codes')

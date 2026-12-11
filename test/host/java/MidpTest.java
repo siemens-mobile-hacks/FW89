@@ -639,6 +639,30 @@ public final class MidpTest {
 		        m.get("Name") == null && m.get("no such") == null, m.get("MIDlet-1"));
 		check("midlet class", "HelloMIDlet".equals(Midp.midletClass(m.get("MIDlet-1"))) &&
 		        Midp.midletClass("x") == null && Midp.midletClass("a,b") == null);
+		/* A MIDP 1.0 suite's attributes in its .jad alone: the manifest's win. */
+		File dir = new File(System.getProperty("java.io.tmpdir"), "fw89-jad-" + System.nanoTime());
+		dir.mkdirs();
+		File jad = new File(dir, "old.jad");
+		FileOutputStream out = new FileOutputStream(jad);
+		out.write(("MIDlet-Name: from the jad\r\n\r\nMIDlet-1: Old, /i.png, OldMIDlet\r\nLang: pl\r\n")
+		        .getBytes());
+		out.close();
+		Manifest old = Manifest.parse("Manifest-Version: 1.0\r\nMIDlet-Name: Old\r\n".getBytes());
+		old.addJad(new File(dir, "old.jar").getPath());
+		Manifest none = Manifest.parse("MIDlet-Name: None\r\n".getBytes());
+		none.addJad(new File(dir, "none.jar").getPath());
+		jad.delete();
+		dir.delete();
+		check("jad attributes", "Old".equals(old.get("MIDlet-Name")) && "OldMIDlet".equals(
+		        Midp.midletClass(old.get("MIDlet-1"))) && "pl".equals(old.get("Lang")) &&
+		        none.get("MIDlet-1") == null, old.get("MIDlet-1"));
+		Canvas c = new Canvas() {
+			protected void paint(Graphics g) {
+			}
+		};
+		c.addCommand(null);
+		c.removeCommand(null);
+		check("null commands ignored", true);
 	}
 
 	private static void jar(String hello) throws IOException {
@@ -774,16 +798,24 @@ public final class MidpTest {
 		        Midp.key(3, -1, 6) == -61 && Midp.key(4, -1, 7) == -62 && Midp.key(0, -1, 15) == 0);
 		check("siemens actions", c.getGameAction(-59) == Canvas.UP && c.getGameAction(-60) ==
 		        Canvas.DOWN && c.getGameAction(-61) == Canvas.LEFT && c.getGameAction(-62) ==
-		        Canvas.RIGHT && c.getGameAction(-26) == Canvas.FIRE && c.getGameAction(-1) == 0 &&
+		        Canvas.RIGHT && c.getGameAction(-26) == Canvas.FIRE && c.getGameAction(-1) ==
+		        Canvas.FIRE && c.getGameAction(-4) == Canvas.FIRE && c.getGameAction(-11) == 0 &&
 		        c.getGameAction(Canvas.KEY_NUM2) == Canvas.UP && c.getGameAction(Canvas.KEY_NUM5) ==
 		        Canvas.FIRE && c.getGameAction(Canvas.KEY_NUM1) == Canvas.GAME_A &&
 		        c.getKeyCode(Canvas.UP) == -59 && c.getKeyCode(Canvas.FIRE) == -26 &&
 		        c.getKeyCode(Canvas.GAME_D) == Canvas.KEY_NUM9);
+		/* The stock S75's and EL71's (doc/java-siemens-keys.md). */
+		check("siemens names and extra keys", "Softkey 1".equals(c.getKeyName(-1)) &&
+		        "NAVI-UP".equals(c.getKeyName(-59)) && "NAVI-CENTER".equals(c.getKeyName(-26)) &&
+		        "5".equals(c.getKeyName(Canvas.KEY_NUM5)) && "-99".equals(c.getKeyName(-99)) &&
+		        Midp.key(0, -1, 14) == -11 && Midp.key(0, -1, 12) == -13 && Midp.key(0, -1, 13) == -14,
+		        c.getKeyName(-1));
 		Keys.use(Keys.NOKIA);
 		check("nokia codes", Midp.key(0, -1, 1) == -6 && Midp.key(0, -1, 2) == -7 &&
 		        Midp.key(5, -1, 3) == -5 && Midp.key(1, -1, 4) == -1 && Midp.key(2, -1, 5) == -2 &&
 		        Midp.key(3, -1, 6) == -3 && Midp.key(4, -1, 7) == -4 && c.getGameAction(-1) ==
-		        Canvas.UP && c.getGameAction(-5) == Canvas.FIRE && c.getGameAction(-6) == 0);
+		        Canvas.UP && c.getGameAction(-5) == Canvas.FIRE && c.getGameAction(-6) == 0 &&
+		        Midp.key(0, -1, 14) == -10 && Midp.key(0, -1, 12) == 0);
 		Keys.use(Keys.MOTOROLA);
 		check("motorola codes", Midp.key(0, -1, 1) == -21 && Midp.key(0, -1, 2) == -22 &&
 		        Midp.key(5, -1, 3) == -20 && Midp.key(1, -1, 4) == -1 && Midp.key(2, -1, 5) == -6 &&

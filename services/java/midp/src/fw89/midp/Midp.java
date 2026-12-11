@@ -34,6 +34,7 @@ public final class Midp {
 			jarPath = args[1];
 			jar = new Jar(args[1], args[0]);
 			manifest = Manifest.read(jar);
+			manifest.addJad(args[1]);
 			Keys.use(Keys.choose(Native.keyScan(args[1]), manifest.get("FW89-Keys")));
 			System.out.println("MIDP: keys " + Keys.setName());
 			String cls = midletClass(manifest.get("MIDlet-1"));
@@ -65,25 +66,40 @@ public final class Midp {
 		return property.substring(c2 + 1).trim();
 	}
 
+	/* The event loop. What a callback throws (paint, the keys, a command, a serial runnable)
+	   is the MIDlet's error, not its end: it is printed and the loop goes on, as the MIDP
+	   implementations' event threads do (doc/java.md, "Games": paints before the images are
+	   loaded). */
 	private static void run() {
 		Display d = Display.instance();
+		int thrown = 0;
 		while (!destroyed && !exitRequested) {
-			if (d.hasWork()) {
-				d.runWork();
-				continue;
+			try {
+				step(d);
+			} catch (Throwable t) {
+				/* The first few in full; a paint that always fails would fill the console. */
+				if (thrown++ < 3) {
+					System.out.println("MIDP: callback threw " + t);
+					t.printStackTrace();
+				}
 			}
-			int t = d.waitTime();
-			int got = Native.getEvent(ev, t);
-			if (got == 0)
-				continue;
-			if (ev[0] == EV_EXIT) {
-				exitRequested = true;
-				continue;
-			}
-			int key = key(ev[1], ev[2], ev[3]);
-			if (key != 0)
-				d.handleEvent(ev[0], key);
 		}
+	}
+
+	private static void step(Display d) {
+		if (d.hasWork()) {
+			d.runWork();
+			return;
+		}
+		if (Native.getEvent(ev, d.waitTime()) == 0)
+			return;
+		if (ev[0] == EV_EXIT) {
+			exitRequested = true;
+			return;
+		}
+		int key = key(ev[1], ev[2], ev[3]);
+		if (key != 0)
+			d.handleEvent(ev[0], key);
 	}
 
 	/* The MIDP key code of an event: the digits, * and #, the soft keys and the joystick in

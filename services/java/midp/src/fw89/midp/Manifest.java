@@ -14,7 +14,32 @@ final class Manifest {
 		return parse(jar.read("META-INF/MANIFEST.MF"));
 	}
 
+	/* The .jad beside the jar (its name with .jad): the attributes the manifest lacks. MIDP 1.0
+	   suites often have MIDlet-1 in their .jad alone. */
+	void addJad(String jarPath) {
+		if (!jarPath.endsWith(".jar"))
+			return;
+		String jad = jarPath.substring(0, jarPath.length() - 4) + ".jad";
+		if (Native.exists(jad) == 0)
+			return;
+		try {
+			Manifest d = parse(Jar.readFile(jad), false);
+			for (java.util.Enumeration e = d.props.keys(); e.hasMoreElements();) {
+				Object k = e.nextElement();
+				if (!props.containsKey(k))
+					props.put(k, d.props.get(k));
+			}
+		} catch (IOException e) {
+			/* a .jad that cannot be read adds nothing */
+		}
+	}
+
 	static Manifest parse(byte[] bytes) throws IOException {
+		return parse(bytes, true);
+	}
+
+	/* A manifest's main section ends at its first blank line; a .jad has no sections. */
+	static Manifest parse(byte[] bytes, boolean sections) throws IOException {
 		Manifest m = new Manifest();
 		String text = Utf8.decode(bytes);
 		int i = 0, n = text.length();
@@ -26,8 +51,11 @@ final class Manifest {
 			i = e + 1;
 			while (line.endsWith("\r"))
 				line = line.substring(0, line.length() - 1);
-			if (line.length() == 0)
-				break; /* the main section ends at the first blank line */
+			if (line.length() == 0) {
+				if (sections)
+					break;
+				continue;
+			}
 			while (i < n && text.charAt(i) == ' ') {
 				e = text.indexOf("\n", i);
 				if (e < 0)

@@ -1,0 +1,19 @@
+diff --git a/cldc/src/vm/share/handles/Method.cpp b/cldc/src/vm/share/handles/Method.cpp
+--- a/cldc/src/vm/share/handles/Method.cpp
++++ b/cldc/src/vm/share/handles/Method.cpp
+@@ -1074,10 +1074,13 @@
+             if (a_bci + 2 * wordSize > codesize) {
+               goto error;
+             }
+-            //CR6538939: only zero-byte padding is allowed
++            // FW89: CR6538939 refused padding that is not zero, which the class
++            // file format allowed before Java 7 and old compilers and obfuscators
++            // wrote (games: 00 01 02). The interpreter skips the padding; it is
++            // cleared so that the bytecode is what the later versions expect.
+             for (int offset = bci; ++offset < a_bci; ) {
+               if ((jubyte)bytecode_at_raw(offset) != 0) {
+-                goto error;
++                bytecode_at_put_raw(offset, (Bytecodes::Code)0);
+               }
+             }
+             int fields;

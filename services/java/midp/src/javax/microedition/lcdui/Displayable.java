@@ -19,9 +19,11 @@ public abstract class Displayable {
 	boolean shown;
 	public Display display; /* public for the game package (doc/java.md) */
 
+	/* MIDP throws for null; games written for Siemens and Motorola phones add a null command
+	   at their start (doc/java.md, "Games"), so it is ignored. */
 	public void addCommand(Command cmd) {
 		if (cmd == null)
-			throw new NullPointerException();
+			return;
 		synchronized (commands) {
 			if (!commands.contains(cmd)) {
 				int i = 0;
@@ -36,7 +38,7 @@ public abstract class Displayable {
 
 	public void removeCommand(Command cmd) {
 		if (cmd == null)
-			throw new NullPointerException();
+			return;
 		commands.removeElement(cmd);
 		repaintChrome();
 	}
