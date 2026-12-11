@@ -44,8 +44,7 @@ of their own submodules (the bsp's `third_party/printf` is for its test programs
 | `third_party/nuttx` | https://github.com/apache/nuttx.git | `nuttx-13.1.1` (latest stable) | `4268617f28ad0ed7e900a081ea1b33c9347458b3` |
 | `third_party/nuttx-apps` | https://github.com/apache/nuttx-apps.git | `nuttx-13.1.1` | `3c772ea35b9245972e18999828f7b533e6fc57cc` |
 | `third_party/lvgl` | https://github.com/lvgl/lvgl.git | `v9.6.0` (latest v9) | `80ca777e37a2b176770726a02e07a6fb79ef0b39` |
-| `third_party/littlefs` | https://github.com/littlefs-project/littlefs.git | `v2.11.3` | `6cb4e86540eca0d9ba62500a298385c9d863c8be` |
-| `third_party/sieffs` | `../sieffs` (the driver's own repository) | `main` | `bac3caa` (with `--data-fs sieffs` only) |
+| `third_party/sieffs` | `../sieffs` (the driver's own repository) | `main` | `183cfa50f00ece43db00705a065558abbb45cb1c` |
 | `third_party/bsp` | https://github.com/Azq2/pmb887x-dev.git | the commit pmb887x-emu uses | `e0a593722cf0a4e7a6e138fba308e26de0742f2a` |
 | `third_party/mbedtls` | https://github.com/Mbed-TLS/mbedtls.git | `v3.6.8` (latest 3.6 LTS) | `82e69999f91126589a28b70dd75b69fbcabe2711` |
 
@@ -92,7 +91,7 @@ wall-clock time. The script exits non-zero if any tier fails.
 |---|---|---|
 | `lint` | `scripts/lint.py` over the repository, then its self-tests | implemented |
 | `build` | both board images, release and debug | for each board: the bare-metal image (`os/bare/build.sh`, T1.3), the NSH image (`fw89.py build --config nsh`) and FW89's image in release and debug (`fw89.py build [--debug]`, every feature in both: D66), all eight at the same time (with `CHECK_TESTS`, those the tests need); logs in `build/check-build-<board>-<what>.log`. Skipped without `arm-none-eabi-gcc` or fw89img's dependencies |
-| `host` | host tests, ctest over `test/host/` (`cmake -S test/host -B build/host`, `cmake --build build/host`, then `ctest -j`) | implemented: `test/host/tools/` (T0.2), `test/host/fw89img/` (T1.1), `test/host/boardgen/` (T1.2), `test/host/lib/` (T4.1), `test/host/media/` (T5.3), `test/host/flashmap/` and `test/host/mklfs/` (T3.1); more from T4.x, T5.x. After ctest, `scripts/coverage.py` reports the line coverage of `lib/` (gcov; target 80 %) |
+| `host` | host tests, ctest over `test/host/` (`cmake -S test/host -B build/host`, `cmake --build build/host`, then `ctest -j`) | implemented: `test/host/tools/` (T0.2), `test/host/fw89img/` (T1.1), `test/host/boardgen/` (T1.2), `test/host/lib/` (T4.1), `test/host/media/` (T5.3), `test/host/flashmap/` (T3.1); more from T4.x, T5.x. After ctest, `scripts/coverage.py` reports the line coverage of `lib/` (gcov; target 80 %) |
 | `emu` | emulator tests, when `FW89_FULLFLASH_EL71` / `FW89_FULLFLASH_S75` are set | on each board whose fullflash is set, every test of the table `emu_tests` in `scripts/check.sh`, in parallel after a preparation step ([Emulator tests in check.sh](#emulator-tests-in-checksh)); logs in `build/check-emu-<board>-<name>.log` |
 
 ### Emulator tests in check.sh
@@ -102,7 +101,7 @@ The emulator tier runs in two steps, each with up to `CHECK_JOBS` jobs at once (
 1. **Prepare** (`emu_prepare`): everything the tests share is built first: the images of the
    build tier (skipped when that tier passed in the same run), the RAM-boot payloads, the ESN
    sidecar cache of each fullflash (`emu.py esn`), test/host's `audiod_render`, `amrtool` and
-   `pcmdec`, `build/tools/mklfs`, the bsp's node_modules (`boot.sh --help`) and the card image
+   `pcmdec`, `build/tools/mksieffs`, the bsp's node_modules (`boot.sh --help`) and the card image
    `build/check-card.img`. Logs: `build/check-emu-prepare-<what>.log`. With `CHECK_TESTS` only
    what those tests need is made (`NEEDED_BY` in check.sh), in the build tier too.
 2. **Tests** (`emu_tests`): one line per test,
@@ -230,9 +229,7 @@ are set.
 `test/host/flashmap/` runs `platform/flashmap` on each board's boardgen tables with a RAM model of
 `hal/cfi` (`fake_cfi.c`, the chips of [hw/nor-flash.md](hw/nor-flash.md)) under ASan and UBSan:
 only the data region is handed out, any other address panics, the S75's parameter blocks erase as
-four. `test/host/mklfs/` builds `tools/mklfs` with sanitizers, round-trips directories through
-images of both boards' data regions, and checks its littlefs parameters against
-`configs/common/data.defconfig`, `fw89_data.c` and the metadata_max patch.
+four.
 
 **Power cuts on the host** (`test/host/lib/cut.h`, D28): tests of code that replaces files on
 `/data` link `cut.c` with `FW89_CUT_WRAP` (`-Wl,--wrap=` for `write`, `pwrite`, `fsync`,
@@ -573,7 +570,7 @@ python3 tools/fw89.py run --board el71 --seconds 20  # build, flash, boot, print
 python3 tools/fw89.py run --board s75 --sdcard tmp/card/card  # with a memory card: a directory or FAT image (D25)
 python3 tools/fw89.py run --board el71 --data-dir tmp/data  # /data pre-loaded with the files in tmp/data
 python3 tools/fw89.py flash --board s75 --no-samples  # without the sample music in /data/music/samples
-python3 tools/fw89.py mklfs --board s75 --dir tmp/data --out tmp/data.lfs  # just the littlefs image
+python3 tools/fw89.py mkdata --board s75 --dir tmp/data --out tmp/data.img  # just the sieffs image of /data
 python3 tools/fw89.py clean [--board el71] [--debug|--release]
 ```
 
@@ -584,27 +581,22 @@ sets the parallelism (default: all CPUs). `run` names its emulator instance `<tr
 (`--name` to change it), passes arguments after `--` to QEMU, stops the instance at Ctrl-C or
 after `--seconds` (`--keep` leaves it running), and takes `--no-build`. `flash` and `run` take
 `--base FILE` instead of the environment variable, and `--debug` and `--config` like `build`.
-`flash` and `run` (and `mklfs`) build `tools/mklfs` into `build/tools/` and format a littlefs
-image of the board's data region, which `fw89img build-flash --data-image` writes. By default it
+`flash` and `run` (and `mkdata`) build `build/tools/mksieffs` (the sieffs driver's own
+`tools/sieffsimg`, from `third_party/sieffs`; only what is committed there is built) and make a
+sieffs volume of the board's data region (D67, D68: `FFS_0` in the phone's layout, ELKA on the
+EL71, SGOLD2 on the S75), which `fw89img build-flash --data-image` writes. By default it
 holds the sample music of `assets/samples/` in `/data/music/samples/` (D37; one file per format,
 made by `tools/samples/gen.py`, see `assets/samples/PROVENANCE`) plus, with `--data-dir`, the
 files of that directory: both are copied into `<out>/data-staging/`, the directory itself is not
 changed, and its files win over a sample at the same path. `flash --out FILE` writes the flash to
-FILE, the data image to FILE's stem + `-data.lfs` and stages in FILE's stem + `-data-staging/`
+FILE, the data image to FILE's stem + `-data.img` and stages in FILE's stem + `-data-staging/`
 (tests that run in parallel use it). `--no-samples` leaves the samples out;
-with neither, the region is erased and the firmware formats it at its first boot. `mklfs` images
+with neither, the region is erased and the firmware formats it at its first boot. `mkdata` images
 only `--dir`. The emulator keeps
 nothing the phone writes unless the instance is started with `emu.py start --rw`.
 
-`build`, `flash` and `run` take `--data-fs sieffs` (doc/decisions.md D67) for the phone's own
-file system on `/data` instead of littlefs: the output directory is `build/<board>[-debug]-sieffs`,
-the configuration gets `configs/sieffs.defconfig`, and the data image is a sieffs volume that
-`tools/mksieffs` (the driver's own `tools/sieffsimg`, built from `third_party/sieffs`) formats
-and fills from `--data-dir` (no sample music). `test/emu/nor_data.py --data-fs sieffs` runs the
-`/data` acceptance steps on it. As with the other submodules, only what is committed in
-`third_party/sieffs` is built. `--data-stock` with it (D67) mounts the base fullflash's own FFS
-partitions: the build gets `CONFIG_FW89_DATA_SIEFFS_STOCK`, and `flash` and `run` copy the base's
-data region into the flash image over the one `fw89img build-flash` erased (no `--data-dir`).
+A RAM-boot payload (`--ram`) builds no data image: it mounts the phone's own FFS partitions
+from the flash with its changes in RAM ([ramboot.md](ramboot.md), D68).
 
 ### What `build` does
 
@@ -612,14 +604,13 @@ Following [spikes/S0.1-nuttx.md](spikes/S0.1-nuttx.md), "Recommended build flow"
 
 1. **boardgen** writes `OUT/gen/` (`board.h`, `board.c`, `defconfig.fragment`, `flashmap.json`).
 2. **NuttX tree** `OUT/nuttx-<config>/`, made afresh when a pin (nuttx, nuttx-apps,
-   littlefs), the configuration (the config's `defconfig`, `configs/common/*.defconfig`, the
+   sieffs), the configuration (the config's `defconfig`, `configs/common/*.defconfig`, the
    boardgen fragment), a `Kconfig` under `os/nuttx/` or a patch in `os/nuttx/patches/` changed,
    otherwise reused:
    - `nuttx/`, `apps/`: `git archive` of `third_party/nuttx` and `third_party/nuttx-apps`, plus
      the `.version` file `git describe` would give;
-   - `nuttx/fs/littlefs/littlefs/`: `third_party/littlefs` with an empty `.git` marker, where
-     NuttX would otherwise download littlefs (a copy, not a link: `lfs_util.h` includes
-     `../lfs_nuttx_defines.h`);
+   - `nuttx/fs/sieffs/sieffs/`: a copy of `third_party/sieffs`, which FW89's patch 0005
+     compiles;
    - FW89's NuttX patches applied to that copy ([NuttX patches](#nuttx-patches));
    - `fw89/`: `hal/`, `os/nuttx/`, boardgen's `gen/` and the bsp's `lib/gen`, plus the fragment
      as `configs/common/boardgen.defconfig`. These are synced on every build: a file is copied
@@ -661,11 +652,10 @@ header saying what it changes and why, and must be rebased when the NuttX pin mo
 
 | Patch | Changes | Why |
 |---|---|---|
-| `0001-littlefs-metadata-max.patch` | `fs/littlefs`: option `CONFIG_FS_LITTLEFS_METADATA_MAX` (default 0, NuttX's behaviour) sets `lfs_config.metadata_max`; `configs/common/data.defconfig` sets 16384, and `tools/mklfs` formats with the same value | without it a littlefs metadata log grows to a whole erase block before it is compacted, and updates on `/data` slow from 10 to 1.4 a second within a minute in the emulator; with 16 KiB they stay at about 12 a second ([hw/nor-flash.md](hw/nor-flash.md#littlefs-under-nuttx), D28) |
 | `0002-fat-lfn-utf8-short-names.patch` | `fs/fat`: `fat_path2dirname()` narrows the long name (UCS-2 with `CONFIG_FAT_LFN_UTF8`) character by character before trying it as a short name, and terminates it | with `CONFIG_FAT_LFN_UTF8` it read the UCS-2 buffer as a C string: `big5.dat` was created as `B`, and files that have only a short name (as mtools and Windows write `README.TXT`) couldn't be opened on `/card` (T3.4, `test/emu/card_test.py`'s image card) |
 | `0003-fat-read-only-media.patch` | `fs/fat`: a block driver whose geometry says it isn't write-able is mounted read-only (it was refused with `EACCES`); open for writing, `O_CREAT`, `O_TRUNC`, unlink, mkdir, rmdir and rename fail with `EROFS`, and `fat_hwwrite()` refuses as a backstop | RAM-boot images keep the owner's card unchanged ([ramboot.md](ramboot.md)); NuttX's `mount()` ignores `MS_RDONLY`, and a driver that refuses writes leaves FAT with a cached directory entry it can't write back, after which every read of the card fails until it is remounted (T7.5, `test/emu/ramboot_test.py`). Physically write-protected cards now mount read-only too |
 | `0004-fat-full-length-short-names.patch` | `fs/fat`: `fat_path2dirname()` tries names of up to 12 characters (8 + dot + 3) as short names, not 11 | a file stored with a short name only (as mtools and Windows store names that fit 8.3) whose name uses all 12 characters, such as `hellodec.elf`, gave `ENOENT` (S9.1; `test/emu/card_test.py`'s image card has `fullname.dat` and `UPPERNAM.TXT`) |
-| `0005-sieffs.patch` | `fs/sieffs/`: NuttX's binding of the sieffs driver (`CONFIG_FS_SIEFFS`, with the block layout, the volume's name, the piece size and the record index's size), compiled from `fs/sieffs/sieffs`, where `tools/fw89.py` copies `third_party/sieffs`; `fs/Kconfig`, `fs/Makefile`, `fs/mount/fs_mount.c` (the MTD file systems' table, `sieffs`) | the phone's own file system on `/data` instead of littlefs (doc/decisions.md D67); the driver itself has no NuttX dependency and stays in its own repository |
+| `0005-sieffs.patch` | `fs/sieffs/`: NuttX's binding of the sieffs driver (`CONFIG_FS_SIEFFS`, with the block layout, the volume's name, the piece size and the record index's size), compiled from `fs/sieffs/sieffs`, where `tools/fw89.py` copies `third_party/sieffs`; `fs/Kconfig`, `fs/Makefile`, `fs/mount/fs_mount.c` (the MTD file systems' table, `sieffs`) | the phones' own file system on `/data` (doc/decisions.md D67, D68); the driver itself has no NuttX dependency and stays in its own repository |
 
 To make or rebase a patch, change a scratch copy of the NuttX files and write a `diff -u` with
 `a/` and `b/` prefixes relative to NuttX's top directory below the header.
@@ -750,8 +740,8 @@ the default would link newlib's libm, whose header the userland can't see.
 
 ### Offline
 
-The build downloads nothing. Every input is a submodule, and the one NuttX component that would
-download (littlefs, `fs/littlefs/Make.defs`) is provisioned from `third_party/littlefs`. Checked
+The build downloads nothing. Every input is a submodule (NuttX's one downloading component on
+FW89's configurations was littlefs, gone since D68). Checked
 by building both boards from a fresh clone with `http_proxy`, `https_proxy` and `ALL_PROXY` set
 to a closed port and `curl` and `wget` on `PATH` replaced by stubs that log and fail (network
 namespaces are not available in the container): no stub was called and nothing tried to connect.
@@ -1030,7 +1020,7 @@ thread's high-water mark above 3/4 prints `fw89: stack high <command> <used> of 
 | `fw89 card info` | storaged's state and platform/sd's counters: `card: info state <none\|mounted\|failed> error <e> blocks <n> sdhc <0\|1> clock <Hz> gen <n> cd <high\|low> probes <n> read <blocks> written <blocks> retries <n> errors <n> cd-events <n>` |
 | `fw89 card sum PATH`, `card raw N` | CRC-32 (zlib's) of a file read in 32 KiB pieces, PATH may hold single spaces: `card: sum <size> <crc> us <us> kib/s <k>`; N blocks read from block 0 through platform/sd: `card: raw <n> us <us> kib/s <k>` (emulated time) |
 | `fw89 card tree DIR` | Every file under DIR (on `/card` or `/data`, single spaces allowed) with its size and CRC-32, and every folder: `card: tree <size> <crc> <path under DIR>`, `card: tree dir <path>`, then `card: tree done <files>` (T6.2) |
-| `fw89 rww [SECONDS] [HOLD_US]` | the read-while-write proof: littlefs writes for SECONDS (5) with every program and erase holding its partition busy for HOLD_US (15000), while the tick runs from flash; `rww: ops <n> at <lo>-<hi> … ticks <n> expected <n> OK\|FAIL` |
+| `fw89 rww [SECONDS] [HOLD_US]` | the read-while-write proof: `/data` writes for SECONDS (5) with every program and erase holding its partition busy for HOLD_US (15000), while the tick runs from flash; `rww: ops <n> at <lo>-<hi> … ticks <n> expected <n> OK\|FAIL` |
 | `fw89 tone FREQ SECONDS [VOLUME [speaker\|headset]]` | plays a sine of FREQ Hz computed on the ARM at 44.1 kHz mono through platform/dsp, at volume step 1–16 (default: the board's starting step) on the loudspeaker or the headset: `tone: start freq=… seconds=… volume=… output=…`, then `tone: done blocks=<n> underruns=<n> silence=<n>` or `tone: FAIL <step> <errno>`. Debug builds also play `tone 440 3` on the headset when the play/pause key is held (on the EL71 the side key the bsp calls PTT), for runs without a console |
 | `fw89 dsp-info` | `dsp-info: state=<0\|-errno> mask=0x<id> personality=<name> volume=<step> power=<on\|gated\|pw_down>`, the stream line (bytes, records, words, source address, boot time, SHA-256, accepted), a line per pipe (sent, rejected, timeouts, longest µs) and the PCM counters |
 | `fw89 dsp-power down\|wake` | PW_DOWN, or clock gating when the stream refuses it, and the wake-up: `dsp-power: <down\|wake> <0\|-errno>` |
@@ -1064,7 +1054,7 @@ FW89_FULLFLASH_EL71=… python3 test/emu/display_test.py --board el71
 ```
 
 `test/emu/nor_data.py --board B [--runs N] [--seed S] [--only STEPS] [--no-build]` is the `/data`
-acceptance run (T3.1, [hw/nor-flash.md](hw/nor-flash.md)): a directory pre-loaded with mklfs
+acceptance run (T3.1, [hw/nor-flash.md](hw/nor-flash.md)): a directory pre-loaded with `mkdata`
 mounts and checks; files survive restarts and removals stick; the file-system overhead
 (`overhead:` lines); the RWW proof; `--runs` power cuts (default 20; check.sh uses 5): the VM is
 stopped at a random moment during `fs stress` and the next boot runs `fs verify`; then

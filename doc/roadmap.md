@@ -114,8 +114,8 @@ A possible sequence of waves (at most three tasks at a time):
 | 2 | No room or no toolchain for DSP decoders (about 1.3k words free) | Overlays via WRITE_PROG; ARM decoders built in parallel (D11) |
 | 3 | The S75's DSP stream uses a different command sequence than the EL71's, the bsp has no S75 audio test, and the emulator doesn't fully model S75 audio | S0.2 finds the S75's PCM playback sequence only; full audio work is EL71-first; per-board personalities; the rest waits for the emulator (D11) |
 | 4 | Emulator gaps: PMIC watchdog, power-off, charger and lights; headset key; battery variation | T0.2 audits early; acceptance uses I2C/GPIO traces where an effect isn't modelled; gaps reported (D13) |
-| 5 | littlefs on 128–256 KiB blocks: space use, compaction pauses | metadata_max tuning, inline files, few directories, pack files; T3.1 measures; deep audio buffers |
-| 6 | Code runs from the same flash that littlefs programs | Separate read-while-write banks; flash code in RAM; T3.1 verifies the partitions on both chips |
+| 5 | littlefs on 128–256 KiB blocks: space use, compaction pauses | metadata_max tuning, inline files, few directories, pack files; T3.1 measures; deep audio buffers. Since D68 `/data` is sieffs, the phones' own file system: a small file costs its bytes and one index entry |
+| 6 | Code runs from the same flash that `/data` programs | Separate read-while-write banks; flash code in RAM; T3.1 verifies the partitions on both chips |
 | 7 | Real-hardware safety: PMIC watchdog window, charging, kept regions | Tools verify kept regions byte by byte; owner review; T7.4 checklist; hardware sessions only with the owner |
 | 8 | Licensing: Siemens data slipping into the repo, a GPL dependency sneaking in | Blob guard in check.sh, facts-only reverse engineering (D14), THIRD_PARTY.md reviewed in T7.1 |
 | 9 | Speed on the ARM926 (AAC plus UI); the emulator isn't cycle-accurate | ARMv5E assembly in the decoders, ARM code for codecs and Thumb for UI, DSP decoders; real speed is checked in the hardware phase |

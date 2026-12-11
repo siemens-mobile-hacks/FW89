@@ -1249,6 +1249,7 @@ payload should build with the stack if possible".*
   then always shows the same signal. `test/emu/telephony.py` runs the registration, the PIN and
   the one-boot GSM and GPRS pass on both boards; check.sh's `gprs` and `gsm-gprs` rows are gone
   into its `telephony` row.
+
 ## D67. The phone's own file system on /data (sieffs, optional build)
 
 *Agent, 2026-12-09, from the owner's request for a driver for the Siemens FFS usable in place of
@@ -1262,7 +1263,8 @@ littlefs:*
   the submodule that `tools/fw89.py` puts at `fs/sieffs/sieffs`). The board configuration chooses
   (`FW89_DATA_FS_LITTLEFS`, default, or `FW89_DATA_FS_SIEFFS`); `tools/fw89.py --data-fs sieffs`
   sets the latter with `configs/sieffs.defconfig` and builds into `build/<board>-sieffs[-debug]`.
-  The default build and the littlefs configurations are unchanged.
+  The default build and the littlefs configurations are unchanged. *(Since D68 sieffs is the only
+  file system on `/data`; the choice, the fragment and `--data-fs` are gone.)*
 - By default one volume, named `FFS_0`, over the whole data region, with the phone's block
   layout; a region without a volume is formatted at mount.
 - `--data-stock` mounts the stock firmware's three partitions where the phone keeps them, in the
@@ -1271,7 +1273,8 @@ littlefs:*
   flash step copies the base's data region instead of erasing it. For a phone that boots the
   stock firmware as well: the stock EL71 and S75 firmware, run in the emulator over partitions
   FW89 had written a file into each of, boots as on the untouched dump and lists the three files
-  with the same bytes.
+  with the same bytes. *(D68 removed `--data-stock`: RAM-boot images mount these partitions
+  with their changes in RAM, and flash images no longer can.)*
 - Why over D54's littlefs on the EL71: the layout keeps to the M58PR512LE's program regions by
   itself (small records lie in the first 16 bytes of each 32), and a small file costs its bytes
   and one 32-byte index entry, not an erase block.
@@ -1295,7 +1298,7 @@ littlefs:*
   trace replays under the same rules. Not verified on real hardware.
 - Open for the owner: whether `/data` should take sieffs by default; until then it is a build
   option, and the settings and caches keep their safe-update scheme (D28), which the driver's
-  writes do not need but do not break.
+  writes do not need but do not break. *(Settled by D68: sieffs only.)*
 - *2026-12-10, from the owner's "parity with the firmware, full disk-level compatibility":* the
   driver's mount writes what the stock firmware's boot writes after a cut of power, and only
   then: a cut entry deleted, the second of two records of one id deleted, a cut format or
@@ -1318,3 +1321,51 @@ littlefs:*
   reclaim. It does nothing while the firmware's journal has an operation in progress. The owner
   chose this over the firmware's journal, which would take the driver much more code and a new way
   to stop the phone, for what is only a cut of power in the middle of an operation.
+
+## D68. /data is sieffs only; RAM boot overlays the phone's own FFS
+
+*2026-12-10, settling D67's open question (whether `/data` takes sieffs by default):*
+
+- **Every flash image mounts sieffs on `/data`:** one volume, `FFS_0`, over the whole data
+  region in the phone's layout (ELKA on the EL71, SGOLD2 on the S75), formatted at mount when
+  the region holds none (`os/nuttx/boards/pmb887x/src/fw89_data.c`, options in
+  `configs/common/data.defconfig`). Console: `data: /data sieffs, <n> blocks of <k> KiB at
+  0x<addr>`. The EL71's program regions are kept by the layout itself, so
+  [hw/nor-flash.md](hw/nor-flash.md) fact 18 (littlefs breaking them) no longer applies.
+- **littlefs is gone:** the `third_party/littlefs` submodule, its NuttX patch
+  (`0001-littlefs-metadata-max.patch`), `tools/mklfs` and its host test, the Kconfig choice
+  "File system on /data", `configs/sieffs.defconfig`, and `tools/fw89.py`'s `--data-fs` and
+  `--data-stock`. There is one build directory per board and build type again (D66).
+  `fw89.py mkdata` (was `mklfs`) makes the data image with the driver's `tools/sieffsimg`
+  (`build/tools/mksieffs`); `flash` and `run` write it as `OUT/data.img` (or FILE's stem +
+  `-data.img`), with the sample music (D37) as before.
+- **RAM boot (D38) mounts the phone's own partitions:** `/data` is the stock `FFS_0`, `/cache`
+  `FFS_1` and `/config` `FFS_2`, read where the stock firmware keeps them, with each volume's
+  `ids=` from the phone's drive table (D67). The flash is never written and gets no command: the
+  MTD reads the mapped flash, and an erase block that changes is first copied into RAM and
+  changed there (copy-on-write, whole blocks). `CONFIG_FW89_RAMBOOT_DATA_SIZE` is the RAM for
+  those copies, 3 MiB (4 MiB in the samples payload); past it a write fails with `ENOSPC`
+  (`data: RAM for changes full …`). Everything is gone at the next start. A partition that is
+  not there mounts empty and read only. Console: `data: /data /cache /config the phone's FFS,
+  <k> KiB of RAM for changes`. This replaces the 1 MiB littlefs on a RAM MTD, empty at every
+  start, and `--data-stock`'s flash mode, which wrote the stock partitions.
+- **The EL71's stock `FFS_0` gets 256 index slots a block:** it holds 11,042 records of the
+  stock firmware (EL71v45) and stores files in 1 KiB records, so with data.defconfig's 128 its
+  index was full after 1.2 MB of new files; 256 a block is 32,768 slots, 256 KiB of RAM. The
+  sieffs glue's `records=` option now counts slots per erase block, as documented (it was taken
+  as the total).
+- **`statfs` reports 1 KiB blocks** (a large record's region, what a file costs), not the erase
+  block. Files' space check counts a folder as one such block.
+- **SDK 0.10:** `FW89_NAME_MAX_DATA` is 126 (was 32); names on `/data` fold case (one file,
+  kept in the case last given); folders cost no flash block of their own, so the rule "apps make
+  no folders of their own" is gone from `fw89/fs.h`. Jar names stay at `FW89_JAVA_NAME_MAX` (39).
+  A rename over an existing file removes it first, as the phone's firmware does, so the safe
+  update scheme of D28 (`lib/safefile`) stays.
+- **syslog writes each message whole:** a board channel (`src/fw89_syslog.c`) writes each
+  buffered message (`CONFIG_SYSLOG_BUFFER`) to `/dev/console` in one write, so the serial
+  driver's transmit lock keeps lines of different threads apart and adds the CR. Before the
+  channel is registered, and from interrupt context, the default `up_putc` path remains, which
+  now adds the CR itself.
+- **Tests:** `test/emu/nor_data.py` runs the `/data` acceptance steps on the default debug image;
+  `test/emu/ramboot_test.py` writes a file to `/data`, reads it back and checks that the flash is
+  byte-identical afterwards.

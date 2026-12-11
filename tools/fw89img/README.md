@@ -92,7 +92,7 @@ hardware_id = 407              # optional: expected hardware ID, written into th
 base = 0xA0000000              # address of file offset 0
 size = 0x4000000               # flash size = fullflash size
 block = 0x40000                # erase block; every region is aligned to it
-map_version = 2                # bump when the map changes (littlefs is lost otherwise)
+map_version = 2                # bump when the map changes (`/data` is lost otherwise)
 
 [[flash.region]]               # one per region, any order
 name = "BCORE"

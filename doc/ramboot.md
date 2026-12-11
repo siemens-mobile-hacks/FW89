@@ -38,7 +38,7 @@ release, 3.24 MB debug; bare 4.8 KB.
 | MMU | data region uncached read/write | **whole flash read-only** |
 | PMIC watchdog | pin driven low then high | pin level kept, first toggle 1 s later ([hw/uart-boot.md](hw/uart-boot.md) fact 13) |
 | Console | 115200 | the rate `boot.sh --speed` set, measured from USART0 before the clock switch |
-| `/data` | littlefs on the flash's data region | littlefs on a 1 MiB RAM MTD, empty at every start (`CONFIG_FW89_RAMBOOT_DATA_SIZE`) |
+| `/data` | sieffs, one `FFS_0` volume over the flash's data region (D68) | the phone's own FFS partitions where the stock firmware keeps them, `/data` (`FFS_0`), `/cache` (`FFS_1`), `/config` (`FFS_2`), read from the flash; an erase block that changes is copied into RAM and changed there, 3 MiB of such copies (4 MiB in the samples payload; `CONFIG_FW89_RAMBOOT_DATA_SIZE`, `ENOSPC` past it), all gone at the next start (D68) |
 | DSP stream | from FW89's stock region | read in place from the stock firmware: the board overlay's `[dsp] stream` address first, else a search of the stock firmware's area for a stream with an accepted hash, so other firmware versions work too (the owner's S75 v47 has it at 0xA0CBE718, [hw/dsp-boot.md](hw/dsp-boot.md) fact 23) |
 | Memory card | read/write | **read-only**: the card driver reports it as not write-able, so FAT mounts it read-only (NuttX patch 0003) and refuses changes with EROFS; `platform/sd` refuses every write as well (`--card-write` turns writes on) |
 | PMIC | every value FW89 needs | **only the stock's values** (below); CHARGE_CONTROL never written |
@@ -250,7 +250,7 @@ The full staged procedure, with each stage's status and what to watch, is
    Full FW89 adds `tick: GPTU0 … Hz against the STM` right at the start and, 1 s later,
    `tick: 100 ticks in … GPTU0 interrupts`: note both numbers ([hw/timers.md](hw/timers.md)
    facts 9, 11). Then `pmic: id 0x85 …` (0x25 on the owner's S75, an ST part),
-   `data: /data littlefs in RAM, 1024 KiB`, on a stock version other than the overlay's
+   `data: /data /cache /config the phone's FFS, 3072 KiB of RAM for changes`, on a stock version other than the overlay's
    `dsp: stream found at 0x…, not 0x…`, `dsp: booted mask 0x0801 stream 14752 bytes sha256
    c7e5cd6a …`, then on the S75 either `w2182: id 0x574b1002, flash LED held off (…)` and
    `fw89_main: ui 0` (backlight on at level 1, the screen probably white, the flash LED dark) or

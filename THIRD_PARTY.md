@@ -25,11 +25,11 @@ Status "planned" means a roadmap task will add it.
 
 | Component | License | Where | Use | Status |
 |---|---|---|---|---|
-| Apache NuttX | Apache-2.0 | `third_party/nuttx` (submodule) | Kernel, VFS, littlefs/vfat glue, MTD, pthreads, mqueues; the network stack (IPv4, TCP, UDP, loopback, DNS client) and its TUN driver (`drivers/net/tun.c`, BSD-3-Clause) | submodule, `nuttx-13.1.1` |
+| Apache NuttX | Apache-2.0 | `third_party/nuttx` (submodule) | Kernel, VFS, vfat glue, MTD, pthreads, mqueues; the network stack (IPv4, TCP, UDP, loopback, DNS client) and its TUN driver (`drivers/net/tun.c`, BSD-3-Clause) | submodule, `nuttx-13.1.1` |
 | NuttX apps | Apache-2.0 | `third_party/nuttx-apps` (submodule) | NSH and `ostest` for bring-up and debug builds only | submodule, `nuttx-13.1.1` |
 | pmb887x bsp | MIT | `third_party/bsp` (submodule) | Board TOMLs, register data, generated headers (through `hal/regs/pmb887x.h`); reference tests. Short generic sequences adapted in `hal/src/boot/head.S`, `wdt.c`, `clock.c` and `hal/src/usart/usart.c`, attributed in their headers; its test support and EL71 audio driver are linked unchanged into the S0.3 DSP harness `test/emu/el71/dsp-hello` (a test program, not the firmware) | submodule, commit `e0a5937` (the emulator's pin) |
 | printf (eyalroz, the bsp's nested submodule) | MIT | `third_party/bsp/third_party/printf` | Pulled in by the bsp's CMake helpers; linked only into bare-metal test programs (`test/emu/el71/dsp-hello`) | commit `22318ed` (the bsp's pin), initialised by `run.py` (S0.3) |
-| sieffs | MIT | `third_party/sieffs` (submodule) | The Siemens file system of SGOLD2 and SGOLD2 ELKA phones on `/data` with `--data-fs sieffs` (D67); host tool `tools/sieffsimg` | submodule, commit `bac3caa` |
+| sieffs | MIT | `third_party/sieffs` (submodule) | The Siemens file system of SGOLD2 and SGOLD2 ELKA phones on `/data` (D67, D68); host tool `tools/sieffsimg` | submodule, commit `183cfa5` |
 | LVGL v9 | MIT | `third_party/lvgl` (submodule) | UI toolkit (`ui/`, configured by `ui/port/lv_conf.h`) | submodule, `v9.6.0`, in use (T4.2) |
 | TJpgDec | ChaN's permissive license | `third_party/tjpgd` (vendored, with `PROVENANCE`) | Cover art JPEG decode in `services/mediad` (scaled decode); not LVGL's bundled copy, see `doc/mediad.md` | R0.03 (T5.3) |
 | lodepng | zlib | `third_party/lodepng` (vendored, with `PROVENANCE`) | Cover art PNG decode in `services/mediad` (decoder only); not LVGL's bundled copy, see `doc/mediad.md`. Also the UI host tests' screenshots (`test/host/ui`, encoder too; never in the firmware) | `079d5f9` (T5.3) |

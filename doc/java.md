@@ -132,7 +132,7 @@ path; a bus message is too short for one, so the SDK stages it in `fw89_java_cor
 takes it with the request (`JAVA_REQ_PATH`, `services/java/include/java/java.h`). A jar
 whose name or path is too long for that (over 39 bytes of name, 255 of path, or a `;`, the
 classpath's separator) is offered for installing: Files copies it and its `.jad` into
-`/data/java`, the name cut to fit the phone's 32-byte names, and runs it from there.
+`/data/java`, the name cut to fit `FW89_JAVA_NAME_MAX` (39 bytes), and runs it from there.
 
 One program runs at a time. Starting another jar while one runs (from the list or from Files)
 asks "Stop the running program?" with both names; Stop ends the running one and starts the new

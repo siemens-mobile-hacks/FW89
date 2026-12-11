@@ -267,7 +267,7 @@ start). One feature per session where possible; end each session as in
   | `pmic: id 0x<id> (<Dialog\|ST> model <m> revision <r>), last turn-off 0x<bits> <reason>` | `platform/pmic/pmic_info.c:64-67` |
   | `charger: none at start, start reason <reason>` | `platform/power/charger.c:100` |
   | `power: battery calibration v1 gain <g> offset <o>` | `platform/power/power.c:37` |
-  | `data: /data littlefs in RAM, 1024 KiB` | `os/nuttx/boards/pmb887x/src/fw89_data.c:58` |
+  | `data: /data /cache /config the phone's FFS, <k> KiB of RAM for changes` | `os/nuttx/boards/pmb887x/src/fw89_data.c:364` |
   | `fw89_main: start board=<b> build=debug` | `services/init/src/fw89_main.c:168` |
   | `storaged: …` (see [D6](#d6-memory-card-read-only)) | `services/storaged/src/storaged.c:65-93` |
   | `fw89_main: bus OK`, `fw89_main: powerd 0` | `fw89_main.c:172, 175` |
@@ -581,7 +581,7 @@ the owner can judge it if it ever is.
 
 **Why it is class *some*.** Beyond the write itself, a flash build does things RAM boot never does
 ([ramboot.md](ramboot.md), "What is different from a flash image"): it sends flash commands
-(burst mode and the read configuration, then littlefs writes to `/data` and the crash log), sets
+(burst mode and the read configuration, then sieffs writes to `/data` and the crash log), sets
 up SDRAM itself, writes the PMIC without the allow-list (the start-up CHARGE_CONTROL bit-3 clear;
 SUPPLY_ENABLE_1 by read-modify-write; POWER on the S75), and starts at backlight level 5 and
 volume step 10/12. And until it is restored, the phone has no stock firmware (D3: no dual boot).
@@ -627,8 +627,8 @@ and write the backup back. The bootcore isn't needed for that, and it is never w
 4. **Kept regions again** as in step 1.
 5. **First flash start:** switch on with the cable in and a terminal at 115200 (flash builds'
    console rate). Expected the flash banner without "ram-boot": `FW89 <id> board=<b> hwid=<n>
-   cpu=104 os=nuttx` (`pmb887x_start.c:64-76`), then the D1 lines with `data: /data littlefs,
-   <n> blocks of <k> KiB at 0x<addr>` (`fw89_data.c:203`).
+   cpu=104 os=nuttx` (`pmb887x_start.c:64-76`), then the D1 lines with `data: /data sieffs,
+   <n> blocks of <k> KiB at 0x<addr>` (`fw89_data.c:381`).
    - Nothing at all, or the phone switches off after a few seconds: FW89 didn't take the PMIC
      watchdog in time. End: it is off; recover with step 6.
    - The phone restarts every few seconds: the SCU watchdog (3 s after reset, disabled by FW89's
@@ -648,7 +648,7 @@ and write the backup back. The bootcore isn't needed for that, and it is never w
 | Cable fault or interruption during a write | possible (the cable failures of D42 were in speed switching; reads at the chosen rate show its reliability) | a half-written block | rewrite the same file; the boot ROM path still works |
 | Flasher driver or loader bug writes outside the file's range | unlikely; untested on these phones | kept regions damaged; the EEPROM data can't be recreated without the backup | the driver's `bootcore`/`nowrite` areas stop it; the kept-region comparison of step 4 shows it; restore that region from the backup only after checking it's this phone's |
 | FW89 flash build doesn't start | likely the first time | the phone is off or restarting | step 6 |
-| FW89 writes the flash wrongly (littlefs, crash log) | possible | `/data` lost | FW89's own data only; the stock is restored from the backup |
+| FW89 writes the flash wrongly (sieffs, crash log) | possible | `/data` lost | FW89's own data only; the stock is restored from the backup |
 | The bootcore or EEPROM is written | prevented three times (fw89img's refusal, the driver's areas, never writing a kept file) | – | – |
 
 ## Region files for the flasher
@@ -674,7 +674,7 @@ tools/fw89img/fw89img regions --board el71|s75 --image build/<board>/fw89-<board
    | fw | `_From_0008` | the image, padded with 0xFF to a whole block |
    | stock | `_From_00F8` | the stock region as `build-flash` builds it (index and blobs from the base), padded to a block |
    | crashlog | `_From_00FC` | all 0xFF (the region holds stock code after a stock phone) |
-   | data | `_From_0180` | the littlefs image (`--data-image`, as `tools/fw89.py flash` stages it); whether a shorter file is enough because littlefs erases a block before it programs it is for that task to confirm in the emulator |
+   | data | `_From_0180` | the sieffs image (`--data-image`, as `tools/fw89.py flash` stages it, D68); whether a shorter file is enough because sieffs formats an empty region at mount is for that task to confirm in the emulator |
    | apps | no file | "leave": nothing in v1 reads or writes it (D43); an all-0xFF file is an optional extra |
    | spare, spare_lo | no file | not used by v1 |
    | BCORE, EELITE, EEFULL | `kept/<name>_From_<HHHH>.bin` | cut from the base, **for comparing only**; the manifest marks them "never write" |

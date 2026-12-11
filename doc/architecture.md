@@ -99,12 +99,12 @@ FW89/
   assets/tls/                      the root certificate bundle and its provenance
   third_party/tls/                 FW89's configuration and build of third_party/mbedtls
   tools/                           fw89.py (build front end), boardgen/, fw89img/ (TypeScript),
-                                   emu/, fonts/, i18n/, mklfs/
+                                   emu/, fonts/, i18n/
   test/host/  test/emu/<board>/goldens/
   doc/                             this document, decisions, roadmap, tasks, research, hw,
                                    emu-gaps, spikes, ui/
   third_party/                     git submodules: nuttx, nuttx-apps (bring-up and debug only),
-                                   lvgl, littlefs, sieffs, bsp, mbedtls, codecs/*
+                                   lvgl, sieffs, bsp, mbedtls, codecs/*
 ```
 
 ## 3. Boards
@@ -157,7 +157,7 @@ partition 2, and the data region starts at partition 3.
 | stock | A0F80000–A0FBFFFF | Vendor code copied from the user's fullflash at build time (D19): the DSP startup stream, plus any temporary stock routines, behind an index ([layout](../tools/fw89img/README.md#stock-region-layout)). Kept outside the image so it survives updates |
 | crashlog | A0FC0000–A0FFFFFF | panic dump |
 | apps | A1000000–A17FFFFF | 8 MiB for installed apps (D43); v1 leaves it erased and never writes it |
-| data | A1800000–A3F3FFFF | `/data`: littlefs (default) or the phone's own file system (`--data-fs sieffs`, D67): everything up to EEFULL (old firmware tail, TEGIC, the FFS regions, the empty unnamed region) |
+| data | A1800000–A3F3FFFF | `/data`: the phone's own file system, sieffs (D67, D68): everything up to EEFULL (old firmware tail, TEGIC, the FFS regions, the empty unnamed region). A RAM-boot image mounts the stock FFS partitions in it instead, read only, with its changes in RAM |
 | EEFULL | A3F40000–A3FBFFFF | kept; readable for calibration |
 | spare | A3FC0000–A3FFFFFF | FW89's (stock EXIT); v1 leaves it erased |
 
@@ -177,7 +177,7 @@ the emulator).
 | stock | A0F80000–A0FBFFFF | vendor code from the user's fullflash (D19) |
 | crashlog | A0FC0000–A0FFFFFF | panic dump |
 | apps | A1000000–A17FFFFF | 8 MiB for installed apps (D43); v1 leaves it erased and never writes it |
-| data | A1800000–A3F9FFFF | `/data`: littlefs (default) or the phone's own file system (`--data-fs sieffs`, D67): everything up to EEFULL (old firmware tail, the FFS regions, the empty unnamed region) |
+| data | A1800000–A3F9FFFF | `/data`: the phone's own file system, sieffs (D67, D68): everything up to EEFULL (old firmware tail, the FFS regions, the empty unnamed region). A RAM-boot image mounts the stock FFS partitions in it instead, read only, with its changes in RAM |
 | EEFULL | A3FA0000–A3FDFFFF | kept; readable for calibration |
 | spare | A3FE0000–A3FFFFFF | FW89's (stock EXIT); v1 leaves it erased |
 
@@ -195,12 +195,12 @@ the emulator).
   T7.3 a first-use erase), and `platform/flashmap` refuses to write it. Its size is in the board
   files only; changing it later moves the apps/data boundary, which is a map change (below).
 - **Code and data never share a bank.** The fw banks are never programmed while FW89 runs (only
-  the crash writer touches crashlog, from RAM with interrupts off). Writing littlefs therefore
+  the crash writer touches crashlog, from RAM with interrupts off). Writing `/data` therefore
   never stalls code fetches, on both phones ([hw/nor-flash.md](hw/nor-flash.md) facts 7, 15).
 - **Calibration is read once.** EEFULL shares a bank with the end of the data region, so the
   calibration FW89 needs from EELITE and EEFULL is read at boot and kept in RAM.
-- **littlefs block size follows the board:** 256 KiB on the EL71, 128 KiB on the S75.
-- **The map is frozen per board.** Changing it requires a migration step, or littlefs is lost.
+- **The data region's erase block follows the board:** 256 KiB on the EL71, 128 KiB on the S75.
+- **The map is frozen per board.** Changing it requires a migration step, or `/data` is lost.
 
 ### Memory map at run time
 
@@ -214,7 +214,7 @@ the emulator).
 
 **MMU attributes:**
 - fw banks and the apps region: cacheable, read-only.
-- data banks: uncached, because littlefs caches in RAM and CFI status reads must not be cached.
+- data banks: uncached, because the file system caches in RAM and CFI status reads must not be cached.
 - Peripherals and DSP shared RAM: strongly ordered.
 
 **Rejected:** copying all code to RAM, because it would cost about a third of 16 MiB and does not
@@ -224,7 +224,7 @@ fit the 8 MiB phones.
 
 `tools/fw89.py build --board el71 [--debug]`:
 1. boardgen → generated tables, defconfig fragment, `flashmap.json`.
-2. NuttX build with **Make** (kernel, chip, board, hal, platform, os adapters, littlefs, vfat)
+2. NuttX build with **Make** (kernel, chip, board, hal, platform, os adapters, sieffs, vfat)
    in a `git archive` copy of the submodule, then `make export` (S0.1). NuttX's CMake build
    only accepts Cortex cores. `libboard.a` is built before the export (otherwise the export
    leaves it out), and FW89's link step adds the chip's head object, which the export also
@@ -246,8 +246,9 @@ fit the 8 MiB phones.
 2. Extract the DSP startup stream (address from the board overlay, verified against the accepted
    SHA-256 list), and any stock routines the board lists (D19), into the stock region with an
    index.
-3. Write the image and erase the apps and data regions. littlefs is formatted by FW89 on first boot;
-   a host formatter (`tools/mklfs`, from the littlefs submodule) can pre-load test files.
+3. Write the image and erase the apps and data regions, or write a data image there
+   (`--data-image`). FW89 formats an empty data region at its first boot; `tools/fw89.py mkdata`
+   (the sieffs driver's `tools/sieffsimg`) makes an image pre-loaded with files.
 4. Verify that the kept regions (BCORE, EELITE, EEFULL) are byte-identical to the base.
    Refuse to write the output otherwise.
 5. Put the emulator's `.esn` sidecar next to the output: the base's own, or the one cached for
@@ -288,7 +289,7 @@ lists it as "leave erased" (T7.4).
    - I2C and the PMIC ID;
    - a watchdog thread with a liveness check, so a hung service resets the phone;
    - keypad, panel and backlight, RTC;
-   - MTD and littlefs, MMCI and vfat (on phones with a card slot);
+   - MTD and sieffs, MMCI and vfat (on phones with a card slot);
    - DSP boot;
    - finally `fw89_main` (`services/init`), which starts the services and the UI.
 
@@ -339,18 +340,20 @@ lists it as "leave erased" (T7.4).
 
 - **NOR:** `hal/cfi` (Intel/ST command set 0001 on both phones: buffered program, block erase,
   suspend and resume, read-while-write per bank or partition; the EL71's ST M58PR512LE and the
-  S75's two Intel chips) → a NuttX MTD partition from the flash map → littlefs at `/data`.
-- **littlefs on large blocks:**
-  - block size 256 KiB (EL71) or 128 KiB (S75), `metadata_max` 8–16 KiB, small files inline;
-  - few directories, since each costs two blocks;
-  - caches (thumbnails, library index) are single pack files.
-- **The phone's own file system (D67, optional):** `tools/fw89.py --data-fs sieffs` builds
-  `third_party/sieffs` behind NuttX's `fs/sieffs` (patch 0005) in place of littlefs: one volume
-  `FFS_0` over the whole data region in the phone's block layout (ELKA on the EL71, SGOLD2 on
-  the S75), laid out and written as the stock firmware does, formatted when the region holds no
-  volume; with `--data-stock` instead the phone's own three partitions where the phone keeps
-  them (`/data`, `/cache`, `/config`), never formatted. The layout keeps to the EL71's program
-  regions by itself (`doc/hw/nor-flash.md` 16).
+  S75's two Intel chips) → a NuttX MTD partition from the flash map → sieffs at `/data`.
+- **sieffs, the phones' own file system (D67, D68):** `third_party/sieffs` behind NuttX's
+  `fs/sieffs` (patch 0005). A flash image has one volume, `FFS_0`, over the whole data region in
+  the phone's block layout (ELKA on the EL71, SGOLD2 on the S75), laid out and written as the
+  stock firmware does, formatted when the region holds no volume. The layout keeps to the EL71's
+  program regions by itself ([hw/nor-flash.md](hw/nor-flash.md) fact 16). A small file costs its
+  bytes and one 32-byte index entry, a folder no block of its own; `statfs` counts 1 KiB blocks.
+  Names are up to 126 bytes and fold case (`FW89_NAME_MAX_DATA`).
+- **RAM boot** ([ramboot.md](ramboot.md)) mounts the phone's own three partitions where the
+  stock firmware keeps them, `/data` (`FFS_0`), `/cache` (`FFS_1`) and `/config` (`FFS_2`), and
+  never writes the flash: an erase block that changes is copied into RAM and changed there
+  (`CONFIG_FW89_RAMBOOT_DATA_SIZE`), until the next start.
+- Caches (thumbnails, library index) are single pack files; files on `/data` are replaced, never
+  rewritten in place (D28, `lib/safefile`).
 - **Card** (both v1 phones): `hal/mmci` plus the SD protocol in `platform/sd` (after the
   validated bsp `unit/mmci/sdcard.c`) → block device `/dev/mmcsd0` → vfat with long names at
   `/card`, mounted and unmounted by storaged. The card is found by probing it at boot and on

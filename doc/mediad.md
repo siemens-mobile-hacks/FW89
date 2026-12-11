@@ -62,7 +62,7 @@ At most 4,096 frames or atoms, atoms 8 deep, 1,024 Ogg pages, 256 FLAC blocks or
 
 ## The index file (`library.idx`)
 
-littlefs caches are single files (architecture §6 "Storage"), so the index is one binary file.
+Caches are single files (architecture §6 "Storage"), so the index is one binary file.
 It is read in place through a 512-byte cache. The format is in `include/mediad/index.h`:
 
 - **Header:** magic `FW89MDX`, version, generation, record counts, then offset and size of 18
