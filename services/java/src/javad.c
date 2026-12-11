@@ -97,11 +97,13 @@ static void handle(struct bus *b, const struct bus_msg *m) {
 				snprintf(path, sizeof(path), JAVA_DIR "/%s", req.path);
 			}
 			bool is_midlet = req.main[0] == 0;
+			const char *missing = path;
 			ret = access(path, R_OK);
-			if (ret == 0 && is_midlet)
-				ret = access(JAVA_MIDP_JAR, R_OK);
+			if (ret == 0 && is_midlet && (ret = access(JAVA_MIDP_JAR, R_OK)) != 0)
+				missing = JAVA_MIDP_JAR;
 			if (ret != 0) {
-				printf("javad: %s: %s\n", path, strerror(errno));
+				/* The number: the target has no strerror table ("Unknown error 2"). */
+				printf("javad: %s: errno %d\n", missing, errno);
 				reply(b, m, -ENOENT, NULL);
 				return;
 			}
