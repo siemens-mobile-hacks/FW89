@@ -497,6 +497,7 @@ int vm_run(struct bus *bus, const char *path, const char *main) {
 		}
 	}
 	midp_files_close();
+	midp_midi_stop();
 	floor_running(false);
 out:
 	clock_gettime(CLOCK_MONOTONIC, &end);

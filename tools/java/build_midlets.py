@@ -17,6 +17,7 @@
   nokia.jar      NokiaMIDlet: Nokia's FullCanvas, DirectGraphics, Sound    test/java/midlets/nokia
   suppress.jar   SuppressMIDlet: a GameCanvas(true) answered by soft keys  test/java/midlets/suppress
   serial.jar     SerialMIDlet: frames by repaint() and callSerially()     test/java/midlets/serial
+  midi.jar       MidiMIDlet: MIDI through MMAPI and the vendors' APIs      test/java/midlets/midi
   small.jar      SmallMIDlet: a 132x176 game that never asks for the size test/java/midlets/small
   tick.jar       TickMIDlet: its own timing thread, minimized and back    test/java/midlets/tick
   nosuper.jar    NoSuper: a CLDC program whose superclass is in no class of the jar
@@ -81,6 +82,9 @@ PROGRAMS = (
     # A benchmark's frames: repaint() and callSerially() of itself, as JBenchmark.
     ('serial', 'midlets/serial', 'SerialMIDlet', {'MIDlet-Name': 'FW89 Serial',
         'MIDlet-1': 'FW89 Serial, , SerialMIDlet'}),
+    # MIDI through the DSP's synth (doc/java.md "Sound"); tune.mid is made by tune_mid().
+    ('midi', 'midlets/midi', 'MidiMIDlet', {'MIDlet-Name': 'FW89 MIDI',
+        'MIDlet-1': 'FW89 MIDI, , MidiMIDlet'}, {'resources': {'tune.mid': lambda: tune_mid()}}),
     # A game for a 132x176 phone that never asks for the size: centred on a larger screen (D74).
     ('small', 'midlets/small', 'SmallMIDlet', {'MIDlet-Name': 'FW89 Small',
         'MIDlet-1': 'FW89 Small, , SmallMIDlet'}),
@@ -111,6 +115,25 @@ def retime(classes):
 def preverify(preverify_bin, classpath, names, out):
     out.mkdir(parents=True, exist_ok=True)
     run([preverify_bin, '-classpath', classpath, '-d', out] + names, cwd=out.parent)
+
+
+def tune_mid():
+    """A format-1 SMF made here: a flute (program 73) and a bass line, 3 s at 120 bpm."""
+    def track(events):
+        body = b''.join(events) + b'\x00\xff\x2f\x00'
+        return b'MTrk' + len(body).to_bytes(4, 'big') + body
+
+    def notes(ch, keys, beat):
+        out = []
+        for k in keys:
+            out += [bytes([0, 0x90 | ch, k, 100]), bytes([0x80 | (beat >> 7), beat & 0x7F, 0x80 | ch, k, 0])]
+        return out
+    head = b'MThd' + (6).to_bytes(4, 'big') + (1).to_bytes(2, 'big') + (2).to_bytes(2, 'big') + \
+        (480).to_bytes(2, 'big')
+    melody = [b'\x00\xff\x03\x04Tune', b'\x00\xff\x51\x03\x07\xa1\x20', b'\x00\xc0\x49'] + \
+        notes(0, [72, 74, 76, 79, 76, 74], 480)
+    bass = [b'\x00\xc1\x21'] + notes(1, [48, 43, 48], 960)
+    return head + track(melody) + track(bass)
 
 
 def manifest(properties):
@@ -184,7 +207,13 @@ def build(javac, preverify_bin, out):
         jar = out / f'{name}.jar'
         jar.unlink(missing_ok=True)
         # The short options of jar: JDK 8's has no long ones.
-        run(['jar', 'cfm', jar, mf, '-C', verified, '.'], cwd=out)
+        res = out / f'{name}.resources'
+        shutil.rmtree(res, ignore_errors=True)
+        res.mkdir()
+        for rname, make in options.get('resources', {}).items():
+            (res / rname).write_bytes(make())
+        run(['jar', 'cfm', jar, mf, '-C', verified, '.'] +
+            (['-C', res, '.'] if options.get('resources') else []), cwd=out)
         (out / f'{name}.jad').write_bytes(jad(props, jar).encode('utf-8'))
 
 

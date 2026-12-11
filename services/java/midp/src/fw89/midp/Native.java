@@ -73,4 +73,18 @@ public final class Native {
 	/* jpegDecode(): with pixels null, size gets the width and height; otherwise pixels gets the
 	   size[0] * size[1] opaque pixels. 0, or -1 for data javad cannot decode. */
 	public static native int jpegDecode(byte[] data, int off, int len, int[] pixels, int[] size);
+
+	/* --- MIDI (doc/java.md "Sound"; fw89.midp.MidiSound) --- */
+	/* midiPlay(): an SMF (kind 0) or an MMAPI tone sequence (kind 1) as audiod's synth track,
+	   played loops times (-1 for ever) at level 0-100 from startMs; the track's id, or -errno. */
+	public static native int midiPlay(byte[] data, int off, int len, int kind, int loops, int level,
+	        int startMs);
+	/* midiStatus(): out[0] 1 playing, 2 paused, 0 neither; out[1] the position, out[2] the
+	   duration in ms; returns audiod's current track id, or -errno. */
+	public static native int midiStatus(int[] out);
+	/* midiStop() and midiLevel() act only on the track that is still the current one. */
+	public static native int midiStop(int track);
+	public static native int midiLevel(int track, int level);
+	/* midiDuration(): ms, or -errno for data that doesn't play. */
+	public static native int midiDuration(byte[] data, int off, int len, int kind);
 }

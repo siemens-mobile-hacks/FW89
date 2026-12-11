@@ -28,6 +28,8 @@
 #include "platform/display.h"
 #include "powerd/powerd.h"
 #include "audiod/audiod.h"
+#include "midi/midi.h"
+#include "tags/tags.h"
 
 #include "java/java.h"
 #include "java_internal.h"
@@ -40,7 +42,13 @@
 	X(open, jint) X(read, jint) X(write, jint) X(seek, jint) X(length, jint) X(close, jint) \
 	X(remove, jint) X(rename, jint) X(exists, jint) X(list, jobject) X(mkdir, jint) \
 	X(vibrate, void) X(backlight, void) X(playTone, void) X(wake, void) X(rmsDir, jobject) \
-	X(stat, jint) X(space, jlong) X(truncate, jint) X(keyScan, jint) X(jpegDecode, jint)
+	X(stat, jint) X(space, jlong) X(truncate, jint) X(keyScan, jint) X(jpegDecode, jint) \
+	FW89_MIDI_NATIVES(X)
+
+/* MIDI (doc/java.md "Sound"), kept apart from the rest. */
+#define FW89_MIDI_NATIVES(X) \
+	X(midiPlay, jint) X(midiStatus, jint) X(midiStop, jint) X(midiLevel, jint) \
+	X(midiDuration, jint)
 
 #define DECLARE(n, t) extern t Java_fw89_midp_Native_##n(void);
 FW89_NATIVES(DECLARE)
@@ -660,4 +668,187 @@ void Java_fw89_midp_Native_playTone(void) {
 	                        1 + (unsigned int)volume * (AUDIOD_BEEP_LEVELS - 1) / 100);
 	bus_send(javad_bus(), BUS_EP_AUDIOD, AUDIOD_REQ_TONE, &m, sizeof(m.u.value));
 	KNI_ReturnVoid();
+}
+
+/* --- MIDI (doc/java.md "Sound") -------------------------------------------------------------- */
+
+#define MIDI_KIND_SMF  0
+#define MIDI_KIND_TONE 1
+#define MIDI_CALL_MS   2000
+
+/* The track this run's MIDlet opened last; stopped when the run ends. */
+static uint32_t midi_track;
+/* The run's first MIDI play and first refusal are logged (test/emu/java_corpus.py counts them). */
+static bool midi_played, midi_refused;
+
+/* SMF bytes of a Java array's range: the array's own (kind SMF) or a converted tone sequence
+   (*owned set, to free). */
+static int midi_bytes(jobject arr, jint off, jint len, jint kind, const uint8_t **out, size_t *n,
+        uint8_t **owned) {
+	jint alen;
+	jbyte *buf = byte_array(arr, &alen);
+
+	*owned = NULL;
+	if (!buf || off < 0 || len <= 0 || off > alen - len)
+		return -EINVAL;
+	if (kind == MIDI_KIND_TONE) {
+		int err = midi_from_tones((const uint8_t *)buf + off, (size_t)len, owned, n);
+
+		*out = *owned;
+		return err;
+	}
+	*out = (const uint8_t *)buf + off;
+	*n = (size_t)len;
+	return midi_is_smf(*out, *n) ? 0 : -EINVAL;
+}
+
+static int midi_status(struct audiod_status *st) {
+	struct bus_msg reply;
+	int n = bus_call(javad_bus(), BUS_EP_AUDIOD, AUDIOD_REQ_STATUS, NULL, 0, &reply, MIDI_CALL_MS);
+
+	if (n < 0)
+		return n;
+	if (reply.h.status)
+		return reply.h.status;
+	if ((size_t)n < sizeof(*st))
+		return -EIO;
+	memcpy(st, reply.data, sizeof(*st));
+	return 0;
+}
+
+/* midiPlay(data, off, len, kind, loops, level, startMs): audiod's current track; its id. */
+jint Java_fw89_midp_Native_midiPlay(void) {
+	jint off = KNI_GetParameterAsInt(2), len = KNI_GetParameterAsInt(3);
+	jint kind = KNI_GetParameterAsInt(4), loops = KNI_GetParameterAsInt(5);
+	jint level = KNI_GetParameterAsInt(6), start = KNI_GetParameterAsInt(7);
+	const uint8_t *data = NULL;
+	uint8_t *owned = NULL, *copy = NULL;
+	size_t n = 0;
+	int err;
+
+	KNI_StartHandles(1);
+	KNI_DeclareHandle(arr);
+	KNI_GetParameterAsObject(1, arr);
+	err = midi_bytes(arr, off, len, kind, &data, &n, &owned);
+	/* audiod copies the bytes before it replies; a call that times out leaves this copy to it. */
+	if (!err && !owned) {
+		copy = malloc(n);
+		if (copy)
+			memcpy(copy, data, n);
+		else
+			err = -ENOMEM;
+		owned = copy;
+	}
+	KNI_EndHandles();
+	if (!err) {
+		struct audiod_msg m = {0};
+		struct bus_msg reply;
+
+		m.u.midi.data = (uint64_t)(uintptr_t)owned;
+		m.u.midi.len = (uint32_t)n;
+		m.u.midi.start_ms = start > 0 ? (uint32_t)start : 0;
+		m.u.midi.loops = (int16_t)(loops < -1 ? -1 : loops > 0x7FFF ? 0x7FFF : loops);
+		m.u.midi.play = 1;
+		m.u.midi.level = (uint8_t)(level < 0 ? 0 : level > 100 ? 100 : level);
+		err = bus_call(javad_bus(), BUS_EP_AUDIOD, AUDIOD_REQ_MIDI, &m, sizeof(m.u.midi), &reply,
+		        MIDI_CALL_MS);
+		if (err == -ETIMEDOUT)
+			owned = NULL;
+		else if (err >= 0)
+			err = reply.h.status;
+	}
+	free(owned);
+	if (!err) {
+		struct audiod_status st;
+
+		err = midi_status(&st);
+		if (!err) {
+			midi_track = st.track;
+			err = (jint)(st.track & 0x7FFFFFFF);
+		}
+	}
+	if (err > 0 && !midi_played) {
+		midi_played = true;
+		printf("javad: MIDI played, %u bytes\n", (unsigned)n);
+	} else if (err < 0 && !midi_refused) {
+		midi_refused = true;
+		printf("javad: MIDI refused (%d)\n", (int)err);
+	}
+	KNI_ReturnInt(err);
+}
+
+/* midiStatus(out): out[0] the state (enum audiod_state), out[1] the position and out[2] the
+   duration in ms; the current track's id. */
+jint Java_fw89_midp_Native_midiStatus(void) {
+	struct audiod_status st;
+	jint alen, ret = midi_status(&st);
+
+	KNI_StartHandles(1);
+	KNI_DeclareHandle(arr);
+	KNI_GetParameterAsObject(1, arr);
+	jint *out = KNI_IsNullHandle(arr) ? NULL : (jint *)byte_array(arr, &alen);
+	if (!ret && out && alen >= 3) {
+		out[0] = st.format == TAGS_FMT_MIDI ? st.state : AUDIOD_STOPPED;
+		out[1] = (jint)st.position_ms;
+		out[2] = (jint)st.duration_ms;
+	}
+	KNI_EndHandles();
+	KNI_ReturnInt(ret ? ret : (jint)(st.track & 0x7FFFFFFF));
+}
+
+static int midi_stop_track(uint32_t track) {
+	struct audiod_status st;
+	int err = midi_status(&st);
+
+	if (err || (st.track & 0x7FFFFFFF) != track || st.format != TAGS_FMT_MIDI)
+		return err;
+	return bus_send(javad_bus(), BUS_EP_AUDIOD, AUDIOD_REQ_STOP, NULL, 0);
+}
+
+/* midiStop(track): stops the track if it is still the current one. */
+jint Java_fw89_midp_Native_midiStop(void) {
+	KNI_ReturnInt(midi_stop_track((uint32_t)KNI_GetParameterAsInt(1)));
+}
+
+/* midiLevel(track, level): the track's level 0-100, if it is still the current one. */
+jint Java_fw89_midp_Native_midiLevel(void) {
+	jint track = KNI_GetParameterAsInt(1), level = KNI_GetParameterAsInt(2);
+	struct audiod_status st;
+	int err = midi_status(&st);
+
+	if (!err && (st.track & 0x7FFFFFFF) == (uint32_t)track && st.format == TAGS_FMT_MIDI) {
+		struct audiod_msg m = {0};
+
+		m.u.value = (uint32_t)(level < 0 ? 0 : level > 100 ? 100 : level);
+		err = bus_send(javad_bus(), BUS_EP_AUDIOD, AUDIOD_REQ_MIDI_LEVEL, &m, sizeof(m.u.value));
+	}
+	KNI_ReturnInt(err);
+}
+
+/* midiDuration(data, off, len, kind): ms, or -errno for data that doesn't play. */
+jint Java_fw89_midp_Native_midiDuration(void) {
+	jint off = KNI_GetParameterAsInt(2), len = KNI_GetParameterAsInt(3);
+	jint kind = KNI_GetParameterAsInt(4);
+	const uint8_t *data = NULL;
+	uint8_t *owned = NULL;
+	size_t n = 0;
+	struct midi_info info;
+	int err;
+
+	KNI_StartHandles(1);
+	KNI_DeclareHandle(arr);
+	KNI_GetParameterAsObject(1, arr);
+	err = midi_bytes(arr, off, len, kind, &data, &n, &owned);
+	if (!err)
+		err = midi_info(data, n, &info);
+	KNI_EndHandles();
+	free(owned);
+	KNI_ReturnInt(err ? err : (jint)(info.duration_ms & 0x7FFFFFFF));
+}
+
+void midp_midi_stop(void) {
+	if (midi_track)
+		midi_stop_track(midi_track & 0x7FFFFFFF);
+	midi_track = 0;
+	midi_played = midi_refused = false;
 }

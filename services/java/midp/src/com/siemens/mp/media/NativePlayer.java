@@ -6,26 +6,32 @@ import java.util.Vector;
 import com.siemens.mp.media.control.ToneControl;
 import com.siemens.mp.media.control.VolumeControl;
 
-/* The Siemens API's players (Manager.createPlayer): silent (doc/java-siemens-api.md); its
+import fw89.midp.MidiSound;
+
+/* The Siemens API's players (Manager.createPlayer). MIDI data and tone sequences play through the
+   DSP's synth (fw89.midp.MidiSound, doc/java.md "Sound"); other types are silent, and their
    listeners hear of the start and the end at once. Games cast to this class. */
-public class NativePlayer implements Player, VolumeControl, ToneControl, TimeBase {
-	static final NativePlayer CLOCK = new NativePlayer(null);
+public class NativePlayer implements Player, VolumeControl, ToneControl, TimeBase, MidiSound.Listener {
+	static final NativePlayer CLOCK = new NativePlayer(null, null, MidiSound.SMF);
 	private final String type;
 	private final Vector listeners = new Vector();
+	private final MidiSound sound;
 	private int state = UNREALIZED, level = 100, loops = 1;
 	private boolean muted;
+	private long mediaMs;
 
-	NativePlayer(String type) {
+	NativePlayer(String type, byte[] data, int kind) {
 		this.type = type;
+		sound = new MidiSound(data, kind, this);
 	}
 
 	public long getTime() {
 		return System.currentTimeMillis() * 1000;
 	}
 
-	private void tell(String event) {
+	private void tell(String event, long ms) {
 		for (int i = 0; i < listeners.size(); i++)
-			((PlayerListener)listeners.elementAt(i)).playerUpdate(this, event, new Long(0));
+			((PlayerListener)listeners.elementAt(i)).playerUpdate(this, event, new Long(ms * 1000));
 	}
 
 	public void realize() {
@@ -41,30 +47,62 @@ public class NativePlayer implements Player, VolumeControl, ToneControl, TimeBas
 			state = PREFETCHED;
 	}
 
+	private int effectiveLevel() {
+		return muted ? 0 : level;
+	}
+
 	public void start() {
 		prefetch();
-		tell(PlayerListener.STARTED);
-		if (loops != -1)
-			tell(PlayerListener.END_OF_MEDIA);
-		else
-			state = STARTED;
+		if (state == STARTED)
+			return;
+		int d = sound.duration();
+		if (d >= 0 && mediaMs >= d)
+			mediaMs = 0;
+		state = STARTED;
+		tell(PlayerListener.STARTED, mediaMs);
+		if (!sound.start(loops, effectiveLevel(), mediaMs) && loops != -1) {
+			state = PREFETCHED;
+			tell(PlayerListener.END_OF_MEDIA, 0);
+		}
+	}
+
+	public void midiEvent(MidiSound s, int event) {
+		if (state != STARTED)
+			return;
+		int d = sound.duration();
+		if (event == MidiSound.TAKEN) {
+			mediaMs = sound.position();
+			state = PREFETCHED;
+			tell(PlayerListener.STOPPED, mediaMs);
+			return;
+		}
+		if (event == MidiSound.END) {
+			mediaMs = d > 0 ? d : 0;
+			state = PREFETCHED;
+		}
+		tell(PlayerListener.END_OF_MEDIA, d < 0 ? 0 : d);
 	}
 
 	public void stop() {
 		if (state == STARTED) {
+			mediaMs = sound.position();
+			sound.stop();
 			state = PREFETCHED;
-			tell(PlayerListener.STOPPED);
+			tell(PlayerListener.STOPPED, mediaMs);
 		}
 	}
 
 	public void deallocate() {
+		stop();
 		if (state > REALIZED)
 			state = REALIZED;
 	}
 
 	public void close() {
+		if (state == STARTED)
+			sound.stop();
 		if (state != CLOSED)
-			tell(PlayerListener.CLOSED);
+			tell(PlayerListener.CLOSED, 0);
 		state = CLOSED;
 	}
 
@@ -76,11 +114,20 @@ public class NativePlayer implements Player, VolumeControl, ToneControl, TimeBas
 	}
 
 	public long setMediaTime(long now) {
-		return TIME_UNKNOWN;
+		int d = sound.duration();
+		if (d < 0)
+			return TIME_UNKNOWN;
+		long ms = now < 0 ? 0 : now / 1000;
+		mediaMs = ms > d ? d : ms;
+		if (sound.playing())
+			sound.start(loops, effectiveLevel(), mediaMs);
+		return mediaMs * 1000;
 	}
 
 	public long getMediaTime() {
-		return TIME_UNKNOWN;
+		if (sound.duration() < 0)
+			return TIME_UNKNOWN;
+		return (sound.playing() ? sound.position() : mediaMs) * 1000;
 	}
 
 	public int getState() {
@@ -88,7 +135,8 @@ public class NativePlayer implements Player, VolumeControl, ToneControl, TimeBas
 	}
 
 	public long getDuration() {
-		return TIME_UNKNOWN;
+		int d = sound.duration();
+		return d < 0 ? TIME_UNKNOWN : d * 1000L;
 	}
 
 	public String getContentType() {
@@ -120,6 +168,7 @@ public class NativePlayer implements Player, VolumeControl, ToneControl, TimeBas
 
 	public void setMute(boolean mute) {
 		muted = mute;
+		sound.level(effectiveLevel());
 	}
 
 	public boolean isMuted() {
@@ -128,6 +177,7 @@ public class NativePlayer implements Player, VolumeControl, ToneControl, TimeBas
 
 	public int setLevel(int level) {
 		this.level = level < 0 ? 0 : level > 100 ? 100 : level;
+		sound.level(effectiveLevel());
 		return this.level;
 	}
 
@@ -136,5 +186,9 @@ public class NativePlayer implements Player, VolumeControl, ToneControl, TimeBas
 	}
 
 	public void setSequence(byte[] sequence) {
+		if (state == STARTED || state == PREFETCHED)
+			throw new IllegalStateException();
+		sound.setData(sequence);
+		mediaMs = 0;
 	}
 }

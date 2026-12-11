@@ -216,6 +216,28 @@ public final class Native {
 		tones++;
 	}
 
+	/* The host has no synth: MIDI fails as without audiod (-ENOENT). */
+	public static int midiPlay(byte[] data, int off, int len, int kind, int loops, int level,
+	        int startMs) {
+		return -2;
+	}
+
+	public static int midiStatus(int[] out) {
+		return -2;
+	}
+
+	public static int midiStop(int track) {
+		return -2;
+	}
+
+	public static int midiLevel(int track, int level) {
+		return -2;
+	}
+
+	public static int midiDuration(byte[] data, int off, int len, int kind) {
+		return -2;
+	}
+
 	/* The host has no jar scan: as the phone's for a jar that names nothing, unless the test
 	   sets the bits. */
 	public static final int SCAN_SCREEN_SIZE = 0x100;

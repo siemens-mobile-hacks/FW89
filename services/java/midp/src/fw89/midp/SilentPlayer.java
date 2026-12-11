@@ -12,14 +12,15 @@ import javax.microedition.media.control.ToneControl;
 import javax.microedition.media.control.VolumeControl;
 
 /*
- * The Player of every content type until FW89 has codecs for Java (doc/java-siemens-api.md): it
- * goes through the states as MMAPI says and plays nothing; started, it reaches its end at once
- * (unless it loops for ever) and tells its listeners on the event loop's thread.
+ * The Player of the content types FW89 doesn't play for Java (doc/java-siemens-api.md): it goes
+ * through the states as MMAPI says and plays nothing; started, it reaches its end at once (unless
+ * it loops for ever) and tells its listeners on the event loop's thread. MidiPlayer plays through
+ * the hooks below.
  */
 public class SilentPlayer implements Player, VolumeControl, ToneControl, Runnable {
 	private final String type;
 	private int state = UNREALIZED;
-	private int loops = 1;
+	protected int loops = 1;
 	private int level = 100;
 	private boolean muted;
 	private final Vector listeners = new Vector();
@@ -50,8 +51,10 @@ public class SilentPlayer implements Player, VolumeControl, ToneControl, Runnabl
 			}
 		}
 		String l = locator.toLowerCase();
-		if (l.endsWith(".mid") || l.endsWith(".midi"))
+		if (l.endsWith(".mid") || l.endsWith(".midi") || l.endsWith(".kar"))
 			return "audio/midi";
+		if (l.endsWith(".jts"))
+			return "audio/x-tone-seq";
 		if (l.endsWith(".wav"))
 			return "audio/x-wav";
 		if (l.endsWith(".mp3"))
@@ -78,15 +81,49 @@ public class SilentPlayer implements Player, VolumeControl, ToneControl, Runnabl
 			state = PREFETCHED;
 	}
 
+	/* Hooks: startSound() returns whether a sound now plays (soundEnded() comes at its end);
+	   soundTime() is the media time in ms, soundDuration() the duration or TIME_UNKNOWN. */
+	protected boolean startSound() throws MediaException {
+		return false;
+	}
+
+	protected void stopSound() {
+	}
+
+	protected void soundLevel(int level) {
+	}
+
+	protected long soundTime() {
+		return 0;
+	}
+
+	protected long soundSeek(long ms) {
+		return 0;
+	}
+
+	protected long soundDuration() {
+		return TIME_UNKNOWN;
+	}
+
+	/* The sound ended (END_OF_MEDIA) or was stopped by another (STOPPED); LOOP posts an
+	   END_OF_MEDIA and goes on. */
+	protected void soundEnded(String event, long ms, boolean goesOn) {
+		if (state != STARTED)
+			return;
+		if (!goesOn)
+			state = PREFETCHED;
+		post(event, new Long(ms * 1000));
+	}
+
 	public void start() throws MediaException {
 		prefetch();
 		if (state == STARTED)
 			return;
 		state = STARTED;
-		post(PlayerListener.STARTED, new Long(0));
-		if (loops != -1) {
+		post(PlayerListener.STARTED, new Long(soundTime() * 1000));
+		if (!startSound() && loops != -1) {
 			state = PREFETCHED;
-			post(PlayerListener.END_OF_MEDIA, new Long(0));
+			post(PlayerListener.END_OF_MEDIA, new Long(soundTime() * 1000));
 		}
 	}
 
@@ -94,12 +131,17 @@ public class SilentPlayer implements Player, VolumeControl, ToneControl, Runnabl
 		check();
 		if (state == STARTED) {
 			state = PREFETCHED;
-			post(PlayerListener.STOPPED, new Long(0));
+			stopSound();
+			post(PlayerListener.STOPPED, new Long(soundTime() * 1000));
 		}
 	}
 
 	public void deallocate() {
 		check();
+		if (state == STARTED) {
+			stopSound();
+			post(PlayerListener.STOPPED, new Long(soundTime() * 1000));
+		}
 		if (state > REALIZED)
 			state = REALIZED;
 	}
@@ -107,6 +149,8 @@ public class SilentPlayer implements Player, VolumeControl, ToneControl, Runnabl
 	public void close() {
 		if (state == CLOSED)
 			return;
+		if (state == STARTED)
+			stopSound();
 		state = CLOSED;
 		post(PlayerListener.CLOSED, null);
 	}
@@ -126,17 +170,18 @@ public class SilentPlayer implements Player, VolumeControl, ToneControl, Runnabl
 		check();
 		if (state == UNREALIZED)
 			throw new IllegalStateException();
-		return 0;
+		return soundSeek(now < 0 ? 0 : now / 1000) * 1000;
 	}
 
 	public long getMediaTime() {
 		check();
-		return state == UNREALIZED ? TIME_UNKNOWN : 0;
+		return state == UNREALIZED ? TIME_UNKNOWN : soundTime() * 1000;
 	}
 
 	public long getDuration() {
 		check();
-		return TIME_UNKNOWN;
+		long d = soundDuration();
+		return d == TIME_UNKNOWN ? d : d * 1000;
 	}
 
 	public String getContentType() {
@@ -171,6 +216,12 @@ public class SilentPlayer implements Player, VolumeControl, ToneControl, Runnabl
 
 	public void setMute(boolean mute) {
 		muted = mute;
+		soundLevel(effectiveLevel());
+	}
+
+	/* The level the sound plays at: 0 when muted. */
+	protected int effectiveLevel() {
+		return muted ? 0 : level;
 	}
 
 	public boolean isMuted() {
@@ -179,6 +230,7 @@ public class SilentPlayer implements Player, VolumeControl, ToneControl, Runnabl
 
 	public int setLevel(int level) {
 		this.level = level < 0 ? 0 : level > 100 ? 100 : level;
+		soundLevel(effectiveLevel());
 		return this.level;
 	}
 
@@ -192,7 +244,7 @@ public class SilentPlayer implements Player, VolumeControl, ToneControl, Runnabl
 	}
 
 	/* Events go to the listeners on the event loop, never inside the call that caused them. */
-	private void post(String event, Object data) {
+	protected void post(String event, Object data) {
 		if (listeners.isEmpty())
 			return;
 		synchronized (pending) {

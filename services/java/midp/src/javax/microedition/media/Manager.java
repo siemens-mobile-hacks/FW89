@@ -4,11 +4,14 @@ package javax.microedition.media;
 import java.io.IOException;
 import java.io.InputStream;
 
+import fw89.midp.MidiPlayer;
+import fw89.midp.MidiSound;
 import fw89.midp.Native;
 import fw89.midp.SilentPlayer;
 
-/* FW89's MMAPI (doc/java-siemens-api.md): every Player is silent until FW89 has codecs for Java,
-   so that games which play sound go on; tones go to the phone (Native.playTone). */
+/* FW89's MMAPI (doc/java-siemens-api.md, doc/java.md "Sound"): MIDI and tone sequences play
+   through the DSP's synth (MidiPlayer); the other types are silent players, so that games which
+   play them go on; Manager.playTone goes to the phone's beep (Native.playTone). */
 public final class Manager {
 	public static final String TONE_DEVICE_LOCATOR = "device://tone";
 	public static final String MIDI_DEVICE_LOCATOR = "device://midi";
@@ -31,12 +34,21 @@ public final class Manager {
 		if (locator == null)
 			throw new IllegalArgumentException();
 		if (locator.equals(TONE_DEVICE_LOCATOR))
-			return new SilentPlayer(TYPES[0]);
+			return new MidiPlayer(TYPES[0], null, MidiSound.TONES);
 		if (locator.equals(MIDI_DEVICE_LOCATOR))
 			return new SilentPlayer(TYPES[1]);
 		String type = SilentPlayer.locatorType(locator);
 		if (type == null)
 			throw new MediaException("no " + locator);
+		return player(type, type.equals(TYPES[1]) || type.equals(TYPES[0]) ? MidiSound.load(locator) : null);
+	}
+
+	/* A MidiPlayer for MIDI data (whatever type it was given as) and tone sequences. */
+	private static Player player(String type, byte[] data) {
+		if (MidiSound.isSmf(data))
+			return new MidiPlayer(TYPES[1], data, MidiSound.SMF);
+		if (data != null && TYPES[0].equals(type))
+			return new MidiPlayer(type, data, MidiSound.TONES);
 		return new SilentPlayer(type);
 	}
 
@@ -44,7 +56,10 @@ public final class Manager {
 	        MediaException {
 		if (stream == null)
 			throw new IllegalArgumentException();
-		return new SilentPlayer(type == null ? "audio/x-wav" : type);
+		String t = type == null ? "" : type.toLowerCase();
+		/* Games give MIDI as audio/x-midi, audio/mid, sp-midi ... or no type at all. */
+		boolean maybe = t.length() == 0 || t.indexOf("mid") >= 0 || t.indexOf("tone") >= 0;
+		return player(type == null ? "audio/x-wav" : type, maybe ? MidiSound.readAll(stream) : null);
 	}
 
 	public static void playTone(int note, int duration, int volume) throws MediaException {

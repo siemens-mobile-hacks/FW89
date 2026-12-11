@@ -8,10 +8,11 @@ import java.util.Vector;
 import com.siemens.mp.media.control.ToneControl;
 import com.siemens.mp.media.control.VolumeControl;
 
+import fw89.midp.MidiSound;
 import fw89.midp.Native;
 
-/* The Siemens API's media manager: as javax.microedition.media.Manager, every Player is silent
-   (doc/java-siemens-api.md); its listeners hear of the start and the end at once. */
+/* The Siemens API's media manager: as javax.microedition.media.Manager, MIDI and tone sequences
+   play (doc/java.md "Sound") and the other types are silent (doc/java-siemens-api.md). */
 public final class Manager {
 	public static final String TONE_DEVICE_LOCATOR = "device://tone";
 	public static final String MIDI_DEVICE_LOCATOR = "device://midi";
@@ -31,21 +32,32 @@ public final class Manager {
 		if (locator == null)
 			throw new MediaException("no locator");
 		if (locator.equals(TONE_DEVICE_LOCATOR))
-			return new NativePlayer("audio/x-tone-seq");
+			return new NativePlayer("audio/x-tone-seq", null, MidiSound.TONES);
 		if (locator.equals(MIDI_DEVICE_LOCATOR))
-			return new NativePlayer("audio/midi");
+			return new NativePlayer("audio/midi", null, MidiSound.SMF);
 		/* The stock phones take a resource of the suite by its name too. */
 		String type = fw89.midp.SilentPlayer.locatorType(locator);
 		if (type == null)
 			throw new MediaException("no " + locator);
-		return new NativePlayer(type);
+		return player(type, type.equals("audio/midi") || type.equals("audio/x-tone-seq")
+		        ? MidiSound.load(locator) : null);
+	}
+
+	private static NativePlayer player(String type, byte[] data) {
+		if (MidiSound.isSmf(data))
+			return new NativePlayer("audio/midi", data, MidiSound.SMF);
+		if (data != null && "audio/x-tone-seq".equals(type))
+			return new NativePlayer(type, data, MidiSound.TONES);
+		return new NativePlayer(type, null, MidiSound.SMF);
 	}
 
 	public static Player createPlayer(InputStream stream, String type) throws IOException,
 	        MediaException {
 		if (stream == null)
 			throw new IllegalArgumentException();
-		return new NativePlayer(type);
+		String t = type == null ? "" : type.toLowerCase();
+		boolean maybe = t.length() == 0 || t.indexOf("mid") >= 0 || t.indexOf("tone") >= 0;
+		return player(type, maybe ? MidiSound.readAll(stream) : null);
 	}
 
 	public static void playTone(int note, int duration, int volume) throws MediaException {
