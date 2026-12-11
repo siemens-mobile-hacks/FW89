@@ -62,6 +62,15 @@ Facts 1–12 are the EL71's; fact 13 shows the S75 and S68 run the same sequence
 
 ## Open questions
 
+- **Bit names against the schematic.** The schematic names the PMIC pins VSIMREGA → VDD_SIM and
+  VAUDREGA → STEREO_VDD ([board-el71.md](board-el71.md) facts 38–39), and the bsp names
+  SUPPLY_ENABLE_1 bit 4 `VAUDREGA_EN`. The stock's use contradicts that bit name: its SIM driver
+  owns the regulator behind bit 4 and switches it at every activation and deactivation (facts
+  1, 2, 9), while playback start and stop never write 0x06
+  ([pmic-stock-writes.md](pmic-stock-writes.md)). So either the bsp's bit-to-pin map is wrong
+  for bit 4, or the card is fed from that pin on these boards. A meter on VDD_SIM with FW89's
+  `fw89 sim atr` (bit 4 on for about 45 ms per attempt) would settle it.
+
 - The voltage that code 10 gives (1.8 V or 3 V), and SUPPLY_MODE bit 1's meaning.
 - Whether the stock sets INCON for an inverse-convention card (FW89 sets it on TS 0x03; untested).
 - Whether SIM_RIS shows a completed byte on hardware while IMSC masks it (the stock unmasks
