@@ -18,7 +18,7 @@ with the serial console and the PMIC, GPIO and RTC I/O traces. One instance, thr
   2. After a system reset: CLOCK_REALTIME is the RTC's counter again and FW89 never wrote the
      counter at start (it keeps the time; the emulator itself reseeds the counter at reset,
      doc/emu-gaps/2026-12-06-rtc-reseeded-at-reset.md). Then the UI's switch-off during playback
-     (a built-in sample playing, D37): END long, the power-off dialog's soft key, the shutdown
+     (a built-in sample playing, D37): END held 2.5 s on the idle screen, the shutdown
      screen's steps "Stopping audio" (the UI stops audiod) and "Saving files", the UI's request
      to powerd, "powerd: sync" and "power: off" on the console, no assertion, the
      PMIC's POWER register written with POWEROFF, then PM_WADOG toggled every 112.5 ms (the
@@ -29,7 +29,7 @@ All PM_WADOG intervals while FW89 serves it stay inside the PMIC's window. Trace
 guest's virtual time, which runs slower than the host's clock; the checks use them, not waits. The emulator models
 neither the PMIC's switch-off nor its watchdog (doc/emu-gaps/2026-12-06-pmic-d1094xx.md), so
 the switch-offs are accepted on the traces (D13). The instance is stopped. Screenshots of the
-boot screen, the power-off dialog and the shutdown screen go to tmp/power-shots/<board>-*.png.
+boot screen and the shutdown screen go to tmp/power-shots/<board>-*.png.
 
   test/emu/power_test.py --board el71|s75 [--name N] [--no-build] [--shots DIR]
 """
@@ -63,7 +63,7 @@ PM_CHARGE_UC_REG, PM_CHARGE_UC_LOW = 0xF43000D0, 0x500  # GPIO 44, charging.md f
 WINDOW_S = (0.45, 2.2)  # hal/include/hal/wdt.h
 LEASE_S = 2.0
 FORCE_OFF_S = 0.1125  # hal/include/hal/wdt.h, HAL_PMIC_WDT_FORCE_OFF_US
-LONG_MS = 1500
+OFF_HOLD_MS = 2500  # END held 2 s on the idle screen switches off, as the stock (D20)
 BOOTED = re.compile(rb'fw89_main: dsp -?\d+\r?\n')
 # Two built-in samples (assets/samples), about 13 s each: still playing when the switch-off comes.
 SONG, NEXT = '/data/music/samples/03-spring-sea.flac', '/data/music/samples/01-morning-waltz.mp3'
@@ -293,12 +293,7 @@ def check_poweroff(phone, since, failures):
     if not play or 'audio: play 0' not in play or not status or 'state=playing' not in status:
         failures.append(f'poweroff: {SONG} is not playing: {status!r}')
     start = len(phone.log())
-    phone.key('end', LONG_MS)
-    if not phone.wait(rb'ui: shown \S*\+poweroff', start, 20):
-        failures.append('poweroff: END long shows no power-off dialog')
-        return
-    phone.shot('poweroff')
-    phone.key('soft_left', 120)
+    phone.key('end', OFF_HOLD_MS)
     at = start
     for pattern, what in ((rb'ui: shutdown step audio\r?\n', 'no "Stopping audio" step'),
                           (rb'ui: shown \S*\+shutdown', 'no shutdown screen'),
