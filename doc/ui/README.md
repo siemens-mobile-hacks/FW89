@@ -262,7 +262,7 @@ EL71's, as facts from its firmware (the addresses are below, under *Letters*).
 
 ### Pictures
 
-The viewer Files opens pictures in (`apps/pictures`, D75; not in the main menu): JPEG, PNG,
+The viewer Files opens pictures in (`apps/pictures`, D76; not in the main menu): JPEG, PNG,
 GIF (animated), WebP (not animated), BMP, WBMP, TGA, PNM and ICO. The walk is
 `test/ui/pictures.walk`.
 

@@ -157,6 +157,8 @@ def card_files(img, out):
 class Run:
     """The walk on one instance, with the "@" actions."""
 
+    WALK = WALK
+
     def __init__(self, a, name, manifest):
         self.a = a
         self.name = name
@@ -262,10 +264,10 @@ class Run:
 
     def walk(self):
         with tempfile.TemporaryDirectory() as tmp:
-            one = Path(tmp) / 'files.walk'
-            for lineno, raw in enumerate(WALK.read_text().splitlines(), 1):
+            one = Path(tmp) / self.WALK.name
+            for lineno, raw in enumerate(self.WALK.read_text().splitlines(), 1):
                 line = raw.split(' #')[0].strip()
-                where = f'{WALK.name}:{lineno}'
+                where = f'{self.WALK.name}:{lineno}'
                 if not line or line.startswith('#'):
                     continue
                 if line.startswith('@'):
@@ -278,7 +280,7 @@ class Run:
                 one.write_text(line + '\n')
                 fails = []
                 uidemo.walk(self.phone, self.a, self.rundir, fails, one)
-                self.failures += [f.replace('files.walk:1', where) for f in fails]
+                self.failures += [f.replace(f'{self.WALK.name}:1', where) for f in fails]
                 if fails and not line.startswith(('shot ', 'expect ')):
                     return
 

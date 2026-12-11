@@ -157,7 +157,9 @@ in the caller's thread; the UI uses it once when a wallpaper is set and keeps th
 limits are its own: files up to 4 MiB; a JPEG is decoded at the smallest 1/1–1/8 scale that still
 covers the screen, and that must be at most 2048×2048 pixels (a 4000×3000 photo decodes at
 500×375); PNG up to 800×800 (lodepng holds the whole image, about 5 MiB for the
-largest RGBA one). `mediatool fit` and `test_library.Fit` check the crop on the host.
+largest RGBA one). `mediatool fit` and `test_library.Fit` check the crop on the host. What these
+decoders refuse (other formats, progressive JPEGs, larger PNGs) goes to the picture decoders
+below, decoded to the cover size, then cropped the same way.
 
 **Budget:** `thumb_pack_budget` (default 4 MiB). Past it, new covers are stored without the
 player size (`mask` 3); the player can then decode that one cover live.
@@ -175,6 +177,70 @@ two libraries instead:
 The pack holds RGB565, so the UI needs neither decoder: if LVGL's copies stay disabled, nothing
 is duplicated in the image. Code size with `arm-none-eabi-gcc -Os -mcpu=arm926ej-s`: TJpgDec
 6.2 KB, lodepng's decoder 34.7 KB. This is a proposed decision (T5.3 report).
+
+## Pictures (`mediad/picture.h`, D76)
+
+`pic_probe` tells what a file is from its first bytes; `pic_open` decodes it into an RGB565 copy
+that fits a box (the aspect kept, never enlarged), `pic_next` an animation's next frame. The SDK's
+`fw89/picture.h` is the same calls; the Pictures viewer (`apps/pictures`) and the wallpaper use
+them. They run on the caller's thread; a progress callback (0-1000) can cancel.
+
+| Format | Decoder | Licence | Code (EL71, linked) | Kinds |
+|---|---|---|---|---|
+| JPEG, baseline | TJpgDec (already in the image) | ChaN's permissive licence | 4.5 KB + 0.6 KB glue | scaled 1/2-1/8 while decoding, strips of MCU rows; Exif orientation |
+| JPEG, progressive and the rest | stb_image 2.34 | MIT or public domain | 18.9 KB with BMP, TGA, PNM, GIF | whole |
+| PNG | FW89's own on miniz 3.1.2's tinfl | MIT | 3.0 KB + 4.2 KB | every colour type and depth, tRNS, rows streamed; Adam7 whole |
+| GIF | stb_image | | (above) | frames, transparency, disposal; animated |
+| WebP | SimpleWebP | BSD-3-Clause | 25.8 KB | lossy (via its YUV planes), lossless, alpha; not animated |
+| BMP, TGA, PNM (P5, P6) | stb_image | | (above) | whole |
+| WBMP, ICO and CUR | FW89's own | MIT | 0.4 KB | an ICO's largest entry, PNG or BMP |
+
+With the probe (3.7 KB), the scaler and memory checks (2.2 KB), the SDK wrapper and the viewer
+(6.6 KB), the image grows by 72 KB: EL71 5,445,968 to 5,518,008 bytes, S75 3,956,788 to
+4,029,052, S68 3,942,844 to 4,015,108. Static RAM: +8 to +24 bytes.
+
+**Limits, before anything is allocated:** a side over 16384, over 64 MP for the streaming
+decoders (baseline JPEG, PNG, WBMP) or over 4 MP for those that hold the whole picture: -EFBIG,
+"Picture too large". Each decoder then estimates its peak and `pic_room` must be able to
+allocate it plus 1.5 MiB: else -ENOMEM, "Not enough memory". A file that ends early or is
+damaged: -EBADMSG.
+
+**Memory** (the peak heap of `pic_open` on the host, x86-64, for a box of 240 and of 1024):
+
+| Picture | Peak at 240 | Peak at 1024 |
+|---|---|---|
+| JPEG baseline 4000x3000 | 99 KB | 1.5 MB |
+| JPEG progressive 2000x1500 (4:2:0) | 13.0 MB | 14.4 MB |
+| PNG RGB 4000x3000 | 189 KB | 1.6 MB |
+| PNG RGBA 2000x2000 | 174 KB | 2.1 MB |
+| WebP lossy 2000x1500 | 7.3 MB | 8.7 MB |
+| WebP lossless 1000x1000 | 4.6 MB | 6.4 MB |
+| GIF 240x320, 10 frames | 703 KB | 771 KB |
+| BMP 1600x1200 | 5.6 MB | 7.0 MB |
+| TGA 1000x1000 | 3.0 MB | 4.8 MB |
+
+The streaming decoders need little beyond the copy; the whole ones need the picture (stb: 3-4
+bytes a pixel; progressive JPEG: every coefficient as well; lossy WebP: 1.5 bytes a pixel of
+planes). On a phone a progressive JPEG or a WebP of a few megapixels is refused with "Not enough
+memory" rather than failing half way.
+
+**Security:** each library is the latest release with its known CVEs fixed (PROVENANCE);
+`stb_image` is built with `STBI_MAX_DIMENSIONS` at the cap; the units with IDCTs build with
+`-fwrapv`, since damaged data overflows their `int` arithmetic before the result is clamped.
+`test_pictures.py` runs a mutation fuzz (`FW89_PICTURE_FUZZ=N`, 3000 runs of 13 files clean
+under ASan and UBSan). It found two upstream bugs, patched in `third_party/` and noted there:
+SimpleWebP read past its input buffer at the end of a file, and stb_image 2.34 refuses some
+valid progressive JPEGs (its commit 3f9200a, reverted).
+
+**Tests** (`test/host/media`): `pictool` decodes, and `test_pictures.py` compares every format
+and kind with Pillow, cut-short files, oversized headers, cancelling and the fuzz;
+`test_library.py`'s Fit covers the wallpaper's fallback. The viewer: `test/ui/pictures.walk` on
+the host (`ui.pictures.<board>`) and `test/emu/pictures_test.py` in the emulator (EL71, opened
+from Files on a card, by extension and by the first bytes).
+
+**Thumbnails** in Files would need a decode of every picture in a folder (seconds for a large
+photo on the phone) and a cache like `thumbs.pack` (2.6 KB a picture at the EL71's 36x36): not
+done.
 
 ## Playlists
 

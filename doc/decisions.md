@@ -1867,3 +1867,39 @@ flash somewhere when booting from RAM. And for the full image have an option to 
   buffer (D:4B6D–506C) is outside the areas the stock call code writes, but a call with MIDI
   was never traced, so MIDI stands aside while a claim is held. A ringtone before the traffic
   channel is not affected.
+
+## D76. Pictures: small decoders behind one streaming scaler, nine formats
+
+*Owner, 2026-12-11: "an image viewer for file explorer. Support as many formats as reasonably
+possible without using up too much flash space. At minimum png, gif, jpg, webp".* Details:
+[mediad.md](mediad.md), "Pictures"; the viewer's screens: [ui/README.md](ui/README.md),
+"Pictures".
+
+- **Decision: one decoder per format, the smallest that is maintained, fuzzed by others and
+  streams where it matters**, behind `mediad/picture.h` (SDK `fw89/picture.h`, 0.18):
+  - JPEG: TJpgDec (already in the image for covers) for baseline, scaled 1/2-1/8 while it
+    decodes; stb_image for progressive JPEGs and the kinds TJpgDec refuses, whole.
+  - PNG: FW89's own row decoder on miniz's tinfl (4.2 KB), since lodepng (in the image for
+    covers, 20.9 KB) and stb_image both inflate the whole file into memory first.
+  - GIF, BMP, TGA, PNM: stb_image v2.34 (one copy, 18.9 KB with its JPEG).
+  - WebP: SimpleWebP (25.8 KB, lossy and lossless; animated WebP refused).
+  - WBMP, ICO/CUR: FW89's own (0.4 KB; an ICO's entry goes to the PNG or BMP decoder).
+  - The flash cost, with the viewer: 72 KB (EL71 +72,040 bytes, S75 and S68 +72,264).
+- **Memory first:** sides past 16384, more than 64 MP streamed or 4 MP decoded whole are
+  refused before anything is allocated ("Picture too large"); a decoder's estimate must be
+  free with 1.5 MiB to spare ("Not enough memory"). Every decoder feeds one row-streaming box
+  filter, so only the copy that fits the box stays.
+- **Rejected:**
+  - libwebp 1.6.0 (decoder only, 53.0 KB: 28 KB more than SimpleWebP). It is the better
+    fuzzed one and the way back if SimpleWebP shows more bugs (one was found here, below).
+  - jebp (5.9 KB: no lossy VP8, no extended VP8X files, no colour-indexed lossless), gifdec
+    (9.0 KB for GIF alone; stb's GIF is 3.2 KB on top of its JPEG), uzlib (2.4 KB, less
+    fuzzed than tinfl), stb_image's PNG (8.8 KB, and whole), PSD and PIC (26 KB; no one
+    copies them to a phone).
+  - LVGL's decoders: `services/` may not use LVGL (architecture §2), and they decode whole.
+- **Upstream bugs found by the fuzz, patched in `third_party/` (PROVENANCE):** SimpleWebP's
+  `proxy_read` read past its buffer at the end of input; stb_image 2.34's progressive JPEG
+  early-out (commit 3f9200a) fails valid progressive JPEGs with "bad huffman code" (reverted).
+- **Thumbnails** in Files are not part of this: they would cost a decode of every picture of
+  a folder (seconds for a large photo on the phone) and a cache like mediad's `thumbs.pack`,
+  about 2.6 KB a picture at 36x36 on the EL71.

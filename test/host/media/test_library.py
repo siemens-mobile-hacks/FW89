@@ -294,7 +294,7 @@ class Fit(unittest.TestCase):
         big.save(cls.dir / "big.jpg", quality=90)
         Image.new("RGB", (1000, 1000)).save(cls.dir / "huge.png")
         (cls.dir / "text.jpg").write_text("not a picture")
-        # The rest goes through mediad/picture.h's decoders (D75).
+        # The rest goes through mediad/picture.h's decoders (D76).
         wide.save(cls.dir / "wide.webp", quality=90)
         wide.quantize(16).save(cls.dir / "wide.gif")
         big.resize((1600, 1200)).save(cls.dir / "big-progressive.jpg", quality=90, progressive=True)
@@ -329,7 +329,7 @@ class Fit(unittest.TestCase):
         self.assertLess(out["mem_peak"], 600 * 1024)
 
     def test_other_formats(self):
-        """WebP, GIF, a progressive JPEG and a PNG past the cover-art limit (D75)."""
+        """WebP, GIF, a progressive JPEG and a PNG past the cover-art limit (D76)."""
         for name in ("wide.webp", "wide.gif"):
             out = self.fit(name, 132, 176, (33, 88), (99, 88))
             self.assertEqual(out["result"], "ok", name)

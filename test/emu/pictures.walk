@@ -1,0 +1,43 @@
+# SPDX-License-Identifier: MIT
+# The picture viewer opened from Files (test/emu/pictures_test.py, which does the "@" lines).
+# The card: Other/photo (a JPEG without an extension) and Pictures/ with test/ui/pictures:
+# dots.png, landscape.jpg, spinner.gif, zz-broken.png.
+cfg noanim=1 hold=1 clock=14:41 date=2026-12-07 lang=en theme=dark
+status batt=100 charging=0
+key center
+key 4
+expect files/drives
+key down
+key center                      # the card: Other, Pictures
+key down
+key center                      # Pictures
+key down
+key center                      # landscape.jpg
+expect pictures/picture
+@settled
+@state landscape.jpg 2/4 JPEG 320x240
+shot landscape
+key right                       # spinner.gif, playing
+@settled
+@state spinner.gif 3/4 GIF
+key left
+key left                        # dots.png, over white
+@settled
+@state dots.png 1/4 PNG
+shot dots
+key 5
+expect pictures/picture-info
+shot info
+key soft_right
+expect pictures/picture
+key soft_right                  # Back to the folder
+shot folder
+key soft_right
+key up
+key center                      # Other
+key center                      # photo: by its first bytes
+expect pictures/picture
+@settled
+@state photo 1/1 JPEG 320x240
+shot photo
+key soft_right

@@ -146,6 +146,9 @@ emu_tests() {
 	# delete, rename, new folder, Unicode names, the card pulled mid-copy), /data checked with
 	# "fw89 card tree", the card image on the host and with fsck.vfat -n
 	emu_test files 'el71 s75' '^(files_test|FAIL|PASS)' test/emu/files_test.py --no-build
+	# D76 pictures: test/emu/pictures.walk against test/emu/<board>/goldens/pictures-*.png, the
+	# viewer opened from Files on a card, by extension and by the first bytes
+	emu_test pictures el71 '^(pictures_test|FAIL|PASS)' test/emu/pictures_test.py --no-build
 	# T7.5 RAM boot: the bare and fw89 payloads through the bsp's boot.sh in serial-boot mode;
 	# display, keys, power-info, a quiet tone, a file written, renamed and deleted on the card,
 	# stock PMIC writes only, and the flash byte-identical afterwards; on a nearly full FFS_0
