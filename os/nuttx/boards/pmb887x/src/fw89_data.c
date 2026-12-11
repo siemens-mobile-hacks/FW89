@@ -10,16 +10,17 @@
  *
  * A RAM-boot image (CONFIG_FW89_RAMBOOT) never writes the flash (D38) and sends it no command:
  * its MTD reads the region where the flash is mapped, and an erase block it changes is copied
- * into RAM first and changed there. The copies get the free SDRAM at mount but
- * CONFIG_FW89_RAMBOOT_DATA_KEEP, and at least CONFIG_FW89_RAMBOOT_DATA_SIZE; past them a program
- * or erase fails with ENOSPC, which sieffs reports to the writer as ENOMEM (fw89/fs.h). Mounted
+ * into RAM first and changed there. A copy is taken from the heap when its block first changes,
+ * and only while the heap keeps CONFIG_FW89_RAMBOOT_DATA_KEEP free beside it, so what no copy
+ * uses stays free for the rest of FW89, a MIDlet's heap included; past that a program or erase
+ * fails with ENOSPC, which sieffs reports to the writer as ENOMEM (fw89/fs.h). Mounted
  * on it are the phone's own three partitions, where the stock firmware keeps them: /data is
  * FFS_0, /cache FFS_1 and /config FFS_2. Nothing is formatted; a partition that is not there
  * mounts empty and read only. The changes last until the next start.
  *
  * Console lines:
  *   data: /data sieffs, <n> blocks of <k> KiB at 0x<addr>
- *   data: /data /cache /config the phone's FFS, <k> KiB of RAM for changes
+ *   data: /data /cache /config the phone's FFS, up to <k> KiB of RAM for changes
  *   data: RAM for changes full (<n> blocks), block <b> refused
  *   data: FAIL <step> <error>
  */
@@ -50,9 +51,8 @@
 struct cow_mtd {
 	struct mtd_dev_s mtd;
 	mutex_t lock;
-	uint8_t *pool;
-	uint16_t slots, used;
-	uint16_t slot_of[COW_BLOCKS]; /* 0: the flash's own; n: the pool's block n - 1 */
+	uint16_t used;
+	uint8_t *copy[COW_BLOCKS]; /* NULL: the flash's own */
 };
 
 static struct cow_mtd g_cow;
@@ -61,17 +61,26 @@ static const uint8_t *cow_flash(uint32_t off) {
 	return (const uint8_t *)(uintptr_t)(FW89_FLASH_DATA_START + off);
 }
 
+/* The heap a new copy may take: its largest free block less what it must keep free. */
+static size_t cow_room(void) {
+	struct mallinfo mi = kmm_mallinfo();
+	return (size_t)mi.mxordblk > CONFIG_FW89_RAMBOOT_DATA_KEEP
+	        ? (size_t)mi.mxordblk - CONFIG_FW89_RAMBOOT_DATA_KEEP
+	        : 0;
+}
+
 /* The RAM copy of erase block BLOCK, made on first use: the flash's bytes, or erased. */
 static uint8_t *cow_block(struct cow_mtd *c, uint32_t block, bool copy) {
-	if (c->slot_of[block])
-		return c->pool + (size_t)(c->slot_of[block] - 1) * FW89_FLASH_BLOCK;
-	if (c->used == c->slots) {
+	if (c->copy[block])
+		return c->copy[block];
+	uint8_t *b = cow_room() >= FW89_FLASH_BLOCK ? kmm_malloc(FW89_FLASH_BLOCK) : NULL;
+	if (!b) {
 		syslog(LOG_WARNING, "data: RAM for changes full (%u blocks), block %lu refused\n",
-		        (unsigned int)c->slots, (unsigned long)block);
+		        (unsigned int)c->used, (unsigned long)block);
 		return NULL;
 	}
-	uint8_t *b = c->pool + (size_t)c->used * FW89_FLASH_BLOCK;
-	c->slot_of[block] = ++c->used;
+	c->copy[block] = b;
+	c->used++;
 	if (copy)
 		memcpy(b, cow_flash(block * FW89_FLASH_BLOCK), FW89_FLASH_BLOCK);
 	else
@@ -90,9 +99,7 @@ static ssize_t cow_read(struct mtd_dev_s *dev, off_t offset, size_t nbytes, uint
 	while (left) {
 		uint32_t block = off / FW89_FLASH_BLOCK, in = off % FW89_FLASH_BLOCK;
 		size_t n = FW89_FLASH_BLOCK - in < left ? FW89_FLASH_BLOCK - in : left;
-		const uint8_t *src = c->slot_of[block]
-		        ? c->pool + (size_t)(c->slot_of[block] - 1) * FW89_FLASH_BLOCK + in
-		        : cow_flash(off);
+		const uint8_t *src = c->copy[block] ? c->copy[block] + in : cow_flash(off);
 		memcpy(buf, src, n);
 		buf += n;
 		off += n;
@@ -176,29 +183,9 @@ static int cow_ioctl(struct mtd_dev_s *dev, int cmd, unsigned long arg) {
 	}
 }
 
-/* Copies the free SDRAM can hold with CONFIG_FW89_RAMBOOT_DATA_KEEP left to the rest of FW89,
- * and at least CONFIG_FW89_RAMBOOT_DATA_SIZE's (D68). */
-static uint16_t cow_slots(void) {
-	struct mallinfo mi = kmm_mallinfo();
-	size_t room = (size_t)mi.mxordblk > CONFIG_FW89_RAMBOOT_DATA_KEEP
-	        ? (size_t)mi.mxordblk - CONFIG_FW89_RAMBOOT_DATA_KEEP
-	        : 0;
-	size_t slots = room / FW89_FLASH_BLOCK, least = CONFIG_FW89_RAMBOOT_DATA_SIZE / FW89_FLASH_BLOCK;
-
-	if (slots < least)
-		slots = least;
-	return (uint16_t)(slots < COW_BLOCKS ? slots : COW_BLOCKS);
-}
-
 static struct mtd_dev_s *data_mtd(void) {
 	struct cow_mtd *c = &g_cow;
 
-	c->slots = cow_slots();
-	c->pool = kmm_malloc((size_t)c->slots * FW89_FLASH_BLOCK);
-	if (!c->pool) {
-		syslog(LOG_ERR, "data: FAIL ram %d\n", -ENOMEM);
-		return NULL;
-	}
 	nxmutex_init(&c->lock);
 	c->mtd.erase = cow_erase;
 	c->mtd.bread = cow_bread;
@@ -384,8 +371,8 @@ int fw89_data_mount(void) {
 		}
 	}
 	if (!failed)
-		syslog(LOG_INFO, "data: /data /cache /config the phone's FFS, %u KiB of RAM for changes\n",
-		        (unsigned int)((g_cow.slots * FW89_FLASH_BLOCK) >> 10));
+		syslog(LOG_INFO, "data: /data /cache /config the phone's FFS, up to %u KiB of RAM for changes\n",
+		        (unsigned int)((cow_room() + g_cow.used * FW89_FLASH_BLOCK) >> 10));
 	return failed;
 #else
 	/* One volume over the whole region, in the phone's layout; a region without a volume is

@@ -269,7 +269,7 @@ start). One feature per session where possible; end each session as in
   | `pmic: id 0x<id> (<Dialog\|ST> model <m> revision <r>), last turn-off 0x<bits> <reason>` | `platform/pmic/pmic_info.c:64-67` |
   | `charger: none at start, start reason <reason>` | `platform/power/charger.c:100` |
   | `power: battery calibration v1 gain <g> offset <o>` | `platform/power/power.c:37` |
-  | `data: /data /cache /config the phone's FFS, <k> KiB of RAM for changes` | `os/nuttx/boards/pmb887x/src/fw89_data.c:364` |
+  | `data: /data /cache /config the phone's FFS, up to <k> KiB of RAM for changes` | `os/nuttx/boards/pmb887x/src/fw89_data.c:374` |
   | `fw89_main: start board=<b> build=debug` | `services/init/src/fw89_main.c:168` |
   | `storaged: …` (see [D6](#d6-memory-card-read-only)) | `services/storaged/src/storaged.c:65-93` |
   | `fw89_main: bus OK`, `fw89_main: powerd 0` | `fw89_main.c:172, 175` |
@@ -683,7 +683,7 @@ and write the backup back. The bootcore isn't needed for that, and it is never w
 5. **First flash start:** switch on with the cable in and a terminal at 115200 (flash builds'
    console rate). Expected the flash banner without "ram-boot": `FW89 <id> board=<b> hwid=<n>
    cpu=104 os=nuttx` (`pmb887x_start.c:64-76`), then the D1 lines with `data: /data sieffs,
-   <n> blocks of <k> KiB at 0x<addr>` (`fw89_data.c:381`).
+   <n> blocks of <k> KiB at 0x<addr>` (`fw89_data.c:391`).
    - Nothing at all, or the phone switches off after a few seconds: FW89 didn't take the PMIC
      watchdog in time. End: it is off; recover with step 6.
    - The phone restarts every few seconds: the SCU watchdog (3 s after reset, disabled by FW89's

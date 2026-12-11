@@ -3,6 +3,6 @@
 #
 # RAM-boot images (tools/fw89.py build --ram; doc/ramboot.md, D38). /data and the other two
 # mounts are the phone's own FFS partitions, read from the flash, with what changes kept in RAM
-# (os/nuttx/boards/pmb887x/src/fw89_data.c, CONFIG_FW89_RAMBOOT_DATA_SIZE).
+# (os/nuttx/boards/pmb887x/src/fw89_data.c, CONFIG_FW89_RAMBOOT_DATA_KEEP).
 #
 CONFIG_FW89_RAMBOOT=y

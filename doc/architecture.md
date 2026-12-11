@@ -368,7 +368,7 @@ lists it as "leave erased" (T7.4).
 - **RAM boot** ([ramboot.md](ramboot.md)) mounts the phone's own three partitions where the
   stock firmware keeps them, `/data` (`FFS_0`), `/cache` (`FFS_1`) and `/config` (`FFS_2`), and
   never writes the flash: an erase block that changes is copied into RAM and changed there
-  (the free SDRAM but `CONFIG_FW89_RAMBOOT_DATA_KEEP`), until the next start; a write past that
+  (from the heap, as long as it keeps `CONFIG_FW89_RAMBOOT_DATA_KEEP` free), until the next start; a write past that
   RAM fails with `ENOMEM` (D68).
 - `/rom` is the image's own read-only files (ROMFS, `fw89_rom.c`): FW89's MIDP 2.0 classes (D68).
 - Caches (thumbnails, library index) are single pack files; files on `/data` are replaced, never

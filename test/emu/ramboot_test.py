@@ -479,9 +479,9 @@ def check_midlet(name, board, serial, failures):
 
 
 def check_full(name, serial, failures):
-    """Last but the power-off: 64 KiB files into /data until it refuses one, as an owner's copies would. The refusal
-    is ENOMEM (the RAM for changes is full, fw89/fs.h) or ENOSPC (the volume is), not EIO, and
-    the phone goes on; prints how much fitted."""
+    """Last but the power-off: 64 KiB files into /data until it refuses one, as an owner's
+    copies would. The refusal is ENOMEM (the RAM for changes is full, fw89/fs.h) or ENOSPC (the
+    volume is), not EIO, and the phone goes on; prints how much fitted."""
     mark = len(serial.read_text(errors='replace'))
     if not expect(name, f'fw89 fs fill /data/fw89-full {FULL_FILES} 65536',
                   r'fs: (fill [^\r\n]*|FAIL fill -?\d+)\r?\n', failures, timeout=240):

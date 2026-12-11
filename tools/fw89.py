@@ -152,8 +152,6 @@ def nuttx_config(config, debug):
 def config_extra():
     """Kconfig lines appended to boardgen's fragment for this build's options."""
     content = TELEPHONY_FRAGMENT.read_bytes() if TELEPHONY else b''
-    if RAM_SAMPLES:
-        content += b'CONFIG_FW89_RAMBOOT_DATA_SIZE=0x400000\n'
     return content
 
 
