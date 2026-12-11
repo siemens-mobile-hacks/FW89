@@ -39,12 +39,18 @@ keys.
 - **MIDlets** (a jar with `MIDlet-1` in its manifest, started by `fw89 j2me run JAR` or from the
   Java app): `hello.jar` (a Canvas with text that counts its keys), `forms.jar` (a Form with its
   items and a TextBox), `rms.jar` (a record store that survives a restart), `game.jar` (a
-  GameCanvas whose square the game actions move). The screen is the MIDlet's pixels, every key
-  is the MIDlet's, and the End key leaves it (which ends it).
+  GameCanvas whose square the game actions move), `keys.jar` (a game written for the Siemens
+  key codes, which gets them) and `nokia.jar` (a FullCanvas drawn through Nokia's
+  DirectGraphics, which gets Nokia's codes). The screen is the MIDlet's pixels, every key is the
+  MIDlet's, and the End key leaves it (which ends it).
+- **Games written for other phones:** see "Games" below.
 - **The host test**, `python3 test/host/java/test_midp.py`: fonts, graphics, the PNG decoder,
   transforms, game layers, record stores, the manifest and jar readers, the key map, the MIDP 2.0
-  extras, JSR-75 files and the Siemens API, and a whole MIDlet against
-  `test/host/java/golden/hello.png` (185 checks). ctest `java.test_javad` runs
+  extras, JSR-75 files, the Siemens API, the key sets and their choice, Nokia's DirectGraphics
+  and the other vendor classes, and a whole MIDlet against
+  `test/host/java/golden/hello.png` (211 checks). ctest `java.test_keyscan` runs javad's
+  scan of a suite's classes (`keyscan.c`) on jars it makes; ctest `java.test_jpeg` its JPEG
+  decoder (`jpeg.c`) on `test/host/java/data`. ctest `java.test_javad` runs
   javad's stop of a MIDlet on lib/bus with a stub VM: the answer comes once the MIDlet has
   ended, not after `JAVA_MIDLET_STOP_MS`; then `javad_stop()` ends javad, and none of its
   queues are left in `/dev/mqueue` (it refuses while a run exists, whose VM uses them).
@@ -90,13 +96,19 @@ keys.
   (phoneME patch 0009: most stock jars name `HttpConnection`); opening `http:` fails with
   `ConnectionNotFoundException`, and `socket:` with the IOException of the VM's CLDC socket
   natives, stubs that fail every open. phoneME's own network stack is not built.
-- **Sound and vibration** (`javax.microedition.media`, `com.siemens.mp.game.Sound`,
-  `Display.vibrate`): every Player is silent and vibration does nothing (no tone request in
-  audiod, no vibrator driver). The backlight requests (`Light.setLightOn`, Siemens effects)
+- **Sound and vibration** (`javax.microedition.media`, `com.siemens.mp.game.Sound`, Nokia's
+  `Sound`, Samsung's `AudioClip`, `Display.vibrate`): single tones play through audiod's tone
+  request (the Siemens and MIDP `playTone`, Siemens melodies, Nokia's `Sound(freq, ms)`);
+  every player of a file or a tone sequence is silent and vibration does nothing (no MIDI or
+  WAV in audiod's decoders for games yet, no vibrator driver). A game never fails for it: a player
+  reports that it starts and ends as a real one would, and a locator of a resource the jar does
+  not have fails as on the phones. The backlight requests (`Light.setLightOn`, Siemens effects)
   reach powerd. [java-siemens-api.md](java-siemens-api.md) lists what else does nothing.
 - **Classes of the VM's own packages cannot come from a jar:** the VM lets `java.*`,
-  `com.sun.cldc.*` and `javax.microedition.io` come from its ROM only (which is why FW89 decodes
-  UTF-8 itself, `fw89.midp.Utf8`: CLDC ships ISO8859-1 alone). FW89's sources of
+  `com.sun.cldc.*` and `javax.microedition.io` come from its ROM only. CLDC ships ISO8859-1
+  alone; phoneME patch 0011 adds UTF-8 (`"UTF-8"` and `"UTF8"`) to the ROM's converters for
+  `String(byte[], String)`, `getBytes(String)` and the stream readers and writers. FW89's own
+  classes decode UTF-8 themselves (`fw89.midp.Utf8`). FW89's sources of
   `javax.microedition.io` and `com.sun.cldc.io` are for javac and the host test only;
   `build_midp.py` leaves them out of `midp20.jar`. Protocols come through the VM's fallback
   package `fw89` (`fw89.j2me.file.Protocol` for JSR-75's `file:`).
@@ -132,9 +144,10 @@ keys.
   `RecordEnumeration` with `nextRecordId()` and waits for `InvalidRecordIDException` at the
   end. FW89's `nextRecordId()` and `previousRecordId()` returned the current record without
   moving on, so the loop never ended. They move and throw as MIDP 2.0 says now (the host test
-  checks both). On the S68 (stock jar, emulator) the game then asks "Enable Sound?" and its
-  softkeys do nothing: it waits for the Siemens key codes (-1 and -4 for the softkeys, -26 for
-  the centre key, -59 to -62 for the arrows), and FW89 sends MIDP's usual ones.
+  checks both). On the S68 (stock jar, emulator) the game then asks "Enable Sound?". Its
+  softkeys did nothing then: it waits for the Siemens key codes (-1 and -4 for the softkeys,
+  -26 for the centre key, -59 to -62 for the arrows). A suite like it now gets them (D73,
+  "Key codes" in [java-vendor-api.md](java-vendor-api.md)).
 - **A forced stop no longer stops the phone.** A stop the program does not answer itself (a
   CLDC program, a MIDlet whose `destroyApp()` does not end it) is the VM's `JVM_Stop()`, which
   phoneME means for native code: inside a time slice, where it switches back to the C stack
@@ -163,6 +176,121 @@ keys.
   `HelloCLDC`'s 200 000 iterations take about 440 ms.
 - **Sizes:** the Java heap is 1 MiB for a CLDC program and 6 MiB for a MIDlet suite, the VM's
   thread has a 320 KiB native stack; the VM makes the EL71 debug image about 0.9 MB larger.
+
+## Games
+
+Games written for J2ME phones of 2003-2007 (Siemens, Nokia, Sony Ericsson, Samsung, Motorola),
+run end to end in the emulator by `test/emu/java_corpus.py`. The jars are not in the tree: they
+come from the owner's archives in `/workspace`, deduplicated by SHA-256, and the lists, results
+and screenshots stay in `tmp/java-corpus/` (names and hashes only).
+
+**Method.** Each jar goes onto a card image, `fw89 j2me open` starts it on a debug image, and
+the harness takes screenshots at 3, 3.7, 10 and 20 s: after the first it presses the left
+soft key, the centre key and 5, after the third the four arrows, 2, 8, 5, the centre key, the
+left soft key and 1. A screen is drawn when under 97% of it is one colour. A run is one of:
+**draws+animates** (the 3 and 3.7 s screens differ), **draws+responds** (a later screen
+differs), **draws only** (one still picture), **black** (no drawn screen in 20 s) or
+**exception** (the MIDlet ended early with one, or printed one and drew nothing). The first
+two count as working. The console's first exceptions are kept as the run's detail. Six
+emulators run shards of a list in parallel (`java_corpus.py run LIST --board B --shard
+K/N`).
+
+**Samples.** *base*: 231 jars, a stratified sample of the corpus (game folders of the Samsung
+X100 disc, Siemens collections, Nokia/SE/Motorola jars, firmware dumps' preinstalled apps).
+*fresh*: 230 other jars, drawn later with another seed and never looked at while fixing: run
+on the round 3 build, its failures rerun on the final one, to check that the fixes were not
+tuned to the first sample. *S75*: the 50 jars of *base* written
+for 132x176 Siemens phones, on the S75 (whose screen is theirs).
+
+| EL71, base sample | baseline | key sets, vendor APIs | callbacks, .jad, MIDP gaps | old switches, UTF-8 |
+|---|---|---|---|---|
+| draws+responds | 88 | 130 | 138 | 139 |
+| draws+animates | 23 | 46 | 47 | 50 |
+| draws only | 10 | 5 | 3 | 4 |
+| black | 6 | 9 | 11 | 11 |
+| exception | 104 | 41 | 32 | 27 |
+| **working** | **111 (48%)** | **176 (76%)** | **185 (80%)** | **189 (82%)** |
+
+JPEG and Siemens PIM came after the last base run; rerun on the jars they concern, they moved
+three more to working (MinigolfBT, stripblackjack, a Super Bomberman): **192 of 231 (83%)** on
+the final build.
+
+| EL71, fresh sample (230) | round 3 build | final build |
+|---|---|---|
+| draws+responds | 121 | 124 |
+| draws+animates | 58 | 60 |
+| draws only | 9 | 9 |
+| black | 21 | 20 |
+| exception | 21 | 17 |
+| **working** | **179 (78%)** | **184 (80%)** |
+
+The fresh sample works about as often as the base one, so the fixes were not tuned to it. The final build (its failures rerun) adds arkanoid and CardGame (a
+class named as a path), Super Bomberman (Siemens PIM), David Ginola Football (JPEG) and
+HighwayRacer (a slow start, now under 20 s). Its remaining exceptions: M3G (5),
+NullPointerExceptions with no known cause (4), the network (2), two jars that were never
+preverified (no StackMap: CLDC 1.1 refuses them, "Inconsistent or missing stackmap"), a
+Siemens SX1 (Symbian) game, a jar with no `MIDlet-1` anywhere, a text editor's
+`AbstractMethodError` and a download tool's file path. 20 jars stay black, more than in the
+base sample, and 9 draw one still picture.
+
+**S75** (the 50 jars of *base* for 132x176 Siemens phones, final build with JPEG and PIM): 30
+draws+responds, 13 draws+animates, 2 black, 5 exceptions: **43 working (86%)**. On the EL71
+(round 3, before JPEG and PIM) 40 of them worked; the three others are MinigolfBT (JPEG),
+Super Bomberman (PIM) and underworld (a near-black screen, below). No game works on one phone
+and fails on the other for its screen size: a 132x176 game draws at the top left of the EL71's
+240x320 (D74).
+
+**What each fix brought** (base sample, failing to working):
+
+- **Round 1, 69 jars:** the **Nokia UI API** (`FullCanvas`, `DirectGraphics`,
+  `DeviceControl`, `Sound`): 46, the biggest single cause (Sony Ericsson's and many other
+  vendors' games were built against Nokia's classes); the **Samsung API** (`AudioClip`,
+  `LCDLight`, `Vibration`): 14; **Siemens API gaps** (`NativePlayer`, `TextField`, wireless
+  messaging): 3; the **key sets** (D73, [java-vendor-api.md](java-vendor-api.md)): AirStorm,
+  Clock and bubu2powerpants waited for their phone's key codes (draws only before); and 3
+  others (a missing sound resource fails as on the phones instead of ending the game,
+  `createImage(w, h)` white as MIDP says, an array bound). Four changed the other way: SpruceDraw (a drawing program) now opens on a black canvas, and
+  Bombus (twice) and map_omsk threw in callbacks once they got further, which round 2 fixed.
+  Round 2 lost two to the classifier (Backgammon, underworld; below).
+- **Round 2, 11 jars:** **a callback's exception ends that event, not the run**, as on the
+  stock VMs (Bombus twice, periodic, bounce, Prince of Persia, StrategyWar, spiderman,
+  map_omsk, vivendi Crash Racing, JumpingJack), and **the .jad's attributes** (BzMan,
+  whose `MIDlet-1` is in its .jad only).
+- **Round 3, 4 jars:** **old javac switches**: non-zero padding in `tableswitch` and
+  `lookupswitch`, which the VM refused as "Illegal code" and the stock VMs run; phoneME patch
+  0010 clears it (MotoGP, MineSweeper, BooZoo's Waterworld, shooter). UTF-8 (phoneME patch
+  0011) came in the same round; its games need JPEG too.
+- **JPEG, 2 jars** (MinigolfBT, stripblackjack): baseline JPEG through tjpgd. Progressive
+  JPEGs stay refused (MusicMate).
+- **Tones** (audiod's tone request) make no game work that failed, but the games that play
+  `Sound.playTone`, Nokia tones or Siemens melodies are no longer silent.
+
+**What remains** (base, final build), and why:
+
+- **3D**: MascotCapsule micro3D (6 jars, Sony Ericsson's 3D) and M3G (1): no 3D renderer;
+  out of scope for now.
+- **Motorola iDEN and Motorola file API** (5 jars, mostly the i90/i95 firmware's own apps):
+  `com.mot.iden.*` is a phone's system API; Motorola's `FileConnection` clashes with JSR-75's
+  (same name, other return types), so it cannot be added beside it.
+- **NullPointerException with no known FW89 cause** (7): the phone's stack traces of the VM's
+  own NullPointerExceptions show only the outermost frames, which makes these slow to study;
+  on the host (FW89's MIDP on a JDK) three of them run (BabeRally, CannonBalls, OilRig).
+- **Black within 20 s** (11): slow starts and drawing demos whose first screen is black
+  (SpruceDraw, CircleAnimator, Fractal). Everything is interpreted, and PNGs are decoded in
+  Java (about 0.66 s for a 132x176 picture): an Eidos game showed its splash after about 2
+  minutes. Two of them (Backgammon, underworld) were counted working in one round and black
+  in the next with the same console: the screen is near-black and the classifier is at its
+  edge.
+- **One each**: a suite whose MIDlet class is not public (`IllegalAccessException`, as CLDC
+  requires), a jar that misses its own picture, a game that needs a record store a previous
+  version made, the network (`stack`), a progressive JPEG (MusicMate), a firmware tool that
+  pokes memory through `ExtendedImage` (AbkRepair).
+
+**Not measured here:** whether a game is playable to the end, its sound, its speed: the
+screenshots show its first screens and its first answers to keys.
+
+`test/emu/java_games_test.py` reruns a list and fails when a jar that worked in a reference
+results file no longer does (exit 77 without the corpus; never part of `check.sh`).
 
 ## Building and running
 
@@ -208,8 +336,12 @@ automatic keypad lock is set (it is off by default) and the phone sat on the idl
 
 ## Next steps
 
-1. Stock jars: networking, M3G (JSR-184), JPEG, tones in audiod and a vibrator driver
+1. Stock jars and games: networking, M3G (JSR-184) and MascotCapsule 3D, progressive JPEG,
+   GIF and BMP in `createImage`, MIDI and WAV players and a vibrator driver
    ([java-siemens-api.md](java-siemens-api.md)).
-2. The VM's dynamic compiler, once the instruction cache can be flushed from userland.
+2. The VM's dynamic compiler, once the instruction cache can be flushed from userland (games
+   that start slowly, "Games" above).
 3. A wrong pointer in the VM: it needs a signal for data aborts in NuttX.
-4. The Siemens key codes for the jars that wait for them (Chess Master).
+4. Centring games written for a smaller screen, where their size is known (D74, open).
+5. Full stack traces for the VM's own NullPointerExceptions on the phone (they stop at the
+   outermost frames), for the games that still throw one ("Games" above).
