@@ -14,10 +14,10 @@ shot start                                         # the first frame, the time a
 ui video seek 2000
 ui video settle
 shot seek                                          # the key frame at 2 s
-key 0                                              # landscape: full screen, turned
+key hash                                           # landscape: full screen, turned
 ui video settle
 shot landscape
-key 0
+key hash
 ui video settle
 key soft_left                                      # Options
 expect video/video+sheet

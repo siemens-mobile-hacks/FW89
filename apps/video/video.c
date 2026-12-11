@@ -628,10 +628,11 @@ static bool view_key(fw89_screen *s, const struct fw89_key *k) {
 	}
 	if (!press)
 		return false;
+	if (k->code == FW89_KC_HASH) {
+		rotate(p);
+		return true;
+	}
 	switch (fw89_key_digit(k)) {
-		case 0:
-			rotate(p);
-			return true;
 		case 5:
 			push_info(p);
 			return true;

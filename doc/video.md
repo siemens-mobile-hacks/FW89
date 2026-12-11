@@ -41,7 +41,9 @@ large for the memory is refused before anything is allocated: *Video too large*.
   MJPEG; not H.264 or VP8). Info says *shown at half size or less*.
 - **The scaler** fits the picture into the view with its aspect (pixel aspect included),
   nearest-neighbour from the centre of each pixel, BT.601 to RGB565; turned a quarter clockwise
-  for landscape.
+  for landscape. `#` (or Options, Rotate) turns landscape full screen on and off; `0`, which did
+  this before, no longer does (the owner's choice, 2026-12-11). The other keys are in
+  [ui/README.md](ui/README.md), "Video".
 - **Memory:** before opening the decoder, the engine estimates what it will need from the
   stream (below, "Memory"), allocates that and 1.5 MB more, in the pieces they will be
   allocated in, then frees it all; if that fails: *Video too large*. Pictures over
