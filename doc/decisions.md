@@ -855,6 +855,13 @@ entries the image header allows: a new S75 region needs a header format change.
   board file's `[battery]` table; the shown level maps capacity as the stock does. Low alert at
   ≤10 % (again only after rising above 10 %), empty at ≤3 % or the cut-off with a 10 s countdown;
   powerd switches off by itself 15 s after the empty alert, waiting 1 s for the shutdown screen.
+  *Amended 2026-12-11 (coordinator, from 204136b, d12e390; the owner's EL71 log, battery.md fact
+  24, where an old battery's sag under load read as 69 → 16 % in 150 s):* the curve is applied to
+  an estimated unloaded voltage. The first reading is the anchor; the drop over the first 2 minutes
+  and after each settled screen/playback change is learned as an offset per load state. The voltage
+  is smoothed over about 2 minutes, the shown level falls at most 1 point a minute, and under load
+  "empty" uses the stock's loaded cut-off (EL71 3400, S75 3350, S68 3345 mV). FW89 measures no
+  current, so the level may read a little high, and an unrecognised load still counts as discharge.
 - Charge-only start: the DSP, audiod, mediad and telephony start on a separate thread once END is
   held; the debug console stays usable; removing the charger switches off.
 - Defaults: brightness 5 (D26), backlight 30 s, keypad lock 60 s. *Amended 2026-12-10 (owner):*
