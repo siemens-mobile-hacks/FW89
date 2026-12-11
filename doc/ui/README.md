@@ -456,9 +456,10 @@ data: URI (37 KB of base64).
   radial glow (`bootGlow` `#C8D6E4`) behind the image, fading out to `bg`. The rim then blends
   in as it did on white, and the image itself is not changed. In the light theme `bootGlow` is
   white, so there is no glow.
-- **For T4.2/T6.4:** pre-scale the image to the two sizes at build time. Draw the glow as a
-  separate layer: an LVGL radial gradient, or a small pre-rendered background image. Don't bake
-  it into the snowflake.
+- **In the firmware:** `tools/ui/gen_images.py` scales the image at build time and stores it once,
+  with its alpha, for both themes (raw deflate of RGB565 plus A8). The boot and shutdown screens
+  draw the glow in code and put the snowflake on it, into the heap, freed when the screen goes
+  (`boot_image()` in `ui/chrome/layer.c`, D66's amendment).
 
 ## Icons
 

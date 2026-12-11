@@ -1350,12 +1350,46 @@ firmware, but not for the RAM boot. For wallpaper and boot keep one copy and tin
   at run time by an affine colour map that `tools/ui/gen_images.py` fits by least squares. Its
   pixels differ from the old light copy by at most 1 level of red, 4 of green and 2 of blue in
   RGB565 (mean 0.23 levels, mostly the dither); the faint rings are a little fainter. The
-  tinted copy takes 150 KB of heap (EL71) while the light theme is shown. **The boot image still
-  has two copies, until the owner chooses:** the snowflake picture is the same in both themes, but it sits on a radial glow
-  that is dark in one theme and flat white in the other, and its dark parts touch the dark
-  background, so no colour map turns one copy into the other (the best affine fit is off by
-  up to 55 levels in 99 % of the pixels). Storing the picture once with an alpha channel and
-  drawing the glow at run time would give one copy.
+  tinted copy takes 150 KB of heap (EL71) while the light theme is shown. The boot image was
+  left with two copies, for the owner to choose: the snowflake picture is the same in both
+  themes, but it sits on a radial glow that is dark in one theme and flat white in the other,
+  and its dark parts touch the dark background, so no colour map turns one copy into the other
+  (the best affine fit is off by up to 55 levels in 99 % of the pixels).
+
+*Owner, 2026-12-11, asked whether to store the snowflake once with an alpha channel and draw the
+glow at run time: "Yes, store one copy of the snowflake".*
+
+- **One copy of the snowflake, in every image** (flash and RAM boot): `tools/ui/gen_images.py`
+  stores it at the board's `bootImage` size with the source's own alpha (the WebP is RGBA; Pillow
+  scales it premultiplied, so no fringe of the transparent colour), as raw deflate of its RGB565
+  plane then its A8 plane, transparent pixels zeroed. That was the smallest of the formats at
+  hand: EL71 31.5 KB (ARGB8888 deflated 54.8 KB, RGBA PNG 54.4 KB, row-filtered RGB565A8 39.4 KB;
+  LVGL's RLE and LZ4 are not built in), S75 and S68 12.6 KB, against two RGB565 copies of
+  124 KB (EL71) or 38 KB. The snowflake has a colour photo in its middle, so A8 with one colour
+  would not do.
+- **The glow is drawn at run time:** `boot_image()` (`ui/chrome/layer.c`) inflates the snowflake
+  with `fw89_inflate`, draws the theme's glow (the mockup's three stops, in integers with 8.8
+  colours) and puts the snowflake over it into one RGB565 buffer in the heap; the light theme's glow is flat white.
+  The old pictures had no dither, so neither has this. `boot_compose()` in `gen_images.py` is
+  the same computation; the host renders match it pixel for pixel.
+- **Against the old copies,** in RGB565 levels: every pixel within 1 level of red, green and
+  blue. EL71 dark 4.20 % of the pixels differ (mean 0.017 levels over the box), light 2.95 %
+  (0.012); S75/S68 dark 7.11 % (0.028), light 5.23 % (0.022). The differences are the
+  snowflake's soft edge (its colour kept at RGB565) and, in the dark theme, some of the glow's
+  pixels at a level boundary; opaque pixels and the light background are exact. The boot and
+  shutdown goldens (host el71/s75, emulator el71/s75/s68) are updated after looking.
+- **Cost:** the picture is made when the boot or shutdown screen is shown (again only if the
+  theme changes meanwhile): EL71 about 20 ms to inflate and 40 ms to draw, S75 and S68 10 and
+  20 ms, in the emulator clocked at 8 ns per ARM instruction (`--qemu-icount shift=3`, 10 ms
+  clock steps; the console's `ui: boot image …` line gives the phone's own). The glow takes
+  little of it: in RGB565 it changes at about a hundred radii, so one quadrant is filled from
+  that list without square roots and mirrored; the square root and the mix are only for the
+  snowflake's soft edge. Heap: the picture, 124,320 bytes (EL71) or 38,016 (S75, S68), while
+  the screen is up, freed when it goes; while drawing, also the inflated snowflake (139,968 or
+  43,200 bytes), lodepng's buffer behind `fw89_inflate` (up to 1.5 times that) and the radii
+  list (20 KB or 11 KB).
+- **Payload:** EL71 RAM-boot debug 4,835,024 to 4,619,248 bytes (−216 KB), S75 4,061,512 to
+  3,999,448 (−62 KB); flash images save the same.
 
 ## D67. The phone's own file system on /data (sieffs, optional build)
 

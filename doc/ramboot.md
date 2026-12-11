@@ -23,8 +23,8 @@ python3 tools/fw89.py build --board s75 --config bare --ram   # the bare-metal f
 The `.bin` is the payload for `boot.sh`: an ARM branch at 0x00, the bsp's `PMB8876` header at 0x04
 (load and start address 0xB0000000, board `siemens-<board>`), FW89's header fields at 0x40 with
 flags bit 2 (RAM-boot image), and the code from 0x100 (`tools/ramboot/mkram.py`). `boot.sh` needs
-no address options. Sizes at the time of writing: S75 2.02 MB release, 2.11 MB debug; EL71 3.15 MB
-release, 3.24 MB debug; bare 4.8 KB.
+no address options. Sizes at the time of writing (2026-12-11, debug): EL71 4.62 MB, S75 4.00 MB,
+S68 3.99 MB; bare 4.8 KB.
 
 ## What is different from a flash image
 
@@ -48,6 +48,7 @@ release, 3.24 MB debug; bare 4.8 KB.
 | Backlight, volume at start | level 5, step 10/12 | level 1 (PWM 0x08), step 2 |
 | `fw89 rww` | yes | no (no flash writer) |
 | Fonts | every range of `tools/fonts/fonts.toml`, CJK included, read in place from the flash | **no kana, kanji or Hangul** (the `flash_only` ranges; D66's owner amendment): such characters, in file names or tags, draw as missing glyphs; the CJK fallback fonts keep only the arrows the UI's strings use. About 1 MB less in SDRAM on the EL71 |
+| Boot image | one copy of the snowflake (deflated RGB565 plus alpha), put on the theme's glow in the heap while the boot or shutdown screen is up | the same (D66's owner amendment): storing it once instead of once per theme took 216 KB off the EL71 debug payload and 62 KB off the S75's |
 | Banner | `FW89 … os=nuttx` | `FW89 … os=nuttx ram-boot (flash read-only)` |
 
 ## The no-flash-write guarantee
