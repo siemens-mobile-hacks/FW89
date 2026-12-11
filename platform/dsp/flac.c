@@ -2,10 +2,12 @@
 /*
  * FW89's FLAC decoder on the DSP (doc/audiod-decoders.md "FLAC on the DSP"): its code
  * (dsp/flac/flac.asm, generated into dsp_flac_code.h by dsp/flac/gen.py) is loaded with
- * WRITE_PROG after each boot, and each frame goes through the reserved pipe:
- *   WRITE_DSP  the frame as big-endian words, through shared IN, to D:FRAME
+ * WRITE_PROG after each boot, and each frame goes through the configuration pipe:
+ *   WRITE_DSP  the frame's first words as big-endian words, through shared IN, into the window
+ *              at D:FRAME (layer 1's DSP code leaves too little XRAM for a whole frame)
  *   53 FLAC_FRAME
- *   54 FLAC_RUN until the frame is done; each one's PCM is in shared OUT.
+ *   54 FLAC_RUN until the frame is done, each with the frame's next words in IN, which the DSP
+ *              appends to the window's unread words; each one's PCM is in shared OUT.
  * FLAC_RUN raises the DSP-to-ARM line 2 at its end, so the caller sleeps while the DSP decodes.
  * One frame at a time (flac.lock), with a power hold.
  *
@@ -36,14 +38,15 @@
 #define IN          OUT
 #define IN_WORDS    0x1E0u
 #define L1_WORDS    0x56Au
-#define FRAME_WORDS (FW89_DSP_FLAC_FRAME_END - FW89_DSP_FLAC_FRAME)
+/* The window's words; the reader may look two words past the last. */
+#define WINDOW      (FW89_DSP_FLAC_FRAME_END - FW89_DSP_FLAC_FRAME - 4u)
 #define IRQ_LINE    2u
 #define RUN_WAIT_MS 20u
 
 _Static_assert(OUT + OUT_WORDS <= DSP_PCM_BUFFER, "a slice's PCM ends before the PCM buffer");
 _Static_assert(IN + IN_WORDS <= L1_WORDS, "IN ends before layer 1's words");
 _Static_assert(OUT + OUT_WORDS <= L1_WORDS, "OUT ends before layer 1's words");
-_Static_assert(DSP_FLAC_MAX_FRAME / 2u + 4u <= FRAME_WORDS, "the longest frame fits D:FRAME");
+_Static_assert(WINDOW >= 4u * IN_WORDS, "a slice reads far less than the window holds");
 
 enum { RUN_MORE, RUN_DONE, RUN_ERROR };
 
@@ -151,44 +154,59 @@ bool dsp_flac_available(void) {
 	return flac.init && flac.loaded;
 }
 
-/* The frame into D:FRAME, big-endian words, and FLAC_FRAME. */
-static int send_frame(const struct dsp_flac_frame *f) {
-	uint32_t total = (f->len + 1u) / 2u;
+/* Frame words [at, at + n) as big-endian words into shared IN. */
+static void stage(const struct dsp_flac_frame *f, uint32_t at, uint32_t n) {
+	for (uint32_t i = 0; i < n; i++) {
+		uint32_t b = 2u * (at + i);
+		uint16_t lo = b + 1u < f->len ? f->data[b + 1u] : 0;
 
-	for (uint32_t at = 0; at < total;) {
-		uint32_t n = total - at < IN_WORDS ? total - at : IN_WORDS;
+		flac.words[i] = (uint16_t)(f->data[b] << 8 | lo);
+	}
+	hal_dsp_shared_write(IN, flac.words, n);
+}
 
-		for (uint32_t i = 0; i < n; i++) {
-			uint32_t b = 2u * (at + i);
-			uint16_t lo = b + 1u < f->len ? f->data[b + 1u] : 0;
+/* The frame's first WINDOW words into D:FRAME, and FLAC_FRAME; *sent: the words sent. */
+static int send_frame(const struct dsp_flac_frame *f, uint32_t *sent) {
+	uint32_t total = (f->len + 1u) / 2u, first = total < WINDOW ? total : WINDOW;
 
-			flac.words[i] = (uint16_t)(f->data[b] << 8 | lo);
-		}
-		hal_dsp_shared_write(IN, flac.words, n);
+	for (uint32_t at = 0; at < first;) {
+		uint32_t n = first - at < IN_WORDS ? first - at : IN_WORDS;
+
+		stage(f, at, n);
 		const uint16_t params[] = {IN, (uint16_t)(FW89_DSP_FLAC_FRAME + at), (uint16_t)n};
 		int ret = dsp_pipe_command(DSP_PIPE_CONFIG, DSP_CMD_WRITE_DSP, params, 3, NULL, 0, NULL);
 		if (ret < 0)
 			return ret;
 		at += n;
 	}
-	const uint16_t params[] = {
-	        f->assignment, f->bps, f->header_len, (uint16_t)f->len, f->blocksize};
-	int ret = dsp_pipe_command(DSP_PIPE_CONFIG, DSP_CMD_FLAC_FRAME, params, 5, NULL, 0, NULL);
+	*sent = first;
+	const uint16_t params[] = {f->assignment, f->bps, f->header_len, (uint16_t)f->len,
+	        f->blocksize, (uint16_t)first};
+	int ret = dsp_pipe_command(DSP_PIPE_CONFIG, DSP_CMD_FLAC_FRAME, params, 6, NULL, 0, NULL);
 	return ret == -EIO ? -ENOTSUP : ret; /* rejected: a channel assignment it doesn't take */
 }
 
-static long run(const struct dsp_flac_frame *f, int16_t *pcm) {
-	const uint16_t budget = FW89_DSP_FLAC_BUDGET_MAX;
-	uint32_t got = 0;
+/* Each FLAC_RUN tops the window up with the next words, as many as fit and IN holds. */
+static long run(const struct dsp_flac_frame *f, int16_t *pcm, uint32_t sent) {
+	uint32_t total = (f->len + 1u) / 2u, unread = sent, got = 0;
 
 	for (;;) {
-		uint16_t reply[2];
+		uint32_t n = total - sent, room = WINDOW - unread;
+		uint16_t reply[3];
 		uint64_t t0 = hal_time_us();
 
+		if (n > room)
+			n = room;
+		if (n > IN_WORDS)
+			n = IN_WORDS;
+		if (n)
+			stage(f, sent, n);
+		sent += n;
+		const uint16_t params[] = {FW89_DSP_FLAC_BUDGET_MAX, (uint16_t)n, sent == total};
 		while (hal_sem_timedwait(&flac.done, 0))
 			; /* posts of earlier commands that timed out */
 		int ret = dsp_pipe_command(
-		        DSP_PIPE_CONFIG, DSP_CMD_FLAC_RUN, &budget, 1, reply, 2, &flac.done);
+		        DSP_PIPE_CONFIG, DSP_CMD_FLAC_RUN, params, 3, reply, 3, &flac.done);
 		uint32_t us = (uint32_t)(hal_time_us() - t0);
 
 		flac.stats.slices++;
@@ -204,6 +222,10 @@ static long run(const struct dsp_flac_frame *f, int16_t *pcm) {
 		hal_dsp_shared_read(OUT, (uint16_t *)(void *)(pcm + got * f->channels),
 		        (size_t)reply[1] * f->channels);
 		got += reply[1];
+		/* the reader may stand a word past the frame's end */
+		unread = (int16_t)reply[2] > 0 ? reply[2] : 0;
+		if (unread > WINDOW)
+			return -EIO;
 		if (reply[0] == RUN_DONE)
 			return got == f->blocksize ? (long)got : -EIO;
 	}
@@ -221,12 +243,13 @@ long dsp_flac_decode(const struct dsp_flac_frame *f, int16_t *pcm) {
 	}
 	hal_mutex_lock(&flac.lock);
 	uint64_t t0 = hal_time_us();
+	uint32_t sent = 0;
 	ret = dsp_power_hold();
 	if (ret == 0) {
 		if (!flac.loaded)
 			ret = -ENODEV;
-		else if ((ret = send_frame(f)) == 0)
-			ret = run(f, pcm);
+		else if ((ret = send_frame(f, &sent)) == 0)
+			ret = run(f, pcm, sent);
 		dsp_power_release();
 	}
 	if (ret < 0 && ret != -ENOTSUP && ret != -EBADMSG && ret != -ENODEV) {

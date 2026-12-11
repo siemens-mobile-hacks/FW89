@@ -9,8 +9,8 @@
 .equ ROUTE_FLAC_RUN 1FE6		// trampoline of ID 54
 
 .equ CH0 0A00				// first channel's samples, low halves (4608 words)
-.equ FRAME 1C00				// the frame, big-endian words (3680 words)
-.equ FRAME_END 2A60
+.equ FRAME 1C00				// window over the frame, big-endian words: FLAC_RUN moves the unread
+.equ FRAME_END 2A60			// words down to FRAME and appends the ARM's next ones from OUT
 .equ STATE_PAGE 0038			// variables and tables, D:3800-38FF
 .equ MASK 3810				// MASK[i] = 0xFFFF >> i, i = 0..15
 .equ MASK16 3820			// MASK + 16
@@ -88,3 +88,6 @@
 .equ V_SB1 0081
 .equ V_EM0 0082				// output routines of channel 0 and 1
 .equ V_EM1 0083
+.equ V_FILL 0084			// end of the words in the window
+.equ V_LIM 0085				// last word the reader may reach: V_END once the frame's end is in
+.equ V_LAST 0086			// 1: the window holds the frame's end

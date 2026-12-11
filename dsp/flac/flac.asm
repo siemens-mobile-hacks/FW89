@@ -1,15 +1,22 @@
 // SPDX-License-Identifier: MIT
 // FLAC subframe decoder on the TeakLite (doc/audiod-decoders.md "FLAC on the DSP").
 //
-// The ARM frames the stream, checks each frame's CRC-16 and copies the frame into D:FRAME with
-// WRITE_DSP. Then:
-//   53 FLAC_FRAME  assignment, bps, header bytes, frame bytes, block size
+// The ARM frames the stream, checks each frame's CRC-16 and copies the frame's first words into
+// the window at D:FRAME with WRITE_DSP (layer 1's DSP code leaves too little XRAM for a whole
+// frame, doc/hw/dsp-memory-map.md facts 24, 25). Then:
+//   53 FLAC_FRAME  assignment, bps, header bytes, frame bytes, block size, words in the window
 //                  sets the frame up; rejected (ack 0) for a channel assignment it can't do
-//   54 FLAC_RUN    budget
-//                  decodes up to budget samples (plus a subframe's warm-up samples) and writes
-//                  their 16-bit PCM to OUT, interleaved;
-//                  reply: pipe[1] = 0 more to come, 1 frame done, 2 error; pipe[2] = PCM frames
+//   54 FLAC_RUN    budget, new words, last
+//                  moves the window's unread words down to FRAME, appends the new words from OUT
+//                  (last = 1: the frame's end is in the window now), then decodes up to budget
+//                  samples (plus a subframe's warm-up samples) and writes their 16-bit PCM to OUT,
+//                  interleaved;
+//                  reply: pipe[1] = 0 more to come, 1 frame done, 2 error; pipe[2] = PCM frames;
+//                  pipe[3] = unread words left in the window
 //                  then raises INT_TOMCU2
+// A slice that would read past the window's words before the frame's end has arrived fails like
+// a broken frame (the ARM decodes it); a window of FRAME_END - FRAME words is far more than a
+// slice reads.
 // Output follows dr_flac's s16 conversion bit for bit; only the first channel's low 16 bits are
 // kept (test/host/audio/flacmodel.c is the C model).
 //
@@ -46,6 +53,9 @@ flac_frame:
 	mov a0l [page:0x{V_END}u8]
 	mov [r0++] a0
 	mov a0l [page:0x{V_BLOCK}u8]
+	mov [r0++] a0
+	add 0x{FRAME} a0
+	mov a0l [page:0x{V_FILL}u8]
 
 	// channel 0: emit_mono for a mono frame, CH0 otherwise
 	mov [page:0x{V_BPS}u8] a1
@@ -143,6 +153,64 @@ flac_run:
 	push st1
 	load 0x0038u8 page
 	mov r0 [page:0x{V_PIPE}u8]
+	// the window: the words before V_PTR are read; the rest moves down to FRAME
+	mov [page:0x{V_PTR}u8] a0
+	sub 0x{FRAME} a0
+	brr {fr_moved} le
+	mov a0l [page:0x{V_TMP}u8]
+	mov [page:0x{V_FILL}u8] a1
+	sub [page:0x{V_PTR}u8] a1
+	cmp 0x0000u8 a1
+	brr {fr_move0} gt
+	mov [page:0x{V_PTR}u8] a1
+	mov a1l [page:0x{V_FILL}u8]
+	brr {fr_shifted} always
+fr_move0:
+	mov [page:0x{V_PTR}u8] r4
+	mov 0x{FRAME} r3
+fr_move:
+	mov [r4++] a0
+	mov a0l [r3++]
+	dec a1 always
+	brr {fr_move} neq
+fr_shifted:
+	mov [page:0x{V_TMP}u8] a1
+	mov [page:0x{V_END}u8] a0
+	sub a1 a0
+	mov a0l [page:0x{V_END}u8]
+	mov [page:0x{V_FILL}u8] a0
+	sub a1 a0
+	mov a0l [page:0x{V_FILL}u8]
+	mov 0x{FRAME} a0
+	mov a0l [page:0x{V_PTR}u8]
+fr_moved:
+	// the new words from OUT
+	mov r0 r3
+	modr [r3++]
+	mov [r3++] a1
+	mov [r3] a0
+	mov a0l [page:0x{V_LAST}u8]
+	mov [page:0x{V_FILL}u8] r4
+	mov [page:0x{V_FILL}u8] a0
+	add a1 a0
+	mov a0l [page:0x{V_FILL}u8]
+	mov 0x{OUT} r3
+	cmp 0x0000u8 a1
+	brr {fr_appended} le
+fr_append:
+	mov [r3++] a0
+	mov a0l [r4++]
+	dec a1 always
+	brr {fr_append} neq
+fr_appended:
+	mov [page:0x{V_END}u8] a0
+	tst0 0x0001 [page:0x{V_LAST}u8]
+	brr {fr_lim} neq
+	mov [page:0x{V_FILL}u8] a0
+	sub 0x0002 a0
+fr_lim:
+	mov a0l [page:0x{V_LIM}u8]
+
 	mov [r0] a0
 	cmp 0x0001u8 a0
 	brr {fr_lo} ge
@@ -214,6 +282,9 @@ re_status:
 	brr {re_frames} eq
 	shfi a0 a0 -0x0001
 re_frames:
+	mov a0l [r4++]
+	mov [page:0x{V_FILL}u8] a0
+	sub [page:0x{V_PTR}u8] a0
 	mov a0l [r4]
 	mov 0x0004 a0l
 	mov a0l [0x{TOMCU}]
@@ -483,7 +554,7 @@ account:
 	sub a1 a0
 	mov a0l [page:0x{V_BUDGET}u8]
 	mov r0 a0
-	cmp [page:0x{V_END}u8] a0
+	cmp [page:0x{V_LIM}u8] a0
 	br 0x0000${flac_fail} gt
 	ret always
 
@@ -751,7 +822,7 @@ un_loop:
 	br 0x0000${flac_fail} gt
 	mov a1 a0
 	mov r0 a1
-	cmp [page:0x{V_END}u8] a1
+	cmp [page:0x{V_LIM}u8] a1
 	br 0x0000${flac_fail} gt
 	mov a0 a1
 	brr {un_loop} always

@@ -156,7 +156,7 @@ struct dsp_flac_frame {
 };
 
 /* Frames longer than this go to the ARM decoder. */
-#define DSP_FLAC_MAX_FRAME 7352u
+#define DSP_FLAC_MAX_FRAME 19192u
 
 struct dsp_flac_stats {
 	uint32_t frames;  /* decoded on the DSP */
