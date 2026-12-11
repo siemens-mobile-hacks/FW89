@@ -115,8 +115,7 @@ def lock_check(walker, ph, failures):
         st = ph.status()
         if not st or st['state'] != want:
             failures.append(f'lock: play_pause left audiod {st and st["state"]}, want {want}')
-    key('end:long', 'home+poweroff')
-    key('soft_right', 'home')
+    key('end:long', 'home')  # locked: no switch-off and no question (D20)
     key('soft_left', 'home+lock')
     key('hash:long', 'home+toast')
     key('center', 'menu')
