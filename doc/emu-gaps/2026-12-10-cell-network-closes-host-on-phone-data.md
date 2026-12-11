@@ -84,3 +84,14 @@ is not a thread race.
   data segment during the download (two TLS records of a request, a request after a session
   ticket). FW89 does not work around it (D62): the phone's segments are right, and merging them
   would only hide this.
+
+## Testing around it
+
+The Osmocom host network (`tools/telephony/hostnet`) carries GPRS without slirp: osmo-pcu,
+osmo-sgsn, and a GGSN whose TUN device gives the host's own TCP. Not usable yet (2026-12-10):
+- hostnet starts no GGSN (osmo-sgsn.cfg points at 127.0.89.6). osmo-ggsn needs a TUN interface,
+  and the development container has no CAP_NET_ADMIN: `TUNSETIFF` fails even as root, and user
+  and network namespaces are refused. The container has to be started with
+  `--cap-add NET_ADMIN --device /dev/net/tun`.
+- In the call test's runs on hostnet, the cell's PCU answered none of the phone's uplink blocks
+  (`pdch end ... read=0 lost=54`); that is still to be looked at.

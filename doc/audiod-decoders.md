@@ -375,6 +375,15 @@ NuttX here is FIFO without time slices (`CONFIG_RR_INTERVAL=0`), so a UI redraw 
 while the thread sleeps runs to its end first. audiod's decoding thread (priority 160) doesn't
 see this: its longest slice in playback was about 1 ms.
 
+**Open: the GSM layer 1 on the same DSP (found with D66).** Since every image runs the
+telephony stack, its layer 1 is camped on the DSP while a FLAC file plays. In the `flac-dsp` row
+(check of 2026-12-10, EL71) the first file decoded 21 frames on the DSP, then a FLAC_RUN answer
+came back wrong (`dsp: flac decoder off after error -5`, -EIO), and every later frame was refused
+and decoded by dr_flac. The PCM stays correct (the hashes match); the ARM pays for the decoding.
+Not yet known: whether the layer 1's commands and FLAC_RUN share a pipe slot or the shared RAM
+window, or whether the layer 1's interrupts make a slice run past its budget. The row stays red
+until this is fixed.
+
 The backend's source is built at -O2 on the ARM, like the codecs (D24). Its CRC-16 and frame
 search replace dr_flac's work.
 
