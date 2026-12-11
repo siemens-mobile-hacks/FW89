@@ -160,7 +160,7 @@ def main():
     p.add_argument('--gsm', help="emu.py start's --gsm (default: its built-in cell)")
     a = p.parse_args()
     board, name = a.board, a.name or f'midi-{a.board}'
-    flash_bin = ROOT / 'build/check' / f'midi-{board}' / 'flash.bin'
+    flash_bin = ROOT / 'build/check' / name / 'flash.bin'
     failures = []
 
     def check(ok, what):
@@ -194,6 +194,8 @@ def main():
         check(bank is not None and bank.group(2) == 'stock',
               f'bank: {bank.group(0) if bank else "not found"}')
         check_java(ph, check)
+        failed = re.search(r'dsp: MIDI wave download failed[^\r\n]*', ph.log())
+        check(failed is None, f'bank: {failed.group(0) if failed else "every wave download done"}')
     finally:
         run(EMU + ['stop', name])
     print('FAIL' if failures else 'PASS', f'{board}: midi', '; '.join(failures))

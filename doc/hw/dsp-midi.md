@@ -73,6 +73,8 @@ The ARM names below are from the analysed EL71v45 program (`/es89/EL71`).
 | 17 | **Stop.** Five frames whose lanes 0 and 1 hold `2000 0000 2004 0000 … 2098 0000 A0A0 0000` and whose lanes 2 and 3 are empty. Then the PCM stop sequence without its first DCONF_PCMA: 25 `0000 0000 0000 7FFF 0000 7FFF 0000`; 40 mute; 42 `0001`; 43 `0001 0001`; 36; 45 `0240 D6DB 0000 0000`; 49; four 37 records; 44 the idle form; 50 `0008 0000`; 50 `0004 0000`. | all | T-MIDI-EL71 98.5978–98.6781 s; ARM `write_voices_off_frame` A06E37EA | verified (emulated) |
 | 18 | **Memory used** while MIDI plays: shared 0x5DB–0x6DA (both the download and the frames), COM flag 10, the request interrupt, XRAM D:4B6D–D:506C. The last overlaps the stock PCM player's XRAM, so MIDI and PCM are never played at once. Layer 1 keeps running on pipe 0 during MIDI (idle mode). | all | T-MIDI-*; [dsp-memory-map.md](dsp-memory-map.md) | verified (emulated); in-call open |
 | 19 | A second player at A06E83AE uses the same bank (likely the tone and iMelody player). | el71 | EL71 xrefs to the bank | inferred |
+| 20 | **Download timing.** The stock polls 0x5DB without sleeping, and its 22 chunks take 2.4–2.9 ms (six downloads each on the EL71 and S75, one on the S68). COM flag 10 is never set during a download. If a download sleeps between chunks (FW89's first version, about 20 ms a chunk), or starts with flag 10 still set from the last run (COM_STATUS 0x418), the synth takes the flag at the first chunk. It then writes into 0x5DB during the download (EA1E, 278D were seen), and the download never ends. | all | T-MIDI-EL71, T-MIDI-S75, T-MIDI-S68 against FW89 traces (`--trace-io DSP --trace-time`) | verified (emulated) |
+| 21 | **The wedge: a chunk copy that never ends.** The DSP copies a chunk from 0x5DC in a block-repeat loop (traced PCs 0EDA3–0EDA7, in the synth's program page) and then writes 0xFFFF to 0x5DB (PC 0ED8D). In the failing S68 runs, a DSP interrupt came between a chunk's acknowledgement (FFE4 in pipe 1's word) and the end of its copy. It was the baseband interrupt (emulator `DSP.BB: BB_FULL`, DSP handler from P:0016), and once the GSM frame interrupt (handler P:03BD4, which writes the frame count to shared 0x002–0x003). The block repeat begun after it then never ended: the copy ran on through the whole shared RAM, D:D000–DDFF, pipes included. The ARM saw 0x5DB as a stray wave word (0x0000, 0x0146, 0x1996, 0x278D, 0x2FB6, 0x79BC) or still at 00FF, and every later command on every pipe timed out. Baseband interrupts during other downloads did no harm (two in one run, 16.02 s and 17.87 s). The failures don't depend on layer 1's mode: they came during a power scan, at the start of an FBSB attempt, and with layer 1's requests held idle (its idle frames keep `TGER_FCCH_HOLD`). They often followed a BB_OFF by 10–60 ms, but a download 12 ms after a BB_OFF passed too. The stock downloaded during its own monitoring (S68, no cell) without a failure in 13 traced downloads. Whether a real DSP does the same, or only the emulator's interrupt and block-repeat model, is not known. | s68, s75, el71 (FW89, emulated) | runs md-tr-g, md-tr-k (`--trace-log 'DSP*'`: the DSP's shared writes, commands and block repeats); md-trc-s68 (`--trace-io DSP`); T-MIDI-S68/S75/EL71 | verified (emulated); cause open |
 
 ## FW89's encoder against the traces
 
@@ -93,14 +95,28 @@ The comparison tool lives in `tmp/` only, because it reads the bank from a fullf
   stops it (-EBUSY) while layer 1 holds `dsp_xram_claim()`. A ringtone before the traffic channel
   is not affected.
 - The stock's behaviour when a MIDI and a PCM sound overlap.
-- **The DSP wedges at a start (emulator; S68 and EL71):** in `test/emu/midi_test.py`'s MIDlet run (many quick starts and
-  stops) the S68 image's DSP sometimes stops answering at a start: the wave download's count word
-  isn't set back to 0xFFFF within 1 s (`dsp: MIDI wave download failed (-110)`), and from then
-  on every DSP command times out. Once it happened in the Music player's single play as well
-  (the first note missing). It happens with the emulator's GSM cell on or off. The S75 image,
-  which runs the same DSP stream (D69), passed the same run every time (three runs). The EL71
-  does it too under games: 5 of the 231 corpus runs (games that start sounds often), and a
-  wedged DSP stays so, which hangs the next jars of the batch. Not understood yet: whether the
-  stock does something more between a stop and a start, or the emulator; the S68 is left out of
-  check.sh's `midi` line until it is.
+- **The runaway chunk copy (fact 21).** FW89 fixed what fact 20 shows. The DSP still wedges in about
+  one run of `test/emu/midi_test.py` in four:
+  - S68: 1 of 4 runs one at a time, 1 of 4 in parallel, 1 of 3 before;
+  - S75: 1 of 2 (its earlier passes didn't check for a failed download);
+  - EL71: 1 of 3.
+
+  The EL71 corpus showed it 5 times in 231 jars. What is open:
+  - which instruction the interrupt lands on, and what in the block repeat's state is lost (the
+    loop at P:0EDA3–0EDA6 is in the synth's program page; disassembling it needs a P-RAM dump
+    while MIDI plays);
+  - whether the TeakLite keeps that state on a real phone (CEVA TeakLite manual, interrupts
+    during block repeat).
+
+  If the emulator differs from the manual, it is an emulator gap. If not, the stock must avoid
+  it somehow, and a stock trace that catches an interrupt inside a chunk copy would show how.
+  What was ruled out:
+  - holding layer 1 quiet during the download (its requests held until its search ended): the
+    failures got more frequent (3 of 4 runs), because the downloads then started right after a
+    reset;
+  - host load: the failures came with one emulator at a time too.
+
+  Nothing restarts a wedged DSP. The stock was not seen restarting one, so a failed download only
+  logs `dsp: MIDI wave download failed`, with the chunk and the word, and the S68 stays out of
+  check.sh's `midi` line.
 - The EL71 v41, S75 v47/v52 and S68 v31 were checked for the bank but not traced.

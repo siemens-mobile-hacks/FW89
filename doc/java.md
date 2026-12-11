@@ -219,7 +219,9 @@ block of their own at the end of `services/java/src/midp.c`. javad logs a run's 
 (none was refused). Against the run before (D74's), two jars work that didn't and nine that worked
 don't: seven end "failed -4" and one stays black because the DSP wedged at a MIDI start
 ([hw/dsp-midi.md](hw/dsp-midi.md), open questions; 5 runs wedged, the rest are later jars of the
-same batch), Backgammon throws a `NullPointerException`.
+same batch). Backgammon's `NullPointerException`, thrown in the game's own class, was in the run
+before too; only the classification changed, because the game ended just under the 19 s it
+needs to count as working.
 
 **Tests:** `test/emu/midi_test.py` runs `test/java/midi.jar` (`test/java/midlets/midi`: every
 step above with its events) and checks that the capture sounds.

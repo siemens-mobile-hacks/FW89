@@ -34,9 +34,13 @@
 #define CHUNK_DONE    0xFFFFu
 #define MIDI_FLAG     (1u << 10)
 #define WRITE_TIMEOUT 1000u /* ms without a request before the writer gives up */
-#define CHUNK_TIMEOUT 1000u /* ms; the DSP waits for a chunk it was promised, so give up late */
-#define OFF_FRAMES    5u
-#define RATE          32000u
+/* The DSP takes a chunk within microseconds (the stock polls for it without sleeping and loads
+ * all 22 in about 3 ms). The synth is already on, and within one 20 ms period it uses word 0x5DB
+ * for itself, so a download that sleeps between chunks is overwritten and never ends. */
+#define CHUNK_SPIN_US    5000u
+#define CHUNK_TIMEOUT_US 1000000u
+#define OFF_FRAMES       5u
+#define RATE             32000u
 
 /* The stock bank: table and waves (doc/hw/dsp-midi.md facts 2-3). */
 #define STOCK_TABLE_WORDS 0x112Du
@@ -68,6 +72,7 @@ static struct {
 	volatile unsigned int off_left; /* voices-off frames still to go out */
 	bool have_bank;
 	int bank_err;
+	unsigned int slow_chunks; /* chunks the DSP took after more than CHUNK_SPIN_US */
 	struct dsp_midi_bank bank;
 } midi;
 
@@ -179,36 +184,58 @@ static int queue_frame(const uint16_t *frame) {
 
 /* --- Start and stop -------------------------------------------------------------------------- */
 
+/* Polls word 0x5DB until the DSP has taken the last chunk (0xFFFF): without sleeping first, as
+ * the stock does, then more slowly for a DSP that is busy. */
+static int chunk_taken(void) {
+	uint64_t t0 = hal_time_us();
+
+	while (hal_dsp_shared_get(SHARED_FRAME) != CHUNK_DONE) {
+		uint64_t t = hal_time_us() - t0;
+
+		if (t > CHUNK_TIMEOUT_US)
+			return -ETIMEDOUT;
+		if (t > CHUNK_SPIN_US)
+			hal_msleep(1);
+	}
+	if (hal_time_us() - t0 > CHUNK_SPIN_US)
+		midi.slow_chunks++;
+	return 0;
+}
+
 static int download(void) {
 	const uint16_t *w = midi.bank.waves;
 	size_t left = midi.bank.wave_words;
-	bool first = true;
+	unsigned int chunk = 0, slow = midi.slow_chunks;
+	int ret = 0;
 
+	/* A frame flag left from the last run makes the synth take the chunks as a frame: it takes
+	 * the flag at the first chunk and then writes into word 0x5DB during the download. */
+	hal_dsp_flags_clear(MIDI_FLAG);
 	hal_dsp_shared_set(SHARED_FRAME, CHUNK_DONE);
-	while (left) {
+	while (left && ret == 0) {
 		unsigned int n = left > CHUNK_WORDS ? CHUNK_WORDS : (unsigned int)left;
-		uint32_t waited = 0;
-		int ret;
 
-		while (hal_dsp_shared_get(SHARED_FRAME) != CHUNK_DONE) {
-			if (waited++ >= CHUNK_TIMEOUT)
-				return -ETIMEDOUT;
-			hal_msleep(1);
-		}
+		if ((ret = chunk_taken()) < 0)
+			break;
 		hal_dsp_shared_write(SHARED_CHUNK, w, n);
-		hal_dsp_shared_set(SHARED_FRAME, (uint16_t)(n | (first ? CHUNK_FIRST : 0)));
+		hal_dsp_shared_set(SHARED_FRAME, (uint16_t)(n | (chunk == 0 ? CHUNK_FIRST : 0)));
 		if ((ret = dsp_audio_command(DSP_PIPE_CONFIG, DSP_CMD_MIDI_WAVES, NULL, 0)) < 0)
-			return ret;
+			break;
 		w += n;
 		left -= n;
-		first = false;
+		chunk++;
 	}
-	for (uint32_t waited = 0; hal_dsp_shared_get(SHARED_FRAME) != CHUNK_DONE; waited++) {
-		if (waited >= CHUNK_TIMEOUT)
-			return -ETIMEDOUT;
-		hal_msleep(1);
-	}
-	return 0;
+	if (ret == 0)
+		ret = chunk_taken();
+	if (midi.slow_chunks != slow)
+		hal_log(HAL_LOG_WARN, "dsp: MIDI wave download: %u chunks taken late",
+		        midi.slow_chunks - slow);
+	if (ret < 0)
+		hal_log(HAL_LOG_ERR,
+		        "dsp: MIDI wave download failed (%d) at chunk %u, word 0x5DB = 0x%04x: the DSP may "
+		        "answer no command until it is restarted",
+		        ret, chunk, hal_dsp_shared_get(SHARED_FRAME));
+	return ret;
 }
 
 /* The stock start (fact 5), up to the start command. */
@@ -242,9 +269,7 @@ static int configure(const struct dsp_personality *pe, unsigned int volume) {
 	if (pe->after_mic.n && (ret = dsp_audio_command(DSP_PIPE_CONFIG, DSP_CMD_DCONF_JTAB,
 	                                pe->after_mic.words, pe->after_mic.n)) < 0)
 		return ret;
-	if ((ret = download()) < 0)
-		hal_log(HAL_LOG_ERR, "dsp: MIDI wave download failed (%d)", ret);
-	return ret;
+	return download();
 }
 
 /* Layer 1's traffic channel claims the DSP's XRAM. The synth's buffer (D:4B6D) wasn't probed in
@@ -329,6 +354,7 @@ static int stop_locked(void) {
 			hal_log(HAL_LOG_WARN, "dsp: no MIDI requests while stopping");
 	}
 	midi.started = false;
+	hal_dsp_flags_clear(MIDI_FLAG);
 	ret = dsp_audio_stop_sequence(0);
 	midi.running = false;
 	dsp_power_release();
