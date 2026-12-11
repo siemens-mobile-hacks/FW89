@@ -212,12 +212,13 @@ def check(a, base):
                 print(f'{a.board}: gprs: skipped (the TUN has no address yet: no GPRS layer 1)')
                 summary.append('gprs SKIP')
                 return failures, ', '.join(summary), True
-            if m and m.group(1) == b'loaded':
+            # A connection the server ended before answering "loads" an empty page (status=0).
+            if m and m.group(1) == b'loaded' and b' status=200 ' in m.group(0):
                 print(f'{a.board}: gprs: {m.group(0).decode().strip()}')
                 summary.append('gprs OK')
             else:
                 failures.append('GPRS: ' + (m.group(0).decode().strip() if m else
-                                             'no answer to http://example.com/ within 90 s'))
+                                             'no answer to https://example.com/ within 90 s'))
                 summary.append('gprs FAIL')
     finally:
         emu_ok('stop', name)

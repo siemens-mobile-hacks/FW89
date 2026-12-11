@@ -54,12 +54,24 @@ struct fw89_tls {
 		int err; /* errno of the socket call that failed */
 		uint32_t received;
 	} io;
+	struct {
+		unsigned char buf[512]; /* a flight of handshake records; larger ones go out alone */
+		size_t len;
+	} out;
 	char host[MBEDTLS_SSL_MAX_HOST_NAME_LEN];
 	int err;         /* the first failure, a negative errno; 0 while all is well */
 	int code;        /* Mbed TLS's own; 0 for a refused certificate */
 	uint32_t verify; /* the certificate's verification flags */
 	enum fw89_tls_error error;
 	bool opened;
+#ifdef FW89_DEBUG
+	struct {
+		uint32_t start; /* the handshake's first step; 0 before */
+		uint32_t io;    /* ms spent in the socket calls */
+		uint32_t busy;  /* ms in the current state's steps, the socket's waits left out */
+		uint32_t total; /* the same for the whole handshake */
+	} tr;
+#endif
 };
 
 struct roots;
@@ -224,12 +236,86 @@ static bool clock_set(void) {
 	return rtc_state() == RTC_STATE_OK && time(NULL) >= (time_t)CLOCK_SET;
 }
 
+/* --- The handshake's timeline (debug images) ------------------------------------------------ */
+
+#ifdef FW89_DEBUG
+static uint32_t now_ms(void) {
+	struct timespec ts;
+
+	clock_gettime(CLOCK_MONOTONIC, &ts);
+	return (uint32_t)(ts.tv_sec * 1000 + ts.tv_nsec / 1000000);
+}
+
+static const char *state_name(int s) {
+	static const char *const names[] = {
+		"hello-request", "client-hello", "server-hello", "server-cert", "server-kex",
+		"cert-request", "server-hello-done", "client-cert", "client-kex", "cert-verify",
+		"client-ccs", "client-finished", "server-ccs", "server-finished", "flush", "wrapup",
+		"ticket", "hvr", "hrr", "enc-ext", "eoed", "client-cert-verify", "ccs-after-finished",
+		"ccs-before-hello2", "server-ccs", "ccs-after-hello", "ccs-after-hrr", "over",
+	};
+
+	return s >= 0 && (size_t)s < sizeof(names) / sizeof(names[0]) ? names[s] : "?";
+}
+#define TRACE_IO_START uint32_t io_t0 = now_ms()
+#define TRACE_IO_END   (t->tr.io += now_ms() - io_t0)
+#else
+#define TRACE_IO_START
+#define TRACE_IO_END
+#endif
+
 /* --- The socket ----------------------------------------------------------------------------- */
+
+/*
+ * Records go out together: Mbed TLS hands over each record of a flight on its own (TLS 1.3's
+ * ChangeCipherSpec and Finished; TLS 1.2's key exchange, ChangeCipherSpec and Finished), and a
+ * TCP send without write buffering returns only once its data is acknowledged, a round trip each:
+ * seconds over GPRS. They wait in the session until Mbed TLS wants to read or the call that made
+ * them ends (flush()).
+ */
+static int send_raw(struct fw89_tls *t, const unsigned char *buf, size_t len) {
+	TRACE_IO_START;
+	ssize_t n = send(t->io.fd, buf, len, 0);
+
+	TRACE_IO_END;
+#ifdef FW89_DEBUG
+	if (!t->opened && t->tr.start)
+		printf("tls: send %u B at +%u ms, taken in %u ms\n", (unsigned)len,
+		       (unsigned)(io_t0 - t->tr.start), (unsigned)(now_ms() - io_t0));
+#endif
+	if (n < 0) {
+		if (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK)
+			return MBEDTLS_ERR_SSL_WANT_WRITE;
+		t->io.err = errno;
+		return MBEDTLS_ERR_NET_SEND_FAILED;
+	}
+	return (int)n;
+}
+
+/* The records waiting: 0 once they are all out, else Mbed TLS's code (WANT_WRITE when the
+   socket's wait ended first; the rest still waits). */
+static int flush(struct fw89_tls *t) {
+	while (t->out.len) {
+		int n = send_raw(t, t->out.buf, t->out.len);
+
+		if (n < 0)
+			return n;
+		memmove(t->out.buf, t->out.buf + n, t->out.len - (size_t)n);
+		t->out.len -= (size_t)n;
+	}
+	return 0;
+}
 
 static int tls_recv(void *ctx, unsigned char *buf, size_t len) {
 	struct fw89_tls *t = ctx;
+	int ret = flush(t);
+
+	if (ret)
+		return ret;
+	TRACE_IO_START;
 	ssize_t n = recv(t->io.fd, buf, len, 0);
 
+	TRACE_IO_END;
 	if (n < 0) {
 		if (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK)
 			return MBEDTLS_ERR_SSL_WANT_READ;
@@ -242,15 +328,18 @@ static int tls_recv(void *ctx, unsigned char *buf, size_t len) {
 
 static int tls_send(void *ctx, const unsigned char *buf, size_t len) {
 	struct fw89_tls *t = ctx;
-	ssize_t n = send(t->io.fd, buf, len, 0);
+	int ret;
 
-	if (n < 0) {
-		if (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK)
-			return MBEDTLS_ERR_SSL_WANT_WRITE;
-		t->io.err = errno;
-		return MBEDTLS_ERR_NET_SEND_FAILED;
+	if (t->out.len + len > sizeof(t->out.buf)) {
+		ret = flush(t);
+		if (ret)
+			return ret;
+		if (len > sizeof(t->out.buf))
+			return send_raw(t, buf, len);
 	}
-	return (int)n;
+	memcpy(t->out.buf + t->out.len, buf, len);
+	t->out.len += len;
+	return (int)len;
 }
 
 /* --- Errors --------------------------------------------------------------------------------- */
@@ -424,8 +513,10 @@ static const int ciphersuites[] = {
 	0,
 };
 
-/* TLS 1.3 generates a key for every group offered, before its ClientHello goes out: two are
- * offered, the ones every current server has. */
+/* TLS 1.3's ClientHello carries a key share for the first group only; a server that prefers
+ * another asks again (HelloRetryRequest), a round trip. X25519 first: P-256 is the cheaper on
+ * the ARM926 (tlsbench on an EL71: 0.23 s for a key and a shared secret, X25519 0.37 s), but
+ * servers prefer X25519 (example.com's asked for it again: 2.3 s more over GPRS). */
 static const uint16_t groups[] = {
 	MBEDTLS_SSL_IANA_TLS_GROUP_X25519,
 	MBEDTLS_SSL_IANA_TLS_GROUP_SECP256R1,
@@ -492,24 +583,63 @@ fw89_tls *fw89_tls_new(const char *host) {
 	return t;
 }
 
+#ifdef FW89_DEBUG
+/* mbedtls_ssl_handshake()'s loop, with a line per state done: when (from the first step), the
+   time computing in it (the socket's waits left out: other threads' time is in it), and the
+   bytes taken from the socket by then. */
+static int handshake(struct fw89_tls *t) {
+	int ret = 0;
+
+	while (!mbedtls_ssl_is_handshake_over(&t->ssl)) {
+		int state = t->ssl.MBEDTLS_PRIVATE(state);
+		uint32_t t0 = now_ms(), io0 = t->tr.io, busy;
+
+		if (!t->tr.start)
+			t->tr.start = t0 ? t0 : 1u;
+
+		ret = mbedtls_ssl_handshake_step(&t->ssl);
+		busy = (now_ms() - t0) - (t->tr.io - io0);
+		t->tr.busy += busy;
+		t->tr.total += busy;
+		if (t->ssl.MBEDTLS_PRIVATE(state) != state) {
+			printf("tls: %s done at +%u ms, busy %u ms, rx %u B\n", state_name(state),
+			       (unsigned)(now_ms() - t->tr.start), (unsigned)t->tr.busy,
+			       (unsigned)t->io.received);
+			t->tr.busy = 0;
+		}
+		if (ret)
+			return ret;
+	}
+	printf("tls: handshake %s %s in %u ms, busy %u ms, rx %u B\n", mbedtls_ssl_get_version(&t->ssl),
+	       mbedtls_ssl_get_ciphersuite(&t->ssl), (unsigned)(now_ms() - t->tr.start),
+	       (unsigned)t->tr.total, (unsigned)t->io.received);
+	return 0;
+}
+#else
+#define handshake(t) mbedtls_ssl_handshake(&(t)->ssl)
+#endif
+
 int fw89_tls_open(fw89_tls *t, int fd) {
 	int ret;
 
 	if (t->err)
 		return t->err;
 	t->io.fd = fd;
-	if (t->opened)
-		return 0;
 	t->io.err = 0;
+	if (t->opened) {
+		ret = flush(t);
+		return ret ? failed(t, ret) : 0;
+	}
 	if (!clock_set()) {
 		t->error = FW89_TLS_ERR_CLOCK;
 		t->err = -EPROTO;
 		return t->err;
 	}
-	ret = mbedtls_ssl_handshake(&t->ssl);
+	ret = handshake(t);
 	if (ret == 0) {
 		t->opened = true;
-		return 0;
+		ret = flush(t); /* the client's last flight */
+		return ret ? failed(t, ret) : 0;
 	}
 	if (ret == MBEDTLS_ERR_X509_CERT_VERIFY_FAILED || t->verify) {
 		t->error = certificate_error(t->verify);
@@ -526,6 +656,12 @@ int fw89_tls_read(fw89_tls *t, void *buf, size_t cap) {
 		return t->err;
 	t->io.err = 0;
 	ret = mbedtls_ssl_read(&t->ssl, buf, cap);
+	if (ret >= 0 || ret == MBEDTLS_ERR_SSL_WANT_READ) {
+		int r = flush(t); /* an answer of its own: an alert, a key update */
+
+		if (r && r != MBEDTLS_ERR_SSL_WANT_WRITE)
+			return failed(t, r);
+	}
 	if (ret >= 0)
 		return ret;
 	if (ret == MBEDTLS_ERR_SSL_PEER_CLOSE_NOTIFY)
@@ -542,16 +678,24 @@ int fw89_tls_write(fw89_tls *t, const void *buf, size_t len) {
 		return 0;
 	t->io.err = 0;
 	ret = mbedtls_ssl_write(&t->ssl, buf, len);
-	if (ret >= 0)
+	if (ret >= 0) {
+		int r = flush(t);
+
+		/* Taken: what the socket hasn't yet goes out first at the next call. */
+		if (r && r != MBEDTLS_ERR_SSL_WANT_WRITE)
+			return failed(t, r);
 		return ret;
+	}
 	return failed(t, ret);
 }
 
 void fw89_tls_close(fw89_tls *t) {
 	if (!t)
 		return;
-	if (t->opened && !t->err)
+	if (t->opened && !t->err) {
 		mbedtls_ssl_close_notify(&t->ssl);
+		(void)flush(t);
+	}
 	free_session(t);
 }
 

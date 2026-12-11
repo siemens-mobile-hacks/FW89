@@ -33,7 +33,16 @@ struct fetch {
 	struct url url;
 	fw89_tls *tls;     /* from the handshake to the end of the fetch */
 	uint32_t received; /* fw89_tls_received() when last looked at */
+#ifdef FW89_DEBUG
+	uint32_t t0, t_dns, t_connect, t_tls, t_request, t_answer; /* the timeline's milestones */
+#endif
 };
+
+#ifdef FW89_DEBUG
+#define MILESTONE(f, m) ((f)->m = now_ms())
+#else
+#define MILESTONE(f, m) ((void)0)
+#endif
 
 static uint32_t now_ms(void) {
 	struct timespec ts;
@@ -208,14 +217,13 @@ static int recv_some(struct fetch *f, int fd, char *buf, size_t cap, size_t *len
 }
 
 /* The TLS handshake, a step at a time: the socket's own timeouts pace it, and Cancel and the
-   limit (FETCH_TIMEOUT_MS without a byte from the server) are heard between the steps. */
+   limit (FETCH_TIMEOUT_MS without a byte from the server) are heard between the steps. The
+   session (f->tls) is made before the connect: the first one parses the root certificates, and
+   a server counts the handshake's time from the connect (example.com's: 15.2 s). */
 static int secure(struct fetch *f, int fd) {
 	uint32_t last = now_ms();
 	int ret;
 
-	f->tls = fw89_tls_new(f->url.host);
-	if (!f->tls)
-		return -errno;
 	f->received = 0;
 	for (;;) {
 		ret = fw89_tls_open(f->tls, fd);
@@ -410,10 +418,19 @@ static void *run(void *arg) {
 	uint32_t last;
 
 	res->err = -EIO;
+	MILESTONE(f, t0);
 	set_state(f, FETCH_RESOLVING);
 	err = resolve(&f->url, &sa);
 	if (err)
 		goto out;
+	MILESTONE(f, t_dns);
+	if (f->url.https) {
+		f->tls = fw89_tls_new(f->url.host);
+		if (!f->tls) {
+			err = -errno;
+			goto out;
+		}
+	}
 	set_state(f, FETCH_CONNECTING);
 	fd = socket(AF_INET, SOCK_STREAM, 0);
 	if (fd < 0) {
@@ -425,16 +442,19 @@ static void *run(void *arg) {
 	err = connect_within(fd, (struct sockaddr *)&sa, sizeof(sa), FETCH_TIMEOUT_MS);
 	if (err)
 		goto out;
+	MILESTONE(f, t_connect);
 	if (f->url.https) {
 		set_state(f, FETCH_SECURING);
 		err = secure(f, fd);
 		if (err)
 			goto out;
+		MILESTONE(f, t_tls);
 	}
 	set_state(f, FETCH_SENDING);
 	err = send_all(f, fd, f->request, strlen(f->request));
 	if (err)
 		goto out;
+	MILESTONE(f, t_request);
 	set_state(f, FETCH_RECEIVING);
 	last = now_ms(); /* the answer's time starts with the request sent, not with the fetch */
 	buf = malloc(cap);
@@ -449,6 +469,10 @@ static void *run(void *arg) {
 		err = recv_some(f, fd, buf, cap, &len, &last);
 		if (err)
 			break;
+#ifdef FW89_DEBUG
+		if (!f->t_answer)
+			MILESTONE(f, t_answer);
+#endif
 	}
 	if (err == 1) /* closed before the headers ended: what came is the answer */
 		err = 0;
@@ -529,6 +553,16 @@ out:
 	}
 	if (fd >= 0)
 		close(fd);
+#ifdef FW89_DEBUG
+	{
+		uint32_t end = now_ms();
+#define SINCE(m) (f->m ? (int)(f->m - f->t0) : -1)
+		printf("browser: timeline dns %d connect %d tls %d request %d answer %d end %d ms (err %d)\n",
+		       SINCE(t_dns), SINCE(t_connect), SINCE(t_tls), SINCE(t_request), SINCE(t_answer),
+		       (int)(end - f->t0), err);
+#undef SINCE
+	}
+#endif
 	res->err = err;
 	if (err)
 		res->len = 0;
