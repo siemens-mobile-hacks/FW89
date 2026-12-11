@@ -139,6 +139,11 @@ shot processor
 key down
 key center                   # 104 MHz
 shot processor-104
+key down
+key center                   # 52 MHz
+shot processor-52
+key up
+key center                   # 104 MHz again
 key soft_right
 shot list-processor
 # --- Reset

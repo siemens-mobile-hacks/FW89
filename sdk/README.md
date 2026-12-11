@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: MIT -->
-# FW89 SDK v0.20
+# FW89 SDK v0.21
 
 The SDK is everything an app in `apps/` may use: the headers in `sdk/include/fw89` and POSIX.
 The build rejects any other include from an app (`tools/check_includes.py`, layer `apps`), so an
@@ -197,6 +197,7 @@ something, the major; `sdk/README.md` lists what each version added.
 - **0.20** (GSM off, the END menu): `fw89_telephony_radio` in `bus.h`: GSM on or off as the
   user chooses it, kept over restarts; `FW89_REG_RADIO_OFF`, the registration while it is off.
   `FW89_ICON_AIRPLANE` in `icons.h` (Phosphor's `airplane`), the status bar's sign for it.
+- **0.21** (the CPU's top speed at 52 MHz): `FW89_SYS_CPU_MAX_MHZ` also takes 52 (D65).
 
 ## The function table
 

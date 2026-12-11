@@ -765,7 +765,16 @@ static int legacy_call(uint8_t value, int32_t *out) {
 
 /* The running clock's cap (D65) in MHz, as Settings offers it: CPU_LEVELS for another value. */
 static enum cpu_level cpu_cap(int32_t mhz) {
-	return mhz == 208 ? CPU_LEVEL_208M : mhz == 104 ? CPU_LEVEL_104M : CPU_LEVELS;
+	switch (mhz) {
+		case 208:
+			return CPU_LEVEL_208M;
+		case 104:
+			return CPU_LEVEL_104M;
+		case 52:
+			return CPU_LEVEL_52M;
+		default:
+			return CPU_LEVELS;
+	}
 }
 
 static int32_t cpu_cap_mhz(enum cpu_level level) {

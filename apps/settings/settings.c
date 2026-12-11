@@ -517,7 +517,7 @@ static const struct fw89_screen_def storage_def = {
 /* --- Processor ----------------------------------------------------------------------------- */
 
 /* The running clock's caps (D65), fastest first. */
-static const int16_t cpu_caps[] = {208, 104};
+static const int16_t cpu_caps[] = {208, 104, 52};
 #define N_CPU_CAPS (sizeof(cpu_caps) / sizeof(cpu_caps[0]))
 
 static const char *mhz_text(char *buf, size_t len, const char *key, int32_t mhz) {
@@ -537,7 +537,9 @@ static void processor_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	r->kind = FW89_ROW_DOUBLE;
 	radio(r, mhz_text(label[i - 1], sizeof(label[i - 1]), "settings.mhz", cpu_caps[i - 1]),
 	        st_get(FW89_SYS_CPU_MAX_MHZ) == cpu_caps[i - 1]);
-	r->sub = fw89_tr(i == 1 ? "settings.cpu_fastest" : "settings.cpu_saving");
+	static const char *const subs[N_CPU_CAPS] = {"settings.cpu_fastest", "settings.cpu_saving",
+	        "settings.cpu_slowest"};
+	r->sub = fw89_tr(subs[i - 1]);
 }
 
 static void processor_build(fw89_screen *s) {
