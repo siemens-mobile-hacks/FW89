@@ -214,6 +214,8 @@ def board_h(board, root):
         _defines([
             ('FW89_BOARD_BATTERY_POINTS', str(len(board.battery['curve']))),
             ('FW89_BOARD_BATTERY_CUTOFF_MV', str(board.battery['cutoff_mv'])),
+            ('FW89_BOARD_BATTERY_CUTOFF_LOADED_MV', str(board.battery['cutoff_loaded_mv']),
+             'empty under load'),
             ('FW89_BOARD_BATTERY_START_MIN_MV', str(board.battery['start_min_mv']),
              'normal start needs more'),
         ]),

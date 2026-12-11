@@ -121,10 +121,12 @@ volume_down = "VOLUME_DOWN"
 slot = false
 
 # Battery gauge (doc/hw/battery.md facts 15-19, doc/hw/board-s68.md facts 16-17): the stock S68's
-# idle curve for the battery type it picks in the emulator and its default idle cut-off.
+# idle curve for the battery type it picks in the emulator and its default idle cut-off;
+# cutoff_loaded_mv: the default loaded one, for the empty test under load (fact 17).
 [battery]
 curve = [[3205, 1000], [3407, 988], [3509, 976], [3632, 951], [3672, 939], [3684, 927],
 	[3703, 866], [3730, 817], [3767, 707], [3786, 598], [3810, 500], [3861, 402], [3967, 207],
 	[4015, 146], [4064, 122], [4150, 0]]
 cutoff_mv = 3485
+cutoff_loaded_mv = 3345
 start_min_mv = 3200

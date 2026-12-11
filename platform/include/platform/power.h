@@ -6,6 +6,7 @@
 #pragma once
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 /* The phone's own ADC calibration for the battery input (EELITE block 67, read only). */
@@ -37,6 +38,7 @@ struct power_battery_profile {
 	const struct power_battery_point *curve;
 	unsigned int points;
 	uint16_t cutoff_mv;
+	uint16_t cutoff_loaded_mv; /* the stock's cut-off for a loaded battery */
 	uint16_t start_min_mv;
 };
 void power_battery_profile(struct power_battery_profile *out);
@@ -53,6 +55,24 @@ int power_battery_mv_nominal(uint16_t normal, uint16_t inverted);
 /* Parses EELITE block 67's contents (pure). */
 void power_calibration_parse(
         const uint8_t *data, uint32_t size, uint8_t version, struct power_calibration *cal);
+
+/*
+ * The power audit (`fw89 power audit`, doc/powerd.md): the PMIC's power registers and the board's
+ * power pins, read only. Each fills up to max entries and returns how many.
+ */
+struct power_audit_reg {
+	uint8_t reg;
+	const char *name;
+	int value; /* 0..255, or a negative errno */
+};
+struct power_audit_pin {
+	uint8_t pin;
+	const char *name;
+	uint32_t config; /* the pin's control register */
+	bool level;
+};
+size_t power_audit_regs(struct power_audit_reg *out, size_t max);
+size_t power_audit_pins(struct power_audit_pin *out, size_t max);
 
 /*
  * Switches the phone off with the stock sequence (doc/hw/pmic.md, "Switching off"):

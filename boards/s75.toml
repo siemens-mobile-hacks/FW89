@@ -126,11 +126,13 @@ detect = "low"
 detect_needs_power = false
 
 # Battery gauge (doc/hw/battery.md facts 16-19): the stock's idle curve for the battery type it
-# picks in the emulator, mV to used capacity in per mille, and its default idle cut-off. A normal
+# picks in the emulator, mV to used capacity in per mille, and its default idle cut-off
+# (cutoff_loaded_mv: the loaded one, fact 19, for the empty test under load). A normal
 # start needs more than start_min_mv (doc/hw/charging.md fact 23, read on the EL71).
 [battery]
 curve = [[3452, 1000], [3548, 986], [3613, 971], [3649, 957], [3662, 943], [3681, 900],
 	[3711, 857], [3738, 800], [3771, 700], [3786, 600], [3812, 500], [3839, 443], [3920, 300],
 	[3999, 171], [4139, 0]]
 cutoff_mv = 3450
+cutoff_loaded_mv = 3350
 start_min_mv = 3200
