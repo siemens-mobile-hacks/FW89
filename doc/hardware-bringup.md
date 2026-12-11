@@ -11,10 +11,12 @@ the phones ([../AGENTS.md](../AGENTS.md), "Flash safety"). It follows the owner'
 
 **The main path is RAM boot.** The phone's boot ROM loads the bsp's preloader over the serial
 cable, the preloader loads an FW89 payload into SDRAM, and FW89 runs from there. Payloads are
-linked at 0xA8000000 (`tools/fw89.py build --ram`) and contain no flash write or erase code:
-`tools/ramboot/check_flash_free.py` fails the build otherwise. Taking the battery out returns the
-phone to its stock firmware exactly as it was. [ramboot.md](ramboot.md) has the build options, the
-four no-flash-write layers and the PMIC allow-list; this document is the procedure, the status and
+linked at 0xA8000000 (`tools/fw89.py build --ram`) and write the phone's own FFS volumes
+(`/data`, `/cache`, `/config`) and nothing else of the flash (D38 amended 2026-12-11):
+`tools/ramboot/check_flash_writes.py` fails the build otherwise. Taking the battery out returns the
+phone to its stock firmware, with the files FW89 wrote still there: **take a fullflash backup
+before the first RAM boot that writes.** [ramboot.md](ramboot.md) has the build options, the
+layers that keep the rest of the flash unwritten ("Writing the FFS") and the PMIC allow-list; this document is the procedure, the status and
 what to watch. Writing FW89 into the firmware slot is a separate, later stage that needs the
 owner's explicit go: it is written here as a plan with its prerequisites, not as a recommendation.
 
@@ -269,7 +271,7 @@ start). One feature per session where possible; end each session as in
   | `pmic: id 0x<id> (<Dialog\|ST> model <m> revision <r>), last turn-off 0x<bits> <reason>` | `platform/pmic/pmic_info.c:64-67` |
   | `charger: none at start, start reason <reason>` | `platform/power/charger.c:100` |
   | `power: battery calibration v1 gain <g> offset <o>` | `platform/power/power.c:37` |
-  | `data: /data /cache /config the phone's FFS, up to <k> KiB of RAM for changes` | `os/nuttx/boards/pmb887x/src/fw89_data.c:374` |
+  | `data: /data /cache /config the phone's FFS, READ-WRITE: FW89 writes the phone's flash` | `os/nuttx/boards/pmb887x/src/fw89_data.c:208` |
   | `fw89_main: start board=<b> build=debug` | `services/init/src/fw89_main.c:168` |
   | `storaged: …` (see [D6](#d6-memory-card-read-only)) | `services/storaged/src/storaged.c:65-93` |
   | `fw89_main: bus OK`, `fw89_main: powerd 0` | `fw89_main.c:172, 175` |

@@ -748,6 +748,44 @@ fails on any other command or unprovable store there, and on any flash-command s
 The rest of D38 is unchanged: no flash write or erase code, the whole flash mapped read-only by
 the MMU and write-protected in the EBU after the probe, the stock-only PMIC allow-list.
 
+*Amended 2026-12-11 (owner): "let's switch the RAM boots to support writes, I'm confident enough
+in sieffs now."* RAM-boot images mount the phone's own FFS volumes, `/data` (FFS_0), `/cache`
+(FFS_1) and `/config` (FFS_2), **read-write on the phone's flash**, with sieffs (D67); the
+copy-on-write overlay in RAM (D68's "RAM for changes", `CONFIG_FW89_RAMBOOT_DATA_KEEP` and
+`_RESERVE`) is gone. Taking the battery out no longer returns the FFS's contents to what they
+were: a file FW89 wrote stays, and the stock firmware sees it at its next start. The kit says so
+and asks for a fullflash backup before the first write-enabled RAM boot ([ramboot.md](ramboot.md),
+"Writing the FFS"). What may be written, and how that is enforced:
+- **Only the stock FFS volumes' erase blocks,** listed per board in `boards/<board>.toml`
+  `[[stock_ffs]]` (start, blocks; checked by boardgen to lie in the data region, on erase blocks,
+  without overlap) and compiled into `fw89_board_stock_ffs[]`. `hal_cfi_writable()` is that list in
+  a RAM boot (the data region in a flash image). Every NOR driver entry that unlocks, locks,
+  programs, erases, suspends or resumes returns `HAL_CFI_ERR_REFUSED` outside it before sending a
+  command, and `hal_cfi_put()`, the one routine that stores to the flash and lifts a window's
+  write protection for that one store (IRQ masked), stops the phone (`hal_panic`) on any command
+  but Read Array, Query, Read Identifier, Read Status and Clear Status outside it;
+  `flashmap_check()` panics the same way.
+- **The EBU keeps every flash window write-protected;** `hal_boot_ebu_ram()` adds CS4 as CS0's
+  asynchronous alias, as a flash image has it. The MMU maps the code banks (BCORE to apps) read-only
+  and the data banks uncached and writable, as a flash image does.
+- **`tools/ramboot/check_flash_writes.py`** (replaces `check_flash_free.py`) fails the build unless
+  `hal_cfi_put` calls `hal_cfi_writable` before its one halfword store and can panic,
+  `hal_cfi_writable` reads `fw89_board_stock_ffs`, no FW89 source but the NOR driver and the boot's
+  EBU set-up names an EBU window register, and the ID probe is as above; the flash-boot EBU set-up,
+  read configuration register writes, `up_progmem`, MTD flash writers, the crash log's writer and
+  stock code stay denied.
+- **Read-while-write:** a volume that shares a flash partition with what FW89 reads of the stock
+  firmware while it runs (EELITE's calibration, the DSP stream and the MIDI bank in fw and stock)
+  is mounted read-only (`data: FFS_<n> shares a flash partition with <region>: read-only`); on the
+  three boards none does. Reads of the volumes go through the MTD's lock, as programs and erases.
+- **Still forbidden:** any write outside those blocks (BCORE, EELITE, EEFULL, the firmware, the
+  apps and crash log regions), lock-down, protection and configuration register writes, burst
+  mode; the radio stays receive-only and the SIM unwritten (G6); the stock-only PMIC allow-list
+  and charging rules are unchanged.
+
+No build variant (D66): a read-only RAM boot, if the owner wants one again, would be a runtime
+switch (the mount option `ro` exists in the sieffs glue), not a second image.
+
 ## D39. Audio service (T5.2)
 
 *Coordinator, 2026-12-06, from T5.2's report and `doc/audiod.md`; extends D29:*

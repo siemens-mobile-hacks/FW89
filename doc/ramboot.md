@@ -1,10 +1,13 @@
 # RAM boot
 
 FW89 runs on a phone without being flashed: the bsp's `boot.sh` loads it over the serial cable
-through the boot ROM and the bsp's preloader into SDRAM and starts it there (D38, task T7.5). The
-image contains no code that can program or erase the flash (its only flash commands read the
-dies' IDs, "The ID probe" below), so taking the battery out returns the phone to its stock
-firmware exactly as it was. Every first hardware test runs this way.
+through the boot ROM and the bsp's preloader into SDRAM and starts it there (D38, task T7.5).
+The image programs and erases the phone's own file system volumes (FFS_0, FFS_1 and FFS_2, which
+it mounts read-write as `/data`, `/cache` and `/config`) and nothing else of the flash ("Writing
+the FFS" below, D38 amended 2026-12-11). Taking the battery out returns the phone to its stock
+firmware, **with the files FW89 wrote, renamed or removed as FW89 left them**: the stock firmware
+sees them. Take a fullflash backup before the first RAM boot that writes. Every first hardware
+test runs this way. The bare payload (`--config bare`) has no flash driver at all.
 
 ## Building
 
@@ -34,11 +37,11 @@ S68 3.99 MB; bare 4.8 KB.
 | Start | stock bootcore | boot ROM, bsp preloader (SDRAM set up, 26 MHz, [hw/uart-boot.md](hw/uart-boot.md)) |
 | SDRAM | FW89 programs it | preloader's settings kept; window moved 0xB0000000 → 0xA8000000 from SRAM |
 | Clock switch to 104 MHz, then 208 MHz | from SRAM | from SRAM with SDRAM in self-refresh, EBU_CON kept |
-| Flash chip selects | burst mode, read configuration written | asynchronous stock timing, **write-protected** (BUSCON WRITE); the only flash commands are the read-only ID probe's ("The ID probe", below); on the EL71 and S68 CS2 is mapped at 0xA2000000 when the IDs show a 32 MiB die on CS0 and one on CS2, or, without an ID answer, when CS0's upper 32 MiB repeats the lower ([hw/board-s68.md](hw/board-s68.md) facts 80–82) |
-| MMU | data region uncached read/write | **whole flash read-only** |
+| Flash chip selects | burst mode, read configuration written | asynchronous stock timing, **write-protected** (BUSCON WRITE), CS4 as CS0's asynchronous alias; flash commands: the read-only ID probe's ("The ID probe", below), then the NOR driver's to the stock FFS volumes only, each store with its window's write protection lifted for that store ("Writing the FFS", below); on the EL71 and S68 CS2 is mapped at 0xA2000000 when the IDs show a 32 MiB die on CS0 and one on CS2, or, without an ID answer, when CS0's upper 32 MiB repeats the lower ([hw/board-s68.md](hw/board-s68.md) facts 80–82) |
+| MMU | data region uncached read/write | the same: BCORE to apps read-only, the data region (the FFS volumes lie in it) uncached read/write |
 | PMIC watchdog | pin driven low then high | pin level kept, first toggle 1 s later ([hw/uart-boot.md](hw/uart-boot.md) fact 13) |
 | Console | 115200 | the rate `boot.sh --speed` set, measured from USART0 before the clock switch |
-| `/data` | sieffs, one `FFS_0` volume over the flash's data region (D68) | the phone's own FFS partitions where the stock firmware keeps them, `/data` (`FFS_0`), `/cache` (`FFS_1`), `/config` (`FFS_2`), read from the flash; an erase block that changes is copied into RAM and changed there, each copy taken from the heap when its block first changes, as long as the heap keeps `CONFIG_FW89_RAMBOOT_DATA_KEEP` (4 MiB) free, then from `CONFIG_FW89_RAMBOOT_DATA_RESERVE` (1 MiB set aside at mount; a write past those fails with `ENOMEM`), all gone at the next start (D68, "RAM for changes" below); a volume that can't be read mounts read-only, and a setting changed then holds until the next start (`lib/settings`, `-EROFS`) |
+| `/data` | sieffs, one `FFS_0` volume over the flash's data region (D68) | the phone's own FFS partitions where the stock firmware keeps them, `/data` (`FFS_0`), `/cache` (`FFS_1`), `/config` (`FFS_2`), **read-write on the phone's flash** (D38 amended 2026-12-11, "Writing the FFS" below; until then the changes were kept in RAM, "RAM for changes (until 2026-12-11)"); nothing is formatted; a volume that can't be read mounts read-only, and a setting changed then holds until the next start (`lib/settings`, `-EROFS`) |
 | `/rom` | FW89's MIDP 2.0 classes, read in place from the flash | the same, from SDRAM: nothing is copied to `/data` (D68) |
 | DSP stream | from FW89's stock region | read in place from the stock firmware: the board overlay's `[dsp] stream` address first, else a search of the stock firmware's area for a stream with an accepted hash, so other firmware versions work too (the owner's S75 v47 has it at 0xA0CBE718, [hw/dsp-boot.md](hw/dsp-boot.md) fact 23) |
 | Memory card | read/write | read/write, the same (D38 amended 2026-12-10; read-only before) |
@@ -46,40 +49,80 @@ S68 3.99 MB; bare 4.8 KB.
 | Radio (GSM) | layer 1 and the Osmocom stack, receive and transmit | **on, receive only** (D38 amended 2026-12-10): the stack finds the network, reads its system information and the SIM, and camps without registering; nothing is transmitted (no RACH, no channel, no location update, no GPRS), the SIM is read-only, and calls are refused. `fw89 radio off` stops layer 1 ("SIM and radio", below) |
 | SIM | read and written by the stack | **read-only**: only commands that read reach the card |
 | Backlight, volume at start | level 5, step 10/12 | level 1 (PWM 0x08), step 2 |
-| `fw89 rww` | yes | no (no flash writer) |
+| `fw89 rww` | yes | no (it proves that code in flash runs while a partition is busy; a RAM boot's code is in SDRAM) |
 | Fonts | every range of `tools/fonts/fonts.toml`, CJK included, read in place from the flash | **no kana, kanji or Hangul** (the `flash_only` ranges; D66's owner amendment): such characters, in file names or tags, draw as missing glyphs; the CJK fallback fonts keep only the arrows the UI's strings use. About 1 MB less in SDRAM on the EL71 |
 | Boot image | one copy of the snowflake (deflated RGB565 plus alpha), put on the theme's glow in the heap while the boot or shutdown screen is up | the same (D66's owner amendment): storing it once instead of once per theme took 216 KB off the EL71 debug payload and 62 KB off the S75's |
-| Banner | `FW89 … os=nuttx` | `FW89 … os=nuttx ram-boot (flash read-only)` |
+| Banner | `FW89 … os=nuttx` | `FW89 … os=nuttx ram-boot (FFS read-write)`; the bare payload `… ram-boot (flash read-only)` |
 
-## The no-flash-write guarantee
+## Writing the FFS
 
-Four independent layers; each alone stops a write:
+The owner, 2026-12-11: "let's switch the RAM boots to support writes, I'm confident enough in
+sieffs now" (D38 amended). The RAM-boot image mounts the phone's FFS volumes read-write and
+writes them with sieffs as the stock firmware's own file system (D67); the stock firmware reads
+what FW89 wrote at its next start. Everything else on the flash stays as it was. The console says
+so right after the banner's `ram-boot (FFS read-write)`:
 
-1. **No code.** The NOR driver (`hal/src/cfi`), the flash map's reader and writer
-   (`platform/flashmap`) and the flash-boot EBU routine (which sends the read-configuration
-   command) aren't compiled into RAM-boot images (chip `Make.defs`, `os/bare/build.sh --ram`).
-2. **Link-time check.** `tools/ramboot/check_flash_free.py` reads the linked ELF's symbols and fails
-   the build if any of `hal_cfi_*`, `cfi_*`, `flashmap_*`, `hal_boot_ebu`, `flash_set_rcr`,
-   `up_progmem*`, … is present, or if the RAM-boot markers (`hal_boot_ebu_ram`,
-   `hal_pmic_wdt_take_over`) are missing. It disassembles the one routine that may send flash
-   commands, `hal_boot_flash_id` (below), and fails unless every store in it is a `strh` of 0x98,
-   0x90 or 0xFF set by the `mov` right before it, with no other store, call or branch out of it:
-   a program, erase, lock or configuration command there fails the build like one anywhere else
-   (`test/host/tools/test_ramboot.py` `FlashIdProbe`). `tools/fw89.py build --ram` and
-   `os/bare/build.sh --ram` run it before making the payload.
-3. **MMU.** NuttX maps the whole flash (0xA0000000, the board's flash size) read-only: a store
-   faults before it reaches the bus.
-4. **EBU.** Every flash chip select is programmed with BUSCON bit 31 (write protection); after
-   the ID probe nothing maps CS4 (the stock's writable alias) or any other writable window onto
-   the flash. The probe's windows (CS4, CS6) are writable only around its three commands and are
-   cleared before boot goes on.
+```
+data: /data /cache /config the phone's FFS, READ-WRITE: FW89 writes the phone's flash
+```
 
-The emulator test checks the result: the emulated flash, opened read-write, is byte-identical
-after each run, and the flash trace holds no command but the ID probe's.
+**Before the first write-enabled RAM boot, take a fullflash backup** (the web-tools flasher's
+read, twice, compared, as D38's order has it). A battery pull no longer undoes what FW89 did to
+the FFS; a sieffs bug could leave a volume the stock firmware repairs or, at worst, formats. The
+backup gives the files back.
+
+What may be written: the erase blocks of the board file's `[[stock_ffs]]` volumes
+(`boards/<board>.toml`; boardgen checks that they lie in the data region, on erase blocks, without
+overlap):
+
+| Board | FFS_0 `/data` | FFS_1 `/cache` | FFS_2 `/config` |
+|---|---|---|---|
+| EL71 | 0xA2840000, 71 × 256 KiB | 0xA3A00000, 20 × 256 KiB | 0xA2040000, 32 × 256 KiB |
+| S68 | 0xA21C0000, 107 × 256 KiB | 0xA3C80000, 10 × 256 KiB | 0xA1C00000, 23 × 256 KiB |
+| S75 | 0xA1C00000, 222 × 128 KiB | 0xA37C0000, 16 × 128 KiB | 0xA39C0000, 46 × 128 KiB |
+
+How everything else is kept from being written, each layer alone enough:
+
+1. **The NOR driver's range check.** `hal_cfi_writable()` is the table above (compiled from the
+   board file into `fw89_board_stock_ffs[]`). Every driver entry that unlocks, locks, programs,
+   erases, suspends or resumes returns `HAL_CFI_ERR_REFUSED` outside it before it sends anything,
+   and the flash map (`flashmap_check`) panics on such an address.
+2. **One store routine.** `hal_cfi_put()` is the only code that stores to the flash: it refuses any
+   command but Read Array, Query, Read Identifier, Read Status and Clear Status outside the table
+   (`hal_panic`, the phone stops before the bus sees it), and lifts the window's write protection
+   for its one store, IRQ masked.
+3. **EBU.** Every flash chip select keeps BUSCON bit 31 (write protection) set; only
+   `hal_cfi_put` clears it, on CS4 (CS0's alias) or CS2, around its store.
+4. **MMU.** BCORE, EELITE, the firmware, the stock region, the crash log and apps are mapped
+   read-only: a store there faults before it reaches the bus.
+5. **Link-time check.** `tools/ramboot/check_flash_writes.py` fails the build unless `hal_cfi_put`
+   calls `hal_cfi_writable` before its one halfword store and can panic, `hal_cfi_writable` reads
+   `fw89_board_stock_ffs`, and no FW89 source but the NOR driver and the boot's EBU set-up
+   (`hal/src/boot/ebu.c`, `head.S`) names an EBU window register (the compiler forms those
+   addresses arithmetically, so the sources are checked, not the disassembly). The flash-boot EBU
+   routine (which writes the read configuration register), `up_progmem*`, MTD flash writers, the
+   crash log's writer and stock code are still denied by name, and the ID probe is checked as
+   below. `tools/fw89.py build --ram` and `os/bare/build.sh --ram` run it before making the
+   payload (`test/host/tools/test_ramboot.py` `FlashWrites`, `FlashIdProbe`).
+6. **A test on the phone.** `fw89 flash-refuse` asks the driver to program 0xFFFF words (which
+   change nothing on a NOR flash, should the driver ever accept one) at the start of every board
+   region and around each volume's ends, straddling them too, and prints `flash-refuse: OK <n>`
+   when every one was refused (`-11`).
+
+**Reading while writing.** The volumes' reads go through the same lock as their programs and
+erases (`fw89_data.c`), so nothing reads a partition sieffs has put in status mode. What else FW89
+reads of the flash while it runs (EELITE's battery calibration at start, the DSP stream and the
+MIDI bank in the firmware) lies in other read-while-write partitions: the EL71's 8 MiB partitions
+0–2 against the volumes in 4–7; the S75's chip 1 (2 MiB partitions) up to 0xA1000000 against the
+volumes from 0xA1C00000 and on chip 2. A volume that shares a partition with those regions is
+mounted read-only (`data: FFS_<n> shares a flash partition with <region>: read-only`); none does
+on the three boards. Code, fonts and `/rom` are in SDRAM. An erase takes about 1 s (at most about
+4 s by the chips' tables); the driver waits for it in 1 ms sleeps, so the watchdog's lease holders
+(the UI, 20 s; powerd, 10 s) keep running.
 
 ### The ID probe
 
-The one exception to "no flash command" (D38 amended 2026-12-10, owner: "Yes"). Once at boot,
+The first flash commands (D38 amended 2026-12-10, owner: "Yes"), before the NOR driver's. Once at boot,
 in `hal_boot_ebu_ram()` from SRAM with IRQ and FIQ masked, before anything reads the flash (the
 DSP stream search and the FFS mounts come much later), `hal/src/boot/flash_id.S` reads each die's
 identification as the stock firmware does ([hw/nor-flash.md](hw/nor-flash.md) facts 22–26):
@@ -300,8 +343,8 @@ The full staged procedure, with each stage's status and what to watch, is
    `tick: GPTU0 … Hz against the STM` right at the start and, 1 s later,
    `tick: 100 ticks in … GPTU0 interrupts`: note both numbers ([hw/timers.md](hw/timers.md)
    facts 9, 11). Then `pmic: id 0x85 …` (0x25 on the owner's S75, an ST part),
-   `rom: /rom romfs, 224 KiB`, `data: /data /cache /config the phone's FFS, up to <k> KiB of RAM for changes`
-   (5376 on the S75, 3584 on the EL71), `fw89_main: midp 223 KiB in /rom`, on a stock version other than the overlay's
+   `rom: /rom romfs, 224 KiB`, `data: /data /cache /config the phone's FFS, READ-WRITE: FW89 writes
+   the phone's flash`, `fw89_main: midp 223 KiB in /rom`, on a stock version other than the overlay's
    `dsp: stream found at 0x…, not 0x…`, `dsp: booted mask 0x0801 stream 14752 bytes sha256
    c7e5cd6a …`, then on the S75 either `w2182: id 0x574b1002, flash LED held off (…)` and
    `fw89_main: ui 0` (backlight on at level 1, the screen probably white, the flash LED dark) or
@@ -325,7 +368,8 @@ The full staged procedure, with each stage's status and what to watch, is
      display stays off, the rest runs.
    - `dif: DMA timeout: …` (two lines): the display's pixel DMA didn't finish; note both lines.
 5. **Back to stock:** end the session without the battery where possible (below, "Ending a
-   session"); otherwise take the battery out. Nothing on the phone was changed.
+   session"); otherwise take the battery out. The phone's FFS holds what FW89 wrote; nothing else
+   on the phone was changed.
 
 ## Reading the S75's RS-MMC card (T3.4b)
 
@@ -401,7 +445,8 @@ The EL71's battery is hard to take out, so every payload can end on its own:
 
 | What | Why it's safe or how it's prevented |
 |---|---|
-| Flash (firmware, EEPROM, FFS) | four layers above; tested byte-identical in the emulator |
+| Flash (firmware, EEPROM) | not written: the layers of "Writing the FFS"; the emulator test fails on any change outside the FFS volumes |
+| FFS (`/data`, `/cache`, `/config`) | **written** (D38 amended 2026-12-11): the stock firmware sees FW89's files; take a fullflash backup first. The emulator tests boot the stock firmware on the written flash and find the files, also after a power cut in mid-write |
 | PMIC registers | only stock values (allow-list in `hal/i2c`); all volatile, reset with the battery |
 | Charging | CHARGE_CONTROL never written; the PMIC's own charging only runs with a charger, which stays unplugged (D38) |
 | Memory card | read and written as in a flash image (owner, D38 amended 2026-12-10: "card was read-only, that was not intended"); a write-protected card mounts read-only (`os/nuttx/patches/0003-fat-read-only-media.patch`). The emulator test writes, renames and deletes a file and checks the card's FAT afterwards |
@@ -447,82 +492,15 @@ values, as the stock EL71 never turns them off) or starts it again: `radio: off 
 `telephony: radio on 0`, and the stack searches and camps again within about half a minute.
 `fw89 radio` alone prints the state.
 
-## RAM for changes
+## RAM for changes (until 2026-12-11)
 
-`/data`, `/cache` and `/config` are the phone's own FFS volumes; an erase block that a write
-changes is copied into RAM first (`fw89_data.c`, D68). A copy is taken from the heap when its
-block first changes, as long as the heap's largest free block keeps
-`CONFIG_FW89_RAMBOOT_DATA_KEEP` (4 MiB) beside it: a MIDlet's least Java heap (3 MiB) and 1 MiB
-beside it, so copies never push a MIDlet below 3 MiB.
-Past that a copy is one of the `CONFIG_FW89_RAMBOOT_DATA_RESERVE` (1 MiB) set aside at mount, so
-a running MIDlet, which holds its heap, can still save. The console's `data: … up to <k> KiB of
-RAM for changes` is what that leaves at mount. Past it a write fails with `ENOMEM` (`data: RAM
-for changes full (<n> blocks), block <b> refused` on the console; Files: "The RAM that keeps
-changes to the phone's memory in a RAM boot is full"). `statfs`'s `f_bavail` (`fw89 fs df`'s
-`fs: df avail`) is no more than three quarters of the copies still to be had, so a writer that
-knows a file's size (an OBEX push) can refuse it before it starts; `f_bfree` stays the volume's.
-
-**What a write costs.** sieffs puts each 2 KiB record into the fullest block it fits and keeps
-the stock firmware's room rule; when room runs out it reclaims blocks, moving their live
-records. Each block a write touches costs a whole copy (128 KiB on the S75, 256 KiB on the
-EL71), so the cost grows steeply as the volume fills. Measured on the host with the driver on
-copies of the S75's FFS_0 (sieffsimg with a counter of the blocks programmed or erased; the
-fills by `test/emu/sieffs_fill.c`, three seeds; 24 blocks were the 3 MiB pool):
-
-| Writer (in boot order) | Stock S75v40 (18,626 records, 8.7 MB free) | 45,000 records, 1–2 MB free | 45,000 records, 150–250 KiB free |
-|---|---|---|---|
-| `mkdir /data/java`, `/data/java/lib` (gone since the fix) | 3–4 | 2 | 3–4 |
-| MIDP jar, 223 KiB (gone since the fix: `/rom`) | 9 | 6–12 | 15–19 |
-| `/data/settings`, `/data/cache/mediad` (audiod, mediad) | 0 | 0 | 0 |
-| `library.idx` through `lib/safefile`, written twice | 1 | 1 | 1–3 |
-| `/data/telephony/both.cfg` | 0 | 0 | 0 |
-| An owner's copy, per 256 KiB | 2 | 5–10 | 16–17 |
-
-The sieffs driver before `55e68c7` (183cfa5) touched the same blocks on every volume. The owner's
-S75 (45,281 records at 22:04, 45,125 at 21:04) is past the right-hand column: there the MIDP
-copy alone took all 24 blocks. Copying 1 KiB pages instead of whole blocks would save 20–25 % at
-the right-hand column, where the reclaims' moves dominate; it was not done.
-
-**Memory.** Measured with `fw89 heap` (debug payloads, MIDP 329 KiB on `/rom`, the MIDlet heap
-probed from 6 MiB down to 3 MiB with 512 KiB kept free, 0050df5):
-
-| | S75 | EL71 |
-|---|---|---|
-| Nearly full test volume: RAM for changes at mount (`up to …`) | 6,688 KiB | 5,242 KiB |
-| Largest free block after the start | 8.4 MB: a 6 MiB MIDlet heap | 6.5 MB: 5 MiB |
-| Heap free with a stock game running | 1.5 MB (MinesS55) | 0.8 MB (Brick Challenge) |
-| 64 KiB files into `/data` until refused (`ramboot_test.py`) | 463 KiB, then `ENOMEM` (44 copies); 327 KiB (35) with GSM on (acd9389) | 448 KiB, then `ENOMEM` (15 copies); 320 KiB (11) with GSM on |
-| Largest free block after that | 4.2 MB: 3 MiB, MinesS55 runs | 4.4 MB: 3 MiB, Brick Challenge runs out of memory (`fw89 java output`) |
-| Stock volume: a 3,588,254-byte file into `/data` | fits | refused with `ENOMEM` after 16 copies |
-
-With GSM on, 512 KiB beside the MIDlet heap was too little: on the S75 a 6 MiB MinesS55 heap
-left 121 KB free, the running Osmocom stack's next allocation failed (`OSMO_ASSERT(gre)` in
-libosmo-gprs' `rlcmac_prim.c`), the app ended and layer 1 stopped with it (`fw89 radio off`
-answered `-ENOTCONN`). The probe now keeps `JAVA_HEAP_RESERVE_BYTES` = 1.5 MiB free beside
-the heap, for the VM's own allocations and the services that run with it: a MIDlet gets 5 MiB
-on the S75 (largest block 7.8 MB at the start; about 950 KB stays free with MinesS55 and the
-stack camped) and still 5 MiB on the EL71 (7.0 MB).
-
-A fixed pool sized at mount (3 MiB, before) could not leave a 6 MiB MIDlet heap on the EL71 and
-was smaller than the 3.5 MB file of the owner's OBEX push. On the EL71 that file still does not
-fit while a 3 MiB MIDlet heap is kept: the 16 MiB of SDRAM hold the 6 MB payload, FW89, the
-copies and the MIDlet heap.
-
-**A refused write gives back its space** (sieffs 17ef7ff, "a new file its close cannot list
-goes"). Before, sieffs wrote a new file's data before its header and entry (`obj_flush`) and,
-when a write or the close failed, left the records written so far on the volume with no name,
-counted as used, until the next mount, which in a RAM boot is the next start. The owner's EL71
-OBEX push of 3,588,254 bytes ended like that (df used 14,531 of 17,161 blocks, the file
-nowhere); the emulator gave the same (used 11,004 → 14,583). A host reproducer on the S75's
-FFS_0, with the flash taking at most 4 to 24 new blocks, lost 43 KB to 1.77 MB per refused
-3 MB file at d5f6801 and nothing at 17ef7ff. `test/host/sieffs` keeps that check on a synthetic
-volume. On the phone the close usually still finds room for the header and entry in blocks
-already copied, and then the file stays listed with what the flash took (sieffs: a failed write
-leaves the file as the flash holds it); removing it gives everything back. An OBEX PUT whose
-write fails removes its file (doc/obex.md). `ramboot_test.py` checks both: the 64 KiB files,
-then an 8 MB file refused part-way, once removed leave `fs: df used` where it was, and an OBEX
-push without LENGTH is answered E0 part-way and leaves no file and the used space as it was. `f_bavail` does not come back: the copies a refused write took stay in RAM
-until the next start, and `f_bavail` counts the copies still to be had.
+Until D38's amendment of 2026-12-11 a RAM boot copied each erase block it changed into RAM
+(`CONFIG_FW89_RAMBOOT_DATA_KEEP` and `_RESERVE`, D68) and wrote nothing to the flash; a write past
+the copies failed with `ENOMEM`. The section's measurements (cost per write, memory with a
+MIDlet) are in this file's history before that date. One finding stays: **a refused write gives
+back its space** (sieffs 17ef7ff and 455ba90): a file whose write or close fails is listed with
+what the flash took, or not at all, and removing it frees everything; `ramboot_test.py` checks
+it with 64 KiB files until `ENOSPC`, an 8 MB file and an OBEX push without LENGTH.
 
 ## From the memory card (S75 v47, EL71 v45)
 
@@ -562,7 +540,10 @@ LED stays off (EL71: GPIO 63 and 112 never driven high, GPIO 63, 112 and 17 at r
 boost starts; S75: GPIO 63 never driven high, no LIGHT_CONTROL boost write without a W2182
 GPIO3 read-back held low, none at all in the emulator, the W2182 powered down again), that the bare
 payload gives up PM_WADOG after `HB 20`, that `fw89 poweroff` on the EL71 writes POWER = 0x14
-(the emulator doesn't switch off), and that the flash copy is byte-identical afterwards. The
+(the emulator doesn't switch off), that `fw89 flash-refuse` is refused everywhere it tries,
+that the flash trace's unlocks, locks, erases and programs all lie in the stock FFS volumes, and
+that the flash copy afterwards differs from the original only there, with FFS_0 changed (the
+bare payload: byte-identical, no command but the ID probe's). The
 radio, on every board: layer 1 and the stack start, the SIM is read, the stack camps on the
 built-in cell (`telephony: unregistered 001-01 signal <1-4>`, the cell's blocks received), no
 RACH, channel or uplink data request reaches layer 1, `fw89 radio off` publishes "off" and
@@ -570,3 +551,20 @@ RACH, channel or uplink data request reaches layer 1, `fw89 radio off` publishes
 of the instance's own) holds its downlink and **no uplink burst** from the phone, and the
 emulator's SIM state file (`--sim-storage`) is byte-identical afterwards. A dialled number is
 refused at once (EL71, S68).
+At the end of the busy run (OBEX push, a stock MIDlet, the card, `/data` filled) `fw89 stack all`
+lists every thread's stack high-water mark and the test prints those within 1 KiB of their size
+(more than half used).
+
+`test/emu/ramboot_stock_test.py --board el71|s75|s68` (the emulator tier's `ramboot-stock`; 77,
+SKIP, without node-sie-ffs) checks that the stock firmware finds what a RAM boot wrote. On a copy
+of the user's fullflash the fw89 payload writes `/data/fw89-stock`: files of 1,000, 60,000 and
+1,500,000 bytes, a directory of three files, a file renamed and one removed; fills
+`/data/fw89-stock-full` with 64 KiB files until `ENOSPC` and removes it (the used space comes
+back); then starts a 2,000,000-byte file, and the emulator is stopped 0.3 s into it, as a battery
+pull. A second RAM boot on that flash mounts the volumes (printing their repairs), reads every
+finished file back and writes one more. Then the stock firmware boots on the flash to its idle
+screen and lists and reads `/Data/fw89-stock` over OBEX (`test/emu/stock_view.mts`, node-sie-ffs's
+end-to-end harness): every file with its size and, up to 64 KiB, its bytes; the renamed file
+under its new name only, the removed one gone, the cut one gone or shorter, nothing else. The
+stock idle screen is captured once per fullflash on a scratch copy into `build/cache/stock-ready/`
+(the phone's own picture, never committed).
