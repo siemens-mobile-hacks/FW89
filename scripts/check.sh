@@ -437,6 +437,7 @@ tier_build() {
 	[ "$status" -ne 130 ] || return 1
 	for board in $BOARDS; do
 		for what in "${IMAGES[@]}"; do
+			needed "$what" || continue
 			label="build $board $what"
 			echo "$what image, $board: $(job_result "$label") (${JOB_TIME[$label]:-?} s)"
 			if [ "${JOB_STATUS[$label]:-1}" -ne 0 ]; then
