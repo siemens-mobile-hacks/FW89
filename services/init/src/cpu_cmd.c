@@ -7,8 +7,8 @@
  *   cpu-info: governor=<on|off> ms=<since> switches=<n> worst_down_us=<n> worst_up_us=<n>
  *   cpu-info: level=<6.5|52|104|208> mhz=<f> waits=<n> ms=<waiting> pct=<of the time>
  *             down_us=<worst> up_us=<worst>
- *   cpu-info: running ms=<not waiting> pct=<n>
- *   cpu-info: request audio=<level|-> l1=... java=...
+ *   cpu-info: running ms=<not waiting> pct=<n> mhz=<the running clock, never governed>
+ *   cpu-info: request audio=<level|-> l1=... java=...   (each client's floor for the waits only)
  *   cpu-info: reset
  *   governor: <on|off>
  */
@@ -56,8 +56,8 @@ int cpu_info_cmd(int argc, char *argv[]) {
 		        (unsigned long)l->worst_down_us, (unsigned long)l->worst_up_us);
 	}
 	uint64_t running = total > waiting ? total - waiting : 0;
-	printf("cpu-info: running ms=%llu pct=%u\n", (unsigned long long)(running / 1000),
-	        pct(running, total));
+	printf("cpu-info: running ms=%llu pct=%u mhz=%lu\n", (unsigned long long)(running / 1000),
+	        pct(running, total), (unsigned long)(cpu_level_hz(CPU_LEVEL_208M) / 1000000));
 	printf("cpu-info: request");
 	for (int i = 0; i < CPU_CLIENTS; i++)
 		printf(" %s=%s", cpu_client_name((enum cpu_client)i),

@@ -56,7 +56,8 @@ Trace names (trace-el71, trace-s75, gdb dumps) are defined in
 | 18 | **Residency** (stock, 69 s from power-on, the emulator's cell): el71 83.6 % at 6.5 MHz (26 328 waits, median 1.78 ms, longest 4.13 ms); s75 80.8 % (median 0.81 ms, longest 4.11 ms); s68 67.5 % (45 s). No wait is longer than a TDMA frame (4.615 ms): the stock idles at 6.5 MHz between layer 1's frame interrupts, it holds no request for layer 1 while camped. | el71, s75, s68 | trace-idle, `fCPU` lines | verified (emulated) |
 | 19 | Switch times in the emulator: about 0.27 µs from self-refresh entry to the AHB switch and 0.15 µs from the AHB's return to the self-refresh exit. Emulated time is not cycle-accurate; there is no hardware value. | el71, s75 | trace-idle (EBU + CGU timestamps) | emulated only |
 | 20 | The stock el71 also changes the running clock: 208 MHz from 2.07 to 12.76 s and for 4 ms at 44.80 s (fact 8's sequence, PC A054E844), 104 MHz otherwise (CON1 = 0x00220002 at A054E790). | el71 | trace-idle | verified (emulated) |
-| 21 | **The stock S68 (v31) never selects 208 MHz** in 45 s from power-on (boot, network start, idle): CGU_CON1 is written only with AHB_CLKSEL = PLL (0x00220002/0x00220003, 104 MHz) or BYPASS (0x00020002/0x00020003, the 6.5 MHz idle), about 13 600 times each, and never with PHASE2 (0x0042xxxx); CGU_CON0 once (0x1120080B). As the S75 (fact 10), unlike the EL71 (fact 20). FW89 runs every board at 208 MHz (D65). Whether the stock S68 raises the clock for Java is not traced. | s68 | `emu.py start --device siemens-s68 --flash S68.bin --trace-io CGU --trace-time` (2026-12-11) | verified (emulated) |
+| 21 | **The stock S68 (v31) never selects 208 MHz** in 45 s from power-on (boot, network start, idle): CGU_CON1 is written only with AHB_CLKSEL = PLL (0x00220002/0x00220003, 104 MHz) or BYPASS (0x00020002/0x00020003, the 6.5 MHz idle), about 13 600 times each, and never with PHASE2 (0x0042xxxx); CGU_CON0 once (0x1120080B). As the S75 (fact 10), unlike the EL71 (fact 20). FW89 runs every board at 208 MHz (D65). Whether the stock S68 raises the clock for Java: fact 22. | s68 | `emu.py start --device siemens-s68 --flash S68.bin --trace-io CGU --trace-time` (2026-12-11) | verified (emulated) |
+| 22 | **The stock S68 (v31) runs Java at 104 MHz too, and idles at 6.5 MHz under it.** From the start of its own Chess Master (Games menu) through the "Enable Sound?" prompt, the menus, a new game and the engine's answer to a move (about 28 s): CGU_CON1 = 0x00220003 (AHB on the PLL, 104 MHz) 1 882 times and 0x00020003 (the 6.5 MHz idle, fact 13) 1 877 times, never PHASE2 (0x0042xxxx, 208 MHz); CGU_CON2 0x1000E077 ↔ 0x1000F377 and 0x2000E073 ↔ 0x2000F373, and **no** 0x1000F127 (the 52 MHz light idle of fact 16, 11 131 times in the boot and idle before). So no clock is raised for a MIDlet, and no level is held above the deepest idle while it runs: the VM's waits are 6.5 MHz waits. | s68 | `emu.py start --device siemens-s68 --flash S68.bin --trace-io CGU --trace-time`, the game started from the stock menu at 65.9 s (trace line 143 246), 2026-12-11 | verified (emulated) |
 
 ## Sequence
 
@@ -180,6 +181,32 @@ point at the self-refresh or the EBU switch: report the console log.
 with the EBU at 26 MHz (the emulator never forgets); the real switch times (cpu-info's
 `worst_down_us`/`worst_up_us`; the emulator reports 0-1 µs); the S75 and S68 at this level from
 FW89's 208 MHz (their stock switches from 104 MHz).
+
+## Java and the clock
+
+`cpu-info`'s `java=52` is javad's floor for the **idle waits** (D70), not the speed Java runs
+at: `hal_clock_wait()` restores CGU_CON1 and CON2 before the interrupt is taken, so every
+instruction outside a wait runs at the running clock (`running … mhz=208`). The owner's log
+with Chess Master (`level=52 … ms=2003`, `running ms=18328 pct=10`) is 2 s of waits at 52 MHz
+and 18 s of work at 208 MHz since boot. In the emulator JBenchmark 1.0.3 on the S75 is "running"
+97-98 % of the time with 2 % of waits (about 600, 1 µs down and up each) and scores 1746 with
+the governor on and 1769 with it off (1760 in a third run): the same within noise. (The
+emulator runs the same instructions per second at every clock, so it can't show a clock's
+effect; cpu-info shows there is none to show.) A higher Java floor would make only those waits
+cost more current. The stock S68 holds no floor at all for Java (fact 22).
+
+**D65 on the S68, for the owner.** The stock S68 never selects 208 MHz, neither in boot and
+idle (fact 21) nor for a MIDlet (fact 22); the S75 neither (fact 10); only the EL71 does
+(fact 20). FW89 runs the S68 at 208 MHz all the time (D65). The owner's S68 switched itself
+off during a Java game with TURNOFF_REASON "undervoltage REG1" ([pmic.md](pmic.md) facts
+22-23). REG1 (2.9 V) does not feed the CPU core, which is on the step-down's 1.5 V
+([board-s68.md](board-s68.md) fact 84); it feeds the display and the SIM and MMC pads. A link
+through the battery is possible (a faster core draws more battery current, and REG1 is a
+regulator from the battery that drops out when the battery sags) but is not shown. A check
+would need an S68 image whose `hal_boot_early()` stops at 104 MHz (not made: D65 stands until
+the owner decides): the same Java game played as long as the 208 MHz run lasted; a REG1
+turn-off at 104 MHz would clear the clock, none would point at it. D65's S68 entry is the
+owner's to reconsider.
 
 ## Compared with the bsp (flasher89, validated on hardware)
 
