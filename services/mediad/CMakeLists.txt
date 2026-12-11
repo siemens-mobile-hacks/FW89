@@ -1,11 +1,8 @@
 # SPDX-License-Identifier: MIT
 #
-# services/mediad core (POSIX only) and the two cover-art decoders it uses.
-add_library(fw89_tjpgd STATIC "${FW89_ROOT}/third_party/tjpgd/tjpgd.c")
-target_include_directories(fw89_tjpgd PUBLIC "${FW89_ROOT}/third_party/tjpgd")
-# -fwrapv: a damaged JPEG overflows the IDCT's int arithmetic; wrapped, the result only goes
-# through BYTECLIP's masked table (ARM code is the same).
-target_compile_options(fw89_tjpgd PRIVATE -w -fwrapv)
+# services/mediad core (POSIX only) and the decoders it uses: libjpeg-turbo for JPEG (pictures,
+# covers), lodepng for covers' PNG.
+include("${FW89_ROOT}/third_party/libjpeg-turbo/fw89_jpeg.cmake")
 
 add_library(fw89_lodepng STATIC "${FW89_ROOT}/third_party/lodepng/lodepng.c")
 target_include_directories(fw89_lodepng PUBLIC "${FW89_ROOT}/third_party/lodepng")
@@ -21,7 +18,7 @@ target_compile_definitions(fw89_miniz PUBLIC MINIZ_NO_STDIO MINIZ_NO_ARCHIVE_API
 	MINIZ_NO_DEFLATE_APIS MINIZ_NO_ZLIB_APIS MINIZ_NO_TIME MINIZ_NO_MALLOC PRIVATE NDEBUG)
 target_compile_options(fw89_miniz PRIVATE -w)
 
-# Pictures (mediad/picture.h): TJpgDec, stb_image, simplewebp and tinfl behind one call. The
+# Pictures (mediad/picture.h): libjpeg-turbo, stb_image, simplewebp and tinfl behind one call. The
 # third-party headers are compiled into src/picture/stb.c and webp.c.
 add_library(fw89_picture STATIC
 	src/picture/jpeg.c
@@ -34,10 +31,10 @@ add_library(fw89_picture STATIC
 )
 target_include_directories(fw89_picture PUBLIC include PRIVATE "${FW89_ROOT}/third_party/stb"
 	"${FW89_ROOT}/third_party/simplewebp")
-target_link_libraries(fw89_picture PRIVATE fw89_tjpgd fw89_miniz)
+target_link_libraries(fw89_picture PRIVATE fw89_jpeg fw89_miniz)
 set_target_properties(fw89_picture PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
 target_compile_definitions(fw89_picture PRIVATE _POSIX_C_SOURCE=200809L)
-# As TJpgDec's: damaged data overflows the IDCTs' int arithmetic, whose results are clamped.
+# Damaged data overflows the IDCTs' int arithmetic, whose results are clamped.
 set_source_files_properties(src/picture/stb.c src/picture/webp.c PROPERTIES COMPILE_OPTIONS -fwrapv)
 
 add_library(fw89_mediad STATIC
@@ -51,7 +48,7 @@ add_library(fw89_mediad STATIC
 	src/thumbs.c
 )
 target_include_directories(fw89_mediad PUBLIC include)
-target_link_libraries(fw89_mediad PUBLIC fw89_tags fw89_bus PRIVATE fw89_path fw89_safefile fw89_text fw89_tjpgd fw89_lodepng
+target_link_libraries(fw89_mediad PUBLIC fw89_tags fw89_bus PRIVATE fw89_path fw89_safefile fw89_text fw89_jpeg fw89_lodepng
 	fw89_picture)
 set_target_properties(fw89_mediad PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
 target_compile_definitions(fw89_mediad PRIVATE _POSIX_C_SOURCE=200809L)

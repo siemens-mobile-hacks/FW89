@@ -507,6 +507,9 @@ kind_interlaced = "interlaced"
 kind_lossless = "lossless"
 kind_lossy = "lossy"
 kind_animated = "animated"
+preview = "Too large to show: its preview instead"
+shown = "Shown"
+shown_preview = "Its preview"
 
 [video]
 name = "Video"

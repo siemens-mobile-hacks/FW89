@@ -2089,6 +2089,37 @@ possible without using up too much flash space. At minimum png, gif, jpg, webp".
   a folder (seconds for a large photo on the phone) and a cache like mediad's `thumbs.pack`,
   about 2.6 KB a picture at 36x36 on the EL71.
 
+*Amended 2026-12-11 (owner, coordinator): JPEG through libjpeg-turbo.* Photos from a Siemens
+phone's own camera (1280x1024 baseline) showed "The file is damaged or incomplete": they have
+one Huffman DC/AC table pair (id 0) for all three components and component ids 0, 1, 2, and
+TJpgDec takes chroma's tables from id 1 whatever the frame says (`JDR_FMT1`). Rather than patch
+TJpgDec, the owner chose the decoder every other JPEG reader is measured against:
+
+- **libjpeg-turbo 3.2.1, its libjpeg API decoder only** (`third_party/libjpeg-turbo`,
+  PROVENANCE; IJG License): 8-bit samples, baseline, extended and progressive, Huffman and
+  arithmetic, every sampling, CMYK and Adobe's inverted CMYK. No SIMD (none for the ARMv5TE), no
+  encoder, transcoder, TurboJPEG API, 12/16-bit or lossless. It is the one JPEG decoder for the
+  picture viewer and wallpaper, covers and folder thumbnails (`mediad`) and Java's
+  `createImage`; TJpgDec and stb_image's JPEG are gone (stb stays for GIF, BMP, TGA, PNM).
+- **Flash:** ARM code at -O2 (smaller than Thumb-1 at -Os here), the release image +87 KB
+  net: EL71 6,798,148 to 6,885,220 bytes, S75 5,304,536 to 5,391,592. Static RAM unchanged.
+- **Memory:** FW89's hooks for its memory manager count a decode's heap and hold it to a cap:
+  `PIC_JPEG_HEAP` 16 MiB for pictures, 1.5 MiB for covers and thumbnails (mediad's counted
+  allocator), 4 MiB for Java. A progressive file's coefficients (about 3 bytes a pixel) must
+  also leave 1.5 MiB of the heap free. It decodes at the smallest M/8 scale that covers the
+  box, so a baseline photo of any size costs its MCU rows: 125 KB peak for 12 MP on the EL71.
+- **Too large:** a progressive photo past the cap or the free heap shows its Exif thumbnail,
+  marked as a preview (a toast, and *Shown: Its preview* in Info); without one, "Picture too
+  large".
+- **Damaged data:** errors return through setjmp/longjmp (FW89's own for the phone, since
+  NuttX has none here and GCC's builtins don't interwork with the Thumb callers), never
+  `abort()`; warnings don't fail a decode, and rows decoded before an error stay shown, the
+  rest grey. Exif orientation as before.
+- **Measured** in the emulator (`fw89 pictures state`, the phone's clock; peak heap of the
+  decode): the owner's 1280x1024 photo from a Siemens phone's camera 2.2 s / 131 KB on the EL71,
+  1.2 s / 56 KB on the S75 (the generated file with its layout, smoother: 680 and 360 ms); 12 MP baseline 15.9 s / 125 KB and 6.8 s / 59 KB; 1600x1200 progressive
+  2.2 s / 5.9 MB and 1.5 s / 5.8 MB; 12 MP progressive (its preview) 110 ms and 100 ms.
+
 ## D77. Video: FFmpeg whole, the sound through audiod
 
 *Owner, 2026-12-11: "A: FFmpeg whole"*, after the survey

@@ -310,7 +310,8 @@ size" below).
   0010 clears it (MotoGP, MineSweeper, BooZoo's Waterworld, shooter). UTF-8 (phoneME patch
   0011) came in the same round; its games need JPEG too.
 - **JPEG, 2 jars** (MinigolfBT, stripblackjack): baseline JPEG through tjpgd. Progressive
-  JPEGs stay refused (MusicMate).
+  JPEGs stayed refused (MusicMate) until libjpeg-turbo replaced tjpgd (2026-12-11, D76's
+  amendment); MusicMate is not re-run since.
 - **Tones** (audiod's tone request) make no game work that failed, but the games that play
   `Sound.playTone`, Nokia tones or Siemens melodies are no longer silent.
 
@@ -486,8 +487,8 @@ automatic keypad lock is set (it is off by default) and the phone sat on the idl
 
 ## Next steps
 
-1. Stock jars and games: networking, M3G (JSR-184) and MascotCapsule 3D, progressive JPEG,
-   GIF and BMP in `createImage`, MIDI and WAV players and a vibrator driver
+1. Stock jars and games: networking, M3G (JSR-184) and MascotCapsule 3D, GIF and BMP in
+   `createImage`, MIDI and WAV players and a vibrator driver
    ([java-siemens-api.md](java-siemens-api.md)).
 2. The VM's dynamic compiler, once the instruction cache can be flushed from userland (games
    that start slowly, "Games" above).

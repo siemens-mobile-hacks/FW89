@@ -1,14 +1,15 @@
 # SPDX-License-Identifier: MIT
 # The picture viewer opened from Files (test/emu/pictures_test.py, which does the "@" lines).
-# The card: Other/photo (a JPEG without an extension) and Pictures/ with test/ui/pictures:
-# dots.png, landscape.jpg, spinner.gif, zz-broken.png.
+# The card: Camera/ (pictures_test.py's camera()), Other/photo (a JPEG without an extension) and
+# Pictures/ with test/ui/pictures: dots.png, landscape.jpg, spinner.gif, zz-broken.png.
 cfg noanim=1 hold=1 clock=14:41 date=2026-12-07 lang=en theme=dark
 status batt=100 charging=0
 key center
 key 4
 expect files/drives
 key down
-key center                      # the card: Other, Pictures
+key center                      # the card: Camera, Other, Pictures
+key down
 key down
 key center                      # Pictures
 key down
@@ -40,4 +41,34 @@ expect pictures/picture
 @settled
 @state photo 1/1 JPEG 320x240
 shot photo
+key soft_right
+key soft_right                  # the card
+key up
+key center                      # Camera
+@heap
+key center                      # a-siemens.jpg: a Siemens camera's layout, 1.3 MP
+expect pictures/picture
+@settled 120
+@state a-siemens.jpg 1/5 JPEG 1280x1024 copy
+@state turns 0 err 0 ms
+shot siemens
+key right                       # b-turned.jpg: Exif orientation 6
+@settled 120
+@state b-turned.jpg 2/5 JPEG 640x480 copy
+@state turns 1 err 0 ms
+shot turned
+key right                       # c-12mp.jpg: 12 MP baseline
+@settled 300
+@state c-12mp.jpg 3/5 JPEG 4000x3000 copy
+@state turns 0 err 0 ms
+@heap
+key right                       # d-progressive.jpg: 1.9 MP progressive, its coefficients whole
+@settled 300
+@state d-progressive.jpg 4/5 JPEG 1600x1200
+@heap
+key right                       # e-12mp-progressive.jpg: too large, its Exif thumbnail shown
+@settled 300
+@state e-12mp-progressive.jpg 5/5 JPEG 4000x3000 copy
+@state err 0 preview ms
+@heap
 key soft_right

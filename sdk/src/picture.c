@@ -8,9 +8,9 @@
 #include <fw89/picture.h>
 #include <mediad/picture.h>
 
-_Static_assert((int)FW89_PICTURE_ICO == (int)PIC_ICO &&
-                       FW89_PICTURE_UNSUPPORTED == PIC_F_UNSUPPORTED &&
-                       FW89_PICTURE_ANIMATED == PIC_F_ANIMATED,
+_Static_assert(
+        (int)FW89_PICTURE_ICO == (int)PIC_ICO && FW89_PICTURE_UNSUPPORTED == PIC_F_UNSUPPORTED &&
+                FW89_PICTURE_ANIMATED == PIC_F_ANIMATED && FW89_PICTURE_PREVIEW == PIC_F_PREVIEW,
         "fw89/picture.h follows mediad/picture.h");
 
 struct wrap {
@@ -33,6 +33,7 @@ static void sync(struct wrap *w) {
 	w->pub.h = w->p->h;
 	w->pub.delay_ms = w->p->delay_ms;
 	w->pub.frame = w->p->frame;
+	w->pub.mem_peak = w->p->mem_peak;
 }
 
 bool fw89_picture_name(const char *name) {

@@ -3,7 +3,8 @@
  * The picture decoders on the host (mediad/picture.h), for test_pictures.py:
  *   pictool probe FILE                       format flags frames w h turns, or the error
  *   pictool decode FILE MAXW MAXH OUT.ppm [FRAMES] [BG]
- *                                            the copy (after FRAMES-1 pic_next calls) as PPM
+ *                                            the copy (after FRAMES-1 pic_next calls) as PPM;
+ *                                            prints its size, flags and the decode's peak heap
  *   pictool decode-mem FILE ...              the same through pic_open_mem on the file's bytes
  *   pictool cancel FILE                      cancels at the first progress call
  *   pictool fuzz FILE ITERATIONS SEED WORK   decodes mutated copies of FILE (written to WORK)
@@ -144,8 +145,9 @@ int main(int argc, char *argv[]) {
 		if (!ret)
 			ret = write_ppm(argv[5], p);
 		if (!ret)
-			printf("pictool: decoded %ux%u frame %u delay %u\n", (unsigned)p->w, (unsigned)p->h,
-			        (unsigned)p->frame, (unsigned)p->delay_ms);
+			printf("pictool: decoded %ux%u frame %u delay %u flags %u peak %u\n", (unsigned)p->w,
+			        (unsigned)p->h, (unsigned)p->frame, (unsigned)p->delay_ms,
+			        (unsigned)p->info.flags, (unsigned)p->mem_peak);
 		pic_close(p);
 		free(mem);
 		return ret ? fail(ret) : 0;

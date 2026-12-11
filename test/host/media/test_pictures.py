@@ -3,9 +3,11 @@
 """The picture decoders (services/mediad/src/picture, mediad/picture.h) through pictool, on
 pictures Pillow makes here: every format against Pillow's own decoding within a tolerance (the
 copy is RGB565; lossy formats and scaling differ a little more), the kinds of each format
-(interlaced, palette, alpha, 16-bit PNG; progressive JPEG; animated GIF; lossy, lossless and
-alpha WebP), scaling, damaged and cut-short files of each (an error, never a crash: pictool runs
-under ASan and UBSan), a short mutation fuzz, oversized pictures and cancelling.
+(interlaced, palette, alpha, 16-bit PNG; JPEG's kinds: progressive, arithmetic, CMYK, sampling,
+restart markers, Exif, MPF, a Siemens camera's layout, too large and its Exif preview; animated
+GIF; lossy, lossless and alpha WebP), scaling, damaged and cut-short files of each (an error,
+never a crash: pictool runs under ASan and UBSan), a short mutation fuzz, oversized pictures and
+cancelling.
 
 Environment: PICTOOL (the tool), FW89_MEDIA_WORK (a scratch directory).
 """
@@ -22,11 +24,12 @@ from PIL import Image
 
 PICTOOL = os.environ.get('PICTOOL', '')
 WORK = Path(os.environ.get('FW89_MEDIA_WORK', '/tmp')) / 'pictures'
+JPEGS = Path(__file__).resolve().parent / 'jpeg'  # make.py's
 
 # enum pic_format
 JPEG, PNG, GIF, WEBP, BMP, WBMP, TGA, PNM, ICO = range(1, 10)
-F_ANIMATED, F_PROGRESSIVE, F_INTERLACED, F_ALPHA, F_LOSSLESS, F_UNSUPPORTED = (
-    1, 2, 4, 8, 16, 32)
+F_ANIMATED, F_PROGRESSIVE, F_INTERLACED, F_ALPHA, F_LOSSLESS, F_UNSUPPORTED, F_PREVIEW = (
+    1, 2, 4, 8, 16, 32, 64)
 ENOENT, EINVAL, EFBIG, ENOTSUP, ECANCELED, EBADMSG = 2, 22, 27, 95, 125, 74
 
 
@@ -82,6 +85,145 @@ def over(im, bg=(255, 255, 255)):
     return np.clip(a[..., :3] * al + np.array(bg) * (1 - al) + 0.5, 0, 255).astype(np.uint8)
 
 
+def segments(data):
+    """A JPEG's segments before the scan: (marker, payload)."""
+    i, out = 2, []
+    while data[i + 1] != 0xDA:
+        n = struct.unpack('>H', data[i + 2:i + 4])[0]
+        out.append((data[i + 1], data[i + 4:i + 2 + n]))
+        i += 2 + n
+    return out
+
+
+def siemens_jpeg(im, orientation=1):
+    """im as a Siemens phone camera writes its photos (the S75/EL71 1.3 MP files): big-endian
+    Exif, an APP7 "<SIEMENS THUMBNAIL>" block, 4:2:0 with component IDs 0, 1, 2, and only one
+    Huffman table pair (DC 0, AC 0) that every component's scan uses. Pillow's standard tables
+    and the scan are coded here, since no encoder writes that."""
+    w, h = im.size
+    ref = io.BytesIO()
+    im.save(ref, 'JPEG', quality=85, subsampling=2)
+    segs = segments(ref.getvalue())
+    dqt = b''.join(p for m, p in segs if m == 0xDB)
+    q, at = {}, 0
+    while at < len(dqt):
+        q[dqt[at]] = np.frombuffer(dqt[at + 1:at + 65], np.uint8).astype(np.float64)
+        at += 65
+    dht = b''.join(p for m, p in segs if m == 0xC4)
+    tables, at = {}, 0
+    while at < len(dht):
+        bits = dht[at + 1:at + 17]
+        vals = dht[at + 17:at + 17 + sum(bits)]
+        code, codes, k = 0, {}, 0
+        for length in range(1, 17):
+            for _ in range(bits[length - 1]):
+                codes[vals[k]] = (code, length)
+                code, k = code + 1, k + 1
+            code <<= 1
+        tables[dht[at]] = (bits, vals, codes)
+        at += 17 + sum(bits)
+    dc, ac = tables[0x00], tables[0x10]
+
+    zz = np.array(sorted(range(64), key=lambda i: (i // 8 + i % 8,
+                                                   i // 8 if (i // 8 + i % 8) % 2 else i % 8)))
+    c = np.array([[np.sqrt((1 if k == 0 else 2) / 8) * np.cos((2 * n + 1) * k * np.pi / 16)
+                   for n in range(8)] for k in range(8)])
+
+    def blocks(plane, table):
+        ph, pw = plane.shape
+        b = plane.reshape(ph // 8, 8, pw // 8, 8).transpose(0, 2, 1, 3) - 128.0
+        b = np.einsum('ij,abjk,lk->abil', c, b, c).reshape(ph // 8, pw // 8, 64)[..., zz]
+        return np.round(b / q[table]).astype(np.int32)
+
+    a = np.asarray(im.convert('RGB')).astype(np.float64)
+    r, g, b_ = a[..., 0], a[..., 1], a[..., 2]
+    y = 0.299 * r + 0.587 * g + 0.114 * b_
+    cb = 128 - 0.168736 * r - 0.331264 * g + 0.5 * b_
+    cr = 128 + 0.5 * r - 0.418688 * g - 0.081312 * b_
+    sub = lambda p: p.reshape(h // 2, 2, w // 2, 2).mean(axis=(1, 3))
+    planes = blocks(y, 0), blocks(sub(cb), 1), blocks(sub(cr), 1)
+
+    out, acc, nacc = bytearray(), 0, 0
+
+    def put(code, length):
+        nonlocal acc, nacc
+        acc, nacc = acc << length | code, nacc + length
+        while nacc >= 8:
+            byte = acc >> (nacc - 8) & 0xFF
+            out.append(byte)
+            if byte == 0xFF:
+                out.append(0)
+            nacc -= 8
+        acc &= (1 << nacc) - 1
+
+    def value(v):
+        n = int(abs(v)).bit_length()
+        return n, (v if v >= 0 else v + (1 << n) - 1)
+
+    def block(coef, comp, prev):
+        n, bits = value(coef[0] - prev[comp])
+        prev[comp] = coef[0]
+        put(*dc[2][n])
+        if n:
+            put(bits, n)
+        run = 0
+        for v in coef[1:]:
+            if not v:
+                run += 1
+                continue
+            while run > 15:
+                put(*ac[2][0xF0])
+                run -= 16
+            n, bits = value(v)
+            put(*ac[2][run << 4 | n])
+            put(bits, n)
+            run = 0
+        if run:
+            put(*ac[2][0x00])
+
+    prev = [0, 0, 0]
+    for my in range(h // 16):
+        for mx in range(w // 16):
+            for dy, dx in ((0, 0), (0, 1), (1, 0), (1, 1)):
+                block(planes[0][my * 2 + dy, mx * 2 + dx], 0, prev)
+            block(planes[1][my, mx], 1, prev)
+            block(planes[2][my, mx], 2, prev)
+    if nacc:
+        put((1 << (8 - nacc)) - 1, 8 - nacc)
+
+    seg = lambda m, p: bytes((0xFF, m)) + struct.pack('>H', len(p) + 2) + p
+    ifd = struct.pack('>H', 1) + struct.pack('>HHIHH', 0x0112, 3, 1, orientation, 0) + b'\0' * 4
+    exif = b'Exif\0\0MM\0*' + struct.pack('>I', 8) + ifd
+    thumb = b'<SIEMENS THUMBNAIL>\x01  \x08\x02' + bytes(range(256)) * 8
+    sof = struct.pack('>BHHB', 8, h, w, 3) + bytes((0, 0x22, 0, 1, 0x11, 1, 2, 0x11, 1))
+    huff = lambda cls, t: seg(0xC4, bytes((cls,)) + bytes(t[0]) + bytes(t[1]))
+    return (b'\xFF\xD8' + seg(0xE1, exif) + seg(0xE7, thumb) +
+            b''.join(seg(0xDB, bytes((i,)) + q[i].astype(np.uint8).tobytes()) for i in (0, 1)) +
+            seg(0xC0, sof) + huff(0x00, dc) + huff(0x10, ac) +
+            seg(0xDA, bytes((3, 0, 0, 1, 0, 2, 0, 0, 63, 0))) + bytes(out) + b'\xFF\xD9')
+
+
+def exif(orientation=1, thumb=None, pad=0):
+    """A big-endian Exif APP1 payload: IFD0 with the orientation (and pad bytes of description),
+    IFD1 with a JPEG thumbnail."""
+    n0 = 2 if pad else 1
+    ifd0 = 8
+    data = ifd0 + 2 + n0 * 12 + 4
+    ifd1 = data + pad if thumb else 0
+    out = b'MM\0*' + struct.pack('>I', ifd0) + struct.pack('>H', n0)
+    out += struct.pack('>HHIHH', 0x0112, 3, 1, orientation, 0)
+    if pad:
+        out += struct.pack('>HHII', 0x010E, 2, pad, data)
+    out += struct.pack('>I', ifd1) + b'x' * max(pad - 1, 0) + (b'\0' if pad else b'')
+    if thumb:
+        at = ifd1 + 2 + 3 * 12 + 4
+        out += struct.pack('>H', 3) + struct.pack('>HHIHH', 0x0103, 3, 1, 6, 0)
+        out += struct.pack('>HHII', 0x0201, 4, 1, at)
+        out += struct.pack('>HHII', 0x0202, 4, 1, len(thumb))
+        out += struct.pack('>I', 0) + thumb
+    return b'Exif\0\0' + out
+
+
 def box(a, tw, th):
     """Pillow's box downscale of an RGB array."""
     return np.asarray(Image.fromarray(a, 'RGB').resize((tw, th), Image.BOX))
@@ -116,8 +258,11 @@ class Pictures(unittest.TestCase):
     def decode(self, p, maxw=10000, maxh=10000, frames=1, bg='ffffff'):
         out = self.path(p.name + '.ppm')
         r = self.run_tool('decode', p, maxw, maxh, out, frames, bg)
+        self.flags = self.peak = None
         if r.returncode:
             return int(r.stdout.split()[-1])
+        f = r.stdout.split()
+        self.flags, self.peak = int(f[f.index('flags') + 1]), int(f[f.index('peak') + 1])
         return np.asarray(Image.open(out).convert('RGB')).astype(np.int32)
 
     def close_to(self, got, want, mean_max, max_max=None, what=''):
@@ -212,13 +357,137 @@ class Pictures(unittest.TestCase):
                       what='progressive 1600 x 1200')
 
     def test_jpeg_exif_orientation(self):
-        ex = Image.Exif()
-        ex[0x0112] = 6
-        p = self.save(scene(32, 16), 'rotated.jpg', exif=ex.tobytes())
-        self.assertEqual(self.probe(p)['turns'], 1)
+        for v, turns in ((1, 0), (3, 2), (6, 1), (8, 3)):
+            with self.subTest(orientation=v):
+                ex = Image.Exif()
+                ex[0x0112] = v
+                p = self.save(scene(32, 16), f'rotated{v}.jpg', exif=ex.tobytes())
+                self.assertEqual(self.probe(p)['turns'], turns)
+                q = self.path(f'rotated{v}-be.jpg')
+                q.write_bytes(siemens_jpeg(smooth(64, 32), orientation=v))
+                self.assertEqual(self.probe(q)['turns'], turns)
+
+    def test_jpeg_kinds(self):
+        """make.py's files (libjpeg-turbo's cjpeg): arithmetic coding, 4:4:0 and 4:1:1, a restart
+        marker per MCU decode; 12-bit and lossless are refused as a kind not supported."""
+        for name in ('arith.jpg', 'arith-progressive.jpg', 'sample440.jpg', 'sample411.jpg',
+                     'restart.jpg'):
+            with self.subTest(name):
+                p = JPEGS / name
+                self.assertEqual(self.probe(p)['flags'] & F_UNSUPPORTED, 0)
+                self.close_to(self.decode(p), np.asarray(Image.open(p).convert('RGB')), 3.0,
+                              what=name)
+        for name in ('precision12.jpg', 'lossless.jpg'):
+            with self.subTest(name):
+                p = JPEGS / name
+                self.assertTrue(self.probe(p)['flags'] & F_UNSUPPORTED)
+                self.assertEqual(self.decode(p), -ENOTSUP)
+
+    def test_jpeg_cmyk(self):
+        """Adobe CMYK (stored inverted, as Photoshop writes it), converted."""
+        p = self.save(smooth(96, 64).convert('CMYK'), 'cmyk.jpg', quality=95)
+        a = np.asarray(Image.open(p)).astype(np.int32)
+        want = (255 - a[..., :3]) * (255 - a[..., 3:]) // 255
+        self.close_to(self.decode(p), want.astype(np.uint8), 2.0, what='CMYK')
+
+    def test_jpeg_restart_pillow(self):
+        p = self.save(scene(161, 97), 'restart-rows.jpg', quality=90, restart_marker_rows=1)
+        self.assertIn(b'\xff\xdd', p.read_bytes())
+        self.close_to(self.decode(p), np.asarray(Image.open(p).convert('RGB')), 3.0)
+
+    def test_jpeg_exif_large(self):
+        """A 64 KB Exif block with a thumbnail before the frame: the picture is decoded."""
+        thumb = io.BytesIO()
+        scene(160, 120, 5).save(thumb, 'JPEG', quality=70)
+        app1 = exif(6, thumb.getvalue(), 60000)
+        self.assertGreater(len(app1), 60000)
+        p = self.save(smooth(800, 600), 'exif64k.jpg', quality=85, exif=app1)
+        info = self.probe(p)
+        self.assertEqual((info['w'], info['h'], info['turns']), (800, 600, 1))
+        got = self.decode(p, 176, 176)
+        self.assertEqual(self.flags & F_PREVIEW, 0)
+        self.close_to(got, box(np.asarray(Image.open(p).convert('RGB')), 176, 132), 6.0)
+
+    def test_jpeg_mpf(self):
+        """MPF (a camera's .MPO, a phone's photo with a depth map): the first picture."""
+        p = self.path('mpf.jpg')
+        smooth(320, 240).save(p, 'MPO', save_all=True, append_images=[scene(320, 240, 9)],
+                              quality=90)
+        self.assertEqual(self.probe(p)['format'], JPEG)
+        self.close_to(self.decode(p), np.asarray(Image.open(p).convert('RGB')), 3.0)
+
+    def test_jpeg_large(self):
+        """12 MP and 48 MP baseline photos into the screen: scaled 1/8 while decoding, little
+        heap."""
+        for w, h in ((4000, 3000), (8000, 6000)):
+            with self.subTest(f'{w}x{h}'):
+                p = self.save(smooth(w, h), f'large-{w}.jpg', quality=85)
+                got = self.decode(p, 176, 176)
+                self.assertEqual(got.shape, (132, 176, 3))
+                want = box(np.asarray(Image.open(p).convert('RGB')), 176, 132)
+                self.close_to(got, want, 6.0, what=f'{w} x {h}')
+                self.assertLess(self.peak, 300 * 1024, f'peak {self.peak}')
+
+    def test_jpeg_progressive_too_large(self):
+        """A 12 MP progressive JPEG's coefficients (36 MB) are past PIC_JPEG_HEAP: its Exif
+        thumbnail is shown (F_PREVIEW), and without one it is too large."""
+        big = smooth(4000, 3000)
+        thumb = io.BytesIO()
+        big.resize((160, 120), Image.BOX).save(thumb, 'JPEG', quality=80)
+        p = self.save(big, 'prog12.jpg', quality=80, progressive=True,
+                      exif=exif(1, thumb.getvalue()))
+        got = self.decode(p, 176, 176)
+        self.assertTrue(self.flags & F_PREVIEW)
+        self.assertEqual(got.shape, (120, 160, 3))
+        self.close_to(got, np.asarray(Image.open(io.BytesIO(thumb.getvalue())).convert('RGB')),
+                      3.0, what='preview')
+        q = self.save(big, 'prog12-bare.jpg', quality=80, progressive=True)
+        self.assertEqual(self.decode(q, 176, 176), -EFBIG)
+        # 1.9 MP progressive fits: decoded itself.
+        r = self.save(smooth(1600, 1200), 'prog2.jpg', quality=85, progressive=True,
+                      exif=exif(1, thumb.getvalue()))
+        got = self.decode(r, 176, 176)
+        self.assertEqual(self.flags & F_PREVIEW, 0)
+        self.close_to(got, box(np.asarray(Image.open(r).convert('RGB')), 176, 132), 6.0)
+
+    def test_jpeg_damaged(self):
+        """Cut short or damaged inside the scan: what decoded is shown, the rest grey."""
+        p = self.save(smooth(320, 240), 'whole.jpg', quality=90)
+        data = p.read_bytes()
+        sos = data.index(b'\xff\xda')
+        cut = self.path('cut-scan.jpg')
+        cut.write_bytes(data[:sos + (len(data) - sos) // 2])
+        got = self.decode(cut)
+        self.assertEqual(got.shape, (240, 320, 3))
+        want = np.asarray(Image.open(p).convert('RGB'))
+        self.close_to(got[:64], want[:64], 3.0, what='rows before the cut')
+        self.assertLess(np.abs(got[-8:] - 128).mean(), 8, 'grey after the cut')
+        bad = bytearray(data)
+        for i in range(sos + 2000, sos + 2400, 7):
+            bad[i] ^= 0x5A
+        q = self.path('damaged-scan.jpg')
+        q.write_bytes(bytes(bad))
+        got = self.decode(q)
+        self.assertIsInstance(got, np.ndarray)
+        self.close_to(got[:16], want[:16], 3.0, what='rows before the damage')
+
+    def test_jpeg_siemens_camera(self):
+        """A Siemens camera's photo: one Huffman table pair for all three components (TJpgDec,
+        FW89's JPEG decoder before libjpeg-turbo, assumed a pair each for luma and chroma and
+        called these photos damaged), component IDs 0-2, an APP7 thumbnail block."""
+        im = smooth(1280, 1024)
+        p = self.path('siemens.jpg')
+        p.write_bytes(siemens_jpeg(im, orientation=6))
+        info = self.probe(p)
+        self.assertEqual((info['format'], info['w'], info['h'], info['turns']),
+                         (JPEG, 1280, 1024, 1))
+        want = np.asarray(Image.open(p).convert('RGB'))
+        self.close_to(self.decode(p), want, 3.0, what='Siemens 1280 x 1024')
+        self.close_to(self.decode(p, 176, 176), box(want, 176, 141), 6.0, what='Siemens 1/8')
 
     def test_jpeg_scaled(self):
-        """A large baseline JPEG to a small box: TJpgDec's 1/8 scaling, then the box filter."""
+        """A large baseline JPEG to a small box: libjpeg-turbo's 2/8 scale, then the box
+        filter."""
         p = self.save(smooth(1600, 1200), "photo.jpg", quality=85)
         got = self.decode(p, 176, 176)
         self.assertEqual(got.shape, (132, 176, 3))
@@ -415,11 +684,17 @@ class Pictures(unittest.TestCase):
         self.assertEqual(self.probe(t), -EINVAL)
         self.assertEqual(self.decode(t), -EINVAL)
 
+    def siemens(self):
+        p = self.path('cs.jpg')
+        p.write_bytes(siemens_jpeg(scene(64, 48, 7)))
+        return p
+
     def corpus(self):
         base = scene(64, 48, 7)
         out = [self.save(base, 'c.png'), png_adam7(self.path('ci.png'), base.convert('RGBA')),
                self.save(base, 'c.jpg', quality=80),
                self.save(base, 'cp.jpg', quality=80, progressive=True),
+               JPEGS / 'arith.jpg', self.siemens(),
                self.save(base.quantize(64), 'c.gif'), self.save(base, 'c.webp', quality=80),
                self.save(base, 'cl.webp', lossless=True), self.save(base, 'c.bmp'),
                self.save(base, 'c.tga', compression='tga_rle'), self.save(base, 'c.ppm'),
@@ -439,7 +714,8 @@ class Pictures(unittest.TestCase):
                     q = self.path('cut-' + p.name)
                     q.write_bytes(data[:cut])
                     got = self.decode(q, 176, 176)
-                    # Cut-short data is an error; a GIF may still show the frames it has.
+                    # Cut-short data is an error; a GIF may still show the frames it has, a JPEG
+                    # cut inside its scan the rows it has.
                     if not isinstance(got, np.ndarray):
                         self.assertIn(got, (-EBADMSG, -EINVAL, -ENOTSUP))
 

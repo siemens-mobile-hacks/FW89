@@ -1,12 +1,17 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
 """The picture viewer (apps/pictures, D76) in the emulator, opened from Files: the debug image
-and a 128 MiB FAT32 card with test/ui/pictures (make.py) in Pictures/, and in Other/ a JPEG
-named "photo" (no extension: Files knows it by its first bytes).
+and a 128 MiB FAT32 card with test/ui/pictures (make.py) in Pictures/, in Other/ a JPEG named
+"photo" (no extension: Files knows it by its first bytes), and in Camera/ photos as phones take
+them (CAMERA, made with test/host/media/test_pictures.py's helpers): a Siemens camera's 1.3 MP
+layout, one turned by its Exif orientation, a 12 MP baseline, a 1.9 MP progressive and a 12 MP
+progressive that only its Exif thumbnail can show.
 
-test/emu/pictures.walk runs against test/emu/<board>/goldens/pictures-*.png. Its "@settled"
-lines wait until the viewer's decode has ended ("fw89 pictures state" without "busy"), and
-"@state TEXT" wants TEXT in that line. An animation counts once its first frame is shown.
+test/emu/pictures.walk runs against test/emu/<board>/goldens/pictures-*.png. Its "@settled [S]"
+lines wait until the viewer's decode has ended ("fw89 pictures state" without "busy"; S seconds,
+60 by default), "@state TEXT" wants TEXT in that line (which also has the decode's time on the
+phone's clock and its peak heap), and "@heap" prints "fw89 heap". An animation counts once its
+first frame is shown.
 
   test/emu/pictures_test.py --board el71|s75 [--base FLASH] [--name N] [--no-build]
                             [--update-goldens]
@@ -24,6 +29,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(ROOT / 'test/fixtures/card'))
+sys.path.insert(0, str(ROOT / 'test/host/media'))
 import files_test  # noqa: E402
 import gen  # noqa: E402
 import uidemo  # noqa: E402
@@ -32,6 +38,25 @@ WALK = Path(__file__).resolve().parent / 'pictures.walk'
 PICTURES = ROOT / 'test/ui/pictures'
 CARD_MIB = 128  # FAT32 with 1 KiB clusters needs 65525 of them
 STATE = r'pictures: [^\n]*\n'
+
+
+def camera(top):
+    """Camera/: photos as phones' cameras take them."""
+    import io
+    from PIL import Image
+    from test_pictures import exif, siemens_jpeg, smooth, scene
+    d = top / 'Camera'
+    d.mkdir()
+    photo = smooth(1280, 1024)
+    (d / 'a-siemens.jpg').write_bytes(siemens_jpeg(photo))
+    (d / 'b-turned.jpg').write_bytes(siemens_jpeg(scene(640, 480, 4), orientation=6))
+    big = Image.blend(smooth(4000, 3000), scene(4000, 3000, 6), 0.25)
+    thumb = io.BytesIO()
+    big.resize((160, 120), Image.BOX).save(thumb, 'JPEG', quality=80)
+    big.save(d / 'c-12mp.jpg', quality=90, exif=exif(1, thumb.getvalue()))
+    smooth(1600, 1200).save(d / 'd-progressive.jpg', quality=90, progressive=True)
+    big.save(d / 'e-12mp-progressive.jpg', quality=90, progressive=True,
+             exif=exif(1, thumb.getvalue()))
 
 
 def make_card(out):
@@ -47,6 +72,7 @@ def make_card(out):
         top = Path(tmp)
         (top / 'Pictures').mkdir()
         (top / 'Other').mkdir()
+        camera(top)
         for p in sorted(PICTURES.iterdir()):
             if p.suffix != '.py':
                 shutil.copyfile(p, top / 'Pictures' / p.name)
@@ -54,7 +80,8 @@ def make_card(out):
         for p in [top, *top.rglob('*')]:
             os.utime(p, (files_test.DATE, files_test.DATE))
         files_test.mtools(['mcopy', '-s', '-m', '-i', gen.part_spec(out),
-                           str(top / 'Pictures'), str(top / 'Other'), '::'])
+                           str(top / 'Pictures'), str(top / 'Other'), str(top / 'Camera'),
+                           '::'])
 
 
 class Run(files_test.Run):
@@ -64,8 +91,14 @@ class Run(files_test.Run):
         return self.cmd('pictures state', STATE, 15) or ''
 
     def action(self, where, op, arg):
+        if op == 'heap':
+            out = self.cmd('heap', r'fw89: heap [^\n]*\n', 20) or ''
+            m = re.search(r'fw89: heap ([^\n]*)', out)
+            print(f'pictures_test: heap {m.group(1) if m else "?"}', flush=True)
+            return True
         if op == 'settled':
-            deadline = time.monotonic() + 60
+            wait = int(arg) if arg else 60
+            deadline = time.monotonic() + wait
             while time.monotonic() < deadline:
                 # An animation's job runs on (" busy") once its first frame is shown.
                 line = self.state()
@@ -73,7 +106,7 @@ class Run(files_test.Run):
                     time.sleep(1)  # the UI's next frame
                     return True
                 time.sleep(0.5)
-            return self.fail(where, 'the decode did not end within 60 s')
+            return self.fail(where, f'the decode did not end within {wait} s')
         if op == 'state':
             line = self.state()
             m = re.search(STATE, line)

@@ -3,13 +3,16 @@
  * Picture files for showing (the Pictures viewer, the wallpaper): JPEG, PNG, GIF (animated),
  * WebP, BMP, WBMP, TGA, PNM and ICO, decoded into a copy no larger than a box, as RGB565
  * (doc/mediad.md, "Pictures"). The decoders read the file in pieces and scale on the fly where
- * the format lets them (baseline JPEG with its 1/2..1/8 scaling, PNG that isn't interlaced, WBMP);
- * the others are decoded whole first, after a check that the memory is there. POSIX only; the
- * calls run on the caller's thread, which should not be the UI's for a large picture.
+ * the format lets them (JPEG with its 1/8..8/8 scaling, PNG that isn't interlaced, WBMP); the
+ * others are decoded whole first, after a check that the memory is there. A progressive JPEG
+ * needs its coefficients whole; when they don't fit, its Exif thumbnail stands in (PIC_F_PREVIEW).
+ * POSIX only; the calls run on the caller's thread, which should not be the UI's for a large
+ * picture.
  *
  * Errors are negative errno values: -ENOENT (no file), -EIO, -EINVAL (not a picture this knows),
- * -EBADMSG (damaged or cut short), -ENOTSUP (a kind of the format not decoded here: arithmetic or
- * lossless JPEG, animated WebP), -EFBIG (over the limits below), -ENOMEM, -ECANCELED.
+ * -EBADMSG (damaged or cut short before the picture starts; a JPEG damaged
+ * later keeps what decoded), -ENOTSUP (a kind of the format not decoded here: 12-bit, lossless or
+ * hierarchical JPEG, animated WebP), -EFBIG (over the limits below), -ENOMEM, -ECANCELED.
  */
 #ifndef FW89_MEDIAD_PICTURE_H
 #define FW89_MEDIAD_PICTURE_H
@@ -41,6 +44,9 @@ enum pic_format {
 #define PIC_F_ALPHA       0x08 /* can be transparent */
 #define PIC_F_LOSSLESS    0x10 /* WebP */
 #define PIC_F_UNSUPPORTED 0x20 /* a kind of the format pic_open refuses with -ENOTSUP */
+#define PIC_F_PREVIEW                                                      \
+	0x40 /* pic_open's copy: a JPEG too large to decode, shown by its Exif \
+	        thumbnail (the copy is the thumbnail's size at most) */
 
 /* Limits. A picture decoded row by row may have up to PIC_STREAM_MAX_PIXELS; one decoded whole up
    to PIC_WHOLE_MAX_PIXELS, and only while the heap has room for it beside PIC_RESERVE. */
@@ -77,6 +83,7 @@ struct pic {
 	uint32_t w, h;
 	uint32_t delay_ms; /* an animation's frame: how long it shows */
 	uint32_t frame;    /* its number, from 0 */
+	uint32_t mem_peak; /* JPEG: the heap the decode took at its peak, the copy included; else 0 */
 	void *priv;
 };
 

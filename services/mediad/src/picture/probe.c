@@ -15,35 +15,67 @@ static bool ext_is(const char *name, const char *ext) {
 	return dot && !strcasecmp(dot + 1, ext);
 }
 
-/* --- JPEG: the frame header (SOFn) gives the size and the kind, APP1's Exif the orientation --- */
+/* --- JPEG: the frame header (SOFn) gives the size and the kind, APP1's Exif the orientation and
+   the thumbnail --- */
 
-static void exif_orientation(const uint8_t *d, uint32_t n, struct pic_info *info) {
-	if (n < 14 || memcmp(d, "Exif\0\0", 6))
-		return;
-	d += 6;
-	n -= 6;
-	bool le = d[0] == 'I';
-	if ((le && memcmp(d, "II*\0", 4)) || (!le && memcmp(d, "MM\0*", 4)))
-		return;
-	uint32_t ifd = le ? pic_le32(d + 4) : pic_be32(d + 4);
-	if (ifd > n - 2)
-		return;
-	uint32_t count = le ? pic_le16(d + ifd) : pic_be16(d + ifd);
+struct tiff {
+	const uint8_t *d;
+	uint32_t n;
+	bool le;
+};
+
+static uint32_t t16(const struct tiff *t, uint32_t at) {
+	return t->le ? pic_le16(t->d + at) : pic_be16(t->d + at);
+}
+
+static uint32_t t32(const struct tiff *t, uint32_t at) {
+	return t->le ? pic_le32(t->d + at) : pic_be32(t->d + at);
+}
+
+/* The value of a short or long entry of the IFD at ifd, or -1. */
+static int64_t ifd_value(const struct tiff *t, uint32_t ifd, uint16_t tag) {
+	if (ifd > t->n - 2)
+		return -1;
+	uint32_t count = t16(t, ifd);
 	for (uint32_t i = 0; i < count; i++) {
 		uint32_t e = ifd + 2 + i * 12;
-		if (e + 12 > n)
-			return;
-		if ((le ? pic_le16(d + e) : pic_be16(d + e)) == 0x0112) {
-			static const uint8_t turns[9] = {0, 0, 0, 2, 0, 0, 1, 0, 3};
-			uint32_t v = le ? pic_le16(d + e + 8) : pic_be16(d + e + 8);
-			info->turns = v < 9 ? turns[v] : 0;
-			return;
-		}
+		if (e > t->n - 12)
+			return -1;
+		if (t16(t, e) == tag)
+			return t16(t, e + 2) == 3 ? (int64_t)t16(t, e + 8) : (int64_t)t32(t, e + 8);
+	}
+	return -1;
+}
+
+/* d: APP1's n bytes, at off in the file. */
+static void exif(
+        const uint8_t *d, uint32_t n, uint64_t off, struct pic_info *info, struct pic_extra *ex) {
+	if (n < 14 || memcmp(d, "Exif\0\0", 6))
+		return;
+	struct tiff t = {d + 6, n - 6, d[6] == 'I'};
+	if ((t.le && memcmp(t.d, "II*\0", 4)) || (!t.le && memcmp(t.d, "MM\0*", 4)))
+		return;
+	uint32_t ifd0 = t32(&t, 4);
+	int64_t v = ifd_value(&t, ifd0, 0x0112);
+	if (v >= 0) {
+		static const uint8_t turns[9] = {0, 0, 0, 2, 0, 0, 1, 0, 3};
+		info->turns = v < 9 ? turns[v] : 0;
+	}
+	if (ifd0 > t.n - 2 || ifd0 + 2 + t16(&t, ifd0) * 12u > t.n - 4)
+		return;
+	uint32_t ifd1 = t32(&t, ifd0 + 2 + t16(&t, ifd0) * 12u);
+	if (!ifd1)
+		return;
+	int64_t at = ifd_value(&t, ifd1, 0x0201), len = ifd_value(&t, ifd1, 0x0202);
+	if (at > 0 && len > 2 && at + len <= t.n && t.d[at] == 0xFF && t.d[at + 1] == 0xD8) {
+		ex->thumb_off = (uint32_t)(off + 6 + (uint64_t)at);
+		ex->thumb_len = (uint32_t)len;
 	}
 }
 
 static int probe_jpeg(struct pic_src *s, struct pic_info *info, struct pic_extra *ex) {
-	uint8_t seg[6 + 3 * 4];
+	uint8_t seg[6];
+	bool exif_seen = false;
 	info->format = PIC_JPEG;
 	psrc_seek(s, 2);
 	for (;;) {
@@ -65,37 +97,29 @@ static int probe_jpeg(struct pic_src *s, struct pic_info *info, struct pic_extra
 				return -EBADMSG;
 			info->h = pic_be16(seg + 1);
 			info->w = pic_be16(seg + 3);
-			unsigned nc = seg[5], hmax = 1, vmax = 1, sum = 0;
-			if (nc != 1 && nc != 3)
-				info->flags |= PIC_F_UNSUPPORTED;
-			for (unsigned i = 0; i < nc && i < 4; i++) {
-				uint8_t comp[3];
-				if (psrc_read(s, comp, 3) != 3)
-					return -EBADMSG;
-				unsigned hs = comp[1] >> 4, vs = comp[1] & 15;
-				hmax = hs > hmax ? hs : hmax;
-				vmax = vs > vmax ? vs : vmax;
-				sum += hs * vs;
-			}
-			ex->spp4 = (uint8_t)(sum * 4 / (hmax * vmax) ? sum * 4 / (hmax * vmax) : 12);
-			if (c == 0xC2)
+			/* libjpeg-turbo as FW89 builds it: 8-bit sequential or progressive, Huffman or
+			   arithmetic; no lossless (SOF3, 11) or hierarchical (SOF5-7, 13-15). */
+			if (c == 0xC2 || c == 0xCA)
 				info->flags |= PIC_F_PROGRESSIVE;
-			else if (c != 0xC0 && c != 0xC1)
+			else if (c != 0xC0 && c != 0xC1 && c != 0xC9)
 				info->flags |= PIC_F_UNSUPPORTED;
-			if (seg[0] != 8)
+			if (seg[0] != 8 || (seg[5] != 1 && seg[5] != 3 && seg[5] != 4))
 				info->flags |= PIC_F_UNSUPPORTED;
 			return info->w && info->h ? 0 : -EBADMSG;
 		}
-		if (c == 0xE1 && len >= 14) {
-			/* Exif's IFD0 is at its start: 4 KiB is plenty. */
-			uint32_t n = len < 4096 ? len : 4096;
-			uint8_t *d = malloc(n);
-			if (d && psrc_read(s, d, n) == n)
-				exif_orientation(d, n, info);
-			else
-				n = 0;
+		if (c == 0xE1 && len >= 14 && !exif_seen) {
+			/* Exif: the first APP1 that is, read whole (64 KiB at most). */
+			uint64_t off = psrc_tell(s);
+			uint8_t *d = malloc(len);
+			if (d && psrc_read(s, d, len) == len) {
+				exif_seen = !memcmp(d, "Exif\0\0", 6);
+				exif(d, len, off, info, ex);
+				len = 0;
+			} else if (!psrc_seek(s, off)) {
+				free(d);
+				return -EBADMSG;
+			}
 			free(d);
-			len -= n;
 		}
 		if (!psrc_skip(s, len))
 			return -EBADMSG;

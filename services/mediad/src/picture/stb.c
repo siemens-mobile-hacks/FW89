@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * stb_image's decoders: progressive JPEG (and the baseline kinds TJpgDec refuses), BMP, TGA, PNM
- * and the BMP entries of ICO files, each decoded whole and then scaled; GIF a frame at a time,
+ * stb_image's decoders: BMP, TGA, PNM and the BMP entries of ICO files, each decoded whole and
+ * then scaled; GIF a frame at a time,
  * through stb_image's own frame decoder (stbi__gif_load_next, reachable because the
  * implementation is compiled here), so that an animation needs only its canvas and the frame it
  * restores to.
@@ -19,7 +19,6 @@
 #define STBI_NO_SIMD
 #define STBI_NO_FAILURE_STRINGS
 #define STBI_NO_THREAD_LOCALS
-#define STBI_ONLY_JPEG
 #define STBI_ONLY_GIF
 #define STBI_ONLY_BMP
 #define STBI_ONLY_TGA
@@ -117,11 +116,6 @@ static int rewind_ctx(struct sctx *c, const struct pic_job *j) {
 /* The heap a whole decoding takes at its peak, roughly. */
 static uint64_t need(const struct pic_job *j, int comp) {
 	uint64_t px = (uint64_t)j->info.w * j->info.h;
-	if (j->info.format == PIC_JPEG) {
-		uint64_t samples = px * (j->ex.spp4 ? j->ex.spp4 : 12) / 4;
-		/* Progressive: every coefficient (2 bytes a sample) and the planes; then RGB. */
-		return (j->info.flags & PIC_F_PROGRESSIVE ? samples * 3 : samples) + px * 3 + 65536;
-	}
 	return px * (uint64_t)(comp == 2 || comp == 4 ? 4 : 3) * 2 + 65536;
 }
 

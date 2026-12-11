@@ -11,7 +11,7 @@ services/mediad/
   include/mediad/         index.h (file format + reader), thumbs.h (pack + reader),
                           msg.h (bus messages), mediad.h (the core's API)
   src/                    scan, index builder, thumbnails, playlists, queue, request handler
-third_party/tjpgd, third_party/lodepng   cover decoders (vendored, see below)
+third_party/libjpeg-turbo, third_party/lodepng   cover decoders (vendored, see below)
 test/fixtures/media/gen.py               generated fixtures (tags, covers, a synthetic card)
 test/host/media/          tagdump, tagfuzz, mediatool, test_mediad and their Python tests
 ```
@@ -135,8 +135,10 @@ at a low priority.
 A pack made for other sizes is deleted when mediad starts.
 
 **Decoding:**
-- **JPEG:** TJpgDec, with a 5 KiB work pool. It decodes at the largest 1/2, 1/4 or 1/8 scale that
-  is still at least the player size, so a 2000×2000 cover decodes at 250×250.
+- **JPEG:** libjpeg-turbo (`third_party/libjpeg-turbo`, its heap through mediad's counted
+  allocator). It decodes at the smallest of its M/8 scales whose crop still covers the player
+  size, so a 2000×2000 cover decodes at 250×250. A progressive cover's coefficients must fit in
+  1.5 MiB (about 700×700 at 4:2:0) with 1.5 MiB of the heap to spare; CMYK covers are left out.
 - **PNG:** lodepng needs the whole file and the whole image in memory. mediad first checks the
   size in the IHDR chunk (the first 24 bytes) against `thumb_png_max_pixels` (default 256×256),
   then reads the file into one buffer of its known size.
@@ -147,8 +149,7 @@ A pack made for other sizes is deleted when mediad starts.
 - **Scaling:** pixels are area-averaged into a centre-cropped grid of the player size (16-bit
   sums), then box-filtered down to the two smaller sizes. A source smaller than a size is
   enlarged by nearest neighbour.
-- **Refused:** progressive JPEG (TJpgDec can't decode it) and over-limit images. Their tracks
-  have no cover.
+- **Refused:** over-limit images. Their tracks have no cover.
 
 **Fitting a picture to a screen** (`mediad/image.h`, T6.1): `mdi_fit_file(path, w, h, bg, out)`
 decodes a JPEG or PNG with the same code into a w×h RGB565 buffer, centre-cropped to the screen's
@@ -158,25 +159,24 @@ limits are its own: files up to 4 MiB; a JPEG is decoded at the smallest 1/1–1
 covers the screen, and that must be at most 2048×2048 pixels (a 4000×3000 photo decodes at
 500×375); PNG up to 800×800 (lodepng holds the whole image, about 5 MiB for the
 largest RGBA one). `mediatool fit` and `test_library.Fit` check the crop on the host. What these
-decoders refuse (other formats, progressive JPEGs, larger PNGs) goes to the picture decoders
-below, decoded to the cover size, then cropped the same way.
+decoders refuse (other formats, larger progressive or CMYK JPEGs, larger PNGs) goes to the
+picture decoders below, decoded to the cover size, then cropped the same way.
 
 **Budget:** `thumb_pack_budget` (default 4 MiB). Past it, new covers are stored without the
 player size (`mask` 3); the player can then decode that one cover live.
 
 ### Why not LVGL's bundled decoders
 
-The architecture names LVGL's TJpgDec and lodepng. mediad vendors standalone copies of the same
-two libraries instead:
+The architecture names LVGL's TJpgDec and lodepng. mediad vendors its own decoders instead:
 
 1. `services/` may not include LVGL (layering, architecture §2).
 2. LVGL builds its TJpgDec with `JD_USE_SCALE 0`, but scaled decoding is what keeps big covers
-   cheap.
+   cheap. (mediad's own TJpgDec R0.03 gave way to libjpeg-turbo in D76's amendment.)
 3. LVGL's lodepng is rewired to `lv_malloc`, `lv_fs` and `lv_draw_buf`.
 
 The pack holds RGB565, so the UI needs neither decoder: if LVGL's copies stay disabled, nothing
-is duplicated in the image. Code size with `arm-none-eabi-gcc -Os -mcpu=arm926ej-s`: TJpgDec
-6.2 KB, lodepng's decoder 34.7 KB. This is a proposed decision (T5.3 report).
+is duplicated in the image. lodepng's decoder is 34.7 KB (`arm-none-eabi-gcc -Os
+-mcpu=arm926ej-s`); libjpeg-turbo's size is under "Pictures".
 
 ## Pictures (`mediad/picture.h`, D76)
 
@@ -187,8 +187,8 @@ them. They run on the caller's thread; a progress callback (0-1000) can cancel.
 
 | Format | Decoder | Licence | Code (EL71, linked) | Kinds |
 |---|---|---|---|---|
-| JPEG, baseline | TJpgDec (already in the image) | ChaN's permissive licence | 4.5 KB + 0.6 KB glue | scaled 1/2-1/8 while decoding, strips of MCU rows; Exif orientation |
-| JPEG, progressive and the rest | stb_image 2.34 | MIT or public domain | 18.9 KB with BMP, TGA, PNM, GIF | whole |
+| JPEG | libjpeg-turbo 3.2.1, its decoder (D76's amendment) | IJG | ARM code, the image +87 KB net (TJpgDec and stb's JPEG gone) | baseline, extended and progressive, Huffman and arithmetic coded, any sampling, restart markers, greyscale, YCbCr, RGB, CMYK and Adobe's inverted CMYK; scaled to the smallest M/8 (1/8-8/8) that covers the box while decoding; Exif orientation. Not 12-bit, lossless or hierarchical JPEG |
+| GIF, BMP, TGA, PNM | stb_image 2.34 | MIT or public domain | 18.9 KB less its JPEG | whole |
 | PNG | FW89's own on miniz 3.1.2's tinfl | MIT | 3.0 KB + 4.2 KB | every colour type and depth, tRNS, rows streamed; Adam7 whole |
 | GIF | stb_image | | (above) | frames, transparency, disposal; animated |
 | WebP | SimpleWebP | BSD-3-Clause | 25.8 KB | lossy (via its YUV planes), lossless, alpha; not animated |
@@ -205,12 +205,25 @@ decoders (baseline JPEG, PNG, WBMP) or over 4 MP for those that hold the whole p
 allocate it plus 1.5 MiB: else -ENOMEM, "Not enough memory". A file that ends early or is
 damaged: -EBADMSG.
 
+**JPEG** goes through libjpeg-turbo's memory manager, which FW89's hooks
+(`third_party/libjpeg-turbo/fw89`) hold to `PIC_JPEG_HEAP` (16 MiB) a decode: a baseline photo
+of any size needs only its MCU rows (under 150 KB for 48 MP into a phone's screen), a
+progressive one every coefficient (2 bytes a sample, about 3 bytes a pixel at 4:2:0), which
+must also leave 1.5 MiB of the heap free. A progressive photo past either shows its Exif
+thumbnail instead, decoded the same way and marked `PIC_F_PREVIEW` (the viewer's toast *Too
+large to show: its preview instead*); without one: -EFBIG. Errors never abort: the error
+manager returns through `__builtin_longjmp`, warnings (corrupt data the decoder gets past)
+don't fail the decode, and data that ends or breaks after some rows have been decoded leaves
+them shown, the rest grey. `pic.mem_peak` is the decode's peak heap; the viewer's
+`fw89 pictures state` prints it with the decode's time.
+
 **Memory** (the peak heap of `pic_open` on the host, x86-64, for a box of 240 and of 1024):
 
 | Picture | Peak at 240 | Peak at 1024 |
 |---|---|---|
-| JPEG baseline 4000x3000 | 99 KB | 1.5 MB |
-| JPEG progressive 2000x1500 (4:2:0) | 13.0 MB | 14.4 MB |
+| JPEG baseline 4000x3000 | 119 KB | 1.6 MB |
+| JPEG progressive 1280x1024 (4:2:0) | 4.0 MB | 5.6 MB |
+| JPEG progressive 2000x1500 (4:2:0) | 8.9 MB | 10.4 MB |
 | PNG RGB 4000x3000 | 189 KB | 1.6 MB |
 | PNG RGBA 2000x2000 | 174 KB | 2.1 MB |
 | WebP lossy 2000x1500 | 7.3 MB | 8.7 MB |
@@ -220,23 +233,28 @@ damaged: -EBADMSG.
 | TGA 1000x1000 | 3.0 MB | 4.8 MB |
 
 The streaming decoders need little beyond the copy; the whole ones need the picture (stb: 3-4
-bytes a pixel; progressive JPEG: every coefficient as well; lossy WebP: 1.5 bytes a pixel of
-planes). On a phone a progressive JPEG or a WebP of a few megapixels is refused with "Not enough
-memory" rather than failing half way.
+bytes a pixel; progressive JPEG: its coefficients; lossy WebP: 1.5 bytes a pixel of planes). On
+a phone a WebP of a few megapixels is refused with "Not enough memory" rather than failing half
+way, and a progressive JPEG past about 4 MP shows its Exif thumbnail (above).
 
 **Security:** each library is the latest release with its known CVEs fixed (PROVENANCE);
 `stb_image` is built with `STBI_MAX_DIMENSIONS` at the cap; the units with IDCTs build with
 `-fwrapv`, since damaged data overflows their `int` arithmetic before the result is clamped.
-`test_pictures.py` runs a mutation fuzz (`FW89_PICTURE_FUZZ=N`, 3000 runs of 13 files clean
-under ASan and UBSan). It found two upstream bugs, patched in `third_party/` and noted there:
-SimpleWebP read past its input buffer at the end of a file, and stb_image 2.34 refuses some
-valid progressive JPEGs (its commit 3f9200a, reverted).
+`test_pictures.py` runs a mutation fuzz (`FW89_PICTURE_FUZZ=N`; 3000 runs of each of its 15
+files clean under ASan and UBSan, four of them JPEGs: baseline, progressive, arithmetic and a
+Siemens camera's layout). It found two upstream bugs, patched in `third_party/` and noted
+there: SimpleWebP read past its input buffer at the end of a file, and stb_image 2.34 refuses
+some valid progressive JPEGs (its commit 3f9200a, reverted; stb's JPEG is no longer compiled).
 
 **Tests** (`test/host/media`): `pictool` decodes, and `test_pictures.py` compares every format
-and kind with Pillow, cut-short files, oversized headers, cancelling and the fuzz;
-`test_library.py`'s Fit covers the wallpaper's fallback. The viewer: `test/ui/pictures.walk` on
-the host (`ui.pictures.<board>`) and `test/emu/pictures_test.py` in the emulator (EL71, opened
-from Files on a card, by extension and by the first bytes).
+and kind with Pillow, cut-short files, oversized headers, cancelling and the fuzz; for JPEG also
+every Exif orientation (both byte orders), arithmetic coding, 4:4:0 and 4:1:1, restart markers,
+CMYK, 64 KB Exif blocks, MPF, 12 and 48 MP photos, the progressive preview, and a generated file
+with a Siemens camera's layout (`jpeg/make.py` makes the kinds Pillow can't). `test_library.py`'s
+Fit covers the wallpaper's fallback. The viewer: `test/ui/pictures.walk` on the host
+(`ui.pictures.<board>`) and `test/emu/pictures_test.py` in the emulator (EL71 and S75, opened
+from Files on a card, by extension and by the first bytes, and Camera/'s photos with their
+decode times).
 
 **Thumbnails** in Files would need a decode of every picture in a folder (seconds for a large
 photo on the phone) and a cache like `thumbs.pack` (2.6 KB a picture at the EL71's 36x36): not
@@ -323,7 +341,7 @@ both decoders. Stacks and static data are not included.
 | Index file size | 559 KB (5,000 synthetic tracks), 608 KB (5,000-track generated card) |
 | Pack | 40,780 bytes per cover at the regular density (36², 52² and 128² RGB565 plus a 12-byte record header), 8,820 at the compact one; 128 distinct covers = 4.4 MB (the budget dropped the player size of the last ones) |
 | Full scan, host, ASan build | 1,001 files in 100 ms; 5,001 files in 362 ms (tmpfs, small files) |
-| Cover decode peak (`mediatool cover`, the 40 KiB output included) | JPEG: 144 KB for any size (2000×2000 included). PNG: 348 KB for 200×200 RGB, 796 KB for a worst-case 256×256 RGBA; a larger PNG is refused after 24 bytes |
+| Cover decode peak (`mediatool cover`, the 40 KiB output included) | JPEG: 164 KB for 2000×2000 and 166 KB for 4000×3000 baseline (any size: libjpeg-turbo keeps MCU rows), 956 KB for a 500×500 progressive one (its coefficients). PNG: 348 KB for 200×200 RGB, 796 KB for a worst-case 256×256 RGBA; a larger PNG is refused after 24 bytes |
 
 The emulator scan time of 1,000 files on a card image waits for T3.4.
 

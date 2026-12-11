@@ -505,6 +505,9 @@ kind_interlaced = "чересстрочный"
 kind_lossless = "без потерь"
 kind_lossy = "с потерями"
 kind_animated = "анимация"
+preview = "Слишком большая: показано превью"
+shown = "Показано"
+shown_preview = "Превью"
 
 [video]
 name = "Видео"

@@ -736,7 +736,8 @@ the default would link newlib's libm, whose header the userland can't see.
   `fw89_app()` call and links the apps into the UI; the host UI tests do the same. `apps/uidemo`
   calls it in debug builds only.
 - **Third-party code:** `third_party/<name>/` with its own target (see `services/mediad` for
-  lodepng and tjpgd); for ARM code, add the target to `FW89_ARM_CODE`.
+  lodepng, and `third_party/libjpeg-turbo/fw89_jpeg.cmake`, which two services include); for ARM
+  code, add the target to `FW89_ARM_CODE`.
 - **T5.1's decoders:** when `third_party/codecs/CMakeLists.txt` exists it is added before the
   layers and all its targets are compiled as ARM, at `-O2 -fwrapv` in release and debug
   (`FW89_CODEC_FLAGS`). pvmp3 and PV aacdec are C++, so CMake enables C++ for them

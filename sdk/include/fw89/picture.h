@@ -8,8 +8,9 @@
  * Call it from the app's own thread (pthreads) and hand the result to the UI thread.
  *
  * Errors are negative errno values: -ENOENT, -EIO, -EINVAL (not a picture), -EBADMSG (damaged or
- * cut short), -ENOTSUP (a kind of the format that isn't decoded: arithmetic-coded JPEG, animated
- * WebP, PNM P1-P4, RLE BMP), -EFBIG (too large to decode), -ENOMEM (no room in memory now),
+ * cut short; a JPEG damaged inside its picture keeps what decoded, the rest grey), -ENOTSUP (a
+ * kind of the format that isn't decoded: 12-bit, lossless or hierarchical JPEG, animated WebP,
+ * PNM P1-P4, RLE BMP), -EFBIG (too large to decode), -ENOMEM (no room in memory now),
  * -ECANCELED.
  */
 #pragma once
@@ -37,6 +38,9 @@ enum fw89_picture_format {
 #define FW89_PICTURE_ALPHA       0x08 /* may be transparent */
 #define FW89_PICTURE_LOSSLESS    0x10 /* WebP */
 #define FW89_PICTURE_UNSUPPORTED 0x20 /* fw89_picture_open refuses it with -ENOTSUP */
+/* fw89_picture_open's copy only: a JPEG too large to decode (a progressive one whose coefficients
+   don't fit in memory), shown by the thumbnail in its Exif; the copy is at most its size. */
+#define FW89_PICTURE_PREVIEW 0x40
 
 struct fw89_picture_info {
 	uint8_t format; /* enum fw89_picture_format */
@@ -68,6 +72,8 @@ struct fw89_picture {
 	uint32_t w, h;
 	uint32_t delay_ms; /* an animation's frame: how long it shows */
 	uint32_t frame;    /* its number, from 0 */
+	/* 0.25: the heap the decode took at its peak, the copy included (JPEG; 0 for the others). */
+	uint32_t mem_peak;
 };
 
 /* Decodes the first frame. *out is NULL on errors. */

@@ -767,7 +767,7 @@ def gen_covers(root):
     # Half-transparent over a white background.
     add("alpha.png", png(img), "ok",
         tuple(tuple((c * 128 + 255 * 127 + 127) // 255 for c in q) for q in quad), 0xFFFFFF)
-    add("progressive.jpg", jpeg(quad_image((64, 64)), progressive=True), "decode")
+    add("progressive.jpg", jpeg(quad_image((64, 64)), progressive=True), "ok")
     add("huge.png", png(Image.new("RGB", (1024, 1024), (9, 9, 9))), "too_big")
     add("truncated.jpg", jpeg(quad_image((300, 300)))[:600], "decode")
     add("truncated.png", png(quad_image((200, 200)))[:300], "decode")

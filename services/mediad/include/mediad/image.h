@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * Pictures other than covers (the idle screen's wallpaper): the cover decoders of
- * services/mediad (TJpgDec, lodepng; doc/mediad.md) fitting a JPEG or PNG file to a rectangle.
+ * services/mediad (libjpeg-turbo, lodepng; doc/mediad.md) fitting a JPEG or PNG file to a rectangle.
  * Runs on the caller's thread; the memory it takes is counted with mediad's (mediad_mem_stats).
  */
 #ifndef FW89_MEDIAD_IMAGE_H

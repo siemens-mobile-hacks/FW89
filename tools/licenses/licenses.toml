@@ -71,10 +71,10 @@ license = "MIT"
 files = ["third_party/sieffs/LICENSE"]
 
 [[component]]
-row = "TJpgDec"
-name = "TJpgDec"
-license = "ChaN"
-files = ["third_party/tjpgd/LICENSE.txt"]
+row = "libjpeg-turbo"
+name = "libjpeg-turbo"
+license = "IJG"
+files = ["third_party/libjpeg-turbo/README.ijg", "third_party/libjpeg-turbo/LICENSE.md"]
 
 [[component]]
 row = "lodepng"

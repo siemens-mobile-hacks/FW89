@@ -2,63 +2,62 @@
 #include "jpeg.h"
 
 #include <stdlib.h>
-#include <string.h>
-#include "tjpgd.h"
 
-#define POOL 8192 /* tjpgd's work area: its tables and one MCU */
+#include "fw89_jpeg.h"
 
-struct src {
-	const uint8_t *d;
-	size_t len, pos;
-	uint32_t *out;
-	int w, h;
+/* The heap one decode may take beside the pixels (a progressive JPEG's coefficients). */
+#define HEAP    (4u * 1024u * 1024u)
+#define RESERVE (512u * 1024u)
+
+/* One decode, on the heap: what the error path reads after the longjmp is never a local. */
+struct jdec {
+	struct jpeg_decompress_struct ci;
+	struct fw89_jpeg_err e;
+	uint8_t *row;
 };
 
-static size_t in(JDEC *jd, uint8_t *buf, size_t n) {
-	struct src *s = jd->device;
-
-	if (n > s->len - s->pos)
-		n = s->len - s->pos;
-	if (buf)
-		memcpy(buf, s->d + s->pos, n);
-	s->pos += n;
-	return n;
-}
-
-static int out(JDEC *jd, void *bitmap, JRECT *r) {
-	struct src *s = jd->device;
-	const uint8_t *p = bitmap;
-
-	for (int y = r->top; y <= r->bottom; y++)
-		for (int x = r->left; x <= r->right; x++, p += 3)
-			if (x < s->w && y < s->h)
-				s->out[(size_t)y * (size_t)s->w + (size_t)x] =
-				        0xFF000000u | (uint32_t)p[0] << 16 | (uint32_t)p[1] << 8 | p[2];
-	return 1;
-}
-
 int java_jpeg_decode(const uint8_t *data, size_t len, uint32_t *pixels, int *w, int *h) {
-	struct src s = {.d = data, .len = len, .out = pixels};
-	JDEC jd;
-	void *pool;
-	int ret = -1;
+	struct jdec *d;
+	volatile int ret = -1;
 
 	if (len < 4 || data[0] != 0xFF || data[1] != 0xD8)
 		return -1;
-	pool = malloc(POOL);
-	if (!pool)
+	if (!(d = calloc(1, sizeof(*d))))
 		return -1;
-	if (jd_prepare(&jd, in, pool, POOL, &s) == JDR_OK && jd.width > 0 && jd.height > 0) {
-		if (!pixels) {
-			*w = jd.width;
-			*h = jd.height;
-			ret = 0;
-		} else if (*w == jd.width && *h == jd.height) {
-			s.w = *w;
-			s.h = *h;
-			ret = jd_decomp(&jd, out, 0) == JDR_OK ? 0 : -1;
-		}
+	d->ci.err = fw89_jpeg_err(&d->e, HEAP, RESERVE);
+	if (fw89_jpeg_setjmp(&d->e)) {
+		ret = -1;
+		goto out;
 	}
-	free(pool);
+	jpeg_create_decompress(&d->ci);
+	jpeg_mem_src(&d->ci, data, (unsigned long)len);
+	jpeg_read_header(&d->ci, TRUE);
+	if (d->ci.jpeg_color_space == JCS_CMYK || d->ci.jpeg_color_space == JCS_YCCK)
+		goto out;
+	if (!pixels) {
+		*w = (int)d->ci.image_width;
+		*h = (int)d->ci.image_height;
+		ret = 0;
+		goto out;
+	}
+	if ((int)d->ci.image_width != *w || (int)d->ci.image_height != *h)
+		goto out;
+	d->ci.out_color_space = JCS_RGB;
+	jpeg_start_decompress(&d->ci);
+	if (!(d->row = malloc((size_t)*w * 3)))
+		goto out;
+	while (d->ci.output_scanline < d->ci.output_height) {
+		uint32_t *o = pixels + (size_t)d->ci.output_scanline * (size_t)*w;
+		JSAMPROW r = d->row;
+		jpeg_read_scanlines(&d->ci, &r, 1);
+		for (int x = 0; x < *w; x++)
+			o[x] = 0xFF000000u | (uint32_t)r[x * 3] << 16 | (uint32_t)r[x * 3 + 1] << 8 |
+			       r[x * 3 + 2];
+	}
+	ret = 0;
+out:
+	jpeg_destroy_decompress(&d->ci);
+	free(d->row);
+	free(d);
 	return ret;
 }

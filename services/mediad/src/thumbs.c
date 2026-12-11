@@ -11,10 +11,12 @@
 #include "mediad/image.h"
 #include "mediad/picture.h"
 #include "lodepng.h"
+#include "fw89_jpeg.h"
 #include "safefile/safefile.h"
-#include "tjpgd.h"
 
-#define JPEG_POOL 5120
+/* The heap a cover's JPEG decode may take: a progressive one's coefficients up to about
+   700 x 700 (4:2:0). */
+#define JPEG_HEAP (1536u * 1024u)
 /* A bucket of the accumulator sums at most 16 x 16 pixels of 8 bits in a uint16_t. */
 #define MAX_BUCKET_EDGE 16
 
@@ -161,43 +163,61 @@ static void finish(const struct md_thumb_cfg *cfg, struct acc *a, uint16_t *out)
 	}
 }
 
-/* JPEG */
+/* JPEG: libjpeg-turbo (fw89_jpeg.h), at the smallest of its M/8 scales whose crop still covers
+   the target, through mediad's counted allocator. */
 
 struct jctx {
+	struct jpeg_source_mgr pub;
 	md_read_fn read;
 	void *ctx;
-	struct acc acc;
 	bool failed;
+	uint8_t buf[1024];
 };
 
-static size_t j_in(JDEC *jd, uint8_t *buf, size_t n) {
-	struct jctx *j = jd->device;
-	uint8_t skip[256];
-	size_t done = 0;
+/* One decode, on the heap: what the error path reads after the longjmp is never a local. */
+struct jdec {
+	struct jpeg_decompress_struct ci;
+	struct fw89_jpeg_err e;
+	struct jctx src;
+	uint8_t *row;
+};
 
-	while (done < n) {
-		size_t k = n - done;
-		uint8_t *dst = buf ? buf + done : skip;
-		if (!buf && k > sizeof(skip))
-			k = sizeof(skip);
-		long r = j->read(j->ctx, dst, k);
-		if (r <= 0) {
-			j->failed = r < 0;
-			break;
-		}
-		done += (size_t)r;
-	}
-	return done;
+static void j_init(j_decompress_ptr ci) {
+	(void)ci;
 }
 
-static int j_out(JDEC *jd, void *bitmap, JRECT *rect) {
-	struct jctx *j = jd->device;
-	const uint8_t *p = bitmap;
+static boolean j_fill(j_decompress_ptr ci) {
+	struct jctx *j = (struct jctx *)ci->src;
+	long r = j->read(j->ctx, j->buf, sizeof(j->buf));
+	if (r < 0) {
+		j->failed = true;
+		fw89_jpeg_fail((j_common_ptr)ci, JERR_INPUT_EOF);
+	}
+	if (r == 0) {
+		WARNMS(ci, JWRN_JPEG_EOF);
+		j->buf[0] = 0xFF;
+		j->buf[1] = JPEG_EOI;
+		r = 2;
+	}
+	j->pub.next_input_byte = j->buf;
+	j->pub.bytes_in_buffer = (size_t)r;
+	return TRUE;
+}
 
-	for (uint32_t y = rect->top; y <= rect->bottom; y++)
-		for (uint32_t x = rect->left; x <= rect->right; x++, p += 3)
-			acc_put(&j->acc, x, y, p);
-	return 1;
+static void j_skip(j_decompress_ptr ci, long n) {
+	struct jctx *j = (struct jctx *)ci->src;
+	while (n > (long)j->pub.bytes_in_buffer) {
+		n -= (long)j->pub.bytes_in_buffer;
+		j_fill(ci);
+	}
+	if (n > 0) {
+		j->pub.next_input_byte += n;
+		j->pub.bytes_in_buffer -= (size_t)n;
+	}
+}
+
+static void j_term(j_decompress_ptr ci) {
+	(void)ci;
 }
 
 /* The crop of a w x h picture is at least tw x th. */
@@ -209,41 +229,69 @@ static bool covers(uint32_t w, uint32_t h, uint32_t tw, uint32_t th) {
 
 static int decode_jpeg(const struct md_thumb_cfg *cfg, uint32_t tw, uint32_t th, md_read_fn read,
         void *ctx, struct acc *a) {
-	struct jctx j;
-	JDEC jd;
-	void *pool = md_alloc(JPEG_POOL);
-	uint8_t scale = 0;
-	int ret;
-
-	memset(&j, 0, sizeof(j));
-	j.read = read;
-	j.ctx = ctx;
-	if (!pool)
+	struct jdec *d = md_calloc(1, sizeof(*d));
+	volatile int ret = MDT_OK;
+	if (!d)
 		return MDT_ERR_NOMEM;
-	if (jd_prepare(&jd, j_in, pool, JPEG_POOL, &j) != JDR_OK) {
-		md_free(pool);
-		return j.failed ? MDT_ERR_IO : MDT_ERR_DECODE;
+	d->ci.err = fw89_jpeg_err(&d->e, JPEG_HEAP, PIC_RESERVE);
+	d->e.alloc = md_alloc;
+	d->e.free = md_free;
+	if (fw89_jpeg_setjmp(&d->e)) {
+		ret = d->src.failed                             ? MDT_ERR_IO
+		      : d->e.over                               ? MDT_ERR_TOO_BIG
+		      : d->e.pub.msg_code == JERR_OUT_OF_MEMORY ? MDT_ERR_NOMEM
+		                                                : MDT_ERR_DECODE;
+		goto out;
 	}
-	uint32_t w = jd.width, h = jd.height;
-	while (scale < 3 && covers(w >> (scale + 1), h >> (scale + 1), tw, th))
-		scale++;
-	w >>= scale;
-	h >>= scale;
+	jpeg_create_decompress(&d->ci);
+	d->src.read = read;
+	d->src.ctx = ctx;
+	d->src.pub.init_source = j_init;
+	d->src.pub.fill_input_buffer = j_fill;
+	d->src.pub.skip_input_data = j_skip;
+	d->src.pub.resync_to_restart = jpeg_resync_to_restart;
+	d->src.pub.term_source = j_term;
+	d->ci.src = &d->src.pub;
+	jpeg_read_header(&d->ci, TRUE);
+	uint32_t w = d->ci.image_width, h = d->ci.image_height;
+	unsigned m = 1;
+	while (m < 8 && !covers((uint32_t)(((uint64_t)w * m + 7) / 8),
+	                        (uint32_t)(((uint64_t)h * m + 7) / 8), tw, th))
+		m++;
+	d->ci.scale_num = m;
+	d->ci.scale_denom = 8;
+	d->ci.out_color_space = JCS_RGB;
+	d->ci.do_fancy_upsampling = FALSE;
+	if (d->ci.jpeg_color_space == JCS_CMYK || d->ci.jpeg_color_space == JCS_YCCK) {
+		/* Left to mediad/picture.h, which converts it (mdi_fit_file); a cover has none. */
+		ret = MDT_ERR_DECODE;
+		goto out;
+	}
+	jpeg_calc_output_dimensions(&d->ci);
+	w = d->ci.output_width;
+	h = d->ci.output_height;
 	if ((uint64_t)w * h > cfg->jpeg_max_pixels) {
-		md_free(pool);
-		return MDT_ERR_TOO_BIG;
+		ret = MDT_ERR_TOO_BIG;
+		goto out;
 	}
-	ret = acc_init(&j.acc, w, h, tw, th);
-	if (ret == MDT_OK) {
-		JRESULT r = jd_decomp(&jd, j_out, scale);
-		if (r != JDR_OK)
-			ret = j.failed ? MDT_ERR_IO : MDT_ERR_DECODE;
+	if ((ret = acc_init(a, w, h, tw, th)) != MDT_OK)
+		goto out;
+	if (!(d->row = md_alloc((size_t)w * 3))) {
+		ret = MDT_ERR_NOMEM;
+		goto out;
 	}
-	if (ret == MDT_OK)
-		*a = j.acc;
-	else
-		acc_free(&j.acc);
-	md_free(pool);
+	jpeg_start_decompress(&d->ci);
+	while (d->ci.output_scanline < h) {
+		JSAMPROW r = d->row;
+		uint32_t y = d->ci.output_scanline;
+		jpeg_read_scanlines(&d->ci, &r, 1);
+		for (uint32_t x = 0; x < w; x++)
+			acc_put(a, x, y, d->row + x * 3);
+	}
+out:
+	jpeg_destroy_decompress(&d->ci);
+	md_free(d->row);
+	md_free(d);
 	return ret;
 }
 

@@ -4,7 +4,7 @@ package fw89.midp;
 import java.io.IOException;
 import javax.microedition.lcdui.Image;
 
-/* Baseline JPEG images, decoded by javad (Native.jpegDecode, tjpgd). */
+/* JPEG images, decoded by javad (Native.jpegDecode, libjpeg-turbo). */
 public final class Jpeg {
 	private Jpeg() {
 	}

@@ -67,7 +67,8 @@ bool pic_room(uint64_t n);
 
 /* What a probe found besides struct pic_info, for the decoders. */
 struct pic_extra {
-	uint8_t spp4;               /* JPEG: samples of all components per 4 pixels (6 for 4:2:0) */
+	/* JPEG: the Exif thumbnail (a JPEG) in the file; len 0: none. */
+	uint32_t thumb_off, thumb_len;
 	bool ico_png;               /* ICO: the chosen entry is a PNG, else a DIB */
 	uint32_t ico_off, ico_size; /* ICO: the chosen entry's data */
 	uint16_t ico_bpp;
@@ -83,13 +84,16 @@ struct pic_job {
 	uint32_t tw, th;
 };
 
+/* The heap a JPEG decode may take at most (a progressive one's coefficients, mostly). */
+#define PIC_JPEG_HEAP (16u * 1024u * 1024u)
+
 /* The decoders: the first frame into job->p->px. 0 or a negative errno. */
 int pic_jpeg(struct pic_job *j);
 int pic_png(struct pic_job *j);
 int pic_webp(struct pic_job *j);
 int pic_wbmp(struct pic_job *j);
 int pic_ico(struct pic_job *j);
-/* stb_image: progressive JPEG and what TJpgDec refuses, BMP, TGA, PNM; GIF frame by frame. */
+/* stb_image: BMP, TGA, PNM; GIF frame by frame. */
 int pic_stb(struct pic_job *j);
 int pic_gif_open(struct pic_job *j);
 int pic_gif_next(struct pic *p);

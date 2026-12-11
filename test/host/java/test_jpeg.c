@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * services/java/src/jpeg.c on the host: test/host/java/data/halves.jpg (16 x 8, red left, blue
- * right, baseline) and its progressive twin, which tjpgd refuses.
+ * right, baseline) and its progressive twin.
  */
 #include <stdint.h>
 #include <stdio.h>
@@ -46,7 +46,10 @@ int main(void) {
 	check("blue right", near(px[15], 20, 20, 220) && near(px[7 * 16 + 9], 20, 20, 220));
 	w = 8;
 	check("wrong size refused", java_jpeg_decode(d, len, px, &w, &h) == -1);
-	check("progressive refused", java_jpeg_decode(p, plen, NULL, &w, &h) == -1);
+	w = 0;
+	check("progressive size", java_jpeg_decode(p, plen, NULL, &w, &h) == 0 && w == 16 && h == 8);
+	check("progressive", java_jpeg_decode(p, plen, px, &w, &h) == 0 && near(px[0], 220, 20, 20) &&
+	                             near(px[15], 20, 20, 220));
 	check("truncated refused", java_jpeg_decode(d, 40, NULL, &w, &h) == -1);
 	check("not a jpeg", java_jpeg_decode((const uint8_t *)"\x89PNG\r\n\x1a\n", 8, NULL, &w, &h) == -1);
 	free(d);

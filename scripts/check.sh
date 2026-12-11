@@ -154,8 +154,10 @@ emu_tests() {
 	# "fw89 card tree", the card image on the host and with fsck.vfat -n
 	emu_test files 'el71 s75' '^(files_test|FAIL|PASS)' test/emu/files_test.py --no-build
 	# D76 pictures: test/emu/pictures.walk against test/emu/<board>/goldens/pictures-*.png, the
-	# viewer opened from Files on a card, by extension and by the first bytes
-	emu_test pictures el71 '^(pictures_test|FAIL|PASS)' test/emu/pictures_test.py --no-build
+	# viewer opened from Files on a card, by extension and by the first bytes; Camera/'s photos
+	# (a Siemens camera's layout, Exif orientation, 12 MP baseline, progressive, the preview of a
+	# progressive one too large) with their decode times and peak heap
+	emu_test pictures 'el71 s75' '^(pictures_test|FAIL|PASS)' test/emu/pictures_test.py --no-build
 	# D77 video: the player on a card's clips, the sound in the WAV capture: the A/V offset within
 	# 100 ms, beeps 1000 ms apart, pause, seek, the end, frames dropped on a heavy clip while its
 	# tone plays without a gap; 640 x 480 and 1024 x 576 H.264 clips open and play, a

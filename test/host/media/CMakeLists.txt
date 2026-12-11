@@ -12,7 +12,7 @@ target_compile_options(fw89_tags PRIVATE -g -O1 --coverage ${FW89_SANITIZE} ${FW
 target_link_options(fw89_tags INTERFACE --coverage)
 add_subdirectory("${FW89_ROOT}/services/mediad" "${CMAKE_CURRENT_BINARY_DIR}/services-mediad")
 target_compile_options(fw89_mediad PRIVATE -g -O1 ${FW89_SANITIZE} ${FW89_MEDIA_WARNINGS})
-target_compile_options(fw89_tjpgd PRIVATE -g -O1 ${FW89_SANITIZE})
+target_compile_options(fw89_jpeg PRIVATE -g -O1 ${FW89_SANITIZE})
 target_compile_options(fw89_lodepng PRIVATE -g -O1 ${FW89_SANITIZE})
 target_compile_options(fw89_picture PRIVATE -g -O1 ${FW89_SANITIZE} ${FW89_MEDIA_WARNINGS})
 target_compile_options(fw89_miniz PRIVATE -g -O1 ${FW89_SANITIZE})

@@ -176,6 +176,10 @@ list(APPEND FW89_ARM_CODE fw89_mbedtls)
 add_subdirectory(third_party/ffmpeg)
 list(APPEND FW89_ARM_CODE fw89_ffmpeg)
 
+# libjpeg-turbo's decoder (pictures, covers, Java; third_party/libjpeg-turbo, defined where
+# services/mediad includes it): ARM code is smaller than Thumb-1 for it, and faster.
+list(APPEND FW89_ARM_CODE fw89_jpeg)
+
 fw89_add_layer_dirs("lib/*" lib)
 fw89_add_layer_dirs("services/*" services)
 fw89_add_layer_dirs("sdk" sdk)

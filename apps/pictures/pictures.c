@@ -41,7 +41,7 @@ struct job {
 	unsigned permille;
 	struct fw89_picture_info info;
 	uint16_t *frame; /* w x h: the newest frame */
-	uint32_t w, h, delay_ms;
+	uint32_t w, h, delay_ms, mem_peak;
 };
 
 static void job_put(struct job *j) {
@@ -91,6 +91,7 @@ static void *job_run(void *arg) {
 		j->info = p->info;
 		j->w = p->w;
 		j->h = p->h;
+		j->mem_peak = p->mem_peak;
 		j->frame = frame;
 	}
 	pthread_mutex_unlock(&j->lock);
@@ -168,6 +169,7 @@ struct viewer {
 	struct job *job;
 	bool job_zoom, shown_progress;
 	uint32_t started, due;
+	uint32_t took, mem_peak; /* the fit copy's decode: ms, heap at its peak */
 	int err;
 	bool have_info;
 	int zoom_err; /* the zoom copy could not be decoded */
@@ -482,6 +484,8 @@ static void poll(void *ctx) {
 			return;
 		}
 		v->err = err;
+		v->took = now - v->started;
+		v->mem_peak = 0;
 		fw89_screen_rebuild(v->s);
 		return;
 	}
@@ -504,6 +508,10 @@ static void poll(void *ctx) {
 		if (!v->job_zoom) {
 			v->info = j->info;
 			v->have_info = true;
+			v->took = now - v->started;
+			v->mem_peak = j->mem_peak;
+			if (j->info.flags & FW89_PICTURE_PREVIEW)
+				fw89_toast(fw89_tr("pictures.preview"), FW89_ICON_WARNING | FW89_ICON_FILL);
 		}
 	}
 	if (c->px && anim)
@@ -706,6 +714,8 @@ static void push_info(struct viewer *v) {
 			snprintf(a, sizeof(a), "%u", pi.frames);
 			info_add(in, "pictures.frames", a);
 		}
+		if (pi.flags & FW89_PICTURE_PREVIEW)
+			info_add(in, "pictures.shown", fw89_tr("pictures.shown_preview"));
 	}
 	struct stat st;
 	if (stat(v->path, &st) == 0) {
@@ -962,7 +972,8 @@ static void pictures_resume(fw89_app *app) {
 	watch(v);
 }
 
-/* fw89 pictures open PATH: as Files opens it; fw89 pictures state: what the viewer shows. */
+/* fw89 pictures open PATH: as Files opens it; fw89 pictures state: what the viewer shows, with
+   the fit copy's decode time (ms) and peak heap (bytes; JPEG only). */
 static int pictures_command(fw89_app *app, int argc, char *argv[]) {
 	struct viewer *v = viewer_of(app);
 	if (argc == 2 && !strcmp(argv[0], "open")) {
@@ -970,11 +981,13 @@ static int pictures_command(fw89_app *app, int argc, char *argv[]) {
 		return 0;
 	}
 	if (argc == 1 && !strcmp(argv[0], "state")) {
-		printf("pictures: %s %u/%u %s %ux%u copy %ux%u zoom %u%% turns %u err %d%s\n",
+		printf("pictures: %s %u/%u %s %ux%u copy %ux%u zoom %u%% turns %u err %d%s ms %u peak "
+		       "%u%s\n",
 		        fw89_path_name(v->path), v->n ? v->at + 1 : 0, v->n,
 		        fw89_picture_format_name(v->info.format), (unsigned)v->info.w, (unsigned)v->info.h,
 		        (unsigned)v->fit.w, (unsigned)v->fit.h, (unsigned)(v->scale * 100 + 0.5f),
-		        total_turns(v), v->err, v->job ? " busy" : "");
+		        total_turns(v), v->err, v->info.flags & FW89_PICTURE_PREVIEW ? " preview" : "",
+		        (unsigned)v->took, (unsigned)v->mem_peak, v->job ? " busy" : "");
 		return 0;
 	}
 	return -1;

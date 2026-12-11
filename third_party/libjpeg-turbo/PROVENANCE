@@ -1,0 +1,48 @@
+libjpeg-turbo 3.2.1: the libjpeg API's JPEG decoder (D76's amendment of 2026-12-11)
+
+Upstream:  https://libjpeg-turbo.org/ (https://github.com/libjpeg-turbo/libjpeg-turbo)
+File:      https://github.com/libjpeg-turbo/libjpeg-turbo/releases/download/3.2.1/libjpeg-turbo-3.2.1.tar.gz
+           SHA-256 c27ad72a68da151177929aa969ae773a2da5ac2af9ce946079314fdac8cece7f
+           GPG signature good (The libjpeg-turbo Project's signing key
+           0338 C8D8 D9FD A62C F9C4 21BD 7EC2 DBB6 F4DB F434)
+Fetched:   2026-12-11
+License:   the IJG License (README.ijg) for the libjpeg API library, which is all that is here;
+           LICENSE.md is upstream's overview, with the Modified (3-clause) BSD License text that
+           covers its TurboJPEG API and build system (not used here). The zlib-licensed parts
+           (the SIMD code, zlib) are not vendored. The IJG License asks that a binary's
+           documentation say "this software is based in part on the work of the Independent
+           JPEG Group" (THIRD_PARTY.md and the licence notices carry it).
+
+What is here: src/ is the release's src/ files a decoder with 8-bit samples compiles, copied
+unchanged:
+  jaricom.c jcomapi.c jdapimin.c jdarith.c jdatasrc.c jdhuff.c jdinput.c jdmarker.c jdmaster.c
+  jdphuff.c jmemmgr.c jpeg_nbits.c jstdhuff.c (included by jdhuff.c)
+  the 8-bit wrappers wrapper/{jdapistd,jdcoefct,jdcolor,jddctmgr,jdmainct,jdmerge,jdpostct,
+  jdsample,jidctfst,jidctint,jidctred,jutils}-8.c and the files they include (jdapistd.c
+  jdcoefct.c jdcolor.c jdcolext.c jdcol565.c jddctmgr.c jdmainct.c jdmerge.c jdmrgext.c
+  jdmrg565.c jdpostct.c jdsample.c jidctfst.c jidctint.c jidctred.c jutils.c)
+  and the headers jpeglib.h jmorecfg.h jerror.h jpegint.h jinclude.h jmemsys.h jdct.h jdhuff.h
+  jdcoefct.h jdmainct.h jdmaster.h jdmerge.h jdsample.h jlossls.h jsamplecomp.h jpegapicomp.h
+  jpeg_nbits.h.
+Left out: the encoder (jc*), the transcoder (jdtrans.c, jpegtran), the TurboJPEG API, the SIMD
+extensions (none for the ARMv5TE), 12- and 16-bit samples (the -12 and -16 wrappers), lossless
+JPEG (jdlossls, jddiffct, jdlhuff), colour quantisation (jquant1, jquant2), the float IDCT
+(jidctflt), jerror.c (its message table: FW89 never prints libjpeg's messages) and jmemnobs.c.
+
+FW89's files (MIT), in fw89/:
+- jconfig.h, jconfigint.h: what upstream's CMake generates from src/jconfig.h.in and
+  src/jconfigint.h.in with WITH_ARITH_DEC=1, WITH_ARITH_ENC=0, WITH_SIMD=0, for GCC; one copy for
+  the ARM926 and the host (SIZEOF_SIZE_T from the compiler).
+- jfw89jmp.S: setjmp and longjmp for the error path on the phone (NuttX has none here, and
+  GCC's builtins don't interwork between this ARM code and Thumb callers).
+- fw89_jpeg.h, jfw89.c: the error manager (longjmp, warnings only counted, nothing printed), the
+  memory manager's system hooks in place of jmemnobs.c (the heap through a per-decode allocator,
+  counted, capped; a whole-image coefficient buffer only if it is under the cap and the heap
+  could take it with a reserve to spare, else the decode ends as too large), and the entry
+  points of the parts left out, which end a decode with JERR_BAD_PRECISION or JERR_NOT_COMPILED.
+- fw89_jpeg.cmake: the library (fw89_jpeg), included by services/mediad and services/java.
+
+Local changes to upstream's files: none.
+
+Build: ARM code at -O2 on the phone (smaller than Thumb-1 for this code, 97 KB of objects at
+-O2 against 127 KB as Thumb at -Os, before the linker drops what is unused), NO_GETENV.

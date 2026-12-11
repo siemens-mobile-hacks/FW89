@@ -121,9 +121,8 @@ RAM boot). The phone's identity (`com.siemens.IMEI`, `MCC`, `MNC`) stays null.
   (`AUDIOD_REQ_TONE`, [audiod.md](audiod.md)).
 - **Backlight off** (`Light.setLightOff`): powerd's timeout turns it off; Java cannot force it.
 - **SMS, calls, IrDA, WMA:** FW89 gives MIDlets no access to the modem.
-- **JPEG out and progressive JPEG** (`writeImageToFile` type 2, `createImage` or
-  `createImageFromFile` of a progressive JPEG): no encoder, and javad's decoder (tjpgd) takes
-  baseline JPEGs only; IOException. Baseline JPEGs decode.
+- **JPEG out** (`writeImageToFile` type 2): no encoder; IOException. JPEGs decode, baseline,
+  progressive and arithmetic-coded (libjpeg-turbo, since 2026-12-11; CMYK JPEGs are refused).
 - **Networking** (`HttpConnection` and the rest of `javax.microedition.io`): out of scope; the
   VM's ROM has the CLDC part only, and its package cannot come from a jar.
 - **M3G** (`javax.microedition.m3g`, JSR-184): not there. AMF Xtreme Bowling needs it, and
