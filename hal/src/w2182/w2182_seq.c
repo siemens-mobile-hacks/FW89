@@ -231,7 +231,13 @@ const uint16_t w2182_dump_regs[W2182_DUMP_REGS] = {
 };
 
 int w2182_seq_snapshot(const struct w2182_io *io, uint32_t *id, uint32_t values[W2182_DUMP_REGS]) {
-	mmicif_setup(io);
+	/*
+	 * The stock's MMICIF set-up is kept as it is (fact 59): FW89's mmicif_setup() over it plus
+	 * 0x44 |= 0x18 made the first read a data abort on the owner's S75. Without the stock's 0x18
+	 * the chip isn't set up for register reads yet, and nothing is read.
+	 */
+	if ((io->mmicif_read(W2182_MMICIF_44) & 0x18u) != 0x18u)
+		return -EAGAIN;
 	host_bus_on(io, true);
 	if (bus_read(io, W2182_BUS_STATUS_FW, 0, id) < 0) {
 		io->bus_write16(W2182_BUS_STATUS_FW, 0);
@@ -240,11 +246,6 @@ int w2182_seq_snapshot(const struct w2182_io *io, uint32_t *id, uint32_t values[
 	}
 	if (*id != HAL_W2182_CHIP_ID)
 		return -ENODEV;
-	/*
-	 * As after the power-up's id read (fact 7): mmicif_setup() clears bit 4 of 0x44, and without
-	 * 0x18 the owner's S75 answered every register read with register 0 or 4, by address bit 2.
-	 */
-	mmicif_update(io, W2182_MMICIF_44, 0, 0x18u);
 	for (size_t i = 0; i < W2182_DUMP_REGS; i++)
 		values[i] = read_unpolled(io, w2182_dump_regs[i]);
 	return 0;

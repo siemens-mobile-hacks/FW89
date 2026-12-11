@@ -223,6 +223,18 @@ static void take_snapshot(void) {
 	taken = true;
 	if (!mm_en || !released)
 		return;
+	/* The stock's MMICIF set-up, logged before any access to the chip. */
+	hal_log(HAL_LOG_WARN,
+	        "w2182-stock: mmicif clc=%08lx config=%08lx 2c=%08lx 44=%08lx 48=%08lx 4c=%08lx "
+	        "50=%08lx 54=%08lx",
+	        (unsigned long)io.mmicif_read(W2182_MMICIF_CLC),
+	        (unsigned long)io.mmicif_read(W2182_MMICIF_CONFIG),
+	        (unsigned long)io.mmicif_read(W2182_MMICIF_2C),
+	        (unsigned long)io.mmicif_read(W2182_MMICIF_44),
+	        (unsigned long)io.mmicif_read(W2182_MMICIF_48),
+	        (unsigned long)io.mmicif_read(W2182_MMICIF_4C),
+	        (unsigned long)io.mmicif_read(W2182_MMICIF_50),
+	        (unsigned long)io.mmicif_read(W2182_MMICIF_54));
 	snapshot_ret = w2182_seq_snapshot(&io, &snapshot_id, snapshot_values);
 	hal_log(HAL_LOG_WARN, "w2182-stock: %d id=0x%08lx regs=%u", snapshot_ret,
 	        (unsigned long)snapshot_id, W2182_DUMP_REGS);

@@ -594,7 +594,8 @@ static void test_snapshot(void) {
 	CHECK_INT(w2182_seq_snapshot(&io, &id, values), 0);
 	CHECK_INT((long)id, (long)HAL_W2182_CHIP_ID);
 	CHECK_INT(n_writes, 0);
-	CHECK_INT((long)(mmicif[W2182_MMICIF_44 / 4] & 0x18u), 0x18);
+	for (int i = 0; i < n_events; i++)
+		CHECK(strncmp(events[i], "mmicif", 6) != 0);
 	for (size_t i = 1; i < W2182_DUMP_REGS; i++) {
 		if (w2182_dump_regs[i] != 0x490) /* the fake's strap input */
 			CHECK_INT((long)values[i], (long)(0xA5000000u + w2182_dump_regs[i]));
@@ -608,8 +609,16 @@ static void test_snapshot(void) {
 	for (size_t i = 1; i < W2182_DUMP_REGS; i++)
 		CHECK(w2182_dump_regs[i] > w2182_dump_regs[i - 1] && w2182_dump_regs[i] < 0x2400);
 
+	/* The stock hadn't set the MMICIF up for register reads: nothing is touched. */
+	reset();
+	needs_44_bits = true;
+	CHECK_INT(w2182_seq_snapshot(&io, &id, values), -EAGAIN);
+	CHECK_INT(n_writes, 0);
+	CHECK_INT(n_events, 0);
+
 	needs_44_bits = false;
 	reset();
+	mmicif[W2182_MMICIF_44 / 4] = 0x18u;
 	chip_id = 0xFFFFFFFFu;
 	CHECK_INT(w2182_seq_snapshot(&io, &id, values), -ENODEV);
 	CHECK_INT(n_writes, 0);
