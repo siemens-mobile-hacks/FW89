@@ -42,13 +42,18 @@ void ui_clock_text(char *buf, size_t len) {
 
 /* The status bar's children are rebuilt on every update: it has at most seven. */
 /* The signal (doc/ui/README.md, "Status bar"): four bars, the first ui_status.signal of them in
- * the text colour, the rest dim. Only while the stack runs: no SIM, no bars. */
+ * the text colour, the rest dim. Only while the stack runs: no SIM, no bars. GSM turned off: the
+ * airplane instead. */
 static void signal_bars(lv_obj_t *bar) {
 	int32_t px = ui_icon_px(UI_IS_STATUS);
 	int32_t w = (px - 3) / 4;
 
 	if (ui_status.registration == FW89_REG_OFF)
 		return;
+	if (ui_status.registration == FW89_REG_RADIO_OFF) {
+		ui_icon(bar, FW89_ICON_AIRPLANE | FW89_ICON_FILL, UI_IS_STATUS, UI_C_TEXT);
+		return;
+	}
 	lv_obj_t *g = ui_row(bar, 1);
 	lv_obj_set_size(g, 4 * w + 3, px);
 	lv_obj_set_flex_align(g, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_END);
