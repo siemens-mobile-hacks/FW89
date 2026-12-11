@@ -87,6 +87,20 @@ static unsigned page_span(const char *text, unsigned page, const char **start, s
 	return n;
 }
 
+/* Licence i's text, unpacked into a new string (the texts are kept packed); NULL without memory. */
+static char *license_text(unsigned i) {
+	const struct fw89_license *l = &fw89_licenses[i];
+	char *t = malloc(l->size + 1u);
+
+	if (t && fw89_inflate(t, l->size, l->text, l->packed) != (long)l->size) {
+		free(t);
+		return NULL;
+	}
+	if (t)
+		t[l->size] = 0;
+	return t;
+}
+
 struct page {
 	uint16_t license, page;
 };
@@ -103,9 +117,10 @@ static struct page page_of(fw89_screen *s) {
 static void text_build(fw89_screen *s) {
 	struct page pg = page_of(s);
 	const struct fw89_license *l = &fw89_licenses[pg.license];
-	const char *body = l->text;
+	char *all = license_text(pg.license);
+	const char *body = "";
 	size_t len = 0;
-	unsigned pages = page_span(l->text, pg.page, &body, &len);
+	unsigned pages = all ? page_span(all, pg.page, &body, &len) : 0;
 	fw89_title(s, l->name);
 	if (pages > 1) {
 		char pill[24];
@@ -122,6 +137,7 @@ static void text_build(fw89_screen *s) {
 		fw89_textview(s, text);
 		free(text);
 	}
+	free(all);
 	fw89_softkeys(s, NULL, FW89_ICON_NONE, fw89_tr("ui.back"));
 }
 
@@ -134,7 +150,9 @@ static bool text_key(fw89_screen *s, const struct fw89_key *k) {
 	struct page pg = page_of(s);
 	const char *start;
 	size_t len;
-	unsigned pages = page_span(fw89_licenses[pg.license].text, 0, &start, &len);
+	char *all = license_text(pg.license);
+	unsigned pages = all ? page_span(all, 0, &start, &len) : 0;
+	free(all);
 	int next = pg.page + (k->role == FW89_ROLE_RIGHT ? 1 : -1);
 	if (next < 0 || next >= (int)pages)
 		return true;

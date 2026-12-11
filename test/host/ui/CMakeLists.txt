@@ -13,7 +13,8 @@
 # services/telephony on the host bus ("svc telephony", "saw" in runner.c).
 # ui_settings_<board> has the apps settings and about (T6.3) and renders test/ui/settings.walk
 # ("settings-"), with the licence data tools/licenses makes for the board's density (no NuttX
-# objects on the host, so only NuttX's general notices).
+# objects on the host, so only NuttX's general notices). ui.licenses.<board> unpacks every
+# packed licence text and compares it with the plain one (test_licenses.c).
 enable_language(C)
 find_package(Threads REQUIRED)
 set(Python3_EXECUTABLE "${FW89_PYTHON}")
@@ -91,6 +92,27 @@ foreach(board el71 s75)
 		DEPENDS "${FW89_ROOT}/tools/licenses/gen_licenses.py"
 			"${FW89_ROOT}/tools/licenses/licenses.toml" "${FW89_ROOT}/THIRD_PARTY.md"
 		COMMENT "Licences (${density}, host)" VERBATIM)
+	# Every text an image of this density holds, packed and plain: ui.licenses.<board> unpacks
+	# each with the firmware's fw89_inflate and compares.
+	set(lic_all "${CMAKE_CURRENT_BINARY_DIR}/licenses-all-${board}")
+	set(lic_args --density ${density} --out "${lic_all}" --plain --java)
+	if(EXISTS "${FW89_ROOT}/build/osmocom-src")
+		list(APPEND lic_args --telephony --osmocom "${FW89_ROOT}/build/osmocom-src")
+	endif()
+	add_custom_command(OUTPUT "${lic_all}/fw89_licenses.c" "${lic_all}/fw89_licenses_plain.c"
+			"${lic_all}/fw89_licenses.h"
+		COMMAND "${FW89_PYTHON}" "${FW89_ROOT}/tools/licenses/gen_licenses.py" ${lic_args}
+		DEPENDS "${FW89_ROOT}/tools/licenses/gen_licenses.py"
+			"${FW89_ROOT}/tools/licenses/licenses.toml" "${FW89_ROOT}/THIRD_PARTY.md"
+		COMMENT "Licences (${density}, all, packed and plain)" VERBATIM)
+	add_executable(test_licenses_${board} test_licenses.c "${FW89_ROOT}/sdk/src/inflate.c"
+		"${lic_all}/fw89_licenses.c" "${lic_all}/fw89_licenses_plain.c")
+	set_target_properties(test_licenses_${board} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+	target_include_directories(test_licenses_${board} PRIVATE "${FW89_ROOT}/sdk/include" "${lic_all}")
+	target_compile_options(test_licenses_${board} PRIVATE -g -O1 ${UI_WARNINGS} ${UI_SANITIZE})
+	target_link_options(test_licenses_${board} PRIVATE ${UI_SANITIZE})
+	target_link_libraries(test_licenses_${board} PRIVATE ui_host_png)
+	add_test(NAME ui.licenses.${board} COMMAND test_licenses_${board})
 	set(sname ui_settings_${board})
 	add_executable(${sname} runner.c ${FW89_UI_SOURCES} ${sdk_srcs}
 		"${FW89_ROOT}/apps/settings/settings.c" "${FW89_ROOT}/apps/settings/datetime.c"

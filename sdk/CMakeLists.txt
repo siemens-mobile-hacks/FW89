@@ -4,7 +4,8 @@
 # fw89_sdk interface target of the top-level CMakeLists.txt; the UI calls (fw89/ui.h, the
 # timers, events and phone settings) are implemented in ui/, which links this library.
 # src/tls.c is the TLS client of fw89/tls.h on Mbed TLS (third_party/tls, third_party/mbedtls),
-# with the root bundle of assets/tls/cacert.pem as the build generates it.
+# with the root bundle of assets/tls/cacert.pem as the build generates it. src/inflate.c is
+# fw89_inflate on lodepng's inflate (fw89_lodepng, services/mediad).
 # The build fails when sdk/fw89_api_table.h no longer matches the headers.
 set(stamp "${CMAKE_CURRENT_BINARY_DIR}/api_table.checked")
 file(GLOB headers "${FW89_ROOT}/sdk/include/fw89/*.h")
@@ -20,6 +21,7 @@ add_library(fw89_sdk_impl STATIC
 	src/api_table.c
 	src/audio.c
 	src/fs.c
+	src/inflate.c
 	src/java.c
 	src/media.c
 	src/port.c
@@ -33,7 +35,8 @@ add_library(fw89_sdk_impl STATIC
 add_dependencies(fw89_sdk_impl fw89_sdk_api_check)
 target_include_directories(fw89_sdk_impl PUBLIC src PRIVATE . "${CMAKE_CURRENT_BINARY_DIR}")
 target_link_libraries(fw89_sdk_impl PUBLIC fw89_sdk PRIVATE fw89_settings fw89_safefile fw89_path
-	fw89_text fw89_bus fw89_audiod fw89_mediad fw89_platform fw89_java_core PRIVATE fw89_mbedtls)
+	fw89_text fw89_bus fw89_audiod fw89_mediad fw89_platform fw89_java_core PRIVATE fw89_mbedtls
+	fw89_lodepng)
 if(FW89_TELEPHONY)
 	target_link_libraries(fw89_sdk_impl PRIVATE fw89_telephony_if)
 else()

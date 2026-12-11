@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: MIT -->
-# FW89 SDK v0.12
+# FW89 SDK v0.13
 
 The SDK is everything an app in `apps/` may use: the headers in `sdk/include/fw89` and POSIX.
 The build rejects any other include from an app (`tools/check_includes.py`, layer `apps`), so an
@@ -170,6 +170,8 @@ something, the major; `sdk/README.md` lists what each version added.
 - **0.12** (RAM boot's RAM for changes, D68): a write to /data in a RAM-boot image fails with
   `ENOMEM` when the RAM that holds its changes is full (`ENOSPC` stays "the volume is full");
   Files says so.
+- **0.13** (a smaller payload): `fw89_inflate` in `app.h`: unpacks raw deflate data into a
+  buffer (lodepng's inflate); About keeps its licence texts packed and unpacks the one shown.
 
 ## The function table
 

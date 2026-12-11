@@ -41,7 +41,7 @@ os/bare/     hal/os.h for bare-metal tests                           -> hal
 | `services/` | POSIX, `platform/` API, `lib/`, codecs (`audiod` only); `services/java` also the build's copy of phoneME's headers (`FW89_PHONEME/include`, outside the tree's sources) |
 | `services/init` | as services, plus `ui/include/` (it starts the UI and passes it the UI's debug commands) and `sdk/include/fw89/` (the debug builds' TLS test server shares the SDK's TLS client: its random source, and the trust it gives the test CA) |
 | `ui/` | as services, plus LVGL and `sdk/` (ui/ implements the SDK's UI calls; `sdk/src/sdk_port.h`) |
-| `sdk/src` | POSIX, `lib/`, service headers (`services/*/include`), `platform/include/` (the RTC's state, for the TLS client's dates), `sdk/` (no UI) |
+| `sdk/src` | POSIX, `lib/`, service headers (`services/*/include`), `platform/include/` (the RTC's state, for the TLS client's dates), `sdk/` (no UI), Mbed TLS and lodepng (`fw89_inflate`) |
 | `apps/` | `sdk/include/fw89/*.h` and POSIX only |
 
 **Where early boot code lives:** `head.S`, the watchdog service, and the clock, EBU and SDRAM

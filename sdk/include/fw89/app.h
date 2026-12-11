@@ -114,3 +114,7 @@ void fw89_format_size(char *buf, size_t len, uint64_t bytes);
 int fw89_collate(const char *a, const char *b);
 /* True if a and b are the same name to the user: equal with case and accents ignored. */
 bool fw89_same_name(const char *a, const char *b);
+
+/* Unpacks raw deflate data (RFC 1951, as zlib's wbits -15 writes it) into out. Returns the bytes
+   unpacked; -EINVAL if the data isn't deflate or unpacks to more than out_len bytes, -ENOMEM. */
+long fw89_inflate(void *out, size_t out_len, const void *in, size_t in_len);

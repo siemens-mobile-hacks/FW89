@@ -1,13 +1,15 @@
 # SPDX-License-Identifier: MIT
 """tools/licenses/gen_licenses.py: the real tree passes its checks and gives each density's
-components; NuttX's LICENSE is narrowed to what is linked; a vendored directory without a
-licence file, a missing licence file or a manifest row THIRD_PARTY.md lacks fail."""
+components, packed (raw deflate); NuttX's LICENSE is narrowed to what is linked; a vendored
+directory without a licence file, a missing licence file or a manifest row THIRD_PARTY.md lacks
+fail. test/host/ui/test_licenses.c unpacks the texts with the firmware's fw89_inflate."""
 import importlib.util
 import re
 import shutil
 import sys
 import tomllib
 import unittest
+import zlib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -58,16 +60,24 @@ class Licenses(unittest.TestCase):
         for density, has, lacks in (('regular', 'Noto fonts', 'Ark Pixel Font'),
                                     ('compact', 'Ark Pixel Font', 'Noto fonts')):
             out = WORK / density
-            self.assertEqual(gen.main(['--density', density, '--out', str(out)]), 0)
+            self.assertEqual(gen.main(['--density', density, '--out', str(out), '--plain']), 0)
             got = names(out / 'fw89_licenses.c')
             self.assertEqual(got[0], 'FW89')
             self.assertIn('Apache NuttX', got)
             self.assertIn(has, got)
             self.assertNotIn(lacks, got)
             self.assertNotIn('Osmocom', got)
-            text = (out / 'fw89_licenses.c').read_text()
+            text = (out / 'fw89_licenses_plain.c').read_text()
             self.assertTrue(text.isascii())
             self.assertIn('Permission is hereby granted', text)
+            # The image holds the texts packed only.
+            self.assertNotIn('Permission is hereby granted', (out / 'fw89_licenses.c').read_text())
+
+    def test_packed(self):
+        text = 'Copyright (c) 2026\n\nPermission is hereby granted, ' * 40
+        data = gen.packed(text)
+        self.assertLess(len(data), len(text) // 4)
+        self.assertEqual(zlib.decompress(data, -15).decode(), text)
 
     def test_every_manifest_row_is_in_third_party(self):
         rows = gen.third_party_rows()

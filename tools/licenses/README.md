@@ -6,7 +6,14 @@ shows and the text the licence screen scrolls. The build runs it (`apps/about/CM
 and `test/host/ui/CMakeLists.txt` for the host tests); nothing it makes is committed.
 
     gen_licenses.py --density regular|compact --out DIR [--nuttx-libs DIR] [--telephony] [--osmocom DIR]
+                    [--java] [--plain]
     gen_licenses.py --check
+
+The texts are stored as raw deflate (zlib level 9, about a quarter of their size: the EL71's
+240 KB in 65 KB); About unpacks the one it shows with `fw89_inflate` (SDK 0.12, lodepng's
+inflate) and frees it when the screen goes. `--plain` also writes `fw89_licenses_plain.c`, the
+same texts unpacked: `test/host/ui/test_licenses.c` (ctest `ui.licenses.<board>`) unpacks every
+text with `fw89_inflate` and compares it with that, byte for byte.
 
 ## What it lists
 
@@ -41,4 +48,4 @@ has it (D12).
   component nor in `[excluded]` with the reason.
 
 So a new vendored component needs its licence file, its `THIRD_PARTY.md` row and its entry here.
-`test/host/tools/test_licenses.py` covers the rules.
+`test/host/tools/test_licenses.py` covers the rules and the packing.
