@@ -643,7 +643,10 @@ telephony phases of D30:*
   2026-12-11 really: `third_party/osmocom/patches/gmm-ms-capabilities.patch` replaced
   libosmo-gprs's test vector with GPRS multislot class 1, GEA/0 only, no DTM, 8PSK, HSCSD or
   UMTS, decoded by `test/host/osmocom/test_ms_capability.py`; class 1 because the layer 1
-  receives and sends on one timeslot); test
+  receives and sends on one timeslot); on the circuit-switched side A5/1 only since 2026-12-11
+  (`patches/mobile-no-a5-2.patch`: the mobile app offered A5/2 in Classmark 2, which 3GPP TS
+  43.020 forbids; A5/3 stays off, layer 1's A5/3 key layout is not verified;
+  `test/emu/telephony.py --both` decodes the classmarks on the air); test
   calls use FR or EFR. The stock phones' capabilities are in `doc/hw/radio-capabilities.md`
   (multislot class 10, GEA/1–3, EL71 A5/1 only).
 - **Nothing from `bts/` is copied** (it has no licence file): `gsmnet.py` renders its templates

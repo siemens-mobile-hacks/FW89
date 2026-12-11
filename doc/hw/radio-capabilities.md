@@ -7,7 +7,7 @@ capability and MS Radio Access Capability, 3GPP TS 24.008 §10.5.5.12, §10.5.5.
 statement of what the hardware and the stock protocol stack support, and a starting point for
 what FW89's G1/G2 stack announces (since 2026-12-11 GPRS multislot class 1, A5/1, GEA/0 only:
 `third_party/osmocom/patches/gmm-ms-capabilities.patch`, as its layer 1 uses one timeslot and
-its LLC does not cipher). Both phones are GPRS **and EDGE** multislot class 10 with
+its LLC does not cipher; its classmarks offer A5/1 only, `patches/mobile-no-a5-2.patch`). Both phones are GPRS **and EDGE** multislot class 10 with
 8PSK uplink. The EL71 offers only A5/1 for ciphering; the S75 offers A5/1 and A5/2. Neither offers
 A5/3. Both offer GEA/1, GEA/2 and GEA/3.
 

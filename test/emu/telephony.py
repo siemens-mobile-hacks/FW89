@@ -27,7 +27,10 @@ page by address over GPRS from a server of the test on the host ("browser: loade
 http://10.0.2.2:<port>/", port 18099 on the EL71, 18098 on the S75), a call ("telephony: call
 outgoing dialing 1000": the network assigns it a dedicated channel, RR_EST_CNF and CM SERVICE
 REQUEST, and the built-in cell rejects it), the page again over GPRS after the call, and About
-with the SIM's number (test/emu/<board>/goldens/telephony-about.png). The built-in cell takes no
+with the SIM's number (test/emu/<board>/goldens/telephony-about.png). The cell's GSMTAP copy of
+the uplink SDCCH gives the classmarks, decoded with pycrate: Classmark 1 of the LOCATION UPDATING
+REQUEST and Classmark 2 of the CM SERVICE REQUEST must offer A5/1 and neither A5/2 nor A5/3
+(third_party/osmocom/patches/mobile-no-a5-2.patch). The built-in cell takes no
 calls to a traffic channel, so the assignment of one needs the Osmocom network
 (test/emu/gsmnet_call.py). The instances are stopped; the serial logs are
 build/run/<name>/serial.log, build/run/<name>-pin/serial.log and build/run/<name>-both/serial.log.
@@ -43,8 +46,11 @@ FW89_FULLFLASH_<BOARD>; exits 77 ("skip") when either is missing.
 import argparse
 import os
 import re
+import socket
 import subprocess
 import sys
+import threading
+import zlib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -54,6 +60,73 @@ ANSI = re.compile(r"\x1b\[[0-9;]*m")
 
 def strip(text):
 	return ANSI.sub("", text.replace("\0", ""))
+
+
+class Uplink(threading.Thread):
+	"""The layer 3 messages the built-in cell decodes on the uplink SDCCH (its --gsm-gsmtap copy),
+	on a loopback address of the instance's own."""
+
+	def __init__(self, name):
+		super().__init__(daemon=True)
+		h = zlib.crc32(name.encode())
+		self.host = f"127.89.{1 + h % 250}.{1 + (h >> 8) % 250}"
+		self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+		self.sock.bind((self.host, 4729))
+		self.sock.settimeout(0.5)
+		self.l3 = []
+		self.running = True
+		self.start()
+
+	def run(self):
+		while self.running:
+			try:
+				d = self.sock.recv(512)
+			except socket.timeout:
+				continue
+			# GSMTAP v2: the ARFCN's uplink flag, sub-type SDCCH/4 without the ACCH flag; then the
+			# LAPDm frame: address, control, length indicator, the information field.
+			if len(d) < 16 or d[0] != 2 or not d[4] & 0x40 or d[12] != 0x07:
+				continue
+			frame = d[d[1] * 4:]
+			if len(frame) >= 3 and frame[2] >> 2:
+				self.l3.append(bytes(frame[3:3 + (frame[2] >> 2)]))
+
+	def stop(self):
+		self.running = False
+		self.join(2)
+		self.sock.close()
+
+
+def check_classmarks(board, l3s):
+	"""The A5 algorithms the classmarks offer (TS 24.008 10.5.1.5, 10.5.1.6): Classmark 1 of the
+	LOCATION UPDATING REQUEST and Classmark 2 of the CM SERVICE REQUEST, decoded with pycrate. A5/1
+	only: 3GPP TS 43.020 says an MS shall not support A5/2, and layer 1's A5/3 is not verified."""
+	from pycrate_mobile.TS24008_IE import MSCm1, MSCm2
+
+	failures = []
+	cm1 = next((m[8:9] for m in l3s if len(m) > 8 and m[0] & 0x0F == 5 and m[1] & 0x3F == 0x08), None)
+	cm2 = next((m[4:4 + m[3]] for m in l3s if len(m) > 6 and m[0] & 0x0F == 5 and m[1] & 0x3F == 0x24),
+	           None)
+	if cm1 is None:
+		failures.append("air: no LOCATION UPDATING REQUEST on the uplink SDCCH")
+	else:
+		ie = MSCm1()
+		ie.from_bytes(cm1)
+		a5_1 = not ie["NoA51"].get_val()
+		print(f"{board}: classmark 1 {cm1.hex()}: A5/1 {'yes' if a5_1 else 'no'}")
+		if not a5_1:
+			failures.append(f"classmark 1 {cm1.hex()}: no A5/1")
+	if cm2 is None:
+		failures.append("air: no CM SERVICE REQUEST on the uplink SDCCH")
+	else:
+		ie = MSCm2()
+		ie.from_bytes(cm2)
+		a5 = (not ie["NoA51"].get_val(), bool(ie["A52"].get_val()), bool(ie["A53"].get_val()))
+		print(f"{board}: classmark 2 {cm2.hex()}: " +
+		      ", ".join(f"A5/{i + 1} {'yes' if v else 'no'}" for i, v in enumerate(a5)))
+		if a5 != (True, False, False):
+			failures.append(f"classmark 2 {cm2.hex()}: A5/1, A5/2, A5/3 = {a5}, expected A5/1 only")
+	return failures
 
 
 def check(log):
@@ -163,7 +236,9 @@ def both_pass(board, name, args):
 		return ["flash failed"]
 	www = ROOT / "build/run" / inst / "www"
 	server = None
-	emu("start", inst, "--device", f"siemens-{board}", "--flash", str(flash), "--serial")
+	uplink = Uplink(inst)
+	emu("start", inst, "--device", f"siemens-{board}", "--flash", str(flash), "--serial",
+	    "--gsm-gsmtap", uplink.host)
 	try:
 		# The page by address: a server of the test on the host (the emulator's network reaches it
 		# as 10.0.2.2). It starts after emu.py start, which clears the instance's directory.
@@ -283,6 +358,8 @@ def both_pass(board, name, args):
 		if server:
 			server.terminate()
 		emu("stop", inst)
+		uplink.stop()
+	failures += check_classmarks(board, uplink.l3)
 	serial = ROOT / "build/run" / inst / "serial.log"
 	log = strip(serial.read_text(errors="replace")) if serial.exists() else ""
 	if "telephony: l1 start 0" not in log:

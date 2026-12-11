@@ -45,6 +45,10 @@ tbf_ul_ass_fsm.c and src/gmm/gmm_pdu.c:
   gmm-ms-capabilities.patch        the MS network and radio access capability of what FW89 does
                                    (GPRS class 1, A5/1, GEA/0; the test vector claimed EGPRS,
                                    DTM, HSCSD, UMTS); test/host/osmocom decodes them
+and one to its copy of osmocom-bb's src/host/layer23/src/common/support.c:
+  mobile-no-a5-2.patch             no A5/2 in the mobile's support, so none in Classmark 2
+                                   (3GPP TS 43.020); test/emu/telephony.py --both decodes the
+                                   classmarks on the air
 Everything FW89 needs is here, MIT:
   CMakeLists.txt        the build, with the source lists and per-file compile options
   port/linux/config.h   config.h for the host build

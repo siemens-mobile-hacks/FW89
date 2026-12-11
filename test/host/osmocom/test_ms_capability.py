@@ -6,6 +6,10 @@ The values are taken from third_party/osmocom/patches/gmm-ms-capabilities.patch 
 adds), so the test checks what the build sends: GEA/0 only, no PFC, SMS over dedicated channels
 only; GSM E and GSM 1800, GPRS multislot class 1, A5/1, and none of 8PSK, EGPRS, DTM, HSCSD, ECSD,
 UMTS or GERAN feature package 1 (TS 24.008 10.5.5.12, 10.5.5.12a).
+
+The circuit-switched side: the mobile app's support defaults as patches/mobile-no-a5-2.patch leaves
+them offer A5/1 and neither A5/2 nor A5/3 (Classmark 2, TS 24.008 10.5.1.6); test/emu/telephony.py
+--both decodes the classmarks the phone sends on the air.
 """
 import json
 import re
@@ -15,7 +19,9 @@ from pathlib import Path
 from pycrate_csn1dir.ms_network_capability_value_part import ms_network_capability_value_part
 from pycrate_csn1dir.ms_ra_capability_value_part import ms_ra_capability_value_part
 
-PATCH = Path(__file__).resolve().parents[3] / 'third_party/osmocom/patches/gmm-ms-capabilities.patch'
+PATCHES = Path(__file__).resolve().parents[3] / 'third_party/osmocom/patches'
+PATCH = PATCHES / 'gmm-ms-capabilities.patch'
+SUPPORT_PATCH = PATCHES / 'mobile-no-a5-2.patch'
 
 
 def leaves(node, out):
@@ -83,6 +89,12 @@ def main():
                  'cdma_2000_radio_access_technology_capability', 'umts_1_28_mcps_tdd_radio_access_technology_capability',
                  'geran_feature_package_1', 'modulation_based_multislot_class_support', 'ps', 'vgcs', 'vbs'):
         expect(zero, [v for k, v in values if k == zero], ['0'])
+
+    # The hunk's new side: its context and added lines.
+    support = '\n'.join(l[1:] for l in SUPPORT_PATCH.read_text().split('\n@@', 1)[1].splitlines()[1:]
+                        if l[:1] in (' ', '+'))
+    a5 = {int(k): int(v) for k, v in re.findall(r'sup->a5_(\d) = (\d);', support)}
+    expect('circuit-switched A5/1-3', [a5.get(i) for i in (1, 2, 3)], [1, 0, 0])
 
     for f in failures:
         print(f'FAIL {f}')
