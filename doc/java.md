@@ -26,7 +26,7 @@ keys.
 | FW89's build of it | `tools/java/build_phoneme.py` | cross-builds for ARM against NuttX's headers; the VM is an interpreter (no dynamic compiler), its class library is ROMized |
 | FW89's MIDP 2.0 | `services/java/midp/src` (151 sources: MIDP 2.0, the Siemens API, JSR-75, the classes of JSR-135 and WMA; [java-siemens-api.md](java-siemens-api.md)), `tools/java/build_midp.py` → `/rom/midp20.jar` (328 KiB, in the image, D68) | runs on the phone |
 | The VM's host | `services/java`: `vm.c` (the `JVMSPI_*` contract, the slave-mode loop), `javacall.c`, `midp.c` (the MIDP natives), `javad.c` (the daemon on the bus), `frame.c` | runs programs, again in the same boot |
-| The SDK | `fw89/java.h` (SDK 0.8, the stuck state 0.14): run, stop, status, output, key, frame; `FW89_EV_JAVA` | in every image; without the VM (host builds) the calls fail with -ENOENT |
+| The SDK | `fw89/java.h` (SDK 0.8, the stuck state 0.14, a suite's options 0.15): run, stop, status, output, key, frame; `FW89_EV_JAVA` | in every image; without the VM (host builds) the calls fail with -ENOENT |
 | The app | `apps/j2me` ("Java"): the jars of `/data/java`; a CLDC program's output; a MIDlet's full-screen frame. Files opens a jar anywhere else (the card, any folder) here: it runs with the `.jad` beside it, and Back from its screen returns to Files | in every image, after the browser in the menu |
 | Tests | `test/java/*.jar` with `.jad` (`tools/java/build_midlets.py`); `test/host/java` (the host test with a golden); `test/emu/java_test.py`, `test/emu/java_kill_test.py` | on the phone and on the host |
 
@@ -237,8 +237,8 @@ base sample, and 9 draw one still picture.
 draws+responds, 13 draws+animates, 2 black, 5 exceptions: **43 working (86%)**. On the EL71
 (round 3, before JPEG and PIM) 40 of them worked; the three others are MinigolfBT (JPEG),
 Super Bomberman (PIM) and underworld (a near-black screen, below). No game works on one phone
-and fails on the other for its screen size: a 132x176 game draws at the top left of the EL71's
-240x320 (D74).
+and fails on the other for its screen size; on the EL71 a 132x176 game is centred ("Screen
+size" below).
 
 **What each fix brought** (base sample, failing to working):
 
@@ -292,6 +292,61 @@ screenshots show its first screens and its first answers to keys.
 `test/emu/java_games_test.py` reruns a list and fails when a jar that worked in a reference
 results file no longer does (exit 77 without the corpus; never part of `check.sh`).
 
+## Screen size
+
+A canvas (`Canvas`, `GameCanvas`, Nokia's `FullCanvas`, Siemens' `GameCanvas`) is shown in a
+window of the screen, centred, the rest black (D74). Forms, lists, alerts and text boxes have
+the whole screen. Each suite has a "Centre on screen" option: Options (left softkey) on a
+MIDlet in the Java list, or `fw89 j2me centre NAME auto|off|WxH` on the console. It is kept in
+`/data/java/options/NAME` (`centre=auto|on|off`, `size=WxH`; `fw89_java_options_get`/`set`,
+SDK 0.15). A CLDC program has none.
+
+- **Automatic** (the default). javad's jar scan (`services/java/src/keyscan.c`, the same pass
+  that picks the key codes, D73) looks in every class for a method reference to `getWidth()I`
+  or `getHeight()I` on `javax.microedition.lcdui.Displayable`, `Canvas`, `game.GameCanvas`,
+  `com.nokia.mid.ui.FullCanvas`, `com.siemens.mp.color_game.GameCanvas`, or a class of the
+  jar that extends one of them through the jar's superclasses (`JAVA_KEYSCAN_SCREEN_SIZE`).
+  A suite that has none never learns the size, so it draws for the phone it was written for.
+  It gets the whole screen, and `fw89.midp.Centre` watches its drawing: the first **full
+  frame**, a `fillRect`, `drawImage`, `drawRegion` or Siemens `ExtendedImage` blit that
+  covers the canvas from (0, 0) to one of 96x65, 101x64, 101x80, 128x128, 128x160, 132x176,
+  176x208, 176x220 or the screen, give or take 4 pixels (after the clip), is the game's
+  size. From then on the game is drawn centred at that size; until then it is drawn from the
+  top left. A later full frame of a larger size moves it once more, a smaller one never. The
+  console prints `MIDP: screen auto` and `MIDP: game size WxH`.
+- **On**: the canvas is the size chosen (128x128, 128x160, 132x176, the default, or 176x220),
+  and it says so: `getWidth()`, `getHeight()`, the clip and bounds of `paint`'s `Graphics`,
+  `sizeChanged` and a `GameCanvas`' buffer. For games that ask for the size and still draw for
+  a smaller phone. A size larger than the screen gives the screen.
+- **Off**: the whole screen from the top left (before D74).
+
+Why a full frame and not everything drawn: sprites leave the screen, backgrounds scroll past
+it, and the commands' menu over a canvas spans more than the game (a 132x176 game's menu open
+on 240x320 measured 150x182). A game's first screen is often a logo smaller than the game.
+
+The window is javad's (`java_frame_window`, `services/java/src/frame.c`): the parts of the
+frame outside it are black and stay so, and a flush writes inside it only. Keys carry no
+position, so a centred game gets them unchanged. FW89's phones have no touch screen
+(`hasPointerEvents()` is false), so there are no pointer positions to move. The commands' menu
+over a canvas opens in the middle of the game's window.
+
+On the S75 and S68 (132x176) nothing changes for a game of their size: its full frame is the
+screen. A 128x128 or 128x160 game is centred there too.
+
+**Corpus (base sample, EL71, round 3 as the reference):** the scan finds 87 of the 231 jars
+that never ask for the size. 54 of them are centred now (53 working): 23 at 176x208, 14 at
+132x176, 7 at 128x128, 6 at 128x160, 2 at 101x80, 2 at 96x65. The others draw over the whole
+screen, or never draw a full frame and stay at the top left. No game got worse: the 189 that
+worked still work, and 5 more work through fixes made since round 3. Black outside the window
+in every screenshot after the first full frame, except where the game showed one of its own
+forms or lists (whole screen, as designed). Of the 33 others, 7 draw over the whole screen and
+26 never draw a full frame. About ten of those are games still at the top left: they build
+the frame from tiles, or through Siemens' `TiledBackground`, so no single call covers it
+(Crash Nitro Kart, 2 Fast 2 Furious, Spider-Man, the C55 and M50 Prince of Persia). For them
+the option is the way: On at the game's size. **S75 (the 50 jars for 132x176):** the 43 that
+worked still work. One game is centred (Dougie Lampkins, 101x80). The others fill the screen as
+before.
+
 ## Building and running
 
 ```sh
@@ -342,6 +397,7 @@ automatic keypad lock is set (it is off by default) and the phone sat on the idl
 2. The VM's dynamic compiler, once the instruction cache can be flushed from userland (games
    that start slowly, "Games" above).
 3. A wrong pointer in the VM: it needs a signal for data aborts in NuttX.
-4. Centring games written for a smaller screen, where their size is known (D74, open).
+4. Games that ask for the canvas size and still draw a smaller one are left at the top left
+   unless their "Centre on screen" option is on ("Screen size" above).
 5. Full stack traces for the VM's own NullPointerExceptions on the phone (they stop at the
    outermost frames), for the games that still throw one ("Games" above).

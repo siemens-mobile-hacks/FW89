@@ -1667,27 +1667,62 @@ facts: [java-siemens-keys.md](java-siemens-keys.md).
 - **Cost:** the scan inflates each class of the jar once at start, in C, before the VM
   loads any of them.
 
-## D74. Java screen size: the whole screen, drawn from the top left, not scaled
+## D74. Java screen size: a game centred at its own size, the rest black
 
 *Owner, 2026-12-11: a screen-size policy (centred, scaled or full screen), documented.*
-Details: [java.md](java.md), "Games".
+*Amended 2026-12-11 (owner): "Yes, center the games."* This replaces the first answer
+(the whole screen, every game drawn from the top left, nothing moved or scaled; centring left
+open because a game's size was not known). Details: [java.md](java.md), "Screen size".
 
 - **Facts.** The stock EL71 gives a canvas 240x264 in normal mode and 240x320 in full-screen
   mode; the S75 gives 132x154 and 132x176 ([java-siemens-keys.md](java-siemens-keys.md)).
-  FW89's canvas has always been the whole screen in both modes. Of the 172 games that worked
-  in the corpus sample on the EL71, 24 draw over the whole screen and 61 over most of it. 87
-  draw only a top-left area sized for another phone (176x208, 132x176, 128x160, 128x128,
-  101x80). Of those 87, 49 never ask for the canvas size, and 38 ask and draw small anyway.
-- **Decision: the canvas is the whole screen in both modes, and nothing is moved or scaled.**
-  A game that asks for its size gets all of it. A game written for a smaller phone draws in
-  the top-left corner. It is playable there, and every key works.
-- **Why not centre?** The game's intended size is not known. It is in no manifest attribute
-  that the corpus uses, and the drawn area changes from screen to screen. A guess from the
-  first frames moves the picture when it is wrong, and it is wrong for the 38 games that ask
-  for the size and then draw small.
-- **Why not scale?** 176x208 to 240x320 is not an integer factor, so the pixel art blurs or
-  doubles unevenly. Scaling also costs a copy of every frame in an interpreted VM.
-- **Why not the stock normal-mode size?** It would give games that ask for the size less
-  room and move the existing goldens. The status bar is not shown over a MIDlet on FW89.
-- **Open:** a per-suite `FW89-Screen: WxH` attribute (and Nokia's
-  `Nokia-MIDlet-Original-Display-Size`) could centre a known size. It is not built yet.
+  Of the 172 games that worked in the corpus sample on the EL71, 24 draw over the whole screen
+  and 61 over most of it. 87 draw only a top-left area sized for another phone (176x208,
+  132x176, 128x160, 128x128, 101x80). Of those 87, 49 never ask for the canvas size, and 38
+  ask and draw small anyway. Of the base sample's 231 jars, 87 never call `getWidth()` or
+  `getHeight()` of a canvas (the jar scan below).
+- **Decision: a canvas is shown in a window of the screen, centred, the rest black.** Each
+  suite has a "Centre on screen" option (Java, Options on the list; kept per suite in
+  `/data/java/options`, `fw89_java_options_set`, SDK 0.15):
+  - **Automatic** (the default). A suite that never asks a canvas for its size is centred at
+    the size its drawing shows. javad's jar scan (`keyscan.c`, beside D73's key codes) looks
+    for method references to `getWidth()I` or `getHeight()I` on `Displayable`, `Canvas`,
+    `GameCanvas` (MIDP's or Siemens'), Nokia's `FullCanvas`, or a class of the jar that
+    extends one of them through the jar's own superclasses. The size is that of the first
+    **full frame**: one fill or image that covers the canvas from (0, 0) to a phone's screen
+    size, 96x65, 101x64, 101x80, 128x128, 128x160, 132x176, 176x208 or 176x220, give or take
+    4 pixels (`fw89.midp.Centre`). Until then the game is drawn from the top left as before;
+    a later full frame of a larger size moves it again, a smaller one never. A suite that
+    asks for the size has the whole screen, as before.
+  - **On**, at a size the user picks: 128x128, 128x160, 132x176 (the default) or 176x220.
+    The canvas is that size for everything that tells it: `getWidth()`, `getHeight()`, the
+    `Graphics` that `paint` gets (its clip and bounds), `sizeChanged`, a `GameCanvas`'
+    buffer. MIDP 2.0 asks that `getWidth()` and `getHeight()` give "the displayable area
+    available to the application" and that the `Graphics` of `paint` cover that area: here it
+    is the window, and it does not change during a run, so `sizeChanged` is not called again.
+    A size larger than the screen (176x220 on the S75) is the whole screen.
+  - **Off**: the whole screen from the top left, whatever the suite does.
+- **Black around the game, not the theme's background:** the frame buffer is the MIDlet's
+  alone (the UI shows it full screen), black is what the stock phones show beside a smaller
+  picture, and a game's own colours sit badly next to the wallpaper or the theme's surface.
+- **Input:** keys carry no position, so they reach a centred canvas unchanged; FW89's phones
+  have no pointer (`hasPointerEvents()` is false), so there are no coordinates to move. Forms,
+  lists, alerts and text boxes keep the whole screen; the commands' menu over a canvas opens in
+  the middle of the game's window.
+- **S75 and S68:** a game of their screen's size fills it, as before: its full frame is the
+  screen. Only a game for a smaller phone (128x128, 128x160) is centred there.
+- **Rejected:** the bounding box of everything drawn (sprites that leave the screen, a scrolling
+  background and FW89's own command menu make it too large: in the corpus screenshots a
+  132x176 game with its menu open spans 150x182); the first frame whatever it shows (a splash
+  centred on the game's screen is smaller than the screen); a guessed size for suites that ask
+  (they were told 240x320; 38 of them draw small anyway, which is what the option is for);
+  scaling (176x208 to 240x320 is not an integer factor, and every frame would cost a copy in
+  an interpreted VM); the stock normal-mode size (games that ask would get less room). A
+  per-suite `FW89-Screen` or Nokia's `Nokia-MIDlet-Original-Display-Size` attribute: no jar of
+  the corpus has one.
+- **Corpus.** On the EL71 (base sample, against round 3), 54 of the 87 suites that never
+  ask are centred (53 working). None got worse: the 189 that worked still work. About ten
+  still sit at the top left because they draw the frame in tiles: the option is for them. On
+  the S75 (its 50 jars) the 43 that worked still work, and one 101x80 game is centred.
+- **Fixed on the way:** `Display`'s flush passed offset 0 for every region, so a partial
+  repaint showed the buffer's top-left pixels at its place.
