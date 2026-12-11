@@ -1,0 +1,123 @@
+# Other phones' Java APIs (Nokia, Samsung, Motorola, LG) and the key codes
+
+Most J2ME games were written for one maker's phones. They name that maker's classes and compare
+the key codes with that maker's numbers. A class the VM cannot find ends the MIDlet
+(`NoClassDefFoundError`). A game that waits for key codes it never gets cannot be played. This
+page lists what FW89's MIDP has for games written for other phones and where its behaviour
+comes from. For the Siemens API, see [java-siemens-api.md](java-siemens-api.md).
+
+All of it is FW89's own code in `services/java/midp/src` (MIT), written from the makers'
+published API documentation and the MIDP 2.0 specification. No maker's code or data is in
+the tree.
+
+How much each class matters was counted over a corpus of 5,552 distinct MIDlet suites found in
+the workspace (`test/emu/java_corpus.py index` and `missing`; the jars stay in `tmp/`). The
+counts are numbers of suites that name the class or member.
+
+## Key codes
+
+MIDP leaves the codes of keys other than the digits, `*` and `#` to the phone. Games compare
+`keyPressed`'s code with their phone's numbers instead of calling `getGameAction`. FW89
+therefore has three sets (`fw89.midp.Keys`). It picks one per suite before the MIDlet is
+made.
+
+| Key | Siemens | Nokia (and Sony Ericsson, Samsung) | Motorola |
+|---|---|---|---|
+| left soft key | -1 | -6 | -21 |
+| right soft key | -4 | -7 | -22 |
+| up, down | -59, -60 | -1, -2 | -1, -6 |
+| left, right | -61, -62 | -3, -4 | -2, -5 |
+| centre (select) | -26 | -5 | -20 |
+
+`getGameAction` maps the set's arrows and centre key to UP, DOWN, LEFT, RIGHT and FIRE. It
+also maps the digits as before: 2, 4, 6 and 8 are the arrows, 5 is FIRE, and 1, 3, 7 and 9
+are GAME_A to GAME_D. `getKeyCode` gives the set's code for an action. `getKeyName` names
+the set's keys and gives other codes as their number. A canvas with no commands passes the
+soft keys to `keyPressed`. A canvas with commands keeps them for its commands.
+
+**The choice** (`services/java/src/keyscan.c`, then `Keys.choose`). javad reads the suite's
+classes and looks for two things: the int constants the code pushes or switches on, and the
+vendor packages its constant pools name. The rules are applied in order:
+
+1. The code compares with three of the four Siemens arrows (-59 to -62): **Siemens**.
+2. It compares with both Nokia soft keys (-6 and -7): **Nokia**.
+3. It compares with all three of Motorola's -20, -21 and -22: **Motorola**.
+4. Otherwise the API decides. The Siemens API gives Siemens. The Nokia, Sony Ericsson,
+   MascotCapsule and Samsung APIs give Nokia. Motorola's gives Motorola.
+5. With none of these, the phone's own set applies: **Siemens**.
+
+The manifest or `.jad` attribute `FW89-Keys: siemens|nokia|motorola` overrides the choice.
+The console prints the chosen set (`MIDP: keys nokia`).
+
+Over the corpus, 1,272 suites name the Siemens API and 1,278 name Nokia's. Of the generic
+MIDP 2.0 suites, 368 compare with Nokia's soft keys. About 1,700 suites compare with no set:
+they use `getGameAction` and the digits, and every set serves them.
+
+The Siemens values come from the stock firmware: [java-siemens-keys.md](java-siemens-keys.md)
+gives the evidence. The Nokia and Motorola values come from those makers' published
+developer documentation.
+
+## Nokia UI API (`com.nokia.mid.ui`, `com.nokia.mid.sound`)
+
+| Class | Suites | FW89 |
+|---|---|---|
+| `FullCanvas` | 960 | A `Canvas` in full-screen mode. `addCommand` and `setCommandListener` are ignored, as on Nokia's phones. The `KEY_*` constants are Nokia's codes. |
+| `Sound`, `SoundListener` | 790 | Silent. `play(n)` with n > 0 reports PLAYING, then STOPPED at once. `play(0)` loops until `stop()`. Listeners hear the changes through `Display.callSerially`. |
+| `DeviceControl` | 518 | `setLights` and `flashLights` light the backlight through powerd. `startVibra` uses the vibrator request. |
+| `DirectUtils` | 421 | `getDirectGraphics(Graphics)`. `createImage(w, h, argb)` is a mutable image filled with the colour, transparency included. `createImage(byte[], …)` is MIDP's. |
+| `DirectGraphics` | 409 | `fw89.midp.NokiaGraphics`, below. |
+
+**DirectGraphics** draws through the MIDP `Graphics` it wraps:
+
+- `drawImage(img, x, y, anchor, manipulation)` maps the rotation and the flips to a MIDP
+  transform. Nokia applies the rotation counter-clockwise first and the flips after.
+- `fillTriangle`, `drawTriangle`, `fillPolygon` and `drawPolygon` take an ARGB colour. The
+  alpha blends on the target. Polygons fill even-odd.
+- `drawPixels` and `getPixels` take `int[]`, `short[]` and `byte[]` pixels in Nokia's formats:
+  - 4444, 444, 555, 1555, 565, 888 and 8888;
+  - 8-bit grey and 332;
+  - 1-bit, horizontal (most significant bit first) or vertical (least significant bit at the
+    top).
+- `getNativePixelFormat()` returns `TYPE_USHORT_4444_ARGB`.
+
+## Samsung (`com.samsung.util`)
+
+| Class | Suites | FW89 |
+|---|---|---|
+| `AudioClip` | 133 | Silent. A resource that does not exist throws `IOException`, as on Samsung's phones, and the games catch it. `isSupported()` is true. |
+| `LCDLight`, `Vibration` | | The backlight and the vibrator, as Nokia's above. |
+| `SM`, `SMS` | | `send` throws `IOException`, as a failed send does. |
+
+## Motorola and LG
+
+| Class | Suites | FW89 |
+|---|---|---|
+| `com.motorola.funlight.FunLight`, `Region` | 22 | No coloured lights. Every region keeps its colour, and every call returns SUCCESS. |
+| `com.motorola.multimedia.Lighting` | 25 | `backlightOn` lights the screen. |
+| `com.motorola.multimedia.Vibrator` | | The vibrator. |
+| `mmpp.media.BackLight` (LG) | 22 | `on(ms)` lights the screen. |
+
+## MIDP 2.0 and Siemens members the corpus named
+
+| Member | Suites |
+|---|---|
+| `Form(String, Item[])` | 153 |
+| `DateField` (shows the date; editing it does nothing) | 49 |
+| Siemens `Form.appendStaticItem` | 37 |
+| `RecordStore.openRecordStore(String, String, String)`. Suites share no stores on FW89, so it finds only a store of the suite's own. | 22 |
+| Siemens `media.NativePlayer`, a public class: its Manager's players | 22 |
+| Siemens `XList(String, int, String[], Image[], XListConfig)` and `setCharSearchListener` (search by letters is not done) | 14 |
+| `Alert.DISMISS_COMMAND` | 12 |
+| `Display.getBestImageWidth/Height`, `getBorderStyle` | 9, 8 |
+| Siemens `lcdui.Display.getColor(int)`, `lcdui.TextField` | 7 |
+| Siemens `wireless.messaging` (`MessagePart`, `MultipartMessage`, `MessageConnection`). These are copies of JSR-205's. Nothing sends them, and `Connector.open("mms:…")` fails. | 74 |
+| Siemens `misc.Debug`, `DebugPrint`, `StringConverter` (the GSM 7-bit alphabet of 3GPP TS 23.038), `Security` (allows everything), `NativeMem` | |
+
+## Absent on purpose
+
+- **JSR-82 Bluetooth** (`javax.bluetooth`, 77 suites). FW89's phones have no Bluetooth.
+  Such a suite fails at start with `NoClassDefFoundError`.
+- **M3G** (`javax.microedition.m3g`, about 127 suites) and **MascotCapsule** 3D. There is no
+  3D renderer.
+- **`PushRegistry`** (24) and the missing `HttpConnection` members (39). They are in the VM's
+  ROM packages (`javax.microedition.io`), which a jar cannot add to.

@@ -1643,3 +1643,51 @@ program that never yields".
   time slicing it is what lets a computing Java thread see a stop at all.
 - **The UI shows a MIDlet's screen only for a run it started,** and starts the next run only
   after the last one ended.
+
+## D73. Java key codes: one maker's set per suite, the Siemens set by default
+
+*Owner, 2026-12-11: make as many J2ME games work as possible; pick the Siemens key codes on
+Siemens hardware.* Details: [java-vendor-api.md](java-vendor-api.md), "Key codes"; the stock
+facts: [java-siemens-keys.md](java-siemens-keys.md).
+
+- **Problem.** MIDP fixes the codes of the digits, `*` and `#` only. A game compares
+  `keyPressed`'s code with the soft keys and joystick codes of the phone it was written for:
+  Siemens -1/-4, -59 to -62 and -26; Nokia (and Sony Ericsson and Samsung) -6/-7, -1 to -4
+  and -5; Motorola -21/-22, -1/-6/-2/-5 and -20. No single set serves them all, because the
+  sets overlap (-1 is the Siemens left soft key and the Nokia up key).
+- **Decision: one set per suite, chosen before the MIDlet is made.** javad scans the suite's
+  classes (`keyscan.c`). It looks at the codes they push or switch on (three of the Siemens
+  arrows, both Nokia soft keys, Motorola's three keys) and then at the vendor API they name.
+  The Siemens set is the default, being the hardware's own. The stock phones' behaviour comes
+  with it: the soft keys report FIRE, and `getKeyName` gives the stock names. A
+  `FW89-Keys` attribute overrides the choice.
+- **Rejected:** sending several codes per key (games act twice); a fixed Nokia set (the
+  hardware is Siemens and stock Siemens games would break); asking the user per game (a
+  setting nobody knows how to answer, which the scan answers for nearly every suite).
+- **Cost:** the scan inflates each class of the jar once at start, in C, before the VM
+  loads any of them.
+
+## D74. Java screen size: the whole screen, drawn from the top left, not scaled
+
+*Owner, 2026-12-11: a screen-size policy (centred, scaled or full screen), documented.*
+Details: [java.md](java.md), "Games".
+
+- **Facts.** The stock EL71 gives a canvas 240x264 in normal mode and 240x320 in full-screen
+  mode; the S75 gives 132x154 and 132x176 ([java-siemens-keys.md](java-siemens-keys.md)).
+  FW89's canvas has always been the whole screen in both modes. Of the 172 games that worked
+  in the corpus sample on the EL71, 24 draw over the whole screen and 61 over most of it. 87
+  draw only a top-left area sized for another phone (176x208, 132x176, 128x160, 128x128,
+  101x80). Of those 87, 49 never ask for the canvas size, and 38 ask and draw small anyway.
+- **Decision: the canvas is the whole screen in both modes, and nothing is moved or scaled.**
+  A game that asks for its size gets all of it. A game written for a smaller phone draws in
+  the top-left corner. It is playable there, and every key works.
+- **Why not centre?** The game's intended size is not known. It is in no manifest attribute
+  that the corpus uses, and the drawn area changes from screen to screen. A guess from the
+  first frames moves the picture when it is wrong, and it is wrong for the 38 games that ask
+  for the size and then draw small.
+- **Why not scale?** 176x208 to 240x320 is not an integer factor, so the pixel art blurs or
+  doubles unevenly. Scaling also costs a copy of every frame in an interpreted VM.
+- **Why not the stock normal-mode size?** It would give games that ask for the size less
+  room and move the existing goldens. The status bar is not shown over a MIDlet on FW89.
+- **Open:** a per-suite `FW89-Screen: WxH` attribute (and Nokia's
+  `Nokia-MIDlet-Original-Display-Size`) could centre a known size. It is not built yet.
