@@ -63,6 +63,8 @@ static struct {
 	bool ready, shut;
 	bool running;
 	volatile bool started; /* frames are answered on the interrupt */
+	volatile bool downloading;
+	volatile unsigned int chunk_requests; /* requests during the download */
 	enum audio_output output;
 	uint16_t ring[RING][FRAME];
 	volatile bool full[RING];
@@ -153,6 +155,10 @@ int dsp_midi_bank(struct dsp_midi_bank *bank) {
 /* --- Frames --------------------------------------------------------------------------------- */
 
 bool dsp_midi_request(void) {
+	if (midi.downloading) {
+		midi.chunk_requests++;
+		return true;
+	}
 	if (!midi.started)
 		return false;
 	/* The DSP clears flag 10 once it has taken the frame. */
@@ -184,12 +190,12 @@ static int queue_frame(const uint16_t *frame) {
 
 /* --- Start and stop -------------------------------------------------------------------------- */
 
-/* Polls word 0x5DB until the DSP has taken the last chunk (0xFFFF): without sleeping first, as
- * the stock does, then more slowly for a DSP that is busy. */
-static int chunk_taken(void) {
+/* Waits until the DSP has read the last chunk: a request since `since` (fact 21), and 0xFFFF in
+ * word 0x5DB. Without sleeping first, as the stock does, then more slowly for a DSP that is busy. */
+static int chunk_taken(unsigned int since) {
 	uint64_t t0 = hal_time_us();
 
-	while (hal_dsp_shared_get(SHARED_FRAME) != CHUNK_DONE) {
+	while (midi.chunk_requests == since || hal_dsp_shared_get(SHARED_FRAME) != CHUNK_DONE) {
 		uint64_t t = hal_time_us() - t0;
 
 		if (t > CHUNK_TIMEOUT_US)
@@ -205,18 +211,20 @@ static int chunk_taken(void) {
 static int download(void) {
 	const uint16_t *w = midi.bank.waves;
 	size_t left = midi.bank.wave_words;
-	unsigned int chunk = 0, slow = midi.slow_chunks;
+	unsigned int chunk = 0, slow = midi.slow_chunks, since = 0;
 	int ret = 0;
 
 	/* A frame flag left from the last run makes the synth take the chunks as a frame: it takes
 	 * the flag at the first chunk and then writes into word 0x5DB during the download. */
 	hal_dsp_flags_clear(MIDI_FLAG);
 	hal_dsp_shared_set(SHARED_FRAME, CHUNK_DONE);
+	midi.downloading = true;
 	while (left && ret == 0) {
 		unsigned int n = left > CHUNK_WORDS ? CHUNK_WORDS : (unsigned int)left;
 
-		if ((ret = chunk_taken()) < 0)
+		if (chunk && (ret = chunk_taken(since)) < 0)
 			break;
+		since = midi.chunk_requests;
 		hal_dsp_shared_write(SHARED_CHUNK, w, n);
 		hal_dsp_shared_set(SHARED_FRAME, (uint16_t)(n | (chunk == 0 ? CHUNK_FIRST : 0)));
 		if ((ret = dsp_audio_command(DSP_PIPE_CONFIG, DSP_CMD_MIDI_WAVES, NULL, 0)) < 0)
@@ -226,7 +234,8 @@ static int download(void) {
 		chunk++;
 	}
 	if (ret == 0)
-		ret = chunk_taken();
+		ret = chunk_taken(since);
+	midi.downloading = false;
 	if (midi.slow_chunks != slow)
 		hal_log(HAL_LOG_WARN, "dsp: MIDI wave download: %u chunks taken late",
 		        midi.slow_chunks - slow);
