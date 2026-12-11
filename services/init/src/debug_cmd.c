@@ -8,6 +8,9 @@
 #include <string.h>
 
 #include <bus/bus.h>
+#ifdef FW89_JAVA
+#include <java/java.h>
+#endif
 #ifdef FW89_TELEPHONY
 #include <telephony/telephony.h>
 #endif
@@ -92,6 +95,29 @@ static int heap_cmd(int argc, char *argv[]) {
 	struct mallinfo mi = mallinfo();
 	printf("fw89: heap used=%lu free=%lu largest=%lu\n", (unsigned long)mi.uordblks,
 	       (unsigned long)mi.fordblks, (unsigned long)mi.mxordblk);
+	return 0;
+}
+
+/* free: the heap (NuttX's mallinfo) and, with Java, the MIDlet heap the VM would take now (the
+   same probe as services/java/src/vm.c). */
+static int free_cmd(int argc, char *argv[]) {
+	struct mallinfo mi = mallinfo();
+
+	(void)argc;
+	(void)argv;
+	printf("fw89: free heap %lu used %lu free %lu largest %lu\n", (unsigned long)mi.arena,
+	       (unsigned long)mi.uordblks, (unsigned long)mi.fordblks, (unsigned long)mi.mxordblk);
+#ifdef FW89_JAVA
+	size_t heap = JAVA_MIDP_HEAP_BYTES;
+	for (; heap > JAVA_MIDP_HEAP_MIN_BYTES; heap -= 1024u * 1024u) {
+		void *probe = malloc(heap + JAVA_HEAP_RESERVE_BYTES);
+		if (probe) {
+			free(probe);
+			break;
+		}
+	}
+	printf("fw89: free midlet-heap %lu\n", (unsigned long)heap);
+#endif
 	return 0;
 }
 
@@ -209,6 +235,7 @@ static const struct {
         {"httpd", httpd_cmd, false},
         {"stack", stack_cmd, false},
         {"heap", heap_cmd, false},
+        {"free", free_cmd, false},
 #ifdef FW89_TELEPHONY
         {"sim-pin", sim_pin_cmd, false},
         {"call", call_cmd, false},
