@@ -9,6 +9,7 @@
 
 #include <board.h>
 #include <hal/gpio.h>
+#include <hal/light.h>
 #include <hal/os.h>
 #include <hal/w2182.h>
 #include <pmb887x.h>
@@ -99,6 +100,12 @@ int hal_w2182_power_up(uint32_t *id) {
 	/* The reset pulse puts GPIO3 back at its reset state. */
 	flash_held_off = false;
 	bypassed = false;
+	if (hal_light_boost_off() < 0) {
+		if (id)
+			*id = 0;
+		chip_ok = false;
+		return -EIO;
+	}
 	const int ret = w2182_seq_power_up(&io, id);
 	chip_ok = ret == 0;
 	return ret;
@@ -146,6 +153,11 @@ void hal_w2182_power_down(void) {
 	chip_ok = false;
 	flash_held_off = false;
 	bypassed = false;
+	/* Without VBOOST confirmed off the chip stays as it is: its reset would free GPIO3. */
+	if (hal_light_boost_off() < 0) {
+		hal_log(HAL_LOG_ERR, "w2182: power-down skipped: boost not confirmed off");
+		return;
+	}
 	w2182_seq_power_down(&io);
 }
 
@@ -198,6 +210,19 @@ int hal_w2182_hold_flash_off(struct hal_w2182_report *r) {
 		r = &local;
 	flash_held_off = false;
 	bypassed = false;
+	/*
+	 * FW89 may start from a running stock (the memory card boot) with VBOOST on and the chip set up;
+	 * the power-up's reset would then light the flash LED (doc/hw/board-s75.md fact 47).
+	 */
+	if (hal_light_boost_off() < 0) {
+		r->power_up = -EIO;
+		r->gpio = -EIO;
+		r->id = 0;
+		r->gpio_0_15 = 0;
+		r->gpio_16_31 = 0;
+		chip_ok = false;
+		return -EIO;
+	}
 	const int ret = w2182_seq_hold_flash_off(&io, r);
 	/* On a failure the sequence powered the chip down. */
 	chip_ok = ret == 0;

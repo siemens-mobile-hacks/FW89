@@ -9,8 +9,17 @@
 #define HAL_LIGHT_PWM_MAX 80u
 
 /*
- * I2C, the boost gate (LED_FL_OFF low) and the light block in its stock idle state, backlight
- * off. Returns 0 or a negative errno.
+ * VBOOST off with the stock's off values (LIGHT_CONTROL = 0x3A, PWM1 = PWM2 = 0; doc/hw/display.md
+ * fact 35), then LIGHT_CONTROL read back. 0 only if EXTBOOST_EN (LED2) reads clear; -EIO if it
+ * doesn't, or the I2C error. FW89 may start from a running stock with the backlight lit (the
+ * memory card boot), so this comes before anything that could light an LED on VBOOST: on the S75
+ * before every W2182 pin change (hal/w2182), on all boards first in hal_light_init().
+ */
+int hal_light_boost_off(void);
+
+/*
+ * hal_light_boost_off(), then the boost gate (LED_FL_OFF low) and the light block in its stock
+ * idle state, backlight off. Returns 0 or a negative errno.
  */
 int hal_light_init(void);
 

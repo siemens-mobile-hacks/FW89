@@ -39,6 +39,34 @@
 
 static bool on, initialized;
 
+/* FW89's own: lets a lit backlight drain VBOOST's capacitor before the sinks are switched off. */
+#define BOOST_DRAIN_MS 20u
+
+int hal_light_boost_off(void) {
+	static const uint8_t pwm_off[][2] = {
+	        {D1094XX_LIGHT_PWM1, 0},
+	        {D1094XX_LIGHT_PWM2, 0},
+	};
+	uint8_t control = 0;
+	int ret = hal_pmic_init();
+
+	on = false;
+	if (ret == 0)
+		ret = hal_pmic_write(D1094XX_LIGHT_CONTROL, CONTROL_IDLE);
+	if (ret == 0) {
+		hal_msleep(BOOST_DRAIN_MS);
+		ret = hal_pmic_write_seq(pwm_off, sizeof(pwm_off) / sizeof(pwm_off[0]));
+	}
+	if (ret == 0)
+		ret = hal_pmic_read(D1094XX_LIGHT_CONTROL, &control);
+	if (ret == 0 && (control & D1094XX_LIGHT_CONTROL_LED2_EN))
+		ret = -EIO;
+	if (ret < 0)
+		hal_log(HAL_LOG_ERR, "light: boost not confirmed off (%d, LIGHT_CONTROL 0x%02x)", ret,
+		        control);
+	return ret;
+}
+
 int hal_light_init(void) {
 	static const uint8_t regs[][2] = {
 	        {D1094XX_LIGHT_ENABLE, ENABLE_ALL},
@@ -46,7 +74,8 @@ int hal_light_init(void) {
 	        {D1094XX_LIGHT_PWM2, 0},
 	        {D1094XX_LIGHT_CONTROL, CONTROL_IDLE},
 	};
-	int ret = hal_pmic_init();
+	/* Before the gate pins: LED_FL_OFF low could enable a boost the stock left running. */
+	int ret = hal_light_boost_off();
 
 	if (ret < 0)
 		return ret;

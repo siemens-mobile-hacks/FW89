@@ -125,12 +125,14 @@ traces of both (`--trace-io GPIO`). v47 addresses unless marked.
 
 FW89's bring-up (`platform/display/display.c`, `display_init`):
 
-1. S75 only: `hal_w2182_hold_flash_off()` ([w2182.md](w2182.md), "Sequence"; D46). If GPIO3 isn't
+1. S75 only: VBOOST off and read back (`hal_light_boost_off()`, [w2182.md](w2182.md) fact 50),
+   then `hal_w2182_hold_flash_off()` ([w2182.md](w2182.md), "Sequence"; D46). If GPIO3 isn't
    read back held low the chip is powered down, the backlight can't start, and RAM boot stops
    here with −ENODEV; flash builds go on as the stock does without the chip (fact 30).
 2. DIF pins and set-up with the board's frame timing (facts 1–5); DMA channel 1 and its interrupt
    (facts 10–11).
-3. PMIC light init with LED_FL_OFF low (facts 33, 37); backlight off.
+3. PMIC light init: VBOOST off and read back first, then LED_FL_OFF low (facts 33, 37);
+   backlight off.
 4. S75 only: the panel strap (facts 40, 44); a panel without a driver stops here.
 5. Panel: reset, init sequence (facts 16–17 or 22–23), address mode.
 6. EL71 only: panel id read, logged only. The stock firmware never reads it (fact 6); on the S75
