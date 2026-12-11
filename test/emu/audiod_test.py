@@ -120,7 +120,7 @@ def make_fixtures(board, data, src):
     """The fixtures in DATA (loaded into /data) from the sources in SRC; returns their table."""
     rng = np.random.default_rng(89)
     fx = {}
-    if board == 's75':
+    if board in ('s75', 's68'):  # the S68 runs the S75's DSP stream (D69)
         write_wav(data / 'pipe_s75.wav', 44100, noise(rng, 44100, 8, 2, 800, 1800, 0.5))
         fx['pipeline'] = [('wav', 'pipe_s75.wav')]
         return fx
@@ -535,9 +535,9 @@ def el71_underruns(a, flash, failures):
 
 def s75_main(a, flash, ref_dir, fx, failures):
     name = f'{a.name}-main'
-    ph = Phone(name, 's75')
+    ph = Phone(name, a.board)
     try:
-        if not start(name, 's75', flash):
+        if not start(name, a.board, flash):
             failures.append('main: no "fw89_main: audiod 0" at boot')
             return
         ph.audio('vol 20')

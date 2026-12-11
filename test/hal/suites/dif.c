@@ -19,6 +19,7 @@
 #include "../tap.h"
 
 #define JBT (FW89_BOARD_PANEL == FW89_PANEL_JBT6K71)
+#define L2F (FW89_BOARD_PANEL == FW89_PANEL_L2F50333T)
 #define W   FW89_BOARD_PANEL_WIDTH
 #define H   FW89_BOARD_PANEL_HEIGHT
 /* Two full packets of the larger board (0xFFF words), then an odd remainder. */
@@ -80,8 +81,10 @@ static void test_init(void) {
 	tap_eq_u32("DIF parallel mode", DIF_PERREG_DIFPERMODE_PARALLEL,
 	        DIF_PERREG & DIF_PERREG_DIFPERMODE);
 	tap_eq_u32("CSREG: CS1, 1x8", DIF_CSREG_CS1 | DIF_CSREG_BSCONF_1x8BIT, DIF_CSREG);
-	tap_eq_u32("LCDTIM1 (stock frame value)", JBT ? 0x00000400u : 0x00001000u, DIF_LCDTIM1);
-	tap_eq_u32("LCDTIM2 (stock frame value)", JBT ? 0x02000400u : 0x08010900u, DIF_LCDTIM2);
+	tap_eq_u32("LCDTIM1 (stock frame value)",
+	        JBT ? 0x00000400u : L2F ? 0x00010600u : 0x00001000u, DIF_LCDTIM1);
+	tap_eq_u32("LCDTIM2 (stock frame value)",
+	        JBT ? 0x02000400u : L2F ? 0x05010602u : 0x08010900u, DIF_LCDTIM2);
 	tap_ok((DMAC_CONFIG & DMAC_CONFIG_ENABLE) != 0, "DMAC enabled");
 	tap_eq_u32("words per packet", JBT ? 0xFF0u : 0xFFFu, (uint32_t)hal_dif_packet_words());
 	tap_ok(hal_dif_init() == 0, "hal_dif_init again");
@@ -93,7 +96,7 @@ static void test_strap(void) {
 	const unsigned int pins[3] = {GPIO_DIF_CS1, GPIO_DIF_CD, GPIO_DIF_D0};
 	uint32_t before[3];
 
-	if (JBT) {
+	if (JBT || L2F) {
 		tap_eq_u32("panel strap: not on this board", (uint32_t)-ENOTSUP,
 		        (uint32_t)hal_dif_panel_strap());
 		return;
@@ -119,7 +122,7 @@ static void test_bytes_and_id(void) {
 	tap_eq_u32("command bytes", 0, (uint32_t)cmd(0));
 	tap_ok((DIF_STAT & DIF_STAT_BSY) == 0 && DIF_TXFFS_STAT == 0, "bus idle after the bytes");
 	if (!JBT) {
-		tap_skip("SSD1286 device code", "the emulator's SSD1286 has no read");
+		tap_skip("panel device code", "the emulator's SSD1286 and L2F50333T have no read");
 		return;
 	}
 	tap_eq_u32("id read", 0, (uint32_t)hal_dif_read_data(id, sizeof(id)));
@@ -186,7 +189,7 @@ static void test_dma(size_t n, const char *what) {
 	if (JBT)
 		check_gram(what, 0, n);
 	else
-		tap_skip("GRAM read-back", "the emulator's SSD1286 has no read");
+		tap_skip("GRAM read-back", "the emulator's SSD1286 and L2F50333T have no read");
 }
 
 static void test_blocking_and_errors(void) {

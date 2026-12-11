@@ -70,7 +70,7 @@ emu_tests() {
 		--idle 5
 	# T2.3 HAL tests: every suite in test/hal/suites/ (haltest.py builds its own image, named after
 	# the instance); on the EL71 also the selftest whose failing assertion must fail the run
-	emu_test haltest 'el71 s75' '^(PM_WADOG|FAIL|PASS)' tools/emu/haltest.py
+	emu_test haltest 'el71 s75 s68' '^(PM_WADOG|FAIL|PASS)' tools/emu/haltest.py
 	emu_test haltest-fail el71 '^(FAIL|PASS)' \
 		tools/emu/haltest.py --suite fail --expect-fail 'fail: deliberately failing assertion'
 	# T3.3 keypad: every key, a long END and a repeat through `fw89 key-log`, against
@@ -84,7 +84,7 @@ emu_tests() {
 	emu_test nor-data 'el71 s75' '^(preload|persist|overhead|rww|powercut:|verify|FAIL|PASS)' \
 		test/emu/nor_data.py --no-build --runs 5
 	# T3.6 DSP: tone, volume step and headset route (EL71), corrupted stream refused
-	emu_test dsp 'el71 s75' '^(dsp: booted|tone tone|volume|speaker|headset|corrupted: dsp|FAIL|PASS)' \
+	emu_test dsp 'el71 s75 s68' '^(dsp: booted|tone tone|volume|speaker|headset|corrupted: dsp|FAIL|PASS)' \
 		test/emu/dsp_test.py --no-build
 	# T3.5 power: PMIC, battery within 2 %, RTC and CLOCK_REALTIME across a reset, the UI's
 	# switch-off on the PMIC trace, the watchdog hang test
@@ -97,10 +97,10 @@ emu_tests() {
 		test/emu/uidemo.py --no-build --walk test/ui/uidemo.walk --walk test/ui/hello.walk
 	# T4.4 SVC: NuttX's own SVCs (context switches) work, a foreign "svc #0x8001" panics in
 	# arm_syscall.c with its return address (no foreign-SWI hook, D17)
-	emu_test svc 'el71 s75' '^(svc-test|foreign|FAIL|PASS)' test/emu/svc_test.py --no-build
+	emu_test svc 'el71 s75 s68' '^(svc-test|foreign|FAIL|PASS)' test/emu/svc_test.py --no-build
 	# The Java VM, in every image (test/emu/<board>/goldens/java-hello.png): it runs a CLDC
 	# program and the hello MIDlet, a failed run is followed by a good one.
-	emu_test java 'el71 s75' '^(java:|FAIL|PASS)' test/emu/java_test.py --no-build
+	emu_test java 'el71 s75 s68' '^(java:|FAIL|PASS)' test/emu/java_test.py --no-build
 	# T3.4 memory card: no card; a directory card (names, checksums, read throughput, hot plug); an
 	# image card (5 MiB write, reboot, read back, fsck.vfat -n); the same with MMC cards in byte and
 	# sector mode (T3.4b, QEMU's eMMC model); the mmci HAL suite with an image card (identification,
@@ -111,7 +111,7 @@ emu_tests() {
 		tools/emu/haltest.py --suite mmci --sdcard build/check-card.img
 	# T5.2 audiod: per-format match with the host pipeline, EQ, seek, pitch, headset hot plug and
 	# unplug pause, a 3-minute MP3 under a UI key script (EL71); the WAV match (S75)
-	emu_test audiod 'el71 s75' '^(headset|pipeline|info|eq|seek|pitch|unplug|underruns|FAIL|PASS)' \
+	emu_test audiod 'el71 s75 s68' '^(headset|pipeline|info|eq|seek|pitch|unplug|underruns|FAIL|PASS)' \
 		test/emu/audiod_test.py --no-build
 	# T5.1d DSP FLAC decoder (EL71): every FLAC fixture's PCM hash with flac-dsp and dr_flac against
 	# the host, a 44.1 kHz sine without dropouts, tone and volume afterwards, and the ARM decoder
@@ -139,12 +139,12 @@ emu_tests() {
 	# T4.3 powerd: the gauge for the emulated voltage, backlight timeout and keypad lock on the PMIC
 	# trace, settings kept, faked charger, low and empty battery to the switch-off, charge-only mode
 	# and switching on with END (screenshots in tmp/powerd-shots)
-	emu_test powerd 'el71 s75' '^(start|gauge|status|sleep|after reset|low|empty|charge|FAIL|PASS)' \
+	emu_test powerd 'el71 s75 s68' '^(start|gauge|status|sleep|after reset|low|empty|charge|FAIL|PASS)' \
 		test/emu/powerd_test.py --no-build
 	# T6.3 Settings and About: test/ui/settings.walk against the settings-* goldens, every setting
 	# changed by keys and kept over a restart (fw89 sys), brightness on the PMIC trace, volume in the
 	# WAV, language in a screenshot, fw89 sys reset
-	emu_test settings 'el71 s75' \
+	emu_test settings 'el71 s75 s68' \
 		'^(defaults|changed|after restart|brightness|reset|volume|default volume|FAIL|PASS)' \
 		test/emu/settings_test.py --no-build
 	# S8.2 GSM sync: power scan, FCCH and SCH of the emulator's cell (BSIC, frame number); a HAL-test

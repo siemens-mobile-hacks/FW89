@@ -33,7 +33,7 @@ FILES = [HERE / "gsm_l1_test.c", HERE / "pcm_stub.c", HERE.parent / "gsm-sync" /
 
 def main():
 	parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-	parser.add_argument("--board", action="append", choices=["el71", "s75"])
+	parser.add_argument("--board", action="append", choices=["el71", "s75", "s68"])
 	parser.add_argument("--name", default="gsm-l1", help="instance name prefix")
 	parser.add_argument("--timeout", type=float, default=900, help="seconds per board")
 	parser.add_argument("--no-build", action="store_true")

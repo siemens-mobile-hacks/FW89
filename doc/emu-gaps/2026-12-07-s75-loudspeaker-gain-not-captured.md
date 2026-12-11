@@ -1,6 +1,6 @@
 # The S75's WAV capture doesn't follow the loudspeaker gain (PMIC 0x50)
 
-- Phone(s): s75 (the EL71 with the same PMIC model follows it)
+- Phone(s): s75, s68 (the EL71 with the same PMIC model follows it)
 - Emulator: /workspace/pmb887x-emu, commit ef7555cf19 (qemu 96ef1208ad, bsp e0a5937), binary
   /workspace/pmb887x-emu/build-fresh/pmb887x-emu
 - Found by: task T6.3 (test/emu/settings_test.py)
@@ -39,6 +39,12 @@ and key tones 10, and the same values after a reset
 should drop by about 18 dB from code 0x11 to 0x1D, as it does on the EL71, and equal settings
 should give equal levels.
 
+2026-12-10, S68 (`settings_test.py --board s68`): the same, −53.9 dBFS at volume 9 and key
+tones 8 (0x50 = 0x90), −48.7 dBFS at volume 4 and key tones 10 (0x50 = 0x9A), −52.2 dBFS after
+`fw89 sys reset`. The S68 writes the EL71's MONO_CONTROL 0x02 and no DAC_CONTROL 0x70 or
+I2S_TX_CONTROL, so those S75 differences are not the cause; what the S68 shares with the S75 and
+not with the EL71 is the DSP startup stream (personality s75-0801, D69).
+
 ## Minimal reproducer
 
 ```
@@ -52,6 +58,6 @@ Its log prints `confirm beep … dBFS` per measurement; `build/run/settings-s75/
 
 ## Effect on FW89
 
-The S75's volume can't be checked in the capture: settings_test.py prints the S75's levels and
-doesn't judge them (the EL71 does). The S75's volume curve stays unverified, as in
+The S75's and S68's volume can't be checked in the capture: settings_test.py prints their
+levels and doesn't judge them (the EL71 does). The S75's volume curve stays unverified, as in
 [../hw/dsp-audio-s75.md](../hw/dsp-audio-s75.md) (D11).

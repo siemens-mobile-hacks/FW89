@@ -13,7 +13,7 @@ PMIC trace and the audio captured as WAV:
      restart); the language is the screenshot settings-restart-ru after the restart; the volume
      is the RMS of confirm beeps (`fw89 audio beep 1`, its 1320 Hz part, inside the S75 stock
      graph's passband) in the WAV: lower after the change, the same after the restart. The S75's
-     capture doesn't follow the loudspeaker gain
+     and S68's capture doesn't follow the loudspeaker gain
      (doc/emu-gaps/2026-12-07-s75-loudspeaker-gain-not-captured.md): its levels are printed, not
      judged.
   5. `fw89 sys reset`: every setting back at its default, the beep level and LIGHT_PWM1 as at
@@ -231,7 +231,7 @@ def check(a, base):
     rundir = ROOT / 'build/run' / name
     slider = a.board == 'el71'
     # doc/emu-gaps/2026-12-07-s75-loudspeaker-gain-not-captured.md
-    levels_judged = a.board != 's75'
+    levels_judged = a.board not in ('s75', 's68')
     run(EMU + ['start', name, '--device', f'siemens-{a.board}', '--flash', flash, '--serial',
                '--wav', '--trace-io', 'PMIC', '--trace-time'])
     try:

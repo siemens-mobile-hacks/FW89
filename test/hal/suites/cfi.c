@@ -15,7 +15,7 @@
 
 #include "../tap.h"
 
-#if defined(FW89_BOARD_EL71)
+#if defined(FW89_BOARD_EL71) || defined(FW89_BOARD_S68)
 #define VENDOR     0x0020u
 #define DEVICE     0x8819u
 #define CMDSET     HAL_CFI_CMDSET_INTEL_PERF
