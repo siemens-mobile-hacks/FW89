@@ -66,6 +66,14 @@ trace-el71 ran for 66.7 s of emulated time and trace-s75 for 161 s.
 | 22 | The stock toggles every 2.2 s, so the same edge direction comes back only every 4.4 s, which is longer than a 3 s maximum. If WDT_TIME = 3 s is right, then the PMIC counts both edges. | el71, s75 | facts 11, 16 | inference |
 | 23 | The PMIC watchdog isn't modelled in the emulator: a wrong period or a missing toggle doesn't reset the emulated phone. | — | [../emu-gaps/README.md](../emu-gaps/README.md) "Known before work started" (T0.2 writes it up) | verified |
 
+## Facts: the stock's restart (SCU reset)
+
+| # | Fact | Phones | Source | Confidence |
+|---|---|---|---|---|
+| 24 | **The stock restarts with a hardware reset through the SCU, not a watchdog.** Its reset routine (A07FD690, reached through A0549EBC with r0 = 0): IRQ/FIQ masked (A07FCA28); ENDINIT cleared by a password access and a modify access of WDTCON0 with ENDINIT = 0 (A07FD6D0, the fact 4 sequence); `SCU_BOOT_FLAG` (0xF4400078) = 0; `SCU_RST_CON` (0xF4400014) = 0, i.e. SWBOOT = 0, the boot configuration from the pins; then ENDINIT set again (reached only if the reset didn't happen). A0018434 writes the same two registers, clearing ENDINIT first only if it is set. | el71 | Ghidra /es89/EL71 A07FD690–A07FD6C8, A07FD6D0–A07FD71C, A0018434–A0018458; register names: bsp `lib/gen/pmb8876_regs.h` (SCU + 0x14 RST_CON, + 0x78 BOOT_FLAG) | from stock code |
+| 25 | Its callers: A04D2794 stores a reason record, runs A0548770 and A054875C (the stock's own drivers stopped; A0548770 ends in A07FE4E0, which clears bit 0 of a value read by A07FD250 and written back by A07FD25C, not looked into) and then the reset; A04D2794 is called by the stock's fatal exit (A04D22B4) and by A0549404. | el71 | Ghidra /es89/EL71 | from stock code |
+| 26 | The emulator takes a write of SCU_RST_CON while ENDINIT is clear as a hardware reset (`qemu_system_reset_request`, the next RST_SR with HDRST); the boot ROM and the bootcore then start the flash's firmware again. FW89's `hal_scu_reset()` (`hal/src/boot/wdt.c`) does fact 24's register writes; instead of the stock's driver stops it stops PCM and the DSP and turns the backlight off (`power_restart()`), after the files are synced. Whether a hardware reset leaves the external flash and the PMIC as the emulator does is not verified on hardware. | el71 | pmb887x-emu `qemu/hw/arm/pmb887x/scu.c` (SCU_RST_CON write); `test/emu/power_menu_test.py` (FW89 starts again after *Restart*) | verified (emulated) |
+
 ## How long FW89 has
 
 | Watchdog | Deadline | Confidence |

@@ -22,6 +22,13 @@ uint32_t policy_activity(struct policy *p, uint32_t now) {
 	return POLICY_ACT_SCREEN;
 }
 
+uint32_t policy_screen_off(struct policy *p) {
+	if (p->screen == POWERD_SCREEN_OFF)
+		return 0;
+	p->screen = POWERD_SCREEN_OFF;
+	return POLICY_ACT_SCREEN;
+}
+
 uint32_t policy_configure(struct policy *p, const struct policy_cfg *cfg, uint32_t now) {
 	p->cfg = *cfg;
 	return policy_activity(p, now) | POLICY_ACT_SCREEN;

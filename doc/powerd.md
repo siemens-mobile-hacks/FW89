@@ -133,11 +133,19 @@ charge-only mode with one. A reading below 2500 mV is taken as a broken measurem
 `POWERD_EVT_SHUTDOWN` → (own reasons: 1 s for the UI's shutdown screen) → audiod stop →
 `sync()` → `power_off()` (PCM stop, DSP down, supplies off, backlight off, panel sleep,
 PM_CHARGE_UC low, PMIC POWEROFF). The UI stops drawing once it asked, so the panel isn't written
-while it is put to sleep. When the UI switches off (the power-off dialog, the end of the
-countdown), its shutdown screen shows the steps in this order: "Stopping audio" while the UI
+while it is put to sleep. When the UI switches off (*Switch off* in the idle screen's END menu,
+the end of the countdown), its shutdown screen shows the steps in this order: "Stopping audio" while the UI
 stops audiod itself (only if something is playing or paused), then "Saving files"; it draws that
 last frame and then asks powerd. For powerd's own reasons the UI can draw only once and shows the
 first step that applies.
+
+**Restart** (`POWERD_REQ_RESTART`, *Restart* in the END menu; `fw89 restart` on the debug console
+without powerd): the same steps with "Restarting…" on the UI's screen (`powerd_shutdown`'s
+`restart` field set), then `power_restart()`: PCM stop, DSP down, backlight off and the stock's
+SCU reset ([hw/watchdog.md](hw/watchdog.md) facts 24–26). The supplies stay on and the PMIC keeps
+the phone running through the reset; the boot ROM and the bootcore start the flash's firmware
+again. A RAM-boot FW89 can't be reloaded that way, so the phone comes back in its stock firmware.
+Console: `powerd: restart request`, `powerd: sync`, `power: restart`.
 
 ## Backlight, keypad lock, sleep
 
@@ -163,6 +171,9 @@ Settings, namespace `power` (`SETTINGS_NS_POWER`, `/data/settings/power`), throu
   (`dsp_power_down()`, D29). Anything that needs the DSP wakes it: `dsp_pcm_start()` and every DSP
   command hold it awake (`dsp_power_hold()`), and `dsp_power_down()` refuses (-EBUSY) while a
   hold or PCM is active.
+- END held on the idle screen turns the screen off at once (`POWERD_REQ_SCREEN_OFF`, D20 amended
+  2026-12-11): the backlight state goes to off as after the timeout (published, the DSP gated as
+  above), the keypad lock's timer goes on, and the next key lights it as above.
 - `POWERD_REQ_INHIBIT` stops the timeouts: the UI sends it while a test holds the screen
   (`test-cfg hold=1`) or while it is paused (`ui-pause`).
 

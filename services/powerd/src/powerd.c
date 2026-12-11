@@ -336,8 +336,15 @@ static void request(const struct bus_msg *m, int len, uint32_t now) {
 			if (answer)
 				bus_reply(P.bus, m, 0, NULL, 0);
 			powerd_shutdown("request");
+		case POWERD_REQ_RESTART:
+			if (answer)
+				bus_reply(P.bus, m, 0, NULL, 0);
+			powerd_restart("request");
 		case POWERD_REQ_ACTIVITY:
 			apply(policy_activity(&P.pol, now), now);
+			break;
+		case POWERD_REQ_SCREEN_OFF:
+			apply(policy_screen_off(&P.pol), now);
 			break;
 		case POWERD_REQ_GET:
 			req.value = setting(req.id);
@@ -506,11 +513,12 @@ void powerd_wait_normal(void) {
 	pthread_mutex_unlock(&P.lock);
 }
 
-void powerd_shutdown(const char *reason) {
+/* Everything but the last step of a switch-off or a restart: the UI told, audio stopped, sync. */
+static void wind_down(const char *reason, bool restart) {
 	pthread_mutex_lock(&shutdown_lock); /* never unlocked: one switch-off */
-	struct powerd_shutdown s = {0};
+	struct powerd_shutdown s = {.restart = restart};
 	snprintf(s.reason, sizeof(s.reason), "%s", reason);
-	say("shutdown %s", reason);
+	say("%s %s", restart ? "restart" : "shutdown", reason);
 	publish(POWERD_EVT_SHUTDOWN, &s, sizeof(s));
 	if (P.bus && strcmp(reason, "request") != 0)
 		usleep(SHUTDOWN_UI_MS * 1000u);
@@ -521,5 +529,14 @@ void powerd_shutdown(const char *reason) {
 	}
 	say("sync");
 	sync();
+}
+
+void powerd_shutdown(const char *reason) {
+	wind_down(reason, false);
 	power_off();
+}
+
+void powerd_restart(const char *reason) {
+	wind_down(reason, true);
+	power_restart();
 }

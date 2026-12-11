@@ -25,6 +25,9 @@
  *   POWERD_REQ_SWITCH_ON leave charge-only mode for the normal start
  *   POWERD_REQ_FAKE      debug builds: .id POWERD_FAKE_MV (mV, 0 off) or POWERD_FAKE_CHARGER
  *                        (enum power_charger, 0 off)
+ *   POWERD_REQ_SCREEN_OFF the backlight off now, as its timeout does (END held on the idle
+ *                        screen); the next key lights it, the keypad lock's timer goes on
+ *   POWERD_REQ_RESTART   the clean switch-off's steps, then a reset (one-way; doesn't return)
  *
  * Console lines (test/emu/powerd_test.py):
  *   powerd: start mode=<normal|charge> reason=<key|charger|alarm|none> mv=<mV>
@@ -35,7 +38,7 @@
  *   powerd: autolock
  *   powerd: alert <low|empty> percent=<n>
  *   powerd: dsp <gated|busy|error> <ret>
- *   powerd: shutdown <reason>      powerd: sync
+ *   powerd: shutdown <reason>      powerd: restart <reason>      powerd: sync
  */
 #ifndef FW89_POWERD_POWERD_H
 #define FW89_POWERD_POWERD_H
@@ -108,6 +111,7 @@ struct powerd_mode {
 
 struct powerd_shutdown {
 	char reason[24];
+	uint8_t restart; /* a restart (powerd_restart), not a switch-off */
 };
 
 struct powerd_req {
@@ -144,5 +148,8 @@ int powerd_start(void);
 void powerd_wait_normal(void);
 /* The clean switch-off from any thread: audio stop, sync, platform power_off(). */
 void powerd_shutdown(const char *reason) __attribute__((noreturn));
+/* The same steps, then platform power_restart(): the phone starts again (a RAM boot: in its
+ * stock firmware). */
+void powerd_restart(const char *reason) __attribute__((noreturn));
 
 #endif

@@ -89,3 +89,11 @@ void power_off(void) {
 		hal_log(HAL_LOG_ERR, "power: PMIC switch-off request failed (%d)", ret);
 	hal_pmic_wdt_force_off(ret == 0);
 }
+
+void power_restart(void) {
+	hal_log(HAL_LOG_INFO, "power: restart");
+	dsp_pcm_shutdown();
+	dsp_power_down();
+	display_backlight_set(0);
+	hal_scu_reset();
+}

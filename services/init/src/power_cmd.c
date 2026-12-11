@@ -4,6 +4,7 @@
  * fw89 power audit: the PMIC's power registers, the power pins, the backlight, the CPU's
  *            levels, powerd's status and five battery readings, all read only (doc/powerd.md).
  * fw89 poweroff: sync, then platform/power's switch-off.
+ * fw89 restart: sync, then platform/power's restart (a RAM boot comes back in the stock firmware).
  * fw89 time [set SECONDS]: CLOCK_REALTIME and the RTC; set goes through clock_settime().
  * fw89 wdt-hang [MS]: registers a watchdog client that never beats (the hang test).
  * fw89 powerd status | fake-mv MV|off | fake-charger none|charger|usb|off
@@ -151,6 +152,15 @@ int poweroff_cmd(int argc, char *argv[]) {
 	fflush(stdout);
 	sync();
 	power_off();
+}
+
+int restart_cmd(int argc, char *argv[]) {
+	(void)argc;
+	(void)argv;
+	printf("restart: sync\n");
+	fflush(stdout);
+	sync();
+	power_restart();
 }
 
 int time_cmd(int argc, char *argv[]) {

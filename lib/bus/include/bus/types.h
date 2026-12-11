@@ -61,6 +61,8 @@
 	X(POWERD_REQ_INHIBIT,      0x0206) \
 	X(POWERD_REQ_SWITCH_ON,    0x0207) \
 	X(POWERD_REQ_FAKE,         0x0208) /* debug builds */ \
+	X(POWERD_REQ_SCREEN_OFF,   0x0209) /* the backlight off now, as its timeout does */ \
+	X(POWERD_REQ_RESTART,      0x020A) /* the clean switch-off, then a reset (one-way) */ \
 	X(POWERD_EVT_CHARGER,      0x0240) /* BUS_TOPIC_BATTERY: platform/power.h power_charger_event */ \
 	X(POWERD_EVT_BATTERY,      0x0241) /* BUS_TOPIC_BATTERY, with the rest of powerd's events */ \
 	X(POWERD_EVT_SCREEN,       0x0242) \
@@ -116,6 +118,7 @@
 	X(TELEPHONY_EVT_PIN,       0x0903) /* BUS_TOPIC_TELEPHONY: struct telephony_pin_result */ \
 	X(TELEPHONY_REQ_CALL,      0x0904) /* to BUS_EP_TELEPHONY: struct telephony_call_req; reply status 0 or -errno */ \
 	X(TELEPHONY_EVT_CALL,      0x0905) /* BUS_TOPIC_TELEPHONY: struct telephony_call */ \
+	X(TELEPHONY_REQ_RADIO,     0x0906) /* to BUS_EP_TELEPHONY: struct telephony_radio_req; reply status 0 or -errno */ \
 	X(JAVA_REQ_RUN,            0x0A01) /* to BUS_EP_JAVA: struct java_req (java/java.h); reply: status */ \
 	X(JAVA_REQ_STOP,           0x0A02) /* reply once ended: status 0, -EINVAL or -ETIMEDOUT */ \
 	X(JAVA_REQ_STATUS,         0x0A03) /* reply: struct java_status */ \

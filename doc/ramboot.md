@@ -433,7 +433,11 @@ The EL71's battery is hard to take out, so every payload can end on its own:
   turns off, not resets: with no charger the phone stays off until the red key is pressed (from
   the register's meaning; not yet seen on hardware). `FW89_BARE_HEARTBEATS=N os/bare/build.sh
   --ram <board>` changes the count; 0 serves forever.
-- **Full FW89:** `fw89 poweroff` on the console, or holding the red key in the UI, runs the
+- **Full FW89, restart:** *Restart* in the idle screen's END menu (or `fw89 restart`) resets
+  the phone through the SCU, as the stock restarts ([hw/watchdog.md](hw/watchdog.md) facts
+  24–26). The RAM image is gone after the reset, so the phone starts its stock firmware from
+  flash ("restart into stock", owner 2026-12-11). Nothing is written to flash or the PMIC.
+- **Full FW89:** `fw89 poweroff` on the console, or *Switch off* in the UI's END menu, runs the
   stock switch-off: DSP down, SUPPLY_ENABLE_1 = 0x0D, backlight off, PM_CHARGE_UC low, then the
   request POWER = 0x14 ([hw/pmic.md](hw/pmic.md) fact 13; allow-listed for the EL71 only) and the
   stock's watchdog loop (a toggle every 112.5 ms, below the window's minimum). If the request

@@ -41,3 +41,11 @@ bool hal_pmic_wdt_stopped(void);
  */
 #define HAL_PMIC_WDT_FORCE_OFF_US 112500u
 void hal_pmic_wdt_force_off(bool guarded) __attribute__((noreturn));
+
+/*
+ * Restarts the phone with the stock's reset (doc/hw/watchdog.md facts 24-26): interrupts masked,
+ * the SCU's ENDINIT cleared, SCU_BOOT_FLAG = 0, then SCU_RST_CON = 0, a hardware reset with the
+ * boot configuration from the pins. The boot ROM starts again and the bootcore boots the flash's
+ * firmware (in a RAM boot: the stock one). The caller syncs files first. Never returns.
+ */
+void hal_scu_reset(void) __attribute__((noreturn));

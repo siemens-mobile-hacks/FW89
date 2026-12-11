@@ -45,6 +45,19 @@ bool hal_scu_wdt_disable(void) {
 	return (SCU_WDT_SR & SCU_WDT_SR_WDTDS) != 0;
 }
 
+void hal_scu_reset(void) {
+	(void)hal_irq_save();
+	uint32_t con0 = SCU_WDTCON0;
+	uint32_t rel_pw = con0 & (SCU_WDTCON0_WDTREL | SCU_WDTCON0_WDTPW);
+
+	scu_wdt_password(rel_pw | (con0 & SCU_WDTCON0_ENDINIT));
+	scu_wdt_modify(rel_pw, false);
+	SCU_BOOT_FLAG = 0;
+	SCU_RST_CON = 0;
+	for (;;)
+		;
+}
+
 /*
  * The watchdog state is used from hal_boot_early() on, before .bss is cleared and while SDRAM is
  * not set up yet, so it lives in SRAM and hal_pmic_wdt_start() initialises it.

@@ -322,6 +322,7 @@ static const struct {
         {"governor", governor_cmd, false},
         {"cpu", cpu_cmd, false},
         {"poweroff", poweroff_cmd, false},
+        {"restart", restart_cmd, false},
         {"time", time_cmd, false},
         {"wdt-hang", wdt_hang_cmd, false},
         {"powerd", powerd_cmd, false},

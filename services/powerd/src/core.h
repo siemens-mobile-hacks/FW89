@@ -126,6 +126,9 @@ enum {
 void policy_init(struct policy *p, const struct policy_cfg *cfg, uint32_t now);
 /* A key, the charger plugged in or out, an alert: the screen lights and the timers restart. */
 uint32_t policy_activity(struct policy *p, uint32_t now);
+/* The screen off now, as the timeout does (END held on the idle screen); the next key lights it.
+ * The keypad lock's timer goes on. */
+uint32_t policy_screen_off(struct policy *p);
 /* New settings; the timers restart. */
 uint32_t policy_configure(struct policy *p, const struct policy_cfg *cfg, uint32_t now);
 /* Inhibit: no timeouts (the screen stays as it is); ending it counts as activity. */
