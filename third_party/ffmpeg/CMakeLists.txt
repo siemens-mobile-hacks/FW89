@@ -9,7 +9,7 @@ include("${CMAKE_CURRENT_LIST_DIR}/sources.cmake")
 
 if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
 	set(_ff_gen gen-arm)
-	set(_ff_sources ${FFMPEG_SOURCES_ARM})
+	set(_ff_sources ${FFMPEG_SOURCES_ARM} nuttx_math.c)
 else()
 	set(_ff_gen gen-host)
 	set(_ff_sources ${FFMPEG_SOURCES_HOST})
@@ -28,4 +28,7 @@ target_compile_options(fw89_ffmpeg PRIVATE -w -Wno-error=incompatible-pointer-ty
 if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
 	target_compile_options(fw89_ffmpeg PRIVATE -marm -mcpu=arm926ej-s
 		$<$<COMPILE_LANGUAGE:ASM>:-DHAVE_AV_CONFIG_H>)
+endif()
+if(NOT CMAKE_SYSTEM_NAME STREQUAL "Generic")
+	target_link_libraries(fw89_ffmpeg PUBLIC m)
 endif()

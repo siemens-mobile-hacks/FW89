@@ -43,5 +43,8 @@ Local changes (patches/, applied by the script; the files they touch are marked 
 - 0003-nuttx-extern.patch: FFmpeg's EXTERN macro is FF_EXTERN, as NuttX's libc headers
   define and #undef EXTERN themselves.
 
+nuttx_math.c (FW89's, MIT) adds the C99 math FFmpeg calls and NuttX's libm lacks: lrintf, llrint,
+exp2 and hypot.
+
 The build (CMakeLists.txt) compiles the phone's set as ARM code at -Os with FFmpeg's ARMv5TE
 assembly, and the host's in plain C for the tests (test/host/video).
