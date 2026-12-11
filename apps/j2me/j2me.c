@@ -44,6 +44,7 @@ struct state {
 	bool ended;        /* that MIDlet ended by itself */
 	bool show_pending; /* a start from the console: the next Java event shows the screen */
 	bool keep;         /* a run's screen goes because the next one comes: its run goes on */
+	bool started;      /* the run screen's run was started here (leaving it stops it) */
 	/* A start asked for while another jar ran: it waits for that run to end. */
 	struct jar next;
 	char next_path[FW89_JAVA_PATH_MAX + 1];
@@ -145,7 +146,7 @@ static void output_build(fw89_screen *s) {
 	fw89_app *app = fw89_screen_app(s);
 	struct state *st = fw89_app_data(app);
 	fw89_title_data(s, st->current.name);
-	fw89_softkeys(s, fw89_tr("j2me.stop"), FW89_ICON_NONE, fw89_tr("ui.back"));
+	fw89_softkeys(s, st->started ? fw89_tr("j2me.stop") : NULL, FW89_ICON_NONE, fw89_tr("ui.back"));
 	struct fw89_java_status js;
 	if (fw89_java_status(&js) == 0 && js.state == FW89_JAVA_RUNNING)
 		fw89_title_pill(s, fw89_tr("j2me.running"));
@@ -156,7 +157,8 @@ static void output_build(fw89_screen *s) {
 }
 
 static bool output_key(fw89_screen *s, const struct fw89_key *k) {
-	if (k->type != FW89_KEY_PRESS || k->role != FW89_ROLE_SOFT_LEFT)
+	if (k->type != FW89_KEY_PRESS || k->role != FW89_ROLE_SOFT_LEFT ||
+	        !((struct state *)fw89_app_data(fw89_screen_app(s)))->started)
 		return false;
 	fw89_java_stop();
 	fw89_toast(fw89_tr("j2me.stopping"), FW89_ICON_INFO);
@@ -169,7 +171,9 @@ static void output_destroy(fw89_screen *s) {
 	st->run_screen = NULL;
 	/* Leaving the screen ends the program: nothing else would show its output. */
 	if (!st->keep) {
-		fw89_java_stop();
+		if (st->started)
+			fw89_java_stop();
+		st->started = false;
 		fw89_app_set_label(st->app, NULL);
 	}
 }
@@ -227,7 +231,9 @@ static void midlet_destroy(fw89_screen *s) {
 	fw89_surface_free(st->surf);
 	st->surf = NULL;
 	if (!st->keep) {
-		fw89_java_stop();
+		if (st->started)
+			fw89_java_stop();
+		st->started = false;
 		fw89_app_set_label(st->app, NULL);
 	}
 }
@@ -262,7 +268,8 @@ static bool running(void) {
 	return fw89_java_status(&js) == 0 && js.state == FW89_JAVA_RUNNING;
 }
 
-/* The waiting start, once the run before has ended: that run's screen goes, this one's comes. */
+/* The waiting start, once the run before has ended: that run's screen goes, this one's comes.
+   A start that failed shows why, never a MIDlet's screen: the frame there is another run's. */
 static void launch_next(struct state *st) {
 	st->next_pending = false;
 	if (st->run_screen) {
@@ -271,7 +278,8 @@ static void launch_next(struct state *st) {
 		st->keep = false;
 	}
 	snprintf(st->path, sizeof(st->path), "%s", st->next_path);
-	start(st, &st->next);
+	if (start(st, &st->next) != 0)
+		st->midlet_shown = false;
 	show(st);
 }
 
@@ -312,6 +320,15 @@ static void stop_chosen(fw89_screen *s, bool left) {
 /* Starts j (at path, or the list's when path is NULL) and shows it. A run of another jar is
    stopped first if the user agrees; a run of this one comes back to the front. */
 static void request(struct state *st, const struct jar *j, const char *path) {
+	if (running() && !st->run_screen) {
+		/* A run whose screen is gone (the switcher closed Java) is being stopped: this one
+		   starts once it has ended, or says why not. */
+		st->next = *j;
+		snprintf(st->next_path, sizeof(st->next_path), "%s", path ? path : "");
+		st->next_pending = true;
+		fw89_toast(fw89_tr("j2me.stopping"), FW89_ICON_INFO);
+		return;
+	}
 	if (running() && st->run_screen) {
 		if (!strcmp(st->current.name, j->name) && !strcmp(st->path, path ? path : ""))
 			return;
@@ -360,6 +377,12 @@ static void event(const struct fw89_event *ev, void *ctx) {
 		return;
 	if (st->midlet_shown) {
 		struct fw89_java_status js;
+		if (fw89_java_status(&js) == 0 && js.state == FW89_JAVA_STUCK) {
+			/* Its stop was not taken: what it draws is not to be shown. */
+			fw89_screen_pop(st->run_screen);
+			fw89_toast(fw89_tr("j2me.stuck"), FW89_ICON_WARNING | FW89_ICON_FILL);
+			return;
+		}
 		if (fw89_java_status(&js) == 0 && js.state != FW89_JAVA_RUNNING) {
 			if (!st->surf) {
 				/* It ended before it drew anything: what it printed is shown instead
@@ -415,7 +438,13 @@ static int start(struct state *st, const struct jar *j) {
 	snprintf(name, sizeof(name), "%s.jar", j->name);
 	const char *file = st->path[0] ? st->path : name;
 	int ret = j->kind == K_CLDC ? fw89_java_run(file, j->main) : fw89_java_run_midlet(file);
-	if (ret != 0 && ret != -EBUSY) {
+	st->started = ret == 0;
+	if (ret == -EBUSY) {
+		struct fw89_java_status js;
+		bool stuck = fw89_java_status(&js) == 0 && js.state == FW89_JAVA_STUCK;
+		snprintf(st->text, sizeof(st->text), "%s", fw89_tr(stuck ? "j2me.stuck" : "j2me.busy"));
+		st->len = strlen(st->text);
+	} else if (ret != 0) {
 		snprintf(st->text, sizeof(st->text), "%s: %s (%d)", fw89_tr("j2me.failed"),
 		        (const char *)j->name, ret);
 		st->len = strlen(st->text);
@@ -503,6 +532,14 @@ static int j2me_command(fw89_app *app, int argc, char *argv[]) {
 	} else if (argc == 2 && strcmp(argv[0], "run") == 0) {
 		for (unsigned i = 0; i < st->count; i++) {
 			if (strcmp(st->jars[i].name, argv[1]) == 0) {
+				struct fw89_java_status js;
+				if (fw89_java_status(&js) == 0 && (js.state == FW89_JAVA_RUNNING ||
+				                                   js.state == FW89_JAVA_STUCK)) {
+					/* The run going on keeps its screen and its state: leaving that
+					   screen still stops it. */
+					printf("j2me: FAIL %d\n", -EBUSY);
+					return -1;
+				}
 				st->path[0] = 0;
 				int ret = start(st, &st->jars[i]);
 				if (ret == 0)

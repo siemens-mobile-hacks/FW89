@@ -415,6 +415,8 @@ ended = "The MIDlet has ended"
 cant_open = "Can't run a jar with this name or path"
 stop_title = "Stop the program?"
 stop_text = "{running} is running. Stop it and start {next}?"
+busy = "Another program is still running"
+stuck = "The last program did not stop. No other can run until it ends; restarting the phone ends it."
 
 [browser]
 name = "Browser"
