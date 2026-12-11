@@ -37,7 +37,7 @@ key end
 expect home
 key app_switcher
 expect switcher
-shot switcher                  # all four, Files the most recent
+shot switcher                  # the idle screen, then Files (focused: the most recent app) and the rest
 key soft_right
 expect home
 # The menu resumes a running app where it was; backing out of its first screen closes it and

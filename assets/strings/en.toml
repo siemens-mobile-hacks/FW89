@@ -11,6 +11,7 @@ name = "English"
 [ui]
 switcher_stop_hint = "to stop"
 idle = "Idle"
+idle_screen = "Idle screen"
 back = "Back"
 cancel = "Cancel"
 options = "Options"

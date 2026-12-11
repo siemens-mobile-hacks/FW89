@@ -569,9 +569,11 @@ def run_jar(ph, jar, shots_dir, tag):
     stopped = True
     if not crashed and not ended():
         mk = ph.mark()
-        ph.key('app_switcher')
+        ph.key('app_switcher')  # on the card after Java's: Left to it, # closes it
         time.sleep(1)
-        ph.key('star')
+        ph.key('left')
+        time.sleep(0.5)
+        ph.key('hash')
         got = ph.wait(r'javad: stopped in \d+ ms|does not stop|javad: \S+ MIDlet +(exited|failed)',
                       mk, 20)
         stopped = bool(got) and 'does not stop' not in got

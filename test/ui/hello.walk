@@ -38,3 +38,42 @@ expect menu                  # backing out of the first screen closes the app
 shot menu
 key soft_right
 expect home
+# The switcher (doc/ui/README.md, "Running apps and the switcher", as XTask): most recent first,
+# the idle screen a card of its own; it opens on the card after the one in front; the switcher
+# key again switches; # closes an app but not the idle screen. A short END leaves an app where it
+# was; a held one goes back.
+key center
+key 2
+expect hello/main
+key end
+expect home
+key center
+key 1
+expect uidemo/index
+key end
+expect home
+key center
+key 2
+expect hello/main             # resumed
+key app_switcher
+expect switcher
+shot switcher-front           # Hello, Idle screen (focused, 2/3), UI demo
+key end                       # short: nothing
+expect switcher
+key right
+shot switcher-next            # UI demo, 3/3
+key hash                      # closes it
+key hash                      # the idle screen's card: nothing
+shot switcher-idle-card       # Hello and the idle screen, focused
+key app_switcher              # switches: the idle screen
+expect home
+key app_switcher
+expect switcher
+shot switcher-idle            # Idle screen, Hello (focused, the most recent app)
+key end:long                  # held: closes the switcher
+expect home
+key app_switcher
+key app_switcher
+expect hello/main
+key end:long                  # held: back, out of Hello's first screen (closes it)
+expect home

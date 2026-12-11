@@ -8,6 +8,7 @@ name = "Русский"
 [ui]
 switcher_stop_hint = "закрыть"
 idle = "Ожидание"
+idle_screen = "Экран ожидания"
 back = "Назад"
 cancel = "Отмена"
 options = "Опции"

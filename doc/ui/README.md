@@ -123,30 +123,59 @@ The three v1 apps are Music, Files and Settings. The idle screen and the main me
   screen or with PLAY_PAUSE starts Music in the background.
 - **Playing a file from Files** opens Now playing in Music. Backing out of it returns to Files,
   which kept its folder.
-- **The switcher** (`switcher`): BROWSER on the S75, DIRECT LINE on the EL71 (D20; the page
-  still uses PTT for the EL71). A full screen titled
-  "Running apps" with a position counter. Each running app is a card with a live thumbnail of its
-  current screen (half size on the S75, 0.55 on the EL71). Cards are in a row, most recent
-  first, with the neighbours peeking in at the sides. Below the focused card are the app's icon
-  and name, and its current screen ("Now playing · <title>", a folder name, "Display"). An app
-  may name itself there while it runs (`fw89_app_set_label`): Java shows the running MIDlet's
-  name.
-- **It opens on the app you used before** (the second card) when an app is in front, so the
-  switcher key and then Centre swap between two apps. On the idle screen it opens on the most
-  recent app.
+- **The switcher** (`switcher`): BROWSER on the S75, DIRECT LINE on the EL71 (D20; the page still
+  uses PTT for the EL71). A full screen titled "Running apps" with a position counter. Each running
+  app is a card with a live thumbnail of its current screen (half size on the S75, 0.55 on the
+  EL71), and so is the idle screen ("Idle screen", the clock icon; with the main menu and the
+  dialler, as XTask's IDLE entry), whose thumbnail is the idle screen as it was last shown. Cards
+  are in a row, most recent first (the one in front first), with the neighbours peeking in at the
+  sides. Below the focused card are the app's icon and name, and its current screen ("Now playing ·
+  <title>", a folder name, "Display"). An app may name itself there while it runs
+  (`fw89_app_set_label`): Java shows the running MIDlet's name.
+- **It opens on the second card** (D20, amended 2026-12-11, as XTask): the app or idle screen
+  used before the one in front, so pressing the switcher key twice swaps between two. On the
+  idle screen that is the most recent app.
 - **Switcher keys:**
   - Left/Right (or Up/Down): choose.
-  - Centre: switch.
-  - Left softkey *Idle*: to the idle screen; the apps keep running.
-  - `*`: close the focused app; closing Music stops playback, and the queue is kept. A line
-    with `*` boxed, as in the editor's key hints, says "to stop" (on the S75 in place of the
-    app's current screen).
-  - BROWSER/PTT again: next card.
+  - Centre, or BROWSER/PTT again: switch (to the idle screen on its card).
+  - Left softkey *Idle*: to the idle screen; the apps keep running. Kept beside the card, as
+    XTask and XTask3 keep both.
+  - `#`: close the focused app; closing Music stops playback, and the queue is kept. The idle
+    screen's card can't be closed (`#` does nothing there). A line with `#` boxed, as in the
+    editor's key hints, says "to stop" (on the S75 in place of the app's current screen); the
+    idle screen's card has none.
   - Right softkey, or END held: back. A short END does nothing.
-  - With nothing running, it shows "No apps running".
+  - With no app running, it shows "No apps running" (no lone idle card).
+- **Matches XTask:** the order, the idle card, the cursor, the switcher key again and the red
+  key's short and long press, as the owner decided on 2026-12-11 (D20). See [XTask](#xtask).
 - **For the app manager (T4.x):** a thumbnail is a snapshot taken when the app leaves the
   foreground, scaled to 66×88 (S75) or 132×176 (EL71) RGB565: 11.6 KB or 46 KB per app. With all
-  three apps that is at most 35 KB or 139 KB, within the memory budget (D20 consequence).
+  three apps that is at most 35 KB or 139 KB, within the memory budget (D20 consequence). The
+  idle screen's card adds one more, taken when the idle screen leaves the front.
+
+### XTask
+
+The Siemens task managers FW89's switcher and END follow: XTask and XTask3 (svn_boba_mirror,
+`ARM/XTASK`, `ARM/XTASK3`) and XTask4 (siemens-mobile-hacks/xtask4, `src/` at 6202093). None
+has a licence file or header, so FW89 takes their behaviour only, never their code.
+
+| | XTask | XTask3 | XTask4 | FW89 |
+|---|---|---|---|---|
+| Opens with | INTERNET (NSG), POC (ELKA), Enter held (SGOLD) (`main.c`) | "Activation key", short press: 0x11, 0x15 (ELKA), 99 (SGOLD) (`config_data.c`) | the same, RED on ELKA (`config.c`) | BROWSER / DIRECT LINE |
+| Order | most recent first; the queue walked bottom-up, each prepended (`gui.c` `GetNumberOfDialogs`) | the same, daemons last (`gui.c`) | the same (`dialogs.c` `BuildDialogList`) | most recent first |
+| Idle screen | always an entry, "IDLE Screen" | "Show IDLE screen", on | "Show IDLE", on | a card, "Idle screen" |
+| Cursor at opening | the second entry (`gui.c` `CreateMenu(..., 1, ...)`) | the second, if there are two | the second, if there are two (`ui/ui.c` `UI_Create`) | the second card |
+| The key again inside | Centre: switches (`main.c` sends ENTER) | the same | the same (`main.c` `KeyHook`) | switches |
+| Centre / right softkey | switch / back | the same | the same (`ui/ui.c` `OnKey`) | the same |
+| Left softkey | "Idle" | "Idle" | "Options": Show IDLE, Close CSM, Close all, Exit (`ui/menu_options.c`) | "Idle" |
+| Close a task | `#` (not the idle entry) | `#` or Left | `#` or Left (`csm_utils.c` `CSM_Close`) | `#` (not the idle card) |
+| Other keys | 0 bookmarks, 1–9 start one | the same; `*` shows the daemons | the same | – |
+| Red key mode (NSG) | "Hide all tasks" by default; As in FW, Classic (red = right softkey) | the same | "As in FW" by default | as "Hide all tasks" |
+| Red short, outside the list | the idle screen to the top, tasks kept (`main.c` `my_keyhook`) | the same | the same, when chosen | the idle screen |
+| Red held, outside the list | the firmware's own red press: back or close of the screen | the same | the same | back one screen |
+| Red on idle, in a call | the firmware's | the same | the same | END menu, screen off; the call's |
+| Red inside the list | short: nothing; held: the firmware's, closes the list | the same | the same | the same |
+| While locked | doesn't open | opens ("Enable if keyboard locked", on) | doesn't open | doesn't open |
 
 ## Screens
 
@@ -331,9 +360,9 @@ The MIDlet suites and CLDC programs (`apps/j2me`, D61; doc/java.md). The walk is
 
 | Id | Screen | Keys |
 |---|---|---|
-| `switcher` | Opened from a folder in Files with Music and Settings running: three cards, Music focused | see [above](#running-apps-and-the-switcher) |
-| `switcher-idle` | Opened on the idle screen: Files (most recent) focused, Music beside it | as above |
-| `switcher-empty` | Nothing running: "No apps running" | Right softkey, END held: back |
+| `switcher` | Opened from a folder in Files with Music and Settings running: the cards Files, the idle screen (focused: it came in front between Music and Files), Music, Settings (the page, from draft 2, has no idle card and focuses Music) | see [above](#running-apps-and-the-switcher) |
+| `switcher-idle` | Opened on the idle screen: the idle screen's card first, Files (the most recent app) focused, Music beside it | as above |
+| `switcher-empty` | No app running: "No apps running" | Right softkey, END held: back |
 
 ### Power
 
@@ -651,8 +680,9 @@ D20 set the rules; these details were left to the mockups and are part of the ap
    its first screen closes it. Music stays running while it plays, and closing it from the
    switcher stops playback but keeps the queue.
 2. **Switcher form:** a full screen with live thumbnail cards rather than a text list. It opens on
-   the previous app, and the switcher key steps to the next card. The cost is one snapshot per
-   running app (see above).
+   the previous card, and (since 2026-12-11, as XTask) the switcher key again switches to it and
+   the idle screen has a card. The cost is one snapshot per running app and one of the idle
+   screen (see above).
 3. **Back from Now playing returns to Files** when a song was started from Files.
 4. **END with a dialog open cancels the dialog** and then goes to the idle screen (D20,
    amended 2026-12-11); held, it only cancels the dialog (back). Held on the idle screen it

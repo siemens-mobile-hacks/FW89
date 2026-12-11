@@ -339,7 +339,8 @@ The "Switch off? Playback stops and files are saved." dialog and its strings are
 
 *Amended 2026-12-11 (owner): "Red button should minimize all windows and show Idle screen. When
 pressing the task switcher key, the current task should be active. I want to match Xtask". The
-coordinator compared XTask, XTask3 and XTask4; the owner then decided, each "like XTask":
+coordinator compared XTask, XTask3 and XTask4 (doc/ui/README.md, "XTask"); the owner then
+decided, each "like XTask":
 - **END short:** the idle screen from any app or screen, every running app left on the screen
   it was on (nothing closed or backed out); the main menu and the dialler (its number dropped)
   close. An open dialog, options sheet or progress is cancelled first (a copy stops), as the
@@ -349,6 +350,15 @@ coordinator compared XTask, XTask3 and XTask4; the owner then decided, each "lik
   (XTask's held red key is the firmware's own red press). On the idle screen it still turns the
   screen off; in a call it still goes to the idle screen behind the call.
 - **In the switcher:** a short END does nothing, a held one closes the switcher.
+- **Cursor and order:** most recent first; the switcher opens on the second card, the one used
+  before the one in front (XTask's Alt-Tab). The switcher key pressed again switches to the
+  focused card, as Centre, instead of stepping to the next one.
+- **Idle card:** the idle screen (with the main menu and the dialler) is a card, "Idle screen",
+  in recency order, its thumbnail the idle screen; it can't be closed. With no app running the
+  switcher still shows "No apps running". The left softkey *Idle* stays, as XTask and XTask3 have
+  both (the owner left that choice open).
+- **Close key:** `#` closes the focused app instead of `*` (XTask's key); the hint reads "# to
+  stop".
 SDK 0.24: an app's key function sees END only when it is held (as an END press: "back").*
 
 ## D21. The mockups are approved for version 1

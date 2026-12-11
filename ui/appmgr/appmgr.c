@@ -34,17 +34,26 @@ static struct held {
 	bool long_seen;
 } held_end, held_hash;
 static int last_min = -1;
+/* The switcher's card for the idle screen (with the main menu and the dialler), as XTask lists
+   it: never closed; used is when it last came in front. */
+static const struct fw89_app_def idle_def = {
+        .id = "idle", .name = "ui.idle_screen", .icon = FW89_ICON_CLOCK};
+static struct fw89_app idle_card = {.def = &idle_def, .running = true};
+static bool idle_in_front;
 
 static void show_front(void);
 
 /* --- Running apps --------------------------------------------------------------------------- */
 
-/* Running apps, most recently used first. */
+/* The switcher's cards, most recently used first: the running apps and the idle screen, or
+   nothing when no app runs. */
 static unsigned running(struct fw89_app **out) {
 	unsigned n = 0;
 	for (unsigned i = 0; i < napps; i++)
 		if (apps[i].running)
 			out[n++] = &apps[i];
+	if (n)
+		out[n++] = &idle_card;
 	for (unsigned i = 1; i < n; i++)
 		for (unsigned j = i; j > 0 && out[j]->used > out[j - 1]->used; j--) {
 			struct fw89_app *t = out[j];
@@ -239,7 +248,15 @@ static void show_front(void) {
 	if (built) {
 		if (built->app && built == built->app->top)
 			snapshot(built->app, built);
+		else if (built == home_s)
+			snapshot(&idle_card, built);
 		ui_screen_unbuild(built);
+	}
+	if (fg)
+		idle_in_front = false;
+	else if (!idle_in_front && !sw_open) {
+		idle_in_front = true;
+		idle_card.used = ++use_seq;
 	}
 	built = f;
 	ui_screen_build(f);
@@ -789,7 +806,7 @@ static const char *app_where(struct fw89_app *a) {
 }
 
 static void sw_body(fw89_screen *s, lv_obj_t *body) {
-	struct fw89_app *run[APP_MAX];
+	struct fw89_app *run[APP_MAX + 1];
 	unsigned n = running(run);
 	char buf[16];
 	if (!n) {
@@ -841,8 +858,10 @@ static void sw_body(fw89_screen *s, lv_obj_t *body) {
 		lv_obj_set_style_max_width(w, LV_PCT(100), 0);
 		lv_label_set_long_mode(w, LV_LABEL_LONG_MODE_DOTS);
 	}
+	if (run[sw_focus] == &idle_card)
+		return;
 	lv_obj_t *h = ui_row(UI_DENSITY_COMPACT ? nm : body, UI_SPACE_S);
-	ui_keycap(h, "*", false);
+	ui_keycap(h, "#", false);
 	ui_label(h, UI_T_CAPTION, UI_C_TEXT2, ui_tr("ui.switcher_stop_hint"));
 	if (!UI_DENSITY_COMPACT) {
 		lv_obj_set_ignore_layout(h, true);
@@ -851,7 +870,7 @@ static void sw_body(fw89_screen *s, lv_obj_t *body) {
 }
 
 static void sw_build(fw89_screen *s) {
-	struct fw89_app *run[APP_MAX];
+	struct fw89_app *run[APP_MAX + 1];
 	unsigned n = running(run);
 	fw89_title(s, ui_tr("ui.running_apps"));
 	s->body = UI_BODY_CUSTOM;
@@ -863,20 +882,22 @@ static void sw_redraw(void) {
 }
 
 static void sw_open_now(void) {
-	struct fw89_app *run[APP_MAX];
+	struct fw89_app *run[APP_MAX + 1];
 	unsigned n = running(run);
 	fw89_screen *f = ui_front();
 	if (f->ov == UI_OV_SHEET || f->ov == UI_OV_SYMBOLS) {
 		struct fw89_key end = {.type = FW89_KEY_PRESS, .role = FW89_ROLE_END};
 		ui_overlay_key(f, &end);
 	}
-	sw_focus = fg && n > 1 ? 1 : 0;
+	/* On the card before the one in front, as XTask: the key, then Centre or the key again,
+	   swaps two apps (doc/ui/README.md, "Running apps and the switcher"). */
+	sw_focus = n > 1 ? 1 : 0;
 	sw_open = true;
 	show_front();
 }
 
 static bool sw_key(const struct fw89_key *k) {
-	struct fw89_app *run[APP_MAX];
+	struct fw89_app *run[APP_MAX + 1];
 	unsigned n = running(run);
 	bool press = k->type == FW89_KEY_PRESS;
 	if (!press && k->type != FW89_KEY_REPEAT)
@@ -892,9 +913,11 @@ static bool sw_key(const struct fw89_key *k) {
 	}
 	if (!n)
 		return true;
-	if (press && k->code == FW89_KC_STAR) {
-		close_app(run[sw_focus]);
-		sw_redraw();
+	if (press && k->code == FW89_KC_HASH) {
+		if (run[sw_focus] != &idle_card) {
+			close_app(run[sw_focus]);
+			sw_redraw();
+		}
 		return true;
 	}
 	switch (k->role) {
@@ -905,13 +928,17 @@ static bool sw_key(const struct fw89_key *k) {
 			break;
 		case FW89_ROLE_RIGHT:
 		case FW89_ROLE_DOWN:
-		case FW89_ROLE_APP_SWITCHER:
 			sw_focus = (sw_focus + 1) % n;
 			sw_redraw();
 			break;
 		case FW89_ROLE_CENTER:
+		case FW89_ROLE_APP_SWITCHER:
 			if (!press)
 				break;
+			if (run[sw_focus] == &idle_card) {
+				go_idle();
+				break;
+			}
 			sw_open = false;
 			if (fg != run[sw_focus]) {
 				leave_fg();

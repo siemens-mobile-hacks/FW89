@@ -109,7 +109,8 @@ def main():
             sys.exit(f'FAIL {board}: java-kill: the build failed')
     roles = tomllib.loads((ROOT / f'boards/{board}.toml').read_text())['keys']
     switcher = QEMU_KEYS[roles['app_switcher']]
-    star = QEMU_KEYS['STAR']
+    left = QEMU_KEYS[roles['left']]
+    hash_key = QEMU_KEYS['HASH']
     data = Path(tempfile.mkdtemp(prefix='java-kill-data-'))
     try:
         (data / 'java').mkdir()
@@ -136,7 +137,9 @@ def main():
                 time.sleep(SPIN_FIRST_S if i == 0 else 1)
                 emu('key', name, switcher)
                 time.sleep(1)
-                emu('key', name, star)
+                emu('key', name, left)
+                time.sleep(0.5)
+                emu('key', name, hash_key)
                 ok = ok and wait(r'javad: stopped in \d+ ms', start, 30)
                 lines = since(start)
                 took = [int(m.group(1)) for line in lines
@@ -167,7 +170,9 @@ def main():
             time.sleep(1)
             emu('key', name, switcher)
             time.sleep(1)
-            emu('key', name, star)
+            emu('key', name, left)
+            time.sleep(0.5)
+            emu('key', name, hash_key)
             ok = ok and wait(r'javad: .* does not stop', stuck, 30)
             ok = ok and send('fw89 java status', 'java: status stuck', 5)
             check(ok, 'java-kill: a run that does not take its stop is reported stuck')
