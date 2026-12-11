@@ -7,6 +7,7 @@
  */
 #include <errno.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include <fw89/audio.h>
@@ -31,6 +32,9 @@ static struct {
 	bool off_sent;
 	uint32_t step_at; /* shutdown: "Stopping audio" gives way to "Saving files" */
 	lv_obj_t *modal_obj;
+	uint16_t *boot_px; /* the boot image for boot_theme, while the boot or shutdown screen is up */
+	int boot_theme;
+	lv_image_dsc_t boot_dsc;
 	lv_obj_t *chg_clock, *chg_fill, *chg_pct, *chg_state;
 	int32_t chg_inner;
 	bool chg_pulse;
@@ -286,17 +290,169 @@ static lv_obj_t *centred(lv_obj_t *parent, enum ui_type t, uint32_t color, const
 	return l;
 }
 
+/* --- The boot image (ui_images.h) ---------------------------------------------------------- */
+
+static uint32_t isqrt(uint32_t n) {
+	uint32_t r = 0, b = 1u << 30;
+	while (b > n)
+		b >>= 2;
+	for (; b; b >>= 2) {
+		if (n >= r + b) {
+			n -= r + b;
+			r = (r >> 1) + b;
+		} else {
+			r >>= 1;
+		}
+	}
+	return r;
+}
+
+enum { R0 = UI_IMG_BOOT_R0, R1 = UI_IMG_BOOT_R1, R2 = UI_IMG_BOOT_R2 };
+
+/* R = 16 x the distance from the box centre in half pixels, from n = 256 x its square. */
+static int32_t boot_r(uint32_t n) {
+	return n < (uint32_t)R0 * R0 ? 0 : n >= (uint32_t)R2 * R2 ? R2 : (int32_t)isqrt(n);
+}
+
+/* The glow's colour (8.8) at R. */
+static void boot_glow(const uint16_t (*c)[3], int32_t rr, int32_t g[3]) {
+	static const int32_t r[3] = {R0, R1, R2};
+	static const int32_t inv[2] = {((1 << 20) + (R1 - R0) / 2) / (R1 - R0),
+	                               ((1 << 20) + (R2 - R1) / 2) / (R2 - R1)};
+	int k = rr < R0 ? 0 : rr >= R2 ? 2 : -1;
+	if (k >= 0) {
+		for (int i = 0; i < 3; i++)
+			g[i] = c[k][i];
+		return;
+	}
+	k = rr >= R1;
+	int32_t t = ((rr - r[k]) * inv[k]) >> 8;
+	t = t > 4096 ? 4096 : t;
+	for (int i = 0; i < 3; i++)
+		g[i] = (c[k][i] * 4096 + (c[k + 1][i] - c[k][i]) * t) >> 12;
+}
+
+static uint16_t boot_glow565(const uint16_t (*c)[3], int32_t rr) {
+	int32_t g[3];
+	boot_glow(c, rr, g);
+	return (uint16_t)((uint32_t)g[0] >> 11 << 11 | (uint32_t)g[1] >> 10 << 5 | (uint32_t)g[2] >> 11);
+}
+
+/* y / 255 for y < 65536, without a division (Thumb has none, nor a long multiply). */
+static uint32_t div255(uint32_t y) {
+	return (y + 1) * 257 >> 16;
+}
+
+static void boot_image_free(void) {
+	free(L.boot_px);
+	L.boot_px = NULL;
+}
+
+/* The snowflake on the theme's glow, into the heap; the same computation as boot_compose() in
+   tools/ui/gen_images.py. */
+static const lv_image_dsc_t *boot_image(int theme) {
+	enum {
+		SIZE = UI_IMG_BOOT_SIZE,
+		BOX = UI_IMG_BOOT_BOX,
+		W = UI_IMG_BOOT_W,
+		N = SIZE * SIZE,
+		CUT = (BOX - W) / 2,
+		SX = CUT - UI_IMG_BOOT_OFF
+	};
+	if (L.boot_px && L.boot_theme == theme)
+		return &L.boot_dsc;
+	boot_image_free();
+	uint32_t t0 = ui_port_us();
+	/* The glow in RGB565 changes at a few radii only: runs[i] holds from n = runs[i].n on. */
+	struct glow_run {
+		uint32_t n;
+		uint16_t v;
+	} *runs = malloc((R2 - R0 + 2) * sizeof(*runs));
+	uint8_t *snow = malloc(N * 3);
+	uint16_t *px = malloc(W * BOX * 2);
+	if (!runs || !snow || !px ||
+	        fw89_inflate(snow, N * 3, ui_img_boot_snow, sizeof(ui_img_boot_snow)) != N * 3) {
+		printf("ui: no memory for the boot image\n");
+		free(runs);
+		free(snow);
+		free(px);
+		return NULL;
+	}
+	uint32_t t1 = ui_port_us();
+	const uint16_t *rgb = (const uint16_t *)snow;
+	const uint8_t *alpha = snow + N * 2;
+	const uint16_t(*c)[3] = ui_img_boot_glow[theme];
+	int nr = 0;
+	runs[nr++] = (struct glow_run){0, boot_glow565(c, 0)};
+	for (int32_t rr = R0; rr <= R2; rr++) {
+		uint16_t v = boot_glow565(c, rr);
+		if (v != runs[nr - 1].v)
+			runs[nr++] = (struct glow_run){(uint32_t)(rr * rr), v};
+	}
+	/* The glow is symmetric about the box's centre: one quadrant, mirrored. Along a row of it n
+	   falls, so the run only steps back. */
+	for (int32_t y = 0; y <= BOX / 2; y++) {
+		int32_t dy = 2 * y + 1 - BOX, i = nr - 1;
+		uint16_t *row = px + y * W, *mrow = px + (BOX - 1 - y) * W;
+		for (int32_t bx = CUT; bx <= BOX / 2; bx++) {
+			int32_t dx = 2 * bx + 1 - BOX, x = bx - CUT, xm = BOX - 1 - bx - CUT;
+			uint32_t n = (uint32_t)(dx * dx + dy * dy) << 8;
+			while (runs[i].n > n)
+				i--;
+			row[x] = mrow[x] = runs[i].v;
+			if (xm < W)
+				row[xm] = mrow[xm] = runs[i].v;
+		}
+	}
+	free(runs);
+	for (int32_t sy = 0; sy < SIZE; sy++) {
+		int32_t y = sy + UI_IMG_BOOT_OFF, dy = 2 * y + 1 - BOX;
+		for (int32_t sx = 0; sx < SIZE; sx++) {
+			int32_t x = sx - SX, dx = 2 * (x + CUT) + 1 - BOX;
+			uint32_t a = alpha[sy * SIZE + sx], s = rgb[sy * SIZE + sx];
+			if (a == 0 || x < 0 || x >= W)
+				continue;
+			if (a == 255) {
+				px[y * W + x] = (uint16_t)s;
+				continue;
+			}
+			int32_t g[3];
+			boot_glow(c, boot_r((uint32_t)(dx * dx + dy * dy) << 8), g);
+			/* The levels widened to 8 bits by repeating their top bits, then mixed in 8.8. */
+			uint32_t r = s >> 11, gr = s >> 5 & 63, b = s & 31, na = 255 - a;
+			r = div255(((uint32_t)g[0] * na + (r << 3 | r >> 2) * 256 * a) >> 11);
+			gr = div255(((uint32_t)g[1] * na + (gr << 2 | gr >> 4) * 256 * a) >> 10);
+			b = div255(((uint32_t)g[2] * na + (b << 3 | b >> 2) * 256 * a) >> 11);
+			px[y * W + x] = (uint16_t)(r << 11 | gr << 5 | b);
+		}
+	}
+	free(snow);
+	L.boot_px = px;
+	L.boot_theme = theme;
+	L.boot_dsc = (lv_image_dsc_t){
+	        .header = {.magic = LV_IMAGE_HEADER_MAGIC, .cf = LV_COLOR_FORMAT_RGB565, .w = W,
+	                   .h = BOX, .stride = W * 2},
+	        .data_size = W * BOX * 2,
+	        .data = (const uint8_t *)px,
+	};
+	printf("ui: boot image (theme %d): inflated in %lu us, drawn in %lu us, %u bytes\n", theme,
+	        (unsigned long)(t1 - t0), (unsigned long)(ui_port_us() - t1), (unsigned)(W * BOX * 2));
+	return &L.boot_dsc;
+}
+
 /* .boot: the image on its glow, centred with the lines below it. */
 static void build_boot(lv_obj_t *o, const char *line1, const char *line2) {
 	ui_set_bg(o, UI_C_BG, LV_OPA_COVER);
 	int32_t cap = ui_line(UI_T_CAPTION);
 	int32_t total = UI_BOOT_IMAGE + UI_SPACE_S + cap + (line2 ? UI_SPACE_S + cap : 0);
 	int32_t top = (UI_SCREEN_H - total) / 2;
-	const lv_image_dsc_t *img = ui_img_boot[ui_theme_get()];
-	lv_obj_t *im = lv_image_create(o);
-	lv_image_set_src(im, img);
-	lv_obj_set_pos(im, (UI_SCREEN_W - (int32_t)img->header.w) / 2,
-	        top - ((int32_t)img->header.h - UI_BOOT_IMAGE) / 2);
+	const lv_image_dsc_t *img = boot_image((int)ui_theme_get());
+	if (img) {
+		lv_obj_t *im = lv_image_create(o);
+		lv_image_set_src(im, img);
+		lv_obj_set_pos(im, (UI_SCREEN_W - (int32_t)img->header.w) / 2,
+		        top - ((int32_t)img->header.h - UI_BOOT_IMAGE) / 2);
+	}
 	int32_t y = top + UI_BOOT_IMAGE + UI_SPACE_S;
 	lv_obj_t *l = centred(o, UI_T_CAPTION, 0, line1, y);
 	lv_obj_set_style_text_color(l, ui_color(UI_C_TEXT2), 0);
@@ -405,6 +561,8 @@ static void build_charging(lv_obj_t *o) {
 static void build_modal(void) {
 	char text[160];
 	drop(&L.modal_obj);
+	if (L.modal != UI_SYS_BOOT && L.modal != UI_SYS_SHUTDOWN)
+		boot_image_free();
 	L.chg_fill = NULL;
 	L.chg_pulse = false;
 	if (L.modal == UI_SYS_NONE)
@@ -585,6 +743,7 @@ void ui_sysmodal_close(void) {
 		printf("ui: sysmodal %d closed\n", L.modal);
 	L.modal = UI_SYS_NONE;
 	drop(&L.modal_obj);
+	boot_image_free();
 	ui_status_changed();
 	ui_changed();
 }

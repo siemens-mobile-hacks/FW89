@@ -13,14 +13,18 @@ For each theme of doc/ui/tokens.json:
     (ui/appmgr/wallpaper.c; tint_apply() is the same in Python). A wallpaper is a blend of four
     theme colours with weights that depend only on the position, so such a map gives the other
     theme's within the dither (owner, D66's amendment: "keep one copy and tint");
-  - ui_img_boot: the boot image (assets/images/boot/boot-source.webp) at bootImage pixels on the
-    mockup's .bglow: a bootImage x 1.2 square with a radial bootGlow fading to bg, cut to the
-    screen width.
+  - the boot image (assets/images/boot/boot-source.webp) at bootImage pixels on the mockup's
+    .bglow: a bootImage x 1.2 square with a radial bootGlow fading to bg, cut to the screen
+    width. The snowflake is stored once, with its alpha (ui_img_boot_snow, raw deflate of its
+    RGB565 plane then its alpha plane), and the firmware draws it on the theme's glow at run
+    time (ui/chrome/layer.c boot_image(); boot_compose() is the same in Python): one picture for
+    both themes (owner, D66's amendment: "store one copy of the snowflake").
 The firmware draws images, not these gradients (doc/ui/README.md, "Look"). Needs Pillow and numpy.
 """
 
 import argparse
 import json
+import zlib
 from pathlib import Path
 
 import numpy as np
@@ -58,27 +62,77 @@ def wall(colors, d):
     return img
 
 
-def boot(colors, d):
+BOOT_STOPS = (0.33, 0.57, 0.93)  # the glow's radii, as fractions of half the box
+BOOT_MID = 0.3  # the middle stop: bootGlow x 0.3 + bg x 0.7
+
+
+def boot_geometry(d):
+    """The snowflake's size, the glow's box, the columns kept of it and the snowflake's offset
+    in the box."""
     size = d['bootImage']
     box = round(size * 1.2)
-    ys, xs = np.mgrid[0:box, 0:box].astype(np.float64)
-    r = np.hypot(xs + 0.5 - box / 2, ys + 0.5 - box / 2) / (box / 2)
+    return size, box, min(box, d['screen']['width']), (box - size) // 2
+
+
+def boot_snow(d):
+    """The snowflake at bootImage pixels: (RGB565 levels, alpha); transparent pixels are black."""
+    size = d['bootImage']
+    s = np.asarray(Image.open(BOOT).convert('RGBA').resize((size, size), Image.LANCZOS)).astype(np.int64)
+    a = s[..., 3]
+    lv = np.stack([s[..., 0] >> 3, s[..., 1] >> 2, s[..., 2] >> 3], -1) * (a > 0)[..., None]
+    return lv, a
+
+
+def boot_snow_packed(lv, a):
+    px = (lv[..., 0] << 11) | (lv[..., 1] << 5) | lv[..., 2]
+    raw = px.astype('<u2').tobytes() + a.astype(np.uint8).tobytes()
+    z = zlib.compressobj(9, zlib.DEFLATED, -15, 9)
+    return z.compress(raw) + z.flush()
+
+
+def boot_stops(colors, box):
+    """The glow's stops: radii in sixteenths of a half pixel from the centre, colours in 8.8."""
     glow, bg = rgb(colors['bootGlow']), rgb(colors['bg'])
-    mid = glow * 0.3 + bg * 0.7
-    stops = [(0.33, glow), (0.57, mid), (0.93, bg)]
-    img = np.empty((box, box, 3))
-    for c in range(3):
-        img[..., c] = np.interp(r, [s for s, _ in stops], [v[c] for _, v in stops])
-    snow = Image.open(BOOT).convert('RGBA').resize((size, size), Image.LANCZOS)
-    s = np.asarray(snow, dtype=np.float64)
-    o = (box - size) // 2
-    a = s[..., 3:4] / 255
-    img[o:o + size, o:o + size] = img[o:o + size, o:o + size] * (1 - a) + s[..., :3] * a
-    w = d['screen']['width']
-    if box > w:
-        cut = (box - w) // 2
-        img = img[:, cut:cut + w]
-    return img
+    cols = [glow, glow * BOOT_MID + bg * (1 - BOOT_MID), bg]
+    return [round(s * box * 16) for s in BOOT_STOPS], np.round(np.array(cols) * 256).astype(np.int64)
+
+
+def isqrt(n):
+    r = np.floor(np.sqrt(n.astype(np.float64))).astype(np.int64)
+    r -= r * r > n
+    r += (r + 1) * (r + 1) <= n
+    return r
+
+
+def boot_compose(lv, a, d, stops, cols):
+    """What boot_image() in ui/chrome/layer.c draws: the glow, then the snowflake over it, in
+    RGB565 levels, truncated as rgb565() does without the dither."""
+    size, box, w, off = boot_geometry(d)
+    cut = (box - w) // 2
+    ys, xs = np.mgrid[0:box, 0:w].astype(np.int64)
+    dx, dy = 2 * (xs + cut) + 1 - box, 2 * ys + 1 - box
+    n = (dx * dx + dy * dy) << 8
+    r = isqrt(n)
+    inv = [((1 << 20) + (stops[k + 1] - stops[k]) // 2) // (stops[k + 1] - stops[k]) for k in range(2)]
+    k = (r >= stops[1]).astype(np.int64)
+    s0 = np.array(stops)[k]
+    t = np.minimum(((r - s0) * np.array(inv)[k]) >> 8, 4096)
+    g = (cols[k] * 4096 + (cols[k + 1] - cols[k]) * t[..., None]) >> 12
+    g = np.where((n < stops[0] ** 2)[..., None], cols[0], g)
+    g = np.where((n >= stops[2] ** 2)[..., None], cols[2], g)
+    shift = np.array([11, 10, 11])
+    out = g >> shift
+    sl = np.zeros((box, w, 3), np.int64)
+    sa = np.zeros((box, w), np.int64)
+    sx0, sx1 = max(off - cut, 0), min(off - cut + size, w)
+    sl[off:off + size, sx0:sx1] = lv[:, sx0 - off + cut:sx1 - off + cut]
+    sa[off:off + size, sx0:sx1] = a[:, sx0 - off + cut:sx1 - off + cut]
+    bits = np.array([5, 6, 5])
+    s8 = (sl << (8 - bits)) | (sl >> (2 * bits - 8))
+    aa = sa[..., None]
+    mix = (g * (255 - aa) + s8 * 256 * aa) // (255 * (1 << shift))
+    out = np.where(aa == 255, sl, np.where(aa == 0, out, mix))
+    return out
 
 
 def rgb565(img, dither):
@@ -161,16 +215,24 @@ def main():
     c += c_image(f'wall_{WALL_STORED}', stored, True, stored_px)
     tints = {t: tint_fit(stored_px, sh, sw, wall(tok['color'][t], d)) if t != WALL_STORED
              else np.zeros((3, 4), np.int64) for t in themes}
+    size, box, bw, off = boot_geometry(d)
+    snow = boot_snow_packed(*boot_snow(d))
+    boot = {t: boot_stops(tok['color'][t], box) for t in themes}
+    c.append(f'const uint8_t ui_img_boot_snow[{len(snow)}] = {{')
+    for i in range(0, len(snow), 24):
+        c.append('\t' + ', '.join(f'0x{b:02x}' for b in snow[i:i + 24]) + ',')
+    c += ['};', '', f'const uint16_t ui_img_boot_glow[{len(themes)}][3][3] = {{']
     for t in themes:
-        c += c_image(f'boot_{t}', boot(tok['color'][t], d), False)
+        rows = ', '.join('{' + ', '.join(str(int(v)) for v in col) + '}' for col in boot[t][1])
+        c.append(f'\t{{{rows}}}, /* {t} */')
+    c += ['};', '']
     c.append(f'const lv_image_dsc_t *const ui_img_wall_stored = &wall_{WALL_STORED};')
     c.append(f'const int32_t ui_img_wall_tint[{len(themes)}][3][4] = {{')
     for t in themes:
         rows = ', '.join('{' + ', '.join(str(int(v)) for v in row) + '}' for row in tints[t])
         c.append(f'\t{{{rows}}}, /* {t} */')
     c.append('};')
-    c.append(f'const lv_image_dsc_t *const ui_img_boot[{len(themes)}] = {{'
-             + ', '.join(f'&boot_{t}' for t in themes) + '};')
+    radii = boot[themes[0]][0]
     h = ['/* Generated by tools/ui/gen_images.py; do not edit. */', '#pragma once', '',
          '#include <stdint.h>', '', '#include "lvgl.h"', '',
          '/* The idle wallpaper is stored for one theme, UI_IMG_WALL_THEME (enum ui_theme_id); the',
@@ -181,8 +243,22 @@ def main():
          f'#define UI_IMG_TINT_SHIFT {TINT_SHIFT}',
          'extern const lv_image_dsc_t *const ui_img_wall_stored;',
          f'extern const int32_t ui_img_wall_tint[{len(themes)}][3][4];', '',
-         '/* By theme: the boot image on its glow. */',
-         f'extern const lv_image_dsc_t *const ui_img_boot[{len(themes)}];', '']
+         '/* The boot image, drawn by boot_image() (ui/chrome/layer.c): the snowflake,',
+         '   UI_IMG_BOOT_SIZE pixels square at UI_IMG_BOOT_OFF in a UI_IMG_BOOT_BOX square of glow',
+         '   that is cut to its middle UI_IMG_BOOT_W columns. ui_img_boot_snow is the raw deflate of',
+         '   the snowflake\'s RGB565 plane, then its alpha plane. The glow is radial: at R = 16 x the',
+         '   distance from the box centre in half pixels, the colour is ui_img_boot_glow[theme][0]',
+         '   up to UI_IMG_BOOT_R0, then linear to [1] at UI_IMG_BOOT_R1 and to [2] at UI_IMG_BOOT_R2,',
+         '   and [2] beyond; colours are 8.8 fixed-point RGB. */',
+         f'#define UI_IMG_BOOT_SIZE {size}',
+         f'#define UI_IMG_BOOT_BOX {box}',
+         f'#define UI_IMG_BOOT_W {bw}',
+         f'#define UI_IMG_BOOT_OFF {off}',
+         f'#define UI_IMG_BOOT_R0 {radii[0]}',
+         f'#define UI_IMG_BOOT_R1 {radii[1]}',
+         f'#define UI_IMG_BOOT_R2 {radii[2]}',
+         f'extern const uint8_t ui_img_boot_snow[{len(snow)}];',
+         f'extern const uint16_t ui_img_boot_glow[{len(themes)}][3][3];', '']
     a.out.mkdir(parents=True, exist_ok=True)
     (a.out / 'ui_images.c').write_text('\n'.join(c) + '\n')
     (a.out / 'ui_images.h').write_text('\n'.join(h))
