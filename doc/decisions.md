@@ -1490,12 +1490,14 @@ MIDlet ran (`NoClassDefFoundError: fw89/midp/Midp`). The numbers are in
   `fw89_main: midp <k> KiB in /rom`.
 - **The RAM for changes is the heap, taken as it is needed:** a block's copy is allocated when
   the block first changes, while the heap's largest free block keeps
-  `CONFIG_FW89_RAMBOOT_DATA_KEEP` (4 MiB: a MIDlet's least heap of 3 MiB, the 512 KiB the VM
-  keeps beside it, a margin) beside it; past that from `CONFIG_FW89_RAMBOOT_DATA_RESERVE`
+  `CONFIG_FW89_RAMBOOT_DATA_KEEP` (4 MiB: a MIDlet's least heap of 3 MiB and 1 MiB beside it)
+  beside it; past that from `CONFIG_FW89_RAMBOOT_DATA_RESERVE`
   (1 MiB set aside at mount, for a running MIDlet's saves). There is no pool sized at mount any
   more (`CONFIG_FW89_RAMBOOT_DATA_SIZE` is gone): a fixed pool could not leave a MIDlet's 6 MiB
   heap (e94dba2) on the EL71 and was smaller than the owner's 3.5 MB OBEX push. After the start
-  a MIDlet gets 6 MiB on the S75 and 5 MiB on the EL71 (0050df5 probes 6 down to 3); copies
+  a MIDlet gets 5 MiB on the S75 and the EL71 (0050df5 probes 6 down to 3, now with 1.5 MiB
+  kept free beside it for the VM and the running services: with 512 KiB a 6 MiB heap on the S75
+  starved the GSM stack, doc/ramboot.md); copies
   never take it below 3 MiB. `statfs`'s `f_bavail` is no more than three quarters of the copies
   still to be had, for writers that know a file's size. The EL71 still cannot take a 3.5 MB file
   in a RAM boot with the 3 MiB floor kept.

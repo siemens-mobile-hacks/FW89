@@ -106,7 +106,7 @@ config FW89_RAMBOOT_DATA_KEEP
 		block it changes is copied into RAM first and changed there (fw89_data.c). A copy,
 		one whole erase block, is taken from the heap when its block first changes, while the
 		heap's largest free block keeps this much beside it: a MIDlet's least Java heap
-		(3 MiB) with what the VM keeps free beside it and a margin. What no copy takes stays
+		(3 MiB) and 1 MiB beside it. What no copy takes stays
 		free for the rest of FW89 and a MIDlet's heap (doc/ramboot.md, "RAM for changes").
 		All of it is gone at the next start.
 

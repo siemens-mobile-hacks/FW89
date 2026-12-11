@@ -451,8 +451,8 @@ values, as the stock EL71 never turns them off) or starts it again: `radio: off 
 `/data`, `/cache` and `/config` are the phone's own FFS volumes; an erase block that a write
 changes is copied into RAM first (`fw89_data.c`, D68). A copy is taken from the heap when its
 block first changes, as long as the heap's largest free block keeps
-`CONFIG_FW89_RAMBOOT_DATA_KEEP` (4 MiB) beside it: a MIDlet's least Java heap (3 MiB) with the
-512 KiB the VM keeps free beside it, and a margin, so copies never push a MIDlet below 3 MiB.
+`CONFIG_FW89_RAMBOOT_DATA_KEEP` (4 MiB) beside it: a MIDlet's least Java heap (3 MiB) and 1 MiB
+beside it, so copies never push a MIDlet below 3 MiB.
 Past that a copy is one of the `CONFIG_FW89_RAMBOOT_DATA_RESERVE` (1 MiB) set aside at mount, so
 a running MIDlet, which holds its heap, can still save. The console's `data: … up to <k> KiB of
 RAM for changes` is what that leaves at mount. Past it a write fails with `ENOMEM` (`data: RAM
@@ -493,6 +493,14 @@ probed from 6 MiB down to 3 MiB with 512 KiB kept free, 0050df5):
 | 64 KiB files into `/data` until refused (`ramboot_test.py`) | 463 KiB, then `ENOMEM` (44 copies); 327 KiB (35) with GSM on (acd9389) | 448 KiB, then `ENOMEM` (15 copies); 320 KiB (11) with GSM on |
 | Largest free block after that | 4.2 MB: 3 MiB, MinesS55 runs | 4.4 MB: 3 MiB, Brick Challenge runs out of memory (`fw89 java output`) |
 | Stock volume: a 3,588,254-byte file into `/data` | fits | refused with `ENOMEM` after 16 copies |
+
+With GSM on, 512 KiB beside the MIDlet heap was too little: on the S75 a 6 MiB MinesS55 heap
+left 121 KB free, the running Osmocom stack's next allocation failed (`OSMO_ASSERT(gre)` in
+libosmo-gprs' `rlcmac_prim.c`), the app ended and layer 1 stopped with it (`fw89 radio off`
+answered `-ENOTCONN`). The probe now keeps `JAVA_HEAP_RESERVE_BYTES` = 1.5 MiB free beside
+the heap, for the VM's own allocations and the services that run with it: a MIDlet gets 5 MiB
+on the S75 (largest block 7.8 MB at the start; about 950 KB stays free with MinesS55 and the
+stack camped) and still 5 MiB on the EL71 (7.0 MB).
 
 A fixed pool sized at mount (3 MiB, before) could not leave a 6 MiB MIDlet heap on the EL71 and
 was smaller than the 3.5 MB file of the owner's OBEX push. On the EL71 that file still does not
