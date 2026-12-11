@@ -553,6 +553,7 @@ def run_payload(a, payload_kind, failures):
         else:
             text = boot(name, payload, SPEED['fw89'], UI_UP[a.board], 240, failures)
             for pattern in (banner, r"data: /data /cache /config the phone's FFS",
+                            r'fw89_main: midp \d+ KiB in /data/java/lib',
                             r'dsp: booted mask 0x0801'):
                 if not re.search(pattern, text):
                     failures.append(f'fw89 boot: no {pattern!r}')

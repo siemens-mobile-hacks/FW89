@@ -49,6 +49,9 @@
 #ifdef FW89_RAMBOOT_SAMPLES
 #include "ram_samples.h"
 #endif
+#ifdef FW89_RAMBOOT_JAVA
+#include "ram_java.h"
+#endif
 
 /* The DSP stream loader and audiod_start() run here after charge-only mode. */
 #define REST_STACK_SIZE 16384
@@ -175,6 +178,9 @@ int fw89_main(int argc, char *argv[]) {
 		printf("fw89_main: bus OK\n");
 	fflush(stdout);
 #ifdef FW89_JAVA
+#ifdef FW89_RAMBOOT_JAVA
+	ram_java_install();
+#endif
 	printf("fw89_main: javad %d\n", javad_start());
 	fflush(stdout);
 #endif
