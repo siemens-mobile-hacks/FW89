@@ -34,7 +34,7 @@
 #define CHUNK_DONE    0xFFFFu
 #define MIDI_FLAG     (1u << 10)
 #define WRITE_TIMEOUT 1000u /* ms without a request before the writer gives up */
-#define CHUNK_TIMEOUT 100u
+#define CHUNK_TIMEOUT 1000u /* ms; the DSP waits for a chunk it was promised, so give up late */
 #define OFF_FRAMES    5u
 #define RATE          32000u
 
@@ -239,13 +239,21 @@ static int configure(const struct dsp_personality *pe, unsigned int volume) {
 	        (ret = dsp_audio_volume(volume)) < 0 ||
 	        (ret = dsp_audio_command(DSP_PIPE_CONFIG, DSP_CMD_DSET_MIC_MODE, mic, 1)) < 0)
 		return ret;
-	if (pe->after_mic.n &&
-	        (ret = dsp_audio_command(DSP_PIPE_CONFIG, DSP_CMD_DCONF_JTAB, pe->after_mic.words,
-	                 pe->after_mic.n)) < 0)
+	if (pe->after_mic.n && (ret = dsp_audio_command(DSP_PIPE_CONFIG, DSP_CMD_DCONF_JTAB,
+	                                pe->after_mic.words, pe->after_mic.n)) < 0)
 		return ret;
 	if ((ret = download()) < 0)
 		hal_log(HAL_LOG_ERR, "dsp: MIDI wave download failed (%d)", ret);
 	return ret;
+}
+
+/* Layer 1's traffic channel claims the DSP's XRAM. The synth's buffer (D:4B6D) wasn't probed in
+ * a call, so MIDI stands aside meanwhile (doc/hw/dsp-midi.md, "Open questions"). */
+static bool call_active(void) {
+	bool claimed;
+
+	dsp_xram_epoch(&claimed);
+	return claimed;
 }
 
 static int start_locked(enum audio_output output, unsigned int volume, const uint16_t *frame) {
@@ -256,7 +264,7 @@ static int start_locked(enum audio_output output, unsigned int volume, const uin
 	dsp_get_info(&info);
 	if (info.state < 0)
 		return info.state;
-	if (midi.running || dsp_pcm_running())
+	if (midi.running || dsp_pcm_running() || call_active())
 		return -EBUSY;
 	if (volume > AUDIO_VOLUME_STEPS || (output != AUDIO_SPEAKER && output != AUDIO_HEADSET))
 		return -EINVAL;
@@ -347,14 +355,14 @@ int dsp_midi_init(void) {
 	return 0;
 }
 
-#define LOCKED(call)                     \
-	do {                                 \
-		if (!midi.ready)                 \
-			return -ENODEV;              \
-		hal_mutex_lock(&midi.lock);      \
-		int ret_ = (call);               \
-		hal_mutex_unlock(&midi.lock);    \
-		return ret_;                     \
+#define LOCKED(call)                  \
+	do {                              \
+		if (!midi.ready)              \
+			return -ENODEV;           \
+		hal_mutex_lock(&midi.lock);   \
+		int ret_ = (call);            \
+		hal_mutex_unlock(&midi.lock); \
+		return ret_;                  \
 	} while (0)
 
 int dsp_midi_start(enum audio_output output, unsigned int volume, const uint16_t *frame) {
@@ -367,7 +375,7 @@ int dsp_midi_start(enum audio_output output, unsigned int volume, const uint16_t
 }
 
 int dsp_midi_write(const uint16_t *frame) {
-	LOCKED(midi.running && midi.started ? queue_frame(frame) : -EINVAL);
+	LOCKED(!midi.running || !midi.started ? -EINVAL : call_active() ? -EBUSY : queue_frame(frame));
 }
 
 int dsp_midi_volume(unsigned int step) {

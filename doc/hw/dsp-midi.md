@@ -87,5 +87,18 @@ The comparison tool lives in `tmp/` only, because it reads the bank from a fullf
 
 - The headset graph: traced only for the speaker. FW89 sends the speaker graph to both outputs
   and the PMIC routes it.
-- MIDI during a call (TCH) and the stock's behaviour when a MIDI and a PCM sound overlap.
+- MIDI during a call (TCH): layer 1's stock code writes D:12F4–1313, 1398–14D3, 18C4–1963,
+  29AB–2A5F and 3A6B–3AC8 then ([dsp-memory-map.md](dsp-memory-map.md) fact 26), not the synth's
+  D:4B6D–506C, but no call was traced with MIDI. Until one is, FW89 refuses to start MIDI and
+  stops it (-EBUSY) while layer 1 holds `dsp_xram_claim()`. A ringtone before the traffic channel
+  is not affected.
+- The stock's behaviour when a MIDI and a PCM sound overlap.
+- **The S68 in the emulator:** in `test/emu/midi_test.py`'s MIDlet run (many quick starts and
+  stops) the S68 image's DSP sometimes stops answering at a start: the wave download's count word
+  isn't set back to 0xFFFF within 1 s (`dsp: MIDI wave download failed (-110)`), and from then
+  on every DSP command times out. Once it happened in the Music player's single play as well
+  (the first note missing). It happens with the emulator's GSM cell on or off. The S75 image,
+  which runs the same DSP stream (D69), passed the same run every time (three runs). Not understood yet: whether the S68's own
+  firmware does something more between a stop and a start, or the emulator; the S68 is left out
+  of check.sh's `midi` line until it is.
 - The EL71 v41, S75 v47/v52 and S68 v31 were checked for the bank but not traced.
