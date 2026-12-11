@@ -364,7 +364,22 @@ endif()
 if(OSMO_PORT STREQUAL "nuttx")
 	# The app's main() becomes osmo_both_main(), which FW89 starts in a thread
 	# (services/telephony).
-	osmo_lib(l23_both_main "${l23}/src/mobile" main.c)
+	# A patched copy of main.c (patches/mobile-no-banner.patch: no copyright banner on the
+	# console at every start), as support.c and l1ctl.c.
+	set(main_patch "${CMAKE_CURRENT_LIST_DIR}/patches/mobile-no-banner.patch")
+	set(main_patched "${gen}/patched-main")
+	set(main_patched_file "${main_patched}/src/host/layer23/src/mobile/main.c")
+	add_custom_command(OUTPUT "${main_patched_file}"
+		COMMAND ${CMAKE_COMMAND} -E remove_directory "${main_patched}"
+		COMMAND ${CMAKE_COMMAND} -E make_directory "${main_patched}/src/host/layer23/src/mobile"
+		COMMAND ${CMAKE_COMMAND} -E copy "${l23}/src/mobile/main.c"
+			"${main_patched}/src/host/layer23/src/mobile"
+		COMMAND ${CMAKE_COMMAND} -E env "GIT_CEILING_DIRECTORIES=${gen}" git -C "${main_patched}"
+			apply -p2 --check "${main_patch}"
+		COMMAND ${CMAKE_COMMAND} -E env "GIT_CEILING_DIRECTORIES=${gen}" git -C "${main_patched}"
+			apply -p2 "${main_patch}"
+		DEPENDS "${l23}/src/mobile/main.c" "${main_patch}" VERBATIM)
+	osmo_lib(l23_both_main "${main_patched}/src/host/layer23/src/mobile" main.c)
 	# Its stderr log target is set up by the port's wrapper (osmo_port.c): plain lines for the
 	# serial console.
 	target_compile_definitions(l23_both_main PRIVATE main=osmo_both_main

@@ -52,6 +52,9 @@ and one to its copy of osmocom-bb's src/host/layer23/src/common/support.c:
 and one to its copy of osmocom-bb's src/host/layer23/src/common/l1ctl.c:
   l1ctl-fbsb-fail-info.patch       a cell search that finds nothing is logged at info, not as an
                                    error (most channels of a sweep end so)
+and one to its copy of osmocom-bb's src/host/layer23/src/mobile/main.c (the phone's build):
+  mobile-no-banner.patch           no copyright banner on the debug console at every start (the
+                                   licences stay in Settings > About and THIRD_PARTY.md)
 Everything FW89 needs is here, MIT:
   CMakeLists.txt        the build, with the source lists and per-file compile options
   port/linux/config.h   config.h for the host build
