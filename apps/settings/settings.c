@@ -535,13 +535,16 @@ static void processor_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 		return;
 	}
 	r->kind = FW89_ROW_DOUBLE;
-	/* 52 MHz only where the work allows: the SIM, calls and data lift it to 104 (D70). */
-	const char *key = cpu_caps[i - 1] == 52 ? "settings.mhz_best" : "settings.mhz";
+	/* 52 MHz only where the work allows: the SIM, calls and data lift it to 104 (D70). The narrow
+	   screen has no room for "(best effort)" on the label: its second line says it. */
+	const bool best = cpu_caps[i - 1] == 52;
+	const bool narrow = fw89_ui_size(FW89_SIZE_SCREEN_W) < 200;
+	const char *key = best && !narrow ? "settings.mhz_best" : "settings.mhz";
 	radio(r, mhz_text(label[i - 1], sizeof(label[i - 1]), key, cpu_caps[i - 1]),
 	        st_get(FW89_SYS_CPU_MAX_MHZ) == cpu_caps[i - 1]);
 	static const char *const subs[N_CPU_CAPS] = {"settings.cpu_fastest", "settings.cpu_saving",
 	        "settings.cpu_slowest"};
-	r->sub = fw89_tr(subs[i - 1]);
+	r->sub = fw89_tr(best && narrow ? "settings.cpu_best_slowest" : subs[i - 1]);
 }
 
 static void processor_build(fw89_screen *s) {
