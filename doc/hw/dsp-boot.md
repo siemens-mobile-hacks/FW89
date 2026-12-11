@@ -31,6 +31,8 @@ are the stream's own record payloads. The SHA-256 values are of the extractor's 
 | s75 | 0800 | 0xA0CBE7B0 | 3536 | 1646 | 93 | P:0020 | identical to el71 0800 | identical | identical |
 | s75 | 0801 | 0xA0CBF584 | 14752 | 6814 | 452 | P:0020 | c7e5cd6a4ca0e5fb52810a3c783b8c28d1898150ee5a866522dfe5ac3a49977b | ce623da5cdda96764c4c69ef924e873d61f4c75cad40ef67c83b5828c26d4811 | 800f0be08c69b165d33b8a3b8a8bcb5526dab1b833139c83c40f9f2ca274b125 (= el71) |
 | s75 (v47, owner's phone) | 0801 | 0xA0CBE718 | 14752 | 6814 | 452 | P:0020 | identical to s75 v40 0801 | — | — |
+| s68 (v52) | 0801 | 0xA0DBD9C4 | 14752 | 6814 | 452 | P:0020 | identical to s75 v40 0801 | identical | identical |
+| s68 (v31, owner's phone) | 0801 | 0xA0DB92FC | 14066 | 6479 | 447 | P:0020 | bd3e715df4b83be1cfec81770f37e098080169ded1af725e809c86c279ce7ef4 | 517cae1d4c3fef2543fd79bb458d1dcdcd3d87decaac662c4c19cc130d9c874b | d9623d2e560da68d123bc9e7ea4d35a1fde05d1100b7ceec9d630d1202f80c42 |
 
 Fullflashes used: EL71v45 (`FW89_FULLFLASH_EL71`, SHA-256 467c166b…8e2c27), S75v40
 (`FW89_FULLFLASH_S75`, SHA-256 ac28e7b1…cd177d9).
@@ -50,7 +52,9 @@ perl third_party/bsp/tools/dsp/extract_dsp_firmware.pl --address 0xA0CBF584 --ou
 
 Checked on 2026-12-06: all twelve hashes match the table. The v47 row comes from FW89's own
 parser (`dsp_stream_at()`/`dsp_stream_check()` over the owner's S75 v47 backup, 36 records, the
-same SHA-256 as v40's), not from the extractor; the backup isn't committed or named here.
+same SHA-256 as v40's), not from the extractor; the backup isn't committed or named here. The S68 rows
+are from the extractor (`--address 0xA0DBD9C4` on S68v52, `--address 0xA0DB92FC` on a copy of the
+owner's S68 fullflash, which isn't committed or named here either), 2026-12-10.
 
 ## Facts
 
@@ -83,6 +87,7 @@ Trace names are defined under [How the traces were made](#how-the-traces-were-ma
 | 22 | The boot-pipe round trips work without the stream: DLOAD then DREAD of 8 words at D:1000 and PLOAD then PREAD of 4 words at P:1B00 return the words, before and after a reset. | el71, s75 | HAL suite `dsp` (`tools/emu/haltest.py --suite dsp`) | verified (emulated) |
 | 23 | **RAM boot finds the stream in any stock version.** The stream's flash address changes between firmware versions (S75 v40 0xA0CBF584, v47 0xA0CBE718) while its bytes don't. In RAM boot FW89 tries the board overlay's `[dsp] stream` address, then scans the stock firmware's area (`[flash] fw`, 0xA0080000 + 15 MiB) in 2-byte steps for a chain of records that starts with a PLOAD to P:0000 (fact 18) and ends with a BRANCH, and takes the first whose SHA-256 is one of the overlay's `stream_sha256` (`dsp_stream_search()`); otherwise the DSP is refused as before. When the address differs it logs `dsp: stream found at 0x…, not 0x…, in <n> ms`. | s75 (el71 the same code) | `platform/dsp/stream.c`, `platform/dsp/manager.c`; host test `test_dsp` (`test_search`); `dsp_stream_search()` built for the host and run over the S75 v40 flash and the owner's v47 backup (no hint and the v40 hint): 0xA0CBF584 and 0xA0CBE718, 36 records each | verified (host run on both flashes; emulator v40) |
 | 24 | **The stream's command interrupt returns through its data page.** The 0801 stream's command interrupt pushes st0–st2, then sets st0 = 0x0001, st1 = 0x007D (data page 0x7D) and st2 = 0 (P:03D3–03DB), saves sp to `[page:0x89]` (P:0401–0402) and, once the commands are done, reloads sp from `[page:0x89]` (P:0440–0441) before it pops the saved registers and returns with `reti` (P:046B). It reads that word with whatever page the handler left in st1. So besides fact 15's rules, a handler that changes the page must restore st1 before it returns: with page 0x38 left behind, sp came from D:3889 and the DSP ran into the mask ROM's reset code (shared word 0 rewritten to 0x0801), after which the stream's start code cleared the free P-RAM again ([dsp-memory-map.md](dsp-memory-map.md) fact 18). | el71 | stream disassembly P:03D3–046B (EL71 v45, teak-disassembler); FW89 T5.1d FLAC_FRAME before the fix, emulator trace `--trace-log 'DSP*'` (P:2036 writes 0x0801 to D:D000 right after the ack) | from stock code; verified (emulated) |
+| 25 | **S68 v31 carries an older 0801 stream** (table above; [board-s68.md](board-s68.md) fact 79), accepted on the S68 for these reasons: the same container layout (PLOAD from P:0000 in 256-word records, P:1FC0 with 64 words, the same eight DLOAD destinations, BRANCH P:0020); of the 32 trampolines at P:1FC0 the 30 that lead into the 0801 mask ROM (or to the reject handler P:28D7, IDs 53–66) are word for word v52's, and the two that differ, IDs 51 and 52 (v31 P:1275, P:1287; v52 P:13B3, P:13C5), point into the stream's own code, which is 335 words shorter (program ends at P:190E, not P:1A5D): the pattern of fact 2 between the EL71 and the S75; the D-RAM images differ in 10 bytes of 131,028. FW89 loads no DSP code of its own on the S68 (personality `s75-0801`, `fw89_code` false), so it relies only on the stream's commands. With it, FW89's RAM boot in the emulator (two-die S68 model, the owner's flash) booted the stream in 650 µs and played the 1 s 440 Hz tone at step 2: 1.001 s at −54.3 dBFS, the same as with S68v52's stream. Which command values the stock v31 player sends isn't traced; FW89 uses the S75's, as for v52. | s68 | the extractor's records and `pram.bin`/`dram.bin` of both versions; emulator run `s68hw-2die` (`tone: done blocks=69 underruns=0`) | from stock data; verified (emulated) |
 
 ## Sequence
 

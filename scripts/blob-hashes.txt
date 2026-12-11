@@ -16,6 +16,12 @@ e8c1e3dd24bc5814349e15d35405751c5e9f6bfe6b5ae7b935859e7fcb50dc7b EL71v45 mask 08
 c7e5cd6a4ca0e5fb52810a3c783b8c28d1898150ee5a866522dfe5ac3a49977b S75v40 mask 0801 container.bin (A0CBF584)
 ce623da5cdda96764c4c69ef924e873d61f4c75cad40ef67c83b5828c26d4811 S75v40 mask 0801 pram.bin
 
+# S68v31 (the owner's S68) mask 0801 stream at A0DB92FC: an older build of the S75v40 one
+# (doc/hw/dsp-boot.md fact 25).
+bd3e715df4b83be1cfec81770f37e098080169ded1af725e809c86c279ce7ef4 S68v31 mask 0801 container.bin (A0DB92FC)
+517cae1d4c3fef2543fd79bb458d1dcdcd3d87decaac662c4c19cc130d9c874b S68v31 mask 0801 pram.bin
+d9623d2e560da68d123bc9e7ea4d35a1fde05d1100b7ceec9d630d1202f80c42 S68v31 mask 0801 dram.bin
+
 # The same streams as the bsp commits them (bsp unit/dsp/hle/user-rom-siemens-*.inc, bsp e0a5937).
 ac1b7112ab31b231ee37fc3e70d7436e816fe2b3223c74fe06cad383c81d9266 bsp user-rom-siemens-0800.inc
 081ea415093a64cfa3aa280386921690ba38e6eb95152603d9e8fd4410625355 bsp user-rom-siemens-0801.inc

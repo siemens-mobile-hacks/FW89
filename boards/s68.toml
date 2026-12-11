@@ -85,6 +85,7 @@ personality = "s75-0801"
 stream = 0xA0DBD9C4
 stream_sha256 = [
 	"c7e5cd6a4ca0e5fb52810a3c783b8c28d1898150ee5a866522dfe5ac3a49977b", # S68v52 (= S75v40)
+	"bd3e715df4b83be1cfec81770f37e098080169ded1af725e809c86c279ce7ef4", # S68v31 (dsp-boot.md fact 25)
 ]
 
 [panel]
