@@ -16,7 +16,7 @@ else()
 endif()
 
 add_library(fw89_ffmpeg STATIC ${_ff_sources})
-target_include_directories(fw89_ffmpeg
+target_include_directories(fw89_ffmpeg SYSTEM
 	PUBLIC "${CMAKE_CURRENT_LIST_DIR}/src" "${CMAKE_CURRENT_LIST_DIR}/${_ff_gen}"
 	PRIVATE "${CMAKE_CURRENT_LIST_DIR}/src/compat/atomics/dummy")
 target_compile_definitions(fw89_ffmpeg PRIVATE HAVE_AV_CONFIG_H _ISOC11_SOURCE

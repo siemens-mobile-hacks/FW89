@@ -183,24 +183,33 @@ static int try_open(struct dec **out, const struct dec_reader *rd, const struct 
 }
 
 int dec_open(struct dec **out, const struct dec_reader *rd, const char *name) {
-	const struct dec_backend *first = preferred;
 	struct dec_probe p;
-	int r, err = DEC_ERR_UNSUPPORTED;
+	int r;
 
 	*out = NULL;
 	r = dec_probe(rd, name, &p);
 	if (r != DEC_OK)
 		return r;
-	if (first && first->format == p.format) {
-		err = try_open(out, rd, &p, first);
+	return dec_open_known(out, rd, &p);
+}
+
+int dec_open_known(struct dec **out, const struct dec_reader *rd, const struct dec_probe *p) {
+	const struct dec_backend *first = preferred;
+	int r, err = DEC_ERR_UNSUPPORTED;
+
+	*out = NULL;
+	if (!rd || !p)
+		return DEC_ERR_ARG;
+	if (first && first->format == p->format) {
+		err = try_open(out, rd, p, first);
 		if (err == DEC_OK || err == DEC_ERR_IO || err == DEC_ERR_NOMEM)
 			return err;
 	}
 	for (unsigned i = 0; i < n_backends; i++) {
 		const struct dec_backend *b = backends[i];
-		if (b->format != p.format || b == first)
+		if (b->format != p->format || b == first)
 			continue;
-		r = try_open(out, rd, &p, b);
+		r = try_open(out, rd, p, b);
 		if (r == DEC_OK)
 			return DEC_OK;
 		/* A lower-ranked backend may still take the stream (a busy DSP, an unsupported

@@ -75,6 +75,10 @@ void player_destroy(struct player *p);
  * slot 1: the next track, which follows the current one without a gap when it ends. */
 int player_open(
         struct player *p, unsigned int slot, const char *path, uint32_t start_ms, bool play);
+/* A feed (audiod/feed.h) as the current track; its stream starts at start_ms, which the
+ * position counts from. The track holds a reference. */
+struct audiod_feed;
+int player_open_feed(struct player *p, struct audiod_feed *feed, uint32_t start_ms, bool play);
 int player_play(struct player *p);
 int player_pause(struct player *p);
 int player_stop(struct player *p);

@@ -1,0 +1,41 @@
+# SPDX-License-Identifier: MIT
+#
+# The video engine (services/video) and FFmpeg's host configuration (third_party/ffmpeg,
+# gen-host) with ASan; FW89's code with UBSan too (FFmpeg's fixed-point code shifts negative
+# values, as GCC defines). test_video.py makes its clips with the system's ffmpeg and checks
+# the engine against it. Needs audiod's host targets (../audio).
+enable_language(C CXX)
+
+set(FW89_VIDEO_WARNINGS -Wall -Wextra -Wshadow -Werror)
+set(FW89_ASAN -fsanitize=address -fno-omit-frame-pointer)
+set(FW89_SANITIZE -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer)
+
+add_subdirectory("${FW89_ROOT}/third_party/ffmpeg" "${CMAKE_CURRENT_BINARY_DIR}/ffmpeg")
+target_compile_options(fw89_ffmpeg PRIVATE -g ${FW89_ASAN})
+add_subdirectory("${FW89_ROOT}/services/video" "${CMAKE_CURRENT_BINARY_DIR}/video")
+target_compile_options(fw89_video PRIVATE -g ${FW89_SANITIZE} ${FW89_VIDEO_WARNINGS})
+
+add_executable(vidtool vidtool.c "${FW89_ROOT}/test/host/audio/fakeout.c")
+set_target_properties(vidtool PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON
+	LINKER_LANGUAGE CXX)
+target_compile_definitions(vidtool PRIVATE _POSIX_C_SOURCE=200809L)
+target_compile_options(vidtool PRIVATE -g -O1 ${FW89_VIDEO_WARNINGS} ${FW89_SANITIZE})
+target_link_options(vidtool PRIVATE ${FW89_SANITIZE})
+target_include_directories(vidtool PRIVATE "${FW89_ROOT}/test/host/audio"
+	"${FW89_ROOT}/services/audiod/src")
+target_link_libraries(vidtool PRIVATE fw89_video fw89_audiod fw89_bus m)
+
+set(FW89_VIDEO_ENV
+	"VIDTOOL=$<TARGET_FILE:vidtool>"
+	"FW89_VIDEO_WORK=${CMAKE_BINARY_DIR}/video-work"
+	"FW89_ROOT=${FW89_ROOT}"
+	"ASAN_OPTIONS=detect_leaks=1:exitcode=99"
+	"UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:exitcode=98")
+if(TARGET amrtool)
+	list(APPEND FW89_VIDEO_ENV "AMRTOOL=$<TARGET_FILE:amrtool>")
+endif()
+
+add_test(NAME video.engine
+	COMMAND "${FW89_PYTHON}" -B -m unittest -v test_video
+	WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
+set_tests_properties(video.engine PROPERTIES ENVIRONMENT "${FW89_VIDEO_ENV}" TIMEOUT 1200)

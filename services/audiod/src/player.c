@@ -7,6 +7,8 @@
 #include <time.h>
 
 #include <midi/midi.h>
+
+#include "audiod/feed.h"
 #include <platform/lagtrace.h>
 #include <tags/tags.h>
 
@@ -30,6 +32,7 @@ struct track {
 	unsigned int slot; /* the cache slot */
 	struct dec *dec;
 	struct acache_file af;
+	struct audiod_feed *feed; /* instead of a file (af unused); the track holds a reference */
 	struct dec_info info;
 	struct audiod_resampler rs;
 	unsigned int out_rate;
@@ -330,6 +333,14 @@ static uint32_t position_ms(const struct player *p) {
 
 /* --- Tracks ---------------------------------------------------------------------------------- */
 
+/* Fails the reads of the tracks' feeds, which the decoder may be waiting in. Lock held. */
+static void abort_feeds(struct player *p) {
+	if (p->cur && p->cur->feed)
+		audiod_feed_abort(p->cur->feed);
+	if (p->next && p->next->feed)
+		audiod_feed_abort(p->next->feed);
+}
+
 static void wait_not_busy(struct player *p) {
 	while (p->dec_busy)
 		pthread_cond_wait(&p->busy_cv, &p->mu);
@@ -341,7 +352,11 @@ static void track_close(struct player *p, struct track *t) {
 	if (t->dec)
 		dec_close(t->dec);
 	audiod_resampler_free(&t->rs);
-	acache_close(p->cache, t->slot);
+	if (t->feed)
+		audiod_feed_unref(t->feed);
+	else
+		acache_close(p->cache, t->slot);
+	t->feed = NULL;
 	t->dec = NULL;
 }
 
@@ -364,8 +379,9 @@ static void play_info_of(const struct track *t, struct play_info *pi) {
 
 /* Opens path into t (cache slot `slot`); seeks to start_ms. Returns the position reached in
  * *pos_ms. Without the lock. */
+/* A file, or a feed (path names it for the status) whose stream starts at start_ms. */
 static int track_open(struct player *p, struct track *t, unsigned int slot, const char *path,
-        uint32_t start_ms, uint32_t *pos_ms) {
+        struct audiod_feed *feed, uint32_t start_ms, uint32_t *pos_ms) {
 	uint32_t id = t->id;
 	int err;
 
@@ -376,16 +392,35 @@ static int track_open(struct player *p, struct track *t, unsigned int slot, cons
 	if (strlen(path) >= sizeof(t->path))
 		return -ENAMETOOLONG;
 	strcpy(t->path, path);
-	err = acache_open(p->cache, slot, path, &t->af);
-	if (err)
-		return err;
-	err = dec_open(&t->dec, &t->af.r, path);
+	if (feed) {
+		struct dec_probe pr;
+
+		audiod_feed_ref(feed);
+		t->feed = feed;
+		audiod_feed_reader(feed, &t->af.r);
+		audiod_feed_probe(feed, &pr);
+		err = dec_open_known(&t->dec, &t->af.r, &pr);
+	} else {
+		err = acache_open(p->cache, slot, path, &t->af);
+		if (err)
+			return err;
+		err = dec_open(&t->dec, &t->af.r, path);
+	}
 	if (err) {
 		t->dec = NULL;
-		acache_close(p->cache, slot);
+		if (feed)
+			audiod_feed_unref(feed);
+		else
+			acache_close(p->cache, slot);
+		t->feed = NULL;
 		return dec_errno(err);
 	}
 	dec_get_info(t->dec, &t->info);
+	if (feed) {
+		/* The writer seeks by opening another feed. */
+		t->info.seekable = false;
+		t->info.duration_ms = 0;
+	}
 	t->out_rate = audiod_out_rate(t->info.sample_rate);
 	err = audiod_resampler_init(&t->rs, t->info.sample_rate, t->info.channels, t->out_rate);
 	if (err) {
@@ -393,6 +428,10 @@ static int track_open(struct player *p, struct track *t, unsigned int slot, cons
 		return err;
 	}
 	*pos_ms = 0;
+	if (feed) {
+		*pos_ms = start_ms;
+		return 0;
+	}
 	if (start_ms) {
 		long r = t->info.seekable ? dec_seek(t->dec, start_ms) : DEC_ERR_UNSUPPORTED;
 
@@ -860,6 +899,7 @@ void player_destroy(struct player *p) {
 
 /* Takes both tracks off the decode side; returns them in old[] to close without the lock. */
 static void detach_all(struct player *p, struct track *old[2]) {
+	abort_feeds(p);
 	wait_not_busy(p);
 	old[0] = p->cur;
 	old[1] = p->next;
@@ -1045,12 +1085,13 @@ int player_midi_level(struct player *p, unsigned int level) {
 	return err;
 }
 
-static int open_current(struct player *p, const char *path, uint32_t start_ms, bool play) {
+static int open_current(struct player *p, const char *path, struct audiod_feed *feed,
+        uint32_t start_ms, bool play) {
 	struct track *old[2], *t;
 	uint32_t pos = 0;
 	int err;
 
-	if (midi_path(path)) {
+	if (!feed && midi_path(path)) {
 		const struct player_midi opt = {.start_ms = start_ms, .play = play, .loops = 1,
 		        .level = 100};
 		uint8_t *data = NULL;
@@ -1080,7 +1121,7 @@ static int open_current(struct player *p, const char *path, uint32_t start_ms, b
 	t->id = ++p->track_ids;
 	pthread_mutex_unlock(&p->mu);
 	acache_set_active(p->cache, 0);
-	err = track_open(p, t, 0, path, start_ms, &pos);
+	err = track_open(p, t, 0, path, feed, start_ms, &pos);
 
 	pthread_mutex_lock(&p->mu);
 	p->dec_busy = false;
@@ -1117,9 +1158,9 @@ static int open_next(struct player *p, const char *path) {
 	int err;
 
 	pthread_mutex_lock(&p->mu);
-	if (!p->midi && (!p->cur || p->at_end)) {
+	if (!p->midi && (!p->cur || p->at_end || p->cur->feed)) {
 		pthread_mutex_unlock(&p->mu);
-		return open_current(p, path, 0, true);
+		return open_current(p, path, NULL, 0, true);
 	}
 	/* No gapless start into or out of the synth: the client opens it at the end (mediad does). */
 	if (p->midi || midi_path(path)) {
@@ -1140,7 +1181,7 @@ static int open_next(struct player *p, const char *path) {
 	t->id = ++p->track_ids;
 	slot = p->cur->slot ^ 1;
 	pthread_mutex_unlock(&p->mu);
-	err = track_open(p, t, slot, path, 0, &pos);
+	err = track_open(p, t, slot, path, NULL, 0, &pos);
 
 	pthread_mutex_lock(&p->mu);
 	p->dec_busy = false;
@@ -1178,7 +1219,13 @@ int player_open(
         struct player *p, unsigned int slot, const char *path, uint32_t start_ms, bool play) {
 	if (!path || !*path || slot > 1)
 		return -EINVAL;
-	return slot == 0 ? open_current(p, path, start_ms, play) : open_next(p, path);
+	return slot == 0 ? open_current(p, path, NULL, start_ms, play) : open_next(p, path);
+}
+
+int player_open_feed(struct player *p, struct audiod_feed *feed, uint32_t start_ms, bool play) {
+	if (!feed)
+		return -EINVAL;
+	return open_current(p, "feed", feed, start_ms, play);
 }
 
 static int seek_locked(struct player *p, uint32_t ms);
@@ -1250,6 +1297,8 @@ static int seek_locked(struct player *p, uint32_t ms) {
 		emit_state(p);
 		return 0;
 	}
+	if (p->cur && p->cur->feed)
+		return -ENOTSUP; /* its writer seeks by opening another feed */
 	wait_not_busy(p);
 	t = p->cur;
 	if (!t)

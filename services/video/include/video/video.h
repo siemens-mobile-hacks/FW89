@@ -1,0 +1,95 @@
+/* SPDX-License-Identifier: MIT */
+/*
+ * services/video: the video player's engine (doc/video.md, D77). FFmpeg's demuxers and video
+ * decoders on a thread of its own; the sound goes to audiod as a feed (audiod/feed.h) and is
+ * the clock; frames late for it are dropped. Frames come out as RGB565 at the size of a view
+ * (a box the picture fits into with its aspect kept, optionally turned a quarter).
+ *
+ * One player at a time (FFmpeg is configured without threads). Calls come from one thread (the
+ * UI's); the engine's thread runs between them.
+ */
+#ifndef FW89_VIDEO_VIDEO_H
+#define FW89_VIDEO_VIDEO_H
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+struct bus;
+struct video;
+
+enum video_state {
+	VIDEO_PAUSED = 0,
+	VIDEO_PLAYING = 1,
+	VIDEO_ENDED = 2,
+	VIDEO_FAILED = 3, /* a read or decode error stopped it */
+};
+
+struct video_info {
+	char container[8];    /* "3GP", "MP4", "MOV", "AVI", "FLV", "MKV", "WebM" */
+	char video[12];       /* "H.264", "MPEG-4", "H.263", "Sorenson", "DivX 3", "MJPEG", "VP8"... */
+	char audio[12];       /* "AAC", "MP3", "AMR-NB", "AMR-WB", "PCM", "ADPCM", ...; "" for none */
+	int w, h;             /* coded size */
+	int sar_num, sar_den; /* pixel aspect, 0 when square */
+	uint32_t fps_x100;    /* 0 when unknown */
+	uint32_t video_bps, audio_bps, duration_ms;
+	uint32_t audio_rate;
+	uint8_t audio_channels;
+	bool sound; /* the sound plays (false: none, or a codec FW89 doesn't decode) */
+	int lowres; /* the decoder's size reduction: 0 full, 1 half, 2 quarter */
+};
+
+struct video_stats {
+	uint32_t decoded, shown, dropped; /* frames */
+	uint32_t skipped;                 /* frames the decoder was told to skip (late) */
+	int32_t av_ms;                    /* the last shown frame against the clock: + late */
+};
+
+struct video_config {
+	struct bus *bus;        /* for audiod; NULL: no sound (the system clock) */
+	int screen_w, screen_h; /* the largest view, for the decoder's lowres choice */
+	int prio;               /* the engine thread's priority; 0: the default */
+	/* Tests and tools (test/host/video): every frame shown in turn, without the clock and
+	   without drops; a pause after each decoded frame, to fall behind; each shown frame. */
+	bool every_frame;
+	unsigned int decode_delay_ms;
+	void (*on_frame)(void *ctx, const uint16_t *px, int w, int h, uint32_t ms);
+	void *on_frame_ctx;
+};
+
+/*
+ * Opens a file: reads its headers and checks it fits in memory. 0, -ENOENT, -EFBIG (too large
+ * for the memory or the decoder: "Video too large"), -ENOTSUP (no video stream FW89 decodes),
+ * -EINVAL (damaged or not a video), -ENOMEM. Paused at the start until video_play().
+ */
+int video_open(const char *path, const struct video_config *cfg, struct video **out);
+void video_close(struct video *v);
+void video_get_info(struct video *v, struct video_info *out);
+/* The box the picture fits into, and turns (0, or 1: a quarter clockwise). *w and *h get the
+   picture's size, which frames come in from then on. */
+void video_set_view(struct video *v, int box_w, int box_h, int turns, int *w, int *h);
+int video_play(struct video *v);
+int video_pause(struct video *v);
+/* Moves to the key frame at or before ms (the start when there is none). */
+int video_seek(struct video *v, uint32_t ms);
+enum video_state video_state(struct video *v);
+uint32_t video_position(struct video *v);
+/* Copies the newest frame into dst (the view's size; stride in pixels) if its number differs
+   from *seq, and updates *seq: 1 copied, 0 nothing new. */
+int video_frame(struct video *v, uint16_t *dst, int stride, uint32_t *seq);
+void video_get_stats(struct video *v, struct video_stats *out);
+
+/* By the name's extension: .3gp, .3g2, .mp4, .m4v, .mov, .avi, .flv, .mkv, .webm. */
+bool video_name(const char *name);
+/* By the first bytes of a file (head: at least 12 bytes, len of them). */
+bool video_magic(const uint8_t *head, size_t len);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif

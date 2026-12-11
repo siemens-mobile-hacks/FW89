@@ -127,7 +127,11 @@ struct dec;
 
 /* Probes, then opens the highest-ranked backend for the format that accepts the stream. */
 int dec_open(struct dec **out, const struct dec_reader *rd, const char *name);
-/* The same with one backend only. */
+/* Opens the highest-ranked backend for p->format that accepts the stream, without probing:
+ * for a stream the caller describes, which may not be readable near its end (audiod's feeds,
+ * audiod/feed.h). p->audio_start and p->audio_end bound the stream. */
+int dec_open_known(struct dec **out, const struct dec_reader *rd, const struct dec_probe *p);
+/* The same as dec_open with one backend only. */
 int dec_open_with(struct dec **out, const struct dec_reader *rd, const char *name,
         const struct dec_backend *b);
 void dec_get_info(const struct dec *d, struct dec_info *out);

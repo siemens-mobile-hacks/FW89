@@ -206,6 +206,15 @@ static int handle(struct service *s, const struct bus_msg *req, struct audiod_st
 			return player_open_midi(
 			        s->pl, (const uint8_t *)(uintptr_t)m->u.midi.data, m->u.midi.len, &opt);
 		}
+		case AUDIOD_REQ_FEED: {
+			/* The reply's state names the feed's track, which the writer stops later only
+			   if it is still the current one. */
+			int r = player_open_feed(s->pl, (struct audiod_feed *)(uintptr_t)m->u.feed.feed,
+			        m->u.feed.start_ms, m->u.feed.play != 0);
+			player_status(s->pl, reply);
+			*with_status = true;
+			return r;
+		}
 		case AUDIOD_REQ_MIDI_LEVEL:
 			return player_midi_level(s->pl, m->u.value);
 		case AUDIOD_REQ_STATUS:

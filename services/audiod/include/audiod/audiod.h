@@ -41,7 +41,8 @@ extern "C" {
  *   state), FOCUS (focus;
  *   calls are reserved and answered -ENOTSUP in v1), OPTIONS (options), MIDI (midi: MIDI data
  *   as the current track, doc/audiod.md "MIDI"), MIDI_LEVEL (value: 0-100, the current MIDI
- *   track's level).
+ *   track's level), FEED (feed: a stream another service writes as the current track,
+ *   audiod/feed.h; the reply carries the state, whose track is the feed's).
  * Events: STATE (state: on every change and every second while playing), TRACK (track: opened
  * or started gaplessly), ERROR (error), END (end: a track played to its end).
  */
@@ -169,6 +170,13 @@ struct audiod_msg {
 			uint8_t play;
 			uint8_t level; /* 0-100, under the media volume */
 		} midi;
+		struct {
+			/* A struct audiod_feed in the sender's memory (one address space): audiod takes
+			 * a reference before it replies. */
+			uint64_t feed;
+			uint32_t start_ms; /* the media time of the stream's first sample */
+			uint8_t play;
+		} feed;
 		struct audiod_status state;
 		struct {
 			uint32_t track;

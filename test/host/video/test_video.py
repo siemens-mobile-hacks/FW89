@@ -1,0 +1,392 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+"""The video engine (services/video, doc/video.md) through vidtool, on clips the system's ffmpeg
+makes here (nothing third-party is committed):
+
+- every container and codec pair FW89 plays decodes frame for frame as ffmpeg does, within the
+  RGB565 copy's rounding; scaled and turned views sample the same pictures;
+- the sound plays through audiod (a real-time fake output) in sync: clips flash white and beep
+  at the same moments, and each flash is shown within 100 ms of its beep leaving the output;
+- a decoder made too slow drops frames while the sound goes on without a gap; seeking and
+  pausing keep the sync;
+- damaged and cut-short files and a mutation fuzz of each demuxer end in an error or a normal
+  end, never a crash (vidtool runs under ASan, and UBSan for FW89's code); a too large picture
+  is refused before decoding.
+
+Environment: VIDTOOL, FW89_VIDEO_WORK, AMRTOOL (optional: AMR clips).
+"""
+import os
+import random
+import shutil
+import subprocess
+import unittest
+import wave
+from pathlib import Path
+
+import numpy as np
+
+VIDTOOL = os.environ.get('VIDTOOL', '')
+AMRTOOL = os.environ.get('AMRTOOL', '')
+WORK = Path(os.environ.get('FW89_VIDEO_WORK', '/tmp')) / 'video'
+FFMPEG = shutil.which('ffmpeg')
+EFBIG, ENOTSUP, EINVAL = 27, 95, 22
+ASAN_EXIT, UBSAN_EXIT = 99, 98
+
+# name: (extension, video codec options, audio codec options, size)
+PAIRS = {
+    '3gp-h263-aac': ('3gp', ['-c:v', 'h263'], ['-c:a', 'aac', '-ar', '16000', '-ac', '1'],
+                     '176x144'),
+    '3gp-mpeg4-aac': ('3gp', ['-c:v', 'mpeg4'], ['-c:a', 'aac', '-ar', '22050'], '176x144'),
+    'mp4-h264-baseline-aac': ('mp4', ['-c:v', 'libx264', '-profile:v', 'baseline'],
+                              ['-c:a', 'aac'], '320x240'),
+    'mp4-h264-high-aac': ('mp4', ['-c:v', 'libx264', '-profile:v', 'high', '-bf', '3'],
+                          ['-c:a', 'aac'], '320x240'),
+    'm4v-xvid-aac': ('m4v', ['-c:v', 'libxvid', '-bf', '2'], ['-c:a', 'aac'], '320x240'),
+    'mov-mjpeg-adpcm': ('mov', ['-c:v', 'mjpeg', '-q:v', '5'], ['-c:a', 'adpcm_ima_qt'],
+                        '176x144'),
+    'avi-mjpeg-pcm': ('avi', ['-c:v', 'mjpeg', '-q:v', '5'], ['-c:a', 'pcm_s16le'], '320x240'),
+    'avi-xvid-mp3': ('avi', ['-c:v', 'libxvid', '-bf', '2'], ['-c:a', 'libmp3lame'], '320x240'),
+    'avi-divx3-adpcm': ('avi', ['-c:v', 'msmpeg4'], ['-c:a', 'adpcm_ima_wav'], '320x240'),
+    'avi-h264-adpcm-ms': ('avi', ['-c:v', 'libx264'], ['-c:a', 'adpcm_ms'], '176x144'),
+    'avi-msmpeg4v2-u8': ('avi', ['-c:v', 'msmpeg4v2'], ['-c:a', 'pcm_u8'], '176x144'),
+    'flv-sorenson-mp3': ('flv', ['-c:v', 'flv'], ['-c:a', 'libmp3lame', '-ar', '22050'],
+                         '320x240'),
+    'flv-h264-aac': ('flv', ['-c:v', 'libx264'], ['-c:a', 'aac'], '320x240'),
+    'mkv-h264-aac': ('mkv', ['-c:v', 'libx264'], ['-c:a', 'aac'], '320x240'),
+    'mkv-vp8-mp3': ('mkv', ['-c:v', 'libvpx', '-b:v', '400k'], ['-c:a', 'libmp3lame'],
+                    '320x240'),
+    'webm-vp8-vorbis': ('webm', ['-c:v', 'libvpx', '-b:v', '400k'], ['-c:a', 'libvorbis'],
+                        '320x240'),
+}
+NAMES = {'h263': 'H.263', 'mpeg4': 'MPEG-4', 'xvid': 'MPEG-4', 'h264': 'H.264', 'mjpeg': 'MJPEG',
+         'divx3': 'DivX 3', 'msmpeg4v2': 'MS MPEG-4', 'sorenson': 'Sorenson', 'vp8': 'VP8'}
+CONTAINERS = {'3gp': '3GP', 'mp4': 'MP4', 'm4v': 'MP4', 'mov': 'MOV', 'avi': 'AVI', 'flv': 'FLV',
+              'mkv': 'MKV', 'webm': 'WebM'}
+
+
+def ffmpeg(*args):
+    subprocess.run([FFMPEG, '-hide_banner', '-loglevel', 'error', '-y', *args], check=True)
+
+
+def make_clip(name, seconds=2, size=None, flashes=False):
+    """A clip for PAIRS[name]: testsrc2, or a black picture that flashes white for one frame
+    each second at .5 s while the sound beeps at 1 kHz for 50 ms (flashes)."""
+    ext, vopts, aopts, default_size = PAIRS[name]
+    size = size or default_size
+    path = WORK / f'{name}{"-sync" if flashes else ""}-{size}-{seconds}s.{ext}'
+    if path.exists():
+        return path
+    if flashes:
+        v = (f'color=black:s={size}:r=25:d={seconds},format=yuv420p,'
+             "drawbox=c=white:t=fill:enable='between(mod(t\\,1)\\,0.5\\,0.535)'")
+        a = (f"aevalsrc='if(between(mod(t\\,1)\\,0.5\\,0.55)\\,0.8*sin(2*PI*1000*t)\\,0)'"
+             f':s=44100:d={seconds}')
+    else:
+        v = f'testsrc2=size={size}:rate=25:duration={seconds}'
+        a = f'sine=frequency=440:duration={seconds}:sample_rate=44100'
+    if name.startswith('flv-sorenson'):
+        aopts = aopts  # FLV's MP3 at 22050 Hz
+    args = ['-f', 'lavfi', '-i', v, '-f', 'lavfi', '-i', a, *vopts, '-g', '25',
+            '-pix_fmt', 'yuvj420p' if 'mjpeg' in vopts else 'yuv420p', *aopts, '-shortest',
+            str(path)]
+    ffmpeg(*args)
+    return path
+
+
+def make_amr_clip(seconds=3, flashes=True):
+    """3GP with H.263 and AMR-NB (amrtool encodes; ffmpeg has no AMR encoder)."""
+    path = WORK / 'amr-sync.3gp'
+    if path.exists():
+        return path
+    raw, amr = WORK / 'amr.raw', WORK / 'amr.amr'
+    ffmpeg('-f', 'lavfi', '-i',
+           f"aevalsrc='if(between(mod(t\\,1)\\,0.5\\,0.55)\\,0.8*sin(2*PI*1000*t)\\,0)'"
+           f':s=8000:d={seconds}', '-f', 's16le', '-ac', '1', str(raw))
+    subprocess.run([AMRTOOL, 'enc-nb', '7', '0', str(raw), str(amr)], check=True)
+    v = (f'color=black:s=176x144:r=25:d={seconds},format=yuv420p,'
+         "drawbox=c=white:t=fill:enable='between(mod(t\\,1)\\,0.5\\,0.535)'")
+    ffmpeg('-f', 'lavfi', '-i', v, '-i', str(amr), '-c:v', 'h263', '-g', '25', '-c:a', 'copy',
+           '-shortest', str(path))
+    return path
+
+
+def run(*args, timeout=300):
+    r = subprocess.run([VIDTOOL, *map(str, args)], capture_output=True, text=True,
+                       timeout=timeout)
+    kv = {}
+    for line in r.stdout.splitlines():
+        if '=' in line:
+            k, v = line.split('=', 1)
+            kv[k] = v
+    return r, kv
+
+
+def rgb565(raw, w, h):
+    a = np.frombuffer(raw, np.uint16).reshape(-1, h, w).astype(np.int32)
+    return np.stack([(a >> 11) << 3 | (a >> 13), ((a >> 5) & 63) << 2 | ((a >> 9) & 3),
+                     (a & 31) << 3 | ((a >> 2) & 7)], -1)
+
+
+def reference(path, w, h):
+    """ffmpeg's frames in RGB (C code paths only, as FW89's build)."""
+    out = subprocess.run([FFMPEG, '-hide_banner', '-loglevel', 'error', '-cpuflags', '0', '-i',
+                          str(path), '-map', '0:v:0', '-fps_mode', 'passthrough', '-f', 'rawvideo', '-pix_fmt', 'rgb24',
+                          '-'], capture_output=True, check=True).stdout
+    return np.frombuffer(out, np.uint8).reshape(-1, h, w, 3).astype(np.int32)
+
+
+def pick(n, length):
+    """The scaler's source index for each of n destination pixels (scale.c, pick)."""
+    i = np.arange(n)
+    return np.minimum(((2 * i + 1) * length) // (2 * n), length - 1)
+
+
+def beep_onsets(wav_path):
+    with wave.open(str(wav_path)) as w:
+        rate = w.getframerate()
+        a = np.frombuffer(w.readframes(w.getnframes()), np.int16).reshape(-1, 2)
+    env = np.abs(a[:, 0].astype(np.int32))
+    if env.size == 0 or env.max() == 0:
+        return rate, []
+    loud = env > env.max() * 0.3
+    onsets, last = [], -rate
+    for i in np.flatnonzero(loud):
+        if i - last > rate // 4:
+            onsets.append(int(i))
+        last = i
+    return rate, onsets
+
+
+def read_log(path):
+    frames = []
+    for line in Path(path).read_text().splitlines():
+        p = line.split()
+        if len(p) == 4:
+            frames.append(tuple(int(x) for x in p))
+    return frames
+
+
+@unittest.skipUnless(VIDTOOL and FFMPEG, 'needs VIDTOOL and ffmpeg')
+class Engine(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        WORK.mkdir(parents=True, exist_ok=True)
+
+    def assert_clean(self, r):
+        self.assertNotIn(r.returncode, (ASAN_EXIT, UBSAN_EXIT), r.stderr[-3000:])
+        self.assertGreaterEqual(r.returncode, 0, f'signal {-r.returncode}: {r.stderr[-3000:]}')
+
+    def frames(self, path, *view):
+        out = WORK / (path.stem + '.raw')
+        r, kv = run('frames', path, out, *view)
+        self.assert_clean(r)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr[-2000:])
+        w, h = (int(x) for x in kv['view'].split('x'))
+        return kv, rgb565(out.read_bytes(), w, h)
+
+    def test_pairs_match_ffmpeg(self):
+        for name, (ext, _v, _a, size) in PAIRS.items():
+            with self.subTest(name):
+                path = make_clip(name)
+                kv, got = self.frames(path)
+                w, h = (int(x) for x in size.split('x'))
+                ref = reference(path, w, h)
+                self.assertEqual(kv['container'], CONTAINERS[ext])
+                vname = name.split('-')[1]
+                self.assertEqual(kv['video'], NAMES[vname])
+                self.assertEqual((int(kv['w']), int(kv['h'])), (w, h))
+                self.assertAlmostEqual(int(kv['fps_x100']), 2500, delta=125)
+                self.assertEqual(len(got), len(ref))
+                d = np.abs(got - ref)
+                # RGB565 rounds by up to 7 (red, blue) and 3 (green); conversion and IDCT
+                # differences add a little.
+                self.assertLess(d.mean(), 2.5, name)
+                self.assertLess(np.percentile(d, 99.9), 24, name)
+
+    def test_scaled_and_turned(self):
+        path = make_clip('mp4-h264-baseline-aac')
+        ref = reference(path, 320, 240)
+        for box, turns in (((132, 176), 0), ((240, 320), 0), ((176, 132), 1), ((240, 320), 1),
+                           ((480, 360), 0)):
+            with self.subTest(box=box, turns=turns):
+                kv, got = self.frames(path, *box, turns)
+                h, w = got.shape[1:3]
+                src = np.rot90(ref, -1, axes=(1, 2)) if turns else ref
+                sh, sw = src.shape[1:3]
+                # Aspect kept: one side fills the box.
+                self.assertTrue(w == box[0] or h == box[1])
+                self.assertAlmostEqual(w / h, sw / sh, delta=0.03)
+                ys, xs = pick(h, sh), pick(w, sw)
+                want = src[:, ys][:, :, xs]
+                self.assertLess(np.abs(got - want).mean(), 3.0)
+
+    def test_info(self):
+        r, kv = run('info', make_clip('mkv-h264-aac'))
+        self.assertEqual(r.returncode, 0)
+        self.assertEqual(kv['audio'], 'AAC')
+        self.assertAlmostEqual(int(kv['duration_ms']), 2000, delta=50)
+        self.assertEqual(int(kv['audio_rate']), 44100)
+        r, kv = run('info', make_clip('webm-vp8-vorbis'))
+        self.assertEqual(kv['audio'], 'Vorbis')
+        # Bigger than the screen: decoded at half size where the codec can.
+        path = WORK / 'big-mpeg4.avi'
+        if not path.exists():
+            ffmpeg('-f', 'lavfi', '-i', 'testsrc2=size=640x480:rate=25:duration=1', '-c:v',
+                   'mpeg4', str(path))
+        r, kv = run('info', path)
+        self.assertEqual(kv['lowres'], '1')
+
+    def test_too_large(self):
+        path = WORK / 'huge.mkv'
+        if not path.exists():
+            ffmpeg('-f', 'lavfi', '-i', 'color=gray:s=2400x2048:r=5:d=0.4', '-c:v', 'libx264',
+                   '-preset', 'ultrafast', str(path))
+        r, kv = run('info', path)
+        self.assertEqual(r.returncode, EFBIG, r.stdout)
+
+    def test_not_video(self):
+        path = WORK / 'sound-only.mp4'
+        if not path.exists():
+            ffmpeg('-f', 'lavfi', '-i', 'sine=duration=1', '-c:a', 'aac', str(path))
+        r, _ = run('info', path)
+        self.assertIn(r.returncode, (EINVAL, ENOTSUP))
+        (WORK / 'text.avi').write_text('not a video\n' * 100)
+        r, _ = run('info', WORK / 'text.avi')
+        self.assertEqual(r.returncode, EINVAL)
+
+    # --- Sound and sync (real time) ---------------------------------------------------------
+
+    def play(self, path, *opts, name=None):
+        stem = name or path.stem
+        wav, log = WORK / f'{stem}.wav', WORK / f'{stem}.log'
+        r, kv = run('play', path, wav, log, '--box', 176, 144, *opts, timeout=120)
+        self.assert_clean(r)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr[-3000:])
+        return kv, wav, read_log(log)
+
+    def sync_errors(self, wav, frames):
+        """ms between each shown flash and its beep at the output: + when the picture is late."""
+        rate, onsets = beep_onsets(wav)
+        errs = []
+        for _t, ms, played, luma in frames:
+            if luma < 128 or not onsets:
+                continue
+            beep = min(onsets, key=lambda o: abs(o - played))
+            errs.append((played - beep) * 1000 / rate)
+        return errs
+
+    def check_sync(self, name, path, *opts, flashes=3):
+        kv, wav, frames = self.play(path, *opts, name=name)
+        self.assertEqual(kv['sound'], '1', name)
+        errs = self.sync_errors(wav, frames)
+        self.assertGreaterEqual(len(errs), flashes - 1, f'{name}: flashes shown {len(errs)}')
+        self.assertTrue(all(abs(e) <= 100 for e in errs), f'{name}: {errs}')
+        self.assertEqual(kv['underruns'], '0', name)
+        return kv, wav, frames, errs
+
+    def test_sync_each_sound(self):
+        for name in ('mp4-h264-baseline-aac', 'avi-xvid-mp3', 'avi-mjpeg-pcm',
+                     'avi-divx3-adpcm', 'avi-h264-adpcm-ms', 'mov-mjpeg-adpcm',
+                     'flv-sorenson-mp3', 'mkv-h264-aac', 'avi-msmpeg4v2-u8'):
+            with self.subTest(name):
+                path = make_clip(name, seconds=3, size='176x144', flashes=True)
+                self.check_sync(name, path)
+
+    @unittest.skipUnless(AMRTOOL, 'needs AMRTOOL')
+    def test_sync_amr(self):
+        self.check_sync('amr', make_amr_clip())
+
+    def lateness(self, wav, frames):
+        """ms each shown frame came after the sound of its time: the sound's media time at the
+        output from the first beep (at 500 ms)."""
+        rate, onsets = beep_onsets(wav)
+        self.assertTrue(onsets)
+        return [500 + (played - onsets[0]) * 1000 / rate - ms
+                for _t, ms, played, _l in frames if ms >= 500]
+
+    def test_drops_keep_the_sound(self):
+        # 70 ms a frame against 40 ms: the decoder can't keep up and falls back to key frames.
+        path = make_clip('mp4-h264-baseline-aac', seconds=4, size='176x144', flashes=True)
+        kv, wav, frames = self.play(path, '--delay', '70', name='slow')
+        self.assertEqual(kv['sound'], '1')
+        self.assertEqual(kv['underruns'], '0')
+        self.assertGreater(int(kv['dropped']) + int(kv['skipped']), 20)
+        late = self.lateness(wav, frames)
+        self.assertGreaterEqual(len(late), 2)
+        self.assertTrue(all(abs(x) <= 250 for x in late), late)
+        self.assertLessEqual(float(np.median(np.abs(late))), 100, late)
+        # The sound plays whole: 4 s at the output rate, give or take a block.
+        self.assertAlmostEqual(int(kv['out_frames']) / int(kv['out_rate']), 4.0, delta=0.15)
+        # In real time: the last frame shown near the end.
+        self.assertGreater(frames[-1][0], 3500)
+
+    def test_seek(self):
+        path = make_clip('mp4-h264-baseline-aac', seconds=4, size='176x144', flashes=True)
+        kv, wav, frames, errs = self.check_sync('seek', path, '--seek', '2000', flashes=2)
+        # The first picture before the seek (vidtool sets its view first), then the key frame
+        # at or before 2 s: one each second, or x264's scene cut at a flash.
+        after = [f for f in frames if f[1] >= 1000]
+        self.assertTrue(1000 <= after[0][1] <= 2000, after[0])
+        self.assertAlmostEqual(int(kv['out_frames']) / int(kv['out_rate']),
+                               4.0 - after[0][1] / 1000, delta=0.25)
+
+    def test_pause(self):
+        path = make_clip('mp4-h264-baseline-aac', seconds=4, size='176x144', flashes=True)
+        kv, wav, frames, errs = self.check_sync('pause', path, '--pause', '1000', '800',
+                                                flashes=3)
+        self.assertGreater(frames[-1][0], 4500)
+        # No sound is lost or repeated over the pause.
+        self.assertAlmostEqual(int(kv['out_frames']) / int(kv['out_rate']), 4.0, delta=0.15)
+
+    def test_another_app_takes_the_sound(self):
+        path = make_clip('mp4-h264-baseline-aac', seconds=4, size='176x144', flashes=True)
+        music = WORK / 'music.wav'
+        if not music.exists():
+            ffmpeg('-f', 'lavfi', '-i', 'sine=frequency=300:duration=2', str(music))
+        kv, wav, frames = self.play(path, '--steal', '1500', music, name='steal')
+        # The picture plays to its end on the system clock, without sound.
+        self.assertEqual(kv['sound_at_end'], '0')
+        self.assertEqual(kv['state'], '2')
+        self.assertGreaterEqual(frames[-1][1], 3900)
+        self.assertGreater(frames[-1][0], 3500)
+
+    # --- Damaged files ----------------------------------------------------------------------
+
+    def survive(self, path):
+        r, _ = run('frames', path, WORK / 'damaged.raw', timeout=120)
+        self.assert_clean(r)
+        return r
+
+    def test_cut_short(self):
+        for name in ('mp4-h264-high-aac', 'avi-xvid-mp3', 'flv-h264-aac', 'mkv-vp8-mp3',
+                     '3gp-h263-aac', 'mov-mjpeg-adpcm'):
+            data = make_clip(name).read_bytes()
+            for frac in (0.02, 0.1, 0.5, 0.9, 0.999):
+                with self.subTest(name, frac=frac):
+                    cut = WORK / f'cut{Path(name).suffix or ""}.{PAIRS[name][0]}'
+                    cut.write_bytes(data[:int(len(data) * frac)])
+                    self.survive(cut)
+
+    def test_fuzz_each_demuxer(self):
+        rng = random.Random(77)
+        n = int(os.environ.get('FW89_VIDEO_FUZZ', '25'))
+        for name in ('mp4-h264-high-aac', 'avi-xvid-mp3', 'flv-sorenson-mp3', 'mkv-vp8-mp3',
+                     '3gp-mpeg4-aac', 'avi-mjpeg-pcm'):
+            data = make_clip(name, seconds=1).read_bytes()
+            for i in range(n):
+                b = bytearray(data)
+                # Headers and indexes are where demuxers trust lengths: hit the start and end
+                # harder than the middle.
+                for _ in range(rng.randint(1, 12)):
+                    region = rng.choice((min(len(b), 4096), len(b)))
+                    at = rng.randrange(region) if rng.random() < 0.7 else \
+                        len(b) - 1 - rng.randrange(min(len(b), 4096))
+                    b[at] = rng.randrange(256)
+                path = WORK / f'fuzz.{PAIRS[name][0]}'
+                path.write_bytes(bytes(b))
+                with self.subTest(name, i=i):
+                    self.survive(path)
+
+
+if __name__ == '__main__':
+    unittest.main()
