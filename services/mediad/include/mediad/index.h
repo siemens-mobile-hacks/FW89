@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * The library index: one binary file (littlefs caches are single files, architecture §6), built
+ * The library index: one binary file (one file costs less on /data than many, architecture §6), built
  * by mediad and read in place by mediad and its clients. Bus messages carry ids (msg.h); names
  * are read from this file with the reader below, so no message has to carry a string.
  *

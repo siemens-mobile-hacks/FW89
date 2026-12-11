@@ -4,13 +4,14 @@
  * phone's memory and the memory card. Paths are POSIX only, no drive letters (D17). The card can
  * go at any time: follow FW89_EV_CARD (fw89/bus.h) and expect EIO or ENOENT from open files.
  *
- * Rules for /data (littlefs on NOR; doc/architecture.md section 6, "Storage"):
- * - Every directory costs two flash blocks (256 KiB on the EL71), so apps don't make their own:
- *   their files go in the shared FW89_DIR_APPS, named after the app (fw89_fs_app_path).
+ * Rules for /data (the phones' own file system, sieffs, on NOR; D67, D68; doc/architecture.md
+ * section 6, "Storage"):
+ * - Apps keep their files in the shared FW89_DIR_APPS, named after the app (fw89_fs_app_path).
  * - A file on /data is never rewritten in place: replace it (fw89_fs_replace or begin/write/
  *   commit), and read it with fw89_fs_open, which finishes a replace that a power cut interrupted
- *   (D28). Settings have their own store (fw89/settings.h).
- * - littlefs names are at most 32 bytes.
+ *   (D28): a rename over an existing file removes it first, as the phone's firmware does.
+ * - Names are at most FW89_NAME_MAX_DATA bytes, and case does not tell two apart ("A" and "a"
+ *   are one file, kept in the case it was last given).
  */
 #pragma once
 
@@ -20,7 +21,7 @@
 #define FW89_DIR_DATA      "/data"
 #define FW89_DIR_CARD      "/card"
 #define FW89_DIR_APPS      "/data/apps"
-#define FW89_NAME_MAX_DATA 32 /* bytes of a file name on /data */
+#define FW89_NAME_MAX_DATA 126 /* bytes of a file name on /data (sieffs: 126 UTF-16 units) */
 
 /* "/data/apps/<app_id>.<name>" into buf; makes FW89_DIR_APPS if needed. 0, -ENAMETOOLONG (the
    name is over FW89_NAME_MAX_DATA or buf too small), -EINVAL, or the error of mkdir. */

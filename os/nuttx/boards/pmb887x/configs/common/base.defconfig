@@ -45,3 +45,11 @@ CONFIG_UART0_SERIAL_CONSOLE=y
 # keeps together (its transmit lock), so other threads' lines (the telephony stack's log) never
 # land inside one. NuttX's default, 64 bytes, split every longer line.
 CONFIG_STDIO_BUFFER_SIZE=256
+# syslog (hal_log) one write a message (SYSLOG_BUFFER) on /dev/console, the serial driver stdio
+# writes through too, once the board registers its channel (src/fw89_syslog.c): the driver's
+# transmit lock keeps every line whole and puts the CR before each LF, so syslog doesn't
+# (SYSLOG_CRLF off). Before that, and from interrupt context, the default channel's up_putc.
+CONFIG_SYSLOG_DEFAULT=y
+CONFIG_SYSLOG_REGISTER=y
+# CONFIG_SYSLOG_CRLF is not set
+CONFIG_SYSLOG_BUFFER=y

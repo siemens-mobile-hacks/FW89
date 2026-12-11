@@ -120,8 +120,13 @@ static void test_files(void) {
 	CHECK_STR(buf, "/music.queue.m3u8");
 	struct stat sb;
 	CHECK(stat(apps_dir, &sb) == 0 && S_ISDIR(sb.st_mode));
-	CHECK_INT(fw89_fs_app_path("music", "a-name-that-is-far-too-long.txt", path, sizeof(path)),
-	        -ENAMETOOLONG);
+	char longname[FW89_NAME_MAX_DATA + 1];
+	memset(longname, 'n', sizeof(longname) - 1);
+	longname[sizeof(longname) - 1 - 6] = '\0'; /* "music." and this: exactly the limit */
+	CHECK_INT(fw89_fs_app_path("music", longname, path, sizeof(path)), 0);
+	longname[sizeof(longname) - 1 - 6] = 'n';
+	longname[sizeof(longname) - 1 - 5] = '\0';
+	CHECK_INT(fw89_fs_app_path("music", longname, path, sizeof(path)), -ENAMETOOLONG);
 	CHECK_INT(fw89_fs_app_path("music", "sub/x", path, sizeof(path)), -EINVAL);
 	CHECK_INT(fw89_fs_app_path("", "x", path, sizeof(path)), -EINVAL);
 	CHECK_INT(fw89_fs_app_path("music", "x", path, 8), -ENAMETOOLONG);
@@ -228,8 +233,8 @@ static void test_audio(void) {
 	CHECK_INT(pb.volume, 4);
 	CHECK_INT(fw89_audio_open("/card/a.mp3", 0, true), -ENOSYS);
 	CHECK_INT(fw89_audio_set_eq(FW89_EQ_COUNT), -ERANGE);
-	CHECK_INT(fw89_api_version(), 0x0009);
-	CHECK_INT(FW89_API_VERSION, (0 << 8) | 9);
+	CHECK_INT(fw89_api_version(), 0x000A);
+	CHECK_INT(FW89_API_VERSION, (0 << 8) | 10);
 }
 
 /* No mediad and no index: everything is empty or -ENOSYS, nothing crashes. */

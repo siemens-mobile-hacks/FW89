@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: MIT -->
-# FW89 SDK v0.9
+# FW89 SDK v0.10
 
 The SDK is everything an app in `apps/` may use: the headers in `sdk/include/fw89` and POSIX.
 The build rejects any other include from an app (`tools/check_includes.py`, layer `apps`), so an
@@ -162,6 +162,8 @@ something, the major; `sdk/README.md` lists what each version added.
   (`FW89_JAVA_PATH_MAX` in `java.h`): Files runs a jar on the card that way.
   `fw89_app_set_label` (`FW89_APP_LABEL_MAX`) in `app.h`: the name the switcher shows for a
   running app instead of its own (Java: the running MIDlet's name).
+- **0.10** (/data on the phones' own file system, D68): `FW89_NAME_MAX_DATA` is 126 (was 32);
+  names on /data fold case; folders cost no flash block of their own.
 
 ## The function table
 

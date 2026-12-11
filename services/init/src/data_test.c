@@ -8,7 +8,7 @@
  *   fw89 fs fill DIR N SIZE [MAX]  N files DIR/sNNN of SIZE bytes (settings-sized files), or of
  *                                  pseudo-random sizes from SIZE to MAX
  *   fw89 fs rm PATH                a file, or a directory and the files in it
- *   fw89 fs df [PATH]              blocks in use of /data's littlefs, or of PATH's file system
+ *   fw89 fs df [PATH]              blocks in use of /data's file system, or of PATH's
  *   fw89 fs ls DIR
  *   fw89 fs tree [DIR]             every directory and file under DIR (default /data)
  *   fw89 fs stress F               rewrites F files round-robin and a settings file until
@@ -39,10 +39,9 @@
  * lib/settings namespace "settings" in /data/stress (default -1). Both go through lib/safefile
  * (D28): written to a .tmp and renamed, and a reader that finds no file takes a valid .tmp. After
  * a power cut every file and the settings must then hold the last version written before the
- * cut, or the one in flight. Under NuttX neither step alone is atomic (doc/hw/nor-flash.md,
- * "littlefs under NuttX"): opening with O_TRUNC commits the truncation at once
- * (fs/littlefs/lfs_vfs.c), and rename() unlinks an existing target in a commit of its own
- * (fs/vfs/fs_rename.c).
+ * cut, or the one in flight. Neither step alone is atomic: sieffs, as the phone's firmware,
+ * removes an existing target before it renames (sieffs_rename), and opening with O_TRUNC
+ * truncates at once.
  */
 #include <dirent.h>
 #include <errno.h>

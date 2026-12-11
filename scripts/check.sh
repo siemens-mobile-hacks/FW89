@@ -79,7 +79,7 @@ emu_tests() {
 	# T3.2 display: display-test screenshots, update time, backlight trace
 	emu_test display 'el71 s75' '^(panel|full-screen update|backlight|W2182 step|FAIL|PASS)' \
 		test/emu/display_test.py --no-build
-	# T3.1 /data: mklfs pre-load, persistence, FS overhead, RWW proof, power cuts (5 here; the
+	# T3.1 /data: pre-loaded sieffs image, persistence, FS overhead, RWW proof, power cuts (5 here; the
 	# acceptance run is test/emu/nor_data.py --runs 20), fw89img verify
 	emu_test nor-data 'el71 s75' '^(preload|persist|overhead|rww|powercut:|verify|FAIL|PASS)' \
 		test/emu/nor_data.py --no-build --runs 5
@@ -196,7 +196,7 @@ emu_prepare() {
 	done
 	needed host-tools && prepare host-tools sh -c 'cmake -S test/host -B build/host >/dev/null &&
 		cmake --build build/host --target audiod_render amrtool pcmdec'
-	needed mklfs && prepare mklfs python3 -c 'import sys; sys.path[:0] = ["tools"]; import fw89; fw89.build_mklfs()'
+	needed mksieffs && prepare mksieffs python3 -c 'import sys; sys.path[:0] = ["tools"]; import fw89; fw89.build_mksieffs()'
 	# boot.sh installs the bsp's node_modules on its first run.
 	needed bsp-boot && prepare bsp-boot third_party/bsp/boot.sh --help
 	needed card-image && prepare card-image python3 test/fixtures/card/gen.py image build/check-card.img
@@ -210,7 +210,7 @@ declare -A NEEDED_BY=(
 	[bare]='bare-hello' [nsh]='nuttx-nsh' [release]='fw89-release'
 	[debug]='! bare-hello nuttx-nsh fw89-release haltest haltest-fail haltest-card gsm-sync gsm-l1'
 	[ram-bare]='ramboot' [ram-debug]='ramboot ramboot-mmc' [bsp-boot]='ramboot ramboot-mmc'
-	[esn]='*' [mklfs]='*' [host-tools]='audiod player flac-dsp idle'
+	[esn]='*' [mksieffs]='*' [host-tools]='audiod player flac-dsp idle'
 	[card-image]='haltest-card'
 )
 

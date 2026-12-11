@@ -1,17 +1,17 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Acceptance runs of /data (doc/tasks/T3.1-nor-littlefs.md) in the emulator, for one board.
+"""Acceptance runs of /data (sieffs, D67, D68; doc/tasks/T3.1-nor-littlefs.md for the steps) in the
+emulator, for one board.
 
 Builds FW89's debug image (unless --no-build) and runs, each from the flash the previous one left:
-  preload    a directory made here, written into the data region (littlefs: tools/mklfs and
-             fw89img build-flash --data-image; sieffs: tools/fw89.py flash --data-fs sieffs
+  preload    a directory made here, written into the data region (tools/fw89.py flash
              --data-dir); the firmware must mount it without formatting and "fw89 fs check"
              every file;
   persist    "fw89 fs write" a few files, restart from the flash the emulator wrote, check them
              and the pre-loaded files again, remove one, restart, and see it gone;
   overhead   on an erased region: "fw89 fs df" after the format, after 100 files of 64 bytes,
              and after one 1 MiB file (each on a fresh format), printed as "overhead: ..." lines;
-  rww        "fw89 rww": littlefs writes with every program and erase held busy longer than a
+  rww        "fw89 rww": /data writes with every program and erase held busy longer than a
              tick while the tick runs from the fw partitions; no tick may be lost;
   powercut   --runs times: "fw89 fs stress" rewrites 8 files round-robin and, after each, saves
              the version in a lib/settings namespace (all through lib/safefile: a .tmp renamed
@@ -26,8 +26,7 @@ Builds FW89's debug image (unless --no-build) and runs, each from the flash the 
   rate       only with --only: on an erased region (a fresh format), "fw89 fs rate" runs the
              stress pattern for --rate-seconds of phone time and prints the updates per second
              in each 5 s window (doc/hw/nor-flash.md, "metadata_max").
---data-fs sieffs runs the same steps on the phones' own file system (tools/fw89.py
---data-fs sieffs, build/<board>-sieffs-debug). Every instance is stopped. Prints
+Every instance is stopped. Prints
 "PASS <board>: nor-data" or FAIL lines.
 
   test/emu/nor_data.py --board el71|s75 [--runs N] [--seed S] [--name N] [--no-build]
@@ -85,11 +84,10 @@ class Board:
     def __init__(self, a, base):
         self.a = a
         self.base = base
-        self.out = (ROOT / 'build' / f'{a.board}-sieffs-debug' if a.data_fs == 'sieffs'
-                    else ROOT / 'build' / f'{a.board}-debug')
-        self.name = a.name or f'nor-data-{a.board}' + ('-sieffs' if a.data_fs == 'sieffs' else '')
+        self.out = ROOT / 'build' / f'{a.board}-debug'
+        self.name = a.name or f'nor-data-{a.board}'
         self.run_dir = ROOT / 'build/run' / self.name
-        self.work = ROOT / 'build' / (f'nor-data-{a.board}' + ('-sieffs' if a.data_fs == 'sieffs' else ''))
+        self.work = ROOT / 'build' / f'nor-data-{a.board}'
         self.serial_pos = 0
         self.running = False
 
@@ -104,8 +102,7 @@ class Board:
         if emu('wait', self.name, '--serial', r'fw89_main: bus OK', '--timeout', 120,
                check=False).returncode:
             raise Failure('no "fw89_main: bus OK"')
-        prefixes = ('data:', 'sieffs:') if self.a.data_fs == 'sieffs' else ('data:',)
-        return [ln for ln in self.serial().splitlines() if ln.startswith(prefixes)]
+        return [ln for ln in self.serial().splitlines() if ln.startswith(('data:', 'sieffs:'))]
 
     def stop(self, cut=False, keep=True):
         """Stops the instance and returns a copy of its flash (keep), replacing the previous
@@ -155,19 +152,8 @@ class Board:
     def flash(self, data_dir=None):
         self.work.mkdir(parents=True, exist_ok=True)
         out = self.work / 'flash-built.bin'
-        extra = []
-        if self.a.data_fs == 'sieffs':
-            run(FW89 + ['flash', '--board', self.a.board, '--data-fs', 'sieffs', '--debug',
-                        '--no-samples', '--out', out] + (['--data-dir', data_dir] if data_dir else []))
-            return out
-        if data_dir:
-            img = self.work / 'data.lfs'
-            run(FW89 + ['mklfs', '--board', self.a.board, '--debug', '--dir', data_dir,
-                        '--out', img])
-            extra = ['--data-image', img]
-        run([FW89IMG, 'build-flash', '--flashmap', self.out / 'gen/flashmap.json', '--base',
-             self.base, '--image', self.out / f'fw89-{self.a.board}.img', '--out', out] + extra,
-            stdout=subprocess.DEVNULL)
+        run(FW89 + ['flash', '--board', self.a.board, '--debug', '--base', self.base,
+                    '--no-samples', '--out', out] + (['--data-dir', data_dir] if data_dir else []))
         return out
 
     # --- steps ------------------------------------------------------------------------------
@@ -182,10 +168,10 @@ class Board:
             (src / path[len('/data/'):]).write_bytes(stream(seed, size))
         data = self.boot(self.flash(src))
         if any('formatting' in ln for ln in data):
-            raise Failure(f'the mklfs image did not mount: {data}')
+            raise Failure(f'the pre-loaded image did not mount: {data}')
         for f in self.preloaded:
             self.check_file(*f)
-        print(f'preload: {len(self.preloaded)} files from the {self.a.data_fs} image mounted and '
+        print(f'preload: {len(self.preloaded)} files from the image mounted and '
               'checked', flush=True)
         return self.stop()
 
@@ -341,8 +327,6 @@ def main():
     p.add_argument('--board', required=True, choices=['el71', 's75'])
     p.add_argument('--base', help='fullflash (default: $FW89_FULLFLASH_<BOARD>)')
     p.add_argument('--name', help='emulator instance (default: nor-data-<board>)')
-    p.add_argument('--data-fs', choices=['littlefs', 'sieffs'], default='littlefs',
-                   help='the file system on /data (default: littlefs)')
     p.add_argument('--runs', type=int, default=20, help='power cuts (default 20)')
     p.add_argument('--seed', type=int, help='seed for the cut times (default: random, printed)')
     p.add_argument('--no-build', action='store_true', help='use the existing debug image')
@@ -359,11 +343,10 @@ def main():
     for s in steps:
         if s not in STEPS + EXTRA_STEPS:
             sys.exit(f'nor_data: unknown step {s}')
-    print(f'nor_data: {a.board} {a.data_fs} steps {",".join(steps)} seed {a.seed}', flush=True)
+    print(f'nor_data: {a.board} steps {",".join(steps)} seed {a.seed}', flush=True)
 
     if not a.no_build:
-        run(FW89 + ['build', '--board', a.board, '--debug'] +
-            (['--data-fs', a.data_fs] if a.data_fs != 'littlefs' else []))
+        run(FW89 + ['build', '--board', a.board, '--debug'])
     b = Board(a, str(Path(base).resolve()))
     flash = None
     try:

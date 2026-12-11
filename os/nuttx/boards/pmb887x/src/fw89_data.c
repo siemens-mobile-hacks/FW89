@@ -1,32 +1,30 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * /data: a NuttX MTD device over the flash map's data region (platform/flashmap, which is the
- * partition: it hands out nothing else), with littlefs mounted on it (doc/architecture.md
- * section 6, "Storage"), or, with --data-fs sieffs, the phone's own file system (doc/decisions.md
- * D67): one volume "FFS_0" over the whole region in the phone's layout, formatted when the region
- * holds no volume, or with --data-stock the phone's own three partitions where they are (/data,
- * /cache from FFS_1 and /config from FFS_2), never formatted. A mount of littlefs that fails formats the region and mounts
- * again.
+ * /data: the phones' own file system, sieffs (doc/decisions.md D67, D68), on a NuttX MTD device
+ * over the flash map's data region (doc/architecture.md section 6, "Storage").
  *
- * The MTD's program unit is DATA_PROG bytes and its erase block the board's flash block
- * (256 KiB on the EL71, 128 KiB on the S75). littlefs's read, program and cache sizes follow
- * from the CONFIG_FS_LITTLEFS_*_FACTOR options (configs/common/fw89.defconfig); tools/mklfs
- * uses the same values.
+ * A flash image mounts one volume, "FFS_0", over the whole region in the board's layout (ELKA on
+ * the EL71, SGOLD2 on the S75), formatted when the region holds no volume. The MTD's program
+ * unit is DATA_PROG bytes and its erase block the board's flash block (256 KiB on the EL71,
+ * 128 KiB on the S75), through platform/flashmap.
  *
- * RAM-boot images (CONFIG_FW89_RAMBOOT) never touch the flash: /data is littlefs on a NuttX RAM
- * MTD of CONFIG_FW89_RAMBOOT_DATA_SIZE bytes from the heap, formatted at every start
- * (configs/common/ram.defconfig).
+ * A RAM-boot image (CONFIG_FW89_RAMBOOT) never writes the flash (D38) and sends it no command:
+ * its MTD reads the region where the flash is mapped, and an erase block it changes is copied
+ * into RAM first and changed there, CONFIG_FW89_RAMBOOT_DATA_SIZE bytes of such copies at most
+ * (ENOSPC past them). Mounted on it are the phone's own three partitions, where the stock
+ * firmware keeps them: /data is FFS_0, /cache FFS_1 and /config FFS_2. Nothing is formatted; a
+ * partition that is not there mounts empty and read only. The changes last until the next start.
  *
  * Console lines:
- *   data: /data littlefs, <n> blocks of <k> KiB at 0x<addr>
  *   data: /data sieffs, <n> blocks of <k> KiB at 0x<addr>
- *   data: /data littlefs in RAM, <n> KiB
- *   data: mount failed (<errno>), formatting
+ *   data: /data /cache /config the phone's FFS, <k> KiB of RAM for changes
+ *   data: RAM for changes full (<n> blocks), block <b> refused
  *   data: FAIL <step> <error>
  */
 #include <nuttx/config.h>
 
 #include <errno.h>
+#include <stdbool.h>
 #include <stdint.h>
 #include <string.h>
 #include <syslog.h>
@@ -39,36 +37,163 @@
 #include "fw89_data.h"
 
 #define DATA_DEV "/dev/data"
+#define DATA_PROG 16u
 
 #ifdef CONFIG_FW89_RAMBOOT
-int fw89_data_mount(void) {
-	uint8_t *ram = kmm_malloc(CONFIG_FW89_RAMBOOT_DATA_SIZE);
-	struct mtd_dev_s *mtd = ram ? rammtd_initialize(ram, CONFIG_FW89_RAMBOOT_DATA_SIZE) : NULL;
+#include <board.h>
 
-	if (!mtd) {
+#define COW_BLOCKS (FW89_FLASH_DATA_SIZE / FW89_FLASH_BLOCK)
+
+struct cow_mtd {
+	struct mtd_dev_s mtd;
+	mutex_t lock;
+	uint8_t *pool;
+	uint16_t slots, used;
+	uint16_t slot_of[COW_BLOCKS]; /* 0: the flash's own; n: the pool's block n - 1 */
+};
+
+static struct cow_mtd g_cow;
+
+static const uint8_t *cow_flash(uint32_t off) {
+	return (const uint8_t *)(uintptr_t)(FW89_FLASH_DATA_START + off);
+}
+
+/* The RAM copy of erase block BLOCK, made on first use: the flash's bytes, or erased. */
+static uint8_t *cow_block(struct cow_mtd *c, uint32_t block, bool copy) {
+	if (c->slot_of[block])
+		return c->pool + (size_t)(c->slot_of[block] - 1) * FW89_FLASH_BLOCK;
+	if (c->used == c->slots) {
+		syslog(LOG_WARNING, "data: RAM for changes full (%u blocks), block %lu refused\n",
+		        (unsigned int)c->slots, (unsigned long)block);
+		return NULL;
+	}
+	uint8_t *b = c->pool + (size_t)c->used * FW89_FLASH_BLOCK;
+	c->slot_of[block] = ++c->used;
+	if (copy)
+		memcpy(b, cow_flash(block * FW89_FLASH_BLOCK), FW89_FLASH_BLOCK);
+	else
+		memset(b, 0xFF, FW89_FLASH_BLOCK);
+	return b;
+}
+
+static ssize_t cow_read(struct mtd_dev_s *dev, off_t offset, size_t nbytes, uint8_t *buf) {
+	struct cow_mtd *c = (struct cow_mtd *)dev;
+	uint32_t off = (uint32_t)offset;
+	size_t left = nbytes;
+
+	if (offset < 0 || nbytes > FW89_FLASH_DATA_SIZE || off > FW89_FLASH_DATA_SIZE - nbytes)
+		return -EINVAL;
+	nxmutex_lock(&c->lock);
+	while (left) {
+		uint32_t block = off / FW89_FLASH_BLOCK, in = off % FW89_FLASH_BLOCK;
+		size_t n = FW89_FLASH_BLOCK - in < left ? FW89_FLASH_BLOCK - in : left;
+		const uint8_t *src = c->slot_of[block]
+		        ? c->pool + (size_t)(c->slot_of[block] - 1) * FW89_FLASH_BLOCK + in
+		        : cow_flash(off);
+		memcpy(buf, src, n);
+		buf += n;
+		off += n;
+		left -= n;
+	}
+	nxmutex_unlock(&c->lock);
+	return (ssize_t)nbytes;
+}
+
+static ssize_t cow_bread(struct mtd_dev_s *dev, off_t startblock, size_t nblocks, uint8_t *buf) {
+	ssize_t ret = cow_read(dev, startblock * DATA_PROG, nblocks * DATA_PROG, buf);
+	return ret < 0 ? ret : (ssize_t)nblocks;
+}
+
+/* A program clears bits only, as the NOR's does. */
+static ssize_t cow_bwrite(
+        struct mtd_dev_s *dev, off_t startblock, size_t nblocks, const uint8_t *buf) {
+	struct cow_mtd *c = (struct cow_mtd *)dev;
+	uint32_t off = (uint32_t)startblock * DATA_PROG;
+	size_t left = nblocks * DATA_PROG;
+	ssize_t ret = (ssize_t)nblocks;
+
+	if (startblock < 0 || left > FW89_FLASH_DATA_SIZE || off > FW89_FLASH_DATA_SIZE - left)
+		return -EINVAL;
+	nxmutex_lock(&c->lock);
+	while (left) {
+		uint32_t block = off / FW89_FLASH_BLOCK, in = off % FW89_FLASH_BLOCK;
+		size_t n = FW89_FLASH_BLOCK - in < left ? FW89_FLASH_BLOCK - in : left;
+		uint8_t *dst = cow_block(c, block, true);
+		if (!dst) {
+			ret = -ENOSPC;
+			break;
+		}
+		for (size_t i = 0; i < n; i++)
+			dst[in + i] &= buf[i];
+		buf += n;
+		off += n;
+		left -= n;
+	}
+	nxmutex_unlock(&c->lock);
+	return ret;
+}
+
+static int cow_erase(struct mtd_dev_s *dev, off_t startblock, size_t nblocks) {
+	struct cow_mtd *c = (struct cow_mtd *)dev;
+	int ret = (int)nblocks;
+
+	if (startblock < 0 || nblocks > COW_BLOCKS || (size_t)startblock > COW_BLOCKS - nblocks)
+		return -EINVAL;
+	nxmutex_lock(&c->lock);
+	for (size_t i = 0; i < nblocks; i++) {
+		uint8_t *b = cow_block(c, (uint32_t)(startblock + i), false);
+		if (!b) {
+			ret = -ENOSPC;
+			break;
+		}
+		memset(b, 0xFF, FW89_FLASH_BLOCK);
+	}
+	nxmutex_unlock(&c->lock);
+	return ret;
+}
+
+static int cow_ioctl(struct mtd_dev_s *dev, int cmd, unsigned long arg) {
+	switch (cmd) {
+		case MTDIOC_GEOMETRY: {
+			struct mtd_geometry_s *geo = (struct mtd_geometry_s *)arg;
+			if (!geo)
+				return -EINVAL;
+			memset(geo, 0, sizeof(*geo));
+			geo->blocksize = DATA_PROG;
+			geo->erasesize = FW89_FLASH_BLOCK;
+			geo->neraseblocks = COW_BLOCKS;
+			strlcpy(geo->model, "fw89-data-ram", sizeof(geo->model));
+			return OK;
+		}
+		case MTDIOC_ERASESTATE:
+			*(uint8_t *)arg = 0xFF;
+			return OK;
+		default:
+			return -ENOTTY;
+	}
+}
+
+static struct mtd_dev_s *data_mtd(void) {
+	struct cow_mtd *c = &g_cow;
+
+	c->slots = (uint16_t)(CONFIG_FW89_RAMBOOT_DATA_SIZE / FW89_FLASH_BLOCK);
+	c->pool = kmm_malloc((size_t)c->slots * FW89_FLASH_BLOCK);
+	if (!c->pool) {
 		syslog(LOG_ERR, "data: FAIL ram %d\n", -ENOMEM);
-		kmm_free(ram);
-		return -ENOMEM;
+		return NULL;
 	}
-	int ret = register_mtddriver(DATA_DEV, mtd, 0755, NULL);
-	if (ret < 0) {
-		syslog(LOG_ERR, "data: FAIL register %d\n", ret);
-		return ret;
-	}
-	ret = nx_mount(DATA_DEV, "/data", "littlefs", 0, "forceformat");
-	if (ret < 0) {
-		syslog(LOG_ERR, "data: FAIL mount %d\n", ret);
-		return ret;
-	}
-	syslog(LOG_INFO, "data: /data littlefs in RAM, %u KiB\n",
-	        (unsigned int)(CONFIG_FW89_RAMBOOT_DATA_SIZE >> 10));
-	return OK;
+	nxmutex_init(&c->lock);
+	c->mtd.erase = cow_erase;
+	c->mtd.bread = cow_bread;
+	c->mtd.bwrite = cow_bwrite;
+	c->mtd.read = cow_read;
+	c->mtd.ioctl = cow_ioctl;
+	c->mtd.name = "data";
+	return &c->mtd;
 }
 #else
 #include <hal/cfi.h>
 #include <platform/flashmap.h>
-
-#define DATA_PROG 16u
 
 struct data_mtd {
 	struct mtd_dev_s mtd;
@@ -174,14 +299,13 @@ static int data_ioctl(struct mtd_dev_s *dev, int cmd, unsigned long arg) {
 	}
 }
 
-int fw89_data_mount(void) {
+static struct mtd_dev_s *data_mtd(void) {
 	int err = flashmap_init();
 
 	if (err) {
 		syslog(LOG_ERR, "data: FAIL probe %s\n", hal_cfi_strerror(err));
-		return to_errno(err);
+		return NULL;
 	}
-	const struct flashmap_data *map = flashmap_data();
 	struct data_mtd *d = &g_data_mtd;
 
 	nxmutex_init(&d->lock);
@@ -191,28 +315,40 @@ int fw89_data_mount(void) {
 	d->mtd.read = data_read;
 	d->mtd.ioctl = data_ioctl;
 	d->mtd.name = "data";
-	int ret = register_mtddriver(DATA_DEV, &d->mtd, 0755, NULL);
+	return &d->mtd;
+}
+#endif /* CONFIG_FW89_RAMBOOT */
+
+int fw89_data_mount(void) {
+	struct mtd_dev_s *mtd = data_mtd();
+
+	if (!mtd)
+		return -ENODEV;
+	int ret = register_mtddriver(DATA_DEV, mtd, 0755, NULL);
 	if (ret < 0) {
 		syslog(LOG_ERR, "data: FAIL register %d\n", ret);
 		return ret;
 	}
-#ifdef CONFIG_FS_SIEFFS
-#ifdef CONFIG_FW89_DATA_SIEFFS_STOCK
+#ifdef CONFIG_FW89_RAMBOOT
 	/* The stock firmware's partitions where the phone keeps them, as runs of the data region's
-	 * blocks (doc/hw/nor-flash.md, "The stock file system"). Nothing is formatted: what is not
-	 * there mounts empty and read only, so that a flash without them is left alone. The S75's
-	 * FFS_0 is its two runs as one from 0xA1C00000; its table lists 0xA2000000 first (first=32),
-	 * which orders the mount's scan as the firmware's (sieffs stock-ffs.md, W4). ids= is what each
-	 * volume's index holds in the phone's drive table (F14): a record past it stops the phone. */
-	const struct { const char *at, *name, *options; } vols[] = {
+	 * blocks (doc/hw/nor-flash.md, "The stock file system"). The S75's FFS_0 is its two runs as
+	 * one from 0xA1C00000; its table lists 0xA2000000 first (first=32), which orders the mount's
+	 * scan as the firmware's (sieffs stock-ffs.md, W4). ids= is what each volume's index holds in
+	 * the phone's drive table (F14): a record past it stops the phone. The EL71's FFS_0 holds
+	 * 11,042 records of the stock firmware (EL71v45) and writes files in 1 KiB records: with
+	 * data.defconfig's 128 slots a block its index holds 12,288 and filled up after 1.2 MB of
+	 * new files. 256 a block: 32,768 slots (256 KiB of RAM), room for its 6 MB free. */
+	static const struct {
+		const char *at, *name, *options;
+	} vols[] = {
 #ifdef CONFIG_FW89_BOARD_EL71
-		{ "/data", "FFS_0", "layout=elka,name=FFS_0,base=0x1040000,blocks=71,ids=0xC400" },
-		{ "/cache", "FFS_1", "layout=elka,name=FFS_1,base=0x2200000,blocks=20,ids=0x3000" },
-		{ "/config", "FFS_2", "layout=elka,name=FFS_2,base=0x840000,blocks=32,ids=0x2000" },
+		{"/data", "FFS_0", "layout=elka,name=FFS_0,base=0x1040000,blocks=71,ids=0xC400,records=256"},
+		{"/cache", "FFS_1", "layout=elka,name=FFS_1,base=0x2200000,blocks=20,ids=0x3000"},
+		{"/config", "FFS_2", "layout=elka,name=FFS_2,base=0x840000,blocks=32,ids=0x2000"},
 #else
-		{ "/data", "FFS_0", "layout=sgold2,name=FFS_0,base=0x400000,blocks=222,first=32,ids=0xFFFA" },
-		{ "/cache", "FFS_1", "layout=sgold2,name=FFS_1,base=0x1FC0000,blocks=16,ids=0xC00" },
-		{ "/config", "FFS_2", "layout=sgold2,name=FFS_2,base=0x21C0000,blocks=46,ids=0x1800" },
+		{"/data", "FFS_0", "layout=sgold2,name=FFS_0,base=0x400000,blocks=222,first=32,ids=0xFFFA"},
+		{"/cache", "FFS_1", "layout=sgold2,name=FFS_1,base=0x1FC0000,blocks=16,ids=0xC00"},
+		{"/config", "FFS_2", "layout=sgold2,name=FFS_2,base=0x21C0000,blocks=46,ids=0x1800"},
 #endif
 	};
 	int failed = 0;
@@ -224,15 +360,19 @@ int fw89_data_mount(void) {
 				failed = ret;
 		}
 	}
+	if (!failed)
+		syslog(LOG_INFO, "data: /data /cache /config the phone's FFS, %u KiB of RAM for changes\n",
+		        (unsigned int)(CONFIG_FW89_RAMBOOT_DATA_SIZE >> 10));
 	return failed;
 #else
 	/* One volume over the whole region, in the phone's layout; a region without a volume is
 	 * formatted (os/nuttx/patches/0005-sieffs.patch lists the options). */
+	const struct flashmap_data *map = flashmap_data();
 	ret = nx_mount(DATA_DEV, "/data", "sieffs", 0,
 #ifdef CONFIG_FW89_BOARD_EL71
-	               "layout=elka,format");
+	        "layout=elka,format");
 #else
-	               "layout=sgold2,format");
+	        "layout=sgold2,format");
 #endif
 	if (ret < 0) {
 		syslog(LOG_ERR, "data: FAIL mount sieffs %d\n", ret);
@@ -241,21 +381,6 @@ int fw89_data_mount(void) {
 	syslog(LOG_INFO, "data: /data sieffs, %lu blocks of %lu KiB at 0x%08lx\n",
 	        (unsigned long)map->blocks, (unsigned long)(map->block >> 10),
 	        (unsigned long)map->start);
-#endif
-#else
-	ret = nx_mount(DATA_DEV, "/data", "littlefs", 0, NULL);
-	if (ret < 0) {
-		syslog(LOG_WARNING, "data: mount failed (%d), formatting\n", ret);
-		ret = nx_mount(DATA_DEV, "/data", "littlefs", 0, "forceformat");
-	}
-	if (ret < 0) {
-		syslog(LOG_ERR, "data: FAIL mount %d\n", ret);
-		return ret;
-	}
-	syslog(LOG_INFO, "data: /data littlefs, %lu blocks of %lu KiB at 0x%08lx\n",
-	        (unsigned long)map->blocks, (unsigned long)(map->block >> 10),
-	        (unsigned long)map->start);
-#endif
 	return OK;
+#endif
 }
-#endif /* CONFIG_FW89_RAMBOOT */

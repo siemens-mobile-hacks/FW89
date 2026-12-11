@@ -23,6 +23,7 @@
 #include "board_init.h"
 #include "fw89_card.h"
 #include "fw89_data.h"
+#include "fw89_syslog.h"
 
 static_assert(CONFIG_FW89_HARDWARE_ID == FW89_BOARD_HARDWARE_ID,
         "the defconfig fragment and gen/board.h come from different boards");
@@ -39,7 +40,7 @@ const struct pmb887x_map g_pmb887x_map[] = {
 #else
         /* Code banks: BCORE, EELITE, fw, stock, crashlog and apps; XIP, read-only. */
         {FW89_FLASH_BASE, DATA_SECTIONS - FW89_FLASH_BASE, PMB887X_ROM_CACHED},
-        /* Data banks: littlefs caches in RAM and CFI status reads must not be cached. */
+        /* Data banks: sieffs keeps its own copies in RAM, and CFI status reads must not be cached. */
         {DATA_SECTIONS, FW89_FLASH_BASE + FW89_FLASH_SIZE - DATA_SECTIONS, PMB887X_RAM_UNCACHED},
 #endif
         {HAL_SDRAM_BASE, FW89_BOARD_RAM_SIZE, PMB887X_RAM_CACHED},
@@ -83,6 +84,7 @@ void board_init_rngseed(void) {
 #endif
 
 void board_late_initialize(void) {
+	fw89_syslog_initialize();
 	pmb887x_power_initialize();
 #ifdef CONFIG_FS_PROCFS
 	int ret = nx_mount(NULL, "/proc", "procfs", 0, NULL);
@@ -91,7 +93,7 @@ void board_late_initialize(void) {
 		syslog(LOG_ERR, "procfs mount failed: %d\n", ret);
 #endif
 	pmb887x_input_initialize();
-#if defined(CONFIG_FS_LITTLEFS) || defined(CONFIG_FS_SIEFFS)
+#ifdef CONFIG_FS_SIEFFS
 	fw89_data_mount();
 #endif
 #ifdef CONFIG_FS_FAT

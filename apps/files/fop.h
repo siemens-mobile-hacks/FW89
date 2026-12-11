@@ -36,7 +36,8 @@ int fop_scan(const char *path, struct fop_scan *out);
 
 /*
  * The bytes a copy of scan needs on a file system with blocks of bsize bytes: each file rounded
- * up to whole blocks, and each folder `dir_blocks` blocks (2 on littlefs, 1 on FAT).
+ * up to whole blocks, and each folder `dir_blocks` blocks (1 on both: a FAT cluster, or the 1 KiB
+ * fragment sieffs counts in, its entry costing far less).
  */
 uint64_t fop_need(const struct fop_scan *scan, uint64_t bsize, unsigned dir_blocks);
 

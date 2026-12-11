@@ -226,7 +226,7 @@ def build(a, out):
         shutil.copyfile(classes / FONT_NAME.format(px).lstrip('/'), res)
     jar = out / JAR
     jar.unlink(missing_ok=True)
-    # Stored, not deflated: the jar is small and the VM reads it from littlefs. Every entry
+    # Stored, not deflated: the jar is small and the VM reads it from /data. Every entry
     # has the same date, so that two builds give the same bytes (--check).
     with zipfile.ZipFile(jar, 'w', zipfile.ZIP_STORED) as z:
         for p in sorted(verified.rglob('*')):

@@ -212,6 +212,10 @@ void arm_serialinit(void) {
 #endif /* USE_SERIALDRIVER */
 
 /* Polled, for syslog and crash dumps; SYSLOG_CRLF already turns "\n" into "\r\n". */
+/* Syslog's path from interrupt context and before the console exists: CR LF as the console
+ * driver writes it (configs/common/base.defconfig, SYSLOG_CRLF off). */
 void up_putc(int ch) {
+	if (ch == '\n')
+		hal_usart0_putc('\r');
 	hal_usart0_putc((char)ch);
 }

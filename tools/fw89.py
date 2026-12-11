@@ -3,19 +3,19 @@
 """FW89's build front end (doc/development.md, "Building FW89").
 
   tools/fw89.py build --board el71|s75 [--debug] [--config fw89|nsh|bare] [--fresh] [-v]
-                      [--ram [--card-write]] [--data-fs littlefs|sieffs]
+                      [--ram [--card-write]]
   tools/fw89.py flash --board B [--debug] [--config C] [--base FULLFLASH] [--data-dir DIR] [--out FILE]
                       [--no-samples]
   tools/fw89.py run   --board B [--debug] [--config C] [--name NAME] [--seconds S]
                       [--sdcard DIR|IMG] [--data-dir DIR] [--no-samples] [-- QEMU args]
-  tools/fw89.py mklfs --board B [--debug] --out IMG [--dir DIR]
+  tools/fw89.py mkdata --board B [--debug] --out IMG [--dir DIR]
   tools/fw89.py clean [--board B] [--debug]
 
 build (config fw89, the default), following doc/spikes/S0.1-nuttx.md:
   1. boardgen into OUT/gen;
   2. a NuttX build tree OUT/nuttx-<cfg>/: git archive copies of third_party/nuttx, nuttx-apps
-     and littlefs (where NuttX would download it), with every os/nuttx/patches/*.patch applied
-     to the copy in name order (doc/development.md, "NuttX patches"; the submodules stay
+     and sieffs (at fs/sieffs/sieffs, which FW89's patch 0005 compiles), with every
+     os/nuttx/patches/*.patch applied to the copy in name order (doc/development.md, "NuttX patches"; the submodules stay
      unmodified), FW89's hal/, platform/, os/nuttx/, boardgen's gen/ and the bsp's lib/gen in
      fw89/; configured from os/nuttx/boards/pmb887x/configs/<cfg>;
   3. NuttX with Make: libboard.a and the head object, then "make export", unpacked into
@@ -24,12 +24,13 @@ build (config fw89, the default), following doc/spikes/S0.1-nuttx.md:
      and links OUT/fw89-<board>.elf;
   5. the image size is checked against the fw region, and fw89img mkimage writes
      OUT/fw89-<board>.img.
-flash and run put a littlefs image in the data region (tools/mklfs, built into build/tools/)
-holding the sample music of assets/samples/ in /data/music/samples/ (D37) and, with --data-dir,
+flash and run put a sieffs volume in the data region (/data is the phones' own file system,
+D67, D68; the image is made by the driver's tools/sieffsimg, built into build/tools/mksieffs, in
+the board's layout: ELKA on the EL71, SGOLD2 on the S75) holding the sample music of assets/samples/ in /data/music/samples/ (D37) and, with --data-dir,
 the files in DIR (a file of DIR wins over a sample at the same path; both are staged in
 OUT/data-staging/, DIR is not changed). With --no-samples and no --data-dir the region is erased
-and the firmware formats it at boot. flash writes OUT/flash.bin and OUT/data.lfs, or with
---out FILE that file, FILE's stem + -data.lfs and the staging directory FILE's stem +
+and the firmware formats it at boot. flash writes OUT/flash.bin and OUT/data.img, or with
+--out FILE that file, FILE's stem + -data.img and the staging directory FILE's stem +
 -data-staging (scripts/check.sh's tests, which run in parallel, each have their own).
 OUT is build/<board> (release) or build/<board>-debug (--debug, NuttX config fw89-debug).
 --config nsh builds NuttX's own image with NSH for bring-up: build/<board>-nsh/nuttx-nsh.elf and .img.
@@ -41,17 +42,11 @@ does GSM service and GPRS (services/telephony, D30, D64): NuttX gets
 configs/telephony.defconfig, and the sources come from tools/telephony/fetch_osmocom.py. With
 both, the image is AGPL-3.0 as a whole. So do the RAM payloads (--ram); only the bring-up
 configurations nsh and bare have neither.
---data-fs sieffs puts the phones' own file system on /data instead of littlefs (doc/decisions.md
-D67): NuttX gets configs/sieffs.defconfig, the sieffs driver (third_party/sieffs) is copied to
-fs/sieffs/sieffs by FW89's patch 0005, OUT gets the suffix -sieffs, and the data image is a
-sieffs volume made with the driver's tools/sieffsimg (build/tools/mksieffs), with the layout of
-the board: ELKA on the EL71, SGOLD2 on the S75. --data-stock with it mounts the phone's own FFS
-partitions where the base fullflash keeps them (/data, /cache, /config) and keeps the base's data
-region in the flash image.
 --ram builds a RAM-boot payload for the bsp's boot.sh instead of a flash image (doc/ramboot.md,
 D38): OUT is build/<board>-ram[-debug], NuttX config fw89-ram[-debug], the payload
 OUT/fw89-<board>.bin. The build fails if the ELF has flash write or erase code
-(tools/ramboot/check_flash_free.py). --card-write lets it write the memory card (off by default;
+(tools/ramboot/check_flash_free.py). Its /data, /cache and /config are the phone's own FFS
+partitions, read from the flash, with the changes kept in RAM until the next start. --card-write lets it write the memory card (off by default;
 OUT gets -cardwrite). --config bare builds os/bare's first light (os/bare/build.sh), with --ram
 as build/<board>-ram/fw89-bare.bin.
 """
@@ -74,9 +69,6 @@ BOARDS = ('el71', 's75')
 CONFIGS = ('fw89', 'nsh', 'bare')
 CROSS = 'arm-none-eabi-'
 FW89IMG = ROOT / 'tools/fw89img/fw89img'
-MKLFS_SRC = [ROOT / 'tools/mklfs/mklfs.c', ROOT / 'third_party/littlefs/lfs.c',
-             ROOT / 'third_party/littlefs/lfs_util.c']
-MKLFS = ROOT / 'build/tools/mklfs'
 # The host tool that images a sieffs volume: the driver's own (third_party/sieffs/tools).
 MKSIEFFS_SRC = [ROOT / 'third_party/sieffs/tools/sieffsimg.c'] + \
     sorted((ROOT / 'third_party/sieffs/src').glob('*.c'))
@@ -88,15 +80,11 @@ SAMPLE_SUFFIXES = ('.mp3', '.m4a', '.wav', '.amr', '.flac', '.ogg')
 NUTTX_CONFIGS = ROOT / 'os/nuttx/boards/pmb887x/configs'
 NUTTX_PATCHES = ROOT / 'os/nuttx/patches'
 TELEPHONY_FRAGMENT = NUTTX_CONFIGS / 'telephony.defconfig'
-DATA_FSS = ('littlefs', 'sieffs')
-SIEFFS_FRAGMENT = NUTTX_CONFIGS / 'sieffs.defconfig'
 OSMOCOM_SRC = ROOT / 'build/osmocom-src'
 VERBOSE = False
 TELEPHONY = True
 JAVA = True
 CONFIG = 'fw89'
-DATA_FS = 'littlefs'
-DATA_STOCK = False
 RAM = False
 CARD_WRITE = False
 RAM_SAMPLES = False
@@ -140,8 +128,6 @@ def out_dir(board, debug):
         name += '-ram-cardwrite' if CARD_WRITE else '-ram'
         if RAM_SAMPLES:
             name += '-samples'
-    if DATA_FS != 'littlefs':
-        name += f'-{DATA_FS}'
     if debug:
         name += '-debug'
     if CONFIG == 'nsh':
@@ -166,14 +152,10 @@ def nuttx_config(config, debug):
 def config_extra():
     """Kconfig lines appended to boardgen's fragment for this build's options."""
     content = TELEPHONY_FRAGMENT.read_bytes() if TELEPHONY else b''
-    if DATA_FS == 'sieffs':
-        content += SIEFFS_FRAGMENT.read_bytes()
-    if DATA_STOCK:
-        content += b'CONFIG_FW89_DATA_SIEFFS_STOCK=y\n'
     if CARD_WRITE:
         content += b'CONFIG_FW89_RAMBOOT_CARD_WRITE=y\n'
     if RAM_SAMPLES:
-        content += b'CONFIG_FW89_RAMBOOT_DATA_SIZE=0x300000\n'
+        content += b'CONFIG_FW89_RAMBOOT_DATA_SIZE=0x400000\n'
     return content
 
 
@@ -253,7 +235,7 @@ def tree_stamp(cfg, fragment):
     for f in config_inputs(cfg) + [fragment]:
         h.update(f.relative_to(ROOT).as_posix().encode() + b'\0' + f.read_bytes() + b'\0')
     h.update(config_extra())
-    names = ['nuttx', 'nuttx-apps', 'littlefs'] + (['sieffs'] if DATA_FS == 'sieffs' else [])
+    names = ['nuttx', 'nuttx-apps', 'sieffs']
     return {name: git(ROOT / 'third_party' / name, 'rev-parse', 'HEAD')
             for name in names} | {'config': h.hexdigest()}
 
@@ -269,15 +251,9 @@ def prepare_tree(tree, cfg, gen, fresh, logfile):
             shutil.rmtree(tree)
         archive(ROOT / 'third_party/nuttx', tree / 'nuttx')
         archive(ROOT / 'third_party/nuttx-apps', tree / 'apps')
-        # NuttX downloads littlefs unless fs/littlefs/littlefs/.git exists (fs/littlefs/Make.defs).
-        # It has to be a copy: lfs_util.h includes ../lfs_nuttx_defines.h.
-        lfs = tree / 'nuttx/fs/littlefs/littlefs'
-        archive(ROOT / 'third_party/littlefs', lfs)
-        (lfs / '.git').write_text('')
         apply_patches(tree / 'nuttx')
-        if DATA_FS == 'sieffs':
-            # FW89's patch 0005 makes fs/sieffs compile the driver from fs/sieffs/sieffs.
-            archive(ROOT / 'third_party/sieffs', tree / 'nuttx/fs/sieffs/sieffs')
+        # FW89's patch 0005 makes fs/sieffs compile the driver from fs/sieffs/sieffs.
+        archive(ROOT / 'third_party/sieffs', tree / 'nuttx/fs/sieffs/sieffs')
         # tools/version.sh reads "git describe"; the archive has no .git.
         version = git(ROOT / 'third_party/nuttx', 'describe', '--tags', '--match', 'nuttx-*')
         version = version.removeprefix('nuttx-')
@@ -308,11 +284,9 @@ def prepare_tree(tree, cfg, gen, fresh, logfile):
             logfile=logfile, env=nuttx_env())
         stamp_file.write_text(json.dumps(stamp, indent=1) + '\n')
         # The common fragments come after the extra ones; what was asked for must have held.
-        asked = {'littlefs': 'CONFIG_FS_LITTLEFS', 'sieffs': 'CONFIG_FS_SIEFFS'}[DATA_FS] \
-            if not RAM else None
-        if asked and f'{asked}=y' not in (tree / 'nuttx/.config').read_text().splitlines():
-            raise BuildError(f'{asked} is not set: the configs/common fragments override '
-                             f'configs/{DATA_FS}.defconfig')
+        if cfg != 'nsh' and 'CONFIG_FS_SIEFFS=y' not in \
+                (tree / 'nuttx/.config').read_text().splitlines():
+            raise BuildError('CONFIG_FS_SIEFFS is not set (configs/common/data.defconfig)')
     return configure
 
 
@@ -526,17 +500,6 @@ def base_for(board, given):
     return Path(base).resolve()
 
 
-def build_mklfs():
-    """Builds tools/mklfs with the littlefs limits NuttX compiles littlefs with (data.defconfig)."""
-    if MKLFS.exists() and all(MKLFS.stat().st_mtime >= s.stat().st_mtime for s in MKLFS_SRC):
-        return MKLFS
-    MKLFS.parent.mkdir(parents=True, exist_ok=True)
-    run(['cc', '-std=c17', '-O2', '-Wall', '-Wextra', '-Werror', '-D_DEFAULT_SOURCE',
-         '-DLFS_NAME_MAX=32', '-DLFS_FILE_MAX=2147483647', '-DLFS_ATTR_MAX=1022', '-DLFS_NO_DEBUG',
-         '-DLFS_NO_WARN', '-I', ROOT / 'third_party/littlefs', *MKLFS_SRC, '-o', MKLFS])
-    return MKLFS
-
-
 def data_geometry(board, debug):
     """The data region's block size and count from boardgen's flashmap.json."""
     out = out_dir(board, debug)
@@ -561,26 +524,16 @@ def build_mksieffs():
     return MKSIEFFS
 
 
-def make_sieffs_image(board, debug, src, dest, block, count):
-    """A sieffs volume of the data region, with SRC's tree: what fw89_data.c mounts (its
-    sieffs.defconfig options)."""
+def make_data_image(board, debug, src, dest):
+    """A sieffs volume of the data region, with SRC's tree: what fw89_data.c mounts
+    (configs/common/data.defconfig)."""
+    block, count = data_geometry(board, debug)
     layout = 'elka' if board == 'el71' else 'sgold2'
     dest.write_bytes(b'\xff' * (block * count))
     tool = build_mksieffs()
     args = [tool, dest, '0', block, count, layout.upper(), 'FFS_0', '2048']
     run([*args, 'format'] + (['tree', src] if src else []))
     log(f'{dest}: {dest.stat().st_size} bytes, sieffs {count} blocks of {block >> 10} KiB'
-        f'{f" from {src}" if src else ""}')
-    return dest
-
-
-def make_data_image(board, debug, src, dest):
-    block, count = data_geometry(board, debug)
-    if DATA_FS == 'sieffs':
-        return make_sieffs_image(board, debug, src, dest, block, count)
-    run([build_mklfs(), '--block-size', block, '--block-count', count, '--out', dest] +
-        (['--dir', src] if src else []))
-    log(f'{dest}: {dest.stat().st_size} bytes, littlefs {count} blocks of {block >> 10} KiB'
         f'{f" from {src}" if src else ""}')
     return dest
 
@@ -625,39 +578,24 @@ def stage_data(board, debug, data_dir, samples, stage=None):
 def make_flash(board, debug, config, base, data_dir=None, samples=False, flash=None):
     """SAMPLES (the CLI's default) adds assets/samples to /data; direct callers opt in. FLASH
     (default OUT/flash.bin) names the output; the data image and its staging directory are
-    named after it (FLASH's stem + -data.lfs, -data-staging) unless it is the default."""
+    named after it (FLASH's stem + -data.img, -data-staging) unless it is the default."""
     out = out_dir(board, debug)
     img = image_path(board, debug, config)
     if not img.exists():
         raise BuildError(f'{img.relative_to(ROOT)} does not exist; run fw89.py build first')
     if flash is None:
         flash = out / ('flash.bin' if config == 'fw89' else f'flash-{config}.bin')
-        data_lfs, stage = out / 'data.lfs', out / 'data-staging'
+        data_img, stage = out / 'data.img', out / 'data-staging'
     else:
         flash = Path(flash).resolve()
         flash.parent.mkdir(parents=True, exist_ok=True)
-        data_lfs = flash.with_name(f'{flash.stem}-data.lfs')
+        data_img = flash.with_name(f'{flash.stem}-data.img')
         stage = flash.with_name(f'{flash.stem}-data-staging')
     data = []
-    if DATA_STOCK:
-        # The phone's own partitions stay as the base has them: nothing is imaged, and the
-        # data region is copied from the base over the one build-flash erased.
-        run([FW89IMG, 'build-flash', '--flashmap', out / 'gen/flashmap.json', '--base', base,
-             '--image', img, '--out', flash])
-        fmap = json.loads((out / 'gen/flashmap.json').read_text())['flash']
-        region = next(r for r in fmap['region'] if r['kind'] == 'data')
-        at = region['start'] - fmap['base']
-        with open(base, 'rb') as b, open(flash, 'r+b') as f:
-            b.seek(at)
-            f.seek(at)
-            f.write(b.read(region['size']))
-        log(f'{flash.relative_to(ROOT) if flash.is_relative_to(ROOT) else flash}: data region '
-            f'from the base ({region["size"] >> 20} MiB)')
-        return flash
     src = stage_data(board, debug, data_dir, samples, stage)
     if src:
         try:
-            data = ['--data-image', make_data_image(board, debug, src, data_lfs)]
+            data = ['--data-image', make_data_image(board, debug, src, data_img)]
         except BuildError as e:
             raise BuildError(f'{e}; --no-samples leaves the samples out' if samples else e)
     run([FW89IMG, 'build-flash', '--flashmap', out / 'gen/flashmap.json', '--base', base,
@@ -671,10 +609,10 @@ def cmd_flash(a):
         raise BuildError('--out takes one --board')
     for board in a.board:
         make_flash(board, a.debug, a.config, base_for(board, a.base),
-                   None if DATA_STOCK else a.data_dir, not (a.no_samples or DATA_STOCK), a.out)
+                   a.data_dir, not a.no_samples, a.out)
 
 
-def cmd_mklfs(a):
+def cmd_mkdata(a):
     make_data_image(a.board, a.debug, Path(a.dir) if a.dir else None, Path(a.out).resolve())
 
 
@@ -726,7 +664,7 @@ def cmd_clean(a):
 
 
 def main():
-    global VERBOSE, TELEPHONY, JAVA, CONFIG, DATA_FS, DATA_STOCK, RAM, CARD_WRITE, RAM_SAMPLES
+    global VERBOSE, TELEPHONY, JAVA, CONFIG, RAM, CARD_WRITE, RAM_SAMPLES
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0],
                                 formatter_class=argparse.RawDescriptionHelpFormatter,
                                 epilog='\n'.join(__doc__.splitlines()[2:]))
@@ -742,12 +680,6 @@ def main():
         if config:
             sp.add_argument('--config', choices=CONFIGS, default='fw89',
                             help='fw89 (default) or nsh (NuttX with NSH, for bring-up)')
-        sp.add_argument('--data-fs', choices=DATA_FSS, default='littlefs',
-                        help='the file system on /data: littlefs (default) or the phones\' own, '
-                             'sieffs (build/<board>-sieffs)')
-        sp.add_argument('--data-stock', action='store_true',
-                        help='with --data-fs sieffs: mount the phone\'s own FFS partitions where '
-                             'the base fullflash keeps them, and leave them in the flash image')
         sp.add_argument('-j', '--jobs', type=int, default=os.cpu_count() or 4)
         sp.add_argument('-v', '--verbose', action='store_true', help='show every command\'s output')
 
@@ -790,11 +722,11 @@ def main():
     sp.add_argument('qemu', nargs=argparse.REMAINDER, help='-- and arguments for QEMU')
     sp.set_defaults(func=cmd_run)
 
-    sp = sub.add_parser('mklfs', help='make a littlefs image of the data region (tools/mklfs)')
+    sp = sub.add_parser('mkdata', help='make a sieffs image of the data region (mksieffs)')
     common(sp, multi_board=False, config=False)
     sp.add_argument('--out', required=True, help='image file')
     sp.add_argument('--dir', help='directory whose files the image holds (default: none)')
-    sp.set_defaults(func=cmd_mklfs)
+    sp.set_defaults(func=cmd_mkdata)
 
     sp = sub.add_parser('clean', help='remove build/<board> and build/<board>-debug')
     sp.add_argument('--board', choices=BOARDS, action='append')
@@ -802,14 +734,10 @@ def main():
                     help='only the debug directory')
     sp.add_argument('--release', dest='debug', action='store_false',
                     help='only the release directory')
-    sp.add_argument('--data-fs', choices=DATA_FSS, default='littlefs',
-                    help='also remove the build/<board>-<data-fs> directories')
     sp.set_defaults(func=cmd_clean)
 
     a = p.parse_args()
     VERBOSE = getattr(a, 'verbose', False)
-    DATA_FS = getattr(a, 'data_fs', 'littlefs')
-    DATA_STOCK = getattr(a, 'data_stock', False)
     RAM = getattr(a, 'ram', False)
     CARD_WRITE = getattr(a, 'card_write', False)
     RAM_SAMPLES = getattr(a, 'samples', False)
@@ -817,10 +745,6 @@ def main():
     # own image (nsh) and the bare first light have none of it.
     CONFIG = getattr(a, 'config', 'fw89')
     JAVA = TELEPHONY = CONFIG == 'fw89'
-    if DATA_FS != 'littlefs' and (getattr(a, 'config', 'fw89') != 'fw89' or RAM):
-        sys.exit('fw89: error: --data-fs applies to the fw89 flash configuration only')
-    if DATA_STOCK and (DATA_FS != 'sieffs' or getattr(a, 'data_dir', None)):
-        sys.exit('fw89: error: --data-stock takes --data-fs sieffs and no --data-dir')
     if getattr(a, 'config', 'fw89') == 'bare' and a.cmd != 'build':
         sys.exit('fw89: error: --config bare is only built (os/bare/build.sh)')
     if CARD_WRITE and not RAM:

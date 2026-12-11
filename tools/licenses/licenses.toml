@@ -52,12 +52,6 @@ license = "MIT"
 files = ["third_party/lvgl/LICENCE.txt"]
 
 [[component]]
-row = "littlefs"
-name = "littlefs"
-license = "BSD-3-Clause"
-files = ["third_party/littlefs/LICENSE.md"]
-
-[[component]]
 row = "Mbed TLS 3.6.8"
 name = "Mbed TLS"
 license = "Apache-2.0"

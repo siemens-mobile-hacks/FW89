@@ -198,10 +198,13 @@ static void op_start(fw89_screen *s, fw89_screen *from, int kind, const char *sr
 
 static void space_dialog(fw89_screen *s, uint64_t need, uint64_t avail);
 
-/* name, cut at a character boundary to fit the phone's names with ".jar" and fop_unique's
-   " (999)", and without ";" (the VM's classpath separator). */
+/* name, cut at a character boundary to fit what the VM runs (FW89_JAVA_NAME_MAX, under the
+   phone's own limit) with ".jar" and fop_unique's " (999)", and without ";" (the VM's classpath
+   separator). */
 static void install_name(char *out, size_t len, const char *name) {
 	size_t max = files_name_max(DRIVE_PHONE);
+	if (max > FW89_JAVA_NAME_MAX)
+		max = FW89_JAVA_NAME_MAX;
 	size_t base = strlen(name) - 4;
 	if (strlen(name) > max) {
 		base = max - 4 - 6;
@@ -225,8 +228,8 @@ static void install_chosen(fw89_screen *s, bool left) {
 	if (!err)
 		err = mkdir(FW89_JAVA_DIR, 0777) == 0 || errno == EEXIST ? 0 : -errno;
 	if (!err && files_space(DRIVE_PHONE, &avail, &total, &bsize) &&
-	        fop_need(&scan, bsize, 2) > avail) {
-		space_dialog(s, fop_need(&scan, bsize, 2), avail);
+	        fop_need(&scan, bsize, 1) > avail) {
+		space_dialog(s, fop_need(&scan, bsize, 1), avail);
 		return;
 	}
 	install_name(name, sizeof(name), fw89_path_name(f->install));
@@ -447,7 +450,7 @@ static void pick_here(fw89_screen *s) {
 	}
 	bool rename_only = p->kind == FOP_MOVE && files_drive_of(p->src) == to;
 	if (!rename_only && files_space(to, &avail, &total, &bsize)) {
-		uint64_t need = fop_need(&scan, bsize, to == DRIVE_PHONE ? 2 : 1);
+		uint64_t need = fop_need(&scan, bsize, 1);
 		if (need > avail) {
 			space_dialog(s, need, avail);
 			return;

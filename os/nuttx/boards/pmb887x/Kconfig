@@ -76,62 +76,30 @@ config FW89_GSM_L1
 	bool "GSM layer 1"
 	default n
 	---help---
-		platform/gsm-l1 in the image (doc/hw/gsm-l1.md): telephony builds only, through
-		configs/telephony.defconfig, so the default images don't change.
-choice
-	prompt "File system on /data"
-	default FW89_DATA_FS_LITTLEFS
-	---help---
-		What fw89_data.c mounts on the flash map's data region
-		(os/nuttx/boards/pmb887x/src/fw89_data.c, doc/architecture.md section 6 "Storage").
-		RAM-boot images always take littlefs, on RAM.
-
-config FW89_DATA_FS_LITTLEFS
-	bool "littlefs"
-	select FS_LITTLEFS
-	---help---
-		FW89's v2.11.3 submodule; its options are in configs/common/data.defconfig.
-
-config FW89_DATA_FS_SIEFFS
-	bool "The Siemens file system of the phone (sieffs)"
-	select FS_SIEFFS
-	---help---
-		The phone's own file system, written as its firmware writes it (doc/decisions.md
-		D67): the driver is third_party/sieffs, NuttX's glue FW89's patch 0005. The volume
-		uses the whole data region with the layout of the phone, ELKA on the EL71 and
-		SGOLD2 on the S75, and is named FFS_0. tools/fw89.py build --data-fs sieffs sets
-		this (configs/sieffs.defconfig).
-
-config FW89_DATA_SIEFFS_STOCK
-	bool "The phone's own FFS partitions, where the phone keeps them"
-	depends on FW89_DATA_FS_SIEFFS
-	---help---
-		Not one new volume over the data region, but the three the stock firmware
-		left in it (the FFS_0, FFS_1 and FFS_2 blocks of the base fullflash): /data is
-		FFS_0, /cache (FFS_1) and /config (FFS_2) the other two. Nothing is formatted; a partition that is
-		not there mounts empty and read only. tools/fw89.py --data-stock sets this and
-		keeps the base's data region in the flash image.
-
-endchoice
+		platform/gsm-l1 in the image (doc/hw/gsm-l1.md), set by configs/telephony.defconfig,
+		which every FW89 image gets (D66); NSH and bare have none.
 
 config FW89_RAMBOOT
 	bool "RAM-boot image"
 	default n
-	select RAMMTD
 	---help---
 		An image that the bsp's UART boot (boot.sh and its preloader) loads into SDRAM and
 		runs, for hardware tests that leave the phone unchanged (doc/ramboot.md, D38). It
 		contains no flash program or erase code (tools/ramboot/check_flash_free.py fails the
-		build otherwise), maps the whole flash read-only, keeps /data in RAM, reads the DSP
+		build otherwise), maps the whole flash read-only, mounts the phone's own FFS
+		partitions with their changes kept in RAM, reads the DSP
 		stream from the stock firmware in place, and writes only the PMIC registers and
 		values of the stock allow-list.
 
 config FW89_RAMBOOT_DATA_SIZE
-	hex "RAM /data size"
-	default 0x100000
+	hex "RAM for the changes to the phone's FFS"
+	default 0x300000
 	depends on FW89_RAMBOOT
 	---help---
-		/data in a RAM-boot image is littlefs on a RAM MTD of this size, empty at every start.
+		A RAM-boot image mounts the phone's own FFS partitions read from the flash; an erase
+		block it changes is copied into RAM first and changed there (fw89_data.c). This much
+		RAM holds those copies, whole erase blocks; past it a write fails with ENOSPC. All of
+		it is gone at the next start.
 
 config FW89_RAMBOOT_CARD_WRITE
 	bool "Allow card writes in a RAM-boot image"

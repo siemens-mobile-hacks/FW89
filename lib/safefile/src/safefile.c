@@ -19,8 +19,8 @@ int safefile_tmp_path(const char *path, char *buf, size_t cap) {
 }
 
 /*
- * Best effort, for hosts where a rename is durable only once its directory is synced. littlefs
- * commits a rename by itself, and NuttX can't open a directory as a file. buf holds path and is
+ * Best effort, for hosts where a rename is durable only once its directory is synced. sieffs
+ * writes a rename to the flash by itself, and NuttX can't open a directory as a file. buf holds path and is
  * overwritten.
  */
 static void sync_dir(char *buf) {

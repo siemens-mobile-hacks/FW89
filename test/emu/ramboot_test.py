@@ -9,7 +9,9 @@ writes every flash change back to the copy), loaded by the bsp's boot.sh over th
   - bare (tools/fw89.py build --config bare --ram) at 115200 baud: the banner with
     "ram-boot (flash read-only)", "SDRAM OK", heartbeats HB 1-3 at the same rate, and after
     HB 20 the line saying PM_WADOG is no longer served (the emulator doesn't switch off);
-  - fw89 (tools/fw89.py build --ram --debug) at 921600 baud: the banner, /data in RAM, the DSP
+  - fw89 (tools/fw89.py build --ram --debug) at 921600 baud: the banner, the phone's own FFS
+    partitions on /data, /cache and /config (a file written to /data and read back: kept in
+    RAM, the flash stays byte-identical), the DSP
     stream accepted from the stock firmware, fw89_main up; then on the console at that rate
     display-test (both screens equal to the flash build's golden, backlight level 1; on the S75
     the display is refused instead, doc/hw/board-s75.md facts 45-47), key-log
@@ -343,6 +345,7 @@ def check_card(name, serial, failures, mmc=False):
 def check_fw89(name, board, rundir, failures, mmc=False):
     serial = rundir / 'serial.log'
     check_card(name, serial, failures, mmc)
+    check_data(name, failures)
     if board == 's75':
         text = serial.read_text(errors='replace')
         for pattern in (r'w2182: flash LED not held off \(power-up -\d+, [^\r\n]*\): powered '
@@ -352,6 +355,14 @@ def check_fw89(name, board, rundir, failures, mmc=False):
     else:
         check_display(name, board, rundir, serial, failures)
     check_rest(name, board, rundir, serial, failures)
+
+
+def check_data(name, failures):
+    """A file on the phone's FFS: changed in RAM only (the flash is compared at the end)."""
+    if expect(name, 'fw89 fs write /data/fw89-ramboot.bin 70000 5',
+              r'fs: write /data/fw89-ramboot.bin [^\r\n]*\r?\n', failures):
+        expect(name, 'fw89 fs check /data/fw89-ramboot.bin 70000 5',
+               r'fs: check /data/fw89-ramboot.bin ok', failures)
 
 
 def check_display(name, board, rundir, serial, failures):
@@ -541,7 +552,7 @@ def run_payload(a, payload_kind, failures):
                 failures.append('bare: PM_WADOG not given up after HB 20')
         else:
             text = boot(name, payload, SPEED['fw89'], UI_UP[a.board], 240, failures)
-            for pattern in (banner, r'data: /data littlefs in RAM',
+            for pattern in (banner, r"data: /data /cache /config the phone's FFS",
                             r'dsp: booted mask 0x0801'):
                 if not re.search(pattern, text):
                     failures.append(f'fw89 boot: no {pattern!r}')
