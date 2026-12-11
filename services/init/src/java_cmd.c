@@ -1,12 +1,13 @@
 /* SPDX-License-Identifier: MIT */
 /*
  *   fw89 java run JAR MAIN    start the jar's main class on the VM (JAR under /data/java)
- *   fw89 java stop            ask the running VM to stop
+ *   fw89 java stop            ask the running VM to stop: "java: stop <ms> ms", how long javad took
  *   fw89 java status          "java: status <state> code <n> ms <n>"
  *   fw89 java output          "java: output" followed by the VM's output since the last read
  */
 #include <stdio.h>
 #include <string.h>
+#include <time.h>
 
 #include "bus/bus.h"
 #include "java/java.h"
@@ -66,7 +67,13 @@ int java_cmd(int argc, char *argv[]) {
 		strcpy(req.main, argv[3]);
 		n = bus_call(b, BUS_EP_JAVA, JAVA_REQ_RUN, &req, sizeof(req), &reply, TIMEOUT_MS);
 	} else if (strcmp(argv[1], "stop") == 0) {
+		struct timespec t0, t1;
+		clock_gettime(CLOCK_MONOTONIC, &t0);
 		n = bus_call(b, BUS_EP_JAVA, JAVA_REQ_STOP, NULL, 0, &reply, TIMEOUT_MS);
+		clock_gettime(CLOCK_MONOTONIC, &t1);
+		if (n >= 0)
+			printf("java: stop %ld ms\n", (long)((t1.tv_sec - t0.tv_sec) * 1000 +
+			                                      (t1.tv_nsec - t0.tv_nsec) / 1000000));
 	} else if (strcmp(argv[1], "status") == 0) {
 		n = bus_call(b, BUS_EP_JAVA, JAVA_REQ_STATUS, NULL, 0, &reply, TIMEOUT_MS);
 	} else {

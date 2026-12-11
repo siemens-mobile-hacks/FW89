@@ -949,9 +949,10 @@ the data aborts the stock jars showed.
 `flash --data-dir DIR` takes the jars from `DIR/java/`: a `.jar` with a `.jad` naming
 `Main-Class` is a CLDC program, any other jar a MIDlet suite (`MIDlet-1` in the manifest).
 `tools/java/build_midlets.py` builds FW89's test jars (`test/java/*.jar`; `--check` compares)
-with the host's javac. Console: `fw89 java run JAR MAIN`, `stop`, `status`, `output`, and
+with the host's javac. Console: `fw89 java run JAR MAIN`, `stop` (`java: stop <ms> ms`, how
+long javad took to answer), `status`, `output`, and
 `fw89 j2me list`, `fw89 j2me run JAR` (the Java app comes to the front with the MIDlet). The
-host test is `python3 test/host/java/test_midp.py`.
+host tests are `python3 test/host/java/test_midp.py` and ctest `java.test_javad`.
 
 ### NuttX side
 

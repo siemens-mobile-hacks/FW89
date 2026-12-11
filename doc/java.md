@@ -43,7 +43,9 @@ keys.
   is the MIDlet's, and the End key leaves it (which ends it).
 - **The host test**, `python3 test/host/java/test_midp.py`: fonts, graphics, the PNG decoder,
   transforms, game layers, record stores, the manifest and jar readers, the key map, and a whole
-  MIDlet against `test/host/java/golden/hello.png` (119 checks).
+  MIDlet against `test/host/java/golden/hello.png` (119 checks). ctest `java.test_javad` runs
+  javad's stop of a MIDlet on lib/bus with a stub VM: the answer comes once the MIDlet has
+  ended, not after `JAVA_MIDLET_STOP_MS`.
 
 ## What does not run, and why
 

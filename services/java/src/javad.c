@@ -40,9 +40,11 @@ static void publish_state(void) {
 	bus_publish(bus, BUS_TOPIC_JAVA, JAVA_EVT_STATE, &status, sizeof(status));
 }
 
-/* Lets JAVA_REQ_STOP wait for a MIDlet that is ending. */
+/* Lets JAVA_REQ_STOP wait for a MIDlet that is ending: running goes false under the lock, or the
+   waiter, woken while it is still true, would wait again until its timeout. */
 static void finished(void) {
 	pthread_mutex_lock(&ended_lock);
+	running = false;
 	pthread_cond_broadcast(&ended);
 	pthread_mutex_unlock(&ended_lock);
 }
@@ -54,7 +56,6 @@ static void *vm_main(void *arg) {
 	status.code = (int16_t)code;
 	status.state = code < 0 ? JAVA_FAILED : JAVA_EXITED;
 	finished();
-	running = false;
 	printf("javad: %s %s%s %s %d in %lu ms\n", jar, midlet ? "MIDlet " : "", main_class,
 	        code < 0 ? "failed" : "exited", code, (unsigned long)status.ms);
 	fflush(stdout);

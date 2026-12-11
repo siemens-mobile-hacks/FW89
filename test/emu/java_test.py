@@ -250,6 +250,15 @@ def main():
             check(run([PY, 'tools/emu/emu.py', 'compare', tmp / 'hello-key.png',
                        golden_dir / 'java-hello.png']).returncode != 0,
                   'java: the key changed the screen')
+            # A stop returns once the MIDlet has ended, not after javad's whole wait
+            # (JAVA_MIDLET_STOP_MS, 2 s).
+            start = mark()
+            got = serial('--send', r'fw89 java stop' + r'\n', '--expect', r'java: stop \d+ ms',
+                         '--timeout', '10')
+            took = [int(m.group(1)) for l in lines(ROOT / 'build/run' / name / 'serial.log', start)
+                    if (m := re.fullmatch(r'java: stop (\d+) ms', l))]
+            check(got and took and took[0] < 1000,
+                  f'java: a stop returns once the MIDlet has ended ({took} ms)')
             # After the golden: a MIDlet that ended leaves its toast while the UI is held.
             ok, log = suite('wake')
             check(ok and any('wake.jar MIDlet  exited 0 in ' in l for l in log) and

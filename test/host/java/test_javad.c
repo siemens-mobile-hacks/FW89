@@ -1,0 +1,128 @@
+/* SPDX-License-Identifier: MIT */
+/*
+ * javad's JAVA_REQ_STOP on the host (services/java/src/javad.c with lib/bus): a MIDlet that ends
+ * when asked is answered at once, not after JAVA_MIDLET_STOP_MS. The VM is a stub that ends on
+ * midp_exit_post(); the wrapped pthread_mutex_unlock holds the VM's thread right after it lets
+ * go of a lock, so a waiter that is woken before the run is marked ended sees it still running.
+ */
+#include <errno.h>
+#include <pthread.h>
+#include <semaphore.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+#include <time.h>
+#include <unistd.h>
+
+#include "bus/bus.h"
+#include "java/java.h"
+#include "java_internal.h"
+#include "../lib/check.h"
+
+int javad_start(void);
+
+uint32_t vm_last_ms;
+static sem_t vm_end;
+static bool exit_asked, stopped;
+static _Thread_local bool vm_thread;
+
+int vm_run(struct bus *b, const char *path, const char *main) {
+	(void)b, (void)path, (void)main;
+	vm_thread = true;
+	sem_wait(&vm_end);
+	return 0;
+}
+
+void vm_stop(void) {
+	stopped = true;
+	sem_post(&vm_end);
+}
+
+void midp_exit_post(void) {
+	exit_asked = true;
+	sem_post(&vm_end);
+}
+
+void midp_event_post(const struct midp_event *ev) {
+	(void)ev;
+}
+
+bool midp_exit_requested(void) {
+	return exit_asked;
+}
+
+void java_frame_reset(void) {
+}
+
+bool java_run_path_take(char *out, size_t len) {
+	(void)out, (void)len;
+	return false;
+}
+
+bool java_output_pending(void) {
+	return false;
+}
+
+int __real_access(const char *path, int mode);
+int __wrap_access(const char *path, int mode) {
+	(void)path, (void)mode;
+	return 0; /* the jar and the MIDP classes are there */
+}
+
+static void sleep_ms(long ms) {
+	struct timespec ts = {ms / 1000, (ms % 1000) * 1000000L};
+	nanosleep(&ts, NULL);
+}
+
+int __real_pthread_mutex_unlock(pthread_mutex_t *m);
+int __wrap_pthread_mutex_unlock(pthread_mutex_t *m) {
+	int r = __real_pthread_mutex_unlock(m);
+	if (vm_thread)
+		sleep_ms(200);
+	return r;
+}
+
+static long now_ms(void) {
+	struct timespec ts;
+	clock_gettime(CLOCK_MONOTONIC, &ts);
+	return ts.tv_sec * 1000L + ts.tv_nsec / 1000000L;
+}
+
+int main(void) {
+	char prefix[24];
+	struct bus_msg reply;
+	struct java_req req;
+
+	snprintf(prefix, sizeof(prefix), "/fw89j%d.", (int)getpid());
+	CHECK_INT(bus_set_prefix(prefix), 0);
+	sem_init(&vm_end, 0, 0);
+	CHECK_INT(javad_start(), 0);
+	struct bus *b = bus_open(BUS_EP_TEST0, 0);
+	CHECK(b != NULL);
+	if (!b)
+		return check_result("test_javad");
+	sleep_ms(100); /* javad's endpoint */
+
+	memset(&req, 0, sizeof(req));
+	strcpy(req.path, "x.jar");
+	int n = bus_call(b, BUS_EP_JAVA, JAVA_REQ_RUN, &req, sizeof(req), &reply, 2000);
+	CHECK(n >= 0 && reply.h.status == 0);
+
+	long t0 = now_ms();
+	n = bus_call(b, BUS_EP_JAVA, JAVA_REQ_STOP, NULL, 0, &reply, 5000);
+	long took = now_ms() - t0;
+	CHECK(n >= 0 && reply.h.status == 0);
+	CHECK(exit_asked);
+	CHECK(!stopped);
+	if (took >= 1000)
+		fprintf(stderr, "stop took %ld ms (the MIDlet ended at once)\n", took);
+	CHECK(took < 1000);
+
+	n = bus_call(b, BUS_EP_JAVA, JAVA_REQ_STATUS, NULL, 0, &reply, 2000);
+	struct java_status st;
+	memcpy(&st, reply.data, sizeof(st));
+	CHECK(n >= 0 && st.state == JAVA_EXITED);
+	bus_close(b);
+	return check_result("test_javad");
+}
