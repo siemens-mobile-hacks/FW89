@@ -392,7 +392,8 @@ see this: its longest slice in playback was about 1 ms.
 telephony stack, its layer 1 is camped on the DSP while a FLAC file plays. In the `flac-dsp` row
 (check of 2026-12-10, EL71) the first file decoded 21 frames on the DSP, then a FLAC_RUN answer
 came back wrong (`dsp: flac decoder off after error -5`, -EIO), and every later frame was refused
-and decoded by dr_flac. The PCM stays correct (the hashes match); the ARM pays for the decoding.
+and decoded by dr_flac. The ARM pays for the decoding, and the frames the DSP decoded before it
+turned off can be wrong: in the checks of 2026-12-11 the first file's PCM hash differed both times.
 The row stays red until this is fixed.
 
 *Investigated 2026-12-10 (EL71, emulator, `test/emu/flac_dsp_test.py`):* the first error comes
