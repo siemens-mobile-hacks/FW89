@@ -92,13 +92,27 @@ int hal_w2182_panel_detect(struct hal_w2182_panel *p);
 int hal_w2182_panel_reset_release(void);
 
 /*
- * The chip's CLI bypass registers: step 1 the writes of facts 20 and 21 without the port
- * registers 0x408-0x418 (0x28, 0x18, 0x24, index 5, then 0x7C0 = 0x19 on its reset value 0), step
- * 2 also the ones the stock makes just before its panel session (fact 41: 0x58 |= 0x200, 0x7C0 |=
- * 0x60). Not part of FW89's display path: the probe payload tries them if the plain pin bypass
- * shows nothing. 0x41C is read again afterwards, as in hal_w2182_panel_detect().
+ * The stock's register writes between its strap and its first panel session, split into stages
+ * the probe payload tries one at a time (doc/hw/w2182.md facts 44-46). Not part of FW89's display
+ * path. 0x41C is read again afterwards, as in hal_w2182_panel_detect().
  */
-int hal_w2182_cli_bypass(unsigned int step);
+enum hal_w2182_stage {
+	HAL_W2182_STAGE_PORT = 1,  /* the display port's registers 0x400-0x418 */
+	HAL_W2182_STAGE_SETUP = 2, /* the rest of the first session without the clock registers */
+	HAL_W2182_STAGE_7C0 = 3,   /* 0x7C0 = 0x19, then 0x79 */
+	HAL_W2182_STAGE_CLK28 = 4, /* fact 20's writes, one each */
+	HAL_W2182_STAGE_CLK18 = 5,
+	HAL_W2182_STAGE_CLK24 = 6,
+	HAL_W2182_STAGE_IDX5 = 7,
+};
+int hal_w2182_stage(enum hal_w2182_stage stage);
+
+/*
+ * A register read as the S75 stock makes it: command, then the data word at once, without
+ * waiting for the ready bit (fact 46). With the chip not answering the CPU may stall on the bus.
+ * Diagnostic only.
+ */
+int hal_w2182_read_unpolled(uint32_t reg, uint32_t *value);
 
 /*
  * The pin bypass the stock writes the panel through (fact 40). on: host-bus data pins back to

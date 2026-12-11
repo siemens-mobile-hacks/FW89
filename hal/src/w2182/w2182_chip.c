@@ -168,14 +168,23 @@ int hal_w2182_panel_reset_release(void) {
 	return recheck_flash(NULL);
 }
 
-int hal_w2182_cli_bypass(unsigned int step) {
+int hal_w2182_stage(enum hal_w2182_stage stage) {
 	if (!chip_ok)
 		return -ENODEV;
 	if (bypassed)
 		return -EBUSY;
-	const int ret = w2182_seq_cli_bypass(&io, step);
+	const int ret = w2182_seq_stage(&io, stage);
 	const int check = recheck_flash(NULL);
 	return ret < 0 ? ret : check;
+}
+
+int hal_w2182_read_unpolled(uint32_t reg, uint32_t *value) {
+	if (!chip_ok)
+		return -ENODEV;
+	if (bypassed)
+		return -EBUSY;
+	*value = w2182_seq_read_unpolled(&io, reg);
+	return 0;
 }
 
 int hal_w2182_bypass(bool on) {
@@ -249,8 +258,14 @@ int hal_w2182_panel_reset_release(void) {
 	return -ENODEV;
 }
 
-int hal_w2182_cli_bypass(unsigned int step) {
-	(void)step;
+int hal_w2182_stage(enum hal_w2182_stage stage) {
+	(void)stage;
+	return -ENODEV;
+}
+
+int hal_w2182_read_unpolled(uint32_t reg, uint32_t *value) {
+	(void)reg;
+	*value = 0;
 	return -ENODEV;
 }
 

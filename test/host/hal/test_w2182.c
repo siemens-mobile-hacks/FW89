@@ -19,7 +19,7 @@
 static char events[MAX_EVENTS][48];
 static int n_events;
 static uint32_t mmicif[0x100 / 4];
-static uint32_t bus_regs[0x1000 / 4];
+static uint32_t bus_regs[0x2400 / 4];
 static uint32_t bus_cmd;
 static int bus_state; /* 0 idle, 1 command latched (write expects data) */
 static uint32_t chip_id = HAL_W2182_CHIP_ID;
@@ -170,6 +170,12 @@ static void reset(void) {
 	bus_regs[0x028 / 4] = 0x00002380;
 	bus_regs[0x018 / 4] = 0x31882900;
 	bus_regs[0x024 / 4] = 0x00038220;
+	bus_regs[0x19C / 4] = 0x0FFF0000;
+	bus_regs[0x1C4 / 4] = 0x0000000F;
+	bus_regs[0x03C / 4] = 0x08000080;
+	bus_regs[0x1DA4 / 4] = 0x07800183;
+	bus_regs[0x1DA8 / 4] = 0x07000183;
+	bus_regs[0x23E8 / 4] = 0x00000003;
 }
 
 static void expect_writes(const char *const *want, int n) {
@@ -466,18 +472,49 @@ static void test_panel_reset_release(void) {
 	expect_writes(want, 3);
 }
 
-/* Facts 20, 21 and 41, on fact 36's reset values. */
-static void test_cli_bypass(void) {
-	static const char *const want[] = {"w 028 = 32002083", "w 018 = 3d882000", "w 024 = 08038220",
-	        "i 05 = 11", "w 7c0 = 00000019", "w 058 = 00000200", "w 7c0 = 00000079"};
+/* Facts 44-46: the stock's writes in its order, on fact 36's reset values (the stock trace's
+ * results). */
+static void test_stages(void) {
+	static const char *const port[] = {"w 400 = 00000003", "w 404 = 00808080",
+	        "w 408 = 00f000ff", "w 40c = 0003ff00", "w 410 = 00a160f1", "w 414 = 000b40f1",
+	        "w 418 = 00000000"};
+	static const char *const setup[] = {"w 144 = 00000000", "w 058 = 00000000",
+	        "w 1a4 = 00007800", "w 23e8 = 00000401", "w 158 = 00000244", "w 20a8 = 1fff1fff",
+	        "w 5c4 = 000c0000", "w 107c = 00000001", "w 127c = 00000001", "w 03c = 08000000",
+	        "w 1c4 = 0000000c", "w 1da4 = 00800183", "w 1da8 = 00000183", "w 19c = 1ffd1003",
+	        "w 19c = 3fdd3033", "w 19c = 7ddd7333", "w 058 = 00000200"};
+	static const char *const r7c0[] = {"w 7c0 = 00000019", "w 7c0 = 00000079"};
+	static const char *const clk[] = {"w 028 = 32002083", "w 018 = 3d882000", "w 024 = 08038220",
+	        "i 05 = 11"};
 
 	reset();
-	CHECK_INT(w2182_seq_cli_bypass(&io, 1), 0);
-	expect_writes(want, 5);
+	CHECK_INT(w2182_seq_stage(&io, HAL_W2182_STAGE_PORT), 0);
+	expect_writes(port, 7);
 	reset();
-	CHECK_INT(w2182_seq_cli_bypass(&io, 2), 0);
-	expect_writes(want, 7);
-	CHECK_INT(w2182_seq_cli_bypass(&io, 3), -EINVAL);
+	CHECK_INT(w2182_seq_stage(&io, HAL_W2182_STAGE_SETUP), 0);
+	expect_writes(setup, 17);
+	reset();
+	CHECK_INT(w2182_seq_stage(&io, HAL_W2182_STAGE_7C0), 0);
+	expect_writes(r7c0, 2);
+	reset();
+	CHECK_INT(w2182_seq_stage(&io, HAL_W2182_STAGE_CLK28), 0);
+	CHECK_INT(w2182_seq_stage(&io, HAL_W2182_STAGE_CLK18), 0);
+	CHECK_INT(w2182_seq_stage(&io, HAL_W2182_STAGE_CLK24), 0);
+	CHECK_INT(w2182_seq_stage(&io, HAL_W2182_STAGE_IDX5), 0);
+	expect_writes(clk, 4);
+	CHECK_INT(w2182_seq_stage(&io, 0), -EINVAL);
+	CHECK_INT(w2182_seq_stage(&io, 8), -EINVAL);
+	reset();
+	never_ready = true;
+	CHECK_INT(w2182_seq_stage(&io, HAL_W2182_STAGE_7C0), -ETIMEDOUT);
+}
+
+/* Fact 46: no wait for the ready bit. */
+static void test_read_unpolled(void) {
+	reset();
+	never_ready = true;
+	bus_regs[0x41C / 4] = 0x02080000;
+	CHECK_INT((int)w2182_seq_read_unpolled(&io, 0x41C), 0x02080000);
 }
 
 /* Fact 40: the stock's switch into the panel session and back (v40 A02AEF98, A043530C, A02AEDC0).
@@ -530,7 +567,8 @@ int main(void) {
 	test_hold_flash_off();
 	test_panel_detect();
 	test_panel_reset_release();
-	test_cli_bypass();
+	test_stages();
+	test_read_unpolled();
 	test_bypass();
 	test_allow_list();
 	return check_result("test_w2182");

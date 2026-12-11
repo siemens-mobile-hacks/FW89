@@ -257,23 +257,106 @@ void w2182_seq_panel_reset_release(const struct w2182_io *io) {
 	(void)update(io, 0x470, PANEL_RESET_BIT, 0);
 }
 
-int w2182_seq_cli_bypass(const struct w2182_io *io, unsigned int step) {
-	int ret;
+/*
+ * The stock's writes between the strap and its panel session, in its order, as stages the probe
+ * payload can try one by one (doc/hw/w2182.md facts 44-46).
+ */
+enum { OP_WRITE, OP_UPDATE, OP_INDEX };
 
-	if (step < 1 || step > 2)
+struct stage_op {
+	uint8_t kind;
+	uint16_t reg;
+	uint32_t clear;
+	uint32_t set;
+};
+
+#define WR(reg, v)       {OP_WRITE, reg, 0, v}
+#define UPD(reg, c, s)   {OP_UPDATE, reg, c, s}
+#define IDX(index, v)    {OP_INDEX, index, 0, v}
+
+/* The display port's registers (A0354438-A0354498). */
+static const struct stage_op stage_port[] = {
+        WR(0x400, 0x00000003),
+        WR(0x404, 0x00808080),
+        WR(0x408, 0x00F000FF),
+        WR(0x40C, 0x0003FF00),
+        WR(0x410, 0x00A160F1),
+        WR(0x414, 0x000B40F1),
+        WR(0x418, 0x00000000),
+};
+
+/* The first session after the strap up to the clock registers (A0389A64-A0389C44, A03AE3AC-
+ * A03AE4D0), then 0x58 bit 9 of the second (A0355F04). */
+static const struct stage_op stage_setup[] = {
+        WR(0x144, 0),
+        WR(0x058, 0),
+        WR(0x1A4, 0x00007800),
+        UPD(0x23E8, 0x00000302, 0x00000400),
+        WR(0x158, 0x00000244),
+        WR(0x20A8, 0x1FFF1FFF),
+        WR(0x5C4, 0x000C0000),
+        WR(0x107C, 1),
+        WR(0x127C, 1),
+        UPD(0x03C, 0x00000080, 0),
+        UPD(0x1C4, 0x00000003, 0),
+        UPD(0x1DA4, 0x0703F000, 0x00800000),
+        UPD(0x1DA8, 0x0703F000, 0),
+        UPD(0x19C, 0x100F100F, 0x100D1003),
+        UPD(0x19C, 0x20F020F0, 0x20D02030),
+        UPD(0x19C, 0x4F004F00, 0x4D004300),
+        UPD(0x058, 0, 0x00000200),
+};
+
+/* Init bypass's 0x7C0 (A03A9EE0), then the second session's bits (A0355F04). */
+static const struct stage_op stage_7c0[] = {
+        UPD(0x7C0, 0x0003007E, 0x00000019),
+        UPD(0x7C0, 0, 0x00000060),
+};
+
+/* Fact 20's writes, each on its own (A03A9B30, A03A9B74, A03A9BA0, A00A38D8). */
+static const struct stage_op stage_clk28[] = {UPD(0x028, 0x00000300, 0x32000083)};
+static const struct stage_op stage_clk18[] = {UPD(0x018, 0x00000B00, 0x0C000000)};
+static const struct stage_op stage_clk24[] = {UPD(0x024, 0, 0x08000000)};
+static const struct stage_op stage_idx5[] = {IDX(5, 0x11)};
+
+#define STAGE(t) {t, sizeof(t) / sizeof(t[0])}
+static const struct {
+	const struct stage_op *ops;
+	size_t n;
+} stages[] = {
+        [HAL_W2182_STAGE_PORT] = STAGE(stage_port),
+        [HAL_W2182_STAGE_SETUP] = STAGE(stage_setup),
+        [HAL_W2182_STAGE_7C0] = STAGE(stage_7c0),
+        [HAL_W2182_STAGE_CLK28] = STAGE(stage_clk28),
+        [HAL_W2182_STAGE_CLK18] = STAGE(stage_clk18),
+        [HAL_W2182_STAGE_CLK24] = STAGE(stage_clk24),
+        [HAL_W2182_STAGE_IDX5] = STAGE(stage_idx5),
+};
+
+int w2182_seq_stage(const struct w2182_io *io, unsigned int stage) {
+	if (stage >= sizeof(stages) / sizeof(stages[0]) || !stages[stage].ops)
 		return -EINVAL;
-	if ((ret = update(io, 0x028, 0x00000300u, 0x32000083u)) < 0 ||
-	        (ret = update(io, 0x018, 0x00000B00u, 0x0C000000u)) < 0 ||
-	        (ret = update(io, 0x024, 0, 0x08000000u)) < 0)
-		return ret;
-	index_write(io, 5, 0x11);
-	if ((ret = update(io, 0x7C0, 0x0003007Eu, 0x19u)) < 0)
-		return ret;
-	if (step == 2) {
-		if ((ret = update(io, 0x058, 0, 0x200u)) < 0 || (ret = update(io, 0x7C0, 0, 0x60u)) < 0)
+	for (size_t i = 0; i < stages[stage].n; i++) {
+		const struct stage_op *op = &stages[stage].ops[i];
+		int ret = 0;
+
+		if (op->kind == OP_WRITE)
+			w2182_seq_write(io, op->reg, op->set);
+		else if (op->kind == OP_INDEX)
+			index_write(io, op->reg, (uint8_t)op->set);
+		else
+			ret = update(io, op->reg, op->clear, op->set);
+		if (ret < 0)
 			return ret;
 	}
 	return 0;
+}
+
+/* The S75 stock's own read: no wait for the ready bit (its flag at cfg+0x132D0 is 1, A03F1934). */
+uint32_t w2182_seq_read_unpolled(const struct w2182_io *io, uint32_t reg) {
+	io->bus_write16(W2182_BUS_STATUS_ATI, 0);
+	io->bus_write32(W2182_BUS_DATA, W2182_BUS_REG_CMD + reg);
+	return io->bus_read32(W2182_BUS_DATA);
 }
 
 /* DIF pin table A043530C: the DIF's own functions, as the stock sets them around a panel session.

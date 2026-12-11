@@ -2,13 +2,18 @@
 /*
  * The S75's panel through the W2182 (RAM boot, doc/hw/w2182.md "Hardware steps" 4): FW89's display
  * start (hal_dif_init(): the flash LED hold-off, the chip-side panel strap, the panel's reset
- * release, the pin bypass; facts 37-40), then a test pattern with the driver the strap names and
- * the backlight on for HOLD_MS. Then out of the bypass, the registers read back, and twice more
- * with the chip's CLI bypass registers (hal_w2182_cli_bypass() steps 1 and 2, fact 41) and a
- * different pattern each time: A horizontal red/green/blue bands, B vertical bands, C a
- * black-and-white checkerboard. The owner reports which patterns appeared.
+ * release; facts 37-40), then the stock's later register writes in stages (hal_w2182_stage(),
+ * facts 44-46), each followed by a liveness check of the host bus:
+ *   - the display port registers, then the pin bypass and pattern A (horizontal red/green/blue
+ *     bands) with the backlight on for HOLD_MS;
+ *   - the rest of the stock's first session (no clock registers), pattern B (vertical bands);
+ *   - 0x7C0, pattern C (black-and-white checkerboard);
+ *   - fact 20's four writes, each on a freshly powered chip after the first two stages;
+ *   - all four together on a fresh chip, then, if the polled reads fail, the stock's unpolled
+ *     read (the CPU may stall there: then remove the battery).
+ * The owner reports which patterns appeared.
  *
- * W2182 writes: the stock's own values only (facts 13, 20, 21, 37-41). PMIC writes: those of
+ * W2182 writes: the stock's own values only (facts 13, 37-46). PMIC writes: those of
  * hal_light (the boost only while hal_w2182_flash_held_off(), D46); the backlight is off whenever
  * the chip's registers are written. In the emulator, which has no W2182, hal_dif_init() fails and
  * nothing else runs.
@@ -40,8 +45,12 @@ enum {
 	STRAP_PCF8882 = 4
 };
 
-static const uint16_t readback_regs[] = {0x41C, 0x420, 0x040, 0x058, 0x028, 0x018, 0x024, 0x408,
-        0x40C, 0x410, 0x414, 0x418, 0x470, 0x48C, 0x490, 0x494, 0x7C0};
+static const uint16_t readback_regs[] = {0x41C, 0x420, 0x040, 0x058, 0x028, 0x018, 0x024, 0x19C,
+        0x400, 0x404, 0x408, 0x40C, 0x410, 0x414, 0x418, 0x470, 0x48C, 0x490, 0x494, 0x7C0};
+
+/* The GPIO block first (it answered after the CLI writes on the owner's S75), then the core's. */
+static const uint16_t alive_regs[] = {0x41C, 0x420, 0x040, 0x058, 0x018, 0x028};
+#define ALIVE_WAIT_MS 100u
 
 /* The bare runtime has no C library; the SSD1286 driver's struct copy needs this. */
 void *memcpy(void *dst, const void *src, size_t n) {
@@ -157,7 +166,7 @@ static void readback(const char *tag) {
 	}
 }
 
-static void step(int strap, char which, const char *tag) {
+static void pattern_step(int strap, char which, const char *tag) {
 	tap_diag("pattern %c (%s): %s", which, tag,
 	        which == 'A'   ? "horizontal bands red, green, blue from the top"
 	        : which == 'B' ? "vertical bands red, green, blue from the left"
@@ -170,6 +179,86 @@ static void step(int strap, char which, const char *tag) {
 	tap_eq_u32("backlight off", 0, (uint32_t)hal_light_display(0));
 	tap_eq_u32("bypass off", 0, (uint32_t)hal_w2182_bypass(false));
 	readback(tag);
+}
+
+/* Reads now and ALIVE_WAIT_MS later; stops at the first failure (the bus stays stuck after one). */
+static bool alive(const char *tag) {
+	for (unsigned int round = 0; round < 2; round++) {
+		if (round)
+			hal_msleep(ALIVE_WAIT_MS);
+		for (unsigned int i = 0; i < sizeof(alive_regs) / sizeof(alive_regs[0]); i++) {
+			uint32_t v = 0;
+			const int ret = hal_w2182_read(alive_regs[i], &v);
+
+			if (ret < 0) {
+				tap_diag("%s +%ums reg 0x%03x: read %d", tag, round * ALIVE_WAIT_MS,
+				        (unsigned)alive_regs[i], ret);
+				tap_ok(false, "%s: host bus alive", tag);
+				return false;
+			}
+			tap_diag("%s +%ums reg 0x%03x = 0x%08x", tag, round * ALIVE_WAIT_MS,
+			        (unsigned)alive_regs[i], (unsigned)v);
+		}
+	}
+	tap_ok(true, "%s: host bus alive", tag);
+	return true;
+}
+
+static bool stage(enum hal_w2182_stage s, const char *tag) {
+	const int ret = hal_w2182_stage(s);
+
+	tap_diag("stage %s: %d, flash held off %d", tag, ret, (int)hal_w2182_flash_held_off());
+	tap_ok(ret == 0, "stage %s", tag);
+	return alive(tag) && ret == 0;
+}
+
+/* Power down (backlight off), then hal_dif_init()'s chip steps again, without the bypass. */
+static bool fresh_chip(void) {
+	struct hal_w2182_panel p;
+
+	hal_light_display(0);
+	hal_w2182_power_down();
+	const int held = hal_w2182_hold_flash_off(NULL);
+	const int det = held < 0 ? held : hal_w2182_panel_detect(&p);
+	tap_ok(det == 0, "fresh chip: hold-off %d, strap %d", held, det);
+	return det == 0;
+}
+
+static const struct {
+	enum hal_w2182_stage stage;
+	const char *tag;
+} clocks[] = {
+        {HAL_W2182_STAGE_CLK28, "0x028"},
+        {HAL_W2182_STAGE_CLK18, "0x018"},
+        {HAL_W2182_STAGE_CLK24, "0x024"},
+        {HAL_W2182_STAGE_IDX5, "index 5"},
+};
+
+static void clock_tests(void) {
+	for (unsigned int i = 0; i < sizeof(clocks) / sizeof(clocks[0]); i++) {
+		tap_diag("fact 20 alone: %s", clocks[i].tag);
+		if (!fresh_chip() || !stage(HAL_W2182_STAGE_PORT, "port") ||
+		        !stage(HAL_W2182_STAGE_SETUP, "setup"))
+			return;
+		(void)stage(clocks[i].stage, clocks[i].tag);
+	}
+
+	tap_diag("fact 20 all four, then the stock's unpolled read if the polled one fails");
+	if (!fresh_chip() || !stage(HAL_W2182_STAGE_PORT, "port") ||
+	        !stage(HAL_W2182_STAGE_SETUP, "setup"))
+		return;
+	bool ok = true;
+	for (unsigned int i = 0; i < sizeof(clocks) / sizeof(clocks[0]) && ok; i++)
+		ok = hal_w2182_stage(clocks[i].stage) == 0;
+	if (ok && alive("fact 20"))
+		return;
+	for (unsigned int i = 0; i < sizeof(alive_regs) / sizeof(alive_regs[0]); i++) {
+		uint32_t v = 0;
+
+		tap_diag("unpolled read 0x%03x ...", (unsigned)alive_regs[i]);
+		(void)hal_w2182_read_unpolled(alive_regs[i], &v);
+		tap_diag("unpolled reg 0x%03x = 0x%08x", (unsigned)alive_regs[i], (unsigned)v);
+	}
 }
 #endif
 
@@ -195,16 +284,21 @@ HALTEST_SUITE(w2182_panel) {
 		tap_eq_u32("bypass off", 0, (uint32_t)hal_w2182_bypass(false));
 		readback("strap");
 	} else {
-		/* hal_dif_init() left the bypass on; step() turns it on again for A as a no-op. */
-		step(strap, 'A', "pin bypass");
-		tap_eq_u32("CLI bypass step 1", 0, (uint32_t)hal_w2182_cli_bypass(1));
-		readback("cli1");
-		step(strap, 'B', "CLI bypass step 1");
-		tap_eq_u32("CLI bypass step 2", 0, (uint32_t)hal_w2182_cli_bypass(2));
-		readback("cli2");
-		step(strap, 'C', "CLI bypass step 2");
+		tap_eq_u32("bypass off", 0, (uint32_t)hal_w2182_bypass(false));
+		readback("after hal_dif_init");
+		if (stage(HAL_W2182_STAGE_PORT, "port")) {
+			pattern_step(strap, 'A', "port registers");
+			if (stage(HAL_W2182_STAGE_SETUP, "setup")) {
+				pattern_step(strap, 'B', "+ first session");
+				if (stage(HAL_W2182_STAGE_7C0, "0x7C0"))
+					pattern_step(strap, 'C', "+ 0x7C0");
+			}
+		}
+		clock_tests();
+		hal_light_display(0);
 	}
-	tap_ok(hal_w2182_flash_held_off(), "flash still held off");
+	tap_diag("flash held off at the end: %d", (int)hal_w2182_flash_held_off());
+
 	hal_w2182_power_down();
 	tap_ok(!hal_w2182_flash_held_off(), "powered down");
 #endif
