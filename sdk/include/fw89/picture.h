@@ -1,0 +1,78 @@
+/* SPDX-License-Identifier: MIT */
+/*
+ * Picture files (the Pictures viewer; doc/mediad.md, "Pictures"): JPEG (baseline and
+ * progressive), PNG, GIF (animated), WebP (lossy and lossless, not animated), BMP, WBMP, TGA,
+ * PNM (P5, P6) and ICO, decoded into an RGB565 copy no larger than a box.
+ *
+ * Unlike the rest of the SDK, nothing here is for the UI thread: a large picture takes seconds.
+ * Call it from the app's own thread (pthreads) and hand the result to the UI thread.
+ *
+ * Errors are negative errno values: -ENOENT, -EIO, -EINVAL (not a picture), -EBADMSG (damaged or
+ * cut short), -ENOTSUP (a kind of the format that isn't decoded: arithmetic-coded JPEG, animated
+ * WebP, PNM P1-P4, RLE BMP), -EFBIG (too large to decode), -ENOMEM (no room in memory now),
+ * -ECANCELED.
+ */
+#pragma once
+
+#include <stdbool.h>
+#include <stdint.h>
+
+enum fw89_picture_format {
+	FW89_PICTURE_UNKNOWN,
+	FW89_PICTURE_JPEG,
+	FW89_PICTURE_PNG,
+	FW89_PICTURE_GIF,
+	FW89_PICTURE_WEBP,
+	FW89_PICTURE_BMP,
+	FW89_PICTURE_WBMP,
+	FW89_PICTURE_TGA,
+	FW89_PICTURE_PNM,
+	FW89_PICTURE_ICO,
+};
+
+#define FW89_PICTURE_ANIMATED    0x01
+#define FW89_PICTURE_PROGRESSIVE 0x02
+#define FW89_PICTURE_INTERLACED  0x04
+#define FW89_PICTURE_ALPHA       0x08 /* may be transparent */
+#define FW89_PICTURE_LOSSLESS    0x10 /* WebP */
+#define FW89_PICTURE_UNSUPPORTED 0x20 /* fw89_picture_open refuses it with -ENOTSUP */
+
+struct fw89_picture_info {
+	uint8_t format; /* enum fw89_picture_format */
+	uint8_t flags;  /* FW89_PICTURE_* */
+	uint8_t turns;  /* a JPEG's Exif orientation: quarter turns clockwise to show it upright */
+	uint16_t frames;
+	uint32_t w, h;
+};
+
+/* The name ends in one of the formats' extensions (.jpg, .png, .webp, ...; any case). */
+bool fw89_picture_name(const char *name);
+/* What the file at path is, from its contents. */
+int fw89_picture_probe(const char *path, struct fw89_picture_info *info);
+/* The format's name for people: "JPEG", "PNG", ... */
+const char *fw89_picture_format_name(int format);
+
+struct fw89_picture_opts {
+	/* The copy fits in max_w x max_h, keeping the aspect; a smaller picture keeps its size. */
+	uint32_t max_w, max_h;
+	uint32_t bg; /* 0xRRGGBB under transparent pixels */
+	/* Called on the decoding thread with how far it is, 0-1000; false cancels. May be NULL. */
+	bool (*progress)(void *ctx, unsigned permille);
+	void *ctx;
+};
+
+struct fw89_picture {
+	struct fw89_picture_info info;
+	uint16_t *px; /* w x h RGB565 */
+	uint32_t w, h;
+	uint32_t delay_ms; /* an animation's frame: how long it shows */
+	uint32_t frame;    /* its number, from 0 */
+};
+
+/* Decodes the first frame. *out is NULL on errors. */
+int fw89_picture_open(
+        const char *path, const struct fw89_picture_opts *o, struct fw89_picture **out);
+/* An animation's next frame into px (the first again after the last); 0 or an error. Nothing for
+   a still picture. */
+int fw89_picture_next(struct fw89_picture *p);
+void fw89_picture_close(struct fw89_picture *p);

@@ -49,7 +49,7 @@ static void clear_record(fw89_screen *s) {
 	s->sk_icon = FW89_ICON_NONE;
 	s->body = UI_BODY_NONE;
 	s->title_data = false;
-	s->wall = s->noclock = s->full = false;
+	s->wall = s->noclock = s->full = s->nopad = false;
 	ui_panel_free(s);
 }
 

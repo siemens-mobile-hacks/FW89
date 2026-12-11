@@ -233,8 +233,8 @@ static void test_audio(void) {
 	CHECK_INT(pb.volume, 4);
 	CHECK_INT(fw89_audio_open("/card/a.mp3", 0, true), -ENOSYS);
 	CHECK_INT(fw89_audio_set_eq(FW89_EQ_COUNT), -ERANGE);
-	CHECK_INT(fw89_api_version(), 0x0011);
-	CHECK_INT(FW89_API_VERSION, (0 << 8) | 17);
+	CHECK_INT(fw89_api_version(), 0x0012);
+	CHECK_INT(FW89_API_VERSION, (0 << 8) | 18);
 }
 
 /* No mediad and no index: everything is empty or -ENOSYS, nothing crashes. */

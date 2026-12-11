@@ -40,7 +40,7 @@ endif()
 # the firmware builds them, and the RTC's state (platform/rtc.h: the runner's).
 add_subdirectory("${FW89_ROOT}/third_party/tls" "${CMAKE_CURRENT_BINARY_DIR}/mbedtls")
 fw89_tls_roots(FW89_TLS_ROOTS_C)
-set(ui_link fw89_text fw89_settings fw89_safefile fw89_path fw89_bus fw89_audiod fw89_mediad
+set(ui_link fw89_text fw89_settings fw89_safefile fw89_path fw89_bus fw89_audiod fw89_mediad fw89_picture
 	fw89_mbedtls Threads::Threads)
 # The SDK's Java calls (sdk/src/java.c) read javad's frame and output buffers directly; the
 # runner stands in for the panel (display_get_info).
@@ -52,6 +52,7 @@ set(ui_srcs_extra "${FW89_ROOT}/services/init/src/httpd.c"
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table.c" uidemo hello)
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_settings.c" settings about)
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_browser.c" browser)
+fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_pictures.c" pictures)
 file(GLOB sdk_srcs "${FW89_ROOT}/sdk/src/*.c")
 
 foreach(board el71 s75)
@@ -183,12 +184,33 @@ foreach(board el71 s75)
 		--httpd-tls $<IF:$<STREQUAL:${board},el71>,18445,18446> --out
 		"${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix browser-
 		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
+	# The picture viewer (apps/pictures) on the pictures in test/ui/pictures ("{root}").
+	set(pname ui_pictures_${board})
+	add_executable(${pname} runner.c ${FW89_UI_SOURCES} ${sdk_srcs}
+		"${FW89_ROOT}/apps/pictures/pictures.c" ${ui_srcs_extra}
+		"${CMAKE_CURRENT_BINARY_DIR}/apps_table_pictures.c" "${gen}/ui_tokens.h")
+	add_dependencies(${pname} fw89_build_info_${board})
+	set_target_properties(${pname} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+	target_include_directories(${pname} PRIVATE ${dirs})
+	target_compile_definitions(${pname} PRIVATE _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE)
+	target_compile_options(${pname} PRIVATE -g -O1 ${UI_WARNINGS} ${UI_SANITIZE})
+	target_link_options(${pname} PRIVATE ${UI_SANITIZE})
+	target_link_libraries(${pname} PRIVATE ui_host_assets_${board} ui_host_lvgl ui_host_png
+		${ui_link})
+	add_test(NAME ui.pictures.${board} COMMAND ${pname} --walk "${FW89_ROOT}/test/ui/pictures.walk"
+		--root "${FW89_ROOT}" --out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix pictures-
+		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
+	# The Info screen shows the pictures' dates: fixed ones after a checkout.
+	set_tests_properties(ui.pictures.${board} PROPERTIES FIXTURES_REQUIRED ui_pictures_mtime)
 	set_tests_properties(ui.walk.${board} ui.hello.${board} ui.idle.${board} ui.calls.${board}
 	                     ui.settings.${board} ui.browser.${board} ui.browser_https.${board}
-	                     ui.browser_clock.${board}
+	                     ui.browser_clock.${board} ui.pictures.${board}
 		PROPERTIES ENVIRONMENT
 		"ASAN_OPTIONS=detect_leaks=0:exitcode=99;UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:exitcode=98")
 endforeach()
+add_test(NAME ui.pictures.touch
+	COMMAND "${FW89_PYTHON}" -B "${FW89_ROOT}/test/ui/pictures/make.py" --touch)
+set_tests_properties(ui.pictures.touch PROPERTIES FIXTURES_SETUP ui_pictures_mtime)
 
 # No blended text or icon pixels on the S75's pixel fonts (D35).
 add_executable(ui_noblend_s75 noblend.c "${CMAKE_CURRENT_BINARY_DIR}/gen-s75/ui_tokens.h")

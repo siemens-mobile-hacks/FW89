@@ -71,16 +71,18 @@ int fw89_ui_size(int size);
 #define FW89_SCREEN_NO_CLOCK  0x02 /* no clock in the status bar (the screen shows a big one) */
 #define FW89_SCREEN_FULLSCREEN 0x04 /* no status bar, no title, no softkeys: the body is the screen (a
                                        MIDlet's pixels, fw89/java.h); the End key still goes back */
+#define FW89_SCREEN_NO_PAD 0x08 /* the bars stay, the body has no padding: an image of the
+                                   screen's width and the height between the bars fills it */
 
 /* Called from build. */
 void fw89_screen_style(fw89_screen *s, unsigned flags);
 
 /*
- * Sets the wallpaper to a JPEG or PNG picture (on /card or /data), or back to the theme's with
- * NULL. The picture is fitted to the screen (centre-cropped, scaled) now and kept in /data, so
- * it may be removed afterwards; this takes a moment for a large picture. 0, or -ENOENT,
- * -EINVAL (not a JPEG or PNG), -EFBIG (over 800 x 800 for a PNG, or 4 MiB), -ENOMEM, -EIO, or the
- * error of the save.
+ * Sets the wallpaper to a picture (on /card or /data; any format of fw89/picture.h), or back to
+ * the theme's with NULL. The picture is fitted to the screen (centre-cropped, scaled) now and
+ * kept in /data, so it may be removed afterwards; this takes a moment for a large picture. 0, or
+ * -ENOENT, -EINVAL (not a picture it can decode), -EFBIG (past fw89/picture.h's limits),
+ * -ENOMEM, -EIO, or the error of the save.
  */
 int fw89_wallpaper_set(const char *path);
 

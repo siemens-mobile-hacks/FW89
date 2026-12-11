@@ -65,6 +65,7 @@ void fw89_screen_style(fw89_screen *s, unsigned flags) {
 	s->wall = flags & FW89_SCREEN_WALLPAPER;
 	s->noclock = flags & FW89_SCREEN_NO_CLOCK;
 	s->full = flags & FW89_SCREEN_FULLSCREEN;
+	s->nopad = flags & FW89_SCREEN_NO_PAD;
 }
 
 void fw89_hud(unsigned level, unsigned max) {

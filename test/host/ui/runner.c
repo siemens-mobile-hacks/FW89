@@ -5,12 +5,13 @@
  * (test/ui/<name>.walk, shared with the emulator walk test/emu/uidemo.py) drives the keys.
  *
  *   ui_host_<board> --walk FILE --out DIR [--goldens DIR] [--prefix P] [--update]
- *              [--httpd PORT | --httpd-tls PORT] [--rtc not-set]
+ *              [--root DIR] [--httpd PORT | --httpd-tls PORT] [--rtc not-set]
  *
  * --httpd PORT serves the phone's test page (services/init/src/httpd.c) on the loopback port
  * for the walk (a fixed one: it is in the screenshots): "{httpd}" in a line becomes
  * "127.0.0.1:<port>". --httpd-tls PORT is the same server with --tls (httpd_tls.c: Mbed TLS
  * and the test certificate), for the browser's https://: "{https}" becomes "127.0.0.1:<port>".
+ * --root DIR: "{root}" in a line becomes DIR (the source tree, for the walks' pictures).
  * --rtc not-set makes the RTC report a clock that never was set, as a phone without its time
  * does at start (the TLS client refuses then: the "clock not set" screen).
  *
@@ -333,7 +334,7 @@ static void fail(const char *walk, int lineno, const char *what) {
 }
 
 int main(int argc, char *argv[]) {
-	const char *walk = NULL, *out = NULL, *goldens = NULL, *prefix = "";
+	const char *walk = NULL, *out = NULL, *goldens = NULL, *prefix = "", *root = NULL;
 	bool update = false, tls = false;
 	unsigned httpd_port = 0;
 	for (int i = 1; i < argc; i++) {
@@ -345,6 +346,8 @@ int main(int argc, char *argv[]) {
 			goldens = argv[++i];
 		else if (!strcmp(argv[i], "--prefix") && i + 1 < argc)
 			prefix = argv[++i];
+		else if (!strcmp(argv[i], "--root") && i + 1 < argc)
+			root = argv[++i];
 		else if (!strcmp(argv[i], "--update"))
 			update = true;
 		else if ((!strcmp(argv[i], "--httpd") || !strcmp(argv[i], "--httpd-tls")) &&
@@ -359,7 +362,7 @@ int main(int argc, char *argv[]) {
 			rtc = RTC_STATE_NOT_SET;
 		else {
 			fprintf(stderr,
-			        "usage: %s --walk FILE --out DIR [--goldens DIR] [--prefix P] [--update] "
+			        "usage: %s --walk FILE --out DIR [--goldens DIR] [--prefix P] [--root DIR] [--update] "
 			        "[--httpd PORT | --httpd-tls PORT] [--rtc not-set]\n",
 			        argv[0]);
 			return 2;
@@ -410,6 +413,11 @@ int main(int argc, char *argv[]) {
 			continue;
 		if (hash)
 			*hash = '\0';
+		for (char *at; root && (at = strstr(line, "{root}"));) {
+			char tail[256];
+			snprintf(tail, sizeof(tail), "%s", at + 6);
+			snprintf(at, sizeof(line) - (size_t)(at - line), "%s%s", root, tail);
+		}
 		if (httpd_port) {
 			char *at;
 			const char *mark = tls ? "{https}" : "{httpd}";

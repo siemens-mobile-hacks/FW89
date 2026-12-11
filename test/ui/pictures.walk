@@ -1,0 +1,49 @@
+# SPDX-License-Identifier: MIT
+#
+# The picture viewer (apps/pictures) on the pictures of test/ui/pictures (make.py): the host
+# golden test (ctest ui.pictures.<board>, "{root}" the source tree) opens them as Files does,
+# with the app's console command "ui pictures open PATH"; test/emu/pictures_test.py opens them
+# from Files on the card. Its folder: dots.png, landscape.jpg, spinner.gif, zz-broken.png.
+# "wait" lets the decoding thread run (a fifth of it in real time).
+cfg noanim=1 hold=1 clock=14:41 date=2026-12-06 lang=en theme=dark
+status batt=76 card=1 play=none charging=0 locked=0
+expect home
+ui pictures open {root}/test/ui/pictures/landscape.jpg
+await pictures/picture
+wait 1000
+shot landscape                                     # fitted between the bars, 2/4
+key hash                                           # zoom in: 100 %
+wait 1000
+shot zoom
+key right                                          # zoomed: the joystick pans
+key down
+shot pan
+key star                                           # back to fit
+key 0                                              # a quarter turn
+wait 500
+shot rotated
+key center                                         # full screen
+wait 500
+shot full
+key center
+wait 500
+key soft_left                                      # Options
+expect pictures/picture+sheet
+shot options
+key soft_right
+key 5                                              # Info
+expect pictures/picture-info
+shot info
+key soft_right
+expect pictures/picture
+key left                                           # previous: the PNG, over white
+wait 1000
+shot dots
+key 1                                              # previous: wraps to the last, cut short
+wait 1000
+shot broken
+key 1                                              # the animation's first frame (2 s each)
+wait 600
+shot spinner
+key soft_right                                     # Back: the app closes
+expect home

@@ -10,7 +10,7 @@
 
 #include <fw89/fw89.h>
 
-#define FW89_API_COUNT 160
+#define FW89_API_COUNT 166
 
 struct fw89_api {
 	unsigned version; /* FW89_API_VERSION */
@@ -175,6 +175,12 @@ struct fw89_api {
 	int (*fw89_java_options_get)(const char *jar, struct fw89_java_options *out);
 	int (*fw89_java_options_set)(const char *jar, const struct fw89_java_options *options);
 	int (*fw89_java_shown)(bool shown);
+	bool (*fw89_picture_name)(const char *name);
+	int (*fw89_picture_probe)(const char *path, struct fw89_picture_info *info);
+	const char *(*fw89_picture_format_name)(int format);
+	int (*fw89_picture_open)(const char *path, const struct fw89_picture_opts *o, struct fw89_picture **out);
+	int (*fw89_picture_next)(struct fw89_picture *p);
+	void (*fw89_picture_close)(struct fw89_picture *p);
 };
 
 /* The firmware's table (sdk/src/api_table.c). */
@@ -342,4 +348,10 @@ struct fw89_api {
 		fw89_java_options_get, \
 		fw89_java_options_set, \
 		fw89_java_shown, \
+		fw89_picture_name, \
+		fw89_picture_probe, \
+		fw89_picture_format_name, \
+		fw89_picture_open, \
+		fw89_picture_next, \
+		fw89_picture_close, \
 	}
