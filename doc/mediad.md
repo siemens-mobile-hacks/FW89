@@ -207,8 +207,8 @@ is duplicated in the image. Code size with `arm-none-eabi-gcc -Os -mcpu=arm926ej
   - Both are written at `mediad_destroy` and by `mediad_save_state`, the glue's job at shutdown
     and on pause. After a restart, `mediad_resume` plays from the saved position.
 - **Power cuts** (D28): every file in the cache directory is replaced through lib/safefile, and
-  `mediad_create` first finishes any rename a cut interrupted. NuttX's `rename()` removes the
-  target before renaming, so a cut can leave only `<file>.tmp`; it is taken when it is whole:
+  `mediad_create` first finishes any rename a cut interrupted. lib/safefile removes the
+  target before renaming (`rename()` never replaces one, D28), so a cut can leave only `<file>.tmp`; it is taken when it is whole:
   `library.idx` must open (`mdx_open`), `thumbs.pack` must have its records up to the end of the
   file, `queue.state` must have the size its queue length gives, and `queue.m3u8` must end with
   the comment line `#FW89-QUEUE-END` (written only in this file; players skip it as a comment).

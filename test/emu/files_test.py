@@ -15,6 +15,9 @@ cut at "@ACTION" lines, which this script does between the pieces:
                 ("fw89 card tree", CRC-32)
   @no-data NAME nothing named NAME is left in /data (a cancelled or failed copy)
   @tree DIR     prints what the phone has in DIR
+  @touch PATH   a new empty file, behind the Files app's back; @rm PATH removes it again
+  @mv FROM TO R fw89 fs mv (rename()) gives R: ok, or the errno it fails with
+  @ls DIR NAME  DIR lists NAME, in that case
 Then the instance is stopped and the card image it wrote is checked on the host (mtools): the
 folder copied back from /data equals the original, the deleted folder is gone, the moved file is
 on the phone only, the new folder is there, and the renamed Cyrillic and CJK files have their
@@ -239,6 +242,19 @@ class Run:
         if op == 'has':
             out = self.cmd(f'card sum {arg}', r'card: (sum [^\n]*|FAIL[^\n]*)\n') or ''
             return 'card: sum' in out or self.fail(where, f'{arg} is not there')
+        if op == 'mv':
+            src, dst, want = arg.split()
+            out = self.cmd(f'fs mv {src} {dst}', r'fs: (mv [^\n]*|FAIL mv -?\d+)\n') or ''
+            got = 'ok' if f'fs: mv {src} ok' in out else (re.findall(r'FAIL mv (-?\d+)', out) or ['?'])[0]
+            return got == want or self.fail(where, f'fs mv {src} {dst}: {got}, want {want}')
+        if op == 'ls':
+            path, name = arg.split(' ', 1)
+            out = self.cmd(f'fs ls {path}', r'fs: (ls done|FAIL[^\n]*)\n') or ''
+            names = re.findall(r'fs: ls (.+) \d+\n', out)
+            return name in names or self.fail(where, f'{path} lists {names}, not {name}')
+        if op in ('touch', 'rm'):
+            out = self.cmd(f'fs {op} {arg}', rf'fs: ({op} [^\n]*|FAIL[^\n]*)\n') or ''
+            return f'fs: {op} ' in out or self.fail(where, f'@{op} {arg}: {out.strip()}')
         if op == 'tree':
             print(f'files_test: {arg}: {self.tree(arg)}')
             return True

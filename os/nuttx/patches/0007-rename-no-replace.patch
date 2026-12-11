@@ -1,0 +1,206 @@
+SPDX-License-Identifier: Apache-2.0
+FW89 patch for NuttX 13.1.1 (third_party/nuttx), applied by tools/fw89.py to the NuttX build
+copy; the submodule stays unmodified (doc/decisions.md D28, doc/development.md "NuttX patches").
+
+fs/vfs, fs/fat: rename() never replaces a name that is taken.
+
+Why: NuttX's rename() of a mount point removed an existing target (unlink, or rmdir of an empty
+directory) before it called the file system's rename. FW89 follows the phones' firmware, which
+refuses a taken name (sieffs 17ef7ff: EEXIST, or EISDIR / ENOTDIR), and its Files app asks for
+another name on EEXIST; callers that mean to replace remove the target first (lib/safefile).
+The removal also lost files: sieffs and FAT find names in any case, so renaming "a.txt" to
+"A.txt" found the file itself as the target and removed it before the rename failed.
+
+- fs/vfs/fs_rename.c (mountptrename): the target is left to the file system's rename; a
+  directory is still never moved into one of its own subdirectories, now checked whether the
+  target exists or not.
+- fs/fat/fs_fat32.c (fat_rename): a new name that finds the old entry itself is a new case of
+  the same name: the entry is written anew under it, as for a free name, and the old one freed.
+
+--- a/fs/vfs/fs_rename.c
++++ b/fs/vfs/fs_rename.c
+@@ -348,150 +348,34 @@
+       goto errout_with_newinode; /* Same name, this is not an error case. */
+     }
+ 
+-  /* Does a directory entry already exist at the 'newrelpath'?  And is it
+-   * not the same directory entry that we are moving?
++  /* FW89: a name that is taken is not removed here: the file system's rename
++   * refuses it (EEXIST, or EISDIR / ENOTDIR), as the phones' own firmware
++   * does, and a caller that means to replace removes it first. The file
++   * systems fold case, so the name may also be the same file in another case,
++   * which only the file system can tell and rename.
+    *
+-   * If the directory entry at the newrelpath is a regular file, then that
+-   * file should be removed first.
+-   *
+-   * If the directory entry at the newrelpath is an empty directory, then it
+-   * can be removed without issue.
+-   *
+-   * If the directory entry at the newrelpath is a non-empty directory,
+-   * then the rename should fail with the error ENOTEMPTY.
++   * A directory is still never moved into one of its own subdirectories.
+    */
+ 
+-#ifdef CONFIG_FS_LINKS
+-  if (oldinode->u.i_mops->lstat != NULL || oldinode->u.i_mops->stat != NULL)
+-#else
+   if (oldinode->u.i_mops->stat != NULL)
+-#endif
+     {
+       struct stat oldbuf;
+-      struct stat newbuf;
+-
+-#ifdef CONFIG_FS_LINKS
+-      /* Use lstat if available to avoid dereferencing symlinks */
+-
+-      if (oldinode->u.i_mops->lstat)
+-        {
+-          ret = oldinode->u.i_mops->lstat(oldinode, oldrelpath, &oldbuf);
+-        }
+-      else
+-#endif
+-        {
+-          ret = oldinode->u.i_mops->stat(oldinode, oldrelpath, &oldbuf);
+-        }
++      size_t oldlen;
+ 
++      ret = oldinode->u.i_mops->stat(oldinode, oldrelpath, &oldbuf);
+       if (ret < 0)
+         {
+           goto errout_with_newinode;
+         }
+ 
+       oldisdir = S_ISDIR(oldbuf.st_mode);
+-
+-#ifdef CONFIG_FS_LINKS
+-      /* Use lstat if available to avoid dereferencing symlinks */
+-
+-      if (oldinode->u.i_mops->lstat)
+-        {
+-          ret = oldinode->u.i_mops->lstat(oldinode, newrelpath, &newbuf);
+-        }
+-      else
+-#endif
+-        {
+-          ret = oldinode->u.i_mops->stat(oldinode, newrelpath, &newbuf);
+-        }
+-
+-      if (ret >= 0)
++      newisdir = oldisdir;
++      oldlen = strlen(oldrelpath);
++      if (oldisdir && strncmp(newrelpath, oldrelpath, oldlen) == 0 &&
++          newrelpath[oldlen] == '/')
+         {
+-          /* If old and new refer to the same file (same st_dev and
+-           * st_ino), POSIX requires rename() to return success without
+-           * doing anything.  Both names must remain intact.
+-           *
+-           * Guard: only trust st_ino when it is non-zero.  Several
+-           * filesystems (tmpfs, littlefs, fat) do not populate st_ino,
+-           * leaving it 0 for every file.  Without this guard, any two
+-           * distinct files would be mistaken for hard links to the same
+-           * inode, causing rename() to skip the actual operation.
+-           */
+-
+-          if (oldbuf.st_ino != 0 &&
+-              oldbuf.st_dev == newbuf.st_dev &&
+-              oldbuf.st_ino == newbuf.st_ino)
+-            {
+-              ret = OK;
+-              goto errout_with_newinode;
+-            }
+-
+-          newisdir = S_ISDIR(newbuf.st_mode);
+-
+-          /* Is the new path a directory? */
+-
+-          if (newisdir)
+-            {
+-              size_t oldlen;
+-
+-              /* It is an error to rename a file to a directory */
+-
+-              if (!oldisdir)
+-                {
+-                  ret = -EISDIR;
+-                  goto errout_with_newinode;
+-                }
+-
+-              /* It is an error to rename a directory into one of its
+-               * own subdirectories (new is below old).
+-               */
+-
+-              oldlen = strlen(oldrelpath);
+-              if (strncmp(newrelpath, oldrelpath, oldlen) == 0 &&
+-                  newrelpath[oldlen] == '/')
+-                {
+-                  ret = -EINVAL;
+-                  goto errout_with_newinode;
+-                }
+-
+-              /* Remove the newrelpath which already exists.
+-               * rmdir will handle the error cases.
+-               */
+-
+-              if (oldinode->u.i_mops->rmdir)
+-                {
+-                  ret = oldinode->u.i_mops->rmdir(oldinode, newrelpath);
+-                  if (ret < 0)
+-                    {
+-                      goto errout_with_newinode;
+-                    }
+-                }
+-            }
+-          else
+-            {
+-              /* No.. newrelpath must refer to a regular file. */
+-
+-              if (oldisdir)
+-                {
+-                  /* It is an error to rename a directory to a file */
+-
+-                  ret = -ENOTDIR;
+-                  goto errout_with_newinode;
+-                }
+-
+-              if (oldinode->u.i_mops->unlink)
+-                {
+-                  /* Attempt to remove the file before doing the rename.
+-                   *
+-                   * NOTE that errors are not handled here.  If we failed
+-                   * to remove the file, then the file system 'rename'
+-                   * method should check that.
+-                   */
+-
+-                  oldinode->u.i_mops->unlink(oldinode, newrelpath);
+-#ifdef CONFIG_FS_NOTIFY
+-                  notify_unlink(newrelpath);
+-#endif
+-                }
+-            }
++          ret = -EINVAL;
++          goto errout_with_newinode;
+         }
+     }
+ 
+--- a/fs/fat/fs_fat32.c
++++ b/fs/fat/fs_fat32.c
+@@ -3756,6 +3756,17 @@
+ 
+   ret = fat_finddirentry(fs, &dirinfo, newrelpath);
+ 
++  /* FW89: names are found whatever their case, so the new name may find the
++   * old entry itself: a new case of the same name. The entry is then written
++   * anew under it as a free name would be, and the old one freed.
++   */
++
++  if (ret == OK && dirinfo.fd_seq.ds_sector == dirseq.ds_sector &&
++      dirinfo.fd_seq.ds_offset == dirseq.ds_offset)
++    {
++      ret = -ENOENT;
++    }
++
+   /* What we expect is -ENOENT mean that the full directory path was
+    * followed but that the object does not exists in the terminal directory.
+    */

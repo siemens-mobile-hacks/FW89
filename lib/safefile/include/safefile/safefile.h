@@ -3,12 +3,13 @@
  * lib/safefile: replacing a file so that a power cut leaves the old version or the new one, and
  * reading it back with recovery (D28).
  *
- * - An update writes <path>.tmp, fsyncs and closes it, and renames it over <path>. Never rewrite a
- *   file on /data in place: NuttX commits an O_TRUNC at once.
- * - NuttX's rename() removes an existing <path> in a step of its own before renaming, so a cut can
- *   leave only the complete <path>.tmp. Every reader therefore calls safefile_recover() (or
- *   safefile_open()) first: when <path> is missing and <path>.tmp passes the caller's check, the
- *   rename is finished; any other <path>.tmp is stale and removed.
+ * - An update writes <path>.tmp, fsyncs and closes it, removes <path> and renames the .tmp to it.
+ *   Never rewrite a file on /data in place: NuttX commits an O_TRUNC at once.
+ * - FW89's rename() never replaces a taken name (NuttX patch 0007, D28), so <path> is removed in a
+ *   step of its own first, and a cut can leave only the complete <path>.tmp. Every reader
+ *   therefore calls safefile_recover() (or safefile_open()) first: when <path> is missing and
+ *   <path>.tmp passes the caller's check, the rename is finished; any other <path>.tmp is stale
+ *   and removed.
  * - The check must reject a .tmp whose writing was cut (a header with the size, a checksum, an end
  *   marker): a .tmp without its <path> can also be a first write that never completed.
  * - Updates and recovery of one file must not run at the same time; the caller serialises them.
@@ -52,9 +53,10 @@ int safefile_begin(struct safefile *f, const char *path);
 int safefile_write(struct safefile *f, const void *data, size_t n);
 
 /*
- * Fsyncs and closes <path>.tmp and renames it over path. On an error the .tmp is removed and path
- * keeps the old version. When the rename failed after removing path, it is tried once more; if
- * that fails too, the error is returned and the complete .tmp stays for safefile_recover().
+ * Fsyncs and closes <path>.tmp, removes path and renames the .tmp to it. On an error before path
+ * is removed the .tmp is removed and path keeps the old version. When the rename failed after
+ * that, it is tried once more; if that fails too, the error is returned and the complete .tmp
+ * stays for safefile_recover().
  */
 int safefile_commit(struct safefile *f);
 

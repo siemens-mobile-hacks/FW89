@@ -65,9 +65,8 @@ int __wrap_rename(const char *from, const char *to) {
 	if (stat(from, &st) < 0)
 		return -1;
 	if (stat(to, &st) == 0) {
-		if (step())
-			return -1;
-		__real_unlink(to);
+		errno = EEXIST;
+		return -1;
 	}
 	return step() ? -1 : __real_rename(from, to);
 }

@@ -434,11 +434,11 @@ from `doc/ui/tokens.json` so that a rework stays cheap.
 - **Updating a file on `/data`:** write `<name>.tmp`, `fsync`, close, rename over `<name>`. A
   reader that finds `<name>` missing but a complete `<name>.tmp` finishes the rename; a stale
   `.tmp` next to a valid `<name>` is deleted. Never rewrite a file in place with `O_TRUNC`. This is
-  needed because NuttX commits `O_TRUNC` at once and its `rename()` removes the target in a
-  separate step. **`lib/safefile`** does it (T3.1b): `safefile_begin/write/commit/abort`,
+  needed because NuttX commits `O_TRUNC` at once and the target is removed in a separate step
+  (by NuttX's `rename()` then; by safefile itself since the amendment below). **`lib/safefile`** does it (T3.1b): `safefile_begin/write/commit/abort`,
   `safefile_replace` for a buffer, and `safefile_recover`/`safefile_open` with a caller-supplied
-  validity check for a leftover `.tmp`. If NuttX's rename fails after it already removed the
-  target, commit retries once and otherwise keeps the complete `.tmp` for recovery. Every file
+  validity check for a leftover `.tmp`. If the rename fails after the target was removed,
+  commit retries once and otherwise keeps the complete `.tmp` for recovery. Every file
   FW89 rewrites on `/data` goes through it, and each writer's format lets the check tell a
   complete `.tmp` from a cut-short one (mediad's queue ends with a `#FW89-QUEUE-END` line).
 - **NuttX patches:** the submodule is never modified, but FW89 may carry small patches in
@@ -455,6 +455,22 @@ from `doc/ui/tokens.json` so that a rework stays cheap.
   program 0xE9); the S75's second chip sits at 0xA2000000 and declares no read-while-write
   partitions; FW89 never runs code from it. The crash log shares a partition with the firmware
   code, so the crash writer runs from RAM with interrupts off.
+
+*Amended 2026-12-11 (owner, coordinator; sieffs 17ef7ff):* **`rename()` never replaces a name
+that is taken.** The owner: "rename onto a taken name now returns EEXIST. FW89's file manager
+already handles that as 'pick another name'". sieffs 17ef7ff refuses a taken name (`EEXIST`, or
+`EISDIR` / `ENOTDIR`), as the phones' firmware does, but NuttX's VFS removed the target itself
+before it called the file system's rename. NuttX patch 0007 (`0007-rename-no-replace.patch`)
+leaves the target to the file system, on `/data` and `/card` alike. Callers that mean "replace"
+remove the target first: `lib/safefile`'s commit unlinks `<name>`, then renames the `.tmp`, the
+same two steps as before, so its recovery is unchanged. Two bugs went with the VFS's removal: a
+rename onto a taken name that Files' listing did not show (made behind its back) replaced the
+other file instead of asking for another name, and a rename to another case of the same name
+(`a.txt` to `A.txt`) found the file itself as the target, removed it and then failed with
+`ENOENT`, losing the file, on sieffs and FAT. Patch 0007 also lets FAT rename a file to a new
+case of its own name. Tests: `test/host/sieffs` (the driver's rename rules),
+`test/host/lib/test_safefile.c` (cut.c refuses a taken name), `test/emu/files.walk` (Files keeps
+the editor open with "name taken", and `fw89 fs mv` on both drives).
 
 ## D29. DSP manager and PCM output (T3.6)
 
@@ -1454,8 +1470,9 @@ littlefs:*
 - **SDK 0.10:** `FW89_NAME_MAX_DATA` is 126 (was 32); names on `/data` fold case (one file,
   kept in the case last given); folders cost no flash block of their own, so the rule "apps make
   no folders of their own" is gone from `fw89/fs.h`. Jar names stay at `FW89_JAVA_NAME_MAX` (39).
-  A rename over an existing file removes it first, as the phone's firmware does, so the safe
-  update scheme of D28 (`lib/safefile`) stays.
+  A rename onto a taken name is refused, as the phone's firmware does (sieffs 17ef7ff, D28
+  amended 2026-12-11), and `lib/safefile` removes the old version before it renames: the safe
+  update scheme of D28 stays.
 - **syslog writes each message whole:** a board channel (`src/fw89_syslog.c`) writes each
   buffered message (`CONFIG_SYSLOG_BUFFER`) to `/dev/console` in one write, so the serial
   driver's transmit lock keeps lines of different threads apart and adds the CR. Before the

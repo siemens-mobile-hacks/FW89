@@ -8,7 +8,8 @@
  *   fw89 fs fill DIR N SIZE [MAX]  N files DIR/sNNN of SIZE bytes (settings-sized files), or of
  *                                  pseudo-random sizes from SIZE to MAX
  *   fw89 fs rm PATH                a file, or a directory and the files in it
- *   fw89 fs mv FROM TO             rename()
+ *   fw89 fs touch PATH             a new empty file (PATH may hold spaces, as rm's)
+ *   fw89 fs mv FROM TO             rename(): a taken TO is refused (EEXIST), never replaced
  *   fw89 fs df [PATH]              blocks in use of /data's file system, or of PATH's
  *   fw89 fs ls DIR
  *   fw89 fs tree [DIR]             every directory and file under DIR (default /data)
@@ -22,7 +23,8 @@
  *
  * Serial lines, one per result, all starting "fs: " or "rww: ":
  *   fs: write PATH SIZE ok | fs: check PATH ok | bad | missing
- *   fs: fill N ok bytes <total> | fs: rm PATH ok | fs: mv FROM ok | fs: df blocks <total> used <used> bsize <bytes>
+ *   fs: fill N ok bytes <total> | fs: rm PATH ok | fs: touch PATH ok | fs: mv FROM ok
+ *   fs: df blocks <total> used <used> bsize <bytes>, then fs: df avail <blocks>
  *   fs: ls NAME SIZE
  *   fs: tree PATH/ dir | fs: tree PATH SIZE, then fs: tree done files <n> bytes <n>
  *   fs: stress start <i0>, then fs: stress <i> after each completed rewrite
@@ -40,9 +42,9 @@
  * lib/settings namespace "settings" in /data/stress (default -1). Both go through lib/safefile
  * (D28): written to a .tmp and renamed, and a reader that finds no file takes a valid .tmp. After
  * a power cut every file and the settings must then hold the last version written before the
- * cut, or the one in flight. Neither step alone is atomic: sieffs, as the phone's firmware,
- * removes an existing target before it renames (sieffs_rename), and opening with O_TRUNC
- * truncates at once.
+ * cut, or the one in flight. Neither step alone is atomic: rename() refuses a taken name, as the
+ * phone's firmware does (NuttX patch 0007, D28), so safefile removes the old version first, and
+ * opening with O_TRUNC truncates at once.
  */
 #include <dirent.h>
 #include <errno.h>
@@ -394,7 +396,23 @@ static int df(const char *path) {
 	return 0;
 }
 
+/* The console splits at spaces: a path is the rest of the arguments, joined again. */
+static const char *rest_path(int argc, char *argv[], int from, char *buf, size_t cap) {
+	size_t len = 0;
+	buf[0] = '\0';
+	for (int i = from; i < argc; i++) {
+		int w = snprintf(buf + len, cap - len, "%s%s", i > from ? " " : "", argv[i]);
+		if (w < 0 || (size_t)w >= cap - len) {
+			errno = ENAMETOOLONG;
+			return NULL;
+		}
+		len += (size_t)w;
+	}
+	return buf;
+}
+
 int fs_cmd(int argc, char *argv[]) {
+	char joined[320];
 	if (argc >= 5 && !strcmp(argv[1], "write")) {
 		size_t size = strtoul(argv[3], NULL, 0);
 		if (write_file(argv[2], NULL, 0, size, strtoul(argv[4], NULL, 0)) < 0)
@@ -420,9 +438,16 @@ int fs_cmd(int argc, char *argv[]) {
 		}
 		printf("fs: fill %u ok bytes %lu\n", n, total);
 	} else if (argc >= 3 && !strcmp(argv[1], "rm")) {
-		if (fs_rm(argv[2]) < 0)
+		const char *path = rest_path(argc, argv, 2, joined, sizeof(joined));
+		if (!path || fs_rm(path) < 0)
 			return fail("rm");
-		printf("fs: rm %s ok\n", argv[2]);
+		printf("fs: rm %s ok\n", path);
+	} else if (argc >= 3 && !strcmp(argv[1], "touch")) {
+		const char *path = rest_path(argc, argv, 2, joined, sizeof(joined));
+		int fd = path ? open(path, O_WRONLY | O_CREAT | O_EXCL, 0644) : -1;
+		if (fd < 0 || close(fd) < 0)
+			return fail("touch");
+		printf("fs: touch %s ok\n", path);
 	} else if (argc >= 4 && !strcmp(argv[1], "mv")) {
 		if (rename(argv[2], argv[3]) < 0)
 			return fail("mv");

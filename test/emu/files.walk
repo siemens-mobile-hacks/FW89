@@ -178,6 +178,25 @@ key soft_right
 key center
 @has /card/Music/宇多田ヒカル – 花束を君に.wav
 
+# A name taken behind the app's back: rename() refuses it (D28) and the editor stays open with
+# "name taken"; the other file stays.
+@touch /card/Music/宇多田ヒカル – 花束を君にa.wav
+key soft_left
+key down
+key down
+key down
+key down
+key center                      # Rename
+key 2
+key center
+expect files/editor+toast
+shot rename-taken
+key soft_right
+key center
+@has /card/Music/宇多田ヒカル – 花束を君に.wav
+@has /card/Music/宇多田ヒカル – 花束を君にa.wav
+@rm /card/Music/宇多田ヒカル – 花束を君にa.wav
+
 # The Cyrillic one, in Russian.
 cfg lang=ru
 key up                          # Земфира – Хочешь.wav
@@ -239,3 +258,47 @@ shot card-back
 key soft_right
 key soft_right
 shot drives-end
+
+# The same on the phone's sieffs: notes.txt (moved here above) onto a notesa.txt made behind the
+# app's back.
+key up
+key center                      # Phone
+key down
+key down
+key down                        # notes.txt
+@touch /data/notesa.txt
+key soft_left
+key down
+key down
+key down
+key down
+key center                      # Rename
+key 2
+key center
+expect files/editor+toast
+shot rename-taken-phone
+key soft_right
+key center
+@has /data/notes.txt
+@rm /data/notesa.txt
+
+# rename() on both drives (D28): a taken name is refused with EEXIST (17), in any case, and both
+# files stay; a new case of a file's own name renames it.
+@touch /card/Downloads/case.txt
+@touch /card/Downloads/other.txt
+@mv /card/Downloads/case.txt /card/Downloads/other.txt 17
+@mv /card/Downloads/case.txt /card/Downloads/OTHER.TXT 17
+@mv /card/Downloads/case.txt /card/Downloads/Case.TXT ok
+@ls /card/Downloads Case.TXT
+@ls /card/Downloads other.txt
+@rm /card/Downloads/Case.TXT
+@rm /card/Downloads/other.txt
+@touch /data/case.txt
+@touch /data/other.txt
+@mv /data/case.txt /data/other.txt 17
+@mv /data/case.txt /data/OTHER.TXT 17
+@mv /data/case.txt /data/Case.TXT ok
+@ls /data Case.TXT
+@ls /data other.txt
+@rm /data/Case.TXT
+@rm /data/other.txt

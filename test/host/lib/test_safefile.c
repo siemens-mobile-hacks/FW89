@@ -161,6 +161,24 @@ static void test_basic(void) {
 	CHECK(!exists(tmp));
 	CHECK_INT(reader(), 'O');
 
+	/* Removing the old version fails: it stays, and the .tmp goes. */
+	reset('O', false);
+	CHECK_INT(safefile_begin(&f, file), 0);
+	CHECK_INT(safefile_write(&f, "SFT1\x01\0\0\0S", 9), 0);
+	cut_arm(2, CUT_FAIL); /* fsync, then the unlink of the target */
+	CHECK_INT(safefile_commit(&f), -EIO);
+	cut_arm(0, CUT_STOP);
+	CHECK(exists(file) && !exists(tmp));
+	CHECK_INT(reader(), 'O');
+	/* A taken name is never replaced by rename() itself. */
+	reset('O', false);
+	CHECK_INT(safefile_begin(&f, file), 0);
+	CHECK_INT(safefile_write(&f, "SFT1\x01\0\0\0T", 9), 0);
+	CHECK_INT(close(f.fd), 0);
+	f.fd = -1;
+	CHECK(rename(tmp, file) < 0 && errno == EEXIST);
+	CHECK_INT(reader(), 'O');
+	unlink(tmp);
 	/* A rename that fails after removing the file, and again when retried: the .tmp stays. */
 	reset('O', false);
 	CHECK_INT(safefile_begin(&f, file), 0);

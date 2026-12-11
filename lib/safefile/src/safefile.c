@@ -92,14 +92,14 @@ int safefile_commit(struct safefile *f) {
 		unlink(f->tmp);
 		return r;
 	}
-	if (rename(f->tmp, f->path) < 0) {
-		struct stat st;
+	if (unlink(f->path) < 0 && errno != ENOENT) {
 		r = -errno;
-		if (stat(f->path, &st) == 0 || errno != ENOENT) {
-			unlink(f->tmp);
-			return r;
-		}
-		/* The rename removed path before it failed: the .tmp is the only copy. */
+		unlink(f->tmp);
+		return r;
+	}
+	/* From here the .tmp is the only copy: a failed rename leaves it for safefile_recover(). */
+	if (rename(f->tmp, f->path) < 0) {
+		r = -errno;
 		if (rename(f->tmp, f->path) < 0)
 			return r;
 	}
