@@ -45,7 +45,8 @@ Facts 1–12 are the EL71's; fact 13 shows the S75 and S68 run the same sequence
    value).
 3. 255 µs; CON + SIMIOL + ERROFF; events cleared; CON + SIMON; 100 µs; CON + UARTON.
 4. 13.8 ms; UARTON off, events cleared, UARTON on; SIMRST high.
-5. ATR (first byte within 30 ms, the others within 9600 ETU), the PPS; ERROFF cleared.
+5. ATR (first byte within 30 ms, the others within 9600 ETU), the PPS; ERROFF cleared. Every
+   byte raises the OK interrupt (IMSC = ERR | OK); its handler moves a received byte to a ring.
 6. On failure fact 8's deactivation, 92 ms, and again: three attempts.
 
 ## Differences found in FW89 before this change (2026-12-11)
@@ -73,7 +74,8 @@ Facts 1–12 are the EL71's; fact 13 shows the S75 and S68 run the same sequence
 
 - The voltage that code 10 gives (1.8 V or 3 V), and SUPPLY_MODE bit 1's meaning.
 - Whether the stock sets INCON for an inverse-convention card (FW89 sets it on TS 0x03; untested).
-- Whether SIM_RIS shows a completed byte on hardware while IMSC masks it (the stock unmasks
-  ERR and OK and takes the interrupt; FW89 polls RIS with IMSC 0, as the bsp's tests do). FW89's
-  `sim:` line reports STAT and RIS so a run on the phone answers it.
+- Settled 2026-12-11: FW89 unmasks ERR and OK and takes the interrupt as the stock does (D70),
+  instead of polling RIS with IMSC 0 as the bsp's tests do. The handler keeps the received bytes
+  in a ring, and platform/sim lifts the CPU cap to 104 MHz for each ATR and APDU. FW89's `sim:`
+  line still reports STAT and RIS.
 - STAT SIMDET's meaning on hardware ([gsm-l1-calibration.md](gsm-l1-calibration.md) fact 17).

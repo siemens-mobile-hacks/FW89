@@ -1387,12 +1387,21 @@ GPRS): "Both".*
   user can change"*): Settings > Processor offers 208 MHz (the default, as above) or 104 MHz, the
   stock S68/S75's running clock (clocks.md fact 22), kept as `cpu_max_mhz` in the UI's
   "system" namespace (`FW89_SYS_CPU_MAX_MHZ`, SDK 0.19) and applied when the UI starts;
-  `fw89 cpu max [208|104|52]` sets it until the next start. The cap is CGU_CON2's CPU divider
-  alone (`hal_clock_run()`), the governor's 104 and 52 MHz switch: the AHB stays at 208 MHz, the
-  EBU, the SDRAM and every peripheral clock as above, and nothing is re-derived. A stock 104 MHz
-  phone runs the AHB at the PLL instead; running for long with the divider is proven only in the
-  emulator and in the idle waits (clocks.md "The running clock's cap"). 52 MHz is in the console
-  and not in Settings (D70's "The cap" for the reasons).
+  `fw89 cpu max [208|104|52]` sets it until the next start.
+- **Amended 2026-12-11 (owner's plan): 104 MHz the stock's way, and 52 MHz in Settings.** The
+  first cap was CGU_CON2's CPU divider on the 208 MHz AHB. Now `hal_clock_run()` makes the stock
+  EL71's switch from 208 to 104 MHz, step for step: the AHB on the PLL, the EBU on the AHB at
+  104 MHz, PHASE2 powered down (clocks.md fact 23). The end state is the stock S75's and S68's
+  running state (CGU_CON1 0x00220002, CGU_OSC 0x00030101; CON2 differs only in CLK48M, which
+  USB needs). 52 MHz is the EL71's own 52 MHz state, the CPU divider / 2 on that 104 MHz AHB
+  (fact 25), and is the third choice in Settings > Processor (208, 104, 52; SDK 0.21). Going
+  back to 208 MHz is the stock's switch up (fact 24). fSYS, FPI1, AHB_PER, FPI2 and CON3 never
+  change, so baud rates, the MMC and SIM clocks, the STM and the tick keep their rates. The
+  idle switch returns to the capped state. Verified in the emulator on all three boards
+  (clocks.md "The running clock's cap"): the CGU registers equal the stock S75's, the HAL clock
+  suite, 8 boots at once at each cap with no SIM reset, `telephony.py --both` at 104. At 52 MHz
+  GPRS after a call fails in the emulator on all three boards (GPRS before the call works,
+  twice as slow), not investigated further.
 
 ## D66. One image per board and build type, with every feature
 
@@ -1758,6 +1767,25 @@ boards.* Facts: [hw/clocks.md](hw/clocks.md) facts 13–20 and "Idle".
   time and audio and layer 1 are most of what the phone does, so a 52 MHz cap would hardly
   apply. The SIM's receive (an interrupt or the cap lifted for an APDU) is the open point that
   decides whether 104 MHz is as safe as 208 (proposed in the work's report).
+- **Amended 2026-12-11 (owner's plan): the SIM at any cap.** Both are done, and the lift stays
+  as a safety net with the interrupt. **The lift:** `CPU_CLIENT_SIM` is the one request that
+  raises the running clock, not only the waits. platform/sim asks for 104 MHz from the start of
+  each ATR and APDU to its end, and the running level is the cap or that request, whichever is
+  higher (`cpu-info: clock cap=52 run=104` during an exchange). **The interrupt:** hal/src/sim
+  unmasks the module's ERR and OK interrupts as the stock does (IMSC = ERR | OK,
+  gsm-l1-calibration.md facts 12 and 15). The handler moves each received byte from RXB to a
+  512-byte ring, and the reader sleeps on a semaphore, so a held-off reader loses nothing and a
+  byte that arrived is never failed by a timeout seen after a preemption. The module has a DMA
+  request for OK (DMAE), but the stock doesn't use it for the SIM, and one interrupt per byte at
+  about 7 kHz is cheap. With the cap at 104 MHz the stock's own running state (D65 amended), 8
+  boots at once at 104 and at 52 MHz on each board had no SIM reset (48 of 48). The emulator's
+  card waits for RXB to be read, so it can't show an overrun
+  ([emu-gaps/2026-12-11-sim-card-waits-for-rxb.md](emu-gaps/2026-12-11-sim-card-waits-for-rxb.md)).
+  The old 52 MHz resets came with the CPU divider / 4 on the 208 MHz AHB; at the new 52 MHz
+  state the polled receive with no lift was clean too in 8 boots. **52 MHz is now in Settings**
+  (D65 amended). Its known cost in the emulator: GPRS after a call fails on all three boards
+  (`telephony.py --both`, 3 of 3; it passes at 104 and 208), and the ARM decoders need up to
+  57 % of real time (AAC) before layer 1's share (clocks.md "The running clock's cap").
 
 - **Proof:** the clock HAL suite (all levels, restore before the handler, SDRAM contents), the
   host test of the policy, `test/emu/cpu_test.py` (idle residency, off/on, audiod's request

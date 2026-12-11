@@ -58,6 +58,10 @@ Trace names (trace-el71, trace-s75, gdb dumps) are defined in
 | 20 | The stock el71 also changes the running clock: 208 MHz from 2.07 to 12.76 s and for 4 ms at 44.80 s (fact 8's sequence, PC A054E844), 104 MHz otherwise (CON1 = 0x00220002 at A054E790). | el71 | trace-idle | verified (emulated) |
 | 21 | **The stock S68 (v31) never selects 208 MHz** in 45 s from power-on (boot, network start, idle): CGU_CON1 is written only with AHB_CLKSEL = PLL (0x00220002/0x00220003, 104 MHz) or BYPASS (0x00020002/0x00020003, the 6.5 MHz idle), about 13 600 times each, and never with PHASE2 (0x0042xxxx); CGU_CON0 once (0x1120080B). As the S75 (fact 10), unlike the EL71 (fact 20). FW89 runs every board at 208 MHz (D65). Whether the stock S68 raises the clock for Java: fact 22. | s68 | `emu.py start --device siemens-s68 --flash S68.bin --trace-io CGU --trace-time` (2026-12-11) | verified (emulated) |
 | 22 | **The stock S68 (v31) runs Java at 104 MHz too, and idles at 6.5 MHz under it.** From the start of its own Chess Master (Games menu) through the "Enable Sound?" prompt, the menus, a new game and the engine's answer to a move (about 28 s): CGU_CON1 = 0x00220003 (AHB on the PLL, 104 MHz) 1 882 times and 0x00020003 (the 6.5 MHz idle, fact 13) 1 877 times, never PHASE2 (0x0042xxxx, 208 MHz); CGU_CON2 0x1000E077 ↔ 0x1000F377 and 0x2000E073 ↔ 0x2000F373, and **no** 0x1000F127 (the 52 MHz light idle of fact 16, 11 131 times in the boot and idle before). So no clock is raised for a MIDlet, and no level is held above the deepest idle while it runs: the VM's waits are 6.5 MHz waits. | s68 | `emu.py start --device siemens-s68 --flash S68.bin --trace-io CGU --trace-time`, the game started from the stock menu at 65.9 s (trace line 143 246), 2026-12-11 | verified (emulated) |
+| 23 | **The stock's switch from 208 to 104 MHz** (`clock_select_cpu_104mhz`, A054E7C0; `clock_select_ahb_pll`, A054E77C, the same steps): CGU_CON1.AHB_CLKSEL = PLL (through the helper at A0084000, a bic of 0x00700000, then 0x00200000); EBU_DisableClockBypass (A054E6C4): SCU_EBUCLC2 &= ~1, wait for bit 4, a flag at 0x802C4+0x18; CGU_CON2 = (CON2 & ~0x1370) \| 0x70 (EBU_CLKSEL = AHB, no CPU divider); PLL_Disable(0x404) (A054EADC): CGU_OSC &= ~0x404, PHASE2 powered down and bypassed; then A054E5AC(2) and A054E558(2), the user mask at 0x802E4 cleared and set again, each running fact 5's SCU_EBUCLC1 handshake (A054E5AC with EBU_CON.SDCMSEL set, A054E558 with it cleared). No SDRAM self-refresh around it. Traced: CON1 0x00420002 → 0x00220002, CON2 0x2000E123 → 0x2000E073, CGU_OSC 0x00030505 → 0x00030101. The result is the stock S75's and S68's state (facts 6, 10, 21): CPU = AHB = EBU = 104 MHz from the PLL. | el71 | Ghidra /es89/EL71 at the addresses given; `emu.py start --device siemens-el71 --trace-io CGU,SCU,EBU --trace-time` of EL71v45, the switch at 12.756909 s (2026-12-11) | verified (emulated) |
+| 24 | **The stock's switch from 104 to 208 MHz** (`clock_select_cpu_208mhz`, A054E810): PLL_Enable(0x404) (A054EAF0): CGU_OSC \|= 0x404 if not set, then a wait of one STM tick (the thunk A01D4C60 to SRAM 0x8A054); CGU_CON2 = (CON2 & ~0x1370) \| 0x120 (EBU_CLKSEL = PLL, CPU_DIV 1 without CPU_DIV_EN); SCU_EBUCLC2 bit 0 and wait for bit 4; CGU_CON1.AHB_CLKSEL = PHASE2; A054E558(2). This is fact 8's sequence. | el71 | Ghidra /es89/EL71 A054E810, A054EAF0; trace-el71 2.066778 s | verified (emulated) |
+| 25 | **The stock's own 52 MHz running state** (`clock_select_cpu_52mhz`, A054E734): CGU_CON2 = (CON2 & ~0x1370) \| 0x1120 (EBU_CLKSEL = PLL, CPU_DIV_EN with CPU_DIV 1: CPU = AHB / 2); EBU_EnableClockBypass (SCU_EBUCLC2 bit 0, wait for bit 4); AHB_CLKSEL = PLL; PLL_Disable(0x404); A054E5AC(2). So the EL71's 52 MHz is the CPU divider on the 104 MHz AHB, with the EBU on the PLL. The table at A0820304 maps the firmware's CPU states 0-3 to it, 4 to 104 MHz and 5 to 208 MHz. Not seen in the 70 s traces (states 4 and 5 only). | el71 | Ghidra /es89/EL71 A054E734, A0820304 | from stock code |
+| 26 | **EBU_CON.SDCMSEL**: the stock clears it in its boot handshake (fact 5, 0.136 s) and leaves it clear for its whole run; A054E5AC sets it and A054E558 clears it again within each switch of fact 23. FW89's EBU set-up (hal/src/boot/ebu.c) leaves it set after the boot; its 104 MHz switch, the stock's steps, ends with it clear. | el71 | trace of fact 23 (EBU_CON writes); FW89's trace at the cap (`build/run/<instance>/trace.log`) | verified (emulated) |
 
 ## Sequence
 
@@ -153,7 +157,8 @@ CON2 has EBU_CLKSEL = PLL (D65), so step 3 is the el71's 0x1370 form on every bo
 jump to a cache-line-aligned wait instruction in TCM (0x1400–0x1418) is not copied: FW89's code
 is in SRAM, not TCM, and why the stock does it is not known. Other levels, for requests (fact 16):
 52 MHz (CPU / 4) and 104 MHz (CPU / 2) change only the divider, as the stock S75's light idle;
-208 MHz is a plain wait, as the stock EL71's. The 6.5 MHz level falls back to 52 MHz while
+208 MHz is a plain wait, as the stock EL71's. Under a cap the AHB is at 104 MHz ("The running
+clock's cap"), and the divider is CPU / 2 for 52 MHz and none for 104. The 6.5 MHz level falls back to 52 MHz while
 DMAC_EN_CHAN shows a running channel (the display's and the card's DMA): FW89 checks the
 hardware where the stock has its veto word.
 
@@ -184,43 +189,95 @@ FW89's 208 MHz (their stock switches from 104 MHz).
 
 ## The running clock's cap
 
-Settings > Processor (D65) caps the running clock at 104 MHz, and `fw89 cpu max 52` at 52.
-`hal_clock_run()` writes CGU_CON2's CPU divider alone (CPU_DIV_EN, CPU_DIV = 1 or 3), the
-governor's 104 and 52 MHz idle switch, IRQ and FIQ masked: the AHB stays on phase shifter 2
-(208 MHz), the EBU at 104 MHz, fSYS and the peripherals at PLL / 2, so no baud rate, timer or
-flash timing changes. `hal_clock_wait()` restores CGU_CON2 as it read it, so every wait goes back
-to the cap, and platform/cpu never asks for a level above it.
+Settings > Processor (D65) caps the running clock at 104 or 52 MHz (`fw89 cpu max 104|52|208`
+on the console). `hal_clock_run()` (hal/src/boot/clock.c), IRQ and FIQ masked:
 
-**Differs from the stock:** the stock S68 and S75 run at 104 MHz with the AHB on the PLL
-(CGU_CON1 = 0x0022xxxx, facts 10 and 21) and the CPU undivided; the stock uses the divider only
-inside its waits (fact 16). Whether the PMB8876 runs code for hours with CPU_DIV set is not
-proven on hardware: the HAL clock suite runs its tests under both caps in the emulator, and the
-owner's first capped hardware run answers it (a hang or garbage on the screen with the cap and
-not without it points here).
+- **104 MHz** is the stock S75's and S68's running state, reached with the stock EL71's switch
+  (fact 23), step for step, from SRAM: AHB_CLKSEL = PLL, the SCU_EBUCLC2 handshake released,
+  CON2 = (CON2 & ~0x1370) | 0x70 (the EBU on the AHB, 104 MHz), PHASE2 powered down
+  (CGU_OSC &= ~0x404), then fact 26's two SCU_EBUCLC1 handshakes. CON1 = 0x00220002 and
+  CGU_OSC = 0x00030101, the stock S75's values (fact 6). CON2 = 0x20002073: the S75's
+  0x2000E073 except CLK48M, which FW89 keeps for USB (Sequence, step 8).
+- **52 MHz** is the EL71's own 52 MHz state (fact 25) on that: the AHB stays at 104 MHz and
+  CGU_CON2.CPU_DIV_EN with CPU_DIV 1 halves the CPU (CON2 = 0x20003173). The stock enters it
+  with the EBU on the PLL; FW89 keeps it on the AHB, the same 104 MHz, so a change between 104
+  and 52 writes the divider alone, as the stock S75's light idle does (fact 16).
+- **208 MHz** again is fact 24: PHASE2 powered (one STM tick's wait if it was off), CON2's
+  EBU_CLKSEL = PLL with the stock's 0x120, the SCU_EBUCLC2 handshake, AHB_CLKSEL = PHASE2.
 
-**Other CGU_CON2 writers:** hal/src/dsp/dsp.c, the W2182 driver and `hal_clock_ms_pll()` change
-CON2 with a read-modify-write that does not mask interrupts. A cap change that preempts one of
-them is undone when it writes back (the cap is lost until the next change; cpu-info still shows
-it). Settings changes the cap rarely, so this is noted, not fixed.
+None of it touches CON1's fSYS and FPI1 fields or CON3: fSYS, FPI1 and AHB_PER stay at PLL / 2 =
+52 MHz, FPI2 on the oscillator (the STM, the tick, `up_udelay()` and `hal_udelay()`), so no baud
+rate, MMC clock, SIM clock or timer changes. In FW89's trace at the cap (EL71 debug,
+`--trace-io CGU,SCU,EBU`) CON1 takes only 0x00420002 (208), 0x00220002 (104) and 0x00020002 (the
+6.5 MHz idle) after the boot, and CON3 isn't written. `hal_clock_wait()` restores CON1 and CON2 as
+it read them, so every idle wait returns to the capped state; its 104 and 52 MHz levels are the
+divider on the current AHB (`ahb_mhz / level`, never below the cap's own divider). The idle
+switch is the same at every cap (fact 13's 0x1370 form). No self-refresh is used around the
+running switch, as in the stock's (fact 23).
 
-**In the emulator** a cap slows the guest's work in its own time (qemu advances one CPU period per
-instruction), EL71 debug, `fw89 decode FILE --time`, the share of the sample's length:
+**Every user of the clock:** `cpu-info` and `cpu: max=` show the cap, the running level and the
+real clocks (`cpu-info: clock cap=104 run=104 cpu_mhz=104 ahb_mhz=104 fpi1_mhz=52`), from the CGU
+registers (`hal_clock_ahb_hz()`, the divider); `fw89 power audit` prints the same lines, and
+cpu_stats carries the cap for the Processor widget. The DSP's and the W2182's CGU_CON2 writers
+change other fields (the DSP and CLK32 enables); the W2182's now masks interrupts as
+`hal_clock_ms_pll()` and the DSP's do, so a cap change can't be lost to a preempted
+read-modify-write.
+
+**The SIM at a low clock** (D70): before, the card's T=0 bytes were polled with interrupts on, one
+every 118 µs (32 clocks per ETU, 12 ETU per byte), and with the old 52 MHz cap (the CPU divider
+/ 4 on the 208 MHz AHB) all of 8 boots reset the card, one fatally. Now hal/src/sim takes every
+byte in the module's OK interrupt into a ring (the stock's IMSC = ERR | OK, gsm-l1-calibration.md
+facts 12 and 15), and platform/sim asks the governor for 104 MHz around each ATR and APDU
+(`CPU_CLIENT_SIM`, the only request that lifts the running clock and not only the waits;
+`cpu-info: request ... sim=104` during an exchange). The emulator's card waits for RXB to be read,
+so it can't show an overrun either way ([../emu-gaps/2026-12-11-sim-card-waits-for-rxb.md](../emu-gaps/2026-12-11-sim-card-waits-for-rxb.md)).
+
+**Verified in the emulator** (2026-12-11, debug images, the built-in cell):
+
+| Check | EL71 | S75 | S68 |
+|---|---|---|---|
+| 8 boots at once, cap 104: SIM up once, IMSI, registered with the number | 8 of 8 | 8 of 8 | 8 of 8 |
+| the same at cap 52 | 8 of 8 | 8 of 8 | 8 of 8 |
+| `telephony.py --both` at 104 (registration, GPRS, a call, GPRS again) | pass | pass | pass |
+| the same at 52 | fails GPRS after the call | fails GPRS after the call | fails GPRS after the call |
+| the same at 208 (the baseline) | pass | pass | not run |
+| HAL clock and sim suites | pass | pass | pass |
+| `test/emu/cpu_test.py` (default cap) | pass | not run | pass |
+
+At 52 MHz GPRS works before the call but takes twice as long (TCP connect about 4 s against 2 s
+at 104 and 208); after the call no page loads (on the EL71 the stack makes no packet access; on
+the S75 "PDCH channel establishment failed", then T3190). Not investigated further: GPRS after a
+call is not proven at 52 MHz. The 8 boots at 52 MHz were also clean with the interrupt-driven
+receive alone (the lift disabled) and with neither (the polled receive, no lift): the stock's
+52 MHz state (AHB 104) left the polled receive enough time where the old cap (AHB 208, CPU / 4)
+did not.
+
+**What the cap costs** in the emulator's own time (qemu advances one CPU period per
+instruction), EL71 debug, `fw89 decode FILE --time` of the sample music (assets/samples), the
+share of the sample's length:
 
 | Decoder (sample) | 208 MHz | 104 MHz | 52 MHz |
 |---|---|---|---|
-| pvmp3 (44.1 kHz stereo) | 9.8 % | 20.2 % | 39.7 % |
-| pvaac (44.1 kHz stereo) | 11.5 % | 22.9 % | 46.8 % |
-| tremor (Vorbis, 44.1 kHz stereo) | 14.5 % | 26.4 % | 54.0 % |
-| opencore-amrnb (8 kHz) | 3.8 % | 7.8 % | 15.9 % |
-| dr_flac (22.05 kHz mono) | 1.8 % | 3.6 % | 7.3 % |
-| flac-dsp (22.05 kHz mono) | 4.4 % | 5.3 % | 9.0 % |
+| pvmp3 (01-morning-waltz.mp3) | 9.7 % | 19.6-19.9 % | 40.4 % |
+| pvaac (02-sunrise-parade.m4a) | 11.2 % | 22.6-22.8 % | 57.2 % |
+| tremor (06-blue-hour.ogg) | 13.0 % | 32.0-32.2 % | 51.7 % |
+| opencore-amrnb (05-night-bells.amr) | 4.6 % | 7.7-7.8 % | 15.1 % |
+| flac-dsp (03-spring-sea.flac) | 4.8 % | 5.4-6.5 % | 7.6 % |
 
-flac-dsp's DSP part does not slow with the ARM. With layer 1 (EL71 debug, emulator): 8 boots at
-once on the built-in cell, counting SIM card resets until the registration with the number:
-none at 208 or 104 MHz, at least one in each of 8 at 52 MHz (one boot failed its SIM: "SIM
-failed, replace SIM"). The SIM's T=0 bytes are polled with interrupts on (hal/src/sim), so a
-preemption longer than a byte (118 µs at 32 clocks per ETU) overruns the receiver; on the
-Osmocom network one of two boots at 104 MHz lost the IMSI that way. D70 "What the cap costs".
+flac-dsp's DSP part does not slow with the ARM. Why tremor at 104 MHz takes 2.5 times its
+208 MHz time (twice in a row) where the others take 2 is not known. A minimized tick MIDlet
+(`test/emu/java_hidden_test.py` with the cap at 104) keeps time on the S75 (20 ticks in
+2200-2260 ms) and not on the EL71 (4050-4600 ms: its debug VM needs about 80 % of 208 MHz, D70).
+
+**Hardware check for the owner (the S68's undervoltage, D45):** the owner's S68 switched off with
+the PMIC's REG1 undervoltage under load (pmic.md fact 22, `fw89 power audit`). To test whether
+the 104 MHz state avoids it: Settings > Processor > 104 MHz (it is saved and applied at the next
+boot too), then `fw89 power audit` or `fw89 cpu-info`, which must show
+`cpu-info: clock cap=104 run=104 cpu_mhz=104 ahb_mhz=104 fpi1_mhz=52` (and `cpu: max=104`); then
+the load that switched it off (the MIDlet run). With the cap at 52 the lines read `cap=52 run=52
+cpu_mhz=52 ahb_mhz=104`, and `run=104` while the SIM is being read. A hang or garbage on the
+screen right after the change in Settings points at the switch (fact 23); report the console
+log.
 
 ## Java and the clock
 
