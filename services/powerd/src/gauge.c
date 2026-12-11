@@ -53,8 +53,11 @@ void gauge_init(struct gauge *g, const struct power_battery_profile *p) {
 
 void gauge_reset(struct gauge *g) {
 	g->n = g->at = 0;
-	g->avg16 = 0;
+	g->avg = 0;
 	g->capacity = -1;
+	g->capm = 0;
+	g->offset[0] = g->offset[1] = 0;
+	g->learning = false;
 }
 
 static int median(const struct gauge *g) {
@@ -70,32 +73,97 @@ static int median(const struct gauge *g) {
 	return v[g->n / 2];
 }
 
-void gauge_add(struct gauge *g, int mv, bool charging) {
+static int clamp(int v, int lo, int hi) {
+	return v < lo ? lo : v > hi ? hi : v;
+}
+
+static void set_capacity(struct gauge *g, int cap) {
+	g->capacity = cap;
+	g->capm = cap * 1000;
+}
+
+void gauge_add(struct gauge *g, int mv, bool charging, bool loaded, uint32_t now_ms) {
 	if (mv < 0)
 		mv = 0;
 	if (mv > 0xFFFF)
 		mv = 0xFFFF;
 	if (g->n > 0 && charging != g->charging)
 		gauge_reset(g);
-	g->charging = charging;
 	g->last = (uint16_t)mv;
 	g->win[g->at] = (uint16_t)mv;
 	g->at = (g->at + 1) % GAUGE_WINDOW;
 	bool first = g->n == 0;
 	if (g->n < GAUGE_WINDOW)
 		g->n++;
+	int m = median(g);
+	g->median = (uint16_t)m;
 
-	int m16 = median(g) * 16;
-	g->avg16 = first ? m16 : g->avg16 + (m16 - g->avg16) / 4;
+	if (first) {
+		g->charging = charging;
+		g->loaded = loaded;
+		g->avg = m * GAUGE_SCALE;
+		g->ref = m;
+		g->offset[0] = g->offset[1] = 0;
+		g->learning = g->start = true;
+		g->learn_ms = g->change_ms = g->last_ms = now_ms;
+		set_capacity(g, gauge_empty(g) && !charging ? 0 : gauge_capacity(&g->prof, m));
+		return;
+	}
+
+	uint32_t dt = now_ms - g->last_ms;
+	if (dt > GAUGE_DT_MAX_MS)
+		dt = GAUGE_DT_MAX_MS;
+	g->last_ms = now_ms;
+	if (g->learning && now_ms - g->learn_ms >= GAUGE_LEARN_MS)
+		g->learning = false;
+	if (loaded != g->loaded) {
+		bool settled = now_ms - g->change_ms >= GAUGE_LEARN_MS;
+
+		g->loaded = loaded;
+		g->change_ms = now_ms;
+		if (settled && !g->learning) {
+			g->learning = true;
+			g->start = false;
+			g->learn_ms = now_ms;
+			g->ref = gauge_mv(g);
+			g->offset[loaded] = loaded ? 0 : GAUGE_SAG_MAX_MV;
+		}
+	}
+
+	int est = m;
+	if (!charging) {
+		int *off = &g->offset[loaded];
+
+		if (g->learning) {
+			int d = clamp(g->ref - m, loaded || g->start ? 0 : -GAUGE_SAG_MAX_MV, GAUGE_SAG_MAX_MV);
+			/* Under load (and at the start) the largest drop; without it the smallest, as the
+			 * battery recovers. */
+			if (loaded || g->start ? d > *off : d < *off)
+				*off = d;
+		}
+		est = m + *off;
+	}
+	g->avg += (int32_t)(((int64_t)est * GAUGE_SCALE - g->avg) * dt / (GAUGE_TAU_MS + dt));
 
 	int cap = gauge_capacity(&g->prof, gauge_mv(g));
-	if (!charging && g->capacity >= 0 && cap > g->capacity)
-		cap = g->capacity;
-	g->capacity = cap;
+	if (charging) {
+		set_capacity(g, cap);
+		return;
+	}
+	if (gauge_empty(g)) {
+		set_capacity(g, 0); /* fact 20 */
+		return;
+	}
+	if (cap >= g->capacity)
+		return;
+	int32_t floor = cap * 1000;
+	int32_t step = (int32_t)(dt * GAUGE_FALL_PER_MIN * 1000u / 60000u);
+	g->capm = g->capm - step > floor ? g->capm - step : floor;
+	g->capacity = (g->capm + 999) / 1000;
 }
 
 int gauge_mv(const struct gauge *g) {
-	return (int)((g->avg16 + 8) / 16);
+	return (int)((g->avg + GAUGE_SCALE / 2) / GAUGE_SCALE);
 }
 
 int gauge_percent(const struct gauge *g) {
@@ -103,5 +171,5 @@ int gauge_percent(const struct gauge *g) {
 }
 
 bool gauge_empty(const struct gauge *g) {
-	return g->n > 0 && gauge_mv(g) <= g->prof.cutoff_mv;
+	return g->n > 0 && g->median <= (g->loaded ? g->prof.cutoff_loaded_mv : g->prof.cutoff_mv);
 }

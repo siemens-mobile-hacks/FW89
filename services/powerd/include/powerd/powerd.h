@@ -28,8 +28,8 @@
  *
  * Console lines (test/emu/powerd_test.py):
  *   powerd: start mode=<normal|charge> reason=<key|charger|alarm|none> mv=<mV>
- *   powerd: battery mv=<filtered> raw=<reading> capacity=<0-100> percent=<0-100> charger=<..>
- *           alert=<none|low|empty> [fake]
+ *   powerd: battery mv=<estimate> raw=<reading> offset=<mV> load=<0|1> capacity=<0-100>
+ *           percent=<0-100> charger=<..> alert=<none|low|empty> [fake]
  *   powerd: switch on               (charge-only mode left)
  *   powerd: screen <on|dim|off> level=<0-5>
  *   powerd: autolock
@@ -78,14 +78,16 @@ enum powerd_fake {
 };
 
 struct powerd_battery {
-	uint16_t mv;     /* filtered */
-	uint16_t raw_mv; /* the last reading */
-	uint8_t percent; /* the level shown */
+	uint16_t mv;       /* the estimated unloaded voltage, smoothed over minutes */
+	uint16_t raw_mv;   /* the last reading */
+	int16_t offset_mv; /* added to the reading for its load (services/powerd/src/core.h) */
+	uint8_t percent;   /* the level shown */
 	uint8_t capacity;
 	uint8_t charger;  /* enum power_charger */
 	uint8_t charging; /* a charger or USB supply is in */
 	uint8_t alert;    /* enum powerd_alert_id: the level's state, not a request to show it */
 	uint8_t fake;     /* faked values (debug) */
+	uint8_t loaded;   /* the reading was taken under load: the screen lit, playback */
 };
 
 struct powerd_screen {

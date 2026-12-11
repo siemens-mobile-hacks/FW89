@@ -50,13 +50,17 @@ with the data cable, RAM read 30 s after start with `emu.py mon NAME xp` and `pm
 | 21 | **Levels:** the shown level becomes 0–10 steps: above 90 → 10, 80 → 9, 70 → 8, 60 → 7, 50 → 6, 40 → 5, 30 → 4, 20 → 3, 10 → 2, 5 → 1, else 0. When it drops to 0 (5 % or less) without a charger, the stock calls a handler at A09E2955/A09E296D (Thumb code Ghidra hasn't disassembled). | el71 | Ghidra FUN_a01a8f40, FUN_a01a8fbc, FUN_a01a903c | from stock code; handler unknown |
 | 22 | A value set to 5 when the capacity is below 11 and 60 otherwise (A8E0736C) is most likely the measuring period in seconds. | el71 | Ghidra FUN_a01a9200 | inference |
 | 23 | In the emulator the stock EL71 measured 3746 mV (A8D83792) and showed 15 % (capacity 13, curve result 21): the emulated battery is near empty for the stock gauge. | el71 | emulated RAM A8D83784–A8D83794 | verified (emulated) |
+| 24 | **The owner's EL71 under FW89's load** (RAM boot e87b5ca, radio on receive-only, screen at level 1, layer 1 idle): the calibrated reading fell from 3861 mV (powerd's first reading, before the services start) to 3777 mV within 20 s and to 3704 mV by 150 s, while the phone stayed cool; the owner says the battery may be old. Through the idle curve that is capacity 59 → 14. A drop this fast with a cool phone is the cell's sag under a modest load, not charge used. | el71 | owner's log 2026-12-11 (calibration v1 gain 2904 offset 6218, [el71-hardware-run-1.md](el71-hardware-run-1.md) fact 9) | verified (hardware: values); cause: inference |
 
 **FW89's gauge** (`services/powerd`, T4.3) uses facts 15–19 per board: the board overlay's
 `[battery]` table holds the idle curve and the default idle cut-off (`boards/*.toml`), FW89
 computes capacity and the shown level as the stock does, holds the level while discharging,
-and calls the battery empty at the cut-off. It doesn't use the loaded curve, the adapted cut-off
-or the battery type (FW89 has no battery identification): the curve is the one the stock picks
-in the emulator.
+and calls the battery empty at the cut-off (under load at the default loaded cut-off,
+`cutoff_loaded_mv`). It doesn't use the loaded curve, the adapted cut-off or the battery type
+(FW89 has no battery identification): the curve is the one the stock picks in the emulator.
+Since fact 24 the voltage it maps is an estimate of the unloaded voltage, with the drop under
+load learned at the start and at changes of load, and the level falls by at most 1 point a
+minute ([../powerd.md](../powerd.md), "Battery gauge").
 
 ## Sequence
 
@@ -74,3 +78,6 @@ in the emulator.
   time: FW89 uses the curve the stock picked in the emulator on each phone. Check with the
   stock's type variable on hardware before trusting the gauge's low end.
 - The stock's adapted cut-off (fact 19) on hardware: FW89 uses the default cut-off.
+- How much of fact 24's drop is the battery's age: the same battery under the stock firmware
+  (its bars over 5 minutes, screen on), and `fw89 power audit` with the screen on, dimmed and
+  off, tell how the reading follows the load.

@@ -52,73 +52,217 @@ static void test_shown(void) {
 		CHECK(gauge_shown(c) >= gauge_shown(c - 1));
 }
 
+/* Readings every 2 s, as powerd takes them. */
+static uint32_t clock_ms;
+
+static void add(struct gauge *g, int mv, bool charging, bool loaded) {
+	clock_ms += 2000;
+	gauge_add(g, mv, charging, loaded, clock_ms);
+}
+
 static void test_filter(void) {
 	struct gauge g;
 
 	gauge_init(&g, &prof);
 	CHECK_INT(gauge_percent(&g), 0);
 	CHECK(!gauge_empty(&g));
-	gauge_add(&g, 3900, false);
+	add(&g, 3900, false, false);
 	CHECK_INT(gauge_mv(&g), 3900);
 	int p = gauge_percent(&g);
 	/* One reading far off (a load peak) doesn't move the median. */
-	gauge_add(&g, 3900, false);
-	gauge_add(&g, 3300, false);
+	add(&g, 3900, false, false);
+	add(&g, 3300, false, false);
 	CHECK_INT(gauge_mv(&g), 3900);
 	CHECK_INT(gauge_percent(&g), p);
 	/* A rising voltage without a charger doesn't raise the level (fact 17). */
-	for (int i = 0; i < 10; i++)
-		gauge_add(&g, 4050, false);
+	for (int i = 0; i < 100; i++)
+		add(&g, 4050, false, false);
 	CHECK(gauge_mv(&g) > 4000);
 	CHECK_INT(gauge_percent(&g), p);
-	/* A falling one lowers it, smoothed. */
-	gauge_add(&g, 3700, false);
-	CHECK(gauge_mv(&g) > 3700);
+	/* A falling one lowers it, smoothed over minutes and at most GAUGE_FALL_PER_MIN. */
+	add(&g, 3700, false, false);
+	CHECK(gauge_mv(&g) > 4000);
+	int cap = g.capacity;
 	for (int i = 0; i < 30; i++)
-		gauge_add(&g, 3700, false);
+		add(&g, 3700, false, false);
+	CHECK(gauge_mv(&g) > 3700 && cap - g.capacity <= GAUGE_FALL_PER_MIN + 1);
+	for (int i = 0; i < 30 * 60; i++)
+		add(&g, 3700, false, false);
 	CHECK_INT(gauge_mv(&g), 3700);
 	CHECK_INT(gauge_percent(&g), 15);
 	/* Plugging in restarts the filter at the new voltage, and the level follows it up. */
-	gauge_add(&g, 4000, true);
+	add(&g, 4000, true, false);
 	CHECK_INT(gauge_mv(&g), 4000);
 	CHECK_INT(gauge_percent(&g), 91);
 	/* Unplugging restarts it again. */
-	gauge_add(&g, 3800, false);
+	add(&g, 3800, false, false);
 	CHECK_INT(gauge_mv(&g), 3800);
-	/* Down to the cut-off. */
+	/* Down to the cut-off; under load down to the loaded one (fact 19), level 0 (fact 20). */
 	gauge_reset(&g);
-	gauge_add(&g, prof.cutoff_mv, false);
+	add(&g, prof.cutoff_mv, false, false);
 	CHECK(gauge_empty(&g));
 	CHECK_INT(gauge_percent(&g), 0);
+	gauge_reset(&g);
+	add(&g, prof.cutoff_loaded_mv + 10, false, true);
+	CHECK(!gauge_empty(&g));
+	add(&g, prof.cutoff_loaded_mv, false, true);
+	add(&g, prof.cutoff_loaded_mv, false, true);
+	CHECK(gauge_empty(&g));
 	/* Out-of-range readings are clamped, not wrapped. */
 	gauge_reset(&g);
-	gauge_add(&g, -5, false);
+	add(&g, -5, false, false);
 	CHECK_INT(gauge_mv(&g), 0);
 	gauge_reset(&g);
-	gauge_add(&g, 70000, false);
+	add(&g, 70000, false, false);
 	CHECK_INT(gauge_mv(&g), 0xFFFF);
+}
+
+/*
+ * The owner's EL71 (FW89 e87b5ca, RAM boot, radio receive-only, screen on at level 1; a battery
+ * that may be old): the readings fell from 3861 to 3704 mV in 150 s and the old gauge from 69 to
+ * 16 %. The raw readings of that log at their times, linear in between; the first before the
+ * screen lit.
+ */
+static const struct {
+	int s;
+	int mv;
+} owner_el71[] = {{0, 3861}, {18, 3777}, {36, 3757}, {55, 3763}, {75, 3768}, {95, 3739},
+        {112, 3704}, {130, 3707}, {150, 3704}};
+
+static int owner_mv(int ms) {
+	const unsigned int n = sizeof(owner_el71) / sizeof(owner_el71[0]);
+
+	for (unsigned int i = 1; i < n; i++)
+		if (ms <= owner_el71[i].s * 1000) {
+			int t0 = owner_el71[i - 1].s * 1000, t1 = owner_el71[i].s * 1000;
+			return owner_el71[i - 1].mv +
+			       (owner_el71[i].mv - owner_el71[i - 1].mv) * (ms - t0) / (t1 - t0);
+		}
+	return owner_el71[n - 1].mv;
+}
+
+static void test_owner_log(void) {
+	struct gauge g;
+	int ms = 0;
+
+	gauge_init(&g, &prof);
+	add(&g, owner_mv(0), false, false);
+	int start = gauge_percent(&g), last = start;
+	/* The log's 150 s, then 20 minutes more at its last reading, the screen on throughout: the
+	   load doesn't change, so the offset stays learned and the level holds. */
+	while (ms < (150 + 20 * 60) * 1000) {
+		ms += 2000;
+		add(&g, owner_mv(ms), false, true);
+		int pct = gauge_percent(&g);
+		CHECK(pct <= last);
+		last = pct;
+		if (ms == 150 * 1000) {
+			printf("owner's EL71 after 150 s: %d %% (log: 69 to 16 %%), offset %d mV, mv %d\n", pct,
+			        g.offset[1], gauge_mv(&g));
+			CHECK(start - pct <= 3);
+		}
+	}
+	printf("owner's EL71: %d %% at the start, %d %% after 22.5 min\n", start, last);
+	CHECK(start >= 60);
+	CHECK(start - last <= 3);
+	/* Then the screen goes off and the battery recovers to 3830 mV: the recovery is learned and
+	   the level holds; a later fall of the rested voltage moves it, at most GAUGE_FALL_PER_MIN. */
+	int cap = g.capacity, mv = gauge_mv(&g);
+	for (int i = 0; i < 40; i++)
+		add(&g, 3790 + i, false, false);
+	for (int i = 0; i < 60; i++)
+		add(&g, 3830, false, false);
+	CHECK_INT(g.capacity, cap);
+	CHECK(g.offset[0] > 0 && g.offset[0] < 60);
+	for (int i = 0; i < 30 * 30; i++) {
+		int c = g.capacity;
+		add(&g, 3830 - 60 * i / (30 * 30), false, false);
+		CHECK(c - g.capacity <= 1);
+	}
+	CHECK(gauge_mv(&g) <= mv - 55);
+	CHECK(g.capacity < cap);
+	CHECK(g.capacity - gauge_capacity(&prof, gauge_mv(&g)) <= 1);
+}
+
+/* A key every minute (36 s lit with a 60 mV sag, 24 s dark) for an hour while the rested voltage
+   falls 1 mV a minute: the short loads reuse the learned offset, and the level follows the
+   discharge. */
+static void test_toggles(void) {
+	struct gauge g;
+	int rest = 3950;
+
+	gauge_init(&g, &prof);
+	for (int i = 0; i < 150; i++)
+		add(&g, rest, false, false);
+	for (int i = 0; i < 150; i++)
+		add(&g, rest - 60, false, true);
+	for (int i = 0; i < 150; i++)
+		add(&g, rest, false, false);
+	int cap = g.capacity;
+	for (int min = 0; min < 60; min++, rest--) {
+		for (int i = 0; i < 18; i++)
+			add(&g, rest - 60, false, true);
+		for (int i = 0; i < 12; i++)
+			add(&g, rest, false, false);
+	}
+	printf("toggles: capacity %d -> %d, %d at the rested voltage\n", cap, g.capacity,
+	        gauge_capacity(&prof, rest));
+	CHECK(g.capacity < cap);
+	CHECK(g.capacity - gauge_capacity(&prof, rest) <= 3 &&
+	        g.capacity >= gauge_capacity(&prof, rest));
+}
+
+/* An unexplained drop of 300 mV that lasts: at most GAUGE_FALL_PER_MIN points a minute. */
+static void test_fall_rate(void) {
+	struct gauge g;
+
+	gauge_init(&g, &prof);
+	for (int i = 0; i < 100; i++)
+		add(&g, 3950, false, false);
+	int cap = g.capacity;
+	for (int min = 1; min <= 20; min++) {
+		for (int i = 0; i < 30; i++)
+			add(&g, 3650, false, false);
+		CHECK(cap - g.capacity <= min * GAUGE_FALL_PER_MIN);
+	}
+	CHECK(g.capacity < cap);
 }
 
 static const struct policy_cfg cfg = {.brightness = 5, .backlight_ms = 30000, .autolock_ms = 60000};
 
-/* A discharge from full with noise, a reading every 2 s: one low alert, repeated every
-   POLICY_LOW_REPEAT_MS, then one empty alert, then the switch-off 15 s later. The level never
-   rises. */
+/* The voltage at a used capacity (per mille * 1000) on the board's curve; past empty it falls on
+   by 1 mV per 10 per mille. */
+static int curve_mv(int used_k) {
+	const struct power_battery_point *c = prof.curve;
+
+	if (used_k >= c[0].used * 1000)
+		return c[0].mv - (used_k - c[0].used * 1000) / 10000;
+	for (unsigned int i = prof.points - 1; i > 0; i--)
+		if (used_k <= c[i - 1].used * 1000)
+			return c[i].mv - (int)((int64_t)(c[i].mv - c[i - 1].mv) * (used_k - c[i].used * 1000) /
+			                         ((c[i - 1].used - c[i].used) * 1000));
+	return c[0].mv;
+}
+
+/* A discharge from full, even in charge over 4 hours, with noise, a reading every 2 s: one low
+   alert, repeated every POLICY_LOW_REPEAT_MS, then one empty alert, then the switch-off 15 s
+   later. The level never rises. */
 static void test_discharge(void) {
 	struct gauge g;
 	struct policy p;
 	uint32_t now = 1000, seed = 1;
 	int low = 0, repeats = 0, empty = 0, shutdown = 0, last = 100, low_pct = -1, empty_pct = -1;
 	uint32_t empty_at = 0, off_at = 0, low_at = 0, first_low = 0;
+	const int step_k = 1000 * 1000 / (4 * 3600 / 2);
 
 	gauge_init(&g, &prof);
 	policy_init(&p, &cfg, now);
-	for (int mv10 = 41500; mv10 > 33000 && !shutdown; mv10 -= 7) {
+	for (int used_k = 0; curve_mv(used_k) > 3300 && !shutdown; used_k += step_k) {
 		seed = seed * 1103515245u + 12345u;
 		int noise = (int)((seed >> 16) % 41) - 20;
 		if ((seed >> 8) % 50 == 0)
 			noise -= 250; /* a load peak */
-		gauge_add(&g, mv10 / 10 + noise, false);
+		add(&g, curve_mv(used_k) + noise, false, false);
 		int pct = gauge_percent(&g);
 		CHECK(pct <= last);
 		last = pct;
@@ -312,6 +456,9 @@ int main(void) {
 	test_curve();
 	test_shown();
 	test_filter();
+	test_owner_log();
+	test_toggles();
+	test_fall_rate();
 	test_discharge();
 	test_alerts();
 	test_timers(1000);

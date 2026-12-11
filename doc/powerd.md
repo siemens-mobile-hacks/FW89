@@ -36,10 +36,48 @@ From the calibrated battery voltage (`power_battery_read()`, T3.5). The method i
    EL71 3480 mV, S75 3450 mV, the stock's defaults for the idle curve (fact 19).
 3. **Shown level** through the stock's three segments (fact 18): capacity 0–50 → 0–60 %,
    50–80 → 60–90 %, 80–100 → 90–100 %.
-4. **Filter:** the median of the last 5 readings, then a running average (a quarter of the
-   difference per reading). Without a charger the capacity is held: it only falls (fact 17).
-   Plugging in or out restarts the filter, since the voltage jumps; with a charger the level
-   follows the voltage.
+4. **Estimate of the unloaded voltage** (`src/gauge.c`, FW89's own; the stock measures the load
+   and switches to its loaded curve, fact 14, which FW89 can't): the curve is for a resting
+   battery, but powerd reads it under load, and the drop under load (current × the cell's
+   internal resistance) grows a lot as a cell ages. The first reading, taken before the DSP,
+   the radio and the UI start, is the anchor.
+   - The median of the last 5 readings removes peaks; each reading is marked loaded (screen lit
+     or dimmed, or playback) or not, and an offset for its class is added to it.
+   - For 2 minutes after the first reading, the largest drop below it is learned as the offset
+     (the services starting, the screen lighting). After a load that lasted at least 2 minutes
+     ends, or begins, the offset of the new class is learned for 2 minutes against the estimate
+     before the change: the largest drop under load, the smallest offset while the battery
+     recovers without it. Shorter loads (a key every minute) reuse the learned offsets, so they
+     open no new learning. Offsets are at most ±300 mV. Readings that fall after the learning are
+     a discharge.
+   - The estimate is smoothed over minutes (exponential, time constant 2 minutes, by the time
+     between readings).
+5. **Rate:** without a charger the capacity only falls (fact 17), and by at most 1 point a
+   minute (full to empty in 100 minutes, faster than any FW89 load without transmitting is
+   expected to drain a phone). It is 0 once the battery is empty (fact 20).
+6. **Empty:** the median reading at or below the cut-off: the idle one (EL71 3480, S75 3450, S68
+   3485 mV), or under load the stock's loaded one (fact 19: EL71 3400, S75 3350; S68 3345,
+   [hw/board-s68.md](hw/board-s68.md) fact 17), `cutoff_loaded_mv` in the board file.
+7. Plugging in or out restarts the gauge, since the voltage jumps; with a charger the level
+   follows the voltage, without offsets.
+
+**Why** (2026-12-11, the owner's EL71, a battery that may be old): in RAM boot with the radio on
+receive-only and the screen on at level 1, the readings fell from 3861 to 3777 mV in the first
+20 s and to 3704 mV by 150 s; the old gauge (median, then a quarter of the difference per 2 s
+reading, the idle curve) followed them from 69 to 16 % in 2.5 minutes. The phone didn't get
+warm, so the current was modest and the drop was the cell's sag, not charge: 2.5 minutes at even
+0.5 A take about 3 % of a 700 mAh cell. The idle curve is steep there (3787 → 598 ‰, 3867 → 399
+‰ used): 150 mV of sag is 45 capacity points. With the estimate the same readings stay at 69 %
+(offset 157 mV); `test/host/powerd` replays them (`test_owner_log`), a key every minute during a
+slow discharge (`test_toggles`), an unexplained lasting drop (`test_fall_rate`) and a discharge
+even in charge over 4 hours with its alerts (`test_discharge`).
+
+**Limits:** the anchor is a reading under the boot's own load (the CPU, the display), so the
+level can be a little high; real discharge during a 2-minute learning is counted only after it,
+through the readings that follow; a load FW89 doesn't classify (a dedicated GSM channel, which
+FW89 doesn't open in receive-only, G6) shows as discharge, at most 1 point a minute. The
+console line `powerd: battery mv=<estimate> raw=<reading> offset=<mV> load=<0|1> ...` shows the
+offset in use.
 
 In the emulator (fixed voltage, [emu-gaps/2026-12-06-battery-adc-fixed.md](emu-gaps/2026-12-06-battery-adc-fixed.md)):
 EL71 3715 mV → capacity 16 → 19 %; S75 3686 mV → capacity 11 → 13 %. The stock EL71 showed 15 %
@@ -47,7 +85,8 @@ at its own reading of 3746 mV (fact 23), with its adapted cut-off.
 
 Not used, and why:
 - the loaded curve and the adapted cut-off (fact 19): they depend on the stock's measurement of the
-  load, which FW89 doesn't have; the idle curve and default cut-off are the conservative pair;
+  load, which FW89 doesn't have; FW89 learns the load's offset instead (step 4) and uses only the
+  default loaded cut-off, for the empty test under load;
 - the battery type (the curves per type, fact 14): FW89 uses the curve the stock picked on each
   phone; identifying the type on real phones is an open question in battery.md;
 - the stock's measuring period (5 s below 11 %, else 60 s, fact 22, an inference): powerd reads
@@ -148,11 +187,20 @@ Debug builds only:
 - `/data/powerd-test.cfg`, read at start: `start=charger` (start as if by the charger, with a
   faked charger), `mv=N`, `charger=charger|usb`.
 - `load` prints `/proc/cpuload` (`CONFIG_SCHED_CPULOAD_SYSCLK` in the debug configuration).
+- `fw89 power audit` (`services/init/src/power_cmd.c`, `platform/power/audit.c`): one block to
+  paste from a phone, all reads, no writes. The PMIC's supply, RF, light, charger, vibra and
+  amplifier registers (`power-audit: reg 0x06 SUPPLY_ENABLE_1=0x1d`; left out because reading
+  them changes something: IRQ_STATUS 0x01/0x02, TURNOFF_REASON 0x05, CHARGE_STATUS 0x11), the
+  board's power pins with their control register and level (LED_FL_OFF, LED_FL_EN, LED_FL_TRIG
+  or MM_EN, LIGHT_PWM3, PM_CHARGE_UC, PM_RF2_EN, MMC_VCC_EN, SERIAL_EN), the backlight level and
+  whether PCM runs, `cpu-info`'s lines (the governor's time at each level), powerd's status line
+  (with `offset=` and `load=`) and five raw battery readings 200 ms apart.
 
 ## Tests
 
 - `test/host/powerd` (per board, ASan/UBSan): the curve and formula, the display map, the filter
-  (outliers, held level, charger restarts), a simulated noisy discharge from full (one low alert
+  (outliers, held level, charger restarts), the unloaded-voltage estimate on the owner's EL71 log,
+  a key every minute during a slow discharge, the fall rate, a simulated noisy discharge (one low alert
   and its repeats, one empty alert, the switch-off 15 s later, the level never rises), the alert
   rules, the low alert's repeats (charger, unplugged at a low level, empty; also across the clock's
   wrap), the timers (also across the millisecond clock's wrap), the start mode.

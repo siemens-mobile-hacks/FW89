@@ -146,9 +146,10 @@ static void apply(uint32_t act, uint32_t now);
 
 static void publish_battery(bool changed) {
 	if (changed)
-		say("battery mv=%u raw=%u capacity=%u percent=%u charger=%s alert=%s%s", P.bat.mv,
-		        P.bat.raw_mv, P.bat.capacity, P.bat.percent, power_charger_name(P.bat.charger),
-		        policy_alert_name(P.bat.alert), P.bat.fake ? " fake" : "");
+		say("battery mv=%u raw=%u offset=%d load=%u capacity=%u percent=%u charger=%s alert=%s%s",
+		        P.bat.mv, P.bat.raw_mv, P.bat.offset_mv, P.bat.loaded, P.bat.capacity,
+		        P.bat.percent, power_charger_name(P.bat.charger), policy_alert_name(P.bat.alert),
+		        P.bat.fake ? " fake" : "");
 	publish(POWERD_EVT_BATTERY, &P.bat, sizeof(P.bat));
 	P.last_publish = now_ms();
 }
@@ -159,16 +160,19 @@ static void sample(uint32_t now) {
 	P.next_sample = now + SAMPLE_MS;
 	if (read_mv(&raw) < 0)
 		return;
-	gauge_add(&P.gauge, raw, charging());
+	bool loaded = P.pol.screen != POWERD_SCREEN_OFF || P.playing;
+	gauge_add(&P.gauge, raw, charging(), loaded, now);
 
 	struct powerd_battery b = {
 	        .mv = (uint16_t)gauge_mv(&P.gauge),
 	        .raw_mv = (uint16_t)raw,
+	        .offset_mv = (int16_t)P.gauge.offset[loaded],
 	        .percent = (uint8_t)gauge_percent(&P.gauge),
 	        .capacity = (uint8_t)P.gauge.capacity,
 	        .charger = (uint8_t)charger_now(),
 	        .charging = charging(),
 	        .fake = P.fake_mv || P.fake_charger,
+	        .loaded = loaded,
 	};
 	uint32_t act = policy_battery(&P.pol, b.percent, gauge_empty(&P.gauge), b.charging, now);
 	b.alert = P.pol.alert;

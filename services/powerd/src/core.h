@@ -14,7 +14,18 @@
 
 /* --- Gauge ---------------------------------------------------------------------------------- */
 
-#define GAUGE_WINDOW 5 /* readings in the median */
+#define GAUGE_WINDOW 5    /* readings in the median */
+#define GAUGE_SCALE  1024 /* the estimate's fixed point */
+/* The estimate's time constant: the voltage is smoothed over minutes (doc/powerd.md). */
+#define GAUGE_TAU_MS (120u * 1000u)
+/* How long a change of load is learned, and how long a load must last to count as settled. */
+#define GAUGE_LEARN_MS (120u * 1000u)
+/* The largest offset taken as load rather than discharge. */
+#define GAUGE_SAG_MAX_MV 300
+/* The fastest fall of the capacity in points per minute: full to empty in 100 minutes. */
+#define GAUGE_FALL_PER_MIN 1
+/* A longer gap between readings counts as this long (a suspended thread, a wrapped clock). */
+#define GAUGE_DT_MAX_MS (10u * 60u * 1000u)
 
 /* Used capacity in per mille at mv, linear between the curve's points, clamped at its ends. */
 int gauge_used(const struct power_battery_profile *p, int mv);
@@ -27,24 +38,43 @@ struct gauge {
 	struct power_battery_profile prof;
 	uint16_t win[GAUGE_WINDOW];
 	unsigned int n, at;
-	int32_t avg16; /* the filtered voltage, mV * 16 */
-	int capacity;  /* held: only falls without a charger; -1 before the first reading */
-	bool charging; /* the state of the last reading */
-	uint16_t last; /* the last reading */
+	int32_t avg;        /* the estimated unloaded voltage, smoothed, mV * GAUGE_SCALE */
+	int capacity;       /* held: only falls without a charger; -1 before the first reading */
+	int32_t capm;       /* the capacity * 1000, for the rate limit */
+	bool charging;      /* the state of the last reading */
+	bool loaded;        /* the load of the last reading */
+	uint16_t last;      /* the last reading */
+	uint16_t median;    /* the median of the window */
+	int offset[2];      /* mV added to readings without load [0] and under load [1] */
+	int ref;            /* the estimate when the learning began */
+	bool learning;      /* an offset is being learned */
+	bool start;         /* the learning is the start's */
+	uint32_t learn_ms;  /* when the learning began */
+	uint32_t change_ms; /* when the load last changed (or the first reading) */
+	uint32_t last_ms;   /* the last reading's time */
 };
 
 void gauge_init(struct gauge *g, const struct power_battery_profile *p);
 /* Forgets the readings and the held capacity (start, a faked value). */
 void gauge_reset(struct gauge *g);
 /*
- * One reading: the median of the last GAUGE_WINDOW readings, then a running average (1/4 of the
- * difference per reading). Without a charger the capacity only falls (fact 17); with one it
- * follows the voltage. Plugging in or out restarts the filter, as the voltage jumps.
+ * One reading at now_ms, under load (the screen lit, playback) or not; FW89 can't measure the
+ * current, so the estimate is anchored at the first reading, taken before the services start.
+ * The median of the last GAUGE_WINDOW readings removes peaks; the class's offset is added to it.
+ * The offsets are learned for GAUGE_LEARN_MS so that the estimate stays where it was:
+ * - from the first reading, the drop as the services start and the screen lights (the start);
+ * - after a change of load that ended a load of at least GAUGE_LEARN_MS (a settled battery): the
+ *   drop under load, or the recovery without it, relative to the estimate before the change.
+ * Shorter loads reuse the offsets already learned. Readings that fall after the learning are a
+ * discharge. The estimate is smoothed with GAUGE_TAU_MS. Without a charger the capacity only
+ * falls (fact 17), by at most GAUGE_FALL_PER_MIN, and is 0 once empty (fact 20); with a charger
+ * it follows the voltage, without offsets. Plugging in or out restarts the gauge.
  */
-void gauge_add(struct gauge *g, int mv, bool charging);
+void gauge_add(struct gauge *g, int mv, bool charging, bool loaded, uint32_t now_ms);
+/* The estimated unloaded voltage. */
 int gauge_mv(const struct gauge *g);
 int gauge_percent(const struct gauge *g);
-/* At or below the cut-off: the battery is empty (fact 19). */
+/* The median reading at or below the cut-off, the loaded one under load: empty (fact 19). */
 bool gauge_empty(const struct gauge *g);
 
 /* --- Policy --------------------------------------------------------------------------------- */
