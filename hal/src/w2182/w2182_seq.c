@@ -72,6 +72,18 @@ static int bus_wait_ready(const struct w2182_io *io, uint32_t status) {
 	return 0;
 }
 
+/*
+ * After a write to 0x018 the chip no longer raises the ready bit but still answers (fact 49); the
+ * stock never waits for it on register reads (fact 46). Cleared by the next power-up.
+ */
+static bool ready_bit_lost;
+
+static uint32_t read_unpolled(const struct w2182_io *io, uint32_t reg) {
+	io->bus_write16(W2182_BUS_STATUS_ATI, 0);
+	io->bus_write32(W2182_BUS_DATA, W2182_BUS_REG_CMD + reg);
+	return io->bus_read32(W2182_BUS_DATA);
+}
+
 static int bus_read(const struct w2182_io *io, uint32_t status, uint32_t reg, uint32_t *value) {
 	io->bus_write16(status, 0);
 	io->bus_write32(W2182_BUS_DATA, W2182_BUS_REG_CMD + reg);
@@ -103,6 +115,7 @@ static void host_bus_off(const struct w2182_io *io) {
 }
 
 int w2182_seq_power_up(const struct w2182_io *io, uint32_t *id) {
+	ready_bit_lost = false;
 	for (size_t i = 0; i < sizeof(power_pins); i++)
 		io->pin_config(power_pins[i], CFG_OUT_LOW);
 	io->clk32(true);
@@ -128,10 +141,16 @@ int w2182_seq_power_up(const struct w2182_io *io, uint32_t *id) {
 }
 
 int w2182_seq_read(const struct w2182_io *io, uint32_t reg, uint32_t *value) {
+	if (ready_bit_lost) {
+		*value = read_unpolled(io, reg);
+		return 0;
+	}
 	return bus_read(io, W2182_BUS_STATUS_ATI, reg, value);
 }
 
 void w2182_seq_write(const struct w2182_io *io, uint32_t reg, uint32_t value) {
+	if (reg == 0x018)
+		ready_bit_lost = true;
 	io->bus_write16(W2182_BUS_STATUS_ATI, 0);
 	io->bus_write32(W2182_BUS_DATA, W2182_BUS_REG_CMD + reg);
 	io->bus_write32(W2182_BUS_DATA, value);
@@ -350,13 +369,6 @@ int w2182_seq_stage(const struct w2182_io *io, unsigned int stage) {
 			return ret;
 	}
 	return 0;
-}
-
-/* The S75 stock's own read: no wait for the ready bit (its flag at cfg+0x132D0 is 1, A03F1934). */
-uint32_t w2182_seq_read_unpolled(const struct w2182_io *io, uint32_t reg) {
-	io->bus_write16(W2182_BUS_STATUS_ATI, 0);
-	io->bus_write32(W2182_BUS_DATA, W2182_BUS_REG_CMD + reg);
-	return io->bus_read32(W2182_BUS_DATA);
 }
 
 /* DIF pin table A043530C: the DIF's own functions, as the stock sets them around a panel session.

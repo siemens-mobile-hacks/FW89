@@ -178,15 +178,6 @@ int hal_w2182_stage(enum hal_w2182_stage stage) {
 	return ret < 0 ? ret : check;
 }
 
-int hal_w2182_read_unpolled(uint32_t reg, uint32_t *value) {
-	if (!chip_ok)
-		return -ENODEV;
-	if (bypassed)
-		return -EBUSY;
-	*value = w2182_seq_read_unpolled(&io, reg);
-	return 0;
-}
-
 int hal_w2182_bypass(bool on) {
 	if (!chip_ok)
 		return -ENODEV;
@@ -260,12 +251,6 @@ int hal_w2182_panel_reset_release(void) {
 
 int hal_w2182_stage(enum hal_w2182_stage stage) {
 	(void)stage;
-	return -ENODEV;
-}
-
-int hal_w2182_read_unpolled(uint32_t reg, uint32_t *value) {
-	(void)reg;
-	*value = 0;
 	return -ENODEV;
 }
 

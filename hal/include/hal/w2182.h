@@ -92,27 +92,21 @@ int hal_w2182_panel_detect(struct hal_w2182_panel *p);
 int hal_w2182_panel_reset_release(void);
 
 /*
- * The stock's register writes between its strap and its first panel session, split into stages
- * the probe payload tries one at a time (doc/hw/w2182.md facts 44-46). Not part of FW89's display
- * path. 0x41C is read again afterwards, as in hal_w2182_panel_detect().
+ * The stock's register writes between its strap and its first panel session, in stages
+ * (doc/hw/w2182.md facts 44-49). FW89's S75 display start makes PORT, SETUP and 7C0, which the
+ * pin bypass needs (fact 48); the probe payload also tries fact 20's writes one at a time. 0x41C
+ * is read again afterwards, as in hal_w2182_panel_detect().
  */
 enum hal_w2182_stage {
 	HAL_W2182_STAGE_PORT = 1,  /* the display port's registers 0x400-0x418 */
 	HAL_W2182_STAGE_SETUP = 2, /* the rest of the first session without the clock registers */
 	HAL_W2182_STAGE_7C0 = 3,   /* 0x7C0 = 0x19, then 0x79 */
 	HAL_W2182_STAGE_CLK28 = 4, /* fact 20's writes, one each */
-	HAL_W2182_STAGE_CLK18 = 5,
+	HAL_W2182_STAGE_CLK18 = 5, /* from here on register reads don't wait for the ready bit */
 	HAL_W2182_STAGE_CLK24 = 6,
 	HAL_W2182_STAGE_IDX5 = 7,
 };
 int hal_w2182_stage(enum hal_w2182_stage stage);
-
-/*
- * A register read as the S75 stock makes it: command, then the data word at once, without
- * waiting for the ready bit (fact 46). With the chip not answering the CPU may stall on the bus.
- * Diagnostic only.
- */
-int hal_w2182_read_unpolled(uint32_t reg, uint32_t *value);
 
 /*
  * The pin bypass the stock writes the panel through (fact 40). on: host-bus data pins back to
@@ -124,8 +118,9 @@ int hal_w2182_bypass(bool on);
 bool hal_w2182_bypassed(void);
 
 /*
- * One register through the host bus. -ENODEV before a successful hal_w2182_power_up(), -EBUSY in
- * the pin bypass.
+ * One register through the host bus. Reads wait for the chip's ready bit (-ETIMEDOUT) until 0x018
+ * is written, then read as the stock does, without it (fact 49). -ENODEV before a successful
+ * hal_w2182_power_up(), -EBUSY in the pin bypass.
  */
 int hal_w2182_read(uint32_t reg, uint32_t *value);
 int hal_w2182_write(uint32_t reg, uint32_t value);

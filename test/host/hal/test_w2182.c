@@ -505,16 +505,29 @@ static void test_stages(void) {
 	CHECK_INT(w2182_seq_stage(&io, 0), -EINVAL);
 	CHECK_INT(w2182_seq_stage(&io, 8), -EINVAL);
 	reset();
+	CHECK_INT(w2182_seq_power_up(&io, NULL), 0); /* back to polled reads after the 0x018 write */
 	never_ready = true;
 	CHECK_INT(w2182_seq_stage(&io, HAL_W2182_STAGE_7C0), -ETIMEDOUT);
 }
 
-/* Fact 46: no wait for the ready bit. */
-static void test_read_unpolled(void) {
+/* Fact 49: after 0x018 the ready bit stays low but the chip answers; the stock reads unpolled. */
+static void test_read_after_018(void) {
+	uint32_t v = 0;
+
 	reset();
-	never_ready = true;
+	CHECK_INT(w2182_seq_power_up(&io, NULL), 0);
 	bus_regs[0x41C / 4] = 0x02080000;
-	CHECK_INT((int)w2182_seq_read_unpolled(&io, 0x41C), 0x02080000);
+	never_ready = true;
+	CHECK_INT(w2182_seq_read(&io, 0x41C, &v), -ETIMEDOUT);
+	never_ready = false;
+	CHECK_INT(w2182_seq_stage(&io, HAL_W2182_STAGE_CLK18), 0);
+	never_ready = true;
+	CHECK_INT(w2182_seq_read(&io, 0x41C, &v), 0);
+	CHECK_INT((int)v, 0x02080000);
+	never_ready = false;
+	CHECK_INT(w2182_seq_power_up(&io, NULL), 0);
+	never_ready = true;
+	CHECK_INT(w2182_seq_read(&io, 0x41C, &v), -ETIMEDOUT);
 }
 
 /* Fact 40: the stock's switch into the panel session and back (v40 A02AEF98, A043530C, A02AEDC0).
@@ -568,7 +581,7 @@ int main(void) {
 	test_panel_detect();
 	test_panel_reset_release();
 	test_stages();
-	test_read_unpolled();
+	test_read_after_018();
 	test_bypass();
 	test_allow_list();
 	return check_result("test_w2182");

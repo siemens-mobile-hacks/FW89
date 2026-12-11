@@ -9,8 +9,7 @@
  *   - the rest of the stock's first session (no clock registers), pattern B (vertical bands);
  *   - 0x7C0, pattern C (black-and-white checkerboard);
  *   - fact 20's four writes, each on a freshly powered chip after the first two stages;
- *   - all four together on a fresh chip, then, if the polled reads fail, the stock's unpolled
- *     read (the CPU may stall there: then remove the battery).
+ *   - all four together on a fresh chip (register reads are unpolled after 0x018, fact 49).
  * The owner reports which patterns appeared.
  *
  * W2182 writes: the stock's own values only (facts 13, 37-46). PMIC writes: those of
@@ -243,21 +242,13 @@ static void clock_tests(void) {
 		(void)stage(clocks[i].stage, clocks[i].tag);
 	}
 
-	tap_diag("fact 20 all four, then the stock's unpolled read if the polled one fails");
+	tap_diag("fact 20 all four; reads are unpolled after 0x018 (fact 49)");
 	if (!fresh_chip() || !stage(HAL_W2182_STAGE_PORT, "port") ||
 	        !stage(HAL_W2182_STAGE_SETUP, "setup"))
 		return;
-	bool ok = true;
-	for (unsigned int i = 0; i < sizeof(clocks) / sizeof(clocks[0]) && ok; i++)
-		ok = hal_w2182_stage(clocks[i].stage) == 0;
-	if (ok && alive("fact 20"))
-		return;
-	for (unsigned int i = 0; i < sizeof(alive_regs) / sizeof(alive_regs[0]); i++) {
-		uint32_t v = 0;
-
-		tap_diag("unpolled read 0x%03x ...", (unsigned)alive_regs[i]);
-		(void)hal_w2182_read_unpolled(alive_regs[i], &v);
-		tap_diag("unpolled reg 0x%03x = 0x%08x", (unsigned)alive_regs[i], (unsigned)v);
+	for (unsigned int i = 0; i < sizeof(clocks) / sizeof(clocks[0]); i++) {
+		if (!stage(clocks[i].stage, clocks[i].tag))
+			return;
 	}
 }
 #endif

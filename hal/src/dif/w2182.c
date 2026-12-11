@@ -6,15 +6,18 @@
  * driven low (doc/hw/w2182.md); only then may the backlight boost start (D46, hal/light). If that
  * fails the chip is powered down again.
  *
- * Then the stock's way to the panel (doc/hw/w2182.md facts 37-42): the panel strap read through
- * the chip, the panel's reset released by the chip, and the pin bypass (DIF_BYPASS high, CLK32
- * off), in which the DIF's cycles pass the chip to the panel. The stock writes the panel's set-up
+ * Then the stock's way to the panel (doc/hw/w2182.md facts 37-48): the panel strap read through
+ * the chip, the panel's reset released by the chip, the stock's display port registers, the rest
+ * of its first session without the clock registers and 0x7C0 (the set the owner's S75 showed a
+ * picture with, fact 48), and the pin bypass (DIF_BYPASS high, CLK32 off), in which the DIF's
+ * cycles pass the chip to the panel. The stock writes the panel's set-up
  * that way and then hands the frames to the chip's own display engine, which FW89 doesn't set up:
  * FW89 stays in the pin bypass and writes the frames through the DIF as well. Without a held-off
  * chip RAM boot has no display; flash builds go on with the DIF as the stock does when its id
  * read fails (doc/hw/display.md fact 30), with the chip unpowered and no backlight.
  */
 #include <errno.h>
+#include <stddef.h>
 
 #include <board.h>
 #include <hal/os.h>
@@ -44,6 +47,10 @@ static int chip_path(void) {
 	int ret = hal_w2182_panel_detect(&p);
 	if (ret == 0)
 		ret = hal_w2182_panel_reset_release();
+	static const enum hal_w2182_stage stages[] = {
+	        HAL_W2182_STAGE_PORT, HAL_W2182_STAGE_SETUP, HAL_W2182_STAGE_7C0};
+	for (size_t i = 0; i < sizeof(stages) / sizeof(stages[0]) && ret == 0; i++)
+		ret = hal_w2182_stage(stages[i]);
 	if (ret == 0)
 		ret = hal_w2182_bypass(true);
 	if (ret < 0) {

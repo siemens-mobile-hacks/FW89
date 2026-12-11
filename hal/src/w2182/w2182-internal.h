@@ -82,7 +82,6 @@ int w2182_seq_panel_detect(const struct w2182_io *io, struct hal_w2182_panel *p)
 void w2182_seq_panel_reset_release(const struct w2182_io *io);
 /* One of the stock's set-up stages (enum hal_w2182_stage); -EINVAL for an unknown one. */
 int w2182_seq_stage(const struct w2182_io *io, unsigned int stage);
-uint32_t w2182_seq_read_unpolled(const struct w2182_io *io, uint32_t reg);
 /* Pin bypass on (host bus off, CLK32 off, DIF pins on the DIF) or off (fact 40). */
 void w2182_seq_bypass(const struct w2182_io *io, bool on);
 /* RAM boot writes only the stock's (register, value) pairs (D38). */
