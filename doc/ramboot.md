@@ -2,8 +2,9 @@
 
 FW89 runs on a phone without being flashed: the bsp's `boot.sh` loads it over the serial cable
 through the boot ROM and the bsp's preloader into SDRAM and starts it there (D38, task T7.5). The
-image contains no code that can program or erase the flash, so taking the battery out returns the
-phone to its stock firmware exactly as it was. Every first hardware test runs this way.
+image contains no code that can program or erase the flash (its only flash commands read the
+dies' IDs, "The ID probe" below), so taking the battery out returns the phone to its stock
+firmware exactly as it was. Every first hardware test runs this way.
 
 ## Building
 
@@ -33,7 +34,7 @@ release, 3.24 MB debug; bare 4.8 KB.
 | Start | stock bootcore | boot ROM, bsp preloader (SDRAM set up, 26 MHz, [hw/uart-boot.md](hw/uart-boot.md)) |
 | SDRAM | FW89 programs it | preloader's settings kept; window moved 0xB0000000 → 0xA8000000 from SRAM |
 | Clock switch to 104 MHz, then 208 MHz | from SRAM | from SRAM with SDRAM in self-refresh, EBU_CON kept |
-| Flash chip selects | burst mode, read configuration written | asynchronous stock timing, **write-protected** (BUSCON WRITE), no flash command at all; on the EL71 and S68 CS2 is mapped at 0xA2000000 when CS0's upper 32 MiB shows a 32 MiB die (`flash: …` after the banner, [hw/board-s68.md](hw/board-s68.md) facts 80, 81) |
+| Flash chip selects | burst mode, read configuration written | asynchronous stock timing, **write-protected** (BUSCON WRITE); the only flash commands are the read-only ID probe's ("The ID probe", below); on the EL71 and S68 CS2 is mapped at 0xA2000000 when the IDs show a 32 MiB die on CS0 and one on CS2, or, without an ID answer, when CS0's upper 32 MiB repeats the lower ([hw/board-s68.md](hw/board-s68.md) facts 80–82) |
 | MMU | data region uncached read/write | **whole flash read-only** |
 | PMIC watchdog | pin driven low then high | pin level kept, first toggle 1 s later ([hw/uart-boot.md](hw/uart-boot.md) fact 13) |
 | Console | 115200 | the rate `boot.sh --speed` set, measured from USART0 before the clock switch |
@@ -58,15 +59,55 @@ Four independent layers; each alone stops a write:
 2. **Link-time check.** `tools/ramboot/check_flash_free.py` reads the linked ELF's symbols and fails
    the build if any of `hal_cfi_*`, `cfi_*`, `flashmap_*`, `hal_boot_ebu`, `flash_set_rcr`,
    `up_progmem*`, … is present, or if the RAM-boot markers (`hal_boot_ebu_ram`,
-   `hal_pmic_wdt_take_over`) are missing. `tools/fw89.py build --ram` and `os/bare/build.sh --ram`
-   run it before making the payload.
+   `hal_pmic_wdt_take_over`) are missing. It disassembles the one routine that may send flash
+   commands, `hal_boot_flash_id` (below), and fails unless every store in it is a `strh` of 0x98,
+   0x90 or 0xFF set by the `mov` right before it, with no other store, call or branch out of it:
+   a program, erase, lock or configuration command there fails the build like one anywhere else
+   (`test/host/tools/test_ramboot.py` `FlashIdProbe`). `tools/fw89.py build --ram` and
+   `os/bare/build.sh --ram` run it before making the payload.
 3. **MMU.** NuttX maps the whole flash (0xA0000000, the board's flash size) read-only: a store
    faults before it reaches the bus.
-4. **EBU.** Every flash chip select is programmed with BUSCON bit 31 (write protection); nothing
-   maps CS4 (the stock's writable alias) or any other writable window onto the flash.
+4. **EBU.** Every flash chip select is programmed with BUSCON bit 31 (write protection); after
+   the ID probe nothing maps CS4 (the stock's writable alias) or any other writable window onto
+   the flash. The probe's windows (CS4, CS6) are writable only around its three commands and are
+   cleared before boot goes on.
 
 The emulator test checks the result: the emulated flash, opened read-write, is byte-identical
-after each run.
+after each run, and the flash trace holds no command but the ID probe's.
+
+### The ID probe
+
+The one exception to "no flash command" (D38 amended 2026-12-10, owner: "Yes"). Once at boot,
+in `hal_boot_ebu_ram()` from SRAM with IRQ and FIQ masked, before anything reads the flash (the
+DSP stream search and the FFS mounts come much later), `hal/src/boot/flash_id.S` reads each die's
+identification as the stock firmware does ([hw/nor-flash.md](hw/nor-flash.md) facts 22–26):
+
+1. CS0 is disabled; CS4 maps CS0's die at 0xA0000000 (64 MiB, BUSCON 0x80520637, BUSAP
+   0xFFFFFFFF); IRQ and FIQ are masked and BUSCON4's WRITE bit cleared.
+2. 0x98 (CFI Query) at 0xA0000AAA; the query words 0x10–0x14 ("QRY", the command set) and 0x27
+   (the size) read; 0xFF (Read Array) at 0xA0000000.
+3. Only if "QRY" and command set 0x0001, 0x0003 or 0x0200: 0x90 (Read Identifier) at
+   0xA0000000; the manufacturer and device words read; 0xFF at 0xA0000000.
+4. WRITE set again, interrupts restored, CS4 cleared.
+5. The same for CS2's die through CS6 at 0x90000000.
+
+Then CS0 (and on the S75 CS2) get their write-protected asynchronous windows as before. On the
+EL71 and S68 the CFI sizes decide CS2: CS0 64 MiB → one 64 MiB window; CS0 32 MiB and a 32 MiB
+die on CS2 → CS0 32 MiB, CS2 at 0xA2000000; CS0 32 MiB and no answer on CS2 → CS0's 64 MiB
+window; anything else, or no answer from CS0 → the read comparison of the two halves as before
+(fallback). Two lines follow the banner:
+
+```
+flash: cs0 64 MiB by id (e59f00f8 50ee26e1 00000000)
+flash id: cs0 0020:8819 cfi 0200 64 MiB, cs2 none
+```
+
+`by id`, `by reads` (fallback) or `by board` (the S75, fixed two chips); the words are the first
+read sample at +0, at +32 MiB and on CS2 (0 when not read). Each die: manufacturer:device, CFI
+command set and size, or `none` without a CFI answer. In the emulator: EL71 and S68 `cs0
+0020:8819 cfi 0200 64 MiB, cs2 none`, S75 `cs0 0089:880d cfi 0001 32 MiB, cs2 0089:881c cfi 0001
+32 MiB`; the emulator's chips answer both modes, and `test/emu/ramboot_test.py` checks the line
+against them.
 
 ## PMIC allow-list
 
@@ -251,8 +292,9 @@ The full staged procedure, with each stage's status and what to watch, is
    HB 2
    ```
 
-   Full FW89 adds `flash: cs0 64 MiB (…)` (or, with a second die on CS2,
-   `flash: cs0 32 MiB, cs2 32 MiB at 0xa2000000 (…)`) after the banner,
+   Full FW89 adds `flash: cs0 64 MiB by id (…)` (or, with a second die on CS2,
+   `flash: cs0 32 MiB, cs2 32 MiB at 0xa2000000 by id (…)`; the S75 `… by board (…)`) and
+   `flash id: cs0 …, cs2 …` ("The ID probe" above; note the IDs) after the banner,
    `tick: GPTU0 … Hz against the STM` right at the start and, 1 s later,
    `tick: 100 ticks in … GPTU0 interrupts`: note both numbers ([hw/timers.md](hw/timers.md)
    facts 9, 11). Then `pmic: id 0x85 …` (0x25 on the owner's S75, an ST part),

@@ -54,6 +54,7 @@ CHIP_CSRCS += sd.c sd_regs.c
 # (doc/ramboot.md; tools/ramboot/check_flash_free.py checks the linked image).
 ifeq ($(CONFIG_FW89_RAMBOOT),y)
 CHIP_CSRCS += pmic_allow.c
+CHIP_ASRCS += flash_id.S
 else
 CHIP_CSRCS += flashmap.c
 CHIP_CSRCS += cfi.c

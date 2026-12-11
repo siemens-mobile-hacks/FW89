@@ -3,6 +3,7 @@
 #pragma once
 
 #include <stdbool.h>
+#include <stdint.h>
 
 #include "../hal-internal.h"
 
@@ -21,3 +22,7 @@ HAL_RAMFUNC void hal_boot_clock_208(void);
    208 MHz one). RAM boot then sets the flash windows. */
 HAL_RAMFUNC void hal_boot_sdram_self_refresh(bool enter);
 HAL_RAMFUNC void hal_boot_ebu_ram(void);
+#ifdef FW89_RAMBOOT
+/* flash_id.S: CFI Query, Read Identifier, Read Array on one die; nothing else. */
+__attribute__((long_call)) uint64_t hal_boot_flash_id(uint32_t base);
+#endif

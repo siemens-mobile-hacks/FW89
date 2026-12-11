@@ -39,10 +39,23 @@ enum hal_boot_flash_layout {
 	HAL_FLASH_TWO_32,     /* 32 MiB on CS0 and 32 MiB on CS2 at +32 MiB */
 	HAL_FLASH_CS2_NONE,   /* CS0 showed a 32 MiB die but CS2 no die of its own: 64 MiB on CS0 */
 };
+enum hal_boot_flash_basis {
+	HAL_FLASH_BY_BOARD = 1, /* the S75: two chips, fixed */
+	HAL_FLASH_BY_ID,        /* the dies' CFI sizes */
+	HAL_FLASH_BY_READS,     /* the IDs gave no answer: samples of the two halves compared */
+};
+/* One die's answer to the read-only ID probe (D38 amended 2026-12-10). */
+struct hal_boot_flash_id {
+	uint16_t vendor, device; /* Read Identifier; 0 for a command set other than Intel/ST */
+	uint16_t cmdset;         /* CFI primary command set */
+	uint8_t size_log2;       /* CFI device size in bytes, log2; 0: no CFI answer */
+};
 struct hal_boot_flash_probe {
 	enum hal_boot_flash_layout layout;
+	enum hal_boot_flash_basis basis;
 	uint32_t low, high; /* the first sample's word at +0 and +32 MiB in CS0's 64 MiB window */
 	uint32_t cs2;       /* the same word at +32 MiB with CS2 mapped there, else 0 */
+	struct hal_boot_flash_id id[2]; /* the dies on CS0 and CS2 */
 };
 const struct hal_boot_flash_probe *hal_boot_flash_probe(void);
 

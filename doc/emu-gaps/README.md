@@ -80,6 +80,7 @@ added three.
 | [2026-12-10-cpu-clock-change-time.md](2026-12-10-cpu-clock-change-time.md) | el71 | Idle CPU clock switches break GPRS after a call on the built-in cell (time across CPU rate changes) |
 | [2026-12-10-vvfat-delete-needs-next-write.md](2026-12-10-vvfat-delete-needs-next-write.md) | el71, s75 | A file deleted on a directory card (vvfat) stays in the host directory until the phone's next write |
 | [2026-12-10-cell-pacch-assignment-after-ccch-access.md](2026-12-10-cell-pacch-assignment-after-ccch-access.md) | el71 (any phone) | Built-in cell: a downlink assignment goes on the PACCH within T3192 of the last downlink TBF even after the phone has made a CCCH packet access and left the channel; the phone never hears it (a distant server's SYN-ACK costs 6.5 s) |
+| [2026-12-10-s68-flash-second-die.md](2026-12-10-s68-flash-second-die.md) | s68 | The S68 is modelled with one 64 MiB flash chip on CS0; the owner's S68 has two 32 MiB dies, CS0 and CS2 (confirmed on hardware) |
 
 Not a gap: older automation scripts use `PMB887X_KEYSEQ`, which the current emulator no longer
 supports; the scripts are outdated.

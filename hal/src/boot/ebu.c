@@ -18,8 +18,9 @@
  * RAM-boot images (FW89_RAMBOOT, doc/ramboot.md) run from SDRAM that the bsp's preloader set up,
  * so they use hal_boot_ebu_ram() instead: the SDRAM controller keeps the preloader's settings, as
  * the bsp's hardware-validated flasher89 does after the same clock switch, and the flash is mapped
- * read-only with the stock's asynchronous timing. No flash command is sent (no burst mode, so no
- * read configuration register write).
+ * read-only with the stock's asynchronous timing. The only flash commands are the read-only ID
+ * probe's (flash_id.S, D38 amended 2026-12-10); no burst mode, so no read configuration register
+ * write.
  */
 #include <stdbool.h>
 #include <stdint.h>
@@ -227,6 +228,49 @@ const struct hal_boot_flash_probe *hal_boot_flash_probe(void) {
 	return &flash_probe;
 }
 
+/*
+ * The stock's probe windows (doc/hw/nor-flash.md facts 22-26): CS0's die through its alias CS4,
+ * CS2's through its alias CS6 at 0x90000000, both 64 MiB with the slowest timing, and the
+ * window's WRITE bit cleared only around hal_boot_flash_id().
+ */
+#define PROBE_CS0_BASE 0xA0000000u
+#define PROBE_CS2_BASE 0x90000000u
+#define PROBE_WINDOW   0x00000010u /* 64 MiB */
+#define ID_ANSWERED    0x80000000u
+#define PSR_IRQ_FIQ    0xC0u
+
+static HAL_RAMFUNC void read_id(struct hal_boot_flash_id *out, unsigned alias, uint32_t base) {
+	uint32_t cpsr;
+
+	EBU_BUSCON(alias) = SLOW_BUSCON;
+	EBU_BUSAP(alias) = SLOW_BUSAP;
+	EBU_ADDRSEL(alias) = base | PROBE_WINDOW | ENABLE;
+	__asm__ volatile("mrs %0, cpsr" : "=r"(cpsr));
+	__asm__ volatile("msr cpsr_c, %0" : : "r"(cpsr | PSR_IRQ_FIQ) : "memory");
+	EBU_BUSCON(alias) = SLOW_BUSCON & ~WP;
+	uint64_t answer = hal_boot_flash_id(base);
+	EBU_BUSCON(alias) = SLOW_BUSCON;
+	__asm__ volatile("msr cpsr_c, %0" : : "r"(cpsr) : "memory");
+	EBU_ADDRSEL(alias) = 0;
+	EBU_BUSCON(alias) = 0;
+	EBU_BUSAP(alias) = 0;
+
+	uint32_t cfi = (uint32_t)answer, id = (uint32_t)(answer >> 32);
+	if (!(cfi & ID_ANSWERED))
+		cfi = id = 0;
+	out->vendor = (uint16_t)(id >> 16);
+	out->device = (uint16_t)id;
+	out->cmdset = (uint16_t)cfi;
+	out->size_log2 = (uint8_t)(cfi >> 16);
+}
+
+/* Before anything reads the flash; CS0 is disabled while CS4 serves its die. */
+static HAL_RAMFUNC void probe_ids(void) {
+	EBU_ADDRSEL(0) = BOOT_WINDOW;
+	read_id(&flash_probe.id[0], 4, PROBE_CS0_BASE);
+	read_id(&flash_probe.id[1], 6, PROBE_CS2_BASE);
+}
+
 #if !defined(FW89_BOARD_S75)
 #define HALF_WINDOW   0x02000000u
 #define SAMPLE_FIRST  0x00090000u /* the stock firmware's code, in every version */
@@ -272,20 +316,40 @@ static HAL_RAMFUNC enum upper upper_half(void) {
 	return mirror ? UPPER_MIRROR : is_flat ? UPPER_FLAT : UPPER_OWN;
 }
 
+/* From the CFI sizes; 0 when they don't decide it (no answer from CS0, or other sizes). */
+static HAL_RAMFUNC enum hal_boot_flash_layout layout_by_id(void) {
+	unsigned cs0 = flash_probe.id[0].size_log2, cs2 = flash_probe.id[1].size_log2;
+
+	if (cs0 == 26)
+		return HAL_FLASH_ONE_64;
+	if (cs0 != 25)
+		return 0;
+	if (cs2 == 25)
+		return HAL_FLASH_TWO_32;
+	return cs2 == 0 ? HAL_FLASH_CS2_NONE : 0;
+}
+
 /*
- * The S68's package may hold two 32 MiB flash dies, the second on CS2 (doc/hw/board-s68.md
- * facts 69, 80, 81), as the S75 has two chips (doc/hw/ebu-sdram.md fact 18); the stock firmware
- * probes CS2 for one (fact 20). Without a flash command the die's size shows by reads only: in
- * CS0's 64 MiB window a 32 MiB die shows twice, or the upper half reads one value. Then CS0
- * shrinks to 32 MiB and CS2 is mapped above it, write-protected, with CS0's timing; if CS2 shows
- * no die of its own either, the 64 MiB window comes back.
+ * The owner's S68 has two 32 MiB flash dies, the second on CS2 (doc/hw/board-s68.md facts 69,
+ * 80-82), as the S75 has two chips (doc/hw/ebu-sdram.md fact 18). The dies' CFI sizes decide;
+ * without an answer from CS0 the reads do: in CS0's 64 MiB window a 32 MiB die shows twice, or
+ * the upper half reads one value. Then CS0 shrinks to 32 MiB and CS2 is mapped above it,
+ * write-protected, with CS0's timing; if CS2 shows no die of its own either, the 64 MiB window
+ * comes back.
  */
 static HAL_RAMFUNC void map_second_die(void) {
+	enum hal_boot_flash_layout by_id = layout_by_id();
+
+	flash_probe.basis = by_id ? HAL_FLASH_BY_ID : HAL_FLASH_BY_READS;
 	flash_probe.low = *sample(0, 0);
 	flash_probe.high = *sample(0, HALF_WINDOW);
 	flash_probe.cs2 = 0;
-	if (upper_half() == UPPER_OWN) {
+	if (by_id == HAL_FLASH_ONE_64 || (!by_id && upper_half() == UPPER_OWN)) {
 		flash_probe.layout = HAL_FLASH_ONE_64;
+		return;
+	}
+	if (by_id == HAL_FLASH_CS2_NONE) {
+		flash_probe.layout = HAL_FLASH_CS2_NONE;
 		return;
 	}
 	EBU_ADDRSEL(0) = HALF_CS0 | ENABLE;
@@ -293,7 +357,7 @@ static HAL_RAMFUNC void map_second_die(void) {
 	EBU_BUSAP(2) = FLASH_ASYNC_BUSAP;
 	EBU_ADDRSEL(2) = SECOND_WINDOW | ENABLE;
 	flash_probe.cs2 = *sample(0, HALF_WINDOW);
-	if (upper_half() == UPPER_OWN) {
+	if (by_id == HAL_FLASH_TWO_32 || upper_half() == UPPER_OWN) {
 		flash_probe.layout = HAL_FLASH_TWO_32;
 		return;
 	}
@@ -318,6 +382,7 @@ HAL_RAMFUNC void hal_boot_ebu_ram(void) {
 	EBU_EMUAS = 0;
 	EBU_EMUBC = 0;
 	EBU_EMUBAP = 0;
+	probe_ids();
 
 	/* Fact 5's asynchronous CS0, write-protected. */
 	EBU_ADDRSEL(0) = FLASH_WINDOW;
@@ -330,7 +395,9 @@ HAL_RAMFUNC void hal_boot_ebu_ram(void) {
 	EBU_BUSCON(2) = FLASH2_BUSCON | WP;
 	EBU_BUSAP(2) = FLASH2_BUSAP;
 	EBU_ADDRSEL(2) = FLASH2_WINDOW | ENABLE;
-	flash_probe = (struct hal_boot_flash_probe){.layout = HAL_FLASH_TWO_32};
+	flash_probe.layout = HAL_FLASH_TWO_32;
+	flash_probe.basis = HAL_FLASH_BY_BOARD;
+	flash_probe.low = flash_probe.high = flash_probe.cs2 = 0;
 #else
 	map_second_die();
 #endif

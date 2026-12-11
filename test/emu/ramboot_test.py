@@ -53,11 +53,13 @@ other register write since (boost_gate()); the emulator has no W2182, so the rea
 succeeds: no boost write at all, the W2182 powered down again (MM_EN low) with the line
 "w2182: flash LED not held off ... powered down", and in the fw89 payload "dif: no display
 without the W2182" and `fw89_main: ui -19` while the rest runs; GPIO 63 (MM_INT1) is never driven
-high. After the instance is stopped the copy's SHA-256 equals the original's. Every instance is
-stopped.
+high. The flash trace holds no command but the read-only ID probe's, one CFI Query and one Read
+Identifier per emulated chip (D38 amended 2026-12-10), and the fw89 payload's "flash id:" line
+names the emulated chips (FLASH0 on CS0, FLASH1 on CS2) with their sizes. After the instance is
+stopped the copy's SHA-256 equals the original's. Every instance is stopped.
 
   test/emu/ramboot_test.py --board el71|s75|s68 [--payload bare|fw89] [--card dir|mmc] [--name N]
-                           [--stock-data] [--no-build]
+                           [--stock-data] [--device D] [--no-build]
 """
 import argparse
 import hashlib
@@ -218,6 +220,59 @@ def check_flash_pins(rundir, board, failures):
           flush=True)
     for t, pin in high[:3]:
         failures.append(f'GPIO {pin} driven high at {t} s')
+
+
+FLASH_MODEL = re.compile(r'\[FLASH(\d)\]: FLASH ([0-9A-F]{4}):([0-9A-F]{4}):[0-9A-F:]+, '
+                         r'0x([0-9A-F]+) \.\.\. 0x([0-9A-F]+)')
+FLASH_COMMAND = re.compile(r'\[FLASH(\d)\]: <\d+> cmd (.+)$', re.M)
+ID_PROBE_COMMANDS = ('read cfi (98)', 'read devid (90)')
+FLASH_ID_LINE = re.compile(r'flash id: cs0 ([^,\r\n]+), cs2 ([^\r\n]+?)\r?$', re.M)
+
+
+def flash_models(trace):
+    """The emulator's chips as the probe should report them: FLASH0 on CS0, FLASH1 on CS2."""
+    found = {'cs0': 'none', 'cs2': 'none'}
+    for m in FLASH_MODEL.finditer(trace):
+        size = (int(m.group(5), 16) - int(m.group(4), 16) + 1) >> 20
+        found['cs0' if m.group(1) == '0' else 'cs2'] = \
+            f'{m.group(2).lower()}:{m.group(3).lower()} {size} MiB'
+    return found
+
+
+def check_flash_ids(rundir, payload_kind, text, failures):
+    """The read-only ID probe (D38 amended 2026-12-10): the only flash commands in the whole run
+    are one CFI Query and one Read Identifier per modelled chip (each followed by Read Array,
+    which the emulator logs as "back to read array mode"), and the fw89 payload's "flash id:"
+    line names the emulator's chips with their sizes."""
+    trace = (rundir / 'trace.log').read_text(errors='replace')
+    commands = [(m.group(1), m.group(2).strip()) for m in FLASH_COMMAND.finditer(trace)]
+    others = [f'FLASH{n}: {c}' for n, c in commands if c not in ID_PROBE_COMMANDS]
+    if others:
+        failures.append(f'{payload_kind}: flash commands other than the ID probe\'s: '
+                        f'{", ".join(sorted(set(others)))}')
+    models = flash_models(trace)
+    for n in sorted({m.group(1) for m in FLASH_MODEL.finditer(trace)}):
+        got = sorted(c for m, c in commands if m == n)
+        if got != sorted(ID_PROBE_COMMANDS):
+            failures.append(f'{payload_kind}: FLASH{n} got {got or "no command"}, expected one '
+                            'CFI Query and one Read Identifier')
+    print(f'flash commands: {len(commands)}, all ID probe: {not others}; models {models}',
+          flush=True)
+    if payload_kind != 'fw89':
+        return
+    m = FLASH_ID_LINE.search(text)
+    if not m:
+        failures.append('fw89 boot: no "flash id:" line')
+        return
+    for cs, line in (('cs0', m.group(1)), ('cs2', m.group(2))):
+        want = models[cs]
+        ok = line == 'none' if want == 'none' else (
+            re.fullmatch(r'([0-9a-f]{4}:[0-9a-f]{4}) cfi [0-9a-f]{4} (\d+ MiB)', line) is not None
+            and ' '.join(re.fullmatch(r'(\S+) cfi \S+ (.*)', line).groups()) == want)
+        if not ok:
+            failures.append(f'flash id: {cs} "{line}", the emulator models {want}')
+    if models['cs0'] != 'none' and not re.search(r'flash: [^\r\n]* by (id|board) \(', text):
+        failures.append('flash: the layout was not decided by the IDs')
 
 
 def boost_gate(lines):
@@ -870,11 +925,12 @@ def run_payload(a, payload_kind, failures):
         tap = Gsmtap(name)
         sim_state.unlink(missing_ok=True)
         radio_args = ['--gsm-gsmtap', tap.host, '--sim-storage', sim_state]
-    run(EMU + ['start', name, '--device', f'siemens-{a.board}', '--flash', base, '--rw',
-               '--serial', '--wait-serial', '--trace-io', channels, '--trace-time'] + radio_args +
-        card_args)
+    run(EMU + ['start', name, '--device', a.device, '--flash', base, '--rw',
+               '--serial', '--wait-serial', '--trace-io', channels, '--trace', 'FLASH*',
+               '--trace-time'] + radio_args + card_args)
     before = sha256(base)
     sim_before = sha256(sim_state) if sim_state.exists() else None
+    text = ''
     try:
         banner = BANNER.replace('BOARD', a.board)
         if payload_kind == 'bare':
@@ -906,6 +962,7 @@ def run_payload(a, payload_kind, failures):
                      if 'pmic: refused' in line]
     check_pmic(rundir, a.board, failures)
     check_flash_pins(rundir, a.board, failures)
+    check_flash_ids(rundir, payload_kind, text, failures)
     if a.board == 's75':
         check_w2182(rundir, payload_kind, failures)
     if a.board in REST_PINS and payload_kind == 'fw89':
@@ -932,8 +989,11 @@ def main():
                    help="fw89 payload: the phone's FFS as the fullflash has it (default: its "
                         'FFS_0 filled nearly full first, on the EL71 and the S75)')
     p.add_argument('--name', help='instance name prefix (default: ramboot-<board>)')
+    p.add_argument('--device', help='emulator board (default: siemens-<board>), for example a '
+                   'two-die S68 model (doc/emu-gaps/2026-12-10-s68-flash-second-die.md)')
     p.add_argument('--no-build', action='store_true')
     a = p.parse_args()
+    a.device = a.device or f'siemens-{a.board}'
     a.base = a.base or os.environ.get(f'FW89_FULLFLASH_{a.board.upper()}')
     if not a.base:
         sys.exit(f'set FW89_FULLFLASH_{a.board.upper()} or pass --base')

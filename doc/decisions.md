@@ -703,6 +703,28 @@ owner's go. `fw89 radio off|on` on the debug console stops and restarts layer 1 
 The rest of D38 stands (no flash write or erase code, the flash mapped read-only,
 `check_flash_free` passes).
 
+*Amended 2026-12-10 (owner), after the owner's S68 RAM boot couldn't see /data and /cache and FW89
+could find its second flash die by reads only. Asked "Reading the flash chips' own ID would need
+flash commands, which RAM boot forbids (D38). Do you want to allow a read-only ID probe anyway?",
+the owner answered: "Yes".* RAM-boot images may read the flash dies' identification, once at
+boot, and nothing else. Exactly three commands are allowed, each a 16-bit write to the die's
+window ([hw/nor-flash.md](hw/nor-flash.md) facts 22–26):
+- **0x98, CFI Query,** at word 0x555 (byte offset 0xAAA), then reads of the query words;
+- **0x90, Read Identifier,** at the die's base, then reads of the manufacturer and device words,
+  only for the Intel/ST command sets 0x0001, 0x0003 and 0x0200 (as the stock firmware);
+- **0xFF, Read Array,** at the die's base, after each of the two.
+
+They come from one routine, `hal_boot_flash_id` (`hal/src/boot/flash_id.S`), run from SRAM with
+IRQ and FIQ masked, from `hal_boot_ebu_ram()` before anything reads the flash (before the DSP
+stream search and the FFS mounts): CS0's die through CS4 at 0xA0000000 and CS2's through CS6 at
+0x90000000, as the stock probes them, each window's write protection lifted only around the call.
+Never program, erase, (un)lock, lock-down, clear or read status, suspend, or write a configuration
+or protection register. `tools/ramboot/check_flash_free.py` accepts this one routine by name and
+command set (every store in it a `strh` of 0x98, 0x90 or 0xFF set by the instruction before) and
+fails on any other command or unprovable store there, and on any flash-command symbol elsewhere.
+The rest of D38 is unchanged: no flash write or erase code, the whole flash mapped read-only by
+the MMU and write-protected in the EBU after the probe, the stock-only PMIC allow-list.
+
 ## D39. Audio service (T5.2)
 
 *Coordinator, 2026-12-06, from T5.2's report and `doc/audiod.md`; extends D29:*

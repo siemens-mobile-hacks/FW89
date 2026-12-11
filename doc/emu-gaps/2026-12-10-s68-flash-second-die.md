@@ -1,10 +1,10 @@
-# The S68's flash is one 64 MiB chip on CS0; the phone's package appears to have a second die on CS2
+# The S68's flash is one 64 MiB chip on CS0; the phone has two 32 MiB dies, the second on CS2
 
 - Phone(s): s68 (and the EBU model in general)
 - Emulator: /workspace/pmb887x-emu, commit ef7555cf19 (qemu 96ef1208ad, bsp e0a5937)
 - Found by: the owner's first S68 RAM boot (main 0d08520), [../hw/board-s68.md](../hw/board-s68.md)
   facts 78–81
-- Status: open
+- Status: open; the two dies confirmed on the owner's S68 on 2026-12-10 ([../hw/board-s68.md](../hw/board-s68.md) fact 82), their IDs pending (fact 83)
 
 ## What happens
 
@@ -22,10 +22,14 @@
    and everything above didn't (board-s68.md fact 80). The package is drawn with two flash enables
    (F1_CE = CS0, F2_CE = CS2, fact 69), and the stock firmware is the S75's platform, which maps a
    second 32 MiB chip on CS2 (ebu-sdram.md fact 18). So the S68 most likely has two 32 MiB dies,
-   CS0 at 0xA0000000 and CS2 at 0xA2000000, like the bsp's `siemens-sg2-x75.toml`. The dies' IDs
-   are unknown (no CFI read in RAM boot, D38).
+   CS0 at 0xA0000000 and CS2 at 0xA2000000, like the bsp's `siemens-sg2-x75.toml`. **Confirmed on
+   hardware** (board-s68.md fact 82): FW89 aefed43 on the owner's S68 v31 printed `flash: cs0 32 MiB,
+   cs2 32 MiB at 0xa2000000 (e59f00f8 e59f00f8 ffffffff)`, i.e. CS0's upper 32 MiB repeats the
+   lower, and with CS2 mapped all three FFS volumes mounted (8611, 475, 1938 records). The dies'
+   IDs come from RAM boot's read-only ID probe (D38 amended 2026-12-10), not run on hardware yet.
 2. A NOR die has no address pins above its size, so in a larger window it repeats (the window's
-   upper 32 MiB shows the die again). Inference: no hardware read of it yet.
+   upper 32 MiB shows the die again). Seen on the owner's S68 (fact 82); the emulator reads 0
+   there instead.
 
 ## Minimal reproducer
 
@@ -52,5 +56,12 @@ With that model, FW89 main ce48ad2's S68 RAM-boot payload (no CS2 mapping) print
   than erased (`hal/src/boot/ebu.c`, `map_second_die()`), and logs `flash: …` after the banner.
   The two-die model exercises the "one value" branch (the emulator's zeros), not the repeat a real
   die would show. The emulator gap is not worked around: on the bsp's S68 FW89 keeps CS0 at 64 MiB.
+- Since the ID probe (D38 amended 2026-12-10) the dies' CFI sizes decide, and the reads are the
+  fallback. The emulator answers CFI Query and Read Identifier, so the probe is tested on both
+  models: the bsp's S68 gives `flash id: cs0 0020:8819 cfi 0200 64 MiB, cs2 none` (`by id`, one
+  64 MiB window), the two-die model above `cs0 0089:880d cfi 0001 32 MiB, cs2 0089:881c cfi 0001 32
+  MiB` (`by id`, CS2 mapped). `test/emu/ramboot_test.py --device $PWD/tmp/board/siemens-s68-2die.toml`
+  runs the RAM-boot test on the two-die model. The real dies' IDs are unknown, so the model's
+  stand-in parts (the S75's) stay a guess.
 - The S68 **flash image** (`hal_boot_ebu()`) still maps only CS0; it would fail the same way on a
   two-die phone. Not changed: the flash build isn't run on the S68 yet.

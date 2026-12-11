@@ -51,6 +51,31 @@ static void put_u32(uint32_t v, unsigned int base, unsigned int min_digits) {
 		hal_usart0_putc(buf[--n]);
 }
 
+#ifdef CONFIG_FW89_RAMBOOT
+/* "cs0 0020:8819 cfi 0200 64 MiB", or "cs0 none" without a CFI answer. */
+static void put_flash_id(const char *cs, const struct hal_boot_flash_id *id) {
+	pmb887x_lowputs(cs);
+	if (!id->size_log2) {
+		pmb887x_lowputs(" none");
+		return;
+	}
+	pmb887x_lowputs(" ");
+	put_u32(id->vendor, 16, 4);
+	pmb887x_lowputs(":");
+	put_u32(id->device, 16, 4);
+	pmb887x_lowputs(" cfi ");
+	put_u32(id->cmdset, 16, 4);
+	if (id->size_log2 >= 20 && id->size_log2 < 32) {
+		pmb887x_lowputs(" ");
+		put_u32(1u << (id->size_log2 - 20), 10, 1);
+		pmb887x_lowputs(" MiB");
+	} else {
+		pmb887x_lowputs(" size 2^");
+		put_u32(id->size_log2, 10, 1);
+	}
+}
+#endif
+
 uint32_t pmb887x_console_baud(void) {
 	uint32_t baud = hal_boot_console_baud();
 
@@ -80,11 +105,20 @@ static void banner(uint32_t boot_flags) {
 	        [HAL_FLASH_TWO_32] = "cs0 32 MiB, cs2 32 MiB at 0xa2000000",
 	        [HAL_FLASH_CS2_NONE] = "cs0 64 MiB, no die on cs2",
 	};
+	static const char *const bases[] = {
+	        [HAL_FLASH_BY_BOARD] = "board",
+	        [HAL_FLASH_BY_ID] = "id",
+	        [HAL_FLASH_BY_READS] = "reads",
+	};
 	const struct hal_boot_flash_probe *f = hal_boot_flash_probe();
 
 	pmb887x_lowputs("flash: ");
 	pmb887x_lowputs(f->layout >= HAL_FLASH_ONE_64 && f->layout <= HAL_FLASH_CS2_NONE
 	                        ? layouts[f->layout]
+	                        : "?");
+	pmb887x_lowputs(" by ");
+	pmb887x_lowputs(f->basis >= HAL_FLASH_BY_BOARD && f->basis <= HAL_FLASH_BY_READS
+	                        ? bases[f->basis]
 	                        : "?");
 	pmb887x_lowputs(" (");
 	put_u32(f->low, 16, 8);
@@ -92,7 +126,10 @@ static void banner(uint32_t boot_flags) {
 	put_u32(f->high, 16, 8);
 	pmb887x_lowputs(" ");
 	put_u32(f->cs2, 16, 8);
-	pmb887x_lowputs(")\n");
+	pmb887x_lowputs(")\nflash id:");
+	put_flash_id(" cs0", &f->id[0]);
+	put_flash_id(", cs2", &f->id[1]);
+	pmb887x_lowputs("\n");
 #endif
 	if (boot_flags & HAL_BOOT_SCU_WDT_ON)
 		pmb887x_lowputs("WARN scu watchdog still on\n");

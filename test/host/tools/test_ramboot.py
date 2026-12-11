@@ -84,8 +84,82 @@ class FlashFree(unittest.TestCase):
                      'flashmap_read', 'hal_boot_ebu', 'flash_set_rcr', 'up_progmem_write'):
             self.assertTrue(check.DENIED_RE.fullmatch(name), name)
         for name in ('hal_boot_ebu_ram', 'hal_pmic_allowed', 'dsp_stream_at', 'fw89_data_mount',
-                     'sd_write', 'rammtd_initialize'):
+                     'sd_write', 'rammtd_initialize', 'hal_boot_flash_id'):
             self.assertFalse(check.DENIED_RE.fullmatch(name), name)
+
+
+PROBE_SRC = ROOT / 'hal/src/boot/flash_id.S'
+
+
+@unittest.skipUnless(shutil.which('arm-none-eabi-gcc'), 'no ARM toolchain')
+class FlashIdProbe(unittest.TestCase):
+    """check_flash_free.py's one allowed routine (D38 amended 2026-12-10): the real one passes
+    with exactly CFI Query, Read Identifier and Read Array; any other command, any store it can't
+    prove to be one of them, a call or a branch out fails, also inside that routine."""
+
+    def probe(self, source):
+        TMP.mkdir(parents=True, exist_ok=True)
+        src, obj = TMP / 'flash_id.S', TMP / 'flash_id.o'
+        src.write_text(source)
+        subprocess.run(['arm-none-eabi-gcc', '-mcpu=arm926ej-s', '-marm', '-c', src, '-o', obj],
+                       check=True)
+        return check.check_probe(check.disassemble(obj))
+
+    def mutated(self, old, new):
+        source = PROBE_SRC.read_text()
+        self.assertEqual(source.count(old), 1, old)
+        return self.probe(source.replace(old, new))
+
+    def test_real_routine(self):
+        errors, commands = self.probe(PROBE_SRC.read_text())
+        self.assertEqual(errors, [])
+        self.assertEqual(commands, {0x90, 0x98, 0xFF})
+
+    def test_program_erase_lock_configuration_fail(self):
+        for value, what in ((0x40, 'word program'), (0x41, 'word program'), (0xE8, 'buffered'),
+                            (0xE9, 'buffered'), (0x10, 'word program'), (0x20, 'block erase'),
+                            (0xD0, 'confirm or unlock'), (0x60, 'lock or configuration'),
+                            (0x01, 'lock confirm'), (0x03, 'read configuration'),
+                            (0x2F, 'lock-down'), (0xC0, 'protection'), (0x80, 'AMD erase'),
+                            (0x12, 'not an ID command')):
+            with self.subTest(command=hex(value)):
+                errors, commands = self.mutated('mov\tr3, #0x90', f'mov\tr3, #0x{value:X}')
+                self.assertEqual(len(errors), 1, errors)
+                self.assertIn(what, errors[0])
+                self.assertNotIn(0x90, commands)
+
+    def test_extra_command_after_query(self):
+        errors, _ = self.mutated('\tldrh\tr3, [r2, #0x20]\n',
+                                 '\tmov\tr3, #0x60\n\tstrh\tr3, [r2]\n\tmov\tr3, #0x03\n'
+                                 '\tstrh\tr3, [r2]\n\tldrh\tr3, [r2, #0x20]\n')
+        self.assertEqual(len(errors), 2, errors)
+
+    def test_unproven_stores_fail(self):
+        cases = {
+            'mov not right before': ('mov\tr3, #0x90\n\tstrh\tr3, [r2]',
+                                     'mov\tr3, #0x90\n\tadd\tr3, r3, #0x10\n\tstrh\tr3, [r2]'),
+            'other register': ('strh\tr3, [r2]\t\t@ Read Identifier',
+                               'strh\tr1, [r2]'),
+            'conditional mov': ('mov\tr3, #0x90\n\tstrh\tr3, [r2]',
+                                'moveq\tr3, #0x90\n\tstrh\tr3, [r2]'),
+            'word store': ('strh\tr3, [r2]\t\t@ Read Identifier', 'str\tr3, [r2]'),
+            'byte store': ('strh\tr3, [r2]\t\t@ Read Identifier', 'strb\tr3, [r2]'),
+            'push': ('mov\tr2, r0\n', 'push\t{r4, lr}\n\tmov\tr2, r0\n'),
+            'multiple store': ('mov\tr2, r0\n', 'stmia\tr0, {r1, r3}\n\tmov\tr2, r0\n'),
+        }
+        for label, (old, new) in cases.items():
+            with self.subTest(label):
+                errors, _ = self.mutated(old, new)
+                self.assertTrue(errors, label)
+
+    def test_calls_and_jumps_fail(self):
+        for label, new in (('call', '\tbl\thal_boot_flash_id\n\tbx\tlr\n\t.size'),
+                           ('register jump', '\tbx\tr2\n\t.size'),
+                           ('pc write', '\tmov\tpc, lr\n\t.size'),
+                           ('branch out', '\tb\t.+0x100\n\t.size')):
+            with self.subTest(label):
+                errors, _ = self.mutated('\tbx\tlr\n\t.size', new)
+                self.assertTrue(errors, label)
 
 
 def gpio(t, pin, value):
