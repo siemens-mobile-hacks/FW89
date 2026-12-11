@@ -52,6 +52,8 @@ struct req {
 	const uint8_t *body;
 	size_t body_len;
 	int has_body; /* BODY or END-OF-BODY */
+	uint32_t length;
+	int has_length; /* LENGTH */
 };
 
 static int parse_headers(const uint8_t *p, size_t n, size_t off, struct req *r) {
@@ -75,6 +77,10 @@ static int parse_headers(const uint8_t *p, size_t n, size_t off, struct req *r) 
 		case OBEX_HDR_APP_PARAMS:
 			r->params = h.data;
 			r->params_len = h.len;
+			break;
+		case OBEX_HDR_LENGTH:
+			r->length = h.value;
+			r->has_length = 1;
 			break;
 		case OBEX_HDR_BODY:
 		case OBEX_HDR_END_BODY:
@@ -140,6 +146,30 @@ static size_t simple(uint8_t *rsp, size_t cap, uint8_t code) {
 	return obex_build_end(&b);
 }
 
+uint8_t obex_errno_rsp(int err, int writing) {
+	return writing && err == ENOMEM ? OBEX_RSP_DATABASE_FULL : errno_rsp(err);
+}
+
+static size_t report(struct obex_server *s, const char *op, const char *path, int err, uint8_t code,
+                     uint8_t *rsp, size_t cap) {
+	if (s->cfg.ops.failed)
+		s->cfg.ops.failed(s->cfg.ops.ctx, op, path, err, code);
+	return simple(rsp, cap, code);
+}
+
+/* The answer to a request that failed on the file system at path with err (0: no errno says
+   why), which ops.failed hears of. */
+static size_t fail(struct obex_server *s, const char *op, const char *path, int err, uint8_t *rsp,
+                   size_t cap) {
+	return report(s, op, path, err, obex_errno_rsp(err, 0), rsp, cap);
+}
+
+/* The same for a failure while writing a file. */
+static size_t fail_write(struct obex_server *s, const char *op, const char *path, int err, uint8_t *rsp,
+                         size_t cap) {
+	return report(s, op, path, err, obex_errno_rsp(err, 1), rsp, cap);
+}
+
 /* A file or folder name: no separators, no "." or "..", no control characters. */
 static int valid_name(const char *name) {
 	if (!name[0] || !strcmp(name, ".") || !strcmp(name, ".."))
@@ -164,6 +194,16 @@ static int find_root(const struct obex_server *s, const char *name) {
 	for (size_t i = 0; i < s->cfg.nroots; i++)
 		if (!strcasecmp(s->cfg.roots[i].name, name))
 			return (int)i;
+	return -1;
+}
+
+/* The root a file system path lies in, or -1. */
+static int root_of(const struct obex_server *s, const char *path) {
+	for (size_t i = 0; i < s->cfg.nroots; i++) {
+		size_t n = strlen(s->cfg.roots[i].path);
+		if (!strncmp(path, s->cfg.roots[i].path, n) && (path[n] == '/' || !path[n]))
+			return (int)i;
+	}
 	return -1;
 }
 
@@ -292,9 +332,10 @@ static size_t do_setpath(struct obex_server *s, const uint8_t *req, size_t n, ui
 		if (!S_ISDIR(st.st_mode))
 			return simple(rsp, cap, OBEX_RSP_NOT_FOUND);
 	} else if (errno != ENOENT || (flags & 0x02))
-		return simple(rsp, cap, errno_rsp(errno));
+		return errno == ENOENT ? simple(rsp, cap, OBEX_RSP_NOT_FOUND)
+		                       : fail(s, "SETPATH", path, errno, rsp, cap);
 	else if (mkdir(path, 0777) != 0)
-		return simple(rsp, cap, errno_rsp(errno));
+		return fail(s, "MKDIR", path, errno, rsp, cap);
 	snprintf(s->cwd, sizeof(s->cwd), "%s", path);
 	return simple(rsp, cap, OBEX_RSP_SUCCESS);
 }
@@ -446,14 +487,15 @@ static size_t get_next(struct obex_server *s, uint8_t *rsp, size_t cap, int firs
 		obex_build_hdr(&b, last ? OBEX_HDR_END_BODY : OBEX_HDR_BODY, NULL, 0);
 		if (b.overflow || take > b.cap - b.len) {
 			end_xfer(s);
-			return simple(rsp, cap, OBEX_RSP_INTERNAL);
+			return fail(s, "GET", s->path, 0, rsp, cap);
 		}
 		data = b.buf + b.len;
 		while (got < take) {
 			ssize_t r = read(s->fd, data + got, take - got);
 			if (r <= 0) {
+				int err = r < 0 ? errno : 0;
 				end_xfer(s);
-				return simple(rsp, cap, r < 0 ? errno_rsp(errno) : OBEX_RSP_INTERNAL);
+				return fail(s, "GET", s->path, err, rsp, cap);
 			}
 			got += (size_t)r;
 		}
@@ -543,7 +585,8 @@ static size_t do_get(struct obex_server *s, const uint8_t *req, size_t n, uint8_
 		ret = build_listing(s, dir, root, &b);
 		if (ret < 0) {
 			free(b.p);
-			return simple(rsp, cap, ret == -ENOMEM ? OBEX_RSP_INTERNAL : errno_rsp(-ret));
+			return ret == -ENOENT ? simple(rsp, cap, OBEX_RSP_NOT_FOUND)
+			                      : fail(s, "LIST", dir ? dir : "/", -ret, rsp, cap);
 		}
 		s->listing = b.p;
 		s->listing_len = b.len;
@@ -564,7 +607,8 @@ static size_t do_get(struct obex_server *s, const uint8_t *req, size_t n, uint8_
 	if (S_ISDIR(st.st_mode))
 		return simple(rsp, cap, OBEX_RSP_FORBIDDEN);
 	if ((s->fd = open(path, O_RDONLY)) < 0)
-		return simple(rsp, cap, errno_rsp(errno));
+		return fail(s, "GET", path, errno, rsp, cap);
+	snprintf(s->path, sizeof(s->path), "%s", path);
 	s->remaining = (uint64_t)st.st_size > 0xFFFFFFFFu ? 0xFFFFFFFFu : (uint32_t)st.st_size;
 	{
 		size_t len;
@@ -575,8 +619,9 @@ static size_t do_get(struct obex_server *s, const uint8_t *req, size_t n, uint8_
 			if (off > s->remaining)
 				off = s->remaining;
 			if (lseek(s->fd, (off_t)off, SEEK_SET) < 0) {
+				int err = errno;
 				end_xfer(s);
-				return simple(rsp, cap, errno_rsp(errno));
+				return fail(s, "GET", path, err, rsp, cap);
 			}
 			s->remaining -= off;
 		}
@@ -675,7 +720,7 @@ static size_t do_move(struct obex_server *s, const struct req *r, const uint8_t 
 		if (S_ISDIR(st.st_mode))
 			return simple(rsp, cap, OBEX_RSP_FORBIDDEN);
 		err = copy_file(src, dst);
-		return simple(rsp, cap, err ? errno_rsp(err) : OBEX_RSP_SUCCESS);
+		return err ? fail_write(s, "COPY", dst, err, rsp, cap) : simple(rsp, cap, OBEX_RSP_SUCCESS);
 	}
 	if (rename(src, dst) == 0)
 		return simple(rsp, cap, OBEX_RSP_SUCCESS);
@@ -684,9 +729,9 @@ static size_t do_move(struct obex_server *s, const struct req *r, const uint8_t 
 		int err = copy_file(src, dst);
 		if (!err && unlink(src) != 0)
 			err = errno;
-		return simple(rsp, cap, err ? errno_rsp(err) : OBEX_RSP_SUCCESS);
+		return err ? fail_write(s, "MOVE", dst, err, rsp, cap) : simple(rsp, cap, OBEX_RSP_SUCCESS);
 	}
-	return simple(rsp, cap, errno_rsp(errno));
+	return fail(s, "MOVE", src, errno, rsp, cap);
 }
 
 static int write_all(int fd, const uint8_t *p, size_t n) {
@@ -710,14 +755,15 @@ static size_t put_body(struct obex_server *s, const struct req *r, int final, ui
 		s->xfer = OBEX_XFER_NONE;
 	}
 	if (err)
-		return simple(rsp, cap, errno_rsp(err));
+		return fail_write(s, "PUT", s->path, err, rsp, cap);
 	return simple(rsp, cap, final ? OBEX_RSP_SUCCESS : OBEX_RSP_CONTINUE);
 }
 
 static size_t do_put(struct obex_server *s, const uint8_t *req, size_t n, uint8_t *rsp, size_t cap) {
 	struct req r = {0};
 	char name[OBEX_PATH_MAX], path[OBEX_PATH_MAX];
-	int final = req[0] & OBEX_FINAL;
+	int final = req[0] & OBEX_FINAL, root;
+	uint64_t avail;
 	struct stat st;
 	const uint8_t *v;
 	size_t len;
@@ -749,13 +795,19 @@ static size_t do_put(struct obex_server *s, const uint8_t *req, size_t n, uint8_
 		if (stat(path, &st) != 0)
 			return simple(rsp, cap, OBEX_RSP_NOT_FOUND);
 		if ((S_ISDIR(st.st_mode) ? rmdir(path) : unlink(path)) != 0)
-			return simple(rsp, cap, errno_rsp(errno == EEXIST ? ENOTEMPTY : errno));
+			return fail(s, "DELETE", path, errno == EEXIST ? ENOTEMPTY : errno, rsp, cap);
 		return simple(rsp, cap, OBEX_RSP_SUCCESS);
 	}
 	if (stat(path, &st) == 0 && S_ISDIR(st.st_mode))
 		return simple(rsp, cap, OBEX_RSP_FORBIDDEN);
+	/* A file its LENGTH says can't fit is refused before it is started: a partial one would
+	   only take room. */
+	if (r.has_length && (root = root_of(s, path)) >= 0 && root_present(s, (size_t)root, NULL, &avail) &&
+	        r.length > avail)
+		return report(s, "PUT", path, ENOSPC, OBEX_RSP_DATABASE_FULL, rsp, cap);
 	if ((s->fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0666)) < 0)
-		return simple(rsp, cap, errno_rsp(errno));
+		return fail_write(s, "PUT", path, errno, rsp, cap);
+	snprintf(s->path, sizeof(s->path), "%s", path);
 	s->xfer = OBEX_XFER_PUT;
 	return put_body(s, &r, final, rsp, cap);
 }

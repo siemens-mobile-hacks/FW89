@@ -25,4 +25,9 @@ int obexd_wait_line(int timeout_ms);
 /* Release builds: a thread that serves the port and ignores the other lines. 0 or -errno. */
 int obexd_start_thread(void);
 
+/* The last OBEX request that failed on the file system since the start, as the log line
+   "obex: <it>" said it when the log was unmuted after the session: "PUT /data/x failed: EIO
+   (Internal Server Error)". 1, or 0 when none has. */
+int obexd_last_failure(char *buf, size_t size);
+
 #endif

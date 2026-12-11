@@ -643,6 +643,114 @@ static void test_server(void) {
 	obex_server_free(&s);
 }
 
+/* --- failures: what obexd keeps and prints (doc/obex.md, "When a request fails") --------------- */
+
+static struct {
+	int calls;
+	char op[16], path[400];
+	int err;
+	uint8_t rsp;
+} failed;
+
+static void on_failed(void *ctx, const char *op, const char *path, int err, uint8_t answer) {
+	(void)ctx;
+	failed.calls++;
+	snprintf(failed.op, sizeof(failed.op), "%s", op);
+	snprintf(failed.path, sizeof(failed.path), "%s", path);
+	failed.err = err;
+	failed.rsp = answer;
+}
+
+static int dev_space(void *ctx, const char *path, uint64_t *total, uint64_t *avail) {
+	if (!strcmp(path, "/dev")) {
+		*total = *avail = 1;
+		return 0;
+	}
+	return space(ctx, path, total, avail);
+}
+
+static void test_server_failures(void) {
+	const struct obex_root froots[] = {
+	        {"Data", data_dir, "W", ""},
+	        {"MMCard", card_dir, "RW", "R"},
+	        {"Dev", "/dev", "W", ""},
+	};
+	struct obex_server_config cfg = server_cfg(0x200B);
+	struct obex_server s;
+	char path[400];
+
+	cfg.roots = froots;
+	cfg.nroots = 3;
+	cfg.ops.space = dev_space;
+	cfg.ops.failed = on_failed;
+	obex_server_init(&s, &cfg);
+
+	/* ENOMEM from writing a file is the volume's room (a RAM-boot overlay's RAM for changes);
+	   elsewhere it is the server's own. */
+	CHECK_INT(obex_errno_rsp(ENOMEM, 1), OBEX_RSP_DATABASE_FULL);
+	CHECK_INT(obex_errno_rsp(ENOMEM, 0), OBEX_RSP_INTERNAL);
+	CHECK_INT(obex_errno_rsp(ENOSPC, 0), OBEX_RSP_DATABASE_FULL);
+	CHECK_INT(obex_errno_rsp(EIO, 1), OBEX_RSP_INTERNAL);
+	CHECK_INT(obex_errno_rsp(EROFS, 1), OBEX_RSP_FORBIDDEN);
+	CHECK_INT(obex_errno_rsp(0, 0), OBEX_RSP_INTERNAL);
+	CHECK_STR(obex_rsp_name(OBEX_RSP_INTERNAL), "Internal Server Error");
+	CHECK_STR(obex_rsp_name(OBEX_RSP_DATABASE_FULL & 0x7F), "Database Full");
+	CHECK_STR(obex_rsp_name(0x7E), "Unknown");
+
+	connect_flexmem(0x4006);
+	CHECK_INT(code(&s), OBEX_RSP_SUCCESS);
+	CHECK_INT(setpath(&s, 2, "Data"), OBEX_RSP_SUCCESS);
+	CHECK_INT(setpath(&s, 0, "Full"), OBEX_RSP_SUCCESS);
+	CHECK_INT(put_file(&s, "a.txt", (const uint8_t *)"a", 1, 1), OBEX_RSP_SUCCESS);
+	CHECK_INT(setpath(&s, 1, NULL), OBEX_RSP_SUCCESS);
+	/* Outcomes a client expects are not failures: a missing file, a missing folder. */
+	CHECK_INT(delete(&s, "missing"), OBEX_RSP_NOT_FOUND);
+	CHECK_INT(setpath(&s, 2, "missing"), OBEX_RSP_NOT_FOUND);
+	CHECK_INT(failed.calls, 0);
+	CHECK_INT(delete(&s, "Full"), OBEX_RSP_PRECONDITION);
+	CHECK_INT(failed.calls, 1);
+	CHECK_STR(failed.op, "DELETE");
+	snprintf(path, sizeof(path), "%s/Full", data_dir);
+	CHECK_STR(failed.path, path);
+	CHECK_INT(failed.err, ENOTEMPTY);
+	CHECK_INT(failed.rsp, OBEX_RSP_PRECONDITION);
+
+	/* A PUT whose LENGTH is more than the volume has free (6313788 bytes) is refused before the
+	   file is made; one that fits goes ahead. */
+	begin(OBEX_OP_PUT);
+	name_hdr("toobig.bin");
+	obex_build_hdr_u32(&rb, OBEX_HDR_LENGTH, 6313789);
+	finish();
+	CHECK_INT(code(&s), OBEX_RSP_DATABASE_FULL);
+	CHECK_STR(failed.op, "PUT");
+	snprintf(path, sizeof(path), "%s/toobig.bin", data_dir);
+	CHECK_STR(failed.path, path);
+	CHECK_INT(failed.err, ENOSPC);
+	CHECK_INT(access(path, F_OK), -1);
+	CHECK_INT(s.xfer, OBEX_XFER_NONE);
+	begin(OBEX_OP_PUT | OBEX_FINAL);
+	name_hdr("fits.bin");
+	obex_build_hdr_u32(&rb, OBEX_HDR_LENGTH, 2);
+	obex_build_hdr(&rb, OBEX_HDR_END_BODY, (const uint8_t *)"ok", 2);
+	finish();
+	CHECK_INT(code(&s), OBEX_RSP_SUCCESS);
+	CHECK_INT(delete(&s, "fits.bin"), OBEX_RSP_SUCCESS);
+
+	/* A PUT whose write fails: /dev/full gives ENOSPC. */
+	if (access("/dev/full", W_OK) == 0) {
+		static uint8_t body[3000];
+		CHECK_INT(setpath(&s, 2, ""), OBEX_RSP_SUCCESS);
+		CHECK_INT(setpath(&s, 2, "Dev"), OBEX_RSP_SUCCESS);
+		CHECK_INT(put_file(&s, "full", body, sizeof(body), 1000), OBEX_RSP_DATABASE_FULL);
+		CHECK_STR(failed.op, "PUT");
+		CHECK_STR(failed.path, "/dev/full");
+		CHECK_INT(failed.err, ENOSPC);
+		CHECK_INT(failed.rsp, OBEX_RSP_DATABASE_FULL);
+		CHECK_INT(s.xfer, OBEX_XFER_NONE);
+	}
+	obex_server_free(&s);
+}
+
 /* Random and truncated requests: answered, never a crash. */
 static void test_server_fuzz(void) {
 	struct obex_server s;
@@ -1049,6 +1157,7 @@ int main(int argc, char **argv) {
 	test_packet();
 	test_bfb();
 	test_server();
+	test_server_failures();
 	test_server_fuzz();
 	test_link_at();
 	test_link_raw();

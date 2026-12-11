@@ -8,6 +8,25 @@ size_t obex_packet_length(const uint8_t *buf, size_t n) {
 	return n < 3 ? 0 : (size_t)buf[1] << 8 | buf[2];
 }
 
+const char *obex_rsp_name(uint8_t code) {
+	switch (code | OBEX_FINAL) {
+	case OBEX_RSP_CONTINUE: return "Continue";
+	case OBEX_RSP_SUCCESS: return "Success";
+	case OBEX_RSP_BAD_REQUEST: return "Bad Request";
+	case OBEX_RSP_FORBIDDEN: return "Forbidden";
+	case OBEX_RSP_NOT_FOUND: return "Not Found";
+	case OBEX_RSP_NOT_ACCEPTABLE: return "Not Acceptable";
+	case OBEX_RSP_CONFLICT: return "Conflict";
+	case OBEX_RSP_PRECONDITION: return "Precondition Failed";
+	case OBEX_RSP_TOO_LARGE: return "Request Entity Too Large";
+	case OBEX_RSP_INTERNAL: return "Internal Server Error";
+	case OBEX_RSP_NOT_IMPLEMENTED: return "Not Implemented";
+	case OBEX_RSP_UNAVAILABLE: return "Service Unavailable";
+	case OBEX_RSP_DATABASE_FULL: return "Database Full";
+	default: return "Unknown";
+	}
+}
+
 int obex_hdr_next(const uint8_t *buf, size_t n, size_t *off, struct obex_hdr *h) {
 	size_t p = *off;
 

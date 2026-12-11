@@ -121,6 +121,19 @@ static int free_cmd(int argc, char *argv[]) {
 	return 0;
 }
 
+/* obex last: the last OBEX request that failed on the file system (doc/obex.md). */
+static int obex_cmd(int argc, char *argv[]) {
+	char line[600];
+
+	if (argc != 2 || strcmp(argv[1], "last"))
+		return -1;
+	if (obexd_last_failure(line, sizeof(line)))
+		printf("fw89: obex last %s\n", line);
+	else
+		printf("fw89: obex last none\n");
+	return 0;
+}
+
 #ifdef FW89_TELEPHONY
 /* sim-pin PIN: gives the SIM its PIN as an app does (TELEPHONY_REQ_PIN on the bus, what
    fw89_telephony_pin sends); the card's answer is on the console ("telephony: pin ..."). */
@@ -236,6 +249,7 @@ static const struct {
         {"stack", stack_cmd, false},
         {"heap", heap_cmd, false},
         {"free", free_cmd, false},
+        {"obex", obex_cmd, false},
 #ifdef FW89_TELEPHONY
         {"sim-pin", sim_pin_cmd, false},
         {"call", call_cmd, false},

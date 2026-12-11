@@ -9,7 +9,7 @@ the emulator (pmb887x-emu) unless it says otherwise.
 | Part | Where |
 |---|---|
 | OBEX packets, the FlexMem server, BFB framing, the AT interpreter and mode switches | lib/obex (POSIX only, host-tested by test/host/lib/test_obex.c) |
-| The port, termios, the console's log, the debug console's lines | services/obexd |
+| The port, termios, the console's log, the debug console's lines, the last failure | services/obexd |
 | The console gate (`platform_console_mute()`) | platform/include/platform/console.h, os/nuttx/arch/pmb887x/pmb887x_serial.c, os/nuttx/boards/pmb887x/src/fw89_syslog.c |
 | Emulator test with sieobex, also against the stock firmware | test/emu/obex_test.py |
 
@@ -109,9 +109,28 @@ numbers are whole KiB (the stock's are byte counts of its own reckoning: EL71 Da
 | Names | UTF-16; `:` `/` `\` `..` and names over 120 characters C4 |
 
 Errors map: ENOENT, ENOTDIR, ENAMETOOLONG, EINVAL → C4; ENOTEMPTY → CC; EEXIST, EACCES, EPERM,
-EROFS, EISDIR, EBUSY → C3; ENOSPC, EFBIG → E0 (Database full); anything else D0. A packet whose
-length doesn't match what arrived is C0; one longer than the max packet is read to its end and
-answered CD. A packet that stops arriving is dropped after 5 s.
+EROFS, EISDIR, EBUSY → C3; ENOSPC, EFBIG → E0 (Database full); anything else D0. ENOMEM from
+writing a file (a PUT, or the copy of a move or copy between volumes) is E0 as well: in a
+RAM-boot image the phone's FFS keeps its changes in RAM (D68), and a write past that RAM gets
+ENOMEM; the server's own allocations failing stay D0. A PUT with a LENGTH header larger than the
+target volume's free space (`statfs`'s `f_bavail` × `f_bsize`, which in a RAM-boot image counts
+the RAM left for changes) is answered E0 before the file is made, so no partial file is left. A packet whose length doesn't match what arrived is C0; one longer
+than the max packet is read to its end and answered CD. A packet that stops arriving is dropped
+after 5 s.
+
+**When a request fails** on the file system (an errno, or a file that ended early), obexd keeps
+the operation, the path and the errno. The log is muted during the session, so the line comes when
+it is unmuted (a console line, or 10 s after the last AT command):
+
+```
+obex: PUT /data/x failed: EIO (Internal Server Error)
+```
+
+The operation is GET, LIST, PUT, DELETE, MKDIR, SETPATH, MOVE or COPY; then the file system's
+path, the errno's name (`no errno` when none says why) and the response's name in the OBEX
+specification. A client's expected misses (a file or folder that isn't there) are not failures.
+`fw89 obex last` on the debug console prints the last one again (`fw89: obex last none` before
+any).
 
 **AT commands:** `AT`, `ATE0/1`, `ATQ`, `ATV0/1`, `ATZ`, `AT&F`, `ATI`, `ATS…`, `AT+CGMI`/`+GMI`
 (SIEMENS), `AT+CGMM`/`+GMM` (EL71, S75 or S68: tools pick the protocol by model), `AT+CGMR`

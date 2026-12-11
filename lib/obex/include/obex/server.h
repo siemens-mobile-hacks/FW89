@@ -29,6 +29,10 @@ struct obex_server_ops {
 	/* The bytes a root's volume holds and has free, as the stock firmware reckons them; -1 when
 	   nothing is mounted there (the folder is then not listed). */
 	int (*space)(void *ctx, const char *path, uint64_t *total, uint64_t *avail);
+	/* Optional: a request failed on the file system and was answered rsp. op is "GET", "LIST",
+	   "PUT", "DELETE", "MKDIR", "SETPATH", "MOVE" or "COPY", path the file system's path, err
+	   the errno (0 when none says why). */
+	void (*failed)(void *ctx, const char *op, const char *path, int err, uint8_t rsp);
 };
 
 struct obex_server_config {
@@ -56,6 +60,7 @@ struct obex_server {
 	char cwd[OBEX_PATH_MAX];
 	enum obex_xfer xfer;
 	int fd;
+	char path[OBEX_PATH_MAX]; /* the file of a GET or PUT in progress */
 	uint32_t remaining;   /* GET of a file: bytes still to send */
 	char *listing;
 	size_t listing_len, listing_off;
@@ -71,5 +76,10 @@ void obex_server_free(struct obex_server *s);
    must be at least OBEX_MIN_PACKET). Returns the response's length; never 0. */
 size_t obex_server_request(struct obex_server *s, const uint8_t *req, size_t n, uint8_t *rsp,
                            size_t cap);
+
+/* The response to a file system error err (doc/obex.md, "Errors map"); 0 is Internal Server
+   Error. writing: err came from writing a file, where ENOMEM is the volume's room running out
+   (a RAM-boot overlay's RAM for changes) and so Database Full. */
+uint8_t obex_errno_rsp(int err, int writing);
 
 #endif

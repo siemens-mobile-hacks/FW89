@@ -57,6 +57,10 @@ struct obex_hdr {
 /* The packet length its bytes 1-2 give, or 0 when fewer than 3 bytes are there. */
 size_t obex_packet_length(const uint8_t *buf, size_t n);
 
+/* A response code's name in the OBEX specification, "Internal Server Error"; the final bit is
+   ignored. "Unknown" for a code FW89 doesn't send. */
+const char *obex_rsp_name(uint8_t code);
+
 /* The next header of buf[*off..n): 1 with *h filled and *off advanced, 0 at the end, -1 when a
    header runs past n or gives a length below its own prefix. */
 int obex_hdr_next(const uint8_t *buf, size_t n, size_t *off, struct obex_hdr *h);

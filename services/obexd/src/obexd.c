@@ -20,6 +20,7 @@
 #include <unistd.h>
 
 #include <obex/link.h>
+#include <obex/packet.h>
 #include <obex/server.h>
 #include <platform/console.h>
 
@@ -37,6 +38,17 @@ static const struct obex_root roots[] = {
         {"Config", "/config", "W", ""},
         {"MMCard", "/card", "RW", "R"},
 };
+
+/* The last request that failed on the file system; pending until it is printed, which waits for
+   the log to be unmuted after the session. */
+static struct {
+	pthread_mutex_t lock;
+	int have, pending;
+	char op[8];
+	char path[OBEX_PATH_MAX];
+	int err;
+	uint8_t rsp;
+} last = {.lock = PTHREAD_MUTEX_INITIALIZER};
 
 static struct {
 	int fd;
@@ -67,6 +79,63 @@ static int space(void *ctx, const char *path, uint64_t *total, uint64_t *avail) 
 	*total = (uint64_t)st.f_blocks * (uint64_t)st.f_bsize;
 	*avail = (uint64_t)st.f_bavail * (uint64_t)st.f_bsize;
 	return 0;
+}
+
+static const char *errno_name(int err, char *buf, size_t size) {
+	static const struct {
+		int err;
+		const char *name;
+	} names[] = {
+	        {EPERM, "EPERM"},   {ENOENT, "ENOENT"},   {EIO, "EIO"},         {ENXIO, "ENXIO"},
+	        {EBADF, "EBADF"},   {ENOMEM, "ENOMEM"},   {EACCES, "EACCES"},   {EBUSY, "EBUSY"},
+	        {EEXIST, "EEXIST"}, {EXDEV, "EXDEV"},     {ENODEV, "ENODEV"},   {ENOTDIR, "ENOTDIR"},
+	        {EISDIR, "EISDIR"}, {EINVAL, "EINVAL"},   {EMFILE, "EMFILE"},   {EFBIG, "EFBIG"},
+	        {ENOSPC, "ENOSPC"}, {EROFS, "EROFS"},     {ENAMETOOLONG, "ENAMETOOLONG"},
+	        {ENOTEMPTY, "ENOTEMPTY"}, {EILSEQ, "EILSEQ"}, {ETIMEDOUT, "ETIMEDOUT"},
+	};
+
+	if (err == 0)
+		return "no errno";
+	for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++)
+		if (names[i].err == err)
+			return names[i].name;
+	snprintf(buf, size, "errno %d", err);
+	return buf;
+}
+
+static void on_failed(void *ctx, const char *op, const char *path, int err, uint8_t rsp) {
+	(void)ctx;
+	pthread_mutex_lock(&last.lock);
+	snprintf(last.op, sizeof(last.op), "%s", op);
+	snprintf(last.path, sizeof(last.path), "%s", path);
+	last.err = err;
+	last.rsp = rsp;
+	last.have = last.pending = 1;
+	pthread_mutex_unlock(&last.lock);
+}
+
+int obexd_last_failure(char *buf, size_t size) {
+	char num[16];
+	int have;
+
+	pthread_mutex_lock(&last.lock);
+	have = last.have;
+	if (have)
+		snprintf(buf, size, "%s %s failed: %s (%s)", last.op, last.path,
+		         errno_name(last.err, num, sizeof(num)), obex_rsp_name(last.rsp));
+	last.pending = 0;
+	pthread_mutex_unlock(&last.lock);
+	return have;
+}
+
+/* The failure the muted log couldn't show, once it shows again. */
+static void print_failure(void) {
+	char line[OBEX_PATH_MAX + 64];
+
+	if (!last.pending || !obexd_last_failure(line, sizeof(line)))
+		return;
+	printf("obex: %s\n", line);
+	fflush(stdout);
 }
 
 static void put(const uint8_t *p, size_t n) {
@@ -131,6 +200,8 @@ static void set_mute(int on) {
 		g.muted = on;
 		platform_console_mute(on);
 	}
+	if (!on)
+		print_failure();
 }
 
 static void update_mute(uint32_t now) {
@@ -187,7 +258,7 @@ int obexd_init(const char *board) {
 	        .max_packet = max_packet(board),
 	        .body_chunk = 8192,
 	        .listing_max = 64 * 1024,
-	        .ops = {.space = space},
+	        .ops = {.space = space, .failed = on_failed},
 	};
 	obex_server_init(&g.server, &scfg);
 	lcfg = (struct obex_link_config){
