@@ -30,10 +30,18 @@ Local changes: none to the fetched tree. The "both" build applies one patch to i
 osmocom-bb (patches/modem-gprs-in-mobile.patch, git apply in CMakeLists.txt), as the host build
 does with patches/virtphy-ul-block-cnf.patch:
   modem/grr.c    the packet access keeps its own request reference and state (it used the
-                 circuit-switched RR's ms->rrlayer, which the mobile app owns)
+                 circuit-switched RR's ms->rrlayer, which the mobile app owns); SI13 goes to
+                 RLC/MAC (the RR decoded it into the shared sel_si first, so it never did)
   modem/vty.c    modem_vty_apn_init(): the APN commands and their node on their own
   modem/vty.h    its declaration; MODEM_APN_NODE gives the node its number when the mobile app's
                  five nodes start where the modem app's APN node does
+and three, in this order, to its copies of libosmo-gprs's src/rlcmac/tbf_ul.c and
+tbf_ul_ass_fsm.c:
+  rlcmac-n3104-freed-tbf.patch     no T3180 on a TBF that N3104_MAX freed
+  rlcmac-t3168-single-block.patch  T3168 after a single block allocation: a new packet access
+                                   (it waited for a block that had passed, for ever)
+  rlcmac-final-ack-no-poll.patch   a final PACKET UPLINK ACK/NACK without a valid RRBP ends the
+                                   TBF (it waited for T3180)
 Everything FW89 needs is here, MIT:
   CMakeLists.txt        the build, with the source lists and per-file compile options
   port/linux/config.h   config.h for the host build

@@ -866,8 +866,10 @@ python3 tools/fw89.py run --board el71 --debug --seconds 45   # registers on the
   GMM, SM and the GPRS radio resource FSM) with `third_party/osmocom/port/nuttx/l23_gprs.c`
   between them, and one patch the build applies to its copies of `src/modem`
   (`third_party/osmocom/patches/modem-gprs-in-mobile.patch`: the packet access keeps its own
-  request reference and state instead of the mobile RR's, and the APN commands and their node
-  are installed by their own function, after the mobile app's number). What the glue does: the
+  request reference and state instead of the mobile RR's, SI13 reaches RLC/MAC although the
+  mobile RR decoded it first, and the APN commands and their node are installed by their own
+  function, after the mobile app's number); three more patch RLC/MAC's uplink TBF
+  (`patches/rlcmac-*.patch`, listed in `third_party/osmocom/PROVENANCE`). What the glue does: the
   stack starts with the transport (`layer2_open()`); the serving cell's BCCH and CCCH blocks
   are copied from in front of the mobile RR to the packet FSM; each RACH confirmation goes to
   the side that asked for it (the layer does not say: the requests are counted); when the packet

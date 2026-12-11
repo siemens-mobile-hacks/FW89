@@ -14,6 +14,11 @@ grr.c   The GPRS radio resource FSM kept the state of its random access in
         for its own channel requests, at the same time. The packet access
         now has a private grr_ra, and the packet transfer no longer touches
         the RR's state.
+        SYSTEM INFORMATION 13 was forwarded to RLC/MAC only when it
+        differed from the selected cell's copy, which the circuit-switched
+        RR decodes into first: RLC/MAC never got it and ran on its defaults
+        (T3168 5 s, T3192 0 ms where the cell said 2 s and 1.5 s). The
+        packet FSM keeps the SI13 it forwarded apart.
 
 vty.c   The APN commands and their node are installed by their own
         function, modem_vty_apn_init(), for an app whose modem_vty_init()
@@ -60,7 +65,28 @@ vty.h   The APN node's number can be given (MODEM_APN_NODE): the mobile
  		if (!hist->valid)
  			continue;
  		if (memcmp(&hist->ref, ref, sizeof(*ref)) == 0)
-@@ -227,7 +235,6 @@
+@@ -188,14 +196,19 @@
+ 	struct gsm322_cellsel *cs = &ms->cellsel;
+ 	int rc;
+ 
++	static uint8_t forwarded[GSM_MACBLOCK_LEN];
++
+ 	if (msgb_l3len(msg) != GSM_MACBLOCK_LEN)
+ 		return -EINVAL;
+-	if (!memcmp(&cs->sel_si.si13_msg[0], msgb_l3(msg), msgb_l3len(msg)))
++	/* The circuit-switched RR decodes SI13 into the same sel_si, often first: what RLC/MAC
++	 * has been given is kept apart, or it never gets SI13 (T3168, T3192, BS_CV_MAX). */
++	if (!memcmp(forwarded, msgb_l3(msg), msgb_l3len(msg)))
+ 		return 0; /* this message is already handled */
+ 
+ 	rc = gsm48_decode_sysinfo13(&cs->sel_si, msgb_l3(msg), msgb_l3len(msg));
+ 	if (rc != 0)
+ 		return rc;
++	memcpy(forwarded, msgb_l3(msg), sizeof(forwarded));
+ 
+ 	/* Forward SI13 to RLC/MAC layer */
+ 	return forward_to_rlcmac(ms, msg);
+@@ -227,7 +240,6 @@
  static int grr_rx_imm_ass(struct osmocom_ms *ms, struct msgb *msg)
  {
  	const struct gsm48_imm_ass *ia = msgb_l3(msg);
@@ -68,7 +94,7 @@ vty.h   The APN node's number can be given (MODEM_APN_NODE): the mobile
  
  	/* 3GPP TS 44.018, section 10.5.2.25b "Dedicated mode or TBF".
  	 * As per table 9.1.18.1, only the value part (4 bits) is present in the
-@@ -254,12 +261,12 @@
+@@ -254,12 +266,12 @@
  	 * Checking this IE in Downlink TBF assignment makes no sense because
  	 * no CHANNEL REQUEST was sent by the MS prior to it. */
  	if ((dm_or_tbf & (1 << 1)) == 0) {
@@ -84,7 +110,7 @@ vty.h   The APN node's number can be given (MODEM_APN_NODE): the mobile
  			LOGP(DRR, LOGL_INFO,
  			     "%s(): req_ref mismatch (RA=0x%02x, T1=%u, T3=%u, T2=%u, FN=%u)\n",
  			     __func__, ia->req_ref.ra, ia->req_ref.t1,
-@@ -458,17 +465,15 @@
+@@ -458,17 +470,15 @@
  				   const struct osmo_gprs_rlcmac_l1ctl_prim *lp)
  {
  	struct osmocom_ms *ms = fi->priv;
@@ -106,7 +132,7 @@ vty.h   The APN node's number can be given (MODEM_APN_NODE): the mobile
  
  	osmo_fsm_inst_state_chg_ms(fi, GRR_ST_PACKET_ACCESS,
  				   GRR_PACKET_ACCESS_DELAY_MS, 0);
-@@ -645,26 +650,24 @@
+@@ -645,26 +655,24 @@
  static void grr_st_packet_access_onenter(struct osmo_fsm_inst *fi, uint32_t prev_state)
  {
  	struct osmocom_ms *ms = fi->priv;
@@ -140,7 +166,7 @@ vty.h   The APN node's number can be given (MODEM_APN_NODE): the mobile
  			  ms->cellsel.ccch_mode == CCCH_MODE_COMBINED, 0xff);
  }
  
-@@ -686,26 +689,25 @@
+@@ -686,26 +694,25 @@
  		break;
  	case GRR_EV_CHAN_ACCESS_CNF:
  	{
@@ -174,7 +200,7 @@ vty.h   The APN node's number can be given (MODEM_APN_NODE): the mobile
  		break;
  	}
  	case GRR_EV_PDCH_ESTABLISH_REQ:
-@@ -716,20 +718,6 @@
+@@ -716,20 +723,6 @@
  	}
  }
  
@@ -195,7 +221,7 @@ vty.h   The APN node's number can be given (MODEM_APN_NODE): the mobile
  static void grr_st_packet_transfer_action(struct osmo_fsm_inst *fi,
  					  uint32_t event, void *data)
  {
-@@ -839,8 +827,6 @@
+@@ -839,8 +832,6 @@
  				| S(GRR_EV_PDCH_RTS_IND)
  				| S(GRR_EV_PDCH_RELEASE_REQ),
  		.action = &grr_st_packet_transfer_action,
