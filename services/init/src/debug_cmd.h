@@ -35,6 +35,7 @@ int play_cmd(int argc, char *argv[]);
 int decode_cmd(int argc, char *argv[]);
 int media_cmd(int argc, char *argv[]);
 int power_info_cmd(int argc, char *argv[]);
+int power_cmd(int argc, char *argv[]);
 int poweroff_cmd(int argc, char *argv[]) __attribute__((noreturn));
 int time_cmd(int argc, char *argv[]);
 int wdt_hang_cmd(int argc, char *argv[]);

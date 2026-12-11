@@ -101,6 +101,7 @@ the drawing.
 | 37 | SLEEP1_N (L3) = `VCXOEN_UC`, SLEEP2_N (M2) = `BT_VCXOEN`; RF2EN (B3) = `PM_RF2_EN` (T_OUT7, GPIO 50); OUTPORT (N14) → `BT_RESET`. | el71 | p9/sheet13 | schematic |
 | 38 | Regulators: VREG1 → 2.9V; VREG3 → 2.65V; VREGMEM1 → 1.8V_MEM1 (EBU pads); VREGMEM2 → 1.8V_MEM2 (flash/SDRAM); VREGUSB → VDD_USB; USBHS1 → USB_MODE; VIBRA → VDD_VIBRA; VSIMREGA → VDD_SIM; VLPREG → VDD_RTC; VAUDREGA → VAUDREGA; VRF1/VRF2 → VDD_RF1/VDD_RF2; VRF3 → VDD_BT; VAFC → VDD_AFC; the step-down converter (VBUCK_LX, L1301) makes the 1.5 V core rails. | el71 | p9/sheet13 | schematic |
 | 39 | The LCD gets 2.65V and 2.9V (slider connector X2201 pins 2 and 26), both always-on PMIC rails; the card has its own switched LDO (fact 18); audio amplifiers are inside the PMIC (MONO_VDD = BATT+, STEREO_VDD = VAUDREGA). | el71 | p14/sheet22; p9/sheet13 | schematic |
+| 65 | VREG2A (M1), VREG2B (P1) and VAUDREGB (A8) go only to their decoupling capacitors (C1329, C1330 near M1/P1; the 2U2 group at A8); no net leaves them. So SUPPLY_ENABLE_1's VREG2B_EN and VAUDREGB_EN (bits 1 and 5, set in the PMIC's reset value 0x2F, cleared by the stock's 0x0D/0x1D) switch regulators with no load: left on they cost only the regulators' own quiescent current. | el71 | p9/sheet13 (render checked) | schematic |
 | 40 | SGOLD2 I/O pad rails: VDDP_DIGA/DIGB/DIGC_1/DIGD on 2.65V, VDDP_DIGC_2 on VDD_AFC, VDDP_SIM and VDDP_MMC on 2.9V, VDDP_EBU on 1.8V_MEM1. | el71 | p7/sheet11 | schematic |
 
 ### LCD

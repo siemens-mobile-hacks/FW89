@@ -1,6 +1,8 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * fw89 power-info: PMIC identity, last switch-off, battery, charger, RTC.
+ * fw89 power audit: the PMIC's power registers, the power pins, the backlight, the CPU's
+ *            levels, powerd's status and five battery readings, all read only (doc/powerd.md).
  * fw89 poweroff: sync, then platform/power's switch-off.
  * fw89 time [set SECONDS]: CLOCK_REALTIME and the RTC; set goes through clock_settime().
  * fw89 wdt-hang [MS]: registers a watchdog client that never beats (the hang test).
@@ -19,9 +21,15 @@
  *   time: now=<unix> rtc=<unix> state=<...>
  *   time: set <unix> <0|-errno>
  *   wdt-hang: registered <id> timeout=<ms>
+ *   power-audit: pmic id=0x<id>
+ *   power-audit: reg 0x<reg> <NAME>=0x<value> | reg 0x<reg> <NAME> FAIL <err>
+ *   power-audit: pin <n> <NAME> config=0x<register> level=<0|1>
+ *   power-audit: backlight level=<n> of <max>, dsp pcm=<0|1>
+ *   power-audit: battery mv=<mv> nominal=<mv> normal=0x<raw> inverted=0x<raw>   (five times)
+ *               with cpu-info's lines and powerd's status line in between
  *   powerd: status mode=<normal|charge> start=<reason> mv=<mV> raw=<mV> percent=<n>
  *           capacity=<n> charger=<..> alert=<..> screen=<on|dim|off> level=<n>
- *           brightness=<n> backlight=<s> autolock=<s> inhibit=<0|1>
+ *           brightness=<n> backlight=<s> autolock=<s> inhibit=<0|1> offset=<mV> load=<0|1>
  *   powerd: <command> <0|-errno>
  *   powerd: load <text of /proc/cpuload>
  */
@@ -33,6 +41,8 @@
 #include <unistd.h>
 
 #include <bus/bus.h>
+#include <platform/display.h>
+#include <platform/dsp.h>
 #include <platform/pmic.h>
 #include <platform/power.h>
 #include <platform/rtc.h>
@@ -85,6 +95,53 @@ int power_info_cmd(int argc, char *argv[]) {
 	printf("power-info: rtc state=%s seconds=%lu\n", rtc_state_name(rtc_state()),
 	        (unsigned long)seconds);
 	return ret;
+}
+
+static int powerd_status_cmd(void);
+
+/* Everything that draws current and can be read without changing it, for a paste from a phone. */
+static int power_audit_cmd(void) {
+	struct power_audit_reg regs[40];
+	struct power_audit_pin pins[16];
+	size_t n;
+
+	printf("power-audit: pmic id=0x%02x\n", pmic_boot_info()->id);
+	n = power_audit_regs(regs, sizeof(regs) / sizeof(regs[0]));
+	for (size_t i = 0; i < n; i++)
+		if (regs[i].value < 0)
+			printf("power-audit: reg 0x%02x %s FAIL %d\n", regs[i].reg, regs[i].name,
+			        regs[i].value);
+		else
+			printf("power-audit: reg 0x%02x %s=0x%02x\n", regs[i].reg, regs[i].name, regs[i].value);
+	n = power_audit_pins(pins, sizeof(pins) / sizeof(pins[0]));
+	for (size_t i = 0; i < n; i++)
+		printf("power-audit: pin %u %s config=0x%08lx level=%d\n", pins[i].pin, pins[i].name,
+		        (unsigned long)pins[i].config, pins[i].level);
+	printf("power-audit: backlight level=%u of %u, dsp pcm=%d\n", display_backlight_get(),
+	        DISPLAY_BACKLIGHT_LEVELS, dsp_pcm_running());
+	fflush(stdout);
+	char *cpu_argv[] = {"cpu-info", NULL};
+	(void)cpu_info_cmd(1, cpu_argv);
+	(void)powerd_status_cmd();
+	for (int i = 0; i < 5; i++) {
+		struct power_battery bat;
+		int ret = power_battery_read(&bat);
+
+		if (ret < 0)
+			printf("power-audit: battery FAIL %d\n", ret);
+		else
+			printf("power-audit: battery mv=%d nominal=%d normal=0x%03x inverted=0x%03x\n", bat.mv,
+			        bat.mv_nominal, bat.normal, bat.inverted);
+		usleep(200 * 1000);
+	}
+	return 0;
+}
+
+int power_cmd(int argc, char *argv[]) {
+	if (argc >= 2 && !strcmp(argv[1], "audit"))
+		return power_audit_cmd();
+	printf("usage: fw89 power audit\n");
+	return -EINVAL;
 }
 
 int poweroff_cmd(int argc, char *argv[]) {
@@ -148,14 +205,15 @@ static int powerd_status_cmd(void) {
 	struct powerd_status s;
 	memcpy(&s, reply.data, sizeof(s));
 	printf("powerd: status mode=%s start=%s mv=%u raw=%u percent=%u capacity=%u charger=%s "
-	       "alert=%s screen=%s level=%u brightness=%u backlight=%u autolock=%u inhibit=%u\n",
+	       "alert=%s screen=%s level=%u brightness=%u backlight=%u autolock=%u inhibit=%u "
+	       "offset=%d load=%u\n",
 	        s.mode == POWERD_MODE_CHARGE ? "charge" : "normal",
 	        power_start_name((enum power_start)s.start), s.battery.mv, s.battery.raw_mv,
 	        s.battery.percent, s.battery.capacity,
 	        power_charger_name((enum power_charger)s.battery.charger),
 	        s.battery.alert < 3 ? alert_names[s.battery.alert] : "?",
 	        s.screen.state < 3 ? screen_names[s.screen.state] : "?", s.screen.level, s.brightness,
-	        s.backlight_s, s.autolock_s, s.inhibit);
+	        s.backlight_s, s.autolock_s, s.inhibit, s.battery.offset_mv, s.battery.loaded);
 	return 0;
 }
 
