@@ -84,5 +84,18 @@ void w2182_seq_panel_reset_release(const struct w2182_io *io);
 int w2182_seq_stage(const struct w2182_io *io, unsigned int stage);
 /* Pin bypass on (host bus off, CLK32 off, DIF pins on the DIF) or off (fact 40). */
 void w2182_seq_bypass(const struct w2182_io *io, bool on);
+/*
+ * The registers the stock's code reads or writes by a constant number (v40, the chip library
+ * A0350000-A0440000), for hal_w2182_snapshot() and hal_w2182_dump().
+ */
+#define W2182_DUMP_REGS 297
+extern const uint16_t w2182_dump_regs[W2182_DUMP_REGS];
+/*
+ * Reads, without a write to the chip, a chip that something else powered and set up (the stock
+ * before the memory card boot): the host bus on with CLK32, the id through the stock driver's
+ * status (polled, then without the ready bit), then every w2182_dump_regs register without the
+ * ready bit. *id is what the id read returned; -ENODEV if it isn't the W2182's.
+ */
+int w2182_seq_snapshot(const struct w2182_io *io, uint32_t *id, uint32_t values[W2182_DUMP_REGS]);
 /* RAM boot writes only the stock's (register, value) pairs (D38). */
 bool w2182_write_allowed(uint32_t reg, uint32_t value);

@@ -11,6 +11,7 @@
 #pragma once
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 /* Register 0, read by the stock right after power-up; any other value means no usable chip. */
@@ -119,6 +120,17 @@ int hal_w2182_stage(enum hal_w2182_stage stage);
  */
 int hal_w2182_bypass(bool on);
 bool hal_w2182_bypassed(void);
+
+/*
+ * Bring-up (doc/hw/w2182.md, "6. The stock's chip state"): the registers the stock's code uses by
+ * number (*regs, *n of them). hal_w2182_snapshot() gives what hal_w2182_hold_flash_off() read from
+ * a chip the stock left powered (the memory card boot), before its own reset and without writing
+ * to the chip: 0, -ENODATA when the chip wasn't powered (RAM boot), or the read's error; *id the
+ * id read. hal_w2182_dump() reads the same registers now, out of the pin bypass for the time of
+ * the reads if the display had it on (then 0x41C is re-checked as after a write).
+ */
+int hal_w2182_snapshot(const uint16_t **regs, const uint32_t **values, size_t *n, uint32_t *id);
+int hal_w2182_dump(uint32_t *values, size_t n);
 
 /*
  * One register through the host bus. Reads wait for the chip's ready bit (-ETIMEDOUT) until 0x018

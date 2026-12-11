@@ -576,6 +576,35 @@ static void test_frames(void) {
 	CHECK_INT(W2182_FRAMES_MS(4), 19);
 }
 
+/* A chip the stock left set up, with the ready bit gone (fact 49): read, never written. */
+static void test_snapshot(void) {
+	static uint32_t values[W2182_DUMP_REGS];
+	uint32_t id = 0;
+
+	reset();
+	never_ready = true;
+	for (size_t i = 0; i < W2182_DUMP_REGS; i++)
+		bus_regs[w2182_dump_regs[i] / 4] = 0xA5000000u + w2182_dump_regs[i];
+	CHECK_INT(w2182_seq_snapshot(&io, &id, values), 0);
+	CHECK_INT((long)id, (long)HAL_W2182_CHIP_ID);
+	CHECK_INT(n_writes, 0);
+	for (size_t i = 1; i < W2182_DUMP_REGS; i++)
+		CHECK_INT((long)values[i], (long)(0xA5000000u + w2182_dump_regs[i]));
+	for (int i = 0; i < n_events; i++) {
+		CHECK(strcmp(events[i], "pin 89 low") != 0);
+		CHECK(strcmp(events[i], "pin 112 low") != 0);
+		CHECK(strcmp(events[i], "pin 87 high") != 0);
+	}
+	CHECK_INT(w2182_dump_regs[0], 0);
+	for (size_t i = 1; i < W2182_DUMP_REGS; i++)
+		CHECK(w2182_dump_regs[i] > w2182_dump_regs[i - 1] && w2182_dump_regs[i] < 0x2400);
+
+	reset();
+	chip_id = 0xFFFFFFFFu;
+	CHECK_INT(w2182_seq_snapshot(&io, &id, values), -ENODEV);
+	CHECK_INT(n_writes, 0);
+}
+
 int main(void) {
 	test_frames();
 	test_power_up();
@@ -590,5 +619,6 @@ int main(void) {
 	test_read_after_018();
 	test_bypass();
 	test_allow_list();
+	test_snapshot();
 	return check_result("test_w2182");
 }

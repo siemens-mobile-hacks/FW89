@@ -9,6 +9,7 @@
 #include <stdint.h>
 
 #include <board.h>
+#include <hal/pmic.h>
 #include <hal/pmic_audio.h>
 #include <hal/w2182.h>
 #include <platform/audio_route.h>
@@ -128,5 +129,39 @@ int audio_route_chip_step(unsigned int step, const char **desc, bool *held_off) 
 #else
 	(void)step;
 #endif
+	return ret;
+}
+
+int audio_route_chip_regs(const uint16_t **regs, const uint32_t **stock, uint32_t *stock_id,
+        uint32_t *now, size_t n, size_t *count, int *now_ret) {
+#ifdef FW89_BOARD_S75
+	const int ret = hal_w2182_snapshot(regs, stock, count, stock_id);
+
+	*now_ret = hal_w2182_dump(now, n < *count ? n : *count);
+	return ret;
+#else
+	(void)now;
+	(void)n;
+	*regs = NULL;
+	*stock = NULL;
+	*stock_id = 0;
+	*count = 0;
+	*now_ret = -ENODEV;
+	return -ENODEV;
+#endif
+}
+
+int audio_route_pmic_regs(uint8_t values[AUDIO_PMIC_COUNT]) {
+	int ret = 0;
+
+	for (unsigned int i = 0; i < AUDIO_PMIC_COUNT; i++) {
+		const int r = hal_pmic_read((uint8_t)(AUDIO_PMIC_FIRST + i), &values[i]);
+
+		if (r < 0) {
+			values[i] = 0;
+			if (ret == 0)
+				ret = r;
+		}
+	}
 	return ret;
 }

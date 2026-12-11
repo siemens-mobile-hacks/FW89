@@ -10,6 +10,7 @@
 #pragma once
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 enum audio_output {
@@ -42,3 +43,16 @@ uint8_t audio_route_gain(enum audio_output output, unsigned int step);
  */
 #define AUDIO_CHIP_STEPS 6
 int audio_route_chip_step(unsigned int step, const char **desc, bool *held_off);
+
+/*
+ * S75 bring-up: the W2182 registers the stock uses (hal_w2182_snapshot(), hal_w2182_dump()):
+ * *regs and *stock as the stock left them before FW89's reset (memory card boot; the result
+ * -ENODATA after a RAM boot), and now[] read from the chip now (its own result in *now_ret).
+ * -ENODEV on other boards.
+ */
+int audio_route_chip_regs(const uint16_t **regs, const uint32_t **stock, uint32_t *stock_id,
+        uint32_t *now, size_t n, size_t *count, int *now_ret);
+/* The PMIC's audio registers 0x40-0x5D read now (read only; 0 or the first read's error). */
+#define AUDIO_PMIC_FIRST 0x40u
+#define AUDIO_PMIC_COUNT 0x1Eu
+int audio_route_pmic_regs(uint8_t values[AUDIO_PMIC_COUNT]);

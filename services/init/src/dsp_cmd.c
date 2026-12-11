@@ -28,6 +28,9 @@
  *                                            last `fw89 decode` or `dsp-info flac-reset`)
  *   dsp-power: <down|wake> <0|-errno>
  *   w2182-audio: step <n> <description>: <0|-errno>, flash held off <0|1>
+ *   w2182-dump: stock <0|-errno> id=0x<id> now <0|-errno> regs=<n>
+ *   w2182-dump: 0x<reg> stock=0x<value> now=0x<value>[ differs]
+ *   w2182-dump: pmic <0|-errno> 0x40: <30 bytes, PMIC 0x40-0x5D>
  */
 #include <errno.h>
 #include <fcntl.h>
@@ -43,6 +46,7 @@
 #include <platform/audio_route.h>
 #include <platform/dsp.h>
 #include <platform/input.h>
+#include <ui/ui.h>
 
 #include "debug_cmd.h"
 
@@ -388,4 +392,44 @@ int w2182_audio_cmd(int argc, char *argv[]) {
 	}
 	printf("w2182-audio: done %d; switch the phone off and on before using it\n", ret);
 	return ret;
+}
+
+#define DUMP_MAX 512
+
+int w2182_dump_cmd(int argc, char *argv[]) {
+	static uint32_t now[DUMP_MAX];
+	const uint16_t *regs;
+	const uint32_t *stock;
+	uint32_t id;
+	size_t n;
+	int now_ret;
+
+	(void)argv;
+	if (argc != 1) {
+		printf("w2182-dump: usage: fw89 w2182-dump\n");
+		return -1;
+	}
+	const int ret = audio_route_chip_regs(&regs, &stock, &id, now, DUMP_MAX, &n, &now_ret);
+	printf("w2182-dump: stock %d id=0x%08lx now %d regs=%u\n", ret, (unsigned long)id, now_ret,
+	        (unsigned int)n);
+	for (size_t i = 0; i < n && (ret == 0 || now_ret == 0); i++) {
+		const bool both = ret == 0 && now_ret == 0;
+
+		printf("w2182-dump: 0x%04x stock=0x%08lx now=0x%08lx%s\n", regs[i],
+		        ret == 0 ? (unsigned long)stock[i] : 0ul, now_ret == 0 ? (unsigned long)now[i] : 0ul,
+		        both && stock[i] != now[i] ? " differs" : "");
+		fflush(stdout);
+	}
+	uint8_t pmic[AUDIO_PMIC_COUNT];
+	const int pmic_ret = audio_route_pmic_regs(pmic);
+
+	printf("w2182-dump: pmic %d 0x%02x:", pmic_ret, AUDIO_PMIC_FIRST);
+	for (size_t i = 0; i < AUDIO_PMIC_COUNT; i++)
+		printf(" %02x", pmic[i]);
+	printf("\nw2182-dump: done\n");
+	/* The dispatcher paused the UI for the reads (the chip leaves the pin bypass meanwhile). */
+	char resume[] = "ui-resume";
+	char *resume_argv[] = {resume};
+	ui_command(1, resume_argv);
+	return ret == 0 || now_ret == 0 ? 0 : -1;
 }

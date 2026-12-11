@@ -207,6 +207,47 @@ bool hal_w2182_bypassed(void) {
 	return bypassed;
 }
 
+static int snapshot_ret = -ENODATA;
+static uint32_t snapshot_id;
+static uint32_t snapshot_values[W2182_DUMP_REGS];
+
+/* Only once, and only if the chip is powered and out of reset (MM_EN and DIF_RESET high). */
+static void take_snapshot(void) {
+	static bool taken;
+	const uint32_t on = HAL_GPIO_HIGH;
+
+	if (taken)
+		return;
+	taken = true;
+	if ((hal_gpio_get_config(W2182_PIN_MM_EN) & on) && (hal_gpio_get_config(W2182_PIN_RESET) & on))
+		snapshot_ret = w2182_seq_snapshot(&io, &snapshot_id, snapshot_values);
+}
+
+int hal_w2182_snapshot(const uint16_t **regs, const uint32_t **values, size_t *n, uint32_t *id) {
+	*regs = w2182_dump_regs;
+	*values = snapshot_values;
+	*n = W2182_DUMP_REGS;
+	*id = snapshot_id;
+	return snapshot_ret;
+}
+
+int hal_w2182_dump(uint32_t *values, size_t n) {
+	if (!chip_ok)
+		return -ENODEV;
+	if (n > W2182_DUMP_REGS)
+		n = W2182_DUMP_REGS;
+	const bool was_bypassed = bypassed;
+	int ret = 0;
+
+	if (was_bypassed && (ret = hal_w2182_bypass(false)) < 0)
+		return ret;
+	for (size_t i = 0; i < n && ret == 0; i++)
+		ret = w2182_seq_read(&io, w2182_dump_regs[i], &values[i]);
+	if (was_bypassed)
+		(void)hal_w2182_bypass(true);
+	return ret;
+}
+
 int hal_w2182_hold_flash_off(struct hal_w2182_report *r) {
 	struct hal_w2182_report local;
 
@@ -227,6 +268,7 @@ int hal_w2182_hold_flash_off(struct hal_w2182_report *r) {
 		chip_ok = false;
 		return -EIO;
 	}
+	take_snapshot();
 	const int ret = w2182_seq_hold_flash_off(&io, r);
 	/* On a failure the sequence powered the chip down. */
 	chip_ok = ret == 0;
@@ -275,6 +317,20 @@ int hal_w2182_panel_detect(struct hal_w2182_panel *p) {
 }
 
 int hal_w2182_panel_reset_release(void) {
+	return -ENODEV;
+}
+
+int hal_w2182_snapshot(const uint16_t **regs, const uint32_t **values, size_t *n, uint32_t *id) {
+	*regs = NULL;
+	*values = NULL;
+	*n = 0;
+	*id = 0;
+	return -ENODEV;
+}
+
+int hal_w2182_dump(uint32_t *values, size_t n) {
+	(void)values;
+	(void)n;
 	return -ENODEV;
 }
 
