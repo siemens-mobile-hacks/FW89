@@ -60,6 +60,7 @@ static const uint16_t synth_on[] = {0x401A, 0x0001};
 
 static struct {
 	hal_mutex_t lock;
+	hal_mutex_t bank_lock;
 	bool ready, shut;
 	bool running;
 	volatile bool started; /* frames are answered on the interrupt */
@@ -130,25 +131,27 @@ static int find_bank(void) {
 int dsp_midi_bank(struct dsp_midi_bank *bank) {
 	if (!midi.ready)
 		return -ENODEV;
-	hal_mutex_lock(&midi.lock);
+	/* Not midi.lock: the search takes a while and nothing else waits for it. */
+	hal_mutex_lock(&midi.bank_lock);
 	if (!midi.have_bank && !midi.bank_err) {
 		uint64_t t0 = hal_time_us();
 
 		midi.bank_err = find_bank();
 		midi.have_bank = midi.bank_err == 0;
+		unsigned long ms = (unsigned long)((hal_time_us() - t0) / 1000);
+
 		if (midi.have_bank)
 			hal_log(HAL_LOG_INFO, "dsp: MIDI bank at 0x%08lx (%s), %lu + %lu words, in %lu ms",
 			        (unsigned long)midi.bank.at, midi.bank.stock ? "stock" : "other",
-			        (unsigned long)midi.bank.table_words, (unsigned long)midi.bank.wave_words,
-			        (unsigned long)((hal_time_us() - t0) / 1000));
+			        (unsigned long)midi.bank.table_words, (unsigned long)midi.bank.wave_words, ms);
 		else
-			hal_log(HAL_LOG_WARN, "dsp: no MIDI bank (%d)", midi.bank_err);
+			hal_log(HAL_LOG_WARN, "dsp: no MIDI bank (%d), searched in %lu ms", midi.bank_err, ms);
 	}
 	int ret = midi.have_bank ? 0 : midi.bank_err;
 
 	if (!ret)
 		*bank = midi.bank;
-	hal_mutex_unlock(&midi.lock);
+	hal_mutex_unlock(&midi.bank_lock);
 	return ret;
 }
 
@@ -383,6 +386,7 @@ static int volume_locked(unsigned int step) {
 int dsp_midi_init(void) {
 	if (!midi.ready) {
 		hal_mutex_init(&midi.lock);
+		hal_mutex_init(&midi.bank_lock);
 		hal_sem_init(&midi.free, RING);
 		hal_sem_init(&midi.drained, 0);
 		midi.ready = true;

@@ -23,6 +23,8 @@
 #define SLOT_NONE     0xFFu
 #define MIDI_RATE     32000u /* the DSP synth's output rate */
 
+enum { BANK_UNKNOWN, BANK_SEARCHING, BANK_READY };
+
 struct track {
 	bool used;
 	unsigned int slot; /* the cache slot */
@@ -122,8 +124,12 @@ struct player {
 	bool midi_on;      /* the synth runs */
 	bool midi_restart; /* stop the synth; it starts again at the player's position */
 	unsigned int midi_output;
+	/* The bank is looked for once, at the first MIDI track, on a thread of its own (bank_main);
+	 * until it is known that track waits. */
 	struct midi_bank bank;
-	bool have_bank;
+	int bank_state; /* BANK_UNKNOWN, BANK_SEARCHING, BANK_READY or the search's -errno */
+	pthread_t bank_th;
+	bool bank_started;
 	uint16_t frame[MIDI_FRAME_WORDS];
 };
 
@@ -627,6 +633,13 @@ static void *output_main(void *arg) {
 			p->midi_restart = false;
 			continue;
 		}
+		if (p->midi && p->bank_state != BANK_READY) {
+			out_stop(p);
+			deliver(p);
+			if (!p->quit)
+				pthread_cond_wait(&p->out_cv, &p->mu);
+			continue;
+		}
 		if (p->midi && p->state == AUDIOD_PLAYING && !p->at_end) {
 			p->beep_req = -1; /* no beeps over the synth */
 			midi_step(p);
@@ -831,6 +844,8 @@ void player_destroy(struct player *p) {
 		pthread_join(p->dec_th, NULL);
 	if (p->out_started)
 		pthread_join(p->out_th, NULL);
+	if (p->bank_started)
+		pthread_join(p->bank_th, NULL);
 	acache_destroy(p->cache);
 	pthread_mutex_destroy(&p->mu);
 	pthread_cond_destroy(&p->dec_cv);
@@ -903,23 +918,74 @@ static int midi_load(const char *path, uint8_t **data, size_t *len) {
 	return err;
 }
 
+/* The bank search (about 256 ms on a RAM boot), off the service thread and below the UI. A
+ * MIDI track opened meanwhile waits for it; one that fails with it is reported as not opened. */
+static void *bank_main(void *arg) {
+	struct player *p = arg;
+	struct midi_bank bank;
+	int err = p->cfg.out->midi_bank(p->cfg.out_ctx, &bank);
+
+	pthread_mutex_lock(&p->mu);
+	if (!err) {
+		p->bank = bank;
+		p->bank_state = BANK_READY;
+		if (p->midi)
+			p->midi->synth.bank = bank;
+	} else {
+		p->bank_state = err;
+		if (p->midi) {
+			emit_error(p, err, AUDIOD_AT_OPEN, p->pi.id);
+			midi_close_locked(p);
+			p->state = AUDIOD_STOPPED;
+			memset(&p->pi, 0, sizeof(p->pi));
+			emit_state(p);
+		}
+	}
+	pthread_cond_broadcast(&p->out_cv);
+	deliver(p);
+	pthread_mutex_unlock(&p->mu);
+	return NULL;
+}
+
+/* Lock held. */
+static int bank_search_start(struct player *p) {
+	int err = -audiod_thread_start(&p->bank_th, "audiod-bank",
+	        p->cfg.priorities ? AUDIOD_PRIO_BANK : 0, AUDIOD_STACK_OTHER, bank_main, p);
+
+	if (!err) {
+		p->bank_state = BANK_SEARCHING;
+		p->bank_started = true;
+	}
+	return err;
+}
+
 /* Opens MIDI data (taking it over) as the current track. */
 static int open_midi(struct player *p, uint8_t *data, size_t len, const char *path,
         const struct player_midi *opt) {
 	struct midi_player *mp = calloc(1, sizeof(*mp));
 	struct midi_info info;
 	struct track *old[2];
+	struct midi_bank bank;
 	int err = mp ? 0 : -ENOMEM;
 
-	if (!err && !p->have_bank)
-		err = p->cfg.out->midi_bank ? p->cfg.out->midi_bank(p->cfg.out_ctx, &p->bank) : -ENOTSUP;
-	if (!err) {
-		p->have_bank = true;
-		err = midi_player_open(mp, data, len, &p->bank);
-	}
+	pthread_mutex_lock(&p->mu);
+	if (!p->cfg.out->midi_bank)
+		err = -ENOTSUP;
+	else if (p->bank_state < 0)
+		err = p->bank_state;
+	else if (!err && p->bank_state == BANK_UNKNOWN)
+		err = bank_search_start(p);
+	bank = p->bank;
+	pthread_mutex_unlock(&p->mu);
+	if (!err)
+		err = midi_player_open(mp, data, len, &bank);
 	if (!err)
 		err = midi_info(data, len, &info);
 	pthread_mutex_lock(&p->mu);
+	if (!err && p->bank_state < 0)
+		err = p->bank_state;
+	if (!err && p->bank_state == BANK_READY)
+		mp->synth.bank = p->bank;
 	if (err) {
 		free(mp);
 		free(data);

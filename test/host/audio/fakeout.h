@@ -27,6 +27,7 @@ struct fakeout {
 	size_t n, cap; /* samples */
 	/* The DSP synth: starts, stops, frames and lanes with a record. */
 	bool no_bank, midi_running;
+	unsigned int bank_calls;
 	unsigned int midi_starts, midi_stops, midi_frames, midi_records;
 };
 

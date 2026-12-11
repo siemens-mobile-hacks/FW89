@@ -91,6 +91,7 @@ static uint16_t bank_table[MIDI_BANK_INDEX + MIDI_ZONE_WORDS];
 static int f_midi_bank(void *ctx, struct midi_bank *bank) {
 	struct fakeout *f = ctx;
 
+	f->bank_calls++;
 	if (f->no_bank)
 		return -ENOENT;
 	for (unsigned int i = 0; i < MIDI_BANK_INDEX; i += 6)

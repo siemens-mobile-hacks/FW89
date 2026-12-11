@@ -664,19 +664,31 @@ static void test_player_midi(void) {
 	CHECK_INT(player_wait_idle(p, 20000), 0);
 	CHECK_INT(fo.starts, 1);
 
-	/* Without a bank, or with damaged data, nothing opens. */
+	/* With damaged data nothing opens. The bank was looked for once. */
 	CHECK_INT(player_open_midi(p, (const uint8_t *)"MThd", 4, &opt), -EINVAL);
+	CHECK_INT(fo.bank_calls, 1);
 	player_destroy(p);
 	fakeout_free(&fo);
 
+	/* Without a bank: the first track waits for the search and fails with it (an error event, not
+	 * the request's answer); each later one fails at once, without another search. */
 	fakeout_init(&fo, 640, false);
 	fo.no_bank = true;
 	p = make_player(&fo, &ev, true, 0);
 	unsigned int before = ev.n;
 
+	CHECK_INT(player_open(p, 0, path, 0, true), 0);
+	for (int i = 0; i < 200 && (e = find_event(&ev, AUDIOD_EVT_ERROR, before)) < 0; i++)
+		sleep_ms(10);
+	CHECK(e >= 0 && ev.m[e].u.error.where == AUDIOD_AT_OPEN && ev.m[e].u.error.error == -ENOENT);
+	player_status(p, &st);
+	CHECK(st.state == AUDIOD_STOPPED);
+	before = ev.n;
 	CHECK_INT(player_open(p, 0, path, 0, true), -ENOENT);
+	CHECK_INT(player_open_midi(p, two_notes, sizeof(two_notes), &opt), -ENOENT);
 	e = find_event(&ev, AUDIOD_EVT_ERROR, before);
 	CHECK(e >= 0 && ev.m[e].u.error.where == AUDIOD_AT_OPEN);
+	CHECK_INT(fo.bank_calls, 1);
 	player_destroy(p);
 	fakeout_free(&fo);
 }

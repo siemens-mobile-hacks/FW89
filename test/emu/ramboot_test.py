@@ -23,7 +23,8 @@ writes every flash change back to the copy), loaded by the bsp's boot.sh over th
     under the new name and deleted, and the directory's original files unchanged afterwards
     (vvfat may keep the deleted one, doc/emu-gaps/2026-12-10-vvfat-delete-needs-next-write.md);
     a MIDI file from the card plays to its end, with the stock firmware's own MIDI bank found in
-    the flash ("dsp: MIDI bank at ... (stock)", D75).
+    the flash ("dsp: MIDI bank at ... (stock) ... in N ms", D75), looked for at that first play
+    and not at start.
     With --card mmc the same files are on a FAT image presented as an MMC card (QEMU's eMMC
     model, doc/emu-gaps/2026-12-06-no-mmc-card.md), which must be identified as "mmc" at 12 MHz,
     pass fsck.vfat -n afterwards and hold its original files and nothing else: the owner's
@@ -995,6 +996,9 @@ def check_player(name, failures):
 def check_midi(name, serial, failures):
     """A MIDI file from the card plays to its end through the DSP's synth, with the stock
     firmware's own bank found in the flash (doc/audiod.md "MIDI", D75)."""
+    early = re.search(r'dsp: (?:MIDI bank at|no MIDI bank)', serial.read_text(errors='replace'))
+    if early:
+        failures.append('midi: the bank was looked for before the first MIDI play')
     if not expect(name, f'fw89 audio play /card/{MIDI_FILE}', r'audio: play -?\d+', failures, 30):
         return
     states, deadline = set(), time.monotonic() + 20
@@ -1010,8 +1014,8 @@ def check_midi(name, serial, failures):
         time.sleep(0.5)
     bank = re.search(r'dsp: MIDI bank at [^\r\n]*', serial.read_text(errors='replace'))
     print(f'midi: {bank.group(0) if bank else "no bank"}; states {sorted(states)}', flush=True)
-    if not bank or '(stock)' not in bank.group(0):
-        failures.append('midi: the stock firmware\'s bank was not found')
+    if not bank or '(stock)' not in bank.group(0) or not re.search(r'in \d+ ms', bank.group(0)):
+        failures.append('midi: the stock firmware\'s bank was not found (with its time)')
     if 'playing' not in states or 'stopped' not in states:
         failures.append(f'midi: /card/{MIDI_FILE} did not play to its end ({sorted(states)})')
 

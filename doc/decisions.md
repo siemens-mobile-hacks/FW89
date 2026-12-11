@@ -1840,6 +1840,11 @@ flash somewhere when booting from RAM. And for the full image have an option to 
 - **The bank is the owner's, never committed** (as D19's other stock blobs):
   - **RAM boot:** the stock firmware is still in the flash, so `midi.c` finds the bank there by
     content: the table's first index words, then the SHA-256 of the whole bank.
+  - **When:** *Owner, 2026-12-11: the search "must not run at start. Postpone it until the
+    first MIDI is played, then cache the result for the session"; it must not block the UI or
+    audiod's other work, and without a bank every play must fail quickly.* The first MIDI
+    track starts the search on a low-priority audiod thread and waits for it; the result, or
+    its absence, is kept until the next start (doc/audiod.md "MIDI").
   - **Full image:** `tools/fw89.py flash --stock-midi-bank` (fw89img `build-flash
     --stock-midi-bank`) copies it from the fullflash into the stock region, entry type 2
     (`midi-bank`). **Off by default**, as the owner asked.

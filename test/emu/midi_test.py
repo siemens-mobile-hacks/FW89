@@ -4,7 +4,8 @@
 
 The flash carries the stock MIDI bank (tools/fw89.py flash --stock-midi-bank) and, in /data, a
 MIDI file made here and test/java/midi.jar. On the debug image:
-  - bank: the bank was found in the stock region ("dsp: MIDI bank at ... (stock)");
+  - bank: the bank was found in the stock region ("dsp: MIDI bank at ... (stock) ... in N ms"),
+    once, after the first MIDI play and not at start; no wave download failed;
   - player: "fw89 audio play /data/midi_test.mid" (audiod, the Music player's engine): the
     status has the file's duration, the track plays to its end, and the capture has
     the two notes in order (C6, then E6: a window's dominant pitch within 2 %);
@@ -190,10 +191,16 @@ def main():
         if not ph.wait(r'fw89_main: ui -?\d+', 180):
             sys.exit(f'FAIL {board}: midi: no boot')
         check_player(ph, check)
-        bank = re.search(r'dsp: MIDI bank at (0x[0-9a-f]+) \((\w+)\)[^\r\n]*', ph.log())
+        log = ph.log()
+        bank = re.search(r'dsp: MIDI bank at (0x[0-9a-f]+) \((\w+)\)[^\r\n]*in \d+ ms', log)
         check(bank is not None and bank.group(2) == 'stock',
               f'bank: {bank.group(0) if bank else "not found"}')
+        play = log.find('fw89 audio play /data/midi_test.mid')
+        check(bank is None or play < 0 or bank.start() > play,
+              'bank: looked for at the first MIDI play, not at start')
         check_java(ph, check)
+        searches = len(re.findall(r'dsp: (?:MIDI bank at|no MIDI bank)', ph.log()))
+        check(searches == 1, f'bank: looked for {searches} times (want once)')
         failed = re.search(r'dsp: MIDI wave download failed[^\r\n]*', ph.log())
         check(failed is None, f'bank: {failed.group(0) if failed else "every wave download done"}')
     finally:

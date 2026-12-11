@@ -29,7 +29,8 @@ struct player_out_ops {
 	int (*write)(void *ctx, const int16_t *samples, size_t n);
 	int (*volume)(void *ctx, unsigned int step);
 	int (*stop)(void *ctx);
-	/* The DSP synth (lib/midi frames; NULL midi_bank: no MIDI). volume() also sets its level. */
+	/* The DSP synth (lib/midi frames; NULL midi_bank: no MIDI). volume() also sets its level.
+	 * midi_bank is called once, at the first MIDI track, on a low-priority thread of its own. */
 	int (*midi_bank)(void *ctx, struct midi_bank *bank);
 	int (*midi_start)(void *ctx, unsigned int output, unsigned int step, const uint16_t *frame);
 	int (*midi_write)(void *ctx, const uint16_t *frame);

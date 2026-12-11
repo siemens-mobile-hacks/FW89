@@ -53,6 +53,7 @@ reads `resume_path` and `resume_ms` back and opens it paused at that position if
 | decode | 160 (80) | 16 KB | decoder, resampler; fills the PCM ring |
 | service | 150 | 16 KB | the bus, settings, accessory polling; opens and seeks tracks (the decoders' stack) |
 | UI | 100 | | |
+| bank | 60 | 4 KB | once, at the first MIDI track: looks for the MIDI bank ("MIDI") |
 
 All of them are above the UI, the output highest: the UI can't starve playback, and a slow
 decoder can't starve the output while the ring has data. Once the ring holds 300 ms (`FILL_MS`,
@@ -224,9 +225,14 @@ path.
 - **The bank**: the stock region's `midi-bank` entry, which `tools/fw89.py flash
   --stock-midi-bank` copies from the owner's fullflash (off by default). On a RAM boot the
   stock firmware is still in the flash, and the bank is found there by content (the table's
-  first words, then its SHA-256; 256 ms on the EL71 in the emulator, once, at the first MIDI
-  track). Without a bank a MIDI track fails to open
-  (`AUDIOD_AT_OPEN`, -ENOENT).
+  first words, then its SHA-256; 256 ms on the EL71 in the emulator). Nothing looks for it at
+  start: the first MIDI track starts the search on a thread of its own (`audiod-bank`, priority
+  60: below the UI and audiod's other threads, above Java's VM) and waits for it, silent, as
+  the current track; the request is answered at once, and a WAV or FLAC that was playing stops
+  as for any new track. `dsp: MIDI bank at ... in N ms` (or `dsp: no MIDI bank (-2), searched
+  in N ms`) logs the search. The result is kept for the session. Without a bank, that first
+  track fails with the search (`AUDIOD_EVT_ERROR`, `AUDIOD_AT_OPEN`, -ENOENT, then STOPPED),
+  and every later MIDI request fails at once with -ENOENT.
 - **The player**: a MIDI track is a track like the others for the bus (state, position,
   duration, `format` `TAGS_FMT_MIDI`, seek, pause, volume steps through the DSP and the PMIC),
   but has no gapless next track (`OPEN` slot 1 answers -ENOTSUP around one). Its level

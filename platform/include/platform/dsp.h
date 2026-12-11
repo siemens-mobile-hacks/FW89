@@ -165,7 +165,8 @@ struct dsp_midi_bank {
 	bool stock;   /* the stock firmware's bank (its SHA-256) */
 };
 
-/* The bank, found once and kept. -ENOENT when the flash has none. */
+/* The bank, found at the first call and kept, as is its absence (-ENOENT). The first call takes
+ * up to about 256 ms on a RAM boot and logs the time; audiod makes it on a thread of its own. */
 int dsp_midi_bank(struct dsp_midi_bank *bank);
 /* Configures the synth, downloads the waves and starts with frame as the first 20 ms. */
 int dsp_midi_start(enum audio_output output, unsigned int volume, const uint16_t *frame);
