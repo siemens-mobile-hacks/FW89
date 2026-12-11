@@ -14,6 +14,10 @@ int telephony_start(void);
 int telephony_radio(bool on);
 /* Layer 1 runs (the radio is on). */
 bool telephony_radio_on(void);
+/* fw89 sim atr: the SIM started now unless it is up (platform/sim's three attempts); a card that
+ * answers is handed to the stack if it has none. 0 or the start's negative errno. The telephony
+ * service also does this by itself every 60 s while the stack has no card. */
+int telephony_sim_probe(void);
 
 /*
  * The registration, for the UI and apps: services/telephony publishes it on

@@ -7,6 +7,7 @@
  */
 #include <errno.h>
 #include <pthread.h>
+#include <stdbool.h>
 #include <string.h>
 #include <sys/eventfd.h>
 #include <unistd.h>
@@ -25,6 +26,7 @@ static int wake_fd = -1;
 static struct osmo_fd wake_oftd;
 static pthread_mutex_t pin_mutex = PTHREAD_MUTEX_INITIALIZER;
 static char pin_pending[PIN_MAX + 1];
+static bool insert_pending;
 
 static int wake_read(struct osmo_fd *ofd, unsigned int what) {
 	eventfd_t count;
@@ -32,16 +34,24 @@ static int wake_read(struct osmo_fd *ofd, unsigned int what) {
 	struct osmocom_ms *ms;
 
 	(void)what;
+	bool insert;
+
 	if (eventfd_read(ofd->fd, &count) != 0)
 		return 0;
 	pthread_mutex_lock(&pin_mutex);
 	memcpy(pin, pin_pending, sizeof(pin));
 	pin_pending[0] = '\0';
+	insert = insert_pending;
+	insert_pending = false;
 	pthread_mutex_unlock(&pin_mutex);
-	if (!pin[0] || llist_empty(&ms_list))
+	if (llist_empty(&ms_list))
 		return 0;
 	ms = llist_first_entry(&ms_list, struct osmocom_ms, entity);
-	gsm_subscr_sim_pin(ms, pin, "", 0);
+	/* What the mobile app's VTY command "sim reader" does on a running phone. */
+	if (insert && !ms->subscr.sim_valid && ms->started)
+		gsm_subscr_insert(ms);
+	if (pin[0])
+		gsm_subscr_sim_pin(ms, pin, "", 0);
 	return 0;
 }
 
@@ -79,6 +89,18 @@ int osmo_l23_sim_pin(const char *pin) {
 		if (ret != 0)
 			pin_pending[0] = '\0';
 	}
+	pthread_mutex_unlock(&pin_mutex);
+	return ret;
+}
+
+int osmo_l23_sim_insert(void) {
+	int ret;
+
+	if (wake_fd < 0)
+		return -ENOTCONN;
+	pthread_mutex_lock(&pin_mutex);
+	insert_pending = true;
+	ret = eventfd_write(wake_fd, 1) == 0 ? 0 : -EIO;
 	pthread_mutex_unlock(&pin_mutex);
 	return ret;
 }

@@ -12,6 +12,7 @@
 #include <java/java.h>
 #endif
 #ifdef FW89_TELEPHONY
+#include <platform/sim.h>
 #include <telephony/telephony.h>
 #endif
 #include <obexd/obexd.h>
@@ -210,6 +211,26 @@ static int radio_cmd(int argc, char *argv[]) {
 	printf("radio: %s %d\n", telephony_radio_on() ? "on" : "off", ret);
 	return ret;
 }
+
+/* sim atr|status: "atr" starts the card now unless it is up (three attempts, about 0.3 s without
+   a card) and hands one that answers to the stack; "status" only reports. One line either way:
+   "sim: <atr|status> <0|-errno>: <state>, ATR ..., STAT ..." (platform/sim.h sim_describe). */
+static int sim_cmd(int argc, char *argv[]) {
+	struct sim_status s;
+	char line[200];
+	int ret = 0;
+
+	if (argc != 2 || (strcmp(argv[1], "atr") != 0 && strcmp(argv[1], "status") != 0)) {
+		printf("sim: usage sim atr|status\n");
+		return -1;
+	}
+	if (strcmp(argv[1], "atr") == 0)
+		ret = telephony_sim_probe();
+	sim_status(&s);
+	sim_describe(&s, line, sizeof(line));
+	printf("sim: %s %d: %s, starts %lu\n", argv[1], ret, line, (unsigned long)s.starts);
+	return ret;
+}
 #endif
 
 /* screen: the command draws or reads keys itself, so the UI stops drawing and taking keys
@@ -257,6 +278,7 @@ static const struct {
         {"sim-pin", sim_pin_cmd, false},
         {"call", call_cmd, false},
         {"radio", radio_cmd, false},
+        {"sim", sim_cmd, false},
 #endif
 };
 

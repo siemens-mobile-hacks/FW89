@@ -23,12 +23,16 @@
 #include <osmo_l23_call.h>
 #include <osmo_l23_sim.h>
 #include <osmo_l23_status.h>
+#include <platform/sim.h>
 #include <telephony/telephony.h>
 
 #include "l1.h"
 #include "status.h"
 
 #define POLL_MS 500
+/* How often a card that failed is tried again while the stack runs without one. The stock tries
+ * only at power-on (doc/hw/sim.md fact 9); a later try costs about 0.3 s without a card. */
+#define SIM_RETRY_S 60
 
 static struct telephony_status last;
 static bool have_last;
@@ -193,6 +197,34 @@ static void request(const struct bus_msg *msg) {
 		bus_reply(bus, msg, -ENOSYS, NULL, 0);
 }
 
+int telephony_sim_probe(void) {
+	struct sim_atr atr;
+	int ret = sim_start(&atr);
+
+	if (ret == 0)
+		osmo_l23_sim_insert();
+	return ret;
+}
+
+/* The stack gave its card up (no answer, or it stopped answering): try it again now and then. */
+static void sim_retry(const struct telephony_status *now) {
+	static time_t last;
+	struct sim_status s;
+	struct timespec t;
+
+	if (radio_off || now->registration != TELEPHONY_OFF || sim_up())
+		return;
+	sim_status(&s);
+	if (s.starts == 0)
+		return;
+	clock_gettime(CLOCK_MONOTONIC, &t);
+	if (last != 0 && t.tv_sec - last < SIM_RETRY_S)
+		return;
+	if (last != 0)
+		telephony_sim_probe();
+	last = t.tv_sec;
+}
+
 /* Polls the registration and the call every POLL_MS; a request is answered as it comes (the
  * SDK waits 500 ms for the answer, as long as a poll's period). */
 static void *status_thread(void *arg) {
@@ -204,9 +236,11 @@ static void *status_thread(void *arg) {
 		struct bus_msg msg;
 		struct timespec t0, t;
 
-		if (telephony_status(&now) == 0 && bus &&
-		    (!have_last || memcmp(&now, &last, sizeof(now)) != 0))
-			publish(&now);
+		if (telephony_status(&now) == 0) {
+			if (bus && (!have_last || memcmp(&now, &last, sizeof(now)) != 0))
+				publish(&now);
+			sim_retry(&now);
+		}
 		if (telephony_call(&call) == 0 && bus &&
 		    (!have_last_call || memcmp(&call, &last_call, sizeof(call)) != 0))
 			publish_call(&call);

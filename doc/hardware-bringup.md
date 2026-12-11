@@ -452,6 +452,8 @@ where it is watched. No calls, not even emergency calls, in RAM boot.
    | `telephony: l1 start 0` | layer 1 up: rails on, TPU, DSP | `services/telephony/src/l1.c:976` |
    | `telephony: wrote /data/telephony/both.cfg` | the receive-only configuration (in RAM) | `services/telephony/src/telephony.c:258` |
    | `telephony: start both 0` | the Osmocom stack started | `telephony.c:284` |
+   | `sim: up, ATR 3b ..., first byte <n> us, direct, <n> clocks/ETU ...` | the card answered its reset ([hw/sim.md](hw/sim.md)) | `platform/sim/card.c` |
+   | `sim: no ATR (-110) after 3 attempts, STAT 0x.. RIS 0x.., parity <n>` | no card, or it didn't answer: the stack goes on without it (limited service) and tries again every 60 s | `platform/sim/card.c` |
    | `telephony: pin required - signal 0`, then `telephony: pin ok (0 tries)` | only with a PIN | `services/telephony/src/status.c:80, 70` |
    | `... Done reading SIM card (IMSI=<imsi> ...)` | the SIM was read | Osmocom `layer23/src/common/subscriber.c` |
    | `telephony: searching - signal 0` | looking for the network | `status.c:80` |
@@ -467,7 +469,10 @@ where it is watched. No calls, not even emergency calls, in RAM boot.
    (`l1.c:944`), `radio: off 0` (`services/init/src/debug_cmd.c:161`), `telephony: off - signal
    0`. Then `fw89 radio on` → `telephony: radio on 0` (`l1.c:963`), `radio: on 0`, and
    `telephony: unregistered <network> ...` again within about a minute.
-5. End with `fw89 poweroff` ([D9](#d9-switch-off)).
+5. `fw89 sim status` → `sim: status 0: <state> ...`: what the last start of the card found.
+   `fw89 sim atr` starts the card again when it is not up (0.3 s without an answer) and hands one
+   that answers to the stack: `sim: atr <0|-errno>: ...`. Neither writes the card.
+6. End with `fw89 poweroff` ([D9](#d9-switch-off)).
 
 **If anything looks wrong** (a `pmic: refused` line, a hang around `telephony:` lines, heat,
 anything unexpected): `fw89 radio off` at once, then end the session. A `telephony: registered`

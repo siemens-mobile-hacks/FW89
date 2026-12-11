@@ -11,3 +11,7 @@ void osmo_l23_sim_init(void);
 
 /* 0: queued; -ENOTCONN: no app running; -EINVAL: not 4 to 8 digits. */
 int osmo_l23_sim_pin(const char *pin);
+
+/* The card answers again (services/telephony's retry): layer23 takes it as the VTY command
+ * "sim reader" would, unless it already has one. 0: queued; -ENOTCONN: no app running. */
+int osmo_l23_sim_insert(void);
