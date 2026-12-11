@@ -12,6 +12,7 @@
 #include <stdint.h>
 #include <string.h>
 
+#include <hal/os.h>
 #include <hal/sim.h>
 #include <platform/sim.h>
 
@@ -61,6 +62,19 @@ HALTEST_SUITE(sim) {
 	tap_ok(r == 2 && resp[0] == 0x9F, "SELECT MF: 9F xx");
 	r = apdu(status, sizeof(status));
 	tap_ok(r == 25 && resp[23] == 0x90 && resp[24] == 0x00, "STATUS: 23 bytes and 90 00 (ret %d)", r);
+	/* The answer arrives while nothing reads (interrupts on, 10 ms, about 70 byte times): every
+	   byte is kept. A real card would overrun a polled line here; the emulator's card waits for
+	   RXB to be read (doc/emu-gaps/2026-12-11-sim-card-waits-for-rxb.md). */
+	for (unsigned int i = 0; i < sizeof(status); i++)
+		hal_sim_send(status[i], 10000);
+	hal_udelay(10000);
+	uint8_t b = 0;
+	unsigned int got = 0;
+	r = 0;
+	while (r == 0 && got < 26 && (r = hal_sim_receive(&b, 20000)) == 0)
+		resp[got++] = b;
+	tap_ok(got == 26 && resp[0] == 0xF2 && resp[24] == 0x90 && resp[25] == 0x00,
+	        "STATUS read after a 10 ms hold-off: F2, 23 bytes, 90 00 (%u bytes, ret %d)", got, r);
 	r = apdu(select_df_gsm, sizeof(select_df_gsm));
 	tap_ok(r == 2 && resp[0] == 0x9F, "SELECT DF_GSM: 9F xx");
 	r = apdu(select_imsi, sizeof(select_imsi));

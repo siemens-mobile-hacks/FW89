@@ -3,8 +3,9 @@
  * The SIM interface: an ISO 7816 smart card on the SGOLD2 SIM module (doc/hw/gsm-l1-calibration.md
  * facts 10-13), in character mode, powered by the PMIC (doc/hw/sim.md). The module frames one
  * byte at a time: a write to TXB sends a byte, and every byte sent or received raises the UARTOK
- * status, which the functions below wait for. The protocol (ATR, PPS, T=0) is platform/sim's;
- * this is the line.
+ * status and the OK interrupt (facts 12, 15). The handler keeps each received byte in a ring until
+ * it is read, so the reading thread may be held off for many bytes, at any CPU clock. The protocol
+ * (ATR, PPS, T=0) is platform/sim's; this is the line.
  */
 #pragma once
 
@@ -17,8 +18,9 @@
 /* Clocks per ETU after a reset: 372 (BRF 93). */
 #define HAL_SIM_ETU_DEFAULT 372u
 
-/* The module's clock and event mask (stock 1.2558 s): RMC 4, byte complete, parity error and
- * overrun as events, no interrupt unmasked. Call once at boot. */
+/* The module's clock, events and interrupts (stock 1.2558 s): RMC 4, byte complete, parity error
+ * and overrun as events, the ERR and OK interrupts unmasked (the first call attaches their
+ * handler). Call before each activation. */
 void hal_sim_init(void);
 /* The card's activation, the stock's (doc/hw/sim.md facts 5-6): the interface, the supply, the
  * I/O line, the clock, the UART, 13.8 ms with reset low, then reset high: the card's ATR follows.

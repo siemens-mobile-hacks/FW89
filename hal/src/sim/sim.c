@@ -4,7 +4,9 @@
  * card's supply (doc/hw/sim.md): every sequence is the stock's, in the stock's order. One ETU is
  * 4 x BRF card clocks; the stock's BRF is 93 (372 clocks) at the reset and 8 (32 clocks, from the
  * card's TA1 through a PPS) after. A byte takes about 12 ETU on the line plus TXSPC extra ETU;
- * the timeouts are the callers'.
+ * the timeouts are the callers'. Each byte sent or received raises the module's OK interrupt, as
+ * the stock has it for the ATR and the PPS (fact 15): the handler takes a received byte from RXB
+ * into a ring at once, so the reader may be held off for many bytes without an overrun.
  */
 #include <errno.h>
 #include <stdbool.h>
@@ -18,6 +20,10 @@
 
 #define EVENTS (SIM_IRQEN_ENOKINT | SIM_IRQEN_ENPAR | SIM_IRQEN_ENOVR)
 #define FLAGS (SIM_ICR_ERR | SIM_ICR_IN | SIM_ICR_OK)
+/* The stock's interrupt mask (fact 12). */
+#define INTERRUPTS (SIM_IMSC_ERR | SIM_IMSC_OK)
+/* A power of two; more than the longest answer (256 data bytes, the status, procedure bytes). */
+#define RX_SIZE 512u
 
 /* doc/hw/sim.md fact 1: the card's regulator (the bsp calls it audio regulator A) and its mode
  * bit for the stock's voltage code 10. */
@@ -34,13 +40,87 @@
 #define RESET_LOW_MS 14u
 #define OFF_STEP_US 10u
 
-static unsigned int parity_errors;
+static volatile unsigned int parity_errors;
+static volatile uint8_t rx[RX_SIZE];
+static volatile uint32_t rx_in, rx_out;
+static volatile bool tx_busy, overrun, irq_on;
+static hal_sem_t event;
+
+/* One event from the module; in its interrupt handler, or with IRQ masked. */
+static void service(void) {
+	uint32_t ris = SIM_RIS;
+
+	if ((ris & SIM_RIS_ERR) != 0) {
+		/* As the line had it before: an error drops the byte's OK with it. */
+		uint32_t stat = SIM_STAT;
+
+		SIM_ICR = FLAGS;
+		if ((stat & SIM_STAT_OVRRUN) != 0)
+			overrun = true;
+		else
+			parity_errors++;
+	} else if ((ris & SIM_RIS_OK) != 0) {
+		SIM_ICR = SIM_ICR_OK;
+		if (tx_busy) {
+			tx_busy = false;
+		} else if (rx_in - rx_out < RX_SIZE) {
+			rx[rx_in % RX_SIZE] = (uint8_t)SIM_RXB;
+			rx_in++;
+		} else {
+			(void)SIM_RXB;
+			overrun = true;
+		}
+	} else {
+		return;
+	}
+	if (irq_on)
+		hal_sem_post(&event);
+}
+
+static void sim_irq(int irq, void *arg) {
+	(void)irq;
+	(void)arg;
+	service();
+}
+
+/* Waits up to us for the next event: on the interrupt's semaphore, or polling without one. */
+static void wait_event(uint32_t us) {
+	if (irq_on) {
+		hal_sem_timedwait(&event, (us + 999u) / 1000u);
+		return;
+	}
+	hal_irqstate_t state = hal_irq_save();
+	service();
+	hal_irq_restore(state);
+}
+
+static void flush(void) {
+	hal_irqstate_t state = hal_irq_save();
+
+	SIM_ICR = FLAGS;
+	rx_out = rx_in;
+	tx_busy = overrun = false;
+	hal_irq_restore(state);
+}
 
 void hal_sim_init(void) {
+	static bool ready;
+
 	SIM_CLC = 4u << MOD_CLC_RMC_SHIFT;
 	SIM_IRQEN = EVENTS;
-	SIM_ICR = FLAGS;
 	SIM_IMSC = 0;
+	flush();
+	if (!ready) {
+		hal_sem_init(&event, 0);
+		irq_on = hal_irq_attach(VIC_SIM_OK_IRQ, sim_irq, 0) == 0 &&
+		         hal_irq_attach(VIC_SIM_ERR_IRQ, sim_irq, 0) == 0;
+		if (irq_on) {
+			hal_irq_enable(VIC_SIM_OK_IRQ);
+			hal_irq_enable(VIC_SIM_ERR_IRQ);
+		}
+		ready = true;
+	}
+	SIM_IMSC = INTERRUPTS;
 }
 
 static int supply(bool on) {
@@ -68,14 +148,14 @@ int hal_sim_activate(void) {
 	hal_udelay(SUPPLY_TO_IO_US);
 	SIM_CON |= SIM_CON_SIMIOL | SIM_CON_ERROFF;
 	SIM_IRQEN = EVENTS;
-	SIM_ICR = FLAGS;
+	flush();
 	SIM_CON |= SIM_CON_SIMON;
 	hal_udelay(CLOCK_TO_UART_US);
 	SIM_CON |= SIM_CON_UARTON;
 	hal_msleep(RESET_LOW_MS);
 	/* Whatever the receiver took in while the card was held in reset is dropped. */
 	SIM_CON &= ~SIM_CON_UARTON;
-	SIM_ICR = FLAGS;
+	flush();
 	SIM_CON |= SIM_CON_UARTON;
 	SIM_CON |= SIM_CON_SIMRST;
 	return ret;
@@ -103,63 +183,59 @@ unsigned int hal_sim_etu_us(void) {
 	return (4u * (SIM_BRF & SIM_BRF_BRF) * 1000000u + HAL_SIM_CLOCK_HZ / 2u) / HAL_SIM_CLOCK_HZ;
 }
 
-enum line {
-	LINE_OK,      /* a byte completed */
-	LINE_PARITY,  /* a parity error: the sender repeats the byte */
-	LINE_OVERRUN, /* a byte arrived before the last one was read */
-	LINE_SILENT   /* the timeout passed */
-};
+/* -EIO for an overrun since the last call (a byte was lost), else 0. */
+static int take_overrun(void) {
+	hal_irqstate_t state = hal_irq_save();
+	bool lost = overrun;
 
-static enum line wait_line(uint32_t timeout_us) {
-	uint64_t start = hal_time_us();
-
-	while (hal_time_us() - start < timeout_us) {
-		if ((SIM_RIS & SIM_RIS_ERR) != 0) {
-			uint32_t stat = SIM_STAT;
-
-			SIM_ICR = FLAGS;
-			if ((stat & SIM_STAT_OVRRUN) != 0)
-				return LINE_OVERRUN;
-			parity_errors++;
-			return LINE_PARITY;
-		}
-		if ((SIM_RIS & SIM_RIS_OK) != 0) {
-			SIM_ICR = SIM_ICR_OK;
-			return LINE_OK;
-		}
-	}
-	return LINE_SILENT;
+	overrun = false;
+	hal_irq_restore(state);
+	return lost ? -EIO : 0;
 }
 
 int hal_sim_send(uint8_t byte, uint32_t timeout_us) {
 	uint64_t start = hal_time_us();
+	hal_irqstate_t state = hal_irq_save();
 
-	SIM_ICR = FLAGS;
+	/* A received byte's event still pending is taken before the OK becomes the send's. */
+	service();
+	tx_busy = true;
 	SIM_TXB = byte;
+	hal_irq_restore(state);
+	/* A parity error the card signals makes the line repeat the byte: the OK comes later. */
 	for (;;) {
-		enum line line = wait_line(timeout_us);
+		int ret = take_overrun();
+		uint64_t waited = hal_time_us() - start;
 
-		if (line == LINE_OK)
+		if (ret == 0 && !tx_busy)
 			return 0;
-		if (line != LINE_PARITY || hal_time_us() - start >= timeout_us)
-			return line == LINE_OVERRUN ? -EIO : -ETIMEDOUT;
-		/* The card signalled a parity error: the line repeats the byte. */
+		if (ret != 0 || waited >= timeout_us) {
+			tx_busy = false;
+			return ret != 0 ? ret : -ETIMEDOUT;
+		}
+		wait_event((uint32_t)(timeout_us - waited));
 	}
 }
 
 int hal_sim_receive(uint8_t *byte, uint32_t timeout_us) {
 	uint64_t start = hal_time_us();
 
+	/* A byte with a parity error isn't kept: the sender repeats it. */
 	for (;;) {
-		enum line line = wait_line(timeout_us);
+		int ret = take_overrun();
+		uint64_t waited = hal_time_us() - start;
 
-		if (line == LINE_OK)
-			break;
-		if (line != LINE_PARITY || hal_time_us() - start >= timeout_us)
-			return line == LINE_OVERRUN ? -EIO : -ETIMEDOUT;
+		if (ret != 0)
+			return ret;
+		if (rx_out != rx_in) {
+			*byte = rx[rx_out % RX_SIZE];
+			rx_out++;
+			return 0;
+		}
+		if (waited >= timeout_us)
+			return -ETIMEDOUT;
+		wait_event((uint32_t)(timeout_us - waited));
 	}
-	*byte = (uint8_t)SIM_RXB;
-	return 0;
 }
 
 unsigned int hal_sim_parity_errors(void) {
@@ -183,5 +259,6 @@ void hal_sim_off(void) {
 	SIM_CON &= ~SIM_CON_SIMIOL;
 	supply(false);
 	SIM_CON = 0;
+	flush();
 	SIM_CLC = (4u << MOD_CLC_RMC_SHIFT) | MOD_CLC_DISR;
 }
