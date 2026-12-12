@@ -149,7 +149,7 @@ def run(cmd):
     subprocess.run([str(c) for c in cmd], cwd=ROOT, check=True)
 
 
-def emulate(board, files, base, name, timeout, build, sdcard=None):
+def emulate(board, files, base, name, timeout, build, sdcard=None, pmic=None):
     """The image and its flash are named after the instance (build/<board>/NAME.img and
     NAME-flash.bin), so that runs with different suites can go on at the same time."""
     out = ROOT / 'build' / board
@@ -161,7 +161,8 @@ def emulate(board, files, base, name, timeout, build, sdcard=None):
          '--image', out / f'{name}.img', '--out', flash])
     start = time.monotonic()
     card = ['--sdcard', str(sdcard)] if sdcard else []
-    run(EMU + ['start', name, '--device', f'siemens-{board}', '--flash', flash, '--serial',
+    device = f'siemens-{board}' + (f'+pmic-{pmic}' if pmic else '')
+    run(EMU + ['start', name, '--device', device, '--flash', flash, '--serial',
                '--trace-io', 'GPIO', '--trace-time'] + card)
     try:
         subprocess.run(EMU + ['wait', name, '--serial', END, '--timeout', str(timeout)],
@@ -217,6 +218,9 @@ def main():
     p.add_argument('--no-build', action='store_true',
                    help='use the existing image (build/<board>/<name>.img)')
     p.add_argument('--sdcard', type=Path, help='card directory or image (default: no card)')
+    p.add_argument('--pmic', metavar='REV',
+                   help="the emulator's PMIC part (tools/emu/emu.py PMIC_REVISIONS; default the "
+                        "board's)")
     p.add_argument('--expect-fail', action='append', metavar="'SUITE: TEST'",
                    help='pass only if exactly these tests fail (repeatable)')
     a = p.parse_args()
@@ -226,7 +230,8 @@ def main():
 
     files = [suite_file(s) for s in (a.suite or default_suites())]
     log, trace = emulate(a.board, files, str(Path(base).resolve()),
-                         a.name or f'haltest-{a.board}', a.timeout, not a.no_build, a.sdcard)
+                         a.name or f'haltest-{a.board}', a.timeout, not a.no_build, a.sdcard,
+                         a.pmic)
     print(log.replace('\0', ''), end='' if log.endswith('\n') else '\n')
     failures, summary = check(a.board, log, trace, a.expect_fail)
     for f in failures:
