@@ -96,11 +96,18 @@ def check_sequence(board, before, failures):
         gap = t_reset - edges[-1] if edges else None
         print(f'sequence: PM_WADOG low, last edge {gap:.3f} s before the reset' if gap else
               'sequence: PM_WADOG low', flush=True)
-    last = wadog[-1][0] if wadog else 0
-    tail = [(a, v) for t, a, v in writes if t >= last]
+    # The hand-over writes PM_WADOG only when the pin is high or its last edge is 450 ms old
+    # (fact 28), so the writes since the last PM_WADOG write can include flash writes made before
+    # the restart began (the S75's CS2 write protection, lifted per word). The restart's own steps
+    # begin with fact 29's RF_CLK park.
+    rf = [i for i, (t, a, v) in enumerate(writes) if a == RF_CLK]
+    first = rf[-len(RF_CLK_SEQ)] if len(rf) >= len(RF_CLK_SEQ) else 0
+    tail = [(a, v) for t, a, v in writes[first:]]
     if [v for a, v in tail if a == RF_CLK] != RF_CLK_SEQ:
         failures.append(f'RF_CLK writes {[hex(v) for a, v in tail if a == RF_CLK]}, not the '
                         f'stock\'s {[hex(v) for v in RF_CLK_SEQ]}')
+    if any(a == PM_WADOG for a, v in tail):
+        failures.append('PM_WADOG written after the RF_CLK park')
     for reg, want in ((EBU_BUSCON0, RESET_BUSCON), (EBU_BUSCON2, RESET_BUSCON),
                       (EBU_BUSAP0, RESET_BUSAP[board]), (EBU_BUSAP2, RESET_BUSAP[board])):
         got = [v for a, v in tail if a == reg]
