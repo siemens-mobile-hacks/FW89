@@ -122,7 +122,8 @@ for (const name of ['el71', 's75'] as const) {
 
 			const i = JSON.parse(runTool(['inspect', out, '--json']).stdout);
 			assert.equal(i.board, name);
-			assert.equal(i.fw89.board, name);
+			// The S75 and S68 share one image (D84): its header names the image.
+			assert.equal(i.fw89.board, board.image ?? name);
 			assert.deepEqual(i.slot, { pointer: 0xA0080000, cjkt: true, trampoline: 0xA0080100, entry: 0xA0080100 });
 		});
 
