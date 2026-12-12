@@ -1,0 +1,16 @@
+diff --git a/cldc/src/vm/cpu/arm/TemplateTable_arm.cpp b/cldc/src/vm/cpu/arm/TemplateTable_arm.cpp
+--- a/cldc/src/vm/cpu/arm/TemplateTable_arm.cpp
++++ b/cldc/src/vm/cpu/arm/TemplateTable_arm.cpp
+@@ -2360,7 +2360,11 @@
+ #if ENABLE_ALLOCATION_REDO
+   Label redo;
+ bind(redo);
+-  const StackTypeMode mode = ENABLE_FULL_STACK ? full : empty;
++  // FW89: jsp is in the full stack's convention here (adjusted above without
++  // ENABLE_FULL_STACK), so the length goes on as on a full stack. An empty-stack
++  // push wrote it over the frame's stack bottom pointer, and a collection in
++  // _newarray then walked garbage stack locks (JavaFrame::gc_prologue).
++  const StackTypeMode mode = full;
+   push(r2, al, mode);
+ #endif
+ 

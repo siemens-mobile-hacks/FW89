@@ -93,6 +93,12 @@ Local changes (patches/, applied to the copy with git apply):
                    only-when-changed.patch      only when they changed: the file module
                                                runs it again while it compiles, and a
                                                parallel make read them half written
+           0017-newarray-the-slow-case-pushes- newarray's slow case pushes the length for
+                   the-length-on-a-full-       the allocation redo on a full stack, as jsp
+                   stack.patch                 is there: without ENABLE_FULL_STACK (0014)
+                                               it overwrote the frame's stack bottom
+                                               pointer, and a collection in _newarray
+                                               crashed in JavaFrame::gc_prologue
            The build also needs a prebuilt preverify under cldc/build/share/bin/linux_i386/
            (the copy gets FW89's own build of preverifier/ instead of the shipped binary).
 

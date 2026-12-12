@@ -2562,6 +2562,10 @@ ahead; proposed, for the owner to confirm.
   and JBenchmark with it on and off.
 - **Costs:** the interpreter without TOS caching (measured in java.md "Jazelle", Costs), the
   image 14.6 KiB smaller.
+- **Amended 2026-12-12:** the empty Java stack (`ENABLE_FULL_STACK` 0) broke the interpreter
+  alone: `newarray`'s slow case wrote over the frame's stack bottom pointer and collections
+  crashed (java.md "Jazelle", patch 0017). Fixed in phoneME, the decision stands; the
+  interpreter-only run is a check.sh test (`java-nojit`).
 - **Not taken:** compiled code under Jazelle (the compiler's code is ARM; nothing to gain),
   Jazelle for the cross ROM generator (its C interpreter cannot run an upward stack, and the
   ROM holds no compiled code), the c4 words of the stock's configuration (unknown meaning;

@@ -582,6 +582,26 @@ compiler, which runs as before. Pieces:
    with a table of its own and checks where it goes (the configuration needs the hardware:
    skipped here; the spill must fail here, and must succeed on the phone); java_test runs it,
    the scan (every opcode falls back here) and a CLDC run with the switch on.
+   check.sh runs java_test a second time with `/data/java/nojit` (`--nojit`, test
+   `java-nojit`): the back end's first tests ran with the compiler on only, which hid the bug
+   below.
+
+**A bug of the empty stack, found after the back end landed** (patch 0017). Interpreted alone
+(`/data/java/nojit`), HelloCLDC stopped the phone with a data abort in
+`JavaFrame::gc_prologue`, and math.jar did in both modes (also seen in
+`bc_impl_fast_aputfield`). Without `ENABLE_FULL_STACK`, jsp points past the top of the Java
+stack while bytecodes run, and one word lower, at the top (the full stack's convention), at
+every call into the VM. `newarray`'s slow case turns jsp into the call convention and then
+pushed the length for the allocation redo with the empty stack's store, one word too low: on
+the frame's stack bottom pointer whenever the stack held only the length (`new int[2048]` in
+a loop: the pointer became 2048). A collection inside `_newarray` then took the words above
+the frame for stack locks and wrote through one of their words into the flash; an exception
+caught in such a frame would have rebuilt its stack from the bad pointer. The push and its
+pop now use the full stack's store, as jsp is there. Sun's Jazelle build has the same flags;
+its closed CPU variant code may have covered this. Every other place that changes between the
+two conventions (the method entries, calls and returns, `new`, the timer tick, deoptimization,
+`dup2_x2`, the throwers) was checked in the generator and its Interpreter_arm.s. Not a speed
+question: the change is one addressing mode on the slow path.
 7. **Step 1 on the phone** (the open hardware questions): `fw89 java jazelle tests` (r4 as
    local 0's copy: the back end assumes the hardware loads local 0 from memory, as the stock's
    software `iload_0`/`istore_0` handlers read and write only memory, hw/stock-java.md fact
