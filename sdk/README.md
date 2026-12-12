@@ -239,7 +239,8 @@ something, the major; `sdk/README.md` lists what each version added.
 - **0.32** (the picture viewer's zoom and speed, D76 amended 2026-12-11): `crop` and `flags` at
   the end of `struct fw89_picture_opts` (`picture.h`): a part of the picture decoded on its own,
   `FW89_PICTURE_OPEN_PREVIEW` (only a JPEG's Exif thumbnail) and `FW89_PICTURE_OPEN_NATIVE` (a
-  JPEG at its decoder's own scale, without a second scaling).
+  JPEG at its decoder's own scale, without a second scaling); `FW89_ICON_MAGNIFYING_GLASS_PLUS`
+  and `FW89_ICON_MAGNIFYING_GLASS_MINUS` in `icons.h`.
 
 ## The function table
 
