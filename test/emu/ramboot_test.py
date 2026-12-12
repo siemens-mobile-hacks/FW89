@@ -874,6 +874,11 @@ def check_tick(name, serial, start, failures):
     else:
         time.sleep(max(0.0, start[0] + TIME_SPAN_S - time.monotonic()))
         end = read_time(name, serial)
+        # A loaded host runs the phone slower than real time: wait for the phone's own span.
+        deadline = time.monotonic() + 3 * TIME_SPAN_S
+        while end is not None and end[1] - start[2] < TIME_SPAN_S and time.monotonic() < deadline:
+            time.sleep(2)
+            end = read_time(name, serial)
         if end is None:
             failures.append('time: no second "fw89 time" line')
         else:

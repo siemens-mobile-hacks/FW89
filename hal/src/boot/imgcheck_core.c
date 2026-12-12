@@ -378,9 +378,13 @@ static void range_out(const struct imgcheck_io *io, char which, uint32_t *n, uin
  */
 static void map(const uint8_t *img, const struct table *t, const struct imgcheck_crc *c,
                 const struct imgcheck_io *io, char which) {
-	uint16_t hist[256] = {0};
+	uint16_t hist[256];
 	uint32_t n = 0, from = 0;
 	bool open = false;
+
+	/* The bare payload has no memset, which an initialiser would call. */
+	for (unsigned i = 0; i < 256; i++)
+		hist[i] = 0;
 
 	for (uint32_t k = 0; k <= t->pages; k++) {
 		bool bad = false;
