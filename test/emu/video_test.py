@@ -32,6 +32,12 @@ open PATH", as Files opens it; "state" prints its position, frames and A/V offse
   - orient: orient.mp4 (320 x 240, its top half white, its bottom half black) in full screen,
     paused: the screenshot's left half is white and its right half black, the picture turned
     counter-clockwise as the stock player does (doc/hw/stock-video-rotation.md).
+  - overlay: sync.mp4 playing, * turns the technical overlay on ("fw89 video overlay" prints
+    its four lines): the frames shown in the last second within the file's 15 a second and its
+    counts within what "state" says, 240x180 drawn at the view's size, the H.264 profile
+    abbreviated to fit, "AAC LC 16k mono". Paused, a screenshot with it and one without differ
+    only in a box at the picture's top left holding white text; * again turns it off. The same
+    in full screen, where that corner is the screen's bottom left.
   - stack: after the FLV (whose probe opens FFmpeg's AAC decoder, which builds its tables with
     12 KB of stack and overflowed the ui thread on the phone), "fw89 stack all": the ui
     thread's high-water mark is under UI_STACK_MAX; the open runs on the engine's thread.
@@ -41,7 +47,8 @@ open PATH", as Files opens it; "state" prints its position, frames and A/V offse
   Before each open, "heap" prints the free heap ("fw89 heap").
 
   test/emu/video_test.py --board el71|s75 [--base FLASH] [--name N] [--no-build]
-                         [--only drops|large|codecs] [--files DIR [--seconds N]] [--icount]
+                         [--only drops|large|codecs|overlay] [--files DIR [--seconds N]]
+                         [--icount]
 """
 import argparse
 import os
@@ -66,11 +73,14 @@ import files_test  # noqa: E402
 import gen  # noqa: E402
 import uidemo  # noqa: E402
 import video_craft  # noqa: E402
+from key_log import QEMU_KEYS  # noqa: E402
 
 CARD_MIB = 128
 STATE = re.compile(r'video: (.+?) (\w+) pos (\d+) dur (\d+) shown (\d+) dropped (\d+) av (-?\d+) '
                    r'view (\d+)x(\d+) turns (\d) err (-?\d+)'
                    r'(?: decoded (\d+) sound (\d) osd (\d))?')
+OVERLAY = re.compile(r'video overlay: (on|off)(?: \| (.*?) \| (.*?) \| (.*?) \| ([^\r\n]*))?\r?\n')
+OV_FPS = re.compile(r'(\d+|-)/(\d+)fps drop (\d+)(k?)/(\d+)(k?)')
 SYNC_MS = 100
 BEEP_TOL_MS = 30
 SEEK_MS = 6000
@@ -467,6 +477,131 @@ class Video:
                              'seek and hidden again')
         return True
 
+    def overlay_lines(self):
+        """The overlay's four lines, [] when it is off, None without an answer."""
+        out = self.run.cmd('video overlay', r'video overlay: [^\n]*\n', 20) or ''
+        m = OVERLAY.search(out)
+        if not m:
+            return None
+        return [] if m.group(1) == 'off' else [g or '' for g in m.groups()[1:]]
+
+    def star(self, on):
+        """*, then until the console (the UI's thread, which draws the change in the same
+        call) says the overlay is on or off. Never "video settle" while paused: it holds the UI
+        thread for its whole 5 s waiting for a picture."""
+        uidemo.emu_ok('key', self.name, f'{QEMU_KEYS["STAR"]}:150')
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline:
+            lines = self.overlay_lines()
+            if lines is not None and bool(lines) == on:
+                return True
+            time.sleep(0.3)
+        return self.fail(f'overlay: not {"on" if on else "off"} after *')
+
+    def paused(self):
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline:
+            st = self.state()
+            if st and st['state'] == 'paused':
+                return
+            time.sleep(0.3)
+
+    def shot(self, name, steady=False):
+        """A screenshot; steady: once two taken 0.5 s apart are the same (the UI draws a
+        change after the command that made it has answered)."""
+        out = ROOT / 'build/run' / self.name / f'{name}.png'
+        last = None
+        for _ in range(10):
+            uidemo.emu_ok('shot', self.name, str(out))
+            im = np.asarray(Image.open(out).convert('RGB'), dtype=np.int32)
+            if not steady or (last is not None and np.array_equal(im, last)):
+                return im
+            last = im
+            time.sleep(0.5)
+        return im
+
+    def overlay_box(self, on, off, what):
+        """Where screenshots on and off differ: (x0, y0, x1, y1), or a failure."""
+        diff = np.abs(on - off).max(axis=2) > 40
+        ys, xs = np.nonzero(diff)
+        if not ys.size:
+            self.fail(f'overlay: {what}: no difference with the overlay on')
+            return None
+        x0, y0, x1, y1 = xs.min(), ys.min(), xs.max(), ys.max()
+        box = on[y0:y1 + 1, x0:x1 + 1]
+        white = int(np.sum(box.min(axis=2) >= 230))
+        print(f'overlay: {what}: box {x0},{y0} to {x1},{y1}, {white} white pixels', flush=True)
+        if white < 40:
+            self.fail(f'overlay: {what}: {white} white pixels in the box')
+            return None
+        return x0, y0, x1, y1
+
+    def overlay_check(self, lines, st, turned):
+        ok = True
+        m = OV_FPS.fullmatch(lines[0])
+        if not m:
+            return self.fail(f'overlay: line 1 {lines[0]!r}')
+        fps = int(m.group(1)) if m.group(1) != '-' else -1
+        dropped = int(m.group(3)) * (1000 if m.group(4) else 1)
+        shown = int(m.group(5)) * (1000 if m.group(6) else 1)
+        # Sampled up to a second before "state": at most that many frames fewer.
+        if m.group(2) != '15' or not 1 <= fps <= 16:
+            ok = self.fail(f'overlay: {fps} frames shown of {m.group(2)} a second')
+        if not st['shown'] - 2 * 15 <= shown <= st['shown'] or dropped > st['dropped']:
+            ok = self.fail(f'overlay: drop {dropped}/{shown}, state {st["dropped"]}/{st["shown"]}')
+        w, h = st['view']
+        size = f'240x180=>{h}x{w}' if turned else f'240x180=>{w}x{h}'
+        if lines[1] != size:
+            ok = self.fail(f'overlay: line 2 {lines[1]!r}, not {size!r}')
+        if not re.fullmatch(r'H\.264 (CBP|Constrained Baseline) \d\.\d \d+k', lines[2]):
+            ok = self.fail(f'overlay: line 3 {lines[2]!r}')
+        if not re.fullmatch(r'AAC LC 16k mono \d+k', lines[3]):
+            ok = self.fail(f'overlay: line 4 {lines[3]!r}')
+        return ok
+
+    def overlay(self):
+        """The technical overlay (*) on sync.mp4, in the view and in full screen."""
+        st = self.open('/card/Videos/sync.mp4')
+        if not st:
+            return self.fail('overlay: sync.mp4 did not start playing')
+        ok = True
+        for turned in (False, True):
+            what = 'full screen' if turned else 'view'
+            if turned:
+                self.send('video rotate')
+            self.star(True)
+            time.sleep(2)
+            lines, st = self.overlay_lines(), self.state()
+            print(f'overlay: {what}: {lines}', flush=True)
+            if not lines or not st:
+                ok = self.fail(f'overlay: {what}: not on after * ({lines})')
+                continue
+            st['view'] = self.view()
+            ok = self.overlay_check(lines, st, turned) and ok
+            self.shot(f'overlay-{"full" if turned else "view"}-playing')
+            self.send('video pause')
+            self.paused()
+            on = self.shot(f'overlay-{"full" if turned else "view"}', steady=True)
+            off_ok = self.star(False)
+            off = self.shot(f'overlay-{"full" if turned else "view"}-off', steady=True)
+            box = self.overlay_box(on, off, what) if off_ok else None
+            if not box:
+                ok = False
+            elif turned and (box[0] > 4 or box[3] < on.shape[0] - 5):
+                ok = self.fail(f'overlay: full screen: {box} not at the bottom left')
+            elif not turned and (box[0] > 4 or box[1] > on.shape[0] // 2):
+                ok = self.fail(f'overlay: view: {box} not at the top left')
+            self.send('video play')
+            if turned:
+                self.send('video rotate')
+        self.send('video pause')
+        return ok
+
+    def view(self):
+        out = self.run.cmd('video state', r'video: [^\n]*\n', 20) or ''
+        m = re.search(r' view (\d+)x(\d+) ', out)
+        return (int(m.group(1)), int(m.group(2))) if m else (0, 0)
+
     def orient(self):
         st = self.open('/card/Videos/orient.mp4', wait=60)
         if not st:
@@ -588,7 +723,7 @@ def main():
     p.add_argument('--base', help='fullflash (default: $FW89_FULLFLASH_<BOARD>)')
     p.add_argument('--name', help='emulator instance (default: video-<board>)')
     p.add_argument('--no-build', action='store_true', help='use the existing image')
-    p.add_argument('--only', choices=['drops', 'large', 'codecs'],
+    p.add_argument('--only', choices=['drops', 'large', 'codecs', 'overlay'],
                    help='only that part (large: and wide and huge)')
     p.add_argument('--files', type=Path,
                    help='instead of the test: play each video in this folder (never committed) '
@@ -637,6 +772,8 @@ def main():
             v.large()
             v.wide()
             v.huge()
+        elif a.only == 'overlay':
+            v.overlay()
         elif a.only == 'codecs':
             v.codecs()
             v.deep()
@@ -652,6 +789,7 @@ def main():
             v.deep()
             v.fullscreen()
             v.orient()
+            v.overlay()
             v.audio()
     finally:
         uidemo.emu_ok('stop', name)

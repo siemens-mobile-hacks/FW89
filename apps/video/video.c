@@ -3,7 +3,8 @@
  * Video: the player Files opens videos in (doc/ui/README.md, "Video"; doc/video.md). One
  * screen, the picture fitted between the bars, or full screen turned to landscape, and its Info
  * screen. fw89/video.h decodes on a thread of its own; a 20 ms timer copies its newest picture
- * into the view and draws the time over it while paused, scrubbing or just after a key.
+ * into the view and draws the time over it while paused, scrubbing or just after a key, and
+ * the technical overlay (*) while it is on.
  */
 #include <dirent.h>
 #include <errno.h>
@@ -21,6 +22,10 @@
 #define FULL_OSD_MS 2000 /* full screen: the time only around a scrub, seek, play or pause */
 #define PATH_LEN  256
 #define VIEW_NONE 0xffffffffu
+#define OV_LINES  4
+/* The overlay's lines at most, in font pixels: the EL71's 240 at scale 2, less the padding
+   (the S75's and S68's 132 at scale 1 take 128). */
+#define OV_MAX_W 116
 
 struct player {
 	fw89_app *app;
@@ -44,6 +49,18 @@ struct player {
 	uint8_t lr_role;
 	bool scrubbing, call_paused;
 	uint32_t scrub_ms;
+
+	/* The overlay: its lines, made each second, drawn into a mask of its box (in the box's
+	   pixels) when they change and onto each picture from there. */
+	struct {
+		bool on, dirty;
+		char line[OV_LINES][48];
+		uint8_t *mask;
+		int x, y, w, h;     /* the mask's place in the box; w 0: none */
+		int dx, dy, dw, dh; /* where it was drawn last; dw 0: nowhere */
+		uint32_t t, shown;  /* the last sample of the frames shown */
+		int fps;            /* frames shown in the second before it; -1 unknown */
+	} ov;
 };
 
 static struct player *player_of(fw89_app *app) {
@@ -52,10 +69,103 @@ static struct player *player_of(fw89_app *app) {
 
 /* --- The time over the picture ---------------------------------------------------------------- */
 
-/* 3 x 5 digits, ':' and '/', a row a byte (bits 2..0, left to right). */
-static const uint8_t glyphs[12][5] = {{7, 5, 5, 5, 7}, {2, 6, 2, 2, 7}, {7, 1, 7, 4, 7},
-        {7, 1, 7, 1, 7}, {5, 5, 7, 1, 1}, {7, 4, 7, 1, 7}, {7, 4, 7, 5, 7}, {7, 1, 1, 1, 1},
-        {7, 5, 7, 5, 7}, {7, 5, 7, 1, 7}, {0, 2, 0, 2, 0}, {1, 1, 2, 4, 4}};
+/* The time's and the overlay's font: 5 pixels high with a sixth row for descenders, digits,
+   Latin, Russian (capitals drawn as small letters) and the signs used. A row a byte, its
+   leftmost pixel in bit w - 1; sorted by code point. */
+struct glyph {
+	uint16_t cp;
+	uint8_t w;
+	uint8_t rows[6];
+};
+
+static const struct glyph font[] = {
+	{' ', 2, {0, 0, 0, 0, 0, 0}}, {'%', 3, {5, 1, 2, 4, 5, 0}}, {'(', 2, {1, 2, 2, 2, 1, 0}},
+	{')', 2, {2, 1, 1, 1, 2, 0}}, {'+', 3, {0, 2, 7, 2, 0, 0}}, {',', 1, {0, 0, 0, 0, 1, 1}},
+	{'-', 2, {0, 0, 3, 0, 0, 0}}, {'.', 1, {0, 0, 0, 0, 1, 0}}, {'/', 3, {1, 1, 2, 4, 4, 0}},
+	{'0', 3, {7, 5, 5, 5, 7, 0}}, {'1', 3, {2, 6, 2, 2, 7, 0}}, {'2', 3, {7, 1, 7, 4, 7, 0}},
+	{'3', 3, {7, 1, 7, 1, 7, 0}}, {'4', 3, {5, 5, 7, 1, 1, 0}}, {'5', 3, {7, 4, 7, 1, 7, 0}},
+	{'6', 3, {7, 4, 7, 5, 7, 0}}, {'7', 3, {7, 1, 1, 1, 1, 0}}, {'8', 3, {7, 5, 7, 5, 7, 0}},
+	{'9', 3, {7, 5, 7, 1, 7, 0}}, {':', 3, {0, 2, 0, 2, 0, 0}}, {'<', 2, {0, 1, 2, 1, 0, 0}},
+	{'=', 3, {0, 7, 0, 7, 0, 0}}, {'>', 2, {0, 2, 1, 2, 0, 0}}, {'?', 3, {6, 1, 2, 0, 2, 0}},
+	{'@', 4, {6, 9, 11, 8, 6, 0}}, {'A', 3, {2, 5, 7, 5, 5, 0}}, {'B', 3, {6, 5, 6, 5, 6, 0}},
+	{'C', 3, {3, 4, 4, 4, 3, 0}}, {'D', 3, {6, 5, 5, 5, 6, 0}}, {'E', 3, {7, 4, 6, 4, 7, 0}},
+	{'F', 3, {7, 4, 6, 4, 4, 0}}, {'G', 3, {3, 4, 5, 5, 3, 0}}, {'H', 3, {5, 5, 7, 5, 5, 0}},
+	{'I', 3, {7, 2, 2, 2, 7, 0}}, {'J', 3, {1, 1, 1, 5, 2, 0}}, {'K', 3, {5, 5, 6, 5, 5, 0}},
+	{'L', 3, {4, 4, 4, 4, 7, 0}}, {'M', 5, {17, 27, 21, 17, 17, 0}},
+	{'N', 4, {9, 13, 11, 9, 9, 0}}, {'O', 3, {2, 5, 5, 5, 2, 0}},
+	{'P', 3, {6, 5, 6, 4, 4, 0}}, {'Q', 3, {2, 5, 5, 6, 3, 0}}, {'R', 3, {6, 5, 6, 5, 5, 0}},
+	{'S', 3, {3, 4, 2, 1, 6, 0}}, {'T', 3, {7, 2, 2, 2, 2, 0}}, {'U', 3, {5, 5, 5, 5, 7, 0}},
+	{'V', 3, {5, 5, 5, 2, 2, 0}}, {'W', 5, {17, 17, 21, 27, 17, 0}},
+	{'X', 3, {5, 5, 2, 5, 5, 0}}, {'Y', 3, {5, 5, 2, 2, 2, 0}}, {'Z', 3, {7, 1, 2, 4, 7, 0}},
+	{'a', 3, {0, 6, 1, 3, 3, 0}}, {'b', 3, {4, 6, 5, 5, 6, 0}}, {'c', 3, {0, 3, 4, 4, 3, 0}},
+	{'d', 3, {1, 3, 5, 5, 3, 0}}, {'e', 3, {0, 2, 7, 4, 3, 0}}, {'f', 3, {3, 4, 6, 4, 4, 0}},
+	{'g', 3, {0, 3, 5, 3, 1, 6}}, {'h', 3, {4, 6, 5, 5, 5, 0}}, {'i', 1, {1, 0, 1, 1, 1, 0}},
+	{'j', 2, {1, 0, 1, 1, 1, 2}}, {'k', 3, {4, 4, 5, 6, 5, 0}}, {'l', 2, {2, 2, 2, 2, 1, 0}},
+	{'m', 5, {0, 30, 21, 21, 21, 0}}, {'n', 3, {0, 6, 5, 5, 5, 0}},
+	{'o', 3, {0, 2, 5, 5, 2, 0}}, {'p', 3, {0, 6, 5, 5, 6, 4}}, {'q', 3, {0, 3, 5, 5, 3, 1}},
+	{'r', 3, {0, 5, 6, 4, 4, 0}}, {'s', 3, {0, 3, 4, 3, 6, 0}}, {'t', 3, {2, 7, 2, 2, 1, 0}},
+	{'u', 3, {0, 5, 5, 5, 3, 0}}, {'v', 3, {0, 5, 5, 5, 2, 0}},
+	{'w', 5, {0, 17, 21, 21, 10, 0}}, {'x', 3, {0, 0, 5, 2, 5, 0}},
+	{'y', 3, {0, 5, 5, 3, 1, 6}}, {'z', 3, {0, 7, 1, 4, 7, 0}},
+	{0x0430, 3, {0, 6, 1, 3, 3, 0}}, {0x0431, 3, {3, 4, 6, 5, 2, 0}},
+	{0x0432, 3, {0, 6, 6, 5, 6, 0}}, {0x0433, 3, {0, 7, 4, 4, 4, 0}},
+	{0x0434, 4, {0, 7, 5, 5, 15, 9}}, {0x0435, 3, {0, 2, 7, 4, 3, 0}},
+	{0x0436, 5, {0, 21, 14, 21, 21, 0}}, {0x0437, 3, {0, 6, 3, 1, 6, 0}},
+	{0x0438, 4, {0, 9, 11, 13, 9, 0}}, {0x0439, 4, {6, 9, 11, 13, 9, 0}},
+	{0x043a, 3, {0, 5, 6, 5, 5, 0}}, {0x043b, 3, {0, 3, 5, 5, 5, 0}},
+	{0x043c, 5, {0, 17, 27, 21, 17, 0}}, {0x043d, 3, {0, 5, 7, 5, 5, 0}},
+	{0x043e, 3, {0, 2, 5, 5, 2, 0}}, {0x043f, 3, {0, 7, 5, 5, 5, 0}},
+	{0x0440, 3, {0, 6, 5, 5, 6, 4}}, {0x0441, 3, {0, 3, 4, 4, 3, 0}},
+	{0x0442, 3, {0, 7, 2, 2, 2, 0}}, {0x0443, 3, {0, 5, 5, 3, 1, 6}},
+	{0x0444, 5, {4, 14, 21, 14, 4, 0}}, {0x0445, 3, {0, 0, 5, 2, 5, 0}},
+	{0x0446, 4, {0, 10, 10, 10, 15, 1}}, {0x0447, 3, {0, 5, 5, 3, 1, 0}},
+	{0x0448, 5, {0, 21, 21, 21, 31, 0}}, {0x0449, 5, {0, 21, 21, 21, 31, 1}},
+	{0x044a, 4, {0, 12, 6, 5, 6, 0}}, {0x044b, 5, {0, 17, 25, 21, 25, 0}},
+	{0x044c, 3, {0, 4, 6, 5, 6, 0}}, {0x044d, 3, {0, 6, 1, 3, 6, 0}},
+	{0x044e, 5, {0, 22, 29, 21, 22, 0}}, {0x044f, 3, {0, 3, 5, 3, 5, 0}},
+	{0x0451, 3, {5, 2, 7, 4, 3, 0}}
+};
+
+static const struct glyph *glyph_of(uint32_t cp) {
+	if (cp >= 0x410 && cp < 0x430)
+		cp += 0x20;
+	else if (cp == 0x401)
+		cp = 0x451;
+	size_t lo = 0, hi = sizeof(font) / sizeof(font[0]);
+	while (lo < hi) {
+		size_t mid = (lo + hi) / 2;
+		if (font[mid].cp == cp)
+			return &font[mid];
+		if (font[mid].cp < cp)
+			lo = mid + 1;
+		else
+			hi = mid;
+	}
+	return cp == '?' ? &font[0] : glyph_of('?');
+}
+
+/* The next character of UTF-8 text: two-byte sequences (Cyrillic) and ASCII; '?' for others. */
+static uint32_t next_cp(const char **t) {
+	const unsigned char *u = (const unsigned char *)*t;
+	uint32_t c = *u++;
+	if (c >= 0xc0 && c < 0xe0 && (*u & 0xc0) == 0x80) {
+		c = (c & 0x1f) << 6 | (*u++ & 0x3f);
+	} else if (c >= 0x80) {
+		while ((*u & 0xc0) == 0x80)
+			u++;
+		c = '?';
+	}
+	*t = (const char *)u;
+	return c;
+}
+
+/* In font pixels: each glyph and a column after it, but the last. */
+static int text_w(const char *t) {
+	int w = 0;
+	while (*t)
+		w += glyph_of(next_cp(&t))->w + 1;
+	return w ? w - 1 : 0;
+}
 
 /* Drawing in the picture's own orientation: turned (counter-clockwise), its x runs up the box
    and its y from the box's left to its right. */
@@ -79,14 +189,13 @@ static void fill(const struct osd *o, int x, int y, int w, int h, uint16_t c) {
 }
 
 static int text(const struct osd *o, int x, int y, const char *t, uint16_t c) {
-	for (; *t; t++) {
-		int g = *t == ':' ? 10 : *t == '/' ? 11 : *t >= '0' && *t <= '9' ? *t - '0' : -1;
-		if (g >= 0)
-			for (int r = 0; r < 5; r++)
-				for (int b = 0; b < 3; b++)
-					if (glyphs[g][r] & (4 >> b))
-						fill(o, x + b * o->sc, y + r * o->sc, o->sc, o->sc, c);
-		x += 4 * o->sc;
+	while (*t) {
+		const struct glyph *g = glyph_of(next_cp(&t));
+		for (int r = 0; r < 6; r++)
+			for (int b = 0; b < g->w; b++)
+				if (g->rows[r] >> (g->w - 1 - b) & 1)
+					fill(o, x + b * o->sc, y + r * o->sc, o->sc, o->sc, c);
+		x += (g->w + 1) * o->sc;
 	}
 	return x;
 }
@@ -149,15 +258,116 @@ static uint16_t *pic_at(const struct player *p) {
 	return &p->box[(size_t)((p->box_h - p->ph) / 2) * p->box_w + (p->box_w - p->pw) / 2];
 }
 
+/* A rectangle of the box (in the box's pixels), black where it is outside the picture. */
+static void clear_outside(struct player *p, int x, int y, int w, int h) {
+	int ox = (p->box_w - p->pw) / 2, oy = (p->box_h - p->ph) / 2;
+	for (int j = y; j < y + h; j++) {
+		uint16_t *row = &p->box[(size_t)j * p->box_w];
+		if (j < oy || j >= oy + p->ph) {
+			memset(row + x, 0, (size_t)w * 2);
+			continue;
+		}
+		for (int i = x; i < x + w && i < ox; i++)
+			row[i] = 0;
+		for (int i = x > ox + p->pw ? x : ox + p->pw; i < x + w; i++)
+			row[i] = 0;
+	}
+}
+
+/* A rectangle in the picture's orientation (struct osd), in the box's pixels: x, y, w, h. */
+static void box_rect(const struct player *p, int lx, int ly, int lw, int lh, int r[4]) {
+	if (p->turns) {
+		r[0] = ly;
+		r[1] = p->box_h - lx - lw;
+		r[2] = lh;
+		r[3] = lw;
+	} else {
+		r[0] = lx;
+		r[1] = ly;
+		r[2] = lw;
+		r[3] = lh;
+	}
+}
+
 /* The band under the time, black where it is outside the picture. */
 static void clear_band(struct player *p, const struct osd *o) {
+	int r[4];
+	box_rect(p, 0, o->lh - band_h(o), o->lw, band_h(o), r);
+	clear_outside(p, r[0], r[1], r[2], r[3]);
+}
+
+/* --- The overlay (*) ------------------------------------------------------------------------- */
+
+/* Its box at the picture's top left, above the band, in the picture's orientation: padding
+   around four lines of the font at one scale below the time's. Its text into its mask. */
+static void ov_render(struct player *p) {
+	struct osd o = osd_of(p);
+	int sc = o.sc - 1, pad = 2 * sc, tw = 0;
+	p->ov.dirty = false;
+	p->ov.w = 0;
+	for (int i = 0; i < OV_LINES; i++) {
+		int w = text_w(p->ov.line[i]);
+		tw = w > tw ? w : tw;
+	}
+	int lw = tw * sc + 2 * pad, lh = (OV_LINES * 7 - 1) * sc + 2 * pad;
+	if (lw > o.lw || lh > o.lh)
+		return;
 	int ox = (p->box_w - p->pw) / 2, oy = (p->box_h - p->ph) / 2;
-	for (int j = o->lh - band_h(o); j < o->lh; j++)
-		for (int i = 0; i < o->lw; i++) {
-			int bx = p->turns ? j : i, by = p->turns ? p->box_h - 1 - i : j;
-			if (bx < ox || bx >= ox + p->pw || by < oy || by >= oy + p->ph)
-				*at(o, i, j) = 0;
+	int lx = p->turns ? p->box_h - oy - p->ph : ox, ly = p->turns ? ox : oy;
+	if (lx + lw > o.lw)
+		lx = o.lw - lw;
+	if (ly + lh > o.lh - band_h(&o))
+		ly = o.lh - band_h(&o) - lh > 0 ? o.lh - band_h(&o) - lh : 0;
+	int r[4];
+	box_rect(p, lx, ly, lw, lh, r);
+	uint8_t *m = realloc(p->ov.mask, (size_t)lw * lh);
+	if (!m)
+		return;
+	memset(m, 0, (size_t)lw * lh);
+	p->ov.mask = m;
+	for (int i = 0; i < OV_LINES; i++) {
+		int x = pad, y = pad + i * 7 * sc;
+		for (const char *t = p->ov.line[i]; *t;) {
+			const struct glyph *g = glyph_of(next_cp(&t));
+			for (int row = 0; row < 6 * sc; row++)
+				for (int col = 0; col < g->w * sc; col++)
+					if (g->rows[row / sc] >> (g->w - 1 - col / sc) & 1) {
+						int px = x + col, py = y + row; /* the picture's orientation */
+						m[p->turns ? (size_t)(lw - 1 - px) * r[2] + py
+						           : (size_t)py * r[2] + px] = 1;
+					}
+			x += (g->w + 1) * sc;
 		}
+	}
+	p->ov.x = r[0];
+	p->ov.y = r[1];
+	p->ov.w = r[2];
+	p->ov.h = r[3];
+}
+
+/* The overlay onto the picture just copied: its box darkened to a quarter, its text white. The
+   last one drawn is cleared where it was outside the picture. */
+static void ov_draw(struct player *p) {
+	if (p->ov.dw)
+		clear_outside(p, p->ov.dx, p->ov.dy, p->ov.dw, p->ov.dh);
+	p->ov.dw = 0;
+	if (!p->ov.on)
+		return;
+	if (p->ov.dirty)
+		ov_render(p);
+	if (!p->ov.w)
+		return;
+	clear_outside(p, p->ov.x, p->ov.y, p->ov.w, p->ov.h);
+	for (int j = 0; j < p->ov.h; j++) {
+		uint16_t *row = &p->box[(size_t)(p->ov.y + j) * p->box_w + p->ov.x];
+		const uint8_t *m = &p->ov.mask[(size_t)j * p->ov.w];
+		for (int i = 0; i < p->ov.w; i++)
+			row[i] = m[i] ? 0xffff : (uint16_t)((row[i] >> 2) & 0x39e7);
+	}
+	p->ov.dx = p->ov.x;
+	p->ov.dy = p->ov.y;
+	p->ov.dw = p->ov.w;
+	p->ov.dh = p->ov.h;
 }
 
 /* The time over the picture when shown. fresh: the engine just copied a new picture into the
@@ -170,6 +380,7 @@ static void compose(struct player *p, bool fresh) {
 			p->seq = seq;
 	}
 	clear_band(p, &o);
+	ov_draw(p);
 	if (osd_visible(p)) {
 		draw_osd(p);
 		p->osd_drawn = shown_ms(p) / 1000;
@@ -193,6 +404,152 @@ static void show_seek_osd(struct player *p) {
 
 static void fmt(char *buf, size_t len, const char *key, int pairs, ...);
 
+/* A count in at most five characters: 9999, 9999k, 9999M. */
+static void count_text(char *buf, size_t len, uint32_t n) {
+	if (n < 10000)
+		snprintf(buf, len, "%u", (unsigned)n);
+	else if (n < 10000000)
+		snprintf(buf, len, "%uk", (unsigned)(n / 1000));
+	else
+		snprintf(buf, len, "%uM", (unsigned)(n / 1000000));
+}
+
+/* " 768k", " 12M": a bit rate after a space; "" when unknown. */
+static void rate_text(char *buf, size_t len, uint32_t bps) {
+	unsigned k = (unsigned)((bps + 500) / 1000);
+	if (!bps)
+		buf[0] = '\0';
+	else if (k < 10000)
+		snprintf(buf, len, " %uk", k);
+	else
+		snprintf(buf, len, " %uM", (k + 500) / 1000);
+}
+
+/* "Constrained Baseline" -> "CBP": each word's first letter (a number whole), and P. */
+static void abbreviate(char *buf, size_t len, const char *profile) {
+	size_t o = 0;
+	for (const char *w = profile; *w && o + 2 < len;) {
+		if (*w >= '0' && *w <= '9')
+			while (*w && *w != ' ' && o + 2 < len)
+				buf[o++] = *w++;
+		else
+			buf[o++] = *w;
+		while (*w && *w != ' ')
+			w++;
+		while (*w == ' ')
+			w++;
+	}
+	buf[o++] = 'P';
+	buf[o] = '\0';
+}
+
+/* The first of the candidates that fits the overlay, or the last cut to fit. */
+static void ov_fit(char *line, size_t len, const char *const *cand, int n) {
+	for (int i = 0; i < n; i++) {
+		snprintf(line, len, "%s", cand[i]);
+		if (text_w(line) <= OV_MAX_W)
+			return;
+	}
+	size_t l = strlen(line);
+	while (l && text_w(line) > OV_MAX_W) {
+		while (l && (line[l - 1] & 0xc0) == 0x80)
+			l--;
+		line[l ? --l : 0] = '\0';
+	}
+}
+
+/* The overlay's four lines: frames shown in the last second against the file's rate and the
+   drops; the coded and the drawn size; the picture's codec; the sound's. Technical, the same on
+   every phone and, but for a few words, in every language. */
+static void ov_lines(struct player *p) {
+	const struct fw89_video_info *vi = &p->info;
+	char a[96], b[96], c[96], d[16], e[16];
+	const char *cand[3];
+
+	fw89_video_info(p->fv, &p->info);
+	struct fw89_video_stats st;
+	fw89_video_stats(p->fv, &st);
+	if (p->state != FW89_VIDEO_PLAYING)
+		snprintf(d, sizeof(d), "0");
+	else if (p->ov.fps < 0)
+		snprintf(d, sizeof(d), "-"); /* the first second */
+	else
+		snprintf(d, sizeof(d), "%d", p->ov.fps < 999 ? p->ov.fps : 999);
+	if (vi->fps_x100)
+		snprintf(a, sizeof(a), "%s/%ufps", d, (unsigned)((vi->fps_x100 + 50) / 100));
+	else
+		snprintf(a, sizeof(a), "%sfps", d);
+	count_text(d, sizeof(d), st.dropped);
+	count_text(e, sizeof(e), st.shown);
+	fmt(b, sizeof(b), "video.ov_fps", 3, "fps", a, "dropped", d, "shown", e);
+	cand[0] = b;
+	ov_fit(p->ov.line[0], sizeof(p->ov.line[0]), cand, 1);
+
+	snprintf(a, sizeof(a), "%dx%d=>%dx%d", vi->w, vi->h, p->turns ? p->ph : p->pw,
+	        p->turns ? p->pw : p->ph);
+	cand[0] = a;
+	ov_fit(p->ov.line[1], sizeof(p->ov.line[1]), cand, 1);
+
+	/* H.264 and H.265 levels are "4.1"; MPEG-4 Part 2's "L5"; MPEG-2's "Main@High". */
+	char lv[16] = "";
+	if (vi->level[0] >= 'A')
+		snprintf(lv, sizeof(lv), "@%s", vi->level);
+	else if (vi->level[0])
+		snprintf(lv, sizeof(lv), " %s%s", strcmp(vi->video, "MPEG-4") ? "" : "L", vi->level);
+	rate_text(d, sizeof(d), vi->video_bps);
+	char ab[16];
+	abbreviate(ab, sizeof(ab), vi->profile);
+	const char *sp = vi->profile[0] ? " " : "";
+	snprintf(a, sizeof(a), "%s%s%s%s%s", vi->video, sp, vi->profile, lv, d);
+	snprintf(b, sizeof(b), "%s%s%s%s%s", vi->video, sp, vi->profile[0] ? ab : "", lv, d);
+	snprintf(c, sizeof(c), "%s%s%s%s", vi->video, sp, vi->profile[0] ? ab : "", d);
+	cand[0] = a;
+	cand[1] = b;
+	cand[2] = c;
+	ov_fit(p->ov.line[2], sizeof(p->ov.line[2]), cand, 3);
+
+	if (!vi->audio[0]) {
+		snprintf(a, sizeof(a), "%s", fw89_tr("video.ov_no_sound"));
+	} else if (!vi->sound) {
+		fmt(a, sizeof(a), "video.ov_no_play", 1, "codec", vi->audio);
+	} else {
+		rate_text(d, sizeof(d), vi->audio_bps);
+		snprintf(a, sizeof(a), "%s%s%s %uk %s%s", vi->audio, vi->audio_profile[0] ? " " : "",
+		        vi->audio_profile, (unsigned)(vi->audio_rate / 1000),
+		        fw89_tr(vi->audio_channels > 1 ? "video.ov_stereo" : "video.ov_mono"), d);
+		snprintf(b, sizeof(b), "%s %uk %s%s", vi->audio, (unsigned)(vi->audio_rate / 1000),
+		        fw89_tr(vi->audio_channels > 1 ? "video.ov_stereo" : "video.ov_mono"), d);
+	}
+	cand[0] = a;
+	cand[1] = b;
+	ov_fit(p->ov.line[3], sizeof(p->ov.line[3]), cand, vi->audio[0] && vi->sound ? 2 : 1);
+	p->ov.dirty = true;
+}
+
+/* Each second: the frames shown since the last sample; the overlay's lines when it is on. */
+static bool ov_sample(struct player *p) {
+	uint32_t now = fw89_ms(), el = now - p->ov.t;
+	if (!p->fv || el < 1000)
+		return false;
+	struct fw89_video_stats st;
+	fw89_video_stats(p->fv, &st);
+	p->ov.fps = st.shown >= p->ov.shown && el < 3000
+	                    ? (int)(((st.shown - p->ov.shown) * 1000 + el / 2) / el)
+	                    : -1;
+	p->ov.t = now;
+	p->ov.shown = st.shown;
+	if (!p->ov.on)
+		return false;
+	ov_lines(p);
+	return true;
+}
+
+static void ov_reset(struct player *p) {
+	p->ov.t = fw89_ms();
+	p->ov.shown = 0;
+	p->ov.fps = -1;
+}
+
 /* --- Playing ---------------------------------------------------------------------------------- */
 
 static void layout(struct player *p) {
@@ -211,6 +568,8 @@ static void layout(struct player *p) {
 	} else {
 		memset(p->box, 0, (size_t)w * h * 2);
 	}
+	p->ov.dw = 0;
+	p->ov.dirty = true;
 	if (!p->fv)
 		return;
 	int pw, ph;
@@ -218,6 +577,8 @@ static void layout(struct player *p) {
 	p->pw = pw > 0 && pw <= w ? pw : 0;
 	p->ph = ph > 0 && ph <= h ? ph : 0;
 	p->seq = 0; /* the box was cleared: the picture again */
+	if (p->ov.on)
+		ov_lines(p); /* the drawn size */
 }
 
 static void set_state(struct player *p, enum fw89_video_state st) {
@@ -235,9 +596,19 @@ static void tick(void *ctx) {
 		return;
 	bool got = fw89_video_frame(p->fv, pic_at(p), p->box_w, &p->seq);
 	set_state(p, fw89_video_state(p->fv));
+	bool ov = ov_sample(p);
 	uint32_t want = osd_visible(p) ? shown_ms(p) / 1000 : VIEW_NONE;
-	if (got || want != p->osd_drawn)
+	if (got || ov || want != p->osd_drawn)
 		compose(p, got);
+}
+
+/* *: the overlay on or off; it stays on for the next videos. */
+static void ov_toggle(struct player *p) {
+	p->ov.on = !p->ov.on;
+	if (p->ov.on && p->fv)
+		ov_lines(p);
+	if (p->fv && p->pw && p->box)
+		compose(p, false);
 }
 
 static void ticking(struct player *p, bool on) {
@@ -300,6 +671,7 @@ static void open_current(struct player *p, bool play) {
 			fmt(t, sizeof(t), "video.no_sound", 1, "codec", p->info.audio);
 			fw89_toast(t, FW89_ICON_INFO | FW89_ICON_FILL);
 		}
+		ov_reset(p);
 		layout(p);
 		if (play && fw89_video_play(p->fv) == 0)
 			p->state = FW89_VIDEO_PLAYING;
@@ -366,7 +738,7 @@ static void step(struct player *p, bool forward) {
 
 /* --- Info ------------------------------------------------------------------------------------- */
 
-#define INFO_ROWS 10
+#define INFO_ROWS 16
 
 struct info {
 	unsigned n;
@@ -446,6 +818,7 @@ static void push_info(struct player *p) {
 	struct info *in = calloc(1, sizeof(*in));
 	if (!in)
 		return;
+	fw89_video_info(p->fv, &p->info); /* the profile and format the decoder has found */
 	const struct fw89_video_info *vi = &p->info;
 	char a[96], b[48], c[16];
 	info_add(in, "video.name_label", fw89_path_name(p->path));
@@ -457,6 +830,22 @@ static void push_info(struct player *p) {
 	if (vi->reduced)
 		snprintf(a + strlen(a), sizeof(a) - strlen(a), ", %s", fw89_tr("video.reduced"));
 	info_add(in, "video.picture", a);
+	if (vi->profile[0] && vi->level[0])
+		fmt(a, sizeof(a), "video.profile_level", 2, "profile", vi->profile, "level", vi->level);
+	else if (vi->level[0])
+		fmt(a, sizeof(a), "video.level_value", 1, "level", vi->level);
+	else
+		snprintf(a, sizeof(a), "%s", vi->profile);
+	if (a[0])
+		info_add(in, "video.profile", a);
+	if (vi->pix_fmt[0])
+		info_add(in, "video.pix_fmt", vi->pix_fmt);
+	if (p->pw && p->ph) {
+		snprintf(w, sizeof(w), "%d", p->turns ? p->ph : p->pw);
+		snprintf(h, sizeof(h), "%d", p->turns ? p->pw : p->ph);
+		fmt(a, sizeof(a), "video.size_value", 2, "w", w, "h", h);
+		info_add(in, "video.drawn", a);
+	}
 	if (vi->fps_x100) {
 		snprintf(c, sizeof(c), "%u.%02u", (unsigned)(vi->fps_x100 / 100),
 		        (unsigned)(vi->fps_x100 % 100));
@@ -478,6 +867,8 @@ static void push_info(struct player *p) {
 		fmt(a, sizeof(a), "video.sound_value", 3, "codec", vi->audio, "khz", c, "ch", ch);
 		info_add(in, "video.sound", a);
 	}
+	if (vi->audio_profile[0])
+		info_add(in, "video.sound_profile", vi->audio_profile);
 	if (vi->audio_bps && vi->audio[0]) {
 		kbps(a, sizeof(a), vi->audio_bps);
 		info_add(in, "video.sound_rate", a);
@@ -662,6 +1053,10 @@ static bool view_key(fw89_screen *s, const struct fw89_key *k) {
 		rotate(p);
 		return true;
 	}
+	if (k->code == FW89_KC_STAR) {
+		ov_toggle(p);
+		return true;
+	}
 	switch (fw89_key_digit(k)) {
 		case 5:
 			push_info(p);
@@ -739,6 +1134,7 @@ static void video_destroy(fw89_app *app) {
 	close_video(p);
 	free_names(p);
 	free(p->box);
+	free(p->ov.mask);
 	free(p);
 }
 
@@ -778,7 +1174,7 @@ static void settle(struct player *p) {
 }
 
 /* fw89 video open PATH: as Files opens it; cue PATH: the same, paused at the start (the walks'
-   still frames); play, pause, seek MS, rotate, info, settle; state. */
+   still frames); play, pause, seek MS, rotate, info, settle; state; overlay (its lines). */
 static int video_command(fw89_app *app, int argc, char *argv[]) {
 	struct player *p = player_of(app);
 	if (argc == 2 && (!strcmp(argv[0], "open") || !strcmp(argv[0], "cue"))) {
@@ -809,6 +1205,14 @@ static int video_command(fw89_app *app, int argc, char *argv[]) {
 	}
 	if (argc == 1 && !strcmp(argv[0], "info")) {
 		push_info(p);
+		return 0;
+	}
+	if (argc == 1 && !strcmp(argv[0], "overlay")) {
+		if (p->ov.on && p->fv)
+			printf("video overlay: on | %s | %s | %s | %s\n", p->ov.line[0], p->ov.line[1],
+			        p->ov.line[2], p->ov.line[3]);
+		else
+			printf("video overlay: %s\n", p->ov.on ? "on" : "off");
 		return 0;
 	}
 	if (argc == 1 && !strcmp(argv[0], "state")) {

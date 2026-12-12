@@ -14,7 +14,13 @@ shot start                                         # the first frame, the time a
 ui video seek 2000
 ui video settle
 shot seek                                          # the key frame at 2 s
+key star                                           # the technical overlay, top left
+ui video settle
+shot overlay
 key hash                                           # landscape: full screen, turned
+ui video settle
+shot landscape-overlay                             # the overlay turned with the picture
+key star                                           # off
 ui video settle
 shot landscape                                     # the picture alone
 ui video seek 2000
@@ -29,6 +35,16 @@ key soft_right
 key 5                                              # Info
 expect video/video-info
 shot info
+key down
+key down
+key down
+key down
+shot info-more                                     # pixel format, shown size (H.263: no profile)
+key down
+key down
+key down
+key down
+shot info-sound                                    # the sound's profile
 key soft_right
 expect video/video
 key right                                          # next: the H.264 MP4, playing
@@ -36,6 +52,14 @@ ui video pause
 ui video seek 1000
 ui video settle
 shot wide
+key 5
+expect video/video-info
+key down
+key down
+key down
+shot info-wide                                     # H.264's profile and level
+key soft_right
+expect video/video
 key right                                          # next: 2560 x 2048
 wait 500
 shot big

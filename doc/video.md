@@ -76,6 +76,34 @@ stereo or mono to more channels, then the file's default track.
   this before, no longer does (the owner's choice, 2026-12-11). In full screen the picture is
   alone: the time and progress bar appear only while scrubbing and for 2 s after a seek, a
   scrub, play or pause. The other keys are in [ui/README.md](ui/README.md), "Video".
+- **The technical overlay** (`*`, on and off; off at first, it stays on for the next videos
+  until the app closes): a small dark box at the picture's top left, turned with it in full
+  screen, above the band. Four lines, the same strings on every phone (the S75's 132 pixels
+  are the measure), refreshed once a second:
+  1. the frames shown in the last second against the file's rate (whole numbers), then the
+     dropped and shown frames so far: `25/30fps drop 12/340` (`-` in the first second, `0`
+     while paused; counts of 10,000 and more as `12k`, of ten million as `12M`);
+  2. the coded and the drawn size: `640x480=>132x99`;
+  3. the picture's codec, profile, level and bit rate: `H.264 High 4.1 768k` (MPEG-4 Part 2's
+     level `L5`, MPEG-2's `Main@High`); a line too wide shortens the profile to its initials
+     (`H.264 CBP 3.1 384k`), then drops the level;
+  4. the sound's codec, profile, rate, channels and bit rate: `AAC LC 44k st 128k`, or
+     `no sound`, or `Vorbis: no play`.
+
+  Only "drop", "no sound", "no play", "mono" and "st" are translated. It is drawn in the
+  time's 5-pixel font (Latin and Russian; `apps/video/video.c`) one scale below the time's
+  (1 on the S75 and S68, 2 on the EL71), and a line is at most 116 font pixels (the EL71's
+  240 at scale 2 less the padding; the S75 has 128): the widest first line,
+  `999/999fps drop 9999k/9999k`, takes 105. The lines and the box's mask are made once a
+  second; each new picture gets the box darkened to a quarter and the mask's pixels white
+  (at most 120 x 31 pixels on the S75, 240 x 62 on the EL71). `fw89 video overlay` prints
+  the lines.
+- **Profiles and levels** come from the decoder once it has read the stream's headers
+  (`services/video/src/profile.c`): FFmpeg is built with CONFIG_SMALL, which leaves out its
+  profile names (`avcodec_profile_name` answers NULL), so the engine names FFmpeg's public
+  `AV_PROFILE_*` ids itself. The AAC profile is the container's, or else read from the
+  AudioSpecificConfig (SBR and PS as object types 5 and 29 or as the backward-compatible
+  extension); an implicitly signalled HE-AAC shows as LC.
 - **Memory:** before opening the decoder, the engine estimates what it will need from the
   stream (below, "Memory"), allocates that and 1.5 MB more, in the pieces they will be
   allocated in, then frees it all; if that fails: *Video too large*. Pictures over
