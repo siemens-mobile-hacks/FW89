@@ -8,7 +8,7 @@ cfg noanim=1 hold=1 clock=14:41 date=2026-12-07 lang=en theme=dark
 status batt=100 charging=0
 @open
 @icons
-shot top                        # busy, forms, ...: no icons, the Java icon in their place
+shot top                        # bench, busy, ...: no icons, the Java icon in their place
 key down
 key down
 key down

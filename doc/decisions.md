@@ -2365,7 +2365,9 @@ as text, but if text parsing fails, falls back to hex with text on the side".* T
 ## D80. Java: the VM's dynamic compiler on, code made executable through hal_code_sync
 
 *Java speed task, round 2, 2026-12-11*, after D78; the measurements are in
-[java.md](java.md) "The dynamic compiler" and "Jazelle".
+[java.md](java.md) "The dynamic compiler" and "Jazelle". **Owner-confirmed on 2026-12-11**: the
+compiler on by default, CSE off, methods with monitors interpreted, the MIDlet heap's reserve
+anywhere in free memory, and Jazelle kept as a probe until the phone's results are in.
 
 - **Decision: phoneME's dynamic compiler is built and on** (`ENABLE_COMPILER=true`), with its
   code cache inside the Java heap (`CompilerAreaPercentage` 20). The emulator's CPU
