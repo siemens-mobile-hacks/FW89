@@ -715,7 +715,7 @@ static void option_chosen(fw89_screen *s, int index) {
 		}
 		case OPT_COPY:
 		case OPT_MOVE:
-			files_push_picker(s, index == OPT_COPY ? FOP_COPY : FOP_MOVE, path, e->dir);
+			files_push_picker(s, ops[index] == OPT_COPY ? FOP_COPY : FOP_MOVE, path, e->dir);
 			break;
 		case OPT_DELETE:
 			ask_delete(s, e);
