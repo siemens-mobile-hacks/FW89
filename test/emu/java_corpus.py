@@ -524,7 +524,9 @@ def classify(lines, shots, stopped, crashed):
         return 'bad jar', detail
     st = [screen_stats(s) if s else None for s in shots]
     drawn = [s for s in st if s and s['uniform'] < 0.97]
-    early_end = ended and int(ended.group(3)) < 19000
+    # -4 (-EINTR) is the VM stopped by the switcher's close, this script's own end of the run:
+    # with the dynamic compiler the emulator gives a run less phone time than host time.
+    early_end = ended and int(ended.group(3)) < 19000 and ended.group(2) != '-4'
     failed = 'MIDlet failed:' in text or (ended and (ended.group(1) == 'failed' or
                                                     ended.group(2) != '0'))
     # A failed run leaves Java's output screen, which is drawn.
