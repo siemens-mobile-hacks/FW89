@@ -30,6 +30,7 @@
 #include <time.h>
 #include <unistd.h>
 
+#include <fw89_vm_build.h>
 #include <jvm.h>
 #include <jvmspi.h>
 #include <sni.h>
@@ -46,9 +47,11 @@ uint32_t vm_last_ms;
 extern void *_primordial_sp;
 
 #ifdef FW89_DEBUG
+#if !FW89_VM_PRODUCT
 /* The VM's own report of an internal error (phoneME's utilities/Debug.cpp), by its C++ name:
    it prints it and hits its BREAKPOINT. */
 extern void _Z28report_should_not_reach_herePKci(const char *file_name, int line_no);
+#endif
 static bool fatal_test; /* the next run reports one: the emulator test's case for the guard */
 static bool hang_test; /* the next run takes its stop late: the emulator test's stuck run */
 #define HANG_TEST_MS (JAVA_MIDLET_STOP_MS + JAVA_VM_STOP_MS + 3000)
@@ -352,7 +355,13 @@ void JVMSPI_CheckEvents(JVMSPI_BlockedThreadInfo *blocked_threads, int blocked_t
 		/* With the VM started, as a damaged one would: the guard ends the run, and the
 		   clean-up is tried afterwards. */
 		fatal_test = false;
+#if FW89_VM_PRODUCT
+		/* A product VM reports nothing through BREAKPOINT itself: the test takes the
+		   macro's path (third_party/j2me/patches/0007). */
+		jvm_fw89_fatal("breakpoint");
+#else
 		_Z28report_should_not_reach_herePKci("fw89: the test of the guard (vm.c)", 0);
+#endif
 	}
 #endif
 	if (running.stop) {
@@ -471,10 +480,12 @@ int vm_run(struct bus *bus, const char *path, const char *main) {
 #ifdef FW89_DEBUG
 	/* A file named "trace" in JAVA_DIR switches on the VM's trace of the classes and the
 	   jars it loads; the debug console shows it (JVMSPI_PrintRaw). */
+#if !FW89_VM_PRODUCT
 	if (access(JAVA_TRACE_FILE, F_OK) == 0) {
 		extern bool Verbose, VerboseClassLoading, TraceClassLoading, TraceJarCache;
 		Verbose = VerboseClassLoading = TraceClassLoading = TraceJarCache = true;
 	}
+#endif
 	/* A file named "fatal" makes the next run end in the VM's own report of an internal
 	   error: the emulator test's case for the guard. The file is used up. */
 	if (access(JAVA_FATAL_FILE, F_OK) == 0) {
@@ -487,6 +498,12 @@ int vm_run(struct bus *bus, const char *path, const char *main) {
 		hang_test = true;
 	}
 #endif
+	/* The VM's dynamic compiler (doc/java.md "Speed") is on unless JAVA_NOJIT_FILE is there:
+	   the way back to the interpreter alone for a program the compiler doesn't run right. */
+	{
+		extern bool UseCompiler;
+		UseCompiler = access(JAVA_NOJIT_FILE, F_OK) != 0;
+	}
 	/* The MIDlet launcher gets the suite's name and the jar's path. */
 	argv[0] = suite;
 	argv[1] = (char *)path;

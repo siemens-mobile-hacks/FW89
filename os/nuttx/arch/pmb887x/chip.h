@@ -39,6 +39,10 @@ void pmb887x_mmu_init(void);
 /* Clean a range of the D-cache and drain the write buffer (before a memory-to-device DMA). */
 void pmb887x_dcache_clean(uintptr_t start, uintptr_t end);
 
+/* Clean the D-cache and invalidate the I-cache over a range, then drain the write buffer: code
+   written as data becomes executable. */
+void pmb887x_code_sync(uintptr_t start, uintptr_t end);
+
 /* FIQ: installed, but every source routed to it is masked and logged from the timer tick. */
 void pmb887x_fiq_init(void);
 void pmb887x_fiq_report(void);

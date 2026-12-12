@@ -71,6 +71,9 @@ void hal_sem_post(hal_sem_t *s);
 
 void hal_dcache_clean(const void *addr, size_t len);
 void hal_dcache_invalidate(void *addr, size_t len);
+/* Code written as data (a dynamic compiler's): cleans the D-cache and invalidates the I-cache
+   over the range, so the CPU runs what was written. Any thread. */
+void hal_code_sync(const void *addr, size_t len);
 /* HAL_DCACHE_LINE aligned, size rounded up to a whole line. For use at init; never freed. */
 void *hal_dma_alloc(size_t size);
 

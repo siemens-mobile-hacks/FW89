@@ -240,6 +240,13 @@ void hal_dcache_invalidate(void *addr, size_t len) {
 	(void)len;
 }
 
+void hal_code_sync(const void *addr, size_t len) {
+	(void)addr;
+	(void)len;
+	__asm__ volatile("mcr p15, 0, %0, c7, c10, 4\n\tmcr p15, 0, %0, c7, c5, 0" : : "r"(0)
+	                 : "memory");
+}
+
 void *hal_dma_alloc(size_t size) {
 	static unsigned char pool[DMA_POOL_SIZE] __attribute__((aligned(HAL_DCACHE_LINE)));
 	static size_t used;

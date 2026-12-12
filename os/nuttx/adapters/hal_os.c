@@ -151,6 +151,10 @@ void hal_dcache_invalidate(void *addr, size_t len) {
 	up_invalidate_dcache((uintptr_t)addr, (uintptr_t)addr + len);
 }
 
+void hal_code_sync(const void *addr, size_t len) {
+	pmb887x_code_sync((uintptr_t)addr, (uintptr_t)addr + len);
+}
+
 void *hal_dma_alloc(size_t size) {
 	size_t rounded = (size + HAL_DCACHE_LINE - 1) & ~(size_t)(HAL_DCACHE_LINE - 1);
 

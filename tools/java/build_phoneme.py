@@ -27,6 +27,10 @@ are 32-bit. That needs
   - GNU make.
 The preverifier (host tool of tools/java/build_midp.py and build_midlets.py) is built here
 too, into DIR/bin and build/tools/preverify.
+
+For speed experiments (doc/java.md "Speed"), never for committed builds: FW89_PHONEME_BUILD=product
+builds the VM's product variant instead of release, and FW89_PHONEME_FLAGS adds phoneME make
+options (ENABLE_...=true|false).
 """
 import argparse
 import os
@@ -80,7 +84,11 @@ def wrappers(out, nuttx_include):
            '\t*) args+=("$a") ;;\n\tesac\ndone\nexec '
     passed = '"${args[@]}"'
     write(tools / 'bin/gcc', filt + f'arm-none-eabi-gcc {cpu} {common} ' + passed + '\n')
+    # -fno-delete-null-pointer-checks: the VM's C++ tests "this" for NULL (CompilerState::oops_do,
+    # LargeObject, CompilerObject::is), which GCC 6 and later otherwise drop as always true: a
+    # collection between two compilations then crashed in ObjectHeap::roots_do_to.
     write(tools / 'bin/g++', filt + f'arm-none-eabi-g++ {cpu} -fno-exceptions -fno-rtti '
+                             f'-fno-delete-null-pointer-checks '
                              f'-Wno-narrowing {common} ' + passed + '\n')
     write(tools / 'bin/as', '#!/bin/bash\n'
           "# phoneME's makefiles pass options of 2007-era binutils; current ones reject them.\n"
@@ -181,7 +189,8 @@ def main(argv=None):
     shutil.copy(src / 'javacall/implementation/linux_x86/javacall_platform_defs.h', inc)
     port = out / 'javacall_port.o'
     sh([tools / 'bin/gcc', '-c', '-O2', f'-I{inc}', f'-I{ROOT}/services/java/include',
-        f'-I{ROOT}/services/java/src', f'-I{ROOT}/lib/bus/include', '-o', port,
+        f'-I{ROOT}/services/java/src', f'-I{ROOT}/lib/bus/include',
+        f'-I{ROOT}/platform/include', '-o', port,
         ROOT / 'services/java/src/javacall.c'])
     sh([tools / 'bin/ar', 'rcs', jc / 'lib/libjavacall.a', port])
     (jc / 'lib/cldc_javanotify_stubs.o').write_bytes(b'')
@@ -196,38 +205,40 @@ def main(argv=None):
     # the ROM generator, host programs built by the same makefiles with the host's gcc, since
     # the generators' arch is "c", so GNU_TOOLS_DIR does not apply to them) needs the build
     # tool of "tools" and would race it in a parallel make. The sub-makes get the jobs.
-    # ENABLE_COMPILER=false: without the VM's dynamic compiler, which turns often-run methods
-    # into ARM code at run time. That code needs the instruction cache flushed after it is
-    # written, which FW89's userland cannot do; and a collection between two compilations
-    # dereferences the compiler's state, which is NULL then (ObjectHeap::roots_do_to). The
-    # interpreter alone runs everything, slower.
+    # ENABLE_COMPILER=true: the VM's dynamic compiler turns often-run methods into ARM code in
+    # the Java heap (its compiler area, at most CompilerAreaPercentage of the heap); the
+    # code is made executable through javacall_os_flush_icache() (services/java/src/javacall.c,
+    # platform/cache.h). doc/java.md "Speed".
     args = ['ENABLE_COMPILATION_WARNINGS=true', 'ENABLE_JNI=false', 'ENABLE_PCSL=true',
-            'ENABLE_DYNAMIC_NATIVE_METHODS=true', 'ENABLE_COMPILER=false',
+            'ENABLE_DYNAMIC_NATIVE_METHODS=true', 'ENABLE_COMPILER=true',
             'CPP_OPT_FLAGS_debug=-O0 -g', f'PARALLEL_ARGS=-j{a.jobs}']
     # CPP_OPT_FLAGS_debug: the generators are "debug" builds, and their C interpreter is 2001
     # code that crashes under -O2 on a current compiler; -O0 makes the ROMizer work.
     # PCSL_DIST_DIR: phoneME looks for the libraries under javacall_arm, PCSL writes linux_arm.
     # PCSL_LIBS: the VM's own executable link (cldc_vm_r, never run) names the network
     # library, which is not built: it gets the four that are.
+    args += os.environ.get('FW89_PHONEME_FLAGS', '').split()
     args.append('PCSL_LIBS=' + ' '.join(
         f'{out}/pcsl/linux_arm/lib/libpcsl_{n}.a' for n in ('memory', 'print', 'string', 'file')))
     sh(['setarch', 'linux32', 'make'] + args + ['tools'], cwd=build, env=env)
     sh(['setarch', 'linux32', 'make'] + args + ['romgen'], cwd=build, env=env)
+    kind = os.environ.get('FW89_PHONEME_BUILD', 'release')
+    libname = {'release': 'libcldc_vm_r.a', 'product': 'libcldc_vm.a'}[kind]
     # _release ends with the link of the VM's executable (cldc_vm_r, never run on the
     # phone), which fails against a bare newlib: the library and the ROM objects are
     # what is taken, so a failure there is only reported.
-    release = sh(['setarch', 'linux32', 'make'] + args + ['_release'], cwd=build, env=env,
+    release = sh(['setarch', 'linux32', 'make'] + args + [f'_{kind}'], cwd=build, env=env,
                  check=False)
-    target = build / 'target/release'
-    if release != 0 and not (build / 'target/bin/libcldc_vm_r.a').exists():
-        sys.exit(f'build_phoneme: the release build failed (exit {release}) without a library')
+    target = build / f'target/{kind}'
+    if release != 0 and not (build / f'target/bin/{libname}').exists():
+        sys.exit(f'build_phoneme: the {kind} build failed (exit {release}) without a library')
 
     lib = out / 'lib'
     lib.mkdir()
     # The VM library is libcldc_vm_r.a; the native method table and the ROM come as objects
     # (jvm.make keeps them out of the library for the executable's link).
     # (the library is target/bin/, shared by the variants; the objects are target/release/).
-    library = build / 'target/bin/libcldc_vm_r.a'
+    library = build / f'target/bin/{libname}'
     if not library.exists():
         sys.exit(f'build_phoneme: the build left no VM library at {library}')
     shutil.move(str(library), lib / 'libjvm.a')
@@ -248,6 +259,11 @@ def main(argv=None):
     # The configuration the buildtool wrote (target/, not target/release/) and the ARM KNI
     # macros: jvm.h and kni.h include them.
     shutil.copy(build / 'target/generated/jvmconfig.h', include / 'jvmconfig.h')
+    # What services/java may use of the VM depends on its build: a product VM has no trace
+    # switches and no report_should_not_reach_here().
+    (include / 'fw89_vm_build.h').write_text(
+        '/* Written by tools/java/build_phoneme.py. */\n'
+        f'#define FW89_VM_PRODUCT {1 if kind == "product" else 0}\n')
     shutil.copy(src / 'cldc/src/vm/cpu/arm/kni_md.h', include / 'kni_md.h')
     shutil.copytree(inc, out / 'javacall-inc')
     shutil.copytree(out / 'pcsl/linux_arm/inc', out / 'pcsl-inc')

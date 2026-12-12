@@ -14,6 +14,7 @@
 #include <javacall_defs.h>
 #include <javacall_memory.h>
 #include <javacall_os.h>
+#include <platform/cache.h>
 
 #include "java/java.h"
 #include "java_internal.h"
@@ -37,11 +38,10 @@ const char *javacall_julong_format_specifier(void) {
 void javacall_os_dispose(void) {
 }
 
-/* Nothing generates code at run time: the VM is built without its dynamic compiler
- * (build_phoneme.py), and the interpreter's loop is assembled at build time. */
+/* The dynamic compiler's code, written into the Java heap, and code it patches or moves. */
 void javacall_os_flush_icache(unsigned char *address, int size) {
-	(void)address;
-	(void)size;
+	if (size > 0)
+		cache_code_sync(address, (size_t)size);
 }
 
 void javacall_print(const char *s) {
