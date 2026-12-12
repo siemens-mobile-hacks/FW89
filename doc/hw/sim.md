@@ -2,8 +2,9 @@
 
 ## Summary
 
-The card's supply is the PMIC's SUPPLY_ENABLE_1 bit 4 (with SUPPLY_MODE bit 1), the regulator
-the bsp names `VAUDREGA`: the stock switches it on and off only around the card, never for audio.
+The card's supply is the PMIC's SUPPLY_ENABLE_1 bit 4 (with SUPPLY_MODE bit 1 for 2.9 V), SIM
+regulator A → VDD_SIM by the stock's own supply table (fact 14; the bsp's names for bits 2–5 are
+shifted by two): the stock switches it on and off only around the card, never for audio.
 The stock activates the card in a fixed order with fixed waits (supply, 0.26 ms, I/O, clock,
 0.1 ms, UART, 13.8 ms with reset low, a receiver restart, reset high), waits 13.8 ms for the
 ATR, and without one deactivates in the reverse order, waits 92 ms and tries again: three
@@ -37,6 +38,12 @@ Facts 1–12 are the EL71's; fact 13 shows the S75 and S68 run the same sequence
 | 11 | **No pin set-up.** Around the activation (2.064–2.080 s) the stock writes no GPIO, SCU or CGU register for the card: the GPIO writes are the display's (DIF_CD, DIF_RD) and PM_RF2_EN, the CGU writes the DSP's clocks. FPI1 stays PLL / 2 = 52 MHz (CGU_CON1 0x00420002), so the card clock is 3.25 MHz. The SIM signals are the module's own pads (board-s68.md fact 62: CC_IO, CC_CLK, CC_RST through an ESD filter). | el71 | T-SIM-IO | verified (emulated) |
 | 13 | **The S75 and the S68 do the same.** Stock S75v40 and S68v52: CLC 0x403 then 0x402 at boot; at the activation CLC RMC 4, CON SIMEN, BRF 0x5D, 0x0A read 06 and written 06, 0x06 = 0x1D, then SIMIOL 0.27 ms after the PMIC write, ERROFF, SIMON, UARTON 99.5 µs later, the receiver restart and SIMRST (0x246C) 12.56 ms (S75) and 12.68 ms (S68) after UARTON. One driver serves all three boards. | s75, s68 | **T-SIM-S75** / **T-SIM-S68**: as T-SIM-ON with `--device siemens-s75 --flash S75v40lg1.bin` / `--device siemens-s68 --flash S68v52.bin` (S75 1.8419–1.8550 s, S68 3.2694–3.2826 s) | verified (emulated) |
 | 12 | SIM_CON SIMVCC (bit 4) is never set by the stock, though the bsp's card test sets it after the supply. | el71 | T-SIM-ON; bsp `unit/sim/test-card.c` | verified (emulated) |
+| 14 | **The stock's supply table names the bits.** `PASIC_SetVoltage` (A04FB3E4) switches SUPPLY_ENABLE_1 (shadow A8D9E72E) per supply number: 0 bit 0 (VREG1, level in 0x09 bit 0: code 7 or 10), 2 bit 1, 7 bit 2 with SUPPLY_MODE (shadow A8D9E732) bit 0 (codes 4, 6), 8 bit 3, **9 bit 4 with SUPPLY_MODE bit 1 (codes 4, 10)**, 10 bit 5 with SUPPLY_MODE bit 2 (codes 4, 10), 5 bit 6, 6 bit 7. Only supplies 9 and 10 check the caller against a registered owner (A8D9E78C), the SIM driver (fact 1). So bit 4 is the card's regulator (the schematic's VSIMREGA → VDD_SIM, fact 18) and bit 5 the second SIM regulator, with their voltage bits 1 and 2 in SUPPLY_MODE; the bsp's names `VSIMREGA_EN`/`VSIMREGB_EN` (bits 2, 3), `VAUDREGA_EN`/`VAUDREGB_EN` (bits 4, 5) and `VSIMREGA_MODE`/`VAUDREGA_MODE`/`VAUDREGB_MODE` (0x0A bits 0–2) are shifted by two. | el71 | Ghidra /es89/EL71 A04FB3E4 cases 0–10 | from stock code |
+| 15 | **The card gets 2.9 V.** Supply 0 (VREG1, which the theory-of-operation lists as 2.9 V or 2.65 V) takes codes 10 and 7, so code 10 is 2.9 V; the SIM driver asks for code 10 (fact 1), the other choice being code 4 (1.8 V by the same list: "SIM REGa 2.9 V / 1.8 V, start-up default **off**, VDD_SIM"; "SIM REGb … on, not used"). FW89 writes the same values (SUPPLY_MODE 0x06 = bit 1 set, SUPPLY_ENABLE_1 0x1D = bit 4 set), so FW89 asks for 2.9 V as the stock does; the S68's I/O pads (VDDP_SIM) are on 2.9 V too ([board-s68.md](board-s68.md) fact 84). The stock never asks for 1.8 V (fact 4). | el71, s68 | fact 14; S68 theory of operation §10.1.1 (regulator table) and §7.5 ("SIM cards with supply voltages of 1.8V and 3V are supported") | from stock code; voltage by inference from the table |
+| 16 | **No ATR on hardware, on two phones.** RAM boot, the current SIM code (1a2182cf, 9f502837): the owner's S68 (FW89 d5cb7fe, Dialog PMIC 0x85, a card inserted) and the owner's S75 (b64d1a1a, ST PMIC 0x25; whether a card was in is not recorded) both print `sim: no ATR (-110) after 3 attempts, STAT 0x0 RIS 0x0, parity 0` with no `supply` suffix: the PMIC accepted both supply writes (allow-list and I2C), and in three attempts nothing reached the receiver after the reset, not a byte, a parity error or an overrun. No hardware run has yet produced an ATR on any of the three phones (the EL71's SIM result is pending). Events with reset low were dropped without a count before the diagnostics below. | s68, s75 | owner's S68 log (task prompt, 2026-12-11); `/workspace/FW89-hw/s75-sound4.log`, `s75-sound5.log` | verified (hardware) |
+| 17 | **The stock S68's whole start, power-on to the ATR, writes nothing for the card that FW89 lacks.** SIM: CLC 0x403, 0x402, ICR OK, IRQEN 0x06, IMSC 0x05 at 1.0963 s (PC A0296788–A02967AC), then fact 13's activation from 3.2694 s (CLC 0x400 PC A03B708C, CON SIMEN A02283F8, BRF 0x5D A0296800, SIMIOL A0228A0C, ERROFF A0296058, SIMON A0228A30, UARTON A0228A44, the receiver restart and SIMRST A0229790 at 3.282624 s), the ATR from 3.2877 s. SCU: only the watchdog, interrupt routing, EBU clock, RTC interface and two reset pulses, DMA1 at 0.1347 s (A018C758) and I2C at 0.2659 s (A01B3AC8), each from and back to SCU_RST_REQ = 0; no SIM reset, no pad set-up. PMIC: the boot image at 0.2667 s (03, 04, 09 = FF, 0B, 06 = 0D, 07 = 09, 08, 0C, 0D = 00, 0E = 10, 12–14, 40–5C), the radio's rails at 1.106 s, the backlight, then 0x0A read 06 / written 06 and 0x06 = 0x1D at 3.2695 s. The registers of that boot image FW89's RAM boot never writes (0x07, 0x0D, 0x0E and the rest at their power-on values) are the only PMIC state in which FW89 differs from the stock before the activation; the EL71's stock never writes 0x0D or 0x09 at all ([pmic-stock-writes.md](pmic-stock-writes.md)). | s68 | **T-SIM-S68-BOOT**: `emu.py start --device siemens-s68 --flash S68v52.bin --accessory data-cable --trace-io SIM,SCU,PMIC,GPIO,CGU --trace-time --gsm off`, 4.6 s (2026-12-11) | verified (emulated) |
+| 18 | **S68 wiring:** the card's VDD contact (X1605) and the I/O line's pull-up R1614 6K8 are both on VDD_SIM, with C1605 220N; CLK, RST and I/O go from the SGOLD2's pads through the IP4044 filter Z1601, whose clamp diodes also return to VDD_SIM (Z1601 C2). VDD_SIM is the PMIC's VSIMREGA (H1) through debug jumper XG1305, with C1332-1 2U2; VSIMREGB (G2) has only C1327 1U0 and feeds nothing. So with VDD_SIM off the card has no supply and the I/O line is pulled to 0 V. | s68 | schematic p12/sheet16, p9/sheet13 (rendered crops); ToO §13.4 ("VDD_SIM: switchable power supply for chipcard") | schematic |
+| 19 | The emulator's card answers without its supply: FW89 with no PMIC write at all (SUPPLY_ENABLE_1 at the reset value 0x2F, bit 4 clear) still reads the ATR and runs T=0 ([../emu-gaps/2026-12-11-sim-card-ignores-vdd-sim.md](../emu-gaps/2026-12-11-sim-card-ignores-vdd-sim.md)). A missing supply shows only on hardware. | el71, s75, s68 | `haltest.py --board s68 --suite sim` with `supply()` returning 0 (local edit) | verified (emulated) |
 
 ## Sequence (FW89, `hal/src/sim/sim.c`, `platform/sim/card.c`)
 
@@ -61,18 +68,40 @@ Facts 1–12 are the EL71's; fact 13 shows the S75 and S68 run the same sequence
 | ATR byte gap | not limited by the stock's timer | 5 ms per byte (ISO 7816-3 allows 9600 ETU) |
 | Inverse convention | INCON cleared at set-up | TS other than 3B refused |
 
+## Diagnostics (2026-12-11)
+
+Every SIM register and PMIC value FW89 writes for the card is the stock's (facts 13, 17), and
+the stock's other start-up writes hold nothing for the card, yet the S68 and S75 give no ATR on
+hardware (fact 16). The emulator can't show why (fact 19). A failed start's `sim:` line
+therefore ends with what the last attempt saw on the line:
+
+```
+sim: no ATR (-110) after 3 attempts, STAT 0x0 RIS 0x0, parity 0, in reset B bytes E errors, events N, CON 0x246c, PMIC 06=1d 0a=06
+```
+
+- **`in reset B bytes E errors`:** what the receiver took in during the 13.8 ms with UARTON on and
+  reset low (`hal/src/sim/sim.c`), until then dropped silently. The card is silent in reset and
+  the I/O line idles high on R1614 to VDD_SIM (fact 18), so B or E above 0 means the line was
+  low: **VDD_SIM off** (or the I/O line shorted). 0 and 0 with no ATR means the line idled high,
+  so VDD_SIM was there and the card did not answer.
+- **`events N`:** the module's OK and ERR events in the attempt, including those of the reset
+  window: 0 means nothing at all happened on the line.
+- **`CON`:** SIM_CON with reset high; the stock's is 0x246C.
+- **`PMIC 06=.. 0a=..`:** SUPPLY_ENABLE_1 and SUPPLY_MODE read back after the supply write (RAM
+  boot: 1d and 06 expected; a negative number is a failed read). Bit 4 of 06 is the card's
+  supply (fact 14).
+
+Only the failure line carries them, once per changed result (the existing rule); `fw89 sim
+status` prints the same. In the emulator (`haltest.py --suite sim`): `in reset 0 bytes 0 errors,
+events 11, CON 0x246c`.
+
 ## Open questions
 
-- **Bit names against the schematic.** The schematic names the PMIC pins VSIMREGA → VDD_SIM and
-  VAUDREGA → STEREO_VDD ([board-el71.md](board-el71.md) facts 38–39), and the bsp names
-  SUPPLY_ENABLE_1 bit 4 `VAUDREGA_EN`. The stock's use contradicts that bit name: its SIM driver
-  owns the regulator behind bit 4 and switches it at every activation and deactivation (facts
-  1, 2, 9), while playback start and stop never write 0x06
-  ([pmic-stock-writes.md](pmic-stock-writes.md)). So either the bsp's bit-to-pin map is wrong
-  for bit 4, or the card is fed from that pin on these boards. A meter on VDD_SIM with FW89's
-  `fw89 sim atr` (bit 4 on for about 45 ms per attempt) would settle it.
-
-- The voltage that code 10 gives (1.8 V or 3 V), and SUPPLY_MODE bit 1's meaning.
+- Why the S68 and S75 give no ATR (fact 16): the diagnostics above tell supply from card on
+  the next run. If the line is low in reset with 06 = 1d read back, the PMIC's state differs
+  from the stock's in a register RAM boot never writes (fact 17: 0x07, 0x0D, 0x0E at power-on
+  values; 0x0D is unnamed and VSIM1CTRL's control is unknown, [board-s68.md](board-s68.md) fact
+  85): the next step would be a readback of those registers (`fw89 power audit` prints them).
 - Whether the stock sets INCON for an inverse-convention card (FW89 sets it on TS 0x03; untested).
 - Settled 2026-12-11: FW89 unmasks ERR and OK and takes the interrupt as the stock does (D70),
   instead of polling RIS with IMSC 0 as the bsp's tests do. The handler keeps the received bytes
