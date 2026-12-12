@@ -40,6 +40,8 @@ struct gif {
 	struct pic_src *src;
 	struct pic_opts o;
 	uint32_t w, h;
+	struct pic_rect crop_at;
+	const struct pic_rect *crop;
 	uint8_t gpal[768], lpal[768];
 	bool has_gpal;
 	int bgindex;
@@ -303,7 +305,7 @@ static int still(struct gif *G, struct pic *p, const struct frame *f) {
 	uint8_t bg[3];
 	uint8_t *band = NULL;
 	uint32_t fw = f->w, fh = f->h, rows = 0, b0 = 0;
-	int ret = psink_init(&k, G->w, G->h, p->w, p->h, G->o.bg, p->px);
+	int ret = psink_init(&k, G->w, G->h, G->crop, p->w, p->h, G->o.bg, p->px);
 	if (ret)
 		return ret;
 	background(G, f, bg);
@@ -412,7 +414,7 @@ static int animate(struct gif *G, struct pic *p, struct frame *f) {
 	G->prev = *f;
 	G->have_prev = true;
 	struct pic_sink k;
-	int ret = psink_init(&k, G->w, G->h, p->w, p->h, G->o.bg, p->px);
+	int ret = psink_init(&k, G->w, G->h, G->crop, p->w, p->h, G->o.bg, p->px);
 	for (uint32_t y = 0; ret == 0 && y < G->h; y++) {
 		const uint16_t *c = G->canvas + (size_t)y * G->w;
 		uint8_t *o = G->rgb;
@@ -489,6 +491,10 @@ int pic_gif_open(struct pic_job *j) {
 	G->o = *j->o;
 	G->w = j->info.w;
 	G->h = j->info.h;
+	if (j->crop) {
+		G->crop_at = *j->crop;
+		G->crop = &G->crop_at;
+	}
 	G->mem = fixed;
 	G->rgb = malloc((size_t)G->w * 3);
 	if (animated) {

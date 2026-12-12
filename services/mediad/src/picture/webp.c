@@ -146,7 +146,8 @@ int pic_webp(struct pic_job *j) {
 	struct pic_sink k;
 	int ret = ww != j->info.w || hh != j->info.h || (bool)simplewebp_is_lossless(w) != ll
 	                  ? -EBADMSG
-	                  : psink_init(&k, j->info.w, j->info.h, j->tw, j->th, j->o->bg, j->p->px);
+	                  : psink_init(&k, j->info.w, j->info.h, j->crop, j->tw, j->th, j->o->bg,
+	                            j->p->px);
 	if (!ret) {
 		ret = ll ? lossless(j, w, &k) : lossy(j, w, &k);
 		psink_free(&k);

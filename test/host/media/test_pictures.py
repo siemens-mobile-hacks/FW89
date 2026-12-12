@@ -255,9 +255,10 @@ class Pictures(unittest.TestCase):
         return dict(format=int(f[2]), flags=int(f[4]), frames=int(f[6]), w=w, h=h,
                     turns=int(f[10]))
 
-    def decode(self, p, maxw=10000, maxh=10000, frames=1, bg='ffffff'):
+    def decode(self, p, maxw=10000, maxh=10000, frames=1, bg='ffffff', flags=0, crop=None):
         out = self.path(p.name + '.ppm')
-        r = self.run_tool('decode', p, maxw, maxh, out, frames, bg)
+        extra = [flags, ','.join(map(str, crop))] if crop else [flags] if flags else []
+        r = self.run_tool('decode', p, maxw, maxh, out, frames, bg, *extra)
         self.flags = self.peak = None
         if r.returncode:
             return int(r.stdout.split()[-1])
@@ -588,6 +589,59 @@ class Pictures(unittest.TestCase):
         p.write_bytes(bytes(data))
         want = np.asarray(base.convert('RGB'))[:30, :40]
         self.close_to(self.decode(p), want, 0.01, 1, 'clipped')
+
+    def test_crop(self):
+        """pic_opts.crop: a part of the picture, at full size or fitted to the box, from every
+        kind of decoder (the zoomed viewer's window)."""
+        big = smooth(400, 300)
+        cases = [(self.save(big, 'crop.png'), 0.01), (self.save(big, 'crop.bmp'), 0.01),
+                 (self.save(big.quantize(256), 'crop.gif', interlace=False), 0.01),
+                 (self.save(big, 'crop.jpg', quality=95), 3.0)]
+        for p, tol in cases:
+            src = np.asarray(Image.open(p).convert('RGB'))
+            for crop, box_ in (((100, 50, 120, 90), 10000), ((17, 33, 200, 160), 100),
+                               ((350, 250, 200, 200), 10000)):
+                with self.subTest(p.name, crop=crop, box=box_):
+                    x, y, w, h = crop
+                    w, h = min(w, 400 - x), min(h, 300 - y)
+                    got = self.decode(p, box_, box_, crop=crop)
+                    part = np.ascontiguousarray(src[y:y + h, x:x + w])
+                    want = part if got.shape[:2] == (h, w) else box(part, got.shape[1],
+                                                                     got.shape[0])
+                    self.assertLessEqual(max(got.shape[:2]), max(min(box_, w), min(box_, h)))
+                    scaled = got.shape[:2] != (h, w)
+                    self.close_to(got, want, max(tol, 2.0) if scaled else tol,
+                                  what=f'{p.name} {crop}')
+        self.assertEqual(self.decode(cases[0][0], crop=(400, 0, 10, 10)), -EINVAL)
+
+    def test_open_preview(self):
+        """PIC_OPEN_PREVIEW: a JPEG's Exif thumbnail only, at once; -ENOENT without one."""
+        big = smooth(1280, 1024)
+        thumb = io.BytesIO()
+        big.resize((160, 128), Image.BOX).save(thumb, 'JPEG', quality=80)
+        p = self.save(big, 'with-thumb.jpg', quality=85, exif=exif(1, thumb.getvalue()))
+        got = self.decode(p, 246, 246, flags=1)
+        self.assertEqual(got.shape, (128, 160, 3))
+        self.assertTrue(self.flags & F_PREVIEW)
+        self.assertEqual(self.decode(self.save(big, 'no-thumb.jpg'), 246, 246, flags=1), -ENOENT)
+        self.assertEqual(self.decode(self.save(scene(20, 20), 'x.png'), 246, 246, flags=1),
+                         -ENOENT)
+
+    def test_open_native(self):
+        """PIC_OPEN_NATIVE: a JPEG's copy at the M/8 scale that covers the box, RGB565 straight
+        from libjpeg-turbo; a crop too; CMYK and other formats keep the scaler."""
+        big = smooth(1280, 1024)
+        p = self.save(big, 'native.jpg', quality=90)
+        got = self.decode(p, 246, 246, flags=2)
+        self.assertEqual(got.shape, (256, 320, 3))
+        self.close_to(got, box(np.asarray(Image.open(p).convert('RGB')), 320, 256), 3.0,
+                      what='native 2/8')
+        got = self.decode(p, 300, 300, flags=2, crop=(640, 512, 300, 300))
+        self.assertEqual(got.shape, (300, 300, 3))
+        src = np.asarray(Image.open(p).convert('RGB'))
+        self.close_to(got, np.ascontiguousarray(src[512:812, 640:940]), 3.0, what='native crop')
+        q = self.save(big, 'native.png')
+        self.assertEqual(self.decode(q, 246, 246, flags=2).shape, (197, 246, 3))
 
     def test_webp(self):
         base = scene(121, 75)

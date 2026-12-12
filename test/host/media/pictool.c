@@ -2,9 +2,10 @@
 /*
  * The picture decoders on the host (mediad/picture.h), for test_pictures.py:
  *   pictool probe FILE                       format flags frames w h turns, or the error
- *   pictool decode FILE MAXW MAXH OUT.ppm [FRAMES] [BG]
+ *   pictool decode FILE MAXW MAXH OUT.ppm [FRAMES] [BG] [OPEN_FLAGS] [X,Y,W,H]
  *                                            the copy (after FRAMES-1 pic_next calls) as PPM;
- *                                            prints its size, flags and the decode's peak heap
+ *                                            prints its size, flags and the decode's peak heap;
+ *                                            OPEN_FLAGS pic_opts.flags, X,Y,W,H its crop
  *   pictool decode-mem FILE ...              the same through pic_open_mem on the file's bytes
  *   pictool cancel FILE                      cancels at the first progress call
  *   pictool fuzz FILE ITERATIONS SEED WORK   decodes mutated copies of FILE (written to WORK)
@@ -118,7 +119,11 @@ int main(int argc, char *argv[]) {
 	if (argc >= 6 && (!strcmp(argv[1], "decode") || !strcmp(argv[1], "decode-mem"))) {
 		struct pic_opts o = {.max_w = (uint32_t)atoi(argv[3]),
 		        .max_h = (uint32_t)atoi(argv[4]),
-		        .bg = argc > 7 ? (uint32_t)strtoul(argv[7], NULL, 16) : 0xFFFFFF};
+		        .bg = argc > 7 ? (uint32_t)strtoul(argv[7], NULL, 16) : 0xFFFFFF,
+		        .flags = argc > 8 ? (uint32_t)atoi(argv[8]) : 0};
+		if (argc > 9 &&
+		        sscanf(argv[9], "%u,%u,%u,%u", &o.crop.x, &o.crop.y, &o.crop.w, &o.crop.h) != 4)
+			return fail(-EINVAL);
 		struct pic *p;
 		uint8_t *mem = NULL;
 		int ret;
@@ -162,7 +167,8 @@ int main(int argc, char *argv[]) {
 	}
 	if (argc == 6 && !strcmp(argv[1], "fuzz"))
 		return fuzz(argv[2], atol(argv[3]), (uint32_t)strtoul(argv[4], NULL, 0) | 1, argv[5]);
-	fprintf(stderr, "usage: pictool probe FILE | decode[-mem] FILE MAXW MAXH OUT.ppm [FRAMES] [BG] | "
-	                "cancel FILE | fuzz FILE N SEED WORK\n");
+	fprintf(stderr,
+	        "usage: pictool probe FILE | decode[-mem] FILE MAXW MAXH OUT.ppm [FRAMES] [BG] | "
+	        "cancel FILE | fuzz FILE N SEED WORK\n");
 	return 2;
 }

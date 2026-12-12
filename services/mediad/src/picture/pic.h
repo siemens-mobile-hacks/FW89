@@ -12,7 +12,7 @@
 
 /* A range of a file, read through a buffer; the decoding's progress follows its position. */
 struct pic_src {
-	int fd;             /* -1: mem holds the range */
+	int fd; /* -1: mem holds the range */
 	const uint8_t *mem;
 	uint64_t base, size; /* the range: the whole file, or an ICO's entry */
 	uint64_t pos;        /* of buf[0], from base */
@@ -38,10 +38,17 @@ bool psrc_progress(struct pic_src *s, unsigned permille);
 /* The error for a decoder's failure: -ECANCELED, -EIO, else bad. */
 int psrc_error(const struct pic_src *s, int bad);
 
-/* Scales rows of a sw x sh picture into tw x th RGB565 (tw <= sw, th <= sh): each source pixel
-   is added to the target pixel it falls in, and a target pixel is the mean of its sources. */
+struct pic_rect {
+	uint32_t x, y, w, h;
+};
+
+/* Scales rows of a sw x sh picture, or of its part crop (NULL: all), into tw x th RGB565 (no
+   larger than the part): each source pixel is added to the target pixel it falls in, and a target
+   pixel is the mean of its sources. Every source row is passed in; those outside crop are
+   dropped. */
 struct pic_sink {
-	uint32_t sw, sh, tw, th;
+	uint32_t sw, sh, tw, th; /* sw, sh: the part's */
+	uint32_t x0, y0, src_y;  /* the part's corner; the next row passed in */
 	uint16_t *out;
 	uint32_t *acc;  /* tw * 3 sums of the target row being made */
 	uint16_t *xmap; /* source column -> target column */
@@ -52,8 +59,8 @@ struct pic_sink {
 	uint8_t bg[3];
 };
 
-int psink_init(struct pic_sink *k, uint32_t sw, uint32_t sh, uint32_t tw, uint32_t th, uint32_t bg,
-        uint16_t *out);
+int psink_init(struct pic_sink *k, uint32_t sw, uint32_t sh, const struct pic_rect *crop,
+        uint32_t tw, uint32_t th, uint32_t bg, uint16_t *out);
 /* The next source row: sw pixels of RGB (bpp 3) or RGBA (bpp 4, blended over bg). */
 void psink_row(struct pic_sink *k, const uint8_t *px, unsigned bpp);
 void psink_free(struct pic_sink *k);
@@ -82,6 +89,8 @@ struct pic_job {
 	struct pic_extra ex;
 	struct pic *p; /* p->px is tw x th, allocated */
 	uint32_t tw, th;
+	const struct pic_rect *crop; /* the part decoded, in the picture's pixels; NULL: all */
+	struct pic_rect crop_at;
 };
 
 /* The heap a JPEG decode may take at most (a progressive one's coefficients, mostly). */

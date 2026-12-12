@@ -371,7 +371,7 @@ int pic_png(struct pic_job *j) {
 			ret = -ENOMEM;
 	}
 	if (!ret)
-		ret = psink_init(&g->k, j->info.w, j->info.h, j->tw, j->th, j->o->bg, j->p->px);
+		ret = psink_init(&g->k, j->info.w, j->info.h, j->crop, j->tw, j->th, j->o->bg, j->p->px);
 	if (!ret)
 		ret = decode(g);
 	if (!ret && !g->complete)

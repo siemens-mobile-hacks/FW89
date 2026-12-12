@@ -104,9 +104,17 @@ int psrc_error(const struct pic_src *s, int bad) {
 
 /* --- The scaler ----------------------------------------------------------------------------- */
 
-int psink_init(struct pic_sink *k, uint32_t sw, uint32_t sh, uint32_t tw, uint32_t th, uint32_t bg,
-        uint16_t *out) {
+int psink_init(struct pic_sink *k, uint32_t sw, uint32_t sh, const struct pic_rect *crop,
+        uint32_t tw, uint32_t th, uint32_t bg, uint16_t *out) {
 	memset(k, 0, sizeof(*k));
+	if (crop) {
+		if (crop->x >= sw || crop->y >= sh || !crop->w || !crop->h)
+			return -EINVAL;
+		k->x0 = crop->x;
+		k->y0 = crop->y;
+		sw = crop->w < sw - crop->x ? crop->w : sw - crop->x;
+		sh = crop->h < sh - crop->y ? crop->h : sh - crop->y;
+	}
 	if (!sw || !sh || !tw || !th || tw > sw || th > sh || tw > 0xFFFF || sw > PIC_MAX_SIDE)
 		return -EINVAL;
 	/* A sum of 8-bit samples per output pixel fits the uint32_t accumulators. */
@@ -157,8 +165,9 @@ static void flush(struct pic_sink *k) {
 }
 
 void psink_row(struct pic_sink *k, const uint8_t *px, unsigned bpp) {
-	if (k->y >= k->sh)
+	if (k->src_y++ < k->y0 || k->y >= k->sh)
 		return;
+	px += (size_t)k->x0 * bpp;
 	uint32_t oy = (uint32_t)((uint64_t)k->y * k->th / k->sh);
 	if (k->tw == k->sw && k->th == k->sh) {
 		uint16_t *o = k->out + (size_t)k->y * k->tw;
@@ -283,7 +292,25 @@ static int open_src(int fd, const uint8_t *mem, uint64_t size, const char *name,
 		ret = -EFBIG;
 		goto fail;
 	}
-	pic_fit(j.info.w, j.info.h, o->max_w, o->max_h, &j.tw, &j.th);
+	if ((o->flags & PIC_OPEN_PREVIEW) && j.info.format != PIC_JPEG) {
+		ret = -ENOENT;
+		goto fail;
+	}
+	if (o->crop.w && o->crop.h) {
+		struct pic_rect *c = &j.crop_at;
+		if (o->crop.x >= j.info.w || o->crop.y >= j.info.h) {
+			ret = -EINVAL;
+			goto fail;
+		}
+		c->x = o->crop.x;
+		c->y = o->crop.y;
+		c->w = o->crop.w < j.info.w - c->x ? o->crop.w : j.info.w - c->x;
+		c->h = o->crop.h < j.info.h - c->y ? o->crop.h : j.info.h - c->y;
+		j.crop = c;
+		pic_fit(c->w, c->h, o->max_w, o->max_h, &j.tw, &j.th);
+	} else {
+		pic_fit(j.info.w, j.info.h, o->max_w, o->max_h, &j.tw, &j.th);
+	}
 	j.p->info = j.info;
 	j.p->w = j.tw;
 	j.p->h = j.th;

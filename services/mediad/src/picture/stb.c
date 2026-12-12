@@ -136,7 +136,7 @@ int pic_stb(struct pic_job *j) {
 	if (!px)
 		return psrc_error(j->src, -EBADMSG);
 	struct pic_sink k;
-	ret = psink_init(&k, (uint32_t)w, (uint32_t)h, j->tw, j->th, j->o->bg, j->p->px);
+	ret = psink_init(&k, (uint32_t)w, (uint32_t)h, j->crop, j->tw, j->th, j->o->bg, j->p->px);
 	for (int y = 0; ret == 0 && y < h; y++)
 		psink_row(&k, px + (size_t)y * w * bpp, (unsigned)bpp);
 	psink_free(&k);

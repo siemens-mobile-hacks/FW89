@@ -29,8 +29,10 @@ struct jdec {
 	struct pic_sink k;
 	bool sink;
 	uint8_t *row, *rgb;
-	bool cmyk, adobe;
-	uint32_t sw, sh;
+	bool cmyk, adobe, native;
+	uint32_t sw, sh; /* the part, at the output's scale */
+	uint32_t row_w;  /* a scanline's pixels (the crop's, aligned to its iMCU column) */
+	volatile uint32_t rows;
 };
 
 static void src_init(j_decompress_ptr ci) {
@@ -86,7 +88,7 @@ static unsigned scale_for(uint32_t w, uint32_t h, uint32_t tw, uint32_t th) {
 static void to_rgb(struct jdec *d) {
 	const uint8_t *in = d->row;
 	uint8_t *o = d->rgb;
-	for (uint32_t x = 0; x < d->sw; x++, in += 4, o += 3) {
+	for (uint32_t x = 0; x < d->row_w; x++, in += 4, o += 3) {
 		/* Adobe's CMYK is stored inverted: 255 is no ink. */
 		unsigned c = in[0], m = in[1], y = in[2], k = in[3];
 		if (!d->adobe) {
@@ -122,8 +124,11 @@ static int error_of(const struct jdec *d, const struct pic_src *s) {
 	}
 }
 
-/* Decodes the source into the job's copy: the picture into tw x th, or its thumbnail (preview)
-   into what fits in tw x th of its own size, which becomes the copy's. */
+/* Decodes the source into the job's copy: the picture (or the job's part of it) into tw x th, or
+   its thumbnail (preview) into what fits in tw x th of its own size, which becomes the copy's.
+   At the smallest M/8 scale that covers the box, with the fast IDCT and plain upsampling (the box
+   filter averages anyway); for PIC_OPEN_NATIVE straight to RGB565 at that scale, no second
+   scaling. A part is cut out with jpeg_crop_scanline and jpeg_skip_scanlines. */
 static int decode(struct pic_job *j, bool preview, size_t *peak) {
 	struct pic_src *s = j->src;
 	uint32_t tw = j->tw, th = j->th;
@@ -133,9 +138,12 @@ static int decode(struct pic_job *j, bool preview, size_t *peak) {
 		return -ENOMEM;
 	d->ci.err = fw89_jpeg_err(&d->e, PIC_JPEG_HEAP, PIC_RESERVE);
 	if (fw89_jpeg_setjmp(&d->e)) {
-		if (d->sink && d->k.y && !s->cancelled && !s->failed) {
+		if (d->native && d->rows && !s->cancelled && !s->failed) {
+			for (uint32_t i = (uint32_t)d->rows * d->sw; i < d->sw * d->sh; i++)
+				j->p->px[i] = 0x8410;
+		} else if (d->sink && d->k.y && !s->cancelled && !s->failed) {
 			/* Damaged part way: the rows decoded stay, the rest is grey. */
-			memset(d->rgb, 128, (size_t)d->sw * 3);
+			memset(d->rgb, 128, (size_t)d->row_w * 3);
 			while (!psink_done(&d->k))
 				psink_row(&d->k, d->rgb, 3);
 		} else {
@@ -152,51 +160,91 @@ static int decode(struct pic_job *j, bool preview, size_t *peak) {
 	d->src.pub.term_source = src_term;
 	d->ci.src = &d->src.pub;
 	jpeg_read_header(&d->ci, TRUE);
+	struct pic_rect c = {0, 0, d->ci.image_width, d->ci.image_height};
 	if (preview) {
 		pic_fit(d->ci.image_width, d->ci.image_height, j->tw, j->th, &tw, &th);
 		if (tw > j->tw || th > j->th)
 			fw89_jpeg_fail((j_common_ptr)&d->ci, JERR_IMAGE_TOO_BIG);
 		j->p->w = tw;
 		j->p->h = th;
+	} else if (j->crop) {
+		c = *j->crop;
 	}
 	d->cmyk = d->ci.jpeg_color_space == JCS_CMYK || d->ci.jpeg_color_space == JCS_YCCK;
 	d->adobe = d->ci.saw_Adobe_marker;
 	d->ci.out_color_space = d->cmyk ? JCS_CMYK : JCS_RGB;
-	d->ci.scale_num = scale_for(d->ci.image_width, d->ci.image_height, tw, th);
+	unsigned m = scale_for(c.w, c.h, tw, th);
+	d->ci.scale_num = m;
 	d->ci.scale_denom = 8;
-	/* Below full size the box filter averages anyway. */
-	d->ci.do_fancy_upsampling = d->ci.scale_num == 8;
+	d->ci.dct_method = JDCT_IFAST;
+	d->ci.do_fancy_upsampling = FALSE;
 	jpeg_calc_output_dimensions(&d->ci);
-	d->sw = d->ci.output_width;
-	d->sh = d->ci.output_height;
+	/* The part at the output's scale. */
+	uint32_t ow = d->ci.output_width, oh = d->ci.output_height;
+	uint32_t x0 = (uint32_t)((uint64_t)c.x * m / 8), y0 = (uint32_t)((uint64_t)c.y * m / 8);
+	uint32_t x1 = (uint32_t)(((uint64_t)(c.x + c.w) * m + 7) / 8),
+	         y1 = (uint32_t)(((uint64_t)(c.y + c.h) * m + 7) / 8);
+	x1 = x1 > ow ? ow : x1;
+	y1 = y1 > oh ? oh : y1;
+	d->sw = x1 > x0 ? x1 - x0 : 0;
+	d->sh = y1 > y0 ? y1 - y0 : 0;
 	if (d->sw < tw || d->sh < th)
 		fw89_jpeg_fail((j_common_ptr)&d->ci, JERR_IMAGE_TOO_BIG);
-	if (psink_init(&d->k, d->sw, d->sh, tw, th, j->o->bg, j->p->px) != 0)
-		fw89_jpeg_fail((j_common_ptr)&d->ci, JERR_OUT_OF_MEMORY);
-	d->sink = true;
-	d->row = malloc((size_t)d->sw * 4);
-	d->rgb = d->cmyk ? malloc((size_t)d->sw * 3) : d->row;
-	if (!d->row || !d->rgb)
-		fw89_jpeg_fail((j_common_ptr)&d->ci, JERR_OUT_OF_MEMORY);
+	d->native = (j->o->flags & PIC_OPEN_NATIVE) && !preview && !d->cmyk && d->sw <= 2 * tw + 16 &&
+	            d->sh <= 2 * th + 16;
+	if (d->native) {
+		d->ci.out_color_space = JCS_RGB565;
+		d->ci.dither_mode = JDITHER_NONE;
+		if (d->sw * d->sh > tw * th) {
+			uint16_t *px = realloc(j->p->px, (size_t)d->sw * d->sh * 2);
+			if (!px)
+				fw89_jpeg_fail((j_common_ptr)&d->ci, JERR_OUT_OF_MEMORY);
+			j->p->px = px;
+		}
+		j->p->w = tw = d->sw;
+		j->p->h = th = d->sh;
+	}
 	/* A multi-scan JPEG reads the whole file in jpeg_start_decompress. */
 	s->by_bytes = jpeg_has_multiple_scans(&d->ci);
 	jpeg_start_decompress(&d->ci);
 	s->by_bytes = false;
-	while (d->ci.output_scanline < d->sh) {
+	JDIMENSION xoff = x0, width = d->sw;
+	if (d->sw < ow)
+		jpeg_crop_scanline(&d->ci, &xoff, &width);
+	d->row_w = width;
+	uint32_t skip_x = x0 - xoff;
+	if (!d->native) {
+		if (psink_init(&d->k, width, d->sh, &(struct pic_rect){skip_x, 0, d->sw, d->sh}, tw, th,
+		            j->o->bg, j->p->px) != 0)
+			fw89_jpeg_fail((j_common_ptr)&d->ci, JERR_OUT_OF_MEMORY);
+		d->sink = true;
+	}
+	d->row = malloc((size_t)width * 4);
+	d->rgb = d->cmyk ? malloc((size_t)width * 3) : d->row;
+	if (!d->row || !d->rgb)
+		fw89_jpeg_fail((j_common_ptr)&d->ci, JERR_OUT_OF_MEMORY);
+	if (y0)
+		jpeg_skip_scanlines(&d->ci, y0);
+	for (d->rows = 0; d->rows < d->sh; d->rows++) {
 		JSAMPROW r = d->row;
 		if (jpeg_read_scanlines(&d->ci, &r, 1) != 1)
 			fw89_jpeg_fail((j_common_ptr)&d->ci, JERR_INPUT_EOF);
-		if (d->cmyk)
-			to_rgb(d);
-		psink_row(&d->k, d->rgb, 3);
-		if (!(d->k.y & 7) && !psrc_progress(s, (unsigned)((uint64_t)d->k.y * 1000 / d->sh))) {
+		if (d->native) {
+			memcpy(j->p->px + (size_t)d->rows * d->sw, d->row + (size_t)skip_x * 2,
+			        (size_t)d->sw * 2);
+		} else {
+			if (d->cmyk)
+				to_rgb(d);
+			psink_row(&d->k, d->rgb, 3);
+		}
+		if (!(d->rows & 7) && !psrc_progress(s, (unsigned)((uint64_t)d->rows * 1000 / d->sh))) {
 			ret = -ECANCELED;
 			goto out;
 		}
 	}
 out:
-	*peak = d->e.peak + sizeof(*d) + (d->sink ? (size_t)tw * 16 + (size_t)d->sw * 2 : 0) +
-	        (d->row ? (size_t)d->sw * (d->cmyk ? 7 : 4) : 0);
+	*peak = d->e.peak + sizeof(*d) + (d->sink ? (size_t)tw * 16 + (size_t)d->row_w * 2 : 0) +
+	        (d->row ? (size_t)d->row_w * (d->cmyk ? 7 : 4) : 0);
 	jpeg_destroy_decompress(&d->ci);
 	if (d->rgb != d->row)
 		free(d->rgb);
@@ -209,11 +257,16 @@ out:
 
 int pic_jpeg(struct pic_job *j) {
 	size_t peak = 0;
-	int ret = decode(j, false, &peak);
-	j->p->mem_peak = (uint32_t)(peak + (size_t)j->tw * j->th * 2);
-	if (ret != -EFBIG || !j->ex.thumb_len)
-		return ret;
-	/* Too large: the Exif thumbnail, into a copy no larger than itself. */
+	int ret = -EFBIG;
+	if (!(j->o->flags & PIC_OPEN_PREVIEW)) {
+		ret = decode(j, false, &peak);
+		j->p->mem_peak = (uint32_t)(peak + (size_t)j->p->w * j->p->h * 2);
+		if (ret != -EFBIG || j->crop)
+			return ret;
+	}
+	if (!j->ex.thumb_len)
+		return j->o->flags & PIC_OPEN_PREVIEW ? -ENOENT : ret;
+	/* Too large, or asked for: the Exif thumbnail, into a copy no larger than itself. */
 	struct pic_src *s = j->src;
 	s->base = j->ex.thumb_off;
 	s->size = j->ex.thumb_len;
@@ -225,6 +278,8 @@ int pic_jpeg(struct pic_job *j) {
 	if (ret != 0) {
 		j->p->w = w;
 		j->p->h = h;
+		if (j->o->flags & PIC_OPEN_PREVIEW)
+			return ret == -ECANCELED || ret == -EIO ? ret : -ENOENT;
 		return ret == -ECANCELED || ret == -EIO ? ret : -EFBIG;
 	}
 	j->p->info.flags |= PIC_F_PREVIEW;

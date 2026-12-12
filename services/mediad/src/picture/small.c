@@ -22,7 +22,8 @@ int pic_wbmp(struct pic_job *j) {
 	}
 	uint8_t *bits = malloc(n), *rgb = malloc((size_t)w * 3);
 	struct pic_sink k;
-	int ret = !bits || !rgb ? -ENOMEM : psink_init(&k, w, h, j->tw, j->th, j->o->bg, j->p->px);
+	int ret = !bits || !rgb ? -ENOMEM
+	                        : psink_init(&k, w, h, j->crop, j->tw, j->th, j->o->bg, j->p->px);
 	for (uint32_t y = 0; !ret && y < h; y++) {
 		if (psrc_read(s, bits, n) != n) {
 			ret = psrc_error(s, -EBADMSG);

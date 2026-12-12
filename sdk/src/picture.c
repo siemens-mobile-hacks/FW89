@@ -10,7 +10,9 @@
 
 _Static_assert(
         (int)FW89_PICTURE_ICO == (int)PIC_ICO && FW89_PICTURE_UNSUPPORTED == PIC_F_UNSUPPORTED &&
-                FW89_PICTURE_ANIMATED == PIC_F_ANIMATED && FW89_PICTURE_PREVIEW == PIC_F_PREVIEW,
+                FW89_PICTURE_ANIMATED == PIC_F_ANIMATED && FW89_PICTURE_PREVIEW == PIC_F_PREVIEW &&
+                FW89_PICTURE_OPEN_PREVIEW == PIC_OPEN_PREVIEW &&
+                FW89_PICTURE_OPEN_NATIVE == PIC_OPEN_NATIVE,
         "fw89/picture.h follows mediad/picture.h");
 
 struct wrap {
@@ -67,7 +69,9 @@ static int wrap_open(const char *path, const void *data, size_t len,
 	        .max_h = o->max_h,
 	        .bg = o->bg,
 	        .progress = o->progress,
-	        .ctx = o->ctx};
+	        .ctx = o->ctx,
+	        .crop = {o->crop.x, o->crop.y, o->crop.w, o->crop.h},
+	        .flags = o->flags};
 	struct wrap *w = calloc(1, sizeof(*w));
 	*out = NULL;
 	if (!w)

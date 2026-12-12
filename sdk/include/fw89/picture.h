@@ -64,7 +64,20 @@ struct fw89_picture_opts {
 	/* Called on the decoding thread with how far it is, 0-1000; false cancels. May be NULL. */
 	bool (*progress)(void *ctx, unsigned permille);
 	void *ctx;
+	/* 0.32: only this part of the picture, in its own pixels (before an Exif turn); w or h 0:
+	   all of it. The copy fits the part into the box; info stays the whole picture's. */
+	struct {
+		uint32_t x, y, w, h;
+	} crop;
+	uint32_t flags; /* 0.32: FW89_PICTURE_OPEN_* */
 };
+
+/* fw89_picture_opts.flags (0.32). PREVIEW: only a JPEG's Exif thumbnail (a camera's photo has
+   one), at once, into a copy no larger than itself and the box; -ENOENT without one. NATIVE: a
+   JPEG's copy at the decoder's own scale (1/8 to 8/8), the smallest that covers the box, up to
+   about twice its size: faster, with no second scaling. */
+#define FW89_PICTURE_OPEN_PREVIEW 0x01
+#define FW89_PICTURE_OPEN_NATIVE  0x02
 
 struct fw89_picture {
 	struct fw89_picture_info info;

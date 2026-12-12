@@ -75,7 +75,19 @@ struct pic_opts {
 	   cancels (-ECANCELED). May be NULL. */
 	bool (*progress)(void *ctx, unsigned permille);
 	void *ctx;
+	/* Only this part of the picture, in its own pixels (before an Exif turn); w or h 0: all of
+	   it. The copy fits the part into the box; pic.info stays the whole picture's. */
+	struct {
+		uint32_t x, y, w, h;
+	} crop;
+	uint32_t flags; /* PIC_OPEN_* */
 };
+
+/* pic_opts.flags. PREVIEW: only a JPEG's Exif thumbnail, into a copy no larger than itself and
+   the box; -ENOENT for a picture without one. NATIVE: a JPEG's copy at the decoder's own M/8
+   scale, the smallest that covers the box (up to twice the box), so no second scaling. */
+#define PIC_OPEN_PREVIEW 0x01
+#define PIC_OPEN_NATIVE  0x02
 
 struct pic {
 	struct pic_info info;
