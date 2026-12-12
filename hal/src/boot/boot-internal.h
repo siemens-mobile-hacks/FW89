@@ -22,6 +22,8 @@ HAL_RAMFUNC void hal_boot_clock_208(void);
    208 MHz one). RAM boot then sets the flash windows. */
 HAL_RAMFUNC void hal_boot_sdram_self_refresh(bool enter);
 HAL_RAMFUNC void hal_boot_ebu_ram(void);
+/* The restart's flash windows and RF_CLK (hal_scu_reset(), doc/hw/watchdog.md fact 29). */
+HAL_RAMFUNC void hal_boot_ebu_restart(void);
 #ifdef FW89_RAMBOOT
 /*
  * The image's page CRCs (imgcheck.c): 'a' at the loader's clock, USART0 as the loader left it;

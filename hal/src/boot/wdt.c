@@ -45,19 +45,6 @@ bool hal_scu_wdt_disable(void) {
 	return (SCU_WDT_SR & SCU_WDT_SR_WDTDS) != 0;
 }
 
-void hal_scu_reset(void) {
-	(void)hal_irq_save();
-	uint32_t con0 = SCU_WDTCON0;
-	uint32_t rel_pw = con0 & (SCU_WDTCON0_WDTREL | SCU_WDTCON0_WDTPW);
-
-	scu_wdt_password(rel_pw | (con0 & SCU_WDTCON0_ENDINIT));
-	scu_wdt_modify(rel_pw, false);
-	SCU_BOOT_FLAG = 0;
-	SCU_RST_CON = 0;
-	for (;;)
-		;
-}
-
 /*
  * The watchdog state is used from hal_boot_early() on, before .bss is cleared and while SDRAM is
  * not set up yet, so it lives in SRAM and hal_pmic_wdt_start() initialises it.
@@ -69,6 +56,90 @@ static bool stopped HAL_SRAM_NOINIT;
 
 /* Software-controlled output with bit 11 set, as the stock firmware drives it (fact 14). */
 #define WADOG_PIN_OUT (GPIO_PS_MANUAL | GPIO_DIR_OUT | BIT(11))
+
+static void toggle(uint32_t now);
+
+/* --- The stock's restart (watchdog.md facts 24-31) ----------------------------------------- */
+
+/* Fact 31: the stock's restart record in SRAM (0x81000 on PMB8876 revisions above 0x10). */
+#define RECORD_SRAM     0x00080000u
+#define RECORD_SRAM_NEW 0x00081000u
+#define RECORD_BYTES    7u
+
+static void wadog_wait_min(void) {
+	while (hal_stm_us() - wadog_last_us < HAL_PMIC_WDT_MIN_US)
+		;
+}
+
+/* Fact 28: the pin ends low, its last edge at least the window's minimum before the reset. */
+static void wadog_hand_over(void) {
+	if (hal_stm_us() - wadog_last_us >= HAL_PMIC_WDT_MIN_US)
+		toggle(hal_stm_us());
+	wadog_wait_min();
+	if (GPIO_PIN(FW89_GPIO_PM_WADOG) & GPIO_DATA) {
+		toggle(hal_stm_us());
+		wadog_wait_min();
+	}
+	stopped = true;
+}
+
+/*
+ * Fact 27's cache and MMU steps, then facts 29-30 and 24. Runs from SRAM: the flash timing and
+ * the EBU clock change under it, and the MMU maps everything one to one (pmb887x_mmu.c).
+ */
+static HAL_RAMFUNC __attribute__((noreturn)) void reset_from_sram(void) {
+	uint32_t sctlr;
+
+	__asm__ volatile("1: mrc p15, 0, APSR_nzcv, c7, c14, 3\n"
+	                 "   bne 1b\n"
+	                 "   mov %0, #0\n"
+	                 "   mcr p15, 0, %0, c7, c10, 4\n"
+	                 "   mrc p15, 0, %0, c1, c0, 0\n"
+	                 "   bic %0, %0, #0x4\n"
+	                 "   mcr p15, 0, %0, c1, c0, 0\n"
+	                 "   bic %0, %0, #0x1000\n"
+	                 "   mcr p15, 0, %0, c1, c0, 0\n"
+	                 "   bic %0, %0, #0x1\n"
+	                 "   mcr p15, 0, %0, c1, c0, 0\n"
+	                 : "=&r"(sctlr)
+	                 :
+	                 : "cc", "memory");
+
+	for (unsigned i = 0; i < RECORD_BYTES; i++) {
+		((volatile uint8_t *)RECORD_SRAM)[i] = 0;
+		((volatile uint8_t *)RECORD_SRAM_NEW)[i] = 0;
+	}
+
+	hal_boot_ebu_restart();
+
+	CGU_CON1 = 0;
+	CGU_CON2 = 0;
+	CGU_CON3 = 0;
+
+	uint32_t con0 = SCU_WDTCON0;
+	uint32_t rel_pw = con0 & (SCU_WDTCON0_WDTREL | SCU_WDTCON0_WDTPW);
+
+	SCU_WDTCON0 = rel_pw | (con0 & SCU_WDTCON0_ENDINIT) | SCU_WDTCON0_WDTHPW1 |
+	              (SCU_WDTCON1 & (SCU_WDTCON1_WDTIR | SCU_WDTCON1_WDTDR));
+	SCU_WDTCON0 = rel_pw | SCU_WDTCON0_WDTHPW1 | SCU_WDTCON0_WDTLCK;
+	SCU_BOOT_FLAG = 0;
+	SCU_RST_CON = 0;
+	for (;;)
+		;
+}
+
+void hal_scu_reset(void) {
+	__asm__ volatile("mrs r0, cpsr\n"
+	                 "orr r0, r0, #0xC0\n"
+	                 "msr cpsr_c, r0\n"
+	                 :
+	                 :
+	                 : "r0", "memory");
+	for (unsigned n = 0; n < VIC_IRQ_COUNT; n++)
+		VIC_CON(n) = 0;
+	wadog_hand_over();
+	reset_from_sram();
+}
 
 void hal_pmic_wdt_start(void) {
 	GPIO_CLC = (1 << MOD_CLC_RMC_SHIFT) | MOD_CLC_EDIS;

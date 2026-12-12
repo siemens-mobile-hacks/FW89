@@ -11,6 +11,7 @@
 #include <hal/os.h>
 #include <hal/pmic.h>
 #include <hal/wdt.h>
+#include <platform/console.h>
 #include <platform/display.h>
 #include <platform/dsp.h>
 #include <platform/pmic.h>
@@ -19,6 +20,7 @@
 #include "eelite.h"
 
 #define CALIBRATION_BLOCK 67u
+#define RESTART_DRAIN_MS  500u
 
 static struct power_calibration cal;
 static bool initialized;
@@ -90,10 +92,13 @@ void power_off(void) {
 	hal_pmic_wdt_force_off(ret == 0);
 }
 
+/* The stock's restart sends the DSP nothing; the reset stops it (doc/hw/watchdog.md fact 27). */
 void power_restart(void) {
-	hal_log(HAL_LOG_INFO, "power: restart");
 	dsp_pcm_shutdown();
-	dsp_power_down();
 	display_backlight_set(0);
+	hal_log(HAL_LOG_INFO,
+	        "power: restart: SCU reset as the stock's (PM_WADOG low >= 450 ms, caches and MMU off, "
+	        "flash async, clocks on the oscillator)");
+	platform_console_drain(RESTART_DRAIN_MS);
 	hal_scu_reset();
 }
