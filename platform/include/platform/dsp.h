@@ -105,6 +105,18 @@ int dsp_irq_reply(enum dsp_pipe pipe);
 void dsp_xram_claim(void);
 void dsp_xram_release(void);
 
+/*
+ * Stock DSP work that uses the shared words FW89's own DSP code stages its data in (0x380-0x55F:
+ * the packet channel's records, doc/hw/gsm-l1-dsp.md facts 38 and 41, doc/hw/dsp-memory-map.md
+ * fact 28). Claimed by its owner from any context before it writes there; from then on FW89's
+ * DSP code sends no more commands that use the words, and its frames go to the ARM's decoders.
+ * The owner writes the words only once dsp_staging_busy() is false (a command sent before the
+ * claim is still running otherwise). Claims count.
+ */
+void dsp_staging_claim(void);
+void dsp_staging_release(void);
+bool dsp_staging_busy(void);
+
 /* Debug access to the DSP's memories (READ_DSP, READ_PROG, WRITE_DSP): D-space or P-space words. */
 int dsp_mem_read(bool prog, uint16_t address, uint16_t *out, size_t n);
 int dsp_mem_write(uint16_t address, const uint16_t *in, size_t n);

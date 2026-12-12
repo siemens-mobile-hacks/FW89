@@ -352,6 +352,7 @@ void l1_sched_frame(void) {
 		l1_sched_apply(&m);
 	if (l1.have_fn)
 		l1.fn++;
+	l1_pdch_frame_any();
 
 	switch (l1.mode) {
 		case L1_MODE_OFF:

@@ -29,6 +29,7 @@
 
 #include <hal/dsp.h>
 #include <hal/tpu.h>
+#include <platform/dsp.h>
 
 #include "l1_internal.h"
 
@@ -50,19 +51,44 @@ enum l1_pdch_phase {
 	PHASE_BACK,    /* BB_OFF sent: the frame goes back onto timeslot 0 */
 };
 
-/* No XRAM claim: the packet mode leaves FW89's decoders' and MIDI's ranges alone
- * (doc/hw/dsp-memory-map.md fact 27). */
+/* No XRAM claim: the packet mode leaves FW89's decoders' and MIDI's XRAM alone
+ * (doc/hw/dsp-memory-map.md fact 27). Its records are in the shared words FW89's DSP code stages
+ * in, though (fact 28): those are claimed from before the PDCH command's words are written until
+ * the DSP has taken the BB_OFF. Not in l1, which the start clears. */
+static bool staging_claimed;
+static bool staging_release_due; /* the reset sent a BB_OFF: released once the DSP took it */
 static bool moved; /* the TPU frame runs on the timeslot */
 static struct {
 	bool on; /* a channel asked for while the frame goes back: it starts after */
 	uint8_t tn, tsc, ul;
 } again;
 
+static void pdch_staging(bool claim) {
+	staging_release_due = false;
+	if (claim == staging_claimed)
+		return;
+	staging_claimed = claim;
+	if (claim)
+		dsp_staging_claim();
+	else
+		dsp_staging_release();
+}
+
+void l1_pdch_staging_release(void) {
+	pdch_staging(false);
+}
+
 /* Off, with nothing received or pending (l1_sched.c at the start and back in idle). A DSP still
  * in the mode is stopped as the stock does (BB_OFF). */
 void l1_pdch_reset(void) {
-	if (l1.pdch_phase == PHASE_ON || l1.pdch_phase == PHASE_RELEASE)
+	bool bb_off = l1.pdch_phase == PHASE_ON || l1.pdch_phase == PHASE_RELEASE;
+
+	if (bb_off)
 		(void)l1_dsp_send(L1_CMD_BB_OFF, NULL, 0);
+	if (bb_off && staging_claimed)
+		staging_release_due = true;
+	else
+		pdch_staging(false);
 	if (moved) {
 		hal_tpu_frame_ticks(HAL_TPU_FRAME_TICKS + TS_TICKS * (8u - l1.pdch_tn));
 		l1.fn++;
@@ -144,6 +170,12 @@ static void start(void) {
 	if (!l1_pdch_block_start(first))
 		return;
 	if (!l1.dsp_ready || l1_dsp_pending()) {
+		l1.pdch_stat.arm_setup++;
+		return;
+	}
+	/* A FLAC command sent before the claim may still write the words: the next block start. */
+	pdch_staging(true);
+	if (dsp_staging_busy()) {
 		l1.pdch_stat.arm_setup++;
 		return;
 	}
@@ -293,6 +325,11 @@ static bool uplink_busy(void) {
  * block still waiting goes: the final PACKET DOWNLINK ACK/NACK, asked for just before the upper
  * layers let the channel go), then BB_OFF.
  */
+void l1_pdch_frame_any(void) {
+	if (staging_release_due && !l1_dsp_pending())
+		pdch_staging(false);
+}
+
 void l1_pdch_frame_start(void) {
 	if (l1.pdch_phase == PHASE_OFF)
 		return;

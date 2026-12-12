@@ -86,6 +86,11 @@ int dsp_pipe_command(enum dsp_pipe pipe, uint16_t id, const uint16_t *params, si
 /* The number of dsp_xram_claim() calls since boot; *claimed: one is held now. */
 uint32_t dsp_xram_epoch(bool *claimed);
 
+/* Around each command of FW89's DSP code that uses the staging words, from writing them to
+ * reading the reply: false (nothing to leave) while dsp_staging_claim() holds them. */
+bool dsp_staging_enter(void);
+void dsp_staging_leave(void);
+
 /* FW89's DSP FLAC decoder (flac.c): set-up once the DSP runs (-ENOTSUP when the personality
  * doesn't take FW89 code), and loading its code after each boot or reset; the latter with the
  * power lock held. */

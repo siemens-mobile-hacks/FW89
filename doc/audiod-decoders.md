@@ -238,7 +238,10 @@ On the phone, `services/audiod/src/out_dsp.c` plugs in `dsp_flac_decode()` from
 - the frame goes to a window at D:1C00 with WRITE_DSP, staged through shared RAM;
 - FLAC_FRAME (53) sets it up;
 - FLAC_RUN (54) takes the frame's next words into the window and decodes up to 128 samples per
-  command into shared RAM, plus a subframe's warm-up samples.
+  command into shared RAM, plus a subframe's warm-up samples. The ARM sends next words only
+  once fewer than 0x1E0 are unread, and only then does the DSP move the unread words down to the
+  window's start: the move is part of the command, and a command's DSP time holds off the stock
+  player's interrupts (doc/hw/dsp-boot.md fact 16).
 
 The commands go on pipe 1 (`DSP_PIPE_CONFIG`), apart from the GSM layer 1's (below).
 
@@ -278,10 +281,10 @@ decodes.
 
 | Resource | Used | Of |
 |---|---|---|
-| P-RAM | P:1A5E–1E1C, 959 words | 1378 from P:1A5E (419 left) |
+| P-RAM | P:1A5E–1E21, 964 words | 1378 from P:1A5E (414 left) |
 | Routes | IDs 53 and 54 (P:1FE4–1FE7) | 53–66 |
 | XRAM | first channel D:0A00–1BFF, frame window 1C00–2A5F, variables and tables 3800–38FF, LPC coefficients and history 3840–3A7F | free with layer 1 camped (doc/hw/dsp-memory-map.md facts 24, 25); not during a call (fact 26) |
-| Shared RAM | 0x380–0x55F: one slice's PCM (2 × 160 words), or the WRITE_DSP/WRITE_PROG staging (0x1E0 words) between slices | below layer 1's words from 0x56A |
+| Shared RAM | 0x380–0x55F: one slice's PCM (2 × 160 words), or the WRITE_DSP/WRITE_PROG staging (0x1E0 words) between slices | below layer 1's words from 0x56A; the packet channel's records lie inside and it claims them (doc/hw/dsp-memory-map.md fact 28) |
 | DSP interrupt line | 2 (TOMCU2) | |
 
 **DSP instructions per sample** (per channel). These come from Teakra's interpreter, run one
@@ -403,23 +406,31 @@ collisions, all found on the EL71 emulator:
 - **Shared RAM.** IN was 0x200 words from 0x380, over layer 1's PDCH timeslot words
   (0x56A–0x56D) and its AFC word (0x57A) (doc/hw/gsm-l1-dsp.md facts 18, 23). It is now 0x1E0
   words, ending at 0x55F; a once-a-second dump of 0x380–0x57F on a camped phone showed no other
-  word changing.
+  word changing. *2026-12-12:* the packet channel does write there: its downlink records
+  (0x3B2 on) and buffer offsets (0x42A–0x431) (doc/hw/dsp-memory-map.md fact 28). It claims the
+  words (`dsp_staging_claim()`, `platform/gsm-l1/l1_pdch.c`) from before it writes them until the
+  DSP has taken its BB_OFF, and starts at a later block while a FLAC command is still running;
+  FLAC sends no command that uses them while they are claimed and leaves the frame to dr_flac.
 - **XRAM.** Layer 1's DSP code writes D:0001–099A, D:2A6B–2B5C and D:2FFB–30E2, inside the old
   first-channel buffer and frame (doc/hw/dsp-memory-map.md facts 24, 25; `fw89 dsp-mem` probes
   while scanning, camped, on GPRS and on an SDCCH). P-RAM was untouched (`fw89 dsp-mem
   flac-code`). The free range D:09A0–2A5F holds CH0 (D:0A00–1BFF) and a frame window
   (D:1C00–2A5F, 3676 words) but not a whole 19,192-byte frame, so the frame is streamed: FLAC_FRAME
-  takes the first window's worth, and each FLAC_RUN moves the unread words down and appends the
-  next words sent (the protocol is in `dsp/flac/flac.asm`'s header). FLAC keeps nothing in XRAM
-  from one frame to the next.
+  takes the first window's worth, and a FLAC_RUN that brings next words moves the unread words
+  down and appends them (the protocol is in `dsp/flac/flac.asm`'s header). FLAC keeps nothing in
+  XRAM from one frame to the next. *2026-12-12:* at first every FLAC_RUN moved the unread words,
+  up to 3,600 of them, also when it brought none; the longer commands held off the stock player
+  so long that on the headset's 32 kHz stereo graph it repeated 72-sample chunks for as long as
+  FLAC decoded (the audiod and player checks of 2026-12-12, correlation 0.79 and -0.10). The ARM
+  now sends words only once fewer than 0x1E0 are unread, and the DSP moves only then.
 - **Traffic channels.** During a call the stock code also writes D:12F4–1313, 1398–14D3,
   18C4–1963, 29AB–2A5F and 3A6B–3AC8 (fact 26), and no range big enough is free in every mode.
   So layer 1 claims the XRAM (`dsp_xram_claim()`, `platform/gsm-l1/l1_tch.c`) from before its
   TCH_26 until the channel ends; meanwhile `dsp_flac_decode()` refuses frames, and a frame during
   which a claim came is refused after the fact. The backend decodes refused frames with dr_flac
   over the same buffer, so no DSP output reaches audiod while a call can touch the XRAM. The
-  packet channel's mode (`platform/gsm-l1/l1_pdch.c`, from its PDCH command to its BB_OFF) claims
-  it the same way; which words that mode writes is not measured.
+  packet channel leaves the XRAM alone (doc/hw/dsp-memory-map.md fact 27) but claims the shared
+  staging words (above).
 
 Tested on the EL71 emulator (`test/emu/flac_dsp_test.py`, layer 1 camped): every fixture's PCM
 hash equals the host's dr_flac, no frame refused, the sine has no dropout. A playback of the sine

@@ -12,7 +12,9 @@
  * One frame at a time (flac.lock), with a power hold.
  *
  * A frame the DSP refuses (-ENOTSUP) or finds broken (-EBADMSG) goes to the ARM decoder; any other
- * error turns the DSP decoder off until the next boot of the DSP.
+ * error turns the DSP decoder off until the next boot of the DSP. So does a frame met by a claim
+ * of the staging words (dsp_staging_claim(): the packet channel), and a load the claim holds off
+ * is done before the next frame after it.
  *
  * Serial lines (log):
  *   dsp: flac code loaded, <words> words at P:<address>
@@ -32,7 +34,9 @@
 /* Shared RAM between the boot records and the PCM buffer (doc/hw/dsp-memory-map.md facts 13-17):
  * OUT (one slice's PCM) and IN (staging for WRITE_DSP and WRITE_PROG) share it, as a slice's PCM
  * is read before the next frame is staged. Both end below layer 1's PDCH timeslot words
- * (doc/hw/gsm-l1-dsp.md facts 18, 23). */
+ * (doc/hw/gsm-l1-dsp.md facts 18, 23), but the packet channel's records lie inside (facts 38, 41;
+ * doc/hw/dsp-memory-map.md fact 28): each command that uses them runs between
+ * dsp_staging_enter() and dsp_staging_leave(). */
 #define OUT         (FW89_DSP_FLAC_OUT - HAL_DSP_SHARED_DSP)
 #define OUT_WORDS   (2u * (FW89_DSP_FLAC_BUDGET_MAX + 32u))
 #define IN          OUT
@@ -47,12 +51,12 @@ _Static_assert(OUT + OUT_WORDS <= DSP_PCM_BUFFER, "a slice's PCM ends before the
 _Static_assert(IN + IN_WORDS <= L1_WORDS, "IN ends before layer 1's words");
 _Static_assert(OUT + OUT_WORDS <= L1_WORDS, "OUT ends before layer 1's words");
 _Static_assert(WINDOW >= 4u * IN_WORDS, "a slice reads far less than the window holds");
-
 enum { RUN_MORE, RUN_DONE, RUN_ERROR };
 
 static struct {
 	bool init;
 	bool loaded;
+	bool load_held; /* the staging words were claimed when the code was to be loaded */
 	hal_mutex_t lock;
 	hal_sem_t done;
 	uint16_t words[IN_WORDS];
@@ -86,9 +90,12 @@ static int write_prog(uint16_t address, const uint16_t *data, size_t n) {
 		size_t chunk = n - done < IN_WORDS ? n - done : IN_WORDS;
 		const uint16_t params[] = {IN, (uint16_t)(address + done), (uint16_t)chunk};
 
+		if (!dsp_staging_enter())
+			return -EBUSY;
 		hal_dsp_shared_write(IN, data + done, chunk);
 		int ret = dsp_pipe_command(
 		        DSP_PIPE_CONFIG, DSP_CMD_WRITE_PROG, params, 3, NULL, 0, NULL);
+		dsp_staging_leave();
 		if (ret < 0)
 			return ret;
 		done += chunk;
@@ -103,6 +110,7 @@ void dsp_flac_load(void) {
 	if (!flac.init)
 		return;
 	flac.loaded = false;
+	flac.load_held = false;
 	/* Code first, routes last: no route points at code that isn't there yet. */
 	for (int routes = 0; routes < 2 && ret == 0; routes++) {
 		for (size_t i = 0; i < FW89_DSP_FLAC_RECORDS && ret == 0; i++) {
@@ -113,6 +121,10 @@ void dsp_flac_load(void) {
 			ret = write_prog(r->address, r->data, r->words);
 			words += r->words;
 		}
+	}
+	if (ret == -EBUSY) {
+		flac.load_held = true;
+		return;
 	}
 	if (ret < 0) {
 		hal_log(HAL_LOG_WARN, "dsp: flac code not loaded (%d)", ret);
@@ -151,7 +163,7 @@ long dsp_flac_check_code(void) {
 }
 
 bool dsp_flac_available(void) {
-	return flac.init && flac.loaded;
+	return flac.init && (flac.loaded || flac.load_held);
 }
 
 /* Frame words [at, at + n) as big-endian words into shared IN. */
@@ -172,9 +184,12 @@ static int send_frame(const struct dsp_flac_frame *f, uint32_t *sent) {
 	for (uint32_t at = 0; at < first;) {
 		uint32_t n = first - at < IN_WORDS ? first - at : IN_WORDS;
 
+		if (!dsp_staging_enter())
+			return -ENOTSUP;
 		stage(f, at, n);
 		const uint16_t params[] = {IN, (uint16_t)(FW89_DSP_FLAC_FRAME + at), (uint16_t)n};
 		int ret = dsp_pipe_command(DSP_PIPE_CONFIG, DSP_CMD_WRITE_DSP, params, 3, NULL, 0, NULL);
+		dsp_staging_leave();
 		if (ret < 0)
 			return ret;
 		at += n;
@@ -186,19 +201,21 @@ static int send_frame(const struct dsp_flac_frame *f, uint32_t *sent) {
 	return ret == -EIO ? -ENOTSUP : ret; /* rejected: a channel assignment it doesn't take */
 }
 
-/* Each FLAC_RUN tops the window up with the next words, as many as fit and IN holds. */
+/* A FLAC_RUN tops the window up with the next words (up to IN_WORDS) once fewer than IN_WORDS,
+ * more than a slice reads, are unread: the DSP moves the unread words down before it appends, and
+ * a short move keeps the command short (doc/hw/dsp-boot.md fact 16). */
 static long run(const struct dsp_flac_frame *f, int16_t *pcm, uint32_t sent) {
 	uint32_t total = (f->len + 1u) / 2u, unread = sent, got = 0;
 
 	for (;;) {
-		uint32_t n = total - sent, room = WINDOW - unread;
+		uint32_t n = unread < IN_WORDS ? total - sent : 0;
 		uint16_t reply[3];
 		uint64_t t0 = hal_time_us();
 
-		if (n > room)
-			n = room;
 		if (n > IN_WORDS)
 			n = IN_WORDS;
+		if (!dsp_staging_enter())
+			return -ENOTSUP;
 		if (n)
 			stage(f, sent, n);
 		sent += n;
@@ -213,14 +230,16 @@ static long run(const struct dsp_flac_frame *f, int16_t *pcm, uint32_t sent) {
 		flac.stats.wait_us += us;
 		if (us > flac.stats.max_slice_us)
 			flac.stats.max_slice_us = us;
+		if (ret == 0 && reply[0] == RUN_ERROR)
+			ret = -EBADMSG;
+		else if (ret == 0 && (reply[0] > RUN_ERROR || got + reply[1] > f->blocksize))
+			ret = -EIO;
+		if (ret == 0)
+			hal_dsp_shared_read(OUT, (uint16_t *)(void *)(pcm + got * f->channels),
+			        (size_t)reply[1] * f->channels);
+		dsp_staging_leave();
 		if (ret < 0)
 			return ret;
-		if (reply[0] == RUN_ERROR)
-			return -EBADMSG;
-		if (reply[0] > RUN_ERROR || got + reply[1] > f->blocksize)
-			return -EIO;
-		hal_dsp_shared_read(OUT, (uint16_t *)(void *)(pcm + got * f->channels),
-		        (size_t)reply[1] * f->channels);
 		got += reply[1];
 		/* the reader may stand a word past the frame's end */
 		unread = (int16_t)reply[2] > 0 ? reply[2] : 0;
@@ -249,8 +268,10 @@ long dsp_flac_decode(const struct dsp_flac_frame *f, int16_t *pcm) {
 
 	ret = claimed ? -ENOTSUP : dsp_power_hold();
 	if (ret == 0) {
+		if (!flac.loaded && flac.load_held)
+			dsp_flac_load();
 		if (!flac.loaded)
-			ret = -ENODEV;
+			ret = flac.load_held ? -ENOTSUP : -ENODEV;
 		else if ((ret = send_frame(f, &sent)) == 0)
 			ret = run(f, pcm, sent);
 		dsp_power_release();

@@ -10,7 +10,8 @@ First instance, DSP decoders on:
   - boot: "dsp: flac code loaded" and "audiod: dsp decoders flac-dsp";
   - hashes: every fixture through `fw89 decode` with --backend flac-dsp and with dr_flac, and
     without --backend (the registry's choice: flac-dsp up to 16 bits, dr_flac above), equal to
-    the host's; flac-dsp must refuse no frame of a 16-bit stream;
+    the host's; flac-dsp must refuse no frame of a 16-bit stream but while layer 1's packet
+    channel runs (it claims FLAC's staging words; its serial lines tell);
   - time: `fw89 decode --time` of a 44.1 kHz stereo stream with each backend (the emulator's
     host-clocked wall time);
   - sine: played with flac-dsp, then with dr_flac (the capture holds only what the DSP plays,
@@ -202,6 +203,16 @@ class Phone:
 
 # --- Checks -----------------------------------------------------------------------------------
 
+def packet_channel_during(text, command):
+    """Whether layer 1's packet channel ran while COMMAND (the last one sent) ran: it claims FLAC's
+    staging words then, and FLAC leaves frames to dr_flac (doc/audiod-decoders.md)."""
+    at = text.rfind(command)
+    before, during = text[:at], text[at:]
+    end = during.find('\ndecode: ')
+    during = during[:end] if end >= 0 else during
+    return 'gprs pdch tn' in during or before.rfind('gprs pdch tn') > before.rfind('gprs pdch off')
+
+
 def check_hashes(ph, ref, backends, failures, label):
     rows = []
     for name, r in ref.items():
@@ -225,7 +236,12 @@ def check_hashes(ph, ref, backends, failures, label):
             if backend is None and label == 'off' and d['backend'] != 'dr_flac':
                 failures.append(f'{tag}: backend {d["backend"]} with dsp_decoders = 0')
             if d['backend'] == 'flac-dsp' and d['dsp_refused']:
-                failures.append(f'{tag}: {d["dsp_refused"]} frames refused by the DSP')
+                cmd = f'fw89 decode /data/flac/{name}' + (f' --backend {backend}' if backend else '')
+                if packet_channel_during(ph.text(), cmd):
+                    rows.append((name, backend or 'default', f'{d["dsp_refused"]} frames refused '
+                                 'while the packet channel ran (dr_flac decoded them)'))
+                else:
+                    failures.append(f'{tag}: {d["dsp_refused"]} frames refused by the DSP')
             seconds = r['frames'] / r['rate']
             margin = seconds * 1e6 / d['dsp_run_us'] if d['dsp_run_us'] else 0
             rows.append((name, backend or 'default',

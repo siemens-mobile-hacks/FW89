@@ -455,6 +455,7 @@ bool l1_tch_frame_step(unsigned int bank);
 void l1_tch_release(void); /* DM_REL_REQ */
 void l1_tch_off(void);    /* the camp ends */
 void l1_tch_xram_release(void); /* layer 1 stops */
+void l1_pdch_staging_release(void); /* layer 1 stops */
 
 /* l1_sched_camp.c: camped on the cell. */
 void l1_camp(void);
@@ -480,6 +481,8 @@ void l1_pdch_frame_step(uint32_t next);
 /* At the frame start: the DSP's mode started and ended, the block it decoded last, the uplink
  * record of the block two frames on, and the confirmation of the block sent. */
 void l1_pdch_frame_start(void);
+/* At every frame interrupt, in every mode: the staging words given back once a BB_OFF is taken. */
+void l1_pdch_frame_any(void);
 /* Whether the packet channel holds the DSP (its mode starting, on or ending): no other receive. */
 bool l1_pdch_busy(void);
 /* Whether the TPU frame runs on the channel's timeslot; then l1_pdch_window() is the mid-frame

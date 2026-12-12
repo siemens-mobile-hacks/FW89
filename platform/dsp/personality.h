@@ -40,8 +40,10 @@ struct dsp_personality {
 	size_t n_graphs;
 	struct dsp_jtab after_mic; /* one DCONF_JTAB after DSET_MIC_MODE, sent as is */
 	unsigned int volume;       /* the stock player's starting step */
-	/* FW89's own DSP code (dsp/flac) may be loaded: P-RAM from P:1A5E, XRAM D:0080-3A7F and
-	 * shared RAM 0x380-0x6BF are free while the stock code plays (doc/hw/dsp-memory-map.md). */
+	/* FW89's own DSP code (dsp/flac) may be loaded: P-RAM from P:1A5E, XRAM D:0A00-2A5F and
+	 * D:3800-3A7F and shared RAM 0x380-0x55F are free while the stock code plays, but for a
+	 * traffic channel's XRAM and the packet channel's shared words (doc/hw/dsp-memory-map.md
+	 * facts 25-28). */
 	bool fw89_code;
 	/* The MIDI synth's graph, sent for both outputs, and its channel count (doc/hw/dsp-midi.md
 	 * facts 5-6). */

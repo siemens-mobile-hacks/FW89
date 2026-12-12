@@ -270,6 +270,44 @@ uint32_t dsp_xram_epoch(bool *claimed) {
 	return epoch;
 }
 
+static struct {
+	volatile unsigned int claims;
+	volatile bool inside; /* a command of FW89's DSP code that uses the area is in flight */
+} staging;
+
+void dsp_staging_claim(void) {
+	hal_irqstate_t s = hal_irq_save();
+
+	staging.claims++;
+	hal_irq_restore(s);
+}
+
+void dsp_staging_release(void) {
+	hal_irqstate_t s = hal_irq_save();
+
+	if (staging.claims > 0)
+		staging.claims--;
+	hal_irq_restore(s);
+}
+
+bool dsp_staging_busy(void) {
+	return staging.inside;
+}
+
+bool dsp_staging_enter(void) {
+	hal_irqstate_t s = hal_irq_save();
+	bool ok = staging.claims == 0;
+
+	if (ok)
+		staging.inside = true;
+	hal_irq_restore(s);
+	return ok;
+}
+
+void dsp_staging_leave(void) {
+	staging.inside = false;
+}
+
 /* Debug access to the DSP's memories through STAGING, on the configuration pipe. */
 #define MEM_CHUNK 0x80u
 
