@@ -64,10 +64,15 @@ def menu_digit(app):
 
 SETTINGS_DIGIT = menu_digit('settings')
 # From the home screen to every change of CHANGED, through the screens (rows as in
-# apps/settings; Up and Down skip section rows).
-SCRIPT_SOUND = ['center', SETTINGS_DIGIT, 'center', 'left', 'left', 'left', 'left', 'left', 'down',
-                'right', 'right', 'down', 'center', 'down', 'center', 'down', 'center',
-                'soft_right', 'down', 'center', 'soft_right']
+# apps/settings; Up and Down skip section rows). Settings comes back on the screen the walk left it
+# on (D20 amended 2026-12-11), its list with About, the last row, in focus: Down wraps to Sound.
+SCRIPT_OPEN_SOUND = ['center', SETTINGS_DIGIT, 'down', 'center']
+SCRIPT_SOUND = ['left', 'left', 'left', 'left', 'left',  # Media 9 -> 4
+                'down', 'right', 'right',  # Tones 8 -> 10
+                'down', 'center',  # Key clicks on
+                'down', 'center', 'down', 'center', 'soft_right',  # Equalizer: Bass
+                'down', 'center',  # Pause on unplug off
+                'soft_right']
 SCRIPT_DISPLAY = ['down', 'center', 'left', 'left', 'down', 'center', 'down', 'down', 'center',
                   'soft_right', 'soft_right']
 SCRIPT_TIME = ['down', 'center', 'down', 'down', 'center', 'down'] + ['right'] * 6 + ['soft_right']
@@ -250,7 +255,12 @@ def check(a, base):
         level_default = beep_db(phone, rundir, failures, 'default volume')
 
         if not setup_ui(phone, failures, 'script') or not keys(
-                phone, SCRIPT_SOUND + SCRIPT_DISPLAY, failures, 'script'):
+                phone, SCRIPT_OPEN_SOUND, failures, 'script'):
+            return failures
+        if phone.path != 'settings/sound':
+            failures.append(f'script: front is {phone.path}, expected settings/sound')
+            return failures
+        if not keys(phone, SCRIPT_SOUND + SCRIPT_DISPLAY, failures, 'script'):
             return failures
         check_pwm(rundir, 3, failures, 'brightness 3')
         script = SCRIPT_TIME + SCRIPT_KEYPAD + (SCRIPT_SLIDER if slider else []) + \
