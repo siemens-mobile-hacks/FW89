@@ -4,7 +4,28 @@
 - Emulator: /workspace/pmb887x-emu, commit ef7555cf19 (qemu 96ef1208ad, bsp e0a5937), binary
   /workspace/pmb887x-emu/build-fresh/pmb887x-emu
 - Found by: task T0.2
-- Status: open
+- Status: fixed in pmb887x-emu 6c57ccee4a (qemu 8d09f959fd, bsp 8a016af3de), built at
+  /workspace/pmb887x-emu-next/build/pmb887x-emu; checked 2026-12-12 (below)
+
+## Fixed (2026-12-12)
+
+The emulator's SCCU now models the sleep timer: SLPEN starts it, SCCU_SCCUCLKSTA.GSMCLK clears at
+once and comes back when TDMINI + 1 frames of the 32 kHz clock (NQTZ periods each) have passed
+or on SLPSTP; UCSLP and UCWUP change CPUCLK after three 32 kHz periods; SCCU_WAKE_SRC (VIC 64)
+is raised PREWUP frames before the end (`qemu/hw/arm/pmb887x/sccu.c`). The reproducer below,
+run with `PMB887X_EMU=/workspace/pmb887x-emu-next/build/pmb887x-emu` on the three stock phones
+(the built-in cell, `--accessory none --trace-io SCCU --trace-time`, about 112 s emulated, then
+KP_ENTER):
+
+| Phone | First UCSLP | SCCU sleeps (UCSLP = UCWUP = TDMINI writes) | SCCUCLKSTA reads 0 / 1 / 3 | Main menu opens |
+|---|---|---|---|---|
+| EL71v45 | 14.80 s | 365 in 98 s | 729 / 1094 / 1 | yes |
+| S75v40 | 23.20 s | 315 in 99 s | 622 / 937 / 8 | yes |
+| S68v52 | 16.56 s | 231 in 104 s | 462 / 693 / 0 | yes |
+
+No 0x3 read repeats: the loop that stalled no longer does. The SCCU sleep itself is described in [../hw/clocks.md](../hw/clocks.md), "SCCU sleep" (T4.3c).
+
+## As found (2026-12-06)
 
 ## What happens
 
