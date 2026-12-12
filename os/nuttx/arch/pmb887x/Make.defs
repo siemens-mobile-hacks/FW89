@@ -47,7 +47,7 @@ HAL_CSRCS += dsp.c pmic_audio.c mmci.c pmic.c pmic_charger.c rtc.c adc.c w2182_c
 HAL_CSRCS += tpu.c rf.c afc.c sim.c jazelle.c jazelle_vm.c jazelle_selftest.c
 CHIP_CSRCS += $(HAL_CSRCS)
 # The SIM card's protocol on hal/sim's line (platform/sim).
-CHIP_CSRCS += card.c
+CHIP_CSRCS += card.c pps.c
 CHIP_CSRCS += display.c panel_detect.c jbt6k71.c ssd1286.c l2f50333t.c
 CHIP_CSRCS += sd.c sd_regs.c
 

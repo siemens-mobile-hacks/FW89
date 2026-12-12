@@ -27,6 +27,8 @@ struct sim_atr {
 	uint8_t len;
 	uint8_t fi; /* the clock rate index of TA1 (Fi), 0 when the ATR has no TA1 */
 	uint8_t di; /* the bit rate adjustment index of TA1 (Di) */
+	uint8_t ta1;
+	bool has_ta1;
 };
 
 enum sim_state {

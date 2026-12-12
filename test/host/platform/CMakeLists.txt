@@ -173,6 +173,16 @@ target_compile_options(test_imei PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wshado
 target_link_options(test_imei PRIVATE ${FW89_PLATFORM_SANITIZE})
 add_test(NAME platform.test_imei COMMAND test_imei)
 
+# platform/sim's PPS rules, the stock's (doc/hw/sim.md fact 24): no board dependency, built once.
+add_executable(test_sim_pps test_sim_pps.c "${FW89_ROOT}/platform/sim/pps.c")
+set_target_properties(test_sim_pps PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+target_include_directories(test_sim_pps PRIVATE "${FW89_ROOT}/hal/include"
+	"${FW89_ROOT}/platform/sim")
+target_compile_options(test_sim_pps PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wshadow -Werror
+	${FW89_PLATFORM_SANITIZE})
+target_link_options(test_sim_pps PRIVATE ${FW89_PLATFORM_SANITIZE})
+add_test(NAME platform.test_sim_pps COMMAND test_sim_pps)
+
 # The DSP FLAC decoder's committed header matches dsp/flac/flac.asm (dsp/flac/gen.py); skipped
 # without the Teakra tools (dsp/tools/build-teakra.sh).
 add_test(NAME dsp.flac_code_check COMMAND "${FW89_PYTHON}" "${FW89_ROOT}/dsp/flac/gen.py" --check)

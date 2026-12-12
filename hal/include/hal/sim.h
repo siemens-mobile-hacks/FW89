@@ -31,12 +31,18 @@ int hal_sim_activate(void);
 void hal_sim_inverse(bool inverse);
 /* Parity error signalling and repetition (ERROFF clear): off for the ATR and the PPS, on for T=0. */
 void hal_sim_error_signal(bool on);
-/* Clocks per ETU from now on: BRF = clocks / 4 (the ATR's TA1 and a PPS give 32, so BRF 8, the
- * stock's value). The byte timings below follow. */
-void hal_sim_etu(unsigned int clocks);
-/* Extra ETU after each sent byte (TXSPC; 0 from reset). The stock sets 2 after a PPS, right
- * after BRF (doc/hw/sim.md fact 23). */
-void hal_sim_tx_spacing(unsigned int etu);
+/* The stock's three rates after the ATR and the PPS (doc/hw/sim.md facts 23-24): clocks per ETU
+ * (BRF = clocks / 4), extra ETU after each sent byte (TXSPC) and the receive-to-send spacing in
+ * 1/16 ETU (RXSPC). */
+enum hal_sim_rate {
+	HAL_SIM_RATE_372 = 0, /* BRF 0x5D, TXSPC 3, RXSPC 0x28 */
+	HAL_SIM_RATE_64 = 1,  /* BRF 0x10, TXSPC 2, RXSPC 0xFF */
+	HAL_SIM_RATE_32 = 2,  /* BRF 0x08, TXSPC 2, RXSPC 0xFF */
+};
+/* Sets a rate as the stock does: BRF, then TXSPC, then RXSPC. The byte timings below follow. */
+void hal_sim_rate(enum hal_sim_rate rate);
+/* Clocks per ETU at a rate. */
+unsigned int hal_sim_rate_clocks(enum hal_sim_rate rate);
 /* The ETU in microseconds at the current setting. */
 unsigned int hal_sim_etu_us(void);
 /* One byte either way, waiting up to timeout_us for the line to finish it. -ETIMEDOUT when the

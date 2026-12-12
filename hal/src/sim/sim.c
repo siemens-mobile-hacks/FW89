@@ -2,8 +2,8 @@
 /*
  * The SIM module's line in character mode (doc/hw/gsm-l1-calibration.md facts 10-15) and the
  * card's supply (doc/hw/sim.md): every sequence is the stock's, in the stock's order. One ETU is
- * 4 x BRF card clocks; the stock's BRF is 93 (372 clocks) at the reset and 8 (32 clocks, from the
- * card's TA1 through a PPS) after. A byte takes about 12 ETU on the line plus TXSPC extra ETU;
+ * 4 x BRF card clocks; the stock's BRF is 93 (372 clocks) at the reset, then one of its three
+ * rates (doc/hw/sim.md facts 23-24). A byte takes about 12 ETU on the line plus TXSPC extra ETU;
  * the timeouts are the callers'. Each byte sent or received raises the module's OK interrupt, as
  * the stock has it for the ATR and the PPS (fact 15): the handler takes a received byte from RXB
  * into a ring at once, so the reader may be held off for many bytes without an overrun.
@@ -53,12 +53,12 @@ static volatile uint32_t tx_hist[8];
 static hal_sem_t event;
 static struct hal_sim_diag diag;
 
-/* A sent byte's OK comes 12 + TXSPC ETU after the write (14 after a PPS); the card's answer is
- * complete 26 ETU after the write at the earliest (ISO 7816-3 7.2: 16 ETU from our start bit to
- * its, then its 10). An OK taken this late may be both. */
+/* A sent byte's OK comes 12 + TXSPC ETU after the write (14 or 15 at the stock's rates); the
+ * card's answer is complete 26 ETU after the write at the earliest (ISO 7816-3 7.2: 16 ETU from
+ * our start bit to its, then its 10). An OK taken this late may be both. */
 #define TX_AMBIGUOUS_ETU 22u
-/* Up to this ETU, the answered byte's OK is waited for with IRQ masked: 14 ETU, 138 us at the
- * 32 clocks of a PPS (the default rate's 12 ETU, 1.4 ms, are left to the interrupt). */
+/* Up to this ETU, the answered byte's OK is waited for with IRQ masked: 14 ETU, 138 us at 32
+ * clocks per ETU (the default rate's 15 ETU, 1.7 ms, are left to the interrupt). */
 #define TX_MASKED_ETU_US 20u
 
 /* One event from the module; in its interrupt handler, or with IRQ masked. */
@@ -227,12 +227,23 @@ void hal_sim_error_signal(bool on) {
 		SIM_CON |= SIM_CON_ERROFF;
 }
 
-void hal_sim_etu(unsigned int clocks) {
-	SIM_BRF = clocks / 4u;
+/* doc/hw/sim.md fact 24: FUN_a0578dcc's table, in its order of writes. */
+static const struct {
+	uint8_t brf, txspc, rxspc;
+} RATES[] = {
+        [HAL_SIM_RATE_372] = {0x5Du, 3u, 0x28u},
+        [HAL_SIM_RATE_64] = {0x10u, 2u, 0xFFu},
+        [HAL_SIM_RATE_32] = {0x08u, 2u, 0xFFu},
+};
+
+void hal_sim_rate(enum hal_sim_rate rate) {
+	SIM_BRF = (SIM_BRF & ~SIM_BRF_BRF) | RATES[rate].brf;
+	SIM_TXSPC = (SIM_TXSPC & ~SIM_TXSPC_TXSPC) | RATES[rate].txspc;
+	SIM_RXSPC = (SIM_RXSPC & ~SIM_RXSPC_RXSPC) | RATES[rate].rxspc;
 }
 
-void hal_sim_tx_spacing(unsigned int etu) {
-	SIM_TXSPC = (SIM_TXSPC & ~SIM_TXSPC_TXSPC) | ((etu << SIM_TXSPC_TXSPC_SHIFT) & SIM_TXSPC_TXSPC);
+unsigned int hal_sim_rate_clocks(enum hal_sim_rate rate) {
+	return 4u * RATES[rate].brf;
 }
 
 unsigned int hal_sim_etu_us(void) {

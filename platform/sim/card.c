@@ -2,7 +2,7 @@
 /*
  * The SIM card's protocol in software on hal/sim's byte-synchronous line (platform/sim.h). The
  * sequences are the stock's (doc/hw/gsm-l1-calibration.md facts 11-14, doc/hw/sim.md): the
- * activation, the ATR, the PPS FF 10 <TA1> <PCK> when TA1 names a rate, then BRF = Fi / Di / 4;
+ * activation, the ATR, the stock's PPS for the card's TA1 and its rate (BRF, TXSPC, RXSPC; pps.c);
  * without an ATR the card is deactivated and tried again 92 ms later, three times in all. T=0
  * follows ISO 7816-3 section 10: after the five header bytes the card answers with the procedure
  * byte, INS for all the remaining data, ~INS for one byte, anything else for the status.
@@ -18,6 +18,8 @@
 #include <platform/cpu.h>
 #include <platform/sim.h>
 
+#include "pps.h"
+
 /* Timeouts: the ATR's first byte comes within 40 000 clocks of the reset (12.3 ms at 3.25 MHz;
  * the stock waits 13.8 ms); its other bytes within 9600 ETU of each other (ISO 7816-3 8.2); the
  * card's first byte after a command or data within the work waiting time, for which the
@@ -31,8 +33,6 @@
 #define WORK_MAX_US   10000000u
 /* doc/hw/sim.md fact 9: 20 ticks of 4.615 ms between attempts. */
 #define RETRY_MS      92u
-/* doc/hw/sim.md fact 23: the stock's TXSPC after a PPS, written right after BRF. */
-#define PPS_TX_SPACING_ETU 2u
 
 static hal_mutex_t lock;
 static bool lock_ready, up;
@@ -55,9 +55,6 @@ static void exchange(bool on) {
 }
 
 /* ---- the ATR ---- */
-
-static const uint16_t FI[] = {372, 372, 558, 744, 1116, 1488, 1864, 0, 0, 512, 768, 1024, 1536, 2048, 0, 0};
-static const uint8_t DI[] = {0, 1, 2, 4, 8, 16, 32, 0, 12, 20, 0, 0, 0, 0, 0, 0};
 
 static int atr_byte(struct sim_atr *atr, uint8_t *b, uint32_t timeout_us) {
 	int ret = hal_sim_receive(b, timeout_us);
@@ -108,6 +105,8 @@ static int atr_read(struct sim_atr *atr) {
 		if (first && (y & 1u) != 0) {
 			atr->fi = ta >> 4;
 			atr->di = ta & 0x0Fu;
+			atr->ta1 = ta;
+			atr->has_ta1 = true;
 		}
 		first = false;
 		if ((y & 8u) != 0) {
@@ -135,27 +134,27 @@ static int atr_read(struct sim_atr *atr) {
 	return 0;
 }
 
-/* The PPS: FF, PPS0 (PPS1 only), PPS1 (the card's TA1), PCK. Returns 0 when the card echoed it. */
-static int pps(const struct sim_atr *atr) {
-	uint8_t req[4] = {0xFF, 0x10, atr->bytes[2], 0};
-	uint8_t c;
+/* Sends p and reads the card's answer: the rate it agrees to, or a negative errno (-EIO for an
+ * answer the stock refuses). */
+static int pps(const struct sim_pps *p) {
+	uint8_t echo[4];
+	unsigned int len = 2;
 	int ret;
 
-	for (unsigned int i = 0; i < 3; i++)
-		req[3] ^= req[i];
-	for (unsigned int i = 0; i < 4; i++) {
-		ret = hal_sim_send(req[i], PPS_US, i == 3);
+	for (unsigned int i = 0; i < p->len; i++) {
+		ret = hal_sim_send(p->req[i], PPS_US, i + 1u == p->len);
 		if (ret != 0)
 			return ret;
 	}
-	for (unsigned int i = 0; i < 4; i++) {
-		ret = hal_sim_receive(&c, PPS_US);
+	for (unsigned int i = 0; i < len; i++) {
+		ret = hal_sim_receive(&echo[i], PPS_US);
 		if (ret != 0)
 			return ret;
-		if (c != req[i])
+		if (i == 1u && (len = sim_pps_echo_len(echo)) == 0)
 			return -EIO;
 	}
-	return 0;
+	ret = sim_pps_rate(p, echo, len);
+	return ret < 0 ? -EIO : ret;
 }
 
 static void append(char *buf, size_t len, size_t *at, const char *fmt, ...) {
@@ -241,33 +240,42 @@ static uint8_t failure(int ret, const struct sim_atr *atr) {
 	return hal_sim_parity_errors() > 0 ? SIM_PARITY : SIM_NO_ATR;
 }
 
-/* One activation: the ATR and, unless skipped, the PPS. */
-static int attempt(struct sim_atr *atr, bool skip_pps) {
+/* One activation: the ATR, the stock's PPS for its TA1 (tries: the start's PPS counter), then
+ * the rate. extra: this activation is not counted against SIM_ATTEMPTS. */
+static int attempt(struct sim_atr *atr, uint8_t *tries, bool *extra) {
 	int ret;
 
 	/* No memset in the bare builds: clear the ATR by hand. */
 	for (unsigned int i = 0; i < SIM_ATR_MAX; i++)
 		atr->bytes[i] = 0;
-	atr->len = atr->fi = atr->di = 0;
+	atr->len = atr->fi = atr->di = atr->ta1 = 0;
+	atr->has_ta1 = false;
 	status.inverse = status.pps = false;
 	status.classes = 0;
 	status.first_byte_us = 0;
+	status.etu = HAL_SIM_ETU_DEFAULT;
 	status.supply = hal_sim_activate();
 	etu_us = hal_sim_etu_us();
 	ret = atr_read(atr);
 	status.state = ret == 0 ? SIM_UP : failure(ret, atr);
-	if (ret == 0 && !skip_pps && atr->fi < 16 && atr->di < 16 && FI[atr->fi] != 0 &&
-	    DI[atr->di] != 0 && FI[atr->fi] / DI[atr->di] != HAL_SIM_ETU_DEFAULT) {
-		/* The card wants another rate: ask for it. A card that doesn't echo the PPS is
-		 * reset, and the next attempt stays at the default rate (ISO 7816-3 9.3). */
-		ret = pps(atr);
-		if (ret == 0) {
-			hal_sim_etu(FI[atr->fi] / DI[atr->di]);
-			hal_sim_tx_spacing(PPS_TX_SPACING_ETU);
-			etu_us = hal_sim_etu_us();
-			status.pps = true;
-		} else {
+	if (ret == 0) {
+		struct sim_pps p;
+		int rate = HAL_SIM_RATE_372;
+
+		sim_pps_plan(atr->has_ta1, atr->ta1, tries, &p);
+		*extra = p.extra_attempt;
+		if (p.len > 0) {
+			rate = pps(&p);
+			status.pps = rate >= 0;
+		}
+		if (rate < 0) {
+			/* The card is reset and tried again; the counter picks the next PPS. */
+			ret = rate;
 			status.state = SIM_PPS_FAILED;
+		} else {
+			hal_sim_rate((enum hal_sim_rate)rate);
+			etu_us = hal_sim_etu_us();
+			status.etu = (uint16_t)hal_sim_rate_clocks((enum hal_sim_rate)rate);
 		}
 	}
 	status.len = atr->len;
@@ -285,28 +293,32 @@ static int attempt(struct sim_atr *atr, bool skip_pps) {
 	status.supply_reg = d.supply;
 	status.mode_reg = d.mode;
 	status.con = d.con;
-	status.etu = (uint16_t)(status.pps ? FI[atr->fi] / DI[atr->di] : HAL_SIM_ETU_DEFAULT);
 	if (ret == 0)
 		hal_sim_error_signal(true);
 	return ret;
 }
 
-/* Under the lock, at the exchange's clock: up to SIM_ATTEMPTS activations. */
+/* Under the lock, at the exchange's clock: up to SIM_ATTEMPTS activations, one more when the
+ * stock's PPS counter grants it (doc/hw/sim.md fact 24). */
 static int power_up(struct sim_atr *atr) {
-	bool skip_pps = false;
+	unsigned int attempts = SIM_ATTEMPTS;
+	uint8_t tries = 0;
 	int ret = -ETIMEDOUT;
 
 	hal_sim_init();
-	for (unsigned int i = 0; i < SIM_ATTEMPTS; i++) {
+	for (unsigned int i = 0; i < attempts; i++) {
+		bool extra = false;
+
 		if (i > 0) {
 			hal_sim_off();
 			hal_msleep(RETRY_MS);
 		}
 		status.attempts = (uint8_t)(i + 1u);
-		ret = attempt(atr, skip_pps);
+		ret = attempt(atr, &tries, &extra);
 		if (ret == 0)
 			break;
-		skip_pps = status.state == SIM_PPS_FAILED;
+		if (extra)
+			attempts++;
 	}
 	if (ret != 0)
 		hal_sim_off();

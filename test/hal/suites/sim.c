@@ -55,6 +55,8 @@ HALTEST_SUITE(sim) {
 	tap_eq_u32("after the PPS: BRF 8, the stock's (doc/hw/sim.md fact 23)", 8,
 	           SIM_BRF & SIM_BRF_BRF);
 	tap_eq_u32("after the PPS: TXSPC 2, the stock's (fact 23)", 2, SIM_TXSPC & SIM_TXSPC_TXSPC);
+	tap_eq_u32("after the PPS: RXSPC 0xFF, the stock's (fact 23)", 0xFF,
+	           SIM_RXSPC & SIM_RXSPC_RXSPC);
 	struct hal_sim_diag d;
 
 	hal_sim_diag(&d);
@@ -138,8 +140,9 @@ HALTEST_SUITE(sim) {
 	struct sim_status st;
 	sim_status(&st);
 	uint32_t recoveries = st.recoveries;
-	/* The reset value, so that the check after the recovery sees the reset's own write. */
-	hal_sim_tx_spacing(0);
+	/* The reset values, so that the checks after the recovery see the reset's own writes. */
+	SIM_TXSPC = 0;
+	SIM_RXSPC = 0x28;
 	hal_sim_lose_answers(1);
 	r = apdu(read_imsi, sizeof(read_imsi));
 	sim_status(&st);
@@ -150,6 +153,7 @@ HALTEST_SUITE(sim) {
 	        "READ BINARY with its answer lost: the card reset, EF IMSI again (ret %d, recoveries %lu)",
 	        r, (unsigned long)(st.recoveries - recoveries));
 	tap_eq_u32("after the reset's PPS: TXSPC 2 again", 2, SIM_TXSPC & SIM_TXSPC_TXSPC);
+	tap_eq_u32("after the reset's PPS: RXSPC 0xFF again", 0xFF, SIM_RXSPC & SIM_RXSPC_RXSPC);
 	r = apdu(run_gsm, sizeof(run_gsm));
 	hal_sim_lose_answers(1);
 	r = apdu(get_response, sizeof(get_response));
