@@ -134,7 +134,7 @@ public class KeyframeSequence extends Object3D {
 		int c = components;
 		if (repeat == LOOP) {
 			float d = duration;
-			t = t - d * (float) Math.floor(t / d);
+			t = t - d * (float) Mat.floor(t / d);
 		}
 		int t0 = times[key(0)], tn = times[key(n - 1)];
 		if (n == 1 || (repeat == CONSTANT && t <= t0)) {

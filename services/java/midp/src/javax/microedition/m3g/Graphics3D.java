@@ -747,7 +747,7 @@ public class Graphics3D {
 			f[o + 7] = dx;
 			f[o + 8] = dy;
 			f[o + 9] = dz;
-			f[o + 10] = (float) Math.cos(Math.toRadians(l.spotAngle));
+			f[o + 10] = Mat.cos((float) Math.toRadians(l.spotAngle));
 			f[o + 11] = l.spotExponent;
 			f[o + 12] = l.constant;
 			f[o + 13] = l.linear;

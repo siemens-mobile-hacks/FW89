@@ -106,8 +106,8 @@ final class Mat {
 		ax /= len;
 		ay /= len;
 		az /= len;
-		double r = Math.toRadians(angle);
-		float c = (float) Math.cos(r), s = (float) Math.sin(r), t = 1f - c;
+		float r = angle * 0.017453292f;
+		float c = cos(r), s = sin(r), t = 1f - c;
 		m[0] = t * ax * ax + c;
 		m[1] = t * ax * ay - s * az;
 		m[2] = t * ax * az + s * ay;
@@ -141,12 +141,12 @@ final class Mat {
 			q[3] = 1f;
 			return;
 		}
-		double half = Math.toRadians(angle) * 0.5;
-		float s = (float) Math.sin(half) / len;
+		float half = angle * 0.008726646f;
+		float s = sin(half) / len;
 		q[0] = ax * s;
 		q[1] = ay * s;
 		q[2] = az * s;
-		q[3] = (float) Math.cos(half);
+		q[3] = cos(half);
 	}
 
 	/* out = a * b (apply b, then a). */
@@ -210,9 +210,9 @@ final class Mat {
 			k1 = t;
 		} else {
 			float ang = (float) acos(cos);
-			float s = (float) Math.sin(ang);
-			k0 = (float) Math.sin((1f - t) * ang) / s;
-			k1 = (float) Math.sin(t * ang) / s;
+			float s = sin(ang);
+			k0 = sin((1f - t) * ang) / s;
+			k1 = sin(t * ang) / s;
 		}
 		out[0] = k0 * a[0] + k1 * bx;
 		out[1] = k0 * a[1] + k1 * by;
@@ -232,11 +232,48 @@ final class Mat {
 
 	static void quatExp(float[] out, float[] q) {
 		float a = (float) Math.sqrt(q[0] * q[0] + q[1] * q[1] + q[2] * q[2]);
-		float k = a > 1e-6f ? (float) Math.sin(a) / a : 1f;
+		float k = a > 1e-6f ? sin(a) / a : 1f;
 		out[0] = q[0] * k;
 		out[1] = q[1] * k;
 		out[2] = q[2] * k;
-		out[3] = (float) Math.cos(a);
+		out[3] = cos(a);
+	}
+
+	/* sin, cos and tan in float, not Math's: phoneME's double ones return garbage on FW89
+	   (doc/java.md "M3G"), and float is the faster in software. Reduced to [-pi/4, pi/4]
+	   by quadrant, then Taylor series to x^11 and x^10 (error below 1e-7). */
+	static float sin(float x) {
+		return sincos(x, 0);
+	}
+
+	static float cos(float x) {
+		return sincos(x, 1);
+	}
+
+	static float tan(float x) {
+		float c = cos(x);
+		return c == 0f ? 1e30f : sin(x) / c;
+	}
+
+	private static float sincos(float x, int shift) {
+		float k = x * 0.63661977f; /* 2 / pi */
+		int q = (int) (k >= 0 ? k + 0.5f : k - 0.5f);
+		float r = (x - q * 1.5703125f) - q * 4.8382679e-4f; /* pi / 2 in two parts */
+		q += shift;
+		float r2 = r * r;
+		float v;
+		if ((q & 1) == 0)
+			v = r * (1f - r2 / 6f * (1f - r2 / 20f * (1f - r2 / 42f * (1f - r2 / 72f *
+				(1f - r2 / 110f)))));
+		else
+			v = 1f - r2 / 2f * (1f - r2 / 12f * (1f - r2 / 30f * (1f - r2 / 56f *
+				(1f - r2 / 90f))));
+		return (q & 2) == 0 ? v : -v;
+	}
+
+	static double floor(double x) {
+		long i = (long) x;
+		return i > x ? i - 1 : i;
 	}
 
 	static double atan(double x) {
@@ -282,7 +319,7 @@ final class Mat {
 		if (x < -700)
 			return 0.0;
 		/* e^x = 2^k * e^r, |r| <= ln2 / 2 */
-		int k = (int) Math.floor(x / 0.6931471805599453 + 0.5);
+		int k = (int) floor(x / 0.6931471805599453 + 0.5);
 		double r = x - k * 0.6931471805599453;
 		double s = 1.0, term = 1.0;
 		for (int i = 1; i < 14; i++) {

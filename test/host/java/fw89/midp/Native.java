@@ -18,7 +18,14 @@ public final class Native {
 	public static final int SCREEN_W = 240, SCREEN_H = 320;
 	private static final Vector events = new Vector();
 
+	private static boolean woken;
+
+	/* getEvent() returns 0 at once, as on the phone. */
 	public static void wake() {
+		synchronized (events) {
+			woken = true;
+			events.notifyAll();
+		}
 	}
 
 	public static int screenWidth() {
@@ -73,6 +80,10 @@ public final class Native {
 					events.removeElementAt(0);
 					System.arraycopy(e, 0, ev, 0, 4);
 					return 1;
+				}
+				if (woken) {
+					woken = false;
+					return 0;
 				}
 				long left = timeout < 0 ? 100 : until - System.currentTimeMillis();
 				if (timeout >= 0 && left <= 0)

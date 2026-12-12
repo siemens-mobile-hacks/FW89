@@ -22,6 +22,7 @@
   tick.jar       TickMIDlet: its own timing thread, minimized and back    test/java/midlets/tick
   bench.jar      BenchMIDlet: CPU and graphics timings (doc/java.md "Speed") test/java/midlets/bench
   stock.jar      StockMIDlet: what the phones' own MIDlets rely on        test/java/midlets/stock
+  m3g.jar        M3gMIDlet: M3G (JSR-184) frames, checks and speed         test/java/midlets/m3g
   nosuper.jar    NoSuper: a CLDC program whose superclass is in no class of the jar
   icon-jad.jar   HelloMIDlet with a 16x16 icon named by MIDlet-Icon in the .jad only
   icon-manifest.jar  ... a 32x32 icon named by MIDlet-Icon in the manifest (a wrapped line)
@@ -52,6 +53,9 @@ import tempfile
 import zipfile
 import zlib
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import m3g_scene  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 JAVA = ROOT / 'test/java'
@@ -108,6 +112,10 @@ PROGRAMS = (
     # What the phones' preinstalled MIDlets rely on (doc/java.md, "The phones' own MIDlets").
     ('stock', 'midlets/stock', 'StockMIDlet', {'MIDlet-Name': 'FW89 Stock',
         'MIDlet-1': 'FW89 Stock, , StockMIDlet'}),
+    # M3G (doc/java.md "M3G"): scene.m3g is made by tools/java/m3g_scene.py.
+    ('m3g', 'midlets/m3g', 'M3gMIDlet', {'MIDlet-Name': 'FW89 M3G',
+        'MIDlet-1': 'FW89 M3G, , M3gMIDlet'},
+        {'resources': {'scene.m3g': lambda: m3g_scene.scene()}}),
     # The suites' own icons in the Java list, from each place a suite may name one.
     ('icon-jad', 'midlets/hello', 'HelloMIDlet', {'MIDlet-Name': 'FW89 Icon JAD',
         'MIDlet-1': 'FW89 Icon JAD, , HelloMIDlet'},

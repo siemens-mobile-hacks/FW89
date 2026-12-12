@@ -127,6 +127,9 @@ emu_tests() {
 	# Java's speed (doc/java.md "Speed"): bench.jar's timings; its scene, drawn by the drawing
 	# natives, must be the JDK's picture of the same Java code.
 	emu_test java-bench 'el71 s75' '^(Bench:|FAIL|PASS)' test/emu/java_bench.py --no-build
+	# M3G (doc/java.md "M3G"): m3g.jar's checks, its frames' hashes (the same on every phone and
+	# on the JDK, test_m3g_java.py) and its frames per second.
+	emu_test java-m3g 'el71 s75' '^(M3G:|FAIL|PASS)' test/emu/java_m3g.py --no-build
 	# T3.4 memory card: no card; a directory card (names, checksums, read throughput, hot plug); an
 	# image card (5 MiB write, reboot, read back, fsck.vfat -n); the same with MMC cards in byte and
 	# sector mode (T3.4b, QEMU's eMMC model); the mmci HAL suite with an image card (identification,

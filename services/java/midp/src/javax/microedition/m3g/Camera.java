@@ -104,7 +104,7 @@ public class Camera extends Node {
 		if (type == GENERIC) {
 			System.arraycopy(generic, 0, m, 0, 16);
 		} else if (type == PERSPECTIVE) {
-			float h = (float) Math.tan(Math.toRadians(fovy) * 0.5);
+			float h = Mat.tan((float) Math.toRadians(fovy) * 0.5f);
 			m[0] = 1f / (aspect * h);
 			m[5] = 1f / h;
 			if (d == 0f)
