@@ -378,14 +378,22 @@ int fw89_media_play(int view, uint32_t parent, uint32_t index) {
 }
 
 int fw89_media_play_file(const char *path) {
+	LAG_START(LAG_FILE);
 	uint32_t id = fw89_media_song_at(path);
 	struct fw89_song s;
+	int err = 1;
 	if (id != FW89_MEDIA_NONE && fw89_media_song(id, &s) == 0) {
 		uint32_t at = fw89_media_find(FW89_MV_FOLDER_SONGS, s.folder_id, id);
 		if (at != FW89_MEDIA_NONE && fw89_media_play(FW89_MV_FOLDER_SONGS, s.folder_id, at) == 0)
-			return 0;
+			err = 0;
 	}
-	return fw89_audio_open(path, 0, true);
+	if (err) {
+		err = fw89_audio_open(path, 0, true);
+		if (!err)
+			err = 1;
+	}
+	LAG_MARK(LAG_REPLY);
+	return err;
 }
 
 int fw89_media_play_pause(void) {

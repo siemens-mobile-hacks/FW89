@@ -60,6 +60,8 @@ int fw89_audio_stop(void);
 int fw89_audio_seek(uint32_t ms);
 /* The current state; returns 0 or -ENOSYS (then only volume is filled in). */
 int fw89_audio_state(struct fw89_playback *out);
+/* The state as of the last event the UI received: never waits for audiod. */
+int fw89_audio_state_cached(struct fw89_playback *out);
 
 /* Volume 0 .. FW89_VOLUME_MAX; set returns 0 even without audiod (the level is kept). */
 int fw89_audio_set_volume(unsigned level);

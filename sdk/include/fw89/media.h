@@ -160,10 +160,14 @@ struct fw89_now {
 };
 
 int fw89_media_now(struct fw89_now *out);
+/* The same as of the last event the UI received: never waits for mediad, which answers nothing
+   while a track opens. */
+int fw89_media_now_cached(struct fw89_now *out);
 
 /* The view becomes the queue, and its item index plays (the shuffle starts with it). */
 int fw89_media_play(int view, uint32_t parent, uint32_t index);
-/* Plays a file: its folder becomes the queue if the library knows it, else it plays alone. */
+/* Plays a file: its folder becomes the queue if the library knows it (0), else it plays alone
+   (1); or an error. */
 int fw89_media_play_file(const char *path);
 /* Pauses or plays: a paused song goes on, a stopped queue plays from where it stopped, and an
    empty one plays all songs. */

@@ -52,6 +52,10 @@ bool lag_marked(enum lag_step step) {
 	return armed && set[step];
 }
 
+bool lag_update_due(void) {
+	return armed && set[kind == LAG_FILE ? LAG_REPLY : LAG_NOW_IN];
+}
+
 void lag_count_rebuild(void) {
 	if (armed)
 		rebuilds++;
@@ -66,12 +70,12 @@ void lag_report(void) {
 	if (!armed)
 		return;
 	bool done = set[LAG_FLUSHED] && set[LAG_PLAYING] &&
-	            (kind == LAG_AUTO || (set[LAG_OPEN] && set[LAG_RING]));
+	            (kind == LAG_AUTO || kind == LAG_FILE || (set[LAG_OPEN] && set[LAG_RING]));
 	if (!done && hal_stm_us() - start_us < LAG_WAIT_MS * 1000u)
 		return;
 	armed = false;
 	char line[320];
-	static const char *const kinds[] = {"next", "prev", "auto"};
+	static const char *const kinds[] = {"next", "prev", "auto", "file"};
 	int n = snprintf(line, sizeof(line), "lag: %s", kinds[kind]);
 	for (unsigned i = 0; i < LAG_STEPS && n < (int)sizeof(line); i++) {
 		if (!set[i]) {

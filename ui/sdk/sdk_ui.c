@@ -513,6 +513,16 @@ const struct fw89_now *ui_media_now(void) {
 	return &media_now;
 }
 
+int fw89_audio_state_cached(struct fw89_playback *out) {
+	*out = play_now;
+	return 0;
+}
+
+int fw89_media_now_cached(struct fw89_now *out) {
+	*out = media_now;
+	return 0;
+}
+
 /* The status bar's play icon: playing, paused (something queued), or nothing. */
 static bool update_playing(void) {
 	bool queued = media_now.song != FW89_MEDIA_NONE || play_now.state != FW89_PLAY_STOPPED;
@@ -546,7 +556,7 @@ static bool playback_in(const struct bus_msg *m) {
 			uint8_t was = play_now.state;
 			uint32_t was_track = play_now.track;
 			sdk_audio_from_status(&a->u.state, &play_now);
-			if (LAG_MARKED(LAG_MEDIAD) && play_now.track != was_track &&
+			if ((LAG_MARKED(LAG_MEDIAD) || LAG_MARKED(LAG_CALL)) && play_now.track != was_track &&
 			        play_now.state == FW89_PLAY_PLAYING)
 				LAG_MARK(LAG_PLAYING);
 			sdk_audio_volume_heard(play_now.volume);
