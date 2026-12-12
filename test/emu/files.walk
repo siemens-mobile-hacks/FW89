@@ -107,7 +107,9 @@ key down
 key down
 key down                        # notes.txt
 key soft_left
-key down
+key down                        # Open as text
+key down                        # Open as hex
+key down                        # Copy
 key down
 key center                      # Move
 key left
@@ -134,10 +136,12 @@ key soft_left
 shot deleted
 key down                        # cover.jpg
 key soft_left
+key down                        # Open as text
+key down                        # Open as hex
+key down                        # Copy
 key down
 key down
-key down
-key center
+key center                      # Delete
 shot delete-file
 key soft_left
 shot deleted-file
@@ -158,6 +162,8 @@ key down
 key down
 key down                        # 宇多田ヒカル – 花束を君に.wav
 key soft_left
+key down                        # Open as text
+key down                        # Open as hex
 key down
 key down
 key down
@@ -169,11 +175,13 @@ key center
 shot renamed
 @has /card/Music/宇多田ヒカル – 花束を君にa.wav
 key soft_left
+key down                        # Open as text
+key down                        # Open as hex
 key down
 key down
 key down
 key down
-key center
+key center                      # Rename
 key soft_right
 key center
 @has /card/Music/宇多田ヒカル – 花束を君に.wav
@@ -182,6 +190,8 @@ key center
 # "name taken"; the other file stays.
 @touch /card/Music/宇多田ヒカル – 花束を君にa.wav
 key soft_left
+key down                        # Open as text
+key down                        # Open as hex
 key down
 key down
 key down
@@ -203,22 +213,26 @@ key up                          # Земфира – Хочешь.wav
 shot music-ru
 key soft_left
 shot options-ru
+key down                        # Open as text
+key down                        # Open as hex
 key down
 key down
 key down
 key down
-key center
+key center                      # Rename
 shot rename-ru
 key 2
 key center
 shot renamed-ru
 @has /card/Music/Земфира – Хочешьа.wav
 key soft_left
+key down                        # Open as text
+key down                        # Open as hex
 key down
 key down
 key down
 key down
-key center
+key center                      # Rename
 key soft_right
 key center
 @has /card/Music/Земфира – Хочешь.wav
@@ -268,6 +282,8 @@ key down
 key down                        # notes.txt
 @touch /data/notesa.txt
 key soft_left
+key down                        # Open as text
+key down                        # Open as hex
 key down
 key down
 key down
