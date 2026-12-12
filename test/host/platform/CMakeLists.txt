@@ -158,6 +158,16 @@ target_compile_options(test_sd PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wshadow 
 target_link_options(test_sd PRIVATE ${FW89_PLATFORM_SANITIZE})
 add_test(NAME platform.test_sd COMMAND test_sd)
 
+# platform/audio's script interpreter on synthetic scripts (doc/hw/audio-scripts.md): its limits;
+# test/host/tools/test_route_script.py compares it with tools/audio_scripts.py.
+add_executable(test_route_script test_route_script.c "${FW89_ROOT}/platform/audio/route_script.c")
+set_target_properties(test_route_script PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+target_include_directories(test_route_script PRIVATE "${FW89_ROOT}/platform/audio")
+target_compile_options(test_route_script PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wshadow -Werror
+	${FW89_PLATFORM_SANITIZE})
+target_link_options(test_route_script PRIVATE ${FW89_PLATFORM_SANITIZE})
+add_test(NAME platform.test_route_script COMMAND test_route_script)
+
 # platform/cpu's governor policy (D70): no board dependency, built once.
 add_executable(test_cpu test_cpu.c "${FW89_ROOT}/platform/cpu/cpu_policy.c")
 set_target_properties(test_cpu PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
