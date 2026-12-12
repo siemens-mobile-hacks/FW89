@@ -279,16 +279,18 @@ class Video:
         return True
 
     def seek(self):
+        # Judged while still paused (from pause()): a loaded host answers the state query late,
+        # and a playing video would be past the mark by then.
         self.send(f'video seek {SEEK_MS}')
-        self.send('video play')
         time.sleep(1.0)
         st = self.state()
         if not st:
             return self.fail('seek: no state')
         print(f'seek: {st["state"]} pos {st["pos"]} shown {st["shown"]}', flush=True)
         ok = True
-        if not SEEK_MS - 1000 <= st['pos'] <= SEEK_MS + 2500 or st['state'] != 'playing':
+        if not SEEK_MS - 1000 <= st['pos'] <= SEEK_MS + 1000 or st['state'] != 'paused':
             ok = self.fail(f'seek: {st["state"]} at {st["pos"]} after seeking to {SEEK_MS}')
+        self.send('video play')
         deadline = time.monotonic() + 15
         while time.monotonic() < deadline:
             st = self.state()
