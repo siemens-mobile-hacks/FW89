@@ -893,6 +893,7 @@ JDK and the phones either way.
 | TinyGL (F. Bellard) | a software OpenGL 1.x subset: depth buffer, Gouraud, perspective-correct textures, about 40 KB of code | zlib-like | yes, as the rasteriser under FW89's own M3G |
 | PortableGL | a software OpenGL 3.x-like rasteriser, one C header | MIT | yes, as the rasteriser (larger than needed) |
 | the fplinux MascotME patches | MascotCapsule, not M3G | MIT | not for M3G |
+| m3gcore (github.com/toaarnio/m3gcore; Nokia Research Center 2003-2005, released through the Symbian Foundation; checked 2026-12-12) | Nokia's M3G 1.1 engine in C, about 40 files; the Java bindings and the GL module are separate (`m3g_symbian_gl.cpp` points to an OpenGL ES back end) | EPL-1.0 (source headers; no LICENSE file) | no: EPL-1.0 does not combine with GPL-2.0-only |
 
 No permissively licensed M3G existed that fits; FW89's is its own, rasteriser included (D81).
 
