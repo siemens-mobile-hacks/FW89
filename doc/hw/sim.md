@@ -87,6 +87,17 @@ times showed why: 119 µs normally, 312–375 µs for the late ones, the last of
 byte the card answers (fact 21). The interrupt was held off by the NOR write-buffer program
 (fact 22). After the change in step 7: 4 of 4 registered under the same load.
 
+After the rebase onto 722b004a, EL71 emulator, the files_test card, debug build:
+
+| Build | Boots | Result |
+|---|---|---|
+| step 7 and step 8 off (local edit) | 8 at once | 8 SIM failures: `failed -5 at data out` (step 7's check), the last send 333 µs, 5–6 late sends per boot |
+| step 8 only | 8 at once | 8 registered, each after two `sim: reset after -5` (EFs 6F7E and 6F42, the second answered 17 bytes) |
+| both (committed) | 8 at once, then 16 at once | 24 registered, no SIM failure, no reset, 16 s each |
+| both, S75 | 4 at once | 4 registered, no SIM failure |
+| both, S68 | 4 at once | 4 SIM reads done, no SIM failure, camped on 001-01 (receive-only, D38/G6: no registration in the emulator) |
+| both, `fw89 sim lose 1000` then `lose 0` | 1 | the read failed after two resets, read again 5 s later, registered |
+
 ## Differences found in FW89 before this change (2026-12-11)
 
 | Step | Stock | FW89 before |
@@ -146,3 +157,10 @@ now 09 00 10`. A `fw89 sim atr` right after tells whether those registers gate t
   in a ring, and platform/sim lifts the CPU cap to 104 MHz for each ATR and APDU. FW89's `sim:`
   line still reports STAT and RIS.
 - STAT SIMDET's meaning on hardware ([gsm-l1-calibration.md](gsm-l1-calibration.md) fact 17).
+- How long `hal_cfi_program()` holds IRQ off on hardware (fact 22), and what a real card does
+  when its answer's OK merges with the send's: it sends on, so a second answer byte 12 ETU
+  (118 µs) later would overrun RXB unless the first was read. `fw89 sim status` after a boot
+  with `/data` writes would show whether the owner's EL71 still meets a lost byte (the
+  `recoveries` count; the failure lines name it if both resets fail).
+- Whether the stock's TXSPC 2 after the PPS ([gsm-l1-calibration.md](gsm-l1-calibration.md)
+  fact 14: 138 µs per byte) has to do with this window. FW89 keeps TXSPC 0.
