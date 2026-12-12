@@ -1,11 +1,20 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * Analogue audio routing (doc/architecture.md section 6, "Audio"): the PMIC paths from the DAC
- * to the loudspeaker or the headset and their gain per volume step. The DSP side of playback is
- * platform/dsp.h; this is the part platform/dsp calls at start, stop and volume changes.
+ * Audio routing (doc/architecture.md section 6, "Audio"; D85): the phone's stock audio-routing
+ * script, run by FW89's interpreter (platform/audio, doc/hw/audio-scripts.md), sets up the DSP's
+ * processing graph and the PMIC's paths and gains for what plays. Players are its users: the
+ * first one's open is the script's "on" request, another's "e12", a volume change "e14", a close
+ * "e13" while others remain and "off" for the last (fact 22). What the script doesn't send stays
+ * with the player: the PCM buffer protocol and its start and stop commands, the synth's waves
+ * and frames.
  *
- * Volume steps run from 1 (mute) to AUDIO_VOLUME_STEPS, as in the stock firmware
- * (doc/hw/dsp-audio-el71.md facts 16-19 and 38-39).
+ * Volume steps run from 1 (mute) to AUDIO_VOLUME_STEPS, as in the stock firmware (the script's
+ * Volume selector is step - 1).
+ *
+ * Requests run in the caller's thread, one at a time. Open and close wait out the script's waits
+ * (nothing plays then). A volume change returns at its first wait and the rest runs from
+ * audio_route_poll(), which the players call with every block, or before the next request
+ * (doc/architecture.md, "Audio routing").
  */
 #pragma once
 
@@ -21,19 +30,49 @@ enum audio_output {
 #define AUDIO_VOLUME_STEPS 16
 #define AUDIO_VOLUME_MUTE  1
 
-/* PMIC audio supply and every gain muted; once at start-up. */
-int audio_route_init(void);
-/* The DAC at the rate's clock family (32000, 44100 or 48000), for 1 or 2 channels, routed to the
- * output at step. */
-int audio_route_start(
-        enum audio_output output, unsigned int rate, unsigned int channels, unsigned int step);
-int audio_route_volume(enum audio_output output, unsigned int step);
-/* Gains muted (first half of the stock stop) and the paths off (second half). */
-int audio_route_mute(void);
-int audio_route_off(void);
+enum audio_route_user {
+	AUDIO_ROUTE_PCM,  /* platform/dsp pcm.c, the PCM player */
+	AUDIO_ROUTE_MIDI, /* platform/dsp midi.c, the wavetable synth */
+	AUDIO_ROUTE_USERS,
+};
 
-/* The PMIC gain code for a step (for dsp-info and the tests). */
+struct audio_route_config {
+	enum audio_output output;
+	unsigned int rate;     /* Hz: 8000, 11025, 12000, 16000, 22050, 24000, 32000, 44100, 48000 */
+	unsigned int channels; /* 1 or 2 */
+	unsigned int step;     /* AUDIO_VOLUME_MUTE to AUDIO_VOLUME_STEPS */
+};
+
+/* The PMIC's boot mutes and the script: found, checked, its state set up. Once at start-up. */
+int audio_route_init(void);
+/* 0 when the script was found and accepted, else why not (-ENOENT, -EACCES, -EBADMSG). */
+int audio_route_ready(void);
+
+/* A user starts: the script's "on" or "e12" request. */
+int audio_route_open(enum audio_route_user user, const struct audio_route_config *config);
+/* A user's volume step: "e14"; may finish later, from audio_route_poll(). */
+int audio_route_volume(enum audio_route_user user, unsigned int step);
+/* A user stops: "e13" or "off". */
+int audio_route_close(enum audio_route_user user);
+/* Runs the rest of a suspended request once its wait is over; cheap otherwise. */
+void audio_route_poll(void);
+
+/* The PMIC gain code (low 6 bits of the gain register) the script gives a PCM user at a step on
+ * an output, from a request run without side effects; HAL_PMIC_GAIN_MUTE when unknown. */
 uint8_t audio_route_gain(enum audio_output output, unsigned int step);
+
+struct audio_route_info {
+	int state;          /* audio_route_ready() */
+	uintptr_t script;   /* where it is read */
+	uint16_t words;     /* its length */
+	uint16_t version;   /* header word 0 */
+	uint8_t sha256[4];  /* the start of its hash */
+	unsigned int users; /* bit per enum audio_route_user */
+	uint32_t requests, errors;
+	int last_error;
+	uint16_t error_pos; /* the script position of the last error */
+};
+void audio_route_info(struct audio_route_info *info);
 
 /*
  * S75 bring-up: one step of the W2182 audio probe (doc/hw/w2182.md, "Audio"), cumulative from 1

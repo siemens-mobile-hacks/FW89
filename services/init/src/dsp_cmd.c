@@ -1,18 +1,19 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * fw89 tone FREQ SECONDS [VOLUME [speaker|headset]]: a sine computed on the ARM, played at
- * 44.1 kHz mono through platform/dsp.
+ * fw89 tone FREQ SECONDS [VOLUME [speaker|headset [RATE [CHANNELS [STEP2]]]]]: a sine computed on
+ * the ARM, played through platform/dsp, by default at 44.1 kHz mono; STEP2 is a volume step taken
+ * halfway (for the routing script's volume request, test/emu/audio_route_test.py).
  * fw89 dsp-info [flac-reset]: mask ID, stream hash, pipe, PCM and DSP FLAC decoder statistics.
  * fw89 dsp-power down|wake: PW_DOWN and the wake-up.
  * fw89 dsp-mem fill|check|nonzero|read|pread ADDR COUNT (hex) | flac-code: probes of the DSP's
  * memories (doc/hw/dsp-memory-map.md facts 24, 25): fill writes a pattern of the address, check
  * and nonzero print the runs that differ from it or from 0 ("dsp-mem: changed D:a-b"), read and
- * pread dump D- or P-space, flac-code reads FW89's DSP code back. fill overwrites whatever is there.
- * fw89 w2182-audio: S75 bring-up (doc/hw/w2182.md, "Audio"): a 2 s 880 Hz tone on the speaker at
- * step 12 as the chip is, then after each step of audio_route_chip_step(); the owner reports
- * after which step he heard it. The display isn't drawn meanwhile; restart afterwards.
- * fw89 audio-watch [SECONDS]: S75 sound rounds 4 and 5: one long tone through six chip states, the
- * last two with the stock's I2S routing, the state printed every second (see audio_watch_cmd()).
+ * pread dump D- or P-space, flac-code reads FW89's DSP code back. fill overwrites whatever is
+ * there. fw89 w2182-audio: S75 bring-up (doc/hw/w2182.md, "Audio"): a 2 s 880 Hz tone on the
+ * speaker at step 12 as the chip is, then after each step of audio_route_chip_step(); the owner
+ * reports after which step he heard it. The display isn't drawn meanwhile; restart afterwards. fw89
+ * audio-watch [SECONDS]: S75 sound rounds 4 and 5: one long tone through six chip states, the last
+ * two with the stock's I2S routing, the state printed every second (see audio_watch_cmd()).
  *
  * With the headset plugged in the console is gone (the headset uses USART0's lines), so debug
  * builds also play the tone on the headset when PLAY_PAUSE is held (tone_keys_start()).
@@ -24,6 +25,8 @@
  *   dsp-info: state=<0|-errno> mask=0x<id> personality=<name> volume=<start step>
  *   dsp-info: stream bytes=<n> records=<n> words=<n> from=0x<addr> sha256=<hex> accepted=<0|1>
  *   dsp-info: pipe<p> sent=<n> rejected=<n> timeouts=<n> max_us=<n>
+ *   dsp-info: route state=<0|-errno> script=0x<addr> words=<n> version=0x<v> sha256=<8 hex>
+ *             users=0x<bits> requests=<n> errors=<n> last=<-errno> at=0x<word>   (one line)
  *   dsp-info: pcm blocks=<n> requests=<n> underruns=<n> silence=<n> step=<n>
  *   dsp-info: flac available=<0|1> frames=<n> refused=<n> slices=<n> samples=<n> busy_us=<n>
  *             run_us=<n> max_slice_us=<n>   (one line; the DSP FLAC decoder's counters since the
@@ -103,12 +106,19 @@ static int16_t sample(uint32_t phase) {
 	return (int16_t)(a + (((b - a) * frac) >> 16));
 }
 
-static int play_tone(
-        unsigned int freq, double seconds, unsigned int volume, enum audio_output output) {
+struct tone_opts {
+	unsigned int rate, channels, step2; /* step2 0: no change */
+};
+
+static const struct tone_opts tone_default = {RATE, 1, 0};
+
+static int play_tone(unsigned int freq, double seconds, unsigned int volume,
+        enum audio_output output, const struct tone_opts *o) {
 	struct dsp_pcm_config config = {
-	        .rate = RATE, .channels = 1, .output = output, .volume = volume};
-	uint32_t step = (uint32_t)(((uint64_t)freq << 32) / RATE), phase = 0;
-	uint64_t left = (uint64_t)(seconds * RATE + 0.5);
+	        .rate = o->rate, .channels = o->channels, .output = output, .volume = volume};
+	uint32_t step = (uint32_t)(((uint64_t)freq << 32) / o->rate), phase = 0;
+	uint64_t left = (uint64_t)(seconds * o->rate + 0.5), half = left / 2;
+	const size_t frames = CHUNK / o->channels;
 	struct dsp_info before, after;
 	int16_t buf[CHUNK];
 	int ret;
@@ -132,11 +142,19 @@ static int play_tone(
 		return -1;
 	}
 	while (left) {
-		size_t n = left < CHUNK ? (size_t)left : CHUNK;
+		size_t n = left < frames ? (size_t)left : frames;
 
+		if (o->step2 && left <= half) {
+			if ((ret = dsp_pcm_volume(o->step2)) < 0) {
+				printf("tone: FAIL volume %d\n", -ret);
+				break;
+			}
+			half = 0;
+		}
 		for (size_t i = 0; i < n; i++, phase += step)
-			buf[i] = sample(phase);
-		if ((ret = dsp_pcm_write(buf, n)) < 0) {
+			for (unsigned int c = 0; c < o->channels; c++)
+				buf[i * o->channels + c] = sample(phase);
+		if ((ret = dsp_pcm_write(buf, n * o->channels)) < 0) {
 			printf("tone: FAIL write %d\n", -ret);
 			break;
 		}
@@ -160,10 +178,10 @@ static int play_tone(
 	return ret < 0 ? -1 : 0;
 }
 
-static int tone_locked(
-        unsigned int freq, double seconds, unsigned int volume, enum audio_output output) {
+static int tone_locked(unsigned int freq, double seconds, unsigned int volume,
+        enum audio_output output, const struct tone_opts *o) {
 	pthread_mutex_lock(&tone_lock);
-	int ret = play_tone(freq, seconds, volume, output);
+	int ret = play_tone(freq, seconds, volume, output, o);
 	pthread_mutex_unlock(&tone_lock);
 	return ret;
 }
@@ -171,13 +189,29 @@ static int tone_locked(
 int tone(int argc, char *argv[]) {
 	struct dsp_info info;
 	enum audio_output output = AUDIO_SPEAKER;
+	struct tone_opts o = {RATE, 1, 0};
 	char *end;
 
 	dsp_get_info(&info);
-	if (argc < 3 || argc > 5)
+	if (argc < 3 || argc > 8)
 		goto usage;
+	if (argc > 5) {
+		o.rate = (unsigned int)strtoul(argv[5], &end, 10);
+		if (*end || (o.rate != 32000 && o.rate != 44100 && o.rate != 48000))
+			goto usage;
+	}
+	if (argc > 6) {
+		o.channels = (unsigned int)strtoul(argv[6], &end, 10);
+		if (*end || (o.channels != 1 && o.channels != 2))
+			goto usage;
+	}
+	if (argc > 7) {
+		o.step2 = (unsigned int)strtoul(argv[7], &end, 10);
+		if (*end || o.step2 < AUDIO_VOLUME_MUTE || o.step2 > AUDIO_VOLUME_STEPS)
+			goto usage;
+	}
 	long freq = strtol(argv[1], &end, 10);
-	if (*end || freq < 20 || freq > (long)RATE / 2)
+	if (*end || freq < 20 || freq > (long)o.rate / 2)
 		goto usage;
 	double seconds = strtod(argv[2], &end);
 	if (*end || seconds <= 0 || seconds > 600)
@@ -194,9 +228,10 @@ int tone(int argc, char *argv[]) {
 		else if (strcmp(argv[4], "speaker") != 0)
 			goto usage;
 	}
-	return tone_locked((unsigned int)freq, seconds, (unsigned int)volume, output);
+	return tone_locked((unsigned int)freq, seconds, (unsigned int)volume, output, &o);
 usage:
-	printf("tone: usage: fw89 tone FREQ SECONDS [VOLUME 1-%u [speaker|headset]]\n",
+	printf("tone: usage: fw89 tone FREQ SECONDS [VOLUME 1-%u [speaker|headset "
+	       "[32000|44100|48000 [1|2 [STEP2]]]]]\n",
 	        AUDIO_VOLUME_STEPS);
 	return -1;
 }
@@ -213,7 +248,8 @@ static void *tone_keys_thread(void *arg) {
 				struct dsp_info info;
 
 				dsp_get_info(&info);
-				tone_locked(440, 3, info.volume, AUDIO_HEADSET);
+
+				tone_locked(440, 3, info.volume, AUDIO_HEADSET, &tone_default);
 			}
 		}
 	}
@@ -254,6 +290,15 @@ int dsp_info_cmd(int argc, char *argv[]) {
 	        (unsigned long)info.stream_from, (unsigned long)info.boot_us);
 	print_hex(info.sha256, sizeof(info.sha256));
 	printf(" accepted=%d\n", info.sha256_accepted);
+	struct audio_route_info route;
+
+	audio_route_info(&route);
+	printf("dsp-info: route state=%d script=0x%08lx words=%u version=0x%04x sha256=", route.state,
+	        (unsigned long)route.script, route.words, route.version);
+	print_hex(route.sha256, sizeof(route.sha256));
+	printf(" users=0x%x requests=%lu errors=%lu last=%d at=0x%04x\n", route.users,
+	        (unsigned long)route.requests, (unsigned long)route.errors, route.last_error,
+	        route.error_pos);
 	for (unsigned int p = 0; p < DSP_PIPES; p++)
 		printf("dsp-info: pipe%u sent=%lu rejected=%lu timeouts=%lu max_us=%lu\n", p,
 		        (unsigned long)info.pipes[p].sent, (unsigned long)info.pipes[p].rejected,
@@ -323,7 +368,8 @@ int dsp_mem_cmd(int argc, char *argv[]) {
 				buf[i] = mem_pattern(at + i);
 			ret = dsp_mem_write((uint16_t)at, buf, n);
 		} else if (nonzero || strcmp(op, "check") == 0) {
-			/* Runs of words that differ from the pattern (or from 0), gaps under 16 words joined. */
+			/* Runs of words that differ from the pattern (or from 0), gaps under 16 words joined.
+			 */
 			ret = dsp_mem_read(false, (uint16_t)at, buf, n);
 			for (size_t i = 0; i < n && ret == 0; i++) {
 				if (buf[i] == (nonzero ? 0 : mem_pattern(at + i)))
@@ -367,7 +413,7 @@ int dsp_mem_cmd(int argc, char *argv[]) {
 /* The S75's one speaker serves calls and ringing (doc/hw/board-s75.md fact 34); the headset shares
  * USART0's lines with the console, so the probe uses the speaker only. */
 static void chip_tone(void) {
-	tone_locked(CHIP_FREQ, CHIP_TONE_S, CHIP_VOLUME, AUDIO_SPEAKER);
+	tone_locked(CHIP_FREQ, CHIP_TONE_S, CHIP_VOLUME, AUDIO_SPEAKER, &tone_default);
 	usleep(CHIP_GAP_US);
 }
 
@@ -413,7 +459,7 @@ struct watch_tone {
 static void *watch_tone_thread(void *arg) {
 	struct watch_tone *t = arg;
 
-	t->ret = tone_locked(WATCH_FREQ, t->seconds, CHIP_VOLUME, AUDIO_SPEAKER);
+	t->ret = tone_locked(WATCH_FREQ, t->seconds, CHIP_VOLUME, AUDIO_SPEAKER, &tone_default);
 	return NULL;
 }
 
@@ -602,7 +648,8 @@ int w2182_dump_cmd(int argc, char *argv[]) {
 		const bool both = ret == 0 && now_ret == 0;
 
 		printf("w2182-dump: 0x%04x stock=0x%08lx now=0x%08lx%s\n", regs[i],
-		        ret == 0 ? (unsigned long)stock[i] : 0ul, now_ret == 0 ? (unsigned long)now[i] : 0ul,
+		        ret == 0 ? (unsigned long)stock[i] : 0ul,
+		        now_ret == 0 ? (unsigned long)now[i] : 0ul,
 		        both && stock[i] != now[i] ? " differs" : "");
 		fflush(stdout);
 	}

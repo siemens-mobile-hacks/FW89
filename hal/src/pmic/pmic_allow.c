@@ -152,9 +152,17 @@ static bool type_allowed(const struct fw89_board_pmic_stock *stock, uint8_t reg,
 	}
 }
 
+static bool script_writing;
+
+void hal_pmic_allow_script(bool on) {
+	script_writing = on;
+}
+
 bool hal_pmic_allowed(uint8_t id, uint8_t reg, uint8_t value) {
 	const struct fw89_board_pmic_stock *stock = hal_pmic_stock_for(hal_pmic_type_of(id));
 
+	if (script_writing && reg >= 0x40u && reg <= 0x5Cu)
+		return true;
 	if (boost_allowed(stock, reg, value) || type_allowed(stock, reg, value))
 		return true;
 	for (unsigned i = 0; i < sizeof(allowed) / sizeof(allowed[0]); i++) {

@@ -14,6 +14,10 @@
 #include <hal/pmic.h>
 #include <peripheral/pmic/D1094XX.h>
 
+#ifdef FW89_RAMBOOT
+#include "pmic-allow.h"
+#endif
+
 #define PMIC FW89_BOARD_PMIC_I2C_ADDR
 
 /* doc/hw/charging.md fact 2: the stock never writes these CHARGE_CONTROL bits. */
@@ -99,6 +103,26 @@ int hal_pmic_write_seq(const uint8_t (*regs)[2], size_t n) {
 	hal_mutex_lock(&lock);
 	for (size_t i = 0; i < n && ret == 0; i++)
 		ret = hal_i2c_write_reg(PMIC, regs[i][0], regs[i][1]);
+	hal_mutex_unlock(&lock);
+	return ret;
+}
+
+int hal_pmic_script_write(uint8_t reg, uint8_t value) {
+	if (!initialized)
+		return -EINVAL;
+	if (reg < HAL_PMIC_SCRIPT_FIRST || reg > HAL_PMIC_SCRIPT_LAST)
+		return -EPERM;
+	/* The stock's PASIC layer under the script: doc/hw/pmic.md fact 33. */
+	if (reg == D1094XX_SWITCH_MUX_5)
+		value &= hal_pmic_stock()->switch_mux_5_mask;
+	hal_mutex_lock(&lock);
+#ifdef FW89_RAMBOOT
+	hal_pmic_allow_script(true);
+#endif
+	int ret = hal_i2c_write_reg(PMIC, reg, value);
+#ifdef FW89_RAMBOOT
+	hal_pmic_allow_script(false);
+#endif
 	hal_mutex_unlock(&lock);
 	return ret;
 }

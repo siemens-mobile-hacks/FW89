@@ -34,6 +34,7 @@ struct dsp_record {
 #define DSP_STOCK_STREAM    1u
 #define DSP_STOCK_MIDI_BANK 2u
 #define DSP_STOCK_NTC_TABLE 3u /* doc/hw/battery.md fact 33 */
+#define DSP_STOCK_AUDIO_SCRIPT 4u /* doc/hw/audio-scripts.md, D85 */
 
 struct dsp_stock_entry {
 	const uint8_t *data;

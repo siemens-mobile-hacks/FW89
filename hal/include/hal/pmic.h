@@ -49,6 +49,14 @@ int hal_pmic_write(uint8_t reg, uint8_t value);
 int hal_pmic_update(uint8_t reg, uint8_t mask, uint8_t bits);
 /* Writes {register, value} pairs in order, without another user's access in between. */
 int hal_pmic_write_seq(const uint8_t (*regs)[2], size_t n);
+/*
+ * A write the stock audio-routing script makes (platform/audio, D85) to the audio block,
+ * 0x40-0x5C; -EPERM for any other register. RAM-boot images take any value here: the script is
+ * the stock's own source of these writes (doc/ramboot.md, "PMIC allow-list").
+ */
+#define HAL_PMIC_SCRIPT_FIRST 0x40u
+#define HAL_PMIC_SCRIPT_LAST  0x5Cu
+int hal_pmic_script_write(uint8_t reg, uint8_t value);
 
 /* TURNOFF_REASON (0x05): why the PMIC last switched the phone off. */
 int hal_pmic_turnoff_reason(uint8_t *reason);

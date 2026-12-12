@@ -53,10 +53,7 @@ static const uint8_t stock_sha256[SHA256_BYTES] = {0x97, 0x0e, 0x27, 0x68, 0x9d,
 /* Program 0's first index words: the table's first 8 bytes in every firmware (fact 3). */
 static const uint8_t signature[8] = {0x00, 0x09, 0x07, 0x09, 0x0E, 0x09, 0x15, 0x09};
 
-static const uint16_t pre_graph[] = {0x0004, 0x602C, 0xFFFB, 0x7FFF, 0x0700, 0x0001, 0x6102};
-static const uint16_t buffer_off[] = {0x0500, 0x4B6D, 0x0000, 0x03E9};
 static const uint16_t buffer_on[] = {0x0500, 0x4B6D, 0x0500, 0x03E9};
-static const uint16_t synth_on[] = {0x401A, 0x0001};
 
 static struct {
 	hal_mutex_t lock;
@@ -183,6 +180,7 @@ bool dsp_midi_request(void) {
 }
 
 static int queue_frame(const uint16_t *frame) {
+	audio_route_poll();
 	if (!hal_sem_timedwait(&midi.free, WRITE_TIMEOUT))
 		return -ETIMEDOUT;
 	memcpy(midi.ring[midi.fill], frame, sizeof(midi.ring[0]));
@@ -194,7 +192,8 @@ static int queue_frame(const uint16_t *frame) {
 /* --- Start and stop -------------------------------------------------------------------------- */
 
 /* Waits until the DSP has read the last chunk: a request since `since` (fact 21), and 0xFFFF in
- * word 0x5DB. Without sleeping first, as the stock does, then more slowly for a DSP that is busy. */
+ * word 0x5DB. Without sleeping first, as the stock does, then more slowly for a DSP that is busy.
+ */
 static int chunk_taken(unsigned int since) {
 	uint64_t t0 = hal_time_us();
 
@@ -250,38 +249,13 @@ static int download(void) {
 	return ret;
 }
 
-/* The stock start (fact 5), up to the start command. */
+/* The stock start (fact 5), up to the start command: the script's request (the synth on, its
+ * graph and the path, D85), then the waves. */
 static int configure(const struct dsp_personality *pe, unsigned int volume) {
-	const struct dsp_jtab pre = {pre_graph, sizeof(pre_graph) / sizeof(pre_graph[0])};
-	const uint16_t scal[] = {0x2000, 0x2000};
-	const uint16_t mic[] = {0};
-	uint16_t lib[DSP_LIB_WORDS], clock[11];
-	int ret;
+	const struct audio_route_config route = {midi.output, RATE, pe->midi_channels, volume};
+	int ret = audio_route_open(AUDIO_ROUTE_MIDI, &route);
 
-	dsp_audio_lib(pe, pe->midi_channels, lib);
-	memcpy(clock, dsp_audio_clock(RATE), sizeof(clock));
-	if (pe->midi_channels == 2)
-		clock[DSP_TXCONF_WORD] = DSP_TXCONF_STEREO;
-	hal_dsp_i2s_pins();
-	if ((ret = dsp_audio_command(DSP_PIPE_CONFIG, DSP_CMD_DSET_SCAL, scal, 2)) < 0 ||
-	        (ret = dsp_audio_command(DSP_PIPE_CONFIG, DSP_CMD_DCONF_LIB, lib, DSP_LIB_WORDS)) < 0 ||
-	        (ret = dsp_audio_jtab(&pre)) < 0 ||
-	        (ret = dsp_audio_command(DSP_PIPE_PCM, DSP_CMD_50, synth_on, 2)) < 0 ||
-	        (ret = dsp_audio_command(DSP_PIPE_PCM, DSP_CMD_DCONF_PCMA, buffer_off, 4)) < 0 ||
-	        (ret = dsp_audio_jtab(&pe->midi_graph)) < 0)
-		return ret;
-	if ((ret = audio_route_start(midi.output, RATE, pe->midi_channels, volume)) < 0) {
-		hal_log(HAL_LOG_ERR, "dsp: PMIC routing failed (%d)", ret);
-		return ret;
-	}
-	if ((ret = dsp_audio_command(DSP_PIPE_CONFIG, DSP_CMD_DCONF_2S, clock, 11)) < 0 ||
-	        (ret = dsp_audio_volume(volume)) < 0 ||
-	        (ret = dsp_audio_command(DSP_PIPE_CONFIG, DSP_CMD_DSET_MIC_MODE, mic, 1)) < 0)
-		return ret;
-	if (pe->after_mic.n && (ret = dsp_audio_command(DSP_PIPE_CONFIG, DSP_CMD_DCONF_JTAB,
-	                                pe->after_mic.words, pe->after_mic.n)) < 0)
-		return ret;
-	return download();
+	return ret < 0 ? ret : download();
 }
 
 /* Layer 1's traffic channel claims the DSP's XRAM. The synth's buffer (D:4B6D) wasn't probed in
@@ -305,7 +279,7 @@ static int start_locked(enum audio_output output, unsigned int volume, const uin
 		return -EBUSY;
 	if (volume > AUDIO_VOLUME_STEPS || (output != AUDIO_SPEAKER && output != AUDIO_HEADSET))
 		return -EINVAL;
-	if (!pe || !pe->midi_graph.n)
+	if (!pe)
 		return -ENOTSUP;
 	if (!midi.have_bank)
 		return midi.bank_err ? midi.bank_err : -ENOENT;
@@ -321,7 +295,7 @@ static int start_locked(enum audio_output output, unsigned int volume, const uin
 	hal_sem_init(&midi.drained, 0);
 	midi.running = true;
 	if ((ret = configure(pe, volume)) < 0) {
-		dsp_audio_stop_sequence(0);
+		audio_route_close(AUDIO_ROUTE_MIDI);
 		midi.running = false;
 		dsp_power_release();
 		return ret;
@@ -331,7 +305,7 @@ static int start_locked(enum audio_output output, unsigned int volume, const uin
 	midi.started = true;
 	if ((ret = dsp_audio_command(DSP_PIPE_PCM, DSP_CMD_DCONF_PCMA, buffer_on, 4)) < 0) {
 		midi.started = false;
-		dsp_audio_stop_sequence(0);
+		audio_route_close(AUDIO_ROUTE_MIDI);
 		midi.running = false;
 		dsp_power_release();
 	}
@@ -367,20 +341,16 @@ static int stop_locked(void) {
 	}
 	midi.started = false;
 	hal_dsp_flags_clear(MIDI_FLAG);
-	ret = dsp_audio_stop_sequence(0);
+	ret = audio_route_close(AUDIO_ROUTE_MIDI);
 	midi.running = false;
 	dsp_power_release();
 	return ret;
 }
 
 static int volume_locked(unsigned int step) {
-	int ret;
-
 	if (!midi.running || step > AUDIO_VOLUME_STEPS)
 		return -EINVAL;
-	if ((ret = dsp_audio_volume(step)) < 0)
-		return ret;
-	return audio_route_volume(midi.output, step);
+	return audio_route_volume(AUDIO_ROUTE_MIDI, step);
 }
 
 int dsp_midi_init(void) {
