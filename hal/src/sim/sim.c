@@ -40,13 +40,25 @@
 #define RESET_LOW_MS 14u
 #define OFF_STEP_US 10u
 
-static volatile unsigned int parity_errors;
+static volatile unsigned int parity_errors, line_overruns, ring_overruns;
 static volatile uint8_t rx[RX_SIZE];
 static volatile uint32_t rx_in, rx_out;
-static volatile bool tx_busy, overrun, irq_on;
+static volatile bool tx_busy, tx_ambiguous, overrun, irq_on;
 static volatile uint16_t events;
+static volatile uint64_t tx_start;
+static volatile uint32_t tx_late_us, tx_worst_us;
+static volatile unsigned int tx_late, tx_count;
+static volatile uint32_t tx_hist[8];
 static hal_sem_t event;
 static struct hal_sim_diag diag;
+
+/* A sent byte's OK comes 12 ETU after the write (TXSPC 0); the card's answer to it is complete
+ * 12 ETU after that at the earliest (ISO 7816-3 7.2: 16 ETU from our start bit to its). An OK
+ * taken this late may be both. */
+#define TX_AMBIGUOUS_ETU 22u
+/* Up to this ETU, the answered byte's OK is waited for with IRQ masked: about 12 ETU, 120 us at the
+ * 32 clocks of a PPS (the default rate's 12 ETU, 1.4 ms, are left to the interrupt). */
+#define TX_MASKED_ETU_US 20u
 
 /* One event from the module; in its interrupt handler, or with IRQ masked. */
 static void service(void) {
@@ -59,20 +71,31 @@ static void service(void) {
 		uint32_t stat = SIM_STAT;
 
 		SIM_ICR = FLAGS;
-		if ((stat & SIM_STAT_OVRRUN) != 0)
+		if ((stat & SIM_STAT_OVRRUN) != 0) {
 			overrun = true;
-		else
+			line_overruns++;
+		} else
 			parity_errors++;
 	} else if ((ris & SIM_RIS_OK) != 0) {
 		SIM_ICR = SIM_ICR_OK;
 		if (tx_busy) {
+			uint32_t took = (uint32_t)(hal_time_us() - tx_start);
+
 			tx_busy = false;
+			tx_hist[tx_count++ % 8u] = took;
+			if (took > tx_worst_us)
+				tx_worst_us = took;
+			if (took >= tx_late_us) {
+				tx_late++;
+				tx_ambiguous = true;
+			}
 		} else if (rx_in - rx_out < RX_SIZE) {
 			rx[rx_in % RX_SIZE] = (uint8_t)SIM_RXB;
 			rx_in++;
 		} else {
 			(void)SIM_RXB;
 			overrun = true;
+			ring_overruns++;
 		}
 	} else {
 		return;
@@ -219,14 +242,57 @@ static int take_overrun(void) {
 	return lost ? -EIO : 0;
 }
 
-int hal_sim_send(uint8_t byte, uint32_t timeout_us) {
-	uint64_t start = hal_time_us();
-	hal_irqstate_t state = hal_irq_save();
-
-	/* A received byte's event still pending is taken before the OK becomes the send's. */
+/* With IRQ masked: the write, after a received byte's pending event is taken, so that the next
+ * OK is the send's. */
+static void tx_begin(uint8_t byte) {
 	service();
 	tx_busy = true;
+	tx_ambiguous = false;
+	tx_late_us = TX_AMBIGUOUS_ETU * hal_sim_etu_us();
+	tx_start = hal_time_us();
 	SIM_TXB = byte;
+}
+
+static int tx_end(int ret, bool answered) {
+	tx_busy = false;
+	if (ret == 0 && answered && tx_ambiguous)
+		return -EIO;
+	return ret;
+}
+
+/* The answered byte at a fast rate: its OK is taken as soon as it comes, so the card's answer
+ * always raises an OK of its own. */
+static int send_masked(uint8_t byte, uint32_t timeout_us) {
+	hal_irqstate_t state = hal_irq_save();
+	int ret = 0;
+
+	tx_begin(byte);
+	for (;;) {
+		uint64_t waited = hal_time_us() - tx_start;
+
+		service();
+		if (overrun || !tx_busy)
+			break;
+		if (waited >= timeout_us) {
+			ret = -ETIMEDOUT;
+			break;
+		}
+	}
+	hal_irq_restore(state);
+	if (ret == 0)
+		ret = take_overrun();
+	return tx_end(ret, true);
+}
+
+int hal_sim_send(uint8_t byte, uint32_t timeout_us, bool answered) {
+	uint64_t start;
+	hal_irqstate_t state;
+
+	if (answered && hal_sim_etu_us() <= TX_MASKED_ETU_US)
+		return send_masked(byte, timeout_us);
+	start = hal_time_us();
+	state = hal_irq_save();
+	tx_begin(byte);
 	hal_irq_restore(state);
 	/* A parity error the card signals makes the line repeat the byte: the OK comes later. */
 	for (;;) {
@@ -234,11 +300,9 @@ int hal_sim_send(uint8_t byte, uint32_t timeout_us) {
 		uint64_t waited = hal_time_us() - start;
 
 		if (ret == 0 && !tx_busy)
-			return 0;
-		if (ret != 0 || waited >= timeout_us) {
-			tx_busy = false;
-			return ret != 0 ? ret : -ETIMEDOUT;
-		}
+			return tx_end(0, answered);
+		if (ret != 0 || waited >= timeout_us)
+			return tx_end(ret != 0 ? ret : -ETIMEDOUT, answered);
 		wait_event((uint32_t)(timeout_us - waited));
 	}
 }
@@ -266,6 +330,18 @@ int hal_sim_receive(uint8_t *byte, uint32_t timeout_us) {
 
 unsigned int hal_sim_parity_errors(void) {
 	return parity_errors;
+}
+
+void hal_sim_counters(struct hal_sim_counters *out) {
+	out->parity = parity_errors;
+	out->line_overruns = line_overruns;
+	out->ring_overruns = ring_overruns;
+	out->pending = rx_in - rx_out;
+	out->tx_busy = tx_busy;
+	out->tx_late = tx_late;
+	out->tx_worst_us = tx_worst_us;
+	for (unsigned int i = 0; i < 8u; i++)
+		out->tx_hist[i] = tx_hist[(tx_count + i) % 8u];
 }
 
 uint32_t hal_sim_stat(void) {

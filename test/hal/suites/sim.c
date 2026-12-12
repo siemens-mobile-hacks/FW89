@@ -76,7 +76,7 @@ HALTEST_SUITE(sim) {
 	   byte is kept. A real card would overrun a polled line here; the emulator's card waits for
 	   RXB to be read (doc/emu-gaps/2026-12-11-sim-card-waits-for-rxb.md). */
 	for (unsigned int i = 0; i < sizeof(status); i++)
-		hal_sim_send(status[i], 10000);
+		hal_sim_send(status[i], 10000, i == sizeof(status) - 1);
 	hal_udelay(10000);
 	uint8_t b = 0;
 	unsigned int got = 0;
@@ -85,6 +85,26 @@ HALTEST_SUITE(sim) {
 		resp[got++] = b;
 	tap_ok(got == 26 && resp[0] == 0xF2 && resp[24] == 0x90 && resp[25] == 0x00,
 	        "STATUS read after a 10 ms hold-off: F2, 23 bytes, 90 00 (%u bytes, ret %d)", got, r);
+	/* IRQ held off past the answered byte (a NOR write-buffer program does that): the card's
+	   procedure byte comes 12 ETU after that byte's OK, and must not be taken for the same OK. */
+	for (unsigned int i = 0; i < 4; i++)
+		hal_sim_send(select_mf[i], 10000, false);
+	hal_irqstate_t held = hal_irq_save();
+	int sent = hal_sim_send(select_mf[4], 10000, true);
+	hal_udelay(1000);
+	hal_irq_restore(held);
+	b = 0;
+	r = hal_sim_receive(&b, 20000);
+	tap_ok(sent == 0 && r == 0 && b == 0xA4,
+	       "SELECT MF with IRQ held 1 ms after the header: procedure byte A4 (send %d, ret %d, 0x%02x)",
+	       sent, r, b);
+	got = 0;
+	r = hal_sim_send(select_mf[5], 10000, false);
+	if (r == 0)
+		r = hal_sim_send(select_mf[6], 10000, true);
+	while (r == 0 && got < 2 && (r = hal_sim_receive(&b, 20000)) == 0)
+		resp[got++] = b;
+	tap_ok(got == 2 && resp[0] == 0x9F, "and its status 9F xx (%u bytes, ret %d)", got, r);
 	r = apdu(select_df_gsm, sizeof(select_df_gsm));
 	tap_ok(r == 2 && resp[0] == 0x9F, "SELECT DF_GSM: 9F xx");
 	r = apdu(select_imsi, sizeof(select_imsi));

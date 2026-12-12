@@ -38,11 +38,27 @@ void hal_sim_etu(unsigned int clocks);
 unsigned int hal_sim_etu_us(void);
 /* One byte either way, waiting up to timeout_us for the line to finish it. -ETIMEDOUT when the
  * line stays silent, -EIO on an overrun. A received byte with a parity error is waited past (the
- * sender repeats it) and counted. */
-int hal_sim_send(uint8_t byte, uint32_t timeout_us);
+ * sender repeats it) and counted.
+ * A sent byte and a received one raise the same OK: answered names the byte the card answers
+ * (the last before the card's turn), whose OK the card's first byte may follow 12 ETU later. Its
+ * OK is taken with IRQ masked at fast rates; when it was still taken too late to tell the two
+ * apart, the send returns -EIO (the answer may be lost: the exchange is out of step). */
+int hal_sim_send(uint8_t byte, uint32_t timeout_us, bool answered);
 int hal_sim_receive(uint8_t *byte, uint32_t timeout_us);
 /* Parity errors seen since the last activation. */
 unsigned int hal_sim_parity_errors(void);
+/* The line's counters since boot (parity: since the last activation), for diagnostics. */
+struct hal_sim_counters {
+	unsigned int parity;
+	unsigned int line_overruns; /* the module's receiver overran (STAT OVRRUN) */
+	unsigned int ring_overruns; /* the ring was full when a byte came */
+	unsigned int pending;       /* received bytes not read yet */
+	bool tx_busy;               /* a sent byte's OK has not come */
+	unsigned int tx_late;       /* sent bytes whose OK was taken 24 ETU or more after the write */
+	uint32_t tx_worst_us;       /* the longest write-to-OK time */
+	uint32_t tx_hist[8];        /* the last 8 write-to-OK times, oldest first */
+};
+void hal_sim_counters(struct hal_sim_counters *out);
 /* SIM_STAT and SIM_RIS, for diagnostics. */
 uint32_t hal_sim_stat(void);
 uint32_t hal_sim_ris(void);

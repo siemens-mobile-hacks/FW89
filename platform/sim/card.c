@@ -142,7 +142,7 @@ static int pps(const struct sim_atr *atr) {
 	for (unsigned int i = 0; i < 3; i++)
 		req[3] ^= req[i];
 	for (unsigned int i = 0; i < 4; i++) {
-		ret = hal_sim_send(req[i], PPS_US);
+		ret = hal_sim_send(req[i], PPS_US, i == 3);
 		if (ret != 0)
 			return ret;
 	}
@@ -350,16 +350,40 @@ static int get(uint8_t *b, uint32_t timeout_us) {
 	return hal_sim_receive(b, timeout_us);
 }
 
-static int put(uint8_t b) {
-	return hal_sim_send(b, (uint32_t)etu_us * 20u);
+/* answered: the last byte before the card's turn (hal_sim_send()). */
+static int put(uint8_t b, bool answered) {
+	return hal_sim_send(b, (uint32_t)etu_us * 20u, answered);
+}
+
+/* Where an exchange stopped, for its failure line. */
+enum apdu_step { STEP_HEADER, STEP_PROCEDURE, STEP_DATA_OUT, STEP_DATA_IN, STEP_SW2 };
+
+static void apdu_failed(const uint8_t *apdu, int ret, enum apdu_step step, size_t out,
+                        unsigned int nulls, uint64_t start, int last) {
+	static const char *const STEPS[] = {"header", "procedure byte", "data out", "data in", "SW2"};
+	struct hal_sim_counters c;
+
+	hal_sim_counters(&c);
+	hal_log(HAL_LOG_WARN, "sim: apdu %02x %02x %02x %02x %02x failed %d at %s, in %u, nulls %u, "
+	        "last %d, %lu us, pending %u%s", apdu[0], apdu[1], apdu[2], apdu[3], apdu[4], ret,
+	        STEPS[step], (unsigned int)out, nulls, last, (unsigned long)(hal_time_us() - start),
+	        c.pending, c.tx_busy ? ", tx busy" : "");
+	hal_log(HAL_LOG_WARN, "sim: line late %u worst %lu us, overruns %u/%u, parity %u, STAT 0x%lx "
+	        "RIS 0x%lx", c.tx_late, (unsigned long)c.tx_worst_us, c.line_overruns,
+	        c.ring_overruns, c.parity, (unsigned long)hal_sim_stat(), (unsigned long)hal_sim_ris());
+	hal_log(HAL_LOG_WARN, "sim: sends us %lu %lu %lu %lu %lu %lu %lu %lu",
+	        (unsigned long)c.tx_hist[0], (unsigned long)c.tx_hist[1], (unsigned long)c.tx_hist[2],
+	        (unsigned long)c.tx_hist[3], (unsigned long)c.tx_hist[4], (unsigned long)c.tx_hist[5],
+	        (unsigned long)c.tx_hist[6], (unsigned long)c.tx_hist[7]);
 }
 
 int sim_apdu(const uint8_t *apdu, size_t len, uint8_t *resp, size_t max) {
-	uint64_t work_start, now;
+	uint64_t work_start, now, start;
 	size_t out = 0;
-	unsigned int tx_rem, rx_rem;
+	unsigned int tx_rem, rx_rem, nulls = 0;
+	enum apdu_step step = STEP_HEADER;
 	uint8_t ins, b, sw1, sw2;
-	int ret;
+	int ret, last = -1;
 
 	/* Case 1 and 2: the header alone. Case 3: P3 data bytes. Case 4: those and Le. */
 	if (len < 5 || len > SIM_APDU_MAX || (len != 5u && len != 5u + apdu[4] &&
@@ -369,11 +393,12 @@ int sim_apdu(const uint8_t *apdu, size_t len, uint8_t *resp, size_t max) {
 		return -ENOTCONN;
 	lock_take();
 	exchange(true);
+	start = hal_time_us();
 
 	ins = apdu[1];
 	/* The header, then data to send (cases 3 and 4) or data to expect (case 2). */
 	for (unsigned int i = 0; i < 5; i++) {
-		ret = put(apdu[i]);
+		ret = put(apdu[i], i == 4);
 		if (ret != 0)
 			goto out;
 	}
@@ -381,12 +406,15 @@ int sim_apdu(const uint8_t *apdu, size_t len, uint8_t *resp, size_t max) {
 	rx_rem = len == 5u ? apdu[4] : 0;
 	work_start = hal_time_us();
 	for (;;) {
+		step = STEP_PROCEDURE;
 		ret = get(&b, ANSWER_US);
 		if (ret != 0)
 			goto out;
+		last = b;
 		now = hal_time_us();
 		if (b == 0x60) {
 			/* Null byte: the card is working. */
+			nulls++;
 			if (now - work_start < WORK_MAX_US)
 				continue;
 			ret = -ETIMEDOUT;
@@ -394,12 +422,14 @@ int sim_apdu(const uint8_t *apdu, size_t len, uint8_t *resp, size_t max) {
 		}
 		if (b == ins) {
 			work_start = now;
+			step = STEP_DATA_OUT;
 			while (tx_rem > 0) {
-				ret = put(apdu[5 + apdu[4] - tx_rem]);
+				ret = put(apdu[5 + apdu[4] - tx_rem], tx_rem == 1);
 				if (ret != 0)
 					goto out;
 				tx_rem--;
 			}
+			step = STEP_DATA_IN;
 			while (rx_rem > 0) {
 				if (out + 2u >= max) {
 					ret = -ENOSPC;
@@ -408,6 +438,7 @@ int sim_apdu(const uint8_t *apdu, size_t len, uint8_t *resp, size_t max) {
 				ret = get(resp + out, BYTE_US);
 				if (ret != 0)
 					goto out;
+				last = resp[out];
 				out++;
 				rx_rem--;
 			}
@@ -416,11 +447,13 @@ int sim_apdu(const uint8_t *apdu, size_t len, uint8_t *resp, size_t max) {
 		if (b == (uint8_t)~ins) {
 			work_start = now;
 			if (tx_rem > 0) {
-				ret = put(apdu[5 + apdu[4] - tx_rem]);
+				step = STEP_DATA_OUT;
+				ret = put(apdu[5 + apdu[4] - tx_rem], true);
 				if (ret != 0)
 					goto out;
 				tx_rem--;
 			} else if (rx_rem > 0) {
+				step = STEP_DATA_IN;
 				if (out + 2u >= max) {
 					ret = -ENOSPC;
 					goto out;
@@ -428,6 +461,7 @@ int sim_apdu(const uint8_t *apdu, size_t len, uint8_t *resp, size_t max) {
 				ret = get(resp + out, BYTE_US);
 				if (ret != 0)
 					goto out;
+				last = resp[out];
 				out++;
 				rx_rem--;
 			}
@@ -435,6 +469,7 @@ int sim_apdu(const uint8_t *apdu, size_t len, uint8_t *resp, size_t max) {
 		}
 		/* The status: SW1 came, SW2 follows. */
 		sw1 = b;
+		step = STEP_SW2;
 		ret = get(&sw2, BYTE_US);
 		if (ret != 0)
 			goto out;
@@ -448,6 +483,8 @@ int sim_apdu(const uint8_t *apdu, size_t len, uint8_t *resp, size_t max) {
 		goto out;
 	}
 out:
+	if (ret < 0)
+		apdu_failed(apdu, ret, step, out, nulls, start, last);
 	exchange(false);
 	hal_mutex_unlock(&lock);
 	return ret;
