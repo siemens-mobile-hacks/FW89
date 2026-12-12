@@ -22,8 +22,11 @@
  *   vidtool sps FILE
  *       FILE's H.264 SPSs (avcC or Annex B) as the estimate reads them, and the pictures it
  *       counts
+ *   vidtool asc HEX
+ *       the AAC profile an AudioSpecificConfig (in hex) declares, as the info names it
  *
- * Every mode prints "key=value" lines: the info, then the stats. Exit status: 0, or the
+ * Every mode prints "key=value" lines: the info, then the stats (frames: profile, level, pix_fmt
+ * and audio_profile again at the end, as the decoder found them). Exit status: 0, or the
  * engine's error as a positive errno.
  */
 #include <errno.h>
@@ -41,6 +44,7 @@
 #include "bus/bus.h"
 #include "fakeout.h"
 #include "memest.h"
+#include "profile.h"
 #include "video/video.h"
 
 static FILE *out_raw, *out_log;
@@ -61,6 +65,14 @@ static void sleep_ms(unsigned int ms) {
 	nanosleep(&ts, NULL);
 }
 
+static void print_names(struct video *v) {
+	struct video_info in;
+
+	video_get_info(v, &in);
+	printf("profile=%s\nlevel=%s\npix_fmt=%s\naudio_profile=%s\n", in.profile, in.level,
+	        in.pix_fmt, in.audio_profile);
+}
+
 static void print_info(struct video *v) {
 	struct video_info in;
 
@@ -71,6 +83,7 @@ static void print_info(struct video *v) {
 	        in.container, in.video, in.audio, in.w, in.h, in.sar_num, in.sar_den, in.fps_x100,
 	        in.video_bps, in.audio_bps, in.duration_ms, in.audio_rate, in.audio_channels, in.sound,
 	        in.lowres, in.est_pictures, in.est_decoder, in.est_buffers);
+	print_names(v);
 }
 
 static void print_stats(struct video *v) {
@@ -156,6 +169,7 @@ static int cmd_frames(int argc, char **argv) {
 	video_set_view(v, w, h, turns, &w, &h);
 	video_play(v);
 	err = wait_end(v, 600000);
+	print_names(v);
 	video_close(v);
 	fclose(out_raw);
 	printf("view=%dx%d\nframes=%lu\n", w, h, frames);
@@ -456,6 +470,18 @@ static int cmd_sps(const char *path) {
 	return 0;
 }
 
+static int cmd_asc(const char *hex) {
+	uint8_t asc[64];
+	int n = 0;
+	char name[16];
+
+	for (; n < (int)sizeof(asc) && hex[2 * n] && hex[2 * n + 1]; n++)
+		asc[n] = (uint8_t)strtoul((char[]){hex[2 * n], hex[2 * n + 1], 0}, NULL, 16);
+	vprof_audio(AV_CODEC_ID_AAC, vprof_aac_config(asc, n), name, sizeof(name));
+	printf("audio_profile=%s\n", name);
+	return 0;
+}
+
 int main(int argc, char **argv) {
 	setvbuf(stdout, NULL, _IOLBF, 0);
 	if (argc >= 3 && !strcmp(argv[1], "info")) {
@@ -478,6 +504,8 @@ int main(int argc, char **argv) {
 		return cmd_mem(argc, argv);
 	if (argc >= 3 && !strcmp(argv[1], "sps"))
 		return cmd_sps(argv[2]);
-	fprintf(stderr, "usage: %s info|frames|play|mem|sps FILE ...\n", argv[0]);
+	if (argc >= 3 && !strcmp(argv[1], "asc"))
+		return cmd_asc(argv[2]);
+	fprintf(stderr, "usage: %s info|frames|play|mem|sps|asc FILE ...\n", argv[0]);
 	return 2;
 }

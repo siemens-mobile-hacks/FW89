@@ -10,6 +10,7 @@
 #include <fcntl.h>
 #include <pthread.h>
 #include <sched.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
@@ -29,6 +30,7 @@
 
 #include "memest.h"
 #include "pcm.h"
+#include "profile.h"
 
 #ifndef FW89_VIDEO_CPU
 #define FW89_VIDEO_CPU 0
@@ -140,6 +142,7 @@ struct video {
 	int64_t floor_ms; /* after a start or seek: the first video packet's time; -1 unknown */
 	int64_t last_show_t;
 	uint32_t errors, pk_sent;
+	bool info_decoded; /* the info has what the first decoded frame tells */
 	/* 0 on time, 1 no non-reference frames, 2 and no loop filter, 3 key frames only */
 	int lag, on_time;
 	bool cpu_held;
@@ -340,6 +343,23 @@ static void container_name(struct video *v, const char *path, char *out, size_t 
 	}
 	strncpy(out, name, cap - 1);
 	out[cap - 1] = 0;
+}
+
+/* The picture's profile, level and format, each where known: from the container, then from
+   the decoder once it has read its headers, which is surer. */
+static void info_picture(struct video_info *in, enum AVCodecID id, int profile, int level,
+        int format) {
+	char s[sizeof(in->profile)];
+
+	vprof_video(id, profile, s, sizeof(s));
+	if (s[0])
+		memcpy(in->profile, s, sizeof(in->profile));
+	vprof_level(id, profile, level, s, sizeof(in->level));
+	if (s[0])
+		memcpy(in->level, s, sizeof(in->level));
+	const char *f = format >= 0 ? av_get_pix_fmt_name((enum AVPixelFormat)format) : NULL;
+	if (f)
+		snprintf(in->pix_fmt, sizeof(in->pix_fmt), "%s", f);
 }
 
 /* --- Packet queues -------------------------------------------------------------------------- */
@@ -1131,6 +1151,13 @@ static void receive(struct video *v) {
 
 	while ((r = avcodec_receive_frame(v->vc, v->frame)) == 0) {
 		v->errors = 0;
+		if (!v->info_decoded) {
+			v->info_decoded = true;
+			pthread_mutex_lock(&v->mu);
+			info_picture(&v->info, v->vc->codec_id, v->vc->profile, v->vc->level,
+			        v->frame->format);
+			pthread_mutex_unlock(&v->mu);
+		}
 		present(v, v->frame);
 		av_frame_unref(v->frame);
 		if (commands_pending(v))
@@ -1465,6 +1492,7 @@ static void info_from_streams(struct video *v, const char *path) {
 
 	container_name(v, path, in->container, sizeof(in->container));
 	strncpy(in->video, video_codec_name(vp->codec_id), sizeof(in->video) - 1);
+	info_picture(in, vp->codec_id, vp->profile, vp->level, vp->format);
 	in->w = vp->width;
 	in->h = vp->height;
 	AVRational sar = av_guess_sample_aspect_ratio(v->ic, st, NULL);
@@ -1495,6 +1523,10 @@ static void info_from_streams(struct video *v, const char *path) {
 		in->audio_bps = (uint32_t)ap->bit_rate;
 		in->audio_rate = (uint32_t)ap->sample_rate;
 		in->audio_channels = (uint8_t)ap->ch_layout.nb_channels;
+		int prof = ap->profile;
+		if (prof == AV_PROFILE_UNKNOWN && ap->codec_id == AV_CODEC_ID_AAC)
+			prof = vprof_aac_config(ap->extradata, ap->extradata_size);
+		vprof_audio(ap->codec_id, prof, in->audio_profile, sizeof(in->audio_profile));
 	}
 	if (!in->video_bps && in->duration_ms && v->size > 0) {
 		uint64_t all = (uint64_t)v->size * 8000 / in->duration_ms;
@@ -1633,6 +1665,9 @@ static int open_streams(struct video *v, const char *path) {
 		r = avcodec_open2(v->vc, vcodec, NULL);
 		if (r < 0)
 			r = r == AVERROR(ENOMEM) ? -ENOMEM : -ENOTSUP;
+		else
+			info_picture(&v->info, vp->codec_id, v->vc->profile, v->vc->level,
+			        v->vc->pix_fmt);
 	}
 	for (int i = 0; i < npeek; i++) {
 		if (!r)

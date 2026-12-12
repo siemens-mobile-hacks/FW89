@@ -47,6 +47,12 @@ struct video_info {
 	   and the rest; the safety margin comes on top. */
 	unsigned int est_pictures;
 	uint32_t est_decoder, est_buffers;
+	/* "" when unknown. The picture's are known for sure only once its decoder has started or
+	   shown its first frame: read the info again then. */
+	char profile[24];       /* "High", "Advanced Simple", "Main 10", ... */
+	char level[12];         /* "4.1" (H.264, H.265), "5" (MPEG-4 Part 2), "Main" (MPEG-2) */
+	char pix_fmt[16];       /* FFmpeg's name of the decoded pictures' format: "yuv420p" */
+	char audio_profile[12]; /* "LC", "HE-AAC", "HE-AACv2", ... (AAC) */
 };
 
 struct video_stats {

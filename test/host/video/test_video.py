@@ -11,10 +11,13 @@ makes here (nothing third-party is committed):
   pausing keep the sync;
 - damaged and cut-short files and a mutation fuzz of each demuxer end in an error or a normal
   end, never a crash (vidtool runs under ASan, and UBSan for FW89's code); a too large picture
-  is refused before decoding.
+  is refused before decoding;
+- the info names the picture's profile, level and pixel format and the AAC profile as ffprobe
+  does.
 
 Environment: VIDTOOL, FW89_VIDEO_WORK, AMRTOOL (optional: AMR clips).
 """
+import json
 import os
 import random
 import shutil
@@ -81,6 +84,22 @@ SOUNDS = {'mkv-h264-opus': ('Opus', 1), 'mkv-h264-opus51': ('Opus', 6),
           'mkv-h264-ac3': ('AC-3', 6), 'webm-vp8-vorbis': ('Vorbis', 1),
           'ts-h264-aac': ('AAC', 1), 'mpg-mpeg2-ac3': ('AC-3', 1),
           'ogv-theora-vorbis': ('Vorbis', 1), 'mp4-hevc-aac': ('AAC', 1)}
+
+
+# name: the picture's profile, level and pixel format, and the sound's profile
+PROFILES = {
+    'mp4-h264-baseline-aac': ('Constrained Baseline', '1.3', 'yuv420p', 'LC'),
+    'mp4-h264-high-aac': ('High', '1.3', 'yuv420p', 'LC'),
+    'mkv-h264-aac': ('High', '1.3', 'yuv420p', 'LC'),
+    'ts-h264-aac': ('High', '1.3', 'yuv420p', 'LC'),
+    '3gp-mpeg4-aac': ('Simple', '1', 'yuv420p', 'LC'),
+    'm4v-xvid-aac': ('Advanced Simple', '5', 'yuv420p', 'LC'),
+    'avi-xvid-mp3': ('Advanced Simple', '5', 'yuv420p', ''),
+    'mp4-hevc-aac': ('Main', '2.0', 'yuv420p', 'LC'),
+    'mpg-mpeg2-ac3': ('Main', 'Main', 'yuv420p', ''),
+    'avi-mjpeg-pcm': ('Baseline', '', 'yuvj420p', ''),
+    'webm-vp8-vorbis': ('', '', 'yuv420p', ''),
+}
 
 
 def ffmpeg(*args):
@@ -255,6 +274,52 @@ class Engine(unittest.TestCase):
                    'mpeg4', str(path))
         r, kv = run('info', path)
         self.assertEqual(kv['lowres'], '1')
+
+    def test_profiles(self):
+        """The picture's profile, level and format and the AAC profile, as the decoder finds
+        them (the end of "frames"), as ffprobe names them (without "Profile")."""
+        for name, want in PROFILES.items():
+            with self.subTest(name):
+                path = make_clip(name)
+                kv, _ = self.frames(path)
+                got = (kv['profile'], kv['level'], kv['pix_fmt'], kv['audio_profile'])
+                self.assertEqual(got, want)
+                out = subprocess.run(['ffprobe', '-v', 'error', '-show_entries',
+                                      'stream=codec_type,profile,pix_fmt', '-of', 'json',
+                                      str(path)], capture_output=True, text=True, check=True)
+                for s in json.loads(out.stdout)['streams']:
+                    prof = s.get('profile', '').removesuffix(' Profile')
+                    if s['codec_type'] == 'video':
+                        self.assertEqual(kv['pix_fmt'], s['pix_fmt'])
+                        if want[0]:
+                            self.assertEqual(kv['profile'], prof)
+                    elif s['codec_type'] == 'audio' and want[3]:
+                        self.assertEqual(kv['audio_profile'], prof)
+
+    def test_aac_config_profiles(self):
+        """AudioSpecificConfigs: SBR and PS as their own object types (5, 29) and as the
+        backward-compatible extension after LC's config (0x2b7, 0x548)."""
+        def asc(*fields):
+            bits = ''.join(format(v, f'0{n}b') for n, v in fields)
+            bits += '0' * (-len(bits) % 8)
+            return bytes(int(bits[i:i + 8], 2) for i in range(0, len(bits), 8)).hex()
+
+        lc = ((5, 2), (4, 7), (4, 2), (3, 0))  # 22050 Hz stereo, GASpecificConfig
+        cases = {
+            'LC': asc(*lc),
+            'HE-AAC': asc((5, 5), (4, 7), (4, 2), (4, 4), (5, 2), (3, 0)),
+            'HE-AACv2': asc((5, 29), (4, 7), (4, 1), (4, 4), (5, 2), (3, 0)),
+            'HE-AAC ': asc(*lc, (11, 0x2b7), (5, 5), (1, 1), (4, 4)),
+            'HE-AACv2 ': asc(*lc, (11, 0x2b7), (5, 5), (1, 1), (4, 4), (11, 0x548), (1, 1)),
+            'LC ': asc(*lc, (11, 0x2b7), (5, 5), (1, 0)),
+            'LD': asc((5, 23), (4, 3), (4, 1)),
+            '': '',
+        }
+        for want, hexed in cases.items():
+            with self.subTest(want=want, asc=hexed):
+                r, kv = run('asc', hexed or '00')
+                self.assert_clean(r)
+                self.assertEqual(kv['audio_profile'], want.strip())
 
     def test_hevc_10bit_refused(self):
         path = WORK / 'hevc10.mkv'
