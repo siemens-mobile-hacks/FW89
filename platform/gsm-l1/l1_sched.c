@@ -83,6 +83,14 @@ int16_t l1_serving_level(unsigned int region) {
 
 /* ---- requests ---- */
 
+/* The start value with the output on, as the stock writes it at start and before each search. */
+static void afc_start(void) {
+	uint16_t v = l1_afc_start();
+
+	hal_afc_set(v, true);
+	l1.afc = v | 0x8000u;
+}
+
 /* Back to idle: the dedicated channel and the queued bursts are dropped, and a scan in
  * progress is reported as far as it got. */
 static void to_idle(void) {
@@ -153,6 +161,7 @@ void l1_sched_apply(struct gsm_l1_msg *m) {
 			l1.cell_dcs1800 = l1.cell.band == GSM_L1_BAND_DCS1800;
 			l1.fbsb_ccch_mode = m->fbsb_req.ccch_mode;
 			l1.fbsb_timeout_frames = m->fbsb_req.timeout_frames ? m->fbsb_req.timeout_frames : 20000u;
+			afc_start();
 			l1.fc_tries = 0;
 			memset(l1.fbsb_trace, 0, sizeof(l1.fbsb_trace));
 			l1.sch_tries = 0;
@@ -428,8 +437,7 @@ int l1_sched_start(void) {
 	if (ret < 0)
 		return ret;
 	hal_afc_init();
-	hal_afc_set(HAL_AFC_START, true);
-	l1.afc = HAL_AFC_START | 0x8000u;
+	afc_start();
 	hal_tpu_init(HAL_TPU_FRAME_TICKS);
 	/* After hal_tpu_init: the reset programs INT1, and on the phone a TPU register access before
 	 * the module's clock is on is a data abort (the emulator takes it). */

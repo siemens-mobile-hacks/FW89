@@ -1,8 +1,11 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * EELITE block lookup (eelite.h). The partition and index format is the one the bsp's EEPROM
- * parser reads (unit/eeprom.c, MIT, pmb887x-dev, Copyright (c) 2016-2026), written up in
- * doc/hw/battery.md; this is FW89's own reader for the EELITE partition only.
+ * EELITE and EEFULL block lookup (eelite.h), read only. The partition and index format is the one
+ * the bsp's EEPROM parser reads (unit/eeprom.c, MIT, pmb887x-dev, Copyright (c) 2016-2026),
+ * written up in doc/hw/battery.md. EEFULL differs in its name, ids from 5000 (stored less 5000,
+ * 32 bits in both layouts), 32-bit sizes in the NSG index with blocks up to 0x200 bytes inline,
+ * and a version byte before the data instead of after it (6 bytes of metadata when the version
+ * has bit 7 set).
  */
 #include <errno.h>
 #include <stdbool.h>
@@ -26,11 +29,22 @@
 #define STATE_OBSOLETE 0xAAAAAA00u
 #define MARKER         0xFFFFFFF0u
 #define MAX_ID         4999u
+#define FULL_ID_BASE   5000u
+#define FULL_INLINE    0x200u
+#define FULL_EXTENDED  0x80u
 
 struct part {
 	const uint8_t *p;
 	uint32_t size;
 	bool nsg;
+	bool full;
+};
+
+/* A block's stored bytes: contiguous from off, or strided from off (NSG inline). */
+struct loc {
+	uint32_t off;
+	uint32_t stored;
+	bool strided;
 };
 
 static uint16_t u16(const uint8_t *p) {
@@ -41,10 +55,11 @@ static uint32_t u32(const uint8_t *p) {
 	return p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
 }
 
-static bool header_ok(const uint8_t *h, uint32_t size) {
-	static const uint8_t name[8] = {'E', 'E', 'L', 'I', 'T', 'E', 0, 0};
+static bool header_ok(const uint8_t *h, uint32_t size, bool full) {
+	static const uint8_t names[2][8] = {
+	        {'E', 'E', 'L', 'I', 'T', 'E', 0, 0}, {'E', 'E', 'F', 'U', 'L', 'L', 0, 0}};
 
-	if (memcmp(h, name, sizeof(name)) != 0 || u16(h + 10) != 0 || u32(h + 12) != MARKER)
+	if (memcmp(h, names[full], sizeof(names[0])) != 0 || u16(h + 10) != 0 || u32(h + 12) != MARKER)
 		return false;
 	for (uint32_t i = SG_HEADER; i < size; i++)
 		if (h[i] != 0xFF)
@@ -64,49 +79,64 @@ static uint32_t strided(uint32_t o, uint32_t i) {
 	return o + i + (((o & (CHUNK - 1)) + i) / CHUNK) * CHUNK;
 }
 
-static int decode(const struct part *pt, uint32_t at, struct eelite_block *b) {
+static int locate(const struct part *pt, uint32_t at, struct loc *l) {
 	const uint8_t *e = pt->p + at;
 
 	if (!pt->nsg) {
-		uint32_t stored = u32(e + 8), off = u32(e + 12);
-
-		if (stored == 0 || off >= pt->size || stored > pt->size - off)
+		l->stored = u32(e + 8);
+		l->off = u32(e + 12);
+		l->strided = false;
+		if (l->stored == 0 || l->off >= pt->size || l->stored > pt->size - l->off)
 			return -EINVAL;
-		b->data = pt->p + off;
-		b->size = stored - 1;
-		b->version = pt->p[off + b->size];
 		return 0;
 	}
-	uint32_t stored = u16(e + 8);
-	if (stored == 0)
+	l->stored = pt->full ? u32(e + 8) : u16(e + 8);
+	if (l->stored == 0)
 		return -EINVAL;
-	b->size = stored;
-	b->version = e[7];
-	if (stored > EELITE_INLINE_MAX) {
-		uint32_t off = u32(e + 12);
-
-		if (off >= pt->size || stored > pt->size - off)
+	l->strided = l->stored <= (pt->full ? FULL_INLINE : EELITE_INLINE_MAX);
+	if (!l->strided) {
+		l->off = u32(e + 12);
+		if (l->off >= pt->size || l->stored > pt->size - l->off)
 			return -EINVAL;
-		b->data = pt->p + off;
 		return 0;
 	}
-	uint32_t reserved = CHUNK + stored + (stored & ~(CHUNK - 1));
+	uint32_t reserved = CHUNK + l->stored + (l->stored & ~(CHUNK - 1));
 	if (at < reserved)
 		return -EINVAL;
-	uint32_t off = align_data(at - reserved);
-	for (uint32_t i = 0; i < stored; i++) {
-		uint32_t o = strided(off, i);
+	l->off = align_data(at - reserved);
+	return strided(l->off, l->stored - 1) < pt->size ? 0 : -EINVAL;
+}
 
-		if (o >= pt->size)
-			return -EINVAL;
-		b->inline_data[i] = pt->p[o];
+static uint8_t byte_at(const struct part *pt, const struct loc *l, uint32_t i) {
+	return pt->p[l->strided ? strided(l->off, i) : l->off + i];
+}
+
+static int decode(const struct part *pt, uint32_t at, struct eelite_block *b) {
+	struct loc l;
+	int ret = locate(pt, at, &l);
+
+	if (ret < 0)
+		return ret;
+	if (!pt->nsg) {
+		b->data = pt->p + l.off;
+		b->size = l.stored - 1;
+		b->version = pt->p[l.off + b->size];
+		return 0;
 	}
+	b->size = l.stored;
+	b->version = pt->p[at + 7];
+	if (!l.strided) {
+		b->data = pt->p + l.off;
+		return 0;
+	}
+	for (uint32_t i = 0; i < l.stored; i++)
+		b->inline_data[i] = byte_at(pt, &l, i);
 	b->data = b->inline_data;
 	return 0;
 }
 
 /* SG: the first valid entry counts; NSG: the last one (older copies stay in the index). */
-static int find_in(const struct part *pt, uint32_t id, struct eelite_block *b, bool *found) {
+static int find_in(const struct part *pt, uint32_t id, uint32_t *entry, bool *found) {
 	uint32_t es = pt->nsg ? NSG_ENTRY : SG_ENTRY;
 	uint32_t count = pt->size / es - 1;
 
@@ -125,17 +155,19 @@ static int find_in(const struct part *pt, uint32_t id, struct eelite_block *b, b
 			break;
 		if (state != STATE_VALID)
 			continue;
-		uint32_t eid = pt->nsg ? u16(e + 4) : u32(e + 4);
-		if (eid > MAX_ID) {
+		uint32_t eid = pt->nsg && !pt->full ? u16(e + 4) : u32(e + 4);
+		if (eid > (pt->full ? UINT32_MAX - FULL_ID_BASE : MAX_ID)) {
 			if (!pt->nsg)
 				return -EINVAL;
 			continue;
 		}
-		if (eid != id)
+		if (eid + (pt->full ? FULL_ID_BASE : 0u) != id)
 			continue;
-		int ret = decode(pt, at, b);
+		struct loc l;
+		int ret = locate(pt, at, &l);
 		if (ret < 0)
 			return ret;
+		*entry = at;
 		*found = true;
 		if (!pt->nsg)
 			break;
@@ -143,24 +175,60 @@ static int find_in(const struct part *pt, uint32_t id, struct eelite_block *b, b
 	return 0;
 }
 
-int eelite_find(const uint8_t *region, uint32_t size, uint32_t id, struct eelite_block *b) {
+static int find(const uint8_t *region, uint32_t size, bool full, uint32_t id, struct part *out,
+        uint32_t *entry) {
 	for (uint32_t off = 0; off + PART_BLOCK <= size; off += PART_BLOCK) {
 		struct part pt;
 
-		if (off + SG_SIZE <= size && header_ok(region + off, SG_HEADER)) {
-			pt = (struct part){region + off, SG_SIZE, false};
+		if (off + SG_SIZE <= size && header_ok(region + off, SG_HEADER, full)) {
+			pt = (struct part){region + off, SG_SIZE, false, full};
 		} else if (off >= PART_BLOCK * 3 &&
-		           header_ok(region + off + PART_BLOCK - NSG_HEADER, NSG_HEADER)) {
-			pt = (struct part){region + off - PART_BLOCK * 3, NSG_SIZE, true};
+		           header_ok(region + off + PART_BLOCK - NSG_HEADER, NSG_HEADER, full)) {
+			pt = (struct part){region + off - PART_BLOCK * 3, NSG_SIZE, true, full};
 		} else {
 			continue;
 		}
 		bool found;
-		int ret = find_in(&pt, id, b, &found);
+		int ret = find_in(&pt, id, entry, &found);
 		if (ret < 0)
 			return ret;
-		if (found)
+		if (found) {
+			*out = pt;
 			return 0;
+		}
 	}
 	return -ENOENT;
+}
+
+int eelite_find(const uint8_t *region, uint32_t size, uint32_t id, struct eelite_block *b) {
+	struct part pt;
+	uint32_t at;
+	int ret = find(region, size, false, id, &pt, &at);
+
+	return ret < 0 ? ret : decode(&pt, at, b);
+}
+
+int eefull_read(const uint8_t *region, uint32_t size, uint32_t id, uint8_t *buf, uint32_t max,
+        uint32_t *len, uint8_t *version) {
+	struct part pt;
+	struct loc l;
+	uint32_t at;
+	int ret = find(region, size, true, id, &pt, &at);
+
+	if (ret < 0)
+		return ret;
+	ret = locate(&pt, at, &l);
+	if (ret < 0)
+		return ret;
+	uint8_t v = byte_at(&pt, &l, 0);
+	uint32_t meta = (v & FULL_EXTENDED) != 0 && v != 0xFF ? 6u : 1u;
+	if (l.stored < meta)
+		return -EINVAL;
+	*version = v;
+	*len = l.stored - meta;
+	if (*len > max)
+		return -ENOSPC;
+	for (uint32_t i = 0; i < *len; i++)
+		buf[i] = byte_at(&pt, &l, 1u + i);
+	return 0;
 }

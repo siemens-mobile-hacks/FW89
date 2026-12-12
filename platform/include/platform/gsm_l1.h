@@ -348,7 +348,15 @@ struct gsm_l1_rx_info {
 	int16_t temp_dk;
 	uint8_t temp_state;
 	uint8_t temp_status; /* enum gsm_l1_temp */
+	/* The AFC start value (doc/hw/gsm-l1-rf.md facts 27-33), worked out at the layer's start and
+	 * for each cell search: the VCXO temperature then (0.1 C), the model's correction, why the
+	 * value is the fixed 0x4800 when it is (gsm_l1_afc_name), and EEFULL 5437's output mode. */
+	int16_t afc_dc;
+	int32_t afc_correction;
+	uint8_t afc_status;
+	uint8_t afc_mode;
 };
+const char *gsm_l1_afc_name(uint8_t status);
 enum gsm_l1_temp {
 	GSM_L1_TEMP_OK,
 	GSM_L1_TEMP_NOT_READ,     /* no reading yet */

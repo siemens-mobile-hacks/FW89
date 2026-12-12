@@ -13,6 +13,7 @@
 #include <platform/power.h>
 #include <platform/sim.h>
 
+#include "l1_afc.h"
 #include "l1_internal.h"
 
 #define L1_IND_DEPTH 64u
@@ -60,6 +61,7 @@ int gsm_l1_start(gsm_l1_indication_t cb, void *ctx) {
 	ret = l1_dsp_setup();
 	if (ret < 0)
 		goto fail;
+	l1_afc_update();
 	ret = l1_sched_start();
 	if (ret < 0)
 		goto fail_dsp;
@@ -96,9 +98,11 @@ int gsm_l1_request(const struct gsm_l1_msg *req) {
 			if (!l1_tx_allowed)
 				return -EPERM;
 			return l1_ring_put(&l1.req, req) ? 0 : -ENOBUFS;
+		case GSM_L1_FBSB_REQ:
+			l1_afc_update();
+			return l1_ring_put(&l1.req, req) ? 0 : -ENOBUFS;
 		case GSM_L1_RESET_REQ:
 		case GSM_L1_PM_REQ:
-		case GSM_L1_FBSB_REQ:
 		case GSM_L1_CCCH_MODE_REQ:
 		case GSM_L1_DM_REL_REQ:
 		case GSM_L1_PARAM_REQ:
@@ -185,6 +189,23 @@ void gsm_l1_rx_info(struct gsm_l1_rx_info *out) {
 	out->tx_power = l1.tx_level;
 	out->tx_ta = l1.dm_ta;
 	l1_tx_temp_info(&out->temp_dk, &out->temp_state, &out->temp_status);
+	l1_afc_info(&out->afc_dc, &out->afc_correction, &out->afc_status, &out->afc_mode);
+}
+
+const char *gsm_l1_afc_name(uint8_t status) {
+	static const char *const names[] = {
+	        [L1_AFC_OK] = "ok",
+	        [L1_AFC_NOT_READ] = "not read yet",
+	        [L1_AFC_NO_MODEL] = "no EEFULL 5439, start kept at 4800",
+	        [L1_AFC_BAD_MODEL] = "EEFULL 5439 refused, start kept at 4800",
+	        [L1_AFC_BAD_STATE] = "EEFULL 5437 refused, start kept at 4800",
+	        [L1_AFC_NO_CURVE] = "no EELITE 306, start kept at 4800",
+	        [L1_AFC_BAD_CURVE] = "EELITE 306 refused, start kept at 4800",
+	        [L1_AFC_FALLING] = "EELITE 306 falls (not known), start kept at 4800",
+	        [L1_AFC_NO_TEMP] = "no VCXO temperature, start kept at 4800",
+	};
+
+	return status < sizeof(names) / sizeof(names[0]) ? names[status] : "?";
 }
 
 const char *gsm_l1_temp_name(uint8_t status) {

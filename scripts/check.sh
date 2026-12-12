@@ -232,6 +232,10 @@ emu_tests() {
 	# debug image alone at about 22 and 63 C: the report's temperature and state 1 and 2
 	emu_test tx-power 'el71 s75' '^(PASS|FAIL|(el71|s75): skipped)' test/emu/tx_power_test.py --no-build \
 		--arfcn 512 --arfcn 30
+	# The AFC start value (doc/hw/gsm-l1-rf.md facts 27-34): the stock and the debug image with
+	# the temperature sensor's input at 9300, 3000 and 20000 Ohm; FW89's first AFCVAL with ENAFC
+	# must be the stock's (both from the traces) and the report must call it the model's
+	emu_test afc 'el71 s75' '^(PASS|FAIL|(el71|s75): skipped)' test/emu/afc_test.py --no-build
 	# The browser (apps/browser, doc/browser.md): the network stack's loopback (fw89 net status),
 	# the test HTTP server (fw89 httpd) and the browser's walk with the test page over the
 	# loopback against test/emu/<board>/goldens/browser-*.png (the page, links, address, editor,

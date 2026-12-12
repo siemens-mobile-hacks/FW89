@@ -25,6 +25,11 @@
  *              nominal ones, the serving cell's gain state and level
  *   telephony: l1 tx <on|off> power=<pcl> ta=<ta>, in the report: transmitting allowed, the
  *              dedicated channel's ordered power level (not applied yet) and timing advance
+ *   telephony: l1 afc start=<hex> temperature=<C>C correction=<n> mode=<0-3> <ok|why it stays
+ *              4800>, in the report: the AFCVAL written for the last search (bit 15 the output
+ *              enable), the VCXO temperature and the oscillator model's correction it came from,
+ *              EEFULL 5437's output mode (0, 1 the curve; 2, 3 its fixed value)
+ *   (debug) telephony: fbsb <arfcn> afc start=... the same, before a search's try lines
  *   telephony: l1 tx temperature=<K>K (<C>C) state=<0-2> <ok|why it is held at 0>, in the report:
  *              the board temperature's last reading and the ramp's temperature state
  *   telephony: l1 unsupported <type>, once per type
@@ -143,6 +148,21 @@ static void cell_block_seen(const struct gsm_l1_msg *ind) {
 	}
 }
 #endif
+
+/* The AFC start value and where it came from (gsm_l1_rx_info). arfcn < 0: the report's line. */
+static void print_afc(const char *tag, int arfcn) {
+	struct gsm_l1_rx_info rx;
+
+	gsm_l1_rx_info(&rx);
+	int dc = rx.afc_dc;
+
+	printf("telephony: %s ", tag);
+	if (arfcn >= 0)
+		printf("%d ", arfcn);
+	printf("afc start=%04x temperature=%s%d.%dC correction=%ld mode=%u %s\n", rx.afc,
+	       dc < 0 ? "-" : "", abs(dc) / 10, abs(dc) % 10, (long)rx.afc_correction, rx.afc_mode,
+	       gsm_l1_afc_name(rx.afc_status));
+}
 
 /* ---- to layer23 ---- */
 
@@ -461,6 +481,7 @@ static void on_ind(void *ctx, const struct gsm_l1_msg *ind) {
 		 * finds none, each at most once a minute (fbsb_sweep()); the rest is in the sweep line. */
 		if (!fbsb_sweep(ind->fbsb_conf.cell.arfcn, ind->fbsb_conf.result))
 			break;
+		print_afc("fbsb", ind->fbsb_conf.cell.arfcn);
 		for (unsigned int i = 0; i < 8u; i++) {
 			struct gsm_l1_fbsb_trace tr;
 
@@ -1274,6 +1295,7 @@ void l1_report(void) {
 		       rx.cal > 0 ? "none" : "nominal", rx.cal, rx.cal_block, rx.afc, rx.cell_gain, rx.rxlev);
 	printf("telephony: l1 tx %s power=%u ta=%u\n", gsm_l1_transmit_on() ? "on" : "off", rx.tx_power,
 	       rx.tx_ta);
+	print_afc("l1", -1);
 	int c10 = rx.temp_dk - 2730;
 
 	printf("telephony: l1 tx temperature=%d.%dK (%s%d.%dC) state=%u %s\n", rx.temp_dk / 10,

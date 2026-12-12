@@ -528,6 +528,14 @@ void l1_tx_frame_ramp(void);
 void l1_tx_battery(int mv);
 void l1_tx_temperature(int err, int dk); /* err: 0, or the reading's -errno */
 void l1_tx_temp_info(int16_t *dk, uint8_t *state, uint8_t *status);
+/*
+ * The AFC start value (l1_afc.c): l1_afc_update() reads the VCXO temperature and works the value
+ * out (thread: at the layer's start and for each FBSB_REQ); l1_afc_start() is the value to write
+ * with the output enable (any context); l1_afc_info() what the report shows (enum l1_afc_status).
+ */
+void l1_afc_update(void);
+uint16_t l1_afc_start(void);
+void l1_afc_info(int16_t *dc, int32_t *f, uint8_t *status, uint8_t *mode);
 /* The camp's reporting period starts at fn (l1_camp.c). */
 bool l1_report_period_start(uint32_t fn);
 /* Transmitting allowed (gsm_l1_set_transmit()): the requests that transmit and the TXON window. */

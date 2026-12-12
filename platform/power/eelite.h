@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * Finding a block in the stock EEPROM emulation's EELITE partition, read only
+ * Finding a block in the stock EEPROM emulation's EELITE or EEFULL partition, read only
  * (doc/hw/battery.md, "EELITE"). Both layouts: the SG one (S75: 128 KiB, header at the start,
  * 16-byte index entries) and the NSG one (EL71: 256 KiB, header at the end, 32-byte entries,
  * blocks up to 16 bytes stored inline in strided chunks).
@@ -24,3 +24,11 @@ struct eelite_block {
  * (no partition or no such block) or -EINVAL (a damaged index).
  */
 int eelite_find(const uint8_t *region, uint32_t size, uint32_t id, struct eelite_block *block);
+
+/*
+ * Copies EEFULL block id (5000 and up) from region (the board's EEFULL region) into buf: the data
+ * after the block's version byte, *len bytes, and the version. Returns 0, -ENOENT, -EINVAL (a
+ * damaged index) or -ENOSPC (more than max bytes). Never writes the partition.
+ */
+int eefull_read(const uint8_t *region, uint32_t size, uint32_t id, uint8_t *buf, uint32_t max,
+        uint32_t *len, uint8_t *version);

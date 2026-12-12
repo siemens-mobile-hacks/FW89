@@ -885,6 +885,17 @@ default; transmitting needs the owner's `fw89 radio tx on`.* A run-time transmit
   [emu-gaps/2026-12-11-stock-temperature-stale.md](emu-gaps/2026-12-11-stock-temperature-stale.md)), so
   `tx_power_test.py` compares the ramps with the input set to what the stock reads and checks FW89
   alone at about 22 °C (state 1) and 63 °C (state 2).
+- **The AFC start value from the VCXO temperature (2026-12-11).** Asked to "compute the AFC start
+  from the VCXO temperature" the stock's way instead of the fixed AFCVAL 0x4800, the owner answered
+  "yes". At layer 1's start and for every cell search FW89 reads the temperature (the board
+  temperature above: the stock's VCXO channel reads the same sensor), evaluates the phone's
+  oscillator model from EEFULL 5439 and maps it through EELITE 306 (or EEFULL 5437's fixed value)
+  to AFCVAL, written with ENAFC as the stock writes it, on all three phones
+  ([hw/gsm-l1-rf.md](hw/gsm-l1-rf.md) facts 27–34). EEFULL is read only (a new `eefull_read`); the
+  stock's learning writes 5439's accumulators and resets a bad 5437, FW89 writes neither. Missing
+  or refused blocks, a falling curve or no temperature keep 0x4800, and `fw89 telephony report`
+  says why (`telephony: l1 afc …`). No AFC tracking after the FCCH and no learning yet. No SDK
+  change.
 
 *Amended 2026-12-11, the AMD command set, after the owner's S75 printed `flash id: cs0 0000:0000
 cfi 0002 32 MiB, cs2 0000:0000 cfi 0002 32 MiB` and `data: FAIL probe no CFI flash`.* That phone
