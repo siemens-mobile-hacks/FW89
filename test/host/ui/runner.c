@@ -28,6 +28,8 @@
  *   expect PATH          the front path (ui-state) must be PATH
  *   await PATH           time passes until the front path is PATH (a timer), at most 10 s
  *   ui CMD ARGS...       a UI console command, on the UI thread ("ui browser fetch URL")
+ *   until CMD ARGS...    time passes until the UI console command returns 0 ("until pictures
+ *                        idle": an app's threads are done), at most 10 s
  *   svc telephony        a stand-in for services/telephony on the host bus: it answers the PIN,
  *                        call and radio requests with 0 and queues what it got ("radio off");
  *                        and one for powerd, which queues "screen off" (POWERD_REQ_SCREEN_OFF)
@@ -658,6 +660,17 @@ int main(int argc, char *argv[]) {
 				snprintf(msg, sizeof(msg), "front is %s after 10 s, expected %s", path, av[1]);
 				fail(walk, lineno, msg);
 			}
+		} else if (!strcmp(av[0], "until") && ac >= 2) {
+			uint32_t waited = 0;
+			int r;
+			while ((r = ui_core_command(ac - 1, av + 1)) > 0 && waited < 10000) {
+				advance(10);
+				waited += 10;
+				usleep(1000);
+			}
+			if (r != 0)
+				fail(walk, lineno, r < 0 ? "command failed" : "not done after 10 s");
+			advance(100);
 		} else if (!strcmp(av[0], "ui") && ac >= 2) {
 			/* A UI console command, on the UI thread as on the phone. */
 			if (ui_core_command(ac - 1, av + 1) < 0)

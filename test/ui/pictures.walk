@@ -4,28 +4,32 @@
 # golden test (ctest ui.pictures.<board>, "{root}" the source tree) opens them as Files does,
 # with the app's console command "ui pictures open PATH"; test/emu/pictures_test.py opens them
 # from Files on the card. Its folder: dots.png, landscape.jpg, spinner.gif, zz-broken.png.
-# "wait" lets the decoding thread run (a fifth of it in real time).
+# "until pictures idle" lets the viewer's threads (decodes, the folder's listing, the neighbours'
+# copies) finish.
 cfg noanim=1 hold=1 clock=14:41 date=2026-12-06 lang=en theme=dark
 status batt=76 card=1 play=none charging=0 locked=0
 expect home
 ui pictures open {root}/test/ui/pictures/landscape.jpg
 await pictures/picture
-wait 1000
+until pictures idle
 shot landscape                                     # fitted between the bars, 2/4
-key hash                                           # zoom in: 100 %
-wait 1000
+key center                                         # Centre: zoom in to 1:1 (100 %)
+until pictures idle                                # the sharper copy in place of the enlarged one
 shot zoom
 key right                                          # zoomed: the joystick pans
 key down
 shot pan
-key star                                           # back to fit
+key hash                                           # zoom in: 200 %
+until pictures idle
+shot zoom2
+key center                                         # Centre again: back to fit
 key 0                                              # a quarter turn
 wait 500
 shot rotated
-key center                                         # full screen
+key 9                                              # full screen
 wait 500
 shot full
-key center
+key 9
 wait 500
 key soft_left                                      # Options
 expect pictures/picture+sheet
@@ -36,11 +40,11 @@ expect pictures/picture-info
 shot info
 key soft_right
 expect pictures/picture
-key left                                           # previous: the PNG, over white
-wait 1000
+key left                                           # previous: the PNG, over white (kept)
+until pictures idle
 shot dots
 key 1                                              # previous: wraps to the last, cut short
-wait 1000
+until pictures idle
 shot broken
 key 1                                              # the animation's first frame (2 s each)
 wait 600

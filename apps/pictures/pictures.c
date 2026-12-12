@@ -1,14 +1,18 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * Pictures: the viewer Files opens pictures in (doc/ui/README.md, "Pictures"). One screen, the
- * picture between the bars or full screen, and its Info screen. Pictures are decoded on a thread
- * of their own (fw89/picture.h): first a copy that fits the screen, then, when zoomed in past
- * it, one of up to ZOOM_PIXELS at most. An animation's thread keeps decoding the next frame
- * while the screen shows one.
+ * picture between the bars or full screen, and its Info screen. Everything slow runs on threads
+ * of its own: the folder's listing, and decodes (fw89/picture.h). Opening a picture decodes a
+ * copy that fits the screen, showing a JPEG's Exif thumbnail first; the pictures before and
+ * after it are decoded too while the viewer is idle, and a few such copies are kept, so stepping
+ * and coming back show them at once. A zoom shows the copy it has enlarged at once and decodes a
+ * sharper one (the whole picture, or a window around the view) behind it. An animation's thread
+ * keeps decoding the next frame while the screen shows one.
  */
 #include <dirent.h>
 #include <errno.h>
 #include <pthread.h>
+#include <sched.h>
 #include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -19,13 +23,67 @@
 #include <fw89/fw89.h>
 
 #define PATH_MAX_LEN  256
-#define ZOOM_PIXELS   (1024u * 1024u)
+#define ZOOM_PIXELS   (1024u * 1024u) /* an animation's copy, for every zoom */
 #define POLL_MS       40
 #define SHOW_AFTER_MS 300 /* the progress dialog, for decodes that take longer */
+#define PROGRESS_MS   250 /* between its updates: each redraws the dialog */
 #define STACK_SIZE    (64 * 1024)
 #define BG_RGB        0xFFFFFF /* under transparent pixels */
+#define MAX_VIEW      480
+#define MAX_LEVELS    12
+#define CACHE_N       4
+#define CACHE_BYTES   (640u * 1024u) /* the other pictures' copies kept */
+/* Below the UI and powerd (100), which a decode of many seconds would otherwise starve until the
+   watchdog switches the phone off; above mediad's scans (90). */
+#define JOB_PRIORITY 95
 
-/* --- The decoding thread ---------------------------------------------------------------------- */
+struct rect {
+	uint32_t x, y, w, h;
+};
+
+static bool spawn(void *(*fn)(void *), void *arg) {
+	pthread_attr_t attr;
+	pthread_t t;
+	pthread_attr_init(&attr);
+	pthread_attr_setstacksize(&attr, STACK_SIZE);
+	pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
+	struct sched_param sp = {.sched_priority = JOB_PRIORITY};
+	pthread_attr_setinheritsched(&attr, PTHREAD_EXPLICIT_SCHED);
+	pthread_attr_setschedpolicy(&attr, SCHED_FIFO);
+	pthread_attr_setschedparam(&attr, &sp);
+	int r = pthread_create(&t, &attr, fn, arg);
+	if (r == EPERM) {
+		/* The host refuses real-time threads to a user. */
+		pthread_attr_setinheritsched(&attr, PTHREAD_INHERIT_SCHED);
+		r = pthread_create(&t, &attr, fn, arg);
+	}
+	pthread_attr_destroy(&attr);
+	return r == 0;
+}
+
+/* The square root, for 0 < x <= 1 (no libm). */
+static float root(float x) {
+	float r = 1;
+	for (int i = 0; i < 24; i++)
+		r = (r + x / r) / 2;
+	return r;
+}
+
+static uint32_t anim_box(const struct fw89_picture_info *i) {
+	float px = (float)i->w * (float)i->h;
+	uint32_t side = i->w > i->h ? i->w : i->h;
+	if (px > ZOOM_PIXELS)
+		side = (uint32_t)((float)side * root((float)ZOOM_PIXELS / px));
+	return side;
+}
+
+/* --- Decoding threads ------------------------------------------------------------------------- */
+
+enum job_kind {
+	JOB_OPEN,     /* the picture shown: its info, a JPEG's thumbnail, the fitted copy, frames */
+	JOB_PREFETCH, /* a neighbour's fitted copy, for the cache; none for an animation */
+	JOB_SHARP,    /* a sharper copy of the picture shown, or of its part rect */
+};
 
 /* Shared by the screen and the thread; the last of the two to let go frees it. */
 struct job {
@@ -34,14 +92,18 @@ struct job {
 	pthread_mutex_t lock;
 	pthread_cond_t cond;
 	char path[PATH_MAX_LEN];
-	uint32_t box;
+	uint32_t max_w, max_h;
+	struct rect rect; /* JOB_SHARP: the part, in the picture's pixels */
+	bool crop;
+	uint32_t started;
 	/* Under lock. */
-	bool done, fresh;
+	enum job_kind kind;
+	bool have_info, done, fresh, preview; /* preview: the frame is a JPEG's thumbnail */
 	int err;
 	unsigned permille;
 	struct fw89_picture_info info;
 	uint16_t *frame; /* w x h: the newest frame */
-	uint32_t w, h, delay_ms, mem_peak;
+	uint32_t w, h, delay_ms, mem_peak, ms;
 };
 
 static void job_put(struct job *j) {
@@ -61,15 +123,26 @@ static bool job_progress(void *ctx, unsigned permille) {
 	return !atomic_load(&j->cancel);
 }
 
-/* Hands a frame over; for an animation, waits until the screen has taken the one before. */
-static bool job_hand(struct job *j, const struct fw89_picture *p) {
+/* Hands a frame over once the screen has taken the one before. */
+static bool job_hand(struct job *j, const struct fw89_picture *p, bool preview) {
 	pthread_mutex_lock(&j->lock);
 	while (j->fresh && !atomic_load(&j->cancel))
 		pthread_cond_wait(&j->cond, &j->lock);
 	bool go = !atomic_load(&j->cancel);
+	if (go && (!j->frame || j->w * j->h != p->w * p->h)) {
+		free(j->frame);
+		j->frame = malloc((size_t)p->w * p->h * 2);
+		if (!j->frame) {
+			j->err = -ENOMEM;
+			go = false;
+		}
+	}
 	if (go) {
 		memcpy(j->frame, p->px, (size_t)p->w * p->h * 2);
+		j->w = p->w;
+		j->h = p->h;
 		j->delay_ms = p->delay_ms;
+		j->preview = preview;
 		j->fresh = true;
 	}
 	pthread_mutex_unlock(&j->lock);
@@ -78,53 +151,88 @@ static bool job_hand(struct job *j, const struct fw89_picture *p) {
 
 static void *job_run(void *arg) {
 	struct job *j = arg;
-	struct fw89_picture_opts o = {
-	        .max_w = j->box, .max_h = j->box, .bg = BG_RGB, .progress = job_progress, .ctx = j};
+	struct fw89_picture_info info;
+	bool anim = false;
+	int err = 0;
+	if (j->kind != JOB_SHARP && fw89_picture_probe(j->path, &info) == 0) {
+		anim = (info.flags & FW89_PICTURE_ANIMATED) && info.frames > 1;
+		pthread_mutex_lock(&j->lock);
+		j->info = info;
+		j->have_info = true;
+		/* A prefetch the screen has adopted (the user stepped to it) is the open job now. */
+		if (info.flags & FW89_PICTURE_UNSUPPORTED)
+			err = -ENOTSUP;
+		else if (anim && j->kind == JOB_PREFETCH)
+			err = -EAGAIN;
+		bool thumb = j->kind == JOB_OPEN && !anim && info.format == FW89_PICTURE_JPEG;
+		pthread_mutex_unlock(&j->lock);
+		struct fw89_picture *p = NULL;
+		struct fw89_picture_opts o = {.max_w = j->max_w,
+		        .max_h = j->max_h,
+		        .bg = BG_RGB,
+		        .flags = FW89_PICTURE_OPEN_PREVIEW};
+		if (!err && thumb && fw89_picture_open(j->path, &o, &p) == 0) {
+			job_hand(j, p, true);
+			fw89_picture_close(p);
+		}
+	}
 	struct fw89_picture *p = NULL;
-	int err = fw89_picture_open(j->path, &o, &p);
-	uint16_t *frame = err ? NULL : malloc((size_t)p->w * p->h * 2);
-	if (!err && !frame)
-		err = -ENOMEM;
+	if (!err) {
+		/* An animation has one copy, for every zoom: its frames are decoded at that size. */
+		struct fw89_picture_opts o = {.max_w = anim ? anim_box(&info) : j->max_w,
+		        .max_h = anim ? anim_box(&info) : j->max_h,
+		        .bg = BG_RGB,
+		        .progress = job_progress,
+		        .ctx = j,
+		        .flags = anim ? 0 : FW89_PICTURE_OPEN_NATIVE};
+		if (j->crop) {
+			o.crop.x = j->rect.x;
+			o.crop.y = j->rect.y;
+			o.crop.w = j->rect.w;
+			o.crop.h = j->rect.h;
+		}
+		err = fw89_picture_open(j->path, &o, &p);
+	}
 	pthread_mutex_lock(&j->lock);
-	j->err = err;
 	if (!err) {
 		j->info = p->info;
-		j->w = p->w;
-		j->h = p->h;
+		j->have_info = true;
 		j->mem_peak = p->mem_peak;
-		j->frame = frame;
+		j->ms = fw89_ms() - j->started;
 	}
+	j->err = err;
 	pthread_mutex_unlock(&j->lock);
-	bool go = !err && job_hand(j, p);
+	bool go = !err && job_hand(j, p, false);
 	pthread_mutex_lock(&j->lock);
 	j->done = true;
 	pthread_mutex_unlock(&j->lock);
 	if (go && (p->info.flags & FW89_PICTURE_ANIMATED) && p->info.frames > 1)
-		while (fw89_picture_next(p) == 0 && job_hand(j, p))
+		while (fw89_picture_next(p) == 0 && job_hand(j, p, false))
 			;
-	fw89_picture_close(p);
+	if (p)
+		fw89_picture_close(p);
 	job_put(j);
 	return NULL;
 }
 
-static struct job *job_start(const char *path, uint32_t box) {
+static struct job *job_start(enum job_kind kind, const char *path, uint32_t max_w, uint32_t max_h) {
 	struct job *j = calloc(1, sizeof(*j));
 	if (!j)
 		return NULL;
 	snprintf(j->path, sizeof(j->path), "%s", path);
-	j->box = box;
+	j->kind = kind;
+	j->max_w = max_w;
+	j->max_h = max_h;
+	j->started = fw89_ms();
 	atomic_init(&j->refs, 2);
 	atomic_init(&j->cancel, false);
 	pthread_mutex_init(&j->lock, NULL);
 	pthread_cond_init(&j->cond, NULL);
-	pthread_attr_t attr;
-	pthread_t t;
-	pthread_attr_init(&attr);
-	pthread_attr_setstacksize(&attr, STACK_SIZE);
-	pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
-	int r = pthread_create(&t, &attr, job_run, j);
-	pthread_attr_destroy(&attr);
-	if (r) {
+	return j;
+}
+
+static struct job *job_go(struct job *j) {
+	if (j && !spawn(job_run, j)) {
 		pthread_mutex_destroy(&j->lock);
 		pthread_cond_destroy(&j->cond);
 		free(j);
@@ -143,11 +251,95 @@ static void job_stop(struct job *j) {
 	job_put(j);
 }
 
+/* The job's news: whether it has ended and whether it has a frame. */
+static void job_news(struct job *j, bool *done, bool *fresh, int *err) {
+	pthread_mutex_lock(&j->lock);
+	*done = j->done;
+	*fresh = j->fresh;
+	*err = j->err;
+	pthread_mutex_unlock(&j->lock);
+}
+
+/* Takes a still's frame over (the caller holds j->lock). */
+static uint16_t *job_take(struct job *j) {
+	uint16_t *px = j->frame;
+	j->frame = NULL;
+	j->fresh = false;
+	pthread_cond_signal(&j->cond);
+	return px;
+}
+
+/* --- The folder's listing --------------------------------------------------------------------- */
+
+struct lister {
+	atomic_int refs;
+	atomic_bool cancel, done;
+	char dir[PATH_MAX_LEN], self[PATH_MAX_LEN];
+	char **names;
+	unsigned n;
+};
+
+static void lister_put(struct lister *l) {
+	if (atomic_fetch_sub(&l->refs, 1) != 1)
+		return;
+	for (unsigned i = 0; i < l->n; i++)
+		free(l->names[i]);
+	free(l->names);
+	free(l);
+}
+
+static int by_name(const void *a, const void *b) {
+	return fw89_collate(*(char *const *)a, *(char *const *)b);
+}
+
+/* The pictures in the folder, self among them even if its name isn't a picture's. */
+static void *lister_run(void *arg) {
+	struct lister *l = arg;
+	unsigned cap = 0;
+	DIR *d = opendir(l->dir);
+	struct dirent *e;
+	while (d && !atomic_load(&l->cancel) && (e = readdir(d)) != NULL) {
+		if (e->d_name[0] == '.' || (!fw89_picture_name(e->d_name) && strcmp(e->d_name, l->self)))
+			continue;
+		if (l->n == cap) {
+			char **m = realloc(l->names, (cap = cap ? cap * 2 : 32) * sizeof(*m));
+			if (!m)
+				break;
+			l->names = m;
+		}
+		if ((l->names[l->n] = strdup(e->d_name)) != NULL)
+			l->n++;
+	}
+	if (d)
+		closedir(d);
+	if (!atomic_load(&l->cancel))
+		qsort(l->names, l->n, sizeof(*l->names), by_name);
+	atomic_store(&l->done, true);
+	lister_put(l);
+	return NULL;
+}
+
+static void lister_stop(struct lister *l) {
+	if (!l)
+		return;
+	atomic_store(&l->cancel, true);
+	lister_put(l);
+}
+
 /* --- The viewer ------------------------------------------------------------------------------- */
 
 struct copy {
 	uint16_t *px;
-	uint32_t w, h; /* a copy of the picture of w x h; info.w x info.h at scale 1 */
+	uint32_t w, h;
+	struct rect r; /* what it shows, in the picture's pixels */
+};
+
+/* Another picture's fitted copy, kept. */
+struct cached {
+	char path[PATH_MAX_LEN];
+	struct copy c;
+	struct fw89_picture_info info;
+	uint32_t took, peak, used;
 };
 
 struct viewer {
@@ -159,26 +351,35 @@ struct viewer {
 	int vw, vh;
 	bool full, building, has_img, paused; /* has_img: img is on the screen */
 	char pill[24];                        /* the title's pill: "2/5", or the zoom */
+	uint16_t centre;                      /* the centre softkey's icon */
 	fw89_timer *poll;
 	/* The folder: its pictures, by name. */
 	char dir[PATH_MAX_LEN];
 	char **names;
 	unsigned n, at;
+	struct lister *lister;
 	char path[PATH_MAX_LEN];
 	/* The picture. */
-	struct job *job;
-	bool job_zoom, shown_progress;
-	uint32_t started, due;
-	uint32_t took, mem_peak; /* the fit copy's decode: ms, heap at its peak */
+	struct job *job, *sharp, *prefetch;
+	bool shown_progress, fit_temp, cached, retried; /* fit_temp: the thumbnail, for now */
+	unsigned progress_pct;
+	uint32_t started, due, progress_at;
+	uint32_t first, took, mem_peak; /* ms to the first copy and to the fitted one; heap peak */
+	uint32_t sharp_started, sharp_took, sharp_peak, render_ms;
+	float sharp_need;
+	unsigned tried; /* the neighbours prefetched: 1 the next, 2 the one before */
 	int err;
 	bool have_info;
-	int zoom_err; /* the zoom copy could not be decoded */
+	int zoom_err; /* a sharper copy could not be decoded */
 	struct fw89_picture_info info;
-	struct copy fit, zoom; /* an animation has one copy only: fit */
+	struct copy fit, zoom; /* zoom: sharper, of the whole picture or a window */
 	unsigned turns;        /* the user's quarter turns, clockwise */
 	unsigned level;        /* 0: fit */
 	float scale;           /* of the original, on the screen */
 	int32_t cx, cy;        /* the view's centre on the turned, scaled picture */
+	struct cached cache[CACHE_N];
+	uint32_t tick;
+	int32_t col0[MAX_VIEW], col1[MAX_VIEW]; /* render's columns; col0 -1: not this copy's */
 };
 
 static struct viewer *viewer_of(fw89_app *app) {
@@ -195,34 +396,22 @@ static void oriented(const struct viewer *v, uint32_t w, uint32_t h, uint32_t *o
 	*oh = odd ? w : h;
 }
 
-/* The square root, for 0 < x <= 1 (no libm). */
-static float root(float x) {
-	float r = 1;
-	for (int i = 0; i < 24; i++)
-		r = (r + x / r) / 2;
-	return r;
+/* r, a rectangle of a w x h picture, on the picture turned t quarters clockwise. */
+static struct rect rect_turn(unsigned t, uint32_t w, uint32_t h, struct rect r) {
+	switch (t & 3) {
+		case 1:
+			return (struct rect){h - r.y - r.h, r.x, r.h, r.w};
+		case 2:
+			return (struct rect){w - r.x - r.w, h - r.y - r.h, r.w, r.h};
+		case 3:
+			return (struct rect){r.y, w - r.x - r.w, r.h, r.w};
+		default:
+			return r;
+	}
 }
 
-static float fit_scale(const struct viewer *v) {
-	uint32_t ow, oh;
-	oriented(v, v->info.w, v->info.h, &ow, &oh);
-	float s = (float)v->vw / (float)ow, t = (float)v->vh / (float)oh;
-	s = s < t ? s : t;
-	return s < 1 ? s : 1;
-}
-
-/* The zoom levels: fit, one pixel of the zoom copy (the picture's own, unless it is large), and
-   twice that; without those that are no larger than the level before. */
-static unsigned levels(const struct viewer *v, float *out) {
-	float px = (float)v->info.w * (float)v->info.h, one = 1;
-	if (px > ZOOM_PIXELS)
-		one = root((float)ZOOM_PIXELS / px);
-	float cand[3] = {fit_scale(v), one, 2 * one};
-	unsigned n = 0;
-	for (unsigned i = 0; i < 3; i++)
-		if (!n || cand[i] > out[n - 1] * 1.1f)
-			out[n++] = cand[i];
-	return n;
+static bool inside(struct rect a, struct rect b) {
+	return a.x >= b.x && a.y >= b.y && a.x + a.w <= b.x + b.w && a.y + a.h <= b.y + b.h;
 }
 
 static bool animated(const struct viewer *v) {
@@ -233,68 +422,117 @@ static bool zoomed(const struct viewer *v) {
 	return v->level > 0;
 }
 
-/* The box a copy is decoded into: the screen's longer side, which fits it in either turn. */
+static float fit_scale(const struct viewer *v) {
+	uint32_t ow, oh;
+	oriented(v, v->info.w, v->info.h, &ow, &oh);
+	float s = (float)v->vw / (float)ow, t = (float)v->vh / (float)oh;
+	s = s < t ? s : t;
+	return s < 1 ? s : 1;
+}
+
+/* The zoom levels: fit, doublings of it below 1:1, 1:1 and 2:1 (a picture that fits: 1:1, 2:1
+   and 4:1). An animation's 1:1 is its copy's pixel when it is large. *centre: Centre's level,
+   1:1, or 2:1 for a picture that fits. */
+static unsigned levels(const struct viewer *v, float *out, unsigned *centre) {
+	float one = 1, f = fit_scale(v);
+	float px = (float)v->info.w * (float)v->info.h;
+	if (animated(v) && px > ZOOM_PIXELS)
+		one = root((float)ZOOM_PIXELS / px);
+	unsigned n = 0;
+	out[n++] = f;
+	if (f >= one * 0.99f) {
+		out[n++] = 2 * f;
+		out[n++] = 4 * f;
+		*centre = 1;
+		return n;
+	}
+	for (float x = 2 * f; x < one / 1.1f && n < MAX_LEVELS - 2; x *= 2)
+		out[n++] = x;
+	*centre = n;
+	out[n++] = one;
+	out[n++] = 2 * one;
+	return n;
+}
+
+/* The box a fitted copy is decoded into: the screen's longer side, which fits it in either turn. */
 static uint32_t fit_box(const struct viewer *v) {
 	return (uint32_t)(v->vw > v->vh ? v->vw : v->vh);
 }
 
-static uint32_t zoom_box(const struct viewer *v) {
-	float px = (float)v->info.w * (float)v->info.h;
-	uint32_t side = v->info.w > v->info.h ? v->info.w : v->info.h;
-	if (px > ZOOM_PIXELS)
-		side = (uint32_t)((float)side * root((float)ZOOM_PIXELS / px));
-	return side;
+/* The scaled, turned picture's size on the screen, and the part of it the view shows. */
+struct place {
+	int32_t dw, dh, x0, y0, left, top, nx, ny;
+	uint32_t ow, oh;
+};
+
+static struct place place_of(const struct viewer *v) {
+	struct place p = {0};
+	oriented(v, v->info.w, v->info.h, &p.ow, &p.oh);
+	p.dw = (int32_t)((float)p.ow * v->scale + 0.5f);
+	p.dh = (int32_t)((float)p.oh * v->scale + 0.5f);
+	if (p.dw < 1)
+		p.dw = 1;
+	if (p.dh < 1)
+		p.dh = 1;
+	if (p.dw <= v->vw)
+		p.x0 = (v->vw - p.dw) / 2;
+	else
+		p.left = v->cx - v->vw / 2;
+	if (p.dh <= v->vh)
+		p.y0 = (v->vh - p.dh) / 2;
+	else
+		p.top = v->cy - v->vh / 2;
+	p.nx = p.dw < v->vw ? p.dw : v->vw;
+	p.ny = p.dh < v->vh ? p.dh : v->vh;
+	return p;
 }
 
-/* Draws the picture into the view: each screen pixel the mean of the copy's pixels under it. */
-static void render(struct viewer *v) {
-	if (!v->has_img || !v->view || !v->s)
-		return;
-	uint16_t bg = 0;
-	for (int i = 0; i < v->vw * v->vh; i++)
-		v->view[i] = bg;
-	const struct copy *c = &v->fit;
-	if (zoomed(v) && v->zoom.px && v->zoom.w > v->fit.w)
-		c = &v->zoom;
-	if (!c->px) {
-		fw89_el_refresh(v->s, v->img);
-		return;
-	}
+/* The part of the picture the view shows, in the picture's own pixels. */
+static struct rect view_rect(const struct viewer *v) {
+	struct place p = place_of(v);
+	uint32_t x0 = (uint32_t)((uint64_t)p.left * p.ow / (uint32_t)p.dw),
+	         y0 = (uint32_t)((uint64_t)p.top * p.oh / (uint32_t)p.dh);
+	uint32_t x1 = (uint32_t)(((uint64_t)(p.left + p.nx) * p.ow + (uint32_t)p.dw - 1) /
+	                         (uint32_t)p.dw),
+	         y1 = (uint32_t)(((uint64_t)(p.top + p.ny) * p.oh + (uint32_t)p.dh - 1) /
+	                         (uint32_t)p.dh);
+	x1 = x1 > p.ow ? p.ow : x1;
+	y1 = y1 > p.oh ? p.oh : y1;
+	return rect_turn(4 - total_turns(v), p.ow, p.oh, (struct rect){x0, y0, x1 - x0, y1 - y0});
+}
+
+/* One copy into the view: each screen pixel the mean of the copy's pixels under it. A copy of a
+   part draws only the screen pixels that lie wholly on it. */
+static void draw_copy(struct viewer *v, const struct copy *c, struct place p) {
 	unsigned t = total_turns(v);
-	uint32_t ow, oh, cw, ch;
-	oriented(v, v->info.w, v->info.h, &ow, &oh);
+	struct rect r = rect_turn(t, v->info.w, v->info.h, c->r);
+	uint32_t cw, ch;
 	oriented(v, c->w, c->h, &cw, &ch);
-	int32_t dw = (int32_t)((float)ow * v->scale + 0.5f),
-	        dh = (int32_t)((float)oh * v->scale + 0.5f);
-	if (dw < 1)
-		dw = 1;
-	if (dh < 1)
-		dh = 1;
-	/* The part of the scaled picture on the screen, and where. */
-	int32_t x0 = 0, y0 = 0, left = 0, top = 0;
-	if (dw <= v->vw)
-		x0 = (v->vw - dw) / 2;
-	else
-		left = v->cx - v->vw / 2;
-	if (dh <= v->vh)
-		y0 = (v->vh - dh) / 2;
-	else
-		top = v->cy - v->vh / 2;
-	int32_t n_x = dw < v->vw ? dw : v->vw, n_y = dh < v->vh ? dh : v->vh;
-	for (int32_t y = 0; y < n_y; y++) {
-		uint32_t v0 = (uint32_t)((uint64_t)(top + y) * ch / (uint32_t)dh);
-		uint32_t v1 = (uint32_t)((uint64_t)(top + y + 1) * ch / (uint32_t)dh);
-		if (v1 <= v0)
-			v1 = v0 + 1;
-		uint16_t *o = v->view + (size_t)(y0 + y) * v->vw + x0;
-		for (int32_t x = 0; x < n_x; x++) {
-			uint32_t u0 = (uint32_t)((uint64_t)(left + x) * cw / (uint32_t)dw);
-			uint32_t u1 = (uint32_t)((uint64_t)(left + x + 1) * cw / (uint32_t)dw);
-			if (u1 <= u0)
-				u1 = u0 + 1;
-			uint32_t r = 0, g = 0, b = 0, k = 0;
-			for (uint32_t vv = v0; vv < v1 && vv < ch; vv++)
-				for (uint32_t uu = u0; uu < u1 && uu < cw; uu++) {
+	int64_t dw = p.dw, dh = p.dh;
+	for (int32_t x = 0; x < p.nx && x < MAX_VIEW; x++) {
+		int64_t a = (int64_t)(p.left + x) * p.ow - (int64_t)r.x * dw, b = a + p.ow;
+		if (a < 0 || b > (int64_t)r.w * dw) {
+			v->col0[x] = -1;
+			continue;
+		}
+		int64_t u0 = a * cw / (dw * r.w), u1 = b * cw / (dw * r.w);
+		v->col0[x] = (int32_t)u0;
+		v->col1[x] = (int32_t)(u1 <= u0 ? u0 + 1 : u1 > cw ? cw : u1);
+	}
+	for (int32_t y = 0; y < p.ny; y++) {
+		int64_t a = (int64_t)(p.top + y) * p.oh - (int64_t)r.y * dh, b = a + p.oh;
+		if (a < 0 || b > (int64_t)r.h * dh)
+			continue;
+		uint32_t v0 = (uint32_t)(a * ch / (dh * r.h)), v1 = (uint32_t)(b * ch / (dh * r.h));
+		v1 = v1 <= v0 ? v0 + 1 : v1 > ch ? ch : v1;
+		uint16_t *o = v->view + (size_t)(p.y0 + y) * v->vw + p.x0;
+		for (int32_t x = 0; x < p.nx && x < MAX_VIEW; x++) {
+			if (v->col0[x] < 0)
+				continue;
+			uint32_t u0 = (uint32_t)v->col0[x], u1 = (uint32_t)v->col1[x];
+			uint32_t r_ = 0, g = 0, b_ = 0, k = 0;
+			for (uint32_t vv = v0; vv < v1; vv++)
+				for (uint32_t uu = u0; uu < u1; uu++) {
 					uint32_t sx = t == 0   ? uu
 					              : t == 1 ? vv
 					              : t == 2 ? c->w - 1 - uu
@@ -303,17 +541,36 @@ static void render(struct viewer *v) {
 					              : t == 1 ? c->h - 1 - uu
 					              : t == 2 ? c->h - 1 - vv
 					                       : uu;
-					uint16_t p = c->px[(size_t)sy * c->w + sx];
-					r += p >> 11;
-					g += p >> 5 & 63;
-					b += p & 31;
+					uint16_t px = c->px[(size_t)sy * c->w + sx];
+					if (u1 - u0 == 1 && v1 - v0 == 1) {
+						o[x] = px;
+						goto next;
+					}
+					r_ += px >> 11;
+					g += px >> 5 & 63;
+					b_ += px & 31;
 					k++;
 				}
-			o[x] = k ? (uint16_t)((r + k / 2) / k << 11 | (g + k / 2) / k << 5 | (b + k / 2) / k)
-			         : bg;
+			o[x] = (uint16_t)((r_ + k / 2) / k << 11 | (g + k / 2) / k << 5 | (b_ + k / 2) / k);
+		next:;
 		}
 	}
+}
+
+/* Draws the picture into the view: the fitted copy, and over it the sharper one when zoomed. */
+static void render(struct viewer *v) {
+	if (!v->has_img || !v->view || !v->s)
+		return;
+	uint32_t t0 = fw89_ms();
+	memset(v->view, 0, (size_t)v->vw * v->vh * 2);
+	if (v->fit.px) {
+		struct place p = place_of(v);
+		draw_copy(v, &v->fit, p);
+		if (zoomed(v) && v->zoom.px)
+			draw_copy(v, &v->zoom, p);
+	}
 	fw89_el_refresh(v->s, v->img);
+	v->render_ms = fw89_ms() - t0;
 }
 
 /* Keeps the view's centre on the picture after a zoom, a turn or a pan. */
@@ -343,8 +600,19 @@ static void subst(char *buf, size_t len, const char *key, const char *name, cons
 		snprintf(buf, len, "%s", t);
 }
 
-/* The pill is the screen's: a new one outside its build rebuilds it. */
-static void update_pill(struct viewer *v) {
+static bool can_zoom(const struct viewer *v) {
+	return v->fit.px && !v->fit_temp && !v->err;
+}
+
+static uint16_t centre_icon(const struct viewer *v) {
+	if (!can_zoom(v))
+		return FW89_ICON_NONE;
+	return zoomed(v) ? FW89_ICON_MAGNIFYING_GLASS_MINUS : FW89_ICON_MAGNIFYING_GLASS_PLUS;
+}
+
+/* The pill and the centre softkey are the screen's: new ones outside its build rebuild it.
+   Returns true if it did. */
+static bool update_bars(struct viewer *v) {
 	char pill[sizeof(v->pill)] = "";
 	if (zoomed(v) && v->fit.px)
 		snprintf(pill, sizeof(pill), "%u%%", (unsigned)(v->scale * 100 + 0.5f));
@@ -353,17 +621,21 @@ static void update_pill(struct viewer *v) {
 	if (v->building) {
 		memcpy(v->pill, pill, sizeof(pill));
 		fw89_title_pill(v->s, pill);
-	} else if (strcmp(pill, v->pill) && v->s) {
-		fw89_screen_rebuild(v->s);
+		return false;
 	}
+	if (v->s && (strcmp(pill, v->pill) || centre_icon(v) != v->centre)) {
+		fw89_screen_rebuild(v->s);
+		return true;
+	}
+	return false;
 }
 
 static void poll(void *ctx);
 
-/* The job is polled while there is one and the app is in front: an animation's thread waits
+/* The jobs are polled while there are any and the app is in front: an animation's thread waits
    for the screen to take each frame, so it stops with the timer. */
 static void watch(struct viewer *v) {
-	if (v->job && !v->poll && !v->paused)
+	if ((v->job || v->sharp || v->prefetch || v->lister) && !v->poll && !v->paused)
 		v->poll = fw89_timer_start(v->app, POLL_MS, true, poll, v);
 }
 
@@ -372,9 +644,129 @@ static void unwatch(struct viewer *v) {
 	v->poll = NULL;
 }
 
+/* --- Kept copies ------------------------------------------------------------------------------ */
+
+static uint32_t cache_bytes(const struct viewer *v) {
+	uint32_t n = 0;
+	for (unsigned i = 0; i < CACHE_N; i++)
+		n += v->cache[i].c.w * v->cache[i].c.h * 2;
+	return n;
+}
+
+static void cache_drop(struct cached *e) {
+	free(e->c.px);
+	memset(e, 0, sizeof(*e));
+}
+
+static unsigned cache_clear(struct viewer *v) {
+	unsigned n = 0;
+	for (unsigned i = 0; i < CACHE_N; i++)
+		if (v->cache[i].c.px) {
+			cache_drop(&v->cache[i]);
+			n++;
+		}
+	return n;
+}
+
+static struct cached *cache_find(struct viewer *v, const char *path) {
+	for (unsigned i = 0; i < CACHE_N; i++)
+		if (v->cache[i].c.px && !strcmp(v->cache[i].path, path))
+			return &v->cache[i];
+	return NULL;
+}
+
+/* Keeps c (taking it over), dropping the least recently used copies to make room. */
+static void cache_put(struct viewer *v, const char *path, struct copy *c,
+        const struct fw89_picture_info *info, uint32_t took, uint32_t peak) {
+	uint32_t bytes = c->w * c->h * 2;
+	struct cached *e = cache_find(v, path);
+	if (e)
+		cache_drop(e);
+	if (bytes > CACHE_BYTES || strlen(path) >= PATH_MAX_LEN) {
+		free(c->px);
+		memset(c, 0, sizeof(*c));
+		return;
+	}
+	for (;;) {
+		struct cached *old = NULL, *empty = NULL;
+		for (unsigned i = 0; i < CACHE_N; i++) {
+			struct cached *x = &v->cache[i];
+			if (!x->c.px)
+				empty = x;
+			else if (!old || x->used < old->used)
+				old = x;
+		}
+		if (empty && cache_bytes(v) + bytes <= CACHE_BYTES) {
+			snprintf(empty->path, sizeof(empty->path), "%s", path);
+			empty->c = *c;
+			empty->info = *info;
+			empty->took = took;
+			empty->peak = peak;
+			empty->used = ++v->tick;
+			memset(c, 0, sizeof(*c));
+			return;
+		}
+		cache_drop(old);
+	}
+}
+
+/* --- Zoom ------------------------------------------------------------------------------------- */
+
+static void stop_prefetch(struct viewer *v) {
+	job_stop(v->prefetch);
+	v->prefetch = NULL;
+	v->tried = 0;
+}
+
+/* A sharper copy than the fitted one for the view, decoded behind it unless there is one or it is
+   on its way: the whole picture at the zoom if that is no more than four views, else a window of
+   1.5 views around the view (a pan out of it decodes another). */
+static void sharpen(struct viewer *v) {
+	if (!zoomed(v) || animated(v) || !can_zoom(v) || v->zoom_err || v->job)
+		return;
+	float need = v->scale < 1 ? v->scale : 1;
+	if (need <= (float)v->fit.w / (float)v->info.w * 1.05f)
+		return;
+	struct rect view = view_rect(v);
+	if (v->zoom.px && (float)v->zoom.w / (float)v->zoom.r.w >= need * 0.95f &&
+	        inside(view, v->zoom.r))
+		return;
+	if (v->sharp && v->sharp_need >= need * 0.95f && inside(view, v->sharp->rect))
+		return;
+	uint32_t W = v->info.w, H = v->info.h;
+	struct rect r = {0, 0, W, H};
+	bool crop = (float)W * (float)H * need * need > 4.0f * (float)v->vw * (float)v->vh;
+	if (crop) {
+		uint32_t ww = view.w * 3 / 2, wh = view.h * 3 / 2;
+		uint32_t mx = view.x + view.w / 2, my = view.y + view.h / 2;
+		uint32_t x0 = mx > ww / 2 ? mx - ww / 2 : 0, y0 = my > wh / 2 ? my - wh / 2 : 0;
+		uint32_t x1 = x0 + ww > W ? W : x0 + ww, y1 = y0 + wh > H ? H : y0 + wh;
+		x0 = x1 > ww ? x1 - ww : 0;
+		y0 = y1 > wh ? y1 - wh : 0;
+		/* On a JPEG's 8-pixel grid, which its decoder's scales keep exactly. */
+		x0 &= ~7u;
+		y0 &= ~7u;
+		x1 = (x1 + 7) & ~7u;
+		y1 = (y1 + 7) & ~7u;
+		r = (struct rect){x0, y0, (x1 > W ? W : x1) - x0, (y1 > H ? H : y1) - y0};
+	}
+	job_stop(v->sharp);
+	stop_prefetch(v);
+	uint32_t mw = (uint32_t)((float)r.w * need + 0.99f), mh = (uint32_t)((float)r.h * need + 0.99f);
+	struct job *j = job_start(JOB_SHARP, v->path, mw ? mw : 1, mh ? mh : 1);
+	if (j) {
+		j->rect = r;
+		j->crop = crop;
+	}
+	v->sharp = job_go(j);
+	v->sharp_need = need;
+	v->sharp_started = fw89_ms();
+	watch(v);
+}
+
 static void set_level(struct viewer *v, unsigned level) {
-	float l[3];
-	unsigned n = levels(v, l);
+	float l[MAX_LEVELS];
+	unsigned centre, n = levels(v, l, &centre);
 	if (level >= n)
 		level = n - 1;
 	float old = v->scale;
@@ -387,19 +779,9 @@ static void set_level(struct viewer *v, unsigned level) {
 		v->cx = v->cy = 0;
 	}
 	clamp_centre(v);
-	/* Past the fit copy: the zoom copy, decoded now unless it is there, on its way or failed
-	   (then the fit copy is enlarged). */
-	float fit_copy = (float)v->fit.w / (float)v->info.w;
-	if (!animated(v) && v->scale > fit_copy * 1.01f && !v->zoom.px && !v->job && !v->zoom_err &&
-	        v->err == 0) {
-		v->job = job_start(v->path, zoom_box(v));
-		watch(v);
-		v->job_zoom = true;
-		v->started = fw89_ms();
-		v->shown_progress = false;
-	}
-	update_pill(v);
-	render(v);
+	sharpen(v);
+	if (!update_bars(v))
+		render(v);
 }
 
 static void free_copies(struct viewer *v) {
@@ -407,19 +789,6 @@ static void free_copies(struct viewer *v) {
 	free(v->zoom.px);
 	memset(&v->fit, 0, sizeof(v->fit));
 	memset(&v->zoom, 0, sizeof(v->zoom));
-}
-
-static void cancelled(fw89_screen *s) {
-	struct viewer *v = viewer_of(fw89_screen_app(s));
-	v->shown_progress = false;
-	job_stop(v->job);
-	v->job = NULL;
-	if (!v->fit.px) {
-		v->err = -ECANCELED;
-		fw89_screen_rebuild(s);
-	} else {
-		set_level(v, 0);
-	}
 }
 
 static void error_text(const struct viewer *v, char *buf, size_t len) {
@@ -445,138 +814,328 @@ static void error_text(const struct viewer *v, char *buf, size_t len) {
 	}
 }
 
-/* The job's news, on the UI thread: the first frame (a copy), an animation's next one, or the
-   end of a failed decode. */
-static void poll(void *ctx) {
-	struct viewer *v = ctx;
-	struct job *j = v->job;
-	if (!j || !v->s) {
-		unwatch(v);
+static void cancelled(fw89_screen *s) {
+	struct viewer *v = viewer_of(fw89_screen_app(s));
+	v->shown_progress = false;
+	job_stop(v->job);
+	v->job = NULL;
+	free_copies(v);
+	v->err = -ECANCELED;
+	fw89_screen_rebuild(s);
+}
+
+static void start_open(struct viewer *v) {
+	v->job = job_go(job_start(JOB_OPEN, v->path, fit_box(v), fit_box(v)));
+	if (!v->job)
+		v->err = -ENOMEM;
+	watch(v);
+}
+
+/* --- The jobs' news, on the UI thread --------------------------------------------------------- */
+
+static void poll_list(struct viewer *v) {
+	struct lister *l = v->lister;
+	if (!l || !atomic_load(&l->done))
 		return;
+	v->lister = NULL;
+	if (l->n) {
+		const char *self = fw89_path_name(v->path);
+		for (unsigned i = 0; i < v->n; i++)
+			free(v->names[i]);
+		free(v->names);
+		v->names = l->names;
+		v->n = l->n;
+		v->at = 0;
+		for (unsigned i = 0; i < v->n; i++)
+			if (!strcmp(v->names[i], self))
+				v->at = i;
+		l->names = NULL;
+		l->n = 0;
+	}
+	lister_put(l);
+	update_bars(v);
+}
+
+static void show_progress(struct viewer *v, struct job *j, uint32_t now) {
+	if (v->fit.px)
+		return;
+	if (!v->shown_progress && now - v->started >= SHOW_AFTER_MS) {
+		v->shown_progress = true;
+		v->progress_pct = 101;
+		fw89_progress_show(v->s, FW89_ICON_FILE_IMAGE, fw89_tr("pictures.opening"), cancelled);
 	}
 	pthread_mutex_lock(&j->lock);
-	bool done = j->done, fresh = j->fresh;
-	int err = j->err;
-	unsigned pm = j->permille;
+	unsigned pct = j->permille / 10;
 	pthread_mutex_unlock(&j->lock);
+	if (v->shown_progress && pct != v->progress_pct && now - v->progress_at >= PROGRESS_MS) {
+		v->progress_pct = pct;
+		v->progress_at = now;
+		fw89_progress_update(v->s, fw89_path_name(v->path), NULL, pct, NULL);
+	}
+}
+
+/* The open job: the thumbnail, the fitted copy, an animation's next frame, or a failure. */
+static void poll_open(struct viewer *v) {
+	struct job *j = v->job;
+	if (!j)
+		return;
+	bool done, fresh;
+	int err;
+	job_news(j, &done, &fresh, &err);
 	uint32_t now = fw89_ms();
-	if (!done && !fresh) {
-		if (!v->shown_progress && now - v->started >= SHOW_AFTER_MS) {
-			v->shown_progress = true;
-			fw89_progress_show(v->s, FW89_ICON_FILE_IMAGE, fw89_tr("pictures.opening"), cancelled);
+	if (!v->have_info) {
+		pthread_mutex_lock(&j->lock);
+		if (j->have_info) {
+			v->info = j->info;
+			v->have_info = true;
 		}
-		if (v->shown_progress)
-			fw89_progress_update(v->s, fw89_path_name(v->path), NULL, pm / 10, NULL);
+		pthread_mutex_unlock(&j->lock);
+	}
+	if (!done && !fresh) {
+		show_progress(v, j, now);
 		return;
 	}
 	if (v->shown_progress) {
 		v->shown_progress = false;
 		fw89_progress_close(v->s);
 	}
-	if (err) {
+	if (!fresh) {
+		if (!err)
+			return; /* an animation between frames, or at its end */
 		job_stop(j);
 		v->job = NULL;
-		if (v->job_zoom) {
-			v->zoom_err = err;
-			fw89_toast(fw89_tr(err == -ENOMEM ? "pictures.err_memory" : "pictures.err_big"),
-			        FW89_ICON_WARNING | FW89_ICON_FILL);
-			render(v);
+		if (err == -EAGAIN || (err == -ENOMEM && !v->retried && cache_clear(v))) {
+			/* An animation's prefetch, adopted; or the kept copies make room. */
+			v->retried = err == -ENOMEM;
+			start_open(v);
 			return;
 		}
-		v->err = err;
+		free_copies(v);
+		v->err = err ? err : -EIO;
 		v->took = now - v->started;
 		v->mem_peak = 0;
 		fw89_screen_rebuild(v->s);
 		return;
 	}
-	if (!fresh || (int32_t)(now - v->due) < 0)
+	if ((int32_t)(now - v->due) < 0)
 		return;
-	struct copy *c = v->job_zoom ? &v->zoom : &v->fit;
 	pthread_mutex_lock(&j->lock);
 	bool anim = (j->info.flags & FW89_PICTURE_ANIMATED) && j->info.frames > 1;
-	if (!c->px) {
-		/* A still's frame is taken over; an animation's is copied, the thread decodes the next
-		   one into it. */
-		if (anim) {
+	bool preview = j->preview, first = !v->fit.px;
+	struct copy *c = &v->fit;
+	if (anim && !j->preview) {
+		/* The thread decodes the next frame into its own; this one is copied. */
+		if (!c->px)
 			c->px = malloc((size_t)j->w * j->h * 2);
-		} else {
-			c->px = j->frame;
-			j->frame = NULL;
-		}
-		c->w = j->w;
-		c->h = j->h;
-		if (!v->job_zoom) {
-			v->info = j->info;
-			v->have_info = true;
-			v->took = now - v->started;
-			v->mem_peak = j->mem_peak;
-			if (j->info.flags & FW89_PICTURE_PREVIEW)
-				fw89_toast(fw89_tr("pictures.preview"), FW89_ICON_WARNING | FW89_ICON_FILL);
-		}
+		if (c->px)
+			memcpy(c->px, j->frame, (size_t)j->w * j->h * 2);
+		j->fresh = false;
+		pthread_cond_signal(&j->cond);
+	} else {
+		free(c->px);
+		c->px = job_take(j);
 	}
-	if (c->px && anim)
-		memcpy(c->px, j->frame, (size_t)c->w * c->h * 2);
+	c->w = j->w;
+	c->h = j->h;
+	if (!preview && (first || v->fit_temp)) {
+		v->info = j->info;
+		v->have_info = true;
+		v->took = now - v->started;
+		v->mem_peak = j->mem_peak;
+		if (j->info.flags & FW89_PICTURE_PREVIEW)
+			fw89_toast(fw89_tr("pictures.preview"), FW89_ICON_WARNING | FW89_ICON_FILL);
+	}
 	v->due = now + j->delay_ms;
-	j->fresh = false;
-	pthread_cond_signal(&j->cond);
 	pthread_mutex_unlock(&j->lock);
+	c->r = (struct rect){0, 0, v->info.w, v->info.h};
+	if (first)
+		v->first = now - v->started;
+	bool was_temp = v->fit_temp;
+	v->fit_temp = preview;
 	if (!c->px) {
 		job_stop(j);
 		v->job = NULL;
-		if (!v->fit.px) {
-			v->err = -ENOMEM;
-			fw89_screen_rebuild(v->s);
-		}
+		v->err = -ENOMEM;
+		fw89_screen_rebuild(v->s);
 		return;
 	}
-	if (!anim) {
+	if (!anim && !preview) {
 		job_stop(j);
 		v->job = NULL;
 	}
-	if (!v->job_zoom && v->scale == 0)
-		set_level(v, 0);
+	if (v->scale == 0 || was_temp != v->fit_temp)
+		set_level(v, v->level);
 	else
 		render(v);
-	update_pill(v);
 }
 
-static void open_current(struct viewer *v) {
+static void poll_sharp(struct viewer *v) {
+	struct job *j = v->sharp;
+	bool done, fresh;
+	int err;
+	if (!j)
+		return;
+	job_news(j, &done, &fresh, &err);
+	if (!done && !fresh)
+		return;
+	if (fresh) {
+		pthread_mutex_lock(&j->lock);
+		free(v->zoom.px);
+		v->zoom.w = j->w;
+		v->zoom.h = j->h;
+		v->zoom.r = j->rect;
+		v->sharp_peak = j->mem_peak;
+		v->zoom.px = job_take(j);
+		pthread_mutex_unlock(&j->lock);
+		v->sharp_took = fw89_ms() - v->sharp_started;
+		job_stop(j);
+		v->sharp = NULL;
+		if (zoomed(v))
+			render(v);
+		return;
+	}
+	job_stop(j);
+	v->sharp = NULL;
+	if (err == -ENOMEM && !v->retried && cache_clear(v)) {
+		v->retried = true;
+		sharpen(v);
+		return;
+	}
+	if (err && err != -ECANCELED) {
+		v->zoom_err = err;
+		fw89_toast(fw89_tr(err == -ENOMEM ? "pictures.err_memory" : "pictures.err_big"),
+		        FW89_ICON_WARNING | FW89_ICON_FILL);
+	}
+}
+
+static void poll_prefetch(struct viewer *v) {
+	struct job *j = v->prefetch;
+	bool done, fresh;
+	int err;
+	if (!j)
+		return;
+	job_news(j, &done, &fresh, &err);
+	if (!done && !fresh)
+		return;
+	if (fresh) {
+		pthread_mutex_lock(&j->lock);
+		struct copy c = {.w = j->w, .h = j->h, .r = {0, 0, j->info.w, j->info.h}};
+		struct fw89_picture_info info = j->info;
+		uint32_t took = j->ms, peak = j->mem_peak;
+		c.px = job_take(j);
+		pthread_mutex_unlock(&j->lock);
+		if (c.px)
+			cache_put(v, j->path, &c, &info, took, peak);
+	}
+	job_stop(j);
+	v->prefetch = NULL;
+}
+
+static void path_at(const struct viewer *v, unsigned at, char *buf, size_t len) {
+	if (snprintf(buf, len, "%s/%s", v->dir, v->names[at]) >= (int)len)
+		buf[0] = 0;
+}
+
+/* While nothing else is decoding: the next picture's fitted copy, then the one before's. */
+static void prefetch(struct viewer *v) {
+	if (v->paused || v->job || v->sharp || v->prefetch || v->lister || v->n < 2 || !v->fit.px ||
+	        v->fit_temp || animated(v))
+		return;
+	for (unsigned k = 0; k < 2; k++) {
+		unsigned bit = 1u << k, at = (v->at + (k ? v->n - 1 : 1)) % v->n;
+		if (v->tried & bit || at == v->at)
+			continue;
+		v->tried |= bit;
+		char path[PATH_MAX_LEN];
+		path_at(v, at, path, sizeof(path));
+		if (!path[0] || cache_find(v, path))
+			continue;
+		v->prefetch = job_go(job_start(JOB_PREFETCH, path, fit_box(v), fit_box(v)));
+		watch(v);
+		return;
+	}
+}
+
+static void poll(void *ctx) {
+	struct viewer *v = ctx;
+	if (!v->s) {
+		unwatch(v);
+		return;
+	}
+	poll_list(v);
+	poll_open(v);
+	poll_sharp(v);
+	poll_prefetch(v);
+	prefetch(v);
+	if (!v->job && !v->sharp && !v->prefetch && !v->lister)
+		unwatch(v);
+}
+
+/* --- Opening ---------------------------------------------------------------------------------- */
+
+/* Leaves the picture shown: its fitted copy is kept unless it is an animation's or temporary. */
+static void leave_current(struct viewer *v) {
 	job_stop(v->job);
-	v->job = NULL;
+	job_stop(v->sharp);
+	v->job = v->sharp = NULL;
+	if (v->fit.px && !v->fit_temp && !v->err && !animated(v) && v->path[0])
+		cache_put(v, v->path, &v->fit, &v->info, v->took, v->mem_peak);
 	free_copies(v);
 	if (v->shown_progress)
 		fw89_progress_close(v->s);
 	v->shown_progress = false;
-	v->err = v->zoom_err = 0;
+}
+
+static void open_current(struct viewer *v) {
+	char path[PATH_MAX_LEN] = "";
+	if (v->n)
+		path_at(v, v->at, path, sizeof(path));
+	/* Taken out before the picture left is kept, which could drop it. */
+	struct cached e = {0};
+	struct cached *in = path[0] ? cache_find(v, path) : NULL;
+	if (in) {
+		e = *in;
+		memset(in, 0, sizeof(*in));
+	}
+	leave_current(v);
+	if (v->n)
+		snprintf(v->path, sizeof(v->path), "%s", path);
+	v->err = v->n && !path[0] ? -ENAMETOOLONG : 0;
+	v->zoom_err = 0;
+	v->fit_temp = v->cached = v->retried = false;
 	v->turns = 0;
 	v->level = 0;
 	v->scale = 0;
 	v->have_info = false;
+	v->first = v->took = v->mem_peak = v->sharp_took = 0;
 	memset(&v->info, 0, sizeof(v->info));
-	if (v->n && snprintf(v->path, sizeof(v->path), "%s/%s", v->dir, v->names[v->at]) >=
-	                    (int)sizeof(v->path))
-		v->err = -ENAMETOOLONG;
-	if (!v->err && fw89_picture_probe(v->path, &v->info) == 0) {
+	v->started = fw89_ms();
+	v->due = 0;
+	struct job *p = v->prefetch;
+	if (e.c.px) {
+		v->fit = e.c;
+		v->info = e.info;
 		v->have_info = true;
-		if (v->info.flags & FW89_PICTURE_UNSUPPORTED)
-			v->err = -ENOTSUP;
-	}
-	if (!v->err) {
-		/* An animation has one copy, for every zoom: its frames are decoded at that size. */
-		v->job = job_start(v->path, animated(v) ? zoom_box(v) : fit_box(v));
+		v->took = e.took;
+		v->mem_peak = e.peak;
+		v->cached = true;
+	} else if (!v->err && p && !strcmp(p->path, v->path)) {
+		/* The neighbour being decoded is this picture: it is the open job now. */
+		pthread_mutex_lock(&p->lock);
+		p->kind = JOB_OPEN;
+		pthread_mutex_unlock(&p->lock);
+		v->job = p;
+		v->prefetch = NULL;
 		watch(v);
-		v->job_zoom = false;
-		v->started = fw89_ms();
-		v->due = 0;
-		if (!v->job)
-			v->err = -ENOMEM;
+	} else if (!v->err) {
+		start_open(v);
 	}
+	if (v->prefetch)
+		stop_prefetch(v);
+	v->tried = 0;
 	fw89_app_set_label(v->app, fw89_path_name(v->path));
 	fw89_screen_rebuild(v->s);
-}
-
-static int by_name(const void *a, const void *b) {
-	return fw89_collate(*(char *const *)a, *(char *const *)b);
+	prefetch(v);
 }
 
 static void free_names(struct viewer *v) {
@@ -587,39 +1146,29 @@ static void free_names(struct viewer *v) {
 	v->n = v->at = 0;
 }
 
-/* The pictures in path's folder, path among them even if its name isn't a picture's. */
+/* The folder: path alone at once, the folder's pictures once listed. */
 static void load_folder(struct viewer *v, const char *path) {
 	free_names(v);
+	lister_stop(v->lister);
+	v->lister = NULL;
 	size_t pl = fw89_path_parent_len(path);
 	snprintf(v->dir, sizeof(v->dir), "%.*s", (int)pl, path);
-	const char *self = fw89_path_name(path);
-	unsigned cap = 0;
-	DIR *d = opendir(v->dir);
-	struct dirent *e;
-	while (d && (e = readdir(d)) != NULL) {
-		if (e->d_name[0] == '.' || (!fw89_picture_name(e->d_name) && strcmp(e->d_name, self)))
-			continue;
-		if (v->n == cap) {
-			char **m = realloc(v->names, (cap = cap ? cap * 2 : 32) * sizeof(*m));
-			if (!m)
-				break;
-			v->names = m;
-		}
-		if ((v->names[v->n] = strdup(e->d_name)) != NULL)
-			v->n++;
+	v->names = malloc(sizeof(*v->names));
+	if (v->names && (v->names[0] = strdup(fw89_path_name(path))) != NULL)
+		v->n = 1;
+	struct lister *l = calloc(1, sizeof(*l));
+	if (!l)
+		return;
+	atomic_init(&l->refs, 2);
+	atomic_init(&l->cancel, false);
+	atomic_init(&l->done, false);
+	snprintf(l->dir, sizeof(l->dir), "%s", v->dir);
+	snprintf(l->self, sizeof(l->self), "%s", fw89_path_name(path));
+	if (!spawn(lister_run, l)) {
+		free(l);
+		return;
 	}
-	if (d)
-		closedir(d);
-	qsort(v->names, v->n, sizeof(*v->names), by_name);
-	for (unsigned i = 0; i < v->n; i++)
-		if (!strcmp(v->names[i], self))
-			v->at = i;
-	if (!v->n) {
-		/* The folder can't be listed: the picture alone. */
-		v->names = malloc(sizeof(*v->names));
-		if (v->names && (v->names[0] = strdup(self)) != NULL)
-			v->n = 1;
-	}
+	v->lister = l;
 }
 
 static void step(struct viewer *v, int by) {
@@ -743,6 +1292,8 @@ static void layout(struct viewer *v) {
 	if (!v->full)
 		h -= fw89_ui_size(FW89_SIZE_STATUS_BAR) + fw89_ui_size(FW89_SIZE_HEADER) +
 		     fw89_ui_size(FW89_SIZE_SOFTKEY_BAR);
+	if (w > MAX_VIEW)
+		w = MAX_VIEW;
 	if (w == v->vw && h == v->vh && v->view)
 		return;
 	uint16_t *view = malloc((size_t)w * h * 2);
@@ -762,15 +1313,16 @@ static void view_build(fw89_screen *s) {
 	layout(v);
 	fw89_screen_style(s, v->full ? FW89_SCREEN_FULLSCREEN : FW89_SCREEN_NO_PAD);
 	fw89_title_data(s, fw89_path_name(v->path));
-	fw89_softkeys(s, fw89_tr("ui.options"), FW89_ICON_NONE, fw89_tr("ui.back"));
+	v->centre = centre_icon(v);
+	fw89_softkeys(s, fw89_tr("ui.options"), v->centre, fw89_tr("ui.back"));
 	if (v->err && v->err != -ECANCELED) {
 		char why[96];
 		error_text(v, why, sizeof(why));
 		fw89_empty(s, FW89_ICON_WARNING, fw89_tr("pictures.cant_open"), why);
-		update_pill(v);
+		update_bars(v);
 	} else if (v->err == -ECANCELED || !v->view) {
 		fw89_empty(s, FW89_ICON_FILE_IMAGE, fw89_path_name(v->path), "");
-		update_pill(v);
+		update_bars(v);
 	} else {
 		fw89_el root = fw89_panel(s, FW89_GAP_0);
 		v->img = fw89_el_image(s, root, 0, v->view, v->vw, v->vh, v->vw);
@@ -780,7 +1332,7 @@ static void view_build(fw89_screen *s) {
 			set_level(v, v->level);
 		else
 			render(v);
-		update_pill(v);
+		update_bars(v);
 	}
 	v->building = false;
 }
@@ -791,14 +1343,24 @@ static void toggle_full(struct viewer *v) {
 }
 
 static void zoom_by(struct viewer *v, int by) {
-	if (!v->fit.px)
+	if (!can_zoom(v))
 		return;
-	float l[3];
-	unsigned n = levels(v, l);
+	float l[MAX_LEVELS];
+	unsigned centre, n = levels(v, l, &centre);
 	if (by > 0 && v->level + 1 < n)
 		set_level(v, v->level + 1);
 	else if (by < 0 && v->level > 0)
 		set_level(v, v->level - 1);
+}
+
+/* Centre: from Fit to 1:1 (2:1 for a picture that fits), from any zoom back to Fit. */
+static void zoom_toggle(struct viewer *v) {
+	if (!can_zoom(v))
+		return;
+	float l[MAX_LEVELS];
+	unsigned centre;
+	levels(v, l, &centre);
+	set_level(v, zoomed(v) ? 0 : centre);
 }
 
 static void set_wallpaper(struct viewer *v) {
@@ -848,6 +1410,7 @@ static void pan(struct viewer *v, int dx, int dy) {
 	v->cx += dx * v->vw / 4;
 	v->cy += dy * v->vh / 4;
 	clamp_centre(v);
+	sharpen(v);
 	render(v);
 }
 
@@ -856,6 +1419,7 @@ static bool view_key(fw89_screen *s, const struct fw89_key *k) {
 	if (k->type != FW89_KEY_PRESS && k->type != FW89_KEY_REPEAT)
 		return false;
 	bool press = k->type == FW89_KEY_PRESS;
+	int dx = 0, dy = 0;
 	switch (k->role) {
 		case FW89_ROLE_SOFT_LEFT:
 			if (press)
@@ -863,7 +1427,7 @@ static bool view_key(fw89_screen *s, const struct fw89_key *k) {
 			return true;
 		case FW89_ROLE_CENTER:
 			if (press)
-				toggle_full(v);
+				zoom_toggle(v);
 			return true;
 		case FW89_ROLE_LEFT:
 		case FW89_ROLE_RIGHT: {
@@ -881,6 +1445,27 @@ static bool view_key(fw89_screen *s, const struct fw89_key *k) {
 			return true;
 		default:
 			break;
+	}
+	switch (k->code) {
+		case FW89_KC_NUM2:
+			dy = -1;
+			break;
+		case FW89_KC_NUM8:
+			dy = 1;
+			break;
+		case FW89_KC_NUM4:
+			dx = -1;
+			break;
+		case FW89_KC_NUM6:
+			dx = 1;
+			break;
+		default:
+			break;
+	}
+	if (dx || dy) {
+		if (zoomed(v))
+			pan(v, dx, dy);
+		return true;
 	}
 	if (!press)
 		return false;
@@ -902,6 +1487,9 @@ static bool view_key(fw89_screen *s, const struct fw89_key *k) {
 			return true;
 		case FW89_KC_NUM5:
 			push_info(v);
+			return true;
+		case FW89_KC_NUM9:
+			toggle_full(v);
 			return true;
 		default:
 			return false;
@@ -943,9 +1531,11 @@ static void pictures_open(fw89_app *app, const char *arg) {
 	/* Back to the picture's own screen if Info is on top. */
 	if (v->info_s)
 		fw89_screen_pop(v->info_s);
+	leave_current(v);
 	load_folder(v, arg);
 	snprintf(v->path, sizeof(v->path), "%s", arg);
 	open_current(v);
+	watch(v);
 }
 
 static void pictures_destroy(fw89_app *app) {
@@ -953,8 +1543,12 @@ static void pictures_destroy(fw89_app *app) {
 	if (!v)
 		return;
 	job_stop(v->job);
+	job_stop(v->sharp);
+	job_stop(v->prefetch);
+	lister_stop(v->lister);
 	unwatch(v);
 	free_copies(v);
+	cache_clear(v);
 	free_names(v);
 	free(v->view);
 	free(v);
@@ -970,24 +1564,36 @@ static void pictures_resume(fw89_app *app) {
 	struct viewer *v = viewer_of(app);
 	v->paused = false;
 	watch(v);
+	prefetch(v);
 }
 
-/* fw89 pictures open PATH: as Files opens it; fw89 pictures state: what the viewer shows, with
-   the fit copy's decode time (ms) and peak heap (bytes; JPEG only). */
+/* fw89 pictures open PATH: as Files opens it. fw89 pictures idle: 1 while a thread of the viewer's
+   decodes or lists, else 0. fw89 pictures state: what the viewer shows; ms the
+   fitted copy's time from opening (first: to the first copy shown, a thumbnail perhaps), peak its
+   decode's heap peak (bytes); sharp the sharper copy's size, time from the zoom and peak; render
+   the last drawing's ms; cached: shown from the kept copies; kept: the copies kept. */
 static int pictures_command(fw89_app *app, int argc, char *argv[]) {
 	struct viewer *v = viewer_of(app);
 	if (argc == 2 && !strcmp(argv[0], "open")) {
 		pictures_open(app, argv[1]);
 		return 0;
 	}
+	if (argc == 1 && !strcmp(argv[0], "idle"))
+		return v->job || v->sharp || v->prefetch || v->lister ? 1 : 0;
 	if (argc == 1 && !strcmp(argv[0], "state")) {
+		unsigned kept = 0;
+		for (unsigned i = 0; i < CACHE_N; i++)
+			kept += v->cache[i].c.px != NULL;
 		printf("pictures: %s %u/%u %s %ux%u copy %ux%u zoom %u%% turns %u err %d%s ms %u peak "
-		       "%u%s\n",
+		       "%u first %u sharp %ux%u ms %u peak %u render %u kept %u%s%s\n",
 		        fw89_path_name(v->path), v->n ? v->at + 1 : 0, v->n,
 		        fw89_picture_format_name(v->info.format), (unsigned)v->info.w, (unsigned)v->info.h,
 		        (unsigned)v->fit.w, (unsigned)v->fit.h, (unsigned)(v->scale * 100 + 0.5f),
 		        total_turns(v), v->err, v->info.flags & FW89_PICTURE_PREVIEW ? " preview" : "",
-		        (unsigned)v->took, (unsigned)v->mem_peak, v->job ? " busy" : "");
+		        (unsigned)v->took, (unsigned)v->mem_peak, (unsigned)v->first, (unsigned)v->zoom.w,
+		        (unsigned)v->zoom.h, (unsigned)v->sharp_took, (unsigned)v->sharp_peak,
+		        (unsigned)v->render_ms, kept, v->cached ? " cached" : "",
+		        v->job || v->sharp || v->lister ? " busy" : "");
 		return 0;
 	}
 	return -1;
