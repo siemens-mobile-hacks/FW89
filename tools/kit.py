@@ -9,7 +9,7 @@ For each board it builds, from the current tree (debug builds):
     the music payload with the samples, el71/fw89-el71-music.bin;
   - the memory-card image: sdcard/<b>/fw89.img (EL71, S75), the same payload; the image it
     replaces is kept as fw89-previous.img;
-  - the emulator's whole flash: emu/fw89-<b>-emu.bin (with the base's .esn next to it).
+  - the emulator's whole flash: emu/fw89-<b>-emu.bin (no .esn: FW89 doesn't use the ESN or IMEI).
 Then, unless --quick, it runs the emulator acceptance tests in parallel (RAM boot on every board,
 card boot on the EL71 and S75; a failure is retried once alone) and installs only the boards whose
 tests all passed. It recomputes every SHA256SUMS in the kit and writes BUILD.txt.
@@ -102,9 +102,6 @@ def build(board, out, logs, env):
     ram = ROOT / f'build/{board}-ram-debug/fw89-{board}.bin'
     files = {f'{board}/fw89-{board}-debug.bin': ram,
              f'emu/fw89-{board}-emu.bin': out / f'fw89-{board}-emu.bin'}
-    esn = base(env, board, emu=True).with_name(base(env, board, emu=True).name + '.esn')
-    if esn.is_file():
-        files[f'emu/fw89-{board}-emu.bin.esn'] = esn
     if board == 's68':
         files['s68/fw89-s68-cs2.bin'] = ram
     if board == 'el71':
