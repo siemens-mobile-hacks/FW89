@@ -57,6 +57,13 @@ int hal_dif_sync(void);
 int hal_dif_write_pixels_async(const uint16_t *px, size_t n, hal_dif_done_fn done, void *arg);
 /* The same, waiting for the end. Not from interrupt context. */
 int hal_dif_write_pixels(const uint16_t *px, size_t n);
+/*
+ * n ARGB8888 pixels (0xAARRGGBB words, alpha ignored), sent as RGB565 data: the DIF's bit map
+ * picks each pixel's top 5-6-5 bits of a 32-bit lane in 2x8 mode, so the CPU converts nothing
+ * (doc/hw/display.md facts 50-52; spike prototype, emulator-verified only). px 4-byte aligned,
+ * valid until done.
+ */
+int hal_dif_write_argb_async(const uint32_t *px, size_t n, hal_dif_done_fn done, void *arg);
 bool hal_dif_busy(void);
 
 /* Words per DMA packet on this board, for tests. */

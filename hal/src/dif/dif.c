@@ -92,6 +92,18 @@ static const uint32_t bm_swap16[6] = {
         0x000002F6,
 };
 
+/* Output bits 0-7 (the first byte) from R7-R3 G7-G5 and 8-15 from G4-G2 B7-B3 of an ARGB8888
+   word, 16-31 as identity (not sent in 2x8 mode): RGB565 high byte first, from a 32-bit lane
+   per pixel (doc/hw/display.md facts 50-52). */
+static const uint32_t bm_argb565[6] = {
+        0x56933DCD,
+        0x18A40EF6,
+        0x460C2D47,
+        0x5ED55272,
+        0x779B6B38,
+        0x000003FE,
+};
+
 static struct {
 	const uint32_t *src;
 	uint32_t words_left;
@@ -397,6 +409,33 @@ int hal_dif_write_pixels_async(const uint16_t *px, size_t n, hal_dif_done_fn don
 		finish();
 		return 0;
 	}
+	hal_dcache_clean(px, n * sizeof(*px));
+	hal_irqstate_t flags = hal_irq_save();
+	start_packet();
+	hal_irq_restore(flags);
+	return 0;
+}
+
+int hal_dif_write_argb_async(const uint32_t *px, size_t n, hal_dif_done_fn done, void *arg) {
+	if (!initialized || done == NULL || ((uintptr_t)px & 3) != 0)
+		return -EINVAL;
+	if (xfer.busy)
+		return -EBUSY;
+	if (n == 0) {
+		done(0, arg);
+		return 0;
+	}
+	if (!wait_idle())
+		return -EIO;
+
+	xfer.src = px;
+	xfer.words_left = (uint32_t)n;
+	xfer.has_tail = false;
+	xfer.status = 0;
+	xfer.done = done;
+	xfer.arg = arg;
+	xfer.busy = true;
+	set_mode(DIF_CSREG_CS1 | DIF_CSREG_BSCONF_2x8BIT, bm_argb565);
 	hal_dcache_clean(px, n * sizeof(*px));
 	hal_irqstate_t flags = hal_irq_save();
 	start_packet();

@@ -192,6 +192,54 @@ static void test_dma(size_t n, const char *what) {
 		tap_skip("GRAM read-back", "the emulator's SSD1286 and L2F50333T have no read");
 }
 
+static uint32_t argb_sample(size_t i) {
+	return (uint32_t)(i * 0x9E3779B1u + 0x0BADF00Du);
+}
+
+static uint16_t to565(uint32_t p) {
+	return (uint16_t)((p >> 8 & 0xf800) | (p >> 5 & 0x7e0) | (p >> 3 & 0x1f));
+}
+
+/* ARGB8888 words through the converting bit map (spike prototype "argb"): the GRAM must hold
+   what the CPU's conversion gives. */
+static void test_argb(void) {
+	static uint32_t argb[3 * W] __attribute__((aligned(HAL_DCACHE_LINE)));
+	const size_t n = sizeof(argb) / sizeof(argb[0]);
+
+	for (size_t i = 0; i < n; i++)
+		argb[i] = argb_sample(i);
+	done_calls = 0;
+	done_status = 1;
+	tap_eq_u32("window", 0, (uint32_t)gram_at(0, 0));
+	uint64_t t0 = hal_time_us();
+	tap_eq_u32("argb", 0, (uint32_t)hal_dif_write_argb_async(argb, n, on_done, NULL));
+	while (done_calls == 0 && hal_time_us() - t0 < 1000000u)
+		hal_pmic_wdt_poll();
+	tap_eq_u32("argb: done called once", 1, done_calls);
+	tap_eq_u32("argb: done status", 0, (uint32_t)done_status);
+	tap_eq_u32("argb: CSREG back to CS1, 1x8", DIF_CSREG_CS1 | DIF_CSREG_BSCONF_1x8BIT, DIF_CSREG);
+	tap_diag("argb: %u pixels in %u us", (unsigned)n, (unsigned)(hal_time_us() - t0));
+	if (!JBT) {
+		tap_skip("argb GRAM read-back", "the emulator's SSD1286 and L2F50333T have no read");
+		return;
+	}
+	bool ok = true;
+	static const size_t at[] = {0, 1, W - 1, W, 2 * W + 17, 3 * W - 4};
+	for (unsigned k = 0; k < sizeof(at) / sizeof(at[0]) && ok; k++) {
+		uint16_t got[4];
+		size_t i = at[k];
+		ok = read_back((unsigned int)(i % W), (unsigned int)(i / W), got, 4);
+		for (unsigned j = 0; j < 4 && ok && i + j < n; j++) {
+			if (got[j] != to565(argb_sample(i + j))) {
+				tap_diag("argb pixel %u: 0x%04x, expected 0x%04x", (unsigned)(i + j), got[j],
+				        to565(argb_sample(i + j)));
+				ok = false;
+			}
+		}
+	}
+	tap_ok(ok, "argb: GRAM holds the RGB565 of each ARGB8888 word");
+}
+
 static void test_blocking_and_errors(void) {
 	for (size_t i = 0; i < W; i++)
 		px[i] = sample(i);
@@ -210,6 +258,7 @@ HALTEST_SUITE(dif) {
 	test_bytes_and_id();
 	test_dma(4 * hal_dif_packet_words() + 1001, "three packets, odd count");
 	test_dma(2 * hal_dif_packet_words(), "exactly one packet");
+	test_argb();
 	test_blocking_and_errors();
 	/* hal_dif keeps its handler (hal/os.h has no detach); the source is masked again. */
 	hal_irq_disable(VIC_DMAC_CH1_IRQ);
