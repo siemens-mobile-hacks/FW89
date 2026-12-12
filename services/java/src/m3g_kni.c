@@ -22,10 +22,9 @@
 void lodepng_free(void *ptr);
 #endif
 
-#define FW89_M3G_NATIVES(X)                                                         \
-	X(draw, void)                                                                   \
-	X(clear, void) X(background, void) X(sprite, void) X(morph, void) X(skin, void) \
-	        X(inflate, jint)
+#define FW89_M3G_NATIVES(X) \
+	X(draw, void)           \
+	X(clear, void) X(background, void) X(sprite, void) X(morph, void) X(skin, void) X(inflate, jint)
 
 #define DECLARE(n, t) t Java_fw89_m3g_Render_##n(void);
 FW89_M3G_NATIVES(DECLARE)
@@ -244,9 +243,9 @@ void Java_fw89_m3g_Render_background(void) {
 	struct m3g_target t = {typed(dst, "[I", &dlen), scan, NULL};
 	const int32_t *st = typed(sth, "[I", &slen);
 	const uint32_t *im = typed(img, "[I", &ilen);
-	if (t.px && st && im && slen >= BG_SIZE && st[BG_IW] > 0 && st[BG_IH] > 0 &&
-	        (int64_t)st[BG_IW] * st[BG_IH] <= ilen && st[BG_VW] > 0 && st[BG_VH] > 0 &&
-	        rect_in(st[BG_CX0], st[BG_CY0], st[BG_CX1], st[BG_CY1], scan, dlen))
+	if (t.px && st && im && slen >= BG_SIZE && st[BG_IW] > 0 && st[BG_IW] <= 32767 &&
+	        st[BG_IH] > 0 && (int64_t)st[BG_IW] * st[BG_IH] <= ilen && st[BG_VW] > 0 &&
+	        st[BG_VH] > 0 && rect_in(st[BG_CX0], st[BG_CY0], st[BG_CX1], st[BG_CY1], scan, dlen))
 		m3g_background(&t, st, im);
 	KNI_EndHandles();
 	KNI_ReturnVoid();

@@ -28,7 +28,8 @@ static inline int clz32(uint32_t v) {
 }
 
 static inline int bits64(uint64_t v) {
-	return v ? 64 - __builtin_clzll(v) : 0;
+	uint32_t hi = (uint32_t)(v >> 32);
+	return hi ? 64 - __builtin_clz(hi) : v ? 32 - __builtin_clz((uint32_t)v) : 0;
 }
 
 static inline uint64_t abs64(int64_t v) {
@@ -906,7 +907,8 @@ struct pix {
 	int ntex;
 	const struct tex *tx;
 	int32_t flat[4];
-	int tsh; /* the shift of u/w and v/w */
+	int tsh;   /* the shift of u/w and v/w */
+	bool fast; /* REPLACE into the colour only: no put() */
 };
 
 static inline uint32_t texel(const struct tex *t, int32_t u, int32_t v) {
@@ -932,9 +934,23 @@ static uint32_t texel_linear(const struct tex *t, int32_t u, int32_t v) {
 	u -= 128;
 	v -= 128;
 	int fu = u & 255, fv = v & 255;
-	uint32_t a = texel(t, u, v), b = texel(t, u + 256, v);
-	uint32_t cc = texel(t, u, v + 256), dd = texel(t, u + 256, v + 256);
-	return lerp_px(lerp_px(a, b, fu), lerp_px(cc, dd, fu), fv);
+	int u0 = u >> 8, v0 = v >> 8, u1 = u0 + 1, v1 = v0 + 1;
+	if (t->rs) {
+		u0 &= t->wmask;
+		u1 &= t->wmask;
+	} else {
+		u0 = u0 < 0 ? 0 : u0 > t->wmask ? t->wmask : u0;
+		u1 = u1 < 0 ? 0 : u1 > t->wmask ? t->wmask : u1;
+	}
+	if (t->rt) {
+		v0 &= t->hmask;
+		v1 &= t->hmask;
+	} else {
+		v0 = v0 < 0 ? 0 : v0 > t->hmask ? t->hmask : v0;
+		v1 = v1 < 0 ? 0 : v1 > t->hmask ? t->hmask : v1;
+	}
+	const uint32_t *r0 = t->px + (v0 << t->wshift), *r1 = t->px + (v1 << t->wshift);
+	return lerp_px(lerp_px(r0[u0], r0[u1], fu), lerp_px(r1[u0], r1[u1], fu), fv);
 }
 
 /* The texture function of unit t on the fragment colour (JSR-184, Texture2D). */
@@ -1030,14 +1046,25 @@ static inline void put(const struct pix *P, uint32_t *dst, int r, int g, int b, 
 	*dst = o;
 }
 
-/* u = uw / oow, uw carrying the triangle's shift. */
-static inline int32_t pdiv(int32_t uw, uint32_t oow, int tsh) {
+/* 1/oow as r * 2^-sh: one 32-bit division (16 bits of precision) for all the coordinates. */
+struct prcp {
+	uint32_t r;
+	int sh;
+};
+
+static inline struct prcp prcp_make(uint32_t oow, int tsh) {
+	struct prcp p = {0, 0};
 	if (oow == 0)
-		return 0;
+		return p;
 	int n = clz32(oow);
-	uint32_t on = oow << n;
-	uint64_t r = ((uint64_t)1 << 63) / on;
-	return sat32(shr64((int64_t)uw * (int64_t)r, 63 - n - tsh));
+	p.r = 0xffffffffu / ((oow << n) >> 16);
+	p.sh = 48 - n - tsh;
+	return p;
+}
+
+/* u = uw / oow, uw carrying the triangle's shift. */
+static inline int32_t pdiv(int32_t uw, struct prcp p) {
+	return sat32(shr64((int64_t)uw * p.r, p.sh));
 }
 
 /* One row of pixels [x0, x1) of row y, the attributes at x0 in a[], their steps in dx[]. */
@@ -1053,24 +1080,31 @@ static void span(const struct pix *P, int y, int x0, int x1, int32_t *a, const i
 	int32_t uw[2] = {a[A_U0], a[A_U1]}, vw[2] = {a[A_V0], a[A_V1]};
 	int32_t duw[2] = {dx[A_U0], dx[A_U1]}, dvw[2] = {dx[A_V0], dx[A_V1]};
 	int32_t oow = a[A_W], doow = dx[A_W];
+	int32_t eu[2] = {0, 0}, ev[2] = {0, 0};
+	if (P->ntex && P->persp) {
+		struct prcp p = prcp_make((uint32_t)oow, P->tsh);
+		for (int k = 0; k < P->ntex; k++) {
+			u[k] = pdiv(uw[k], p);
+			v[k] = pdiv(vw[k], p);
+		}
+	}
 	int x = x0;
 	while (x < x1) {
 		int end = x1;
 		if (P->ntex) {
 			if (P->persp) {
+				/* exact at both ends of each SPAN pixels, linear between */
 				end = x + SPAN < x1 ? x + SPAN : x1;
 				int len = end - x;
+				oow += doow * len;
+				struct prcp p = prcp_make((uint32_t)oow, P->tsh);
 				for (int k = 0; k < P->ntex; k++) {
-					u[k] = pdiv(uw[k], (uint32_t)oow, P->tsh);
-					v[k] = pdiv(vw[k], (uint32_t)oow, P->tsh);
-					int32_t ue = pdiv(uw[k] + duw[k] * len, (uint32_t)(oow + doow * len), P->tsh);
-					int32_t ve = pdiv(vw[k] + dvw[k] * len, (uint32_t)(oow + doow * len), P->tsh);
-					du[k] = (ue - u[k]) / len;
-					dv[k] = (ve - v[k]) / len;
 					uw[k] += duw[k] * len;
 					vw[k] += dvw[k] * len;
+					int32_t ue = eu[k] = pdiv(uw[k], p), ve = ev[k] = pdiv(vw[k], p);
+					du[k] = len == SPAN ? (ue - u[k]) >> 4 : (ue - u[k]) / len;
+					dv[k] = len == SPAN ? (ve - v[k]) >> 4 : (ve - v[k]) / len;
 				}
-				oow += doow * len;
 			} else {
 				for (int k = 0; k < P->ntex; k++) {
 					u[k] = uw[k];
@@ -1110,7 +1144,11 @@ static void span(const struct pix *P, int y, int x0, int x1, int32_t *a, const i
 			}
 			if (P->alpha_ref && ca + (ca >> 7) < P->alpha_ref)
 				goto next;
-			put(P, &row[x], cr, cg, cb, ca);
+			if (P->fast)
+				row[x] = (row[x] & 0xff000000) | (uint32_t)cr << 16 | (uint32_t)cg << 8 |
+				         (uint32_t)cb;
+			else
+				put(P, &row[x], cr, cg, cb, ca);
 			if (fl & F_DEPTH_WRITE)
 				zrow[x] = (uint16_t)(z >> 12);
 		next:
@@ -1129,6 +1167,12 @@ static void span(const struct pix *P, int y, int x0, int x1, int32_t *a, const i
 			for (int k = 0; k < P->ntex; k++) {
 				uw[k] = u[k];
 				vw[k] = v[k];
+			}
+		}
+		if (P->ntex && P->persp) {
+			for (int k = 0; k < P->ntex; k++) {
+				u[k] = eu[k];
+				v[k] = ev[k];
 			}
 		}
 	}
@@ -1201,6 +1245,8 @@ static void triangle(
 	P.gouraud = !(c->flags & F_FLAT);
 	P.persp = false;
 	P.tsh = 0;
+	P.fast = c->blend == B_REPLACE && (c->flags & F_COLOR_WRITE) &&
+	         (c->flags & (F_ALPHA_WRITE | F_TARGET_ALPHA)) != (F_ALPHA_WRITE | F_TARGET_ALPHA);
 
 	/* the attributes per vertex */
 	int64_t at[3][A_N];
@@ -1486,15 +1532,22 @@ void m3g_background(const struct m3g_target *t, const int32_t *st, const uint32_
 	int iw = st[BG_IW], ih = st[BG_IH];
 	uint32_t color = (uint32_t)st[BG_COLOR];
 	bool ta = st[BG_TARGET_ALPHA];
-	for (int y = st[BG_CY0]; y < st[BG_CY1]; y++) {
-		uint32_t *row = t->px + y * t->scan;
-		int iy = bg_coord(
-		        y - st[BG_VY], st[BG_VH], st[BG_CROP_Y], st[BG_CROP_H], ih, st[BG_REPEAT_Y]);
-		for (int x = st[BG_CX0]; x < st[BG_CX1]; x++) {
-			int ix = bg_coord(
+	int16_t cols[256]; /* the image's column of each pixel of a run of the row, -1 outside */
+	for (int x0 = st[BG_CX0]; x0 < st[BG_CX1]; x0 += 256) {
+		int x1 = x0 + 256 < st[BG_CX1] ? x0 + 256 : st[BG_CX1];
+		for (int x = x0; x < x1; x++)
+			cols[x - x0] = (int16_t)bg_coord(
 			        x - st[BG_VX], st[BG_VW], st[BG_CROP_X], st[BG_CROP_W], iw, st[BG_REPEAT_X]);
-			uint32_t c = ix < 0 || iy < 0 ? color : img[iy * iw + ix];
-			row[x] = ta ? c : (row[x] & 0xff000000) | (c & 0xffffff);
+		for (int y = st[BG_CY0]; y < st[BG_CY1]; y++) {
+			uint32_t *row = t->px + y * t->scan;
+			int iy = bg_coord(
+			        y - st[BG_VY], st[BG_VH], st[BG_CROP_Y], st[BG_CROP_H], ih, st[BG_REPEAT_Y]);
+			const uint32_t *src = iy < 0 ? NULL : img + iy * iw;
+			for (int x = x0; x < x1; x++) {
+				int ix = cols[x - x0];
+				uint32_t c = ix < 0 || !src ? color : src[ix];
+				row[x] = ta ? c : (row[x] & 0xff000000) | (c & 0xffffff);
+			}
 		}
 	}
 }

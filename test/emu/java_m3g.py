@@ -26,10 +26,10 @@ ROOT = Path(__file__).resolve().parents[2]
 PY = sys.executable
 ANSI = re.compile(r'\x1b\[[0-9;]*m')
 HASHES = {
-    'immediate': '6f027888',
+    'immediate': 'ccb7a4c1',
     'world-0': '4ea6e31a',
-    'world-750': 'aa678f73',
-    'world-1600': '382ac920',
+    'world-750': 'ebe8a792',
+    'world-1600': '6a1e617b',
 }
 CHECKS = ('properties', 'load', 'find', 'duplicate', 'animate', 'pick', 'pick-miss')
 
