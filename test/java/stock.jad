@@ -1,0 +1,7 @@
+MIDlet-Name: FW89 Stock
+MIDlet-Version: 1.0
+MIDlet-Vendor: FW89
+MIDlet-Jar-URL: stock.jar
+MIDlet-Jar-Size: 3664
+MIDlet-1: FW89 Stock, , StockMIDlet
+

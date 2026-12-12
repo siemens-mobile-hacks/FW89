@@ -21,6 +21,7 @@
   small.jar      SmallMIDlet: a 132x176 game that never asks for the size test/java/midlets/small
   tick.jar       TickMIDlet: its own timing thread, minimized and back    test/java/midlets/tick
   bench.jar      BenchMIDlet: CPU and graphics timings (doc/java.md "Speed") test/java/midlets/bench
+  stock.jar      StockMIDlet: what the phones' own MIDlets rely on        test/java/midlets/stock
   nosuper.jar    NoSuper: a CLDC program whose superclass is in no class of the jar
   icon-jad.jar   HelloMIDlet with a 16x16 icon named by MIDlet-Icon in the .jad only
   icon-manifest.jar  ... a 32x32 icon named by MIDlet-Icon in the manifest (a wrapped line)
@@ -104,6 +105,9 @@ PROGRAMS = (
         'MIDlet-1': 'FW89 Bench, , BenchMIDlet'},
         {'resources': {'tile.png': lambda: icon_png('tile', 64, 64),
                        'ring.png': lambda: icon_png('ring', 16, 16)}}),
+    # What the phones' preinstalled MIDlets rely on (doc/java.md, "The phones' own MIDlets").
+    ('stock', 'midlets/stock', 'StockMIDlet', {'MIDlet-Name': 'FW89 Stock',
+        'MIDlet-1': 'FW89 Stock, , StockMIDlet'}),
     # The suites' own icons in the Java list, from each place a suite may name one.
     ('icon-jad', 'midlets/hello', 'HelloMIDlet', {'MIDlet-Name': 'FW89 Icon JAD',
         'MIDlet-1': 'FW89 Icon JAD, , HelloMIDlet'},

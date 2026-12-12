@@ -25,6 +25,10 @@ tools/fw89.py build --board BOARD --debug) with test/java's jars, boots it and c
   - a game written for the Siemens key codes (keys.jar) gets them, one written for Nokia's
     (nokia.jar) gets Nokia's, and its FullCanvas, DirectGraphics and Sound work; a
     GameCanvas(true) (suppress.jar) still gets every key, the Siemens phones' way;
+  - what the phones' own MIDlets rely on (stock.jar): a back buffer made by showNotify's
+    thread exists at the first paint, the IMEI is 15 digits, Siemens' OptionsMenu sends
+    SELECT_COMMAND, a MIDlet that ends itself gets no second destroyApp, and the Siemens API
+    with -6 and -7 in the code keeps the Siemens key set;
   - a game for a 132x176 phone that never asks for the size (small.jar) is centred on the
     EL71, black around it, and fills the S75's and S68's screen (D74); a key reaches it; with
     "fw89 j2me centre small 128x128" it is a centred 128x128 canvas;
@@ -341,6 +345,15 @@ def main():
             check(ok and all(any(w in l for l in log) for w in want) and
                   any('suppress.jar MIDlet  exited 0 in ' in l for l in log),
                   'java: a game canvas that suppresses key events still gets the keys')
+            # What the phones' own MIDlets rely on (doc/java.md, "The phones' own MIDlets").
+            ok, log = keyed('stock', 'StockMIDlet: menu', ['kp_enter'], 'f2')
+            want = ['MIDP: keys siemens', 'StockMIDlet: imei 15 digits',
+                    'StockMIDlet: painted the buffer', 'StockMIDlet: chose 1',
+                    'StockMIDlet: destroyApp 1', 'stock.jar MIDlet  exited 0 in ']
+            bad = ['StockMIDlet: destroyApp 2', 'callback threw', 'destroyApp threw']
+            check(ok and all(any(w in l for l in log) for w in want) and
+                  not any(b in l for b in bad for l in log),
+                  "java: the stock MIDlets' needs: first paint, IMEI, OptionsMenu, one destroyApp")
 
             # D74: a game for a 132x176 phone that never asks for the size (small.jar) is
             # centred at that size on a larger screen, and fills a screen of its size; its
