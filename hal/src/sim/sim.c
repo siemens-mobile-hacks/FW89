@@ -53,11 +53,11 @@ static volatile uint32_t tx_hist[8];
 static hal_sem_t event;
 static struct hal_sim_diag diag;
 
-/* A sent byte's OK comes 12 ETU after the write (TXSPC 0); the card's answer to it is complete
- * 12 ETU after that at the earliest (ISO 7816-3 7.2: 16 ETU from our start bit to its). An OK
- * taken this late may be both. */
+/* A sent byte's OK comes 12 + TXSPC ETU after the write (14 after a PPS); the card's answer is
+ * complete 26 ETU after the write at the earliest (ISO 7816-3 7.2: 16 ETU from our start bit to
+ * its, then its 10). An OK taken this late may be both. */
 #define TX_AMBIGUOUS_ETU 22u
-/* Up to this ETU, the answered byte's OK is waited for with IRQ masked: about 12 ETU, 120 us at the
+/* Up to this ETU, the answered byte's OK is waited for with IRQ masked: 14 ETU, 138 us at the
  * 32 clocks of a PPS (the default rate's 12 ETU, 1.4 ms, are left to the interrupt). */
 #define TX_MASKED_ETU_US 20u
 
@@ -229,6 +229,10 @@ void hal_sim_error_signal(bool on) {
 
 void hal_sim_etu(unsigned int clocks) {
 	SIM_BRF = clocks / 4u;
+}
+
+void hal_sim_tx_spacing(unsigned int etu) {
+	SIM_TXSPC = (SIM_TXSPC & ~SIM_TXSPC_TXSPC) | ((etu << SIM_TXSPC_TXSPC_SHIFT) & SIM_TXSPC_TXSPC);
 }
 
 unsigned int hal_sim_etu_us(void) {

@@ -15,6 +15,7 @@
 #include <hal/os.h>
 #include <hal/sim.h>
 #include <platform/sim.h>
+#include <pmb887x.h>
 
 #include "../tap.h"
 
@@ -51,6 +52,9 @@ HALTEST_SUITE(sim) {
 		tap_diag(" ATR %02x", atr.bytes[i]);
 	if (!tap_ok(r == 0, "sim_start: the card answers the reset"))
 		return;
+	tap_eq_u32("after the PPS: BRF 8, the stock's (doc/hw/sim.md fact 23)", 8,
+	           SIM_BRF & SIM_BRF_BRF);
+	tap_eq_u32("after the PPS: TXSPC 2, the stock's (fact 23)", 2, SIM_TXSPC & SIM_TXSPC_TXSPC);
 	struct hal_sim_diag d;
 
 	hal_sim_diag(&d);
@@ -134,6 +138,8 @@ HALTEST_SUITE(sim) {
 	struct sim_status st;
 	sim_status(&st);
 	uint32_t recoveries = st.recoveries;
+	/* The reset value, so that the check after the recovery sees the reset's own write. */
+	hal_sim_tx_spacing(0);
 	hal_sim_lose_answers(1);
 	r = apdu(read_imsi, sizeof(read_imsi));
 	sim_status(&st);
@@ -143,6 +149,7 @@ HALTEST_SUITE(sim) {
 	tap_ok(same && st.recoveries == recoveries + 1,
 	        "READ BINARY with its answer lost: the card reset, EF IMSI again (ret %d, recoveries %lu)",
 	        r, (unsigned long)(st.recoveries - recoveries));
+	tap_eq_u32("after the reset's PPS: TXSPC 2 again", 2, SIM_TXSPC & SIM_TXSPC_TXSPC);
 	r = apdu(run_gsm, sizeof(run_gsm));
 	hal_sim_lose_answers(1);
 	r = apdu(get_response, sizeof(get_response));

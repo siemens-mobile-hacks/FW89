@@ -31,6 +31,8 @@
 #define WORK_MAX_US   10000000u
 /* doc/hw/sim.md fact 9: 20 ticks of 4.615 ms between attempts. */
 #define RETRY_MS      92u
+/* doc/hw/sim.md fact 23: the stock's TXSPC after a PPS, written right after BRF. */
+#define PPS_TX_SPACING_ETU 2u
 
 static hal_mutex_t lock;
 static bool lock_ready, up;
@@ -261,6 +263,7 @@ static int attempt(struct sim_atr *atr, bool skip_pps) {
 		ret = pps(atr);
 		if (ret == 0) {
 			hal_sim_etu(FI[atr->fi] / DI[atr->di]);
+			hal_sim_tx_spacing(PPS_TX_SPACING_ETU);
 			etu_us = hal_sim_etu_us();
 			status.pps = true;
 		} else {

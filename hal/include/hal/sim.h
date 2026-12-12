@@ -34,6 +34,9 @@ void hal_sim_error_signal(bool on);
 /* Clocks per ETU from now on: BRF = clocks / 4 (the ATR's TA1 and a PPS give 32, so BRF 8, the
  * stock's value). The byte timings below follow. */
 void hal_sim_etu(unsigned int clocks);
+/* Extra ETU after each sent byte (TXSPC; 0 from reset). The stock sets 2 after a PPS, right
+ * after BRF (doc/hw/sim.md fact 23). */
+void hal_sim_tx_spacing(unsigned int etu);
 /* The ETU in microseconds at the current setting. */
 unsigned int hal_sim_etu_us(void);
 /* One byte either way, waiting up to timeout_us for the line to finish it. -ETIMEDOUT when the
