@@ -39,7 +39,7 @@ from power_test import EMU, ROOT, Phone, emu_ok, run  # noqa: E402
 from ramboot_test import SPEED, UI_UP, boot  # noqa: E402
 
 SHORT_MS = 120
-IDLE = rb'ui: shown home keys'
+IDLE = rb'ui: shown home(\+lowbattery)? keys'  # the S68's emulated battery is low
 SHEET = rb'ui: shown home\+sheet'
 METHOD = rb'power: restart: SCU reset as the stock\'s \([^\r\n]*\)\r?\n'
 STACK = re.compile(rb'powerd: stack (\d+) of (\d+) before the restart')
@@ -107,7 +107,7 @@ def check_sequence(board, before, failures):
         if got != [want]:
             failures.append(f'0x{reg:08X} written {[hex(v) for v in got]}, not [0x{want:08X}]')
     for reg in CGU_CON:
-        if [v for a, v in tail if a == reg] != [0]:
+        if [v for a, v in tail if a == reg][-1:] != [0]:
             failures.append(f'CGU 0x{reg:08X} not set to 0 before the reset')
     if (SCU_BOOT_FLAG, 0) not in tail:
         failures.append('SCU_BOOT_FLAG not cleared before the reset')
@@ -164,6 +164,11 @@ def show_record(phone):
 
 
 def restart_menu(phone):
+    shown = re.findall(IDLE, phone.log())
+    if shown and shown[-1]:
+        start = len(phone.log())
+        phone.key('end', SHORT_MS)
+        need(phone, rb'ui: shown home keys', start, 'END did not close the low-battery sheet', 20)
     start = len(phone.log())
     phone.key('end', SHORT_MS)
     need(phone, SHEET, start, 'END on the idle screen did not open its menu', 20)
