@@ -16,7 +16,8 @@ writes every flash change back to the copy), loaded by the bsp's boot.sh over th
     stream accepted from the stock firmware, fw89_main up; then on the console at that rate
     display-test (both screens equal to the flash build's golden, backlight level 1; on the S75
     the display is refused instead, doc/hw/board-s75.md facts 45-47), key-log
-    (two keys pressed and released), power-info, dsp-info (volume step 2) and a 1 s tone at
+    (two keys pressed and released), power-info (the board temperature read, its NTC table
+    found in the stock firmware), dsp-info (volume step 2) and a 1 s tone at
     step 2, found in the WAV capture; the tick's lines (GPTU0 measured at 26 MHz against the
     STM, 100 ticks in about 100 interrupts) and CLOCK_REALTIME advancing with the RTC over
     30 s (`fw89 time` twice, doc/hw/timers.md fact 9); a directory card (emulator vvfat)
@@ -903,6 +904,10 @@ def check_rest(name, board, rundir, serial, failures):
     expect(name, 'fw89 power-info', r'power-info: rtc state=\w+[^\r\n]*\r?\n', failures)
     expect(name, 'fw89 dsp-info', r'dsp-info: pcm [^\r\n]*\r?\n', failures)
     text = serial.read_text(errors='replace')
+    m = re.search(r'power-info: temperature dk=(\d+) [^\r\n]*status=ok ntc=0x([0-9a-f]+)', text)
+    if not m or not 2430 <= int(m.group(1)) <= 3530:
+        failures.append('power-info: the board temperature not read with the NTC table found in '
+                        'the stock firmware (doc/hw/battery.md fact 33)')
     if not re.search(r'dsp-info: state=0 [^\r\n]*volume=2 ', text):
         failures.append('dsp-info: not booted at volume step 2')
     if not re.search(r'dsp-info: stream [^\r\n]*accepted=1', text):
