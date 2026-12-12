@@ -1045,15 +1045,17 @@ int ui_sys_command(int argc, char *argv[]) {
 		printf("sys: FAIL usage: sys [reset]\n");
 		return -1;
 	}
-	printf("sys:");
-	for (int id = 1; id < (int)(sizeof(names) / sizeof(names[0])); id++) {
+	/* One printf for the whole line, so that other threads' console lines don't land inside it. */
+	char line[512];
+	size_t n = (size_t)snprintf(line, sizeof(line), "sys:");
+	for (int id = 1; id < (int)(sizeof(names) / sizeof(names[0])) && n < sizeof(line); id++) {
 		int32_t v;
 		if (fw89_sys_get(id, &v) == 0)
-			printf(" %s=%ld", names[id], (long)v);
+			n += (size_t)snprintf(line + n, sizeof(line) - n, " %s=%ld", names[id], (long)v);
 		else
-			printf(" %s=-", names[id]);
+			n += (size_t)snprintf(line + n, sizeof(line) - n, " %s=-", names[id]);
 	}
-	printf("\nsys: OK\n");
+	printf("%s\nsys: OK\n", line);
 	return 0;
 }
 
