@@ -157,7 +157,7 @@ def emulate(board, files, base, name, timeout, build, sdcard=None, pmic=None):
         run([ROOT / 'os/bare/build.sh', '--name', name, board, 'haltest'] +
             [f.relative_to(ROOT) if f.is_relative_to(ROOT) else f for f in files])
     flash = out / f'{name}-flash.bin'
-    run([FW89IMG, 'build-flash', '--flashmap', out / 'gen/flashmap.json', '--base', base,
+    run([FW89IMG, 'build-flash', '--flashmap', out / 'gen-bare/flashmap.json', '--base', base,
          '--image', out / f'{name}.img', '--out', flash])
     start = time.monotonic()
     card = ['--sdcard', str(sdcard)] if sdcard else []

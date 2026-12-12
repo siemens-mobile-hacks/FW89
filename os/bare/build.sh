@@ -20,7 +20,8 @@
 #                                                  FW89_BARE_HEARTBEATS heartbeats (default 20,
 #                                                  0 = never), so the PMIC switches the phone off
 # The image header is filled in by fw89img mkimage (tools/ramboot/mkram.py for --ram); board data
-# comes from boardgen in build/<board>/gen/.
+# comes from boardgen in build/<board>/gen-bare/ (build/<board>/gen/ is the phone's view of its
+# shared FW89 image, tools/fw89.py, D84).
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
@@ -71,10 +72,11 @@ else
 	main_src=(test/hal/main.c test/hal/tap.c "$@")
 fi
 obj=$out/$name-obj
+gen=$out/gen-bare
 rm -rf "$obj"
 mkdir -p "$obj"
 
-python3 tools/boardgen/boardgen.py --board "$board" --out "$out/gen" >/dev/null
+python3 tools/boardgen/boardgen.py --board "$board" --out "$gen" >/dev/null
 
 cc=arm-none-eabi-gcc
 cflags=(-mcpu=arm926ej-s -marm -mfloat-abi=soft -std=c17 -O2 -g -ffreestanding -fno-common
@@ -83,8 +85,8 @@ cflags=(-mcpu=arm926ej-s -marm -mfloat-abi=soft -std=c17 -O2 -g -ffreestanding -
 # Register headers are on the path for hal/ only (architecture section 2, hal/regs/pmb887x.h),
 # and for the HAL tests in test/hal/, which check register state.
 # boardgen's directory comes before the bsp's gen/, which has a board.h of its own.
-hal_inc=(-Ihal/include -I"$out/gen" -Ihal/regs -Ithird_party/bsp/lib/gen)
-os_inc=(-Ihal/include -I"$out/gen")
+hal_inc=(-Ihal/include -I"$gen" -Ihal/regs -Ithird_party/bsp/lib/gen)
+os_inc=(-Ihal/include -I"$gen")
 test_inc=("${hal_inc[@]}" -Ios/bare -Iplatform/include)
 
 hal_src=(hal/src/boot/head.S hal/src/boot/boot.c hal/src/boot/wdt.c hal/src/boot/clock.c
@@ -97,7 +99,7 @@ hal_src=(hal/src/boot/head.S hal/src/boot/boot.c hal/src/boot/wdt.c hal/src/boot
 	hal/src/pmic/pmic.c hal/src/pmic/pmic_audio.c hal/src/pmic/pmic_charger.c
 	hal/src/pmic/pmic_type.c
 	hal/src/rtc/rtc.c hal/src/adc/adc.c hal/src/mmci/mmci.c
-	hal/src/tpu/tpu.c hal/src/rf/rf.c hal/src/afc/afc.c hal/src/sim/sim.c "$out/gen/board.c")
+	hal/src/tpu/tpu.c hal/src/rf/rf.c hal/src/afc/afc.c hal/src/sim/sim.c "$gen/board.c")
 # platform/sim, the SIM card's protocol on hal/sim, for the sim suite, with the governor it asks
 # for the clock (platform/cpu): the platform sources of the bare build, compiled with the platform
 # headers instead of the registers.
@@ -152,6 +154,6 @@ if [ $ram = 1 ]; then
 	python3 tools/ramboot/check_flash_writes.py "$out/$name.elf"
 	python3 tools/ramboot/mkram.py --elf "$out/$name.elf" --board "$board" --out "$out/$name.bin"
 else
-	tools/fw89img/fw89img mkimage --flashmap "$out/gen/flashmap.json" --elf "$out/$name.elf" \
+	tools/fw89img/fw89img mkimage --flashmap "$gen/flashmap.json" --elf "$out/$name.elf" \
 		--out "$out/$name.img"
 fi

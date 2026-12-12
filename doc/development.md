@@ -443,7 +443,8 @@ console is attached.
 ## Bare-metal image
 
 `os/bare/build.sh el71|s75` builds the bare-metal first light (T1.3), outside `fw89.py`:
-boardgen into `build/<board>/gen/`, then `hal/` and `os/bare/` compiled with
+boardgen into `build/<board>/gen-bare/` (not `gen/`, which on the S75 and the S68 is the phone's
+view of its shared image, D84), then `hal/` and `os/bare/` compiled with
 `arm-none-eabi-gcc`, linked with `os/bare/fw89-bare.ld` into `build/<board>/fw89-bare.elf`, and
 `fw89img mkimage` writes `build/<board>/fw89-bare.img`. It prints a banner, tests SDRAM and then
 `HB <n>` once a second on the serial console. `test/emu/bare_hello.py --board B` builds it, makes
@@ -458,7 +459,7 @@ The same script builds the HAL test program (T2.3): `os/bare/build.sh B haltest 
 links `test/hal/main.c`, `test/hal/tap.c` and the given suites into `build/<board>/haltest.elf`
 and `.img` ([HAL tests](#hal-tests)).
 
-**Include paths:** `hal/` sources get `-Ihal/include -Ibuild/<board>/gen -Ihal/regs
+**Include paths:** `hal/` sources get `-Ihal/include -Ibuild/<board>/gen-bare -Ihal/regs
 -Ithird_party/bsp/lib/gen`, in this order. `hal/regs/pmb887x.h` explains why: the bsp's
 generated register header includes `<pmb887x.h>`, which must find the shim, and the bsp's `gen/`
 has a `board.h` of its own. Other layers get neither `hal/regs` nor the bsp, except the HAL tests in `test/hal/`, which
@@ -625,7 +626,9 @@ image's name. `flash`, `run` and the emulator tests work on those as before. Two
 image wait for each other (`build/<image>[-debug].lock`). The image holds no stock data: `flash`
 (fw89img `build-flash`) copies the phone's own DSP stream, NTC table and, if asked, MIDI bank
 from its fullflash into the stock region, and checks the phone's kept regions, per phone. NuttX's
-NSH image, the bare-metal image and the RAM-boot payloads are built per phone, as before.
+NSH image, the bare-metal image and the RAM-boot payloads are built per phone, as before, each
+with board data of its own (`build/<phone>-nsh/gen/`, `build/<phone>/gen-bare/`,
+`build/<phone>-ram[-debug]/gen/`), so building them never changes a phone's view.
 
 ### What `build` does
 
@@ -699,7 +702,7 @@ To make or rebase a patch, change a scratch copy of the NuttX files and write a 
 
 | Path | What |
 |---|---|
-| `build/<board>/` | release build: `fw89-<board>.elf`, `.img`, `.map`, `flash.bin`, `gen/`, `boardgen.log` |
+| `build/<board>/` | release build: `fw89-<board>.elf`, `.img`, `.map`, `flash.bin`, `gen/`, `boardgen.log`; the bare-metal images (`fw89-bare`, `haltest`, …) with their own `gen-bare/` |
 | `build/sgold2-132x176/`, `-debug/` | the S75 and S68 image's build, as above; `build/s75[-debug]/` and `build/s68[-debug]/` then hold each phone's view of it (`fw89-<phone>.img`, `.elf`, `gen/`, `image`) and its flashes |
 | `build/<board>/nuttx-fw89/` | NuttX tree of the release build: `nuttx/`, `apps/`, `fw89/`, `export/`, `head.o`, `ld.script`, `tree.json` (what the tree was made from) |
 | `build/<board>/nuttx-fw89.log` | NuttX's configure and Make output |

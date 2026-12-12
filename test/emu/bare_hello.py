@@ -61,7 +61,7 @@ def check(board, heartbeats, base, name, banner_timeout, build):
     out = ROOT / 'build' / board
     if build:
         run([str(ROOT / 'os/bare/build.sh'), board])
-    flashmap = out / 'gen/flashmap.json'
+    flashmap = out / 'gen-bare/flashmap.json'
     hwid = json.loads(flashmap.read_text()).get('hardware_id', 0)
     flash = out / 'flash.bin'
     run([FW89IMG, 'build-flash', '--flashmap', flashmap, '--base', base,

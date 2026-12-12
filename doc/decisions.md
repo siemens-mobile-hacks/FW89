@@ -2727,7 +2727,10 @@ for Siemens phones: 132x176 and 320x240 … I want to support SGOLD phones too i
   string is not needed so far (the straps tell the S68 from the EL71).
 - **Kept per phone:** NuttX's NSH image, the bare-metal image and the RAM-boot payloads (install
   packages), and every install step. The image holds no stock data: `fw89.py flash` and the kit
-  put each phone's own in at install, as before.
+  put each phone's own in at install, as before. The per-phone builds keep their board data out
+  of the phone's view (`build/<phone>/gen-bare/` for the bare-metal and HAL test images; NSH and
+  RAM builds have out directories of their own), so building them never changes the view's
+  `gen/` (found by check.sh: a HAL test build had replaced the view's flashmap).
 
 ## D85. Audio routing runs the stock's audio script for now; FW89's own routing replaces it later
 

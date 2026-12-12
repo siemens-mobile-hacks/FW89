@@ -40,7 +40,8 @@ share sgold2-132x176, which finds the phone at start. Building it (--board sgold
 then gets in build/<board>[-debug]/ the image as fw89-<board>.img and .elf (hard links) and in
 gen/ its own flashmap.json, with the image's board.h and board.c, for flash, run and the tests.
 The image holds no stock data: flash puts the phone's own in (fw89img build-flash). nsh, bare
-and the RAM payloads are built per phone.
+and the RAM payloads are built per phone, with board data of their own (build/<board>-nsh/gen,
+build/<board>/gen-bare, build/<board>-ram[-debug]/gen), never in a phone's view.
 --config nsh builds NuttX's own image with NSH for bring-up: build/<board>-nsh/nuttx-nsh.elf and .img.
 Every image has every feature (D66): there is one image per board and build type.
 It has phoneME's CLDC 1.1 VM with javad (services/java), FW89's host of it (D61):
@@ -308,11 +309,14 @@ def nuttx_env():
     return env
 
 
-def boardgen(board, out):
-    """BOARD's files, or with an image's name the image's (one flashmap-<board>.json each)."""
-    which = '--image' if board in SHARED_IMAGES else '--board'
-    run([sys.executable, ROOT / 'tools/boardgen/boardgen.py', which, board, '--out',
-         out / 'gen'], logfile=out / 'boardgen.log')
+def boardgen(board, out, image=None):
+    """BOARD's files, or with an image's name the image's (one flashmap-<board>.json each), or
+    with IMAGE the phone BOARD's view of it."""
+    which = ['--image', board] if board in SHARED_IMAGES else ['--board', board]
+    if image:
+        which += ['--image', image]
+    run([sys.executable, ROOT / 'tools/boardgen/boardgen.py', *which, '--out', out / 'gen'],
+        logfile=out / 'boardgen.log')
     return out / 'gen'
 
 
@@ -324,6 +328,12 @@ def phones_of(name):
 def image_for(board):
     """The flash image that carries BOARD: an image's name, or the board's own."""
     return next((name for name, boards in SHARED_IMAGES.items() if board in boards), board)
+
+
+def view_of(board):
+    """The shared image whose view out_dir(BOARD) is in this configuration, or None."""
+    image = image_for(board)
+    return image if image != board and CONFIG == 'fw89' and not RAM else None
 
 
 def build_nsh(board, fresh, jobs):
@@ -515,16 +525,24 @@ def link(src, dest):
     tmp.replace(dest)
 
 
+VIEW_GEN = ('flashmap.json', 'board.h', 'board.c', 'defconfig.fragment')
+
+
 def publish(image, board, debug):
     """BOARD's view of the shared IMAGE in its own OUT: fw89-<board>.img and .elf, and gen/ with
-    its flashmap.json and the image's board.h and board.c."""
+    its flashmap.json and the image's board.h and board.c. Nothing else writes that gen/: the
+    per-phone builds have their own (D84)."""
     src, dest = out_dir(image, debug), out_dir(board, debug)
-    (dest / 'gen').mkdir(parents=True, exist_ok=True)
+    gen = dest / 'gen'
+    gen.mkdir(parents=True, exist_ok=True)
     for suffix in ('img', 'elf'):
         link(src / f'fw89-{image}.{suffix}', dest / f'fw89-{board}.{suffix}')
-    link(src / 'gen' / f'flashmap-{board}.json', dest / 'gen/flashmap.json')
-    for name in ('board.h', 'board.c', 'defconfig.fragment'):
-        link(src / 'gen' / name, dest / 'gen' / name)
+    link(src / 'gen' / f'flashmap-{board}.json', gen / 'flashmap.json')
+    for name in VIEW_GEN[1:]:
+        link(src / 'gen' / name, gen / name)
+    for stale in gen.iterdir():
+        if stale.name not in VIEW_GEN:
+            stale.unlink()
     (dest / 'image').write_text(f'{image}\n')
 
 
@@ -583,7 +601,7 @@ def data_geometry(board, debug):
     out = out_dir(board, debug)
     if not (out / 'gen/flashmap.json').exists():
         out.mkdir(parents=True, exist_ok=True)
-        boardgen(board, out)
+        boardgen(board, out, view_of(board))
     gen = out / 'gen'
     flash = json.loads((gen / 'flashmap.json').read_text())['flash']
     data = next(r for r in flash['region'] if r['kind'] == 'data')
