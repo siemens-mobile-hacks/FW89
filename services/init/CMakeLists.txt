@@ -18,6 +18,7 @@ add_library(fw89_init OBJECT
 	src/debug_cmd.c
 	src/cpu_cmd.c
 	src/display_test.c
+	src/backlight_stress.c
 	src/key_log.c
 	src/data_test.c
 	src/dsp_cmd.c

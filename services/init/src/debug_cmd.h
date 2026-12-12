@@ -19,6 +19,7 @@ void debug_cmd_loop(void);
 
 /* The commands. */
 int display_test(int argc, char *argv[]);
+int backlight_stress_cmd(int argc, char *argv[]);
 int key_log(int argc, char *argv[]);
 int fs_cmd(int argc, char *argv[]);
 int card_cmd(int argc, char *argv[]);

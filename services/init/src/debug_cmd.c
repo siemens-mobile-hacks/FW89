@@ -346,6 +346,7 @@ static const struct {
 	bool screen;
 } commands[] = {
         {"display-test", display_test, true},
+        {"backlight-stress", backlight_stress_cmd, false},
         {"key-log", key_log, true},
         {"fs", fs_cmd, false},
         {"card", card_cmd, false},

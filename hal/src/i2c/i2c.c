@@ -41,13 +41,25 @@ static bool failed(void) {
 	return (I2C_PIRQSS & I2C_PIRQSS_NACK) != 0 || I2C_ERRIRQSS != 0;
 }
 
+/*
+ * Every wait takes the time before it looks at the controller and gives up only after a look that
+ * began past the deadline: a thread held off longer than TIMEOUT_US (by a higher priority or an
+ * interrupt) still sees the transfer that finished meanwhile, instead of a false timeout.
+ */
+static bool late(uint64_t start) {
+	return hal_time_us() - start >= TIMEOUT_US;
+}
+
 static void abort_transfer(void) {
 	uint64_t start = hal_time_us();
 
 	I2C_ENDDCTRL = I2C_ENDDCTRL_SETEND;
-	while ((I2C_BUSSTAT & I2C_BUSSTAT_BS) != I2C_BUSSTAT_BS_FREE &&
-	        hal_time_us() - start < TIMEOUT_US)
-		;
+	for (;;) {
+		bool past = late(start);
+
+		if ((I2C_BUSSTAT & I2C_BUSSTAT_BS) == I2C_BUSSTAT_BS_FREE || past)
+			break;
+	}
 	I2C_RUNCTRL = 0;
 	I2C_RUNCTRL = I2C_RUNCTRL_RUN;
 	status_clear();
@@ -57,21 +69,24 @@ static void abort_transfer(void) {
 static int32_t request_wait(void) {
 	uint64_t start = hal_time_us();
 
-	while (hal_time_us() - start < TIMEOUT_US) {
+	for (;;) {
+		bool past = late(start);
 		uint32_t request = I2C_RIS & REQUESTS;
 
 		if (request != 0)
 			return (int32_t)request;
 		if (failed())
 			return 0;
+		if (past)
+			return -1;
 	}
-	return -1;
 }
 
 static int end_wait(void) {
 	uint64_t start = hal_time_us();
 
-	while (hal_time_us() - start < TIMEOUT_US) {
+	for (;;) {
+		bool past = late(start);
 		/* One read for both: a NACK and the end set between two reads looked like success. */
 		uint32_t protocol = I2C_PIRQSS;
 
@@ -79,8 +94,9 @@ static int end_wait(void) {
 			return -EIO;
 		if ((protocol & I2C_PIRQSS_TX_END) != 0)
 			return 0;
+		if (past)
+			return -ETIMEDOUT;
 	}
-	return -ETIMEDOUT;
 }
 
 static int finish(int ret) {
@@ -152,7 +168,8 @@ static int read_locked(uint8_t addr, uint8_t *data, size_t n) {
 	I2C_ICR = (uint32_t)request;
 
 	start = hal_time_us();
-	while (hal_time_us() - start < TIMEOUT_US) {
+	for (;;) {
+		bool past = late(start);
 		uint32_t protocol = I2C_PIRQSS;
 
 		if ((protocol & I2C_PIRQSS_NACK) != 0 || I2C_ERRIRQSS != 0)
@@ -169,8 +186,9 @@ static int read_locked(uint8_t addr, uint8_t *data, size_t n) {
 		}
 		if (got == n && (protocol & I2C_PIRQSS_TX_END) != 0)
 			return finish((I2C_RPSSTAT & I2C_RPSSTAT_RPS) == n ? 0 : -EIO);
+		if (past)
+			return finish(-ETIMEDOUT);
 	}
-	return finish(-ETIMEDOUT);
 }
 
 #ifdef FW89_RAMBOOT
