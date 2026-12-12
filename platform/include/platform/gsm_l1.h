@@ -343,7 +343,21 @@ struct gsm_l1_rx_info {
 	uint8_t rxlev;
 	uint8_t tx_power; /* the power control level the bursts take (PCL, before the band's limits; it */
 	uint8_t tx_ta;    /* moves to the ordered one in 2 dB steps on a channel) and the timing advance */
+	/* The ramp's temperature state (doc/hw/gsm-l1-calibration.md fact 28): the last reading in
+	 * 0.1 K (0 when none), the state, and why the state is held at 0 when it is. */
+	int16_t temp_dk;
+	uint8_t temp_state;
+	uint8_t temp_status; /* enum gsm_l1_temp */
 };
+enum gsm_l1_temp {
+	GSM_L1_TEMP_OK,
+	GSM_L1_TEMP_NOT_READ,     /* no reading yet */
+	GSM_L1_TEMP_NO_CAL,       /* EELITE 67 has no usable type 3 entry */
+	GSM_L1_TEMP_NO_TABLE,     /* no NTC table (stock region or, in a RAM boot, the stock firmware) */
+	GSM_L1_TEMP_BAD_THRESH,   /* EELITE 15 missing or refused (the transmit calibration) */
+	GSM_L1_TEMP_ADC,          /* the conversion failed */
+};
+const char *gsm_l1_temp_name(uint8_t status);
 void gsm_l1_rx_info(struct gsm_l1_rx_info *out);
 
 /*

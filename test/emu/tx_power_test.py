@@ -10,12 +10,19 @@ taken from the two traces at run time (no committed values: they are the phone's
     times from the R1 (the strobes, within 2 us);
   - the power ramp in the TPU's ramp RAM (TPU RAM 0x380-0x40C) when the R1 goes out
     (doc/hw/gsm-l1-calibration.md fact 36).
+Both run on a board file whose board temperature input (analog M_0, 20 kOhm) makes FW89 read what
+the stock reads in the emulator, 243.0 K, the stale code of its unmodelled triggered conversions
+(doc/emu-gaps/2026-12-11-stock-temperature-stale.md): the temperature state is then 0 on both.
+FW89 alone is then booted at two other inputs and its `fw89 telephony report` must show the
+temperature read and the ramp's state: 9300 Ohm (the emulator's default, about 22 C, state 1)
+and 3 kOhm (about 63 C, state 2) (doc/hw/battery.md facts 28-36).
 
   test/emu/tx_power_test.py [--board el71|s75 ...] [--arfcn N ...] [--name PREFIX] [--no-build]
 
 --arfcn picks the built-in cell's channel (512, DCS 1800, by default; 1-124 GSM 900); several
 run one after another. Needs FW89_FULLFLASH_<BOARD>; exits 77 ("skip") without any. The traces
-are build/run/<name>-<board>-<arfcn>-{stock,fw89}/trace.log; the instances are stopped.
+are build/run/<name>-<board>-<arfcn>-{stock,fw89}/trace.log, the temperature runs'
+build/run/<name>-<board>-temp-<ohm>/serial.log; the instances are stopped.
 """
 import argparse
 import os
@@ -26,7 +33,15 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tools/emu"))
+import emu as emu_driver  # noqa: E402
+
 SKIP = 77
+STALE_OHM = 20000  # the code clips at full scale: above the NTC table's first point, 243.0 K
+# M_0 inputs for FW89 alone, the state block 15 gives on the EL71 and S75 flashes, and the
+# temperature range in 0.1 K.
+FW89_TEMPERATURES = [(9300, 1, (2880, 3030)), (3000, 2, (3280, 3430))]
+TEMP_LINE = re.compile(r"telephony: l1 tx temperature=(\d+)\.(\d)K \(\S+\) state=(\d) (.*)")
 RAMP_FIRST, RAMP_LAST = 0x380, 0x40C
 STROBE_US = 2.0
 LINE = re.compile(r"\[\s*([0-9.]+)\] \[(TPU|RF)\]\s+WRITE\[\d\] (\S+): ([0-9A-F]+)")
@@ -77,13 +92,23 @@ class Burst:
 			self.ramp = dict(self.ram)
 
 
-def trace(inst, flash, board, arfcn, timeout):
+def board_file(board, ohm, name):
+	"""A board file extending the emulator's with the temperature sensor's input M_0 at ohm."""
+	base = emu_driver.emulator_boards() / f"siemens-{board}.toml"
+	path = ROOT / "tmp" / f"{name}-{board}-m0-{ohm}.toml"
+	path.parent.mkdir(parents=True, exist_ok=True)
+	path.write_text(f'[board]\nextends = "{os.path.relpath(base, path.parent)}"\n\n'
+	                f'[analog]\nM_0 = {{ type = "resistor", value = {ohm} }}\n')
+	return path
+
+
+def trace(inst, flash, device, arfcn, timeout):
 	"""Boots flash with the traces until the first burst; the trace's Burst, or a failure."""
 	run_dir = ROOT / "build/run" / inst
 	log = run_dir / "trace.log"
 	log.unlink(missing_ok=True)
 	cell = ["--gsm-arfcn", arfcn] if arfcn != 512 else []
-	r = emu("start", inst, "--device", f"siemens-{board}", "--flash", flash, "--accessory", "data-cable",
+	r = emu("start", inst, "--device", device, "--flash", flash, "--accessory", "data-cable",
 	        "--serial", "--trace-io", "TPU,RF", "--trace-time", *cell)
 	if r.returncode != 0:
 		return None, f"{inst}: the emulator didn't start: {r.stdout.strip()[-200:]}"
@@ -110,6 +135,37 @@ def trace(inst, flash, board, arfcn, timeout):
 	if not b.done():
 		return None, f"{inst}: no uplink burst in the trace within {timeout:.0f} s"
 	return b, None
+
+
+def fw89_temperature(inst, flash, device, state, dk_range, timeout):
+	"""FW89 alone at another input: the report's temperature line; failures."""
+	(ROOT / "build/run" / inst / "serial.log").unlink(missing_ok=True)
+	r = emu("start", inst, "--device", device, "--flash", flash, "--accessory", "data-cable", "--serial")
+	if r.returncode != 0:
+		return [f"{inst}: the emulator didn't start: {r.stdout.strip()[-200:]}"], None
+	try:
+		r = emu("wait", inst, "--serial", r"telephony: l1 start 0", "--timeout", timeout)
+		if r.returncode != 0:
+			return [f"{inst}: no 'telephony: l1 start 0'"], None
+		r = emu("serial", inst, "--send", r"fw89 telephony report\r", "--expect",
+		        r"telephony: l1 tx temperature=[^\n]*\n", "--timeout", 60)
+	finally:
+		emu("stop", inst)
+	log = (ROOT / "build/run" / inst / "serial.log").read_text(errors="replace")
+	m = None
+	for m in TEMP_LINE.finditer(log):
+		pass
+	if not m:
+		return [f"{inst}: no temperature line in the report"], None
+	dk, got, why = int(m.group(1)) * 10 + int(m.group(2)), int(m.group(3)), m.group(4).strip()
+	failures = []
+	if why != "ok":
+		failures.append(f"{inst}: the temperature is not used: {why}")
+	if not dk_range[0] <= dk <= dk_range[1]:
+		failures.append(f"{inst}: {dk / 10:.1f} K, outside {dk_range[0] / 10}-{dk_range[1] / 10} K")
+	if got != state:
+		failures.append(f"{inst}: temperature state {got}, expected {state}")
+	return failures, m.group(0)
 
 
 def compare(stock, fw):
@@ -167,10 +223,11 @@ def main():
 			print(f"FAIL {board}: flash failed")
 			ok = False
 			continue
+		stale = str(board_file(board, STALE_OHM, args.name))
 		for arfcn in args.arfcn or [512]:
 			name = f"{args.name}-{board}-{arfcn}"
-			stock, err = trace(f"{name}-stock", base, board, arfcn, args.timeout)
-			fw, err2 = (None, None) if err else trace(f"{name}-fw89", flash, board, arfcn, args.timeout)
+			stock, err = trace(f"{name}-stock", base, stale, arfcn, args.timeout)
+			fw, err2 = (None, None) if err else trace(f"{name}-fw89", flash, stale, arfcn, args.timeout)
 			failures = [e for e in (err, err2) if e] or compare(stock, fw)
 			for f in failures:
 				print(f"FAIL {board} ARFCN {arfcn}: {f}")
@@ -180,7 +237,17 @@ def main():
 			r1, r3, r4 = fw.burst
 			print(f"PASS {board} ARFCN {arfcn}: init telegrams ({len(fw.init)}), R1 {r1[2]:06X}, "
 			      f"R3 {r3[2]:06X} at +{(r3[0] - r1[0]) * 1e6:.1f} us, R4 at +{(r4[0] - r1[0]) * 1e6:.1f} us, "
-			      f"ramp RAM ({(RAMP_LAST - RAMP_FIRST) // 4 + 1} words) as the stock's")
+			      f"ramp RAM ({(RAMP_LAST - RAMP_FIRST) // 4 + 1} words) as the stock's (243.0 K, state 0)")
+		for ohm, state, dk_range in FW89_TEMPERATURES:
+			inst = f"{args.name}-{board}-temp-{ohm}"
+			failures, line = fw89_temperature(inst, flash, str(board_file(board, ohm, args.name)), state,
+			                                  dk_range, args.timeout)
+			for f in failures:
+				print(f"FAIL {board} M_0 {ohm} Ohm: {f}")
+			if failures:
+				ok = False
+			else:
+				print(f"PASS {board} M_0 {ohm} Ohm: {line.removeprefix('telephony: l1 tx ')}")
 	if not ran:
 		return SKIP
 	return 0 if ok else 1

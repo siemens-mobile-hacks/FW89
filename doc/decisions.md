@@ -865,14 +865,26 @@ default; transmitting needs the owner's `fw89 radio tx on`.* A run-time transmit
   next reporting period in 2 dB steps (45.008; the stock's own rule not found). The level and TA
   reach layer 1 now: FW89 read `L1CTL_PARAM_REQ` without its header before G6, so neither ever
   arrived. `test/emu/tx_power_test.py` finds FW89's init telegrams, burst telegrams, their times
-  and the ramp RAM equal to the stock's on the EL71 and S75 (DCS 512, GSM 900 30). Not done: the
-  board temperature (state 0 always, the emulator's stock's; on a warm phone the stock goes one or
-  two profiles further), multislot ramps (one timeslot's ramp only) and power control steps in the
+  and the ramp RAM equal to the stock's on the EL71 and S75 (DCS 512, GSM 900 30). Not done: multislot ramps (one timeslot's ramp only) and power control steps in the
   emulator ([emu-gaps/2026-12-11-no-power-control-orders.md](emu-gaps/2026-12-11-no-power-control-orders.md)).
   The S68 stays refused (no block 27; its HD155165BP's power control unknown). The switch's
   default and its refusal rules are unchanged. Recommended: the owner switches it on only in a
   shielded box or a licensed test setup, never on a public network, with the IMEI unchanged
   (`tmp/NEXT-gsm-tx.txt` of G6 says what to run).
+- **The board temperature (2026-12-11).** Asked "Should FW89 read the temperature sensor so transmit
+  power follows the stock exactly?", the owner answered "yes". FW89 reads the stock's AMC channel 3
+  (the NTC beside the VCXO, +M_0 −M_9 with the 120 µA source, stock-traced ADC_CTRL values only)
+  every 30 s under the ADC's lock, converts it with the phone's EELITE 67 type 3 entry and the
+  stock's NTC table, and runs the stock's monitor with block 15's thresholds for the ramp's
+  temperature state ([hw/battery.md](hw/battery.md) facts 28–36; [hw/gsm-l1-calibration.md](hw/gsm-l1-calibration.md)
+  fact 28). The table is stock data: `fw89img build-flash` copies it from the base into the stock
+  region (`ntc-table`, found by shape and SHA-256, never committed); a RAM boot finds it in the
+  stock firmware. Without the entry, the table or acceptable thresholds the state stays 0 and
+  `fw89 telephony report` says why. No SDK change: `fw89 power-info` and the report print it.
+  In the emulator the stock's own reading is a stale code (243.0 K, state 0,
+  [emu-gaps/2026-12-11-stock-temperature-stale.md](emu-gaps/2026-12-11-stock-temperature-stale.md)), so
+  `tx_power_test.py` compares the ramps with the input set to what the stock reads and checks FW89
+  alone at about 22 °C (state 1) and 63 °C (state 2).
 
 *Amended 2026-12-11, the AMD command set, after the owner's S75 printed `flash id: cs0 0000:0000
 cfi 0002 32 MiB, cs2 0000:0000 cfi 0002 32 MiB` and `data: FAIL probe no CFI flash`.* That phone

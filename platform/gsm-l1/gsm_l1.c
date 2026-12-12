@@ -17,6 +17,8 @@
 
 #define L1_IND_DEPTH 64u
 #define BATTERY_US   10000000u /* the transmit power's battery reading, every 10 s */
+/* The board temperature, every 30 s: the stock's AMC cycle (doc/hw/battery.md fact 31). */
+#define TEMPERATURE_US 30000000u
 
 static struct {
 	bool up;
@@ -26,6 +28,7 @@ static struct {
 	struct gsm_l1_msg req_slot[GSM_L1_QUEUE_DEPTH];
 	struct gsm_l1_msg ind_slot[L1_IND_DEPTH];
 	uint64_t battery_at; /* the next battery reading */
+	uint64_t temperature_at;
 } api;
 
 int gsm_l1_start(gsm_l1_indication_t cb, void *ctx) {
@@ -47,6 +50,7 @@ int gsm_l1_start(gsm_l1_indication_t cb, void *ctx) {
 	l1.ind.head = l1.ind.tail = 0;
 	l1.wake = &api.wake;
 	api.battery_at = 0;
+	api.temperature_at = 0;
 
 	ret = dsp_init();
 	if (ret < 0)
@@ -124,6 +128,12 @@ unsigned int gsm_l1_work(unsigned timeout_ms) {
 		if (power_battery_read(&bat) == 0)
 			l1_tx_battery(bat.mv);
 	}
+	if (hal_time_us() >= api.temperature_at) {
+		struct power_temperature t = {0};
+
+		api.temperature_at = hal_time_us() + TEMPERATURE_US;
+		l1_tx_temperature(power_temperature_read(&t), t.dk);
+	}
 	while (!l1_ring_get(&l1.ind, &m)) {
 		uint64_t now = hal_time_us();
 
@@ -174,6 +184,20 @@ void gsm_l1_rx_info(struct gsm_l1_rx_info *out) {
 	out->rxlev = l1.rxlev;
 	out->tx_power = l1.tx_level;
 	out->tx_ta = l1.dm_ta;
+	l1_tx_temp_info(&out->temp_dk, &out->temp_state, &out->temp_status);
+}
+
+const char *gsm_l1_temp_name(uint8_t status) {
+	static const char *const names[] = {
+	        [GSM_L1_TEMP_OK] = "ok",
+	        [GSM_L1_TEMP_NOT_READ] = "not read yet",
+	        [GSM_L1_TEMP_NO_CAL] = "no EELITE 67 type 3, state held at 0",
+	        [GSM_L1_TEMP_NO_TABLE] = "no NTC table, state held at 0",
+	        [GSM_L1_TEMP_BAD_THRESH] = "EELITE 15 refused, state held at 0",
+	        [GSM_L1_TEMP_ADC] = "ADC failed, state held at 0",
+	};
+
+	return status < sizeof(names) / sizeof(names[0]) ? names[status] : "?";
 }
 
 void gsm_l1_pdch_trace(struct gsm_l1_pdch_trace *out) {

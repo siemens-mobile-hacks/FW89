@@ -217,7 +217,9 @@ emu_tests() {
 	emu_test gsm-l1 'el71 s75' '^(PASS|FAIL|(el71|s75): (FBSB|RACH|SDCCH))' test/emu/gsm-l1/run.py
 	# G6 transmit power: the stock (the base flash) and the debug image to their first uplink
 	# burst on the built-in cell, DCS 512 and GSM 900 30: the RF init telegrams, the burst's R1, R3
-	# and R4 with their times, and the ramp RAM must be the stock's (all read from both traces)
+	# and R4 with their times, and the ramp RAM must be the stock's (all read from both traces), with
+	# the board temperature's input at what the stock reads in the emulator (243.0 K); then the
+	# debug image alone at about 22 and 63 C: the report's temperature and state 1 and 2
 	emu_test tx-power 'el71 s75' '^(PASS|FAIL|(el71|s75): skipped)' test/emu/tx_power_test.py --no-build \
 		--arfcn 512 --arfcn 30
 	# The browser (apps/browser, doc/browser.md): the network stack's loopback (fw89 net status),

@@ -515,7 +515,8 @@ void l1_find_blocks(const uint16_t *ids, unsigned int n, struct l1_agc_src *src,
  * 3GPP TS 45.008 4.7); l1_tx_dm_start() puts the channel at the level ordered last.
  * l1_tx_window() when a window transmits on c: false when the band can't (no calibration for it),
  * the window is then left without its transmit; the ramp goes to the TPU at the next frame start
- * (l1_tx_frame_ramp()), as the stock writes it. l1_tx_battery() takes a battery reading (thread).
+ * (l1_tx_frame_ramp()), as the stock writes it. l1_tx_battery() takes a battery reading and
+ * l1_tx_temperature() a board temperature reading (thread); l1_tx_temp_info() what the report shows.
  */
 int l1_tx_check(unsigned int *bad_block_id); /* 0 or -errno with the block's id */
 void l1_tx_load(void);
@@ -525,6 +526,8 @@ void l1_tx_frame(uint32_t fn);
 bool l1_tx_window(struct gsm_l1_channel c);
 void l1_tx_frame_ramp(void);
 void l1_tx_battery(int mv);
+void l1_tx_temperature(int err, int dk); /* err: 0, or the reading's -errno */
+void l1_tx_temp_info(int16_t *dk, uint8_t *state, uint8_t *status);
 /* The camp's reporting period starts at fn (l1_camp.c). */
 bool l1_report_period_start(uint32_t fn);
 /* Transmitting allowed (gsm_l1_set_transmit()): the requests that transmit and the TXON window. */

@@ -25,6 +25,8 @@
  *              nominal ones, the serving cell's gain state and level
  *   telephony: l1 tx <on|off> power=<pcl> ta=<ta>, in the report: transmitting allowed, the
  *              dedicated channel's ordered power level (not applied yet) and timing advance
+ *   telephony: l1 tx temperature=<K>K (<C>C) state=<0-2> <ok|why it is held at 0>, in the report:
+ *              the board temperature's last reading and the ramp's temperature state
  *   telephony: l1 unsupported <type>, once per type
  *   telephony: l1 receive only: request <gsm_l1 type> refused, once per type (RAM boot)
  *   telephony: tch tn <n> tsc <n> tch_mode <n> | telephony: tch end facch=<n>/<n> sacch=<n>/<n>
@@ -43,6 +45,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <time.h>
 #include <unistd.h>
@@ -1271,6 +1274,11 @@ void l1_report(void) {
 		       rx.cal > 0 ? "none" : "nominal", rx.cal, rx.cal_block, rx.afc, rx.cell_gain, rx.rxlev);
 	printf("telephony: l1 tx %s power=%u ta=%u\n", gsm_l1_transmit_on() ? "on" : "off", rx.tx_power,
 	       rx.tx_ta);
+	int c10 = rx.temp_dk - 2730;
+
+	printf("telephony: l1 tx temperature=%d.%dK (%s%d.%dC) state=%u %s\n", rx.temp_dk / 10,
+	       rx.temp_dk % 10, c10 < 0 ? "-" : "", abs(c10) / 10, abs(c10) % 10, rx.temp_state,
+	       gsm_l1_temp_name(rx.temp_status));
 #ifdef FW89_DEBUG
 	printf("telephony: cell blocks ccch=%lu bcch=%lu bad=%lu ia=%lu\n", (unsigned long)ccch_blocks,
 	       (unsigned long)bcch_blocks, (unsigned long)cell_bad, (unsigned long)ia_count);

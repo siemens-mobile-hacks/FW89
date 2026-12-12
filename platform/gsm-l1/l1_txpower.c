@@ -4,12 +4,15 @@
  * bursts take, and each transmitting frame's ramp, written to the TPU's ramp RAM at the frame start
  * as the stock writes it (doc/hw/gsm-l1-calibration.md facts 30-38).
  */
+#include <errno.h>
 #include <string.h>
 
 #include <board.h>
 #include <hal/gpio.h>
 #include <hal/rf.h>
 #include <hal/tpu.h>
+#include <platform/gsm_l1.h>
+#include <platform/power.h>
 
 #include "../power/eelite.h"
 #include "l1_agc.h"
@@ -19,17 +22,17 @@
 _Static_assert(EELITE_INLINE_MAX == 16u, "l1_find_blocks() copies 16 bytes");
 _Static_assert(HAL_TPU_RAMP_STEPS == L1_TXPWR_RAMP, "a ramp is 16 values");
 
-/*
- * The board temperature's state (fact 33): FW89 doesn't read AMC channel 3, so the monitor stays
- * at its start, 0, the state the stock had in every emulator trace.
- */
-#define TEMP_STATE  0u
 #define STEP_FRAMES 13u /* 2 dB every 60 ms (3GPP TS 45.008 4.7) */
 
 static struct l1_txpwr_cal cal;
 static uint8_t tx_copy[L1_TX_BLOCKS][EELITE_INLINE_MAX];
 static unsigned int battery_raw; /* the monitor's own state; the stock starts it at 0 */
 static volatile uint8_t battery_state;
+/* The board temperature's monitor (fact 33), held at its start, 0, while temp_status isn't OK. */
+static unsigned int temp_raw;
+static volatile uint8_t temp_state;
+static volatile int16_t temp_dk;
+static volatile uint8_t temp_status = GSM_L1_TEMP_NOT_READ;
 static struct {
 	bool armed;
 	uint16_t up[L1_TXPWR_RAMP], down[L1_TXPWR_RAMP];
@@ -53,6 +56,10 @@ void l1_tx_load(void) {
 
 	battery_raw = 0;
 	battery_state = 0;
+	temp_raw = 0;
+	temp_state = 0;
+	temp_dk = 0;
+	temp_status = GSM_L1_TEMP_NOT_READ;
 	next_ramp.armed = false;
 	l1_find_blocks(l1_tx_block_id, L1_TX_BLOCKS, src, tx_copy);
 	if (l1_txpwr_parse(src, &cal, &bad) != 0) {
@@ -117,7 +124,7 @@ bool l1_tx_window(struct gsm_l1_channel c) {
 	struct l1_txpwr_ramp r;
 	bool ant = ant_det();
 	struct l1_txpwr_cond cond = {
-	        tx_set(ant), TEMP_STATE, battery_state, ant, l1_txpwr_channel(c.band, c.arfcn)};
+	        tx_set(ant), temp_state, battery_state, ant, l1_txpwr_channel(c.band, c.arfcn)};
 
 	if (!l1_tx_allowed ||
 	        l1_txpwr_ramp(&cal, c.band, l1_txpwr_pcl(c.band, l1.tx_level), &cond, &r) != 0)
@@ -140,4 +147,41 @@ void l1_tx_battery(int mv) {
 		return;
 	battery_raw = l1_txpwr_monitor(battery_raw, mv, &cal.thresh[3]);
 	battery_state = L1_TXPWR_STATE(battery_raw);
+}
+
+/* Block 15's temperature thresholds as the stock's registration takes them (A01AEE50). */
+static bool thresh_ok(const uint16_t thr[3]) {
+	return thr[1] > thr[0] && thr[1] - thr[0] > 2u * thr[2];
+}
+
+void l1_tx_temperature(int err, int dk) {
+	uint8_t status;
+
+	if (err == 0)
+		temp_dk = (int16_t)dk;
+	if (!cal.ok || !thresh_ok(&cal.thresh[0]))
+		status = GSM_L1_TEMP_BAD_THRESH;
+	else if (err == -ENOENT)
+		status = power_temperature_status() == POWER_TEMP_NO_CALIBRATION ? GSM_L1_TEMP_NO_CAL
+		                                                                 : GSM_L1_TEMP_NO_TABLE;
+	else if (err < 0)
+		status = temp_status == GSM_L1_TEMP_OK ? GSM_L1_TEMP_OK : GSM_L1_TEMP_ADC;
+	else
+		status = GSM_L1_TEMP_OK;
+	temp_status = status;
+	if (status != GSM_L1_TEMP_OK) {
+		temp_raw = 0;
+		temp_state = 0;
+		return;
+	}
+	if (err == 0) {
+		temp_raw = l1_txpwr_monitor(temp_raw, dk, &cal.thresh[0]);
+		temp_state = L1_TXPWR_STATE(temp_raw);
+	}
+}
+
+void l1_tx_temp_info(int16_t *dk, uint8_t *state, uint8_t *status) {
+	*dk = temp_dk;
+	*state = temp_state;
+	*status = temp_status;
 }
