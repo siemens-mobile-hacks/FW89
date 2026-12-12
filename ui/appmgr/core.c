@@ -92,6 +92,20 @@ static const struct fw89_app_def *app_command(const char *id) {
 	return NULL;
 }
 
+const char *ui_command_at(unsigned index) {
+	if (!index)
+		return "sys";
+	index--;
+	unsigned n = sizeof(commands) / sizeof(commands[0]);
+	if (index < n)
+		return commands[index];
+	index -= n;
+	for (unsigned i = 0; fw89_app_table[i]; i++)
+		if (fw89_app_table[i]->command && index-- == 0)
+			return fw89_app_table[i]->id;
+	return NULL;
+}
+
 void ui_command_help(void) {
 	printf("UI: sys");
 	for (unsigned i = 0; i < sizeof(commands) / sizeof(commands[0]); i++)
@@ -119,8 +133,16 @@ static int fail(const char *cmd, const char *why, const char *arg) {
 
 static int command(int argc, char *argv[]);
 
+static bool in_command;
+
+bool ui_in_command(void) {
+	return in_command;
+}
+
 int ui_core_command(int argc, char *argv[]) {
+	in_command = true;
 	int ret = command(argc, argv);
+	in_command = false;
 	ui_power_inhibit(ui_test.hold || paused);
 	return ret;
 }

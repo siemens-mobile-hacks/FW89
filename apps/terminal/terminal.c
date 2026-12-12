@@ -329,34 +329,27 @@ static int run(fw89_screen *s, const char *cmd, int n, char **args) {
 
 static void submit(fw89_screen *s, const char *line) {
 	struct session *t = fw89_screen_ctx(s);
-	char *words[ARGS], **argv = words;
+	char *argv[ARGS];
 	if (strlen(line) >= LINE) {
 		print(s, "%s\n", TR("too_long"));
+		return;
+	}
+	line += strspn(line, " \t");
+	if (!strncmp(line, "fw89", 4) && (!line[4] || line[4] == ' ' || line[4] == '\t')) {
+		const char *args = line + 4;
+		args += strspn(args, " \t");
+		int rc = fw89_term_command(s, *args ? line : "fw89 help");
+		if (rc < 0)
+			print(s, "fw89: %s\n", error_text(-rc));
 		return;
 	}
 	strcpy(t->line, line);
 	int n = split(t->line, argv);
 	if (n == 0)
 		return;
-	if (n < 0) {
+	if (n < 0 || !strcmp(argv[0], "fw89")) {
 		print(s, "%s\n", TR("invalid"));
 		return;
-	}
-	if (!strcmp(argv[0], "fw89")) {
-		if (n == 1 || (n == 2 && !strcmp(argv[1], "help"))) {
-			print(s, "%s\n", TR("fw89_usage"));
-			for (const struct command *entry = commands; entry->name; entry++)
-				if (strcmp(entry->name, "fw89"))
-					print(s, "%s ", entry->name);
-			fw89_term_print(s, "\n");
-			return;
-		}
-		argv++;
-		n--;
-		if (!strcmp(argv[0], "fw89")) {
-			print(s, "%s\n", TR("fw89_usage"));
-			return;
-		}
 	}
 	const struct command *c = lookup(argv[0]);
 	if (!c) {
@@ -437,10 +430,13 @@ static void complete(fw89_screen *s) {
 	if (quote)
 		word++;
 	struct matches m = {.prefix = word};
-	if (command) {
+	if (command && prefixed) {
+		const char *name;
+		for (unsigned i = 0; (name = fw89_console_at(i)); i++)
+			match(s, &m, name, false);
+	} else if (command) {
 		for (const struct command *c = commands; c->name; c++)
-			if (!prefixed || strcmp(c->name, "fw89"))
-				match(s, &m, c->name, false);
+			match(s, &m, c->name, false);
 	} else {
 		char *slash = strrchr(word, '/');
 		if (slash) {

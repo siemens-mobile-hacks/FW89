@@ -154,7 +154,7 @@ static int heap_cmd(int argc, char *argv[]) {
 	(void)argv;
 	struct mallinfo mi = mallinfo();
 	printf("fw89: heap used=%lu free=%lu largest=%lu\n", (unsigned long)mi.uordblks,
-	       (unsigned long)mi.fordblks, (unsigned long)mi.mxordblk);
+	        (unsigned long)mi.fordblks, (unsigned long)mi.mxordblk);
 	return 0;
 }
 
@@ -166,7 +166,7 @@ static int free_cmd(int argc, char *argv[]) {
 	(void)argc;
 	(void)argv;
 	printf("fw89: free heap %lu used %lu free %lu largest %lu\n", (unsigned long)mi.arena,
-	       (unsigned long)mi.uordblks, (unsigned long)mi.fordblks, (unsigned long)mi.mxordblk);
+	        (unsigned long)mi.uordblks, (unsigned long)mi.fordblks, (unsigned long)mi.mxordblk);
 #ifdef FW89_JAVA
 	printf("fw89: free midlet-heap %lu\n", (unsigned long)java_midp_heap_bytes());
 #endif
@@ -217,12 +217,9 @@ static int call_cmd(int argc, char *argv[]) {
 		const char *name;
 		uint8_t op;
 		bool text;
-	} ops[] = {{"dial", TELEPHONY_CALL_DIAL, true},
-	           {"answer", TELEPHONY_CALL_ANSWER, false},
-	           {"hangup", TELEPHONY_CALL_HANGUP, false},
-	           {"reject", TELEPHONY_CALL_REJECT, false},
-	           {"clear", TELEPHONY_CALL_CLEAR, false},
-	           {"dtmf", TELEPHONY_CALL_DTMF, true}};
+	} ops[] = {{"dial", TELEPHONY_CALL_DIAL, true}, {"answer", TELEPHONY_CALL_ANSWER, false},
+	        {"hangup", TELEPHONY_CALL_HANGUP, false}, {"reject", TELEPHONY_CALL_REJECT, false},
+	        {"clear", TELEPHONY_CALL_CLEAR, false}, {"dtmf", TELEPHONY_CALL_DTMF, true}};
 	struct bus *b = bus_open(BUS_EP_TEST0, 0);
 	struct telephony_call_req c = {0};
 	struct bus_msg reply;
@@ -322,7 +319,7 @@ static int sim_cmd(int argc, char *argv[]) {
 
 		ret = pmic_stock_boot_rest(before);
 		printf("sim: pmic-stock %d: 07 0x%02x 0d 0x%02x 0e 0x%02x before, now 09 00 10\n", ret,
-		       before[0], before[1], before[2]);
+		        before[0], before[1], before[2]);
 		return ret;
 	}
 	if (argc != 2 || (strcmp(argv[1], "atr") != 0 && strcmp(argv[1], "status") != 0)) {
@@ -402,49 +399,74 @@ static int split(char *line, char *argv[]) {
 	return argc;
 }
 
+#ifdef FW89_DEBUG
+static const char *console_at(unsigned index) {
+	if (!index)
+		return "help";
+	index--;
+	unsigned n = sizeof(commands) / sizeof(commands[0]);
+	return index < n ? commands[index].name : ui_command_at(index - n);
+}
+#endif
+
+static void dispatch(char *line) {
+	char *argv[MAX_ARGS];
+	int argc = split(line, argv);
+	char **args = argv;
+
+	if (argc > 0 && strcmp(args[0], "fw89") == 0) {
+		args++;
+		argc--;
+	}
+	if (argc == 0)
+		return;
+	if (!strcmp(args[0], "help")) {
+		printf("fw89 <command> [args]\nFirmware: help");
+		for (size_t i = 0; i < sizeof(commands) / sizeof(commands[0]); i++)
+			printf(" %s", commands[i].name);
+		printf("\n");
+		ui_command_help();
+		fflush(stdout);
+		return;
+	}
+	if (ui_is_command(args[0])) {
+		ui_command(argc, args);
+		fflush(stdout);
+		return;
+	}
+	size_t i = 0;
+	while (i < sizeof(commands) / sizeof(commands[0]) && strcmp(commands[i].name, args[0]))
+		i++;
+	if (i == sizeof(commands) / sizeof(commands[0]))
+		printf("fw89: unknown command %s\n", args[0]);
+	else {
+		if (commands[i].screen)
+			ui_pause();
+		commands[i].run(argc, args);
+		stack_check(args[0]);
+	}
+	fflush(stdout);
+}
+
 static void *cmd_thread(void *arg) {
 	char line[384];
-
 	(void)arg;
-
-	/* Through obexd, which serves a PC's AT commands and OBEX in between (doc/obex.md). */
-	while (obexd_readline(line, sizeof(line)) >= 0 || fgets(line, sizeof(line), stdin)) {
-		char *argv[MAX_ARGS];
-		int argc = split(line, argv);
-		char **args = argv;
-
-		if (argc > 0 && strcmp(args[0], "fw89") == 0) {
-			args++;
-			argc--;
+#ifdef FW89_DEBUG
+	ui_console_register(console_at);
+#endif
+	for (;;) {
+#ifdef FW89_DEBUG
+		if (ui_console_take(line, sizeof(line))) {
+			dispatch(line);
+			ui_console_done();
 		}
-		if (argc == 0)
-			continue;
-		if (!strcmp(args[0], "help")) {
-			printf("fw89 <command> [args]\nFirmware: help");
-			for (size_t i = 0; i < sizeof(commands) / sizeof(commands[0]); i++)
-				printf(" %s", commands[i].name);
-			printf("\n");
-			ui_command_help();
-			fflush(stdout);
-			continue;
-		}
-		if (ui_is_command(args[0])) {
-			ui_command(argc, args);
-			fflush(stdout);
-			continue;
-		}
-		size_t i = 0;
-		while (i < sizeof(commands) / sizeof(commands[0]) && strcmp(commands[i].name, args[0]))
-			i++;
-		if (i == sizeof(commands) / sizeof(commands[0]))
-			printf("fw89: unknown command %s\n", args[0]);
-		else {
-			if (commands[i].screen)
-				ui_pause();
-			commands[i].run(argc, args);
-			stack_check(args[0]);
-		}
-		fflush(stdout);
+#endif
+		/* Serve AT and OBEX between checks for a terminal request. */
+		int rc = obexd_readline(line, sizeof(line), 100);
+		if (rc < 0 && !fgets(line, sizeof(line), stdin))
+			break;
+		if (rc)
+			dispatch(line);
 	}
 	return NULL;
 }

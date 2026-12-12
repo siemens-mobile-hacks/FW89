@@ -317,6 +317,11 @@ void fw89_term_clear(fw89_screen *s);
 void fw89_term_line(fw89_screen *s, char *buf, size_t len, unsigned *cursor);
 /* Replaces the command line; a cursor past its end is put at the end. */
 void fw89_term_set_line(fw89_screen *s, const char *text, unsigned cursor);
+/* Queue a debug console line. Output arrives on this terminal. Returns 0 or negative errno
+   (including -EBUSY for a pending request and -ENOSYS without a debug console). */
+int fw89_term_command(fw89_screen *s, const char *line);
+/* Serial command name by zero-based index, or NULL at the end or without a console. */
+const char *fw89_console_at(unsigned index);
 
 /* --- Overlays ----------------------------------------------------------------------------- */
 

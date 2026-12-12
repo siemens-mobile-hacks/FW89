@@ -414,6 +414,8 @@ struct ui_term;
 void ui_term_build(fw89_screen *s);
 bool ui_term_key(fw89_screen *s, const struct fw89_key *k);
 void ui_term_tick(fw89_screen *s);
+/* Only queried on the UI thread while routing debug console output. */
+bool ui_in_command(void);
 void ui_term_insert(fw89_screen *s, const char *sym);
 void ui_term_free(fw89_screen *s);
 /* Pushes a screen whose editor state is ed (fw89_editor_push). */

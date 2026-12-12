@@ -18,9 +18,12 @@ There are no pipelines, redirections, scripts or external executables.
 | Right softkey | Erase a character, or leave when the line is empty |
 
 For a quick test press 7, 9, hold * to complete `pw` to `pwd`, then press Centre.
-Type `help` for the list or `help cd` for just one command. The optional `fw89` prefix
-works with any Terminal command. Try `fw89 uptime`, `fw89 help` for the short list, or
-`fw89 help cd` for one command. The debug serial console has its own `fw89 help` list.
+Type `help` for the list or `help cd` for just one command.
+In debug firmware, `fw89 help` shows the serial console's commands. Hold * after a
+prefix such as `fw89 pow` to see matches. These run the same handlers with the same
+arguments and effects as on serial. For example, `fw89 poweroff` shuts down immediately.
+Commands that take over the display or wait for serial input may require a serial
+connection to finish. The host preview and release builds have no debug console.
 
 - `pwd`, `cd [dir]`, `ls [dir]`, `df [dir]`, `cat file`. The virtual root lists
   `/data` and `/card`. With no argument `cd` returns to `/data`.

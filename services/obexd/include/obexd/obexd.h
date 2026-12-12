@@ -16,8 +16,8 @@
 int obexd_init(const char *board);
 
 /* The next console line that is not an AT command, without its line end; AT commands and OBEX
-   sessions in between are served. Returns its length, or -1 when the port fails. */
-int obexd_readline(char *buf, size_t size);
+   sessions in between are served. Returns 1 for a line, 0 on timeout or -1 on failure. */
+int obexd_readline(char *buf, size_t size, int timeout_ms);
 
 /* Like obexd_readline(), but gives up after timeout_ms: 1 for a line, 0 for none. */
 int obexd_wait_line(int timeout_ms);

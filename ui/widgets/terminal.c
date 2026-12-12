@@ -6,12 +6,18 @@
  * widget keeps the output, the line, the input history and the scroll position across rebuilds;
  * only the objects of the screen in front exist.
  */
+#include <errno.h>
+#ifdef FW89_DEBUG
+#include <pthread.h>
+#include <stdarg.h>
+#endif
 #include <stdio.h>
 #include <string.h>
 
 #include <text/text.h>
 
 #include "ui/core.h"
+#include "ui/ui.h"
 
 /* The scrollback keeps this many bytes of UTF-8; when it is full, whole lines go from the front. */
 #define OUT_BYTES 8192
@@ -315,7 +321,123 @@ bool ui_term_key(fw89_screen *s, const struct fw89_key *k) {
 	return true;
 }
 
+#ifdef FW89_DEBUG
+/* Only the UI thread touches owner. Commands may close the originating screen while running.
+   The command thread waits for UI handlers, so the two writers never overlap. */
+static struct {
+	pthread_mutex_t lock;
+	enum {
+		IDLE,
+		QUEUED,
+		RUNNING,
+		READY
+	} state;
+	struct ui_term *owner;
+	const char *(*at)(unsigned);
+	pthread_t worker, ui;
+	char line[384], reply[OUT_BYTES + 1];
+	size_t used;
+} console = {.lock = PTHREAD_MUTEX_INITIALIZER};
+
+void ui_console_register(const char *(*at)(unsigned)) {
+	pthread_mutex_lock(&console.lock);
+	console.at = at;
+	pthread_mutex_unlock(&console.lock);
+}
+
+int ui_console_take(char *line, size_t size) {
+	pthread_mutex_lock(&console.lock);
+	int pending = console.state == QUEUED;
+	if (pending) {
+		snprintf(line, size, "%s", console.line);
+		console.worker = pthread_self();
+		console.state = RUNNING;
+	}
+	pthread_mutex_unlock(&console.lock);
+	return pending;
+}
+
+void ui_console_done(void) {
+	pthread_mutex_lock(&console.lock);
+	console.state = READY;
+	pthread_mutex_unlock(&console.lock);
+}
+
+int ui_console_printf(const char *fmt, ...) {
+	va_list ap;
+	va_start(ap, fmt);
+	pthread_mutex_lock(&console.lock);
+	bool capture = console.state == RUNNING &&
+	               (pthread_equal(pthread_self(), console.worker) ||
+	                       (pthread_equal(pthread_self(), console.ui) && ui_in_command()));
+	int rc;
+	if (capture) {
+		size_t room = sizeof(console.reply) - console.used;
+		rc = vsnprintf(console.reply + console.used, room, fmt, ap);
+		if (rc > 0)
+			console.used += (size_t)rc < room ? (size_t)rc : room - 1;
+	}
+	pthread_mutex_unlock(&console.lock);
+	if (!capture)
+		rc = vprintf(fmt, ap);
+	va_end(ap);
+	return rc;
+}
+#endif
+
+const char *fw89_console_at(unsigned index) {
+#ifdef FW89_DEBUG
+	pthread_mutex_lock(&console.lock);
+	const char *name = console.at ? console.at(index) : NULL;
+	pthread_mutex_unlock(&console.lock);
+	return name;
+#else
+	(void)index;
+	return NULL;
+#endif
+}
+
+int fw89_term_command(fw89_screen *s, const char *line) {
+#ifdef FW89_DEBUG
+	if (!s->term || !line || strlen(line) >= sizeof(console.line))
+		return -EINVAL;
+	pthread_mutex_lock(&console.lock);
+	int rc = 0;
+	if (!console.at)
+		rc = -ENOSYS;
+	else if (console.state != IDLE && !(console.state == READY && !console.owner))
+		rc = -EBUSY;
+	else {
+		console.owner = s->term;
+		console.ui = pthread_self();
+		strcpy(console.line, line);
+		console.used = 0;
+		console.reply[0] = 0;
+		console.state = QUEUED;
+	}
+	pthread_mutex_unlock(&console.lock);
+	return rc;
+#else
+	(void)s;
+	(void)line;
+	return -ENOSYS;
+#endif
+}
+
 void ui_term_tick(fw89_screen *s) {
+#ifdef FW89_DEBUG
+	if (console.owner == s->term) {
+		pthread_mutex_lock(&console.lock);
+		bool ready = console.state == READY;
+		if (ready) {
+			console.owner = NULL;
+			console.state = IDLE;
+		}
+		pthread_mutex_unlock(&console.lock);
+		if (ready)
+			fw89_term_print(s, console.reply);
+	}
+#endif
 	struct ui_term *t = s->term;
 	if (!ui_test.hold && mt_tick(&t->m, ui_ms()))
 		draw_line(s);
@@ -362,6 +484,10 @@ void ui_term_free(fw89_screen *s) {
 	struct ui_term *t = s->term;
 	if (!t)
 		return;
+#ifdef FW89_DEBUG
+	if (console.owner == t)
+		console.owner = NULL;
+#endif
 	for (unsigned i = 0; i < t->hist_n; i++)
 		lv_free(t->hist[i]);
 	lv_free(t->prompt);

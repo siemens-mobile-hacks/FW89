@@ -338,13 +338,11 @@ static int serve(int timeout_ms) {
 	}
 }
 
-int obexd_readline(char *buf, size_t size) {
-	int ret = serve(-1);
-
-	if (ret <= 0)
-		return -1;
-	snprintf(buf, size, "%s", g.line);
-	return (int)strlen(buf);
+int obexd_readline(char *buf, size_t size, int timeout_ms) {
+	int ret = serve(timeout_ms);
+	if (ret > 0)
+		snprintf(buf, size, "%s", g.line);
+	return ret;
 }
 
 int obexd_wait_line(int timeout_ms) {

@@ -5,6 +5,7 @@
  */
 #pragma once
 
+#include <stddef.h>
 #include <stdint.h>
 
 /* Starts the UI thread: display, LVGL, the app manager and its home screen under the boot (or
@@ -30,6 +31,13 @@ int ui_command(int argc, char *argv[]);
 /* True if argv[0] names a UI command. */
 int ui_is_command(const char *name);
 void ui_command_help(void);
+const char *ui_command_at(unsigned index);
+#ifdef FW89_DEBUG
+/* Single consumer on the debug command thread. */
+void ui_console_register(const char *(*at)(unsigned));
+int ui_console_take(char *line, size_t size);
+void ui_console_done(void);
+#endif
 /* ui-pause without its output line: for the debug commands that use the display or the keys. */
 void ui_pause(void);
 

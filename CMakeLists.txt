@@ -218,6 +218,14 @@ set(CMAKE_C_LINK_EXECUTABLE
 set(image fw89-${FW89_BOARD})
 add_executable(fw89_image)
 target_link_libraries(fw89_image PRIVATE fw89_init)
+
+# Route debug handler output from firmware, UI and app commands to the calling console.
+foreach(target fw89_init fw89_ui)
+	target_compile_definitions(${target} PRIVATE $<$<CONFIG:Debug>:printf=ui_console_printf>)
+endforeach()
+foreach(app IN LISTS apps)
+	target_compile_definitions(fw89_app_${app} PRIVATE $<$<CONFIG:Debug>:printf=ui_console_printf>)
+endforeach()
 set_target_properties(fw89_image PROPERTIES
 	OUTPUT_NAME ${image}
 	SUFFIX .elf
