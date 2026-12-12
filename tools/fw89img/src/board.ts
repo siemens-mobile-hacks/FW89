@@ -36,6 +36,34 @@ export interface Board {
 	// 0 when the board file doesn't give one (T1.3 settles the EL71's).
 	hardwareId: number;
 	dsp?: { mask: number; stream?: number; sha256: string[] };
+	// The id of the image the board shares with other phones (boards/images.toml, D84): the
+	// firmware finds the phone at start, so the image header names the image, not the board.
+	image?: string;
+}
+
+// boards/images.toml: the images of more than one board.
+export const IMAGES_FILE = 'images.toml';
+// What an image shares among its boards (tools/boardgen/emit.py, Image): the regions FW89 places.
+export const IMAGE_KINDS: RegionKind[] = ['fw', 'stock', 'crashlog', 'apps'];
+
+// The id of the multi-board image NAME is in, from DIR's images.toml, if any.
+export function sharedImageOf(name: string, dir = DEFAULT_BOARDS): string | undefined {
+	const file = join(dir, IMAGES_FILE);
+	if (!existsSync(file))
+		return undefined;
+	let doc: Table;
+	try {
+		doc = parse(readFileSync(file, 'utf8')) as Table;
+	} catch (error) {
+		fail(`${file}: ${(error as Error).message}`);
+	}
+	const images = (doc.image ?? {}) as Record<string, Table>;
+	for (const [image, table] of Object.entries(images)) {
+		const boards = table.boards;
+		if (Array.isArray(boards) && boards.length > 1 && boards.includes(name))
+			return str(table, 'id', `${file} [image.${image}]`);
+	}
+	return undefined;
 }
 
 type Table = Record<string, unknown>;
@@ -82,7 +110,11 @@ export function loadBoard(name: string, dir = DEFAULT_BOARDS): Board {
 	} catch (error) {
 		fail(`${file}: ${(error as Error).message}`);
 	}
-	return checkBoard(name, file, doc);
+	const board = checkBoard(name, file, doc);
+	const image = sharedImageOf(name, dir);
+	if (image !== undefined)
+		board.image = image;
+	return board;
 }
 
 // The flashmap.json format boardgen writes (tools/boardgen/README.md).
@@ -104,7 +136,10 @@ export function loadFlashmap(file: string): Board {
 		fail(`${file}: flashmap format ${String(table.format)}; fw89img reads format ${FLASHMAP_FORMAT}`);
 	if (typeof table.board !== 'string' || !/^[a-z0-9_-]+$/.test(table.board))
 		fail(`${file}: "board" must be a board name`);
-	return checkBoard(table.board, file, table);
+	const board = checkBoard(table.board, file, table);
+	if (table.image !== undefined)
+		board.image = str(table, 'image', file);
+	return board;
 }
 
 export function checkBoard(name: string, file: string, doc: Table): Board {
@@ -222,5 +257,6 @@ export function offsetOf(board: Board, address: number): number {
 export function listBoards(dir = DEFAULT_BOARDS): string[] {
 	if (!existsSync(dir))
 		return [];
-	return readdirSync(dir).filter((f) => f.endsWith('.toml')).map((f) => f.slice(0, -5)).sort();
+	return readdirSync(dir).filter((f) => f.endsWith('.toml') && f !== IMAGES_FILE)
+		.map((f) => f.slice(0, -5)).sort();
 }

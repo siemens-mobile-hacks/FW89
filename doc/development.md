@@ -574,8 +574,10 @@ runtime and the bsp's DSP and EL71 audio drivers, which FW89 has no HAL for yet 
 
 ```sh
 python3 tools/fw89.py build --board el71             # release: build/el71/fw89-el71.img, .elf, .map
-python3 tools/fw89.py build --board s75 --debug      # debug: build/s75-debug/fw89-s75.img, …
-python3 tools/fw89.py build                          # both boards (--board is repeatable)
+python3 tools/fw89.py build --board sgold2-132x176 --debug  # the S75 and S68 image (D84):
+                                                     # build/sgold2-132x176-debug/fw89-sgold2-132x176.img
+python3 tools/fw89.py build --board s75 --debug      # the same image, by one of its phones
+python3 tools/fw89.py build                          # every image (--board is repeatable)
 python3 tools/fw89.py build --board el71 --config nsh   # NuttX's NSH image: build/el71/nuttx-nsh.img
 python3 tools/fw89.py flash --board el71             # build/el71/flash.bin from $FW89_FULLFLASH_EL71
 python3 tools/fw89.py run --board el71 --seconds 20  # build, flash, boot, print the serial console
@@ -613,11 +615,24 @@ nothing the phone writes unless the instance is started with `emu.py start --rw`
 A RAM-boot payload (`--ram`) builds no data image: it mounts the phone's own FFS partitions
 from the flash with its changes in RAM ([ramboot.md](ramboot.md), D68).
 
+**Images and phones (D84).** A flash image is built per image of `boards/images.toml`: the EL71
+has its own (`el71`), the S75 and the S68 share `sgold2-132x176`, which finds the phone at start
+([architecture.md](architecture.md#3-boards) section 3). `--board s75` or `s68` builds that shared
+image, once, and then gives each of its phones its view of it in `build/<phone>[-debug]/`:
+`fw89-<phone>.img` and `.elf` (hard links to the image's), `gen/flashmap.json` (the phone's own
+map, naming the image), the image's `gen/board.h` and `board.c`, and a file `image` with the
+image's name. `flash`, `run` and the emulator tests work on those as before. Two builds of one
+image wait for each other (`build/<image>[-debug].lock`). The image holds no stock data: `flash`
+(fw89img `build-flash`) copies the phone's own DSP stream, NTC table and, if asked, MIDI bank
+from its fullflash into the stock region, and checks the phone's kept regions, per phone. NuttX's
+NSH image, the bare-metal image and the RAM-boot payloads are built per phone, as before.
+
 ### What `build` does
 
 Following [spikes/S0.1-nuttx.md](spikes/S0.1-nuttx.md), "Recommended build flow":
 
-1. **boardgen** writes `OUT/gen/` (`board.h`, `board.c`, `defconfig.fragment`, `flashmap.json`).
+1. **boardgen** writes `OUT/gen/` (`board.h`, `board.c`, `defconfig.fragment`, `flashmap.json`;
+   for a shared image `flashmap-<phone>.json` per phone).
 2. **NuttX tree** `OUT/nuttx-<config>/`, made afresh when a pin (nuttx, nuttx-apps,
    sieffs), the configuration (the config's `defconfig`, `configs/common/*.defconfig`, the
    boardgen fragment), a `Kconfig` under `os/nuttx/` or a patch in `os/nuttx/patches/` changed,
@@ -647,7 +662,10 @@ Following [spikes/S0.1-nuttx.md](spikes/S0.1-nuttx.md), "Recommended build flow"
    `OUT/fw89-<board>.map`.
 5. **Image:** `fw89img mkimage --flashmap OUT/gen/flashmap.json` flattens the ELF (what
    `objcopy -O binary` would do) and fills in 0x00–0xFF, with the debug flag for `--debug`. The
-   build fails if the image is larger than the fw region of `flashmap.json`.
+   build fails if the image is larger than the fw region of `flashmap.json`. A shared image is
+   made with its first phone's map; its header names the image (`132x176`), has hardware ID 0
+   and lists only the regions it places (fw, stock, crashlog, apps), the same on each phone, so
+   `build-flash` takes it with either phone's map.
 
 `--config nsh` runs steps 1 and 2, a plain `make`, and step 5 on NuttX's own `nuttx` ELF:
 `OUT/nuttx-nsh.elf` and `.img` (NSH on the console, ostest, assertions, the FIQ selftest).
@@ -682,6 +700,7 @@ To make or rebase a patch, change a scratch copy of the NuttX files and write a 
 | Path | What |
 |---|---|
 | `build/<board>/` | release build: `fw89-<board>.elf`, `.img`, `.map`, `flash.bin`, `gen/`, `boardgen.log` |
+| `build/sgold2-132x176/`, `-debug/` | the S75 and S68 image's build, as above; `build/s75[-debug]/` and `build/s68[-debug]/` then hold each phone's view of it (`fw89-<phone>.img`, `.elf`, `gen/`, `image`) and its flashes |
 | `build/<board>/nuttx-fw89/` | NuttX tree of the release build: `nuttx/`, `apps/`, `fw89/`, `export/`, `head.o`, `ld.script`, `tree.json` (what the tree was made from) |
 | `build/<board>/nuttx-fw89.log` | NuttX's configure and Make output |
 | `build/<board>/cmake/` | CMake build directory of the userland |

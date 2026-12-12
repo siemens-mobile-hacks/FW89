@@ -39,9 +39,26 @@ test('mkimage fills in both entry forms and the header', () => {
 });
 
 test('the S75 map with ten regions fits the header', () => {
-	const h = readHeader(dummyImage(s75))!;
+	const h = readHeader(dummyImage({ ...s75, image: undefined }))!;
 	assert.equal(h.regions.length, 10);
 	assert.equal(h.board, 's75');
+});
+
+test('an image the S75 and S68 share (D84): its id, no hardware ID, the regions it places', () => {
+	const s68 = loadBoard('s68');
+	assert.equal(s75.image, '132x176');
+	assert.equal(s68.image, '132x176');
+	assert.equal(el71.image, undefined);
+	const image = dummyImage(s75);
+	const h = readHeader(image)!;
+	assert.equal(h.board, '132x176');
+	assert.equal(h.hardwareId, 0);
+	assert.deepEqual(h.regions.map((r) => regionIdName(r.id)), ['fw', 'stock', 'crashlog', 'apps']);
+	// Made with the S75's map, it is good for the S68's: the regions it places are the same.
+	assert.equal(checkImage(image, s68).board, '132x176');
+	assert.throws(() => checkImage(image, el71), /for board "132x176", not "el71"/);
+	assert.throws(() => checkImage(dummyImage(el71), s68), /for image "el71", not "132x176" \(board s68\)/);
+	assert.throws(() => checkImage(dummyImage({ ...s75, image: undefined }), s75), /for image "s75"/);
 });
 
 test('header fields: version, git id, flags', () => {
@@ -70,7 +87,7 @@ test('an ELF whose header area is reserved as zeros or matches is accepted', () 
 
 test('checkImage refuses images for another board, damaged or oversized ones', () => {
 	const image = dummyImage(el71);
-	assert.throws(() => checkImage(image, s75), /is for board "el71", not "s75"/);
+	assert.throws(() => checkImage(image, { ...s75, image: undefined }), /is for board "el71", not "s75"/);
 
 	const damaged = Uint8Array.from(image);
 	damaged[0x800] ^= 1;

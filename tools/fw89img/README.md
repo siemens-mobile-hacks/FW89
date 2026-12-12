@@ -62,9 +62,10 @@ overrides it (dirty only with `--dirty`). The version defaults to 0.0.0.
    the BRANCH, as the bsp's `extract_dsp_firmware.pl` does) and checks its SHA-256 against
    `stream_sha256`. A hash not in a non-empty list is an error. With an empty list the stock
    region stays erased and a warning is printed.
-3. Checks the image against the board: FW89 header present, header version, board id, image
-   size, SHA-256, hardware ID (when the board sets one), stock address, the flash map and its
-   version, `CJKT` and both entry forms. An image larger than the fw region is refused.
+3. Checks the image against the board: FW89 header present, header version, board id (the
+   image's id for a board that shares one), image size, SHA-256, hardware ID (when the board
+   sets one and has its own image), stock address, the flash map and its version, `CJKT` and both
+   entry forms. An image larger than the fw region is refused.
 4. Starts from a copy of the base, erases every region that isn't kept, writes the image to fw,
    the stock region (index and blobs) and `--data-image` (if given; it must fit) to data. The
    apps region (D43) is left erased.
@@ -83,7 +84,14 @@ per region.
 `boards/<board>.toml`. boardgen (T1.2) reads more keys from the same file (all of them are in
 [../boardgen/README.md](../boardgen/README.md)); fw89img ignores keys it doesn't know. Integers
 may be written in hex (`0xA0000000`). `flashmap.json` has the same keys, with decimal integers,
-plus `"format": 1` and `"board"`, the board name.
+plus `"format": 1` and `"board"`, the board name, and `"image"`, the id of the image it shares
+with other boards, if it does.
+
+**Shared images (D84).** A board listed with others in an image of `boards/images.toml` (the S75
+and S68: `132x176`) runs an image that finds the phone at start. `--board` reads that file next
+to the board files; `--flashmap` the `"image"` key. Such an image's header has the image's id as
+board id, hardware ID 0, and only the regions the image places (fw, stock, crashlog, apps; the
+same on each of its boards), so one image passes the check with any of its boards.
 
 ```toml
 hardware_id = 407              # optional: expected hardware ID, written into the header (0 = unset)
@@ -138,8 +146,8 @@ All values little-endian.
 | 0x48 | 4 | firmware version: major << 24, minor << 16, patch |
 | 0x4C | 4 | git id: the first 8 hex digits of the commit |
 | 0x50 | 2 | flags: bit 0 the tree had changes, bit 1 debug build |
-| 0x52 | 2 | expected hardware ID (0 = not set) |
-| 0x54 | 8 | board id (`el71`, `s75`), ASCII, NUL-padded |
+| 0x52 | 2 | expected hardware ID (0 = not set, or a shared image) |
+| 0x54 | 8 | board id (`el71`), or a shared image's id (`132x176`), ASCII, NUL-padded |
 | 0x5C | 4 | image size in bytes |
 | 0x60 | 4 | address of the stock region, where its index starts (the "DSP slot") |
 | 0x64 | 32 | SHA-256 of the whole image, computed with these 32 bytes set to zero |
@@ -150,7 +158,7 @@ All values little-endian.
 A flash map entry: `u8 id, u8 flags (bit 0: kept), u16 0, u32 start, u32 size`. Region ids:
 BCORE 0x01, EELITE 0x02, EEFULL 0x03 (kept regions by name); fw 0x10, stock 0x11, crashlog 0x12,
 data 0x13, spare 0x14, apps 0x15 (FW89's regions by kind; the S75's two spares both have id 0x14).
-The S75's map uses all 10 entries.
+The S75's own map uses all 10 entries; a shared image's lists fw, stock, crashlog and apps.
 
 ## Stock region layout
 

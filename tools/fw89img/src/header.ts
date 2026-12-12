@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // The FW89 image header (architecture section 4; byte layout in tools/fw89img/README.md).
-import { type Board, type Region, MAX_REGIONS, regionOf } from './board.ts';
+import { type Board, type Region, IMAGE_KINDS, MAX_REGIONS, regionOf } from './board.ts';
 import { ascii, fail, hex, putAscii, sha256, view } from './util.ts';
 
 export const LDR_PC_PC_M4 = 0xE51FF004;
@@ -75,8 +75,11 @@ export function regionIdName(id: number): string {
 	return REGION_NAMES[id] ?? `id 0x${hex(id, 2)}`;
 }
 
+// The regions the header lists: every region of a one-board image; of an image several phones
+// share, only those it places, the same on each (IMAGE_KINDS).
 export function boardRegions(board: Board): HeaderRegion[] {
-	return [...board.regions].sort((a, b) => a.start - b.start).map((r) => ({
+	const regions = board.image ? board.regions.filter((r) => IMAGE_KINDS.includes(r.kind)) : board.regions;
+	return [...regions].sort((a, b) => a.start - b.start).map((r) => ({
 		id: regionId(r),
 		flags: r.kind === 'kept' ? REGION_KEPT : 0,
 		start: r.start,
@@ -120,8 +123,9 @@ export function writeHeader(image: Uint8Array, board: Board, entry: number, fiel
 	v.setUint32(O.fwVersion, fields.fwVersion, true);
 	v.setUint32(O.gitId, fields.gitId, true);
 	v.setUint16(O.flags, fields.flags, true);
-	v.setUint16(O.hardwareId, board.hardwareId, true);
-	putAscii(image, O.board, BOARD_LENGTH, board.name);
+	// A shared image has no one hardware ID: the firmware checks the phone's at start (D84).
+	v.setUint16(O.hardwareId, board.image ? 0 : board.hardwareId, true);
+	putAscii(image, O.board, BOARD_LENGTH, board.image ?? board.name);
 	v.setUint32(O.imageSize, image.length, true);
 	v.setUint32(O.stock, regionOf(board, 'stock').start, true);
 	regions.forEach((r, i) => {
@@ -199,14 +203,15 @@ export function checkImage(image: Uint8Array, board: Board, what = 'image'): Fw8
 		fail(`${what} has no FW89 header (no "${MAGIC}" at 0x${hex(O.magic, 2)}); make it with fw89img mkimage`);
 	if (header.headerVersion !== HEADER_VERSION)
 		fail(`${what} has header version ${header.headerVersion}; this tool knows version ${HEADER_VERSION}`);
-	if (header.board !== board.name)
-		fail(`${what} is for board "${header.board}", not "${board.name}"`);
+	const name = board.image ?? board.name;
+	if (header.board !== name)
+		fail(`${what} is for ${board.image ? 'image' : 'board'} "${header.board}", not "${name}"${board.image ? ` (board ${board.name})` : ''}`);
 	if (header.imageSize !== image.length)
 		fail(`${what} is ${image.length} bytes but its header says ${header.imageSize}`);
 	const hash = imageHash(image);
 	if (header.sha256 !== hash)
 		fail(`${what}'s SHA-256 doesn't match its header (header ${header.sha256}, data ${hash}): the image is damaged`);
-	if (board.hardwareId && header.hardwareId !== board.hardwareId)
+	if (!board.image && board.hardwareId && header.hardwareId !== board.hardwareId)
 		fail(`${what} expects hardware ID ${header.hardwareId}, the board ${board.hardwareId}`);
 	if (header.stock !== regionOf(board, 'stock').start)
 		fail(`${what} looks for the stock region at ${hex(header.stock)}, the board has it at ${hex(regionOf(board, 'stock').start)}`);

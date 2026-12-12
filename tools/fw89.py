@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: MIT
 """FW89's build front end (doc/development.md, "Building FW89").
 
-  tools/fw89.py build --board el71|s75|s68 [--debug] [--config fw89|nsh|bare] [--fresh] [-v]
-                      [--ram]
+  tools/fw89.py build --board el71|s75|s68|sgold2-132x176 [--debug] [--config fw89|nsh|bare]
+                      [--fresh] [-v] [--ram]
   tools/fw89.py flash --board B [--debug] [--config C] [--base FULLFLASH] [--data-dir DIR] [--out FILE]
                       [--no-samples] [--stock-midi-bank]
   tools/fw89.py run   --board B [--debug] [--config C] [--name NAME] [--seconds S]
@@ -34,6 +34,13 @@ and the firmware formats it at boot. flash writes OUT/flash.bin and OUT/data.img
 --out FILE that file, FILE's stem + -data.img and the staging directory FILE's stem +
 -data-staging (scripts/check.sh's tests, which run in parallel, each have their own).
 OUT is build/<board> (release) or build/<board>-debug (--debug, NuttX config fw89-debug).
+One flash image serves the phones of an image of boards/images.toml (D84): the S75 and the S68
+share sgold2-132x176, which finds the phone at start. Building it (--board sgold2-132x176, or
+--board s75 or s68) makes build/sgold2-132x176[-debug]/fw89-sgold2-132x176.img; each of its phones
+then gets in build/<board>[-debug]/ the image as fw89-<board>.img and .elf (hard links) and in
+gen/ its own flashmap.json, with the image's board.h and board.c, for flash, run and the tests.
+The image holds no stock data: flash puts the phone's own in (fw89img build-flash). nsh, bare
+and the RAM payloads are built per phone.
 --config nsh builds NuttX's own image with NSH for bring-up: build/<board>-nsh/nuttx-nsh.elf and .img.
 Every image has every feature (D66): there is one image per board and build type.
 It has phoneME's CLDC 1.1 VM with javad (services/java), FW89's host of it (D61):
@@ -66,7 +73,13 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'tools/boardgen'))
+import boardgen as board_images  # noqa: E402
+
 BOARDS = ('el71', 's75', 's68')
+# boards/images.toml: the images several phones share, by name (D84).
+SHARED_IMAGES = {name: image['boards'] for name, image in board_images.images()[1].items()
+                 if len(image['boards']) > 1}
 # The phone's FFS layout (sieffs): ELKA or SGOLD2.
 DATA_LAYOUT = {'el71': 'elka', 's75': 'sgold2', 's68': 'elka'}
 CONFIGS = ('fw89', 'nsh', 'bare')
@@ -296,9 +309,21 @@ def nuttx_env():
 
 
 def boardgen(board, out):
-    run([sys.executable, ROOT / 'tools/boardgen/boardgen.py', '--board', board, '--out',
+    """BOARD's files, or with an image's name the image's (one flashmap-<board>.json each)."""
+    which = '--image' if board in SHARED_IMAGES else '--board'
+    run([sys.executable, ROOT / 'tools/boardgen/boardgen.py', which, board, '--out',
          out / 'gen'], logfile=out / 'boardgen.log')
     return out / 'gen'
+
+
+def phones_of(name):
+    """The phones a flash image built for NAME (a board or an image) serves."""
+    return SHARED_IMAGES.get(name, [name])
+
+
+def image_for(board):
+    """The flash image that carries BOARD: an image's name, or the board's own."""
+    return next((name for name, boards in SHARED_IMAGES.items() if board in boards), board)
 
 
 def build_nsh(board, fresh, jobs):
@@ -383,7 +408,8 @@ def build_fw89(board, debug, fresh, jobs):
         # FW89's MIDP 2.0 classes (tools/java/build_midp.py, board independent) for /rom.
         log(f'phoneME CLDC VM ({board})')
         phoneme = out / 'phoneme'
-        run([sys.executable, ROOT / 'tools/java/build_phoneme.py', '--board', board,
+        # The VM depends on the CPU only, the same for every phone of an image.
+        run([sys.executable, ROOT / 'tools/java/build_phoneme.py', '--board', phones_of(board)[0],
              '--nuttx-include', export / 'include', '--out', phoneme, f'-j{jobs}'], cwd=ROOT,
             logfile=logfile, env=nuttx_env())
         java_args = ['-DFW89_JAVA=ON', f'-DFW89_PHONEME={phoneme}']
@@ -449,8 +475,11 @@ def sections(elf):
 
 
 def finish_image(board, out, gen, elf, img, debug):
-    """Checks the size against the fw region, prints the size summary and runs mkimage."""
-    flashmap = gen / 'flashmap.json'
+    """Checks the size against the fw region, prints the size summary and runs mkimage. An image
+    several phones share gets its header from the first one's map: the regions it places are the
+    same on each (tools/boardgen/emit.py, Image)."""
+    flashmap = gen / ('flashmap.json' if board not in SHARED_IMAGES
+                      else f'flashmap-{SHARED_IMAGES[board][0]}.json')
     fw = next(r for r in json.loads(flashmap.read_text())['flash']['region'] if r['kind'] == 'fw')
     cmd = [FW89IMG, 'mkimage', '--flashmap', flashmap, '--elf', elf, '--out', img]
     if debug:
@@ -475,9 +504,55 @@ def finish_image(board, out, gen, elf, img, debug):
     return img
 
 
+def link(src, dest):
+    """DEST as a hard link to SRC (a copy where the file system has none), replaced atomically."""
+    tmp = dest.with_name(dest.name + '.new')
+    tmp.unlink(missing_ok=True)
+    try:
+        os.link(src, tmp)
+    except OSError:
+        shutil.copyfile(src, tmp)
+    tmp.replace(dest)
+
+
+def publish(image, board, debug):
+    """BOARD's view of the shared IMAGE in its own OUT: fw89-<board>.img and .elf, and gen/ with
+    its flashmap.json and the image's board.h and board.c."""
+    src, dest = out_dir(image, debug), out_dir(board, debug)
+    (dest / 'gen').mkdir(parents=True, exist_ok=True)
+    for suffix in ('img', 'elf'):
+        link(src / f'fw89-{image}.{suffix}', dest / f'fw89-{board}.{suffix}')
+    link(src / 'gen' / f'flashmap-{board}.json', dest / 'gen/flashmap.json')
+    for name in ('board.h', 'board.c', 'defconfig.fragment'):
+        link(src / 'gen' / name, dest / 'gen' / name)
+    (dest / 'image').write_text(f'{image}\n')
+
+
+def build_image(name, debug, fresh, jobs):
+    """The flash image for NAME (a board or an image's name) and, for a shared image, each
+    phone's view of it. check.sh's builds may ask for one image from two phones at once: one
+    build at a time."""
+    image = image_for(name) if name in BOARDS else name
+    if image not in SHARED_IMAGES:
+        return build_fw89(image, debug, fresh, jobs)
+    lock_path = ROOT / 'build' / f'{out_dir(image, debug).name}.lock'
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    with open(lock_path, 'w') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        img = build_fw89(image, debug, fresh, jobs)
+        for board in SHARED_IMAGES[image]:
+            publish(image, board, debug)
+        log(f'{img.relative_to(ROOT)} for {", ".join(SHARED_IMAGES[image])}')
+        return img
+
+
 def cmd_build(a):
+    done = set()
     for board in a.board:
         t0 = time.monotonic()
+        if board in SHARED_IMAGES and (a.config != 'fw89' or RAM):
+            raise BuildError(f'{board} is a flash image; nsh, bare and --ram build per phone '
+                             f'({", ".join(SHARED_IMAGES[board])})')
         if a.config == 'nsh':
             nuttx_config('nsh', a.debug)
             build_nsh(board, a.fresh, a.jobs)
@@ -485,8 +560,14 @@ def cmd_build(a):
             if a.debug:
                 raise BuildError('--debug applies to the fw89 configuration only')
             build_bare(board)
-        else:
+        elif RAM:
             build_fw89(board, a.debug, a.fresh, a.jobs)
+        else:
+            image = image_for(board) if board in BOARDS else board
+            if image in done:
+                continue
+            done.add(image)
+            build_image(image, a.debug, a.fresh, a.jobs)
         log(f'{board} done in {time.monotonic() - t0:.0f} s')
 
 
@@ -614,7 +695,7 @@ def cmd_run(a):
         if a.config == 'nsh':
             build_nsh(board, False, a.jobs)
         else:
-            build_fw89(board, a.debug, False, a.jobs)
+            build_image(board, a.debug, False, a.jobs)
     flash = make_flash(board, a.debug, a.config, base, a.data_dir, not a.no_samples,
                        midi_bank=a.stock_midi_bank)
     name = a.name or f'{ROOT.name}-run-{board}'
@@ -662,10 +743,11 @@ def main():
                                 epilog='\n'.join(__doc__.splitlines()[2:]))
     sub = p.add_subparsers(dest='cmd', required=True)
 
-    def common(sp, multi_board=True, config=True):
+    def common(sp, multi_board=True, config=True, images=False):
         if multi_board:
-            sp.add_argument('--board', choices=BOARDS, action='append',
-                            help='el71, s75 or s68 (repeatable; default: all)')
+            choices = BOARDS + (tuple(SHARED_IMAGES) if images else ())
+            sp.add_argument('--board', choices=choices, action='append',
+                            help=', '.join(choices) + ' (repeatable; default: all phones)')
         else:
             sp.add_argument('--board', choices=BOARDS, required=True)
         sp.add_argument('--debug', action='store_true', help='debug build (build/<board>-debug)')
@@ -676,7 +758,7 @@ def main():
         sp.add_argument('-v', '--verbose', action='store_true', help='show every command\'s output')
 
     sp = sub.add_parser('build', help='build the image')
-    common(sp)
+    common(sp, images=True)
     sp.add_argument('--fresh', action='store_true',
                     help='make the NuttX tree and the CMake directory afresh')
     sp.add_argument('--ram', action='store_true',
@@ -723,7 +805,7 @@ def main():
     sp.set_defaults(func=cmd_mkdata)
 
     sp = sub.add_parser('clean', help='remove build/<board> and build/<board>-debug')
-    sp.add_argument('--board', choices=BOARDS, action='append')
+    sp.add_argument('--board', choices=BOARDS + tuple(SHARED_IMAGES), action='append')
     sp.add_argument('--debug', action='store_true', default=None,
                     help='only the debug directory')
     sp.add_argument('--release', dest='debug', action='store_false',
