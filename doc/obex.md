@@ -164,6 +164,7 @@ a missing file and for a folder without -r, rm -r, a file to and from the card.
 | Printable garbage before `AT` (`+++AT`) | not echoed | echoed |
 | Attributes parameter | sets read-only | accepted, no effect |
 | CONNECT with an unknown target | not tried on the stock | C3 |
+| A PUT abandoned midway (DISCONNECT or the cable gone before the final packet) | the partial file stays (owner, 2026-12-12) | the same: the partial file stays, listed with the bytes received |
 
 ## Tests
 
