@@ -25,9 +25,14 @@ void ui_strset(char **dst, const char *s) {
 	*dst = n;
 }
 
+/* A titleless terminal uses every row above the softkeys. */
+static bool has_status(const fw89_screen *s) {
+	return !s->full && (s->body != UI_BODY_TERMINAL || s->title);
+}
+
 /* A full-screen body (FW89_SCREEN_FULLSCREEN: a MIDlet's pixels) has no bars at all. */
 int32_t ui_body_top(const fw89_screen *s) {
-	if (s->full)
+	if (!has_status(s))
 		return 0;
 	return UI_BAR_STATUS + (s->title ? UI_BAR_HEADER : 0);
 }
@@ -89,7 +94,7 @@ void ui_screen_build(fw89_screen *s) {
 		lv_obj_t *wall = lv_image_create(s->obj);
 		lv_image_set_src(wall, ui_wallpaper());
 	}
-	s->status = s->full ? NULL : ui_statusbar_create(s->obj, !s->noclock);
+	s->status = has_status(s) ? ui_statusbar_create(s->obj, !s->noclock) : NULL;
 	s->counter = NULL;
 	s->header = s->title && !s->full ?
 	        ui_header_create(s->obj, s->title, s->title_data, s->pill, &s->counter) : NULL;

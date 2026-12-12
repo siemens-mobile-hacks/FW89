@@ -217,8 +217,10 @@ status line, and scrolls when loadable apps arrive after v1.
 
 ### Terminal
 
-[Terminal](../../apps/terminal/README.md) opens a local shell in `/data`. The command line
-starts in lowercase Latin so command names work in either UI language. Centre runs it. The
+[Terminal](../../apps/terminal/README.md) opens a local shell in `/data`. Output starts at the top
+of the screen, with the prompt directly below it. Only the softkey bar stays visible. The
+multi-tap choices appear while a letter is pending. The command line starts in lowercase Latin
+so command names work in either UI language. Centre runs it. The
 left softkey recalls history, the right erases or backs out, and Up and Down scroll the output.
 Hold * to complete a word or tap it for symbols. Hold # to switch alphabets. The line, history
 and output stay with the screen while another app is in front.

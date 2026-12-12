@@ -306,8 +306,8 @@ struct fw89_term_def {
 	void (*complete)(fw89_screen *s);
 };
 
-/* The body. The output, the line and the last commands stay while the screen exists, through
-   its rebuilds. */
+/* Without a title, the terminal fills the screen above the softkeys, hiding the status bar.
+   Output, the line and the last commands survive screen rebuilds. */
 void fw89_terminal(fw89_screen *s, const struct fw89_term_def *def);
 /* Appends text to the output, which scrolls to its end: '\n' ends a line, other control
    characters are dropped except tabs, which become spaces. Keeps up to 8 KiB. */

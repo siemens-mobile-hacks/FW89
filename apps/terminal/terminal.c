@@ -34,7 +34,7 @@ static const struct command {
         CMD(apps, 0, 0, ""), CMD(open, 1, 2, "id [arg]"), CMD(play, 0, 1, "[file]"),
         CMD(pause, 0, 0, ""), CMD(stop, 0, 0, ""), CMD(next, 0, 0, ""), CMD(prev, 0, 0, ""),
         CMD(now, 0, 0, ""), CMD(vol, 0, 1, "[0-15]"), CMD(clear, 0, 0, ""), CMD(exit, 0, 0, ""),
-        {0}};
+        CMD(fw89, 0, ARGS - 1, "[command ...]"), {0}};
 
 static void print(fw89_screen *s, const char *fmt, ...) {
 	char buf[640];
@@ -329,7 +329,7 @@ static int run(fw89_screen *s, const char *cmd, int n, char **args) {
 
 static void submit(fw89_screen *s, const char *line) {
 	struct session *t = fw89_screen_ctx(s);
-	char *argv[ARGS];
+	char *words[ARGS], **argv = words;
 	if (strlen(line) >= LINE) {
 		print(s, "%s\n", TR("too_long"));
 		return;
@@ -341,6 +341,22 @@ static void submit(fw89_screen *s, const char *line) {
 	if (n < 0) {
 		print(s, "%s\n", TR("invalid"));
 		return;
+	}
+	if (!strcmp(argv[0], "fw89")) {
+		if (n == 1 || (n == 2 && !strcmp(argv[1], "help"))) {
+			print(s, "%s\n", TR("fw89_usage"));
+			for (const struct command *entry = commands; entry->name; entry++)
+				if (strcmp(entry->name, "fw89"))
+					print(s, "%s ", entry->name);
+			fw89_term_print(s, "\n");
+			return;
+		}
+		argv++;
+		n--;
+		if (!strcmp(argv[0], "fw89")) {
+			print(s, "%s\n", TR("fw89_usage"));
+			return;
+		}
 	}
 	const struct command *c = lookup(argv[0]);
 	if (!c) {
@@ -397,13 +413,17 @@ static void complete(fw89_screen *s) {
 	unsigned cursor;
 	fw89_term_line(s, t->line, LINE, &cursor);
 	char *end = t->line, *word = end;
-	bool quoted = false, command = true;
+	bool quoted = false, command = true, prefixed = false;
 	while (*end && cursor) {
 		if (*end == '"')
 			quoted = !quoted;
 		if (*end == ' ' && !quoted) {
-			if (end != word)
-				command = false;
+			if (end != word) {
+				if (command && !prefixed && end - word == 4 && !strncmp(word, "fw89", 4))
+					prefixed = true;
+				else
+					command = false;
+			}
 			word = end + 1;
 		}
 		end++;
@@ -419,7 +439,8 @@ static void complete(fw89_screen *s) {
 	struct matches m = {.prefix = word};
 	if (command) {
 		for (const struct command *c = commands; c->name; c++)
-			match(s, &m, c->name, false);
+			if (!prefixed || strcmp(c->name, "fw89"))
+				match(s, &m, c->name, false);
 	} else {
 		char *slash = strrchr(word, '/');
 		if (slash) {
@@ -474,8 +495,6 @@ static void build(fw89_screen *s) {
 	struct session *t = fw89_screen_ctx(s);
 	static const struct fw89_term_def term = {
 	        .prompt = "> ", .submit = submit, .complete = complete};
-	fw89_title(s, TR("name"));
-	fw89_title_pill(s, "abc");
 	fw89_softkeys(s, TR("history"), FW89_ICON_ARROW_RIGHT, fw89_tr("ui.back"));
 	fw89_terminal(s, &term);
 	if (!t->greeted) {

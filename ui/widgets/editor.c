@@ -38,7 +38,7 @@ static void redraw(fw89_screen *s) {
 	lv_label_set_text(e->meta_l, mt_lang_label(m->lang));
 	snprintf(n, sizeof(n), "%u/%u", m->len + e->ext_len, m->max + e->ext_len);
 	lv_label_set_text(e->meta_r, n);
-	ui_mtstrip_update(e->below, m, false);
+	ui_mtstrip_update(e->below, m);
 
 	ui_strset(&s->pill, mt_mode_label(m));
 	if (s->header)

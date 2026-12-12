@@ -27,6 +27,12 @@ key center
 key up
 shot help
 key down
+type 3339                     # fw
+key star:long                 # fw89 and a space
+type 44
+key star:long                 # help
+key center
+shot fw89-help
 type 3399
 key star:long
 key center

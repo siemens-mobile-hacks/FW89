@@ -29,6 +29,7 @@ void ui_started(void);
 int ui_command(int argc, char *argv[]);
 /* True if argv[0] names a UI command. */
 int ui_is_command(const char *name);
+void ui_command_help(void);
 /* ui-pause without its output line: for the debug commands that use the display or the keys. */
 void ui_pause(void);
 

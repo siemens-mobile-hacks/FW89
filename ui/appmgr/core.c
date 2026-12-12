@@ -92,6 +92,17 @@ static const struct fw89_app_def *app_command(const char *id) {
 	return NULL;
 }
 
+void ui_command_help(void) {
+	printf("UI: sys");
+	for (unsigned i = 0; i < sizeof(commands) / sizeof(commands[0]); i++)
+		printf(" %s", commands[i]);
+	printf("\nApps:");
+	for (unsigned i = 0; fw89_app_table[i]; i++)
+		if (fw89_app_table[i]->command)
+			printf(" %s", fw89_app_table[i]->id);
+	printf("\n");
+}
+
 int ui_is_command(const char *name) {
 	if (!strcmp(name, "sys"))
 		return 1;

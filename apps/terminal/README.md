@@ -18,7 +18,9 @@ There are no pipelines, redirections, scripts or external executables.
 | Right softkey | Erase a character, or leave when the line is empty |
 
 For a quick test press 7, 9, hold * to complete `pw` to `pwd`, then press Centre.
-Type `help` for the list or `help cd` for just one command.
+Type `help` for the list or `help cd` for just one command. The optional `fw89` prefix
+works with any Terminal command. Try `fw89 uptime`, `fw89 help` for the short list, or
+`fw89 help cd` for one command. The debug serial console has its own `fw89 help` list.
 
 - `pwd`, `cd [dir]`, `ls [dir]`, `df [dir]`, `cat file`. The virtual root lists
   `/data` and `/card`. With no argument `cd` returns to `/data`.

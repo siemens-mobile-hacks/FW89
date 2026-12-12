@@ -419,6 +419,15 @@ static void *cmd_thread(void *arg) {
 		}
 		if (argc == 0)
 			continue;
+		if (!strcmp(args[0], "help")) {
+			printf("fw89 <command> [args]\nFirmware: help");
+			for (size_t i = 0; i < sizeof(commands) / sizeof(commands[0]); i++)
+				printf(" %s", commands[i].name);
+			printf("\n");
+			ui_command_help();
+			fflush(stdout);
+			continue;
+		}
 		if (ui_is_command(args[0])) {
 			ui_command(argc, args);
 			fflush(stdout);

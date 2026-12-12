@@ -163,7 +163,7 @@ lv_obj_t *ui_mtstrip_create(lv_obj_t *parent) {
    is one row or two even ones on both screens. */
 #define CELL_MIN ((UI_TYPE_BODY_SIZE * 19 + 10) / 20)
 
-void ui_mtstrip_update(lv_obj_t *below, const struct mt *m, bool terminal) {
+void ui_mtstrip_update(lv_obj_t *below, const struct mt *m) {
 	lv_obj_clean(below);
 	if (m->pend >= 0) {
 		lv_obj_set_flex_flow(below, LV_FLEX_FLOW_COLUMN);
@@ -208,11 +208,6 @@ void ui_mtstrip_update(lv_obj_t *below, const struct mt *m, bool terminal) {
 			lv_obj_t *l = ui_label(cell, f ? UI_T_BODY_STRONG : UI_T_BODY, tc, ch);
 			lv_obj_center(l);
 		}
-		return;
-	}
-	if (terminal) {
-		lv_obj_set_flex_flow(below, LV_FLEX_FLOW_ROW);
-		ui_label(below, UI_T_CAPTION, UI_C_TEXT2, ui_tr("terminal.hint_complete"));
 		return;
 	}
 	/* Key hints: two columns; an underlined key is held. */

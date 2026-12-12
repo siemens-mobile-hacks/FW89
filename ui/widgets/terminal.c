@@ -95,10 +95,15 @@ static void append(struct ui_term *t, const char *text, size_t n) {
 /* Short output starts at the top. Longer output follows the last line until scrolled. */
 static void place(fw89_screen *s) {
 	struct ui_term *t = s->term;
-	lv_obj_update_layout(t->outbox);
-	int32_t vh = lv_obj_get_height(t->outbox), max = t->out_h - vh, off;
-	if (max < 0)
-		max = 0;
+	lv_obj_update_layout(t->inbox);
+	int32_t input = lv_obj_get_height(t->inbox);
+	int32_t strip = t->m.pend < 0 ? 0 : lv_obj_get_height(t->strip);
+	int32_t room = ui_body_height(s) - input - strip;
+	int32_t vh = t->out_h < room ? t->out_h : room;
+	lv_obj_set_height(t->outbox, vh);
+	lv_obj_set_y(t->inbox, vh);
+	lv_obj_set_y(t->strip, vh + input);
+	int32_t max = t->out_h - vh, off;
 	int32_t line = lv_font_get_line_height(lv_obj_get_style_text_font(t->outlab, 0));
 	off = (int32_t)t->back * line;
 	if (off > max) {
@@ -124,9 +129,15 @@ static void flush(fw89_screen *s) {
 		return;
 	t->pending_draw = false;
 	lv_obj_set_style_text_font(t->outlab, terminal_font(t->out, false), 0);
+	/* The prompt occupies the final empty line after a newline. */
+	bool newline = t->len && t->out[t->len - 1] == '\n';
+	if (newline)
+		t->out[t->len - 1] = 0;
 	lv_label_set_text(t->outlab, t->out);
+	if (newline)
+		t->out[t->len - 1] = '\n';
 	lv_obj_update_layout(t->outlab);
-	t->out_h = lv_obj_get_height(t->outlab);
+	t->out_h = t->len ? lv_obj_get_height(t->outlab) : 0;
 	place(s);
 }
 
@@ -145,17 +156,18 @@ static void draw_line(fw89_screen *s) {
 	}
 	ui_mtfield_draw(&t->f, &t->m, t->prompt, UI_C_ACCENT, NULL);
 	int32_t line = lv_font_get_line_height(font);
-	int32_t pad = UI_SPACE_XS, lines = lv_obj_get_height(t->f.label) / line;
+	int32_t lines = lv_obj_get_height(t->f.label) / line;
 	if (lines > 3)
 		lines = 3;
 	if (lines < 1)
 		lines = 1;
-	lv_obj_set_height(t->inbox, lines * line + 2 * pad + 2);
-	ui_mtstrip_update(t->strip, &t->m, true);
+	lv_obj_set_height(t->inbox, lines * line);
+	lv_obj_set_hidden(t->strip, t->m.pend < 0);
+	if (t->m.pend >= 0)
+		ui_mtstrip_update(t->strip, &t->m);
 
-	ui_strset(&s->pill, mt_mode_label(&t->m));
 	if (s->header)
-		lv_label_set_text(lv_obj_get_child(s->header, -1), s->pill);
+		fw89_title_pill(s, mt_mode_label(&t->m));
 	ui_strset(&s->sk_right, ui_tr(t->m.len ? "ui.clear" : "ui.back"));
 	ui_screen_refresh_chrome(s);
 	place(s);
@@ -318,16 +330,9 @@ void ui_term_insert(fw89_screen *s, const char *sym) {
 
 void ui_term_build(fw89_screen *s) {
 	struct ui_term *t = s->term;
-	lv_obj_t *col = ui_col(s->bodyobj, UI_SPACE_XS);
-	lv_obj_set_size(col, UI_SCREEN_W, ui_body_height(s));
-	lv_obj_set_style_pad_hor(col, UI_PAD, 0);
-	lv_obj_set_style_pad_ver(col, UI_SPACE_XS, 0);
-	lv_obj_set_style_flex_cross_place(col, LV_FLEX_ALIGN_START, 0);
-
-	t->outbox = ui_box(col);
-	lv_obj_set_size(t->outbox, LV_PCT(100), 1);
-	lv_obj_set_flex_grow(t->outbox, 1);
-	int32_t text_w = UI_SCREEN_W - 2 * UI_PAD - UI_SCROLLBAR - UI_SPACE_XS;
+	t->outbox = ui_box(s->bodyobj);
+	lv_obj_set_size(t->outbox, UI_SCREEN_W, 0);
+	int32_t text_w = UI_SCREEN_W - UI_SCROLLBAR;
 	t->outlab = ui_label(t->outbox, UI_T_CAPTION, UI_C_TEXT, "");
 	ui_label_wrap(t->outlab, 0);
 	lv_obj_set_width(t->outlab, text_w);
@@ -342,18 +347,12 @@ void ui_term_build(fw89_screen *s) {
 	ui_set_bg(t->thumb, UI_C_TEXT2, LV_OPA_COVER);
 	lv_obj_set_hidden(t->bar, true);
 
-	t->inbox = ui_box(col);
-	lv_obj_set_size(t->inbox, LV_PCT(100),
-	        lv_font_get_line_height(terminal_font(t->m.text, true)) + 2 * UI_SPACE_XS + 2);
+	t->inbox = ui_box(s->bodyobj);
+	lv_obj_set_size(t->inbox, UI_SCREEN_W, lv_font_get_line_height(terminal_font(t->m.text, true)));
 	ui_set_bg(t->inbox, UI_C_SURFACE, LV_OPA_COVER);
-	lv_obj_set_style_border_width(t->inbox, 1, 0);
-	lv_obj_set_style_border_color(t->inbox, ui_color(UI_C_ACCENT), 0);
-	lv_obj_set_style_radius(t->inbox, UI_RADIUS_S, 0);
-	lv_obj_set_style_pad_ver(t->inbox, UI_SPACE_XS, 0);
-	lv_obj_set_style_pad_hor(t->inbox, UI_SPACE_S, 0);
 	ui_mtfield_init(&t->f, t->inbox, 3);
 
-	t->strip = ui_mtstrip_create(col);
+	t->strip = ui_mtstrip_create(s->bodyobj);
 	t->pending_draw = true;
 	flush(s);
 	draw_line(s);
