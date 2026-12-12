@@ -2324,6 +2324,32 @@ full screen with nothing over the picture.* Details: [video.md](video.md).
   in real time with sound; the 1080p MKV is refused at once. The table is in video.md,
   "Speed".
 
+*Amended 2026-12-11 (owner, round 3 from the real EL71, cable RAM boot): "a couple say too
+large and everything else is really laggy except for Prostokvashino. Also pressing # rotates
+the screen wrong way. the flv file crashed the phone".* Details: [video.md](video.md).
+- **The open runs on the engine's thread.** `fw89_video_open` ran libavformat's probe on the
+  UI thread (16 KB of stack); an FLV's probe opens its AAC decoder, whose VLC and transform
+  tables take about 12 KB of stack, and ran 5 KB past the UI thread's stack into powerd's,
+  which sits below it. The caller now only waits for the result. FW89's own stack arrays are
+  256 bytes or less; the emulator checks the stacks with FLVs nested 40 deep and 60,000 key
+  frames, and a 40-deep MP4.
+- **Full screen turns counter-clockwise**, as the stock player
+  ([hw/stock-video-rotation.md](hw/stock-video-rotation.md)).
+- **Memory, for a 6 MB RAM boot; the 1.5 MB margin stays:** FFmpeg patch 0007 makes FLV's
+  resync window 64 KiB (2 MB of context per FLV before); the probe reads 0.5 s and counts no
+  frame rate; HEVC's pictures come from the SPS's DPB (the owner's MP4: 3.6 → 1.9 MB);
+  the player no longer allocates a second picture after the open.
+- **Long GOPs behind the sound show a frame every 100 ms instead of 250:** the reference
+  frames are decoded anyway, and showing them costs no measurable decoding.
+- **Calibration:** the emulator with `PMB887X_MEMORY_TIMING=1` (the stock firmware's Java
+  benchmark: 2223 there, 2500 on the phone with Jazelle, [hw/stock-java.md](hw/stock-java.md)
+  fact 11) is taken as the phone's speed, at most about 10 % slow for C code; it decodes the
+  owner's files 0.85-1.4 times as fast as round 2's `--icount shift=3`. A flash boot is 4-5
+  times slower there than the RAM boot (the decoders' code fetched from NOR); copying
+  FFmpeg's hot code to SDRAM is left to the platform.
+- **Cost:** about 2.5 KB of flash (the HEVC SPS reader, the scaler's loop), no static RAM;
+  2 MB less heap for every open FLV.
+
 ## D78. Java drawing and PNG decoding are native, the Java loops their reference
 
 *Java speed task, 2026-12-11*, after the owner's S75 scored 999 on JBenchmark with FW89 and 2500
