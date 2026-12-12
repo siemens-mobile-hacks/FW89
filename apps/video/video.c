@@ -58,8 +58,8 @@ static const uint8_t glyphs[12][5] = {{7, 5, 5, 5, 7}, {2, 6, 2, 2, 7}, {7, 1, 7
         {7, 1, 7, 1, 7}, {5, 5, 7, 1, 1}, {7, 4, 7, 1, 7}, {7, 4, 7, 5, 7}, {7, 1, 1, 1, 1},
         {7, 5, 7, 5, 7}, {7, 5, 7, 1, 7}, {0, 2, 0, 2, 0}, {1, 1, 2, 4, 4}};
 
-/* Drawing in the picture's own orientation: turned, its x runs down the box and its y from the
-   box's right to its left. */
+/* Drawing in the picture's own orientation: turned (counter-clockwise), its x runs up the box
+   and its y from the box's left to its right. */
 struct osd {
 	struct player *p;
 	int lw, lh, sc;
@@ -68,7 +68,7 @@ struct osd {
 static uint16_t *at(const struct osd *o, int x, int y) {
 	const struct player *p = o->p;
 	if (p->turns)
-		return &p->box[(size_t)x * p->box_w + (p->box_w - 1 - y)];
+		return &p->box[(size_t)(p->box_h - 1 - x) * p->box_w + y];
 	return &p->box[(size_t)y * p->box_w + x];
 }
 

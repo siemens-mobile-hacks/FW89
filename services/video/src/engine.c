@@ -86,6 +86,11 @@ struct video {
 	pthread_mutex_t mu;
 	pthread_cond_t cv;
 	bool thread_ok;
+	/* The open runs on the engine's thread: libavformat's probe opens decoders (FLV's AAC
+	   builds VLC tables with 12 KB on the stack) and must not run on the caller's. */
+	char *path;
+	bool opened;
+	int open_err;
 
 	/* With mu: commands, view, the shown frame, state, info and stats. */
 	bool quit, want_play, seek_req;
@@ -1264,9 +1269,19 @@ static void do_seek(struct video *v, uint32_t ms) {
 	preroll(v);
 }
 
+static int open_file(struct video *v);
+
 static void *engine_main(void *arg) {
 	struct video *v = arg;
+	int err = open_file(v);
 
+	pthread_mutex_lock(&v->mu);
+	v->opened = true;
+	v->open_err = err;
+	pthread_cond_broadcast(&v->cv);
+	pthread_mutex_unlock(&v->mu);
+	if (err)
+		return NULL;
 	/* The first picture once there is a view to show it in. */
 	pthread_mutex_lock(&v->mu);
 	while (!v->quit && !v->view_w && !v->want_play && !v->seek_req)
@@ -1636,13 +1651,32 @@ static void release(struct video *v) {
 		close(v->fd);
 	for (int i = 0; i < IO_WINDOWS; i++)
 		free(v->win[i].data);
+	free(v->path);
 	pthread_cond_destroy(&v->cv);
 	pthread_mutex_destroy(&v->mu);
 	free(v);
 }
 
-int video_open(const char *path, const struct video_config *cfg, struct video **out) {
+static int open_file(struct video *v) {
 	struct stat sb;
+
+	v->fd = open(v->path, O_RDONLY);
+	if (v->fd < 0)
+		return -errno;
+	if (fstat(v->fd, &sb) == 0)
+		v->size = sb.st_size;
+	v->pkt = av_packet_alloc();
+	v->frame = av_frame_alloc();
+	v->last = av_frame_alloc();
+	bool wins = true;
+	for (int i = 0; i < IO_WINDOWS; i++)
+		wins = (v->win[i].data = malloc(IO_BUF)) && wins;
+	if (!wins || !v->pkt || !v->frame || !v->last || !q_init(&v->vq) || !q_init(&v->aq))
+		return -ENOMEM;
+	return open_streams(v, v->path);
+}
+
+int video_open(const char *path, const struct video_config *cfg, struct video **out) {
 	int err;
 
 	*out = NULL;
@@ -1653,32 +1687,14 @@ int video_open(const char *path, const struct video_config *cfg, struct video **
 		return -ENOMEM;
 	v->cfg = *cfg;
 	v->vs = v->as = -1;
+	v->fd = -1;
 	v->floor_ms = -1;
 	v->key_ms = v->key_gap = -1;
 	pthread_mutex_init(&v->mu, NULL);
 	pthread_cond_init(&v->cv, NULL);
-	v->fd = open(path, O_RDONLY);
-	if (v->fd < 0) {
-		err = -errno;
-		release(v);
-		return err;
-	}
-	if (fstat(v->fd, &sb) == 0)
-		v->size = sb.st_size;
-	v->pkt = av_packet_alloc();
-	v->frame = av_frame_alloc();
-	v->last = av_frame_alloc();
-	bool wins = true;
-	for (int i = 0; i < IO_WINDOWS; i++)
-		wins = (v->win[i].data = malloc(IO_BUF)) && wins;
-	if (!wins || !v->pkt || !v->frame || !v->last || !q_init(&v->vq) || !q_init(&v->aq)) {
+	if (!(v->path = strdup(path))) {
 		release(v);
 		return -ENOMEM;
-	}
-	err = open_streams(v, path);
-	if (err) {
-		release(v);
-		return err;
 	}
 	pthread_attr_t attr;
 	struct sched_param sp = {.sched_priority = cfg->prio ? cfg->prio : PRIO_DEFAULT};
@@ -1697,6 +1713,19 @@ int video_open(const char *path, const struct video_config *cfg, struct video **
 	if (err) {
 		release(v);
 		return -err;
+	}
+#if FW89_VIDEO_CPU
+	pthread_setname_np(v->th, "video");
+#endif
+	pthread_mutex_lock(&v->mu);
+	while (!v->opened)
+		pthread_cond_wait(&v->cv, &v->mu);
+	err = v->open_err;
+	pthread_mutex_unlock(&v->mu);
+	if (err) {
+		pthread_join(v->th, NULL);
+		release(v);
+		return err;
 	}
 	v->thread_ok = true;
 	*out = v;

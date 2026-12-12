@@ -29,6 +29,12 @@ open PATH", as Files opens it; "state" prints its position, frames and A/V offse
     MP2, which has no decoder here).
   - fullscreen: in full screen ("video rotate", as #) the time over the picture is hidden while
     playing, shown after a seek, and hidden again 2 s later.
+  - orient: orient.mp4 (320 x 240, its top half white, its bottom half black) in full screen,
+    paused: the screenshot's left half is white and its right half black, the picture turned
+    counter-clockwise as the stock player does (doc/hw/stock-video-rotation.md).
+  - stack: after the FLV (whose probe opens FFmpeg's AAC decoder, which builds its tables with
+    12 KB of stack and overflowed the ui thread on the phone), "fw89 stack all": the ui
+    thread's high-water mark is under UI_STACK_MAX; the open runs on the engine's thread.
   Before each open, "heap" prints the free heap ("fw89 heap").
 
   test/emu/video_test.py --board el71|s75 [--base FLASH] [--name N] [--no-build]
@@ -46,6 +52,7 @@ import time
 from pathlib import Path
 
 import numpy as np
+from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -65,6 +72,7 @@ BEEP_TOL_MS = 30
 SEEK_MS = 6000
 TONE_MIN_MS = 7000  # of the 8 s tone
 EFBIG = 27
+UI_STACK_MAX = 12 * 1024  # of 16360; LVGL's drawing alone takes about 5 KB
 S75_FADE_MS = 2500  # the S75 stock graph fades in (doc/hw/dsp-audio-s75.md fact 14)
 
 
@@ -105,6 +113,9 @@ def make_clips(d):
         ff('-f', 'lavfi', '-i', 'testsrc2=s=176x144:r=10:d=8', '-f', 'lavfi', '-i',
            'sine=frequency=440:sample_rate=48000:duration=8', *v, '-g', '10', '-pix_fmt',
            'yuv420p', *a, '-shortest', d / name)
+    ff('-f', 'lavfi', '-i', 'color=c=black:s=320x240:r=10:d=2,'
+       'drawbox=x=0:y=0:w=320:h=120:color=white:t=fill', '-c:v', 'libx264', '-pix_fmt',
+       'yuv420p', d / 'orient.mp4')
     # Moscow-style: a second video stream, a 5.1 track before a stereo one
     ff('-f', 'lavfi', '-i', 'testsrc2=s=176x144:r=10:d=8', '-f', 'lavfi', '-i',
        'sine=frequency=440:sample_rate=48000:duration=8', '-f', 'lavfi', '-i',
@@ -437,6 +448,37 @@ class Video:
                              'seek and hidden again')
         return True
 
+    def orient(self):
+        st = self.open('/card/Videos/orient.mp4', wait=60)
+        if not st:
+            return self.fail('orient: orient.mp4 did not start playing')
+        self.send('video pause')
+        self.send('video rotate')
+        self.send('video settle')
+        out = ROOT / 'build/run' / self.name / 'orient.png'
+        uidemo.emu_ok('shot', self.name, str(out))
+        st = self.state()
+        self.send('video rotate')
+        im = np.asarray(Image.open(out).convert('L'), dtype=np.float64)
+        h, w = im.shape
+        band = im[h // 4:h * 3 // 4]
+        left, right = band[:, w // 8:w * 3 // 8].mean(), band[:, w * 5 // 8:w * 7 // 8].mean()
+        print(f'orient: turns {st and st["turns"]}, left {left:.0f} right {right:.0f}',
+              flush=True)
+        if not (left > 200 and right < 50):
+            return self.fail(f'orient: the picture\'s top is not at the left (left {left:.0f}, '
+                             f'right {right:.0f})')
+        return True
+
+    def stack(self):
+        out = self.run.cmd('stack all', r'fw89: stack all done[^\n]*\n', 20) or ''
+        used = {m.group(1): (int(m.group(2)), int(m.group(3))) for m in
+                re.finditer(r'fw89: stack \d+ (ui|video) (\d+) of (\d+)', out)}
+        print(f'stack: {used}', flush=True)
+        if 'ui' not in used or used['ui'][0] > UI_STACK_MAX:
+            return self.fail(f'stack: the ui thread used {used.get("ui")} (max {UI_STACK_MAX})')
+        return True
+
     def audio(self):
         uidemo.emu_ok('stop', self.name)
         rate, x = audio.read_wav(ROOT / 'build/run' / self.name / 'audio.wav')
@@ -547,7 +589,9 @@ def main():
             v.huge()
         elif a.only == 'codecs':
             v.codecs()
+            v.stack()
             v.fullscreen()
+            v.orient()
         elif v.sync() and v.pause():
             v.seek()
             v.drops()
@@ -555,7 +599,9 @@ def main():
             v.wide()
             v.huge()
             v.codecs()
+            v.stack()
             v.fullscreen()
+            v.orient()
             v.audio()
     finally:
         uidemo.emu_ok('stop', name)

@@ -230,7 +230,8 @@ class Engine(unittest.TestCase):
             with self.subTest(box=box, turns=turns):
                 kv, got = self.frames(path, *box, turns)
                 h, w = got.shape[1:3]
-                src = np.rot90(ref, -1, axes=(1, 2)) if turns else ref
+                # Counter-clockwise: the picture's top at the screen's left (the stock's).
+                src = np.rot90(ref, 1, axes=(1, 2)) if turns else ref
                 sh, sw = src.shape[1:3]
                 # Aspect kept: one side fills the box.
                 self.assertTrue(w == box[0] or h == box[1])

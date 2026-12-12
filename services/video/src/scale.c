@@ -119,15 +119,15 @@ bool vscale_map(struct vscale_map *m, const struct vscale_src *s, int dw, int dh
 			m->row_c[y] = (sy >> s->cy) * s->c_stride;
 		}
 	} else {
-		/* Clockwise: the destination's columns run up the source's rows, its rows along the
-		   source's columns. */
+		/* Counter-clockwise, as the stock player (doc/hw/stock-video-rotation.md): the
+		   picture's top at the screen's left, its right at the screen's top. */
 		for (int x = 0; x < dw; x++) {
-			int sy = s->h - 1 - pick(x, dw, s->h);
+			int sy = pick(x, dw, s->h);
 			m->along_y[x] = sy * s->y_stride;
 			m->along_c[x] = (sy >> s->cy) * s->c_stride;
 		}
 		for (int y = 0; y < dh; y++) {
-			int sx = pick(y, dh, s->w);
+			int sx = s->w - 1 - pick(y, dh, s->w);
 			m->row_y[y] = sx;
 			m->row_c[y] = sx >> s->cx;
 		}
