@@ -39,6 +39,7 @@
 #include "scale.h"
 
 #define IO_BUF        32768
+#define IO_WINDOWS    4 /* the file read in windows of IO_BUF, the least recently used replaced */
 #define Q_MAX_PKTS    1024
 #define PEEK_PKTS     64 /* packets read at the open to find an H.264 SPS in the stream */
 #define FEED_CAP      (128 * 1024)
@@ -102,6 +103,17 @@ struct video {
 	struct video_config cfg;
 	int fd;
 	int64_t size;
+	/* Where libavformat reads, and the windows of the file kept: a file whose sound is far
+	   from its picture (an MP4 written without interleaving) is read in two places at once,
+	   and each switch would otherwise read a whole buffer again. */
+	int64_t io_pos;
+	struct iowin {
+		int64_t at;
+		int len;
+		uint32_t used;
+		uint8_t *data;
+	} win[IO_WINDOWS];
+	uint32_t io_clock;
 	AVFormatContext *ic;
 	AVIOContext *pb;
 	int vs, as;
@@ -1294,13 +1306,54 @@ static void *engine_main(void *arg) {
 
 /* --- Opening -------------------------------------------------------------------------------- */
 
+static struct iowin *io_window(struct video *v) {
+	struct iowin *w = NULL;
+
+	for (int i = 0; i < IO_WINDOWS; i++)
+		if (v->win[i].len > 0 && v->io_pos >= v->win[i].at &&
+		        v->io_pos < v->win[i].at + v->win[i].len) {
+			w = &v->win[i];
+			break;
+		}
+	if (!w) {
+		w = &v->win[0];
+		for (int i = 1; i < IO_WINDOWS; i++)
+			if (v->win[i].used < w->used)
+				w = &v->win[i];
+		w->at = v->io_pos & ~(int64_t)4095; /* whole clusters */
+		w->len = 0;
+		if (lseek(v->fd, (off_t)w->at, SEEK_SET) < 0)
+			return NULL;
+		while (w->len < IO_BUF) {
+			ssize_t r = read(v->fd, w->data + w->len, (size_t)(IO_BUF - w->len));
+			if (r < 0 && errno == EINTR)
+				continue;
+			if (r < 0)
+				return NULL;
+			if (r == 0)
+				break;
+			w->len += (int)r;
+		}
+		if (v->io_pos >= w->at + w->len)
+			return w; /* the end */
+	}
+	w->used = ++v->io_clock;
+	return w;
+}
+
 static int io_read(void *o, uint8_t *buf, int n) {
 	struct video *v = o;
-	ssize_t r = read(v->fd, buf, (size_t)n);
+	struct iowin *w = io_window(v);
 
-	if (r == 0)
+	if (!w)
+		return AVERROR(EIO);
+	int64_t left = w->at + w->len - v->io_pos;
+	if (left <= 0)
 		return AVERROR_EOF;
-	return r < 0 ? AVERROR(errno) : (int)r;
+	int k = n < left ? n : (int)left;
+	memcpy(buf, w->data + (v->io_pos - w->at), (size_t)k);
+	v->io_pos += k;
+	return k;
 }
 
 static int64_t io_seek(void *o, int64_t off, int whence) {
@@ -1308,8 +1361,22 @@ static int64_t io_seek(void *o, int64_t off, int whence) {
 
 	if (whence & AVSEEK_SIZE)
 		return v->size;
-	off_t r = lseek(v->fd, (off_t)off, whence & ~AVSEEK_FORCE);
-	return r < 0 ? AVERROR(errno) : (int64_t)r;
+	switch (whence & ~AVSEEK_FORCE) {
+		case SEEK_SET:
+			break;
+		case SEEK_CUR:
+			off += v->io_pos;
+			break;
+		case SEEK_END:
+			off += v->size;
+			break;
+		default:
+			return AVERROR(EINVAL);
+	}
+	if (off < 0)
+		return AVERROR(EINVAL);
+	v->io_pos = off;
+	return off;
 }
 
 /* Whether the estimate fits with RESERVE left over: everything held at once, the pictures in the
@@ -1567,6 +1634,8 @@ static void release(struct video *v) {
 	free(v->a.pend);
 	if (v->fd >= 0)
 		close(v->fd);
+	for (int i = 0; i < IO_WINDOWS; i++)
+		free(v->win[i].data);
 	pthread_cond_destroy(&v->cv);
 	pthread_mutex_destroy(&v->mu);
 	free(v);
@@ -1599,7 +1668,10 @@ int video_open(const char *path, const struct video_config *cfg, struct video **
 	v->pkt = av_packet_alloc();
 	v->frame = av_frame_alloc();
 	v->last = av_frame_alloc();
-	if (!v->pkt || !v->frame || !v->last || !q_init(&v->vq) || !q_init(&v->aq)) {
+	bool wins = true;
+	for (int i = 0; i < IO_WINDOWS; i++)
+		wins = (v->win[i].data = malloc(IO_BUF)) && wins;
+	if (!wins || !v->pkt || !v->frame || !v->last || !q_init(&v->vq) || !q_init(&v->aq)) {
 		release(v);
 		return -ENOMEM;
 	}

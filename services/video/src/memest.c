@@ -20,8 +20,8 @@
 #define AQ_FLOOR     (64 * 1024)
 #define AQ_CAP       (256 * 1024)
 #define REST                                                                      \
-	(256 * 1024)      /* libavformat's packets in flight, the scaler, the sound's \
-	                     pending unit, the engine's own */
+	(384 * 1024)      /* libavformat's packets in flight, the scaler, the sound's \
+	                     pending unit, the engine's own (its 128 KB of file windows) */
 #define H264_WORST 10 /* pictures without a usable SPS (the earlier estimate) */
 /* The decoders' own memory beyond their pictures, from their allocations (measured on the
    64-bit host, test/host/video/test_memory.py, which only makes them larger):
