@@ -209,8 +209,11 @@ def main(argv=None):
     # the Java heap (its compiler area, at most CompilerAreaPercentage of the heap); the
     # code is made executable through javacall_os_flush_icache() (services/java/src/javacall.c,
     # platform/cache.h). doc/java.md "Speed".
+    # ENABLE_CSE=false: with the compiler's common subexpression elimination two corpus games
+    # drew lines with garbage coordinates, every run, and ran right without it; it gained nothing
+    # measurable (doc/java.md "Speed").
     args = ['ENABLE_COMPILATION_WARNINGS=true', 'ENABLE_JNI=false', 'ENABLE_PCSL=true',
-            'ENABLE_DYNAMIC_NATIVE_METHODS=true', 'ENABLE_COMPILER=true',
+            'ENABLE_DYNAMIC_NATIVE_METHODS=true', 'ENABLE_COMPILER=true', 'ENABLE_CSE=false',
             'CPP_OPT_FLAGS_debug=-O0 -g', f'PARALLEL_ARGS=-j{a.jobs}']
     # CPP_OPT_FLAGS_debug: the generators are "debug" builds, and their C interpreter is 2001
     # code that crashes under -O2 on a current compiler; -O0 makes the ROMizer work.
