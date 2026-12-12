@@ -2428,6 +2428,16 @@ the screen wrong way. the flv file crashed the phone".* Details: [video.md](vide
 *Owner, 2026-12-12:* the 1.5 MB reserve stays. HEVC after another video is to be fixed at its
 cause: the GPRS allocations left between the large free blocks while a video plays.
 
+*GPRS heap task, 2026-12-12:* the two blocks were libosmo-gprs's RLC/MAC entity (123,848 bytes,
+made at the GPRS attach about 30 s after the start and kept while attached) and an uplink TBF's
+RLC block store (114,688 bytes; on a receive-only boot that TBF never ends). Nearly all of both
+was storage FW89 never uses, so they are made small rather than moved: an unread copy of the
+assignment message in the entity, and a block store and window arrays sized for EGPRS's sequence
+space, where FW89 does GPRS only (`third_party/osmocom/patches/rlcmac-dl-ass-no-copy.patch`,
+`rlcmac-gprs-sns.patch`): 144 and 14,336 bytes. A pool, a fixed region or early allocation
+would have kept the 240 KB of the 6 MB RAM boot reserved; the build fails if they grow back
+(`third_party/osmocom/port/rlcmac_size.c`). Measurements in [video.md](video.md) "Memory".
+
 ## D78. Java drawing and PNG decoding are native, the Java loops their reference
 
 *Java speed task, 2026-12-11*, after the owner's S75 scored 999 on JBenchmark with FW89 and 2500

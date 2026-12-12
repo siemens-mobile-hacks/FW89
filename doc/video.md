@@ -194,7 +194,7 @@ first. What each needed and why:
   177 s MP4's index takes about 1 MB of the heap (13,600 samples). Telephony's GPRS
   (`gprs_rlcmac_entity`, 124 KB, and an uplink TBF's block store, 115 KB, osmocom's talloc)
   is allocated while the first video plays and stays between the large free blocks after
-  it.
+  it; made small since (below, "GPRS in the middle of the heap").
 - **The player's own copy** of the picture was allocated after the open, in the middle of
   the heap: with it the 3GP was refused after the Aloe Vera MKV. The engine now copies
   frames straight into the player's image (`fw89_video_frame` into the box at its stride).
@@ -202,6 +202,48 @@ first. What each needed and why:
 
 A refusal prints `video: too large: <pictures>, decoder <bytes>, buffers <bytes> and 1572864
 more; heap free <bytes>, largest <bytes>` on the debug console, for the owner's logs.
+
+**GPRS in the middle of the heap** (2026-12-12, D77's owner note; `tools/emu/heapmap.py`,
+doc/development.md "The heap, block by block"). On a boot with a SIM and a GPRS cell, GMM starts the
+GPRS attach once the SIM is read and the cell's SI13 has reached RLC/MAC: about 30 s after the start
+in the emulator, so while a video opened right after the start plays. Two blocks of libosmo-gprs's
+RLC/MAC came with it and stayed:
+
+- **the RLC/MAC entity**, 123,848 bytes, made by GMMRR-ASSIGN at the attach and kept as long as the
+  stack runs; 123,700 of it was a copy of the last downlink assignment message (a whole decoded
+  `RlcMacDownlink_t`) that nothing reads;
+- **an uplink TBF's RLC block store**, 114,688 bytes, made for the attach's first uplink data: 1024
+  blocks for EGPRS's sequence space, of which a GPRS TBF uses 128 (a downlink TBF has one too). A
+  receive-only boot (a RAM boot, `doc/ramboot.md` "SIM and radio") refuses the TBF's channel
+  request, and the TBF waits for an assignment for ever, so it stays; with transmitting allowed it
+  ends with the transfer and the next transfer makes another.
+
+Both are made small at the cause (`third_party/osmocom/patches/rlcmac-dl-ass-no-copy.patch`,
+`rlcmac-gprs-sns.patch`, D77's note of 2026-12-12): 144 and 14,336 bytes; the build fails if they
+grow back. What the attach leaves now is 24 KB in 23 blocks of 16 bytes to 14 KB (the block store,
+GMM's and LLC's entities, the TBF's FSMs, the cell's system information). Not changed: in packet
+transfer every control block on the PACCH is decoded into a 123.7 KB `gprs_rlcmac_dl_block_ind` that
+is freed again at once (it needs that much free, it leaves nothing).
+
+Measured on the EL71 RAM boot in the emulator (debug, `third_party/bsp/boot.sh`, a card with the
+owner's files; bytes; "at the open" is the refusal line's):
+
+| | Before | After |
+|---|---:|---:|
+| idle, attached (`fw89 heap`): free / largest | 5,512,296 / 5,487,208 | 5,737,256 / 5,601,952 |
+| HEVC first, at the open: free / largest | 4,251,976 / 3,621,000 | 4,476,944 / 3,834,040 |
+| the MVI MKV for 45 s (the attach during it), then HEVC, at the open: free / largest | 4,133,648 / 2,882,568 | 4,358,600 / 3,186,168 |
+| after that: free / largest | 5,392,752 / 2,882,568 | 5,617,704 / 3,186,168 |
+
+The HEVC MP4 needs 4,787,999 (7 pictures, decoder 1,894,435, buffers 1,320,700 and the 1,572,864
+margin): **it is refused in both columns, first or after another video**. The image has grown 248 KB
+since round 3 (7.53 MB against 7.28), and round 3's own image, run so, has 5,760,680 free at idle
+and 4,500,344 at the HEVC open, not round 3's 6,262,240: the first open is 536 KB short before and
+311 KB after. After another video it has 118 KB less than first: the player's picture (a 240 x 246
+box, 118,088 bytes) is allocated after the first open, in the middle of the heap, and kept for the
+next. The largest block after another video is still 0.6 MB under the first open's: the player's
+picture and the attach's small blocks lie among the video's freed ones. The Osmocom stack's VTY
+commands hold 702,688 bytes of the idle heap (10,279 talloc blocks, made at its start).
 
 ## Speed
 

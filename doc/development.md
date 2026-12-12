@@ -895,8 +895,10 @@ python3 tools/fw89.py run --board el71 --debug --seconds 45   # registers on the
   (`third_party/osmocom/patches/modem-gprs-in-mobile.patch`: the packet access keeps its own
   request reference and state instead of the mobile RR's, SI13 reaches RLC/MAC although the
   mobile RR decoded it first, and the APN commands and their node are installed by their own
-  function, after the mobile app's number); three more patch RLC/MAC's uplink TBF
-  (`patches/rlcmac-*.patch`, listed in `third_party/osmocom/PROVENANCE`). What the glue does: the
+  function, after the mobile app's number); three more patch RLC/MAC's uplink TBF and two its
+  memory (`patches/rlcmac-*.patch`, listed in `third_party/osmocom/PROVENANCE`: the entity made at
+  the GPRS attach is 144 bytes instead of 123,848, a TBF's block store 14,336 instead of
+  114,688; they split a video's heap, [video.md](video.md) "Memory"). What the glue does: the
   stack starts with the transport (`layer2_open()`); the serving cell's BCCH and CCCH blocks
   are copied from in front of the mobile RR to the packet FSM; each RACH confirmation goes to
   the side that asked for it (the layer does not say: the requests are counted); when the packet
@@ -1295,6 +1297,17 @@ $E stop mytask-el71
   `doc/hw/boot-handover.assets/fw89-postinit-*.txt` were made.
 - With `--trace-io GPIO --trace-time` (or `EBU`, `CGU`, `SCU`, …) every register access of that
   block goes to `build/run/<name>/trace.log` with the emulated time and the PC.
+
+### The heap, block by block
+
+`fw89 heap` gives the free heap and its largest block. Which blocks split it is
+`tools/emu/heapmap.py`'s: `save NAME --elf ELF --out FILE` stops the running instance, saves the
+heap through the monitor and goes on; `show FILE --elf ELF [--min BYTES]` lists the blocks of at
+least BYTES in address order, used or free; `diff A B --elf ELF` the used blocks in B that A
+doesn't have. Blocks that are talloc chunks (the Osmocom stack's) are named by their talloc name
+and their parents' (`struct gprs_rlcmac_entity [123848] < struct gprs_rlcmac_ctx`); the others
+have no name (find their owner from their size or with gdb). It walks NuttX's heap nodes, so it
+works on any debug or release ELF built from the same tree.
 
 ## Worktrees
 

@@ -35,8 +35,9 @@ does with patches/virtphy-ul-block-cnf.patch:
   modem/vty.c    modem_vty_apn_init(): the APN commands and their node on their own
   modem/vty.h    its declaration; MODEM_APN_NODE gives the node its number when the mobile app's
                  five nodes start where the modem app's APN node does
-and four, in this order, to its copies of libosmo-gprs's src/rlcmac/tbf_ul.c,
-tbf_ul_ass_fsm.c and src/gmm/gmm_pdu.c:
+and six, in this order, to its copies of libosmo-gprs's src/rlcmac/tbf_ul.c,
+tbf_ul_ass_fsm.c, tbf_dl_ass_fsm.c, include/osmocom/gprs/rlcmac/rlc.h, tbf_dl_ass_fsm.h and
+src/gmm/gmm_pdu.c:
   rlcmac-n3104-freed-tbf.patch     no T3180 on a TBF that N3104_MAX freed
   rlcmac-t3168-single-block.patch  T3168 after a single block allocation: a new packet access
                                    (it waited for a block that had passed, for ever)
@@ -45,6 +46,11 @@ tbf_ul_ass_fsm.c and src/gmm/gmm_pdu.c:
   gmm-ms-capabilities.patch        the MS network and radio access capability of what FW89 does
                                    (GPRS class 1, A5/1, GEA/0; the test vector claimed EGPRS,
                                    DTM, HSCSD, UMTS); test/host/osmocom decodes them
+  rlcmac-dl-ass-no-copy.patch      no unread copy of the assignment message (a 123,700-byte
+                                   RlcMacDownlink_t) in every RLC/MAC entity
+  rlcmac-gprs-sns.patch            the RLC block store and window arrays sized for GPRS's
+                                   sequence space (a 14 KB block store per TBF, not 115 KB)
+  (port/rlcmac_size.c fails the build if the entity or the block store grows back)
 and one to its copy of osmocom-bb's src/host/layer23/src/common/support.c:
   mobile-no-a5-2.patch             no A5/2 in the mobile's support, so none in Classmark 2
                                    (3GPP TS 43.020); test/emu/telephony.py --both decodes the
@@ -69,6 +75,7 @@ Everything FW89 needs is here, MIT:
                         replacements), l1ctl_inproc.c and api/osmo_l1ctl_inproc.h (in-process
                         L1CTL), include/ (Linux and telnet header shims)
   port/talloc/replace.h the minimal libreplace talloc.c needs
+  port/rlcmac_size.c    build-time limits on the RLC/MAC entity and block store (both ports)
 In port/nuttx/ for the both build: l23_gprs.c (the modem app's GPRS stack inside the mobile
 app, doc/decisions.md D64), api/osmo_l23_pdp.h, l23_pdp.c (the PDP context's PCO and the SNDCP
 cap). The firmware with either app is AGPL-3.0 as a whole.

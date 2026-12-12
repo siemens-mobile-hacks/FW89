@@ -196,22 +196,29 @@ target_link_libraries(osmo_gprs_csn1 PUBLIC osmo_core)
 osmo_lib(osmo_gprs_rlcmac "${gprs}/src/rlcmac" codel.c coding_scheme.c csn1_ts_24_008.c
 	csn1_ts_44_018.c csn1_ts_44_060.c gre.c pdch_ul_controller.c llc_queue.c rlc_window.c
 	rlc_window_dl.c rlc_window_ul.c rlc.c rlcmac.c rlcmac_dec.c rlcmac_enc.c rlcmac_prim.c sched.c
-	tbf.c tbf_dl.c tbf_dl_fsm.c tbf_ul_fsm.c tbf_dl_ass_fsm.c
+	tbf.c tbf_dl.c tbf_dl_fsm.c tbf_ul_fsm.c
 	ts_44_060.c ts_44_064.c misc.c)
 target_link_libraries(osmo_gprs_rlcmac PUBLIC osmo_gprs_csn1 osmo_gsm)
-# rlcmac's tbf_ul.c and tbf_ul_ass_fsm.c and gmm's gmm_pdu.c are built from patched copies, the
-# patches applied in this order; the fetched tree is kept:
+# rlcmac's tbf_ul.c, tbf_ul_ass_fsm.c, tbf_dl_ass_fsm.c, rlc.h and tbf_dl_ass_fsm.h and gmm's
+# gmm_pdu.c are built from patched copies, the patches applied in this order; the fetched tree is
+# kept. The two headers are rlcmac's own (nothing outside src/rlcmac includes them), so only
+# osmo_gprs_rlcmac sees the patched copies, ahead of the fetched ones:
 #   rlcmac-n3104-freed-tbf.patch      no T3180 on a TBF that N3104_MAX freed
 #   rlcmac-t3168-single-block.patch   T3168 after a single block allocation: a new packet access
 #   rlcmac-final-ack-no-poll.patch    a final PACKET UPLINK ACK/NACK without a poll ends the TBF
 #   gmm-ms-capabilities.patch         the MS network and radio access capability of what FW89 does
+#   rlcmac-dl-ass-no-copy.patch       no unread 123,700-byte message copy in every RLC/MAC entity
+#   rlcmac-gprs-sns.patch             RLC block store and windows sized for GPRS (14 KB, not 115 KB)
 set(rlcmac_patched "${gen}/patched-gprs")
+set(rlcmac_patched_inc "${rlcmac_patched}/include/osmocom/gprs/rlcmac")
 set(rlcmac_patched_files "${rlcmac_patched}/src/rlcmac/tbf_ul.c"
-	"${rlcmac_patched}/src/rlcmac/tbf_ul_ass_fsm.c")
+	"${rlcmac_patched}/src/rlcmac/tbf_ul_ass_fsm.c" "${rlcmac_patched}/src/rlcmac/tbf_dl_ass_fsm.c"
+	"${rlcmac_patched_inc}/rlc.h" "${rlcmac_patched_inc}/tbf_dl_ass_fsm.h")
 set(gmm_patched_files "${rlcmac_patched}/src/gmm/gmm_pdu.c")
 set(rlcmac_patch_cmds)
 set(rlcmac_patches)
-foreach(p rlcmac-n3104-freed-tbf rlcmac-t3168-single-block rlcmac-final-ack-no-poll gmm-ms-capabilities)
+foreach(p rlcmac-n3104-freed-tbf rlcmac-t3168-single-block rlcmac-final-ack-no-poll gmm-ms-capabilities
+		rlcmac-dl-ass-no-copy rlcmac-gprs-sns)
 	set(patch "${CMAKE_CURRENT_LIST_DIR}/patches/${p}.patch")
 	list(APPEND rlcmac_patches "${patch}")
 	list(APPEND rlcmac_patch_cmds
@@ -223,14 +230,21 @@ endforeach()
 add_custom_command(OUTPUT ${rlcmac_patched_files} ${gmm_patched_files}
 	COMMAND ${CMAKE_COMMAND} -E remove_directory "${rlcmac_patched}"
 	COMMAND ${CMAKE_COMMAND} -E make_directory "${rlcmac_patched}/src/rlcmac" "${rlcmac_patched}/src/gmm"
+		"${rlcmac_patched_inc}"
 	COMMAND ${CMAKE_COMMAND} -E copy "${gprs}/src/rlcmac/tbf_ul.c" "${gprs}/src/rlcmac/tbf_ul_ass_fsm.c"
-		"${rlcmac_patched}/src/rlcmac"
+		"${gprs}/src/rlcmac/tbf_dl_ass_fsm.c" "${rlcmac_patched}/src/rlcmac"
+	COMMAND ${CMAKE_COMMAND} -E copy "${gprs}/include/osmocom/gprs/rlcmac/rlc.h"
+		"${gprs}/include/osmocom/gprs/rlcmac/tbf_dl_ass_fsm.h" "${rlcmac_patched_inc}"
 	COMMAND ${CMAKE_COMMAND} -E copy "${gprs}/src/gmm/gmm_pdu.c" "${rlcmac_patched}/src/gmm"
 	${rlcmac_patch_cmds}
-	DEPENDS "${gprs}/src/rlcmac/tbf_ul.c" "${gprs}/src/rlcmac/tbf_ul_ass_fsm.c" "${gprs}/src/gmm/gmm_pdu.c"
+	DEPENDS "${gprs}/src/rlcmac/tbf_ul.c" "${gprs}/src/rlcmac/tbf_ul_ass_fsm.c"
+		"${gprs}/src/rlcmac/tbf_dl_ass_fsm.c" "${gprs}/include/osmocom/gprs/rlcmac/rlc.h"
+		"${gprs}/include/osmocom/gprs/rlcmac/tbf_dl_ass_fsm.h" "${gprs}/src/gmm/gmm_pdu.c"
 		${rlcmac_patches}
 	VERBATIM)
-target_sources(osmo_gprs_rlcmac PRIVATE ${rlcmac_patched_files})
+target_sources(osmo_gprs_rlcmac PRIVATE ${rlcmac_patched_files}
+	"${CMAKE_CURRENT_LIST_DIR}/port/rlcmac_size.c")
+target_include_directories(osmo_gprs_rlcmac BEFORE PRIVATE "${rlcmac_patched}/include")
 osmo_lib(osmo_gprs_llc "${gprs}/src/llc" crc24.c llc.c llc_bssgp.c llc_grr.c llc_ll.c
 	llc_llgmm.c llc_pdu.c llc_prim.c llc_xid.c misc.c)
 target_link_libraries(osmo_gprs_llc PUBLIC osmo_gsm)
