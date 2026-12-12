@@ -37,7 +37,9 @@ tools/fw89.py build --board BOARD --debug) with test/java's jars, boots it and c
     a digit key reaches it (presses 1 on the screen).
 The instance is always stopped; the serial log is build/run/<name>/serial.log.
 
-  test/emu/java_test.py --board el71 [--update] [--no-build]
+--nojit runs it all with /data/java/nojit (the interpreter only, D80).
+
+  test/emu/java_test.py --board el71 [--name NAME] [--update] [--no-build] [--nojit]
 """
 
 import argparse
@@ -81,10 +83,12 @@ def main():
     p.add_argument('--name', help='emulator instance (default: java-<board>)')
     p.add_argument('--update', action='store_true', help='write the golden')
     p.add_argument('--no-build', action='store_true', help='use the existing image')
+    p.add_argument('--nojit', action='store_true', help='the interpreter only (/data/java/nojit)')
     a = p.parse_args()
     board, name = a.board, a.name or f'java-{a.board}'
-    # The test's own flash (check.sh's parallel tests must not write build/<board>-debug's).
-    flash_bin = ROOT / 'build/check' / f'java-{board}' / 'flash.bin'
+    # The test's own files (check.sh's parallel tests must not write build/<board>-debug's).
+    work = ROOT / 'build/check' / name
+    flash_bin = work / 'flash.bin'
     failures = []
 
     def run(cmd, **kw):
@@ -124,6 +128,8 @@ def main():
         (data / 'java').mkdir()
         # The first run ends in a fatal error of the VM (doc/java.md).
         (data / 'java' / 'fatal').touch()
+        if a.nojit:
+            (data / 'java' / 'nojit').touch()
         for f in (ROOT / 'test/java').iterdir():
             if f.suffix in ('.jar', '.jad'):
                 shutil.copyfile(f, data / 'java' / f.name)
@@ -246,7 +252,7 @@ def main():
                 for k in ('app_switcher', 'left'):
                     run([PY, 'tools/emu/emu.py', 'key', name, keys[k]])
                     time.sleep(1)
-                tmp = ROOT / 'build/check' / f'java-{board}'
+                tmp = work
                 check(shot(tmp / 'switcher.png'), 'java: screenshot of the switcher')
                 run([PY, 'tools/emu/emu.py', 'key', name, keys['end']])
                 time.sleep(1)
@@ -290,7 +296,7 @@ def main():
             check(got, 'java: MIDlet started')
             time.sleep(2.5)
             golden_dir = GOLDENS / board / 'goldens'
-            tmp = ROOT / 'build/check' / f'java-{board}'
+            tmp = work
             tmp.mkdir(parents=True, exist_ok=True)
             actual = tmp / 'hello.png'
             reg = wait_registered(name)

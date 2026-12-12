@@ -115,6 +115,9 @@ emu_tests() {
 	# The Java VM, in every image (test/emu/<board>/goldens/java-hello.png): it runs a CLDC
 	# program and the hello MIDlet, a failed run is followed by a good one.
 	emu_test java 'el71 s75 s68' '^(java:|FAIL|PASS)' test/emu/java_test.py --no-build
+	# The same with /data/java/nojit: the interpreter alone, where the collections hit
+	# interpreted frames (patch 0017).
+	emu_test java-nojit 'el71 s75' '^(java:|FAIL|PASS)' test/emu/java_test.py --no-build --nojit
 	# Java's list shows each suite's own icon (test/emu/<board>/goldens/java-icons-*.png), and
 	# decoding the icon of a game-sized jar takes less than half a second.
 	emu_test java-icons 'el71 s75' '^(java_icons_test|FAIL|PASS)' test/emu/java_icons_test.py --no-build

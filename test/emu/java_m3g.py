@@ -2,13 +2,14 @@
 # SPDX-License-Identifier: MIT
 """M3G (JSR-184) in the emulator (doc/java.md "M3G"), on the debug image.
 
-  test/emu/java_m3g.py --board B [--name N] [--no-build] [--shots DIR]
+  test/emu/java_m3g.py --board B [--name N] [--no-build] [--shots DIR] [--nojit]
 
 Runs test/java/m3g.jar ("fw89 j2me run m3g") and prints its "M3G: ..." lines. It passes when
 every check is ok, each frame's hash is the one in HASHES (frames are drawn into a 128x128
 image, so they are the same on every phone) and the run ends. The frames per second are
 printed, not judged: the emulator's speed is not the phone's (doc/java.md "Speed").
 --shots DIR: screenshots during the two speed runs.
+--nojit: with /data/java/nojit (the interpreter only, D80).
 Exit 77 when the fullflash is not set.
 """
 
@@ -40,6 +41,7 @@ def main():
     p.add_argument('--name')
     p.add_argument('--no-build', action='store_true')
     p.add_argument('--shots', type=Path)
+    p.add_argument('--nojit', action='store_true')
     a = p.parse_args()
     board = a.board
     name = a.name or f'java-m3g-{board}'
@@ -61,6 +63,8 @@ def main():
         (data / 'java').mkdir()
         for f in ('m3g.jar', 'm3g.jad'):
             shutil.copyfile(ROOT / 'test/java' / f, data / 'java' / f)
+        if a.nojit:
+            (data / 'java' / 'nojit').touch()
         if run([PY, 'tools/fw89.py', 'flash', '--board', board, '--debug', '--data-dir', data,
                 '--no-samples', '--out', flash_bin]).returncode:
             sys.exit(f'FAIL {board}: java-m3g: the flash failed')
