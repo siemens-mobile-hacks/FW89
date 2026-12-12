@@ -156,9 +156,9 @@ static int op_wait(void *ctx, unsigned int ms) {
 }
 
 /*
- * The external amplifier client (fact 21): nothing FW89 knows of answers it on these phones
- * (doc/hw/audio-scripts.md fact 52), so the request goes on at once, as with a client that
- * accepts.
+ * The external amplifier client (doc/hw/audio-scripts.md facts 52, 56-59): only a car kit or the
+ * Mobile Music Set registers one, and FW89 supports neither, so there is none and the request
+ * goes on at once, as on the stock.
  */
 static int op_ext(void *ctx, unsigned int op, unsigned int value) {
 	(void)ctx;

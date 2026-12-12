@@ -2750,7 +2750,10 @@ replace with our own code later".* An exception under D1, like the DSP stream (D
 - **Delivery:** stock-region entry type 4, copied by fw89img like the DSP stream: at the board's
   `[audio] script` address or found by the header's format words, accepted only by SHA-256 over
   its listed length (EL71v45, S75v40, S75v47, S68v52 and the owner's S68v31). The blob guard
-  lists the five hashes. A RAM boot finds it in the stock firmware the same way. The script is
+  lists the five hashes. *Extended 2026-12-12 (owner: "explore the fullflashes … for other
+  versions"):* the stock versions of the owner's collection with the same interpreter, EL71 v12,
+  v22, v31, v41; S75 v31, v32, v35, v42, v52; S68 v38, v47 (11 distinct scripts in all;
+  [hw/firmware-versions.md](hw/firmware-versions.md)). A RAM boot finds it in the stock firmware the same way. The script is
   per phone: fw89img writes the flashed phone's own script into that phone's stock region, and
   the firmware takes the accepted hashes from the detected board's descriptor
   (`fw89_board()->audio_script_*`, D84), so the shared S75+S68 image carries no script and no
