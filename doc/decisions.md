@@ -902,7 +902,8 @@ default; transmitting needs the owner's `fw89 radio tx on`.* A run-time transmit
   right; its tests that waited for the registration failed. They now take what the boot says at
   start (`test/emu/uidemo.py` `transmits()`: `telephony: transmit on`, or `off` / `refused (...)`)
   and, for a boot that may not transmit, expect the receive-only state: the cell found and camped
-  on (`telephony: unregistered <operator> signal <n>`, the status bar's operator and bars), the
+  on (`telephony: unregistered <operator> signal <n>`; the status bar shows the cell's name with
+  every bar dim, as for no service, doc/ui/README.md "Status bar"), the
   system information and the SIM read, the refusal printed once, no uplink burst on the air and
   no registration (`test/emu/telephony.py`); the screenshots wait for the cell camped on instead
   of the registration (`uidemo.wait_registered`), and every other check runs as before. No board
