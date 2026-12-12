@@ -57,6 +57,7 @@ fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_settings.c" settings 
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_browser.c" browser)
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_pictures.c" pictures)
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_video.c" video)
+fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_viewer.c" viewer)
 fw89_ui_apps_table("${CMAKE_CURRENT_BINARY_DIR}/apps_table_j2me.c" j2me)
 file(GLOB sdk_srcs "${FW89_ROOT}/sdk/src/*.c")
 
@@ -218,6 +219,22 @@ foreach(board el71 s75)
 		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
 	# The Info screen shows the pictures' dates: fixed ones after a checkout.
 	set_tests_properties(ui.pictures.${board} PROPERTIES FIXTURES_REQUIRED ui_pictures_mtime)
+	# The text and hex viewer (apps/viewer) on the samples in test/ui/viewer ("{root}").
+	set(tname ui_viewer_${board})
+	add_executable(${tname} runner.c ${FW89_UI_SOURCES} ${sdk_srcs}
+		"${FW89_ROOT}/apps/viewer/viewer.c" "${FW89_ROOT}/apps/viewer/tv.c" ${ui_srcs_extra}
+		"${CMAKE_CURRENT_BINARY_DIR}/apps_table_viewer.c" "${gen}/ui_tokens.h")
+	add_dependencies(${tname} fw89_build_info_${board})
+	set_target_properties(${tname} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+	target_include_directories(${tname} PRIVATE ${dirs})
+	target_compile_definitions(${tname} PRIVATE _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE)
+	target_compile_options(${tname} PRIVATE -g -O1 ${UI_WARNINGS} ${UI_SANITIZE})
+	target_link_options(${tname} PRIVATE ${UI_SANITIZE})
+	target_link_libraries(${tname} PRIVATE ui_host_assets_${board} ui_host_lvgl ui_host_png
+		${ui_link})
+	add_test(NAME ui.viewer.${board} COMMAND ${tname} --walk "${FW89_ROOT}/test/ui/viewer.walk"
+		--root "${FW89_ROOT}" --out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix viewer-
+		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
 	# The video player (apps/video) on the clips in test/ui/videos ("{root}"), paused for still
 	# frames (its "cue" command).
 	set(vname ui_video_${board})
@@ -254,7 +271,7 @@ foreach(board el71 s75)
 	set_tests_properties(ui.walk.${board} ui.hello.${board} ui.idle.${board} ui.calls.${board}
 	                     ui.settings.${board} ui.cpu.${board} ui.browser.${board}
 	                     ui.browser_https.${board} ui.browser_clock.${board} ui.pictures.${board}
-	                     ui.j2me.${board}
+	                     ui.j2me.${board} ui.viewer.${board}
 		PROPERTIES ENVIRONMENT
 		"ASAN_OPTIONS=detect_leaks=0:exitcode=99;UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:exitcode=98")
 endforeach()

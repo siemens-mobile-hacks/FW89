@@ -293,8 +293,8 @@ state follow as mediad's and audiod's events arrive.
 | Id | Screen | Keys |
 |---|---|---|
 | `files` | Drives: Phone and Memory card with free space and a usage bar; "Not inserted" when the card is out | Centre opens |
-| `folder` | Folders first (accent folder icon, item count), then files (type icon: Play for videos; size), sorted by name with numbers in order. Shows Latin, Cyrillic and CJK names | Centre: open folder; play audio (the folder becomes the queue, Now playing opens in Music and Back returns here; a file the library hasn't indexed plays alone, its folder following it); run a `.jar` in Java (Back returns here); play a video in Video, by its extension or its first bytes (Back returns here); show a picture in Pictures, by its extension or its first bytes (Back returns here); other files: "No viewer in v1" toast. Left softkey: options. Back: up one level |
-| `file-options` | Play/Open, Copy, Move, Delete, Rename, Info, New folder (only New folder in an empty folder) | as options sheets |
+| `folder` | Folders first (accent folder icon, item count), then files (type icon: Play for videos; size), sorted by name with numbers in order. Shows Latin, Cyrillic and CJK names | Centre: open folder; play audio (the folder becomes the queue, Now playing opens in Music and Back returns here; a file the library hasn't indexed plays alone, its folder following it); run a `.jar` in Java (Back returns here); play a video in Video, by its extension or its first bytes (Back returns here); show a picture in Pictures, by its extension or its first bytes (Back returns here); other files open in the [Viewer](#viewer), as text or as hex rows (Back returns here). Left softkey: options. Back: up one level |
+| `file-options` | Play/Open, Open as text and Open as hex (files only, known types too: the [Viewer](#viewer)), Copy, Move, Delete, Rename, Info, New folder (only New folder in an empty folder) | as options sheets |
 | `copy-to` | Destination picker: path line, "Up one level", sub-folders only; at the top level the two drives | Centre/Right: open folder. Left: up. Left softkey: Copy here / Move here. Right softkey: Cancel |
 | `progress` | Progress dialog: file being copied, bar, "2 of 3", percent, bytes done/total | Right softkey: Cancel. Ends with a toast ("3 files copied") |
 | `delete` | Delete confirmation: name, size (and file count for folders), "This can't be undone." | Left softkey: Delete. Right softkey: Cancel |
@@ -384,6 +384,35 @@ menu): 3GP, MP4, M4V, MOV, AVI, FLV, MKV and WebM. The walk is `test/ui/video.wa
 | `video` | The picture between the bars on black, fitted and centred (letterboxed), the title the file's name (data). It plays on opening. While paused, scrubbing and for 3 s after a key, a band over the picture's bottom shows a progress bar and the time (`0:02/0:04`), with a pause sign when paused. Landscape: full screen, the picture turned a quarter clockwise and alone; the band, along the left edge, shows only while scrubbing and for 2 s after a seek, scrub, play or pause. A sound the player can't decode: the toast *No sound: MP2* (the codec), and the picture plays. A video that can't play: the empty state *Can't play the video* and why (*Video too large*, *Not enough memory*, *The file is damaged or not a video*, *This video's picture format isn't supported*, *Can't read the file*). The screen stays on while it plays (`fw89_app_keep_screen_on`); a call or leaving the app pauses it | Centre (the centre softkey: Play or Pause): play/pause; at the end, again from the start. Left/Right held: scrub back/forward (2 s steps, 5 s after 3 s, 10 s after 6 s), one seek at the release; pressed: the previous/next video in the folder (by name, wrapping). Up/Down and the volume keys: the volume (the HUD). `#` (released before it is held): landscape on/off. `5`: Info. Left softkey: Options. Right softkey, END held: back to Files |
 | `video+sheet` | Options: Rotate, Info | as options sheets |
 | `video-info` | Name, format (*3GP*), picture (*H.263, 176 × 144*, *shown at half size or less* when decoded smaller), frame rate, picture bit rate, sound (*AAC, 16 kHz, mono*; *None*; *Vorbis (not played)*), sound bit rate, duration, dropped frames (*3 of 120*), file size. Opening it pauses the video | scroll; Back |
+
+### Viewer
+
+The viewer Files opens a file of no known type in, and any file with *Open as text* or *Open as
+hex* in its options (`apps/viewer`, D79; not in the main menu). The walks are
+`test/ui/viewer.walk` (host) and `test/emu/viewer.walk` (emulator, EL71).
+
+| Id | Screen | Keys |
+|---|---|---|
+| `viewer` | The file's name as the title (data) and a pill with how far the screen reaches (`38%`). **Text:** the lines in the caption type, wrapped to the width at a space (a word longer than the line is cut), CR LF, LF, a lone CR and FF ending lines, tabs to stops four spaces apart; control characters and bytes that aren't the encoding show as `?`. **Hex:** rows of the offset (hex, 4 to 8 digits as the file's size needs, dimmed), the bytes (`46 57 38 39`) and the same bytes as characters (ASCII, `.` for the rest, secondary colour), in the caption's font with every character one cell wide (`FW89_TEXT_MONO`); the bytes per row are the most of 16, 8, 4, 2, 1 that fit: 4 on the EL71 and the S75. Empty states: *The file is empty*, *Can't open the file*, *Can't read the file* (the card was pulled) | Up/Down: a line (a row). Left/Right: a page. Left softkey: options. Right softkey, END held: back to Files |
+| `viewer+sheet` | Options, titled with the encoding the text is shown in (*Options · Windows-1251*): Show as hex (Show as text), Encoding, Go to start, Go to end, Go to offset | as options sheets |
+| `viewer+encoding` | Encoding: *Auto (UTF-8)* (what the file was found to be), UTF-8, Windows-1251, UTF-16 (little-endian unless the BOM says otherwise). Choosing one shows the file as text | as options sheets |
+| `editor` | Go to offset: the multi-tap editor; `1000` (decimal), `0x3e8` or `3e8` (hex: with `0x` or a letter a-f), `50%`; anything else keeps the editor open with *Type a number, 0x1F or 50%*. The line (row) with that byte comes to the top, or the last screen | as every editor |
+
+- **Text or hex:** from the first 4 KB. A BOM says UTF-8, UTF-16LE or UTF-16BE. Otherwise a NUL
+  byte means binary; text that is well-formed UTF-8 (a sequence cut by the 4 KB's end counts) is
+  UTF-8 when at most one byte in 64 is a control character other than tab, CR, LF and FF; text
+  that isn't UTF-8 is Windows-1251 when it has no such control character at all; the rest is
+  binary and opens as hex. UTF-16 without a BOM has NULs, so it shows as hex; Encoding › UTF-16
+  shows it.
+- **Big files:** only the lines on the screen are laid out, from an 8 KB window of the file read
+  as needed. Lines are found going back as well as forward from at most 4 KB away: text with no
+  line end for more than 2 KB is also cut at the first character boundary after every 2 KB of
+  the file (`apps/viewer/tv.h`, D79); other text only wraps. *Go to end* reads only the last few
+  KB. Switching text and hex or the encoding keeps the place (the line or row with the top's
+  byte).
+- **Memory:** about 11 KB of heap while it runs (the 8 KB window, the 1 KB width cache, the
+  lines on screen), the same for any file size, plus the LVGL objects of the lines on screen (a
+  label each; three per hex row).
 
 ### Java
 

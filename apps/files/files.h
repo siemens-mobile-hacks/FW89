@@ -129,7 +129,7 @@ extern const struct fw89_screen_def files_drives_def, files_folder_def;
 void files_push_folder(fw89_app *app, const char *path);
 /* A file's size, read the first time it is asked for. */
 uint64_t files_entry_size(const struct files_folder *d, struct files_entry *e);
-/* Opens a folder's entry: a folder, a song (in Music), or a toast for other files. */
+/* Opens a folder's entry: a folder, or a file in its app (the viewer for unknown types). */
 void files_open_entry(fw89_screen *s, unsigned row);
 /* Files changed: every folder is read again at its next build; the screen in front now. */
 void files_refresh(struct files *f);

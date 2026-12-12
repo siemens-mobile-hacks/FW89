@@ -1,0 +1,538 @@
+/* SPDX-License-Identifier: MIT */
+/*
+ * The viewer Files opens a file of no known type in (doc/ui/README.md, "Viewer"; D79): the file
+ * as text when its first 4 KB are text (UTF-8, UTF-16 with a BOM, Windows-1251), otherwise as hex
+ * rows. Only the lines on the screen are laid out, from a window of the file (tv.h), so a file of
+ * any size opens at once and takes the same memory.
+ */
+#include <errno.h>
+#include <fcntl.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <time.h>
+#include <unistd.h>
+
+#include <fw89/fw89.h>
+
+#include "tv.h"
+
+#define ROWS_MAX 40
+
+enum mode {
+	MODE_AUTO,
+	MODE_TEXT,
+	MODE_HEX,
+};
+
+/* The encodings the user can choose, in the menu's order. */
+enum choice {
+	CH_AUTO,
+	CH_UTF8,
+	CH_CP1251,
+	CH_UTF16,
+	CH_COUNT,
+};
+
+enum opt {
+	OPT_MODE,
+	OPT_ENCODING,
+	OPT_START,
+	OPT_END,
+	OPT_OFFSET,
+	OPT_COUNT,
+};
+
+struct viewer {
+	fw89_app *app;
+	fw89_screen *s;
+	char path[256];
+	int fd;
+	int err; /* opening or reading, a negative errno */
+	uint64_t size;
+	struct tv_win win;
+	struct tv_detect det;
+	uint8_t choice; /* enum choice */
+	bool hex;
+	struct tv_text text;
+	struct tv_hex hx;
+	/* What the screen shows: the first line's offset; snap: it is any offset, to be moved to the
+	   start of its line (or row) at the next build. */
+	uint64_t top;
+	bool snap;
+	unsigned rows;
+	uint64_t starts[ROWS_MAX + 1]; /* of the lines on screen; starts[rows]: past the last */
+	uint64_t last;                 /* the top of the last screen; valid while last_ok */
+	bool last_ok;
+	uint32_t took_ms; /* the last layout (a build or a scroll), for "fw89 viewer state" */
+	fw89_el el[ROWS_MAX][3];
+	char line[TV_LINE];
+};
+
+static struct viewer *viewer_of(fw89_app *app) {
+	return fw89_app_data(app);
+}
+
+static uint32_t now_ms(void) {
+	struct timespec ts;
+	clock_gettime(CLOCK_MONOTONIC, &ts);
+	return (uint32_t)(ts.tv_sec * 1000 + ts.tv_nsec / 1000000);
+}
+
+static const char *const enc_names[] = {
+        [TV_UTF8] = "UTF-8",
+        [TV_CP1251] = "Windows-1251",
+        [TV_UTF16LE] = "UTF-16LE",
+        [TV_UTF16BE] = "UTF-16BE",
+};
+
+static enum tv_enc enc_of(const struct viewer *v) {
+	switch (v->choice) {
+		case CH_UTF8:
+			return TV_UTF8;
+		case CH_CP1251:
+			return TV_CP1251;
+		case CH_UTF16:
+			return v->det.enc == TV_UTF16BE ? TV_UTF16BE : TV_UTF16LE;
+		default:
+			return (enum tv_enc)v->det.enc;
+	}
+}
+
+static int measure(void *ctx, const char *utf8, size_t len) {
+	(void)ctx;
+	return fw89_text_width(FW89_TEXT_CAPTION, utf8, len);
+}
+
+/* --- The file -------------------------------------------------------------------------------- */
+
+static void close_file(struct viewer *v) {
+	tv_win_close(&v->win);
+	if (v->fd >= 0)
+		close(v->fd);
+	v->fd = -1;
+}
+
+static void open_file(struct viewer *v, const char *path, enum mode mode) {
+	struct stat st;
+	close_file(v);
+	snprintf(v->path, sizeof(v->path), "%s", path);
+	v->err = 0;
+	v->size = 0;
+	v->choice = CH_AUTO;
+	v->top = 0;
+	v->snap = true;
+	v->last_ok = false;
+	v->det = (struct tv_detect){.text = true};
+	v->fd = open(path, O_RDONLY);
+	if (v->fd < 0 || fstat(v->fd, &st) != 0) {
+		v->err = -errno;
+		close_file(v);
+		return;
+	}
+	v->size = (uint64_t)st.st_size;
+	if (tv_win_open(&v->win, v->fd, v->size)) {
+		v->err = -ENOMEM;
+		close_file(v);
+		return;
+	}
+	size_t n = 0;
+	const uint8_t *sample = tv_win_at(&v->win, 0, TV_SAMPLE, &n);
+	if (!sample && v->win.err) {
+		v->err = v->win.err;
+		close_file(v);
+		return;
+	}
+	n = n < TV_SAMPLE ? n : TV_SAMPLE;
+	tv_detect(sample, n, v->size > n, &v->det);
+	v->hex = mode == MODE_HEX || (mode == MODE_AUTO && !v->det.text);
+}
+
+/* --- The screen ------------------------------------------------------------------------------ */
+
+static uint64_t hex_last(const struct viewer *v) {
+	uint64_t rows = (v->size + v->hx.bytes - 1) / v->hx.bytes;
+	return rows > v->rows ? (rows - v->rows) * v->hx.bytes : 0;
+}
+
+static uint64_t last_top(struct viewer *v) {
+	if (!v->last_ok) {
+		v->last = v->hex ? hex_last(v) : tv_back(&v->text, v->size, v->rows);
+		v->last_ok = true;
+	}
+	return v->last;
+}
+
+/* Moves top to the start of its line or row, no further than the last screen's. */
+static void snap_top(struct viewer *v) {
+	uint64_t last = last_top(v);
+	if (v->hex)
+		v->top -= v->top % v->hx.bytes;
+	else
+		v->top = tv_line_of(&v->text, v->top);
+	if (v->top > last)
+		v->top = last;
+	v->snap = false;
+}
+
+static void set_pill(struct viewer *v) {
+	char pill[8];
+	uint64_t shown = v->starts[v->rows];
+	unsigned pct = v->size ? (unsigned)((shown >= v->size ? v->size : shown) * 100 / v->size) : 100;
+	snprintf(pill, sizeof(pill), "%u%%", pct);
+	fw89_title_pill(v->s, pill);
+}
+
+/* Lays out the lines from top and puts them in the elements; false after a read error. */
+static bool render(struct viewer *v) {
+	uint64_t p = v->top;
+	for (unsigned r = 0; r < v->rows; r++) {
+		v->starts[r] = p;
+		if (v->hex) {
+			char offs[17], hex[49], chars[18];
+			size_t got = 0;
+			const uint8_t *b = p < v->size ? tv_win_at(&v->win, p, v->hx.bytes, &got) : NULL;
+			if (b) {
+				tv_hex_row(&v->hx, p, b, got < v->hx.bytes ? got : v->hx.bytes, offs, hex, chars);
+				p += got < v->hx.bytes ? got : v->hx.bytes;
+			} else {
+				offs[0] = hex[0] = chars[0] = '\0';
+			}
+			fw89_el_set_text(v->s, v->el[r][0], offs);
+			fw89_el_set_text(v->s, v->el[r][1], hex);
+			fw89_el_set_text(v->s, v->el[r][2], chars);
+		} else {
+			v->line[0] = '\0';
+			if (p < v->size)
+				p = tv_line(&v->text, p, v->line);
+			fw89_el_set_text(v->s, v->el[r][0], v->line);
+		}
+	}
+	v->starts[v->rows] = p;
+	if (v->win.err) {
+		v->err = v->win.err;
+		return false;
+	}
+	set_pill(v);
+	return true;
+}
+
+static void view_build(fw89_screen *s) {
+	struct viewer *v = viewer_of(fw89_screen_app(s));
+	fw89_title_data(s, fw89_path_name(v->path));
+	if (v->err) {
+		fw89_empty(s, FW89_ICON_FILE, fw89_tr(v->fd < 0 ? "viewer.cant_open" : "viewer.cant_read"),
+		        NULL);
+		fw89_softkeys(s, NULL, FW89_ICON_NONE, fw89_tr("ui.back"));
+		return;
+	}
+	if (!v->size) {
+		fw89_empty(s, FW89_ICON_FILE_TEXT, fw89_tr("viewer.empty"), NULL);
+		fw89_softkeys(s, NULL, FW89_ICON_NONE, fw89_tr("ui.back"));
+		return;
+	}
+	size_t got;
+	if (!tv_win_at(&v->win, v->top < v->size ? v->top : 0, 1, &got)) {
+		v->err = v->win.err ? v->win.err : -EIO;
+		view_build(s);
+		return;
+	}
+	uint32_t t0 = now_ms();
+	int style = v->hex ? FW89_TEXT_MONO : FW89_TEXT_CAPTION, w, h;
+	fw89_el root = fw89_panel(s, FW89_GAP_0);
+	fw89_panel_area(s, &w, &h);
+	unsigned rows = (unsigned)(h / fw89_text_line(style));
+	v->rows = rows < 1 ? 1 : rows > ROWS_MAX ? ROWS_MAX : rows;
+	if (v->hex) {
+		int cell = fw89_text_width(FW89_TEXT_MONO, "0", 1);
+		tv_hex_layout(&v->hx, v->size, (unsigned)(w / (cell > 0 ? cell : 1)));
+	} else {
+		/* A pixel to spare: a label applies kerning, the layout adds single glyphs. */
+		tv_text_init(&v->text, &v->win, enc_of(v), w - 1, measure, v);
+	}
+	v->last_ok = false;
+	if (v->snap)
+		snap_top(v);
+	for (unsigned r = 0; r < v->rows; r++) {
+		if (v->hex) {
+			fw89_el row = fw89_el_box(s, root, FW89_EL_ROW | FW89_EL_FILL, FW89_GAP_0);
+			v->el[r][0] = fw89_el_text(s, row, 0, style, FW89_C_TEXT3, "");
+			v->el[r][1] = fw89_el_text(s, row, 0, style, FW89_C_TEXT, "");
+			v->el[r][2] = fw89_el_text(s, row, 0, style, FW89_C_TEXT2, "");
+		} else {
+			v->el[r][0] = fw89_el_text(s, root, 0, style, FW89_C_TEXT, "");
+		}
+	}
+	fw89_softkeys(s, fw89_tr("ui.options"), FW89_ICON_NONE, fw89_tr("ui.back"));
+	render(v);
+	v->took_ms = now_ms() - t0;
+}
+
+static void scroll(struct viewer *v, int role) {
+	uint32_t t0 = now_ms();
+	uint64_t top = v->top, last = last_top(v);
+	switch (role) {
+		case FW89_ROLE_DOWN:
+			if (top < last)
+				top = v->starts[1];
+			break;
+		case FW89_ROLE_RIGHT:
+			top = v->starts[v->rows] < last ? v->starts[v->rows] : last;
+			break;
+		case FW89_ROLE_UP:
+			if (v->hex)
+				top = top >= v->hx.bytes ? top - v->hx.bytes : 0;
+			else
+				top = tv_back(&v->text, top, 1);
+			break;
+		default:
+			if (v->hex)
+				top = top >= (uint64_t)v->rows * v->hx.bytes ? top - (uint64_t)v->rows * v->hx.bytes
+				                                             : 0;
+			else
+				top = tv_back(&v->text, top, v->rows);
+			break;
+	}
+	if (top == v->top)
+		return;
+	v->top = top;
+	if (!render(v))
+		fw89_screen_rebuild(v->s);
+	v->took_ms = now_ms() - t0;
+}
+
+/* --- Options --------------------------------------------------------------------------------- */
+
+static void encoding_label(const struct viewer *v, unsigned choice, char *buf, size_t len) {
+	if (choice == CH_AUTO)
+		snprintf(buf, len, "%s (%s)", fw89_tr("viewer.auto"),
+		        v->det.text ? enc_names[v->det.enc] : enc_names[TV_UTF8]);
+	else if (choice == CH_UTF16)
+		snprintf(buf, len, "UTF-16");
+	else
+		snprintf(buf, len, "%s", enc_names[choice == CH_UTF8 ? TV_UTF8 : TV_CP1251]);
+}
+
+static void encoding_chosen(fw89_screen *s, int index) {
+	struct viewer *v = viewer_of(fw89_screen_app(s));
+	if (index < 0 || index >= CH_COUNT)
+		return;
+	v->choice = (uint8_t)index;
+	v->hex = false;
+	v->snap = true;
+	fw89_screen_rebuild(s);
+}
+
+/* "1234", "0x4d2" or "4d2" (hex digits), "50%". */
+static bool parse_offset(const struct viewer *v, const char *text, uint64_t *off) {
+	const char *p = text;
+	uint64_t n = 0;
+	bool hex = false, any = false;
+	while (*p == ' ')
+		p++;
+	if (p[0] == '0' && (p[1] == 'x' || p[1] == 'X')) {
+		hex = true;
+		p += 2;
+	}
+	for (const char *q = p; *q && *q != '%' && *q != ' '; q++)
+		if ((*q >= 'a' && *q <= 'f') || (*q >= 'A' && *q <= 'F'))
+			hex = true;
+	for (; *p && *p != '%' && *p != ' '; p++) {
+		int d = *p >= '0' && *p <= '9'   ? *p - '0'
+		        : *p >= 'a' && *p <= 'f' ? *p - 'a' + 10
+		        : *p >= 'A' && *p <= 'F' ? *p - 'A' + 10
+		                                 : -1;
+		if (d < 0 || d >= (hex ? 16 : 10) || n > (UINT64_MAX >> 4))
+			return false;
+		n = n * (hex ? 16 : 10) + (uint64_t)d;
+		any = true;
+	}
+	if (*p == '%') {
+		if (hex || n > 100)
+			return false;
+		n = v->size * n / 100;
+		p++;
+	}
+	while (*p == ' ')
+		p++;
+	*off = n;
+	return any && !*p;
+}
+
+static bool offset_done(fw89_screen *s, const char *text, const char **why) {
+	struct viewer *v = fw89_screen_ctx(s);
+	uint64_t off;
+	if (!parse_offset(v, text, &off)) {
+		*why = fw89_tr("viewer.bad_offset");
+		return false;
+	}
+	v->top = off < v->size ? off : v->size - 1;
+	v->snap = true;
+	return true;
+}
+
+static void option_chosen(fw89_screen *s, int index) {
+	struct viewer *v = viewer_of(fw89_screen_app(s));
+	switch (index) {
+		case OPT_MODE:
+			v->hex = !v->hex;
+			v->snap = true;
+			fw89_screen_rebuild(s);
+			break;
+		case OPT_ENCODING: {
+			char labels[CH_COUNT][40];
+			const char *items[CH_COUNT];
+			for (unsigned i = 0; i < CH_COUNT; i++) {
+				encoding_label(v, i, labels[i], sizeof(labels[i]));
+				items[i] = labels[i];
+			}
+			fw89_sheet(s, fw89_tr("viewer.encoding"), items, CH_COUNT, v->choice, encoding_chosen);
+			break;
+		}
+		case OPT_START:
+			v->top = 0;
+			v->snap = true;
+			fw89_screen_rebuild(s);
+			break;
+		case OPT_END:
+			v->top = v->size;
+			v->snap = true;
+			fw89_screen_rebuild(s);
+			break;
+		case OPT_OFFSET: {
+			struct fw89_editor_def def = {.title = fw89_tr("viewer.go_offset"),
+			        .text = "",
+			        .ext = "",
+			        .max = 20,
+			        .done = offset_done};
+			fw89_editor_push(v->app, &def, v);
+			break;
+		}
+		default:
+			break;
+	}
+}
+
+/* The sheet's title names the encoding the text is shown in: "Options · UTF-8". */
+static void options(struct viewer *v) {
+	char title[64];
+	const char *items[OPT_COUNT];
+	if (v->hex)
+		snprintf(title, sizeof(title), "%s", fw89_tr("ui.options"));
+	else
+		snprintf(title, sizeof(title), "%s · %s", fw89_tr("ui.options"), enc_names[enc_of(v)]);
+	items[OPT_MODE] = fw89_tr(v->hex ? "viewer.show_text" : "viewer.show_hex");
+	items[OPT_ENCODING] = fw89_tr("viewer.encoding");
+	items[OPT_START] = fw89_tr("viewer.go_start");
+	items[OPT_END] = fw89_tr("viewer.go_end");
+	items[OPT_OFFSET] = fw89_tr("viewer.go_offset");
+	fw89_sheet(v->s, title, items, OPT_COUNT, 0, option_chosen);
+}
+
+static bool view_key(fw89_screen *s, const struct fw89_key *k) {
+	struct viewer *v = viewer_of(fw89_screen_app(s));
+	if (k->type != FW89_KEY_PRESS && k->type != FW89_KEY_REPEAT)
+		return false;
+	if (v->err || !v->size)
+		return false;
+	switch (k->role) {
+		case FW89_ROLE_SOFT_LEFT:
+			if (k->type == FW89_KEY_PRESS)
+				options(v);
+			return true;
+		case FW89_ROLE_UP:
+		case FW89_ROLE_DOWN:
+		case FW89_ROLE_LEFT:
+		case FW89_ROLE_RIGHT:
+			scroll(v, k->role);
+			return true;
+		default:
+			return false;
+	}
+}
+
+static const char *view_where(fw89_screen *s) {
+	return fw89_path_name(viewer_of(fw89_screen_app(s))->path);
+}
+
+static void view_destroy(fw89_screen *s) {
+	struct viewer *v = viewer_of(fw89_screen_app(s));
+	if (v->s == s)
+		v->s = NULL;
+}
+
+static const struct fw89_screen_def view_def = {.id = "viewer",
+        .build = view_build,
+        .key = view_key,
+        .destroy = view_destroy,
+        .where = view_where};
+
+/* --- The app --------------------------------------------------------------------------------- */
+
+static int viewer_create(fw89_app *app) {
+	struct viewer *v = calloc(1, sizeof(*v));
+	if (!v)
+		return -ENOMEM;
+	v->app = app;
+	v->fd = -1;
+	v->err = -ENOENT;
+	fw89_app_set_data(app, v);
+	v->s = fw89_screen_push(app, &view_def, NULL);
+	return v->s ? 0 : -ENOMEM;
+}
+
+/* PATH, "text:PATH" or "hex:PATH". */
+static void viewer_open(fw89_app *app, const char *arg) {
+	struct viewer *v = viewer_of(app);
+	enum mode mode = MODE_AUTO;
+	if (!arg || !v->s)
+		return;
+	if (!strncmp(arg, "text:", 5)) {
+		mode = MODE_TEXT;
+		arg += 5;
+	} else if (!strncmp(arg, "hex:", 4)) {
+		mode = MODE_HEX;
+		arg += 4;
+	}
+	if (arg[0] != '/')
+		return;
+	open_file(v, arg, mode);
+	fw89_screen_rebuild(v->s);
+}
+
+static void viewer_destroy(fw89_app *app) {
+	struct viewer *v = viewer_of(app);
+	if (!v)
+		return;
+	close_file(v);
+	free(v);
+}
+
+/* fw89 viewer open [text:|hex:]PATH: as Files opens it; fw89 viewer state: what it shows. */
+static int viewer_command(fw89_app *app, int argc, char *argv[]) {
+	struct viewer *v = viewer_of(app);
+	if (argc == 2 && !strcmp(argv[0], "open")) {
+		viewer_open(app, argv[1]);
+		return 0;
+	}
+	if (argc == 1 && !strcmp(argv[0], "state")) {
+		printf("viewer: %s %s %s detected %s size %llu top %llu rows %u bytes %u err %d ms %u\n",
+		        fw89_path_name(v->path), v->hex ? "hex" : "text", enc_names[enc_of(v)],
+		        v->det.text ? "text" : "binary", (unsigned long long)v->size,
+		        (unsigned long long)v->top, v->rows, v->hex ? v->hx.bytes : 0, v->err,
+		        (unsigned)v->took_ms);
+		return 0;
+	}
+	return -1;
+}
+
+const struct fw89_app_def fw89_app_viewer = {.id = "viewer",
+        .name = "viewer.name",
+        .status = "viewer.status",
+        .icon = FW89_ICON_FILE_TEXT,
+        .create = viewer_create,
+        .destroy = viewer_destroy,
+        .open = viewer_open,
+        .menu_hidden = true,
+        .command = viewer_command};

@@ -667,6 +667,8 @@ static void edit(fw89_screen *s, struct files_entry *e) {
 
 enum {
 	OPT_OPEN,
+	OPT_TEXT,
+	OPT_HEX,
 	OPT_COPY,
 	OPT_MOVE,
 	OPT_DELETE,
@@ -675,6 +677,15 @@ enum {
 	OPT_NEW,
 	OPT_COUNT
 };
+
+/* The sheet's options for e: Open as text and as hex only for files. */
+static unsigned option_list(const struct files_entry *e, uint8_t ops[OPT_COUNT]) {
+	unsigned n = 0;
+	for (unsigned i = 0; i < OPT_COUNT; i++)
+		if (!e->dir || (i != OPT_TEXT && i != OPT_HEX))
+			ops[n++] = (uint8_t)i;
+	return n;
+}
 
 static void option_chosen(fw89_screen *s, int index) {
 	struct files_folder *d = folder_of(s);
@@ -687,10 +698,21 @@ static void option_chosen(fw89_screen *s, int index) {
 		return;
 	}
 	entry_path(path, sizeof(path), d, e->name);
-	switch (index) {
+	uint8_t ops[OPT_COUNT];
+	if ((unsigned)index >= option_list(e, ops))
+		return;
+	switch (ops[index]) {
 		case OPT_OPEN:
 			files_open_entry(s, fw89_list_focus(s));
 			break;
+		case OPT_TEXT:
+		case OPT_HEX: {
+			/* Any file in the viewer (apps/viewer), as text or hex rows; Back returns here. */
+			char arg[FOP_PATH_MAX + 8];
+			snprintf(arg, sizeof(arg), "%s:%s", ops[index] == OPT_TEXT ? "text" : "hex", path);
+			fw89_app_start("viewer", arg);
+			break;
+		}
 		case OPT_COPY:
 		case OPT_MOVE:
 			files_push_picker(s, index == OPT_COPY ? FOP_COPY : FOP_MOVE, path, e->dir);
@@ -711,8 +733,9 @@ static void option_chosen(fw89_screen *s, int index) {
 }
 
 void files_options(fw89_screen *s) {
-	static const char *const keys[OPT_COUNT] = {NULL, "files.copy", "files.move", "files.delete",
-	        "files.rename", "files.info", "files.new_folder"};
+	static const char *const keys[OPT_COUNT] = {NULL, "files.open_text", "files.open_hex",
+	        "files.copy", "files.move", "files.delete", "files.rename", "files.info",
+	        "files.new_folder"};
 	struct files_folder *d = folder_of(s);
 	struct files_entry *e = focused(s);
 	const char *items[OPT_COUNT];
@@ -721,10 +744,12 @@ void files_options(fw89_screen *s) {
 		fw89_sheet(s, fw89_tr("ui.options"), items, 1, 0, option_chosen);
 		return;
 	}
-	items[0] = fw89_tr(!e->dir && files_is_audio(e->name) ? "files.play" : "files.open");
-	for (unsigned i = 1; i < OPT_COUNT; i++)
-		items[i] = fw89_tr(keys[i]);
-	fw89_sheet(s, fw89_tr("ui.options"), items, OPT_COUNT, 0, option_chosen);
+	uint8_t ops[OPT_COUNT];
+	unsigned n = option_list(e, ops);
+	const char *open = !e->dir && files_is_audio(e->name) ? "files.play" : "files.open";
+	for (unsigned i = 0; i < n; i++)
+		items[i] = fw89_tr(ops[i] == OPT_OPEN ? open : keys[ops[i]]);
+	fw89_sheet(s, fw89_tr("ui.options"), items, n, 0, option_chosen);
 }
 
 /* --- Info ----------------------------------------------------------------------------------- */

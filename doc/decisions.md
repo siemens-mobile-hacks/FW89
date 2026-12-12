@@ -2305,3 +2305,37 @@ with the stock firmware; the stock's drawing is native and most of the gap
   the native refuses.
 - **Not taken now:** Jazelle (needs an upward Java stack and the phone to test, the emulator
   has none: emu-gaps/2026-12-11-no-jazelle.md) and the dynamic compiler.
+
+## D79. The text and hex viewer: files of no known type, laid out a screen at a time
+
+*Owner, 2026-12-11: "For files that are unknown type implement a viewer that tries to read them
+as text, but if text parsing fails, falls back to hex with text on the side".* The screens:
+[ui/README.md](ui/README.md), "Viewer".
+
+- **Decision: one app, `apps/viewer`, that Files opens for every file no other app takes** (the
+  "No viewer in v1" toast is gone), and for any file with *Open as text* or *Open as hex* in
+  Files' options. Known types keep their apps.
+- **Text or hex from the first 4 KB:** a BOM (UTF-8, UTF-16LE, UTF-16BE) decides; then a NUL
+  means binary; well-formed UTF-8 (a sequence cut by the sample's end counts) is UTF-8 with at
+  most one control byte in 64 (other than tab, CR, LF, FF); anything else is Windows-1251 only
+  with no control byte at all, since Russian files are the common 8-bit text on these phones.
+  The rest opens as hex. The encoding can be changed by hand (Auto, UTF-8, Windows-1251,
+  UTF-16); the options sheet's title names the one in use.
+- **Never the whole file:** the viewer keeps an 8 KB window of the file and lays out only the
+  lines on the screen. To find lines going back without reading from the start, a line never
+  runs past an *active anchor*: anchors are the first character boundary at or after every 2 KB
+  of the file, and one is active when the 2 KB before it hold no line end. A line start is then
+  always found from at most 4 KB before it, and the lines come out the same going back as going
+  forward (test/host/apps/test_tv.c checks this on every encoding, past anchors, and that short
+  lines are never cut). The price: text with no line end for more than 2 KB (a one-line JSON, a
+  book with a paragraph per line) is cut every 2 KB besides its wraps. Memory: about 11 KB of
+  heap for any file size. Measured on the EL71 in the emulator (debug image): a 6.2 MB log
+  opens in 70 ms, a page takes 20-30 ms, *Go to end* 50 ms.
+- **Hex rows** are the offset, the bytes and their ASCII, in `FW89_TEXT_MONO`, the caption's
+  font with every glyph centred in a cell as wide as its `0` (no new font). The bytes per row are
+  the most of 16, 8, 4, 2, 1 that fit: 4 on both phones. Eight on the EL71 would need cells of
+  5.7 px at most; the caption's `0` is 7 px (Noto Sans 13 px).
+- **SDK 0.29:** `FW89_TEXT_MONO`, `fw89_text_width`, `fw89_text_line`, `fw89_panel_area`, and
+  `fw89_title_pill` outside build changes the pill in place.
+- **Flash:** about 10 KB (the app 8.7 KB in the EL71 debug image, the UI's additions and the
+  strings).

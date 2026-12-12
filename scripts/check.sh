@@ -161,6 +161,10 @@ emu_tests() {
 	# (a Siemens camera's layout, Exif orientation, 12 MP baseline, progressive, the preview of a
 	# progressive one too large) with their decode times and peak heap
 	emu_test pictures 'el71 s75' '^(pictures_test|FAIL|PASS)' test/emu/pictures_test.py --no-build
+	# D79 viewer: test/emu/viewer.walk against test/emu/el71/goldens/viewer-*.png, opened from
+	# Files on a card: a 6 MiB log paged and jumped to its end, Windows-1251 found by itself, a
+	# binary file in hex rows, Files' Open as hex; the layouts' times on the phone's clock
+	emu_test viewer el71 '^(viewer_test|FAIL|PASS)' test/emu/viewer_test.py --no-build
 	# D77 video: the player on a card's clips, the sound in the WAV capture: the A/V offset within
 	# 100 ms, beeps 1000 ms apart, pause, seek, the end, frames dropped on a heavy clip while its
 	# tone plays without a gap; 640 x 480 and 1024 x 576 H.264 clips open and play, a

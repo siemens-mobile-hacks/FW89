@@ -1,0 +1,65 @@
+# SPDX-License-Identifier: MIT
+#
+# The text and hex viewer (apps/viewer) on the samples of test/ui/viewer (make.py): the host
+# golden test (ctest ui.viewer.<board>, "{root}" the source tree) opens them as Files does, with
+# the app's console command "ui viewer open [text:|hex:]PATH"; test/emu/viewer_test.py opens
+# them from Files on the card.
+cfg noanim=1 hold=1 clock=14:41 date=2026-12-06 lang=en theme=dark
+status batt=76 card=1 play=none charging=0 locked=0
+expect home
+ui viewer open {root}/test/ui/viewer/readme.txt
+expect viewer/viewer
+shot text                                          # UTF-8: wrapped, a tab, Cyrillic
+key down                                           # a line down
+key down
+shot text-lines
+key right                                          # a page down
+shot text-page
+key left                                           # a page up, a line up: the start again
+key up
+key up
+shot text-top
+key soft_left                                      # Options: the encoding found
+expect viewer/viewer+sheet
+shot options
+key down
+key center                                         # the encodings
+shot encodings
+key soft_right
+key soft_left
+key down
+key down
+key down
+key center                                         # Go to end
+shot text-end
+key soft_left
+key up
+key center                                         # Go to offset: the editor
+key hash:long                                      # 123
+type 1000
+shot offset-editor
+key soft_left                                      # Done: the line with byte 1000 on top
+expect viewer/viewer
+shot text-offset
+ui viewer open {root}/test/ui/viewer/cp1251.txt
+shot cp1251                                        # Windows-1251, found by itself
+ui viewer open {root}/test/ui/viewer/utf16.txt
+shot utf16                                         # UTF-16LE by its BOM
+ui viewer open {root}/test/ui/viewer/data.dat
+shot hex                                           # binary: offset, bytes, characters
+key right
+shot hex-page
+key soft_left
+key center                                         # Show as text
+shot hex-as-text
+ui viewer open text:{root}/test/ui/viewer/readme.txt
+key soft_left
+key center                                         # Show as hex
+shot text-as-hex
+cfg lang=ru
+ui viewer open {root}/test/ui/viewer/cp1251.txt
+key soft_left
+shot options-ru
+key soft_right
+key soft_right                                     # Back: the app closes
+expect home

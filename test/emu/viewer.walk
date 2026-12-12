@@ -1,0 +1,59 @@
+# SPDX-License-Identifier: MIT
+# The text and hex viewer opened from Files (test/emu/viewer_test.py, which does the "@" lines).
+# The card: Text/ with big.log (6 MiB, made by viewer_test.py) and test/ui/viewer's samples:
+# cp1251.txt, data.dat, readme.txt, utf16.txt.
+cfg noanim=1 hold=1 clock=14:41 date=2026-12-07 lang=en theme=dark
+status batt=100 charging=0
+key center
+key 4
+expect files/drives
+key down
+key center                      # the card: Text
+key center                      # Text
+expect files/folder
+key center                      # big.log: no app of its own, so the viewer
+expect viewer/viewer
+@state big.log text UTF-8 detected text
+shot big
+key right
+key right                       # two pages on
+@state err 0
+shot big-page
+key soft_left
+key down
+key down
+key down
+key center                      # Go to end: from the last 4 KB only
+expect viewer/viewer
+@state err 0
+shot big-end
+key up
+shot big-end-up
+@heap
+key soft_right                  # Back to the folder
+expect files/folder
+key down
+key center                      # cp1251.txt: Windows-1251 by itself
+expect viewer/viewer
+@state cp1251.txt text Windows-1251 detected text
+shot cp1251
+key soft_right
+key down
+key center                      # data.dat: binary, so hex rows
+expect viewer/viewer
+@state data.dat hex UTF-8 detected binary
+shot hex
+key right
+shot hex-page
+key soft_right
+key down                        # readme.txt
+key soft_left                   # Files' options: Open as hex
+key down
+key down
+key center
+expect viewer/viewer
+@state readme.txt hex UTF-8 detected text
+shot readme-hex
+key soft_right
+expect files/folder
+key soft_right
