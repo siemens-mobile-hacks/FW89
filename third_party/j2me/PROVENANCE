@@ -71,7 +71,7 @@ Local changes (patches/, applied to the copy with git apply):
                                                code: an upward stack, BXJ dispatch, the
                                                table's special entries name FW89's
                                                handlers (hal/src/jazelle), I-cache flushes
-                                               (doc/java.md "Jazelle", D81)
+                                               (doc/java.md "Jazelle", D82)
            The build also needs a prebuilt preverify under cldc/build/share/bin/linux_i386/
            (the copy gets FW89's own build of preverifier/ instead of the shipped binary).
 

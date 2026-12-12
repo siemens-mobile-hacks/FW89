@@ -983,7 +983,9 @@ the data aborts the stock jars showed.
 `tools/java/build_midlets.py` builds FW89's test jars (`test/java/*.jar`; `--check` compares)
 with the host's javac. Console: `fw89 java run JAR MAIN`, `stop` (`java: stop <ms> ms`, how
 long javad took to answer), `status`, `output`, `jazelle probe` and `jazelle run [HEX...]`
-(the Jazelle registers, and bytecodes through BXJ: [java.md](java.md) "Jazelle"), and
+(the Jazelle registers, and bytecodes through BXJ), `jazelle tests`, `scan [all]`,
+`preempt [je|cv|code]` and `selftest` (the back end's experiments and handlers), `jazelle
+on|off|status` (the back end for the next runs: [java.md](java.md) "Jazelle"), and
 `fw89 j2me list`, `fw89 j2me run JAR` (the Java app comes to the front with the MIDlet). The
 host tests are `python3 test/host/java/test_midp.py` and ctest `java.test_javad`.
 

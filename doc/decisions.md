@@ -2485,6 +2485,7 @@ anywhere in free memory, and Jazelle kept as a probe until the phone's results a
   platform/jazelle.h, internal): it reads the Jazelle registers and runs bytecodes through
   `BXJ` with every exit back to the console. A back end (java.md "Jazelle": phoneME's
   `ENABLE_JAZELLE` path, whose ARM code is not open) waits for the owner's results on the phone.
+  **Amended by D82:** the probe ran bytecode on the S75; the back end exists, off by default.
 - **Not taken:** the VM's product build (no speed; it loses the trace file and the VM's
   messages), interpreter placement in SRAM/TCM and EBU timing (the compiler makes the
   interpreter matter less, and the emulator's memory model can't judge them:
@@ -2518,3 +2519,37 @@ ahead; proposed, for the owner to confirm.
 - **Not taken:** mipmaps (`getProperties` says none; `FILTER_BASE_LEVEL` and the levels'
   filters fall back to the base level), antialiasing and dithering (hints ignored, as the
   specification allows), a second rasteriser for 16-bit targets.
+
+## D82. Java: a Jazelle DBX back end for the interpreter, off until the phone has run it
+
+*Jazelle back end task, 2026-12-11*, after D80 and the owner's probe on the S75
+([hw/stock-java.md](hw/stock-java.md) fact 15); the design is in [java.md](java.md) "Jazelle".
+
+- **Decision: phoneME's interpreter is built as one Jazelle can run** (patch 0014,
+  `ENABLE_FW89_JAZELLE`): an upward Java stack, the 1 KiB-aligned padded dispatch table, `BXJ`
+  dispatch, operands in Java order, no TOS caching, I-cache flushes after bytecode rewrites
+  and heap compaction. With JMCR.JE clear `BXJ` is the old dispatch, so the same image runs
+  with and without Jazelle, and in the emulator. The compiler stays on and keeps the hot code.
+- **Frames stay the interpreter's:** Jazelle only runs bytecodes that touch the operand
+  stack, locals and arrays; every invoke, return, field access and anything that can reach
+  the VM's C++ is a software handler entered with the stack in memory. Nothing walks a frame
+  the hardware made, so GC, exceptions and the compiler are unchanged.
+- **FW89's own handlers** (hal/src/jazelle, hal/jazelle_vm.h) at table + 0x400: null and
+  bounds to phoneME's throwers, the stock's configuration on a configuration-invalid call, JE
+  clear continues in software, the rest is the VM's fatal error. Each puts the hardware's
+  cached stack into memory the stock's way first.
+- **Nothing masks interrupts while `BXJ` runs.** NuttX's exception return restores the J bit.
+  The VM's tick clears JE so that its thread leaves Jazelle and sees the tick at the next
+  branch; the slice loop sets it again. One Jazelle user, CP14 untouched by NuttX: the
+  configuration stays valid across thread switches, + 0x410 answers if not.
+- **Off by default:** `/data/java/jazelle` turns it on for the next runs, `/data/java/nojazelle`
+  off whatever else; `fw89 java jazelle on|off|status` on the debug console. The default
+  changes only after the owner's phone results (tmp/NEXT-java-jazelle2.txt in the task's
+  worktree): the experiments (`fw89 java jazelle tests|scan|preempt|selftest`) and bench.jar
+  and JBenchmark with it on and off.
+- **Costs:** the interpreter without TOS caching (measured in java.md "Jazelle", Costs), the
+  image 14.6 KiB smaller.
+- **Not taken:** compiled code under Jazelle (the compiler's code is ARM; nothing to gain),
+  Jazelle for the cross ROM generator (its C interpreter cannot run an upward stack, and the
+  ROM holds no compiled code), the c4 words of the stock's configuration (unknown meaning;
+  the probe ran without them).

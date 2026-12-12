@@ -38,6 +38,8 @@ Ghidra program /es89/EL71; no stock code is copied. Addresses are flash addresse
 | 11 | **JBenchmark 1.0.3 on the stock S75 in the emulator** (S75v40 copy with the jar put into FFS_0 `/Games/Arcade` by `sieffsimg`; Menu, Games, Arcade, JBenchmark): **default mode 3450 and 3451** (Text 1008, 2D Shapes 758, 3D Shapes 599, Fill Rate 457, Animation 628); **memory timing (`PMB887X_MEMORY_TIMING=1`) 2223** (756, 522, 258, 119, 568). The owner's phone scores 2500 (with Jazelle, fact 5). FW89 in the emulator's default mode: 1746-1769 (902, 100, 187, 250, 321; doc/java.md). | s75 | emulator runs 2026-12-11, screenshots in tmp/ (not committed) | verified (emulated) |
 | 12 | **The stock S75 runs JBenchmark at 104 MHz:** from the launch to the results (about 75 s), CGU_CON1 is written only with 0x00220002 (AHB on the PLL, 104 MHz; 35 times) and 0x00020002 (the 6.5 MHz idle; 31 times), never PHASE2 (0x0042xxxx, 208 MHz). As the S68 (clocks.md fact 22). The EL71's clock under Java was not measured. | s75 | `emu.py start --device siemens-s75 --trace-io CGU --trace-time`, 2026-12-11 | verified (emulated) |
 | 13 | **Graphics:** the MIDP classes are ROMized with the VM (names such as `fillRect` A03A20AA, `drawImage` A03A6942, `drawRGB` A03965F6, `flushGraphics` A039E712 in the ROM image); how a frame reaches the display (native blits, RGB565 conversion, DMA) was not traced. The scores of fact 11 show the stock's drawing far faster than FW89's per clock. | el71 | string scan | partly verified |
+| 14 | **Local 0 in software:** the stock's software `iload_0` (EL71 A0A9153C) loads local 0 from `[r7]`, and its `istore_0` (A0A91838) stores to `[r7]` only, neither reads nor writes `r4` (Jazelle's copy of local 0), and both end in the `bxj` dispatch. So the hardware must take local 0 from memory when it enters Jazelle state, or the stock would run stale values after a software `istore_0`. | el71 | disassembly A0A9153C, A0A91838 | inference (static); `fw89 java jazelle tests` r4-load/r4-trip check it |
+| 15 | **The S75's Jazelle answers FW89's probe** (FW89 2e4b099b, `fw89 java jazelle probe/run`, the owner's phone): JIDR **0x64100004**; JMCR 0x38000001 written and read back; `iload_0, iconst_3, iadd, impdep1` with local 0 = 0x10 ran in hardware and came back at the software handler of impdep1 (offset 3) with r0 = 0x13 and 0x13 flushed to memory (one stack word, r6 = base + 4), after one configuration-invalid call answered with fact 5's writes (no c4 words). The next run found **JOSCR = 0x00000002** (CV still set) and needed no configuration call. | s75 | JIDR: the owner's log (s75-jazelle.log line 72, not in the tree); the runs: the owner's report of 2026-12-11 | verified (hardware) |
 
 ## What this means for FW89
 
@@ -56,11 +58,14 @@ Ranked by how much of the JBenchmark gap each explains (emulator, default mode):
 A FW89 Jazelle back end would need: the VM's Java stack to grow up (phoneME's grows down,
 fact 2), a 1 KiB-aligned handler table with the special handlers of fact 4, JMCR, c3 (phoneME's
 array layout matches c3 = 0x1200) and a JOSCR.CV policy, I-cache flushes after bytecode
-rewrites (fact 9), and hardware to test on (fact 10).
+rewrites (fact 9), and hardware to test on (fact 10). It exists now, off by default
+(../java.md "Jazelle", D82).
 
 ## Not established
 
 - The meaning of JMCR bits 27-29, of the c0 write and of the c4 words (unpublished).
-- Which bytecodes the ARM926EJ-S executes in hardware.
+- Which bytecodes the ARM926EJ-S executes in hardware with this configuration (`fw89 java
+  jazelle scan` answers it), the word order of longs, and whether a thread switch ever clears
+  JOSCR.CV (fact 15 shows it kept between two probe runs).
 - The Java heap's address range and size; the EL71's clock under Java; the display path of a
   MIDlet's frame.

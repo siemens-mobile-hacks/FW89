@@ -34,3 +34,12 @@ stock's software-only scores in the emulator are in doc/hw/stock-java.md fact 11
 A Jazelle back end for FW89's VM can't be developed or tested in the emulator. Work stopped at
 the study (doc/hw/stock-java.md, "What this means for FW89"); any such back end would ship
 behind a runtime switch, off by default, and need the owner's phone to validate.
+
+**Update (Jazelle back end task, 2026-12-11):** the back end was built anyway (D82), behind
+the switch and off by default, after the owner's probe on the S75 ran bytecode in hardware
+(doc/hw/stock-java.md fact 15). In the emulator FW89 tests only what runs without Jazelle:
+the interpreter's `BXJ` dispatch as a `BX`, the switch's start, preempt, resume and stop, and
+the handlers entered directly (`fw89 java jazelle selftest`; the configuration handler is
+skipped because c3 is undefined here). The hardware paths (the spill, the configuration,
+anything in Jazelle state) need the phone: tmp/NEXT-java-jazelle2.txt in the task's worktree.
+A Jazelle model in the emulator would let all of it run in java_test.

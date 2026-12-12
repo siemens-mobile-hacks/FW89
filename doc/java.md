@@ -22,7 +22,7 @@ keys.
 
 | Piece | Where | State |
 |---|---|---|
-| phoneME (CLDC VM, CLDC class library, PCSL, preverifier) | `third_party/phoneme` (submodule) | pinned, with thirteen build patches (`third_party/j2me/patches`) |
+| phoneME (CLDC VM, CLDC class library, PCSL, preverifier) | `third_party/phoneme` (submodule) | pinned, with fourteen build patches (`third_party/j2me/patches`) |
 | FW89's build of it | `tools/java/build_phoneme.py` | cross-builds for ARM against NuttX's headers; the VM interprets and compiles often-run methods to ARM code (its dynamic compiler, "Speed"), its class library is ROMized |
 | FW89's MIDP 2.0 | `services/java/midp/src` (193 sources: MIDP 2.0, the Siemens API, JSR-75, the classes of JSR-135 and WMA; [java-siemens-api.md](java-siemens-api.md)), `tools/java/build_midp.py` → `/rom/midp20.jar` (578 KiB, M3G's classes 167 KiB of it; in the image, D68) | runs on the phone |
 | M3G (JSR-184) | `services/java/midp/src/javax/microedition/m3g` (the 30 classes), `services/java/src/m3g.c` and `m3g_kni.c` (the renderer and its natives), D81 | runs on the phone ("M3G") |
@@ -515,28 +515,106 @@ JMCR is restored afterwards. In the emulator: JIDR 0, writes ignored, "BXJ fell 
 Code: hal/src/jazelle (CP14 and `BXJ`, hal/jazelle.h), platform/cpu/jazelle_probe.c
 (platform/jazelle.h, not in the SDK), services/init/src/java_cmd.c.
 
-**A back end, if the probe runs bytecode** (a sketch; not started):
+**The probe on the S75** (owner, FW89 2e4b099b, 2026-12-11): JIDR 0x64100004; JMCR written and
+read back 0x38000001; `1a 06 60 fe` ran in hardware: exit at the software handler of offset 3
+(impdep1) with r0 = 0x13 and 0x13 flushed to the stack (one word, r6 = base + 4), one
+configuration call (hw/stock-java.md fact 15).
+The second run found JOSCR 0x00000002 (CV kept since the first) and needed no configuration
+call; the other runs were right too. Jazelle runs FW89's bytecodes.
 
-1. phoneME has the switch: `ENABLE_JAZELLE` (BuildFlags.hpp) forces
-   `ENABLE_INCREASING_JAVA_STACK`, a dispatch table aligned and padded as the hardware reads
-   it, bytecode flushing, no stack tags, no TOS caching, and the compiler's
-   `CompilerJavaStackDirection = 1`. Its ARM code (src/vm/cpu/arm/jazelle in Sun's tree) is
-   not in the open source. The ARM generator and the compiler already take
-   `JavaStackDirection > 0` (CodeGenerator_arm.hpp, Addressing_arm.hpp).
-2. The interpreter's register use is Jazelle's already (r5 table, r6 stack, r7 locals, r8
-   constant pool, lr bytecode pointer, hw/stock-java.md fact 2). Missing: frames for an
-   upward stack (the generator's increasing-stack path, untested on ARM), a dispatch of
-   `ldrb r12,[lr]; ldr r12,[r5,r12,lsl #2]; bxj r12` instead of `ldr pc`, the special handlers
-   at table + 0x400, c3 = 0x1200 for phoneME's arrays (the stock's value), and the
-   configuration answer on every switch to the VM's thread (JOSCR.CV is cleared on a context
-   switch).
-3. The rest of the VM must not see the change: GC stack walking, exceptions, the compiler's
-   frames all read the Java stack; with `ENABLE_INCREASING_JAVA_STACK` they read it upward.
-4. Expected gain: the stock's software path in memory timing (2223) against its phone (2500)
-   suggests little; the compiler (above) already gains more. A back end is worth it only if
-   the phone's results with the compiler fall short.
+**The back end** (D82; off by default until the owner has run it on the phone). The
+interpreter becomes one Jazelle can run: every bytecode template ends in
+`ldr r12, [r5, r12, lsl #2]; bxj r12` instead of `ldr pc, ...`. With JMCR.JE set `BXJ` runs
+the bytecodes at `lr` in hardware until one it hands back through the same table; with JE
+clear, or without Jazelle (the emulator), it is the old dispatch. Hot methods stay with the
+compiler, which runs as before. Pieces:
 
-What the owner runs: tmp/NEXT-java-jazelle.txt (in the task's worktree).
+1. **phoneME, patch 0014** (`ENABLE_FW89_JAZELLE`, set by tools/java/build_phoneme.py): the
+   settings of Sun's `ENABLE_JAZELLE` without its closed `ENABLE_CPU_VARIANT` code: an
+   upward Java stack (`ENABLE_INCREASING_JAVA_STACK`, which the ARM generator and the
+   compiler already support), the dispatch table 1 KiB-aligned and padded with entries up to
+   table + 0x414, no TOS caching, full stack off, no stack tags, operands in Java order
+   (`ENABLE_NATIVE_ORDER_REWRITING` 0: the hardware reads them; the ROM image takes the same
+   setting, ROMImage.hpp, as `ENABLE_JAZELLE` did), bytecode flushing. The table's entries
+   0xFE, 0xFF and + 0x400 to + 0x414 name hal's handlers; two throw stubs
+   (`interpreter_jazelle_throw_NullPointerException`, `..._ArrayIndexOutOfBoundsException`)
+   enter the interpreter's throwers with the stack in memory; the two I-cache flushes of
+   bytecode rewriting call `OsMisc_flush_icache` (javacall, `hal_code_sync`), and heap
+   compaction flushes moved methods when `jvm_fw89_jazelle` is set, since Jazelle reads
+   bytecodes through the instruction side (hw/stock-java.md fact 9). The cross ROM
+   generator's C interpreter keeps a downward stack (it cannot run an upward one); the ROM
+   holds no compiled code, and it records the target's frame layout
+   (`CompilerJavaStackDirection = 1`, as Sun's).
+2. **Frames and stack:** none of FW89's. A frame is the interpreter's whatever runs it:
+   Jazelle never creates a frame, never invokes (invokes, returns, `new`, field accesses and
+   anything else that can run the VM's C++ are software handlers), so the GC, exceptions, the
+   compiler and the debugger walk the same upward stack as without Jazelle. There are no
+   frame conversions; the GC never runs while the hardware holds stack words in r0-r3,
+   because every software handler is entered with the stack flushed (`r6` past its top), as
+   the probe showed (fact 15); the handlers clear r5's count bits all the same.
+3. **hal/src/jazelle/jazelle_handlers.S** (hal/jazelle_vm.h): + 0x400 null and + 0x404
+   bounds go to the throw stubs at the bytecode in `lr`; + 0x410 (configuration invalid)
+   writes the stock's configuration (JMCR, c3 = 0x1200, c0 = 0; hw/stock-java.md fact 5) and
+   `BXJ` again; + 0x40C (Jazelle state resumed with JE clear) continues in software at `lr`;
+   0xFE outside the spill, 0xFF, + 0x408 and + 0x414 are the VM's fatal error ("Jazelle ...
+   at <address>", the run ends, the phone goes on). Before going on in software each handler
+   puts any stack words the hardware still holds into memory the stock's way (fact 6:
+   `BXJ` to a lone impdep1 with JE set, interrupts masked for those few instructions), then
+   clears r5's low bits.
+4. **Interrupts, thread switches, time slices:** nothing is masked while `BXJ` runs. NuttX's
+   ARMv5 exception return (`msr spsr_cxsf` + `ldmia {..., pc}^`) restores the J bit and
+   `lr`, so an interrupt or a thread switch resumes the bytecode in hardware. The VM's own
+   threads are green threads on one NuttX thread; its time slices end at a branch bytecode
+   that sees the timer tick, which Jazelle never checks. So the tick (javacall.c, the
+   VM's timer thread) also clears JE (`jazelle_vm_preempt()`): the VM thread resumes in
+   Jazelle state with JE clear, enters + 0x40C and runs in software until it sees the tick;
+   the VM's slice loop (vm.c) sets JE again (`jazelle_vm_resume()`). JOSCR.CV: NuttX does not
+   touch CP14, and FW89 has one Jazelle user, so the configuration stays valid across thread
+   switches (the probe's second run kept CV); should the hardware clear it, + 0x410 answers.
+   A run starts with JOSCR = 0 (the configuration is asked for again) and ends with JMCR = 0.
+5. **The switch** (platform/jazelle.h, services/java/src/vm.c): a run uses Jazelle when
+   `/data/java/jazelle` exists, `/data/java/nojazelle` does not, and the CPU has Jazelle (a
+   debug image also without, to exercise the switch's code in the emulator). The console's
+   `fw89 java jazelle on|off|status` sets the file and shows the last run's counts; the
+   run prints "javad: Jazelle on" and at its end "javad: Jazelle off: N preempts, N
+   configurations, N spills, N null, N bounds". Off by default.
+6. **Tests without Jazelle:** `fw89 java jazelle selftest` enters every handler directly
+   with a table of its own and checks where it goes (the configuration needs the hardware:
+   skipped here; the spill must fail here, and must succeed on the phone); java_test runs it,
+   the scan (every opcode falls back here) and a CLDC run with the switch on.
+7. **Step 1 on the phone** (the open hardware questions): `fw89 java jazelle tests` (r4 as
+   local 0's copy: the back end assumes the hardware loads local 0 from memory, as the stock's
+   software `iload_0`/`istore_0` handlers read and write only memory, hw/stock-java.md fact
+   14; the word order of longs; array loads and stores with c3 = 0x1200; where the stack is
+   when the null and bounds handlers run), `scan` (every opcode once: hardware, software or
+   special handler) and `preempt` (a loop through `BXJ` with interrupts on, ended by clearing
+   JE from another thread: the time-slice exit above). tmp/NEXT-java-jazelle2.txt (in the
+   task's worktree) has the owner's steps.
+
+**Costs** (S75 debug image, emulator, `java_bench.py --timing icount --flag-file nojit`,
+the interpreter alone; ms per section of bench.jar's CPU part):
+
+| interpreter | sieve | calls | objects | arrays | longs | floats | sum |
+|---|---|---|---|---|---|---|---|
+| before (downward stack, TOS caching) | 570 | 150 | 60 | 160 | 40 | 80 | 1060 |
+| for Jazelle, switch off | 500 | 120 | 60 | 140 | 40 | 70 | 930 |
+| for Jazelle, switch on (no Jazelle: `BXJ` is `BX`) | 500 | 140 | 50 | 170 | 40 | 90 | 990 |
+
+The interpreter for Jazelle is not slower without it (here faster). With the switch on and no
+Jazelle the difference is the I-cache flushes after heap compaction and the tick's JMCR
+writes, which the phone pays as well. The image is 14.6 KiB smaller (no TOS-caching
+templates). The host was loaded (other agents) and the drawing part of bench.jar did not
+finish within the 5-minute limit, so there are no totals; the CPU part is what the
+interpreter changes.
+
+**What the phone must still show:** that the r4, long and spill assumptions hold (step 1),
+that thread switches and the tick's JE clear behave as in point 4, and what Jazelle gains on
+JBenchmark and bench.jar with the compiler on and off. The expected gain is modest: the
+stock's software path in memory timing (2223) against its phone (2500), and the compiler
+already runs the hot code.
+
+What the owner ran for the probe: tmp/NEXT-java-jazelle.txt; for the back end:
+tmp/NEXT-java-jazelle2.txt.
 
 **Tried or studied, not taken:**
 
