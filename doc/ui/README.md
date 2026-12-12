@@ -491,11 +491,12 @@ focused) are also shown on their own in the page's *Common elements* section.
 
 **Status bar**, left to right:
 - the clock (not on the idle screen, which has a big one; there the network's name instead
-  while the phone is registered or searching, telephony builds);
+  while the phone is registered, searching or camped on a cell, telephony builds);
 - the signal: four bars of 2 px, as many lit as the level (0 to 4), the rest in the secondary
-  text colour (no service, or searching with nothing found: all dim; no SIM or no telephony:
-  no bars); with GSM turned off in the END menu, the airplane (`airplane`, fill) in their
-  place — telephony builds;
+  text colour (no service, or searching with nothing found: all dim; a cell camped on without a
+  registration, limited service or a phone that may not transmit, D38: all dim, the cell's name
+  still shown; no SIM or no telephony: no bars); with GSM turned off in the END menu, the
+  airplane (`airplane`, fill) in their place — telephony builds;
 - the CPU widget, when Settings › Display › CPU in status bar is on (below);
 - play or pause while something is queued;
 - a lock while the keypad is locked;

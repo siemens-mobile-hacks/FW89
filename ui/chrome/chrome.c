@@ -42,11 +42,14 @@ void ui_clock_text(char *buf, size_t len) {
 
 /* The status bar's children are rebuilt on every update: it has at most seven. */
 /* The signal (doc/ui/README.md, "Status bar"): four bars, the first ui_status.signal of them in
- * the text colour, the rest dim. Only while the stack runs: no SIM, no bars. GSM turned off: the
- * airplane instead. */
+ * the text colour, the rest dim; all dim without service (a cell camped on without a
+ * registration: limited service, or a phone that may not transmit). Only while the stack runs:
+ * no SIM, no bars. GSM turned off: the airplane instead. */
 static void signal_bars(lv_obj_t *bar) {
 	int32_t px = ui_icon_px(UI_IS_STATUS);
 	int32_t w = (px - 3) / 4;
+	bool service = ui_status.registration == FW89_REG_REGISTERED ||
+	               ui_status.registration == FW89_REG_ROAMING;
 
 	if (ui_status.registration == FW89_REG_OFF)
 		return;
@@ -60,7 +63,7 @@ static void signal_bars(lv_obj_t *bar) {
 	for (int i = 0; i < 4; i++) {
 		lv_obj_t *b = ui_box(g);
 		lv_obj_set_size(b, w, px * (5 + 3 * i) / 14);
-		ui_set_bg(b, i < ui_status.signal ? UI_C_TEXT : UI_C_TEXT2, LV_OPA_COVER);
+		ui_set_bg(b, service && i < ui_status.signal ? UI_C_TEXT : UI_C_TEXT2, LV_OPA_COVER);
 	}
 }
 
