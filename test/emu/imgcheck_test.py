@@ -21,6 +21,9 @@ ramboot_test.py loads it, once per case:
 The dma report is read back with tools/ramboot/imgcrc.py explain, which must find the first
 differing word where the test wrote.
 
+First, from the ELF: hal_boot_early() and every function the check calls lie in the image's first
+0xFE00 bytes (the linker script puts them there), so that damage elsewhere can't stop the report.
+
 --card PATCHED: the memory-card boot instead (a stock fullflash with FW89-hw's card-boot patch
 applied, as for sdboot_test.py; not in check.sh): the zeros case from the card's fw89.img, and the
 good case.
@@ -282,6 +285,42 @@ def card_case(a, case, payload, failures):
         check_report(text, case, payload.read_bytes(), page, first, failures)
 
 
+def check_placement(elf, failures):
+    """hal_boot_early() and everything the check calls lie before +0xFE00 (the linker script)."""
+    dis = subprocess.run(['arm-none-eabi-objdump', '-d', '--no-show-raw-insn', str(elf)],
+                         check=True, capture_output=True, text=True).stdout
+    names, calls, cur = {}, {}, None
+    for line in dis.splitlines():
+        m = re.match(r'^([0-9a-f]{8}) <(.+)>:', line)
+        if m:
+            cur = int(m.group(1), 16)
+            names[cur], calls[cur] = m.group(2), set()
+        elif cur is not None and (m := re.search(r'\tbl?x?(?:[a-z]{2})?\s+([0-9a-f]+) <', line)):
+            calls[cur].add(int(m.group(1), 16))
+    starts = sorted(names)
+    by_name = {v: k for k, v in names.items()}
+
+    def start_of(addr):
+        lo, hi = 0, len(starts)
+        while hi - lo > 1:
+            mid = (lo + hi) // 2
+            lo, hi = (mid, hi) if starts[mid] <= addr else (lo, mid)
+        return starts[lo]
+
+    todo, seen = [by_name['hal_boot_image_check']], set()
+    while todo:
+        f = todo.pop()
+        if f not in seen:
+            seen.add(f)
+            todo += [start_of(t) for t in calls[f]]
+    seen.add(by_name['hal_boot_early'])
+    late = sorted(names[f] for f in seen if f - SDRAM >= 0xFE00)
+    if late:
+        failures.append(f'placement: past +0xFE00: {" ".join(late)}')
+    print(f'placement: {len(seen)} functions, the last at '
+          f'+{max(seen) - SDRAM:x}', flush=True)
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument('--board', required=True, choices=('el71', 's75', 's68'))
@@ -299,6 +338,7 @@ def main():
     if not payload.exists():
         sys.exit(f'{payload.relative_to(ROOT)} does not exist (build it, or drop --no-build)')
     failures = []
+    check_placement(elf, failures)
     if a.card:
         if a.board not in CARD_DEVICES:
             sys.exit(f'no card boot for {a.board}')

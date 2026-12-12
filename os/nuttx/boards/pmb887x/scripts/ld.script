@@ -43,6 +43,28 @@ SECTIONS
 		_stext = ABSOLUTE(.);
 		. = 0x100;
 		KEEP(*(.head))
+		/*
+		 * hal_boot_early(), the image check and all they call first, in the image's first
+		 * 64 KiB: the check has to report damage elsewhere in the image (doc/ramboot.md "Image
+		 * check"), and test/emu/imgcheck_test.py checks it placement. The card-boot patch of
+		 * 2026-12-11 with kibab 10541 lost the last 512 bytes of every 64 KiB (boot-handover.md
+		 * fact 36), hal_irq_save among them, and the report hung after its first line.
+		 */
+		*libarch.a:boot.o(.text .text.* .rodata .rodata.*)
+		*libarch.a:imgcheck.o(.text .text.* .rodata .rodata.*)
+		*libarch.a:imgcheck_core.o(.text .text.* .rodata .rodata.*)
+		*libarch.a:wdt.o(.text .text.* .rodata .rodata.*)
+		*libarch.a:clock.o(.text .text.* .rodata .rodata.*)
+		*libarch.a:usart.o(.text .text.* .rodata .rodata.*)
+		*libarch.a:stm.o(.text .text.* .rodata .rodata.*)
+		*libarch.a:hal_os.o(.text .text.* .rodata .rodata.*)
+		*libc.a:lib_memset.o(.text .text.*)
+		*libgcc.a:_udivsi3.o(.text .text.*)
+		*libgcc.a:_dvmd_tls.o(.text .text.*)
+		*libgcc.a:_clzsi2.o(.text .text.*)
+		*libgcc.a:_aeabi_uldivmod.o(.text .text.*)
+		*libgcc.a:_udivmoddi4.o(.text .text.*)
+		*libgcc.a:_clzdi2.o(.text .text.*)
 		*(.text .text.*)
 		*(.fixup)
 		*(.gnu.warning)
