@@ -19,7 +19,7 @@ static char printed_path[96];
 
 void ui_changed(void) {
 	dirty = true;
-	if (LAG_MARKED(LAG_NOW_IN))
+	if (LAG_UPDATE_DUE())
 		LAG_MARK(LAG_UPDATE);
 }
 

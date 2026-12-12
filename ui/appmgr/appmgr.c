@@ -158,12 +158,11 @@ static void close_app(struct fw89_app *a) {
 	}
 }
 
+/* Its snapshot is taken when the next front screen replaces its screen (show_front). */
 static void leave_fg(void) {
 	if (!fg)
 		return;
 	struct fw89_app *a = fg;
-	if (built && built == a->top)
-		snapshot(a, built);
 	fg = NULL;
 	if (a->def->pause)
 		a->def->pause(a);
@@ -241,6 +240,14 @@ void ui_show_front(void) {
 	show_front();
 }
 
+static bool new_front;
+
+bool ui_core_new_front(void) {
+	bool was = new_front;
+	new_front = false;
+	return was;
+}
+
 static void show_front(void) {
 	fw89_screen *f = ui_front();
 	if (built == f && f->obj)
@@ -259,6 +266,7 @@ static void show_front(void) {
 		idle_card.used = ++use_seq;
 	}
 	built = f;
+	new_front = true;
 	ui_screen_build(f);
 	ui_changed();
 }
@@ -425,7 +433,7 @@ void fw89_screen_rebuild(fw89_screen *s) {
 	ui_screen_unbuild(s);
 	ui_screen_build(s);
 	ui_changed();
-	if (LAG_MARKED(LAG_NOW_IN))
+	if (LAG_MARKED(LAG_UPDATE))
 		LAG_COUNT_REBUILD();
 }
 
@@ -660,7 +668,7 @@ static void power_chosen(fw89_screen *s, int index) {
 
 static void power_menu(fw89_screen *s) {
 	const char *items[] = {ui_tr("ui.switch_off"), ui_tr("ui.restart"),
-	                       ui_tr(gsm_is_off() ? "ui.gsm_on" : "ui.gsm_off")};
+	        ui_tr(gsm_is_off() ? "ui.gsm_on" : "ui.gsm_off")};
 	fw89_sheet(s, ui_tr("ui.power_menu"), items, 3, 0, power_chosen);
 }
 
@@ -971,8 +979,7 @@ void ui_charger_changed(void) {
  * next key and a full timeout. */
 void ui_autolock(void) {
 	fw89_screen *f = ui_front();
-	if (ui_status.locked || ui_sysmodal_get() != UI_SYS_NONE || f != home_s ||
-	    f->ov != UI_OV_NONE)
+	if (ui_status.locked || ui_sysmodal_get() != UI_SYS_NONE || f != home_s || f->ov != UI_OV_NONE)
 		return;
 	ui_status.locked = true;
 	if (ui_test.trace)

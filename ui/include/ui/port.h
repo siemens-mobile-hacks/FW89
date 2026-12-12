@@ -25,3 +25,6 @@ void ui_core_read_cfg(const char *path);
 /* After "ui-pause" the port neither draws nor takes keys until "ui-resume" (other debug commands
    use the display and the keys). */
 bool ui_core_paused(void);
+/* Another screen came to the front since the last call: the port draws it at once, before the
+   services the key started (a track opening) take the CPU (doc/ui/README.md, "Opening a song"). */
+bool ui_core_new_front(void);

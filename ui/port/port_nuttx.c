@@ -232,6 +232,8 @@ static void *ui_thread(void *arg) {
 		struct input_event ev;
 		while (keys_fd >= 0 && read(keys_fd, &ev, sizeof(ev)) == (ssize_t)sizeof(ev))
 			key_in(&ev);
+		if (ui_core_new_front() && !ui_core_paused() && !frozen)
+			lv_refr_now(NULL);
 		bus_in();
 		command_in();
 		LAG_REPORT();
