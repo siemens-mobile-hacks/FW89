@@ -25,6 +25,32 @@
 #  define DATA_PLACEMENT > sdram AT > flash
 #endif
 
+/*
+ * Flash images run this code from SDRAM (doc/architecture.md "Memory map at run time", D83):
+ * the video, sound and Java paths whose code is far larger than the 16 KiB I-cache, which a
+ * flash image would fetch from NOR again and again. fw89_os_start() copies .sdram_text with
+ * .data, before anything in it runs; nothing the boot runs before that may be listed here.
+ * RAM-boot images run everything from SDRAM already and leave it in .text.
+ */
+#define SDRAM_TEXT(X) \
+	X(*libfw89_ffmpeg.a:h264*) X(*libfw89_ffmpeg.a:cabac.c.obj) X(*libfw89_ffmpeg.a:videodsp*) \
+	X(*libfw89_ffmpeg.a:hevcdec.c.obj) X(*libfw89_ffmpeg.a:dsp.c.obj) \
+	X(*libfw89_ffmpeg.a:pred.c.obj) X(*libfw89_ffmpeg.a:filter.c.obj) \
+	X(*libfw89_ffmpeg.a:mvs.c.obj) X(*libfw89_ffmpeg.a:mpeg4video*) \
+	X(*libfw89_ffmpeg.a:mpegvideo*) X(*libfw89_ffmpeg.a:mpegpicture.c.obj) \
+	X(*libfw89_ffmpeg.a:h263*) X(*libfw89_ffmpeg.a:ituh263dec.c.obj) \
+	X(*libfw89_ffmpeg.a:*idct*) X(*libfw89_ffmpeg.a:qpeldsp.c.obj) X(*libfw89_ffmpeg.a:hpeldsp*) \
+	X(*libfw89_ffmpeg.a:flacdec.c.obj) X(*libfw89_ffmpeg.a:flacdsp*) \
+	X(*libfw89_video.a:*) X(*libfw89_audiod.a:*) X(*libfw89_codec_speexdsp.a:*) \
+	X(*libfw89_codec_pvmp3.a:*) X(*libfw89_codec_pvaac.a:*) X(*libfw89_codec_tremor.a:*) \
+	X(*libfw89_codec_drflac.a:*) X(*libfw89_codec_opus.a:*) \
+	X(*libjvm.a:Interpreter_arm.o) X(*libjvm.a:HotRoutines1.o) X(*libfw89_javad.a:*) \
+	X(*libarch.a:dsp.o) X(*libarch.a:arm_vectors.o) X(*libarch.a:pmb887x_irq.o) \
+	X(*libsched.a:sem_wait.o) X(*libc.a:sem_wait.o) X(*libc.a:lib_bsdmemcpy.o) \
+	X(*libc.a:lib_memmove.o) X(*libgcc.a:_arm_addsubdf3.o) X(*libgcc.a:_arm_muldivdf3.o)
+#define SDRAM_TEXT_FILE(f) f
+#define SDRAM_TEXT_INPUT(f) f(.text .text.*)
+
 MEMORY
 {
 	flash (rx) : ORIGIN = 0xA0080000, LENGTH = 0x00F00000
@@ -65,7 +91,11 @@ SECTIONS
 		*libgcc.a:_aeabi_uldivmod.o(.text .text.*)
 		*libgcc.a:_udivmoddi4.o(.text .text.*)
 		*libgcc.a:_clzdi2.o(.text .text.*)
+#ifdef CONFIG_FW89_RAMBOOT
 		*(.text .text.*)
+#else
+		EXCLUDE_FILE(SDRAM_TEXT(SDRAM_TEXT_FILE)) *(.text .text.*)
+#endif
 		*(.fixup)
 		*(.gnu.warning)
 		*(.rodata .rodata.*)
@@ -114,6 +144,17 @@ SECTIONS
 	_boot_stack_top = ORIGIN(sram) + LENGTH(sram);
 	ASSERT(ADDR(.sram_noinit) + SIZEOF(.sram_noinit) <= _boot_stack_top - BOOT_STACK_SIZE,
 		"SRAM: no room for the boot stack")
+
+#ifndef CONFIG_FW89_RAMBOOT
+	/* Cache-line aligned at both ends: fw89_os_start() cleans and invalidates it by line. */
+	.sdram_text : ALIGN(32) {
+		_ssdram_text = ABSOLUTE(.);
+		SDRAM_TEXT(SDRAM_TEXT_INPUT)
+		. = ALIGN(32);
+		_esdram_text = ABSOLUTE(.);
+	} > sdram AT > flash
+	_lsdram_text = LOADADDR(.sdram_text);
+#endif
 
 	.data : ALIGN(4) {
 		_sdata = ABSOLUTE(.);

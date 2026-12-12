@@ -29,6 +29,11 @@ extern const uint8_t _fw89_header[];
 #define HEADER_FLAGS  (*(const volatile uint16_t *)(_fw89_header + 0x50))
 #define HEADER_DIRTY  0x1
 
+#ifndef CONFIG_FW89_RAMBOOT
+extern uint32_t _ssdram_text[], _esdram_text[];
+extern const uint32_t _lsdram_text[];
+#endif
+
 /* The idle stack sits right after .bss (boards/pmb887x/scripts/ld.script); the heap follows. */
 const uintptr_t g_idle_topstack = (uintptr_t)_ebss + CONFIG_IDLETHREAD_STACKSIZE;
 
@@ -147,6 +152,15 @@ static void banner(uint32_t boot_flags) {
 }
 
 static void init_ram(void) {
+#ifndef CONFIG_FW89_RAMBOOT
+	/* The hot code (ld.script, .sdram_text) is fetched by the I-side from memory: the copy
+	   leaves the D-cache, and no stale I-line may stay for those addresses. */
+	const uint32_t *code = _lsdram_text;
+
+	for (uint32_t *dst = _ssdram_text; dst < _esdram_text;)
+		*dst++ = *code++;
+	pmb887x_code_sync((uintptr_t)_ssdram_text, (uintptr_t)_esdram_text);
+#endif
 	/* The linker script aligns all four to 4 bytes; arm_internal.h declares them as bytes. */
 	const uint32_t *src = (const uint32_t *)_eronly;
 
