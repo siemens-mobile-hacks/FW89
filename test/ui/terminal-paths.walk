@@ -1,0 +1,30 @@
+# SPDX-License-Identifier: MIT
+# Only Terminal is in this host menu. The virtual root needs no mounted volumes.
+cfg noanim=1 hold=1 clock=14:41 date=2026-12-06 lang=en theme=dark
+status batt=76 card=1 play=none charging=0 locked=0
+key center
+key center
+expect terminal/console
+type 22231                  # cd and a space
+key star
+key center                  # /
+key center
+type 5557777                # ls
+key center
+type 22231
+type 3                      # d
+key star:long
+shot path
+key soft_right
+key soft_right
+key soft_right
+key soft_right
+key soft_right
+type 000000                 # unmatched double quote
+key center
+type 79
+key star:long
+key center
+shot invalid
+key soft_right
+expect menu

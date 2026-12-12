@@ -104,6 +104,11 @@ emu_tests() {
 	# test/emu/<board>/goldens/{uidemo,hello}-*.png, LVGL heap and list render time from ui-bench
 	emu_test uidemo 'el71 s75 s68' '^(ui-bench|FAIL|PASS)' \
 		test/emu/uidemo.py --no-build --walk test/ui/uidemo.walk --walk test/ui/hello.walk
+	emu_test terminal 'el71 s75' '^(ui-bench|FAIL|PASS)' \
+		test/emu/uidemo.py --no-build --walk test/ui/terminal.walk
+	# S68v52 lacks calibration block 27, so this walk can check keys but cannot wait for registration.
+	emu_test terminal-keys s68 '^(ui-bench|FAIL|PASS)' \
+		test/emu/uidemo.py --no-build --keys-only --walk test/ui/terminal.walk
 	# T4.4 SVC: NuttX's own SVCs (context switches) work, a foreign "svc #0x8001" panics in
 	# arm_syscall.c with its return address (no foreign-SWI hook, D17)
 	emu_test svc 'el71 s75 s68' '^(svc-test|foreign|FAIL|PASS)' test/emu/svc_test.py --no-build

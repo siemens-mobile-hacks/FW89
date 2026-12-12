@@ -1,0 +1,35 @@
+# SPDX-License-Identifier: MIT
+# Digit 7 opens Terminal on the debug phone. Centre opens it on the host and submits an empty line on the phone.
+cfg noanim=1 hold=1 clock=14:41 date=2026-12-06 lang=en theme=dark
+status batt=76 card=1 play=none charging=0 locked=0
+expect home
+key center
+emu-only key 7
+key center
+expect terminal/console
+shot welcome
+type 79
+key star:long
+shot completion
+key center
+shot pwd
+key soft_left
+expect terminal/console+sheet
+key center
+key center
+shot repeat
+key star
+expect terminal/console+symbols
+key soft_right
+type 44
+key star:long
+key center
+key up
+shot help
+key down
+type 3399
+key star:long
+key center
+expect menu
+key soft_right
+expect home
