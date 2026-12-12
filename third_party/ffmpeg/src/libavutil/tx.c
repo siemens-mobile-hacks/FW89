@@ -338,8 +338,10 @@ static const FFTXCodelet * const ff_tx_null_list[] = {
 
 /* Array of all compiled codelet lists. Order is irrelevant. */
 static const FFTXCodelet * const * const codelet_list[] = {
+#if !FW89_LAVU_TX_SMALL /* FW89: the integer decoders use int32 transforms only */
     ff_tx_codelet_list_float_c,
     ff_tx_codelet_list_double_c,
+#endif
     ff_tx_codelet_list_int32_c,
     ff_tx_null_list,
 #if HAVE_X86ASM

@@ -1,10 +1,19 @@
 /* SPDX-License-Identifier: MIT */
 /* C99 math FFmpeg 9.1 calls that NuttX's libm lacks (FW89's, not FFmpeg's; PROVENANCE). None is
-   on a per-pixel path: lrintf is in the float IDCT, which the decoders here don't select. */
+   on a per-pixel or per-sample path: lrintf is in the float IDCT, which the decoders here don't
+   select; lrint and llrintf build the audio decoders' window and transform tables at init. */
 #include <math.h>
 
 long lrintf(float x) {
 	return (long)rintf(x);
+}
+
+long lrint(double x) {
+	return (long)rint(x);
+}
+
+long long llrintf(float x) {
+	return (long long)rintf(x);
 }
 
 long long llrint(double x) {

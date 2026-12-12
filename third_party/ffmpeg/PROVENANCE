@@ -19,19 +19,30 @@ read (src/), and each configuration's generated files (gen-arm/, gen-host/). gen
 is adjusted for NuttX's libc (the script's NUTTX_HAVE). Run it again to change the set below.
 
 Configured set, with each part's licence:
-  Demuxers   mov (MP4, M4V, 3GP, 3G2, MOV), avi, flv, matroska (MKV, WebM)   LGPL-2.1+
-  Video      h264 (8-bit only, patch 0001), mpeg4 (Part 2: Xvid, DivX), h263, h263p,
-             flv (Sorenson H.263), msmpeg4v1/v2/v3 (DivX 3), mjpeg, vp8, vp6, vp6f, vp6a
-                                                                               LGPL-2.1+
+  Demuxers   mov (MP4, M4V, 3GP, 3G2, MOV), avi, flv, matroska (MKV, WebM), mpegts (TS, M2TS),
+             mpegps (MPG, VOB), ogg; mpegvideo, h264, hevc, m4v, ac3 (elementary
+             streams: mpegps identifies its streams by probing with them)    LGPL-2.1+
+             (ogg's oggdec.c and its ogm, speex, theora and vorbis parsers are MIT, NOTICE)
+  Video      h264 (8-bit only, patch 0001), hevc (8-bit only, patch 0005), mpeg4 (Part 2: Xvid,
+             DivX), h263, h263p, flv (Sorenson H.263), msmpeg4v1/v2/v3 (DivX 3), mjpeg, vp8,
+             vp6, vp6f, vp6a, mpeg1video, mpeg2video, theora                  LGPL-2.1+
              (mjpeg's and the MPEG-4 family's IDCTs: jrevdct.c, arm/jrevdct_arm.S, faandct.c,
              jfdctfst.c, jfdctint_template.c are the IJG's licence, NOTICE)
-  Audio      pcm_s16le, pcm_s16be, pcm_u8, pcm_s24le, pcm_alaw, pcm_mulaw, adpcm_ima_wav,
-             adpcm_ms, adpcm_ima_qt, adpcm_swf                                 LGPL-2.1+
-             (AAC, MP3 and AMR in videos go to audiod's own decoders: third_party/codecs)
-  Parsers    h264, mpeg4video, h263, vp8, mjpeg, mpegaudio, aac                LGPL-2.1+
+  Audio      aac_fixed, flac, ac3_fixed, pcm_s16le, pcm_s16be, pcm_u8, pcm_s8, pcm_s24le,
+             pcm_s24be, pcm_s32le, pcm_s32be, pcm_f32le, pcm_f32be, pcm_s16le_planar, pcm_dvd,
+             pcm_bluray, pcm_alaw, pcm_mulaw, adpcm_ima_wav, adpcm_ms, adpcm_ima_qt, adpcm_swf
+                                                                               LGPL-2.1+
+             Integer decoders only (the float ones cost 7 to 15 times more on the ARM926).
+             AAC in mono and stereo, MP3 and AMR in videos go to audiod's own decoders
+             (third_party/codecs); aac_fixed takes multichannel AAC. Vorbis goes to Tremor and
+             Opus to libopus (services/video/src/pcm.c), not to FFmpeg. Not mp2: its tables
+             are 230 KB more, for MPEG-1 and DVB files.
+  Parsers    h264, hevc, mpeg4video, h263, vp8, mjpeg, mpegvideo, mpegaudio, aac, ac3, flac,
+             opus, vorbis                                                      LGPL-2.1+
   libavutil  LGPL-2.1+; adler32.c is zlib's licence, avsscanf.c MIT (NOTICE)
-  libavformat's matroska demuxer reads Vorbis headers through oggparsevorbis.c (MIT, NOTICE);
-  Vorbis and Opus audio themselves are not decoded.
+  Configured with --enable-hardcoded-tables: AAC's tables are generated at
+  build time into gen-*/libavcodec/*_tables.h and live in flash rather than static RAM (about
+  160 KB less .bss for about as much more flash).
 
 Local changes (patches/, applied by the script; the files they touch are marked "FW89"):
 - 0001-h264-8bit-only.patch: FW89_LAVC_8BIT leaves out the 9- to 14-bit H.264 DSP, prediction,
@@ -41,14 +52,17 @@ Local changes (patches/, applied by the script; the files they touch are marked 
   avpriv_report_missing_feature empty macros outside log.c, so their format strings are not in
   the image (about 60 KB). Errors still come back as return codes.
 - 0003-nuttx-extern.patch: FFmpeg's EXTERN macro is FF_EXTERN, as NuttX's libc headers
-  define and #undef EXTERN themselves.
+  define and #undef EXTERN themselves (mpegts.c
+  too).
+- 0005-hevc-8bit-only.patch: FW89_LAVC_8BIT leaves out HEVC's 9- to 12-bit DSP and prediction
+  templates and makes the decoder refuse those streams (ps.c), as 0001 does for H.264.
 - 0004-local-custom-io.patch: FW89_LAVF_LOCAL_IO keeps ff_configure_buffers_for_index from
   sizing the I/O buffer for a network when the I/O is custom (services/video reads a local
   file; no protocol is compiled in, so FFmpeg can't tell). For an interleaved 24 Mbit/s MP4 the
   buffer grew to 6.8 MB and the open failed for memory.
 
-nuttx_math.c (FW89's, MIT) adds the C99 math FFmpeg calls and NuttX's libm lacks: lrintf, llrint,
-exp2 and hypot.
+nuttx_math.c (FW89's, MIT) adds the C99 math FFmpeg calls and NuttX's libm lacks: lrintf, lrint,
+llrintf, llrint, exp2 and hypot.
 
 The build (CMakeLists.txt) compiles the phone's set as ARM code at -Os with FFmpeg's ARMv5TE
-assembly, and the host's in plain C for the tests (test/host/video).
+assembly (libavcodec/hevc/ at -O2: 20% fewer instructions for about 65 KB), and the host's in plain C for the tests (test/host/video).

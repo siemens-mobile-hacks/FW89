@@ -19,5 +19,6 @@ libavutil/adler32.c: based on zlib's adler32.c, Copyright (C) 1995 Mark Adler.
      being the original software.
   3. This notice may not be removed or altered from any source distribution.
 
-libavutil/avsscanf.c (from musl), libavformat/oggdec.h and libavformat/oggparsevorbis.c: MIT
+libavutil/avsscanf.c (from musl), libavformat/oggdec.c, oggdec.h, oggparseogm.c,
+oggparsespeex.c, oggparsetheora.c and oggparsevorbis.c: MIT
 licence, as stated in each file's header with its copyright holders.

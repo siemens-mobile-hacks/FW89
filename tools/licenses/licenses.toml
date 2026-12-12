@@ -131,6 +131,12 @@ license = "BSD-3-Clause"
 files = ["third_party/codecs/tremor/LICENSE"]
 
 [[component]]
+row = "libopus (decoder)"
+name = "libopus"
+license = "BSD-3-Clause"
+files = ["third_party/codecs/opus/LICENSE"]
+
+[[component]]
 row = "dr_flac"
 name = "dr_flac"
 license = "MIT-0"

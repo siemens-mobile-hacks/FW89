@@ -5,7 +5,8 @@
 # assembly and inline helpers that upstream builds for ARM, in ARM (not Thumb) mode.
 #
 # Targets: fw89_codec_pvmp3, fw89_codec_pvaac, fw89_codec_amrnb, fw89_codec_amrwb,
-# fw89_codec_tremor, fw89_codec_drflac, and T5.2's resampler fw89_codec_speexdsp.
+# fw89_codec_tremor, fw89_codec_drflac, T5.2's resampler fw89_codec_speexdsp, and the video
+# player's Opus decoder fw89_codec_opus (services/video/src/pcm.c).
 # FW89_CODEC_FLAGS (a list) is added to every one, for the host tests' sanitizers or the phone
 # build's optimisation level.
 
@@ -143,3 +144,20 @@ target_compile_definitions(fw89_codec_speexdsp PUBLIC OUTSIDE_SPEEX RANDOM_PREFI
 	EXPORT=)
 set_target_properties(fw89_codec_speexdsp PROPERTIES C_STANDARD 99 C_EXTENSIONS ON)
 fw89_codec_target(fw89_codec_speexdsp)
+
+# --- libopus, decoder only, fixed point (the video player's Opus: services/video/src/pcm.c) ------
+# opus/sources.txt lists the decoder's files; ARM builds use upstream's ARMv5E inline helpers
+# (celt/arm/*_armv5e.h, silk/arm/*_armv5e.h). VAR_ARRAYS: scratch on the caller's stack.
+file(STRINGS "${FW89_CODECS_DIR}/opus/sources.txt" _opus_rel)
+list(TRANSFORM _opus_rel PREPEND "${FW89_CODECS_DIR}/opus/")
+add_library(fw89_codec_opus STATIC ${_opus_rel})
+target_include_directories(fw89_codec_opus PUBLIC "${FW89_CODECS_DIR}/opus/include"
+	PRIVATE "${FW89_CODECS_DIR}/opus/celt" "${FW89_CODECS_DIR}/opus/silk"
+	"${FW89_CODECS_DIR}/opus/silk/fixed" "${FW89_CODECS_DIR}/opus")
+target_compile_definitions(fw89_codec_opus PRIVATE OPUS_BUILD FIXED_POINT DISABLE_FLOAT_API
+	VAR_ARRAYS HAVE_LRINTF)
+if(FW89_CODECS_ARM)
+	target_compile_definitions(fw89_codec_opus PRIVATE OPUS_ARM_INLINE_ASM OPUS_ARM_INLINE_EDSP)
+endif()
+set_target_properties(fw89_codec_opus PROPERTIES C_STANDARD 99 C_EXTENSIONS ON)
+fw89_codec_target(fw89_codec_opus)

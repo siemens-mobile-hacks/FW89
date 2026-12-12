@@ -1,0 +1,25 @@
+libopus 1.5.2, the decoder in fixed point (the video player's Opus sound, D77)
+
+Upstream:  https://opus-codec.org/
+File:      https://downloads.xiph.org/releases/opus/opus-1.5.2.tar.gz
+           SHA-256 65c1d2f78b9f2fb20082c38cbe47c951ad5839345876e46941612ee87f9a7ce1
+           (as Xiph's https://downloads.xiph.org/releases/opus/SHA256SUMS.txt lists it)
+Fetched:   2026-12-11
+License:   BSD-3-Clause (LICENSE is upstream's COPYING, with its note on the royalty-free
+           patent licences); AUTHORS and README are upstream's.
+
+Imported:  the decoder's sources, listed in sources.txt (CELT without celt_encoder.c, SILK's
+           decoder and the shared helpers it calls, and src/opus.c, opus_decoder.c,
+           extensions.c, opus_multistream.c, opus_multistream_decoder.c), every header of
+           include/, celt/, silk/, silk/fixed/, silk/float/ and src/, and the ARMv4/ARMv5E
+           inline helpers of celt/arm/ and silk/arm/. A few encoder-side helpers that shared
+           files reference (entenc.c, SILK's down-samplers, LPC_fit.c, sort.c) are compiled
+           too; the firmware's --gc-sections drops what the decoder doesn't call.
+Left out:  the encoders, the floating-point and neural (dnn/, DRED, OSCE) code, x86, NEON and
+           MIPS code, the external ARM assembly (celt_pitch_xcorr_arm.s), tests, docs and the
+           build systems.
+
+Build:     third_party/codecs/CMakeLists.txt (fw89_codec_opus): FIXED_POINT,
+           DISABLE_FLOAT_API, VAR_ARRAYS; on ARM OPUS_ARM_INLINE_ASM and OPUS_ARM_INLINE_EDSP.
+
+Local changes: none.

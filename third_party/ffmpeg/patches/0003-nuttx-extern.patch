@@ -1,6 +1,6 @@
 diff -ru a/libavcodec/lcevctab.h b/libavcodec/lcevctab.h
---- a/libavcodec/lcevctab.h	2026-12-11 13:10:54.652696655 -0600
-+++ b/libavcodec/lcevctab.h	2026-12-11 13:10:54.653696681 -0600
+--- a/libavcodec/lcevctab.h
++++ b/libavcodec/lcevctab.h
 @@ -24,11 +24,11 @@
  #include "libavutil/attributes_internal.h"
  #include "libavutil/pixfmt.h"
@@ -16,8 +16,8 @@ diff -ru a/libavcodec/lcevctab.h b/libavcodec/lcevctab.h
  
  #endif /* AVCODEC_LCEVCTAB_H */
 diff -ru a/libavcodec/mathops.h b/libavcodec/mathops.h
---- a/libavcodec/mathops.h	2026-12-11 13:10:54.638696290 -0600
-+++ b/libavcodec/mathops.h	2026-12-11 13:10:54.642696394 -0600
+--- a/libavcodec/mathops.h
++++ b/libavcodec/mathops.h
 @@ -32,9 +32,9 @@
  
  extern const uint32_t ff_inverse[257];
@@ -30,9 +30,21 @@ diff -ru a/libavcodec/mathops.h b/libavcodec/mathops.h
  extern const uint8_t ff_zigzag_direct[64];
  extern const uint8_t ff_zigzag_scan[16+1];
  
+diff -ru a/libavformat/mpegts.c b/libavformat/mpegts.c
+--- a/libavformat/mpegts.c
++++ b/libavformat/mpegts.c
+@@ -299,7 +299,7 @@
+     int merged_st;
+ } PESContext;
+ 
+-EXTERN const FFInputFormat ff_mpegts_demuxer;
++FF_EXTERN const FFInputFormat ff_mpegts_demuxer;
+ 
+ static struct Program * get_program(MpegTSContext *ts, unsigned int programid)
+ {
 diff -ru a/libavutil/attributes_internal.h b/libavutil/attributes_internal.h
---- a/libavutil/attributes_internal.h	2026-12-11 13:10:54.627696004 -0600
-+++ b/libavutil/attributes_internal.h	2026-12-11 13:10:54.629985896 -0600
+--- a/libavutil/attributes_internal.h
++++ b/libavutil/attributes_internal.h
 @@ -31,7 +31,7 @@
  #    define FF_VISIBILITY_POP_HIDDEN
  #endif

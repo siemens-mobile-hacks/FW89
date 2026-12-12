@@ -23,14 +23,21 @@ ROOT = Path(__file__).resolve().parents[2]
 
 DECODERS = [
     # video
-    'h264', 'mpeg4', 'h263', 'h263p', 'flv', 'msmpeg4v1', 'msmpeg4v2', 'msmpeg4v3', 'mjpeg',
-    'vp8', 'vp6', 'vp6f', 'vp6a',
-    # audio the player decodes itself (integer); AAC, MP3 and AMR go to audiod's decoders
-    'pcm_s16le', 'pcm_s16be', 'pcm_u8', 'pcm_s24le', 'pcm_alaw', 'pcm_mulaw', 'adpcm_ima_wav',
-    'adpcm_ms', 'adpcm_ima_qt', 'adpcm_swf',
+    'h264', 'hevc', 'mpeg4', 'h263', 'h263p', 'flv', 'msmpeg4v1', 'msmpeg4v2', 'msmpeg4v3',
+    'mjpeg', 'vp8', 'vp6', 'vp6f', 'vp6a', 'mpeg1video', 'mpeg2video', 'theora',
+    # audio the player decodes itself, integer decoders only: AAC in mono and stereo, MP3 and
+    # AMR go to audiod's decoders, Vorbis to Tremor and Opus to libopus (services/video/src/pcm.c)
+    # (not mp2: its Layer I-III tables are 230 KB more, for MPEG-1 and DVB files)
+    'aac_fixed', 'flac', 'ac3_fixed',
+    'pcm_s16le', 'pcm_s16be', 'pcm_u8', 'pcm_s24le', 'pcm_alaw', 'pcm_mulaw', 'pcm_s24be',
+    'pcm_s32le', 'pcm_s32be', 'pcm_f32le', 'pcm_f32be', 'pcm_s16le_planar', 'pcm_s8', 'pcm_dvd',
+    'pcm_bluray', 'adpcm_ima_wav', 'adpcm_ms', 'adpcm_ima_qt', 'adpcm_swf',
 ]
-DEMUXERS = ['mov', 'avi', 'flv', 'matroska']
-PARSERS = ['h264', 'mpeg4video', 'h263', 'vp8', 'mjpeg', 'mpegaudio', 'aac']
+DEMUXERS = ['mov', 'avi', 'flv', 'matroska', 'mpegts', 'mpegps', 'ogg',
+            # elementary streams, which the MPEG program stream demuxer probes its streams with
+            'mpegvideo', 'h264', 'hevc', 'm4v', 'ac3']
+PARSERS = ['h264', 'hevc', 'mpeg4video', 'h263', 'vp8', 'mjpeg', 'mpegvideo', 'mpegaudio', 'aac',
+           'ac3', 'flac', 'opus', 'vorbis']
 
 COMMON = [
     '--disable-everything', '--disable-programs', '--disable-doc', '--disable-avdevice',
@@ -38,10 +45,12 @@ COMMON = [
     '--disable-pthreads', '--disable-w32threads', '--disable-os2threads', '--disable-autodetect',
     '--disable-iconv', '--disable-zlib', '--disable-bzlib', '--disable-lzma', '--disable-debug',
     '--disable-runtime-cpudetect', '--disable-hwaccels', '--enable-small',
+    # the audio decoders' tables (MPEG audio, AAC's windows) in flash rather than static RAM
+    '--enable-hardcoded-tables',
     '--enable-decoder=' + ','.join(DECODERS), '--enable-demuxer=' + ','.join(DEMUXERS),
     '--enable-parser=' + ','.join(PARSERS),
 ]
-FW89_CFLAGS = '-DFW89_LAVC_8BIT=1 -DFW89_LAVC_NOLOG=1'
+FW89_CFLAGS = '-DFW89_LAVC_8BIT=1 -DFW89_LAVC_NOLOG=1 -DFW89_LAVU_TX_SMALL=1'
 ARM = [
     '--enable-cross-compile', '--cross-prefix=arm-none-eabi-', '--arch=arm', '--cpu=arm926ej-s',
     '--target-os=none', '--disable-neon', '--disable-vfp', '--disable-armv6', '--disable-armv6t2',
@@ -84,8 +93,9 @@ def build(src, work, name, opts, jobs):
 
 
 def objects(b, src):
-    """Sources of the objects make built, and the headers under src they read."""
-    sources, headers = set(), set()
+    """Sources of the objects make built, the headers under src they read, and the generated
+    headers (hardcoded tables) under b they read."""
+    sources, headers, generated = set(), set(), set()
     for o in b.rglob('*.o'):
         rel = o.relative_to(b)
         if rel.parts[0] not in ('libavcodec', 'libavformat', 'libavutil'):
@@ -104,8 +114,11 @@ def objects(b, src):
                 try:
                     headers.add(p.relative_to(src.resolve()).as_posix())
                 except ValueError:
-                    pass
-    return sources, headers
+                    try:
+                        generated.add(p.relative_to(b.resolve()).as_posix())
+                    except ValueError:
+                        pass
+    return sources, headers, generated
 
 
 def nuttx_config(text):
@@ -131,11 +144,12 @@ def main():
     for p in sorted((a.out / 'patches').glob('*.patch')):
         run(['patch', '-p1', '-i', str(p.resolve())], src, work / f'{p.stem}.log')
     builds = {'arm': build(src, work, 'arm', ARM, a.jobs), 'host': build(src, work, 'host', HOST, a.jobs)}
-    lists, headers = {}, set()
+    lists, headers, tables = {}, set(), {}
     for name, b in builds.items():
-        s, h = objects(b, src)
+        s, h, g = objects(b, src)
         lists[name] = sorted(s)
         headers |= h
+        tables[name] = sorted(r for r in g if r not in GENERATED and r.endswith('_tables.h'))
     out = a.out
     shutil.rmtree(out / 'src', ignore_errors=True)
     for rel in sorted(set(lists['arm']) | set(lists['host']) | headers):
@@ -153,6 +167,9 @@ def main():
                 text = nuttx_config(text) if name == 'arm' else re.sub(
                     r'#define FFMPEG_CONFIGURATION ".*"', '#define FFMPEG_CONFIGURATION "fw89-host"', text)
             (g / rel).write_text(text)
+        for rel in tables[name]:
+            (g / rel).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(b / rel, g / rel)
     for lic in ('COPYING.LGPLv2.1', 'LICENSE.md', 'CREDITS', 'VERSION', 'RELEASE'):
         if (src / lic).exists():
             shutil.copy2(src / lic, out / lic)
