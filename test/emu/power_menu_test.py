@@ -11,8 +11,9 @@ traces on, boots it with the serial console and checks, each step after the one 
            counters in two of telephony's reports 10 s apart after that ("fw89 telephony
            report 10") are the same, and no other status comes;
   restart: Restart (the second row) goes through powerd ("powerd: restart request",
-           "power: restart", the SCU reset) and FW89 starts again, with GSM still off: the
-           setting read at start ("telephony: l1 start 0, radio off", status "gsm off");
+           "power: restart: SCU reset as the stock's (...)", the SCU reset) and FW89 starts
+           again, with GSM still off: the setting read at start ("telephony: l1 start 0, radio
+           off", status "gsm off");
   gsm on:  Turn GSM on starts layer 1 ("telephony: radio on 0") and the search resumes (a
            status other than "gsm off" and "off");
   reset:   after a system reset of the emulator GSM is on from the start ("telephony: l1 start
@@ -96,7 +97,8 @@ def gsm_off(phone):
 def restart(phone):
     start = menu(phone, 1)
     need(phone, rb'powerd: restart request\r?\n', start, 'restart: powerd was not asked')
-    at = need(phone, rb'power: restart\r?\n', start, 'restart: no "power: restart"').end()
+    at = need(phone, rb"power: restart: SCU reset as the stock's \([^\r\n]*\)\r?\n", start,
+              'restart: no "power: restart: SCU reset ..." line').end()
     booted(phone, at, 'restart')
     need(phone, rb'fw89_main: start ', at, 'restart: FW89 did not start again')
     need(phone, rb'telephony: l1 start 0, radio off\r?\n', at,

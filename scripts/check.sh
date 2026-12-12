@@ -95,6 +95,11 @@ emu_tests() {
 	# setting read at start), GSM on resumes the search, Restart boots FW89 again, Switch off
 	emu_test power-menu el71 '^(menu|gsm|restart|reset|off|FAIL|PASS)' \
 		test/emu/power_menu_test.py --no-build
+	# Restart (doc/hw/watchdog.md facts 24-31): the method line whole on the console, the stock's
+	# restart sequence before SCU_RST_CON; RAM boot: the boot ROM and the stock's PM_WADOG
+	# take-over after it, powerd's stack; flash: FW89 starts again
+	emu_test restart 'el71 s75 s68' '^(record|ram:|sequence|stock:|powerd|flash:|FAIL|PASS)' \
+		test/emu/restart_test.py --no-build
 	# T4.2 UI and T4.4 SDK: the uidemo and hello walks (test/ui/*.walk) against
 	# test/emu/<board>/goldens/{uidemo,hello}-*.png, LVGL heap and list render time from ui-bench
 	emu_test uidemo 'el71 s75 s68' '^(ui-bench|FAIL|PASS)' \
