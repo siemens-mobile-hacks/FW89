@@ -177,9 +177,10 @@ keys.
   **Not covered:** a wrong pointer in the VM or the interpreter (a data abort: NuttX stops
   the phone for every task's, there is no signal for it in this configuration), and what the
   VM's own asserts would catch, which the build has off.
-- **Speed:** everything is interpreted (the VM's dynamic compiler is off: it would write ARM
-  code at run time and need the instruction cache flushed, which FW89's userland cannot do).
-  `HelloCLDC`'s 200 000 iterations take about 440 ms.
+- **Speed:** bytecode is interpreted (the VM's dynamic compiler is off: it would write ARM
+  code at run time and need the instruction cache flushed, which FW89's userland cannot do);
+  drawing and PNG decoding are native ("Speed" below). `HelloCLDC`'s 200 000 iterations take
+  about 440 ms.
 - **Sizes:** the Java heap is 1 MiB for a CLDC program and 6 MiB for a MIDlet suite, the VM's
   thread has a 320 KiB native stack; the VM makes the EL71 debug image about 0.9 MB larger.
 
@@ -352,6 +353,83 @@ calls queued before it, each after the repaints asked before it (MIDP), and the 
 keys and the exit between passes. In the emulator it now reaches its results: S75 1746-1769
 (Text 902, 2D 100, 3D 187, Fill 250, Animation 321), EL71 785. These are emulator numbers, for
 comparing FW89 builds only. `serial.jar` is the regression test.
+
+## Speed
+
+The owner's S75 scores 999 on JBenchmark with FW89 and 2500 with the stock firmware. What the
+stock does is in [hw/stock-java.md](hw/stock-java.md): the same family of VM, interpreted, with
+Jazelle on, at 104 MHz, and native drawing; in the emulator (no Jazelle,
+[emu-gaps/2026-12-11-no-jazelle.md](emu-gaps/2026-12-11-no-jazelle.md)) its software path
+scores 3450 to FW89's 1746-1769, and most of that gap is drawing (2D Shapes 758 to 100).
+
+**Measuring:** `test/emu/java_bench.py --board B` runs `test/java/bench.jar`
+(test/java/midlets/bench): CPU tests (sieve, calls, objects, arrays, longs, floats, strings),
+each drawing primitive, PNG decoding and full frames, timed by the phone's clock, then
+"Bench: total". It also draws a scene with every primitive (clip, translation, all eight
+`drawRegion` transforms, alpha, dotted lines, bold italic underlined text) and passes only
+when its pixels hash to the JDK's result for the same Java code (`SCENE`), and when the PNG
+decoder's checks pass; `check.sh` runs it on the EL71 and S75. `--timing memory` uses the
+emulator's memory-timing mode, `--profile N` samples the PC N times and names the functions,
+`--jar J --shot-after S` runs another jar (JBenchmark) and takes a screenshot every 10 s. The
+numbers are emulator numbers: they compare FW89 builds, not phones.
+
+**What changed** (debug images, emulator default mode, bench.jar, ms; columns are cumulative:
+the start, after change 1, after changes 2-4):
+
+| Test | S75 | S75 1 | S75 2-4 | EL71 | EL71 1 | EL71 2-4 |
+|---|---|---|---|---|---|---|
+| sieve | 830 | 640-650 | 560-680 | 800 | 670 | 680 |
+| calls | 180 | 140-150 | 120-130 | 190 | 150 | 140 |
+| fill-screen | 540 | 500 | 0-10 | 1800 | 1400 | 20 |
+| lines | 500 | 380 | 30 | 880 | 660 | 50 |
+| text | 1280 | 950 | 110-130 | 1280 | 960 | 130 |
+| image-opaque | 1720 | 1290 | 60-80 | 2150 | 1620 | 100 |
+| image-blend | 1430 | 1060 | 50-60 | 1570 | 1180 | 70 |
+| triangles | 940 | 700 | 160-200 | 940 | 710 | 210 |
+| arcs | 440 | 330 | 80-100 | 440 | 330 | 110 |
+| png | 3320 | 2490 | 50-60 | 3320 | 2500 | 50 |
+| frames | 2220 | 2180 | 180 | 8600 | 7140 | 620 |
+| total | 16790 | 13280 | 1990 | 25610 | 20070 | 2880-2900 |
+
+The S75's last run had every CPU test about 15 % faster than the run before it with the same
+code (sieve 560 against 680), not explained; the drawing figures don't depend on it.
+
+1. **No tick sleep between time slices** (`midp_wait()`, services/java/src/midp.c): when the
+   VM had another thread ready it still waited for its event semaphore with a deadline already
+   past, and NuttX arms the watchdog for that, so every slice slept to the next 10 ms tick.
+   About 25 % on every CPU test, both boards.
+2. **Drawing natives** (services/java/src/gfx.c, gfx_kni.c; `fw89.midp.Native`): `fillRect`,
+   lines (solid and dotted), the glyphs of every font style, `drawImage`/`drawRGB`/`drawRegion`
+   with all transforms and alpha, triangles and arcs run as ARM C loops on the MIDlet's ARGB
+   buffer. They are the Java loops they replace, kept as the host twin
+   (test/host/java/fw89/midp/Native.java), so the scene's hash is the same on the JDK and the
+   phone. The KNI wrappers check every array and rectangle and throw as Java did.
+3. **PNG** (`Native.pngDecode`): the IDAT is inflated by lodepng's zlib (already linked) and
+   unfiltered and converted in C; Java's inflater stays the fallback. This fixed three decoder
+   bugs, covered by test_midp.py and bench.jar: opaque white in a PNG without tRNS became
+   transparent, an RGB tRNS colour was read from the wrong bytes, 16-bit samples were indexed
+   wrongly.
+4. **The frame flush** (frame.c's ARGB to RGB565) is compiled ARM -O2: frames 940 to 620 ms on
+   the EL71, 270 to 180 on the S75.
+
+**JBenchmark 1.0.3**, S75, emulator default mode: 1746-1769 before, **10596** after (Text 3412,
+2D Shapes 1047, 3D Shapes 1756, Fill 741, Animation 3640). On the phone, expect less: the
+emulator's default mode is faster than the phone's memory.
+
+**Cost:** about 9.8 KiB of ARM code (gfx.c, gfx_kni.c; lodepng was linked already), no RAM
+besides the inflated IDAT of the PNG being decoded (freed after).
+
+**Tried or studied, not taken:**
+
+- **Jazelle:** the stock's VM uses it (hw/stock-java.md facts 1-6), the emulator doesn't have
+  it. phoneME's stack grows down, Jazelle's up, so a back end means reworking the interpreter's
+  frames, and only the owner's phone can test it. The stock's software path in the emulator's
+  memory-timing mode (2223) is close to the phone's 2500, so Jazelle explains little of the gap.
+- **The dynamic compiler:** off, as before (instruction cache maintenance from userland).
+- **fplinux's phoneME patches** (alpine/aports/fplinux-phoneme): GPL-2.0-only, so no code is
+  taken. Ideas noted for later, not implemented here: skip the interpretation log without a
+  compiler, skip `System.gc()` with no weak references and a quarter of the heap free, a
+  jar index by name hash, a faster stack-map search in the verifier.
 
 ## Screen size
 

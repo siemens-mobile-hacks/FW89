@@ -2236,3 +2236,21 @@ full screen with nothing over the picture.* Details: [video.md](video.md).
   the HEVC MP4 (refused before) and the 640 x 480 MPEG-4 MOV (3 frames in 16 s before) 1.5-2,
   in real time with sound; the 1080p MKV is refused at once. The table is in video.md,
   "Speed".
+
+## D78. Java drawing and PNG decoding are native, the Java loops their reference
+
+*Java speed task, 2026-12-11*, after the owner's S75 scored 999 on JBenchmark with FW89 and 2500
+with the stock firmware; the stock's drawing is native and most of the gap
+([hw/stock-java.md](hw/stock-java.md), [java.md](java.md) "Speed").
+
+- **Decision: the MIDP pixel loops (fill, lines, glyphs, blits with transforms and alpha,
+  triangles, arcs, PNG unfiltering) are C natives in javad** (services/java/src/gfx.c), called
+  through `fw89.midp.Native`; the Java classes keep the clipping, translation and argument
+  checks around them.
+- **The Java loops stay as the reference:** the host twin (test/host/java/fw89/midp/Native.java)
+  is the code they replaced, and bench.jar's scene must hash the same on the phone as on the
+  JDK (test/emu/java_bench.py, `check.sh`). A change to a native changes the twin with it.
+- **PNG:** lodepng's zlib inflates, C unfilters; the Java inflater stays the fallback for what
+  the native refuses.
+- **Not taken now:** Jazelle (needs an upward Java stack and the phone to test, the emulator
+  has none: emu-gaps/2026-12-11-no-jazelle.md) and the dynamic compiler.
