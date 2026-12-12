@@ -46,11 +46,15 @@ public final class Midp {
 			midlet = (MIDlet)c.newInstance();
 			midlet.fw89Start();
 			run();
-			/* What destroyApp throws on the way out is the MIDlet's: the run still ended. */
-			try {
-				midlet.fw89Destroy(true);
-			} catch (Throwable t) {
-				System.out.println("MIDP: destroyApp threw " + t);
+			/* A MIDlet that called notifyDestroyed() is destroyed: MIDP calls no destroyApp then
+			   (Brick Challenge's own destroyApp, run from its menu, would run twice). What
+			   destroyApp throws on the way out is the MIDlet's: the run still ended. */
+			if (!destroyed) {
+				try {
+					midlet.fw89Destroy(true);
+				} catch (Throwable t) {
+					System.out.println("MIDP: destroyApp threw " + t);
+				}
 			}
 		} catch (Throwable t) {
 			System.err.println("MIDlet failed: " + t);

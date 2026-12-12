@@ -287,6 +287,22 @@ public class Display {
 		Native.wake();
 	}
 
+	static final int FIRST_PAINT_WAIT_MS = 500;
+
+	private void awaitRepaint(int ms) {
+		for (int waited = 0; waited < ms; waited += 10) {
+			synchronized (lock) {
+				if (repaintPending)
+					return;
+			}
+			try {
+				Thread.sleep(10);
+			} catch (InterruptedException e) {
+				return;
+			}
+		}
+	}
+
 	/* What the event loop has to do before it may wait: a repaint, a runnable, a screen
 	   change, an alert that timed out. */
 	public boolean hasWork() {
@@ -347,10 +363,15 @@ public class Display {
 			hide.hideNotify();
 		if (show != null) {
 			show.shown(this);
+			int threads = Thread.activeCount();
 			show.showNotify();
-			/* A thread showNotify started runs before the first paint, as on the stock phones,
-			   whose paint comes later: NY Nights creates its back buffer there. */
-			Thread.yield();
+			/* A thread showNotify started sets up before the first paint, as on the stock
+			   phones, whose paint comes later: NY Nights makes its back buffer there (a
+			   240x320 image, more than one time slice). It has, once it asks for a repaint. */
+			if (Thread.activeCount() > threads)
+				awaitRepaint(FIRST_PAINT_WAIT_MS);
+			else
+				Thread.yield();
 		}
 		if (paint)
 			paint(target, x, y, w, h);

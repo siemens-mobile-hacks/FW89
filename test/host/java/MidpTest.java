@@ -845,6 +845,10 @@ public final class MidpTest {
 		        "@a$\u00e0"));
 		Object p = com.siemens.mp.media.Manager.createPlayer("device://tone");
 		check("siemens native player", p instanceof com.siemens.mp.media.NativePlayer);
+		Object vc = ((com.siemens.mp.media.Player)p).getControl("VolumeControl");
+		check("siemens control is MMAPI's too",
+		        vc instanceof javax.microedition.media.control.VolumeControl &&
+		        vc instanceof com.siemens.mp.media.control.VolumeControl);
 
 		com.siemens.mp.pim.PIM pim = com.siemens.mp.pim.PIM.getInstance();
 		boolean noList = false;
@@ -905,7 +909,9 @@ public final class MidpTest {
 		/* keyscan.h's bits: 1 Siemens codes, 2 Nokia's, 4 Motorola's; 0x10 the Siemens API,
 		   0x20 Nokia's, 0x40 Motorola's, 0x80 Samsung's. */
 		check("key set choice", Keys.choose(0x03, null) == Keys.SIEMENS &&
-		        Keys.choose(0x12, null) == Keys.NOKIA && Keys.choose(0x20, null) == Keys.NOKIA &&
+		        Keys.choose(0x12, null) == Keys.SIEMENS && Keys.choose(0x14, null) == Keys.SIEMENS &&
+		        Keys.choose(0x32, null) == Keys.NOKIA && Keys.choose(0x52, null) == Keys.NOKIA &&
+		        Keys.choose(0x112, null) == Keys.SIEMENS && Keys.choose(0x20, null) == Keys.NOKIA &&
 		        Keys.choose(0x80, null) == Keys.NOKIA && Keys.choose(0x40, null) == Keys.MOTOROLA &&
 		        Keys.choose(0x04, null) == Keys.MOTOROLA && Keys.choose(0x06, null) == Keys.NOKIA &&
 		        Keys.choose(0x10, null) == Keys.SIEMENS && Keys.choose(0, null) == Keys.SIEMENS &&
@@ -1016,6 +1022,7 @@ public final class MidpTest {
 		"javax.wireless.messaging.MultipartMessage", "javax.wireless.messaging.MessagePart",
 		"com.siemens.mp.io.ConnectionListener", "com.siemens.mp.media.Manager",
 		"com.siemens.mp.util.zip.ZipFile", "com.siemens.mp.m55.Ledcontrol",
+		"com.siemens.mp.lcdui.OptionsMenu",
 	};
 
 	/* JSR-75 on a directory standing for /data ("0:/"); no card. */
@@ -1156,6 +1163,24 @@ public final class MidpTest {
 		Display.instance().setCurrent(null);
 		check("set current null", Display.instance().getCurrent() == xl);
 		check("xlist highlight", hl[0] == 1, "" + hl[0]);
+
+		com.siemens.mp.lcdui.OptionsMenu om = new com.siemens.mp.lcdui.OptionsMenu("Language");
+		om.append("English", null);
+		om.append("Deutsch", null);
+		om.setSelectedIndex(1, true);
+		final Command[] got = {null};
+		final int[] chosen = {-1};
+		om.setCommandListener(new CommandListener() {
+			public void commandAction(Command c, Displayable s) {
+				got[0] = c;
+				chosen[0] = ((javax.microedition.lcdui.List)s).getSelectedIndex();
+			}
+		});
+		Display.instance().setCurrent(om);
+		Display.instance().runWork();
+		Display.instance().handleEvent(1, Canvas.KEY_NUM5);
+		check("options menu", got[0] == javax.microedition.lcdui.List.SELECT_COMMAND && chosen[0] == 1,
+		        got[0] + " " + chosen[0]);
 
 		com.siemens.mp.game.Sprite sp = new com.siemens.mp.game.Sprite(Image.createImage(8, 16), null, 2);
 		sp.setFrame(1);

@@ -71,6 +71,12 @@ public final class Keys {
 		int keys = scan & 7;
 		if ((keys & 1) != 0)
 			return SIEMENS; /* also when it knows the others' (it handles them all) */
+		/*
+		 * A suite of the Siemens API and no other maker's was written for Siemens phones, which
+		 * gave it the Siemens codes; its -6/-7 or -20..-22 are something else (D73).
+		 */
+		if ((scan & 0xF0) == 0x10)
+			return SIEMENS;
 		if ((keys & 2) != 0)
 			return NOKIA;
 		if ((keys & 4) != 0)

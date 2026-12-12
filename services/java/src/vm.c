@@ -276,6 +276,10 @@ static const char *const java_properties[][2] = {
 	{"com.siemens.mp.systemfolder.misc", "0:/Misc/"},
 	{"com.siemens.mp.systemfolder.java.games", "0:/Games/"},
 	{"com.siemens.mp.systemfolder.java.applications", "0:/Java/"},
+	/* The stock phones give their 15-digit IMEI, and stock games parse it without a null check
+	   (Wappo 2 binds its saved settings to it). Telephony's test IMEI until the phone's own is
+	   read (services/telephony/src/telephony.c). */
+	{"com.siemens.IMEI", "358900000000890"},
 };
 
 char *JVMSPI_GetSystemProperty(const char *name) {

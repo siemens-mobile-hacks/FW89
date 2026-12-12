@@ -10,8 +10,10 @@ import fw89.midp.MidiSound;
 
 /* The Siemens API's players (Manager.createPlayer). MIDI data and tone sequences play through the
    DSP's synth (fw89.midp.MidiSound, doc/java.md "Sound"); other types are silent, and their
-   listeners hear of the start and the end at once. Games cast to this class. */
-public class NativePlayer implements Player, VolumeControl, ToneControl, TimeBase, MidiSound.Listener {
+   listeners hear of the start and the end at once. Games cast to this class, and its controls
+   to MMAPI's too (Wappo 2: javax.microedition.media.control.VolumeControl). */
+public class NativePlayer implements Player, VolumeControl, ToneControl, TimeBase, MidiSound.Listener,
+        javax.microedition.media.control.VolumeControl, javax.microedition.media.control.ToneControl {
 	static final NativePlayer CLOCK = new NativePlayer(null, null, MidiSound.SMF);
 	private final String type;
 	private final Vector listeners = new Vector();
