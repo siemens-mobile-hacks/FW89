@@ -272,7 +272,7 @@ emu_tests() {
 # $EMU_BOARDS): prepare WHAT COMMAND... logs to build/check-emu-prepare-WHAT.log. The images of
 # the build tier are skipped when that tier passed in this run.
 emu_prepare() {
-	local board var
+	local board
 	for board in $EMU_BOARDS; do
 		if [ "${RESULT[build]:-}" != PASS ]; then
 			queue_images "$board" emu-prepare
@@ -281,9 +281,6 @@ emu_prepare() {
 			--config bare --ram
 		needed ram-debug && prepare "$board ram-debug" python3 tools/fw89.py build --board "$board" \
 			--ram --debug -j "$BUILD_J"
-		# The ESN sidecar of the stock fullflash, which fw89img build-flash copies next to a flash.
-		var=FW89_FULLFLASH_${board^^}
-		needed esn && prepare "$board esn" python3 tools/emu/emu.py esn "${!var}" --device "siemens-$board"
 	done
 	needed host-tools && prepare host-tools sh -c 'cmake -S test/host -B build/host >/dev/null &&
 		cmake --build build/host --target audiod_render amrtool pcmdec'
@@ -301,7 +298,7 @@ declare -A NEEDED_BY=(
 	[bare]='bare-hello' [nsh]='nuttx-nsh' [release]='fw89-release'
 	[debug]='! bare-hello nuttx-nsh fw89-release haltest haltest-fail haltest-card gsm-sync gsm-l1'
 	[ram-bare]='ramboot' [ram-debug]='ramboot ramboot-mmc imgcheck' [bsp-boot]='ramboot ramboot-mmc imgcheck'
-	[esn]='*' [mksieffs]='*' [host-tools]='audiod player flac-dsp idle'
+	[mksieffs]='*' [host-tools]='audiod player flac-dsp idle'
 	[card-image]='haltest-card'
 )
 
