@@ -151,7 +151,7 @@ void l1_tx_battery(int mv) {
 
 /* Block 15's temperature thresholds as the stock's registration takes them (A01AEE50). */
 static bool thresh_ok(const uint16_t thr[3]) {
-	return thr[1] > thr[0] && thr[1] - thr[0] > 2u * thr[2];
+	return thr[1] > thr[0] && thr[1] - thr[0] > 2 * thr[2];
 }
 
 void l1_tx_temperature(int err, int dk) {
