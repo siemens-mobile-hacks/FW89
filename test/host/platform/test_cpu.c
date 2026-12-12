@@ -228,6 +228,7 @@ static void test_names(void) {
 	CHECK_STR(cpu_level_name(CPU_LEVELS), "?");
 	CHECK_STR(cpu_client_name(CPU_CLIENT_L1), "l1");
 	CHECK_STR(cpu_client_name(CPU_CLIENT_RADIO), "radio");
+	CHECK_STR(cpu_client_name(CPU_CLIENT_VIDEO), "video");
 	CHECK_STR(cpu_client_name(CPU_CLIENTS), "?");
 }
 

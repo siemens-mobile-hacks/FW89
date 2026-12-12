@@ -27,6 +27,7 @@ enum cpu_client {
 	CPU_CLIENT_JAVA,
 	CPU_CLIENT_SIM,   /* raises the running clock too, not only the waits */
 	CPU_CLIENT_RADIO, /* as SIM: a call's or packet channel's layer 1, through the cap */
+	CPU_CLIENT_VIDEO, /* the video player while it plays: no waits below the cap */
 	CPU_CLIENTS
 };
 
