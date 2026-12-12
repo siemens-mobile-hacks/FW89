@@ -63,7 +63,7 @@ two separate ordered streams (fact 33).
 | 22 | **Requests** (AudioRouting_MsgProc A04B4872): message 1641 runs entry [10] "on" (the first user; also acquires the I2S2 GPIO); 1640 runs [11] "off" (the last user leaves); 1655 [12] (another user joins); 1656 [13] (a user leaves, others remain); 1643 [14] (volume or MMI reconfiguration, AudioRouting_ReconfigureFromMMI A04B4F24); 1642 [19] and 1657 (word 1000) can't be used with these scripts. Open: FUN_A04B4CC6; close: FUN_A04B4E70. | el71 | Ghidra | from stock code |
 | 23 | **Selectors** (byte n−1 of A8D864F5 is selector n; names from audio_routing_get_selector_name A0511688): 1 TestMode, 2 Action, 3 Format, 4 MMiOpt, 5 WiredAcc, 6 BT_Acc, 7 ASP, 8 PROV_ID, 9 Volume (step 0–15), 10 SMVoice (sample rate), 11 AudioMute, 12 AudioVis, 13 Equalizer, 14 3DAudio, 15 SampleChn. The value names are in `audio_scripts.py` (SELECTORS). ASP has only two names (ASP_ON, ASP_OFF); value 2 has no name. | all | A0511688; get_selector_value A0512350 | from stock code |
 | 24 | **Selector fill** (FUN_A0512E44). The audio type sets Format: 1 → PCM0/PCM1, 2 → ADPCM0/1, 3 → AMR/VIDEO, 4/5/6/8 → SSE160/161, 7 → SRT…, 10 → VRTrain, 11 → Call, 14 → 13. The device sets Action: 0 PlaySpk, 1 PlayWired (and WiredAcc from the accessory), 2 BTSCO, 3 PlayBTSBC, 4 PlaySpWrd, 5/6 PlaySpkBT; 6–8 for recording. MMiOpt comes from the handsfree and alternative flags. The rate in Hz sets SMVoice: 8000 → 0, …, 48000 → 8. SampleChn takes the channel count, ASP comes from fact 16 and Volume from AudioPath_SetVolume. The emulator's `--accessory headset-stereo` gives WiredAcc = HsetSt. | el71 | Ghidra | from stock code; matched (facts 40–47) |
-| 25 | **Size.** Nodes reachable from the entries: EL71v45 308, S75v40 380, S75v47 382, S68v52 313. Command use (S75v40): CallSubC 1005, DConfJTab 665, DSetVol 503, ASetAmpG 474, ACtrlPPAm 90, Exit 84, ASwitMux 77, … WaitMS 4 (25 ms ×3, 200 ms ×1), ExtLSMic 16. The EL71 script has no ExtLSMic, ExtLS, ExtMic, ACckCtrl or AI2S_TX_C, and its only WaitMS is 25 ms. | el71, s75, s68 | `audio_scripts.py` statistics | verified |
+| 25 | **Size.** Nodes reachable from the entries: EL71v45 308, S75v40 380, S75v47 382, S68v52 313. Command use (S75v40): CallSubC 1005, DConfJTab 665, DSetVol 503, ASetAmpG 474, ACtrlPPAm 90, Exit 84, ASwitMux 77, … WaitMS 4 (25 ms ×3, 200 ms ×1), ExtLSMic 16. The EL71 script has no ExtLS, ExtMic, ACckCtrl or AI2S_TX_C, and its only WaitMS is 25 ms. It has one ExtLSMic, in a subroutine that every media "on" and "off" calls (fact 52; this row said none until 2026-12-12). | el71, s75, s68 | `audio_scripts.py` statistics | verified |
 | 26 | **PMIC writes are queued.** The PASIC layer writes the RAM shadow (A8D9E703 + register) at once and queues the I2C transfer in a 50-entry ring (pasic_i2c_transfer, A057D9xx). In a trace the PMIC writes therefore lag the DSP commands of the same request. The order within each stream is kept. For example, the EL71 media start runs 5B 5A 59 52 (4F 42 \| 55 43), 37, 40, gain, 42 in script order. | el71 | Ghidra; traces | from stock code; matched |
 | 27 | Opcode 2D (DCONF_PCMA on pipe 2, word 2 = 0) is the only 45 the script sends. The 45 commands with the block length in word 2 (start) and the pipe-1 45 at stop come from the player. On the S68 the player sends one more 45 on pipe 2 with word 2 = 0 after "off" (T-S68-BOOT 10.431 s), so it looks like the script's. The later 40 write and the `FFF7` JTAB of [dsp-audio-el71.md](dsp-audio-el71.md) fact 35 come from the SRT tone player (srt_play_note A06E638A, srt_apply_route_gain A06E6C84), not the script. | el71, s68 | traces; Ghidra | inference (EL71 SRT); verified (rest) |
 
@@ -72,6 +72,54 @@ two separate ordered streams (fact 33).
 | # | Fact | Phones | Source | Confidence |
 |---|---|---|---|---|
 | 51 | **The bit 2 vote** (opcodes 19 and 1A, fact 19). PASIC_MonoControl A04FCBF4 and PASIC_StereoControl write MONO_CONTROL (42) or STEREO_CONTROL (43) through the I2C queue. When the new value sets bit 2 and neither register has it, they first configure two CAPCOM PWM channels, `pwm_configure(h, 0x32, 0)` for both handles (A8D9E714 and A8D9E718, allocated in pasic_init A04FA504 as FUN_A04D5000(0x101) and FUN_A04D5000(0x5000102)), start the first (FUN_A04D5114) and set A8D9E7B8 = 1. pasic_i2c_completion A057D6E0 stops and frees both (FUN_A04D51A4, FUN_A04D50DC) once the write that leaves bit 2 clear in both registers has gone out, and clears A8D9E7B8. (A third path in PASIC_MonoControl stops the first channel through FUN_A04D526C under a condition the decompiler shows as A8D9E7B8 == 4, which nothing sets; not modelled.) So the "resource" is a pair of the SGOLD2's PWM outputs, held while bit 2 of 42 or 43 is set; FW89 has no model of what they drive. **Bit 2 is not in any scenario FW89 uses:** the scripts set 42 = 04 or 43 bit 2 only in the call and handset scenarios (EL71: 32 AMonoCtrl 04 commands; the media and MIDI branches write 42 = 02/01 and 43 = 01/21/22). The stock's boot leaves 42 = 04 (tools/audio_scripts.py BOOT_SHADOW). | el71 (s75, s68: same executor, fact 5) | Ghidra /es89/EL71 PASIC_MonoControl, pwm_configure, pasic_i2c_completion, pasic_init; `audio_scripts.py dis` value counts | from stock code |
+
+| 52 | **The external amplifier client (opcode 31 ExtLSMic, fact 21).** Every media request of FW89's scenarios reaches one: "on" sends ExtLSMic 1 at its end and "off" ExtLSMic 0 first, on all three phones (EL71 one command in the script, S68 one, S75 fifteen, `audio_scripts.py dis`). What answers it on the phone was not found; neither the EL71 nor the S68 has an external amplifier FW89 knows of, and the S75's W2182 is driven by other code (w2182.md). FW89 answers at once, as a client that accepts would, and logs it at debug level ("audio: external amplifier op 31 N (no client)"). The emulator models no client either, and every traced stock request goes on right after it (facts 40-49), so the stub is invisible in the traces. | el71, s75, s68 | `audio_scripts.py dis`; traces | inference (client unknown) |
+| 53 | **The players' own DCONF_PCMA at stop.** The PCM player's stop starts with `len D6DB 0000 0400` on pipe 2 ([dsp-audio-el71.md](dsp-audio-el71.md) fact 11). The melody player's (the switch-on melody) is `0140 4CAD 0000 03E9` on **pipe 1** (stock EL71v45 boot, 8.0926 s). Fact 27's "pipe-1 45 at stop" is the melody player's. The PCM player's looks exactly like the script's own 45, so `audio_scripts.py check` keeps it; test/emu/audio_route_test.py expects it before "off". FW89's synth (midi.c) sends none at stop. | el71 | stock boot trace 2026-12-12 (`--trace-io DSP,PMIC`); dsp-audio-el71.md fact 11 | verified (emulated) |
+| 54 | **The S75's call-end 4D (fact 49) is still open.** FW89's scenarios never reach ASetVolt (on all three phones every 4D write of PCM and MIDI on the loudspeaker and the headset, all rates, steps 1, 10, 16, is ASwitMux's 00), so the difference doesn't touch FW89. The S75 v40 program in Ghidra has no function at `PASIC_SetVoltage` (A01F0F38, [pmic.md](pmic.md) fact 31), so its callers couldn't be listed; that is the next step. On types 0 (revision 9 or 15) and 1 (revision below 3) supply 12 is SUPPLY_ENABLE_2 bit 4 instead (pmic.md fact 31); FW89's interpreter writes 4D bit 6 like the oracle's default, which is right for the owner's types 2 and 3. | s75 | `audio_scripts.py sim` sweep; Ghidra | open |
+
+### FW89 (T4.6b, D85)
+
+FW89 runs the script itself: `platform/audio/route_script.c` is the interpreter and executor, written
+from this page, and `platform/dsp/routing.c` makes the requests (doc/architecture.md, "Audio
+routing"). The script reaches the phone in the stock region (entry type 4, tools/fw89img/README.md)
+or, in a RAM boot, is found in the stock firmware by its header's format words; it is accepted
+only by SHA-256 over its length (boards' `[audio]`: EL71v45, S75v40, S75v47, S68v52, S68v31).
+
+- Selectors (fact 24 for a media player): Format PCM0 (the PCM player) or SSE160 (the synth);
+  Action PlaySpk or PlayWired with WiredAcc HsetSt (FW89 tells no mono headset apart); Volume =
+  FW89 step - 1; SMVoice from the rate (Freq32/44/48); SampleChn from the channels (the synth:
+  stereo on the EL71, mono on the S75 and S68, doc/hw/dsp-midi.md fact 6). The device code for
+  the ASP rule (fact 16) is the Action's: 0 for the loudspeaker, 1 for the headset (ASP 1).
+- The PMIC shadow starts as the stock boot leaves it (`audio_scripts.py` BOOT_SHADOW); writes go
+  through `hal_pmic_script_write()`, which keeps SWITCH_MUX_5's per-type mask (pmic.md fact 33).
+- Waits: open and close sleep; a volume request suspends at its wait (the S75 loudspeaker's
+  200 ms) and the player's next block resumes it.
+- ExtLSMic: answered at once (fact 52). The bit 2 vote: logged, not modelled (fact 51).
+- The gain per step that audiod's dB curve uses comes from an e14 request run without side
+  effects (the last write to 50 or 53).
+
+Emulator acceptance (test/emu/audio_route_test.py, 2026-12-12): PCM on the loudspeaker at 32,
+44.1 and 48 kHz in mono and stereo, volume steps up, down and to the mute step, the stop, MIDI
+(the SSE160 request the switch-on melody also makes) and the EL71 headset: every traced PMIC
+audio write and DSP command matches the simulation on el71, s75 and s68.
+
+Values that changed against FW89's earlier tables: none on the loudspeaker (every phone) or on
+the EL71's and S68's headset. **S75 headset:** 53 was `AD AB … 91` (gain 2D..11, the EL71's
+curve assumed, D11) and is now the S75 script's `B3 B2 B0 AE AC AA A8 A6 A4 A2 A0 9E 9C 9A 98`
+for steps 2-16 (gain 33, 32, then 30 down to 18 in steps of 2): from step 4 on 3 codes (4.5 dB)
+quieter, at the starting step 12 7 codes (10.5 dB). The S75 headset also gets the script's own
+headset graphs instead of the loudspeaker's. Neither was traced on a stock S75 (the emulator
+doesn't model its headset), so they are the script's values, untested by ear.
+
+### Oracle (T4.6c)
+
+`tools/audio_scripts.py` stays the reference: its `Sim` is what the C interpreter is cross-tested
+against (test/host/tools/test_route_script.py: synthetic scripts always, about 600 scenario
+sequences per phone with a fullflash) and what test/emu/audio_route_test.py compares traces with
+(`Sim.request()` per request on one `Sim` per session, `read_trace()`, `compare()`). The ASP rule
+is the caller's: `Sim.request()` keeps the ASP selector it is given, so a caller that wants the
+stock's rule runs the dry run itself (audio_route_test.py `Oracle.request`). Keep `Sim`'s fields
+and these functions' signatures, or change both tests with them.
 
 ### Cross-check against the traced sequences
 
