@@ -28,13 +28,18 @@ and GPIO trace:
   last written 0 before that change, and the boost never enabled again before FW89's banner. The
   jump to FW89 comes after that clock change, so the lights are off at the jump too.
 
+`--card sdhc` puts fw89.img on a 4 GiB FAT32 card image instead of the directory card, which the
+emulator presents as SDHC: with kibab patch 10541 in the flash this is the owner's card, where
+reads of more than 127 blocks went wrong (doc/hw/boot-handover.md fact 36), and both image checks
+must pass.
+
 With `--card nofile` (a card without fw89.img) or `--card none` the stock must start as usual:
 no CGU write from the patch's code, the stock's backlight on, its own time-out later, and a key
 press (`1`, which only the idle screen answers, with the dialler) lighting it again. The last
 screenshot is kept as build/run/NAME/fallback.png.
 
 Usage: sdboot_test.py [--board s75|el71] --flash PATCHED [--payload BIN] [--name NAME]
-                      [--card fw89|nofile|none]
+                      [--card fw89|sdhc|nofile|none]
 (--board defaults to s75; --flash to $FW89_FULLFLASH_S75_SDBOOT or $FW89_FULLFLASH_EL71_SDBOOT; the
 payload to build/BOARD-ram-debug/fw89-BOARD.bin, built by `ramboot_test.py --board BOARD --payload
 fw89`.)
@@ -396,7 +401,7 @@ def main():
     p.add_argument('--flash')
     p.add_argument('--payload')
     p.add_argument('--name')
-    p.add_argument('--card', choices=('fw89', 'nofile', 'none'), default='fw89')
+    p.add_argument('--card', choices=('fw89', 'sdhc', 'nofile', 'none'), default='fw89')
     a = p.parse_args()
     env = f'FW89_FULLFLASH_{a.board.upper()}_SDBOOT'
     a.flash = a.flash or os.environ.get(env)
@@ -410,7 +415,14 @@ def main():
     if card.exists():
         shutil.rmtree(card)
     card_args = []
-    if a.card != 'none':
+    if a.card == 'sdhc':
+        image = ROOT / 'build/run' / f'{a.name}-card.img'
+        image.unlink(missing_ok=True)
+        subprocess.run([sys.executable, str(ROOT / 'test/fixtures/card/gen.py'), 'image', str(image),
+                        '--mib', '4096'], check=True, stdout=subprocess.DEVNULL)
+        subprocess.run(['mcopy', '-i', f'{image}@@1M', a.payload, '::fw89.img'], check=True)
+        card_args = ['--sdcard', str(image)]
+    elif a.card != 'none':
         card.mkdir(parents=True)
         if a.card == 'fw89':
             shutil.copyfile(a.payload, card / 'fw89.img')
@@ -421,7 +433,7 @@ def main():
                           '--flash', a.flash, '--serial', *card_args, '--trace-io', 'PMIC,GPIO,CGU,USART0',
                           '--trace-time'], cwd=ROOT, check=True)
     try:
-        if a.card == 'fw89':
+        if a.card in ('fw89', 'sdhc'):
             problems, notes = run_takeover(a, rundir)
         else:
             problems, notes = run_fallback(a, rundir)

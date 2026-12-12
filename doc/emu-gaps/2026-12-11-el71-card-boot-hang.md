@@ -4,7 +4,8 @@
 - Emulator: /workspace/pmb887x-emu, commit ef7555cf19 (qemu 96ef1208ad), binary
   /workspace/pmb887x-emu/build-fresh/pmb887x-emu
 - Found by: the owner's EL71 card-boot log of 2026-12-11 (FW89 f108682)
-- Status: open
+- Status: closed 2026-12-12: not an emulator gap. The test card was SDSC; on an SDHC card
+  image the emulator shows the phone's fault (Resolution, below)
 
 ## What happens
 
@@ -70,3 +71,22 @@ The cause can't be found or the fix confirmed in the emulator. FW89 now stops ev
 at start, clears the stock's GPTU0 input selections, bounds the wait for the STM and prints a
 `boot: …` line per step in debug builds (`PMB887X_MARK`), so the owner's next log shows where it
 stops (FW89 `tmp/NEXT-el71-card.txt`, the kit's EL71 card note).
+
+## Resolution (2026-12-12)
+
+The emulator models SDHC cards (QEMU `hw/sd/sd.c`, above 2 GiB). The tests here used SDSC cards,
+on which kibab patch 10541 takes the stock's addressing. On a 4 GiB card image
+(`test/fixtures/card/gen.py image --mib 4096`, `fw89.img` copied in with `mcopy`), the same flash
+(EL71v45 + the kit's card-boot `.vkp` + 10541) loads the image with the last 512 bytes of every
+64 KiB zeroed, and FW89 d5cb7fe's check a prints the phone's line exactly
+(`the page CRC table at +0068f650 is damaged (crc 804b283c want 9ac39c98)`). The cause is 10541
+with the stock's split of long reads (FW89 `doc/hw/boot-handover.md` fact 36), so the f108682 hang
+and the f0f2ed1 data abort fit it too: code with 512-byte holes. The card-boot patch of
+2026-12-12 reads 32 KiB at a time; with it the same card boots (fact 40).
+
+```sh
+python3 test/fixtures/card/gen.py image tmp/sdhc4g.img --mib 4096
+mcopy -i tmp/sdhc4g.img@@1M fw89.img ::fw89.img
+python3 tools/emu/emu.py start NAME --device siemens-el71 --flash tmp/el71-sdboot-10541.bin \
+    --serial --sdcard tmp/sdhc4g.img
+```
