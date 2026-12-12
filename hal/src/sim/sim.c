@@ -44,12 +44,16 @@ static volatile unsigned int parity_errors;
 static volatile uint8_t rx[RX_SIZE];
 static volatile uint32_t rx_in, rx_out;
 static volatile bool tx_busy, overrun, irq_on;
+static volatile uint16_t events;
 static hal_sem_t event;
+static struct hal_sim_diag diag;
 
 /* One event from the module; in its interrupt handler, or with IRQ masked. */
 static void service(void) {
 	uint32_t ris = SIM_RIS;
 
+	if ((ris & (SIM_RIS_ERR | SIM_RIS_OK)) != 0)
+		events++;
 	if ((ris & SIM_RIS_ERR) != 0) {
 		/* As the line had it before: an error drops the byte's OK with it. */
 		uint32_t stat = SIM_STAT;
@@ -137,10 +141,18 @@ static int supply(bool on) {
 #endif
 }
 
+static int16_t read_back(uint8_t reg) {
+	uint8_t v;
+	int ret = hal_pmic_read(reg, &v);
+
+	return (int16_t)(ret < 0 ? ret : v);
+}
+
 int hal_sim_activate(void) {
 	int ret;
 
 	parity_errors = 0;
+	events = 0;
 	SIM_CLC = 4u << MOD_CLC_RMC_SHIFT;
 	SIM_CON = SIM_CON_SIMEN;
 	SIM_BRF = HAL_SIM_ETU_DEFAULT / 4u;
@@ -152,13 +164,27 @@ int hal_sim_activate(void) {
 	SIM_CON |= SIM_CON_SIMON;
 	hal_udelay(CLOCK_TO_UART_US);
 	SIM_CON |= SIM_CON_UARTON;
+	diag.supply = read_back(D1094XX_SUPPLY_ENABLE_1);
+	diag.mode = read_back(D1094XX_SUPPLY_MODE);
 	hal_msleep(RESET_LOW_MS);
-	/* Whatever the receiver took in while the card was held in reset is dropped. */
+	/* Whatever the receiver took in while the card was held in reset is counted and dropped. */
+	hal_irqstate_t state = hal_irq_save();
+	service();
+	diag.reset_bytes = (uint16_t)(rx_in - rx_out);
+	diag.reset_errors = (uint16_t)(parity_errors + (overrun ? 1u : 0u));
+	parity_errors = 0;
+	hal_irq_restore(state);
 	SIM_CON &= ~SIM_CON_UARTON;
 	flush();
 	SIM_CON |= SIM_CON_UARTON;
 	SIM_CON |= SIM_CON_SIMRST;
+	diag.con = SIM_CON;
 	return ret;
+}
+
+void hal_sim_diag(struct hal_sim_diag *out) {
+	*out = diag;
+	out->events = events;
 }
 
 void hal_sim_inverse(bool inverse) {

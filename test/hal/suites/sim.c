@@ -51,6 +51,16 @@ HALTEST_SUITE(sim) {
 		tap_diag(" ATR %02x", atr.bytes[i]);
 	if (!tap_ok(r == 0, "sim_start: the card answers the reset"))
 		return;
+	struct hal_sim_diag d;
+
+	hal_sim_diag(&d);
+	tap_diag("diag: in reset %u bytes %u errors, events %u, CON 0x%lx, 06 %d 0a %d",
+	         d.reset_bytes, d.reset_errors, d.events, (unsigned long)d.con, d.supply, d.mode);
+	tap_eq_u32("diag: nothing on the line with reset low", 0, d.reset_bytes + d.reset_errors);
+	tap_ok(d.supply >= 0 && (d.supply & 0x10) != 0, "diag: SUPPLY_ENABLE_1 bit 4 (VDD_SIM) reads back on");
+	tap_ok(d.mode >= 0 && (d.mode & 0x02) != 0, "diag: SUPPLY_MODE bit 1 (2.9 V) reads back on");
+	tap_ok(d.events > 0, "diag: the ATR's bytes counted as events (%u)", d.events);
+	tap_eq_u32("diag: CON with reset high, the stock's 0x246C", 0x246C, d.con);
 	tap_eq_u32("ATR: three bytes, TS 3B", 0x3B, atr.bytes[0]);
 	tap_eq_u32("ATR length", 3, atr.len);
 	tap_eq_u32("ATR: TA1 95 (Fi 512, Di 16)", 0x95, atr.bytes[2]);

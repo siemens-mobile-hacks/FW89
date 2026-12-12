@@ -204,10 +204,22 @@ void sim_describe(const struct sim_status *s, char *buf, size_t len) {
 	       (unsigned int)s->ris, s->parity);
 	if (s->supply != 0)
 		append(buf, len, &at, ", supply %d", s->supply);
+	if (s->state > SIM_UP) {
+		append(buf, len, &at, ", in reset %u bytes %u errors, events %u, CON 0x%x, PMIC",
+		       s->reset_bytes, s->reset_errors, s->events, (unsigned int)s->con);
+		if (s->supply_reg >= 0)
+			append(buf, len, &at, " 06=%02x", s->supply_reg);
+		else
+			append(buf, len, &at, " 06 %d", s->supply_reg);
+		if (s->mode_reg >= 0)
+			append(buf, len, &at, " 0a=%02x", s->mode_reg);
+		else
+			append(buf, len, &at, " 0a %d", s->mode_reg);
+	}
 }
 
 static void log_change(void) {
-	char line[200];
+	char line[256];
 
 	if (status.state == logged_state && status.err == logged_err)
 		return;
@@ -261,6 +273,15 @@ static int attempt(struct sim_atr *atr, bool skip_pps) {
 	status.parity = (uint16_t)hal_sim_parity_errors();
 	status.stat = hal_sim_stat();
 	status.ris = hal_sim_ris();
+	struct hal_sim_diag d;
+
+	hal_sim_diag(&d);
+	status.reset_bytes = d.reset_bytes;
+	status.reset_errors = d.reset_errors;
+	status.events = d.events;
+	status.supply_reg = d.supply;
+	status.mode_reg = d.mode;
+	status.con = d.con;
 	status.etu = (uint16_t)(status.pps ? FI[atr->fi] / DI[atr->di] : HAL_SIM_ETU_DEFAULT);
 	if (ret == 0)
 		hal_sim_error_signal(true);

@@ -318,7 +318,7 @@ static int telephony_cmd(int argc, char *argv[]) {
    "sim: <atr|status> <0|-errno>: <state>, ATR ..., STAT ..." (platform/sim.h sim_describe). */
 static int sim_cmd(int argc, char *argv[]) {
 	struct sim_status s;
-	char line[200];
+	char line[256];
 	int ret = 0;
 
 	if (argc != 2 || (strcmp(argv[1], "atr") != 0 && strcmp(argv[1], "status") != 0)) {

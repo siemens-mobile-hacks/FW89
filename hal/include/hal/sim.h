@@ -46,6 +46,19 @@ unsigned int hal_sim_parity_errors(void);
 /* SIM_STAT and SIM_RIS, for diagnostics. */
 uint32_t hal_sim_stat(void);
 uint32_t hal_sim_ris(void);
+
+/* What the last activation saw (doc/hw/sim.md, "Diagnostics"). While the card is held in reset
+ * its I/O line idles high on the pull-up to VDD_SIM, so anything received then means the line
+ * was low: no supply, or a short. */
+struct hal_sim_diag {
+	uint16_t reset_bytes;  /* bytes received with reset low, dropped before reset high */
+	uint16_t reset_errors; /* parity errors and overruns with reset low */
+	uint16_t events;       /* the module's OK and ERR events taken since the activation */
+	int16_t supply;        /* SUPPLY_ENABLE_1 read back after the supply write, or -errno */
+	int16_t mode;          /* SUPPLY_MODE read back, or -errno */
+	uint32_t con;          /* SIM_CON with reset high */
+};
+void hal_sim_diag(struct hal_sim_diag *out);
 /* The card's deactivation, the stock's (doc/hw/sim.md fact 8): reset low, the clock, the I/O
  * line and the supply off, the interface off. */
 void hal_sim_off(void);

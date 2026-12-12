@@ -56,6 +56,13 @@ struct sim_status {
 	uint32_t ris;                 /* SIM_RIS after the last attempt */
 	int supply;                   /* the PMIC's answer to the supply, 0 or a negative errno */
 	uint32_t first_byte_us;       /* reset high to the ATR's first byte; 0 when none came */
+	/* The last attempt's line, printed after a failure (doc/hw/sim.md, "Diagnostics"). */
+	uint16_t reset_bytes;         /* bytes received while the card was held in reset */
+	uint16_t reset_errors;        /* parity errors and overruns then */
+	uint16_t events;              /* the SIM module's OK and ERR events in the attempt */
+	int16_t supply_reg;           /* SUPPLY_ENABLE_1 read back after the supply write, or -errno */
+	int16_t mode_reg;             /* SUPPLY_MODE read back, or -errno */
+	uint32_t con;                 /* SIM_CON with reset high */
 	uint32_t starts;              /* sim_start() calls since boot */
 };
 
