@@ -6,6 +6,9 @@
  * decode with an error instead of linking that code. jerror.c and its message table are left out
  * too: FW89 never prints libjpeg's messages.
  */
+#ifdef __NuttX__
+#include <malloc.h>
+#endif
 #include <stdlib.h>
 #include <string.h>
 
@@ -116,6 +119,13 @@ size_t jpeg_mem_available(j_common_ptr cinfo, size_t min_bytes_needed, size_t ma
 		return 0;
 	if (max_bytes_needed > (size_t)-1 - e->reserve)
 		return 0;
+#ifdef __NuttX__
+	/* The reserve need not be one block (as pic_room). */
+	struct mallinfo m = mallinfo();
+	return m.fordblks >= max_bytes_needed + e->reserve && m.mxordblk >= max_bytes_needed
+	               ? max_bytes_needed
+	               : 0;
+#endif
 	void *probe = malloc(max_bytes_needed + e->reserve);
 	free(probe);
 	return probe ? max_bytes_needed : 0;

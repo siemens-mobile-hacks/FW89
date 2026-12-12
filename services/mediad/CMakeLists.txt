@@ -21,6 +21,7 @@ target_compile_options(fw89_miniz PRIVATE -w)
 # Pictures (mediad/picture.h): libjpeg-turbo, stb_image, simplewebp and tinfl behind one call. The
 # third-party headers are compiled into src/picture/stb.c and webp.c.
 add_library(fw89_picture STATIC
+	src/picture/gif.c
 	src/picture/jpeg.c
 	src/picture/picture.c
 	src/picture/png.c

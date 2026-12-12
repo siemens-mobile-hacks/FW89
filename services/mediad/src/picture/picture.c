@@ -1,6 +1,9 @@
 /* SPDX-License-Identifier: MIT */
 #include <errno.h>
 #include <fcntl.h>
+#ifdef __NuttX__
+#include <malloc.h>
+#endif
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
@@ -194,9 +197,15 @@ void psink_row(struct pic_sink *k, const uint8_t *px, unsigned bpp) {
 
 /* --- Memory ---------------------------------------------------------------------------------- */
 
+/* The reserve is room the rest of the phone keeps, not one block: on a heap cut into pieces only n
+   itself must fit in one (D76 amended 2026-12-11). */
 bool pic_room(uint64_t n) {
 	if (n > SIZE_MAX - PIC_RESERVE)
 		return false;
+#ifdef __NuttX__
+	struct mallinfo m = mallinfo();
+	return (uint64_t)m.fordblks >= n + PIC_RESERVE && (uint64_t)m.mxordblk >= n;
+#endif
 	void *p = malloc((size_t)n + PIC_RESERVE);
 	free(p);
 	return p != NULL;

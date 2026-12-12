@@ -93,8 +93,9 @@ int pic_png(struct pic_job *j);
 int pic_webp(struct pic_job *j);
 int pic_wbmp(struct pic_job *j);
 int pic_ico(struct pic_job *j);
-/* stb_image: BMP, TGA, PNM; GIF frame by frame. */
+/* stb_image: BMP, TGA, PNM. */
 int pic_stb(struct pic_job *j);
+/* GIF (gif.c), frame by frame. */
 int pic_gif_open(struct pic_job *j);
 int pic_gif_next(struct pic *p);
 void pic_gif_close(struct pic *p);

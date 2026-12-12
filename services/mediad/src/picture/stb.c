@@ -1,15 +1,11 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * stb_image's decoders: BMP, TGA, PNM and the BMP entries of ICO files, each decoded whole and
- * then scaled; GIF a frame at a time,
- * through stb_image's own frame decoder (stbi__gif_load_next, reachable because the
- * implementation is compiled here), so that an animation needs only its canvas and the frame it
- * restores to.
+ * then scaled. GIF is FW89's own (gif.c).
  */
 #include <errno.h>
 #include <stdlib.h>
 #include <string.h>
-#include <unistd.h>
 
 #include "pic.h"
 
@@ -19,7 +15,6 @@
 #define STBI_NO_SIMD
 #define STBI_NO_FAILURE_STRINGS
 #define STBI_NO_THREAD_LOCALS
-#define STBI_ONLY_GIF
 #define STBI_ONLY_BMP
 #define STBI_ONLY_TGA
 #define STBI_ONLY_PNM
@@ -147,109 +142,4 @@ int pic_stb(struct pic_job *j) {
 	psink_free(&k);
 	stbi_image_free(px);
 	return ret;
-}
-
-/* --- GIF ------------------------------------------------------------------------------------ */
-
-struct gif {
-	struct pic_src *src;
-	struct pic_opts o;
-	struct sctx c;
-	stbi__context ctx;
-	stbi__gif g;
-	uint8_t *saved; /* the frame a "restore to previous" frame goes back to; NULL for a still */
-	bool have_saved;
-	uint32_t index; /* of the next frame */
-};
-
-static void gif_start(struct gif *G) {
-	free(G->g.out);
-	memset(&G->g, 0, sizeof(G->g));
-	memset(&G->c, 0, sizeof(G->c));
-	G->c.src = G->src;
-	G->have_saved = false;
-	G->index = 0;
-	psrc_seek(G->src, 0);
-	stbi__start_callbacks(&G->ctx, (stbi_io_callbacks *)&cbs, &G->c);
-}
-
-static void gif_free(struct gif *G) {
-	free(G->g.out);
-	free(G->saved);
-	free(G);
-}
-
-/* The next frame into p->px; after the last one (or a damaged one after good ones), the first. */
-static int gif_frame(struct gif *G, struct pic *p) {
-	for (int tries = 0; tries < 2; tries++) {
-		int comp;
-		stbi_uc *u = stbi__gif_load_next(&G->ctx, &G->g, &comp, 4, G->have_saved ? G->saved : NULL);
-		if (G->src->cancelled)
-			return -ECANCELED;
-		if (!u || u == (stbi_uc *)&G->ctx) {
-			if (!G->index || G->src->failed)
-				return psrc_error(G->src, -EBADMSG);
-			gif_start(G);
-			continue;
-		}
-		if ((uint32_t)G->g.w != p->info.w || (uint32_t)G->g.h != p->info.h)
-			return -EBADMSG;
-		struct pic_sink k;
-		int ret = psink_init(&k, p->info.w, p->info.h, p->w, p->h, G->o.bg, p->px);
-		for (uint32_t y = 0; ret == 0 && y < p->info.h; y++)
-			psink_row(&k, u + (size_t)y * p->info.w * 4, 4);
-		psink_free(&k);
-		if (ret)
-			return ret;
-		p->frame = G->index++;
-		p->delay_ms = G->g.delay >= 20 ? (uint32_t)G->g.delay : 100;
-		if (G->saved && (G->g.eflags & 0x1C) != 0x0C) {
-			memcpy(G->saved, G->g.out, (size_t)p->info.w * p->info.h * 4);
-			G->have_saved = true;
-		}
-		return 0;
-	}
-	return -EBADMSG;
-}
-
-int pic_gif_open(struct pic_job *j) {
-	uint64_t px = (uint64_t)j->info.w * j->info.h;
-	bool animated = j->info.flags & PIC_F_ANIMATED;
-	if (px > PIC_WHOLE_MAX_PIXELS)
-		return -EFBIG;
-	if (!pic_room(px * 4 * (animated ? 2 : 1) + sizeof(struct gif) + 65536))
-		return -ENOMEM;
-	struct gif *G = calloc(1, sizeof(*G));
-	if (!G || (animated && !(G->saved = malloc(px * 4)))) {
-		free(G);
-		return -ENOMEM;
-	}
-	G->src = j->src;
-	G->o = *j->o;
-	j->src->o = &G->o;
-	gif_start(G);
-	j->src->by_bytes = true;
-	int ret = gif_frame(G, j->p);
-	j->src->by_bytes = false;
-	G->o.progress = NULL;
-	if (ret || !animated) {
-		j->src->o = j->o;
-		gif_free(G);
-		return ret;
-	}
-	j->p->priv = G;
-	return 0;
-}
-
-int pic_gif_next(struct pic *p) {
-	return gif_frame(p->priv, p);
-}
-
-void pic_gif_close(struct pic *p) {
-	struct gif *G = p->priv;
-	if (G->src->fd >= 0)
-		close(G->src->fd);
-	free(G->src);
-	gif_free(G);
-	p->priv = NULL;
 }

@@ -542,6 +542,53 @@ class Pictures(unittest.TestCase):
                 self.close_to(self.decode(p, frames=n, bg='ffffff'), over(src), 0.01, 1,
                               f'frame {n}')
 
+    def test_gif_local_palettes(self):
+        """Every frame with a palette of its own."""
+        frames = [scene(48, 36, i).quantize(16 + 40 * i) for i in range(4)]
+        p = self.path('local.gif')
+        frames[0].save(p, save_all=True, append_images=frames[1:], duration=100, loop=0,
+                       optimize=False)
+        src = Image.open(p)
+        for n in range(1, 5):
+            with self.subTest(frame=n):
+                src.seek(n - 1)
+                self.close_to(self.decode(p, frames=n), np.asarray(src.convert('RGB')), 0.01, 1,
+                              f'frame {n}')
+
+    def test_gif_memory(self):
+        """Memory follows the picture: a still streams (a few KB beside the copy, however
+        large), an animation holds a 2-byte canvas whatever its frame count (D76 amended
+        2026-12-11; stb_image held 4 bytes a pixel, 8 animated, and wanted 1.5 MiB more
+        free in one block)."""
+        big = scene(2000, 2000).quantize(256)
+        p = self.save(big, 'still-2000.gif', interlace=False)
+        self.assertEqual(self.decode(p, 246, 246).shape, (246, 246, 3))
+        self.assertLess(self.peak - 246 * 246 * 2, 64 * 1024)
+        # Interlaced (Pillow's default): bands of 1 MB, read in passes, the same picture.
+        q = self.save(big, 'still-2000-i.gif', interlace=True)
+        want = self.decode(p, 246, 246)
+        self.close_to(self.decode(q, 246, 246), want.astype(np.uint8), 0.01, 1, 'interlaced')
+        self.assertLess(self.peak - 246 * 246 * 2, 1024 * 1024 + 64 * 1024)
+        peaks = []
+        for n in (3, 40):
+            frames = [scene(240, 240, i).quantize(64) for i in range(n)]
+            q = self.path(f'anim-{n}.gif')
+            frames[0].save(q, save_all=True, append_images=frames[1:], duration=50, loop=0)
+            self.assertEqual(self.decode(q, 240, 240, frames=2).shape, (240, 240, 3))
+            peaks.append(self.peak)
+        self.assertEqual(peaks[0], peaks[1])
+        self.assertLess(peaks[0], 240 * 240 * 4 + 64 * 1024)
+
+    def test_gif_frame_past_screen(self):
+        """A frame reaching past the logical screen is clipped to it (stb_image refused it)."""
+        base = scene(50, 40).quantize(64)
+        p = self.save(base, 'past.gif')
+        data = bytearray(p.read_bytes())
+        data[6:10] = struct.pack('<HH', 40, 30)
+        p.write_bytes(bytes(data))
+        want = np.asarray(base.convert('RGB'))[:30, :40]
+        self.close_to(self.decode(p), want, 0.01, 1, 'clipped')
+
     def test_webp(self):
         base = scene(121, 75)
         alpha = base.convert('RGBA')
@@ -661,11 +708,18 @@ class Pictures(unittest.TestCase):
                         chunk(b'IHDR', struct.pack('>IIBBBBB', 20000, 20000, 8, 2, 0, 0, 0)) +
                         chunk(b'IDAT', zlib.compress(b'\0' * 100)) + chunk(b'IEND', b''))
         self.assertEqual(self.decode(big, 176, 176), -EFBIG)
-        gif = self.path('big.gif')
-        gif.write_bytes(b'GIF89a' + struct.pack('<HHBBB', 4000, 4000, 0x80, 0, 0) +
-                        bytes(6) + b',' + struct.pack('<HHHHB', 0, 0, 4000, 4000, 0) +
-                        b'\x02\x02\x4c\x01\x00;')
-        self.assertEqual(self.decode(gif, 176, 176), -EFBIG)
+        # A still GIF streams, interlaced too (in bands); an animation's canvas past 4 MP is
+        # refused.
+        def big_gif(flags, frames=1):
+            image = b',' + struct.pack('<HHHHB', 0, 0, 4000, 4000, flags) + b'\x02\x02\x4c\x01\x00'
+            return (b'GIF89a' + struct.pack('<HHBBB', 4000, 4000, 0x80, 0, 0) + bytes(6) +
+                    image * frames + b';')
+        for name, data in (('big.gif', big_gif(0)), ('big-interlaced.gif', big_gif(0x40))):
+            with self.subTest(name):
+                self.path(name).write_bytes(data)
+                self.assertEqual(self.decode(self.path(name), 176, 176).shape, (176, 176, 3))
+        self.path('big-anim.gif').write_bytes(big_gif(0, 2))
+        self.assertEqual(self.decode(self.path('big-anim.gif'), 176, 176), -EFBIG)
         # A real PNG of 4096 x 4096 (16.7 MP) streams row by row into a small copy.
         p = self.path('huge.png')
         Image.new('RGB', (4096, 4096), (10, 200, 30)).save(p)
