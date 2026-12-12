@@ -2325,6 +2325,7 @@ with the stock firmware; the stock's drawing is native and most of the gap
   the native refuses.
 - **Not taken now:** Jazelle (needs an upward Java stack and the phone to test, the emulator
   has none: emu-gaps/2026-12-11-no-jazelle.md) and the dynamic compiler.
+- **Amended (D80, Java speed round 2):** the dynamic compiler is on.
 
 ## D79. The text and hex viewer: files of no known type, laid out a screen at a time
 
@@ -2360,3 +2361,37 @@ as text, but if text parsing fails, falls back to hex with text on the side".* T
   `fw89_title_pill` outside build changes the pill in place.
 - **Flash:** about 10 KB (the app 8.7 KB in the EL71 debug image, the UI's additions and the
   strings).
+
+## D80. Java: the VM's dynamic compiler on, code made executable through hal_code_sync
+
+*Java speed task, round 2, 2026-12-11*, after D78; the measurements are in
+[java.md](java.md) "The dynamic compiler" and "Jazelle".
+
+- **Decision: phoneME's dynamic compiler is built and on** (`ENABLE_COMPILER=true`), with its
+  code cache inside the Java heap (`CompilerAreaPercentage` 20). The emulator's CPU
+  microbenchmark is 3.9 times faster on the S75 (7.5 times in memory timing); JBenchmark goes
+  10596 to 14098.
+- **Code written as data is made executable by the hal:** `hal_code_sync()` (hal/os.h; D-cache
+  clean and I-cache invalidate by line, then a write-buffer drain), reached by services through
+  `cache_code_sync()` (platform/cache.h, internal, not in the SDK), called by
+  `javacall_os_flush_icache()`. The CP15 code stays in the chip port (pmb887x_cache.c), in C:
+  NuttX's cache helpers return with `mov pc, lr`, unsafe for Thumb callers.
+- **Without CSE** (`ENABLE_CSE=false`): it miscompiled something in two corpus games, and the
+  benchmarks don't miss it. **The VM's C++ keeps its NULL tests of `this`**
+  (`-fno-delete-null-pointer-checks`).
+- **Methods with monitors stay interpreted** (patch 0013): compiled, they now and then left
+  a frame whose monitor block the interpreter walked to the end of memory (a phone crash);
+  the cause in the compiler was not found. An arraycopy at a constant position is compiled
+  with `add_imm()` (patch 0012).
+- **A way back per phone:** `/data/java/nojit` turns the compiler off for the next runs.
+- **A MIDlet's heap needs one block; its reserve needs only free memory**
+  (`java_midp_heap_bytes()`): a long-lived block allocated during a run must not shrink the
+  next MIDlet's heap.
+- **Jazelle stays a probe** (`fw89 java jazelle probe|run`, debug console; hal/jazelle.h,
+  platform/jazelle.h, internal): it reads the Jazelle registers and runs bytecodes through
+  `BXJ` with every exit back to the console. A back end (java.md "Jazelle": phoneME's
+  `ENABLE_JAZELLE` path, whose ARM code is not open) waits for the owner's results on the phone.
+- **Not taken:** the VM's product build (no speed; it loses the trace file and the VM's
+  messages), interpreter placement in SRAM/TCM and EBU timing (the compiler makes the
+  interpreter matter less, and the emulator's memory model can't judge them:
+  emu-gaps/2026-12-11-fetch-span-indirect-jumps.md).

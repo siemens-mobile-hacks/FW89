@@ -946,8 +946,12 @@ GPL-2.0 as a whole, and About > Licenses says so.
 
 The VM takes class files of version 45.3 to 48 only (so JDK 8; a newer javac's output is
 rewritten before preverifying), its host generators run `-O0`, and phoneME's `preverify` must
-be a 32-bit program. The VM is built without its dynamic compiler (it would generate ARM code
-at run time, which needs the instruction cache flushed): everything runs interpreted. Its
+be a 32-bit program. The VM is built with its dynamic compiler, without its common
+subexpression elimination (`ENABLE_CSE=false`, [java.md](java.md) "Speed"): the code it writes
+into the Java heap is made executable by `javacall_os_flush_icache()`, which calls
+`cache_code_sync()` (platform/cache.h, hal_code_sync: D-cache clean and I-cache invalidate by
+line). Its C++ is compiled with `-fno-delete-null-pointer-checks`: the VM tests `this` for NULL.
+A file `/data/java/nojit` turns the compiler off for the next runs (`UseCompiler`). The
 interpreter enters native methods with a plain `mov pc`, so `services/java/src/midp.c` (the
 MIDP natives) is compiled as ARM code while the rest of the image is Thumb-2. In debug builds,
 what the VM prints goes to the console too, and a file `/data/java/trace` (put it into the
@@ -978,7 +982,8 @@ the data aborts the stock jars showed.
 `Main-Class` is a CLDC program, any other jar a MIDlet suite (`MIDlet-1` in the manifest).
 `tools/java/build_midlets.py` builds FW89's test jars (`test/java/*.jar`; `--check` compares)
 with the host's javac. Console: `fw89 java run JAR MAIN`, `stop` (`java: stop <ms> ms`, how
-long javad took to answer), `status`, `output`, and
+long javad took to answer), `status`, `output`, `jazelle probe` and `jazelle run [HEX...]`
+(the Jazelle registers, and bytecodes through BXJ: [java.md](java.md) "Jazelle"), and
 `fw89 j2me list`, `fw89 j2me run JAR` (the Java app comes to the front with the MIDlet). The
 host tests are `python3 test/host/java/test_midp.py` and ctest `java.test_javad`.
 

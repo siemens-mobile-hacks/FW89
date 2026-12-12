@@ -22,8 +22,8 @@ keys.
 
 | Piece | Where | State |
 |---|---|---|
-| phoneME (CLDC VM, CLDC class library, PCSL, preverifier) | `third_party/phoneme` (submodule) | pinned, with nine build patches (`third_party/j2me/patches`) |
-| FW89's build of it | `tools/java/build_phoneme.py` | cross-builds for ARM against NuttX's headers; the VM is an interpreter (no dynamic compiler), its class library is ROMized |
+| phoneME (CLDC VM, CLDC class library, PCSL, preverifier) | `third_party/phoneme` (submodule) | pinned, with twelve build patches (`third_party/j2me/patches`) |
+| FW89's build of it | `tools/java/build_phoneme.py` | cross-builds for ARM against NuttX's headers; the VM interprets and compiles often-run methods to ARM code (its dynamic compiler, "Speed"), its class library is ROMized |
 | FW89's MIDP 2.0 | `services/java/midp/src` (193 sources: MIDP 2.0, the Siemens API, JSR-75, the classes of JSR-135 and WMA; [java-siemens-api.md](java-siemens-api.md)), `tools/java/build_midp.py` → `/rom/midp20.jar` (328 KiB, in the image, D68) | runs on the phone |
 | The VM's host | `services/java`: `vm.c` (the `JVMSPI_*` contract, the slave-mode loop), `javacall.c`, `midp.c` (the MIDP natives), `javad.c` (the daemon on the bus), `frame.c` | runs programs, again in the same boot |
 | The SDK | `fw89/java.h` (SDK 0.8, the stuck state 0.14, a suite's options 0.15, shown or minimized 0.16): run, stop, status, output, key, frame, shown; `FW89_EV_JAVA` | in every image; without the VM (host builds) the calls fail with -ENOENT |
@@ -60,9 +60,10 @@ keys.
   has registered, `spin.jar`, whose thread and `destroyApp()` compute without end, is closed
   from the switcher six times. Each stop takes 1.06–1.12 s by the phone's clock, and from the
   second on the free heap is the first's (within a few bytes) with telephony up (EL71:
-  13 806 456 bytes free, largest block 13.71 MB; S75: 13 655 720 and 13.61 MB; S68: 13 880 592
-  and 6.91 MB, where a MIDlet gets a 5 MiB heap beside the 1.5 MiB reserve; the first run of a
-  MIDlet keeps its frame buffer). `hello.jar` then shows its
+  12 894 208 bytes free, largest block 12.82 MB; S75: 12 740 272 and 12.42 MB; S68:
+  13 016 488 and 12.70 MB; the first run of a MIDlet keeps its frame buffer), and the next
+  MIDlet would get the heap it got before the runs (`fw89 free`, 6 MiB on all three: the heap
+  in one block, the 1.5 MiB reserve free anywhere). `hello.jar` then shows its
   own screen (`goldens/java-hello.png`). A run that does not take its stop (the debug images'
   file `/data/java/hang`) is reported stuck, Java says so instead of starting another, and
   once it has ended `hello.jar` runs again.
@@ -178,10 +179,9 @@ keys.
   **Not covered:** a wrong pointer in the VM or the interpreter (a data abort: NuttX stops
   the phone for every task's, there is no signal for it in this configuration), and what the
   VM's own asserts would catch, which the build has off.
-- **Speed:** bytecode is interpreted (the VM's dynamic compiler is off: it would write ARM
-  code at run time and need the instruction cache flushed, which FW89's userland cannot do);
-  drawing and PNG decoding are native ("Speed" below). `HelloCLDC`'s 200 000 iterations take
-  about 440 ms.
+- **Speed:** the VM's dynamic compiler turns often-run methods into ARM code in the Java heap
+  (`/data/java/nojit` turns it off); drawing and PNG decoding are native ("Speed" below).
+  `HelloCLDC`'s 200 000 iterations took about 440 ms interpreted.
 - **Sizes:** the Java heap is 1 MiB for a CLDC program and 6 MiB for a MIDlet suite, the VM's
   thread has a 320 KiB native stack; the VM makes the EL71 debug image about 0.9 MB larger.
 
@@ -420,17 +420,138 @@ emulator's default mode is faster than the phone's memory.
 **Cost:** about 9.8 KiB of ARM code (gfx.c, gfx_kni.c; lodepng was linked already), no RAM
 besides the inflated IDAT of the PNG being decoded (freed after).
 
+### The dynamic compiler (D80)
+
+phoneME's compiler turns often-run methods into ARM code inside the Java heap (its compiler
+area, at most `CompilerAreaPercentage`, 20 %, of the heap). What it took:
+
+- **Cache maintenance for services:** `cache_code_sync()` (platform/cache.h, internal) on
+  `hal_code_sync()` (hal/os.h): the chip's `pmb887x_code_sync()` cleans the D-cache and
+  invalidates the I-cache line by line over the range, then drains the write buffer.
+  `javacall_os_flush_icache()` calls it for every piece of code the VM writes, patches or moves.
+  It is C on purpose: NuttX's `up_coherent_dcache()` returns with `mov pc, lr`, which lands in
+  ARM state when a Thumb caller's tail call hands it its `lr` (the first try's prefetch abort at
+  PC 0).
+- **`-fno-delete-null-pointer-checks`** for the VM's C++: `CompilerState::oops_do()` tests
+  `this` for NULL, GCC drops the test, and a collection between two compilations crashed in
+  `ObjectHeap::roots_do_to` (the crash that kept the compiler off before).
+- **`ENABLE_CSE=false`:** with common subexpression elimination two corpus games
+  (Rayman_Bowling, TomClancysRainbowSix3) drew lines with garbage coordinates on every run,
+  x from 0xafbceb6d to 0xf95a4c63; without it they play as interpreted, and the benchmarks
+  don't change (below). The miscompiled method was not found.
+- **Methods with monitors stay interpreted** (patch 0013): with them compiled, under load
+  (eight emulators) three of 58 corpus games now and then stopped the phone. The cause was a
+  data abort in the interpreter's `monitorenter`, whose search of a frame's monitor block ran
+  to the end of SDRAM (FAR 0xA9000000), so a frame's monitor-block pointer was off. The same
+  58 games under the same load had no crash interpreted only, nor with this patch. The cause
+  in the compiler was not found.
+- **`System.arraycopy` at a constant position** (patch 0012): the compiler's
+  `compute_data_start()` added the offset as an ARM immediate and stopped the VM when it isn't
+  one (Backgammon: position 3558, "Cannot represent imm_32 as rotated imm_8"); `add_imm()`
+  splits it.
+- **`/data/java/nojit`** turns the compiler off for the runs after it (`UseCompiler`), the way
+  back for a program it doesn't run right.
+
+Two fixes came out of it. A line far outside the screen is clipped before it is drawn
+(`gfx_line`: those garbage lines took minutes in one native call, and the VM's time slice never
+ended). The MIDlet heap's probe no longer asks for the reserve next to the heap
+(`java_midp_heap_bytes()`): a block another service allocated during a run could split the
+free memory, and the next MIDlet got 4 MiB.
+
+Debug images, emulator, by the phone's clock. "Memory" is `--timing memory`.
+
+| Test | S75 before | S75 now | S75 memory before | S75 memory now | EL71 before | EL71 now | EL71 memory now |
+|---|---|---|---|---|---|---|---|
+| CPU microbenchmark (ms) | 8210 | 2110 | 21680 | 2900 | | 1960 | 2740 |
+| bench.jar total (ms) | 2360 | 1510 | 10160 | 4080 | 2880-2900 | 2170 | 5130 |
+| JBenchmark 1.0.3 | 10596 | 14098 | | 3044 | | 4683 | 1174 |
+
+The CPU microbenchmark (a scratch MIDlet, not in the tree) is loops, arithmetic, a sieve,
+static, virtual and interface calls, fields, objects, strings, longs, `synchronized` and arrays.
+With the compiler, on the S75 in default mode: loop 1290 to 170 ms, arith 1530 to 120, sieve
+1620 to 300, virtual calls 430 to 100, strings 400 to 210, `synchronized` 310 to 290. Among
+JBenchmark's parts, Text goes 3412 to 4499 and Animation 3640 to 4297; drawing was native
+already. The EL71's JBenchmark figures are from before patch 0013 (below), and its scores
+are lower for its larger screen (240x320): compare a board only with itself.
+
+Patch 0013 cost some speed. Before it (all methods compiled), the microbenchmark took
+1740/2440 ms on the S75, with `synchronized` at 160 ms and strings at 150 (CLDC's
+`StringBuffer` methods are synchronized), and JBenchmark scored 14895/3712. Without CSE
+against with it: the same within noise (1740/2440 against 1740/2430 ms; JBenchmark 14895/3712
+against 14887/3748).
+
+In memory-timing mode the S75's JBenchmark (3044) is above the stock's software path there
+(2223) and the owner's phone with the stock (2500). That mode overcharges the interpreter's
+indirect jumps, so the gain there is inflated
+([emu-gaps/2026-12-11-fetch-span-indirect-jumps.md](emu-gaps/2026-12-11-fetch-span-indirect-jumps.md)).
+The default mode's 1.3-3.9 times is the safer guess for the phone.
+
+**The corpus** (test/emu/java_games_test.py, EL71, all 231 games of the reference list, eight
+emulators at once): none worse than the interpreted reference, 15 better (games that drew
+black or did not answer in the harness's 20 s now do).
+
+**Cost** (S75 release image): 198 KiB of flash (.text 6 114 262 to 6 316 886 bytes) and
+2.5 KiB of static RAM. The compiled code takes no RAM of its own: it lives in the MIDlet's Java
+heap, at most a fifth of it.
+
+In the emulator a run gets less phone time than host time with the compiler (about 11 s in
+20): the emulator's price for code written into memory it has translated. java_corpus.py
+counted those runs, stopped by its own switcher close (-4), as early ends; it no longer does.
+
+### Jazelle
+
+The stock's VM runs bytecode in Jazelle DBX hardware ([hw/stock-java.md](hw/stock-java.md)
+facts 1-6). The emulator has none, so only the phone can say whether FW89 can use it.
+
+**The probe** (debug console, D80): `fw89 java jazelle probe` prints JIDR, JOSCR and JMCR.
+`fw89 java jazelle run [HEX...]` runs bytecodes (default `1a 06 60 fe`: iload_0, iconst_3,
+iadd, impdep1) through `BXJ` with the stock's conventions. r5 is a 1 KiB-aligned table of 256
+software handlers and 8 special ones, r6 an upward stack, r7 locals 0x10, 0x20, 0x30, 0x40,
+r8 a constant pool, lr the bytecodes; JMCR is the stock's 0x38000001 and interrupts are
+masked. Every exit returns to the console with r0-r8, lr, the CPSR and the stack. The exits
+are the `BXJ` fallback, a software handler, and a special handler. A configuration-invalid
+call gets the stock's answer (JMCR, c3 = 0x1200, c0 = 0) and `BXJ` again, at most three times.
+JMCR is restored afterwards. In the emulator: JIDR 0, writes ignored, "BXJ fell back to ARM".
+Code: hal/src/jazelle (CP14 and `BXJ`, hal/jazelle.h), platform/cpu/jazelle_probe.c
+(platform/jazelle.h, not in the SDK), services/init/src/java_cmd.c.
+
+**A back end, if the probe runs bytecode** (a sketch; not started):
+
+1. phoneME has the switch: `ENABLE_JAZELLE` (BuildFlags.hpp) forces
+   `ENABLE_INCREASING_JAVA_STACK`, a dispatch table aligned and padded as the hardware reads
+   it, bytecode flushing, no stack tags, no TOS caching, and the compiler's
+   `CompilerJavaStackDirection = 1`. Its ARM code (src/vm/cpu/arm/jazelle in Sun's tree) is
+   not in the open source. The ARM generator and the compiler already take
+   `JavaStackDirection > 0` (CodeGenerator_arm.hpp, Addressing_arm.hpp).
+2. The interpreter's register use is Jazelle's already (r5 table, r6 stack, r7 locals, r8
+   constant pool, lr bytecode pointer, hw/stock-java.md fact 2). Missing: frames for an
+   upward stack (the generator's increasing-stack path, untested on ARM), a dispatch of
+   `ldrb r12,[lr]; ldr r12,[r5,r12,lsl #2]; bxj r12` instead of `ldr pc`, the special handlers
+   at table + 0x400, c3 = 0x1200 for phoneME's arrays (the stock's value), and the
+   configuration answer on every switch to the VM's thread (JOSCR.CV is cleared on a context
+   switch).
+3. The rest of the VM must not see the change: GC stack walking, exceptions, the compiler's
+   frames all read the Java stack; with `ENABLE_INCREASING_JAVA_STACK` they read it upward.
+4. Expected gain: the stock's software path in memory timing (2223) against its phone (2500)
+   suggests little; the compiler (above) already gains more. A back end is worth it only if
+   the phone's results with the compiler fall short.
+
+What the owner runs: tmp/NEXT-java-jazelle.txt (in the task's worktree).
+
 **Tried or studied, not taken:**
 
-- **Jazelle:** the stock's VM uses it (hw/stock-java.md facts 1-6), the emulator doesn't have
-  it. phoneME's stack grows down, Jazelle's up, so a back end means reworking the interpreter's
-  frames, and only the owner's phone can test it. The stock's software path in the emulator's
-  memory-timing mode (2223) is close to the phone's 2500, so Jazelle explains little of the gap.
-- **The dynamic compiler:** off, as before (instruction cache maintenance from userland).
-- **fplinux's phoneME patches** (alpine/aports/fplinux-phoneme): GPL-2.0-only, so no code is
-  taken. Ideas noted for later, not implemented here: skip the interpretation log without a
-  compiler, skip `System.gc()` with no weak references and a quarter of the heap free, a
-  jar index by name hash, a faster stack-map search in the verifier.
+- **The VM's product build** (`FW89_PHONEME_BUILD=product`: `-DPRODUCT`, the VM's flags
+  become constants): no measurable speed (CPU microbenchmark 8180 against 8210 ms,
+  interpreted), 251 KiB less flash and 19 KiB less static RAM in the debug image, but the trace
+  file and the VM's internal error messages go. Not taken; the switch stays for experiments.
+- **Profiling the interpreter** (`java_bench.py --profile N`): in default mode the time is
+  spread over the generated templates and the runtime, nothing to hoist by hand. In memory
+  mode the picture is the emulator gap above, not the phone's. With the compiler on, the
+  interpreter's speed matters less, so SRAM or TCM placement and EBU timing were not tried.
+- **The fplinux phoneME patches** (alpine/aports/fplinux-phoneme): GPL-2.0-only, so no code is
+  taken. Ideas noted, not implemented: skip `System.gc()` with no weak references and a
+  quarter of the heap free, a jar index by name hash, a faster stack-map search in the
+  verifier. The interpretation log stays: the compiler chooses its methods from it.
 
 ## Screen size
 
@@ -655,7 +776,7 @@ D68), read in place; nothing is copied to `/data`. javad makes `/data/java/rms` 
 starts. What the
 build needs (JDK 8, `gcc-multilib`, `g++-multilib`) is in [development.md](development.md),
 "Java (in every image)"; the host-side facts that
-made it work (the natives in ARM code, the interpreter without its compiler, the trace file)
+made it work (the natives in ARM code, the compiler and its cache maintenance, the trace file)
 are there too.
 
 In the emulator `fw89 test-cfg hold=1` keeps the screen on for a run of screenshots. If the
@@ -667,8 +788,8 @@ automatic keypad lock is set (it is off by default) and the phone sat on the idl
 1. Stock jars and games: networking, M3G (JSR-184) and MascotCapsule 3D, GIF and BMP in
    `createImage`, MIDI and WAV players and a vibrator driver
    ([java-siemens-api.md](java-siemens-api.md)).
-2. The VM's dynamic compiler, once the instruction cache can be flushed from userland (games
-   that start slowly, "Games" above).
+2. The compiler's CSE miscompile ("The dynamic compiler"): find the method, then turn CSE on
+   again if it gains anything. Jazelle: the owner's probe results decide the back end.
 3. A wrong pointer in the VM: it needs a signal for data aborts in NuttX.
 4. Games that ask for the canvas size and still draw a smaller one are left at the top left
    unless their "Centre on screen" option is on ("Screen size" above).
