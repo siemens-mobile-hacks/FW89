@@ -52,7 +52,7 @@ class Mkram(unittest.TestCase):
         data = b'\xAA' * 8
         p = mkram.make_payload(elf([(0xA8000000, code), (0xA8000200, data)]), 's75',
                                debug=True, git_id=0x12345678)
-        self.assertEqual(len(p), 0x208 + imgcrc.table_size(0x208))
+        self.assertEqual(len(p), 0x208 + imgcrc.COPIES * imgcrc.table_size(0x208))
         self.assertEqual(struct.unpack_from('<I', p, 0)[0], 0xEA00003E)  # b 0x100
         # The bsp host's header (third_party/bsp/host/src/header.ts): offset 4, no CJKT at 0x3C.
         self.assertEqual(p[4:11], b'PMB8876')
@@ -71,7 +71,7 @@ class Mkram(unittest.TestCase):
         self.assertEqual(p[0x100:0x110], code[0x100:])
         self.assertEqual(p[0x200:0x208], data)
         # The page CRC descriptor in the flash map's place, the table after the loaded bytes.
-        self.assertEqual(struct.unpack_from('<IIIBBH', p, 0x84), (0x43524349, 0x208, 1, 12, 8, 0))
+        self.assertEqual(struct.unpack_from('<IIIBBH', p, 0x84), (0x43524349, 0x208, 1, 12, 8, 2))
         self.assertEqual(p[0x94:0x100], b'\xff' * 0x6C)
         self.assertEqual(struct.unpack_from('<I', p, 0x208)[0], zlib.crc32(zeroed[:0x208]))
         self.assertEqual(imgcrc.bad_pages(p), [])
@@ -120,14 +120,16 @@ class PageCrcs(unittest.TestCase):
         rc, out = self.phone(bytes(p))
         self.assertEqual(rc, 1, out)
         self.assertIn('FAIL: 3 of 6 pages', out)
-        self.assertIn(': zeros; bad 256-byte blocks +000-fff', out)
-        self.assertIn(': a copy of page +00001000; bad 256-byte blocks +000-fff', out)
-        self.assertIn(': not a page of the image; bad 256-byte blocks +100-1ff', out)
+        self.assertIn('bad pages: +00002000-00002fff +00004000-00005fff\n', out)
+        self.assertIn(': blocks ffff zeros', out)
+        self.assertIn(': blocks ffff a copy of page +00001000', out)
+        self.assertIn(': blocks 0002 data ', out)
         lines = imgcrc.explain(self.payload, out)
-        self.assertIn('check a: page 0x00002000 (SDRAM 0xa8002000)', lines[0])
+        self.assertIn('check a: page 0x00002000 (SDRAM 0xa8002000) crc', lines[0])
+        self.assertIn(': blocks ffff zeros', lines[0])
         self.assertIn('first differing word in the dump at 0x00005104 (SDRAM 0xa8005104)',
                       ' '.join(lines))
-        self.assertEqual(sum('first differing word' in line for line in lines), 3)
+        self.assertEqual(sum('first differing word' in line for line in lines), 1)
 
     def test_header_and_table(self):
         p = bytearray(self.payload)
@@ -135,8 +137,14 @@ class PageCrcs(unittest.TestCase):
         self.assertEqual(self.phone(bytes(p))[0], 0, 'the SHA-256 field is not covered')
         p[-8] ^= 1
         rc, out = self.phone(bytes(p))
+        self.assertEqual(rc, 0, out)
+        self.assertIn('table copy 2 damaged', out)
+        self.assertEqual(imgcrc.read_table(bytes(p))[0], 0x5FC0)
+        size = imgcrc.table_size(0x5FC0)
+        p[0x5FC0 + size - 8] ^= 1
+        rc, out = self.phone(bytes(p))
         self.assertEqual(rc, 1)
-        self.assertIn('the page CRC table at +00005fc0 is damaged', out)
+        self.assertIn('both page CRC tables are damaged', out)
         with self.assertRaisesRegex(ValueError, 'table CRC'):
             imgcrc.read_table(bytes(p))
         p = bytearray(self.payload)

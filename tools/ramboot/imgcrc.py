@@ -10,8 +10,9 @@
 The layout (hal/src/boot/imgcheck.h): a descriptor at 0x84 (magic "ICRC", the table's offset,
 the page count, the page and block shifts), and after the loaded image, inside the header's image
 size, the CRC-32 of every 4 KiB page, the low 16 bits of the CRC-32 of every 256-byte block of
-each page, and the CRC-32 of those two arrays. Page 0 and its first block are computed with the
-header's SHA-256 field (0x64-0x83) zeroed, as the SHA-256 itself is.
+each page, and the CRC-32 of those two arrays; then the same bytes again (the descriptor's copy
+count, 2), so that one damaged copy can't hide the rest. Page 0 and its first block are computed
+with the header's SHA-256 field (0x64-0x83) zeroed, as the SHA-256 itself is.
 """
 
 import re
@@ -27,6 +28,7 @@ PAGE, BLOCK = 1 << PAGE_SHIFT, 1 << BLOCK_SHIFT
 BLOCKS = PAGE // BLOCK
 SHA = slice(0x64, 0x84)
 SIZE = 0x5C
+COPIES = 2
 
 
 def table_size(covered):
@@ -63,32 +65,38 @@ def add_table(image):
     if image[DESC:DESC + 16] != b'\xff' * 16:
         raise ValueError('the descriptor slot at 0x84 is not erased')
     pages = -(-covered // PAGE)
-    struct.pack_into('<IIIBBH', image, DESC, MAGIC, covered, pages, PAGE_SHIFT, BLOCK_SHIFT, 0)
-    struct.pack_into('<I', image, SIZE, covered + table_size(covered))
+    struct.pack_into('<IIIBBH', image, DESC, MAGIC, covered, pages, PAGE_SHIFT, BLOCK_SHIFT, COPIES)
+    struct.pack_into('<I', image, SIZE, covered + COPIES * table_size(covered))
     crcs, blocks = page_table(image, covered)
     table = struct.pack(f'<{pages}I', *crcs)
     table += b''.join(struct.pack(f'<{BLOCKS}H', *b) for b in blocks)
     table += struct.pack('<I', zlib.crc32(table))
-    image += table
+    image += table * COPIES
     assert len(image) == struct.unpack_from('<I', image, SIZE)[0]
     return bytes(image)
 
 
 def read_table(payload):
-    """(covered, page CRCs, block checks) from a payload's descriptor and table, or None without
-    a table. Raises ValueError for a damaged one."""
-    magic, covered, pages, ps, bs, zero = struct.unpack_from('<IIIBBH', payload, DESC)
+    """(covered, page CRCs, block checks) from a payload's descriptor and the first table copy
+    whose CRC holds, or None without a table. Raises ValueError when no copy is good."""
+    magic, covered, pages, ps, bs, copies = struct.unpack_from('<IIIBBH', payload, DESC)
     if magic != MAGIC:
         if payload[DESC:DESC + 16] == b'\xff' * 16:
             return None
         raise ValueError(f'descriptor magic {magic:#010x}')
-    if (ps, bs, zero) != (PAGE_SHIFT, BLOCK_SHIFT, 0) or pages != -(-covered // PAGE):
+    copies = copies or 1
+    if (ps, bs) != (PAGE_SHIFT, BLOCK_SHIFT) or copies > 2 or pages != -(-covered // PAGE):
         raise ValueError('descriptor fields')
-    end = covered + table_size(covered)
+    size = table_size(covered)
+    end = covered + copies * size
     if end > len(payload) or struct.unpack_from('<I', payload, SIZE)[0] != end:
         raise ValueError('table end and image size disagree')
-    body = payload[covered:end - 4]
-    if zlib.crc32(body) != struct.unpack_from('<I', payload, end - 4)[0]:
+    for c in range(copies):
+        start = covered + c * size
+        body = payload[start:start + size - 4]
+        if zlib.crc32(body) == struct.unpack_from('<I', payload, start + size - 4)[0]:
+            break
+    else:
         raise ValueError('table CRC')
     crcs = list(struct.unpack_from(f'<{pages}I', body))
     blocks = [list(struct.unpack_from(f'<{BLOCKS}H', body, 4 * pages + 2 * BLOCKS * k))
@@ -104,7 +112,8 @@ def bad_pages(payload, image=None):
 
 
 DUMP = re.compile(r'imgcheck: ([ab]) \+([0-9a-f]{8}):((?: [0-9a-f]{8})+)')
-PAGE_LINE = re.compile(r'imgcheck: ([ab]) page \+([0-9a-f]{8}) crc ([0-9a-f]{8}) want ([0-9a-f]{8})')
+PAGE_LINE = re.compile(r'imgcheck: ([ab]) page \+([0-9a-f]{8}) crc ([0-9a-f]{8}) want ([0-9a-f]{8})'
+                       r'(?: from ([0-9a-f]{8}))?(?:: (.*))?')
 
 
 def explain(payload, log_text):
@@ -114,8 +123,10 @@ def explain(payload, log_text):
         m = PAGE_LINE.search(line)
         if m:
             off = int(m.group(2), 16)
-            out.append(f'check {m.group(1)}: page {off:#010x} (SDRAM {0xA8000000 + off:#010x}) '
-                       f'crc {m.group(3)}, the payload\'s {m.group(4)}')
+            src = f', read into {m.group(5)}' if m.group(5) else ''
+            what = f': {m.group(6)}' if m.group(6) else ''
+            out.append(f'check {m.group(1)}: page {off:#010x} (SDRAM {0xA8000000 + off:#010x}{src}) '
+                       f'crc {m.group(3)}, the payload\'s {m.group(4)}{what}')
             continue
         m = DUMP.search(line)
         if not m:

@@ -47,7 +47,7 @@ static uint32_t cap_now(void) {
 	return fake_us += 1000;
 }
 
-static const struct imgcheck_io io = {cap_putc, cap_poll, cap_now, 26};
+static struct imgcheck_io io = {cap_putc, cap_poll, cap_now, 26, NULL, 0};
 static struct imgcheck_crc tabs;
 
 static uint32_t ref_crc(const uint8_t *p, size_t n) {
@@ -68,10 +68,12 @@ static void wr32(uint8_t *p, uint32_t v) {
 	p[3] = (uint8_t)(v >> 24);
 }
 
-/* The page CRCs of the first `covered` bytes, as tools/ramboot/imgcrc.py add_table() writes them. */
-static size_t build(uint8_t *img, uint32_t covered) {
+/* The page CRCs of the first `covered` bytes, as tools/ramboot/imgcrc.py add_table() writes them
+   (copies 0: one copy, as images before the second copy). */
+static size_t build(uint8_t *img, uint32_t covered, uint32_t copies) {
 	uint32_t pages = (covered + IMGCHECK_PAGE - 1) / IMGCHECK_PAGE;
-	uint32_t end = covered + pages * (4 + 2 * IMGCHECK_BLOCKS) + 4;
+	uint32_t size = pages * (4 + 2 * IMGCHECK_BLOCKS) + 4;
+	uint32_t end = covered + (copies ? copies : 1) * size;
 	uint8_t *z = malloc(covered);
 
 	memset(img + IMGCHECK_DESC, 0xFF, 16);
@@ -80,7 +82,8 @@ static size_t build(uint8_t *img, uint32_t covered) {
 	wr32(img + IMGCHECK_DESC + 8, pages);
 	img[IMGCHECK_DESC + 12] = IMGCHECK_PAGE_SHIFT;
 	img[IMGCHECK_DESC + 13] = IMGCHECK_BLOCK_SHIFT;
-	img[IMGCHECK_DESC + 14] = img[IMGCHECK_DESC + 15] = 0;
+	img[IMGCHECK_DESC + 14] = (uint8_t)copies;
+	img[IMGCHECK_DESC + 15] = 0;
 	wr32(img + 0x5C, end);
 	memcpy(z, img, covered);
 	memset(z + IMGCHECK_SHA_OFF, 0, IMGCHECK_SHA_END - IMGCHECK_SHA_OFF);
@@ -99,13 +102,15 @@ static size_t build(uint8_t *img, uint32_t covered) {
 			p[1] = (uint8_t)(v >> 8);
 		}
 	}
-	wr32(img + end - 4, ref_crc(img + covered, end - 4 - covered));
+	wr32(img + covered + size - 4, ref_crc(img + covered, size - 4));
+	if (copies == 2)
+		memcpy(img + covered + size, img + covered, size);
 	free(z);
 	return end;
 }
 
 /* An image of `covered` bytes of pseudo-random code with a table; the SHA field holds junk. */
-static uint8_t *make(uint32_t covered, size_t *size) {
+static uint8_t *make_copies(uint32_t covered, size_t *size, uint32_t copies) {
 	uint8_t *img = malloc(covered + 0x40000);
 	uint32_t x = 0x12345678;
 
@@ -114,8 +119,12 @@ static uint8_t *make(uint32_t covered, size_t *size) {
 		img[i] = (uint8_t)(x >> 16);
 	}
 	memset(img + IMGCHECK_SHA_OFF, 0xA5, IMGCHECK_SHA_END - IMGCHECK_SHA_OFF);
-	*size = build(img, covered);
+	*size = build(img, covered, copies);
 	return img;
+}
+
+static uint8_t *make(uint32_t covered, size_t *size) {
+	return make_copies(covered, size, 2);
 }
 
 static enum imgcheck_result run(const uint8_t *img, char which) {
@@ -160,13 +169,13 @@ static void test_zero_page(void) {
 	CHECK(run(img, 'a') == IMGCHECK_BAD, "zeros");
 	CHECK(strstr(out, "imgcheck: a FAIL: 1 of 32 pages (131072 bytes) in 1000 us at 26 MHz differ\n"),
 	      "%s", out);
+	CHECK(strstr(out, "imgcheck: a bad pages: +00005000-00005fff\n"), "%s", out);
+	CHECK(strstr(out, "imgcheck: a bad 256-byte blocks by offset in 64 KiB: +5000-5fff 1\n"), "%s",
+	      out);
 	CHECK(strstr(out, "imgcheck: a page +00005000 crc "), "%s", out);
-	CHECK(strstr(out, ": zeros; bad 256-byte blocks +000-fff\n"), "%s", out);
-	CHECK(strstr(out, "imgcheck: a +00005000: 00000000 00000000 00000000 00000000 00000000 "
-	                  "00000000 00000000 00000000\n"),
-	      "%s", out);
-	CHECK(strstr(out, "imgcheck: a +000050e0:"), "the block's 64 words: %s", out);
-	CHECK(!strstr(out, "imgcheck: a +00005100:"), "only the first bad block: %s", out);
+	CHECK(strstr(out, ": blocks ffff zeros\n"), "%s", out);
+	CHECK(!strstr(out, " from "), "no source list: %s", out);
+	CHECK(!strstr(out, "imgcheck: a +00005000:"), "no dump of zeros: %s", out);
 	free(img);
 }
 
@@ -178,8 +187,9 @@ static void test_ff_and_copy(void) {
 	memcpy(img + 0x7000, img + 0x12000, IMGCHECK_PAGE);
 	CHECK(run(img, 'a') == IMGCHECK_BAD, "ff and copy");
 	CHECK(strstr(out, "FAIL: 2 of 32 pages"), "%s", out);
-	CHECK(strstr(out, ": all ff; bad 256-byte blocks +000-fff\n"), "%s", out);
-	CHECK(strstr(out, ": a copy of page +00012000; bad 256-byte blocks +000-fff\n"), "%s", out);
+	CHECK(strstr(out, "bad pages: +00003000-00003fff +00007000-00007fff\n"), "%s", out);
+	CHECK(strstr(out, ": blocks ffff all ff\n"), "%s", out);
+	CHECK(strstr(out, ": blocks ffff a copy of page +00012000\n"), "%s", out);
 	free(img);
 }
 
@@ -189,15 +199,42 @@ static void test_partial(void) {
 
 	/* A 512-byte transfer at an unaligned address, as a DMA channel writes (128 words). */
 	for (uint32_t a = 0xB620; a < 0xB620 + 512; a += 4)
-		wr32(img + a, 0xDEAD0000 | (a & 0xFFFF));
+		wr32(img + a, 0xA8000000 | (a & 0xFFFF));
 	img[0x1E7F] ^= 0x10; /* one bit in another page */
 	CHECK(run(img, 'b') == IMGCHECK_BAD, "partial");
 	CHECK(strstr(out, "imgcheck: b page +0000b000 crc "), "%s", out);
-	CHECK(strstr(out, ": not a page of the image; bad 256-byte blocks +600-8ff\n"), "%s", out);
+	CHECK(strstr(out, ": blocks 01c0 data "), "%s", out);
+	CHECK(strstr(out, ", of 192 words 128 a8xxxxxx, "), "%s", out);
 	CHECK(strstr(out, "imgcheck: b +0000b600:"), "%s", out);
-	CHECK(strstr(out, "imgcheck: b +0000b620: deadb620 deadb624"), "the dump shows the write: %s", out);
-	CHECK(strstr(out, ": not a page of the image; bad 256-byte blocks +e00-eff\n"), "%s", out);
+	CHECK(strstr(out, "imgcheck: b +0000b620: a800b620 a800b624"), "the dump shows the write: %s",
+	      out);
+	CHECK(strstr(out, ": blocks 4000 data "), "%s", out);
 	CHECK(strstr(out, "imgcheck: b +00001e00:"), "%s", out);
+	CHECK(strstr(out, "64 KiB: +1e00-1eff 1 +b600-b8ff 1\n"), "%s", out);
+	free(img);
+}
+
+/* The last 512-byte sector of every 64 KiB read lost: the card-boot patch's chunks read through
+   kibab patch 10541 on an SDHC card (doc/hw/boot-handover.md fact 36). */
+static void test_chunk_tails(void) {
+	size_t size;
+	uint8_t *img = make(0x34000, &size);
+	uint32_t src[0x40];
+
+	for (uint32_t a = 0xFE00; a < 0x34000; a += 0x10000)
+		memset(img + a, 0, 0x200);
+	for (uint32_t k = 0; k < 0x40; k++)
+		src[k] = 0xA8100000 + 0x3000 * k;
+	io.src = src;
+	io.src_pages = 0x40;
+	CHECK(run(img, 'a') == IMGCHECK_BAD, "chunk tails");
+	io.src = NULL;
+	io.src_pages = 0;
+	CHECK(strstr(out, "imgcheck: a FAIL: 3 of 52 pages"), "%s", out);
+	CHECK(strstr(out, "bad pages: +0000f000-0000ffff +0001f000-0001ffff +0002f000-0002ffff\n"),
+	      "%s", out);
+	CHECK(strstr(out, "64 KiB: +fe00-ffff 3\n"), "%s", out);
+	CHECK(strstr(out, " from a812d000: blocks c000 zeros\n"), "%s", out);
 	free(img);
 }
 
@@ -209,31 +246,65 @@ static void test_many(void) {
 	memset(img + IMGCHECK_PAGE, 0, (pages - 1) * IMGCHECK_PAGE);
 	CHECK(run(img, 'a') == IMGCHECK_BAD, "many");
 	CHECK(strstr(out, "FAIL: 299 of 300 pages"), "%s", out);
-	CHECK(strstr(out, "imgcheck: a page +00100000 crc "), "the 256th listed: %s", out);
-	CHECK(!strstr(out, "imgcheck: a page +00101000 crc "), "not the 257th: %s", out);
-	CHECK(strstr(out, "imgcheck: a 43 more bad pages, the last +0012b000\n"), "%s", out);
-	size_t details = 0;
-	for (const char *p = out; (p = strstr(p, "bad 256-byte blocks")); p++)
-		details++;
-	CHECK(details == IMGCHECK_DETAIL, "%zu pages in detail", details);
+	CHECK(strstr(out, "bad pages: +00001000-0012bfff\n"), "%s", out);
+	CHECK(strstr(out, "imgcheck: a page +00080000 crc "), "the 128th listed: %s", out);
+	CHECK(!strstr(out, "imgcheck: a page +00081000 crc "), "not the 129th: %s", out);
+	CHECK(strstr(out, "imgcheck: a 171 more bad pages, the last +0012b000\n"), "%s", out);
 	free(img);
 }
 
-static void test_table_and_descriptor(void) {
+static void test_table_copies(void) {
 	size_t size;
 	uint8_t *img = make(0x8000, &size);
 
+	img[0x8000 + 20] ^= 1;
+	CHECK(run(img, 'a') == IMGCHECK_OK, "copy 1 damaged: %s", out);
+	CHECK(strstr(out, "imgcheck: a table copy 1 damaged: +00008000 crc "), "%s", out);
+	CHECK(strstr(out, "; copy 2 used\n"), "%s", out);
+	CHECK(strstr(out, "imgcheck: a table copies differ at (copy 1 / copy 2) +00008014-00008017 / "
+	                  "+00008138\n"),
+	      "%s", out);
+	CHECK(strstr(out, "imgcheck: a ok, 8 pages"), "%s", out);
+	img[0x8000 + 20] ^= 1;
+
 	img[size - 10] ^= 1;
-	CHECK(run(img, 'a') == IMGCHECK_BAD, "table");
+	CHECK(run(img, 'a') == IMGCHECK_OK, "copy 2 damaged: %s", out);
+	CHECK(strstr(out, "table copy 2 damaged: +"), "%s", out);
+	CHECK(strstr(out, "; copy 1 used\n"), "%s", out);
+
+	img[0x8000 + 4] ^= 1; /* page 1's entry in copy 1 */
+	memset(img + 0x2000, 0, IMGCHECK_PAGE);
+	CHECK(run(img, 'a') == IMGCHECK_BAD, "both damaged");
+	CHECK(strstr(out, "FAIL: both page CRC tables are damaged: +00008000 crc "), "%s", out);
+	CHECK(strstr(out, "a page passes if either copy's entry matches\n"), "%s", out);
+	CHECK(strstr(out, "imgcheck: a FAIL: 1 of 8 pages"), "page 1 passes by copy 2: %s", out);
+	CHECK(strstr(out, "imgcheck: a page +00002000 crc "), "%s", out);
+	free(img);
+
+	img = make_copies(0x8000, &size, 0);
+	CHECK(run(img, 'a') == IMGCHECK_OK, "one copy: %s", out);
+	img[size - 10] ^= 1;
+	CHECK(run(img, 'a') == IMGCHECK_BAD, "one copy damaged");
 	CHECK(strstr(out, "imgcheck: a FAIL: the page CRC table at +00008000 is damaged (crc "), "%s",
 	      out);
-	img[size - 10] ^= 1;
+	CHECK(strstr(out, "imgcheck: a FAIL: 0 of 8 pages"), "pages checked anyway: %s", out);
+	free(img);
+}
+
+static void test_descriptor(void) {
+	size_t size;
+	uint8_t *img = make(0x8000, &size);
 
 	wr32(img + IMGCHECK_DESC + 8, 9);
 	CHECK(run(img, 'a') == IMGCHECK_BAD, "page count");
-	CHECK(strstr(out, "descriptor is damaged (page count): 43524349 00008000 00000009 0000080c\n"),
+	CHECK(strstr(out, "descriptor is damaged (page count): 43524349 00008000 00000009 0002080c\n"),
 	      "%s", out);
 	wr32(img + IMGCHECK_DESC + 8, 8);
+
+	img[IMGCHECK_DESC + 14] = 3;
+	CHECK(run(img, 'a') == IMGCHECK_BAD, "copies");
+	CHECK(strstr(out, "(descriptor copies)"), "%s", out);
+	img[IMGCHECK_DESC + 14] = 2;
 
 	wr32(img + 0x5C, (uint32_t)size + 4);
 	CHECK(run(img, 'a') == IMGCHECK_BAD, "size");
@@ -282,8 +353,10 @@ int main(int argc, char **argv) {
 	test_zero_page();
 	test_ff_and_copy();
 	test_partial();
+	test_chunk_tails();
 	test_many();
-	test_table_and_descriptor();
+	test_table_copies();
+	test_descriptor();
 	printf("%s\n", failures ? "FAIL" : "PASS");
 	return failures != 0;
 }

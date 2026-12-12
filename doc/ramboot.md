@@ -43,11 +43,15 @@ both the cable and the card boot.
 loaded bytes and puts its descriptor at 0x84: magic `ICRC`, the table's offset (= the bytes the
 pages cover), the page count, the page and block shifts (12, 8). The table holds the CRC-32
 (zlib's) of every 4 KiB page, the low 16 bits of the CRC-32 of every 256-byte block of each page,
-and the CRC-32 of the table itself; about 0.9 % of the image (53 KB on the EL71). Page 0 and its
-first block are computed with the SHA-256 field (0x64-0x83) zeroed, as the SHA-256 is. The image
-size at 0x5C includes the table, so boot.sh sends it and the card-boot patch reads it (its stage1
-checks that the size equals the file's). An image without a table (its slot at 0x84 erased) is
-not checked; any other value there that isn't a valid descriptor counts as damage.
+and the CRC-32 of the table itself; about 0.9 % of the image (59 KB on the EL71). **The table is
+written twice**, back to back (the descriptor's last halfword, 2, says so; 0 means one copy, as in
+images before 2026-12-12), so that one damaged copy can't hide the rest: the owner's run of
+2026-12-11 stopped at "the page CRC table is damaged" and said nothing about the pages. Page 0
+and its first block are computed with the SHA-256 field (0x64-0x83) zeroed, as the SHA-256 is.
+The image size at 0x5C includes both copies, so boot.sh sends them and the card-boot patch reads
+them (its stage1 checks that the size equals the file's). An image without a table (its slot at
+0x84 erased) is not checked; any other value there that isn't a valid descriptor counts as
+damage.
 
 **When** (`hal/src/boot/imgcheck.c`, called from `hal_boot_early()`):
 
@@ -76,27 +80,57 @@ uncached; at the ARM926's roughly 1.3-1.5 cycles per instruction plus SDRAM late
 eighth of that. PM_WADOG is served between pages, the SCU watchdog is off, so a slower phone only
 starts later.
 
-**A damaged image** gives a report and FW89 stops: it prints, flushes and switches the phone off
-as `fw89 poweroff`'s fallback does (PM_WADOG toggled too fast, `hal_pmic_wdt_force_off()`),
-without powering anything up; the backlight stays as the loader left it (off after a card boot).
-The banner never comes. For example (EL71, one page zeroed in the file):
+**A damaged image** gives a report and FW89 stops: it prints everything, flushes and switches
+the phone off as `fw89 poweroff`'s fallback does (PM_WADOG toggled too fast,
+`hal_pmic_wdt_force_off()`), without powering anything up; the backlight stays as the loader left
+it (off after a card boot). The banner never comes. For example, the owner's EL71 card boot of
+2026-12-11 as the emulator gives it with this check (FW89 `doc/hw/boot-handover.md` fact 36; the
+copies' damage lies in their own pages, which no page CRC covers):
 
 ```
-imgcheck: a FAIL: 1 of 1472 pages (6027488 bytes) in 961437 us at 26 MHz differ
-imgcheck: a page +002df000 crc c71c0011 want 96b86c8c: zeros; bad 256-byte blocks +000-fff
-imgcheck: a +002df000: 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000
-… (the first bad block's 64 words, 8 per line)
+imgcheck: a FAIL: both page CRC tables are damaged: +00697bc0 crc 7cf2ea38 want 600b08c4, +006a6924 crc f264eb31 want 600b08c4; a page passes if either copy's entry matches
+imgcheck: a table copies differ at (copy 1 / copy 2) +0069fe00-0069ffff / +006aeb64 +006a109c-006a129b / +006afe00
+imgcheck: a FAIL: 105 of 1688 pages (6912960 bytes) in 1145853 us at 26 MHz differ
+imgcheck: a bad pages: +0000f000-0000ffff +0001f000-0001ffff +0002f000-0002ffff … (6 per line)
+imgcheck: a bad 256-byte blocks by offset in 64 KiB: +fe00-ffff 105
+imgcheck: a page +0000f000 crc 56ef302b want 5e3428f2: blocks c000 zeros
+… (one line per bad page)
 imgcheck: a stopped: FW89's image in RAM is damaged; switching the phone off
 ```
 
+and with one page zeroed in the file, loaded by the card-boot patch of 2026-12-12, which leaves
+its page list:
+
+```
+imgcheck: a FAIL: 1 of 1688 pages (6912960 bytes) in 1115088 us at 26 MHz differ
+imgcheck: a bad pages: +00200000-00200fff
+imgcheck: a bad 256-byte blocks by offset in 64 KiB: +0000-0fff 1
+imgcheck: a page +00200000 crc c71c0011 want 1bb2c7bb from a850d000: blocks ffff zeros
+imgcheck: a stopped: FW89's image in RAM is damaged; switching the phone off
+```
+
+- the table lines, only when a copy is damaged: `table copy N damaged: +offset crc … want …;
+  copy M used` (the check goes on with the good copy and **FW89 starts** if every page matches:
+  the image is the one built), or `FAIL: both page CRC tables are damaged` (every page is still
+  checked: it passes if either copy's entry matches), and where the copies differ;
+  `FAIL: the page CRC table at +… is damaged` for a one-copy image; `the header's page CRC
+  descriptor is damaged (…)` when there is no table to read;
 - the summary line: which check, how many pages differ;
-- one line per bad page (the first 256; then `… more bad pages, the last +…`): its offset in the
-  image (SDRAM address = 0xA8000000 + offset), its CRC and the table's;
-- for the first four bad pages also what the page holds: `zeros`, `all ff`, `a copy of page +X`
-  (its CRC is the table's for page X: a page move put the wrong page there) or `not a page of the
-  image`, the 256-byte blocks that differ, and the words of the first bad block;
-- `FAIL: the page CRC table at +… is damaged` or `the header's page CRC descriptor is damaged
-  (…)` when the table itself can't be trusted.
+- the map: the bad pages as ranges (48 ranges at most), and how many bad 256-byte blocks lie at
+  each offset inside 64 KiB (the card-boot patch reads the file in 64 KiB chunks and the card in
+  512-byte sectors, so a loader fault shows as one offset that comes back);
+- one line per bad page (the first 128; then `… more bad pages, the last +…`): its offset in the
+  image (SDRAM address = 0xA8000000 + offset), its CRC and the table's, `from` the SDRAM page the
+  card-boot patch read it into (when the patch left its page list at SDRAM + 0xFFA000, FW89-hw
+  vkp of 2026-12-12 on), the bad 256-byte blocks as a mask (bit b = block +b×256), and what they
+  hold: `zeros`, `all ff`, `a copy of page +X` (the whole page has page X's CRC: a page move put
+  the wrong page there), or `data` with the first four words of the first bad block and how many
+  of the bad blocks' words look like pointers into SDRAM (0xA8xxxxxx) or the stock's heap window
+  (0xAC000000-0xADFFFFFF); the first two `data` pages also dump their first bad block (64 words).
+
+Cost: nothing more when the image is good (one table CRC, as before). A damaged image adds one
+more pass over the pages for the map (about as long as the check itself) and about 1 s of console
+output for 128 lines at 115200 baud.
 
 **Reading a report** on the PC, with the image the phone loaded:
 
@@ -105,12 +139,14 @@ python3 tools/ramboot/imgcrc.py explain fw89.img el71-card.log
 python3 tools/ramboot/imgcrc.py check fw89.img        # the file itself, on the host
 ```
 
-`explain` lists each bad page and, from the dumped words, the first word that differs from the
-file, with both values.
+`explain` lists each bad page (with the SDRAM page it was read into and what it holds) and,
+from the dumped words, the first word that differs from the file, with both values.
 
 | Report | Points to |
 |---|---|
 | check a, whole pages `zeros` or `all ff`, or 512-byte runs of blocks at sector boundaries | the card read (the stock's driver, the SDHC patch) |
+| check a, `+fe00-ffff` in every 64 KiB, `blocks c000` | the card-boot patch of 2026-12-11 with kibab 10541 on an SDHC card (boot-handover.md fact 36): use the patch of 2026-12-12 |
+| the same `from` pages in two runs | a fault tied to SDRAM pages, not to the file |
 | check a, `a copy of page +X` | the card patch's page move (stage2's permutation cycles) |
 | check a, a few blocks of a page with words that aren't FW89's | a stock DMA before the hand-over, or a stock write into the chunks |
 | check a passes, check b fails | a write between the two checks: a DMA channel resumed by FW89's clock set-up (fact 28), or SDRAM lost in self-refresh |

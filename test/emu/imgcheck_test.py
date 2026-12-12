@@ -10,15 +10,16 @@ ramboot_test.py loads it, once per case:
 - good: the payload as built; "imgcheck: a ok" and "imgcheck: b ok" with their times, then the
   banner;
 - zeros: one page zeroed in the file (a card read that returned zeros); check a reports the page,
-  "zeros", every block bad, the block's words, and stops; no banner;
+  "zeros" with every block bad (mask ffff), and stops; no banner;
 - copy: one page replaced by another page of the image (a page move gone wrong); "a copy of page";
 - dma: the payload as built, and 512 bytes written into the loaded image at 0xA825B620 (where the
   stock's DMA channel 1 pointed, doc/hw/boot-handover.md fact 28) through the emulator's gdb stub
   when the CPU first reaches hal_boot_clock_208(), between the two checks: check a passes, check b
-  reports the page with blocks +600-8ff bad and stops.
+  reports the page with blocks +600-8ff bad (mask 01c0) as "data", with the words of its first
+  bad block, and stops.
 
-Each report is read back with tools/ramboot/imgcrc.py explain, which must find the first
-differing word where the test damaged the image.
+The dma report is read back with tools/ramboot/imgcrc.py explain, which must find the first
+differing word where the test wrote.
 
 --card PATCHED: the memory-card boot instead (a stock fullflash with FW89-hw's card-boot patch
 applied, as for sdboot_test.py; not in check.sh): the zeros case from the card's fw89.img, and the
@@ -164,17 +165,18 @@ def check_report(text, case, payload, page, first, failures):
             failures.append('dma: check a did not pass')
         if not re.search(r'imgcheck: b FAIL: 1 of \d+ pages', text):
             failures.append('dma: no "imgcheck: b FAIL: 1 of N pages" line')
-    kind = {'zeros': r'zeros; bad 256-byte blocks \+000-fff',
-            'copy': rf'a copy of page \+{page - 0x40 * imgcrc.PAGE:08x}; bad 256-byte blocks '
-                    r'\+000-fff',
-            'dma': r'not a page of the image; bad 256-byte blocks \+600-8ff'}[case]
+    kind = {'zeros': r'blocks ffff zeros',
+            'copy': rf'blocks ffff a copy of page \+{page - 0x40 * imgcrc.PAGE:08x}',
+            'dma': r'blocks 01c0 data '}[case]
     if not re.search(rf'imgcheck: {which} page \+{page:08x} crc [0-9a-f]{{8}} want '
-                     rf'[0-9a-f]{{8}}: {kind}', text):
+                     rf'[0-9a-f]{{8}}(?: from [0-9a-f]{{8}})?: {kind}', text):
         failures.append(f'{case}: no report line for page +{page:08x} ({kind})')
     if not re.search(STOPPED.format(c=which), text):
         failures.append(f'{case}: no "imgcheck: {which} stopped" line')
     if re.search(BANNER, text):
         failures.append(f'{case}: FW89 went on to its banner')
+    if case != 'dma':
+        return
     words = [line for line in imgcrc.explain(payload, text) if 'first differing word' in line]
     if not words or f'at {first:#010x}' not in words[0]:
         failures.append(f'{case}: imgcrc.py explain: {words or "nothing"}, expected {first:#010x}')
