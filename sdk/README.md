@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: MIT -->
-# FW89 SDK v0.26
+# FW89 SDK v0.27
 
 The SDK is everything an app in `apps/` may use: the headers in `sdk/include/fw89` and POSIX.
 The build rejects any other include from an app (`tools/check_includes.py`, layer `apps`), so an
@@ -223,6 +223,11 @@ something, the major; `sdk/README.md` lists what each version added.
   waiting for mediad or audiod. **Behaviour change:** `fw89_media_play_file` returns 1, not 0,
   when the file plays alone (outside the library's queue); 0 still means the queue plays it, and
   a negative value an error. A caller that tested `== 0` for success must test `>= 0`.
+- **0.27** (video, round 2, D77's amendment): `decoded` at the end of `struct fw89_video_stats`
+  (`video.h`); `fw89_video_name` and `fw89_video_probe` also take MPEG transport and program
+  streams and Ogg Theora. `video.h` plays H.265 (8-bit), MPEG-1/2 and Theora, and sound in Opus,
+  Vorbis, FLAC, multichannel AAC and AC-3 (mixed to stereo); a sound it can't decode plays
+  silent (`info.sound` false).
 
 ## The function table
 

@@ -22,10 +22,17 @@ open PATH", as Files opens it; "state" prints its position, frames and A/V offse
     the emulated phones have free.
   - huge: huge.mp4 (H.264 High, 1920 x 1080, four references and B-frames: some 40 MB by the
     estimate, within the 2048 x 2048 limit) is refused with -EFBIG, "Video too large".
+  - codecs: each of these opens, shows pictures, its position advances, and its 440 Hz tone is
+    in the capture (or, for mp2.mkv, it plays without sound, "sound 0"): opus.mkv (H.264,
+    Opus), aac51.mkv (H.264 and a second H.264 stream, a 5.1 AAC track first and a stereo one:
+    the stereo one plays), flv.flv (H.264 High, AAC), hevc.mp4 (HEVC, AAC), mp2.mkv (H.264,
+    MP2, which has no decoder here).
+  - fullscreen: in full screen ("video rotate", as #) the time over the picture is hidden while
+    playing, shown after a seek, and hidden again 2 s later.
   Before each open, "heap" prints the free heap ("fw89 heap").
 
   test/emu/video_test.py --board el71|s75 [--base FLASH] [--name N] [--no-build]
-                         [--only drops|large]
+                         [--only drops|large|codecs] [--files DIR [--seconds N]] [--icount]
 """
 import argparse
 import os
@@ -52,7 +59,7 @@ import uidemo  # noqa: E402
 CARD_MIB = 128
 STATE = re.compile(r'video: (.+?) (\w+) pos (\d+) dur (\d+) shown (\d+) dropped (\d+) av (-?\d+) '
                    r'view (\d+)x(\d+) turns (\d) err (-?\d+)'
-                   r'(?: decoded (\d+) skipped (\d+) sound (\d))?')
+                   r'(?: decoded (\d+) sound (\d) osd (\d))?')
 SYNC_MS = 100
 BEEP_TOL_MS = 30
 SEEK_MS = 6000
@@ -94,6 +101,27 @@ def make_clips(d):
     ff('-f', 'lavfi', '-i', 'testsrc2=s=1920x1080:r=5:d=1', '-c:v', 'libx264', '-preset',
        'veryfast', '-profile:v', 'high', '-refs', '4', '-bf', '3', '-pix_fmt', 'yuv420p',
        d / 'huge.mp4')
+    for name, v, a in CODEC_CLIPS:
+        ff('-f', 'lavfi', '-i', 'testsrc2=s=176x144:r=10:d=8', '-f', 'lavfi', '-i',
+           'sine=frequency=440:sample_rate=48000:duration=8', *v, '-g', '10', '-pix_fmt',
+           'yuv420p', *a, '-shortest', d / name)
+    # Moscow-style: a second video stream, a 5.1 track before a stereo one
+    ff('-f', 'lavfi', '-i', 'testsrc2=s=176x144:r=10:d=8', '-f', 'lavfi', '-i',
+       'sine=frequency=440:sample_rate=48000:duration=8', '-f', 'lavfi', '-i',
+       'testsrc2=s=320x240:r=10:d=8', '-map', '0:v', '-map', '1:a', '-map', '1:a', '-map', '2:v',
+       '-c:v', 'libx264', '-g', '10', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-ac:a:0', '6',
+       '-ac:a:1', '2', '-disposition:a:0', 'default', '-disposition:a:1', '0', '-shortest',
+       d / 'aac51.mkv')
+
+
+# name, video options, sound options: 8 s at 10 frames/s with a 440 Hz tone (codecs)
+CODEC_CLIPS = (
+    ('opus.mkv', ['-c:v', 'libx264'], ['-c:a', 'libopus', '-b:a', '48k']),
+    ('flv.flv', ['-c:v', 'libx264', '-profile:v', 'high'], ['-c:a', 'aac', '-ar', '44100']),
+    ('hevc.mp4', ['-c:v', 'libx265', '-tag:v', 'hvc1', '-x265-params', 'log-level=error'],
+     ['-c:a', 'aac']),
+    ('mp2.mkv', ['-c:v', 'libx264'], ['-c:a', 'mp2', '-ar', '48000']),
+)
 
 
 def make_card(out, clips):
@@ -148,9 +176,9 @@ class Video:
             return None
         g = m.groups()
         return {'name': g[0], 'state': g[1], 'pos': int(g[2]), 'dur': int(g[3]),
-                'shown': int(g[4]), 'dropped': int(g[5]), 'av': int(g[6]), 'err': int(g[10]),
-                'decoded': int(g[11] or 0), 'skipped': int(g[12] or 0),
-                'sound': g[13] == '1'}
+                'shown': int(g[4]), 'dropped': int(g[5]), 'av': int(g[6]), 'turns': int(g[9]),
+                'err': int(g[10]),
+                'decoded': int(g[11] or 0), 'sound': g[12] == '1', 'osd': g[13] == '1'}
 
     def send(self, text):
         """A command that prints nothing: its echo is enough."""
@@ -343,11 +371,71 @@ class Video:
                 continue
             ran = time.monotonic() - t0
             fps = last['shown'] * 1000 / last['pos'] if last['pos'] else 0
+            dfps = last['decoded'] * 1000 / last['pos'] if last['pos'] else 0
             print(f'survey: {orig}: {last["state"]} err {last["err"]} pos {last["pos"]} ms in '
                   f'{ran:.0f} s, shown {last["shown"]} dropped {last["dropped"]} decoded '
-                  f'{last["decoded"]} skipped {last["skipped"]} ({fps:.1f} shown/s), sound '
+                  f'{last["decoded"]} ({fps:.1f} shown/s, {dfps:.1f} decoded/s), sound '
                   f'{int(last["sound"])}, capture {level:.0f} dBFS, first picture '
                   f'{"%.0f s" % first[0] if first else "never"}', flush=True)
+
+    def codecs(self):
+        ok = True
+        for name, want_sound in (('opus.mkv', True), ('aac51.mkv', True), ('flv.flv', True),
+                                 ('hevc.mp4', True), ('mp2.mkv', False)):
+            w0 = self.wav_seconds()
+            st = self.open(f'/card/Videos/{name}', wait=60)
+            if not st:
+                ok = self.fail(f'codecs: {name} did not start playing ({self.state()})')
+                continue
+            p0 = st['pos']
+            time.sleep(4)
+            st = self.state() or st
+            w1 = self.wav_seconds()
+            self.send('video pause')
+            level = -120.0
+            wav = ROOT / 'build/run' / self.name / 'audio.wav'
+            if w1 > w0 + 1:
+                try:
+                    rate, x = audio.read_wav(wav)
+                    seg = audio.mono(x)[int((w0 + 0.5) * rate):int(w1 * rate)]
+                    if seg.size:
+                        lv, _thr = tone_windows(seg, rate, 440, 0.05)
+                        level = audio.to_db(float(np.median(lv)) * 2)
+                except ValueError:
+                    pass
+            print(f'codecs: {name}: {st["state"]} pos {p0} -> {st["pos"]} shown {st["shown"]} '
+                  f'decoded {st["decoded"]} sound {int(st["sound"])} 440 Hz {level:.0f} dBFS',
+                  flush=True)
+            if st['err'] or st['state'] not in ('playing', 'ended') or st['pos'] <= p0:
+                ok = self.fail(f'codecs: {name} {st["state"]} at {st["pos"]}, err {st["err"]}')
+            if st['sound'] != want_sound:
+                ok = self.fail(f'codecs: {name} sound {int(st["sound"])}')
+            if want_sound and level < -50:
+                ok = self.fail(f'codecs: {name}: no 440 Hz in the capture ({level:.0f} dBFS)')
+        return ok
+
+    def fullscreen(self):
+        st = self.open('/card/Videos/opus.mkv', wait=60)
+        if not st:
+            return self.fail('fullscreen: opus.mkv did not start playing')
+        self.send('video rotate')
+        time.sleep(1)
+        a = self.state()
+        self.send('video seek 1000')
+        time.sleep(0.5)
+        b = self.state()
+        time.sleep(2.5)
+        c = self.state()
+        self.send('video rotate')
+        self.send('video pause')
+        if not a or not b or not c:
+            return self.fail('fullscreen: no state')
+        print(f'fullscreen: turns {a["turns"]} osd {int(a["osd"])}, after a seek '
+              f'{int(b["osd"])}, 3 s later {int(c["osd"])}', flush=True)
+        if a['turns'] != 1 or a['osd'] or not b['osd'] or c['osd']:
+            return self.fail('fullscreen: the time over the picture not hidden, shown after a '
+                             'seek and hidden again')
+        return True
 
     def audio(self):
         uidemo.emu_ok('stop', self.name)
@@ -408,7 +496,7 @@ def main():
     p.add_argument('--base', help='fullflash (default: $FW89_FULLFLASH_<BOARD>)')
     p.add_argument('--name', help='emulator instance (default: video-<board>)')
     p.add_argument('--no-build', action='store_true', help='use the existing image')
-    p.add_argument('--only', choices=['drops', 'large'],
+    p.add_argument('--only', choices=['drops', 'large', 'codecs'],
                    help='only that part (large: and wide and huge)')
     p.add_argument('--files', type=Path,
                    help='instead of the test: play each video in this folder (never committed) '
@@ -457,12 +545,17 @@ def main():
             v.large()
             v.wide()
             v.huge()
+        elif a.only == 'codecs':
+            v.codecs()
+            v.fullscreen()
         elif v.sync() and v.pause():
             v.seek()
             v.drops()
             v.large()
             v.wide()
             v.huge()
+            v.codecs()
+            v.fullscreen()
             v.audio()
     finally:
         uidemo.emu_ok('stop', name)

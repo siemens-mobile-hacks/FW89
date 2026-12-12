@@ -16,7 +16,10 @@ ui video settle
 shot seek                                          # the key frame at 2 s
 key hash                                           # landscape: full screen, turned
 ui video settle
-shot landscape
+shot landscape                                     # the picture alone
+ui video seek 2000
+ui video settle
+shot landscape-seek                                # after a seek the time, for 2 s
 key hash
 ui video settle
 key soft_left                                      # Options

@@ -18,6 +18,7 @@
 
 #define TICK_MS   20
 #define OSD_MS    3000
+#define FULL_OSD_MS 2000 /* full screen: the time only around a scrub, seek, play or pause */
 #define PATH_LEN  256
 #define VIEW_NONE 0xffffffffu
 
@@ -140,8 +141,8 @@ static void draw_osd(struct player *p) {
 }
 
 static bool osd_visible(const struct player *p) {
-	return p->state != FW89_VIDEO_PLAYING || p->scrubbing ||
-	       (int32_t)(p->osd_until - fw89_ms()) > 0;
+	bool shown = p->scrubbing || (int32_t)(p->osd_until - fw89_ms()) > 0;
+	return p->turns ? shown : shown || p->state != FW89_VIDEO_PLAYING;
 }
 
 /* The picture into the box, the time over it when shown. */
@@ -162,9 +163,18 @@ static void compose(struct player *p) {
 		fw89_el_refresh(p->s, p->img);
 }
 
+/* The time over the picture for a while; in full screen nothing covers the picture. */
 static void show_osd(struct player *p) {
-	p->osd_until = fw89_ms() + OSD_MS;
+	if (!p->turns)
+		p->osd_until = fw89_ms() + OSD_MS;
 }
+
+/* After a scrub, seek, play or pause: in full screen too, more briefly. */
+static void show_seek_osd(struct player *p) {
+	p->osd_until = fw89_ms() + (p->turns ? FULL_OSD_MS : OSD_MS);
+}
+
+static void fmt(char *buf, size_t len, const char *key, int pairs, ...);
 
 /* --- Playing ---------------------------------------------------------------------------------- */
 
@@ -243,8 +253,8 @@ static void play_pause(struct player *p) {
 		if (fw89_video_play(p->fv) == 0)
 			set_state(p, FW89_VIDEO_PLAYING);
 		p->call_paused = false;
-		show_osd(p);
 	}
+	show_seek_osd(p);
 	tick(p);
 }
 
@@ -273,6 +283,11 @@ static void open_current(struct player *p, bool play) {
 		p->fv = NULL;
 	} else {
 		fw89_video_info(p->fv, &p->info);
+		if (!p->info.sound && p->info.audio[0]) {
+			char t[48];
+			fmt(t, sizeof(t), "video.no_sound", 1, "codec", p->info.audio);
+			fw89_toast(t, FW89_ICON_INFO | FW89_ICON_FILL);
+		}
 		layout(p);
 		if (play && fw89_video_play(p->fv) == 0)
 			p->state = FW89_VIDEO_PLAYING;
@@ -479,7 +494,10 @@ static void push_info(struct player *p) {
 
 static void rotate(struct player *p) {
 	p->turns ^= 1;
-	show_osd(p);
+	if (p->turns)
+		p->osd_until = fw89_ms(); /* full screen starts with the picture alone */
+	else
+		show_osd(p);
 	if (p->s)
 		fw89_screen_rebuild(p->s);
 }
@@ -554,7 +572,7 @@ static void scrub_end(struct player *p) {
 	if (p->fv && fw89_video_seek(p->fv, p->scrub_ms) == 0 && p->state == FW89_VIDEO_ENDED &&
 	        fw89_video_play(p->fv) == 0)
 		set_state(p, FW89_VIDEO_PLAYING);
-	show_osd(p);
+	show_seek_osd(p);
 	tick(p);
 }
 
@@ -757,7 +775,7 @@ static int video_command(fw89_app *app, int argc, char *argv[]) {
 	}
 	if (argc == 2 && !strcmp(argv[0], "seek") && p->fv) {
 		fw89_video_seek(p->fv, (uint32_t)strtoul(argv[1], NULL, 10));
-		show_osd(p);
+		show_seek_osd(p);
 		return 0;
 	}
 	if (argc == 1 && !strcmp(argv[0], "play")) {
@@ -787,11 +805,12 @@ static int video_command(fw89_app *app, int argc, char *argv[]) {
 		if (p->fv)
 			fw89_video_stats(p->fv, &st);
 		printf("video: %s %s pos %u dur %u shown %u dropped %u av %d view %dx%d turns %d err "
-		       "%d%s\n",
+		       "%d decoded %u sound %d osd %d%s\n",
 		        fw89_path_name(p->path), p->fv ? names[p->state & 3] : "closed",
 		        (unsigned)(p->fv ? fw89_video_position(p->fv) : 0), (unsigned)p->info.duration_ms,
 		        (unsigned)st.shown, (unsigned)st.dropped, (int)st.av_ms, p->pw, p->ph, p->turns,
-		        p->err, p->call_paused ? " call" : "");
+		        p->err, (unsigned)st.decoded, p->fv && p->info.sound, p->fv && osd_visible(p),
+		        p->call_paused ? " call" : "");
 		return 0;
 	}
 	return -1;

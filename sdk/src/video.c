@@ -128,4 +128,5 @@ void fw89_video_stats(fw89_video *w, struct fw89_video_stats *out) {
 	out->shown = st.shown;
 	out->dropped = st.dropped + st.skipped;
 	out->av_ms = st.av_ms;
+	out->decoded = st.decoded;
 }

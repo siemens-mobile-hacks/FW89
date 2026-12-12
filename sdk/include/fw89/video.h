@@ -31,7 +31,8 @@ enum fw89_video_state {
 };
 
 struct fw89_video_info {
-	char container[8]; /* "3GP", "MP4", "MOV", "AVI", "FLV", "MKV", "WebM" */
+	char container[8]; /* "3GP", "MP4", "MOV", "AVI", "FLV", "MKV", "WebM", "TS", "MPEG",
+	                      "VOB", "Ogg" */
 	char video[12];    /* "H.264", "MPEG-4", "H.263", "Sorenson", "DivX 3", "MJPEG", "VP8", ... */
 	char audio[12];    /* "AAC", "MP3", "AMR-NB", ...; "" without sound */
 	int w, h;          /* the picture's size in the file */
@@ -48,11 +49,14 @@ struct fw89_video_stats {
 	uint32_t shown;   /* frames shown */
 	uint32_t dropped; /* frames decoded too late to show, and frames skipped undecoded */
 	int32_t av_ms;    /* the last frame shown against the sound: + after it, - before */
+	uint32_t decoded; /* 0.27: frames decoded (shown, or decoded too late) */
 };
 
-/* A name with a video extension: .3gp .3g2 .3gpp .mp4 .m4v .mov .avi .flv .f4v .mkv .webm. */
+/* A name with a video extension: .3gp .3g2 .3gpp .mp4 .m4v .mov .avi .flv .f4v .mkv .webm,
+   and since 0.27 .ts .mts .m2ts .mpg .mpeg .vob .ogv. */
 bool fw89_video_name(const char *name);
-/* The file starts like a video (MP4/3GP/MOV, AVI, FLV, Matroska); MP4 music (M4A) does not. */
+/* The file starts like a video (MP4/3GP/MOV, AVI, FLV, Matroska; since 0.27 an MPEG transport or
+   program stream, Ogg with Theora); MP4 music (M4A) and Ogg sound do not. */
 bool fw89_video_probe(const char *path);
 
 /* Opens a file, paused at its start. */

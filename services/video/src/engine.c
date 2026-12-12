@@ -1491,8 +1491,11 @@ static int open_streams(struct video *v, const char *path) {
 	info_from_streams(v, path);
 	v->info.lowres = lowres;
 	audio_setup(v);
-	v->info.sound = v->a.kind != A_NONE;
-	v->a.failed = !v->info.sound;
+	v->a.failed = v->a.kind == A_NONE;
+	/* Without audiod (the host's UI tests) the picture plays alone, but the sound is still
+	   one the engine would play. */
+	v->info.sound = v->cfg.bus ? !v->a.failed
+	                           : v->as >= 0 && sound_playable(v->ic->streams[v->as]->codecpar);
 
 	const AVPixFmtDescriptor *d = av_pix_fmt_desc_get(vp->format);
 	struct vmem_stream es = {.id = vp->codec_id,
