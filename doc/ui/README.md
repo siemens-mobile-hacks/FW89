@@ -195,7 +195,7 @@ conventions above.
 
 | Id | Screen | Keys |
 |---|---|---|
-| `menu` | **List (approved):** Music, Files, Browser (D57), Java (D61), Settings, each with a 28/40 px icon tile and a live status line (playing song, free space) | Up/Down, centre opens (a running app resumes), 1–3 open directly |
+| `menu` | **List (approved):** Music, Files, Browser (D57), Java (D61), Terminal, Settings, each with a 28/40 px icon tile and a live status line (playing song, free space) | Up/Down, centre opens (a running app resumes), 1–3 open directly |
 | `menu-grid` | Grid, for comparison only (not used) | joystick in two columns |
 
 The menu's order is `FW89_APP_ORDER` in the top-level `CMakeLists.txt`; debug builds put their
@@ -214,6 +214,14 @@ Why a list at 132×176: a three-column grid cell is 41 px wide, too narrow for "
 10 px label size; even the two-column grid on the page clips it by 1 px (the fit check reports
 it), and it shows only four items per screen. A list row gives each label about 90 px, carries a
 status line, and scrolls when loadable apps arrive after v1.
+
+### Terminal
+
+[Terminal](../../apps/terminal/README.md) opens a local shell in `/data`. The command line
+starts in lowercase Latin so command names work in either UI language. Centre runs it. The
+left softkey recalls history, the right erases or backs out, and Up and Down scroll the output.
+Hold * to complete a word or tap it for symbols. Hold # to switch alphabets. The line, history
+and output stay with the screen while another app is in front.
 
 ### Player
 
