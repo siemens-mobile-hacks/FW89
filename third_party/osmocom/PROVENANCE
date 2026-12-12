@@ -49,7 +49,8 @@ src/gmm/gmm_pdu.c:
   rlcmac-dl-ass-no-copy.patch      no unread copy of the assignment message (a 123,700-byte
                                    RlcMacDownlink_t) in every RLC/MAC entity
   rlcmac-gprs-sns.patch            the RLC block store and window arrays sized for GPRS's
-                                   sequence space (a 14 KB block store per TBF, not 115 KB)
+                                   sequence space (a 14 KB block store per TBF, not 115 KB);
+                                   GPRS only: EDGE needs it sized per TBF instead (D77 note)
   (port/rlcmac_size.c fails the build if the entity or the block store grows back)
 and one to its copy of osmocom-bb's src/host/layer23/src/common/support.c:
   mobile-no-a5-2.patch             no A5/2 in the mobile's support, so none in Classmark 2

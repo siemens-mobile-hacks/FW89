@@ -2437,6 +2437,10 @@ space, where FW89 does GPRS only (`third_party/osmocom/patches/rlcmac-dl-ass-no-
 `rlcmac-gprs-sns.patch`): 144 and 14,336 bytes. A pool, a fixed region or early allocation
 would have kept the 240 KB of the 6 MB RAM boot reserved; the build fails if they grow back
 (`third_party/osmocom/port/rlcmac_size.c`). Measurements in [video.md](video.md) "Memory".
+*The owner, 2026-12-12:* EDGE is planned (telephony-plan G5). `rlcmac-gprs-sns.patch` then goes:
+an EGPRS TBF needs the full 1024-entry sequence space. Size the block store per TBF instead
+(GPRS's 128 entries for a GPRS TBF, EGPRS's only for an EGPRS one, about 115 KB while it lasts),
+and change `rlcmac_size.c`'s limit with it, so a GPRS-only phone keeps the 14 KB store.
 
 ## D78. Java drawing and PNG decoding are native, the Java loops their reference
 
