@@ -39,6 +39,8 @@ public class Graphics {
 	public void drawChar(char character, int x, int y, int anchor) {}
 	public void drawChars(char[] data, int offset, int length, int x, int y, int anchor) {}
 	public void drawImage(Image img, int x, int y, int anchor) {}
+	public void drawRegion(Image src, int x_src, int y_src, int width, int height, int transform, int x_dest, int y_dest, int anchor) {}
+	public void fillTriangle(int x1, int y1, int x2, int y2, int x3, int y3) {}
 	public void drawRGB(int[] rgbData, int offset, int scanlength, int x, int y, int width, int height, boolean processAlpha) {}
 	public int getDisplayColor(int color) { return 0; }
 	public int getRedComponent() { return 0; }
