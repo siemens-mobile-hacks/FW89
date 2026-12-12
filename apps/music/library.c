@@ -64,8 +64,14 @@ static void lib_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	(void)s;
 	r->icon = lib_rows[i].icon;
 	r->label = fw89_tr(lib_rows[i].key);
-	snprintf(row_value, sizeof(row_value), "%u",
-	        (unsigned)fw89_media_count(lib_rows[i].view, FW89_MEDIA_NONE));
+	uint32_t n;
+	struct fw89_now now;
+	/* The queue's from the UI's cache: mediad may be opening the track that brought Music up. */
+	if (lib_rows[i].view == FW89_MV_QUEUE)
+		n = fw89_media_now_cached(&now) == 0 && now.song != FW89_MEDIA_NONE ? now.len : 0;
+	else
+		n = fw89_media_count(lib_rows[i].view, FW89_MEDIA_NONE);
+	snprintf(row_value, sizeof(row_value), "%u", (unsigned)n);
 	r->tail = FW89_TAIL_VALUE;
 	r->value = row_value;
 }

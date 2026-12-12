@@ -217,7 +217,7 @@ status line, and scrolls when loadable apps arrive after v1.
 
 | Id | Screen | Keys |
 |---|---|---|
-| `now-playing` | Cover (56/128 px; a placeholder note when there is no art), queue position, format and bitrate, shuffle and repeat icons (accent when on), EQ preset; title (scrolls), artist, album; progress bar, elapsed and total time. A file outside the library (one Files plays): its name for the title, its place in its folder (`2 of 3`) and its type (`WAV`); at its end the next audio file of the folder plays, in Files' order, and the player stops after the last; Shuffle and Repeat work on the folder as on the queue (`apps/music/folder.c`: the folder is read again at each step, at most 2000 files; `test/emu/player-folder.walk`) | Centre: play/pause. Left/Right: previous (restart after 3 s) / next, at the release (for a file outside the library: in its folder); held, they rewind / fast-forward: the time and bar move while held (2 s per repeat, 5 s after 3 s held, 10 s after 6 s; forward stops 1 s short of the end) and one seek happens at the release. Up/Down: volume. Left softkey: options. 1: Library. 2: Queue |
+| `now-playing` | Cover (56/128 px; a placeholder note when there is no art), queue position, format and bitrate, shuffle and repeat icons (accent when on), EQ preset; title (scrolls), artist, album; progress bar, elapsed and total time. A file outside the library (one Files plays): its name for the title, its place in its folder (`2 of 3`) and its type (`WAV`); at its end the next audio file of the folder plays, in Files' order, and the player stops after the last; Shuffle and Repeat work on the folder as on the queue (`apps/music/folder.c`: the folder is read again at each step, at most 2000 files, the first time on a thread of its own; `test/emu/player-folder.walk`). Opened from Files, it shows at once and fills in what comes later ("Opening a song", below) | Centre: play/pause. Left/Right: previous (restart after 3 s) / next, at the release (for a file outside the library: in its folder); held, they rewind / fast-forward: the time and bar move while held (2 s per repeat, 5 s after 3 s held, 10 s after 6 s; forward stops 1 s short of the end) and one seek happens at the release. Up/Down: volume. Left softkey: options. 1: Library. 2: Queue |
 | `now-playing-volume` | Volume overlay (15 steps), and a song without cover art | – |
 | `player-options` | Options sheet: Library, Queue, Shuffle (On/Off), Repeat (Off/All/One), Equalizer, Go to album, Song info. Shuffle and Repeat change in place | Up/Down, centre or left softkey chooses, 1–9 |
 | `equalizer` | Curve of the focused preset over 60 Hz–14 kHz; radio list Flat, Bass, Treble, Vocal, Rock, Pop, Jazz, Classical | Moving previews; centre keeps; Back restores |
@@ -226,6 +226,65 @@ status line, and scrolls when loadable apps arrive after v1.
 | `artists`, `albums`, `album`, `genres`, `folders`, `playlists`, `all-songs` | Lists: artists with album and song counts; albums with cover thumbs, artist and year; album tracks with numbers and lengths; genres with counts; folders with paths; playlists; all songs with artist and length | Centre plays from the focused song (the list becomes the queue). Left softkey on songs: Play, Play next, Song info |
 | `queue` | Numbered queue, the current song marked with a play icon in the accent colour | Centre plays the song. Left softkey: Remove from queue, Clear queue |
 | `library-empty` | Empty state: "No music yet. Copy songs to the Music folder on the phone or the memory card" | – |
+
+#### Opening a song
+
+Now playing shows right after the key, with what the UI knows. Its tags, cover, queue place and
+state follow as mediad's and audiod's events arrive.
+- **The owner's report (2026-12-11, S75):** Files → a song → Now playing came 1–2 s after the
+  sound started. Opening from the Music library was quick. The emulator, on an MMC card with
+  300 MP3s with ID3 tags and 500 px covers in one folder, showed where the time went. It's the
+  phone's clock at host speed, so hardware is slower:
+
+  | Step, before the fix | S75 (ms) |
+  |---|---|
+  | Files: `fw89_media_play_file` (a library song: mediad sets the queue) | 10 |
+  | Music's `refresh()`: `fw89_media_now()` waits while mediad opens the track (120) and then preloads the next (300) | 420 |
+  | The Files screen rendered twice for the switcher's thumbnail | 40 |
+  | Music's library screen built and replaced by Now playing | 50–60 |
+  | Now playing built, then drawn once the CPU was free | 60 + 130 |
+  | The key to Now playing on the panel | 690 |
+
+  A file outside the library added the audiod open before Music started (100–150 ms). It also
+  added the folder read (90 ms for 300 files) in place of the wait for mediad: 520 ms in all.
+  Back to Files took another 11 s for that folder, because its list did a `stat()` per entry, and
+  each one searched the FAT directory from its start.
+- **What changed:**
+  - **Music takes the state from the UI's cache:** `fw89_media_now_cached` and
+    `fw89_audio_state_cached`, as the last events left them. It never waits for mediad or audiod
+    to build a screen; the library's Queue row takes its count from there too.
+  - **Files says how the song plays:** `fw89_media_play_file` returns 0 for the library's queue
+    and 1 for a file alone. Files passes `now-song:PATH` or `now-playing:PATH`. For a library
+    song, Music shows the song from the index at once, with a blank queue place until mediad's
+    NOW event fills it in place. For a file alone, Music shows the file's name, and the folder
+    is read on a thread below the UI's priority: "2 of 300" follows with one rebuild.
+  - **One thumbnail:** the thumbnail of the app left behind is rendered once, as its screen is
+    replaced. Music's library is still built under Now playing (about 60 ms): apps rely on
+    `fw89_screen_push` building the screen at once (Pictures sizes its view there), so
+    `fw89_app_start` can't skip it. Skipping it gave 109 ms for a library song on the S75.
+  - **The new screen is drawn before the services run:** once a key has brought a new screen to
+    the front, the port renders it at once (`ui_core_new_front`, `lv_refr_now`). Otherwise
+    audiod's open, above the UI's priority, held the frame back by about 100 ms.
+  - **mediad answers first and preloads 500 ms later** (doc/mediad.md, "Opening a track").
+  - **Files lists a folder from the directory alone:** it reads names and kinds with `d_type`,
+    and sizes only for the rows shown.
+- **After the fix:** the key to Now playing on the panel, from the `lag: file` trace on the same
+  cards (`test/emu/player_test.py --only open`: 200 library songs, 100 files alone, an MMC card):
+
+  | Board | Library song | File alone |
+  |---|---|---|
+  | S75 | 169 ms (690 before) | 257–277 ms (520 before) |
+  | EL71 | 223 ms | 310–340 ms |
+
+  The test bounds them at 500 ms. A library song must also be on the panel before audiod
+  reports it playing.
+- **Still on the way:**
+  - A file alone is opened by audiod before Music starts, so its open (about 100 ms here) comes
+    before the screen.
+  - Each step of the folder queue (its end, Left/Right) reads the folder and opens the file on
+    the UI thread: about 280 ms for 300 files.
+  - Files → a video (QVGA H.264 and AAC, 20 s) showed the player about 0.68 s after the key on
+    the S75, timed from the host before the video app's changes of 2026-12-11. Not broken down.
 
 ### File manager
 
