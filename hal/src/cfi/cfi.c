@@ -177,9 +177,10 @@ HAL_RAMFUNC static uint16_t wait_ready(
         uint32_t addr, uint32_t start, uint32_t timeout_us, bool sleep) {
 	uint16_t sr;
 
+	/* The time comes before each look: a thread held off past the deadline looks once more. */
 	for (;;) {
-		sr = get(addr);
 		uint32_t elapsed = hal_stm_us() - start;
+		sr = get(addr);
 		if ((sr & HAL_CFI_SR_READY) && elapsed >= g_min_busy_us)
 			return sr;
 		if (elapsed > timeout_us + g_min_busy_us)

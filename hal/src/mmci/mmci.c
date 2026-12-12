@@ -215,10 +215,14 @@ int hal_mmci_cmd(unsigned int index, uint32_t arg, enum hal_mmci_resp type, uint
 	MCI_ARGUMENT = arg;
 	MCI_COMMAND = index | flags | MCI_COMMAND_ENABLE;
 
+	/* The time comes before each look: a thread held off past the deadline looks once more. */
 	uint64_t start = hal_time_us();
 	uint32_t status;
-	while (((status = MCI_STATUS) & CMD_DONE) == 0) {
-		if (hal_time_us() - start > CMD_WAIT_US)
+	for (;;) {
+		bool past = hal_time_us() - start > CMD_WAIT_US;
+
+		status = MCI_STATUS;
+		if ((status & CMD_DONE) != 0 || past)
 			break;
 	}
 	MCI_COMMAND = 0;
@@ -302,8 +306,12 @@ static int data_finish(void) {
 		ret = (data_status & MCI_STATUS_DATACRCFAIL) ? -EILSEQ : -EIO;
 	} else {
 		uint64_t start = hal_time_us();
-		while ((DMAC_RAW_TC_STATUS & BIT(DMA_CH)) == 0) {
-			if ((DMAC_RAW_ERR_STATUS & BIT(DMA_CH)) || hal_time_us() - start > DMA_WAIT_US) {
+		for (;;) {
+			bool past = hal_time_us() - start > DMA_WAIT_US;
+
+			if ((DMAC_RAW_TC_STATUS & BIT(DMA_CH)) != 0)
+				break;
+			if ((DMAC_RAW_ERR_STATUS & BIT(DMA_CH)) || past) {
 				stats.data_errors++;
 				ret = -EIO;
 				break;

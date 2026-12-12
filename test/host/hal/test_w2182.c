@@ -24,6 +24,9 @@ static uint32_t bus_cmd;
 static int bus_state; /* 0 idle, 1 command latched (write expects data) */
 static uint32_t chip_id = HAL_W2182_CHIP_ID;
 static bool never_ready;
+/* The time_us() call that comes back past the deadline, the chip ready meanwhile (0: none). */
+static int held_off_at;
+static int time_calls;
 static bool gpio3_stuck_high;
 static bool needs_44_bits; /* the stock's chip at hand-over (doc/hw/w2182.md fact 58) */
 static uint64_t now_us;
@@ -132,6 +135,10 @@ static void sleep_ms(uint32_t ms) {
 }
 
 static uint64_t time_us(void) {
+	if (held_off_at != 0 && ++time_calls == held_off_at) {
+		now_us += 2 * W2182_BUS_TIMEOUT_US;
+		never_ready = false;
+	}
 	return now_us;
 }
 
@@ -159,6 +166,8 @@ static void reset(void) {
 	bus_state = 0;
 	chip_id = HAL_W2182_CHIP_ID;
 	never_ready = false;
+	held_off_at = 0;
+	time_calls = 0;
 	gpio3_stuck_high = false;
 	memset(index_regs, 0, sizeof(index_regs));
 	index_regs[4] = 0x01;
@@ -343,6 +352,18 @@ static void test_timeout(void) {
 	CHECK_INT(w2182_seq_power_up(&io, &id), -ETIMEDOUT);
 	CHECK_INT(id, 0);
 	CHECK_INT(n_events, N_POWER_UP - 1); /* no data read after the time-out */
+}
+
+/* A thread held off past the deadline while the chip got ready still reads the id. */
+static void test_held_off(void) {
+	uint32_t id = 0;
+
+	reset();
+	never_ready = true;
+	held_off_at = 2; /* the first look's time: the wait's start is the first call */
+	CHECK_INT(w2182_seq_power_up(&io, &id), 0);
+	CHECK_INT(id, HAL_W2182_CHIP_ID);
+	CHECK_INT(time_calls, 2);
 }
 
 static void test_gpio_safe(void) {
@@ -640,6 +661,7 @@ int main(void) {
 	test_power_up();
 	test_wrong_id();
 	test_timeout();
+	test_held_off();
 	test_gpio_safe();
 	test_power_down();
 	test_hold_flash_off();

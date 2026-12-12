@@ -65,11 +65,15 @@ static void mmicif_setup(const struct w2182_io *io) {
 static int bus_wait_ready(const struct w2182_io *io, uint32_t status) {
 	const uint64_t start = io->time_us();
 
-	while (!(io->bus_read16(status) & W2182_BUS_READY)) {
-		if (io->time_us() - start > W2182_BUS_TIMEOUT_US)
+	/* The time comes before each look: a thread held off past the deadline looks once more. */
+	for (;;) {
+		const bool past = io->time_us() - start > W2182_BUS_TIMEOUT_US;
+
+		if (io->bus_read16(status) & W2182_BUS_READY)
+			return 0;
+		if (past)
 			return -ETIMEDOUT;
 	}
-	return 0;
 }
 
 /*

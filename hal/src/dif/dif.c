@@ -106,11 +106,15 @@ static bool initialized;
 static bool wait_idle(void) {
 	uint64_t start = hal_time_us();
 
-	while ((DIF_STAT & DIF_STAT_BSY) != 0 || DIF_TXFFS_STAT != 0) {
-		if (hal_time_us() - start > IDLE_TIMEOUT_US)
+	/* The time comes before each look: a thread held off past the deadline looks once more. */
+	for (;;) {
+		bool past = hal_time_us() - start > IDLE_TIMEOUT_US;
+
+		if ((DIF_STAT & DIF_STAT_BSY) == 0 && DIF_TXFFS_STAT == 0)
+			return true;
+		if (past)
 			return false;
 	}
-	return true;
 }
 
 static void set_bitmap(const uint32_t *bm) {

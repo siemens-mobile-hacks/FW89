@@ -26,6 +26,16 @@ target_compile_options(test_imgcheck PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Ws
 target_link_options(test_imgcheck PRIVATE ${FW89_HAL_SANITIZE})
 add_test(NAME hal.test_imgcheck COMMAND test_imgcheck)
 
+# hal/adc (hal/src/adc/adc.c) on fake/pmb887x.h's register file: the conversion wait.
+add_executable(test_adc test_adc.c "${FW89_ROOT}/hal/src/adc/adc.c")
+set_target_properties(test_adc PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+target_include_directories(test_adc PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/fake"
+	"${FW89_ROOT}/hal/include" "${FW89_ROOT}/third_party/bsp/lib/gen")
+target_compile_options(test_adc PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wshadow -Werror
+	${FW89_HAL_SANITIZE})
+target_link_options(test_adc PRIVATE ${FW89_HAL_SANITIZE})
+add_test(NAME hal.test_adc COMMAND test_adc)
+
 # hal/light (hal/src/light/light.c) on a fake PMIC whose writes fail: every "on" lights the
 # backlight with the stock's sequence (doc/hw/display.md facts 33-35), once per board. fake/ holds
 # a pmb887x.h that puts the register macros on the test's own register file.

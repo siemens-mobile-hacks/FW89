@@ -160,6 +160,14 @@ static void finish(struct die *d) {
 	d->op = NONE;
 }
 
+void amd_complete(uint32_t addr) {
+	uint32_t off;
+	struct die *d = die_of(addr, &off);
+
+	if (d->op != NONE)
+		finish(d);
+}
+
 static void start(struct die *d, enum op op, uint32_t off) {
 	d->op = op;
 	d->op_addr = off;

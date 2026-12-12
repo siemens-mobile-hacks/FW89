@@ -248,9 +248,10 @@ HAL_RAMFUNC int cfi_amd_poll(uint32_t sector, uint32_t addr, bool erase) {
 
 HAL_RAMFUNC int cfi_amd_wait(uint32_t sector, uint32_t addr, uint32_t start, uint32_t timeout_us,
         uint32_t min_busy_us, bool erase, bool sleep) {
+	/* The time comes before each look: a thread held off past the deadline looks once more. */
 	for (;;) {
-		int r = cfi_amd_look(addr, erase);
 		uint32_t elapsed = hal_stm_us() - start;
+		int r = cfi_amd_look(addr, erase);
 		if (r < 0)
 			return cfi_amd_fail(sector, addr, r);
 		if (r == 0 && elapsed >= min_busy_us)

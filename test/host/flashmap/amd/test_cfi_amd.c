@@ -41,7 +41,17 @@ static int failures;
 		}                                               \
 	} while (0)
 
+/* Set: the second clock read while this sector is busy comes 1 s late, the chip done meanwhile. */
+static uint32_t g_held_off_at;
+static int g_busy_reads;
+
 uint32_t hal_stm_us(void) {
+	if (g_held_off_at && amd_busy(g_held_off_at) && ++g_busy_reads == 2) {
+		g_now += 1000000;
+		amd_complete(g_held_off_at);
+		g_held_off_at = 0;
+		g_busy_reads = 0;
+	}
 	return g_now += 7;
 }
 
@@ -234,6 +244,12 @@ static void test_failures(void) {
 
 	CHECK(hal_cfi_erase(&c, s) == 0 && hal_cfi_program(&c, s, buf, sizeof(buf)) == 0,
 	        "works again");
+
+	CHECK(hal_cfi_erase(&c, s) == 0, "erase before the held-off program");
+	amd_inject_next = AMD_STUCK;
+	g_held_off_at = s;
+	CHECK(hal_cfi_program(&c, s, buf, sizeof(buf)) == 0, "a program held off past its time-out");
+	CHECK(g_held_off_at == 0 && !amd_busy(s), "held off once");
 	CHECK(hal_cfi_suspend(&c, s) == HAL_CFI_ERR_PARAM && hal_cfi_resume(&c, s) == HAL_CFI_ERR_PARAM,
 	        "no suspend on AMD");
 	CHECK(amd_bad == 0, "the model refused: %s", amd_bad_what);

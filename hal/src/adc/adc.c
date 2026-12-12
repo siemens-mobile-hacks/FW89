@@ -59,9 +59,14 @@ static int convert(uint32_t ctrl, uint16_t *out) {
 	hal_udelay(SETTLE_US);
 	ADC_CTRL |= ADC_CTRL_START;
 
+	/* The time comes before each look: a thread held off past the deadline looks once more. */
 	uint64_t start = hal_time_us();
-	while ((ADC_STAT & ADC_STAT_READY) == 0) {
-		if (hal_time_us() - start > TIMEOUT_US)
+	for (;;) {
+		bool past = hal_time_us() - start > TIMEOUT_US;
+
+		if ((ADC_STAT & ADC_STAT_READY) != 0)
+			break;
+		if (past)
 			return -ETIMEDOUT;
 	}
 	*out = (uint16_t)(ADC_DATA(0) & 0xFFF);
