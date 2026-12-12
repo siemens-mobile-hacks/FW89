@@ -44,6 +44,13 @@ int hal_pmic_switch_off_supplies(void);
  * Returns -ENOTSUP on a board whose stock firmware doesn't write it (the EL71).
  */
 int hal_pmic_supply_control_init(uint8_t *before);
+/*
+ * The rest of the stock S68's and S75's boot image near the supplies, which FW89 otherwise
+ * leaves at power-on values: SUPPLY_ENABLE_2 (0x07) = 0x09, 0x0D = 0x00, POWER (0x0E) = 0x10
+ * (doc/hw/sim.md fact 20). Only for the owner's SIM test (`fw89 sim pmic-stock`); before gets
+ * the three values read first. -ENOTSUP on the EL71, whose stock never writes 0x0D or 0x0E.
+ */
+int hal_pmic_stock_boot_rest(uint8_t before[3]);
 
 /*
  * Charger (doc/hw/charging.md). IRQ_MASK_1 = 0x0A and IRQ_MASK_2 = 0x40, the stock's start-up

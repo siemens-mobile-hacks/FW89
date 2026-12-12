@@ -128,6 +128,24 @@ int hal_pmic_supply_control_init(uint8_t *before) {
 #endif
 }
 
+int hal_pmic_stock_boot_rest(uint8_t before[3]) {
+#if defined(FW89_BOARD_S75) || defined(FW89_BOARD_S68)
+	static const uint8_t rest[][2] = {
+	        {D1094XX_SUPPLY_ENABLE_2, 0x09},
+	        {0x0D, 0x00},
+	        {D1094XX_POWER, 0x10},
+	};
+	int ret = 0;
+
+	for (unsigned int i = 0; i < 3 && ret == 0; i++)
+		ret = hal_pmic_read(rest[i][0], &before[i]);
+	return ret < 0 ? ret : hal_pmic_write_seq(rest, 3);
+#else
+	(void)before;
+	return -ENOTSUP;
+#endif
+}
+
 int hal_pmic_irq_masks_init(void) {
 	static const uint8_t masks[][2] = {
 	        {D1094XX_IRQ_MASK_1, IRQ_MASK_1_START},

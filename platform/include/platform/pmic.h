@@ -44,6 +44,9 @@ const struct pmic_boot *pmic_boot_info(void);
 const char *pmic_turnoff_name(uint8_t reason);
 /* TURNOFF_REASON as it reads now (the start-up record keeps the first read). */
 int pmic_turnoff_read(uint8_t *raw);
+/* S68, S75: 0x07 = 0x09, 0x0D = 0x00, 0x0E = 0x10 as their stock boot writes them, for the SIM
+ * test (doc/hw/sim.md fact 20); before gets the values read first. -ENOTSUP on the EL71. */
+int pmic_stock_boot_rest(uint8_t before[3]);
 /* The stock firmware's reason for a raw TURNOFF_REASON value, which holds one bit per cause. */
 enum pmic_turnoff pmic_turnoff_decode(uint8_t raw);
 /* Model, revision and vendor of an identification byte. */

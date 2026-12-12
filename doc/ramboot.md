@@ -310,6 +310,7 @@ values traced for it)`. Register reads are never refused.
 | 0x04 IRQ_MASK_2 | 40 | boot, both |
 | 0x06 SUPPLY_ENABLE_1 | 0D, 1D | boot (0D, then 1D with audio), switch-off 0D, both |
 | 0x0A SUPPLY_MODE | 06 | boot, both |
+| 0x07 SUPPLY_ENABLE_2, 0x0D, 0x0E POWER | S75, S68: 09, 00, 10 | their boot image; written only by `fw89 sim pmic-stock` ([hw/sim.md](hw/sim.md) fact 20) |
 | 0x08 RF_ENABLE | 01, 03 | the radio's start, all three phones (VRF1, then VRF1 and VRF2; pmic-stock-writes S-RF) |
 | 0x0B RF_VOLTAGE | 12, 1A | the radio's start, all three phones (VRF1, then VRF2 too, at 2.85 V; VRF3 level 1) |
 | 0x0C LIGHT_ENABLE | 07; EL71 also 05; S75 05 only while the W2182 holds the flash LED off | light init; backlight on |
