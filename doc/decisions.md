@@ -328,8 +328,8 @@ END on idle turns off the screen." Both amendments of 2026-12-10 on the idle scr
 - END held on the idle screen turns the screen off, as powerd's backlight timeout does
   (`POWERD_REQ_SCREEN_OFF`); any key lights it again (the first one only lights it, as after the
   timeout). The keypad lock is untouched: held on a locked idle screen it also turns the screen
-  off and the lock stays; held elsewhere END still only goes to the idle screen, in a call it
-  hangs up as before. Nothing switches the phone off from a held END any more;
+  off and the lock stays; held elsewhere END still only goes to the idle screen (in a call too: it
+  doesn't hang up, see the 2026-12-11 amendment below). Nothing switches the phone off from a held END any more;
 - GSM off is kept over restarts, like flight mode (services/telephony's settings namespace
   "telephony"), and no call can be made while it is off, emergency calls included;
 - *Restart* restarts the phone through the stock's SCU reset (doc/hw/watchdog.md facts 24-26):
@@ -348,7 +348,8 @@ decided, each "like XTask":
   unchanged.
 - **END held, outside the idle screen:** back one screen, what the short press did before
   (XTask's held red key is the firmware's own red press). On the idle screen it still turns the
-  screen off; in a call it still goes to the idle screen behind the call.
+  screen off; in a call it still goes to the idle screen behind the call and does not hang up
+  (owner, 2026-12-11: "No" to a held END hanging up; the short END rejects or hangs up).
 - **In the switcher:** a short END does nothing, a held one closes the switcher.
 - **Cursor and order:** most recent first; the switcher opens on the second card, the one used
   before the one in front (XTask's Alt-Tab). The switcher key pressed again switches to the
