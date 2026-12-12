@@ -302,7 +302,7 @@ if(OSMO_PORT STREQUAL "nuttx")
 endif()
 
 
-osmo_lib(l23_mobile "${l23}/src/mobile" gsm322.c gsm480_ss.c gsm411_sms.c gsm48_cc.c
+osmo_lib(l23_mobile "${l23}/src/mobile" gsm480_ss.c gsm411_sms.c gsm48_cc.c
 	gsm44068_gcc_bcc.c gsm48_rr.c gsm414.c mnccms.c mncc_sock.c primitives.c tch.c
 	tch_data.c tch_data_sock.c tch_voice.c transaction.c vty_interface.c script_nolua.c
 	app_mobile.c)
@@ -322,6 +322,22 @@ add_custom_command(OUTPUT "${mm_patched_file}"
 		apply -p2 "${mm_patch}"
 	DEPENDS "${l23}/src/mobile/gsm48_mm.c" "${mm_patch}" VERBATIM)
 target_sources(l23_mobile PRIVATE "${mm_patched_file}")
+# gsm322.c from a patched copy (patches/mobile-plmn-sim-insert.patch: a SIM inserted again
+# starts the PLMN selection); the fetched tree is kept.
+set(gsm322_patch "${CMAKE_CURRENT_LIST_DIR}/patches/mobile-plmn-sim-insert.patch")
+set(gsm322_patched "${gen}/patched-gsm322")
+set(gsm322_patched_file "${gsm322_patched}/src/host/layer23/src/mobile/gsm322.c")
+add_custom_command(OUTPUT "${gsm322_patched_file}"
+	COMMAND ${CMAKE_COMMAND} -E remove_directory "${gsm322_patched}"
+	COMMAND ${CMAKE_COMMAND} -E make_directory "${gsm322_patched}/src/host/layer23/src/mobile"
+	COMMAND ${CMAKE_COMMAND} -E copy "${l23}/src/mobile/gsm322.c"
+		"${gsm322_patched}/src/host/layer23/src/mobile"
+	COMMAND ${CMAKE_COMMAND} -E env "GIT_CEILING_DIRECTORIES=${gen}" git -C "${gsm322_patched}"
+		apply -p2 --check "${gsm322_patch}"
+	COMMAND ${CMAKE_COMMAND} -E env "GIT_CEILING_DIRECTORIES=${gen}" git -C "${gsm322_patched}"
+		apply -p2 "${gsm322_patch}"
+	DEPENDS "${l23}/src/mobile/gsm322.c" "${gsm322_patch}" VERBATIM)
+target_sources(l23_mobile PRIVATE "${gsm322_patched_file}")
 target_link_libraries(l23_mobile PUBLIC l23_common osmo_codec osmo_isdn)
 
 if(NOT OSMO_PORT STREQUAL "nuttx")

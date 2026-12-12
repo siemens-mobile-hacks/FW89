@@ -34,6 +34,9 @@
 /* How often a card that failed is tried again while the stack runs without one. The stock tries
  * only at power-on (doc/hw/sim.md fact 9); a later try costs about 0.3 s without a card. */
 #define SIM_RETRY_S 60
+/* The first try comes sooner: a card that stopped answering during a read (doc/hw/sim.md, "Lost
+ * answer bytes") usually answers again at once. */
+#define SIM_RETRY_FIRST_S 5
 
 static struct telephony_status last;
 static bool have_last;
@@ -228,19 +231,25 @@ int telephony_sim_probe(void) {
 /* The stack gave its card up (no answer, or it stopped answering): try it again now and then. */
 static void sim_retry(const struct telephony_status *now) {
 	static time_t last;
+	static bool tried;
 	struct sim_status s;
 	struct timespec t;
 
-	if (radio_off || now->registration != TELEPHONY_OFF || sim_up())
+	if (radio_off || now->registration != TELEPHONY_OFF || sim_up()) {
+		last = 0;
+		tried = false;
 		return;
+	}
 	sim_status(&s);
 	if (s.starts == 0)
 		return;
 	clock_gettime(CLOCK_MONOTONIC, &t);
-	if (last != 0 && t.tv_sec - last < SIM_RETRY_S)
+	if (last != 0 && t.tv_sec - last < (tried ? SIM_RETRY_S : SIM_RETRY_FIRST_S))
 		return;
-	if (last != 0)
+	if (last != 0) {
 		telephony_sim_probe();
+		tried = true;
+	}
 	last = t.tv_sec;
 }
 

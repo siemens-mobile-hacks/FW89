@@ -55,6 +55,10 @@ and one to its copy of osmocom-bb's src/host/layer23/src/common/l1ctl.c:
 and one to its copy of osmocom-bb's src/host/layer23/src/mobile/gsm48_mm.c:
   mobile-mm-no-cell-quiet.patch    MM's "no cell found" while idle is logged at debug (two lines
                                    per power scan while no network is in reach)
+and one to its copy of osmocom-bb's src/host/layer23/src/mobile/gsm322.c:
+  mobile-plmn-sim-insert.patch     a SIM inserted again after it was removed (or not read at
+                                   start) starts the PLMN selection (the search's end was
+                                   dropped in state A6, and the phone never registered)
 and one to its copy of osmocom-bb's src/host/layer23/src/mobile/main.c (the phone's build):
   mobile-no-banner.patch           no copyright banner on the debug console at every start (the
                                    licences stay in Settings > About and THIRD_PARTY.md)

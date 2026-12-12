@@ -64,6 +64,16 @@ Facts 1–12 are the EL71's; fact 13 shows the S75 and S68 run the same sequence
    as soon as it comes (fact 21). The card's first byte then always has an OK of its own. If that
    OK is still seen 22 ETU or more after the write (only a stall longer than 12 ETU, an FIQ or
    an emulator host stall, can make it so), the send fails with -EIO instead of losing the answer.
+8. An exchange that fails on the line (-ETIMEDOUT, -EIO) is retried, up to twice: the card is
+   deactivated, activated again after 92 ms (ATR, PPS), the DF path and EF of the last successful
+   SELECTs are selected again (GSM 11.11 6.2 file IDs: 3F MF, 7F DF, 5F DF below it, others EF),
+   CHV1 is verified again with the PIN that last passed, and for a GET RESPONSE the command
+   before it is repeated. PIN commands and INCREASE are not repeated. A card started again after
+   a stop gets its selection back the same way. Only then does layer23 see 6F 00, and
+   services/telephony tries the card again 5 s later, then every 60 s. Its new read registers
+   again with third_party/osmocom/patches/mobile-plmn-sim-insert.patch (without it the PLMN
+   selection stayed in "A6 no SIM" and the phone never registered). `fw89 sim lose N` makes the
+   line lose the card's answer to the next N commands, to test this.
 
 ## Lost answer bytes (2026-12-12)
 
