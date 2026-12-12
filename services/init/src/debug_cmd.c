@@ -158,8 +158,8 @@ static int heap_cmd(int argc, char *argv[]) {
 	return 0;
 }
 
-/* free: the heap (NuttX's mallinfo) and, with Java, the MIDlet heap the VM would take now (the
-   same probe as services/java/src/vm.c). */
+/* free: the heap (NuttX's mallinfo) and, with Java, the MIDlet heap the VM would take now
+   (java_midp_heap_bytes()). */
 static int free_cmd(int argc, char *argv[]) {
 	struct mallinfo mi = mallinfo();
 
@@ -168,15 +168,7 @@ static int free_cmd(int argc, char *argv[]) {
 	printf("fw89: free heap %lu used %lu free %lu largest %lu\n", (unsigned long)mi.arena,
 	       (unsigned long)mi.uordblks, (unsigned long)mi.fordblks, (unsigned long)mi.mxordblk);
 #ifdef FW89_JAVA
-	size_t heap = JAVA_MIDP_HEAP_BYTES;
-	for (; heap > JAVA_MIDP_HEAP_MIN_BYTES; heap -= 1024u * 1024u) {
-		void *probe = malloc(heap + JAVA_HEAP_RESERVE_BYTES);
-		if (probe) {
-			free(probe);
-			break;
-		}
-	}
-	printf("fw89: free midlet-heap %lu\n", (unsigned long)heap);
+	printf("fw89: free midlet-heap %lu\n", (unsigned long)java_midp_heap_bytes());
 #endif
 	return 0;
 }

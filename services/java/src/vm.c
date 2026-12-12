@@ -8,7 +8,8 @@
  * stop request stops the VM between two time slices (stop_vm()), and the run goes on to
  * JVM_CleanUp(), which frees the Java heap. JVMSPI_Exit() only reports fatal startup
  * errors there, where the VM cannot continue. A time slice ends at the latest at the next
- * tick (the interpreter checks for one at every branch and call), so a stop reaches a Java
+ * tick (the interpreter checks for one at every branch and call, compiled code at every branch
+ * back), so a stop reaches a Java
  * thread that never waits too; only native code that does not return keeps it out (javad then
  * reports the run stuck).
  *
@@ -22,6 +23,7 @@
  * stops the phone for those.
  */
 #include <errno.h>
+#include <malloc.h>
 #include <pthread.h>
 #include <sched.h>
 #include <stdio.h>
@@ -388,15 +390,19 @@ void JVMSPI_CheckEvents(JVMSPI_BlockedThreadInfo *blocked_threads, int blocked_t
 /* The MIDlet heap: JAVA_MIDP_HEAP_BYTES where it fits, otherwise the largest whole MiB down to
    JAVA_MIDP_HEAP_MIN_BYTES that does, keeping JAVA_HEAP_RESERVE_BYTES free for the rest of the
    VM and the services running beside it, the GSM stack's included (a RAM-boot payload and its
-   /data changes share the SDRAM). */
-static size_t midp_heap_bytes(void) {
+   /data changes share the SDRAM). The heap is one block; the reserve need not be beside it, only
+   its largest block must hold the VM's mark bitmap (a 32nd of the heap) with room to spare: a
+   block another service allocated while a run held the heap can split the free memory. */
+size_t java_midp_heap_bytes(void) {
 	for (size_t heap = JAVA_MIDP_HEAP_BYTES; heap > JAVA_MIDP_HEAP_MIN_BYTES;
 	     heap -= 1024u * 1024u) {
-		void *probe = malloc(heap + JAVA_HEAP_RESERVE_BYTES);
-		if (probe) {
-			free(probe);
+		void *probe = malloc(heap);
+		if (!probe)
+			continue;
+		struct mallinfo mi = mallinfo();
+		free(probe);
+		if ((size_t)mi.fordblks >= JAVA_HEAP_RESERVE_BYTES && (size_t)mi.mxordblk >= heap / 16)
 			return heap;
-		}
 	}
 	return JAVA_MIDP_HEAP_MIN_BYTES;
 }
@@ -475,7 +481,7 @@ int vm_run(struct bus *bus, const char *path, const char *main) {
 	memset(&running, 0, sizeof(running));
 	running.bus = bus;
 	clock_gettime(CLOCK_MONOTONIC, &start);
-	size_t heap = midlet ? midp_heap_bytes() : JAVA_HEAP_BYTES;
+	size_t heap = midlet ? java_midp_heap_bytes() : JAVA_HEAP_BYTES;
 	midp_events_clear();
 #ifdef FW89_DEBUG
 	/* A file named "trace" in JAVA_DIR switches on the VM's trace of the classes and the

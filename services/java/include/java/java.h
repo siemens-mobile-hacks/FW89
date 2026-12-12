@@ -59,7 +59,7 @@
 #define JAVA_HEAP_BYTES       (1024u * 1024u) /* the Java heap of a CLDC program */
 #define JAVA_MIDP_HEAP_BYTES  (6u * 1024u * 1024u) /* of a MIDlet suite: images are int[] */
 #define JAVA_MIDP_HEAP_MIN_BYTES (3u * 1024u * 1024u) /* the least a suite is started with */
-#define JAVA_HEAP_RESERVE_BYTES  (1536u * 1024u) /* left free beside the heap: VM, services */
+#define JAVA_HEAP_RESERVE_BYTES  (1536u * 1024u) /* left free besides the heap: VM, services */
 #define JAVA_OUTPUT_BYTES     4096 /* the output buffer: the newest lines are kept */
 #define JAVA_MIDLET_STOP_MS   1000 /* how long a MIDlet gets to end before the VM stops */
 #define JAVA_VM_STOP_MS       2000 /* how long the stopped VM gets to end before it is stuck */
@@ -160,6 +160,9 @@ unsigned java_frame_write(const int *rgb, int offset, int scanlength, int x, int
 /* The window the writes go to (D74): w x h at (x, y) of the screen, the rest black. Every run
    starts with the whole screen. 0, or -EINVAL when it does not fit the screen. */
 int java_frame_window(int x, int y, int w, int h);
+
+/* The Java heap a MIDlet suite would get now (services/java/src/vm.c; FW89_JAVA builds only). */
+size_t java_midp_heap_bytes(void);
 
 /* Starts the daemon's thread (services/init, before the UI; FW89_JAVA builds only). 0 or
    -errno. */

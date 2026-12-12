@@ -9,7 +9,8 @@ destroyApp() compute without end), boots it and checks:
     switcher (its key, then *) closes Java, and javad stops the VM: "stopped in N ms" by the
     phone's clock, within JAVA_MIDLET_STOP_MS plus a second; the free heap after the first is
     the baseline (a MIDlet's first run leaves its frame buffer), after each of the other five
-    it is back there, and its largest block still holds a MIDlet heap;
+    it is back there, and the next MIDlet would get the heap the first got ("fw89 free"
+    midlet-heap: a block another service allocated during a run must not shrink it);
   - then hello.jar runs and the screen is test/emu/<board>/goldens/java-hello.png exactly;
   - a run that does not take its stop (the debug images' file /data/java/hang: its stop comes
     late) is reported stuck, and Java shows why instead of a MIDlet's screen; once it has
@@ -41,9 +42,9 @@ CYCLES = 5
 STOP_MS = 1000 + 1000  # JAVA_MIDLET_STOP_MS (java/java.h) and the next time slices
 SPIN_FIRST_S = 4  # the first spin outlasts the watchdog's 2 s lease (platform/watchdog.h)
 HEAP_SLACK = 64 * 1024  # what the other services allocate or free meanwhile
-MIDLET_HEAP = 3 * 1024 * 1024 + 1536 * 1024  # JAVA_MIDP_HEAP_MIN_BYTES + JAVA_HEAP_RESERVE_BYTES
 ANSI = re.compile(r'\x1b\[[0-9;]*m')
 HEAP = re.compile(r'java: heap free (\d+) largest (\d+)')
+MIDLET_HEAP = re.compile(r'fw89: free midlet-heap (\d+)')
 
 
 def main():
@@ -98,6 +99,12 @@ def main():
         found = [m for line in since(start) if (m := HEAP.search(line))]
         return (int(found[-1].group(1)), int(found[-1].group(2))) if found else (0, 0)
 
+    def midlet_heap():
+        start = mark()
+        send('fw89 free', r'fw89: free midlet-heap \d+')
+        found = [m for line in since(start) if (m := MIDLET_HEAP.search(line))]
+        return int(found[-1].group(1)) if found else 0
+
     def golden(what):
         shot = out / f'{what}.png'
         ok = emu('shot', name, shot) and emu('compare', shot,
@@ -131,6 +138,9 @@ def main():
             check(err is None, f'java-kill: the phone registered ({err or "ok"})')
 
             free0 = 0
+            # Before any run: the MIDlet heap of a phone that has run nothing yet.
+            midlet0 = midlet_heap()
+            check(midlet0 > 0, f'java-kill: the MIDlet heap before the runs ({midlet0})')
             for i in range(CYCLES + 1):
                 start = mark()
                 ok = send('fw89 j2me run spin', 'SpinMIDlet: spinning', 30)
@@ -153,9 +163,12 @@ def main():
                     free0 = free
                     print(f'java-kill: baseline heap free {free} largest {largest}', flush=True)
                 else:
-                    check(abs(free - free0) <= HEAP_SLACK and largest >= MIDLET_HEAP,
+                    check(abs(free - free0) <= HEAP_SLACK,
                           f'java-kill: kill {i}: heap free {free} (baseline {free0}) largest '
                           f'{largest}')
+                mh = midlet_heap()
+                check(mh == midlet0, f'java-kill: kill {i}: the next MIDlet heap {mh} '
+                                     f'(before the runs {midlet0})')
 
             ok = send('fw89 j2me run hello', 'HelloMIDlet: canvas', 30)
             time.sleep(2.5)
