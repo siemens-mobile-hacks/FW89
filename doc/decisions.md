@@ -2228,14 +2228,14 @@ again".
   starved powerd until the watchdog switched the EL71 and the S75 off (the owner's photo).
 - **Faster decoding:** JPEG at the smallest M/8 scale with the fast integer IDCT and plain
   upsampling; the viewer takes that scale's RGB565 straight from libjpeg-turbo
-  (`PIC_OPEN_NATIVE`, SDK 0.30) and shows a camera photo's Exif thumbnail at once
+  (`PIC_OPEN_NATIVE`, SDK 0.32) and shows a camera photo's Exif thumbnail at once
   (`PIC_OPEN_PREVIEW`). The pictures before and after are decoded while idle and up to 640 KB of
   fitted copies kept: stepping and coming back show them at once.
 - **Zoom never reopens:** Centre goes from Fit to 1:1 (2:1 for a picture that fits) and back;
   `#`/`*` step through Fit, its doublings, 1:1 and 2:1; full screen moved to `9` (and Options).
   A zoom draws the fitted copy enlarged at once, then a sharper copy decoded behind it (no
   dialog) replaces it: the whole picture when it is at most four screens, else a window of 1.5
-  screens around the view (`crop`, SDK 0.30: JPEG skips the columns and rows outside it), decoded
+  screens around the view (`crop`, SDK 0.32: JPEG skips the columns and rows outside it), decoded
   again when a pan leaves it. For a 12 MP photo, 1:1 shows its own pixels.
 - **Measured** in the emulator in memory-timing mode (`PMB887X_MEMORY_TIMING=1`, `fw89 pictures
   state`): the owner's 1280x1024 photo (no Exif thumbnail) 1.21 s on the EL71 and 0.83 s on the

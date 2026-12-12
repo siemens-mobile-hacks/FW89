@@ -185,7 +185,7 @@ that fits a box (the aspect kept, never enlarged), `pic_next` an animation's nex
 `fw89/picture.h` is the same calls; the Pictures viewer (`apps/pictures`) and the wallpaper use
 them. They run on the caller's thread; a progress callback (0-1000) can cancel.
 
-Options (SDK 0.30): `crop` decodes only a rectangle of the picture (in its own pixels, before an
+Options (SDK 0.32): `crop` decodes only a rectangle of the picture (in its own pixels, before an
 Exif turn) into the box, for a zoomed view's window; every decoder takes it (the scaler drops
 the rows and columns outside it; JPEG doesn't decode them, with `jpeg_crop_scanline` and
 `jpeg_skip_scanlines`, though rows above it are still read). `PIC_OPEN_PREVIEW` decodes only a
