@@ -2648,3 +2648,30 @@ ahead; confirmed by the owner on 2026-12-12.
 the owner wants a scheme that swaps hot code in and out of SDRAM considered (the per-subsystem
 overlays under "Not taken" above), so a flash boot need not give up the whole 1 MB at once.
 
+
+## D84. One image per screen size; the phone is detected at start
+
+*Owner, 2026-12-12: "I also want to detect the phone based on hardware id and ship just 2 variants
+for Siemens phones: 132x176 and 320x240 … I want to support SGOLD phones too in the future"*, then
+"Yes go ahead" to the plan below. Amends D66 ("one image per board").
+
+- **Two images for the Siemens SGOLD2 phones, by screen:** 132x176 (S75, S68, and later phones of
+  that size) and 240x320 (EL71 and later ones). Each has every feature (D66 otherwise stands) and
+  the drivers of every phone in its group. Release and debug, flash and RAM-boot forms as now.
+- **The board is a table, chosen at start:** `boards/<b>.toml` is compiled into const board
+  descriptors inside the image instead of a per-board `board.h`; compile-time `FW89_BOARD_*`
+  switches become run-time checks on the descriptor.
+- **Detection, read-only, before any board-specific write** ([hw/boot-handover.md](hw/boot-handover.md)
+  facts 22–25, 43–45): 1. `SCU_CHIPID` (SGOLD or SGOLD2); 2. the flash chips by CFI on chip selects
+  0, 2 and 3 (maker, device, block sizes), as the bsp's flasher89 does; 3. the HW_DET straps, read
+  the stock's way with the chip family's numbering; 4. the bootcore's name and version in flash,
+  and if needed the stock firmware's model string. All of them must match exactly one descriptor;
+  otherwise FW89 prints what it found and stops, as the stock stops on "Invalid HW". The PMIC
+  watchdog is served from the first instructions as now (PM_WADOG on DSPOUT1 in every Siemens base).
+- **Stock data moves to install time:** the image carries no phone's stock data. What the build
+  copies from the owner's fullflash today (the DSP stream, the flash layout's kept regions) is
+  added per phone by the install step (`tools/fw89.py flash`, the kit, the card-boot packages),
+  or found by the firmware in the phone's own flash at run time. Install packages stay per phone.
+- **SGOLD (x65, PMB8875) later:** the same detection; its images are separate until its 8 MiB RAM
+  and chip differences are worked out (D2).
+- **First step:** the S75 and the S68 share one 132x176 image; the EL71 image follows.
