@@ -85,6 +85,25 @@ version = 0x0202           # at file offset 0x200, followed by "LS"
 # answer the stock's ID probe on CS0, CS2 and CS3 (doc/hw/nor-flash.md facts 22-27), one list per
 # accepted package. A die is "VVVV:DDDD <n>M" (Read Identifier or AMD autoselect, CFI size),
 # "* <n>M" where the IDs aren't known, or "none"; a CS left out is "none".
+# The stock's PMIC writes that depend on the PMIC type, the identification's model and vendor bits
+# (doc/hw/pmic.md fact 16: types 0-4; 0x06 is unknown here). Fact 36: the S75's and S68's start-up
+# image and everything after it are the same for every type, and for an unknown identification.
+[[pmic.stock]]
+types = [0, 1, 2, 3, 4]
+supply_control = 0xFF      # SUPPLY_CONTROL_1 at start
+light = [0x3A, 0x3E]       # LIGHT_CONTROL, boost off and on
+rf_voltage = [0x12, 0x1A]  # RF_VOLTAGE with VRF1, then VRF2
+supplies_card = [0x0D, 0x1D]  # SUPPLY_ENABLE_1, the SIM's supply off and on
+switch_mux_5_mask = 0xFF
+
+[[pmic.stock]]
+unknown = true
+supply_control = 0xFF
+light = [0x3A, 0x3E]
+rf_voltage = [0x12, 0x1A]
+supplies_card = [0x0D, 0x1D]
+switch_mux_5_mask = 0xFF
+
 [detect]
 flash = [
 	["0089:880D 32M", "0089:881C 32M"], # the bsp's two Intel chips (the emulator)

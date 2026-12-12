@@ -10,7 +10,8 @@ FW89 has **one owner of the PMIC's registers**: `hal/src/pmic/pmic.c` (`hal/pmic
 (`hal/light`, `hal/pmic_audio`, `platform/pmic`) reads and writes through it, under one lock that
 also covers read-modify-write and register sequences; `hal/i2c` underneath serialises single
 transfers only. It also derives the stock's PMIC type from the identification and holds the
-values the stock writes per type (`hal/src/pmic/pmic_type.c`, facts 24–36); every identification
+values the stock writes per type (`hal/src/pmic/pmic_type.c` on the board's `[[pmic.stock]]`
+table in `boards/<board>.toml`, D84; facts 24–36); every identification
 is accepted, as the stock accepts it. `platform/pmic` (`pmic_init()` at board start) reads
 the turn-off reason and the interrupt status once, before anything else can change them, and logs
 them ("pmic: id 0x85 (Dialog model 5 revision 0, type 2), last turn-off 0x.. <reason>", the reason
@@ -81,7 +82,8 @@ EL71 with gdb read the shadow before the per-type start-up. "Types" are fact 16'
 | 36 | **S75 and S68 start-up image, the same for every type and on all four builds:** shadow 03 = 0A, 04 = 40, 06 = 0D, 07 = 09, 08 = 00, 09 = FF, 0B = 12, 0C = 07, 0D = 00, 0E = 10, 10 = 00, 12 = 00, 13 = 00, 14 = 3A, then the audio defaults (S75 v40 A01F0150, v47 A01F1C74, S68 v52 A01B4628, v31 A01B1EDC; the whole image is written in one burst at boot, fact 23). With facts 30–32 and 34 nothing the S75 or the S68 writes depends on the type: LIGHT_CONTROL 3A / 3E, RF_VOLTAGE 12, 1A, SUPPLY_ENABLE_1 0D / 1D, SUPPLY_CONTROL_1 FF for every identification. | s75, s68 | as listed | from stock code |
 
 **What FW89 does for each identification** (`hal_pmic_type_of()`, the per-type values in
-`hal/src/pmic/pmic_type.c`, used by every PMIC user and by the RAM-boot allow-list):
+`boards/<board>.toml` `[[pmic.stock]]`, the descriptor's table that `hal/src/pmic/pmic_type.c`
+reads, used by every PMIC user and by the RAM-boot allow-list):
 
 | Board | Type | SUPPLY_CONTROL_1 at start | LIGHT_CONTROL off / on | RF_VOLTAGE (radio start) | SUPPLY_ENABLE_1 card off / on | SWITCH_MUX_5 |
 |---|---|---|---|---|---|---|

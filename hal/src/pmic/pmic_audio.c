@@ -39,7 +39,7 @@ static int write_seq_without(const uint8_t (*regs)[2], size_t n, int skip) {
 		seq[k][0] = regs[i][0];
 		seq[k++][1] = regs[i][1];
 	}
-	return hal_pmic_write_seq(seq, k);
+	return hal_pmic_write_seq((const uint8_t (*)[2])seq, k);
 }
 
 int hal_pmic_audio_init(void) {

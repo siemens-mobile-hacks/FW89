@@ -11,6 +11,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include <board.h>
+
 /* I2C and the lock; reads the identification once. Safe to call more than once. */
 int hal_pmic_init(void);
 /* The identification register as read by hal_pmic_init (0 before it succeeded). */
@@ -29,21 +31,12 @@ uint8_t hal_pmic_type(void);
 
 /*
  * The values the stock firmware writes that depend on the type, on this board (doc/hw/pmic.md
- * facts 25-36, the table "What FW89 does for each identification").
+ * facts 25-36, the table "What FW89 does for each identification"): the descriptor's table
+ * (struct fw89_board_pmic_stock, from boards/<board>.toml [[pmic.stock]]; D84).
  */
-struct hal_pmic_stock {
-	uint8_t supplies_card_off; /* SUPPLY_ENABLE_1 with the SIM's supply off: start, switch-off */
-	uint8_t supplies_card_on;  /* ... and on */
-	uint8_t light_idle;        /* LIGHT_CONTROL, backlight boost off */
-	uint8_t light_boost;       /* LIGHT_CONTROL, boost on */
-	uint8_t rf_voltage[2];     /* RF_VOLTAGE with VRF1, then with VRF2, at the radio's start */
-	uint8_t switch_mux_5_mask; /* what SWITCH_MUX_5 keeps of a value */
-	bool supply_control_set;   /* SUPPLY_CONTROL_1 is written at start, with: */
-	uint8_t supply_control;
-};
-const struct hal_pmic_stock *hal_pmic_stock_for(uint8_t type);
+const struct fw89_board_pmic_stock *hal_pmic_stock_for(uint8_t type);
 /* For hal_pmic_type(); before the identification was read, the unknown type's. */
-const struct hal_pmic_stock *hal_pmic_stock(void);
+const struct fw89_board_pmic_stock *hal_pmic_stock(void);
 
 /*
  * Like the stock firmware (doc/hw/charging.md fact 2), CHARGE_CONTROL (0x10) is never written

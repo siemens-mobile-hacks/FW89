@@ -234,6 +234,20 @@ def board_h(image, root):
         '\tuint16_t chunk;    /* piece size */',
         '};',
         '',
+        '/* What the stock firmware writes to the PMIC that depends on its type, the identification\'s',
+        ' * model and vendor bits (doc/hw/pmic.md facts 16, 24-36; boards/<board>.toml [pmic]) */',
+        'struct fw89_board_pmic_stock {',
+        '\tuint8_t types;             /* bit n: stock type n; 0: an identification it doesn\'t know */',
+        '\tuint8_t supplies_card_off; /* SUPPLY_ENABLE_1 with the SIM\'s supply off: start, switch-off */',
+        '\tuint8_t supplies_card_on;  /* ... and on */',
+        '\tuint8_t light_idle;        /* LIGHT_CONTROL, backlight boost off */',
+        '\tuint8_t light_boost;       /* LIGHT_CONTROL, boost on */',
+        '\tuint8_t rf_voltage[2];     /* RF_VOLTAGE with VRF1, then with VRF2, at the radio\'s start */',
+        '\tuint8_t switch_mux_5_mask; /* what SWITCH_MUX_5 keeps of a value */',
+        '\tbool supply_control_set;   /* SUPPLY_CONTROL_1 is written at start, with: */',
+        '\tuint8_t supply_control;',
+        '};',
+        '',
         '/* Detection (D84, boards/<board>.toml [detect]): a flash die as the stock\'s ID probe',
         ' * finds it on CS0, CS2 and CS3 (doc/hw/nor-flash.md fact 22) */',
         _defines([('FW89_BOARD_FLASH_CS', '3', 'CS0, CS2, CS3'),
@@ -321,6 +335,9 @@ def board_h(image, root):
         '\tconst struct fw89_board_region *regions;',
         '\tuint8_t stock_ffs_count;',
         '\tconst struct fw89_board_stock_ffs *stock_ffs;',
+        '\t/* The stock\'s PMIC values per type, the unknown identification\'s last */',
+        '\tuint8_t pmic_stock_count;',
+        '\tconst struct fw89_board_pmic_stock *pmic_stock;',
         '};',
         '',
         'extern const struct fw89_board fw89_boards[FW89_IMAGE_BOARDS];',
@@ -369,6 +386,14 @@ def _board_tables(board, p):
     lines += [f'\t{{"{v["name"]}", "{v["mount"]}", {int(v["layout"] == "sgold2")}, '
               f'0x{v["start"]:08X}u, 0x{v["size"]:08X}u, 0x{v["ids"]:04X}u, {v["records"]}, '
               f'{v["first"]}, {v["chunk"]}}},' for v in board.stock_ffs]
+    lines += ['};', '', f'static const struct fw89_board_pmic_stock {p}_pmic_stock[] = {{']
+    for mask, v in board.pmic_stock:
+        sc = v['supply_control']
+        lines.append(f'\t{{0x{mask:02X}, 0x{v["supplies_card"][0]:02X}, '
+                     f'0x{v["supplies_card"][1]:02X}, 0x{v["light"][0]:02X}, '
+                     f'0x{v["light"][1]:02X}, {{0x{v["rf_voltage"][0]:02X}, '
+                     f'0x{v["rf_voltage"][1]:02X}}}, 0x{v["switch_mux_5_mask"]:02X}, '
+                     f'{"true" if sc is not None else "false"}, 0x{sc or 0:02X}}},')
     lines += ['};', '']
     if board.dsp['sha256']:
         lines.append(f'static const uint8_t {p}_dsp_sha256[][32] = {{')
@@ -444,6 +469,8 @@ def _descriptor(image, board, p):
         ('regions', f'{p}_regions'),
         ('stock_ffs_count', str(len(board.stock_ffs))),
         ('stock_ffs', f'{p}_stock_ffs'),
+        ('pmic_stock_count', str(len(board.pmic_stock))),
+        ('pmic_stock', f'{p}_pmic_stock'),
     ]
     out = ['\t{']
     for name, value in fields:

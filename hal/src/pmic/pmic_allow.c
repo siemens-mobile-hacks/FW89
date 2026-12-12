@@ -137,7 +137,7 @@ static bool boost_allowed(const struct fw89_board_pmic_stock *stock, uint8_t reg
 }
 
 /* doc/hw/pmic.md facts 25, 28, 35, 36. */
-static bool type_allowed(const struct hal_pmic_stock *stock, uint8_t reg, uint8_t value) {
+static bool type_allowed(const struct fw89_board_pmic_stock *stock, uint8_t reg, uint8_t value) {
 	switch (reg) {
 		case D1094XX_SUPPLY_ENABLE_1:
 			return value == stock->supplies_card_off || value == stock->supplies_card_on;
@@ -153,7 +153,7 @@ static bool type_allowed(const struct hal_pmic_stock *stock, uint8_t reg, uint8_
 }
 
 bool hal_pmic_allowed(uint8_t id, uint8_t reg, uint8_t value) {
-	const struct hal_pmic_stock *stock = hal_pmic_stock_for(hal_pmic_type_of(id));
+	const struct fw89_board_pmic_stock *stock = hal_pmic_stock_for(hal_pmic_type_of(id));
 
 	if (boost_allowed(stock, reg, value) || type_allowed(stock, reg, value))
 		return true;

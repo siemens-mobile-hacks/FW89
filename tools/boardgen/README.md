@@ -98,6 +98,15 @@ flash = [                  # die sets [CS0, CS2] ("CS3" may follow): "VVVV:DDDD 
 	["0089:880D 32M", "0089:881C 32M"],  # (any ID of that size) or "none"; one set must match
 ]
 
+[[pmic.stock]]             # required: the stock's PMIC writes that depend on its type
+types = [0, 1]             #   (doc/hw/pmic.md facts 16, 24-36): the stock types 0-5 it knows,
+supply_control = 0xB7      #   each in one entry; SUPPLY_CONTROL_1 at start (optional: not written)
+light = [0x01, 0x05]       # LIGHT_CONTROL, boost off and on
+rf_voltage = [0x00, 0x08]  # RF_VOLTAGE with VRF1, then VRF2
+supplies_card = [0x0D, 0x1D]  # SUPPLY_ENABLE_1, the SIM's supply off and on
+switch_mux_5_mask = 0x3F
+# ... and one entry with unknown = true in place of types: an identification it doesn't know
+
 [battery]                  # required: the gauge (doc/hw/battery.md facts 15-19)
 curve = [[3398, 1000], [3590, 970], [4141, 0]]  # [mV, used capacity per mille], rising in mV,
 cutoff_mv = 3480           #   used falling to 0; the battery is empty at cutoff_mv
@@ -126,6 +135,7 @@ base + 0x80000, apps within 32 MiB of fw, at most 10 regions):
 - `[battery]`: 2-32 points, mV rising, used capacity (0-1000) never rising and ending at 0, the
   cut-off at most the last point's mV;
 - `[detect]`: the CPU has a known chip ID, every die set has a die on CS0;
+- `[[pmic.stock]]`: types 0-5, each once, and exactly one entry for an unknown identification;
 - for an image of several boards: the compile-time facts above are the same on each.
 
 ## Outputs (`--out DIR`)
@@ -133,7 +143,7 @@ base + 0x80000, apps within 32 MiB of fw, at most 10 regions):
 | File | Contents |
 |---|---|
 | `board.h` | the image's compile-time facts: `FW89_IMAGE_ID`, `FW89_IMAGE_BOARDS`, `FW89_IMAGE_HAS_<PHONE>`; `FW89_BOARD_*` for the CPU, RAM size, panel size, backlight, PMIC type and I2C address; `FW89_FLASH_*` for the base, size and the fw/stock/crashlog/apps regions, and `FW89_FLASH_DATA_MIN_START`; `FW89_GPIO_<name>` for every bsp GPIO name of any of its boards; `enum fw89_phone`, `enum fw89_panel`, `enum fw89_key` and `enum fw89_role`; `struct fw89_board`, the descriptor, with `fw89_boards[]`, `fw89_board()`, `fw89_board_set()`, `fw89_board_is(phone)` and `fw89_board_has_gpio(pin)` |
-| `board.c` | per board its tables (keys and matrix lines, ADC, slider, battery curve, flash regions, stock FFS volumes, detection die sets) and its descriptor in `fw89_boards[]`: name, bsp, phone, chip, hardware ID, bootcore, panel and rotation, card and its detect, PMIC revision, DSP ROM and personality, key roles, END key, flash block and map version, data region; the pointer `fw89_board()` returns, in SRAM that survives the start (`.sram_noinit`) on the phone, set by the detection |
+| `board.c` | per board its tables (keys and matrix lines, ADC, slider, battery curve, flash regions, stock FFS volumes, detection die sets, the stock's PMIC values per type) and its descriptor in `fw89_boards[]`: name, bsp, phone, chip, hardware ID, bootcore, panel and rotation, card and its detect, PMIC revision, DSP ROM and personality, key roles, END key, flash block and map version, data region; the pointer `fw89_board()` returns, in SRAM that survives the start (`.sram_noinit`) on the phone, set by the detection |
 | `defconfig.fragment` | `CONFIG_RAM_SIZE` and `CONFIG_FW89_*` image options (image name, panel size, crashlog region, whether any board has a card), to be declared by FW89's NuttX board Kconfig |
 | `flashmap.json` | fw89img's board data: the board file's keys with decimal integers, plus `"format": 1`, `"board"`, `"bsp"` and the source files, and `"image"` (the image's id) when the board shares its image. `fw89img --flashmap FILE` reads it. An image of several boards has one `flashmap-<board>.json` each |
 

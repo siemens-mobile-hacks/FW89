@@ -2713,7 +2713,9 @@ for Siemens phones: 132x176 and 320x240 … I want to support SGOLD phones too i
   RAM size, panel size (the UI's density), backlight, PMIC and its address, flash base and size,
   the fw, stock, crashlog and apps regions, a GPIO name's pin. `FW89_IMAGE_HAS_<PHONE>` leaves out
   the code of phones an image doesn't carry; the HAL test images and host tests are one-board
-  images and use it for their compile-time choices.
+  images and use it for their compile-time choices. The stock's PMIC values per PMIC type, and
+  which types a board's stock accepts, are descriptor data too (`[[pmic.stock]]`,
+  `hal/src/pmic/pmic_type.c`).
 - **Detection** (`hal/src/board/board_detect.c`, before the clocks and EBU set-up, with the PMIC
   watchdog served): `SCU_CHIPID`; the dies' IDs and CFI sizes on CS0, CS2 and CS3, from SRAM,
   each window saved and restored, CS3 only when CS2 answers, as the stock probes; the straps

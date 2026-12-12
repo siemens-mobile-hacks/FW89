@@ -95,7 +95,7 @@ foreach(board el71 s75 s68)
 	set(name test_pmic_types_${board})
 	add_executable(${name} test_pmic_types.c "${FW89_ROOT}/hal/src/pmic/pmic.c"
 		"${FW89_ROOT}/hal/src/pmic/pmic_type.c" "${FW89_ROOT}/hal/src/pmic/pmic_audio.c"
-		"${FW89_ROOT}/hal/src/pmic/pmic_allow.c")
+		"${FW89_ROOT}/hal/src/pmic/pmic_allow.c" "${gen}/board.c")
 	set_target_properties(${name} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 	target_compile_definitions(${name} PRIVATE FW89_RAMBOOT=1)
 	target_include_directories(${name} PRIVATE "${gen}" "${FW89_ROOT}/hal/include"

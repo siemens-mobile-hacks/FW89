@@ -54,7 +54,12 @@ PMIC_END_OUT = 'ON_OFF_OUT'
 KP_GND = 'GND'
 
 TOP_KEYS = {'bsp', 'hardware_id', 'flash', 'bootcore', 'detect', 'dsp', 'panel', 'adc', 'keys',
-            'slider', 'card', 'battery', 'stock_ffs'}
+            'slider', 'card', 'battery', 'stock_ffs', 'pmic'}
+# The stock firmware's PMIC types (doc/hw/pmic.md fact 16): 0-5; the overlay says which this
+# board's stock knows and the values it writes for each.
+PMIC_TYPES = range(6)
+PMIC_STOCK_KEYS = {'types', 'unknown', 'supply_control', 'light', 'rf_voltage', 'supplies_card',
+                   'switch_mux_5_mask'}
 # SCU_CHIPID's CHIPD field by the bsp's CPU type (the bsp's pmb887x_regs.h; boot-handover.md fact 44).
 CHIP_IDS = {'pmb8875': 0x1A00, 'pmb8876': 0x1B00, 'pmb8877': 0x1C00}
 # The chip selects the detection probes for flash, in order (doc/hw/nor-flash.md fact 22).
@@ -108,6 +113,9 @@ class Board:
     card: dict = field(default_factory=dict)    # detect ('high'/'low'), detect_needs_power
     battery: dict = field(default_factory=dict)  # curve [(mV, used)], cutoff_mv, cutoff_loaded_mv, start_min_mv
     stock_ffs: list = field(default_factory=list)  # the stock FFS volumes, sorted by start
+    # The stock's PMIC values per type: [(types mask, values)], the unknown identification's
+    # last with mask 0.
+    pmic_stock: list = field(default_factory=list)
     # Accepted flash packages: per set, one (vendor, device, size_log2, any_id) per chip select
     # of DETECT_CHIP_SELECTS; size_log2 0 is no die.
     dies: list = field(default_factory=list)
@@ -353,6 +361,48 @@ def _battery(c, overlay):
     loaded = c.int(table, 'cutoff_loaded_mv', 'battery.', 2000, cutoff)
     start = c.int(table, 'start_min_mv', 'battery.', 2000, 5000)
     return {'curve': points, 'cutoff_mv': cutoff, 'cutoff_loaded_mv': loaded, 'start_min_mv': start}
+
+
+def _pmic_stock(c, overlay):
+    """[[pmic.stock]]: per PMIC type the stock knows, the values it writes that depend on the type,
+    and one entry (unknown = true) for an identification it doesn't know (doc/hw/pmic.md facts
+    16, 24-36). Returns [(types mask, values)], the unknown entry last."""
+    table = c.table(overlay, 'pmic', '')
+    c.only(table, {'stock'}, 'pmic.')
+    entries = table.get('stock')
+    if not isinstance(entries, list) or not entries or not all(isinstance(e, dict) for e in entries):
+        c.fail('"pmic.stock" must be a list of tables ([[pmic.stock]])')
+    known, unknown, out = 0, None, []
+    for i, e in enumerate(entries):
+        ctx = f'pmic.stock[{i}].'
+        c.only(e, PMIC_STOCK_KEYS, ctx)
+        values = {}
+        for key in ('light', 'rf_voltage', 'supplies_card'):
+            pair = e.get(key)
+            if not isinstance(pair, list) or len(pair) != 2 or not all(
+                    isinstance(v, int) and not isinstance(v, bool) and 0 <= v <= 0xFF for v in pair):
+                c.fail(f'"{ctx}{key}" must be two values 0-0xFF')
+            values[key] = tuple(pair)
+        values['switch_mux_5_mask'] = c.int(e, 'switch_mux_5_mask', ctx, 0, 0xFF)
+        values['supply_control'] = c.int(e, 'supply_control', ctx, 0, 0xFF, required=False)
+        if e.get('unknown') is True:
+            if 'types' in e or unknown is not None:
+                c.fail(f'{ctx[:-1]}: one entry has unknown = true, and no "types"')
+            unknown = values
+            continue
+        types = e.get('types')
+        if not isinstance(types, list) or not types or not all(
+                isinstance(t, int) and not isinstance(t, bool) and t in PMIC_TYPES for t in types):
+            c.fail(f'"{ctx}types" must list stock PMIC types 0-5')
+        mask = sum(1 << t for t in set(types))
+        if mask & known:
+            c.fail(f'"{ctx}types": a type is listed twice')
+        known |= mask
+        out.append((mask, values))
+    if unknown is None:
+        c.fail('"pmic.stock" needs an entry with unknown = true (an identification the stock '
+               'doesn\'t know)')
+    return out + [(0, unknown)]
 
 
 def _stock_ffs(c, overlay, flash, regions):
@@ -603,10 +653,11 @@ def load(name, boards_dir, data_dir):
     if cpu not in CHIP_IDS:
         c.fail(f'bsp board {bsp_name}: CPU {cpu} has no SCU_CHIPID value in CHIP_IDS')
     dies = _detect(c, overlay)
+    pmic_stock = _pmic_stock(c, overlay)
     return Board(
         name=name, overlay=path, bsp_name=bsp_name, bsp_files=bsp_files, cpu=cpu,
         hardware_id=hardware_id or 0, ram_size=ram_size, flash=flash, regions=regions,
         bootcore=bootcore, dsp=dsp, panel=panel, pmic=pmic, has_card=has_card,
         gpios=gpios, kp_out=kp_out, kp_in=kp_in, keys=keys, end=end, roles=roles,
         adc=adc, adc_battery=battery, slider=slider, card=card, battery=battery_profile,
-        stock_ffs=stock_ffs, dies=dies)
+        stock_ffs=stock_ffs, dies=dies, pmic_stock=pmic_stock)

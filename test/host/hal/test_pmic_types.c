@@ -95,7 +95,7 @@ struct expect {
 };
 
 static const struct expect *expected(uint8_t type) {
-#ifdef FW89_BOARD_EL71
+#if FW89_IMAGE_HAS_EL71
 	static const struct expect t01 = {0xB7, 0x01, 0x05, 0x00, 0x08, 0x0D, 0x1D, 0x3F}; /* 25, 28 */
 	static const struct expect t23 = {-1, 0x3A, 0x3E, 0x12, 0x1A, 0x0D, 0x1D, 0xFF};    /* 25, 28 */
 	static const struct expect t45 = {-1, 0xBA, 0xBE, 0x12, 0x1A, 0x0D, 0x1D, 0xFF};    /* 25, 28 */
@@ -124,7 +124,7 @@ static uint8_t stock_type(uint8_t id) {
 		case 0x86:
 			return 4;
 		case 0x06:
-#ifdef FW89_BOARD_EL71
+#if FW89_IMAGE_HAS_EL71
 			return 5;
 #else
 			return 0x0F;
@@ -178,7 +178,7 @@ static void run(uint8_t id) {
 		        "id 0x%02x: rf write %u is 0x%02x = 0x%02x", id, i, log_[at + i].reg,
 		        log_[at + i].value);
 
-	const struct hal_pmic_stock *s = hal_pmic_stock();
+	const struct fw89_board_pmic_stock *s = hal_pmic_stock();
 	EXPECT(s->light_idle == e->light_off && s->light_boost == e->light_on,
 	        "id 0x%02x: LIGHT_CONTROL 0x%02x/0x%02x", id, s->light_idle, s->light_boost);
 	EXPECT(s->supplies_card_on == e->card_on && s->supplies_card_off == e->card_off,
@@ -190,15 +190,15 @@ static void run(uint8_t id) {
 	EXPECT(logged(at, D1094XX_SUPPLY_ENABLE_1, e->card_on), "id 0x%02x: SUPPLY_ENABLE_1 on", id);
 	EXPECT(logged(at, D1094XX_SUPPLY_MODE, 0x06), "SUPPLY_MODE");
 	/* A stock loudspeaker step of each board (pmic-stock-writes.md, AMPLIFIER_GAIN_4_5). */
-#if defined(FW89_BOARD_S75)
+#if FW89_IMAGE_HAS_S75
 	const uint8_t step = 0x0F;
-#elif defined(FW89_BOARD_S68)
+#elif FW89_IMAGE_HAS_S68
 	const uint8_t step = 0x10;
 #else
 	const uint8_t step = 0x08;
 #endif
 	EXPECT(hal_pmic_audio_route(HAL_PMIC_SPEAKER, step, false) == 0, "route");
-#ifdef FW89_BOARD_EL71
+#if FW89_IMAGE_HAS_EL71
 	EXPECT(hal_pmic_audio_route(HAL_PMIC_HEADSET, 0x11, true) == 0, "headset");
 	EXPECT(logged(at, D1094XX_SWITCH_MUX_5, 0x0C), "SWITCH_MUX_5 headset");
 #endif

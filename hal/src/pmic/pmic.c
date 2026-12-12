@@ -49,7 +49,7 @@ uint8_t hal_pmic_type(void) {
 	return id_read ? hal_pmic_type_of(id) : HAL_PMIC_TYPE_NONE;
 }
 
-const struct hal_pmic_stock *hal_pmic_stock(void) {
+const struct fw89_board_pmic_stock *hal_pmic_stock(void) {
 	return hal_pmic_stock_for(id_read ? hal_pmic_type_of(id) : HAL_PMIC_TYPE_UNKNOWN);
 }
 
@@ -122,7 +122,7 @@ int hal_pmic_switch_off_supplies(void) {
 }
 
 int hal_pmic_supply_control_init(uint8_t *before) {
-	const struct hal_pmic_stock *stock = hal_pmic_stock();
+	const struct fw89_board_pmic_stock *stock = hal_pmic_stock();
 
 	if (!stock->supply_control_set)
 		return -ENOTSUP;
@@ -131,7 +131,7 @@ int hal_pmic_supply_control_init(uint8_t *before) {
 }
 
 int hal_pmic_rf_supplies_on(void) {
-	const struct hal_pmic_stock *stock = hal_pmic_stock();
+	const struct fw89_board_pmic_stock *stock = hal_pmic_stock();
 	const uint8_t seq[][2] = {
 	        {D1094XX_RF_VOLTAGE, stock->rf_voltage[0]},
 	        {D1094XX_RF_ENABLE, D1094XX_RF_ENABLE_VRF1_EN},

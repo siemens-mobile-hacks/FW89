@@ -39,7 +39,7 @@ HALTEST_SUITE(pmic) {
 
 	/* doc/hw/pmic.md facts 16, 24-36: the stock's type and its values, read back. */
 	uint8_t type = hal_pmic_type();
-	const struct hal_pmic_stock *stock = hal_pmic_stock();
+	const struct fw89_board_pmic_stock *stock = hal_pmic_stock();
 	tap_diag("PMIC type %u", type);
 	tap_eq_u32("type from the identification", hal_pmic_type_of(id), type);
 	tap_eq_u32("the type's values", (uint32_t)(uintptr_t)hal_pmic_stock_for(type),

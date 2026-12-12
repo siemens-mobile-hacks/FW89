@@ -45,7 +45,7 @@ int hal_pmic_power_off(void) {
 	return 0;
 }
 
-const struct hal_pmic_stock *hal_pmic_stock(void) {
+const struct fw89_board_pmic_stock *hal_pmic_stock(void) {
 	return hal_pmic_stock_for(hal_pmic_type_of(pmic_id_value));
 }
 
@@ -112,7 +112,7 @@ static void test_init(void) {
 	CHECK_INT(pmic_boot_info()->turnoff, 0x4A);
 	CHECK_STR(logs[0],
 	        "pmic: id 0x25 (ST model 5 revision 4, type 3), last turn-off 0x4a by-register");
-#ifdef FW89_BOARD_EL71
+#if FW89_IMAGE_HAS_EL71
 	/* doc/hw/pmic.md fact 25: the EL71 writes SUPPLY_CONTROL_1 only for types 0 and 1. */
 	CHECK_INT(log_count, 1);
 #else
@@ -130,7 +130,7 @@ static void test_unknown(void) {
 	CHECK_INT(pmic_boot_info()->type, 0x0F);
 	CHECK_STR(logs[0], "pmic: id 0x00 (ST model 0 revision 0, type 15 unknown, as the stock), "
 	                   "last turn-off 0x4a by-register");
-#ifdef FW89_BOARD_EL71
+#if FW89_IMAGE_HAS_EL71
 	CHECK_INT(log_count, 1);
 #else
 	CHECK_STR(logs[1], "pmic: SUPPLY_CONTROL_1 0x7f, now 0xff as the stock");
@@ -143,7 +143,7 @@ static void test_el71_type_0(void) {
 	log_count = 0;
 	CHECK_INT(pmic_init(), 0);
 	CHECK_INT(pmic_boot_info()->type, 0);
-#ifdef FW89_BOARD_EL71
+#if FW89_IMAGE_HAS_EL71
 	CHECK_STR(logs[1], "pmic: SUPPLY_CONTROL_1 0x7f, now 0xb7 as the stock");
 #else
 	CHECK_STR(logs[1], "pmic: SUPPLY_CONTROL_1 0x7f, now 0xff as the stock");

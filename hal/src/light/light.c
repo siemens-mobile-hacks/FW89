@@ -67,17 +67,18 @@ int hal_light_boost_off(void) {
 }
 
 int hal_light_init(void) {
+	/* Before the gate pins: LED_FL_OFF low could enable a boost the stock left running. */
+	int ret = hal_light_boost_off();
+
+	if (ret < 0)
+		return ret;
+	/* After hal_light_boost_off() read the identification: CONTROL_IDLE depends on its type. */
 	const uint8_t regs[][2] = {
 	        {D1094XX_LIGHT_ENABLE, ENABLE_ALL},
 	        {D1094XX_LIGHT_PWM1, 0},
 	        {D1094XX_LIGHT_PWM2, 0},
 	        {D1094XX_LIGHT_CONTROL, CONTROL_IDLE},
 	};
-	/* Before the gate pins: LED_FL_OFF low could enable a boost the stock left running. */
-	int ret = hal_light_boost_off();
-
-	if (ret < 0)
-		return ret;
 #if FW89_IMAGE_HAS_EL71
 	if (fw89_board_is(FW89_PHONE_EL71)) {
 		GPIO_PIN(FW89_GPIO_LED_FL_EN) = OUT_LOW;

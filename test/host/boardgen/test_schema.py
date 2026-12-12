@@ -176,6 +176,14 @@ class Overlay(Base):
         self.refused('unknown key "card.detect"', 's68', (r'^slot = false', 'slot = false\ndetect = "low"'))
         self.overlay('s68')
         self.assertFalse(overlay.load('test', self.dir, boardgen.DEFAULT_BSP_DATA).has_card)
+        # [[pmic.stock]] (D84): each type once, one entry for an unknown identification.
+        self.refused('"pmic.stock[1].types": a type is listed twice', 'el71',
+                     (r'^types = \[2, 3\]', 'types = [1, 2]'))
+        self.refused('needs an entry with unknown = true', 's75', (r'^unknown = true', 'types = [5]'))
+        self.refused('"pmic.stock[0].types" must list stock PMIC types 0-5', 's68',
+                     (r'^types = \[0, 1, 2, 3, 4\]', 'types = [0, 6]'))
+        self.refused('"pmic.stock[0].light" must be two values 0-0xFF', 'el71',
+                     (r'^light = \[0x01, 0x05\]', 'light = [0x01]'))
         self.refused('[battery] is missing', 'el71', (r'^\[battery\]\n(.*\n)*', ''))
         self.refused('must rise in mV and fall in used capacity', 'el71',
                      (r'\[3590, 970\]', '[3390, 970]'))
