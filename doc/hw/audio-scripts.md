@@ -1,0 +1,108 @@
+# Audio routing scripts (stock "add_interpreter")
+
+## Summary
+
+The stock firmware does not hard-code its audio routing. Each phone's flash holds one **audio
+routing script**: a table of 16-bit words, organised as a decision tree. A routing request (open,
+close, another user, a user leaving, a volume change) starts at an entry node. Each node selects
+one branch by the value of one of 15 **selectors** (format, device, accessory, volume step,
+sample rate, channels, ...). A branch is a list of commands. A command either calls another node
+or is executed: it writes a PMIC (D1094) audio register, sends a DSP runtime command, waits, or
+talks to an external amplifier client. The interpreter and the executor are the same code on the
+EL71, S75 and S68. Only the scripts differ.
+
+Simulated with [tools/audio_scripts.py](../../tools/audio_scripts.py), the script reproduces, write
+for write, every stock sequence FW89 has traced (facts 40 to 49). The exceptions are listed in
+those facts. FW89 can read the script from the owner's fullflash at build time instead of
+tabulating traced sequences ([spike](../spikes/S-audio-scripts.md)).
+
+Ghidra names below are from /es89/EL71 (EL71v45). Addresses are EL71v45 unless a row says
+otherwise. Values are hex unless they have a unit.
+
+## Traces used
+
+Made with `tools/emu/emu.py start <name> --device siemens-<board> --flash <fullflash>
+--trace-io DSP,PMIC --trace-time` (2026-12-12). They are not committed.
+- **T-EL71-BOOT, T-S75-BOOT, T-S68-BOOT:** boot to the idle screen with the switch-on melody
+  (EL71v45, S75v40, S68v52).
+- **T-CALL:** the stock EL71 (number 1000) calls the stock S75 (1001) on the Osmocom network
+  (`tools/gsmnet/gsmnet.py start --cells 2 --codecs fr`, both phones with `--gsm trxmux`).
+  It covers the dial, the S75 ringing, `ATA` on the S75, 10 s of call and `ATH` on the EL71.
+- The traces of [dsp-audio-el71.md](dsp-audio-el71.md) and [dsp-audio-s75.md](dsp-audio-s75.md)
+  through their facts.
+
+`tools/audio_scripts.py check FULLFLASH --trace-log T --from S --to S --entry on,off --sel ...`
+compares a simulation with a trace window. It compares the DSP commands and the PMIC writes as
+two separate ordered streams (fact 33).
+
+## Facts
+
+| # | Fact | Phones | Source | Confidence |
+|---|---|---|---|---|
+| 1 | **Where.** One script per firmware, in flash: EL71v45 at A081112E (0x3836 words); S75v40 at A03F95E2 (15143 words); S75v47 at A03F8CF2 (15248); S68v52 at A03BD822 (14867); the FW89 S68 test image at A03BC952. Words are little-endian u16. | el71, s75, s68 | `audio_scripts.py info`; Ghidra /es89/EL71 | verified |
+| 2 | **Table.** The firmware finds the script through a table in initialised data: u32 count = 1, then per script {u16 length in words, u16 pad, u32 pointer}. EL71v45: file offset 12E28F8, copied to RAM A8F59138 (pointer at A8F5913C). Only the first entry is looked at. | el71 (s75, s68: same shape, found by the pointer) | Ghidra /es89/EL71 audio_routing_select_script A0510B80 | from stock code |
+| 3 | **Header** (word index): [0] script version (EL71 25, S75v40 2D, S75v47 2E, S68v52 1E); [1] hardware ID (EL71 28, S75 20, S68 24); [2] 2E on all; [3] 0801 (the DSP stream's build, [dsp-boot.md](dsp-boot.md)); [4..9] DSetScal set 0: default pair, minimum pair, maximum pair (2000/1000/3000 decimal on the EL71); [A..F] the same for set 1; [10..14] the entry positions (fact 22); [15..18] format 2, 22, 1, 4 (decimal; checked by the loader); [19] entry for message 1642 (0 = none in all four scripts); [1A] 0. The header is 1B words. | el71, s75, s68 | Ghidra A0510B80; header dumps | from stock code |
+| 4 | **Selection.** A0510B80 takes the flash script whose hardware ID matches the phone. EELITE block 45 can override it with a script that has a higher version and the same format words (and a service-mode check). EELITE block 42 holds user DSetScal values (fact 15). Neither block exists in the four fullflashes checked, so the flash script is used. | el71 | Ghidra A0510B80, audio_routing_get_volume | from stock code |
+| 5 | **Code.** The interpreter (EL71 A0510B00–A0513150) and the executor (A04B33E0) are byte-identical on EL71v45, S75v40 and S68v52, apart from branch offsets and literal pools. The name strings (commands, selectors, values) are identical too. | el71, s75, s68 | byte comparison of the three images | verified |
+| 6 | **Node.** Word = selector << 9 \| branch count (low 6 bits). The branches follow, one after the other, numbered from 0. The selector's current value picks the branch. Selector 0 ("Indep") is always 0. A value at or above the branch count is a script error. | all | audio_routing_select_branch A0511F8A; audio_routing_interpret A051201E | from stock code |
+| 7 | **Branch.** Header word = command count << 10 \| length in words including the header (low 10 bits). A branch with count 0 is one word. The commands follow the header. | all | A0511F8A | from stock code |
+| 8 | **Command word** = opcode << 9 \| 80 if the args are packed \| 40 "absolute" \| arg count (low 6 bits). Unpacked: one word per arg. Packed: two byte args per word, the high byte first, (count + 1) / 2 words. The interpreter reads the args, then passes the opcode and the args to the executor. | all | audio_routing_interpret_commands A051137E; audio_routing_decode_args A05110E6 | from stock code |
+| 9 | **Opcode 0 (NoCmd)** counts as one of the branch's commands. It takes no words and does nothing. | all | A051137E | from stock code |
+| 10 | **Opcode 3F (CallSubC)** has one word, the target node. It pushes the return position and the branch's remaining command count (stack of 32 entries of 6 bytes), then runs the target node. When the target's branch is done, the caller's branch continues. A request ends when its entry node's branch is done and the stack is empty. | all | A051201E; audio_routing_call_stack_push/pop | from stock code |
+| 11 | **Opcode 3E (CallFunT)**: word 1 is a template position T. Word T is the override mask for args 16–31 and T+1 the mask for args 0–15. T+2 is the command word to run, followed by the template's fixed args. A set mask bit takes that arg from the call site (the words after word 1, in order) instead of from the template. The packed flag comes from the call site's word. With packed args, each byte is chosen separately. | all | audio_routing_expand_template; audio_routing_get_override_positions | from stock code |
+| 12 | **DConfJTab numbering (opcode 2B).** The first arg is the JTAB record header. If the command isn't absolute, the header gets counter[header >> 13] added, and that counter then grows by 100. The DSP command sent is 43 with word 0 = the arg count (the record's word count) and the header and args after it. Absolute: the header is used as is and word 0 is −count (e.g. FFFE). The JTabBank value (0 or 80, opcode 36) is added to every header. | all | A05110E6; executor A04B33E0 | from stock code; matched (facts 40–47) |
+| 13 | **Opcode 33 (JTabReset)** clears counters 0–5 and sends 43 `0001 <arg>`. **Opcode 36 (JTabBank)**: arg 1 sets the bank to 80, arg 0 to 0. Neither reaches the executor otherwise. | all | A051137E | from stock code |
+| 14 | **Request state.** Before each request, audio_routing_reset_state clears the call stack, counters 0–5, the bank and the absolute flag. | all | audio_routing_reset_state | from stock code |
+| 15 | **DSetScal (opcode 29)** sends DSP 41 with a pair taken from set 0 (arg 0 = 0) or set 1. The pair comes from EELITE 42 if present, else from the header defaults (fact 3). The script's own args are not sent. | all | audio_routing_get_volume | from stock code; matched (41 `2000 2000`) |
+| 16 | **ASP.** Opens and closes first call FUN_A06022A4 (not the volume change, entry 14). It dry-runs entry 14 with selector ASP = 2. The dry run decodes every command and executes none. It keeps opcode 37's arg in A8E0A80C. Decoding still advances the JTAB counters, and they are not reset before the real request. That is why the S75's media graph starts at 410C/4204 and not 400C/4104. Result: if the device byte (fact 23) is 1, 2, 3, 7 or 8, ASP = 1. Otherwise, if opcode 37 gave 0 and the previous result (A8EA7CA8) was not, ASP = 2. Otherwise ASP = 0. An opcode 37 arg other than 0 or 1 is a fatal "ASPVal" error. In practice, the first speaker playback after boot gets ASP = 2 (T-S75-BOOT) and later ones get 0 (the T-CALL ringtone). | all | Ghidra FUN_A06022A4, audio_routing_evaluate_asp A0512244, audio_routing_get_asp_value | from stock code; matched (T-S75-BOOT, T-CALL) |
+| 17 | **PMIC opcodes, gains.** 11 ASetAmpG(path, gain): path 0→reg 40 (written only when gain = 39; otherwise only remembered), 1→41, 2→44 low 6 bits, 3→45, 4→50 with bit 7, 5→50, 6→51 and bit 7 of 50 cleared, 7→53 with bit 7, 8→53, 9→54 with bit 7 and bit 7 of 53 cleared. | all | executor A04B33E0 | from stock code; matched |
+| 18 | **PMIC opcodes, paths.** 12 ACtrlPPAm(path, on, source): paths A/B set the low/high nibble of 48, C/D of 4C, to 8, 9, A, B or C for source 0, 2, 4, 6 or 8. Off clears bit 3 (low nibble) or bit 7 (high nibble). Paths E/F write the source to 4A/4E. 13 ACckCtrl(level, mode, duration): 44 bits 7:6 = level; 46 = duration \| mode << 5. 14 ASwitMux(path, value): path 1→49, 2→4D (bit 6 kept), 3→57, 4→4F, 5→55 (masked to 3F on PMIC types below 2). | all | A04B33E0 | from stock code; matched (stop sequence, fact 41) |
+| 19 | **PMIC opcodes, the rest.** 15 ASetAdcSR → 59 low nibble; 16 ASetDacSR → 59 high nibble; 17 AConModeS → 5A; 18 ASetMuxI → 56; 19 AMonoCtrl → 42; 1A AStCtrl → 43; 1B AAdcCtrl → 4B; 1C ADacCtrl → 52; 1E AI2S_RX_C → 5B; 1F AI2S_TX_C → 5C. 19 and 1A acquire or release a resource when bit 2 of the value changes (FUN_A04D50B8, FUN_A04D5114, FUN_A04D526C). 1D ASetVolt(supply, value) controls supplies 0–12 through registers 06, 07, 08, 09, 0A, 0B, 14 and 4D. All four scripts use only supply 12, which sets or clears bit 6 of 4D. | all | A04B33E0 | from stock code; matched (EL71); fact 46 for the S75 |
+| 20 | **DSP opcodes.** Command (pipe, words): 22 → 25 (2, 7); 24 → 36 (1, 3); 25 DConf2S → 37 (1, 2 + 9/9/18/18/18/14/14/23 for form (arg 1 & F) = 0..7); 28 → 40 (1, 4); 29 → 41 (fact 15); 2A → 42 (1, 1); 2B → 43 (fact 12); 2C → 44 (1, 14); 2D → 45 (2, 4, word 2 forced 0); 2E → 50 (2, 2); 2F → 49 (2, 4, word 2 forced 0); 3A/3B/3C/3D → 52 `3/4/5/6, a, b` (AFE: VRX1, VRX2, VTX, RING). 21 and 23 only store 3 and 6 words for later use. Pipes as in [dsp-boot.md](dsp-boot.md) fact 10. | all | A04B33E0 | from stock code; matched |
+| 21 | **Control opcodes.** 30 WaitMS(ms) starts a timer (messages 1644/1645) and suspends the request; it resumes on expiry. 31 ExtLSMic(on) hands over to the external amplifier client (messages 1650/1651 → 35/36 to the client) and resumes on its answer. 32 Exit logs the fatal "Aps exit value". 34 ExtLS and 35 ExtMic send messages to the client; no script uses them. 36 and 37 do nothing in the executor (facts 13, 16). | all | A04B33E0; AudioRouting_MsgProc A04B4872 | from stock code |
+| 22 | **Requests** (AudioRouting_MsgProc A04B4872): message 1641 runs entry [10] "on" (the first user; also acquires the I2S2 GPIO); 1640 runs [11] "off" (the last user leaves); 1655 [12] (another user joins); 1656 [13] (a user leaves, others remain); 1643 [14] (volume or MMI reconfiguration, AudioRouting_ReconfigureFromMMI A04B4F24); 1642 [19] and 1657 (word 1000) can't be used with these scripts. Open: FUN_A04B4CC6; close: FUN_A04B4E70. | el71 | Ghidra | from stock code |
+| 23 | **Selectors** (byte n−1 of A8D864F5 is selector n; names from audio_routing_get_selector_name A0511688): 1 TestMode, 2 Action, 3 Format, 4 MMiOpt, 5 WiredAcc, 6 BT_Acc, 7 ASP, 8 PROV_ID, 9 Volume (step 0–15), 10 SMVoice (sample rate), 11 AudioMute, 12 AudioVis, 13 Equalizer, 14 3DAudio, 15 SampleChn. The value names are in `audio_scripts.py` (SELECTORS). ASP has only two names (ASP_ON, ASP_OFF); value 2 has no name. | all | A0511688; get_selector_value A0512350 | from stock code |
+| 24 | **Selector fill** (FUN_A0512E44). The audio type sets Format: 1 → PCM0/PCM1, 2 → ADPCM0/1, 3 → AMR/VIDEO, 4/5/6/8 → SSE160/161, 7 → SRT…, 10 → VRTrain, 11 → Call, 14 → 13. The device sets Action: 0 PlaySpk, 1 PlayWired (and WiredAcc from the accessory), 2 BTSCO, 3 PlayBTSBC, 4 PlaySpWrd, 5/6 PlaySpkBT; 6–8 for recording. MMiOpt comes from the handsfree and alternative flags. The rate in Hz sets SMVoice: 8000 → 0, …, 48000 → 8. SampleChn takes the channel count, ASP comes from fact 16 and Volume from AudioPath_SetVolume. The emulator's `--accessory headset-stereo` gives WiredAcc = HsetSt. | el71 | Ghidra | from stock code; matched (facts 40–47) |
+| 25 | **Size.** Nodes reachable from the entries: EL71v45 308, S75v40 380, S75v47 382, S68v52 313. Command use (S75v40): CallSubC 1005, DConfJTab 665, DSetVol 503, ASetAmpG 474, ACtrlPPAm 90, Exit 84, ASwitMux 77, … WaitMS 4 (25 ms ×3, 200 ms ×1), ExtLSMic 16. The EL71 script has no ExtLSMic, ExtLS, ExtMic, ACckCtrl or AI2S_TX_C, and its only WaitMS is 25 ms. | el71, s75, s68 | `audio_scripts.py` statistics | verified |
+| 26 | **PMIC writes are queued.** The PASIC layer writes the RAM shadow (A8D9E703 + register) at once and queues the I2C transfer in a 50-entry ring (pasic_i2c_transfer, A057D9xx). In a trace the PMIC writes therefore lag the DSP commands of the same request. The order within each stream is kept. For example, the EL71 media start runs 5B 5A 59 52 (4F 42 \| 55 43), 37, 40, gain, 42 in script order. | el71 | Ghidra; traces | from stock code; matched |
+| 27 | Opcode 2D (DCONF_PCMA on pipe 2, word 2 = 0) is the only 45 the script sends. The 45 commands with the block length in word 2 (start) and the pipe-1 45 at stop come from the player. On the S68 the player sends one more 45 on pipe 2 with word 2 = 0 after "off" (T-S68-BOOT 10.431 s), so it looks like the script's. The later 40 write and the `FFF7` JTAB of [dsp-audio-el71.md](dsp-audio-el71.md) fact 35 come from the SRT tone player (srt_play_note A06E638A, srt_apply_route_gain A06E6C84), not the script. | el71, s68 | traces; Ghidra | inference (EL71 SRT); verified (rest) |
+
+### Cross-check against the traced sequences
+
+Each row is a simulation compared with a trace by `audio_scripts.py check` or with a fact's records.
+Selectors not listed are 0.
+
+| # | Fact | Phones | Source | Confidence |
+|---|---|---|---|---|
+| 40 | EL71 44.1 kHz mono loudspeaker start (Format PCM0, SMVoice Freq44, Volume 10): the 13 records of [dsp-audio-el71.md](dsp-audio-el71.md) fact 40, facts 3, 6 and 12, 40 `…000A`, 50 = 88: **match**. | el71 | dsp-audio-el71.md | verified (simulated vs traced) |
+| 41 | EL71 graphs of facts 43, 44, 45, 46 and 34/48 (headset mono at 32, 44.1 and 48 kHz; headset stereo at 32, 44.1 and 48 kHz, WiredAcc HsetSt), fact 49 (52 = 70, 43 = 01), the stop (facts 11 and 13, including the second 4D from ASetVolt 12): **match**. | el71 | dsp-audio-el71.md | verified (simulated vs traced) |
+| 42 | EL71 volume steps 1–15, loudspeaker: gain 98, 96, 94, 92, 90, 8E, 8C, 8A, 88, 87, 86, 85, 84, 83, 82; headset: AD, AB, …, 91 (2 apart). Both match facts 38/39 and the EL71 rows of [pmic-stock-writes.md](pmic-stock-writes.md). A volume change is entry 14: DSP 40 and the gain register only. | el71 | simulation; dsp-audio-el71.md | verified |
+| 43 | EL71 rate sweep: matches facts 2, 5, 7, 42 and 46. Not traced: stereo below 32 kHz uses block length 140 (dsp-audio-el71.md fact 2 says 640 for all stereo). | el71 | simulation | simulated |
+| 44 | T-EL71-BOOT switch-on melody (on, off; Format ADPCM0, SMVoice Freq16, Volume 8): **33 of 33 DSP commands and 27 of 27 PMIC writes match**. | el71 | T-EL71-BOOT 3.3–8.1 s | verified (emulated) |
+| 45 | S75 44.1 kHz mono and stereo starts at 32, 44.1 and 48 kHz ([dsp-audio-s75.md](dsp-audio-s75.md) facts 13, 17, 18): all 19 or 27 JTAB records **match** (ASP 0: not the first playback after boot, fact 16). The 200 ms WaitMS explains the "about 0.2 s later" of fact 2. Volume steps 1–15: loudspeaker A3, A1, …, 87 (2 apart; matches the S75 row of [pmic-stock-writes.md](pmic-stock-writes.md)) and `FFFE 4018 xxxx` per step. | s75 | dsp-audio-s75.md; simulation | verified (simulated vs traced) |
+| 46 | T-S75-BOOT melody (ADPCM0, Freq16, Volume 15, ASP 2): **39/39 DSP, 30/30 PMIC match**. | s75 | T-S75-BOOT 4.7–6.8 s | verified (emulated) |
+| 47 | T-S68-BOOT melody (PCM0, SMVoice Freq22, Volume 8): **35/35 DSP, 27/27 PMIC match**, plus the player's 45 of fact 27. | s68 | T-S68-BOOT 6.0–10.5 s | verified (emulated) |
+| 48 | T-CALL, EL71 (caller, handset): the stop of the dialling tone and the call start (off, on; Format Call, SMVoice Freq08, Volume 8) **match: 50/50 DSP, 20/20 PMIC**. The call start writes no PMIC register. It sends AFE profile 37 `0060 8004 …`, 40 `4000 1C85 0010 0009` and 52 `0003 00FF 0180`. Call end (off): 14/14 DSP, 20/20 audio PMIC writes **match**; PMIC 0C and 13 are written in the same window by something else. | el71 | T-CALL 34.2495–34.26 s, 44.49–44.53 s | verified (emulated) |
+| 49 | T-CALL, S75 (callee). Ringtone start (on; Format SSE160, SMVoice Freq32, Volume 15, ASP 0): **24/24 DSP, 9/9 PMIC match**, including the 200 ms WaitMS before 42, 50 = 83 and `FFFE 4018 0333`. Answer (off, on; Format Call, Freq08, Volume 12): **47/47 DSP, 26/26 PMIC match**. Call end (off): 14/14 DSP match, PMIC 20 of 21: **the last 4D write is 40 in the trace and 00 in the simulation** (ASetVolt 12 off, fact 19). | s75 | T-CALL 28.74–28.9443 s, 33.1625–33.2 s, 43.68–44 s | verified (emulated); the 4D difference is open |
+| 50 | Gains the scripts give for PCM0 44.1 kHz, Volume 1–15 (not traced unless a row above says so): S75 loudspeaker A3…87 and S68 loudspeaker A0, 9E, …, 84 agree with `platform/pmic/route.c`. EL71 and S68 headset AD…91 agree too. **The S75 headset (HsetSt and HsetMono, register 53) is B3, B2, B0, AE, …, 98**, so the gain field runs 33, 32, 30, …, 18. route.c assumes 2D…11 for it. | el71, s75, s68 | simulation | simulated |
+
+## Sequence
+
+One request, as the stock runs it:
+1. Fill the selectors (fact 24). For an open or close, run the ASP dry run first (fact 16).
+2. Reset the request state (fact 14), but not the JTAB counters after an ASP dry run.
+3. Start at header word 10–14 (fact 22). Select the branch, run its commands in order, and follow
+   CallSubC and CallFunT (facts 6–13).
+4. The executor writes PMIC registers through the queue (fact 26) and sends DSP commands
+   synchronously. On WaitMS or ExtLSMic the request suspends until the timer or the client
+   answers.
+
+## Open questions
+
+- Fact 49: why the S75 keeps 4D bit 6 set at the end of a call. The EL71 clears it, and so does
+  the S75 at the end of the boot melody. The supply may have another user during the call
+  teardown, or the S75's PASIC layer may handle supply 12 differently.
+- Fact 16's device byte values 7 and 8 (recording kinds) weren't traced.
+- Bluetooth, car kit, TTY, recording, video and the AMR/voice recorder scenarios were not traced,
+  only simulated.
+- What the stored words of opcodes 21 and 23 are used for.
