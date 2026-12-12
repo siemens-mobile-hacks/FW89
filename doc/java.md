@@ -24,7 +24,7 @@ keys.
 |---|---|---|
 | phoneME (CLDC VM, CLDC class library, PCSL, preverifier) | `third_party/phoneme` (submodule) | pinned, with nine build patches (`third_party/j2me/patches`) |
 | FW89's build of it | `tools/java/build_phoneme.py` | cross-builds for ARM against NuttX's headers; the VM is an interpreter (no dynamic compiler), its class library is ROMized |
-| FW89's MIDP 2.0 | `services/java/midp/src` (151 sources: MIDP 2.0, the Siemens API, JSR-75, the classes of JSR-135 and WMA; [java-siemens-api.md](java-siemens-api.md)), `tools/java/build_midp.py` → `/rom/midp20.jar` (328 KiB, in the image, D68) | runs on the phone |
+| FW89's MIDP 2.0 | `services/java/midp/src` (193 sources: MIDP 2.0, the Siemens API, JSR-75, the classes of JSR-135 and WMA; [java-siemens-api.md](java-siemens-api.md)), `tools/java/build_midp.py` → `/rom/midp20.jar` (328 KiB, in the image, D68) | runs on the phone |
 | The VM's host | `services/java`: `vm.c` (the `JVMSPI_*` contract, the slave-mode loop), `javacall.c`, `midp.c` (the MIDP natives), `javad.c` (the daemon on the bus), `frame.c` | runs programs, again in the same boot |
 | The SDK | `fw89/java.h` (SDK 0.8, the stuck state 0.14, a suite's options 0.15, shown or minimized 0.16): run, stop, status, output, key, frame, shown; `FW89_EV_JAVA` | in every image; without the VM (host builds) the calls fail with -ENOENT |
 | The app | `apps/j2me` ("Java"): the jars of `/data/java`; a CLDC program's output; a MIDlet's full-screen frame. Files opens a jar anywhere else (the card, any folder) here: it runs with the `.jad` beside it, and Back from its screen returns to Files | in every image, after the browser in the menu |
@@ -86,7 +86,8 @@ keys.
   answers it and plays (it makes a `GameCanvas(true)` and reads every key, the joystick too,
   in `keyPressed`, as the stock S68 delivers them: [java-siemens-keys.md](java-siemens-keys.md)).
   The S68's Super Stack Attack needs M3G
-  (`NoClassDefFoundError: javax/microedition/m3g/Mesh`). AMF Xtreme Bowling
+  (`NoClassDefFoundError: javax/microedition/m3g/Mesh`; "The phones' own MIDlets" below has
+  the content sets of the S68, E71, EL71, S75 and SL75). AMF Xtreme Bowling
   has no `MIDlet-1` (and needs M3G). Sound, vibration, networking and messaging do nothing or
   fail cleanly (below).
   **Three ways a MIDlet had of stopping the phone are closed** (each with a jar of FW89's own
@@ -485,6 +486,104 @@ the frame from tiles, or through Siemens' `TiledBackground`, so no single call c
 the option is the way: On at the game's size. **S75 (the 50 jars for 132x176):** the 43 that
 worked still work. One game is centred (Dougie Lampkins, 101x80). The others fill the screen as
 before.
+
+## The phones' own MIDlets
+
+The preinstalled MIDlets of the S68, E71, EL71, S75 and SL75 (the owner's content sets, the
+S68v52 fullflash's FFS and two more S68 dumps; never committed), deduplicated by hash, run with
+`test/emu/java_corpus.py` on the matching board (SL75 on the S75, E71 on the EL71), keys pressed,
+before and after the fixes of 2026-12-11. Damaged copies were replaced by the same title from
+the corpus (NY Nights and PDFViewer cut at 256 KiB; the S68 DVD's six jars unreadable).
+
+| Board | Jars | Work before | Work after | Still failing |
+|---|---|---|---|---|
+| S68 | 23 | 19 | 19 | Super Stack Attack (3 builds): M3G; Survival Dictionary (A31 build, a substitute): `NullPointerException` in `startApp` |
+| EL71 | 16 | 12 | 16 | none |
+| S75 | 16 | 12 | 14 | Super Stack Attack, Vijay Singh Pro Golf: M3G |
+
+What changed:
+
+- **Wappo 2** (all four builds; the owner's EL71) stayed on its splash or threw
+  `NullPointerException` in `String.<init>`: its settings key is the `com.siemens.IMEI`
+  property, which was null. It is now the phone's IMEI ([java-siemens-api.md](java-siemens-api.md)).
+  It then cast the Siemens player's volume control to MMAPI's `VolumeControl`; the Siemens
+  controls are MMAPI's too now.
+- **Emergency Phone Book** (SL75) needs `com.siemens.mp.lcdui.OptionsMenu`, which FW89 now has,
+  and got the Motorola key set; SieFM got the Nokia set. A suite of the Siemens API and no other
+  maker's now gets the Siemens set (D73, [java-vendor-api.md](java-vendor-api.md)).
+- **Brick Challenge** (the owner's EL71) threw on exit: its menu runs its own `destroyApp` and
+  then `notifyDestroyed()`, and MIDP ran `destroyApp` again. A MIDlet that called
+  `notifyDestroyed()` gets no more `destroyApp`.
+- **NY Nights** (EL71) made its back buffer in a thread its `showNotify` started, and its first
+  `paint` came before it ("callback threw NullPointerException"). A thread `showNotify` starts
+  now gets up to 0.5 s to ask for its first repaint before the first paint.
+
+`test/java/stock.jar` (FW89's own) checks each of these in `java_test.py`.
+
+What still fails and why (not FW89's to fix, or not yet):
+
+- M3G: below.
+- Survival Dictionary's A31 build reads an array its loader thread has not made yet; it
+  depends on the new thread running before `startApp` goes on. The stock S68's own build was
+  not available. The SXG75 builds work, with the Nokia set they ask for (`keyPressed` compares
+  with -7).
+- Races in the apps that the slower VM widens, seen once each and not reproduced: Download
+  Assistant (a soft key before its screen is set up, `bc.a` bci 506), News2Mobile (a thread
+  reads an array its splash's skip has cleared; the thread ends, the app goes on) and the
+  owner's ChessMaster (a key during loading; two minutes of keys in the emulator did not
+  repeat it).
+
+## M3G (JSR-184): not there, the assessment
+
+**Who needs it.** Of the phones' own MIDlets, Super Stack Attack (S68, SL75) and Vijay Singh
+Pro Golf (SL75) end at start with `NoClassDefFoundError`; Download Assistant names the classes
+but has not reached them in a run. Over the corpus (5,332 distinct suites), 123 name M3G
+classes (2.3%; 70 titles: racing and golf games, pinball, JBenchmark 3D, a few viewers). They
+name all 30 classes of the API; the `Loader` (`.m3g` files) is in 104 of them, `Graphics3D`
+in 122. Eight suites name MascotCapsule instead (another API, not M3G).
+
+**The stock phones have it.** S68v52, S75v40 and EL71v45 each name all 30
+`javax/microedition/m3g` classes in their ROMized class lists, with the `M3G_*` object type
+names of the file format ([java-siemens-api.md](java-siemens-api.md)). Which engine they
+used is not known (no vendor string found).
+
+**What a minimal M3G would take** (estimates, not measured):
+
+- **Java side** (in `midp20.jar`, MIT): the 30 classes as the specification defines them:
+  the scene graph (`Object3D`, `Node`, `Group`, `World`, `Mesh`, `Sprite3D`, `Camera`,
+  `Light`), the appearance objects, `Transform` (4x4 float matrices; CLDC 1.1 has float),
+  animation (`KeyframeSequence`, `AnimationTrack`, `AnimationController`), `RayIntersection`
+  and the `Loader` for the `.m3g` format (sections may be zlib-compressed: FW89's inflater
+  reads them). Roughly 6,000-8,000 lines; 60-100 KiB of class files in the ROM jar.
+- **Native side** (in `services/java`, C, MIT): the per-vertex work (transform, lighting,
+  clipping) and the rasteriser: flat and Gouraud triangles, a 16-bit depth buffer,
+  perspective-correct textures (`Texture2D`: nearest and bilinear, wrap and clamp, the
+  blend modes), `CompositingMode` blending and alpha test, into the MIDP `Graphics` target.
+  Roughly 3,000-5,000 lines, 30-50 KiB of ARM code. Interpreting the scene graph walk in
+  Java is fine; the vertex and pixel work must be C, since the interpreter runs everything
+  else (HelloCLDC's 200,000 iterations take 440 ms).
+- **Memory:** a depth buffer of 46 KiB at 132x176 and 150 KiB at 240x320, plus the meshes and
+  textures of the game (a few hundred KiB, in the MIDlet's 6 MiB heap).
+- **Speed** (ARM926 at 104 MHz, the emulator is not a measure of it): a textured, depth-tested
+  pixel costs about 20-40 cycles in C, so filling the screen once takes about 0.5-1 M cycles
+  at 132x176 and 1.5-3 M at 240x320; a few hundred triangles at about 1-2 k cycles each add
+  0.5 M. That allows about 20-30 frames per second at 132x176 and 10-20 at 240x320 for the
+  small scenes these games draw, if the Java side stays out of the per-vertex loop.
+
+**Licences** (checked 2026-12-11; FW89's image is GPL-2.0-only through phoneME, D61):
+
+| Source | What | Licence | Usable |
+|---|---|---|---|
+| J2ME-Loader (`javax/microedition/m3g`, about 40 Java files) | an M3G in Java, for Android | Apache-2.0 | no: Apache-2.0 does not combine with GPL-2.0-only |
+| freej2me-plus | MascotCapsule, no M3G | GPL-3.0 | no |
+| KEmulator nnmod | M3G over OpenGL (LWJGL) and Swerve | none stated; partly decompiled code | no |
+| TinyGL (F. Bellard) | a software OpenGL 1.x subset: depth buffer, Gouraud, perspective-correct textures, about 40 KB of code | zlib-like | yes, as the rasteriser under FW89's own M3G |
+| PortableGL | a software OpenGL 3.x-like rasteriser, one C header | MIT | yes, as the rasteriser (larger than needed) |
+| the fplinux MascotME patches | MascotCapsule, not M3G | MIT | not for M3G |
+
+No permissively licensed M3G exists that fits. The choice is FW89's own M3G (MIT), written
+from the JSR-184 specification, with either its own rasteriser or TinyGL's. That is the
+owner's decision.
 
 ## Building and running
 

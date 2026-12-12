@@ -38,6 +38,7 @@ firmware or SDK: no class, no table, no picture.
 | `EffectManager.createPlayer(int)` → `EffectPlayer`, a `Player` with `setMaxPlayTime(int)` | Brick Challenge starts it through `Player.start` |
 | `lcdui.Command` constructors with a centre-key `char` | PhotoEditor |
 | `util.zip.ZipFile(String)`, `entries`, `getEntry`, `getInputStream`; `ZipEntry` | Download Assistant |
+| `OptionsMenu(String)`, an `XList` of type `IMPLICIT` | Emergency Phone Book (SL75, Softex Digital): `XList.append`, `setSelectedIndex`, `getSelectedIndex`, and its listener compares the command with `List.SELECT_COMMAND`, which MIDP sends only for an implicit list. The stock S68v52's ROM names `com/siemens/mp/lcdui/OptionsMenu` (file offset 0x698F46) |
 
 ## What FW89 does
 
@@ -47,12 +48,12 @@ firmware or SDK: no class, no table, no picture.
 | `.game` | `Light`, `Vibrator`, `Sound`, `Melody`, `MelodyComposer`, `ExtendedImage`, `GraphicObject`, `GraphicObjectManager`, `Sprite`, `TiledBackground` | the graphics are complete (1- and 2-bit images, sprites with frames and collision, the tiled background, the manager painting into an image); `Light.setLightOn` asks powerd to light the screen; vibration and sound do nothing (below) |
 | `.color_game` | `Layer`, `Sprite`, `TiledLayer`, `LayerManager`, `GameCanvas` | on MIDP 2.0's `javax.microedition.lcdui.game` |
 | `.ui` | `Image` | bitmaps (1-bit, transparent, 8-bit RRRGGGBB) and mirroring; no scaling (`createImageWithScaling` returns the image as it is) |
-| `.lcdui` | `Canvas`, `Command`, `Displayable`, `Form`, `Graphics`, `Image`, `KeyDispatcher`, `Menu`, `PleaseWait`, `XList`, `XListConfig`, `XListStateListener` | MIDP's screens with the Siemens extras: an `XList` tells its listener where the highlight moved, a `Form`'s dispatcher sees its keys first, `PleaseWait` draws its text; images from files (PNG only), pixels, crop and scale, BMP writing. Title-bar icons and texts, pop-up flags and centre-key icons are kept or ignored: FW89's screens have no place for them; `Menu.getMenuBackgroundImage` is null |
+| `.lcdui` | `Canvas`, `Command`, `Displayable`, `Form`, `Graphics`, `Image`, `KeyDispatcher`, `Menu`, `OptionsMenu`, `PleaseWait`, `XList`, `XListConfig`, `XListStateListener` | MIDP's screens with the Siemens extras: an `XList` tells its listener where the highlight moved, a `Form`'s dispatcher sees its keys first, `PleaseWait` draws its text; images from files (PNG only), pixels, crop and scale, BMP writing. Title-bar icons and texts, pop-up flags and centre-key icons are kept or ignored: FW89's screens have no place for them; `Menu.getMenuBackgroundImage` is null |
 | `.resource` | `Resource` | colours white, black, blue for 0, 1, 2; icons and special characters are 0 |
 | `.util` | `HelpSystem`, `zip.ZipFile`, `zip.ZipEntry`, `zip.ZipException` | no help dialog; zip files read whole through FW89's jar reader (stored and deflated) |
 | `.io` | `File`, `Connection`, `ConnectionListener`, `file.FileConnection`, `file.FileSystemRegistry` | `File` works (below); `Connection` (SMS/IrDA data) sends nothing: `NotAllowedException` |
 | `.gsm` | `Call`, `SMS`, `PhoneBook` | no call or SMS from Java: `NotAllowedException`; no missed-call list (null) |
-| `.media` | the pre-MMAPI copy: `Manager`, `Player`, `PlayerListener`, `Control`, `Controllable`, `TimeBase`, `MediaException`, `control.ToneControl`, `control.VolumeControl` | as `javax.microedition.media`: MIDI and tone sequences play ([java.md](java.md), "Sound"), other types are silent |
+| `.media` | the pre-MMAPI copy: `Manager`, `Player`, `PlayerListener`, `Control`, `Controllable`, `TimeBase`, `MediaException`, `control.ToneControl`, `control.VolumeControl` | as `javax.microedition.media`: MIDI and tone sequences play ([java.md](java.md), "Sound"), other types are silent; a player's volume and tone controls are MMAPI's `VolumeControl` and `ToneControl` too (Wappo 2 casts the Siemens player's control to MMAPI's) |
 | `.pim` | `PIM`, `PIMList`, `PIMItem`, `Contact`, `ContactList`, `PIMException` (JSR-75's shape) | no lists: `listPIMLists` is empty and `openPIMList` throws `PIMException`, as JSR-75 does for a list the phone lacks (Super Bomberman's "send to a friend") |
 | `.m55` | `Ledcontrol` | no LEDs on the EL71 and S75: nothing lights |
 | `.effect` | `EffectManager`, `EffectPlayer` | each effect lights the screen when started and ends at once (the effect numbers are not documented) |
@@ -110,7 +111,12 @@ Blog2Go compares them without a null check), and the Siemens folders
 `com.siemens.mp.systemfolder.pictures` (`.frames`, `.icons`), `.ringingtone`, `.videos`,
 `.misc`, `.java.games` and `.java.applications`, root-relative as the stock apps put
 `file:///` before them (`0:/Pictures/` and so on: the stock FFS's folders, FW89's /data on a
-RAM boot). The phone's identity (`com.siemens.IMEI`, `MCC`, `MNC`) stays null.
+RAM boot). `com.siemens.IMEI` is 15 digits, as on the stock phones
+([java-siemens-keys.md](java-siemens-keys.md)): telephony's test IMEI, 358900000000890,
+until FW89 reads the phone's own. Stock games parse it without a null check: Wappo 2 binds
+its saved settings to it, and with null its settings never loaded and its player list threw
+`NullPointerException` (the owner's EL71). Super Stack Attack and Download Assistant read it
+too. `com.siemens.MCC` and `MNC` stay null.
 
 ## What does nothing, and why
 
@@ -127,7 +133,10 @@ RAM boot). The phone's identity (`com.siemens.IMEI`, `MCC`, `MNC`) stays null.
   VM's ROM has the CLDC part only, and its package cannot come from a jar.
 - **M3G** (`javax.microedition.m3g`, JSR-184): not there. AMF Xtreme Bowling needs it, and
   Download Assistant names it in its constant pool; both end with `NoClassDefFoundError` when
-  they reach it.
+  they reach it. So do two of the phones' own games, Super Stack Attack (S68, SL75) and Vijay
+  Singh Pro Golf (SL75). The stock firmwares have it: S68v52, S75v40 and EL71v45 each name all
+  30 classes of the API (`javax/microedition/m3g/...` in their ROMized class lists, with the
+  `M3G_*` object type names). [java.md](java.md), "M3G", has the assessment.
 
 ## Tests
 

@@ -2011,6 +2011,14 @@ facts: [java-siemens-keys.md](java-siemens-keys.md).
   keys there ([java-siemens-keys.md](java-siemens-keys.md)). With the other sets it gets MIDP
   2.0's rule: the game keys are suppressed, but the soft keys never are. Before this, FW89
   suppressed every key, and Chess Master could not answer "Enable Sound?".
+- **The Siemens API alone decides before Nokia's and Motorola's codes** (*2026-12-11*): a
+  suite that names `com.siemens.mp` and no other maker's API gets the Siemens set even when
+  its code pushes -6 and -7 or -20 to -22. Such a suite was written for Siemens phones, which
+  gave it the Siemens codes; the stock S68's Survival Dictionary (Softex Digital) got the Nokia
+  set from its error codes -6 and -7 (owner's log), Emergency Phone Book the Motorola set
+  from layout offsets. A suite that names another maker's API too keeps the code rules.
+  Over the corpus this moves 137 of 5,332 suites; the ones with earlier results were rerun
+  ([java.md](java.md), "The phones' own MIDlets").
 - **Rejected:** sending several codes per key (games act twice); a fixed Nokia set (the
   hardware is Siemens and stock Siemens games would break); asking the user per game (a
   setting nobody knows how to answer, which the scan answers for nearly every suite).

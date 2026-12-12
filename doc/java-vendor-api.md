@@ -40,11 +40,14 @@ classes and looks for two things: the int constants the code pushes or switches 
 vendor packages its constant pools name. The rules are applied in order:
 
 1. The code compares with three of the four Siemens arrows (-59 to -62): **Siemens**.
-2. It compares with both Nokia soft keys (-6 and -7): **Nokia**.
-3. It compares with all three of Motorola's -20, -21 and -22: **Motorola**.
-4. Otherwise the API decides. The Siemens API gives Siemens. The Nokia, Sony Ericsson,
+2. The suite names the Siemens API and no other maker's: **Siemens**. It was written for
+   Siemens phones, which gave it their codes; a -6 and -7 or -20 to -22 in its code are
+   something else (Softex Digital's apps push -6 and -7 as error codes).
+3. It compares with both Nokia soft keys (-6 and -7): **Nokia**.
+4. It compares with all three of Motorola's -20, -21 and -22: **Motorola**.
+5. Otherwise the API decides. The Siemens API gives Siemens. The Nokia, Sony Ericsson,
    MascotCapsule and Samsung APIs give Nokia. Motorola's gives Motorola.
-5. With none of these, the phone's own set applies: **Siemens**.
+6. With none of these, the phone's own set applies: **Siemens**.
 
 The manifest or `.jad` attribute `FW89-Keys: siemens|nokia|motorola` overrides the choice.
 The console prints the chosen set (`MIDP: keys nokia`).
@@ -117,7 +120,7 @@ developer documentation.
 
 - **JSR-82 Bluetooth** (`javax.bluetooth`, 77 suites). FW89's phones have no Bluetooth.
   Such a suite fails at start with `NoClassDefFoundError`.
-- **M3G** (`javax.microedition.m3g`, about 127 suites) and **MascotCapsule** 3D. There is no
-  3D renderer.
+- **M3G** (`javax.microedition.m3g`, 123 suites, 70 titles) and **MascotCapsule** 3D. There
+  is no 3D renderer ([java.md](java.md), "M3G").
 - **`PushRegistry`** (24) and the missing `HttpConnection` members (39). They are in the VM's
   ROM packages (`javax.microedition.io`), which a jar cannot add to.
