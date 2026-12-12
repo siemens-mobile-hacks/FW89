@@ -17,6 +17,7 @@
 
 #include <bus/bus.h>
 #include <platform/display.h>
+#include <platform/gfxstats.h>
 #include <platform/input.h>
 #include <platform/lagtrace.h>
 #include <platform/power.h>
@@ -112,7 +113,29 @@ static void flush_done(int status, void *arg) {
 	sem_post(&flush_sem);
 }
 
+/* One refresh's counters for platform/gfxstats.h. */
+static struct {
+	uint32_t t0, wait, px;
+	unsigned areas;
+} refr;
+
+static void refr_event(lv_event_t *e) {
+	if (lv_event_get_code(e) == LV_EVENT_REFR_START) {
+		refr.t0 = GFX_NOW();
+		refr.wait = refr.px = 0;
+		refr.areas = 0;
+		return;
+	}
+	if (!refr.areas)
+		return;
+	uint32_t total = GFX_NOW() - refr.t0;
+	GFX_ADD_US(GFX_REFRESH, total, refr.px);
+	GFX_ADD_US(GFX_RENDER, total - refr.wait, refr.px);
+}
+
 static void flush_cb(lv_display_t *disp, const lv_area_t *a, uint8_t *px) {
+	refr.areas++;
+	refr.px += (uint32_t)lv_area_get_size(a);
 	flushing = true;
 	flush_last = lv_display_flush_is_last(disp);
 	if (LAG_MARKED(LAG_UPDATE)) {
@@ -126,8 +149,15 @@ static void flush_cb(lv_display_t *disp, const lv_area_t *a, uint8_t *px) {
 
 static void flush_wait_cb(lv_display_t *disp) {
 	(void)disp;
+	uint32_t t0 = GFX_NOW();
+	bool waited = flushing;
 	while (flushing)
 		sem_wait(&flush_sem);
+	if (waited) {
+		uint32_t us = GFX_NOW() - t0;
+		refr.wait += us;
+		GFX_ADD_US(GFX_FLUSH_WAIT, us, 0);
+	}
 	while (sem_trywait(&flush_sem) == 0)
 		;
 }
@@ -188,6 +218,8 @@ static int setup(void) {
 	lv_display_set_buffers(disp, buf1, buf2, sizeof(buf1), LV_DISPLAY_RENDER_MODE_PARTIAL);
 	lv_display_set_flush_cb(disp, flush_cb);
 	lv_display_set_flush_wait_cb(disp, flush_wait_cb);
+	lv_display_add_event_cb(disp, refr_event, LV_EVENT_REFR_START, NULL);
+	lv_display_add_event_cb(disp, refr_event, LV_EVENT_REFR_READY, NULL);
 
 	keys_fd = open("/dev/keys", O_RDONLY | O_NONBLOCK);
 	bus = bus_open(BUS_EP_UI, 0);

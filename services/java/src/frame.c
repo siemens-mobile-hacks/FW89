@@ -11,6 +11,7 @@
 #include <string.h>
 
 #include "platform/display.h"
+#include "platform/gfxstats.h"
 
 #include "java/java.h"
 
@@ -67,9 +68,11 @@ int java_frame_read(uint16_t *dst, int stride) {
 	if (ret == 0 && (!frame || number == 0))
 		ret = -ENOENT;
 	if (ret == 0) {
+		uint32_t t0 = GFX_NOW();
 		for (int y = 0; y < height; y++)
 			memcpy(dst + (size_t)y * stride, frame + (size_t)y * width,
 			        (size_t)width * sizeof(*dst));
+		GFX_ADD(GFX_JAVA_COPY, t0, (uint32_t)(width * height));
 	}
 	pthread_mutex_unlock(&lock);
 	return ret;
@@ -129,6 +132,7 @@ unsigned java_frame_write(const int *rgb, int offset, int scanlength, int x, int
 		int ww = win_w ? win_w : width, wh = win_w ? win_h : height;
 		int x0 = x < 0 ? 0 : x, y0 = y < 0 ? 0 : y;
 		int x1 = x + w > ww ? ww : x + w, y1 = y + h > wh ? wh : y + h;
+		uint32_t t0 = GFX_NOW();
 		for (int yy = y0; yy < y1; yy++) {
 			const int *src = rgb + offset + (yy - y) * scanlength + x0 - x;
 			uint16_t *dst = frame + (size_t)(yy + win_y) * width + x0 + win_x;
@@ -137,6 +141,8 @@ unsigned java_frame_write(const int *rgb, int offset, int scanlength, int x, int
 				*dst++ = (uint16_t)((p >> 8 & 0xf800) | (p >> 5 & 0x7e0) | (p >> 3 & 0x1f));
 			}
 		}
+		if (x1 > x0 && y1 > y0)
+			GFX_ADD(GFX_JAVA_CONV, t0, (uint32_t)((x1 - x0) * (y1 - y0)));
 		ret = ++number;
 	}
 	pthread_mutex_unlock(&lock);

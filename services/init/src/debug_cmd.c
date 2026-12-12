@@ -15,6 +15,7 @@
 #endif
 #ifdef FW89_TELEPHONY
 #include <platform/board.h>
+#include <platform/gfxstats.h>
 #include <platform/pmic.h>
 #include <platform/sim.h>
 #include <telephony/telephony.h>
@@ -395,6 +396,34 @@ static int board_cmd(int argc, char *argv[]) {
 	return 0;
 }
 
+#ifdef FW89_DEBUG
+/* "gfx-stats [reset]": the graphics path's counters since the last reset (platform/gfxstats.h). */
+static int gfx_stats_cmd(int argc, char *argv[]) {
+	if (argc > 1 && !strcmp(argv[1], "reset")) {
+		gfx_stats_reset();
+		printf("gfx-stats: reset\n");
+		return 0;
+	}
+	gfx_stats_print();
+	return 0;
+}
+
+/* "gfx-proto [NAME on|off]": the spike's prototype switches (doc/spikes/S-display-path.md). */
+static int gfx_proto_cmd(int argc, char *argv[]) {
+	if (argc == 3 && (!strcmp(argv[2], "on") || !strcmp(argv[2], "off")) &&
+	        gfx_proto_set(argv[1], !strcmp(argv[2], "on")) < 0) {
+		printf("gfx-proto: FAIL unknown %s\n", argv[1]);
+		return -1;
+	}
+	if (argc != 1 && argc != 3) {
+		printf("gfx-proto: FAIL usage: gfx-proto [dma2d|direct|area|argb on|off]\n");
+		return -1;
+	}
+	gfx_proto_print();
+	return 0;
+}
+#endif
+
 /* screen: the command draws or reads keys itself, so the UI stops drawing and taking keys
    first (until "fw89 ui-resume"). */
 static const struct {
@@ -403,6 +432,10 @@ static const struct {
 	bool screen;
 } commands[] = {
         {"display-test", display_test, true},
+#ifdef FW89_DEBUG
+        {"gfx-stats", gfx_stats_cmd, false},
+        {"gfx-proto", gfx_proto_cmd, false},
+#endif
         {"backlight-stress", backlight_stress_cmd, false},
         {"key-log", key_log, true},
         {"fs", fs_cmd, false},

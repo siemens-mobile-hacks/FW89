@@ -7,7 +7,9 @@
 #include <hal/dif.h>
 #include <hal/light.h>
 #include <hal/os.h>
+#include <platform/blit.h>
 #include <platform/display.h>
+#include <platform/gfxstats.h>
 
 #include "panel.h"
 
@@ -32,6 +34,7 @@ static struct {
 	unsigned int backlight;
 	uint64_t start_us;
 	uint32_t last_us;
+	uint32_t stat_t0, stat_px;
 	display_done_fn done;
 	void *arg;
 	hal_sem_t sem;
@@ -119,6 +122,8 @@ int display_init(void) {
 	}
 	if ((ret = clear()) < 0)
 		return ret;
+	if (blit_init() < 0)
+		hal_log(HAL_LOG_WARN, "display: no DMA channel for blits");
 	st.ready = true;
 	hal_log(HAL_LOG_INFO, "display: %s %ux%u", PANEL->name, PANEL->width, PANEL->height);
 	return 0;
@@ -137,11 +142,12 @@ void display_get_info(struct display_info *info) {
 static void flush_done(int status, void *arg) {
 	(void)arg;
 	st.last_us = (uint32_t)(hal_time_us() - st.start_us);
+	gfx_stat_add(GFX_DIF, gfx_now() - st.stat_t0, st.stat_px);
 	st.done(status, st.arg);
 }
 
-int display_flush_async(
-        int x1, int y1, int x2, int y2, const uint16_t *px, display_done_fn done, void *arg) {
+static int flush_start(int x1, int y1, int x2, int y2, const void *px, bool argb,
+        display_done_fn done, void *arg) {
 	if (!st.ready)
 		return -ENODEV;
 	if (x1 < 0 || y1 < 0 || x2 >= PANEL->width || y2 >= PANEL->height || x1 > x2 || y1 > y2 ||
@@ -151,6 +157,8 @@ int display_flush_async(
 		return -EBUSY;
 
 	size_t n = (size_t)(x2 - x1 + 1) * (size_t)(y2 - y1 + 1);
+	st.stat_t0 = gfx_now();
+	st.stat_px = (uint32_t)n;
 	int ret = PANEL->set_window(
 	        (unsigned int)x1, (unsigned int)y1, (unsigned int)x2, (unsigned int)y2);
 	if (ret < 0)
@@ -158,7 +166,20 @@ int display_flush_async(
 	st.done = done;
 	st.arg = arg;
 	st.start_us = hal_time_us();
+	/* Every panel's write is the plain DIF pixel transfer (panel_write_pixels). */
+	if (argb)
+		return hal_dif_write_argb_async(px, n, flush_done, NULL);
 	return PANEL->write(px, n, flush_done, NULL);
+}
+
+int display_flush_async(
+        int x1, int y1, int x2, int y2, const uint16_t *px, display_done_fn done, void *arg) {
+	return flush_start(x1, y1, x2, y2, px, false, done, arg);
+}
+
+int display_flush_argb_async(
+        int x1, int y1, int x2, int y2, const uint32_t *px, display_done_fn done, void *arg) {
+	return flush_start(x1, y1, x2, y2, px, true, done, arg);
 }
 
 static void blocking_done(int status, void *arg) {
@@ -173,6 +194,16 @@ int display_flush(int x1, int y1, int x2, int y2, const uint16_t *px) {
 	if (ret < 0)
 		return ret;
 	/* hal_dif gives up on a stuck transfer itself only in its blocking call. */
+	if (!hal_sem_timedwait(&st.sem, FLUSH_TIMEOUT_MS))
+		return -ETIMEDOUT;
+	return st.status;
+}
+
+int display_flush_argb(int x1, int y1, int x2, int y2, const uint32_t *px) {
+	int ret = display_flush_argb_async(x1, y1, x2, y2, px, blocking_done, NULL);
+
+	if (ret < 0)
+		return ret;
 	if (!hal_sem_timedwait(&st.sem, FLUSH_TIMEOUT_MS))
 		return -ETIMEDOUT;
 	return st.status;

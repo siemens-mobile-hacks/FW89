@@ -57,7 +57,14 @@
 #define LV_USE_DRAW_SW_COMPLEX_GRADIENTS 0
 #define LV_DRAW_SW_SHADOW_CACHE_SIZE 0
 #define LV_DRAW_SW_CIRCLE_CACHE_SIZE 4
+/* The phones' blend hooks (fw89_blend.h): timed opaque RGB565 copies, by DMA in the spike's
+   "dma2d" prototype. The host renders with LVGL's own. */
+#ifdef FW89_HOST
 #define LV_USE_DRAW_SW_ASM        LV_DRAW_SW_ASM_NONE
+#else
+#define LV_USE_DRAW_SW_ASM            LV_DRAW_SW_ASM_CUSTOM
+#define LV_DRAW_SW_ASM_CUSTOM_INCLUDE "fw89_blend.h"
+#endif
 
 /* Objects and features */
 #define LV_OBJ_STYLE_CACHE        1

@@ -40,6 +40,10 @@
 #include <stdio.h>
 
 #include <platform/cpu.h>
+#include <platform/gfxstats.h>
+#else
+#define GFX_NOW()                  0u
+#define GFX_ADD(stage, t0, pixels) ((void)(t0))
 #endif
 #include "scale.h"
 
@@ -965,7 +969,9 @@ static void show(struct video *v, const AVFrame *f, uint32_t ms) {
 			return;
 		v->back_gen = gen;
 	}
+	uint32_t t0 = GFX_NOW();
 	vscale_run(&v->map, &s, v->back.px, w);
+	GFX_ADD(GFX_VIDEO_CONV, t0, (uint32_t)(w * h));
 	if (v->cfg.on_frame)
 		v->cfg.on_frame(v->cfg.on_frame_ctx, v->back.px, w, h, ms);
 	pthread_mutex_lock(&v->mu);
@@ -1874,9 +1880,11 @@ int video_frame(struct video *v, uint16_t *dst, int stride, uint32_t *seq) {
 
 	pthread_mutex_lock(&v->mu);
 	if (v->ready.px && v->seq != *seq && v->ready.w == v->view_w && v->ready.h == v->view_h) {
+		uint32_t t0 = GFX_NOW();
 		for (int y = 0; y < v->ready.h; y++)
 			memcpy(dst + (size_t)y * stride, v->ready.px + (size_t)y * v->ready.w,
 			        (size_t)v->ready.w * 2);
+		GFX_ADD(GFX_VIDEO_COPY, t0, (uint32_t)(v->ready.w * v->ready.h));
 		*seq = v->seq;
 		r = 1;
 	}
