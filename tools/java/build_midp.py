@@ -228,16 +228,23 @@ def build(a, out):
         res.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(classes / FONT_NAME.format(px).lstrip('/'), res)
     jar = out / JAR
-    jar.unlink(missing_ok=True)
+    new = out / (JAR + '.new')
     # Stored, not deflated: the jar is small and the VM reads it from /data. Every entry
     # has the same date, so that two builds give the same bytes (--check).
     # The VM loads no class of these packages from a jar (its ROM's are the ones used): those
     # sources are for javac and the host tests only.
-    with zipfile.ZipFile(jar, 'w', zipfile.ZIP_STORED) as z:
+    with zipfile.ZipFile(new, 'w', zipfile.ZIP_STORED) as z:
         for p in sorted(verified.rglob('*')):
             if p.is_file() and p.parent.relative_to(verified).as_posix() not in ROM_ONLY:
                 z.writestr(zipfile.ZipInfo(p.relative_to(verified).as_posix(), FIXED_DATE),
                            p.read_bytes())
+    # Other images' builds read the jar while this one runs (fw89.py locks only this script):
+    # they must see the old jar or the new one whole, and an unchanged jar keeps its date so
+    # that no image is rebuilt for it.
+    if jar.exists() and jar.read_bytes() == new.read_bytes():
+        new.unlink()
+    else:
+        os.replace(new, jar)
     size = jar.stat().st_size
     print(f'build_midp: {len(names)} classes, {size // 1024} KiB -> {jar}')
     return jar
