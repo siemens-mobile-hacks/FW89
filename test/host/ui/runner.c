@@ -41,6 +41,8 @@
  *   cpu PCT LEVEL        from now on the CPU (platform/cpu.h's counters, for the status bar's CPU
  *                        widget) runs PCT % of the time at the cap (Settings > Processor) and
  *                        waits the rest at LEVEL (6.5, 52, 104 or 208 MHz)
+ *   imei DIGITS|unknown  the IMEI platform/imei.h gives from now on (at first the emulator's
+ *                        default test one, 490154203237518)
  * The screen is written to OUT/<P>NAME.png either way. Exit status 1 on any mismatch.
  * Every SDK function is linked in through the API table (sdk/fw89_api_table.h).
  */
@@ -55,6 +57,7 @@
 #include <unistd.h>
 
 #include <platform/cpu.h>
+#include <platform/imei.h>
 #include <platform/display.h>
 #include <platform/rtc.h>
 
@@ -105,6 +108,14 @@ void cpu_stats_snapshot(struct cpu_snapshot *out) {
 	fake_cpu.s.now_us = now;
 	fake_cpu.s.max = (uint8_t)fake_cpu_max;
 	*out = fake_cpu.s;
+}
+
+/* The IMEI (platform/imei.h): the emulator's default test one, or the walk's "imei" line's. */
+static char fake_imei[PLATFORM_IMEI_DIGITS + 1] = "490154203237518";
+
+enum platform_imei_status platform_imei(char out[16]) {
+	strcpy(out, fake_imei);
+	return fake_imei[0] ? PLATFORM_IMEI_OK : PLATFORM_IMEI_BLANK;
 }
 
 /* The panel (platform/display.h), for javad's frame buffer: the runner's screen. */
@@ -609,6 +620,13 @@ int main(int argc, char *argv[]) {
 				fail(walk, lineno, "bad powerd line");
 			}
 			advance(100);
+		} else if (!strcmp(av[0], "imei") && ac == 2) {
+			if (!strcmp(av[1], "unknown"))
+				fake_imei[0] = '\0';
+			else if (strlen(av[1]) == PLATFORM_IMEI_DIGITS)
+				strcpy(fake_imei, av[1]);
+			else
+				fail(walk, lineno, "imei <15 digits>|unknown");
 		} else if (!strcmp(av[0], "cpu") && ac == 3) {
 			static const char *const levels[CPU_LEVELS] = {"6.5", "52", "104", "208"};
 			struct cpu_snapshot now;

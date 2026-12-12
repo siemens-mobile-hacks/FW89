@@ -5,6 +5,7 @@
  * dialled, alerting, incoming, active or just ended. The stack's word comes from
  * services/telephony through the SDK (ui_call_state); the requests go back the same way
  * (fw89_telephony_*). The time of a call is counted here, from the event that said "active".
+ * Typing *#06# in the dialler opens About (the IMEI) instead.
  */
 #include <errno.h>
 #include <stdio.h>
@@ -21,6 +22,8 @@ bool ui_call_shown, ui_dial_shown;
 /* A dialled call the stack has not reported by then has failed: the screen goes back to the
  * dialler instead of saying "Dialling" forever (with layer 1 down nothing would ever end it). */
 #define CALL_CONFIRM_MS 10000
+/* The GSM code that shows the IMEI (3GPP TS 22.030); it opens About as soon as it is typed. */
+#define DIAL_CODE_IMEI "*#06#"
 
 static fw89_screen *call_s, *dial_s;
 static char dial_number[FW89_NUMBER_MAX + 1];
@@ -312,6 +315,13 @@ static bool dial_key(fw89_screen *s, const struct fw89_key *k) {
 	    n < sizeof(dial_number) - 1) {
 		dial_number[n] = d >= 0 ? (char)('0' + d) : k->code == FW89_KC_STAR ? '*' : '#';
 		dial_number[n + 1] = '\0';
+		if (!strcmp(dial_number, DIAL_CODE_IMEI)) {
+			/* Typed, not dialled: About, which shows the IMEI; the code is dropped. */
+			dial_forget();
+			if (fw89_app_start("about", NULL) != 0)
+				ui_show_front();
+			return true;
+		}
 		ui_rebuild_all();
 		dial_refresh();
 		return true;

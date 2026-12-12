@@ -34,6 +34,11 @@ register, the two unlock cycles only as AA, 55, 90 in a row without a branch or 
 autoselect), no other store, no call, no branch out of the routine and no other instruction than
 the probe needs. Any program, erase, lock or configuration command in it, or anything the check
 can't prove to be one of these, fails.
+
+And one more: hal_boot_flash_otp (hal/src/boot/flash_otp.S), the IMEI's OTP read that D38's
+amendment of 2026-12-11 (the IMEI) allows, checked the same way with its own commands: CFI Query
+(0x98) and Read Array (0xFF) on an Intel/ST die; on an AMD die the unlock cycles only as AA, 55,
+88 (Secured Silicon entry) or AA, 55, 90, 00 (its exit), and 0x88, 0x90 and 0x00 nowhere else.
 """
 
 import re
@@ -84,6 +89,14 @@ ID_COMMANDS = {0x98: 'CFI Query', 0x90: 'Read Identifier or AMD Autoselect',
                0xFF: 'Read Array', 0xAA: 'AMD unlock', 0x55: 'AMD unlock', 0xF0: 'AMD Reset'}
 # The AMD unlock cycles, allowed only as the start of AA, 55, 90 (autoselect).
 UNLOCK_SEQUENCE = (0xAA, 0x55, 0x90)
+# The IMEI's OTP read (D38, amended 2026-12-11, the IMEI): its commands and sequences, and the
+# commands it may send only inside one of them.
+OTP_READ = 'hal_boot_flash_otp'
+OTP_COMMANDS = {0x98: 'CFI Query', 0xFF: 'Read Array', 0xAA: 'AMD unlock', 0x55: 'AMD unlock',
+                0x88: 'AMD Secured Silicon entry', 0x90: 'AMD Secured Silicon exit',
+                0x00: 'AMD Secured Silicon exit'}
+OTP_SEQUENCES = ((0xAA, 0x55, 0x88), (0xAA, 0x55, 0x90, 0x00))
+OTP_SEQUENCE_ONLY = frozenset({0x88, 0x90, 0x00})
 # Named in the errors: the Intel/ST and AMD commands that change the flash or its configuration.
 FORBIDDEN_COMMANDS = {
     0x01: 'lock confirm', 0x03: 'read configuration confirm', 0x10: 'word program',
@@ -135,14 +148,19 @@ def immediate(text):
     return int(m.group(1), 0) if m else None
 
 
-def command_name(value):
-    if value in ID_COMMANDS:
-        return f'0x{value:02X} ({ID_COMMANDS[value]})'
+def command_name(value, allowed=None):
+    allowed = ID_COMMANDS if allowed is None else allowed
+    if value in allowed:
+        return f'0x{value:02X} ({allowed[value]})'
     return f'0x{value:02X} ({FORBIDDEN_COMMANDS.get(value, "not an ID command")})'
 
 
-def check_probe(text, name=ID_PROBE):
-    """Errors in the probe routine's objdump disassembly, and the commands it sends."""
+def check_probe(text, name=ID_PROBE, allowed=None, sequences=(UNLOCK_SEQUENCE,),
+                sequence_only=frozenset()):
+    """Errors in the probe routine's objdump disassembly, and the commands it sends: only the
+    allowed commands (ID_COMMANDS by default), AMD's unlock cycles only as one of sequences, and
+    the sequence_only commands only inside one."""
+    allowed = ID_COMMANDS if allowed is None else allowed
     insns = []
     for line in text.splitlines():
         m = INSN.match(line)
@@ -176,34 +194,53 @@ def check_probe(text, name=ID_PROBE):
             if (prev_parsed is None or prev_parsed[0] != 'mov' or prev[2][0] != ops[0]
                     or prev_parsed[1] not in ('', cond) or value is None):
                 errors.append(f'{where}: stores a value not set by the mov before it')
-            elif value not in ID_COMMANDS:
-                errors.append(f'{where}: command {command_name(value)}')
+            elif value not in allowed:
+                errors.append(f'{where}: command {command_name(value, allowed)}')
             else:
                 commands.add(value)
                 stores.append((i, value, cond))
-    errors += check_unlocks(insns, stores, start, name)
+    errors += check_unlocks(insns, stores, start, name, sequences, sequence_only)
     return errors, commands
 
 
-def check_unlocks(insns, stores, start, name):
-    """AMD's unlock cycles only as AA, 55, 90: three stores in a row, unconditional, with no branch
-    between the first and the last."""
-    errors = []
+def check_unlocks(insns, stores, start, name, sequences=(UNLOCK_SEQUENCE,),
+                  sequence_only=frozenset()):
+    """AMD's unlock cycles only as one of sequences (AA, 55, 90 for the ID probe): stores in a row,
+    unconditional, with no branch between the first and the last; the sequence_only commands
+    nowhere but inside such a run."""
+    errors, covered = [], set()
+    ends = ' or '.join(', '.join(f'0x{v:02X}' for v in seq[2:]) for seq in sequences)
     for n, (i, value, cond) in enumerate(stores):
         where = f'{name}+0x{insns[i][0] - start:x}'
         if value == UNLOCK_SEQUENCE[1] and (n == 0 or stores[n - 1][1] != UNLOCK_SEQUENCE[0]):
             errors.append(f'{where}: 0x55 not right after 0xAA')
         if value != UNLOCK_SEQUENCE[0]:
             continue
-        run = stores[n:n + 3]
-        if [v for _, v, _ in run] != list(UNLOCK_SEQUENCE) or any(c for _, _, c in run):
-            errors.append(f'{where}: the unlock cycles lead to something but an unconditional 0x90')
+        run = None
+        for seq in sorted(sequences, key=len, reverse=True):
+            cand = stores[n:n + len(seq)]
+            if [v for _, v, _ in cand] == list(seq) and not any(c for _, _, c in cand):
+                run = cand
+                break
+        if run is None:
+            errors.append(f'{where}: the unlock cycles lead to something but an unconditional '
+                          f'{ends}')
             continue
+        covered.update(range(n, n + len(run)))
         jumps = [insns[k] for k in range(i, run[-1][0])
                  if (split_mnemonic(insns[k][1]) or ('',))[0] in ('b', 'bx')]
         if jumps:
-            errors.append(f'{where}: a branch between the unlock cycles and 0x90')
+            errors.append(f'{where}: a branch between the unlock cycles and {ends}')
+    for n, (i, value, _) in enumerate(stores):
+        if value in sequence_only and n not in covered:
+            errors.append(f'{name}+0x{insns[i][0] - start:x}: 0x{value:02X} outside its '
+                          f'sequence ({ends})')
     return errors
+
+
+def check_otp(text):
+    """check_probe for the IMEI's OTP read."""
+    return check_probe(text, OTP_READ, OTP_COMMANDS, OTP_SEQUENCES, OTP_SEQUENCE_ONLY)
 
 
 FUNCTION = re.compile(r'^([0-9a-f]+) <([^>]+)>:$')
@@ -359,6 +396,8 @@ def check(elf):
         errors += check_ebu_users()
     if ID_PROBE in names:
         errors += check_probe(disassemble(elf))[0]
+    if OTP_READ in names:
+        errors += check_otp(disassemble(elf, OTP_READ))[0]
     return errors
 
 
@@ -376,6 +415,10 @@ def main():
     if ID_PROBE in names:
         sent = sorted(check_probe(disassemble(elf))[1])
         probe = f'; {ID_PROBE} sends only {", ".join(command_name(c) for c in sent)}'
+    if OTP_READ in names:
+        sent = sorted(check_otp(disassemble(elf, OTP_READ))[1])
+        probe += (f'; {OTP_READ} only '
+                  f'{", ".join(command_name(c, OTP_COMMANDS) for c in sent)}')
     what = (f'every flash write through {GUARD[0]}, checked by {GUARD[1]}' if GUARD[0] in names
             else 'no flash write or erase code')
     if AMD_GUARD in names:

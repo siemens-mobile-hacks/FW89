@@ -20,8 +20,9 @@
  * the bsp's hardware-validated flasher89 does after the same clock switch, and the flash is mapped
  * write-protected with the stock's asynchronous timing, CS4 as CS0's alias for the NOR driver's
  * commands to the stock FFS volumes (D38 amended 2026-12-11). Here, the only flash commands are
- * the read-only ID probe's (flash_id.S, D38 amended 2026-12-10); no burst mode, so no read
- * configuration register write.
+ * the read-only ID probe's (flash_id.S, D38 amended 2026-12-10) and CS0's OTP read for the IMEI
+ * (D38 amended 2026-12-11, the IMEI); no burst mode, so no read configuration register write.
+ * Flash images read CS0's ID and OTP too, in step 2a.
  */
 #include <stdbool.h>
 #include <stdint.h>
@@ -101,6 +102,41 @@
 #define ENABLE EBU_ADDRSEL_REGENAB
 #define WP     EBU_BUSCON_WRITE
 
+/* hal_boot_flash_id()'s answer (flash_id.S). */
+#define ID_ANSWERED 0x80000000u
+#define ID_AMD      0x40000000u /* command set 0x0002; bits 0-15 the third device word */
+#define CMDSET_AMD  0x0002u
+#define PSR_IRQ_FIQ 0xC0u
+
+/* Set before .bss is cleared, so it lives in SRAM. */
+static struct hal_boot_otp boot_otp HAL_SRAM_NOINIT;
+
+const struct hal_boot_otp *hal_boot_otp(void) {
+	return &boot_otp;
+}
+
+/*
+ * The IMEI's OTP bytes of CS0's die (doc/hw/imei.md fact 13), after its ID probe gave answer:
+ * through base, mapped writable by the caller, from SRAM with IRQ and FIQ masked and nothing
+ * else reading the flash.
+ */
+static HAL_RAMFUNC void read_otp(uint32_t base, uint64_t answer) {
+	uint32_t cfi = (uint32_t)answer;
+	uint16_t cmdset = cfi & ID_AMD ? CMDSET_AMD : (uint16_t)cfi;
+	bool intel = cmdset == 0x0001u || cmdset == 0x0003u || cmdset == 0x0200u;
+
+	boot_otp.source = HAL_BOOT_OTP_NOT_READ;
+	boot_otp.cmdset = cfi & ID_ANSWERED ? cmdset : 0;
+	for (unsigned i = 0; i < sizeof(boot_otp.bytes); i++)
+		boot_otp.bytes[i] = 0xFF;
+	if (!(cfi & ID_ANSWERED) || (!intel && cmdset != CMDSET_AMD))
+		return;
+	uint64_t v = hal_boot_flash_otp(base, cmdset == CMDSET_AMD);
+	for (unsigned i = 0; i < sizeof(boot_otp.bytes); i++)
+		boot_otp.bytes[i] = (uint8_t)(v >> (8 * i));
+	boot_otp.source = cmdset == CMDSET_AMD ? HAL_BOOT_OTP_AMD : HAL_BOOT_OTP_INTEL;
+}
+
 #ifndef FW89_RAMBOOT
 /* Fact 5. */
 static HAL_ALWAYS_INLINE void sdram_set_mode(void) {
@@ -153,6 +189,12 @@ HAL_RAMFUNC void hal_boot_ebu(void) {
 	EBU_BUSAP(4) = SLOW_BUSAP;
 	EBU_ADDRSEL(4) = BOOT_WINDOW | ENABLE;
 	EBU_ADDRSEL(0) = BOOT_WINDOW;
+
+	/* 2a. CS0's ID and its IMEI's OTP bytes through CS4, writable for the moment (doc/hw/imei.md
+	 * fact 13). hal_boot_early() runs with IRQ and FIQ masked; nothing fetches from the flash. */
+	EBU_BUSCON(4) = SLOW_BUSCON & ~WP;
+	read_otp(BOOT_WINDOW & 0xFFFFF000u, hal_boot_flash_id(BOOT_WINDOW & 0xFFFFF000u));
+	EBU_BUSCON(4) = SLOW_BUSCON;
 
 	/* 3. SDRAM on CS1 (CS5 is a second view, left disabled). */
 	EBU_BUSCON(1) = SDRAM_BUSCON_INIT;
@@ -237,10 +279,6 @@ const struct hal_boot_flash_probe *hal_boot_flash_probe(void) {
 #define PROBE_CS0_BASE 0xA0000000u
 #define PROBE_CS2_BASE 0x90000000u
 #define PROBE_WINDOW   0x00000010u /* 64 MiB */
-#define ID_ANSWERED    0x80000000u
-#define ID_AMD         0x40000000u /* command set 0x0002; bits 0-15 the third device word */
-#define CMDSET_AMD     0x0002u
-#define PSR_IRQ_FIQ    0xC0u
 
 static HAL_RAMFUNC void read_id(struct hal_boot_flash_id *out, unsigned alias, uint32_t base) {
 	uint32_t cpsr;
@@ -252,6 +290,8 @@ static HAL_RAMFUNC void read_id(struct hal_boot_flash_id *out, unsigned alias, u
 	__asm__ volatile("msr cpsr_c, %0" : : "r"(cpsr | PSR_IRQ_FIQ) : "memory");
 	EBU_BUSCON(alias) = SLOW_BUSCON & ~WP;
 	uint64_t answer = hal_boot_flash_id(base);
+	if (base == PROBE_CS0_BASE)
+		read_otp(base, answer);
 	EBU_BUSCON(alias) = SLOW_BUSCON;
 	__asm__ volatile("msr cpsr_c, %0" : : "r"(cpsr) : "memory");
 	EBU_ADDRSEL(alias) = 0;

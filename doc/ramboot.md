@@ -282,7 +282,10 @@ command set and size, or `none` without a CFI answer; an AMD die adds its second
 cs2 none`, S75 `cs0 0089:880d cfi 0001 32 MiB, cs2 0089:881c cfi 0001 32 MiB`, and with
 `--device siemens-s75+spansion` (`tools/emu/emu.py`, the owner's dies) `cs0 0001:227e:2230 cfi
 0002 32 MiB, cs2 0001:227e:2230 cfi 0002 32 MiB`; the emulator's chips answer both modes, and
-`test/emu/ramboot_test.py` checks the line against them.
+`test/emu/ramboot_test.py` checks the line against them. Right after the probe, CS0's IMEI is read
+from its OTP (D38 amended 2026-12-11, the IMEI; [hw/imei.md](hw/imei.md)), and a third line
+follows: `imei: <15 digits> (otp pr1, cfi 0200)` (`otp secsi` on an AMD die), or `imei: unknown
+(<why>; ...)`.
 
 ## PMIC allow-list
 

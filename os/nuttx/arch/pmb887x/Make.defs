@@ -30,7 +30,7 @@ VPATH += $(FW89_SRC)/platform/display $(FW89_SRC)/platform/input $(FW89_SRC)/pla
 VPATH += $(FW89_SRC)/platform/dsp $(FW89_SRC)/platform/pmic $(FW89_SRC)/platform/sd
 VPATH += $(FW89_SRC)/platform/accessory
 VPATH += $(FW89_SRC)/platform/power $(FW89_SRC)/platform/rtc $(FW89_SRC)/platform/watchdog
-VPATH += $(FW89_SRC)/platform/cpu
+VPATH += $(FW89_SRC)/platform/cpu $(FW89_SRC)/platform/imei
 VPATH += $(FW89_SRC)/gen
 VPATH += $(FW89_SRC)/os/nuttx/adapters
 
@@ -57,8 +57,9 @@ CHIP_CSRCS += pmic_allow.c
 # The image's page CRCs, checked at start (doc/ramboot.md "Image check").
 HAL_CSRCS += imgcheck.c imgcheck_core.c
 CHIP_CSRCS += imgcheck.c imgcheck_core.c
-CHIP_ASRCS += flash_id.S
 endif
+# The boot's read-only flash commands: the ID probe and the IMEI's OTP read (every image).
+CHIP_ASRCS += flash_id.S flash_otp.S
 CHIP_CSRCS += flashmap.c
 CHIP_CSRCS += cfi.c cfi_amd.c cfi_bus.c
 CFI_OBJS = cfi$(OBJEXT) cfi_amd$(OBJEXT) cfi_bus$(OBJEXT)
@@ -71,6 +72,8 @@ CHIP_CSRCS += manager.c pcm.c midi.c flac.c stream.c sha256.c personality.c rout
 CHIP_CSRCS += power.c battery.c eelite.c rtc_time.c watchdog.c pmic_info.c charger.c audit.c
 CHIP_CSRCS += charger_eval.c
 CHIP_CSRCS += cpu.c cpu_policy.c
+# The IMEI from the boot's OTP read (platform/imei.h).
+CHIP_CSRCS += imei.c imei_decode.c
 
 # GSM layer 1 (platform/gsm-l1): telephony builds only, so the default images don't change.
 ifeq ($(CONFIG_FW89_GSM_L1),y)

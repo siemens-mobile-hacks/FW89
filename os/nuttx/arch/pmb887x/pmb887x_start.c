@@ -14,6 +14,7 @@
 #include <board.h>
 #include <hal/boot.h>
 #include <hal/usart.h>
+#include <platform/imei.h>
 
 #include "arm.h"
 #include "arm_internal.h"
@@ -137,6 +138,10 @@ static void banner(uint32_t boot_flags) {
 	put_flash_id(", cs2", &f->id[1]);
 	pmb887x_lowputs("\n");
 #endif
+	char imei[96];
+	platform_imei_line(imei, sizeof(imei));
+	pmb887x_lowputs(imei);
+	pmb887x_lowputs("\n");
 	if (boot_flags & HAL_BOOT_SCU_WDT_ON)
 		pmb887x_lowputs("WARN scu watchdog still on\n");
 }

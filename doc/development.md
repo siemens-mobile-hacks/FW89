@@ -420,7 +420,11 @@ $E stop emu-el71
   `--siemens-esn`/`--siemens-imei`. Tools that build a flash from a base run
   `emu.py esn BASE --device D --out <flash>.esn` (or call `emu.ensure_esn`), because the emulator
   can't identify a flash whose firmware slot was replaced and ignores a sidecar next to it
-  ([research/emulator-audit.md](research/emulator-audit.md#esn)).
+  ([research/emulator-audit.md](research/emulator-audit.md#esn)). FW89 doesn't need a sidecar:
+  without one the emulator's OTP holds its default test identity (IMEI 490154203237518, ESN
+  12345678), which FW89 reads as its IMEI. `emu.py start --siemens-imei I --siemens-esn E` gives
+  the OTP those instead and ignores any sidecar; the tests that show the IMEI (settings,
+  imei) pass test values that way, so no phone's own IMEI reaches a screenshot or golden.
 
 
 **Interactive serial console** (for example NSH), in a real terminal:
@@ -845,7 +849,9 @@ python3 tools/fw89.py run --board el71 --debug --seconds 45   # registers on the
   as soon as the layer 1 finds a cell; radio tests on real phones follow
   [telephony-plan.md](telephony-plan.md) (the owner, a shielded or licensed setup), and
   `no location-updating` in the configuration keeps the stack to receiving. The IMEI in the
-  default is a test one (the phone's own is not read yet).
+  configuration is the phone's own, read from its flash's OTP at boot ([hw/imei.md](hw/imei.md));
+  when that is unknown (the console says `telephony: imei unknown (<why>), ...`) it is the test
+  IMEI 358900000000890. A configuration an older FW89 wrote with that test IMEI gets the phone's.
   **GPRS:** after the location update the app attaches and activates its PDP context
   (`Attach success`, `Rx SM Activate PDP Context Accept`), all on the serving cell's packet
   timeslot: the PDCH layer 1 (`platform/gsm-l1/l1_pdch.c`,

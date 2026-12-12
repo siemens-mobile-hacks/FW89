@@ -1,0 +1,52 @@
+# SPDX-License-Identifier: MIT
+#
+# *#06# (doc/ui/README.md, "Calls" and "About"): typed in the dialler it opens About, which shows
+# the IMEI, and the code is gone from the dialler; with the IMEI unknown About says so. Host only
+# (ctest ui.imei.<board>, the settings binary's apps; shots goldens/<board>/imei-NAME.png): the
+# runner's "imei" line sets what platform/imei.h gives. The emulator's own check is
+# test/emu/imei_test.py.
+cfg noanim=1 hold=1 clock=14:41 date=2026-12-06 lang=en theme=dark build=fixed
+status batt=76 card=1 play=none charging=0 locked=0
+imei 490154203237518
+expect home
+key star                      # the dialler, with *
+expect dial
+key hash
+key 0
+shot dial-code
+key 6
+expect dial
+key hash                      # *#06#: no Call press
+expect about/about
+shot about
+key soft_right                # Back: the idle screen, not the dialler
+expect home
+key 1                         # the dialler starts empty again
+expect dial
+shot dial-after
+key soft_right
+key soft_right
+expect home
+# Unknown: no valid IMEI in the OTP.
+imei unknown
+key star
+key hash
+key 0
+key 6
+key hash
+expect about/about
+shot unknown
+key soft_right
+expect home
+# Russian.
+cfg lang=ru
+imei 490154203237518
+key star
+key hash
+key 0
+key 6
+key hash
+expect about/about
+shot about-ru
+key soft_right
+expect home

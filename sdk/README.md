@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: MIT -->
-# FW89 SDK v0.27
+# FW89 SDK v0.28
 
 The SDK is everything an app in `apps/` may use: the headers in `sdk/include/fw89` and POSIX.
 The build rejects any other include from an app (`tools/check_includes.py`, layer `apps`), so an
@@ -228,6 +228,8 @@ something, the major; `sdk/README.md` lists what each version added.
   streams and Ogg Theora. `video.h` plays H.265 (8-bit), MPEG-1/2 and Theora, and sound in Opus,
   Vorbis, FLAC, multichannel AAC and AC-3 (mixed to stereo); a sound it can't decode plays
   silent (`info.sound` false).
+- **0.28** (the IMEI): `imei` at the end of `struct fw89_device` (`device.h`), the phone's IMEI
+  from its flash's OTP (doc/hw/imei.md), or "" when the boot could not read a valid one.
 
 ## The function table
 

@@ -349,6 +349,65 @@ class FlashIdProbe(unittest.TestCase):
                 self.assertTrue(errors, label)
 
 
+OTP_SRC = ROOT / 'hal/src/boot/flash_otp.S'
+
+
+@unittest.skipUnless(shutil.which('arm-none-eabi-gcc'), 'no ARM toolchain')
+class FlashOtpRead(unittest.TestCase):
+    """check_flash_writes.py's IMEI OTP read (D38 amended 2026-12-11, the IMEI): the real one
+    passes with CFI Query, Read Array and AMD's Secured Silicon entry and exit; a protection
+    program, any other command, or the entry or exit commands outside their sequences fail."""
+
+    def otp(self, source):
+        TMP.mkdir(parents=True, exist_ok=True)
+        src, obj = TMP / 'flash_otp.S', TMP / 'flash_otp.o'
+        src.write_text(source)
+        subprocess.run(['arm-none-eabi-gcc', '-mcpu=arm926ej-s', '-marm', '-c', src, '-o', obj],
+                       check=True)
+        return check.check_otp(check.disassemble(obj, check.OTP_READ))
+
+    def mutated(self, old, new):
+        source = OTP_SRC.read_text()
+        self.assertEqual(source.count(old), 1, old)
+        return self.otp(source.replace(old, new))
+
+    def test_real_routine(self):
+        errors, commands = self.otp(OTP_SRC.read_text())
+        self.assertEqual(errors, [])
+        self.assertEqual(commands, {0x98, 0xFF, 0xAA, 0x55, 0x88, 0x90, 0x00})
+
+    def test_other_commands_fail(self):
+        for old, value, what in (('mov\tr3, #0x98\n', 0xC0, 'protection'),
+                                 ('mov\tr3, #0x98\n', 0x90, 'outside its sequence'),
+                                 ('mov\tr3, #0x88\n', 0xA0, 'AMD program'),
+                                 ('mov\tr3, #0x88\n', 0x40, 'word program'),
+                                 ('mov\tr3, #0x88\n', 0xE0, 'DYB'),
+                                 ('mov\tr3, #0x90\n', 0xF0, 'not an ID command')):
+            with self.subTest(command=hex(value)):
+                errors, _ = self.mutated(old, f'mov\tr3, #0x{value:X}\n')
+                self.assertTrue(errors)
+                self.assertIn(what, ' '.join(errors))
+
+    def test_sequences(self):
+        cases = {
+            'exit without 0x00': ('\tmov\tr3, #0\n\tstrh\tr3, [r2]', '\tnop'),
+            '0x00 without the exit': ('\tmov\tr3, #0xFF\n', '\tmov\tr3, #0\n'),
+            '0x88 without the unlock': ('\tadd\tr12, r2, #0x100\n\tldrh\tr0, [r12]\t',
+                                        '\tmov\tr3, #0x88\n\tstrh\tr3, [r2]\n'
+                                        '\tadd\tr12, r2, #0x100\n\tldrh\tr0, [r12]\t'),
+            'conditional entry': ('mov\tr3, #0x88\n\tstrh\tr3, [r12, #0xAA]',
+                                  'mov\tr3, #0x88\n\tstrhne\tr3, [r12, #0xAA]'),
+            'a branch in the entry': ('\tmov\tr3, #0x88\n',
+                                      '\tcmp\tr0, #0\n\tbxeq\tlr\n\tmov\tr3, #0x88\n'),
+            'a word store': ('\tstrh\tr3, [r2]\t\t@ Read Array', '\tstr\tr3, [r2]'),
+            'a call': ('\tbx\tlr\n\t.size', '\tbl\thal_boot_flash_id\n\tbx\tlr\n\t.size'),
+        }
+        for label, (old, new) in cases.items():
+            with self.subTest(label):
+                errors, _ = self.mutated(old, new)
+                self.assertTrue(errors, label)
+
+
 def gpio(t, pin, value):
     return f'[{t:12.9f}] [GPIO] WRITE[4] F4300000: {value:08X} (GPIO_PIN{pin}_X): PS(MANUAL)'
 
@@ -395,7 +454,8 @@ class AmdFlashTrace(unittest.TestCase):
     MODELS = ['[   0.000000000] [FLASH0]: FLASH 0001:227E:2230:2200, 0x00000000 ... 0x01FFFFFF',
               '[   0.000000000] [FLASH1]: FLASH 0001:227E:2230:2200, 0x02000000 ... 0x03FFFFFF']
     PROBE = [f'[  62.8] [FLASH{n}]: <0> {m} mode' for n in (0, 1)
-             for m in ('CFI query', 'read array', 'autoselect', 'read array')]
+             for m in ('CFI query', 'read array', 'autoselect', 'read array')] + \
+        ['[  62.8] [FLASH0]: <0> SecSi sector mode', '[  62.8] [FLASH0]: <0> read array mode']
     TEXT = ('flash: cs0 32 MiB, cs2 32 MiB at 0xa2000000 by board (00000000 00000000 00000000)\n'
             'flash id: cs0 0001:227e:2230 cfi 0002 32 MiB, cs2 0001:227e:2230 cfi 0002 32 MiB\n')
 
@@ -417,6 +477,19 @@ class AmdFlashTrace(unittest.TestCase):
     def test_bare_probe_only(self):
         self.assertEqual(self.run_check([], 'bare'), [])
 
+    def test_otp_read(self):
+        """CS0's one Secured Silicon entry is the IMEI read (D38 amended 2026-12-11, the IMEI);
+        another one, or one on CS2, fails."""
+        self.assertEqual(self.run_check([]), [])
+        for kind in ('fw89', 'bare'):
+            with self.subTest(kind):
+                twice = self.run_check(['[  65.0] [FLASH0]: <0> SecSi sector mode'], kind)
+                self.assertTrue(twice)
+                cs2 = self.run_check(['[  65.0] [FLASH1]: <0> SecSi sector mode'], kind)
+                self.assertTrue(cs2)
+        self.PROBE = self.PROBE[:-2]
+        self.assertIn('FLASH0 got', ' '.join(self.run_check([], 'bare')))
+
     def test_outside(self):
         failures = self.run_check(['[  65.0] [FLASH0]: <0> erase sector 00040000...0005FFFF'])
         self.assertIn('outside the stock FFS', ' '.join(failures))
@@ -424,7 +497,7 @@ class AmdFlashTrace(unittest.TestCase):
     def test_forbidden(self):
         for line in ('<0> DYB 01C20000: unprotected', '<0> DYB mode', '<0> PPB lock bit set',
                      '<0> lock register: FFFC', '<0> configuration register: 1FCB',
-                     '<0> SecSi sector mode', '<0> chip erase', '<0> unlock bypass',
+                     '<0> chip erase', '<0> unlock bypass',
                      '<0> erase suspend', '<0> write 00FF at 01800000 ignored',
                      '<14> program in a protected sector ignored'):
             with self.subTest(line):

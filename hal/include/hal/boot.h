@@ -60,6 +60,20 @@ struct hal_boot_flash_probe {
 };
 const struct hal_boot_flash_probe *hal_boot_flash_probe(void);
 
+/* Every image: the IMEI's 8 bytes from the OTP of CS0's die, read once by hal_boot_early()
+ * (doc/hw/imei.md fact 13). */
+enum hal_boot_otp_source {
+	HAL_BOOT_OTP_NOT_READ, /* no CFI answer on CS0, or a command set without an OTP read */
+	HAL_BOOT_OTP_INTEL,    /* PR1, words 0x8A-0x8D in CFI Query mode */
+	HAL_BOOT_OTP_AMD,      /* the Secured Silicon sector, bytes 0x100-0x107 */
+};
+struct hal_boot_otp {
+	uint8_t source;  /* enum hal_boot_otp_source */
+	uint16_t cmdset; /* CS0's CFI primary command set; 0 without an answer */
+	uint8_t bytes[8];
+};
+const struct hal_boot_otp *hal_boot_otp(void);
+
 /* 400 + the HW_DET_MOB_TYPE4..1 pins (doc/hw/boot-handover.md, "Hardware ID"). */
 uint32_t hal_boot_hwid(void);
 

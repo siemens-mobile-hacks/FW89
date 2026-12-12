@@ -233,8 +233,10 @@ def check(a, base):
     slider = a.board == 'el71'
     # doc/emu-gaps/2026-12-07-s75-loudspeaker-gain-not-captured.md
     levels_judged = a.board not in ('s75', 's68')
+    # About shows the IMEI: the emulator's default test identity, never a sidecar's.
     run(EMU + ['start', name, '--device', f'siemens-{a.board}', '--flash', flash, '--serial',
-               '--wav', '--trace-io', 'PMIC', '--trace-time'])
+               '--wav', '--trace-io', 'PMIC', '--trace-time',
+               '--siemens-imei', '490154203237518', '--siemens-esn', '12345678'])
     try:
         phone = Phone(name, a.board)
         if not phone.wait(BOOTED, 0, 90):

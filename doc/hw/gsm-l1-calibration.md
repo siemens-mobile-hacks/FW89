@@ -38,7 +38,7 @@ Trace names are defined in [gsm-l1.md](gsm-l1.md#summary).
 | # | Fact | Phones | Source | Confidence |
 |---|---|---|---|---|
 | 8 | The emulator finds a fullflash's IMEI in three places, in this order: 15 ASCII digits at a version-dependent offset in the bootcore; EEPROM block 76, encrypted (`imeiCipherDecrypt`); EEPROM block 5009, encrypted (full block). It also writes the IMEI, with the ESN, into the flash's OTP (`otp1`) for the stock firmware. The stock firmware stops (black screen) when the OTP doesn't match the flash's security records. | el71, s75 | emulator `src/siemens/fullflash.cpp:135-299`; [../research/emulator-audit.md](../research/emulator-audit.md#esn) | inference (emulator model) |
-| 9 | Which of these the stock layer 3 reads for the IMEI it sends to the network is not traced yet. FW89 needs the IMEI only for identity requests (layer 3, Osmocom). | – | – | open |
+| 9 | The stock reads the IMEI it uses from the flash's OTP (the protection register on an Intel/ST die, the Secured Silicon sector on an AMD one), 14 BCD digits and the Luhn digit computed: [imei.md](imei.md). FW89 reads it the same way at boot and gives it to the Osmocom layer 3 (identity requests). Whether the stock also compares it with the bootcore and EEPROM copies of fact 8 is not traced. | el71, s75, s68 | [imei.md](imei.md) | from stock code |
 
 ### SIM
 
@@ -105,5 +105,5 @@ Receive calibration, as the bsp applies it:
    ramp the stock builds from them (11 windows of 16 DAC values in DAT_A8EF4B04, sent to TPU and
    DSP by A0A76F18) is not traced burst by burst yet. Hardware, G6.
 2. The block and offset of MODU_INIT's I/Q offsets and of R6 slots 5–7 (fact 7).
-3. The IMEI source the stock layer 3 uses (fact 9).
+3. Whether the stock compares the OTP's IMEI with the bootcore and EEPROM copies (fact 9).
 4. The SIM supply voltage (1.8/3 V class selection) and its PMIC register.

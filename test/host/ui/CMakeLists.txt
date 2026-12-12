@@ -136,6 +136,10 @@ foreach(board el71 s75)
 	add_test(NAME ui.settings.${board} COMMAND ${sname} --walk "${FW89_ROOT}/test/ui/settings.walk"
 		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix settings-
 		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
+	# *#06# in the dialler opens About with the IMEI (the runner's "imei" lines): host only.
+	add_test(NAME ui.imei.${board} COMMAND ${sname} --walk "${FW89_ROOT}/test/ui/imei.walk"
+		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix imei-
+		--goldens "${CMAKE_CURRENT_SOURCE_DIR}/goldens/${board}")
 	# The status bar's CPU widget, with the runner's counters ("cpu" lines): host only.
 	add_test(NAME ui.cpu.${board} COMMAND ${sname} --walk "${FW89_ROOT}/test/ui/cpu.walk"
 		--out "${CMAKE_CURRENT_BINARY_DIR}/shots-${board}" --prefix cpu-

@@ -88,7 +88,8 @@ os_inc=(-Ihal/include -I"$out/gen")
 test_inc=("${hal_inc[@]}" -Ios/bare -Iplatform/include)
 
 hal_src=(hal/src/boot/head.S hal/src/boot/boot.c hal/src/boot/wdt.c hal/src/boot/clock.c
-	hal/src/boot/ebu.c hal/src/boot/hwid.c hal/src/stm/stm.c hal/src/usart/usart.c
+	hal/src/boot/ebu.c hal/src/boot/flash_id.S hal/src/boot/flash_otp.S
+	hal/src/boot/hwid.c hal/src/stm/stm.c hal/src/usart/usart.c
 	hal/src/vic/vic.c hal/src/dif/dif.c hal/src/dif/w2182.c hal/src/w2182/w2182_chip.c
 	hal/src/w2182/w2182_seq.c hal/src/i2c/i2c.c
 	hal/src/light/light.c hal/src/gpio/gpio.c hal/src/keypad/keypad.c hal/src/dsp/dsp.c
@@ -107,7 +108,7 @@ fi
 # The NOR driver is left out of RAM-boot payloads: they contain no flash write or erase code.
 if [ $ram = 1 ]; then
 	cflags+=(-DFW89_RAMBOOT=1 -DFW89_BARE_HEARTBEATS="${FW89_BARE_HEARTBEATS:-20}")
-	hal_src+=(hal/src/pmic/pmic_allow.c hal/src/boot/flash_id.S hal/src/boot/imgcheck.c
+	hal_src+=(hal/src/pmic/pmic_allow.c hal/src/boot/imgcheck.c
 		hal/src/boot/imgcheck_core.c)
 else
 	hal_src+=(hal/src/cfi/cfi.c hal/src/cfi/cfi_amd.c hal/src/cfi/cfi_bus.c)

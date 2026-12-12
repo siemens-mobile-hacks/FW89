@@ -22,6 +22,8 @@
  *   telephony: start <app> <0|-errno>
  *   telephony: the app exited <status>
  *   telephony: wrote /data/telephony/<app>.cfg
+ *   telephony: imei unknown (<why>), using the test IMEI 358900000000890
+ *   telephony: imei of <path> <updated|not updated> <0|-errno>   (a config with the test IMEI)
  *   telephony: summary <1|5|30> heap used=<bytes> free=<bytes> largest=<bytes> pm=<n> fbsb=<n>
  *              ccch_mode=<n> dm_est=<n> data_ind=<n> [stack=<bytes>/<bytes>, release, at 30]
  *   the report (fw89 telephony report [SECONDS|off]), ending with its l1ctl line:
@@ -56,6 +58,8 @@
 #include <osmo_exit.h>
 #include <osmo_l1ctl_inproc.h>
 #include <platform/gsm_l1.h>
+#include <platform/imei.h>
+#include <safefile/safefile.h>
 #include <settings/settings.h>
 #include <telephony/telephony.h>
 
@@ -79,8 +83,8 @@ static const char *config_path = CONFIG;
 /* The Osmocom app's configuration (its vty_interface.c has every command): the SIM through
  * layer 1 (the emulator's virtual card, or the phone's own), any network, every band but GSM 850
  * (the app's defaults, common/support.c), and a location update wherever a cell lets it. The
- * IMEI is a test one until the phone's own is read from its protected data
- * (doc/telephony-plan.md). "no location-updating" keeps the stack to receiving.
+ * IMEI is the phone's own, from its flash's OTP (platform/imei.h, doc/hw/imei.md), or the test
+ * one when that is unknown. "no location-updating" keeps the stack to receiving.
  *
  * The GPRS side: a PDP context for the internet APN on the stack's TUN device, attached once the
  * SIM is read.
@@ -94,7 +98,7 @@ static const char DEFAULT_CONFIG[] =
 	" mncc-handler internal\n"
 	" sim reader\n"
 	" network-selection-mode auto\n"
-	" imei 358900000000890 0\n"
+	" imei %s 0\n"
 	" imei-fixed\n"
 #if GSM_L1_RECEIVE_ONLY
 	" no location-updating\n"
@@ -111,7 +115,44 @@ static const char DEFAULT_CONFIG[] =
 #endif
 	" no shutdown\n";
 
+/* The phone's IMEI, or the test one (logged) when the boot could not read it. */
+static const char *config_imei(void) {
+	static char imei[PLATFORM_IMEI_DIGITS + 1];
+	enum platform_imei_status st = platform_imei(imei);
+
+	if (st != PLATFORM_IMEI_OK) {
+		printf("telephony: imei unknown (%s), using the test IMEI " PLATFORM_IMEI_FALLBACK "\n",
+		       platform_imei_why(st));
+		strcpy(imei, PLATFORM_IMEI_FALLBACK);
+	}
+	return imei;
+}
+
+/* A configuration written before the phone's IMEI was read has the test one: it gets the
+ * phone's. Any other imei line is the user's and stays. */
+static void update_config_imei(const char *path, const char *imei) {
+	static const char old[] = "\n imei " PLATFORM_IMEI_FALLBACK " ";
+	char text[2048];
+	ssize_t n;
+	int fd;
+
+	if (!strcmp(imei, PLATFORM_IMEI_FALLBACK) || (fd = open(path, O_RDONLY)) < 0)
+		return;
+	n = read(fd, text, sizeof(text) - 1);
+	close(fd);
+	if (n <= 0 || n == (ssize_t)sizeof(text) - 1)
+		return;
+	text[n] = '\0';
+	char *at = strstr(text, old);
+	if (!at)
+		return;
+	memcpy(at + strlen("\n imei "), imei, PLATFORM_IMEI_DIGITS);
+	int ret = safefile_replace(path, text, (size_t)n);
+	printf("telephony: imei of %s %s %d\n", path, ret == 0 ? "updated" : "not updated", ret);
+}
+
 static int write_default_config(const char *path) {
+	char text[sizeof(DEFAULT_CONFIG) + PLATFORM_IMEI_DIGITS];
 	int fd, ret;
 
 	if (!strcmp(path, CONFIG) && mkdir("/data/telephony", 0755) != 0 && errno != EEXIST)
@@ -119,8 +160,7 @@ static int write_default_config(const char *path) {
 	fd = open(path, O_WRONLY | O_CREAT | O_EXCL, 0644);
 	if (fd < 0)
 		return -errno;
-	const char *text = DEFAULT_CONFIG;
-	size_t len = strlen(text);
+	size_t len = (size_t)snprintf(text, sizeof(text), DEFAULT_CONFIG, config_imei());
 
 	ret = write(fd, text, len) == (ssize_t)len ? 0 : -EIO;
 	close(fd);
@@ -419,7 +459,9 @@ int telephony_start(void) {
 		goto out;
 	}
 	/* Only the app reads the configuration, so a read-only /data stops nothing before this. */
-	if (access(CONFIG, R_OK) != 0) {
+	if (access(CONFIG, R_OK) == 0)
+		update_config_imei(CONFIG, config_imei());
+	else {
 		ret = errno == ENOENT ? write_default_config(CONFIG) : -errno;
 		if (ret == -EROFS) {
 			config_path = CONFIG_TMP;

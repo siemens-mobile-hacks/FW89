@@ -18,6 +18,7 @@
 #include <mediad/index.h>
 #include <mediad/msg.h>
 #include <platform/cpu.h>
+#include <platform/imei.h>
 #include <platform/lagtrace.h>
 #include <powerd/powerd.h>
 #include <settings/settings.h>
@@ -1009,6 +1010,7 @@ void fw89_device_info(struct fw89_device *out) {
 	        ui_test.build_fixed ? "0000000" : FW89_BUILD_COMMIT);
 	snprintf(out->built, sizeof(out->built), "%s",
 	        ui_test.build_fixed ? "2026-12-06" : FW89_BUILD_DATE);
+	(void)platform_imei(out->imei);
 }
 
 /* fw89 sys [reset]: every phone setting as fw89_sys_get gives it ("-" for none), or the reset. */

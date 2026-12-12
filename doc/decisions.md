@@ -868,6 +868,28 @@ with the same limits:
   before its store, that it calls `hal_cfi_writable`, and that no `cfi_amd_*` function stores a
   halfword itself. `test/host/flashmap` runs the driver against a model of the chip.
 
+*Amended 2026-12-11 (owner), the IMEI: "Read the actual IMEI from OTP".* Every image, RAM boot
+included, reads the IMEI from the OTP of CS0's die once at boot ([hw/imei.md](hw/imei.md)):
+- **Where and when:** `hal_boot_flash_otp` (`hal/src/boot/flash_otp.S`) right after CS0's ID probe,
+  from SRAM with IRQ and FIQ masked, MMU and caches off and nothing fetching from the flash:
+  `hal_boot_ebu()` through the slow alias CS4 (a flash image; CS0 itself off at that point),
+  `hal_boot_ebu_ram()` in its probe. The alias's write protection is lifted only around the ID
+  probe and the read. The bytes stay in SRAM (`hal_boot_otp()`); platform/imei decodes them.
+- **Commands, read-only:** an Intel/ST die (command sets 0x0001, 0x0003, 0x0200): CFI Query (0x98),
+  protection register words 0x8A–0x8D, Read Array (0xFF). An AMD die (0x0002): the Secured Silicon
+  entry (0xAA, 0x55, 0x88), the customer part's words 0x80–0x83, the exit (0xAA, 0x55, 0x90, then
+  0x00). Both are the stock's (hw/imei.md facts 7 and 8). The die is in read-array mode afterwards.
+  Any other command set: nothing is sent and the IMEI is unknown.
+- **Never written:** no OTP or protection register program, no lock, no PPB/DYB, no Secured
+  Silicon program. `check_flash_writes.py` checks the routine as it checks the ID probe (only
+  those commands, every store a `strh` after the `mov` of its command, the AMD unlocks only as
+  AA, 55, 88 or AA, 55, 90, 00), and the RAM-boot emulator test allows CS0 exactly one more CFI
+  Query or one Secured Silicon entry. `hal_cfi_put()`'s guard is unchanged: the NOR driver still
+  refuses the Secured Silicon commands.
+- **Not valid, not used:** an OTP that is blank, not BCD, or whose byte 7 holds a wrong Luhn digit
+  gives "IMEI unknown" (About says "Unknown", the console says why) and the network stack keeps
+  its old test IMEI 358900000000890.
+
 ## D39. Audio service (T5.2)
 
 *Coordinator, 2026-12-06, from T5.2's report and `doc/audiod.md`; extends D29:*

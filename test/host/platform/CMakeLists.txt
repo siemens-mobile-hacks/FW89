@@ -126,6 +126,15 @@ target_compile_options(test_cpu PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wshadow
 target_link_options(test_cpu PRIVATE ${FW89_PLATFORM_SANITIZE})
 add_test(NAME platform.test_cpu COMMAND test_cpu)
 
+# platform/imei's decoding of the OTP bytes (doc/hw/imei.md): no board dependency, built once.
+add_executable(test_imei test_imei.c "${FW89_ROOT}/platform/imei/imei_decode.c")
+set_target_properties(test_imei PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+target_include_directories(test_imei PRIVATE "${FW89_ROOT}/platform/include")
+target_compile_options(test_imei PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wshadow -Werror
+	${FW89_PLATFORM_SANITIZE})
+target_link_options(test_imei PRIVATE ${FW89_PLATFORM_SANITIZE})
+add_test(NAME platform.test_imei COMMAND test_imei)
+
 # The DSP FLAC decoder's committed header matches dsp/flac/flac.asm (dsp/flac/gen.py); skipped
 # without the Teakra tools (dsp/tools/build-teakra.sh).
 add_test(NAME dsp.flac_code_check COMMAND "${FW89_PYTHON}" "${FW89_ROOT}/dsp/flac/gen.py" --check)

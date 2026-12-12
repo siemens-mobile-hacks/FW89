@@ -196,6 +196,7 @@ static const struct fw89_screen_def licenses_def = {
 enum {
 	A_HERO,
 	A_DEVICE,
+	A_IMEI,
 	A_HWID,
 	A_BUILT,
 	A_NUMBER,
@@ -208,6 +209,7 @@ enum {
 
 static const char *const labels[A_COUNT] = {
         [A_DEVICE] = "settings.device",
+        [A_IMEI] = "settings.imei",
         [A_HWID] = "settings.hardware_id",
         [A_BUILT] = "settings.built",
         [A_NUMBER] = "settings.phone_number",
@@ -239,6 +241,9 @@ static void about_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 			break;
 		case A_DEVICE:
 			snprintf(b, n, "%s · %s", d.model, d.chip);
+			break;
+		case A_IMEI:
+			snprintf(b, n, "%s", d.imei[0] ? d.imei : fw89_tr("settings.unknown"));
 			break;
 		case A_HWID:
 			snprintf(b, n, "%u", d.hardware_id);

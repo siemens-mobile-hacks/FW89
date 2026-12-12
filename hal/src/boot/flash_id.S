@@ -1,10 +1,11 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * RAM boot's read-only flash ID probe (doc/ramboot.md, D38 amended 2026-12-10): the stock
- * firmware's CFI Query and its ID read for one die (doc/hw/nor-flash.md facts 22-26): Read
- * Identifier then Read Array on an Intel/ST die, AMD's autoselect (two unlock cycles and 0x90)
- * then Reset on an AMD one. These are the only flash commands outside the NOR driver in a
- * RAM-boot image; tools/ramboot/check_flash_writes.py disassembles this routine and refuses the
+ * The boot's read-only flash ID probe (doc/ramboot.md, D38 amended 2026-12-10; flash images run
+ * it too, before the IMEI's OTP read in flash_otp.S): the stock firmware's CFI Query and its ID
+ * read for one die (doc/hw/nor-flash.md facts 22-26): Read Identifier then Read Array on an
+ * Intel/ST die, AMD's autoselect (two unlock cycles and 0x90) then Reset on an AMD one. These and
+ * flash_otp.S's are the only flash commands outside the NOR driver in a RAM-boot image;
+ * tools/ramboot/check_flash_writes.py disassembles this routine and refuses the
  * image if it stores anything else, so every store is a strh directly after the mov of its
  * command, and the unlock cycles only ever lead to 0x90.
  *
@@ -86,3 +87,4 @@ hal_boot_flash_id:
 	strh	r3, [r2]		@ Reset
 	bx	lr
 	.size hal_boot_flash_id, . - hal_boot_flash_id
+

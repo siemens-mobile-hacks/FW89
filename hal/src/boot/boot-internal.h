@@ -28,6 +28,8 @@ HAL_RAMFUNC void hal_boot_ebu_ram(void);
  * 'b' after the clock switch, USART0 set to baud first. Returns only if the image is intact.
  */
 void hal_boot_image_check(char which, uint32_t baud);
+#endif
 /* flash_id.S: CFI Query, Read Identifier, Read Array on one die; nothing else. */
 __attribute__((long_call)) uint64_t hal_boot_flash_id(uint32_t base);
-#endif
+/* flash_id.S: the IMEI's OTP bytes of one die (doc/hw/imei.md fact 13); amd 0 or 1. */
+__attribute__((long_call)) uint64_t hal_boot_flash_otp(uint32_t base, uint32_t amd);

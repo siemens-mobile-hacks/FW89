@@ -203,8 +203,10 @@ demo and sample apps (UI demo, Hello) before Music, so 1–3 are those two and M
 status line is live for Music (the queued song) and Files (the card's free space, "{size} free");
 the other apps show their own status string. About (`apps/about`) is an app too, but the menu
 doesn't list it (its definition sets `menu_hidden`, SDK 0.5): it opens only from Settings' last
-row, and shows in the switcher while it runs (owner's decision, 2026-12-07). Its rows: Device,
-Hardware ID, Built, Phone number (the SIM's own number as the telephony service reports it,
+row or from the dialler's `*#06#`, and shows in the switcher while it runs (owner's decision,
+2026-12-07). Its rows: the FW89 version, Device (model and chip), IMEI (the phone's, read from
+its flash's OTP at boot, [hw/imei.md](../hw/imei.md); "Unknown" when the OTP is blank or its
+digits are not a valid IMEI; SDK 0.28), Hardware ID, Built (date and commit), Phone number (the SIM's own number as the telephony service reports it,
 "Unknown" when the SIM has none or no stack runs, SDK 0.8), Phone memory, Card, Battery and
 Licences.
 
@@ -531,6 +533,10 @@ system screens without a header, so the number gets the whole width:
   number kept. With GSM turned off in the END menu the dialler refuses it itself, with *GSM is
   off.* and the airplane; emergency numbers too (a phone in flight mode makes no calls). A call the stack took but hasn't reported within 10 s goes back to the dialler
   with *The call could not be made.*; until then END ends it at once.
+- **`*#06#`** (the GSM code for the IMEI) opens About as soon as its last `#` is typed, without
+  Call, in every build (no network needed); the dialler closes and drops the code, so Back from
+  About leads to the idle screen and the next digit starts a new number
+  (`test/ui/imei.walk`, `test/emu/imei_test.py`).
 - The **call screen** comes in front of whatever ran, apps included, when a call is dialled,
   rings in, or connects, and stays until the call is over and the user is done with it.
   - Outgoing, alerting or active: the centre icon is `x` and the right softkey *End call*; either

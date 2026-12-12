@@ -365,7 +365,7 @@ def sim_args(sim=None, imsi=None, operator=None, ki=None, pin1=None, storage=Non
 
 def start(name, device, flash, serial=False, wav=False, sdcard=None, accessory=None,
         startup=None, gdb=False, trace=None, trace_io=None, trace_log=None, trace_time=False,
-        rw=False, gsm=(), sim=(), qemu=(), wait_serial=False, icount=None):
+        rw=False, gsm=(), sim=(), qemu=(), wait_serial=False, icount=None, imei=None, esn=None):
     d = rundir(name)
     stop(name, quiet=True)
     shutil.rmtree(d, ignore_errors=True)
@@ -383,9 +383,16 @@ def start(name, device, flash, serial=False, wav=False, sdcard=None, accessory=N
 
     # The emulator ignores a sidecar when it can't identify the flash from the model records at
     # 0x8FC70, which lie in the firmware slot (doc/research/emulator-audit.md), so ESN and IMEI are
-    # passed explicitly.
-    sidecar = find_sidecar(flash)
-    if sidecar:
+    # passed explicitly. imei and esn (a test's own identity, doc/hw/imei.md) win over a sidecar:
+    # the emulator then builds the OTP from them alone.
+    sidecar = None if imei or esn else find_sidecar(flash)
+    if imei or esn:
+        if imei:
+            args += ['--siemens-imei', imei]
+        if esn:
+            args += ['--siemens-esn', esn]
+        esn_note = f'{esn or "default"}, IMEI {imei or "default"} given'
+    elif sidecar:
         shutil.copyfile(sidecar, str(copy) + '.esn')
         ident = tomllib.loads(sidecar.read_text())
         args += ['--siemens-esn', ident['ESN'], '--siemens-imei', ident['IMEI']]
@@ -454,7 +461,9 @@ def start(name, device, flash, serial=False, wav=False, sdcard=None, accessory=N
     (d / 'started').write_text(f'{time.time():.3f}\n')
 
     written = Path(str(copy) + '.esn')
-    if not sidecar and written.exists():
+    if imei or esn:
+        pass
+    elif not sidecar and written.exists():
         cached = esn_cache_path(flash)
         ESN_CACHE.mkdir(parents=True, exist_ok=True)
         # Other instances may read the cache meanwhile: replace the entry in one step.
@@ -618,6 +627,10 @@ def add_start_options(p):
     p.add_argument('--flash', required=True, help='fullflash; copied, never modified')
     p.add_argument('--rw', action='store_true',
                    help='keep what the phone writes to flash in build/run/NAME/flash.bin')
+    p.add_argument('--siemens-imei', metavar='IMEI',
+                   help="the IMEI in the flash's OTP (15 digits), instead of a sidecar's")
+    p.add_argument('--siemens-esn', metavar='HEX',
+                   help="the ESN in the flash's OTP, instead of a sidecar's")
     p.add_argument('--serial', action='store_true', help='USART0 to build/run/NAME/serial.log')
     p.add_argument('--wait-serial', action='store_true',
                    help='serial-boot mode: wait for the first serial byte, then the boot ROM')
@@ -652,7 +665,8 @@ def start_kwargs(a, qemu):
         trace_log=a.trace_log, trace_time=a.trace_time,
         gsm=gsm_args(a.gsm, a.gsm_arfcn, a.gsm_pcs1900, a.gsm_gsmtap),
         sim=sim_args(a.sim, a.sim_imsi, a.sim_operator, a.sim_ki, a.sim_pin1, a.sim_storage),
-        qemu=qemu, wait_serial=a.wait_serial, icount=a.icount)
+        qemu=qemu, wait_serial=a.wait_serial, icount=a.icount, imei=a.siemens_imei,
+        esn=a.siemens_esn)
 
 
 def decode_text(text):

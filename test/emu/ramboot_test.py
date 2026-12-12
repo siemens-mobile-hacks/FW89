@@ -285,6 +285,9 @@ FLASH_FORBIDDEN = {'lock-down block', 'lock EFA block', 'unlock EFA block', 'loc
                    'program read configuration register',
                    'program enhanced configuration register'}
 ID_PROBE_COMMANDS = ('read cfi (98)', 'read devid (90)')
+# CS0's IMEI OTP read after its ID probe (D38 amended 2026-12-11, the IMEI; doc/hw/imei.md fact
+# 13): one more CFI Query on an Intel/ST die, one Secured Silicon entry on an AMD one.
+OTP_READ_COMMANDS = (('read cfi (98)',), ('secsi (88)',))
 # The AMD model's log (qemu/hw/block/cfi-flash/amd.c): its modes, of which CFI query and autoselect
 # are the ID probe's and the protection and configuration modes are forbidden; the program and
 # erase lines with their flash offsets; and the writes it ignored, none of which FW89 may send.
@@ -335,6 +338,8 @@ def check_flash_ids(rundir, payload_kind, text, ffs, failures):
             if m:
                 if m.group(2) in AMD_ID_MODES:
                     commands.append((m.group(1), AMD_ID_MODES[m.group(2)]))
+                elif m.group(2) == 'SecSi sector' and m.group(1) == '0':
+                    commands.append(('0', 'secsi (88)'))
                 elif m.group(2) in AMD_FORBIDDEN_MODES:
                     forbidden.add(f'{m.group(2)} mode')
                 continue
@@ -352,16 +357,22 @@ def check_flash_ids(rundir, payload_kind, text, ffs, failures):
                 hi = int(m.group(3), 16) if m.group(3) else lo
                 if not any(o <= lo and hi < o + n for _, o, n in ffs):
                     outside.append(f'{m.group(1)} {lo:08X}')
+    if sum(1 for n, c in commands if c == 'secsi (88)') > 1:
+        forbidden.add('SecSi sector mode more than once (the IMEI read enters it once)')
     if payload_kind == 'bare':
-        others = [f'FLASH{n}: {c}' for n, c in commands if c not in ID_PROBE_COMMANDS]
+        others = [f'FLASH{n}: {c}' for n, c in commands
+                  if c not in ID_PROBE_COMMANDS and not (n == '0' and c == 'secsi (88)')]
         if others or writes or forbidden:
             failures.append(f'{payload_kind}: flash commands other than the ID probe\'s: '
                             f'{", ".join(sorted(set(others)) or [f"{writes} writes"])}')
         for n in sorted(chips):
             got = sorted(c for m, c in commands if m == n)
-            if got != sorted(ID_PROBE_COMMANDS):
+            want = [sorted(ID_PROBE_COMMANDS)] if n != '0' else \
+                [sorted(ID_PROBE_COMMANDS + otp) for otp in OTP_READ_COMMANDS]
+            if got not in want:
                 failures.append(f'{payload_kind}: FLASH{n} got {got or "no command"}, expected '
-                                'one CFI Query and one Read Identifier')
+                                'one CFI Query and one Read Identifier' +
+                                (', then the IMEI\'s OTP read' if n == '0' else ''))
         print(f'flash commands: {len(commands)}, all ID probe: {not others}; models {models}',
               flush=True)
         return
