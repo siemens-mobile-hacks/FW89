@@ -28,3 +28,14 @@ key center
 shot invalid
 key soft_right
 expect menu
+# Reopen and type echo followed by enough Cyrillic letters to wrap the command.
+key center
+expect terminal/console
+type 33222446661
+key hash:long
+type 234567892345678923456789
+shot wrapped-input
+key center
+shot wrapped-output
+key soft_right
+expect menu

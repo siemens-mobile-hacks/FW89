@@ -721,6 +721,7 @@ are in `tools/fonts/pixel.toml`, the sources in
 
 | Style (size/line) | Face |
 |---|---|
+| Terminal output and command line (8/8) | misc-fixed 5×8, with the caption font for missing characters |
 | caption, captionStrong (10/12) | Ark Pixel 10 px, regular in both |
 | body (12/15) | Ark Pixel 12 px |
 | bodyStrong (12/15), title (13/16) | Ark Pixel 12 px with a 1 px bold (each ink pixel doubled to the right) |

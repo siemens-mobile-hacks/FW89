@@ -21,6 +21,23 @@
 /* Joystick steps of the output, in lines. */
 #define SCROLL_LINES 3
 
+/* LVGL uses a single line height per label. Give tall scripts a full caption line. */
+static const lv_font_t *terminal_font(const char *text, bool input) {
+#if UI_DENSITY_COMPACT
+	(void)input;
+	while (*text) {
+		uint32_t cp = tx_utf8_next(&text);
+		lv_font_glyph_dsc_t glyph;
+		if (cp >= 128 && !lv_font_get_glyph_dsc(&ui_font_terminal, &glyph, cp, 0))
+			return UI_FONT_CAPTION;
+	}
+	return &ui_font_terminal;
+#else
+	(void)text;
+	return input ? UI_FONT_BODY : UI_FONT_CAPTION;
+#endif
+}
+
 struct ui_term {
 	struct mt m;
 	char *out;
@@ -82,10 +99,11 @@ static void place(fw89_screen *s) {
 	int32_t vh = lv_obj_get_height(t->outbox), max = t->out_h - vh, off;
 	if (max < 0)
 		max = 0;
-	off = (int32_t)t->back * UI_TYPE_CAPTION_LINE;
+	int32_t line = lv_font_get_line_height(lv_obj_get_style_text_font(t->outlab, 0));
+	off = (int32_t)t->back * line;
 	if (off > max) {
 		off = max;
-		t->back = (unsigned)(off / UI_TYPE_CAPTION_LINE);
+		t->back = (unsigned)(off / line);
 	}
 	lv_obj_set_y(t->outlab, off - max);
 	if (off > 0) {
@@ -105,6 +123,7 @@ static void flush(fw89_screen *s) {
 	if (!t->pending_draw || !t->outlab)
 		return;
 	t->pending_draw = false;
+	lv_obj_set_style_text_font(t->outlab, terminal_font(t->out, false), 0);
 	lv_label_set_text(t->outlab, t->out);
 	lv_obj_update_layout(t->outlab);
 	t->out_h = lv_obj_get_height(t->outlab);
@@ -117,13 +136,21 @@ static void draw_line(fw89_screen *s) {
 	struct ui_term *t = s->term;
 	if (!t->f.label)
 		return;
+	const lv_font_t *font = terminal_font(t->m.text, true);
+	if (t->prompt && terminal_font(t->prompt, true) == UI_FONT_CAPTION)
+		font = UI_FONT_CAPTION;
+	if (lv_obj_get_style_text_font(t->f.label, 0) != font) {
+		lv_obj_set_style_text_font(t->f.label, font, 0);
+		t->f.scroll = 0;
+	}
 	ui_mtfield_draw(&t->f, &t->m, t->prompt, UI_C_ACCENT, NULL);
-	int32_t pad = UI_SPACE_XS, lines = lv_obj_get_height(t->f.label) / UI_TYPE_BODY_LINE;
+	int32_t line = lv_font_get_line_height(font);
+	int32_t pad = UI_SPACE_XS, lines = lv_obj_get_height(t->f.label) / line;
 	if (lines > 3)
 		lines = 3;
 	if (lines < 1)
 		lines = 1;
-	lv_obj_set_height(t->inbox, (int32_t)lines * UI_TYPE_BODY_LINE + 2 * pad + 2);
+	lv_obj_set_height(t->inbox, lines * line + 2 * pad + 2);
 	ui_mtstrip_update(t->strip, &t->m, true);
 
 	ui_strset(&s->pill, mt_mode_label(&t->m));
@@ -316,7 +343,8 @@ void ui_term_build(fw89_screen *s) {
 	lv_obj_set_hidden(t->bar, true);
 
 	t->inbox = ui_box(col);
-	lv_obj_set_size(t->inbox, LV_PCT(100), UI_TYPE_BODY_LINE + 2 * UI_SPACE_XS + 2);
+	lv_obj_set_size(t->inbox, LV_PCT(100),
+	        lv_font_get_line_height(terminal_font(t->m.text, true)) + 2 * UI_SPACE_XS + 2);
 	ui_set_bg(t->inbox, UI_C_SURFACE, LV_OPA_COVER);
 	lv_obj_set_style_border_width(t->inbox, 1, 0);
 	lv_obj_set_style_border_color(t->inbox, ui_color(UI_C_ACCENT), 0);

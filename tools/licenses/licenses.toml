@@ -180,7 +180,7 @@ files = ["assets/fonts/pixel/OFL-FusionPixel.txt", "assets/fonts/pixel/OFL-Cubic
 when = "compact"
 
 [[component]]
-row = "misc-fixed 6x12 and 9x15 (Markus Kuhn's `ucs-fonts.tar.gz`)"
+row = "misc-fixed 5x8, 6x12 and 9x15 (Markus Kuhn's `ucs-fonts.tar.gz`)"
 name = "misc-fixed"
 license = "Public domain"
 files = ["assets/fonts/pixel/NOTICE-misc-fixed.txt"]

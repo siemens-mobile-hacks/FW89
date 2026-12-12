@@ -122,7 +122,7 @@ void ui_mtfield_draw(struct ui_mtfield *f, const struct mt *m, const char *prefi
 	lv_label_set_text(f->label, raw);
 	lv_obj_update_layout(f->label);
 
-	int32_t line = UI_TYPE_BODY_LINE;
+	int32_t line = lv_font_get_line_height(lv_obj_get_style_text_font(f->label, 0));
 	lv_point_t pc;
 	lv_label_get_letter_pos(f->label, raw_cur, &pc);
 	int32_t view = (int32_t)f->lines * line;
@@ -141,6 +141,8 @@ void ui_mtfield_draw(struct ui_mtfield *f, const struct mt *m, const char *prefi
 		lv_obj_set_hidden(f->ul, true);
 	}
 	int32_t ch = (UI_TYPE_BODY_SIZE * 105 + 50) / 100;
+	if (ch >= line)
+		ch = line - 1;
 	lv_obj_set_pos(f->cursor, pc.x, pc.y - f->scroll + (line - ch) / 2 + 1);
 	lv_obj_set_size(f->cursor, 1, ch);
 	lv_obj_set_hidden(f->cursor, false);

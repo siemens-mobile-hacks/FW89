@@ -81,6 +81,15 @@ families = ["kr"]
 split = 1800
 
 [[subset]]
+name = "misc-fixed-5x8"
+upstream = "ucs-fonts"
+member = "5x8.bdf"
+families = ["sans"]
+
+[source.terminal]
+files = ["misc-fixed-5x8"]
+
+[[subset]]
 name = "misc-fixed-6x12"
 upstream = "ucs-fonts"
 member = "6x12.bdf"

@@ -41,6 +41,7 @@ static const struct {
 	const lv_font_t *font;
 	int size;
 } fonts[] = {
+	{"terminal", &ui_font_terminal, 8},
 	{"caption", UI_FONT_CAPTION, UI_TYPE_CAPTION_SIZE},
 	{"captionStrong", UI_FONT_CAPTION_STRONG, UI_TYPE_CAPTION_STRONG_SIZE},
 	{"body", UI_FONT_BODY, UI_TYPE_BODY_SIZE},
