@@ -2770,3 +2770,49 @@ replace with our own code later".* An exception under D1, like the DSP stream (D
   DSP command matched. Then route.c's gain tables, the personality graphs and the fixed
   hal_pmic_audio sequences were removed. The only value that changed is the S75 headset curve,
   now the S75 script's (audio-scripts.md, "FW89").
+
+## D86. The SCCU sleep as the stock does it: a new idle level, entered only with a frame count from every client (proposed)
+
+*Proposed by T4.3c, 2026-12-12, implementing the brief ([tasks/T4.3c-sccu-deep-sleep.md](tasks/T4.3c-sccu-deep-sleep.md));
+not accepted yet. Facts: [hw/clocks.md](hw/clocks.md), "SCCU sleep", facts 27–37. **Nothing of
+it is built:** in the emulator the GSM timer runs on during the sleep
+([emu-gaps/2026-12-12-gsm-timer-runs-during-sccu-sleep.md](emu-gaps/2026-12-12-gsm-timer-runs-during-sccu-sleep.md)),
+so the camped case can't be accepted, and the work stops there (D13).*
+
+- **A new idle level beside D70's,** below 6.5 MHz: `hal_clock_wait()`'s caller (platform/cpu)
+  asks for it only when the policy allows the 6.5 MHz level, no DMA channel runs, and every
+  client announces at least 8 frames to its next event (fact 29). The sleep is one HAL call,
+  `hal_sccu_sleep(frames)` (hal/, from SRAM like D70's wait), that runs fact 31's and 33's
+  sequence step for step with the stock's values and returns the frames slept (TDMOUT + 1) and
+  how it ended (the full count, an early wake with SLPSTP, or abandoned after 10 000 polls).
+  The one-time set-up (fact 34: HWWAKEUP, SPCR, WAIT, the wake interrupt) is the stock's, per
+  phone (the S75's HWWAKEUP 0x00011700) at run time through `fw89_board_is()` (D84), as are the
+  EL71's D-cache steps (fact 31).
+- **Aligned to the frame, as the stock:** layer 1's mid-frame interrupt (TPU INT1) off, one
+  6.5 MHz wait, and the sleep only if that wait ended on the frame interrupt, which is then
+  consumed (fact 29). Every client is told the frames slept plus that frame.
+- **Three clients, the stock's:** the PMIC watchdog (serve now if 450 ms have passed, never sleep
+  past the next due toggle; the watchdog thread's 500 ms lease renewal is a NuttX timer, so it
+  limits the sleeps through the OS client, to about 108 frames),
+  the OS (the time to the next NuttX timer, minus 2 frames: os/ answers it, so NuttX stays in
+  os/), and layer 1 (platform/gsm-l1: the frames to its next scheduled receive, minus 2; on the
+  wake-up its frame number advances by the frames, fact 30). Layer 1 also allows or forbids the
+  sleep as the stock's bit 30 does: nothing while it has a dedicated, packet or sync job.
+- **The tick stopped across the sleep;** the reference measurement (fact 28) started when layer 1
+  first allows a sleep and checked as the stock's mode 2.
+- **Debug console:** `fw89 cpu-info` gets a `level=sccu` line: sleeps, frames, time, early wakes,
+  abandoned sleeps, the shortest and longest sleep (the brief's item 3).
+- **Open for the owner:**
+  1. *The tick:* NuttX's tickless mode (`CONFIG_SCHED_TICKLESS`, GPTU0 as a one-shot, time
+     from the STM as now) or the periodic tick kept and suppressed while the SCCU sleeps
+     (os/ re-arms GPTU0 and adds the missed ticks). Tickless is the cleaner fit and changes
+     every timer's behaviour; the suppressed tick is a smaller change.
+  2. *Time across the sleep:* the stock behaves as if the STM stops while the oscillator is off
+     (fact 30, the watchdog client). FW89's time follows the STM (D47). If the STM stops on the
+     phone, os/ has to add frames × 4615 µs (or the SCCU's 32 kHz count) to the clock after each
+     sleep; if it doesn't, adding would double the time. The emulator can't tell (its STM never
+     stops); a hardware check decides it (the measurement instructions in the T4.3c report).
+  3. *The watchdog period while sleeping:* FW89 serves every 1 s and renews its lease every
+     500 ms (watchdog.md), the stock serves every 2.2 s. The 500 ms renewal caps a sleep at about
+     108 frames, still more than the 102-frame paging period, so nothing is lost while camped;
+     only an idle phone without a cell would sleep longer with the stock's periods.
