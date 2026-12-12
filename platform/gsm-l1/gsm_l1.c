@@ -137,6 +137,13 @@ bool gsm_l1_fbsb_trace(unsigned int attempt, struct gsm_l1_fbsb_trace *out) {
 	return true;
 }
 
+void gsm_l1_rx_info(struct gsm_l1_rx_info *out) {
+	out->cal = l1_agc_status(&out->cal_block);
+	out->afc = l1.afc;
+	out->cell_gain = l1_agc_gain(l1.cell);
+	out->rxlev = l1.rxlev;
+}
+
 void gsm_l1_pdch_trace(struct gsm_l1_pdch_trace *out) {
 	*out = l1.pdch_stat;
 	out->uplink = l1.pdch_ul;

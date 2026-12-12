@@ -222,11 +222,14 @@ void l1_publish_quiet(unsigned int bank);
 void l1_publish_scan(unsigned int bank);
 
 /* Telegram slots of a bank. */
-void l1_slots_receive(unsigned int bank, struct gsm_l1_channel c);
-void l1_slots_receive_sync(unsigned int bank, struct gsm_l1_channel c);
-void l1_slots_monitor(unsigned int bank, struct gsm_l1_channel c);
-/* camp: the camp's gain (the stock's neighbour monitors); otherwise the start-up gain (scan). */
-void l1_slots_neighbour(unsigned int bank, unsigned int k, struct gsm_l1_channel c, bool camp);
+/* The receive window at gain state (the S68: its fixed R2); the camp holds one state for a
+ * block's four bursts, so the block's level is read at a known gain. */
+void l1_slots_receive(unsigned int bank, struct gsm_l1_channel c, uint16_t state);
+uint16_t l1_slots_receive_sync(unsigned int bank, struct gsm_l1_channel c);
+uint16_t l1_slots_monitor(unsigned int bank, struct gsm_l1_channel c);
+/* The channel's gain state (l1_agc_gain()); the receive and monitor slots return the state they
+ * were written with, for the reading that comes of them. */
+uint16_t l1_slots_neighbour(unsigned int bank, unsigned int k, struct gsm_l1_channel c);
 void l1_slots_transmit(unsigned int bank, struct gsm_l1_channel c);
 void l1_slots_rf_init(unsigned int bank);
 
@@ -318,12 +321,18 @@ struct l1_sched_state {
 	 * region it is about to publish into. A monitor window with no monitor window after it is
 	 * never reported.
 	 */
+#define L1_NB_SERVING 0xFFu /* in nb_slots: the serving cell measured in a neighbour slot */
 	struct l1_mon_hist {
 		bool serving;    /* the serving cell's monitor ran (word 192) */
 		bool neighbours; /* or the neighbours of nb_slots (words 192..) */
 		uint8_t nb_slots[L1_NB_PER_FRAME];
 		uint16_t scan_req[L1_NB_PER_FRAME]; /* the scan's channel indices */
+		uint16_t gain[L1_NB_PER_FRAME]; /* the gain state each monitor ran at (0: the serving one) */
 	} hist[3];
+	unsigned int scan_pass;  /* the scan's passes over its channels; only the last one is reported */
+	uint16_t rx_gain;        /* the gain state of the camp's receive windows, set at a block's first */
+	uint8_t serve_turn;      /* the camp's free frames, for the serving cell's measurement */
+	uint16_t afc;            /* AFCVAL as written, bit 15 the output enable */
 
 	/* FCCH and SCH */
 	volatile enum l1_fbsb_phase fbsb;
@@ -482,8 +491,22 @@ void l1_pdch_apply(const struct gsm_l1_msg *m);
 void l1_pdch_reset(void);
 
 /* Helpers shared by the steps. */
-uint8_t l1_rxlev_of(int16_t level); /* of a monitor level in quarter dB */
+#define L1_LEVEL_NONE INT16_MIN /* no reading */
+uint8_t l1_rxlev_of(int16_t level); /* of a monitor level in quarter dB, uncalibrated (the S68's) */
 int16_t l1_serving_level(unsigned int region); /* the serving monitor's result, marked read */
+
+/*
+ * The receive gains (l1_agc.c, l1_agc.h): l1_agc_load() at the layer's start reads the phone's
+ * calibration once and puts every channel at the start-up gain; l1_agc_gain() is a channel's
+ * state, l1_agc_measured() takes a level read at state used, moves the channel's state as the
+ * stock does and returns the reading's RXLEV. l1_agc_status(): 0 calibrated, -ENOENT or -EINVAL
+ * (nominal gains; *bad_block_id the block at fault), 1 not loaded.
+ */
+void l1_agc_load(void);
+int l1_agc_status(unsigned int *bad_block_id);
+uint16_t l1_agc_gain(struct gsm_l1_channel c);
+uint8_t l1_agc_measured(struct gsm_l1_channel c, uint16_t used, int16_t level);
+bool l1_agc_on(void);
 #define L1_MON_REGION (4u * (l1.frames & 1u)) /* of the window being published */
 
 /*

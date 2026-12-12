@@ -316,8 +316,25 @@ struct gsm_l1_fbsb_trace {
 	uint16_t result[4];
 	int16_t position;
 	uint8_t outcome;
+	uint16_t gain;       /* the receive gain state of the FCCH search (gsm-l1-rf.md fact 11) */
+	uint16_t fc_quality; /* the FCCH result's quality and frequency words (gsm-l1-dsp.md fact 12) */
+	int16_t fc_freq;
 };
 bool gsm_l1_fbsb_trace(unsigned int attempt, struct gsm_l1_fbsb_trace *out);
+
+/*
+ * The receiver's set-up, for diagnostics: the calibration (0 read from the phone's EELITE, else
+ * a negative errno with the block at fault, nominal gains then; 1 not read yet), the AFC value
+ * with its output enable as written, and a channel's current receive gain state.
+ */
+struct gsm_l1_rx_info {
+	int cal;
+	unsigned int cal_block;
+	uint16_t afc;
+	uint16_t cell_gain; /* the serving cell's gain state and the last RXLEV reported for it */
+	uint8_t rxlev;
+};
+void gsm_l1_rx_info(struct gsm_l1_rx_info *out);
 
 /*
  * The packet channel's counters, for diagnostics: blocks armed and read, late interrupts taken,

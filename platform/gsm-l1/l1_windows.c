@@ -268,39 +268,59 @@ static void slot_end(unsigned int bank) {
 }
 
 /*
- * The camp's gains as the stock's idle mode has them: R2 0x2D (PGA 45, both mixers high) in the
- * neighbour monitors and the serving cell's, R2 0x12 (PGA 18) in the receive window. R2 takes
- * effect at the tune that follows it, so with the stock's order (R1, then R2) each window is
- * received at the gain of the window before. The FCCH/SCH and scan windows keep the start-up
- * gain.
+ * Every receive and monitor takes its channel's gain state (l1_agc.c), as the stock's do: its
+ * scan starts each channel at the start-up gain and moves it after every measurement, the FCCH
+ * search runs at the state the scan left, and camped it keeps moving (T-S75-IDLE: R2 0x8F, then
+ * 0x1A-0x1F and 0x2D on empty channels, 0x15 for the search, 0x11-0x13 camped). The S68 keeps
+ * the fixed gains of its stock trace: R2 0x12 in the receive window, 0x2D in the monitors, the
+ * start-up gain in the search and the scan (board-s68.md fact 76).
  */
-#define L1_CAMP_GAIN_R2 0x2Du /* PGA 45, both mixers high: the stock's neighbour monitors */
-#define L1_RX_GAIN_R2   0x12u /* PGA 18, both mixers high: the stock's BCCH receive window */
-#define l1_camp_gain() hal_rf_gain_r2(L1_CAMP_GAIN_R2)
+#define L1_S68_MON_R2 0x2Du
+#define L1_S68_RX_R2  0x12u
 
-void l1_slots_receive(unsigned int bank, struct gsm_l1_channel c) {
+static uint32_t gain_telegram(struct gsm_l1_channel c, uint8_t s68_r2, uint16_t *state) {
+	*state = l1_agc_gain(c);
+	if (!l1_agc_on() && s68_r2 != 0)
+		return hal_rf_gain_r2(s68_r2);
+	return hal_rf_gain(*state);
+}
+
+void l1_slots_receive(unsigned int bank, struct gsm_l1_channel c, uint16_t state) {
+	uint32_t r2 = !l1_agc_on() ? hal_rf_gain_r2(L1_S68_RX_R2) : hal_rf_gain(state);
+
 	hal_tpu_slot(bank, L1_SLOT_RX_CHANNEL, hal_rf_receive(c.band, c.arfcn, HAL_RF_MODE_RX), 3);
-	hal_tpu_slot(bank, L1_SLOT_RX_GAIN, hal_rf_gain_r2(L1_RX_GAIN_R2), 2);
+	hal_tpu_slot(bank, L1_SLOT_RX_GAIN, r2, 2);
 	slot_end(bank);
 }
 
-/* The FCCH and SCH windows at the start-up gain (gsm-sync, the stock's search). */
-void l1_slots_receive_sync(unsigned int bank, struct gsm_l1_channel c) {
+uint16_t l1_slots_receive_sync(unsigned int bank, struct gsm_l1_channel c) {
+	uint16_t state;
+
 	hal_tpu_slot(bank, L1_SLOT_RX_CHANNEL, hal_rf_receive(c.band, c.arfcn, HAL_RF_MODE_RX), 3);
-	hal_tpu_slot(bank, L1_SLOT_RX_GAIN, hal_rf_gain(HAL_RF_GAIN_INITIAL), 2);
+	hal_tpu_slot(bank, L1_SLOT_RX_GAIN, gain_telegram(c, 0, &state), 2);
 	slot_end(bank);
+	return state;
 }
 
-void l1_slots_monitor(unsigned int bank, struct gsm_l1_channel c) {
+uint16_t l1_slots_monitor(unsigned int bank, struct gsm_l1_channel c) {
+	uint16_t state;
+
 	hal_tpu_slot(bank, L1_SLOT_MON_CHANNEL, hal_rf_receive(c.band, c.arfcn, HAL_RF_MODE_MONITOR), 3);
-	hal_tpu_slot(bank, L1_SLOT_MON_GAIN, l1_camp_gain(), 2);
+	hal_tpu_slot(bank, L1_SLOT_MON_GAIN, gain_telegram(c, L1_S68_MON_R2, &state), 2);
 	slot_end(bank);
+	return state;
 }
 
-void l1_slots_neighbour(unsigned int bank, unsigned int k, struct gsm_l1_channel c, bool camp) {
+/* The scan's monitors and the camp's neighbour monitors: on the S68 the start-up gain in the
+ * scan and 0x2D camped. */
+uint16_t l1_slots_neighbour(unsigned int bank, unsigned int k, struct gsm_l1_channel c) {
+	uint16_t state;
+
 	hal_tpu_slot(bank, L1_SLOT_NB_CHANNEL + k, hal_rf_receive(c.band, c.arfcn, HAL_RF_MODE_MONITOR), 3);
-	hal_tpu_slot(bank, L1_SLOT_NB_GAIN + k, camp ? l1_camp_gain() : hal_rf_gain(HAL_RF_GAIN_INITIAL), 2);
+	hal_tpu_slot(bank, L1_SLOT_NB_GAIN + k,
+	             gain_telegram(c, l1.mode == L1_MODE_CAMP ? L1_S68_MON_R2 : 0, &state), 2);
 	slot_end(bank);
+	return state;
 }
 
 void l1_slots_transmit(unsigned int bank, struct gsm_l1_channel c) {

@@ -165,11 +165,11 @@ bool l1_tch_frame_step(unsigned int bank) {
 	memset(hist, 0, sizeof(*hist));
 	l1_win_frame(w);
 	if (on) {
-		l1_slots_receive(bank, l1.cell);
+		l1_slots_receive(bank, l1.cell, l1_agc_gain(l1.cell));
 		l1_win_rx(w);
 		l1_slots_transmit(bank, l1.cell);
 		l1_win_tx(w, l1.cell_dcs1800, l1.dm_ta, true);
-		l1_slots_monitor(bank, l1.cell);
+		hist->gain[0] = l1_slots_monitor(bank, l1.cell);
 		l1_win_monitor(w);
 		hist->serving = true;
 		l1.tch_stat.ta = l1.dm_ta;

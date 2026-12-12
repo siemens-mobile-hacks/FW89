@@ -149,7 +149,7 @@ The bsp and FW89's test differ as follows; each difference is explained:
 |---|---|---|---|
 | boots from its embedded `user-rom*.inc` | stock stream from flash | stock stream from the stock region (D12, D29) | FW89 must not ship Siemens DSP code |
 | channel telegrams from a copy of the stock table at A0CAFCDA | table | computed (gsm-l1-rf.md fact 6) | no Siemens tables in FW89 |
-| AGC and AFC from EELITE 55/56/58/285/306 | EELITE and EEFULL blocks | fixed start-up gain 0x4F, AFC 0x4800 | no calibration read yet; the emulator needs none |
+| AGC and AFC from EELITE 55/56/58/285/306 | EELITE and EEFULL blocks | AGC per channel from EELITE 55/56/58/285 (EL71, S75; gsm-l1-rf.md fact 22), the S68 fixed gains; AFC 0x4800 | the AFC start value from EEFULL 5439 and EELITE 306 not yet (gsm-l1-rf.md fact 23) |
 | 13 DEC_INIT profiles, MODU_INIT with the phone's I/Q offsets | the same | no DEC_INIT, MODU_INIT offsets 0 | DEC_INIT is speech decoding; the offsets are per phone (gsm-l1-dsp.md fact 3) |
 | initial FCCH search with FC_INIT mode 1 (0x21), then a refinement with mode 0 (0x23) | only mode 0 (`0000 0073 0023`) seen | mode 0 only, as the stock | the stock trace never shows mode 1 |
 | sets COM flag 7 before an FCCH search; increments shared word 0x500 before BB_OFF | neither (COM_SET only 0x0001/2/4/0x200; word 0x500 written once, at boot) | neither | not in the stock |

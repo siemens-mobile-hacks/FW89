@@ -78,10 +78,16 @@ void l1_camp(void) {
 
 /* The serving cell's level from a burst the DSP equalised: word 0x8A (RX_LEVEL) of the per-frame
  * block the stock reads after every burst (T-EL71-IDLE 7.3105 s). Its scale is the monitor's. */
+/*
+ * Word 0x8A's level isn't in the monitors' units (in the emulator 0x0528 before a camp and small
+ * negatives camped, whatever the gain: gsm-l1-rf.md fact 22), so with the AGC the serving cell's
+ * RXLEV comes from its monitors (l1_read_monitors()) and the burst level is left alone. The S68
+ * keeps its fixed gains and this reading.
+ */
 void l1_read_burst_level(void) {
 	int16_t level = (int16_t)hal_dsp_shared_get(0x8Au);
 
-	if (level > 0)
+	if (!l1_agc_on() && level > 0)
 		l1.rxlev = l1_rxlev_of(level);
 }
 
@@ -120,19 +126,28 @@ static void poll_dl_block(void) {
 
 void l1_read_monitors(const struct l1_mon_hist *h) {
 	if (h->serving) {
+		/* the serving monitor's level, uncalibrated as before the AGC: it doesn't follow the
+		 * scan's at the same gain (gsm-l1-rf.md fact 22), so it moves no gain */
 		int16_t level = l1_serving_level(L1_MON_REGION);
 
-		if (level > 0)
+		if (level != L1_LEVEL_NONE && level > 0)
 			l1.rxlev = l1_rxlev_of(level);
 	} else if (h->neighbours) {
 		for (unsigned int k = 0; k < L1_NB_PER_FRAME; k++) {
 			unsigned int i = h->nb_slots[k];
+			bool nothing = hal_dsp_shared_get(L1_W_MON_VALUES + L1_MON_REGION + k) == 0xFF80u;
 			int16_t level = l1_dsp_mon_level(L1_MON_REGION + k);
 			struct gsm_l1_msg ind;
 
-			if (i >= l1.nb_n || level <= 0)
+			/* the scan takes "nothing received" as the weakest level; the serving cell's is skipped */
+			if (i == L1_NB_SERVING) {
+				if (level != L1_LEVEL_NONE && !nothing)
+					l1.rxlev = l1_agc_measured(l1.cell, h->gain[k], level);
 				continue;
-			l1.nb[i].sum += l1_rxlev_of(level);
+			}
+			if (i >= l1.nb_n || level == L1_LEVEL_NONE || (!l1_agc_on() && level <= 0))
+				continue;
+			l1.nb[i].sum += l1_agc_measured(l1.nb[i].c, h->gain[k], level);
 			if (++l1.nb[i].count < NEIGH_SAMPLES)
 				continue;
 			memset(&ind, 0, sizeof(ind));
@@ -373,23 +388,38 @@ void l1_sched_camp_frame(unsigned int bank) {
 	 */
 	l1_win_frame(w);
 	if (rx) {
-		l1_slots_receive(bank, l1.cell);
+		if (pos == 0)
+			l1.rx_gain = l1_agc_gain(l1.cell);
+		l1_slots_receive(bank, l1.cell, l1.rx_gain);
 		l1_win_rx(w);
 	}
 	if (tx || rach)
 		l1_win_tx(w, l1.cell_dcs1800, rach ? 0u : l1.dm_ta, !rach);
-	if (l1.dm || pdch || (!rx && !tx && !rach && l1.nb_n == 0)) {
-		l1_slots_monitor(bank, l1.cell);
+	bool spare = !rx && !tx && !rach;
+
+	if (l1.dm || pdch || (spare && l1.nb_n == 0 && !l1_agc_on())) {
+		hist->gain[0] = l1_slots_monitor(bank, l1.cell);
 		l1_win_monitor(w);
 		hist->serving = true;
-	} else if (!rx && !tx && !rach) {
-		unsigned int k = 0;
+	} else if (spare) {
+		/*
+		 * With the AGC the serving cell is measured in a neighbour slot, the scan's window, whose
+		 * level moves its gain as in the scan: the first slot of every fourth free frame, every
+		 * slot with no neighbours.
+		 */
+		bool cell = l1_agc_on() && (l1.nb_n == 0 || l1.serve_turn++ % 4u == 0);
 
-		for (; k < L1_NB_PER_FRAME; k++) {
+		for (unsigned int k = 0; k < L1_NB_PER_FRAME; k++) {
+			if (cell && (k == 0 || l1.nb_n == 0)) {
+				hist->nb_slots[k] = L1_NB_SERVING;
+				hist->gain[k] = l1_slots_neighbour(bank, k, l1.cell);
+				l1_win_neighbour(w, k);
+				continue;
+			}
 			unsigned int i = l1.nb_at % l1.nb_n;
 
 			hist->nb_slots[k] = (uint8_t)i;
-			l1_slots_neighbour(bank, k, l1.nb[i].c, true);
+			hist->gain[k] = l1_slots_neighbour(bank, k, l1.nb[i].c);
 			l1_win_neighbour(w, k);
 			l1.nb_at++;
 		}

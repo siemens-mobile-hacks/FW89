@@ -190,9 +190,13 @@ static void downlink(void) {
 	ind.pdch_dl.fn = fn;
 	ind.pdch_dl.usf = ind.pdch_dl.block[0] & 7u; /* the first octet's last bits (44.060) */
 	ind.pdch_dl.fire_crc = good ? GSM_L1_CRC_OK : GSM_L1_CRC_BAD;
-	level = (int16_t)hal_dsp_shared_get(0x8Au);
-	if (level > 0)
-		l1.pdch_rxlev = l1_rxlev_of(level);
+	if (l1_agc_on()) {
+		l1.pdch_rxlev = l1.rxlev; /* from the serving monitor of every packet frame */
+	} else {
+		level = (int16_t)hal_dsp_shared_get(0x8Au);
+		if (level > 0)
+			l1.pdch_rxlev = l1_rxlev_of(level);
+	}
 	ind.pdch_dl.rx_level = l1.pdch_rxlev;
 	(void)l1_ring_put(&l1.ind, &ind);
 	if (good)
@@ -401,13 +405,13 @@ void l1_pdch_window(unsigned int bank) {
 	}
 	l1_win_frame(w);
 	if (on) {
-		l1_slots_receive(bank, l1.cell);
+		l1_slots_receive(bank, l1.cell, l1_agc_gain(l1.cell));
 		l1_win_rx(w);
 		if (tx) {
 			l1_slots_transmit(bank, l1.cell);
 			l1_win_tx(w, l1.cell_dcs1800, l1.dm_ta, true);
 		}
-		l1_slots_monitor(bank, l1.cell);
+		hist->gain[0] = l1_slots_monitor(bank, l1.cell);
 		l1_win_monitor(w);
 		hist->serving = true;
 	}

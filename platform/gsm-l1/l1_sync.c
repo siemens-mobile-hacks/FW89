@@ -19,12 +19,27 @@ static const uint16_t FC_INIT[] = {0, 0x73, 0x23}; /* MODE, THRSH, HYST */
 
 /* ---- the power scan: three channels a frame ---- */
 
-static void scan_measure(unsigned int at, int16_t level) {
+/*
+ * The stock measures each channel about four times in its scan (4.4 in T-EL71-IDLE), its gain
+ * moving after each (gsm-l1-rf.md fact 13): from the start-up gain an empty channel reaches the
+ * highest gain in three readings and a cell's level settles (T-S75-IDLE: R2 0x8F, 0x1A-0x1F,
+ * 0x2D). So the scan runs its channels four times and reports the last pass; the S68 keeps one
+ * pass at its fixed gain.
+ */
+#define SCAN_PASSES  4u
+#define SCAN_REPORT  0x4000u /* in scan_req: a reading of the last pass */
+
+static void scan_measure(unsigned int at, uint16_t used, int16_t level, bool report) {
+	struct hal_rf_channel ch = hal_rf_channel(at);
+	struct gsm_l1_channel c = {.band = ch.band, .arfcn = ch.arfcn};
+	uint8_t rxlev = l1_agc_measured(c, used, level == L1_LEVEL_NONE ? 0 : level);
+
+	if (!report)
+		return;
 	struct gsm_l1_meas *m = &l1.scan_ind.pm_ind.m[l1.scan_ind.pm_ind.n++];
 
-	m->c.band = hal_rf_channel(at).band;
-	m->c.arfcn = hal_rf_channel(at).arfcn;
-	m->rxlev = l1_rxlev_of(level);
+	m->c = c;
+	m->rxlev = rxlev;
 	if (l1.scan_ind.pm_ind.n == GSM_L1_PM_MAX) {
 		(void)l1_ring_put(&l1.ind, &l1.scan_ind);
 		l1.scan_ind.pm_ind.n = 0;
@@ -50,14 +65,24 @@ bool l1_sched_scan_frame(unsigned int bank) {
 	struct l1_mon_hist *pub = read; /* the new window's record takes the read one's place */
 	unsigned int n = 0;
 
+	unsigned int passes = l1_agc_on() ? SCAN_PASSES : 1u;
+
 	for (unsigned int m = 0; m < L1_NB_PER_FRAME; m++) {
 		int16_t level = l1_dsp_mon_level(L1_MON_REGION + m);
+		uint16_t req = read->scan_req[m];
 
-		if (read->scan_req[m] != UINT16_MAX && level >= 0)
-			scan_measure(read->scan_req[m], level);
+		/* the uncalibrated (S68) scan skips negative readings, as before */
+		if (req != UINT16_MAX && level != L1_LEVEL_NONE && (l1_agc_on() || level >= 0))
+			scan_measure(req & ~SCAN_REPORT, read->gain[m], level, (req & SCAN_REPORT) != 0);
 		read->scan_req[m] = UINT16_MAX;
 	}
-	while (n < L1_NB_PER_FRAME && l1.scan_at < l1.scan_to) {
+	while (n < L1_NB_PER_FRAME) {
+		if (l1.scan_at >= l1.scan_to) {
+			if (l1.scan_pass + 1u >= passes)
+				break;
+			l1.scan_pass++;
+			l1.scan_at = l1.scan_from;
+		}
 		struct hal_rf_channel ch = hal_rf_channel(l1.scan_at);
 
 		l1.scan_at++;
@@ -65,7 +90,7 @@ bool l1_sched_scan_frame(unsigned int bank) {
 			continue;
 		c[n].band = ch.band;
 		c[n].arfcn = ch.arfcn;
-		pub->scan_req[n] = (uint16_t)(l1.scan_at - 1);
+		pub->scan_req[n] = (uint16_t)((l1.scan_at - 1) | (l1.scan_pass + 1u == passes ? SCAN_REPORT : 0));
 		n++;
 	}
 	if (l1.scan_tail >= 2u)
@@ -76,7 +101,7 @@ bool l1_sched_scan_frame(unsigned int bank) {
 			pub->scan_req[m] = UINT16_MAX;
 	}
 	for (unsigned int k = 0; k < L1_NB_PER_FRAME; k++)
-		l1_slots_neighbour(bank, k, c[k], false);
+		pub->gain[k] = l1_slots_neighbour(bank, k, c[k]);
 	l1_publish_scan(bank);
 	l1_dsp_mon_index(L1_MON_REGION);
 	return true;
@@ -219,7 +244,7 @@ void l1_sched_fbsb_frame(unsigned int bank) {
 			l1.count = 0;
 			return;
 		case L1_FBSB_FC_PREP:
-			l1_slots_receive_sync(bank, l1.cell);
+			l1.fbsb_trace[l1.fc_tries].gain = l1_slots_receive_sync(bank, l1.cell);
 			l1_publish_fcch(bank, L1_FCCH_PREP);
 			if (++l1.count >= 2) {
 				l1_dsp_fcch_arm();
@@ -252,7 +277,8 @@ void l1_sched_fbsb_frame(unsigned int bank) {
 				late = cut_frame(l1.fc_tick);
 				l1.fbsb_trace[l1.fc_tries] = (struct gsm_l1_fbsb_trace){
 					.start = l1.fcch[1], .tick = l1.fc_tick, .counter = hal_tpu_counter(),
-					.late = late, .outcome = 0xFF };
+					.late = late, .outcome = 0xFF, .gain = l1.fbsb_trace[l1.fc_tries].gain,
+					.fc_quality = l1.fcch[2], .fc_freq = (int16_t)l1.fcch[4] };
 				if (behind || late) {
 					/* The next SCH, a FCCH period on: the tenth frame after a cut in
 					 * place, the ninth after one a frame late. The FCCH job ends here

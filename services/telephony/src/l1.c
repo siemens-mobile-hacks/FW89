@@ -20,6 +20,9 @@
  *   telephony: l1 requests reset=<n> pm=<n> fbsb=<n> ccch_mode=<n> rach=<n> dm_est=<n> dm_rel=<n>
  *              data=<n> param=<n> crypto=<n> neigh_pm=<n> sim=<n> sched_resets=<n> | indications
  *              reset=<n> pm=<n> fbsb=<n> rach=<n> data_conf=<n> data_ind=<n> neigh_pm=<n>
+ *   telephony: l1 rx calibration eelite afc=<hex> cell gain=<hex> rxlev=<n> | ... nominal <-errno>
+ *              block <id> ..., in the report: the receive gains from the phone's EELITE or
+ *              nominal ones, the serving cell's gain state and level
  *   telephony: l1 unsupported <type>, once per type
  *   telephony: l1 receive only: request <gsm_l1 type> refused, once per type (RAM boot)
  *   telephony: tch tn <n> tsc <n> tch_mode <n> | telephony: tch end facch=<n>/<n> sacch=<n>/<n>
@@ -458,11 +461,12 @@ static void on_ind(void *ctx, const struct gsm_l1_msg *ind) {
 
 			if (!gsm_l1_fbsb_trace(i, &tr))
 				break;
-			printf("telephony: fbsb %u fn=%u result=%u try=%u start=%u tick=%u counter=%u late=%u "
-			       "count=%u reads=%u pos=%d sch=%04x,%04x outcome=%u\n", ind->fbsb_conf.cell.arfcn,
-			       (unsigned)ind->fbsb_conf.fn, (unsigned)ind->fbsb_conf.result, i, tr.start, tr.tick,
-			       tr.counter, tr.late, tr.count, tr.reads, tr.position, tr.result[0], tr.result[1],
-			       tr.outcome);
+			printf("telephony: fbsb %u fn=%u result=%u try=%u gain=%04x start=%u q=%u f=%d tick=%u "
+			       "counter=%u late=%u count=%u reads=%u pos=%d sch=%04x,%04x outcome=%u\n",
+			       ind->fbsb_conf.cell.arfcn, (unsigned)ind->fbsb_conf.fn,
+			       (unsigned)ind->fbsb_conf.result, i, tr.gain, tr.start, tr.fc_quality, tr.fc_freq,
+			       tr.tick, tr.counter, tr.late, tr.count, tr.reads, tr.position, tr.result[0],
+			       tr.result[1], tr.outcome);
 		}
 #endif
 		break;
@@ -1252,6 +1256,15 @@ void l1_report(void) {
 	for (unsigned int i = 0; i < sizeof(inds) / sizeof(inds[0]); i++)
 		printf(" %s=%lu", ind_names[i], (unsigned long)inds[i]);
 	printf("\n");
+	struct gsm_l1_rx_info rx;
+
+	gsm_l1_rx_info(&rx);
+	if (rx.cal == 0)
+		printf("telephony: l1 rx calibration eelite afc=%04x cell gain=%04x rxlev=%u\n", rx.afc,
+		       rx.cell_gain, rx.rxlev);
+	else
+		printf("telephony: l1 rx calibration %s %d block %u afc=%04x cell gain=%04x rxlev=%u\n",
+		       rx.cal > 0 ? "none" : "nominal", rx.cal, rx.cal_block, rx.afc, rx.cell_gain, rx.rxlev);
 #ifdef FW89_DEBUG
 	printf("telephony: cell blocks ccch=%lu bcch=%lu bad=%lu ia=%lu\n", (unsigned long)ccch_blocks,
 	       (unsigned long)bcch_blocks, (unsigned long)cell_bad, (unsigned long)ia_count);

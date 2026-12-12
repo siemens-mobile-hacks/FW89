@@ -132,7 +132,7 @@ not measured.
 | G3 SMS | SMS over SDCCH, SIM and `/data` message store, SMS app | send and receive between two emulators |
 | G4 Voice | TCH/F FR, FACCH, SACCH, timing advance, power control; DSP speech path; dialer and call screen; DTMF | a call between two emulators with audio both ways (WAV capture) |
 | G5 Real-network features | A5/1 ciphering, EFR and AMR, cell reselection and neighbour measurements, handover, multiband, EDGE if the DSP supports it | the Osmocom network reconfigured for each feature |
-| G6 Hardware | RF calibration data from the phone's own EEPROM, AFC, PA ramps; owner-run tests only, in a shielded or licensed test setup first | T7.4-style checklist |
+| G6 Hardware | RF calibration data from the phone's own EEPROM, AFC, PA ramps; owner-run tests only, in a shielded or licensed test setup first. Done: the receive AGC from EELITE 55/56/58/285 on the EL71 and S75 (hw/gsm-l1-rf.md fact 22), after the S75's first hardware run found no cell at the fixed gain (facts 19-21). Open: the AFC start value (fact 23) and tracking, transmit power and ramps | T7.4-style checklist; `tmp/NEXT-s75-gsm.txt` for the S75's next run |
 
 G2 comes before calls because the built-in cell already supports GPRS without Docker and GPRS is
 in the request; G3 and G4 need the Osmocom network. The order of G2–G4 is decision 3.

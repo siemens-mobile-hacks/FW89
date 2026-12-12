@@ -76,10 +76,8 @@ int16_t l1_serving_level(unsigned int region) {
 	uint16_t raw = hal_dsp_shared_get(L1_W_MON_VALUES + region);
 
 	if (raw & 0x8000u)
-		return 0;
+		return L1_LEVEL_NONE;
 	hal_dsp_shared_set(L1_W_MON_VALUES + region, raw | 0x8000u);
-	if (raw == UINT16_MAX || raw == 0xFF80u || (int16_t)raw < 0)
-		return 0;
 	return (int16_t)(raw >> 2);
 }
 
@@ -137,6 +135,7 @@ void l1_sched_apply(struct gsm_l1_msg *m) {
 			}
 			l1.scan_at = l1.scan_from;
 			l1.scan_tail = 0;
+			l1.scan_pass = 0;
 			memset(l1.hist, 0, sizeof(l1.hist));
 			for (unsigned int h = 0; h < 3; h++)
 				for (unsigned int m = 0; m < L1_NB_PER_FRAME; m++)
@@ -419,11 +418,13 @@ int l1_sched_start(void) {
 
 	boot_frames = 0;
 	l1.mode = L1_MODE_OFF;
+	l1_agc_load();
 	ret = hal_rf_board_init();
 	if (ret < 0)
 		return ret;
 	hal_afc_init();
 	hal_afc_set(HAL_AFC_START, true);
+	l1.afc = HAL_AFC_START | 0x8000u;
 	hal_tpu_init(HAL_TPU_FRAME_TICKS);
 	/* After hal_tpu_init: the reset programs INT1, and on the phone a TPU register access before
 	 * the module's clock is on is a data abort (the emulator takes it). */

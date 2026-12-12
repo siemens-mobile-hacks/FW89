@@ -287,7 +287,7 @@ int16_t l1_dsp_mon_level(unsigned int monitor) {
 	uint16_t raw = hal_dsp_shared_get(L1_W_MON_VALUES + monitor);
 
 	if (raw == UINT16_MAX)
-		return -1;
+		return L1_LEVEL_NONE;
 	hal_dsp_shared_set(L1_W_MON_VALUES + monitor, UINT16_MAX);
 	/* The level in dB times four; 0xFF80 is "nothing received" and negatives are kept. */
 	if (raw == 0xFF80u)
