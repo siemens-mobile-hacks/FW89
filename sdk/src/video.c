@@ -91,6 +91,15 @@ void fw89_video_info(fw89_video *w, struct fw89_video_info *out) {
 	out->audio_channels = in.audio_channels;
 	out->sound = in.sound;
 	out->reduced = in.lowres > 0;
+	_Static_assert(sizeof(out->profile) == sizeof(in.profile) &&
+	                       sizeof(out->level) == sizeof(in.level) &&
+	                       sizeof(out->pix_fmt) == sizeof(in.pix_fmt) &&
+	                       sizeof(out->audio_profile) == sizeof(in.audio_profile),
+	        "fw89/video.h's names are video/video.h's");
+	memcpy(out->profile, in.profile, sizeof(out->profile));
+	memcpy(out->level, in.level, sizeof(out->level));
+	memcpy(out->pix_fmt, in.pix_fmt, sizeof(out->pix_fmt));
+	memcpy(out->audio_profile, in.audio_profile, sizeof(out->audio_profile));
 }
 
 void fw89_video_view(fw89_video *w, int box_w, int box_h, int turns, int *pw, int *ph) {

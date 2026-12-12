@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: MIT -->
-# FW89 SDK v0.32
+# FW89 SDK v0.33
 
 The SDK is everything an app in `apps/` may use: the headers in `sdk/include/fw89` and POSIX.
 The build rejects any other include from an app (`tools/check_includes.py`, layer `apps`), so an
@@ -241,6 +241,10 @@ something, the major; `sdk/README.md` lists what each version added.
   `FW89_PICTURE_OPEN_PREVIEW` (only a JPEG's Exif thumbnail) and `FW89_PICTURE_OPEN_NATIVE` (a
   JPEG at its decoder's own scale, without a second scaling); `FW89_ICON_MAGNIFYING_GLASS_PLUS`
   and `FW89_ICON_MAGNIFYING_GLASS_MINUS` in `icons.h`.
+- **0.33** (the video player's technical overlay): `profile`, `level`, `pix_fmt` and
+  `audio_profile` at the end of `struct fw89_video_info` (`video.h`): the picture's profile and
+  level, the decoded pictures' format and the AAC profile, "" when unknown; the picture's may
+  come only with its first decoded frame, so `fw89_video_info` is worth calling again.
 
 ## The function table
 

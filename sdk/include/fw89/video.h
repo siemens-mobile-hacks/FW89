@@ -43,6 +43,12 @@ struct fw89_video_info {
 	uint8_t audio_channels;
 	bool sound;   /* the sound plays (false: none, or a codec not decoded) */
 	bool reduced; /* decoded at half or a quarter size: larger than the screen shows */
+	/* 0.33, each "" when unknown. The picture's may be known only once its first frame is
+	   decoded: call fw89_video_info again for them. */
+	char profile[24];       /* the picture's: "High", "Advanced Simple", "Main 10", ... */
+	char level[12];         /* "4.1" (H.264, H.265), "5" (MPEG-4 Part 2), "Main" (MPEG-2) */
+	char pix_fmt[16];       /* the decoded pictures' format, FFmpeg's name: "yuv420p", ... */
+	char audio_profile[12]; /* "LC", "HE-AAC", "HE-AACv2", ... (AAC) */
 };
 
 struct fw89_video_stats {
