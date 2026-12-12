@@ -42,6 +42,7 @@ FREQ, SECONDS = 440, 3.0
 # Default step and its PMIC gain codes (platform/pmic/route.c, doc/hw/dsp-audio-el71.md).
 EL71_STEP, EL71_SPEAKER_GAIN, EL71_HEADSET_GAIN = 10, 0x08, 0x1D
 VOLUME_STEPS, VOLUME_DB = (8, 10), 6.0
+EDGE_MAX_S = 0.1  # shorter spans are the edge of a stream's stop, not tones (check_tones)
 PLAY_PAUSE_KEY = {'el71': 'f7'}  # the PTT key has the play_pause role (boards/el71.toml)
 
 
@@ -71,6 +72,15 @@ def check_tones(wav, count, failures, label):
     # silence the firmware pads them with: 15 to 45 ms, by the phase of the PCM blocks when the
     # command came. Split at 10 ms, above the 5 ms dropout limit.
     spans = audio.tone_spans(x, rate, FREQ, split_ms=10.0)
+    # After a tone the stream plays on silence until it stops, and the output drifts by up to
+    # about -29 dBFS of DC meanwhile, longer the later the next command comes (host load): the
+    # step to the capture's zeros at the stop is then a span of a step or two. The tones are 1 s
+    # or longer.
+    edges = [s for s in spans if s.end - s.start < EDGE_MAX_S]
+    spans = [s for s in spans if s.end - s.start >= EDGE_MAX_S]
+    for s in edges:
+        print(f'{label}: a stop edge at {s.start:.3f} s, not a tone ({s.level_db:.1f} dBFS)',
+              flush=True)
     if len(spans) < count:
         failures.append(f'{label}: {len(spans)} tones in the WAV, expected {count}')
         return spans
