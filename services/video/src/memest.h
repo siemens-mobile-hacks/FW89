@@ -37,6 +37,10 @@ int vmem_sps_find(const uint8_t *data, size_t len, struct vmem_sps *out);
    depth (AVCodecParameters.video_delay), which FFmpeg starts from. */
 unsigned int vmem_h264_pictures(const struct vmem_sps *sps, int video_delay);
 
+/* The largest sps_max_dec_pic_buffering (H.265 7.4.3.2.1) of the HEVC SPSs in hvcC or Annex B
+   data; 0 when there is none or it can't be read. */
+unsigned int vmem_hevc_dpb(const uint8_t *data, size_t len);
+
 struct vmem_stream {
 	enum AVCodecID id;
 	int w, h;     /* coded size */
@@ -45,6 +49,7 @@ struct vmem_stream {
 	int chroma_h;
 	const struct vmem_sps *sps; /* H.264; NULL: none found, or malformed */
 	int hevc_level;             /* HEVC's general_level_idc (30 x the level); 0 unknown */
+	int hevc_dpb;               /* HEVC's sps_max_dec_pic_buffering; 0 unknown */
 	int video_delay;
 	uint32_t video_bps, audio_bps; /* 0 when unknown */
 	uint32_t fps_x100;             /* 0 when unknown */

@@ -21,7 +21,7 @@ target_include_directories(fw89_ffmpeg SYSTEM
 	PRIVATE "${CMAKE_CURRENT_LIST_DIR}/src/compat/atomics/dummy")
 target_compile_definitions(fw89_ffmpeg PRIVATE HAVE_AV_CONFIG_H _ISOC11_SOURCE
 	_FILE_OFFSET_BITS=64 _LARGEFILE_SOURCE _XOPEN_SOURCE=600 FW89_LAVC_8BIT=1 FW89_LAVC_NOLOG=1
-	FW89_LAVF_LOCAL_IO=1 FW89_LAVU_TX_SMALL=1)
+	FW89_LAVF_LOCAL_IO=1 FW89_LAVU_TX_SMALL=1 FW89_LAVF_SMALL=1)
 set_target_properties(fw89_ffmpeg PROPERTIES C_STANDARD 17 C_EXTENSIONS ON)
 # FFmpeg's own warning set is long; its code is not held to FW89's.
 target_compile_options(fw89_ffmpeg PRIVATE -w -Wno-error=incompatible-pointer-types -fomit-frame-pointer -fno-math-errno

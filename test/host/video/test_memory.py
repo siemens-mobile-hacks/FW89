@@ -197,6 +197,22 @@ class Sps(unittest.TestCase):
                 if name == 'hrd':
                     self.assertEqual(f.get('nal_hrd_parameters_present_flag'), 1)
 
+    def test_hevc_dpb_from_the_sps(self):
+        """HEVC counts the SPS's sps_max_dec_pic_buffering (hvcC) plus 2, as for the level."""
+        for refs in (1, 5):
+            with self.subTest(refs=refs):
+                path = WORK / f'hevc-dpb-{refs}.mp4'
+                ffmpeg('-f', 'lavfi', '-i', 'testsrc2=size=320x240:rate=25:duration=1', '-c:v',
+                       'libx265', '-x265-params', f'log-level=error:ref={refs}', '-tag:v', 'hvc1',
+                       '-pix_fmt', 'yuv420p', path)
+                r = subprocess.run([FFMPEG, '-hide_banner', '-loglevel', 'trace', '-i', str(path),
+                                    '-c', 'copy', '-bsf:v', 'trace_headers', '-frames:v', '1',
+                                    '-f', 'null', '-'], capture_output=True, text=True)
+                m = re.search(r'sps_max_dec_pic_buffering_minus1\[0\]\s+\d+ = (\d+)', r.stderr)
+                self.assertIsNotNone(m)
+                _, kv = vidtool('info', path)
+                self.assertEqual(int(kv['est_pictures']), int(m.group(1)) + 1 + 2)
+
     def test_pictures(self):
         # The DPB (max_dec_frame_buffering, at least the references) and FFmpeg's three more.
         got = self.read(annexb(make_sps(refs=1, reorder=0, dec_buf=1)))

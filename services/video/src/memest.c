@@ -39,7 +39,7 @@
    context, the parameter sets, and per pixel the deblocking strengths, the SAO lines, the
    intra modes and the 8 x 8 and 4 x 4 maps; per picture the motion field (12 bytes for each
    4 x 4 block). */
-#define HEVC_CTX     (640 * 1024)
+#define HEVC_CTX     (256 * 1024) /* 119 KB held after the open (host, test_memory.py) */
 #define HEVC_CTX_PX  4
 /* Theora (vp3.c): the stream's 80 Huffman tables as VLCs, and per pixel the fragment and
    coefficient arrays. */
@@ -245,27 +245,138 @@ static int sps_rbsp(struct bits *b, struct vmem_sps *s) {
 	return 0;
 }
 
-int vmem_sps_parse(const uint8_t *nal, size_t len, struct vmem_sps *out) {
+/* The NAL unit without its emulation prevention bytes, at most SPS_MAX of it; NULL without
+   memory. */
+static uint8_t *unescape(const uint8_t *nal, size_t len, size_t *n) {
 	if (len > SPS_MAX)
 		len = SPS_MAX;
 	uint8_t *rbsp = malloc(len ? len : 1);
-	size_t n = 0;
 	int zeros = 0;
 
+	*n = 0;
 	if (!rbsp)
-		return -1;
+		return NULL;
 	for (size_t i = 0; i < len; i++) {
 		if (zeros >= 2 && nal[i] == 3) {
 			zeros = 0;
 			continue;
 		}
 		zeros = nal[i] ? 0 : zeros + 1;
-		rbsp[n++] = nal[i];
+		rbsp[(*n)++] = nal[i];
 	}
+	return rbsp;
+}
+
+int vmem_sps_parse(const uint8_t *nal, size_t len, struct vmem_sps *out) {
+	size_t n;
+	uint8_t *rbsp = unescape(nal, len, &n);
+
+	if (!rbsp)
+		return -1;
 	struct bits b = {rbsp, n * 8, 0, false};
 	int r = sps_rbsp(&b, out);
 	free(rbsp);
 	return r;
+}
+
+/* --- HEVC SPS ------------------------------------------------------------------------------- */
+
+/* 7.3.2.2.1 up to the sub-layer ordering info: sps_max_dec_pic_buffering_minus1 + 1 of the
+   highest sub-layer, or 0. */
+static unsigned int hevc_sps_dpb(const uint8_t *nal, size_t len) {
+	size_t n;
+	uint8_t *rbsp = unescape(nal, len, &n);
+
+	if (!rbsp)
+		return 0;
+	struct bits b = {rbsp, n * 8, 0, false};
+	unsigned int dpb = 0;
+
+	u(&b, 16); /* nal_unit_header */
+	u(&b, 4);
+	unsigned int sub = u(&b, 3);
+	u(&b, 1);
+	u(&b, 96); /* general profile, tier and level */
+	bool prof[8] = {false}, lev[8] = {false};
+	for (unsigned int i = 0; i < sub; i++) {
+		prof[i] = u(&b, 1);
+		lev[i] = u(&b, 1);
+	}
+	if (sub > 0)
+		u(&b, 2 * (8 - (int)sub));
+	for (unsigned int i = 0; i < sub; i++)
+		u(&b, (prof[i] ? 88 : 0) + (lev[i] ? 8 : 0));
+	ue(&b); /* sps_seq_parameter_set_id */
+	if (ue(&b) == 3)
+		u(&b, 1);
+	ue(&b);
+	ue(&b);
+	if (u(&b, 1))
+		for (int i = 0; i < 4; i++)
+			ue(&b);
+	ue(&b);
+	ue(&b);
+	ue(&b);
+	bool all = u(&b, 1);
+	for (unsigned int i = all ? 0 : sub; i <= sub; i++) {
+		uint32_t d = ue(&b) + 1;
+		ue(&b);
+		ue(&b);
+		if (d > dpb)
+			dpb = d;
+	}
+	free(rbsp);
+	return b.err || dpb > 16 ? 0 : dpb;
+}
+
+static unsigned int hevc_take(const uint8_t *nal, size_t len, unsigned int dpb) {
+	if (len < 3 || ((nal[0] >> 1) & 0x3F) != 33)
+		return dpb;
+	unsigned int d = hevc_sps_dpb(nal, len);
+	return d > dpb ? d : dpb;
+}
+
+unsigned int vmem_hevc_dpb(const uint8_t *d, size_t len) {
+	unsigned int dpb = 0;
+
+	if (!d)
+		return 0;
+	if (len >= 23 && d[0] == 1) {
+		size_t at = 23;
+		unsigned int arrays = d[22];
+		for (unsigned int a = 0; a < arrays; a++) {
+			if (at + 3 > len)
+				return 0;
+			unsigned int nalus = (unsigned int)d[at + 1] << 8 | d[at + 2];
+			at += 3;
+			for (unsigned int i = 0; i < nalus; i++) {
+				if (at + 2 > len)
+					return 0;
+				size_t l = (size_t)d[at] << 8 | d[at + 1];
+				at += 2;
+				if (at + l > len)
+					return 0;
+				dpb = hevc_take(d + at, l, dpb);
+				at += l;
+			}
+		}
+		return dpb;
+	}
+	size_t i = 0;
+	while (i + 3 <= len) {
+		if (d[i] || d[i + 1] || d[i + 2] != 1) {
+			i++;
+			continue;
+		}
+		size_t start = i + 3, end = start;
+		while (end + 3 <= len && !(d[end] == 0 && d[end + 1] == 0 && d[end + 2] <= 1))
+			end++;
+		if (end + 3 > len)
+			end = len;
+		dpb = hevc_take(d + start, end - start, dpb);
+		i = end;
+	}
+	return dpb;
 }
 
 static void merge(struct vmem_sps *into, const struct vmem_sps *s, bool first) {
@@ -514,6 +625,9 @@ void vmem_estimate(const struct vmem_stream *in, size_t feed_cap, struct vmem *m
 		/* 64 x 64 coding tree blocks at most: the tables cover whole ones */
 		size_t px = (size_t)(((w + 63) & ~63) * ((h + 63) & ~63));
 		m->pictures = hevc_pictures(in->hevc_level, (size_t)w * h);
+		/* The SPS's DPB (the current picture in it) and two more, as for the level's */
+		if (in->hevc_dpb > 0 && (unsigned int)in->hevc_dpb + 2 < m->pictures)
+			m->pictures = (unsigned int)in->hevc_dpb + 2;
 		add(m, px / 16 * 12, m->pictures);
 		side = px / 16 * 12;
 		ctx = HEVC_CTX + HEVC_CTX_PX * px;

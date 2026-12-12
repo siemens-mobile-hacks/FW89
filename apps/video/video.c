@@ -35,8 +35,7 @@ struct player {
 	enum fw89_video_state state;
 
 	uint16_t *box; /* the image element's pixels: box_w x box_h, black around the picture */
-	uint16_t *pic; /* the newest picture: pw x ph */
-	int box_w, box_h, pw, ph, turns;
+	int box_w, box_h, pw, ph, turns; /* the picture: pw x ph, centred in the box */
 	uint32_t seq;
 	fw89_el img;
 	bool has_img, in_front;
@@ -145,14 +144,32 @@ static bool osd_visible(const struct player *p) {
 	return p->turns ? shown : shown || p->state != FW89_VIDEO_PLAYING;
 }
 
-/* The picture into the box, the time over it when shown. */
-static void compose(struct player *p) {
-	struct osd o = osd_of(p);
-	fill(&o, 0, o.lh - band_h(&o), o.lw, band_h(&o), 0);
+/* Where the picture goes in the box: the engine copies it there directly. */
+static uint16_t *pic_at(const struct player *p) {
+	return &p->box[(size_t)((p->box_h - p->ph) / 2) * p->box_w + (p->box_w - p->pw) / 2];
+}
+
+/* The band under the time, black where it is outside the picture. */
+static void clear_band(struct player *p, const struct osd *o) {
 	int ox = (p->box_w - p->pw) / 2, oy = (p->box_h - p->ph) / 2;
-	for (int y = 0; y < p->ph; y++)
-		memcpy(&p->box[(size_t)(oy + y) * p->box_w + ox], &p->pic[(size_t)y * p->pw],
-		        (size_t)p->pw * 2);
+	for (int j = o->lh - band_h(o); j < o->lh; j++)
+		for (int i = 0; i < o->lw; i++) {
+			int bx = p->turns ? j : i, by = p->turns ? p->box_h - 1 - i : j;
+			if (bx < ox || bx >= ox + p->pw || by < oy || by >= oy + p->ph)
+				*at(o, i, j) = 0;
+		}
+}
+
+/* The time over the picture when shown. fresh: the engine just copied a new picture into the
+   box; otherwise its last one is copied again, from under a time drawn before. */
+static void compose(struct player *p, bool fresh) {
+	struct osd o = osd_of(p);
+	if (!fresh) {
+		uint32_t seq = 0;
+		if (p->fv && fw89_video_frame(p->fv, pic_at(p), p->box_w, &seq))
+			p->seq = seq;
+	}
+	clear_band(p, &o);
 	if (osd_visible(p)) {
 		draw_osd(p);
 		p->osd_drawn = shown_ms(p) / 1000;
@@ -198,12 +215,9 @@ static void layout(struct player *p) {
 		return;
 	int pw, ph;
 	fw89_video_view(p->fv, w, h, p->turns, &pw, &ph);
-	if (pw != p->pw || ph != p->ph || !p->pic) {
-		free(p->pic);
-		p->pic = calloc((size_t)(pw > 0 ? pw : 1) * (ph > 0 ? ph : 1), 2);
-		p->pw = p->pic ? pw : 0;
-		p->ph = p->pic ? ph : 0;
-	}
+	p->pw = pw > 0 && pw <= w ? pw : 0;
+	p->ph = ph > 0 && ph <= h ? ph : 0;
+	p->seq = 0; /* the box was cleared: the picture again */
 }
 
 static void set_state(struct player *p, enum fw89_video_state st) {
@@ -217,13 +231,13 @@ static void set_state(struct player *p, enum fw89_video_state st) {
 
 static void tick(void *ctx) {
 	struct player *p = ctx;
-	if (!p->fv || !p->pic || !p->box)
+	if (!p->fv || !p->pw || !p->box)
 		return;
-	bool got = fw89_video_frame(p->fv, p->pic, p->pw, &p->seq);
+	bool got = fw89_video_frame(p->fv, pic_at(p), p->box_w, &p->seq);
 	set_state(p, fw89_video_state(p->fv));
 	uint32_t want = osd_visible(p) ? shown_ms(p) / 1000 : VIEW_NONE;
 	if (got || want != p->osd_drawn)
-		compose(p);
+		compose(p, got);
 }
 
 static void ticking(struct player *p, bool on) {
@@ -266,8 +280,6 @@ static void close_video(struct player *p) {
 	p->scrubbing = false;
 	p->lr_role = 0;
 	fw89_app_keep_screen_on(p->app, false);
-	free(p->pic);
-	p->pic = NULL;
 	p->pw = p->ph = 0;
 	p->seq = 0;
 }
@@ -545,8 +557,8 @@ static void view_build(fw89_screen *s) {
 	fw89_el root = fw89_panel(s, FW89_GAP_0);
 	p->img = fw89_el_image(s, root, 0, p->box, p->box_w, p->box_h, p->box_w);
 	p->has_img = true;
-	if (p->pic)
-		compose(p);
+	if (p->pw)
+		compose(p, false);
 }
 
 static void scrub(struct player *p, bool forward, unsigned repeats) {
@@ -749,11 +761,11 @@ static void video_resume(fw89_app *app) {
 static void settle(struct player *p) {
 	const struct timespec ten = {0, 10 * 1000 * 1000};
 	bool any = false;
-	for (int i = 0, idle = 0; p->fv && p->pic && i < 500 && (!any || idle < 30); i++) {
-		if (fw89_video_frame(p->fv, p->pic, p->pw, &p->seq)) {
+	for (int i = 0, idle = 0; p->fv && p->pw && p->box && i < 500 && (!any || idle < 30); i++) {
+		if (fw89_video_frame(p->fv, pic_at(p), p->box_w, &p->seq)) {
 			any = true;
 			idle = 0;
-			compose(p);
+			compose(p, true);
 		} else {
 			idle++;
 		}
@@ -761,8 +773,8 @@ static void settle(struct player *p) {
 	}
 	if (p->fv)
 		set_state(p, fw89_video_state(p->fv));
-	if (p->pic)
-		compose(p);
+	if (p->pw && p->box)
+		compose(p, false);
 }
 
 /* fw89 video open PATH: as Files opens it; cue PATH: the same, paused at the start (the walks'

@@ -7,6 +7,9 @@
 
 #define CLAMP_OFF 384
 
+/* Two RGB565 pixels stored at once (little-endian: the first in the low half). */
+typedef uint32_t __attribute__((may_alias)) pair;
+
 struct ctab {
 	int16_t y[256], vr[256], ug[256], vg[256], ub[256];
 };
@@ -144,8 +147,33 @@ void vscale_run(const struct vscale_map *m, const struct vscale_src *s, uint16_t
 		const uint8_t *pu = s->u + m->row_c[y], *pv = s->v + m->row_c[y];
 		const int32_t *ay = m->along_y, *ac = m->along_c;
 		uint16_t *o = dst + (size_t)y * stride;
+		int x = 0, n = m->dw;
 
-		for (int x = 0; x < m->dw; x++) {
+		if (((uintptr_t)o & 2) && n > 0) {
+			int l = c->y[py[ay[0]]];
+			unsigned u = pu[ac[0]], v = pv[ac[0]];
+			o[0] = (uint16_t)(cr[l + c->vr[v]] | cg[l - c->ug[u] - c->vg[v]] | cb[l + c->ub[u]]);
+			x = 1;
+		}
+		/* Two pixels a step, one 32-bit store; the chroma terms once when they share a sample
+		   (most of a downscale). */
+		for (; x + 1 < n; x += 2) {
+			int c0 = ac[x], c1 = ac[x + 1];
+			unsigned u = pu[c0], v = pv[c0];
+			int rv = c->vr[v], gc = c->ug[u] + c->vg[v], bu = c->ub[u];
+			int l0 = c->y[py[ay[x]]], l1 = c->y[py[ay[x + 1]]];
+			uint32_t p0 = cr[l0 + rv] | cg[l0 - gc] | cb[l0 + bu];
+			if (c1 != c0) {
+				u = pu[c1];
+				v = pv[c1];
+				rv = c->vr[v];
+				gc = c->ug[u] + c->vg[v];
+				bu = c->ub[u];
+			}
+			uint32_t p1 = cr[l1 + rv] | cg[l1 - gc] | cb[l1 + bu];
+			*(pair *)(void *)&o[x] = p0 | p1 << 16;
+		}
+		if (x < n) {
 			int l = c->y[py[ay[x]]];
 			unsigned u = pu[ac[x]], v = pv[ac[x]];
 			o[x] = (uint16_t)(cr[l + c->vr[v]] | cg[l - c->ug[u] - c->vg[v]] | cb[l + c->ub[u]]);

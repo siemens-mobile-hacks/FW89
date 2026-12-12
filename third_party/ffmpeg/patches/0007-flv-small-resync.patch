@@ -1,0 +1,17 @@
+--- a/libavformat/flvdec.c	2026-12-11 22:30:12.457400567 -0600
++++ b/libavformat/flvdec.c	2026-12-11 22:30:19.333320715 -0600
+@@ -43,7 +43,14 @@
+ 
+ #define VALIDATE_INDEX_TS_THRESH 2500
+ 
++#ifdef FW89_LAVF_SMALL
++/* FW89: the resync window is part of FLVContext, twice this, for every open FLV: 2 MB at
++   FFmpeg's 1 MiB, a third of a RAM-booted phone's heap. Resync looks for two whole tags in a
++   row within the window: in 64 KiB, the next pair of tags of a phone-sized video. */
++#define RESYNC_BUFFER_SIZE (1<<16)
++#else
+ #define RESYNC_BUFFER_SIZE (1<<20)
++#endif
+ 
+ #define MAX_DEPTH 16      ///< arbitrary limit to prevent unbounded recursion
+ 

@@ -35,6 +35,9 @@ open PATH", as Files opens it; "state" prints its position, frames and A/V offse
   - stack: after the FLV (whose probe opens FFmpeg's AAC decoder, which builds its tables with
     12 KB of stack and overflowed the ui thread on the phone), "fw89 stack all": the ui
     thread's high-water mark is under UI_STACK_MAX; the open runs on the engine's thread.
+  - deep: crafted metadata (video_craft.py): deep.flv (AMF nested 40 levels) and keys.flv (a
+    60,000-entry keyframe index) play with the engine's stack under VIDEO_STACK_MAX; deep.mp4
+    (boxes nested 40 levels) is refused as damaged (-EINVAL); then the stack check above.
   Before each open, "heap" prints the free heap ("fw89 heap").
 
   test/emu/video_test.py --board el71|s75 [--base FLASH] [--name N] [--no-build]
@@ -62,6 +65,7 @@ import audio  # noqa: E402
 import files_test  # noqa: E402
 import gen  # noqa: E402
 import uidemo  # noqa: E402
+import video_craft  # noqa: E402
 
 CARD_MIB = 128
 STATE = re.compile(r'video: (.+?) (\w+) pos (\d+) dur (\d+) shown (\d+) dropped (\d+) av (-?\d+) '
@@ -73,6 +77,8 @@ SEEK_MS = 6000
 TONE_MIN_MS = 7000  # of the 8 s tone
 EFBIG = 27
 UI_STACK_MAX = 12 * 1024  # of 16360; LVGL's drawing alone takes about 5 KB
+VIDEO_STACK_MAX = 56 * 1024  # of the engine's 65512
+EINVAL = 22
 S75_FADE_MS = 2500  # the S75 stock graph fades in (doc/hw/dsp-audio-s75.md fact 14)
 
 
@@ -113,6 +119,10 @@ def make_clips(d):
         ff('-f', 'lavfi', '-i', 'testsrc2=s=176x144:r=10:d=8', '-f', 'lavfi', '-i',
            'sine=frequency=440:sample_rate=48000:duration=8', *v, '-g', '10', '-pix_fmt',
            'yuv420p', *a, '-shortest', d / name)
+    flv = (d / 'flv.flv').read_bytes()
+    (d / 'deep.flv').write_bytes(video_craft.deep_flv(flv))
+    (d / 'keys.flv').write_bytes(video_craft.keys_flv(flv))
+    (d / 'deep.mp4').write_bytes(video_craft.deep_mp4((d / 'hevc.mp4').read_bytes()))
     ff('-f', 'lavfi', '-i', 'color=c=black:s=320x240:r=10:d=2,'
        'drawbox=x=0:y=0:w=320:h=120:color=white:t=fill', '-c:v', 'libx264', '-pix_fmt',
        'yuv420p', d / 'orient.mp4')
@@ -470,14 +480,45 @@ class Video:
                              f'right {right:.0f})')
         return True
 
-    def stack(self):
+    def stacks(self):
         out = self.run.cmd('stack all', r'fw89: stack all done[^\n]*\n', 20) or ''
-        used = {m.group(1): (int(m.group(2)), int(m.group(3))) for m in
+        return {m.group(1): (int(m.group(2)), int(m.group(3))) for m in
                 re.finditer(r'fw89: stack \d+ (ui|video) (\d+) of (\d+)', out)}
+
+    def stack(self):
+        used = self.stacks()
         print(f'stack: {used}', flush=True)
         if 'ui' not in used or used['ui'][0] > UI_STACK_MAX:
             return self.fail(f'stack: the ui thread used {used.get("ui")} (max {UI_STACK_MAX})')
         return True
+
+    def deep(self):
+        """Hostile metadata: the FLVs play with the engine's stack within VIDEO_STACK_MAX, the
+        MP4 nested past FFmpeg's limit is refused as damaged; the ui thread stays shallow."""
+        ok = True
+        for name in ('deep.flv', 'keys.flv'):
+            st = self.open(f'/card/Videos/{name}', wait=60)
+            used = self.stacks()
+            print(f'deep: {name}: {st and st["state"]} shown {st and st["shown"]}, stack {used}',
+                  flush=True)
+            if not st:
+                ok = self.fail(f'deep: {name} did not play ({self.state()})')
+            elif 'video' not in used or used['video'][0] > VIDEO_STACK_MAX:
+                ok = self.fail(f'deep: {name}: the engine used {used.get("video")}')
+            self.send('video pause')
+        uidemo.emu_ok('serial', self.name, '--send', 'fw89 video open /card/Videos/deep.mp4\\r',
+                      '--expect', r'\n', '--timeout', 30)
+        deadline, st = time.monotonic() + 30, None
+        while time.monotonic() < deadline:
+            st = self.state()
+            if st and st['name'] == 'deep.mp4' and st['state'] == 'closed':
+                break
+            time.sleep(0.5)
+        print(f'deep: deep.mp4: {st and st["state"]} err {st and st["err"]}', flush=True)
+        if not st or st['state'] != 'closed' or st['err'] != -EINVAL:
+            ok = self.fail(f'deep: deep.mp4 {st and st["state"]} err {st and st["err"]}, '
+                           f'not refused with {-EINVAL}')
+        return self.stack() and ok
 
     def audio(self):
         uidemo.emu_ok('stop', self.name)
@@ -589,7 +630,7 @@ def main():
             v.huge()
         elif a.only == 'codecs':
             v.codecs()
-            v.stack()
+            v.deep()
             v.fullscreen()
             v.orient()
         elif v.sync() and v.pause():
@@ -599,7 +640,7 @@ def main():
             v.wide()
             v.huge()
             v.codecs()
-            v.stack()
+            v.deep()
             v.fullscreen()
             v.orient()
             v.audio()

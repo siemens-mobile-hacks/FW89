@@ -50,7 +50,7 @@ COMMON = [
     '--enable-decoder=' + ','.join(DECODERS), '--enable-demuxer=' + ','.join(DEMUXERS),
     '--enable-parser=' + ','.join(PARSERS),
 ]
-FW89_CFLAGS = '-DFW89_LAVC_8BIT=1 -DFW89_LAVC_NOLOG=1 -DFW89_LAVU_TX_SMALL=1'
+FW89_CFLAGS = '-DFW89_LAVC_8BIT=1 -DFW89_LAVC_NOLOG=1 -DFW89_LAVU_TX_SMALL=1 -DFW89_LAVF_SMALL=1'
 ARM = [
     '--enable-cross-compile', '--cross-prefix=arm-none-eabi-', '--arch=arm', '--cpu=arm926ej-s',
     '--target-os=none', '--disable-neon', '--disable-vfp', '--disable-armv6', '--disable-armv6t2',

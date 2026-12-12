@@ -60,6 +60,9 @@ Local changes (patches/, applied by the script; the files they touch are marked 
   sizing the I/O buffer for a network when the I/O is custom (services/video reads a local
   file; no protocol is compiled in, so FFmpeg can't tell). For an interleaved 24 Mbit/s MP4 the
   buffer grew to 6.8 MB and the open failed for memory.
+- 0007-flv-small-resync.patch: FW89_LAVF_SMALL makes the FLV demuxer's resync window 64 KiB
+  instead of 1 MiB. FLVContext holds it twice, so every open FLV took 2 MB of heap, a third of
+  a RAM-booted EL71's: the owner's 320 x 240 FLV was refused as *Video too large*.
 
 nuttx_math.c (FW89's, MIT) adds the C99 math FFmpeg calls and NuttX's libm lacks: lrintf, lrint,
 llrintf, llrint, exp2 and hypot.

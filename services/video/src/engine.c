@@ -34,6 +34,9 @@
 #define FW89_VIDEO_CPU 0
 #endif
 #if FW89_VIDEO_CPU
+#include <malloc.h>
+#include <stdio.h>
+
 #include <platform/cpu.h>
 #endif
 #include "scale.h"
@@ -48,7 +51,7 @@
 #define DROP_MS       120 /* a frame this late is not shown ... */
 #define SHOW_EVERY_MS 500 /* ... unless none was shown for this long */
 #define SHOW_LATE_MS  250 /* and it is no later than this, */
-#define SHOW_STALL_MS 250 /* or, if keys-only can't help, after this long however late */
+#define SHOW_STALL_MS 100 /* or, if keys-only can't help, after this long however late */
 #define CATCH_UP_MS   300 /* this late: on to a key frame due in the read-ahead */
 #define CATCH_UP_AHEAD_MS 150
 #define KEYS_ONLY_MS  1000 /* this late: key frames only, if they come often enough */
@@ -1516,8 +1519,11 @@ static int open_streams(struct video *v, const char *path) {
 	}
 	v->ic->pb = v->pb;
 	v->ic->flags |= AVFMT_FLAG_CUSTOM_IO;
+	/* The packets a probe reads stay buffered until they are played: for a 320x240 FLV, half a
+	   megabyte at the 20 frames FFmpeg counts for a frame rate the engine doesn't use. */
 	v->ic->probesize = 512 * 1024;
-	v->ic->max_analyze_duration = 2 * AV_TIME_BASE;
+	v->ic->max_analyze_duration = AV_TIME_BASE / 2;
+	v->ic->fps_probe_size = 0;
 	r = avformat_open_input(&v->ic, path, NULL, NULL);
 	if (r < 0)
 		return r == AVERROR(ENOMEM) ? -ENOMEM : -EINVAL;
@@ -1588,6 +1594,9 @@ static int open_streams(struct video *v, const char *path) {
 	        .chroma_h = d ? d->log2_chroma_h : -1,
 	        .sps = found > 0 ? &sps : NULL,
 	        .hevc_level = hevc_level(vp),
+	        .hevc_dpb = vp->codec_id == AV_CODEC_ID_HEVC
+	                            ? (int)vmem_hevc_dpb(vp->extradata, (size_t)vp->extradata_size)
+	                            : 0,
 	        .video_delay = vp->video_delay,
 	        .video_bps = v->info.video_bps,
 	        .audio_bps = v->info.audio_bps,
@@ -1603,8 +1612,16 @@ static int open_streams(struct video *v, const char *path) {
 	v->info.est_decoder = (uint32_t)m.decoder;
 	v->info.est_buffers = (uint32_t)m.buffers;
 	r = 0;
-	if (found == -EFBIG || !room_for(&m))
+	if (found == -EFBIG || !room_for(&m)) {
 		r = -EFBIG;
+#if FW89_VIDEO_CPU
+		struct mallinfo mi = mallinfo();
+		printf("video: too large: %u pictures, decoder %zu, buffers %zu and %u more; heap free "
+		       "%lu, largest %lu\n",
+		        m.pictures, m.decoder, m.buffers, (unsigned int)RESERVE,
+		        (unsigned long)mi.fordblks, (unsigned long)mi.mxordblk);
+#endif
+	}
 	else if (!(v->vc = avcodec_alloc_context3(vcodec)) ||
 	         avcodec_parameters_to_context(v->vc, vp) < 0)
 		r = -ENOMEM;
