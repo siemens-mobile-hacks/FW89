@@ -8,7 +8,8 @@ through vidtool, on clips the system's ffmpeg makes here (nothing third-party is
   and Annex B; hand-made SPSs with emulation prevention, a cut VUI and values FFmpeg refuses
   read as FFmpeg reads them, and a malformed or missing one falls back to the worst case;
 - for each clip of the matrix (H.264 Baseline and Main with 1, 2 and 4 references and
-  B-frames, MPEG-4 ASP with B-frames, H.263, MJPEG and VP8, at 320 x 240 to 1280 x 720, on
+  B-frames, MPEG-4 ASP with B-frames, H.263, MJPEG, VP8, HEVC with x265's defaults and with 5
+  references and B-frames, MPEG-2 with B-frames and Theora, at 320 x 240 to 1280 x 720, on
   both boards' screens), the decoder's real peak heap, counted by vidtool mem, never exceeds
   the estimate; nor does everything the engine holds while playing. The table goes to
   FW89_VIDEO_WORK/video/memory.txt.
@@ -304,6 +305,11 @@ CLIPS = {
     'mjpeg-420': ('avi', ['-c:v', 'mjpeg', '-q:v', '5', '-pix_fmt', 'yuvj420p'], True),
     'mjpeg-422': ('avi', ['-c:v', 'mjpeg', '-q:v', '5', '-pix_fmt', 'yuvj422p'], True),
     'vp8': ('mkv', ['-c:v', 'libvpx', '-b:v', '1M'], False),
+    'hevc': ('mp4', ['-c:v', 'libx265', '-x265-params', 'log-level=error'], False),
+    'hevc-ref5-b': ('mkv', ['-c:v', 'libx265', '-x265-params', 'log-level=error:ref=5:bframes=4'],
+                    False),
+    'mpeg2-b': ('ts', ['-c:v', 'mpeg2video', '-bf', '2', '-b:v', '2M'], True),
+    'theora': ('ogv', ['-c:v', 'libtheora', '-q:v', '6'], False),
 }
 
 

@@ -182,7 +182,7 @@ size_t fakeout_take(struct fakeout *f, int16_t **out) {
 	pthread_mutex_lock(&f->mu);
 	n = f->n;
 	*out = malloc((n ? n : 1) * sizeof(int16_t));
-	if (*out)
+	if (*out && n)
 		memcpy(*out, f->buf, n * sizeof(int16_t));
 	pthread_mutex_unlock(&f->mu);
 	return n;

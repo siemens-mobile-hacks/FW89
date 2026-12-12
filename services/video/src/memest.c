@@ -35,6 +35,17 @@
 #define MPV_CTX_MB  48
 #define MJPEG_CTX   (64 * 1024)
 #define SPS_MAX     2048 /* bytes of an SPS read: the syntax needs far fewer */
+/* HEVC (hevc/hevcdec.c hls_slice_data's tables, hevc/ps.c's): the context and its local
+   context, the parameter sets, and per pixel the deblocking strengths, the SAO lines, the
+   intra modes and the 8 x 8 and 4 x 4 maps; per picture the motion field (12 bytes for each
+   4 x 4 block). */
+#define HEVC_CTX     (640 * 1024)
+#define HEVC_CTX_PX  4
+/* Theora (vp3.c): the stream's 80 Huffman tables as VLCs, and per pixel the fragment and
+   coefficient arrays. */
+#define THEORA_CTX    (1280 * 1024)
+#define THEORA_CTX_PX 2
+#define HEVC_WORST   18 /* pictures without a level: the largest DPB, the decoded, the engine's */
 
 /* --- Bits ----------------------------------------------------------------------------------- */
 
@@ -416,7 +427,28 @@ static size_t planes(int w, int h, int cx, int cy, bool extra, size_t out[3]) {
 static bool mpegvideo(enum AVCodecID id) {
 	return id == AV_CODEC_ID_MPEG4 || id == AV_CODEC_ID_H263 || id == AV_CODEC_ID_H263P ||
 	       id == AV_CODEC_ID_FLV1 || id == AV_CODEC_ID_MSMPEG4V1 || id == AV_CODEC_ID_MSMPEG4V2 ||
-	       id == AV_CODEC_ID_MSMPEG4V3;
+	       id == AV_CODEC_ID_MSMPEG4V3 || id == AV_CODEC_ID_MPEG1VIDEO ||
+	       id == AV_CODEC_ID_MPEG2VIDEO;
+}
+
+/* HEVC's maxDpbSize (A.4.2) for the level's MaxLumaPs, the decoded picture and the engine's. */
+static unsigned int hevc_pictures(int level, size_t px) {
+	static const struct {
+		int level;
+		uint32_t max_luma_ps;
+	} t[] = {{30, 36864}, {60, 122880}, {63, 245760}, {90, 552960}, {93, 983040},
+	        {123, 2228224}, {153, 8912896}, {186, 35651584}};
+	uint32_t ps = 0;
+
+	for (size_t i = 0; i < sizeof(t) / sizeof(t[0]); i++)
+		if (level > 0 && level <= t[i].level) {
+			ps = t[i].max_luma_ps;
+			break;
+		}
+	if (!ps)
+		return HEVC_WORST;
+	unsigned int dpb = px <= ps / 4 ? 16 : px <= ps / 2 ? 12 : px <= ps / 4 * 3 ? 8 : 6;
+	return dpb + 2;
 }
 
 static void add(struct vmem *m, size_t size, unsigned int n) {
@@ -462,7 +494,8 @@ void vmem_estimate(const struct vmem_stream *in, size_t feed_cap, struct vmem *m
 		cx = 1;
 		cy = in->id == AV_CODEC_ID_MJPEG ? 0 : 1;
 	}
-	if (in->id == AV_CODEC_ID_VP6 || in->id == AV_CODEC_ID_VP6F || in->id == AV_CODEC_ID_VP6A)
+	if (in->id == AV_CODEC_ID_VP6 || in->id == AV_CODEC_ID_VP6F || in->id == AV_CODEC_ID_VP6A ||
+	        in->id == AV_CODEC_ID_THEORA || in->id == AV_CODEC_ID_HEVC)
 		extra = true;
 	size_t pl_linesize = planes(
 	        (int)ceil_shift((size_t)w, lr), (int)ceil_shift((size_t)h, lr), cx, cy, extra, pl);
@@ -477,6 +510,13 @@ void vmem_estimate(const struct vmem_stream *in, size_t feed_cap, struct vmem *m
 		add(m, 4 * stride * mb_h, m->pictures * 2); /* ref_index */
 		side = big + stride + (big + stride) * 4 + 2 * (2 * (b4 + 4) * 2) + 2 * 4 * stride * mb_h;
 		ctx = H264_CTX + H264_CTX_MB * mb_w * mb_h;
+	} else if (in->id == AV_CODEC_ID_HEVC) {
+		/* 64 x 64 coding tree blocks at most: the tables cover whole ones */
+		size_t px = (size_t)(((w + 63) & ~63) * ((h + 63) & ~63));
+		m->pictures = hevc_pictures(in->hevc_level, (size_t)w * h);
+		add(m, px / 16 * 12, m->pictures);
+		side = px / 16 * 12;
+		ctx = HEVC_CTX + HEVC_CTX_PX * px;
 	} else if (mpegvideo(in->id)) {
 		size_t stride = mb_w + 1, mv_table = (mb_h + 2) * stride + 1;
 		size_t b8 = (2 * mb_w + 1) * mb_h * 2;
@@ -510,6 +550,10 @@ void vmem_estimate(const struct vmem_stream *in, size_t feed_cap, struct vmem *m
 				frame = 2 * mean + 16384;
 		}
 		ctx = MJPEG_CTX + 2 * frame;
+	} else if (in->id == AV_CODEC_ID_THEORA) {
+		/* current, last, golden and the engine's last */
+		m->pictures = 4;
+		ctx = THEORA_CTX + THEORA_CTX_PX * (size_t)w * h;
 	} else if (in->id == AV_CODEC_ID_VP8) {
 		/* vp8.c: five frames (current, previous, golden, altref and a free one), each with
 		   its segmentation map, and the engine's last */

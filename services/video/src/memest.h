@@ -44,6 +44,7 @@ struct vmem_stream {
 	int chroma_w; /* log2 of the chroma subsampling; -1 when the container doesn't say */
 	int chroma_h;
 	const struct vmem_sps *sps; /* H.264; NULL: none found, or malformed */
+	int hevc_level;             /* HEVC's general_level_idc (30 x the level); 0 unknown */
 	int video_delay;
 	uint32_t video_bps, audio_bps; /* 0 when unknown */
 	uint32_t fps_x100;             /* 0 when unknown */

@@ -30,7 +30,7 @@ bool fw89_video_name(const char *name) {
 }
 
 bool fw89_video_probe(const char *path) {
-	uint8_t head[16];
+	uint8_t head[256]; /* a transport stream's second sync byte, Ogg's codec */
 	int fd = open(path, O_RDONLY);
 
 	if (fd < 0)

@@ -28,6 +28,14 @@
 #include "video/video.h"
 
 #include "memest.h"
+#include "pcm.h"
+
+#ifndef FW89_VIDEO_CPU
+#define FW89_VIDEO_CPU 0
+#endif
+#if FW89_VIDEO_CPU
+#include <platform/cpu.h>
+#endif
 #include "scale.h"
 
 #define IO_BUF        32768
@@ -36,9 +44,15 @@
 #define FEED_CAP      (128 * 1024)
 #define FEED_TARGET   (32 * 1024) /* bytes kept queued in the feed (decoders read 8 KB ahead) */
 #define STATUS_MS     200
-#define DROP_MS       40            /* a frame this late is not shown ... */
-#define SHOW_EVERY_MS 500           /* ... unless none was shown for this long */
-#define SHOW_LATE_MS  250           /* and it is no later than this */
+#define DROP_MS       40  /* a frame this late is not shown ... */
+#define SHOW_EVERY_MS 500 /* ... unless none was shown for this long */
+#define SHOW_LATE_MS  250 /* and it is no later than this, */
+#define SHOW_STALL_MS 1000 /* or none for this long, however late, if keys-only can't help */
+#define CATCH_UP_MS   500 /* this late: on to a key frame due in the read-ahead */
+#define CATCH_UP_AHEAD_MS 150
+#define KEYS_ONLY_MS  1000 /* this late: key frames only, if they come often enough */
+#define KEY_GAP_MS    2000
+#define ON_TIME_N     12 /* frames on time before the decoder skips less */
 #define RESERVE       (1536 * 1024) /* memory left free after the estimate ("Video too large") */
 #define MAX_PIXELS    (2048 * 2048)
 #define CALL_MS       2000
@@ -52,7 +66,7 @@ enum akind {
 	A_MP3,
 	A_AMR,
 	A_AMR_WB,
-	A_PCM
+	A_PCM /* decoded here (pcm.c) and fed as WAV */
 };
 
 struct pktq {
@@ -93,7 +107,7 @@ struct video {
 	int vs, as;
 	AVCodecContext *vc, *ac;
 	AVPacket *pkt;
-	AVFrame *frame, *last, *aframe;
+	AVFrame *frame, *last;
 	struct pktq vq, aq;
 	size_t vq_max, aq_max; /* the read-ahead (memest.c): video while looking for sound */
 	bool eof, drained, video_done, playing;
@@ -106,7 +120,11 @@ struct video {
 	int64_t floor_ms; /* after a start or seek: the first video packet's time; -1 unknown */
 	int64_t last_show_t;
 	uint32_t errors, pk_sent;
-	int lag; /* 0 on time, 1 no loop filter, 2 no non-reference frames, 3 key frames only */
+	/* 0 on time, 1 no non-reference frames, 2 and no loop filter, 3 key frames only */
+	int lag, on_time;
+	bool cpu_held;
+	int64_t late_ms;           /* the last decoded frame's lateness */
+	int64_t key_ms, key_gap; /* the last key frame read, the gap before it (-1 unknown) */
 	/* Streams without presentation times (AVI): the decoder's guess trails by its reorder
 	   delay. The first frames after a start or seek take the packets' times in order, which
 	   gives the offset for the rest. */
@@ -117,7 +135,9 @@ struct video {
 
 	struct {
 		enum akind kind;
-		AVCodecContext *dec; /* PCM and ADPCM */
+		struct vpcm *dec; /* A_PCM */
+		bool have_start;  /* start_ms is the first sound's time */
+		int64_t start_ms;
 		uint8_t adts[7];
 		struct audiod_feed *feed;
 		bool started, failed, done;
@@ -144,8 +164,8 @@ static int64_t now_ms(void) {
 /* --- Names --------------------------------------------------------------------------------- */
 
 bool video_name(const char *name) {
-	static const char *const ext[] = {
-	        "3gp", "3g2", "3gpp", "mp4", "m4v", "mov", "avi", "flv", "f4v", "mkv", "webm"};
+	static const char *const ext[] = {"3gp", "3g2", "3gpp", "mp4", "m4v", "mov", "avi", "flv",
+	        "f4v", "mkv", "webm", "ts", "mts", "m2ts", "mpg", "mpeg", "vob", "ogv"};
 	const char *dot = name ? strrchr(name, '.') : NULL;
 
 	if (!dot)
@@ -165,6 +185,16 @@ bool video_magic(const uint8_t *h, size_t len) {
 		return true;
 	if (h[0] == 0x1A && h[1] == 0x45 && h[2] == 0xDF && h[3] == 0xA3)
 		return true;
+	/* MPEG program stream (pack header); Ogg only with Theora (Ogg sound is Music's). */
+	if (h[0] == 0 && h[1] == 0 && h[2] == 1 && h[3] == 0xBA)
+		return true;
+	if (memcmp(h, "OggS", 4) == 0)
+		return len >= 35 && memcmp(h + 28, "\x80theora", 7) == 0;
+	/* MPEG transport stream: sync bytes 188 bytes apart (BDAV's 192 with a 4-byte header). */
+	if (h[0] == 0x47 && len >= 189 && h[188] == 0x47)
+		return true;
+	if (len >= 197 && h[4] == 0x47 && h[196] == 0x47)
+		return true;
 	if (memcmp(h + 4, "ftyp", 4) == 0)
 		/* Music in MP4 is audiod's. */
 		return memcmp(h + 8, "M4A ", 4) != 0 && memcmp(h + 8, "M4B ", 4) != 0 &&
@@ -176,6 +206,14 @@ static const char *video_codec_name(enum AVCodecID id) {
 	switch (id) {
 		case AV_CODEC_ID_H264:
 			return "H.264";
+		case AV_CODEC_ID_HEVC:
+			return "H.265";
+		case AV_CODEC_ID_MPEG1VIDEO:
+			return "MPEG-1";
+		case AV_CODEC_ID_MPEG2VIDEO:
+			return "MPEG-2";
+		case AV_CODEC_ID_THEORA:
+			return "Theora";
 		case AV_CODEC_ID_MPEG4:
 			return "MPEG-4";
 		case AV_CODEC_ID_H263:
@@ -219,10 +257,31 @@ static const char *audio_codec_name(enum AVCodecID id) {
 			return "Opus";
 		case AV_CODEC_ID_AC3:
 			return "AC-3";
+		case AV_CODEC_ID_EAC3:
+			return "E-AC-3";
+		case AV_CODEC_ID_FLAC:
+			return "FLAC";
+		case AV_CODEC_ID_DTS:
+			return "DTS";
+		case AV_CODEC_ID_TRUEHD:
+			return "TrueHD";
+		case AV_CODEC_ID_ALAC:
+			return "ALAC";
+		case AV_CODEC_ID_WMAV2:
+			return "WMA";
+		case AV_CODEC_ID_PCM_DVD:
+		case AV_CODEC_ID_PCM_BLURAY:
 		case AV_CODEC_ID_PCM_S16LE:
 		case AV_CODEC_ID_PCM_S16BE:
 		case AV_CODEC_ID_PCM_U8:
+		case AV_CODEC_ID_PCM_S8:
 		case AV_CODEC_ID_PCM_S24LE:
+		case AV_CODEC_ID_PCM_S24BE:
+		case AV_CODEC_ID_PCM_S32LE:
+		case AV_CODEC_ID_PCM_S32BE:
+		case AV_CODEC_ID_PCM_F32LE:
+		case AV_CODEC_ID_PCM_F32BE:
+		case AV_CODEC_ID_PCM_S16LE_PLANAR:
 		case AV_CODEC_ID_PCM_ALAW:
 		case AV_CODEC_ID_PCM_MULAW:
 			return "PCM";
@@ -246,6 +305,12 @@ static void container_name(struct video *v, const char *path, char *out, size_t 
 		name = "FLV";
 	else if (strncmp(f, "matroska", 8) == 0)
 		name = dot && strcasecmp(dot, ".webm") == 0 ? "WebM" : "MKV";
+	else if (strcmp(f, "mpegts") == 0)
+		name = "TS";
+	else if (strcmp(f, "mpeg") == 0)
+		name = dot && strcasecmp(dot, ".vob") == 0 ? "VOB" : "MPEG";
+	else if (strcmp(f, "ogg") == 0)
+		name = "Ogg";
 	else {
 		const AVDictionaryEntry *e = av_dict_get(v->ic->metadata, "major_brand", NULL, 0);
 		if (e && strncmp(e->value, "3g", 2) == 0)
@@ -332,19 +397,25 @@ static int audiod_call(struct video *v, uint16_t type, const struct audiod_msg *
 static const uint32_t adts_rates[] = {
         96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000, 7350};
 
-/* The ADTS header's fixed part from the AudioSpecificConfig: false when ADTS can't carry it. */
-static bool adts_from_asc(struct video *v, const uint8_t *asc, int len) {
+/* The AudioSpecificConfig's object type, rate index and channels: false when ADTS can't carry
+   it (audiod's AAC decoder reads ADTS, mono or stereo). */
+static bool asc_fields(const uint8_t *asc, int len, unsigned *aot, unsigned *sfi, unsigned *ch) {
 	if (len < 2)
 		return false;
-	unsigned aot = asc[0] >> 3, sfi = (asc[0] & 7) << 1 | asc[1] >> 7;
-	unsigned ch = (asc[1] >> 3) & 15;
+	*aot = asc[0] >> 3;
+	*sfi = (asc[0] & 7) << 1 | asc[1] >> 7;
+	*ch = (asc[1] >> 3) & 15;
+	if (*aot == 5 || *aot == 29) /* explicit SBR: the core's object type follows; the decoder
+	                                finds SBR in the stream itself */
+		*aot = 2;
+	return *sfi != 15 && *aot >= 1 && *aot <= 4 && *ch >= 1 && *ch <= 2;
+}
 
-	if (sfi == 15)
-		return false;
-	if (aot == 5 || aot == 29) /* explicit SBR: the core's object type follows; the decoder
-	                              finds SBR in the stream itself */
-		aot = 2;
-	if (aot < 1 || aot > 4 || ch == 0 || ch > 2)
+/* The ADTS header's fixed part from the AudioSpecificConfig. */
+static bool adts_from_asc(struct video *v, const uint8_t *asc, int len) {
+	unsigned aot, sfi, ch;
+
+	if (!asc_fields(asc, len, &aot, &sfi, &ch))
 		return false;
 	v->a.adts[0] = 0xFF;
 	v->a.adts[1] = 0xF1;
@@ -358,6 +429,92 @@ static bool adts_from_asc(struct video *v, const uint8_t *asc, int len) {
 	return true;
 }
 
+/* What audiod decodes from a feed itself: AAC in mono or stereo, MP3, AMR. */
+static enum akind feed_kind(const AVCodecParameters *par) {
+	unsigned aot, sfi, ch;
+
+	switch (par->codec_id) {
+		case AV_CODEC_ID_AAC:
+			if (par->extradata_size >= 2)
+				return asc_fields(par->extradata, par->extradata_size, &aot, &sfi, &ch)
+				               ? A_AAC
+				               : A_NONE;
+			/* Without a config the packets carry ADTS themselves. */
+			return par->ch_layout.nb_channels <= 2 ? A_AAC : A_NONE;
+		case AV_CODEC_ID_MP3:
+			return A_MP3;
+		case AV_CODEC_ID_AMR_NB:
+			return A_AMR;
+		case AV_CODEC_ID_AMR_WB:
+			return A_AMR_WB;
+		default:
+			return A_NONE;
+	}
+}
+
+static bool sound_playable(const AVCodecParameters *par) {
+	return feed_kind(par) != A_NONE || vpcm_supported(par->codec_id);
+}
+
+/* The sound track: one that plays rather than one that doesn't, stereo or mono rather than
+   more channels (mixed down otherwise), the container's default, the first. -1 for none. */
+static int pick_audio(struct video *v) {
+	int best = -1, best_score = -1;
+
+	for (unsigned int i = 0; i < v->ic->nb_streams; i++) {
+		const AVStream *st = v->ic->streams[i];
+		const AVCodecParameters *par = st->codecpar;
+		if (par->codec_type != AVMEDIA_TYPE_AUDIO)
+			continue;
+		int score = (sound_playable(par) ? 8 : 0) + (par->ch_layout.nb_channels <= 2 ? 4 : 0) +
+		            (st->disposition & AV_DISPOSITION_DEFAULT ? 2 : 0) +
+		            (par->sample_rate > 0 ? 1 : 0);
+		if (score > best_score) {
+			best = (int)i;
+			best_score = score;
+		}
+	}
+	return best;
+}
+
+/* The picture: a stream FFmpeg decodes, not a cover (an attached picture), the container's
+   default, the first. Negative: -ENOTSUP when there is video but none is decoded, -EINVAL when
+   there is none. */
+/* More than 8 bits a sample: the H.264 and HEVC decoders are built for 8 (third_party/ffmpeg
+   patches 0001 and 0005). HEVC's hvcC says so (bitDepthLumaMinus8) before any decoding. */
+static bool deep(const AVCodecParameters *par) {
+	const AVPixFmtDescriptor *d = av_pix_fmt_desc_get(par->format);
+
+	if (d && d->comp[0].depth > 8)
+		return true;
+	return par->codec_id == AV_CODEC_ID_HEVC && par->extradata_size >= 23 &&
+	       par->extradata[0] == 1 && (par->extradata[17] & 7) != 0;
+}
+
+static int pick_video(struct video *v) {
+	int best = -EINVAL, best_score = -1;
+
+	for (unsigned int i = 0; i < v->ic->nb_streams; i++) {
+		const AVStream *st = v->ic->streams[i];
+		const AVCodecParameters *par = st->codecpar;
+		if (par->codec_type != AVMEDIA_TYPE_VIDEO ||
+		        (st->disposition & AV_DISPOSITION_ATTACHED_PIC))
+			continue;
+		if (!avcodec_find_decoder(par->codec_id) || deep(par)) {
+			if (best_score < 0)
+				best = -ENOTSUP;
+			continue;
+		}
+		int score = (st->disposition & AV_DISPOSITION_DEFAULT ? 2 : 0) +
+		            (par->width > 0 && par->height > 0 ? 1 : 0);
+		if (score > best_score) {
+			best = (int)i;
+			best_score = score;
+		}
+	}
+	return best;
+}
+
 /* Sets up the sound: which feed format, or none. */
 static void audio_setup(struct video *v) {
 	if (v->as < 0 || !v->cfg.bus)
@@ -366,43 +523,31 @@ static void audio_setup(struct video *v) {
 
 	v->a.rate = (uint32_t)par->sample_rate;
 	v->a.ch = (uint8_t)par->ch_layout.nb_channels;
-	switch (par->codec_id) {
-		case AV_CODEC_ID_AAC:
-			if (par->extradata_size >= 2 ? adts_from_asc(v, par->extradata, par->extradata_size)
-			                             : true)
-				v->a.kind = A_AAC; /* without a config the packets carry ADTS themselves */
+	v->a.kind = feed_kind(par);
+	switch (v->a.kind) {
+		case A_AAC:
+			if (par->extradata_size >= 2)
+				adts_from_asc(v, par->extradata, par->extradata_size);
 			break;
-		case AV_CODEC_ID_MP3:
-			v->a.kind = A_MP3;
-			break;
-		case AV_CODEC_ID_AMR_NB:
-			v->a.kind = A_AMR;
+		case A_AMR:
 			v->a.rate = 8000;
 			v->a.ch = 1;
 			break;
-		case AV_CODEC_ID_AMR_WB:
-			v->a.kind = A_AMR_WB;
+		case A_AMR_WB:
 			v->a.rate = 16000;
 			v->a.ch = 1;
 			break;
-		default: {
-			const AVCodec *c = avcodec_find_decoder(par->codec_id);
-			if (!c || par->ch_layout.nb_channels < 1 || par->ch_layout.nb_channels > 2)
-				break;
-			v->a.dec = avcodec_alloc_context3(c);
-			if (!v->a.dec || avcodec_parameters_to_context(v->a.dec, par) < 0 ||
-			        avcodec_open2(v->a.dec, c, NULL) < 0) {
-				avcodec_free_context(&v->a.dec);
-				break;
+		case A_NONE:
+			v->a.dec = vpcm_open(par);
+			if (v->a.dec) {
+				v->a.kind = A_PCM;
+				v->a.rate = vpcm_rate(v->a.dec);
+				v->a.ch = (uint8_t)vpcm_channels(v->a.dec);
 			}
-			v->a.kind = A_PCM;
 			break;
-		}
+		default:
+			break;
 	}
-	if (v->a.kind != A_NONE)
-		v->aframe = av_frame_alloc();
-	if (!v->aframe)
-		v->a.kind = A_NONE;
 }
 
 static bool pend_reserve(struct video *v, size_t more) {
@@ -432,59 +577,55 @@ static void put_le32(uint8_t *p, uint32_t x) {
 	p[3] = (uint8_t)(x >> 24);
 }
 
-/* What the stream starts with: AMR's magic, a WAV header. */
-static bool audio_preamble(struct video *v) {
-	if (v->a.kind == A_AMR)
-		return pend_add(v, "#!AMR\n", 6);
-	if (v->a.kind == A_AMR_WB)
-		return pend_add(v, "#!AMR-WB\n", 9);
-	if (v->a.kind == A_PCM) {
-		uint8_t h[44];
-		uint32_t rate = (uint32_t)v->a.dec->sample_rate;
-		uint16_t ch = (uint16_t)v->a.dec->ch_layout.nb_channels;
-
-		memcpy(h, "RIFF", 4);
-		put_le32(h + 4, 0xFFFFFFF0u);
-		memcpy(h + 8, "WAVEfmt ", 8);
-		put_le32(h + 16, 16);
-		h[20] = 1;
-		h[21] = 0;
-		h[22] = (uint8_t)ch;
-		h[23] = 0;
-		put_le32(h + 24, rate);
-		put_le32(h + 28, rate * ch * 2);
-		h[32] = (uint8_t)(ch * 2);
-		h[33] = 0;
-		h[34] = 16;
-		h[35] = 0;
-		memcpy(h + 36, "data", 4);
-		put_le32(h + 40, 0xFFFFFFD0u);
-		v->a.rate = rate;
-		v->a.ch = (uint8_t)ch;
-		return pend_add(v, h, sizeof(h));
+/* What the stream starts with: AMR's magic, or a WAV header; its length. */
+static size_t audio_preamble(struct video *v, uint8_t h[44]) {
+	if (v->a.kind == A_AMR) {
+		memcpy(h, "#!AMR\n", 6);
+		return 6;
 	}
-	return true;
+	if (v->a.kind == A_AMR_WB) {
+		memcpy(h, "#!AMR-WB\n", 9);
+		return 9;
+	}
+	if (v->a.kind != A_PCM)
+		return 0;
+	uint32_t rate = v->a.rate;
+	uint16_t ch = v->a.ch;
+
+	memcpy(h, "RIFF", 4);
+	put_le32(h + 4, 0xFFFFFFF0u);
+	memcpy(h + 8, "WAVEfmt ", 8);
+	put_le32(h + 16, 16);
+	h[20] = 1;
+	h[21] = 0;
+	h[22] = (uint8_t)ch;
+	h[23] = 0;
+	put_le32(h + 24, rate);
+	put_le32(h + 28, rate * ch * 2);
+	h[32] = (uint8_t)(ch * 2);
+	h[33] = 0;
+	h[34] = 16;
+	h[35] = 0;
+	memcpy(h + 36, "data", 4);
+	put_le32(h + 40, 0xFFFFFFD0u);
+	return 44;
 }
 
-static int16_t sample_s16(const AVFrame *f, int ch, int i) {
-	int nch = f->ch_layout.nb_channels;
+/* A block the engine decoded, into the pending unit; the first one sets the start and rate. */
+static void pcm_block(void *ctx, const int16_t *pcm, int frames, uint32_t rate, int64_t pts) {
+	struct video *v = ctx;
+	size_t bytes = (size_t)frames * v->a.ch * 2;
 
-	switch (f->format) {
-		case AV_SAMPLE_FMT_S16:
-			return ((const int16_t *)f->data[0])[i * nch + ch];
-		case AV_SAMPLE_FMT_S16P:
-			return ((const int16_t *)f->extended_data[ch])[i];
-		case AV_SAMPLE_FMT_U8:
-			return (int16_t)((f->data[0][i * nch + ch] - 128) * 256);
-		case AV_SAMPLE_FMT_U8P:
-			return (int16_t)((f->extended_data[ch][i] - 128) * 256);
-		case AV_SAMPLE_FMT_S32:
-			return (int16_t)(((const int32_t *)f->data[0])[i * nch + ch] >> 16);
-		case AV_SAMPLE_FMT_S32P:
-			return (int16_t)(((const int32_t *)f->extended_data[ch])[i] >> 16);
-		default:
-			return 0;
+	if (!v->a.have_start) {
+		int64_t ms = ts_ms(v, v->as, pts);
+		v->a.start_ms = ms >= 0 ? ms : v->floor_ms;
+		v->a.rate = rate;
+		v->a.have_start = true;
 	}
+	if (rate != v->a.rate || !pend_reserve(v, bytes))
+		return;
+	memcpy(v->a.pend + v->a.pend_len, pcm, bytes);
+	v->a.pend_len += bytes;
 }
 
 /* One packet into the pending unit; false to drop it. */
@@ -510,21 +651,7 @@ static bool audio_unit(struct video *v, const AVPacket *p) {
 		case A_AMR_WB:
 			return pend_add(v, p->data, (size_t)p->size);
 		case A_PCM:
-			if (avcodec_send_packet(v->a.dec, p) < 0)
-				return false;
-			while (avcodec_receive_frame(v->a.dec, v->aframe) == 0) {
-				int nch = v->aframe->ch_layout.nb_channels, n = v->aframe->nb_samples;
-				if (nch != v->a.ch || !pend_reserve(v, (size_t)n * nch * 2)) {
-					av_frame_unref(v->aframe);
-					continue;
-				}
-				int16_t *o = (int16_t *)(void *)(v->a.pend + v->a.pend_len);
-				for (int i = 0; i < n; i++)
-					for (int c = 0; c < nch; c++)
-						*o++ = sample_s16(v->aframe, c, i);
-				v->a.pend_len += (size_t)n * nch * 2;
-				av_frame_unref(v->aframe);
-			}
+			vpcm_decode(v->a.dec, p, pcm_block, v);
 			return true;
 		default:
 			return false;
@@ -553,13 +680,30 @@ static void audio_fail(struct video *v) {
 	pthread_mutex_unlock(&v->mu);
 }
 
+/* The feed, once the first sound is ready: its format and start, the preamble written. */
+static bool feed_open(struct video *v) {
+	struct audiod_feed_info fi = {
+	        .format = feed_format(v->a.kind), .channels = v->a.ch, .sample_rate = v->a.rate};
+	uint8_t h[44];
+	size_t hl = audio_preamble(v, h);
+
+	v->a.feed = audiod_feed_create(FEED_CAP, &fi);
+	if (!v->a.feed || (hl && audiod_feed_put(v->a.feed, h, hl, NULL, 0) < 0)) {
+		audio_fail(v);
+		return false;
+	}
+	v->aclk_ms = v->a.start_ms;
+	v->aclk_valid = false;
+	return true;
+}
+
 /* Moves queued sound packets into the feed while it has room. */
 static void audio_flush(struct video *v) {
 	if (v->a.kind == A_NONE || v->a.failed || v->floor_ms < 0)
 		return;
 	for (;;) {
 		if (v->a.pend_len) {
-			if (!v->a.feed)
+			if (!v->a.feed && !feed_open(v))
 				return;
 			int r = audiod_feed_put(v->a.feed, NULL, 0, v->a.pend, v->a.pend_len);
 			if (r == -EAGAIN)
@@ -572,31 +716,22 @@ static void audio_flush(struct video *v) {
 		if (!p)
 			return;
 		int64_t ms = ts_ms(v, v->as, p->pts);
-		if (!v->a.feed && ms >= 0 && ms < v->floor_ms) {
+		if (!v->a.have_start && ms >= 0 && ms < v->floor_ms) {
 			av_packet_free(&p);
 			continue;
 		}
-		if (!v->a.feed) {
-			struct audiod_feed_info fi = {.format = feed_format(v->a.kind),
-			        .channels = v->a.ch,
-			        .sample_rate = v->a.rate};
-			v->a.feed = audiod_feed_create(FEED_CAP, &fi);
-			if (!v->a.feed || !audio_preamble(v)) {
-				av_packet_free(&p);
-				audio_fail(v);
-				return;
-			}
-			v->aclk_ms = ms >= 0 ? ms : v->floor_ms;
-			v->aclk_valid = false;
-			/* The encoder's delay the container says to skip: the sound starts that much
-			   earlier than its first packet's time. */
+		if (!v->a.have_start && v->a.kind != A_PCM) {
+			v->a.start_ms = ms >= 0 ? ms : v->floor_ms;
+			/* The encoder's delay the container says to skip: audiod's decoders play it, so
+			   the sound starts that much earlier than its first packet's time. */
 			size_t sl = 0;
 			const uint8_t *skip = av_packet_get_side_data(p, AV_PKT_DATA_SKIP_SAMPLES, &sl);
 			if (skip && sl >= 4 && v->a.rate) {
-				uint32_t n = (uint32_t)skip[0] | (uint32_t)skip[1] << 8 | (uint32_t)skip[2] << 16 |
-				             (uint32_t)skip[3] << 24;
-				v->aclk_ms -= (int64_t)n * 1000 / v->a.rate;
+				uint32_t n = (uint32_t)skip[0] | (uint32_t)skip[1] << 8 |
+				             (uint32_t)skip[2] << 16 | (uint32_t)skip[3] << 24;
+				v->a.start_ms -= (int64_t)n * 1000 / v->a.rate;
 			}
+			v->a.have_start = true;
 		}
 		size_t before = v->a.pend_len;
 		if (!audio_unit(v, p))
@@ -643,11 +778,11 @@ static void audio_stop(struct video *v) {
 	}
 	audiod_feed_unref(v->a.feed);
 	v->a.feed = NULL;
-	v->a.started = v->a.done = false;
+	v->a.started = v->a.done = v->a.have_start = false;
 	v->a.pend_len = 0;
 	v->aclk_valid = false;
 	if (v->a.dec)
-		avcodec_flush_buffers(v->a.dec);
+		vpcm_flush(v->a.dec);
 }
 
 /* audiod's position, every STATUS_MS: the clock follows it smoothly. */
@@ -705,6 +840,13 @@ static bool want_more(struct video *v) {
 /* A packet read into its queue. */
 static void dispatch(struct video *v, AVPacket *pkt) {
 	if (pkt->stream_index == v->vs) {
+		if (pkt->flags & AV_PKT_FLAG_KEY) {
+			int64_t ms = ts_ms(v, v->vs, pkt->pts != AV_NOPTS_VALUE ? pkt->pts : pkt->dts);
+			if (ms >= 0 && v->key_ms >= 0 && ms > v->key_ms)
+				v->key_gap = ms - v->key_ms;
+			if (ms >= 0)
+				v->key_ms = ms;
+		}
 		if (v->floor_ms < 0) {
 			int64_t ms = ts_ms(v, v->vs, pkt->pts != AV_NOPTS_VALUE ? pkt->pts : pkt->dts);
 			v->floor_ms = ms > 0 ? ms : 0;
@@ -800,20 +942,63 @@ static void set_lag(struct video *v, int lag) {
 	if (lag == v->lag)
 		return;
 	v->lag = lag;
-	v->vc->skip_loop_filter = lag >= 1 ? AVDISCARD_ALL : AVDISCARD_DEFAULT;
+	v->on_time = 0;
 	v->vc->skip_frame = lag >= 3   ? AVDISCARD_NONKEY
-	                    : lag >= 2 ? AVDISCARD_NONREF
+	                    : lag >= 1 ? AVDISCARD_NONREF
 	                               : AVDISCARD_DEFAULT;
+	v->vc->skip_loop_filter = lag >= 2 ? AVDISCARD_ALL : AVDISCARD_DEFAULT;
 }
 
-/* How far behind the decoder runs, from the last frame's lateness. */
-static void adjust_lag(struct video *v, int64_t late) {
-	int want = late > 1000 ? 3 : late > 250 ? 2 : late > 80 ? 1 : 0;
+/* Key frames only helps when they come often: with H.264's usual 10 s apart it would hold one
+   picture for seconds. Intra-only codecs (MJPEG) catch up by skipping whole frames instead. */
+static bool keys_often(const struct video *v) {
+	return v->key_gap > 0 && v->key_gap <= KEY_GAP_MS;
+}
 
-	if (want > v->lag)
+/* How far behind the decoder runs, from the last frame's lateness: it skips more at once, and
+   less again only after a run of frames on time. */
+static void adjust_lag(struct video *v, int64_t late) {
+	int want = late > KEYS_ONLY_MS && keys_often(v) ? 3 : late > 150 ? 2 : late > DROP_MS ? 1 : 0;
+
+	v->late_ms = late;
+	if (want > v->lag) {
 		set_lag(v, want);
-	else if (late < 20 && v->lag > 0)
-		set_lag(v, v->lag - 1);
+	} else if (late < 10 && v->lag > 0) {
+		if (++v->on_time >= ON_TIME_N)
+			set_lag(v, v->lag - 1);
+	} else {
+		v->on_time = 0;
+	}
+}
+
+/* Far behind with key frames too rare for keys-only: on to the newest key frame in the
+   read-ahead that is due by the time it is decoded, what precedes it dropped, rather than
+   decoding pictures that would all be late. */
+static void catch_up(struct video *v) {
+	if (v->late_ms < CATCH_UP_MS || v->vq.n < 2 || keys_often(v))
+		return;
+	int64_t now = clock_now(v) + CATCH_UP_AHEAD_MS;
+	unsigned int k = 0;
+
+	for (unsigned int i = 1; i < v->vq.n; i++) {
+		const AVPacket *p = v->vq.p[(v->vq.head + i) % Q_MAX_PKTS];
+		if (!(p->flags & AV_PKT_FLAG_KEY))
+			continue;
+		int64_t ms = ts_ms(v, v->vs, p->pts != AV_NOPTS_VALUE ? p->pts : p->dts);
+		if (ms < 0 || ms > now)
+			break;
+		k = i;
+	}
+	if (!k)
+		return;
+	for (unsigned int i = 0; i < k; i++) {
+		AVPacket *p = q_pop(&v->vq);
+		av_packet_free(&p);
+	}
+	pthread_mutex_lock(&v->mu);
+	v->stats.skipped += k;
+	pthread_mutex_unlock(&v->mu);
+	v->late_ms = 0;
 }
 
 static bool commands_pending(struct video *v) {
@@ -893,7 +1078,8 @@ static void present(struct video *v, AVFrame *f) {
 	int64_t late = clock_now(v) - ms;
 	adjust_lag(v, late);
 	if (late > DROP_MS && v->last_show_t &&
-	        (t - v->last_show_t < SHOW_EVERY_MS || late > SHOW_LATE_MS)) {
+	        (t - v->last_show_t < SHOW_EVERY_MS || late > SHOW_LATE_MS) &&
+	        (t - v->last_show_t < SHOW_STALL_MS || keys_often(v))) {
 		pthread_mutex_lock(&v->mu);
 		v->stats.dropped++;
 		v->stats.av_ms = (int32_t)late;
@@ -934,14 +1120,26 @@ static void receive(struct video *v) {
 		v->drained = true;
 }
 
+/* While a video plays the idle thread waits at the running clock: a frame's decode starts
+   without a switch up first. Never above the user's cap (D70). */
+static void cpu_hold(struct video *v, bool on) {
+#if FW89_VIDEO_CPU
+	if (on != v->cpu_held)
+		cpu_request(CPU_CLIENT_VIDEO, on ? CPU_LEVEL_208M : CPU_LEVEL_6M5);
+#endif
+	v->cpu_held = on;
+}
+
 static void set_state(struct video *v, enum video_state s) {
 	pthread_mutex_lock(&v->mu);
 	v->state = s;
 	if (s == VIDEO_ENDED || s == VIDEO_FAILED)
 		v->want_play = false;
 	pthread_mutex_unlock(&v->mu);
-	if (s == VIDEO_ENDED || s == VIDEO_FAILED)
+	if (s == VIDEO_ENDED || s == VIDEO_FAILED) {
 		v->playing = false;
+		cpu_hold(v, false);
+	}
 }
 
 /* One step of playback: read ahead, decode a packet, show what it gives. */
@@ -962,6 +1160,7 @@ static void step(struct video *v) {
 		set_state(v, VIDEO_ENDED);
 		return;
 	}
+	catch_up(v);
 	AVPacket *p = q_pop(&v->vq);
 	if (!p) {
 		if (!v->eof)
@@ -999,6 +1198,7 @@ static void do_play(struct video *v, bool play) {
 	int64_t c = clock_now(v);
 
 	v->playing = play;
+	cpu_hold(v, play);
 	if (c >= 0) {
 		clock_set_system(v, c);
 		if (v->aclk_valid) {
@@ -1041,6 +1241,8 @@ static void do_seek(struct video *v, uint32_t ms) {
 	v->sclk_valid = v->aclk_valid = false;
 	v->last_show_t = 0;
 	v->errors = 0;
+	v->key_ms = -1;
+	v->late_ms = 0;
 	set_lag(v, 0);
 	pthread_mutex_lock(&v->mu);
 	v->pos_ms = ms;
@@ -1164,6 +1366,13 @@ static int find_sps(struct video *v, struct vmem_sps *sps, AVPacket **peek, int 
 	return 0;
 }
 
+/* general_level_idc from an hvcC (ISO/IEC 14496-15 8.3.3.1.2), 0 without one. */
+static int hevc_level(const AVCodecParameters *vp) {
+	if (vp->codec_id != AV_CODEC_ID_HEVC || vp->extradata_size < 13 || vp->extradata[0] != 1)
+		return 0;
+	return vp->extradata[12];
+}
+
 static void info_from_streams(struct video *v, const char *path) {
 	struct video_info *in = &v->info;
 	AVStream *st = v->ic->streams[v->vs];
@@ -1179,6 +1388,9 @@ static void info_from_streams(struct video *v, const char *path) {
 		in->sar_den = sar.den;
 	}
 	AVRational fr = st->avg_frame_rate.num ? st->avg_frame_rate : st->r_frame_rate;
+	/* Ogg's Theora: its time base is the frame period. */
+	if (!fr.num && vp->codec_id == AV_CODEC_ID_THEORA)
+		fr = av_inv_q(st->time_base);
 	if (fr.num > 0 && fr.den > 0)
 		in->fps_x100 = (uint32_t)((int64_t)fr.num * 100 / fr.den);
 	if (v->ic->duration > 0)
@@ -1234,9 +1446,9 @@ static int open_streams(struct video *v, const char *path) {
 			return -EINVAL;
 		probed = true;
 	}
-	v->vs = av_find_best_stream(v->ic, AVMEDIA_TYPE_VIDEO, -1, -1, NULL, 0);
+	v->vs = pick_video(v);
 	if (v->vs < 0)
-		return v->vs == AVERROR_DECODER_NOT_FOUND ? -ENOTSUP : -EINVAL;
+		return v->vs;
 	AVCodecParameters *vp = v->ic->streams[v->vs]->codecpar;
 	bool incomplete = vp->width <= 0 || vp->height <= 0;
 	for (unsigned int i = 0; i < v->ic->nb_streams; i++) {
@@ -1253,9 +1465,7 @@ static int open_streams(struct video *v, const char *path) {
 	vcodec = avcodec_find_decoder(vp->codec_id);
 	if (!vcodec)
 		return -ENOTSUP;
-	v->as = av_find_best_stream(v->ic, AVMEDIA_TYPE_AUDIO, -1, v->vs, NULL, 0);
-	if (v->as < 0)
-		v->as = -1;
+	v->as = pick_audio(v);
 	v->start_us = v->ic->start_time != AV_NOPTS_VALUE ? v->ic->start_time : 0;
 	for (unsigned int i = 0; i < v->ic->nb_streams; i++)
 		if ((int)i != v->vs && (int)i != v->as)
@@ -1292,6 +1502,7 @@ static int open_streams(struct video *v, const char *path) {
 	        .chroma_w = d ? d->log2_chroma_w : -1,
 	        .chroma_h = d ? d->log2_chroma_h : -1,
 	        .sps = found > 0 ? &sps : NULL,
+	        .hevc_level = hevc_level(vp),
 	        .video_delay = vp->video_delay,
 	        .video_bps = v->info.video_bps,
 	        .audio_bps = v->info.audio_bps,
@@ -1330,13 +1541,14 @@ static int open_streams(struct video *v, const char *path) {
 }
 
 static void release(struct video *v) {
+	cpu_hold(v, false);
 	audio_stop(v);
 	q_clear(&v->vq);
 	q_clear(&v->aq);
 	free(v->vq.p);
 	free(v->aq.p);
 	avcodec_free_context(&v->vc);
-	avcodec_free_context(&v->a.dec);
+	vpcm_close(v->a.dec);
 	if (v->ic)
 		avformat_close_input(&v->ic);
 	if (v->pb) {
@@ -1346,7 +1558,6 @@ static void release(struct video *v) {
 	av_packet_free(&v->pkt);
 	av_frame_free(&v->frame);
 	av_frame_free(&v->last);
-	av_frame_free(&v->aframe);
 	vscale_free(&v->map);
 	free(v->back.px);
 	free(v->ready.px);
@@ -1371,6 +1582,7 @@ int video_open(const char *path, const struct video_config *cfg, struct video **
 	v->cfg = *cfg;
 	v->vs = v->as = -1;
 	v->floor_ms = -1;
+	v->key_ms = v->key_gap = -1;
 	pthread_mutex_init(&v->mu, NULL);
 	pthread_cond_init(&v->cv, NULL);
 	v->fd = open(path, O_RDONLY);

@@ -30,7 +30,8 @@ enum video_state {
 };
 
 struct video_info {
-	char container[8];    /* "3GP", "MP4", "MOV", "AVI", "FLV", "MKV", "WebM" */
+	char container[8];    /* "3GP", "MP4", "MOV", "AVI", "FLV", "MKV", "WebM", "TS", "MPEG",
+	                         "VOB", "Ogg" */
 	char video[12];       /* "H.264", "MPEG-4", "H.263", "Sorenson", "DivX 3", "MJPEG", "VP8"... */
 	char audio[12];       /* "AAC", "MP3", "AMR-NB", "AMR-WB", "PCM", "ADPCM", ...; "" for none */
 	int w, h;             /* coded size */
@@ -88,9 +89,11 @@ uint32_t video_position(struct video *v);
 int video_frame(struct video *v, uint16_t *dst, int stride, uint32_t *seq);
 void video_get_stats(struct video *v, struct video_stats *out);
 
-/* By the name's extension: .3gp, .3g2, .mp4, .m4v, .mov, .avi, .flv, .mkv, .webm. */
+/* By the name's extension: .3gp, .3g2, .3gpp, .mp4, .m4v, .mov, .avi, .flv, .f4v, .mkv,
+   .webm, .ts, .mts, .m2ts, .mpg, .mpeg, .vob, .ogv. */
 bool video_name(const char *name);
-/* By the first bytes of a file (head: at least 12 bytes, len of them). */
+/* By the first bytes of a file (head: at least 12 bytes, len of them; a transport stream
+   needs 197, Ogg 35). */
 bool video_magic(const uint8_t *head, size_t len);
 
 #ifdef __cplusplus

@@ -57,11 +57,30 @@ PAIRS = {
                     '320x240'),
     'webm-vp8-vorbis': ('webm', ['-c:v', 'libvpx', '-b:v', '400k'], ['-c:a', 'libvorbis'],
                         '320x240'),
+    # The engine's own sound decoders (pcm.c): Opus, FLAC, Vorbis, multichannel AAC, AC-3
+    'mp4-hevc-aac': ('mp4', ['-c:v', 'libx265', '-tag:v', 'hvc1', '-x265-params',
+                             'log-level=error'], ['-c:a', 'aac'], '320x240'),
+    'mkv-h264-opus': ('mkv', ['-c:v', 'libx264'], ['-c:a', 'libopus'], '320x240'),
+    'mkv-h264-opus51': ('mkv', ['-c:v', 'libx264'], ['-c:a', 'libopus', '-ac', '6'],
+                        '320x240'),
+    'mkv-h264-flac': ('mkv', ['-c:v', 'libx264'], ['-c:a', 'flac'], '320x240'),
+    'mkv-h264-aac51': ('mkv', ['-c:v', 'libx264'], ['-c:a', 'aac', '-ac', '6'], '320x240'),
+    'mkv-h264-ac3': ('mkv', ['-c:v', 'libx264'], ['-c:a', 'ac3', '-ac', '6'], '320x240'),
+    'ts-h264-aac': ('ts', ['-c:v', 'libx264'], ['-c:a', 'aac'], '320x240'),
+    'mpg-mpeg2-ac3': ('mpg', ['-c:v', 'mpeg2video', '-b:v', '1M'], ['-c:a', 'ac3'], '320x240'),
+    'ogv-theora-vorbis': ('ogv', ['-c:v', 'libtheora', '-q:v', '6'], ['-c:a', 'libvorbis'],
+                          '320x240'),
 }
 NAMES = {'h263': 'H.263', 'mpeg4': 'MPEG-4', 'xvid': 'MPEG-4', 'h264': 'H.264', 'mjpeg': 'MJPEG',
-         'divx3': 'DivX 3', 'msmpeg4v2': 'MS MPEG-4', 'sorenson': 'Sorenson', 'vp8': 'VP8'}
+         'divx3': 'DivX 3', 'msmpeg4v2': 'MS MPEG-4', 'sorenson': 'Sorenson', 'vp8': 'VP8',
+         'hevc': 'H.265', 'mpeg2': 'MPEG-2', 'theora': 'Theora'}
 CONTAINERS = {'3gp': '3GP', 'mp4': 'MP4', 'm4v': 'MP4', 'mov': 'MOV', 'avi': 'AVI', 'flv': 'FLV',
-              'mkv': 'MKV', 'webm': 'WebM'}
+              'mkv': 'MKV', 'webm': 'WebM', 'ts': 'TS', 'mpg': 'MPEG', 'ogv': 'Ogg'}
+SOUNDS = {'mkv-h264-opus': ('Opus', 1), 'mkv-h264-opus51': ('Opus', 6),
+          'mkv-h264-flac': ('FLAC', 1), 'mkv-h264-aac51': ('AAC', 6),
+          'mkv-h264-ac3': ('AC-3', 6), 'webm-vp8-vorbis': ('Vorbis', 1),
+          'ts-h264-aac': ('AAC', 1), 'mpg-mpeg2-ac3': ('AC-3', 1),
+          'ogv-theora-vorbis': ('Vorbis', 1), 'mp4-hevc-aac': ('AAC', 1)}
 
 
 def ffmpeg(*args):
@@ -236,6 +255,15 @@ class Engine(unittest.TestCase):
         r, kv = run('info', path)
         self.assertEqual(kv['lowres'], '1')
 
+    def test_hevc_10bit_refused(self):
+        path = WORK / 'hevc10.mkv'
+        if not path.exists():
+            ffmpeg('-f', 'lavfi', '-i', 'testsrc2=size=320x240:rate=25:duration=1', '-c:v',
+                   'libx265', '-pix_fmt', 'yuv420p10le', '-x265-params', 'log-level=error',
+                   str(path))
+        r, _ = run('info', path)
+        self.assertEqual(r.returncode, ENOTSUP, r.stdout)
+
     def test_too_large(self):
         path = WORK / 'huge.mkv'
         if not path.exists():
@@ -291,6 +319,67 @@ class Engine(unittest.TestCase):
             with self.subTest(name):
                 path = make_clip(name, seconds=3, size='176x144', flashes=True)
                 self.check_sync(name, path)
+
+    def test_sync_own_decoders(self):
+        # The sounds the engine decodes itself and gives audiod as PCM, 5.1 mixed to stereo.
+        for name, (codec, ch) in SOUNDS.items():
+            with self.subTest(name):
+                path = make_clip(name, seconds=3, size='176x144', flashes=True)
+                r, kv = run('info', path)
+                self.assertEqual(kv['audio'], codec)
+                if ch > 1:
+                    self.assertEqual(int(kv['audio_channels']), ch)
+                self.check_sync(name, path)
+
+    def test_stereo_track_before_5_1(self):
+        # Moscow-style: a 5.1 AAC track first, a stereo one second, and a second video stream
+        # and a cover picture to ignore.
+        path = WORK / 'two-tracks.mkv'
+        if not path.exists():
+            src = make_clip('mkv-h264-aac', seconds=3, size='176x144', flashes=True)
+            cover = WORK / 'cover.png'
+            ffmpeg('-f', 'lavfi', '-i', 'color=red:s=64x64:d=0.04', '-frames:v', '1', str(cover))
+            ffmpeg('-i', str(src), '-f', 'lavfi', '-i', 'testsrc2=size=640x480:rate=25:d=3',
+                   '-map', '0:v', '-map', '0:a', '-map', '0:a', '-map', '1:v',
+                   '-c:v:0', 'copy', '-c:v:1', 'libx264', '-c:a:0', 'aac', '-ac:a:0', '6',
+                   '-c:a:1', 'aac', '-ac:a:1', '2', '-disposition:a:0', 'default',
+                   '-disposition:a:1', '0', '-attach', str(cover),
+                   '-metadata:s:t', 'mimetype=image/png', str(path))
+        r, kv = run('info', path)
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertEqual(kv['audio_channels'], '2')
+        self.assertEqual((kv['w'], kv['h']), ('176', '144'))
+        self.check_sync('two-tracks', path)
+
+    def test_sound_it_cannot_decode_plays_silent(self):
+        # MP2 has no decoder here: the picture plays to its end on the system clock.
+        path = WORK / 'mp2.mkv'
+        if not path.exists():
+            ffmpeg('-f', 'lavfi', '-i', 'testsrc2=size=176x144:rate=25:duration=2', '-f',
+                   'lavfi', '-i', 'sine=duration=2', '-c:v', 'libx264', '-c:a', 'mp2', str(path))
+        r, kv = run('info', path)
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertEqual(kv['audio'], 'MP2')
+        self.assertEqual(kv['sound'], '0')
+        kv, wav, frames = self.play(path, name='mp2')
+        self.assertEqual(kv['state'], '2')
+        self.assertGreaterEqual(frames[-1][1], 1900)
+        self.assertGreater(frames[-1][0], 1500)
+
+    def test_long_gop_keeps_showing(self):
+        # One key frame in 10 s and a decoder too slow: pictures keep coming (none a second
+        # apart), late rather than not at all, and the sound plays whole.
+        path = WORK / 'long-gop.mp4'
+        if not path.exists():
+            ffmpeg('-f', 'lavfi', '-i', 'testsrc2=size=176x144:rate=25:duration=6', '-f',
+                   'lavfi', '-i', 'sine=duration=6', '-c:v', 'libx264', '-g', '250',
+                   '-bf', '3', '-c:a', 'aac', str(path))
+        kv, wav, frames = self.play(path, '--delay', '70', name='long-gop')
+        self.assertEqual(kv['underruns'], '0')
+        shown = [t for t, _ms, _p, _l in frames]
+        self.assertGreater(len(shown), 30)
+        self.assertLess(max(b - a for a, b in zip(shown, shown[1:])), 1100)
+        self.assertAlmostEqual(int(kv['out_frames']) / int(kv['out_rate']), 6.0, delta=0.2)
 
     @unittest.skipUnless(AMRTOOL, 'needs AMRTOOL')
     def test_sync_amr(self):
@@ -371,7 +460,8 @@ class Engine(unittest.TestCase):
         rng = random.Random(77)
         n = int(os.environ.get('FW89_VIDEO_FUZZ', '25'))
         for name in ('mp4-h264-high-aac', 'avi-xvid-mp3', 'flv-sorenson-mp3', 'mkv-vp8-mp3',
-                     '3gp-mpeg4-aac', 'avi-mjpeg-pcm'):
+                     '3gp-mpeg4-aac', 'avi-mjpeg-pcm', 'ts-h264-aac', 'mpg-mpeg2-ac3',
+                     'ogv-theora-vorbis', 'mkv-h264-opus', 'mp4-hevc-aac'):
             data = make_clip(name, seconds=1).read_bytes()
             for i in range(n):
                 b = bytearray(data)
