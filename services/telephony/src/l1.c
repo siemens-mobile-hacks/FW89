@@ -499,6 +499,16 @@ static void on_ind(void *ctx, const struct gsm_l1_msg *ind) {
 	case GSM_L1_RACH_CONF: {
 		struct l1ctl_info_dl dl;
 
+		if (ind->flags & GSM_L1_F_DROPPED) {
+			/* L1CTL has no message for it: the transport tells the side that asked, in
+			 * order with the confirmations before it. */
+#ifdef FW89_DEBUG
+			printf("telephony: rach fn %u dropped: the packet channel ended its access\n",
+			       (unsigned)ind->rach_conf.fn);
+#endif
+			(void)osmo_l1ctl_inproc_rach_dropped();
+			break;
+		}
 #ifdef FW89_DEBUG
 		printf("telephony: rach fn %u\n", (unsigned)ind->rach_conf.fn);
 #endif

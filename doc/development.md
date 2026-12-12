@@ -895,13 +895,15 @@ python3 tools/fw89.py run --board el71 --debug --seconds 45   # registers on the
   (`third_party/osmocom/patches/modem-gprs-in-mobile.patch`: the packet access keeps its own
   request reference and state instead of the mobile RR's, SI13 reaches RLC/MAC although the
   mobile RR decoded it first, and the APN commands and their node are installed by their own
-  function, after the mobile app's number); three more patch RLC/MAC's uplink TBF and two its
+  function, after the mobile app's number); three more patch RLC/MAC's uplink TBF, two its
   memory (`patches/rlcmac-*.patch`, listed in `third_party/osmocom/PROVENANCE`: the entity made at
   the GPRS attach is 144 bytes instead of 123,848, a TBF's block store 14,336 instead of
-  114,688; they split a video's heap, [video.md](video.md) "Memory"). What the glue does: the
+  114,688; they split a video's heap, [video.md](video.md) "Memory") and one the packet access
+  (`rlcmac-dl-ass-aborts-access.patch`, below). What the glue does: the
   stack starts with the transport (`layer2_open()`); the serving cell's BCCH and CCCH blocks
   are copied from in front of the mobile RR to the packet FSM; each RACH confirmation goes to
-  the side that asked for it (the layer does not say: the requests are counted); when the packet
+  the side that asked for it (the layer does not say: the requests are counted; a packet
+  access's request that layer 1 dropped is told by the transport, below); when the packet
   FSM has no transfer left, the packet channel is released and the camp goes on (the app's own
   re-sync of the layer 1 is not done). The service writes `both.cfg` (the mobile app's default
   plus the modem app's APN) and starts the mobile app's `main`. In the emulator, in one boot
@@ -917,6 +919,23 @@ python3 tools/fw89.py run --board el71 --debug --seconds 45   # registers on the
   receiver, and ends by its timers (a T3190 during the call in the test's log); a GPRS transfer
   never delays a call: the RR's channel request goes out at once (layer 1 sends access bursts
   beside the packet channel, and reads the cell's blocks between the packet channel's blocks).
+  **A downlink TBF during the packet access** (TS 44.018 3.5.2.1.2: the MS aborts the access,
+  takes the downlink TBF and asks for the uplink TBF as in packet transfer mode, in its PACKET
+  DOWNLINK ACK/NACK). The cell assigns a downlink TBF on the CCCH whenever it has data for the
+  phone, and at the re-camp after a call that often came just after the phone's own CHANNEL
+  REQUEST for the data it had queued. RLC/MAC took the downlink TBF but kept the uplink TBF
+  waiting for its IMMEDIATE ASSIGNMENT, which has no timer and never came (the phone reads the
+  PDCH, not the CCCH): its ACK/NACK asked for nothing, and after the downlink TBF the entity
+  stayed in packet transfer mode on the PDCH, receiving dummy blocks for ever ("GPRS after the
+  call" failed whenever the timing put the assignment there, 3 of 3 with the SIM's TXSPC 2).
+  `patches/rlcmac-dl-ass-aborts-access.patch` frees that uplink TBF when the downlink TBF is
+  assigned; `test/host/osmocom/rlcmac_dl_ass_access.c` (ctest `osmocom.rlcmac_dl_ass_access`)
+  plays the sequence on RLC/MAC without timing. Layer 1 drops a packet access's CHANNEL REQUEST
+  (`0111xxxx`) still waiting for its slot when a packet channel is established (it waited for the
+  channel to end and then asked the network for an uplink TBF nobody used) and confirms it with
+  `GSM_L1_F_DROPPED`; the bridge passes that to the transport
+  (`osmo_l1ctl_inproc_rach_dropped()`), which takes the request off the glue's count in order
+  with the confirmations (`telephony: rach fn N dropped: ...` on debug images).
   **The held reset** (`services/telephony/src/l1.c`): a second full reset while one is held
   joins it. Before, it was given to the layer, the layer was reset, and the search that followed
   was answered without one: the image received nothing more after its first location

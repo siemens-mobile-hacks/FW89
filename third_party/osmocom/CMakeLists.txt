@@ -209,6 +209,7 @@ target_link_libraries(osmo_gprs_rlcmac PUBLIC osmo_gprs_csn1 osmo_gsm)
 #   gmm-ms-capabilities.patch         the MS network and radio access capability of what FW89 does
 #   rlcmac-dl-ass-no-copy.patch       no unread 123,700-byte message copy in every RLC/MAC entity
 #   rlcmac-gprs-sns.patch             RLC block store and windows sized for GPRS (14 KB, not 115 KB)
+#   rlcmac-dl-ass-aborts-access.patch a downlink TBF assigned during the packet access aborts it
 set(rlcmac_patched "${gen}/patched-gprs")
 set(rlcmac_patched_inc "${rlcmac_patched}/include/osmocom/gprs/rlcmac")
 set(rlcmac_patched_files "${rlcmac_patched}/src/rlcmac/tbf_ul.c"
@@ -218,7 +219,7 @@ set(gmm_patched_files "${rlcmac_patched}/src/gmm/gmm_pdu.c")
 set(rlcmac_patch_cmds)
 set(rlcmac_patches)
 foreach(p rlcmac-n3104-freed-tbf rlcmac-t3168-single-block rlcmac-final-ack-no-poll gmm-ms-capabilities
-		rlcmac-dl-ass-no-copy rlcmac-gprs-sns)
+		rlcmac-dl-ass-no-copy rlcmac-gprs-sns rlcmac-dl-ass-aborts-access)
 	set(patch "${CMAKE_CURRENT_LIST_DIR}/patches/${p}.patch")
 	list(APPEND rlcmac_patches "${patch}")
 	list(APPEND rlcmac_patch_cmds

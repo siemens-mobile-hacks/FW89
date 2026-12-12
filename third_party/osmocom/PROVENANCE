@@ -35,7 +35,7 @@ does with patches/virtphy-ul-block-cnf.patch:
   modem/vty.c    modem_vty_apn_init(): the APN commands and their node on their own
   modem/vty.h    its declaration; MODEM_APN_NODE gives the node its number when the mobile app's
                  five nodes start where the modem app's APN node does
-and six, in this order, to its copies of libosmo-gprs's src/rlcmac/tbf_ul.c,
+and seven, in this order, to its copies of libosmo-gprs's src/rlcmac/tbf_ul.c,
 tbf_ul_ass_fsm.c, tbf_dl_ass_fsm.c, include/osmocom/gprs/rlcmac/rlc.h, tbf_dl_ass_fsm.h and
 src/gmm/gmm_pdu.c:
   rlcmac-n3104-freed-tbf.patch     no T3180 on a TBF that N3104_MAX freed
@@ -51,6 +51,9 @@ src/gmm/gmm_pdu.c:
   rlcmac-gprs-sns.patch            the RLC block store and window arrays sized for GPRS's
                                    sequence space (a 14 KB block store per TBF, not 115 KB);
                                    GPRS only: EDGE needs it sized per TBF instead (D77 note)
+  rlcmac-dl-ass-aborts-access.patch  a downlink TBF assigned during the packet access aborts the
+                                   access (TS 44.018 3.5.2.1.2; the UL TBF waited for its CCCH
+                                   assignment for ever, the MS on the PDCH with nothing to send)
   (port/rlcmac_size.c fails the build if the entity or the block store grows back)
 and one to its copy of osmocom-bb's src/host/layer23/src/common/support.c:
   mobile-no-a5-2.patch             no A5/2 in the mobile's support, so none in Classmark 2

@@ -465,6 +465,23 @@ static void learn_usf(uint32_t fn) {
 		l1.pdch_new_usf = usf;
 }
 
+/* A packet access's CHANNEL REQUEST (TS 44.018 table 9.1.8.1: 0111xxxx) still waiting for its
+ * slot when a packet channel is established: the channel ended the access, answered or aborted by
+ * a downlink assignment (3.5.2.1.2), and the burst is dropped. Sent after the channel, as it
+ * waited for, it asked the network for an uplink TBF nobody would use. */
+static void drop_packet_access(void) {
+	struct gsm_l1_msg conf;
+
+	if (!l1.rach_pending || (l1.rach_ra & 0xF0u) != 0x70u)
+		return;
+	l1.rach_pending = false;
+	memset(&conf, 0, sizeof(conf));
+	conf.type = GSM_L1_RACH_CONF;
+	conf.flags = GSM_L1_F_DROPPED;
+	conf.rach_conf.fn = l1.rach_fn;
+	(void)l1_ring_put(&l1.ind, &conf);
+}
+
 /* l1_sched.c: PDCH_REQ and PDCH_UL_REQ. */
 void l1_pdch_apply(const struct gsm_l1_msg *m) {
 	switch (m->type) {
@@ -486,6 +503,7 @@ void l1_pdch_apply(const struct gsm_l1_msg *m) {
 			}
 			break;
 		}
+		drop_packet_access();
 		if (l1.pdch_phase == PHASE_BACK) {
 			again.on = true;
 			again.tn = m->pdch_req.tn & 7u;

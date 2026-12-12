@@ -16,7 +16,9 @@
  *   the RACH   both sides request a channel on the CCCH, each with its own request reference
  *              (patches/modem-gprs-in-mobile.patch). The layer confirms each burst without
  *              saying whose it was, so the requests are counted (osmo_l23_l1ctl_tx_hook) and a
- *              confirmation goes to the side that asked, to both when both are asking.
+ *              confirmation goes to the side that asked, to both when both are asking. A packet
+ *              access's request that layer 1 dropped (the packet channel ended the access) is
+ *              told apart by the transport (osmo_l23_rach_dropped).
  *   the PDCH   the packet channel is released when the packet FSM has no transfer left
  *              (osmo_l23_gprs_pdch_release). The app's re-sync of the layer 1 after it, for the
  *              CalypSo layer 1's sake, is not done: the camp never stopped.
@@ -202,6 +204,14 @@ void osmo_l23_l1ctl_tx_hook(struct osmocom_ms *ms, const struct msgb *msg) {
 	 * retransmissions from the confirmations, the packet FSM's would follow). */
 	packet = grr_access(ms) && !rr_access(ms);
 	rach_owner[rach_n++] = packet ? RACH_GRR : RACH_RR;
+}
+
+/* Layer 1 dropped the request in flight (osmo_l1ctl_inproc_rach_dropped(): a packet access that
+ * the packet channel ended); the confirmations before it came first, so it is the oldest. */
+void osmo_l23_rach_dropped(struct osmocom_ms *ms) {
+	(void)ms;
+	if (rach_n > 0)
+		memmove(rach_owner, rach_owner + 1, --rach_n * sizeof(rach_owner[0]));
 }
 
 /* In place of the app's modem_sync_to_cell() in grr.c: the layer stays where the cell selection

@@ -52,6 +52,11 @@ static bool loss_pending;
  * in layer23's thread for every message before it goes to the sink. */
 __attribute__((weak)) void osmo_l23_gprs_start(struct osmocom_ms *ms);
 __attribute__((weak)) void osmo_l23_l1ctl_tx_hook(struct osmocom_ms *ms, const struct msgb *msg);
+__attribute__((weak)) void osmo_l23_rach_dropped(struct osmocom_ms *ms);
+
+/* The ring's own message for osmo_l1ctl_inproc_rach_dropped(): an L1CTL header (msg_type, flags,
+ * two padding octets) with a type L1CTL does not use, taken out before l1ctl_recv(). */
+#define RACH_DROPPED 0xF0u
 
 static void ring_put(const uint8_t *p, size_t n) {
 	for (size_t i = 0; i < n; i++) {
@@ -91,6 +96,12 @@ int osmo_l1ctl_inproc_rx(const uint8_t *msg, size_t len) {
 	pthread_mutex_unlock(&lock);
 	eventfd_write(fd, 1);
 	return 0;
+}
+
+int osmo_l1ctl_inproc_rach_dropped(void) {
+	static const uint8_t h[4] = {RACH_DROPPED};
+
+	return osmo_l1ctl_inproc_rx(h, sizeof(h));
 }
 
 int osmo_l1ctl_inproc_loss(void) {
@@ -137,6 +148,12 @@ static int efd_cb(struct osmo_fd *ofd, unsigned int what) {
 		ring_get(msg->l1h, n);
 		stats.rx++;
 		pthread_mutex_unlock(&lock);
+		if (n >= 1 && msg->l1h[0] == RACH_DROPPED) {
+			if (osmo_l23_rach_dropped)
+				osmo_l23_rach_dropped(rx_ms);
+			msgb_free(msg);
+			continue;
+		}
 		l1ctl_recv(rx_ms, msg);
 	}
 	/* The SIM reader's jobs go out from layer23's own thread (common/sim.c): the mobile app

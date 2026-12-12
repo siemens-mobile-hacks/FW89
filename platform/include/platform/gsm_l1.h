@@ -108,6 +108,10 @@ struct gsm_l1_neigh {
 
 /* The last of a series of indications (PM_IND). */
 #define GSM_L1_F_LAST 0x01u
+/* RACH_CONF: the burst was not sent. A packet access's CHANNEL REQUEST still waiting when a
+ * packet channel is established belongs to an access that is over (TS 44.018 3.5.2.1.2: a
+ * downlink assignment aborts it), and is dropped. */
+#define GSM_L1_F_DROPPED 0x02u
 
 struct gsm_l1_msg {
 	uint8_t type; /* enum gsm_l1_msg_type */
