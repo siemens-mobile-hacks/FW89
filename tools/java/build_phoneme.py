@@ -87,8 +87,11 @@ def wrappers(out, nuttx_include):
     # -fno-delete-null-pointer-checks: the VM's C++ tests "this" for NULL (CompilerState::oops_do,
     # LargeObject, CompilerObject::is), which GCC 6 and later otherwise drop as always true: a
     # collection between two compilations then crashed in ObjectHeap::roots_do_to.
+    # -fwrapv: the VM's soft-float conversions count on signed overflow wrapping (jvm_l2d's
+    # hi++ of 0x7fffffff, int64_to_float32's -a of the smallest long); GCC otherwise drops
+    # those cases, and (double)Long.MAX_VALUE came out negative.
     write(tools / 'bin/g++', filt + f'arm-none-eabi-g++ {cpu} -fno-exceptions -fno-rtti '
-                             f'-fno-delete-null-pointer-checks '
+                             f'-fno-delete-null-pointer-checks -fwrapv '
                              f'-Wno-narrowing {common} ' + passed + '\n')
     write(tools / 'bin/as', '#!/bin/bash\n'
           "# phoneME's makefiles pass options of 2007-era binutils; current ones reject them.\n"
@@ -216,9 +219,14 @@ def main(argv=None):
     # Java stack, BXJ dispatch through the padded, aligned table) with FW89's special handlers
     # (hal/jazelle_vm.h). Jazelle itself is switched per run (doc/java.md "Jazelle"); with it off
     # BXJ is a branch to the bytecode's handler.
+    # ALWAYS_LSW_FIRST_FOR_DOUBLE=true: the VM keeps a double's low word first, as the EABI
+    # compiler does. linux_arm.cfg's default is the old FPA order (high word first): the VM's
+    # soft-float routines and its Java stack then disagreed with every double constant the
+    # compiler laid out in its C++ (fdlibm's tables, 1.0, the overflow bounds), and Math.sin,
+    # cos, tan, ceil and floor returned garbage (doc/java.md "Doubles").
     args = ['ENABLE_COMPILATION_WARNINGS=true', 'ENABLE_JNI=false', 'ENABLE_PCSL=true',
             'ENABLE_DYNAMIC_NATIVE_METHODS=true', 'ENABLE_COMPILER=true', 'ENABLE_CSE=false',
-            'ENABLE_FW89_JAZELLE=true',
+            'ENABLE_FW89_JAZELLE=true', 'ALWAYS_LSW_FIRST_FOR_DOUBLE=true',
             'CPP_OPT_FLAGS_debug=-O0 -g', f'PARALLEL_ARGS=-j{a.jobs}']
     # CPP_OPT_FLAGS_debug: the generators are "debug" builds, and their C interpreter is 2001
     # code that crashes under -O2 on a current compiler; -O0 makes the ROMizer work.

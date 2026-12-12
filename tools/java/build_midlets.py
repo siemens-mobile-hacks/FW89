@@ -9,6 +9,7 @@
   rms.jar        RmsMIDlet: a record store that survives a restart      test/java/midlets/rms
   game.jar       GameMIDlet: a GameCanvas moved by the game actions     test/java/midlets/game
   hello-cldc.jar HelloCLDC: a CLDC program (no MIDP) for the VM itself  test/java/cldc
+  math.jar       MathCLDC: the VM's doubles and floats against the JDK's  test/java/math
   missing.jar    MissingMIDlet: a method that is in no class of the jar  test/java/midlets/missing
   wake.jar       WakeMIDlet: wake-ups while the event loop waits         test/java/midlets/wake
   busy.jar       BusyMIDlet: a thread that never waits                     test/java/midlets/busy
@@ -73,6 +74,7 @@ PROGRAMS = (
     # Main-Class makes it a CLDC program to the Java app: there is no MIDlet in it.
     ('hello-cldc', 'cldc', 'HelloCLDC', {'MIDlet-Name': 'FW89 HelloCLDC',
         'Main-Class': 'HelloCLDC'}),
+    ('math', 'math', 'MathCLDC', {'MIDlet-Name': 'FW89 Math', 'Main-Class': 'MathCLDC'}),
     # What once stopped the phone (doc/java.md), each with what ends it now.
     # 'api': a directory compiled against too, whose classes stay out of the jar.
     ('missing', 'midlets/missing', 'MissingMIDlet', {'MIDlet-Name': 'FW89 Missing',
