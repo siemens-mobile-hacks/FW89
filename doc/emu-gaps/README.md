@@ -43,7 +43,8 @@ added three.
 | [2026-12-11-restart-hides-pmic-window.md](2026-12-11-restart-hides-pmic-window.md) | el71, s75, s68 | An SCU_RST_CON restart never trips the PMIC: no window watchdog, every block reset, END held again |
 | [2026-12-11-stock-temperature-stale.md](2026-12-11-stock-temperature-stale.md) | el71, s75 | Triggered ADC conversions never convert: the stock's board temperature (AMC channel 3) reads a stale code, 243.0 K, whatever `analog.M_0` is, so its transmit temperature state is always 0 |
 | [2026-12-11-no-jazelle.md](2026-12-11-no-jazelle.md) | el71, s75, s68 | No Jazelle: BXJ is a BX, JIDR/JOSCR/JMCR are constant 0, CP14 c3/c4 undefined |
-| [2026-12-06-sleep-stall-without-data-cable.md](2026-12-06-sleep-stall-without-data-cable.md) | el71, s75, s68 | Without the data cable the stock firmware hangs in its sleep routine (SCCU clock status never changes) |
+| [2026-12-06-sleep-stall-without-data-cable.md](2026-12-06-sleep-stall-without-data-cable.md) | el71, s75, s68 | Without the data cable the stock firmware hangs in its sleep routine (SCCU clock status never changes). **Fixed** in pmb887x-emu 6c57ccee4a (2026-12-12) |
+| [2026-12-12-gsm-timer-runs-during-sccu-sleep.md](2026-12-12-gsm-timer-runs-during-sccu-sleep.md) | el71, s75, s68 | The TPU keeps counting (at half rate) during the SCCU sleep: every sleep ends after two frames, TDMOUT is wrong, and the stock resynchronises to the cell every 13–17 s. Blocks T4.3c |
 | [2026-12-06-pmic-d1094xx.md](2026-12-06-pmic-d1094xx.md) | el71, s75 | PMIC: no watchdog, power-off, charger, light or interrupt behaviour; no start without END |
 | [2026-12-06-battery-adc-fixed.md](2026-12-06-battery-adc-fixed.md) | el71, s75 | Battery and other analog inputs can't change while the phone runs |
 | [2026-12-06-el71-slider-fixed.md](2026-12-06-el71-slider-fixed.md) | el71 | The slider can't be opened or closed |
