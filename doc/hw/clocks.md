@@ -339,7 +339,8 @@ owner's to reconsider.
 - The meaning of the SCU_EBUCLC1/EBUCLC2 bits beyond "bit 0 requests, bit 4 is ready". Both work
   (stock, bsp); the difference between them is unknown.
 - Which stock drivers set which bits of the sleep-veto word (fact 16), and the SCCU sleep of the
-  idle task's modes 3, 4 and 6 (fact 17), which the 69 s traces never entered.
+  idle task's modes 3, 4 and 6 (fact 17), which the 69 s traces never entered: task
+  [T4.3c](../tasks/T4.3c-sccu-deep-sleep.md), waiting for the emulator gap on the SCCU sleep.
 - Why the stock's wait instruction is reached through a jump to TCM 0x1400 (fact 13's step 5).
 - Whether the S75 hardware runs reliably at 208 MHz. Its stock firmware never uses it; the owner
   says it does, and FW89 runs it there (D65).

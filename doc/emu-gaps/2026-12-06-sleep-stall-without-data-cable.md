@@ -73,6 +73,8 @@ The S75 behaves the same with `--device siemens-s75 --flash "$FW89_FULLFLASH_S75
 - Stock-firmware checks without a data cable are impossible: the T0.2 audit could confirm headset
   and charger *detection* only by the screen shown before the hang, and could not capture
   headset audio or watch the stock charger behaviour.
-- FW89's own sleep (D10 "sleep") will hit the same stall if it uses this SCCU sequence. FW89's
+- FW89's own sleep (D10 "sleep") will hit the same stall if it uses this SCCU sequence. The
+  SCCU deep sleep is [T4.3c](../tasks/T4.3c-sccu-deep-sleep.md), which waits for this gap to be
+  fixed (the owner, 2026-12-12). FW89's
   emulator tests run with the default `data-cable` (the serial console needs it), but headset
   tests can't.

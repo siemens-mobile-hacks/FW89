@@ -65,6 +65,7 @@ what a task agent works from.
 | [T4.2](tasks/T4.2-ui-framework.md) | B | LVGL port, app manager, theme, fonts, i18n, multi-tap | T3.2, T3.3, T0.3, T4.1 | Screen goldens per density; RAM and flash report |
 | [T4.2b](tasks/T4.2b-s75-pixel-fonts-icons.md) | B | S75: pixel fonts and pixel-art icons (D35); owner approves a sample sheet first | T4.2, T4.4 | Sheet approved; no anti-aliased text or icons on the S75; EL71 unchanged |
 | [T4.3](tasks/T4.3-powerd.md) | A | Power service: gauge, low battery, backlight, keylock, sleep, charge mode | T3.5, T3.5b, T4.1 | Screenshots and traces |
+| [T4.3c](tasks/T4.3c-sccu-deep-sleep.md) | A | Deep sleep through the SCCU, as the stock does (**waiting for the emulator**, owner 2026-12-12) | T4.3, the emu gap on the SCCU sleep | Sleeps while camped, wakes for every paging block; current measured on the owner's phone |
 | [T4.4](tasks/T4.4-sdk.md) | A | SDK v0.1 and the SVC behaviour test (D17) | T4.2, T4.1 | Apps build against the SDK only |
 | [T4.4b](tasks/T4.4b-fixes-from-s9.1.md) | A | Fixes from S9.1: FAT full-length 8.3 names, SDK table struct returns, debug command stack | T3.4, T4.4 | Card test, table self-test |
 | [T5.1](tasks/T5.1-arm-codecs.md) | C | ARM fallback decoders and the decoder registry (host first) | S0.2 | Golden decodes within tolerance |
