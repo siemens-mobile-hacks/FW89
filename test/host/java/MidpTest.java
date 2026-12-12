@@ -293,6 +293,47 @@ public final class MidpTest {
 		check("missing image throws", missing == null);
 	}
 
+	/* A PNG of the raw rows given (each with its filter byte), decoded: its pixels, then 1 when
+	   the image counts as having transparency. */
+	private static int[] pngPixels(int w, int h, int depth, int color, byte[] raw, byte[] trns)
+	        throws IOException {
+		java.io.ByteArrayOutputStream png = new java.io.ByteArrayOutputStream();
+		png.write(new byte[] {(byte)0x89, 'P', 'N', 'G', 13, 10, 26, 10});
+		java.io.ByteArrayOutputStream ihdr = new java.io.ByteArrayOutputStream();
+		java.io.DataOutputStream d = new java.io.DataOutputStream(ihdr);
+		d.writeInt(w);
+		d.writeInt(h);
+		d.write(new byte[] {(byte)depth, (byte)color, 0, 0, 0});
+		chunk(png, "IHDR", ihdr.toByteArray());
+		if (trns != null)
+			chunk(png, "tRNS", trns);
+		java.util.zip.Deflater z = new java.util.zip.Deflater();
+		z.setInput(raw);
+		z.finish();
+		byte[] buf = new byte[1024];
+		int n = z.deflate(buf);
+		chunk(png, "IDAT", java.util.Arrays.copyOf(buf, n));
+		chunk(png, "IEND", new byte[0]);
+		byte[] data = png.toByteArray();
+		Image img = Image.createImage(data, 0, data.length);
+		int[] out = new int[w * h + 1];
+		img.getRGB(out, 0, w, 0, 0, w, h);
+		out[w * h] = img.alpha ? 1 : 0;
+		return out;
+	}
+
+	private static void chunk(java.io.ByteArrayOutputStream out, String type, byte[] body)
+	        throws IOException {
+		java.io.DataOutputStream d = new java.io.DataOutputStream(out);
+		java.util.zip.CRC32 crc = new java.util.zip.CRC32();
+		crc.update(type.getBytes("ISO-8859-1"));
+		crc.update(body);
+		d.writeInt(body.length);
+		d.write(type.getBytes("ISO-8859-1"));
+		d.write(body);
+		d.writeInt((int)crc.getValue());
+	}
+
 	private static void png(String path, String jpegPath) throws IOException {
 		byte[] data = read(path);
 		Image img = Image.createImage(data, 0, data.length);
@@ -315,6 +356,21 @@ public final class MidpTest {
 			threw = true;
 		}
 		check("bad png throws", threw);
+
+		/* Opaque white in an RGB or grey PNG without tRNS stays opaque (it once matched the
+		   "no transparent colour" value); tRNS makes its colour transparent; 16-bit samples
+		   give their high byte. */
+		int[] p = pngPixels(2, 1, 8, 2, new byte[] {0, -1, -1, -1, 0, 0, 0}, null);
+		check("png rgb white opaque", p[0] == 0xffffffff && p[1] == 0xff000000 && p[2] == 0,
+		        Integer.toHexString(p[0]));
+		p = pngPixels(2, 1, 8, 2, new byte[] {0, -1, -1, -1, 0, 0, 0}, new byte[] {0, 0, 0, 0, 0, 0});
+		check("png rgb trns", p[0] == 0xffffffff && p[1] == 0 && p[2] == 1, Integer.toHexString(p[1]));
+		p = pngPixels(1, 1, 8, 0, new byte[] {0, -1}, null);
+		check("png grey white opaque", p[0] == 0xffffffff && p[1] == 0, Integer.toHexString(p[0]));
+		p = pngPixels(1, 1, 16, 2, new byte[] {0, 0x12, 0x34, (byte)0xab, (byte)0xcd, -1, 0}, null);
+		check("png rgb 16-bit", p[0] == 0xff12abff, Integer.toHexString(p[0]));
+		p = pngPixels(1, 1, 16, 0, new byte[] {0, (byte)0x80, 0}, null);
+		check("png grey 16-bit", p[0] == 0xff808080, Integer.toHexString(p[0]));
 
 		/* A JPEG goes to javad's decoder (the JDK's here): data/halves.jpg is red, then blue. */
 		byte[] jpg = read(jpegPath);

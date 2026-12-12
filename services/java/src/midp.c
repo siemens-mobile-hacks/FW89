@@ -43,7 +43,12 @@
 	X(remove, jint) X(rename, jint) X(exists, jint) X(list, jobject) X(mkdir, jint) \
 	X(vibrate, void) X(backlight, void) X(playTone, void) X(wake, void) X(rmsDir, jobject) \
 	X(stat, jint) X(space, jlong) X(truncate, jint) X(keyScan, jint) X(jpegDecode, jint) \
-	FW89_MIDI_NATIVES(X)
+	FW89_MIDI_NATIVES(X) FW89_GFX_NATIVES(X)
+
+/* Drawing (gfx_kni.c, doc/java.md "Speed"). */
+#define FW89_GFX_NATIVES(X) \
+	X(fill, void) X(blit, jboolean) X(line, void) X(glyph, void) X(triangle, void) X(arc, void) \
+	X(pngDecode, jint)
 
 /* MIDI (doc/java.md "Sound"), kept apart from the rest. */
 #define FW89_MIDI_NATIVES(X) \

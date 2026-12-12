@@ -6,7 +6,9 @@
                          [--jar PATH --shot-after S] [--profile N]
 
 Without --jar: runs test/java/bench.jar ("fw89 j2me run bench") and prints its "Bench: ..."
-lines, each test's time by the phone's clock. With --jar: runs that jar (for example the
+lines, each test's time by the phone's clock. It passes when the run ends with its total and the
+hash of the scene drawn with every primitive is SCENE (the JDK's result for the same Java code,
+with test/host/java's natives) and the PNG decoder's checks pass. With --jar: runs that jar (for example the
 owner's JBenchmark, which is never committed) and takes a screenshot every 10 s of wall time
 up to --shot-after seconds into build/run/<name>/ (bench-NNN.png): a benchmark that shows its
 results on the screen is read from the last one.
@@ -35,6 +37,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 PY = sys.executable
 ANSI = re.compile(r'\x1b\[[0-9;]*m')
+SCENE = '3781214b'
 
 
 def symbols(elf):
@@ -145,7 +148,15 @@ def main():
         print(f'profile: {total} samples')
         for sym, c in by.most_common(40):
             print(f'profile: {100 * c / total:5.1f}% {sym}')
-    return 0
+    if a.jar:
+        return 0
+    scene = re.search(r'Bench: scene ([0-9a-f]+)', text)
+    ok = 'Bench: total' in text and scene is not None and scene.group(1) == SCENE and \
+        'Bench: png-check ok' in text
+    print(f'{"PASS" if ok else "FAIL"} {board}: java-bench: '
+          f'scene {scene.group(1) if scene else "missing"} (want {SCENE}), '
+          f'png-check {"ok" if "Bench: png-check ok" in text else "failed"}')
+    return 0 if ok else 1
 
 
 if __name__ == '__main__':

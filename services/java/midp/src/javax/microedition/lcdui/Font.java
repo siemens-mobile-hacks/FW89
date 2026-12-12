@@ -130,16 +130,10 @@ public final class Font {
 		int top = y - bf.yoff(gi) - h;
 		int left = x + bf.xoff(gi);
 		int bold = isBold() ? 1 : 0;
-		for (int row = 0; row < h; row++) {
-			int shear = isItalic() ? (h - 1 - row) * 2 / (h > 1 ? h - 1 : 1) : 0;
-			for (int col = 0; col < w; col++) {
-				if (bf.ink(gi, row, col)) {
-					g.plot(left + col + shear, top + row);
-					if (bold != 0)
-						g.plot(left + col + shear + 1, top + row);
-				}
-			}
-		}
+		if (g.clipW > 0 && g.clipH > 0)
+			fw89.midp.Native.glyph(g.px, g.scan, g.clipX, g.clipY, g.clipX + g.clipW,
+			        g.clipY + g.clipH, bf.pool, bf.offset(gi), w, h, left + g.transX, top + g.transY,
+			        isItalic(), bold != 0, g.argb);
 		if (isUnderlined())
 			g.fillRect(x, y + 1, charWidth(c) - bold, 1);
 	}

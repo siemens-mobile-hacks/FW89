@@ -269,4 +269,156 @@ public final class Native {
 			pixels[i] |= 0xFF000000;
 		return 0;
 	}
+
+	/* --- Drawing: the phone's services/java/src/gfx.c, as the Java loops it replaced --- */
+
+	private static int blend(int src, int dst) {
+		int a = src >>> 24;
+		int na = 255 - a;
+		int r = ((src >> 16 & 255) * a + (dst >> 16 & 255) * na) / 255;
+		int g = ((src >> 8 & 255) * a + (dst >> 8 & 255) * na) / 255;
+		int b = ((src & 255) * a + (dst & 255) * na) / 255;
+		return 0xff000000 | r << 16 | g << 8 | b;
+	}
+
+	public static void fill(int[] px, int scan, int x0, int y0, int x1, int y1, int argb) {
+		for (int y = y0; y < y1; y++)
+			for (int x = x0; x < x1; x++)
+				px[y * scan + x] = argb >>> 24 == 255 ? argb : blend(argb, px[y * scan + x]);
+	}
+
+	public static boolean blit(int[] dst, int scan, int x0, int y0, int x1, int y1, int[] src,
+	        int sp, int du, int dv, boolean alpha) {
+		for (int y = y0; y < y1; y++) {
+			for (int x = x0; x < x1; x++) {
+				int p = src[sp + (x - x0) * du + (y - y0) * dv];
+				int a = p >>> 24;
+				if (!alpha)
+					dst[y * scan + x] = 0xff000000 | p;
+				else if (a == 255)
+					dst[y * scan + x] = p;
+				else if (a != 0)
+					dst[y * scan + x] = blend(p, dst[y * scan + x]);
+			}
+		}
+		return true;
+	}
+
+	private static void plot(int[] px, int scan, int cx0, int cy0, int cx1, int cy1, int x, int y,
+	        int argb) {
+		if (x >= cx0 && y >= cy0 && x < cx1 && y < cy1)
+			px[y * scan + x] = argb;
+	}
+
+	public static void line(int[] px, int scan, int cx0, int cy0, int cx1, int cy1, int x0, int y0,
+	        int x1, int y1, int argb, boolean dotted) {
+		int dx = Math.abs(x1 - x0), sx = x0 < x1 ? 1 : -1;
+		int dy = -Math.abs(y1 - y0), sy = y0 < y1 ? 1 : -1;
+		int err = dx + dy;
+		int n = 0;
+		for (;;) {
+			if (!dotted || (n++ & 1) == 0)
+				plot(px, scan, cx0, cy0, cx1, cy1, x0, y0, argb);
+			if (x0 == x1 && y0 == y1)
+				break;
+			int e2 = 2 * err;
+			if (e2 >= dy) {
+				err += dy;
+				x0 += sx;
+			}
+			if (e2 <= dx) {
+				err += dx;
+				y0 += sy;
+			}
+		}
+	}
+
+	public static void glyph(int[] px, int scan, int cx0, int cy0, int cx1, int cy1, byte[] rows,
+	        int off, int w, int h, int left, int top, boolean italic, boolean bold, int argb) {
+		int rb = (w + 7) >> 3;
+		for (int row = 0; row < h; row++) {
+			int shear = italic ? (h - 1 - row) * 2 / (h > 1 ? h - 1 : 1) : 0;
+			for (int col = 0; col < w; col++) {
+				if ((rows[off + row * rb + (col >> 3)] & 0x80 >> (col & 7)) == 0)
+					continue;
+				plot(px, scan, cx0, cy0, cx1, cy1, left + col + shear, top + row, argb);
+				if (bold)
+					plot(px, scan, cx0, cy0, cx1, cy1, left + col + shear + 1, top + row, argb);
+			}
+		}
+	}
+
+	public static void triangle(int[] px, int scan, int cx0, int cy0, int cx1, int cy1, int x1,
+	        int y1, int x2, int y2, int x3, int y3, int argb) {
+		int ymin = Math.min(y1, Math.min(y2, y3)), ymax = Math.max(y1, Math.max(y2, y3));
+		double[] span = new double[2];
+		for (int y = ymin; y <= ymax; y++) {
+			double yc = y + 0.5;
+			span[0] = Double.MAX_VALUE;
+			span[1] = -Double.MAX_VALUE;
+			cross(x1, y1, x2, y2, yc, span);
+			cross(x2, y2, x3, y3, yc, span);
+			cross(x3, y3, x1, y1, yc, span);
+			if (span[0] > span[1])
+				continue;
+			int x0 = (int)Math.ceil(span[0] - 0.5);
+			int xe = (int)Math.floor(span[1] - 0.5);
+			for (int x = x0; x <= xe; x++)
+				plot(px, scan, cx0, cy0, cx1, cy1, x, y, argb);
+		}
+	}
+
+	private static void cross(int ax, int ay, int bx, int by, double yc, double[] span) {
+		double lo = Math.min(ay, by), hi = Math.max(ay, by);
+		if (yc < lo || yc >= hi || by == ay)
+			return;
+		double x = ax + (yc - ay) * (bx - ax) / (by - ay);
+		if (x < span[0])
+			span[0] = x;
+		if (x > span[1])
+			span[1] = x;
+	}
+
+	private static boolean inEllipse(int ex, int ey, double a, double b, double ra, double rb) {
+		double dx = (ex + 0.5 - a) / ra, dy = (ey + 0.5 - b) / rb;
+		return dx * dx + dy * dy <= 1.0;
+	}
+
+	/* Whether the pixel centre (ex, ey) of the box lies in the arc that starts at startAngle
+	   degrees (3 o'clock, clockwise like the screen's y) and spans arcAngle degrees: from the
+	   start direction to the end direction (CLDC has no atan2). */
+	private static boolean inArc(int ex, int ey, double a, double b, int startAngle, int arcAngle) {
+		if (arcAngle >= 360 || arcAngle <= -360)
+			return true;
+		int span = arcAngle < 0 ? -arcAngle : arcAngle;
+		int start = arcAngle < 0 ? startAngle + arcAngle : startAngle;
+		double s0 = start * Math.PI / 180.0, s1 = (start + span) * Math.PI / 180.0;
+		double ax = Math.cos(s0), ay = Math.sin(s0), bx = Math.cos(s1), by = Math.sin(s1);
+		double vx = (ex + 0.5 - a) / a, vy = (ey + 0.5 - b) / b;
+		double crossAB = ax * vy - ay * vx, crossVB = vx * by - vy * bx, crossBV = bx * vy - by * vx;
+		if (span <= 180)
+			return crossAB >= 0 && crossVB >= 0;
+		return !(crossBV > 0 && -crossAB > 0);
+	}
+
+	public static void arc(int[] px, int scan, int cx0, int cy0, int cx1, int cy1, int x, int y,
+	        int w, int h, int start, int arc, boolean fill, int argb) {
+		double a = w / 2.0, b = h / 2.0;
+		for (int yy = 0; yy < h; yy++) {
+			for (int xx = 0; xx < w; xx++) {
+				if (!inEllipse(xx, yy, a, b, a, b))
+					continue;
+				if (!fill && a > 1 && b > 1 && inEllipse(xx, yy, a, b, a - 1, b - 1))
+					continue;
+				if (inArc(xx, yy, a, b, start, arc))
+					plot(px, scan, cx0, cy0, cx1, cy1, x + xx, y + yy, argb);
+			}
+		}
+	}
+
+	/* The host decodes PNGs with fw89.midp.Png's own Java path. */
+	public static int pngDecode(byte[] zdata, int zlen, int w, int h, int depth, int color,
+	        int interlace, int[] palette, byte[] trns, boolean hasTrans, int transColor, int[] px) {
+		return -1;
+	}
 }

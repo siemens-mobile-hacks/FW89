@@ -3,7 +3,8 @@ package javax.microedition.lcdui;
 
 /*
  * FW89's 2D graphics (doc/java.md): 24-bit colour with an alpha byte in an int[], the screen's
- * buffer or an Image's. Everything is drawn in Java; the hot loops write the array directly.
+ * buffer or an Image's. The clip and the anchors are worked out here; the pixel loops are
+ * natives (fw89.midp.Native, services/java/src/gfx.c).
  */
 public class Graphics {
 	public static final int HCENTER = 1;
@@ -187,36 +188,11 @@ public class Graphics {
 		px[y * scan + x] = argb;
 	}
 
-	/* A translucent source pixel over an opaque destination. */
-	private static int blend(int src, int dst) {
-		int a = src >>> 24;
-		int na = 255 - a;
-		int r = ((src >> 16 & 255) * a + (dst >> 16 & 255) * na) / 255;
-		int g = ((src >> 8 & 255) * a + (dst >> 8 & 255) * na) / 255;
-		int b = ((src & 255) * a + (dst & 255) * na) / 255;
-		return 0xff000000 | r << 16 | g << 8 | b;
-	}
-
 	public void drawLine(int x0, int y0, int x1, int y1) {
-		int dx = Math.abs(x1 - x0), sx = x0 < x1 ? 1 : -1;
-		int dy = -Math.abs(y1 - y0), sy = y0 < y1 ? 1 : -1;
-		int err = dx + dy;
-		int n = 0;
-		for (;;) {
-			if (stroke == SOLID || (n++ & 1) == 0)
-				plot(x0, y0);
-			if (x0 == x1 && y0 == y1)
-				break;
-			int e2 = 2 * err;
-			if (e2 >= dy) {
-				err += dy;
-				x0 += sx;
-			}
-			if (e2 <= dx) {
-				err += dx;
-				y0 += sy;
-			}
-		}
+		if (clipW <= 0 || clipH <= 0)
+			return;
+		fw89.midp.Native.line(px, scan, clipX, clipY, clipX + clipW, clipY + clipH, x0 + transX,
+		        y0 + transY, x1 + transX, y1 + transY, argb, stroke != SOLID);
 	}
 
 	public void fillRect(int x, int y, int width, int height) {
@@ -227,18 +203,7 @@ public class Graphics {
 			return;
 		if (tracker != null && xa == 0 && ya == 0)
 			tracker.covered(xb, yb);
-		int a = argb >>> 24;
-		if (a == 255) {
-			for (int yy = ya; yy < yb; yy++) {
-				int base = yy * scan;
-				for (int xx = xa; xx < xb; xx++)
-					px[base + xx] = argb;
-			}
-		} else {
-			for (int yy = ya; yy < yb; yy++)
-				for (int xx = xa; xx < xb; xx++)
-					px[yy * scan + xx] = blend(argb, px[yy * scan + xx]);
-		}
+		fw89.midp.Native.fill(px, scan, xa, ya, xb, yb, argb);
 	}
 
 	public void drawRect(int x, int y, int width, int height) {
@@ -254,57 +219,21 @@ public class Graphics {
 		}
 	}
 
-	/* The pixel centre (ex + 0.5, ey + 0.5) of the box (0, 0, 2a, 2b) within the ellipse of
-	   the radii ra, rb about the box's centre. */
-	private boolean inEllipse(int ex, int ey, double a, double b, double ra, double rb) {
-		double dx = (ex + 0.5 - a) / ra, dy = (ey + 0.5 - b) / rb;
-		return dx * dx + dy * dy <= 1.0;
-	}
-
-	/* Whether the pixel centre (ex, ey) of the box lies in the arc that starts at startAngle
-	   degrees (3 o'clock, clockwise like the screen's y) and spans arcAngle degrees. */
-	private boolean inArc(int ex, int ey, double a, double b, int startAngle, int arcAngle) {
-		if (arcAngle >= 360 || arcAngle <= -360)
-			return true;
-		/* The sweep is clockwise (CLDC has no atan2): from the start direction to the end
-		   direction, the pixel's direction is between them or not. */
-		int span = arcAngle < 0 ? -arcAngle : arcAngle;
-		int start = arcAngle < 0 ? startAngle + arcAngle : startAngle;
-		double s0 = start * Math.PI / 180.0, s1 = (start + span) * Math.PI / 180.0;
-		double ax = Math.cos(s0), ay = Math.sin(s0), bx = Math.cos(s1), by = Math.sin(s1);
-		double vx = (ex + 0.5 - a) / a, vy = (ey + 0.5 - b) / b;
-		double crossAB = ax * vy - ay * vx, crossVB = vx * by - vy * bx, crossBV = bx * vy - by * vx;
-		if (span <= 180)
-			return crossAB >= 0 && crossVB >= 0;
-		return !(crossBV > 0 && -crossAB > 0);
-	}
-
+	/* The pixels of the box whose centres lie in the ellipse and in the arc from startAngle
+	   degrees (3 o'clock, clockwise like the screen's y) over arcAngle degrees (the host's
+	   Native has the test in Java). drawArc keeps a one-pixel ring of the ellipse. */
 	public void drawArc(int x, int y, int width, int height, int startAngle, int arcAngle) {
-		if (width < 0 || height < 0 || arcAngle == 0)
+		if (width < 0 || height < 0 || arcAngle == 0 || clipW <= 0 || clipH <= 0)
 			return;
-		double a = width / 2.0, b = height / 2.0;
-		for (int yy = 0; yy < height; yy++) {
-			for (int xx = 0; xx < width; xx++) {
-				if (!inEllipse(xx, yy, a, b, a, b))
-					continue;
-				if (a > 1 && b > 1 && inEllipse(xx, yy, a, b, a - 1, b - 1))
-					continue;
-				if (inArc(xx, yy, a, b, startAngle, arcAngle))
-					plot(x + xx, y + yy);
-			}
-		}
+		fw89.midp.Native.arc(px, scan, clipX, clipY, clipX + clipW, clipY + clipH, x + transX,
+		        y + transY, width, height, startAngle, arcAngle, false, argb);
 	}
 
 	public void fillArc(int x, int y, int width, int height, int startAngle, int arcAngle) {
-		if (width < 0 || height < 0 || arcAngle == 0)
+		if (width < 0 || height < 0 || arcAngle == 0 || clipW <= 0 || clipH <= 0)
 			return;
-		double a = width / 2.0, b = height / 2.0;
-		for (int yy = 0; yy < height; yy++) {
-			for (int xx = 0; xx < width; xx++) {
-				if (inEllipse(xx, yy, a, b, a, b) && inArc(xx, yy, a, b, startAngle, arcAngle))
-					plot(x + xx, y + yy);
-			}
-		}
+		fw89.midp.Native.arc(px, scan, clipX, clipY, clipX + clipW, clipY + clipH, x + transX,
+		        y + transY, width, height, startAngle, arcAngle, true, argb);
 	}
 
 	public void drawRoundRect(int x, int y, int width, int height, int arcWidth, int arcHeight) {
@@ -335,36 +264,12 @@ public class Graphics {
 		fillArc(x, y + height - ah, aw, ah, 90, 90);
 	}
 
+	/* Scanline fill: for each row, the pixels whose centres lie between the edges. */
 	public void fillTriangle(int x1, int y1, int x2, int y2, int x3, int y3) {
-		/* Scanline fill: for each row, the span between the edges' intersections. */
-		int ymin = Math.min(y1, Math.min(y2, y3)), ymax = Math.max(y1, Math.max(y2, y3));
-		double[] span = new double[2];
-		for (int y = ymin; y <= ymax; y++) {
-			double yc = y + 0.5;
-			span[0] = Double.MAX_VALUE;
-			span[1] = -Double.MAX_VALUE;
-			cross(x1, y1, x2, y2, yc, span);
-			cross(x2, y2, x3, y3, yc, span);
-			cross(x3, y3, x1, y1, yc, span);
-			if (span[0] > span[1])
-				continue;
-			int x0 = (int)Math.ceil(span[0] - 0.5);
-			int xe = (int)Math.floor(span[1] - 0.5);
-			for (int x = x0; x <= xe; x++)
-				plot(x, y);
-		}
-	}
-
-	/* Widens the span where the row yc crosses the edge (a-b), if it does. */
-	private static void cross(int ax, int ay, int bx, int by, double yc, double[] span) {
-		double lo = Math.min(ay, by), hi = Math.max(ay, by);
-		if (yc < lo || yc >= hi || by == ay)
+		if (clipW <= 0 || clipH <= 0)
 			return;
-		double x = ax + (yc - ay) * (bx - ax) / (by - ay);
-		if (x < span[0])
-			span[0] = x;
-		if (x > span[1])
-			span[1] = x;
+		fw89.midp.Native.triangle(px, scan, clipX, clipY, clipX + clipW, clipY + clipH,
+		        x1 + transX, y1 + transY, x2 + transX, y2 + transY, x3 + transX, y3 + transY, argb);
 	}
 
 	/* --- Text ------------------------------------------------------------------------------- */
@@ -429,23 +334,9 @@ public class Graphics {
 			tracker.covered(xb, yb);
 		if (alpha && owner != null)
 			owner.alpha = true;
-		for (int y = ya; y < yb; y++) {
-			int sp = soffset + (y - dy - transY) * scanlength + (xa - dx - transX);
-			int base = y * scan;
-			if (!alpha) {
-				for (int x = xa; x < xb; x++, sp++)
-					px[base + x] = 0xff000000 | src[sp];
-			} else {
-				for (int x = xa; x < xb; x++, sp++) {
-					int p = src[sp];
-					int a = p >>> 24;
-					if (a == 255)
-						px[base + x] = p;
-					else if (a != 0)
-						px[base + x] = blend(p, px[base + x]);
-				}
-			}
-		}
+		int sp = soffset + (ya - dy - transY) * scanlength + (xa - dx - transX);
+		if (!fw89.midp.Native.blit(px, scan, xa, ya, xb, yb, src, sp, 1, scanlength, alpha))
+			throw new ArrayIndexOutOfBoundsException();
 	}
 
 	private int anchorX(int x, int w, int anchor) {
@@ -519,24 +410,9 @@ public class Graphics {
 				base = (height - 1) * sw + width - 1; du = -sw; dv = -1; break;
 		}
 		base += y_src * sw + x_src;
-		int[] s = src.px;
-		for (int yy = ya; yy < yb; yy++) {
-			int v = yy - y - transY;
-			int sp = base + (xa - x - transX) * du + v * dv;
-			int row = yy * scan;
-			for (int xx = xa; xx < xb; xx++, sp += du) {
-				int p = s[sp];
-				if (!src.alpha) {
-					px[row + xx] = 0xff000000 | p;
-					continue;
-				}
-				int a = p >>> 24;
-				if (a == 255)
-					px[row + xx] = p;
-				else if (a != 0)
-					px[row + xx] = blend(p, px[row + xx]);
-			}
-		}
+		int sp = base + (xa - x - transX) * du + (ya - y - transY) * dv;
+		if (!fw89.midp.Native.blit(px, scan, xa, ya, xb, yb, src.px, sp, du, dv, src.alpha))
+			throw new ArrayIndexOutOfBoundsException();
 	}
 
 	public void drawRGB(int[] rgbData, int offset, int scanlength, int x, int y, int width,

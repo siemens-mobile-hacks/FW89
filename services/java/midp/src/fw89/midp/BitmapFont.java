@@ -16,7 +16,9 @@ import java.io.InputStream;
  */
 public final class BitmapFont {
 	public final int size, ascent, first, count;
-	private byte[] table, pool;
+	private byte[] table;
+	/* The glyphs' rows (offset() gives where each starts), for the native drawing. */
+	public byte[] pool;
 
 	private BitmapFont(byte[] data) throws IOException {
 		DataInputStream in = new DataInputStream(new ByteArrayInputStream(data));
@@ -83,7 +85,7 @@ public final class BitmapFont {
 		return table[g * 8 + 4];
 	}
 
-	private int offset(int g) {
+	public int offset(int g) {
 		return (table[g * 8 + 6] & 255) << 8 | table[g * 8 + 7] & 255;
 	}
 

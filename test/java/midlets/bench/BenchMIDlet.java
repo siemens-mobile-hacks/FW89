@@ -169,6 +169,7 @@ public class BenchMIDlet extends MIDlet implements Runnable {
 		report("png", t);
 
 		System.out.println(scene(tile, ring, rgbImage, rgb));
+		System.out.println(pngCheck());
 
 		screen.off = off;
 		t = System.currentTimeMillis();
@@ -185,26 +186,32 @@ public class BenchMIDlet extends MIDlet implements Runnable {
 	}
 
 	/* Every drawing primitive once, with a clip and a translation, into a fixed image: the hash
-	   of its pixels must not change when the drawing code does ("Bench: scene HASH"). */
-	private static String scene(Image tile, Image ring, Image rgbImage, int[] rgb) {
+	   of its pixels must not change when the drawing code does ("Bench: scene HASH", then the
+	   hash after each group of primitives, to find the one that changed). */
+	static String scene(Image tile, Image ring, Image rgbImage, int[] rgb) {
 		Image img = Image.createImage(120, 100);
 		Graphics g = img.getGraphics();
+		StringBuffer steps = new StringBuffer();
 		g.setColor(0x336699);
 		g.fillRect(-5, -5, 200, 200);
 		g.translate(3, 2);
 		g.setClip(2, 1, 110, 92);
 		g.drawImage(tile, -20, -10, Graphics.TOP | Graphics.LEFT);
 		g.drawImage(tile, 100, 90, Graphics.BOTTOM | Graphics.RIGHT);
+		step(img, steps);
 		for (int t = 0; t < 8; t++)
 			g.drawRegion(tile, 3 + t, 5, 21, 13, t, 10 + t * 12, 60 - t * 3,
 			        Graphics.TOP | Graphics.LEFT);
+		step(img, steps);
 		g.drawImage(ring, 40, 40, Graphics.VCENTER | Graphics.HCENTER);
 		g.drawImage(ring, 105, -6, Graphics.TOP | Graphics.LEFT);
 		for (int t = 0; t < 8; t++)
 			g.drawRegion(ring, 1, 2, 13, 11, t, 4 + t * 13, 80, Graphics.TOP | Graphics.LEFT);
+		step(img, steps);
 		g.drawImage(rgbImage, 70, 20, Graphics.TOP | Graphics.LEFT);
 		g.drawRGB(rgb, 3, 32, 50, 50, 20, 10, true);
 		g.drawRGB(rgb, 0, 32, -4, 70, 25, 12, false);
+		step(img, steps);
 		g.setColor(0xff00ff);
 		g.drawLine(0, 0, 119, 99);
 		g.drawLine(119, 3, -10, 40);
@@ -213,14 +220,18 @@ public class BenchMIDlet extends MIDlet implements Runnable {
 		g.drawLine(5, 70, 115, 72);
 		g.drawRect(8, 8, 30, 20);
 		g.setStrokeStyle(Graphics.SOLID);
+		step(img, steps);
 		g.setColor(0x10e020);
 		g.fillTriangle(60, 5, 110, 30, 75, 95);
 		g.fillTriangle(-10, 50, 20, 20, 0, 99);
+		step(img, steps);
 		g.setColor(0xe0e020);
 		g.fillArc(20, 20, 40, 30, 30, 200);
 		g.drawArc(60, 50, 33, 25, -45, 270);
+		step(img, steps);
 		g.fillRoundRect(70, 70, 40, 20, 10, 8);
 		g.drawRoundRect(5, 30, 30, 25, 12, 12);
+		step(img, steps);
 		g.setGrayScale(200);
 		g.drawString("Scene 42", 2, 2, Graphics.TOP | Graphics.LEFT);
 		g.setFont(Font.getFont(Font.FACE_SYSTEM, Font.STYLE_BOLD | Font.STYLE_ITALIC, Font.SIZE_LARGE));
@@ -228,12 +239,105 @@ public class BenchMIDlet extends MIDlet implements Runnable {
 		g.drawString("Bold", 110, 90, Graphics.BOTTOM | Graphics.RIGHT);
 		g.setFont(Font.getFont(Font.FACE_SYSTEM, Font.STYLE_UNDERLINED, Font.SIZE_SMALL));
 		g.drawString("under", 60, 50, Graphics.BASELINE | Graphics.HCENTER);
+		int h = step(img, steps);
+		return new StringBuffer("Bench: scene ").append(Integer.toHexString(h)).append(" (")
+		        .append(steps.toString()).append(')').toString();
+	}
+
+	/* The PNG decoder's cases that once went wrong (test/host/java/MidpTest.java has the same):
+	   opaque white without tRNS, a tRNS colour, 16-bit samples. "Bench: png-check ok", or the
+	   first case that failed. */
+	static String pngCheck() {
+		try {
+			int[] p = pngPixels(2, 1, 8, 2, new byte[] {0, -1, -1, -1, 0, 0, 0}, null);
+			if (p[0] != 0xffffffff || p[1] != 0xff000000 || p[2] != 0)
+				return "Bench: png-check FAIL rgb white";
+			p = pngPixels(2, 1, 8, 2, new byte[] {0, -1, -1, -1, 0, 0, 0}, new byte[6]);
+			if (p[0] != 0xffffffff || p[1] != 0 || p[2] != 1)
+				return "Bench: png-check FAIL rgb trns";
+			p = pngPixels(1, 1, 8, 0, new byte[] {0, -1}, null);
+			if (p[0] != 0xffffffff || p[1] != 0)
+				return "Bench: png-check FAIL grey white";
+			p = pngPixels(1, 1, 16, 2, new byte[] {0, 0x12, 0x34, (byte)0xab, (byte)0xcd, -1, 0}, null);
+			if (p[0] != 0xff12abff)
+				return "Bench: png-check FAIL rgb 16-bit";
+			p = pngPixels(1, 1, 16, 0, new byte[] {0, (byte)0x80, 0}, null);
+			if (p[0] != 0xff808080)
+				return "Bench: png-check FAIL grey 16-bit";
+		} catch (Exception e) {
+			return "Bench: png-check FAIL exception";
+		}
+		return "Bench: png-check ok";
+	}
+
+	/* A PNG of the raw rows (each with its filter byte) in one stored deflate block, decoded:
+	   its pixels, then 1 when the image counts as having transparency. */
+	private static int[] pngPixels(int w, int h, int depth, int color, byte[] raw, byte[] trns)
+	        throws Exception {
+		java.io.ByteArrayOutputStream png = new java.io.ByteArrayOutputStream();
+		png.write(new byte[] {(byte)0x89, 'P', 'N', 'G', 13, 10, 26, 10});
+		chunk(png, 0x49484452, new byte[] {0, 0, 0, (byte)w, 0, 0, 0, (byte)h, (byte)depth,
+		        (byte)color, 0, 0, 0});
+		if (trns != null)
+			chunk(png, 0x74524e53, trns);
+		byte[] z = new byte[2 + 5 + raw.length + 4];
+		z[0] = 0x78;
+		z[1] = 0x01;
+		z[2] = 1;
+		z[3] = (byte)raw.length;
+		z[5] = (byte)~raw.length;
+		z[6] = (byte)0xff;
+		System.arraycopy(raw, 0, z, 7, raw.length);
+		chunk(png, 0x49444154, z);
+		chunk(png, 0x49454e44, new byte[0]);
+		byte[] data = png.toByteArray();
+		Image img = Image.createImage(data, 0, data.length);
+		int[] out = new int[w * h + 1];
+		img.getRGB(out, 0, w, 0, 0, w, h);
+		out[w * h] = isAlpha(img) ? 1 : 0;
+		return out;
+	}
+
+	/* Whether drawing the image over white lets the white through somewhere. */
+	private static boolean isAlpha(Image img) {
+		Image over = Image.createImage(img.getWidth(), img.getHeight());
+		over.getGraphics().drawImage(img, 0, 0, Graphics.TOP | Graphics.LEFT);
+		int n = img.getWidth() * img.getHeight();
+		int[] a = new int[n], b = new int[n];
+		img.getRGB(a, 0, img.getWidth(), 0, 0, img.getWidth(), img.getHeight());
+		over.getRGB(b, 0, img.getWidth(), 0, 0, img.getWidth(), img.getHeight());
+		for (int i = 0; i < n; i++)
+			if ((a[i] | 0xff000000) != b[i])
+				return true;
+		return false;
+	}
+
+	/* A PNG chunk; its CRC is left 0 (the decoder doesn't check it). */
+	private static void chunk(java.io.ByteArrayOutputStream out, int type, byte[] body) {
+		int n = body.length;
+		out.write(n >>> 24);
+		out.write(n >>> 16);
+		out.write(n >>> 8);
+		out.write(n);
+		out.write(type >>> 24);
+		out.write(type >>> 16);
+		out.write(type >>> 8);
+		out.write(type);
+		out.write(body, 0, n);
+		for (int i = 0; i < 4; i++)
+			out.write(0);
+	}
+
+	private static int step(Image img, StringBuffer steps) {
 		int[] out = new int[120 * 100];
 		img.getRGB(out, 0, 120, 0, 0, 120, 100);
 		int h = 0x811c9dc5;
 		for (int i = 0; i < out.length; i++)
 			h = (h ^ out[i]) * 0x01000193;
-		return new StringBuffer("Bench: scene ").append(Integer.toHexString(h)).toString();
+		if (steps.length() > 0)
+			steps.append(' ');
+		steps.append(Integer.toHexString(h));
+		return h;
 	}
 
 	private Image load(String name) throws Exception {

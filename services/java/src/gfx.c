@@ -1,0 +1,319 @@
+/* SPDX-License-Identifier: MIT */
+#include "gfx.h"
+
+#include <float.h>
+#include <math.h>
+
+static inline uint32_t blend(uint32_t src, uint32_t dst) {
+	uint32_t a = src >> 24, na = 255 - a;
+	uint32_t r = ((src >> 16 & 255) * a + (dst >> 16 & 255) * na) / 255;
+	uint32_t g = ((src >> 8 & 255) * a + (dst >> 8 & 255) * na) / 255;
+	uint32_t b = ((src & 255) * a + (dst & 255) * na) / 255;
+	return 0xff000000u | r << 16 | g << 8 | b;
+}
+
+void gfx_fill(int32_t *px, int scan, int x0, int y0, int x1, int y1, uint32_t argb) {
+	int n = x1 - x0;
+	if (n <= 0 || y1 <= y0)
+		return;
+	if (argb >> 24 == 255) {
+		for (int y = y0; y < y1; y++) {
+			uint32_t *d = (uint32_t *)px + (size_t)y * scan + x0;
+			int i = n;
+			for (; i >= 4; i -= 4, d += 4) {
+				d[0] = argb;
+				d[1] = argb;
+				d[2] = argb;
+				d[3] = argb;
+			}
+			while (i-- > 0)
+				*d++ = argb;
+		}
+		return;
+	}
+	for (int y = y0; y < y1; y++) {
+		uint32_t *d = (uint32_t *)px + (size_t)y * scan + x0;
+		for (int i = 0; i < n; i++)
+			d[i] = blend(argb, d[i]);
+	}
+}
+
+bool gfx_blit_inside(int x0, int y0, int x1, int y1, int sp, int du, int dv, int len) {
+	if (x1 <= x0 || y1 <= y0)
+		return true;
+	int64_t ex = (int64_t)(x1 - 1 - x0) * du, ey = (int64_t)(y1 - 1 - y0) * dv;
+	int64_t lo = sp + (ex < 0 ? ex : 0) + (ey < 0 ? ey : 0);
+	int64_t hi = sp + (ex > 0 ? ex : 0) + (ey > 0 ? ey : 0);
+	return lo >= 0 && hi < len;
+}
+
+void gfx_blit(int32_t *dst, int scan, int x0, int y0, int x1, int y1, const int32_t *src,
+        int sp, int du, int dv, bool alpha) {
+	int n = x1 - x0;
+	if (n <= 0)
+		return;
+	for (int y = y0; y < y1; y++, sp += dv) {
+		uint32_t *d = (uint32_t *)dst + (size_t)y * scan + x0;
+		const uint32_t *s = (const uint32_t *)src + sp;
+		if (!alpha) {
+			if (du == 1) {
+				for (int i = 0; i < n; i++)
+					d[i] = 0xff000000u | s[i];
+			} else {
+				for (int i = 0; i < n; i++, s += du)
+					d[i] = 0xff000000u | *s;
+			}
+			continue;
+		}
+		for (int i = 0; i < n; i++, s += du) {
+			uint32_t p = *s, a = p >> 24;
+			if (a == 255)
+				d[i] = p;
+			else if (a != 0)
+				d[i] = blend(p, d[i]);
+		}
+	}
+}
+
+static inline void plot(int32_t *px, int scan, const struct gfx_clip *c, int x, int y,
+        uint32_t argb) {
+	if (x < c->x0 || y < c->y0 || x >= c->x1 || y >= c->y1)
+		return;
+	px[(size_t)y * scan + x] = (int32_t)argb;
+}
+
+static inline int iabs(int v) {
+	return v < 0 ? -v : v;
+}
+
+void gfx_line(int32_t *px, int scan, const struct gfx_clip *clip, int x0, int y0, int x1, int y1,
+        uint32_t argb, bool dotted) {
+	int dx = iabs(x1 - x0), sx = x0 < x1 ? 1 : -1;
+	int dy = -iabs(y1 - y0), sy = y0 < y1 ? 1 : -1;
+	int err = dx + dy;
+	int n = 0;
+	for (;;) {
+		if (!dotted || (n++ & 1) == 0)
+			plot(px, scan, clip, x0, y0, argb);
+		if (x0 == x1 && y0 == y1)
+			break;
+		int e2 = 2 * err;
+		if (e2 >= dy) {
+			err += dy;
+			x0 += sx;
+		}
+		if (e2 <= dx) {
+			err += dx;
+			y0 += sy;
+		}
+	}
+}
+
+void gfx_glyph(int32_t *px, int scan, const struct gfx_clip *clip, const uint8_t *rows, int w,
+        int h, int left, int top, bool italic, bool bold, uint32_t argb) {
+	int rb = (w + 7) >> 3;
+	for (int row = 0; row < h; row++, rows += rb) {
+		int shear = italic ? (h - 1 - row) * 2 / (h > 1 ? h - 1 : 1) : 0;
+		int y = top + row;
+		if (y < clip->y0 || y >= clip->y1)
+			continue;
+		for (int col = 0; col < w; col++) {
+			if (!(rows[col >> 3] & 0x80 >> (col & 7)))
+				continue;
+			plot(px, scan, clip, left + col + shear, y, argb);
+			if (bold)
+				plot(px, scan, clip, left + col + shear + 1, y, argb);
+		}
+	}
+}
+
+/* Widens the span where the row yc crosses the edge (a-b), if it does. */
+static void cross(int ax, int ay, int bx, int by, double yc, double span[2]) {
+	double lo = ay < by ? ay : by, hi = ay > by ? ay : by;
+	if (yc < lo || yc >= hi || by == ay)
+		return;
+	double x = (double)ax + (yc - ay) * (double)(bx - ax) / (double)(by - ay);
+	if (x < span[0])
+		span[0] = x;
+	if (x > span[1])
+		span[1] = x;
+}
+
+void gfx_triangle(int32_t *px, int scan, const struct gfx_clip *clip, int x1, int y1, int x2,
+        int y2, int x3, int y3, uint32_t argb) {
+	int ymin = y1 < y2 ? y1 : y2, ymax = y1 > y2 ? y1 : y2;
+	ymin = y3 < ymin ? y3 : ymin;
+	ymax = y3 > ymax ? y3 : ymax;
+	/* Rows and columns outside the clip draw nothing, so they are not visited. */
+	if (ymin < clip->y0)
+		ymin = clip->y0;
+	if (ymax > clip->y1 - 1)
+		ymax = clip->y1 - 1;
+	for (int y = ymin; y <= ymax; y++) {
+		double yc = y + 0.5;
+		double span[2] = {DBL_MAX, -DBL_MAX};
+		cross(x1, y1, x2, y2, yc, span);
+		cross(x2, y2, x3, y3, yc, span);
+		cross(x3, y3, x1, y1, yc, span);
+		if (span[0] > span[1])
+			continue;
+		double lo = ceil(span[0] - 0.5), hi = floor(span[1] - 0.5);
+		if (lo < clip->x0)
+			lo = clip->x0;
+		if (hi > clip->x1 - 1)
+			hi = clip->x1 - 1;
+		if (lo > hi)
+			continue;
+		uint32_t *d = (uint32_t *)px + (size_t)y * scan;
+		for (int x = (int)lo; x <= (int)hi; x++)
+			d[x] = argb;
+	}
+}
+
+static inline bool in_ellipse(int ex, int ey, double a, double b, double ra, double rb) {
+	double dx = (ex + 0.5 - a) / ra, dy = (ey + 0.5 - b) / rb;
+	return dx * dx + dy * dy <= 1.0;
+}
+
+void gfx_arc(int32_t *px, int scan, const struct gfx_clip *clip, int x, int y, int w, int h,
+        int start, int arc, bool fill, uint32_t argb) {
+	double a = w / 2.0, b = h / 2.0;
+	bool all = arc >= 360 || arc <= -360;
+	int span = arc < 0 ? -arc : arc;
+	int first = arc < 0 ? start + arc : start;
+	double s0 = first * M_PI / 180.0, s1 = (first + span) * M_PI / 180.0;
+	double ax = cos(s0), ay = sin(s0), bx = cos(s1), by = sin(s1);
+	int64_t xa = clip->x0 - (int64_t)x, xb = clip->x1 - (int64_t)x;
+	int64_t ya = clip->y0 - (int64_t)y, yb = clip->y1 - (int64_t)y;
+	int xx0 = xa > 0 ? (int)xa : 0, xx1 = xb < w ? (int)xb : w;
+	int yy0 = ya > 0 ? (int)ya : 0, yy1 = yb < h ? (int)yb : h;
+	for (int yy = yy0; yy < yy1; yy++) {
+		uint32_t *d = (uint32_t *)px + (size_t)(y + yy) * scan + x;
+		for (int xx = xx0; xx < xx1; xx++) {
+			if (!in_ellipse(xx, yy, a, b, a, b))
+				continue;
+			if (!fill && a > 1 && b > 1 && in_ellipse(xx, yy, a, b, a - 1, b - 1))
+				continue;
+			if (!all) {
+				double vx = (xx + 0.5 - a) / a, vy = (yy + 0.5 - b) / b;
+				double cab = ax * vy - ay * vx;
+				bool in;
+				if (span <= 180)
+					in = cab >= 0 && vx * by - vy * bx >= 0;
+				else
+					in = !(bx * vy - by * vx > 0 && -cab > 0);
+				if (!in)
+					continue;
+			}
+			d[xx] = argb;
+		}
+	}
+}
+
+/* The value of sample i of a row (the high byte of a 16-bit one). */
+static inline int sample(const uint8_t *row, int i, int depth) {
+	if (depth == 8)
+		return row[i];
+	if (depth == 16)
+		return row[i * 2];
+	int per = 8 / depth, mask = (1 << depth) - 1;
+	int shift = 8 - depth * (i % per + 1);
+	return row[i / per] >> shift & mask;
+}
+
+/* A sample as 0..255 (16-bit ones are already their high byte). */
+static inline int level(int v, int depth) {
+	return depth < 8 ? v * 255 / ((1 << depth) - 1) : v;
+}
+
+static inline int paeth(int a, int b, int c) {
+	int pa = iabs(b - c), pb = iabs(a - c), pc = iabs(a + b - 2 * c);
+	return pa <= pb && pa <= pc ? a : pb <= pc ? b : c;
+}
+
+int gfx_png_pass(uint8_t *data, size_t len, size_t *pos, int32_t *px, int w, int h,
+        int row_width, int x0, int y0, int dx, int dy, int depth, int color,
+        const int32_t *palette, int npal, const uint8_t *trns, int ntrns, bool has_trans,
+        int32_t trans_color) {
+	int channels = color == 0 ? 1 : color == 2 ? 3 : color == 3 ? 1 : color == 4 ? 2 : 4;
+	size_t row_bytes = ((size_t)row_width * channels * depth + 7) >> 3;
+	int bpp = channels * depth >> 3;
+	int alpha = 0;
+	const uint8_t *prev = NULL;
+	if (bpp < 1)
+		bpp = 1;
+	for (int y = y0; y < h; y += dy) {
+		if (*pos + 1 + row_bytes > len)
+			return -1;
+		uint8_t filter = data[*pos];
+		/* The rows are unfiltered in place: each row's raw bytes are needed only once. */
+		uint8_t *cur = data + *pos + 1;
+		*pos += 1 + row_bytes;
+		switch (filter) {
+			case 1:
+				for (size_t i = bpp; i < row_bytes; i++)
+					cur[i] += cur[i - bpp];
+				break;
+			case 2:
+				if (prev)
+					for (size_t i = 0; i < row_bytes; i++)
+						cur[i] += prev[i];
+				break;
+			case 3:
+				for (size_t i = 0; i < row_bytes; i++) {
+					int left = i >= (size_t)bpp ? cur[i - bpp] : 0;
+					cur[i] += (left + (prev ? prev[i] : 0)) >> 1;
+				}
+				break;
+			case 4:
+				for (size_t i = 0; i < row_bytes; i++) {
+					int a = i >= (size_t)bpp ? cur[i - bpp] : 0, b = prev ? prev[i] : 0;
+					int c = i >= (size_t)bpp && prev ? prev[i - bpp] : 0;
+					cur[i] += paeth(a, b, c);
+				}
+				break;
+			default:
+				break;
+		}
+		int32_t *out = px + (size_t)y * w;
+		for (int i = 0, x = x0; x < w; i++, x += dx) {
+			uint32_t p;
+			int s = i * channels;
+			if (color == 3) {
+				int idx = sample(cur, s, depth);
+				uint32_t a = trns && idx < ntrns ? trns[idx] : 255;
+				p = palette && idx < npal ? (uint32_t)palette[idx] : 0xff000000u;
+				p = a << 24 | (p & 0xffffff);
+				if (a != 255)
+					alpha = 1;
+			} else if (color == 0) {
+				uint32_t g = level(sample(cur, s, depth), depth);
+				p = 0xff000000u | g << 16 | g << 8 | g;
+				if (has_trans && (int32_t)p == trans_color) {
+					p = 0;
+					alpha = 1;
+				}
+			} else if (color == 2) {
+				p = 0xff000000u | sample(cur, s, depth) << 16 | sample(cur, s + 1, depth) << 8 |
+				    sample(cur, s + 2, depth);
+				if (has_trans && (int32_t)p == trans_color) {
+					p = 0;
+					alpha = 1;
+				}
+			} else if (color == 4) {
+				uint32_t g = sample(cur, s, depth), a = sample(cur, s + 1, depth);
+				p = a << 24 | g << 16 | g << 8 | g;
+				if (a != 255)
+					alpha = 1;
+			} else {
+				p = (uint32_t)sample(cur, s, depth) << 16 | sample(cur, s + 1, depth) << 8 |
+				    sample(cur, s + 2, depth) | (uint32_t)sample(cur, s + 3, depth) << 24;
+				if (p >> 24 != 255)
+					alpha = 1;
+			}
+			out[x] = (int32_t)p;
+		}
+		prev = cur;
+	}
+	return alpha;
+}

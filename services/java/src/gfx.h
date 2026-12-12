@@ -1,0 +1,59 @@
+/* SPDX-License-Identifier: MIT */
+/*
+ * The MIDP drawing loops in C (doc/java.md, "Speed"): the pixels are 0xAARRGGBB ints, a
+ * Graphics' or an Image's array. Each function does exactly what the Java code it replaces did
+ * (fw89.midp.Native's host twin keeps that code), pixel for pixel, with Java's int arithmetic
+ * (the file builds with -fwrapv). Rectangles are half open, in device coordinates, already
+ * cut to the clip unless a clip is passed.
+ */
+#ifndef FW89_JAVA_GFX_H
+#define FW89_JAVA_GFX_H
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+struct gfx_clip {
+	int x0, y0, x1, y1;
+};
+
+/* The colour over [x0, x1) x [y0, y1): stored when opaque, blended otherwise. */
+void gfx_fill(int32_t *px, int scan, int x0, int y0, int x1, int y1, uint32_t argb);
+
+/* Destination (x, y) of [x0, x1) x [y0, y1) takes src[sp + (x - x0) * du + (y - y0) * dv]:
+   opaque (alpha false: the source's alpha byte is replaced by 0xff) or with its alpha
+   (transparent skipped, translucent blended). The caller has checked the indices. */
+void gfx_blit(int32_t *dst, int scan, int x0, int y0, int x1, int y1, const int32_t *src,
+        int sp, int du, int dv, bool alpha);
+
+/* Whether every source index of gfx_blit's rectangle lies in [0, len). */
+bool gfx_blit_inside(int x0, int y0, int x1, int y1, int sp, int du, int dv, int len);
+
+/* Graphics.drawLine: Bresenham from (x0, y0) to (x1, y1), every other pixel when dotted. */
+void gfx_line(int32_t *px, int scan, const struct gfx_clip *clip, int x0, int y0, int x1, int y1,
+        uint32_t argb, bool dotted);
+
+/* Font.draw's glyph: h rows of (w + 7) / 8 bytes from rows, top bit first, with its top left at
+   (left, top); italic shears it, bold draws every pixel twice. */
+void gfx_glyph(int32_t *px, int scan, const struct gfx_clip *clip, const uint8_t *rows, int w,
+        int h, int left, int top, bool italic, bool bold, uint32_t argb);
+
+/* Graphics.fillTriangle: the pixels whose centres lie in the triangle's span on each row. */
+void gfx_triangle(int32_t *px, int scan, const struct gfx_clip *clip, int x1, int y1, int x2,
+        int y2, int x3, int y3, uint32_t argb);
+
+/* Graphics.fillArc (fill) and drawArc of the box (x, y, w, h). */
+void gfx_arc(int32_t *px, int scan, const struct gfx_clip *clip, int x, int y, int w, int h,
+        int start, int arc, bool fill, uint32_t argb);
+
+/* The scanlines of one PNG pass (fw89.midp.Png.scanlines): rows of inflated data (filter
+   byte, then the row) from data[*pos], unfiltered in place, placed at (x0 + i * dx,
+   y0 + j * dy). palette has npal ARGB entries, trns ntrns alpha bytes; with has_trans, pixels
+   of trans_color become transparent. Returns -1 when the data ends early, else 1 when a pixel
+   is not opaque, 0 when none was. */
+int gfx_png_pass(uint8_t *data, size_t len, size_t *pos, int32_t *px, int w, int h,
+        int row_width, int x0, int y0, int dx, int dy, int depth, int color,
+        const int32_t *palette, int npal, const uint8_t *trns, int ntrns, bool has_trans,
+        int32_t trans_color);
+
+#endif
