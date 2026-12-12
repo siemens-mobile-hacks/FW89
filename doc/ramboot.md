@@ -132,6 +132,13 @@ Cost: nothing more when the image is good (one table CRC, as before). A damaged 
 more pass over the pages for the map (about as long as the check itself) and about 1 s of console
 output for 128 lines at 115200 baud.
 
+The check runs from the image it checks. So that damage elsewhere can't stop the report, the
+linker script puts `hal_boot_early()`, the check and everything they call (the console, the
+watchdog, the clock and timer readers, `hal_irq_save()`, `memset`, libgcc's division) first,
+right after the header: on the EL71 they end before +0x2A80. `test/emu/imgcheck_test.py` checks
+that from the ELF. (Before 2026-12-12 they lay wherever the link put them, and with the
+card-boot patch's 64 KiB holes the report could hang after its first line.)
+
 **Reading a report** on the PC, with the image the phone loaded:
 
 ```sh
