@@ -19,7 +19,8 @@ writes goes to tmp/java-corpus/ (git ignores tmp/).
       runs each jar of LIST (a file of paths) on build/<board>-debug, which must be built first
       (tools/fw89.py build --board B --debug): the run packs that image into the flash
       (tmp/java-corpus/flash-B.bin, or FILE) unless --no-build reuses one. The jars of a batch
-      are on the memory card, the emulator is restarted for each batch and after a run that is
+      are on the memory card (on a phone without a card slot, the S68: on /data, in a flash
+      packed for the batch), the emulator is restarted for each batch and after a run that is
       stuck.
       Each jar is opened from the card, screenshots at 3, 3.7, 10 and 20 s with keys pressed in
       between, then the switcher closes it. The results go to OUT/results.csv, one sheet of
@@ -420,6 +421,7 @@ def cmd_missing(a):
 ANSI = re.compile(r'\x1b\[[0-9;]*m')
 THROWN = re.compile(r'((?:java|javax|com|fw89)\.[\w.$]*(?:Exception|Error))(?::\s*(\S.*))?')
 CRASH = re.compile(r'Assertion|arm_(?:syscall|prefetch|data)?abort|up_assert|PANIC|Syscall from')
+NO_CARD = ('s68',)
 CATEGORIES = ('draws+responds', 'draws+animates', 'draws only', 'black', 'exception', 'stuck',
               'out of memory', 'vm fatal', 'phone crash', 'bad jar')
 
@@ -443,8 +445,9 @@ class Phone:
         return r.returncode == 0
 
     def start(self):
+        card = ['--sdcard', self.card] if self.card else []
         self.emu('start', self.name, '--device', f'siemens-{self.board}', '--flash', self.flash,
-                 '--serial', '--sdcard', self.card)
+                 '--serial', *card)
         ok = self.emu('serial', self.name, '--expect', 'input: END released', '--timeout', '150')
         time.sleep(3)
         self.emu('serial', self.name, '--send', r'fw89 test-cfg hold=1 noanim=1\n',
@@ -628,6 +631,7 @@ def cmd_run(a):
         w.writeheader()
     todo = [p for p in paths if p not in done]
     name = a.name or f'jc-{a.board}'
+    on_data = a.board in NO_CARD
     batch_no = 0
     while todo:
         batch, todo = todo[:a.batch], todo[a.batch:]
@@ -643,7 +647,15 @@ def cmd_run(a):
             jad = Path(p).with_suffix('.jad')
             if jad.exists():
                 shutil.copyfile(jad, card / 'j' / f'{sha[:12]}.jad')
-        ph = Phone(name, a.board, flash, card)
+        run_flash, root = flash, '/card'
+        if on_data:
+            # No card slot: the batch goes onto /data, in a flash of its own.
+            run_flash, root = out / f'flash-{name}.bin', '/data'
+            if subprocess.run([PY, 'tools/fw89.py', 'flash', '--board', a.board, '--debug',
+                               '--no-samples', '--data-dir', card, '--out', run_flash],
+                              cwd=ROOT, capture_output=True).returncode != 0:
+                sys.exit('java_corpus: the flash with the batch on /data failed')
+        ph = Phone(name, a.board, run_flash, None if on_data else card)
         shots_dir = out / 'shots'
         shots_dir.mkdir(exist_ok=True)
         rows = []
@@ -651,7 +663,7 @@ def cmd_run(a):
         restart = []
         for i, p in enumerate(batch):
             t = time.monotonic()
-            cat, detail, taken = run_jar(ph, f'/card/j/{tags[p]}.jar', shots_dir, tags[p])
+            cat, detail, taken = run_jar(ph, f'{root}/j/{tags[p]}.jar', shots_dir, tags[p])
             secs = round(time.monotonic() - t)
             jname = Path(p).stem
             print(f'{name}: {jname[:40]:40} {cat:15} {detail[:100]}', flush=True)
