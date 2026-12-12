@@ -24,6 +24,10 @@
  *   telephony: wrote /data/telephony/<app>.cfg
  *   telephony: imei unknown (<why>), using the test IMEI 358900000000890
  *   telephony: imei of <path> <updated|not updated> <0|-errno>   (a config with the test IMEI)
+ *   telephony: transmit <on|off> | transmit refused (<why>, block <id>, <-errno>)   (at start)
+ *   telephony: location updating of <path> <on|off> <0|-errno>   (the line turned over)
+ *   telephony: transmit setting <on|off> <0|-errno> (from the next start) | transmit setting
+ *              refused (<why>, block <id>, <-errno>)   (fw89 radio tx on|off)
  *   telephony: summary <1|5|30> heap used=<bytes> free=<bytes> largest=<bytes> pm=<n> fbsb=<n>
  *              ccch_mode=<n> dm_est=<n> data_ind=<n> [stack=<bytes>/<bytes>, release, at 30]
  *   the report (fw89 telephony report [SECONDS|off]), ending with its l1ctl line:
@@ -84,15 +88,16 @@ static const char *config_path = CONFIG;
  * layer 1 (the emulator's virtual card, or the phone's own), any network, every band but GSM 850
  * (the app's defaults, common/support.c), and a location update wherever a cell lets it. The
  * IMEI is the phone's own, from its flash's OTP (platform/imei.h, doc/hw/imei.md), or the test
- * one when that is unknown. "no location-updating" keeps the stack to receiving.
+ * one when that is unknown. "no location-updating" keeps the stack to receiving: the line follows
+ * whether this session may transmit (transmit_decide()) at every start.
  *
  * The GPRS side: a PDP context for the internet APN on the stack's TUN device, attached once the
  * SIM is read.
  *
- * Layer 1 receives only in RAM-boot images (GSM_L1_RECEIVE_ONLY): no location update and no PDP
- * context, so the stack finds the cell, reads its system information and the SIM, and asks for
- * no channel. /data is the phone's own FFS there, changed in RAM only, so the file is written at
- * every start. */
+ * Layer 1 receives only in RAM-boot images (GSM_L1_RECEIVE_ONLY) unless the owner allowed
+ * transmitting (telephony_transmit_user()): no location update and no PDP context, so the stack
+ * finds the cell, reads its system information and the SIM, and asks for no channel. With
+ * transmitting allowed there it registers, takes calls and SMS; still no PDP context. */
 static const char DEFAULT_CONFIG[] =
 	"ms 1\n"
 	" mncc-handler internal\n"
@@ -100,14 +105,10 @@ static const char DEFAULT_CONFIG[] =
 	" network-selection-mode auto\n"
 	" imei %s 0\n"
 	" imei-fixed\n"
-#if GSM_L1_RECEIVE_ONLY
-	" no location-updating\n"
+	" %slocation-updating\n"
 	" support\n"
 	"  no gsm-850\n"
-#else
-	" location-updating\n"
-	" support\n"
-	"  no gsm-850\n"
+#if !GSM_L1_RECEIVE_ONLY
 	" apn internet\n"
 	"  tun-device fw89tun0\n"
 	"  type-support v4\n"
@@ -151,8 +152,39 @@ static void update_config_imei(const char *path, const char *imei) {
 	printf("telephony: imei of %s %s %d\n", path, ret == 0 ? "updated" : "not updated", ret);
 }
 
+static bool transmit; /* this session may transmit (transmit_decide()) */
+
+/* The location update follows whether this session may transmit: an existing configuration's
+ * line is turned over when it says the other. Any other text stays the user's. */
+static void update_config_lupd(const char *path) {
+	static const char yes[] = "\n location-updating\n", no[] = "\n no location-updating\n";
+	/* static: fw89_main's 8 KiB stack can't hold them (its TLS block at the base was overwritten) */
+	static char text[2048], out[2048 + 4];
+	ssize_t n;
+	int fd;
+
+	if ((fd = open(path, O_RDONLY)) < 0)
+		return;
+	n = read(fd, text, sizeof(text) - 1);
+	close(fd);
+	if (n <= 0 || n == (ssize_t)sizeof(text) - 1)
+		return;
+	text[n] = '\0';
+	const char *from = transmit ? no : yes, *to = transmit ? yes : no;
+	char *at = strstr(text, from);
+	if (!at)
+		return;
+	size_t head = (size_t)(at - text), len = (size_t)n - head - strlen(from);
+
+	memcpy(out, text, head);
+	memcpy(out + head, to, strlen(to));
+	memcpy(out + head + strlen(to), at + strlen(from), len);
+	int ret = safefile_replace(path, out, head + strlen(to) + len);
+	printf("telephony: location updating of %s %s %d\n", path, transmit ? "on" : "off", ret);
+}
+
 static int write_default_config(const char *path) {
-	char text[sizeof(DEFAULT_CONFIG) + PLATFORM_IMEI_DIGITS];
+	char text[sizeof(DEFAULT_CONFIG) + PLATFORM_IMEI_DIGITS + 4];
 	int fd, ret;
 
 	if (!strcmp(path, CONFIG) && mkdir("/data/telephony", 0755) != 0 && errno != EEXIST)
@@ -160,7 +192,7 @@ static int write_default_config(const char *path) {
 	fd = open(path, O_WRONLY | O_CREAT | O_EXCL, 0644);
 	if (fd < 0)
 		return -errno;
-	size_t len = (size_t)snprintf(text, sizeof(text), DEFAULT_CONFIG, config_imei());
+	size_t len = (size_t)snprintf(text, sizeof(text), DEFAULT_CONFIG, config_imei(), transmit ? "" : "no ");
 
 	ret = write(fd, text, len) == (ssize_t)len ? 0 : -EIO;
 	close(fd);
@@ -386,9 +418,12 @@ static int report_start(void) {
 	return 0;
 }
 
-enum { KEY_RADIO = 1 };
+enum { KEY_RADIO = 1, KEY_TRANSMIT };
 
-static const struct settings_key keys[] = {SETTINGS_KEY_BOOL(KEY_RADIO, "radio", true)};
+static const struct settings_key keys[] = {
+	SETTINGS_KEY_BOOL(KEY_RADIO, "radio", true),
+	SETTINGS_KEY_BOOL(KEY_TRANSMIT, "transmit", !GSM_L1_RECEIVE_ONLY),
+};
 
 static const struct settings_ns telephony_ns = {
 	.name = "telephony",
@@ -432,6 +467,61 @@ int telephony_radio_user(bool on) {
 	return on && ret != 0 ? -ENETDOWN : 0;
 }
 
+/* Why this phone may not transmit (the phone's own IMEI unknown, or its transmit calibration
+ * failing its check), or NULL; *block the block at fault. */
+static const char *transmit_refusal(unsigned int *block, int *err) {
+	char imei[PLATFORM_IMEI_DIGITS + 1];
+	enum platform_imei_status st = platform_imei(imei);
+
+	*block = 0;
+	*err = 0;
+	if (st != PLATFORM_IMEI_OK) {
+		*err = -EPERM;
+		return platform_imei_why(st);
+	}
+	*err = gsm_l1_transmit_check(block);
+	return *err < 0 ? "calibration" : NULL;
+}
+
+/* At the start: the owner's setting (flash images on unless set off, RAM boot off unless set
+ * on), then the checks. One line either way, the console's record of what this session may do. */
+static void transmit_decide(void) {
+	pthread_mutex_lock(&set_lock);
+	bool want = settings(false) ? settings_get_bool(set, KEY_TRANSMIT) : !GSM_L1_RECEIVE_ONLY;
+	pthread_mutex_unlock(&set_lock);
+	unsigned int block;
+	int err;
+	const char *why = want ? transmit_refusal(&block, &err) : NULL;
+
+	transmit = want && !why && gsm_l1_set_transmit(true) == 0;
+	if (!transmit)
+		(void)gsm_l1_set_transmit(false);
+	if (why)
+		printf("telephony: transmit refused (%s, block %u, %d)\n", why, block, err);
+	else
+		printf("telephony: transmit %s\n", transmit ? "on" : "off");
+}
+
+int telephony_transmit_user(bool on) {
+	unsigned int block;
+	int err = 0, ret;
+	const char *why = on ? transmit_refusal(&block, &err) : NULL;
+
+	if (why) {
+		printf("telephony: transmit setting refused (%s, block %u, %d)\n", why, block, err);
+		return -EPERM;
+	}
+	pthread_mutex_lock(&set_lock);
+	ret = settings(true) ? settings_set_bool(set, KEY_TRANSMIT, on) : -errno;
+	pthread_mutex_unlock(&set_lock);
+	printf("telephony: transmit setting %s %d (from the next start)\n", on ? "on" : "off", ret);
+	return ret;
+}
+
+bool telephony_transmit_on(void) {
+	return transmit;
+}
+
 int telephony_radio(bool on) {
 	return l1_radio(on);
 }
@@ -449,6 +539,7 @@ int telephony_start(void) {
 
 	heap_base = (size_t)mallinfo().uordblks;
 	start_ms = now_ms();
+	transmit_decide();
 	telephony_status_user_off(!radio);
 	l1_radio_initial(radio);
 	ret = l1_start();
@@ -459,9 +550,10 @@ int telephony_start(void) {
 		goto out;
 	}
 	/* Only the app reads the configuration, so a read-only /data stops nothing before this. */
-	if (access(CONFIG, R_OK) == 0)
+	if (access(CONFIG, R_OK) == 0) {
 		update_config_imei(CONFIG, config_imei());
-	else {
+		update_config_lupd(CONFIG);
+	} else {
 		ret = errno == ENOENT ? write_default_config(CONFIG) : -errno;
 		if (ret == -EROFS) {
 			config_path = CONFIG_TMP;

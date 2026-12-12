@@ -23,6 +23,8 @@
  *   telephony: l1 rx calibration eelite afc=<hex> cell gain=<hex> rxlev=<n> | ... nominal <-errno>
  *              block <id> ..., in the report: the receive gains from the phone's EELITE or
  *              nominal ones, the serving cell's gain state and level
+ *   telephony: l1 tx <on|off> power=<pcl> ta=<ta>, in the report: transmitting allowed, the
+ *              dedicated channel's ordered power level (not applied yet) and timing advance
  *   telephony: l1 unsupported <type>, once per type
  *   telephony: l1 receive only: request <gsm_l1 type> refused, once per type (RAM boot)
  *   telephony: tch tn <n> tsc <n> tch_mode <n> | telephony: tch end facch=<n>/<n> sacch=<n>/<n>
@@ -1265,6 +1267,8 @@ void l1_report(void) {
 	else
 		printf("telephony: l1 rx calibration %s %d block %u afc=%04x cell gain=%04x rxlev=%u\n",
 		       rx.cal > 0 ? "none" : "nominal", rx.cal, rx.cal_block, rx.afc, rx.cell_gain, rx.rxlev);
+	printf("telephony: l1 tx %s power=%u ta=%u\n", gsm_l1_transmit_on() ? "on" : "off", rx.tx_power,
+	       rx.tx_ta);
 #ifdef FW89_DEBUG
 	printf("telephony: cell blocks ccch=%lu bcch=%lu bad=%lu ia=%lu\n", (unsigned long)ccch_blocks,
 	       (unsigned long)bcch_blocks, (unsigned long)cell_bad, (unsigned long)ia_count);

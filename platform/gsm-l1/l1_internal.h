@@ -222,13 +222,12 @@ void l1_publish_quiet(unsigned int bank);
 void l1_publish_scan(unsigned int bank);
 
 /* Telegram slots of a bank. */
-/* The receive window at gain state (the S68: its fixed R2); the camp holds one state for a
- * block's four bursts, so the block's level is read at a known gain. */
+/* The receive window at gain state (the S68: its fixed R2). */
 void l1_slots_receive(unsigned int bank, struct gsm_l1_channel c, uint16_t state);
 uint16_t l1_slots_receive_sync(unsigned int bank, struct gsm_l1_channel c);
-uint16_t l1_slots_monitor(unsigned int bank, struct gsm_l1_channel c);
-/* The channel's gain state (l1_agc_gain()); the receive and monitor slots return the state they
- * were written with, for the reading that comes of them. */
+void l1_slots_monitor(unsigned int bank, struct gsm_l1_channel c);
+/* The sync and scan slots return the gain state they were written with (l1_agc_gain()), for
+ * the reading that comes of them; the camp's neighbour slots 0. */
 uint16_t l1_slots_neighbour(unsigned int bank, unsigned int k, struct gsm_l1_channel c);
 void l1_slots_transmit(unsigned int bank, struct gsm_l1_channel c);
 void l1_slots_rf_init(unsigned int bank);
@@ -321,17 +320,15 @@ struct l1_sched_state {
 	 * region it is about to publish into. A monitor window with no monitor window after it is
 	 * never reported.
 	 */
-#define L1_NB_SERVING 0xFFu /* in nb_slots: the serving cell measured in a neighbour slot */
 	struct l1_mon_hist {
 		bool serving;    /* the serving cell's monitor ran (word 192) */
 		bool neighbours; /* or the neighbours of nb_slots (words 192..) */
 		uint8_t nb_slots[L1_NB_PER_FRAME];
 		uint16_t scan_req[L1_NB_PER_FRAME]; /* the scan's channel indices */
-		uint16_t gain[L1_NB_PER_FRAME]; /* the gain state each monitor ran at (0: the serving one) */
+		uint16_t gain[L1_NB_PER_FRAME]; /* the gain state each scan monitor ran at */
 	} hist[3];
 	unsigned int scan_pass;  /* the scan's passes over its channels; only the last one is reported */
 	uint16_t rx_gain;        /* the gain state of the camp's receive windows, set at a block's first */
-	uint8_t serve_turn;      /* the camp's free frames, for the serving cell's measurement */
 	uint16_t afc;            /* AFCVAL as written, bit 15 the output enable */
 
 	/* FCCH and SCH */
@@ -503,6 +500,11 @@ int16_t l1_serving_level(unsigned int region); /* the serving monitor's result, 
  * (nominal gains; *bad_block_id the block at fault), 1 not loaded.
  */
 void l1_agc_load(void);
+/* The transmit calibration's check (l1_tx_cal_check() on the phone's EELITE): 0 or -errno with
+ * the block's id. */
+int l1_tx_check(unsigned int *bad_block_id);
+/* Transmitting allowed (gsm_l1_set_transmit()): the requests that transmit and the TXON window. */
+extern volatile bool l1_tx_allowed;
 int l1_agc_status(unsigned int *bad_block_id);
 uint16_t l1_agc_gain(struct gsm_l1_channel c);
 uint8_t l1_agc_measured(struct gsm_l1_channel c, uint16_t used, int16_t level);

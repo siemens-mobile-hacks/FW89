@@ -265,10 +265,19 @@ void gsm_l1_stop(void);
 /*
  * Receive only (RAM-boot images, doc/ramboot.md "SIM and radio"): FW89's transmit power doesn't
  * follow the network's power level and its ramps don't come from the phone's own calibration
- * (doc/hw/gsm-l1-calibration.md facts 18-21), so nothing is transmitted. RACH_REQ, DM_EST_REQ,
- * DATA_REQ, PDCH_REQ and PDCH_UL_REQ are refused with -EPERM, the scheduler programs no transmit
- * window, and the SIM is read-only (gsm_l1_sim()).
+ * (doc/hw/gsm-l1-calibration.md facts 18-21), so by default nothing is transmitted: RACH_REQ,
+ * DM_EST_REQ, DATA_REQ, PDCH_REQ and PDCH_UL_REQ are refused with -EPERM and the scheduler
+ * programs no transmit window. The SIM is read-only there whatever is allowed (gsm_l1_sim()).
+ * Flash images transmit by default.
+ *
+ * gsm_l1_set_transmit() changes that at run time (the owner's setting, services/telephony,
+ * decisions D38 proposal of 2026-12-11): on only when gsm_l1_transmit_check() passes, the phone's
+ * transmit calibration blocks present and sane (EELITE 1-3, 5, 6, 7, 15 version 'K', 27), else
+ * its -ENOENT or -EINVAL and *block_id the block at fault; off always.
  */
+int gsm_l1_transmit_check(unsigned int *block_id);
+int gsm_l1_set_transmit(bool on);
+bool gsm_l1_transmit_on(void);
 #ifdef FW89_RAMBOOT
 #define GSM_L1_RECEIVE_ONLY 1
 #else
@@ -333,6 +342,8 @@ struct gsm_l1_rx_info {
 	uint16_t afc;
 	uint16_t cell_gain; /* the serving cell's gain state and the last RXLEV reported for it */
 	uint8_t rxlev;
+	uint8_t tx_power; /* the dedicated channel's ordered power level (PCL) and timing advance; the */
+	uint8_t tx_ta;    /* power isn't applied to the PA yet (gsm-l1-calibration.md fact 27) */
 };
 void gsm_l1_rx_info(struct gsm_l1_rx_info *out);
 

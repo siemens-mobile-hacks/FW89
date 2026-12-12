@@ -14,6 +14,16 @@ int telephony_start(void);
 int telephony_radio(bool on);
 /* Layer 1 runs (the radio is on). */
 bool telephony_radio_on(void);
+/*
+ * fw89 radio tx on|off (the debug console, the owner's switch; decisions D38, proposal of
+ * 2026-12-11): the setting "transmit" of the namespace "telephony", read at the next start.
+ * RAM-boot images receive only unless it is on; flash images transmit unless it is off. On is
+ * kept only when the phone's transmit calibration passes its check and its own IMEI was read,
+ * else -EPERM and nothing changes. Transmitting starts only after a new start.
+ */
+int telephony_transmit_user(bool on);
+/* Transmitting allowed in this session (the setting and the checks at the start). */
+bool telephony_transmit_on(void);
 /* fw89 telephony report: the service's counters on the console now (the heap, layer 1's
  * requests and indications, the in-process transport), ending with "telephony: l1ctl ...". */
 void telephony_report(void);

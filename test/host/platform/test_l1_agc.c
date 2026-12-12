@@ -3,7 +3,8 @@
  * platform/gsm-l1's receive calibration (l1_agc_cal.c): the block layouts on blocks built here,
  * the nominal fallback, the gain rule; with FW89_FULLFLASH_<BOARD> set (read only), the phone's own
  * EELITE 55/56/58/285 parse, and an empty channel climbs from the start-up gain to the highest
- * gain (range 2, PGA 45: R2 0x2D) within the stock's scan readings (T-S75-IDLE).
+ * gain (range 2, PGA 45: R2 0x2D) within the stock's scan readings (T-S75-IDLE), and the transmit
+ * calibration (EELITE 1-3, 5, 6, 7, 15, 27) passes its check.
  */
 #include <errno.h>
 #include <stdint.h>
@@ -143,6 +144,48 @@ static void test_bad_blocks(void) {
 	CHECK_INT(l1_agc_parse(src, &cal), -EINVAL);
 }
 
+static uint8_t apc[3][0x334], pcl[0x200], ramp[32 * 4], chan[0x798], thresh[12], amloop[28];
+
+static void tx_sources(struct l1_agc_src src[L1_TX_BLOCKS]) {
+	for (int i = 0; i < 3; i++)
+		src[i] = (struct l1_agc_src){apc[i], sizeof(apc[i]), 'K', true};
+	src[3] = (struct l1_agc_src){pcl, sizeof(pcl), 'K', true};
+	src[4] = (struct l1_agc_src){ramp, sizeof(ramp), 'K', true};
+	src[5] = (struct l1_agc_src){chan, sizeof(chan), 'K', true};
+	src[6] = (struct l1_agc_src){thresh, sizeof(thresh), 'K', true};
+	src[7] = (struct l1_agc_src){amloop, sizeof(amloop), 1, true};
+}
+
+static void test_tx_check(void) {
+	struct l1_agc_src src[L1_TX_BLOCKS];
+	unsigned int bad;
+
+	memset(pcl, 0, sizeof(pcl));
+	tx_sources(src);
+	CHECK_INT(l1_tx_cal_check(src, &bad), 0);
+
+	/* a profile beyond block 6 for DCS (band 1, PCL 5): refused; for GSM 850 (band 3): not used */
+	put16(pcl + 2 * (32 + 5), 4);
+	CHECK_INT(l1_tx_cal_check(src, &bad), -EINVAL);
+	CHECK_INT(l1_tx_block_id[bad], 5);
+	put16(pcl + 2 * (32 + 5), 3);
+	put16(pcl + 2 * (96 + 5), 0x7FF);
+	CHECK_INT(l1_tx_cal_check(src, &bad), 0);
+
+	tx_sources(src);
+	src[1].found = false;
+	CHECK_INT(l1_tx_cal_check(src, &bad), -ENOENT);
+	CHECK_INT(l1_tx_block_id[bad], 2);
+	tx_sources(src);
+	src[7].version = 'K';
+	CHECK_INT(l1_tx_cal_check(src, &bad), -EINVAL);
+	CHECK_INT(l1_tx_block_id[bad], 27);
+	tx_sources(src);
+	src[5].size = 0x700;
+	CHECK_INT(l1_tx_cal_check(src, &bad), -EINVAL);
+	CHECK_INT(l1_tx_block_id[bad], 7);
+}
+
 static void test_fullflash(void) {
 	const char *path = getenv(FULLFLASH_VAR);
 
@@ -174,6 +217,25 @@ static void test_fullflash(void) {
 		}
 		CHECK_INT(l1_agc_parse(src, &cal), 0);
 
+		struct l1_agc_src tx[L1_TX_BLOCKS];
+		static uint8_t inl[L1_TX_BLOCKS][EELITE_INLINE_MAX];
+		unsigned int bad;
+
+		for (unsigned int b = 0; b < L1_TX_BLOCKS; b++) {
+			struct eelite_block e;
+
+			tx[b] = (struct l1_agc_src){0};
+			if (eelite_find(region, r->size, l1_tx_block_id[b], &e) != 0)
+				continue;
+			const uint8_t *d = e.data;
+			if (d == e.inline_data) {
+				memcpy(inl[b], e.inline_data, sizeof(inl[b]));
+				d = inl[b];
+			}
+			tx[b] = (struct l1_agc_src){d, e.size, e.version, true};
+		}
+		CHECK_INT(l1_tx_cal_check(tx, &bad), 0);
+
 		/* an empty channel (level 0) from the start-up gain: the highest gain within four
 		 * readings, as the stock's scan reaches R2 0x2D */
 		uint16_t s = HAL_RF_GAIN(1, 15);
@@ -190,6 +252,7 @@ static void test_fullflash(void) {
 int main(void) {
 	test_layouts();
 	test_bad_blocks();
+	test_tx_check();
 	test_fullflash();
 	return check_result("test_l1_agc");
 }

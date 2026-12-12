@@ -126,8 +126,7 @@ static void poll_dl_block(void) {
 
 void l1_read_monitors(const struct l1_mon_hist *h) {
 	if (h->serving) {
-		/* the serving monitor's level, uncalibrated as before the AGC: it doesn't follow the
-		 * scan's at the same gain (gsm-l1-rf.md fact 22), so it moves no gain */
+		/* at R2 0x2D and uncalibrated, as before the AGC (l1_windows.c) */
 		int16_t level = l1_serving_level(L1_MON_REGION);
 
 		if (level != L1_LEVEL_NONE && level > 0)
@@ -135,19 +134,12 @@ void l1_read_monitors(const struct l1_mon_hist *h) {
 	} else if (h->neighbours) {
 		for (unsigned int k = 0; k < L1_NB_PER_FRAME; k++) {
 			unsigned int i = h->nb_slots[k];
-			bool nothing = hal_dsp_shared_get(L1_W_MON_VALUES + L1_MON_REGION + k) == 0xFF80u;
 			int16_t level = l1_dsp_mon_level(L1_MON_REGION + k);
 			struct gsm_l1_msg ind;
 
-			/* the scan takes "nothing received" as the weakest level; the serving cell's is skipped */
-			if (i == L1_NB_SERVING) {
-				if (level != L1_LEVEL_NONE && !nothing)
-					l1.rxlev = l1_agc_measured(l1.cell, h->gain[k], level);
+			if (i >= l1.nb_n || level == L1_LEVEL_NONE || level <= 0)
 				continue;
-			}
-			if (i >= l1.nb_n || level == L1_LEVEL_NONE || (!l1_agc_on() && level <= 0))
-				continue;
-			l1.nb[i].sum += l1_agc_measured(l1.nb[i].c, h->gain[k], level);
+			l1.nb[i].sum += l1_rxlev_of(level);
 			if (++l1.nb[i].count < NEIGH_SAMPLES)
 				continue;
 			memset(&ind, 0, sizeof(ind));
@@ -395,31 +387,16 @@ void l1_sched_camp_frame(unsigned int bank) {
 	}
 	if (tx || rach)
 		l1_win_tx(w, l1.cell_dcs1800, rach ? 0u : l1.dm_ta, !rach);
-	bool spare = !rx && !tx && !rach;
-
-	if (l1.dm || pdch || (spare && l1.nb_n == 0 && !l1_agc_on())) {
-		hist->gain[0] = l1_slots_monitor(bank, l1.cell);
+	if (l1.dm || pdch || (!rx && !tx && !rach && l1.nb_n == 0)) {
+		l1_slots_monitor(bank, l1.cell);
 		l1_win_monitor(w);
 		hist->serving = true;
-	} else if (spare) {
-		/*
-		 * With the AGC the serving cell is measured in a neighbour slot, the scan's window, whose
-		 * level moves its gain as in the scan: the first slot of every fourth free frame, every
-		 * slot with no neighbours.
-		 */
-		bool cell = l1_agc_on() && (l1.nb_n == 0 || l1.serve_turn++ % 4u == 0);
-
+	} else if (!rx && !tx && !rach) {
 		for (unsigned int k = 0; k < L1_NB_PER_FRAME; k++) {
-			if (cell && (k == 0 || l1.nb_n == 0)) {
-				hist->nb_slots[k] = L1_NB_SERVING;
-				hist->gain[k] = l1_slots_neighbour(bank, k, l1.cell);
-				l1_win_neighbour(w, k);
-				continue;
-			}
 			unsigned int i = l1.nb_at % l1.nb_n;
 
 			hist->nb_slots[k] = (uint8_t)i;
-			hist->gain[k] = l1_slots_neighbour(bank, k, l1.nb[i].c);
+			l1_slots_neighbour(bank, k, l1.nb[i].c);
 			l1_win_neighbour(w, k);
 			l1.nb_at++;
 		}

@@ -829,6 +829,34 @@ and asks for a fullflash backup before the first write-enabled RAM boot ([ramboo
 No build variant (D66): a read-only RAM boot, if the owner wants one again, would be a runtime
 switch (the mount option `ro` exists in the sieffs glue), not a second image.
 
+*Proposal 2026-12-11 (task agent, G6), **pending the owner's go**; the receive-only rule above stays
+in force until the owner answers.* A run-time transmit switch for RAM-boot images, off by default:
+- **The switch:** `fw89 radio tx on|off` on the debug console (debug images only) sets the key
+  `transmit` of the settings namespace `telephony` on the phone's `/data`. It is read at the next
+  start, never by itself: nothing changes until the owner sets it, and a RAM boot without the key
+  stays receive-only. `off` takes it back. Flash images keep transmitting by default (the emulator's
+  tests), with the same key to turn it off.
+- **Refused, at the command and again at every start**, when the phone's own IMEI was not read
+  from the flash OTP (the test IMEI is never sent from a phone), or when its transmit calibration
+  fails `l1_tx_cal_check()`: EELITE 1-3 (APC DAC tables, 0x334 bytes), 5 (PCL map, 0x100/0x200/
+  0x400), 6 (ramp profiles, 32 bytes each), 7 (channel corrections, 0x3CC/0x798/0xF30), 15
+  (0x0C), all version 'K', and 27 (AM loop, version 1, 0x1C), with every profile block 5 names for
+  GSM 900, DCS and PCS inside block 6 ([hw/gsm-l1-calibration.md](hw/gsm-l1-calibration.md) facts
+  18-23). The console says which: `telephony: transmit refused (<why>, block <id>, <-errno>)`.
+- **What transmits when it is on:** location update, calls and SMS over the stack (`location-
+  updating` in the configuration follows the switch at every start); no PDP context in a RAM boot.
+  The SIM stays read-only (no SIM write is added: the location update's LOCI write is refused and
+  the registration completes without it: two RAM boots of the S75 in the emulator, the first
+  receive-only until `fw89 radio tx on`, the second registered with `sim: refused INS 0xD6`). Without
+  the setting, `ramboot_test.py` still finds 0 uplink bursts on the air.
+- **What is not done yet, and why this is only a proposal:** the PA level and the ramp are still
+  the fixed telegram R3 0x3F81 and the TPU strobes traced from the emulator, not the phone's
+  calibrated ramp (facts 27-28, [hw/gsm-l1-rf.md](hw/gsm-l1-rf.md) open question 1); the network's
+  power level and timing advance are received and reported (`telephony: l1 tx on power=<pcl>
+  ta=<ta>`; the TA moves the window) but the level isn't applied. The calibration check proves the
+  blocks are there and consistent, not that FW89 uses them. Recommended: the owner switches it on
+  only in a shielded box or a licensed test setup, and only once the ramp is the stock's.
+
 *Amended 2026-12-11, the AMD command set, after the owner's S75 printed `flash id: cs0 0000:0000
 cfi 0002 32 MiB, cs2 0000:0000 cfi 0002 32 MiB` and `data: FAIL probe no CFI flash`.* That phone
 has the Spansion S29WS256N (CFI command set 0x0002, [hw/nor-flash.md](hw/nor-flash.md) facts

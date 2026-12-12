@@ -411,7 +411,7 @@ void l1_pdch_window(unsigned int bank) {
 			l1_slots_transmit(bank, l1.cell);
 			l1_win_tx(w, l1.cell_dcs1800, l1.dm_ta, true);
 		}
-		hist->gain[0] = l1_slots_monitor(bank, l1.cell);
+		l1_slots_monitor(bank, l1.cell);
 		l1_win_monitor(w);
 		hist->serving = true;
 	}

@@ -85,7 +85,7 @@ int gsm_l1_request(const struct gsm_l1_msg *req) {
 		case GSM_L1_DATA_REQ:
 		case GSM_L1_PDCH_REQ:
 		case GSM_L1_PDCH_UL_REQ:
-			if (GSM_L1_RECEIVE_ONLY)
+			if (!l1_tx_allowed)
 				return -EPERM;
 			return l1_ring_put(&l1.req, req) ? 0 : -ENOBUFS;
 		case GSM_L1_RESET_REQ:
@@ -137,11 +137,32 @@ bool gsm_l1_fbsb_trace(unsigned int attempt, struct gsm_l1_fbsb_trace *out) {
 	return true;
 }
 
+volatile bool l1_tx_allowed = !GSM_L1_RECEIVE_ONLY;
+
+int gsm_l1_transmit_check(unsigned int *block_id) {
+	return l1_tx_check(block_id);
+}
+
+int gsm_l1_set_transmit(bool on) {
+	unsigned int block;
+	int ret = on ? l1_tx_check(&block) : 0;
+
+	if (ret == 0)
+		l1_tx_allowed = on;
+	return ret;
+}
+
+bool gsm_l1_transmit_on(void) {
+	return l1_tx_allowed;
+}
+
 void gsm_l1_rx_info(struct gsm_l1_rx_info *out) {
 	out->cal = l1_agc_status(&out->cal_block);
 	out->afc = l1.afc;
 	out->cell_gain = l1_agc_gain(l1.cell);
 	out->rxlev = l1.rxlev;
+	out->tx_power = l1.dm_power;
+	out->tx_ta = l1.dm_ta;
 }
 
 void gsm_l1_pdch_trace(struct gsm_l1_pdch_trace *out) {

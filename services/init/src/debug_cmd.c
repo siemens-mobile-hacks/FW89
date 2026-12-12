@@ -260,6 +260,18 @@ static int call_cmd(int argc, char *argv[]) {
 static int radio_cmd(int argc, char *argv[]) {
 	int ret = 0;
 
+	/* radio tx [on|off]: the owner's transmit switch, kept for the next start
+	   (telephony_transmit_user(), decisions D38) */
+	if (argc >= 2 && strcmp(argv[1], "tx") == 0) {
+		if (argc == 3 && (strcmp(argv[2], "on") == 0 || strcmp(argv[2], "off") == 0))
+			ret = telephony_transmit_user(strcmp(argv[2], "on") == 0);
+		else if (argc != 2) {
+			printf("radio: usage radio tx [on|off]\n");
+			return -1;
+		}
+		printf("radio: tx %s now %d\n", telephony_transmit_on() ? "on" : "off", ret);
+		return ret;
+	}
 	if (argc == 2 && (strcmp(argv[1], "on") == 0 || strcmp(argv[1], "off") == 0))
 		ret = telephony_radio(strcmp(argv[1], "on") == 0);
 	else if (argc != 1) {
