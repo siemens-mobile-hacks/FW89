@@ -1,0 +1,18 @@
+diff --git a/cldc/src/vm/share/compiler/Compiler.cpp b/cldc/src/vm/share/compiler/Compiler.cpp
+--- a/cldc/src/vm/share/compiler/Compiler.cpp
++++ b/cldc/src/vm/share/compiler/Compiler.cpp
+@@ -450,6 +450,14 @@
+ ReturnOop Compiler::compile(Method* method, int active_bci JVM_TRAPS) {
+   // Bail out if the method is impossible to compile
+   if (method->is_impossible_to_compile()) {
++    return NULL;
++  }
++  // FW89: methods with monitors stay interpreted. With them compiled, a run now and then
++  // ended in the interpreter's monitorenter walking a monitor block past the end of
++  // memory (doc/java.md "The dynamic compiler").
++  if (method->access_flags().is_synchronized() ||
++      method->access_flags().has_monitor_bytecodes()) {
++    set_impossible_to_compile(method, "monitors");
+     return NULL;
+   }
+ 
