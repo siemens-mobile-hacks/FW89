@@ -45,11 +45,11 @@
 #define FEED_CAP      (128 * 1024)
 #define FEED_TARGET   (32 * 1024) /* bytes kept queued in the feed (decoders read 8 KB ahead) */
 #define STATUS_MS     200
-#define DROP_MS       40  /* a frame this late is not shown ... */
+#define DROP_MS       120 /* a frame this late is not shown ... */
 #define SHOW_EVERY_MS 500 /* ... unless none was shown for this long */
 #define SHOW_LATE_MS  250 /* and it is no later than this, */
 #define SHOW_STALL_MS 1000 /* or none for this long, however late, if keys-only can't help */
-#define CATCH_UP_MS   500 /* this late: on to a key frame due in the read-ahead */
+#define CATCH_UP_MS   300 /* this late: on to a key frame due in the read-ahead */
 #define CATCH_UP_AHEAD_MS 150
 #define KEYS_ONLY_MS  1000 /* this late: key frames only, if they come often enough */
 #define KEY_GAP_MS    2000
@@ -970,7 +970,7 @@ static bool keys_often(const struct video *v) {
 /* How far behind the decoder runs, from the last frame's lateness: it skips more at once, and
    less again only after a run of frames on time. */
 static void adjust_lag(struct video *v, int64_t late) {
-	int want = late > KEYS_ONLY_MS && keys_often(v) ? 3 : late > 150 ? 2 : late > DROP_MS ? 1 : 0;
+	int want = late > KEYS_ONLY_MS && keys_often(v) ? 3 : late > 150 ? 2 : late > 40 ? 1 : 0;
 
 	v->late_ms = late;
 	if (want > v->lag) {
@@ -987,7 +987,7 @@ static void adjust_lag(struct video *v, int64_t late) {
    read-ahead that is due by the time it is decoded, what precedes it dropped, rather than
    decoding pictures that would all be late. */
 static void catch_up(struct video *v) {
-	if (v->late_ms < CATCH_UP_MS || v->vq.n < 2 || keys_often(v))
+	if (v->late_ms < CATCH_UP_MS || v->vq.n < 2)
 		return;
 	int64_t now = clock_now(v) + CATCH_UP_AHEAD_MS;
 	unsigned int k = 0;
