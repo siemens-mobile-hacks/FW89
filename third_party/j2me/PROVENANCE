@@ -38,7 +38,8 @@ Imported:  the whole submodule; FW89 uses cldc/ (the VM: src/vm, src/javaapi, bu
 Build:     tools/java/build_phoneme.py copies the submodule with git archive, applies the
            patches below and runs phoneME's own makefiles for cldc/build/javacall_linux_arm
            (release variant, ROMizing on, PCSL on, JNI off, dynamic natives on, the
-           dynamic compiler off, PCSL's chunk memory from its heap module) and pcsl/
+           dynamic compiler on without CSE (D80), the Jazelle-ready interpreter of patch 0014
+           (D82), PCSL's chunk memory from its heap module) and pcsl/
            (linux_arm_gcc), with wrapper compilers that replace newlib's headers by NuttX's.
 
 Local changes (patches/, applied to the copy with git apply):
@@ -66,6 +67,17 @@ Local changes (patches/, applied to the copy with git apply):
                    interfaces-from-FW89.patch   ServerSocketConnection, UDPDatagramConnection
                                                (FW89's own MIT sources) in the ROM: jars name
                                                them, and javax.microedition.io is the ROM's
+           0010-Method-switch-padding-that-   a switch's padding that is not zero (old
+                   is-not-zero-...patch         compilers and obfuscators wrote it) is
+                                               cleared instead of refused
+           0011-cldc1.1-UTF-8-readers-and-     UTF-8 readers and writers (FW89's own MIT
+                   writers-from-FW89.patch      sources) in the ROM, found by name as
+                                               ISO8859_1's are
+           0012-CodeGenerator-arraycopy-at-    the compiler's arraycopy at a constant
+                   a-constant-...patch          position uses add_imm: an offset that isn't
+                                               a rotated 8-bit immediate stopped the VM
+           0013-Compiler-methods-with-         methods with monitors stay interpreted
+                   monitors-stay-...patch       (doc/java.md "The dynamic compiler", D80)
            0014-Jazelle-FW89-s-interpreter-    ENABLE_FW89_JAZELLE: Sun's ENABLE_JAZELLE
                    for-Jazelle-DBX.patch        settings without its closed CPU variant
                                                code: an upward stack, BXJ dispatch, the
