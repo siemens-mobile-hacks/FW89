@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: MIT -->
-# FW89 SDK v0.28
+# FW89 SDK v0.32
 
 The SDK is everything an app in `apps/` may use: the headers in `sdk/include/fw89` and POSIX.
 The build rejects any other include from an app (`tools/check_includes.py`, layer `apps`), so an
@@ -234,8 +234,8 @@ something, the major; `sdk/README.md` lists what each version added.
   caption's font in cells of one width), `fw89_text_width` and `fw89_text_line` (what a text
   element's line takes), `fw89_panel_area` (the space inside a panel's padding) in `ui.h`;
   `fw89_title_pill` outside build changes the pill on screen in place.
-- **0.31** adds serial command submission and completion to the terminal in debug builds.
 - **0.30** adds the terminal body, scrollback and command line functions in `ui.h`.
+- **0.31** adds serial command submission and completion to the terminal in debug builds.
 - **0.32** (the picture viewer's zoom and speed, D76 amended 2026-12-11): `crop` and `flags` at
   the end of `struct fw89_picture_opts` (`picture.h`): a part of the picture decoded on its own,
   `FW89_PICTURE_OPEN_PREVIEW` (only a JPEG's Exif thumbnail) and `FW89_PICTURE_OPEN_NATIVE` (a
