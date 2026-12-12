@@ -34,6 +34,7 @@
 #include <jvmspi.h>
 #include <sni.h>
 #include <platform/cpu.h>
+#include <platform/imei.h>
 
 #include "java/java.h"
 #include "java_internal.h"
@@ -276,11 +277,17 @@ static const char *const java_properties[][2] = {
 	{"com.siemens.mp.systemfolder.misc", "0:/Misc/"},
 	{"com.siemens.mp.systemfolder.java.games", "0:/Games/"},
 	{"com.siemens.mp.systemfolder.java.applications", "0:/Java/"},
-	/* The stock phones give their 15-digit IMEI, and stock games parse it without a null check
-	   (Wappo 2 binds its saved settings to it). Telephony's test IMEI until the phone's own is
-	   read (services/telephony/src/telephony.c). */
-	{"com.siemens.IMEI", "358900000000890"},
 };
+
+/* The stock phones give their 15-digit IMEI, and stock games parse it without a null check
+   (Wappo 2 binds its saved settings to it): the phone's own, or telephony's test IMEI. */
+static char *java_imei(void) {
+	static char imei[PLATFORM_IMEI_DIGITS + 1];
+
+	if (platform_imei(imei) != PLATFORM_IMEI_OK)
+		strcpy(imei, PLATFORM_IMEI_FALLBACK);
+	return imei;
+}
 
 char *JVMSPI_GetSystemProperty(const char *name) {
 	if (strcmp(name, "microedition.configuration") == 0)
@@ -291,6 +298,8 @@ char *JVMSPI_GetSystemProperty(const char *name) {
 		return "ISO8859-1";
 	if (strcmp(name, "microedition.hostname") == 0)
 		return "fw89";
+	if (strcmp(name, "com.siemens.IMEI") == 0)
+		return java_imei();
 	for (size_t i = 0; i < sizeof(java_properties) / sizeof(java_properties[0]); i++) {
 		if (strcmp(name, java_properties[i][0]) == 0)
 			return (char *)java_properties[i][1];
