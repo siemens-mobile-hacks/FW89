@@ -48,6 +48,11 @@ int hal_pmic_supply_control_init(uint8_t *before) {
 	return 0;
 }
 
+int hal_pmic_stock_boot_rest(uint8_t before[3]) {
+	before[0] = before[1] = before[2] = 0;
+	return 0;
+}
+
 bool power_charger_known(void) {
 	return true;
 }
