@@ -137,6 +137,10 @@ public final class MidpTest {
 		g.drawLine(0, 0, 31, 23);
 		check("drawLine", pixel(img, 0, 0) == 0xffffffff && pixel(img, 31, 23) == 0xffffffff &&
 		        pixel(img, 16, 12) == 0xffffffff && pixel(img, 16, 11) != 0xffffffff);
+		g.setColor(0xff0000);
+		g.drawLine(-2000000000, 20, 2000000000, 20);
+		check("drawLine far outside", pixel(img, 0, 20) == 0xffff0000 &&
+		        pixel(img, 31, 20) == 0xffff0000 && pixel(img, 16, 19) != 0xffff0000);
 		g.setColor(0x00ff00);
 		g.drawRect(2, 2, 5, 5);
 		check("drawRect", pixel(img, 2, 2) == 0xff00ff00 && pixel(img, 6, 6) == 0xff00ff00 &&

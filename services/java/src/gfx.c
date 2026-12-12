@@ -86,8 +86,49 @@ static inline int iabs(int v) {
 	return v < 0 ? -v : v;
 }
 
+/* Liang-Barsky: the part of the line in the clip, or false if none. */
+static bool clip_line(const struct gfx_clip *c, int *x0, int *y0, int *x1, int *y1) {
+	double ax = *x0, ay = *y0, dx = (double)*x1 - ax, dy = (double)*y1 - ay;
+	double t0 = 0, t1 = 1;
+	double p[4] = {-dx, dx, -dy, dy};
+	double q[4] = {ax - c->x0, c->x1 - 1 - ax, ay - c->y0, c->y1 - 1 - ay};
+	for (int i = 0; i < 4; i++) {
+		if (p[i] == 0) {
+			if (q[i] < 0)
+				return false;
+			continue;
+		}
+		double r = q[i] / p[i];
+		if (p[i] < 0) {
+			if (r > t1)
+				return false;
+			if (r > t0)
+				t0 = r;
+		} else {
+			if (r < t0)
+				return false;
+			if (r < t1)
+				t1 = r;
+		}
+	}
+	*x0 = (int)lround(ax + t0 * dx);
+	*y0 = (int)lround(ay + t0 * dy);
+	*x1 = (int)lround(ax + t1 * dx);
+	*y1 = (int)lround(ay + t1 * dy);
+	return true;
+}
+
+#define LINE_SANE 0x4000
+
 void gfx_line(int32_t *px, int scan, const struct gfx_clip *clip, int x0, int y0, int x1, int y1,
         uint32_t argb, bool dotted) {
+	/* A line far outside the screen is clipped first: stepping along it could take minutes, and
+	   past 2^31 its differences overflow. Short ones are drawn as they are, pixel for pixel. */
+	if (x0 < -LINE_SANE || x0 > LINE_SANE || y0 < -LINE_SANE || y0 > LINE_SANE ||
+	    x1 < -LINE_SANE || x1 > LINE_SANE || y1 < -LINE_SANE || y1 > LINE_SANE) {
+		if (!clip_line(clip, &x0, &y0, &x1, &y1))
+			return;
+	}
 	int dx = iabs(x1 - x0), sx = x0 < x1 ? 1 : -1;
 	int dy = -iabs(y1 - y0), sy = y0 < y1 ? 1 : -1;
 	int err = dx + dy;

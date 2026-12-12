@@ -310,8 +310,45 @@ public final class Native {
 			px[y * scan + x] = argb;
 	}
 
+	private static final int LINE_SANE = 0x4000;
+
+	/* C's lround(): halves away from zero. */
+	private static int lround(double v) {
+		return (int) (v < 0 ? -Math.floor(-v + 0.5) : Math.floor(v + 0.5));
+	}
+
 	public static void line(int[] px, int scan, int cx0, int cy0, int cx1, int cy1, int x0, int y0,
 	        int x1, int y1, int argb, boolean dotted) {
+		if (x0 < -LINE_SANE || x0 > LINE_SANE || y0 < -LINE_SANE || y0 > LINE_SANE ||
+		    x1 < -LINE_SANE || x1 > LINE_SANE || y1 < -LINE_SANE || y1 > LINE_SANE) {
+			double ax = x0, ay = y0, ddx = (double) x1 - ax, ddy = (double) y1 - ay;
+			double t0 = 0, t1 = 1;
+			double[] p = {-ddx, ddx, -ddy, ddy};
+			double[] q = {ax - cx0, cx1 - 1 - ax, ay - cy0, cy1 - 1 - ay};
+			for (int i = 0; i < 4; i++) {
+				if (p[i] == 0) {
+					if (q[i] < 0)
+						return;
+					continue;
+				}
+				double r = q[i] / p[i];
+				if (p[i] < 0) {
+					if (r > t1)
+						return;
+					if (r > t0)
+						t0 = r;
+				} else {
+					if (r < t0)
+						return;
+					if (r < t1)
+						t1 = r;
+				}
+			}
+			x0 = lround(ax + t0 * ddx);
+			y0 = lround(ay + t0 * ddy);
+			x1 = lround(ax + t1 * ddx);
+			y1 = lround(ay + t1 * ddy);
+		}
 		int dx = Math.abs(x1 - x0), sx = x0 < x1 ? 1 : -1;
 		int dy = -Math.abs(y1 - y0), sy = y0 < y1 ? 1 : -1;
 		int err = dx + dy;
