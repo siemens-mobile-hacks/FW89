@@ -64,6 +64,7 @@ struct sim_status {
 	int16_t mode_reg;             /* SUPPLY_MODE read back, or -errno */
 	uint32_t con;                 /* SIM_CON with reset high */
 	uint32_t starts;              /* sim_start() calls since boot */
+	uint32_t recoveries;          /* failed exchanges that a reset and a repeat brought back */
 };
 
 /* The card: up to SIM_ATTEMPTS activations, each with the ATR (returned) and the PPS when the
@@ -76,6 +77,14 @@ int sim_start(struct sim_atr *atr);
  * for the caller's GET RESPONSE, as with OsmocomBB's firmware. The answer (data, SW1, SW2) goes
  * to resp: its length, or a negative errno. */
 int sim_apdu(const uint8_t *apdu, size_t len, uint8_t *resp, size_t max);
+/* An exchange that fails on the line (-ETIMEDOUT, -EIO) leaves the card out of step: sim_apdu()
+ * resets it, selects again the DF path and EF the successful SELECTs left, verifies CHV1 again
+ * with the PIN that last passed, repeats the command before a GET RESPONSE, and sends the command
+ * again, up to twice, with a "sim: reset after" line each time. PIN commands and INCREASE are not
+ * repeated. Only when that fails too does the error reach the caller. */
+/* Tests (fw89 sim lose): the card's first answer byte after each of the next n commands' last
+ * byte is lost on the line (hal_sim_lose_answers()). */
+void sim_test_lose_answers(unsigned int n);
 /* The card off until the next sim_start(). */
 void sim_stop(void);
 /* The card is up (sim_start() succeeded and nothing stopped it since). */

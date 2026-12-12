@@ -346,9 +346,11 @@ static int telephony_cmd(int argc, char *argv[]) {
 	return ret;
 }
 
-/* sim atr|status: "atr" starts the card now unless it is up (three attempts, about 0.3 s without
-   a card) and hands one that answers to the stack; "status" only reports. One line either way:
-   "sim: <atr|status> <0|-errno>: <state>, ATR ..., STAT ..." (platform/sim.h sim_describe).
+/* sim atr|status|lose N: "atr" starts the card now unless it is up (three attempts, about 0.3 s
+   without a card) and hands one that answers to the stack; "status" only reports; "lose N" makes
+   the line lose the card's answer to the next N commands (platform/sim.h sim_test_lose_answers).
+   One line each: "sim: <atr|status|lose> <0|-errno>: <state>, ATR ..., STAT ..., starts <n>,
+   recoveries <n>" (platform/sim.h sim_describe).
    sim pmic-stock (S68, S75): the stock's boot values of PMIC 0x07, 0x0D and 0x0E, which FW89
    leaves at power-on values, for a "sim atr" after it (doc/hw/sim.md fact 20):
    "sim: pmic-stock <0|-errno>: 07 0x.. 0d 0x.. 0e 0x.. before, now 09 00 10". */
@@ -365,15 +367,18 @@ static int sim_cmd(int argc, char *argv[]) {
 		        before[0], before[1], before[2]);
 		return ret;
 	}
-	if (argc != 2 || (strcmp(argv[1], "atr") != 0 && strcmp(argv[1], "status") != 0)) {
-		printf("sim: usage sim atr|status|pmic-stock\n");
+	if (argc == 3 && strcmp(argv[1], "lose") == 0) {
+		sim_test_lose_answers((unsigned int)strtoul(argv[2], NULL, 0));
+	} else if (argc != 2 || (strcmp(argv[1], "atr") != 0 && strcmp(argv[1], "status") != 0)) {
+		printf("sim: usage sim atr|status|pmic-stock|lose N\n");
 		return -1;
 	}
 	if (strcmp(argv[1], "atr") == 0)
 		ret = telephony_sim_probe();
 	sim_status(&s);
 	sim_describe(&s, line, sizeof(line));
-	printf("sim: %s %d: %s, starts %lu\n", argv[1], ret, line, (unsigned long)s.starts);
+	printf("sim: %s %d: %s, starts %lu, recoveries %lu\n", argv[1], ret, line,
+	       (unsigned long)s.starts, (unsigned long)s.recoveries);
 	return ret;
 }
 #endif

@@ -288,20 +288,11 @@ static int attempt(struct sim_atr *atr, bool skip_pps) {
 	return ret;
 }
 
-int sim_start(struct sim_atr *atr) {
+/* Under the lock, at the exchange's clock: up to SIM_ATTEMPTS activations. */
+static int power_up(struct sim_atr *atr) {
 	bool skip_pps = false;
 	int ret = -ETIMEDOUT;
 
-	lock_take();
-	if (up) {
-		for (unsigned int i = 0; i < status.len; i++)
-			atr->bytes[i] = status.bytes[i];
-		atr->len = status.len;
-		hal_mutex_unlock(&lock);
-		return 0;
-	}
-	status.starts++;
-	exchange(true);
 	hal_sim_init();
 	for (unsigned int i = 0; i < SIM_ATTEMPTS; i++) {
 		if (i > 0) {
@@ -316,10 +307,32 @@ int sim_start(struct sim_atr *atr) {
 	}
 	if (ret != 0)
 		hal_sim_off();
-	exchange(false);
 	status.err = ret;
 	up = ret == 0;
 	log_change();
+	return ret;
+}
+
+static int restore(const uint8_t *apdu);
+
+int sim_start(struct sim_atr *atr) {
+	int ret;
+
+	lock_take();
+	if (up) {
+		for (unsigned int i = 0; i < status.len; i++)
+			atr->bytes[i] = status.bytes[i];
+		atr->len = status.len;
+		hal_mutex_unlock(&lock);
+		return 0;
+	}
+	status.starts++;
+	exchange(true);
+	ret = power_up(atr);
+	/* A card started again after a failure: where layer23 left it (sim_apdu's recovery). */
+	if (ret == 0 && restore(NULL) != 0)
+		hal_log(HAL_LOG_WARN, "sim: the selection before the stop not restored");
+	exchange(false);
 	hal_mutex_unlock(&lock);
 	return ret;
 }
@@ -334,13 +347,22 @@ void sim_stop(void) {
 	hal_mutex_unlock(&lock);
 }
 
+void sim_test_lose_answers(unsigned int n) {
+	hal_sim_lose_answers(n);
+}
+
 bool sim_up(void) {
 	return up;
 }
 
 void sim_status(struct sim_status *out) {
+	const volatile uint8_t *from = (const volatile uint8_t *)&status;
+	uint8_t *to = (uint8_t *)out;
+
+	/* By hand: os/bare has no memcpy. */
 	lock_take();
-	*out = status;
+	for (size_t i = 0; i < sizeof(status); i++)
+		to[i] = from[i];
 	hal_mutex_unlock(&lock);
 }
 
@@ -377,7 +399,8 @@ static void apdu_failed(const uint8_t *apdu, int ret, enum apdu_step step, size_
 	        (unsigned long)c.tx_hist[6], (unsigned long)c.tx_hist[7]);
 }
 
-int sim_apdu(const uint8_t *apdu, size_t len, uint8_t *resp, size_t max) {
+/* One exchange, under the lock at the exchange's clock. */
+static int transfer(const uint8_t *apdu, size_t len, uint8_t *resp, size_t max) {
 	uint64_t work_start, now, start;
 	size_t out = 0;
 	unsigned int tx_rem, rx_rem, nulls = 0;
@@ -385,14 +408,6 @@ int sim_apdu(const uint8_t *apdu, size_t len, uint8_t *resp, size_t max) {
 	uint8_t ins, b, sw1, sw2;
 	int ret, last = -1;
 
-	/* Case 1 and 2: the header alone. Case 3: P3 data bytes. Case 4: those and Le. */
-	if (len < 5 || len > SIM_APDU_MAX || (len != 5u && len != 5u + apdu[4] &&
-	    len != 5u + apdu[4] + 1u) || (len != 5u && apdu[4] == 0))
-		return -EINVAL;
-	if (!up)
-		return -ENOTCONN;
-	lock_take();
-	exchange(true);
 	start = hal_time_us();
 
 	ins = apdu[1];
@@ -485,6 +500,154 @@ int sim_apdu(const uint8_t *apdu, size_t len, uint8_t *resp, size_t max) {
 out:
 	if (ret < 0)
 		apdu_failed(apdu, ret, step, out, nulls, start, last);
+	return ret;
+}
+
+/* ---- recovery ----
+ * A failed exchange leaves the card out of step. It is reset and brought back to where the
+ * successful commands left it, as layer23 believes it is: the DF path and the EF of the last
+ * SELECTs (GSM 11.11 6.2: 3Fxx the MF, 7Fxx a DF under it, 5Fxx one level below, anything else
+ * an EF), CHV1 verified again with the PIN that last passed, and for a GET RESPONSE the command
+ * whose response it fetches. The command is then sent again. Commands whose repetition could
+ * cost a PIN try or count twice (VERIFY, CHANGE, DISABLE, ENABLE, UNBLOCK CHV; INCREASE) are
+ * not repeated. */
+
+#define RECOVER_TRIES 2u
+#define CHV_LEN       8u
+
+static uint16_t sel_df[3] = {0x3F00u}; /* MF, DF, DF below it; 0 where unset */
+static uint16_t sel_ef;
+static uint8_t chv1[CHV_LEN];
+static bool chv1_known;
+static uint8_t prev[SIM_APDU_MAX]; /* the last successful command, for a GET RESPONSE */
+static size_t prev_len;
+
+static bool repeatable(uint8_t ins) {
+	return ins != 0x20 && ins != 0x24 && ins != 0x26 && ins != 0x28 && ins != 0x2C &&
+	       ins != 0x32;
+}
+
+static bool status_ok(uint8_t sw1) {
+	return sw1 == 0x90 || sw1 == 0x91 || sw1 == 0x9E || sw1 == 0x9F;
+}
+
+/* What a successful exchange changed in the card's state. */
+static void note(const uint8_t *apdu, size_t len, const uint8_t *resp, int n) {
+	uint8_t ins = apdu[1];
+
+	if (!status_ok(resp[n - 2]))
+		return;
+	if (ins == 0xA4 && len == 7) {
+		uint16_t fid = (uint16_t)(apdu[5] << 8 | apdu[6]);
+
+		if (apdu[5] == 0x3F) {
+			sel_df[1] = sel_df[2] = 0;
+			sel_ef = 0;
+		} else if (apdu[5] == 0x7F) {
+			sel_df[1] = fid;
+			sel_df[2] = 0;
+			sel_ef = 0;
+		} else if (apdu[5] == 0x5F && sel_df[1] != 0) {
+			sel_df[2] = fid;
+			sel_ef = 0;
+		} else {
+			sel_ef = fid;
+		}
+	} else if (ins == 0x20 && apdu[3] == 0x01 && len == 5u + CHV_LEN) {
+		for (unsigned int i = 0; i < CHV_LEN; i++)
+			chv1[i] = apdu[5 + i];
+		chv1_known = true;
+	} else if (ins == 0x24 || ins == 0x26 || ins == 0x28 || ins == 0x2C) {
+		chv1_known = false;
+	}
+	if (ins != 0xC0 && repeatable(ins)) {
+		for (size_t i = 0; i < len; i++)
+			prev[i] = apdu[i];
+		prev_len = len;
+	} else if (ins != 0xC0) {
+		prev_len = 0;
+	}
+}
+
+/* An exchange of the recovery, which must end in a success status. */
+static int replay(const uint8_t *apdu, size_t len) {
+	uint8_t resp[SIM_APDU_MAX + 2];
+	int n = transfer(apdu, len, resp, sizeof(resp));
+
+	return n < 0 ? n : n >= 2 && status_ok(resp[n - 2]) ? 0 : -EPROTO;
+}
+
+static int restore(const uint8_t *apdu) {
+	uint8_t select[7] = {0xA0, 0xA4, 0x00, 0x00, 0x02, 0, 0};
+	uint16_t path[] = {sel_df[1], sel_df[2], sel_ef};
+	int ret = 0;
+
+	/* After the reset the card is at the MF. */
+	for (unsigned int i = 0; i < 3 && ret == 0; i++) {
+		if (path[i] == 0)
+			continue;
+		select[5] = (uint8_t)(path[i] >> 8);
+		select[6] = (uint8_t)path[i];
+		ret = replay(select, sizeof(select));
+	}
+	if (ret == 0 && chv1_known) {
+		uint8_t verify[5 + CHV_LEN] = {0xA0, 0x20, 0x00, 0x01, CHV_LEN};
+
+		for (unsigned int i = 0; i < CHV_LEN; i++)
+			verify[5 + i] = chv1[i];
+		ret = replay(verify, sizeof(verify));
+	}
+	if (ret == 0 && apdu != NULL && apdu[1] == 0xC0)
+		ret = prev_len > 0 ? replay(prev, prev_len) : -ENOENT;
+	return ret;
+}
+
+static int recover(const uint8_t *apdu, size_t len, uint8_t *resp, size_t max, int ret) {
+	struct sim_atr atr;
+
+	for (unsigned int n = 1; n <= RECOVER_TRIES && repeatable(apdu[1]); n++) {
+		int r;
+
+		hal_sim_off();
+		hal_msleep(RETRY_MS);
+		r = power_up(&atr);
+		if (r != 0) {
+			hal_log(HAL_LOG_WARN, "sim: reset after %d: no card (%d)", ret, r);
+			return ret;
+		}
+		r = restore(apdu);
+		if (r == 0)
+			r = transfer(apdu, len, resp, max);
+		hal_log(r < 0 ? HAL_LOG_WARN : HAL_LOG_INFO,
+		        "sim: reset after %d, path %04x/%04x/%04x ef %04x%s, again %d: %d", ret,
+		        sel_df[0], sel_df[1], sel_df[2], sel_ef, chv1_known ? " chv1" : "", n, r);
+		if (r >= 0) {
+			status.recoveries++;
+			return r;
+		}
+		/* The card answers, but not as before the reset: a second reset won't change that. */
+		if (r == -EPROTO || r == -ENOENT)
+			break;
+	}
+	return ret;
+}
+
+int sim_apdu(const uint8_t *apdu, size_t len, uint8_t *resp, size_t max) {
+	int ret;
+
+	/* Case 1 and 2: the header alone. Case 3: P3 data bytes. Case 4: those and Le. */
+	if (len < 5 || len > SIM_APDU_MAX || (len != 5u && len != 5u + apdu[4] &&
+	    len != 5u + apdu[4] + 1u) || (len != 5u && apdu[4] == 0))
+		return -EINVAL;
+	if (!up)
+		return -ENOTCONN;
+	lock_take();
+	exchange(true);
+	ret = transfer(apdu, len, resp, max);
+	if (ret == -ETIMEDOUT || ret == -EIO)
+		ret = recover(apdu, len, resp, max, ret);
+	if (ret >= 2)
+		note(apdu, len, resp, ret);
 	exchange(false);
 	hal_mutex_unlock(&lock);
 	return ret;

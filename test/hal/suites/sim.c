@@ -111,6 +111,9 @@ HALTEST_SUITE(sim) {
 	tap_ok(r == 2 && resp[0] == 0x9F, "SELECT EF IMSI: 9F xx");
 	r = apdu(read_imsi, sizeof(read_imsi));
 	tap_ok(r == 11 && resp[8] != 0xFF && resp[9] == 0x90 && resp[10] == 0x00, "READ BINARY EF IMSI: 9 bytes and 90 00");
+	uint8_t imsi[11];
+	for (unsigned int i = 0; i < sizeof(imsi); i++)
+		imsi[i] = resp[i];
 	r = apdu(run_gsm, sizeof(run_gsm));
 	tap_ok(r == 2 && resp[0] == 0x9F && resp[1] == 0x0C, "RUN GSM ALGORITHM: 9F 0C (12 bytes offered)");
 	r = apdu(get_response, sizeof(get_response));
@@ -125,6 +128,30 @@ HALTEST_SUITE(sim) {
 	tap_eq_u32("an APDU without a header: -EINVAL", (uint32_t)-EINVAL, (uint32_t)r);
 	r = apdu(run_gsm, sizeof(run_gsm) - 1);
 	tap_ok(r == 2 && resp[0] == 0x9F && resp[1] == 0x0C, "RUN GSM ALGORITHM without Le (case 3): 9F 0C too");
+
+	/* A lost answer byte (the stall of doc/hw/sim.md fact 21): the card is reset, DF_GSM and
+	   EF IMSI selected again and the command repeated. */
+	struct sim_status st;
+	sim_status(&st);
+	uint32_t recoveries = st.recoveries;
+	hal_sim_lose_answers(1);
+	r = apdu(read_imsi, sizeof(read_imsi));
+	sim_status(&st);
+	bool same = r == 11;
+	for (unsigned int i = 0; same && i < sizeof(imsi); i++)
+		same = resp[i] == imsi[i];
+	tap_ok(same && st.recoveries == recoveries + 1,
+	        "READ BINARY with its answer lost: the card reset, EF IMSI again (ret %d, recoveries %lu)",
+	        r, (unsigned long)(st.recoveries - recoveries));
+	r = apdu(run_gsm, sizeof(run_gsm));
+	hal_sim_lose_answers(1);
+	r = apdu(get_response, sizeof(get_response));
+	tap_ok(r == 14 && resp[12] == 0x90 && resp[13] == 0x00,
+	        "GET RESPONSE with its answer lost: RUN GSM ALGORITHM repeated, SRES and Kc (ret %d)", r);
+	hal_sim_lose_answers(100);
+	r = apdu(read_imsi, sizeof(read_imsi));
+	hal_sim_lose_answers(0);
+	tap_ok(r == -ETIMEDOUT, "every answer lost: the error after two resets (ret %d)", r);
 
 	sim_stop();
 	r = apdu(select_mf, sizeof(select_mf));

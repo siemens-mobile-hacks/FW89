@@ -43,8 +43,9 @@
 static volatile unsigned int parity_errors, line_overruns, ring_overruns;
 static volatile uint8_t rx[RX_SIZE];
 static volatile uint32_t rx_in, rx_out;
-static volatile bool tx_busy, tx_ambiguous, overrun, irq_on;
+static volatile bool tx_busy, tx_ambiguous, overrun, irq_on, lose_next;
 static volatile uint16_t events;
+static volatile unsigned int lose_answers;
 static volatile uint64_t tx_start;
 static volatile uint32_t tx_late_us, tx_worst_us;
 static volatile unsigned int tx_late, tx_count;
@@ -89,6 +90,8 @@ static void service(void) {
 				tx_late++;
 				tx_ambiguous = true;
 			}
+		} else if (lose_next) {
+			lose_next = false;
 		} else if (rx_in - rx_out < RX_SIZE) {
 			rx[rx_in % RX_SIZE] = (uint8_t)SIM_RXB;
 			rx_in++;
@@ -126,7 +129,7 @@ static void flush(void) {
 
 	SIM_ICR = FLAGS;
 	rx_out = rx_in;
-	tx_busy = overrun = false;
+	tx_busy = overrun = lose_next = false;
 	hal_irq_restore(state);
 }
 
@@ -244,8 +247,12 @@ static int take_overrun(void) {
 
 /* With IRQ masked: the write, after a received byte's pending event is taken, so that the next
  * OK is the send's. */
-static void tx_begin(uint8_t byte) {
+static void tx_begin(uint8_t byte, bool answered) {
 	service();
+	if (answered && lose_answers > 0) {
+		lose_answers--;
+		lose_next = true;
+	}
 	tx_busy = true;
 	tx_ambiguous = false;
 	tx_late_us = TX_AMBIGUOUS_ETU * hal_sim_etu_us();
@@ -266,7 +273,7 @@ static int send_masked(uint8_t byte, uint32_t timeout_us) {
 	hal_irqstate_t state = hal_irq_save();
 	int ret = 0;
 
-	tx_begin(byte);
+	tx_begin(byte, true);
 	for (;;) {
 		uint64_t waited = hal_time_us() - tx_start;
 
@@ -292,7 +299,7 @@ int hal_sim_send(uint8_t byte, uint32_t timeout_us, bool answered) {
 		return send_masked(byte, timeout_us);
 	start = hal_time_us();
 	state = hal_irq_save();
-	tx_begin(byte);
+	tx_begin(byte, answered);
 	hal_irq_restore(state);
 	/* A parity error the card signals makes the line repeat the byte: the OK comes later. */
 	for (;;) {
@@ -330,6 +337,10 @@ int hal_sim_receive(uint8_t *byte, uint32_t timeout_us) {
 
 unsigned int hal_sim_parity_errors(void) {
 	return parity_errors;
+}
+
+void hal_sim_lose_answers(unsigned int n) {
+	lose_answers = n;
 }
 
 void hal_sim_counters(struct hal_sim_counters *out) {

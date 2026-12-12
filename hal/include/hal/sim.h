@@ -59,6 +59,9 @@ struct hal_sim_counters {
 	uint32_t tx_hist[8];        /* the last 8 write-to-OK times, oldest first */
 };
 void hal_sim_counters(struct hal_sim_counters *out);
+/* Tests: the card's first byte after each of the next n answered sends is dropped as an OK merged
+ * with the send's was (RXB not read), so the exchange stalls as it did then. */
+void hal_sim_lose_answers(unsigned int n);
 /* SIM_STAT and SIM_RIS, for diagnostics. */
 uint32_t hal_sim_stat(void);
 uint32_t hal_sim_ris(void);

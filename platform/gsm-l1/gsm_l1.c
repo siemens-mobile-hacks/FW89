@@ -259,8 +259,9 @@ static int sim_dead(uint8_t *resp, size_t max) {
 /*
  * The SIM card: platform/sim's T=0 exchange on hal/sim's line, the card started at the first
  * command (the ATR takes about 30 ms, 0.3 s when no card answers: platform/sim tries three
- * times). A card that doesn't answer is reported dead (sim_dead()) and stays off until something
- * starts it again (services/telephony retries).
+ * times). An exchange that fails on the line has been retried by platform/sim after a reset of
+ * the card already; a card that still doesn't answer is reported dead (sim_dead()) and stays off
+ * until something starts it again (services/telephony retries).
  */
 int gsm_l1_sim(const uint8_t *apdu, size_t len, uint8_t *resp, size_t max) {
 	static uint32_t refused[256 / 32];
