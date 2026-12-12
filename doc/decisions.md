@@ -2700,6 +2700,33 @@ for Siemens phones: 132x176 and 320x240 … I want to support SGOLD phones too i
   and chip differences are worked out (D2).
 - **First step:** the S75 and the S68 share one 132x176 image; the EL71 image follows.
 
+*Amended 2026-12-12 (coordinator), the first step as built:*
+- **Images:** `boards/images.toml` lists them: `sgold2-132x176` (header id `132x176`) with the S75
+  and the S68, and `el71` with the EL71 alone. `tools/fw89.py build --board sgold2-132x176`, or
+  `--board s75`/`s68`, builds the shared image once and gives each phone its view of it in
+  `build/<phone>[-debug]/` ([development.md](development.md#building-fw89)). Its header names the
+  image, has hardware ID 0 and lists only the regions every phone of it shares (fw, stock,
+  crashlog, apps), so `fw89img build-flash` takes it with either phone's map.
+- **Descriptors:** boardgen writes one `struct fw89_board` per board of the image; `fw89_board()`
+  returns the one the start picked, from `hal/` upward (`hal/` stays OS-agnostic). What is fixed
+  at compile time must be the same on every board of an image, or boardgen refuses it: the CPU,
+  RAM size, panel size (the UI's density), backlight, PMIC and its address, flash base and size,
+  the fw, stock, crashlog and apps regions, a GPIO name's pin. `FW89_IMAGE_HAS_<PHONE>` leaves out
+  the code of phones an image doesn't carry; the HAL test images and host tests are one-board
+  images and use it for their compile-time choices.
+- **Detection** (`hal/src/board/board_detect.c`, before the clocks and EBU set-up, with the PMIC
+  watchdog served): `SCU_CHIPID`; the dies' IDs and CFI sizes on CS0, CS2 and CS3, from SRAM,
+  each window saved and restored, CS3 only when CS2 answers, as the stock probes; the straps
+  (400 + straps on the SGOLD2); the bootcore's name and version at the SGOLD2 and ELKA places.
+  Each board lists the die sets it accepts (`[detect] flash`). The matcher
+  (`hal/src/board/board_match.c`) is pure and host-tested; no match or several print
+  `FW89 <image>: Invalid HW: …; switching the phone off` and switch off. The S75's Intel and
+  Spansion pairs, the S68's ST die and the EL71's ST and Intel dies are listed; the stock model
+  string is not needed so far (the straps tell the S68 from the EL71).
+- **Kept per phone:** NuttX's NSH image, the bare-metal image and the RAM-boot payloads (install
+  packages), and every install step. The image holds no stock data: `fw89.py flash` and the kit
+  put each phone's own in at install, as before.
+
 ## D85. Audio routing runs the stock's audio script for now; FW89's own routing replaces it later
 
 *Owner, 2026-12-12, on [S-audio-scripts](spikes/S-audio-scripts.md): "Let's do it with a plan to

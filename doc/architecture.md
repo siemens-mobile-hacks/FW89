@@ -118,11 +118,22 @@ FW89/
   - the DSP personality and the accepted startup-stream hashes;
   - audio routes;
   - key roles (which key is softkey left, play/pause, volume, …).
+- **Images** (`boards/images.toml`, D84): one flash image serves the phones of one screen size.
+  The S75 and the S68 share `sgold2-132x176` (header id `132x176`); the EL71 has its own for now.
 - **boardgen** (`tools/boardgen`, Python):
   - resolves `extends` and merges the bsp TOML with the overlay;
-  - emits C tables (keymap, panel, PMIC, ADC channels, GPIO roles), a NuttX defconfig fragment
-    and `flashmap.json`;
+  - emits, per image, C tables and a const descriptor per board (`struct fw89_board`: keymap and
+    roles, panel, PMIC revision, ADC channels, card, DSP, flash map, detection facts), the GPIO
+    names of every board, a NuttX defconfig fragment and `flashmap.json` per board;
+  - refuses an image whose boards differ in what is fixed at compile time: CPU, RAM size, panel
+    size (the UI's density), backlight, PMIC and its address, flash base and size, the fw, stock,
+    crashlog and apps regions, and a GPIO name's pin;
   - is tested against the bsp's own generated `board_*.h`.
+- **The board at run time:** `fw89_board()` returns the descriptor the start picked
+  (`hal/src/board/board_detect.c`, section 5); code that differs per phone asks it
+  (`fw89_board_is(FW89_PHONE_S75)`, `fw89_board()->panel`, `fw89_board_has_gpio(pin)`), from
+  `hal/` upward. `FW89_IMAGE_HAS_<PHONE>` only leaves out the code of phones the image doesn't
+  carry. Services see the board through `platform/board.h` (name, image, model, the detection).
 - **The bsp submodule is read-only to FW89.** Its committed `lib/gen` headers are used as they
   are, and `gen_headers.pl` is never run inside it.
 
@@ -141,7 +152,7 @@ The header carries both entry forms seen in stock firmware: the EL71 jumps throu
 | 0x08–0x37 | 0xFF |
 | 0x38 | 0xA0080000 (the bootcore jumps through this; it leads to the trampoline at 0x00) |
 | 0x3C | `"CJKT"` (the bootcore's only check) |
-| 0x40 | FW89 header: magic, header version, firmware version and git id, board id, expected hardware ID, image size, SHA-256 of the image, the flash map (region id, start, size, flags, map version), DSP slot address. Byte layout: [../tools/fw89img/README.md](../tools/fw89img/README.md#image-layout-0x000xff) |
+| 0x40 | FW89 header: magic, header version, firmware version and git id, board id (the image's id for a shared image), expected hardware ID (0 for a shared image), image size, SHA-256 of the image, the flash map (region id, start, size, flags, map version), DSP slot address. Byte layout: [../tools/fw89img/README.md](../tools/fw89img/README.md#image-layout-0x000xff) |
 | 0x100 | `head.S` entry, ARM state |
 
 ### EL71 flash map
@@ -241,7 +252,8 @@ copied (`.sdram_text`, D83).
 
 ### Building an image
 
-`tools/fw89.py build --board el71 [--debug]`:
+`tools/fw89.py build --board el71 [--debug]` (or `--board sgold2-132x176`, the S75 and S68
+image, which `--board s75` and `s68` also build: [development.md](development.md#building-fw89)):
 1. boardgen → generated tables, defconfig fragment, `flashmap.json`.
 2. NuttX build with **Make** (kernel, chip, board, hal, platform, os adapters, sieffs, vfat)
    in a `git archive` copy of the submodule, then `make export` (S0.1). NuttX's CMake build
@@ -285,26 +297,36 @@ lists it as "leave erased" (T7.4).
    - keep the PMIC watchdog GPIO (`GPIO_PM_WADOG`) toggling inside its window: too early and too
      late both reset the phone;
    - handle the SCU watchdog.
-3. **Clocks and memory:** copy `.ramfunc` to SRAM. From SRAM:
+3. **Which phone (D84):** copy `.ramfunc` to SRAM, then, read-only and before any write that
+   depends on the phone: `SCU_CHIPID`; the flash dies' IDs and sizes on CS0, CS2 and CS3 (from
+   SRAM, each chip select's window saved and restored; CS3 only if CS2 has a die, as the stock
+   probes); the HW_DET straps (hardware ID 400 + straps on the SGOLD2); the bootcore's name and
+   version in the flash. They must match exactly one descriptor of the image
+   (`hal/src/board/board_match.c`, host-tested); otherwise the start prints
+   `FW89 <image>: Invalid HW: no board matches|several boards match: <facts>; switching the phone
+   off` and switches off through the PMIC watchdog, as the stock stops on "Invalid HW". The banner
+   then says `board=<b> hwid=<n>`, the start `board: <b> image=<id>, <facts>`, and `fw89 board`
+   repeats it.
+4. **Clocks and memory:** from SRAM, with the phone's EBU values:
    - set the PLL (values from `doc/hw/clocks.md`, T0.4);
    - set the EBU timings for the flash;
    - then initialise SDRAM.
 
    No EBU or SDRAM change ever runs from NOR or SDRAM.
-4. **Enter the OS:**
+5. **Enter the OS:**
    - install the vectors, build the page table, enable the MMU and caches;
    - copy `.data`, zero `.bss`;
    - start NuttX (`nx_start`).
-5. **Interrupts and timers:**
+6. **Interrupts and timers:**
    - The Infineon VIC feeds `arm_decodeirq`.
    - FIQ is reserved for a future GSM layer 1; for now it logs. NuttX's ARM9 code starts every
      thread with FIQ masked, so a layer 1 on FIQ needs its own design (T2.1).
    - GPTU0 raises the tick interrupt, measured against STM at start; NuttX's ticks follow STM,
      the clock source (doc/hw/timers.md fact 11; tickless later). USART0 is the console.
-6. **Vectors and SVC:** the SVC handler is NuttX's own (no foreign-SWI hook, D17).
+7. **Vectors and SVC:** the SVC handler is NuttX's own (no foreign-SWI hook, D17).
    - The chip owns the head and the vector table. Vectors are high (0xFFFF0000), one 4 KiB SRAM
      page; VA 0 stays unmapped so NULL dereferences fault (S0.1).
-7. **Board init:**
+8. **Board init:**
    - I2C and the PMIC ID;
    - a watchdog thread with a liveness check, so a hung service resets the phone;
    - keypad, panel and backlight, RTC;

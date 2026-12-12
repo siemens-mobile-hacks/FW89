@@ -225,6 +225,10 @@ emu_tests() {
 	# The IMEI from the OTP (doc/hw/imei.md) against the test IMEI the emulator was given, and
 	# *#06# opening About; the S75 also with its Spansion die
 	emu_test imei 'el71 s75 s68' '^(otp|spansion|FAIL|PASS)' test/emu/imei_test.py --no-build
+	# D84: the S75 and S68 image finds its phone at start (the S75 with both its flash models),
+	# and stops on the EL71, which isn't in it
+	emu_test board-detect 's75 s68' '^(image|s75|s68|el71|FAIL|PASS)' \
+		test/emu/board_detect_test.py --no-build
 	# S8.2 GSM sync: power scan, FCCH and SCH of the emulator's cell (BSIC, frame number); a HAL-test
 	# suite that builds its own image, named after the instance
 	emu_test gsm-sync 'el71 s75 s68' '^(PASS|FAIL|[a-z0-9]+: BSIC)' test/emu/gsm-sync/run.py

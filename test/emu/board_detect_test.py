@@ -1,0 +1,158 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+"""One image, the phone found at start (D84; hal/src/board/board_detect.c).
+
+The debug image of sgold2-132x176, the same file in build/s75-debug and build/s68-debug, with
+the phone's own stock data put in by fw89img build-flash (FW89_FULLFLASH_<BOARD>):
+  1. --board s75 on siemens-s75 and siemens-s75+spansion (the S75's AMD dies), --board s68 on
+     siemens-s68: the banner's "board=<b> hwid=<n>", the start's "board: <b>
+     image=sgold2-132x176, <facts>" with the chip, the dies on CS0/CS2/CS3, the hardware ID and
+     the bootcore the emulated phone has, and "fw89 board" saying the same (not on the AMD dies,
+     whose first start formats the data region for minutes);
+  2. --board s68 also: the S68's flash on siemens-el71 (the S68's flash and bootcore, but
+     hardware ID 408): no board of the image matches, so the start prints "Invalid HW: no board
+     matches: <facts>" and the phone goes off before any board-specific write, without reaching
+     NuttX.
+The instances are always stopped.
+
+  test/emu/board_detect_test.py --board s75|s68 [--base FULLFLASH] [--name N] [--no-build]
+"""
+import argparse
+import os
+import re
+import sys
+import time
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from uidemo import EMU, FW89IMG, ROOT, emu_ok, run  # noqa: E402
+
+IMAGE = 'sgold2-132x176'
+# What each emulated phone's detection finds (the emulator's boards and fullflashes).
+FACTS = {
+    's75': 'chip 1b00 rev [0-9a-f]{2}, flash cs0 0089:880d 32M cs2 0089:881c 32M cs3 none, '
+           'hwid 400, bootcore BC75 0202',
+    's75+spansion': 'chip 1b00 rev [0-9a-f]{2}, flash cs0 0001:227e 32M cs2 0001:227e 32M '
+                    'cs3 none, hwid 400, bootcore BC75 0202',
+    's68': 'chip 1b00 rev [0-9a-f]{2}, flash cs0 0020:8819 64M cs2 none cs3 none, hwid 404, '
+           'bootcore BC85 0300',
+    'el71': 'chip 1b00 rev [0-9a-f]{2}, flash cs0 0020:8819 64M cs2 none cs3 none, hwid 408, '
+            'bootcore BC85 0300',
+}
+HWID = {'s75': 400, 's68': 404}
+PHONES = ('s75', 's68')
+# The emulated phones each phone's flash is started on: the S75's with its Intel and its AMD dies,
+# the S68's as an S68 and on the EL71 (hardware ID 408), which no board of the image is.
+DEVICES = {'s75': ('s75', 's75+spansion'), 's68': ('s68', 'el71')}
+
+
+def log_of(name):
+    return ROOT / 'build/run' / name / 'serial.log'
+
+
+def wait(name, pattern, timeout):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        path = log_of(name)
+        m = pattern.search(path.read_bytes()) if path.exists() else None
+        if m:
+            return m
+        time.sleep(0.2)
+    return None
+
+
+def good(name, flash, device, board, failures):
+    label = device
+    run(EMU + ['start', name, '--device', f'siemens-{device}', '--flash', flash, '--serial'])
+    try:
+        banner = wait(name, re.compile(rb'FW89 \S+ board=(\S+) hwid=(\d+)'), 30)
+        got = banner and (banner.group(1).decode(), int(banner.group(2)))
+        print(f'{label}: banner board={got[0]} hwid={got[1]}' if got else f'{label}: no banner',
+              flush=True)
+        if got != (board, HWID[board]):
+            failures.append(f'{label}: banner {got}, expected {(board, HWID[board])}')
+        line = re.compile(rb'board: (\S+) image=(\S+), ([^\r\n]*)\r?\n')
+        m = wait(name, line, 60)
+        if not m:
+            failures.append(f'{label}: no "board: ..." line at start')
+            return
+        text = m.group(0).decode().strip()
+        print(f'{label}: {text}', flush=True)
+        if (m.group(1).decode(), m.group(2).decode()) != (board, IMAGE) or \
+                not re.fullmatch(FACTS[device], m.group(3).decode()):
+            failures.append(f'{label}: "{text}", expected board {board}, image {IMAGE}, '
+                            f'{FACTS[device]}')
+        if device == 's75+spansion':
+            return
+        if not wait(name, re.compile(rb'fw89_main: start board=%s ' % board.encode()), 90):
+            failures.append(f'{label}: no "fw89_main: start board={board}"')
+            return
+        start = log_of(name).stat().st_size
+        if not emu_ok('serial', name, '--send', r'fw89 board\r', '--expect',
+                      r'board: \S+ image=[^\r\n]*\r?\n', '--timeout', 30):
+            failures.append(f'{label}: no answer to "fw89 board"')
+            return
+        answer = line.search(log_of(name).read_bytes(), start)
+        if not answer or answer.group(0) != m.group(0):
+            failures.append(f'{label}: "fw89 board" said '
+                            f'{answer.group(0).decode().strip() if answer else "nothing"}')
+    finally:
+        emu_ok('stop', name)
+
+
+def invalid(name, flash, device, failures):
+    label = f'{device} with the s68 flash'
+    run(EMU + ['start', name, '--device', f'siemens-{device}', '--flash', flash, '--serial'])
+    try:
+        m = wait(name, re.compile(rb'FW89 %s: Invalid HW: ([^\r\n]*)\r?\n' % IMAGE.encode()), 30)
+        if not m:
+            failures.append(f'{label}: no "Invalid HW"')
+            return
+        text = m.group(1).decode()
+        print(f'{label}: Invalid HW: {text}', flush=True)
+        if not re.fullmatch(rf'no board matches: {FACTS[device]}; switching the phone off', text):
+            failures.append(f'{label}: "{text}"')
+        # Nothing after it: neither NuttX nor a board's driver ran.
+        if wait(name, re.compile(rb'board=|nx_start|fw89_main'), 5):
+            failures.append(f'{label}: the start went on after "Invalid HW"')
+    finally:
+        emu_ok('stop', name)
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    p.add_argument('--board', required=True, choices=PHONES)
+    p.add_argument('--base', help='fullflash (default: $FW89_FULLFLASH_<BOARD>)')
+    p.add_argument('--name', help='emulator instance prefix (default: detect-<board>)')
+    p.add_argument('--no-build', action='store_true', help='use the existing image')
+    a = p.parse_args()
+    base = a.base or os.environ.get(f'FW89_FULLFLASH_{a.board.upper()}')
+    if not base:
+        sys.exit(f'board_detect_test: set FW89_FULLFLASH_{a.board.upper()} or --base')
+    if not a.no_build:
+        run([sys.executable, str(ROOT / 'tools/fw89.py'), 'build', '--board', IMAGE, '--debug'])
+    failures = []
+    images = [ROOT / 'build' / f'{b}-debug' / f'fw89-{b}.img' for b in PHONES]
+    if images[0].read_bytes() != images[1].read_bytes():
+        failures.append(f'{images[0].relative_to(ROOT)} and {images[1].relative_to(ROOT)} differ')
+    else:
+        print(f'image: {images[0].stat().st_size} bytes, the same for {" and ".join(PHONES)}',
+              flush=True)
+    out = ROOT / 'build' / f'{a.board}-debug'
+    flash = out / 'flash-test-detect.bin'
+    run([FW89IMG, 'build-flash', '--flashmap', out / 'gen/flashmap.json', '--base',
+         str(Path(base).resolve()), '--image', out / f'fw89-{a.board}.img', '--out', flash])
+    name = a.name or f'detect-{a.board}'
+    for device in DEVICES[a.board]:
+        if device == 'el71':
+            invalid(f'{name}-{device}', flash, device, failures)
+        else:
+            good(f'{name}-{device.replace("+", "-")}', flash, device, a.board, failures)
+    for f in failures:
+        print(f'FAIL {a.board}: {f}')
+    print(f'{"PASS" if not failures else "FAIL"} {a.board}: board detection')
+    sys.exit(1 if failures else 0)
+
+
+if __name__ == '__main__':
+    main()
