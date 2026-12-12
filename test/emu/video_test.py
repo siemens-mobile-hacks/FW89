@@ -366,6 +366,7 @@ class Video:
             self.heap()
             uidemo.emu_ok('serial', self.name, '--send', f'fw89 video open {path}\\r', '--expect',
                           r'\n', '--timeout', 30)
+            self.run.cmd('cpu-info reset', r'cpu-info: reset[^\n]*\n', 20)
             t0, w0 = time.monotonic(), self.wav_seconds()
             first = last = None
             while time.monotonic() - t0 < seconds:
@@ -378,6 +379,11 @@ class Video:
                     if st['state'] in ('closed', 'ended', 'failed'):
                         break
             w1 = self.wav_seconds()
+            # The phone's clock and CPU load: the host's speed doesn't change them.
+            cpu = self.run.cmd('cpu-info', r'cpu-info: running[^\n]*\n', 20) or ''
+            m = re.search(r'governor=\S+ ms=(\d+).*?cpu-info: running ms=\d+ pct=(\d+)', cpu,
+                          re.S)
+            phone_ms, busy = (int(m.group(1)), int(m.group(2))) if m else (0, -1)
             level = -120.0
             if wav.exists() and w1 > w0 + 0.5:
                 try:
@@ -394,7 +400,8 @@ class Video:
             fps = last['shown'] * 1000 / last['pos'] if last['pos'] else 0
             dfps = last['decoded'] * 1000 / last['pos'] if last['pos'] else 0
             print(f'survey: {orig}: {last["state"]} err {last["err"]} pos {last["pos"]} ms in '
-                  f'{ran:.0f} s, shown {last["shown"]} dropped {last["dropped"]} decoded '
+                  f'{ran:.0f} s ({phone_ms} ms by the phone, cpu {busy}%), shown '
+                  f'{last["shown"]} dropped {last["dropped"]} decoded '
                   f'{last["decoded"]} ({fps:.1f} shown/s, {dfps:.1f} decoded/s), sound '
                   f'{int(last["sound"])}, capture {level:.0f} dBFS, first picture '
                   f'{"%.0f s" % first[0] if first else "never"}', flush=True)
