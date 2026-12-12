@@ -35,6 +35,8 @@
  *           percent=<0-100> charger=<..> alert=<none|low|empty> [fake]
  *   powerd: switch on               (charge-only mode left)
  *   powerd: screen <on|dim|off> level=<0-5>
+ *   powerd: backlight level=<0-5> error <-errno>[, again]   (a write failed; "again": tried
+ *                                   again in 100 ms, up to 5 times)
  *   powerd: autolock
  *   powerd: alert <low|empty> percent=<n>
  *   powerd: dsp <gated|busy|error> <ret>

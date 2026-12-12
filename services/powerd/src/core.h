@@ -110,8 +110,19 @@ struct policy {
 	bool empty_due; /* the empty grace is running */
 	bool shutdown_sent;
 	uint32_t empty_at;
-	uint32_t low_at; /* the last "Battery low", or when the level became low again without one */
+	uint32_t low_at;  /* the last "Battery low", or when the level became low again without one */
+	uint8_t bl_tries; /* failed backlight writes since the screen state changed */
+	bool bl_retry;    /* set the backlight again at bl_retry_at */
+	uint32_t bl_retry_at;
 };
+
+/*
+ * A backlight write that failed for a reason that can pass (an I2C error or timeout) is tried
+ * again this often, this far apart. A refusal that stays (-EPERM: the S75's boost without the
+ * W2182, D46; -ENODEV: no display; -EINVAL) is not.
+ */
+#define POLICY_BACKLIGHT_TRIES    5
+#define POLICY_BACKLIGHT_RETRY_MS 100u
 
 /* What the caller has to do, as a bit mask. */
 enum {
@@ -121,6 +132,7 @@ enum {
 	POLICY_ACT_ALERT_EMPTY = 1u << 3, /* show the battery-empty countdown */
 	POLICY_ACT_LEVEL = 1u << 4,       /* the alert level changed: publish the battery */
 	POLICY_ACT_SHUTDOWN = 1u << 5,    /* switch off now (battery empty) */
+	POLICY_ACT_BACKLIGHT = 1u << 6,   /* set the backlight again: a write failed (no event) */
 };
 
 void policy_init(struct policy *p, const struct policy_cfg *cfg, uint32_t now);
@@ -141,6 +153,12 @@ uint32_t policy_battery(struct policy *p, int percent, bool empty_mv, bool charg
 uint32_t policy_wait_ms(const struct policy *p, uint32_t now);
 /* The backlight level for the current screen state. */
 unsigned int policy_level(const struct policy *p);
+/*
+ * The result of setting the backlight to policy_level(): fresh for a POLICY_ACT_SCREEN, false for
+ * a POLICY_ACT_BACKLIGHT retry. Schedules the next retry. True if ret is a failure worth a log
+ * line.
+ */
+bool policy_backlight_result(struct policy *p, int ret, bool fresh, uint32_t now);
 
 /*
  * The start mode (doc/hw/charging.md facts 23, 25): started by the charger alone -> charge-only;

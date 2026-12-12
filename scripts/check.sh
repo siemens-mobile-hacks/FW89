@@ -197,8 +197,10 @@ emu_tests() {
 		test/emu/ramboot_stock_test.py --no-build
 	# T4.3 powerd: the gauge for the emulated voltage, backlight timeout and keypad lock on the PMIC
 	# trace, settings kept, faked charger, low and empty battery to the switch-off, charge-only mode
-	# and switching on with END (screenshots in tmp/powerd-shots)
-	emu_test powerd 'el71 s75 s68' '^(start|gauge|status|sleep|after reset|low|empty|charge|FAIL|PASS)' \
+	# and switching on with END (screenshots in tmp/powerd-shots); the light registers after a
+	# screen off and a key, and backlight writes under a thread above powerd
+	emu_test powerd 'el71 s75 s68' \
+		'^(start|gauge|status|sleep|wake|stress|after reset|low|empty|charge|FAIL|PASS)' \
 		test/emu/powerd_test.py --no-build
 	# T6.3 Settings and About: test/ui/settings.walk against the settings-* goldens, every setting
 	# changed by keys and kept over a restart (fw89 sys), brightness on the PMIC trace, volume in the

@@ -176,6 +176,14 @@ Settings, namespace `power` (`SETTINGS_NS_POWER`, `/data/settings/power`), throu
   above), the keypad lock's timer goes on, and the next key lights it as above.
 - `POWERD_REQ_INHIBIT` stops the timeouts: the UI sends it while a test holds the screen
   (`test-cfg hold=1`) or while it is paused (`ui-pause`).
+- A backlight write that fails (`display_backlight_set()` < 0) is logged
+  (`powerd: backlight level=N error E`) and tried again every 100 ms, up to 5 times, also while
+  inhibited; a refusal that stays (-EPERM: the S75's boost without the W2182, D46; -ENODEV) is
+  not. Keys on a screen powerd counts as lit change nothing, so without the retry a failed
+  "screen on" stayed dark until the next screen change (the owner's S75, 2026-12-11: an I2C wait
+  held off by a higher-priority thread took its deadline for a failure; fixed in `hal/i2c`).
+  After any failed write `hal_light_display()` writes the stock's whole on sequence again
+  ([hw/display.md](hw/display.md) facts 34, 49).
 
 Not done: the stock's fade (one PWM step per 27.7 ms, [hw/display.md](hw/display.md) fact 35) and
 its ~20 s timeout (fact 34); the keypad light (PWM2: hal_light has no control for it yet); the

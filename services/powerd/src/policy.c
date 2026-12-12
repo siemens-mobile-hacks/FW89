@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /* powerd's timers, alerts and start mode (core.h). Pure. */
+#include <errno.h>
 #include <stdint.h>
 
 #include "core.h"
@@ -51,6 +52,10 @@ uint32_t policy_tick(struct policy *p, uint32_t now) {
 	if (p->alert == POWERD_ALERT_LOW && reached(now, p->low_at + POLICY_LOW_REPEAT_MS)) {
 		p->low_at = now;
 		act |= POLICY_ACT_ALERT_LOW;
+	}
+	if (p->bl_retry && reached(now, p->bl_retry_at)) {
+		p->bl_retry = false;
+		act |= POLICY_ACT_BACKLIGHT;
 	}
 	if (p->inhibit)
 		return act;
@@ -114,6 +119,8 @@ uint32_t policy_wait_ms(const struct policy *p, uint32_t now) {
 		wait = t;
 	if (p->alert == POWERD_ALERT_LOW && (t = until(now, p->low_at + POLICY_LOW_REPEAT_MS)) < wait)
 		wait = t;
+	if (p->bl_retry && (t = until(now, p->bl_retry_at)) < wait)
+		wait = t;
 	if (p->inhibit)
 		return wait;
 	uint32_t dim_at = p->last_key + p->cfg.backlight_ms;
@@ -136,6 +143,20 @@ unsigned int policy_level(const struct policy *p) {
 		default:
 			return 0;
 	}
+}
+
+bool policy_backlight_result(struct policy *p, int ret, bool fresh, uint32_t now) {
+	if (fresh)
+		p->bl_tries = 0;
+	p->bl_retry = false;
+	if (ret >= 0 || ret == -EPERM || ret == -ENODEV || ret == -EINVAL)
+		return false;
+	if (p->bl_tries < POLICY_BACKLIGHT_TRIES) {
+		p->bl_tries++;
+		p->bl_retry = true;
+		p->bl_retry_at = now + POLICY_BACKLIGHT_RETRY_MS;
+	}
+	return true;
 }
 
 int policy_start_mode(enum power_start reason, bool charger, int mv, int start_min_mv) {

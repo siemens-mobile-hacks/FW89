@@ -204,14 +204,24 @@ static void dsp_idle(void) {
 	say("dsp %s %d", ret == 0 ? "gated" : ret == -EBUSY ? "busy" : "error", ret);
 }
 
+static void backlight(bool fresh, uint32_t now) {
+	unsigned int level = policy_level(&P.pol);
+	int ret = display_backlight_set(level);
+
+	if (policy_backlight_result(&P.pol, ret, fresh, now))
+		say("backlight level=%u error %d%s", level, ret, P.pol.bl_retry ? ", again" : "");
+}
+
 static void apply(uint32_t act, uint32_t now) {
 	if (act & POLICY_ACT_SCREEN) {
 		struct powerd_screen s = {.state = P.pol.screen, .level = (uint8_t)policy_level(&P.pol)};
-		display_backlight_set(s.level);
+		backlight(true, now);
 		say("screen %s level=%u", policy_screen_name(s.state), s.level);
 		publish(POWERD_EVT_SCREEN, &s, sizeof(s));
 		if (s.state == POWERD_SCREEN_OFF)
 			dsp_idle();
+	} else if (act & POLICY_ACT_BACKLIGHT) {
+		backlight(false, now);
 	}
 	if (act & POLICY_ACT_AUTOLOCK) {
 		say("autolock");

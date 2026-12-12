@@ -3,8 +3,9 @@
  * powerd's pure parts (services/powerd/src/core.h) on simulated values, per board with the
  * board's battery curve (boards/<board>.toml, doc/hw/battery.md facts 15-19): the gauge, its
  * filter, the alerts over a simulated discharge and charge, the backlight and keypad-lock
- * timers, and the start mode.
+ * timers, the backlight's retries after a failed write, and the start mode.
  */
+#include <errno.h>
 #include <stdint.h>
 #include <stdio.h>
 
@@ -508,6 +509,111 @@ static void test_start(void) {
 	CHECK_STR(policy_alert_name(7), "?");
 }
 
+/*
+ * The backlight as powerd's apply() sets it, on a display whose writes can fail. The owner's
+ * S75 (2026-12-11): brightness 1, so on, dim and on again all have level 1; after "screen off"
+ * a key logged "screen on level=1" but the backlight stayed dark until the level was changed.
+ */
+static int hw_level;
+static int set_fails;
+static int set_err;
+static int sets;
+
+static int fake_set(unsigned int level) {
+	sets++;
+	if (set_fails > 0) {
+		set_fails--;
+		return set_err;
+	}
+	hw_level = (int)level;
+	return 0;
+}
+
+static bool logged;
+
+static void apply_bl(struct policy *p, uint32_t act, uint32_t now) {
+	logged = false;
+	if (act & POLICY_ACT_SCREEN)
+		logged = policy_backlight_result(p, fake_set(policy_level(p)), true, now);
+	else if (act & POLICY_ACT_BACKLIGHT)
+		logged = policy_backlight_result(p, fake_set(policy_level(p)), false, now);
+}
+
+static void test_backlight_retry(uint32_t t0) {
+	const struct policy_cfg one = {.brightness = 1, .backlight_ms = 30000, .autolock_ms = 0};
+	struct policy p;
+	uint32_t now = t0;
+
+	hw_level = -1;
+	set_fails = 0;
+	set_err = -ETIMEDOUT;
+	policy_init(&p, &one, now);
+	apply_bl(&p, policy_activity(&p, now), now);
+	CHECK_INT(hw_level, 1);
+	now += 30000;
+	apply_bl(&p, policy_tick(&p, now), now);
+	CHECK_INT(p.screen, POWERD_SCREEN_DIM);
+	CHECK_INT(hw_level, 1);
+	now += POLICY_DIM_MS;
+	apply_bl(&p, policy_tick(&p, now), now);
+	CHECK_INT(p.screen, POWERD_SCREEN_OFF);
+	CHECK_INT(hw_level, 0);
+
+	/* The key after "screen off": the write fails (an I2C timeout). */
+	set_fails = 1;
+	apply_bl(&p, policy_activity(&p, now), now);
+	CHECK_INT(p.screen, POWERD_SCREEN_ON);
+	CHECK(logged);
+	CHECK_INT(hw_level, 0);
+	/* More keys on the "lit" screen change nothing in the policy: the retry has to come. */
+	CHECK_INT(policy_activity(&p, now + 10), 0);
+	CHECK_INT(policy_wait_ms(&p, now + 10), POLICY_BACKLIGHT_RETRY_MS - 10);
+	CHECK_INT(policy_tick(&p, now + 50) & POLICY_ACT_BACKLIGHT, 0);
+	now += POLICY_BACKLIGHT_RETRY_MS;
+	apply_bl(&p, policy_tick(&p, now), now);
+	CHECK(!logged);
+	CHECK_INT(hw_level, (int)policy_level(&p));
+	CHECK_INT(hw_level, 1);
+	CHECK_INT(policy_tick(&p, now + 1000) & POLICY_ACT_BACKLIGHT, 0);
+
+	/* A write that never succeeds: the first and POLICY_BACKLIGHT_TRIES more, then quiet. */
+	p.screen = POWERD_SCREEN_OFF;
+	apply_bl(&p, POLICY_ACT_SCREEN, now);
+	set_fails = 100;
+	sets = 0;
+	apply_bl(&p, policy_activity(&p, now), now);
+	for (int i = 0; i < 20; i++) {
+		now += POLICY_BACKLIGHT_RETRY_MS;
+		apply_bl(&p, policy_tick(&p, now), now);
+	}
+	CHECK_INT(sets, 1 + POLICY_BACKLIGHT_TRIES);
+	CHECK_INT(policy_wait_ms(&p, now) >= POLICY_BACKLIGHT_RETRY_MS, 1);
+	/* The next screen change tries again from the start. */
+	set_fails = 0;
+	now += 30000;
+	apply_bl(&p, policy_tick(&p, now), now);
+	CHECK_INT(p.screen, POWERD_SCREEN_DIM);
+	CHECK_INT(hw_level, 1);
+
+	/* Inhibit stops the timeouts, not the retry. */
+	set_fails = 1;
+	apply_bl(&p, policy_activity(&p, now), now);
+	policy_inhibit(&p, true, now);
+	now += POLICY_BACKLIGHT_RETRY_MS;
+	CHECK_INT(policy_tick(&p, now) & POLICY_ACT_BACKLIGHT, POLICY_ACT_BACKLIGHT);
+	policy_inhibit(&p, false, now);
+
+	/* A refusal that stays (the S75's boost without the W2182, no display): no retry, no log. */
+	for (int i = 0; i < 2; i++) {
+		set_err = i ? -ENODEV : -EPERM;
+		set_fails = 1;
+		p.screen = POWERD_SCREEN_OFF;
+		apply_bl(&p, policy_activity(&p, now), now);
+		CHECK(!logged);
+		CHECK_INT(p.bl_retry, 0);
+	}
+}
+
 int main(void) {
 	power_battery_profile(&prof);
 	CHECK(prof.points >= 2);
@@ -525,6 +631,8 @@ int main(void) {
 	test_timers(UINT32_MAX - 40000); /* the millisecond clock wraps */
 	test_low_repeat(1000);
 	test_low_repeat(UINT32_MAX - POLICY_LOW_REPEAT_MS / 2);
+	test_backlight_retry(1000);
+	test_backlight_retry(UINT32_MAX - 35000);
 	test_start();
 	return check_result("test_powerd");
 }

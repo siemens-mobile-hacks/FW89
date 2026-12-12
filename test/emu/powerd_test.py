@@ -18,6 +18,11 @@ discharges by test/host/powerd. Two instances, one after the other:
        ("ui: key woke the screen", no unlock hint); the next key shows the unlock hint.
        Screenshot: locked. Unlocked and in the menu, powerd's next keypad lock leaves the UI
        unlocked: the automatic lock is only for the idle screen.
+       Wake: at brightness 1 (the owner's S75, 2026-12-11) END held on the idle screen turns the
+       screen off and a key lights it at level 1: LIGHT_ENABLE, LIGHT_PWM1 and LIGHT_CONTROL in
+       the trace are those of the lit screen before (on the S75 without a W2182 the boost stays
+       refused, D46, so only the level). "fw89 backlight-stress 5000": no backlight write fails
+       while a thread above powerd spins 30 ms at a time (hal/i2c's waits, 2026-12-11).
     3. The settings are kept over a reset (backlight 60 s, keypad lock never).
     4. A charger (faked): "ui: battery N charging", the charging toast. Screenshot.
     5. Low battery (faked voltage): "powerd: alert low", the dialog. Screenshot. OK closes it;
@@ -60,6 +65,7 @@ FW89IMG = str(ROOT / 'tools/fw89img/fw89img')
 TRACE = re.compile(r'^\[\s*([0-9.]+)\]\s+\[(\w+)\]\s+(READ|WRITE)\[\d\]\s+([0-9A-Fa-f]+):\s+'
                    r'([0-9A-Fa-f]+)')
 LIGHT_PWM1 = 0x12  # doc/hw/display.md
+LIGHT_REGS = {'LIGHT_ENABLE': 0x0C, 'LIGHT_PWM1': LIGHT_PWM1, 'LIGHT_CONTROL': 0x14}
 PWM = [0, 8, 16, 28, 40, 64]  # backlight levels 0-5 (platform/display)
 PMIC_POWER, POWEROFF = 0x0E, 0x04
 PMIC_SUPPLY_ENABLE_1, SWITCH_OFF_SUPPLIES = 0x06, 0x0D
@@ -289,6 +295,78 @@ def check_sleep(phone, failures):
         if not phone.command(cmd, rb'powerd: set -?\d+' + NL) or \
                 b'powerd: set 0' not in phone.log()[start:]:
             failures.append(f'settings: "{cmd}" failed')
+
+
+def light_state(writes, until=float('inf')):
+    """The light registers as the PMIC writes up to trace time UNTIL left them."""
+    st = {}
+    for t, reg, v in writes:
+        if t <= until and reg in LIGHT_REGS.values():
+            st[reg] = v
+    return {name: st.get(reg) for name, reg in LIGHT_REGS.items()}
+
+
+def trace_until(phone, done, timeout=10):
+    """The PMIC writes once DONE(writes) is true, or after TIMEOUT seconds."""
+    deadline = time.monotonic() + timeout
+    while True:
+        writes = phone.pmic_writes()
+        if done(writes) or time.monotonic() > deadline:
+            return writes
+        time.sleep(0.2)
+
+
+def check_wake(phone, failures):
+    """The owner's S75 (2026-12-11): at brightness 1 a key after "screen off" logged "screen on
+    level=1" and the backlight stayed dark. The light registers after off and a key must be those
+    of the lit screen before; then a thread above powerd spinning 30 ms at a time must not make a
+    backlight write fail (fw89 backlight-stress)."""
+    start = len(phone.log())
+    if not phone.command('powerd set brightness 1', rb'powerd: set -?\d+' + NL) or \
+            b'powerd: set 0' not in phone.log()[start:]:
+        failures.append('wake: "powerd set brightness 1" failed')
+        return
+    if not expect(phone, rb'powerd: screen on level=1', start, failures, 'wake: not at level 1'):
+        return
+    start = len(phone.log())
+    phone.key('end', 120)
+    expect(phone, rb'ui: shown home', start, failures, 'wake: END did not go home', 10)
+    # The emulator writes trace.log behind the serial output.
+    writes = trace_until(phone, lambda w: light_state(w)['LIGHT_PWM1'] == PWM[1])
+    t_lit = writes[-1][0] if writes else 0
+    lit = light_state(writes)
+    start = len(phone.log())
+    phone.key('end', LONG_MS)
+    if not expect(phone, rb'powerd: screen off level=0', start, failures,
+                  'wake: held END did not turn the screen off', 10):
+        return
+    writes = trace_until(phone, lambda w: any(
+        t > t_lit and reg == LIGHT_PWM1 and v == 0 for t, reg, v in w))
+    offs = [t for t, reg, v in writes if t > t_lit and reg == LIGHT_PWM1 and v == 0]
+    if not offs:
+        failures.append('wake: no LIGHT_PWM1 = 0 for the screen off')
+        return
+    start = len(phone.log())
+    phone.key('down', 120)
+    if not expect(phone, rb'powerd: screen on level=1', start, failures, 'wake: no screen on'):
+        return
+    after = light_state(trace_until(phone, lambda w: light_state(w) == lit))
+    print(f'wake: lit {lit}, off at {offs[0]:.3f}, after the key {after} (trace time)',
+          flush=True)
+    if lit['LIGHT_PWM1'] != PWM[1] or after != lit:
+        failures.append(f'wake: light registers {after} after off and a key, lit {lit}')
+    if b'powerd: backlight level' in phone.log()[start:]:
+        failures.append('wake: a backlight write failed')
+
+    text = phone.command('backlight-stress 5000', rb'backlight-stress: [^\r\n]*' + NL, 120)
+    line = re.search(r'backlight-stress: [^\r\n]*', text or '')
+    print(f'stress: {line.group(0) if line else None}', flush=True)
+    if not line or field(line.group(0), 'failed') != '0' or field(line.group(0), 'hog') == '0':
+        failures.append('stress: backlight writes failed with a thread above powerd')
+    start = len(phone.log())
+    if not phone.command('powerd set brightness 5', rb'powerd: set -?\d+' + NL) or \
+            b'powerd: set 0' not in phone.log()[start:]:
+        failures.append('wake: "powerd set brightness 5" failed')
 
 
 def check_no_lock_in_menu(phone, failures):
@@ -547,6 +625,7 @@ def main():
             phone.release_end(0)
             check_start(phone, gauge, failures)
             check_sleep(phone, failures)
+            check_wake(phone, failures)
             if check_settings_kept(phone, failures):
                 check_charger(phone, failures)
                 check_low_empty(phone, gauge, failures)
