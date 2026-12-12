@@ -68,6 +68,10 @@
 #define JAVA_TICK_PRIORITY   (JAVA_VM_PRIORITY + 1) /* the VM's tick: above the VM's thread */
 /* Its presence: runs are interpreted only, without the dynamic compiler (doc/java.md "Speed"). */
 #define JAVA_NOJIT_FILE       JAVA_DIR "/nojit"
+/* Jazelle DBX for the interpreter (doc/java.md "Jazelle"): off unless JAVA_JAZELLE_FILE is
+   there, and JAVA_NOJAZELLE_FILE turns it off whatever else says on. */
+#define JAVA_JAZELLE_FILE     JAVA_DIR "/jazelle"
+#define JAVA_NOJAZELLE_FILE   JAVA_DIR "/nojazelle"
 #define JAVA_TRACE_FILE       JAVA_DIR "/trace" /* debug builds: its presence switches on the VM's trace */
 #define JAVA_FATAL_FILE       JAVA_DIR "/fatal" /* debug builds: the next run ends in a fatal error of the VM */
 #define JAVA_HANG_FILE        JAVA_DIR "/hang" /* debug builds: the next run takes its stop too late */

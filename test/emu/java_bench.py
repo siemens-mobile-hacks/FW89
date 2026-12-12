@@ -3,7 +3,7 @@
 """Java speed in the emulator (doc/java.md, "Speed"), on the debug image.
 
   test/emu/java_bench.py --board B [--name N] [--no-build] [--timing default|memory|icount]
-                         [--jar PATH --shot-after S] [--profile N]
+                         [--jar PATH --shot-after S] [--profile N] [--flag-file NAME]
 
 Without --jar: runs test/java/bench.jar ("fw89 j2me run bench") and prints its "Bench: ..."
 lines, each test's time by the phone's clock. It passes when the run ends with its total and the
@@ -93,6 +93,8 @@ def main():
     p.add_argument('--profile', type=int, default=0, metavar='N')
     p.add_argument('--profile-until', metavar='REGEX',
                    help='stop sampling when the console matches (e.g. "Bench: strings")')
+    p.add_argument('--flag-file', action='append', default=[], metavar='NAME',
+                   help='an empty file NAME in /data/java (nojit, jazelle, nojazelle)')
     a = p.parse_args()
     board = a.board
     name = a.name or f'java-bench-{board}'
@@ -117,6 +119,8 @@ def main():
             jars = [a.jar] + [j for j in [a.jar.with_suffix('.jad')] if j.exists()]
         for f in jars:
             shutil.copyfile(f, data / 'java' / f.name)
+        for flag in a.flag_file:
+            (data / 'java' / flag).write_bytes(b'')
         if run([PY, 'tools/fw89.py', 'flash', '--board', board, '--debug', '--data-dir', data,
                 '--no-samples', '--out', flash_bin]).returncode:
             sys.exit(f'FAIL {board}: java-bench: the flash failed')

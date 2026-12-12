@@ -37,14 +37,14 @@ VPATH += $(FW89_SRC)/os/nuttx/adapters
 HEAD_ASRC = head.S
 
 CHIP_ASRCS = pmb887x_vectors.S
-# The Jazelle probe (hal/jazelle.h, platform/jazelle.h).
-CHIP_ASRCS += jazelle_entry.S
+# Jazelle: the probe (hal/jazelle.h) and the VM's handlers (hal/jazelle_vm.h).
+CHIP_ASRCS += jazelle_entry.S jazelle_handlers.S jazelle_call.S
 CHIP_CSRCS = pmb887x_start.c pmb887x_mmu.c pmb887x_irq.c pmb887x_timer.c pmb887x_serial.c
 CHIP_CSRCS += pmb887x_idle.c pmb887x_cache.c pmb887x_rtc.c
 
 HAL_CSRCS = boot.c wdt.c clock.c ebu.c hwid.c stm.c usart.c dif.c w2182.c i2c.c light.c gpio.c keypad.c
 HAL_CSRCS += dsp.c pmic_audio.c mmci.c pmic.c pmic_charger.c rtc.c adc.c w2182_chip.c w2182_seq.c
-HAL_CSRCS += tpu.c rf.c afc.c sim.c jazelle.c
+HAL_CSRCS += tpu.c rf.c afc.c sim.c jazelle.c jazelle_vm.c jazelle_selftest.c
 CHIP_CSRCS += $(HAL_CSRCS)
 # The SIM card's protocol on hal/sim's line (platform/sim).
 CHIP_CSRCS += card.c
@@ -73,7 +73,7 @@ CHIP_CSRCS += input.c input_core.c names.c board.c
 CHIP_CSRCS += manager.c pcm.c midi.c flac.c stream.c sha256.c personality.c route.c accessory.c
 CHIP_CSRCS += power.c battery.c temperature.c eelite.c rtc_time.c watchdog.c pmic_info.c charger.c audit.c
 CHIP_CSRCS += charger_eval.c
-CHIP_CSRCS += cpu.c cpu_policy.c cache.c jazelle_probe.c
+CHIP_CSRCS += cpu.c cpu_policy.c cache.c jazelle_probe.c jazelle_tests.c jazelle_switch.c
 # The IMEI from the boot's OTP read (platform/imei.h).
 CHIP_CSRCS += imei.c imei_decode.c
 

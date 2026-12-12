@@ -11,14 +11,30 @@
  *   fw89 java jazelle run [HEX...]
  *                             also runs bytecodes through BXJ (default 1a 06 60 fe) and prints
  *                             how they came back
+ *   fw89 java jazelle tests   the back end's experiments, each with what it expects
+ *   fw89 java jazelle scan [all]
+ *                             every opcode through BXJ once: a map of hardware and software
+ *   fw89 java jazelle selftest
+ *                             the back end's handlers entered directly, each checked
+ *   fw89 java jazelle preempt [je|cv|code]
+ *                             a Java loop through BXJ at the lowest priority, poked from here
+ *                             (JE cleared, then the configuration, then the code) until it ends
+ *   fw89 java jazelle on|off|status
+ *                             Jazelle for the next Java runs (/data/java/jazelle), and how the
+ *                             last one went
  */
+#include <errno.h>
+#include <fcntl.h>
 #include <malloc.h>
+#include <pthread.h>
+#include <sched.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <unistd.h>
 
 #include <platform/jazelle.h>
 
@@ -40,12 +56,116 @@ static void print_line(const char *line) {
 	printf("%s\n", line);
 }
 
+static void *loop_thread(void *arg) {
+	jazelle_loop_run(arg);
+	return NULL;
+}
+
+/* Waits up to ms for the loop to end. */
+static bool loop_wait(const struct jazelle_loop *l, unsigned ms) {
+	for (unsigned i = 0; i < ms / 10 && !jazelle_loop_done(l); i++)
+		usleep(10000);
+	return jazelle_loop_done(l);
+}
+
+static int jazelle_preempt(const char *first) {
+	static const char *const names[] = {"je", "cv", "code"};
+	int from = 0;
+	while (first && from < 3 && strcmp(first, names[from]) != 0)
+		from++;
+	if (from == 3) {
+		printf("java: FAIL usage jazelle preempt [je|cv|code]\n");
+		return -1;
+	}
+	struct jazelle_loop *l = jazelle_loop_new();
+	if (!l) {
+		printf("java: FAIL a Java run uses Jazelle\n");
+		return -1;
+	}
+	pthread_attr_t attr;
+	struct sched_param low = {.sched_priority = 1};
+	pthread_attr_init(&attr);
+	pthread_attr_setinheritsched(&attr, PTHREAD_EXPLICIT_SCHED);
+	pthread_attr_setschedpolicy(&attr, SCHED_FIFO);
+	pthread_attr_setschedparam(&attr, &low);
+	pthread_attr_setstacksize(&attr, 2048);
+	pthread_t t;
+	int err = pthread_create(&t, &attr, loop_thread, l);
+	pthread_attr_destroy(&attr);
+	if (err) {
+		printf("java: FAIL thread %d\n", err);
+		return -1;
+	}
+	/* The loop counts at the lowest priority, so only while this thread sleeps. */
+	usleep(200000);
+	for (int how = from; how < 3 && !jazelle_loop_done(l); how++) {
+		printf("jazelle: preempt: poke %s\n", names[how]);
+		fflush(stdout);
+		jazelle_loop_poke(l, (enum jazelle_poke)how);
+		loop_wait(l, 500);
+	}
+	jazelle_loop_report(l, print_line);
+	if (!jazelle_loop_done(l)) {
+		pthread_detach(t);
+		printf("java: FAIL\n");
+		return -1;
+	}
+	pthread_join(t, NULL);
+	printf("java: OK\n");
+	return 0;
+}
+
+static int jazelle_switch(const char *how) {
+	if (strcmp(how, "on") == 0) {
+		int fd = open(JAVA_JAZELLE_FILE, O_WRONLY | O_CREAT, 0644);
+		if (fd < 0) {
+			printf("java: FAIL %s %d\n", JAVA_JAZELLE_FILE, errno);
+			return -1;
+		}
+		close(fd);
+		unlink(JAVA_NOJAZELLE_FILE);
+	} else if (strcmp(how, "off") == 0) {
+		unlink(JAVA_JAZELLE_FILE);
+	}
+	struct jazelle_vm_stats st;
+	jazelle_vm_stats(&st);
+	printf("jazelle: next runs %s (%s %s, %s %s), CPU %s, a run uses it now: %s\n",
+	        access(JAVA_JAZELLE_FILE, F_OK) == 0 && access(JAVA_NOJAZELLE_FILE, F_OK) != 0 ? "on"
+	                                                                                    : "off",
+	        JAVA_JAZELLE_FILE, access(JAVA_JAZELLE_FILE, F_OK) == 0 ? "there" : "absent",
+	        JAVA_NOJAZELLE_FILE, access(JAVA_NOJAZELLE_FILE, F_OK) == 0 ? "there" : "absent",
+	        jazelle_present() ? "has Jazelle" : "has no Jazelle", jazelle_vm_started() ? "yes" : "no");
+	printf("jazelle: last run: %lu preempts, %lu configurations, %lu spills, %lu null, %lu bounds\n",
+	        (unsigned long)st.disabled, (unsigned long)st.config_calls, (unsigned long)st.spills,
+	        (unsigned long)st.nulls, (unsigned long)st.bounds);
+	printf("java: OK\n");
+	return 0;
+}
+
 static int jazelle(int argc, char *argv[]) {
 	uint8_t code[64];
 	size_t len = 0;
+	if (argc == 3 && (strcmp(argv[2], "on") == 0 || strcmp(argv[2], "off") == 0 ||
+	                         strcmp(argv[2], "status") == 0))
+		return jazelle_switch(argv[2]);
+	if (argc >= 3 && strcmp(argv[2], "preempt") == 0 && argc <= 4)
+		return jazelle_preempt(argc == 4 ? argv[3] : NULL);
+	if (argc >= 3 && (strcmp(argv[2], "tests") == 0 || strcmp(argv[2], "scan") == 0 ||
+	                         strcmp(argv[2], "selftest") == 0)) {
+		int ret;
+		if (strcmp(argv[2], "tests") == 0)
+			ret = jazelle_probe_tests(print_line);
+		else if (strcmp(argv[2], "scan") == 0)
+			ret = jazelle_probe_scan(argc == 4 && strcmp(argv[3], "all") == 0, print_line);
+		else
+			ret = jazelle_vm_selftest(print_line);
+		printf("java: %s\n", ret ? "FAIL" : "OK");
+		return ret;
+	}
 	bool run = argc >= 3 && strcmp(argv[2], "run") == 0;
 	if (argc < 3 || (!run && strcmp(argv[2], "probe") != 0) || argc - 3 > (int)sizeof(code)) {
-		printf("java: FAIL usage jazelle probe | jazelle run [HEX...]\n");
+		printf("java: FAIL usage jazelle probe | run [HEX...] | tests | scan [all] | "
+		       "selftest | preempt [je|cv|code] | on | off | status\n");
 		return -1;
 	}
 	for (int i = 3; i < argc; i++) {

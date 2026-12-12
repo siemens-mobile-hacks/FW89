@@ -38,11 +38,20 @@
 #include <sni.h>
 #include <platform/cpu.h>
 #include <platform/imei.h>
+#include <platform/jazelle.h>
 
 #include "java/java.h"
 #include "java_internal.h"
 
 uint32_t vm_last_ms;
+
+/* Jazelle (doc/java.md "Jazelle"): the run uses it. phoneME's heap compaction, which defines
+   it (patch 0014), flushes moved methods from the instruction cache when it is set: Jazelle
+   reads bytecodes through it. */
+extern int jvm_fw89_jazelle;
+/* phoneME patch 0014: the throwers Jazelle's null and bounds handlers go to. */
+extern void interpreter_jazelle_throw_NullPointerException(void);
+extern void interpreter_jazelle_throw_ArrayIndexOutOfBoundsException(void);
 
 /* The VM's C stack pointer saved when a time slice switched to a Java thread (phoneME's
    InterpreterSkeleton). Nothing clears it when the slice ends. */
@@ -81,6 +90,9 @@ static int run(const jchar *classpath, const char *main, bool midlet, char *argv
 		return code;
 	}
 	for (;;) {
+		/* JE again: the tick cleared it (javacall.c) to bring a Java thread out of Jazelle. */
+		if (jvm_fw89_jazelle)
+			jazelle_vm_resume();
 		jlong timeout = JVM_TimeSlice();
 		JVMSPI_BlockedThreadInfo *blocked;
 		int count;
@@ -168,6 +180,27 @@ void jvm_fw89_fatal(const char *what) {
 	snprintf(line, sizeof(line), "VM fatal error: %s\n", what);
 	java_output_write(line, strlen(line));
 	pthread_exit(NULL);
+}
+
+/* A handler of Jazelle's that should never run did (hal/jazelle_vm.h): the VM's fatal error. */
+static void jazelle_fatal(int reason, uint32_t lr) {
+	char what[64];
+	snprintf(what, sizeof(what), "Jazelle %s at %08lx", jazelle_vm_fatal_name(reason),
+	        (unsigned long)lr);
+	jvm_fw89_fatal(what);
+	abort(); /* not under vm_run(): there is nothing to go back to */
+}
+
+/* The run uses Jazelle: the CPU has it (or a debug image, whose emulator runs exercise the
+   switch's way without it), JAVA_JAZELLE_FILE is there and JAVA_NOJAZELLE_FILE is not. */
+static bool jazelle_wanted(void) {
+	if (access(JAVA_JAZELLE_FILE, F_OK) != 0 || access(JAVA_NOJAZELLE_FILE, F_OK) == 0)
+		return false;
+#ifdef FW89_DEBUG
+	return true;
+#else
+	return jazelle_present();
+#endif
 }
 
 /* Runs the VM, on the thread of struct vm_body. */
@@ -516,6 +549,19 @@ int vm_run(struct bus *bus, const char *path, const char *main) {
 	JVM_Initialize();
 	JVM_SetConfig(JVM_CONFIG_SLAVE_MODE, KNI_TRUE);
 	JVM_SetConfig(JVM_CONFIG_HEAP_CAPACITY, heap);
+	{
+		static bool jazelle_ready;
+		if (!jazelle_ready) {
+			jazelle_vm_init(interpreter_jazelle_throw_NullPointerException,
+			        interpreter_jazelle_throw_ArrayIndexOutOfBoundsException, jazelle_fatal);
+			jazelle_ready = true;
+		}
+		jvm_fw89_jazelle = jazelle_wanted();
+		if (jvm_fw89_jazelle) {
+			printf("javad: Jazelle on%s\n", jazelle_present() ? "" : " (no Jazelle: BXJ is BX)");
+			jazelle_vm_start();
+		}
+	}
 	/* While a suite runs and is shown, idle keeps SDRAM and the PLL clocks (D70). */
 	floor_running(true);
 	{
@@ -531,6 +577,15 @@ int vm_run(struct bus *bus, const char *path, const char *main) {
 			if (JVM_IsStarted())
 				(void)guarded(cleanup_main, &body, &thread);
 		}
+	}
+	if (jvm_fw89_jazelle) {
+		struct jazelle_vm_stats st;
+		jazelle_vm_stop();
+		jvm_fw89_jazelle = 0;
+		jazelle_vm_stats(&st);
+		printf("javad: Jazelle off: %lu preempts, %lu configurations, %lu spills, %lu null, "
+		       "%lu bounds\n", (unsigned long)st.disabled, (unsigned long)st.config_calls,
+		        (unsigned long)st.spills, (unsigned long)st.nulls, (unsigned long)st.bounds);
 	}
 	midp_files_close();
 	midp_midi_stop();

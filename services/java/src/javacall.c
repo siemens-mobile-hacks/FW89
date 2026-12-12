@@ -15,6 +15,7 @@
 #include <javacall_memory.h>
 #include <javacall_os.h>
 #include <platform/cache.h>
+#include <platform/jazelle.h>
 
 #include "java/java.h"
 #include "java_internal.h"
@@ -67,6 +68,10 @@ static void *tick(void *arg) {
 	(void)arg;
 	while (timer.running) {
 		timer.fn(timer.handle);
+		/* A Java thread in Jazelle state never reaches the interpreter's check of the tick:
+		   with JE clear it goes on in software (hal/jazelle_vm.h) and sees it at its next
+		   branch. The VM's loop sets JE again before the next time slice (vm.c). */
+		jazelle_vm_preempt();
 		usleep((useconds_t)timer.ms * 1000u);
 	}
 	return NULL;

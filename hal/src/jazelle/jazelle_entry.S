@@ -19,6 +19,7 @@
 	.equ CTX_CPSR, 68
 	.equ CTX_CONFIG, 72
 	.equ CTX_JMCR, 76
+	.equ CTX_R4, 80
 
 	.equ EXIT_FALLBACK, 0
 	.equ EXIT_HANDLER, 1
@@ -39,7 +40,7 @@ hal_jazelle_enter:
 	ldr	r7, [r0, #CTX_LOCALS]
 	ldr	r8, [r0, #CTX_CPOOL]
 	ldr	lr, [r0, #CTX_CODE]
-	ldr	r4, [r7]		/* local 0's copy */
+	ldr	r4, [r0, #CTX_R4]	/* local 0's copy, or what the run asks for */
 	mov	r0, #0			/* the stack cache: empty (r5's low bits are 0) */
 	mov	r1, #0
 	mov	r2, #0

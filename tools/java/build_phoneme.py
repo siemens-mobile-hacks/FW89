@@ -212,8 +212,13 @@ def main(argv=None):
     # ENABLE_CSE=false: with the compiler's common subexpression elimination two corpus games
     # drew lines with garbage coordinates, every run, and ran right without it; it gained nothing
     # measurable (doc/java.md "Speed").
+    # ENABLE_FW89_JAZELLE=true (patch 0014): the interpreter as Jazelle DBX needs it (an upward
+    # Java stack, BXJ dispatch through the padded, aligned table) with FW89's special handlers
+    # (hal/jazelle_vm.h). Jazelle itself is switched per run (doc/java.md "Jazelle"); with it off
+    # BXJ is a branch to the bytecode's handler.
     args = ['ENABLE_COMPILATION_WARNINGS=true', 'ENABLE_JNI=false', 'ENABLE_PCSL=true',
             'ENABLE_DYNAMIC_NATIVE_METHODS=true', 'ENABLE_COMPILER=true', 'ENABLE_CSE=false',
+            'ENABLE_FW89_JAZELLE=true',
             'CPP_OPT_FLAGS_debug=-O0 -g', f'PARALLEL_ARGS=-j{a.jobs}']
     # CPP_OPT_FLAGS_debug: the generators are "debug" builds, and their C interpreter is 2001
     # code that crashes under -O2 on a current compiler; -O0 makes the ROMizer work.

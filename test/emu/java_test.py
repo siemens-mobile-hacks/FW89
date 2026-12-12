@@ -176,6 +176,36 @@ def main():
                                                            for l in log),
                   'java: the run after a failed one')
 
+            # Jazelle (doc/java.md "Jazelle"): the emulator has none (BXJ is BX), so the
+            # handlers' self-test checks their ways out without it, every opcode of the scan
+            # falls back, and a run with the switch on goes through the back end's
+            # start, preempt, resume and stop in software.
+            def console(cmd, timeout=20):
+                start = mark()
+                got = serial('--send', cmd + r'\n', '--expect', r'java: (OK|FAIL)',
+                             '--timeout', str(timeout))
+                return got, lines(ROOT / 'build/run' / name / 'serial.log', start)
+
+            got, log = console('fw89 java jazelle selftest')
+            passed = [l for l in log if re.match(r'jazelle: selftest \S+ +ok:', l)]
+            check(got and 'java: OK' in log and len(passed) == 8 and
+                  any(re.match(r'jazelle: selftest spill +ok: exit fatal r0 00000005', l)
+                      for l in log) and
+                  any('selftest config   skipped' in l for l in log),
+                  'java: the Jazelle handlers entered directly')
+            got, log = console('fw89 java jazelle scan', 60)
+            rows = [l.split()[-1] for l in log if re.match(r'jazelle: scan [0-9a-f]{2}-', l)]
+            check(got and len(rows) == 8 and ''.join(rows) == 'F' * 254 + '-F',
+                  'java: the Jazelle scan falls back for every opcode')
+            got, _ = console('fw89 java jazelle on')
+            ok, log = program('HelloCLDC', True)
+            got2, _ = console('fw89 java jazelle off')
+            check(got and got2 and ok and all(line in log for line in CLDC_LINES) and
+                  'javad: Jazelle on (no Jazelle: BXJ is BX)' in log and
+                  any(l.startswith('javad: Jazelle off: ') for l in log) and
+                  any('HelloCLDC exited 0 in ' in l for l in log),
+                  'java: a run with Jazelle on (BXJ is BX here)')
+
             # The Files steps open jars on the card (S68: no slot, D69).
             if board in NO_CARD:
                 print('SKIP java: Files and the card steps, the phone has no card slot (D69)',

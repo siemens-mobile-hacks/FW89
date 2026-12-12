@@ -38,6 +38,10 @@ int jazelle_probe(const uint8_t *code, size_t len, void (*print)(const char *lin
 	print(line);
 	if (!code)
 		return 0;
+	if (jazelle_vm_started()) {
+		print("jazelle: a Java run uses Jazelle: try again when it has ended");
+		return -1;
+	}
 	if (len == 0) {
 		code = default_code;
 		len = sizeof(default_code);

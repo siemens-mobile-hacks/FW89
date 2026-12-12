@@ -66,6 +66,12 @@ Local changes (patches/, applied to the copy with git apply):
                    interfaces-from-FW89.patch   ServerSocketConnection, UDPDatagramConnection
                                                (FW89's own MIT sources) in the ROM: jars name
                                                them, and javax.microedition.io is the ROM's
+           0014-Jazelle-FW89-s-interpreter-    ENABLE_FW89_JAZELLE: Sun's ENABLE_JAZELLE
+                   for-Jazelle-DBX.patch        settings without its closed CPU variant
+                                               code: an upward stack, BXJ dispatch, the
+                                               table's special entries name FW89's
+                                               handlers (hal/src/jazelle), I-cache flushes
+                                               (doc/java.md "Jazelle", D81)
            The build also needs a prebuilt preverify under cldc/build/share/bin/linux_i386/
            (the copy gets FW89's own build of preverifier/ instead of the shipped binary).
 

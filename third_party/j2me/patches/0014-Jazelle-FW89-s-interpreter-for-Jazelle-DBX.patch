@@ -1,0 +1,253 @@
+diff --git a/cldc/src/vm/cpu/arm/GPTableGenerator_arm.cpp b/cldc/src/vm/cpu/arm/GPTableGenerator_arm.cpp
+--- a/cldc/src/vm/cpu/arm/GPTableGenerator_arm.cpp
++++ b/cldc/src/vm/cpu/arm/GPTableGenerator_arm.cpp
+@@ -82,7 +82,27 @@
+     }
+   }
+ 
++#if ENABLE_FW89_JAZELLE
++  // FW89: entries 0xFE and 0xFF and Jazelle's special handlers at table + 0x400
++  // (hal/src/jazelle/jazelle_handlers.S): null reference, index out of bounds, unused, entered with
++  // JE clear, configuration invalid, prefetch abort inside a bytecode. The generators' own
++  // tables (GenerateGPTableOnly) have no handlers.
++  static const char *const fw89_jazelle_entries[] = {
++    "hal_jazelle_vm_impdep1", "hal_jazelle_vm_impdep2", "hal_jazelle_vm_null",
++    "hal_jazelle_vm_bounds", "hal_jazelle_vm_unused", "hal_jazelle_vm_disabled",
++    "hal_jazelle_vm_config", "hal_jazelle_vm_prefetch"
++  };
++  for (i = 0; i < 8; i++) {
++    if (GenerateGPTableOnly) {
++      define_long(0);
++    } else {
++      define_long(fw89_jazelle_entries[i]);
++    }
++  }
++  if (0) {
++#else
+   if (ENABLE_DISPATCH_TABLE_PADDING) {
++#endif
+     define_long("bytecode_dispatch_0x0FE");
+     define_long("bytecode_dispatch_0x0FF");
+     define_long("bytecode_dispatch_0x100");
+diff --git a/cldc/src/vm/cpu/arm/InterpreterStubs_arm.cpp b/cldc/src/vm/cpu/arm/InterpreterStubs_arm.cpp
+--- a/cldc/src/vm/cpu/arm/InterpreterStubs_arm.cpp
++++ b/cldc/src/vm/cpu/arm/InterpreterStubs_arm.cpp
+@@ -63,6 +63,18 @@
+ 
+   bind_global("interpreter_throw_IncompatibleClassChangeError");
+   interpreter_call_vm("incompatible_class_change_error", T_ILLEGAL);
++
++#if ENABLE_FW89_JAZELLE
++  // FW89: where Jazelle's null and bounds handlers (hal/src/jazelle/jazelle_handlers.S) go, with
++  // the stack in memory and jsp as Jazelle leaves it (empty), lr at the bytecode.
++  bind_global("interpreter_jazelle_throw_NullPointerException");
++  set_stack_state_to(tos_on_stack);
++  b("interpreter_throw_NullPointerException");
++
++  bind_global("interpreter_jazelle_throw_ArrayIndexOutOfBoundsException");
++  set_stack_state_to(tos_on_stack);
++  b("interpreter_throw_ArrayIndexOutOfBoundsException");
++#endif
+ }
+ 
+ #if ENABLE_EMBEDDED_CALLINFO
+diff --git a/cldc/src/vm/cpu/arm/SourceAssembler_arm.cpp b/cldc/src/vm/cpu/arm/SourceAssembler_arm.cpp
+--- a/cldc/src/vm/cpu/arm/SourceAssembler_arm.cpp
++++ b/cldc/src/vm/cpu/arm/SourceAssembler_arm.cpp
+@@ -229,6 +229,13 @@
+ }
+ 
+ 
++#if ENABLE_FW89_JAZELLE
++void SourceAssembler::bxj(Register r, Condition cond) {
++  stream()->print("\tbxj%s\t%s", condition_name(cond), register_name(r));
++  emit_comment_and_cr();
++}
++#endif
++
+ void SourceAssembler::ldr_big_integer(Register r, int x, Condition cond) {
+ 
+   stream()->print("\tldr%s\t%s, =0x%x", condition_name(cond),
+diff --git a/cldc/src/vm/cpu/arm/SourceAssembler_arm.hpp b/cldc/src/vm/cpu/arm/SourceAssembler_arm.hpp
+--- a/cldc/src/vm/cpu/arm/SourceAssembler_arm.hpp
++++ b/cldc/src/vm/cpu/arm/SourceAssembler_arm.hpp
+@@ -36,6 +36,10 @@
+   // disassembler
+   virtual void emit(int instr);
+   virtual void ldr_big_integer(Register rd, int imm32, Condition cond = al);
++#if ENABLE_FW89_JAZELLE
++  // FW89: BXJ, written as text (the disassembler that emit() prints through has no BXJ).
++  void bxj(Register rm, Condition cond = al);
++#endif
+   char _eol_comment[1024];
+ 
+   // helper routines for symbolic output
+diff --git a/cldc/src/vm/cpu/arm/SourceMacros_arm.cpp b/cldc/src/vm/cpu/arm/SourceMacros_arm.cpp
+--- a/cldc/src/vm/cpu/arm/SourceMacros_arm.cpp
++++ b/cldc/src/vm/cpu/arm/SourceMacros_arm.cpp
+@@ -501,6 +501,12 @@
+ #if ENABLE_CPU_VARIANT
+    CPUVariantSupport cpu_variant_support(stream());
+    cpu_variant_support.jmp(bcode);
++#elif ENABLE_FW89_JAZELLE
++   // FW89: with Jazelle on (JMCR.JE), BXJ runs the bytecode at bcp (lr) in hardware until
++   // one the hardware hands to its handler in this table; with it off, or without Jazelle,
++   // it is BX to the handler.
++   eol_comment("go to next bytecode: Jazelle, or its handler");
++   bxj(bcode);
+ #else
+    if (cur_pos == _stream->current_position()) {
+      _stream->reset();
+@@ -526,6 +532,12 @@
+ #if ENABLE_CPU_VARIANT
+    CPUVariantSupport cpu_variant_support(stream());
+    cpu_variant_support.jmp(bcode);
++#elif ENABLE_FW89_JAZELLE
++   // FW89: with Jazelle on (JMCR.JE), BXJ runs the bytecode at bcp (lr) in hardware until
++   // one the hardware hands to its handler in this table; with it off, or without Jazelle,
++   // it is BX to the handler.
++   eol_comment("go to next bytecode: Jazelle, or its handler");
++   bxj(bcode);
+ #else
+    if (cur_pos == _stream->current_position()) {
+      _stream->reset();
+diff --git a/cldc/src/vm/cpu/arm/TemplateTable_arm.cpp b/cldc/src/vm/cpu/arm/TemplateTable_arm.cpp
+--- a/cldc/src/vm/cpu/arm/TemplateTable_arm.cpp
++++ b/cldc/src/vm/cpu/arm/TemplateTable_arm.cpp
+@@ -388,7 +388,12 @@
+     mov(r0, reg(bcp));
+     // For merged bytecodes, make sure we account for the longest one
+     mov_imm(r1, max(3, Bytecodes::length_for(bytecode())));
++#if ENABLE_FW89_JAZELLE
++    // FW89: cache maintenance is the chip port's (javacall_os_flush_icache, D80).
++    fast_c_call("OsMisc_flush_icache");
++#else
+     fast_c_call("arm_flush_icache");
++#endif
+   }
+ 
+   prefetch(0);
+@@ -416,7 +421,12 @@
+     mov(r0, reg(bcp));
+     // For merged bytecodes, make sure we account for the longest one
+     mov_imm(r1, max(3, Bytecodes::length_for(bytecode())));
++#if ENABLE_FW89_JAZELLE
++    // FW89: cache maintenance is the chip port's (javacall_os_flush_icache, D80).
++    fast_c_call("OsMisc_flush_icache");
++#else
+     fast_c_call("arm_flush_icache");
++#endif
+     ldr(bcode, bytecode_impl(tmp2));
+   } else {
+     ldr(bcode, bytecode_impl(r0));
+diff --git a/cldc/src/vm/share/ROM/ROMImage.hpp b/cldc/src/vm/share/ROM/ROMImage.hpp
+--- a/cldc/src/vm/share/ROM/ROMImage.hpp
++++ b/cldc/src/vm/share/ROM/ROMImage.hpp
+@@ -240,7 +240,7 @@
+ #define ROM_BL(be_word, le_word, comment)  (be_word)
+ #endif
+ 
+-#if ENABLE_JAZELLE && ENABLE_NATIVE_ORDER_REWRITING
++#if (ENABLE_JAZELLE || ENABLE_FW89_JAZELLE) && ENABLE_NATIVE_ORDER_REWRITING
+ // This overridding is done in BuildFlags.hpp, but since we don't
+ // include BuildFlags.hpp when building the ROMImage, we need to
+ // override it here manually.
+diff --git a/cldc/src/vm/share/memory/ObjectHeap.cpp b/cldc/src/vm/share/memory/ObjectHeap.cpp
+--- a/cldc/src/vm/share/memory/ObjectHeap.cpp
++++ b/cldc/src/vm/share/memory/ObjectHeap.cpp
+@@ -31,6 +31,13 @@
+ 
+ # include "incls/_precompiled.incl"
+ # include "incls/_ObjectHeap.cpp.incl"
++
++#if ENABLE_FW89_JAZELLE
++// FW89: set by services/java/src/vm.c while a run uses Jazelle (DBX).
++extern "C" {
++  int jvm_fw89_jazelle = 0;
++}
++#endif
+ 
+ // Static variables
+ #if USE_IMAGE_PRELOADING
+@@ -3146,7 +3153,13 @@
+     GUARANTEE(destination == _compaction_top, "Sanity");
+     _inline_allocation_top = destination;
+ 
++#if ENABLE_FW89_JAZELLE
++    // FW89: Jazelle fetches bytecodes through the instruction cache, so methods moved here
++    // must not be run from stale lines (services/java/src/vm.c sets the flag for a run).
++    if (ENABLE_CPU_VARIANT || jvm_fw89_jazelle) {
++#else
+     if (ENABLE_CPU_VARIANT) {
++#endif
+       // If we're using compiler area, and Jazelle is not enabled,
+       // there's no executable code inside the regular area of the heap.
+       OsMisc_flush_icache((address)first_destination,
+diff --git a/cldc/src/vm/share/runtime/JVM.cpp b/cldc/src/vm/share/runtime/JVM.cpp
+--- a/cldc/src/vm/share/runtime/JVM.cpp
++++ b/cldc/src/vm/share/runtime/JVM.cpp
+@@ -601,7 +601,9 @@
+ // This function sets up the global JVM parameters before the JVM is 
+ // bootstraped to run the (source or binary) romizer in stand-alone mode.
+ void JVM::initialize_standalone_rom_generator() {
+-#if ENABLE_CPU_VARIANT && CROSS_GENERATOR && USE_SOURCE_IMAGE_GENERATOR
++// FW89 (patch 0014): ENABLE_FW89_JAZELLE's target has the upward stack too, and the ROM
++// records the generator's frame layout for the target to check.
++#if (ENABLE_CPU_VARIANT || ENABLE_FW89_JAZELLE) && CROSS_GENERATOR && USE_SOURCE_IMAGE_GENERATOR
+   // IMPL_NOTE: In a cross-romizer, we always use forward-growing stack
+   // when AOT-compiling Java bytecodes to be exected executed on
+   // Jazelle hardware.
+diff --git a/cldc/src/vm/share/utilities/BuildFlags.hpp b/cldc/src/vm/share/utilities/BuildFlags.hpp
+--- a/cldc/src/vm/share/utilities/BuildFlags.hpp
++++ b/cldc/src/vm/share/utilities/BuildFlags.hpp
+@@ -239,6 +239,13 @@
+ //                                    that enables a number of other
+ //                                    build flags.
+ //
++// ENABLE_FW89_JAZELLE           0,0  FW89: the interpreter as Jazelle DBX
++//                                    hardware needs it (an upward, empty
++//                                    Java stack, the padded 1 KiB-aligned
++//                                    dispatch table, BXJ dispatch), with
++//                                    FW89's own handlers (hal/jazelle_vm.h)
++//                                    instead of ENABLE_JAZELLE's CPU variant.
++//
+ // ENABLE_HEAP_NEARS_IN_HEAP     0,0  Ensure all nears of romized HEAP objects and prototypical nears
+ //                                    of all classes are in ROM HEAP block by cloning those nears
+ //                                    from ROM TEXT and DATA blocks to the ROM HEAP block.
+@@ -609,6 +616,36 @@
+ #define ENABLE_TOS_CACHING                0
+ #endif // ENABLE_JAZELLE
+ 
++#if ENABLE_FW89_JAZELLE
++// FW89: ENABLE_JAZELLE's settings without ENABLE_CPU_VARIANT, whose code was never released.
++// The cross ROM generator's C interpreter keeps a downward stack, as with ENABLE_JAZELLE: the
++// ROM holds no compiled code (no Precompile entries), so nothing in it depends on the
++// direction.
++#if ENABLE_JAZELLE
++#error "ENABLE_FW89_JAZELLE replaces ENABLE_JAZELLE"
++#endif
++#undef ENABLE_INCREASING_JAVA_STACK
++#undef ENABLE_BYTECODE_FLUSHING
++#undef ENABLE_DISPATCH_TABLE_ALIGNMENT
++#undef ENABLE_DISPATCH_TABLE_PADDING
++#undef ENABLE_JAVA_STACK_TAGS
++#undef ENABLE_NATIVE_ORDER_REWRITING
++#undef ENABLE_FULL_STACK
++#undef ENABLE_TOS_CACHING
++#if ENABLE_ROM_GENERATOR && !ENABLE_INTERPRETER_GENERATOR && CROSS_GENERATOR
++#define ENABLE_INCREASING_JAVA_STACK 0
++#else
++#define ENABLE_INCREASING_JAVA_STACK 1
++#endif
++#define ENABLE_BYTECODE_FLUSHING          1
++#define ENABLE_DISPATCH_TABLE_ALIGNMENT   1
++#define ENABLE_DISPATCH_TABLE_PADDING     1
++#define ENABLE_JAVA_STACK_TAGS            0
++#define ENABLE_NATIVE_ORDER_REWRITING     0
++#define ENABLE_FULL_STACK                 0
++#define ENABLE_TOS_CACHING                0
++#endif // ENABLE_FW89_JAZELLE
++
+ 
+ // USE_BINARY_IMAGE_GENERATOR         Include the generator for binary images
+ //                                    in the VM to support fast classloading.

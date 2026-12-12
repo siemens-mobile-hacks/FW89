@@ -11,6 +11,7 @@
  */
 #pragma once
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -31,11 +32,33 @@ enum hal_jazelle_exit {
 };
 
 #define HAL_JAZELLE_CONFIG_MAX  3
-#define HAL_JAZELLE_MEM_BYTES   2048 /* the memory hal_jazelle_run() works in */
+#define HAL_JAZELLE_MEM_BYTES   4096 /* the memory hal_jazelle_run() works in */
 #define HAL_JAZELLE_MEM_ALIGN   1024 /* the handler table's alignment */
 #define HAL_JAZELLE_CODE_MAX    320
 #define HAL_JAZELLE_LOCALS      16
-#define HAL_JAZELLE_STACK_SHOWN 16
+#define HAL_JAZELLE_STACK_SHOWN 24
+#define HAL_JAZELLE_STACK_IN    16 /* words on the stack before the code runs */
+#define HAL_JAZELLE_ARRAY_MAX   8
+/* A local or stack word with this value is the test array's address. */
+#define HAL_JAZELLE_ARRAY_REF   0xA77A7000u
+
+/* A run of hal_jazelle_run_setup(). */
+struct hal_jazelle_setup {
+	const uint8_t *code;
+	size_t len;
+	int32_t locals[HAL_JAZELLE_LOCALS];
+	uint32_t stack[HAL_JAZELLE_STACK_IN]; /* the stack before the run, bottom first */
+	unsigned stack_words;
+	/* The test array in memory: a class word 0, the length (array_len), the elements: the
+	   stock's layout (c3 = 0x1200), which is phoneME's. */
+	int32_t array[HAL_JAZELLE_ARRAY_MAX];
+	unsigned array_len;
+	bool r4_given; /* r4 is r4, not locals[0] (Jazelle's copy of local 0) */
+	uint32_t r4;
+	bool interrupts; /* interrupts stay enabled while BXJ runs */
+	bool invalidate; /* JOSCR = 0 first: the run begins with a configuration call */
+	uint32_t jmcr;
+};
 
 struct hal_jazelle_result {
 	struct hal_jazelle_regs before;
@@ -49,6 +72,10 @@ struct hal_jazelle_result {
 	uint32_t stack;       /* the stack's base: r6 starts here */
 	unsigned stack_words; /* words between the base and the exit's r6, if r6 is sane */
 	uint32_t stack_top[HAL_JAZELLE_STACK_SHOWN]; /* the first of them */
+	uint32_t joscr_after;
+	uint32_t array; /* the test array's address */
+	int32_t locals[HAL_JAZELLE_LOCALS]; /* in memory after the run */
+	int32_t array_after[HAL_JAZELLE_ARRAY_MAX];
 };
 
 /* Runs len bytes of bytecode (at most HAL_JAZELLE_CODE_MAX) with JMCR = jmcr and the given
@@ -58,3 +85,13 @@ struct hal_jazelle_result {
    arguments. Privileged modes only. */
 int hal_jazelle_run(void *mem, const uint8_t *code, size_t len, const int32_t *locals,
         uint32_t jmcr, struct hal_jazelle_result *out);
+/* The same with a prepared stack, r4, a test array, interrupts on, the configuration
+   invalidated first. A run with interrupts on may be preempted: another thread can clear JE
+   (hal_jazelle_write_jmcr) or CV (hal_jazelle_write_joscr), or rewrite the code
+   (hal_jazelle_code(mem), then hal_code_sync), to see how Jazelle state ends. One run at a
+   time in the whole system. */
+int hal_jazelle_run_setup(void *mem, const struct hal_jazelle_setup *setup,
+        struct hal_jazelle_result *out);
+uint8_t *hal_jazelle_code(void *mem);
+void hal_jazelle_write_jmcr(uint32_t v);
+void hal_jazelle_write_joscr(uint32_t v);
