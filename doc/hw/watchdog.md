@@ -71,8 +71,56 @@ trace-el71 ran for 66.7 s of emulated time and trace-s75 for 161 s.
 | # | Fact | Phones | Source | Confidence |
 |---|---|---|---|---|
 | 24 | **The stock restarts with a hardware reset through the SCU, not a watchdog.** Its reset routine (A07FD690, reached through A0549EBC with r0 = 0): IRQ/FIQ masked (A07FCA28); ENDINIT cleared by a password access and a modify access of WDTCON0 with ENDINIT = 0 (A07FD6D0, the fact 4 sequence); `SCU_BOOT_FLAG` (0xF4400078) = 0; `SCU_RST_CON` (0xF4400014) = 0, i.e. SWBOOT = 0, the boot configuration from the pins; then ENDINIT set again (reached only if the reset didn't happen). A0018434 writes the same two registers, clearing ENDINIT first only if it is set. | el71 | Ghidra /es89/EL71 A07FD690–A07FD6C8, A07FD6D0–A07FD71C, A0018434–A0018458; register names: bsp `lib/gen/pmb8876_regs.h` (SCU + 0x14 RST_CON, + 0x78 BOOT_FLAG) | from stock code |
-| 25 | Its callers: A04D2794 stores a reason record, runs A0548770 and A054875C (the stock's own drivers stopped; A0548770 ends in A07FE4E0, which clears bit 0 of a value read by A07FD250 and written back by A07FD25C, not looked into) and then the reset; A04D2794 is called by the stock's fatal exit (A04D22B4) and by A0549404. | el71 | Ghidra /es89/EL71 | from stock code |
-| 26 | The emulator takes a write of SCU_RST_CON while ENDINIT is clear as a hardware reset (`qemu_system_reset_request`, the next RST_SR with HDRST); the boot ROM and the bootcore then start the flash's firmware again. FW89's `hal_scu_reset()` (`hal/src/boot/wdt.c`) does fact 24's register writes; instead of the stock's driver stops it stops PCM and the DSP and turns the backlight off (`power_restart()`), after the files are synced. Whether a hardware reset leaves the external flash and the PMIC as the emulator does is not verified on hardware. | el71 | pmb887x-emu `qemu/hw/arm/pmb887x/scu.c` (SCU_RST_CON write); `test/emu/power_menu_test.py` (FW89 starts again after *Restart*) | verified (emulated) |
+| 25 | Its callers: A04D2794 stores a reason record (fact 31), runs A0548770 (fact 27) and A054875C (facts 28-30) and then the reset; A04D2794 is called by the stock's fatal exit (A04D22B4) and by A0549404, the stock's start-mode state machine ("restart into mode X"). | el71 | Ghidra /es89/EL71 | from stock code |
+| 26 | The emulator takes a write of SCU_RST_CON while ENDINIT is clear as a hardware reset (`qemu_system_reset_request`, the next RST_SR with HDRST): every model is reset (CGU, EBU, GPIO, the flash), and the boot ROM and the bootcore start the flash's firmware again. Which blocks a real RST_CON reset resets is not known; the stock's own preparation (facts 27-30) puts the clocks and the flash timing back first, as if it couldn't rely on it. FW89's `hal_scu_reset()` (`hal/src/boot/wdt.c`) does facts 27-30 and 24 since 2026-12-11 (before, only fact 24's register writes, after a DSP power-down). | el71 | pmb887x-emu `qemu/hw/arm/pmb887x/scu.c` (SCU_RST_CON write); `test/emu/restart_test.py`, `test/emu/power_menu_test.py` | verified (emulated) |
+| 27 | **Before its reset the stock stops itself** (A0548770): IRQ and FIQ masked (A07FCA78, A07FCA98); all 159 VIC_CON registers 0 (A05485BC); a crash record copied into SRAM at 0x80040 (A04D2C34, stock-internal); D-cache cleaned (test-and-clean loop) and switched off (A07FD48C, SCTLR bit 2); I-cache off (A07FD3D0, bit 12); MMU off (A054695C, bit 0); DTCM disabled (A07FE4E0: bit 0 of the DTCM region register, read by A07FD250, written by A07FD25C). The stock sends the DSP nothing and leaves the PMIC alone. | el71 | Ghidra /es89/EL71 A0548770–A0548794, A07FE4E0–A07FE500 | from stock code |
+| 28 | **PM_WADOG hand-over** (A04D1E5C, first in A054875C): if at least 450 000 µs have passed since the last toggle, toggle; busy-wait until 450 000 µs have passed since the last toggle (A04D2048); if the pin's DATA bit is then high, toggle again (to low) and wait another 450 000 µs. So **at the reset the pin is low and its last edge at least 450 ms old**, whatever the level and timing before: the reset's tristate (pull-down, fact 13) makes no edge, and the stock's take-over after the reset (low, then high, fact 14) makes its first edge at least 450 ms plus the boot time after the last one, outside the window's minimum (fact 21). Emulated: the pin set low (0x0D00, PC A04D1CAC) at 37.2639 s, the next step at 37.7139 s (450.0 ms). | el71 | Ghidra /es89/EL71 A04D1E5C–A04D1EC0, A04D2048; trace below | from stock code; verified (emulated) |
+| 29 | **Flash and RF_CLK** (SRAM routine 0x8AA88, copied from flash A12E08EC; called by A0545A20 with IRQ masked): GPIO pin 59 (RF_CLK, 0xF430010C) = 0x100 (manual input), 0x500 (manual output low); EBU_BUSCON0 = 0x80520600 (asynchronous demultiplexed, 16 bit, CMULT 1, write-protected), EBU_BUSAP0 = the slowest timing; if a byte of the stock's flash table is non-zero (0x83BC4 on the EL71, 0x17 there) BUSCON2/BUSAP2 the same; RF_CLK = 0x2100 (input, pull-up), 0x100; a 100-iteration delay. BUSAP: **0xFFFFFFFF on the EL71 and S68, 0x88F21000 on the S75**. The same routine is at S75v40 A13A3FCC (table byte at 0x8317C) and in the owner's S68v31 at A10797CC (0x8267C). | el71, s75, s68 | fullflash disassembly at those addresses; trace below (EL71: BUSCON0/BUSAP0 and BUSCON2/BUSAP2 written, 37.7139 s, PCs 0008AA90–0008AAD4) | from stock code; verified (emulated, el71) |
+| 30 | **Clocks**: then CGU_CON1 = CGU_CON2 = CGU_CON3 = 0 (A054E388, from flash, after fact 29): CPU, AHB, EBU, FPI, DSP and the rest on the 26 MHz oscillator, as the boot ROM finds them after power-on (boot-handover.md fact 15). CGU_OSC and CON0 (the PLL) are left as they are. Then fact 24's reset. | el71 | Ghidra /es89/EL71 A054875C → A054E388; trace below (37.7140 s) | from stock code; verified (emulated) |
+| 31 | **The restart record**: A04D25C0 writes 7 bytes at SRAM 0x80000 (0x81000 on PMB8876 revisions above 0x10): a mode byte, a type byte, their XOR as a check, then 4 bytes; A05488B0 reads it back at start (A04D2520; type 6 = service mode, `IsServiceMode` A0549EC4). Without a valid record (check fails or type 0) the stock takes {0, 1, 0, 0}, the cold-start default. FW89's L1 page table lies at 0x80000, so a FW89 reset could leave bytes there that pass the one-byte check; `hal_scu_reset()` zeroes both slots after the MMU is off, asking for a plain start (FW89 writes no record of its own: the modes are the stock's). | el71 | Ghidra /es89/EL71 A04D25C0, A04D2520, A05488B0, A0549EC4, A0549EE8, A0549F08 | from stock code |
+
+Trace of facts 28-30 (2026-12-11): the stock EL71v45 in the emulator, `emu.py start NAME --device
+siemens-el71 --flash $FW89_FULLFLASH_EL71 --trace-io SCU,CGU,EBU,GPIO --trace-time`, at about 30 s
+`emu.py mon NAME "gdbserver tcp:127.0.0.1:PORT"`, then gdb sets CPSR 0x600000D3, LR 0xA0549EBC and
+PC 0xA054875C (A0548770's CP15 steps aren't in the I/O trace) and detaches. The writes, in order:
+PM_WADOG 0x0D00; 450 ms later RF_CLK 0x100, 0x500; BUSCON0 0x80520600, BUSAP0 0xFFFFFFFF, BUSCON2
+0x80520600, BUSAP2 0xFFFFFFFF; RF_CLK 0x2100, 0x100; CGU_CON1/2/3 0; WDTCON0 0xED6800F9,
+0xED6800F2; SCU_BOOT_FLAG 0; SCU_RST_CON 0; then the boot ROM (WDTCON0 0xFFFC00F0, BOOT_FLAG 1,
+BUSCON0 0x80500600) and the stock starts again, takes PM_WADOG over, toggles it once and stalls
+(an emulator gap: [../emu-gaps/2026-12-11-stock-stalls-after-scu-reset.md](../emu-gaps/2026-12-11-stock-stalls-after-scu-reset.md)). (Entering at A04D2794 instead ended in the stock's
+own reset stub without a boot ROM pass, through its record check: not a usable path for the trace.)
+
+### What differed in FW89's restart before 2026-12-11
+
+The owner's EL71 (RAM boot, FW89 ae6178fc) didn't come back after *Restart*: neither FW89 nor the
+stock started. Its console ended with `dsp: PW_DOWN refused (-5, D:7CA6 = 0xffff), clock gated
+inst`: the DSP line was cut by the reset (the console wasn't drained; IRQs masked at the reset
+left the serial driver's buffer unsent) and the bsp host then saw a NUL (the line going low at the
+reset) with that line unfinished ("unexpected completion byte inside test output"). So the reset
+happened; the phone then stayed off. D:7CA6 = 0xFFFF is the mask ROM's negative state word that
+makes it refuse PW_DOWN (dsp-boot.md fact 13), not unreadable memory, and the refusal path is
+bounded (two pipe commands, 20 ms each). Against facts 27-31 the old FW89 reset:
+- **left PM_WADOG at any level, toggled up to 1 s before.** If the pin was high, the reset's
+  tristate makes a falling edge, and the stock's take-over makes a rising one about 0.12 s later;
+  if low, the take-over's edge comes 0.12 s plus up to 1 s after FW89's last one. Either way it
+  can fall below the window's minimum (fact 21), and the PMIC then switches the phone off
+  (TURNOFF_REASON bit 2, 0x04, "watchdog min", pmic.md fact 20), which matches "nothing starts".
+  This is the leading suspect: about two restarts in three would hit it.
+- left the CPU at 208 MHz and the EBU on the PLL, CS0 with FW89's timing, the caches and MMU on.
+  Harmless if RST_CON resets the CGU and EBU, as in the emulator; not known for hardware (fact 26).
+- left FW89's page table at 0x80000, which the stock reads as its restart record (fact 31). In
+  the emulator FW89 leaves `11 50 08 00 00 00 00` there, which fails the stock's check, so the
+  stock falls back to its default record; harmless as far as known, cleared at the reset anyway.
+- left powerd's stack near full: a crash dump from the same phone showed powerd at 7708 of 8168
+  bytes; settings writes on powerd's thread reach sieffs' rename (1.6 KB frames). The restart path
+  itself measures 5632 bytes in the emulator after two settings writes (powerd now has 16 KiB).
+
+The emulator can't settle it: the PMIC watchdog isn't modelled
+([../emu-gaps/2026-12-11-restart-hides-pmic-window.md](../emu-gaps/2026-12-11-restart-hides-pmic-window.md)),
+and after any SCU reset, the stock's own included, the emulated stock takes PM_WADOG over,
+toggles it once and stalls in its idle loop
+([../emu-gaps/2026-12-11-stock-stalls-after-scu-reset.md](../emu-gaps/2026-12-11-stock-stalls-after-scu-reset.md)).
+From the FW89 flash image the restart starts FW89 again on all three boards.
 
 ## How long FW89 has
 

@@ -613,7 +613,12 @@ The EL71's battery is hard to take out, so every payload can end on its own:
 - **Full FW89, restart:** *Restart* in the idle screen's END menu (or `fw89 restart`) resets
   the phone through the SCU, as the stock restarts ([hw/watchdog.md](hw/watchdog.md) facts
   24–26). The RAM image is gone after the reset, so the phone starts its stock firmware from
-  flash ("restart into stock", owner 2026-12-11). Nothing is written to flash or the PMIC.
+  flash ("restart into stock", owner 2026-12-11). Nothing is written to flash or the PMIC. Before
+  the reset FW89 logs `power: restart: SCU reset as the stock's (...)`, drains the console and
+  puts the phone the way the stock's own restart does (facts 27–31): it waits up to 0.9 s for the
+  PMIC watchdog's window. The bsp host's console then ends: the reset pulls the line low, which
+  it reads as its completion byte (before the drain, with a line still unfinished, as
+  "unexpected completion byte inside test output"). Send nothing to the phone during the restart.
 - **Full FW89:** `fw89 poweroff` on the console, or *Switch off* in the UI's END menu, runs the
   stock switch-off: DSP down, SUPPLY_ENABLE_1 = 0x0D, backlight off, PM_CHARGE_UC low, then the
   request POWER = 0x14 ([hw/pmic.md](hw/pmic.md) fact 13; allow-listed for the EL71 only) and the
