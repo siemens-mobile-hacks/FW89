@@ -5,11 +5,15 @@
  * recorded before its elements. The setters change the record and, while the screen is in front,
  * the object.
  */
+#include <stdio.h>
 #include <string.h>
 
 #include <text/text.h>
 
+#include <platform/gfxstats.h>
+
 #include "ui/core.h"
+#include "ui/port.h"
 
 static const uint8_t colors[FW89_C_COUNT] = {
         [FW89_C_TEXT] = UI_C_TEXT,
@@ -401,11 +405,136 @@ void fw89_el_set_hidden(fw89_screen *s, fw89_el el, bool hidden) {
 	}
 }
 
-void fw89_el_refresh(fw89_screen *s, fw89_el el) {
+#if defined(__NuttX__) && FW89_DEBUG
+/* Whether o, or something in it, may draw over a. Leaves are taken to draw. */
+static bool overlap(const lv_area_t *a, const lv_area_t *b) {
+	return a->x1 <= b->x2 && b->x1 <= a->x2 && a->y1 <= b->y2 && b->y1 <= a->y2;
+}
+
+static bool inside(const lv_area_t *a, const lv_area_t *b) {
+	return a->x1 >= b->x1 && a->x2 <= b->x2 && a->y1 >= b->y1 && a->y2 <= b->y2;
+}
+
+static bool covers(lv_obj_t *o, const lv_area_t *a) {
+	lv_area_t c;
+	if (lv_obj_is_hidden(o))
+		return false;
+	lv_obj_get_coords(o, &c);
+	if (!overlap(&c, a))
+		return false;
+	uint32_t n = lv_obj_get_child_count(o);
+	if (!n || lv_obj_get_style_bg_opa(o, LV_PART_MAIN) != LV_OPA_TRANSP ||
+	        lv_obj_get_style_border_width(o, LV_PART_MAIN))
+		return true;
+	for (uint32_t i = 0; i < n; i++)
+		if (covers(lv_obj_get_child(o, (int32_t)i), a))
+			return true;
+	return false;
+}
+
+/*
+ * The spike's prototype "direct": the image goes from its pixels to the panel when it is wholly
+ * on the screen in front, unscaled, with nothing drawn after it over the rows sent (no popup, no
+ * layer, no other element) and no animation running. Otherwise LVGL draws it. The rows y..y+h
+ * of the image are sent whole: they are contiguous in memory.
+ */
+/* The display's top and system layers are empty full-screen objects: only their children draw. */
+static bool layer_covers(lv_obj_t *layer, const lv_area_t *a) {
+	uint32_t n = lv_obj_get_child_count(layer);
+	for (uint32_t i = 0; i < n; i++)
+		if (covers(lv_obj_get_child(layer, (int32_t)i), a))
+			return true;
+	return false;
+}
+
+static const char *direct_fails(fw89_screen *s, struct ui_el *e, int y, int h, lv_area_t *a) {
+	char path[64];
+	if (e->stride != e->w)
+		return "stride";
+	if (ui_front() != s || s->ov != UI_OV_NONE)
+		return "not in front";
+	path[0] = 0;
+	ui_layer_path(path, sizeof(path));
+	if (path[0])
+		return "layer";
+	if (lv_anim_count_running())
+		return "animation";
+	if (lv_obj_get_screen(e->obj) != lv_screen_active())
+		return "screen";
+	lv_obj_get_coords(e->obj, a);
+	if (lv_area_get_width(a) != e->w || lv_area_get_height(a) != e->h)
+		return "scaled";
+	lv_display_t *d = lv_obj_get_display(e->obj);
+	if (a->x1 < 0 || a->y1 < 0 || a->x2 >= lv_display_get_horizontal_resolution(d) ||
+	        a->y2 >= lv_display_get_vertical_resolution(d))
+		return "off screen";
+	a->y1 += y;
+	a->y2 = a->y1 + h - 1;
+	for (lv_obj_t *c = e->obj, *p; (p = lv_obj_get_parent(c)); c = p) {
+		lv_area_t pa;
+		lv_obj_get_coords(p, &pa);
+		if (!inside(a, &pa))
+			return "clipped";
+		uint32_t n = lv_obj_get_child_count(p);
+		for (uint32_t i = (uint32_t)lv_obj_get_index(c) + 1; i < n; i++)
+			if (covers(lv_obj_get_child(p, (int32_t)i), a))
+				return "covered";
+	}
+	if (layer_covers(lv_display_get_layer_top(d), a) || layer_covers(lv_display_get_layer_sys(d), a))
+		return "covered by a layer";
+	return NULL;
+}
+
+static bool direct(fw89_screen *s, struct ui_el *e, int y, int h) {
+	static const char *said;
+	if (!GFX_PROTO(GFX_P_DIRECT))
+		return false;
+	lv_area_t a;
+	const char *why = direct_fails(s, e, y, h, &a);
+	uint32_t t0 = GFX_NOW();
+	if (!why && ui_port_direct(a.x1, a.y1, a.x2, a.y2, e->px + (size_t)y * (size_t)e->stride) < 0)
+		why = "flush";
+	/* Each change between the direct path and LVGL's, once, for the walks and the owner. */
+	if (why != said)
+		printf("gfx-direct: %s\n", why ? why : "on");
+	said = why;
+	if (why)
+		return false;
+	GFX_ADD(GFX_DIRECT, t0, (uint32_t)(e->w * h));
+	return true;
+}
+#endif
+
+void fw89_el_refresh_area(fw89_screen *s, fw89_el el, int x, int y, int w, int h) {
 	struct ui_el *e = el_get(s, el);
 	if (!e || e->kind != UI_EL_IMAGE || !e->obj || !e->px)
 		return;
+	if (!GFX_PROTO(GFX_P_AREA) || w <= 0 || h <= 0) {
+		x = y = 0;
+		w = e->w;
+		h = e->h;
+	}
+	if (x < 0 || y < 0 || x + w > e->w || y + h > e->h)
+		return;
+#if defined(__NuttX__) && FW89_DEBUG
+	if (direct(s, e, y, h))
+		return;
+#endif
 	/* No image cache (lv_conf.h LV_CACHE_DEF_SIZE 0): the pixels are read on every draw. */
-	lv_obj_invalidate(e->obj);
+	if (w == e->w && h == e->h) {
+		lv_obj_invalidate(e->obj);
+	} else {
+		lv_area_t a;
+		lv_obj_get_coords(e->obj, &a);
+		a.x1 += x;
+		a.y1 += y;
+		a.x2 = a.x1 + w - 1;
+		a.y2 = a.y1 + h - 1;
+		lv_obj_invalidate_area(e->obj, &a);
+	}
 	ui_changed();
+}
+
+void fw89_el_refresh(fw89_screen *s, fw89_el el) {
+	fw89_el_refresh_area(s, el, 0, 0, 0, 0);
 }

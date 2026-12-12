@@ -15,6 +15,7 @@
 #endif
 #ifdef FW89_TELEPHONY
 #include <platform/board.h>
+#include <platform/display.h>
 #include <platform/gfxstats.h>
 #include <platform/pmic.h>
 #include <platform/sim.h>
@@ -408,6 +409,80 @@ static int gfx_stats_cmd(int argc, char *argv[]) {
 	return 0;
 }
 
+/*
+ * "gfx-argb [rgb|argb]": one full-screen ARGB8888 picture (a MIDlet's pixels: a hue sweep across,
+ * brightness down, a white grid every 8 pixels) put on the panel two ways, each timed RUNS times:
+ * converted to RGB565 by the CPU (javad's loop) then sent, and sent as ARGB with the DIF's
+ * converting bit map (display_flush_argb). It ends with the CPU's picture ("rgb") or the DIF's
+ * (default) on the screen, for screenshots that should be equal.
+ *   gfx-argb: <w>x<h> conv avg <us> rgb565 avg <us> argb avg <us> runs <n>
+ */
+static int gfx_argb_cmd(int argc, char *argv[]) {
+	enum {
+		RUNS = 5
+	};
+	struct display_info info;
+	display_get_info(&info);
+	int w = (int)info.width, h = (int)info.height, ret = 0;
+	bool rgb_last = argc > 1 && !strcmp(argv[1], "rgb");
+	uint32_t *argb = malloc((size_t)w * h * 4);
+	uint16_t *rgb = malloc((size_t)w * h * 2);
+	if (!argb || !rgb) {
+		free(argb);
+		free(rgb);
+		printf("gfx-argb: FAIL alloc\n");
+		return -1;
+	}
+	for (int y = 0; y < h; y++)
+		for (int x = 0; x < w; x++) {
+			unsigned v = 255u - (unsigned)(y * 255 / (h - 1)), s = (unsigned)(x * 6 * 255 / w);
+			unsigned f = s % 255u, r, g, b;
+			switch (s / 255u) {
+			case 0: r = 255, g = f, b = 0; break;
+			case 1: r = 255 - f, g = 255, b = 0; break;
+			case 2: r = 0, g = 255, b = f; break;
+			case 3: r = 0, g = 255 - f, b = 255; break;
+			case 4: r = f, g = 0, b = 255; break;
+			default: r = 255, g = 0, b = 255 - f; break;
+			}
+			uint32_t px = 0xff000000u | (r * v / 255u) << 16 | (g * v / 255u) << 8 | b * v / 255u;
+			argb[y * w + x] = x % 8 == 0 || y % 8 == 0 ? 0xffffffffu : px;
+		}
+	uint32_t conv = 0, t565 = 0, t8888 = 0;
+	for (int i = 0; i < RUNS && ret >= 0; i++) {
+		if (rgb_last) {
+			uint32_t t = gfx_now();
+			ret = display_flush_argb(0, 0, w - 1, h - 1, argb);
+			t8888 += gfx_now() - t;
+		}
+		uint32_t t = gfx_now();
+		for (int j = 0; j < w * h; j++) {
+			uint32_t p = argb[j];
+			rgb[j] = (uint16_t)((p >> 8 & 0xf800) | (p >> 5 & 0x7e0) | (p >> 3 & 0x1f));
+		}
+		conv += gfx_now() - t;
+		t = gfx_now();
+		if (ret >= 0)
+			ret = display_flush(0, 0, w - 1, h - 1, rgb);
+		t565 += gfx_now() - t;
+		if (!rgb_last && ret >= 0) {
+			t = gfx_now();
+			ret = display_flush_argb(0, 0, w - 1, h - 1, argb);
+			t8888 += gfx_now() - t;
+		}
+	}
+	free(argb);
+	free(rgb);
+	if (ret < 0) {
+		printf("gfx-argb: FAIL flush %d\n", ret);
+		return -1;
+	}
+	printf("gfx-argb: %dx%d conv avg %lu rgb565 avg %lu argb avg %lu runs %d\n", w, h,
+	        (unsigned long)(conv / RUNS), (unsigned long)(t565 / RUNS),
+	        (unsigned long)(t8888 / RUNS), RUNS);
+	return 0;
+}
+
 /* "gfx-proto [NAME on|off]": the spike's prototype switches (doc/spikes/S-display-path.md). */
 static int gfx_proto_cmd(int argc, char *argv[]) {
 	if (argc == 3 && (!strcmp(argv[2], "on") || !strcmp(argv[2], "off")) &&
@@ -416,7 +491,7 @@ static int gfx_proto_cmd(int argc, char *argv[]) {
 		return -1;
 	}
 	if (argc != 1 && argc != 3) {
-		printf("gfx-proto: FAIL usage: gfx-proto [dma2d|direct|area|argb on|off]\n");
+		printf("gfx-proto: FAIL usage: gfx-proto [dma2d|direct|area on|off]\n");
 		return -1;
 	}
 	gfx_proto_print();
@@ -435,6 +510,7 @@ static const struct {
 #ifdef FW89_DEBUG
         {"gfx-stats", gfx_stats_cmd, false},
         {"gfx-proto", gfx_proto_cmd, false},
+        {"gfx-argb", gfx_argb_cmd, true},
 #endif
         {"backlight-stress", backlight_stress_cmd, false},
         {"key-log", key_log, true},

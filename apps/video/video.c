@@ -374,6 +374,8 @@ static void ov_draw(struct player *p) {
    box; otherwise its last one is copied again, from under a time drawn before. */
 static void compose(struct player *p, bool fresh) {
 	struct osd o = osd_of(p);
+	/* Only the picture changed: a new one, and no time or overlay drawn before or now. */
+	bool pic_only = fresh && p->osd_drawn == VIEW_NONE && !p->ov.dw && !p->ov.on;
 	if (!fresh) {
 		uint32_t seq = 0;
 		if (p->fv && fw89_video_frame(p->fv, pic_at(p), p->box_w, &seq))
@@ -387,7 +389,12 @@ static void compose(struct player *p, bool fresh) {
 	} else {
 		p->osd_drawn = VIEW_NONE;
 	}
-	if (p->has_img && p->s)
+	if (!p->has_img || !p->s)
+		return;
+	if (pic_only && p->osd_drawn == VIEW_NONE)
+		fw89_el_refresh_area(p->s, p->img, (p->box_w - p->pw) / 2, (p->box_h - p->ph) / 2,
+		        p->pw, p->ph);
+	else
 		fw89_el_refresh(p->s, p->img);
 }
 

@@ -153,6 +153,9 @@ void java_output_clear_pending(void);
  */
 int java_frame_size(int *w, int *h);
 int java_frame_read(uint16_t *dst, int stride);
+/* The same for only what was written since the last read (dst holds the frame before it):
+   area gets x, y, w, h of what was copied, w 0 for nothing. */
+int java_frame_read_area(uint16_t *dst, int stride, int area[4]);
 void java_frame_reset(void);
 /* Makes the next run's buffer, still without a frame: javad does it before the VM's heap
    exists, so that the buffer, which outlives the run, does not split the heap's memory once

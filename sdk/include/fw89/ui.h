@@ -268,6 +268,8 @@ void fw89_el_set_value(fw89_screen *s, fw89_el el, unsigned value);
 void fw89_el_set_hidden(fw89_screen *s, fw89_el el, bool hidden);
 /* The pixels of an image changed: draws them again. */
 void fw89_el_refresh(fw89_screen *s, fw89_el el);
+/* The same when only the image's pixels x, y, w x h changed (w <= 0: all of them). */
+void fw89_el_refresh_area(fw89_screen *s, fw89_el el, int x, int y, int w, int h);
 
 /* --- Text input --------------------------------------------------------------------------- */
 

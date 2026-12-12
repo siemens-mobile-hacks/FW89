@@ -162,6 +162,11 @@ static void flush_wait_cb(lv_display_t *disp) {
 		;
 }
 
+int ui_port_direct(int x1, int y1, int x2, int y2, const uint16_t *px) {
+	flush_wait_cb(NULL);
+	return display_flush(x1, y1, x2, y2, px);
+}
+
 static void key_in(const struct input_event *ev) {
 	if (ev->type < INPUT_PRESS || ev->type > INPUT_LONG)
 		return;

@@ -245,6 +245,10 @@ something, the major; `sdk/README.md` lists what each version added.
   `audio_profile` at the end of `struct fw89_video_info` (`video.h`): the picture's profile and
   level, the decoded pictures' format and the AAC profile, "" when unknown; the picture's may
   come only with its first decoded frame, so `fw89_video_info` is worth calling again.
+- **0.34** (display-path spike, doc/spikes/S-display-path.md): `fw89_el_refresh_area`
+  (`ui.h`), an image's changed rectangle, and `fw89_java_frame_area` (`java.h`), the MIDlet
+  frame's changed rectangle; with the debug prototype switches off they behave as
+  `fw89_el_refresh` and `fw89_java_frame` (the whole image).
 
 ## The function table
 

@@ -1,0 +1,193 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+"""Per-frame graphics cost by stage ("fw89 gfx-stats", debug image) in the emulator, for the
+display-path spike (doc/spikes/S-display-path.md). Boots the debug image with game.jar (a
+GameCanvas redrawing the whole screen every 50 ms) and a card with view.mp4 (240 x 180, 15
+frames/s), then for each prototype setting ("fw89 gfx-proto"):
+  - idle: the idle screen for IDLE_S (the clock's tick and the status bar);
+  - menu: the main menu, DOWN pressed MENU_KEYS times;
+  - list: "fw89 ui-bench" (a full-screen list redrawn and stepped);
+  - java: game.jar for RUN_S;
+  - video: view.mp4 at the view's size, then full screen ("video rotate"), RUN_S each.
+Prints each scenario's gfx-stats lines with the setting, and writes them to build/check/
+gfx-stats-<board>/stats.txt. Numbers are the emulator's: see the spike for what they mean.
+
+  test/emu/gfx_stats.py --board el71|s75 [--protos off,dma2d,...] [--name N] [--no-build]
+                        [--only idle,menu,list,java,video]
+"""
+import argparse
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(ROOT / 'test/fixtures/card'))
+sys.path.insert(0, str(ROOT / 'tools/emu'))
+import uidemo  # noqa: E402
+import video_test  # noqa: E402
+from key_log import QEMU_KEYS  # noqa: E402
+
+IDLE_S, RUN_S, MENU_KEYS = 6, 6, 8
+PROTOS = ('dma2d', 'direct', 'area')
+SETTINGS = 'off,dma2d,direct,area,direct+area,dma2d+direct+area'
+ANSI = re.compile(r'\x1b\[[0-9;]*m')
+
+
+class Phone:
+    def __init__(self, name, keys):
+        self.name, self.keys = name, keys
+        self.log = ROOT / 'build/run' / name / 'serial.log'
+
+    def cmd(self, text, end, timeout=30):
+        start = self.log.stat().st_size
+        uidemo.emu_ok('serial', self.name, '--send', f'fw89 {text}\\r', '--expect', end,
+                      '--timeout', timeout)
+        out = ANSI.sub('', self.log.read_bytes()[start:].decode(errors='replace'))
+        return out.replace('\r', '')
+
+    def key(self, role, wait=0.4):
+        uidemo.emu_ok('key', self.name, self.keys[role])
+        time.sleep(wait)
+
+    def stats(self):
+        out = self.cmd('gfx-stats', r'gfx-stats: done')
+        return [line for line in out.splitlines() if line.startswith('gfx-stats: ')
+                and 'done' not in line]
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    p.add_argument('--board', required=True, choices=['el71', 's75'])
+    p.add_argument('--base', help='fullflash (default: $FW89_FULLFLASH_<BOARD>)')
+    p.add_argument('--name', help='emulator instance (default: gfx-<board>)')
+    p.add_argument('--no-build', action='store_true')
+    p.add_argument('--protos', default=SETTINGS,
+                   help='settings to measure: off, a prototype, or several joined by +')
+    p.add_argument('--only', default='idle,menu,list,java,video,argb')
+    a = p.parse_args()
+    name = a.name or f'gfx-{a.board}'
+    base = a.base or os.environ.get(f'FW89_FULLFLASH_{a.board.upper()}')
+    if not base:
+        sys.exit(f'gfx_stats: set FW89_FULLFLASH_{a.board.upper()} or --base')
+    if not a.no_build:
+        uidemo.run([sys.executable, ROOT / 'tools/fw89.py', 'build', '--board', a.board,
+                    '--debug'])
+    out = ROOT / 'build/check' / f'gfx-stats-{a.board}'
+    shutil.rmtree(out, ignore_errors=True)
+    (out / 'clips').mkdir(parents=True)
+    (out / 'data/java').mkdir(parents=True)
+    for f in ('game.jar', 'game.jad'):
+        shutil.copyfile(ROOT / 'test/java' / f, out / 'data/java' / f)
+    video_test.ff('-f', 'lavfi', '-i', 'testsrc2=s=240x180:r=15:d=60', '-c:v', 'libx264',
+                  '-profile:v', 'baseline', '-g', '15', '-pix_fmt', 'yuv420p', out / 'clips/view.mp4')
+    card = out / 'card.img'
+    video_test.make_card(card, out / 'clips')
+    flash = out / 'flash.bin'
+    uidemo.run([sys.executable, ROOT / 'tools/fw89.py', 'flash', '--board', a.board, '--debug',
+                '--base', Path(base).resolve(), '--data-dir', out / 'data', '--no-samples',
+                '--out', flash])
+    import tomllib
+    roles = tomllib.loads((ROOT / f'boards/{a.board}.toml').read_text())['keys']
+    ph = Phone(name, {r: QEMU_KEYS[k] for r, k in roles.items()})
+    only = a.only.split(',')
+    report = []
+
+    def record(setting, scenario, lines):
+        for line in lines:
+            text = f'{a.board} {setting} {scenario} {line.split(": ", 1)[1]}'
+            print(text, flush=True)
+            report.append(text)
+
+    def boot():
+        uidemo.emu_ok('stop', name)
+        if not uidemo.emu_ok('start', name, '--device', f'siemens-{a.board}', '--flash', flash,
+                             '--serial', '--sdcard', card):
+            sys.exit('gfx_stats: the emulator did not start')
+        uidemo.emu_ok('wait', name, '--serial', r'storaged: mounted /card', '--timeout', 240)
+        time.sleep(3)
+        ph.cmd('test-cfg hold=1 noanim=1', r'\n', 5)
+
+    def home(scenario):
+        """Each scenario starts on the idle screen."""
+        for _ in range(3):
+            if re.search(r'ui-state: home\b', ph.cmd('ui-state', r'ui-state: [^\n]*\n', 10)):
+                return
+            ph.key('end', 1.5)
+        print(f'gfx_stats: not on the idle screen before {scenario}', flush=True)
+
+    try:
+        boot()
+        if 'argb' in only:
+            shots = []
+            for mode in ('rgb', 'argb'):
+                res = ph.cmd(f'gfx-argb {mode}', r'gfx-argb: [^\n]*\n', 120)
+                record('-', f'argb-{mode}', [line for line in res.splitlines()
+                                             if line.startswith('gfx-argb: ')][-1:])
+                shots.append(out / f'argb-{mode}.png')
+                uidemo.emu_ok('shot', name, shots[-1])
+            same = subprocess.run([sys.executable, ROOT / 'tools/emu/emu.py', 'compare',
+                                   *shots], cwd=ROOT).returncode == 0
+            record('-', 'argb', [f'gfx-stats: screenshots {"equal" if same else "DIFFER"}'])
+            ph.cmd('ui-resume', r'\n', 5)
+            time.sleep(1)
+        for i, setting in enumerate(a.protos.split(',')):
+            if i or 'argb' in only:
+                boot()
+            on = [] if setting == 'off' else setting.split('+')
+            for proto in PROTOS:
+                ph.cmd(f'gfx-proto {proto} {"on" if proto in on else "off"}', r'gfx-proto: ')
+            if 'idle' in only:
+                home('idle')
+                ph.cmd('gfx-stats reset', r'gfx-stats: reset')
+                time.sleep(IDLE_S)
+                record(setting, 'idle', ph.stats())
+            if 'menu' in only:
+                home('menu')
+                ph.key('center', 1.5)
+                ph.cmd('gfx-stats reset', r'gfx-stats: reset')
+                for _ in range(MENU_KEYS):
+                    ph.key('down', 0.5)
+                record(setting, 'menu', ph.stats())
+                ph.key('end', 1.5)
+            if 'list' in only:
+                ph.cmd('gfx-stats reset', r'gfx-stats: reset')
+                bench = ph.cmd('ui-bench', r'ui-bench: heap', 60)
+                record(setting, 'list', ph.stats())
+                for line in bench.splitlines():
+                    if 'list render' in line:
+                        record(setting, 'list', ['gfx-stats: ' + line])
+            if 'java' in only:
+                home('java')
+                ph.cmd('j2me run game', r'\n', 10)
+                time.sleep(RUN_S)
+                ph.cmd('gfx-stats reset', r'gfx-stats: reset')
+                time.sleep(RUN_S)
+                record(setting, 'java', ph.stats())
+                ph.cmd('java stop', r'java: stop', 30)
+                time.sleep(2)
+            if 'video' in only:
+                home('video')
+                ph.cmd('video open /card/Videos/view.mp4', r'\n', 30)
+                time.sleep(4)
+                ph.cmd('gfx-stats reset', r'gfx-stats: reset')
+                time.sleep(RUN_S)
+                record(setting, 'video-view', ph.stats())
+                ph.cmd('video rotate', r'video rotate')
+                time.sleep(2)
+                ph.cmd('gfx-stats reset', r'gfx-stats: reset')
+                time.sleep(RUN_S)
+                record(setting, 'video-full', ph.stats())
+                ph.cmd('video state', r'video: [^\n]*\n')
+    finally:
+        uidemo.emu_ok('stop', name)
+    (out / 'stats.txt').write_text('\n'.join(report) + '\n')
+    print(f'gfx_stats: {out / "stats.txt"}', flush=True)
+
+
+if __name__ == '__main__':
+    main()

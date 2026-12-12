@@ -70,6 +70,9 @@ int fw89_java_output(char *buf, size_t len);
  */
 int fw89_java_frame_size(int *w, int *h);
 int fw89_java_frame(uint16_t *dst, int stride);
+/* The same into a dst that holds the frames before: area gets x, y, w, h of what may have
+   changed (w 0: nothing), for fw89_el_refresh_area(). */
+int fw89_java_frame_area(uint16_t *dst, int stride, int area[4]);
 /* A key for the MIDlet: the screen in front passes every key of a running MIDlet. */
 int fw89_java_key(const struct fw89_key *key);
 /*

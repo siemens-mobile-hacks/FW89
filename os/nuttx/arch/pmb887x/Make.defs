@@ -71,6 +71,9 @@ CHIP_CSRCS += cfi.c cfi_amd.c cfi_bus.c
 CFI_OBJS = cfi$(OBJEXT) cfi_amd$(OBJEXT) cfi_bus$(OBJEXT)
 $(CFI_OBJS): CFLAGS += -fno-tree-loop-distribute-patterns -mlong-calls
 CHIP_CSRCS += hal_os.c lagtrace.c gfxstats.c
+ifneq ($(FW89_GFX_PROTO),)
+gfxstats$(OBJEXT): CFLAGS += -DGFX_PROTO_DEFAULT=$(FW89_GFX_PROTO)
+endif
 # The resolver's name servers for services (platform/net.h), the one place with NuttX's headers.
 CHIP_CSRCS += net.c
 CHIP_CSRCS += input.c input_core.c names.c board.c platform_board.c

@@ -21,6 +21,21 @@ static int width, height;
 static unsigned number;
 /* The window; win_w 0 is the whole screen. */
 static int win_x, win_y, win_w, win_h;
+/* What changed since the last read, in the frame's pixels: x0..x1-1, y0..y1-1. */
+static int dirty_x0, dirty_y0, dirty_x1, dirty_y1;
+
+static void mark(int x0, int y0, int x1, int y1) {
+	if (x1 <= x0 || y1 <= y0)
+		return;
+	if (dirty_x1 <= dirty_x0) {
+		dirty_x0 = x0, dirty_y0 = y0, dirty_x1 = x1, dirty_y1 = y1;
+		return;
+	}
+	dirty_x0 = x0 < dirty_x0 ? x0 : dirty_x0;
+	dirty_y0 = y0 < dirty_y0 ? y0 : dirty_y0;
+	dirty_x1 = x1 > dirty_x1 ? x1 : dirty_x1;
+	dirty_y1 = y1 > dirty_y1 ? y1 : dirty_y1;
+}
 
 static int dimensions(void) {
 	if (width > 0)
@@ -43,6 +58,7 @@ static int allocate(void) {
 		if (!frame)
 			return -ENOMEM;
 		memset(frame, 0, (size_t)width * height * sizeof(*frame));
+		mark(0, 0, width, height);
 	}
 	return 0;
 }
@@ -73,6 +89,31 @@ int java_frame_read(uint16_t *dst, int stride) {
 			memcpy(dst + (size_t)y * stride, frame + (size_t)y * width,
 			        (size_t)width * sizeof(*dst));
 		GFX_ADD(GFX_JAVA_COPY, t0, (uint32_t)(width * height));
+		dirty_x1 = dirty_x0;
+	}
+	pthread_mutex_unlock(&lock);
+	return ret;
+}
+
+int java_frame_read_area(uint16_t *dst, int stride, int area[4]) {
+	int ret;
+	pthread_mutex_lock(&lock);
+	ret = dimensions();
+	if (ret == 0 && (!frame || number == 0))
+		ret = -ENOENT;
+	area[0] = area[1] = area[2] = area[3] = 0;
+	if (ret == 0 && dirty_x1 > dirty_x0) {
+		uint32_t t0 = GFX_NOW();
+		int w = dirty_x1 - dirty_x0;
+		for (int y = dirty_y0; y < dirty_y1; y++)
+			memcpy(dst + (size_t)y * stride + dirty_x0, frame + (size_t)y * width + dirty_x0,
+			        (size_t)w * sizeof(*dst));
+		GFX_ADD(GFX_JAVA_COPY, t0, (uint32_t)(w * (dirty_y1 - dirty_y0)));
+		area[0] = dirty_x0;
+		area[1] = dirty_y0;
+		area[2] = w;
+		area[3] = dirty_y1 - dirty_y0;
+		dirty_x1 = dirty_x0;
 	}
 	pthread_mutex_unlock(&lock);
 	return ret;
@@ -113,6 +154,7 @@ int java_frame_window(int x, int y, int w, int h) {
 					memset(row + x + w, 0, (size_t)(width - x - w) * sizeof(*row));
 				}
 			}
+			mark(0, 0, width, height);
 			win_x = w ? x : 0;
 			win_y = w ? y : 0;
 			win_w = w;
@@ -141,8 +183,10 @@ unsigned java_frame_write(const int *rgb, int offset, int scanlength, int x, int
 				*dst++ = (uint16_t)((p >> 8 & 0xf800) | (p >> 5 & 0x7e0) | (p >> 3 & 0x1f));
 			}
 		}
-		if (x1 > x0 && y1 > y0)
+		if (x1 > x0 && y1 > y0) {
 			GFX_ADD(GFX_JAVA_CONV, t0, (uint32_t)((x1 - x0) * (y1 - y0)));
+			mark(x0 + win_x, y0 + win_y, x1 + win_x, y1 + win_y);
+		}
 		ret = ++number;
 	}
 	pthread_mutex_unlock(&lock);

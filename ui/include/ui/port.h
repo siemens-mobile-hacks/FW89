@@ -8,6 +8,7 @@
 #pragma once
 
 #include <stdbool.h>
+#include <stdint.h>
 
 #include <fw89/input.h>
 
@@ -28,3 +29,6 @@ bool ui_core_paused(void);
 /* Another screen came to the front since the last call: the port draws it at once, before the
    services the key started (a track opening) take the CPU (doc/ui/README.md, "Opening a song"). */
 bool ui_core_new_front(void);
+/* Phones, debug builds (the spike's prototype "direct"): waits for LVGL's last flush, then puts
+   the contiguous RGB565 pixels of x1..x2, y1..y2 on the panel at once. 0 or a negative errno. */
+int ui_port_direct(int x1, int y1, int x2, int y2, const uint16_t *px);

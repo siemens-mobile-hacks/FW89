@@ -13,6 +13,7 @@
 
 #include "bus/bus.h"
 #include "java/java.h"
+#include "platform/gfxstats.h"
 
 #include "sdk_port.h"
 
@@ -121,6 +122,16 @@ int fw89_java_frame_size(int *w, int *h) {
 
 int fw89_java_frame(uint16_t *dst, int stride) {
 	return java_frame_read(dst, stride);
+}
+
+int fw89_java_frame_area(uint16_t *dst, int stride, int area[4]) {
+	if (GFX_PROTO(GFX_P_AREA))
+		return java_frame_read_area(dst, stride, area);
+	int ret = java_frame_read(dst, stride);
+	area[0] = area[1] = area[2] = area[3] = 0;
+	if (ret >= 0)
+		java_frame_size(&area[2], &area[3]);
+	return ret;
 }
 
 /* The suite's options file: JAVA_OPTIONS_DIR and the jar's file name without ".jar", as vm.c

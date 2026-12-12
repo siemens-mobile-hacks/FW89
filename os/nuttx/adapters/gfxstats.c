@@ -14,7 +14,7 @@
 static const char *const names[GFX_STAGES] = {"refresh", "render", "flush_wait", "dif",
         "img_copy", "img_dma", "fill_dma", "java_conv", "java_copy", "video_conv", "video_copy",
         "direct"};
-static const char *const proto_names[GFX_PROTOS] = {"dma2d", "direct", "area", "argb"};
+static const char *const proto_names[GFX_PROTOS] = {"dma2d", "direct", "area"};
 
 struct stage {
 	uint32_t n, total, max;
@@ -23,7 +23,13 @@ struct stage {
 
 static struct stage st[GFX_STAGES];
 static uint32_t since;
-static volatile bool protos[GFX_PROTOS];
+/* A build's starting switches, a mask in enum gfx_proto's order: FW89_GFX_PROTO in the build's
+   environment (os/nuttx/arch/pmb887x/Make.defs), for the emulator tests with prototypes on. */
+#ifndef GFX_PROTO_DEFAULT
+#define GFX_PROTO_DEFAULT 0
+#endif
+static volatile bool protos[GFX_PROTOS] = {
+        GFX_PROTO_DEFAULT & 1, GFX_PROTO_DEFAULT >> 1 & 1, GFX_PROTO_DEFAULT >> 2 & 1};
 
 uint32_t gfx_now(void) {
 	return hal_stm_us();

@@ -481,8 +481,10 @@ static void event(const struct fw89_event *ev, void *ctx) {
 			fw89_screen_rebuild(st->run_screen);
 			return;
 		}
-		st->frame = (unsigned)fw89_java_frame(st->surf->px, st->surf->stride);
-		fw89_el_refresh(st->run_screen, st->image);
+		int area[4];
+		st->frame = (unsigned)fw89_java_frame_area(st->surf->px, st->surf->stride, area);
+		if (area[2] > 0)
+			fw89_el_refresh_area(st->run_screen, st->image, area[0], area[1], area[2], area[3]);
 	} else {
 		drain(app);
 	}
