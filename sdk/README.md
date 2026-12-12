@@ -230,6 +230,10 @@ something, the major; `sdk/README.md` lists what each version added.
   silent (`info.sound` false).
 - **0.28** (the IMEI): `imei` at the end of `struct fw89_device` (`device.h`), the phone's IMEI
   from its flash's OTP (doc/hw/imei.md), or "" when the boot could not read a valid one.
+- **0.29** (the text and hex viewer, D79): `FW89_TEXT_MONO` in `enum fw89_text_style` (the
+  caption's font in cells of one width), `fw89_text_width` and `fw89_text_line` (what a text
+  element's line takes), `fw89_panel_area` (the space inside a panel's padding) in `ui.h`;
+  `fw89_title_pill` outside build changes the pill on screen in place.
 
 ## The function table
 

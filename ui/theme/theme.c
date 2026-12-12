@@ -54,12 +54,36 @@ lv_opa_t ui_color_opa(enum ui_color c) {
 	return (lv_opa_t)(ui_palette[theme][c] >> 24);
 }
 
+/* UI_T_MONO: the caption font, each glyph centred in a cell as wide as its '0'. */
+static lv_font_t mono;
+static int32_t mono_cell;
+
+static bool mono_glyph(
+        const lv_font_t *font, lv_font_glyph_dsc_t *dsc, uint32_t letter, uint32_t next) {
+	(void)next;
+	if (!UI_FONT_CAPTION->get_glyph_dsc(font, dsc, letter, 0))
+		return false;
+	dsc->ofs_x = (int16_t)(dsc->ofs_x + (mono_cell - (int32_t)dsc->adv_w) / 2);
+	dsc->adv_w = (uint16_t)mono_cell;
+	return true;
+}
+
+static const lv_font_t *mono_font(void) {
+	if (!mono_cell) {
+		mono = *UI_FONT_CAPTION;
+		mono.get_glyph_dsc = mono_glyph;
+		mono.kerning = LV_FONT_KERNING_NONE;
+		mono_cell = lv_font_get_glyph_width(UI_FONT_CAPTION, '0', 0);
+	}
+	return &mono;
+}
+
 const lv_font_t *ui_font(enum ui_type t) {
-	return type_fonts[t];
+	return t == UI_T_MONO ? mono_font() : type_fonts[t];
 }
 
 int32_t ui_line(enum ui_type t) {
-	return type_fonts[t]->line_height;
+	return ui_font(t)->line_height;
 }
 
 const lv_font_t *ui_icon_font(enum ui_icon_size size) {

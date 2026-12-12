@@ -92,7 +92,8 @@ int fw89_wallpaper_set(const char *path);
 void fw89_title(fw89_screen *s, const char *title);
 /* A title that is data (a folder name): ends in an ellipsis when too long. */
 void fw89_title_data(fw89_screen *s, const char *title);
-/* A pill on the right of the header (the editor's input mode). */
+/* A pill on the right of the header (the editor's input mode). Outside build it changes a pill
+   the screen shows in place (SDK 0.29); a screen built without one needs fw89_screen_rebuild. */
 void fw89_title_pill(fw89_screen *s, const char *pill);
 /* Softkey labels and the centre icon (FW89_ICON_NONE for none); NULL for an empty label. */
 void fw89_softkeys(fw89_screen *s, const char *left, uint16_t centre, const char *right);
@@ -193,7 +194,17 @@ enum fw89_text_style {
 	FW89_TEXT_TITLE,
 	FW89_TEXT_HEADLINE,
 	FW89_TEXT_CLOCK, /* the idle clock: digits, ':', AM and PM only */
+	/* The caption's font with every character one cell wide, the width of its '0' (SDK 0.29):
+	   columns of digits and ASCII (a hex dump). Wider letters overlap their neighbours a little;
+	   other scripts don't belong in it. */
+	FW89_TEXT_MONO,
 };
+
+/* Pixels that len bytes of UTF-8 text take on one line in a style (enum fw89_text_style), as a
+   text element draws it (SDK 0.29). */
+int fw89_text_width(int style, const char *text, size_t len);
+/* The height of a line of a style: a text element's height (SDK 0.29). */
+int fw89_text_line(int style);
 
 enum fw89_icon_size {
 	FW89_ICONSIZE_SMALL,
@@ -230,6 +241,9 @@ enum fw89_icon_size {
 /* Makes the body a panel: a column with the screen's padding and gap (enum fw89_gap) between its
    elements, which start at the left. Returns FW89_EL_ROOT. */
 fw89_el fw89_panel(fw89_screen *s, int gap);
+/* The width and height inside a panel's padding on s, as build() has set it up so far (the
+   title and fw89_screen_style count; call it after them). SDK 0.29. */
+void fw89_panel_area(fw89_screen *s, int *w, int *h);
 /* A box of elements; gap: enum fw89_gap. */
 fw89_el fw89_el_box(fw89_screen *s, fw89_el parent, unsigned flags, int gap);
 fw89_el fw89_el_text(

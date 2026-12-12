@@ -41,6 +41,7 @@ enum ui_type {
 	UI_T_TITLE,
 	UI_T_HEADLINE,
 	UI_T_DISPLAY,
+	UI_T_MONO, /* the caption in cells of one width (fw89/ui.h FW89_TEXT_MONO) */
 	UI_T_COUNT,
 };
 

@@ -7,6 +7,8 @@
  */
 #include <string.h>
 
+#include <text/text.h>
+
 #include "ui/core.h"
 
 static const uint8_t colors[FW89_C_COUNT] = {
@@ -34,6 +36,7 @@ static const uint8_t types[] = {
         [FW89_TEXT_TITLE] = UI_T_TITLE,
         [FW89_TEXT_HEADLINE] = UI_T_HEADLINE,
         [FW89_TEXT_CLOCK] = UI_T_DISPLAY,
+        [FW89_TEXT_MONO] = UI_T_MONO,
 };
 
 static const uint8_t icon_sizes[] = {
@@ -52,6 +55,39 @@ enum ui_color ui_sdk_color(int c) {
 
 static int32_t gap_px(int gap) {
 	return gap >= 0 && (size_t)gap < N(gaps) ? gaps[gap] : 0;
+}
+
+static enum ui_type type_of(int style) {
+	return (enum ui_type)types[style >= 0 && (size_t)style < N(types) ? style : FW89_TEXT_BODY];
+}
+
+int fw89_text_width(int style, const char *text, size_t len) {
+	const lv_font_t *font = ui_font(type_of(style));
+	const uint8_t *p = (const uint8_t *)text;
+	size_t i = 0, k;
+	int w = 0;
+	if (!text || !len)
+		return 0;
+	/* As a label draws it: each glyph's advance with its kerning against the next one. */
+	uint32_t letter = tx_utf8_decode(p, len, &k);
+	for (i = k; letter; i += k) {
+		uint32_t next = i < len ? tx_utf8_decode(p + i, len - i, &k) : 0;
+		w += lv_font_get_glyph_width(font, letter, next);
+		letter = next;
+	}
+	return w;
+}
+
+int fw89_text_line(int style) {
+	return (int)ui_line(type_of(style));
+}
+
+void fw89_panel_area(fw89_screen *s, int *w, int *h) {
+	bool pad = !s->full && !s->nopad;
+	if (w)
+		*w = (int)(UI_SCREEN_W - (pad ? 2 * UI_PAD : 0));
+	if (h)
+		*h = (int)(ui_body_height(s) - (pad ? UI_SPACE_S + UI_SPACE_M : 0));
 }
 
 /* --- Records ------------------------------------------------------------------------------- */

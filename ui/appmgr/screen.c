@@ -222,6 +222,12 @@ void fw89_title_data(fw89_screen *s, const char *title) {
 
 void fw89_title_pill(fw89_screen *s, const char *pill) {
 	ui_strset(&s->pill, pill);
+	/* Outside build, a pill already on screen changes in place: the header's third child, after
+	   the title and the counter (ui_header_create). */
+	if (!s->building && pill && s->header && lv_obj_get_child_count(s->header) == 3) {
+		lv_label_set_text(lv_obj_get_child(s->header, -1), pill);
+		ui_changed();
+	}
 }
 
 void fw89_softkeys(fw89_screen *s, const char *left, uint16_t centre, const char *right) {
