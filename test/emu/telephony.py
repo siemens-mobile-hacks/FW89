@@ -57,6 +57,7 @@ import socket
 import subprocess
 import sys
 import threading
+import tomllib
 import zlib
 from pathlib import Path
 
@@ -255,7 +256,10 @@ def pin_pass(board, name, flash):
 def settings_digit(build):
 	"""Settings' digit in the menu of the image built in build: its place in the app table the
 	build generated (debug images list uidemo and hello first)."""
-	table = (build / "cmake" / "apps_table.c").read_text()
+	images = tomllib.loads((ROOT / "boards" / "images.toml").read_text())["image"]
+	board, _, kind = build.name.partition("-")
+	image = next((n for n, i in images.items() if board in i["boards"]), board)
+	table = (build.parent / f"{image}-{kind}" / "cmake" / "apps_table.c").read_text()
 	return str(re.findall(r"&fw89_app_(\w+),", table).index("settings") + 1)
 
 
