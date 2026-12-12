@@ -27,16 +27,25 @@ Two instances, one after the other:
     first from Files: each must play to its end and the next follow, in Files' order, then the
     player stops; opened again, Right, Right and Left (within 3 s) step through the folder, and
     Now playing shows "2/3" (test/emu/<board>/goldens/player-folder-now.png).
+  - open: an MMC card (as the S75's, 12 MHz) made here, with OPEN_SONGS MP3s with ID3 tags and
+    cover art in /Music/Open and OPEN_LOOSE more in /.open. test/emu/player-open.walk opens two
+    songs of each folder from Files: each press's "lag: file" line (the phone's clock) must show
+    Now playing on the panel within OPEN_MAX_MS of the key, the song playing (through the
+    library's queue, or alone), and at most OPEN_REBUILDS rebuilds of the screen after it; a song
+    of the library's on the panel before audiod reports it playing.
 
   test/emu/player_test.py --board el71|s75 [--base FLASH] [--name N] [--no-build]
-                          [--update-goldens] [--only play|ui|lag|seek|folder]
+                          [--update-goldens] [--only play|ui|lag|seek|folder|open]
 """
 import argparse
 import hashlib
+import importlib.util
 import os
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
 import time
 import wave
 from pathlib import Path
@@ -77,6 +86,18 @@ LAG_PRESSES = 3
 LAG_MAX_MS = 1000
 LAG_AFTER_PLAYING_MS = 150
 LAG_LINE = re.compile(r'lag: next ([^\r\n]*) ms rebuilds (\d+) frames (\d+)')
+OPEN_WALK = Path(__file__).resolve().parent / 'player-open.walk'
+OPEN_LINE = re.compile(r'lag: file ([^\r\n]*) ms rebuilds (\d+) frames (\d+)')
+OPEN_SONGS, OPEN_LOOSE = 200, 100
+OPEN_SECONDS = 10
+OPEN_COVER = 500     # px, a cover as phones' rippers embed it
+# The key to Now playing on the panel: 170-340 ms on both boards, 520-690 ms while it waited for
+# mediad's opens (doc/ui/README.md, "Opening a song"); room for a loaded host.
+OPEN_MAX_MS = 500
+OPEN_REBUILDS = 1    # Now playing built again for the events that follow (state, folder count)
+OPEN_CARD_MIB = 128
+OPEN_WAIT_S = 15     # host seconds for the line, which the phone prints within LAG_WAIT_MS
+FOLDER_NEXT_S = 1.5  # host seconds a folder's next file may take to play after the last one
 # A 1 s hold gives about 4 repeats of 2 s (repeats every 150 ms after 500 ms, platform/input);
 # the samples are 17-20 s long.
 SEEK_HOLD_MS = 1000
@@ -120,6 +141,60 @@ def tone(path, seconds, hz):
         w.setsampwidth(2)
         w.setframerate(rate)
         w.writeframes((np.stack([x, x], 1) * 32767).astype('<i2').tobytes())
+
+
+def fixture(name, path):
+    spec = importlib.util.spec_from_file_location(name, ROOT / path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def open_card(img):
+    """The open run's MMC card: OPEN_SONGS MP3s in /Music/Open and OPEN_LOOSE in /.open, each
+    OPEN_SECONDS of silent 128 kbit/s frames behind an ID3v2.3 tag with its album's JPEG cover,
+    under long names. Made again when missing."""
+    if img.exists():
+        return img
+    media = fixture('media_gen', 'test/fixtures/media/gen.py')
+    card = fixture('card_gen', 'test/fixtures/card/gen.py')
+    audio = media.mp3_frames(OPEN_SECONDS * 44100 // 1152)[0]
+    with tempfile.TemporaryDirectory(dir=img.parent) as tmp:
+        for folder, n in (('Music/Open', OPEN_SONGS), ('.open', OPEN_LOOSE)):
+            d = Path(tmp) / folder
+            d.mkdir(parents=True)
+            covers = {}
+            for i in range(n):
+                album = i // 10
+                if album not in covers:
+                    # A gradient under some grain: about 40 KB, as photos of sleeves are.
+                    rng = np.random.default_rng(album)
+                    y, x = np.mgrid[0:OPEN_COVER, 0:OPEN_COVER] / OPEN_COVER
+                    rgb = np.stack([x, y, (x + y + album / 10) % 1], 2) * 220
+                    rgb += rng.normal(0, 12, rgb.shape)
+                    covers[album] = media.jpeg(media.Image.fromarray(
+                        np.clip(rgb, 0, 255).astype(np.uint8)), quality=85)
+                tag = media.id3v2(3, [
+                    media.text_frame(3, 'TIT2', f'Song number {i + 1}'),
+                    media.text_frame(3, 'TPE1', f'Artist {album}'),
+                    media.text_frame(3, 'TALB', f'Album {album}'),
+                    media.text_frame(3, 'TRCK', str(i % 10 + 1)),
+                    media.frame(3, 'APIC', media.apic_body(3, 'image/jpeg', 3, '',
+                                                           covers[album]))])
+                name = f'{i + 1:03d} - Artist {album} - A song with a rather long title {i + 1}.mp3'
+                (d / name).write_bytes(tag + audio)
+        part = img.with_suffix('.tmp')
+        size = OPEN_CARD_MIB << 20
+        with open(part, 'wb') as f:
+            f.truncate(size)
+            f.write(card.mbr(size // card.SECTOR))
+        card.run(['mkfs.vfat', '-F', '32', '-S', str(card.SECTOR), '-s', '2', '-n', 'FW89OPEN',
+                  '--offset', str(card.PART_START), str(part),
+                  str((size - card.PART_START * card.SECTOR) // 1024)], stdout=subprocess.DEVNULL)
+        card.run(['mcopy', '-s', '-i', card.part_spec(part), str(Path(tmp) / 'Music'),
+                  str(Path(tmp) / '.open'), '::'])
+        part.rename(img)
+    return img
 
 
 def references(files, ref):
@@ -301,9 +376,9 @@ def ui_run(a, flash, card, refs, failures):
                   tail)
 
 
-def lag_steps(text):
+def lag_steps(text, line=LAG_LINE):
     """The step times of a "lag:" line (None for a step that didn't happen) and its rebuilds."""
-    m = LAG_LINE.search(text)
+    m = line.search(text)
     if not m:
         return None, None
     f = m.group(1).split()
@@ -434,14 +509,20 @@ class FolderRun(files_test.Run):
     def action(self, where, op, arg):
         if op == 'played':
             want = [int(d) for d in arg.split()]
-            seen, deadline = [], time.monotonic() + sum(want) / 1000 + 30
+            seen, deadline, stopped = [], time.monotonic() + sum(want) / 1000 + 30, None
             while time.monotonic() < deadline:
                 st = self.status()
                 if st and (seen or st[0] == 'playing'):
                     if not seen or seen[-1][3] != st[3]:
                         seen.append(list(st))
                     seen[-1][0], seen[-1][1] = st[0], max(seen[-1][1], st[1])
-                    if st[0] == 'stopped':
+                    # audiod stops at a file's end until Music opens the next one: the end is a
+                    # stop no next track follows.
+                    if st[0] != 'stopped':
+                        stopped = None
+                    elif stopped is None:
+                        stopped = time.monotonic()
+                    elif time.monotonic() - stopped > FOLDER_NEXT_S:
                         break
                 time.sleep(0.3)
             print(f'player_test: folder played {seen}')
@@ -480,6 +561,62 @@ def folder_run(a, flash, card, failures):
     failures += [f'folder: {f}' for f in run.failures]
 
 
+class OpenRun(files_test.Run):
+    """player-open.walk, with its "@lag" lines."""
+    WALK = OPEN_WALK
+
+    def action(self, where, op, arg):
+        if op != 'lag':
+            return self.fail(where, f'unknown action @{op}')
+        m = self.phone.wait(re.compile(OPEN_LINE.pattern.encode()), self.key_mark,
+                            OPEN_WAIT_S)
+        if not m:
+            return self.fail(where, 'no "lag: file" line')
+        text = m.group(0).decode(errors='replace')
+        print(f'open: {arg}: {text}')
+        steps, rebuilds = lag_steps(text, OPEN_LINE)
+        flushed, playing = steps.get('flushed'), steps.get('playing')
+        if flushed is None or playing is None:
+            return self.fail(where, f'no frame or no playback ({steps})')
+        if flushed > OPEN_MAX_MS:
+            self.fail(where, f'Now playing shown {flushed} ms after the key (max {OPEN_MAX_MS})')
+        if (steps.get('mediad') is not None) != (arg == 'queued'):
+            self.fail(where, f'the song should play {arg} ({steps})')
+        elif arg == 'queued' and flushed > playing:
+            self.fail(where, f'Now playing waited for the track to start ({flushed} ms, playing '
+                             f'at {playing} ms)')
+        if rebuilds > OPEN_REBUILDS:
+            self.fail(where, f'{rebuilds} rebuilds of Now playing (max {OPEN_REBUILDS})')
+        return True
+
+
+def open_run(a, flash, card, failures):
+    """Files opens songs of a large folder, in the library and outside it, on an MMC card."""
+    name = f'{a.name}-open'
+    run = OpenRun(a, name, {})
+    ph = Phone(name, a.board)
+    mmc = ROOT / 'build/run' / f'{name}.img'
+    try:
+        mmc.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(card, mmc)
+        at.emu('stop', name)
+        if not at.emu('start', name, '--device', f'siemens-{a.board}', '--flash', flash,
+                      '--serial', '--', '-drive', f'if=none,id=mmc0,format=raw,file={mmc}',
+                      '-device', 'emmc,drive=mmc0,bus=CARD') or \
+                not at.emu('wait', name, '--serial', r'fw89_main: ui -?\d+', '--timeout', 180):
+            failures.append('open: no "fw89_main: ui" at boot')
+            return
+        log = ROOT / 'build/run' / name / 'serial.log'
+        if 'END held at start' in log.read_text(errors='replace'):
+            at.emu('wait', name, '--serial', 'input: END released', '--timeout', 30)
+        print(f'open: library has {ph.wait_library(OPEN_SONGS, 300)} songs')
+        run.walk()
+    finally:
+        at.emu('stop', name)
+        mmc.unlink(missing_ok=True)
+    failures += [f'open: {f}' for f in run.failures]
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument('--board', required=True, choices=['el71', 's75'])
@@ -489,7 +626,7 @@ def main():
                    help='use the existing image and host tools (build/host)')
     p.add_argument('--update-goldens', action='store_true',
                    help='write the walk\'s screenshots as the goldens')
-    p.add_argument('--only', choices=['play', 'ui', 'lag', 'seek', 'folder'],
+    p.add_argument('--only', choices=['play', 'ui', 'lag', 'seek', 'folder', 'open'],
                    help='run one of the instances')
     a = p.parse_args()
     a.name = a.name or f'player-test-{a.board}'
@@ -526,6 +663,8 @@ def main():
         seek_run(a, flash, failures)
     if a.only in (None, 'folder'):
         folder_run(a, flash, folder_card, failures)
+    if a.only in (None, 'open'):
+        open_run(a, flash, open_card(work / 'open-card.img'), failures)
     for f in failures:
         print(f'FAIL {a.board}: {f}')
     print(f'{"PASS" if not failures else "FAIL"} {a.board}: player-test')
