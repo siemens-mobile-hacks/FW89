@@ -13,7 +13,8 @@ lifts the window's write protection for one store. Every flash window is write-p
 EBU (hal_boot_ebu_ram), and a store to a write-protected window does not reach the chip, so the
 check proves:
 - hal_cfi_put calls hal_cfi_writable before its one halfword store, and panics (hal_panic);
-  hal_cfi_writable reads the board's table of stock FFS volumes;
+  hal_cfi_writable reads the board's table of stock FFS volumes (through fw89_board(), the
+  descriptor of the board found at start, D84);
 - no source file but the NOR driver's bus (hal/src/cfi/cfi_bus.c, which holds hal_cfi_put) and
   the boot's EBU set-up (EBU_USERS) names an EBU window register (ADDRSEL, BUSCON, BUSAP), so
   nothing else can lift a write protection. The compiler forms those addresses arithmetically,
@@ -69,8 +70,9 @@ AMD_GUARD = 'cfi_amd_allowed'
 AMD_PREFIX = 'cfi_amd_'
 AMD_SENDERS = ('cfi_amd_id', 'cfi_amd_protected', 'cfi_amd_program_word_start',
                'cfi_amd_program_buffer_start', 'cfi_amd_erase_start', 'cfi_amd_fail')
-# What hal_cfi_writable allows in a RAM boot: the board file's [[stock_ffs]] (tools/boardgen).
-STOCK_FFS = 'fw89_board_stock_ffs'
+# What hal_cfi_writable allows in a RAM boot: the board file's [[stock_ffs]] (tools/boardgen), in
+# the descriptor fw89_board() returns.
+STOCK_FFS = 'fw89_board'
 # Must be present: proves the image is a RAM-boot build and the check reads the right file.
 REQUIRED = ['hal_boot_ebu_ram', 'hal_pmic_wdt_take_over']
 ROOT = Path(__file__).resolve().parents[2]
@@ -391,8 +393,8 @@ def check(elf):
         errors += check_guard(funcs, {k: addresses.get(k, -1) for k in GUARD})
         if AMD_GUARD in names:
             errors += check_amd(funcs, addresses)
-        if addresses.get(STOCK_FFS) not in set(constants(funcs.get(GUARD[1], []))):
-            errors.append(f'{GUARD[1]}: does not read {STOCK_FFS}, the stock FFS volumes')
+        if not references(funcs.get(GUARD[1], []), (STOCK_FFS, addresses.get(STOCK_FFS, -1))):
+            errors.append(f'{GUARD[1]}: does not ask {STOCK_FFS}() for the stock FFS volumes')
         errors += check_ebu_users()
     if ID_PROBE in names:
         errors += check_probe(disassemble(elf))[0]

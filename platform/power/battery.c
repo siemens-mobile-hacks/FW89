@@ -28,9 +28,9 @@ int power_battery_mv(uint16_t normal, uint16_t inverted, const struct power_cali
 
 int power_battery_mv_nominal(uint16_t normal, uint16_t inverted) {
 	const struct fw89_board_adc *in = NULL;
-	for (size_t i = 0; i < FW89_BOARD_ADC_COUNT; i++)
-		if (fw89_board_adc[i].channel == FW89_BOARD_ADC_BATTERY)
-			in = &fw89_board_adc[i];
+	for (size_t i = 0; i < fw89_board()->adc_count; i++)
+		if (fw89_board()->adc[i].channel == fw89_board()->adc_battery)
+			in = &fw89_board()->adc[i];
 	int64_t diff = (int64_t)normal - inverted;
 	int64_t uv = diff * ADC_REF_MV * 1000 / ADC_FULL_SCALE * 100 / PREAMP_GAIN;
 
@@ -72,9 +72,9 @@ static_assert(sizeof(struct power_battery_point) == sizeof(struct fw89_board_bat
         "battery point layout");
 
 void power_battery_profile(struct power_battery_profile *out) {
-	out->curve = (const struct power_battery_point *)fw89_board_battery_curve;
-	out->points = FW89_BOARD_BATTERY_POINTS;
-	out->cutoff_mv = FW89_BOARD_BATTERY_CUTOFF_MV;
-	out->cutoff_loaded_mv = FW89_BOARD_BATTERY_CUTOFF_LOADED_MV;
-	out->start_min_mv = FW89_BOARD_BATTERY_START_MIN_MV;
+	out->curve = (const struct power_battery_point *)fw89_board()->battery_curve;
+	out->points = fw89_board()->battery_points;
+	out->cutoff_mv = fw89_board()->battery_cutoff_mv;
+	out->cutoff_loaded_mv = fw89_board()->battery_cutoff_loaded_mv;
+	out->start_min_mv = fw89_board()->battery_start_min_mv;
 }

@@ -83,8 +83,11 @@ size_t power_audit_regs(struct power_audit_reg *out, size_t max) {
 size_t power_audit_pins(struct power_audit_pin *out, size_t max) {
 	size_t n = 0;
 
-	for (size_t i = 0; i < sizeof(pins) / sizeof(pins[0]) && n < max; i++, n++)
-		out[n] = (struct power_audit_pin){pins[i].pin, pins[i].name,
+	for (size_t i = 0; i < sizeof(pins) / sizeof(pins[0]) && n < max; i++) {
+		if (!fw89_board_has_gpio(pins[i].pin))
+			continue;
+		out[n++] = (struct power_audit_pin){pins[i].pin, pins[i].name,
 		        hal_gpio_get_config(pins[i].pin), hal_gpio_read(pins[i].pin)};
+	}
 	return n;
 }

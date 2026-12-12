@@ -161,7 +161,7 @@ static void test_failed_off(void) {
 	CHECK(lit(8));
 }
 
-#ifdef FW89_BOARD_S75
+#if FW89_IMAGE_HAS_S75
 /* D46: no boost without the W2182 holding the flash LED off; lit once it does. */
 static void test_s75_refused(void) {
 	CHECK_INT(hal_light_display(0), 0);
@@ -179,7 +179,7 @@ int main(void) {
 	test_failed_on();
 	test_failed_level();
 	test_failed_off();
-#ifdef FW89_BOARD_S75
+#if FW89_IMAGE_HAS_S75
 	test_s75_refused();
 #endif
 	return check_result("test_light");

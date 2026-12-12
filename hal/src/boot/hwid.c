@@ -14,7 +14,7 @@ static const uint8_t pins[] = {
         FW89_GPIO_HW_DET_MOB_TYPE4,
 };
 
-uint32_t hal_boot_hwid(void) {
+uint32_t hal_boot_straps(void) {
 	uint32_t bits = 0;
 
 	/* Software-controlled input without pull; afterwards ENAQ as the stock leaves it (fact 23). */
@@ -25,5 +25,9 @@ uint32_t hal_boot_hwid(void) {
 			bits |= 1u << i;
 		GPIO_PIN(pins[i]) = GPIO_PS_MANUAL | GPIO_ENAQ;
 	}
-	return 400 + bits;
+	return bits;
+}
+
+uint32_t hal_boot_hwid(void) {
+	return 400 + hal_boot_straps();
 }

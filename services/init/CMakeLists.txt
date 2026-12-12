@@ -35,7 +35,7 @@ add_library(fw89_init OBJECT
 target_link_libraries(fw89_init PUBLIC fw89_bus fw89_platform fw89_safefile fw89_settings fw89_ui
 	fw89_storaged fw89_audiod_dsp fw89_mediad_daemon fw89_powerd fw89_obexd)
 target_include_directories(fw89_init PUBLIC src)
-target_compile_definitions(fw89_init PRIVATE _POSIX_C_SOURCE=200809L FW89_BOARD_NAME="${FW89_BOARD}")
+target_compile_definitions(fw89_init PRIVATE _POSIX_C_SOURCE=200809L)
 # Debug builds (CMAKE_C_FLAGS_DEBUG defines FW89_DEBUG) have the TLS test server: Mbed TLS and
 # the SDK's TLS client it shares its random source and the test CA's trust with.
 if(CMAKE_BUILD_TYPE STREQUAL "Debug")

@@ -99,65 +99,72 @@ def architecture_map(board):
 
 DUMPER = r'''
 #include <stdio.h>
+#include <stdlib.h>
 #include "board.h"
-#define S(x) #x
-int main(void) {
-	printf("{\"gpio\": {");
+int main(int argc, char **argv) {
+	const struct fw89_board *b = &fw89_boards[argc > 1 ? atoi(argv[1]) : 0];
+	fw89_board_set(b);
+	printf("{\"name\": \"%%s\", \"gpio\": {", fw89_board()->name);
 	%(gpios)s
 	printf("\"\": 0}, \"code\": {");
 	%(codes)s
 	printf("\"\": 0}, \"roles\": {");
 	%(roles)s
 	printf("\"\": 0}, \"keys\": [");
-	for (int i = 0; i < FW89_BOARD_KEY_COUNT; i++)
-		printf("%%s[%%d, %%d, %%d]", i ? ", " : "", fw89_board_keys[i].key, fw89_board_keys[i].out,
-			fw89_board_keys[i].in);
+	for (int i = 0; i < b->key_count; i++)
+		printf("%%s[%%d, %%d, %%d]", i ? ", " : "", b->keys[i].key, b->keys[i].out, b->keys[i].in);
 	printf("], \"kp_out\": [");
-	for (int i = 0; i < FW89_BOARD_KP_OUTS; i++)
-		printf("%%s%%d", i ? ", " : "", fw89_board_kp_out[i]);
+	for (int i = 0; i < b->kp_outs; i++)
+		printf("%%s%%d", i ? ", " : "", b->kp_out[i]);
 	printf("], \"kp_in\": [");
-	for (int i = 0; i < FW89_BOARD_KP_INS; i++)
-		printf("%%s%%d", i ? ", " : "", fw89_board_kp_in[i]);
+	for (int i = 0; i < b->kp_ins; i++)
+		printf("%%s%%d", i ? ", " : "", b->kp_in[i]);
 	printf("], \"adc\": [");
-	for (int i = 0; i < FW89_BOARD_ADC_COUNT; i++)
-		printf("%%s[%%d, %%d, %%lu, %%lu, %%lu]", i ? ", " : "", fw89_board_adc[i].channel,
-			fw89_board_adc[i].type, (unsigned long)fw89_board_adc[i].r1,
-			(unsigned long)fw89_board_adc[i].r2, (unsigned long)fw89_board_adc[i].value);
+	for (int i = 0; i < b->adc_count; i++)
+		printf("%%s[%%d, %%d, %%lu, %%lu, %%lu]", i ? ", " : "", b->adc[i].channel,
+			b->adc[i].type, (unsigned long)b->adc[i].r1, (unsigned long)b->adc[i].r2,
+			(unsigned long)b->adc[i].value);
 	printf("], \"regions\": [");
-	for (int i = 0; i < FW89_FLASH_REGION_COUNT; i++)
-		printf("%%s[\"%%s\", %%d, %%d, %%lu, %%lu]", i ? ", " : "", fw89_board_regions[i].name,
-			fw89_board_regions[i].id, fw89_board_regions[i].kept,
-			(unsigned long)fw89_board_regions[i].start, (unsigned long)fw89_board_regions[i].size);
+	for (int i = 0; i < b->region_count; i++)
+		printf("%%s[\"%%s\", %%d, %%d, %%lu, %%lu]", i ? ", " : "", b->regions[i].name,
+			b->regions[i].id, b->regions[i].kept, (unsigned long)b->regions[i].start,
+			(unsigned long)b->regions[i].size);
 	printf("], \"slider\": [");
-#if FW89_BOARD_HAS_SLIDER
-	for (int i = 0; i < FW89_BOARD_SLIDER_GPIOS; i++)
-		printf("%%s%%d", i ? ", " : "", fw89_board_slider_gpio[i]);
-#endif
+	for (int i = 0; i < b->slider_gpios; i++)
+		printf("%%s%%d", i ? ", " : "", b->slider_gpio[i]);
+	printf("], \"dies\": [");
+	for (int i = 0; i < b->die_sets; i++)
+		for (int cs = 0; cs < FW89_BOARD_FLASH_CS; cs++)
+			printf("%%s[%%d, %%d, %%d, %%d]", i || cs ? ", " : "", b->dies[i].cs[cs].vendor,
+				b->dies[i].cs[cs].device, b->dies[i].cs[cs].size_log2, b->dies[i].cs[cs].any_id);
 	printf("], \"end\": [%%d, %%d, %%d], \"pmic\": %%d, \"panel\": [%%d, %%d, %%d, %%d],",
-		FW89_BOARD_END_KEY, FW89_BOARD_END_GPIO, FW89_BOARD_END_LEVEL, FW89_BOARD_PMIC_I2C_ADDR,
-		FW89_BOARD_PANEL, FW89_BOARD_PANEL_WIDTH, FW89_BOARD_PANEL_HEIGHT, FW89_BOARD_PANEL_ROTATION);
-	printf(" \"block\": %%lu, \"adc_battery\": %%d, \"hardware_id\": %%d, \"card\": %%d}\n",
-		(unsigned long)FW89_FLASH_BLOCK, FW89_BOARD_ADC_BATTERY, FW89_BOARD_HARDWARE_ID,
-		FW89_BOARD_HAS_CARD);
+		b->end_key, b->end_gpio, b->end_level, FW89_BOARD_PMIC_I2C_ADDR, b->panel,
+		FW89_BOARD_PANEL_WIDTH, FW89_BOARD_PANEL_HEIGHT, b->panel_rotation);
+	printf(" \"block\": %%lu, \"adc_battery\": %%d, \"hardware_id\": %%d, \"card\": %%d,",
+		(unsigned long)b->flash_block, b->adc_battery, b->hardware_id, b->has_card);
+	printf(" \"card_cd\": [%%d, %%d], \"chip\": %%d, \"bootcore\": [\"%%s\", %%d]}\n",
+		b->card_cd_active_high, b->card_cd_needs_power, b->chip, b->bootcore,
+		b->bootcore_version);
 	return 0;
 }
 '''
 
 
-def dump(gen, gpio_names):
-    """Compiles a program against gen/board.h and gen/board.c and returns what it prints."""
+def dump(gen, gpio_names, index=0):
+    """Compiles a program against gen/board.h and gen/board.c and returns what it prints for
+    fw89_boards[index]."""
     source = DUMPER % {
         'gpios': '\n\t'.join(f'printf("\\"{n}\\": %d, ", FW89_GPIO_{n});' for n in gpio_names),
         'codes': '\n\t'.join(f'printf("\\"{n}\\": %d, ", FW89_KEY_{n});'
                              for n in overlay.KEY_NAMES),
-        'roles': '\n\t'.join(f'printf("\\"{r}\\": %d, ", FW89_KEY_ROLE_{r.upper()});'
+        'roles': '\n\t'.join(f'printf("\\"{r}\\": %d, ", b->role[FW89_ROLE_{r.upper()}]);'
                              for r in overlay.ROLES),
     }
     (gen / 'dump.c').write_text(source)
     exe = gen / 'dump'
     subprocess.run(['cc', '-std=c17', '-Wall', '-Wextra', '-Werror', '-pedantic', '-I', str(gen),
                     '-o', str(exe), str(gen / 'dump.c'), str(gen / 'board.c')], check=True)
-    out = json.loads(subprocess.run([str(exe)], check=True, capture_output=True,
+    out = json.loads(subprocess.run([str(exe), str(index)], check=True, capture_output=True,
                                     text=True).stdout)
     for table in ('gpio', 'code', 'roles'):
         del out[table]['']
@@ -253,14 +260,46 @@ class Golden(unittest.TestCase):
     def test_card_detect(self):
         # doc/hw/mmci.md fact 13: the EL71's detect is active high and needs card power.
         for board in BOARDS:
-            d = defines(self.gen[board] / 'board.h')
+            d = self.dumps[board]
             if EXPECTED[board]['card'] is None:  # the S68: no slot, though the bsp has one
-                self.assertEqual(d['FW89_BOARD_HAS_CARD'], '0', board)
-                self.assertNotIn('FW89_BOARD_CARD_CD_ACTIVE_HIGH', d, board)
+                self.assertEqual((d['card'], d['card_cd']), (0, [0, 0]), board)
                 continue
-            self.assertEqual(d['FW89_BOARD_HAS_CARD'], '1', board)
-            self.assertEqual((d['FW89_BOARD_CARD_CD_ACTIVE_HIGH'],
-                              d['FW89_BOARD_CARD_CD_NEEDS_POWER']), EXPECTED[board]['card'], board)
+            self.assertEqual(d['card'], 1, board)
+            self.assertEqual(tuple(str(v) for v in d['card_cd']), EXPECTED[board]['card'], board)
+
+    def test_detection(self):
+        # D84: the PMB8876, the bootcore, and CS0 always with a die.
+        for board in BOARDS:
+            d = self.dumps[board]
+            loaded = overlay.load(board, boardgen.DEFAULT_BOARDS, boardgen.DEFAULT_BSP_DATA)
+            self.assertEqual(d['chip'], 0x1B00, board)
+            self.assertEqual(d['bootcore'], [loaded.bootcore['name'], loaded.bootcore['version']])
+            dies = [d['dies'][i:i + 3] for i in range(0, len(d['dies']), 3)]
+            self.assertEqual(dies, [[list(die) for die in s] for s in loaded.dies], board)
+            self.assertTrue(all(s[0][2] for s in dies), board)
+
+    def test_combined_image(self):
+        # D84: one image for the S75 and the S68, the same descriptors as their own images.
+        _, table = boardgen.images()
+        for name, image in table.items():
+            if len(image['boards']) < 2:
+                continue
+            gen = self.tmp / name
+            boardgen.generate(None, gen, image_name=name)
+            files = {p.name for p in gen.iterdir()}
+            self.assertTrue(files >= {'board.c', 'board.h', 'defconfig.fragment'}, name)
+            for i, board in enumerate(image['boards']):
+                self.assertIn(f'flashmap-{board}.json', files, name)
+                doc = json.loads((gen / f'flashmap-{board}.json').read_text())
+                self.assertEqual((doc['board'], doc['image']), (board, image['id']))
+                gpios = bsp_gpios(BOARDS[board])[0]
+                d = dump(gen, gpios, i)
+                self.assertEqual(d['name'], board)
+                self.assertEqual({k: d['gpio'][k] for k in gpios}, gpios, board)
+                del d['gpio']
+                alone = dict(self.dumps[board])
+                del alone['gpio']
+                self.assertEqual(d, alone, f'{name}: {board}')
 
     def test_flash_maps_follow_the_architecture(self):
         for board in BOARDS:

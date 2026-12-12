@@ -11,6 +11,7 @@ set(FW89_PLATFORM_SANITIZE -fsanitize=address,undefined -fno-sanitize-recover=al
 
 foreach(board el71 s75)
 	set(gen "${CMAKE_CURRENT_BINARY_DIR}/gen-${board}")
+	get_property(before DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
 	execute_process(COMMAND "${FW89_PYTHON}" "${FW89_ROOT}/tools/boardgen/boardgen.py"
 		--board ${board} --out "${gen}" COMMAND_ERROR_IS_FATAL ANY OUTPUT_QUIET)
 	set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
@@ -145,6 +146,7 @@ foreach(board el71 s75)
 		${FW89_PLATFORM_SANITIZE})
 	target_link_options(${name} PRIVATE ${FW89_PLATFORM_SANITIZE})
 	add_test(NAME platform.${name} COMMAND ${name})
+	fw89_host_board_sources("${gen}" "${before}")
 endforeach()
 
 # platform/sd's register decoding has no board dependency: built once.

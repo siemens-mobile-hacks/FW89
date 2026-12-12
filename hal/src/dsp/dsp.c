@@ -95,7 +95,8 @@ void hal_dsp_i2s_pins(void) {
 }
 
 void hal_dsp_i2s_park(void) {
-#ifdef FW89_BOARD_S75
+	if (!fw89_board_is(FW89_PHONE_S75))
+		return;
 	static const struct {
 		uint8_t pin;
 		uint16_t config;
@@ -110,7 +111,6 @@ void hal_dsp_i2s_park(void) {
 
 	for (size_t i = 0; i < sizeof(park) / sizeof(park[0]); i++)
 		hal_gpio_config(park[i].pin, park[i].config);
-#endif
 }
 
 bool hal_dsp_active(void) {

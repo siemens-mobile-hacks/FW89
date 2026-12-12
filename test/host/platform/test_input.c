@@ -54,25 +54,25 @@ static void test_press_release(void) {
 
 	input_core_init(&c, &timing, false, 0);
 	input_core_keys(&c, KEY(FW89_KEY_NUM1), MS(10));
-	input_core_keys(&c, KEY(FW89_KEY_NUM1) | KEY(FW89_KEY_ROLE_UP), MS(20));
-	input_core_keys(&c, KEY(FW89_KEY_ROLE_UP), MS(30));
+	input_core_keys(&c, KEY(FW89_KEY_NUM1) | KEY(fw89_board()->role[FW89_ROLE_UP]), MS(20));
+	input_core_keys(&c, KEY(fw89_board()->role[FW89_ROLE_UP]), MS(30));
 	input_core_keys(&c, 0, MS(40));
 	EXPECT(&c, INPUT_PRESS, FW89_KEY_NUM1, MS(10), 0);
-	EXPECT(&c, INPUT_PRESS, FW89_KEY_ROLE_UP, MS(20), 0);
+	EXPECT(&c, INPUT_PRESS, fw89_board()->role[FW89_ROLE_UP], MS(20), 0);
 	EXPECT(&c, INPUT_RELEASE, FW89_KEY_NUM1, MS(30), 0);
-	EXPECT(&c, INPUT_RELEASE, FW89_KEY_ROLE_UP, MS(40), 0);
+	EXPECT(&c, INPUT_RELEASE, fw89_board()->role[FW89_ROLE_UP], MS(40), 0);
 	EXPECT_NONE(&c);
 	CHECK(input_core_deadline(&c) == INPUT_CORE_NEVER);
 
-	input_core_keys(&c, KEY(FW89_KEY_ROLE_UP), MS(50));
-	input_core_keys(&c, KEY(FW89_KEY_ROLE_UP), MS(60));
-	EXPECT(&c, INPUT_PRESS, FW89_KEY_ROLE_UP, MS(50), 0);
+	input_core_keys(&c, KEY(fw89_board()->role[FW89_ROLE_UP]), MS(50));
+	input_core_keys(&c, KEY(fw89_board()->role[FW89_ROLE_UP]), MS(60));
+	EXPECT(&c, INPUT_PRESS, fw89_board()->role[FW89_ROLE_UP], MS(50), 0);
 	EXPECT_NONE(&c);
 }
 
 static void test_end_held_at_start(void) {
 	struct input_core c;
-	const hal_keypad_keys_t end = KEY(FW89_BOARD_END_KEY);
+	const hal_keypad_keys_t end = KEY(fw89_board()->end_key);
 
 	input_core_init(&c, &timing, true, 0);
 	CHECK(!c.end_armed);
@@ -90,19 +90,19 @@ static void test_end_held_at_start(void) {
 	EXPECT_NONE(&c);
 	input_core_keys(&c, end, MS(6000));
 	input_core_keys(&c, 0, MS(6100));
-	EXPECT(&c, INPUT_PRESS, FW89_BOARD_END_KEY, MS(6000), 0);
-	EXPECT(&c, INPUT_RELEASE, FW89_BOARD_END_KEY, MS(6100), 0);
+	EXPECT(&c, INPUT_PRESS, fw89_board()->end_key, MS(6000), 0);
+	EXPECT(&c, INPUT_RELEASE, fw89_board()->end_key, MS(6100), 0);
 	EXPECT_NONE(&c);
 
 	/* Not held at start: END counts from the first scan. */
 	input_core_init(&c, &timing, false, 0);
 	input_core_keys(&c, end, MS(100));
-	EXPECT(&c, INPUT_PRESS, FW89_BOARD_END_KEY, MS(100), 0);
+	EXPECT(&c, INPUT_PRESS, fw89_board()->end_key, MS(100), 0);
 }
 
 static void test_repeat_and_long(void) {
 	struct input_core c;
-	const unsigned int k = FW89_KEY_ROLE_DOWN;
+	const unsigned int k = fw89_board()->role[FW89_ROLE_DOWN];
 
 	input_core_init(&c, &timing, false, 0);
 	input_core_keys(&c, KEY(k), MS(1000));
@@ -130,7 +130,7 @@ static void test_repeat_and_long(void) {
 
 static void test_end_long_no_repeat(void) {
 	struct input_core c;
-	const unsigned int end = FW89_BOARD_END_KEY;
+	const unsigned int end = fw89_board()->end_key;
 
 	input_core_init(&c, &timing, false, 0);
 	input_core_keys(&c, KEY(end), 0);
@@ -216,22 +216,22 @@ static void test_slider(void) {
 }
 
 static void test_roles_and_names(void) {
-	static const unsigned int role_keys[INPUT_ROLE_COUNT] = {
-	        [INPUT_ROLE_SOFT_LEFT] = FW89_KEY_ROLE_SOFT_LEFT,
-	        [INPUT_ROLE_SOFT_RIGHT] = FW89_KEY_ROLE_SOFT_RIGHT,
-	        [INPUT_ROLE_CENTER] = FW89_KEY_ROLE_CENTER,
-	        [INPUT_ROLE_UP] = FW89_KEY_ROLE_UP,
-	        [INPUT_ROLE_DOWN] = FW89_KEY_ROLE_DOWN,
-	        [INPUT_ROLE_LEFT] = FW89_KEY_ROLE_LEFT,
-	        [INPUT_ROLE_RIGHT] = FW89_KEY_ROLE_RIGHT,
-	        [INPUT_ROLE_END] = FW89_KEY_ROLE_END,
-	        [INPUT_ROLE_APP_SWITCHER] = FW89_KEY_ROLE_APP_SWITCHER,
-	        [INPUT_ROLE_MUSIC] = FW89_KEY_ROLE_MUSIC,
-	        [INPUT_ROLE_PLAY_PAUSE] = FW89_KEY_ROLE_PLAY_PAUSE,
-	        [INPUT_ROLE_VOLUME_UP] = FW89_KEY_ROLE_VOLUME_UP,
-	        [INPUT_ROLE_VOLUME_DOWN] = FW89_KEY_ROLE_VOLUME_DOWN,
-	        [INPUT_ROLE_SEND] = FW89_KEY_ROLE_SEND,
-	        [INPUT_ROLE_CAMERA] = FW89_KEY_ROLE_CAMERA,
+	const unsigned int role_keys[INPUT_ROLE_COUNT] = {
+	        [INPUT_ROLE_SOFT_LEFT] = fw89_board()->role[FW89_ROLE_SOFT_LEFT],
+	        [INPUT_ROLE_SOFT_RIGHT] = fw89_board()->role[FW89_ROLE_SOFT_RIGHT],
+	        [INPUT_ROLE_CENTER] = fw89_board()->role[FW89_ROLE_CENTER],
+	        [INPUT_ROLE_UP] = fw89_board()->role[FW89_ROLE_UP],
+	        [INPUT_ROLE_DOWN] = fw89_board()->role[FW89_ROLE_DOWN],
+	        [INPUT_ROLE_LEFT] = fw89_board()->role[FW89_ROLE_LEFT],
+	        [INPUT_ROLE_RIGHT] = fw89_board()->role[FW89_ROLE_RIGHT],
+	        [INPUT_ROLE_END] = fw89_board()->role[FW89_ROLE_END],
+	        [INPUT_ROLE_APP_SWITCHER] = fw89_board()->role[FW89_ROLE_APP_SWITCHER],
+	        [INPUT_ROLE_MUSIC] = fw89_board()->role[FW89_ROLE_MUSIC],
+	        [INPUT_ROLE_PLAY_PAUSE] = fw89_board()->role[FW89_ROLE_PLAY_PAUSE],
+	        [INPUT_ROLE_VOLUME_UP] = fw89_board()->role[FW89_ROLE_VOLUME_UP],
+	        [INPUT_ROLE_VOLUME_DOWN] = fw89_board()->role[FW89_ROLE_VOLUME_DOWN],
+	        [INPUT_ROLE_SEND] = fw89_board()->role[FW89_ROLE_SEND],
+	        [INPUT_ROLE_CAMERA] = fw89_board()->role[FW89_ROLE_CAMERA],
 	};
 
 	for (unsigned int r = 1; r < INPUT_ROLE_COUNT; r++) {
@@ -241,7 +241,7 @@ static void test_roles_and_names(void) {
 	}
 	CHECK_INT(input_core_role(FW89_KEY_NUM1), INPUT_ROLE_NONE);
 	CHECK_INT(input_core_role(FW89_KEY_NONE), INPUT_ROLE_NONE);
-	CHECK_INT(input_core_role(FW89_BOARD_END_KEY), INPUT_ROLE_END);
+	CHECK_INT(input_core_role(fw89_board()->end_key), INPUT_ROLE_END);
 
 	for (unsigned int k = 1; k < FW89_KEY_COUNT; k++)
 		CHECK(strcmp(input_key_name(k), "?") != 0);

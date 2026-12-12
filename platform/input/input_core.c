@@ -8,29 +8,30 @@
 
 #define MS(x) ((uint64_t)(x) * 1000u)
 
-static const uint8_t role_keys[INPUT_ROLE_COUNT] = {
-        [INPUT_ROLE_SOFT_LEFT] = FW89_KEY_ROLE_SOFT_LEFT,
-        [INPUT_ROLE_SOFT_RIGHT] = FW89_KEY_ROLE_SOFT_RIGHT,
-        [INPUT_ROLE_CENTER] = FW89_KEY_ROLE_CENTER,
-        [INPUT_ROLE_UP] = FW89_KEY_ROLE_UP,
-        [INPUT_ROLE_DOWN] = FW89_KEY_ROLE_DOWN,
-        [INPUT_ROLE_LEFT] = FW89_KEY_ROLE_LEFT,
-        [INPUT_ROLE_RIGHT] = FW89_KEY_ROLE_RIGHT,
-        [INPUT_ROLE_END] = FW89_KEY_ROLE_END,
-        [INPUT_ROLE_APP_SWITCHER] = FW89_KEY_ROLE_APP_SWITCHER,
-        [INPUT_ROLE_MUSIC] = FW89_KEY_ROLE_MUSIC,
-        [INPUT_ROLE_PLAY_PAUSE] = FW89_KEY_ROLE_PLAY_PAUSE,
-        [INPUT_ROLE_VOLUME_UP] = FW89_KEY_ROLE_VOLUME_UP,
-        [INPUT_ROLE_VOLUME_DOWN] = FW89_KEY_ROLE_VOLUME_DOWN,
-        [INPUT_ROLE_SEND] = FW89_KEY_ROLE_SEND,
-        [INPUT_ROLE_CAMERA] = FW89_KEY_ROLE_CAMERA,
+/* The board's role for each input role: an index of fw89_board()->role. */
+static const uint8_t board_role[INPUT_ROLE_COUNT] = {
+        [INPUT_ROLE_SOFT_LEFT] = FW89_ROLE_SOFT_LEFT,
+        [INPUT_ROLE_SOFT_RIGHT] = FW89_ROLE_SOFT_RIGHT,
+        [INPUT_ROLE_CENTER] = FW89_ROLE_CENTER,
+        [INPUT_ROLE_UP] = FW89_ROLE_UP,
+        [INPUT_ROLE_DOWN] = FW89_ROLE_DOWN,
+        [INPUT_ROLE_LEFT] = FW89_ROLE_LEFT,
+        [INPUT_ROLE_RIGHT] = FW89_ROLE_RIGHT,
+        [INPUT_ROLE_END] = FW89_ROLE_END,
+        [INPUT_ROLE_APP_SWITCHER] = FW89_ROLE_APP_SWITCHER,
+        [INPUT_ROLE_MUSIC] = FW89_ROLE_MUSIC,
+        [INPUT_ROLE_PLAY_PAUSE] = FW89_ROLE_PLAY_PAUSE,
+        [INPUT_ROLE_VOLUME_UP] = FW89_ROLE_VOLUME_UP,
+        [INPUT_ROLE_VOLUME_DOWN] = FW89_ROLE_VOLUME_DOWN,
+        [INPUT_ROLE_SEND] = FW89_ROLE_SEND,
+        [INPUT_ROLE_CAMERA] = FW89_ROLE_CAMERA,
 };
 
 uint8_t input_core_role(unsigned int key) {
 	if (key == FW89_KEY_NONE)
 		return INPUT_ROLE_NONE;
 	for (unsigned int r = 1; r < INPUT_ROLE_COUNT; r++) {
-		if (role_keys[r] == key)
+		if (fw89_board()->role[board_role[r]] == key)
 			return (uint8_t)r;
 	}
 	return INPUT_ROLE_NONE;
@@ -78,7 +79,7 @@ static struct input_held *find_held(struct input_core *c, unsigned int key) {
 }
 
 void input_core_keys(struct input_core *c, hal_keypad_keys_t keys, uint64_t now_us) {
-	const hal_keypad_keys_t end = HAL_KEYPAD_KEY(FW89_BOARD_END_KEY);
+	const hal_keypad_keys_t end = HAL_KEYPAD_KEY(fw89_board()->end_key);
 
 	if (!c->end_armed) {
 		if (keys & end)
@@ -108,7 +109,7 @@ void input_core_keys(struct input_core *c, hal_keypad_keys_t keys, uint64_t now_
 			h->repeats = 0;
 			h->long_sent = false;
 			h->press_us = now_us;
-			h->next_repeat_us = k == FW89_BOARD_END_KEY ? INPUT_CORE_NEVER
+			h->next_repeat_us = k == fw89_board()->end_key ? INPUT_CORE_NEVER
 			                                            : now_us + MS(c->timing.repeat_delay_ms);
 		}
 		push(c, INPUT_PRESS, (uint8_t)k, 0, now_us);

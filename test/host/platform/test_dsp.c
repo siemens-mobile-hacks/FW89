@@ -220,7 +220,7 @@ static void check_jtab(const struct dsp_jtab *t) {
 
 static void test_personalities(void) {
 	static const unsigned int rates[] = {32000, 44100, 48000};
-	const struct dsp_personality *board = dsp_personality(FW89_BOARD_DSP_PERSONALITY);
+	const struct dsp_personality *board = dsp_personality(fw89_board()->dsp_personality);
 
 	CHECK(board != NULL);
 	CHECK(dsp_personality("x-0801") == NULL);

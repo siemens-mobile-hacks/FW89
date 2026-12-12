@@ -26,13 +26,12 @@
 #include "fw89_rom.h"
 #include "fw89_syslog.h"
 
-static_assert(CONFIG_FW89_HARDWARE_ID == FW89_BOARD_HARDWARE_ID,
-        "the defconfig fragment and gen/board.h come from different boards");
 static_assert(CONFIG_RAM_START == HAL_SDRAM_BASE && CONFIG_RAM_SIZE == FW89_BOARD_RAM_SIZE,
         "NuttX's RAM is the board's SDRAM");
 
 #define MIB(n)        ((uint32_t)(n) << 20)
-#define DATA_SECTIONS (FW89_FLASH_DATA_START & ~(MIB(1) - 1))
+/* The lowest data region of the image's boards: above it, flash may be written. */
+#define DATA_SECTIONS (FW89_FLASH_DATA_MIN_START & ~(MIB(1) - 1))
 
 const struct pmb887x_map g_pmb887x_map[] = {
         /* Code banks: BCORE, EELITE, fw, stock, crashlog and apps; read-only, a store to them
@@ -72,7 +71,7 @@ void board_init_rngseed(void) {
 		uint16_t normal, inverted;
 		uint32_t t = hal_stm_us();
 
-		if (hal_adc_measure(FW89_BOARD_ADC_BATTERY, &normal, &inverted))
+		if (hal_adc_measure(fw89_board()->adc_battery, &normal, &inverted))
 			break;
 		words[n++] = ((uint32_t)normal << 16) | inverted;
 		words[n++] = hal_stm_us() - t;

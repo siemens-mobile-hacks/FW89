@@ -19,7 +19,7 @@
 #include "../tap.h"
 
 #define PMIC FW89_BOARD_PMIC_I2C_ADDR
-#ifdef FW89_BOARD_S75
+#if FW89_IMAGE_HAS_S75
 #define BOOST_REFUSED (!hal_w2182_flash_held_off())
 #else
 #define BOOST_REFUSED 0
@@ -38,7 +38,7 @@ static uint8_t rd(uint8_t reg) {
 HALTEST_SUITE(light) {
 	uint8_t saved[sizeof(regs)];
 	uint32_t saved_pin = GPIO_PIN(FW89_GPIO_LED_FL_OFF);
-#ifdef FW89_BOARD_EL71
+#if FW89_IMAGE_HAS_EL71
 	static const struct {
 		const char *name;
 		unsigned int pin;
@@ -59,7 +59,7 @@ HALTEST_SUITE(light) {
 	        GPIO_PIN(FW89_GPIO_LED_FL_OFF) & (GPIO_PS_MANUAL | GPIO_DIR_OUT | GPIO_DATA_HIGH));
 	tap_eq_u32("idle LIGHT_CONTROL: boost off", 0x3A, rd(D1094XX_LIGHT_CONTROL));
 	tap_eq_u32("idle LIGHT_PWM1", 0, rd(D1094XX_LIGHT_PWM1));
-#ifdef FW89_BOARD_EL71
+#if FW89_IMAGE_HAS_EL71
 	for (unsigned int i = 0; i < 3; i++)
 		tap_eq_u32(
 		        rest[i].name, GPIO_PS_MANUAL | GPIO_DIR_OUT | GPIO_DATA_LOW, GPIO_PIN(rest[i].pin));
@@ -93,7 +93,7 @@ HALTEST_SUITE(light) {
 	for (unsigned int i = 0; i < sizeof(regs); i++)
 		hal_i2c_write_reg(PMIC, regs[i], saved[i]);
 	GPIO_PIN(FW89_GPIO_LED_FL_OFF) = saved_pin;
-#ifdef FW89_BOARD_EL71
+#if FW89_IMAGE_HAS_EL71
 	for (unsigned int i = 0; i < 3; i++)
 		GPIO_PIN(rest[i].pin) = saved_rest[i];
 #endif

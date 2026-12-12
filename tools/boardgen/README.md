@@ -1,13 +1,40 @@
 # boardgen
 
-Turns a FW89 board overlay (`boards/<board>.toml`) plus its bsp board into C tables, a NuttX
-defconfig fragment and `flashmap.json` (task T1.2, architecture section 3). Python 3.11 or newer,
+Turns FW89 board overlays (`boards/<board>.toml`) plus their bsp boards into C tables, a NuttX
+defconfig fragment and `flashmap.json` (task T1.2, architecture section 3), for one flash image:
+one board, or the boards of an image of `boards/images.toml` (D84). Python 3.11 or newer,
 standard library only.
 
 ```sh
 python3 tools/boardgen/boardgen.py --board el71 --out build/el71/gen
+python3 tools/boardgen/boardgen.py --image sgold2-132x176 --out build/sgold2-132x176/gen
+python3 tools/boardgen/boardgen.py --board s75 --image sgold2-132x176 --out DIR  # the S75's
 python3 tools/boardgen/boardgen.py --board s75 --check        # check only, write nothing
 ```
+
+`--board B` alone makes an image of B only (the RAM payloads, nsh, bare and the host tests);
+`--image I` the image I with every board it lists; both, B's files as the image I has them
+(its `flashmap.json` names the image).
+
+## Images (`boards/images.toml`)
+
+```toml
+phones = ["el71", "s75", "s68"]        # enum fw89_phone, numbered from 1; only ever appended
+
+[image.el71]
+boards = ["el71"]
+id = "el71"                             # 1-8 characters: the image header's name, FW89_IMAGE_ID
+
+[image."sgold2-132x176"]
+boards = ["s75", "s68"]
+id = "132x176"
+```
+
+One image carries every board it lists; the firmware finds the phone at start
+(`hal/src/board/board_detect.c`) and `fw89_board()` gives its descriptor. What C code needs at
+compile time must be the same for every board of an image, or boardgen refuses it: the CPU, the
+RAM size, the panel's size, the backlight, the PMIC and its I2C address, the flash base and size,
+the fw, stock, crashlog and apps regions, and a GPIO name's pin where two boards both have it.
 
 Options: `--boards DIR` (default `boards/`), `--bsp-data DIR` (default the submodule's
 `third_party/bsp/lib/data`). Errors print `boardgen: error: <file>: <message>` and exit 1. Files
@@ -17,6 +44,7 @@ whose contents haven't changed are not rewritten, so their timestamps stay.
 
 - **The overlay** `boards/<board>.toml`. The board name is 1–8 of `a-z 0-9 _` (it goes into the
   image header and C macro names).
+- **The images** `boards/images.toml` (above); a `--boards` directory without one uses FW89's.
 - **The bsp board** it names, from `third_party/bsp/lib/data/board/`, with its `extends` chain
   resolved as the bsp's `Sie::BoardMetadata` does: tables merge key by key, arrays of tables are
   concatenated, other values in a later file replace earlier ones. The bsp's multi-line inline
@@ -65,6 +93,11 @@ detect_needs_power = true  # the level is valid only while MMC_VCC_EN powers the
 # or, for a phone without a slot whose bsp board still has an SD_SLOT (the S68):
 # slot = false             # alone in [card]; FW89_BOARD_HAS_CARD 0
 
+[detect]                   # required: the flash the start's ID probe finds (D84)
+flash = [                  # die sets [CS0, CS2] ("CS3" may follow): "VVVV:DDDD <size>M", "* <size>M"
+	["0089:880D 32M", "0089:881C 32M"],  # (any ID of that size) or "none"; one set must match
+]
+
 [battery]                  # required: the gauge (doc/hw/battery.md facts 15-19)
 curve = [[3398, 1000], [3590, 970], [4141, 0]]  # [mV, used capacity per mille], rising in mV,
 cutoff_mv = 3480           #   used falling to 0; the battery is empty at cutoff_mv
@@ -91,16 +124,18 @@ base + 0x80000, apps within 32 MiB of fw, at most 10 regions):
 - `[card]` is given exactly when the bsp board has an `SD_SLOT`, and `MMC_CD` and `MMC_VCC_EN`
   resolve, unless it is `slot = false` alone;
 - `[battery]`: 2-32 points, mV rising, used capacity (0-1000) never rising and ending at 0, the
-  cut-off at most the last point's mV.
+  cut-off at most the last point's mV;
+- `[detect]`: the CPU has a known chip ID, every die set has a die on CS0;
+- for an image of several boards: the compile-time facts above are the same on each.
 
 ## Outputs (`--out DIR`)
 
 | File | Contents |
 |---|---|
-| `board.h` | `FW89_BOARD_*` facts (id, bsp, CPU, hardware ID, RAM size, card slot, panel id and size, backlight, PMIC type, I2C address and revision, DSP ROM and personality); `FW89_GPIO_<name>` for every bsp GPIO name; `enum fw89_key` and `FW89_KEY_ROLE_*`; the key-matrix, ADC, slider and flash-map declarations; `FW89_BOARD_CARD_CD_ACTIVE_HIGH` and `FW89_BOARD_CARD_CD_NEEDS_POWER` from `[card]`; `FW89_BOARD_BATTERY_*` and `fw89_board_battery_curve[]` from `[battery]`; `FW89_FLASH_*` for the base, size, block, map version and the fw/stock/crashlog/apps/data regions |
-| `board.c` | the tables: `fw89_board_kp_out`/`kp_in` (CPU pin of each matrix line, `FW89_KP_PIN_GND` for a line tied to ground), `fw89_board_keys` (key code, out line, in line), `fw89_board_slider_gpio`, `fw89_board_adc` (channel, type, r1, r2, value), `fw89_board_regions` (name, header id, kept, start, size) |
-| `defconfig.fragment` | `CONFIG_RAM_SIZE` and `CONFIG_FW89_*` board options (board, hardware ID, panel, DSP personality, flash block, data and crashlog regions, card, slider), to be declared by FW89's NuttX board Kconfig |
-| `flashmap.json` | fw89img's board data: the board file's keys with decimal integers, plus `"format": 1`, `"board"`, `"bsp"` and the source files. `fw89img --flashmap FILE` reads it |
+| `board.h` | the image's compile-time facts: `FW89_IMAGE_ID`, `FW89_IMAGE_BOARDS`, `FW89_IMAGE_HAS_<PHONE>`; `FW89_BOARD_*` for the CPU, RAM size, panel size, backlight, PMIC type and I2C address; `FW89_FLASH_*` for the base, size and the fw/stock/crashlog/apps regions, and `FW89_FLASH_DATA_MIN_START`; `FW89_GPIO_<name>` for every bsp GPIO name of any of its boards; `enum fw89_phone`, `enum fw89_panel`, `enum fw89_key` and `enum fw89_role`; `struct fw89_board`, the descriptor, with `fw89_boards[]`, `fw89_board()`, `fw89_board_set()`, `fw89_board_is(phone)` and `fw89_board_has_gpio(pin)` |
+| `board.c` | per board its tables (keys and matrix lines, ADC, slider, battery curve, flash regions, stock FFS volumes, detection die sets) and its descriptor in `fw89_boards[]`: name, bsp, phone, chip, hardware ID, bootcore, panel and rotation, card and its detect, PMIC revision, DSP ROM and personality, key roles, END key, flash block and map version, data region; the pointer `fw89_board()` returns, in SRAM that survives the start (`.sram_noinit`) on the phone, set by the detection |
+| `defconfig.fragment` | `CONFIG_RAM_SIZE` and `CONFIG_FW89_*` image options (image name, panel size, crashlog region, whether any board has a card), to be declared by FW89's NuttX board Kconfig |
+| `flashmap.json` | fw89img's board data: the board file's keys with decimal integers, plus `"format": 1`, `"board"`, `"bsp"` and the source files, and `"image"` (the image's id) when the board shares its image. `fw89img --flashmap FILE` reads it. An image of several boards has one `flashmap-<board>.json` each |
 
 **Key codes** are the same on every board: `KEY_NAMES` in `overlay.py`, numbered from 1, with
 `FW89_KEY_NONE` = 0. They become part of the SDK, so new names are only ever appended.
@@ -114,12 +149,13 @@ channel. Firmware must not treat it as a calibration.
 `test/host/boardgen/`, run by `scripts/check.sh host` (ctest `boardgen.test_golden`,
 `boardgen.test_schema`):
 
-- `test_golden`: for both boards, every GPIO equals the bsp's `lib/gen/board_siemens_*.h` (resolved
+- `test_golden`: for every board, every GPIO equals the bsp's `lib/gen/board_siemens_*.h` (resolved
   through `pmb8876_regs.h`), with no extra names; the panel, card slot and CPU match that header.
   That header has no keys or ADC data, so the key matrix, matrix lines, END key and ADC channels
   are compared with the bsp TOMLs read line by line. Values are read back from a host program
   compiled against the generated files. The flash maps are checked against the tables in
-  doc/architecture.md section 4. `board.c` also compiles for the ARM926 with `-Werror`.
+  doc/architecture.md section 4. `board.c` also compiles for the ARM926 with `-Werror`. Each
+  board's descriptor in a shared image equals the one of its own image.
 - `test_schema`: broken overlays (flash map, block size, roles, panel, DSP mask, ADC, slider,
   unknown keys) are refused with the expected message; the bsp reader's inline-table joining,
   merge and extends chain.

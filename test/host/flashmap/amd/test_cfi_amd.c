@@ -72,9 +72,9 @@ void hal_panic(const char *fmt, ...) {
 }
 
 static const struct fw89_board_stock_ffs *volume(const char *name) {
-	for (unsigned i = 0; i < FW89_BOARD_STOCK_FFS_COUNT; i++) {
-		if (!strcmp(fw89_board_stock_ffs[i].name, name))
-			return &fw89_board_stock_ffs[i];
+	for (unsigned i = 0; i < fw89_board()->stock_ffs_count; i++) {
+		if (!strcmp(fw89_board()->stock_ffs[i].name, name))
+			return &fw89_board()->stock_ffs[i];
 	}
 	return NULL;
 }
@@ -130,8 +130,8 @@ static void test_probe(void) {
 }
 
 static void test_banks(void) {
-	for (unsigned i = 0; i < FW89_BOARD_STOCK_FFS_COUNT; i++) {
-		const struct fw89_board_stock_ffs *v = &fw89_board_stock_ffs[i];
+	for (unsigned i = 0; i < fw89_board()->stock_ffs_count; i++) {
+		const struct fw89_board_stock_ffs *v = &fw89_board()->stock_ffs[i];
 		const char *shared = flashmap_shares_partition(v->start, v->size);
 		CHECK(!shared, "%s shares a bank with %s", v->name, shared);
 	}
@@ -357,7 +357,7 @@ static void test_guard(void) {
 	struct flashmap_refusal r[64];
 	amd_log_clear();
 	unsigned n = flashmap_refusals(r, 64);
-	CHECK(n >= FW89_FLASH_REGION_COUNT, "flash-refuse tries %u ranges", n);
+	CHECK(n >= fw89_board()->region_count, "flash-refuse tries %u ranges", n);
 	for (unsigned i = 0; i < n; i++)
 		CHECK(r[i].err == HAL_CFI_ERR_REFUSED, "flash-refuse at %08x: %d", r[i].addr, r[i].err);
 	CHECK(amd_nlog == 0, "flash-refuse sent %u cycles", amd_nlog);
@@ -381,8 +381,8 @@ static void test_intel_rule(void) {
 static void test_all_protected(void) {
 	amd_init(true);
 	CHECK(flashmap_init() == 0, "flashmap_init");
-	for (unsigned i = 0; i < FW89_BOARD_STOCK_FFS_COUNT; i++) {
-		const struct fw89_board_stock_ffs *v = &fw89_board_stock_ffs[i];
+	for (unsigned i = 0; i < fw89_board()->stock_ffs_count; i++) {
+		const struct fw89_board_stock_ffs *v = &fw89_board()->stock_ffs[i];
 		unsigned sectors = 0;
 		for (uint32_t a = v->start; a < v->start + v->size; a += amd_sector_size(a))
 			sectors++;

@@ -190,8 +190,8 @@ static struct mtd_dev_s *data_mtd(void) {
 static int mount_stock(void) {
 	int failed = 0;
 
-	for (unsigned i = 0; i < FW89_BOARD_STOCK_FFS_COUNT; i++) {
-		const struct fw89_board_stock_ffs *v = &fw89_board_stock_ffs[i];
+	for (unsigned i = 0; i < fw89_board()->stock_ffs_count; i++) {
+		const struct fw89_board_stock_ffs *v = &fw89_board()->stock_ffs[i];
 		const char *shared = g_readonly ? NULL : flashmap_shares_partition(v->start, v->size);
 		unsigned protected = g_readonly ? 0 : flashmap_protected(v->start, v->size);
 		char options[160];
@@ -206,8 +206,8 @@ static int mount_stock(void) {
 		n = snprintf(options, sizeof(options),
 		        "layout=%s,name=%s,base=0x%lx,blocks=%lu,ids=0x%lx,chunk=%u",
 		        v->sgold2 ? "sgold2" : "elka", v->name,
-		        (unsigned long)(v->start - FW89_FLASH_DATA_START),
-		        (unsigned long)(v->size / FW89_FLASH_BLOCK), (unsigned long)v->ids, v->chunk);
+		        (unsigned long)(v->start - fw89_board()->data_start),
+		        (unsigned long)(v->size / fw89_board()->flash_block), (unsigned long)v->ids, v->chunk);
 		if (v->records)
 			n += snprintf(options + n, sizeof(options) - n, ",records=%u", v->records);
 		if (v->first)
@@ -249,11 +249,7 @@ int fw89_data_mount(void) {
 	 * formatted (os/nuttx/patches/0005-sieffs.patch lists the options). */
 	const struct flashmap_data *map = flashmap_data();
 	ret = nx_mount(DATA_DEV, "/data", "sieffs", 0,
-#if defined(CONFIG_FW89_BOARD_EL71) || defined(CONFIG_FW89_BOARD_S68)
-	        "layout=elka,format");
-#else
-	        "layout=sgold2,format");
-#endif
+	        fw89_board_is(FW89_PHONE_S75) ? "layout=sgold2,format" : "layout=elka,format");
 	if (ret < 0) {
 		syslog(LOG_ERR, "data: FAIL mount sieffs %d\n", ret);
 		return ret;

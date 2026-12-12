@@ -14,6 +14,7 @@
 #include <stdint.h>
 
 #include <board.h>
+#include <hal/board.h>
 #include <hal/boot.h>
 #include <hal/stm.h>
 #include <hal/usart.h>
@@ -57,8 +58,10 @@ static void banner(void) {
 	put_u32(HEADER_GIT_ID, 16, 8);
 	if (HEADER_FLAGS & HEADER_DIRTY)
 		hal_usart0_puts("-dirty");
-	hal_usart0_puts(" board=" FW89_BOARD_ID " hwid=");
-	put_u32(hal_boot_hwid(), 10, 1);
+	hal_usart0_puts(" board=");
+	hal_usart0_puts(fw89_board()->name);
+	hal_usart0_puts(" hwid=");
+	put_u32(hal_board_hwid(hal_board_facts()), 10, 1);
 	hal_usart0_puts(" cpu=");
 	put_u32(hal_clock_cpu_hz() / 1000000, 10, 1);
 	hal_usart0_puts(" sdram=");

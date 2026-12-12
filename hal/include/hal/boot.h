@@ -74,7 +74,9 @@ struct hal_boot_otp {
 };
 const struct hal_boot_otp *hal_boot_otp(void);
 
-/* 400 + the HW_DET_MOB_TYPE4..1 pins (doc/hw/boot-handover.md, "Hardware ID"). */
+/* The HW_DET_MOB_TYPE4..1 pins as bits 3..0, read the stock's way (doc/hw/boot-handover.md,
+ * "Hardware ID", facts 22-25), and 400 + those bits: the SGOLD2's numbering. */
+uint32_t hal_boot_straps(void);
 uint32_t hal_boot_hwid(void);
 
 /* The mixed-signal domain's clock: the PLL (104 MHz) or the oscillator (26 MHz). */

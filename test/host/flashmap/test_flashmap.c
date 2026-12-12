@@ -36,12 +36,12 @@ static const char *check(uint32_t addr, uint32_t len) {
 }
 
 static void test_refusals(void) {
-	const uint32_t start = FW89_FLASH_DATA_START, end = start + FW89_FLASH_DATA_SIZE;
+	const uint32_t start = fw89_board()->data_start, end = start + fw89_board()->data_size;
 
 	CHECK(!check(start, 2), "the first data word is writable");
-	CHECK(!check(end - FW89_FLASH_BLOCK, FW89_FLASH_BLOCK), "the last data block is writable");
-	for (unsigned i = 0; i < FW89_FLASH_REGION_COUNT; i++) {
-		const struct fw89_board_region *r = &fw89_board_regions[i];
+	CHECK(!check(end - fw89_board()->flash_block, fw89_board()->flash_block), "the last data block is writable");
+	for (unsigned i = 0; i < fw89_board()->region_count; i++) {
+		const struct fw89_board_region *r = &fw89_board()->regions[i];
 		if (strcmp(r->name, "data") == 0)
 			continue;
 		const char *msg = check(r->start, 2);
@@ -60,7 +60,7 @@ static void test_refusals(void) {
 	/* fw89 flash-refuse: every region but data tried, every one refused, nothing programmed. */
 	struct flashmap_refusal r[32];
 	unsigned programs = fake_programs, n = flashmap_refusals(r, 32);
-	CHECK(n == FW89_FLASH_REGION_COUNT - 1, "flash-refuse tries %u regions", n);
+	CHECK(n == fw89_board()->region_count - 1u, "flash-refuse tries %u regions", n);
 	for (unsigned i = 0; i < n; i++)
 		CHECK(r[i].err == FLASHMAP_ERR_REFUSED, "flash-refuse at %08x: %d", r[i].addr, r[i].err);
 	CHECK(fake_programs == programs, "flash-refuse programmed");
@@ -69,10 +69,10 @@ static void test_refusals(void) {
 static void test_geometry(void) {
 	const struct flashmap_data *d = flashmap_data();
 
-	CHECK(d->start == FW89_FLASH_DATA_START, "start %08x", d->start);
-	CHECK(d->block == FW89_FLASH_BLOCK, "block %x", d->block);
-	CHECK(d->blocks == FW89_FLASH_DATA_SIZE / FW89_FLASH_BLOCK, "blocks %u", d->blocks);
-#if defined(FW89_BOARD_EL71)
+	CHECK(d->start == fw89_board()->data_start, "start %08x", d->start);
+	CHECK(d->block == fw89_board()->flash_block, "block %x", d->block);
+	CHECK(d->blocks == fw89_board()->data_size / fw89_board()->flash_block, "blocks %u", d->blocks);
+#if FW89_IMAGE_HAS_EL71
 	CHECK(d->blocks == 157 && d->buffer == 1024, "el71: 157 blocks, buffer %u", d->buffer);
 #else
 	CHECK(d->blocks == 317 && d->buffer == 64, "s75: 317 blocks, buffer %u", d->buffer);
@@ -97,7 +97,7 @@ static void test_erase_program(void) {
 		CHECK(err == 0, "erase of block %u: %d", b, err);
 		uint32_t addr = d->start + b * d->block;
 		unsigned expect = 1;
-#if defined(FW89_BOARD_S75)
+#if FW89_IMAGE_HAS_S75
 		if (addr == 0xA1FE0000u || addr == 0xA2000000u)
 			expect = 4;
 #endif
@@ -127,7 +127,7 @@ static void test_erase_program(void) {
 	CHECK(flashmap_erase(d->block / 2) == HAL_CFI_ERR_PARAM, "an unaligned erase is refused");
 	CHECK(flashmap_erase(d->size) == HAL_CFI_ERR_PARAM, "an erase past the end is refused");
 	CHECK(flashmap_read(d->size - 2, back, 4) == HAL_CFI_ERR_PARAM, "a read past the end fails");
-#if defined(FW89_BOARD_S75)
+#if FW89_IMAGE_HAS_S75
 	/* A program into the parameter blocks at the chip boundary. */
 	uint32_t off = 0xA1FF8000u - d->start - 16;
 	CHECK(flashmap_program(off, buf, 32) == 0, "program across two parameter blocks");
@@ -143,7 +143,7 @@ static void test_readonly(void) {
 	memset(buf, 0x5A, sizeof(buf));
 	CHECK(flashmap_init_readonly() == 0, "flashmap_init_readonly");
 	const struct flashmap_data *d = flashmap_data();
-	CHECK(d->blocks == FW89_FLASH_DATA_SIZE / FW89_FLASH_BLOCK, "read-only geometry");
+	CHECK(d->blocks == fw89_board()->data_size / fw89_board()->flash_block, "read-only geometry");
 	CHECK(flashmap_read(0, back, sizeof(back)) == 0, "read-only: reads");
 	CHECK(flashmap_program(0, buf, sizeof(buf)) != 0, "read-only: program fails");
 	CHECK(flashmap_erase(0) != 0, "read-only: erase fails");
@@ -154,7 +154,7 @@ int main(void) {
 	fake_init();
 	CHECK(flashmap_init() == 0, "flashmap_init");
 	/* Intel/ST blocks power up locked, but the driver unlocks each for its operation. */
-	CHECK(flashmap_protected(FW89_FLASH_DATA_START, FW89_FLASH_DATA_SIZE) == 0,
+	CHECK(flashmap_protected(fw89_board()->data_start, fw89_board()->data_size) == 0,
 	        "no protected Intel/ST block");
 	test_geometry();
 	test_refusals();

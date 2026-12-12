@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * The chip's part of the boot (doc/architecture.md section 5, step 4). hal/src/boot/head.S runs
+ * The chip's part of the boot (doc/architecture.md section 5, step 5). hal/src/boot/head.S runs
  * hal_boot_early() and then calls fw89_os_start() in SVC mode with IRQ and FIQ masked and its
  * stack at the top of SRAM. This file enables the MMU, initialises RAM, prints the banner and
  * enters NuttX in SYS mode on the idle stack, which follows .bss.
@@ -12,6 +12,7 @@
 #include <nuttx/init.h>
 
 #include <board.h>
+#include <hal/board.h>
 #include <hal/boot.h>
 #include <hal/usart.h>
 #include <platform/imei.h>
@@ -96,20 +97,30 @@ uint32_t pmb887x_console_baud(void) {
 /*
  * "FW89 <git id> board=<b> hwid=<n> cpu=<MHz> os=nuttx": test/emu/nuttx_nsh.py matches it. RAM-boot
  * images add " ram-boot (FFS read-write)": they write the phone's FFS (fw89_data.c,
- * test/emu/ramboot_test.py).
+ * test/emu/ramboot_test.py). Then "board: <b> image=<image>, <what the detection found>" (D84,
+ * test/emu/board_detect_test.py).
  */
 static void banner(uint32_t boot_flags) {
 	pmb887x_lowputs("FW89 ");
 	put_u32(HEADER_GIT_ID, 16, 8);
 	if (HEADER_FLAGS & HEADER_DIRTY)
 		pmb887x_lowputs("-dirty");
-	pmb887x_lowputs(" board=" FW89_BOARD_ID " hwid=");
-	put_u32(hal_boot_hwid(), 10, 1);
+	pmb887x_lowputs(" board=");
+	pmb887x_lowputs(fw89_board()->name);
+	pmb887x_lowputs(" hwid=");
+	put_u32(hal_board_hwid(hal_board_facts()), 10, 1);
 	pmb887x_lowputs(" cpu=");
 	put_u32(hal_clock_cpu_hz() / 1000000, 10, 1);
 	pmb887x_lowputs(" os=nuttx");
 	if (boot_flags & HAL_BOOT_RAM)
 		pmb887x_lowputs(" ram-boot (FFS read-write)");
+	pmb887x_lowputs("\n");
+	char facts[160];
+	hal_board_facts_text(hal_board_facts(), facts, sizeof(facts));
+	pmb887x_lowputs("board: ");
+	pmb887x_lowputs(fw89_board()->name);
+	pmb887x_lowputs(" image=" FW89_IMAGE_ID ", ");
+	pmb887x_lowputs(facts);
 	pmb887x_lowputs("\n");
 #ifdef CONFIG_FW89_RAMBOOT
 	static const char *const layouts[] = {

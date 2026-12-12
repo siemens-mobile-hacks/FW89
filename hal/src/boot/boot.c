@@ -32,9 +32,9 @@ static void copy_ramfunc(void) {
 
 #ifndef FW89_RAMBOOT
 /* No flash fetch between the EBU clock switch and the final flash timings. */
-static HAL_RAMFUNC void clocks_and_memory(void) {
+static HAL_RAMFUNC void clocks_and_memory(const struct hal_boot_ebu *e) {
 	hal_boot_clocks();
-	hal_boot_ebu();
+	hal_boot_ebu(e);
 	hal_boot_clock_208();
 }
 #else
@@ -43,14 +43,14 @@ static HAL_RAMFUNC void clocks_and_memory(void) {
  * bsp's flasher89 does. The SDRAM controller keeps the preloader's settings; EBU_CON too, which
  * hal_boot_clocks()' handshake changes.
  */
-static HAL_RAMFUNC void clocks_and_memory(void) {
+static HAL_RAMFUNC void clocks_and_memory(const struct hal_boot_ebu *e) {
 	uint32_t ebu_con = EBU_CON;
 
 	hal_boot_sdram_self_refresh(true);
 	hal_boot_clocks();
 	EBU_CON = ebu_con;
 	hal_boot_sdram_self_refresh(false);
-	hal_boot_ebu_ram();
+	hal_boot_ebu_ram(e);
 	hal_boot_clock_208();
 }
 #endif
@@ -87,7 +87,11 @@ uint32_t hal_boot_early(void) {
 	hal_pmic_wdt_start();
 #endif
 	copy_ramfunc();
-	clocks_and_memory();
+	/* Which phone this is, before anything board-specific (D84); the board's flash timings then
+	 * go to the SRAM stack, as nothing may read the flash or SDRAM during the clock switch. */
+	const struct fw89_board *board = hal_board_detect(console_baud);
+	struct hal_boot_ebu ebu = *hal_boot_ebu_for(board);
+	clocks_and_memory(&ebu);
 	dma_stop();
 #ifdef FW89_RAMBOOT
 	hal_boot_image_check('b', console_baud ? console_baud : CONSOLE_DEFAULT_BAUD);

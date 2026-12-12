@@ -81,6 +81,16 @@ size = 0x20000
 name = "BC75"              # at file offset 0x870
 version = 0x0202           # at file offset 0x200, followed by "LS"
 
+# Detection at start (D84; doc/hw/boot-handover.md facts 22-25, 43-45): the flash dies that
+# answer the stock's ID probe on CS0, CS2 and CS3 (doc/hw/nor-flash.md facts 22-27), one list per
+# accepted package. A die is "VVVV:DDDD <n>M" (Read Identifier or AMD autoselect, CFI size),
+# "* <n>M" where the IDs aren't known, or "none"; a CS left out is "none".
+[detect]
+flash = [
+	["0089:880D 32M", "0089:881C 32M"], # the bsp's two Intel chips (the emulator)
+	["0001:227E 32M", "0001:227E 32M"], # the owner's two S29WS256N dies (nor-flash.md fact 27)
+]
+
 # The DSP startup stream for mask ROM 0801 (doc/decisions.md D12, D22; doc/hw/dsp-boot.md),
 # copied into the stock region.
 [dsp]

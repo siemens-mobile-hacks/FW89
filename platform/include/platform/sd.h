@@ -93,7 +93,7 @@ int sd_init(void);
  * Power-cycles and identifies the card. 0: a card is ready (sd_get_info has its data);
  * -ENODEV: no card; -EMEDIUMTYPE: a card FW89 does not support; other errors: a card that
  * failed. Without a usable card the slot is powered down, except MMC_VCC_EN on boards whose
- * detect needs it (FW89_BOARD_CARD_CD_NEEDS_POWER), so that an insertion still gives an edge.
+ * detect needs it (fw89_board()->card_cd_needs_power), so that an insertion still gives an edge.
  */
 int sd_probe(void);
 

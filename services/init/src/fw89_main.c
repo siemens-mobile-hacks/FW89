@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * FW89's init task (CONFIG_INIT_ENTRYPOINT). It will start the services and the UI
- * (doc/architecture.md section 5, step 7); until they exist it prints its banner, checks lib/bus
+ * (doc/architecture.md section 5, step 8); until they exist it prints its banner, checks lib/bus
  * on the target's message queues with a call between two threads, and idles; debug builds read
  * debug commands from the console instead (debug_cmd.h).
  *
@@ -39,6 +39,7 @@
 
 #include <bus/bus.h>
 #include <ui/ui.h>
+#include <platform/board.h>
 #include <platform/dsp.h>
 #include <obexd/obexd.h>
 #include <powerd/powerd.h>
@@ -173,7 +174,7 @@ int fw89_main(int argc, char *argv[]) {
 	(void)argc;
 	(void)argv;
 
-	printf("fw89_main: start board=%s build=%s\n", FW89_BOARD_NAME, BUILD_TYPE);
+	printf("fw89_main: start board=%s build=%s\n", platform_board_name(), BUILD_TYPE);
 	fflush(stdout);
 	storaged_start();
 	if (bus_check() == 0)
@@ -214,7 +215,7 @@ int fw89_main(int argc, char *argv[]) {
 		telephony_start();
 #endif
 	}
-	int obex = obexd_init(FW89_BOARD_NAME);
+	int obex = obexd_init(platform_board_name());
 	if (obex < 0)
 		printf("fw89_main: obexd %d\n", obex);
 #ifdef FW89_DEBUG

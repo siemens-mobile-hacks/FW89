@@ -67,14 +67,15 @@ function(fw89_ui_generate dir board)
 	if("RAMBOOT" IN_LIST ARGN)
 		set(ram_boot --ram-boot)
 	endif()
-	if(board STREQUAL "s75" OR board STREQUAL "s68")
+	# The 132x176 phones and their shared image (boards/images.toml, D84) are compact.
+	if(board MATCHES "^(s75|s68|sgold2-132x176)$")
 		set(density compact)
 	else()
 		set(density regular)
 	endif()
 	file(GLOB strings "${root}/assets/strings/*.toml")
 	add_custom_command(OUTPUT "${dir}/ui_tokens.h"
-		COMMAND "${py}" "${root}/tools/ui/gen_theme.py" --board ${board} --out "${dir}"
+		COMMAND "${py}" "${root}/tools/ui/gen_theme.py" --density ${density} --out "${dir}"
 		DEPENDS "${root}/tools/ui/gen_theme.py" "${root}/doc/ui/tokens.json"
 		COMMENT "UI theme (${board})" VERBATIM)
 	set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
@@ -128,12 +129,12 @@ function(fw89_ui_generate dir board)
 		DEPENDS "${root}/tools/i18n/gen_strings.py" ${strings}
 		COMMENT "UI strings" VERBATIM)
 	add_custom_command(OUTPUT "${dir}/ui_images.c" "${dir}/ui_images.h"
-		COMMAND "${py}" "${root}/tools/ui/gen_images.py" --board ${board} --out "${dir}"
+		COMMAND "${py}" "${root}/tools/ui/gen_images.py" --density ${density} --out "${dir}"
 		DEPENDS "${root}/tools/ui/gen_images.py" "${root}/doc/ui/tokens.json"
 			"${root}/assets/images/boot/boot-source.webp"
 		COMMENT "UI images (${board})" VERBATIM)
 	add_custom_target(fw89_build_info_${board}
-		COMMAND "${py}" "${root}/tools/buildinfo.py" --board ${board} --out "${dir}/fw89_build.h"
+		COMMAND "${py}" "${root}/tools/buildinfo.py" --out "${dir}/fw89_build.h"
 		BYPRODUCTS "${dir}/fw89_build.h"
 		COMMENT "Build info (${board})" VERBATIM)
 	set(FW89_UI_ASSETS ${font_files} "${dir}/ui_strings.c" "${dir}/ui_images.c" PARENT_SCOPE)

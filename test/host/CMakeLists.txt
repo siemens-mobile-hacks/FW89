@@ -11,6 +11,34 @@ set(FW89_PYTHON "${FW89_ROOT}/.venv/bin/python" CACHE FILEPATH "Python with tool
 # Simulated power cuts (lib/cut.h) replace the calls that change files (GNU ld, host only).
 set(FW89_CUT_WRAP -Wl,--wrap=write,--wrap=pwrite,--wrap=fsync,--wrap=rename,--wrap=unlink)
 
+# The executables a per-board block of a directory added since BEFORE (its BUILDSYSTEM_TARGETS
+# then) get GEN/board.c: the board's descriptor and fw89_board() (D84); with PLATFORM also
+# platform/board's API on the ones built from runner.c (which stands in for the detection's facts).
+function(fw89_host_board_sources gen before)
+	cmake_parse_arguments(arg "PLATFORM" "" "" ${ARGN})
+	get_property(after DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
+	foreach(t IN LISTS after)
+		if(t IN_LIST before)
+			continue()
+		endif()
+		get_target_property(type ${t} TYPE)
+		get_target_property(srcs ${t} SOURCES)
+		if(NOT type STREQUAL "EXECUTABLE" OR "${gen}/board.c" IN_LIST srcs)
+			continue()
+		endif()
+		target_sources(${t} PRIVATE "${gen}/board.c")
+		if(arg_PLATFORM AND "runner.c" IN_LIST srcs)
+			target_sources(${t} PRIVATE "${FW89_ROOT}/platform/board/platform_board.c"
+				"${FW89_ROOT}/hal/src/board/board_match.c"
+				"${FW89_ROOT}/test/host/ui/board_facts.c")
+			set_source_files_properties("${FW89_ROOT}/platform/board/platform_board.c"
+				"${FW89_ROOT}/hal/src/board/board_match.c"
+				"${FW89_ROOT}/test/host/ui/board_facts.c" TARGET_DIRECTORY ${t}
+				PROPERTIES INCLUDE_DIRECTORIES "${gen};${FW89_ROOT}/hal/include;${FW89_ROOT}/platform/include")
+		endif()
+	endforeach()
+endfunction()
+
 add_subdirectory(tools)
 add_subdirectory(fw89img)
 add_subdirectory(boardgen)

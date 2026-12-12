@@ -169,8 +169,8 @@ static void test_fullflash(const char *var) {
 		failures++;
 		return;
 	}
-	for (size_t i = 0; i < FW89_FLASH_REGION_COUNT; i++) {
-		const struct fw89_board_region *r = &fw89_board_regions[i];
+	for (size_t i = 0; i < fw89_board()->region_count; i++) {
+		const struct fw89_board_region *r = &fw89_board()->regions[i];
 		if (strcmp(r->name, "EELITE") != 0)
 			continue;
 		uint8_t *region = malloc(r->size);

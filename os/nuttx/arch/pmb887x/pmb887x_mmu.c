@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * Page tables, high vectors and MMU/cache enable (doc/architecture.md section 4, "Memory map at
- * run time", and section 5 step 4; the shape follows the S0.1 spike).
+ * run time", and section 5 step 5; the shape follows the S0.1 spike).
  *
  * Runs once from fw89_os_start() with the MMU and D-cache off and before .data and .bss exist,
  * so it keeps its state on the stack. Everything in the board's g_pmb887x_map[] is identity

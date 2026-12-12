@@ -27,9 +27,9 @@ static volatile int16_t temp_dc;
 static volatile int32_t correction;
 
 static const struct fw89_board_region *region(const char *name) {
-	for (size_t i = 0; i < FW89_FLASH_REGION_COUNT; i++)
-		if (strcmp(fw89_board_regions[i].name, name) == 0)
-			return &fw89_board_regions[i];
+	for (size_t i = 0; i < fw89_board()->region_count; i++)
+		if (strcmp(fw89_board()->regions[i].name, name) == 0)
+			return &fw89_board()->regions[i];
 	return NULL;
 }
 

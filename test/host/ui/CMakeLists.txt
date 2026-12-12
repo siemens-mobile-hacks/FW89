@@ -64,6 +64,10 @@ file(GLOB sdk_srcs "${FW89_ROOT}/sdk/src/*.c")
 
 foreach(board el71 s75)
 	set(gen "${CMAKE_CURRENT_BINARY_DIR}/gen-${board}")
+	get_property(before DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
+	set(board_gen "${CMAKE_CURRENT_BINARY_DIR}/board-${board}")
+	execute_process(COMMAND "${FW89_PYTHON}" "${FW89_ROOT}/tools/boardgen/boardgen.py"
+		--board ${board} --out "${board_gen}" COMMAND_ERROR_IS_FATAL ANY OUTPUT_QUIET)
 	fw89_ui_generate("${gen}" ${board})
 	add_library(ui_host_assets_${board} STATIC ${FW89_UI_ASSETS})
 	target_include_directories(ui_host_assets_${board} PUBLIC "${gen}")
@@ -293,6 +297,7 @@ foreach(board el71 s75)
 	                     ui.j2me.${board} ui.viewer.${board} ui.terminal.${board} ui.terminal_paths.${board}
 		PROPERTIES ENVIRONMENT
 		"ASAN_OPTIONS=detect_leaks=0:exitcode=99;UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:exitcode=98")
+	fw89_host_board_sources("${board_gen}" "${before}" PLATFORM)
 endforeach()
 add_test(NAME ui.pictures.touch
 	COMMAND "${FW89_PYTHON}" -B "${FW89_ROOT}/test/ui/pictures/make.py" --touch)

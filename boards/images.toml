@@ -1,0 +1,19 @@
+# SPDX-License-Identifier: MIT
+#
+# FW89's images (doc/decisions.md D84): the boards each image carries. The image is built once;
+# the phone is detected at start and picks its board descriptor (hal/src/board). `tools/fw89.py
+# build --board B` builds the image that holds B. Install packages (flash, kit, card boot) stay
+# per phone.
+
+# The phones' numbers in the descriptors (enum fw89_phone, from 1): append only.
+phones = ["el71", "s75", "s68"]
+
+# id: the image header's board field (8 bytes; tools/fw89img/README.md). An image of one board
+# uses the board's name and carries its flash map; an image of several carries none.
+[image.el71]
+boards = ["el71"]
+id = "el71"
+
+[image."sgold2-132x176"]
+boards = ["s75", "s68"]
+id = "132x176"

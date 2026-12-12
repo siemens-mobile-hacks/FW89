@@ -34,7 +34,7 @@ static void test_curve(void) {
 		last_cap = cap;
 	}
 	/* Hand-computed from the curves (the same on the EL71 and S75 around here). */
-#if FW89_BOARD_S68
+#if FW89_IMAGE_HAS_S68
 	CHECK_INT(gauge_capacity(&prof, 3700), 11);
 	CHECK_INT(gauge_capacity(&prof, 3715), 14);
 	CHECK_INT(gauge_shown(gauge_capacity(&prof, 3715)), 16);
@@ -373,7 +373,7 @@ static void test_alerts(void) {
    phone's calibration reads 3631 mV) is low, not empty: the stock S68 shows 2 % there and runs
    on. The owner's S68 with a new battery read 3895 mV at rest, 76 %. */
 static void test_s68_readings(void) {
-#if FW89_BOARD_S68
+#if FW89_IMAGE_HAS_S68
 	struct gauge g;
 	struct policy p;
 

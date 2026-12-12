@@ -62,7 +62,7 @@ uint8_t l1_rxlev_of(int16_t level) {
 
 	if (level <= 0)
 		return 0;
-	rxlev = 50 - (hal_rf_level_ref - level) / 4;
+	rxlev = 50 - (hal_rf_level_ref() - level) / 4;
 	if (rxlev < 0)
 		return 0;
 	if (rxlev > 63)

@@ -143,7 +143,6 @@ int hal_pmic_rf_supplies_on(void) {
 }
 
 int hal_pmic_stock_boot_rest(uint8_t before[3]) {
-#if defined(FW89_BOARD_S75) || defined(FW89_BOARD_S68)
 	static const uint8_t rest[][2] = {
 	        {D1094XX_SUPPLY_ENABLE_2, 0x09},
 	        {0x0D, 0x00},
@@ -151,13 +150,11 @@ int hal_pmic_stock_boot_rest(uint8_t before[3]) {
 	};
 	int ret = 0;
 
+	if (fw89_board_is(FW89_PHONE_EL71))
+		return -ENOTSUP;
 	for (unsigned int i = 0; i < 3 && ret == 0; i++)
 		ret = hal_pmic_read(rest[i][0], &before[i]);
 	return ret < 0 ? ret : hal_pmic_write_seq(rest, 3);
-#else
-	(void)before;
-	return -ENOTSUP;
-#endif
 }
 
 int hal_pmic_irq_masks_init(void) {

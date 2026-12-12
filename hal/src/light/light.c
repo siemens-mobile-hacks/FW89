@@ -78,14 +78,19 @@ int hal_light_init(void) {
 
 	if (ret < 0)
 		return ret;
-#ifdef FW89_BOARD_EL71
-	GPIO_PIN(FW89_GPIO_LED_FL_EN) = OUT_LOW;
-	GPIO_PIN(FW89_GPIO_LED_FL_TRIG) = OUT_LOW;
-	GPIO_PIN(FW89_GPIO_LIGHT_PWM3) = OUT_LOW;
-#elif defined(FW89_BOARD_S68)
-	/* doc/hw/board-s68.md fact 13: the stock leaves GPIO 63 alone. */
-	GPIO_PIN(FW89_GPIO_LED_FL_TRIG) = OUT_LOW;
-	GPIO_PIN(FW89_GPIO_LIGHT_PWM3) = OUT_LOW;
+#if FW89_IMAGE_HAS_EL71
+	if (fw89_board_is(FW89_PHONE_EL71)) {
+		GPIO_PIN(FW89_GPIO_LED_FL_EN) = OUT_LOW;
+		GPIO_PIN(FW89_GPIO_LED_FL_TRIG) = OUT_LOW;
+		GPIO_PIN(FW89_GPIO_LIGHT_PWM3) = OUT_LOW;
+	}
+#endif
+#if FW89_IMAGE_HAS_S68
+	if (fw89_board_is(FW89_PHONE_S68)) {
+		/* doc/hw/board-s68.md fact 13: the stock leaves GPIO 63 alone. */
+		GPIO_PIN(FW89_GPIO_LED_FL_TRIG) = OUT_LOW;
+		GPIO_PIN(FW89_GPIO_LIGHT_PWM3) = OUT_LOW;
+	}
 #endif
 	GPIO_PIN(FW89_GPIO_LED_FL_OFF) = OUT_LOW;
 	on = false;
@@ -106,8 +111,7 @@ int hal_light_display(unsigned int pwm) {
 		on = false;
 		return hal_pmic_write_seq(light_off, sizeof(light_off) / sizeof(light_off[0]));
 	}
-#ifdef FW89_BOARD_S75
-	if (!hal_w2182_flash_held_off()) {
+	if (fw89_board_is(FW89_PHONE_S75) && !hal_w2182_flash_held_off()) {
 		static bool logged;
 
 		if (on) {
@@ -124,7 +128,6 @@ int hal_light_display(unsigned int pwm) {
 		int ret = hal_pmic_write(D1094XX_LIGHT_PWM1, (uint8_t)pwm);
 		return ret < 0 ? ret : -EPERM;
 	}
-#endif
 	/* After a failed write the light block's state is unknown: the next call runs the whole
 	   on sequence, whatever the level. */
 	if (on) {

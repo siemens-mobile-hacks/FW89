@@ -31,8 +31,8 @@ static bool ntc_searched;
 static const uint8_t *ntc;
 
 static void load_calibration(void) {
-	for (size_t i = 0; i < FW89_FLASH_REGION_COUNT; i++) {
-		const struct fw89_board_region *r = &fw89_board_regions[i];
+	for (size_t i = 0; i < fw89_board()->region_count; i++) {
+		const struct fw89_board_region *r = &fw89_board()->regions[i];
 		struct eelite_block b;
 
 		if (strcmp(r->name, "EELITE") != 0)
@@ -145,7 +145,7 @@ int power_battery_read(struct power_battery *bat) {
 	if (!initialized)
 		return -EINVAL;
 
-	int ret = hal_adc_measure(FW89_BOARD_ADC_BATTERY, &bat->normal, &bat->inverted);
+	int ret = hal_adc_measure(fw89_board()->adc_battery, &bat->normal, &bat->inverted);
 	if (ret < 0)
 		return ret;
 	bat->calibrated = cal.found;

@@ -15,14 +15,23 @@
 
 #include "pmic-allow.h"
 
-/* reg may be written with lo, lo + step, ... up to hi. */
+/* reg may be written with lo, lo + step, ... up to hi, on the phones in the mask (D84). */
 struct allow {
-	uint8_t reg, lo, hi, step;
+	uint8_t reg, lo, hi, step, phones;
 };
 
-#define ONE(r, v)            {(r), (v), (v), 1}
-#define RANGE(r, lo, hi)     {(r), (lo), (hi), 1}
-#define EVERY(r, lo, hi, st) {(r), (lo), (hi), (st)}
+#define PHONE(p)   (1u << FW89_PHONE_##p)
+#define ALL_PHONES 0xFFu
+#define S75_S68    (PHONE(S75) | PHONE(S68))
+#define NOT_S75    (PHONE(EL71) | PHONE(S68))
+#define EL71_S75   (PHONE(EL71) | PHONE(S75))
+
+#define ONE_ON(m, r, v)            {(r), (v), (v), 1, (m)}
+#define RANGE_ON(m, r, lo, hi)     {(r), (lo), (hi), 1, (m)}
+#define EVERY_ON(m, r, lo, hi, st) {(r), (lo), (hi), (st), (m)}
+#define ONE(r, v)                  ONE_ON(ALL_PHONES, r, v)
+#define RANGE(r, lo, hi)           RANGE_ON(ALL_PHONES, r, lo, hi)
+#define EVERY(r, lo, hi, st)       EVERY_ON(ALL_PHONES, r, lo, hi, st)
 
 /*
  * The values that are the same for every PMIC type (doc/hw/pmic.md facts 29, 30, 36). The ones
@@ -33,13 +42,11 @@ static const struct allow allowed[] = {
         ONE(D1094XX_IRQ_MASK_1, 0x0A),
         ONE(D1094XX_IRQ_MASK_2, 0x40),
         ONE(D1094XX_SUPPLY_MODE, 0x06),
-#if defined(FW89_BOARD_S75) || defined(FW89_BOARD_S68)
-        /* The rest of their boot image near the supplies, only on `fw89 sim pmic-stock`
-         * (sim.md fact 20; the same image for every type, pmic.md fact 36). */
-        ONE(D1094XX_SUPPLY_ENABLE_2, 0x09),
-        ONE(0x0D, 0x00),
-        ONE(D1094XX_POWER, 0x10),
-#endif
+        /* The S75's and S68's rest of their boot image near the supplies, only on `fw89 sim
+         * pmic-stock` (sim.md fact 20; the same image for every type, pmic.md fact 36). */
+        ONE_ON(S75_S68, D1094XX_SUPPLY_ENABLE_2, 0x09),
+        ONE_ON(S75_S68, 0x0D, 0x00),
+        ONE_ON(S75_S68, D1094XX_POWER, 0x10),
         /*
          * The radio's rails, the stock's sequence on all three phones (gsm-l1-rf.md fact 3; traced
          * on a network start and with no network, pmic-stock-writes.md S-RF): VRF1, then VRF2.
@@ -52,18 +59,13 @@ static const struct allow allowed[] = {
          * values on the S75 only through boost_allowed().
          */
         ONE(D1094XX_LIGHT_ENABLE, 0x07),
-#ifndef FW89_BOARD_S75
-        ONE(D1094XX_LIGHT_ENABLE, 0x05),
-#endif
-#if defined(FW89_BOARD_S75) || defined(FW89_BOARD_S68)
-        RANGE(D1094XX_LIGHT_PWM1, 0x00, 0x28),
-        ONE(D1094XX_LIGHT_PWM1, 0x40),
-        RANGE(D1094XX_LIGHT_PWM2, 0x00, 0x28),
-        ONE(D1094XX_LIGHT_PWM2, 0x40),
-#else
-        RANGE(D1094XX_LIGHT_PWM1, 0x00, 0x40),
-        RANGE(D1094XX_LIGHT_PWM2, 0x00, 0x40),
-#endif
+        ONE_ON(NOT_S75, D1094XX_LIGHT_ENABLE, 0x05),
+        RANGE_ON(S75_S68, D1094XX_LIGHT_PWM1, 0x00, 0x28),
+        ONE_ON(S75_S68, D1094XX_LIGHT_PWM1, 0x40),
+        RANGE_ON(S75_S68, D1094XX_LIGHT_PWM2, 0x00, 0x28),
+        ONE_ON(S75_S68, D1094XX_LIGHT_PWM2, 0x40),
+        RANGE_ON(PHONE(EL71), D1094XX_LIGHT_PWM1, 0x00, 0x40),
+        RANGE_ON(PHONE(EL71), D1094XX_LIGHT_PWM2, 0x00, 0x40),
         /* Audio: the boot mutes, playback start and stop. */
         ONE(D1094XX_AMPLIFIER_GAIN_0, 0x39),
         ONE(D1094XX_AMPLIFIER_GAIN_1, 0x39),
@@ -96,49 +98,42 @@ static const struct allow allowed[] = {
         ONE(D1094XX_SAMPLE_RATE, 0x60),
         ONE(D1094XX_SAMPLE_RATE, 0x70),
         ONE(D1094XX_SAMPLE_RATE, 0x80),
-#if defined(FW89_BOARD_S68)
         /* The stock S68 keeps DAC_CONTROL at 0x72 for stereo, and its headset values were seen
          * only in boot tones, not in playback (pmic-stock-writes.md, S-S68). */
-        ONE(D1094XX_MONO_CONTROL, 0x02),
-        /* Loudspeaker steps 2-16. */
-        EVERY(D1094XX_AMPLIFIER_GAIN_4_5, 0x84, 0xA0, 2),
-        ONE(D1094XX_POWER, 0x14),
-#else
+        ONE_ON(PHONE(S68), D1094XX_MONO_CONTROL, 0x02),
+        /* S68 loudspeaker steps 2-16. */
+        EVERY_ON(PHONE(S68), D1094XX_AMPLIFIER_GAIN_4_5, 0x84, 0xA0, 2),
+        ONE_ON(PHONE(S68), D1094XX_POWER, 0x14),
         /* Stereo: dsp-audio-s75.md fact 16, dsp-audio-el71.md fact 49. */
-        ONE(D1094XX_DAC_CONTROL, 0x70),
-#endif
-#if defined(FW89_BOARD_S75)
-        ONE(D1094XX_I2S_TX_CONTROL, 0x72),
-        ONE(D1094XX_MONO_CONTROL, 0x01),
-        /* Loudspeaker steps 2-16. */
-        EVERY(D1094XX_AMPLIFIER_GAIN_4_5, 0x87, 0xA3, 2),
-#elif !defined(FW89_BOARD_S68)
-        ONE(D1094XX_MONO_CONTROL, 0x02),
-        /* Loudspeaker steps 2-16 (dsp-audio-el71.md fact 38). */
-        EVERY(D1094XX_AMPLIFIER_GAIN_4_5, 0x88, 0x98, 2),
-        RANGE(D1094XX_AMPLIFIER_GAIN_4_5, 0x82, 0x87),
-        /* Headset (facts 35, 39, 49): its mono and stereo route and steps 2-16. */
-        ONE(D1094XX_SWITCH_MUX_5, 0x0C),
-        ONE(D1094XX_STEREO_CONTROL, 0x22),
-        ONE(D1094XX_STEREO_CONTROL, 0x01),
-        EVERY(D1094XX_AMPLIFIER_GAIN_7_8, 0x91, 0xAD, 2),
-        /* The switch-off request (pmic.md fact 13); the S75 never writes POWER (fact 14). */
-        ONE(D1094XX_POWER, 0x14),
-#endif
+        ONE_ON(EL71_S75, D1094XX_DAC_CONTROL, 0x70),
+        ONE_ON(PHONE(S75), D1094XX_I2S_TX_CONTROL, 0x72),
+        ONE_ON(PHONE(S75), D1094XX_MONO_CONTROL, 0x01),
+        /* S75 loudspeaker steps 2-16. */
+        EVERY_ON(PHONE(S75), D1094XX_AMPLIFIER_GAIN_4_5, 0x87, 0xA3, 2),
+        ONE_ON(PHONE(EL71), D1094XX_MONO_CONTROL, 0x02),
+        /* EL71 loudspeaker steps 2-16 (dsp-audio-el71.md fact 38). */
+        EVERY_ON(PHONE(EL71), D1094XX_AMPLIFIER_GAIN_4_5, 0x88, 0x98, 2),
+        RANGE_ON(PHONE(EL71), D1094XX_AMPLIFIER_GAIN_4_5, 0x82, 0x87),
+        /* EL71 headset (facts 35, 39, 49): its mono and stereo route and steps 2-16. */
+        ONE_ON(PHONE(EL71), D1094XX_SWITCH_MUX_5, 0x0C),
+        ONE_ON(PHONE(EL71), D1094XX_STEREO_CONTROL, 0x22),
+        ONE_ON(PHONE(EL71), D1094XX_STEREO_CONTROL, 0x01),
+        EVERY_ON(PHONE(EL71), D1094XX_AMPLIFIER_GAIN_7_8, 0x91, 0xAD, 2),
+        /* The EL71's switch-off request (pmic.md fact 13); the S75 never writes POWER (fact 14). */
+        ONE_ON(PHONE(EL71), D1094XX_POWER, 0x14),
 };
 
 /*
  * The S75's stock backlight-on values start VBOOST, which also feeds its flash LED (board-s75.md
  * facts 45-47): allowed only while the W2182 holds the LED off (D46).
  */
-static bool boost_allowed(const struct hal_pmic_stock *stock, uint8_t reg, uint8_t value) {
+static bool boost_allowed(const struct fw89_board_pmic_stock *stock, uint8_t reg, uint8_t value) {
 	bool boost = (reg == D1094XX_LIGHT_ENABLE && value == 0x05) ||
 	             (reg == D1094XX_LIGHT_CONTROL && value == stock->light_boost);
-#ifdef FW89_BOARD_S75
-	return boost && hal_w2182_flash_held_off();
-#else
+
+	if (fw89_board_is(FW89_PHONE_S75))
+		return boost && hal_w2182_flash_held_off();
 	return boost;
-#endif
 }
 
 /* doc/hw/pmic.md facts 25, 28, 35, 36. */
@@ -165,7 +160,8 @@ bool hal_pmic_allowed(uint8_t id, uint8_t reg, uint8_t value) {
 	for (unsigned i = 0; i < sizeof(allowed) / sizeof(allowed[0]); i++) {
 		const struct allow *a = &allowed[i];
 
-		if (a->reg == reg && value >= a->lo && value <= a->hi && (value - a->lo) % a->step == 0)
+		if (a->reg == reg && value >= a->lo && value <= a->hi && (value - a->lo) % a->step == 0 &&
+		    (a->phones & (1u << fw89_board()->phone)))
 			return true;
 	}
 	return false;

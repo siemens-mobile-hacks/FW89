@@ -17,7 +17,10 @@
 
 #include "w2182-internal.h"
 
-#ifdef FW89_BOARD_S75
+#if FW89_IMAGE_HAS_S75
+/* Only the S75 has the chip: what acts without it having been found asks for the board. */
+#define NOT_S75 (!fw89_board_is(FW89_PHONE_S75))
+
 _Static_assert(W2182_PIN_RESET == GPIO_CLKOUT2 && W2182_PIN_BYPASS == GPIO_CIF_HSYNC, "pins");
 _Static_assert(W2182_PIN_MM_EN == FW89_GPIO_MM_EN && W2182_PIN_CIF_PD == GPIO_CIF_PD, "pins");
 _Static_assert(W2182_PIN_MM_INT0 == GPIO_CIF_RESET && W2182_PIN_MM_INT1 == GPIO_DSPIN1, "pins");
@@ -107,11 +110,11 @@ int hal_w2182_power_up(uint32_t *id) {
 	/* The reset pulse puts GPIO3 back at its reset state. */
 	flash_held_off = false;
 	bypassed = false;
-	if (hal_light_boost_off() < 0) {
+	if (NOT_S75 || hal_light_boost_off() < 0) {
 		if (id)
 			*id = 0;
 		chip_ok = false;
-		return -EIO;
+		return NOT_S75 ? -ENODEV : -EIO;
 	}
 	const int ret = w2182_seq_power_up(&io, id);
 	chip_ok = ret == 0;
@@ -160,6 +163,8 @@ void hal_w2182_power_down(void) {
 	chip_ok = false;
 	flash_held_off = false;
 	bypassed = false;
+	if (NOT_S75)
+		return;
 	/* Without VBOOST confirmed off the chip stays as it is: its reset would free GPIO3. */
 	if (hal_light_boost_off() < 0) {
 		hal_log(HAL_LOG_ERR, "w2182: power-down skipped: boost not confirmed off");
@@ -215,6 +220,10 @@ int hal_w2182_pins(struct hal_w2182_pins *p) {
 	static const uint8_t i2s[] = {GPIO_I2S2_CLK0, GPIO_I2S2_RX, GPIO_I2S2_TX, GPIO_I2S2_WA0,
 	        GPIO_I2S2_CLK1, GPIO_I2S2_WA1};
 
+	if (NOT_S75) {
+		*p = (struct hal_w2182_pins){0};
+		return -ENODEV;
+	}
 	p->powered = chip_ok;
 	p->bypassed = bypassed;
 	p->con2 = CGU_CON2;
@@ -304,6 +313,15 @@ int hal_w2182_hold_flash_off(struct hal_w2182_report *r) {
 		r = &local;
 	flash_held_off = false;
 	bypassed = false;
+	if (NOT_S75) {
+		r->power_up = -ENODEV;
+		r->gpio = -ENODEV;
+		r->id = 0;
+		r->gpio_0_15 = 0;
+		r->gpio_16_31 = 0;
+		chip_ok = false;
+		return -ENODEV;
+	}
 	/*
 	 * FW89 may start from a running stock (the memory card boot) with VBOOST on and the chip set up;
 	 * the power-up's reset would then light the flash LED (doc/hw/board-s75.md fact 47).

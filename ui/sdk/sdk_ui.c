@@ -17,6 +17,7 @@
 #include <bus/bus.h>
 #include <mediad/index.h>
 #include <mediad/msg.h>
+#include <platform/board.h>
 #include <platform/cpu.h>
 #include <platform/imei.h>
 #include <platform/lagtrace.h>
@@ -40,6 +41,13 @@
 uint8_t ui_card_state = FW89_CARD_NONE;
 static uint32_t card_generation;
 struct ui_power ui_power;
+
+static bool has_slider(void) {
+	struct platform_board_device dev;
+
+	platform_board_device(&dev);
+	return dev.slider;
+}
 
 /* --- Theme ---------------------------------------------------------------------------------- */
 
@@ -829,7 +837,7 @@ int fw89_sys_get(int id, int32_t *value) {
 			*value = sys_int(SYS_KEY_CLICKS);
 			return 0;
 		case FW89_SYS_SLIDER_LOCK:
-			if (!FW89_DEVICE_SLIDER)
+			if (!has_slider())
 				return -ENOSYS;
 			*value = sys_int(SYS_SLIDER_LOCK);
 			return 0;
@@ -915,7 +923,7 @@ int fw89_sys_set(int id, int32_t value) {
 			key_clicks = value;
 			break;
 		case FW89_SYS_SLIDER_LOCK:
-			if (!FW89_DEVICE_SLIDER)
+			if (!has_slider())
 				return -ENOSYS;
 			if (!is_bool(value))
 				return -ERANGE;
@@ -1001,10 +1009,13 @@ int fw89_sys_reset(void) {
 
 void fw89_device_info(struct fw89_device *out) {
 	memset(out, 0, sizeof(*out));
-	snprintf(out->model, sizeof(out->model), "%s", FW89_DEVICE_MODEL);
-	snprintf(out->chip, sizeof(out->chip), "%s", FW89_DEVICE_CHIP);
-	out->hardware_id = FW89_DEVICE_HARDWARE_ID;
-	out->slider = FW89_DEVICE_SLIDER;
+	struct platform_board_device dev;
+
+	platform_board_device(&dev);
+	snprintf(out->model, sizeof(out->model), "%s", dev.model);
+	snprintf(out->chip, sizeof(out->chip), "%s", dev.chip);
+	out->hardware_id = dev.hardware_id;
+	out->slider = dev.slider;
 	snprintf(out->version, sizeof(out->version), "%s", UI_FW_VERSION + strlen("FW89 "));
 	snprintf(out->commit, sizeof(out->commit), "%s",
 	        ui_test.build_fixed ? "0000000" : FW89_BUILD_COMMIT);

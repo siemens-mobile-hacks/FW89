@@ -44,32 +44,36 @@ struct dif_board {
 
 /* doc/hw/display.md, "DIF set-up": the stock firmware's frame values for each panel; the S68's
  * L2F50333T: doc/hw/board-s68.md facts 5, 6 and 11. */
-static const struct dif_board board_cfg = FW89_BOARD_PANEL == FW89_PANEL_JBT6K71
-        ? (struct dif_board){
-                  .tim1 = 0x00000400u,
-                  .tim2 = 0x02000400u,
-                  .txfifo_cfg = DIF_TXFIFO_CFG_TXBS_8_WORD | DIF_TXFIFO_CFG_TXFA_4 |
-                                DIF_TXFIFO_CFG_TXFC,
-                  .dma_burst = DMAC_CH_CONTROL_SB_SIZE_SZ_4 | DMAC_CH_CONTROL_DB_SIZE_SZ_8,
-                  .packet_words = 0xFF0,
-          }
-        : FW89_BOARD_PANEL == FW89_PANEL_L2F50333T
-        ? (struct dif_board){
-                  .tim1 = 0x00010600u,
-                  .tim2 = 0x05010602u,
-                  .txfifo_cfg = DIF_TXFIFO_CFG_TXBS_8_WORD | DIF_TXFIFO_CFG_TXFA_4 |
-                                DIF_TXFIFO_CFG_TXFC,
-                  .dma_burst = DMAC_CH_CONTROL_SB_SIZE_SZ_4 | DMAC_CH_CONTROL_DB_SIZE_SZ_8,
-                  .packet_words = 0xFFF,
-          }
-        : (struct dif_board){
-                  .tim1 = 0x00001000u,
-                  .tim2 = 0x08010900u,
-                  .txfifo_cfg = DIF_TXFIFO_CFG_TXBS_1_WORD | DIF_TXFIFO_CFG_TXFA_4 |
-                                DIF_TXFIFO_CFG_TXFC,
-                  .dma_burst = DMAC_CH_CONTROL_SB_SIZE_SZ_4 | DMAC_CH_CONTROL_DB_SIZE_SZ_1,
-                  .packet_words = 0xFFF,
-          };
+static const struct dif_board panel_cfgs[] = {
+        [FW89_PANEL_JBT6K71] =
+                {
+                        .tim1 = 0x00000400u,
+                        .tim2 = 0x02000400u,
+                        .txfifo_cfg = DIF_TXFIFO_CFG_TXBS_8_WORD | DIF_TXFIFO_CFG_TXFA_4 |
+                                      DIF_TXFIFO_CFG_TXFC,
+                        .dma_burst = DMAC_CH_CONTROL_SB_SIZE_SZ_4 | DMAC_CH_CONTROL_DB_SIZE_SZ_8,
+                        .packet_words = 0xFF0,
+                },
+        [FW89_PANEL_L2F50333T] =
+                {
+                        .tim1 = 0x00010600u,
+                        .tim2 = 0x05010602u,
+                        .txfifo_cfg = DIF_TXFIFO_CFG_TXBS_8_WORD | DIF_TXFIFO_CFG_TXFA_4 |
+                                      DIF_TXFIFO_CFG_TXFC,
+                        .dma_burst = DMAC_CH_CONTROL_SB_SIZE_SZ_4 | DMAC_CH_CONTROL_DB_SIZE_SZ_8,
+                        .packet_words = 0xFFF,
+                },
+        [FW89_PANEL_SSD1286] =
+                {
+                        .tim1 = 0x00001000u,
+                        .tim2 = 0x08010900u,
+                        .txfifo_cfg = DIF_TXFIFO_CFG_TXBS_1_WORD | DIF_TXFIFO_CFG_TXFA_4 |
+                                      DIF_TXFIFO_CFG_TXFC,
+                        .dma_burst = DMAC_CH_CONTROL_SB_SIZE_SZ_4 | DMAC_CH_CONTROL_DB_SIZE_SZ_1,
+                        .packet_words = 0xFFF,
+                },
+};
+#define board_cfg (panel_cfgs[fw89_board()->panel])
 
 static const uint32_t bm_identity[6] = {
         0x14830820,
@@ -151,17 +155,16 @@ static void pins_init(void) {
 	GPIO_PIN(GPIO_DIF_VD) = PIN_IN;
 }
 
-#ifdef FW89_BOARD_S75
 static unsigned int strap_read(void) {
 	hal_msleep(STRAP_SETTLE_MS);
 	return (GPIO_PIN(GPIO_DIF_CS1) & GPIO_DATA) != 0 ? 1u : 0u;
 }
-#endif
 
 int hal_dif_panel_strap(void) {
-#ifdef FW89_BOARD_S75
 	unsigned int bits;
 
+	if (!fw89_board_is(FW89_PHONE_S75))
+		return -ENOTSUP;
 	if (!initialized)
 		return -EINVAL;
 	/* Behind the W2182 these pins reach the chip, not the panel. */
@@ -183,9 +186,6 @@ int hal_dif_panel_strap(void) {
 	GPIO_PIN(GPIO_DIF_CD) = PIN_CTRL;
 	GPIO_PIN(GPIO_DIF_D0) = PIN_D0;
 	return (int)bits;
-#else
-	return -ENOTSUP;
-#endif
 }
 
 void hal_dif_panel_reset(bool active) {

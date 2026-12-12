@@ -21,6 +21,7 @@
 #include <nuttx/fs/ioctl.h>
 #include <nuttx/kmalloc.h>
 
+#include <board.h>
 #include <hal/os.h>
 #include <platform/sd.h>
 
@@ -90,10 +91,15 @@ static const struct block_operations g_card_bops = {
 };
 
 int fw89_card_initialize(void) {
-#ifndef CONFIG_FW89_HAVE_CARD
-	syslog(LOG_INFO, "card: none, the phone has no slot\n");
-	return -ENODEV;
+#ifdef CONFIG_FW89_HAVE_CARD
+	const bool slot = fw89_board()->has_card;
+#else
+	const bool slot = false;
 #endif
+	if (!slot) {
+		syslog(LOG_INFO, "card: none, the phone has no slot\n");
+		return -ENODEV;
+	}
 	int ret = sd_init();
 
 	if (ret < 0) {

@@ -18,8 +18,8 @@
 
 #include "../tap.h"
 
-#define JBT (FW89_BOARD_PANEL == FW89_PANEL_JBT6K71)
-#define L2F (FW89_BOARD_PANEL == FW89_PANEL_L2F50333T)
+#define JBT (fw89_board()->panel == FW89_PANEL_JBT6K71)
+#define L2F (fw89_board()->panel == FW89_PANEL_L2F50333T)
 #define W   FW89_BOARD_PANEL_WIDTH
 #define H   FW89_BOARD_PANEL_HEIGHT
 /* Two full packets of the larger board (0xFFF words), then an odd remainder. */

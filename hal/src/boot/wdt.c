@@ -87,7 +87,7 @@ static void wadog_hand_over(void) {
  * Fact 27's cache and MMU steps, then facts 29-30 and 24. Runs from SRAM: the flash timing and
  * the EBU clock change under it, and the MMU maps everything one to one (pmb887x_mmu.c).
  */
-static HAL_RAMFUNC __attribute__((noreturn)) void reset_from_sram(void) {
+static HAL_RAMFUNC __attribute__((noreturn)) void reset_from_sram(uint32_t busap) {
 	uint32_t sctlr;
 
 	__asm__ volatile("1: mrc p15, 0, APSR_nzcv, c7, c14, 3\n"
@@ -110,7 +110,7 @@ static HAL_RAMFUNC __attribute__((noreturn)) void reset_from_sram(void) {
 		((volatile uint8_t *)RECORD_SRAM_NEW)[i] = 0;
 	}
 
-	hal_boot_ebu_restart();
+	hal_boot_ebu_restart(busap);
 
 	CGU_CON1 = 0;
 	CGU_CON2 = 0;
@@ -129,6 +129,8 @@ static HAL_RAMFUNC __attribute__((noreturn)) void reset_from_sram(void) {
 }
 
 void hal_scu_reset(void) {
+	uint32_t busap = hal_boot_ebu_for(fw89_board())->reset_busap;
+
 	__asm__ volatile("mrs r0, cpsr\n"
 	                 "orr r0, r0, #0xC0\n"
 	                 "msr cpsr_c, r0\n"
@@ -138,7 +140,7 @@ void hal_scu_reset(void) {
 	for (unsigned n = 0; n < VIC_IRQ_COUNT; n++)
 		VIC_CON(n) = 0;
 	wadog_hand_over();
-	reset_from_sram();
+	reset_from_sram(busap);
 }
 
 void hal_pmic_wdt_start(void) {

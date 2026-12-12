@@ -76,6 +76,15 @@ size = 0x40000
 name = "BC85"              # at file offset 0xC70, as on the EL71
 version = 0x0300           # at file offset 0x1200, followed by "LS"
 
+# Detection at start (D84; the format is in boards/s75.toml).
+[detect]
+flash = [
+	["0020:8819 64M", "none"], # the bsp's ST M58PR512LE (doc/hw/board-s68.md fact 1)
+	# The owner's S68: two 32 MiB dies, CS0 and CS2 (board-s68.md facts 69, 82); their IDs are
+	# not known yet (fact 83), so any of that size.
+	["* 32M", "* 32M"],
+]
+
 # The DSP startup stream for mask ROM 0801 (doc/decisions.md D12, D22; doc/hw/dsp-boot.md): the
 # S68's is byte for byte the S75's (doc/hw/board-s68.md fact 18), so it takes the S75's command
 # values too until a stock S68 player trace says otherwise.

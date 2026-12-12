@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * System tick and delays (doc/architecture.md section 5, step 5; doc/hw/timers.md).
+ * System tick and delays (doc/architecture.md section 5, step 6; doc/hw/timers.md).
  *
  * The tick interrupt is GPTU0 timer T2A counting up from a reload value; each overflow reloads it
  * and raises service request 6 (the bsp's unit/gptu sequence). Its rate isn't assumed: at start

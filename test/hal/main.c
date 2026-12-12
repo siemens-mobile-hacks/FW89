@@ -35,7 +35,7 @@ _Noreturn void fw89_os_start(uint32_t boot_flags) {
 	haltest_boot_flags = boot_flags;
 	bare_os_init();
 
-	tap_start("FW89 HAL tests board=" FW89_BOARD_ID);
+	tap_start("FW89 HAL tests board=" FW89_IMAGE_ID); /* a one-board image */
 	for (const struct haltest_suite *s = _shaltest_suites; s < _ehaltest_suites; s++) {
 		uint32_t unhandled = bare_irq_unhandled();
 

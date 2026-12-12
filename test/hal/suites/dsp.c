@@ -103,7 +103,7 @@ HALTEST_SUITE(dsp) {
 	uint16_t mask = 0;
 
 	tap_eq_u32("start", 0, (uint32_t)hal_dsp_start(&mask));
-	tap_eq_u32("mask ROM ID", FW89_BOARD_DSP_ROM, mask);
+	tap_eq_u32("mask ROM ID", fw89_board()->dsp_rom, mask);
 	tap_eq_u32("DSP_CLC = RMC 1", 0x100, DSP_CLC);
 	tap_eq_u32("CGU_CON2 DSP on PHASE1, MS on PLL",
 	        CGU_CON2_DSP_CLKSEL_PHASE1 | CGU_CON2_MS_CLKSEL_PLL,
@@ -119,7 +119,7 @@ HALTEST_SUITE(dsp) {
 	        CGU_CON2 & CGU_CON2_DSP_CLKSEL);
 	mask = 0;
 	tap_eq_u32("reset", 0, (uint32_t)hal_dsp_reset(&mask));
-	tap_eq_u32("mask ROM ID after reset", FW89_BOARD_DSP_ROM, mask);
+	tap_eq_u32("mask ROM ID after reset", fw89_board()->dsp_rom, mask);
 	tap_eq_u32("clock on again after reset", CGU_CON2_DSP_CLKSEL_PHASE1,
 	        CGU_CON2 & CGU_CON2_DSP_CLKSEL);
 	test_boot_records();

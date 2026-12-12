@@ -26,8 +26,7 @@ struct code {
 	uint8_t kind;
 };
 
-#ifdef FW89_BOARD_S75
-static const struct code codes[] = {
+static const struct code codes_s75[] = {
         {L0, L1, L1, L1, ACCESSORY_NONE},
         {L1, L0, L0, L0, ACCESSORY_OTHER},   /* data cable */
         {L0, L0, L0, L0, ACCESSORY_OTHER},   /* USB cable */
@@ -41,8 +40,8 @@ static const struct code codes[] = {
         {L1, L1, L1, L0, ACCESSORY_OTHER},   /* ATC device */
         {L0, L1, L0, L1, ACCESSORY_OTHER},   /* A2I device */
 };
-#else
-static const struct code codes[] = {
+
+static const struct code codes_other[] = {
         {L0, L0, L1, L1, ACCESSORY_NONE},
         {L1, L0, L0, L0, ACCESSORY_OTHER},   /* data cable */
         {TX, L0, L0, L0, ACCESSORY_OTHER},   /* USB cable */
@@ -53,7 +52,6 @@ static const struct code codes[] = {
         {L0, TX, L0, L1, ACCESSORY_HEADSET}, /* stereo headset */
         {L1, L1, L1, L0, ACCESSORY_OTHER},   /* ATC device */
 };
-#endif
 
 void accessory_init(void) {
 	hal_gpio_config(FW89_GPIO_AC_CTS, IN);
@@ -78,7 +76,12 @@ enum accessory_kind accessory_detect(void) {
 	bool tx = l & ACCESSORY_TX;
 	int kind = -1;
 
-	for (size_t i = 0; i < sizeof(codes) / sizeof(codes[0]); i++) {
+	const bool s75 = fw89_board_is(FW89_PHONE_S75);
+	const struct code *codes = s75 ? codes_s75 : codes_other;
+	const size_t n = s75 ? sizeof(codes_s75) / sizeof(codes_s75[0])
+	                     : sizeof(codes_other) / sizeof(codes_other[0]);
+
+	for (size_t i = 0; i < n; i++) {
 		const struct code *c = &codes[i];
 
 		if (level(c->rx, tx) != !!(l & ACCESSORY_RX) ||

@@ -38,7 +38,7 @@ static void check(const char *code, bool tx, enum accessory_kind want, const cha
 
 int main(void) {
 	accessory_init();
-#ifdef FW89_BOARD_S75
+#if FW89_IMAGE_HAS_S75
 	check("0111", true, ACCESSORY_NONE, "none");
 	check("0111", false, ACCESSORY_NONE, "none");
 	check("T10T", true, ACCESSORY_HEADSET, "stereo headset");

@@ -75,6 +75,15 @@ size = 0x40000
 name = "BC85"              # at file offset 0xC70
 version = 0x0300           # at file offset 0x1200, followed by "LS"
 
+# Detection at start (D84; the format is in boards/s75.toml).
+[detect]
+flash = [
+	["0020:8819 64M", "none"], # the bsp's ST M58PR512LE (the emulator)
+	# The owner's EL71 (doc/emu-gaps/2026-12-11-el71-card-boot-hang.md, its RAM boot's probe);
+	# the stock's table has 0089:887E as a 64 MiB chip (doc/hw/nor-flash.md fact 24).
+	["0089:887E 64M", "none"],
+]
+
 # The DSP startup stream (doc/decisions.md D12, doc/research/dsp.md), copied into the stock region.
 [dsp]
 mask = 0x0801

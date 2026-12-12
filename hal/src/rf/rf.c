@@ -111,31 +111,33 @@ uint32_t hal_rf_downlink_hz(uint8_t band, uint16_t arfcn) {
 	return divider(band, arfcn) * (low_band(band) ? 100000u : 200000u);
 }
 
-#ifdef FW89_BOARD_S68
-const uint16_t hal_rf_gain_initial = HAL_RF_GAIN(2, 22);
-const int16_t hal_rf_level_ref = 207;
-#else
-const uint16_t hal_rf_gain_initial = HAL_RF_GAIN(1, 15);
-const int16_t hal_rf_level_ref = 48;
-#endif
+#define S68 fw89_board_is(FW89_PHONE_S68)
+
+uint16_t hal_rf_gain_initial(void) {
+	return S68 ? HAL_RF_GAIN(2, 22) : HAL_RF_GAIN(1, 15);
+}
+
+int16_t hal_rf_level_ref(void) {
+	return S68 ? 207 : 48;
+}
 
 /* The stock sets TX_OFFSET for E-GSM 975-1023, DCS 662-885 and GSM850 205-213 (fact 6); the stock
  * S68 for GSM900 0-5 and 975-1023, all of DCS and PCS 552-570, 652-670 and 752-770 (board-s68.md
  * fact 75; it never tunes GSM850). */
 static bool tx_offset(uint8_t band, uint16_t arfcn) {
-#ifdef FW89_BOARD_S68
-	switch (band) {
-		case HAL_RF_GSM900:
-			return arfcn <= 5 || arfcn >= 975;
-		case HAL_RF_DCS1800:
-			return true;
-		case HAL_RF_PCS1900:
-			return (arfcn >= 552 && arfcn <= 570) || (arfcn >= 652 && arfcn <= 670) ||
-			        (arfcn >= 752 && arfcn <= 770);
-		default:
-			return false;
+	if (S68) {
+		switch (band) {
+			case HAL_RF_GSM900:
+				return arfcn <= 5 || arfcn >= 975;
+			case HAL_RF_DCS1800:
+				return true;
+			case HAL_RF_PCS1900:
+				return (arfcn >= 552 && arfcn <= 570) || (arfcn >= 652 && arfcn <= 670) ||
+				        (arfcn >= 752 && arfcn <= 770);
+			default:
+				return false;
+		}
 	}
-#endif
 	switch (band) {
 		case HAL_RF_GSM900:
 			return arfcn >= 975;
@@ -169,23 +171,13 @@ uint32_t hal_rf_transmit(uint8_t band, uint16_t arfcn) {
 	        (tx_offset(band, arfcn) ? R1_TX_OFFSET : 0);
 }
 
-#ifdef FW89_BOARD_S68
 uint32_t hal_rf_transmit_aux(void) {
-	return R3;
+	return S68 ? R3 : R3 | 0x3F81u << 3;
 }
 
 unsigned int hal_rf_transmit_aux_bytes(void) {
-	return 1;
+	return S68 ? 1 : 3;
 }
-#else
-uint32_t hal_rf_transmit_aux(void) {
-	return R3 | 0x3F81u << 3;
-}
-
-unsigned int hal_rf_transmit_aux_bytes(void) {
-	return 3;
-}
-#endif
 
 uint32_t hal_rf_gain_r2(uint8_t r2) {
 	return R2 | (uint32_t)r2 << 3;
@@ -197,13 +189,8 @@ uint32_t hal_rf_gain(uint16_t gain) {
 	return R2 | R2_FRONT_END(FRONT_END[HAL_RF_GAIN_RANGE(gain) % 3u]) | R2_PGA(HAL_RF_GAIN_STEP(gain));
 }
 
-#ifdef FW89_BOARD_S68
-void hal_rf_am_loop(const uint16_t pairs[HAL_RF_AM_LOOP_PAIRS][2]) {
-	(void)pairs;
-}
-
 /* R4 = 0x01 (one byte), R5 = 0 and 0x000A01, R6 four values, R0 = 0x000021 (board-s68.md fact 74). */
-unsigned int hal_rf_init_telegrams(struct hal_rf_init_telegram slots[HAL_RF_INIT_TELEGRAMS]) {
+static unsigned int init_telegrams_s68(struct hal_rf_init_telegram slots[HAL_RF_INIT_TELEGRAMS]) {
 	static const struct {
 		uint32_t reg, value;
 		unsigned int bytes;
@@ -216,11 +203,13 @@ unsigned int hal_rf_init_telegrams(struct hal_rf_init_telegram slots[HAL_RF_INIT
 		slots[i] = (struct hal_rf_init_telegram){init[i].value << 3 | init[i].reg, init[i].bytes};
 	return sizeof(init) / sizeof(init[0]);
 }
-#else
+
 static uint16_t am_loop[HAL_RF_AM_LOOP_PAIRS][2];
 static bool am_loop_set;
 
 void hal_rf_am_loop(const uint16_t pairs[HAL_RF_AM_LOOP_PAIRS][2]) {
+	if (S68)
+		return;
 	am_loop_set = pairs != NULL;
 	for (unsigned int i = 0; pairs && i < HAL_RF_AM_LOOP_PAIRS; i++) {
 		am_loop[i][0] = pairs[i][0];
@@ -233,6 +222,8 @@ unsigned int hal_rf_init_telegrams(struct hal_rf_init_telegram slots[HAL_RF_INIT
 	static const uint32_t R6[] = {0x026060, 0x001151, 0x00F252, 0x0E0004, 0x0E0005, 0x0E0006, 0x0E0007};
 	unsigned int n = 0;
 
+	if (S68)
+		return init_telegrams_s68(slots);
 	slots[n++] = (struct hal_rf_init_telegram){0u << 3 | 1, 3};        /* R1 = 0 */
 	slots[n++] = (struct hal_rf_init_telegram){0x000008u << 3 | 5, 3}; /* R5 */
 	for (unsigned int i = 0; i < 3; i++)
@@ -250,8 +241,6 @@ unsigned int hal_rf_init_telegrams(struct hal_rf_init_telegram slots[HAL_RF_INIT
 	slots[n++] = (struct hal_rf_init_telegram){7u, 1}; /* R7 = 0 */
 	return n;
 }
-
-#endif
 
 int hal_rf_board_init(void) {
 	int ret;

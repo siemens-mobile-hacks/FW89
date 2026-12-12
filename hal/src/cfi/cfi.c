@@ -60,17 +60,24 @@ static HAL_ALWAYS_INLINE void irq_restore(uint32_t cpsr) {
 	cfi_irq_restore(cpsr);
 }
 
+#ifndef FW89_RAMBOOT
+/* The board's data region, out of its descriptor in the flash (hal_cfi_probe()): this check runs
+ * while a die is busy. */
+static uint32_t data_start, data_size;
+#endif
+
 HAL_RAMFUNC bool hal_cfi_writable(uint32_t addr, uint32_t len) {
 #ifdef FW89_RAMBOOT
-	for (unsigned i = 0; i < FW89_BOARD_STOCK_FFS_COUNT; i++) {
-		const struct fw89_board_stock_ffs *v = &fw89_board_stock_ffs[i];
+	const struct fw89_board *b = fw89_board();
+
+	for (unsigned i = 0; i < b->stock_ffs_count; i++) {
+		const struct fw89_board_stock_ffs *v = &b->stock_ffs[i];
 		if (addr >= v->start && len <= v->size && addr - v->start <= v->size - len)
 			return true;
 	}
 	return false;
 #else
-	return addr >= FW89_FLASH_DATA_START && len <= FW89_FLASH_DATA_SIZE &&
-	       addr - FW89_FLASH_DATA_START <= FW89_FLASH_DATA_SIZE - len;
+	return addr >= data_start && len <= data_size && addr - data_start <= data_size - len;
 #endif
 }
 
@@ -356,6 +363,10 @@ HAL_RAMFUNC static int read_query(uint32_t q, struct hal_cfi_chip *chip) {
 HAL_RAMFUNC int hal_cfi_probe(uint32_t query, struct hal_cfi_chip *chip) {
 	if (query & 0xFFFF)
 		return HAL_CFI_ERR_PARAM;
+#ifndef FW89_RAMBOOT
+	data_start = fw89_board()->data_start;
+	data_size = fw89_board()->data_size;
+#endif
 	for (size_t i = 0; i < sizeof(*chip); i++)
 		((uint8_t *)chip)[i] = 0;
 

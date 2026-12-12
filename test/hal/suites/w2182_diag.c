@@ -27,7 +27,7 @@
 
 #include "../tap.h"
 
-#ifdef FW89_BOARD_S75
+#if FW89_IMAGE_HAS_S75
 #define PIN_CLK32 61
 #define PIN_WAIT  86
 #define PIN_CD    25
@@ -342,7 +342,7 @@ static void attempt(const struct attempt *a, char letter, char *summary) {
 #endif
 
 HALTEST_SUITE(w2182_diag) {
-#ifndef FW89_BOARD_S75
+#if !FW89_IMAGE_HAS_S75
 	tap_skip("W2182 diagnosis", "the S75 only");
 #else
 	char summary[sizeof(attempts) / sizeof(attempts[0]) + 1] = {0};

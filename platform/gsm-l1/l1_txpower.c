@@ -72,7 +72,7 @@ void l1_tx_load(void) {
 /* The set (fact 35): set 1 with the slider's state 1 (keypad.md fact 15) and RF_ANT_DET low. */
 static bool ant_det(void) {
 #ifdef FW89_GPIO_RF_ANT_DET
-	return hal_gpio_read(FW89_GPIO_RF_ANT_DET);
+	return fw89_board_has_gpio(FW89_GPIO_RF_ANT_DET) && hal_gpio_read(FW89_GPIO_RF_ANT_DET);
 #else
 	return false;
 #endif
@@ -80,7 +80,8 @@ static bool ant_det(void) {
 
 static uint8_t tx_set(bool ant) {
 #if defined(FW89_GPIO_OPEN_CLOSE_SW1) && defined(FW89_GPIO_OPEN_CLOSE_SW2)
-	return cal.two_sets && !ant && hal_gpio_read(FW89_GPIO_OPEN_CLOSE_SW2) &&
+	return cal.two_sets && !ant && fw89_board_has_gpio(FW89_GPIO_OPEN_CLOSE_SW1) &&
+	       fw89_board_has_gpio(FW89_GPIO_OPEN_CLOSE_SW2) && hal_gpio_read(FW89_GPIO_OPEN_CLOSE_SW2) &&
 	       !hal_gpio_read(FW89_GPIO_OPEN_CLOSE_SW1);
 #else
 	(void)ant;

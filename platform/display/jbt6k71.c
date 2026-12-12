@@ -45,7 +45,7 @@ enum {
 #define DISPLAY_ON_STEP   0xC010u
 #define DISPLAY_ON        0xF7FEu
 #define DEVICE_CODE       0x7114u
-#define MOUNTED_UPSIDE_DN (FW89_BOARD_PANEL_ROTATION == 180)
+#define MOUNTED_UPSIDE_DN (fw89_board()->panel_rotation == 180)
 
 static const struct {
 	uint16_t reg, value;
@@ -78,7 +78,7 @@ static const struct {
         {0x201, 0x0000},
 };
 
-static struct panel_mode gram_mode = {.mirror_x = MOUNTED_UPSIDE_DN};
+static struct panel_mode gram_mode;
 
 static int write_index(uint16_t reg) {
 	const uint8_t b[2] = {(uint8_t)(reg >> 8), (uint8_t)reg};
@@ -125,6 +125,7 @@ static int jbt_probe(uint32_t *id) {
 static int jbt_init(void) {
 	int ret = 0;
 
+	gram_mode = (struct panel_mode){.mirror_x = MOUNTED_UPSIDE_DN};
 	panel_reset(110);
 	for (int i = 0; i < 3 && ret == 0; i++) {
 		ret = write_index(REG_OSCILLATION);

@@ -42,8 +42,8 @@ void flashmap_set_min_busy(uint32_t us) {
 }
 
 static const struct fw89_board_region *region_at(uint32_t addr) {
-	for (unsigned i = 0; i < FW89_FLASH_REGION_COUNT; i++) {
-		const struct fw89_board_region *r = &fw89_board_regions[i];
+	for (unsigned i = 0; i < fw89_board()->region_count; i++) {
+		const struct fw89_board_region *r = &fw89_board()->regions[i];
 		if (addr >= r->start && addr - r->start < r->size)
 			return r;
 	}
@@ -73,11 +73,11 @@ static const struct hal_cfi_chip *chip_at(uint32_t addr) {
 }
 
 int flashmap_init(void) {
-	const struct fw89_board_region *data = region_at(FW89_FLASH_DATA_START);
-	uint32_t addr = FW89_FLASH_DATA_START, end = FW89_FLASH_DATA_START + FW89_FLASH_DATA_SIZE;
+	const struct fw89_board_region *data = region_at(fw89_board()->data_start);
+	uint32_t addr = fw89_board()->data_start, end = fw89_board()->data_start + fw89_board()->data_size;
 	uint32_t buffer = UINT32_MAX;
 
-	if (!data || data->start != FW89_FLASH_DATA_START || data->size != FW89_FLASH_DATA_SIZE)
+	if (!data || data->start != fw89_board()->data_start || data->size != fw89_board()->data_size)
 		return HAL_CFI_ERR_PARAM;
 	g_nchips = 0;
 	while (addr < end) {
@@ -94,25 +94,25 @@ int flashmap_init(void) {
 	}
 
 	/* Every data block must be made of whole erase blocks of one chip. */
-	for (addr = FW89_FLASH_DATA_START; addr < end; addr += FW89_FLASH_BLOCK) {
+	for (addr = fw89_board()->data_start; addr < end; addr += fw89_board()->flash_block) {
 		const struct hal_cfi_chip *c = chip_at(addr);
 		uint32_t a = addr, start, size;
-		if (!c || c != chip_at(addr + FW89_FLASH_BLOCK - 1))
+		if (!c || c != chip_at(addr + fw89_board()->flash_block - 1))
 			return HAL_CFI_ERR_PARAM;
-		while (a < addr + FW89_FLASH_BLOCK) {
+		while (a < addr + fw89_board()->flash_block) {
 			if (hal_cfi_block(c, a, &start, &size) || start != a)
 				return HAL_CFI_ERR_PARAM;
 			a += size;
 		}
-		if (a != addr + FW89_FLASH_BLOCK)
+		if (a != addr + fw89_board()->flash_block)
 			return HAL_CFI_ERR_PARAM;
 	}
 
 	g_data = (struct flashmap_data){
-	        .start = FW89_FLASH_DATA_START,
-	        .size = FW89_FLASH_DATA_SIZE,
-	        .block = FW89_FLASH_BLOCK,
-	        .blocks = FW89_FLASH_DATA_SIZE / FW89_FLASH_BLOCK,
+	        .start = fw89_board()->data_start,
+	        .size = fw89_board()->data_size,
+	        .block = fw89_board()->flash_block,
+	        .blocks = fw89_board()->data_size / fw89_board()->flash_block,
 	        .buffer = buffer,
 	};
 	return 0;
@@ -121,10 +121,10 @@ int flashmap_init(void) {
 int flashmap_init_readonly(void) {
 	g_nchips = 0;
 	g_data = (struct flashmap_data){
-	        .start = FW89_FLASH_DATA_START,
-	        .size = FW89_FLASH_DATA_SIZE,
-	        .block = FW89_FLASH_BLOCK,
-	        .blocks = FW89_FLASH_DATA_SIZE / FW89_FLASH_BLOCK,
+	        .start = fw89_board()->data_start,
+	        .size = fw89_board()->data_size,
+	        .block = fw89_board()->flash_block,
+	        .blocks = fw89_board()->data_size / fw89_board()->flash_block,
 	        .buffer = 0,
 	};
 	return 0;
@@ -142,8 +142,8 @@ const char *flashmap_shares_partition(uint32_t addr, uint32_t len) {
 		uint32_t start, size;
 		if (!c || hal_cfi_partition(c, a, &start, &size))
 			return "unprobed flash";
-		for (unsigned i = 0; i < FW89_FLASH_REGION_COUNT; i++) {
-			const struct fw89_board_region *r = &fw89_board_regions[i];
+		for (unsigned i = 0; i < fw89_board()->region_count; i++) {
+			const struct fw89_board_region *r = &fw89_board()->regions[i];
 			if (read_at_run_time(r) && r->start < start + size && start < r->start + r->size)
 				return r->name;
 		}
@@ -183,11 +183,11 @@ static unsigned refusal(struct flashmap_refusal *out, unsigned n, unsigned max, 
 unsigned flashmap_refusals(struct flashmap_refusal *out, unsigned max) {
 	unsigned n = 0;
 
-	for (unsigned i = 0; i < FW89_FLASH_REGION_COUNT; i++)
-		n = refusal(out, n, max, fw89_board_regions[i].start, 2);
+	for (unsigned i = 0; i < fw89_board()->region_count; i++)
+		n = refusal(out, n, max, fw89_board()->regions[i].start, 2);
 #ifdef FW89_RAMBOOT
-	for (unsigned i = 0; i < FW89_BOARD_STOCK_FFS_COUNT; i++) {
-		const struct fw89_board_stock_ffs *v = &fw89_board_stock_ffs[i];
+	for (unsigned i = 0; i < fw89_board()->stock_ffs_count; i++) {
+		const struct fw89_board_stock_ffs *v = &fw89_board()->stock_ffs[i];
 		n = refusal(out, n, max, v->start - 2, 2);
 		n = refusal(out, n, max, v->start - 2, 4);
 		n = refusal(out, n, max, v->start + v->size - 2, 4);

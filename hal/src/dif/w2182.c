@@ -25,7 +25,7 @@
 
 #include "dif-internal.h"
 
-#ifdef FW89_BOARD_S75
+#if FW89_IMAGE_HAS_S75
 static const char *const panel_names[] = {"unknown", "ssd1286", "lr38826a", "pcf8882"};
 static int panel_type = -ENODEV;
 
@@ -72,8 +72,8 @@ static int chip_path(void) {
 #endif
 
 int hal_dif_w2182_start(void) {
-#ifdef FW89_BOARD_S75
-	if (chip_path() == 0)
+#if FW89_IMAGE_HAS_S75
+	if (!fw89_board_is(FW89_PHONE_S75) || chip_path() == 0)
 		return 0;
 #ifdef FW89_RAMBOOT
 	hal_log(HAL_LOG_ERR, "dif: no display without the W2182");
@@ -84,7 +84,7 @@ int hal_dif_w2182_start(void) {
 }
 
 int hal_dif_w2182_panel_strap(void) {
-#ifdef FW89_BOARD_S75
+#if FW89_IMAGE_HAS_S75
 	/* The bits hal_dif_panel_strap() would read on a phone without the chip for the same panel. */
 	static const int bits[] = {1, 7, 2, 4};
 

@@ -326,8 +326,8 @@ static void test_fullflash(void) {
 		printf("test_l1_agc: %s not set, the phone's own blocks skipped\n", FULLFLASH_VAR);
 		return;
 	}
-	for (size_t i = 0; i < FW89_FLASH_REGION_COUNT; i++) {
-		const struct fw89_board_region *r = &fw89_board_regions[i];
+	for (size_t i = 0; i < fw89_board()->region_count; i++) {
+		const struct fw89_board_region *r = &fw89_board()->regions[i];
 		struct l1_agc_src src[L1_AGC_BLOCKS];
 
 		if (strcmp(r->name, "EELITE") != 0)

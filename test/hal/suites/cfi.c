@@ -15,7 +15,7 @@
 
 #include "../tap.h"
 
-#if defined(FW89_BOARD_EL71) || defined(FW89_BOARD_S68)
+#if FW89_IMAGE_HAS_EL71 || FW89_IMAGE_HAS_S68
 #define VENDOR     0x0020u
 #define DEVICE     0x8819u
 #define CMDSET     HAL_CFI_CMDSET_INTEL_PERF
@@ -59,7 +59,7 @@ static bool equal(uint32_t addr, const uint8_t *p, uint32_t len) {
 }
 
 static void test_probe(void) {
-	int ret = hal_cfi_probe(FW89_FLASH_DATA_START, &chip);
+	int ret = hal_cfi_probe(fw89_board()->data_start, &chip);
 	tap_eq_u32("probe at the data region succeeds", 0, (uint32_t)ret);
 	tap_eq_u32("vendor", VENDOR, chip.vendor);
 	tap_eq_u32("device", DEVICE, chip.device);
@@ -73,10 +73,10 @@ static void test_probe(void) {
 	tap_ok(chip.features & HAL_CFI_FEAT_PARTITIONS, "read-while-write partitions are declared");
 
 	uint32_t start, size;
-	hal_cfi_block(&chip, FW89_FLASH_DATA_START, &start, &size);
-	tap_eq_u32("erase block at the data region", FW89_FLASH_BLOCK, size);
-	hal_cfi_partition(&chip, FW89_FLASH_DATA_START, &start, &size);
-	tap_eq_u32("data region starts a partition", FW89_FLASH_DATA_START, start);
+	hal_cfi_block(&chip, fw89_board()->data_start, &start, &size);
+	tap_eq_u32("erase block at the data region", fw89_board()->flash_block, size);
+	hal_cfi_partition(&chip, fw89_board()->data_start, &start, &size);
+	tap_eq_u32("data region starts a partition", fw89_board()->data_start, start);
 	hal_cfi_partition(&chip, FW89_FLASH_APPS_START, &start, &size);
 	tap_eq_u32("apps region starts a partition", FW89_FLASH_APPS_START, start);
 	hal_cfi_partition(&chip, FW89_FLASH_FW_START + FW89_FLASH_FW_SIZE - 1, &start, &size);
@@ -89,7 +89,7 @@ static void test_probe(void) {
 	        (unsigned long)chip.buffer_us, (unsigned long)chip.erase_ms);
 	static struct hal_cfi_chip other;
 	tap_eq_u32("probe refuses an unaligned query address", (uint32_t)HAL_CFI_ERR_PARAM,
-	        (uint32_t)hal_cfi_probe(FW89_FLASH_DATA_START + 2, &other));
+	        (uint32_t)hal_cfi_probe(fw89_board()->data_start + 2, &other));
 }
 
 static void test_locks(uint32_t blk) {
@@ -204,7 +204,7 @@ static void test_cleanup(uint32_t blk) {
 	tap_eq_u32("block is locked again", 1, (uint32_t)hal_cfi_lock_state(&chip, blk));
 }
 
-#if defined(FW89_BOARD_S75)
+#if FW89_IMAGE_HAS_S75
 static void test_second_chip(void) {
 	struct hal_cfi_chip c2;
 	tap_eq_u32("probe of the second chip", 0, (uint32_t)hal_cfi_probe(0xA2000000u, &c2));
@@ -232,19 +232,19 @@ static void test_second_chip(void) {
 
 HALTEST_SUITE(cfi) {
 	test_probe();
-	uint32_t blk = FW89_FLASH_DATA_START;
+	uint32_t blk = fw89_board()->data_start;
 	uint32_t before = *(volatile uint32_t *)(blk - 4);
-	if (!blank(blk, FW89_FLASH_BLOCK)) {
+	if (!blank(blk, fw89_board()->flash_block)) {
 		tap_skip("cfi write tests", "the first data block is not blank");
 		return;
 	}
 	test_locks(blk);
-	test_program(blk, FW89_FLASH_BLOCK);
+	test_program(blk, fw89_board()->flash_block);
 	test_errors(blk);
-	test_suspend(blk, FW89_FLASH_BLOCK);
+	test_suspend(blk, fw89_board()->flash_block);
 	test_cleanup(blk);
 	tap_eq_u32("the block below is unchanged", before, *(volatile uint32_t *)(blk - 4));
-#if defined(FW89_BOARD_S75)
+#if FW89_IMAGE_HAS_S75
 	test_second_chip();
 #endif
 }

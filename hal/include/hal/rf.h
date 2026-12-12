@@ -62,12 +62,12 @@ unsigned int hal_rf_transmit_aux_bytes(void);
  * S68 range 2, step 22 (R2 0x16, board-s68.md fact 76).
  */
 #define HAL_RF_GAIN(range, step) ((uint16_t)(((range) << 6) | (step)))
-extern const uint16_t hal_rf_gain_initial;
-#define HAL_RF_GAIN_INITIAL hal_rf_gain_initial
+uint16_t hal_rf_gain_initial(void);
+#define HAL_RF_GAIN_INITIAL hal_rf_gain_initial()
 /* The monitor level (quarter dB) of the emulator's cell, -60 dBm, at HAL_RF_GAIN_INITIAL: 48 on
  * the EL71 and S75, 207 on the S68 (gsm-l1-rf.md fact 14; board-s68.md fact 76). Provisional
  * until the calibration blocks are read. */
-extern const int16_t hal_rf_level_ref;
+int16_t hal_rf_level_ref(void);
 #define HAL_RF_GAIN_RANGE(g) (((g) >> 6) & 3u)
 #define HAL_RF_GAIN_STEP(g)  ((g) & 0x3Fu)
 /* R2: FRONT_END from the range (0 -> 3, 1 -> 2, 2 -> 0) and the PGA step. */

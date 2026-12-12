@@ -53,8 +53,12 @@ PMIC_END_PORT = 'PMIC:ON_OFF'
 PMIC_END_OUT = 'ON_OFF_OUT'
 KP_GND = 'GND'
 
-TOP_KEYS = {'bsp', 'hardware_id', 'flash', 'bootcore', 'dsp', 'panel', 'adc', 'keys', 'slider',
-            'card', 'battery', 'stock_ffs'}
+TOP_KEYS = {'bsp', 'hardware_id', 'flash', 'bootcore', 'detect', 'dsp', 'panel', 'adc', 'keys',
+            'slider', 'card', 'battery', 'stock_ffs'}
+# SCU_CHIPID's CHIPD field by the bsp's CPU type (the bsp's pmb887x_regs.h; boot-handover.md fact 44).
+CHIP_IDS = {'pmb8875': 0x1A00, 'pmb8876': 0x1B00, 'pmb8877': 0x1C00}
+# The chip selects the detection probes for flash, in order (doc/hw/nor-flash.md fact 22).
+DETECT_CHIP_SELECTS = (0, 2, 3)
 STOCK_FFS_KEYS = {'name', 'mount', 'layout', 'start', 'blocks', 'ids', 'records', 'first', 'chunk'}
 STOCK_FFS_LAYOUTS = ('elka', 'sgold2')
 # The battery gauge's curve: mV to used capacity in per mille (doc/hw/battery.md facts 15-19).
@@ -104,6 +108,9 @@ class Board:
     card: dict = field(default_factory=dict)    # detect ('high'/'low'), detect_needs_power
     battery: dict = field(default_factory=dict)  # curve [(mV, used)], cutoff_mv, cutoff_loaded_mv, start_min_mv
     stock_ffs: list = field(default_factory=list)  # the stock FFS volumes, sorted by start
+    # Accepted flash packages: per set, one (vendor, device, size_log2, any_id) per chip select
+    # of DETECT_CHIP_SELECTS; size_log2 0 is no die.
+    dies: list = field(default_factory=list)
 
 
 def _hex(value):
@@ -396,6 +403,41 @@ def _stock_ffs(c, overlay, flash, regions):
     return volumes
 
 
+def _die(c, text, ctx):
+    """"VVVV:DDDD <n>M", "* <n>M" or "none" -> (vendor, device, size_log2, any_id)."""
+    if text == 'none':
+        return (0, 0, 0, 0)
+    m = re.fullmatch(r'(?:([0-9A-Fa-f]{4}):([0-9A-Fa-f]{4})|(\*)) (\d+)M', text) \
+        if isinstance(text, str) else None
+    size = int(m.group(4)) if m else 0
+    if not m or size & (size - 1) or not 1 <= size <= 2048:
+        c.fail(f'{ctx} = {text!r} must be "VVVV:DDDD <n>M", "* <n>M" (n a power of two) or "none"')
+    log2 = size.bit_length() - 1 + 20
+    if m.group(3):
+        return (0, 0, log2, 1)
+    return (int(m.group(1), 16), int(m.group(2), 16), log2, 0)
+
+
+def _detect(c, overlay):
+    """[detect]: the flash dies the stock's ID probe finds on CS0, CS2 and CS3 (D84)."""
+    table = c.table(overlay, 'detect', '')
+    c.only(table, {'flash'}, 'detect.')
+    sets = table.get('flash')
+    if not isinstance(sets, list) or not sets or not all(
+            isinstance(s, list) and 1 <= len(s) <= len(DETECT_CHIP_SELECTS) for s in sets):
+        c.fail('"detect.flash" must be a list of 1-3 dies (CS0, CS2, CS3) per accepted package')
+    dies = []
+    for i, entry in enumerate(sets):
+        found = [_die(c, d, f'detect.flash[{i}][{j}]') for j, d in enumerate(entry)]
+        found += [(0, 0, 0, 0)] * (len(DETECT_CHIP_SELECTS) - len(found))
+        if not found[0][2]:
+            c.fail(f'detect.flash[{i}]: CS0 must have a die (FW89 runs from it)')
+        if found in dies:
+            c.fail(f'detect.flash[{i}] is listed twice')
+        dies.append(found)
+    return dies
+
+
 def _roles(c, overlay, key_names):
     table = c.table(overlay, 'keys', '')
     c.only(table, set(ROLES), 'keys.')
@@ -558,10 +600,13 @@ def load(name, boards_dir, data_dir):
     battery_profile = _battery(c, overlay)
     stock_ffs = _stock_ffs(c, overlay, flash, regions)
     hardware_id = c.int(overlay, 'hardware_id', '', 0, 0xFFFF, required=False)
+    if cpu not in CHIP_IDS:
+        c.fail(f'bsp board {bsp_name}: CPU {cpu} has no SCU_CHIPID value in CHIP_IDS')
+    dies = _detect(c, overlay)
     return Board(
         name=name, overlay=path, bsp_name=bsp_name, bsp_files=bsp_files, cpu=cpu,
         hardware_id=hardware_id or 0, ram_size=ram_size, flash=flash, regions=regions,
         bootcore=bootcore, dsp=dsp, panel=panel, pmic=pmic, has_card=has_card,
         gpios=gpios, kp_out=kp_out, kp_in=kp_in, keys=keys, end=end, roles=roles,
         adc=adc, adc_battery=battery, slider=slider, card=card, battery=battery_profile,
-        stock_ffs=stock_ffs)
+        stock_ffs=stock_ffs, dies=dies)

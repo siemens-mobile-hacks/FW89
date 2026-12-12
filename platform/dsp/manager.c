@@ -377,32 +377,37 @@ static int refuse(int err, const char *fmt, ...) {
 	return err;
 }
 
-#if defined(FW89_RAMBOOT) && defined(FW89_BOARD_DSP_STREAM_ADDR) && FW89_BOARD_DSP_STREAM_HASHES > 0
+#ifdef FW89_RAMBOOT
 /*
  * RAM boot: the flash holds the stock firmware, whose version may differ from the one the board
  * overlay names, so the accepted stream is searched for in the stock firmware's area, the
  * overlay's address first (doc/hw/dsp-boot.md fact 23).
  */
-static int locate_stream(void) {
+static int search_stream(void) {
+	const struct fw89_board *b = fw89_board();
 	const uint8_t *area = (const uint8_t *)FW89_FLASH_FW_START;
 	uint64_t start = hal_time_us();
 
-	if (dsp_stream_search(area, FW89_FLASH_FW_SIZE,
-	            FW89_BOARD_DSP_STREAM_ADDR - FW89_FLASH_FW_START, FW89_BOARD_DSP_ROM,
-	            HAL_DSP_BOOT_MAX_WORDS, fw89_board_dsp_stream_sha256, FW89_BOARD_DSP_STREAM_HASHES,
+	if (dsp_stream_search(area, FW89_FLASH_FW_SIZE, b->dsp_stream_addr - FW89_FLASH_FW_START,
+	            b->dsp_rom, HAL_DSP_BOOT_MAX_WORDS, b->dsp_stream_sha256, b->dsp_stream_hashes,
 	            &dsp.stream) < 0)
 		return refuse(-ENOENT, "no accepted DSP stream in the stock firmware at 0x%08lx-0x%08lx",
 		        (unsigned long)FW89_FLASH_FW_START,
 		        (unsigned long)(FW89_FLASH_FW_START + FW89_FLASH_FW_SIZE));
-	if ((uintptr_t)dsp.stream.data != FW89_BOARD_DSP_STREAM_ADDR)
+	if ((uintptr_t)dsp.stream.data != fw89_board()->dsp_stream_addr)
 		hal_log(HAL_LOG_INFO, "dsp: stream found at 0x%08lx, not 0x%08lx, in %lu ms",
 		        (unsigned long)(uintptr_t)dsp.stream.data,
-		        (unsigned long)FW89_BOARD_DSP_STREAM_ADDR,
+		        (unsigned long)fw89_board()->dsp_stream_addr,
 		        (unsigned long)((hal_time_us() - start) / 1000u));
 	return 0;
 }
-#else
+#endif
+
 static int locate_stream(void) {
+#ifdef FW89_RAMBOOT
+	if (fw89_board()->dsp_stream_addr && fw89_board()->dsp_stream_hashes > 0)
+		return search_stream();
+#endif
 	const uint8_t *region = (const uint8_t *)FW89_FLASH_STOCK_START;
 	int ret = dsp_stream_find(region, FW89_FLASH_STOCK_SIZE, &dsp.stream);
 
@@ -414,7 +419,6 @@ static int locate_stream(void) {
 		        (unsigned long)FW89_FLASH_STOCK_START);
 	return 0;
 }
-#endif
 
 static int find_stream(void) {
 	if (locate_stream() < 0)
@@ -422,20 +426,19 @@ static int find_stream(void) {
 	if (dsp_stream_check(&dsp.stream, HAL_DSP_BOOT_MAX_WORDS) < 0)
 		return refuse(-EBADMSG, "stream at 0x%08lx (%lu bytes) is malformed",
 		        (unsigned long)(uintptr_t)dsp.stream.data, (unsigned long)dsp.stream.size);
-#if FW89_BOARD_DSP_STREAM_HASHES > 0
-	dsp.accepted = dsp_stream_accepted(
-	        &dsp.stream, fw89_board_dsp_stream_sha256, FW89_BOARD_DSP_STREAM_HASHES);
-#endif
+	if (fw89_board()->dsp_stream_hashes > 0)
+		dsp.accepted = dsp_stream_accepted(
+		        &dsp.stream, fw89_board()->dsp_stream_sha256, fw89_board()->dsp_stream_hashes);
 	if (!dsp.accepted) {
 		const uint8_t *h = dsp.stream.sha256;
 
 		return refuse(-EACCES,
 		        "stream sha256 %02x%02x%02x%02x%02x%02x%02x%02x... is not accepted for %s", h[0],
-		        h[1], h[2], h[3], h[4], h[5], h[6], h[7], FW89_BOARD_ID);
+		        h[1], h[2], h[3], h[4], h[5], h[6], h[7], fw89_board()->name);
 	}
-	if (dsp.stream.mask != FW89_BOARD_DSP_ROM)
+	if (dsp.stream.mask != fw89_board()->dsp_rom)
 		return refuse(-EACCES, "stream is for mask 0x%04x, the board has 0x%04x", dsp.stream.mask,
-		        FW89_BOARD_DSP_ROM);
+		        fw89_board()->dsp_rom);
 	return 0;
 }
 
@@ -446,10 +449,10 @@ static int boot(bool reset) {
 	ret = reset ? hal_dsp_reset(&dsp.mask) : hal_dsp_start(&dsp.mask);
 	if (ret < 0)
 		return refuse(ret, "mask ROM doesn't answer");
-	if (dsp.mask != FW89_BOARD_DSP_ROM) {
+	if (dsp.mask != fw89_board()->dsp_rom) {
 		hal_dsp_clock(false);
 		return refuse(
-		        -ENODEV, "mask ROM 0x%04x, the board expects 0x%04x", dsp.mask, FW89_BOARD_DSP_ROM);
+		        -ENODEV, "mask ROM 0x%04x, the board expects 0x%04x", dsp.mask, fw89_board()->dsp_rom);
 	}
 	if ((ret = dsp_stream_walk(&dsp.stream, send_record, NULL)) < 0 ||
 	        (ret = hal_dsp_boot_branch(dsp.stream.branch)) < 0) {
@@ -475,9 +478,9 @@ int dsp_init(void) {
 	hal_mutex_init(&dsp.power_lock);
 	hal_mutex_init(&mem_lock);
 
-	dsp.personality = dsp_personality(FW89_BOARD_DSP_PERSONALITY);
+	dsp.personality = dsp_personality(fw89_board()->dsp_personality);
 	if (!dsp.personality)
-		return refuse(-ENOTSUP, "no personality %s", FW89_BOARD_DSP_PERSONALITY);
+		return refuse(-ENOTSUP, "no personality %s", fw89_board()->dsp_personality);
 	if ((ret = find_stream()) < 0 || (ret = boot(false)) < 0)
 		return ret;
 	if ((ret = audio_route_init()) < 0)

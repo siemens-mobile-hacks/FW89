@@ -36,7 +36,7 @@ HALTEST_SUITE(rf) {
 	tap_eq_u32("E-GSM ARFCN 975 downlink 925.2 MHz", 925200000u, hal_rf_downlink_hz(HAL_RF_GSM900, 975));
 	tap_eq_u32("GSM 850 ARFCN 251 downlink 893.8 MHz", 893800000u, hal_rf_downlink_hz(HAL_RF_GSM850, 251));
 
-#ifdef FW89_BOARD_S68
+#if FW89_IMAGE_HAS_S68
 	/* The stock S68's telegrams (register value << 3 | address): its first scan telegram, a
 	 * channel without TX_OFFSET, a PCS one with it, the cell and its uplink (facts 75, 77). */
 	tap_eq_u32("GSM900 ARFCN 1 receive R1 = 0x059221 (TX_OFFSET)", 0x059221u << 3 | 1u, hal_rf_receive(HAL_RF_GSM900, 1, HAL_RF_MODE_RX));
@@ -88,7 +88,7 @@ HALTEST_SUITE(rf) {
 	for (unsigned int i = 0; same && i < n; i++)
 		same = init[i].telegram == stock[i] && init[i].bytes == bytes[i];
 	tap_ok(same, "%s", init_name);
-#ifndef FW89_BOARD_S68
+#if !FW89_IMAGE_HAS_S68
 	/* With the AM loop's pairs, R6 sub-registers 4-7 as the stock's (gsm-l1-rf.md fact 25):
 	 * sub-register 4 the fourth pair, 5-7 the first three. Made-up pairs, not a phone's. */
 	static const uint16_t pairs[HAL_RF_AM_LOOP_PAIRS][2] = {{0x21, 1}, {0x02, 2}, {0x3F, 7}, {0x10, 4}};

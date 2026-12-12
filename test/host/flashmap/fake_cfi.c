@@ -47,7 +47,7 @@ void fake_init(void) {
 	fake_erases = fake_programs = fake_unlocked_now = 0;
 	nlocks = 0;
 	nchips = 0;
-#if defined(FW89_BOARD_EL71)
+#if FW89_IMAGE_HAS_EL71
 	static const struct hal_cfi_region r[] = {{0, 256, 0x40000}};
 	add_chip(0xA0000000u, 0x4000000u, r, 1, 1024);
 #else
@@ -127,8 +127,8 @@ int hal_cfi_lock(const struct hal_cfi_chip *chip, uint32_t addr) {
 }
 
 bool hal_cfi_writable(uint32_t addr, uint32_t len) {
-	return addr >= FW89_FLASH_DATA_START && len <= FW89_FLASH_DATA_SIZE &&
-	       addr - FW89_FLASH_DATA_START <= FW89_FLASH_DATA_SIZE - len;
+	return addr >= fw89_board()->data_start && len <= fw89_board()->data_size &&
+	       addr - fw89_board()->data_start <= fw89_board()->data_size - len;
 }
 
 int hal_cfi_partition(

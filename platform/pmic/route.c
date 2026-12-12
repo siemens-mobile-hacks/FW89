@@ -16,17 +16,17 @@
 
 #define MUTE HAL_PMIC_GAIN_MUTE
 
-#if defined(FW89_BOARD_S68)
 /* The stock S68's media steps (doc/hw/pmic-stock-writes.md, loudspeaker volume steps). */
-static const uint8_t speaker_gain[AUDIO_VOLUME_STEPS] = {MUTE, 0x20, 0x1E, 0x1C, 0x1A, 0x18, 0x16,
-        0x14, 0x12, 0x10, 0x0E, 0x0C, 0x0A, 0x08, 0x06, 0x04};
-#elif defined(FW89_BOARD_S75)
-static const uint8_t speaker_gain[AUDIO_VOLUME_STEPS] = {MUTE, 0x23, 0x21, 0x1F, 0x1D, 0x1B, 0x19,
-        0x17, 0x15, 0x13, 0x11, 0x0F, 0x0D, 0x0B, 0x09, 0x07};
-#else
-static const uint8_t speaker_gain[AUDIO_VOLUME_STEPS] = {MUTE, 0x18, 0x16, 0x14, 0x12, 0x10, 0x0E,
-        0x0C, 0x0A, 0x08, 0x07, 0x06, 0x05, 0x04, 0x03, 0x02};
-#endif
+static const uint8_t speaker_gain_s68[AUDIO_VOLUME_STEPS] = {MUTE, 0x20, 0x1E, 0x1C, 0x1A, 0x18,
+        0x16, 0x14, 0x12, 0x10, 0x0E, 0x0C, 0x0A, 0x08, 0x06, 0x04};
+static const uint8_t speaker_gain_s75[AUDIO_VOLUME_STEPS] = {MUTE, 0x23, 0x21, 0x1F, 0x1D, 0x1B,
+        0x19, 0x17, 0x15, 0x13, 0x11, 0x0F, 0x0D, 0x0B, 0x09, 0x07};
+static const uint8_t speaker_gain_el71[AUDIO_VOLUME_STEPS] = {MUTE, 0x18, 0x16, 0x14, 0x12, 0x10,
+        0x0E, 0x0C, 0x0A, 0x08, 0x07, 0x06, 0x05, 0x04, 0x03, 0x02};
+#define speaker_gain                                                                               \
+	(fw89_board_is(FW89_PHONE_S68)   ? speaker_gain_s68                                         \
+	        : fw89_board_is(FW89_PHONE_S75) ? speaker_gain_s75                                   \
+	                                        : speaker_gain_el71)
 static const uint8_t headset_gain[AUDIO_VOLUME_STEPS] = {MUTE, 0x2D, 0x2B, 0x29, 0x27, 0x25, 0x23,
         0x21, 0x1F, 0x1D, 0x1B, 0x19, 0x17, 0x15, 0x13, 0x11};
 
@@ -97,38 +97,38 @@ int audio_route_chip_step(unsigned int step, const char **desc, bool *held_off) 
 
 	*desc = step >= 1 && step <= AUDIO_CHIP_STEPS ? names[step - 1] : "?";
 	*held_off = false;
-#ifdef FW89_BOARD_S75
-	static const enum hal_w2182_stage fact20[] = {
-	        HAL_W2182_STAGE_CLK18, HAL_W2182_STAGE_CLK24, HAL_W2182_STAGE_IDX5};
+	if (fw89_board_is(FW89_PHONE_S75)) {
+		static const enum hal_w2182_stage fact20[] = {
+		        HAL_W2182_STAGE_CLK18, HAL_W2182_STAGE_CLK24, HAL_W2182_STAGE_IDX5};
 
-	switch (step) {
-		case 1:
-			ret = hal_w2182_bypass(false);
-			break;
-		case 2:
-			ret = hal_w2182_stage(HAL_W2182_STAGE_CLK28);
-			break;
-		case 3:
-			ret = hal_w2182_stage(HAL_W2182_STAGE_C002);
-			break;
-		case 4:
-			ret = hal_w2182_stage(HAL_W2182_STAGE_830);
-			break;
-		case 5:
-			ret = 0;
-			for (unsigned int i = 0; i < sizeof(fact20) / sizeof(fact20[0]) && ret == 0; i++)
-				ret = hal_w2182_stage(fact20[i]);
-			break;
-		case 6:
-			ret = hal_w2182_bypass(true);
-			break;
-		default:
-			ret = -EINVAL;
+		switch (step) {
+			case 1:
+				ret = hal_w2182_bypass(false);
+				break;
+			case 2:
+				ret = hal_w2182_stage(HAL_W2182_STAGE_CLK28);
+				break;
+			case 3:
+				ret = hal_w2182_stage(HAL_W2182_STAGE_C002);
+				break;
+			case 4:
+				ret = hal_w2182_stage(HAL_W2182_STAGE_830);
+				break;
+			case 5:
+				ret = 0;
+				for (unsigned int i = 0; i < sizeof(fact20) / sizeof(fact20[0]) && ret == 0; i++)
+					ret = hal_w2182_stage(fact20[i]);
+				break;
+			case 6:
+				ret = hal_w2182_bypass(true);
+				break;
+			default:
+				ret = -EINVAL;
+		}
+		*held_off = hal_w2182_flash_held_off();
+	} else {
+		(void)step;
 	}
-	*held_off = hal_w2182_flash_held_off();
-#else
-	(void)step;
-#endif
 	return ret;
 }
 
@@ -136,40 +136,40 @@ int audio_route_chip_route(bool *held_off) {
 	int ret = -ENODEV;
 
 	*held_off = false;
-#ifdef FW89_BOARD_S75
-	const bool was_bypassed = hal_w2182_bypassed();
+	if (fw89_board_is(FW89_PHONE_S75)) {
+		const bool was_bypassed = hal_w2182_bypassed();
 
-	ret = was_bypassed ? hal_w2182_bypass(false) : 0;
-	if (ret == 0)
-		ret = hal_w2182_stage(HAL_W2182_STAGE_ROUTE);
-	if (was_bypassed && hal_w2182_flash_held_off()) {
-		const int back = hal_w2182_bypass(true);
-
+		ret = was_bypassed ? hal_w2182_bypass(false) : 0;
 		if (ret == 0)
-			ret = back;
+			ret = hal_w2182_stage(HAL_W2182_STAGE_ROUTE);
+		if (was_bypassed && hal_w2182_flash_held_off()) {
+			const int back = hal_w2182_bypass(true);
+
+			if (ret == 0)
+				ret = back;
+		}
+		*held_off = hal_w2182_flash_held_off();
 	}
-	*held_off = hal_w2182_flash_held_off();
-#endif
 	return ret;
 }
 
 int audio_route_chip_regs(const uint16_t **regs, const uint32_t **stock, uint32_t *stock_id,
         uint32_t *now, size_t n, size_t *count, int *now_ret) {
-#ifdef FW89_BOARD_S75
-	const int ret = hal_w2182_snapshot(regs, stock, count, stock_id);
+	if (fw89_board_is(FW89_PHONE_S75)) {
+		const int ret = hal_w2182_snapshot(regs, stock, count, stock_id);
 
-	*now_ret = hal_w2182_dump(now, n < *count ? n : *count);
-	return ret;
-#else
-	(void)now;
-	(void)n;
-	*regs = NULL;
-	*stock = NULL;
-	*stock_id = 0;
-	*count = 0;
-	*now_ret = -ENODEV;
-	return -ENODEV;
-#endif
+		*now_ret = hal_w2182_dump(now, n < *count ? n : *count);
+		return ret;
+	} else {
+		(void)now;
+		(void)n;
+		*regs = NULL;
+		*stock = NULL;
+		*stock_id = 0;
+		*count = 0;
+		*now_ret = -ENODEV;
+		return -ENODEV;
+	}
 }
 
 int audio_route_chip_pins(struct audio_route_chip_pins *p) {

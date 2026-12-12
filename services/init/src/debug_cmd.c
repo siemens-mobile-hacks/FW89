@@ -14,6 +14,7 @@
 #include <java/java.h>
 #endif
 #ifdef FW89_TELEPHONY
+#include <platform/board.h>
 #include <platform/pmic.h>
 #include <platform/sim.h>
 #include <telephony/telephony.h>
@@ -383,6 +384,17 @@ static int sim_cmd(int argc, char *argv[]) {
 }
 #endif
 
+/* "board: <b> image=<image>, <what the detection found>" (D84). */
+static int board_cmd(int argc, char *argv[]) {
+	char facts[160];
+
+	(void)argc;
+	(void)argv;
+	platform_board_detection(facts, sizeof(facts));
+	printf("board: %s image=%s, %s\n", platform_board_name(), platform_board_image(), facts);
+	return 0;
+}
+
 /* screen: the command draws or reads keys itself, so the UI stops drawing and taking keys
    first (until "fw89 ui-resume"). */
 static const struct {
@@ -410,6 +422,7 @@ static const struct {
         {"play", play_cmd, false},
         {"decode", decode_cmd, false},
         {"media", media_cmd, false},
+        {"board", board_cmd, false},
         {"power-info", power_info_cmd, false},
         {"power", power_cmd, false},
         {"cpu-info", cpu_info_cmd, false},

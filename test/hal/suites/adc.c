@@ -18,9 +18,9 @@
 #define GAIN 44
 
 static const struct fw89_board_adc *battery(void) {
-	for (size_t i = 0; i < FW89_BOARD_ADC_COUNT; i++)
-		if (fw89_board_adc[i].channel == FW89_BOARD_ADC_BATTERY)
-			return &fw89_board_adc[i];
+	for (size_t i = 0; i < fw89_board()->adc_count; i++)
+		if (fw89_board()->adc[i].channel == fw89_board()->adc_battery)
+			return &fw89_board()->adc[i];
 	return NULL;
 }
 
@@ -32,7 +32,7 @@ HALTEST_SUITE(adc) {
 	tap_ok((ADC_ANA_CTRL & ADC_ANA_CTRL_BG_PWUP) != 0, "band gap on");
 
 	tap_eq_u32("measure M_1", 0,
-	        (uint32_t)hal_adc_measure(FW89_BOARD_ADC_BATTERY, &normal, &inverted));
+	        (uint32_t)hal_adc_measure(fw89_board()->adc_battery, &normal, &inverted));
 	tap_diag("M_1 normal 0x%03x inverted 0x%03x", normal, inverted);
 	tap_in_range("normal and inverted mirror each other", normal + inverted, 4094, 4097);
 

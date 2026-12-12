@@ -14,10 +14,12 @@
 #define CLEAR_LINES      16
 #define FLUSH_TIMEOUT_MS 1000u
 
-static const struct panel *const panel = FW89_BOARD_PANEL == FW89_PANEL_JBT6K71 ? &panel_jbt6k71
-                                         : FW89_BOARD_PANEL == FW89_PANEL_L2F50333T
-                                                 ? &panel_l2f50333t
-                                                 : &panel_ssd1286;
+static const struct panel *const panels[] = {
+        [FW89_PANEL_JBT6K71] = &panel_jbt6k71,
+        [FW89_PANEL_SSD1286] = &panel_ssd1286,
+        [FW89_PANEL_L2F50333T] = &panel_l2f50333t,
+};
+#define PANEL (panels[fw89_board()->panel])
 
 /* PWM per level, 0 = off; the top level is the stock firmware's 0x40. */
 static const uint8_t backlight_pwm[DISPLAY_BACKLIGHT_LEVELS + 1] = {0, 8, 16, 28, 40, 64};
@@ -48,18 +50,18 @@ int panel_write_pixels(const uint16_t *px, size_t n, hal_dif_done_fn done, void 
 }
 
 static int clear(void) {
-	size_t n = (size_t)panel->width * CLEAR_LINES;
+	size_t n = (size_t)PANEL->width * CLEAR_LINES;
 	uint16_t *buf = hal_dma_alloc(n * sizeof(*buf));
 	int ret;
 
 	if (!buf)
 		return -ENOMEM;
 	memset(buf, 0, n * sizeof(*buf));
-	ret = panel->set_window(0, 0, panel->width - 1u, panel->height - 1u);
-	for (unsigned int y = 0; y < panel->height && ret == 0; y += CLEAR_LINES) {
-		unsigned int lines = panel->height - y < CLEAR_LINES ? panel->height - y : CLEAR_LINES;
+	ret = PANEL->set_window(0, 0, PANEL->width - 1u, PANEL->height - 1u);
+	for (unsigned int y = 0; y < PANEL->height && ret == 0; y += CLEAR_LINES) {
+		unsigned int lines = PANEL->height - y < CLEAR_LINES ? PANEL->height - y : CLEAR_LINES;
 
-		ret = hal_dif_write_pixels(buf, (size_t)panel->width * lines);
+		ret = hal_dif_write_pixels(buf, (size_t)PANEL->width * lines);
 	}
 	/* hal_dma_alloc has no free: the buffer is kept for the next display_init. */
 	return ret;
@@ -70,7 +72,8 @@ static int clear(void) {
  * gets the SSD1286, as in stock; the two other panels have no driver in FW89.
  */
 static int detect(void) {
-#ifdef FW89_BOARD_S75
+	if (!fw89_board_is(FW89_PHONE_S75))
+		return 0;
 	int strap = hal_dif_panel_strap();
 
 	if (strap < 0)
@@ -93,9 +96,6 @@ static int detect(void) {
 			        b & 1u, b >> 1 & 1u, b >> 2 & 1u, st.detected);
 			return -ENODEV;
 	}
-#else
-	return 0;
-#endif
 }
 
 int display_init(void) {
@@ -107,31 +107,31 @@ int display_init(void) {
 	hal_sem_init(&st.sem, 0);
 	if ((ret = hal_dif_init()) < 0 || (ret = hal_light_init()) < 0 || (ret = detect()) < 0)
 		return ret;
-	if ((ret = panel->init()) < 0 || (ret = panel->set_mode(&upright)) < 0)
+	if ((ret = PANEL->init()) < 0 || (ret = PANEL->set_mode(&upright)) < 0)
 		return ret;
-	if (panel->probe) {
-		if ((ret = panel->probe(&st.id)) < 0)
+	if (PANEL->probe) {
+		if ((ret = PANEL->probe(&st.id)) < 0)
 			return ret;
 		st.id_read = true;
-		if (st.id != panel->id)
-			hal_log(HAL_LOG_WARN, "display: %s id 0x%04lx, expected 0x%04lx", panel->name,
-			        (unsigned long)st.id, (unsigned long)panel->id);
+		if (st.id != PANEL->id)
+			hal_log(HAL_LOG_WARN, "display: %s id 0x%04lx, expected 0x%04lx", PANEL->name,
+			        (unsigned long)st.id, (unsigned long)PANEL->id);
 	}
 	if ((ret = clear()) < 0)
 		return ret;
 	st.ready = true;
-	hal_log(HAL_LOG_INFO, "display: %s %ux%u", panel->name, panel->width, panel->height);
+	hal_log(HAL_LOG_INFO, "display: %s %ux%u", PANEL->name, PANEL->width, PANEL->height);
 	return 0;
 }
 
 void display_get_info(struct display_info *info) {
-	info->width = panel->width;
-	info->height = panel->height;
-	info->panel = panel->name;
+	info->width = PANEL->width;
+	info->height = PANEL->height;
+	info->panel = PANEL->name;
 	info->detected = st.detected;
 	info->panel_id_read = st.id_read;
 	info->panel_id = st.id;
-	info->panel_id_matches = st.id_read && st.id == panel->id;
+	info->panel_id_matches = st.id_read && st.id == PANEL->id;
 }
 
 static void flush_done(int status, void *arg) {
@@ -144,21 +144,21 @@ int display_flush_async(
         int x1, int y1, int x2, int y2, const uint16_t *px, display_done_fn done, void *arg) {
 	if (!st.ready)
 		return -ENODEV;
-	if (x1 < 0 || y1 < 0 || x2 >= panel->width || y2 >= panel->height || x1 > x2 || y1 > y2 ||
+	if (x1 < 0 || y1 < 0 || x2 >= PANEL->width || y2 >= PANEL->height || x1 > x2 || y1 > y2 ||
 	        done == NULL)
 		return -EINVAL;
 	if (hal_dif_busy())
 		return -EBUSY;
 
 	size_t n = (size_t)(x2 - x1 + 1) * (size_t)(y2 - y1 + 1);
-	int ret = panel->set_window(
+	int ret = PANEL->set_window(
 	        (unsigned int)x1, (unsigned int)y1, (unsigned int)x2, (unsigned int)y2);
 	if (ret < 0)
 		return ret;
 	st.done = done;
 	st.arg = arg;
 	st.start_us = hal_time_us();
-	return panel->write(px, n, flush_done, NULL);
+	return PANEL->write(px, n, flush_done, NULL);
 }
 
 static void blocking_done(int status, void *arg) {
@@ -185,7 +185,7 @@ uint32_t display_last_flush_us(void) {
 int display_sleep(bool sleep) {
 	if (!st.ready)
 		return -ENODEV;
-	return panel->sleep(sleep);
+	return PANEL->sleep(sleep);
 }
 
 int display_backlight_set(unsigned int level) {

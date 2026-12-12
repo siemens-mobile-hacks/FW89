@@ -52,10 +52,10 @@ hal_keypad_keys_t hal_keypad_decode(const struct hal_keypad_scan *scan) {
 	uint8_t gnd = (uint8_t)~column_bits(scan, GND_COLUMN);
 	hal_keypad_keys_t keys = 0;
 
-	for (size_t i = 0; i < FW89_BOARD_KEY_COUNT; i++) {
-		const struct fw89_board_key *k = &fw89_board_keys[i];
-		unsigned int row = row_bit(fw89_board_kp_out[k->out]);
-		uint8_t col_pin = fw89_board_kp_in[k->in];
+	for (size_t i = 0; i < fw89_board()->key_count; i++) {
+		const struct fw89_board_key *k = &fw89_board()->keys[i];
+		unsigned int row = row_bit(fw89_board()->kp_out[k->out]);
+		uint8_t col_pin = fw89_board()->kp_in[k->in];
 		bool pressed;
 
 		if (col_pin == FW89_KP_PIN_GND) {
@@ -68,8 +68,8 @@ hal_keypad_keys_t hal_keypad_decode(const struct hal_keypad_scan *scan) {
 		if (pressed)
 			keys |= HAL_KEYPAD_KEY(k->key);
 	}
-	if (gnd & (1u << row_bit(FW89_BOARD_END_GPIO)))
-		keys |= HAL_KEYPAD_KEY(FW89_BOARD_END_KEY);
+	if (gnd & (1u << row_bit(fw89_board()->end_gpio)))
+		keys |= HAL_KEYPAD_KEY(fw89_board()->end_key);
 	return keys;
 }
 
@@ -92,18 +92,18 @@ static void keypad_irq(int irq, void *arg) {
 }
 
 static bool tables_valid(void) {
-	for (size_t i = 0; i < FW89_BOARD_KP_OUTS; i++) {
-		uint8_t pin = fw89_board_kp_out[i];
+	for (size_t i = 0; i < fw89_board()->kp_outs; i++) {
+		uint8_t pin = fw89_board()->kp_out[i];
 		if (pin != FW89_KP_PIN_NONE && !row_valid(pin))
 			return false;
 	}
-	for (size_t i = 0; i < FW89_BOARD_KP_INS; i++) {
-		uint8_t pin = fw89_board_kp_in[i];
+	for (size_t i = 0; i < fw89_board()->kp_ins; i++) {
+		uint8_t pin = fw89_board()->kp_in[i];
 		unsigned int alt;
 		if (pin != FW89_KP_PIN_NONE && pin != FW89_KP_PIN_GND && pin_column(pin, &alt) != i)
 			return false;
 	}
-	return row_valid(FW89_BOARD_END_GPIO);
+	return row_valid(fw89_board()->end_gpio);
 }
 
 int hal_keypad_init(hal_keypad_handler_t handler, void *arg) {
@@ -112,13 +112,13 @@ int hal_keypad_init(hal_keypad_handler_t handler, void *arg) {
 
 	keypad_handler = handler;
 	keypad_arg = arg;
-	for (size_t i = 0; i < FW89_BOARD_KP_OUTS; i++) {
-		if (fw89_board_kp_out[i] != FW89_KP_PIN_NONE)
-			hal_gpio_config(fw89_board_kp_out[i], ROW_CONFIG);
+	for (size_t i = 0; i < fw89_board()->kp_outs; i++) {
+		if (fw89_board()->kp_out[i] != FW89_KP_PIN_NONE)
+			hal_gpio_config(fw89_board()->kp_out[i], ROW_CONFIG);
 	}
-	hal_gpio_config(FW89_BOARD_END_GPIO, ROW_CONFIG);
-	for (size_t i = 0; i < FW89_BOARD_KP_INS; i++) {
-		uint8_t pin = fw89_board_kp_in[i];
+	hal_gpio_config(fw89_board()->end_gpio, ROW_CONFIG);
+	for (size_t i = 0; i < fw89_board()->kp_ins; i++) {
+		uint8_t pin = fw89_board()->kp_in[i];
 		unsigned int alt;
 		if (pin != FW89_KP_PIN_NONE && pin != FW89_KP_PIN_GND) {
 			pin_column(pin, &alt);
@@ -150,24 +150,24 @@ void hal_keypad_shutdown(void) {
 	hal_irq_disable(VIC_KEYPAD_INT0_IRQ);
 	hal_irq_disable(VIC_KEYPAD_INT3_IRQ);
 	keypad_handler = NULL;
-	for (size_t i = 0; i < FW89_BOARD_KP_INS; i++) {
-		uint8_t pin = fw89_board_kp_in[i];
+	for (size_t i = 0; i < fw89_board()->kp_ins; i++) {
+		uint8_t pin = fw89_board()->kp_in[i];
 		if (pin != FW89_KP_PIN_NONE && pin != FW89_KP_PIN_GND)
 			hal_gpio_config(pin, IDLE_CONFIG);
 	}
-	for (size_t i = 0; i < FW89_BOARD_KP_OUTS; i++) {
-		if (fw89_board_kp_out[i] != FW89_KP_PIN_NONE)
-			hal_gpio_config(fw89_board_kp_out[i], IDLE_CONFIG);
+	for (size_t i = 0; i < fw89_board()->kp_outs; i++) {
+		if (fw89_board()->kp_out[i] != FW89_KP_PIN_NONE)
+			hal_gpio_config(fw89_board()->kp_out[i], IDLE_CONFIG);
 	}
 }
 
 bool hal_keypad_end_held(void) {
 	/* Fact 9: briefly a pulled-up GPIO input, then back to the keypad. */
 	hal_irqstate_t state = hal_irq_save();
-	uint32_t saved = hal_gpio_get_config(FW89_BOARD_END_GPIO);
-	hal_gpio_config(FW89_BOARD_END_GPIO, IDLE_CONFIG);
-	bool high = hal_gpio_read(FW89_BOARD_END_GPIO);
-	hal_gpio_config(FW89_BOARD_END_GPIO, saved);
+	uint32_t saved = hal_gpio_get_config(fw89_board()->end_gpio);
+	hal_gpio_config(fw89_board()->end_gpio, IDLE_CONFIG);
+	bool high = hal_gpio_read(fw89_board()->end_gpio);
+	hal_gpio_config(fw89_board()->end_gpio, saved);
 	hal_irq_restore(state);
 	return !high;
 }

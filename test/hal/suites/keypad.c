@@ -67,10 +67,10 @@ static void test_decode(void) {
 	unsigned int bad = 0;
 
 	tap_ok(hal_keypad_decode(&idle) == 0, "decode: an idle scan has no keys");
-	for (unsigned int i = 0; i < FW89_BOARD_KEY_COUNT; i++) {
-		const struct fw89_board_key *k = &fw89_board_keys[i];
+	for (unsigned int i = 0; i < fw89_board()->key_count; i++) {
+		const struct fw89_board_key *k = &fw89_board()->keys[i];
 		struct hal_keypad_scan s = scan_with(
-		        fw89_board_kp_out[k->out] - GPIO_KP_IN0, column_of(fw89_board_kp_in[k->in]));
+		        fw89_board()->kp_out[k->out] - GPIO_KP_IN0, column_of(fw89_board()->kp_in[k->in]));
 		if (hal_keypad_decode(&s) != HAL_KEYPAD_KEY(k->key)) {
 			tap_diag("key %u at [%u,%u] decodes as %08lx", k->key, k->out, k->in,
 			        (unsigned long)hal_keypad_decode(&s));
@@ -79,8 +79,8 @@ static void test_decode(void) {
 	}
 	tap_eq_u32("decode: each key of the board's table alone", 0, bad);
 
-	struct hal_keypad_scan end = scan_with(FW89_BOARD_END_GPIO, GND);
-	tap_ok(hal_keypad_decode(&end) == HAL_KEYPAD_KEY(FW89_BOARD_END_KEY),
+	struct hal_keypad_scan end = scan_with(fw89_board()->end_gpio, GND);
+	tap_ok(hal_keypad_decode(&end) == HAL_KEYPAD_KEY(fw89_board()->end_key),
 	        "decode: END alone, not the matrix keys on its input");
 
 	struct hal_keypad_scan two = scan_with(1, 0);
@@ -115,19 +115,19 @@ HALTEST_SUITE(keypad) {
 	hal_msleep(100);
 	struct hal_keypad_scan now;
 	hal_keypad_read(&now);
-	bool end_scan = hal_keypad_decode(&now) & HAL_KEYPAD_KEY(FW89_BOARD_END_KEY);
+	bool end_scan = hal_keypad_decode(&now) & HAL_KEYPAD_KEY(fw89_board()->end_key);
 	bool end_pin = hal_keypad_end_held();
 	tap_diag("END is %s", end_pin ? "held (startup scenario)" : "released");
 	tap_ok(end_scan == end_pin, "END level read from KP_IN0 agrees with the scan");
 	tap_eq_u32("reading END restores KP_IN0", 0xA001, GPIO_PIN(GPIO_KP_IN0) & ~GPIO_DATA);
 
 	hal_keypad_keys_t side = 0;
-	for (unsigned int i = 0; i < FW89_BOARD_KEY_COUNT; i++) {
-		const struct fw89_board_key *k = &fw89_board_keys[i];
-		if (fw89_board_kp_in[k->in] == FW89_KP_PIN_GND && fw89_board_kp_out[k->out] == ROW)
+	for (unsigned int i = 0; i < fw89_board()->key_count; i++) {
+		const struct fw89_board_key *k = &fw89_board()->keys[i];
+		if (fw89_board()->kp_in[k->in] == FW89_KP_PIN_GND && fw89_board()->kp_out[k->out] == ROW)
 			side = HAL_KEYPAD_KEY(k->key);
 	}
-	const hal_keypad_keys_t mask = ~HAL_KEYPAD_KEY(FW89_BOARD_END_KEY);
+	const hal_keypad_keys_t mask = ~HAL_KEYPAD_KEY(fw89_board()->end_key);
 
 	calls = 0;
 	uint32_t t0 = hal_stm_us();

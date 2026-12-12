@@ -590,7 +590,7 @@ class PmicAllowList(unittest.TestCase):
                         f'-I{ROOT / "hal/include"}', f'-I{ROOT / "hal/regs"}',
                         f'-I{ROOT / "third_party/bsp/lib/gen"}', main,
                         ROOT / 'hal/src/pmic/pmic_allow.c', ROOT / 'hal/src/pmic/pmic_type.c',
-                        '-o', exe], check=True)
+                        out / 'gen/board.c', '-o', exe], check=True)
         text = subprocess.run([exe], check=True, capture_output=True, text=True).stdout
         return [tuple(map(int, line.split())) for line in text.splitlines()]
 

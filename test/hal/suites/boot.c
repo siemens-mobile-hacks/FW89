@@ -45,11 +45,11 @@ static const struct reg ebu_regs[] = {
         REG(EBU_SDRMOD(0), 0x00000033),
         REG(EBU_BUSCON(0), 0xA2520E00),
         REG(EBU_ADDRSEL(3), 0xC0000041),
-#if defined(FW89_BOARD_EL71)
+#if FW89_IMAGE_HAS_EL71
         REG(EBU_BFCON, 0x00004D03),
         REG(EBU_ADDRSEL(0), 0xA0000011),
         REG(EBU_BUSAP(0), 0x8CE11222),
-#elif defined(FW89_BOARD_S75)
+#elif FW89_IMAGE_HAS_S75
         REG(EBU_BFCON, 0x00004F43),
         REG(EBU_ADDRSEL(0), 0xA0000021),
         REG(EBU_BUSAP(0), 0x89221222),
@@ -116,6 +116,6 @@ HALTEST_SUITE(boot) {
 	check_regs(clock_regs, sizeof(clock_regs) / sizeof(clock_regs[0]));
 	check_regs(ebu_regs, sizeof(ebu_regs) / sizeof(ebu_regs[0]));
 
-	tap_eq_u32("hal_boot_hwid is the board's hardware ID", FW89_BOARD_HARDWARE_ID, hal_boot_hwid());
+	tap_eq_u32("hal_boot_hwid is the board's hardware ID", fw89_board()->hardware_id, hal_boot_hwid());
 	tap_ok(sdram_address_lines(), "SDRAM: 24 address lines, no aliasing");
 }

@@ -38,11 +38,7 @@
  * CC_ERROR, ERROR: errors of the command just answered. */
 #define R1_ERRORS 0xE5380000u
 
-#if FW89_BOARD_HAS_CARD
-#define KEEP_VCC (FW89_BOARD_CARD_CD_NEEDS_POWER != 0)
-#else
-#define KEEP_VCC false
-#endif
+#define KEEP_VCC (fw89_board()->has_card && fw89_board()->card_cd_needs_power)
 
 static hal_mutex_t lock;
 static hal_sem_t cd_sem;
@@ -61,7 +57,7 @@ static void cd_isr(void *arg) {
 int sd_init(void) {
 	if (initialized)
 		return 0;
-	if (!FW89_BOARD_HAS_CARD)
+	if (!fw89_board()->has_card)
 		return -ENODEV; /* no slot (the S68): every probe finds no card */
 	int ret = hal_mmci_init();
 	if (ret < 0)
@@ -395,11 +391,11 @@ void sd_get_stats(struct sd_stats *out) {
 }
 
 bool sd_cd_level(void) {
-	return FW89_BOARD_HAS_CARD && hal_mmci_cd_level();
+	return fw89_board()->has_card && hal_mmci_cd_level();
 }
 
 bool sd_wait_event(int timeout_ms) {
-	if (!FW89_BOARD_HAS_CARD) {
+	if (!fw89_board()->has_card) {
 		if (timeout_ms >= 0) {
 			hal_msleep((uint32_t)timeout_ms);
 			return false;

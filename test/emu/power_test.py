@@ -156,9 +156,11 @@ class Phone:
 
 def battery_mv(out, board):
     """The emulated battery voltage: the bsp's value of the battery input, from boardgen."""
-    h = (out / 'gen/board.h').read_text()
-    channel = int(re.search(r'#define FW89_BOARD_ADC_BATTERY\s+(\d+)', h).group(1))
     c = (out / 'gen/board.c').read_text()
+    c = c[c.index(f'\t\t.name = "{board}",'):]
+    channel = int(re.search(r'\.adc_battery = (\d+)', c).group(1))
+    c = (out / 'gen/board.c').read_text()
+    c = c[c.index(f'struct fw89_board_adc {board}_adc[]'):]
     m = re.search(r'\{%d, FW89_ADC_DIVIDER, (\d+), (\d+), (\d+)\}' % channel, c)
     return int(m.group(3))
 

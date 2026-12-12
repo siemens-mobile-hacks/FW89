@@ -21,19 +21,15 @@ static struct l1_agc_cal cal;
 static uint16_t gain[HAL_RF_CHANNELS];
 static int load_result = 1; /* 1: not loaded yet */
 
-#ifdef FW89_BOARD_S68
-#define AGC_ON 0
-#else
-#define AGC_ON 1
-#endif
+#define AGC_ON (!fw89_board_is(FW89_PHONE_S68))
 
 static uint8_t agc_copy[L1_AGC_BLOCKS][EELITE_INLINE_MAX]; /* small blocks the index holds itself */
 
 void l1_find_blocks(const uint16_t *ids, unsigned int n, struct l1_agc_src *src,
                     uint8_t (*copy)[EELITE_INLINE_MAX]) {
 	memset(src, 0, sizeof(*src) * n);
-	for (size_t i = 0; i < FW89_FLASH_REGION_COUNT; i++) {
-		const struct fw89_board_region *r = &fw89_board_regions[i];
+	for (size_t i = 0; i < fw89_board()->region_count; i++) {
+		const struct fw89_board_region *r = &fw89_board()->regions[i];
 
 		if (strcmp(r->name, "EELITE") != 0)
 			continue;

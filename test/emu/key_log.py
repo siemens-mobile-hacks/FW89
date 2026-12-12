@@ -78,9 +78,10 @@ def wait_release(log, key, count, timeout=10):
     return False
 
 
-def board_keys(out):
+def board_keys(out, board):
+    """The board's key table in its descriptor's tables (tools/boardgen/emit.py)."""
     text = (out / 'gen/board.c').read_text()
-    table = text[text.index('fw89_board_keys['):]
+    table = text[text.index(f'struct fw89_board_key {board}_keys[]'):]
     table = table[:table.index('};')]
     return re.findall(r'\{FW89_KEY_(\w+),', table)
 
@@ -176,7 +177,7 @@ def check(a, base):
     flash = out / 'flash-test-keylog.bin'
     run([FW89IMG, 'build-flash', '--flashmap', flashmap, '--base', base,
          '--image', out / f'fw89-{board}.img', '--out', flash])
-    keys = board_keys(out)
+    keys = board_keys(out, board)
     missing = [k for k in keys if k not in QEMU_KEYS]
     if missing:
         return [f'no QEMU key for {missing}']

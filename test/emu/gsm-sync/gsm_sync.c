@@ -85,7 +85,7 @@ static const struct ev W_RF_INIT[] = {
         {SET, 3, 0x0960, RF(4)},
         {SET, 3, 0x09C4, RF(5)},
         {SET, 3, 0x0A28, RF(6)},
-#ifdef FW89_BOARD_S68
+#if FW89_IMAGE_HAS_S68
         {SET, 3, 0x0A8C, RF(7)}, /* the S68's eighth init telegram (board-s68.md fact 74) */
 #endif
         {SET, 31, 0x7FF8, TOUT(0)},

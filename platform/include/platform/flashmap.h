@@ -7,7 +7,7 @@
  * (D43) is reserved for installed apps: v1 leaves it erased and never writes it.
  *
  * Offsets are relative to the start of the data region. A data block is the board's erase block
- * (FW89_FLASH_BLOCK); where the chip has smaller parameter blocks inside one data block (S75),
+ * (fw89_board()->flash_block); where the chip has smaller parameter blocks inside one data block (S75),
  * an erase erases all of them.
  */
 #pragma once

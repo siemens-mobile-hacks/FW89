@@ -78,10 +78,9 @@ static void slider_changed(unsigned int line, void *arg) {
 }
 
 static void slider_init(void) {
-#if FW89_BOARD_HAS_SLIDER
-	slider_count = FW89_BOARD_SLIDER_GPIOS;
+	slider_count = fw89_board()->slider_gpios;
 	for (unsigned int i = 0; i < slider_count; i++) {
-		unsigned int pin = fw89_board_slider_gpio[i];
+		unsigned int pin = fw89_board()->slider_gpio[i];
 		unsigned int alt = 0;
 		slider_lines[i] = hal_gpio_exti_line(pin, &alt);
 		if (slider_lines[i] < 0) {
@@ -95,7 +94,6 @@ static void slider_init(void) {
 			slider_lines[i] = -1;
 		}
 	}
-#endif
 }
 
 int input_init(const struct input_timing *timing) {
@@ -175,16 +173,11 @@ bool input_wait(struct input_event *ev, uint32_t timeout_ms) {
 }
 
 unsigned int input_slider_count(void) {
-	return FW89_BOARD_SLIDER_GPIOS;
+	return fw89_board()->slider_gpios;
 }
 
 unsigned int input_slider_pin(unsigned int n) {
-#if FW89_BOARD_HAS_SLIDER
-	if (n < FW89_BOARD_SLIDER_GPIOS)
-		return fw89_board_slider_gpio[n];
-#endif
-	(void)n;
-	return 0;
+	return n < fw89_board()->slider_gpios ? fw89_board()->slider_gpio[n] : 0;
 }
 
 uint8_t input_slider_levels(void) {
