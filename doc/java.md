@@ -926,7 +926,8 @@ arguments of the trigonometric functions) with the compiler and with `/data/java
 of the 40 passes must give the first pass's results (the later ones run compiled), and every
 value must be the host JDK 8's bit for bit (1235 values, 83 strings), except sine, cosine and
 tangent, which may be one unit in the last place off, as Java allows: phoneME's tangent kernel
-is fdlibm's before its 2004 fix, and five of the test's tangents are one ulp from `StrictMath`.
+is fdlibm's before its 2004 fix, and five of the test's tangents are one ulp from `StrictMath`
+(the owner, 2026-12-12: left as it is, within what Java allows).
 CLDC's parser refuses "NaN" and "Infinity", which the JDK's takes; the test leaves them out.
 
 ## Building and running

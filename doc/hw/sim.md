@@ -163,4 +163,5 @@ now 09 00 10`. A `fw89 sim atr` right after tells whether those registers gate t
   with `/data` writes would show whether the owner's EL71 still meets a lost byte (the
   `recoveries` count; the failure lines name it if both resets fail).
 - Whether the stock's TXSPC 2 after the PPS ([gsm-l1-calibration.md](gsm-l1-calibration.md)
-  fact 14: 138 µs per byte) has to do with this window. FW89 keeps TXSPC 0.
+  fact 14: 138 µs per byte) has to do with this window. FW89 keeps TXSPC 0. *The owner,
+  2026-12-12: follow the stock (TXSPC 2 after the PPS).*

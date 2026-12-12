@@ -1290,6 +1290,15 @@ it must read GPIO3's pin function back again.
   measurement comes before the next DSP decoder (MP3 synthesis, proposed as T5.1e).
 - dspasm refuses r6/r7 as address registers; decoded PCM returns to the ARM.
 
+*Amended 2026-12-12 (accepted by the owner the same day):* the packet channel writes FLAC's
+shared staging words, so layer 1 claims them (`dsp_staging_claim()`) from before it writes them
+until the DSP has taken them, and FLAC leaves those frames to dr_flac
+([hw/dsp-memory-map.md](hw/dsp-memory-map.md) fact 28). Slices are now **64 samples**, not 128:
+back-to-back 128-sample commands at a track's start made the stock player replay half of its
+1 ms output ring (23 replays in 24 plays; 0 in 96 with 64). The DSP path takes about 40 % more
+time for the same audio; 32 kHz stereo still decodes about 8x faster than real time
+([audiod-decoders.md](audiod-decoders.md), [hw/dsp-boot.md](hw/dsp-boot.md) fact 16).
+
 ## D56. Parallel check.sh (T0.5)
 
 *Coordinator, 2026-12-07, from T0.5's report:*
@@ -2271,6 +2280,9 @@ again".
   five sizes among it), S75 6,179,472 to 6,190,640 (+10.9 KB), S68 6,164,056 to 6,175,224
   (+10.9 KB). Static RAM unchanged.
 
+*Owner, 2026-12-12:* round 2's choices confirmed: full screen on `9` (Centre zooms), up to
+640 KB of fitted neighbours kept, animations limited to 4 MP.
+
 ## D77. Video: FFmpeg whole, the sound through audiod
 
 *Owner, 2026-12-11: "A: FFmpeg whole"*, after the survey
@@ -2413,6 +2425,9 @@ the screen wrong way. the flv file crashed the phone".* Details: [video.md](vide
 - **Cost:** about 2.5 KB of flash (the HEVC SPS reader, the scaler's loop), no static RAM;
   2 MB less heap for every open FLV.
 
+*Owner, 2026-12-12:* the 1.5 MB reserve stays. HEVC after another video is to be fixed at its
+cause: the GPRS allocations left between the large free blocks while a video plays.
+
 ## D78. Java drawing and PNG decoding are native, the Java loops their reference
 
 *Java speed task, 2026-12-11*, after the owner's S75 scored 999 on JBenchmark with FW89 and 2500
@@ -2507,7 +2522,7 @@ anywhere in free memory, and Jazelle kept as a probe until the phone's results a
 ## D81. M3G: FW89's own, the scene in Java, vertices and pixels in C
 
 *M3G task, 2026-12-11*, after the assessment in [java.md](java.md) "M3G" and the owner's go
-ahead; proposed, for the owner to confirm.
+ahead; confirmed by the owner on 2026-12-12.
 
 - **Decision: FW89 writes its own M3G 1.1 (MIT) from the JSR-184 specification**, the
   rasteriser included. No permissive M3G exists; TinyGL and PortableGL would have brought an
@@ -2532,6 +2547,9 @@ ahead; proposed, for the owner to confirm.
 - **Not taken:** mipmaps (`getProperties` says none; `FILTER_BASE_LEVEL` and the levels'
   filters fall back to the base level), antialiasing and dithering (hints ignored, as the
   specification allows), a second rasteriser for 16-bit targets.
+
+*Owner, 2026-12-12:* confirmed. The licences of the alternatives are in
+[java.md](java.md) "M3G", "Licences".
 
 ## D82. Java: a Jazelle DBX back end for the interpreter, off until the phone has run it
 
@@ -2574,8 +2592,8 @@ ahead; proposed, for the owner to confirm.
 ## D83. Flash images run the hot code from SDRAM; every build checks for stack overflows
 
 *Flash-boot speed and stack guard task, 2026-12-12*, after D77, D80 and D82; the measurements are in
-[video.md](video.md) "Speed" and [java.md](java.md) "Speed". **Proposed, awaiting the owner:**
-it gives up about 1.1 MB of a flash boot's heap, which the architecture's memory map kept.
+[video.md](video.md) "Speed" and [java.md](java.md) "Speed". **Accepted by the owner on 2026-12-12**
+("keep it for now"): it gives up about 1.1 MB of a flash boot's heap, which the architecture's memory map kept.
 
 - **Decision: a flash image copies its hot code to SDRAM at boot.** `ld.script`'s
   `.sdram_text` (run address 0xA8000000, load address in flash; RAM-boot images keep
@@ -2611,4 +2629,8 @@ it gives up about 1.1 MB of a flash boot's heap, which the architecture's memory
   second-level table), stacks aligned to 4 KiB (up to 4-8 KiB lost a thread) and a NuttX
   allocator patch. A large local array that skips the margin without writing it is still
   missed.
+
+*Owner, 2026-12-12:* kept for now; release builds keep the 64-byte stack check. For the future
+the owner wants a scheme that swaps hot code in and out of SDRAM considered (the per-subsystem
+overlays under "Not taken" above), so a flash boot need not give up the whole 1 MB at once.
 
