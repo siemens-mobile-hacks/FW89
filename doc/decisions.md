@@ -2195,3 +2195,43 @@ VP8, and AMR-NB, AAC, MP3 and PCM/ADPCM sound. Details: [video.md](video.md).
   reduced size can count a little more than before, which had left out their full-size
   tables; all of them open on both phones.
 - FFmpeg is unchanged: the estimate reads its state, no patch.
+
+*Amended 2026-12-11 (owner, round 2 from the owner's own files): "full FFmpeg", sound decoded in
+the player for what audiod can't, "never get stuck", the CPU at 208 MHz while playing, and a
+full screen with nothing over the picture.* Details: [video.md](video.md).
+- **More of FFmpeg, integer decoders only:** HEVC (8-bit, patch 0005, `-O2`), MPEG-1/2,
+  Theora; the TS, MPEG-PS and Ogg demuxers; `aac_fixed` (AAC with more than two channels),
+  `ac3_fixed`, FLAC and more PCM. Opus through libopus's fixed-point decoder
+  (`third_party/codecs/opus`, BSD-3-Clause) and Vorbis through audiod's Tremor, because
+  FFmpeg's Opus, Vorbis and AAC decoders are floating point: 218, 105 and 113 M instructions
+  per second of stereo sound under qemu-arm against 25 (libopus), 15 (`aac_fixed`) and FLAC's
+  13, with about 140 M a second left on the phone. All LGPL-2.1-or-later or more permissive;
+  nothing GPL. Not MP2 (230 KB of tables for MPEG-1 and DVB files). Patch 0006 limits FFmpeg's
+  transforms to 8192 points, int32 (1.2 MB of static RAM otherwise); `--enable-hardcoded-tables`
+  puts AAC's tables in flash. Cost: **780 KB of flash, 114 KB of static RAM**; the EL71's image
+  at 50.4 % of its firmware region (45.4 % before), the S75's at 40.9 % (35.9 %).
+- **Sound in the player** (`services/video/src/pcm.c`): what audiod's decoders don't take is
+  decoded by the engine and fed to audiod as PCM, more than two channels mixed to stereo
+  (centre and surround at -3 dB, no LFE). AAC in mono and stereo, MP3 and AMR still go to
+  audiod as before. A sound with no decoder plays silent on the system clock, with a toast
+  *No sound: <codec>*.
+- **Never stuck:** the player takes playable stereo over 5.1 and ignores cover pictures and
+  further video streams; video it can't decode (10-bit HEVC included) is refused at once. Under
+  load it skips non-reference frames first, then the loop filter, key frames only when they
+  come at least every 2 s, jumps to a due key frame 300 ms behind, shows frames up to 120 ms
+  late, and shows something at least every second with long GOPs. The file is read through
+  four 32 KB windows: an MP4 without interleaving made libavformat read 2.4 MB a second.
+- **CPU:** `CPU_CLIENT_VIDEO` holds the idle waits at 208 MHz while a video plays, within the
+  user's cap (D70). The earlier "not done" is done.
+- **Full screen** (`#`): the picture alone; the time and progress bar only while scrubbing and
+  for 2 s after a seek, scrub, play or pause.
+- **SDK 0.26:** `decoded` in `fw89_video_stats`; the names and probe take TS, MPEG-PS and Ogg
+  Theora.
+- **Measured** (emulator, `--icount shift=3`, 8 ns an instruction, near the phone's 208 MHz at
+  1.5 cycles each; relative gains, not the phone's speed), 20 s of each of the owner's files: the 3GP stuck at
+  0:00 plays every frame; the Opus MKV, which never opened, shows 11-14 frames a second; the
+  5.1 + stereo MKV 13-18 with its stereo sound (silent before); the FLAC MKV and the FLV,
+  H.264 High at 30 frames/s with 10 s between key frames, 3-4 (0.7-1.2 before), with sound;
+  the HEVC MP4 (refused before) and the 640 x 480 MPEG-4 MOV (3 frames in 16 s before) 1.5-2,
+  in real time with sound; the 1080p MKV is refused at once. The table is in video.md,
+  "Speed".

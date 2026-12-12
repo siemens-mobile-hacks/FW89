@@ -55,7 +55,8 @@ and nothing in them knows the difference.
 
 - **The stream** is framed as the files audiod's decoders already read: ADTS for AAC, MPEG audio
   frames for MP3, `#!AMR\n` or `#!AMR-WB\n` storage frames, and a WAV header and s16 PCM for
-  PCM and ADPCM (the player decodes those itself). `dec_open_known` opens the decoder by the
+  everything the player decodes itself (PCM, ADPCM, and since round 2 Opus, Vorbis, FLAC,
+  multichannel AAC and AC-3, mixed to stereo). `dec_open_known` opens the decoder by the
   feed's format without probing.
 - **The ring** (`src/feed.c`) is filled ahead by the writer; the decoder thread's reads block when
   it is empty. 16 KiB stay behind the furthest read (`AUDIOD_FEED_BACK`) for the decoders'

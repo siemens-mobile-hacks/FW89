@@ -1,6 +1,6 @@
 # Video
 
-The video player (D77): `apps/video` on the SDK's `fw89/video.h` (0.22), which wraps
+The video player (D77): `apps/video` on the SDK's `fw89/video.h` (0.22; 0.26 for round 2), which wraps
 `services/video`'s engine on FFmpeg 9.1 (`third_party/ffmpeg`). Files opens videos in it; the
 screens are in [ui/README.md](ui/README.md), "Video". The survey that chose FFmpeg is
 [spikes/S-video-decoders.md](spikes/S-video-decoders.md).
@@ -9,13 +9,19 @@ screens are in [ui/README.md](ui/README.md), "Video". The survey that chose FFmp
 
 | | |
 |---|---|
-| Files | 3GP and 3G2, MP4, M4V, MOV, AVI, FLV and F4V, MKV, WebM: by the extension or, without one, by the first bytes (an MP4 with only sound, such as M4A, stays Music's) |
-| Picture | H.264 (Baseline, Main and High, 8-bit), MPEG-4 Part 2 (Xvid, DivX 4-6, with B-frames, quarter-pel and GMC), H.263 and H.263+, Sorenson (FLV), DivX 3 and MS-MPEG-4 v1/v2, MJPEG, VP8, VP6 (FLV) |
-| Sound | AAC (LC, HE, HE v2), MP3, AMR-NB and AMR-WB through audiod's decoders; PCM (8, 16 and 24-bit, A-law, µ-law) and ADPCM (IMA, MS, QuickTime, Flash) decoded by the player. Other sound (Vorbis, Opus, AC-3) is left out: the picture plays alone, and Info says so |
+| Files | 3GP and 3G2, MP4, M4V, MOV, AVI, FLV and F4V, MKV, WebM, TS (M2TS, MTS), MPG and VOB (MPEG program streams), OGV (Ogg with Theora): by the extension or, without one, by the first bytes (an MP4 with only sound, such as M4A, and Ogg sound stay Music's) |
+| Picture | H.264 (Baseline, Main and High, 8-bit), H.265/HEVC (Main, 8-bit), MPEG-4 Part 2 (Xvid, DivX 4-6, with B-frames, quarter-pel and GMC), H.263 and H.263+, Sorenson (FLV), DivX 3 and MS-MPEG-4 v1/v2, MJPEG, VP8, VP6 (FLV), MPEG-1 and MPEG-2, Theora |
+| Sound | AAC (LC, HE, HE v2) in mono and stereo, MP3, AMR-NB and AMR-WB through audiod's decoders; decoded by the player and fed to audiod as PCM: Opus (libopus), Vorbis (Tremor), FLAC, AAC with more than two channels, AC-3, PCM (8 to 32-bit, float, A-law, µ-law, DVD and Blu-ray) and ADPCM (IMA, MS, QuickTime, Flash). More than two channels are mixed to stereo |
 
-Not played: 10-bit H.264 (no phone or camera video uses it; refused as damaged), H.265, VP9,
-AV1, MPEG-1/2 (not asked for; each would be about 100-250 KB more). A file whose picture is too
-large for the memory is refused before anything is allocated: *Video too large*.
+Not played: 10-bit H.264 and HEVC (refused at once: *This video's format isn't supported*), VP9,
+AV1, WMV. Sound without a decoder here (MP2, E-AC-3, DTS, TrueHD, WMA, ALAC) is left out: the
+picture plays alone on the system clock, a toast says *No sound: MP2* (the codec), and Info
+says so. A file whose picture is too large for the memory is refused before anything is
+allocated: *Video too large*.
+
+**Tracks:** the player takes the first video stream with a decoder (not a cover picture or
+another attached image; other video streams are ignored), and the sound it can play, preferring
+stereo or mono to more channels, then the file's default track.
 
 ## How it works
 
@@ -24,26 +30,47 @@ large for the memory is refused before anything is allocated: *Video too large*.
   20 ms timer copies the newest picture into its image element (`fw89_video_frame`).
 - **The sound goes through audiod as a feed** ([audiod.md](audiod.md), "Feeds"): the engine
   writes the sound packets into a ring, framed as the files audiod already plays (ADTS, MP3
-  frames, AMR storage frames, or WAV for PCM and ADPCM decoded by the engine), and audiod plays
-  it as its current track. Volume, EQ, routing, the headset and calls are audiod's as for music;
-  the file is read once.
+  frames, AMR storage frames, or WAV for the PCM the engine decodes), and audiod plays it as its
+  current track. Volume, EQ, routing, the headset and calls are audiod's as for music; the file
+  is read once.
+- **The engine's own sound decoders** (`services/video/src/pcm.c`) are integer ones, as the
+  ARM926 has no FPU: Opus through libopus's fixed-point decoder (`third_party/codecs/opus`),
+  Vorbis through Tremor (audiod's), FLAC, multichannel AAC (`aac_fixed`) and AC-3
+  (`ac3_fixed`) through FFmpeg. FFmpeg's own Opus and Vorbis decoders are floating point and
+  cost 7 to 9 times more (table below). More than two channels are mixed to stereo: front at
+  full level, centre and surround at -3 dB, LFE left out, scaled so nothing clips.
+- **Reading:** the file is read through four 32 KB windows; libavformat's reads are served
+  from them. An MP4 written without interleaving (its sound after all of its picture) is read
+  in two places at once, and before each switch read a whole buffer again (11.9 MB in 5 s
+  for the owner's 3GP, which sat at 0:00).
 - **The sound is the clock:** the engine asks audiod for the position every 200 ms and smooths
   it between replies. A picture is shown when its time comes; one more than 40 ms late is
   dropped. Without sound (none, or a codec not played) the system clock runs instead.
 - **When decoding can't keep up**, frames are dropped and the sound plays on whole. The later
-  the picture, the more the decoder skips: the loop filter past 80 ms, the frames nothing refers
-  to past 250 ms, everything but key frames past a second. After 500 ms without a picture one
-  is shown anyway if it is at most 250 ms late, so a short slow stretch doesn't freeze the
-  screen. A video far too heavy becomes a slide show: in the emulator a 480 x 360 H.264 clip at
-  30 frames/s showed a picture every second or two, its sound whole and in time.
+  the picture, the more the decoder skips: the frames nothing refers to past 40 ms, the loop
+  filter as well past 150 ms, and everything but key frames past a second when key frames come
+  at least every 2 s; it skips less again after 12 frames on time. 300 ms behind, the decoder
+  jumps to the newest key frame in the read-ahead that is due, dropping what comes before it.
+  A frame up to 120 ms late is still shown; a later one is dropped without its colour
+  conversion, except that one at most 250 ms late is shown after 500 ms without a picture, and
+  with key frames rarer than every 2 s (H.264 from cameras and YouTube: one in 5-10 s) the next
+  one however late after 250 ms without one: nothing can catch up before the next key frame,
+  and a moving picture behind the sound beats a still one. Before, a decoder a little too slow showed one
+  picture in 500 ms, and a long-GOP H.264 video whose decoder fell behind showed nothing for
+  seconds. A video far too heavy becomes a slide show: in the emulator a 480 x 360 H.264 clip
+  at 30 frames/s shows a picture every second or so, its sound whole and in time.
+- **The CPU:** while a video plays the engine holds `CPU_CLIENT_VIDEO` at 208 MHz (D70): the
+  idle thread waits at the running clock, so a frame's decode starts without a switch up. It
+  never lifts the clock above the user's cap (Settings, Processor).
 - **Larger than the screen:** a picture whose long side is at least twice the screen's is
   decoded at half size (a quarter at four times) where the codec allows it (MPEG-4, H.263,
   MJPEG; not H.264 or VP8). Info says *shown at half size or less*.
 - **The scaler** fits the picture into the view with its aspect (pixel aspect included),
   nearest-neighbour from the centre of each pixel, BT.601 to RGB565; turned a quarter clockwise
   for landscape. `#` (or Options, Rotate) turns landscape full screen on and off; `0`, which did
-  this before, no longer does (the owner's choice, 2026-12-11). The other keys are in
-  [ui/README.md](ui/README.md), "Video".
+  this before, no longer does (the owner's choice, 2026-12-11). In full screen the picture is
+  alone: the time and progress bar appear only while scrubbing and for 2 s after a seek, a
+  scrub, play or pause. The other keys are in [ui/README.md](ui/README.md), "Video".
 - **Memory:** before opening the decoder, the engine estimates what it will need from the
   stream (below, "Memory"), allocates that and 1.5 MB more, in the pieces they will be
   allocated in, then frees it all; if that fails: *Video too large*. Pictures over
@@ -140,55 +167,118 @@ MJPEG decoded at a reduced size can count more than before (1280 x 720 MPEG-4: 4
 the earlier estimate left out their tables at the full size, which the decoder holds (1.9 MB
 measured against 0.5 MB estimated).
 
-## Speed limits (estimates)
+## Speed
 
-From the survey's instruction counts on the ARM926 at 208 MHz, of which about 130-150 MHz is
-left for the picture after the sound, the scaler, the display and the system:
+**Instruction counts** (qemu-arm, `-Os` FFmpeg as built, ARM926 code; M instructions per
+second of media; the phone has about 140 M a second: 208 MHz at about 1.5 cycles an
+instruction, less the system's share):
 
-| Video | EL71 (240 x 320) | S75 (132 x 176) |
-|---|---|---|
-| 176 x 144 (3GP from phones), any codec, 15 frames/s | smooth | smooth |
-| 320 x 240, MPEG-4 / Xvid / DivX, H.263, 25 frames/s | smooth (busy scenes with B-frames: about 20) | smooth |
-| 320 x 240, H.264 Baseline or VP8, 25 frames/s | smooth when calm; busy scenes drop frames | the same |
-| 320 x 240, H.264 Main or High | about 15-20 frames/s | the same |
-| 320 x 240, MJPEG | about 15 frames/s | about 25 (decoded at half size) |
-| 480 x 360 and 640 x 480, MPEG-4 | 15-25 frames/s at half size (640 x 480) | 15-25 (half or quarter size) |
-| 480 x 360 and up, H.264 or VP8 | plays with many frames dropped, the sound whole | the same |
+| Stream | Full | Skipping non-reference frames | and the loop filter |
+|---|---:|---:|---:|
+| H.264 High 320 x 240, 25 frames/s (owner's MVI, busy) | 175 | 105 | 85 |
+| H.264 High 320 x 240, 30 frames/s (owner's FLV) | 133 | 111 | |
+| H.264 High 320 x 240, 25 frames/s (Moscow, Aloe Vera) | 86-123 | | |
+| HEVC 320 x 240, 59 frames/s (owner's MP4) | 568 (452 at `-O2`, as built) | 349 | 307 (239 at `-O2`) |
+| MPEG-4 SP 640 x 480, 30 frames/s, 4 Mbit/s (owner's MOV) | 264 | | at half size: 172 |
+| Sound: libopus stereo 48 kHz (music) / 5.1 | 25 / 68 | | |
+| Sound: FLAC / `aac_fixed` stereo / 5.1 / AC-3 5.1 to stereo | 13 / 15 / 42 / 26 | | |
+| Sound, not used: FFmpeg's float Opus / Vorbis / AAC | 218 / 105 / 113 | | |
 
-In plain words: phone videos (3GP) and QVGA Xvid/DivX play smoothly on both phones; QVGA H.264
-plays, dropping frames on busy scenes; anything larger plays with the sound whole and the
-picture jumping. The S75's smaller screen doesn't make H.264 faster (FFmpeg's H.264 decoder has
-no reduced-size decoding), only MPEG-4 and MJPEG.
+`-O2` for the whole of FFmpeg saves 3 % on H.264 and MPEG-4 for 455 KB; only HEVC, where it
+saves 20 %, is built so.
+
+**In the emulator** with `--icount shift=3,sleep=off` (one instruction every 8 ns, 125 M a
+second, close to the phone's budget; the emulator's timing is not the phone's, so compare the
+before and after rather than the absolute numbers), `test/emu/video_test.py --files`, 20 s of
+each of the owner's files:
+
+| Owner's file | Before (EL71, main's image) | After, EL71 | After, S75 |
+|---|---|---|---|
+| 3GP, MPEG-4 SP 176 x 144 6 frames/s + AMR-NB, not interleaved | stuck at 0:00, nothing shown | every frame (6.0/s), sound | every frame (6.0/s), sound |
+| MKV, H.264 320 x 240 + Opus (Aloe Vera) | the player didn't answer for 15 s | 11.0 shown/s of 17.3 decoded, sound | 14.1 of 17.3, sound |
+| MKV, H.264 320 x 240, 5.1 + stereo AAC, second H.264 (Moscow) | 14.6 shown/s, silent | 12.9 of 14.7, sound (the stereo track) | 18.3 of 18.4, sound |
+| MKV, H.264 High 320 x 240 + FLAC (MVI) | 0.7 shown/s, silent | 3.3 of 11.1, sound | 3.3 of 11.9, sound |
+| FLV, H.264 High 320 x 240 30 frames/s + AAC | 1.2 shown/s, sound | 3.4 of 15.5, sound | 4.4 of 16.6, sound |
+| MP4, HEVC 320 x 240 59 frames/s + AAC | refused, no decoder | 2.0 of 5.7, sound | 2.0 of 5.4, sound |
+| MOV, MPEG-4 640 x 480 30 frames/s 4 Mbit/s + µ-law | 3 frames, the position 3.5 s in 16 s | 1.5 of 4.8, sound, in real time | 1.9 of 5.3, sound, in real time |
+| MKV, H.264 1920 x 1080 (MVI) | refused at once, *Video too large* | the same | the same |
+
+"Decoded" is the frames shown plus those decoded too late to show; the other dropped frames were
+skipped undecoded. Pictures appear 1-3 s after the open.
+
+**What to expect** on the phone, both boards (the S75's smaller screen helps only MPEG-4, H.263
+and MJPEG, which decode at a reduced size):
+
+| Video | Plays |
+|---|---|
+| 176 x 144 phone video (3GP: MPEG-4, H.263; AMR or AAC) | every frame |
+| 320 x 240 MPEG-4 / Xvid / DivX, H.263, 25 frames/s | smooth (busy scenes with B-frames: about 20) |
+| 320 x 240 H.264 Baseline or Main, calm (films, concerts) | 12-20 frames/s, the sound whole |
+| 320 x 240 H.264 High, busy or 30 frames/s with 10 s between key frames (camera, YouTube re-encodes) | a few frames a second, behind the sound until the next key frame; the sound whole |
+| 320 x 240 HEVC | 1-2 frames a second at 60 frames/s, a little better at 25; the sound whole |
+| 640 x 480 MPEG-4 at 30 frames/s, 4 Mbit/s (camera MOV) | 2 frames a second, the sound whole |
+| 480 x 360 and up, H.264 or VP8 | a slide show, the sound whole |
+| Larger than the memory allows (1080p H.264) | refused at once: *Video too large* |
+| Sound in any of the codecs above | in sync; 5.1 mixed to stereo; MP2, DTS, E-AC-3, WMA: silent with a toast |
 
 ## Size
 
-Linked into the EL71 debug image (`-Os` for FFmpeg, `-O2` for the engine):
+Linked into the EL71 debug image (`-Os` for FFmpeg, `-O2` for its HEVC files, the engine and
+libopus):
 
 | Part | Flash | Static RAM |
 |---|---:|---:|
-| FFmpeg (libavformat, libavcodec, libavutil; patches 0001-0004) | 1,181 KB | 702 KB |
-| services/video (engine, scaler) | 17 KB | 11 KB |
+| FFmpeg (libavformat, libavcodec, libavutil; patches 0001-0006) | 1,794 KB | 797 KB |
+| libopus decoder (fixed point) | 106 KB | 0 |
+| services/video (engine, sound decoders' glue, scaler) | 31 KB | 11 KB |
 | apps/video and the SDK's video.c | 7 KB | 0 |
 
-The static RAM is FFmpeg's VLC tables, filled the first time each decoder opens (`rl_vlc_table`,
-`vlc_buf` for H.263/MPEG-4/DivX 3 and H.264's coefficient tables). While a video plays the heap
-holds the decoder (its pictures and tables: for 320 x 240 H.264 Baseline about 1 MB), the
-read-ahead (384 KB to 1.5 MB, by the bit rate) and the views; "Memory" below.
+Round 2 (2026-12-11) added 780 KB of flash and 114 KB of static RAM: the EL71's image went from
+about 45.4 % of its firmware region to 50.4 %, the S75's from about 35.9 % to 40.9 %. What each
+part costs (flash, from the link map; FFmpeg's shared code is counted once, with the part
+listed first):
+
+| Part | Flash | Note |
+|---|---:|---|
+| HEVC decoder (8-bit, `-O2`) | 212 KB | 147 KB at `-Os`, 20 % slower |
+| AAC with more than two channels (`aac_fixed`, its SBR and PS, tables in flash) | 188 KB | stereo AAC goes to audiod |
+| Opus (libopus) | 106 KB | FFmpeg's float decoder: 151 KB with libswresample |
+| Transforms for AAC and AC-3 (`tx`, int32, up to 8192 points: patch 0006) | 58 KB | unpatched: 1.2 MB more static RAM |
+| TS, MPEG-PS and Ogg demuxers, the elementary-stream probes and parsers | 46 KB | |
+| Theora | 35 KB | |
+| AC-3 (`ac3_fixed`) | 25 KB | |
+| MPEG-1/2 video | 24 KB | |
+| FLAC | 18 KB | |
+| Vorbis | 0 | Tremor is audiod's already |
+
+Left out for their cost: MP2 (35 KB and 230 KB of Layer I-III tables, for MPEG-1 and DVB
+files), FFmpeg's float Opus, Vorbis and AAC decoders (no FPU: 105-218 M instructions per second
+of sound), and FFmpeg without `CONFIG_SMALL` or at `-O2` throughout (+455 KB to +1.2 MB for 1-3 %
+on H.264 and MPEG-4). The static RAM is FFmpeg's VLC tables, filled the first time each decoder
+opens. While a video plays the heap holds the decoder (its pictures and tables: for 320 x 240
+H.264 Baseline about 1 MB), the read-ahead (384 KB to 1.5 MB, by the bit rate), the file
+windows (128 KB) and the views; "Memory" above.
 
 ## Tests
 
 - **Host** (`ctest video.engine`, test/host/video/test_video.py; ASan, and UBSan for FW89's
-  code): 16 pairs of containers and codecs decoded frame by frame against the system's ffmpeg
+  code): 25 pairs of containers and codecs decoded frame by frame against the system's ffmpeg
   (mean difference under 1, the RGB565 rounding), scaled and turned views, Info, *Video too
   large*, files that aren't video, A/V sync within 100 ms for each sound codec through audiod's
   service with a real-time output, frames dropped under a slowed decoder while the sound stays
   whole, seek, pause, another app taking the sound, files cut short, and a fuzz of each
-  demuxer (`FW89_VIDEO_FUZZ=300` for 300 mutations each).
+  demuxer (`FW89_VIDEO_FUZZ=300` for 300 mutations each). Round 2: HEVC, TS, MPEG-PS with
+  MPEG-2 and AC-3, Ogg Theora; A/V sync for the engine's own sound decoders (Opus in stereo
+  and 5.1, FLAC, Vorbis, 5.1 AAC and AC-3); a 5.1 track before a stereo one with a second
+  video stream and a cover (the stereo one plays, the first video shows); MP2 playing silent
+  on the system clock; 10-bit HEVC refused; a 10 s GOP under a slowed decoder still showing a
+  picture at least every 1.1 s.
 - **Host memory** (`ctest video.memory`, test/host/video/test_memory.py): the SPS reader
   against ffmpeg's `trace_headers` on x264's streams (avcC and Annex B), hand-made SPSs
   (scaling lists, emulation prevention, a cut VUI, values FFmpeg refuses, which fall back to
   10 pictures), the engine on a broken avcC and on AVI's in-band SPS; and the estimate against
-  the decoder's real peak heap for the clip matrix above (`vidtool mem`), the table written to
+  the decoder's real peak heap for the clip matrix above plus HEVC (x265's defaults, and 5
+  references with B-frames), MPEG-2 and Theora (`vidtool mem`), the table written to
   `build/host/video-work/video/memory.txt`.
 - **Host UI** (`ctest ui.video.<board>`, test/ui/video.walk): the screens on both boards, on
   clips made by test/ui/videos/make.py.
@@ -197,12 +287,19 @@ read-ahead (384 KB to 1.5 MB, by the bit rate) and the views; "Memory" below.
   clip while its tone plays without a gap, 640 x 480 and 1024 x 576 H.264 Baseline clips
   opening and playing (the earlier estimate refused the first with the S75's 7.6 MB, the
   second with the emulator's 12.4-12.6 MB), and a 1920 x 1080 one refused (*Video too
-  large*).
+  large*). Round 2 (`--only codecs`): an Opus MKV, a 5.1 + stereo AAC MKV with a second video,
+  an FLV with H.264 High and AAC and an HEVC MP4 play with their 440 Hz tone in the capture,
+  an MP2 MKV plays without sound ("sound 0"), and in full screen the time is hidden, shown
+  after a seek and hidden 2 s later. `--files DIR [--seconds N] [--icount]` plays each file of
+  a folder (never committed) and prints a line for it: how the owner's files were checked.
+- **CPU:** `ctest platform.cpu` (`test_cpu.c`): the video client's name; it is an ordinary
+  idle-level request.
 
 ## Not done
 
-- **CPU governor (D70):** decoding keeps the CPU busy, so the idle thread rarely lowers the
-  clock while a video plays; a minimum-level request (`CPU_CLIENT_VIDEO`) needs a client in
-  `platform/cpu`, which this work stayed out of. audiod's own request (52 MHz while the DSP
-  plays) covers videos with sound.
 - An icon of its own: videos use the Play icon in Files.
+- MP2, E-AC-3, DTS, TrueHD, WMA and ALAC sound (played silent, "No sound: <codec>"); VP9, AV1
+  and WMV pictures (*This video's picture format isn't supported*).
+- ARMv5TE assembly beyond FFmpeg's own (its ARMv5TE simple IDCT, MPEG dequantisation and prefetch are in);
+  internal SRAM or TCM for hot code: the 96 KB SRAM holds NuttX's page tables and `.ramfunc`
+  (flash programming), and the TCMs are 8 KB each, too small for a decoder's inner loops.

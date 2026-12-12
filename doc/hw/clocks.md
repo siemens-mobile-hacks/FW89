@@ -279,6 +279,14 @@ cpu_mhz=52 ahb_mhz=104`, and `run=104` while the SIM is being read. A hang or ga
 screen right after the change in Settings points at the switch (fact 23); report the console
 log.
 
+## Video and the clock
+
+While a video plays, the engine (services/video) holds `CPU_CLIENT_VIDEO` (`cpu-info`'s
+`video=208`): the idle thread's waits stay at the running clock, so a frame's decode never
+starts with a switch up. Like Java's it is a floor for the waits only and never lifts the clock
+above the user's cap (52 or 104 MHz in Settings, Processor); it is dropped at pause, the end
+and close. Decoding keeps the CPU busy anyway, so it matters only between frames.
+
 ## Java and the clock
 
 `cpu-info`'s `java=52` is javad's floor for the **idle waits** (D70), not the speed Java runs
