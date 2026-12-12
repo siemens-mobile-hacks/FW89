@@ -378,7 +378,7 @@ def run_takeover(a, rundir):
     text = ''
     while time.monotonic() < end:
         text = serial.read_text(errors='replace') if serial.exists() else ''
-        if 'fw89_main: ui' in text:
+        if 'fw89_main: ui' in text or re.search(r'imgcheck: [ab] stopped', text):
             break
         time.sleep(2)
     problems = []
