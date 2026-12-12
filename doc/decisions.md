@@ -2745,3 +2745,25 @@ replace with our own code later".* An exception under D1, like the DSP stream (D
   scenario from the owner's fullflash and the tests require FW89's own routing to give the same
   PMIC writes and DSP commands. When that passes for every scenario FW89 uses, the script leaves
   the install packages. Tracked as task T4.6c in the roadmap.
+
+*How "Now" was done (T4.6b, 2026-12-12):*
+- **Delivery:** stock-region entry type 4, copied by fw89img like the DSP stream: at the board's
+  `[audio] script` address or found by the header's format words, accepted only by SHA-256 over
+  its listed length (EL71v45, S75v40, S75v47, S68v52 and the owner's S68v31). The blob guard
+  lists the five hashes. A RAM boot finds it in the stock firmware the same way. The script is
+  per phone: fw89img writes the flashed phone's own script into that phone's stock region, and
+  the firmware takes the accepted hashes from the detected board's descriptor
+  (`fw89_board()->audio_script_*`, D84), so the shared S75+S68 image carries no script and no
+  per-phone choice at compile time.
+- **Interpreter:** `platform/audio/route_script.c`, cross-tested against the oracle on synthetic
+  scripts and about 600 scenario sequences per phone. The ASP rule and the bit 2 vote were read
+  from the stock code (audio-scripts.md facts 16 and 51); the external amplifier client is
+  answered at once (fact 52).
+- **Wiring:** `platform/dsp/routing.c` turns the PCM player's and the synth's start, volume step
+  and stop into requests. The PMIC has one owner: the script's writes go through
+  `hal_pmic_script_write()`. A volume step's wait suspends the request instead of blocking the
+  player (architecture.md, "Audio routing").
+- **Acceptance:** test/emu/audio_route_test.py on el71, s75 and s68: every traced PMIC write and
+  DSP command matched. Then route.c's gain tables, the personality graphs and the fixed
+  hal_pmic_audio sequences were removed. The only value that changed is the S75 headset curve,
+  now the S75 script's (audio-scripts.md, "FW89").

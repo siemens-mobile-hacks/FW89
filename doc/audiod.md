@@ -136,14 +136,14 @@ come out back to back, with no sample missing or added.
 
 ## Volume
 
-21 levels: 0 is mute, and 1-20 are spread evenly in dB over the span of PMIC steps 2-16 (T3.6's
-`audio_route_gain()` codes, 1.5 dB each). That span is 42 dB on the headsets and the S75's
-loudspeaker (2.2 dB per level) and 33 dB on the EL71's loudspeaker (3 dB steps up to step 10,
-1.5 dB above; 1.7 dB per level). For each level, audiod picks the quietest step at or above the
+21 levels: 0 is mute, and 1-20 are spread evenly in dB over the span of PMIC steps 2-16
+(`audio_route_gain()`: the gain code the stock script writes at each step, 1.5 dB each, D85).
+That span is 42 dB on the EL71's and S68's headsets and the S75's and S68's loudspeakers (2.2 dB
+per level), 33 dB on the EL71's loudspeaker (3 dB steps up to step 10, 1.5 dB above; 1.7 dB per
+level) and 40.5 dB on the S75's headset (1.5 dB for the first two steps, then 3 dB). For each level, audiod picks the quietest step at or above the
 target and makes up the rest with a Q15 digital gain (0 to -3 dB). So the curve is even in dB,
 and the DSP's input keeps full resolution at the top level. One level serves both outputs, and
-each output has its own step table. The S75's steps other than 12 are T3.6's 3 dB assumption
-(platform/pmic/route.c), so its curve is only as even as that assumption.
+each output has its own step table, both from the phone's script.
 
 ## EQ
 

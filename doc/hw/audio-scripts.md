@@ -83,7 +83,8 @@ FW89 runs the script itself: `platform/audio/route_script.c` is the interpreter 
 from this page, and `platform/dsp/routing.c` makes the requests (doc/architecture.md, "Audio
 routing"). The script reaches the phone in the stock region (entry type 4, tools/fw89img/README.md)
 or, in a RAM boot, is found in the stock firmware by its header's format words; it is accepted
-only by SHA-256 over its length (boards' `[audio]`: EL71v45, S75v40, S75v47, S68v52, S68v31).
+only by SHA-256 over its length (boards' `[audio]`: EL71v45, S75v40, S75v47, S68v52, S68v31),
+the hashes being the detected board's (its descriptor, D84), so one image serves the S75 and S68.
 
 - Selectors (fact 24 for a media player): Format PCM0 (the PCM player) or SSE160 (the synth);
   Action PlaySpk or PlayWired with WiredAcc HsetSt (FW89 tells no mono headset apart); Volume =

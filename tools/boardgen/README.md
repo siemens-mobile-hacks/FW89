@@ -126,8 +126,9 @@ base + 0x80000, apps within 32 MiB of fw, at most 10 regions):
   parameter blocks fall inside the data region);
 - `dsp.mask` is the bsp's `[dsp] rom_version`; accepted hashes need a stream address;
 - `[audio]` (optional): accepted script hashes need a script address and one length in
-  `script_words` each; board.h gets `FW89_BOARD_AUDIO_SCRIPT_ADDR` and `_HASHES`, board.c the
-  hashes and lengths (`fw89_board_audio_script_sha256`, `fw89_board_audio_script_words`);
+  `script_words` each; they go into the board's descriptor (`audio_script_addr`,
+  `audio_script_hashes`, `audio_script_sha256`, `audio_script_words`), so a shared image picks
+  the script of the phone it starts on;
 - the panel driver is the bsp's LCD0 type, the size is known, the rotation a multiple of 90;
 - every required key role is set, names a key the board has, and no key has two roles;
 - every bsp key has a FW89 key code, uses matrix lines the board has, and the digits, `*` and `#`

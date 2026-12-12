@@ -135,8 +135,8 @@ fact 40: one DCONF_JTAB command each, word 0 counting the words after it.
 10. Stop: answer a few more requests with silence (fact 41), then the fact 11 sequence and the
     fact 13 PMIC writes.
 
-FW89's implementation is `platform/dsp/pcm.c` and `personality.c`, `platform/pmic/route.c` and
-`hal/src/pmic/pmic_audio.c`; the headset variant uses facts 34–35, 39 and 48–49.
+FW89 sends the stock script's requests (`platform/dsp/routing.c`, D85) around `platform/dsp/pcm.c`'s
+own commands; the headset variant is facts 34–35, 39 and 48–49.
 
 ## Open questions
 

@@ -39,7 +39,7 @@ PMIC_WRITE = re.compile(r'^\[\s*([0-9.]+)\]\s+\[PMIC\] WRITE\[1\] ([0-9A-F]{2}):
 FLASH_BASE = 0xA0000000
 HEADER_STOCK = 0x80060
 FREQ, SECONDS = 440, 3.0
-# Default step and its PMIC gain codes (platform/pmic/route.c, doc/hw/dsp-audio-el71.md).
+# Default step and its PMIC gain codes (the EL71 script's, doc/hw/dsp-audio-el71.md facts 38-39).
 EL71_STEP, EL71_SPEAKER_GAIN, EL71_HEADSET_GAIN = 10, 0x08, 0x1D
 VOLUME_STEPS, VOLUME_DB = (8, 10), 6.0
 EDGE_MAX_S = 0.1  # shorter spans are the edge of a stream's stop, not tones (check_tones)

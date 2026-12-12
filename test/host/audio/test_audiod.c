@@ -270,7 +270,7 @@ static void test_volume(void) {
 	int16_t t[AUDIOD_STEPS + 1];
 	struct audiod_volume v, prev = {0};
 
-	/* The EL71 loudspeaker: 3 dB per step to step 10, 1.5 dB above (route.c). */
+	/* The EL71 loudspeaker: 3 dB per step to step 10, 1.5 dB above (its script). */
 	t[0] = t[1] = -1000;
 	for (unsigned int s = 2; s <= AUDIOD_STEPS; s++)
 		t[s] = (int16_t)(s <= 10 ? -90 - 30 * (10 - (int)s) : -15 * (16 - (int)s));

@@ -17,6 +17,7 @@
 #include <board.h>
 #include <hal/dsp.h>
 #include <hal/os.h>
+#include <platform/audio_route.h>
 #include <platform/dsp.h>
 
 #include "dsp_internal.h"

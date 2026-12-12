@@ -197,12 +197,20 @@ static void run(uint8_t id) {
 #else
 	const uint8_t step = 0x08;
 #endif
-	EXPECT(hal_pmic_audio_route(HAL_PMIC_SPEAKER, step, false) == 0, "route");
-#if FW89_IMAGE_HAS_EL71
-	EXPECT(hal_pmic_audio_route(HAL_PMIC_HEADSET, 0x11, true) == 0, "headset");
+	/* The audio-routing script's writes (D85): the audio block only, SWITCH_MUX_5 masked as
+	 * the type's (pmic.md fact 33). RAM boot lets them through by the script's flag, not the
+	 * list, so they are left out of the list check below. */
+	const unsigned int script_at = nlog;
+
+	EXPECT(hal_pmic_script_write(D1094XX_AMPLIFIER_GAIN_4_5, 0x80 | step) == 0, "gain");
+	EXPECT(hal_pmic_script_write(D1094XX_SWITCH_MUX_5, 0x0C) == 0, "headset");
 	EXPECT(logged(at, D1094XX_SWITCH_MUX_5, 0x0C), "SWITCH_MUX_5 headset");
-#endif
-	EXPECT(hal_pmic_audio_off() == 0, "audio off");
+	EXPECT(hal_pmic_script_write(D1094XX_SWITCH_MUX_5, 0xCC) == 0, "SWITCH_MUX_5 high bits");
+	EXPECT(log_[nlog - 1].reg == D1094XX_SWITCH_MUX_5 && log_[nlog - 1].value == (0xCC & e->mux5_mask),
+	        "id 0x%02x: SWITCH_MUX_5 0x%02x", id, log_[nlog - 1].value);
+	EXPECT(hal_pmic_script_write(D1094XX_SUPPLY_ENABLE_1, 0) == -EPERM, "script outside 0x40-0x5C");
+	EXPECT(hal_pmic_script_write(D1094XX_SWITCH_MUX_5, 0) == 0, "audio off");
+	nlog = script_at;
 	EXPECT(hal_pmic_switch_off_supplies() == 0, "switch-off");
 	EXPECT(log_[nlog - 1].reg == D1094XX_SUPPLY_ENABLE_1 && log_[nlog - 1].value == e->card_off,
 	        "id 0x%02x: switch-off 0x%02x", id, log_[nlog - 1].value);

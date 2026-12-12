@@ -417,9 +417,33 @@ lists it as "leave erased" (T7.4).
 **Pipe use:** pipe 0 is reserved for a future layer 1, pipe 1 carries configuration, pipe 2
 carries PCM.
 
-**Personalities:** each board has one, the command sequence for its stream. "el71-0801" follows
-the DCONF/DSET sequence documented in `doc/hw/` (S0.2). The S75's is found in S0.2: the bsp's
-audio tests have no S75 board (risk 3 in the roadmap).
+**Audio routing** (D85, T4.6b): the phone's stock audio-routing script decides the DSP's
+processing graph and the PMIC's paths and gains, as on the stock firmware
+([doc/hw/audio-scripts.md](hw/audio-scripts.md)).
+- *Interpreter* (`platform/audio/route_script.c`, MIT, written from that page): walks the
+  script's decision tree for one request and executes its commands through callbacks. Plain C,
+  bounds-checked, so the host tests run it against `tools/audio_scripts.py` (the oracle).
+- *Requests* (`platform/dsp/routing.c`, `platform/audio_route.h`): the script comes from the
+  stock region (type 4) or, in a RAM boot, from the stock firmware, accepted by hash. The PCM
+  player (`pcm.c`) and the synth (`midi.c`) are its users: open is "on" or "e12", a volume step
+  "e14", close "e13" or "off". The players keep only what the stock players send themselves: the
+  PCM buffer protocol with its start and stop DCONF_PCMA, the synth's waves and frames.
+- *One owner each:* PMIC writes go through `hal_pmic_script_write()` (hal/pmic: the audio block
+  only, per-type rules, the RAM-boot allow-list's script flag); DSP commands through the
+  manager's pipes.
+- *Waits:* open and close sleep through the script's waits, since nothing plays yet or any more.
+  A volume step runs in the player's thread with its lock held, so its wait (the S75
+  loudspeaker's 200 ms) suspends the request: `audio_route_poll()`, called with every block,
+  resumes it when the time is up, and a step that comes meanwhile waits its turn (the latest per
+  user).
+- *Gains:* the PMIC gain per step that audiod's dB curve needs is an e14 request run without side
+  effects, so no table repeats the script.
+- `test/emu/audio_route_test.py` compares the emulator's traced PMIC writes and DSP commands with
+  the oracle's simulation of the same requests.
+
+**Personalities:** each board names one (`[dsp] personality`): its starting volume step, whether
+FW89's own DSP code may load, and the synth's channel count. The command sequences are the
+script's.
 
 **audiod:**
 - *Decoder registry:* one backend per format, ranked **FW89 DSP decoder > ARM decoder** (D11). A
@@ -440,7 +464,7 @@ audio tests have no S75 board (risk 3 in the roadmap).
 - *Buffering:* a 2 s PCM ring plus compressed read-ahead, so flash or card stalls don't cause
   dropouts.
 - *Volume and EQ* run on the DSP (DSET_VOL, job-table biquads).
-- *Routing and gain* go through the PMIC; headset detection uses the accessory lines.
+- *Routing and gain* are the stock script's (above); headset detection uses the accessory lines.
 - *Audio focus:* one player plus system beeps. A future call gets priority.
 
 ### Power

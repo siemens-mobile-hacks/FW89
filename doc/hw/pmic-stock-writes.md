@@ -99,7 +99,7 @@ for every second one, `—` for none.
 - The stock player starts at step 12 on the S75 (8F) and step 10 on the EL71 (88); presses past
   either end write nothing. The S75 writes only 0x50 per step; the EL71 writes the key click
   (42 = 0A, 44 = 62) first. The S75 codes are new: 0x23 down to 0x07 in steps of 2 below mute,
-  the values of FW89's `platform/pmic/route.c` table. The EL71 codes are fact 38's.
+  the values the S75 script gives (audio-scripts.md fact 50). The EL71 codes are fact 38's.
 - **Playback start:** S75 `5B=72 5C=72 5A=03 59=70 52=72 52=72 4F=03 42=01`, 0x50 about 0.2 s
   later; EL71 `5B=72 5A=03 59=70 52=72 4F=03 42=02 50=<gain>` together.
 - **Playback stop:** S75 `50=B9 53=B9 40=39 41=39 42=00 43=00 4B=00 52=00` then 48, 4C, 4A, 4E,

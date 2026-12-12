@@ -352,6 +352,12 @@ same list as 0x85. If the identification couldn't be read, every PMIC write is r
 `pmic: refused 0x<reg> (the PMIC's identification wasn't read)`. Register reads are never
 refused. `test/host/hal/test_pmic_types.c` checks each type's writes and list against the facts.
 
+The audio-routing script's writes (D85) are the stock's own source of the audio block's values,
+so they pass by a flag rather than the list: `hal_pmic_script_write()` takes registers 0x40-0x5C
+only and sets the flag under the PMIC lock for its one write; SWITCH_MUX_5 keeps the type's mask
+(fact 33). Any other write, and a script write outside the block, is still checked as below.
+`test/emu/audio_route_test.py` checks those writes against the script's own simulation instead.
+
 | Register | Allowed values | Stock source |
 |---|---|---|
 | 0x03 IRQ_MASK_1 | 0A | boot, both |

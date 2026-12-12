@@ -8,7 +8,14 @@
 #include <errno.h>
 #include <stdbool.h>
 
+#include <hal/pmic_audio.h>
+#include <platform/audio_route.h>
 #include <platform/power.h>
+
+/* No players, so no routing script (platform/dsp/routing.c): the PMIC's audio start-up only. */
+int audio_route_init(void) {
+	return hal_pmic_audio_init();
+}
 
 int dsp_pcm_init(void) {
 	return 0;

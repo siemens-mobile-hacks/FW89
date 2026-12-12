@@ -45,7 +45,7 @@ FREQ = 1000  # inside every loudspeaker graph's passband
 # (rate, channels, step, step halfway or 0)
 TONES = [(32000, 1, 10, 0), (32000, 2, 10, 0), (44100, 1, 10, 0), (44100, 2, 2, 16),
          (48000, 1, 16, 1), (48000, 2, 10, 5)]
-MIDI_CHANNELS = {'el71': 2, 's75': 1, 's68': 1}  # personality.c, doc/hw/dsp-midi.md fact 6
+MIDI_CHANNELS = {"el71": 2, "s75": 1, "s68": 1}  # platform/dsp/personality.c, dsp-midi.md fact 6
 ACTION, WIRED, HSET_ST, FORMAT_PCM0, FORMAT_SSE160 = 2, 5, 8, 10, 4
 SM_VOICE = {32000: 6, 44100: 7, 48000: 8}
 # The PCM player's stop starts with its own DCONF_PCMA on pipe 2 (doc/hw/dsp-audio-el71.md
