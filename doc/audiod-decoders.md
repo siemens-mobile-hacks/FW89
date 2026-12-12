@@ -354,7 +354,7 @@ Reading the table:
     second of a track while audiod decoded ahead: 23 in 24 plays instruction-clocked, with or
     without layer 1, and audiod_test's pipeline flac at 0.89–0.92 under host load
     (doc/hw/dsp-boot.md fact 16). With 64, none in 24 plays instruction-clocked and 96 plays
-    host-clocked, 8 emulators at once beside CPU burners.
+    host-clocked, 8 emulators at once (48 of them beside 24 CPU burners).
 
   FLAC_RUN asks for 64 (`SLICE` in `platform/dsp/flac.c`; the DSP code still takes up to
   BUDGET_MAX = 128). That costs about 40 % more time in the DSP path for the same audio
