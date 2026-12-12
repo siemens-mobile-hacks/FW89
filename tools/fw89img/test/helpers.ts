@@ -16,9 +16,9 @@ export function tmpDir(): string {
 	return mkdtempSync(join(TMP_ROOT, 't-'));
 }
 
-// PLOAD 3 words at P:0020, DLOAD 2 words at D:1000, BRANCH to P:0020.
+// PLOAD 3 words at P:0000, DLOAD 2 words at D:1000, BRANCH to P:0020.
 export function dspStream(): Uint8Array {
-	const words = [0, 0x0020, 3, 0x1111, 0x2222, 0x3333, 1, 0x1000, 2, 0x4444, 0x5555, 2, 0x0020];
+	const words = [0, 0x0000, 3, 0x1111, 0x2222, 0x3333, 1, 0x1000, 2, 0x4444, 0x5555, 2, 0x0020];
 	const data = new Uint8Array(words.length * 2);
 	words.forEach((w, i) => new DataView(data.buffer).setUint16(i * 2, w, true));
 	return data;

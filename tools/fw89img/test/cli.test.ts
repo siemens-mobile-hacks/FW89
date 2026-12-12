@@ -98,7 +98,7 @@ test('negative: a wrong board, a wrong stream hash, an oversized image', () => {
 	writeFileSync(join(boards, 'hash.toml'), boardToml({ hashes: ['1'.repeat(64)] }));
 	r = run(['--board', 'hash', '--image', image]);
 	assert.equal(r.status, 1);
-	assert.match(r.stderr, /DSP stream at A00A0000 \(26 bytes\) has SHA-256 .* doesn't accept/);
+	assert.match(r.stderr, /no DSP startup stream that .* accepts \(at A00A0000: a 26-byte stream with SHA-256 [0-9a-f]{64}; none elsewhere\)/);
 
 	const big = join(dir, 'big.img');
 	writeFileSync(big, new Uint8Array(0x80001));

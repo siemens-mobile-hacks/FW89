@@ -274,9 +274,12 @@ image, which `--board s75` and `s68` also build: [development.md](development.md
 1. Check that the base fits the board: flash size, bootcore version, and that each kept region
    in `boards/el71.toml` holds data (a blank kept region means a wrong board or a damaged dump).
    Abort on any mismatch. The stock partition table is not consulted (D8).
-2. Extract the DSP startup stream (address from the board overlay, verified against the accepted
-   SHA-256 list), and any stock routines the board lists (D19), into the stock region with an
-   index.
+2. Extract the DSP startup stream into the stock region with an index, found as RAM boot finds
+   it ([hw/dsp-boot.md](hw/dsp-boot.md) fact 23): at the board overlay's `[dsp] stream` address,
+   else the first chain of records from a PLOAD to P:0000 up to a BRANCH anywhere in the base,
+   taken only if its SHA-256 is on the overlay's `stream_sha256` list; refuse when none is. The
+   audio script (entry type 4, D85) is found the same way, by address then by hash. Copy any
+   stock routines the board lists (D19) too.
 3. Write the image and erase the apps and data regions, or write a data image there
    (`--data-image`). FW89 formats an empty data region at its first boot; `tools/fw89.py mkdata`
    (the sieffs driver's `tools/sieffsimg`) makes an image pre-loaded with files.

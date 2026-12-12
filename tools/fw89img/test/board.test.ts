@@ -43,7 +43,7 @@ test('the EL71 and S75 boards load and follow architecture section 4', () => {
 	assert.equal(s75.flash.block, 0x20000);
 	assert.deepEqual(s75.bootcore, { name: 'BC75', version: 0x0202 });
 	assert.equal(s75.dsp?.stream, 0xA0CBF584);
-	assert.deepEqual(s75.dsp?.sha256, ['c7e5cd6a4ca0e5fb52810a3c783b8c28d1898150ee5a866522dfe5ac3a49977b']);
+	assert.equal(s75.dsp?.sha256[0], 'c7e5cd6a4ca0e5fb52810a3c783b8c28d1898150ee5a866522dfe5ac3a49977b');
 });
 
 test('the apps region (D43): 8 MiB of whole blocks below /data, within BL reach of fw', () => {

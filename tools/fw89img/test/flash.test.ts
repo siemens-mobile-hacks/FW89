@@ -55,12 +55,35 @@ test('step 2: the DSP stream is extracted and checked against the accepted hashe
 	assert.deepEqual(blob.data, dspStream());
 });
 
-test('step 2: a stream with another hash is an error', () => {
+test('step 2: a stream elsewhere in the base is found by its hash, as RAM boot does', () => {
+	const moved = testBase();
+	moved.fill(0xFF, offsetOf(board, STREAM_ADDRESS), offsetOf(board, STREAM_ADDRESS) + 0x100);
+	moved.set(dspStream(), 0xC4562);
+	const [blob] = extractStock(moved, board, noWarnings);
+	assert.equal(blob.source, 0xA00C4562);
+	assert.deepEqual(blob.data, dspStream());
+
+	const decoy = dspStream();
+	decoy[8] ^= 1;
+	moved.set(decoy, 0x90000);
+	assert.equal(extractStock(moved, board, noWarnings)[0].source, 0xA00C4562, 'a stream with another hash earlier in the base is passed over');
+
+	const both = testBase();
+	both.set(dspStream(), 0x90000);
+	assert.equal(extractStock(both, board, noWarnings)[0].source, STREAM_ADDRESS, 'the board\'s address goes first');
+});
+
+test('step 2: a base without an accepted stream is refused', () => {
+	const absent = testBase();
+	absent.fill(0xFF, offsetOf(board, STREAM_ADDRESS), offsetOf(board, STREAM_ADDRESS) + 0x100);
+	assert.throws(() => extractStock(absent, board, noWarnings),
+		/no DSP startup stream that .*test\.toml accepts \(at A00A0000: .*type 0xFFFF.*; none elsewhere\): another firmware version/);
+
 	const { board: strict } = testBoard(boardToml({ hashes: ['0'.repeat(64)] }));
-	assert.throws(() => extractStock(testBase(), strict, noWarnings), /has SHA-256 [0-9a-f]{64}, which .* doesn't accept/);
+	assert.throws(() => extractStock(testBase(), strict, noWarnings), /accepts \(at A00A0000: a 26-byte stream with SHA-256 [0-9a-f]{64}; none elsewhere\)/);
 	const changed = testBase();
 	changed[offsetOf(board, STREAM_ADDRESS) + 6] ^= 1;
-	assert.throws(() => extractStock(changed, board, noWarnings), /doesn't accept/);
+	assert.throws(() => extractStock(changed, board, noWarnings), /no DSP startup stream that .* accepts/);
 });
 
 test('step 2: with an empty list the stock region stays erased, with a warning', () => {

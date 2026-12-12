@@ -58,10 +58,12 @@ overrides it (dirty only with `--dirty`). The version defaults to 0.0.0.
 1. Loads the board file and checks the base: its size is the board's flash size, its bootcore
    name and version are the board's, and no kept region is blank (all 0xFF). The stock
    partition table is not read.
-2. Reads the DSP startup stream at the board's `[dsp] stream` address (PLOAD/DLOAD records up to
-   the BRANCH, as the bsp's `extract_dsp_firmware.pl` does) and checks its SHA-256 against
-   `stream_sha256`. A hash not in a non-empty list is an error. With an empty list the stock
-   region stays erased and a warning is printed.
+2. Reads the DSP startup stream (PLOAD/DLOAD records up to the BRANCH, as the bsp's
+   `extract_dsp_firmware.pl` does) at the board's `[dsp] stream` address, else the first chain
+   anywhere in the base that starts with a PLOAD to P:0000, whose SHA-256 is one of
+   `stream_sha256` (as RAM boot's `dsp_stream_search()`, doc/hw/dsp-boot.md fact 23). None
+   accepted is an error. With an empty list the stock region stays erased and a warning is
+   printed.
    The audio-routing script (D85) likewise: at the board's `[audio] script` address, else
    wherever the base has a script header (format words 2, 22, 1, 4), as one of the
    `script_sha256` hashes over its `script_words` words. None accepted is an error; a board
@@ -118,7 +120,7 @@ version = 0x0300               # 16-bit LE at 0x200 or 0x1200, followed by "LS"
 
 [dsp]
 mask = 0x0801                  # DSP mask ROM revision, stored in the stock index
-stream = 0xA0C83C18            # address of the startup stream; required when hashes are listed
+stream = 0xA0C83C18            # where to look first; required when hashes are listed
 stream_sha256 = ["e8c1…"]      # accepted SHA-256 of the stream; empty: stock stays erased
 
 [audio]

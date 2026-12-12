@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Building and checking flashes in memory. File handling is in cli.ts.
 import { type Board, keptRegions, offsetOf, regionOf } from './board.ts';
-import { parseStream } from './dsp.ts';
+import { streamStartsAt, walkStream } from './dsp.ts';
 import { checkImage } from './header.ts';
 import { type StockBlob, TYPE_AUDIO_SCRIPT, TYPE_DSP_STREAM, TYPE_MIDI_BANK, TYPE_NTC_TABLE, buildStock } from './stock.ts';
 import { ascii, fail, hex, isErased, sha256, size, view } from './util.ts';
@@ -168,13 +168,39 @@ function extractDsp(base: Uint8Array, board: Board, warn: (text: string) => void
 		warn(`board "${board.name}" accepts no DSP startup stream yet (${board.file} lists no hashes): the stock region stays erased`);
 		return [];
 	}
-	const stream = parseStream(base, offsetOf(board, dsp.stream!), dsp.stream!);
-	const at = offsetOf(board, dsp.stream!);
-	const data = base.subarray(at, at + stream.length);
-	const hash = sha256(data);
-	if (!dsp.sha256.includes(hash))
-		fail(`the DSP stream at ${hex(dsp.stream!)} (${stream.length} bytes) has SHA-256 ${hash}, which ${board.file} doesn't accept: another firmware version?`);
-	return [{ name: 'dsp-stream', type: TYPE_DSP_STREAM, param: dsp.mask, source: dsp.stream!, data }];
+	const found = findDspStream(base, board);
+	if (typeof found === 'string')
+		fail(`the base has no DSP startup stream that ${board.file} accepts (at ${hex(dsp.stream!)}: ${found}; none elsewhere): another firmware version?`);
+	return [found];
+}
+
+// The DSP startup stream (doc/hw/dsp-boot.md facts 18, 23), as RAM boot's dsp_stream_search()
+// finds it: at the board's address, else the first chain of records from a PLOAD to P:0000 up to
+// a BRANCH whose SHA-256 is accepted. Otherwise what is at the board's address.
+export function findDspStream(base: Uint8Array, board: Board): StockBlob | string {
+	const dsp = board.dsp!;
+	const accepted = (at: number): StockBlob | string => {
+		const stream = walkStream(base, at, board.flash.base + at);
+		if (typeof stream === 'string')
+			return stream;
+		const data = base.subarray(at, at + stream.length);
+		const hash = sha256(data);
+		if (!dsp.sha256.includes(hash))
+			return `a ${stream.length}-byte stream with SHA-256 ${hash}`;
+		return { name: 'dsp-stream', type: TYPE_DSP_STREAM, param: dsp.mask, source: board.flash.base + at, data };
+	};
+	const hint = offsetOf(board, dsp.stream!);
+	const atHint = accepted(hint);
+	if (typeof atHint !== 'string')
+		return atHint;
+	for (let at = 0; at + 6 <= base.length; at += 2) {
+		if (at === hint || !streamStartsAt(base, at))
+			continue;
+		const blob = accepted(at);
+		if (typeof blob !== 'string')
+			return blob;
+	}
+	return atHint;
 }
 
 export interface KeptMismatch {
