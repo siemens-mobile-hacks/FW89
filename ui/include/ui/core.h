@@ -151,6 +151,7 @@ enum ui_body {
 	UI_BODY_EDITOR,
 	UI_BODY_CUSTOM,
 	UI_BODY_PANEL,
+	UI_BODY_TERMINAL,
 };
 enum ui_overlay {
 	UI_OV_NONE,
@@ -191,6 +192,28 @@ struct ui_progress_state {
 };
 
 struct ui_editor; /* ui/widgets/editor.c */
+
+/*
+ * A multi-tap field (ui/widgets/mtline.c): the label with the text, the pending letter and the
+ * cursor, while the screen that holds it is built. draw() shows a struct mt with an optional
+ * coloured prefix (a prompt) and a dimmed suffix.
+ */
+struct ui_mtfield {
+	lv_obj_t *inner, *label, *hl, *ul, *cursor;
+	lv_timer_t *blink;
+	int32_t scroll;
+	unsigned lines;
+	char raw[MT_TEXT_MAX * 2 + 64]; /* the recolour-escaped text on screen */
+};
+
+/* The field's objects inside box, which sizes and styles it. */
+void ui_mtfield_init(struct ui_mtfield *f, lv_obj_t *box, unsigned lines);
+void ui_mtfield_draw(
+        struct ui_mtfield *f, const struct mt *m, const char *prefix, enum ui_color prefix_color,
+        const char *suffix);
+/* The strip under an input: the key's letters while one is pending, the key hints otherwise. */
+lv_obj_t *ui_mtstrip_create(lv_obj_t *parent);
+void ui_mtstrip_update(lv_obj_t *strip, const struct mt *m, bool terminal);
 
 /* A panel element (fw89/ui.h, ui/widgets/panel.c); element 0 is the panel's root column. */
 enum ui_el_kind {
@@ -239,6 +262,7 @@ struct fw89_screen {
 	uint16_t empty_icon;
 	int32_t text_scroll;
 	struct ui_editor *editor;
+	struct ui_term *term;
 	struct ui_panel panel;
 	/* System screens draw their own body (home, menu, switcher). */
 	void (*custom)(fw89_screen *s, lv_obj_t *body);
@@ -385,6 +409,13 @@ void ui_editor_insert(fw89_screen *s, const char *sym);
 /* The editor's text state (NULL on another screen). */
 const struct mt *ui_editor_mt(fw89_screen *s);
 void ui_symbols_open(fw89_screen *s);
+/* The terminal body (ui/widgets/terminal.c). */
+struct ui_term;
+void ui_term_build(fw89_screen *s);
+bool ui_term_key(fw89_screen *s, const struct fw89_key *k);
+void ui_term_tick(fw89_screen *s);
+void ui_term_insert(fw89_screen *s, const char *sym);
+void ui_term_free(fw89_screen *s);
 /* Pushes a screen whose editor state is ed (fw89_editor_push). */
 fw89_screen *ui_screen_push_with(
         fw89_app *app, const struct fw89_screen_def *def, void *ctx, struct ui_editor *ed);

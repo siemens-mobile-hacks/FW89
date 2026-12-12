@@ -234,6 +234,7 @@ something, the major; `sdk/README.md` lists what each version added.
   caption's font in cells of one width), `fw89_text_width` and `fw89_text_line` (what a text
   element's line takes), `fw89_panel_area` (the space inside a panel's padding) in `ui.h`;
   `fw89_title_pill` outside build changes the pill on screen in place.
+- **0.30** adds the terminal body, scrollback and command line functions in `ui.h`.
 
 ## The function table
 

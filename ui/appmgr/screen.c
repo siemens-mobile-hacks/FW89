@@ -117,6 +117,9 @@ void ui_screen_build(fw89_screen *s) {
 		case UI_BODY_PANEL:
 			ui_panel_build(s);
 			break;
+		case UI_BODY_TERMINAL:
+			ui_term_build(s);
+			break;
 		default:
 			break;
 	}
@@ -171,6 +174,7 @@ void ui_screen_free(fw89_screen *s) {
 		s->def->destroy(s);
 	ui_screen_unbuild(s);
 	ui_editor_free(s);
+	ui_term_free(s);
 	free_overlay(s);
 	clear_record(s);
 	lv_free(s);
@@ -194,6 +198,10 @@ bool ui_screen_key(fw89_screen *s, const struct fw89_key *k) {
 			break;
 		case UI_BODY_EDITOR:
 			if (ui_editor_key(s, k))
+				return true;
+			break;
+		case UI_BODY_TERMINAL:
+			if (ui_term_key(s, k))
 				return true;
 			break;
 		default:

@@ -10,7 +10,7 @@
 
 #include <fw89/fw89.h>
 
-#define FW89_API_COUNT 188
+#define FW89_API_COUNT 193
 
 struct fw89_api {
 	unsigned version; /* FW89_API_VERSION */
@@ -203,6 +203,11 @@ struct fw89_api {
 	int (*fw89_text_width)(int style, const char *text, size_t len);
 	int (*fw89_text_line)(int style);
 	void (*fw89_panel_area)(fw89_screen *s, int *w, int *h);
+	void (*fw89_terminal)(fw89_screen *s, const struct fw89_term_def *def);
+	void (*fw89_term_print)(fw89_screen *s, const char *text);
+	void (*fw89_term_clear)(fw89_screen *s);
+	void (*fw89_term_line)(fw89_screen *s, char *buf, size_t len, unsigned *cursor);
+	void (*fw89_term_set_line)(fw89_screen *s, const char *text, unsigned cursor);
 };
 
 /* The firmware's table (sdk/src/api_table.c). */
@@ -398,4 +403,9 @@ struct fw89_api {
 		fw89_text_width, \
 		fw89_text_line, \
 		fw89_panel_area, \
+		fw89_terminal, \
+		fw89_term_print, \
+		fw89_term_clear, \
+		fw89_term_line, \
+		fw89_term_set_line, \
 	}

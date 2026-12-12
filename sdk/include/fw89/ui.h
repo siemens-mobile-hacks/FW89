@@ -3,8 +3,9 @@
  * Screen content and overlays (doc/ui/README.md; sdk/README.md).
  *
  * Every screen has the status bar at the top and the softkey bar at the bottom. Between them:
- * an optional header (fw89_title) and one body: a list, a text view, an empty state, an editor
- * or a panel (a free layout of elements, for Now playing, the idle widget, field editors).
+ * an optional header (fw89_title) and one body: a list, a text view, an empty state, an editor,
+ * a terminal (scrolling output over a command line) or a panel (a free layout of elements, for
+ * Now playing, the idle widget, field editors).
  * Strings passed in are copied; they need to live only for the call. Colours, sizes and spacing
  * are named (enum fw89_color, fw89_gap, fw89_size); the values come from the theme
  * (doc/ui/tokens.json), so apps never hard-code them.
@@ -283,6 +284,39 @@ struct fw89_editor_def {
 
 /* The multi-tap editor as a screen of its own (doc/ui/README.md, "Multi-tap editor"). */
 fw89_screen *fw89_editor_push(fw89_app *app, const struct fw89_editor_def *def, void *ctx);
+
+/* --- Terminal ----------------------------------------------------------------------------- */
+
+/*
+ * A console (apps/terminal): scrolling output over one command line typed with the editor's
+ * multi-tap keys (doc/ui/README.md, "Multi-tap editor"), in lower case to begin with. Keys: 2-9
+ * letters (hold: the digit), 0 and 1 punctuation and space, # the input mode (hold: the other
+ * alphabet), * the symbol table (hold: complete, below), Left and Right the cursor, Up and Down
+ * scroll the output, Centre runs the line, the left softkey shows the last commands (choosing
+ * one puts it on the line) and the right softkey erases, or goes back when the line is empty.
+ */
+struct fw89_term_def {
+	const char *prompt; /* before the line, e.g. "> "; "" or NULL for none */
+	/* Centre, with a pending letter committed first: the line is echoed with the prompt and
+	   cleared, then this is called with it. It runs on the UI thread, so a command returns at
+	   once; the app may close its screen in it. */
+	void (*submit)(fw89_screen *s, const char *line);
+	/* Hold *: completes the word at the cursor. The app reads the line with fw89_term_line and
+	   replaces it with fw89_term_set_line. May be NULL. */
+	void (*complete)(fw89_screen *s);
+};
+
+/* The body. The output, the line and the last commands stay while the screen exists, through
+   its rebuilds. */
+void fw89_terminal(fw89_screen *s, const struct fw89_term_def *def);
+/* Appends text to the output, which scrolls to its end: '\n' ends a line, other control
+   characters are dropped except tabs, which become spaces. Keeps up to 8 KiB. */
+void fw89_term_print(fw89_screen *s, const char *text);
+void fw89_term_clear(fw89_screen *s);
+/* The command line (UTF-8) and the cursor's position in characters. */
+void fw89_term_line(fw89_screen *s, char *buf, size_t len, unsigned *cursor);
+/* Replaces the command line; a cursor past its end is put at the end. */
+void fw89_term_set_line(fw89_screen *s, const char *text, unsigned cursor);
 
 /* --- Overlays ----------------------------------------------------------------------------- */
 

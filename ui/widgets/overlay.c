@@ -352,7 +352,10 @@ other:
 		return true;
 	if (k->role == FW89_ROLE_CENTER || k->role == FW89_ROLE_SOFT_LEFT) {
 		ui_screen_overlay_close(s);
-		ui_editor_insert(s, mt_symbols[idx[f]]);
+		if (s->term)
+			ui_term_insert(s, mt_symbols[idx[f]]);
+		else
+			ui_editor_insert(s, mt_symbols[idx[f]]);
 	} else if (k->role == FW89_ROLE_SOFT_RIGHT || k->role == FW89_ROLE_END ||
 	           k->code == FW89_KC_STAR) {
 		ui_screen_overlay_close(s);

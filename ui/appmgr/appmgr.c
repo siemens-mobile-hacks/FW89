@@ -32,7 +32,7 @@ static fw89_screen *built;       /* the screen that exists as objects */
 static struct fw89_app *opening; /* fw89_app_start's caller while the started app pushes */
 static struct held {
 	bool long_seen;
-} held_end, held_hash;
+} held_end, held_hash, held_star;
 static int last_min = -1;
 /* The switcher's card for the idle screen (with the main menu and the dialler), as XTask lists
    it: never closed; used is when it last came in front. */
@@ -1187,13 +1187,14 @@ static void dispatch(const struct fw89_key *k) {
 	show_front();
 }
 
-/* END and # act on release when not held (a short press) and on the long press: both have a
-   long meaning (idle or the screen off; lock or the other alphabet). */
+/* Defer short presses for keys with hold actions. */
 static struct held *deferred(const struct fw89_key *k) {
 	if (k->role == FW89_ROLE_END)
 		return &held_end;
 	if (k->code == FW89_KC_HASH)
 		return &held_hash;
+	if (k->code == FW89_KC_STAR && built && built->body == UI_BODY_TERMINAL)
+		return &held_star;
 	return NULL;
 }
 
@@ -1237,6 +1238,8 @@ void ui_appmgr_tick(void) {
 	if (built && built->body == UI_BODY_EDITOR)
 		ui_editor_tick(built);
 	ui_call_tick();
+	if (built && built->body == UI_BODY_TERMINAL)
+		ui_term_tick(built);
 	ui_layer_tick();
 	ui_cpu_tick();
 }
