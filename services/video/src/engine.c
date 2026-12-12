@@ -48,7 +48,7 @@
 #define DROP_MS       120 /* a frame this late is not shown ... */
 #define SHOW_EVERY_MS 500 /* ... unless none was shown for this long */
 #define SHOW_LATE_MS  250 /* and it is no later than this, */
-#define SHOW_STALL_MS 1000 /* or none for this long, however late, if keys-only can't help */
+#define SHOW_STALL_MS 250 /* or, if keys-only can't help, after this long however late */
 #define CATCH_UP_MS   300 /* this late: on to a key frame due in the read-ahead */
 #define CATCH_UP_AHEAD_MS 150
 #define KEYS_ONLY_MS  1000 /* this late: key frames only, if they come often enough */
