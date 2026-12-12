@@ -672,6 +672,7 @@ header saying what it changes and why, and must be rebased when the NuttX pin mo
 | `0004-fat-full-length-short-names.patch` | `fs/fat`: `fat_path2dirname()` tries names of up to 12 characters (8 + dot + 3) as short names, not 11 | a file stored with a short name only (as mtools and Windows store names that fit 8.3) whose name uses all 12 characters, such as `hellodec.elf`, gave `ENOENT` (S9.1; `test/emu/card_test.py`'s image card has `fullname.dat` and `UPPERNAM.TXT`) |
 | `0005-sieffs.patch` | `fs/sieffs/`: NuttX's binding of the sieffs driver (`CONFIG_FS_SIEFFS`, with the block layout, the volume's name, the piece size and the record index's size), compiled from `fs/sieffs/sieffs`, where `tools/fw89.py` copies `third_party/sieffs`; `fs/Kconfig`, `fs/Makefile`, `fs/mount/fs_mount.c` (the MTD file systems' table, `sieffs`) | the phones' own file system on `/data` (doc/decisions.md D67, D68); the driver itself has no NuttX dependency and stays in its own repository |
 | `0007-rename-no-replace.patch` | `fs/vfs/fs_rename.c`: a mount point's `rename()` no longer removes a taken target before the file system's rename, which refuses it (`EEXIST`, `EISDIR`, `ENOTDIR`); a directory is still never moved into its own subdirectory. `fs/fat`: a new name that finds the old entry itself (another case of the same name) renames it | the phones' firmware refuses a taken name and Files asks for another one (doc/decisions.md D28, amended 2026-12-11); the removal also lost a file renamed to another case of its own name, on sieffs and FAT |
+| `0008-stack-overflow-report.patch` | `sched/sched/nxsched_checkstackoverflow.c`: a stack whose bottom `CONFIG_STACKCHECK_MARGIN` bytes were touched calls `up_stack_overflow()` (declared in `include/nuttx/arch.h`) instead of `DEBUGASSERT`; `STACKCHECK_MARGIN` may be set with `STACK_COLORATION` alone | release builds check too, and the panic names the thread (doc/decisions.md D83); `DEBUGASSERT` is compiled out of release builds, and an overflow of the UI thread silently corrupted powerd's stack |
 
 To make or rebase a patch, change a scratch copy of the NuttX files and write a `diff -u` with
 `a/` and `b/` prefixes relative to NuttX's top directory below the header.
@@ -692,7 +693,7 @@ To make or rebase a patch, change a scratch copy of the NuttX files and write a 
 
 | | release | debug (`--debug`) |
 |---|---|---|
-| NuttX config | `configs/fw89` (`CONFIG_NDEBUG`) | `configs/fw89-debug`: assertions, error and warning output, stack checks ([Debug commands](#debug-commands)) |
+| NuttX config | `configs/fw89` (`CONFIG_NDEBUG`; the stack margin check, 64 bytes) | `configs/fw89-debug`: assertions, error and warning output, the stack checks with a 256-byte margin ([Debug commands](#debug-commands)) |
 | userland | `-Os -g -DNDEBUG` | `-Og -g -DFW89_DEBUG=1` |
 | image header | | debug flag (bit 1) |
 
@@ -1038,11 +1039,15 @@ Debug builds read commands from the serial console after `fw89_main: bus OK`, on
 in `services/init/src/debug_cmd.c`.
 
 **Stack.** The commands run on their own thread with 32 KiB of stack (the init task's 4 KiB
-overflowed in a FLAC decode, S9.1). Debug builds colour every stack (`CONFIG_STACK_COLORATION`):
-`/proc/<pid>/stack` gives a thread's high-water mark, and NuttX asserts at every context switch,
-and every IRQ for the IRQ stack, that the bottom 256 bytes of the stack (`CONFIG_STACKCHECK_MARGIN`)
-were never touched (`Assertion failed : at file: sched/nxsched_checkstackoverflow.c`), so an
-overflow stops the phone instead of corrupting the heap. A command that takes the command
+overflowed in a FLAC decode, S9.1). Every build colours every stack (`CONFIG_STACK_COLORATION`,
+D83): `/proc/<pid>/stack` gives a thread's high-water mark, and at every switch away from a
+thread NuttX checks that the bottom bytes of its stack (`CONFIG_STACKCHECK_MARGIN`: 256 in debug
+builds, 64 in release) were never touched. If they were, `up_stack_overflow()`
+(`os/nuttx/arch/pmb887x/pmb887x_stack.c`, NuttX patch 0008) prints
+`PANIC stack overflow: <thread> pid <n> stack <bottom>-<top> sp <sp>` to the UART and stops the
+phone, so an overflow doesn't corrupt the stack or heap below it (the UI's overflow into powerd's
+stack, video round 3). Debug builds also assert on every IRQ that the IRQ stack's margin is
+untouched. `fw89 stack overflow` overflows a thread on purpose (`test/emu/stack_guard_test.py`). A command that takes the command
 thread's high-water mark above 3/4 prints `fw89: stack high <command> <used> of <size>`;
 `test/emu/card_test.py`'s image steps fail on that line, and its `stack` step checks both mechanisms.
 
@@ -1078,6 +1083,7 @@ thread's high-water mark above 3/4 prints `fw89: stack high <command> <used> of 
 | `fw89 ui-bench` | `ui-bench: full-screen list render+update avg <us> us (<n> frames/s), list step avg <us> us` and `ui-bench: heap <bytes> bytes, used <n>, max used <n>, frag <n> %` (LVGL's heap) |
 | `fw89 ui-pause`, `fw89 ui-resume` | stop and restart the UI's drawing and key handling; `display-test` and `key-log` pause it first, and it stays paused until `ui-resume` |
 | `fw89 stack [fill LEFT]` | the command thread's high-water mark: `fw89: stack <used> of <size>` (`fw89: stack unknown` without stack colouring); `fill` first uses the stack down to about LEFT bytes above its bottom, to test the warning and the margin check |
+| `fw89 stack overflow` | a thread named `stack-ovf` with a 2 KiB stack writes 64 bytes past its bottom: the margin check stops the phone with `PANIC stack overflow: stack-ovf pid <n> stack <bottom>-<top> sp <sp>`; `fw89: stack overflow not caught` if it doesn't |
 | `fw89 stack all` | every thread's high-water mark from procfs: `fw89: stack <pid> <name> <used> of <size>`, with ` NEAR` when less than 1 KiB of a stack more than half used stays unused, then `fw89: stack all done <threads> near <n>` (debug builds) |
 | `fw89 obex last` | the last OBEX request that failed on the file system: `fw89: obex last PUT /data/x failed: EIO (Internal Server Error)`, or `fw89: obex last none` ([obex.md](obex.md), "When a request fails") |
 | `fw89 free` | the heap: `fw89: free heap <bytes> used <bytes> free <bytes> largest <bytes>` (NuttX's `mallinfo`; largest is the biggest free block), then `fw89: free midlet-heap <bytes>`, the MIDlet heap the Java VM would take now (the same probe: 6 MiB where it fits with 1.5 MiB beside it, else the largest whole MiB down to 3) |

@@ -2566,3 +2566,45 @@ ahead; proposed, for the owner to confirm.
   Jazelle for the cross ROM generator (its C interpreter cannot run an upward stack, and the
   ROM holds no compiled code), the c4 words of the stock's configuration (unknown meaning;
   the probe ran without them).
+
+## D83. Flash images run the hot code from SDRAM; every build checks for stack overflows
+
+*Flash-boot speed and stack guard task, 2026-12-12*, after D77, D80 and D82; the measurements are in
+[video.md](video.md) "Speed" and [java.md](java.md) "Speed". **Proposed, awaiting the owner:**
+it gives up about 1.1 MB of a flash boot's heap, which the architecture's memory map kept.
+
+- **Decision: a flash image copies its hot code to SDRAM at boot.** `ld.script`'s
+  `.sdram_text` (run address 0xA8000000, load address in flash; RAM-boot images keep
+  everything in `.text`) holds what PC sampling during video, sound and Java shows hot: FFmpeg's
+  H.264, HEVC, MPEG-4/H.263, IDCT/qpel/hpel and FLAC objects, `libfw89_video`, `libfw89_audiod`
+  and its codecs (pvmp3, pvaac, Tremor, dr_flac, libopus, speexdsp), phoneME's interpreter loop
+  (`Interpreter_arm.o`, `HotRoutines1.o`) and `libfw89_javad`, the DSP PCM path, IRQ entry,
+  semaphores, `memcpy`/`memmove` and soft-float doubles. `fw89_os_start()` copies it before
+  `.data`, then cleans the D-cache and invalidates the I-cache over it by line
+  (`pmb887x_code_sync()`); nothing in it runs before (checked over the early boot's call graph).
+  It is a list of archive members, not code annotations: the Java VM's and FFmpeg's sources are
+  untouched.
+- **Cost:** 962-969 KiB of SDRAM (release 985,600 bytes on the EL71, 985,664 on the S75; debug
+  992,000; 1,023,648 since D81's M3G renderer joined `libfw89_javad`), 6 KiB more flash for veneers. The idle heap on a debug flash boot: EL71 13,183,904
+  to 12,064,488 bytes free, S75 12,928,456 to 11,884,520.
+- **Gain in the emulator's memory timing:** 5-15 % in video (MVI 5.8 to 6.1-6.3 shown/s, Aloe
+  Vera 2.6-2.8 to 3.0-3.1, the 3GP's load 79 to 76 %), MP3 decode 4-5 %, `java_bench.py` 11 %
+  on the S75, JBenchmark unchanged. The RAM boot is no faster than this: round 3's
+  "4-5 times slower" for flash boots was measured in host time and doesn't reproduce on the
+  phone's clock. The model charges a NOR line only about 1.3 times an SDRAM line, so the
+  phone's gain could be larger. Only a flash boot on the phone, before and after, can tell.
+- **One section, not per-subsystem overlays:** overlays would save SDRAM only while no video
+  or MIDlet runs, need a loader and a reload on every switch, and the heap a video needs is the
+  same either way.
+- **Every build checks stacks:** NuttX patch 0008 lets `CONFIG_STACKCHECK_MARGIN` work with
+  `CONFIG_STACK_COLORATION` alone and calls `up_stack_overflow()`, which prints
+  `PANIC stack overflow: <thread> pid <n> stack <bottom>-<top> sp <sp>` and stops the phone.
+  Release builds check 64 bytes, debug 256. The cost is a 64-byte compare at each context
+  switch and the colouring of each new stack. `fw89 stack overflow` (debug console) and
+  `test/emu/stack_guard_test.py` test it.
+- **Not taken:** an MMU guard page under each stack catches an overflow at the faulting store, even one that
+  skips the margin. It needs 4 KiB pages over the heap (TLB misses on every heap access, a
+  second-level table), stacks aligned to 4 KiB (up to 4-8 KiB lost a thread) and a NuttX
+  allocator patch. A large local array that skips the margin without writing it is still
+  missed.
+

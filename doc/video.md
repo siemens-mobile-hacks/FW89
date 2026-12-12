@@ -278,19 +278,36 @@ in the scaler, 5 % in `memcpy`, 4 % in FLAC; the Opus MKV 29 % in libopus. Telep
 takes about 4 % and interrupts 3-4 % while camping. Not changed here: audiod and the DSP path
 are another part's, and libopus at a lower rate would still synthesise CELT at 48 kHz.
 
-**Flash boots are 4-5 times slower** in memory timing, on both boards: the firmware runs
-from NOR, and FFmpeg's decoders are far larger than the I-cache, so their code is
-fetched from NOR at its first-access cost again and again (the model:
-[emu-gaps/2026-12-06-memory-timing-uncached-code-fetch.md](emu-gaps/2026-12-06-memory-timing-uncached-code-fetch.md),
-"What happens"); the RAM boot runs it from SDRAM. 20-25 s of each file: on the EL71 flash
-boot, MVI 13.5 decoded frames per second of media but only 3.6 s of it played in 22 s (the
-engine can't keep audiod's feed full, so the sound, the clock, stalls), Aloe Vera 3.2 shown/s
-(15 on the RAM boot), the 3GP every frame; on the S75 the FLV 5.4 s of media in 27 s, MVI
-2.9 s, Aloe Vera 2.8 shown/s, the MOV 0.4, the HEVC MP4 2.4; the 1080p MKV refused, with
-12.9 MB free. Whether the phone's NOR is as slow as the model (fitted to it; the stock's Java
-benchmark is within about 10 %) wasn't checked on a phone. Not changed here: the fix is the
-platform's: FFmpeg's hot code (H.264's decoder and DSP, the engine) copied to SDRAM on a
-flash boot.
+**Flash boots: the hot code in SDRAM (D83).** Round 3 measured flash boots 4-5 times slower
+than the RAM boot, in media seconds per host second. Measured by the phone's clock
+(`video_test.py --files` prints `<ms> ms by the phone, cpu <n>%`, from `fw89 cpu-info`), the
+gap doesn't reproduce: on one host the position per host second varied 3.5 times between runs
+of one image. The EL71 RAM boot plays MVI at 6.5 shown/s and Aloe Vera at 3.2 in memory timing,
+and the flash boot at 5.8 and 2.8. Round 3's 15 shown/s for Aloe Vera on the RAM boot matches
+the flash image without memory timing (14.1), so that run probably had it off. The model charges a NOR
+line about 1.3 times an SDRAM line at 208/104 MHz (`hw/arm/pmb887x/board/timings/memory.c`):
+from either, a decoder much larger than the 16 KiB I-cache misses at nearly the same cost.
+
+Flash images now copy the hot code to SDRAM at boot (`.sdram_text` in `ld.script`: FFmpeg's
+H.264, HEVC, MPEG-4/H.263 and FLAC cores, the engine, audiod and its codecs, the Java
+interpreter's loop and javad, the DSP PCM path, IRQ entry, `memcpy`): 970 KiB, 77 % of a
+video's PC samples then run from it. Debug flash images, memory timing, 25 s of each of the
+owner's files, `media ms / phone ms, shown/s, decoded/s`:
+
+| Owner's file | EL71 before | EL71 after | S75 before | S75 after |
+|---|---|---|---|---|
+| MKV, H.264 High + FLAC (MVI) | 11120/25555, 5.8, 5.8 | 11600/25526, 6.1, 6.2 | 11120/23738, 5.8, 5.9 | 12080/25414, 6.3, 6.4 |
+| MKV, H.264 + Opus (Aloe Vera) | 20480/25522, 2.8, 3.0 | 20440/24826, 3.1, 3.4 | 23720/25876, 2.6, 3.3 | 23720/25606, 3.0, 3.8 |
+| FLV, H.264 High 30 frames/s + AAC | 10767/25422, 8.9, 9.0 | 11133/25756, 9.3, 9.3 | 11367/25468, 9.2, 9.5 | 11667/25003, 9.5, 9.8 |
+| 3GP, MPEG-4 SP + AMR-NB (CPU load) | every frame, 79 % | every frame, 76 % | every frame, 68 % | every frame, 65 % |
+| MP4, HEVC 59 frames/s + AAC | 1.8, 2.2 | 2.1, 2.4 | 2.0, 2.4 | 2.6, 2.8 |
+| MOV, MPEG-4 640 x 480 + µ-law | 0.5, 1.6 | 0.2, 1.9 | 0.3, 1.9 | 0.3, 3.5 |
+
+The EL71 RAM boot, for comparison: MVI 12480/25302, 6.5, 6.6; Aloe Vera 23720/25529, 3.2,
+3.5 (the other four are *Video too large* in its 6 MB). So the move gains 5-15 % in the model,
+about what the RAM boot has over the old flash image. Whether the phone's NOR costs more than
+the model's fit (a burst-mode or wait-state difference) can only be told on a phone: MVI or
+Aloe Vera shown/s on a flash boot, before and after.
 
 **Re-encoding** (the MVI file's first 30 s, 320 x 240, AAC 96 kbit/s, EL71 RAM boot, memory
 timing):
@@ -409,5 +426,5 @@ windows (128 KB) and the views; "Memory" above.
 - MP2, E-AC-3, DTS, TrueHD, WMA and ALAC sound (played silent, "No sound: <codec>"); VP9, AV1
   and WMV pictures (*This video's picture format isn't supported*).
 - ARMv5TE assembly beyond FFmpeg's own (its ARMv5TE simple IDCT, MPEG dequantisation and prefetch are in);
-  internal SRAM or TCM for hot code: the 96 KB SRAM holds NuttX's page tables and `.ramfunc`
+  internal SRAM or TCM for hot code (SDRAM holds it on flash boots, D83): the 96 KB SRAM holds NuttX's page tables and `.ramfunc`
   (flash programming), and the TCMs are 8 KB each, too small for a decoder's inner loops.

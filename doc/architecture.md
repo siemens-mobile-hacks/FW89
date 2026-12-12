@@ -227,7 +227,8 @@ the data region in another order (FFS_2 at A1C00000, FFS_0 at A21C0000, FFS_1 at
 | `.ramfunc` (PLL/EBU switch, SDRAM refresh, flash program/erase, crash writer) | SRAM (96 KiB at 0x80000), copied from flash |
 | L1 page table (16 KiB), exception stacks, LVGL draw buffers | SRAM |
 | hot interrupt code, `memcpy` | ITCM (8 KiB at 0x01000000) |
-| `.data`, `.bss`, NuttX heap (~14 MiB on EL71) | SDRAM at 0xA8000000 |
+| `.sdram_text`, flash images only: video, sound and Java hot code (970 KiB, D83) | SDRAM at 0xA8000000, copied from flash at boot |
+| `.data`, `.bss`, NuttX heap (~12 MiB free on a flash boot) | SDRAM, after `.sdram_text` |
 
 **MMU attributes:**
 - fw banks and the apps region: cacheable, read-only.
@@ -235,7 +236,8 @@ the data region in another order (FFS_2 at A1C00000, FFS_0 at A21C0000, FFS_1 at
 - Peripherals and DSP shared RAM: strongly ordered.
 
 **Rejected:** copying all code to RAM, because it would cost about a third of 16 MiB and does not
-fit the 8 MiB phones.
+fit the 8 MiB phones. Only the code that the profiles show hot during playback and Java is
+copied (`.sdram_text`, D83).
 
 ### Building an image
 

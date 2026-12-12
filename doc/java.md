@@ -626,6 +626,11 @@ tmp/NEXT-java-jazelle2.txt.
   spread over the generated templates and the runtime, nothing to hoist by hand. In memory
   mode the picture is the emulator gap above, not the phone's. With the compiler on, the
   interpreter's speed matters less, so SRAM or TCM placement and EBU timing were not tried.
+  On flash images the interpreter's loop (`Interpreter_arm.o`, `HotRoutines1.o`) and javad run
+  from SDRAM (D83; the VM's code is unchanged, only placed): memory mode, `java_bench.py`'s
+  total 3330 to 2970 ms on the S75 and 4800-5550 to 4520 ms on the EL71; JBenchmark on the
+  S75 3171 to 3066, the same within its noise (Text 910/848, 2D 558/531, 3D 672/670, Fill
+  238/227, Animation 793/790).
 - **The fplinux phoneME patches** (alpine/aports/fplinux-phoneme): GPL-2.0-only, so no code is
   taken. Ideas noted, not implemented: skip `System.gc()` with no weak references and a
   quarter of the heap free, a jar index by name hash, a faster stack-map search in the
