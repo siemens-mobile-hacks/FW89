@@ -16,7 +16,8 @@
 struct fakeout {
 	pthread_mutex_t mu;
 	size_t block;   /* samples per write */
-	bool realtime;  /* sleep for each block's duration */
+	bool realtime;  /* writes take as long as a DAC with a fixed clock would */
+	int64_t due;    /* realtime: CLOCK_MONOTONIC ns when the written samples have played */
 	int fail_start; /* error start() returns, 0 */
 	bool running;
 	unsigned int rate, output, step;
@@ -27,6 +28,8 @@ struct fakeout {
 	size_t n, cap; /* samples */
 	/* The DSP synth: starts, stops, frames and lanes with a record. */
 	bool no_bank, midi_running;
+	bool bank_hold; /* the bank search waits for fakeout_release_bank() */
+	pthread_cond_t bank_cv;
 	unsigned int bank_calls;
 	unsigned int midi_starts, midi_stops, midi_frames, midi_records;
 };
@@ -37,6 +40,7 @@ void fakeout_init(struct fakeout *f, size_t block, bool realtime);
 void fakeout_free(struct fakeout *f);
 /* Copies the samples collected so far; returns the count. */
 size_t fakeout_take(struct fakeout *f, int16_t **out);
+void fakeout_release_bank(struct fakeout *f);
 
 /* Interleaved s16 WAV. */
 int wav_write(const char *path, const int16_t *s, size_t frames, unsigned int channels,

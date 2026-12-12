@@ -7,6 +7,15 @@
 
 #include "fakeout.h"
 
+#define FAKEOUT_QUEUE 4 /* blocks */
+
+static int64_t now_ns(void) {
+	struct timespec ts;
+
+	clock_gettime(CLOCK_MONOTONIC, &ts);
+	return (int64_t)ts.tv_sec * 1000000000 + ts.tv_nsec;
+}
+
 static int f_start(void *ctx, unsigned int rate, unsigned int output, unsigned int step) {
 	struct fakeout *f = ctx;
 	int err;
@@ -20,6 +29,7 @@ static int f_start(void *ctx, unsigned int rate, unsigned int output, unsigned i
 			f->start_at[f->starts] = f->n;
 		}
 		f->starts++;
+		f->due = 0;
 		f->running = true;
 		f->rate = rate;
 		f->output = output;
@@ -53,14 +63,25 @@ static int f_write(void *ctx, const int16_t *s, size_t n) {
 	}
 	memcpy(f->buf + f->n, s, n * sizeof(*s));
 	f->n += n;
-	unsigned int rate = f->rate;
+	int64_t wake = 0;
 
+	/* A DAC with a fixed clock behind a queue of FAKEOUT_QUEUE blocks (platform/dsp/pcm.c): a
+	 * write returns when there is room again, so a writer delayed by a loaded host doesn't slow
+	 * the playback down unless the queue runs dry. */
+	if (f->realtime && f->rate) {
+		int64_t now = now_ns(), ns = (int64_t)((uint64_t)n / 2 * 1000000000u / f->rate);
+
+		if (f->due < now)
+			f->due = now;
+		f->due += ns;
+		wake = f->due - (FAKEOUT_QUEUE - 1) * ns;
+	}
 	pthread_mutex_unlock(&f->mu);
-	if (f->realtime && rate) {
-		long ns = (long)((uint64_t)n / 2 * 1000000000u / rate);
-		struct timespec ts = {ns / 1000000000L, ns % 1000000000L};
+	if (wake) {
+		struct timespec ts = {(time_t)(wake / 1000000000), (long)(wake % 1000000000)};
 
-		nanosleep(&ts, NULL);
+		while (clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &ts, NULL) == EINTR)
+			;
 	}
 	return 0;
 }
@@ -91,7 +112,11 @@ static uint16_t bank_table[MIDI_BANK_INDEX + MIDI_ZONE_WORDS];
 static int f_midi_bank(void *ctx, struct midi_bank *bank) {
 	struct fakeout *f = ctx;
 
+	pthread_mutex_lock(&f->mu);
 	f->bank_calls++;
+	while (f->bank_hold)
+		pthread_cond_wait(&f->bank_cv, &f->mu);
+	pthread_mutex_unlock(&f->mu);
 	if (f->no_bank)
 		return -ENOENT;
 	for (unsigned int i = 0; i < MIDI_BANK_INDEX; i += 6)
@@ -166,13 +191,22 @@ const struct player_out_ops fakeout_ops = {
 void fakeout_init(struct fakeout *f, size_t block, bool realtime) {
 	memset(f, 0, sizeof(*f));
 	pthread_mutex_init(&f->mu, NULL);
+	pthread_cond_init(&f->bank_cv, NULL);
 	f->block = block;
 	f->realtime = realtime;
+}
+
+void fakeout_release_bank(struct fakeout *f) {
+	pthread_mutex_lock(&f->mu);
+	f->bank_hold = false;
+	pthread_cond_broadcast(&f->bank_cv);
+	pthread_mutex_unlock(&f->mu);
 }
 
 void fakeout_free(struct fakeout *f) {
 	free(f->buf);
 	pthread_mutex_destroy(&f->mu);
+	pthread_cond_destroy(&f->bank_cv);
 	memset(f, 0, sizeof(*f));
 }
 

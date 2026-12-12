@@ -674,12 +674,13 @@ static void test_player_midi(void) {
 	 * the request's answer); each later one fails at once, without another search. */
 	fakeout_init(&fo, 640, false);
 	fo.no_bank = true;
+	fo.bank_hold = true; /* the search outlasts the open, as on the phone */
 	p = make_player(&fo, &ev, true, 0);
 	unsigned int before = ev.n;
 
 	CHECK_INT(player_open(p, 0, path, 0, true), 0);
-	for (int i = 0; i < 2000 && (e = find_event(&ev, AUDIOD_EVT_ERROR, before)) < 0; i++)
-		sleep_ms(10);
+	fakeout_release_bank(&fo);
+	WAIT_UNTIL((e = find_event(&ev, AUDIOD_EVT_ERROR, before)) >= 0);
 	CHECK(e >= 0 && ev.m[e].u.error.where == AUDIOD_AT_OPEN && ev.m[e].u.error.error == -ENOENT);
 	player_status(p, &st);
 	CHECK(st.state == AUDIOD_STOPPED);
