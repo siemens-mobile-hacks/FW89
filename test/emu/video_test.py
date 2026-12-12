@@ -50,8 +50,9 @@ import gen  # noqa: E402
 import uidemo  # noqa: E402
 
 CARD_MIB = 128
-STATE = re.compile(r'video: (\S+) (\w+) pos (\d+) dur (\d+) shown (\d+) dropped (\d+) av (-?\d+) '
-                   r'view (\d+)x(\d+) turns (\d) err (-?\d+)')
+STATE = re.compile(r'video: (.+?) (\w+) pos (\d+) dur (\d+) shown (\d+) dropped (\d+) av (-?\d+) '
+                   r'view (\d+)x(\d+) turns (\d) err (-?\d+)'
+                   r'(?: decoded (\d+) skipped (\d+) sound (\d))?')
 SYNC_MS = 100
 BEEP_TOL_MS = 30
 SEEK_MS = 6000
@@ -96,7 +97,11 @@ def make_clips(d):
 
 
 def make_card(out, clips):
-    size = CARD_MIB << 20
+    used = sum(f.stat().st_size for f in clips.iterdir())
+    mib = CARD_MIB
+    while mib < (used >> 20) * 9 // 8 + 64:
+        mib *= 2  # the emulator's cards are a power of two
+    size = mib << 20
     with open(out, 'wb') as f:
         f.truncate(size)
         f.write(gen.mbr(size // gen.SECTOR))
@@ -143,7 +148,9 @@ class Video:
             return None
         g = m.groups()
         return {'name': g[0], 'state': g[1], 'pos': int(g[2]), 'dur': int(g[3]),
-                'shown': int(g[4]), 'dropped': int(g[5]), 'av': int(g[6]), 'err': int(g[10])}
+                'shown': int(g[4]), 'dropped': int(g[5]), 'av': int(g[6]), 'err': int(g[10]),
+                'decoded': int(g[11] or 0), 'skipped': int(g[12] or 0),
+                'sound': g[13] == '1'}
 
     def send(self, text):
         """A command that prints nothing: its echo is enough."""
@@ -302,6 +309,46 @@ class Video:
                              f'not refused with {-EFBIG}')
         return True
 
+    def survey(self, names, seconds):
+        """Each file in turn for `seconds`: a line of what it did (--files)."""
+        wav = ROOT / 'build/run' / self.name / 'audio.wav'
+        for name, orig in names:
+            path = f'/card/Videos/{name}'
+            self.heap()
+            uidemo.emu_ok('serial', self.name, '--send', f'fw89 video open {path}\\r', '--expect',
+                          r'\n', '--timeout', 30)
+            t0, w0 = time.monotonic(), self.wav_seconds()
+            first = last = None
+            while time.monotonic() - t0 < seconds:
+                time.sleep(1)
+                st = self.state()
+                if st and st['name'] == name:
+                    last = st
+                    if first is None and st['shown']:
+                        first = (time.monotonic() - t0, st)
+                    if st['state'] in ('closed', 'ended', 'failed'):
+                        break
+            w1 = self.wav_seconds()
+            level = -120.0
+            if wav.exists() and w1 > w0 + 0.5:
+                try:
+                    rate, x = audio.read_wav(wav)
+                    seg = audio.mono(x)[int(w0 * rate):int(w1 * rate)]
+                    level = audio.to_db(audio.rms(seg)) if seg.size else level
+                except ValueError:
+                    pass
+            self.send('video pause')
+            if not last:
+                print(f'survey: {orig}: no state', flush=True)
+                continue
+            ran = time.monotonic() - t0
+            fps = last['shown'] * 1000 / last['pos'] if last['pos'] else 0
+            print(f'survey: {orig}: {last["state"]} err {last["err"]} pos {last["pos"]} ms in '
+                  f'{ran:.0f} s, shown {last["shown"]} dropped {last["dropped"]} decoded '
+                  f'{last["decoded"]} skipped {last["skipped"]} ({fps:.1f} shown/s), sound '
+                  f'{int(last["sound"])}, capture {level:.0f} dBFS, first picture '
+                  f'{"%.0f s" % first[0] if first else "never"}', flush=True)
+
     def audio(self):
         uidemo.emu_ok('stop', self.name)
         rate, x = audio.read_wav(ROOT / 'build/run' / self.name / 'audio.wav')
@@ -337,10 +384,11 @@ class Video:
         return ok
 
 
-def start(name, board, flash, card):
+def start(name, board, flash, card, icount=False):
     uidemo.emu_ok('stop', name)
     if not uidemo.emu_ok('start', name, '--device', f'siemens-{board}', '--flash', flash,
-                         '--serial', '--sdcard', card, '--wav'):
+                         '--serial', '--sdcard', card, '--wav',
+                         *(('--icount', 'shift=3,sleep=off') if icount else ())):
         return False
     if not uidemo.emu_ok('wait', name, '--serial', r'fw89_main: ui -?\d+', '--timeout', 240):
         return False
@@ -362,6 +410,12 @@ def main():
     p.add_argument('--no-build', action='store_true', help='use the existing image')
     p.add_argument('--only', choices=['drops', 'large'],
                    help='only that part (large: and wide and huge)')
+    p.add_argument('--files', type=Path,
+                   help='instead of the test: play each video in this folder (never committed) '
+                        'and print what it did')
+    p.add_argument('--seconds', type=int, default=20, help='--files: seconds for each')
+    p.add_argument('--icount', action='store_true',
+                   help='the emulator clocked by instructions (8 ns each), for repeatable speed')
     a = p.parse_args()
     name = a.name or f'video-{a.board}'
     base = a.base or os.environ.get(f'FW89_FULLFLASH_{a.board.upper()}')
@@ -374,7 +428,18 @@ def main():
                     '--debug'])
     shutil.rmtree(work, ignore_errors=True)
     (work / 'clips').mkdir(parents=True)
-    make_clips(work / 'clips')
+    survey = []
+    if a.files:
+        for i, f in enumerate(sorted(p for p in a.files.iterdir() if p.is_file())):
+            # The console splits its line at spaces: short names on the card.
+            short = f'f{i:02d}{f.suffix.lower()}'
+            try:
+                os.link(f, work / 'clips' / short)
+            except OSError:
+                shutil.copyfile(f, work / 'clips' / short)
+            survey.append((short, f.name))
+    else:
+        make_clips(work / 'clips')
     flash = work / 'flash.bin'
     uidemo.run([sys.executable, ROOT / 'tools/fw89.py', 'flash', '--board', a.board, '--debug',
                 '--base', Path(base).resolve(), '--out', flash])
@@ -382,8 +447,10 @@ def main():
     make_card(card, work / 'clips')
     v = Video(a, name)
     try:
-        if not start(name, a.board, flash, card):
+        if not start(name, a.board, flash, card, a.icount):
             v.fail('start: no "fw89_main: ui" or no card at boot')
+        elif survey:
+            v.survey(survey, a.seconds)
         elif a.only == 'drops':
             v.drops()
         elif a.only == 'large':

@@ -374,7 +374,8 @@ $E stop emu-el71
   file of its own in the run directory. `--serial`, `--wav`, `--sdcard`,
   `--accessory`, `--startup`, `--gdb` (port 1234, so one instance at a time), `--trace`,
   `--trace-io`, `--trace-log`, `--trace-time` are passed to the emulator; any trace goes to
-  `trace.log`. Arguments after `--` go to QEMU, for example `-- -rtc base=2025-01-01T12:00:00`
+  `trace.log`. `--icount shift=3,sleep=off` clocks the CPU by instructions (8 ns each, the
+  emulator's `--qemu-icount`), for speeds that don't depend on the host. Arguments after `--` go to QEMU, for example `-- -rtc base=2025-01-01T12:00:00`
   for a fixed clock (the phone adds its own time-zone setting) or `-icount shift=3,sleep=off`.
 - **Flash writes:** the emulator opens the flash read-only by default, so whatever the phone
   programs is gone after `stop`. `--rw` keeps it in the copy, `build/run/<name>/flash.bin`

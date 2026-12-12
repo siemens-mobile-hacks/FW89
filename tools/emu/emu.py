@@ -365,7 +365,7 @@ def sim_args(sim=None, imsi=None, operator=None, ki=None, pin1=None, storage=Non
 
 def start(name, device, flash, serial=False, wav=False, sdcard=None, accessory=None,
         startup=None, gdb=False, trace=None, trace_io=None, trace_log=None, trace_time=False,
-        rw=False, gsm=(), sim=(), qemu=(), wait_serial=False):
+        rw=False, gsm=(), sim=(), qemu=(), wait_serial=False, icount=None):
     d = rundir(name)
     stop(name, quiet=True)
     shutil.rmtree(d, ignore_errors=True)
@@ -403,6 +403,8 @@ def start(name, device, flash, serial=False, wav=False, sdcard=None, accessory=N
             args += [opt, val]
     if trace_time:
         args.append('--trace-time')
+    if icount:
+        args += ['--qemu-icount', icount]
     args += list(gsm) + list(sim)
     if sdcard:
         sd = Path(sdcard).resolve()
@@ -640,6 +642,8 @@ def add_start_options(p):
     p.add_argument('--sim-ki', metavar='HEX')
     p.add_argument('--sim-pin1', metavar='PIN')
     p.add_argument('--sim-storage', metavar='FILE', help='SIM state, kept in place between runs')
+    p.add_argument('--icount', metavar='OPTS',
+                   help='the CPU clocked by instructions, e.g. shift=3,sleep=off (8 ns each)')
 
 
 def start_kwargs(a, qemu):
@@ -648,7 +652,7 @@ def start_kwargs(a, qemu):
         trace_log=a.trace_log, trace_time=a.trace_time,
         gsm=gsm_args(a.gsm, a.gsm_arfcn, a.gsm_pcs1900, a.gsm_gsmtap),
         sim=sim_args(a.sim, a.sim_imsi, a.sim_operator, a.sim_ki, a.sim_pin1, a.sim_storage),
-        qemu=qemu, wait_serial=a.wait_serial)
+        qemu=qemu, wait_serial=a.wait_serial, icount=a.icount)
 
 
 def decode_text(text):
