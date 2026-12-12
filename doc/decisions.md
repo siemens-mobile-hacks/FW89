@@ -829,8 +829,9 @@ and asks for a fullflash backup before the first write-enabled RAM boot ([ramboo
 No build variant (D66): a read-only RAM boot, if the owner wants one again, would be a runtime
 switch (the mount option `ro` exists in the sieffs glue), not a second image.
 
-*Proposal 2026-12-11 (task agent, G6), **pending the owner's go**; the receive-only rule above stays
-in force until the owner answers.* A run-time transmit switch for RAM-boot images, off by default:
+*Amended 2026-12-11 (owner): asked to approve the transmit switch below, the owner answered
+"Approve the switch and start" (start: the calibrated power ramp, G6). Receive-only stays the
+default; transmitting needs the owner's `fw89 radio tx on`.* A run-time transmit switch for RAM-boot images, off by default:
 - **The switch:** `fw89 radio tx on|off` on the debug console (debug images only) sets the key
   `transmit` of the settings namespace `telephony` on the phone's `/data`. It is read at the next
   start, never by itself: nothing changes until the owner sets it, and a RAM boot without the key
@@ -849,7 +850,7 @@ in force until the owner answers.* A run-time transmit switch for RAM-boot image
   the registration completes without it: two RAM boots of the S75 in the emulator, the first
   receive-only until `fw89 radio tx on`, the second registered with `sim: refused INS 0xD6`). Without
   the setting, `ramboot_test.py` still finds 0 uplink bursts on the air.
-- **What is not done yet, and why this is only a proposal:** the PA level and the ramp are still
+- **What is not done yet:** the PA level and the ramp are still
   the fixed telegram R3 0x3F81 and the TPU strobes traced from the emulator, not the phone's
   calibrated ramp (facts 27-28, [hw/gsm-l1-rf.md](hw/gsm-l1-rf.md) open question 1); the network's
   power level and timing advance are received and reported (`telephony: l1 tx on power=<pcl>
