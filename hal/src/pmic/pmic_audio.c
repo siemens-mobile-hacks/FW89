@@ -17,8 +17,8 @@
 
 #define AUDIO_MODES (D1094XX_SUPPLY_MODE_VAUDREGA_MODE | D1094XX_SUPPLY_MODE_VAUDREGB_MODE)
 
-/* VREG1, VSIMREGA, VSIMREGB and VAUDREGA. */
-#define SUPPLIES_AUDIO_ON 0x1Du
+/* doc/hw/pmic.md fact 33: the EL71 keeps bits 5:0 of SWITCH_MUX_5 for PMIC types 0 and 1. */
+#define MUX_5(v) ((uint8_t)((v) & hal_pmic_stock()->switch_mux_5_mask))
 
 #ifdef FW89_BOARD_S75
 #define MONO_ON 0x01u
@@ -46,12 +46,12 @@ int hal_pmic_audio_init(void) {
 		ret = hal_pmic_update(D1094XX_SUPPLY_MODE, AUDIO_MODES, AUDIO_MODES);
 #ifdef FW89_RAMBOOT
 	/*
-	 * RAM boot writes only the stock's values: its whole SUPPLY_ENABLE_1 with audio on
-	 * (doc/hw/pmic.md fact 4). The read-modify-write below would keep the regulators the
+	 * RAM boot writes only the stock's values: its whole SUPPLY_ENABLE_1 with bit 4 on (0x1D,
+	 * doc/hw/pmic.md facts 4, 28). The read-modify-write below would keep the regulators the
 	 * stock switches off and make a value the stock never writes.
 	 */
 	if (ret == 0)
-		ret = hal_pmic_write(D1094XX_SUPPLY_ENABLE_1, SUPPLIES_AUDIO_ON);
+		ret = hal_pmic_write(D1094XX_SUPPLY_ENABLE_1, hal_pmic_stock()->supplies_card_on);
 #else
 	if (ret == 0)
 		ret = hal_pmic_update(D1094XX_SUPPLY_ENABLE_1, D1094XX_SUPPLY_ENABLE_1_VAUDREGA_EN,
@@ -106,7 +106,7 @@ int hal_pmic_audio_route(enum hal_pmic_output output, uint8_t gain, bool stereo)
 	        {D1094XX_MONO_CONTROL, MONO_ON},
 	};
 	const uint8_t headset[][2] = {
-	        {D1094XX_SWITCH_MUX_5, 0x0C},
+	        {D1094XX_SWITCH_MUX_5, MUX_5(0x0C)},
 	        {D1094XX_STEREO_CONTROL, stereo ? 0x01 : 0x22},
 	};
 	int ret;
@@ -133,7 +133,7 @@ int hal_pmic_audio_mute(void) {
 }
 
 int hal_pmic_audio_off(void) {
-	static const uint8_t regs[][2] = {
+	const uint8_t regs[][2] = {
 	        {D1094XX_MONO_CONTROL, 0},
 	        {D1094XX_STEREO_CONTROL, 0},
 	        {D1094XX_ADC_CONTROL, 0},
@@ -152,7 +152,7 @@ int hal_pmic_audio_off(void) {
 	        {D1094XX_SWITCH_MUX_2, 0},
 	        {D1094XX_SWITCH_MUX_3, 0},
 	        {D1094XX_SWITCH_MUX_4, 0},
-	        {D1094XX_SWITCH_MUX_5, 0},
+	        {D1094XX_SWITCH_MUX_5, MUX_5(0)},
 	        {D1094XX_SWITCH_MUX_2, 0},
 	};
 	return hal_pmic_write_seq(regs, N(regs));

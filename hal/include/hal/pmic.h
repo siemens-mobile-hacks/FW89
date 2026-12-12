@@ -7,6 +7,7 @@
  */
 #pragma once
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -14,6 +15,35 @@
 int hal_pmic_init(void);
 /* The identification register as read by hal_pmic_init (0 before it succeeded). */
 uint8_t hal_pmic_id(void);
+
+/*
+ * The stock firmware's PMIC type (doc/hw/pmic.md fact 16): from the identification's model and
+ * vendor bits, 0 (0x84), 1 (0x04), 2 (0x85), 3 (0x05), 4 (0x86), on the EL71 also 5 (0x06),
+ * anything else HAL_PMIC_TYPE_UNKNOWN, with which the stock runs on (fact 35).
+ */
+#define HAL_PMIC_TYPE_UNKNOWN 0x0Fu
+/* hal_pmic_type() before the identification was read. */
+#define HAL_PMIC_TYPE_NONE 0xFFu
+uint8_t hal_pmic_type_of(uint8_t id);
+uint8_t hal_pmic_type(void);
+
+/*
+ * The values the stock firmware writes that depend on the type, on this board (doc/hw/pmic.md
+ * facts 25-36, the table "What FW89 does for each identification").
+ */
+struct hal_pmic_stock {
+	uint8_t supplies_card_off; /* SUPPLY_ENABLE_1 with the SIM's supply off: start, switch-off */
+	uint8_t supplies_card_on;  /* ... and on */
+	uint8_t light_idle;        /* LIGHT_CONTROL, backlight boost off */
+	uint8_t light_boost;       /* LIGHT_CONTROL, boost on */
+	uint8_t rf_voltage[2];     /* RF_VOLTAGE with VRF1, then with VRF2, at the radio's start */
+	uint8_t switch_mux_5_mask; /* what SWITCH_MUX_5 keeps of a value */
+	bool supply_control_set;   /* SUPPLY_CONTROL_1 is written at start, with: */
+	uint8_t supply_control;
+};
+const struct hal_pmic_stock *hal_pmic_stock_for(uint8_t type);
+/* For hal_pmic_type(); before the identification was read, the unknown type's. */
+const struct hal_pmic_stock *hal_pmic_stock(void);
 
 /*
  * Like the stock firmware (doc/hw/charging.md fact 2), CHARGE_CONTROL (0x10) is never written
@@ -36,12 +66,16 @@ int hal_pmic_irq_status(uint8_t status[2]);
  * PMIC may cut the supplies; the caller stops everything and waits.
  */
 int hal_pmic_power_off(void);
-/* SUPPLY_ENABLE_1 = 0x0D, the value both stock firmwares write at switch-off (pmic.md 13-14). */
+/*
+ * SUPPLY_ENABLE_1 with the SIM's supply off, the value the stock firmwares write at switch-off
+ * (pmic.md facts 13-14; 0x0D, on the EL71 0x00 for an unknown type, fact 28).
+ */
 int hal_pmic_switch_off_supplies(void);
 /*
- * SUPPLY_CONTROL_1 (0x09: VREG1_MODE, the VREG2/VREG3 levels, STEPDOWN_MODE) as the stock S75
- * and S68 write it at boot, 0xFF (doc/hw/pmic.md fact 23). before gets the value read first.
- * Returns -ENOTSUP on a board whose stock firmware doesn't write it (the EL71).
+ * SUPPLY_CONTROL_1 (0x09: VREG1_MODE, the VREG2/VREG3 levels, STEPDOWN_MODE) as the stock writes
+ * it at start: 0xFF on the S75 and S68 (doc/hw/pmic.md facts 23, 36), 0xB7 on the EL71 for
+ * types 0 and 1 (fact 25). before gets the value read first. Returns -ENOTSUP where the stock
+ * doesn't write it (the EL71's other types).
  */
 int hal_pmic_supply_control_init(uint8_t *before);
 /*
@@ -51,6 +85,11 @@ int hal_pmic_supply_control_init(uint8_t *before);
  * the three values read first. -ENOTSUP on the EL71, whose stock never writes 0x0D or 0x0E.
  */
 int hal_pmic_stock_boot_rest(uint8_t before[3]);
+/*
+ * The radio's rails as the stock turns them on (doc/hw/gsm-l1-rf.md fact 3, pmic.md fact 28):
+ * RF_VOLTAGE for VRF1, RF_ENABLE VRF1, RF_VOLTAGE with VRF2, RF_ENABLE VRF1 and VRF2.
+ */
+int hal_pmic_rf_supplies_on(void);
 
 /*
  * Charger (doc/hw/charging.md). IRQ_MASK_1 = 0x0A and IRQ_MASK_2 = 0x40, the stock's start-up

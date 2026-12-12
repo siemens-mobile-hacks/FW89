@@ -1,9 +1,11 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * hal/pmic: identification, locked read-modify-write and sequences (on LIGHT_PWM2, restored
- * afterwards), the turn-off reason and the IRQ status reads. The power-off request is tested in
+ * hal/pmic: identification and the stock's type, locked read-modify-write and sequences (on
+ * LIGHT_PWM2, restored afterwards), the type's radio rails and SUPPLY_CONTROL_1 read back, the
+ * turn-off reason and the IRQ status reads. The power-off request is tested in
  * the emulator test (test/emu/power_test.py), not here.
  */
+#include <errno.h>
 #include <stdint.h>
 
 #include <board.h>
@@ -34,6 +36,27 @@ HALTEST_SUITE(pmic) {
 	hal_pmic_write(D1094XX_LIGHT_PWM2, saved);
 	hal_pmic_read(D1094XX_LIGHT_PWM2, &v);
 	tap_eq_u32("LIGHT_PWM2 restored", saved, v);
+
+	/* doc/hw/pmic.md facts 16, 24-36: the stock's type and its values, read back. */
+	uint8_t type = hal_pmic_type();
+	const struct hal_pmic_stock *stock = hal_pmic_stock();
+	tap_diag("PMIC type %u", type);
+	tap_eq_u32("type from the identification", hal_pmic_type_of(id), type);
+	tap_eq_u32("the type's values", (uint32_t)(uintptr_t)hal_pmic_stock_for(type),
+	        (uint32_t)(uintptr_t)stock);
+	tap_eq_u32("radio rails on", 0, (uint32_t)hal_pmic_rf_supplies_on());
+	hal_pmic_read(D1094XX_RF_VOLTAGE, &v);
+	tap_eq_u32("RF_VOLTAGE the type's", stock->rf_voltage[1], v);
+	hal_pmic_read(D1094XX_RF_ENABLE, &v);
+	tap_eq_u32("RF_ENABLE VRF1 and VRF2", 0x03, v);
+	uint8_t before = 0;
+	int ret = hal_pmic_supply_control_init(&before);
+	tap_eq_u32("SUPPLY_CONTROL_1 as the stock", stock->supply_control_set ? 0 : (uint32_t)-ENOTSUP,
+	        (uint32_t)ret);
+	if (ret == 0) {
+		hal_pmic_read(D1094XX_SUPPLY_CONTROL_1, &v);
+		tap_eq_u32("SUPPLY_CONTROL_1 the type's", stock->supply_control, v);
+	}
 
 	tap_eq_u32("TURNOFF_REASON read", 0, (uint32_t)hal_pmic_turnoff_reason(&reason));
 	tap_diag("TURNOFF_REASON 0x%02x", reason);

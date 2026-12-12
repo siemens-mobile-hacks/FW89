@@ -340,25 +340,31 @@ S-S75 and S-EL71, and the earlier audio traces). `test/host/tools/test_ramboot.p
 compiled list against that table for both boards; `test/emu/ramboot_test.py` checks every PMIC
 write in its traces against it.
 
-The list was traced on the Dialog part 0x85. It holds for the stock's PMIC types 2 and 3
-(signatures 0x85 and 0x05, any revision), which take the same code paths
-([hw/pmic.md](hw/pmic.md) facts 16-19); the owner's S75 has the ST part 0x25 (type 3). Before
-the list, `hal/i2c` checks the identification read at start (`hal_pmic_id_allowed()`): for any
-other part every PMIC write is refused with `pmic: refused 0x<reg> (PMIC id 0x<id>: no stock
-values traced for it)`. Register reads are never refused.
+The list was traced on the Dialog part 0x85 (the stock's PMIC type 2). It holds for every
+identification, as the stock runs with every one ([hw/pmic.md](hw/pmic.md) fact 35):
+`hal_pmic_allowed(id, reg, value)` takes the identification read at start, and the registers
+whose stock values depend on the type (SUPPLY_ENABLE_1, SUPPLY_CONTROL_1, RF_VOLTAGE and
+LIGHT_CONTROL) get that type's values from the stock's code (facts 24-36, the table "What FW89
+does for each identification", `hal/src/pmic/pmic_type.c`), as no trace can show another type.
+On the S75 and S68 every type gets the values below; on the EL71 types 0, 1, 4, 5 and the
+unknown type differ in those four registers. The owner's S75 has the ST part 0x25 (type 3), the
+same list as 0x85. If the identification couldn't be read, every PMIC write is refused with
+`pmic: refused 0x<reg> (the PMIC's identification wasn't read)`. Register reads are never
+refused. `test/host/hal/test_pmic_types.c` checks each type's writes and list against the facts.
 
 | Register | Allowed values | Stock source |
 |---|---|---|
 | 0x03 IRQ_MASK_1 | 0A | boot, both |
 | 0x04 IRQ_MASK_2 | 40 | boot, both |
-| 0x06 SUPPLY_ENABLE_1 | 0D, 1D | boot (0D, then 1D with audio), switch-off 0D, both |
+| 0x06 SUPPLY_ENABLE_1 | 0D, 1D (EL71 unknown type: 00, 10) | boot (0D, then 1D with audio), switch-off 0D, both |
+| 0x09 SUPPLY_CONTROL_1 | S75, S68 FF; EL71 types 0, 1 B7, other types none | start ([hw/pmic.md](hw/pmic.md) facts 23, 25, 36) |
 | 0x0A SUPPLY_MODE | 06 | boot, both |
 | 0x07 SUPPLY_ENABLE_2, 0x0D, 0x0E POWER | S75, S68: 09, 00, 10 | their boot image; written only by `fw89 sim pmic-stock` ([hw/sim.md](hw/sim.md) fact 20) |
 | 0x08 RF_ENABLE | 01, 03 | the radio's start, all three phones (VRF1, then VRF1 and VRF2; pmic-stock-writes S-RF) |
-| 0x0B RF_VOLTAGE | 12, 1A | the radio's start, all three phones (VRF1, then VRF2 too, at 2.85 V; VRF3 level 1) |
+| 0x0B RF_VOLTAGE | 12, 1A (EL71 types 0, 1 and unknown: 00, 08) | the radio's start, all three phones (VRF1, then VRF2 too, at 2.85 V; VRF3 level 1) |
 | 0x0C LIGHT_ENABLE | 07; EL71 also 05; S75 05 only while the W2182 holds the flash LED off | light init; backlight on |
 | 0x12, 0x13 LIGHT_PWM1/2 | S75 00-28 and 40; EL71 00-40 | backlight fade and boot peak |
-| 0x14 LIGHT_CONTROL | 3A; EL71 also 3E; S75 3E only while the W2182 holds the flash LED off | boost off; boost on (backlight) |
+| 0x14 LIGHT_CONTROL | 3A; EL71 also 3E; S75 3E only while the W2182 holds the flash LED off (EL71 types 0, 1: 01, 05; 4, 5: BA, BE; unknown: 00, 04) | boost off; boost on (backlight) |
 | 0x40, 0x41, 0x45, 0x51, 0x54 GAIN_0/1/3/6/9 | 39 | boot; S75 playback stop (40, 41) |
 | 0x44 GAIN_2 | 79 | boot, both |
 | 0x42 MONO_CONTROL | 00; S75 01, EL71 02 | playback stop / start |

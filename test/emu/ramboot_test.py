@@ -218,8 +218,8 @@ SUPPLY_ENABLE_1, SUPPLY_CONTROL_1, VREG1_EN = 0x06, 0x09, 0x01
 
 def check_supply_control(rundir, board, serial, failures):
     """REG1 as the stock configures it (doc/hw/pmic.md fact 23): SUPPLY_CONTROL_1 = 0xFF once at
-    start on the S75 and S68, never written on the EL71; no SUPPLY_ENABLE_1 write without
-    VREG1_EN."""
+    start on the S75 and S68, never written on the EL71 with the emulator's 0x85 (type 2; types 0
+    and 1 get 0xB7, fact 25); no SUPPLY_ENABLE_1 write without VREG1_EN."""
     writes = [(int(m.group(2), 16), int(m.group(3), 16))
               for m in map(PMIC_WRITE.match,
                            (rundir / 'trace.log').read_text(errors='replace').splitlines()) if m]

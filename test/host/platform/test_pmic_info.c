@@ -7,6 +7,8 @@
 #include <stdarg.h>
 #include <stdbool.h>
 #include <stdint.h>
+#include <sys/wait.h>
+#include <unistd.h>
 
 #include <board.h>
 #include <hal/os.h>
@@ -43,9 +45,13 @@ int hal_pmic_power_off(void) {
 	return 0;
 }
 
+const struct hal_pmic_stock *hal_pmic_stock(void) {
+	return hal_pmic_stock_for(hal_pmic_type_of(pmic_id_value));
+}
+
 int hal_pmic_supply_control_init(uint8_t *before) {
 	*before = 0x7F;
-	return 0;
+	return hal_pmic_stock()->supply_control_set ? 0 : -ENOTSUP;
 }
 
 int hal_pmic_stock_boot_rest(uint8_t before[3]) {
@@ -101,11 +107,47 @@ static void test_init(void) {
 	turnoff_ret = 0;
 	CHECK_INT(pmic_init(), 0);
 	CHECK(pmic_boot_info()->known);
+	CHECK_INT(pmic_boot_info()->type, 3);
 	CHECK(pmic_boot_info()->turnoff_read);
 	CHECK_INT(pmic_boot_info()->turnoff, 0x4A);
+	CHECK_STR(logs[0],
+	        "pmic: id 0x25 (ST model 5 revision 4, type 3), last turn-off 0x4a by-register");
+#ifdef FW89_BOARD_EL71
+	/* doc/hw/pmic.md fact 25: the EL71 writes SUPPLY_CONTROL_1 only for types 0 and 1. */
+	CHECK_INT(log_count, 1);
+#else
 	CHECK_INT(log_count, 2);
-	CHECK_STR(logs[0], "pmic: id 0x25 (ST model 5 revision 4), last turn-off 0x4a by-register");
 	CHECK_STR(logs[1], "pmic: SUPPLY_CONTROL_1 0x7f, now 0xff as the stock");
+#endif
+}
+
+/* Fact 35: the stock runs on with an identification it doesn't know; so does FW89. */
+static void test_unknown(void) {
+	pmic_id_value = 0x00;
+	log_count = 0;
+	CHECK_INT(pmic_init(), 0);
+	CHECK(!pmic_boot_info()->known);
+	CHECK_INT(pmic_boot_info()->type, 0x0F);
+	CHECK_STR(logs[0], "pmic: id 0x00 (ST model 0 revision 0, type 15 unknown, as the stock), "
+	                   "last turn-off 0x4a by-register");
+#ifdef FW89_BOARD_EL71
+	CHECK_INT(log_count, 1);
+#else
+	CHECK_STR(logs[1], "pmic: SUPPLY_CONTROL_1 0x7f, now 0xff as the stock");
+#endif
+}
+
+/* Facts 16, 25: the EL71's types 0 and 1 get SUPPLY_CONTROL_1 = 0xB7. */
+static void test_el71_type_0(void) {
+	pmic_id_value = 0x84;
+	log_count = 0;
+	CHECK_INT(pmic_init(), 0);
+	CHECK_INT(pmic_boot_info()->type, 0);
+#ifdef FW89_BOARD_EL71
+	CHECK_STR(logs[1], "pmic: SUPPLY_CONTROL_1 0x7f, now 0xb7 as the stock");
+#else
+	CHECK_STR(logs[1], "pmic: SUPPLY_CONTROL_1 0x7f, now 0xff as the stock");
+#endif
 }
 
 static void test_known(void) {
@@ -120,9 +162,24 @@ static void test_known(void) {
 	CHECK(dialog);
 }
 
+/* pmic_init() runs once per process. */
+static void in_child(void (*test)(void)) {
+	pid_t pid = fork();
+
+	if (pid == 0) {
+		test();
+		_exit(check_result("pmic_info child"));
+	}
+	int status = 0;
+	waitpid(pid, &status, 0);
+	CHECK(WIFEXITED(status) && WEXITSTATUS(status) == 0);
+}
+
 int main(void) {
 	test_decode();
 	test_known();
-	test_init();
+	in_child(test_init);
+	in_child(test_unknown);
+	in_child(test_el71_type_0);
 	return check_result("pmic_info");
 }

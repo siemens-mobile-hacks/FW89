@@ -581,8 +581,7 @@ class PmicAllowList(unittest.TestCase):
         main = out / 'main.c'
         main.write_text('#include <stdbool.h>\n#include <stdint.h>\n#include <stdio.h>\n'
                         '#include <hal/w2182.h>\n'
-                        'bool hal_pmic_allowed(uint8_t reg, uint8_t value);\n'
-                        'bool hal_pmic_id_allowed(uint8_t id);\n'
+                        'bool hal_pmic_allowed(uint8_t id, uint8_t reg, uint8_t value);\n'
                         'bool hal_w2182_flash_held_off(void) {\n'
                         f'\treturn {"true" if held_off else "false"};\n}}\n'
                         f'int main(void) {{\n{body}\treturn 0;\n}}\n')
@@ -590,37 +589,56 @@ class PmicAllowList(unittest.TestCase):
         subprocess.run(['cc', '-std=c17', '-Wall', '-Wextra', '-Werror', f'-I{out / "gen"}',
                         f'-I{ROOT / "hal/include"}', f'-I{ROOT / "hal/regs"}',
                         f'-I{ROOT / "third_party/bsp/lib/gen"}', main,
-                        ROOT / 'hal/src/pmic/pmic_allow.c', '-o', exe], check=True)
+                        ROOT / 'hal/src/pmic/pmic_allow.c', ROOT / 'hal/src/pmic/pmic_type.c',
+                        '-o', exe], check=True)
         text = subprocess.run([exe], check=True, capture_output=True, text=True).stdout
         return [tuple(map(int, line.split())) for line in text.splitlines()]
 
-    def allowed_pairs(self, board, held_off=False):
+    def allowed_pairs(self, board, held_off=False, pmic_id=0x85):
         return self.run_allow(board, '\tfor (int r = 0; r < 256; r++)\n'
                                      '\t\tfor (int v = 0; v < 256; v++)\n'
-                                     '\t\t\tif (hal_pmic_allowed(r, v))\n'
+                                     f'\t\t\tif (hal_pmic_allowed({pmic_id}, r, v))\n'
                                      '\t\t\t\tprintf("%d %d\\n", r, v);\n', held_off)
 
-    def test_id_guard(self):
-        # doc/hw/pmic.md facts 16-19: the stock's types 2 (Dialog 0x85) and 3 (ST 0x05) only;
-        # 0x25 is the owner's S75, 0x85 the emulator's.
+    # doc/hw/pmic.md facts 25, 28, 35, 36: the registers whose stock values depend on the type.
+    TYPE_REGS = (0x06, 0x09, 0x0B, 0x14)
+    # One identification per type (fact 16): 0x25 is the owner's S75 (type 3), 0x85 the emulator's.
+    IDS = (0x84, 0x04, 0x85, 0x25, 0x86, 0x06, 0x00, 0xFF)
+
+    def test_every_identification(self):
+        # Fact 35: the stock runs with every identification, so every one has a list; apart from
+        # the type-dependent registers (test/host/hal/test_pmic_types.c checks their values) it is
+        # the traced type 2's.
         for board in ('el71', 's75', 's68'):
-            with self.subTest(board=board):
-                ids = {i for (i,) in self.run_allow(
-                    board, '\tfor (int i = 0; i < 256; i++)\n'
-                           '\t\tif (hal_pmic_id_allowed(i))\n\t\t\tprintf("%d\\n", i);\n')}
-                self.assertEqual(ids, {i for i in range(256) if i & 0x87 in (0x85, 0x05)})
-                self.assertTrue({0x25, 0x85} <= ids)
-                self.assertFalse({0x00, 0x84, 0x04, 0x86, 0x06, 0xFF} & ids)
+            type2 = {p for p in self.allowed_pairs(board) if p[0] not in self.TYPE_REGS}
+            for pmic_id in self.IDS:
+                with self.subTest(board=board, id=hex(pmic_id)):
+                    pairs = set(self.allowed_pairs(board, pmic_id=pmic_id))
+                    self.assertEqual({p for p in pairs if p[0] not in self.TYPE_REGS}, type2)
+                    if board != 'el71' or pmic_id & 0x87 in (0x85, 0x05):
+                        self.assertEqual(pairs, set(self.allowed_pairs(board)))
+
+    def test_el71_types(self):
+        el71 = {i: {p for p in self.allowed_pairs('el71', pmic_id=i) if p[0] in self.TYPE_REGS}
+                for i in (0x84, 0x86, 0x00)}
+        self.assertEqual(el71[0x84], {(0x06, 0x0D), (0x06, 0x1D), (0x09, 0xB7), (0x0B, 0x00),
+                                      (0x0B, 0x08), (0x14, 0x01), (0x14, 0x05)})
+        self.assertEqual(el71[0x86], {(0x06, 0x0D), (0x06, 0x1D), (0x0B, 0x12), (0x0B, 0x1A),
+                                      (0x14, 0xBA), (0x14, 0xBE)})
+        self.assertEqual(el71[0x00], {(0x06, 0x00), (0x06, 0x10), (0x0B, 0x00), (0x0B, 0x08),
+                                      (0x14, 0x00), (0x14, 0x04)})
 
     def test_only_stock_writes(self):
+        # The traced part is the emulator's 0x85 (type 2); 0x25 (type 3) gets the same list.
         for board, held_off in (('el71', False), ('s75', False), ('s75', True), ('s68', False)):
-            with self.subTest(board=board, held_off=held_off):
-                stock = ramboot_test.stock_writes(board)
-                pairs = self.allowed_pairs(board, held_off)
-                self.assertGreater(len(pairs), 50)
-                bad = [f'0x{r:02X}=0x{v:02X}' for r, v in pairs if v not in stock.get(r, ())]
-                self.assertEqual(bad, [])
-                self.assertFalse([p for p in pairs if p[0] == ramboot_test.CHARGE_CONTROL])
+            for pmic_id in (0x85, 0x25):
+                with self.subTest(board=board, held_off=held_off, id=hex(pmic_id)):
+                    stock = ramboot_test.stock_writes(board)
+                    pairs = self.allowed_pairs(board, held_off, pmic_id)
+                    self.assertGreater(len(pairs), 50)
+                    bad = [f'0x{r:02X}=0x{v:02X}' for r, v in pairs if v not in stock.get(r, ())]
+                    self.assertEqual(bad, [])
+                    self.assertFalse([p for p in pairs if p[0] == ramboot_test.CHARGE_CONTROL])
 
     def test_board_differences(self):
         s75 = set(self.allowed_pairs('s75'))

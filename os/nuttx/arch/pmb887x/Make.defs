@@ -45,6 +45,7 @@ CHIP_CSRCS += pmb887x_idle.c pmb887x_cache.c pmb887x_rtc.c pmb887x_stack.c
 HAL_CSRCS = boot.c wdt.c clock.c ebu.c hwid.c stm.c usart.c dif.c w2182.c i2c.c light.c gpio.c keypad.c
 HAL_CSRCS += dsp.c pmic_audio.c mmci.c pmic.c pmic_charger.c rtc.c adc.c w2182_chip.c w2182_seq.c
 HAL_CSRCS += tpu.c rf.c afc.c sim.c jazelle.c jazelle_vm.c jazelle_selftest.c
+HAL_CSRCS += pmic_type.c
 CHIP_CSRCS += $(HAL_CSRCS)
 # The SIM card's protocol on hal/sim's line (platform/sim).
 CHIP_CSRCS += card.c pps.c

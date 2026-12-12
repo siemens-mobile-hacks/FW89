@@ -16,7 +16,6 @@
 #include <hal/os.h>
 #include <hal/pmic.h>
 #include <hal/rf.h>
-#include <peripheral/pmic/D1094XX.h>
 
 /* RF_STR0, ALT0 = TPU RFSTR0 (bsp lib/data/pmb8876.cfg; both phones). */
 #define RF_STR0_PIN 56u
@@ -255,20 +254,6 @@ unsigned int hal_rf_init_telegrams(struct hal_rf_init_telegram slots[HAL_RF_INIT
 #endif
 
 int hal_rf_board_init(void) {
-	/* The stock's whole values (fact 3; the EL71, S75 and S68 write the same four, also with no
-	 * network: doc/hw/pmic-stock-writes.md): a read-modify-write could give a value the stock never
-	 * writes, which RAM-boot images refuse (D38). */
-	static const struct {
-		uint8_t reg, value;
-	} supply[] = {
-	        {D1094XX_RF_VOLTAGE, D1094XX_RF_VOLTAGE_VRF1_LEVEL_2850MV |
-	                                     1u << D1094XX_RF_VOLTAGE_VRF3_LEVEL_SHIFT},
-	        {D1094XX_RF_ENABLE, D1094XX_RF_ENABLE_VRF1_EN},
-	        {D1094XX_RF_VOLTAGE, D1094XX_RF_VOLTAGE_VRF1_LEVEL_2850MV |
-	                                     D1094XX_RF_VOLTAGE_VRF2_LEVEL_2850MV |
-	                                     1u << D1094XX_RF_VOLTAGE_VRF3_LEVEL_SHIFT},
-	        {D1094XX_RF_ENABLE, D1094XX_RF_ENABLE_VRF1_EN | D1094XX_RF_ENABLE_VRF2_EN},
-	};
 	int ret;
 
 	hal_gpio_config(FW89_GPIO_RF_FE_CTR_GSM, HAL_GPIO_OUT_ALT(0));
@@ -277,9 +262,10 @@ int hal_rf_board_init(void) {
 	hal_gpio_config(RF_STR0_PIN, HAL_GPIO_OUT_ALT(0));
 	hal_gpio_config(FW89_GPIO_PM_RF2_EN, HAL_GPIO_MANUAL | HAL_GPIO_OUTPUT | HAL_GPIO_HIGH);
 
+	/* The stock's whole values per PMIC type (fact 3, doc/hw/pmic.md fact 28). */
 	ret = hal_pmic_init();
-	for (unsigned int i = 0; ret == 0 && i < sizeof(supply) / sizeof(supply[0]); i++)
-		ret = hal_pmic_write(supply[i].reg, supply[i].value);
+	if (ret == 0)
+		ret = hal_pmic_rf_supplies_on();
 	hal_udelay(1000);
 	return ret;
 }

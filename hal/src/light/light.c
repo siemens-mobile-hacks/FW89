@@ -30,10 +30,9 @@
 #define ENABLE_ALL \
 	(D1094XX_LIGHT_ENABLE_LED1_EN | D1094XX_LIGHT_ENABLE_LED2_EN | D1094XX_LIGHT_ENABLE_LED3_EN)
 #define ENABLE_ON (D1094XX_LIGHT_ENABLE_LED1_EN | D1094XX_LIGHT_ENABLE_LED3_EN)
-#define CONTROL_IDLE                                                 \
-	(D1094XX_LIGHT_CONTROL_LED1_EN | D1094XX_LIGHT_CONTROL_PWM1_EN | \
-	        D1094XX_LIGHT_CONTROL_PWM2_EN | D1094XX_LIGHT_CONTROL_MASTER_EN)
-#define CONTROL_BOOST (CONTROL_IDLE | D1094XX_LIGHT_CONTROL_LED2_EN)
+/* The stock's values for this PMIC type (doc/hw/pmic.md fact 28): 0x3A and 0x3E for types 2, 3. */
+#define CONTROL_IDLE  (hal_pmic_stock()->light_idle)
+#define CONTROL_BOOST (hal_pmic_stock()->light_boost)
 
 #define OUT_LOW (GPIO_PS_MANUAL | GPIO_DIR_OUT | GPIO_DATA_LOW)
 
@@ -68,7 +67,7 @@ int hal_light_boost_off(void) {
 }
 
 int hal_light_init(void) {
-	static const uint8_t regs[][2] = {
+	const uint8_t regs[][2] = {
 	        {D1094XX_LIGHT_ENABLE, ENABLE_ALL},
 	        {D1094XX_LIGHT_PWM1, 0},
 	        {D1094XX_LIGHT_PWM2, 0},
@@ -95,12 +94,12 @@ int hal_light_init(void) {
 	return ret;
 }
 
-static const uint8_t light_off[][2] = {
-        {D1094XX_LIGHT_PWM1, 0},
-        {D1094XX_LIGHT_CONTROL, CONTROL_IDLE},
-};
-
 int hal_light_display(unsigned int pwm) {
+	const uint8_t light_off[][2] = {
+	        {D1094XX_LIGHT_PWM1, 0},
+	        {D1094XX_LIGHT_CONTROL, CONTROL_IDLE},
+	};
+
 	if (pwm > HAL_LIGHT_PWM_MAX)
 		return -EINVAL;
 	if (pwm == 0) {
@@ -137,7 +136,7 @@ int hal_light_display(unsigned int pwm) {
 	if (!initialized)
 		return -ENODEV;
 
-	static const uint8_t boost_on[][2] = {
+	const uint8_t boost_on[][2] = {
 	        {D1094XX_LIGHT_ENABLE, ENABLE_ALL},
 	        {D1094XX_LIGHT_CONTROL, CONTROL_BOOST},
 	        {D1094XX_LIGHT_ENABLE, ENABLE_ON},

@@ -9,6 +9,7 @@
 #include <stdint.h>
 
 #include <board.h>
+#include <hal/pmic.h>
 #include <hal/w2182.h>
 #include <peripheral/pmic/D1094XX.h>
 
@@ -23,30 +24,27 @@ struct allow {
 #define RANGE(r, lo, hi)     {(r), (lo), (hi), 1}
 #define EVERY(r, lo, hi, st) {(r), (lo), (hi), (st)}
 
+/*
+ * The values that are the same for every PMIC type (doc/hw/pmic.md facts 29, 30, 36). The ones
+ * that depend on it come from hal_pmic_stock_for() in type_allowed().
+ */
 static const struct allow allowed[] = {
         /* Charger interrupt masks at start (charging.md fact 5). */
         ONE(D1094XX_IRQ_MASK_1, 0x0A),
         ONE(D1094XX_IRQ_MASK_2, 0x40),
-        /* Supplies: audio regulator A on, and the switch-off value. */
-        ONE(D1094XX_SUPPLY_ENABLE_1, 0x0D),
-        ONE(D1094XX_SUPPLY_ENABLE_1, 0x1D),
         ONE(D1094XX_SUPPLY_MODE, 0x06),
 #if defined(FW89_BOARD_S75) || defined(FW89_BOARD_S68)
-        /* VREG1's and the step-down's modes, the stock's boot value; the EL71's never writes it. */
-        ONE(D1094XX_SUPPLY_CONTROL_1, 0xFF),
         /* The rest of their boot image near the supplies, only on `fw89 sim pmic-stock`
-         * (sim.md fact 20). */
+         * (sim.md fact 20; the same image for every type, pmic.md fact 36). */
         ONE(D1094XX_SUPPLY_ENABLE_2, 0x09),
         ONE(0x0D, 0x00),
         ONE(D1094XX_POWER, 0x10),
 #endif
         /*
          * The radio's rails, the stock's sequence on all three phones (gsm-l1-rf.md fact 3; traced
-         * on a network start and with no network, pmic-stock-writes.md S-RF): VRF1, then VRF2, at
-         * 2.85 V with VRF3 at level 1. The SIM's supply is SUPPLY_ENABLE_1's 0x0D above.
+         * on a network start and with no network, pmic-stock-writes.md S-RF): VRF1, then VRF2.
+         * RF_VOLTAGE's values depend on the type.
          */
-        ONE(D1094XX_RF_VOLTAGE, 0x12),
-        ONE(D1094XX_RF_VOLTAGE, 0x1A),
         ONE(D1094XX_RF_ENABLE, 0x01),
         ONE(D1094XX_RF_ENABLE, 0x03),
         /*
@@ -54,10 +52,8 @@ static const struct allow allowed[] = {
          * values on the S75 only through boost_allowed().
          */
         ONE(D1094XX_LIGHT_ENABLE, 0x07),
-        ONE(D1094XX_LIGHT_CONTROL, 0x3A),
 #ifndef FW89_BOARD_S75
         ONE(D1094XX_LIGHT_ENABLE, 0x05),
-        ONE(D1094XX_LIGHT_CONTROL, 0x3E),
 #endif
 #if defined(FW89_BOARD_S75) || defined(FW89_BOARD_S68)
         RANGE(D1094XX_LIGHT_PWM1, 0x00, 0x28),
@@ -131,30 +127,40 @@ static const struct allow allowed[] = {
 #endif
 };
 
-bool hal_pmic_id_allowed(uint8_t id) {
-	uint8_t signature = id & 0x87u;
-
-	return signature == 0x85u || signature == 0x05u;
-}
-
 /*
  * The S75's stock backlight-on values start VBOOST, which also feeds its flash LED (board-s75.md
  * facts 45-47): allowed only while the W2182 holds the LED off (D46).
  */
-static bool boost_allowed(uint8_t reg, uint8_t value) {
+static bool boost_allowed(const struct hal_pmic_stock *stock, uint8_t reg, uint8_t value) {
+	bool boost = (reg == D1094XX_LIGHT_ENABLE && value == 0x05) ||
+	             (reg == D1094XX_LIGHT_CONTROL && value == stock->light_boost);
 #ifdef FW89_BOARD_S75
-	if ((reg == D1094XX_LIGHT_ENABLE && value == 0x05) ||
-	        (reg == D1094XX_LIGHT_CONTROL && value == 0x3E))
-		return hal_w2182_flash_held_off();
+	return boost && hal_w2182_flash_held_off();
 #else
-	(void)reg;
-	(void)value;
+	return boost;
 #endif
-	return false;
 }
 
-bool hal_pmic_allowed(uint8_t reg, uint8_t value) {
-	if (boost_allowed(reg, value))
+/* doc/hw/pmic.md facts 25, 28, 35, 36. */
+static bool type_allowed(const struct hal_pmic_stock *stock, uint8_t reg, uint8_t value) {
+	switch (reg) {
+		case D1094XX_SUPPLY_ENABLE_1:
+			return value == stock->supplies_card_off || value == stock->supplies_card_on;
+		case D1094XX_SUPPLY_CONTROL_1:
+			return stock->supply_control_set && value == stock->supply_control;
+		case D1094XX_RF_VOLTAGE:
+			return value == stock->rf_voltage[0] || value == stock->rf_voltage[1];
+		case D1094XX_LIGHT_CONTROL:
+			return value == stock->light_idle;
+		default:
+			return false;
+	}
+}
+
+bool hal_pmic_allowed(uint8_t id, uint8_t reg, uint8_t value) {
+	const struct hal_pmic_stock *stock = hal_pmic_stock_for(hal_pmic_type_of(id));
+
+	if (boost_allowed(stock, reg, value) || type_allowed(stock, reg, value))
 		return true;
 	for (unsigned i = 0; i < sizeof(allowed) / sizeof(allowed[0]); i++) {
 		const struct allow *a = &allowed[i];

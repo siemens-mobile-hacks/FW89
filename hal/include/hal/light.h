@@ -9,7 +9,8 @@
 #define HAL_LIGHT_PWM_MAX 80u
 
 /*
- * VBOOST off with the stock's off values (LIGHT_CONTROL = 0x3A, PWM1 = PWM2 = 0; doc/hw/display.md
+ * VBOOST off with the stock's off values (LIGHT_CONTROL = 0x3A for PMIC types 2 and 3, the
+ * type's own value otherwise, doc/hw/pmic.md fact 28; PWM1 = PWM2 = 0; doc/hw/display.md
  * fact 35), then LIGHT_CONTROL read back. 0 only if EXTBOOST_EN (LED2) reads clear; -EIO if it
  * doesn't, or the I2C error. FW89 may start from a running stock with the backlight lit (the
  * memory card boot), so this comes before anything that could light an LED on VBOOST: on the S75

@@ -268,7 +268,8 @@ start). One feature per session where possible; end each session as in
   |---|---|
   | `FW89 <git id> board=<b> hwid=<n> cpu=104 os=nuttx ram-boot (flash read-only)` | `os/nuttx/arch/pmb887x/pmb887x_start.c:64-76` |
   | `tick: GPTU0 <hz> Hz against the STM` | `os/nuttx/arch/pmb887x/pmb887x_timer.c:97` |
-  | `pmic: id 0x<id> (<Dialog\|ST> model <m> revision <r>), last turn-off 0x<bits> <reason>` | `platform/pmic/pmic_info.c:64-67` |
+  | `pmic: id 0x<id> (<Dialog\|ST> model <m> revision <r>, type <t>), last turn-off 0x<bits> <reason>` | `platform/pmic/pmic_info.c:48-51` |
+  | `pmic: SUPPLY_CONTROL_1 0x<before>, now 0x<value> as the stock` (not on an EL71 whose PMIC is type 2–5 or unknown: its stock doesn't write it, [hw/pmic.md](hw/pmic.md) fact 25) | `platform/pmic/pmic_info.c:53-59` |
   | `charger: none at start, start reason <reason>` | `platform/power/charger.c:100` |
   | `power: battery calibration v1 gain <g> offset <o>` | `platform/power/power.c:37` |
   | `data: /data /cache /config the phone's FFS, READ-WRITE: FW89 writes the phone's flash` | `os/nuttx/boards/pmb887x/src/fw89_data.c:208` |
@@ -284,12 +285,17 @@ start). One feature per session where possible; end each session as in
   | `fw89_main: dsp 0`, `audiod 0`, `mediad 0` | `fw89_main.c:143, 122, 137` |
   | `fw89_main: ui 0` (S75 without the W2182: `ui -19`) | `fw89_main.c:194` |
 
-- **Values seen so far:** S75 `pmic: id 0x25 (ST model 5 revision 4)`, calibration gain 2987
-  offset 6419; EL71 `pmic: id 0x85 (Dialog model 5 revision 0)`, gain 2904 offset 6218. The EL71's
+- **Values seen so far:** S75 `pmic: id 0x25 (ST model 5 revision 4)` (type 3), calibration gain
+  2987 offset 6419; EL71 `pmic: id 0x85 (Dialog model 5 revision 0)` (type 2), gain 2904 offset
+  6218. The EL71's
   id mismatch line is harmless: the stock never reads the panel and FW89 only logs it
   ([hw/el71-hardware-run-1.md](hw/el71-hardware-run-1.md), "Explanations").
-- **Failure lines:** `pmic: … not supported` (`pmic_info.c:64`, an unknown PMIC: FW89 then
-  writes no PMIC register at all, `hal/src/i2c/i2c.c:179`); `dsp: refused: …`
+- **Note, not a failure:** `pmic: id … type 15 unknown, as the stock` is a part the stock firmware
+  doesn't know either; FW89 then writes that type's stock values, as the stock does
+  ([hw/pmic.md](hw/pmic.md) fact 35). Note the identification in the report.
+- **Failure lines:** `pmic: refused 0x<reg> (the PMIC's identification wasn't read)`
+  (`hal/src/i2c/i2c.c`, the PMIC didn't answer at start: FW89 then writes no PMIC register);
+  `dsp: refused: …`
   (`manager.c:144`); `fw89_main: bus FAIL <step> <err>` (`fw89_main.c:77`); `dif: DMA timeout:
   …` (two lines, `hal/src/dif/dif.c:398, 405`). Note the line and end the session.
 

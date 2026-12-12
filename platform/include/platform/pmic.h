@@ -34,10 +34,15 @@ struct pmic_boot {
 	uint8_t turnoff;   /* TURNOFF_REASON at start, raw */
 	bool turnoff_read; /* turnoff holds what the PMIC answered */
 	uint8_t irq[2];    /* IRQ_STATUS_1/2 at start */
-	bool known;        /* the identification is one the stock firmware supports */
+	uint8_t type;      /* the stock firmware's type (hal_pmic_type_of) */
+	bool known;        /* the type isn't the stock's "unknown" (FW89 runs on either way) */
 };
 
-/* PMIC access, identification check and the start-up record. Returns 0 or a negative errno. */
+/*
+ * PMIC access, the start-up record and, as the stock, SUPPLY_CONTROL_1 for the type. Every
+ * identification is accepted, as the stock accepts it (doc/hw/pmic.md fact 35). Returns 0 or the
+ * negative errno of a PMIC that doesn't answer.
+ */
 int pmic_init(void);
 const struct pmic_boot *pmic_boot_info(void);
 /* "watchdog-max" etc.; NULL for a code the stock firmware doesn't name. */

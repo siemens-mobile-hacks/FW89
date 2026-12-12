@@ -21,13 +21,8 @@
 /* doc/hw/charging.md fact 5 */
 #define IRQ_MASK_1_START 0x0Au
 #define IRQ_MASK_2_START 0x40u
-/* doc/hw/pmic.md facts 13-14 */
-#define SWITCH_OFF_SUPPLIES 0x0Du
-/* doc/hw/pmic.md fact 23 */
-#define SUPPLY_CONTROL_1_START 0xFFu
-
 static hal_mutex_t lock;
-static bool initialized;
+static bool initialized, id_read;
 static uint8_t id;
 
 int hal_pmic_init(void) {
@@ -42,11 +37,20 @@ int hal_pmic_init(void) {
 	ret = hal_i2c_read_reg(PMIC, D1094XX_IDENTIFICATION, &id, 1);
 	if (ret < 0)
 		id = 0;
+	id_read = ret == 0;
 	return ret;
 }
 
 uint8_t hal_pmic_id(void) {
 	return id;
+}
+
+uint8_t hal_pmic_type(void) {
+	return id_read ? hal_pmic_type_of(id) : HAL_PMIC_TYPE_NONE;
+}
+
+const struct hal_pmic_stock *hal_pmic_stock(void) {
+	return hal_pmic_stock_for(id_read ? hal_pmic_type_of(id) : HAL_PMIC_TYPE_UNKNOWN);
 }
 
 int hal_pmic_read(uint8_t reg, uint8_t *value) {
@@ -114,18 +118,28 @@ int hal_pmic_power_off(void) {
 }
 
 int hal_pmic_switch_off_supplies(void) {
-	return hal_pmic_write(D1094XX_SUPPLY_ENABLE_1, SWITCH_OFF_SUPPLIES);
+	return hal_pmic_write(D1094XX_SUPPLY_ENABLE_1, hal_pmic_stock()->supplies_card_off);
 }
 
 int hal_pmic_supply_control_init(uint8_t *before) {
-#if defined(FW89_BOARD_S75) || defined(FW89_BOARD_S68)
-	int ret = hal_pmic_read(D1094XX_SUPPLY_CONTROL_1, before);
+	const struct hal_pmic_stock *stock = hal_pmic_stock();
 
-	return ret < 0 ? ret : hal_pmic_write(D1094XX_SUPPLY_CONTROL_1, SUPPLY_CONTROL_1_START);
-#else
-	(void)before;
-	return -ENOTSUP;
-#endif
+	if (!stock->supply_control_set)
+		return -ENOTSUP;
+	int ret = hal_pmic_read(D1094XX_SUPPLY_CONTROL_1, before);
+	return ret < 0 ? ret : hal_pmic_write(D1094XX_SUPPLY_CONTROL_1, stock->supply_control);
+}
+
+int hal_pmic_rf_supplies_on(void) {
+	const struct hal_pmic_stock *stock = hal_pmic_stock();
+	const uint8_t seq[][2] = {
+	        {D1094XX_RF_VOLTAGE, stock->rf_voltage[0]},
+	        {D1094XX_RF_ENABLE, D1094XX_RF_ENABLE_VRF1_EN},
+	        {D1094XX_RF_VOLTAGE, stock->rf_voltage[1]},
+	        {D1094XX_RF_ENABLE, D1094XX_RF_ENABLE_VRF1_EN | D1094XX_RF_ENABLE_VRF2_EN},
+	};
+
+	return hal_pmic_write_seq(seq, sizeof(seq) / sizeof(seq[0]));
 }
 
 int hal_pmic_stock_boot_rest(uint8_t before[3]) {

@@ -74,8 +74,9 @@ int power_info_cmd(int argc, char *argv[]) {
 	uint8_t now = 0xFF;
 
 	(void)pmic_turnoff_read(&now);
-	printf("power-info: pmic id=0x%02x known=%d turnoff=0x%02x %s irq=0x%02x,0x%02x now=0x%02x\n",
-	        b->id, b->known, b->turnoff, why ? why : "unknown", b->irq[0], b->irq[1], now);
+	printf("power-info: pmic id=0x%02x type=%u known=%d turnoff=0x%02x %s irq=0x%02x,0x%02x "
+	       "now=0x%02x\n",
+	        b->id, b->type, b->known, b->turnoff, why ? why : "unknown", b->irq[0], b->irq[1], now);
 
 	struct power_battery bat;
 	int ret = power_battery_read(&bat);

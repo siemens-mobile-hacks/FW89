@@ -94,6 +94,7 @@ hal_src=(hal/src/boot/head.S hal/src/boot/boot.c hal/src/boot/wdt.c hal/src/boot
 	hal/src/w2182/w2182_seq.c hal/src/i2c/i2c.c
 	hal/src/light/light.c hal/src/gpio/gpio.c hal/src/keypad/keypad.c hal/src/dsp/dsp.c
 	hal/src/pmic/pmic.c hal/src/pmic/pmic_audio.c hal/src/pmic/pmic_charger.c
+	hal/src/pmic/pmic_type.c
 	hal/src/rtc/rtc.c hal/src/adc/adc.c hal/src/mmci/mmci.c
 	hal/src/tpu/tpu.c hal/src/rf/rf.c hal/src/afc/afc.c hal/src/sim/sim.c "$out/gen/board.c")
 # platform/sim, the SIM card's protocol on hal/sim, for the sim suite, with the governor it asks

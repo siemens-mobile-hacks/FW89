@@ -971,6 +971,30 @@ included, reads the IMEI from the OTP of CS0's die once at boot ([hw/imei.md](hw
   gives "IMEI unknown" (About says "Unknown", the console says why) and the network stack keeps
   its old test IMEI 358900000000890.
 
+*Amended 2026-12-12 (owner): "The PMIC (Dialog) can be absolutely any revision; the stock firmware
+works with every revision of the power chip, all quirks are visible in the firmware; better to
+repeat it 1:1."* FW89 handles every PMIC identification as the stock does, on every board
+([hw/pmic.md](hw/pmic.md) facts 16, 24–36):
+- **Every identification is accepted.** FW89 derives the stock's type from it (`hal_pmic_type_of()`:
+  0x84, 0x04, 0x85, 0x05, 0x86 → 0–4, on the EL71 also 0x06 → 5, anything else the unknown type
+  0xF) and runs on with any of them, as the stock does; the start log names the type. Before, an
+  unknown part got no PMIC write in RAM boot and was reported as not supported, and the S68 took
+  0x06 as known, which its stock doesn't.
+- **The values that depend on the type come from one table** in the PMIC's owner
+  (`hal/src/pmic/pmic_type.c`), used by every PMIC user (light, radio rails, SIM supply, audio,
+  switch-off, SUPPLY_CONTROL_1 at start) and by the RAM-boot allow-list. On the S75 and the S68
+  nothing the stock writes depends on the type. On the EL71 LIGHT_CONTROL, RF_VOLTAGE,
+  SUPPLY_ENABLE_1, SUPPLY_CONTROL_1 at start and SWITCH_MUX_5's mask do (types 0/1, 2/3, 4/5 and
+  unknown).
+- **The RAM-boot allow-list is per identification** (`hal_pmic_allowed(id, reg, value)`): the
+  traced values where every type gets the same, and for the type-dependent registers the type's
+  own values from the stock's code with addresses, since no trace can show another type. Writes
+  are still refused if the identification couldn't be read.
+- Still not copied for any type (as for type 2 before): the parts of the stock's start-up image
+  for registers FW89 doesn't otherwise write (pmic.md fact 5; `fw89 sim pmic-stock` writes three
+  of the S75's and S68's, the same for every type); VLPREG and the PMIC's SLI, which FW89 doesn't
+  use (facts 31, 34).
+
 ## D39. Audio service (T5.2)
 
 *Coordinator, 2026-12-06, from T5.2's report and `doc/audiod.md`; extends D29:*

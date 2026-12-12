@@ -29,9 +29,10 @@
  * bit for the stock's voltage code 10. */
 #define SUPPLY_ON D1094XX_SUPPLY_ENABLE_1_VAUDREGA_EN
 #define SUPPLY_MODE_ON D1094XX_SUPPLY_MODE_VAUDREGA_MODE
-/* RAM boot writes only the stock's whole values (pmic-stock-writes.md): card on, card off. */
-#define SUPPLIES_CARD_ON 0x1Du
-#define SUPPLIES_CARD_OFF 0x0Du
+/* RAM boot writes only the stock's whole values for the PMIC type (pmic-stock-writes.md; pmic.md
+ * fact 28): card on, card off. */
+#define SUPPLIES_CARD_ON  (hal_pmic_stock()->supplies_card_on)
+#define SUPPLIES_CARD_OFF (hal_pmic_stock()->supplies_card_off)
 
 /* doc/hw/sim.md facts 5-6, 8. */
 #define SUPPLY_TO_IO_US 255u

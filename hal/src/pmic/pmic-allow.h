@@ -8,12 +8,10 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-/* The stock firmware writes value to reg on this board. */
-bool hal_pmic_allowed(uint8_t reg, uint8_t value);
-
 /*
- * The list holds for a PMIC with this IDENTIFICATION: the stock firmware's types 2 and 3 (model 5,
- * Dialog 0x85 or ST 0x05, any revision), which take the same code paths (doc/hw/pmic.md
- * facts 16-19). Any other part gets no write at all.
+ * The stock firmware writes value to reg on this board for a PMIC with this IDENTIFICATION: its
+ * traced values where every type gets the same, the type's own values from the stock's code where
+ * they differ (doc/hw/pmic.md facts 24-36). Every identification has a list, as the stock runs
+ * with every one (fact 35).
  */
-bool hal_pmic_id_allowed(uint8_t id);
+bool hal_pmic_allowed(uint8_t id, uint8_t reg, uint8_t value);

@@ -47,11 +47,35 @@ foreach(board el71 s75 s68)
 		"${FW89_ROOT}/boards/${board}.toml")
 
 	set(name test_light_${board})
-	add_executable(${name} test_light.c "${FW89_ROOT}/hal/src/light/light.c")
+	add_executable(${name} test_light.c "${FW89_ROOT}/hal/src/light/light.c"
+		"${FW89_ROOT}/hal/src/pmic/pmic_type.c")
 	set_target_properties(${name} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 	target_include_directories(${name} PRIVATE "${gen}" "${CMAKE_CURRENT_SOURCE_DIR}/fake"
 		"${FW89_ROOT}/hal/regs" "${FW89_ROOT}/hal/include"
 		"${FW89_ROOT}/third_party/bsp/lib/gen")
+	target_compile_options(${name} PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wshadow -Werror
+		${FW89_HAL_SANITIZE})
+	target_link_options(${name} PRIVATE ${FW89_HAL_SANITIZE})
+	add_test(NAME hal.${name} COMMAND ${name})
+endforeach()
+
+# hal/pmic on a fake PMIC for every identification: the stock's PMIC types, each type's writes and
+# the RAM-boot allow-list for it (doc/hw/pmic.md facts 16, 24-36), per board.
+foreach(board el71 s75 s68)
+	set(gen "${CMAKE_CURRENT_BINARY_DIR}/gen-${board}")
+	execute_process(COMMAND "${FW89_PYTHON}" "${FW89_ROOT}/tools/boardgen/boardgen.py"
+		--board ${board} --out "${gen}" COMMAND_ERROR_IS_FATAL ANY OUTPUT_QUIET)
+	set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+		"${FW89_ROOT}/boards/${board}.toml")
+	set(name test_pmic_types_${board})
+	add_executable(${name} test_pmic_types.c "${FW89_ROOT}/hal/src/pmic/pmic.c"
+		"${FW89_ROOT}/hal/src/pmic/pmic_type.c" "${FW89_ROOT}/hal/src/pmic/pmic_audio.c"
+		"${FW89_ROOT}/hal/src/pmic/pmic_allow.c")
+	set_target_properties(${name} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+	target_compile_definitions(${name} PRIVATE FW89_RAMBOOT=1)
+	target_include_directories(${name} PRIVATE "${gen}" "${FW89_ROOT}/hal/include"
+		"${FW89_ROOT}/hal/src/pmic" "${FW89_ROOT}/third_party/bsp/lib/gen"
+		"${FW89_ROOT}/third_party/bsp/lib")
 	target_compile_options(${name} PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wshadow -Werror
 		${FW89_HAL_SANITIZE})
 	target_link_options(${name} PRIVATE ${FW89_HAL_SANITIZE})

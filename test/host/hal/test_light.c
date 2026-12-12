@@ -64,6 +64,11 @@ int hal_pmic_write(uint8_t reg, uint8_t value) {
 	return 0;
 }
 
+/* The emulator's and the owner's EL71 part 0x85, the stock's type 2 (doc/hw/pmic.md fact 16). */
+const struct hal_pmic_stock *hal_pmic_stock(void) {
+	return hal_pmic_stock_for(2);
+}
+
 int hal_pmic_write_seq(const uint8_t (*regs)[2], size_t n) {
 	for (size_t i = 0; i < n; i++) {
 		int ret = hal_pmic_write(regs[i][0], regs[i][1]);

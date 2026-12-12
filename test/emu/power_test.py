@@ -179,6 +179,9 @@ def check_info(phone, expected_mv, failures):
     pmic = re.search(r'power-info: pmic [^\r\n]*', text).group(0)
     if field(pmic, 'known') != '1':
         failures.append(f'power-info: PMIC not supported: {pmic}')
+    # The emulator's 0x85 is the stock's type 2 (doc/hw/pmic.md fact 16).
+    if field(pmic, 'type') != '2':
+        failures.append(f'power-info: PMIC type is not 2: {pmic}')
     bat = re.search(r'power-info: battery [^\r\n]*', text).group(0)
     mv = field(bat, 'mv')
     if mv is None or abs(int(mv) - expected_mv) > expected_mv * 0.02:

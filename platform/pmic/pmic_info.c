@@ -20,27 +20,9 @@ void pmic_id_decode(uint8_t id, unsigned int *model, unsigned int *revision, boo
 	*dialog = (id & 0x80u) != 0;
 }
 
-/* Facts 2 and 16: the signatures (model and vendor bits) the stock firmware supports. */
-static bool known_id(uint8_t id) {
-	switch (id & 0x87u) {
-		case 0x84:
-		case 0x04:
-		case 0x85:
-		case 0x05:
-		case 0x86:
-			return true;
-#ifndef FW89_BOARD_S75
-		case 0x06:
-			return true;
-#endif
-		default:
-			return false;
-	}
-}
-
 int pmic_init(void) {
 	if (done)
-		return boot.known ? 0 : -ENODEV;
+		return 0;
 
 	int ret = hal_pmic_init();
 	if (ret < 0) {
@@ -48,7 +30,8 @@ int pmic_init(void) {
 		return ret;
 	}
 	boot.id = hal_pmic_id();
-	boot.known = known_id(boot.id);
+	boot.type = hal_pmic_type_of(boot.id);
+	boot.known = boot.type != HAL_PMIC_TYPE_UNKNOWN;
 	boot.turnoff_read = hal_pmic_turnoff_reason(&boot.turnoff) == 0;
 	if (!boot.turnoff_read)
 		boot.turnoff = 0xFF;
@@ -61,17 +44,17 @@ int pmic_init(void) {
 	pmic_id_decode(boot.id, &model, &revision, &dialog);
 	const char *why =
 	        boot.turnoff_read ? pmic_turnoff_name(pmic_turnoff_decode(boot.turnoff)) : NULL;
-	hal_log(boot.known ? HAL_LOG_INFO : HAL_LOG_ERR,
-	        "pmic: id 0x%02x (%s model %u revision %u)%s, last turn-off 0x%02x %s", boot.id,
-	        dialog ? "Dialog" : "ST", model, revision, boot.known ? "" : " not supported",
-	        boot.turnoff, why ? why : "unknown");
-	if (!boot.known)
-		return -ENODEV;
+	/* doc/hw/pmic.md fact 35: the stock runs on with an unknown part, with that type's values. */
+	hal_log(boot.known ? HAL_LOG_INFO : HAL_LOG_WARN,
+	        "pmic: id 0x%02x (%s model %u revision %u, type %u%s), last turn-off 0x%02x %s",
+	        boot.id, dialog ? "Dialog" : "ST", model, revision, boot.type,
+	        boot.known ? "" : " unknown, as the stock", boot.turnoff, why ? why : "unknown");
 
 	uint8_t before = 0;
 	ret = hal_pmic_supply_control_init(&before);
 	if (ret == 0)
-		hal_log(HAL_LOG_INFO, "pmic: SUPPLY_CONTROL_1 0x%02x, now 0xff as the stock", before);
+		hal_log(HAL_LOG_INFO, "pmic: SUPPLY_CONTROL_1 0x%02x, now 0x%02x as the stock", before,
+		        hal_pmic_stock()->supply_control);
 	else if (ret != -ENOTSUP)
 		hal_log(HAL_LOG_ERR, "pmic: SUPPLY_CONTROL_1 not set: %d", ret);
 	return 0;

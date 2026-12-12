@@ -324,6 +324,7 @@ int main(void) {
 	end_held = false;
 	test_eval();
 	test_start();
+	regs[D1094XX_IDENTIFICATION] = 0x85; /* the emulator's part, the stock's type 2 */
 	CHECK_INT(hal_pmic_init(), 0);
 	test_guard();
 	test_runtime();

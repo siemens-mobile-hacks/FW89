@@ -1,0 +1,255 @@
+/* SPDX-License-Identifier: MIT */
+/*
+ * Every PMIC type on a fake PMIC (doc/hw/pmic.md facts 16, 24-36): hal/pmic's type decode, the
+ * writes of each PMIC user whose stock values depend on the type, and the RAM-boot allow-list
+ * for the same identification. Built once per board; each identification runs in its own
+ * process, as hal_pmic_init() reads it once.
+ */
+#include <errno.h>
+#include <stdarg.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
+#include <board.h>
+#include <hal/i2c.h>
+#include <hal/os.h>
+#include <hal/pmic.h>
+#include <hal/pmic_audio.h>
+#include <hal/w2182.h>
+#include <peripheral/pmic/D1094XX.h>
+
+#include "pmic-allow.h"
+
+static int failures;
+
+#define EXPECT(cond, ...)                                     \
+	do {                                                      \
+		if (!(cond)) {                                        \
+			failures++;                                       \
+			fprintf(stderr, "%s:%d: ", __FILE__, __LINE__);   \
+			fprintf(stderr, __VA_ARGS__);                     \
+			fputc('\n', stderr);                              \
+		}                                                     \
+	} while (0)
+
+/* The fake PMIC: registers and the log of writes. */
+static uint8_t regs[256];
+struct write {
+	uint8_t reg, value;
+};
+static struct write log_[256];
+static unsigned int nlog;
+
+int hal_i2c_init(void) {
+	return 0;
+}
+
+int hal_i2c_read_reg(uint8_t addr, uint8_t reg, uint8_t *data, size_t n) {
+	(void)addr;
+	for (size_t i = 0; i < n; i++)
+		data[i] = regs[(uint8_t)(reg + i)];
+	return 0;
+}
+
+int hal_i2c_write_reg(uint8_t addr, uint8_t reg, uint8_t value) {
+	(void)addr;
+	regs[reg] = value;
+	if (nlog < sizeof(log_) / sizeof(log_[0]))
+		log_[nlog++] = (struct write){reg, value};
+	return 0;
+}
+
+void hal_mutex_init(hal_mutex_t *m) {
+	memset(m, 0, sizeof(*m));
+}
+
+void hal_mutex_lock(hal_mutex_t *m) {
+	(void)m;
+}
+
+void hal_mutex_unlock(hal_mutex_t *m) {
+	(void)m;
+}
+
+void hal_log(enum hal_log_level level, const char *fmt, ...) {
+	(void)level;
+	(void)fmt;
+}
+
+bool hal_w2182_flash_held_off(void) {
+	return true;
+}
+
+/*
+ * The facts, written out here and not taken from hal/src/pmic, so the test checks the table in
+ * pmic_type.c: per type, SUPPLY_CONTROL_1 at start (-1: not written), LIGHT_CONTROL off and on,
+ * RF_VOLTAGE for VRF1 and VRF2, SUPPLY_ENABLE_1 with the card off and on, SWITCH_MUX_5's mask.
+ */
+struct expect {
+	int supply_control;
+	uint8_t light_off, light_on, rf1, rf2, card_off, card_on, mux5_mask;
+};
+
+static const struct expect *expected(uint8_t type) {
+#ifdef FW89_BOARD_EL71
+	static const struct expect t01 = {0xB7, 0x01, 0x05, 0x00, 0x08, 0x0D, 0x1D, 0x3F}; /* 25, 28 */
+	static const struct expect t23 = {-1, 0x3A, 0x3E, 0x12, 0x1A, 0x0D, 0x1D, 0xFF};    /* 25, 28 */
+	static const struct expect t45 = {-1, 0xBA, 0xBE, 0x12, 0x1A, 0x0D, 0x1D, 0xFF};    /* 25, 28 */
+	static const struct expect tf = {-1, 0x00, 0x04, 0x00, 0x08, 0x00, 0x10, 0xFF};     /* 27, 35 */
+
+	return type <= 1 ? &t01 : type <= 3 ? &t23 : type <= 5 ? &t45 : &tf;
+#else
+	static const struct expect every = {0xFF, 0x3A, 0x3E, 0x12, 0x1A, 0x0D, 0x1D, 0xFF}; /* 36 */
+
+	(void)type;
+	return &every;
+#endif
+}
+
+/* Fact 16: the stock's decode. */
+static uint8_t stock_type(uint8_t id) {
+	switch (id & 0x87) {
+		case 0x84:
+			return 0;
+		case 0x04:
+			return 1;
+		case 0x85:
+			return 2;
+		case 0x05:
+			return 3;
+		case 0x86:
+			return 4;
+		case 0x06:
+#ifdef FW89_BOARD_EL71
+			return 5;
+#else
+			return 0x0F;
+#endif
+		default:
+			return 0x0F;
+	}
+}
+
+static bool logged(unsigned int from, uint8_t reg, uint8_t value) {
+	for (unsigned int i = from; i < nlog; i++)
+		if (log_[i].reg == reg && log_[i].value == value)
+			return true;
+	return false;
+}
+
+static void run(uint8_t id) {
+	const uint8_t type = stock_type(id);
+	const struct expect *e = expected(type);
+	uint8_t before = 0;
+
+	memset(regs, 0, sizeof(regs));
+	regs[D1094XX_IDENTIFICATION] = id;
+	regs[D1094XX_SUPPLY_MODE] = 0x04; /* the emulator's reset value: the stock writes 0x06 */
+	regs[D1094XX_SUPPLY_CONTROL_1] = 0x7F;
+	nlog = 0;
+
+	EXPECT(hal_pmic_type() == HAL_PMIC_TYPE_NONE, "type before the read");
+	EXPECT(hal_pmic_init() == 0, "init");
+	EXPECT(hal_pmic_type() == type, "id 0x%02x: type %u, the stock's %u", id, hal_pmic_type(),
+	        type);
+	EXPECT(hal_pmic_type_of(id) == type, "hal_pmic_type_of");
+
+	int ret = hal_pmic_supply_control_init(&before);
+	if (e->supply_control < 0) {
+		EXPECT(ret == -ENOTSUP && nlog == 0, "id 0x%02x: SUPPLY_CONTROL_1 written", id);
+	} else {
+		EXPECT(ret == 0 && before == 0x7F, "SUPPLY_CONTROL_1 init %d", ret);
+		EXPECT(nlog == 1 && log_[0].reg == D1094XX_SUPPLY_CONTROL_1 &&
+		               log_[0].value == e->supply_control,
+		        "id 0x%02x: SUPPLY_CONTROL_1 0x%02x", id, log_[0].value);
+	}
+
+	unsigned int at = nlog;
+	EXPECT(hal_pmic_rf_supplies_on() == 0, "rf");
+	EXPECT(nlog - at == 4, "rf: %u writes", nlog - at);
+	const uint8_t rf[4][2] = {{D1094XX_RF_VOLTAGE, e->rf1}, {D1094XX_RF_ENABLE, 0x01},
+	        {D1094XX_RF_VOLTAGE, e->rf2}, {D1094XX_RF_ENABLE, 0x03}};
+	for (unsigned int i = 0; i < 4 && at + i < nlog; i++)
+		EXPECT(log_[at + i].reg == rf[i][0] && log_[at + i].value == rf[i][1],
+		        "id 0x%02x: rf write %u is 0x%02x = 0x%02x", id, i, log_[at + i].reg,
+		        log_[at + i].value);
+
+	const struct hal_pmic_stock *s = hal_pmic_stock();
+	EXPECT(s->light_idle == e->light_off && s->light_boost == e->light_on,
+	        "id 0x%02x: LIGHT_CONTROL 0x%02x/0x%02x", id, s->light_idle, s->light_boost);
+	EXPECT(s->supplies_card_on == e->card_on && s->supplies_card_off == e->card_off,
+	        "id 0x%02x: SUPPLY_ENABLE_1", id);
+	EXPECT(s->switch_mux_5_mask == e->mux5_mask, "id 0x%02x: SWITCH_MUX_5 mask", id);
+
+	at = nlog;
+	EXPECT(hal_pmic_audio_init() == 0, "audio init");
+	EXPECT(logged(at, D1094XX_SUPPLY_ENABLE_1, e->card_on), "id 0x%02x: SUPPLY_ENABLE_1 on", id);
+	EXPECT(logged(at, D1094XX_SUPPLY_MODE, 0x06), "SUPPLY_MODE");
+	/* A stock loudspeaker step of each board (pmic-stock-writes.md, AMPLIFIER_GAIN_4_5). */
+#if defined(FW89_BOARD_S75)
+	const uint8_t step = 0x0F;
+#elif defined(FW89_BOARD_S68)
+	const uint8_t step = 0x10;
+#else
+	const uint8_t step = 0x08;
+#endif
+	EXPECT(hal_pmic_audio_route(HAL_PMIC_SPEAKER, step, false) == 0, "route");
+#ifdef FW89_BOARD_EL71
+	EXPECT(hal_pmic_audio_route(HAL_PMIC_HEADSET, 0x11, true) == 0, "headset");
+	EXPECT(logged(at, D1094XX_SWITCH_MUX_5, 0x0C), "SWITCH_MUX_5 headset");
+#endif
+	EXPECT(hal_pmic_audio_off() == 0, "audio off");
+	EXPECT(hal_pmic_switch_off_supplies() == 0, "switch-off");
+	EXPECT(log_[nlog - 1].reg == D1094XX_SUPPLY_ENABLE_1 && log_[nlog - 1].value == e->card_off,
+	        "id 0x%02x: switch-off 0x%02x", id, log_[nlog - 1].value);
+
+	/* D38: every write above is on the RAM-boot list for this identification. */
+	for (unsigned int i = 0; i < nlog; i++)
+		EXPECT(hal_pmic_allowed(id, log_[i].reg, log_[i].value),
+		        "id 0x%02x: 0x%02x = 0x%02x not allowed", id, log_[i].reg, log_[i].value);
+	EXPECT(hal_pmic_allowed(id, D1094XX_LIGHT_CONTROL, e->light_off), "light off allowed");
+	EXPECT(hal_pmic_allowed(id, D1094XX_LIGHT_CONTROL, e->light_on), "light on allowed");
+
+	/* ... and no other type's values for the type-dependent registers. */
+	for (unsigned int v = 0; v < 256; v++) {
+		bool sc = e->supply_control >= 0 && v == (unsigned int)e->supply_control;
+		bool light = v == e->light_off || v == e->light_on;
+		bool rfv = v == e->rf1 || v == e->rf2;
+		bool card = v == e->card_off || v == e->card_on;
+
+		EXPECT(hal_pmic_allowed(id, D1094XX_SUPPLY_CONTROL_1, (uint8_t)v) == sc,
+		        "id 0x%02x: SUPPLY_CONTROL_1 0x%02x", id, v);
+		EXPECT(hal_pmic_allowed(id, D1094XX_LIGHT_CONTROL, (uint8_t)v) == light,
+		        "id 0x%02x: LIGHT_CONTROL 0x%02x", id, v);
+		EXPECT(hal_pmic_allowed(id, D1094XX_RF_VOLTAGE, (uint8_t)v) == rfv,
+		        "id 0x%02x: RF_VOLTAGE 0x%02x", id, v);
+		EXPECT(hal_pmic_allowed(id, D1094XX_SUPPLY_ENABLE_1, (uint8_t)v) == card,
+		        "id 0x%02x: SUPPLY_ENABLE_1 0x%02x", id, v);
+	}
+}
+
+int main(void) {
+	unsigned int bad = 0, runs = 0;
+
+	for (unsigned int id = 0; id < 256; id++) {
+		fflush(stdout);
+		pid_t pid = fork();
+		if (pid == 0) {
+			run((uint8_t)id);
+			_exit(failures ? 1 : 0);
+		}
+		int status = 0;
+		waitpid(pid, &status, 0);
+		runs++;
+		if (!WIFEXITED(status) || WEXITSTATUS(status) != 0) {
+			bad++;
+			fprintf(stderr, "id 0x%02x failed\n", id);
+		}
+	}
+	printf("pmic_types: %u identifications, %u failed\n", runs, bad);
+	return bad ? 1 : 0;
+}
