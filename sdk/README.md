@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: MIT -->
-# FW89 SDK v0.25
+# FW89 SDK v0.26
 
 The SDK is everything an app in `apps/` may use: the headers in `sdk/include/fw89` and POSIX.
 The build rejects any other include from an app (`tools/check_includes.py`, layer `apps`), so an
@@ -218,6 +218,11 @@ something, the major; `sdk/README.md` lists what each version added.
   the end of `struct fw89_picture`: the heap a JPEG's decode took at its peak. JPEG now also
   decodes arithmetic coding, CMYK and every Huffman table layout; a JPEG damaged inside its
   picture shows what decoded.
+- **0.26** (opening a song from Files without waiting): `fw89_media_now_cached` in `media.h` and
+  `fw89_audio_state_cached` in `audio.h`: the state as of the last event the UI received, without
+  waiting for mediad or audiod. **Behaviour change:** `fw89_media_play_file` returns 1, not 0,
+  when the file plays alone (outside the library's queue); 0 still means the queue plays it, and
+  a negative value an error. A caller that tested `== 0` for success must test `>= 0`.
 
 ## The function table
 
