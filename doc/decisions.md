@@ -2335,6 +2335,7 @@ as text, but if text parsing fails, falls back to hex with text on the side".* T
   font with every glyph centred in a cell as wide as its `0` (no new font). The bytes per row are
   the most of 16, 8, 4, 2, 1 that fit: 4 on both phones. Eight on the EL71 would need cells of
   5.7 px at most; the caption's `0` is 7 px (Noto Sans 13 px).
+  Owner, 2026-12-11, asked whether to add a monospace font for 8 on the EL71: "No".
 - **SDK 0.29:** `FW89_TEXT_MONO`, `fw89_text_width`, `fw89_text_line`, `fw89_panel_area`, and
   `fw89_title_pill` outside build changes the pill in place.
 - **Flash:** about 10 KB (the app 8.7 KB in the EL71 debug image, the UI's additions and the
