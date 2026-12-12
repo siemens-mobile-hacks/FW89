@@ -23,7 +23,7 @@
 
 #include "core.h"
 
-#define STACK_SIZE     8192
+#define STACK_SIZE     16384 /* settings writes and sync reach sieffs, 7.7 KB seen on a phone */
 #define SAMPLE_MS      2000u  /* battery readings */
 #define PUBLISH_MS     60000u /* the battery state at least this often */
 #define LOOP_MS        500u   /* the charger queue and the watchdog */
@@ -513,6 +513,25 @@ void powerd_wait_normal(void) {
 	pthread_mutex_unlock(&P.lock);
 }
 
+#ifdef FW89_DEBUG
+/* The thread's stack high-water mark (NuttX's /proc/self/stack), after the deepest steps of a
+   switch-off or restart; restart_test.py checks it. */
+static void stack_report(bool restart) {
+	FILE *f = fopen("/proc/self/stack", "r");
+	long size = -1, used = -1;
+	char line[48];
+
+	if (!f)
+		return;
+	while (fgets(line, sizeof(line), f)) {
+		sscanf(line, "StackSize: %ld", &size);
+		sscanf(line, "StackUsed: %ld", &used);
+	}
+	fclose(f);
+	say("stack %ld of %ld before the %s", used, size, restart ? "restart" : "switch-off");
+}
+#endif
+
 /* Everything but the last step of a switch-off or a restart: the UI told, audio stopped, sync. */
 static void wind_down(const char *reason, bool restart) {
 	pthread_mutex_lock(&shutdown_lock); /* never unlocked: one switch-off */
@@ -529,6 +548,9 @@ static void wind_down(const char *reason, bool restart) {
 	}
 	say("sync");
 	sync();
+#ifdef FW89_DEBUG
+	stack_report(restart);
+#endif
 }
 
 void powerd_shutdown(const char *reason) {
