@@ -7,11 +7,20 @@
  *   fw89 java status          "java: status <state> code <n> ms <n>" and "java: heap free <n>
  *                             largest <n>", the system heap's free bytes and largest block
  *   fw89 java output          "java: output" followed by the VM's output since the last read
+ *   fw89 java jazelle probe   the Jazelle registers (doc/java.md "Jazelle")
+ *   fw89 java jazelle run [HEX...]
+ *                             also runs bytecodes through BXJ (default 1a 06 60 fe) and prints
+ *                             how they came back
  */
 #include <malloc.h>
+#include <stdbool.h>
+#include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <time.h>
+
+#include <platform/jazelle.h>
 
 #include "bus/bus.h"
 #include "java/java.h"
@@ -25,6 +34,32 @@
 static const char *state_name(unsigned state) {
 	static const char *const names[] = {"idle", "running", "exited", "failed", "stuck"};
 	return state < sizeof(names) / sizeof(names[0]) ? names[state] : "?";
+}
+
+static void print_line(const char *line) {
+	printf("%s\n", line);
+}
+
+static int jazelle(int argc, char *argv[]) {
+	uint8_t code[64];
+	size_t len = 0;
+	bool run = argc >= 3 && strcmp(argv[2], "run") == 0;
+	if (argc < 3 || (!run && strcmp(argv[2], "probe") != 0) || argc - 3 > (int)sizeof(code)) {
+		printf("java: FAIL usage jazelle probe | jazelle run [HEX...]\n");
+		return -1;
+	}
+	for (int i = 3; i < argc; i++) {
+		char *end;
+		unsigned long v = strtoul(argv[i], &end, 16);
+		if (*end || v > 0xff) {
+			printf("java: FAIL byte %s\n", argv[i]);
+			return -1;
+		}
+		code[len++] = (uint8_t)v;
+	}
+	int ret = jazelle_probe(run ? code : NULL, len, print_line);
+	printf("java: %s\n", ret ? "FAIL" : "OK");
+	return ret;
 }
 
 static int output(void) {
@@ -52,12 +87,14 @@ int java_cmd(int argc, char *argv[]) {
 	int n;
 
 	if (argc < 2) {
-		printf("java: usage run JAR MAIN | midlet PATH | stop | status | output\n"
+		printf("java: usage run JAR MAIN | midlet PATH | stop | status | output | jazelle\n"
 		       "java: FAIL usage\n");
 		return -1;
 	}
 	if (strcmp(argv[1], "output") == 0)
 		return output();
+	if (strcmp(argv[1], "jazelle") == 0)
+		return jazelle(argc, argv);
 	b = bus_open(BUS_EP_TEST0, 0);
 	if (!b) {
 		printf("java: FAIL bus\n");
