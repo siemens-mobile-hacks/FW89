@@ -13,4 +13,8 @@ int platform_console_mute(int on);
 /* 1 while muted. */
 int platform_console_muted(void);
 
+/* Waits until everything written to the console has left the UART, at most timeout_ms. Call it
+   with interrupts enabled, from a thread. Returns 0, or -ETIMEDOUT. */
+int platform_console_drain(unsigned int timeout_ms);
+
 #endif

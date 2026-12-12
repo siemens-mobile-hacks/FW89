@@ -297,6 +297,27 @@ int platform_console_mute(int on) {
 #endif
 }
 
+/* The FIFO's level reaches 0 with the last character still in the shift register: two character
+   times at 115200 baud, the slowest console rate. */
+#define DRAIN_TAIL_US 200u
+
+int platform_console_drain(unsigned int timeout_ms) {
+	for (unsigned int ms = 0;; ms++) {
+#ifdef USE_SERIALDRIVER
+		bool empty = g_usart0.xmit.head == g_usart0.xmit.tail && tx_level() == 0;
+#else
+		bool empty = (USART_FSTAT(USART0) & USART_FSTAT_TXFFL) == 0;
+#endif
+		if (empty) {
+			up_udelay(DRAIN_TAIL_US);
+			return 0;
+		}
+		if (ms >= timeout_ms)
+			return -ETIMEDOUT;
+		up_mdelay(1);
+	}
+}
+
 /* Polled, for syslog and crash dumps; SYSLOG_CRLF already turns "\n" into "\r\n". */
 /* Syslog's path from interrupt context and before the console exists: CR LF as the console
  * driver writes it (configs/common/base.defconfig, SYSLOG_CRLF off). */
