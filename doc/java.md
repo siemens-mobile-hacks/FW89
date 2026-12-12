@@ -24,11 +24,12 @@ keys.
 |---|---|---|
 | phoneME (CLDC VM, CLDC class library, PCSL, preverifier) | `third_party/phoneme` (submodule) | pinned, with thirteen build patches (`third_party/j2me/patches`) |
 | FW89's build of it | `tools/java/build_phoneme.py` | cross-builds for ARM against NuttX's headers; the VM interprets and compiles often-run methods to ARM code (its dynamic compiler, "Speed"), its class library is ROMized |
-| FW89's MIDP 2.0 | `services/java/midp/src` (193 sources: MIDP 2.0, the Siemens API, JSR-75, the classes of JSR-135 and WMA; [java-siemens-api.md](java-siemens-api.md)), `tools/java/build_midp.py` → `/rom/midp20.jar` (328 KiB, in the image, D68) | runs on the phone |
+| FW89's MIDP 2.0 | `services/java/midp/src` (193 sources: MIDP 2.0, the Siemens API, JSR-75, the classes of JSR-135 and WMA; [java-siemens-api.md](java-siemens-api.md)), `tools/java/build_midp.py` → `/rom/midp20.jar` (578 KiB, M3G's classes 167 KiB of it; in the image, D68) | runs on the phone |
+| M3G (JSR-184) | `services/java/midp/src/javax/microedition/m3g` (the 30 classes), `services/java/src/m3g.c` and `m3g_kni.c` (the renderer and its natives), D81 | runs on the phone ("M3G") |
 | The VM's host | `services/java`: `vm.c` (the `JVMSPI_*` contract, the slave-mode loop), `javacall.c`, `midp.c` (the MIDP natives), `javad.c` (the daemon on the bus), `frame.c` | runs programs, again in the same boot |
 | The SDK | `fw89/java.h` (SDK 0.8, the stuck state 0.14, a suite's options 0.15, shown or minimized 0.16): run, stop, status, output, key, frame, shown; `FW89_EV_JAVA` | in every image; without the VM (host builds) the calls fail with -ENOENT |
 | The app | `apps/j2me` ("Java"): the jars of `/data/java`; a CLDC program's output; a MIDlet's full-screen frame. Files opens a jar anywhere else (the card, any folder) here: it runs with the `.jad` beside it, and Back from its screen returns to Files | in every image, after the browser in the menu |
-| Tests | `test/java/*.jar` with `.jad` (`tools/java/build_midlets.py`); `test/host/java` (the host test with a golden); `test/emu/java_test.py`, `test/emu/java_kill_test.py`, `test/emu/java_hidden_test.py` | on the phone and on the host |
+| Tests | `test/java/*.jar` with `.jad` (`tools/java/build_midlets.py`); `test/host/java` (the host test with a golden); `test/emu/java_test.py`, `test/emu/java_kill_test.py`, `test/emu/java_hidden_test.py`; M3G: `test_m3g`, `test_m3g_java.py`, `test/emu/java_m3g.py` | on the phone and on the host |
 
 ## What runs (EL71 and S75 in the emulator, debug images)
 
@@ -86,10 +87,9 @@ keys.
   reaches its "Enable Sound?" question, and since FW89 stopped suppressing its keys it
   answers it and plays (it makes a `GameCanvas(true)` and reads every key, the joystick too,
   in `keyPressed`, as the stock S68 delivers them: [java-siemens-keys.md](java-siemens-keys.md)).
-  The S68's Super Stack Attack needs M3G
-  (`NoClassDefFoundError: javax/microedition/m3g/Mesh`; "The phones' own MIDlets" below has
-  the content sets of the S68, E71, EL71, S75 and SL75). AMF Xtreme Bowling
-  has no `MIDlet-1` (and needs M3G). Sound, vibration, networking and messaging do nothing or
+  Super Stack Attack and Vijay Singh Pro Golf play with FW89's M3G ("M3G" below; "The
+  phones' own MIDlets" below has the content sets of the S68, E71, EL71, S75 and SL75).
+  AMF Xtreme Bowling has no `MIDlet-1`. Sound, vibration, networking and messaging do nothing or
   fail cleanly (below).
   **Three ways a MIDlet had of stopping the phone are closed** (each with a jar of FW89's own
   in the emulator test): a wake-up while the event loop waits unblocked the waiting thread
@@ -319,8 +319,8 @@ size" below).
 
 **What remains** (base, final build), and why:
 
-- **3D**: MascotCapsule micro3D (6 jars, Sony Ericsson's 3D) and M3G (1): no 3D renderer;
-  out of scope for now.
+- **3D**: MascotCapsule micro3D (6 jars, Sony Ericsson's 3D): no renderer, out of scope for
+  now. M3G is there since D81 ("M3G").
 - **Motorola iDEN and Motorola file API** (5 jars, mostly the i90/i95 firmware's own apps):
   `com.mot.iden.*` is a phone's system API; Motorola's `FileConnection` clashes with JSR-75's
   (same name, other return types), so it cannot be added beside it.
@@ -618,9 +618,9 @@ the corpus (NY Nights and PDFViewer cut at 256 KiB; the S68 DVD's six jars unrea
 
 | Board | Jars | Work before | Work after | Still failing |
 |---|---|---|---|---|
-| S68 | 23 | 19 | 19 | Super Stack Attack (3 builds): M3G; Survival Dictionary (A31 build, a substitute): `NullPointerException` in `startApp` |
+| S68 | 23 | 19 | 19 | Survival Dictionary (A31 build, a substitute): `NullPointerException` in `startApp`; Super Stack Attack (3 builds) needed M3G and plays since D81 (the FFS build rerun on the S68) |
 | EL71 | 16 | 12 | 16 | none |
-| S75 | 16 | 12 | 14 | Super Stack Attack, Vijay Singh Pro Golf: M3G |
+| S75 | 16 | 12 | 14 | none since D81: Super Stack Attack and Vijay Singh Pro Golf needed M3G and play (rerun on the S75) |
 
 What changed:
 
@@ -643,7 +643,6 @@ What changed:
 
 What still fails and why (not FW89's to fix, or not yet):
 
-- M3G: below.
 - Survival Dictionary's A31 build reads an array its loader thread has not made yet; it
   depends on the new thread running before `startApp` goes on. The stock S68's own build was
   not available. The SXG75 builds work, with the Nokia set they ask for (`keyPressed` compares
@@ -654,42 +653,136 @@ What still fails and why (not FW89's to fix, or not yet):
   owner's ChessMaster (a key during loading; two minutes of keys in the emulator did not
   repeat it).
 
-## M3G (JSR-184): not there, the assessment
+## M3G (JSR-184)
+
+FW89's own M3G 1.1 (MIT, D81), written from the JSR-184 specification: the 30 classes of
+`javax.microedition.m3g` in `midp20.jar` (services/java/midp/src/javax/microedition/m3g), the
+vertex and pixel work in C behind the natives of `fw89.m3g.Render` (services/java/src/m3g.c,
+m3g_kni.c). No code from another M3G or rasteriser.
 
 **Who needs it.** Of the phones' own MIDlets, Super Stack Attack (S68, SL75) and Vijay Singh
-Pro Golf (SL75) end at start with `NoClassDefFoundError`; Download Assistant names the classes
-but has not reached them in a run. Over the corpus (5,332 distinct suites), 123 name M3G
-classes (2.3%; 70 titles: racing and golf games, pinball, JBenchmark 3D, a few viewers). They
-name all 30 classes of the API; the `Loader` (`.m3g` files) is in 104 of them, `Graphics3D`
-in 122. Eight suites name MascotCapsule instead (another API, not M3G).
+Pro Golf (SL75); Download Assistant names the classes. Over the corpus (5,332 distinct suites),
+123 name M3G classes (2.3%; 70 titles: racing and golf games, pinball, JBenchmark 3D, a few
+viewers), all 30 classes; the `Loader` is in 104 of them, `Graphics3D` in 122. Eight suites
+name MascotCapsule instead (another API, not M3G, still missing). The stock S68v52, S75v40 and
+EL71v45 have M3G too ([java-siemens-api.md](java-siemens-api.md)).
 
-**The stock phones have it.** S68v52, S75v40 and EL71v45 each name all 30
-`javax/microedition/m3g` classes in their ROMized class lists, with the `M3G_*` object type
-names of the file format ([java-siemens-api.md](java-siemens-api.md)). Which engine they
-used is not known (no vendor string found).
+**The Java side** (about 6,100 lines, 34 source files, 170,640 bytes of class files):
 
-**What a minimal M3G would take** (estimates, not measured):
+- The scene graph with the specification's rules: `Transformable` (T R S M, orientation as a
+  quaternion), `Node` (alignment, scope, picking and rendering flags, alpha factor,
+  `getTransformTo`), `Group`, `World`, `Mesh`, `MorphingMesh`, `SkinnedMesh` (bones by
+  `addTransform`, their rest poses when added, weights normalised per vertex), `Sprite3D`
+  (scaled and unscaled, crop and mirroring), `Camera` (parallel, perspective, generic),
+  `Light` (ambient, directional, omni, spot, attenuation), `Background` (colour, image, crop,
+  border and repeat), the appearance objects, `Transform`, `VertexArray`, `VertexBuffer`,
+  `IndexBuffer`, `TriangleStripArray`, `Image2D` (kept as ARGB ints), `Texture2D` (its own
+  transform, sizes powers of two up to 1024).
+- Animation: `KeyframeSequence` (STEP, LINEAR, SLERP, SPLINE, SQUAD; CONSTANT and LOOP; the
+  valid range), `AnimationTrack` for every animatable property, `AnimationController` (speed,
+  weight, active interval) and `animate()` blending the controllers' weights; `duplicate()`,
+  `find()`, `getReferences()`, user objects.
+- `Graphics3D`: binds a MIDP `Graphics` (its clip and translation) or a mutable `Image2D`,
+  viewport, depth range, eight lights, immediate mode (`render(VertexBuffer, IndexBuffer,
+  Appearance, Transform)`) and retained mode (`render(World)`, `render(Node, Transform)`):
+  the scene is walked in Java, the submeshes sorted by layer, blended ones after the opaque.
+  `getProperties()` says 2 texture units, 8 lights, 1024 for textures and viewports, no
+  mipmaps, no antialiasing, no dithering.
+- `Loader`: the whole file format (identifier, sections with zlib through the native
+  inflater and Adler-32 checked, every object type 0-22 and external references relative to
+  the file), PNG files and PNG data through `Image.createImage` (FW89's PNG decoder). `pick()`
+  with the ray from the camera through the viewport (Moller-Trumbore, sprites by their
+  rectangle).
+- Sine, cosine and tangent are computed in float (`Mat`): the VM's `Math.sin`, `cos` and `tan`
+  return garbage on FW89 (below).
 
-- **Java side** (in `midp20.jar`, MIT): the 30 classes as the specification defines them:
-  the scene graph (`Object3D`, `Node`, `Group`, `World`, `Mesh`, `Sprite3D`, `Camera`,
-  `Light`), the appearance objects, `Transform` (4x4 float matrices; CLDC 1.1 has float),
-  animation (`KeyframeSequence`, `AnimationTrack`, `AnimationController`), `RayIntersection`
-  and the `Loader` for the `.m3g` format (sections may be zlib-compressed: FW89's inflater
-  reads them). Roughly 6,000-8,000 lines; 60-100 KiB of class files in the ROM jar.
-- **Native side** (in `services/java`, C, MIT): the per-vertex work (transform, lighting,
-  clipping) and the rasteriser: flat and Gouraud triangles, a 16-bit depth buffer,
-  perspective-correct textures (`Texture2D`: nearest and bilinear, wrap and clamp, the
-  blend modes), `CompositingMode` blending and alpha test, into the MIDP `Graphics` target.
-  Roughly 3,000-5,000 lines, 30-50 KiB of ARM code. Interpreting the scene graph walk in
-  Java is fine; the vertex and pixel work must be C, since the interpreter runs everything
-  else (HelloCLDC's 200,000 iterations take 440 ms).
-- **Memory:** a depth buffer of 46 KiB at 132x176 and 150 KiB at 240x320, plus the meshes and
-  textures of the game (a few hundred KiB, in the MIDlet's 6 MiB heap).
-- **Speed** (ARM926 at 104 MHz, the emulator is not a measure of it): a textured, depth-tested
-  pixel costs about 20-40 cycles in C, so filling the screen once takes about 0.5-1 M cycles
-  at 132x176 and 1.5-3 M at 240x320; a few hundred triangles at about 1-2 k cycles each add
-  0.5 M. That allows about 20-30 frames per second at 132x176 and 10-20 at 240x320 for the
-  small scenes these games draw, if the Java side stays out of the per-vertex loop.
+**The C side** (about 2,250 lines, 29.9 KiB of ARM code in the release image: 24.8 KiB
+renderer, 5.1 KiB natives; 2,057 bytes of static RAM for the log2 and exp2 tables). Floats come
+in once per draw and become fixed point: each matrix with one shift for all its elements (the
+largest just under 2^28), products summed in 64 bits; clip coordinates share one scale per
+draw.
+
+- Per vertex: transform (positions with their scale and bias), lighting per vertex in fixed
+  point (ambient, diffuse, specular with the half vector, local viewer, attenuation, spot cone
+  and exponent, vertex colour tracking, two-sided lighting with the back colour kept), linear
+  and exponential fog, two texture units with their texture matrices (projective ones too).
+  Morphing and skinning per vertex in C before that (`Render.morph`, `Render.skin`).
+- Clipping in homogeneous coordinates against near, far and a guard band four viewports wide
+  (Sutherland-Hodgman); x and y inside the guard band need no clipping.
+- A scanline rasteriser with the top-left rule (each pixel of a mesh drawn once), the
+  attributes' gradients from one reciprocal per triangle: a 16-bit depth buffer (`LEQUAL`,
+  write mask, polygon offset), Gouraud or flat shading (the last vertex), perspective-correct
+  texture coordinates (exact every 16 pixels, linear between, one 32-bit division per step
+  for all coordinates; affine for triangles whose depth barely changes), nearest and bilinear
+  filtering, wrap and clamp, the five texture functions with M3G's ALPHA and LUMINANCE cases,
+  fog, alpha test, the five blendings, colour and alpha write masks (alpha written only into
+  targets with alpha), back- and front-face culling with either winding.
+- Backgrounds (colour, image with crop, border or repeat), sprites (projected in Java, drawn
+  in C with depth, fog and blending), clears.
+- The natives check every array's class and length against what will be read, every index
+  against the vertex count and every rectangle against the target; a call that does not fit
+  draws nothing (the class is public).
+
+**Memory:** the depth buffer is a Java `short[]` of the target's size (46 KiB at 132x176,
+150 KiB at 240x320), made at the first `bindTarget` with depth; 80 bytes per vertex of
+scratch; textures as ARGB ints (4 bytes a texel). m3g.jar's two scenes take 0.45 MB of the
+Java heap on the EL71 with the classes, the depth buffer and the test's 128x128 image.
+
+**Speed** (debug images, emulator default timing, the dynamic compiler on, m3g.jar's scenes
+on the whole screen; not a phone's speed):
+
+| Board | Screen | immediate (lit, textured, bilinear, fog, one blended quad) | world (`.m3g`: background image, cube, morphing, skinned, sprite) |
+|---|---|---|---|
+| EL71 | 240x320 | 10.8 fps | 16.1 fps |
+| S75 | 132x176 | 32.6 fps | 42.0 fps |
+
+An empty frame costs 12 ms of that on the EL71 (bench.jar's "frames"). The first measurement
+was 8.4 and 4.9 fps on the EL71: a 64-bit division per background pixel and four per 16
+texels were the cost.
+
+**Tests:**
+
+- `test_m3g` (C, host, ASan/UBSan): the renderer against a reference in doubles (2D homogeneous
+  rasterisation, no clipping, perspective-correct by construction): Gouraud, depth, a textured
+  floor to the horizon through the near plane, a triangle far outside the guard band, at most
+  2-4% of pixels differing (at edges); every pixel of a split quad drawn once; lighting, both
+  fogs, blending, alpha test, culling, sprites, backgrounds, morphing and skinning against
+  their formulas.
+- `test/java/m3g.jar` (test/java/midlets/m3g): API checks (properties, `Loader`, `find`,
+  `duplicate`, animation, `pick`), four frames drawn into a 128x128 image and hashed, the frames
+  per second of both scenes. `scene.m3g` is written by tools/java/m3g_scene.py from the file
+  format (a zlib section, every object made there).
+- `test_m3g_java.py` (host, JDK 8): the class library with the C renderer behind JNI
+  (test/host/java/m3g_jni.c) runs m3g.jar through the application manager; `java_m3g.py`
+  (`check.sh` on the EL71 and S75) runs it in the emulator. The frames are bit-identical on
+  the JDK, the EL71 and the S75.
+
+**The corpus** (`java_corpus.py` on the S75, its 85 M3G titles: one jar per title from the
+123 suites, with the phones' own builds; keys pressed, screenshots at 3, 3.7, 10 and 20 s):
+
+| | draws and animates or answers keys | draws only | exception | stuck | out of memory |
+|---|---|---|---|---|---|
+| before (the S75 image of 2026-12-11 02:42, no M3G) | 8 | 0 | 51 | 25 | 1 |
+| after | 76 | 1 | 6 | 1 | 1 |
+
+Of the six exceptions after, FreeFlight computes its camera with the VM's wrong `Math.sin`
+(a NaN in the camera's transform, so `render(World)` throws `ArithmeticException` as the
+specification says; Rodent Panic, counted as drawing, ends the same way in play). The other
+five are not M3G's: Bluetooth, `CommConnection`, a `GameCanvas` subclass whose `getWidth()`
+runs before its constructor, a `NullPointerException` in `startApp`, and Download Assistant's
+record store path ("no root"). Super Stack Attack (the S68's build on the S68, the SL75's
+and M75's on the S75) and Vijay Singh Pro Golf (SL75) were played further by hand: the crates
+fall and stack in 3D, the golf game's shot view draws its 3D course.
+
+**The VM's `Math.sin`, `cos` and `tan` are wrong** (all of FW89's Java, not only M3G):
+`Math.sin(0.5)` gives 3.367e125, `Math.tan(0.436)` -5.6e297, `Math.sqrt` is right. The VM is
+built with `MSW_FIRST_FOR_DOUBLE` (linux_arm.cfg): its doubles have the high word first in
+registers, and its soft-float routines (`jvm_dmul`, `jvm_dadd`, assembly) expect that. phoneME's
+fdlibm kernels (cldc/src/vm/share/float: `sine_kernel`, `cosine_kernel`, `tangent_kernel`,
+`ieee754_rem_pio2`) pass C double constants to them, and the compiler lays those out the EABI
+way, low word first (`ldr r2`/`ldr r3` from the literal pool in `sine_kernel`), so every
+polynomial coefficient is garbage. `sqrt` has no constants on its path. M3G does not use
+them; the fix belongs in the VM's build (the constants as words in the VM's order).
 
 **Licences** (checked 2026-12-11; FW89's image is GPL-2.0-only through phoneME, D61):
 
@@ -702,9 +795,7 @@ used is not known (no vendor string found).
 | PortableGL | a software OpenGL 3.x-like rasteriser, one C header | MIT | yes, as the rasteriser (larger than needed) |
 | the fplinux MascotME patches | MascotCapsule, not M3G | MIT | not for M3G |
 
-No permissively licensed M3G exists that fits. The choice is FW89's own M3G (MIT), written
-from the JSR-184 specification, with either its own rasteriser or TinyGL's. That is the
-owner's decision.
+No permissively licensed M3G existed that fits; FW89's is its own, rasteriser included (D81).
 
 ## Building and running
 
@@ -785,13 +876,15 @@ automatic keypad lock is set (it is off by default) and the phone sat on the idl
 
 ## Next steps
 
-1. Stock jars and games: networking, M3G (JSR-184) and MascotCapsule 3D, GIF and BMP in
+1. The VM's `Math.sin`, `cos` and `tan` ("M3G"): fdlibm's double constants in the VM's word
+   order. Rodent Panic and FreeFlight end in `Graphics3D.render` on the NaN cameras they make.
+2. Stock jars and games: networking, MascotCapsule 3D, GIF and BMP in
    `createImage`, MIDI and WAV players and a vibrator driver
    ([java-siemens-api.md](java-siemens-api.md)).
-2. The compiler's CSE miscompile ("The dynamic compiler"): find the method, then turn CSE on
+3. The compiler's CSE miscompile ("The dynamic compiler"): find the method, then turn CSE on
    again if it gains anything. Jazelle: the owner's probe results decide the back end.
-3. A wrong pointer in the VM: it needs a signal for data aborts in NuttX.
-4. Games that ask for the canvas size and still draw a smaller one are left at the top left
+4. A wrong pointer in the VM: it needs a signal for data aborts in NuttX.
+5. Games that ask for the canvas size and still draw a smaller one are left at the top left
    unless their "Centre on screen" option is on ("Screen size" above).
-5. Full stack traces for the VM's own NullPointerExceptions on the phone (they stop at the
+6. Full stack traces for the VM's own NullPointerExceptions on the phone (they stop at the
    outermost frames), for the games that still throw one ("Games" above).

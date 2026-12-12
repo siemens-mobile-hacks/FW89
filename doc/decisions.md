@@ -2478,3 +2478,32 @@ anywhere in free memory, and Jazelle kept as a probe until the phone's results a
   messages), interpreter placement in SRAM/TCM and EBU timing (the compiler makes the
   interpreter matter less, and the emulator's memory model can't judge them:
   emu-gaps/2026-12-11-fetch-span-indirect-jumps.md).
+
+## D81. M3G: FW89's own, the scene in Java, vertices and pixels in C
+
+*M3G task, 2026-12-11*, after the assessment in [java.md](java.md) "M3G" and the owner's go
+ahead; proposed, for the owner to confirm.
+
+- **Decision: FW89 writes its own M3G 1.1 (MIT) from the JSR-184 specification**, the
+  rasteriser included. No permissive M3G exists; TinyGL and PortableGL would have brought an
+  OpenGL state machine to adapt for less than the rasteriser M3G needs (its own compositing,
+  texture functions, sprites and backgrounds). Nothing third-party is added.
+- **The scene graph, animation, picking and the `Loader` are Java** (`midp20.jar`); the work
+  per vertex and per pixel (transform, lighting, fog, texture coordinates, morphing,
+  skinning, clipping, rasterising) is C behind `fw89.m3g.Render`'s natives. Each draw hands
+  over the arrays as they are and one int and one float array of state.
+- **Fixed point in C, float in the API:** each matrix with one shift for all its elements,
+  64-bit sums, a common scale for the clip coordinates; Q16 colours, 16-bit depth,
+  texture coordinates in 256ths of a texel. The frames are bit-identical on the JDK (the same
+  C behind JNI) and on every phone, which is how the tests judge them.
+- **All memory is the MIDlet's Java heap:** depth buffer, scratch, images. Nothing is
+  allocated in C, so a MIDlet's end frees it all.
+- **The natives trust nothing:** every array's class and length, index and rectangle is
+  checked before C reads it; a call that does not fit does nothing.
+- **The natives are found through `m3g_lookup_native()`**, asked by midp.c's lookup for names
+  it does not know: M3G keeps to its own files.
+- **Sine, cosine and tangent are M3G's own, in float**: the VM's are wrong on FW89
+  ([java.md](java.md) "M3G"); the VM's fix is separate.
+- **Not taken:** mipmaps (`getProperties` says none; `FILTER_BASE_LEVEL` and the levels'
+  filters fall back to the base level), antialiasing and dithering (hints ignored, as the
+  specification allows), a second rasteriser for 16-bit targets.
