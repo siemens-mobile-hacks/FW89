@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /*
- * fw89 power-info: PMIC identity, last switch-off, battery, charger, RTC.
+ * fw89 power-info: PMIC identity, last switch-off, battery, board temperature, charger, RTC.
  * fw89 power audit: the PMIC's power registers, the power pins, the backlight, the CPU's
  *            levels, powerd's status and five battery readings, all read only (doc/powerd.md).
  * fw89 poweroff: sync, then platform/power's switch-off.
@@ -17,6 +17,8 @@
  *               now=0x<code> (TURNOFF_REASON read again: whether reading or running changes it)
  *   power-info: battery mv=<mv> nominal=<mv> normal=0x<raw> inverted=0x<raw> calibrated=<0|1>
  *   power-info: calibration found=<0|1> version=<v> gain=<g> offset=<o>
+ *   power-info: temperature dk=<0.1 K> c=<C> code=<n> normal=0x<raw> inverted=0x<raw>
+ *               status=<ok|no EELITE 67 type 3|no NTC table> ntc=0x<table address, 0 if none>
  *   power-info: charger=<unknown|absent|present> state=<none|charger|usb> start=<reason>
  *   power-info: rtc state=<ok|not-set|reset|none> seconds=<unix>
  *   time: now=<unix> rtc=<unix> state=<...>
@@ -88,6 +90,18 @@ int power_info_cmd(int argc, char *argv[]) {
 	power_calibration_get(&cal);
 	printf("power-info: calibration found=%d version=%u gain=%u offset=%u\n", cal.found,
 	        cal.version, cal.gain, cal.offset);
+
+	struct power_temperature t = {0};
+	int tret = power_temperature_read(&t);
+	int c10 = t.dk - 2730;
+	if (tret == 0 || tret == -ENOENT)
+		printf("power-info: temperature dk=%d c=%s%d.%d code=%d normal=0x%03x inverted=0x%03x "
+		       "status=%s ntc=0x%08lx\n",
+		        t.dk, c10 < 0 ? "-" : "", abs(c10) / 10, abs(c10) % 10, t.code, t.normal, t.inverted,
+		        power_temperature_status_name(power_temperature_status()),
+		        (unsigned long)power_ntc_address());
+	else
+		printf("power-info: temperature FAIL %d\n", tret);
 	printf("power-info: charger=%s state=%s start=%s\n", charger_name(pmic_charger()),
 	        power_charger_name(power_charger()), power_start_name(power_start_reason()));
 

@@ -2,13 +2,30 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { offsetOf, regionOf } from '../src/board.ts';
-import { buildFlash, checkBase, extractStock, readBootcore, verifyKept } from '../src/flash.ts';
+import { buildFlash, checkBase, extractStock, findNtcTable, readBootcore, verifyKept } from '../src/flash.ts';
 import { readStock } from '../src/stock.ts';
 import { sha256 } from '../src/util.ts';
 import { STREAM_ADDRESS, boardToml, dspStream, dummyImage, testBase, testBoard } from './helpers.ts';
 
 const { board } = testBoard();
-const noWarnings = (text: string) => assert.fail(`unexpected warning: ${text}`);
+// The synthetic base has no stock NTC table: that warning is expected (tested below).
+const NO_NTC = /the base has no stock NTC table/;
+const noWarnings = (text: string) => {
+	if (!NO_NTC.test(text))
+		assert.fail(`unexpected warning: ${text}`);
+};
+
+test('step 2: the NTC table is found by shape and hash only', () => {
+	const warnings: string[] = [];
+	extractStock(testBase(), board, (t) => warnings.push(t));
+	assert.equal(warnings.filter((t) => NO_NTC.test(t)).length, 1);
+
+	const base = testBase();
+	const table = new DataView(base.buffer, base.byteOffset + 0x150000, 220);
+	for (let i = 0; i < 110; i++)
+		table.setInt16(2 * i, 3700 - 28 * i, true);
+	assert.equal(findNtcTable(base, board), undefined, 'a falling table with another hash is not the stock one');
+});
 
 test('step 1: a base that fits the board passes', () => {
 	assert.deepEqual(readBootcore(testBase()), { name: 'BC85', version: 0x0300 });

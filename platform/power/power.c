@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: MIT */
-/* Battery reading and switching off on the phone (platform/power.h). */
+/* Battery and temperature readings and switching off on the phone (platform/power.h). */
 #include <errno.h>
 #include <stdbool.h>
 #include <stddef.h>
@@ -17,13 +17,18 @@
 #include <platform/pmic.h>
 #include <platform/power.h>
 
+#include "../dsp/stream.h"
 #include "eelite.h"
 
 #define CALIBRATION_BLOCK 67u
 #define RESTART_DRAIN_MS  500u
 
 static struct power_calibration cal;
+static struct power_temperature_cal temp_cal;
 static bool initialized;
+static hal_mutex_t ntc_lock;
+static bool ntc_searched;
+static const uint8_t *ntc;
 
 static void load_calibration(void) {
 	for (size_t i = 0; i < FW89_FLASH_REGION_COUNT; i++) {
@@ -33,8 +38,10 @@ static void load_calibration(void) {
 		if (strcmp(r->name, "EELITE") != 0)
 			continue;
 		int ret = eelite_find((const uint8_t *)(uintptr_t)r->start, r->size, CALIBRATION_BLOCK, &b);
-		if (ret == 0)
+		if (ret == 0) {
 			power_calibration_parse(b.data, b.size, b.version, &cal);
+			power_temperature_cal_parse(b.data, b.size, b.version, &temp_cal);
+		}
 		if (cal.found)
 			hal_log(HAL_LOG_INFO, "power: battery calibration v%u gain %u offset %u", cal.version,
 			        cal.gain, cal.offset);
@@ -53,7 +60,80 @@ int power_init(void) {
 	if (ret < 0)
 		return ret;
 	load_calibration();
+	hal_mutex_init(&ntc_lock);
 	initialized = true;
+	return 0;
+}
+
+/* The stock region's copy (fw89img), else in a RAM boot the stock firmware's own (fact 33). */
+static const uint8_t *find_ntc(void) {
+	struct dsp_stock_entry e;
+
+	if (dsp_stock_entry((const uint8_t *)FW89_FLASH_STOCK_START, FW89_FLASH_STOCK_SIZE,
+	            DSP_STOCK_NTC_TABLE, &e) == 0)
+		return e.size == POWER_NTC_BYTES && power_ntc_accepted(e.data) ? e.data : NULL;
+#ifdef FW89_RAMBOOT
+	const uint8_t *area = (const uint8_t *)FW89_FLASH_FW_START;
+
+	for (size_t at = 0; at + POWER_NTC_BYTES <= FW89_FLASH_FW_SIZE; at += 2) {
+		const int16_t *v = (const int16_t *)(const void *)(area + at);
+
+		if (v[0] <= v[1] || v[1] <= v[2] || v[2] <= v[3] || !power_ntc_accepted(area + at))
+			continue;
+		return area + at;
+	}
+#endif
+	return NULL;
+}
+
+static const uint8_t *ntc_table(void) {
+	hal_mutex_lock(&ntc_lock);
+	if (!ntc_searched) {
+		ntc = find_ntc();
+		ntc_searched = true;
+	}
+	hal_mutex_unlock(&ntc_lock);
+	return ntc;
+}
+
+enum power_temperature_status power_temperature_status(void) {
+	if (!temp_cal.found)
+		return POWER_TEMP_NO_CALIBRATION;
+	return initialized && ntc_table() ? POWER_TEMP_OK : POWER_TEMP_NO_TABLE;
+}
+
+const char *power_temperature_status_name(enum power_temperature_status s) {
+	switch (s) {
+		case POWER_TEMP_OK:
+			return "ok";
+		case POWER_TEMP_NO_CALIBRATION:
+			return "no EELITE 67 type 3";
+		case POWER_TEMP_NO_TABLE:
+			return "no NTC table";
+	}
+	return "?";
+}
+
+uint32_t power_ntc_address(void) {
+	return initialized ? (uint32_t)(uintptr_t)ntc_table() : 0;
+}
+
+void power_temperature_cal_get(struct power_temperature_cal *out) {
+	*out = temp_cal;
+}
+
+int power_temperature_read(struct power_temperature *t) {
+	if (!initialized)
+		return -EINVAL;
+
+	int ret = hal_adc_measure_temperature(&t->normal, &t->inverted);
+	if (ret < 0)
+		return ret;
+	t->code = power_temperature_code(t->normal, t->inverted);
+	t->dk = 0;
+	if (power_temperature_status() != POWER_TEMP_OK)
+		return -ENOENT;
+	t->dk = power_temperature_dk(t->code, &temp_cal, ntc);
 	return 0;
 }
 

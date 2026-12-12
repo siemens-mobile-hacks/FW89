@@ -3,7 +3,8 @@
  * Single ADC conversions, in the order of the stock firmware's battery reading at start
  * (doc/hw/battery.md facts 1-4): module clock, band gap, ADC clock K = 4, L = 13, converter on,
  * then per conversion the channel with ENSTOP, a 40 us settling wait, START, READY, DATA0; once
- * normal and once inverted.
+ * normal and once inverted. The temperature sensor the same way, with the stock's channel 3
+ * selection (doc/hw/battery.md facts 28-30).
  */
 #include <errno.h>
 #include <stdbool.h>
@@ -15,6 +16,9 @@
 
 #define SETTLE_US  40u
 #define TIMEOUT_US 2000u
+/* +M_0 -M_9 as the stock writes it (ADC_CTRL 0x4018 at A01DEEE4); the bsp header's
+ * ADC_CTRL_MX_M0_M9_B is 0x12. */
+#define MX_TEMPERATURE (0x18u | ADC_CTRL_TC_I_120)
 
 static hal_mutex_t lock;
 static bool initialized;
@@ -64,12 +68,9 @@ static int convert(uint32_t ctrl, uint16_t *out) {
 	return 0;
 }
 
-int hal_adc_measure(unsigned int input, uint16_t *normal, uint16_t *inverted) {
-	uint32_t mx;
-	int ret = mx_of(input, &mx);
+static int measure(uint32_t mx, uint16_t *normal, uint16_t *inverted) {
+	int ret;
 
-	if (ret < 0)
-		return ret;
 	if (!initialized)
 		return -EINVAL;
 	hal_mutex_lock(&lock);
@@ -79,4 +80,15 @@ int hal_adc_measure(unsigned int input, uint16_t *normal, uint16_t *inverted) {
 	ADC_CTRL = ADC_CTRL_ADCON;
 	hal_mutex_unlock(&lock);
 	return ret;
+}
+
+int hal_adc_measure(unsigned int input, uint16_t *normal, uint16_t *inverted) {
+	uint32_t mx;
+	int ret = mx_of(input, &mx);
+
+	return ret < 0 ? ret : measure(mx, normal, inverted);
+}
+
+int hal_adc_measure_temperature(uint16_t *normal, uint16_t *inverted) {
+	return measure(MX_TEMPERATURE, normal, inverted);
 }

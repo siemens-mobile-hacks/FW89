@@ -170,12 +170,18 @@ An entry:
 | Offset | Size | Contents |
 |---|---|---|
 | 0x00 | 16 | name, ASCII, NUL-padded (`dsp-stream`) |
-| 0x10 | 2 | type: 1 = DSP startup stream, 2 = MIDI bank |
-| 0x12 | 2 | type-specific: the mask ROM revision (0x0801) for the DSP stream; the instrument table's length in 16-bit words for a MIDI bank |
+| 0x10 | 2 | type: 1 = DSP startup stream, 2 = MIDI bank, 3 = NTC table |
+| 0x12 | 2 | type-specific: the mask ROM revision (0x0801) for the DSP stream; the instrument table's length in 16-bit words for a MIDI bank; the number of points (110) for the NTC table |
 | 0x14 | 4 | offset of the blob from the region start, a multiple of 0x100 |
 | 0x18 | 4 | length in bytes |
 | 0x1C | 4 | address in the stock firmware it was copied from |
 | 0x20 | 32 | SHA-256 of the blob |
+
+The NTC table (`ntc-table`, [doc/hw/battery.md](../../doc/hw/battery.md) fact 33) is the stock's
+board temperature curve, 110 falling 16-bit values; `build-flash` always copies it when the base
+has one with the accepted SHA-256 (found by shape and hash; the same bytes in every EL71, S75 and
+S68 firmware checked), and warns when it doesn't (FW89 then holds the ramp's temperature state at
+0).
 
 The MIDI bank (`midi-bank`, [doc/hw/dsp-midi.md](../../doc/hw/dsp-midi.md)) is the instrument
 table followed by the wave data. `build-flash --stock-midi-bank` copies the stock one from the

@@ -3,7 +3,7 @@
 import { type Board, keptRegions, offsetOf, regionOf } from './board.ts';
 import { parseStream } from './dsp.ts';
 import { checkImage } from './header.ts';
-import { type StockBlob, TYPE_DSP_STREAM, TYPE_MIDI_BANK, buildStock } from './stock.ts';
+import { type StockBlob, TYPE_DSP_STREAM, TYPE_MIDI_BANK, TYPE_NTC_TABLE, buildStock } from './stock.ts';
 import { ascii, fail, hex, isErased, sha256, size, view } from './util.ts';
 
 // Where the bootcore keeps its name and version (web-tools' and node-sie-ffs' fullflash readers;
@@ -71,10 +71,37 @@ export function findMidiBank(base: Uint8Array, board: Board): StockBlob | undefi
 	return undefined;
 }
 
+// The stock's NTC table for the board temperature (doc/hw/battery.md fact 33): 110 falling s16
+// values, the same bytes in every EL71, S75 and S68 firmware checked, found by shape and hash.
+const NTC_POINTS = 110;
+const NTC_BYTES = NTC_POINTS * 2;
+const NTC_SHA256 = '35f5e64a3c8952a882040a7abca08eddd4715461f82bfae17d07b7954aaaa154';
+
+export function findNtcTable(base: Uint8Array, board: Board): StockBlob | undefined {
+	const v = view(base);
+	for (let at = 0; at + NTC_BYTES <= base.length; at += 2) {
+		let i = 0;
+		while (i < NTC_POINTS - 1 && v.getInt16(at + 2 * i, true) > v.getInt16(at + 2 * i + 2, true))
+			i++;
+		if (i < NTC_POINTS - 1 || v.getInt16(at + NTC_BYTES - 2, true) <= 0)
+			continue;
+		const data = base.subarray(at, at + NTC_BYTES);
+		if (sha256(data) === NTC_SHA256)
+			return { name: 'ntc-table', type: TYPE_NTC_TABLE, param: NTC_POINTS, source: board.flash.base + at, data };
+	}
+	return undefined;
+}
+
 // Step 2: the vendor blobs for the stock region, each checked against the board's hashes; the
+// NTC table when the base has it (without it FW89 holds the ramp's temperature state at 0); the
 // MIDI bank only when asked for (D75: off by default).
 export function extractStock(base: Uint8Array, board: Board, warn: (text: string) => void, midiBank = false): StockBlob[] {
 	const blobs = extractDsp(base, board, warn);
+	const ntc = findNtcTable(base, board);
+	if (ntc)
+		blobs.push(ntc);
+	else
+		warn('the base has no stock NTC table (doc/hw/battery.md fact 33): FW89 will not read the board temperature');
 	if (midiBank) {
 		const bank = findMidiBank(base, board);
 		if (!bank)

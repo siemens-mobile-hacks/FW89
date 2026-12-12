@@ -57,6 +57,56 @@ void power_calibration_parse(
         const uint8_t *data, uint32_t size, uint8_t version, struct power_calibration *cal);
 
 /*
+ * The board temperature (doc/hw/battery.md facts 28-35): the stock's AMC channel 3, the NTC beside
+ * the VCXO, converted with the phone's own EELITE 67 entry of type 3 and the stock's NTC table, which
+ * fw89img copies from the base firmware into the stock region (a RAM boot finds it in the stock
+ * firmware). Nothing of either is committed.
+ */
+#define POWER_NTC_POINTS 110u
+#define POWER_NTC_BYTES  (2u * POWER_NTC_POINTS)
+
+struct power_temperature_cal {
+	bool found;      /* a type 3 entry FW89 reads */
+	uint16_t gain;   /* per 1000 codes */
+	uint16_t offset; /* subtracted modulo 2^16, as the stock does */
+};
+
+enum power_temperature_status {
+	POWER_TEMP_OK,
+	POWER_TEMP_NO_CALIBRATION, /* no usable type 3 entry in EELITE 67 */
+	POWER_TEMP_NO_TABLE,       /* no NTC table with the accepted hash */
+};
+
+struct power_temperature {
+	int dk;          /* the temperature in 0.1 K (0 C = 2730) */
+	int code;        /* the normal code less the ADC's offset */
+	uint16_t normal; /* the two raw conversions */
+	uint16_t inverted;
+};
+
+/*
+ * One reading. Returns 0, -ENOENT with status() saying why when the calibration or the table is
+ * missing (the raw codes are filled in all the same), or a negative errno from the ADC.
+ */
+int power_temperature_read(struct power_temperature *t);
+enum power_temperature_status power_temperature_status(void);
+const char *power_temperature_status_name(enum power_temperature_status s);
+/* Where the NTC table was found (0 when not), and the calibration. */
+uint32_t power_ntc_address(void);
+void power_temperature_cal_get(struct power_temperature_cal *cal);
+
+/* Pure, for the host tests: block 67's last type 3 entry (fact 32). */
+void power_temperature_cal_parse(
+        const uint8_t *data, uint32_t size, uint8_t version, struct power_temperature_cal *cal);
+/* The normal code less the offset from the pair, clamped to +-30 (fact 30). */
+int power_temperature_code(uint16_t normal, uint16_t inverted);
+/* 0.1 K from a code through the calibration and the table (POWER_NTC_BYTES, facts 32-33). */
+int power_temperature_dk(int code, const struct power_temperature_cal *cal, const uint8_t *ntc);
+/* The table's shape (110 falling values, the last above 0), and its shape and hash. */
+bool power_ntc_shape(const uint8_t *p);
+bool power_ntc_accepted(const uint8_t *p);
+
+/*
  * The power audit (`fw89 power audit`, doc/powerd.md): the PMIC's power registers and the board's
  * power pins, read only. Each fills up to max entries and returns how many.
  */

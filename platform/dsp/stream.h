@@ -33,6 +33,7 @@ struct dsp_record {
 /* Stock region entry types (tools/fw89img/README.md, "Stock region layout"). */
 #define DSP_STOCK_STREAM    1u
 #define DSP_STOCK_MIDI_BANK 2u
+#define DSP_STOCK_NTC_TABLE 3u /* doc/hw/battery.md fact 33 */
 
 struct dsp_stock_entry {
 	const uint8_t *data;

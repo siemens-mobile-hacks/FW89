@@ -49,4 +49,11 @@ HALTEST_SUITE(adc) {
 	}
 	tap_eq_u32("M_3 doesn't exist", (uint32_t)-EINVAL,
 	        (uint32_t)hal_adc_measure(3, &normal, &inverted));
+
+	tap_eq_u32("measure the temperature sensor (+M_0 -M_9, 120 uA)", 0,
+	        (uint32_t)hal_adc_measure_temperature(&normal, &inverted));
+	tap_diag("temperature normal 0x%03x inverted 0x%03x", normal, inverted);
+	tap_in_range("temperature: normal and inverted mirror each other", normal + inverted, 4094, 4097);
+	tap_ok(normal != HAL_ADC_MID, "temperature: the current source drives the input");
+	tap_eq_u32("converter left on, current source off", ADC_CTRL_ADCON, ADC_CTRL);
 }
