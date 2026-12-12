@@ -282,7 +282,8 @@ done.
   - When a track ends, repeat one replays it, and repeat all wraps around the queue.
   - "Next" and "previous" are user actions: they move on even with repeat one.
   - "Previous" restarts the song after 3 s (doc/ui/README.md, now-playing).
-- **Gapless:** after every change mediad calls `player->preload(next)`. audiod continues with that
+- **Gapless:** after every change mediad calls `player->preload(next)` (the service opens it
+  500 ms later: "Opening a track", below). audiod continues with that
   track by itself and reports `MEDIAD_PE_ENDED`; a track that can't be played is reported with
   `MEDIAD_PE_FAILED` and skipped, and playback stops after a whole lap of failures.
 - **Persisted:**
@@ -386,6 +387,16 @@ after audiod, at priority 90 (below the UI's 100), with a 16 KiB stack.
   - Play/pause from the UI goes to audiod directly; mediad follows audiod's events.
   - `MEDIAD_REQ_PLAY` resumes the queue's current track where it stopped. Up on the idle screen
     and the media key use it.
+- **Opening a track:** mediad answers nothing while audiod opens a file: its calls to audiod
+  wait for the reply. So a request that sets the queue is answered first, and its opens run
+  after the reply.
+  - The track itself opens at once: the sound starts as soon as it can.
+  - The next track's preload waits `PRELOAD_AFTER_MS` (500 ms) after the last change. A later
+    play or stop drops it.
+  - Before 2026-12-11 the preload ran right after the open. A Now playing that asked mediad
+    anything then waited for both: about 420 ms in the emulator on the S75 for MP3s with cover
+    art, and 1–2 s on the owner's S75. Music no longer asks there (doc/ui/README.md, "Opening a
+    song"), but other screens a new song brings up still do.
 - **Saving:** the queue is saved when it changes while nothing is playing, on pause and stop,
   and every 60 s while playing.
 - **Events:** `MEDIAD_EVT_LIBRARY` after a scan writes a new index, and `MEDIAD_EVT_NOW`. The UI

@@ -17,7 +17,9 @@
  *
  * Player calls made while a request is handled are queued and run after the reply: opening a
  * track can take longer than a client waits (on hardware, seconds), and the client only needs to
- * know the queue was set.
+ * know the queue was set. The preload of the next track waits PRELOAD_AFTER_MS more: mediad
+ * answers nothing while audiod opens a file, and the screens a new song brings up ask mediad
+ * right away (doc/mediad.md, "Opening a track").
  */
 #include <errno.h>
 #include <pthread.h>
@@ -36,10 +38,11 @@
 #include "storaged/storaged.h"
 #include "tags/tags.h"
 
-#define CALL_MS       3000
-#define SAVE_EVERY_MS 60000
-#define STACK_SIZE    16384
-#define DEPTH         16
+#define CALL_MS          3000
+#define SAVE_EVERY_MS    60000
+#define STACK_SIZE       16384
+#define DEPTH            16
+#define PRELOAD_AFTER_MS 500
 
 enum {
 	KEY_LEGACY = 1,
@@ -91,6 +94,10 @@ struct daemon {
 		uint32_t track, start_ms;
 		char path[MDX_PATH_MAX];
 	} ops[3];
+	/* The preload waiting for its time (preload_ms). */
+	bool preload_set;
+	uint32_t preload_ms;
+	struct deferred_op preload;
 };
 
 static struct daemon *dmn;
@@ -129,6 +136,7 @@ static void op_play(void *ctx, uint32_t track, const char *path, uint32_t start_
 	struct daemon *d = ctx;
 	if (deferred(d, OP_PLAY, track, path, start_ms))
 		return;
+	d->preload_set = false;
 	int err = audiod_client_open(d->bus, path, 0, start_ms, 1, CALL_MS);
 	if (LAG_MARKED(LAG_MEDIAD))
 		LAG_MARK(LAG_OPEN);
@@ -144,10 +152,22 @@ static void op_preload(void *ctx, uint32_t track, const char *path) {
 	struct daemon *d = ctx;
 	if (deferred(d, OP_PRELOAD, track, path, 0))
 		return;
-	if (track == MDX_NONE || d->at_end || !d->atrack)
+	d->preload_set = track != MDX_NONE && !d->at_end && d->atrack;
+	if (!d->preload_set)
+		return;
+	d->preload.track = track;
+	snprintf(d->preload.path, sizeof(d->preload.path), "%s", path);
+	d->preload_ms = now_ms() + PRELOAD_AFTER_MS;
+}
+
+static void preload_due(struct daemon *d) {
+	if (!d->preload_set || (int32_t)(now_ms() - d->preload_ms) < 0)
+		return;
+	d->preload_set = false;
+	if (d->at_end || !d->atrack)
 		return;
 	/* A next track that can't be opened is found again when the current one ends. */
-	audiod_client_open(d->bus, path, 1, 0, 1, CALL_MS);
+	audiod_client_open(d->bus, d->preload.path, 1, 0, 1, CALL_MS);
 	if (LAG_MARKED(LAG_MEDIAD))
 		LAG_MARK(LAG_PRELOAD);
 }
@@ -156,6 +176,7 @@ static void op_stop(void *ctx) {
 	struct daemon *d = ctx;
 	if (deferred(d, OP_STOP, 0, NULL, 0))
 		return;
+	d->preload_set = false;
 	audiod_client_call(d->bus, AUDIOD_REQ_STOP, NULL, 0, NULL, CALL_MS);
 	d->atrack = 0;
 	d->astate = AUDIOD_STOPPED;
@@ -350,7 +371,8 @@ static void request_in(struct daemon *d, const struct bus_msg *m) {
 	memset(&req, 0, sizeof(req));
 	memcpy(&req, m->data, sizeof(req));
 	req.type = m->h.type;
-	if (req.type == MEDIAD_REQ_NEXT || req.type == MEDIAD_REQ_PREV)
+	if (req.type == MEDIAD_REQ_NEXT || req.type == MEDIAD_REQ_PREV ||
+	        (req.type == MEDIAD_REQ_QUEUE_SET && LAG_MARKED(LAG_CALL)))
 		LAG_MARK(LAG_MEDIAD);
 	if (req.type == MEDIAD_REQ_RESCAN) {
 		scan_start(d);
@@ -470,11 +492,17 @@ static void *daemon_main(void *arg) {
 	d->save_ms = now_ms();
 	while (!d->quit) {
 		struct bus_msg m;
-		int n = bus_recv(d->bus, &m, d->scanning ? 0 : 200);
+		int wait = d->scanning ? 0 : 200;
+		if (d->preload_set) {
+			int32_t left = (int32_t)(d->preload_ms - now_ms());
+			wait = left <= 0 ? 0 : left < wait ? left : wait;
+		}
+		int n = bus_recv(d->bus, &m, wait);
 		if (n >= 0)
 			handle(d, &m);
 		else if (d->scanning)
 			scan_step(d);
+		preload_due(d);
 		if (d->dirty && (d->astate != AUDIOD_PLAYING || now_ms() - d->save_ms >= SAVE_EVERY_MS))
 			save(d);
 	}
