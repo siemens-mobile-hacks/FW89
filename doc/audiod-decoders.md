@@ -237,8 +237,8 @@ On the phone, `services/audiod/src/out_dsp.c` plugs in `dsp_flac_decode()` from
 `platform/dsp/flac.c`:
 - the frame goes to a window at D:1C00 with WRITE_DSP, staged through shared RAM;
 - FLAC_FRAME (53) sets it up;
-- FLAC_RUN (54) takes the frame's next words into the window and decodes up to 128 samples per
-  command into shared RAM, plus a subframe's warm-up samples. The ARM sends next words only
+- FLAC_RUN (54) takes the frame's next words into the window and decodes up to 64 samples per
+  command (the code takes up to 128; see "Real-time margin") into shared RAM, plus a subframe's warm-up samples. The ARM sends next words only
   once fewer than 0x1E0 are unread, and only then does the DSP move the unread words down to the
   window's start: the move is part of the command, and a command's DSP time holds off the stock
   player's interrupts (doc/hw/dsp-boot.md fact 16).
@@ -348,10 +348,18 @@ Reading the table:
     clocked), the stock PCM output dropped and repeated samples whenever the DSP decoded; the
     emulator's audiod and player tests caught it;
   - with 16 and with 128 samples, a WAV playing while flac-dsp decoded was captured identical to
-    the same playback beside a dr_flac decode.
+    the same playback beside a dr_flac decode;
+  - but with 128, FLAC played on the headset's 32 kHz graph (audiod_test's noise fixture) came
+    out with stale halves of the stock player's ring in it, 16 samples each, in the first half
+    second of a track while audiod decoded ahead: 23 in 24 plays instruction-clocked, with or
+    without layer 1, and audiod_test's pipeline flac at 0.89–0.92 under host load
+    (doc/hw/dsp-boot.md fact 16). With 64, none in 24 plays instruction-clocked and 96 plays
+    host-clocked, 8 emulators at once beside CPU burners.
 
-  128 stays, about 0.21 ms of DSP time per command. S0.3 suggested 64 with a margin for voice
-  calls, to be settled on an EL71.
+  FLAC_RUN asks for 64 (`SLICE` in `platform/dsp/flac.c`; the DSP code still takes up to
+  BUDGET_MAX = 128). That costs about 40 % more time in the DSP path for the same audio
+  (commands, interrupts and context switches); 32 kHz stereo still decodes about 8× faster than
+  real time. S0.3 had suggested 64 with a margin for voice calls; the phone will tell.
 - CPU load during playback (`fw89 powerd load`) differed by less than its noise, ±3 points
   around 30–40 %, in both clock modes.
 - The phone will differ: shared-RAM accesses and command latency on the real EL71 are not

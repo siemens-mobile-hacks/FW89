@@ -46,6 +46,10 @@
 #define WINDOW      (FW89_DSP_FLAC_FRAME_END - FW89_DSP_FLAC_FRAME - 4u)
 #define IRQ_LINE    2u
 #define RUN_WAIT_MS 20u
+/* Samples per FLAC_RUN, below the code's BUDGET_MAX: with 128 the stock player on the headset's
+ * 32 kHz graph replayed stale halves of its ring (doc/hw/dsp-boot.md fact 16). */
+#define SLICE 64u
+_Static_assert(SLICE <= FW89_DSP_FLAC_BUDGET_MAX, "the DSP clamps the budget to BUDGET_MAX");
 
 _Static_assert(OUT + OUT_WORDS <= DSP_PCM_BUFFER, "a slice's PCM ends before the PCM buffer");
 _Static_assert(IN + IN_WORDS <= L1_WORDS, "IN ends before layer 1's words");
@@ -219,7 +223,7 @@ static long run(const struct dsp_flac_frame *f, int16_t *pcm, uint32_t sent) {
 		if (n)
 			stage(f, sent, n);
 		sent += n;
-		const uint16_t params[] = {FW89_DSP_FLAC_BUDGET_MAX, (uint16_t)n, sent == total};
+		const uint16_t params[] = {SLICE, (uint16_t)n, sent == total};
 		while (hal_sem_timedwait(&flac.done, 0))
 			; /* posts of earlier commands that timed out */
 		int ret = dsp_pipe_command(
