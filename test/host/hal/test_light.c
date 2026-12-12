@@ -1,0 +1,181 @@
+/* SPDX-License-Identifier: MIT */
+/*
+ * hal/light (hal/src/light/light.c) on a fake PMIC whose writes can fail: every "on" after an
+ * "off" or after a failed write must leave the light block lit as the stock's on sequence does
+ * (doc/hw/display.md facts 33-35: PWM1 = level, LIGHT_ENABLE 07, LIGHT_CONTROL 3E, LIGHT_ENABLE
+ * 05), also at the level it had before. On the S75 only while the W2182 holds the flash LED off
+ * (D46). Built once per board.
+ */
+#include <errno.h>
+#include <stdarg.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
+
+#include <board.h>
+#include <hal/light.h>
+#include <hal/os.h>
+#include <hal/pmic.h>
+#include <hal/w2182.h>
+#include <peripheral/pmic/D1094XX.h>
+
+#include "../lib/check.h"
+
+#define ENABLE  D1094XX_LIGHT_ENABLE
+#define PWM1    D1094XX_LIGHT_PWM1
+#define CONTROL D1094XX_LIGHT_CONTROL
+
+static uint8_t pmic[256];
+static uint32_t gpio[256];
+static uint32_t other_mmio;
+static int writes;
+static int fail_in = -1;  /* the write after this many more fails (-1: none) */
+static bool fail_applied; /* the failing write still reached the PMIC: a timeout after the end */
+static bool held_off = true;
+
+volatile uint32_t *fake_mmio32(uint32_t addr) {
+	uint32_t first = GPIO_BASE + 0x20;
+
+	if (addr >= first && addr < first + sizeof(gpio))
+		return &gpio[(addr - first) / 4];
+	return &other_mmio;
+}
+
+int hal_pmic_init(void) {
+	return 0;
+}
+
+int hal_pmic_read(uint8_t reg, uint8_t *value) {
+	*value = pmic[reg];
+	return 0;
+}
+
+int hal_pmic_write(uint8_t reg, uint8_t value) {
+	if (fail_in == 0) {
+		fail_in = -1;
+		if (fail_applied)
+			pmic[reg] = value;
+		return -ETIMEDOUT;
+	}
+	if (fail_in > 0)
+		fail_in--;
+	pmic[reg] = value;
+	writes++;
+	return 0;
+}
+
+int hal_pmic_write_seq(const uint8_t (*regs)[2], size_t n) {
+	for (size_t i = 0; i < n; i++) {
+		int ret = hal_pmic_write(regs[i][0], regs[i][1]);
+		if (ret < 0)
+			return ret;
+	}
+	return 0;
+}
+
+bool hal_w2182_flash_held_off(void) {
+	return held_off;
+}
+
+void hal_msleep(uint32_t ms) {
+	(void)ms;
+}
+
+void hal_log(enum hal_log_level level, const char *fmt, ...) {
+	(void)level;
+	(void)fmt;
+}
+
+static bool lit(uint8_t pwm) {
+	return pmic[PWM1] == pwm && pmic[CONTROL] == 0x3E && pmic[ENABLE] == 0x05;
+}
+
+static bool dark(void) {
+	return pmic[PWM1] == 0 && pmic[CONTROL] == 0x3A;
+}
+
+static void fail(int after, bool applied) {
+	fail_in = after;
+	fail_applied = applied;
+}
+
+static void test_on_off_on(void) {
+	CHECK_INT(hal_light_init(), 0);
+	CHECK(dark() && pmic[ENABLE] == 0x07);
+	CHECK_INT(hal_light_display(8), 0);
+	CHECK(lit(8));
+	/* Dim to the same level: only the level. */
+	writes = 0;
+	CHECK_INT(hal_light_display(8), 0);
+	CHECK_INT(writes, 1);
+	CHECK(lit(8));
+	CHECK_INT(hal_light_display(0), 0);
+	CHECK(dark());
+	/* The owner's case: off, then on at the level it had before. */
+	writes = 0;
+	CHECK_INT(hal_light_display(8), 0);
+	CHECK_INT(writes, 4);
+	CHECK(lit(8));
+}
+
+/* A write of the on sequence fails, applied or not: the next "on" runs the whole sequence. */
+static void test_failed_on(void) {
+	for (int at = 0; at < 4; at++) {
+		for (int applied = 0; applied < 2; applied++) {
+			CHECK_INT(hal_light_display(0), 0);
+			fail(at, applied);
+			CHECK_INT(hal_light_display(8), -ETIMEDOUT);
+			writes = 0;
+			CHECK_INT(hal_light_display(8), 0);
+			if (!lit(8))
+				fprintf(stderr, "write %d failed (applied %d): not lit after the next on\n", at,
+				        applied);
+			CHECK(lit(8));
+			CHECK_INT(writes, 4);
+		}
+	}
+}
+
+/* A level change on a lit screen fails: the next call doesn't trust the cached state. */
+static void test_failed_level(void) {
+	CHECK_INT(hal_light_display(8), 0);
+	fail(0, false);
+	CHECK_INT(hal_light_display(16), -ETIMEDOUT);
+	pmic[CONTROL] = 0x3A; /* whatever happened to the light block meanwhile */
+	writes = 0;
+	CHECK_INT(hal_light_display(16), 0);
+	CHECK_INT(writes, 4);
+	CHECK(lit(16));
+}
+
+static void test_failed_off(void) {
+	CHECK_INT(hal_light_display(8), 0);
+	fail(1, false);
+	CHECK_INT(hal_light_display(0), -ETIMEDOUT);
+	CHECK_INT(hal_light_display(8), 0);
+	CHECK(lit(8));
+}
+
+#ifdef FW89_BOARD_S75
+/* D46: no boost without the W2182 holding the flash LED off; lit once it does. */
+static void test_s75_refused(void) {
+	CHECK_INT(hal_light_display(0), 0);
+	held_off = false;
+	CHECK_INT(hal_light_display(8), -EPERM);
+	CHECK(pmic[CONTROL] == 0x3A);
+	held_off = true;
+	CHECK_INT(hal_light_display(8), 0);
+	CHECK(lit(8));
+}
+#endif
+
+int main(void) {
+	test_on_off_on();
+	test_failed_on();
+	test_failed_level();
+	test_failed_off();
+#ifdef FW89_BOARD_S75
+	test_s75_refused();
+#endif
+	return check_result("test_light");
+}

@@ -126,8 +126,14 @@ int hal_light_display(unsigned int pwm) {
 		return ret < 0 ? ret : -EPERM;
 	}
 #endif
-	if (on)
-		return hal_pmic_write(D1094XX_LIGHT_PWM1, (uint8_t)pwm);
+	/* After a failed write the light block's state is unknown: the next call runs the whole
+	   on sequence, whatever the level. */
+	if (on) {
+		int ret = hal_pmic_write(D1094XX_LIGHT_PWM1, (uint8_t)pwm);
+
+		on = ret == 0;
+		return ret;
+	}
 	if (!initialized)
 		return -ENODEV;
 
