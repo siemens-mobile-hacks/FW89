@@ -2807,6 +2807,9 @@ so the camped case can't be accepted, and the work stops there (D13).*
      from the STM as now) or the periodic tick kept and suppressed while the SCCU sleeps
      (os/ re-arms GPTU0 and adds the missed ticks). Tickless is the cleaner fit and changes
      every timer's behaviour; the suppressed tick is a smaller change.
+     *Owner, 2026-12-12: the periodic tick kept and paused across each sleep, as the stock does
+     (the next OS timer gives the "NUS-Tick" client's frame count; os/ catches the clock up after
+     the sleep).*
   2. *Time across the sleep:* the stock behaves as if the STM stops while the oscillator is off
      (fact 30, the watchdog client). FW89's time follows the STM (D47). If the STM stops on the
      phone, os/ has to add frames × 4615 µs (or the SCCU's 32 kHz count) to the clock after each
