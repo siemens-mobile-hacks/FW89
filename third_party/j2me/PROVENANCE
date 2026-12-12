@@ -89,6 +89,10 @@ Local changes (patches/, applied to the copy with git apply):
            0015-float-ceil-and-floor-carry-    ceil and floor test the carry out of the
                    out-of-the-low-word.patch    low word unsigned, as fdlibm does
                                                (ceil(2147483647.5) was 2147483644)
+           0016-PCSL-memory-headers-copied-    PCSL's memory module copies its headers
+                   only-when-changed.patch      only when they changed: the file module
+                                               runs it again while it compiles, and a
+                                               parallel make read them half written
            The build also needs a prebuilt preverify under cldc/build/share/bin/linux_i386/
            (the copy gets FW89's own build of preverifier/ instead of the shipped binary).
 
