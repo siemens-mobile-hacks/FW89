@@ -2675,3 +2675,20 @@ for Siemens phones: 132x176 and 320x240 … I want to support SGOLD phones too i
 - **SGOLD (x65, PMB8875) later:** the same detection; its images are separate until its 8 MiB RAM
   and chip differences are worked out (D2).
 - **First step:** the S75 and the S68 share one 132x176 image; the EL71 image follows.
+
+## D85. Audio routing runs the stock's audio script for now; FW89's own routing replaces it later
+
+*Owner, 2026-12-12, on [S-audio-scripts](spikes/S-audio-scripts.md): "Let's do it with a plan to
+replace with our own code later".* An exception under D1, like the DSP stream (D12).
+
+- **Now:** FW89's own interpreter (MIT, written from [hw/audio-scripts.md](hw/audio-scripts.md))
+  runs the phone's stock audio script. The script is taken from the owner's fullflash, checked
+  against known hashes, never committed, and placed per phone at install time (D84). Playback,
+  MIDI and volume make routing requests; the personality graphs and route.c tables go once the
+  emulator acceptance passes. The call scenarios come with voice calls.
+- **Later, the replacement:** FW89's own routing description (its own format and code, MIT) for
+  the scenarios FW89 uses, written from the facts. The hardware values in it are facts (D38).
+  The stock script then stays only as a test oracle: `tools/audio_scripts.py` simulates each
+  scenario from the owner's fullflash and the tests require FW89's own routing to give the same
+  PMIC writes and DSP commands. When that passes for every scenario FW89 uses, the script leaves
+  the install packages. Tracked as task T4.6c in the roadmap.
