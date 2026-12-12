@@ -1,0 +1,16 @@
+diff --git a/cldc/src/vm/cpu/arm/CodeGenerator_arm.cpp b/cldc/src/vm/cpu/arm/CodeGenerator_arm.cpp
+--- a/cldc/src/vm/cpu/arm/CodeGenerator_arm.cpp
++++ b/cldc/src/vm/cpu/arm/CodeGenerator_arm.cpp
+@@ -5918,8 +5918,10 @@ void CodeGenerator::compute_data_start(Value& data,
+     int offset_imm = offset.as_int();
+     GUARANTEE(offset_imm >= 0, "Negative offset");
+ 
+-    add(data_reg, array_reg, imm(Array::base_offset() +
+-                                 (offset_imm << log_element_size)));
++    // FW89: add_imm, not imm(): a constant position (System.arraycopy(a, 3558, ...)) makes
++    // an offset that is not a rotated 8-bit immediate, and imm() stops the VM for it.
++    add_imm(data_reg, array_reg, Array::base_offset() +
++                                 (offset_imm << log_element_size));
+ 
+     offset_word_aligned =
+       ((offset_imm << log_element_size) & right_n_bits(BytesPerWord)) == 0;
