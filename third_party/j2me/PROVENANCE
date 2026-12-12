@@ -39,7 +39,9 @@ Build:     tools/java/build_phoneme.py copies the submodule with git archive, ap
            patches below and runs phoneME's own makefiles for cldc/build/javacall_linux_arm
            (release variant, ROMizing on, PCSL on, JNI off, dynamic natives on, the
            dynamic compiler on without CSE (D80), the Jazelle-ready interpreter of patch 0014
-           (D82), PCSL's chunk memory from its heap module) and pcsl/
+           (D82), doubles low word first as the EABI compiler lays them out
+           (ALWAYS_LSW_FIRST_FOR_DOUBLE, doc/java.md "Doubles"), PCSL's chunk memory from its
+           heap module) and pcsl/
            (linux_arm_gcc), with wrapper compilers that replace newlib's headers by NuttX's.
 
 Local changes (patches/, applied to the copy with git apply):
@@ -84,10 +86,14 @@ Local changes (patches/, applied to the copy with git apply):
                                                table's special entries name FW89's
                                                handlers (hal/src/jazelle), I-cache flushes
                                                (doc/java.md "Jazelle", D82)
+           0015-float-ceil-and-floor-carry-    ceil and floor test the carry out of the
+                   out-of-the-low-word.patch    low word unsigned, as fdlibm does
+                                               (ceil(2147483647.5) was 2147483644)
            The build also needs a prebuilt preverify under cldc/build/share/bin/linux_i386/
            (the copy gets FW89's own build of preverifier/ instead of the shipped binary).
 
-           What current tools needed, beyond the patch: the generators are built with -O0 (the
+           What current tools needed, beyond the patch: the VM's C++ is built with -fwrapv (its
+           soft-float conversions count on signed overflow wrapping), the generators with -O0 (the
            ROM generator's C interpreter crashes under -O2: a SIGSEGV near address 0x70), the
            build runs under setarch linux32 (the generators have x86-32 stubs only), and the
            wrapper compilers take care of the rest (see tools/java/build_phoneme.py).

@@ -22,14 +22,14 @@ keys.
 
 | Piece | Where | State |
 |---|---|---|
-| phoneME (CLDC VM, CLDC class library, PCSL, preverifier) | `third_party/phoneme` (submodule) | pinned, with fourteen build patches (`third_party/j2me/patches`) |
+| phoneME (CLDC VM, CLDC class library, PCSL, preverifier) | `third_party/phoneme` (submodule) | pinned, with sixteen build patches (`third_party/j2me/patches`) |
 | FW89's build of it | `tools/java/build_phoneme.py` | cross-builds for ARM against NuttX's headers; the VM interprets and compiles often-run methods to ARM code (its dynamic compiler, "Speed"), its class library is ROMized |
 | FW89's MIDP 2.0 | `services/java/midp/src` (193 sources: MIDP 2.0, the Siemens API, JSR-75, the classes of JSR-135 and WMA; [java-siemens-api.md](java-siemens-api.md)), `tools/java/build_midp.py` → `/rom/midp20.jar` (578 KiB, M3G's classes 167 KiB of it; in the image, D68) | runs on the phone |
 | M3G (JSR-184) | `services/java/midp/src/javax/microedition/m3g` (the 30 classes), `services/java/src/m3g.c` and `m3g_kni.c` (the renderer and its natives), D81 | runs on the phone ("M3G") |
 | The VM's host | `services/java`: `vm.c` (the `JVMSPI_*` contract, the slave-mode loop), `javacall.c`, `midp.c` (the MIDP natives), `javad.c` (the daemon on the bus), `frame.c` | runs programs, again in the same boot |
 | The SDK | `fw89/java.h` (SDK 0.8, the stuck state 0.14, a suite's options 0.15, shown or minimized 0.16): run, stop, status, output, key, frame, shown; `FW89_EV_JAVA` | in every image; without the VM (host builds) the calls fail with -ENOENT |
 | The app | `apps/j2me` ("Java"): the jars of `/data/java`; a CLDC program's output; a MIDlet's full-screen frame. Files opens a jar anywhere else (the card, any folder) here: it runs with the `.jad` beside it, and Back from its screen returns to Files | in every image, after the browser in the menu |
-| Tests | `test/java/*.jar` with `.jad` (`tools/java/build_midlets.py`); `test/host/java` (the host test with a golden); `test/emu/java_test.py`, `test/emu/java_kill_test.py`, `test/emu/java_hidden_test.py`; M3G: `test_m3g`, `test_m3g_java.py`, `test/emu/java_m3g.py` | on the phone and on the host |
+| Tests | `test/java/*.jar` with `.jad` (`tools/java/build_midlets.py`); `test/host/java` (the host test with a golden); `test/emu/java_test.py`, `test/emu/java_kill_test.py`, `test/emu/java_hidden_test.py`, `test/emu/java_math.py` (math.jar: doubles and floats against the JDK); M3G: `test_m3g`, `test_m3g_java.py`, `test/emu/java_m3g.py` | on the phone and on the host |
 
 ## What runs (EL71 and S75 in the emulator, debug images)
 
@@ -776,8 +776,8 @@ EL71v45 have M3G too ([java-siemens-api.md](java-siemens-api.md)).
   the file), PNG files and PNG data through `Image.createImage` (FW89's PNG decoder). `pick()`
   with the ray from the camera through the viewport (Moller-Trumbore, sprites by their
   rectangle).
-- Sine, cosine and tangent are computed in float (`Mat`): the VM's `Math.sin`, `cos` and `tan`
-  return garbage on FW89 (below).
+- Sine, cosine and tangent are computed in float (`Mat`), written when the VM's `Math.sin`,
+  `cos` and `tan` returned garbage ("Doubles").
 
 **The C side** (about 2,250 lines, 29.9 KiB of ARM code in the release image: 24.8 KiB
 renderer, 5.1 KiB natives; 2,057 bytes of static RAM for the log2 and exp2 tables). Floats come
@@ -848,24 +848,20 @@ texels were the cost.
 | before (the S75 image of 2026-12-11 02:42, no M3G) | 8 | 0 | 51 | 25 | 1 |
 | after | 76 | 1 | 6 | 1 | 1 |
 
-Of the six exceptions after, FreeFlight computes its camera with the VM's wrong `Math.sin`
-(a NaN in the camera's transform, so `render(World)` throws `ArithmeticException` as the
-specification says; Rodent Panic, counted as drawing, ends the same way in play). The other
+Of the six exceptions after, FreeFlight computed its camera with the VM's wrong `Math.sin`
+(a NaN in the camera's transform, so `render(World)` threw `ArithmeticException` as the
+specification says; Rodent Panic, counted as drawing, ended the same way in play). Since the
+VM's doubles were fixed ("Doubles" below) both play: FreeFlight takes off and banks over its
+3D runway, Rodent Panic plays its first level (S75, by hand, no exception). The other
 five are not M3G's: Bluetooth, `CommConnection`, a `GameCanvas` subclass whose `getWidth()`
 runs before its constructor, a `NullPointerException` in `startApp`, and Download Assistant's
 record store path ("no root"). Super Stack Attack (the S68's build on the S68, the SL75's
 and M75's on the S75) and Vijay Singh Pro Golf (SL75) were played further by hand: the crates
 fall and stack in 3D, the golf game's shot view draws its 3D course.
 
-**The VM's `Math.sin`, `cos` and `tan` are wrong** (all of FW89's Java, not only M3G):
-`Math.sin(0.5)` gives 3.367e125, `Math.tan(0.436)` -5.6e297, `Math.sqrt` is right. The VM is
-built with `MSW_FIRST_FOR_DOUBLE` (linux_arm.cfg): its doubles have the high word first in
-registers, and its soft-float routines (`jvm_dmul`, `jvm_dadd`, assembly) expect that. phoneME's
-fdlibm kernels (cldc/src/vm/share/float: `sine_kernel`, `cosine_kernel`, `tangent_kernel`,
-`ieee754_rem_pio2`) pass C double constants to them, and the compiler lays those out the EABI
-way, low word first (`ldr r2`/`ldr r3` from the literal pool in `sine_kernel`), so every
-polynomial coefficient is garbage. `sqrt` has no constants on its path. M3G does not use
-them; the fix belongs in the VM's build (the constants as words in the VM's order).
+The VM's `Math.sin`, `cos` and `tan` were wrong when M3G was written; that is fixed
+("Doubles"). M3G keeps its own float sine and cosine (`Mat`): its frames are the same on the
+JDK and the phones either way.
 
 **Licences** (checked 2026-12-11; FW89's image is GPL-2.0-only through phoneME, D61):
 
@@ -879,6 +875,39 @@ them; the fix belongs in the VM's build (the constants as words in the VM's orde
 | the fplinux MascotME patches | MascotCapsule, not M3G | MIT | not for M3G |
 
 No permissively licensed M3G existed that fits; FW89's is its own, rasteriser included (D81).
+
+## Doubles
+
+phoneME's ARM configuration (linux_arm.cfg) kept a double's high word first, the layout of the
+old FPA floating point, which the GCC of 2007 used for C doubles too. FW89's compiler is EABI,
+soft float: a double is low word first, in memory and in r0/r1. The VM's own soft-float
+routines (the interpreter's generated `jvm_dadd`, `jvm_dmul`, ...), its Java stack and the ROM
+used the VM's order, every double constant of its C++ the compiler's: fdlibm's polynomial
+tables in `sine_kernel`, `cosine_kernel`, `tangent_kernel` and `ieee754_rem_pio2`, `one`,
+`huge` in ceil and floor. So `Math.sin(0.5)` was 3.4e125, `cos(0)` 5.3e-315 (1.0 word-swapped),
+`ceil(-0.5)` -0.5; `sqrt` was right (no constant on its path), and so was every double that
+only passed through.
+
+The build now gives phoneME `ALWAYS_LSW_FIRST_FOR_DOUBLE=true` (its own switch, for the ARM
+ports whose compiler has the low word first): the loop generator, the ROM generator and the VM
+take the low word first, and the generated soft float, the ROM's doubles and the compiler's
+code follow (tools/java/build_phoneme.py). Two more bugs came out with the test:
+
+- `(double)Long.MAX_VALUE` was negative and `(float)Long.MIN_VALUE` -0.5: `jvm_l2d` and
+  `int64_to_float32` rely on signed overflow wrapping (`hi++` of 0x7fffffff, `-a` of the
+  smallest long), which GCC may assume never happens. The VM's C++ is built with `-fwrapv`.
+- `ceil(2147483647.5)` was 2147483644: phoneME's ceil and floor test the carry out of the low
+  word with a signed compare, fdlibm with an unsigned one (patch 0015).
+
+**Test:** `test/emu/java_math.py` (`check.sh`, EL71) runs `test/java/math.jar` (MathCLDC:
+CLDC 1.1's `Math`, `Double` and `Float`, the casts, the arithmetic bytecodes, `ldc2_w` and the
+ROM's constants, on edge cases: zeros, subnormals, the limits, NaN, the infinities, large
+arguments of the trigonometric functions) with the compiler and with `/data/java/nojit`. Each
+of the 40 passes must give the first pass's results (the later ones run compiled), and every
+value must be the host JDK 8's bit for bit (1235 values, 83 strings), except sine, cosine and
+tangent, which may be one unit in the last place off, as Java allows: phoneME's tangent kernel
+is fdlibm's before its 2004 fix, and five of the test's tangents are one ulp from `StrictMath`.
+CLDC's parser refuses "NaN" and "Infinity", which the JDK's takes; the test leaves them out.
 
 ## Building and running
 
@@ -959,8 +988,9 @@ automatic keypad lock is set (it is off by default) and the phone sat on the idl
 
 ## Next steps
 
-1. The VM's `Math.sin`, `cos` and `tan` ("M3G"): fdlibm's double constants in the VM's word
-   order. Rodent Panic and FreeFlight end in `Graphics3D.render` on the NaN cameras they make.
+1. CLDC 1.1's `Math` has no `asin`, `acos`, `atan`, `atan2`, `exp`, `log`, `pow`; the VM has
+   fdlibm's `asin`, `acos`, `atan` and `atan2` (`jvm_fplib_*`) but no native for them.
+   `Double.parseDouble` refuses "NaN" and "Infinity" ("Doubles").
 2. Stock jars and games: networking, MascotCapsule 3D, GIF and BMP in
    `createImage`, MIDI and WAV players and a vibrator driver
    ([java-siemens-api.md](java-siemens-api.md)).

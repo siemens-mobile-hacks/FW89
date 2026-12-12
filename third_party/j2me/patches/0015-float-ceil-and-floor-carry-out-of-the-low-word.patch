@@ -1,0 +1,26 @@
+diff --git a/cldc/src/vm/share/float/JFP_lib_ceil.cpp b/cldc/src/vm/share/float/JFP_lib_ceil.cpp
+--- a/cldc/src/vm/share/float/JFP_lib_ceil.cpp
++++ b/cldc/src/vm/share/float/JFP_lib_ceil.cpp
+@@ -91,7 +91,8 @@
+           i0+=1;
+         } else {
+           j = i1 + (1 << (52 - j0));
+-          if ((int)j < i1) {
++          // FW89: an unsigned compare, as fdlibm has it: the carry out of the low word.
++          if (j < (unsigned)i1) {
+             i0 += 1; /* got a carry */
+           }
+           i1 = j;
+diff --git a/cldc/src/vm/share/float/JFP_lib_floor.cpp b/cldc/src/vm/share/float/JFP_lib_floor.cpp
+--- a/cldc/src/vm/share/float/JFP_lib_floor.cpp
++++ b/cldc/src/vm/share/float/JFP_lib_floor.cpp
+@@ -90,7 +90,8 @@
+           i0 += 1;
+         } else {
+           j = i1 + (1 << (52 - j0));
+-          if((int)j < i1) {
++          // FW89: an unsigned compare, as fdlibm has it: the carry out of the low word.
++          if (j < (unsigned)i1) {
+             i0 += 1 ;   /* got a carry */
+           }
+           i1 = j;

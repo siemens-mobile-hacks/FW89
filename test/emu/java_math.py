@@ -135,9 +135,12 @@ def main():
                        'fs: touch /data/java/nojit ok', '--timeout', '10')
             start = log.stat().st_size
             got = serial('--send', r'fw89 java run math.jar MathCLDC\n',
-                         '--expect', r'javad: .* (exited|failed) -?\d+ in \d+ ms',
+                         '--expect', r'javad: .* (exited|failed) -?\d+ in \d+ ms|arm_dataabort',
                          '--timeout', '180')
             text = log.read_bytes()[start:].decode('utf-8', 'replace')
+            if 'arm_dataabort' in text:
+                check(False, f'java-math: {mode}: the phone stopped (a data abort)')
+                break
             phone = results(text)
             print(f'java-math: {mode}: {phone[2]}', flush=True)
             bad = compare(want, phone)
