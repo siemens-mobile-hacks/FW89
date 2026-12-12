@@ -8,6 +8,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 #include "lodepng.h"
 
@@ -292,7 +293,8 @@ int main(void) {
 	check("an object through the jar's own superclass does not", scan_sub("subo", object,
 	      "getWidth"), 0);
 	check("missing jar", java_keyscan("/nonexistent/x.jar"), -ENOENT);
-	const char *bad = "/tmp/keyscan-bad.jar";
+	char bad[64];
+	snprintf(bad, sizeof(bad), "/tmp/keyscan-bad-%ld.jar", (long)getpid());
 	FILE *f = fopen(bad, "wb");
 	fputs("not a zip at all, but long enough to look for an end record", f);
 	fclose(f);
