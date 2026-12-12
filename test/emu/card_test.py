@@ -27,7 +27,8 @@ then runs, each on a fresh boot:
   mmchc    the same with a 4 GiB image: an MMC card in sector mode, its capacity from EXT_CSD.
   stack    the debug build's stack checks (services/init/src/debug_cmd.h): "fw89 stack fill 4096"
            prints the high-water warning and the phone goes on; "fw89 stack fill 128" reaches
-           into the CONFIG_STACKCHECK_MARGIN bytes and NuttX's assertion stops the phone.
+           into the CONFIG_STACKCHECK_MARGIN bytes and the margin check stops the phone
+           ("PANIC stack overflow: <thread> ...", NuttX patch 0008).
 Prints "throughput: ...", "hotplug: ..." and "stack: ..." lines, then "PASS <board>: card" or FAIL lines. Every
 instance is stopped.
 
@@ -349,7 +350,7 @@ def step_stack(phone, work):
     phone.cmd('time', r'time: [^\n]*')
     pos = len(phone.serial())
     emu('serial', phone.name, '--send', 'fw89 stack fill 128\\r')
-    phone.wait(pos, r'Assertion failed[^\n]*checkstackoverflow', 60)
+    phone.wait(pos, r'PANIC stack overflow: \S+ pid \d+', 60)
     phone.stop()
     print(f'stack: {phone.a.board} command thread {used0} of {size} bytes at rest; the warning at '
           f'{used}; the 128-byte fill stopped the phone in NuttX\'s margin check', flush=True)
