@@ -9,7 +9,7 @@
 
 ## What happens
 
-On the owner's EL71 (EL71v45, FW89-hw's card-boot `.vkp`, kibab patch 10541 "SDHC support") the
+On the owner's EL71 (EL71v45, FW89-hw's card-boot `.vkp`, Evgr's patch 10541 "SDHC support") the
 stock loads `fw89.img` from the card and hands over. The console shows only:
 
 ```
@@ -75,7 +75,7 @@ stops (FW89 `tmp/NEXT-el71-card.txt`, the kit's EL71 card note).
 ## Resolution (2026-12-12)
 
 The emulator models SDHC cards (QEMU `hw/sd/sd.c`, above 2 GiB). The tests here used SDSC cards,
-on which kibab patch 10541 takes the stock's addressing. On a 4 GiB card image
+on which Evgr's patch 10541 takes the stock's addressing. On a 4 GiB card image
 (`test/fixtures/card/gen.py image --mib 4096`, `fw89.img` copied in with `mcopy`), the same flash
 (EL71v45 + the kit's card-boot `.vkp` + 10541) loads the image with the last 512 bytes of every
 64 KiB zeroed, and FW89 d5cb7fe's check a prints the phone's line exactly

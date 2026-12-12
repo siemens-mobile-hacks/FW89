@@ -215,7 +215,7 @@ static void test_partial(void) {
 }
 
 /* The last 512-byte sector of every 64 KiB read lost: the card-boot patch's chunks read through
-   kibab patch 10541 on an SDHC card (doc/hw/boot-handover.md fact 36). */
+   Evgr's patch 10541 on an SDHC card (doc/hw/boot-handover.md fact 36). */
 static void test_chunk_tails(void) {
 	size_t size;
 	uint8_t *img = make(0x34000, &size);

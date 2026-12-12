@@ -29,7 +29,7 @@ and GPIO trace:
   jump to FW89 comes after that clock change, so the lights are off at the jump too.
 
 `--card sdhc` puts fw89.img on a 4 GiB FAT32 card image instead of the directory card, which the
-emulator presents as SDHC: with kibab patch 10541 in the flash this is the owner's card, where
+emulator presents as SDHC: with Evgr's patch 10541 in the flash this is the owner's card, where
 reads of more than 127 blocks went wrong (doc/hw/boot-handover.md fact 36), and both image checks
 must pass.
 

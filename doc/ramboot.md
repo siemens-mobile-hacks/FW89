@@ -152,7 +152,7 @@ from the dumped words, the first word that differs from the file, with both valu
 | Report | Points to |
 |---|---|
 | check a, whole pages `zeros` or `all ff`, or 512-byte runs of blocks at sector boundaries | the card read (the stock's driver, the SDHC patch) |
-| check a, `+fe00-ffff` in every 64 KiB, `blocks c000` | the card-boot patch of 2026-12-11 with kibab 10541 on an SDHC card (boot-handover.md fact 36): use the patch of 2026-12-12 |
+| check a, `+fe00-ffff` in every 64 KiB, `blocks c000` | the card-boot patch of 2026-12-11 with Evgr's 10541 on an SDHC card (boot-handover.md fact 36): use the patch of 2026-12-12 |
 | the same `from` pages in two runs | a fault tied to SDRAM pages, not to the file |
 | check a, `a copy of page +X` | the card patch's page move (stage2's permutation cycles) |
 | check a, a few blocks of a page with words that aren't FW89's | a stock DMA before the hand-over, or a stock write into the chunks |
