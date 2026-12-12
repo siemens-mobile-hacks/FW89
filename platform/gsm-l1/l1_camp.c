@@ -55,6 +55,17 @@ static unsigned int ul_sacch(bool sdcch8, unsigned int s) {
 	return (dl_sacch(sdcch8, s) + 15u) % SACCH_MF;
 }
 
+/*
+ * The reporting period's start (3GPP TS 45.008 8.4.1): on a full-rate traffic channel on timeslot
+ * tn the 104 frames from fn % 104 == 13 tn; on an SDCCH, FW89 takes the 102 frames from its uplink
+ * SACCH block (the standard's table for the SDCCH is not checked against the stock).
+ */
+bool l1_report_period_start(uint32_t fn) {
+	if (l1.dm_tch)
+		return fn % 104u == 13u * (l1.dm_tn & 7u) % 104u;
+	return fn % SACCH_MF == ul_sacch(l1.dm_sdcch8, l1.dm_sub);
+}
+
 bool l1_rach_frame_ok(uint32_t fn) {
 	unsigned int t3 = fn % MF;
 
@@ -385,7 +396,7 @@ void l1_sched_camp_frame(unsigned int bank) {
 		l1_slots_receive(bank, l1.cell, l1.rx_gain);
 		l1_win_rx(w);
 	}
-	if (tx || rach)
+	if ((tx || rach) && l1_tx_window(l1.cell))
 		l1_win_tx(w, l1.cell_dcs1800, rach ? 0u : l1.dm_ta, !rach);
 	if (l1.dm || pdch || (!rx && !tx && !rach && l1.nb_n == 0)) {
 		l1_slots_monitor(bank, l1.cell);

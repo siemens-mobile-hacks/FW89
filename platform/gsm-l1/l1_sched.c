@@ -216,6 +216,7 @@ void l1_sched_apply(struct gsm_l1_msg *m) {
 			l1.tx_dcch.pending = false;
 			l1.tx_acch.pending = false;
 			l1.dm = true;
+			l1_tx_dm_start();
 			/* The receive of the cell's common channels ends here, as the stock's does once it
 			 * has the assignment (T-EL71-IDLE 8.2890 s, before the channel's first receive at
 			 * 8.3352 s); the channel's receives follow at the mid-frame interrupt. */
@@ -244,7 +245,7 @@ void l1_sched_apply(struct gsm_l1_msg *m) {
 		}
 		case GSM_L1_PARAM_REQ:
 			l1.dm_ta = m->param.timing_advance & 0x3Fu;
-			l1.dm_power = m->param.tx_power;
+			l1_tx_param(m->param.tx_power);
 			break;
 		case GSM_L1_CRYPTO_REQ:
 			l1.dm_cipher = m->crypto.algo;
@@ -384,6 +385,9 @@ void l1_sched_frame(void) {
 			hal_tpu_mid_irq_tick(L1_MID_FRAME_TICKS); /* the stock sets INT1 every frame; the packet
 			                                          * channel moves it (l1_pdch_frame_start) */
 			l1_dsp_frame_ack();
+			l1_tx_frame_ramp(); /* the frame's transmit, published the frame before */
+			if (l1.have_fn)
+				l1_tx_frame(l1.fn);
 			l1_camp_frame_tx(); /* the uplink block and CCH_TX, at the frame start as the stock's */
 			l1_tch_frame_start();
 			l1_pdch_frame_start();
@@ -419,6 +423,7 @@ int l1_sched_start(void) {
 	boot_frames = 0;
 	l1.mode = L1_MODE_OFF;
 	l1_agc_load();
+	l1_tx_load();
 	ret = hal_rf_board_init();
 	if (ret < 0)
 		return ret;

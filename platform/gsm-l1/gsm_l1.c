@@ -10,11 +10,13 @@
 #include <hal/rf.h>
 #include <hal/os.h>
 #include <platform/dsp.h>
+#include <platform/power.h>
 #include <platform/sim.h>
 
 #include "l1_internal.h"
 
 #define L1_IND_DEPTH 64u
+#define BATTERY_US   10000000u /* the transmit power's battery reading, every 10 s */
 
 static struct {
 	bool up;
@@ -23,6 +25,7 @@ static struct {
 	hal_sem_t wake;
 	struct gsm_l1_msg req_slot[GSM_L1_QUEUE_DEPTH];
 	struct gsm_l1_msg ind_slot[L1_IND_DEPTH];
+	uint64_t battery_at; /* the next battery reading */
 } api;
 
 int gsm_l1_start(gsm_l1_indication_t cb, void *ctx) {
@@ -43,6 +46,7 @@ int gsm_l1_start(gsm_l1_indication_t cb, void *ctx) {
 	l1.ind.size = L1_IND_DEPTH;
 	l1.ind.head = l1.ind.tail = 0;
 	l1.wake = &api.wake;
+	api.battery_at = 0;
 
 	ret = dsp_init();
 	if (ret < 0)
@@ -113,6 +117,13 @@ unsigned int gsm_l1_work(unsigned timeout_ms) {
 
 	if (!api.up)
 		return 0;
+	if (hal_time_us() >= api.battery_at) {
+		struct power_battery bat;
+
+		api.battery_at = hal_time_us() + BATTERY_US;
+		if (power_battery_read(&bat) == 0)
+			l1_tx_battery(bat.mv);
+	}
 	while (!l1_ring_get(&l1.ind, &m)) {
 		uint64_t now = hal_time_us();
 
@@ -161,7 +172,7 @@ void gsm_l1_rx_info(struct gsm_l1_rx_info *out) {
 	out->afc = l1.afc;
 	out->cell_gain = l1_agc_gain(l1.cell);
 	out->rxlev = l1.rxlev;
-	out->tx_power = l1.dm_power;
+	out->tx_power = l1.tx_level;
 	out->tx_ta = l1.dm_ta;
 }
 

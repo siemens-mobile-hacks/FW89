@@ -98,6 +98,15 @@ void hal_tpu_slot(unsigned int bank, unsigned int slot, uint32_t telegram, unsig
 /* A slot that sends only R4 = 0, the end-of-receive telegram (gsm-l1-rf.md fact 9). */
 void hal_tpu_slot_disable(unsigned int bank, unsigned int slot);
 
+/*
+ * The power ramp of the first uplink timeslot in the ramp RAM after the telegram slots (TPU RAM
+ * 0x380, doc/hw/gsm-l1-calibration.md fact 36): 16 rising APC DAC values, sent by RF trigger 48 at
+ * the burst start, and 16 falling ones, trigger 49 at its end, each run framed by zero words as the
+ * stock writes them. Both banks share it. Safe in interrupt context.
+ */
+#define HAL_TPU_RAMP_STEPS 16u
+void hal_tpu_ramp(const uint16_t up[HAL_TPU_RAMP_STEPS], const uint16_t down[HAL_TPU_RAMP_STEPS]);
+
 /* CORRECTION: the current frame ends after ticks, 1..0x7FFF, a short or a long frame (fact 8). */
 void hal_tpu_frame_ticks(uint32_t ticks);
 /* The counter, 0..ticks-1 within the current frame. */

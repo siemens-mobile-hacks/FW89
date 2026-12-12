@@ -21,7 +21,15 @@ Neither has any effect in the model.
 
 ## What should happen
 
-Unknown in detail: no datasheet names these codes. Their place in the window points to the
+Since G6 (2026-12-11) what the triggers send is known by inference: the stock writes 16 rising
+and 16 falling APC DAC values to the ramp RAM after the telegram slots (TPU RAM 0x384-0x3C0 and
+0x3CC-0x408 for the first timeslot, doc/hw/gsm-l1-calibration.md fact 36) at the start of every
+transmitting frame, and triggers 48 (burst start) and 49 (burst end) are the window's only events
+past the 40 telegram slots, so they are taken to send the two runs to the power amplifier's
+control. No datasheet confirms it. The model should at least log each run with its
+values and tick, so that a transmitter's ramp can be compared with the stock's by its timing, not
+only by the RAM's contents (test/emu/tx_power_test.py compares those). Codes 21 and 22 remain
+unknown: no datasheet names them. Their place in the window points to the
 transmitter's power ramp and PA control (doc/hw/gsm-l1.md fact 17, doc/hw/gsm-l1-rf.md open
 question 1). The model should at least log them, so that a transmit path can be checked against
 the stock's.

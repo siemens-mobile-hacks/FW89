@@ -88,5 +88,20 @@ HALTEST_SUITE(rf) {
 	for (unsigned int i = 0; same && i < n; i++)
 		same = init[i].telegram == stock[i] && init[i].bytes == bytes[i];
 	tap_ok(same, "%s", init_name);
+#ifndef FW89_BOARD_S68
+	/* With the AM loop's pairs, R6 sub-registers 4-7 as the stock's (gsm-l1-rf.md fact 25):
+	 * sub-register 4 the fourth pair, 5-7 the first three. Made-up pairs, not a phone's. */
+	static const uint16_t pairs[HAL_RF_AM_LOOP_PAIRS][2] = {{0x21, 1}, {0x02, 2}, {0x3F, 7}, {0x10, 4}};
+	const uint32_t am[] = {0x0E0004u | 0x10u << 8 | 4u << 14, 0x0E0005u | 0x21u << 8 | 1u << 14,
+	                       0x0E0006u | 0x02u << 8 | 2u << 14, 0x0E0007u | 0x3Fu << 8 | 7u << 14};
+
+	hal_rf_am_loop(pairs);
+	n = hal_rf_init_telegrams(init);
+	same = n == 10 && init[9].telegram == 7u && init[9].bytes == 1;
+	for (unsigned int i = 0; same && i < 4; i++)
+		same = init[5 + i].telegram == (am[i] << 3 | 6u) && init[5 + i].bytes == 3;
+	tap_ok(same, "RF init telegrams with the AM loop's pairs: ten, R6 4-7 carry them");
+	hal_rf_am_loop(NULL);
+#endif
 	(void)memset;
 }

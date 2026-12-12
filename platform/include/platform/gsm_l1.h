@@ -263,17 +263,16 @@ int gsm_l1_start(gsm_l1_indication_t cb, void *ctx);
 void gsm_l1_stop(void);
 
 /*
- * Receive only (RAM-boot images, doc/ramboot.md "SIM and radio"): FW89's transmit power doesn't
- * follow the network's power level and its ramps don't come from the phone's own calibration
- * (doc/hw/gsm-l1-calibration.md facts 18-21), so by default nothing is transmitted: RACH_REQ,
- * DM_EST_REQ, DATA_REQ, PDCH_REQ and PDCH_UL_REQ are refused with -EPERM and the scheduler
- * programs no transmit window. The SIM is read-only there whatever is allowed (gsm_l1_sim()).
- * Flash images transmit by default.
+ * Receive only (RAM-boot images, doc/ramboot.md "SIM and radio"): by default nothing is
+ * transmitted: RACH_REQ, DM_EST_REQ, DATA_REQ, PDCH_REQ and PDCH_UL_REQ are refused with -EPERM and
+ * the scheduler programs no transmit window. The SIM is read-only there whatever is allowed
+ * (gsm_l1_sim()). Flash images transmit by default. When transmitting, each burst's power is the
+ * stock's from the phone's own calibration (doc/hw/gsm-l1-calibration.md facts 27-38).
  *
  * gsm_l1_set_transmit() changes that at run time (the owner's setting, services/telephony,
- * decisions D38 proposal of 2026-12-11): on only when gsm_l1_transmit_check() passes, the phone's
- * transmit calibration blocks present and sane (EELITE 1-3, 5, 6, 7, 15 version 'K', 27), else
- * its -ENOENT or -EINVAL and *block_id the block at fault; off always.
+ * decisions D38): on only when gsm_l1_transmit_check() passes, the phone's transmit calibration
+ * blocks present and sane (EELITE 1-3, 5, 6, 7, 15 version 'K', 27; 4 optional), else its -ENOENT
+ * or -EINVAL and *block_id the block at fault; off always.
  */
 int gsm_l1_transmit_check(unsigned int *block_id);
 int gsm_l1_set_transmit(bool on);
@@ -342,8 +341,8 @@ struct gsm_l1_rx_info {
 	uint16_t afc;
 	uint16_t cell_gain; /* the serving cell's gain state and the last RXLEV reported for it */
 	uint8_t rxlev;
-	uint8_t tx_power; /* the dedicated channel's ordered power level (PCL) and timing advance; the */
-	uint8_t tx_ta;    /* power isn't applied to the PA yet (gsm-l1-calibration.md fact 27) */
+	uint8_t tx_power; /* the power control level the bursts take (PCL, before the band's limits; it */
+	uint8_t tx_ta;    /* moves to the ordered one in 2 dB steps on a channel) and the timing advance */
 };
 void gsm_l1_rx_info(struct gsm_l1_rx_info *out);
 

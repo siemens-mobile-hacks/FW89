@@ -86,6 +86,7 @@ added three.
 | [2026-12-11-cell-uplink-assignment-to-unassigned-tfi.md](2026-12-11-cell-uplink-assignment-to-unassigned-tfi.md) | s75, el71 (any phone) | Built-in cell: a PACKET UPLINK ASSIGNMENT is addressed by the TFI of a downlink TBF whose assignment is still pending (or was lost); the phone drops it and waits for T3168 |
 | [2026-12-11-el71-card-boot-hang.md](2026-12-11-el71-card-boot-hang.md) | el71 | The owner's EL71 card boot stops between FW89's banner and the `tick:` line; the emulator (same flash patches, other flash part) boots through |
 | [2026-12-11-sim-card-waits-for-rxb.md](2026-12-11-sim-card-waits-for-rxb.md) | el71, s75, s68 | The virtual SIM card sends its next byte only after RXB is read: a slow reader never overruns, as it would with a real card |
+| [2026-12-11-no-power-control-orders.md](2026-12-11-no-power-control-orders.md) | el71, s75 | No cell orders a power change: the built-in cell's SACCH level is fixed at 5, the Osmocom network's channels last about a second |
 | [2026-12-10-s68-flash-second-die.md](2026-12-10-s68-flash-second-die.md) | s68 | The S68 is modelled with one 64 MiB flash chip on CS0; the owner's S68 has two 32 MiB dies, CS0 and CS2 (confirmed on hardware) |
 
 Not a gap: older automation scripts use `PMB887X_KEYSEQ`, which the current emulator no longer

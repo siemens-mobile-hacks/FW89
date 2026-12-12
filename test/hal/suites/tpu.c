@@ -67,5 +67,22 @@ HALTEST_SUITE(tpu) {
 	hal_tpu_slot_disable(1, 0);
 	tap_eq_u32("a disabled slot sends R4 = 0", 0x0300, TPU_RAM(64 + 20 * 4));
 	tap_eq_u32("  telegram 0x04", 0x04, TPU_RAM(64 + 20 * 4 + 1));
+
+	/* The ramp RAM as the stock writes slot 0's (doc/hw/gsm-l1-calibration.md fact 36): a zero,
+	 * 16 rising values, two zeros, 16 falling values, a zero, from TPU RAM 0x380 (word 224). */
+	uint16_t up[HAL_TPU_RAMP_STEPS], down[HAL_TPU_RAMP_STEPS];
+
+	for (unsigned int i = 0; i < HAL_TPU_RAMP_STEPS; i++) {
+		up[i] = (uint16_t)(0x100 + i);
+		down[i] = (uint16_t)(0x200 + i);
+	}
+	hal_tpu_ramp(up, down);
+	tap_eq_u32("ramp: a zero at 0x380", 0, TPU_RAM(224));
+	tap_eq_u32("  the first rising value at 0x384", 0x100, TPU_RAM(225));
+	tap_eq_u32("  the top at 0x3C0", 0x10F, TPU_RAM(240));
+	tap_eq_u32("  zeros at 0x3C4 and 0x3C8", 0, TPU_RAM(241) | TPU_RAM(242));
+	tap_eq_u32("  the first falling value at 0x3CC", 0x200, TPU_RAM(243));
+	tap_eq_u32("  the last at 0x408", 0x20F, TPU_RAM(258));
+	tap_eq_u32("  a zero at 0x40C", 0, TPU_RAM(259));
 	hal_tpu_init(HAL_TPU_FRAME_TICKS);
 }

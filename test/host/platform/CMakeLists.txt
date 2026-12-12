@@ -108,6 +108,7 @@ foreach(board el71 s75)
 
 	set(name test_l1_agc_${board})
 	add_executable(${name} test_l1_agc.c "${FW89_ROOT}/platform/gsm-l1/l1_agc_cal.c"
+		"${FW89_ROOT}/platform/gsm-l1/l1_txpwr.c"
 		"${FW89_ROOT}/platform/power/eelite.c" "${gen}/board.c")
 	set_target_properties(${name} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 	target_include_directories(${name} PRIVATE "${gen}" "${FW89_ROOT}/hal/include"

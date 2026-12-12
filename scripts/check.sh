@@ -210,6 +210,11 @@ emu_tests() {
 	# GSM layer 1 (platform/gsm-l1): the cell, BCCH/CCCH, RACH and the assignment, the SDCCH/4
 	# with SABM and UA; a HAL-test suite that builds its own image, named after the instance
 	emu_test gsm-l1 'el71 s75' '^(PASS|FAIL|(el71|s75): (FBSB|RACH|SDCCH))' test/emu/gsm-l1/run.py
+	# G6 transmit power: the stock (the base flash) and the debug image to their first uplink
+	# burst on the built-in cell, DCS 512 and GSM 900 30: the RF init telegrams, the burst's R1, R3
+	# and R4 with their times, and the ramp RAM must be the stock's (all read from both traces)
+	emu_test tx-power 'el71 s75' '^(PASS|FAIL|(el71|s75): skipped)' test/emu/tx_power_test.py --no-build \
+		--arfcn 512 --arfcn 30
 	# The browser (apps/browser, doc/browser.md): the network stack's loopback (fw89 net status),
 	# the test HTTP server (fw89 httpd) and the browser's walk with the test page over the
 	# loopback against test/emu/<board>/goldens/browser-*.png (the page, links, address, editor,

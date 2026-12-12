@@ -27,10 +27,10 @@ static int load_result = 1; /* 1: not loaded yet */
 #define AGC_ON 1
 #endif
 
-#define FIND_MAX 8u
-static uint8_t inline_copy[FIND_MAX][EELITE_INLINE_MAX]; /* small blocks the index holds itself */
+static uint8_t agc_copy[L1_AGC_BLOCKS][EELITE_INLINE_MAX]; /* small blocks the index holds itself */
 
-static void find_blocks(const uint16_t *ids, unsigned int n, struct l1_agc_src *src) {
+void l1_find_blocks(const uint16_t *ids, unsigned int n, struct l1_agc_src *src,
+                    uint8_t (*copy)[EELITE_INLINE_MAX]) {
 	memset(src, 0, sizeof(*src) * n);
 	for (size_t i = 0; i < FW89_FLASH_REGION_COUNT; i++) {
 		const struct fw89_board_region *r = &fw89_board_regions[i];
@@ -40,14 +40,13 @@ static void find_blocks(const uint16_t *ids, unsigned int n, struct l1_agc_src *
 		for (unsigned int b = 0; b < n; b++) {
 			struct eelite_block e;
 
-			if (b >= FIND_MAX ||
-			    eelite_find((const uint8_t *)(uintptr_t)r->start, r->size, ids[b], &e) != 0)
+			if (eelite_find((const uint8_t *)(uintptr_t)r->start, r->size, ids[b], &e) != 0)
 				continue;
 			const uint8_t *data = e.data;
 
 			if (data == e.inline_data) {
-				memcpy(inline_copy[b], e.inline_data, sizeof(inline_copy[b]));
-				data = inline_copy[b];
+				memcpy(copy[b], e.inline_data, EELITE_INLINE_MAX);
+				data = copy[b];
 			}
 			src[b] = (struct l1_agc_src){data, e.size, e.version, true};
 		}
@@ -62,19 +61,8 @@ void l1_agc_load(void) {
 		gain[i] = HAL_RF_GAIN_INITIAL;
 	if (!AGC_ON || load_result != 1)
 		return;
-	find_blocks(l1_agc_block_id, L1_AGC_BLOCKS, src);
+	l1_find_blocks(l1_agc_block_id, L1_AGC_BLOCKS, src, agc_copy);
 	load_result = l1_agc_parse(src, &cal);
-}
-
-int l1_tx_check(unsigned int *bad_block_id) {
-	struct l1_agc_src src[L1_TX_BLOCKS];
-	unsigned int bad = 0;
-	int ret;
-
-	find_blocks(l1_tx_block_id, L1_TX_BLOCKS, src);
-	ret = l1_tx_cal_check(src, &bad);
-	*bad_block_id = ret < 0 ? l1_tx_block_id[bad] : 0;
-	return ret;
 }
 
 int l1_agc_status(unsigned int *bad_block_id) {

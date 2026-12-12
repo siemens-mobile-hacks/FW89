@@ -79,7 +79,7 @@ CHIP_CSRCS += imei.c imei_decode.c
 ifeq ($(CONFIG_FW89_GSM_L1),y)
 VPATH += $(FW89_SRC)/platform/gsm-l1
 CHIP_CSRCS += gsm_l1.c l1_dsp.c l1_sched.c l1_sync.c l1_camp.c l1_pdch.c l1_tch.c l1_windows.c
-CHIP_CSRCS += l1_agc.c l1_agc_cal.c
+CHIP_CSRCS += l1_agc.c l1_agc_cal.c l1_txpwr.c l1_txpower.c
 endif
 
 # .ramfunc code must not turn loops into calls to memcpy/memset in flash.

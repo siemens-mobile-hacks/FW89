@@ -14,6 +14,8 @@
 #define RAM_WORDS      1024u
 #define RF_RAM         64u /* first RF control RAM word */
 #define SLOT_WORDS     4u
+#define RAMP_RAM       224u /* after the 40 telegram slots */
+#define RAMP_RUN       18u  /* a zero, 16 values, a zero */
 #define EVENT_WORDS    3u
 #define SRC0_ACK (MOD_SRC_CLRR)
 
@@ -78,6 +80,17 @@ void hal_tpu_slot(unsigned int bank, unsigned int slot, uint32_t telegram, unsig
 void hal_tpu_slot_disable(unsigned int bank, unsigned int slot) {
 	/* R4 = 0: what the stock sends at the end of every receive window, harmless on its own. */
 	hal_tpu_slot(bank, slot, 4u, 1);
+}
+
+void hal_tpu_ramp(const uint16_t up[HAL_TPU_RAMP_STEPS], const uint16_t down[HAL_TPU_RAMP_STEPS]) {
+	TPU_RAM(RAMP_RAM) = 0;
+	TPU_RAM(RAMP_RAM + RAMP_RUN) = 0;
+	for (unsigned int i = 0; i < HAL_TPU_RAMP_STEPS; i++) {
+		TPU_RAM(RAMP_RAM + 1 + i) = up[i];
+		TPU_RAM(RAMP_RAM + RAMP_RUN + 1 + i) = down[i];
+	}
+	TPU_RAM(RAMP_RAM + 1 + HAL_TPU_RAMP_STEPS) = 0;
+	TPU_RAM(RAMP_RAM + RAMP_RUN + 1 + HAL_TPU_RAMP_STEPS) = 0;
 }
 
 void hal_tpu_frame_ticks(uint32_t ticks) {

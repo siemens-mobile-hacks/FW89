@@ -756,10 +756,10 @@ radio: layer 1 and the Osmocom stack run as in a flash image, on every board (on
 and build type, D66, so no GSM variant). The radio's rails are written with the stock's four
 values only, the same on the EL71, S75 and S68 (RF_VOLTAGE 0x12 and 0x1A, RF_ENABLE 0x01 and
 0x03, traced on a network start, [hw/pmic-stock-writes.md](hw/pmic-stock-writes.md) S-RF); the
-SIM's supply was already on the list (SUPPLY_ENABLE_1 0x0D). **Receive only, for now:** FW89's
-transmit power doesn't follow the network's commanded level and its PA level and ramp are fixed
-values from the emulator, not the phone's own calibration
-([hw/gsm-l1-calibration.md](hw/gsm-l1-calibration.md) facts 27–29), so a RAM-boot image transmits
+SIM's supply was already on the list (SUPPLY_ENABLE_1 0x0D). **Receive only, for now:** (as written
+2026-12-10; since G6 the transmit power is the stock's from the phone's own calibration,
+[hw/gsm-l1-calibration.md](hw/gsm-l1-calibration.md) facts 27–38, and transmitting is the owner's
+switch below) a RAM-boot image transmits
 nothing (layer 1 refuses every transmitting request and programs no transmit window) and doesn't
 write the SIM (only reading commands reach it). It finds the network, reads the system information
 and the SIM and camps without registering; calls are refused. This keeps D38's risk rule: battery
@@ -850,13 +850,25 @@ default; transmitting needs the owner's `fw89 radio tx on`.* A run-time transmit
   the registration completes without it: two RAM boots of the S75 in the emulator, the first
   receive-only until `fw89 radio tx on`, the second registered with `sim: refused INS 0xD6`). Without
   the setting, `ramboot_test.py` still finds 0 uplink bursts on the air.
-- **What is not done yet:** the PA level and the ramp are still
-  the fixed telegram R3 0x3F81 and the TPU strobes traced from the emulator, not the phone's
-  calibrated ramp (facts 27-28, [hw/gsm-l1-rf.md](hw/gsm-l1-rf.md) open question 1); the network's
-  power level and timing advance are received and reported (`telephony: l1 tx on power=<pcl>
-  ta=<ta>`; the TA moves the window) but the level isn't applied. The calibration check proves the
-  blocks are there and consistent, not that FW89 uses them. Recommended: the owner switches it on
-  only in a shielded box or a licensed test setup, and only once the ramp is the stock's.
+- **The transmit power, G6 (2026-12-11), the owner's "start the calibrated power ramp":** every
+  burst's ramp is now the stock's, from the phone's own EELITE blocks at run time
+  ([hw/gsm-l1-calibration.md](hw/gsm-l1-calibration.md) facts 27–38): the ordered level clamped to
+  the band's limits by the stock's table, the profile by level, set (slider, RF_ANT_DET),
+  temperature and battery state, the channel's correction of the top, written to the TPU's ramp
+  RAM at each transmitting frame's start as the stock's slot 0; R6 sub-registers 4–7 carry the AM
+  loop's block 27 pairs ([hw/gsm-l1-rf.md](hw/gsm-l1-rf.md) facts 25–26); R3 stays the stock's
+  constant 0x3F81. The access burst takes MS_TXPWR_MAX_CCH; an order on a channel applies from the
+  next reporting period in 2 dB steps (45.008; the stock's own rule not found). The level and TA
+  reach layer 1 now: FW89 read `L1CTL_PARAM_REQ` without its header before G6, so neither ever
+  arrived. `test/emu/tx_power_test.py` finds FW89's init telegrams, burst telegrams, their times
+  and the ramp RAM equal to the stock's on the EL71 and S75 (DCS 512, GSM 900 30). Not done: the
+  board temperature (state 0 always, the emulator's stock's; on a warm phone the stock goes one or
+  two profiles further), multislot ramps (one timeslot's ramp only) and power control steps in the
+  emulator ([emu-gaps/2026-12-11-no-power-control-orders.md](emu-gaps/2026-12-11-no-power-control-orders.md)).
+  The S68 stays refused (no block 27; its HD155165BP's power control unknown). The switch's
+  default and its refusal rules are unchanged. Recommended: the owner switches it on only in a
+  shielded box or a licensed test setup, never on a public network, with the IMEI unchanged
+  (`tmp/NEXT-gsm-tx.txt` of G6 says what to run).
 
 *Amended 2026-12-11, the AMD command set, after the owner's S75 printed `flash id: cs0 0000:0000
 cfi 0002 32 MiB, cs2 0000:0000 cfi 0002 32 MiB` and `data: FAIL probe no CFI flash`.* That phone

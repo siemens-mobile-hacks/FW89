@@ -199,6 +199,10 @@ uint32_t hal_rf_gain(uint16_t gain) {
 }
 
 #ifdef FW89_BOARD_S68
+void hal_rf_am_loop(const uint16_t pairs[HAL_RF_AM_LOOP_PAIRS][2]) {
+	(void)pairs;
+}
+
 /* R4 = 0x01 (one byte), R5 = 0 and 0x000A01, R6 four values, R0 = 0x000021 (board-s68.md fact 74). */
 unsigned int hal_rf_init_telegrams(struct hal_rf_init_telegram slots[HAL_RF_INIT_TELEGRAMS]) {
 	static const struct {
@@ -214,17 +218,40 @@ unsigned int hal_rf_init_telegrams(struct hal_rf_init_telegram slots[HAL_RF_INIT
 	return sizeof(init) / sizeof(init[0]);
 }
 #else
+static uint16_t am_loop[HAL_RF_AM_LOOP_PAIRS][2];
+static bool am_loop_set;
+
+void hal_rf_am_loop(const uint16_t pairs[HAL_RF_AM_LOOP_PAIRS][2]) {
+	am_loop_set = pairs != NULL;
+	for (unsigned int i = 0; pairs && i < HAL_RF_AM_LOOP_PAIRS; i++) {
+		am_loop[i][0] = pairs[i][0];
+		am_loop[i][1] = pairs[i][1];
+	}
+}
+
 unsigned int hal_rf_init_telegrams(struct hal_rf_init_telegram slots[HAL_RF_INIT_TELEGRAMS]) {
 	/* R6's value carries its sub-register number in bits 3:0 (stock RF init window, 2.071 s). */
-	static const uint32_t R6[] = {0x026060, 0x001151, 0x00F252, 0x0E0004};
+	static const uint32_t R6[] = {0x026060, 0x001151, 0x00F252, 0x0E0004, 0x0E0005, 0x0E0006, 0x0E0007};
+	unsigned int n = 0;
 
-	slots[0] = (struct hal_rf_init_telegram){0u << 3 | 1, 3};    /* R1 = 0 */
-	slots[1] = (struct hal_rf_init_telegram){0x000008u << 3 | 5, 3}; /* R5 */
-	for (unsigned int i = 0; i < 4; i++)
-		slots[2 + i] = (struct hal_rf_init_telegram){R6[i] << 3 | 6, 3};
-	slots[6] = (struct hal_rf_init_telegram){7u, 1}; /* R7 = 0 */
-	return 7;
+	slots[n++] = (struct hal_rf_init_telegram){0u << 3 | 1, 3};        /* R1 = 0 */
+	slots[n++] = (struct hal_rf_init_telegram){0x000008u << 3 | 5, 3}; /* R5 */
+	for (unsigned int i = 0; i < 3; i++)
+		slots[n++] = (struct hal_rf_init_telegram){R6[i] << 3 | 6, 3};
+	for (unsigned int i = 0; i < (am_loop_set ? HAL_RF_AM_LOOP_PAIRS : 1u); i++) {
+		uint32_t t = R6[3 + i] << 3 | 6;
+
+		/* Sub-register 4 takes the fourth pair, 5-7 the first three (stock A0B20A22; traced). */
+		const uint16_t *pair = am_loop[(i + 3u) % HAL_RF_AM_LOOP_PAIRS];
+
+		if (am_loop_set)
+			t |= (uint32_t)(pair[0] & 0x3Fu) << 11 | (uint32_t)(pair[1] & 7u) << 17;
+		slots[n++] = (struct hal_rf_init_telegram){t, 3};
+	}
+	slots[n++] = (struct hal_rf_init_telegram){7u, 1}; /* R7 = 0 */
+	return n;
 }
+
 #endif
 
 int hal_rf_board_init(void) {

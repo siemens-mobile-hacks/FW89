@@ -63,6 +63,13 @@ decoded with `tmp/gsm/cmds.py` (not committed).
 | 23 | **The AFC start value is per phone, computed by the stock.** The stock S75v40 writes AFCVAL = 0x4800 without ENAFC at 1.099 s (PC A0A5A54E), then its calibrated value with ENAFC at 1.822 s (PC A09A24D2, LR A0B6D1B5) and again before each search; after the cell is found it moves by a few steps only (the emulator's carrier is exact). In EL71v45 the value is made by `afc_process_initialize` A0B212EA: the VCXO temperature `GetAkku(4,3) − 0xAAA` (AMC channel 4, 0.1 K), then `afc_load_calibration` A0B21B86, which loads EEFULL 5437 (200 bytes, version 1) and 5439 (A0BB2BD8: 0x5C bytes, version 1; its data starts after a one-byte header in FW89's EEFULL reader: u32 at 0x0C the reference 26 MHz, scale = 4 × that / 10^6 = 104; s16 at 0x10 the reference temperature in 0.1 °C; four s32 c0-c3 at 0x24-0x30), A0BB2CCE evaluates F = −((c0 + (c1·T + (c2·T² + (c3·T³ >> 4)) >> 4) >> 3) × scale >> 7) with T = temperature / 10, and `afc_apply_frequency_correction` A0BB34CA maps F (Hz) through the EELITE 306 curve (fact 15) to AFCVAL (output modes of EEFULL 5437 byte 0x1A bits 0-1: 0 the curve; 1-3 other sources). Neither S75 flash has a learned state in 5437. On the curves of the two S75 flashes the stock's start value lies about 1.4-1.8 kHz (in the curve's units) below the curve's 0 Hz point, and FW89's fixed 0x4800 lies about 2.5 kHz above the stock's on v40 and 4.4 kHz above it on the owner's v47. Not done in FW89 yet: the start value needs the VCXO temperature through AMC channel 4 (EELITE 67's conversion), which the emulator can't check (its AFC has no effect, [../emu-gaps/2026-12-06-afc-no-effect.md](../emu-gaps/2026-12-06-afc-no-effect.md)); `fw89 telephony report` prints the AFC value and the search lines the FCCH's frequency word, so a hardware log shows whether the offset matters. | el71 (code), s75 (trace) | Ghidra /es89/EL71 A0B212EA, A0B21B86, A0BB2BD8, A0BB2CCE, A0BB34CA; T-S75-GAIN | from stock code (structure); trace (S75 values, not recorded) |
 | 24 | FW89 never moves the AFC after a search (the stock moves it after the FCCH and keeps tracking, fact 15). With an exact carrier in the emulator this is invisible. The DSP's FCCH frequency word (gsm-l1-dsp.md fact 12) is read and passed to layer23 as Hz / 10, an assumption: its unit is not established (the emulator reports 0 to ±15). | el71, s75 | `l1_sync.c`; T-S75-GAIN (word 93 read 0) | from FW89 code |
 
+### The transmit telegrams' calibration (G6, 2026-12-11)
+
+| # | Fact | Phones | Source | Confidence |
+|---|---|---|---|---|
+| 25 | **R6 sub-registers 4–7 carry the AM loop's calibration**, EELITE 27 (version 1, 0x1C bytes, gsm-l1-calibration.md fact 23): four (a, b) u16 pairs from 0x0C. `hd155153np_build_telegram_table` A0B20A22 makes work slots 5–8 from the base telegrams [5]–[8] of `bright6pl_base_telegram_table` A0C88C20 (0x700026, 0x70002E, 0x700036, 0x70003E: R6 sub-registers 4–7 with nothing else set) OR (a & 0x3F) << 11 OR (b & 7) << 17; **sub-register 4 takes the fourth pair, 5, 6 and 7 the first three** (the pairs are read by `hd155153np_init_calibration` A0B20BF4 into A8F1D5F0…A8F1D5FC). In EL71v45 and S75v40 the fourth pair is zero, so sub-register 4 goes as 0x0E0004 (fact 8). Traced: the EL71's and the S75's four sub-registers match their own blocks by this rule (values not recorded). Without the block the stock takes 0x1D and 4 and stops outside service mode. This answers where fact 8's per-phone values come from. FW89 sends them since G6 (`hal_rf_am_loop()`), when the transmit calibration parses. | el71, s75 | Ghidra A0B20A22, A0B20BF4, A0C88C20; T-G6-EL71 2.0712 s, T-G6-S75 1.8282 s (gsm-l1-calibration.md, "The stock's transmit power chain") | verified (trace) |
+| 26 | **R3 is a constant in normal operation**: work slot 14 is base telegram [10] 0x01FC0B (R3 0x3F81) and slot 15 [11] 0x05241B; `hd155153np_set_am_loop_profile`, the only writer of another R3, runs at start only if DAT_A8F1D5EC ≠ −1 and from the service menu (`FUN_a0987392`, `FUN_a04f913c`). The burst's power is the ramp's APC DAC values in the TPU's ramp RAM (gsm-l1-calibration.md facts 36–37), not a telegram. The base table also holds R4's [14] = 0x04 (slot 13, one byte) and the AM-loop profile base [15] 0x33. | el71 | Ghidra A0B20A22, A0C88C20; T-G6-EL71 (R3 0x003F81 with every transmit R1) | from stock code; verified (trace) |
+
 
 ## Sequence
 
@@ -75,12 +82,11 @@ decoded with `tmp/gsm/cmds.py` (not committed).
 
 ## Open questions
 
-1. **Power ramps and PA control.** The transmit window has triggers 48 and 49 at the burst start and
-   end ([gsm-l1.md](gsm-l1.md) fact 17), outside the 40 telegram slots. It also has decoder codes 21
-   and 22 in groups 20 and 21, and T_OUT0 for the whole burst (named LED_FL_OFF in the EL71 board
-   data). Where the ramp shape and the PA level come from (TPU, a DAC, or R3) is not found yet. The
-   EEFULL/EELITE TX blocks (gsm-l1-calibration.md fact 1) are the likely source of the levels.
-2. What R3, R5, R6 and R7 do, and where R6 slots 5–7 come from (block and offset).
+1. ~~Power ramps and PA control.~~ Answered (G6): the ramp is 16 rising and 16 falling APC DAC
+   values the stock writes to TPU RAM 0x380 at every transmitting frame's start, sent by triggers
+   48 and 49; R3 stays 0x3F81 (fact 26; gsm-l1-calibration.md facts 30–38). Still open: what
+   decoder codes 21 and 22 and T_OUT0 do in the window, and the multislot transition run.
+2. What R3, R5 and R7 do. (R6 sub-registers 5–7, and 4, come from EELITE 27: fact 25.)
 3. MODE (bits 20:19) = 3 in some camp telegrams: meaning unknown.
 4. Why TX_OFFSET is set in receive telegrams for three ARFCN ranges. A guess is spur avoidance; it
    matters only on hardware.

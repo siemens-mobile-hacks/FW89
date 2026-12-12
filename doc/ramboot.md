@@ -602,10 +602,10 @@ The EL71's battery is hard to take out, so every payload can end on its own:
 The owner asked for GSM on in the RAM-boot images (D38, amended 2026-12-10), so layer 1 and the
 Osmocom stack start as in a flash image, with the radio's rails at the stock's values (RF_VOLTAGE
 0x12, RF_ENABLE 0x01, RF_VOLTAGE 0x1A, RF_ENABLE 0x03, the same four on all three phones,
-[hw/pmic-stock-writes.md](hw/pmic-stock-writes.md) S-RF). **Receive only:** FW89's transmit power
-doesn't follow the network's commanded level and its PA level and ramp are fixed values from the
-emulator's trace, not from the phone's own calibration
-([hw/gsm-l1-calibration.md](hw/gsm-l1-calibration.md) facts 27–29), so a RAM-boot image never
+[hw/pmic-stock-writes.md](hw/pmic-stock-writes.md) S-RF). **Receive only** by default: the transmit
+power follows the network's level with the phone's own calibration the stock's way since G6
+([hw/gsm-l1-calibration.md](hw/gsm-l1-calibration.md) facts 27–38), but transmitting stays the
+owner's switch (D38), so a RAM-boot image without it never
 transmits (`GSM_L1_RECEIVE_ONLY`, `platform/include/platform/gsm_l1.h`):
 
 - **Layer 1** refuses RACH, dedicated channel, uplink data and packet channel requests with

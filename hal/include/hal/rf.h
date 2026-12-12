@@ -75,14 +75,19 @@ uint32_t hal_rf_gain(uint16_t gain);
 /* The gain telegram of a raw R2 value: bits 5:0 PGA step, bits 7:6 front end (fact 5). */
 uint32_t hal_rf_gain_r2(uint8_t r2);
 
-/* The RF init telegrams of gsm-l1-rf.md fact 8, less R6 sub-registers 5-7, which are per phone:
- * R1 = 0, R5 = 0x000008, R6 sub-registers 0, 1, 2 and 4, then R7 = 0 (one byte): seven. The
+/* The RF init telegrams of gsm-l1-rf.md fact 8: R1 = 0, R5 = 0x000008, R6 sub-registers 0, 1, 2,
+ * then 4-7 with the AM loop's calibration (hal_rf_am_loop()), then R7 = 0 (one byte): ten, the
+ * stock's. Without the calibration R6 sub-register 4 goes without it and 5-7 not at all: seven. The
  * S68's are eight (board-s68.md fact 74). HAL_RF_INIT_TELEGRAMS is the most there are. */
-#define HAL_RF_INIT_TELEGRAMS 8u
+#define HAL_RF_INIT_TELEGRAMS 10u
 struct hal_rf_init_telegram {
 	uint32_t telegram;
 	unsigned int bytes;
 };
+/* The AM loop's four (a, b) pairs of EELITE 27 (gsm-l1-rf.md fact 25), or NULL: none. R6
+ * sub-registers 5, 6, 7 and 4 carry pairs 0-3 in telegram bits 16:11 (a) and 19:17 (b). Not on the S68. */
+#define HAL_RF_AM_LOOP_PAIRS 4u
+void hal_rf_am_loop(const uint16_t pairs[HAL_RF_AM_LOOP_PAIRS][2]);
 /* Fills slots[0..n) in the stock's order and returns n. */
 unsigned int hal_rf_init_telegrams(struct hal_rf_init_telegram slots[HAL_RF_INIT_TELEGRAMS]);
 

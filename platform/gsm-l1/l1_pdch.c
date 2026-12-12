@@ -407,7 +407,7 @@ void l1_pdch_window(unsigned int bank) {
 	if (on) {
 		l1_slots_receive(bank, l1.cell, l1_agc_gain(l1.cell));
 		l1_win_rx(w);
-		if (tx) {
+		if (tx && l1_tx_window(l1.cell)) {
 			l1_slots_transmit(bank, l1.cell);
 			l1_win_tx(w, l1.cell_dcs1800, l1.dm_ta, true);
 		}

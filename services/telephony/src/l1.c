@@ -941,8 +941,10 @@ static int request(const uint8_t *msg, size_t len) {
 #endif
 		break;
 	case L1CTL_PARAM_REQ:
-		if (n < sizeof(struct l1ctl_par_req))
+		/* After the uplink info header, as layer23's l1ctl_tx_param_req() puts it */
+		if (n < sizeof(struct l1ctl_info_ul) + sizeof(struct l1ctl_par_req))
 			return -EINVAL;
+		p += sizeof(struct l1ctl_info_ul);
 		m.type = GSM_L1_PARAM_REQ;
 		m.param.timing_advance = ((const struct l1ctl_par_req *)p)->ta & 0x3Fu;
 		m.param.tx_power = ((const struct l1ctl_par_req *)p)->tx_power;
