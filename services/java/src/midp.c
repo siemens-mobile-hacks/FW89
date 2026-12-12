@@ -59,6 +59,8 @@
 FW89_NATIVES(DECLARE)
 #undef DECLARE
 
+void *fw89_m3g_lookup_native(const char *name);
+
 /* The VM asks for a native by its JNI name at its first call (Natives.cpp). */
 void *fw89_java_lookup_native(const char *name) {
 	static const struct {
@@ -73,7 +75,7 @@ void *fw89_java_lookup_native(const char *name) {
 		if (strcmp(table[i].name, name) == 0)
 			return table[i].fn;
 	}
-	return NULL;
+	return fw89_m3g_lookup_native(name); /* M3G, m3g_kni.c */
 }
 
 static long long now_ms(void) {

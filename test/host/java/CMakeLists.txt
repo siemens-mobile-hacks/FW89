@@ -54,3 +54,16 @@ target_compile_options(test_jpeg PRIVATE -g -O1 -fsanitize=address,undefined
 	-fno-sanitize-recover=all)
 target_link_options(test_jpeg PRIVATE -fsanitize=address,undefined)
 add_test(NAME java.test_jpeg COMMAND test_jpeg)
+
+# M3G's renderer (test_m3g.c): services/java/src/m3g.c against a reference in doubles and the
+# formulas of JSR-184.
+add_executable(test_m3g test_m3g.c "${FW89_ROOT}/services/java/src/m3g.c")
+set_target_properties(test_m3g PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+target_include_directories(test_m3g PRIVATE "${FW89_ROOT}/services/java/src")
+set_source_files_properties(test_m3g.c "${FW89_ROOT}/services/java/src/m3g.c"
+	PROPERTIES COMPILE_OPTIONS "-Wall;-Wextra;-Werror")
+target_compile_options(test_m3g PRIVATE -g -O1 -fwrapv -fsanitize=address,undefined
+	-fno-sanitize-recover=all)
+target_link_options(test_m3g PRIVATE -fsanitize=address,undefined)
+target_link_libraries(test_m3g PRIVATE m)
+add_test(NAME java.test_m3g COMMAND test_m3g)
