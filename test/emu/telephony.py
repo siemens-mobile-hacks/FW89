@@ -287,8 +287,9 @@ def both_pass(board, name, args):
 	www = ROOT / "build/run" / inst / "www"
 	server = None
 	uplink = Uplink(inst)
+	# About shows the IMEI: the emulator's default test identity, never a fullflash sidecar's.
 	emu("start", inst, "--device", f"siemens-{board}", "--flash", str(flash), "--serial",
-	    "--gsm-gsmtap", uplink.host)
+	    "--gsm-gsmtap", uplink.host, "--siemens-imei", "490154203237518", "--siemens-esn", "12345678")
 	try:
 		# The page by address: a server of the test on the host (the emulator's network reaches it
 		# as 10.0.2.2). It starts after emu.py start, which clears the instance's directory.
