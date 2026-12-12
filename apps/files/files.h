@@ -24,8 +24,8 @@ enum files_drive {
 struct files_entry {
 	char *name;
 	bool dir;
+	bool sized; /* size is known: read when the row shows (files_entry_size) */
 	uint64_t size;
-	time_t mtime;
 	int32_t items; /* folders: the entries in it, -1 until counted */
 };
 
@@ -127,6 +127,8 @@ uint16_t files_icon(const char *name, bool dir);
 /* Folders (folder.c). */
 extern const struct fw89_screen_def files_drives_def, files_folder_def;
 void files_push_folder(fw89_app *app, const char *path);
+/* A file's size, read the first time it is asked for. */
+uint64_t files_entry_size(const struct files_folder *d, struct files_entry *e);
 /* Opens a folder's entry: a folder, a song (in Music), or a toast for other files. */
 void files_open_entry(fw89_screen *s, unsigned row);
 /* Files changed: every folder is read again at its next build; the screen in front now. */

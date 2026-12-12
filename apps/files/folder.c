@@ -27,6 +27,11 @@ static int by_name(const void *pa, const void *pb) {
 	return fw89_collate(a->name, b->name);
 }
 
+/*
+ * The names and kinds from the directory alone: a stat() per entry searches the FAT directory
+ * from its start each time, seconds for a few hundred long names on the S75's card
+ * (doc/ui/README.md, "Opening a song"). Sizes are read for the rows shown.
+ */
 static int load(struct files_folder *d) {
 	char p[FOP_PATH_MAX];
 	unsigned cap = 0;
@@ -38,12 +43,16 @@ static int load(struct files_folder *d) {
 	d->err = 0;
 	struct dirent *de;
 	while ((de = readdir(dir))) {
-		struct stat st;
+		struct stat st = {0};
 		if (!strcmp(de->d_name, ".") || !strcmp(de->d_name, "..") ||
 		        files_system_dir(d->path, de->d_name))
 			continue;
-		if (snprintf(p, sizeof(p), "%s/%s", d->path, de->d_name) >= (int)sizeof(p) ||
-		        stat(p, &st) != 0)
+		if (snprintf(p, sizeof(p), "%s/%s", d->path, de->d_name) >= (int)sizeof(p))
+			continue;
+		bool known = de->d_type == DT_DIR || de->d_type == DT_REG;
+		if (known)
+			st.st_mode = de->d_type == DT_DIR ? S_IFDIR : S_IFREG;
+		else if (stat(p, &st) != 0)
 			continue;
 		if (d->n == cap) {
 			cap = cap ? cap * 2 : 32;
@@ -56,8 +65,8 @@ static int load(struct files_folder *d) {
 		if (!(e->name = strdup(de->d_name)))
 			break;
 		e->dir = S_ISDIR(st.st_mode);
+		e->sized = e->dir || !known;
 		e->size = e->dir ? 0 : (uint64_t)st.st_size;
-		e->mtime = st.st_mtime;
 		e->items = -1;
 		d->n++;
 	}
@@ -160,9 +169,19 @@ static void folder_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 		}
 		r->sub = fw89_trn("files.items", e->items, sub, sizeof(sub));
 	} else {
-		fw89_format_size(sub, sizeof(sub), e->size);
+		fw89_format_size(sub, sizeof(sub), files_entry_size(d, e));
 		r->sub = sub;
 	}
+}
+
+uint64_t files_entry_size(const struct files_folder *d, struct files_entry *e) {
+	char p[FOP_PATH_MAX];
+	struct stat st;
+	if (!e->sized && snprintf(p, sizeof(p), "%s/%s", d->path, e->name) < (int)sizeof(p) &&
+	        stat(p, &st) == 0)
+		e->size = (uint64_t)st.st_size;
+	e->sized = true;
+	return e->size;
 }
 
 static const char *folder_title(struct files_folder *d) {
@@ -229,10 +248,12 @@ void files_open_entry(fw89_screen *s, unsigned row) {
 		files_push_folder(fw89_screen_app(s), p);
 	} else if (files_is_audio(e->name)) {
 		/* The folder becomes the queue; Now playing opens in Music and Back returns here. A file
-		 * outside the library plays alone: Music gets its path to show it. */
+		 * outside the library plays alone. Music gets the path either way, to show the song before
+		 * mediad and audiod report it. */
 		char arg[sizeof(p) + 16];
-		snprintf(arg, sizeof(arg), "now-playing:%s", p);
-		if (fw89_media_play_file(p) == 0)
+		int r = fw89_media_play_file(p);
+		snprintf(arg, sizeof(arg), "%s:%s", r == 0 ? "now-song" : "now-playing", p);
+		if (r >= 0)
 			fw89_app_start("music", arg);
 		else
 			fw89_toast(fw89_tr("files.cant_play"), FW89_ICON_WARNING | FW89_ICON_FILL);

@@ -555,7 +555,7 @@ static void ask_delete(fw89_screen *s, struct files_entry *e) {
 		snprintf(meta, sizeof(meta), "%s · %s",
 		        fw89_trn("files.n_files", scan.files, count, sizeof(count)), size);
 	} else {
-		fw89_format_size(meta, sizeof(meta), e->size);
+		fw89_format_size(meta, sizeof(meta), files_entry_size(d, e));
 	}
 	struct fw89_dialog dlg = {.icon = FW89_ICON_TRASH,
 	        .tone = FW89_TONE_DANGER,
