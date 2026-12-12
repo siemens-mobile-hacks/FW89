@@ -36,13 +36,16 @@ Each jar comes with a .jad holding the manifest's properties. missing.jar is com
 against midlets/missing/api too, whose classes stay out of the jar: the method the MIDlet
 calls is not there when it runs ("What does not run" in doc/java.md).
 
-How: the host's javac (JDK 8 or later) compiles against the API stubs of test/java/stubs (the
-CLDC 1.1 and MIDP 2.0 signatures these programs use, written from the specifications; the
+How: JDK 8's javac (--javac, default $JDK_DIR/bin/javac or java-8-openjdk-amd64's; another
+javac numbers the constant pool differently, so the jars would differ) compiles against the API
+stubs of test/java/stubs (the CLDC 1.1 and MIDP 2.0 signatures these programs use, written from the specifications; the
 stubs have no StringBuilder, so the programs cannot use "+", which CLDC lacks); the class files
 are rewritten to format 45.3, the only one phoneME's preverifier takes; the preverifier
 (third_party/phoneme/preverifier, built 32-bit by tools/java/build_phoneme.py) adds the stack
-maps the CLDC HotSpot VM verifies with. --check rebuilds into a temporary directory and fails
-when the committed jars would differ in their classes.
+maps the CLDC HotSpot VM verifies with. The jars are written here, not by jar(1): the manifest
+as manifest() makes it, then the entries in name order with a fixed date, so a jar depends only
+on its contents. --check rebuilds into a temporary directory and fails when a committed jar would
+differ in its entries, their order or their contents, or its .jad in anything but the jar's size.
 """
 import argparse
 import os
@@ -273,31 +276,61 @@ def build(javac, preverify_bin, out, only=None):
         retime(classes)
         names = ['.'.join(p.relative_to(classes).with_suffix('').parts) for p in classes.rglob('*.class')]
         preverify(preverify_bin, f'{stub_classes}{os.pathsep}{classes}{preverify_api}', names, verified)
-        mf = out / f'{name}.manifest'
-        mf.write_bytes(manifest(props).encode('utf-8'))
         jar = out / f'{name}.jar'
-        jar.unlink(missing_ok=True)
-        # The short options of jar: JDK 8's has no long ones.
-        res = out / f'{name}.resources'
-        shutil.rmtree(res, ignore_errors=True)
-        res.mkdir()
+        files = {p.relative_to(verified).as_posix(): p.read_bytes()
+                 for p in verified.rglob('*') if p.is_file()}
         for rname, make in options.get('resources', {}).items():
-            (res / rname).parent.mkdir(parents=True, exist_ok=True)
-            (res / rname).write_bytes(make())
-        run(['jar', 'cfm', jar, mf, '-C', verified, '.'] +
-            (['-C', res, '.'] if options.get('resources') else []), cwd=out)
+            files[rname] = make()
+        write_jar(jar, manifest(props).encode('utf-8'), files)
         (out / f'{name}.jad').write_bytes(jad(props, jar, options.get('jad')).encode('utf-8'))
+
+
+def write_jar(path, manifest_bytes, files):
+    """A jar that depends only on its contents: the manifest first, as jar(1) writes it, then
+    the files in name order, every entry dated 1980-01-01 and deflated at level 9."""
+    def entry(name, data):
+        info = zipfile.ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0))
+        info.create_system = 0
+        info.external_attr = 0
+        info.compress_type = zipfile.ZIP_STORED if name.endswith('/') else zipfile.ZIP_DEFLATED
+        z.writestr(info, data, compresslevel=9)
+    with zipfile.ZipFile(path, 'w') as z:
+        entry('META-INF/', b'')
+        entry('META-INF/MANIFEST.MF', manifest_bytes)
+        for name in sorted(files):
+            entry(name, files[name])
+
+
+def same_jar(built, kept):
+    """The same entries in the same order with the same contents. The compressed bytes may
+    differ with another zlib, so the .jad is compared for the size of the kept jar."""
+    if not kept.exists():
+        return False
+    with zipfile.ZipFile(built) as b, zipfile.ZipFile(kept) as k:
+        return b.namelist() == k.namelist() and all(b.read(n) == k.read(n) for n in b.namelist())
+
+
+def same_jad(built, kept, built_jar, kept_jar):
+    if not kept.exists() or not kept_jar.exists():
+        return False
+    size = f'MIDlet-Jar-Size: {built_jar.stat().st_size}'.encode()
+    return kept.read_bytes() == built.read_bytes().replace(
+        size, f'MIDlet-Jar-Size: {kept_jar.stat().st_size}'.encode())
 
 
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument('--preverify', default=ROOT / 'build/tools/preverify', type=Path,
                    help='phoneME\'s preverifier (default build/tools/preverify)')
-    p.add_argument('--javac', default=shutil.which('javac'), help='javac 8 or later')
+    jdk = Path(os.environ.get('JDK_DIR', '/usr/lib/jvm/java-8-openjdk-amd64'))
+    p.add_argument('--javac', default=jdk / 'bin/javac', type=Path,
+                   help="JDK 8's javac (default $JDK_DIR/bin/javac)")
     p.add_argument('--check', action='store_true',
                    help='rebuild in a temporary directory and compare with test/java')
     p.add_argument('--only', nargs='+', metavar='NAME', help='only these programs')
     a = p.parse_args(argv)
+    if not a.javac.exists():
+        sys.exit(f'build_midlets: {a.javac} is missing: JDK 8 (doc/development.md, "Java")')
     if not a.preverify.exists():
         sys.exit(f'build_phoneme: {a.preverify} is missing: build it with '
                  '"make -C third_party/phoneme/preverifier/build/linux ARCH=x86 '
@@ -308,18 +341,16 @@ def main(argv=None):
         for name, *_ in PROGRAMS:
             if a.only and name not in a.only:
                 continue
-            for ext in ('.jar', '.jad'):
-                built, kept = out / f'{name}{ext}', JAVA / f'{name}{ext}'
-                if a.check:
-                    same = kept.exists() and (
-                        zipfile.ZipFile(built).namelist() == zipfile.ZipFile(kept).namelist() and
-                        all(zipfile.ZipFile(built).read(n) == zipfile.ZipFile(kept).read(n)
-                            for n in zipfile.ZipFile(built).namelist())) if ext == '.jar' else \
-                        kept.exists() and kept.read_bytes() == built.read_bytes()
-                    if not same:
+            built_jar, kept_jar = out / f'{name}.jar', JAVA / f'{name}.jar'
+            built_jad, kept_jad = out / f'{name}.jad', JAVA / f'{name}.jad'
+            if a.check:
+                for ok, kept in ((same_jar(built_jar, kept_jar), kept_jar),
+                                 (same_jad(built_jad, kept_jad, built_jar, kept_jar), kept_jad)):
+                    if not ok:
                         sys.exit(f'build_midlets: {kept} is not what the sources build into')
-                else:
-                    shutil.copy(built, kept)
+            else:
+                shutil.copy(built_jar, kept_jar)
+                shutil.copy(built_jad, kept_jad)
             print(f'build_midlets: {JAVA / (name + ".jar")}')
     return 0
 
