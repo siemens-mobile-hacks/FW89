@@ -121,7 +121,7 @@ def main():
         time.sleep(3)
         emu('serial', name, '--send', r'fw89 test-cfg hold=1 noanim=1\n', '--timeout', '3')
         err = wait_registered(name)
-        check(err is None, f'java-hidden: the phone registered ({err or "ok"})')
+        check(err is None, f'java-hidden: on the network, registered or camped when receive only ({err or "ok"})')
 
         ok = send('fw89 j2me run tick', 'TickMIDlet: ticking', 30)
         check(ok, 'java-hidden: tick.jar runs')

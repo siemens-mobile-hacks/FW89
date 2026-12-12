@@ -135,7 +135,7 @@ def main():
             emu('serial', name, '--send', r'fw89 test-cfg hold=1 noanim=1\n', '--timeout', '3')
             # The registration on the emulator's cell allocates too (about 220 KB on the S68).
             err = wait_registered(name)
-            check(err is None, f'java-kill: the phone registered ({err or "ok"})')
+            check(err is None, f'java-kill: on the network, registered or camped when receive only ({err or "ok"})')
 
             free0 = 0
             # Before any run: the MIDlet heap of a phone that has run nothing yet.

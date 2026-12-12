@@ -896,6 +896,18 @@ default; transmitting needs the owner's `fw89 radio tx on`.* A run-time transmit
   or refused blocks, a falling curve or no temperature keep 0x4800, and `fw89 telephony report`
   says why (`telephony: l1 afc …`). No AFC tracking after the FCCH and no learning yet. No SDK
   change.
+- **S68 emulator tests expect receive-only until its transmit power chain is known (G6
+  amendment, 2026-12-11, owner: "yes").** Since G6 the S68's flash image prints `telephony:
+  transmit refused (calibration, block 27, -2)` and never registers in the emulator, which is
+  right; its tests that waited for the registration failed. They now take what the boot says at
+  start (`test/emu/uidemo.py` `transmits()`: `telephony: transmit on`, or `off` / `refused (...)`)
+  and, for a boot that may not transmit, expect the receive-only state: the cell found and camped
+  on (`telephony: unregistered <operator> signal <n>`, the status bar's operator and bars), the
+  system information and the SIM read, the refusal printed once, no uplink burst on the air and
+  no registration (`test/emu/telephony.py`); the screenshots wait for the cell camped on instead
+  of the registration (`uidemo.wait_registered`), and every other check runs as before. No board
+  name is in the tests: once the S68's transmit facts exist and its start says `transmit on`, its
+  tests take the full registration checks again. The refusal rules and the switch are unchanged.
 
 *Amended 2026-12-11, the AMD command set, after the owner's S75 printed `flash id: cs0 0000:0000
 cfi 0002 32 MiB, cs2 0000:0000 cfi 0002 32 MiB` and `data: FAIL probe no CFI flash`.* That phone

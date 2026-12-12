@@ -32,7 +32,14 @@ the uplink SDCCH gives the classmarks, decoded with pycrate: Classmark 1 of the 
 REQUEST and Classmark 2 of the CM SERVICE REQUEST must offer A5/1 and neither A5/2 nor A5/3
 (third_party/osmocom/patches/mobile-no-a5-2.patch). The built-in cell takes no
 calls to a traffic channel, so the assignment of one needs the Osmocom network
-(test/emu/gsmnet_call.py). The instances are stopped; the serial logs are
+(test/emu/gsmnet_call.py).
+A boot that may not transmit ("telephony: transmit refused (...)" or "off" at start, uidemo.transmits;
+the S68 until its transmit power chain is known, D38) is checked receive only instead: the layer,
+the cell found and SYSTEM INFORMATION 3 read, the SIM read, the refusal printed once, the cell
+camped on ("telephony: unregistered <operator> signal <n>"), no RACH, dedicated channel or data
+request taken by layer 1, no registration; the PIN pass the same after the PIN; the one-boot pass
+no uplink burst on the air (the GSMTAP copy, RACH included) while the stack tries, then About.
+The instances are stopped; the serial logs are
 build/run/<name>/serial.log, build/run/<name>-pin/serial.log and build/run/<name>-both/serial.log.
 
   test/emu/telephony.py [--board el71|s75|s68 ...] [--name PREFIX] [--seconds S] [--no-build]
@@ -55,6 +62,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 SKIP = 77
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from uidemo import CAMPED, TRANSMIT, transmits  # noqa: E402
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
 
 
@@ -74,6 +83,7 @@ class Uplink(threading.Thread):
 		self.sock.bind((self.host, 4729))
 		self.sock.settimeout(0.5)
 		self.l3 = []
+		self.uplink = self.downlink = 0  # every burst the cell copied, RACH included
 		self.running = True
 		self.start()
 
@@ -83,9 +93,15 @@ class Uplink(threading.Thread):
 				d = self.sock.recv(512)
 			except socket.timeout:
 				continue
+			if len(d) < 16 or d[0] != 2:
+				continue
+			if d[4] & 0x40:
+				self.uplink += 1
+			else:
+				self.downlink += 1
 			# GSMTAP v2: the ARFCN's uplink flag, sub-type SDCCH/4 without the ACCH flag; then the
 			# LAPDm frame: address, control, length indicator, the information field.
-			if len(d) < 16 or d[0] != 2 or not d[4] & 0x40 or d[12] != 0x07:
+			if not d[4] & 0x40 or d[12] != 0x07:
 				continue
 			frame = d[d[1] * 4:]
 			if len(frame) >= 3 and frame[2] >> 2:
@@ -129,9 +145,27 @@ def check_classmarks(board, l3s):
 	return failures
 
 
-def check(log):
-	"""The failures and the summary line of one board's serial log."""
+def receive_only(log):
+	"""What a boot that may not transmit (uidemo.transmits) must show in its serial log (one
+	boot's): one "telephony: transmit refused (...)" (or "off"), the cell camped on, and no
+	registration."""
 	failures = []
+	said = TRANSMIT.findall(log.encode())
+	if len(said) != 1:
+		failures.append(f"'telephony: transmit ...' printed {len(said)} times, not once")
+	if not CAMPED.search(log.encode()):
+		failures.append("no cell camped on ('telephony: unregistered <operator> signal <n>')")
+	if re.search(r"Updating LOCI|LOCATION UPDATING ACCEPT|telephony: (registered|roaming) ", log):
+		failures.append("registered without transmitting")
+	return failures
+
+
+def check(log, serial):
+	"""The failures and the summary line of one board's run: log is its serial log and its
+	output, serial the serial log alone. A boot that may not transmit is checked up to the cell
+	and the SIM, and for staying off the air (receive_only)."""
+	failures = []
+	tx = transmits(log.encode()) is not False
 	if "telephony: l1 start 0" not in log:
 		failures.append("the layer did not start")
 	reports = re.findall(r"^telephony: l1 requests (.*) \| indications (.*)$", log, re.M)
@@ -139,15 +173,27 @@ def check(log):
 		failures.append("no telephony: l1 requests report")
 	else:
 		reqs = dict(p.split("=") for p in reports[-1][0].split())
+		needed = ("fbsb", "ccch_mode") + (("dm_est", "data", "dm_rel") if tx else ())
 		for key, what in (("fbsb", "no cell search (FBSB) reached the layer"),
 		                  ("ccch_mode", "no CCCH mode set: SYSTEM INFORMATION 3 not read"),
 		                  ("dm_est", "no dedicated channel was established"),
 		                  ("data", "no data crossed the dedicated channel"),
 		                  ("dm_rel", "the dedicated channel was never released")):
-			if int(reqs.get(key, 0)) < 1:
+			if key in needed and int(reqs.get(key, 0)) < 1:
 				failures.append(what)
+		if not tx:
+			for key in ("rach", "dm_est", "data"):
+				if int(reqs.get(key, 0)):
+					failures.append(f"receive only, yet layer 1 took {key}={reqs[key]}")
 	if "received IMSI" not in log or "Done reading SIM card" not in log:
 		failures.append("the SIM card was not read")
+	if not tx:
+		failures += receive_only(serial)
+		if re.search(r"assert|panic|stack overflow|Data abort|Prefetch abort", log):
+			failures.append("a crash line in the log")
+		said = TRANSMIT.search(log.encode())
+		return failures, f"receive only ({said.group(1).decode() if said else '?'}), " + \
+			("camped" if CAMPED.search(log.encode()) else "not camped")
 	if "Updating LOCI on SIM" not in log:
 		failures.append("no location update accepted (Updating LOCI missing)")
 	if "Requesting channel failed" in log:
@@ -184,9 +230,11 @@ def pin_pass(board, name, flash):
 			if r.returncode != 0:
 				failures.append(f"no '{want}' after the keys {' '.join(keys)}")
 				break
-		if not failures and emu("wait", inst, "--serial", "telephony: registered",
-		                        "--timeout", 120).returncode != 0:
-			failures.append("no 'telephony: registered' after the PIN")
+		serial = ROOT / "build/run" / inst / "serial.log"
+		tx = transmits(serial.read_bytes()) is not False
+		want = "telephony: registered" if tx else CAMPED.pattern.decode()
+		if not failures and emu("wait", inst, "--serial", want, "--timeout", 120).returncode != 0:
+			failures.append(f"no '{want}' after the PIN")
 	finally:
 		emu("stop", inst)
 	serial = ROOT / "build/run" / inst / "serial.log"
@@ -194,8 +242,10 @@ def pin_pass(board, name, flash):
 		log = strip(serial.read_text(errors="replace"))
 		if re.search(r"assert|panic|stack overflow|Data abort|Prefetch abort", log):
 			failures.append("a crash line in the PIN pass's log")
+		if transmits(log.encode()) is False:
+			failures += [f"after the PIN: {f}" for f in receive_only(log)]
 		for line in log.splitlines():
-			if "telephony: pin" in line or "telephony: registered" in line:
+			if "telephony: pin" in line or re.match(r"telephony: (registered|unregistered \S+ signal [1-9]|transmit )", line):
 				print(f"{board}: {line.strip()[-110:]}")
 	return failures
 
@@ -272,71 +322,83 @@ def both_pass(board, name, args):
 				failures.append(what)
 			return m
 
-		# Each step needs the ones before it: a missing one ends the pass (or, for GPRS, skips the
-		# pages) instead of waiting out every later step's timeout.
-		# The line ends with layer23's colour code, not right after "SIM".
-		if not await_(r"Updating LOCI on SIM", "no location update (Updating LOCI missing)", 600) or \
-				not await_(r"telephony: registered [^\r\n]* number \+\d+\r?\n",
-				           "no registration with the SIM's number on the console", 60):
-			return failures
-		gprs = bool(await_(r"Attach success[^\r\n]*\r?\n", "no GPRS attach (Attach success)", 300) and
-		            await_(r"Rx SM Activate PDP Context Accept[^\r\n]*\r?\n",
-		                   "no PDP context (Activate PDP Context Accept)", 240))
-		start = phone.size()
-		if gprs:
-			if not emu_ok("serial", inst, "--send", r"fw89 net status\r", "--expect", r"net: OK",
-			              "--timeout", 20):
-				failures.append("no \"fw89 net status\" answer")
+		def online():
+			"""The location update, GPRS, the call: False when a step that the rest needs failed."""
+			# Each step needs the ones before it: a missing one ends the pass (or, for GPRS, skips the
+			# pages) instead of waiting out every later step's timeout.
+			# The line ends with layer23's colour code, not right after "SIM".
+			if not await_(r"Updating LOCI on SIM", "no location update (Updating LOCI missing)", 600) or \
+					not await_(r"telephony: registered [^\r\n]* number \+\d+\r?\n",
+					           "no registration with the SIM's number on the console", 60):
+				return False
+			gprs = bool(await_(r"Attach success[^\r\n]*\r?\n", "no GPRS attach (Attach success)", 300) and
+			            await_(r"Rx SM Activate PDP Context Accept[^\r\n]*\r?\n",
+			                   "no PDP context (Activate PDP Context Accept)", 240))
+			start = phone.size()
+			if gprs:
+				if not emu_ok("serial", inst, "--send", r"fw89 net status\r", "--expect", r"net: OK",
+				              "--timeout", 20):
+					failures.append("no \"fw89 net status\" answer")
+					return False
+				if not phone.wait(re.compile(rb"net: if fw89tun0 (?!0\.0\.0\.0)(\S+) RUNNING"), start,
+				                  timeout=10):
+					failures.append("the TUN has no address")
+					gprs = False
+
+			def fetch(tag, start):
+				if not gprs:
+					return None
+				emu_ok("serial", inst, "--send", r"fw89 browser fetch http://10.0.2.2:%d/\r" % port,
+				       "--expect", r"browser: OK", "--timeout", 20)
+				m = phone.wait(LOADED, start, timeout=240)
+				if not m:
+					failures.append(f"{tag}: no answer to the page by address over GPRS")
+				elif m.group(1) == b"failed":
+					failures.append(f"{tag}: {strip(m.group(0).decode()).strip()}")
+				return m
+
+			m = fetch("GPRS before the call", phone.size())
+			if m:
+				print(f"{board}: {strip(m.group(0).decode()).strip()[:110]}")
+			# The call, as an app dials it (the same request as the dialler's Call key).
+			start = phone.size()
+			if not emu_ok("serial", inst, "--send", r"fw89 call dial 1000\r",
+			              "--expect", r"telephony: call outgoing dialing 1000", "--timeout", 60):
+				failures.append("no 'telephony: call outgoing dialing 1000' after fw89 call dial")
+				return False
+			await_(r"Received 'RR_EST_CNF' from RR in state wait for RR connection \(MM connection\)[^\r\n]*\r?\n",
+			       "the call got no dedicated channel (no RR_EST_CNF for the MM connection)", 180, start)
+			await_(r"CM SERVICE REQUEST[^\r\n]*\r?\n", "no CM SERVICE REQUEST on the dedicated channel", 60, start)
+			m = await_(r"telephony: call ended[^\r\n]*\r?\n", "no 'telephony: call ended'", 180, start)
+			if m:
+				print(f"{board}: {strip(m.group(0).decode()).strip()[:110]}")
+			# Back on the cell first: right after the release the layer re-syncs, and a page asked for
+			# meanwhile waits out its uplink's timers (T3180). The status line does not come again
+			# when the registration never changed; MM's return to idle does.
+			if not await_(r"-> MM IDLE, normal service", "not back in service after the call", 120,
+			              m.end() if m else start):
+				return False
+			# Done on the call's last screen, which hold=1 keeps (it is in front of every app).
+			emu("key", inst, "f2")
+			emu("wait", inst, "--seconds", 1)
+			m = fetch("GPRS after the call", phone.size())
+			if m:
+				print(f"{board}: {strip(m.group(0).decode()).strip()[:110]}")
+			return True
+
+		if transmits(phone.log.read_bytes()) is not False:
+			if not online():
 				return failures
-			if not phone.wait(re.compile(rb"net: if fw89tun0 (?!0\.0\.0\.0)(\S+) RUNNING"), start,
-			                  timeout=10):
-				failures.append("the TUN has no address")
-				gprs = False
-
-		def fetch(tag, start):
-			if not gprs:
-				return None
-			emu_ok("serial", inst, "--send", r"fw89 browser fetch http://10.0.2.2:%d/\r" % port,
-			       "--expect", r"browser: OK", "--timeout", 20)
-			m = phone.wait(LOADED, start, timeout=240)
-			if not m:
-				failures.append(f"{tag}: no answer to the page by address over GPRS")
-			elif m.group(1) == b"failed":
-				failures.append(f"{tag}: {strip(m.group(0).decode()).strip()}")
-			return m
-
-		m = fetch("GPRS before the call", phone.size())
-		if m:
-			print(f"{board}: {strip(m.group(0).decode()).strip()[:110]}")
-		# The call, as an app dials it (the same request as the dialler's Call key).
-		start = phone.size()
-		if not emu_ok("serial", inst, "--send", r"fw89 call dial 1000\r",
-		              "--expect", r"telephony: call outgoing dialing 1000", "--timeout", 60):
-			failures.append("no 'telephony: call outgoing dialing 1000' after fw89 call dial")
+			# Out of the browser: a short END goes to the idle screen whatever its history holds
+			# (Back steps through the pages loaded first).
+			emu("key", inst, "f4")
+			emu("wait", inst, "--seconds", 2)
+		# Receive only (D38): the cell camped on, then the stack's location update tried and
+		# refused by layer 1 (it asks within seconds of camping); About from the idle screen.
+		elif not await_(CAMPED.pattern.decode(), "no cell camped on (telephony: unregistered ... signal)",
+		                600) or not await_(r"telephony: summary 30 ", "no 'telephony: summary 30'", 300):
 			return failures
-		await_(r"Received 'RR_EST_CNF' from RR in state wait for RR connection \(MM connection\)[^\r\n]*\r?\n",
-		       "the call got no dedicated channel (no RR_EST_CNF for the MM connection)", 180, start)
-		await_(r"CM SERVICE REQUEST[^\r\n]*\r?\n", "no CM SERVICE REQUEST on the dedicated channel", 60, start)
-		m = await_(r"telephony: call ended[^\r\n]*\r?\n", "no 'telephony: call ended'", 180, start)
-		if m:
-			print(f"{board}: {strip(m.group(0).decode()).strip()[:110]}")
-		# Back on the cell first: right after the release the layer re-syncs, and a page asked for
-		# meanwhile waits out its uplink's timers (T3180). The status line does not come again
-		# when the registration never changed; MM's return to idle does.
-		if not await_(r"-> MM IDLE, normal service", "not back in service after the call", 120,
-		              m.end() if m else start):
-			return failures
-		# Done on the call's last screen, which hold=1 keeps (it is in front of every app).
-		emu("key", inst, "f2")
-		emu("wait", inst, "--seconds", 1)
-		m = fetch("GPRS after the call", phone.size())
-		if m:
-			print(f"{board}: {strip(m.group(0).decode()).strip()[:110]}")
 		# About (doc/ui/README.md): the SIM's number on its row.
-		# Out of the browser: END held goes to the idle screen whatever its history holds (Back
-		# steps through the pages loaded first).
-		emu("key", inst, "f4:1500")
-		emu("wait", inst, "--seconds", 2)
 		for k in ("kp_enter", settings_digit(out), "kp_enter", "f2", "up", "kp_enter"):
 			emu("key", inst, k)
 			emu("wait", inst, "--seconds", 1)
@@ -361,9 +423,18 @@ def both_pass(board, name, args):
 			server.terminate()
 		emu("stop", inst)
 		uplink.stop()
-	failures += check_classmarks(board, uplink.l3)
 	serial = ROOT / "build/run" / inst / "serial.log"
 	log = strip(serial.read_text(errors="replace")) if serial.exists() else ""
+	tx = transmits(log.encode()) is not False
+	if tx:
+		failures += check_classmarks(board, uplink.l3)
+	else:
+		print(f"{board}: receive only: {uplink.uplink} uplink and {uplink.downlink} downlink bursts on the air")
+		failures += receive_only(log)
+		if uplink.uplink:
+			failures.append(f"receive only, yet {uplink.uplink} uplink bursts on the air")
+		if not uplink.downlink:
+			failures.append("no downlink burst on the air (the GSMTAP copy)")
 	if "telephony: l1 start 0" not in log:
 		failures.append("the layer did not start")
 	if "Requesting channel failed" in log:
@@ -381,7 +452,10 @@ def both_pass(board, name, args):
 	else:
 		inds = dict(p.split("=") for p in reports[-1][1].split())
 		reqs = dict(p.split("=") for p in reports[-1][0].split())
-		if int(reqs.get("dm_est", 0)) < 2 or int(inds.get("data_ind", 0)) < 200:
+		if not tx:
+			if int(inds.get("data_ind", 0)) < 1:
+				failures.append("no block of the cell reached the stack (data_ind=0)")
+		elif int(reqs.get("dm_est", 0)) < 2 or int(inds.get("data_ind", 0)) < 200:
 			# The location update's channel and the call's, and the cell's blocks after them.
 			failures.append(f"layer 1 traffic after the calls too low (dm_est={reqs.get('dm_est')}, "
 			                f"data_ind={inds.get('data_ind')})")
@@ -418,8 +492,12 @@ def main():
 		both = both_pass(board, f"{name}-both", args)
 		for failure in both:
 			print(f"FAIL {board}: both: {failure}")
+		serial = ROOT / "build/run" / f"{name}-both" / "serial.log"
 		if both:
 			ok = False
+		elif serial.exists() and transmits(serial.read_bytes()) is False:
+			print(f"PASS {board}: receive only in one boot: transmit refused once, camped, "
+			      "no uplink burst, no registration, About")
 		else:
 			print(f"PASS {board}: GSM service and GPRS in one boot: location update, number, "
 			      "page over GPRS, call dialled, page again, About")
@@ -441,18 +519,20 @@ def registration_pass(board, name, args):
 	    "--timeout", 20)
 	emu("stop", name)
 	log = strip(r.stdout)
-	if serial.exists():
-		log = strip(serial.read_text(errors="replace")) + "\n" + log
-	failures, summary = check(log)
+	own = strip(serial.read_text(errors="replace")) if serial.exists() else ""
+	if own:
+		log = own + "\n" + log
+	failures, summary = check(log, own)
 	if r.returncode != 0:
 		failures.append(f"fw89.py run exited {r.returncode}: the build or the run failed")
 	if failures:
 		# The build's and the run's last words, for the log.
 		for line in strip(r.stdout).splitlines()[-15:]:
 			print(f"{board}: {line[:160]}")
-	for line in log.splitlines():
+	for line in own.splitlines():
 		if "Updating LOCI" in line or "received IMSI" in line or \
-				"LOCATION UPDATING ACCEPT" in line or line.startswith("telephony: l1 start"):
+				"LOCATION UPDATING ACCEPT" in line or line.startswith("telephony: l1 start") or \
+				line.startswith("telephony: transmit "):
 			print(f"{board}: {re.sub(r'^\S+:\d+ ', '', re.sub(r'^.*<[0-9a-f]+> ', '', line))[-110:]}")
 	for failure in failures:
 		print(f"FAIL {board}: {failure}")

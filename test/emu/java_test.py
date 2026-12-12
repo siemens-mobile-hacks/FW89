@@ -294,7 +294,7 @@ def main():
             tmp.mkdir(parents=True, exist_ok=True)
             actual = tmp / 'hello.png'
             reg = wait_registered(name)
-            check(reg is None, f'java: {reg or "registered"}')
+            check(reg is None, f'java: {reg or "on the network (registered, or camped when receive only)"}')
             check(shot(actual), 'java: screenshot')
             if a.update:
                 golden_dir.mkdir(parents=True, exist_ok=True)

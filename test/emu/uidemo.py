@@ -51,6 +51,21 @@ def emu_ok(*args):
 
 
 REGISTERED = re.compile(rb'telephony: registered ')
+# The cell found and camped on without a registration: limited service, with a signal.
+CAMPED = re.compile(rb'telephony: unregistered (?!- )[^\r\n]* signal [1-9]')
+# What the boot may do on the air, said once at telephony's start (services/telephony): "on", or
+# "off" and "refused (<why>, block <id>, <-errno>)", both receive only (D38).
+TRANSMIT = re.compile(rb'telephony: transmit (on|off|refused \([^)\r\n]*\))\r?\n')
+
+
+def transmits(data):
+    """Whether the last boot in serial log bytes may transmit, from its "telephony: transmit"
+    line: True, False (receive only: the S68 until its transmit power chain is known, D38), or
+    None before that line."""
+    last = None
+    for last in TRANSMIT.finditer(data):
+        pass
+    return None if last is None else last.group(1) == b'on'
 
 
 def wait_registered(name, timeout=90):
@@ -58,19 +73,24 @@ def wait_registered(name, timeout=90):
     dim until it has: a screenshot is taken once the boot's stack ("telephony: start", the last
     one in the log, so a restart is waited for again) has registered and the UI has drawn it: a
     "ui: shown" after it when the UI's trace is on (test-cfg trace=1), else a second for the
-    redraw (the status event is drawn at the UI's next frame). None, or what is missing."""
+    redraw (the status event is drawn at the UI's next frame). A boot that may not transmit
+    (transmits()) never registers: for it the cell camped on ("telephony: unregistered <operator>
+    signal <n>", n > 0) is waited for instead. None, or what is missing."""
     log = ROOT / 'build/run' / name / 'serial.log'
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         data = log.read_bytes() if log.exists() else b''
         start = data.rfind(b'telephony: start ')
-        m = REGISTERED.search(data, start) if start >= 0 else None
+        want = CAMPED if transmits(data) is False else REGISTERED
+        m = want.search(data, start) if start >= 0 else None
         if m and SHOWN.search(data, m.end()):
             return None
         if m and not SHOWN.search(data):
             time.sleep(1)
             return None
         time.sleep(0.2)
+    if transmits(data) is False:
+        return f'no cell camped on ("telephony: unregistered ... signal") within {timeout} s'
     return f'no "telephony: registered" within {timeout} s'
 
 
