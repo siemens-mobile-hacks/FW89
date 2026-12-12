@@ -4,6 +4,7 @@
  *   M3G: check NAME ok|FAILED      API results (Loader, find, pick, properties, animation)
  *   M3G: hash NAME XXXXXXXX        a frame drawn into a 128x128 image, the same on every phone
  *   M3G: fps NAME N.N              frames per second on the whole screen, for FPS_MS
+ *   M3G: heap NAME N               Java heap in use after a collection, in bytes
  *   M3G: done
  * The scenes: "immediate" (a lit, textured cube and a translucent quad in fog, built in code)
  * and "world" (scene.m3g, from tools/java/m3g_scene.py: animated cube, morphing and skinned
@@ -91,7 +92,16 @@ public class M3gMIDlet extends MIDlet implements Runnable {
 		notifyDestroyed();
 	}
 
+	static void heap(String name) {
+		Runtime r = Runtime.getRuntime();
+		System.gc();
+		StringBuffer s = new StringBuffer();
+		s.append(r.totalMemory() - r.freeMemory());
+		say("heap", name, s.toString());
+	}
+
 	private void test() throws Exception {
+		heap("start");
 		Object v = Graphics3D.getProperties().get("maxLights");
 		check("properties", v instanceof Integer && ((Integer) v).intValue() >= 8);
 		build();
@@ -134,8 +144,10 @@ public class M3gMIDlet extends MIDlet implements Runnable {
 
 		mode = 0;
 		fps("immediate");
+		heap("immediate");
 		mode = 1;
 		fps("world");
+		heap("world");
 	}
 
 	private void hash(String name, Image img) {
