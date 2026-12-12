@@ -3,9 +3,10 @@
 #
 # FW89 debug build (tools/fw89.py build --debug): NuttX's assertions and error and warning
 # output on the console. Stacks are colored: /proc/<pid>/stack gives each thread's high-water
-# mark, and every context switch (and every IRQ, for the IRQ stack) asserts that the bottom
-# STACKCHECK_MARGIN bytes of the stack were never touched, so an overflow stops the phone instead
-# of corrupting the heap.
+# mark, and every context switch (and every IRQ, for the IRQ stack) checks that the bottom
+# STACKCHECK_MARGIN bytes of the stack were never touched, so an overflow stops the phone with
+# the thread's name (NuttX patch 0008: "PANIC stack overflow: <name> ...") instead of corrupting
+# the heap. Release builds check 64 bytes.
 #
 #include "base.defconfig"
 #include "boardgen.defconfig"

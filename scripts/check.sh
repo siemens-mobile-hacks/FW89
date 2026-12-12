@@ -68,6 +68,9 @@ emu_tests() {
 	emu_test fw89-debug 'el71 s75 s68' '^(PM_WADOG|FAIL|PASS)' \
 		test/emu/nuttx_nsh.py --no-build --config fw89 --debug --banner-timeout 30 --main-timeout 30 \
 		--idle 5
+	# D83: a thread's stack overflow stops the phone with the thread's name
+	emu_test stack-guard 'el71 s75 s68' '^(stack-guard|FAIL|PASS)' \
+		test/emu/stack_guard_test.py --no-build
 	# T2.3 HAL tests: every suite in test/hal/suites/ (haltest.py builds its own image, named after
 	# the instance); on the EL71 also the selftest whose failing assertion must fail the run
 	emu_test haltest 'el71 s75 s68' '^(PM_WADOG|FAIL|PASS)' tools/emu/haltest.py

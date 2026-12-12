@@ -1,0 +1,54 @@
+SPDX-License-Identifier: Apache-2.0
+FW89 patch for NuttX 13.1.1 (third_party/nuttx), applied by tools/fw89.py to the NuttX build
+copy; the submodule stays unmodified (doc/decisions.md D28, doc/development.md "NuttX patches").
+
+sched: check a thread's stack at every context switch away from it in release builds too, and
+report an overflow through the architecture.
+
+Why: the check ran only with DEBUG_ASSERTIONS, as a DEBUGASSERT that named a file and line but
+not the thread, and a thread that ran past the bottom of its stack corrupted the memory below
+it without a word (FW89's UI thread into powerd's stack, doc/decisions.md D77 round 3). With
+STACK_COLORATION the margin check costs a few loads per switch; up_stack_overflow() (FW89's
+chip port) names the thread and stops the phone before another thread runs on the damaged
+memory.
+
+--- a/Kconfig
++++ b/Kconfig
+@@ -2651,7 +2651,7 @@
+ 
+ config STACKCHECK_MARGIN
+ 	int "Stack overflow check size (bytes)"
+-	depends on DEBUG_ASSERTIONS
++	depends on DEBUG_ASSERTIONS || STACK_COLORATION
+ 	default -1
+ 	---help---
+ 		Specifies the number of bytes at the end of the stack to check for overflow.
+--- a/include/nuttx/arch.h
++++ b/include/nuttx/arch.h
+@@ -2539,6 +2539,13 @@
+ #ifdef CONFIG_STACK_COLORATION
+ struct tcb_s;
+ size_t up_check_tcbstack(FAR struct tcb_s *tcb, size_t check_size);
++
++/* Called at a context switch away from tcb when the bottom
++ * CONFIG_STACKCHECK_MARGIN bytes of its stack lost their color; does not
++ * return.
++ */
++
++void up_stack_overflow(FAR struct tcb_s *tcb) noreturn_function;
+ #if defined(CONFIG_ARCH_INTERRUPTSTACK) && CONFIG_ARCH_INTERRUPTSTACK > 3
+ size_t up_check_intstack(int cpu, size_t check_size);
+ #endif
+--- a/sched/sched/nxsched_checkstackoverflow.c
++++ b/sched/sched/nxsched_checkstackoverflow.c
+@@ -89,6 +89,9 @@
+    * Allow some reserved margin area before reporting overflow.
+    */
+ 
+-  DEBUGASSERT(up_check_tcbstack(tcb, CONFIG_STACKCHECK_MARGIN) == 0);
++  if (up_check_tcbstack(tcb, CONFIG_STACKCHECK_MARGIN) != 0)
++    {
++      up_stack_overflow(tcb);
++    }
+ #endif
+ }

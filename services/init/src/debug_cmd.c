@@ -7,6 +7,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 #include <bus/bus.h>
 #ifdef FW89_JAVA
@@ -128,6 +129,46 @@ static int stack_all(void) {
 	return 0;
 }
 
+/* "stack overflow": a thread "stack-ovf" writes OVF_PAST bytes past the bottom of its stack and
+   sleeps; the switch away from it must stop the phone with "PANIC stack overflow: stack-ovf"
+   (NuttX patch 0008, D83). Its stack is the top of a block of its own, so what it overwrites is
+   that block's bottom. */
+#define OVF_STACK 2048
+#define OVF_BELOW 512
+#define OVF_PAST  64
+
+static void *overflow_thread(void *arg) {
+	char here;
+	uintptr_t bottom = (uintptr_t)arg;
+
+	pthread_setname_np(pthread_self(), "stack-ovf");
+	stack_touch((uintptr_t)&here - bottom + OVF_PAST);
+	usleep(100 * 1000);
+	printf("fw89: stack overflow not caught\n");
+	return NULL;
+}
+
+static int stack_overflow(void) {
+	char *block = malloc(OVF_BELOW + OVF_STACK);
+	pthread_attr_t attr;
+	pthread_t thread;
+
+	if (!block)
+		return -1;
+	pthread_attr_init(&attr);
+	pthread_attr_setstack(&attr, block + OVF_BELOW, OVF_STACK);
+	int ret = pthread_create(&thread, &attr, overflow_thread, block + OVF_BELOW);
+	pthread_attr_destroy(&attr);
+	if (ret) {
+		printf("fw89: stack overflow thread %d\n", -ret);
+		free(block);
+		return -1;
+	}
+	pthread_join(thread, NULL);
+	free(block);
+	return -1;
+}
+
 static int stack_cmd(int argc, char *argv[]) {
 	long size, used;
 	void *base;
@@ -135,6 +176,8 @@ static int stack_cmd(int argc, char *argv[]) {
 
 	if (argc == 2 && strcmp(argv[1], "all") == 0)
 		return stack_all();
+	if (argc == 2 && strcmp(argv[1], "overflow") == 0)
+		return stack_overflow();
 	if (stack_usage(&size, &used, &base)) {
 		printf("fw89: stack unknown\n");
 		return -1;

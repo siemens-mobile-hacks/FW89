@@ -40,7 +40,7 @@ CHIP_ASRCS = pmb887x_vectors.S
 # Jazelle: the probe (hal/jazelle.h) and the VM's handlers (hal/jazelle_vm.h).
 CHIP_ASRCS += jazelle_entry.S jazelle_handlers.S jazelle_call.S
 CHIP_CSRCS = pmb887x_start.c pmb887x_mmu.c pmb887x_irq.c pmb887x_timer.c pmb887x_serial.c
-CHIP_CSRCS += pmb887x_idle.c pmb887x_cache.c pmb887x_rtc.c
+CHIP_CSRCS += pmb887x_idle.c pmb887x_cache.c pmb887x_rtc.c pmb887x_stack.c
 
 HAL_CSRCS = boot.c wdt.c clock.c ebu.c hwid.c stm.c usart.c dif.c w2182.c i2c.c light.c gpio.c keypad.c
 HAL_CSRCS += dsp.c pmic_audio.c mmci.c pmic.c pmic_charger.c rtc.c adc.c w2182_chip.c w2182_seq.c
