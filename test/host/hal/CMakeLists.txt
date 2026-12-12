@@ -27,7 +27,7 @@ target_link_options(test_imgcheck PRIVATE ${FW89_HAL_SANITIZE})
 add_test(NAME hal.test_imgcheck COMMAND test_imgcheck)
 
 # hal/adc (hal/src/adc/adc.c) on fake/pmb887x.h's register file: the conversion wait.
-add_executable(test_adc test_adc.c "${FW89_ROOT}/hal/src/adc/adc.c")
+add_executable(test_adc test_adc.c fake/fake_adc.c "${FW89_ROOT}/hal/src/adc/adc.c")
 set_target_properties(test_adc PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 target_include_directories(test_adc PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/fake"
 	"${FW89_ROOT}/hal/include" "${FW89_ROOT}/third_party/bsp/lib/gen")
