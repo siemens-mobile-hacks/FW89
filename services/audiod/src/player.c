@@ -116,6 +116,8 @@ struct player {
 
 	struct event ev[EVENTS];
 	unsigned int n_ev;
+	bool delivering;
+	pthread_cond_t ev_cv; /* delivering cleared */
 	struct player_stats st;
 
 	/* MIDI (doc/audiod.md "MIDI"): the DSP synth plays the current track instead of the ring.
@@ -170,17 +172,30 @@ static void emit(struct player *p, uint16_t type, const struct audiod_msg *m, si
 	p->n_ev++;
 }
 
-/* Delivers queued events; called with the lock held, which it drops around each callback. */
-static void deliver(struct player *p) {
-	while (p->n_ev) {
+/* Delivers queued events; called with the lock held, which it drops around each callback.
+ * Several threads deliver: one callback at a time keeps the events in order, and a caller
+ * returns only once its own events have been delivered. Returns whether it dropped the lock. */
+static bool deliver(struct player *p) {
+	bool dropped = false;
+
+	while (p->n_ev || p->delivering) {
+		dropped = true;
+		if (p->delivering) {
+			pthread_cond_wait(&p->ev_cv, &p->mu);
+			continue;
+		}
 		struct event e = p->ev[0];
 
 		memmove(&p->ev[0], &p->ev[1], (p->n_ev - 1) * sizeof(p->ev[0]));
 		p->n_ev--;
+		p->delivering = true;
 		pthread_mutex_unlock(&p->mu);
 		p->cfg.event(p->cfg.event_arg, e.type, &e.m, e.len);
 		pthread_mutex_lock(&p->mu);
+		p->delivering = false;
+		pthread_cond_broadcast(&p->ev_cv);
 	}
+	return dropped;
 }
 
 static void emit_error(struct player *p, int err, unsigned int where, uint32_t track) {
@@ -553,13 +568,15 @@ static void *decode_main(void *arg) {
 
 /* --- Output thread --------------------------------------------------------------------------- */
 
-static void out_stop(struct player *p) {
+/* Returns whether it dropped the lock. */
+static bool out_stop(struct player *p) {
 	if (!p->running)
-		return;
+		return false;
 	pthread_mutex_unlock(&p->mu);
 	p->cfg.out->stop(p->cfg.out_ctx);
 	pthread_mutex_lock(&p->mu);
 	p->running = false;
+	return true;
 }
 
 static int out_start(struct player *p, unsigned int rate) {
@@ -672,10 +689,13 @@ static void *output_main(void *arg) {
 			p->midi_restart = false;
 			continue;
 		}
+		/* A request made while out_stop() or deliver() had the lock dropped has already
+		 * signalled out_cv: look again instead of waiting for the next one. */
 		if (p->midi && p->bank_state != BANK_READY) {
-			out_stop(p);
-			deliver(p);
-			if (!p->quit)
+			bool dropped = out_stop(p);
+
+			dropped |= deliver(p);
+			if (!dropped && !p->quit)
 				pthread_cond_wait(&p->out_cv, &p->mu);
 			continue;
 		}
@@ -702,10 +722,11 @@ static void *output_main(void *arg) {
 			play = false;
 		}
 		if (!play && !beep) {
-			out_stop(p);
+			bool dropped = out_stop(p);
+
 			pthread_cond_broadcast(&p->busy_cv);
-			deliver(p);
-			if (!p->quit && p->beep_req < 0)
+			dropped |= deliver(p);
+			if (!dropped && !p->quit && p->beep_req < 0)
 				pthread_cond_wait(&p->out_cv, &p->mu);
 			continue;
 		}
@@ -842,6 +863,7 @@ int player_create(const struct player_config *cfg, struct player **out) {
 	pthread_cond_init(&p->dec_cv, NULL);
 	pthread_cond_init(&p->out_cv, NULL);
 	pthread_cond_init(&p->busy_cv, NULL);
+	pthread_cond_init(&p->ev_cv, NULL);
 	p->cache = acache_create(cfg->cache_block ? cfg->cache_block : 8192,
 	        cfg->cache_blocks ? cfg->cache_blocks : 32, cfg->priorities ? AUDIOD_PRIO_READER : 0);
 	if (!p->cache)
@@ -890,6 +912,7 @@ void player_destroy(struct player *p) {
 	pthread_cond_destroy(&p->dec_cv);
 	pthread_cond_destroy(&p->out_cv);
 	pthread_cond_destroy(&p->busy_cv);
+	pthread_cond_destroy(&p->ev_cv);
 	free(p->ring);
 	free(p->pcm);
 	free(p->rsout);
