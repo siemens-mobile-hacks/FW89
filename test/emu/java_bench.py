@@ -11,14 +11,16 @@ hash of the scene drawn with every primitive is SCENE (the JDK's result for the 
 with test/host/java's natives) and the PNG decoder's checks pass. With --jar: runs that jar (for example the
 owner's JBenchmark, which is never committed) and takes a screenshot every 10 s of wall time
 up to --shot-after seconds into build/run/<name>/ (bench-NNN.png): a benchmark that shows its
-results on the screen is read from the last one.
+results on the screen is read from the last one; one that prints "Bench: total" (the format of
+bench.jar) ends there.
 
 --timing: "default" (the emulator counts ARM9E cycles at the CPU's clock), "memory" (adds the
 emulator's memory cost model, PMB887X_MEMORY_TIMING=1: the closer to the phone) or "icount"
 (one instruction every 8 ns). Compare builds in the same mode; none is the phone's speed.
 
 --profile N: while the benchmark runs, samples the CPU's PC N times through the QEMU monitor
-and prints the hottest symbols of the image's ELF (and the interpreter's bytecode templates).
+(every 5 ms of wall time, until --profile-until matches the console) and prints the hottest
+symbols of the image's ELF (and the interpreter's bytecode templates).
 Exit 77 when the fullflash is not set.
 """
 
@@ -28,6 +30,7 @@ import collections
 import os
 import re
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -52,6 +55,33 @@ def symbols(elf):
     return addrs, names
 
 
+class Monitor:
+    """One connection to the QEMU monitor for the whole run: a process per sample (emu.py mon)
+    takes a sample every few hundred milliseconds, this one every few."""
+
+    def __init__(self, path):
+        self.s = socket.socket(socket.AF_UNIX)
+        self.s.settimeout(10)
+        self.s.connect(str(path))
+        self.read()
+
+    def read(self):
+        buf = b''
+        while not buf.endswith(b'(qemu) '):
+            chunk = self.s.recv(65536)
+            if not chunk:
+                break
+            buf += chunk
+        return buf.decode(errors='replace')
+
+    def command(self, line):
+        self.s.sendall((line + '\n').encode())
+        return self.read()
+
+    def close(self):
+        self.s.close()
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument('--board', required=True, choices=('el71', 's75', 's68'))
@@ -61,6 +91,8 @@ def main():
     p.add_argument('--jar', type=Path)
     p.add_argument('--shot-after', type=int, default=240)
     p.add_argument('--profile', type=int, default=0, metavar='N')
+    p.add_argument('--profile-until', metavar='REGEX',
+                   help='stop sampling when the console matches (e.g. "Bench: strings")')
     a = p.parse_args()
     board = a.board
     name = a.name or f'java-bench-{board}'
@@ -101,6 +133,7 @@ def main():
     run([PY, 'tools/emu/emu.py', 'start', name, '--device', f'siemens-{board}', '--flash',
          flash_bin, '--serial'] + extra, env=env)
     samples = collections.Counter()
+    mon = None
     try:
         def serial(*args):
             return run([PY, 'tools/emu/emu.py', 'serial', name] + list(args)).returncode == 0
@@ -116,14 +149,16 @@ def main():
         n = 0
         while time.time() < deadline:
             text = ANSI.sub('', log.read_bytes()[start:].decode('utf-8', 'replace'))
-            if not a.jar and ('Bench: total' in text or 'Bench: failed' in text):
+            if 'Bench: total' in text or 'Bench: failed' in text:
                 break
-            if a.profile and len(samples) < a.profile * 10 and sum(samples.values()) < a.profile:
-                out = subprocess.run([PY, 'tools/emu/emu.py', 'mon', name, 'info registers'],
-                                     cwd=ROOT, capture_output=True, text=True).stdout
-                m = re.search(r'R15=([0-9a-f]{8})', out)
+            if a.profile and sum(samples.values()) < a.profile and \
+                    not (a.profile_until and re.search(a.profile_until, text)):
+                if mon is None:
+                    mon = Monitor(ROOT / 'build/run' / name / 'mon.sock')
+                m = re.search(r'R15=([0-9a-f]{8})', mon.command('info registers'))
                 if m:
                     samples[int(m.group(1), 16)] += 1
+                time.sleep(0.005)
                 continue
             if a.jar and time.time() >= shot_at:
                 run([PY, 'tools/emu/emu.py', 'shot', name, ROOT / 'build/run' / name /
@@ -136,6 +171,8 @@ def main():
             if 'Bench:' in line or 'javad:' in line or 'Exception' in line:
                 print(line.strip())
     finally:
+        if mon is not None:
+            mon.close()
         run([PY, 'tools/emu/emu.py', 'stop', name])
     if samples:
         elf = ROOT / f'build/{board}-debug/fw89-{board}.elf'
@@ -146,6 +183,16 @@ def main():
             by[names[i] if i >= 0 else hex(pc)] += c
         total = sum(samples.values())
         print(f'profile: {total} samples')
+        groups = collections.Counter()
+        for sym, c in by.items():
+            if re.match(r'(bc_impl_|interpreter_|shared_|L\d+$)', sym):
+                groups['interpreter (generated)'] += c
+            elif sym.startswith('JVM') or sym.startswith('_Z'):
+                groups['VM runtime (C++)'] += c
+            else:
+                groups['other'] += c
+        for g, c in groups.most_common():
+            print(f'profile: {100 * c / total:5.1f}% [{g}]')
         for sym, c in by.most_common(40):
             print(f'profile: {100 * c / total:5.1f}% {sym}')
     if a.jar:
