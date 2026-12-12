@@ -705,9 +705,12 @@ def check_full(name, serial, failures):
               f'{start and start[1]} -> {end and end[1]}', flush=True)
         if start and end and end[0] != start[0]:
             failures.append(f'full: {end[0] - start[0]} KiB stay used after the files were removed')
-    # Past what /data has free, also on a volume left as the phone has it (the S68's).
+    # Past what /data takes, also on a volume left as the phone has it (the S68's). df is the
+    # stock firmware's free space (sieffs F13), less its reserve, into which sieffs still writes:
+    # about 1.2 MiB on the S75's FFS_0. So the size is also past what the files above filled.
     avail = df_data(name, serial, failures)
-    big = max(BIG_FILE, ((avail[1] if avail else 0) + 1024) * 1024)
+    filled = int(done[2]) // 1024 if done else 0
+    big = max(BIG_FILE, (max(avail[1] if avail else 0, filled) + 1024) * 1024)
     check_big(name, serial, big, failures)
     check_push(name, serial, big, failures)
     expect(name, 'fw89 heap', r'fw89: heap [^\r\n]*\r?\n', failures)
@@ -782,7 +785,7 @@ def check_push(name, serial, size, failures):
 
 
 def check_big(name, serial, size, failures):
-    """A file larger than /data has free, refused part-way, then removed: /data's used space is
+    """A file larger than /data takes, refused part-way, then removed: /data's used space is
     where it was."""
     start = df_data(name, serial, failures)
     mark = len(serial.read_text(errors='replace'))
