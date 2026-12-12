@@ -168,6 +168,8 @@ public class BenchMIDlet extends MIDlet implements Runnable {
 			sink += load("/tile.png").getWidth();
 		report("png", t);
 
+		System.out.println(scene(tile, ring, rgbImage, rgb));
+
 		screen.off = off;
 		t = System.currentTimeMillis();
 		for (int i = 0; i < 50; i++) {
@@ -180,6 +182,58 @@ public class BenchMIDlet extends MIDlet implements Runnable {
 		StringBuffer line = new StringBuffer("Bench: total ");
 		line.append(total).append(" ms");
 		System.out.println(line.toString());
+	}
+
+	/* Every drawing primitive once, with a clip and a translation, into a fixed image: the hash
+	   of its pixels must not change when the drawing code does ("Bench: scene HASH"). */
+	private static String scene(Image tile, Image ring, Image rgbImage, int[] rgb) {
+		Image img = Image.createImage(120, 100);
+		Graphics g = img.getGraphics();
+		g.setColor(0x336699);
+		g.fillRect(-5, -5, 200, 200);
+		g.translate(3, 2);
+		g.setClip(2, 1, 110, 92);
+		g.drawImage(tile, -20, -10, Graphics.TOP | Graphics.LEFT);
+		g.drawImage(tile, 100, 90, Graphics.BOTTOM | Graphics.RIGHT);
+		for (int t = 0; t < 8; t++)
+			g.drawRegion(tile, 3 + t, 5, 21, 13, t, 10 + t * 12, 60 - t * 3,
+			        Graphics.TOP | Graphics.LEFT);
+		g.drawImage(ring, 40, 40, Graphics.VCENTER | Graphics.HCENTER);
+		g.drawImage(ring, 105, -6, Graphics.TOP | Graphics.LEFT);
+		for (int t = 0; t < 8; t++)
+			g.drawRegion(ring, 1, 2, 13, 11, t, 4 + t * 13, 80, Graphics.TOP | Graphics.LEFT);
+		g.drawImage(rgbImage, 70, 20, Graphics.TOP | Graphics.LEFT);
+		g.drawRGB(rgb, 3, 32, 50, 50, 20, 10, true);
+		g.drawRGB(rgb, 0, 32, -4, 70, 25, 12, false);
+		g.setColor(0xff00ff);
+		g.drawLine(0, 0, 119, 99);
+		g.drawLine(119, 3, -10, 40);
+		g.drawLine(30, 90, 30, -5);
+		g.setStrokeStyle(Graphics.DOTTED);
+		g.drawLine(5, 70, 115, 72);
+		g.drawRect(8, 8, 30, 20);
+		g.setStrokeStyle(Graphics.SOLID);
+		g.setColor(0x10e020);
+		g.fillTriangle(60, 5, 110, 30, 75, 95);
+		g.fillTriangle(-10, 50, 20, 20, 0, 99);
+		g.setColor(0xe0e020);
+		g.fillArc(20, 20, 40, 30, 30, 200);
+		g.drawArc(60, 50, 33, 25, -45, 270);
+		g.fillRoundRect(70, 70, 40, 20, 10, 8);
+		g.drawRoundRect(5, 30, 30, 25, 12, 12);
+		g.setGrayScale(200);
+		g.drawString("Scene 42", 2, 2, Graphics.TOP | Graphics.LEFT);
+		g.setFont(Font.getFont(Font.FACE_SYSTEM, Font.STYLE_BOLD | Font.STYLE_ITALIC, Font.SIZE_LARGE));
+		g.setColor(0x802010);
+		g.drawString("Bold", 110, 90, Graphics.BOTTOM | Graphics.RIGHT);
+		g.setFont(Font.getFont(Font.FACE_SYSTEM, Font.STYLE_UNDERLINED, Font.SIZE_SMALL));
+		g.drawString("under", 60, 50, Graphics.BASELINE | Graphics.HCENTER);
+		int[] out = new int[120 * 100];
+		img.getRGB(out, 0, 120, 0, 0, 120, 100);
+		int h = 0x811c9dc5;
+		for (int i = 0; i < out.length; i++)
+			h = (h ^ out[i]) * 0x01000193;
+		return new StringBuffer("Bench: scene ").append(Integer.toHexString(h)).toString();
 	}
 
 	private Image load(String name) throws Exception {

@@ -2,6 +2,6 @@ MIDlet-Name: FW89 Bench
 MIDlet-Version: 1.0
 MIDlet-Vendor: FW89
 MIDlet-Jar-URL: bench.jar
-MIDlet-Jar-Size: 18505
+MIDlet-Jar-Size: 19384
 MIDlet-1: FW89 Bench, , BenchMIDlet
 

@@ -231,6 +231,12 @@ void midp_wait(long ms) {
 	struct timespec abs;
 	long long deadline = 0;
 
+	/* A thread is ready (JVM_TimeSlice() returned 0): a timed wait would sleep to the next
+	   system tick, up to 10 ms, because NuttX arms its watchdog even for a time already past. */
+	if (ms == 0) {
+		sem_trywait(&ev_sem);
+		return;
+	}
 	if (ms >= 0) {
 		deadline = now_ms() + ms;
 		clock_gettime(CLOCK_REALTIME, &abs);
