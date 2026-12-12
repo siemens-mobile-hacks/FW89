@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-foreach(test test_screen test_audio test_audio_scripts test_route_script test_check_includes
+foreach(test test_screen test_audio test_audio_scripts test_fw_scan test_route_script test_check_includes
 		test_haltest test_gsmnet test_ramboot test_licenses)
 	add_test(NAME tools.${test}
 		COMMAND "${FW89_PYTHON}" -B -m unittest -v ${test}

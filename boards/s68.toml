@@ -112,7 +112,7 @@ mask = 0x0801
 personality = "s75-0801"
 stream = 0xA0DBD9C4
 stream_sha256 = [
-	"c7e5cd6a4ca0e5fb52810a3c783b8c28d1898150ee5a866522dfe5ac3a49977b", # S68v52 (= S75v40)
+	"c7e5cd6a4ca0e5fb52810a3c783b8c28d1898150ee5a866522dfe5ac3a49977b", # S68v52 (= S75v40; also v38, v47)
 	"bd3e715df4b83be1cfec81770f37e098080169ded1af725e809c86c279ce7ef4", # S68v31 (dsp-boot.md fact 25)
 ]
 
@@ -121,10 +121,11 @@ stream_sha256 = [
 [audio]
 script = 0xA03BD822
 script_sha256 = [
-	"1119f9c1e9636880f30c67ea264bc58a070d2636c6becc9fdda6b2d72c0ac368", # S68v52
+	"1119f9c1e9636880f30c67ea264bc58a070d2636c6becc9fdda6b2d72c0ac368", # S68v52 (also v47)
 	"9f98e35657ccf1b0ad3bd582ccb7adfb6a536c7c2de687d453b5ac14089de751", # S68v31 (at A03BC952)
+	"e4e273bbb15e95d1e90cb6675cf5901472e191eb220d0c75a317372b94ca9c5c", # S68v38 (at A03BE772)
 ]
-script_words = [0x3A13, 0x3899]
+script_words = [0x3A13, 0x3899, 0x38CB]
 
 [panel]
 driver = "l2f50333t"       # the bsp's LCD0, 132x176, mounted rotated by 180 degrees

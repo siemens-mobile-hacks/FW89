@@ -117,7 +117,9 @@ mask = 0x0801
 personality = "s75-0801"   # the command sequence in doc/hw/dsp-audio-s75.md
 stream = 0xA0CBF584
 stream_sha256 = [
-	"c7e5cd6a4ca0e5fb52810a3c783b8c28d1898150ee5a866522dfe5ac3a49977b", # S75v40
+	"c7e5cd6a4ca0e5fb52810a3c783b8c28d1898150ee5a866522dfe5ac3a49977b", # S75v40 (also v42, v47, v52)
+	"0b460f72a0ce41ce4d82da7edf010d728e911c1936ca4a911342f90ab27d37f9", # S75v35 (at A0CBCB30)
+	"bd3e715df4b83be1cfec81770f37e098080169ded1af725e809c86c279ce7ef4", # S75v31, v32 (= S68v31's)
 ]
 
 # The stock audio-routing script (doc/hw/audio-scripts.md facts 1-3, D85), copied into the stock
@@ -126,9 +128,11 @@ stream_sha256 = [
 script = 0xA03F95E2
 script_sha256 = [
 	"49a3234647f6d9ee6db009bfafa90861a740349541dcfaa963f3094659c2833c", # S75v40
-	"7dc9f2a9b21b99f6d0137670f4b6a85fecca27eb32645566347b864c6acd13ca", # S75v47 (at A03F8CF2)
+	"7dc9f2a9b21b99f6d0137670f4b6a85fecca27eb32645566347b864c6acd13ca", # S75v47 (at A03F8CF2; also v42, v52)
+	"b29f74266eb18e425ee104bac3dc6b823ae8c59e23d32a20a6cab30956f79562", # S75v35 (at A03F9116)
+	"d59399eab2e9efa321827072bdd2cc0789575520182b8139c81eeb3cc52d7fbb", # S75v31, v32 (at A03F8522, A03F8DA2)
 ]
-script_words = [0x3B27, 0x3B90]
+script_words = [0x3B27, 0x3B90, 0x3B57, 0x3B0F]
 
 [panel]
 driver = "ssd1286"         # the bsp's LCD0

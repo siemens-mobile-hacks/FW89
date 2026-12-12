@@ -33,6 +33,18 @@ c31519851e11a1c3b6293b9317bc818127be82766147fe57eb0e0f767eba538e EL71v45 audio s
 7dc9f2a9b21b99f6d0137670f4b6a85fecca27eb32645566347b864c6acd13ca S75v47 audio script (A03F8CF2, 0x3B90 words)
 1119f9c1e9636880f30c67ea264bc58a070d2636c6becc9fdda6b2d72c0ac368 S68v52 audio script (A03BD822, 0x3A13 words)
 9f98e35657ccf1b0ad3bd582ccb7adfb6a536c7c2de687d453b5ac14089de751 S68v31 audio script (A03BC952, 0x3899 words)
+e777eaa6f41a89297e1570c769d986a92febaeb6d370c5b8435b6cb63dabf06f EL71v31 audio script (A080B5AE, 0x37F1 words)
+98573ed4ff10b841e6e6b9ef53518b4e5e7ebdcb11cdcc00a4ea6477872fdea9 EL71v22 audio script (A08036BE, 0x37F1 words)
+32112aaddb083ad0b5d60ad8604bbbe0e48e6eb9025d73ed79e64db80abaef4f EL71v12 audio script (A080135A, 0x37DA words)
+b29f74266eb18e425ee104bac3dc6b823ae8c59e23d32a20a6cab30956f79562 S75v35 audio script (A03F9116, 0x3B57 words)
+d59399eab2e9efa321827072bdd2cc0789575520182b8139c81eeb3cc52d7fbb S75v31 audio script (A03F8522, 0x3B0F words; v32 the same)
+e4e273bbb15e95d1e90cb6675cf5901472e191eb220d0c75a317372b94ca9c5c S68v38 audio script (A03BE772, 0x38CB words)
+
+# Mask 0801 startup streams of other versions (doc/hw/firmware-versions.md), the records as stored.
+0b460f72a0ce41ce4d82da7edf010d728e911c1936ca4a911342f90ab27d37f9 S75v35 mask 0801 stream (A0CBCB30)
+ad79422004e07948628ad48389690f4197e0c2426b203936cdbb9866f752a1b4 EL71v12 mask 0801 stream (A0C6EF1C; not accepted)
+930f50c46ffcd92d4fbaf3ca68a5a8a7eaf6d0b73077e9602db6a13772f3b406 S75v24 mask 0801 stream (A0CC4968; not accepted)
+d4a860517326184bfbd6ef14a62149a2b8a3f5b56e7820c29ae27ac60b97075f S75v24 audio script (A03F67DE, 0x3AC4 words; not accepted)
 
 # Not vendor data: the lint self-test sample test/lint/blob-hash/dsp/stream.dat.
 dc25cc2bd5cfa2534da7905a2db5fa8bf57c7b99f3325ccd74af8d9b54d10da9 lint self-test sample

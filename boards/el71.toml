@@ -121,7 +121,7 @@ mask = 0x0801
 personality = "el71-0801"  # the DCONF/DSET sequence (architecture section 6, S0.2)
 stream = 0xA0C83C18
 stream_sha256 = [
-	"e8c1e3dd24bc5814349e15d35405751c5e9f6bfe6b5ae7b935859e7fcb50dc7b", # EL71v45
+	"e8c1e3dd24bc5814349e15d35405751c5e9f6bfe6b5ae7b935859e7fcb50dc7b", # EL71v45 (also v22, v31, v41)
 ]
 
 # The stock audio-routing script (doc/hw/audio-scripts.md facts 1-3, D85), copied into the stock
@@ -129,9 +129,12 @@ stream_sha256 = [
 [audio]
 script = 0xA081112E
 script_sha256 = [
-	"c31519851e11a1c3b6293b9317bc818127be82766147fe57eb0e0f767eba538e", # EL71v45
+	"c31519851e11a1c3b6293b9317bc818127be82766147fe57eb0e0f767eba538e", # EL71v45 (also v41)
+	"e777eaa6f41a89297e1570c769d986a92febaeb6d370c5b8435b6cb63dabf06f", # EL71v31 (at A080B5AE)
+	"98573ed4ff10b841e6e6b9ef53518b4e5e7ebdcb11cdcc00a4ea6477872fdea9", # EL71v22 (at A08036BE)
+	"32112aaddb083ad0b5d60ad8604bbbe0e48e6eb9025d73ed79e64db80abaef4f", # EL71v12 (at A080135A)
 ]
-script_words = [0x3836]
+script_words = [0x3836, 0x37F1, 0x37F1, 0x37DA]
 
 [panel]
 driver = "jbt6k71"         # the bsp's LCD0; 240x320, mounted rotated by 180 degrees
