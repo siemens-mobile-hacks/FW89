@@ -194,7 +194,7 @@ shows UTC+2, the S75v40 flash UTC+3. QEMU's `-rtc` option works for a fixed cloc
 ## ESN
 
 - **Stock flashes:** neither `EL71v45.bin` nor `S75v40lg1.bin` has a sidecar. The first start
-  lets the emulator search; it took under a second for both (`Recovered ESN 16DC75A9 … in 0 s`,
+  lets the emulator search; it took under a second for both (`Recovered ESN <ESN> … in 0 s`,
   S75 `12345678`). The driver keeps the sidecar in `build/cache/esn/<sha256>.esn` and passes its
   ESN and IMEI on later starts.
 - **Flashes whose firmware slot was replaced: the search does not run.** The emulator identifies
@@ -204,7 +204,7 @@ shows UTC+2, the S75v40 flash UTC+3. QEMU's `-rtc` option works for a fixed cloc
   default ESN 12345678 / IMEI 490154203237518. A sidecar next to such a flash is ignored, because
   the cache is consulted only after identification.
 - **What the OTP matters for:** the same blanked copy boots to idle when the right ESN/IMEI are
-  given (`--siemens-esn 16DC75A9 --siemens-imei 358941005120442`). The intact EL71v45 with the
+  given (`--siemens-esn <ESN> --siemens-imei <IMEI>`). The intact EL71v45 with the
   default ESN stays black, with the CPU in firmware code (PC A04D1ECC–A04D1ED4 after 15 s): the
   bootcore starts the firmware regardless, and the *stock firmware* stops on the mismatch. So an
   FW89 flash boots without any ESN, unless FW89 reads OTP data; T1.3 will see the first one.
