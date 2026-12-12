@@ -5,7 +5,9 @@ and a 128 MiB FAT32 card with test/ui/pictures (make.py) in Pictures/, in Other/
 "photo" (no extension: Files knows it by its first bytes), and in Camera/ photos as phones take
 them (CAMERA, made with test/host/media/test_pictures.py's helpers): a Siemens camera's 1.3 MP
 layout, one turned by its Exif orientation, a 12 MP baseline, a 1.9 MP progressive and a 12 MP
-progressive that only its Exif thumbnail can show.
+progressive that only its Exif thumbnail can show; in Web/ GIFs as pages have them (WEB): a
+2000 x 2000 interlaced still and a 240 x 320 animation with a palette per frame, transparency
+and disposal to the background.
 
 test/emu/pictures.walk runs against test/emu/<board>/goldens/pictures-*.png. Its "@settled [S]"
 lines wait until the viewer's decode has ended ("fw89 pictures state" without "busy"; S seconds,
@@ -59,6 +61,25 @@ def camera(top):
              exif=exif(1, thumb.getvalue()))
 
 
+def web(top):
+    """Web/: large GIFs, which once took memory by the file's size and frame count."""
+    from PIL import Image, ImageDraw
+    from test_pictures import smooth
+    d = top / 'Web'
+    d.mkdir()
+    smooth(2000, 2000).quantize(256).save(d / 'a-interlaced.gif', interlace=True)
+    frames = []
+    for i in range(30):
+        im = Image.new('P', (240, 320), 0)
+        im.putpalette([0, 0, 0] + [(i * 8 + k * 3) % 256 for k in range(765)])
+        draw = ImageDraw.Draw(im)
+        draw.ellipse((20 + i * 4, 40 + i * 6, 120 + i * 4, 140 + i * 6), fill=1 + i)
+        draw.rectangle((0, 300 - i * 5, 239, 319), fill=200)
+        frames.append(im)
+    frames[0].save(d / 'b-anim.gif', save_all=True, append_images=frames[1:], duration=100,
+                   loop=0, transparency=0, disposal=2)
+
+
 def make_card(out):
     size = CARD_MIB << 20
     with open(out, 'wb') as f:
@@ -73,6 +94,7 @@ def make_card(out):
         (top / 'Pictures').mkdir()
         (top / 'Other').mkdir()
         camera(top)
+        web(top)
         for p in sorted(PICTURES.iterdir()):
             if p.suffix != '.py':
                 shutil.copyfile(p, top / 'Pictures' / p.name)
@@ -81,7 +103,7 @@ def make_card(out):
             os.utime(p, (files_test.DATE, files_test.DATE))
         files_test.mtools(['mcopy', '-s', '-m', '-i', gen.part_spec(out),
                            str(top / 'Pictures'), str(top / 'Other'), str(top / 'Camera'),
-                           '::'])
+                           str(top / 'Web'), '::'])
 
 
 class Run(files_test.Run):

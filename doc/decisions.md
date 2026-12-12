@@ -2208,6 +2208,45 @@ TJpgDec, the owner chose the decoder every other JPEG reader is measured against
   1.2 s / 56 KB on the S75 (the generated file with its layout, smoother: 680 and 360 ms); 12 MP baseline 15.9 s / 125 KB and 6.8 s / 59 KB; 1600x1200 progressive
   2.2 s / 5.9 MB and 1.5 s / 5.8 MB; 12 MP progressive (its preview) 110 ms and 100 ms.
 
+*Amended 2026-12-11 (owner, round 2): GIFs, speed and zoom.* "GIF files on EL71 RAM boot all
+show not enough memory", "it takes 4 seconds to load images from phone camera", "the center key
+in image viewer [should] zoom in, or zoom out if already zoomed in" and "zooming in reopens
+again".
+
+- **GIF is FW89's own decoder** (`gif.c`, MIT) in place of stb_image's, which took 12 bytes a
+  pixel and the whole file (16 MB for a 2000x2000 still). A still streams its rows into the
+  scaler (an interlaced one in bands of 1 MB, the file read once a band), an animation keeps one
+  RGB565 canvas of its size (animations past 4 MP: "Picture too large"); memory follows the
+  picture, never the file or its frames. stb stays for BMP, TGA and PNM.
+- **The reserve is not one block:** `pic_room` (and libjpeg-turbo's hooks) want the decode's
+  estimate in one free block and 1.5 MiB more free anywhere (NuttX's `mallinfo`). Before, the
+  estimate plus 1.5 MiB had to be one block, which a heap cut into pieces lacks: the likeliest
+  cause of the RAM boot's "Not enough memory", which the emulator's RAM boot did not reproduce.
+- **Nothing slow on the UI thread:** the probe and the folder's listing moved to threads;
+  decodes run at priority 95, below the UI and powerd (100); the progress dialog shows only when
+  nothing is on screen and redraws at most every 250 ms. Before, a decode in memory-timing mode
+  starved powerd until the watchdog switched the EL71 and the S75 off (the owner's photo).
+- **Faster decoding:** JPEG at the smallest M/8 scale with the fast integer IDCT and plain
+  upsampling; the viewer takes that scale's RGB565 straight from libjpeg-turbo
+  (`PIC_OPEN_NATIVE`, SDK 0.30) and shows a camera photo's Exif thumbnail at once
+  (`PIC_OPEN_PREVIEW`). The pictures before and after are decoded while idle and up to 640 KB of
+  fitted copies kept: stepping and coming back show them at once.
+- **Zoom never reopens:** Centre goes from Fit to 1:1 (2:1 for a picture that fits) and back;
+  `#`/`*` step through Fit, its doublings, 1:1 and 2:1; full screen moved to `9` (and Options).
+  A zoom draws the fitted copy enlarged at once, then a sharper copy decoded behind it (no
+  dialog) replaces it: the whole picture when it is at most four screens, else a window of 1.5
+  screens around the view (`crop`, SDK 0.30: JPEG skips the columns and rows outside it), decoded
+  again when a pan leaves it. For a 12 MP photo, 1:1 shows its own pixels.
+- **Measured** in the emulator in memory-timing mode (`PMB887X_MEMORY_TIMING=1`, `fw89 pictures
+  state`): the owner's 1280x1024 photo (no Exif thumbnail) 1.21 s on the EL71 and 0.83 s on the
+  S75, where the old viewer switched both phones off; Centre 1:1 at once (drawn in 100 ms and
+  30 ms), sharp after 0.47 s and 0.32 s, back to Fit at once; a step to a kept neighbour at once.
+  12 MP baseline: its thumbnail at 0.16 s and 0.23 s, the whole picture at 4.05 s and 4.14 s,
+  1:1 sharp after 1.57 s and 1.34 s.
+- **Flash:** release images EL71 7,673,092 to 7,690,516 bytes (+17.0 KB, the magnifier icons'
+  five sizes among it), S75 6,179,472 to 6,190,640 (+10.9 KB), S68 6,164,056 to 6,175,224
+  (+10.9 KB). Static RAM unchanged.
+
 ## D77. Video: FFmpeg whole, the sound through audiod
 
 *Owner, 2026-12-11: "A: FFmpeg whole"*, after the survey

@@ -185,12 +185,20 @@ that fits a box (the aspect kept, never enlarged), `pic_next` an animation's nex
 `fw89/picture.h` is the same calls; the Pictures viewer (`apps/pictures`) and the wallpaper use
 them. They run on the caller's thread; a progress callback (0-1000) can cancel.
 
+Options (SDK 0.30): `crop` decodes only a rectangle of the picture (in its own pixels, before an
+Exif turn) into the box, for a zoomed view's window; every decoder takes it (the scaler drops
+the rows and columns outside it; JPEG doesn't decode them, with `jpeg_crop_scanline` and
+`jpeg_skip_scanlines`, though rows above it are still read). `PIC_OPEN_PREVIEW` decodes only a
+JPEG's Exif thumbnail (-ENOENT without one), a camera photo's first look. `PIC_OPEN_NATIVE` gives
+a JPEG at libjpeg-turbo's own M/8 scale, written as RGB565 by it, with no second scaling: up to
+about twice the box a side.
+
 | Format | Decoder | Licence | Code (EL71, linked) | Kinds |
 |---|---|---|---|---|
-| JPEG | libjpeg-turbo 3.2.1, its decoder (D76's amendment) | IJG | ARM code, the image +87 KB net (TJpgDec and stb's JPEG gone) | baseline, extended and progressive, Huffman and arithmetic coded, any sampling, restart markers, greyscale, YCbCr, RGB, CMYK and Adobe's inverted CMYK; scaled to the smallest M/8 (1/8-8/8) that covers the box while decoding; Exif orientation. Not 12-bit, lossless or hierarchical JPEG |
-| GIF, BMP, TGA, PNM | stb_image 2.34 | MIT or public domain | 18.9 KB less its JPEG | whole |
+| JPEG | libjpeg-turbo 3.2.1, its decoder (D76's amendment) | IJG | ARM code, the image +87 KB net (TJpgDec and stb's JPEG gone) | baseline, extended and progressive, Huffman and arithmetic coded, any sampling, restart markers, greyscale, YCbCr, RGB, CMYK and Adobe's inverted CMYK; scaled to the smallest M/8 (1/8-8/8) that covers the box while decoding, with the fast integer IDCT and plain (not "fancy") upsampling, which the box filter after it averages away; Exif orientation. Not 12-bit, lossless or hierarchical JPEG |
+| BMP, TGA, PNM | stb_image 2.34 | MIT or public domain | 8.2 KB (its BMP, TGA and PNM) | whole |
 | PNG | FW89's own on miniz 3.1.2's tinfl | MIT | 3.0 KB + 4.2 KB | every colour type and depth, tRNS, rows streamed; Adam7 whole |
-| GIF | stb_image | | (above) | frames, transparency, disposal; animated |
+| GIF | FW89's own (`gif.c`, D76 amended 2026-12-11) | MIT | 3.6 KB (stb's GIF gone) | frames, transparency, disposal 1-3, local palettes, interlacing; a still's rows streamed (an interlaced one in bands of 1 MB, the file read once a band); an animation on one RGB565 canvas of its size (4 MP at most) |
 | WebP | SimpleWebP | BSD-3-Clause | 25.8 KB | lossy (via its YUV planes), lossless, alpha; not animated |
 | BMP, TGA, PNM (P5, P6) | stb_image | | (above) | whole |
 | WBMP, ICO and CUR | FW89's own | MIT | 0.4 KB | an ICO's largest entry, PNG or BMP |
@@ -200,10 +208,13 @@ With the probe (3.7 KB), the scaler and memory checks (2.2 KB), the SDK wrapper 
 4,029,052, S68 3,942,844 to 4,015,108. Static RAM: +8 to +24 bytes.
 
 **Limits, before anything is allocated:** a side over 16384, over 64 MP for the streaming
-decoders (baseline JPEG, PNG, WBMP) or over 4 MP for those that hold the whole picture: -EFBIG,
-"Picture too large". Each decoder then estimates its peak and `pic_room` must be able to
-allocate it plus 1.5 MiB: else -ENOMEM, "Not enough memory". A file that ends early or is
-damaged: -EBADMSG.
+decoders (baseline JPEG, PNG, WBMP, a still GIF) or over 4 MP for those that hold the whole
+picture (an animated GIF too): -EFBIG, "Picture too large". Each decoder then estimates its peak
+and `pic_room` wants it in one free block and 1.5 MiB more free besides, anywhere (on the phone
+from `mallinfo`: `mxordblk` and `fordblks`; libjpeg-turbo's hooks the same): else -ENOMEM, "Not
+enough memory". Until 2026-12-11 the estimate and the 1.5 MiB had to be one block, which a heap
+cut into pieces (the EL71's RAM boot) rarely has. A file that ends early or is damaged:
+-EBADMSG.
 
 **JPEG** goes through libjpeg-turbo's memory manager, which FW89's hooks
 (`third_party/libjpeg-turbo/fw89`) hold to `PIC_JPEG_HEAP` (16 MiB) a decode: a baseline photo
@@ -228,12 +239,16 @@ them shown, the rest grey. `pic.mem_peak` is the decode's peak heap; the viewer'
 | PNG RGBA 2000x2000 | 174 KB | 2.1 MB |
 | WebP lossy 2000x1500 | 7.3 MB | 8.7 MB |
 | WebP lossless 1000x1000 | 4.6 MB | 6.4 MB |
-| GIF 240x320, 10 frames | 703 KB | 771 KB |
+| GIF 240x320, 10 frames | 266 KB | 335 KB |
+| GIF 2000x2000, interlaced | 1.2 MB | 3.2 MB |
 | BMP 1600x1200 | 5.6 MB | 7.0 MB |
 | TGA 1000x1000 | 3.0 MB | 4.8 MB |
 
 The streaming decoders need little beyond the copy; the whole ones need the picture (stb: 3-4
-bytes a pixel; progressive JPEG: its coefficients; lossy WebP: 1.5 bytes a pixel of planes). On
+bytes a pixel; progressive JPEG: its coefficients; lossy WebP: 1.5 bytes a pixel of planes; an
+animated GIF: 2 bytes a pixel of canvas, and once more the part a frame of disposal 3 covers).
+stb's GIF, until 2026-12-11, took 12 bytes a pixel and the whole file: 16 MB for a 2000x2000
+still, 2.6 MB for a 640x480 animation of 200 frames (now 733 KB), 722 KB for the row above. On
 a phone a WebP of a few megapixels is refused with "Not enough memory" rather than failing half
 way, and a progressive JPEG past about 4 MP shows its Exif thumbnail (above).
 
@@ -253,8 +268,16 @@ CMYK, 64 KB Exif blocks, MPF, 12 and 48 MP photos, the progressive preview, and 
 with a Siemens camera's layout (`jpeg/make.py` makes the kinds Pillow can't). `test_library.py`'s
 Fit covers the wallpaper's fallback. The viewer: `test/ui/pictures.walk` on the host
 (`ui.pictures.<board>`) and `test/emu/pictures_test.py` in the emulator (EL71 and S75, opened
-from Files on a card, by extension and by the first bytes, and Camera/'s photos with their
-decode times).
+from Files on a card, by extension and by the first bytes, Camera/'s photos with their decode
+times and a zoom, Web/'s 2000x2000 interlaced GIF and 30-frame animation). `test_pictures.py`
+also covers GIFs larger than the screen, interlaced and animated, their peak heap against frame
+count, local palettes, `crop` on every decoder, `PIC_OPEN_PREVIEW` and `PIC_OPEN_NATIVE`.
+
+**Speed** (the emulator in memory-timing mode, D76 amended 2026-12-11): the owner's 1280x1024
+camera photo 1.21 s to the screen on the EL71, 0.83 s on the S75; a 12 MP baseline photo shows
+its Exif thumbnail at 0.16 s and itself at 4.05 s (at 1/8 scale the IDCT keeps one coefficient
+a block, so this is mostly reading and entropy-decoding 12 MP of coefficients; not profiled). The viewer's own
+drawing of a screen takes 70-150 ms on the EL71 (its box filter, Thumb code at -Os).
 
 **Thumbnails** in Files would need a decode of every picture in a folder (seconds for a large
 photo on the phone) and a cache like `thumbs.pack` (2.6 KB a picture at the EL71's 36x36): not

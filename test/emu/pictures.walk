@@ -1,14 +1,15 @@
 # SPDX-License-Identifier: MIT
 # The picture viewer opened from Files (test/emu/pictures_test.py, which does the "@" lines).
 # The card: Camera/ (pictures_test.py's camera()), Other/photo (a JPEG without an extension) and
-# Pictures/ with test/ui/pictures: dots.png, landscape.jpg, spinner.gif, zz-broken.png.
+# Pictures/ with test/ui/pictures: dots.png, landscape.jpg, spinner.gif, zz-broken.png; Web/
+# (web()): a-interlaced.gif, b-anim.gif.
 cfg noanim=1 hold=1 clock=14:41 date=2026-12-07 lang=en theme=dark
 status batt=100 charging=0
 key center
 key 4
 expect files/drives
 key down
-key center                      # the card: Camera, Other, Pictures
+key center                      # the card: Camera, Other, Pictures, Web
 key down
 key down
 key center                      # Pictures
@@ -52,6 +53,11 @@ expect pictures/picture
 @state a-siemens.jpg 1/5 JPEG 1280x1024 copy
 @state turns 0 err 0 ms
 shot siemens
+key center                      # Centre: 1:1 at once, the sharper copy decoded behind it
+@settled 120
+@state zoom 100%
+shot siemens-zoom
+key center                      # back to fit, at once
 key right                       # b-turned.jpg: Exif orientation 6
 @settled 120
 @state b-turned.jpg 2/5 JPEG 640x480 copy
@@ -70,5 +76,23 @@ key right                       # e-12mp-progressive.jpg: too large, its Exif th
 @settled 300
 @state e-12mp-progressive.jpg 5/5 JPEG 4000x3000 copy
 @state err 0 preview ms
+@heap
+key soft_right
+key soft_right                  # the card
+key down
+key down
+key down
+key center                      # Web
+key center                      # a-interlaced.gif: 2000 x 2000, in bands
+expect pictures/picture
+@settled 300
+@state a-interlaced.gif 1/2 GIF 2000x2000 copy
+@state turns 0 err 0 ms
+@heap
+shot gif-interlaced
+key right                       # b-anim.gif: 30 frames of 240 x 320
+@settled 120
+@state b-anim.gif 2/2 GIF 240x320 copy
+@state turns 0 err 0 ms
 @heap
 key soft_right
