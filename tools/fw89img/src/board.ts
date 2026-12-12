@@ -36,6 +36,9 @@ export interface Board {
 	// 0 when the board file doesn't give one (T1.3 settles the EL71's).
 	hardwareId: number;
 	dsp?: { mask: number; stream?: number; sha256: string[] };
+	// The stock audio-routing script (D85): where the base keeps it, the accepted hashes and each
+	// one's length in 16-bit words.
+	audio?: { script?: number; sha256: string[]; words: number[] };
 	// The id of the image the board shares with other phones (boards/images.toml, D84): the
 	// firmware finds the phone at start, so the image header names the image, not the board.
 	image?: string;
@@ -192,6 +195,21 @@ export function checkBoard(name: string, file: string, doc: Table): Board {
 			board.dsp.stream = int(dspTable, 'stream', where, flash.base, flash.base + flash.size - 1);
 		if (hashes.length && board.dsp.stream === undefined)
 			fail(`${where}: accepted hashes are listed but "stream" (its address) is missing`);
+	}
+	if (doc.audio !== undefined) {
+		const audioTable = sub(doc, 'audio', file);
+		const where = `${file} [audio]`;
+		const hashes = audioTable.script_sha256 ?? [];
+		const words = audioTable.script_words ?? [];
+		if (!Array.isArray(hashes) || hashes.some((h) => typeof h !== 'string' || !/^[0-9a-f]{64}$/.test(h)))
+			fail(`${where}: "script_sha256" must be a list of lower-case SHA-256 hex strings`);
+		if (!Array.isArray(words) || words.length !== hashes.length || words.some((w) => typeof w !== 'number' || !Number.isInteger(w) || w <= 0x1B || w > 0xFFFF))
+			fail(`${where}: "script_words" must give each accepted script's length in words, in the order of "script_sha256"`);
+		board.audio = { sha256: hashes, words };
+		if (audioTable.script !== undefined)
+			board.audio.script = int(audioTable, 'script', where, flash.base, flash.base + flash.size - 1);
+		if (hashes.length && board.audio.script === undefined)
+			fail(`${where}: accepted hashes are listed but "script" (its address) is missing`);
 	}
 	return board;
 }

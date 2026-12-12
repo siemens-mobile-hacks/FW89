@@ -124,6 +124,15 @@ stream_sha256 = [
 	"e8c1e3dd24bc5814349e15d35405751c5e9f6bfe6b5ae7b935859e7fcb50dc7b", # EL71v45
 ]
 
+# The stock audio-routing script (doc/hw/audio-scripts.md facts 1-3, D85), copied into the stock
+# region; script_words: each accepted script's length in 16-bit words, as its sha256.
+[audio]
+script = 0xA081112E
+script_sha256 = [
+	"c31519851e11a1c3b6293b9317bc818127be82766147fe57eb0e0f767eba538e", # EL71v45
+]
+script_words = [0x3836]
+
 [panel]
 driver = "jbt6k71"         # the bsp's LCD0; 240x320, mounted rotated by 180 degrees
 backlight = "pmic"

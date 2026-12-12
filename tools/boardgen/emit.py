@@ -295,6 +295,14 @@ def board_h(image, root):
         '\tuint8_t dsp_stream_hashes;',
         '\tconst uint8_t (*dsp_stream_sha256)[32];',
         '',
+        '\t/* The stock audio-routing script (doc/hw/audio-scripts.md, D85): its address in the',
+        '\t * stock firmware (where RAM boot looks first; 0: none), the accepted SHA-256 values and',
+        '\t * each one\'s length in 16-bit words */',
+        '\tuint32_t audio_script_addr;',
+        '\tuint8_t audio_script_hashes;',
+        '\tconst uint8_t (*audio_script_sha256)[32];',
+        '\tconst uint16_t *audio_script_words;',
+        '',
         '\t/* The CPU pins the bsp board names: bit n % 32 of gpio[n / 32] */',
         '\tuint32_t gpio[FW89_BOARD_GPIO_WORDS];',
         '',
@@ -402,6 +410,14 @@ def _board_tables(board, p):
             lines += ['\t{', *[f'\t\t{", ".join(hexes[i:i + 8])},' for i in range(0, 32, 8)],
                       '\t},']
         lines += ['};', '']
+    if board.audio['sha256']:
+        lines.append(f'static const uint8_t {p}_audio_sha256[][32] = {{')
+        for digest in board.audio['sha256']:
+            hexes = [f'0x{b:02x}' for b in bytes.fromhex(digest)]
+            lines += ['\t{', *[f'\t\t{", ".join(hexes[i:i + 8])},' for i in range(0, 32, 8)],
+                      '\t},']
+        lines += ['};', '', f'static const uint16_t {p}_audio_words[] = {{'
+                  + ', '.join(f'0x{w:04X}u' for w in board.audio['words']) + '};', '']
     lines.append(f'static const struct fw89_board_dies {p}_dies[] = {{')
     for dies in board.dies:
         cs = ', '.join(f'{{0x{v:04X}, 0x{d:04X}, {log2}, {any_id}}}' for v, d, log2, any_id in dies)
@@ -437,6 +453,10 @@ def _descriptor(image, board, p):
         ('dsp_stream_addr', f'0x{dsp["stream"] or 0:08X}u'),
         ('dsp_stream_hashes', str(len(dsp['sha256']))),
         ('dsp_stream_sha256', f'{p}_dsp_sha256' if dsp['sha256'] else 'NULL'),
+        ('audio_script_addr', f'0x{board.audio["script"] or 0:08X}u'),
+        ('audio_script_hashes', str(len(board.audio['sha256']))),
+        ('audio_script_sha256', f'{p}_audio_sha256' if board.audio['sha256'] else 'NULL'),
+        ('audio_script_words', f'{p}_audio_words' if board.audio['sha256'] else 'NULL'),
         ('gpio', '{' + ', '.join(f'0x{w:08X}u' for w in gpio) + '}'),
         ('role', roles),
         ('kp_outs', f'sizeof({p}_kp_out)'),
@@ -575,6 +595,10 @@ def flashmap(board, root, image_id=None):
         dsp['stream'] = board.dsp['stream']
     dsp['stream_sha256'] = list(board.dsp['sha256'])
     doc['dsp'] = dsp
+    if board.audio['sha256']:
+        doc['audio'] = {'script': board.audio['script'],
+                        'script_sha256': list(board.audio['sha256']),
+                        'script_words': list(board.audio['words'])}
     doc['stock_ffs'] = [{k: v[k] for k in ('name', 'mount', 'layout', 'start', 'size', 'ids',
                                            'records', 'first', 'chunk')} for v in board.stock_ffs]
     return json.dumps(doc, indent='\t') + '\n'

@@ -3,7 +3,7 @@
 import { type Board, keptRegions, offsetOf, regionOf } from './board.ts';
 import { parseStream } from './dsp.ts';
 import { checkImage } from './header.ts';
-import { type StockBlob, TYPE_DSP_STREAM, TYPE_MIDI_BANK, TYPE_NTC_TABLE, buildStock } from './stock.ts';
+import { type StockBlob, TYPE_AUDIO_SCRIPT, TYPE_DSP_STREAM, TYPE_MIDI_BANK, TYPE_NTC_TABLE, buildStock } from './stock.ts';
 import { ascii, fail, hex, isErased, sha256, size, view } from './util.ts';
 
 // Where the bootcore keeps its name and version (web-tools' and node-sie-ffs' fullflash readers;
@@ -97,6 +97,7 @@ export function findNtcTable(base: Uint8Array, board: Board): StockBlob | undefi
 // MIDI bank only when asked for (D75: off by default).
 export function extractStock(base: Uint8Array, board: Board, warn: (text: string) => void, midiBank = false): StockBlob[] {
 	const blobs = extractDsp(base, board, warn);
+	const script = extractAudioScript(base, board, warn);
 	const ntc = findNtcTable(base, board);
 	if (ntc)
 		blobs.push(ntc);
@@ -108,7 +109,57 @@ export function extractStock(base: Uint8Array, board: Board, warn: (text: string
 			fail('--stock-midi-bank: the base has no stock MIDI bank (doc/hw/dsp-midi.md fact 3)');
 		blobs.push(bank);
 	}
+	if (script)
+		blobs.push(script);
 	return blobs;
+}
+
+// The stock audio-routing script (doc/hw/audio-scripts.md facts 1-3, D85): at the board's address,
+// else wherever the base keeps it, found by the header's format words 2, 22, 1, 4 (words 15-18).
+// Only an accepted hash with its length counts.
+const SCRIPT_FORMAT = [0x02, 0x00, 0x16, 0x00, 0x01, 0x00, 0x04, 0x00];
+const SCRIPT_FORMAT_AT = 0x15 * 2;
+
+function acceptedScript(base: Uint8Array, at: number, audio: NonNullable<Board['audio']>): number {
+	for (let i = 0; i < audio.sha256.length; i++) {
+		const bytes = audio.words[i] * 2;
+		if (at >= 0 && at + bytes <= base.length && sha256(base.subarray(at, at + bytes)) === audio.sha256[i])
+			return bytes;
+	}
+	return 0;
+}
+
+export function findAudioScript(base: Uint8Array, board: Board): StockBlob | undefined {
+	const audio = board.audio!;
+	const blob = (at: number, bytes: number): StockBlob => ({
+		name: 'audio-script', type: TYPE_AUDIO_SCRIPT, param: view(base).getUint16(at, true),
+		source: board.flash.base + at, data: base.subarray(at, at + bytes),
+	});
+	const hint = offsetOf(board, audio.script!);
+	let bytes = acceptedScript(base, hint, audio);
+	if (bytes)
+		return blob(hint, bytes);
+	for (let p = SCRIPT_FORMAT_AT; p + SCRIPT_FORMAT.length <= base.length; p += 2) {
+		if (base[p] !== 0x02 || !SCRIPT_FORMAT.every((b, i) => base[p + i] === b))
+			continue;
+		const at = p - SCRIPT_FORMAT_AT;
+		if (at !== hint && (bytes = acceptedScript(base, at, audio)))
+			return blob(at, bytes);
+	}
+	return undefined;
+}
+
+function extractAudioScript(base: Uint8Array, board: Board, warn: (text: string) => void): StockBlob | undefined {
+	if (!board.audio)
+		return undefined;
+	if (!board.audio.sha256.length) {
+		warn(`board "${board.name}" accepts no audio script (${board.file} lists no hashes): FW89 will play no sound`);
+		return undefined;
+	}
+	const script = findAudioScript(base, board);
+	if (!script)
+		fail(`the base has no audio script that ${board.file} accepts (not at ${hex(board.audio.script!)} nor elsewhere): another firmware version?`);
+	return script;
 }
 
 function extractDsp(base: Uint8Array, board: Board, warn: (text: string) => void): StockBlob[] {

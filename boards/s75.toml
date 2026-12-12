@@ -120,6 +120,16 @@ stream_sha256 = [
 	"c7e5cd6a4ca0e5fb52810a3c783b8c28d1898150ee5a866522dfe5ac3a49977b", # S75v40
 ]
 
+# The stock audio-routing script (doc/hw/audio-scripts.md facts 1-3, D85), copied into the stock
+# region; script_words: each accepted script's length in 16-bit words, as its sha256.
+[audio]
+script = 0xA03F95E2
+script_sha256 = [
+	"49a3234647f6d9ee6db009bfafa90861a740349541dcfaa963f3094659c2833c", # S75v40
+	"7dc9f2a9b21b99f6d0137670f4b6a85fecca27eb32645566347b864c6acd13ca", # S75v47 (at A03F8CF2)
+]
+script_words = [0x3B27, 0x3B90]
+
 [panel]
 driver = "ssd1286"         # the bsp's LCD0
 backlight = "pmic"

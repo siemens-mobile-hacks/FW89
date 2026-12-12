@@ -59,7 +59,7 @@ Nothing in the submodule is written or run.
 ## Overlay keys
 
 The keys fw89img reads (`[flash]`, `[[flash.region]]`, `[bootcore]`, `[dsp]` mask, stream and
-hashes, `hardware_id`) are described in [../fw89img/README.md](../fw89img/README.md#board-files).
+hashes, `[audio]` script, hashes and lengths, `hardware_id`) are described in [../fw89img/README.md](../fw89img/README.md#board-files).
 boardgen adds:
 
 ```toml
@@ -125,6 +125,9 @@ base + 0x80000, apps within 32 MiB of fw, at most 10 regions):
   (256 KiB on the EL71's M58PR512LE, 128 KiB on the S75's Intel chips, whose four 32 KiB
   parameter blocks fall inside the data region);
 - `dsp.mask` is the bsp's `[dsp] rom_version`; accepted hashes need a stream address;
+- `[audio]` (optional): accepted script hashes need a script address and one length in
+  `script_words` each; board.h gets `FW89_BOARD_AUDIO_SCRIPT_ADDR` and `_HASHES`, board.c the
+  hashes and lengths (`fw89_board_audio_script_sha256`, `fw89_board_audio_script_words`);
 - the panel driver is the bsp's LCD0 type, the size is known, the rotation a multiple of 90;
 - every required key role is set, names a key the board has, and no key has two roles;
 - every bsp key has a FW89 key code, uses matrix lines the board has, and the digits, `*` and `#`

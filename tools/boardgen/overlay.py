@@ -53,8 +53,8 @@ PMIC_END_PORT = 'PMIC:ON_OFF'
 PMIC_END_OUT = 'ON_OFF_OUT'
 KP_GND = 'GND'
 
-TOP_KEYS = {'bsp', 'hardware_id', 'flash', 'bootcore', 'detect', 'dsp', 'panel', 'adc', 'keys',
-            'slider', 'card', 'battery', 'stock_ffs', 'pmic'}
+TOP_KEYS = {'bsp', 'hardware_id', 'flash', 'bootcore', 'detect', 'dsp', 'audio', 'panel', 'adc',
+            'keys', 'slider', 'card', 'battery', 'stock_ffs', 'pmic'}
 # The stock firmware's PMIC types (doc/hw/pmic.md fact 16): 0-5; the overlay says which this
 # board's stock knows and the values it writes for each.
 PMIC_TYPES = range(6)
@@ -98,6 +98,7 @@ class Board:
     regions: list
     bootcore: dict
     dsp: dict
+    audio: dict
     panel: dict
     pmic: dict
     has_card: bool
@@ -486,6 +487,28 @@ def _detect(c, overlay):
             c.fail(f'detect.flash[{i}] is listed twice')
         dies.append(found)
     return dies
+def _audio(c, overlay, flash):
+    """[audio]: the stock audio-routing script (doc/hw/audio-scripts.md, D85). "script" is where
+    the base firmware keeps it (read in place by RAM boot, searched for elsewhere);
+    "script_sha256" and "script_words" give each accepted script and its length in words."""
+    table = c.table(overlay, 'audio', '', required=False) or {}
+    c.only(table, {'script', 'script_sha256', 'script_words'}, 'audio.')
+    audio = {
+        'script': c.int(table, 'script', 'audio.', flash['base'],
+                        flash['base'] + flash['size'] - 1, required=False),
+        'sha256': table.get('script_sha256', []),
+        'words': table.get('script_words', []),
+    }
+    if not isinstance(audio['sha256'], list) or not all(
+            isinstance(h, str) and re.fullmatch(r'[0-9a-f]{64}', h) for h in audio['sha256']):
+        c.fail('"audio.script_sha256" must be a list of lower-case SHA-256 hex strings')
+    if not isinstance(audio['words'], list) or len(audio['words']) != len(audio['sha256']) or \
+            not all(isinstance(w, int) and 0x1B < w < 0x10000 for w in audio['words']):
+        c.fail('"audio.script_words" must give each accepted script\'s length in words '
+               '(0x1C-0xFFFF), in the order of "audio.script_sha256"')
+    if audio['sha256'] and audio['script'] is None:
+        c.fail('accepted hashes are listed but "audio.script" (its address) is missing')
+    return audio
 
 
 def _roles(c, overlay, key_names):
@@ -565,6 +588,8 @@ def load(name, boards_dir, data_dir):
         c.fail('"dsp.stream_sha256" must be a list of lower-case SHA-256 hex strings')
     if dsp['sha256'] and dsp['stream'] is None:
         c.fail('accepted hashes are listed but "dsp.stream" (its address) is missing')
+
+    audio = _audio(c, overlay, flash)
 
     lcd = peripherals.get('LCD0')
     if not lcd:
@@ -657,7 +682,7 @@ def load(name, boards_dir, data_dir):
     return Board(
         name=name, overlay=path, bsp_name=bsp_name, bsp_files=bsp_files, cpu=cpu,
         hardware_id=hardware_id or 0, ram_size=ram_size, flash=flash, regions=regions,
-        bootcore=bootcore, dsp=dsp, panel=panel, pmic=pmic, has_card=has_card,
+        bootcore=bootcore, dsp=dsp, audio=audio, panel=panel, pmic=pmic, has_card=has_card,
         gpios=gpios, kp_out=kp_out, kp_in=kp_in, keys=keys, end=end, roles=roles,
         adc=adc, adc_battery=battery, slider=slider, card=card, battery=battery_profile,
         stock_ffs=stock_ffs, dies=dies, pmic_stock=pmic_stock)

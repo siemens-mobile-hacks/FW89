@@ -62,6 +62,10 @@ overrides it (dirty only with `--dirty`). The version defaults to 0.0.0.
    the BRANCH, as the bsp's `extract_dsp_firmware.pl` does) and checks its SHA-256 against
    `stream_sha256`. A hash not in a non-empty list is an error. With an empty list the stock
    region stays erased and a warning is printed.
+   The audio-routing script (D85) likewise: at the board's `[audio] script` address, else
+   wherever the base has a script header (format words 2, 22, 1, 4), as one of the
+   `script_sha256` hashes over its `script_words` words. None accepted is an error; a board
+   without `[audio]` gets no script entry.
 3. Checks the image against the board: FW89 header present, header version, board id (the
    image's id for a board that shares one), image size, SHA-256, hardware ID (when the board
    sets one and has its own image), stock address, the flash map and its version, `CJKT` and both
@@ -116,6 +120,11 @@ version = 0x0300               # 16-bit LE at 0x200 or 0x1200, followed by "LS"
 mask = 0x0801                  # DSP mask ROM revision, stored in the stock index
 stream = 0xA0C83C18            # address of the startup stream; required when hashes are listed
 stream_sha256 = ["e8c1…"]      # accepted SHA-256 of the stream; empty: stock stays erased
+
+[audio]
+script = 0xA081112E            # address of the audio-routing script (doc/hw/audio-scripts.md)
+script_sha256 = ["c315…"]      # accepted SHA-256 of each script version
+script_words = [0x3836]        # and each one's length in 16-bit words, in the same order
 ```
 
 The loader refuses a map with gaps, overlaps or regions not aligned to `block`, one that doesn't
@@ -178,8 +187,8 @@ An entry:
 | Offset | Size | Contents |
 |---|---|---|
 | 0x00 | 16 | name, ASCII, NUL-padded (`dsp-stream`) |
-| 0x10 | 2 | type: 1 = DSP startup stream, 2 = MIDI bank, 3 = NTC table |
-| 0x12 | 2 | type-specific: the mask ROM revision (0x0801) for the DSP stream; the instrument table's length in 16-bit words for a MIDI bank; the number of points (110) for the NTC table |
+| 0x10 | 2 | type: 1 = DSP startup stream, 2 = MIDI bank, 3 = NTC table, 4 = audio script |
+| 0x12 | 2 | type-specific: the mask ROM revision (0x0801) for the DSP stream; the instrument table's length in 16-bit words for a MIDI bank; the number of points (110) for the NTC table; the script's version (its header word 0) for the audio script |
 | 0x14 | 4 | offset of the blob from the region start, a multiple of 0x100 |
 | 0x18 | 4 | length in bytes |
 | 0x1C | 4 | address in the stock firmware it was copied from |
@@ -190,6 +199,10 @@ board temperature curve, 110 falling 16-bit values; `build-flash` always copies 
 has one with the accepted SHA-256 (found by shape and hash; the same bytes in every EL71, S75 and
 S68 firmware checked), and warns when it doesn't (FW89 then holds the ramp's temperature state at
 0).
+
+The audio script (`audio-script`, [doc/hw/audio-scripts.md](../../doc/hw/audio-scripts.md), D85)
+is the stock's audio-routing script, copied whole; FW89's interpreter (platform/audio) runs it
+for every routing request and checks its hash again at start.
 
 The MIDI bank (`midi-bank`, [doc/hw/dsp-midi.md](../../doc/hw/dsp-midi.md)) is the instrument
 table followed by the wave data. `build-flash --stock-midi-bank` copies the stock one from the

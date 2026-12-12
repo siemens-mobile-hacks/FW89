@@ -2,8 +2,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { offsetOf, regionOf } from '../src/board.ts';
-import { buildFlash, checkBase, extractStock, findNtcTable, readBootcore, verifyKept } from '../src/flash.ts';
-import { readStock } from '../src/stock.ts';
+import { buildFlash, checkBase, extractStock, findAudioScript, findNtcTable, readBootcore, verifyKept } from '../src/flash.ts';
+import { TYPE_AUDIO_SCRIPT, readStock } from '../src/stock.ts';
 import { sha256 } from '../src/util.ts';
 import { STREAM_ADDRESS, boardToml, dspStream, dummyImage, testBase, testBoard } from './helpers.ts';
 
@@ -122,4 +122,41 @@ test('step 5: a changed kept-region byte is found', () => {
 
 test('an oversized image is refused', () => {
 	assert.throws(() => buildFlash({ base: testBase(), board, image: new Uint8Array(0x80001), warn: noWarnings }), /the fw region holds 524288/);
+});
+
+// A synthetic audio-routing script: a header with the format words 2, 22, 1, 4 and some body.
+function fakeScript(words = 0x40): Uint8Array {
+	const s = new Uint8Array(words * 2);
+	const v = new DataView(s.buffer);
+	for (let i = 0; i < words; i++)
+		v.setUint16(2 * i, (i * 0x1234 + 7) & 0xFFFF, true);
+	[2, 22, 1, 4].forEach((w, i) => v.setUint16(2 * (0x15 + i), w, true));
+	v.setUint16(0, 0x25, true);
+	return s;
+}
+
+const SCRIPT_ADDRESS = 0xA00B0000;
+const audioToml = (hash: string, words = 0x40) =>
+	boardToml({ extra: `\n[audio]\nscript = 0x${SCRIPT_ADDRESS.toString(16)}\nscript_sha256 = ["${hash}"]\nscript_words = [0x${words.toString(16)}]\n` });
+
+test('step 2: the audio script is copied at its address or found elsewhere, by hash and length', () => {
+	const script = fakeScript();
+	const { board: withAudio } = testBoard(audioToml(sha256(script)));
+	const base = testBase();
+	base.set(script, SCRIPT_ADDRESS - 0xA0000000);
+	const blob = extractStock(base, withAudio, noWarnings).at(-1)!;
+	assert.equal(blob.name, 'audio-script');
+	assert.equal(blob.type, TYPE_AUDIO_SCRIPT);
+	assert.equal(blob.source, SCRIPT_ADDRESS);
+	assert.equal(blob.param, 0x25);
+	assert.deepEqual(blob.data, script);
+
+	const moved = testBase();
+	moved.set(script, 0xC1236);
+	assert.equal(findAudioScript(moved, withAudio)?.source, 0xA00C1236);
+
+	const { board: other } = testBoard(audioToml('0'.repeat(64)));
+	assert.throws(() => extractStock(base, other, noWarnings), /has no audio script that .* accepts/);
+	const { board: longer } = testBoard(audioToml(sha256(script), 0x41));
+	assert.throws(() => extractStock(base, longer, noWarnings), /has no audio script/);
 });
