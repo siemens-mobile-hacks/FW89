@@ -85,10 +85,10 @@ static const char *cause_text(void) {
 	        {22, "ui.call_cause_changed"},    {27, "ui.call_cause_out_of_order"},
 	        {28, "ui.call_cause_invalid"},    {34, "ui.call_cause_no_channel"},
 	        {38, "ui.call_cause_network"},    {41, "ui.call_cause_temporary"},
-	        {42, "ui.call_cause_congestion"},
+	        {42, "ui.call_cause_congestion"}, {47, "ui.call_cause_temporary"},
 	};
 
-	if (ui_call.st.state != FW89_CALL_ENDED || ui_call.st.cause <= 16)
+	if (ui_call.st.state != FW89_CALL_ENDED || ui_call.st.cause == 0 || ui_call.st.cause == 16)
 		return "";
 	for (unsigned i = 0; i < sizeof(causes) / sizeof(causes[0]); i++)
 		if (causes[i].cause == ui_call.st.cause)
@@ -195,39 +195,32 @@ static void call_abandon(bool to_dialler) {
 
 static bool call_key(fw89_screen *s, const struct fw89_key *k) {
 	(void)s;
-	if (k->type != FW89_KEY_PRESS && k->type != FW89_KEY_REPEAT)
+	/* A held Answer must not become End when the call connects. */
+	if (k->type != FW89_KEY_PRESS)
 		return false;
-	if (ui_call.waiting && k->type == FW89_KEY_PRESS &&
+	if (ui_call.waiting &&
 	    (k->role == FW89_ROLE_CENTER || k->role == FW89_ROLE_SOFT_RIGHT ||
 	     k->role == FW89_ROLE_END)) {
 		call_abandon(false);
 		return true;
 	}
 	if (call_over()) {
-		if (k->type == FW89_KEY_PRESS &&
-		    (k->role == FW89_ROLE_SOFT_RIGHT || k->role == FW89_ROLE_END ||
-		     k->role == FW89_ROLE_CENTER || k->role == FW89_ROLE_SEND)) {
+		if (k->role == FW89_ROLE_SOFT_RIGHT || k->role == FW89_ROLE_END ||
+		    k->role == FW89_ROLE_CENTER || k->role == FW89_ROLE_SEND)
 			call_done();
-			return true;
-		}
-		return k->type == FW89_KEY_PRESS;
+		return true;
 	}
-	switch (k->role) {
-	case FW89_ROLE_SOFT_LEFT:
-	case FW89_ROLE_SEND:
-		if (call_incoming()) {
-			fw89_telephony_answer();
-			return true;
-		}
-		return false;
-	case FW89_ROLE_CENTER:
-	case FW89_ROLE_SOFT_RIGHT:
-	case FW89_ROLE_END:
+	if (call_incoming() && (k->role == FW89_ROLE_CENTER || k->role == FW89_ROLE_SOFT_LEFT ||
+	                        k->role == FW89_ROLE_SEND)) {
+		fw89_telephony_answer();
+		return true;
+	}
+	if (k->role == FW89_ROLE_CENTER || k->role == FW89_ROLE_SOFT_RIGHT ||
+	    k->role == FW89_ROLE_END) {
 		call_hangup();
 		return true;
-	default:
-		return false;
 	}
+	return false;
 }
 
 static const struct fw89_screen_def call_def = {

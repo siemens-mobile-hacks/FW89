@@ -63,6 +63,16 @@ key soft_right                # End works while locked too
 saw hangup
 status call=none
 expect home
+# Centre's checkmark answers once, even when held. In a connected call the X ends it.
+status call=incoming number=1001
+expect call
+key center:long
+saw answer
+status call=active callms=0
+key center
+saw hangup
+status call=none
+expect home
 # Rejected with the right softkey.
 status call=incoming number=+79161234567
 expect call
