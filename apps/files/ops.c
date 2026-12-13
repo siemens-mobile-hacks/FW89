@@ -101,8 +101,9 @@ static void install_done(const struct files_op *o) {
 	fw89_app_start("j2me", o->dst);
 }
 
-/* The operation ended (err) or was cancelled: the progress dialog goes, then the result. */
-static void op_end(struct files *f, int err, bool cancelled) {
+/* Back may arrive after success but before the next poll. Report the worker's actual
+   result, even then. A late stop still prevents an installed jar from launching. */
+static void op_end(struct files *f, int err, bool stop_requested) {
 	struct files_op o = f->op;
 	char buf[64];
 	f->op.op = NULL;
@@ -113,7 +114,7 @@ static void op_end(struct files *f, int err, bool cancelled) {
 	if (o.install) {
 		if (err && err != -ECANCELED)
 			files_error(o.from, "files.cant_install", err, err_drive(o.src, o.dst));
-		else if (cancelled || err)
+		else if (stop_requested || err)
 			fw89_toast(fw89_tr("files.stopped"), FW89_ICON_X);
 		else
 			install_done(&o);
@@ -130,7 +131,7 @@ static void op_end(struct files *f, int err, bool cancelled) {
 		        : o.kind == FOP_MOVE ? "files.cant_move"
 		                             : "files.cant_delete",
 		        err, err_drive(o.src, o.kind == FOP_DELETE ? NULL : o.dst));
-	} else if (cancelled || err) {
+	} else if (err) {
 		fw89_toast(fw89_tr("files.stopped"), FW89_ICON_X);
 	} else if (o.kind == FOP_DELETE) {
 		fw89_toast(fw89_tr("files.deleted"), FW89_ICON_TRASH);
@@ -171,9 +172,12 @@ bool files_busy(struct files *f) {
 static void op_start(fw89_screen *s, fw89_screen *from, int kind, const char *src, const char *dst,
         const struct fop_scan *scan) {
 	struct files *f = files_of(s);
-	int err;
-	fop *op = fop_start(kind, src, dst, scan, OP_PRIORITY, &err);
+	/* Reserve the completion callback before letting a worker change the filesystem. */
+	fw89_timer *poll = fw89_timer_start(f->app, POLL_MS, true, op_poll, f);
+	int err = -ENOMEM;
+	fop *op = poll ? fop_start(kind, src, dst, scan, OP_PRIORITY, &err) : NULL;
 	if (!op) {
+		fw89_timer_stop(poll);
 		files_error(s,
 		        kind == FOP_DELETE ? "files.cant_delete"
 		        : kind == FOP_COPY ? "files.cant_copy"
@@ -181,8 +185,8 @@ static void op_start(fw89_screen *s, fw89_screen *from, int kind, const char *sr
 		        err, err_drive(src, dst));
 		return;
 	}
-	f->op = (struct files_op){
-	        .op = op, .kind = kind, .screen = s, .from = from, .files = scan->files};
+	f->op = (struct files_op){.op = op, .poll = poll, .kind = kind, .screen = s,
+	        .from = from, .files = scan->files};
 	snprintf(f->op.src, sizeof(f->op.src), "%s", src);
 	snprintf(f->op.dst, sizeof(f->op.dst), "%s", dst ? dst : "");
 	fw89_progress_show(s,
@@ -191,7 +195,6 @@ static void op_start(fw89_screen *s, fw89_screen *from, int kind, const char *sr
 	                           : FW89_ICON_TRASH,
 	        op_title(kind), op_cancelled);
 	op_show(f);
-	f->op.poll = fw89_timer_start(f->app, POLL_MS, true, op_poll, f);
 }
 
 /* --- Installing a jar into FW89_JAVA_DIR ----------------------------------------------------- */
