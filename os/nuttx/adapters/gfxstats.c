@@ -14,7 +14,7 @@
 static const char *const names[GFX_STAGES] = {"refresh", "render", "flush_wait", "dif",
         "img_copy", "img_dma", "fill_dma", "java_conv", "java_copy", "video_conv", "video_copy",
         "direct"};
-static const char *const proto_names[GFX_PROTOS] = {"dma2d", "direct", "area"};
+static const char *const proto_names[GFX_PROTOS] = {"dma2d", "direct", "area", "yuv"};
 
 struct stage {
 	uint32_t n, total, max;
@@ -28,8 +28,8 @@ static uint32_t since;
 #ifndef GFX_PROTO_DEFAULT
 #define GFX_PROTO_DEFAULT 0
 #endif
-static volatile bool protos[GFX_PROTOS] = {
-        GFX_PROTO_DEFAULT & 1, GFX_PROTO_DEFAULT >> 1 & 1, GFX_PROTO_DEFAULT >> 2 & 1};
+static volatile bool protos[GFX_PROTOS] = {GFX_PROTO_DEFAULT & 1, GFX_PROTO_DEFAULT >> 1 & 1,
+        GFX_PROTO_DEFAULT >> 2 & 1, GFX_PROTO_DEFAULT >> 3 & 1};
 
 uint32_t gfx_now(void) {
 	return hal_stm_us();

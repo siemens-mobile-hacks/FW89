@@ -32,3 +32,5 @@ bool ui_core_new_front(void);
 /* Phones, debug builds (the spike's prototype "direct"): waits for LVGL's last flush, then puts
    the contiguous RGB565 pixels of x1..x2, y1..y2 on the panel at once. 0 or a negative errno. */
 int ui_port_direct(int x1, int y1, int x2, int y2, const uint16_t *px);
+/* The same from words 0x00YYUUVV, converted by the DIF (prototype "yuv"). */
+int ui_port_direct_vuy(int x1, int y1, int x2, int y2, const uint32_t *px);

@@ -21,6 +21,8 @@ _Static_assert((int)FW89_VIDEO_PAUSED == (int)VIDEO_PAUSED &&
 
 struct fw89_video {
 	struct video *v;
+	bool asked; /* fw89_video_frame_direct was the last call before fw89_video_frame */
+	bool stale; /* the last picture went to the panel only, not into the app's pixels */
 };
 
 static bool open_one;
@@ -127,7 +129,45 @@ uint32_t fw89_video_position(fw89_video *w) {
 }
 
 bool fw89_video_frame(fw89_video *w, uint16_t *px, int stride, uint32_t *seq) {
+	/* Called alone the app draws over the picture: the engine goes back to RGB565. */
+	if (!w->asked)
+		video_set_vuy(w->v, false);
+	w->asked = false;
+	w->stale = false;
 	return video_frame(w->v, px, stride, seq) > 0;
+}
+
+struct direct_to {
+	fw89_screen *s;
+	fw89_el el;
+	int x, y;
+};
+
+static int send_direct(void *ctx, const uint32_t *px, int w, int h) {
+	struct direct_to *d = ctx;
+	return sdk_ui_direct_vuy(d->s, d->el, d->x, d->y, w, h, px);
+}
+
+int fw89_video_frame_direct(
+        fw89_video *w, fw89_screen *s, fw89_el el, int x, int y, uint32_t *seq) {
+	struct direct_to d = {s, el, x, y};
+	int vw, vh, r = -EPERM;
+
+	w->asked = true;
+	video_view_size(w->v, &vw, &vh);
+	bool ok = vw > 0 && sdk_ui_direct_vuy(s, el, x, y, vw, vh, NULL) == 0;
+	video_set_vuy(w->v, ok);
+	if (ok)
+		r = video_frame_vuy(w->v, seq, send_direct, &d);
+	if (r >= 0) {
+		w->stale = w->stale || r == 1;
+		return r;
+	}
+	/* The app's pixels must get the picture the panel shows: the next fw89_video_frame copies
+	   it even when nothing new came. */
+	if (w->stale)
+		*seq = ~*seq;
+	return -1;
 }
 
 void fw89_video_stats(fw89_video *w, struct fw89_video_stats *out) {

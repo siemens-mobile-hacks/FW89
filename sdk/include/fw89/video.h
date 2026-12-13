@@ -21,6 +21,8 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include <fw89/ui.h>
+
 typedef struct fw89_video fw89_video;
 
 enum fw89_video_state {
@@ -82,4 +84,13 @@ uint32_t fw89_video_position(fw89_video *v);
    picture *seq, and updates *seq: true when it copied. Poll it from a timer (20 ms) and redraw
    the image element when it returns true. */
 bool fw89_video_frame(fw89_video *v, uint16_t *px, int stride, uint32_t *seq);
+/*
+ * Since 0.35. Shows the newest picture, if it isn't picture *seq, straight on the panel at x, y of
+ * the image element el, when nothing is drawn over that part of it (debug images on the phones
+ * with "fw89 gfx-proto yuv on": the display converts its colours). 1: shown, *seq updated, the
+ * element's own pixels left as they were; 0: nothing new; -1: not possible now (always so
+ * without the switch), take the picture with fw89_video_frame and redraw the element as usual.
+ * Call it instead of fw89_video_frame only while the app draws nothing over the picture.
+ */
+int fw89_video_frame_direct(fw89_video *v, fw89_screen *s, fw89_el el, int x, int y, uint32_t *seq);
 void fw89_video_stats(fw89_video *v, struct fw89_video_stats *out);

@@ -597,11 +597,28 @@ static void set_state(struct player *p, enum fw89_video_state st) {
 		fw89_screen_rebuild(p->s); /* the centre softkey's icon */
 }
 
+/* The newest picture: straight to the panel while nothing is drawn over it (2), else copied
+   into the box (1); 0 when there is none. */
+static bool pic_alone(const struct player *p) {
+	return p->has_img && p->s && p->osd_drawn == VIEW_NONE && !p->ov.dw && !p->ov.on &&
+	       !osd_visible(p);
+}
+
+static int pull(struct player *p) {
+	if (pic_alone(p)) {
+		int r = fw89_video_frame_direct(
+		        p->fv, p->s, p->img, (p->box_w - p->pw) / 2, (p->box_h - p->ph) / 2, &p->seq);
+		if (r >= 0)
+			return r ? 2 : 0;
+	}
+	return fw89_video_frame(p->fv, pic_at(p), p->box_w, &p->seq) ? 1 : 0;
+}
+
 static void tick(void *ctx) {
 	struct player *p = ctx;
 	if (!p->fv || !p->pw || !p->box)
 		return;
-	bool got = fw89_video_frame(p->fv, pic_at(p), p->box_w, &p->seq);
+	bool got = pull(p) == 1;
 	set_state(p, fw89_video_state(p->fv));
 	bool ov = ov_sample(p);
 	uint32_t want = osd_visible(p) ? shown_ms(p) / 1000 : VIEW_NONE;
@@ -1164,11 +1181,15 @@ static void video_resume(fw89_app *app) {
 static void settle(struct player *p) {
 	const struct timespec ten = {0, 10 * 1000 * 1000};
 	bool any = false;
+	int last = 0;
 	for (int i = 0, idle = 0; p->fv && p->pw && p->box && i < 500 && (!any || idle < 30); i++) {
-		if (fw89_video_frame(p->fv, pic_at(p), p->box_w, &p->seq)) {
+		int got = pull(p);
+		if (got) {
 			any = true;
+			last = got;
 			idle = 0;
-			compose(p, true);
+			if (got == 1)
+				compose(p, true);
 		} else {
 			idle++;
 		}
@@ -1176,7 +1197,7 @@ static void settle(struct player *p) {
 	}
 	if (p->fv)
 		set_state(p, fw89_video_state(p->fv));
-	if (p->pw && p->box)
+	if (p->pw && p->box && !(last == 2 && pic_alone(p)))
 		compose(p, false);
 }
 

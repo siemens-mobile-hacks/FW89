@@ -249,6 +249,9 @@ something, the major; `sdk/README.md` lists what each version added.
   (`ui.h`), an image's changed rectangle, and `fw89_java_frame_area` (`java.h`), the MIDlet
   frame's changed rectangle; with the debug prototype switches off they behave as
   `fw89_el_refresh` and `fw89_java_frame` (the whole image).
+- **0.35** (YUV on the DIF, doc/spikes/S-display-path.md): `fw89_video_frame_direct`
+  (`video.h`): the newest picture straight to the panel, its colours converted by the display;
+  with the debug prototype switch "yuv" off it always returns -1 (use `fw89_video_frame`).
 
 ## The function table
 

@@ -5,6 +5,7 @@
  * recorded before its elements. The setters change the record and, while the screen is in front,
  * the object.
  */
+#include <errno.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -14,6 +15,8 @@
 
 #include "ui/core.h"
 #include "ui/port.h"
+
+#include "sdk_port.h"
 
 static const uint8_t colors[FW89_C_COUNT] = {
         [FW89_C_TEXT] = UI_C_TEXT,
@@ -447,10 +450,10 @@ static bool layer_covers(lv_obj_t *layer, const lv_area_t *a) {
 	return false;
 }
 
-static const char *direct_fails(fw89_screen *s, struct ui_el *e, int y, int h, lv_area_t *a) {
+/* x, y, w, h: the part of the image to send. */
+static const char *direct_fails(
+        fw89_screen *s, struct ui_el *e, int x, int y, int w, int h, lv_area_t *a) {
 	char path[64];
-	if (e->stride != e->w)
-		return "stride";
 	if (ui_front() != s || s->ov != UI_OV_NONE)
 		return "not in front";
 	path[0] = 0;
@@ -468,6 +471,8 @@ static const char *direct_fails(fw89_screen *s, struct ui_el *e, int y, int h, l
 	if (a->x1 < 0 || a->y1 < 0 || a->x2 >= lv_display_get_horizontal_resolution(d) ||
 	        a->y2 >= lv_display_get_vertical_resolution(d))
 		return "off screen";
+	a->x1 += x;
+	a->x2 = a->x1 + w - 1;
 	a->y1 += y;
 	a->y2 = a->y1 + h - 1;
 	for (lv_obj_t *c = e->obj, *p; (p = lv_obj_get_parent(c)); c = p) {
@@ -490,7 +495,7 @@ static bool direct(fw89_screen *s, struct ui_el *e, int y, int h) {
 	if (!GFX_PROTO(GFX_P_DIRECT))
 		return false;
 	lv_area_t a;
-	const char *why = direct_fails(s, e, y, h, &a);
+	const char *why = e->stride != e->w ? "stride" : direct_fails(s, e, 0, y, e->w, h, &a);
 	uint32_t t0 = GFX_NOW();
 	if (!why && ui_port_direct(a.x1, a.y1, a.x2, a.y2, e->px + (size_t)y * (size_t)e->stride) < 0)
 		why = "flush";
@@ -503,7 +508,40 @@ static bool direct(fw89_screen *s, struct ui_el *e, int y, int h) {
 	GFX_ADD(GFX_DIRECT, t0, (uint32_t)(e->w * h));
 	return true;
 }
+
+/* Prototype "yuv": as direct(), for a rectangle of the image from the caller's VUY words. */
+static int direct_vuy(
+        fw89_screen *s, struct ui_el *e, int x, int y, int w, int h, const uint32_t *px) {
+	static const char *said;
+	lv_area_t a;
+	const char *why = !GFX_PROTO(GFX_P_YUV) ? "off" : direct_fails(s, e, x, y, w, h, &a);
+	uint32_t t0 = GFX_NOW();
+	if (!why && px && ui_port_direct_vuy(a.x1, a.y1, a.x2, a.y2, px) < 0)
+		why = "flush";
+	if (why != said && (why || px))
+		printf("gfx-yuv: %s\n", why ? why : "on");
+	if (why || px)
+		said = why;
+	if (why)
+		return -EPERM;
+	if (px)
+		GFX_ADD(GFX_DIRECT, t0, (uint32_t)(w * h));
+	return 0;
+}
 #endif
+
+int sdk_ui_direct_vuy(fw89_screen *s, fw89_el el, int x, int y, int w, int h, const uint32_t *px) {
+	struct ui_el *e = el_get(s, el);
+	if (!e || e->kind != UI_EL_IMAGE || !e->obj || x < 0 || y < 0 || w <= 0 || h <= 0 ||
+	        x + w > e->w || y + h > e->h)
+		return -EINVAL;
+#if defined(__NuttX__) && FW89_DEBUG
+	return direct_vuy(s, e, x, y, w, h, px);
+#else
+	(void)px;
+	return -ENOTSUP;
+#endif
+}
 
 void fw89_el_refresh_area(fw89_screen *s, fw89_el el, int x, int y, int w, int h) {
 	struct ui_el *e = el_get(s, el);

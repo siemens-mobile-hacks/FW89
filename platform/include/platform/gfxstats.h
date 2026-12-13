@@ -36,6 +36,7 @@ enum gfx_proto {
 	GFX_P_DMA2D,  /* LVGL's opaque RGB565 image copies and fills above a size by hal/dma */
 	GFX_P_DIRECT, /* an unobscured image goes to the panel without LVGL */
 	GFX_P_AREA,   /* Java and video pass only their changed area */
+	GFX_P_YUV,    /* video frames as VUY words, straight to the panel, converted by the DIF */
 	GFX_PROTOS
 };
 
@@ -44,7 +45,7 @@ void gfx_stat_add(enum gfx_stage stage, uint32_t us, uint32_t pixels);
 void gfx_stats_reset(void);
 void gfx_stats_print(void);
 bool gfx_proto_on(enum gfx_proto p);
-/* By name ("dma2d", "direct", "area"); -1 for an unknown name. */
+/* By name ("dma2d", "direct", "area", "yuv"); -1 for an unknown name. */
 int gfx_proto_set(const char *name, bool on);
 void gfx_proto_print(void);
 

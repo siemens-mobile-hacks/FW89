@@ -10,7 +10,7 @@
 
 #include <fw89/fw89.h>
 
-#define FW89_API_COUNT 197
+#define FW89_API_COUNT 198
 
 struct fw89_api {
 	unsigned version; /* FW89_API_VERSION */
@@ -212,6 +212,7 @@ struct fw89_api {
 	const char *(*fw89_console_at)(unsigned index);
 	int (*fw89_java_frame_area)(uint16_t *dst, int stride, int area[4]);
 	void (*fw89_el_refresh_area)(fw89_screen *s, fw89_el el, int x, int y, int w, int h);
+	int (*fw89_video_frame_direct)(fw89_video *v, fw89_screen *s, fw89_el el, int x, int y, uint32_t *seq);
 };
 
 /* The firmware's table (sdk/src/api_table.c). */
@@ -416,4 +417,5 @@ struct fw89_api {
 		fw89_console_at, \
 		fw89_java_frame_area, \
 		fw89_el_refresh_area, \
+		fw89_video_frame_direct, \
 	}
