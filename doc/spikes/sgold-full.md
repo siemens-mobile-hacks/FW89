@@ -53,13 +53,12 @@ files only. Keep these private, including screenshots of the phone's data.
 python3 tools/fw89.py build --board sgold-132x176
 image=build/sgold-132x176/fw89-sgold-132x176.img
 mkdir -p tmp
-python3 tools/sgold/full.py --board s66 --base "$FW89_FULLFLASH_S66" \
-    --image "$image" --out tmp/s66-full.bin
+python3 tools/fw89.py flash --board s66 --out tmp/s66-full.bin
 python3 tools/sgold/full.py --board s66 --base "$FW89_FULLFLASH_S66" \
     --image "$image" --out tmp/s66-full.bin --restore tmp/s66-restored.bin
 cmp "$FW89_FULLFLASH_S66" tmp/s66-restored.bin
 python3 tools/emu/emu.py start s66-full --device siemens-s66 \
-    --flash tmp/s66-full.bin --serial --sim none
+    --flash tmp/s66-full.bin --rw --serial --sim none
 python3 tools/emu/emu.py shot s66-full tmp/s66.png
 python3 tools/emu/emu.py stop s66-full
 ```
@@ -82,9 +81,12 @@ independently of charger setup. CPU sampling accounts for waits at the
 fixed 104 MHz clock. The boot logs show 8 MiB of SDRAM, the FIQ test and
 100 ticks in 100–101 GPTU0 interrupts.
 
-Writes to /data, /config, /cache and /tmp only last until the emulator
-stops. See [S66 storage](../hw/sgold-ffs.md) for the read-only stock
-mounts. Java uses the software interpreter. Unqualified services include
+The emulator application mounts stock FFS, FFS_B and FFS_C at
+`/data`, `/cache` and `/config`. Only `/tmp` stays in RAM.
+With `--rw`, emu.py keeps changes in its run directory's `flash.bin`.
+See [post-run checks](../hw/sgold-flash.md) for verifying and restoring
+that copy. Keep the untouched stock fullflash separately.
+Java uses the software interpreter. Unqualified services include
 the power policy, charger, restart, clock scaling, SD card and radio.
 There is no trusted RTC, so TLS cannot validate certificate dates.
 The [read-only battery monitor](../hw/sgold-s66-power.md) publishes the
@@ -106,20 +108,21 @@ directory. It substitutes only the two extents of FFS on a disposable
 copy and opens four generated three-second tracks from Files. It checks
 both stereo channels separately, playback duration from the guest PMIC
 trace, frequency and concentration of each tone in the captured WAV,
-amplifier mute after each track and unchanged emulator NOR. The test
+amplifier mute after each track and unchanged non-filesystem regions. The test
 needs FFmpeg with libmp3lame, a C compiler and NumPy.
 
 The application test takes a stock control, packages it, verifies the
-restored file against that control and compares every byte of the
-emulated NOR with the expected package after the run. It checks the six
-app entry screens and return home. Files shows RAM for the writable
-volume and Phone for /stock. Its read-only options let the user copy a
-wallpaper to RAM. The viewer toggles fullscreen with #. Documents creates
-a ZIP from that copy, opens it again and extracts it into RAM. The image
-after extraction matches the original pixels below the status bar. The
-test uses hashes rather than distributing private screen or file contents.
+restored file against that control and compares every byte outside the
+stock filesystem blocks with the expected package after the run. It
+checks the six app entry screens and return home. Files opens Phone
+directly. In the RAM test it instead copies a wallpaper from the
+read-only Phone drive to RAM. The viewer toggles fullscreen with #.
+Documents creates a ZIP on the writable drive, opens it again and
+extracts it. The image after extraction matches the original pixels
+below the status bar. Only hashes are stored in the test.
 
-Java discovers seven bundled suites in /stock/Java/jam. OceanBattle reached
+Java discovers seven bundled suites in `/data/Java/jam` or
+`/stock/Java/jam` on RAM boot. OceanBattle reached
 its interactive menu and player selection from both Files and Java. Its
 MIDI request remains unsupported by the S66 output. In a separate check,
 CocktailManager exited with status 0 after 930 ms without an interactive

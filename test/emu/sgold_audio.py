@@ -127,7 +127,7 @@ def exercise(name, tmp, base, image, ram=None, boost=False):
             keys += ['down'] * 3 + ['kp_enter'] + ['down'] * 3
             keys += ['kp_enter', 'up', 'kp_enter', 'f1', 'f4', 'kp_enter'] + ['up'] * 3
         # Files → Phone → Sounds → A.wav. The player advances automatically.
-        keys += ['down', 'kp_enter', 'down', 'kp_enter', 'kp_enter', 'kp_enter']
+        keys += ['down', 'kp_enter'] + (['down'] if ram else []) + ['kp_enter'] * 3
         for index, key in enumerate(keys):
             if ram and index == len(keys) - 1:
                 require(dsp_ready not in con.text(), 'DSP started before playback')
@@ -148,7 +148,7 @@ def exercise(name, tmp, base, image, ram=None, boost=False):
         if ram:
             require((path / 'flash.bin').read_bytes() == base, 'NOR changed during RAM playback')
         else:
-            package('s66', base, image, path / 'flash.bin', verify=True)
+            package('s66', base, image, path / 'flash.bin', verify=True, after_run=True)
     if boost:
         require('F45000A8: 00420002 (CGU_CON1)' in trace.read_text(errors='replace'),
                 '208 MHz phase not selected')
@@ -177,7 +177,8 @@ def main():
         tmp = Path(directory)
         exercise(args.name, tmp, tones(tmp, control, args.low_rate), image, ram, args.boost)
     rates = '8/16 kHz' if args.low_rate else '8/16/44.1/48 kHz'
-    print(f'PASS S66 speaker, playlist, MP3, WAV, {rates} and unchanged NOR')
+    kept = 'NOR' if ram else 'non-FFS regions'
+    print(f'PASS S66 speaker, playlist, MP3, WAV, {rates} and unchanged {kept}')
 
 
 if __name__ == '__main__':

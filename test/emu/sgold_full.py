@@ -21,10 +21,10 @@ from tools.sgold.full import package  # noqa: E402
 
 # Hashes only. Never publish the control or images of its contents.
 SCREENS = {
-    'home': 'e68ae1f43d3176213b706416a0151a7eecaf43a8226285c875e0729ec26976cd',
+    'home': 'e2834fd83a95ff5af2608081c28681b70d5c6fc28c465061f02a13f227f16f6d',
     'menu': 'af241ef57f004de117c5e0b1e7caa174bbafa469b59f3eddf4d8df2005091ec8',
-    'music': '0db4b217997b17213b1bfb072517d848516ef54b5a3c5b03f88a03dbecbd6284',
-    'files': '3a69a14daa89eddd2bfad8e9d7234800044c19e253f0c4dd5d1c1acf892b99d2',
+    'music': 'e77e16a293c8e265e252a7536e0d10b1b2681244168ebe1d5fd9f053132ba988',
+    'files': '18570b7862e98b05f5e4e3976db6ad89392ea6ace97f2ee7e8a873029dcdfcfb',
     'browser': '768a72562b685b2491b9150cf70bde79d874f1ffef71efb6bc94b2546d29bfc5',
     'java': 'dba2158c03f68246e21862ea83853af06709eab57432664ce1296eb5475b9a59',
     'terminal': '2cc231ceaba0499829164752b06df2609df36eec404aea06c4a6400eca58f80a',
@@ -32,12 +32,14 @@ SCREENS = {
     'stock': '4ef3a00e855c1ae86c2d5c504b8126f82acfc72508f6641f2eb1bb8bdc3de1b8',
     'picture': '33793add5b8a8249c4aa4e8a55febf888cfa44d1aeac67c31b795c1c578c05c5',
     'fullscreen': '90116e86cda167c2d1652bb4dea14a6e8404d1600322288c5826d875d9a1fd53',
-    'options': 'f93b2975070b18d444c69cc4f8c9631943415619ae6be090c2e5006373d5d292',
+    'options': '13819ccc5426d201659fe00f30626eabe921fc82e05444712288049ecfdcd842',
     'archive': 'f508b47ecd530feb94d9a3a276ef9d0f779f9f455f0e35a8e5eb02055c122905',
     'midlet': '0044cae5f9e7faf217ba45b0bac4a7c7a81e31c50423fc8a0cebecb2593da55c',
     'players': '5997ec43cd2b6469249e7da2b6f316c2369de018b36cef417c1dad14849d2c21',
 }
 RAM_SCREENS = {
+    'options': 'f93b2975070b18d444c69cc4f8c9631943415619ae6be090c2e5006373d5d292',
+    'files': '3a69a14daa89eddd2bfad8e9d7234800044c19e253f0c4dd5d1c1acf892b99d2',
     'music': '402ef06d347977ee7210230416a3a97535f9613d33fa632fd33ccd0bbeebcea6',
     'fast': 'e162fe791cae9019462e9bba22f77e638ba69afd82544140500b848658f13534',
     'power': '74cce5cb6d97c7f97b770f66429c1ddbe451821303b14050372fc2c179818fc6',
@@ -117,7 +119,8 @@ def exercise(name, flash, ram=None):
             time.sleep(.35 if ram else .2)
 
     def files():
-        press('down')
+        if ram:
+            press('down')
         press('kp_enter')
         screen('stock')
         press('down', 3)
@@ -130,15 +133,16 @@ def exercise(name, flash, ram=None):
         press('f2')
         press('f1')
         screen('options')
-        press('down', 3)  # Copy to RAM
-        press('kp_enter', 2)
-        press('f1')
-        time.sleep(2)
-        press('f2', 3)
-        press('up')
-        press('kp_enter')
-        press('down')
-        press('f1')
+        if ram:
+            press('down', 3)  # Copy to RAM
+            press('kp_enter', 2)
+            press('f1')
+            time.sleep(2)
+            press('f2', 3)
+            press('up')
+            press('kp_enter')
+            press('down')
+            press('f1')
         press('down', 7)  # Create ZIP
         press('kp_enter')
         screen('archive')
@@ -146,7 +150,7 @@ def exercise(name, flash, ram=None):
         press('down')
         press('kp_enter')
         screen('archive')
-        press('f1')  # Extract into the RAM root, in a new .out folder
+        press('f1')  # Extract into a new .out folder
         press('f1')
         time.sleep(1)
         press('f2', 2)
@@ -175,16 +179,22 @@ def exercise(name, flash, ram=None):
                         'fw89_main: javad 0', 'fw89_main: mediad 0',
                         'fw89_main: dsp deferred', 'fw89_main: audiod 0',
                         'sgold: /tmp /data /cache /config in RAM',
-                        'S66 backlight on 07=0d 12=40 13=40') if ram else ('board=s66 hwid=333 cpu=104 os=nuttx (full, no flash writer) ram=8M',
+                        'S66 backlight on 07=0d 12=40 13=40') if ram else ('board=s66 hwid=333 cpu=104 os=nuttx (full, stock FFS) ram=8M',
                        'FIQ selftest OK', 'fw89_main: javad 0', 'fw89_main: mediad 0',
                        'fw89_main: audiod 0',
                        'fw89_main: bus OK', 'fw89_main: midp 578 KiB in /rom',
                        'powerd: S66 battery mv=3604 percent=5', 'fw89_main: powerd 0',
                        'sgold: DSP mask 0602 accepted 20 records, branch 0020', 'fw89_main: dsp 0')):
             require(marker in log, f'missing {marker}')
-        mounts = re.findall(r'(\d+) records, 0 repaired, read only\s+sgold: (/stock\S*) read-only', log)
-        require(mounts == [('21102', '/stock'), ('156', '/stock-cache'), ('1572', '/stock-config')],
-                f'unexpected mounts {mounts}')
+        if ram:
+            mounts = re.findall(r'(\d+) records, 0 repaired, read only\s+sgold: (/stock\S*) read-only', log)
+            require(mounts == [('21102', '/stock'), ('156', '/stock-cache'), ('1572', '/stock-config')],
+                    f'unexpected mounts {mounts}')
+        else:
+            mounts = re.findall(r'(\d+) records, 0 repaired\s+sgold: (/\S+) mounted', log)
+            require(mounts == [('21102', '/data'), ('156', '/cache'), ('1572', '/config')]
+                    and 'in RAM' not in log,
+                    f'unexpected mounts {mounts}')
         screen('home')
         if ram:
             press('kp_enter')
@@ -290,9 +300,36 @@ def reject_bad_stream(name, base, image, tmp):
         require('fw89_main: audiod 0' not in con.text(), 'audio started despite invalid DSP stream')
     finally:
         run(*EMU, 'stop', name)
-    package('s66', changed, image, con.log.parent / 'flash.bin', verify=True)
+    package('s66', changed, image, con.log.parent / 'flash.bin', verify=True, after_run=True)
     trace = (con.log.parent / 'trace.log').read_text(errors='replace')
     require('[DSP] WRITE' not in trace, 'DSP writes before validation')
+
+
+def check_restored_data(base, image, used, tmp):
+    restored = tmp / 'restored-after-run.bin'
+    package('s66', base, image, used, restore=restored, after_run=True)
+    actual = used.read_bytes()
+    expected = bytearray(base)
+    expected[0x260000:0x800000] = actual[0x260000:0x800000]
+    expected[0x1800000:] = actual[0x1800000:]
+    require(expected != base, 'no persistent edits')
+    require(restored.read_bytes() == expected, 'restoring the OS lost filesystem edits')
+    try:
+        package('s66', base, image, used, verify=True)
+    except ValueError:
+        pass
+    else:
+        raise ValueError('strict verification accepted a used flash')
+    # The EEPROM ends just before FFS_B. Post-run mode must still check it.
+    changed = bytearray(actual)
+    changed[0x25FFFF] ^= 1
+    bad = tmp / 'bad-eeprom.bin'
+    bad.write_bytes(changed)
+    try:
+        package('s66', base, image, bad, verify=True, after_run=True)
+    except ValueError:
+        return
+    raise ValueError('post-run verification accepted an EEPROM edit')
 
 
 def main():
@@ -324,8 +361,10 @@ def main():
             exercise(args.name, flash)
         finally:
             # emu.py --rw retains mutations in its own run directory.
-            package('s66', base, image, Console(args.name).log.parent / 'flash.bin', verify=True)
-    print('PASS S66 applications, storage, MIDlet, PMIC request, restoration and unchanged NOR')
+            used = Console(args.name).log.parent / 'flash.bin'
+            package('s66', base, image, used, verify=True, after_run=True)
+        check_restored_data(base, image, used, Path(tmp))
+    print('PASS S66 applications, storage, MIDlet, PMIC request, restoration and unchanged non-FFS regions')
 
 
 if __name__ == '__main__':
