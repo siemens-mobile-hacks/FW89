@@ -10,7 +10,7 @@
 
 #include <fw89/fw89.h>
 
-#define FW89_API_COUNT 201
+#define FW89_API_COUNT 206
 
 struct fw89_api {
 	unsigned version; /* FW89_API_VERSION */
@@ -216,6 +216,11 @@ struct fw89_api {
 	fw89_el (*fw89_java_frame_el)(fw89_screen *s, fw89_el parent, unsigned flags);
 	int (*fw89_java_frame_show)(fw89_screen *s, fw89_el el);
 	bool (*fw89_has_card_slot)(void);
+	int (*fw89_sms_length)(const char *text, unsigned *used, unsigned *limit);
+	int (*fw89_sms_send)(const char *number, const char *text, uint32_t *id);
+	int (*fw89_sms_get)(unsigned index, struct fw89_sms *out);
+	int (*fw89_sms_read)(uint32_t id);
+	int (*fw89_sms_delete)(uint32_t id);
 };
 
 /* The firmware's table (sdk/src/api_table.c). */
@@ -424,4 +429,9 @@ struct fw89_api {
 		fw89_java_frame_el, \
 		fw89_java_frame_show, \
 		fw89_has_card_slot, \
+		fw89_sms_length, \
+		fw89_sms_send, \
+		fw89_sms_get, \
+		fw89_sms_read, \
+		fw89_sms_delete, \
 	}

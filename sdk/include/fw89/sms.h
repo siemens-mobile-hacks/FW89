@@ -1,0 +1,33 @@
+/* SPDX-License-Identifier: MIT */
+/* One text SMS at a time. The newest record is at index 0. A send accepted locally
+   is still pending until FW89_EV_SMS reports a change. */
+#pragma once
+
+#include <stdbool.h>
+#include <stdint.h>
+
+enum fw89_sms_state {
+	FW89_SMS_INBOX,
+	FW89_SMS_SENDING,
+	FW89_SMS_SENT, /* accepted by the SMS centre, no recipient delivery receipt */
+	FW89_SMS_FAILED,
+};
+
+struct fw89_sms {
+	uint32_t id;
+	uint32_t time; /* Unix seconds, 0 if unavailable */
+	int32_t error; /* negative errno or positive GSM RP cause */
+	uint8_t state;
+	bool unread;
+	char number[33];
+	char text[481]; /* UTF-8 */
+};
+
+/* 160 GSM septets or 70 UCS-2 characters. -E2BIG still gives both counts. */
+int fw89_sms_length(const char *text, unsigned *used, unsigned *limit);
+/* Up to 20 digits including an optional leading +. Returns the queued id on success.
+   -EPERM if transmit is off, -ENETDOWN without service. */
+int fw89_sms_send(const char *number, const char *text, uint32_t *id);
+int fw89_sms_get(unsigned index, struct fw89_sms *out); /* -ENOENT after last */
+int fw89_sms_read(uint32_t id); /* mark read */
+int fw89_sms_delete(uint32_t id);

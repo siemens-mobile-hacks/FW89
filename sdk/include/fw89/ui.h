@@ -282,6 +282,9 @@ struct fw89_editor_def {
 	/* Left softkey or Centre, with the text and the extension. Return true to close the editor,
 	   false to stay (a name that is taken); it then shows the message passed back in *why. */
 	bool (*done)(fw89_screen *s, const char *text, const char **why);
+	bool digits; /* start in numeric mode */
+	/* Optional display counter. Return 0 or -E2BIG with both counts set. */
+	int (*count)(const char *text, unsigned *used, unsigned *limit);
 };
 
 /* The multi-tap editor as a screen of its own (doc/ui/README.md, "Multi-tap editor"). */

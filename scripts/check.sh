@@ -103,10 +103,10 @@ emu_tests() {
 	# take-over after it, powerd's stack; flash: FW89 starts again
 	emu_test restart 'el71 s75 s68' '^(record|ram:|sequence|stock:|powerd|flash:|FAIL|PASS)' \
 		test/emu/restart_test.py --no-build
-	# T4.2 UI and T4.4 SDK: the uidemo and hello walks (test/ui/*.walk) against
-	# test/emu/<board>/goldens/{uidemo,hello}-*.png, LVGL heap and list render time from ui-bench
+	# T4.2 UI and T4.4 SDK: the uidemo, hello and messages walks against
+	# test/emu/<board>/goldens/{uidemo,hello,messages}-*.png, LVGL heap and list render time from ui-bench
 	emu_test uidemo 'el71 s75 s68' '^(ui-bench|FAIL|PASS)' \
-		test/emu/uidemo.py --no-build --walk test/ui/uidemo.walk --walk test/ui/hello.walk
+		test/emu/uidemo.py --no-build --walk test/ui/uidemo.walk --walk test/ui/hello.walk --walk test/emu/messages.walk
 	emu_test terminal 'el71 s75 s68' '^(ui-bench|FAIL|PASS)' \
 		test/emu/uidemo.py --no-build --walk test/ui/terminal.walk
 	# T4.4 SVC: NuttX's own SVCs (context switches) work, a foreign "svc #0x8001" panics in

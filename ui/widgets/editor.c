@@ -15,6 +15,7 @@
 struct ui_editor {
 	struct mt m;
 	bool (*done)(fw89_screen *s, const char *text, const char **why);
+	int (*count)(const char *, unsigned *, unsigned *);
 	char *title, *ext;
 	unsigned ext_len;
 	struct ui_mtfield f; /* the field */
@@ -36,7 +37,10 @@ static void redraw(fw89_screen *s) {
 
 	char n[24];
 	lv_label_set_text(e->meta_l, mt_lang_label(m->lang));
-	snprintf(n, sizeof(n), "%u/%u", m->len + e->ext_len, m->max + e->ext_len);
+	unsigned used = m->len + e->ext_len, limit = m->max + e->ext_len;
+	if (e->count)
+		e->count(m->text, &used, &limit);
+	snprintf(n, sizeof(n), "%u/%u", used, limit);
 	lv_label_set_text(e->meta_r, n);
 	ui_mtstrip_update(e->below, m);
 
@@ -217,6 +221,9 @@ fw89_screen *fw89_editor_push(fw89_app *app, const struct fw89_editor_def *def, 
 	unsigned max = def->max > ext_len ? def->max - ext_len : 1;
 	mt_init(&e->m, def->text ? def->text : "", ui_lang_get() == UI_LANG_RU ? MT_RU : MT_EN, max,
 	        def->fat_name);
+	if (def->digits)
+		mt_toggle_digits(&e->m);
+	e->count = def->count;
 	e->done = def->done;
 	e->title = ui_strdup(def->title);
 	e->ext = ui_strdup(def->ext);

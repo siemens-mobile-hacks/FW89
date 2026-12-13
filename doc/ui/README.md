@@ -635,6 +635,20 @@ system screens without a header, so the number gets the whole width:
 Mockups: "Telephony" group, *Dialler*, *opened with the Send key*, *being dialled*, *connected*,
 *Incoming call over the Music app*, *ended: busy*, *ended after 0:12*.
 
+### Messages
+
+- The first row starts a text SMS or resumes the draft. Centre edits the phone number or text.
+  Use `*` for symbols, including a leading `+`. The number allows 20 characters including the sign.
+- The counter shows GSM 7-bit units out of 160, or UCS-2 characters out of 70 for text such as
+  Cyrillic. Some GSM symbols take two units. The editor accepts one message at a time.
+- The left softkey or green Send opens a confirmation showing the destination. Cancel keeps
+  the draft. If transmission is disabled, the warning leaves the composer open. Back keeps
+  the draft in memory until Messages closes. Reply asks before replacing a draft.
+- The remaining rows show saved messages, newest first. Opening a received message marks it
+  read. Centre or Options offers Reply (New SMS for outgoing messages) and Delete.
+  Deletion requires confirmation. Sent means the SMS centre accepted the message.
+  Delivery to the recipient is unconfirmed.
+
 ### Browser
 
 `apps/browser` ([doc/browser.md](../browser.md), D57): web pages as plain text over HTTP. Two

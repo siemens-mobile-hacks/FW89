@@ -10,6 +10,10 @@
 #include <sys/types.h>
 
 #include <bus/bus.h>
+#include <fw89/sms.h>
+#ifdef FW89_SDK_SMS
+#include <telephony/sms.h>
+#endif
 #include <telephony/telephony.h>
 
 #include "sdk_port.h"
@@ -90,3 +94,73 @@ int fw89_telephony_radio(bool on) {
 		return n == -ENOENT ? -ENOSYS : (int)n;
 	return reply.h.status;
 }
+
+/* The service serializes access to the store. Keep its structure private. */
+#ifdef FW89_SDK_SMS
+
+int fw89_sms_get(unsigned index, struct fw89_sms *out) {
+	if (!out)
+		return -EINVAL;
+	struct telephony_sms msg;
+	int err = telephony_sms_get(index, &msg);
+	if (err)
+		return err;
+	static const uint8_t states[] = {[TELEPHONY_SMS_INBOX] = FW89_SMS_INBOX,
+	        [TELEPHONY_SMS_SENDING] = FW89_SMS_SENDING, [TELEPHONY_SMS_SENT] = FW89_SMS_SENT,
+	        [TELEPHONY_SMS_FAILED] = FW89_SMS_FAILED};
+	out->id = msg.id;
+	out->time = msg.time;
+	out->error = msg.error;
+	out->state = states[msg.state];
+	out->unread = msg.unread;
+	memcpy(out->number, msg.number, sizeof(out->number));
+	memcpy(out->text, msg.text, sizeof(out->text));
+	return 0;
+}
+
+int fw89_sms_length(const char *text, unsigned *used, unsigned *limit) {
+	return telephony_sms_length(text, used, limit);
+}
+
+int fw89_sms_send(const char *number, const char *text, uint32_t *id) {
+	return telephony_sms_send(number, text, id);
+}
+
+int fw89_sms_read(uint32_t id) {
+	return telephony_sms_read(id);
+}
+
+int fw89_sms_delete(uint32_t id) {
+	return telephony_sms_delete(id);
+}
+#else
+int fw89_sms_get(unsigned index, struct fw89_sms *out) {
+	(void)index;
+	(void)out;
+	return -ENOSYS;
+}
+
+int fw89_sms_length(const char *text, unsigned *used, unsigned *limit) {
+	(void)text;
+	(void)used;
+	(void)limit;
+	return -ENOSYS;
+}
+
+int fw89_sms_send(const char *number, const char *text, uint32_t *id) {
+	(void)number;
+	(void)text;
+	(void)id;
+	return -ENOSYS;
+}
+
+int fw89_sms_read(uint32_t id) {
+	(void)id;
+	return -ENOSYS;
+}
+
+int fw89_sms_delete(uint32_t id) {
+	(void)id;
+	return -ENOSYS;
+}
+#endif

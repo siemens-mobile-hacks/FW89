@@ -1,0 +1,314 @@
+/* SPDX-License-Identifier: MIT */
+/* One SMS per submission. List positions can change between keys, so keep the selected id. */
+#include <errno.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include <fw89/fw89.h>
+
+struct summary {
+	uint32_t id;
+	char number[33];
+	uint8_t state;
+	bool unread;
+};
+
+struct messages {
+	fw89_screen *list, *view;
+	struct summary rows[64];
+	unsigned n;
+	struct fw89_sms opened;
+	char number[21], text[481];
+};
+
+static const char *failure(int err) {
+	switch (err) {
+		case -EPERM: return fw89_tr("messages.disabled");
+		case -ENETDOWN: return fw89_tr("messages.offline");
+		case -ENOSPC: return fw89_tr("messages.full");
+		case -EBUSY: return fw89_tr("messages.busy");
+		case -E2BIG: return fw89_tr("messages.long");
+		case -EILSEQ: return fw89_tr("messages.encoding");
+		case -ENOSYS: return fw89_tr("messages.unavailable");
+		default: return fw89_tr("messages.error");
+	}
+}
+
+static const char *status(uint8_t state, bool unread) {
+	switch (state) {
+		case FW89_SMS_INBOX: return fw89_tr(unread ? "messages.unread" : "messages.inbox");
+		case FW89_SMS_SENDING: return fw89_tr("messages.sending");
+		case FW89_SMS_SENT: return fw89_tr("messages.sent");
+		default: return fw89_tr("messages.failed");
+	}
+}
+
+static bool valid_number(const char *number) {
+	const char *digits = number + (number[0] == '+');
+	return *digits && strlen(number) <= 20 && !digits[strspn(digits, "0123456789")];
+}
+
+static void refresh(struct messages *m, uint32_t focus) {
+	struct fw89_sms msg;
+	unsigned row = 0;
+	m->n = 0;
+	while (m->n < sizeof(m->rows) / sizeof(m->rows[0])) {
+		int err = fw89_sms_get(m->n, &msg);
+		if (err) {
+			if (err != -ENOENT)
+				fw89_toast(failure(err), FW89_ICON_WARNING);
+			break;
+		}
+		struct summary *r = &m->rows[m->n++];
+		r->id = msg.id;
+		r->state = msg.state;
+		r->unread = msg.unread;
+		memcpy(r->number, msg.number, sizeof(r->number));
+		if (msg.id == focus)
+			row = m->n;
+		if (m->view && msg.id == m->opened.id)
+			m->opened = msg;
+	}
+	if (m->list) {
+		fw89_screen_rebuild(m->list);
+		fw89_list_set_focus(m->list, row);
+	}
+	if (m->view)
+		fw89_screen_rebuild(m->view);
+}
+
+static void changed(const struct fw89_event *ev, void *ctx) {
+	struct messages *m = ctx;
+	unsigned row = fw89_list_focus(m->list);
+	(void)ev;
+	refresh(m, row && row <= m->n ? m->rows[row - 1].id : 0);
+}
+
+/* --- Composer ------------------------------------------------------------------------------- */
+
+static bool number_done(fw89_screen *s, const char *text, const char **why) {
+	struct messages *m = fw89_screen_ctx(s);
+	if (*text && !valid_number(text)) {
+		*why = fw89_tr("messages.invalid");
+		return false;
+	}
+	strcpy(m->number, text);
+	return true;
+}
+
+static bool body_done(fw89_screen *s, const char *text, const char **why) {
+	struct messages *m = fw89_screen_ctx(s);
+	unsigned used, limit;
+	int err = fw89_sms_length(text, &used, &limit);
+	if (err) {
+		*why = failure(err);
+		return false;
+	}
+	strcpy(m->text, text);
+	return true;
+}
+
+static void compose_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
+	struct messages *m = fw89_screen_ctx(s);
+	r->flags = FW89_ROW_KV | FW89_ROW_DATA2;
+	r->label = fw89_tr(i ? "messages.text" : "messages.to");
+	const char *value = i ? m->text : m->number;
+	r->sub = *value ? value : fw89_tr("messages.enter");
+}
+
+static void compose_build(fw89_screen *s) {
+	struct messages *m = fw89_screen_ctx(s);
+	fw89_title(s, fw89_tr("messages.write"));
+	fw89_list(s, 2, FW89_ROW_DOUBLE, compose_row, *m->number ? 1 : 0);
+	fw89_softkeys(s, fw89_tr("messages.send"), FW89_ICON_PENCIL_SIMPLE, fw89_tr("ui.back"));
+}
+
+static void edit(fw89_screen *s, unsigned i) {
+	struct messages *m = fw89_screen_ctx(s);
+	struct fw89_editor_def e = {.title = fw89_tr(i ? "messages.text" : "messages.to"),
+	        .text = i ? m->text : m->number, .max = i ? 160 : 20, .digits = !i,
+	        .done = i ? body_done : number_done, .count = i ? fw89_sms_length : NULL};
+	fw89_editor_push(fw89_screen_app(s), &e, m);
+}
+
+static void send_confirmed(fw89_screen *s, bool yes) {
+	if (!yes)
+		return;
+	struct messages *m = fw89_screen_ctx(s);
+	uint32_t id;
+	int err = fw89_sms_send(m->number, m->text, &id);
+	if (err) {
+		fw89_toast(failure(err), FW89_ICON_WARNING);
+		return;
+	}
+	m->number[0] = m->text[0] = 0;
+	fw89_screen_pop(s);
+	refresh(m, id);
+}
+
+static bool compose_key(fw89_screen *s, const struct fw89_key *k) {
+	if (k->type != FW89_KEY_PRESS ||
+	        (k->role != FW89_ROLE_SOFT_LEFT && k->role != FW89_ROLE_SEND))
+		return false;
+	struct messages *m = fw89_screen_ctx(s);
+	if (!m->number[0] || !m->text[0]) {
+		edit(s, !!m->number[0]);
+		return true;
+	}
+	struct fw89_dialog d = {.icon = FW89_ICON_ARROW_RIGHT, .tone = FW89_TONE_ACCENT,
+	        .title = fw89_tr("messages.confirm"), .name = m->number,
+	        .left = fw89_tr("messages.send"), .right = fw89_tr("ui.cancel"), .done = send_confirmed};
+	fw89_dialog_show(s, &d);
+	return true;
+}
+
+static const struct fw89_screen_def composer = {.id = "compose", .build = compose_build,
+        .activate = edit, .key = compose_key};
+
+/* --- Message details ------------------------------------------------------------------------ */
+
+static void delete_confirmed(fw89_screen *s, bool yes) {
+	if (!yes)
+		return;
+	struct messages *m = fw89_screen_ctx(s);
+	int err = fw89_sms_delete(m->opened.id);
+	if (err) {
+		fw89_toast(failure(err), FW89_ICON_WARNING);
+		return;
+	}
+	fw89_screen_pop(s);
+	refresh(m, 0);
+}
+
+static void reply(fw89_screen *s, bool yes) {
+	if (!yes)
+		return;
+	struct messages *m = fw89_screen_ctx(s);
+	strcpy(m->number, m->opened.number);
+	m->text[0] = 0;
+	fw89_screen_pop(s);
+	fw89_screen_push(fw89_screen_app(m->list), &composer, m);
+}
+
+static void choice(fw89_screen *s, int index) {
+	struct messages *m = fw89_screen_ctx(s);
+	if (index == 1) {
+		struct fw89_dialog d = {.icon = FW89_ICON_TRASH, .tone = FW89_TONE_DANGER,
+		        .title = fw89_tr("messages.remove"), .name = m->opened.number,
+		        .left = fw89_tr("messages.delete"), .right = fw89_tr("ui.cancel"),
+		        .done = delete_confirmed};
+		fw89_dialog_show(s, &d);
+	} else if (index == 0) {
+		if (!valid_number(m->opened.number)) {
+			fw89_toast(fw89_tr("messages.invalid"), FW89_ICON_WARNING);
+			return;
+		}
+		if (!m->number[0] && !m->text[0]) {
+			reply(s, true);
+			return;
+		}
+		struct fw89_dialog d = {.icon = FW89_ICON_WARNING, .tone = FW89_TONE_WARN,
+		        .title = fw89_tr("messages.replace"), .left = fw89_tr("ui.ok"),
+		        .right = fw89_tr("ui.cancel"), .done = reply};
+		fw89_dialog_show(s, &d);
+	}
+}
+
+static bool view_key(fw89_screen *s, const struct fw89_key *k) {
+	if (k->type != FW89_KEY_PRESS ||
+	        (k->role != FW89_ROLE_SOFT_LEFT && k->role != FW89_ROLE_CENTER))
+		return false;
+	struct messages *m = fw89_screen_ctx(s);
+	const char *items[] = {fw89_tr(m->opened.state == FW89_SMS_INBOX ? "messages.reply"
+	                                                               : "messages.write"),
+	        fw89_tr("messages.delete")};
+	fw89_sheet(s, fw89_tr("ui.options"), items, 2, 0, choice);
+	return true;
+}
+
+static void view_build(fw89_screen *s) {
+	struct messages *m = fw89_screen_ctx(s);
+	fw89_title_data(s, m->opened.number);
+	fw89_textview(s, m->opened.text);
+	fw89_softkeys(s, fw89_tr("ui.options"), FW89_ICON_NONE, fw89_tr("ui.back"));
+}
+
+static void view_destroy(fw89_screen *s) {
+	struct messages *m = fw89_screen_ctx(s);
+	m->view = NULL;
+}
+
+static const struct fw89_screen_def view = {.id = "message", .build = view_build,
+        .key = view_key, .destroy = view_destroy};
+
+/* --- Newest first --------------------------------------------------------------------------- */
+
+static void list_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
+	struct messages *m = fw89_screen_ctx(s);
+	if (!i) {
+		r->kind = FW89_ROW_SINGLE;
+		r->icon = FW89_ICON_PENCIL_SIMPLE;
+		r->label = fw89_tr(m->number[0] || m->text[0] ? "messages.draft" : "messages.write");
+		return;
+	}
+	struct summary *row = &m->rows[i - 1];
+	r->kind = FW89_ROW_DOUBLE;
+	r->flags = FW89_ROW_DATA | (row->unread ? FW89_ROW_ACCENT : 0);
+	r->icon = row->unread ? FW89_ICON_CIRCLE | FW89_ICON_FILL : FW89_ICON_FILE_TEXT;
+	r->label = row->number;
+	r->sub = status(row->state, row->unread);
+}
+
+static void list_build(fw89_screen *s) {
+	struct messages *m = fw89_screen_ctx(s);
+	fw89_title(s, fw89_tr("messages.name"));
+	fw89_list(s, m->n + 1, -1, list_row, 0);
+	fw89_softkeys(s, NULL, FW89_ICON_CHECK, fw89_tr("ui.back"));
+}
+
+static void select_row(fw89_screen *s, unsigned i) {
+	struct messages *m = fw89_screen_ctx(s);
+	if (!i) {
+		fw89_screen_push(fw89_screen_app(s), &composer, m);
+		return;
+	}
+	uint32_t id = m->rows[i - 1].id;
+	int err = fw89_sms_get(i - 1, &m->opened);
+	if (err || m->opened.id != id) {
+		refresh(m, id);
+		return;
+	}
+	if (m->opened.unread) {
+		err = fw89_sms_read(id);
+		if (err)
+			fw89_toast(failure(err), FW89_ICON_WARNING);
+		else
+			m->rows[i - 1].unread = false;
+	}
+	m->view = fw89_screen_push(fw89_screen_app(s), &view, m);
+}
+
+static const struct fw89_screen_def list = {.id = "messages", .build = list_build,
+        .activate = select_row};
+
+static int create(fw89_app *app) {
+	struct messages *m = calloc(1, sizeof(*m));
+	if (!m)
+		return -ENOMEM;
+	fw89_app_set_data(app, m);
+	int id = fw89_subscribe(app, FW89_EV_MASK(FW89_EV_SMS), changed, m);
+	if (id < 0)
+		return id;
+	refresh(m, 0);
+	m->list = fw89_screen_push(app, &list, m);
+	return m->list ? 0 : -ENOMEM;
+}
+
+static void destroy(fw89_app *app) {
+	free(fw89_app_data(app));
+}
+
+const struct fw89_app_def fw89_app_messages = {.id = "messages", .name = "messages.name",
+        .status = "messages.caption", .icon = FW89_ICON_FILE_TEXT, .create = create,
+        .destroy = destroy};

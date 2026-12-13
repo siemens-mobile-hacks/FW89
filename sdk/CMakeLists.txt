@@ -41,6 +41,7 @@ target_link_libraries(fw89_sdk_impl PUBLIC fw89_sdk PRIVATE fw89_settings fw89_s
 	fw89_text fw89_bus fw89_audiod fw89_mediad fw89_platform fw89_java_core PRIVATE fw89_mbedtls
 	fw89_archive fw89_lodepng fw89_picture fw89_video)
 if(FW89_TELEPHONY)
+	target_compile_definitions(fw89_sdk_impl PRIVATE FW89_SDK_SMS)
 	target_link_libraries(fw89_sdk_impl PRIVATE fw89_telephony_if)
 else()
 	# telephony.c compiles without the stack too: the headers alone

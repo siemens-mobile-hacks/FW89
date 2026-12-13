@@ -17,6 +17,7 @@
 #include <fw89/media.h>
 #include <fw89/picture.h>
 #include <fw89/settings.h>
+#include <fw89/sms.h>
 #include <fw89/timer.h>
 #include <fw89/tls.h>
 #include <fw89/ui.h>

@@ -17,6 +17,7 @@
 #include <bus/bus.h>
 #include <mediad/index.h>
 #include <mediad/msg.h>
+#include <fw89/sms.h>
 #include <platform/board.h>
 #include <platform/cpu.h>
 #include <platform/imei.h>
@@ -679,6 +680,15 @@ void ui_sdk_bus_in(const struct bus_msg *m) {
 		return;
 	uint16_t block = m->h.type & 0xFF00;
 	if (block == 0x0900) {
+		if (m->h.kind == BUS_K_EVENT && m->h.type == TELEPHONY_EVT_SMS) {
+			struct fw89_event ev = {.type = FW89_EV_SMS};
+			memcpy(&ev.u.sms.id, m->data, sizeof(ev.u.sms.id));
+			deliver(&ev);
+			struct fw89_sms newest;
+			if (!fw89_sms_get(0, &newest) && newest.id == ev.u.sms.id && newest.unread)
+				ui_toast_show(ui_tr("messages.received"), FW89_ICON_FILE_TEXT);
+			return;
+		}
 		if (m->h.type == TELEPHONY_EVT_PIN) {
 			telephony_in(m);
 			return;

@@ -125,7 +125,7 @@ endif()
 # come first, where the walks (test/ui/*.walk) expect them.
 # The browser is a user app like Music and Files; Settings stays the last row (the walks wrap
 # up to it, test/ui/settings.walk).
-set(FW89_APP_ORDER uidemo hello music files browser j2me terminal settings about pictures video viewer)
+set(FW89_APP_ORDER uidemo hello music files browser j2me terminal messages settings about pictures video viewer)
 set_property(GLOBAL PROPERTY FW89_APPS)
 function(fw89_app name)
 	add_library(fw89_app_${name} STATIC ${ARGN})

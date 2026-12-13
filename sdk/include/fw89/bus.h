@@ -31,6 +31,7 @@ enum fw89_event_type {
 	FW89_EV_PIN,       /* the SIM's answer to fw89_telephony_pin() (below) */
 	FW89_EV_CALL,      /* the call changed: dialling, alerting, incoming, active, ended (below) */
 	FW89_EV_JAVA,      /* the Java host printed output or changed state (fw89/java.h) */
+	FW89_EV_SMS,       /* the record u.sms.id changed, refresh the list */
 };
 
 #define FW89_EV_MASK(type) (1u << (type))
@@ -127,6 +128,9 @@ struct fw89_event {
 			uint8_t tries;
 		} pin;
 		struct fw89_call call;
+		struct {
+			uint32_t id;
+		} sms;
 	} u;
 };
 

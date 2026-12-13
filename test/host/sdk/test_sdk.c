@@ -20,6 +20,7 @@
 #include <fw89/media.h>
 #include <fw89/ui.h>
 #include <fw89/settings.h>
+#include <fw89/sms.h>
 #include <fw89/version.h>
 
 #include "check.h"
@@ -224,6 +225,17 @@ static void test_surface(void) {
 	fw89_surface_free(NULL);
 }
 
+static void test_sms_without_service(void) {
+	struct fw89_sms sms;
+	unsigned used, limit;
+	uint32_t id;
+	CHECK_INT(fw89_sms_length("abc", &used, &limit), -ENOSYS);
+	CHECK_INT(fw89_sms_get(0, &sms), -ENOSYS);
+	CHECK_INT(fw89_sms_send("123", "abc", &id), -ENOSYS);
+	CHECK_INT(fw89_sms_read(1), -ENOSYS);
+	CHECK_INT(fw89_sms_delete(1), -ENOSYS);
+}
+
 static void test_audio(void) {
 	struct fw89_playback pb;
 	CHECK_INT(fw89_audio_volume(), 9);
@@ -233,8 +245,8 @@ static void test_audio(void) {
 	CHECK_INT(pb.volume, 4);
 	CHECK_INT(fw89_audio_open("/card/a.mp3", 0, true), -ENOSYS);
 	CHECK_INT(fw89_audio_set_eq(FW89_EQ_COUNT), -ERANGE);
-	CHECK_INT(fw89_api_version(), 0x0027);
-	CHECK_INT(FW89_API_VERSION, (0 << 8) | 39);
+	CHECK_INT(fw89_api_version(), 0x0028);
+	CHECK_INT(FW89_API_VERSION, (0 << 8) | 40);
 }
 
 /* No mediad and no index: everything is empty or -ENOSYS, nothing crashes. */
@@ -288,6 +300,7 @@ int main(int argc, char *argv[]) {
 	test_files();
 	test_surface();
 	test_audio();
+	test_sms_without_service();
 	test_media(argv[1]);
 	test_names();
 	return check_result("test_sdk");
