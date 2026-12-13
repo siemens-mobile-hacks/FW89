@@ -116,6 +116,23 @@ static void refill2(CABACContext *c){
 static av_always_inline int get_cabac_inline(CABACContext *c, uint8_t * const state){
     int s = *state;
     int RangeLPS= ff_h264_lps_range[2*(c->range&0xC0) + s];
+#if FW89_LAVC_8BIT && defined(CABAC) && HAVE_ARMV5TE_INLINE && !HAVE_ARMV6T2_INLINE && CABAC_BITS == 16
+    /* FW89: in h264_cabac.c, let ARM conditional instructions select the
+     * interval. Keep it in registers across the state byte store. Range is
+     * always 1..511, so CLZ gives the shift to put its top bit at bit 8. */
+    unsigned range = c->range - RangeLPS;
+    unsigned low = c->low;
+    if (low > range << 17) {
+        low -= range << 17;
+        range = RangeLPS;
+        s = ~s;
+    }
+    *state = (ff_h264_mlps_state + 128)[s];
+    int bit = s & 1;
+    int shift = __builtin_clz(range) - 23;
+    c->range = range << shift;
+    c->low = low << shift;
+#else
     int bit, lps_mask;
 
     c->range -= RangeLPS;
@@ -131,6 +148,7 @@ static av_always_inline int get_cabac_inline(CABACContext *c, uint8_t * const st
     lps_mask= ff_h264_norm_shift[c->range];
     c->range<<= lps_mask;
     c->low  <<= lps_mask;
+#endif
     if(!(c->low & CABAC_MASK))
         refill2(c);
     return bit;
