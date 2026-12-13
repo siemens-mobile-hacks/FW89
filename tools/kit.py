@@ -91,7 +91,8 @@ def build(board, out, logs, env):
     py = sys.executable
     fw = [py, 'tools/fw89.py']
     steps = [('ram', fw + ['build', '--board', board, '--ram', '--debug']),
-             ('emu', fw + ['flash', '--board', board, '--debug', '--base', str(base(env, board, emu=True)),
+             ('flash', fw + ['build', '--board', board, '--debug']),
+             ('emu', fw +['flash', '--board', board, '--debug', '--base', str(base(env, board, emu=True)),
                            '--out', str(out / f'fw89-{board}-emu.bin')])]
     if board == 'el71':
         steps.insert(1, ('music', fw + ['build', '--board', board, '--ram', '--samples', '--debug']))
