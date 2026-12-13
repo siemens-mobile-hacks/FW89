@@ -90,8 +90,9 @@ on the card `"R"`. Times are the phone's local time. Lines end in CR LF, entries
 the partitioned form (`32 len kind len "\Name"` in UTF-16) asks about that root folder, and a name
 without a backslash or an unknown one about Data, as on the stock. A root that isn't mounted
 answers 0 and FFFFFFFF, as the stock does for `\MMCard` without a card. FW89 counts through
-`statfs()`: f_blocks × f_bsize and f_bavail × f_bsize. sieffs reports 1 KiB blocks, so FW89's
-numbers are whole KiB (the stock's are byte counts of its own reckoning: EL71 Data 17,573,880).
+`statfs()` using f_blocks × f_bsize and f_bavail × f_bsize. On sieffs these estimate writable
+file data after the driver's reserves and per-piece costs, rounded down to whole KiB. The
+stock firmware uses its own reserve and reports bytes (EL71 Data 17,573,880).
 
 ## Operations
 
@@ -152,7 +153,7 @@ a missing file and for a folder without -r, rm -r, a file to and from the card.
 | | Stock EL71v45 / S75v40 | FW89 |
 |---|---|---|
 | Root folders | Cache, Config, Data (MMCard with a card) | Data and MMCard (Cache, Config in RAM boot) |
-| Capacity | its own byte count (EL71 Data 16.8 MB, S75 25.8 MB) | statfs of /data in KiB (flash image: EL71 36.5 MB, S75 37.0 MB) |
+| Capacity | its own byte count (EL71 Data 16.8 MB, S75 25.8 MB) | `statfs` of /data in KiB (before sieffs `ce23537`, flash images reported EL71 36.5 MB and S75 37.0 MB) |
 | Push speed, emulator | 10.9 KB/s | 11.1 KB/s |
 | Hidden folders (Data/System) | `user-perm="WD"` | `RWD`: sieffs doesn't expose the hidden attribute |
 | Names with `& < > " '` | written raw into the XML | escaped (`&amp;` …): the listing stays well-formed |
@@ -198,9 +199,9 @@ With a debug or release image on the EL71 or S75, the data cable on a PC, 115200
 
 ## Open
 
-- **Byte-exact capacity** would need sieffs's own count (`sieffs_statvfs`) through the NuttX glue
-  (os/nuttx/patches/0005-sieffs.patch) and a platform call; statfs's 1 KiB blocks are close enough
-  for every tool tried.
+- **Matching stock capacity byte for byte** would require exposing `sieffs_obex_space` through
+  the NuttX adapter and a platform call. The host tool's `obex-info` provides that figure for
+  comparison.
 - **Hidden and system attributes** of sieffs files aren't reported, so `WD` folders read as `RWD`.
 - **Bluetooth, IrDA, USB**: no drivers.
 - **The S68's max packet** is the EL71's until a stock S68 is measured.

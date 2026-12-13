@@ -1766,9 +1766,13 @@ littlefs:*
   header is written once, at its close or `fsync`: what a file costs does not depend on the size
   of the application's writes. Until then the header on the flash is the file's as it was
   opened: `stat()` and other handles see the old size (`sieffs/doc/differences.md`, W3).
-- The capacity and free space of `df` are told as the stock firmware tells them over OBEX, to the
-  byte on the same disk (the EL71: 17,573,880 and 6,435,064); the driver's write limit is wider
-  than what it reports.
+- The original `sieffs_statvfs` reproduced the stock OBEX figures on the same volume
+  (EL71 total 17,573,880 bytes, free 6,435,064). The driver's write limit was higher.
+- *2026-12-13, sieffs `ce23537`.* `sieffs_statvfs` and the host tool's `info` now estimate usable
+  file data after the driver's reclaim and write reserves and each piece's storage costs.
+  NuttX rounds down to 1 KiB blocks for `df` and FW89's OBEX service. Metadata, fragmentation
+  and record or index limits can reduce what a particular write fits. `sieffs_obex_space` and
+  the host tool's `obex-info` retain the stock calculation for comparisons.
 - Verified in the emulator: `test/emu/nor_data.py --data-fs sieffs` passes on both boards (a
   preloaded volume mounted without formatting, files kept over restarts, `fw89 rww` without a
   lost tick, 8 power cuts each with every file old or new, `fw89img verify`). The emulator does
