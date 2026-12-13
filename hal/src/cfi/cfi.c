@@ -210,6 +210,12 @@ HAL_RAMFUNC static uint16_t wait_ready(
 
 /* Ends an operation: clears the status register's errors and returns to read-array mode. */
 HAL_RAMFUNC static int finish(uint32_t addr, uint16_t sr) {
+#ifdef CFI_S66
+	/* A timed-out Intel operation may still be in progress. Leave busy
+	 * asserted so the S66 MTD quarantines the chip until reset. */
+	if (!(sr & HAL_CFI_SR_READY))
+		return HAL_CFI_ERR_TIMEOUT;
+#endif
 	int err = sr & HAL_CFI_SR_READY ? hal_cfi_decode_status(sr) : HAL_CFI_ERR_TIMEOUT;
 	uint32_t s = irq_mask();
 
@@ -562,9 +568,13 @@ HAL_RAMFUNC static int program_chunk(
 			break;
 	}
 	if (!(sr & HAL_CFI_SR_READY)) {
+#ifdef CFI_S66
+		irq_restore(s);
+#else
 		put(addr, CMD_READ_ARRAY);
 		irq_restore(s);
 		g_busy = 0;
+#endif
 		return HAL_CFI_ERR_TIMEOUT;
 	}
 	put(addr, (uint16_t)(words - 1));

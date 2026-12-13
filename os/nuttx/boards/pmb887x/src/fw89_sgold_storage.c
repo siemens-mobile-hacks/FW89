@@ -105,11 +105,13 @@ static bool stock_geometry(void) {
 }
 
 static int stock_change(const struct stock *s, size_t off, size_t len, const uint8_t *src) {
-	if (!mounts_ready)
-		return -EROFS;
 	int ret = nxmutex_lock(&bus_lock);
 	if (ret < 0)
 		return ret;
+	if (!mounts_ready || hal_cfi_busy()) {
+		nxmutex_unlock(&bus_lock);
+		return -EROFS;
+	}
 	while (len) {
 		uint32_t addr = sector(s, off / SECTOR) + off % SECTOR;
 		uint32_t base, size;
@@ -127,8 +129,9 @@ static int stock_change(const struct stock *s, size_t off, size_t len, const uin
 		int err = hal_cfi_unlock(&chip, base);
 		if (!err)
 			err = src ? hal_cfi_program(&chip, addr, src, n) : hal_cfi_erase(&chip, addr);
-		int lock = hal_cfi_lock(&chip, base);
+		int lock = hal_cfi_busy() ? HAL_CFI_ERR_TIMEOUT : hal_cfi_lock(&chip, base);
 		if (err || lock) {
+			mounts_ready = false;
 			syslog(LOG_ERR, "sgold: CFI %08lx error %d lock %d\n",
 			       (unsigned long)addr, err, lock);
 			ret = -EIO;
@@ -179,6 +182,10 @@ static ssize_t stock_read(struct mtd_dev_s *dev, off_t off, size_t len, uint8_t 
 	int ret = nxmutex_lock(&bus_lock);
 	if (ret < 0)
 		return ret;
+	if (hal_cfi_busy()) {
+		nxmutex_unlock(&bus_lock);
+		return -EIO;
+	}
 #endif
 	size_t left = len;
 	while (left) {
