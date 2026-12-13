@@ -164,3 +164,9 @@ CHECK_BOARDS='el71 s75 s68' CHECK_TESTS=fw89-release CHECK_JOBS=3 scripts/check.
 
 These are emulator diagnostics and smoke tests. Production image parity,
 physical installation and full release performance are separate work.
+
+For longer tests, use `--no-build --artifacts PATH` on sgold_shell.py.
+Copy `s66/fw89-s66.img`, `s66-ram/fw89-s66.bin` and
+`s66-ram/gen/board.c` under that directory, preserving their relative
+paths. This pins the payloads and key table even when a separate
+`scripts/check.sh emu` preparation rebuilds the main output directory.

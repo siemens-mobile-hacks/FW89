@@ -98,8 +98,8 @@ def wait(con, pattern, offset=0):
         time.sleep(0.025)
 
 
-def check_input(name, con, profile, total):
-    keys = board_keys(ROOT / 'build/s66-ram', profile) + ['END_CALL']
+def check_input(name, con, profile, total, artifacts):
+    keys = board_keys(artifacts / 's66-ram', profile) + ['END_CALL']
     require(len(keys) == len(set(keys)) == total, f'{profile} keypad size')
     bindings = {**QEMU_KEYS, **EXPANDER_KEYS}
     if profile in SK65:
@@ -130,7 +130,7 @@ def check_input(name, con, profile, total):
     print(f'keys: {profile} {total} keys passed', flush=True)
 
 
-def exercise(name, flash, payload, cycles, profile, all_keys):
+def exercise(name, flash, payload, cycles, profile, all_keys, artifacts):
     hwid, panel, total = PROFILES[profile]
     sirius = profile in SIRIUS
     model = 'sk65' if profile in SK65 else profile
@@ -191,7 +191,7 @@ def exercise(name, flash, payload, cycles, profile, all_keys):
         wait(con, f'ui: shown menu keys {count}\\b')
         press('f4', 'home')
         if all_keys:
-            check_input(name, con, profile, total)
+            check_input(name, con, profile, total, artifacts)
     finally:
         run(*EMU, 'stop', name)
     require(filecmp.cmp(flash, path / 'flash.bin', shallow=False), 'NOR changed')
@@ -229,7 +229,11 @@ def main():
     parser.add_argument('--profile', choices=[*PROFILES, *GROUPS], default='s66')
     parser.add_argument('--all-keys', action='store_true')
     parser.add_argument('--only', choices=['flash', 'ram'])
+    parser.add_argument('--artifacts', type=Path, help='frozen build tree for --no-build')
     args = parser.parse_args()
+    if args.artifacts and not args.no_build:
+        parser.error('--artifacts requires --no-build')
+    artifacts = args.artifacts.resolve() if args.artifacts else ROOT / 'build'
     require(args.cycles > 0, 'expected at least one cycle')
     profiles = GROUPS.get(args.profile, [args.profile])
     with tempfile.TemporaryDirectory(dir=ROOT / 'build', prefix='sgold-shell-') as tmp:
@@ -245,7 +249,7 @@ def main():
                 flash = Path(tmp) / f'{profile}-{mode}.bin'
                 if cable:
                     shutil.copyfile(base, flash)
-                    payload = ROOT / 'build/s66-ram/fw89-s66.bin'
+                    payload = artifacts / 's66-ram/fw89-s66.bin'
                     if profile in SK65:
                         source = payload
                         payload = Path(tmp) / f'{profile}-layout.bin'
@@ -254,9 +258,9 @@ def main():
                 else:
                     payload = None
                     run(sys.executable, 'tools/sgold/package.py', '--board', profile,
-                        '--base', base, '--image', ROOT / 'build/s66/fw89-s66.img', '--out', flash)
+                        '--base', base, '--image', artifacts / 's66/fw89-s66.img', '--out', flash)
                 exercise(f'{args.name}-{profile}-{mode}', flash, payload, args.cycles,
-                         profile, args.all_keys)
+                         profile, args.all_keys, artifacts)
                 flash.unlink()
 
 
