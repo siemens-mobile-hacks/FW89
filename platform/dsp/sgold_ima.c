@@ -48,11 +48,11 @@ bool sgold_route_snapshot(void) {
 }
 #endif
 
-static int transfer(unsigned pipe, const uint16_t *words, size_t count) {
+static int transfer(unsigned pipe, const uint16_t *words, size_t nwords) {
 	unsigned base = pipe == CONFIG ? 0x21 : 0x3d;
 	if (hal_dsp_flags() & pipe)
 		return -EBUSY;
-	hal_dsp_shared_write(base, words, count);
+	hal_dsp_shared_write(base, words, nwords);
 	hal_dsp_flags_set(pipe);
 	hal_dsp_signal(pipe);
 	uint64_t start = hal_time_us();
