@@ -391,6 +391,23 @@ static void test_reopen(void) {
 	CHECK_INT(bus_poll(a, &m), 0);
 	bus_close(b);
 	CHECK_INT(bus_reply(a, &m, 0, NULL, 0), -ENOENT);
+	b = bus_open(BUS_EP_TEST1, 0);
+	CHECK_INT(bus_reply(a, &m, 0, NULL, 0), -ENOENT);
+	CHECK_INT(bus_poll(b, &m), -EAGAIN);
+
+	/* The same request to the same service after a reopen has a fresh reply queue.
+	 * The old timed-out call must not be able to satisfy the new one. */
+	struct bus_msg reply;
+	bus_close(b);
+	b = bus_open(BUS_EP_TEST1, 0);
+	CHECK_INT(bus_call(b, BUS_EP_TEST0, TEST_REQ_ECHO, NULL, 0, &reply, 5), -ETIMEDOUT);
+	CHECK_INT(bus_poll(a, &m), 0);
+	bus_close(b);
+	b = bus_open(BUS_EP_TEST1, 0);
+	CHECK_INT(bus_reply(a, &m, 0, NULL, 0), -ENOENT);
+	CHECK_INT(bus_call(b, BUS_EP_TEST0, TEST_REQ_ECHO, NULL, 0, &reply, 5), -ETIMEDOUT);
+	CHECK_INT(bus_poll(a, &m), 0);
+	bus_close(b);
 	bus_close(a);
 }
 

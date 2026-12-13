@@ -32,7 +32,7 @@ struct bus {
 	mqd_t rx, rx_nb, rx_reply;
 	pthread_mutex_t lock; /* dst[], seq, stats */
 	pthread_mutex_t call_lock;
-	uint16_t seq;
+	uint16_t seq, instance;
 	struct bus_stats stats;
 	struct dst dst[BUS_EP_MAX][2];
 };
@@ -140,7 +140,7 @@ struct bus *bus_open(enum bus_endpoint ep, unsigned depth) {
 		goto out;
 	}
 	g.open_mask |= 1u << ep;
-	g.incarnation[ep]++;
+	b->instance = (uint16_t)++g.incarnation[ep];
 out:
 	pthread_mutex_unlock(&g.lock);
 	if (err) {
@@ -218,7 +218,8 @@ int bus_unsubscribe(struct bus *b, enum bus_topic topic) {
 
 /* Sends without blocking to dst's main or reply queue. Called with b->lock held. */
 static int deliver_locked(
-        struct bus *b, unsigned dst, int which, const struct bus_msg *m, size_t len) {
+        struct bus *b, unsigned dst, int which, const struct bus_msg *m, size_t len,
+        const struct bus_msg *req) {
 	struct dst *d = &b->dst[dst][which];
 	uint32_t inc;
 	bool up;
@@ -226,9 +227,11 @@ static int deliver_locked(
 	pthread_mutex_lock(&g.lock);
 	up = (g.open_mask >> dst) & 1;
 	inc = g.incarnation[dst];
-	pthread_mutex_unlock(&g.lock);
-	if (!up)
+	if (!up || (req && req->h.instance != (uint16_t)inc)) {
+		pthread_mutex_unlock(&g.lock);
 		return -ENOENT;
+	}
+	/* Pin the queue name until open. A close/reopen after that cannot redirect the send. */
 	if (d->open && d->incarnation != inc) {
 		mq_close(d->q);
 		d->open = false;
@@ -237,20 +240,25 @@ static int deliver_locked(
 		char name[QNAME_MAX];
 		make_name(name, dst, which);
 		d->q = mq_open(name, O_WRONLY | O_NONBLOCK);
-		if (d->q == (mqd_t)-1)
-			return errno == ENOENT ? -ENOENT : -errno;
+		if (d->q == (mqd_t)-1) {
+			int err = errno;
+			pthread_mutex_unlock(&g.lock);
+			return -err;
+		}
 		d->open = true;
 		d->incarnation = inc;
 	}
+	pthread_mutex_unlock(&g.lock);
 	if (mq_send(d->q, (const char *)m, sizeof(m->h) + len, 0) < 0)
 		return errno == EAGAIN ? -EAGAIN : -errno;
 	b->stats.sent++;
 	return 0;
 }
 
-static int deliver(struct bus *b, unsigned dst, int which, const struct bus_msg *m, size_t len) {
+static int deliver(struct bus *b, unsigned dst, int which, const struct bus_msg *m,
+        size_t len, const struct bus_msg *req) {
 	pthread_mutex_lock(&b->lock);
-	int r = deliver_locked(b, dst, which, m, len);
+	int r = deliver_locked(b, dst, which, m, len, req);
 	pthread_mutex_unlock(&b->lock);
 	return r;
 }
@@ -266,6 +274,7 @@ static int build(struct bus *b, struct bus_msg *m, uint16_t type, uint8_t kind, 
 	if (kind == BUS_K_REQUEST || kind == BUS_K_CALL) {
 		pthread_mutex_lock(&b->lock);
 		m->h.seq = ++b->seq;
+		m->h.instance = b->instance;
 		pthread_mutex_unlock(&b->lock);
 	}
 	if (len)
@@ -284,7 +293,7 @@ int bus_send(struct bus *b, enum bus_endpoint dst, uint16_t type, const void *da
 	if (!valid_dst(dst))
 		return -EINVAL;
 	r = build(b, &m, type, BUS_K_SEND, data, len);
-	return r ? r : deliver(b, dst, Q_MAIN, &m, len);
+	return r ? r : deliver(b, dst, Q_MAIN, &m, len, NULL);
 }
 
 int bus_request(struct bus *b, enum bus_endpoint dst, uint16_t type, const void *data, size_t len) {
@@ -295,7 +304,7 @@ int bus_request(struct bus *b, enum bus_endpoint dst, uint16_t type, const void 
 		return -EINVAL;
 	r = build(b, &m, type, BUS_K_REQUEST, data, len);
 	if (!r)
-		r = deliver(b, dst, Q_MAIN, &m, len);
+		r = deliver(b, dst, Q_MAIN, &m, len, NULL);
 	return r ? r : m.h.seq;
 }
 
@@ -312,7 +321,7 @@ int bus_reply(struct bus *b, const struct bus_msg *req, int status, const void *
 		return r;
 	m.h.seq = req->h.seq;
 	m.h.status = (int16_t)status;
-	r = deliver(b, req->h.sender, req->h.kind == BUS_K_CALL ? Q_REPLY : Q_MAIN, &m, len);
+	r = deliver(b, req->h.sender, req->h.kind == BUS_K_CALL ? Q_REPLY : Q_MAIN, &m, len, req);
 	if (r == -EAGAIN) {
 		pthread_mutex_lock(&b->lock);
 		b->stats.dropped++;
@@ -338,7 +347,7 @@ int bus_publish(struct bus *b, enum bus_topic topic, uint16_t type, const void *
 	for (unsigned d = 0; d < BUS_EP_MAX; d++) {
 		if (!((subs >> d) & 1))
 			continue;
-		if (deliver_locked(b, d, Q_MAIN, &m, len) == 0)
+		if (deliver_locked(b, d, Q_MAIN, &m, len, NULL) == 0)
 			n++;
 		else
 			b->stats.dropped++;
@@ -418,7 +427,7 @@ int bus_recv(struct bus *b, struct bus_msg *msg, int timeout_ms) {
 static int send_call(
         struct bus *b, unsigned dst, const struct bus_msg *m, size_t len, int64_t deadline) {
 	for (;;) {
-		int r = deliver(b, dst, Q_MAIN, m, len);
+		int r = deliver(b, dst, Q_MAIN, m, len, NULL);
 		if (r != -EAGAIN)
 			return r;
 		if (deadline >= 0 && mono_ms() >= deadline)
