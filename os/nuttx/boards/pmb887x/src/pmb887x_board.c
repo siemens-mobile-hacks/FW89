@@ -104,7 +104,11 @@ static void s66_pattern(void) {
 	uint32_t start = hal_stm_us();
 	bool ok = ready && hal_sgold_display_write(0, 0, 132, 176, frame[0], 132);
 	uint32_t elapsed = hal_stm_us() - start;
+#ifdef FW89_S66_PULSE
+	bool light = ok && hal_s66_light_pulse();
+#else
 	bool light = ok && hal_sgold_light(false) && hal_sgold_light(true);
+#endif
 	syslog(LOG_INFO, "s66: LR38826 %d pattern %d in %u us light %d\n", ready, ok, elapsed, light);
 }
 #endif

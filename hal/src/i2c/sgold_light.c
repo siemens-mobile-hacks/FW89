@@ -155,6 +155,58 @@ static void release(void) {
 	hal_mutex_unlock(&bus_lock);
 }
 
+#ifdef FW89_S66_PULSE
+/* S66 RAM NSH only. See doc/hw/pmic-stock-writes.md. */
+static bool matches(uint8_t reg, uint8_t expected) {
+	uint8_t value;
+	if (!s66_transfer(reg, &value, true))
+		return false;
+	if (value == expected)
+		return true;
+	hal_log(HAL_LOG_WARN, "S66 pulse %02x=%02x expected=%02x", reg, value, expected);
+	return false;
+}
+
+bool hal_s66_light_pulse(void) {
+	if (!fw89_board_is(FW89_PHONE_S66))
+		return false;
+	acquire();
+	bool ready = matches(0, 0xfc) && matches(7, 9) &&
+	             light_write(0x0c, 6) && light_write(0x12, 0) && light_write(0x13, 0) &&
+	             light_write(0x14, 0) && matches(0x0c, 6) && matches(0x12, 0) &&
+	             matches(0x13, 0) && matches(0x14, 0) && light_write(0x14, 0x20);
+	if (ready) {
+		hal_msleep(300);
+		ready = matches(0, 0xfc) && matches(7, 9) && matches(0x14, 0x20);
+	}
+	if (!ready) {
+		release();
+		hal_log(HAL_LOG_WARN, "S66 pulse skipped, no supply write");
+		return false;
+	}
+	hal_log(HAL_LOG_INFO, "S66 pulse ID=fc 07=09 0c=06 12=00 13=00 14=20, 3 seconds");
+	uint8_t enable = 0x0d;
+	bool lit = s66_transfer(7, &enable, false) && matches(7, 0x0d) &&
+	           light_write(0x12, 0x40) && light_write(0x13, 0x40) &&
+	           matches(0x12, 0x40) && matches(0x13, 0x40) && matches(0x14, 0x20);
+	if (lit)
+		hal_msleep(3000);
+
+	/* Even an unacknowledged transfer may have reached the PMIC. Execute
+	 * every cleanup step once, regardless of any earlier failure. */
+	uint8_t restore = 9;
+	bool first = light_write(0x12, 0);
+	bool second = light_write(0x13, 0);
+	bool off = s66_transfer(7, &restore, false);
+	bool verified = matches(7, 9) && matches(0x12, 0) && matches(0x13, 0);
+	release();
+	bool clean = first && second && off && verified;
+	hal_log(lit && clean ? HAL_LOG_INFO : HAL_LOG_WARN,
+	        "S66 pulse active=%d restored=%d", lit, clean);
+	return lit && clean;
+}
+#endif
+
 bool hal_sgold_light(bool on) {
 	acquire();
 	uint8_t id;

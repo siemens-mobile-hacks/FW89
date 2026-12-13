@@ -20,7 +20,8 @@ from key_log import QEMU_KEYS
 from nuttx_nsh import Console, EMU, PROMPT, ROOT, WINDOW_S, check_nsh, wadog_intervals
 from ramboot_test import boot
 
-BUILD = ROOT / 'build/s66-ram-nsh'
+PULSE = os.environ.get('FW89_S66_PULSE') == '1'
+BUILD = ROOT / 'build' / ('s66-ram-pulse' if PULSE else 's66-ram-nsh')
 RAM = 0xA8000000
 SIZE = 8 << 20
 GUARD = 256
@@ -100,6 +101,16 @@ def check_light(trace):
     writes = re.findall(r'\[PMIC\] WRITE\[1\] (\w+): (\w+)', trace)
     require(ids == ['FC', 'FC'], f'unexpected PMIC identification: {ids}')
     dark = [('0C', '06'), ('12', '00'), ('13', '00'), ('14', '00')]
+    if PULSE:
+        require(writes == dark + [('14', '20'), ('07', '0D'), ('12', '40'), ('13', '40'),
+                                  ('12', '00'), ('13', '00'), ('07', '09')],
+                f'unexpected pulse writes: {writes}')
+        levels = re.findall(r'\[PMIC\] +READ\[1\] 07: (\w+)', trace)
+        require(levels == ['09', '09', '0D', '09'], f'unexpected supply levels: {levels}')
+        times = re.findall(r'\[\s*([0-9.]+)\] \[PMIC\] WRITE\[1\] 07:', trace)
+        require(len(times) == 2 and 2.98 < float(times[1]) - float(times[0]) < 3.1,
+                f'invalid boost duration: {times}')
+        return
     require(writes == dark * 2 + [('14', '20'), ('12', '40'), ('13', '40')],
             f'unexpected light writes: {writes}')
 
@@ -115,9 +126,12 @@ def run(name, flash):
         boot(name, BUILD / 'nuttx-nsh.bin', 115200, PROMPT, 180, failures)
         require(not failures, '; '.join(failures))
         log = con.text()
-        require(log.count('S66 light PMIC ID=fc expected=fc') == 2, 'incomplete light identification')
-        require(log.count('S66 light supply 07=09') == 1, 'missing independent supply reading')
-        require('S66 light read 07=09 12=40 13=40 14=20' in log, 'wrong light readback')
+        if PULSE:
+            require('S66 pulse active=1 restored=1' in log, 'pulse or cleanup failed')
+        else:
+            require(log.count('S66 light PMIC ID=fc expected=fc') == 2, 'incomplete light identification')
+            require(log.count('S66 light supply 07=09') == 1, 'missing independent supply reading')
+            require('S66 light read 07=09 12=40 13=40 14=20' in log, 'wrong light readback')
         for expected in ('imgcheck: a ok,', 'imgcheck: b ok,',
                          'board=s66 hwid=333 cpu=26 os=nuttx ram-boot (diagnostic, no flash writer)',
                          'chip 1a00 rev 05, flash cs0 0089:880d 32M cs2 none cs3 none',

@@ -350,6 +350,8 @@ def view_of(board):
 
 def build_nsh(board, fresh, jobs):
     out = out_dir(board, False)
+    if board == 's66' and RAM and os.environ.get('FW89_S66_PULSE') == '1':
+        out = out.with_name('s66-ram-pulse')
     out.mkdir(parents=True, exist_ok=True)
     logfile = out / 'nuttx-nsh.log'
     logfile.write_text('')

@@ -239,3 +239,17 @@ An idle-only completion also requires BUM clear and master mode. Readback
 of 07 is logged separately before the remaining PWM and control reads.
 Supply settings remain untouched. A successful transfer does not prove
 that the physical backlight is on.
+
+### S66 RAM NSH pulse diagnostic only
+
+The physical S66 running 58ae8968 identified FC twice and read back 07=09,
+12=40, 13=40 and 14=20 with the pattern visible under external light.
+For this one diagnostic use `FW89_S66_PULSE=1 python3 test/emu/sgold_nsh.py
+--board s66 --name s66-pulse`. Its separate build/s66-ram-pulse image
+uses the stock enable sequence above, after verifying dark PWM levels,
+master state, FC and the exact initial supply value. In the Cingular
+stock shutdown trace sgp-stock the idle fade ends with 12=00, 13=00,
+07=09 at 79.121477551, 79.121574470 and 79.121671361 s. The pulse
+uses this order after three seconds or immediately on readback failure.
+It checks the restored register values. No supply writes are added to
+the normal NSH, UI or flash images.
