@@ -19,6 +19,7 @@ import subprocess
 import sys
 import tempfile
 import zipfile
+import zlib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -78,6 +79,11 @@ class Run(files_test.Run):
                 if 'documents: busy' not in out:
                     return arg in out or self.fail(where, f'{out!r} lacks {arg!r}')
             return self.fail(where, 'document still loading')
+        if op == 'phone-copy':
+            data = b'Hello from FW89'
+            got = self.tree('/data/music/work.zip.out1')
+            want = {'docs/notes.txt': (len(data), f'{zlib.crc32(data):08X}')}
+            return got == want or self.fail(where, f'extracted on phone: {got}, want {want}')
         if op == 'wait':
             return super().action(where, op, arg)
         if op == 'state':

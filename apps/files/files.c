@@ -173,8 +173,8 @@ bool files_is_jar(const char *name) {
 }
 
 bool files_jar_runs_here(const char *path) {
-	return strlen(path) <= FW89_JAVA_PATH_MAX && strlen(fw89_path_name(path)) <= FW89_JAVA_NAME_MAX &&
-	       !strchr(path, ';');
+	return strlen(path) <= FW89_JAVA_PATH_MAX &&
+	       strlen(fw89_path_name(path)) <= FW89_JAVA_NAME_MAX && !strchr(path, ';');
 }
 
 uint16_t files_icon(const char *name, bool dir) {
@@ -188,6 +188,8 @@ uint16_t files_icon(const char *name, bool dir) {
 		return FW89_ICON_PLAYLIST;
 	if (files_is_jar(name))
 		return FW89_ICON_CARDS;
+	if (files_is_document(name))
+		return !strcasecmp(fw89_path_ext(name), "pdf") ? FW89_ICON_FILE_PDF : FW89_ICON_FILE_ZIP;
 	if (fw89_picture_name(name))
 		return FW89_ICON_FILE_IMAGE;
 	if (fw89_video_name(name))

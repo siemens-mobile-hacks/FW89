@@ -34,6 +34,8 @@ static int extract(struct archive *a, const char *dest, const char *name, bool d
 	char path[256];
 	if (snprintf(path, sizeof(path), "%s/%s", dest, name) >= (int)sizeof(path))
 		return -ENAMETOOLONG;
+	if (dir && path[strlen(path) - 1] == '/')
+		path[strlen(path) - 1] = 0;
 	for (char *p = path + strlen(dest) + 1; *p; p++) {
 		if (*p != '/')
 			continue;
@@ -45,8 +47,14 @@ static int extract(struct archive *a, const char *dest, const char *name, bool d
 			return -EINVAL;
 		*p = '/';
 	}
-	if (dir)
-		return !mkdir(path, 0755) || errno == EEXIST ? 0 : -errno;
+	if (dir) {
+		if (!mkdir(path, 0755))
+			return 0;
+		if (errno != EEXIST)
+			return -errno;
+		struct stat st;
+		return !lstat(path, &st) && S_ISDIR(st.st_mode) ? 0 : -EINVAL;
+	}
 	int fd = open(path, O_CREAT | O_EXCL | O_WRONLY, 0644);
 	if (fd < 0)
 		return -errno;
@@ -73,7 +81,7 @@ static int extract(struct archive *a, const char *dest, const char *name, bool d
 		while (off < n) {
 			ssize_t w = write(fd, buf + off, (size_t)(n - off));
 			if (w <= 0) {
-				err = -EIO;
+				err = w < 0 ? -errno : -EIO;
 				break;
 			}
 			off += w;
@@ -82,13 +90,17 @@ static int extract(struct archive *a, const char *dest, const char *name, bool d
 			break;
 	}
 	if (close(fd) && !err)
-		err = -EIO;
+		err = -errno;
 	if (err)
 		unlink(path);
 	return err;
 }
 
-static int process(struct archive *a, const char *path, const char *dest, int index,
+/* A directory can follow its children in the archive. Restart with its prefix. */
+enum {
+	READ_SUBTREE = 1
+};
+static int process(struct archive *a, const char *path, const char *dest, int index, char *folder,
         int (*visit)(void *, const char *, int64_t), bool (*cancel)(void *), void *ctx) {
 	size_t left = OUTPUT_LIMIT;
 	struct archive_entry *e;
@@ -131,7 +143,17 @@ static int process(struct archive *a, const char *path, const char *dest, int in
 					                               : -1);
 			if (r)
 				return r;
-		} else if (index < 0 || i == index) {
+		} else if (i == index && dir && !*folder) {
+			size_t n = strlen(name);
+			if (n >= 256)
+				return -ENAMETOOLONG;
+			strcpy(folder, name);
+			if (folder[n - 1] == '/')
+				folder[n - 1] = 0;
+			return READ_SUBTREE;
+		} else if (index < 0 || i == index ||
+		           (*folder && !strncmp(name, folder, strlen(folder)) &&
+		                   name[strlen(folder)] == '/')) {
 			if (!created) {
 				if (mkdir(dest, 0755))
 					return -errno;
@@ -140,7 +162,7 @@ static int process(struct archive *a, const char *path, const char *dest, int in
 			int r = extract(a, dest, name, dir, &left, cancel, ctx);
 			if (r == -EEXIST)
 				return -EINVAL;
-			if (r || i == index)
+			if (r || (i == index && !*folder))
 				return r;
 		}
 		i++;
@@ -148,7 +170,7 @@ static int process(struct archive *a, const char *path, const char *dest, int in
 	return status == ARCHIVE_EOF && (!dest || created) ? 0 : -EINVAL;
 }
 
-int archive_process(const char *path, const char *dest, int index,
+static int read_archive(const char *path, const char *dest, int index, char *folder,
         int (*visit)(void *, const char *, int64_t), bool (*cancel)(void *), void *ctx) {
 	if (!path || (!dest && !visit))
 		return -EINVAL;
@@ -169,10 +191,19 @@ int archive_process(const char *path, const char *dest, int index,
 		archive_read_support_filter_zstd(a);
 		archive_read_support_filter_compress(a);
 		r = archive_read_open_fd(a, fd, 16384) == ARCHIVE_OK
-		            ? process(a, path, dest, index, visit, cancel, ctx)
+		            ? process(a, path, dest, index, folder, visit, cancel, ctx)
 		            : -EINVAL;
 		archive_read_free(a);
 	}
 	close(fd);
+	return r;
+}
+
+int archive_process(const char *path, const char *dest, int index,
+        int (*visit)(void *, const char *, int64_t), bool (*cancel)(void *), void *ctx) {
+	char folder[256] = {0};
+	int r = read_archive(path, dest, index, folder, visit, cancel, ctx);
+	if (r == READ_SUBTREE && *folder)
+		return read_archive(path, dest, index, folder, visit, cancel, ctx);
 	return r;
 }

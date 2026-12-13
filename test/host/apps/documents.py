@@ -16,7 +16,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[3]
 
 
-def pdf(armored=False):
+def pdf(armored=False, glyphs=False):
     data = bytearray(b'%PDF-1.4\n')
     offsets = {}
 
@@ -32,7 +32,14 @@ def pdf(armored=False):
     for i, text in [(5, rb'(Page two \(end\)) Tj'), (6, b'[(Hello) -300 <46573839>] TJ')]:
         stream = b'BT /F1 14 Tf 20 250 Td ' + text + b' ET'
         filt = b''
-        if i == 6:
+        if i == 6 and glyphs:
+            stream = (b'BT 1 0 0 1 20 250 Tm (F) Tj ET BT 1 0 0 1 28 250 Tm (W) Tj '
+                      b'8 0 Td (8) Tj 8 0 TD (9) Tj 0 -12 Td (Next) Tj ET')
+            # Literal LZW codes between clear and end, most significant bit first.
+            bits = ''.join(f'{code:09b}' for code in [256, *stream, 257])
+            stream = int(bits.ljust((len(bits) + 7) // 8 * 8, '0'), 2).to_bytes((len(bits) + 7) // 8, 'big')
+            filt = b'/Filter/LZWDecode'
+        elif i == 6:
             stream = zlib.compress(stream)
             filt = b'/Filter/FlateDecode'
             if armored:
@@ -60,6 +67,9 @@ def main():
         assert run('a.pdf') == b'[0]Hello FW89\n[1]Page two (end)\n'
         (root / 'ascii.pdf').write_bytes(pdf(armored=True))
         assert run('ascii.pdf') == run('a.pdf')
+        nested = pdf(glyphs=True).replace(b'/Type/Page/', b'/Group<</Type/Group>>/Type/Page/')
+        (root / 'glyphs.pdf').write_bytes(nested)
+        assert run('glyphs.pdf') == b'[0]FW89\nNext\n[1]Page two (end)\n'
         scan = pdf().replace(b'/Font<</F1 7 0 R>>', b'/XObject<</Image 8 0 R>>')
         scan = scan.replace(b'/Contents 5 0 R', b'').replace(b'/Contents [6 0 R]', b'')
         scan += (b'8 0 obj <</Subtype/Image/Filter/DCTDecode/Length 4>>stream\n'
@@ -90,6 +100,15 @@ def main():
         assert (root / 'one/other').read_bytes() == data * 1024
         assert not (root / 'one/dir').exists()
         run('a.zip', 'one', '-1', ok=False)
+        with zipfile.ZipFile(root / 'dirs.zip', 'w') as z:
+            z.writestr('dir/first', data)
+            z.writestr('dir/', b'')
+            z.writestr('dir/sub/last', data * 2)
+            z.writestr('dir2/other', data)
+        run('dirs.zip', 'selected', '1')
+        assert (root / 'selected/dir/first').read_bytes() == data
+        assert (root / 'selected/dir/sub/last').read_bytes() == data * 2
+        assert not (root / 'selected/dir2').exists()
         run('pack', 'one')
         run('pack', 'one', ok=False)
         with zipfile.ZipFile(root / 'one.zip') as packed:

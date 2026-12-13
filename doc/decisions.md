@@ -2833,4 +2833,6 @@ the current page on demand. It uses the existing SDK inflate and picture calls.
 Archive work runs off the UI thread. SDK 0.36 exposes listing, extraction and ZIP creation.
 A single service uses a subset of libarchive with zlib, Zstandard and bzip2. It writes
 regular files itself so it can limit output, refuse links and require a new destination.
+The user picks the parent folder independently of the source drive so a read-only memory
+card can supply an archive for extraction to the phone.
 See [Documents](ui/README.md#documents) for controls, limits and tests.

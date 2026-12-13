@@ -401,17 +401,21 @@ Files opens `apps/documents` by extension. Back returns to the folder. The norma
 *Open as text* and *Open as hex* actions remain available.
 
 - **PDF** shows reflowed text and a page counter. Up and Down scroll, Left and Right turn
-  pages, and *Pages* jumps to the first or last page. The reader follows the page tree and
+  pages, and *Pages* offers the first page, last page and *Go to page*. Enter the page
+  number with the keypad, erase a digit with the right softkey and confirm with Centre.
+  The reader follows the page tree and
   reads literal and hex strings, including simple ToUnicode mappings. It handles plain,
-  ASCII85 and Flate streams and compressed objects. A page without text can show a single
+  ASCII85, LZW and Flate streams and compressed objects. A page without text can show a single
   embedded JPEG scan. Complex layouts, drawing commands, custom font encodings, other
-  image filters and encrypted PDFs are outside this reader. Limits are 4 MiB per file,
-  8192 objects, 1024 pages, 512 KiB per decoded stream, 1 MiB of expanded object streams
+  image filters and encrypted PDFs are outside this reader. Limits are 6 MiB per file,
+  32768 objects, 2048 pages, 512 KiB per decoded stream, 2 MiB of expanded object streams
   and about 32 KiB of displayed UTF-8 per page.
 - **Archives** lists relative names and sizes where known. Centre extracts the selected
-  entry. The left softkey extracts all entries. Both ask first and save next to the archive
-  in a new folder named after it with `.out1`, `.out2`, etc. A directory entry creates
-  the directory itself. Use *Extract all* for its contents. ZIP, RAR and RAR5, TAR, CPIO,
+  entry. The left softkey extracts all entries. Both open a folder picker beside the archive.
+  Press Left to go up to the drives, Centre to enter a folder, then the left softkey to
+  extract into a new folder named after the archive with `.out1`, `.out2`, etc. Choose
+  Phone for a read-only card. After an error, *Extract to* reopens the drive list.
+  Selecting a directory includes its contents. ZIP, RAR and RAR5, TAR, CPIO,
   gzip, Zstandard, bzip2 and Unix compress are supported, including compressed TAR files,
   CBZ and CBR. Support depends on the compression method and available memory. Encrypted
   archives, split volumes, links, special files and unsafe paths are unsupported.

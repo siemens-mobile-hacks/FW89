@@ -38,6 +38,7 @@ added three.
 
 | File | Phones | Gap |
 |---|---|---|
+| [2026-12-12-host-folder-extraction.md](2026-12-12-host-folder-extraction.md) | el71 | Repeat extraction fails on a directory-backed memory card |
 | [2026-12-11-fetch-span-indirect-jumps.md](2026-12-11-fetch-span-indirect-jumps.md) | el71, s75, s68 | Memory timing charges the code after `ldr pc`, `ldm …{pc}`, `mov pc, rN` or `bxj` as fetched, up to the next `b` or the page end: interpreters are overcharged and evict the modelled I-cache too often |
 | [2026-12-11-stock-stalls-after-scu-reset.md](2026-12-11-stock-stalls-after-scu-reset.md) | el71 | After an SCU reset (its own or FW89's) the stock stalls in its idle loop and stops serving PM_WADOG |
 | [2026-12-11-restart-hides-pmic-window.md](2026-12-11-restart-hides-pmic-window.md) | el71, s75, s68 | An SCU_RST_CON restart never trips the PMIC: no window watchdog, every block reset, END held again |
