@@ -97,10 +97,31 @@ ARM, mixes stereo before resampling to 16 kHz and feeds the
 with the fixed stock analog route. Headset detection and output, MIDI,
 voice routing and simultaneous streams remain unqualified.
 
+## Creating one internal drive
+
+Only the installed S66 application offers this operation. A working
+stock layout boots directly into FW89. With no recognizable volumes or
+a damaged set, the startup screen offers **Create** or **Off** before
+opening Java, media services or OBEX. An I/O failure blocks formatting.
+In a running installation use **Settings → Storage → Erase drives**.
+This is independent of resetting preferences.
+
+Back up the entire original flash first. The warning requires a fresh
+**#** press. Center cannot confirm erasure. The right softkey cancels
+in Settings or switches off during first boot. After confirmation,
+leave power connected until the result appears. Switch off and start
+again. If the drives were busy, close any active users before retrying.
+A failed erase may leave data missing. Keep the original backup.
+
+A successful erase permanently replaces all internal drives with
+one blank FW89 drive using all 201 permitted sectors. Only `/data`
+persists. Returning to stock requires [full restoration](../s66-flasher.md).
+Verify a formatted emulator copy using `--verify --after-run --pooled`.
+
 ## Repeatable acceptance on the Cingular control
 
 ```sh
-CHECK_BOARDS=s66 CHECK_TESTS="sgold-full sgold-audio" scripts/check.sh emu
+CHECK_BOARDS=s66 CHECK_TESTS="sgold-full sgold-audio sgold-storage sgold-format" scripts/check.sh emu
 ```
 
 The audio test builds a private SieFFS test volume in a temporary

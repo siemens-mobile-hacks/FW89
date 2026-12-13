@@ -9,10 +9,13 @@
 #include <string.h>
 #include <powerd/powerd.h>
 #include <unistd.h>
+#include <audiod/service.h>
+#include <mediad/daemon.h>
 #include <platform/input.h>
 #include <platform/sgold_storage.h>
 #include <platform/watchdog.h>
 
+#include "sdk_port.h"
 #include "sgold_format.h"
 #include "ui/core.h"
 #include "ui/port.h"
@@ -63,6 +66,11 @@ static void show(lv_obj_t *panel, int fd, const char *text, const char *left, co
 
 static void *erase(void *arg) {
 	(void)arg;
+	if (!setup) {
+		/* The scanner holds two persistent readers even while idle. */
+		mediad_stop();
+		audiod_stop();
+	}
 	sync();
 	atomic_store(&result, fw89_storage_reset());
 	return NULL;
@@ -148,6 +156,8 @@ void ui_format_run(int fd, int wdt, struct bus *bus) {
 				continue;
 			}
 			show(panel, fd, "settings.drive_wait", NULL, NULL);
+			if (!setup)
+				sdk_media_close_index();
 			int ret = format(fd, wdt);
 			printf("ui: storage format %d\n", ret);
 			finished = true;

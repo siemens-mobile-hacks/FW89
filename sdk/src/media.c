@@ -41,12 +41,17 @@ void sdk_media_library_changed(void) {
 	stale = true;
 }
 
+void sdk_media_close_index(void) {
+	mdx_close(&idx);
+	mdt_close(&thumbs);
+	stale = true;
+}
+
 static bool open_index(void) {
 	char path[192];
 	if (!stale && mdx_is_open(&idx))
 		return true;
-	mdx_close(&idx);
-	mdt_close(&thumbs);
+	sdk_media_close_index();
 	stale = false;
 	snprintf(path, sizeof(path), "%s/library.idx", cache_dir);
 	if (mdx_open(&idx, path) != MDX_OK)

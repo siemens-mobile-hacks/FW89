@@ -1,0 +1,138 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+"""Exercise S66 on-screen setup and Settings on private emulator copies."""
+import argparse
+from contextlib import contextmanager
+import hashlib
+import os
+from pathlib import Path
+import sys
+import tempfile
+import time
+
+from PIL import Image
+
+from sgold_full import Console, EMU, REGIONS, ROOT, SCREENS, monitor, package, require, run, wait
+from sgold_storage import RANGES, exercise
+from tools.sgold.layout_plan import MAX_BLOCKS
+
+PROMPT = 'ui: storage settings.drive_'
+
+
+@contextmanager
+def boot(name, flash):
+    con = Console(name)
+    run(*EMU, 'start', name, '--device', 'siemens-s66', '--flash', flash, '--rw', '--serial',
+        '--sim', 'none')
+
+    def key(code):
+        offset = len(con.text())
+        monitor(name, f'sendkey {code} 100')
+        wait(con, r'sgold: \w+ release', offset)
+        time.sleep(.2)
+
+    try:
+        wait(con, 'input: END released')
+        yield con, key
+    finally:
+        run(*EMU, 'stop', name)
+    flash.write_bytes((con.log.parent / 'flash.bin').read_bytes())
+
+
+def open_setup(con):
+    wait(con, PROMPT + 'missing')
+    require('fw89_main: javad' not in con.text() and 'fw89_main: mediad' not in con.text(),
+            'storage clients started during setup')
+
+
+def confirm(con, key):
+    offset = len(con.text())
+    key('kp_enter')
+    wait(con, PROMPT + 'confirm', offset)
+    key('kp_enter')  # No repeated click or ordinary OK key can authorize this.
+    require(PROMPT + 'wait' not in con.text(), 'erased without explicit confirmation')
+
+
+def format_drive(con, key):
+    key('kp_divide')  # #
+    wait(con, PROMPT + 'wait')
+    wait(con, 'ui: storage format -?\\d+', timeout=180)
+    require('ui: storage format 0' in con.text(), con.text()[-500:])
+    wait(con, PROMPT + 'done')
+    require(con.text().count(f'sgold: format verified {len(MAX_BLOCKS)} sectors') == 1,
+            'firmware failed to verify new filesystem')
+    key('f2')
+    wait(con, 'power: S66 power-off requested')
+
+
+def via_settings(name, flash):
+    with boot(name, flash) as (con, key):
+        wait(con, 'fw89_main: ui 0')
+        home = con.log.parent / 'home.png'
+        end = time.monotonic() + 15
+        while True:
+            run(*EMU, 'shot', name, home)
+            with Image.open(home) as shot:
+                pixels = shot.convert('RGB').crop(REGIONS['home'])
+            if hashlib.sha256(pixels.tobytes()).hexdigest() == SCREENS['home']:
+                break
+            require(time.monotonic() < end, f'Home not ready, see {home}')
+            time.sleep(.3)
+        for code in (['kp_enter'] + ['down'] * 5 + ['kp_enter'] + ['down'] * 5 +
+                     ['kp_enter'] + ['down'] * 3 + ['kp_enter']):
+            key(code)
+        wait(con, PROMPT + 'replace')
+        confirm(con, key)
+        key('f2')
+        wait(con, 'ui: storage cancelled')
+        offset = len(con.text())
+        key('kp_enter')
+        wait(con, PROMPT + 'replace', offset)
+        confirm(con, key)
+        format_drive(con, key)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--board', choices=['s66'], required=True)
+    parser.add_argument('--name', required=True)
+    parser.add_argument('--no-build', action='store_true')
+    args = parser.parse_args()
+    if not args.no_build:
+        run(sys.executable, 'tools/fw89.py', 'build', '--board', 'sgold-132x176')
+    base = Path(os.environ['FW89_FULLFLASH_S66']).read_bytes()
+    image = (ROOT / 'build/sgold-132x176/fw89-sgold-132x176.img').read_bytes()
+    with tempfile.TemporaryDirectory(dir=ROOT / 'build') as tmp:
+        directory = Path(tmp)
+        flash = directory / 'installed.bin'
+        package('s66', base, image, flash)
+        blank = bytearray(flash.read_bytes())
+        for start, end in RANGES:
+            blank[start:end] = b'\xff' * (end - start)
+        missing = directory / 'missing.bin'
+        missing.write_bytes(blank)
+        with boot(args.name, missing) as (con, key):
+            open_setup(con)
+            confirm(con, key)
+            key('f2')
+            wait(con, 'power: S66 power-off requested')
+        require(missing.read_bytes() == blank, 'setup cancel changed flash')
+        # A missing volume need not contain erased NOR bytes.
+        for start, end in RANGES:
+            blank[start:end] = b'\x5a' * (end - start)
+        missing.write_bytes(blank)
+        with boot(args.name, missing) as (con, key):
+            open_setup(con)
+            confirm(con, key)
+            format_drive(con, key)
+        package('s66', base, image, missing, verify=True, after_run=True, pooled=True)
+        via_settings(args.name, flash)
+        package('s66', base, image, flash, verify=True, after_run=True, pooled=True)
+        for phase in ('write', 'check', 'removed'):
+            exercise(args.name, flash, directory, phase, pooled=True)
+            package('s66', base, image, flash, verify=True, after_run=True, pooled=True)
+    print('PASS S66 first boot, cancel, explicit erase, Settings and pooled cold-start persistence')
+
+
+if __name__ == '__main__':
+    main()
