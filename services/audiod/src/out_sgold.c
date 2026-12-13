@@ -2,9 +2,11 @@
 /* S66 mono speaker via the stock 0602 DSP transport. */
 #include <errno.h>
 #include <limits.h>
+#include <stdio.h>
 #include <string.h>
 
 #include <audiod/service.h>
+#include <platform/dsp.h>
 #include <platform/sgold_ima.h>
 
 #include "../decoder/src/ima_tables.h"
@@ -46,6 +48,20 @@ static unsigned int nibble(struct encoder *e, int sample) {
 static int start(void *ctx, unsigned int rate, unsigned int output, unsigned int step) {
 	if (rate != 16000 || output != AUDIOD_OUT_SPEAKER)
 		return -ENOTSUP;
+#ifdef FW89_RAMBOOT
+	/* Only the output thread calls start. The DSP stays loaded across
+	 * tracks. Never retry a partial boot on an unknown DSP state. */
+	static bool attempted;
+	static int result;
+	if (!attempted) {
+		attempted = true;
+		result = dsp_init();
+		if (result < 0)
+			printf("audio: dsp start %d\n", result);
+	}
+	if (result < 0)
+		return result;
+#endif
 	struct encoder *e = ctx;
 	memset(e, 0, sizeof(*e));
 	e->step = step;

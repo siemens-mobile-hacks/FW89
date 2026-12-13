@@ -22,7 +22,7 @@
  *              classes, JAVA_MIDP_JAR, on the board's read-only /rom; D68)
  *   fw89_main: javad <0|-errno>
  *   fw89_main: powerd <0 normal|1 charge|-errno>
- *   fw89_main: dsp <0|-errno>
+ *   fw89_main: dsp <0|-errno|deferred>
  *   fw89_main: audiod <0|-errno>
  *   fw89_main: mediad <0|-errno>
  *   fw89_main: ui <0|-errno>   (ui_start's result, printed once the start is done; in charge-only
@@ -154,11 +154,17 @@ static void start_mediad(void) {
 
 /* The DSP, audiod and mediad: before the UI, or after charge-only mode (END held). */
 static void start_rest(void) {
+#if defined(FW89_SGOLD_FULL) && defined(FW89_RAMBOOT)
+	/* Preserve the cable clock and keypad setup until sound is requested. */
+	puts("fw89_main: dsp deferred");
+	start_audiod();
+#else
 	int dsp = dsp_init();
 	printf("fw89_main: dsp %d\n", dsp);
 	fflush(stdout);
 	if (!dsp)
 		start_audiod();
+#endif
 	start_mediad();
 }
 

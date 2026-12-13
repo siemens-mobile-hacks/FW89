@@ -115,6 +115,9 @@ def exercise(name, tmp, base, image, ram=None, boost=False):
             wait(con, 'input: END released')
             wait(con, 'fw89_main: ui 0')
         require('fw89_main: audiod 0' in con.text(), 'audio service unavailable')
+        dsp_ready = 'sgold: DSP mask 0602 accepted 20 records, branch 0020'
+        if ram:
+            require('fw89_main: dsp deferred' in con.text(), 'eager DSP startup')
         time.sleep(.8)
         # RAM boots at minimum volume. Match the normal 9/15 test level via the side key.
         keys = ['kp_add'] * 8 if ram else []
@@ -125,7 +128,9 @@ def exercise(name, tmp, base, image, ram=None, boost=False):
             keys += ['kp_enter', 'up', 'kp_enter', 'f1', 'f4', 'kp_enter'] + ['up'] * 3
         # Files → Phone → Sounds → A.wav. The player advances automatically.
         keys += ['down', 'kp_enter', 'down', 'kp_enter', 'kp_enter', 'kp_enter']
-        for key in keys:
+        for index, key in enumerate(keys):
+            if ram and index == len(keys) - 1:
+                require(dsp_ready not in con.text(), 'DSP started before playback')
             before = len(con.text())
             monitor(name, f'sendkey {key} 100')
             wait(con, r'sgold: \w+ release', before)
@@ -136,6 +141,8 @@ def exercise(name, tmp, base, image, ram=None, boost=False):
             if sum(intervals(amplifier(trace))) >= 11.85:
                 break
             time.sleep(.6)
+        if ram:
+            require(con.text().count(dsp_ready) == 1, 'expected a single DSP boot')
     finally:
         run(*EMU, 'stop', name)
         if ram:
