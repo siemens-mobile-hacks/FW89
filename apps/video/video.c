@@ -685,6 +685,10 @@ static void open_current(struct player *p, bool play) {
 		snprintf(p->path, sizeof(p->path), "%s%s%s", p->dir,
 		        p->dir[0] && p->dir[strlen(p->dir) - 1] != '/' ? "/" : "", p->names[p->at]);
 	fw89_app_set_label(p->app, fw89_path_name(p->path));
+	/* The switcher needs the picture after close. Allocate it before the decoder's
+	   temporary buffers so it doesn't split the space they return to Java. */
+	if (!p->box)
+		layout(p);
 	p->err = fw89_video_open(p->path, &p->fv);
 	if (p->err) {
 		p->fv = NULL;
