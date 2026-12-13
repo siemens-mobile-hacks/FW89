@@ -17,7 +17,7 @@
 #include "ui/ui.h"
 #include "ui_assert.h"
 
-static uint16_t pixels[UI_SCREEN_W * 24];
+static uint16_t pixels[UI_SCREEN_W * UI_SCREEN_H];
 static int error;
 
 void ui_assert_failed(void) {

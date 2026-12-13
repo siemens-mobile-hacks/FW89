@@ -38,9 +38,17 @@
 /* A UI thread stuck this long switches the phone off (platform/watchdog.h). */
 #define WDT_TIMEOUT_MS 20000
 
+#ifdef FW89_SGOLD_FULL
+/* SGOLD transfers synchronously. Let LVGL finish rendering even a full
+ * invalidation before the first DIF word. Partial mode still bounds a
+ * small redraw to the changed area. Keep the 46,464-byte buffer in SDRAM. */
+static uint16_t buf1[UI_SCREEN_W * UI_SCREEN_H] __attribute__((aligned(4)));
+static uint16_t *const buf2 = NULL;
+#else
 /* Rendered here, sent by DMA (hal/dif cleans the D-cache first). */
 static uint16_t buf1[UI_SCREEN_W * BUF_ROWS] __attribute__((section(".sram_noinit"), aligned(4)));
 static uint16_t buf2[UI_SCREEN_W * BUF_ROWS] __attribute__((section(".sram_noinit"), aligned(4)));
+#endif
 
 static sem_t flush_sem;
 static volatile bool flushing, flush_last;
