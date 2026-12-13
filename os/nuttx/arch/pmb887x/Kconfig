@@ -46,11 +46,11 @@ config PMB887X_FIQ_SELFTEST
 
 endif
 
-config PMB887X_SGOLD_NSH
-	bool "S66 cable-only NSH diagnostic"
-	depends on PMB887X && FW89_RAMBOOT
+config PMB887X_SGOLD_DIAG
+	bool "PMB8875 diagnostic"
+	depends on PMB887X
 	default n
 	---help---
-		Boot the PMB8875 on the loader's clock. No paging, card, flash
+		Boot the PMB8875 diagnostic. No paging, card, flash
 		writers or RTC. I2C is limited to panel light and PMIC ID.
 		See doc/hw/sgold-s66-peripherals.md.

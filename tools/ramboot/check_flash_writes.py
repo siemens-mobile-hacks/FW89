@@ -376,11 +376,18 @@ def addresses_of(elf, names):
     return found
 
 
-def check(elf):
+def check(elf, *, sgold_flash=False):
     names = set(symbols(elf))
     errors = [f'{name}: flash write or erase code' for name in sorted(names)
               if DENIED_RE.fullmatch(name)]
-    errors += [f'{name}: missing, not a RAM-boot build' for name in REQUIRED if name not in names]
+    if sgold_flash:
+        for name in ('hal_sgold_start', 'hal_sgold_detect', 'hal_pmic_wdt_start'):
+            if name not in names:
+                errors.append(f'{name}: missing, expected SGOLD flash diagnostic')
+        errors += [f'{name}: storage access forbidden in SGOLD diagnostic' for name in names
+                   if WRITERS_RE.fullmatch(name) or name.startswith('hal_cfi_')]
+    else:
+        errors += [f'{name}: missing, not a RAM-boot build' for name in REQUIRED if name not in names]
     writers = sorted(name for name in names if WRITERS_RE.fullmatch(name))
     if writers and not all(g in names for g in GUARD):
         errors += [f'{name}: flash write code without the guard ({", ".join(GUARD)})'
@@ -404,10 +411,11 @@ def check(elf):
 
 
 def main():
-    if len(sys.argv) != 2:
+    sgold_flash = sys.argv[1:2] == ['--sgold-flash']
+    if len(sys.argv) != (3 if sgold_flash else 2):
         sys.exit(__doc__.splitlines()[2].strip())
-    elf = Path(sys.argv[1])
-    errors = check(elf)
+    elf = Path(sys.argv[-1])
+    errors = check(elf, sgold_flash=sgold_flash)
     for e in errors:
         print(f'check_flash_writes: {elf.name}: {e}', file=sys.stderr)
     if errors:

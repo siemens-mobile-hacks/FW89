@@ -11,7 +11,7 @@ FW89_DIR := $(TOPDIR)/../fw89
 CFLAGS += -I$(FW89_DIR)/hal/include -I$(FW89_DIR)/gen -I$(FW89_DIR)/platform/include
 
 CSRCS = pmb887x_board.c fw89_syslog.c pmb887x_input.c
-ifneq ($(CONFIG_PMB887X_SGOLD_NSH),y)
+ifneq ($(CONFIG_PMB887X_SGOLD_DIAG),y)
 CSRCS += pmb887x_power.c
 endif
 

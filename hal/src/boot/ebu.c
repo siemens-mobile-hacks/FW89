@@ -289,6 +289,7 @@ HAL_RAMFUNC void hal_boot_flash_probe_ids(struct hal_boot_flash_id id[FW89_BOARD
 #endif
 }
 
+#if !defined(FW89_SGOLD_ONLY) || defined(FW89_RAMBOOT)
 #ifndef FW89_RAMBOOT
 /* Fact 5. */
 static HAL_ALWAYS_INLINE void sdram_set_mode(void) {
@@ -581,6 +582,8 @@ HAL_RAMFUNC void hal_boot_ebu_restart(uint32_t busap) {
 	for (volatile unsigned i = 0; i < RF_CLK_SETTLE; i++)
 		;
 }
+
+#endif
 
 #if defined(FW89_DIAG_132) && !defined(FW89_RAMBOOT)
 /* The S66 uses the same EBU registers but distinct timings. doc/hw/sgold-startup.md. */

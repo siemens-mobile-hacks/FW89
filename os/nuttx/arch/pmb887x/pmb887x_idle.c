@@ -14,7 +14,7 @@
 void up_idle(void) {
 	irqstate_t flags = up_irq_save();
 
-#ifdef CONFIG_PMB887X_SGOLD_NSH
+#ifdef CONFIG_PMB887X_SGOLD_DIAG
 	/* Wait on the cable loader's clock. No SGOLD2 governor on this part. */
 	__asm__ volatile("mcr p15, 0, %0, c7, c0, 4" : : "r"(0) : "memory");
 #else

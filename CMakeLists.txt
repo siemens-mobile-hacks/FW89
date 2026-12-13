@@ -102,6 +102,16 @@ function(fw89_add_layer_dirs pattern layer)
 	endforeach()
 endfunction()
 
+if(FW89_BOARD STREQUAL "s66")
+	set(FW89_SGOLD_SHELL ON)
+	add_compile_definitions(FW89_SGOLD_SHELL)
+	fw89_add_layer(lib/text lib)
+	fw89_add_layer(lib/bus lib)
+	fw89_add_layer(services/audiod services)
+	fw89_add_layer(sdk sdk)
+	fw89_add_layer(ui ui)
+	fw89_add_layer(services/init init)
+else()
 # T5.1's decoders: third_party/codecs/ defines the decoder libraries (as ARM code, above);
 # services/audiod/ (found by the services glob) builds the registry on top of them.
 # pvmp3 and PV aacdec are C++ (no exceptions, RTTI or C++ runtime); the image still links as C.
@@ -198,6 +208,8 @@ target_sources(fw89_ui PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/apps_table.c")
 foreach(app IN LISTS apps)
 	target_link_libraries(fw89_ui PRIVATE fw89_app_${app})
 endforeach()
+
+endif()
 
 foreach(t IN LISTS FW89_ARM_CODE)
 	get_target_property(type ${t} TYPE)

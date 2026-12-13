@@ -803,7 +803,7 @@ void ui_layer_tick(void) {
 	if (L.modal == UI_SYS_SHUTDOWN && L.value == UI_SHUTDOWN_AUDIO && !L.off_sent &&
 	        expired(L.step_at))
 		shutdown_step(UI_SHUTDOWN_FILES);
-	if (L.modal == UI_SYS_SHUTDOWN && !L.off_sent && expired(L.modal_next)) {
+	if (!UI_SHELL_ONLY && L.modal == UI_SYS_SHUTDOWN && !L.off_sent && expired(L.modal_next)) {
 		/* The last step is on the panel before the UI stops drawing. */
 		L.off_sent = true;
 		lv_refr_now(NULL);

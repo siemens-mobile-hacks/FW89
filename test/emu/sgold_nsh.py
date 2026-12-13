@@ -174,7 +174,7 @@ def main():
                         '--config', 'nsh', '--ram'], check=True)
     config = (BUILD / 'nuttx-nsh/nuttx/.config').read_text().splitlines()
     for key in ('CONFIG_STACK_COLORATION=y', f'CONFIG_STACKCHECK_MARGIN={GUARD}',
-                f'CONFIG_RAM_SIZE={SIZE}', 'CONFIG_PMB887X_SGOLD_NSH=y'):
+                f'CONFIG_RAM_SIZE={SIZE}', 'CONFIG_PMB887X_SGOLD_DIAG=y'):
         require(key in config, f'missing {key}')
     symbols = subprocess.check_output(['arm-none-eabi-nm', '--defined-only',
                                        BUILD / 'nuttx-nsh.elf'], text=True)

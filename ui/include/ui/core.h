@@ -15,6 +15,12 @@
  */
 #pragma once
 
+#ifdef FW89_SGOLD_SHELL
+#define UI_SHELL_ONLY 1
+#else
+#define UI_SHELL_ONLY 0
+#endif
+
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>

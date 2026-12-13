@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Create or verify a disposable emulator flash for the 132x176 bare diagnostic."""
+"""Create or verify a disposable emulator flash for the 132x176 bare or S66 shell diagnostic."""
 
 import argparse
 import hashlib
@@ -50,14 +50,26 @@ def check_base(board: str, base: bytes) -> None:
     field(START + 0x38, struct.pack('<I', 0xA0090000 if board == 's68' else 0xA0080000))
 
 
-def check_image(image: bytes) -> None:
-    if not 0x104 <= len(image) <= LIMIT:
-        raise ValueError('diagnostic outside the first 128 KiB of the firmware slot')
+def check_image(image: bytes, board: str, base: bytes) -> None:
+    identity = bytes(2) + b'132x176\0'
+    limit = LIMIT
+    if board == 's66' and image[0x54:0x5C] == b's66diag\0':
+        # Only the measured Cingular layout (doc/hw/sgold-flash.md, fact 6).
+        for at, address in ((0x83A7D8, 0xA0000000), (0x83A7D0, 0xA0FE0000),
+                            (0x83A458, 0xA0220000), (0x83A460, 0xA0240000)):
+            if struct.unpack_from('<II', base, at) != (address, 0x20000):
+                raise ValueError(f'S66 descriptor mismatch at {at:#x}')
+        if image[0x60:0x64] != bytes(4):
+            raise ValueError('unexpected S66 diagnostic stock pointer')
+        limit = 0x220000 - START
+        identity = struct.pack('<H', 333) + b's66diag\0'
+    if not 0x104 <= len(image) <= limit:
+        raise ValueError('diagnostic outside the permitted firmware slot')
     if (struct.unpack_from('<II', image) != (0xE51FF004, 0xA0080100)
             or image[0x38:0x45] != struct.pack('<I', 0xA0080000) + b'CJKTFW89\x01'
-            or image[0x52:0x5C] != bytes(2) + b'132x176\0'
+            or image[0x52:0x5C] != identity
             or struct.unpack_from('<I', image, 0x5C)[0] != len(image)):
-        raise ValueError('expected a shared 132x176 flash diagnostic header')
+        raise ValueError('unexpected flash diagnostic header')
     digest = hashlib.sha256(image[:0x64] + bytes(32) + image[0x84:]).digest()
     if image[0x64:0x84] != digest:
         raise ValueError('diagnostic SHA-256 mismatch')
@@ -65,7 +77,7 @@ def check_image(image: bytes) -> None:
 
 def package(board: str, base: bytes, image: bytes, out: Path, verify: bool = False) -> None:
     check_base(board, base)
-    check_image(image)
+    check_image(image, board, base)
     end = START + len(image)
     if not verify:
         # Exclusive creation also rejects hard links and symlinks to the inputs.

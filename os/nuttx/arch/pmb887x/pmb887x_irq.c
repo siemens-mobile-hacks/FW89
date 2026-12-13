@@ -18,7 +18,7 @@
 
 #include <hal/os.h>
 #include <hal/stm.h>
-#ifdef CONFIG_PMB887X_SGOLD_NSH
+#ifdef CONFIG_PMB887X_SGOLD_DIAG
 #define FW89_REGS_PMB8875
 #endif
 #include <pmb887x.h>

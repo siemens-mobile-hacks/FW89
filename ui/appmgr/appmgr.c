@@ -16,6 +16,7 @@
 #include <powerd/powerd.h>
 
 #include "ui/core.h"
+#include "fw89_build.h"
 
 #define APP_MAX 16
 
@@ -169,6 +170,10 @@ static void leave_fg(void) {
 }
 
 static int open_app(struct fw89_app *a, struct fw89_app *ret) {
+	if (UI_SHELL_ONLY && !a->def->create) {
+		ui_toast_show(ui_tr("ui.unavailable"), FW89_ICON_INFO);
+		return -ENOSYS;
+	}
 	if (fg == a)
 		return 0;
 	leave_fg();
@@ -569,6 +574,12 @@ static void home_body(fw89_screen *s, lv_obj_t *body) {
 	lv_obj_set_style_pad_hor(c, UI_PAD, 0);
 	lv_obj_set_style_flex_cross_place(c, LV_FLEX_ALIGN_START, 0);
 
+	if (UI_SHELL_ONLY) {
+		ui_label(c, UI_T_TITLE, UI_C_TEXT, "Siemens S66");
+		ui_label(c, UI_T_TITLE, UI_C_TEXT, "FW89");
+		ui_label(c, UI_T_CAPTION, UI_C_TEXT2, FW89_BUILD_COMMIT);
+		return;
+	}
 	lv_obj_t *clk = ui_row(c, UI_SPACE_S);
 	lv_obj_set_style_flex_cross_place(clk, LV_FLEX_ALIGN_END, 0);
 	if (ui_status.h24)
@@ -603,6 +614,10 @@ static void home_build(fw89_screen *s) {
 	s->wall = true;
 	s->noclock = true;
 	s->body = UI_BODY_CUSTOM;
+	if (UI_SHELL_ONLY) {
+		fw89_softkeys(s, NULL, FW89_ICON_SQUARES_FOUR, NULL);
+		return;
+	}
 	fw89_softkeys(s, ui_tr("ui.music"), FW89_ICON_SQUARES_FOUR, ui_tr("ui.files"));
 }
 
@@ -682,6 +697,8 @@ static bool home_key(fw89_screen *s, const struct fw89_key *k) {
 	}
 	if (k->type != FW89_KEY_PRESS)
 		return false;
+	if (UI_SHELL_ONLY && k->role != FW89_ROLE_CENTER)
+		return false;
 	/* A digit or * starts a number: the dialler (doc/ui/README.md, "Calls"). The Send key
 	 * opens it empty. */
 	int d = fw89_key_digit(k);
@@ -734,6 +751,8 @@ static bool pin_row(void) {
    space; otherwise the app's own status line. */
 static const char *menu_status(struct fw89_app *a, char *buf, size_t len, bool *data) {
 	*data = false;
+	if (UI_SHELL_ONLY)
+		return a->def->create ? FW89_BUILD_COMMIT : ui_tr("ui.unavailable");
 	if (!strcmp(a->def->id, "music") && ui_media_now()->song != FW89_MEDIA_NONE) {
 		struct fw89_song *song = lv_malloc(sizeof(*song));
 		bool ok = song && fw89_media_song(ui_media_now()->song, song) == 0 && song->title[0];
@@ -1119,6 +1138,9 @@ static void end_key(const struct fw89_key *k) {
 }
 
 static void dispatch(const struct fw89_key *k) {
+	if (UI_SHELL_ONLY && (k->role == FW89_ROLE_VOLUME_UP || k->role == FW89_ROLE_VOLUME_DOWN ||
+	        k->role == FW89_ROLE_PLAY_PAUSE))
+		return;
 	if (k->role == FW89_ROLE_VOLUME_UP || k->role == FW89_ROLE_VOLUME_DOWN) {
 		if (k->type == FW89_KEY_PRESS || k->type == FW89_KEY_REPEAT) {
 			unsigned volume = fw89_audio_volume();

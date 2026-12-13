@@ -30,6 +30,7 @@ static void copy_ramfunc(void) {
 	__asm__ volatile("mcr p15, 0, %0, c7, c5, 0" : : "r"(0) : "memory");
 }
 
+#if !defined(FW89_SGOLD_ONLY) || defined(FW89_RAMBOOT)
 #ifndef FW89_RAMBOOT
 /* No flash fetch between the EBU clock switch and the final flash timings. */
 static HAL_RAMFUNC void clocks_and_memory(const struct hal_boot_ebu *e) {
@@ -70,6 +71,8 @@ static void dma_stop(void) {
 	DMAC_ERR_CLEAR = 0xFF;
 }
 
+#endif
+
 uint32_t hal_boot_early(void) {
 	uint32_t flags = 0;
 
@@ -107,9 +110,11 @@ uint32_t hal_boot_early(void) {
 		return flags;
 	}
 #endif
+#if !defined(FW89_SGOLD_ONLY) || defined(FW89_RAMBOOT)
 	struct hal_boot_ebu ebu = *hal_boot_ebu_for(board);
 	clocks_and_memory(&ebu);
 	dma_stop();
+#endif
 #ifdef FW89_RAMBOOT
 	hal_boot_image_check('b', console_baud ? console_baud : CONSOLE_DEFAULT_BAUD);
 #endif

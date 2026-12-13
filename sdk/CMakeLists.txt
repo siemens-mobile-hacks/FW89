@@ -1,4 +1,16 @@
 # SPDX-License-Identifier: MIT
+if(FW89_SGOLD_SHELL)
+	add_library(fw89_lodepng STATIC "${FW89_ROOT}/third_party/lodepng/lodepng.c")
+	target_include_directories(fw89_lodepng PUBLIC "${FW89_ROOT}/third_party/lodepng")
+	target_compile_definitions(fw89_lodepng PUBLIC LODEPNG_NO_COMPILE_ENCODER
+		LODEPNG_NO_COMPILE_DISK LODEPNG_NO_COMPILE_ANCILLARY_CHUNKS LODEPNG_NO_COMPILE_CPP)
+	target_compile_options(fw89_lodepng PRIVATE -w)
+	add_library(fw89_sdk_impl STATIC src/port.c src/inflate.c src/audio.c src/telephony.c)
+	target_include_directories(fw89_sdk_impl PRIVATE "${FW89_ROOT}/services/audiod/include"
+		"${FW89_ROOT}/services/telephony/include")
+	target_link_libraries(fw89_sdk_impl PRIVATE fw89_sdk fw89_lodepng fw89_bus fw89_audiod)
+	return()
+endif()
 #
 # sdk/: the SDK's implementation outside ui/ (sdk/README.md). Its public headers are the
 # fw89_sdk interface target of the top-level CMakeLists.txt; the UI calls (fw89/ui.h, the

@@ -1,4 +1,10 @@
 # SPDX-License-Identifier: MIT
+if(FW89_SGOLD_SHELL)
+	add_library(fw89_audiod STATIC src/client.c)
+	target_include_directories(fw89_audiod PUBLIC include)
+	target_link_libraries(fw89_audiod PUBLIC fw89_bus)
+	return()
+endif()
 #
 # services/audiod (doc/audiod.md): the decoder registry and ARM fallback decoders (T5.1), the
 # player and its bus service (T5.2). fw89_audiod is POSIX only and builds for the host tests

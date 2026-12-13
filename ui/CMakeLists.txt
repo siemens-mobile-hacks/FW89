@@ -24,6 +24,22 @@ target_include_directories(fw89_ui_assets PUBLIC "${gen}")
 target_link_libraries(fw89_ui_assets PUBLIC fw89_lvgl)
 target_compile_options(fw89_ui_assets PRIVATE -w)
 
+if(FW89_SGOLD_SHELL)
+	add_library(fw89_ui STATIC ${FW89_UI_SOURCES} port/port_sgold.c appmgr/sgold_apps.c "${gen}/ui_tokens.h")
+	target_include_directories(fw89_ui PUBLIC include PRIVATE "${gen}" "${FW89_ROOT}/sdk/src")
+	foreach(service audiod mediad powerd telephony storaged)
+		target_include_directories(fw89_ui PRIVATE "${FW89_ROOT}/services/${service}/include")
+	endforeach()
+	foreach(lib bus settings safefile)
+		target_include_directories(fw89_ui PRIVATE "${FW89_ROOT}/lib/${lib}/include")
+	endforeach()
+	target_link_libraries(fw89_ui PUBLIC fw89_sdk PRIVATE fw89_sdk_impl fw89_bus fw89_ui_assets fw89_lvgl
+		fw89_text fw89_platform)
+	target_compile_definitions(fw89_ui PRIVATE _POSIX_C_SOURCE=200809L _GNU_SOURCE)
+	add_dependencies(fw89_ui fw89_build_info_${FW89_BOARD})
+	return()
+endif()
+
 add_library(fw89_ui STATIC ${FW89_UI_SOURCES} port/port_nuttx.c port/blend.c
 	"${gen}/ui_tokens.h")
 # A MIDlet's frame under a popup is converted to RGB565 here, a refresh at a time (D88).

@@ -134,7 +134,7 @@ static const struct file_operations g_keys_fops = {
 };
 
 static void deliver(const struct input_event *ev) {
-#ifdef CONFIG_PMB887X_SGOLD_NSH
+#ifdef CONFIG_PMB887X_SGOLD_DIAG
 	syslog(LOG_INFO, "s66: %s %s\n", input_key_name(ev->key), input_type_name(ev->type));
 #endif
 	nxmutex_lock(&g_lock);

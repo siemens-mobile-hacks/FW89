@@ -60,3 +60,13 @@ Run `python3 tools/sgold/package.py --board s66 --base "$FW89_FULLFLASH_S66"
 --image build/132x176-bare/fw89-132x176.img --out tmp/s66.bin` with a fresh output
 path. After emulation repeat with `--verify` and the actual emulator copy as
 `--out`. Both checks use the original base and diagnostic as read-only inputs.
+
+6. The S66 graphical emulator diagnostic has a separate header name
+   `s66diag` and may span multiple complete firmware blocks. Before using
+   this path, check the four S66 table entries at 83A7D8, 83A7D0, 83A458
+   and 83A460 against A0000000, A0FE0000, A0220000, A0240000 respectively,
+   each with length 20000. Check the EEPROM markers as above. Overlay only
+   the exact bytes at 80000 through the end of the image, never past 220000,
+   and compare all other bytes before and after emulation. The diagnostic
+   header describes only the test slot. It is unsuitable for installation.
+   The shared bare test retains its 128 KiB limit.

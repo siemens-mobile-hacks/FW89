@@ -108,7 +108,7 @@ const struct fw89_board *hal_board_detect(uint32_t console_baud) {
 		return sgold;
 	}
 #endif
-#ifdef FW89_S66_RAM
+#if defined(FW89_S66_RAM) || defined(FW89_SGOLD_ONLY)
 	stop(console_baud, 0);
 #endif
 	if (chip_known(facts.chip)) {

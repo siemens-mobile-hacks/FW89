@@ -34,7 +34,7 @@ static_assert(CONFIG_RAM_START == HAL_SDRAM_BASE && CONFIG_RAM_SIZE == FW89_BOAR
 #define DATA_SECTIONS (FW89_FLASH_DATA_MIN_START & ~(MIB(1) - 1))
 
 const struct pmb887x_map g_pmb887x_map[] = {
-#ifdef CONFIG_PMB887X_SGOLD_NSH
+#ifdef CONFIG_PMB887X_SGOLD_DIAG
         {FW89_FLASH_BASE, FW89_FLASH_SIZE, PMB887X_ROM_CACHED},
 #else
         /* Code banks: BCORE, EELITE, fw, stock, crashlog and apps; read-only, a store to them
@@ -84,7 +84,7 @@ void board_init_rngseed(void) {
 }
 #endif
 
-#ifdef CONFIG_PMB887X_SGOLD_NSH
+#if defined(CONFIG_PMB887X_SGOLD_DIAG) && defined(CONFIG_SYSTEM_NSH)
 #include <hal/sgold.h>
 
 static void s66_pattern(void) {
@@ -110,9 +110,9 @@ static void s66_pattern(void) {
 
 void board_late_initialize(void) {
 	fw89_syslog_initialize();
-#ifndef CONFIG_PMB887X_SGOLD_NSH
+#ifndef CONFIG_PMB887X_SGOLD_DIAG
 	pmb887x_power_initialize();
-#else
+#elif defined(CONFIG_SYSTEM_NSH)
 	s66_pattern();
 #endif
 #ifdef CONFIG_FS_PROCFS

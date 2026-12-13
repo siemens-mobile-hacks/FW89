@@ -6,6 +6,7 @@
 name = "Русский"
 
 [ui]
+unavailable = "Недоступно"
 switcher_stop_hint = "закрыть"
 idle = "Ожидание"
 idle_screen = "Экран ожидания"

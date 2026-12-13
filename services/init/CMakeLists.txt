@@ -1,4 +1,9 @@
 # SPDX-License-Identifier: MIT
+if(FW89_SGOLD_SHELL)
+	add_library(fw89_init OBJECT src/sgold.c)
+	target_link_libraries(fw89_init PRIVATE fw89_ui fw89_platform)
+	return()
+endif()
 #
 # services/init: fw89_main, the init task. Firmware build only. An object library, so the image
 # links fw89_main even though only NuttX's libraries refer to it.
