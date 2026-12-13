@@ -1,0 +1,36 @@
+/* SPDX-License-Identifier: MIT */
+#pragma once
+
+#include <stdbool.h>
+#include <stdint.h>
+
+/* TELEPHONY_EVT_SMS on BUS_TOPIC_TELEPHONY carries the changed uint32_t id.
+ * Read the current list on open and on notifications. Newest first. */
+enum telephony_sms_state {
+	TELEPHONY_SMS_INBOX,
+	TELEPHONY_SMS_SENDING,
+	TELEPHONY_SMS_SENT, /* network service centre acknowledged, no recipient delivery receipt */
+	TELEPHONY_SMS_FAILED,
+};
+
+struct telephony_sms {
+	uint32_t id;
+	uint32_t time; /* Unix seconds, 0 if unavailable */
+	int32_t error; /* negative errno or positive GSM RP cause on failure */
+	uint8_t state;
+	bool unread;
+	char number[33];
+	char text[481]; /* UTF-8 */
+};
+
+/* One text SMS, no multipart. Returns 0 or -errno. Limit is 160 septets (including
+ * extension escapes) or 70 UCS-2 characters. A valid but overlong string returns
+ * -E2BIG and still sets both counts. */
+int telephony_sms_length(const char *text, unsigned *used, unsigned *limit);
+/* Queuing a send requires both user permission to transmit and registration.
+ * The number is up to 20 digits including an optional leading + in the length.
+ * On success *id identifies the pending message. */
+int telephony_sms_send(const char *number, const char *text, uint32_t *id);
+int telephony_sms_get(unsigned index, struct telephony_sms *out); /* -ENOENT at end */
+int telephony_sms_read(uint32_t id); /* mark read */
+int telephony_sms_delete(uint32_t id);
