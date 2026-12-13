@@ -206,6 +206,8 @@ def check(a, base):
     lines = [l.rstrip('\r') for l in con.text().splitlines()]
     banner = re.compile(rf'^FW89 [0-9a-f]{{8}}(-dirty)? board={board} hwid={hwid} cpu=208 '
                         r'os=nuttx$')
+    if 'data: FAIL mount /tmp' in lines:
+        failures.append('failed to mount /tmp')
     if not lines or not banner.match(lines[0]):
         failures.append(f'first line is not the banner: {lines[:1]}')
     if sum(1 for l in lines if l.startswith('FW89 ')) > 1:
