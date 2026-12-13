@@ -202,7 +202,7 @@ static void jar_row(fw89_screen *s, unsigned i, struct fw89_row *row) {
 	row->label = j->name;
 	row->sub = j->sub;
 	row->flags = FW89_ROW_DATA | FW89_ROW_DATA2 | FW89_ROW_IMAGE;
-	row->icon = FW89_ICON_CARDS;
+	row->icon = FW89_ICON_STAR | FW89_ICON_FILL;
 	jar_paths(j, path, jad, sizeof(path));
 	icons_row(st->icons, path, jad, row);
 }

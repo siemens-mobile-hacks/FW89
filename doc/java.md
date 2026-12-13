@@ -995,7 +995,7 @@ each inflated whole with `fw89_inflate`. The icon is decoded from memory with
 list's picture square, the cover thumb's size (22 px on the S75, 36 px on the EL71), keeping
 its aspect, over the theme's raised colour; one of up to half that size is grown by whole
 pixels (a 16x16 icon shows at 32x32 on the EL71). A jar without an icon, or whose icon can't be
-read or decoded, keeps the Java icon.
+read or decoded, shows a star.
 
 Only the rows on screen ask for their icon. A thread of the app's, below the UI thread's
 priority, decodes them one by one, the newest request first, and the list's rows are made again
