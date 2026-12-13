@@ -201,33 +201,30 @@ static void blocking_done(int status, void *arg) {
 	hal_sem_post(&st.sem);
 }
 
-int display_flush(int x1, int y1, int x2, int y2, const uint16_t *px) {
-	int ret = display_flush_async(x1, y1, x2, y2, px, blocking_done, NULL);
-
-	if (ret < 0)
-		return ret;
-	/* hal_dif gives up on a stuck transfer itself only in its blocking call. */
-	if (!hal_sem_timedwait(&st.sem, FLUSH_TIMEOUT_MS))
-		return -ETIMEDOUT;
-	return st.status;
-}
-
-static int flush_words(int x1, int y1, int x2, int y2, const uint32_t *px, enum fmt fmt) {
+static int flush_blocking(int x1, int y1, int x2, int y2, const void *px, enum fmt fmt) {
 	int ret = flush_start(x1, y1, x2, y2, px, fmt, blocking_done, NULL);
 
 	if (ret < 0)
 		return ret;
-	if (!hal_sem_timedwait(&st.sem, FLUSH_TIMEOUT_MS))
-		return -ETIMEDOUT;
+	if (!hal_sem_timedwait(&st.sem, FLUSH_TIMEOUT_MS)) {
+		if (hal_dif_cancel())
+			return -ETIMEDOUT;
+		/* A late completion belongs to this frame, never the next one. */
+		hal_sem_wait(&st.sem);
+	}
 	return st.status;
 }
 
+int display_flush(int x1, int y1, int x2, int y2, const uint16_t *px) {
+	return flush_blocking(x1, y1, x2, y2, px, FMT_RGB565);
+}
+
 int display_flush_argb(int x1, int y1, int x2, int y2, const uint32_t *px) {
-	return flush_words(x1, y1, x2, y2, px, FMT_ARGB);
+	return flush_blocking(x1, y1, x2, y2, px, FMT_ARGB);
 }
 
 int display_flush_vuy(int x1, int y1, int x2, int y2, const uint32_t *px) {
-	return flush_words(x1, y1, x2, y2, px, FMT_VUY);
+	return flush_blocking(x1, y1, x2, y2, px, FMT_VUY);
 }
 
 uint32_t display_last_flush_us(void) {

@@ -312,6 +312,25 @@ static void test_vuy(void) {
 	tap_eq_u32("vuy: white (235, 128, 128)", 0xFFFF, vuy_to565(0xEB8080u));
 }
 
+/* Simulate timeout with the last packet out but its completion still pending. */
+static void test_cancel(void) {
+	tap_eq_u32("cancel window", 0, (uint32_t)gram_at(0, 0));
+	done_calls = 0;
+	hal_irq_disable(VIC_DMAC_CH1_IRQ);
+	int ret = hal_dif_write_pixels_async(px, W, on_done, NULL);
+	uint64_t start = hal_time_us();
+	while (!(DMAC_RAW_TC_STATUS & (1u << 1)) && hal_time_us() - start < 100000u)
+		hal_pmic_wdt_poll();
+	bool pending = (DMAC_RAW_TC_STATUS & (1u << 1)) != 0;
+	bool cancelled = hal_dif_cancel();
+	hal_irq_enable(VIC_DMAC_CH1_IRQ);
+	tap_eq_u32("cancel transfer started", 0, (uint32_t)ret);
+	tap_ok(pending && cancelled, "cancel pending completion");
+	tap_ok(!hal_dif_busy() && !hal_dif_cancel(), "idle after cancellation");
+	tap_eq_u32("cancel suppresses callback", 0, done_calls);
+	tap_eq_u32("cancel restores command mode", DIF_CSREG_CS1 | DIF_CSREG_BSCONF_1x8BIT, DIF_CSREG);
+}
+
 static void test_blocking_and_errors(void) {
 	for (size_t i = 0; i < W; i++)
 		px[i] = sample(i);
@@ -332,6 +351,7 @@ HALTEST_SUITE(dif) {
 	test_dma(2 * hal_dif_packet_words(), "exactly one packet");
 	test_argb();
 	test_vuy();
+	test_cancel();
 	test_blocking_and_errors();
 	/* hal_dif keeps its handler (hal/os.h has no detach); the source is masked again. */
 	hal_irq_disable(VIC_DMAC_CH1_IRQ);
