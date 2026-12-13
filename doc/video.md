@@ -400,6 +400,34 @@ and after for each file in each mode (full, skipping non-reference frames, and
 also skipping the loop filter), over the first 55 packets per file and 50 for the
 control, 638 output pictures across the 15 runs.
 
+**Turning a 320 × 240 frame on EL71.** In a physical RAM-boot run with YUV off,
+`video_conv` averaged 144.75 ms per 240 × 320 picture over 103 pictures (448 per
+thousand of elapsed time). That timer includes preemption. The earlier scaler read
+one column of the picture at a time. Each column touched 240 luma rows and 120
+rows of each chroma plane, about 15 KiB of source cache lines at 32 bytes each
+before the maps and conversion tables. This makes the turn sensitive to cache
+misses. The run had no cache counters.
+
+For a counter-clockwise turn at native size with even dimensions and 4:2:0 chroma,
+the scaler now processes 16 output columns at a time, touching only 16 luma and
+8 + 8 chroma rows in a strip. Each 2 × 2 block shares one chroma lookup. The RGB565
+path needs word-aligned output and an even stride in pixels. Other layouts keep
+the mapped loop. No extra frame buffer is needed.
+
+| One frame, ARM926 instructions | Before | After |
+|---|---:|---:|
+| RGB565 conversion and turn | 2.86 M | 1.70 M |
+| VUY packing and turn | 0.93 M | 0.47 M |
+
+These are counts inside the scaler for a video-level planar frame with Y and
+chroma strides of 384 and 192 bytes and output stride 240 pixels. GCC 14.2 used
+`-O2 -marm -mcpu=arm926ej-s -ffunction-sections -fdata-sections`, measured with
+`qemu-arm -cpu arm926 -d in_asm,exec,nochain` after mapping. These counts exclude
+cache stalls, interrupts and display transfers. Physical timing after the change
+remains to be measured. `video.vuy` compares the rotated output to unturned RGB
+and the original YUV planes, including partial strips, negative input strides,
+padding, both RGB ranges and the RGB alignment fallbacks.
+
 **In the emulator** with `--icount shift=3,sleep=off` (one instruction every 8 ns, 125 M a
 second, close to the phone's budget; the emulator's timing is not the phone's, so compare the
 before and after rather than the absolute numbers), `test/emu/video_test.py --files`, 20 s of

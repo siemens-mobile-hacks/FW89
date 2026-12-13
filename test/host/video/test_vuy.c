@@ -81,6 +81,59 @@ static void test_packing(int sw, int sh, int cy, int dw, int dh, int turns) {
 	free(vuy);
 }
 
+/* The unturned conversion is the reference. Check the turn independently of
+ * both packers' traversal order, including padding after each destination row. */
+static void test_native_turn(int w, int h, bool full, bool bottom_up, int pad, int rgb_offset) {
+	int ys = w + 7, cs = w / 2 + 5, stride = h + pad;
+	size_t ny = (size_t)ys * h, nc = (size_t)cs * (h / 2), n = (size_t)stride * w;
+	uint8_t *data = malloc(ny + 2 * nc);
+	uint16_t *plain = malloc((size_t)w * h * sizeof(*plain));
+	uint16_t *rgb = malloc((n + rgb_offset) * sizeof(*rgb));
+	uint32_t *vuy = malloc(n * sizeof(*vuy));
+
+	for (size_t i = 0; i < ny + 2 * nc; i++)
+		data[i] = (uint8_t)(i * 37 + i / 71);
+	memset(rgb, 0xA5, (n + rgb_offset) * sizeof(*rgb));
+	memset(vuy, 0xA5, n * sizeof(*vuy));
+	struct vscale_src s = {data, data + ny, data + ny + nc, ys, cs, w, h, 1, 1, full};
+	if (bottom_up) {
+		s.y += ny - ys;
+		s.u += nc - cs;
+		s.v += nc - cs;
+		s.y_stride = -ys;
+		s.c_stride = -cs;
+	}
+	struct vscale_map m = {0};
+	CHECK(vscale_map(&m, &s, w, h, 0), "plain map");
+	vscale_run(&m, &s, plain, w);
+	CHECK(vscale_map(&m, &s, h, w, 1), "turned map");
+	vscale_run(&m, &s, rgb + rgb_offset, stride);
+	if (!full)
+		vscale_run_vuy(&m, &s, vuy, stride);
+	if (rgb_offset)
+		CHECK(rgb[0] == 0xA5A5, "RGB prefix");
+	for (int y = 0; y < w; y++) {
+		int sx = w - 1 - y;
+		for (int x = 0; x < stride; x++) {
+			int i = y * stride + x;
+			uint16_t ref = x < h ? plain[x * w + sx] : 0xA5A5;
+			CHECK(rgb[rgb_offset + i] == ref, "RGB at %d,%d", x, y);
+			if (!full) {
+				int c = (x / 2) * s.c_stride + sx / 2;
+				uint32_t word = x < h ? (uint32_t)s.y[x * s.y_stride + sx] << 16 |
+				                                (uint32_t)s.u[c] << 8 | s.v[c]
+				                      : 0xA5A5A5A5u;
+				CHECK(vuy[i] == word, "VUY at %d,%d", x, y);
+			}
+		}
+	}
+	vscale_free(&m);
+	free(data);
+	free(plain);
+	free(rgb);
+	free(vuy);
+}
+
 static void test_matrix(void) {
 	/* Every video-level triple: Y 16-235, U and V 16-240. */
 	unsigned long n = 0, equal = 0, worst = 0, steps[3][3] = {{0}};
@@ -120,6 +173,12 @@ int main(void) {
 	test_packing(240, 180, 1, 240, 320, 1); /* full screen, turned */
 	test_packing(176, 144, 0, 132, 108, 1); /* 4:2:2 */
 	test_packing(175, 143, 1, 131, 107, 0); /* odd sizes */
+	test_native_turn(320, 240, false, false, 0, 0);
+	test_native_turn(38, 18, false, true, 4, 0); /* partial final strip */
+	test_native_turn(2, 2, true, false, 2, 0);
+	test_native_turn(64, 34, true, true, 4, 0);
+	test_native_turn(42, 20, false, false, 1, 0); /* odd RGB stride */
+	test_native_turn(40, 18, false, false, 2, 1); /* halfword-aligned RGB */
 	test_matrix();
 	printf("%s video.vuy\n", failures ? "FAIL" : "PASS");
 	return failures ? 1 : 0;
