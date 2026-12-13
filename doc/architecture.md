@@ -104,7 +104,7 @@ FW89/
   doc/                             this document, decisions, roadmap, tasks, research, hw,
                                    emu-gaps, spikes, ui/
   third_party/                     git submodules: nuttx, nuttx-apps (bring-up and debug only),
-                                   lvgl, sieffs, bsp, mbedtls, codecs/*
+                                   lvgl, sieffs, siegsm, bsp, mbedtls, codecs/*
 ```
 
 ## 3. Boards

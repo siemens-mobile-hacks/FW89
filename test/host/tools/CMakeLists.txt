@@ -1,7 +1,9 @@
 # SPDX-License-Identifier: MIT
 foreach(test test_screen test_audio test_audio_scripts test_fw_scan test_route_script test_check_includes
-		test_haltest test_gsmnet test_ramboot test_licenses test_phone_view)
+		test_haltest test_ramboot test_licenses test_phone_view)
 	add_test(NAME tools.${test}
 		COMMAND "${FW89_PYTHON}" -B -m unittest -v ${test}
 		WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
 endforeach()
+add_test(NAME tools.test_gsmnet COMMAND "${FW89_PYTHON}" -B -m unittest -v test_gsmnet
+	WORKING_DIRECTORY "${SIEGSM}/test/host/tools")

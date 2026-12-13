@@ -85,9 +85,11 @@ cflags=(-mcpu=arm926ej-s -marm -mfloat-abi=soft -std=c17 -O2 -g -ffreestanding -
 # Register headers are on the path for hal/ only (architecture section 2, hal/regs/pmb887x.h),
 # and for the HAL tests in test/hal/, which check register state.
 # boardgen's directory comes before the bsp's gen/, which has a board.h of its own.
-hal_inc=(-Ihal/include -I"$gen" -Ihal/regs -Ithird_party/bsp/lib/gen)
+gsm=third_party/siegsm
+hal_inc=(-Ihal/include -I"$gsm/hal/include" -I"$gen" -Ihal/regs -Ithird_party/bsp/lib/gen)
 os_inc=(-Ihal/include -I"$gen")
-test_inc=("${hal_inc[@]}" -Ios/bare -Iplatform/include)
+test_inc=("${hal_inc[@]}" -Ios/bare -Iplatform/include -I"$gsm/platform/include"
+	-Iplatform/power -Iplatform/dsp -Itest/hal)
 
 hal_src=(hal/src/boot/head.S hal/src/boot/boot.c hal/src/boot/wdt.c hal/src/boot/clock.c
 	hal/src/boot/ebu.c hal/src/boot/flash_id.S hal/src/boot/flash_otp.S
@@ -100,12 +102,12 @@ hal_src=(hal/src/boot/head.S hal/src/boot/boot.c hal/src/boot/wdt.c hal/src/boot
 	hal/src/pmic/pmic.c hal/src/pmic/pmic_audio.c hal/src/pmic/pmic_charger.c
 	hal/src/pmic/pmic_type.c
 	hal/src/rtc/rtc.c hal/src/adc/adc.c hal/src/mmci/mmci.c
-	hal/src/tpu/tpu.c hal/src/rf/rf.c hal/src/afc/afc.c hal/src/sim/sim.c "$gen/board.c")
+	"$gsm"/hal/src/{tpu/tpu,rf/rf,afc/afc,sim/sim}.c "$gen/board.c")
 # platform/sim, the SIM card's protocol on hal/sim, for the sim suite, with the governor it asks
 # for the clock (platform/cpu): the platform sources of the bare build, compiled with the platform
 # headers instead of the registers.
-platform_src=(platform/sim/card.c platform/sim/pps.c platform/cpu/cpu.c platform/cpu/cpu_policy.c)
-platform_inc=(-Ihal/include -Iplatform/include)
+platform_src=("$gsm"/platform/sim/{card,pps}.c platform/cpu/cpu.c platform/cpu/cpu_policy.c)
+platform_inc=(-Ihal/include -Iplatform/include -I"$gsm/hal/include" -I"$gsm/platform/include")
 # The S75 panel payload draws with FW89's SSD1286 driver; it supplies the driver's helpers itself.
 if [[ " $* " == *" test/hal/suites/w2182_panel.c "* ]]; then
 	platform_src+=(platform/display/ssd1286.c)

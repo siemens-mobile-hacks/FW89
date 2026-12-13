@@ -19,7 +19,7 @@ runner's --rtc not-set, apps.test_fetch). Goldens browser-https-*.png and browse
 
 With --gprs, after the loopback part, https://example.com/ is fetched over GPRS through the
 emulator's slirp network (DNS 10.0.2.3, telephony.defconfig): the TUN only has an address once
-the GPRS layer 1 (platform/gsm-l1) brings the PDP context up, so until then that step is "SKIP"
+the GPRS layer 1 (third_party/siegsm/platform/gsm-l1) brings the PDP context up, so until then that step is "SKIP"
 and the test exits 77. Shots are taken once the phone has registered (uidemo.wait_registered). The instances are stopped; the serial log
 is build/run/<name>/serial.log.
 

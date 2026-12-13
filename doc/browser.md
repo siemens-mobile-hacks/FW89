@@ -2,7 +2,7 @@
 
 FW89's web browser (`apps/browser`, D57): a simplistic one, built to be the first user of the
 phone's Internet connection end to end (TUN device, routing, DNS, TCP, TLS, HTTP) once the GPRS
-layer 1 (`platform/gsm-l1`, D30) brings a PDP context up. It shows a page as plain text, with
+layer 1 (`third_party/siegsm/platform/gsm-l1`, D30) brings a PDP context up. It shows a page as plain text, with
 its links numbered and listed; it does HTTP and HTTPS, the latter with real certificate
 verification through the SDK's TLS client (`fw89_tls_*`, Mbed TLS: below). Everything it needs
 beyond the loopback is in place and tested on the loopback, so when GPRS lands the only missing
@@ -190,13 +190,13 @@ packet is 9), the low priority work queue the TUN driver transmits from, and
 BSD-3-Clause; nothing else the switch gates is selected, THIRD_PARTY.md). `NETDEV_LATEINIT`:
 the chip has no Ethernet driver for `arm_netinitialize()`. The DNS client's nameserver is
 `telephony.defconfig`'s until the PDP context is up: the modem app adds the DNS servers of
-the context's PCO when the TUN device comes up (`third_party/osmocom/port/nuttx/l23_pdp.c`,
+the context's PCO when the TUN device comes up (`third_party/siegsm/third_party/osmocom/port/nuttx/l23_pdp.c`,
 which reads the PCO the SM's activate-accept carries; the built-in cell's resolver is
 10.0.2.3, `fw89 net status` lists it as `net: dns ADDRESS`). The same file caps SNDCP's uplink
 N201-U at 240 bytes for the built-in cell, which drops longer uplink LLC frames
 ([emu-gaps](emu-gaps/2026-12-06-builtin-cell-large-llc-frames.md)).
 
-The modem app's TUN (`third_party/osmocom/port/nuttx/osmo_tun.c`, D57) replaces the stubs that
+The modem app's TUN (`third_party/siegsm/third_party/osmocom/port/nuttx/osmo_tun.c`, D57) replaces the stubs that
 `osmo_port.c` had: `osmo_tundev` is `/dev/net/tun` (`TUNSETIFF`, non-blocking, registered in
 layer23's select loop as an `osmo_fd` with a write queue, as libosmocore's `tun.c` does on
 Linux), `osmo_netdev` is the interface behind it (`SIOCSIFADDR`, `SIOCSIFNETMASK`,
@@ -319,14 +319,14 @@ python3 tools/emu/emu.py serial NAME --send '\r' --expect 'browser: (loaded|fail
   What changed (FW89's part):
   - **the records of a flight in one segment** (`sdk/src/tls.c`, above): one acknowledgement
     instead of two;
-  - **two downlink blocks of three** (`platform/gsm-l1/l1_pdch.c`): the block before the idle
+  - **two downlink blocks of three** (`third_party/siegsm/platform/gsm-l1/l1_pdch.c`): the block before the idle
     frame and the one after it are both received ([hw/gsm-l1-dsp.md](hw/gsm-l1-dsp.md) fact
     28), the flight 2 s shorter;
   - **the session made before the connect** (`apps/browser/fetch.c`): the first session's root
     parsing is out of the server's time;
   - P-256 first among the key shares was tried and dropped (a HelloRetryRequest, above).
 
-  What changed since (2026-12-11, the GPRS uplink fixes, `third_party/osmocom/PROVENANCE`):
+  What changed since (2026-12-11, the GPRS uplink fixes, `third_party/siegsm/third_party/osmocom/PROVENANCE`):
   - **SI13 reaches RLC/MAC** (`patches/modem-gprs-in-mobile.patch`): the mobile RR decoded it
     first into the selection's copy, which the packet FSM took as "already handled", so RLC/MAC
     ran on its defaults: T3192 0 ms where the cell says 1.5 s (the phone left the packet channel
@@ -360,7 +360,7 @@ python3 tools/emu/emu.py serial NAME --send '\r' --expect 'browser: (loaded|fail
     would put the Finished at about 14 s;
   - the flight's 5.2 s (3968 bytes, about 26 blocks/s on one timeslot).
 
-  **Every block** (2026-12-11, `platform/gsm-l1/l1_pdch.c`, [hw/gsm-l1-dsp.md](hw/gsm-l1-dsp.md)
+  **Every block** (2026-12-11, `third_party/siegsm/platform/gsm-l1/l1_pdch.c`, [hw/gsm-l1-dsp.md](hw/gsm-l1-dsp.md)
   facts 38–43): layer 1 runs the packet channel as the stock does, with the DSP's packet mode
   (one PDCH command, the frame on the timeslot), and receives every downlink block and sends in
   consecutive uplink blocks, where it took two of three and one a period. The timeline after it

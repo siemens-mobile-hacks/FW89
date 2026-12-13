@@ -2975,3 +2975,17 @@ the demand-paging task. Design, risks and measurements:
   including a fill needed while the card is absent.
 - **Still proposed.** All other policy points, including whether to expose pool size as a
   setting and the write and deletion rules for `fw89.img`, remain open.
+
+## D90. SieGSM owns GSM and SIM protocol code and their tests
+
+The GSM layer 1, the SIM protocol, their device-specific HAL drivers, the L1CTL bridge,
+the Osmocom port and its tests now live in the sibling SieGSM repository. FW89 pins a
+revision at `third_party/siegsm` and supplies the NuttX build, board descriptions,
+shared DSP and power services, calibration storage, configuration, transmission
+policy and IPC. The SDK and application interfaces stay unchanged.
+
+The same sources run in the HAL harness and the firmware. Linux builds can exercise
+the portable protocol and network tests independently. Board and UI acceptance
+tests still use FW89's emulator tooling and reference images. Keeping upstream
+sources outside both repositories preserves the existing revision and checksum
+checks. The license and upstream inventory travel with the module.

@@ -52,7 +52,8 @@ target_include_directories(fw89_sdk INTERFACE "${FW89_ROOT}/sdk/include")
 # platform/'s public headers. platform/ itself is compiled into NuttX's chip library
 # (os/nuttx/arch/pmb887x/Make.defs), which the image links.
 add_library(fw89_platform INTERFACE)
-target_include_directories(fw89_platform INTERFACE "${FW89_ROOT}/platform/include")
+target_include_directories(fw89_platform INTERFACE "${FW89_ROOT}/platform/include"
+	"${FW89_ROOT}/third_party/siegsm/platform/include")
 
 function(fw89_targets_in dir out)
 	get_directory_property(targets DIRECTORY "${dir}" BUILDSYSTEM_TARGETS)
@@ -139,13 +140,13 @@ if(FW89_RAMBOOT)
 	add_compile_definitions(FW89_RAMBOOT=1)
 endif()
 
-# Telephony (D30, S8.3, D64, D66): every image of tools/fw89.py has it, RAM-boot payloads too. The Osmocom upper stack (third_party/osmocom) with its one app, the mobile app
+# Telephony (D30, S8.3, D64, D66): every image of tools/fw89.py has it, RAM-boot payloads too. The Osmocom upper stack (third_party/siegsm/third_party/osmocom) with its one app, the mobile app
 # with the modem app's GPRS stack in it (GSM service and GPRS data), started by
 # services/telephony. A firmware with it is AGPL-3.0 as a whole.
 option(FW89_TELEPHONY "Link the Osmocom stack and services/telephony (every fw89.py image)" OFF)
 if(FW89_TELEPHONY)
 	set(OSMO_PORT nuttx)
-	add_subdirectory(third_party/osmocom)
+	add_subdirectory(third_party/siegsm)
 endif()
 
 # J2ME (D16, D61, D66): every tools/fw89.py build of FW89's userland has it. It links

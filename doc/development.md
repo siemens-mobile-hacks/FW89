@@ -799,6 +799,20 @@ OsmocomBB's layer23 with libosmo-gprs and libosmocore, as one app that does GSM 
 GPRS (D64, **Both** below). Such an image is AGPL-3.0 as a whole. The build needs the Osmocom
 sources and stops with a hint without them.
 
+[SieGSM](../third_party/siegsm/README.md) is a sibling repository pinned as
+`third_party/siegsm`. For a local-only checkout with the sibling next to the
+firmware repository, initialize it from that local path. In a linked worktree,
+use the absolute path to the sibling repository.
+
+```sh
+git -c protocol.file.allow=always -c submodule.third_party/siegsm.url="$PWD/../siegsm" \
+    submodule update --init third_party/siegsm
+```
+
+The existing `tools/telephony` and `tools/gsmnet` commands point into SieGSM.
+Their generated inputs and logs stay in FW89's build directory. The module's
+README also describes the independent Linux build and its host tests.
+
 ```sh
 python3 tools/telephony/fetch_osmocom.py                      # sources into build/osmocom-src/
 python3 tools/fw89.py run --board el71 --debug --seconds 45   # registers on the emulator's cell
@@ -812,10 +826,10 @@ python3 tools/fw89.py run --board el71 --debug --seconds 45   # registers on the
   - libosmo-gprs `47b03fe1aef8`;
   - osmocom-bb `168b8c5fe49e`.
 
-  The full hashes are in the script and in `third_party/osmocom/PROVENANCE`.
+  The full hashes are in the script and in `third_party/siegsm/third_party/osmocom/PROVENANCE`.
 - **Build:**
-  - `third_party/osmocom/CMakeLists.txt` builds the stack, with the NuttX port in
-    `third_party/osmocom/port/nuttx/`.
+  - `third_party/siegsm/third_party/osmocom/CMakeLists.txt` builds the stack, with the NuttX port in
+    `third_party/siegsm/third_party/osmocom/port/nuttx/`.
   - `services/telephony` starts the app on `/data/telephony/both.cfg`; when the file is
     missing it writes a default one on the first start (`DEFAULT_CONFIG` in
     `services/telephony/src/telephony.c`: the SIM through layer 1, any network, GSM 900/1800/1900,
@@ -824,10 +838,10 @@ python3 tools/fw89.py run --board el71 --debug --seconds 45   # registers on the
     the idle screen shows the network and the signal once registered (screenshot tests wait for
     it, `test/emu/uidemo.py` `wait_registered`).
   - The NuttX configuration gets `configs/telephony.defconfig` (eventfd, timerfd, constructors).
-- **Layer 1:** `platform/gsm-l1` ([doc/hw/gsm-l1.md](hw/gsm-l1.md)) is part of the telephony
-  image (`CONFIG_FW89_GSM_L1`) and passes its emulator test (`test/emu/gsm-l1/run.py`: cell
+- **Layer 1:** `third_party/siegsm/platform/gsm-l1` ([doc/hw/gsm-l1.md](hw/gsm-l1.md)) is part of the telephony
+  image (`CONFIG_FW89_GSM_L1`) and passes its emulator test (`third_party/siegsm/test/emu/gsm-l1/run.py`: cell
   search, camping, RACH, the SDCCH/4 with SABM and UA). L1CTL reaches it through
-  `services/telephony/src/l1.c`, so in the emulator the app finds the cell, camps and
+  `third_party/siegsm/src/l1.c`, so in the emulator the app finds the cell, camps and
   performs a location update on the emulator's network (`python3 tools/fw89.py run --board el71
   --debug --seconds 60`): the console shows
   `LOCATION UPDATING ACCEPT`, `MM IDLE, normal service` and the channel release. The serial
@@ -838,12 +852,12 @@ python3 tools/fw89.py run --board el71 --debug --seconds 45   # registers on the
   seconds and `fw89 telephony report off` stops it ([Debug commands](#debug-commands)). While no
   cell is found, the debug image's search lines (`telephony: pm scan`, `fbsb sweep` and the
   tries of a search) come at most once a minute and sum up what came since, and the Osmocom MM's
-  "no cell found" is at debug level (`third_party/osmocom/patches/mobile-mm-no-cell-quiet.patch`),
+  "no cell found" is at debug level (`third_party/siegsm/third_party/osmocom/patches/mobile-mm-no-cell-quiet.patch`),
   so a phone that searches for hours keeps its console. Layer23's thread and layer 1's worker run at SCHED_FIFO priority
   120, above the UI's 100: the stack must answer a block request within ten frames (46 ms),
   and a TLS handshake in an app used to starve it (`telephony: stack thread priority 120
   (fifo)`). The emulator's virtual SIM card is read too (`sim reader`: hal/sim and
-  platform/sim, [doc/hw/gsm-l1-calibration.md](hw/gsm-l1-calibration.md) "SIM"; the `sim` HAL
+  third_party/siegsm/platform/sim, [doc/hw/gsm-l1-calibration.md](hw/gsm-l1-calibration.md) "SIM"; the `sim` HAL
   suite and the telephony test cover it), down to the LOCI written after the location update.
   A configuration the app cannot parse makes it call `exit()`; the port wraps that to the
   service (`telephony: the app exited 1`), which ends the app's thread and stops layer 1, and
@@ -869,7 +883,7 @@ python3 tools/fw89.py run --board el71 --debug --seconds 45   # registers on the
   `TELEPHONY_EVT_CALL`, and the SDK hands it to apps as `FW89_EV_CALL` (`fw89_call_get()`).
   The console shows `telephony: call outgoing dialing N`, `... incoming incoming N` and
   `telephony: call ended (cause N) N`. The emulator's built-in cell answers a CM SERVICE
-  REQUEST with a reject, so a dialled call ends at once: `test/emu/telephony.py` dials one from
+  REQUEST with a reject, so a dialled call ends at once: `third_party/siegsm/test/emu/telephony.py` dials one from
   the idle screen (the keys 1 0 0 0, Call) and `test/emu/display_test.py` checks the dialler
   and the active, incoming and ended call screens against `goldens/call-*.png`, set by hand with
   `fw89 ui-status call=... callms=N` (debug images; `fw89 call dial N` dials from there too).
@@ -883,7 +897,7 @@ python3 tools/fw89.py run --board el71 --debug --seconds 45   # registers on the
   IMEI 358900000000890. A configuration an older FW89 wrote with that test IMEI gets the phone's.
   **GPRS:** after the location update the app attaches and activates its PDP context
   (`Attach success`, `Rx SM Activate PDP Context Accept`), all on the serving cell's packet
-  timeslot: the PDCH layer 1 (`platform/gsm-l1/l1_pdch.c`,
+  timeslot: the PDCH layer 1 (`third_party/siegsm/platform/gsm-l1/l1_pdch.c`,
   [hw/gsm-l1-dsp.md](hw/gsm-l1-dsp.md) sequence 8) receives CS-1 blocks with CCH_RX at two
   blocks of three and sends them with CCH_TX in the TPU frame after the air frame's. The layer's report
   (`telephony: pdch tn 7 ul=1 rach_fn=830 armed=65 read=63 lost=2 tx=12 rts=142 ul_req=13
@@ -902,29 +916,29 @@ python3 tools/fw89.py run --board el71 --debug --seconds 45   # registers on the
   The registration the bus carries is the mobility management's (`osmo_l23_status.h`), the
   signal the cell selection's level, and the SIM's own number (EF-MSISDN; the emulator's card
   has +999000000089) is published with it: the About app shows it as its *Phone number* row,
-  and `test/emu/telephony.py` opens About at the end of its last pass and compares `goldens/telephony-about.png` under
+  and `third_party/siegsm/test/emu/telephony.py` opens About at the end of its last pass and compares `goldens/telephony-about.png` under
   `goldens/telephony-about.mask.png`, which leaves out the status bar's clock, the *Built*
   value and the *Phone memory* value (the time of the run, the image's commit and the free space
   its /data contents leave; the release image has no test settings to fix them). `--update-goldens` rewrites the golden.
-  Traffic channels are wired (`platform/gsm-l1/l1_tch.c`, [telephony-plan.md](telephony-plan.md),
+  Traffic channels are wired (`third_party/siegsm/platform/gsm-l1/l1_tch.c`, [telephony-plan.md](telephony-plan.md),
   "G4's traffic channel"): on the Osmocom network the image takes an assigned TCH/F, answers the
   assignment on its FACCH, carries the SACCH and the release. Serial: `telephony: tch tn <n> tsc
   <n> tch_mode <n>` when the assignment reaches the layer, in debug images `telephony: tch ul|dl
   facch|sacch: …` for each block, and at the release `telephony: tch end facch=<sent>/<received>
-  sacch=<sent>/<received> bad=<n> ta=<n> fn=<n>`. `test/emu/gsmnet_call.py` (the `gsmnet-call` row,
+  sacch=<sent>/<received> bad=<n> ta=<n> fn=<n>`. `third_party/siegsm/test/emu/gsmnet_call.py` (the `gsmnet-call` row,
   alone: it starts the Osmocom network) makes such a call. `--debug` images answer `fw89 call dial
   N` on the serial console; the keys of a locked keypad do not.
   **Both (D64):** the app is the mobile app with the modem app's GPRS stack running in it:
   one boot, one layer 1, one cell selection, GSM service and GPRS data at the same time. The
   mobile app owns the cell (search, camping, the system information, the reselections) and the
   circuit-switched side; the packet side is the modem app's code as it is (RLC/MAC, LLC, SNDCP,
-  GMM, SM and the GPRS radio resource FSM) with `third_party/osmocom/port/nuttx/l23_gprs.c`
+  GMM, SM and the GPRS radio resource FSM) with `third_party/siegsm/third_party/osmocom/port/nuttx/l23_gprs.c`
   between them, and one patch the build applies to its copies of `src/modem`
-  (`third_party/osmocom/patches/modem-gprs-in-mobile.patch`: the packet access keeps its own
+  (`third_party/siegsm/third_party/osmocom/patches/modem-gprs-in-mobile.patch`: the packet access keeps its own
   request reference and state instead of the mobile RR's, SI13 reaches RLC/MAC although the
   mobile RR decoded it first, and the APN commands and their node are installed by their own
   function, after the mobile app's number); three more patch RLC/MAC's uplink TBF, two its
-  memory (`patches/rlcmac-*.patch`, listed in `third_party/osmocom/PROVENANCE`: the entity made at
+  memory (`patches/rlcmac-*.patch`, listed in `third_party/siegsm/third_party/osmocom/PROVENANCE`: the entity made at
   the GPRS attach is 144 bytes instead of 123,848, a TBF's block store 14,336 instead of
   114,688; they split a video's heap, [video.md](video.md) "Memory") and one the packet access
   (`rlcmac-dl-ass-aborts-access.patch`, below). What the glue does: the
@@ -935,7 +949,7 @@ python3 tools/fw89.py run --board el71 --debug --seconds 45   # registers on the
   FSM has no transfer left, the packet channel is released and the camp goes on (the app's own
   re-sync of the layer 1 is not done). The service writes `both.cfg` (the mobile app's default
   plus the modem app's APN) and starts the mobile app's `main`. In the emulator, in one boot
-  (`test/emu/telephony.py`'s last pass, `--both` alone): the location update with the
+  (`third_party/siegsm/test/emu/telephony.py`'s last pass, `--both` alone): the location update with the
   SIM's number on the console and in About, the GPRS attach and the PDP context, a page by
   address over GPRS (`http://10.0.2.2:18099/`, a server of the test on the host), a call
   dialled (the network assigns it a dedicated channel: `RR_EST_CNF` and CM SERVICE REQUEST;
@@ -964,7 +978,7 @@ python3 tools/fw89.py run --board el71 --debug --seconds 45   # registers on the
   `GSM_L1_F_DROPPED`; the bridge passes that to the transport
   (`osmo_l1ctl_inproc_rach_dropped()`), which takes the request off the glue's count in order
   with the confirmations (`telephony: rach fn N dropped: ...` on debug images).
-  **The held reset** (`services/telephony/src/l1.c`): a second full reset while one is held
+  **The held reset** (`third_party/siegsm/src/l1.c`): a second full reset while one is held
   joins it. Before, it was given to the layer, the layer was reset, and the search that followed
   was answered without one: the image received nothing more after its first location
   updating (it asks for two resets, then the search).

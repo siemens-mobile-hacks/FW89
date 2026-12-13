@@ -65,6 +65,12 @@ license = "MPL-2.0"
 files = ["assets/tls/PROVENANCE", "assets/tls/LICENSE-MPL-2.0.txt"]
 
 [[component]]
+row = "siegsm"
+name = "siegsm"
+license = "MIT"
+files = ["third_party/siegsm/LICENSE"]
+
+[[component]]
 row = "sieffs"
 name = "sieffs"
 license = "MIT"
@@ -241,7 +247,6 @@ when = "java"
 [exempt]
 "third_party/phoneme" = "the phoneME submodule: its licence files are legal/license.txt and www/license_mr4.txt (the row's files)"
 "third_party/j2me" = "FW89's own build and port of phoneME (MIT); the licence is the phoneME row's"
-"third_party/osmocom" = "FW89's own build and port of the Osmocom sources; their licences come with the fetched sources ({osmocom})"
 "third_party/tls" = "FW89's own build and configuration of Mbed TLS (MIT); the library's licence is the row's"
 
 [excluded]

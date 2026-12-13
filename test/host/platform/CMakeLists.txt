@@ -123,10 +123,11 @@ foreach(board el71 s75)
 	set(name test_temperature_${board})
 	add_executable(${name} test_temperature.c "${FW89_ROOT}/platform/power/temperature.c"
 		"${FW89_ROOT}/platform/power/eelite.c" "${FW89_ROOT}/platform/dsp/sha256.c"
-		"${FW89_ROOT}/platform/gsm-l1/l1_txpwr.c" "${gen}/board.c")
+		"${SIEGSM}/platform/gsm-l1/l1_txpwr.c" "${gen}/board.c")
 	set_target_properties(${name} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 	target_include_directories(${name} PRIVATE "${gen}" "${FW89_ROOT}/hal/include"
-		"${FW89_ROOT}/platform/include" "${FW89_ROOT}/platform/power" "${FW89_ROOT}/platform/gsm-l1")
+		"${FW89_ROOT}/platform/include" "${FW89_ROOT}/platform/power" "${SIEGSM}/platform/gsm-l1"
+		"${SIEGSM}/hal/include" "${FW89_ROOT}/test/host/lib")
 	target_compile_definitions(${name} PRIVATE FULLFLASH_VAR="FW89_FULLFLASH_${BOARD}")
 	target_compile_options(${name} PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wshadow -Werror
 		${FW89_PLATFORM_SANITIZE})
@@ -134,11 +135,12 @@ foreach(board el71 s75)
 	add_test(NAME platform.${name} COMMAND ${name})
 
 	set(name test_l1_afc_${board})
-	add_executable(${name} test_l1_afc.c "${FW89_ROOT}/platform/gsm-l1/l1_afc_cal.c"
+	add_executable(${name} "${SIEGSM}/test/host/platform/test_l1_afc.c" "${SIEGSM}/platform/gsm-l1/l1_afc_cal.c"
 		"${FW89_ROOT}/platform/power/eelite.c" "${gen}/board.c")
 	set_target_properties(${name} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 	target_include_directories(${name} PRIVATE "${gen}" "${FW89_ROOT}/platform/include"
-		"${FW89_ROOT}/platform/power" "${FW89_ROOT}/platform/gsm-l1")
+		"${FW89_ROOT}/platform/power" "${SIEGSM}/platform/gsm-l1"
+		"${SIEGSM}/hal/include" "${FW89_ROOT}/test/host/lib")
 	target_compile_definitions(${name} PRIVATE FULLFLASH_VAR="FW89_FULLFLASH_${BOARD}")
 	target_compile_options(${name} PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wshadow -Werror
 		${FW89_PLATFORM_SANITIZE})
@@ -146,12 +148,13 @@ foreach(board el71 s75)
 	add_test(NAME platform.${name} COMMAND ${name})
 
 	set(name test_l1_agc_${board})
-	add_executable(${name} test_l1_agc.c "${FW89_ROOT}/platform/gsm-l1/l1_agc_cal.c"
-		"${FW89_ROOT}/platform/gsm-l1/l1_txpwr.c"
+	add_executable(${name} "${SIEGSM}/test/host/platform/test_l1_agc.c" "${SIEGSM}/platform/gsm-l1/l1_agc_cal.c"
+		"${SIEGSM}/platform/gsm-l1/l1_txpwr.c"
 		"${FW89_ROOT}/platform/power/eelite.c" "${gen}/board.c")
 	set_target_properties(${name} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
 	target_include_directories(${name} PRIVATE "${gen}" "${FW89_ROOT}/hal/include"
-		"${FW89_ROOT}/platform/include" "${FW89_ROOT}/platform/power" "${FW89_ROOT}/platform/gsm-l1")
+		"${FW89_ROOT}/platform/include" "${FW89_ROOT}/platform/power" "${SIEGSM}/platform/gsm-l1"
+		"${SIEGSM}/hal/include" "${FW89_ROOT}/test/host/lib")
 	target_compile_definitions(${name} PRIVATE FULLFLASH_VAR="FW89_FULLFLASH_${BOARD}")
 	target_compile_options(${name} PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wshadow -Werror
 		${FW89_PLATFORM_SANITIZE})
@@ -199,10 +202,10 @@ target_link_options(test_imei PRIVATE ${FW89_PLATFORM_SANITIZE})
 add_test(NAME platform.test_imei COMMAND test_imei)
 
 # platform/sim's PPS rules, the stock's (doc/hw/sim.md fact 24): no board dependency, built once.
-add_executable(test_sim_pps test_sim_pps.c "${FW89_ROOT}/platform/sim/pps.c")
+add_executable(test_sim_pps "${SIEGSM}/test/host/platform/test_sim_pps.c" "${SIEGSM}/platform/sim/pps.c")
 set_target_properties(test_sim_pps PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
-target_include_directories(test_sim_pps PRIVATE "${FW89_ROOT}/hal/include"
-	"${FW89_ROOT}/platform/sim")
+target_include_directories(test_sim_pps PRIVATE "${SIEGSM}/hal/include"
+	"${SIEGSM}/platform/sim")
 target_compile_options(test_sim_pps PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wshadow -Werror
 	${FW89_PLATFORM_SANITIZE})
 target_link_options(test_sim_pps PRIVATE ${FW89_PLATFORM_SANITIZE})
