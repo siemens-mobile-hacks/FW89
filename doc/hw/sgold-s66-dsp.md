@@ -162,3 +162,39 @@ settings. After accepting the exact DSP stream, only PLL bypass and the
 two DSP-related selectors need changing. A locked 104 MHz PLL with both
 selectors already set needs no writes. An unexpected clock configuration
 prevents audio startup and leaves the rest of FW89 available.
+
+## RAM speaker acceptance
+
+The S66 RAM test uses a private Cingular control with four generated
+three-second files in the disposable stock Sounds volume. The original
+phone data stays untouched. Run `test/emu/sgold_audio.py --board s66
+--name s66-music --ram --no-build` after building the release payload.
+Use `--boost` in a separate emulator run to select and confirm 208 MHz.
+For the 26 MHz fallback test payload use `--low-rate` instead.
+
+At minimum RAM volume the 16-bit WAV capture peaked at only eight sample
+units. The test presses the volume-up key eight times before playback,
+without changing the firmware default. An indexed folder may advance to
+the next track without disabling the speaker. The test checks the combined
+enabled time at PMIC register 50, the order of 83/B9 switches and the
+captured spectrum. Each tone must have at least four half-second windows
+with more than 99% power within 4 Hz of its expected peak.
+
+| S66 emulator run on 2026-12-13 | Inputs | Speaker enabled |
+| --- | --- | ---: |
+| 104 MHz, f9b7ecd5 | 16 and 8 kHz WAV, 44.1 kHz stereo MP3 at 128 kbit/s, 48 kHz WAV | 11.996 s |
+| 208 MHz, f9b7ecd5, user confirmation in emulator | Same full-rate playlist | 11.998 s |
+| 26 MHz, guard rejection test copy of f9b7ecd5 | Same first two files, 16 kHz mono MP3 at 32 kbit/s and 16 kHz mono WAV | 12.000 s |
+
+All three captures passed at 440, 660, 520 and 780 Hz and the entire
+post-run NOR copy was byte-identical to its input. The 26 MHz trace shows
+only the following two CGU writes, at 51.289098046 s and 51.289098084 s.
+F45000A0 received 01070101 and F45000AC received 20000002. The 208 MHz
+run additionally selected phase 2 at F45000A8 with 00420002 before
+playback. The integrated output is always 16 kHz mono.
+
+An earlier 26 MHz trial took 9.98 s for the 3 s stereo MP3 at 44.1 kHz
+and 3.34 s for the 3 s WAV at 48 kHz. Use the low-rate fixtures for a
+real-time check at that CPU speed. These emulator measurements establish
+neither the acoustic level of a physical speaker nor silicon stability
+above the rated clock.
