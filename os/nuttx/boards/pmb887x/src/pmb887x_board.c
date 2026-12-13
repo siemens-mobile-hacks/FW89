@@ -35,7 +35,14 @@ static_assert(CONFIG_RAM_START == HAL_SDRAM_BASE && CONFIG_RAM_SIZE == FW89_BOAR
 #define DATA_SECTIONS (FW89_FLASH_DATA_MIN_START & ~(MIB(1) - 1))
 
 const struct pmb887x_map g_pmb887x_map[] = {
-#ifdef CONFIG_PMB887X_SGOLD_DIAG
+#if defined(CONFIG_PMB887X_SGOLD_FULL) && !defined(CONFIG_FW89_RAMBOOT)
+        {0xa0000000, MIB(2), PMB887X_ROM_CACHED},
+        {0xa0200000, 0x60000, PMB887X_ROM_CACHED},
+        {0xa0260000, 0xa0000, PMB887X_RAM_UNCACHED},
+        {0xa0300000, MIB(5), PMB887X_RAM_UNCACHED},
+        {0xa0800000, MIB(16), PMB887X_ROM_CACHED},
+        {0xa1800000, MIB(8), PMB887X_RAM_UNCACHED},
+#elif defined(CONFIG_PMB887X_SGOLD_DIAG)
         {FW89_FLASH_BASE, FW89_FLASH_SIZE, PMB887X_ROM_CACHED},
 #else
         /* Code banks: BCORE, EELITE, fw, stock, crashlog and apps; read-only, a store to them

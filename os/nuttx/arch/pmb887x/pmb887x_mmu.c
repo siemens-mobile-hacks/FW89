@@ -23,7 +23,12 @@
 #define L1_ENTRIES 4096
 #define L2_ENTRIES 256
 /* Coarse tables: the SRAM MiB, the ITCM MiB and the vector MiB. */
+#if defined(CONFIG_PMB887X_SGOLD_FULL) && !defined(CONFIG_FW89_RAMBOOT)
+/* The S66 EEPROM ends partway through a MiB at the first FFS_B sector. */
+#define L2_POOL    4
+#else
 #define L2_POOL    3
+#endif
 #define VECTORS_VA 0xFFFF0000u
 #define PAGE_SIZE  4096u
 

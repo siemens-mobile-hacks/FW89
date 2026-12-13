@@ -24,11 +24,15 @@ index 3b3e084..719891f 100644
 - *   layout=elka|sgold2   the volumes' block layout (CONFIG_FS_SIEFFS_LAYOUT)
 + *   layout=elka|sgold2|sgold   the volumes' block layout (CONFIG_FS_SIEFFS_LAYOUT)
   *   name=NAME            the name in the blocks' headers (CONFIG_FS_SIEFFS_NAME)
-@@ -958,2 +958,7 @@ static int sieffs_options(FAR struct sieffs_mountpt_s *fs,
+@@ -958,2 +958,11 @@ static int sieffs_options(FAR struct sieffs_mountpt_s *fs,
              }
 +          else if (!strcmp(token + 7, "sgold"))
 +            {
 +              cfg->layout = SIEFFS_LAYOUT_SGOLD;
++#if defined(CONFIG_PMB887X_SGOLD_FULL) && !defined(CONFIG_FW89_RAMBOOT)
++              cfg->sgold_write = 1;
++#else
 +              cfg->readonly = 1;
++#endif
 +            }
            else if (!strcmp(token + 7, "sgold2"))

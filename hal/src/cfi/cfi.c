@@ -60,14 +60,25 @@ static HAL_ALWAYS_INLINE void irq_restore(uint32_t cpsr) {
 	cfi_irq_restore(cpsr);
 }
 
-#ifndef FW89_RAMBOOT
+#if !defined(FW89_RAMBOOT) && !defined(CFI_S66)
 /* The board's data region, out of its descriptor in the flash (hal_cfi_probe()): this check runs
  * while a die is busy. */
 static uint32_t data_start, data_size;
 #endif
 
+#ifdef CFI_S66
+/* Cingular S66 only, doc/hw/sgold-ffs.md. The two runs exclude the EEPROM,
+ * stock table and both portions of the executable. Keep in SRAM during writes. */
+HAL_RAMFUNC __attribute__((noinline)) bool hal_cfi_s66_ffs(uint32_t addr, uint32_t len) {
+	return len && ((addr >= 0xa0260000u && addr < 0xa0800000u && len <= 0xa0800000u - addr) ||
+	               (addr >= 0xa1800000u && addr < 0xa2000000u && len <= 0xa2000000u - addr));
+}
+#endif
+
 HAL_RAMFUNC bool hal_cfi_writable(uint32_t addr, uint32_t len) {
-#ifdef FW89_RAMBOOT
+#ifdef CFI_S66
+	return hal_cfi_s66_ffs(addr, len);
+#elif defined(FW89_RAMBOOT)
 	const struct fw89_board *b = fw89_board();
 
 	for (unsigned i = 0; i < b->stock_ffs_count; i++) {
@@ -363,7 +374,7 @@ HAL_RAMFUNC static int read_query(uint32_t q, struct hal_cfi_chip *chip) {
 HAL_RAMFUNC int hal_cfi_probe(uint32_t query, struct hal_cfi_chip *chip) {
 	if (query & 0xFFFF)
 		return HAL_CFI_ERR_PARAM;
-#ifndef FW89_RAMBOOT
+#if !defined(FW89_RAMBOOT) && !defined(CFI_S66)
 	data_start = fw89_board()->data_start;
 	data_size = fw89_board()->data_size;
 #endif
