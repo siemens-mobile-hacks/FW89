@@ -81,7 +81,10 @@ int sd_parse_csd(const uint32_t r[4], struct sd_csd *csd) {
 	if (csd->structure == 0) {
 		return csd_c_size_blocks(r, &csd->blocks);
 	} else if (csd->structure == 1) {
-		csd->blocks = (sd_bits(r, 48, 22) + 1u) * 1024u;
+		uint32_t units = sd_bits(r, 48, 22) + 1u;
+		if (units > UINT32_MAX / 1024u)
+			return -EMEDIUMTYPE;
+		csd->blocks = units * 1024u;
 	} else {
 		return -EMEDIUMTYPE;
 	}

@@ -155,6 +155,33 @@ static void test_join(void) {
 	CHECK(url_join(&out, &base, "//other:81/x") == 0 && out.https);
 	CHECK_STR(url_text(&out, text, sizeof(text)), "https://other:81/x");
 
+	/* Drop fragments even without an explicit path. Never treat a query as a directory
+	   or a nested URL in it as the scheme of the reference. */
+	CHECK(url_parse(&base, "http://h#intro") == 0);
+	CHECK_STR(base.path, "/");
+	CHECK(url_parse(&base, "h?q=1#intro") == 0);
+	CHECK_STR(base.path, "/?q=1");
+	CHECK(url_parse(&base, "h/d/p?img=https://other/x/y") == 0);
+	CHECK_STR(base.host, "h");
+	CHECK(url_parse(&base, "http://h/d/p?img=/x/y") == 0);
+	CHECK(url_join(&out, &base, "next") == 0);
+	CHECK_STR(out.path, "/d/next");
+	CHECK(url_join(&out, &base, "?q=2#end") == 0);
+	CHECK_STR(out.path, "/d/p?q=2");
+	CHECK(url_join(&out, &base, "next?img=https://other/x") == 0);
+	CHECK_STR(out.path, "/d/next?img=https://other/x");
+	CHECK(url_join(&out, &base, "sub/") == 0);
+	CHECK_STR(out.path, "/d/sub/");
+	CHECK(url_join(&out, &base, "sub//pic") == 0);
+	CHECK_STR(out.path, "/d/sub//pic");
+	CHECK(url_join(&out, &base, "  //other/a/../b") == 0);
+	CHECK_STR(out.host, "other");
+	CHECK_STR(out.path, "/b");
+	char ref[URL_MAX + 1];
+	memset(ref, 'x', sizeof(ref) - 1);
+	ref[sizeof(ref) - 1] = 0;
+	CHECK(url_join(&out, &base, ref) == -ENAMETOOLONG);
+
 	CHECK(url_parse(&base, "http://h/p?q") == 0);
 	CHECK(url_join(&out, &base, "r") == 0);
 	CHECK_STR(out.path, "/r");
@@ -200,6 +227,23 @@ static void test_html(void) {
 
 		t = html_to_text(d, strlen(d), &base, &links, "Links", NULL);
 		CHECK_STR(t, "\xE2\x80\xA2 a\n\xE2\x80\xA2 b");
+		free(t);
+	}
+	{
+		const char *d = "&Eacute;&eacute; &#x1F642; <a href='?x=1&amp;y=2'>Go</a>";
+		t = html_to_text(d, strlen(d), &base, &links, NULL, NULL);
+		CHECK_STR(t, "Éé 🙂 Go [1]");
+		CHECK(links.count == 1);
+		CHECK_STR(links.link[0].url, "http://h/dir/page.html?x=1&y=2");
+		free(t);
+	}
+	{
+		/* The reference fits but the resolved address does not. Never offer a partial URL. */
+		char d[URL_MAX + 64];
+		snprintf(d, sizeof(d), "<a href='/%0247d'>Too long</a>", 1);
+		t = html_to_text(d, strlen(d), &base, &links, NULL, NULL);
+		CHECK_STR(t, "Too long");
+		CHECK(links.count == 0);
 		free(t);
 	}
 	{

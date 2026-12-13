@@ -549,6 +549,65 @@ and MJPEG, which decode at a reduced size):
 | Larger than the memory allows (1080p H.264) | refused at once: *Video too large* |
 | Sound in any of the codecs above | in sync; 5.1 mixed to stereo; MP2, DTS, E-AC-3, WMA: silent with a toast |
 
+### 25 frames/s in landscape
+
+The 2× nearest-neighbour map repeats each source pixel in a 2 × 2 square, including
+when turned. The scaler now converts that pixel once and stores the four copies.
+It uses the same source map, with no extra frame buffer. RGB565 needs an even
+destination stride and word-aligned output. Other RGB layouts use the general
+loop. The VUY path works with padded rows too.
+
+| Source → rotated display | VUY before → after | RGB565 before → after |
+|---|---:|---:|
+| 160 × 90 → 180 × 320 | 755,258 → 263,271 | 2,209,388 → 710,381 |
+| 160 × 120 → 240 × 320 | 1,004,858 → 349,671 | 2,938,988 → 945,581 |
+
+ARM926 guest instructions per frame with the same compiler flags and QEMU trace
+method as the native-size turn above. Input was tightly packed 4:2:0 with zeroed
+planes. The count subtracts a control run which maps the frame and skips the
+conversion. Cache stalls, decoding and screen transfer are outside these counts.
+The VUY cost for a native 320 × 180 turn changed by one instruction.
+`video.vuy` checks both 2× outputs against the original planes and plain RGB,
+including negative input strides, padding and misaligned RGB output.
+
+For a 16:9 source with sound, try Motion JPEG in Matroska with limited-range
+4:2:0 and mono AAC. Use `#` to turn the picture in FW89.
+
+```sh
+size=160:90  # EL71, or 176:99 for S75
+ffmpeg -i input.mp4 -map 0:v:0 -map 0:a:0 \
+  -vf "fps=25,scale=${size}:flags=lanczos,setsar=1,format=yuv420p" \
+  -c:v mjpeg -threads:v 1 -strict:v unofficial -q:v 9 \
+  -c:a aac -ac 1 -ar 32000 -b:a 48k output.mkv
+```
+
+For 4:3 input use `160:120` on EL71 or `176:132` on S75. These sizes assume
+the specified display aspect. JPEG supports 176 × 99 here, even with 4:2:0.
+The FFmpeg compliance option allows limited-range MJPEG. Full-range output
+can force an RGB conversion on EL71. Quality 5 gives a larger, sharper file.
+
+A moving 25 fps camera clip was scaled to each size, centre cropped for 4:3
+and encoded with the same mono AAC-LC track. Debug flash, no SIM, 208 MHz,
+`PMB887X_MEMORY_TIMING=1`, EL71 with headset and S75 speaker. The measurement
+covers about four seconds after the controls disappeared. The table gives
+pictures shown per media second, additional drops and busy CPU for Q9.
+
+| Board | Source | Before (932c6b3c) | With 2× scaler |
+|---|---|---|---|
+| EL71 | 160 × 90 | 25.0, 0, 94% | 25.0, 0, 72% |
+| EL71 | 160 × 120 | 24.4, 2, 100% | 25.0, 0, 75% |
+| S75 | 176 × 99 | 25.0, 0, 80% | native size |
+| S75 | 176 × 132 | 25.0, 0, 82% | native size |
+
+EL71 also held 25 at 192 × 108 Q9 once the controls hid, with 97% CPU busy.
+192 × 144 dropped 17 frames in 4.48 s. At 320 × 180 and 320 × 240 none of
+MPEG-4 Simple, H.263+, MPEG-1, H.264 Constrained Baseline or MJPEG kept up.
+The EL71 uses RGB when drawing controls over the picture. In the two improved
+Q9 runs it had already dropped 32 and 39 frames respectively before the steady
+window. S75 dropped none in those no-SIM runs. Radio activity, overlays and
+scene complexity can all change the result. These are short emulator samples.
+Physical-phone playback needs verification.
+
 ## Size
 
 Linked into the EL71 debug image (`-Os` for FFmpeg, `-O2` for its HEVC files, the engine and

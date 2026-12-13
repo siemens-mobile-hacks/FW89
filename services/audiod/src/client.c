@@ -18,7 +18,18 @@ int audiod_client_call(struct bus *b, uint16_t type, const struct audiod_msg *m,
 
 int audiod_client_open(struct bus *b, const char *path, unsigned int slot, uint32_t start_ms,
         int play, int timeout_ms) {
+	if (slot > 1)
+		return -EINVAL;
+	struct audiod_open open = {.slot = (uint8_t)slot, .play = play != 0};
+	if (!slot)
+		open.start_ms = start_ms;
+	return audiod_client_open_slot(b, path, &open, NULL, timeout_ms);
+}
+
+int audiod_client_open_slot(struct bus *b, const char *path, const struct audiod_open *open,
+        struct audiod_status *status, int timeout_ms) {
 	size_t len = strlen(path), off = 0;
+	unsigned int slot = open->slot;
 	struct audiod_msg m;
 	int err;
 
@@ -38,8 +49,6 @@ int audiod_client_open(struct bus *b, const char *path, unsigned int slot, uint3
 		off += k;
 	}
 	memset(&m, 0, sizeof(m));
-	m.u.open.slot = (uint8_t)slot;
-	m.u.open.play = play != 0;
-	m.u.open.start_ms = start_ms;
-	return audiod_client_call(b, AUDIOD_REQ_OPEN, &m, sizeof(m.u.open), NULL, timeout_ms);
+	m.u.open = *open;
+	return audiod_client_call(b, AUDIOD_REQ_OPEN, &m, sizeof(m.u.open), status, timeout_ms);
 }

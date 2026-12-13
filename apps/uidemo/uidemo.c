@@ -413,7 +413,7 @@ static const struct {
 } scripts[] = {
         {"uidemo.latin", "Ærøskøbing, Łódź, Grüße, façade"},
         {"uidemo.greek", "Γειά σου, κόσμε"},
-        {"uidemo.cyrillic", "Съешь же ещё этих булок"},
+        {"uidemo.cyrillic", "Съешь ещё булок"},
         {"uidemo.hebrew", "שלום עולם"},
         {"uidemo.arabic", "مرحبا بالعالم"},
         {"uidemo.japanese", "こんにちは、日本語の歌"},

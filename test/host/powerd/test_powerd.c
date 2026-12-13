@@ -505,6 +505,39 @@ static void test_discharge(void) {
 	CHECK_INT(policy_tick(&p, now + 100000), 0);
 }
 
+static void test_charger_adc_failure(void) {
+	for (int source = POWER_CHARGER_CHARGER; source <= POWER_CHARGER_USB; source++) {
+		struct gauge g;
+		struct policy p;
+		struct powerd_battery b = {0};
+		uint32_t now = GAUGE_FLOOR_HOLD_MS;
+		int mv = prof.cutoff_floor_mv;
+
+		policy_init(&p, &cfg, 0);
+		gauge_init(&g, &prof);
+		policy_sample(&p, &g, &b, mv, POWER_CHARGER_NONE, true, 0);
+		policy_sample(&p, &g, &b, mv, POWER_CHARGER_NONE, true, now);
+		CHECK(p.empty_due && b.alert == POWERD_ALERT_EMPTY);
+
+		/* A missed reading alone must not cancel the shutdown. */
+		policy_sample(&p, &g, &b, -EIO, POWER_CHARGER_NONE, true, now + 1);
+		CHECK(p.empty_due && b.alert == POWERD_ALERT_EMPTY);
+		gauge_reset(&g);
+		uint32_t act = policy_sample(&p, &g, &b, -EIO, source, true, now + 2);
+		CHECK_INT(act, POLICY_ACT_LEVEL);
+		CHECK_INT(b.charger, source);
+		CHECK(b.charging && !p.empty_due && b.alert == POWERD_ALERT_NONE);
+		CHECK_INT(b.raw_mv, mv);
+		CHECK_INT(g.n, 0);
+		CHECK_INT(policy_tick(&p, now + POLICY_EMPTY_GRACE_MS) & POLICY_ACT_SHUTDOWN, 0);
+		policy_sample(&p, &g, &b, -EIO, POWER_CHARGER_NONE, false, now + 16000);
+		CHECK(!b.charging && b.alert == POWERD_ALERT_NONE);
+		policy_sample(&p, &g, &b, 3900, POWER_CHARGER_NONE, false, now + 18000);
+		CHECK_INT(b.mv, 3900);
+		CHECK(!b.loaded && !p.empty_due);
+	}
+}
+
 static void test_alerts(void) {
 	struct policy p;
 	uint32_t now = 0;
@@ -806,6 +839,7 @@ int main(void) {
 	test_empty_estimate();
 	test_discharge();
 	test_alerts();
+	test_charger_adc_failure();
 	test_s68_readings();
 	test_timers(1000);
 	test_timers(UINT32_MAX - 40000); /* the millisecond clock wraps */

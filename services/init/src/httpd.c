@@ -23,6 +23,7 @@
 #include <netinet/in.h>
 #include <poll.h>
 #include <pthread.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -51,7 +52,19 @@ static pthread_t thread;
 static int listen_fd = -1;
 static bool tls_mode;
 static unsigned served;
-static volatile bool stop_flag;
+static atomic_bool stop_flag;
+
+/* The idle timeout exceeds the stop command's deadline. Check for stop between
+   shorter waits, including during a TLS handshake. */
+int httpd_wait_fd(int fd, short events) {
+	struct pollfd pfd = {.fd = fd, .events = events};
+	for (int left = IDLE_MS; left > 0 && !stop_flag; left -= 250) {
+		int ret = poll(&pfd, 1, 250);
+		if (ret)
+			return ret;
+	}
+	return 0;
+}
 
 /* recv() and send() on the connection: through the TLS session when there is one. */
 static ssize_t conn_recv(struct conn *c, void *buf, size_t len) {
@@ -74,12 +87,11 @@ static const char NOT_FOUND[] = "<html><head><title>Not found</title></head>"
 /* Reads the request's head: stops at the empty line, at REQUEST_MAX bytes, when the client
    closes or after IDLE_MS without its next byte. */
 static void read_head(struct conn *c, char *buf) {
-	struct pollfd pfd = {.fd = c->fd, .events = POLLIN};
 	size_t n = 0;
 
 	/* A TLS session keeps the last record: the socket isn't readable while its bytes are
 	   still unread, so the session's own wait (httpd_tls_recv) replaces the poll. */
-	while (n < REQUEST_MAX - 1 && (c->tls || poll(&pfd, 1, IDLE_MS) > 0)) {
+	while (!stop_flag && n < REQUEST_MAX - 1 && (c->tls || httpd_wait_fd(c->fd, POLLIN) > 0)) {
 		ssize_t r = conn_recv(c, buf + n, 1);
 
 		if (r <= 0)
@@ -117,6 +129,8 @@ static void serve(struct conn *c) {
 	const char *body = NOT_FOUND, *reason = "Not Found", *location = NULL;
 
 	read_head(c, req);
+	if (stop_flag)
+		return;
 	if (sscanf(req, "%7s %127s", method, path) != 2 || strcmp(method, "GET")) {
 		if (*req)
 			reply(c, 400, "Bad Request", "<html><body>400</body></html>", NULL);
@@ -190,11 +204,12 @@ static void *httpd_thread(void *arg) {
 		}
 	}
 	pthread_mutex_lock(&lock);
+	unsigned total = served;
 	close(listen_fd);
 	listen_fd = -1;
 	state = HTTPD_IDLE;
 	pthread_mutex_unlock(&lock);
-	printf("httpd: stopped (%u served)\n", served);
+	printf("httpd: stopped (%u served)\n", total);
 	fflush(stdout);
 	return NULL;
 fail:
@@ -266,18 +281,17 @@ int httpd_stop(void) {
 int httpd_status(unsigned *port, bool *tls, unsigned *count) {
 	struct sockaddr_in sa;
 	socklen_t sl = sizeof(sa);
-	int fd, ret = -ENOTCONN;
+	int ret = -ENOTCONN;
 
 	pthread_mutex_lock(&lock);
-	fd = listen_fd;
 	*count = served;
 	*tls = tls_mode;
-	pthread_mutex_unlock(&lock);
 	*port = 0;
-	if (fd >= 0 && getsockname(fd, (struct sockaddr *)&sa, &sl) == 0) {
+	if (listen_fd >= 0 && getsockname(listen_fd, (struct sockaddr *)&sa, &sl) == 0) {
 		*port = (unsigned)ntohs(sa.sin_port);
 		ret = 0;
 	}
+	pthread_mutex_unlock(&lock);
 	return ret;
 }
 

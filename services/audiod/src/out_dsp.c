@@ -98,7 +98,15 @@ static int o_midi_stop(void *ctx) {
 	return err;
 }
 
+static void o_voice(void *ctx, bool active) {
+	(void)ctx;
+	int err = audio_route_call(active);
+
+	printf("audiod: handset call %s %d\n", active ? "on" : "off", err);
+}
+
 static const struct player_out_ops dsp_ops = {
+        .voice = o_voice,
         .start = o_start,
         .block = o_block,
         .write = o_write,

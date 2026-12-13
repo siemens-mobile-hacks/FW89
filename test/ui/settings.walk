@@ -195,6 +195,8 @@ key down                     # from About, where the focus was left, wraps to So
 key center
 expect settings/sound
 shot sound-ru
+key up                       # headphones toggle, off screen on compact phones
+shot sound-unplug-ru
 key soft_right
 key up                       # the focus back on About, as the emulator test expects next
 cfg lang=en

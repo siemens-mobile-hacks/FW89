@@ -77,6 +77,7 @@ struct player {
 	/* Decode side. */
 	struct track tracks[2];
 	struct track *cur, *next;
+	struct track *previous; /* replaces next while the output still plays the previous tail */
 	uint32_t track_ids;
 	bool dec_busy; /* a thread is using cur's decoder outside the lock */
 	uint32_t gen;  /* bumped when the ring is flushed; older decode results are dropped */
@@ -101,6 +102,7 @@ struct player {
 	uint64_t pos_frame;
 	uint32_t pos_ms;
 	bool running;
+	bool voice_wanted;
 	unsigned int run_rate, run_output;
 	unsigned int output, level;
 	struct audiod_volume vol;
@@ -303,6 +305,7 @@ static void pass_marks(struct player *p) {
 		p->pos_frame = m.at;
 		p->pos_ms = m.ms;
 		if (m.announce) {
+			pthread_cond_signal(&p->dec_cv);
 			emit_track(p, &p->pi, m.gapless);
 			emit_state(p);
 		}
@@ -469,8 +472,9 @@ static struct track *free_track(struct player *p) {
 	}
 }
 
-/* The decode side moves to the next track or finishes. Lock held; returns the track to close. */
-static struct track *advance(struct player *p) {
+/* Keep the audible decoder until the output crosses the mark. Removing or
+ * replacing the successor before then must leave the current file seekable. */
+static void advance(struct player *p) {
 	struct track *old = p->cur;
 
 	if (!p->next) {
@@ -478,10 +482,11 @@ static struct track *advance(struct player *p) {
 		p->eos = true;
 		p->eos_at = p->wr;
 		pthread_cond_broadcast(&p->out_cv);
-		return NULL;
+		return;
 	}
 	struct mark m = {0};
 
+	p->previous = old;
 	p->cur = p->next;
 	p->next = NULL;
 	acache_set_active(p->cache, p->cur->slot);
@@ -492,7 +497,6 @@ static struct track *advance(struct player *p) {
 	m.gapless = old && old->out_rate == p->cur->out_rate;
 	add_mark(p, &m);
 	p->dec_done = false;
-	return old;
 }
 
 /* --- Decode thread --------------------------------------------------------------------------- */
@@ -512,6 +516,18 @@ static void *decode_main(void *arg) {
 	while (!p->quit) {
 		struct track *t = p->cur;
 
+		if (p->previous && p->previous->id != p->pi.id && !p->dec_busy) {
+			struct track *old = p->previous;
+			p->previous = NULL;
+			p->dec_busy = true;
+			pthread_mutex_unlock(&p->mu);
+			track_close(p, old);
+			pthread_mutex_lock(&p->mu);
+			old->used = false;
+			p->dec_busy = false;
+			pthread_cond_broadcast(&p->busy_cv);
+			continue;
+		}
 		if (!t || p->dec_done || p->dec_busy ||
 		        ring_free(p) < audiod_resampler_max_out(&t->rs, chunk_frames(t))) {
 			if (lag_fill && t && !p->dec_busy) {
@@ -551,18 +567,7 @@ static void *decode_main(void *arg) {
 		if (n < 0)
 			emit_error(p, dec_errno(n), AUDIOD_AT_DECODE, t->id,
 			        t->feed ? AUDIOD_ERROR_FEED : AUDIOD_ERROR_FILE);
-		struct track *old = advance(p);
-
-		if (old) {
-			/* Closing waits for the reader; nobody else may use or reuse old meanwhile. */
-			p->dec_busy = true;
-			pthread_mutex_unlock(&p->mu);
-			track_close(p, old);
-			pthread_mutex_lock(&p->mu);
-			old->used = false;
-			p->dec_busy = false;
-			pthread_cond_broadcast(&p->busy_cv);
-		}
+		advance(p);
 		deliver(p);
 	}
 	pthread_mutex_unlock(&p->mu);
@@ -683,9 +688,29 @@ static void midi_step(struct player *p) {
 
 static void *output_main(void *arg) {
 	struct player *p = arg;
+	bool voice = false;
 
 	pthread_mutex_lock(&p->mu);
 	while (!p->quit) {
+		/* The output thread alone owns DSP start/stop, including a call arriving while
+		 * a media operation has dropped the lock. Recheck after each transition. */
+		if (voice != p->voice_wanted) {
+			if (out_stop(p))
+				continue;
+			if (p->midi_on) {
+				midi_out_stop(p);
+				continue;
+			}
+			voice = p->voice_wanted;
+			pthread_mutex_unlock(&p->mu);
+			p->cfg.out->voice(p->cfg.out_ctx, voice);
+			pthread_mutex_lock(&p->mu);
+			continue;
+		}
+		if (voice) {
+			pthread_cond_wait(&p->out_cv, &p->mu);
+			continue;
+		}
 		if (p->midi_on && (!p->midi || p->state != AUDIOD_PLAYING || p->midi_restart ||
 		                          p->midi_output != p->output)) {
 			midi_out_stop(p);
@@ -832,6 +857,8 @@ static void *output_main(void *arg) {
 	out_stop(p);
 	midi_out_stop(p);
 	pthread_mutex_unlock(&p->mu);
+	if (voice)
+		p->cfg.out->voice(p->cfg.out_ctx, false);
 	return NULL;
 }
 
@@ -928,8 +955,8 @@ static void detach_all(struct player *p, struct track *old[2]) {
 	abort_feeds(p);
 	wait_not_busy(p);
 	old[0] = p->cur;
-	old[1] = p->next;
-	p->cur = p->next = NULL;
+	old[1] = p->next ? p->next : p->previous;
+	p->cur = p->next = p->previous = NULL;
 	flush_ring(p);
 }
 
@@ -1180,13 +1207,73 @@ static int open_current(struct player *p, const char *path, struct audiod_feed *
 	return 0;
 }
 
-static int open_next(struct player *p, const char *path) {
+/* The caller holds the lock and has waited for the decoder. Before the
+ * audible boundary, keep the current song's exact samples and seek state. */
+static struct track *detach_next(struct player *p) {
+	struct track *old = p->next;
+
+	if (p->previous && p->previous->id == p->pi.id) {
+		for (unsigned int i = 0; i < p->n_marks; i++) {
+			const struct mark *m = &p->marks[i];
+			if (!m->announce || m->ended != p->pi.id)
+				continue;
+			if (m->at < p->rd)
+				return NULL; /* already submitted to the output */
+			old = p->cur;
+			p->cur = p->previous;
+			p->previous = NULL;
+			acache_set_active(p->cache, p->cur->slot);
+			p->wr = m->at;
+			p->n_marks = i;
+			p->eos_at = p->wr;
+			p->dec_done = p->eos = true;
+			pthread_cond_broadcast(&p->out_cv);
+			return old;
+		}
+		return NULL;
+	}
+	p->next = NULL;
+	return old;
+}
+
+int player_cancel_next(struct player *p, uint32_t track) {
+	struct track *old = NULL;
+
+	pthread_mutex_lock(&p->mu);
+	if (track && track == p->pi.id && (p->next || p->previous)) {
+		wait_not_busy(p);
+		if (track == p->pi.id)
+			old = detach_next(p);
+	}
+	if (old) {
+		emit_state(p);
+		deliver(p);
+	}
+	pthread_mutex_unlock(&p->mu);
+	if (old) {
+		track_close(p, old);
+		track_release(p, old);
+	}
+	return 0;
+}
+
+/* A queued preload may arrive after a stop, a handoff to video or the end
+ * of the song. Only unconditional opens may then start a new track. */
+static bool stale_preload(struct player *p, uint32_t after) {
+	return after && (after != p->pi.id || p->at_end || !p->cur || p->cur->feed);
+}
+
+static int open_next(struct player *p, const char *path, uint32_t after) {
 	struct track *old, *t;
 	uint32_t pos;
 	unsigned int slot;
 	int err;
 
 	pthread_mutex_lock(&p->mu);
+	if (stale_preload(p, after)) {
+		pthread_mutex_unlock(&p->mu);
+		return -ECANCELED;
+	}
 	if (!p->midi && (!p->cur || p->at_end || p->cur->feed)) {
 		pthread_mutex_unlock(&p->mu);
 		return open_current(p, path, NULL, 0, true);
@@ -1197,8 +1284,20 @@ static int open_next(struct player *p, const char *path) {
 		return -ENOTSUP;
 	}
 	wait_not_busy(p);
-	old = p->next;
-	p->next = NULL;
+	if (stale_preload(p, after)) {
+		pthread_mutex_unlock(&p->mu);
+		return -ECANCELED;
+	}
+	if (p->previous && p->previous->id != p->pi.id) {
+		old = p->previous;
+		p->previous = NULL;
+	} else {
+		old = detach_next(p);
+		if (p->previous) {
+			pthread_mutex_unlock(&p->mu);
+			return -EBUSY;
+		}
+	}
 	p->dec_busy = true;
 	pthread_mutex_unlock(&p->mu);
 	if (old) {
@@ -1215,6 +1314,7 @@ static int open_next(struct player *p, const char *path) {
 	pthread_mutex_lock(&p->mu);
 	p->dec_busy = false;
 	pthread_cond_broadcast(&p->busy_cv);
+	pthread_cond_signal(&p->dec_cv);
 	if (err) {
 		t->used = false;
 		emit_error(p, err, AUDIOD_AT_OPEN, t->id, AUDIOD_ERROR_PRELOAD);
@@ -1222,22 +1322,18 @@ static int open_next(struct player *p, const char *path) {
 		pthread_mutex_unlock(&p->mu);
 		return err;
 	}
+	if (stale_preload(p, after)) {
+		pthread_mutex_unlock(&p->mu);
+		track_close(p, t);
+		track_release(p, t);
+		return -ECANCELED;
+	}
 	p->next = t;
 	if (p->dec_done && p->cur) {
 		/* The current track was already decoded to its end: follow it with this one. */
 		p->eos = false;
-		old = advance(p);
-		if (old) {
-			p->dec_busy = true;
-			pthread_mutex_unlock(&p->mu);
-			track_close(p, old);
-			pthread_mutex_lock(&p->mu);
-			old->used = false;
-			p->dec_busy = false;
-			pthread_cond_broadcast(&p->busy_cv);
-		}
+		advance(p);
 	}
-	pthread_cond_broadcast(&p->dec_cv);
 	emit_state(p);
 	deliver(p);
 	pthread_mutex_unlock(&p->mu);
@@ -1245,10 +1341,10 @@ static int open_next(struct player *p, const char *path) {
 }
 
 int player_open(
-        struct player *p, unsigned int slot, const char *path, uint32_t start_ms, bool play) {
+        struct player *p, unsigned int slot, const char *path, uint32_t arg, bool play) {
 	if (!path || !*path || slot > 1)
 		return -EINVAL;
-	return slot == 0 ? open_current(p, path, NULL, start_ms, play) : open_next(p, path);
+	return slot == 0 ? open_current(p, path, NULL, arg, play) : open_next(p, path, arg);
 }
 
 int player_open_feed(struct player *p, struct audiod_feed *feed, uint32_t start_ms, bool play) {
@@ -1289,6 +1385,17 @@ int player_pause(struct player *p) {
 	deliver(p);
 	pthread_mutex_unlock(&p->mu);
 	return 0;
+}
+
+void player_voice(struct player *p, bool active) {
+	pthread_mutex_lock(&p->mu);
+	if (active) {
+		p->beep_req = -1;
+		memset(&p->beep, 0, sizeof(p->beep));
+	}
+	p->voice_wanted = active && p->cfg.out->voice;
+	pthread_cond_signal(&p->out_cv);
+	pthread_mutex_unlock(&p->mu);
 }
 
 int player_stop(struct player *p) {
@@ -1343,8 +1450,10 @@ static int seek_locked(struct player *p, uint32_t ms) {
 	pthread_mutex_lock(&p->mu);
 	p->dec_busy = false;
 	pthread_cond_broadcast(&p->busy_cv);
-	if (r < 0)
+	if (r < 0) {
+		pthread_cond_signal(&p->dec_cv);
 		return dec_errno(r);
+	}
 	struct mark m = {0};
 
 	m.pi = p->pi;

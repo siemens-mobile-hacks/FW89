@@ -11,7 +11,9 @@ import shutil
 import struct
 import subprocess
 import sys
+import tempfile
 import unittest
+from unittest.mock import patch
 import zlib
 from pathlib import Path
 
@@ -54,9 +56,38 @@ class Mkram(unittest.TestCase):
         self.assertEqual(p[16:36].rstrip(b'\0'), b'siemens-s66')
         self.assertEqual(struct.unpack_from('<I', p, 12)[0], 0xB0000000)
         with self.assertRaisesRegex(mkram.MkramError, 'outside SDRAM'):
-            mkram.make_payload(elf([(0xA8800000, b'code')]), 's66', git_id=1)
+            mkram.make_payload(elf([(0xA8000100, b'code'), (0xA8800000, b'code')]), 's66', git_id=1)
         with self.assertRaisesRegex(mkram.MkramError, 'including CRC'):
-            mkram.make_payload(elf([(0xA87FFFFC, b'code')]), 's66', git_id=1)
+            mkram.make_payload(elf([(0xA8000100, b'code'), (0xA87FFFFC, b'code')]), 's66', git_id=1)
+
+    def test_invalid_loads(self):
+        code = (0xA8000100, b'abcdEFGH')
+        good = elf([code])
+        for case in (good[:5], good[:60], good[:-1], elf([]), elf([(0xA8000200, b'gap')]),
+                     elf([code, (0xA8000104, b'overlap')]),
+                     elf([code, (0xA8FFFFFC, b'full')])):
+            with self.subTest(case=case), self.assertRaises(mkram.MkramError):
+                mkram.make_payload(case, 's75', git_id=0)
+
+    def test_never_overwrite_input(self):
+        TMP.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=TMP) as work:
+            src = Path(work) / 'input.elf'
+            base = Path(work) / 'stock.bin'
+            link = Path(work) / 'out.bin'
+            data = elf([(0xA8000100, b'code')])
+            src.write_bytes(data)
+            base.write_bytes(b'fake')
+            link.hardlink_to(base)
+            for path in (src, base, link):
+                proc = subprocess.run([sys.executable, mkram.__file__, '--elf', src,
+                                       '--board', 's75', '--base', base, '--out', path],
+                                      capture_output=True, text=True)
+                self.assertNotEqual(proc.returncode, 0)
+                self.assertIn('refusing to overwrite input', proc.stderr)
+                self.assertEqual(src.read_bytes(), data)
+                self.assertEqual(base.read_bytes(), b'fake')
+
 
     def test_layout(self):
         code = bytes(0x100) + b'\x01\x02\x03\x04' * 4
@@ -564,6 +595,34 @@ def held_off(t=1.0, gpio_0_15=0x02080000):
     for reg, value in SETUP:
         lines += w2182_write(t, reg, value)
     return lines + w2182_read(t, 0x41C, gpio_0_15) + w2182_read(t, 0x420, 0x00060000)
+
+
+class PoweroffTrace(unittest.TestCase):
+    POWER = '[ 123.45] [PMIC] WRITE[1] 0E: 14 (PMIC_POWER)\n'
+
+    def test_delayed_split_write(self):
+        with tempfile.TemporaryDirectory() as td:
+            path = Path(td) / 'trace.log'
+            path.write_text(self.POWER.replace('0E:', '14:'))
+            chunks = iter([self.POWER[:20], self.POWER[20:]])
+
+            def append(_delay):
+                with path.open('a') as out:
+                    out.write(next(chunks))
+
+            with path.open() as trace, patch.object(ramboot_test.time, 'sleep', append):
+                self.assertTrue(ramboot_test.wait_poweroff(trace))
+                self.assertEqual(next(chunks, None), None)
+
+    def test_stale_or_wrong_value(self):
+        with tempfile.TemporaryDirectory() as td:
+            path = Path(td) / 'trace.log'
+            path.write_text(self.POWER)
+            with path.open() as trace:
+                trace.seek(0, 2)
+                with path.open('a') as out:
+                    out.write(self.POWER.replace('0E: 14', '0E: 04'))
+                self.assertFalse(ramboot_test.wait_poweroff(trace, 0))
 
 
 class AmdFlashTrace(unittest.TestCase):

@@ -149,17 +149,17 @@ static const struct {
 };
 
 static void utf8(struct out *o, uint32_t c) {
-	char b[3];
+	char b[4];
 	size_t n;
 
 	if (c < 0x80) {
 		text(o, (char)c);
 		return;
 	}
-	if (c > 0xffff || (c >= 0xd800 && c < 0xe000))
+	if (c > 0x10ffff || (c >= 0xd800 && c < 0xe000))
 		return;
-	n = c < 0x800 ? 2 : 3;
-	b[0] = (char)((n == 2 ? 0xc0 : 0xe0) | (c >> (6 * (n - 1))));
+	n = c < 0x800 ? 2 : c < 0x10000 ? 3 : 4;
+	b[0] = (char)((n == 2 ? 0xc0 : n == 3 ? 0xe0 : 0xf0) | (c >> (6 * (n - 1))));
 	for (size_t i = 1; i < n; i++)
 		b[i] = (char)(0x80 | ((c >> (6 * (n - 1 - i))) & 0x3f));
 	pending(o);
@@ -210,11 +210,18 @@ static size_t entity(struct out *o, const char *p, size_t left) {
 			utf8(o, v);
 		return n + 2;
 	}
+	/* Prefer the exact character (&Eacute; versus &eacute;) while still accepting &AMP;. */
+	uint32_t code = 0;
 	for (size_t i = 0; i < sizeof(entities) / sizeof(entities[0]); i++) {
-		if (strlen(entities[i].name) == n && !strncasecmp(p + 1, entities[i].name, n)) {
-			utf8(o, entities[i].code);
-			return n + 2;
-		}
+		if (strlen(entities[i].name) != n || strncasecmp(p + 1, entities[i].name, n))
+			continue;
+		code = entities[i].code;
+		if (!memcmp(p + 1, entities[i].name, n))
+			break;
+	}
+	if (code) {
+		utf8(o, code);
+		return n + 2;
 	}
 literal:
 	text(o, '&');
@@ -267,19 +274,28 @@ static enum tag_class tag_class(const char *name, size_t n) {
 
 static void add_link(struct html_links *links, const struct url *base, const char *href,
         size_t n, struct out *o) {
-	char ref[URL_MAX + 1];
+	char ref[URL_MAX + 2];
 	struct url u;
 
-	if (!links || !n || n > URL_MAX)
+	if (!links || links->count >= HTML_LINKS_MAX || !n || n > URL_MAX)
 		return;
-	memcpy(ref, href, n);
-	ref[n] = '\0';
+	/* Decode the attribute exactly once, including &amp; between query parameters. */
+	struct out attr = {.buf = ref, .cap = sizeof(ref)};
+	for (size_t i = 0; i < n;) {
+		if (href[i] == '&')
+			i += entity(&attr, href + i, n - i);
+		else
+			put(&attr, href[i++]);
+	}
+	ref[attr.len] = 0;
 	if (url_join(&u, base, ref) < 0)
 		return;
-	if (links->count < HTML_LINKS_MAX) {
-		url_text(&u, links->link[links->count].url, sizeof(links->link[0].url));
-		o->link = (int)++links->count;
-	}
+	/* Allow one extra byte here to detect a full URL too long for the link list. */
+	url_text(&u, ref, sizeof(ref));
+	if (strlen(ref) > URL_MAX)
+		return;
+	strcpy(links->link[links->count].url, ref);
+	o->link = (int)++links->count;
 }
 
 struct attr {

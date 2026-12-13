@@ -19,3 +19,6 @@
 [submodule "third_party/sieffs"]
 	path = third_party/sieffs
 	url = ../sieffs
+[submodule "third_party/siegsm"]
+	path = third_party/siegsm
+	url = ../siegsm

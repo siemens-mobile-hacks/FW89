@@ -79,6 +79,14 @@ static unsigned page_span(const char *text, unsigned page, const char **start, s
 						cut = q + 1;
 			if (cut)
 				take = (size_t)(cut - p);
+			else {
+				/* A long line may cross the byte limit in the middle of a character. */
+				size_t boundary = take;
+				while (boundary && ((unsigned char)p[boundary] & 0xc0) == 0x80)
+					boundary--;
+				if (boundary)
+					take = boundary;
+			}
 		}
 		if (n == page) {
 			*start = p;
@@ -149,7 +157,7 @@ static const char *bad_url_text(int r) {
 
 /* --- Fetching ------------------------------------------------------------------------------- */
 
-static void start_fetch(struct browser *b, const struct url *u);
+static int start_fetch(struct browser *b, const struct url *u);
 
 static void fail(struct browser *b, const struct fetch_result *r, bool dialog) {
 	b->failed = true;
@@ -276,8 +284,8 @@ static void cancelled(fw89_screen *s) {
 		fetch_cancel(b->fetch);
 }
 
-static void start_fetch(struct browser *b, const struct url *u) {
-	int err;
+static int start_fetch(struct browser *b, const struct url *u) {
+	int err = -ENOMEM;
 
 	if (b->fetch) {
 		/* An older download: stopped, its answer dropped. */
@@ -297,16 +305,23 @@ static void start_fetch(struct browser *b, const struct url *u) {
 		fw89_screen_rebuild(b->page);
 	else
 		b->page = fw89_screen_push(b->app, &page_def, NULL);
-	b->fetch = fetch_start(u, FETCH_PRIORITY, &err);
+	/* Reserve the completion callback before starting the thread. */
+	b->poll = fw89_timer_start(b->app, POLL_MS, true, poll, b);
+	if (b->poll)
+		b->fetch = fetch_start(u, FETCH_PRIORITY, &err);
 	if (!b->fetch) {
-		struct fetch_result r = {.err = -err};
+		struct fetch_result r = {.err = err};
 
+		fw89_timer_stop(b->poll);
+		b->poll = NULL;
+		b->busy = false;
 		fail(b, &r, true);
-		return;
+		return err;
 	}
+	snprintf(b->status, sizeof(b->status), "%s", fw89_tr("browser.loading"));
 	fw89_progress_show(b->page, FW89_ICON_GLOBE, fw89_tr("browser.loading"), cancelled);
 	fw89_progress_update(b->page, u->host, fw89_tr("browser.resolving"), 0, "");
-	b->poll = fw89_timer_start(b->app, POLL_MS, true, poll, b);
+	return 0;
 }
 
 /* The page screen went away: its download ends with it. */
@@ -333,23 +348,20 @@ static void go(void *ctx) {
 	b->go = NULL; /* one-shot: already stopped */
 	b->redirects = 0;
 	start_fetch(b, &b->current);
-	snprintf(b->status, sizeof(b->status), "%s", fw89_tr("browser.loading"));
 }
 
-/* Loads an address typed or given; 0 once its download runs. */
-static int load(struct browser *b, const char *text) {
+/* Return the message shown on failure, or NULL once the download runs. */
+static const char *load(struct browser *b, const char *text) {
 	struct url u;
 	int r = url_parse(&u, text);
 
 	if (r < 0) {
 		fw89_toast(bad_url_text(r), FW89_ICON_WARNING | FW89_ICON_FILL);
-		return r;
+		return bad_url_text(r);
 	}
 	b->current = u;
 	b->redirects = 0;
-	start_fetch(b, &u);
-	snprintf(b->status, sizeof(b->status), "%s", fw89_tr("browser.loading"));
-	return 0;
+	return start_fetch(b, &u) < 0 ? b->error : NULL;
 }
 
 /* --- Address screen ------------------------------------------------------------------------- */
@@ -376,10 +388,14 @@ static bool address_done(fw89_screen *s, const char *text, const char **why) {
 		*why = bad_url_text(r);
 		return false;
 	}
-	b->current = u;
 	/* The editor closes once this returns; the download starts a moment later. */
 	if (!b->go)
 		b->go = fw89_timer_start(b->app, 1, false, go, b);
+	if (!b->go) {
+		*why = fw89_tr("browser.no_memory");
+		return false;
+	}
+	b->current = u;
 	return true;
 }
 
@@ -552,10 +568,10 @@ static int browser_command(fw89_app *app, int argc, char *argv[]) {
 	struct browser *b = fw89_app_data(app);
 
 	if (argc > 1 && !strcmp(argv[0], "fetch")) {
-		int r = load(b, argv[1]);
+		const char *why = load(b, argv[1]);
 
-		if (r < 0) {
-			printf("browser: FAIL %s\n", bad_url_text(r));
+		if (why) {
+			printf("browser: FAIL %s\n", why);
 			return -1;
 		}
 		printf("browser: fetching %s\n", url_of(b));

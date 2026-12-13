@@ -27,7 +27,8 @@
 #include <platform/sim.h>
 #include <telephony/telephony.h>
 
-#include "l1.h"
+#include <siegsm/l1.h>
+#include <siegsm/port.h>
 #include "status.h"
 
 #define POLL_MS 500
@@ -46,7 +47,7 @@ static struct bus *bus;
 static volatile bool radio_off;
 static volatile bool user_off;
 
-void telephony_status_radio(bool on) {
+void siegsm_port_radio(bool on) {
 	radio_off = !on;
 }
 
@@ -74,7 +75,10 @@ int telephony_status(struct telephony_status *out) {
 	return 0;
 }
 
-void telephony_pin_result(uint8_t result, uint8_t tries) {
+void siegsm_port_pin_result(enum siegsm_pin_result result, uint8_t tries) {
+	_Static_assert((int)SIEGSM_PIN_OK == TELEPHONY_PIN_OK &&
+	               (int)SIEGSM_PIN_WRONG == TELEPHONY_PIN_WRONG &&
+	               (int)SIEGSM_PIN_BLOCKED == TELEPHONY_PIN_BLOCKED, "PIN event codes");
 	struct telephony_pin_result r = {result, tries};
 	static const char *const names[] = {"ok", "wrong", "blocked"};
 
@@ -111,6 +115,12 @@ int telephony_call(struct telephony_call *out) {
 	out->cause = l23.cause;
 	memcpy(out->number, l23.number, sizeof(out->number));
 	return 0;
+}
+
+bool telephony_call_active(void) {
+	struct telephony_call call;
+
+	return !user_off && telephony_call(&call) == 0 && call.state == TELEPHONY_CALL_ACTIVE;
 }
 
 static void publish_call(const struct telephony_call *now) {

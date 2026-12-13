@@ -593,6 +593,14 @@ static void test_player_basic(void) {
 	CHECK(e >= 0 && ev.m[e].u.error.source == AUDIOD_ERROR_PRELOAD);
 	player_status(p, &st);
 	CHECK(st.track == current && st.state == AUDIOD_PAUSED);
+	fo.n = 0;
+	CHECK_INT(player_play(p), 0);
+	CHECK_INT(player_wait_idle(p, 20000), 0);
+	n = fakeout_take(&fo, &out) / 2;
+	CHECK(n >= 66150 && n < 66150 + 320);
+	if (n >= 66150)
+		same_signal(out, 0, 66150, 44100, 2, "failed preload");
+	free(out);
 
 	before = ev.n;
 	CHECK_INT(player_open(p, 0, wpath("missing.wav"), 0, true), -ENOENT);
@@ -616,6 +624,12 @@ static void test_player_basic(void) {
 		before = ev.n;
 		CHECK_INT(player_open_feed(p, live, 0, true), 0);
 		WAIT_UNTIL(!audiod_feed_queued(live));
+		/* A delayed queue preload must not take the feed away from the video. */
+		player_status(p, &st);
+		uint32_t feed_track = st.track;
+		CHECK_INT(player_open(p, 1, wpath("a44.wav"), feed_track + 1, false), -ECANCELED);
+		player_status(p, &st);
+		CHECK(st.track == feed_track && !st.has_next);
 		audiod_feed_abort(live);
 		WAIT_UNTIL((e = find_event(&ev, AUDIOD_EVT_ERROR, before)) >= 0);
 		CHECK(e >= 0 && ev.m[e].u.error.where == AUDIOD_AT_DECODE &&
@@ -784,6 +798,11 @@ static void test_player_gapless(void) {
 	e = find_event(&ev, AUDIOD_EVT_END, (unsigned int)e + 1);
 	CHECK(e >= 0 && ev.m[e].u.end.track == 2 && !ev.m[e].u.end.next_started);
 
+	/* A late preload for the song that just ended must not restart playback. */
+	CHECK_INT(player_open(p, 1, wpath("a44.wav"), 2, false), -ECANCELED);
+	player_status(p, &st);
+	CHECK(st.track == 2 && st.state == AUDIOD_STOPPED && !st.has_next);
+
 	/* 22.05 kHz mono follows at 44.1 kHz (resampled, so not bit-exact), then 48 kHz: the
 	 * output restarts at the new rate. */
 	fo.n = 0;
@@ -822,6 +841,50 @@ static void test_player_gapless(void) {
 	same_signal(out, 0, 30870, 44100, 2, "late next, first");
 	if (n >= 30870 + 66150)
 		same_signal(out + 2 * 30870, 0, 66150, 44100, 2, "late next, second");
+	free(out);
+
+	/* Removing the last queue entry while paused must keep the preceding track's
+	 * exact samples, including when its successor has already entered the ring. */
+	for (unsigned int i = 0; i < 2; i++) {
+		fo.n = 0;
+		CHECK_INT(player_open(p, 0, wpath(i ? "b44.wav" : "a44.wav"), 0, false), 0);
+		if (i)
+			sleep_ms(300);
+		CHECK_INT(player_open(p, 1, wpath("d48.wav"), 0, false), 0);
+		player_status(p, &st);
+		CHECK(st.has_next);
+		CHECK_INT(player_cancel_next(p, st.track - 1), 0);
+		player_status(p, &st);
+		CHECK(st.has_next);
+		CHECK_INT(player_cancel_next(p, st.track), 0);
+		player_status(p, &st);
+		CHECK(!st.has_next && st.state == AUDIOD_PAUSED);
+		CHECK_INT(player_play(p), 0);
+		CHECK_INT(player_wait_idle(p, 20000), 0);
+		n = fakeout_take(&fo, &out) / 2;
+		size_t frames = i ? 30870 : 66150;
+		CHECK(n >= frames && n < frames + 320);
+		if (n >= frames)
+			same_signal(out, 0, frames, 44100, 2, "cancel next");
+		free(out);
+	}
+
+	/* Replace audio already decoded ahead of a paused track. */
+	fo.n = 0;
+	player_reset_stats(p);
+	CHECK_INT(player_open(p, 0, wpath("b44.wav"), 0, false), 0);
+	struct player_stats stats;
+	CHECK_INT(player_open(p, 1, wpath("d48.wav"), 0, false), 0);
+	WAIT_UNTIL((player_get_stats(p, &stats), stats.decoded_frames >= 30870 + 19200));
+	CHECK_INT(player_open(p, 1, wpath("a44.wav"), 0, false), 0);
+	CHECK_INT(player_play(p), 0);
+	CHECK_INT(player_wait_idle(p, 20000), 0);
+	n = fakeout_take(&fo, &out) / 2;
+	CHECK(n >= 30870 + 66150 && n < 30870 + 66150 + 320);
+	if (n >= 30870 + 66150) {
+		same_signal(out, 0, 30870, 44100, 2, "replace next, first");
+		same_signal(out + 2 * 30870, 0, 66150, 44100, 2, "replace next, second");
+	}
 	free(out);
 
 	/* Stop drops both tracks. */
@@ -961,11 +1024,33 @@ static struct audiod_status status(struct bus *b) {
 	return st;
 }
 
+static bool connected, routed;
+
+static bool active_call(void) {
+	return __atomic_load_n(&connected, __ATOMIC_SEQ_CST);
+}
+
+static bool voice_running(void) {
+	return __atomic_load_n(&routed, __ATOMIC_SEQ_CST);
+}
+
+static void voice_route(void *ctx, bool active) {
+	struct fakeout *fo = ctx;
+
+	CHECK(!fo->running && !fo->midi_running);
+	CHECK(voice_running() != active);
+	__atomic_store_n(&routed, active, __ATOMIC_SEQ_CST);
+}
+
 static void start_service(struct fakeout *fo, const char *dir) {
 	struct audiod_config cfg = {0};
 
 	cfg.settings_dir = dir;
-	cfg.out = &fakeout_ops;
+	static struct player_out_ops ops;
+	ops = fakeout_ops;
+	ops.voice = voice_route;
+	cfg.call_active = active_call;
+	cfg.out = &ops;
 	cfg.out_ctx = fo;
 	steps(cfg.step_db10[0]);
 	steps(cfg.step_db10[1]);
@@ -1000,12 +1085,51 @@ static void test_service(void) {
 	CHECK(st.state == AUDIOD_STOPPED && st.output == AUDIOD_OUT_HEADSET);
 	CHECK(st.volume == AUDIOD_VOLUME_MAX * 6 / 10 && st.eq == AUDIOD_EQ_FLAT);
 
+	/* A partial path belongs to its sender. Reopening the same endpoint does
+	 * not grant it a previous client's unfinished transfer. */
+	struct bus *other = bus_open(BUS_EP_TEST0, 0);
+	CHECK(other != NULL);
+	m = (struct audiod_msg){.u.part = {.len = 3, .data = "abc"}};
+	CHECK_INT(call(other, AUDIOD_REQ_PATH, &m, sizeof(m.u.part), NULL), 0);
+	m.u.part.offset = 3;
+	CHECK_INT(call(ui, AUDIOD_REQ_PATH, &m, sizeof(m.u.part), NULL), -ECANCELED);
+	bus_close(other);
+	other = bus_open(BUS_EP_TEST0, 0);
+	CHECK(other != NULL);
+	CHECK_INT(call(other, AUDIOD_REQ_PATH, &m, sizeof(m.u.part), NULL), -ECANCELED);
+	m.u.part.offset = 0;
+	CHECK_INT(call(ui, AUDIOD_REQ_PATH, &m, 4, NULL), -EINVAL);
+	CHECK_INT(call(ui, AUDIOD_REQ_PATH, &m, sizeof(m.u.part), NULL), 0);
+	m.u.part.offset = 4;
+	CHECK_INT(call(ui, AUDIOD_REQ_PATH, &m, sizeof(m.u.part), NULL), -EINVAL);
+	m = (struct audiod_msg){0};
+	CHECK_INT(call(other, AUDIOD_REQ_OPEN, &m, sizeof(m.u.open), NULL), -ECANCELED);
+	bus_close(other);
+
 	/* A path longer than one message, in parts. */
-	CHECK_INT(audiod_client_open(ui, longpath, 0, 0, 1, 5000), 0);
+	struct audiod_open open = {.play = 1};
+	struct audiod_status opened = {0};
+	CHECK_INT(audiod_client_open_slot(ui, longpath, &open, &opened, 5000), 0);
+	CHECK_INT(call(ui, AUDIOD_REQ_OPEN, &m, sizeof(m.u.open), NULL), -ECANCELED);
 	WAIT_UNTIL((st = status(ui), st.state == AUDIOD_PLAYING && fo.running));
 	CHECK(st.state == AUDIOD_PLAYING && st.sample_rate == 48000 && st.out_rate == 48000);
 	CHECK(fo.running && fo.output == AUDIOD_OUT_HEADSET);
 	CHECK_INT(audiod_client_open(ui, "/nonexistent/x.mp3", 1, 0, 0, 5000), -ENOENT);
+
+	/* A delayed cancellation for a previous track cannot drop a new successor. */
+	CHECK(opened.track && opened.track == st.track);
+	open = (struct audiod_open){.slot = 1, .after_track = opened.track + 1};
+	CHECK_INT(audiod_client_open_slot(ui, longpath, &open, NULL, 5000), -ECANCELED);
+	CHECK(!status(ui).has_next);
+	open.after_track = opened.track;
+	CHECK_INT(audiod_client_open_slot(ui, longpath, &open, NULL, 5000), 0);
+	CHECK(status(ui).has_next);
+	m = (struct audiod_msg){.u.value = st.track + 1};
+	CHECK_INT(call(ui, AUDIOD_REQ_CANCEL_NEXT, &m, sizeof(m.u.value), NULL), 0);
+	CHECK(status(ui).has_next);
+	m.u.value = st.track;
+	CHECK_INT(call(ui, AUDIOD_REQ_CANCEL_NEXT, &m, sizeof(m.u.value), NULL), 0);
+	CHECK(!status(ui).has_next);
 
 	/* Volume: absolute, relative, clamped; stored. */
 	memset(&m, 0, sizeof(m));
@@ -1093,8 +1217,23 @@ static void test_service(void) {
 	ui = bus_open(BUS_EP_UI, 0);
 	st = status(ui);
 	CHECK(st.volume == 3 && st.eq == AUDIOD_EQ_CUSTOM && st.output == AUDIOD_OUT_SPEAKER);
+	/* A connected call preempts PCM and keeps media out until release. */
+	CHECK_INT(audiod_client_open(ui, longpath, 1, 0, 0, 5000), 0);
+	WAIT_UNTIL(fo.running);
+	__atomic_store_n(&connected, true, __ATOMIC_SEQ_CST);
+	WAIT_UNTIL(voice_running());
+	CHECK(status(ui).state == AUDIOD_STOPPED);
+	CHECK_INT(call(ui, AUDIOD_REQ_PLAY, NULL, 0, NULL), -EBUSY);
+	CHECK_INT(audiod_client_open(ui, longpath, 1, 0, 0, 5000), -EBUSY);
+	__atomic_store_n(&connected, false, __ATOMIC_SEQ_CST);
+	CHECK_INT(audiod_client_open(ui, longpath, 1, 0, 0, 5000), 0);
+	WAIT_UNTIL(!voice_running() && fo.running);
+	__atomic_store_n(&connected, true, __ATOMIC_SEQ_CST);
+	WAIT_UNTIL(voice_running());
 	bus_close(ui);
 	audiod_stop();
+	CHECK(!voice_running());
+	__atomic_store_n(&connected, false, __ATOMIC_SEQ_CST);
 	fakeout_free(&fo);
 
 	static const struct settings_key keys[] = {

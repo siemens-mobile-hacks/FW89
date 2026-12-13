@@ -635,8 +635,28 @@ static void poll(void *ctx);
 /* The jobs are polled while there are any and the app is in front: an animation's thread waits
    for the screen to take each frame, so it stops with the timer. */
 static void watch(struct viewer *v) {
-	if ((v->job || v->sharp || v->prefetch || v->lister) && !v->poll && !v->paused)
-		v->poll = fw89_timer_start(v->app, POLL_MS, true, poll, v);
+	if (v->poll || v->paused || !(v->job || v->sharp || v->prefetch || v->lister))
+		return;
+	v->poll = fw89_timer_start(v->app, POLL_MS, true, poll, v);
+	if (v->poll)
+		return;
+
+	/* No consumer for the jobs' results. In particular, an animation may be waiting
+	   for the UI to take a frame. Leave a finished picture visible if we have one. */
+	if (v->job && (!v->fit.px || v->fit_temp))
+		v->err = -ENOMEM;
+	if (v->sharp)
+		v->zoom_err = -ENOMEM;
+	if (v->shown_progress) {
+		fw89_progress_close(v->s);
+		v->shown_progress = false;
+	}
+	job_stop(v->job);
+	job_stop(v->sharp);
+	job_stop(v->prefetch);
+	lister_stop(v->lister);
+	v->job = v->sharp = v->prefetch = NULL;
+	v->lister = NULL;
 }
 
 static void unwatch(struct viewer *v) {

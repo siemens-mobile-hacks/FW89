@@ -468,6 +468,10 @@ static void test_queue(size_t *resident) {
 	CHECK(mediad_next(md) == MEDIAD_ERANGE);
 	mediad_set_repeat(md, MEDIAD_REPEAT_ALL);
 	CHECK(mediad_upcoming(md) == 0 && p.preloaded == ids[0]);
+	mediad_player_event(md, MEDIAD_PE_PAUSED, 500);
+	mediad_set_repeat(md, MEDIAD_REPEAT_OFF);
+	CHECK(mediad_upcoming(md) == MDX_NONE && p.preloaded == MDX_NONE);
+	mediad_player_event(md, MEDIAD_PE_PLAYING, 500);
 	mediad_set_repeat(md, MEDIAD_REPEAT_ONE);
 	CHECK(mediad_upcoming(md) == album_n - 1 && p.preloaded == ids[album_n - 1]);
 	mediad_player_event(md, MEDIAD_PE_ENDED, 0);
@@ -481,6 +485,15 @@ static void test_queue(size_t *resident) {
 	mediad_player_event(md, MEDIAD_PE_ENDED, 0);
 	mediad_now(md, &now);
 	CHECK(now.state == MEDIAD_STOPPED);
+
+	/* Removing the paused song must not leave that file or its offset active. */
+	CHECK(mediad_queue_jump(md, 0) == MEDIAD_EOK);
+	mediad_player_event(md, MEDIAD_PE_PAUSED, 600);
+	uint32_t stops = p.stops;
+	CHECK(mediad_queue_remove(md, 0) == MEDIAD_EOK);
+	mediad_now(md, &now);
+	CHECK(now.track == ids[1] && now.state == MEDIAD_STOPPED && p.stops == stops + 1);
+	CHECK(mediad_resume(md) == MEDIAD_EOK && p.played == ids[1] && p.start_ms == 0);
 
 	/* All songs, shuffled: a permutation that starts with the chosen song. */
 	uint32_t total = mediad_view_count(md, MDX_V_SONGS, MDX_NONE), first;

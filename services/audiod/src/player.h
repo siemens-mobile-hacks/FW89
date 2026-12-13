@@ -35,6 +35,7 @@ struct player_out_ops {
 	int (*midi_start)(void *ctx, unsigned int output, unsigned int step, const uint16_t *frame);
 	int (*midi_write)(void *ctx, const uint16_t *frame);
 	int (*midi_stop)(void *ctx);
+	void (*voice)(void *ctx, bool active); /* exclusive, connected handset call */
 };
 
 /* Called from the player's threads, without its lock held. */
@@ -71,10 +72,10 @@ struct player;
 int player_create(const struct player_config *cfg, struct player **out);
 void player_destroy(struct player *p);
 
-/* slot 0: replaces the current track and starts at start_ms (playing if play, else paused).
- * slot 1: the next track, which follows the current one without a gap when it ends. */
+/* slot 0: replaces the current track and starts at arg ms (playing if play, else paused).
+ * slot 1: preload the next track only if the current track matches arg (0 for any). */
 int player_open(
-        struct player *p, unsigned int slot, const char *path, uint32_t start_ms, bool play);
+        struct player *p, unsigned int slot, const char *path, uint32_t arg, bool play);
 /* A feed (audiod/feed.h) as the current track; its stream starts at start_ms, which the
  * position counts from. The track holds a reference. */
 struct audiod_feed;
@@ -82,6 +83,9 @@ int player_open_feed(struct player *p, struct audiod_feed *feed, uint32_t start_
 int player_play(struct player *p);
 int player_pause(struct player *p);
 int player_stop(struct player *p);
+void player_voice(struct player *p, bool active);
+/* Cancel the successor only if track is still the one being heard. */
+int player_cancel_next(struct player *p, uint32_t track);
 int player_seek(struct player *p, uint32_t ms);
 /* level 0 .. AUDIOD_VOLUME_MAX */
 int player_set_volume(struct player *p, unsigned int level);

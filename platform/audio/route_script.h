@@ -55,6 +55,7 @@ enum rs_selector {
 enum {
 	RS_ACTION_SPEAKER = 0,
 	RS_ACTION_WIRED = 1,
+	RS_FORMAT_CALL = 1,
 	RS_FORMAT_SSE160 = 4,
 	RS_FORMAT_ADPCM0 = 8,
 	RS_FORMAT_PCM0 = 10,

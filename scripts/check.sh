@@ -257,10 +257,10 @@ emu_tests() {
 		test/emu/board_detect_test.py --no-build
 	# S8.2 GSM sync: power scan, FCCH and SCH of the emulator's cell (BSIC, frame number); a HAL-test
 	# suite that builds its own image, named after the instance
-	emu_test gsm-sync 'el71 s75 s68' '^(PASS|FAIL|[a-z0-9]+: BSIC)' test/emu/gsm-sync/run.py
-	# GSM layer 1 (platform/gsm-l1): the cell, BCCH/CCCH, RACH and the assignment, the SDCCH/4
+	emu_test gsm-sync 'el71 s75 s68' '^(PASS|FAIL|[a-z0-9]+: BSIC)' third_party/siegsm/test/emu/gsm-sync/run.py
+	# GSM layer 1 (third_party/siegsm/platform/gsm-l1): the cell, BCCH/CCCH, RACH and the assignment, the SDCCH/4
 	# with SABM and UA; a HAL-test suite that builds its own image, named after the instance
-	emu_test gsm-l1 'el71 s75' '^(PASS|FAIL|(el71|s75): (FBSB|RACH|SDCCH))' test/emu/gsm-l1/run.py
+	emu_test gsm-l1 'el71 s75' '^(PASS|FAIL|(el71|s75): (FBSB|RACH|SDCCH))' third_party/siegsm/test/emu/gsm-l1/run.py
 	# G6 transmit power: the stock (the base flash) and the debug image to their first uplink
 	# burst on the built-in cell, DCS 512 and GSM 900 30: the RF init telegrams, the burst's R1, R3
 	# and R4 with their times, and the ramp RAM must be the stock's (all read from both traces), with
@@ -271,7 +271,7 @@ emu_tests() {
 	# The AFC start value (doc/hw/gsm-l1-rf.md facts 27-34): the stock and the debug image with
 	# the temperature sensor's input at 9300, 3000 and 20000 Ohm; FW89's first AFCVAL with ENAFC
 	# must be the stock's (both from the traces) and the report must call it the model's
-	emu_test afc 'el71 s75' '^(PASS|FAIL|(el71|s75): skipped)' test/emu/afc_test.py --no-build
+	emu_test afc 'el71 s75' '^(PASS|FAIL|(el71|s75): skipped)' third_party/siegsm/test/emu/afc_test.py --no-build
 	# The browser (apps/browser, doc/browser.md): the network stack's loopback (fw89 net status),
 	# the test HTTP server (fw89 httpd) and the browser's walk with the test page over the
 	# loopback against test/emu/<board>/goldens/browser-*.png (the page, links, address, editor,
@@ -282,20 +282,25 @@ emu_tests() {
 	# telephony (services/telephony, D64, D66; 77 is its skip without the Osmocom sources): the
 	# debug image registers on the built-in cell and unlocks the SIM with its PIN; then one boot
 	# with the location update and the SIM's number, the GPRS attach and PDP context (the packet
-	# channel, platform/gsm-l1 l1_pdch.c), a page by address over GPRS, a call dialled to its
+	# channel, third_party/siegsm/platform/gsm-l1 l1_pdch.c), a page by address over GPRS, a call dialled to its
 	# dedicated channel, the page again, About. Its host server listens on 18099 (EL71) and 18098.
 	# A boot whose start refuses to transmit (the S68, D38) is checked receive only: camped, the
 	# SIM read, the refusal once, no uplink burst, no registration, About.
-	emu_test telephony 'el71 s75 s68' '^(PASS|FAIL|SKIP|(el71|s75|s68): |skipped)' test/emu/telephony.py --no-build
+	emu_test telephony 'el71 s75 s68' '^(PASS|FAIL|SKIP|(el71|s75|s68): |skipped)' third_party/siegsm/test/emu/telephony.py --no-build
 	# HTTP over GPRS: the browser loads https://example.com/ over the telephony app's TUN
-	# (apps/browser, third_party/osmocom/port/nuttx/osmo_tun.c). The loopback walk is the row above.
+	# (apps/browser, third_party/siegsm/third_party/osmocom/port/nuttx/osmo_tun.c). The loopback walk is the row above.
 	emu_test gprs-ip 'el71' '^(PASS|FAIL|SKIP|el71: (gprs|browser: (failed|loaded))|skipped)' \
 		test/emu/browser_test.py --no-build --gprs --name gprs-ip
-	# The traffic channel (platform/gsm-l1 l1_tch.c): the Osmocom network assigns a TCH/F and the
+	# The traffic channel (third_party/siegsm/platform/gsm-l1 l1_tch.c): the Osmocom network assigns a TCH/F and the
 	# image establishes it (ASSIGNMENT COMPLETE on FACCH, the SACCH both ways) and is released. The
 	# network's ports are fixed: alone, after the others.
 	emu_test --alone gsmnet-call 'el71' '^(PASS|FAIL|SKIP|el71: |gsmnet: |skipped)' \
-		test/emu/gsmnet_call.py --no-build
+		third_party/siegsm/test/emu/gsmnet_call.py --no-build
+	# Both roles on both devices, once. EL71 is the label of the paired run.
+	if [[ " $EMU_BOARDS " == *" s75 "* ]]; then
+		emu_test --alone gsmnet-pair 'el71' '^(PASS|FAIL|SKIP|el71|s75|gsmnet: |skipped)' \
+			third_party/siegsm/test/emu/gsmnet_pair.py --no-build
+	fi
 }
 
 # What the emulator tests share, built before they run, at the same time (for the boards in

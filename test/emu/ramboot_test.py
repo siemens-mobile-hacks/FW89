@@ -1101,17 +1101,35 @@ def check_dial(name, board, serial, failures):
     expect(name, 'fw89 test-cfg trace=0 hold=0', r'test-cfg: (OK|FAIL[^\r\n]*)', failures)
 
 
+def wait_poweroff(trace, timeout=30):
+    """The trace can lag the UART. Tail new complete lines, even on multi-GiB traces."""
+    deadline = time.monotonic() + timeout
+    partial = ''
+    while True:
+        for line in trace:
+            line = partial + line
+            if not line.endswith('\n'):
+                partial = line
+                break
+            partial = ''
+            m = PMIC_WRITE.match(line)
+            if m and int(m.group(2), 16) == POWER and int(m.group(3), 16) == 0x14:
+                return True
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(0.05)
+
+
 def check_poweroff(name, rundir, failures):
     """EL71, S68: fw89 poweroff sends the stock's request, POWER = 0x14 (the emulator stays on)."""
-    if not expect(name, 'fw89 poweroff', r'power: off\r?\n', failures, 30):
-        return
-    time.sleep(1)
-    writes = [m for m in map(PMIC_WRITE.match,
-                             (rundir / 'trace.log').read_text(errors='replace').splitlines()) if m]
-    if not any(int(m.group(2), 16) == POWER and int(m.group(3), 16) == 0x14 for m in writes):
-        failures.append('poweroff: no PMIC write POWER = 0x14')
-    else:
-        print('poweroff: POWER = 0x14 written', flush=True)
+    with (rundir / 'trace.log').open(errors='replace') as trace:
+        trace.seek(0, os.SEEK_END)
+        if not expect(name, 'fw89 poweroff', r'power: off\r?\n', failures, 30):
+            return
+        if not wait_poweroff(trace):
+            failures.append('poweroff: no PMIC write POWER = 0x14')
+        else:
+            print('poweroff: POWER = 0x14 written', flush=True)
 
 
 def check_player(name, failures):

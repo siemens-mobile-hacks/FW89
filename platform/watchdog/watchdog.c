@@ -11,7 +11,7 @@
 
 struct client {
 	const char *name;
-	uint32_t timeout_us;
+	uint32_t timeout_ms;
 	volatile uint64_t last_us;
 	bool used;
 };
@@ -26,7 +26,7 @@ int watchdog_register(const char *name, uint32_t timeout_ms) {
 
 	for (int i = 0; i < WATCHDOG_MAX_CLIENTS; i++) {
 		if (!clients[i].used) {
-			clients[i] = (struct client){name, timeout_ms * 1000u, hal_time_us(), true};
+			clients[i] = (struct client){name, timeout_ms, hal_time_us(), true};
 			id = i;
 			break;
 		}
@@ -61,7 +61,8 @@ bool watchdog_check(void) {
 		struct client c = clients[i];
 		hal_irq_restore(irq);
 
-		if (!c.used || now - c.last_us <= c.timeout_us)
+		/* A heartbeat or registration may be newer than the time sampled above. */
+		if (!c.used || c.last_us >= now || now - c.last_us <= (uint64_t)c.timeout_ms * 1000u)
 			continue;
 		hal_pmic_wdt_stop();
 		stopped = true;

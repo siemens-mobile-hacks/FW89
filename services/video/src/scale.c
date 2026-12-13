@@ -188,10 +188,51 @@ static inline void turn_strip(
 	}
 }
 
+/* At exactly 2x the centred nearest-neighbour map repeats each pixel twice
+ * on two consecutive rows. Pack or convert it once, then fill that square. */
+static bool double_size(const struct vscale_map *m) {
+	return m->dw == 2 * (m->turns ? m->sh : m->sw) &&
+	       m->dh == 2 * (m->turns ? m->sw : m->sh);
+}
+
+static inline void double_pixels(const struct vscale_map *m, const struct vscale_src *s,
+        void *restrict dst, int stride, bool vuy) {
+	const struct ctab *c = &tabs[m->full_range ? 1 : 0];
+	for (int y = 0; y < m->dh; y += 2) {
+		const uint8_t *py = s->y + m->row_y[y];
+		const uint8_t *pu = s->u + m->row_c[y], *pv = s->v + m->row_c[y];
+		size_t row = (size_t)y * stride;
+		for (int x = 0; x < m->dw; x += 2) {
+			int ci = m->along_c[x];
+			unsigned l = py[m->along_y[x]], u = pu[ci], v = pv[ci];
+			if (vuy) {
+				uint32_t word = l << 16 | u << 8 | v;
+				uint32_t *o = (uint32_t *)dst + row + x;
+				o[0] = o[1] = o[stride] = o[stride + 1] = word;
+			} else {
+				int ly = c->y[l] + CLAMP_OFF;
+				uint32_t pixel = clamp_r[ly + c->vr[v]] |
+				                 clamp_g[ly - c->ug[u] - c->vg[v]] |
+				                 clamp_b[ly + c->ub[u]];
+				uint16_t *o = (uint16_t *)dst + row + x;
+				uint32_t both = pixel | (pixel << 16);
+				*(pair *)(void *)o = both;
+				*(pair *)(void *)(o + stride) = both;
+			}
+		}
+	}
+}
+
 void vscale_run(const struct vscale_map *m, const struct vscale_src *s, uint16_t *dst, int stride) {
-	if (turn_420(m) && !(stride & 1) && !((uintptr_t)dst & 3)) {
-		turn_strip(s, dst, stride, false);
-		return;
+	if (!(stride & 1) && !((uintptr_t)dst & 3)) {
+		if (turn_420(m)) {
+			turn_strip(s, dst, stride, false);
+			return;
+		}
+		if (double_size(m)) {
+			double_pixels(m, s, dst, stride, false);
+			return;
+		}
 	}
 	const struct ctab *c = &tabs[m->full_range ? 1 : 0];
 	const uint16_t *cr = clamp_r + CLAMP_OFF, *cg = clamp_g + CLAMP_OFF, *cb = clamp_b + CLAMP_OFF;
@@ -239,6 +280,10 @@ void vscale_run_vuy(
         const struct vscale_map *m, const struct vscale_src *s, uint32_t *dst, int stride) {
 	if (turn_420(m)) {
 		turn_strip(s, dst, stride, true);
+		return;
+	}
+	if (double_size(m)) {
+		double_pixels(m, s, dst, stride, true);
 		return;
 	}
 	for (int y = 0; y < m->dh; y++) {

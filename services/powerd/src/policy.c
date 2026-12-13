@@ -107,6 +107,28 @@ uint32_t policy_battery(struct policy *p, int percent, bool empty_mv, bool charg
 	return act;
 }
 
+uint32_t policy_sample(struct policy *p, struct gauge *g, struct powerd_battery *b, int raw,
+        enum power_charger charger, bool loaded, uint32_t now) {
+	b->charger = (uint8_t)charger;
+	b->charging = charger != POWER_CHARGER_NONE;
+	if (raw >= 0) {
+		gauge_add(g, raw, b->charging, loaded, now);
+		b->mv = (uint16_t)gauge_mv(g);
+		b->raw_mv = (uint16_t)raw;
+		b->offset_mv = (int16_t)g->offset[loaded];
+		b->percent = (uint8_t)gauge_percent(g);
+		b->capacity = (uint8_t)g->capacity;
+		b->loaded = loaded;
+	} else if (!b->charging) {
+		/* A failed ADC read must not revoke a pending shutdown. A confirmed
+		 * external supply cancels it even if no voltage is available. */
+		return 0;
+	}
+	uint32_t act = policy_battery(p, b->percent, gauge_empty(g), b->charging, now);
+	b->alert = p->alert;
+	return act;
+}
+
 static uint32_t until(uint32_t now, uint32_t at) {
 	return reached(now, at) ? 0 : at - now;
 }

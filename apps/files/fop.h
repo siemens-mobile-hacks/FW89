@@ -68,7 +68,7 @@ typedef struct fop fop;
 fop *fop_start(int kind, const char *src, const char *dst, const struct fop_scan *scan, int prio,
         int *err);
 void fop_get(fop *op, struct fop_progress *out);
-/* Asks the operation to stop at the next file piece. */
+/* Stop between copy chunks or delete entries. Already deleted entries stay deleted. */
 void fop_cancel(fop *op);
 /* Waits for the thread to end and frees op; returns its result (see fop_progress.err). */
 int fop_finish(fop *op);

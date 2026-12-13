@@ -9,6 +9,7 @@
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -44,6 +45,44 @@ static void write_file(const char *path, size_t size, unsigned seed) {
 	for (size_t i = 0; i < size; i++)
 		fputc((int)((i * 31 + seed * 7) & 0xFF), f);
 	fclose(f);
+}
+
+/* Another writer takes the free name before the copy can create it. */
+static const char *claim;
+
+/* A file with an advertised size can end early during a copy. */
+static bool short_source;
+
+ssize_t __real_read(int fd, void *buf, size_t len);
+ssize_t __wrap_read(int fd, void *buf, size_t len) {
+	return short_source ? 0 : __real_read(fd, buf, len);
+}
+
+int __real_lstat(const char *path, struct stat *st);
+int __wrap_lstat(const char *path, struct stat *st) {
+	int rc = __real_lstat(path, st);
+	if (rc < 0 && errno == ENOENT && claim && !strcmp(path, claim)) {
+		claim = NULL;
+		write_file(path, 10, 9);
+		errno = ENOENT;
+	}
+	return rc;
+}
+
+/* Deliver Cancel after the worker deletes the first file, regardless of scheduling. */
+static pthread_mutex_t gate = PTHREAD_MUTEX_INITIALIZER;
+static fop *cancel_after_unlink;
+
+int __real_unlink(const char *path);
+int __wrap_unlink(const char *path) {
+	int rc = __real_unlink(path);
+	pthread_mutex_lock(&gate);
+	if (cancel_after_unlink) {
+		fop_cancel(cancel_after_unlink);
+		cancel_after_unlink = NULL;
+	}
+	pthread_mutex_unlock(&gate);
+	return rc;
 }
 
 static bool exists(const char *path) {
@@ -191,6 +230,32 @@ static void test_copy_move_delete(void) {
 	CHECK(p.index == 3);
 }
 
+static void test_collisions(void) {
+	struct fop_progress p;
+	write_file(at("original"), 10, 9);
+	write_file(at("other"), 50, 1);
+	claim = at("late");
+	CHECK(run(FOP_COPY, at("other"), claim, &p) == -EEXIST);
+	CHECK(same_file(at("late"), at("original")));
+	write_file(at("taken.bin"), 10, 9);
+	CHECK(run(FOP_MOVE, at("other"), at("taken.bin"), &p) == -EEXIST);
+	CHECK(exists(at("other")) && same_file(at("taken.bin"), at("original")));
+}
+
+static void cancel_removal(const char *dst) {
+	struct fop_scan scan;
+	int err;
+	make_tree("deleting");
+	CHECK(fop_scan(at("deleting"), &scan) == 0 && scan.files == 3);
+	pthread_mutex_lock(&gate);
+	fop *op = fop_start(dst ? FOP_MOVE : FOP_DELETE, at("deleting"), dst, &scan, 0, &err);
+	cancel_after_unlink = op;
+	pthread_mutex_unlock(&gate);
+	CHECK(op && fop_finish(op) == -ECANCELED);
+	CHECK(fop_scan(at("deleting"), &scan) == 0 && scan.files == 2);
+	CHECK(fop_remove_tree(at("deleting")) == 0);
+}
+
 /* Move to another file system (/dev/shm when it is one): a copy, then the source goes. */
 static void test_move_across(void) {
 	struct fop_progress p;
@@ -201,11 +266,24 @@ static void test_move_across(void) {
 		printf("test_fop: no second file system, move across skipped\n");
 		return;
 	}
+	write_file(at("short-read"), 512, 7);
+	short_source = true;
+	CHECK(run(FOP_MOVE, at("short-read"), other, &p) == -EIO);
+	short_source = false;
+	CHECK(exists(at("short-read")) && !exists(other));
+	if (exists(other))
+		CHECK(fop_remove_tree(other) == 0);
+	if (exists(at("short-read")))
+		CHECK(fop_remove_tree(at("short-read")) == 0);
+
 	CHECK(run(FOP_COPY, at("src"), at("across"), &p) == 0);
 	CHECK(run(FOP_MOVE, at("across"), other, &p) == 0);
 	CHECK(!exists(at("across")));
 	CHECK(same_tree(at("src"), other));
 	CHECK(p.done == 75000);
+	CHECK(fop_remove_tree(other) == 0);
+	cancel_removal(other);
+	CHECK(same_tree(at("src"), other));
 	CHECK(fop_remove_tree(other) == 0);
 }
 
@@ -267,6 +345,8 @@ int main(int argc, char **argv) {
 	test_unique();
 	test_copy_move_delete();
 	test_move_across();
+	test_collisions();
+	cancel_removal(NULL);
 	test_cancel();
 	test_failure_cleanup();
 	CHECK(fop_remove_tree(at("src")) == 0);

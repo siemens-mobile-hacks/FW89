@@ -220,6 +220,27 @@ static void test_edit(void) {
 	CHECK(!strcmp(m.text, "eardrop /€"));
 }
 
+static void test_byte_limit(void) {
+	struct mt m;
+	char text[MT_TEXT_MAX];
+	memset(text, 'x', sizeof(text));
+	text[sizeof(text) - 2] = 0;
+	mt_init(&m, text, MT_EN, MT_TEXT_MAX, false);
+	/* The one free byte fits a, b, c and 2, but none of the accents. */
+	mt_home(&m);
+	uint32_t t = 0;
+	press(&m, 2, 5, &t);
+	CHECK(m.cur == 1 && m.len == MT_TEXT_MAX - 1 && m.idx == 0);
+	CHECK(m.text[0] == 'A' && !strcmp(m.text + 1, text));
+
+	/* Refuse the entire insertion if a later character won't fit. */
+	mt_init(&m, text, MT_EN, MT_TEXT_MAX, false);
+	CHECK(!mt_insert(&m, "a€"));
+	CHECK(!strcmp(m.text, text));
+	CHECK(!mt_insert(&m, "я"));
+	CHECK(!strcmp(m.text, text));
+}
+
 static void test_limits_and_fat(void) {
 	struct mt m;
 	uint32_t t = 0;
@@ -256,6 +277,7 @@ int main(void) {
 	test_modes_and_alphabets();
 	test_edit();
 	test_limits_and_fat();
+	test_byte_limit();
 	printf("%s test_multitap\n", failures ? "FAIL" : "PASS");
 	return failures ? 1 : 0;
 }

@@ -54,7 +54,9 @@ keys.
   `test/host/java/golden/hello.png` (211 checks). ctest `java.test_keyscan` runs javad's
   scan of a suite's classes (`keyscan.c`) on jars it makes; ctest `java.test_jpeg` its JPEG
   decoder (`jpeg.c`) on `test/host/java/data`. ctest `java.test_javad` runs
-  javad's stop of a MIDlet on lib/bus with a stub VM: the answer comes once the MIDlet has
+  javad's startup, immediate relaunch and stop of a MIDlet on lib/bus with a stub VM.
+  Startup returns after opening the endpoint and reports an occupied queue immediately.
+  On stop, the answer comes once the MIDlet has
   ended, not after `JAVA_MIDLET_STOP_MS`; then `javad_stop()` ends javad, and none of its
   queues are left in `/dev/mqueue` (it refuses while a run exists, whose VM uses them).
 - **The kill test**, `test/emu/java_kill_test.py --board B` (about a minute): once the phone

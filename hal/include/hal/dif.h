@@ -3,8 +3,8 @@
  * The DIF v2 parallel display interface with PL080 DMA (doc/hw/display.md): an 8-bit bus to the
  * panel on DIF_CS1, command bytes with CD active, data bytes and RGB565 pixels without it.
  *
- * One user at a time: the display platform code. Calls other than the completion callback must
- * not overlap a pixel transfer; hal_dif_busy() tells whether one is running.
+ * One user at a time: the display platform code. While a pixel transfer runs only the completion
+ * callback, hal_dif_busy() and hal_dif_cancel() may run.
  */
 #pragma once
 
@@ -52,7 +52,8 @@ int hal_dif_sync(void);
 /*
  * RGB565 pixels as data, each sent high byte first. px must be 4-byte aligned and stay valid
  * until done is called; its D-cache lines are cleaned here. Returns 0 when the transfer started
- * (done is called once, possibly before this returns) or a negative errno without calling done.
+ * (done is called once unless cancelled, possibly before this returns) or a negative errno
+ * without calling done.
  */
 int hal_dif_write_pixels_async(const uint16_t *px, size_t n, hal_dif_done_fn done, void *arg);
 /* The same, waiting for the end. Not from interrupt context. */
@@ -72,6 +73,9 @@ int hal_dif_write_argb_async(const uint32_t *px, size_t n, hal_dif_done_fn done,
  */
 int hal_dif_write_vuy_async(const uint32_t *px, size_t n, hal_dif_done_fn done, void *arg);
 bool hal_dif_busy(void);
+/* On timeout, stop a pending DMA transfer and suppress its callback. False means
+ * the transfer already completed and its callback has run. Thread context only. */
+bool hal_dif_cancel(void);
 
 /* Words per DMA packet on this board, for tests. */
 size_t hal_dif_packet_words(void);

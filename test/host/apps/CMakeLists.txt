@@ -12,7 +12,7 @@ target_include_directories(test_fop PRIVATE "${FW89_ROOT}/apps/files")
 target_compile_definitions(test_fop PRIVATE _POSIX_C_SOURCE=200809L _DEFAULT_SOURCE)
 target_compile_options(test_fop PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wshadow -Werror
 	${APPS_SANITIZE})
-target_link_options(test_fop PRIVATE ${APPS_SANITIZE})
+target_link_options(test_fop PRIVATE ${APPS_SANITIZE} -Wl,--wrap=unlink,--wrap=lstat,--wrap=read)
 target_link_libraries(test_fop PRIVATE Threads::Threads)
 add_test(NAME apps.test_fop COMMAND test_fop "${CMAKE_CURRENT_BINARY_DIR}/work")
 set_tests_properties(apps.test_fop PROPERTIES ENVIRONMENT

@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 #include <errno.h>
+#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -40,6 +41,16 @@ static const struct settings_ns audio_ns = {
         .n_keys = sizeof(audio_keys) / sizeof(audio_keys[0]),
 };
 
+struct pending_path {
+	char path[AUDIOD_PATH_MAX];
+	uint16_t len, instance;
+	uint8_t sender;
+};
+
+static bool owns_path(const struct pending_path *p, const struct bus_msg *req) {
+	return p->len && p->sender == req->h.sender && p->instance == req->h.instance;
+}
+
 struct service {
 	struct audiod_config cfg;
 	struct bus *bus;
@@ -51,8 +62,9 @@ struct service {
 	int start_err;
 	bool started;
 	volatile bool quit;
-	char path[2][AUDIOD_PATH_MAX];
+	struct pending_path pending[2];
 	bool pause_on_unplug;
+	bool in_call;
 	int acc_last, acc_now; /* the last reading, and the output it settled on */
 	uint32_t acc_changes;
 	uint32_t last_state_ms, last_save_ms, last_poll_ms;
@@ -117,35 +129,69 @@ static void poll_accessory(struct service *s) {
 	player_set_output(s->pl, (unsigned int)out);
 }
 
-static int handle(struct service *s, const struct bus_msg *req, struct audiod_status *reply,
-        bool *with_status) {
+static int handle(struct service *s, const struct bus_msg *req, size_t size,
+        struct audiod_status *reply, bool *with_status) {
 	const struct audiod_msg *m = (const struct audiod_msg *)req->data;
 	int err = 0;
 
 	*with_status = false;
+	if (s->in_call) {
+		switch (req->h.type) {
+			case AUDIOD_REQ_PATH:
+			case AUDIOD_REQ_OPEN:
+			case AUDIOD_REQ_PLAY:
+			case AUDIOD_REQ_BEEP:
+			case AUDIOD_REQ_TONE:
+			case AUDIOD_REQ_MIDI:
+			case AUDIOD_REQ_FEED:
+				return -EBUSY;
+		}
+	}
 	switch (req->h.type) {
 		case AUDIOD_REQ_PATH: {
+			size_t header = offsetof(struct audiod_msg, u.part.data);
+			if (size < header)
+				return -EINVAL;
 			unsigned int slot = m->u.part.slot, off = m->u.part.offset, len = m->u.part.len;
 
-			if (slot > 1 || len > AUDIOD_PART_MAX || off + len >= AUDIOD_PATH_MAX)
+			if (slot > 1 || !len || len > AUDIOD_PART_MAX || size < header + len ||
+			        off + len >= AUDIOD_PATH_MAX || memchr(m->u.part.data, 0, len))
 				return -EINVAL;
-			if (off == 0)
-				memset(s->path[slot], 0, AUDIOD_PATH_MAX);
-			memcpy(s->path[slot] + off, m->u.part.data, len);
+			struct pending_path *p = &s->pending[slot];
+			if (!off) {
+				p->sender = req->h.sender;
+				p->instance = req->h.instance;
+			} else if (!owns_path(p, req)) {
+				return -ECANCELED;
+			} else if (off != p->len) {
+				return -EINVAL;
+			}
+			memcpy(p->path + off, m->u.part.data, len);
+			p->len = (uint16_t)(off + len);
+			p->path[p->len] = '\0';
 			return 0;
 		}
 		case AUDIOD_REQ_OPEN: {
-			unsigned int slot = m->u.open.slot;
-
-			if (slot > 1 || !s->path[slot][0])
+			if (size < sizeof(m->u.open) || m->u.open.slot > 1)
 				return -EINVAL;
+			unsigned int slot = m->u.open.slot;
+			struct pending_path *p = &s->pending[slot];
+			if (!owns_path(p, req))
+				return -ECANCELED;
+			p->len = 0;
 			if (slot == 0)
 				save_position(s, false);
-			err = player_open(s->pl, slot, s->path[slot], m->u.open.start_ms, m->u.open.play);
-			if (!err && slot == 0)
+			uint32_t arg = slot ? m->u.open.after_track : m->u.open.start_ms;
+			err = player_open(s->pl, slot, p->path, arg, m->u.open.play);
+			if (!err && slot == 0) {
 				save_position(s, true);
+				player_status(s->pl, reply);
+				*with_status = true;
+			}
 			return err;
 		}
+		case AUDIOD_REQ_CANCEL_NEXT:
+			return player_cancel_next(s->pl, m->u.value);
 		case AUDIOD_REQ_PLAY:
 			return player_play(s->pl);
 		case AUDIOD_REQ_PAUSE:
@@ -296,11 +342,21 @@ out:
 		int n = bus_recv(s->bus, &msg, 100);
 		uint32_t t = now_ms();
 
+		bool connected = s->cfg.call_active && s->cfg.call_active();
+		if (connected != s->in_call) {
+			s->in_call = connected;
+			if (connected) {
+				save_position(s, false);
+				player_stop(s->pl);
+				memset(s->pending, 0, sizeof(s->pending));
+			}
+			player_voice(s->pl, connected);
+		}
 		if (n >= 0 && (msg.h.kind == BUS_K_REQUEST || msg.h.kind == BUS_K_CALL ||
 		                      msg.h.kind == BUS_K_SEND)) {
 			struct audiod_status st;
 			bool with_status;
-			int status = handle(s, &msg, &st, &with_status);
+			int status = handle(s, &msg, (size_t)n, &st, &with_status);
 
 			if (msg.h.kind != BUS_K_SEND)
 				bus_reply(s->bus, &msg, status, with_status ? &st : NULL,

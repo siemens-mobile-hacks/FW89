@@ -232,7 +232,7 @@ static int op_ext(void *ctx, unsigned int op, unsigned int value) {
 	return 0;
 }
 
-/* Bit 2 of 42/43 (fact 51): no FW89 scenario sets it; logged should a script do so. */
+/* Bit 2 of 42/43 (fact 51): PWM purpose unknown. Log if a script sets it. */
 static void op_vote(void *ctx, bool hold) {
 	(void)ctx;
 	hal_log(HAL_LOG_INFO, "audio: script %s the PASIC resource (not modelled)",
@@ -324,6 +324,8 @@ static int fill(enum audio_route_user user, const struct audio_route_config *c,
 		return -EINVAL;
 	memset(sel, 0, RS_SELECTORS);
 	sel[RS_SEL_FORMAT - 1] = user == AUDIO_ROUTE_MIDI ? RS_FORMAT_SSE160 : RS_FORMAT_PCM0;
+	if (user == AUDIO_ROUTE_CALL)
+		sel[RS_SEL_FORMAT - 1] = RS_FORMAT_CALL;
 	if (c->output == AUDIO_HEADSET) {
 		sel[RS_SEL_ACTION - 1] = RS_ACTION_WIRED;
 		sel[RS_SEL_WIRED_ACC - 1] = RS_WIRED_HSET_ST;
@@ -475,7 +477,7 @@ static int open_locked(enum audio_route_user user, const struct audio_route_conf
 	uint8_t sel[RS_SELECTORS];
 	int device, ret;
 
-	if (u->open)
+	if (u->open || rt.users[AUDIO_ROUTE_CALL].open || (user == AUDIO_ROUTE_CALL && open_users()))
 		return -EBUSY;
 	if ((ret = fill(user, c, sel, &device)) < 0)
 		return ret;
@@ -541,6 +543,40 @@ int audio_route_close(enum audio_route_user user) {
 	if ((unsigned int)user >= AUDIO_ROUTE_USERS)
 		return -EINVAL;
 	LOCKED(close_locked(user));
+}
+
+/* Handset only. The stock Call script selects the earpiece with action 0 and SMVoice
+ * Freq08. The script counts volume from zero (doc/hw/audio-scripts.md facts 48-49). */
+int audio_route_call(bool active) {
+	const char *board = fw89_board()->name;
+	struct audio_route_config cfg = {.output = AUDIO_SPEAKER, .rate = 8000, .channels = 1};
+	static bool connected; /* only audiod's output thread calls this */
+	int ret;
+
+	if (connected == active)
+		return 0;
+	if (!active) {
+		ret = audio_route_close(AUDIO_ROUTE_CALL);
+		dsp_power_release();
+		connected = false;
+		return ret;
+	}
+	if (strcmp(board, "el71") == 0)
+		cfg.step = 9;
+	else if (strcmp(board, "s75") == 0)
+		cfg.step = 13;
+	else
+		return -ENOTSUP;
+	if ((ret = dsp_power_hold()) < 0)
+		return ret;
+	ret = audio_route_open(AUDIO_ROUTE_CALL, &cfg);
+	if (ret < 0) {
+		audio_route_close(AUDIO_ROUTE_CALL);
+		dsp_power_release();
+		return ret;
+	}
+	connected = true;
+	return 0;
 }
 
 void audio_route_poll(void) {

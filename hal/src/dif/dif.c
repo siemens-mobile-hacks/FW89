@@ -392,7 +392,8 @@ int hal_dif_sync(void) {
 }
 
 int hal_dif_write_pixels_async(const uint16_t *px, size_t n, hal_dif_done_fn done, void *arg) {
-	if (!initialized || done == NULL || ((uintptr_t)px & 3) != 0)
+	if (!initialized || done == NULL || ((uintptr_t)px & 3) != 0 || (n && !px) ||
+	        n > SIZE_MAX / sizeof(*px))
 		return -EINVAL;
 	if (!hal_dma_reachable(px, n * sizeof(*px)))
 		return -EFAULT;
@@ -428,8 +429,11 @@ int hal_dif_write_pixels_async(const uint16_t *px, size_t n, hal_dif_done_fn don
 /* One 32-bit word a pixel, sent as RGB565 by bm_argb565, through the colour matrix if yuv. */
 static int write_words_async(
         const uint32_t *px, size_t n, bool yuv, hal_dif_done_fn done, void *arg) {
-	if (!initialized || done == NULL || ((uintptr_t)px & 3) != 0)
+	if (!initialized || done == NULL || ((uintptr_t)px & 3) != 0 || (n && !px) ||
+	        n > SIZE_MAX / sizeof(*px))
 		return -EINVAL;
+	if (!hal_dma_reachable(px, n * sizeof(*px)))
+		return -EFAULT;
 	if (xfer.busy)
 		return -EBUSY;
 	if (n == 0) {
@@ -493,6 +497,21 @@ static void log_stuck(void) {
 	        (unsigned long)DIF_ERRIRQSS, (unsigned long)xfer.words_left);
 }
 
+bool hal_dif_cancel(void) {
+	hal_irqstate_t flags = hal_irq_save();
+	bool pending = xfer.busy;
+	if (pending) {
+		DMAC_CH_CONFIG(DMA_CH) = 0;
+		DMAC_TC_CLEAR = BIT(DMA_CH);
+		DMAC_ERR_CLEAR = BIT(DMA_CH);
+		xfer.busy = false;
+	}
+	hal_irq_restore(flags);
+	if (pending && wait_idle())
+		set_mode(DIF_CSREG_CS1 | DIF_CSREG_BSCONF_1x8BIT, bm_identity);
+	return pending;
+}
+
 int hal_dif_write_pixels(const uint16_t *px, size_t n) {
 	int ret = hal_dif_write_pixels_async(px, n, blocking_done, NULL);
 
@@ -503,17 +522,11 @@ int hal_dif_write_pixels(const uint16_t *px, size_t n) {
 
 	if (xfer.busy)
 		log_stuck();
-	hal_irqstate_t flags = hal_irq_save();
-	bool stuck = xfer.busy;
-	if (stuck) {
-		DMAC_CH_CONFIG(DMA_CH) = 0;
-		xfer.busy = false;
-	}
-	hal_irq_restore(flags);
-	/* The callback may have run between the timeout and the check above. */
-	if (!stuck)
-		hal_sem_wait(&done_sem);
-	return stuck ? -ETIMEDOUT : done_status;
+	if (hal_dif_cancel())
+		return -ETIMEDOUT;
+	/* The callback ran between the timeout and cancellation. */
+	hal_sem_wait(&done_sem);
+	return done_status;
 }
 
 bool hal_dif_busy(void) {

@@ -341,6 +341,21 @@ static void test_refusals(void) {
 	CHECK_INT(fc_count(1, false), 0);
 }
 
+static void test_program_error(struct fc_spec spec) {
+	struct sd_info info;
+	spec.fail_program = true;
+	probe_ok(&spec, &info);
+	fc_clear_log();
+	CHECK_INT(sd_write(77, buf, 1), -EIO); /* CMD13, before the ready response */
+	CHECK_INT(fc_count(24, false), 3);
+	CHECK_INT(sd_write(77, buf, 2), -EIO); /* CMD12, only on STOP_TRANSMISSION */
+	CHECK_INT(fc_count(25, false), 3);
+	CHECK_INT(fc.blocks_written, 0);
+	CHECK_INT(fc.violations, 0);
+	fc.spec.fail_program = false;
+	check_write(77, 2);
+}
+
 static void test_paged_buffers(void) {
 	struct sd_info info;
 
@@ -363,6 +378,8 @@ int main(void) {
 	test_sd();
 	test_sd_clock();
 	test_paged_buffers();
+	test_program_error(SDHC);
+	test_program_error(MMC8G);
 	test_rsmmc();
 	test_mmc_2g();
 	test_mmc_sector();

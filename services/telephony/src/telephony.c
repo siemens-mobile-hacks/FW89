@@ -67,7 +67,7 @@
 #include <settings/settings.h>
 #include <telephony/telephony.h>
 
-#include "l1.h"
+#include <siegsm/l1.h>
 #include "status.h"
 
 #define APP "both"

@@ -101,7 +101,8 @@ static void preload(struct mediad *md) {
 	char path[MDX_PATH_MAX];
 	uint32_t up = mediad_upcoming(md), track = MDX_NONE;
 
-	if (!md->cfg.player || !md->cfg.player->preload || md->state != MEDIAD_PLAYING)
+	if (!md->cfg.player || !md->cfg.player->preload ||
+	        (md->state != MEDIAD_PLAYING && md->state != MEDIAD_PAUSED))
 		return;
 	path[0] = '\0';
 	if (up != MDX_NONE) {
@@ -216,6 +217,11 @@ int mediad_queue_remove(struct mediad *md, uint32_t pos) {
 			md->cur = md->repeat == MEDIAD_REPEAT_ALL ? 0 : md->qlen - 1;
 		if (md->state == MEDIAD_PLAYING)
 			return play(md, 0);
+		/* Resume must open the replacement at zero, not unpause the removed song. */
+		if (md->state == MEDIAD_PAUSED)
+			stop(md);
+		else
+			md->position_ms = 0;
 	}
 	preload(md);
 	md_notify_now(md);

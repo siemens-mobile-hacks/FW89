@@ -7,6 +7,8 @@
 /* Starts the telephony stack in its own thread (FW89_TELEPHONY builds only). Returns 0 or a
  * negative errno. */
 int telephony_start(void);
+/* Connected speech only. False before startup, on hold and with the radio off. */
+bool telephony_call_active(void);
 
 /* fw89 radio off|on (the debug console): layer 1 stopped under the running stack, the status
  * "off" and calls refused; or started again, and the stack searches for the network. 0 or a

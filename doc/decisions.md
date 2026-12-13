@@ -2976,7 +2976,31 @@ the demand-paging task. Design, risks and measurements:
 - **Still proposed.** All other policy points, including whether to expose pool size as a
   setting and the write and deletion rules for `fw89.img`, remain open.
 
-## D90. Investigate a shared 132×176 image on PMB8875 and PMB8876
+## D90. SieGSM owns GSM and SIM protocol code and their tests
+
+The GSM layer 1, the SIM protocol, their device-specific HAL drivers, the L1CTL bridge,
+the Osmocom port and its tests now live in the sibling SieGSM repository. FW89 pins a
+revision at `third_party/siegsm` and supplies the NuttX build, board descriptions,
+shared DSP and power services, calibration storage, configuration, transmission
+policy and IPC. The SDK and application interfaces stay unchanged.
+
+The same sources run in the HAL harness and the firmware. Linux builds can exercise
+the portable protocol and network tests independently. Board and UI acceptance
+tests still use FW89's emulator tooling and reference images. Keeping upstream
+sources outside both repositories preserves the existing revision and checksum
+checks. The license and upstream inventory travel with the module.
+
+## D91. audiod owns connected handset audio
+
+Init supplies audiod with a call-state query when telephony is built. While connected,
+audiod stops playback, clears pending media and refuses new audio requests. Its output
+thread releases PCM or MIDI before opening the handset route and closes that route
+before playback can restart. Hold, release, radio off and shutdown release the route.
+The stock script chooses the handset path using the traced EL71 and S75 volume selectors
+([audio-scripts.md](hw/audio-scripts.md) facts 48, 49 and 60). No call profile has been
+validated for headsets, loudspeaker or S68. Hardware speech remains unverified.
+
+## D92. Investigate a shared 132×176 image on PMB8875 and PMB8876
 
 2026-12-13, owner-requested port, starting with a diagnostic. D2 expands to the
 132×176 SGOLD phones, beginning with the S66. The first D84 experiment shares a
