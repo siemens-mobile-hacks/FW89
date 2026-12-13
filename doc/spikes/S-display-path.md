@@ -242,6 +242,20 @@ changes the phone's settings; the switches are lost at reboot.
 Order, if accepted: *direct* and *area* now; hardware steps 1–4 at the next kit run; then *argb*
 or YUV depending on step 1.
 
+## Tests
+
+- HAL suites `dif` (with the new "argb" case) and `dma` pass on the EL71 and the S75
+  (`tools/emu/haltest.py --suite dif --suite dma`); the GRAM read-back of "argb" runs on the
+  EL71 only (the emulator's S75 panels have no read).
+- Emulator tests display, uidemo (with hello.walk), terminal, java and video pass on the EL71 and
+  the S75 (uidemo and terminal also on the S68) with the switches off, and again with all three
+  on from boot (`FW89_GFX_PROTO=7`): there *direct* engaged in the Java and video tests and fell
+  back for toasts and the overlay (`gfx-direct: layer`), and every screenshot matched its golden.
+- Goldens changed only for the version and the command list: the hello app's "SDK 0.34" (six
+  shots per board, emulator and host) and `fw89 help`'s list with `gfx-stats gfx-proto gfx-argb`
+  (terminal-fw89-help and -power), each looked at.
+- Host tests: all 145 pass (`test_sdk` expects 0.34).
+
 ## Code
 
 - `platform/include/platform/gfxstats.h`, `os/nuttx/adapters/gfxstats.c`: counters, switches.
