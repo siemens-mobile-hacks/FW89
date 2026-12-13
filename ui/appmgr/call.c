@@ -27,6 +27,7 @@ bool ui_call_shown, ui_dial_shown;
 
 static fw89_screen *call_s, *dial_s;
 static char dial_number[FW89_NUMBER_MAX + 1];
+static bool dial_overflow;
 
 static struct {
 	lv_obj_t *state, *number, *cause, *time;
@@ -159,6 +160,7 @@ static void call_build(fw89_screen *s) {
 /* A call that is over does not lead back into the dialler with its number. */
 static void dial_forget(void) {
 	ui_ussd_close();
+	dial_overflow = false;
 	ui_dial_shown = false;
 	dial_number[0] = '\0';
 }
@@ -272,6 +274,10 @@ static void dial_close(void) {
 }
 
 static void dial_now(void) {
+	if (dial_overflow) {
+		ui_toast_show(ui_tr("ui.dial_long"), FW89_ICON_WARNING);
+		return;
+	}
 	if (!dial_number[0])
 		return;
 	if (ui_status.registration == FW89_REG_RADIO_OFF) {
@@ -318,8 +324,12 @@ static bool dial_key(fw89_screen *s, const struct fw89_key *k) {
 	}
 	if (k->type != FW89_KEY_PRESS)
 		return false;
-	if ((d >= 0 || k->code == FW89_KC_STAR || k->code == FW89_KC_HASH) &&
-	    n < sizeof(dial_number) - 1) {
+	if (d >= 0 || k->code == FW89_KC_STAR || k->code == FW89_KC_HASH) {
+		if (n == sizeof(dial_number) - 1) {
+			dial_overflow = true;
+			ui_toast_show(ui_tr("ui.dial_long"), FW89_ICON_WARNING);
+			return true;
+		}
 		dial_number[n] = d >= 0 ? (char)('0' + d) : k->code == FW89_KC_STAR ? '*' : '#';
 		dial_number[n + 1] = '\0';
 		if (!strcmp(dial_number, DIAL_CODE_IMEI)) {
@@ -342,6 +352,7 @@ static bool dial_key(fw89_screen *s, const struct fw89_key *k) {
 	case FW89_ROLE_SOFT_RIGHT:
 	case FW89_ROLE_END:
 		if (n > 0) {
+			dial_overflow = false;
 			dial_number[n - 1] = '\0';
 			ui_rebuild_all();
 			dial_refresh();

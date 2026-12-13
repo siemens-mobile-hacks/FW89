@@ -12,7 +12,7 @@ static struct {
 	uint32_t id, polled;
 	struct fw89_ussd result;
 	char code[FW89_USSD_CODE], reply[FW89_USSD_CODE];
-	bool editing;
+	bool editing, overflow;
 } session;
 
 static bool live(void) {
@@ -25,6 +25,8 @@ static const char *failure(int error) {
 	case -ENETUNREACH:
 	case -ENOTCONN:
 		return ui_tr("ui.call_no_network");
+	case -EPERM:
+		return ui_tr("messages.disabled");
 	case -EBUSY:
 		return ui_tr("ui.ussd_busy");
 	case -ETIMEDOUT:
@@ -56,7 +58,7 @@ static void build(fw89_screen *s) {
 static void pending(void) {
 	session.polled = ui_ms();
 	session.result = (struct fw89_ussd){.status = -EINPROGRESS};
-	session.editing = false;
+	session.editing = session.overflow = false;
 	session.reply[0] = 0;
 }
 
@@ -68,21 +70,29 @@ static bool key(fw89_screen *s, const struct fw89_key *k) {
 	size_t n = strlen(session.reply);
 	int d = fw89_key_digit(k);
 	if (session.result.more && (d >= 0 || k->code == FW89_KC_STAR || k->code == FW89_KC_HASH)) {
-		if (n == sizeof(session.reply) - 1)
+		if (n == sizeof(session.reply) - 1) {
+			session.overflow = true;
+			ui_toast_show(ui_tr("ui.dial_long"), FW89_ICON_WARNING);
 			return true;
+		}
 		session.editing = true;
 		session.reply[n] = d >= 0 ? '0' + d : k->code == FW89_KC_STAR ? '*' : '#';
 		session.reply[n + 1] = 0;
 	} else if (session.editing && k->role == FW89_ROLE_SOFT_RIGHT) {
+		session.overflow = false;
 		if (n)
 			session.reply[n - 1] = 0;
 		else
-			session.editing = false;
+			session.editing = session.overflow = false;
 	} else if (k->role == FW89_ROLE_SOFT_RIGHT || k->role == FW89_ROLE_END ||
 	           (send && !live())) {
 		ui_call_close_dialler();
 		return true;
 	} else if (send && session.result.more) {
+		if (session.overflow) {
+			ui_toast_show(ui_tr("ui.dial_long"), FW89_ICON_WARNING);
+			return true;
+		}
 		if (!session.editing) {
 			session.editing = true;
 		} else if (n) {
@@ -123,8 +133,11 @@ void ui_ussd_start(const char *code) {
 }
 
 void ui_ussd_close(void) {
-	if (session.id && live())
-		fw89_ussd_cancel(session.id);
+	if (session.id && live()) {
+		int err = fw89_ussd_cancel(session.id);
+		if (err && err != -ENOENT && err != -EALREADY)
+			ui_toast_show(ui_tr("ui.ussd_cancel_failed"), FW89_ICON_WARNING);
+	}
 	memset(&session, 0, sizeof(session));
 }
 
@@ -144,7 +157,7 @@ void ui_ussd_changed(uint32_t id) {
 		printf("ui: ussd id=%u status=%d more=%u text=%s\n", (unsigned)id, result.status,
 		        (unsigned)result.more, result.text);
 	session.result = result;
-	session.editing = false;
+	session.editing = session.overflow = false;
 	session.reply[0] = 0;
 	screen.text_scroll = 0;
 	if (ui_front() == &screen) {
