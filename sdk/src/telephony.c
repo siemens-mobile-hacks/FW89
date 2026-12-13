@@ -11,8 +11,10 @@
 
 #include <bus/bus.h>
 #include <fw89/sms.h>
-#ifdef FW89_SDK_SMS
+#include <fw89/ussd.h>
+#ifdef FW89_SDK_MESSAGING
 #include <telephony/sms.h>
+#include <telephony/ussd.h>
 #endif
 #include <telephony/telephony.h>
 
@@ -96,7 +98,7 @@ int fw89_telephony_radio(bool on) {
 }
 
 /* The service serializes access to the store. Keep its structure private. */
-#ifdef FW89_SDK_SMS
+#ifdef FW89_SDK_MESSAGING
 
 int fw89_sms_get(unsigned index, struct fw89_sms *out) {
 	if (!out)
@@ -160,6 +162,51 @@ int fw89_sms_read(uint32_t id) {
 }
 
 int fw89_sms_delete(uint32_t id) {
+	(void)id;
+	return -ENOSYS;
+}
+#endif
+
+#ifdef FW89_SDK_MESSAGING
+_Static_assert(FW89_USSD_TEXT == TELEPHONY_USSD_TEXT, "USSD result size mismatch");
+
+int fw89_ussd_send(const char *code, uint32_t *id) {
+	return telephony_ussd_send(code, id);
+}
+
+int fw89_ussd_get(uint32_t id, struct fw89_ussd *out) {
+	if (!out)
+		return -EINVAL;
+	return telephony_ussd_get(id, &out->status, &out->more, out->text);
+}
+
+int fw89_ussd_reply(uint32_t id, const char *text) {
+	return telephony_ussd_reply(id, text);
+}
+
+int fw89_ussd_cancel(uint32_t id) {
+	return telephony_ussd_cancel(id);
+}
+#else
+int fw89_ussd_send(const char *code, uint32_t *id) {
+	(void)code;
+	(void)id;
+	return -ENOSYS;
+}
+
+int fw89_ussd_get(uint32_t id, struct fw89_ussd *out) {
+	(void)id;
+	(void)out;
+	return -ENOSYS;
+}
+
+int fw89_ussd_reply(uint32_t id, const char *text) {
+	(void)id;
+	(void)text;
+	return -ENOSYS;
+}
+
+int fw89_ussd_cancel(uint32_t id) {
 	(void)id;
 	return -ENOSYS;
 }
