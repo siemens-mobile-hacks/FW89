@@ -184,11 +184,7 @@ the UI's image is drawn by LVGL from ARGB8888 when covered. Both need the hardwa
 map first.
 
 **YUV.** The video engine's conversion plus scaling (`video_conv`, 18.2 ms a full-screen EL71
-frame) is now the biggest single cost. The stock's way, the colour matrix with packed VUY words,
-would leave the CPU the scaling and the packing (one 32-bit store a pixel instead of the
-arithmetic and a 16-bit store) and double the DMA's reads. Not prototyped: it needs the scaler
-(`services/video/src/scale.c`) to write VUY and the direct path to send it with GRACMD; the
-emulator models the matrix (the bsp's test passes on hardware), so it can be tried there first.
+frame) was the biggest single cost left; prototyped as *yuv* in section 5.
 
 ## 4. Large copies on the DMAC
 
@@ -204,6 +200,116 @@ there is nothing to measure here; on the phone they are SDRAM to SDRAM and worth
 number first. Removing them is the other option: the j2me app could show javad's frame directly
 (the frame mutex then has to cover the flush), and the direct path could send the engine's ready
 picture itself when no time or overlay is drawn (the player's box is only needed for those).
+
+## 5. YUV on the DIF (prototype *yuv*, 2026-12-12)
+
+**Facts** (doc/hw/display.md facts 52, 53, 58–67). The stock EL71 v45 uses the DIF's colour
+matrix for exactly one thing, the media player's video. Per frame it sets PERREG.INBAND,
+BSCONF 3x8, the BT.601 video-level matrix and a map that sends R, G, B as three bus bytes. It
+switches the JBT6K71 to 18-bit colour for the video rows only and sends 240 × 196 words of
+0x8D \| Y \| U \| V by DMA channel 2, in packets of 0xFF0 words (13.6 ms a frame in the
+emulator). The CPU still scales by nearest neighbour (repeat tables a column and a row) and packs
+the words from I420, repeating each 2 × 2 block's chroma. The S75 v40 and the S68 v52 don't use
+the matrix. The S75's video most likely goes through the W2182 (inference: ATI's AHI MPEG-4
+module is in its firmware). Its stock player shows a black box in the emulator, which doesn't
+model the W2182. The matrix belongs to the SGOLD2's DIF, so FW89 can use it on every board. The
+bsp's hardware tests cover both enables, and pmb887x-emu's `dif_v2.c` models the matrix
+(`dif_convert_color`), so there was no emulator gap.
+
+Recipe for the stock trace (doc/hw/display.md "The stock's YUV path"). A card with `Pictures/`,
+`Videos/` and `clip.3gp`, made with `ffmpeg -f lavfi -i testsrc=size=176x144:rate=15:duration=20
+-c:v mpeg4 -profile:v 0 -b:v 200k -an -f 3gp clip.3gp`. Then `tools/emu/emu.py capture NAME
+--device siemens-el71 --flash <stock fullflash> --sdcard <card> --trace-io DIF,DMAC,LCD0
+--trace-time --script <script> --out tmp/...` with this key script (EL71 v45 and S75 v40): `sleep
+20`, `key kp_enter`, `sleep 2`, `key down down kp_enter`, `sleep 3`, `key right`, `sleep 3`, `key
+down down`, `key kp_enter`, `sleep 12`. That is My stuff, the card's tab, the third entry. Stock
+screenshots and traces stay in tmp/.
+
+**Design.** Off by default (`fw89 gfx-proto yuv on`, or bit 8 of `FW89_GFX_PROTO` at build time).
+Only debug images have it.
+- **The words:** 0x00YYUUVV, a pixel each, in the same byte order as the stock's. They go out with
+  CSREG.GRACMD instead of in-band control, with BSCONF 2x8 and FW89's RGB565 map (fact 51), so the
+  matrix's 0x00RRGGBB leaves as RGB565 (fact 67). The panel stays in 16-bit mode: no panel command
+  changes, the bus time a pixel equals RGB565's (two bytes, where the stock sends three), and the
+  same code serves the JBT6K71 (mirrored in x, through the same window set-up as RGB565) and the
+  S75's SSD1286 behind the W2182. The matrix values are the stock's (fact 53).
+  `hal_dif_write_vuy_async()` writes them with the bus idle, and the end of the transfer restores
+  1x8 and the identity map.
+- **The engine** (`services/video`): `video_set_vuy()` turns its ready pictures into VUY.
+  `vscale_run_vuy()` uses the same nearest-neighbour map as `vscale_run()` (scaling and the
+  full-screen turn included). It only gathers bytes: no tables, no arithmetic. Full-range
+  (JPEG-level) pictures stay RGB565, because the matrix holds video levels only.
+  `video_frame_vuy()` lends the ready picture to a send callback, and the decoder thread waits
+  rather than overwrite a lent buffer. `video_frame()` on a VUY picture converts it on the CPU
+  (`vscale_vuy_to_rgb565`, the CPU's own tables), so a fallback always has RGB565.
+- **The UI and the SDK:** `fw89_video_frame_direct()` (SDK 0.35) sends the picture at x, y of
+  an image element through `sdk_ui_direct_vuy()`. That runs the cover check of *direct*
+  (`direct_fails`, on the picture's rectangle only) and then `display_flush_vuy()`. It returns -1
+  whenever direct isn't possible, and the console prints why (`gfx-yuv: on`, `off`, `covered`,
+  `layer`, `scaled`, `clipped`, …). The SDK wrapper keeps the engine in RGB565 unless the app asked
+  for direct in the same tick. After a direct picture, the next `fw89_video_frame()` copies it even
+  if nothing new came, so the app's box never holds an older picture than the panel.
+- **The player** (`apps/video`) asks for direct only while nothing is drawn over the picture:
+  no time, no overlay (`*`), no seek or pause display. Otherwise it composes as before.
+  Screenshots and tests that read RGB565 get the box's pixels, which stay valid: the emulator's
+  screenshot is the panel's GRAM, so it shows the DIF's result.
+- **Independent of *direct*:** in the view, only the picture's rectangle goes to the panel
+  (240 × 180 on the EL71, where *direct* sends the 240 × 246 box with its bars).
+
+**Measurements** (emulator, `test/emu/gfx_stats.py --only yuvcmp,video --protos
+off,direct,direct+yuv`; 240 × 180 clip at 15 frames/s; ms a frame, averages over 6 s).
+`video_conv` is the engine's scaling and conversion (with *yuv*: the VUY gather), `video_copy`
+the copy into the player's box, `render` LVGL's, and `DIF` the DIF's time a frame (by DMA; the
+UI thread waits for it):
+
+| Phone, view | Setting | video_conv | video_copy | render | CPU sum | DIF | frames/s |
+|---|---|---|---|---|---|---|---|
+| EL71 view (240 × 180) | off | 9.8 | 0.4 | 5.5 | 15.7 | 11.4 | 15.3 |
+| | direct | 9.6 | 0.4 | 0 | 10.0 | 11.6 | 15 |
+| | direct+yuv | **3.5** | 0 | 0 | **3.5** | 8.5 | 15 |
+| EL71 full (240 × 320) | off | 18.1 | 0.7 | 6.1 | 24.9 | 15.1 | 14.8 |
+| | direct | 18.1 | 0.7 | 0 | 18.8 | 14.9 | 15 |
+| | direct+yuv | **5.6** | 0 | 0 | **5.6** | 15.1 | 15 |
+| S75 view (132 × 99) | off | 3.7 | 0.1 | 3.1 | 6.9 | 11.1 | 15.0 |
+| | direct | 3.9 | 0.1 | 0 | 4.1 | 11.1 | 15 |
+| | direct+yuv | **1.0** | 0 | 0 | **1.0** | 8.6 | 15 |
+| S75 full (132 × 176) | off | 5.7 | 0.3 | 2.8 | 8.8 | 15.2 | 15.1 |
+| | direct | 5.8 | 0.3 | 0 | 6.0 | 15.3 | 15 |
+| | direct+yuv | **1.7** | 0 | 0 | **1.7** | 15.3 | 15 |
+
+With *direct* the player draws nothing per frame (0.3 frames/s of LVGL), so the clip's 15
+frames/s show as `direct` counts of 94 in 6 s. The CPU's work a frame drops by about 70 %
+against *direct* alone (EL71 full screen: 18.8 → 5.6 ms) and by 77–89 % against the baseline. The
+DIF's time a pixel is the same as RGB565 (EL71: 0.197 µs both ways), as designed. In the view it
+is lower only because the bars are not sent. The emulator's CPU times are not cycle-accurate. On
+the phone the gather writes twice the bytes into SDRAM and the DMA reads twice as many, which the
+emulator doesn't charge for (fact 57), so the hardware gain will be smaller than shown. Memory:
+the engine's two picture buffers double while *yuv* is on (EL71 2 × 300 KB instead of
+2 × 150 KB; S75 2 × 91 KB). The memory estimate (`memest.c`, `screen_w × screen_h × 4`) doesn't
+count that yet.
+
+**Picture comparison** (the same still picture, testsrc2 encoded at QP 16 with every frame the
+same, screenshots with *yuv* off, on, and off again; `yuvcmp-*.png` in `build/check/gfx-stats-<board>/`).
+The two shots with *yuv* off are identical, apart from the S75 status bar's clock between them, so
+any difference comes from the conversion:
+
+| Phone, view | Picture pixels | Differ | R: DIF − CPU (RGB565 steps) | G | B |
+|---|---|---|---|---|---|
+| EL71 view | 43 200 | 1 263 (2.9 %) | −1: 293 | −1: 795, +1: 20 | −1: 245 |
+| EL71 full | 76 800 | 2 157 (2.8 %) | −1: 498 | −1: 1 353, +1: 32 | −1: 435 |
+| S75 view | 13 068 | 381 (2.9 %) | −1: 82 | −1: 240, +1: 3 | −1: 79 |
+| S75 full | 23 232 | 676 (2.9 %) | −1: 157 | −1: 406, +1: 14 | −1: 144 |
+
+No pixel differs by more than one step in any channel, and the picture is not shifted, mirrored
+or swapped in any colour (on the EL71's mirrored panel too). The cause is rounding. The matrix
+shifts its Q7 sum right by 7, which rounds down (coefficients 149, 204, −104, −50 and 258 /128;
+fact 66). FW89's CPU tables round to nearest. So the DIF's colours are at most half a step lower
+before truncation to RGB565, and that shows as one step down in about 3 % of this picture's
+pixels. The host test `video.vuy` does the same over every video-level Y, U, V: 81.9 % give the
+same RGB565 (R 95.7 %, G 88.6 %, B 96.4 % equal), the rest one step apart, never more. The
+handful of +1 in G comes from the matrix's Q7 coefficients against the tables' exact ones (−0.391
+and −0.813 become −50/128 = −0.3906 and −104/128 = −0.8125). Nobody will see the difference. The
+stock's own path has the same rounding.
 
 ## Hardware steps for the owner
 
@@ -226,8 +332,26 @@ changes the phone's settings; the switches are lost at reboot.
    `fw89 ui-bench`, `fw89 gfx-stats`, and the game for 10 s. `img_copy` (step 2) against
    `img_dma` per pixel gives the DMA's real rate; check menus and lists for broken pixels
    (cache maintenance).
-5. If the kit runs HAL suites on the phone: `dma` and `dif` (its "argb" case reads the JBT6K71's
-   GRAM, which fact 47 found unreliable on hardware: a mismatch there is not conclusive alone).
+5. If the kit runs HAL suites on the phone: `dma` and `dif`. Their "argb" and "vuy" cases read
+   the JBT6K71's GRAM, which fact 47 found unreliable on hardware, so a mismatch there is not
+   conclusive on its own.
+6. **YUV on the DIF (first use of the colour matrix with GRACMD and the 2x8 map on hardware;
+   section 5).** On the EL71 and the S75, a debug image and a clip on the card (any H.264 or
+   MPEG-4; the kit's test clips do).
+   1. Open the clip and let it play in the view, with the time hidden (3 s after the last key).
+      `fw89 gfx-proto yuv on` and watch the console. It should print `gfx-yuv: on`, and then a
+      reason each time the time or `*` appears (`covered` or `layer`) and `on` again when they go.
+   2. Compare the picture with what it was before the switch. The colours should be the same,
+      with no tint, no swapped red and blue, no noise, no mirroring, and the picture in the same
+      place. If you can, pause with `#` held still and photograph it with the switch off and then
+      on. Do the same in full screen (`#`).
+   3. Press `*`, wait, press `*` again, and seek with the side keys. The picture should stay
+      right while the time and overlay come and go: no stale or half-drawn frames, no stripes.
+   4. `fw89 gfx-stats reset`, 10 s of play, `fw89 gfx-stats`, once with the switch on and once
+      off, in the view and in full screen. Send the lines: `video_conv` gives the CPU's real
+      saving, and `direct` the DIF's real time with 4-byte reads.
+   5. Watch for wrong colours after the video in other screens (menus, a game). That would mean
+      GRACMD was left on, which the end of every transfer is meant to clear.
 
 ## Recommendations, effort and risks
 
@@ -237,10 +361,10 @@ changes the phone's settings; the switches are lost at reboot.
 | *area* (changed rectangles) | **Keep**, cheap: video in view and MIDlets that repaint part of the screen | ½ day: tests with a part-redrawing MIDlet; the player's rectangle when the time or overlay changes size | A missed `mark()` in javad leaves stale pixels (every write and window change marks today) |
 | *dma2d* (LVGL blits by DMA) | **Needs hardware data** (step 4); drop the LVGL hook if `img_dma` isn't clearly faster per pixel than `img_copy`; keep `hal/dma` and `platform/blit` either way, they are small and tested | ½ day either way | Cache maintenance on buffers shared with other threads (handled for partial lines; any mistake shows as broken pixels); DMA sharing the bus with the DIF's channel |
 | *argb* (Java through the bit map) | **Needs hardware data** (step 1), then a design choice (a or b in point 3) | 2–3 days | A display lock between the VM and UI threads; the fallback frame when a popup covers the game; on the S75 the emulator can't read the W2182-side GRAM back (screenshots only) |
-| YUV on the DIF (video) | **Prototype next** in the emulator: it is how the stock does it and takes the biggest remaining cost | 3–5 days: a VUY-writing scaler, GRACMD with the direct path, the overlay and time drawn some other way when on | Rotation and scaling paths in the engine; the in-band mode with the S75's W2182; colours to check against the stock on hardware |
+| *yuv* (video through the colour matrix; section 5) | **Keep**: finish it once step 6 shows the right colours on both phones. In the emulator it cuts the CPU's work on a video frame by about 70 % against *direct* alone, its colours are within one RGB565 step of the CPU's, and it changes nothing when the switch is off | 1–2 days: on by default on debug and release images; the memory estimate counting 4-byte pictures (or the gather writing into a buffer the size of the panel's rectangle only); the time and overlay could later be drawn as a small RGB565 rectangle next to the direct picture instead of falling back for the whole frame; keep `video.vuy`, HAL `dif` "vuy" and the video test with `--yuv` | GRACMD left on by an error path would tint everything after it (each transfer's end clears it, and the HAL test checks that); the S75's W2182 passes the 2x8 words through like RGB565 in the emulator, but its hardware is not modelled; double SDRAM and DMA traffic a pixel, which hardware step 6.4 measures |
 
-Order, if accepted: *direct* and *area* now; hardware steps 1–4 at the next kit run; then *argb*
-or YUV depending on step 1.
+Order, if accepted: *direct* and *area* now; hardware steps 1–4 and 6 at the next kit run; then
+*yuv* on by default if step 6 is clean; *argb* depending on step 1.
 
 ## Tests
 
@@ -255,6 +379,20 @@ or YUV depending on step 1.
   shots per board, emulator and host) and `fw89 help`'s list with `gfx-stats gfx-proto gfx-argb`
   (terminal-fw89-help and -power), each looked at.
 - Host tests: all 145 pass (`test_sdk` expects 0.34).
+- *yuv* (section 5):
+  - HAL suite `dif` "vuy" passes on the EL71 (with the GRAM read back) and the S75.
+  - Host tests: all 146 pass, with `video.vuy` new and `test_sdk` expecting 0.35. The video emulator test passes on the EL71 and the S75 with the
+    switch off and with `--yuv` (check.sh's new `video-yuv` line). With `--yuv` the console showed
+    `gfx-yuv: on` and fell back while the time or overlay was drawn (`gfx-yuv: scaled` for a
+    moment while turning to full screen). The test samples most clips within 3 s of opening them,
+    while the time is still shown, so it exercises *yuv* mostly in full screen. `gfx_stats.py`
+    covers the view (94 of 94 frames direct). The overlay screenshots are the same with and
+    without the switch.
+  - One S75 run with the switch off, with four emulators at once, failed its overlay part
+    because sync.mp4 (10 s) had ended before the full-screen sample was taken. The part alone
+    passes. The test's time budget is tight on a loaded host, regardless of the switch.
+  - Goldens changed only for "SDK 0.35" in the hello app: its last digit, host and emulator, EL71,
+    S75, S68.
 
 ## Code
 
@@ -268,4 +406,11 @@ or YUV depending on step 1.
   (`ui/port/port_nuttx.c`); `services/java/src/frame.c` (changed rectangle), `sdk/src/java.c`,
   `apps/j2me/j2me.c`, `apps/video/video.c`.
 - `services/init/src/debug_cmd.c`: `gfx-stats`, `gfx-proto`, `gfx-argb`.
-- `test/emu/gfx_stats.py`.
+- `test/emu/gfx_stats.py` (settings with `yuv`, scenario `yuvcmp`).
+- *yuv*: `hal_dif_write_vuy_async` (`hal/src/dif/dif.c`), `display_flush_vuy[_async]`
+  (`platform/display`), HAL suite `dif` "vuy"; `vscale_run_vuy`, `vscale_vuy_to_rgb565`
+  (`services/video/src/scale.c`), `video_set_vuy`, `video_frame_vuy`, `video_view_size`
+  (`services/video/src/engine.c`); `sdk_ui_direct_vuy` (`ui/widgets/panel.c`),
+  `ui_port_direct_vuy`; `fw89_video_frame_direct` (`sdk/src/video.c`, SDK 0.35);
+  `apps/video/video.c` (`pull`); host test `video.vuy` (`test/host/video/test_vuy.c`);
+  `test/emu/video_test.py --yuv`.
