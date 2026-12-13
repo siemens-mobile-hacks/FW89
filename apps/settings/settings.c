@@ -271,6 +271,14 @@ enum {
 	D_COUNT
 };
 
+/* The S66 cable image has one backlight setting and a fixed key idle
+ * timer. Keep the software-only display options, in their usual order. */
+#if defined(FW89_SGOLD_FULL) && defined(FW89_RAMBOOT)
+#define D_FIRST D_WALLPAPER
+#else
+#define D_FIRST D_BRIGHTNESS
+#endif
+
 #define BRIGHTNESS_MAX 5
 
 static const struct fw89_screen_def backlight_def;
@@ -278,6 +286,7 @@ static const struct fw89_screen_def backlight_def;
 static void display_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	(void)s;
 	static char v[12], sub[16];
+	i += D_FIRST;
 	if (i == D_BRIGHTNESS) {
 		slider(r, "settings.brightness", st_get(FW89_SYS_BRIGHTNESS), BRIGHTNESS_MAX, v);
 		return;
@@ -305,18 +314,19 @@ static void display_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 
 static void display_build(fw89_screen *s) {
 	fw89_title(s, fw89_tr("settings.display"));
-	fw89_list(s, D_COUNT, -1, display_row, 0);
+	fw89_list(s, D_COUNT - D_FIRST, -1, display_row, 0);
 	back_softkeys(s, false);
 }
 
 static bool display_key(fw89_screen *s, const struct fw89_key *k) {
-	if (!left_right(k) || fw89_list_focus(s) != D_BRIGHTNESS)
+	if (!left_right(k) || fw89_list_focus(s) + D_FIRST != D_BRIGHTNESS)
 		return false;
 	step(s, FW89_SYS_BRIGHTNESS, 1, BRIGHTNESS_MAX, k);
 	return true;
 }
 
 static void display_activate(fw89_screen *s, unsigned row) {
+	row += D_FIRST;
 	if (row == D_BACKLIGHT)
 		fw89_screen_push(fw89_screen_app(s), &backlight_def, NULL);
 	else if (row == D_WALLPAPER && fw89_wallpaper_set(NULL) == 0)
@@ -324,7 +334,7 @@ static void display_activate(fw89_screen *s, unsigned row) {
 	else if (row == D_CPU || row == D_RAM) {
 		int id = row == D_CPU ? FW89_SYS_CPU_WIDGET : FW89_SYS_RAM_WIDGET;
 		st_set(id, !st_get(id));
-		fw89_list_set_focus(s, row);
+		fw89_list_set_focus(s, row - D_FIRST);
 	}
 }
 
@@ -604,7 +614,17 @@ static const struct {
         [R_ABOUT] = {FW89_ICON_INFO, "settings.about", NULL},
 };
 
+#if defined(FW89_SGOLD_FULL) && defined(FW89_RAMBOOT)
+static const uint8_t s66_rows[] = {R_DISPLAY, R_LANGUAGE, R_STORAGE, R_ABOUT};
+#define ROOT_COUNT (sizeof(s66_rows) / sizeof(s66_rows[0]))
+#else
+#define ROOT_COUNT R_COUNT
+#endif
+
 static void list_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
+#if defined(FW89_SGOLD_FULL) && defined(FW89_RAMBOOT)
+	i = s66_rows[i];
+#endif
 	(void)s;
 	static char sub[R_COUNT][48];
 	char *b = sub[i];
@@ -619,6 +639,10 @@ static void list_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 			        (long)st_get(FW89_SYS_KEY_TONES));
 			break;
 		case R_DISPLAY:
+#if defined(FW89_SGOLD_FULL) && defined(FW89_RAMBOOT)
+			snprintf(b, n, "132 × 176");
+			break;
+#endif
 			snprintf(b, n, "%s %ld · %s", fw89_tr("settings.brightness"),
 			        (long)st_get(FW89_SYS_BRIGHTNESS),
 			        st_duration(d, sizeof(d), st_get(FW89_SYS_BACKLIGHT_S)));
@@ -653,7 +677,7 @@ static void list_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 
 static void list_build(fw89_screen *s) {
 	fw89_title(s, fw89_tr("settings.name"));
-	fw89_list(s, R_COUNT, FW89_ROW_DOUBLE, list_row, 0);
+	fw89_list(s, ROOT_COUNT, FW89_ROW_DOUBLE, list_row, 0);
 	fw89_list_digits(s, true);
 	back_softkeys(s, true);
 }
@@ -674,6 +698,9 @@ static void reset_done(fw89_screen *s, bool left) {
 }
 
 static void list_activate(fw89_screen *s, unsigned row) {
+#if defined(FW89_SGOLD_FULL) && defined(FW89_RAMBOOT)
+	row = s66_rows[row];
+#endif
 	fw89_app *app = fw89_screen_app(s);
 	if (rows[row].def) {
 		fw89_screen_push(app, rows[row].def, NULL);

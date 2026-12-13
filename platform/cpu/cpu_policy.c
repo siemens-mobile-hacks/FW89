@@ -107,6 +107,11 @@ bool cpu_load(const struct cpu_snapshot *a, const struct cpu_snapshot *b, struct
 	uint64_t khz = (khz_us + elapsed / 2) / elapsed;
 
 	out->khz = (uint32_t)(khz < run_khz ? khz : run_khz);
+#ifdef FW89_S66_RAM
+	/* The S66 cable loader stays on the oscillator even in idle. Its
+	 * idle accounting shares the SGOLD flash build's counter slot. */
+	out->khz = 26000;
+#endif
 	out->pct = (uint8_t)((running * 100 + elapsed / 2) / elapsed);
 	return true;
 }

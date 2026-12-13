@@ -15,7 +15,7 @@
 #include <errno.h>
 #include <hal/os.h>
 
-/* The S66 runs at the fixed 104 MHz boot clock (doc/hw/sgold-startup.md).
+/* The S66 runs at 104 MHz from flash or 26 MHz over the cable (doc/hw/sgold-startup.md).
  * Wait times still drive the normal status widget. No CGU or EBU writes. */
 static uint64_t idle_us;
 
@@ -34,7 +34,12 @@ enum cpu_level cpu_max(void) {
 }
 
 int cpu_max_set(enum cpu_level max) {
+#ifdef CONFIG_FW89_RAMBOOT
+	(void)max;
+	return -ENOTSUP;
+#else
 	return max == cpu_max() ? 0 : -ENOTSUP;
+#endif
 }
 
 void cpu_request(enum cpu_client client, enum cpu_level min) {

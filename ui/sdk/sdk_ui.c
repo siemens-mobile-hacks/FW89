@@ -822,6 +822,9 @@ static enum cpu_level cpu_cap(int32_t mhz) {
 }
 
 static int32_t cpu_cap_mhz(enum cpu_level level) {
+#if defined(FW89_SGOLD_FULL) && defined(FW89_RAMBOOT)
+	return 26;
+#endif
 	return level == CPU_LEVEL_104M ? 104 : level == CPU_LEVEL_52M ? 52 : 208;
 }
 
@@ -955,6 +958,9 @@ int fw89_sys_set(int id, int32_t value) {
 			break;
 		}
 		case FW89_SYS_CPU_MAX_MHZ:
+#if defined(FW89_SGOLD_FULL) && defined(FW89_RAMBOOT)
+			return -ENOTSUP;
+#endif
 			if (cpu_cap(value) == CPU_LEVELS)
 				return -ERANGE;
 			ret = sys_store(SYS_CPU_MAX, value);
