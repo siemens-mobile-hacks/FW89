@@ -47,7 +47,7 @@ of their own submodules (the bsp's `third_party/printf` is for its test programs
 | `third_party/nuttx-apps` | https://github.com/apache/nuttx-apps.git | `nuttx-13.1.1` | `3c772ea35b9245972e18999828f7b533e6fc57cc` |
 | `third_party/lvgl` | https://github.com/lvgl/lvgl.git | `v9.6.0` (latest v9) | `80ca777e37a2b176770726a02e07a6fb79ef0b39` |
 | `third_party/siegsm` | `../siegsm` (local sibling) | `main` | `f09fc58b19af5beb770813114b9cdb449a70bef7` |
-| `third_party/sieffs` | `../sieffs` ([upstream](https://github.com/siemens-mobile-hacks/sieffs)) | `main` | `4242eda34aaef33f428b016b0750cb6f648447df` |
+| `third_party/sieffs` | `../sieffs` ([upstream](https://github.com/siemens-mobile-hacks/sieffs)) | `main` | `249de53f4f02e3434b57a0e195c32f3b34a99cb2` |
 | `third_party/bsp` | https://github.com/Azq2/pmb887x-dev.git | the commit pmb887x-emu uses | `e0a593722cf0a4e7a6e138fba308e26de0742f2a` |
 | `third_party/mbedtls` | https://github.com/Mbed-TLS/mbedtls.git | `v3.6.8` (latest 3.6 LTS) | `82e69999f91126589a28b70dd75b69fbcabe2711` |
 
