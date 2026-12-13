@@ -482,11 +482,14 @@ int JVMSPI_HandleOutOfMemory(const int isolate_id, const int limit, const int re
 	snprintf(line, sizeof(line), "Out of memory: limit %d reserve %d used %d asked %d\n", limit,
 	        reserve, used, alloc_size);
 	java_output_write(line, strlen(line));
-	if (flags & JVMSPI_LAST_THREAD) {
+	if ((flags & JVMSPI_LAST_THREAD) && (flags & JVMSPI_ABORT)) {
 		*exit_code = 1;
 		return JVMSPI_ABORT;
 	}
-	return JVMSPI_RETRY;
+	/* We have freed no Java memory. RETRY just collects the same live objects forever,
+	   preventing the VM from returning to the host for a stop. Let the thread handle
+	   OutOfMemoryError instead (the default action in ObjectHeap::handle_out_of_memory). */
+	return JVMSPI_IGNORE;
 }
 
 int vm_run(struct bus *bus, const char *path, const char *main) {
