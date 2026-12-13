@@ -23,6 +23,10 @@ int httpd_stop(void);
  * -ENOTCONN when stopped. */
 int httpd_status(unsigned *port, bool *tls, unsigned *count);
 
+/* Waits until ready, the idle timeout or a stop request. Returns poll's result,
+ * zero on timeout or stop. */
+int httpd_wait_fd(int fd, short events);
+
 /* "fw89 httpd [start [PORT]] | start --tls [PORT] | stop | status". */
 int httpd_cmd(int argc, char *argv[]);
 
@@ -39,7 +43,7 @@ void httpd_tls_trust(void);
  * non-blocking); NULL when the handshake failed or timed out (the socket stays open). */
 struct httpd_tls *httpd_tls_accept(int fd);
 /* As recv() and send() on the session: a short count, 0 at the peer's end, a negative errno.
- * Each waits for the socket at most HTTPD_TLS_IDLE_MS. */
+ * Each waits for the socket up to the idle timeout. */
 ssize_t httpd_tls_recv(struct httpd_tls *t, void *buf, size_t len);
 ssize_t httpd_tls_send(struct httpd_tls *t, const void *buf, size_t len);
 /* Sends close_notify and frees the session (not the socket). */
