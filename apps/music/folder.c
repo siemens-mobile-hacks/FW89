@@ -39,7 +39,11 @@ struct walk {
 /* Files' list of audio files (apps/files, files_is_audio). */
 bool music_is_audio(const char *name) {
 	static const char *const ext[] = {
-	        "mp3", "m4a", "aac", "flac", "ogg", "oga", "wav", "amr", "awb", "mid", "midi", "kar"};
+	        "mp3", "m4a", "aac", "wav", "amr", "awb", "mid", "midi", "kar",
+#if !defined(FW89_SGOLD_FULL) || !defined(FW89_RAMBOOT)
+	        "flac", "ogg", "oga",
+#endif
+	};
 	const char *dot = strrchr(name, '.');
 	if (!dot)
 		return false;

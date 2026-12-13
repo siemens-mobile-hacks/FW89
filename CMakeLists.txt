@@ -153,6 +153,11 @@ endfunction()
 option(FW89_RAMBOOT "RAM-boot payload" OFF)
 if(FW89_RAMBOOT)
 	add_compile_definitions(FW89_RAMBOOT=1)
+	if(FW89_SGOLD_FULL)
+		# The 8 MiB S66 shares the in-RAM image with the Java heap and native reserve.
+		set(FW89_DEC_VORBIS OFF)
+		set(FW89_DEC_FLAC OFF)
+	endif()
 endif()
 
 # Telephony (D30, S8.3, D64, D66): every image of tools/fw89.py has it, RAM-boot payloads too. The Osmocom upper stack (third_party/siegsm/third_party/osmocom) with its one app, the mobile app
