@@ -498,12 +498,23 @@ enum {
 	M_PHONE,
 	M_CARD,
 	M_RESCAN,
+#if defined(FW89_SGOLD_FULL) && !defined(FW89_RAMBOOT)
+	M_ERASE,
+#endif
 	M_COUNT
 };
 
 static void storage_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	(void)s;
 	static char sub[2][40];
+#if defined(FW89_SGOLD_FULL) && !defined(FW89_RAMBOOT)
+	if (i == M_ERASE) {
+		r->kind = FW89_ROW_SINGLE;
+		r->icon = FW89_ICON_WARNING;
+		r->label = fw89_tr("settings.erase_drives");
+		return;
+	}
+#endif
 	if (i == M_RESCAN) {
 		r->kind = FW89_ROW_SINGLE;
 		r->icon = FW89_ICON_MUSIC_NOTES;
@@ -530,6 +541,12 @@ static void storage_build(fw89_screen *s) {
 
 static void storage_activate(fw89_screen *s, unsigned row) {
 	(void)s;
+#if defined(FW89_SGOLD_FULL) && !defined(FW89_RAMBOOT)
+	if (row == M_ERASE) {
+		fw89_storage_prompt();
+		return;
+	}
+#endif
 	if (row != M_RESCAN)
 		return;
 	if (fw89_media_rescan() == 0)

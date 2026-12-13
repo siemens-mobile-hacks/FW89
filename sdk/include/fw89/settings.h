@@ -86,3 +86,8 @@ int fw89_sys_set(int id, int32_t value);
 /* Every phone setting above back to its default ("Reset settings"). Files, the library, app
    settings and the time stay. 0, or the first error (the other settings are still reset). */
 int fw89_sys_reset(void);
+
+#if defined(FW89_SGOLD_FULL) && !defined(FW89_RAMBOOT)
+/* Installed S66 only. The system owns the confirmation and shutdown. */
+void fw89_storage_prompt(void);
+#endif

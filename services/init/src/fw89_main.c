@@ -40,6 +40,9 @@
 #include <ui/ui.h>
 #include <platform/board.h>
 #include <platform/dsp.h>
+#if defined(FW89_SGOLD_FULL) && !defined(FW89_RAMBOOT)
+#include <platform/sgold_storage.h>
+#endif
 #include <obexd/obexd.h>
 #include <powerd/powerd.h>
 #include <storaged/storaged.h>
@@ -194,6 +197,18 @@ int fw89_main(int argc, char *argv[]) {
 	if (bus_check() == 0)
 		printf("fw89_main: bus OK\n");
 	fflush(stdout);
+#if defined(FW89_SGOLD_FULL) && !defined(FW89_RAMBOOT)
+	/* No clients of internal storage while the setup screen owns the device. */
+	enum fw89_storage_state state = fw89_storage_state();
+	if (state != FW89_STORAGE_STOCK && state != FW89_STORAGE_POOLED) {
+		printf("fw89_main: storage setup %d\n", state);
+		printf("fw89_main: powerd %d\n", powerd_start());
+		printf("fw89_main: setup UI %d\n", ui_start());
+		fflush(stdout);
+		for (;;)
+			sleep(60);
+	}
+#endif
 #ifdef FW89_JAVA
 	struct stat midp;
 	if (stat(JAVA_MIDP_JAR, &midp) == 0)

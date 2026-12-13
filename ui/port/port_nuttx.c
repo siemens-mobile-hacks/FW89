@@ -29,6 +29,9 @@
 #include "ui/port.h"
 #include "ui/ui.h"
 #include "ui_assert.h"
+#if defined(FW89_SGOLD_FULL) && !defined(FW89_RAMBOOT)
+#include "sgold_format.h"
+#endif
 
 #define BUF_ROWS    (UI_DENSITY_COMPACT ? 44 : 40)
 #define STACK_SIZE  16384
@@ -267,6 +270,14 @@ static int setup(void) {
 	lv_display_add_event_cb(disp, refr_event, LV_EVENT_REFR_READY, NULL);
 
 	keys_fd = open("/dev/keys", O_RDONLY | O_NONBLOCK);
+#if defined(FW89_SGOLD_FULL) && !defined(FW89_RAMBOOT)
+	if (ui_format_setup()) {
+		if (keys_fd < 0)
+			return -ENODEV;
+		ui_port_lit();
+		return 0;
+	}
+#endif
 	bus = bus_open(BUS_EP_UI, 0);
 	if (bus) {
 		bus_subscribe(bus, BUS_TOPIC_BATTERY);
@@ -303,12 +314,23 @@ static void *ui_thread(void *arg) {
 	int wdt = watchdog_register("ui", WDT_TIMEOUT_MS);
 	for (;;) {
 		watchdog_beat(wdt);
+#if defined(FW89_SGOLD_FULL) && !defined(FW89_RAMBOOT)
+		if (!frozen && ui_format_pending()) {
+			ui_format_run(keys_fd, wdt);
+			continue;
+		}
+#endif
 		uint32_t next = LV_NO_TIMER_READY;
 		if (!ui_core_paused() && !frozen)
 			next = lv_timer_handler();
 		struct input_event ev;
-		while (keys_fd >= 0 && read(keys_fd, &ev, sizeof(ev)) == (ssize_t)sizeof(ev))
+		while (keys_fd >= 0 && read(keys_fd, &ev, sizeof(ev)) == (ssize_t)sizeof(ev)) {
 			key_in(&ev);
+#if defined(FW89_SGOLD_FULL) && !defined(FW89_RAMBOOT)
+			if (ui_format_pending())
+				break;
+#endif
+		}
 		if (ui_core_new_front() && !ui_core_paused() && !frozen)
 			lv_refr_now(NULL);
 		bus_in();
