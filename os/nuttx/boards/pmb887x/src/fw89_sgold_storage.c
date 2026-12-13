@@ -194,6 +194,8 @@ static int stock_change(const struct stock *s, size_t off, size_t len, const uin
 		if (!err)
 			err = src ? hal_cfi_program(&chip, addr, src, n) : hal_cfi_erase(&chip, addr);
 		int lock = hal_cfi_busy() ? HAL_CFI_ERR_TIMEOUT : hal_cfi_lock(&chip, base);
+		if (!err && !lock && !src && !blank(base, size))
+			err = HAL_CFI_ERR_VERIFY;
 		if (err || lock) {
 			mounts_ready = false;
 			formatting = 0;
