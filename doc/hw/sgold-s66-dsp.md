@@ -145,6 +145,21 @@ showed pause and resumed with the center key. These are emulator results
 for the speaker path with the S66 Cingular tables. They do not qualify
 the headset, MIDI or actual acoustic levels.
 
+## Cable library and AMR
+
+The Cingular control has 25 AMR files, 8 WAV files and 23 MIDI files in
+the stock Sounds directory. On S66 RAM build `f9b7ecd5` the library
+offered all 56. Its speaker backend has no MIDI synthesizer. The S66 RAM
+filter excludes MIDI from playback in Files, folder queues and the index.
+The library screen in the RAM test therefore expects 33 tracks.
+
+On the same unfiltered build, opening the first AMR file from Files in
+the emulator enabled the speaker at 60.740 s (PMIC 50 = 83). Manual
+shutdown muted it at 68.772 s (50 = B9) then requested power off at
+69.544 s (0E = 14). The console reported no playback errors and the
+emulated flash stayed byte-identical. Audio capture was disabled for
+this check. Only generated tones were used for waveform measurements.
+
 ## Cable boot at 26 MHz
 
 The BSP PMB8875 speaker test in
