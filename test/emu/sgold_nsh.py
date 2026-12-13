@@ -116,6 +116,7 @@ def run(name, flash):
         require(not failures, '; '.join(failures))
         log = con.text()
         require(log.count('S66 light PMIC ID=fc expected=fc') == 2, 'incomplete light identification')
+        require(log.count('S66 light supply 07=09') == 1, 'missing independent supply reading')
         require('S66 light read 07=09 12=40 13=40 14=20' in log, 'wrong light readback')
         for expected in ('imgcheck: a ok,', 'imgcheck: b ok,',
                          'board=s66 hwid=333 cpu=26 os=nuttx ram-boot (diagnostic, no flash writer)',

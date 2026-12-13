@@ -157,6 +157,7 @@ def exercise(name, flash, payload, cycles, profile, all_keys, artifacts):
         require(f'sgold: display {panel} 132x176' in log, 'incorrect panel')
         if profile == 's66':
             require('S66 light PMIC ID=fc expected=fc' in log, 'missing light identification')
+            require(log.count('S66 light supply 07=09') == 1, 'missing independent supply reading')
             require('S66 light read 07=09 12=40 13=40 14=20' in log, 'wrong light readback')
             require('shell: backlight failed' not in log, 'S66 backlight failed')
         if payload:

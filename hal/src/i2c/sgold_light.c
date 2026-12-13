@@ -7,6 +7,8 @@
 #include <hal/os.h>
 #include <hal/stm.h>
 
+#include "sgold_stop.h"
+
 #define ADDRESS (FW89_BOARD_PMIC_I2C_ADDR << 1)
 #define TX      (I2C_SYSCON_MOD_MASTER | I2C_SYSCON_TRX)
 
@@ -75,11 +77,9 @@ static bool s66_transfer(uint8_t reg, uint8_t *value, bool read) {
 		I2C_SYSCON |= I2C_SYSCON_INT;
 		*value = I2C_RTB;
 		I2C_SYSCON &= ~I2C_SYSCON_INT;
-	} else {
-		I2C_WHBSYSCON = I2C_WHBSYSCON_CLRBUM;
 	}
 	phase = "stop";
-	if (!wait_for(I2C_SYSCON_IRQE))
+	if (!s66_stop())
 		goto fail;
 	I2C_WHBSYSCON = I2C_WHBSYSCON_CLRIRQE;
 	I2C_WHBSYSCON = I2C_WHBSYSCON_CLRIRQD;
@@ -179,10 +179,13 @@ bool hal_sgold_light(bool on) {
 			ok = light_write(0x14, 0x20) && light_write(0x12, 0x40) && light_write(0x13, 0x40);
 		if (ok && on) {
 			uint8_t supply, pwm1, pwm2, control;
-			if (s66_transfer(7, &supply, true) && s66_transfer(0x12, &pwm1, true) &&
-			        s66_transfer(0x13, &pwm2, true) && s66_transfer(0x14, &control, true))
-				hal_log(HAL_LOG_INFO, "S66 light read 07=%02x 12=%02x 13=%02x 14=%02x",
-				        supply, pwm1, pwm2, control);
+			if (s66_transfer(7, &supply, true)) {
+				hal_log(HAL_LOG_INFO, "S66 light supply 07=%02x", supply);
+				if (s66_transfer(0x12, &pwm1, true) && s66_transfer(0x13, &pwm2, true) &&
+				        s66_transfer(0x14, &control, true))
+					hal_log(HAL_LOG_INFO, "S66 light read 07=%02x 12=%02x 13=%02x 14=%02x",
+					        supply, pwm1, pwm2, control);
+			}
 		}
 	} else if (ok && sirius) {
 		ok = light_write(0x12, 0) && light_write(0x13, 0) && light_write(0x14, 0);

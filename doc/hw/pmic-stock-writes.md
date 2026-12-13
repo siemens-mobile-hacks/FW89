@@ -215,3 +215,27 @@ CI=2, count 2 at A0970690, CI=1 at A0970754, payload 20 at A0970760
 and count 1 at A0970690. A09708D0 releases BUM, A09708D8 sees IRQE,
 then A0970904 and A0970918 clear IRQE and IRQD. This establishes the
 bus protocol only. The S66 PMIC ID and light write allowlist are unchanged.
+
+### S66 STOP when the bus is already idle
+
+The physical fb6c33e7 UI reached the STOP wait after reading register 07.
+NSH reached it during its second register 00 read. Both reported SYSCON
+02080028 after consuming the byte. This is master mode with STP, IRQD and
+LRB set, CO zero, bus busy (BB) and master busy (BUM) clear, and no IRQE.
+The earlier receive count check had already passed. LRB on a terminal read
+can reflect the master's own NACK. Transmit and address ACK checks still apply.
+
+Read-only Ghidra inspection of the Cingular S66 ARM handler confirms that
+A09708AC–A09708BC tests BB (bit 4). If clear, it goes straight to A09708F4.
+Otherwise it requests CLRBUM at A09708D0 and checks BB at A09708D8–A09708E0
+and IRQE (bit 7) at A09708E4–A09708F0. The loop ends when BB clears or
+IRQE sets. The common tail clears IRQE then IRQD at A0970904 and A0970918.
+This explains why the earlier unconditional IRQE wait failed on an idle bus.
+The stock emulator ID read at 0.155155829 s had both idle and IRQE, so
+the emulator alone does not exercise the physical idle-only completion.
+
+The diagnostic checks for protocol errors and bounds the wait to 3 ms.
+An idle-only completion also requires BUM clear and master mode. Readback
+of 07 is logged separately before the remaining PWM and control reads.
+Supply settings remain untouched. A successful transfer does not prove
+that the physical backlight is on.

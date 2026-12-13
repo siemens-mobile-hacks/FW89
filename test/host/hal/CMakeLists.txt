@@ -106,3 +106,13 @@ foreach(board el71 s75 s68)
 	target_link_options(${name} PRIVATE ${FW89_HAL_SANITIZE})
 	add_test(NAME hal.${name} COMMAND ${name})
 endforeach()
+
+add_executable(test_sgold_stop test_sgold_stop.c)
+set_target_properties(test_sgold_stop PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
+target_compile_definitions(test_sgold_stop PRIVATE FW89_REGS_PMB8875)
+target_include_directories(test_sgold_stop PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/fake"
+	"${FW89_ROOT}/hal/include" "${FW89_ROOT}/hal/src/i2c" "${FW89_ROOT}/third_party/bsp/lib/gen")
+target_compile_options(test_sgold_stop PRIVATE -g -O1 -Wall -Wextra -Wpedantic -Wshadow -Werror
+	${FW89_HAL_SANITIZE})
+target_link_options(test_sgold_stop PRIVATE ${FW89_HAL_SANITIZE})
+add_test(NAME hal.test_sgold_stop COMMAND test_sgold_stop)
