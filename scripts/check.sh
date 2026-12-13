@@ -278,6 +278,11 @@ emu_tests() {
 	# network's ports are fixed: alone, after the others.
 	emu_test --alone gsmnet-call 'el71' '^(PASS|FAIL|SKIP|el71: |gsmnet: |skipped)' \
 		third_party/siegsm/test/emu/gsmnet_call.py --no-build
+	# Both roles on both devices, once. EL71 is the label of the paired run.
+	if [[ " $EMU_BOARDS " == *" s75 "* ]]; then
+		emu_test --alone gsmnet-pair 'el71' '^(PASS|FAIL|SKIP|el71|s75|gsmnet: |skipped)' \
+			third_party/siegsm/test/emu/gsmnet_pair.py --no-build
+	fi
 }
 
 # What the emulator tests share, built before they run, at the same time (for the boards in
