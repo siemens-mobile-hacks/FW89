@@ -137,3 +137,27 @@ The combined P4 run measured 94,415 µs per frame, 100 interrupts in
 interval of 1.360 s. The final heap had 8,055,672 bytes free and
 8,054,336 contiguous. Idle and NSH peak stack usage remained 424/2,024
 and 1,336/4,048 bytes respectively.
+
+## S66 RAM kit, 2026-12-13
+
+The owner explicitly accepted an exception to the CF75 qualification
+blocker for **S66 RAM diagnostics only**. CF75 is still excluded. No
+production flash installation or other handset is covered by the exception.
+
+The kit remains at FW89 `e2eea5d0` with BSP `e0a5937`. The emulator used
+a different terminal for the host and the serial bridge, so the installed
+kit's BSP loader handled keyboard forwarding, Ctrl-] and every transfer at
+115200 baud. Separate cold boots used writable copies of the S66 Cingular
+control. Every retained 32 MiB copy matched its input after the run.
+
+| Mode | File bytes | Observed in emulation |
+| --- | ---: | --- |
+| chipid | 5,228 | SCU_MANID 1823, SCU_CHIPID 1A05 |
+| bare | 22,264 | HWID 333, 26 MHz, 8 MiB, SDRAM OK 7, watchdog service stopped after HB 20 |
+| nsh | 262,900 | Interactive free, ps and cat /proc/uptime on the same terminal, 8,055,488 bytes free |
+| fw89 | 571,332 | Trimmed UI Home → Menu → About → Menu → Home |
+
+Ctrl-] disconnects the host terminal. The watchdog message establishes the
+bare program's intent only. Physical power-off, actual panel behavior and
+return to stock require separate evidence. The later full application
+image remains an emulator target outside this exception.
