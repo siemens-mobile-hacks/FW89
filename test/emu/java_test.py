@@ -199,6 +199,15 @@ def main():
                       for l in log) and
                   any('selftest config   skipped' in l for l in log),
                   'java: the Jazelle handlers entered directly')
+            got, log = console('fw89 java jazelle tests', 60)
+            # The emulator never executes iaload. Check that both probes push
+            # a null reference AND an index before the load, even under cache pressure.
+            null_load = '01 03 2e fe'
+            check(got and 'java: OK' in log and
+                  f'jazelle: null code {null_load}' in log and
+                  f'jazelle: cached code 04 05 06 07 08 {null_load}' in log and
+                  any(re.match(r'jazelle: fast +exit F ', l) for l in log),
+                  'java: Jazelle null array operands and completion of the probe suite')
             got, log = console('fw89 java jazelle scan', 60)
             rows = [l.split()[-1] for l in log if re.match(r'jazelle: scan [0-9a-f]{2}-', l)]
             check(got and len(rows) == 8 and ''.join(rows) == 'F' * 254 + '-F',

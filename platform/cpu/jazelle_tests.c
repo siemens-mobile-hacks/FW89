@@ -110,29 +110,29 @@ static const struct test tests[] = {
         {"iastore", {0x2a, 0x05, 0x10, 0x63, 0x4f, 0xfe}, 6, 0, {0}, false, true, false,
          "a[2] = 99: array[2] 00000063"},
         {"aastore", {0x2a, 0x04, 0x2a, 0x53, 0xfe}, 5, 0, {0}, false, true, false,
-         "aastore needs a type check: S expected"},
+         "aastore needs a type check: software handler at off 3 expected"},
         {"null", {0x01, 0x03, 0x2e, 0xfe}, 4, 0, {0}, false, false, false,
          "iaload of null: exit N (+0x400); r5.low says whether the stack is in memory"},
         {"bounds", {0x2a, 0x08, 0x2e, 0xfe}, 4, 0, {0}, false, true, false,
-         "a[5] of 4: exit B (+0x404) at off 3"},
+         "a[5] of 4: exit B (+0x404) at off 2"},
         {"negative", {0x2a, 0x02, 0x2e, 0xfe}, 4, 0, {0}, false, true, false,
          "a[-1]: exit B (+0x404)"},
-        {"cached", {0x04, 0x05, 0x06, 0x07, 0x08, 0x01, 0x2e, 0xfe}, 8, 0, {0}, false, false, false,
-         "five ints then iaload of null: N with r5.low showing a full cache, or spilled"},
+        {"cached", {0x04, 0x05, 0x06, 0x07, 0x08, 0x01, 0x03, 0x2e, 0xfe}, 9, 0, {0}, false, false,
+         false, "five ints then null[0]: exit N at off 7, r5.low shows cache state"},
         {"idiv", {0x10, 0x07, 0x05, 0x6c, 0xfe}, 5, 0, {0}, false, false, false,
-         "idiv: S at off 3 expected (no divide in ARMv5)"},
+         "idiv: software handler at off 3 expected (no divide in ARMv5)"},
         {"getfield", {0x2a, 0xb4, 0x00, 0x01, 0xfe}, 5, 0, {0}, false, true, false,
-         "getfield: S at off 1 expected"},
+         "getfield: software handler at off 1 expected"},
         {"invoke", {0x2a, 0xb6, 0x00, 0x01, 0xfe}, 5, 0, {0}, false, true, false,
-         "invokevirtual: S at off 1 expected"},
+         "invokevirtual: software handler at off 1 expected"},
         {"ireturn", {0x04, 0xac, 0xfe}, 3, 0, {0}, false, false, false,
-         "ireturn: S at off 1 expected"},
+         "ireturn: software handler at off 1 expected"},
         {"jsr", {0xa8, 0x00, 0x05, 0xfe, 0xfe, 0xfe}, 6, 0, {0}, false, false, false,
          "jsr +5: top is the return address (absolute: code+3?)"},
         {"wide-iinc", {0xc4, 0x84, 0x00, 0x01, 0x01, 0x00, 0xfe}, 7, 0, {0}, false, false, false,
          "wide iinc 1 256: local1 00000120"},
         {"fast", {0x2a, 0xcb, 0x00, 0x01, 0xfe}, 5, 0, {0}, false, true, false,
-         "0xcb (phoneME's first fast bytecode): S expected"},
+         "0xcb (phoneME's first fast bytecode): software handler at off 1 expected"},
 };
 
 static void report_test(const struct test *t, const struct hal_jazelle_result *r,
@@ -176,6 +176,12 @@ int jazelle_probe_tests(void (*print)(const char *line)) {
 			su.r4 = 0xDEADBEEF;
 		}
 		su.invalidate = t->invalidate;
+		/* BXJ falls back immediately in the emulator. Expose the operands it cannot run. */
+		char line[128];
+		int n = snprintf(line, sizeof(line), "jazelle: %s code", t->name);
+		for (size_t j = 0; j < su.len && n < (int)sizeof(line) - 3; j++)
+			n += snprintf(line + n, sizeof(line) - n, " %02x", su.code[j]);
+		print(line);
 		if (hal_jazelle_run_setup(mem, &su, r) == 0)
 			report_test(t, r, print);
 	}
