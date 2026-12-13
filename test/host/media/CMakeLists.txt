@@ -3,6 +3,7 @@
 # lib/tags and services/mediad on the host, built with ASan and UBSan, lib/tags also with gcov
 # coverage. lib/text, lib/path and lib/bus come from ../lib.
 enable_language(C)
+add_subdirectory("${FW89_ROOT}/services/archive" "${CMAKE_CURRENT_BINARY_DIR}/archive")
 
 set(FW89_MEDIA_WARNINGS -Wall -Wextra -Wpedantic -Wshadow -Werror)
 set(FW89_SANITIZE -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer)

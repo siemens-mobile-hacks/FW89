@@ -5,6 +5,7 @@
 #pragma once
 
 #include <fw89/app.h>
+#include <fw89/archive.h>
 #include <fw89/audio.h>
 #include <fw89/bus.h>
 #include <fw89/canvas.h>

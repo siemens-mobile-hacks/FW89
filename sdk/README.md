@@ -252,6 +252,7 @@ something, the major; `sdk/README.md` lists what each version added.
 - **0.35** (YUV on the DIF, doc/spikes/S-display-path.md): `fw89_video_frame_direct`
   (`video.h`): the newest picture straight to the panel, its colours converted by the display;
   with the debug prototype switch "yuv" off it always returns -1 (use `fw89_video_frame`).
+- **0.36** (Archives) adds worker-thread listing, extraction and ZIP creation with `fw89_archive_read` and `fw89_archive_zip` (`archive.h`).
 
 ## The function table
 

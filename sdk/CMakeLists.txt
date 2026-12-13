@@ -19,6 +19,7 @@ add_custom_target(fw89_sdk_api_check DEPENDS "${stamp}")
 fw89_tls_roots(FW89_TLS_ROOTS_C)
 add_library(fw89_sdk_impl STATIC
 	src/api_table.c
+	src/archive.c
 	src/audio.c
 	src/fs.c
 	src/inflate.c
@@ -38,7 +39,7 @@ add_dependencies(fw89_sdk_impl fw89_sdk_api_check)
 target_include_directories(fw89_sdk_impl PUBLIC src PRIVATE . "${CMAKE_CURRENT_BINARY_DIR}")
 target_link_libraries(fw89_sdk_impl PUBLIC fw89_sdk PRIVATE fw89_settings fw89_safefile fw89_path
 	fw89_text fw89_bus fw89_audiod fw89_mediad fw89_platform fw89_java_core PRIVATE fw89_mbedtls
-	fw89_lodepng fw89_picture fw89_video)
+	fw89_archive fw89_lodepng fw89_picture fw89_video)
 if(FW89_TELEPHONY)
 	target_link_libraries(fw89_sdk_impl PRIVATE fw89_telephony_if)
 else()
