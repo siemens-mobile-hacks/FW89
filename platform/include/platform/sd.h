@@ -117,6 +117,11 @@ bool sd_cd_level(void);
  */
 bool sd_wait_event(int timeout_ms);
 
-/* Any buffer alignment; count >= 1. */
+/*
+ * Any buffer alignment; count >= 1. A buffer in paged memory (hal_dma_reachable()) is refused for
+ * reads (-EFAULT: it is read-only) and copied to the heap first for writes.
+ */
 int sd_read(uint32_t lba, void *buf, uint32_t count);
 int sd_write(uint32_t lba, const void *buf, uint32_t count);
+/* sd_read without log lines on retries: the pager's page fills (D89), which take no other lock. */
+int sd_read_quiet(uint32_t lba, void *buf, uint32_t count);

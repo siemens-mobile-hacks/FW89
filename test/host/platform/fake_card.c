@@ -469,6 +469,8 @@ int hal_mmci_read(unsigned int index, uint32_t arg, void *buf, unsigned int bloc
 
 int hal_mmci_write(
         unsigned int index, uint32_t arg, const void *buf, unsigned int blocks, uint32_t *r1p) {
+	if (!hal_dma_reachable(buf, blocks * HAL_MMCI_BLOCK))
+		violation("DMA from paged memory");
 	uint32_t status = 0;
 	int ret = data_cmd(true, index, arg, blocks, &status);
 
@@ -557,6 +559,16 @@ void hal_sem_post(hal_sem_t *s) {
 void *hal_dma_alloc(size_t size) {
 	return aligned_alloc(
 	        HAL_DCACHE_LINE, (size + HAL_DCACHE_LINE - 1) & ~(size_t)(HAL_DCACHE_LINE - 1));
+}
+
+/* Tests mark a buffer as paged memory (hal_dma_reachable, D89) by putting it here. */
+const void *fake_paged_start;
+size_t fake_paged_len;
+
+bool hal_dma_reachable(const void *addr, size_t len) {
+	uintptr_t p = (uintptr_t)addr, s = (uintptr_t)fake_paged_start;
+
+	return !s || p + len <= s || p >= s + fake_paged_len;
 }
 
 void hal_log(enum hal_log_level level, const char *fmt, ...) {

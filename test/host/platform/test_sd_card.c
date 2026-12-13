@@ -295,9 +295,27 @@ static void test_refusals(void) {
 	CHECK_INT(fc_count(1, false), 0);
 }
 
+static void test_paged_buffers(void) {
+	struct sd_info info;
+
+	probe_ok(&SDHC, &info);
+	fc_clear_log();
+	fake_paged_start = buf + SD_BLOCK;
+	fake_paged_len = SD_BLOCK;
+	CHECK_INT(sd_read(0, buf, 2), -EFAULT);
+	CHECK_INT(sd_read_quiet(0, buf + SD_BLOCK, 1), -EFAULT);
+	CHECK_INT(fc.n_log, 0);
+	check_write(1000, 20);
+	CHECK_INT(fc.violations, 0);
+	fake_paged_start = NULL;
+	fake_paged_len = 0;
+	CHECK_INT(sd_read_quiet(1000, buf, 1), 0);
+}
+
 int main(void) {
 	CHECK_INT(sd_init(), 0);
 	test_sd();
+	test_paged_buffers();
 	test_rsmmc();
 	test_mmc_2g();
 	test_mmc_sector();

@@ -8,6 +8,7 @@
 #include <errno.h>
 #include <stdbool.h>
 #include <stdint.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include <board.h>
@@ -288,7 +289,7 @@ void sd_release(void) {
 	hal_mutex_unlock(&lock);
 }
 
-static int transfer(bool write, uint32_t lba, uint8_t *buf, unsigned int n) {
+static int transfer(bool write, bool quiet, uint32_t lba, uint8_t *buf, unsigned int n) {
 	uint32_t addr = info.high_capacity ? lba : lba * SD_BLOCK;
 	uint32_t r[4], r1 = 0;
 	int ret = -EIO;
@@ -296,8 +297,9 @@ static int transfer(bool write, uint32_t lba, uint8_t *buf, unsigned int n) {
 	for (unsigned int attempt = 0; attempt < ATTEMPTS; attempt++) {
 		if (attempt) {
 			stats.retries++;
-			hal_log(HAL_LOG_WARN, "sd: %s %lu+%u failed (%d), retrying", write ? "write" : "read",
-			        (unsigned long)lba, n, ret);
+			if (!quiet)
+				hal_log(HAL_LOG_WARN, "sd: %s %lu+%u failed (%d), retrying",
+				        write ? "write" : "read", (unsigned long)lba, n, ret);
 		}
 		if (write)
 			ret = hal_mmci_write(n > 1 ? 25 : 24, addr, buf, n, &r1);
@@ -323,9 +325,24 @@ static int transfer(bool write, uint32_t lba, uint8_t *buf, unsigned int n) {
 	return ret;
 }
 
-static int sd_access(bool write, uint32_t lba, uint8_t *buf, uint32_t count) {
+static int sd_access(bool write, bool quiet, uint32_t lba, uint8_t *buf, uint32_t count) {
 	if (!initialized || count == 0)
 		return initialized ? 0 : -ENODEV;
+	if (count > UINT32_MAX / SD_BLOCK)
+		return -ERANGE;
+	if (!hal_dma_reachable(buf, count * SD_BLOCK)) {
+		/* Paged memory (read-only): copied before the lock, so a page fault never waits for
+		   the card while this driver holds it (hal/os.h). */
+		if (!write)
+			return -EFAULT;
+		uint8_t *copy = malloc(count * SD_BLOCK);
+		if (!copy)
+			return -ENOMEM;
+		memcpy(copy, buf, count * SD_BLOCK);
+		int ret = sd_access(true, quiet, lba, copy, count);
+		free(copy);
+		return ret;
+	}
 	hal_mutex_lock(&lock);
 	uint64_t start = hal_time_us();
 	int ret = 0;
@@ -339,7 +356,7 @@ static int sd_access(bool write, uint32_t lba, uint8_t *buf, uint32_t count) {
 		uint8_t *p = direct ? buf : bounce;
 		if (write && !direct)
 			memcpy(bounce, buf, n * SD_BLOCK);
-		ret = transfer(write, lba, p, n);
+		ret = transfer(write, quiet, lba, p, n);
 		if (ret == 0 && !write && !direct)
 			memcpy(buf, bounce, n * SD_BLOCK);
 		if (ret == 0) {
@@ -362,11 +379,15 @@ static int sd_access(bool write, uint32_t lba, uint8_t *buf, uint32_t count) {
 }
 
 int sd_read(uint32_t lba, void *buf, uint32_t count) {
-	return sd_access(false, lba, buf, count);
+	return sd_access(false, false, lba, buf, count);
+}
+
+int sd_read_quiet(uint32_t lba, void *buf, uint32_t count) {
+	return sd_access(false, true, lba, buf, count);
 }
 
 int sd_write(uint32_t lba, const void *buf, uint32_t count) {
-	return sd_access(true, lba, (uint8_t *)(uintptr_t)buf, count);
+	return sd_access(true, false, lba, (uint8_t *)(uintptr_t)buf, count);
 }
 
 void sd_get_info(struct sd_info *out) {
