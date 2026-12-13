@@ -8,6 +8,8 @@ and how worktrees are made. The rules themselves are in [../AGENTS.md](../AGENTS
 ```sh
 git clone <FW89 repository> FW89
 cd FW89
+# For a local SieGSM checkout next to FW89, set its absolute path before setup.
+git config --local submodule.third_party/siegsm.url "$PWD/../siegsm"
 scripts/worktree-setup.sh      # in a clone: git submodule update --init, and tmp/
 scripts/setup-toolchain.sh
 ```
@@ -44,6 +46,7 @@ of their own submodules (the bsp's `third_party/printf` is for its test programs
 | `third_party/nuttx` | https://github.com/apache/nuttx.git | `nuttx-13.1.1` (latest stable) | `4268617f28ad0ed7e900a081ea1b33c9347458b3` |
 | `third_party/nuttx-apps` | https://github.com/apache/nuttx-apps.git | `nuttx-13.1.1` | `3c772ea35b9245972e18999828f7b533e6fc57cc` |
 | `third_party/lvgl` | https://github.com/lvgl/lvgl.git | `v9.6.0` (latest v9) | `80ca777e37a2b176770726a02e07a6fb79ef0b39` |
+| `third_party/siegsm` | `../siegsm` (local sibling) | `main` | `f09fc58b19af5beb770813114b9cdb449a70bef7` |
 | `third_party/sieffs` | `../sieffs` ([upstream](https://github.com/siemens-mobile-hacks/sieffs)) | `main` | `ce235375769fda3c035b993863f5f64337d907ac` |
 | `third_party/bsp` | https://github.com/Azq2/pmb887x-dev.git | the commit pmb887x-emu uses | `e0a593722cf0a4e7a6e138fba308e26de0742f2a` |
 | `third_party/mbedtls` | https://github.com/Mbed-TLS/mbedtls.git | `v3.6.8` (latest 3.6 LTS) | `82e69999f91126589a28b70dd75b69fbcabe2711` |
@@ -805,9 +808,13 @@ firmware repository, initialize it from that local path. In a linked worktree,
 use the absolute path to the sibling repository.
 
 ```sh
-git -c protocol.file.allow=always -c submodule.third_party/siegsm.url="$PWD/../siegsm" \
-    submodule update --init third_party/siegsm
+git config --local submodule.third_party/siegsm.url "$PWD/../siegsm"
+scripts/worktree-setup.sh
 ```
+
+The local URL is shared by linked worktrees. For a local SieFFS checkout use
+`git config --local submodule.third_party/sieffs.url "$PWD/../sieffs"` as well.
+The setup script allows file transport for those explicit local paths only.
 
 The existing `tools/telephony` and `tools/gsmnet` commands point into SieGSM.
 Their generated inputs and logs stay in FW89's build directory. The module's

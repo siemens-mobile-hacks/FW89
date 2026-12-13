@@ -19,6 +19,17 @@ if [ "$(basename "$common_dir")" = .git ]; then
 fi
 
 git config -f .gitmodules --get-regexp '^submodule\..*\.path$' | while read -r _ path; do
+	# Local unpublished sibling repositories. Trust an explicit absolute path from
+	# this checkout's config only, never a file URL supplied by .gitmodules.
+	git_flags=()
+	case "$path" in
+		third_party/sieffs|third_party/siegsm)
+			local_url=$(git config --local --get "submodule.$path.url" || true)
+			if [[ "$local_url" == /* ]] && [ -d "$local_url" ]; then
+				git_flags=(-c protocol.file.allow=always)
+			fi
+			;;
+	esac
 	reference=""
 	if [ -n "$main" ] && [ "$main" != "$here" ] \
 		&& [ "$(git -C "$main/$path" rev-parse --show-toplevel 2>/dev/null)" = "$main/$path" ]; then
@@ -26,13 +37,13 @@ git config -f .gitmodules --get-regexp '^submodule\..*\.path$' | while read -r _
 	fi
 	if [ -n "$reference" ]; then
 		log "$path: borrowing objects from $main/$path"
-		git submodule update --init --reference "$reference" -- "$path"
+		git "${git_flags[@]}" submodule update --init --reference "$reference" -- "$path"
 	elif [ "$main" = "$here" ]; then
 		log "$path: main tree"
-		git submodule update --init -- "$path"
+		git "${git_flags[@]}" submodule update --init -- "$path"
 	else
 		log "$path: no checkout in the main tree to borrow from, fetching"
-		git submodule update --init -- "$path"
+		git "${git_flags[@]}" submodule update --init -- "$path"
 	fi
 done
 
