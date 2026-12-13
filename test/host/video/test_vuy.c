@@ -83,9 +83,9 @@ static void test_packing(int sw, int sh, int cy, int dw, int dh, int turns) {
 
 /* The unturned conversion is the reference. Check the turn independently of
  * both packers' traversal order, including padding after each destination row. */
-static void test_native_turn(int w, int h, bool full, bool bottom_up, int pad, int rgb_offset) {
-	int ys = w + 7, cs = w / 2 + 5, stride = h + pad;
-	size_t ny = (size_t)ys * h, nc = (size_t)cs * (h / 2), n = (size_t)stride * w;
+static void test_turn(int w, int h, bool full, bool bottom_up, int pad, int rgb_offset, int zoom) {
+	int ys = w + 7, cs = w / 2 + 5, stride = zoom * h + pad;
+	size_t ny = (size_t)ys * h, nc = (size_t)cs * (h / 2), n = (size_t)stride * w * zoom;
 	uint8_t *data = malloc(ny + 2 * nc);
 	uint16_t *plain = malloc((size_t)w * h * sizeof(*plain));
 	uint16_t *rgb = malloc((n + rgb_offset) * sizeof(*rgb));
@@ -106,21 +106,21 @@ static void test_native_turn(int w, int h, bool full, bool bottom_up, int pad, i
 	struct vscale_map m = {0};
 	CHECK(vscale_map(&m, &s, w, h, 0), "plain map");
 	vscale_run(&m, &s, plain, w);
-	CHECK(vscale_map(&m, &s, h, w, 1), "turned map");
+	CHECK(vscale_map(&m, &s, zoom * h, zoom * w, 1), "turned map");
 	vscale_run(&m, &s, rgb + rgb_offset, stride);
 	if (!full)
 		vscale_run_vuy(&m, &s, vuy, stride);
 	if (rgb_offset)
 		CHECK(rgb[0] == 0xA5A5, "RGB prefix");
-	for (int y = 0; y < w; y++) {
-		int sx = w - 1 - y;
+	for (int y = 0; y < zoom * w; y++) {
+		int sx = w - 1 - y / zoom;
 		for (int x = 0; x < stride; x++) {
-			int i = y * stride + x;
-			uint16_t ref = x < h ? plain[x * w + sx] : 0xA5A5;
+			int i = y * stride + x, sy = x / zoom;
+			uint16_t ref = sy < h ? plain[sy * w + sx] : 0xA5A5;
 			CHECK(rgb[rgb_offset + i] == ref, "RGB at %d,%d", x, y);
 			if (!full) {
-				int c = (x / 2) * s.c_stride + sx / 2;
-				uint32_t word = x < h ? (uint32_t)s.y[x * s.y_stride + sx] << 16 |
+				int c = (sy / 2) * s.c_stride + sx / 2;
+				uint32_t word = sy < h ? (uint32_t)s.y[sy * s.y_stride + sx] << 16 |
 				                                (uint32_t)s.u[c] << 8 | s.v[c]
 				                      : 0xA5A5A5A5u;
 				CHECK(vuy[i] == word, "VUY at %d,%d", x, y);
@@ -173,12 +173,17 @@ int main(void) {
 	test_packing(240, 180, 1, 240, 320, 1); /* full screen, turned */
 	test_packing(176, 144, 0, 132, 108, 1); /* 4:2:2 */
 	test_packing(175, 143, 1, 131, 107, 0); /* odd sizes */
-	test_native_turn(320, 240, false, false, 0, 0);
-	test_native_turn(38, 18, false, true, 4, 0); /* partial final strip */
-	test_native_turn(2, 2, true, false, 2, 0);
-	test_native_turn(64, 34, true, true, 4, 0);
-	test_native_turn(42, 20, false, false, 1, 0); /* odd RGB stride */
-	test_native_turn(40, 18, false, false, 2, 1); /* halfword-aligned RGB */
+	test_turn(320, 240, false, false, 0, 0, 1);
+	test_turn(38, 18, false, true, 4, 0, 1); /* partial final strip */
+	test_turn(2, 2, true, false, 2, 0, 1);
+	test_turn(64, 34, true, true, 4, 0, 1);
+	test_turn(42, 20, false, false, 1, 0, 1); /* odd RGB stride */
+	test_turn(40, 18, false, false, 2, 1, 1); /* halfword-aligned RGB */
+	test_turn(160, 90, false, false, 0, 0, 2);
+	test_turn(160, 120, true, true, 2, 0, 2);
+	test_turn(38, 18, false, true, 3, 0, 2);
+	test_turn(40, 18, false, false, 0, 1, 2);
+	test_packing(88, 66, 0, 176, 132, 0);
 	test_matrix();
 	printf("%s video.vuy\n", failures ? "FAIL" : "PASS");
 	return failures ? 1 : 0;
