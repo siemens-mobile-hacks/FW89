@@ -2468,6 +2468,14 @@ an EGPRS TBF needs the full 1024-entry sequence space. Size the block store per 
 (GPRS's 128 entries for a GPRS TBF, EGPRS's only for an EGPRS one, about 115 KB while it lasts),
 and change `rlcmac_size.c`'s limit with it, so a GPRS-only phone keeps the 14 KB store.
 
+*Video memory task, 2026-12-12* (the RAM-booted EL71 refused every video after the archive SDK
+made the image 281 KB larger; [video.md](video.md) "Refused again in the RAM boot"): the margin
+stays 1.5 MB, but it is checked as pictures check theirs (D76): free in blocks of any size while
+the estimate is held, not test-allocated in 64 KB pieces. The test allocation leaves out what the
+open already holds of the estimate's rest (the engine's stack, file windows and queues,
+libavformat's read buffer: 237,568 bytes), which it had counted twice. With the display-path
+prototype "yuv" on, the views are counted at 4 bytes a pixel.
+
 ## D78. Java drawing and PNG decoding are native, the Java loops their reference
 
 *Java speed task, 2026-12-11*, after the owner's S75 scored 999 on JBenchmark with FW89 and 2500

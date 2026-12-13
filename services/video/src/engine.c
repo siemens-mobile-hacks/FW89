@@ -41,9 +41,11 @@
 
 #include <platform/cpu.h>
 #include <platform/gfxstats.h>
+#define VUY_PROTO() GFX_PROTO(GFX_P_YUV)
 #else
 #define GFX_NOW()                  0u
 #define GFX_ADD(stage, t0, pixels) ((void)(t0))
+#define VUY_PROTO()                false
 #endif
 #include "scale.h"
 
@@ -1444,11 +1446,27 @@ static int64_t io_seek(void *o, int64_t off, int whence) {
 	return off;
 }
 
-/* Whether the estimate fits with RESERVE left over: everything held at once, the pictures in the
-   pieces FFmpeg allocates them in (a block per plane and per table), the rest in 64 KiB pieces.
-   One block would fail where the heap could hold the pieces (NuttX's largest chunk is 4 MiB,
-   which also bounds a plane). */
-static bool room_for(const struct vmem *m) {
+/* What the open holds of VMEM_REST when it checks the estimate: the engine's stack (the open
+   runs on its thread), the file windows, libavformat's read buffer, the queues. */
+#define HELD_AT_CHECK (STACK + IO_WINDOWS * IO_BUF + IO_BUF + 2 * Q_MAX_PKTS * sizeof(AVPacket *))
+_Static_assert(HELD_AT_CHECK <= VMEM_REST, "the estimate's rest covers what the open holds");
+
+#if FW89_VIDEO_CPU
+static size_t heap_free(void) {
+	return (size_t)mallinfo().fordblks;
+}
+#else
+static size_t heap_free(void) {
+	return SIZE_MAX;
+}
+#endif
+
+/* Whether the estimate fits with RESERVE left over: everything not yet allocated held at once,
+   the pictures in the pieces FFmpeg allocates them in (a block per plane and per table), the
+   rest in 64 KiB pieces. One block would fail where the heap could hold the pieces (NuttX's
+   largest chunk is 4 MiB, which also bounds a plane). RESERVE, for the rest of the phone, need
+   only be free, in pieces of any size (as for pictures, D76). */
+static bool room_for(const struct vmem *m, size_t held) {
 	const size_t PIECE = 64 * 1024;
 	size_t in_pieces = 0, n = 0;
 
@@ -1456,7 +1474,8 @@ static bool room_for(const struct vmem *m) {
 		in_pieces += m->piece[i].size * m->piece[i].n;
 		n += m->piece[i].n;
 	}
-	size_t rest = m->total + RESERVE - (in_pieces < m->total ? in_pieces : m->total);
+	size_t need = m->total > held ? m->total - held : 0;
+	size_t rest = need > in_pieces ? need - in_pieces : 0;
 	size_t tail = (rest + PIECE - 1) / PIECE;
 	void **p = calloc(n + tail, sizeof(*p));
 	bool ok = p != NULL;
@@ -1467,6 +1486,7 @@ static bool room_for(const struct vmem *m) {
 			ok = (p[k++] = malloc(m->piece[i].size)) != NULL;
 	for (size_t i = 0; ok && i < tail; i++)
 		ok = (p[k++] = malloc(PIECE)) != NULL;
+	ok = ok && heap_free() >= RESERVE;
 	for (size_t i = 0; p && i < k; i++)
 		free(p[i]);
 	free(p);
@@ -1655,7 +1675,8 @@ static int open_streams(struct video *v, const char *path) {
 	        .fps_x100 = v->info.fps_x100,
 	        .sound = v->info.sound,
 	        .screen_w = v->cfg.screen_w,
-	        .screen_h = v->cfg.screen_h};
+	        .screen_h = v->cfg.screen_h,
+	        .vuy = VUY_PROTO()};
 	struct vmem m;
 	vmem_estimate(&es, FEED_CAP, &m);
 	v->vq_max = m.vq_max;
@@ -1664,7 +1685,7 @@ static int open_streams(struct video *v, const char *path) {
 	v->info.est_decoder = (uint32_t)m.decoder;
 	v->info.est_buffers = (uint32_t)m.buffers;
 	r = 0;
-	if (found == -EFBIG || !room_for(&m)) {
+	if (found == -EFBIG || !room_for(&m, HELD_AT_CHECK)) {
 		r = -EFBIG;
 #if FW89_VIDEO_CPU
 		struct mallinfo mi = mallinfo();

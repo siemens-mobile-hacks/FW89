@@ -105,9 +105,9 @@ stereo or mono to more channels, then the file's default track.
   AudioSpecificConfig (SBR and PS as object types 5 and 29 or as the backward-compatible
   extension); an implicitly signalled HE-AAC shows as LC.
 - **Memory:** before opening the decoder, the engine estimates what it will need from the
-  stream (below, "Memory"), allocates that and 1.5 MB more, in the pieces they will be
-  allocated in, then frees it all; if that fails: *Video too large*. Pictures over
-  2048 x 2048 are refused outright.
+  stream (below, "Memory"), allocates what of that it doesn't hold yet, in the pieces it will
+  be allocated in, checks that 1.5 MB more is still free, then frees it all; if that fails:
+  *Video too large*. Pictures over 2048 x 2048 are refused outright.
 - **Seeking** goes to the key frame at or before the time; the sound restarts as a new feed
   from there.
 
@@ -115,8 +115,10 @@ stereo or mono to more channels, then the file's default track.
 
 The estimate (`services/video/src/memest.c`, D77's amendment of 2026-12-11) is what FFmpeg's
 decoder will hold for this stream, read from FFmpeg 9.1's code, plus the engine's buffers; the
-open test-allocates it with **1.5 MB more for the rest of the phone** (`RESERVE`), a block per
-picture plane and per picture table and the rest in 64 KB pieces.
+open test-allocates it, a block per picture plane and per picture table and the rest in 64 KB
+pieces, less the 232 KB it already holds (the engine's stack, file windows and queues, and
+libavformat's read buffer, all counted in the rest), and with that held wants **1.5 MB more free
+for the rest of the phone** (`RESERVE`), in blocks of any size, as pictures do (D76).
 
 - **A picture** is FFmpeg's frame pool's planes (`get_buffer.c`: 16-pixel width, 32-line
   height, 2 lines more for H.264, VP6 and reduced sizes, 23 bytes per plane) and the codec's
@@ -148,8 +150,8 @@ picture plane and per picture table and the rest in 64 KB pieces.
 - **The read-ahead** follows the stream: video packets for 3 s at its bit rate (384 KB to
   1.5 MB; 1.5 MB when the bit rate is unknown), sound for 4 s (64 KB to 256 KB); a queued
   packet counts 256 bytes more than its data (AVPacket, buffer reference, padding). audiod's
-  feed (128 KB), the views (the screen's size, twice, in RGB565) and 256 KB for the rest come
-  on top.
+  feed (128 KB), the views (the screen's size, twice, in RGB565, or in 4-byte VUY words while
+  the display-path prototype "yuv" is on) and 384 KB for the rest come on top.
 
 **Measured** (`ctest video.memory`, test/host/video/test_memory.py): the decoder's real peak
 heap, every block the decoder allocated counted with ASan's allocator hooks and 32 bytes of
@@ -272,6 +274,30 @@ box, 118,088 bytes) is allocated after the first open, in the middle of the heap
 next. The largest block after another video is still 0.6 MB under the first open's: the player's
 picture and the attach's small blocks lie among the video's freed ones. The Osmocom stack's VTY
 commands hold 702,688 bytes of the idle heap (10,279 talloc blocks, made at its start).
+
+**Refused again in the RAM boot** (2026-12-12; the owner's EL71, FW89 225f66e4: "video: too
+large" for every clip, 4 and 7 pictures, 1-2 MB decoders). Measured in the emulator's EL71 RAM
+boot (debug, `boot.sh`; the same clips and order on each build; bytes):
+
+| | 5bc523a2 | 866ad5b1 (YUV prototype) | 609ccdb4 (libarchive, SDK 0.36) |
+|---|---:|---:|---:|
+| image and .bss end | 0xA88760A8 | 0xA8879E98 | 0xA88BE898 |
+| idle (`fw89 heap`): free | 5,738,184 | 5,722,328 | 5,441,240 |
+| first open, at the check: free | 5,490,672 | 5,474,776 | 5,193,712 |
+| the owner's 320 x 240 H.264 size (7 pictures, decoder 2,074,365, buffers 1,290,240) after other clips | opens | opens | refused: 5,012,280 free, 3,744,096 largest |
+
+The heap lost exactly what the image grew, 296,944 bytes (16 KB the YUV prototype, 281 KB
+libarchive, zlib, Zstandard, bzip2 and Documents); idle use, the estimate and the margin were
+the same on all three, and libarchive's worker is made only when an archive is opened. Clips
+that had a few hundred KB to spare no longer fit. The check counted twice what the open
+already holds (the rest's 128 KB of file windows since 8d97736e, the stack, the read buffer and
+the queues: 237,568 bytes), and wanted the margin in 64 KB pieces, which a heap cut by earlier
+videos lacks though it has the memory. With both corrected, the same run opens every clip of
+the owner's sizes (320 x 240 H.264 with 4 references, MPEG-4 at 176 x 144, 480 x 272 and
+640 x 480) after the others; a 480 x 272 H.264 with 3 references (decoder 2.9 MB) is refused
+as on 5bc523a2. In the owner's own lines the 320 x 240 H.264 and the 640 x 480 MPEG-4 now have
+about 40 KB to spare; the HEVC MP4 (above) is still refused after another video, and the 3GP's
+line had only 2.8 MB free, 2.6 MB less than idle, held by something outside the video engine.
 
 ## Speed
 

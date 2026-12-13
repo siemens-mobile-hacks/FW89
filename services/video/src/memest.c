@@ -19,10 +19,7 @@
 #define AQ_SECONDS   4
 #define AQ_FLOOR     (64 * 1024)
 #define AQ_CAP       (256 * 1024)
-#define REST                                                                      \
-	(384 * 1024)      /* libavformat's packets in flight, the scaler, the sound's \
-	                     pending unit, the engine's own (its 128 KB of file windows) */
-#define H264_WORST 10 /* pictures without a usable SPS (the earlier estimate) */
+#define H264_WORST   10 /* pictures without a usable SPS (the earlier estimate) */
 /* The decoders' own memory beyond their pictures, from their allocations (measured on the
    64-bit host, test/host/video/test_memory.py, which only makes them larger):
    H.264: the H264Context (284 KB), the slice context (53 KB), two SPSs (36 KB each) and two
@@ -692,6 +689,7 @@ void vmem_estimate(const struct vmem_stream *in, size_t feed_cap, struct vmem *m
 	m->aq_max = !in->sound      ? AQ_FLOOR
 	            : in->audio_bps ? clamp((uint64_t)in->audio_bps / 8 * AQ_SECONDS, AQ_FLOOR, AQ_CAP)
 	                            : AQ_CAP;
-	m->buffers = m->vq_max + m->aq_max + feed_cap + (size_t)in->screen_w * in->screen_h * 4 + REST;
+	size_t views = (size_t)in->screen_w * in->screen_h * 2 * (in->vuy ? 4 : 2);
+	m->buffers = m->vq_max + m->aq_max + feed_cap + views + VMEM_REST;
 	m->total = m->decoder + m->buffers;
 }

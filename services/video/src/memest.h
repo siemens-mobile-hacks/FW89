@@ -55,6 +55,7 @@ struct vmem_stream {
 	uint32_t fps_x100;             /* 0 when unknown */
 	bool sound;                    /* sound packets are queued */
 	int screen_w, screen_h;
+	bool vuy; /* the engine's two views hold VUY words (4 bytes a pixel), not RGB565 */
 };
 
 struct vmem_piece {
@@ -80,6 +81,10 @@ struct vmem {
 /* The bytes a queued packet costs beyond its data: AVPacket, its buffer's reference and
    header, FFmpeg's padding, and the heap's own headers. */
 #define VMEM_PKT_COST 256
+
+/* Part of the buffers: libavformat's read buffer and packets in flight, the scaler, the sound's
+   pending unit, the engine's own (its stack, its 128 KB of file windows, its queues). */
+#define VMEM_REST (384 * 1024)
 
 void vmem_estimate(const struct vmem_stream *in, size_t feed_cap, struct vmem *out);
 
