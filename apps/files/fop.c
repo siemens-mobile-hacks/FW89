@@ -260,6 +260,7 @@ static int copy_file(fop *op, const char *from, const char *to, const struct sta
 		return err;
 	}
 	op->created = true;
+	uint64_t copied = 0;
 	int err = 0;
 	for (;;) {
 		if (atomic_load(&op->cancel)) {
@@ -271,8 +272,13 @@ static int copy_file(fop *op, const char *from, const char *to, const struct sta
 			err = -errno;
 			break;
 		}
-		if (r == 0)
+		if (r == 0) {
+			/* A cross-volume move removes the source after a successful copy.
+			   Never treat an early EOF or a changed length as success. */
+			if (S_ISREG(st->st_mode) && copied != (uint64_t)st->st_size)
+				err = -EIO;
 			break;
+		}
 		for (ssize_t o = 0; o < r;) {
 			ssize_t w = write(out, op->buf + o, (size_t)(r - o));
 			if (w < 0) {
@@ -287,6 +293,7 @@ static int copy_file(fop *op, const char *from, const char *to, const struct sta
 		}
 		if (err)
 			break;
+		copied += (uint64_t)r;
 		pthread_mutex_lock(&op->lock);
 		op->p.done += (uint64_t)r;
 		pthread_mutex_unlock(&op->lock);
