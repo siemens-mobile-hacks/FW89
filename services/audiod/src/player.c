@@ -1234,13 +1234,23 @@ int player_cancel_next(struct player *p, uint32_t track) {
 	return 0;
 }
 
-static int open_next(struct player *p, const char *path) {
+/* A queued preload may arrive after a stop, a handoff to video or the end
+ * of the song. Only unconditional opens may then start a new track. */
+static bool stale_preload(struct player *p, uint32_t after) {
+	return after && (after != p->pi.id || p->at_end || !p->cur || p->cur->feed);
+}
+
+static int open_next(struct player *p, const char *path, uint32_t after) {
 	struct track *old, *t;
 	uint32_t pos;
 	unsigned int slot;
 	int err;
 
 	pthread_mutex_lock(&p->mu);
+	if (stale_preload(p, after)) {
+		pthread_mutex_unlock(&p->mu);
+		return -ECANCELED;
+	}
 	if (!p->midi && (!p->cur || p->at_end || p->cur->feed)) {
 		pthread_mutex_unlock(&p->mu);
 		return open_current(p, path, NULL, 0, true);
@@ -1251,6 +1261,10 @@ static int open_next(struct player *p, const char *path) {
 		return -ENOTSUP;
 	}
 	wait_not_busy(p);
+	if (stale_preload(p, after)) {
+		pthread_mutex_unlock(&p->mu);
+		return -ECANCELED;
+	}
 	if (p->previous && p->previous->id != p->pi.id) {
 		old = p->previous;
 		p->previous = NULL;
@@ -1285,6 +1299,12 @@ static int open_next(struct player *p, const char *path) {
 		pthread_mutex_unlock(&p->mu);
 		return err;
 	}
+	if (stale_preload(p, after)) {
+		pthread_mutex_unlock(&p->mu);
+		track_close(p, t);
+		track_release(p, t);
+		return -ECANCELED;
+	}
 	p->next = t;
 	if (p->dec_done && p->cur) {
 		/* The current track was already decoded to its end: follow it with this one. */
@@ -1298,10 +1318,10 @@ static int open_next(struct player *p, const char *path) {
 }
 
 int player_open(
-        struct player *p, unsigned int slot, const char *path, uint32_t start_ms, bool play) {
+        struct player *p, unsigned int slot, const char *path, uint32_t arg, bool play) {
 	if (!path || !*path || slot > 1)
 		return -EINVAL;
-	return slot == 0 ? open_current(p, path, NULL, start_ms, play) : open_next(p, path);
+	return slot == 0 ? open_current(p, path, NULL, arg, play) : open_next(p, path, arg);
 }
 
 int player_open_feed(struct player *p, struct audiod_feed *feed, uint32_t start_ms, bool play) {

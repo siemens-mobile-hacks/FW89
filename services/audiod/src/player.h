@@ -71,10 +71,10 @@ struct player;
 int player_create(const struct player_config *cfg, struct player **out);
 void player_destroy(struct player *p);
 
-/* slot 0: replaces the current track and starts at start_ms (playing if play, else paused).
- * slot 1: the next track, which follows the current one without a gap when it ends. */
+/* slot 0: replaces the current track and starts at arg ms (playing if play, else paused).
+ * slot 1: preload the next track only if the current track matches arg (0 for any). */
 int player_open(
-        struct player *p, unsigned int slot, const char *path, uint32_t start_ms, bool play);
+        struct player *p, unsigned int slot, const char *path, uint32_t arg, bool play);
 /* A feed (audiod/feed.h) as the current track; its stream starts at start_ms, which the
  * position counts from. The track holds a reference. */
 struct audiod_feed;

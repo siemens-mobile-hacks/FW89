@@ -141,9 +141,13 @@ static int handle(struct service *s, const struct bus_msg *req, struct audiod_st
 				return -EINVAL;
 			if (slot == 0)
 				save_position(s, false);
-			err = player_open(s->pl, slot, s->path[slot], m->u.open.start_ms, m->u.open.play);
-			if (!err && slot == 0)
+			uint32_t arg = slot ? m->u.open.after_track : m->u.open.start_ms;
+			err = player_open(s->pl, slot, s->path[slot], arg, m->u.open.play);
+			if (!err && slot == 0) {
 				save_position(s, true);
+				player_status(s->pl, reply);
+				*with_status = true;
+			}
 			return err;
 		}
 		case AUDIOD_REQ_CANCEL_NEXT:

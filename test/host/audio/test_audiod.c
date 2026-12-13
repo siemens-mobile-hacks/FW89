@@ -624,6 +624,12 @@ static void test_player_basic(void) {
 		before = ev.n;
 		CHECK_INT(player_open_feed(p, live, 0, true), 0);
 		WAIT_UNTIL(!audiod_feed_queued(live));
+		/* A delayed queue preload must not take the feed away from the video. */
+		player_status(p, &st);
+		uint32_t feed_track = st.track;
+		CHECK_INT(player_open(p, 1, wpath("a44.wav"), feed_track + 1, false), -ECANCELED);
+		player_status(p, &st);
+		CHECK(st.track == feed_track && !st.has_next);
 		audiod_feed_abort(live);
 		WAIT_UNTIL((e = find_event(&ev, AUDIOD_EVT_ERROR, before)) >= 0);
 		CHECK(e >= 0 && ev.m[e].u.error.where == AUDIOD_AT_DECODE &&
@@ -791,6 +797,11 @@ static void test_player_gapless(void) {
 	CHECK(t > e && ev.m[t].u.track.track == 2 && ev.m[t].u.track.gapless == 1);
 	e = find_event(&ev, AUDIOD_EVT_END, (unsigned int)e + 1);
 	CHECK(e >= 0 && ev.m[e].u.end.track == 2 && !ev.m[e].u.end.next_started);
+
+	/* A late preload for the song that just ended must not restart playback. */
+	CHECK_INT(player_open(p, 1, wpath("a44.wav"), 2, false), -ECANCELED);
+	player_status(p, &st);
+	CHECK(st.track == 2 && st.state == AUDIOD_STOPPED && !st.has_next);
 
 	/* 22.05 kHz mono follows at 44.1 kHz (resampled, so not bit-exact), then 48 kHz: the
 	 * output restarts at the new rate. */
@@ -1053,14 +1064,21 @@ static void test_service(void) {
 	CHECK(st.volume == AUDIOD_VOLUME_MAX * 6 / 10 && st.eq == AUDIOD_EQ_FLAT);
 
 	/* A path longer than one message, in parts. */
-	CHECK_INT(audiod_client_open(ui, longpath, 0, 0, 1, 5000), 0);
+	struct audiod_open open = {.play = 1};
+	struct audiod_status opened = {0};
+	CHECK_INT(audiod_client_open_slot(ui, longpath, &open, &opened, 5000), 0);
 	WAIT_UNTIL((st = status(ui), st.state == AUDIOD_PLAYING && fo.running));
 	CHECK(st.state == AUDIOD_PLAYING && st.sample_rate == 48000 && st.out_rate == 48000);
 	CHECK(fo.running && fo.output == AUDIOD_OUT_HEADSET);
 	CHECK_INT(audiod_client_open(ui, "/nonexistent/x.mp3", 1, 0, 0, 5000), -ENOENT);
 
 	/* A delayed cancellation for a previous track cannot drop a new successor. */
-	CHECK_INT(audiod_client_open(ui, longpath, 1, 0, 0, 5000), 0);
+	CHECK(opened.track && opened.track == st.track);
+	open = (struct audiod_open){.slot = 1, .after_track = opened.track + 1};
+	CHECK_INT(audiod_client_open_slot(ui, longpath, &open, NULL, 5000), -ECANCELED);
+	CHECK(!status(ui).has_next);
+	open.after_track = opened.track;
+	CHECK_INT(audiod_client_open_slot(ui, longpath, &open, NULL, 5000), 0);
 	CHECK(status(ui).has_next);
 	m = (struct audiod_msg){.u.value = st.track + 1};
 	CHECK_INT(call(ui, AUDIOD_REQ_CANCEL_NEXT, &m, sizeof(m.u.value), NULL), 0);
