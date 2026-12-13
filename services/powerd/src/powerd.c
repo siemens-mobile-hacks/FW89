@@ -553,6 +553,10 @@ static void wind_down(const char *reason, bool restart) {
 
 void powerd_shutdown(const char *reason) {
 	wind_down(reason, false);
+#ifdef FW89_DEBUG
+	if (strcmp(reason, "request") == 0)
+		power_off_with_console_drain();
+#endif
 	power_off();
 }
 

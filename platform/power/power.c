@@ -22,6 +22,7 @@
 
 #define CALIBRATION_BLOCK 67u
 #define RESTART_DRAIN_MS  500u
+#define OFF_DRAIN_MS      30u
 
 static struct power_calibration cal;
 static struct power_temperature_cal temp_cal;
@@ -154,8 +155,12 @@ int power_battery_read(struct power_battery *bat) {
 	return 0;
 }
 
-void power_off(void) {
+static _Noreturn void switch_off(bool drain) {
 	hal_log(HAL_LOG_INFO, "power: off");
+	/* The final watchdog loop masks IRQs. A full 256-byte TX queue needs 23 ms at
+	   115200 baud. Never wait for the console on a low battery or a fault. */
+	if (drain)
+		platform_console_drain(OFF_DRAIN_MS);
 	dsp_pcm_shutdown();
 	dsp_power_down();
 	int ret = hal_pmic_switch_off_supplies();
@@ -170,6 +175,14 @@ void power_off(void) {
 	if (ret < 0)
 		hal_log(HAL_LOG_ERR, "power: PMIC switch-off request failed (%d)", ret);
 	hal_pmic_wdt_force_off(ret == 0);
+}
+
+void power_off(void) {
+	switch_off(false);
+}
+
+void power_off_with_console_drain(void) {
+	switch_off(true);
 }
 
 /* The stock's restart sends the DSP nothing; the reset stops it (doc/hw/watchdog.md fact 27). */
