@@ -58,7 +58,7 @@
 #define JAVA_MIDP_MAIN        "fw89.midp.Midp" /* their entry point */
 #define JAVA_HEAP_BYTES       (1024u * 1024u) /* the Java heap of a CLDC program */
 #define JAVA_MIDP_HEAP_BYTES  (6u * 1024u * 1024u) /* of a MIDlet suite: images are int[] */
-#define JAVA_MIDP_HEAP_MIN_BYTES (3u * 1024u * 1024u) /* the least a suite is started with */
+#define JAVA_MIDP_HEAP_MIN_BYTES (2u * 1024u * 1024u) /* fallback only after 6 through 3 fail */
 #define JAVA_HEAP_RESERVE_BYTES  (1536u * 1024u) /* left free besides the heap: VM, services */
 #define JAVA_OUTPUT_BYTES     4096 /* the output buffer: the newest lines are kept */
 #define JAVA_MIDLET_STOP_MS   1000 /* how long a MIDlet gets to end before the VM stops */

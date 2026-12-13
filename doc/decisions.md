@@ -1817,6 +1817,10 @@ littlefs:*
 
 ## D68. /data is sieffs only; RAM boot overlays the phone's own FFS
 
+**Owner amendment, 2026-12-13.** For fragmented memory after video, try a 2 MiB MIDlet
+heap only if all capacities from 6 through 3 MiB fail. Keep the 1.5 MiB native reserve.
+This changes the launch minimum only. See [Java heap sizing](java.md#midlet-heap-after-video-playback).
+
 *2026-12-10, settling D67's open question (whether `/data` takes sieffs by default):*
 
 - **Every flash image mounts sieffs on `/data`:** one volume, `FFS_0`, over the whole data

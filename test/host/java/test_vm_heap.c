@@ -34,25 +34,29 @@ int main(void) {
 	CHECK_INT(java_heap_capacity(STACK, probe), 3 * MIB);
 
 	/* The reserve can be scattered. Its largest hole must still fit the bitmap. */
-	large = 3 * MIB + JAVA_HEAP_EXTRA;
-	second = MIB / 8;
+	large = 2 * MIB + JAVA_HEAP_EXTRA;
+	second = MIB / 16;
 	CHECK_INT(java_heap_capacity(STACK, probe), 0);
 	second = MIB / 4;
-	CHECK_INT(java_heap_capacity(STACK, probe), 3 * MIB);
+	CHECK_INT(java_heap_capacity(STACK, probe), 2 * MIB);
 
 	/* The minimum receives the same reserve check as larger capacities.
 	   The thread stack is charged to the reserve exactly once. */
-	total = 3 * MIB + JAVA_HEAP_RESERVE_BYTES - STACK;
+	total = 2 * MIB + JAVA_HEAP_RESERVE_BYTES - STACK;
 	CHECK_INT(java_heap_capacity(0, probe), 0);
-	CHECK_INT(java_heap_capacity(STACK, probe), 3 * MIB);
+	CHECK_INT(java_heap_capacity(STACK, probe), 2 * MIB);
 	total--;
 	CHECK_INT(java_heap_capacity(STACK, probe), 0);
 
-	/* A hidden decoder leaves enough memory in total but no usable chunk.
-	   After closing it the next run can use the recovered space. */
-	total = 6 * MIB;
-	large = 3 * MIB;
+	/* EL71 RAM boot after Back from the FLV: the free bytes are fragmented. */
+	total = 5403008;
+	large = 2370096;
+	CHECK_INT(java_heap_capacity(STACK, probe), 2 * MIB);
+	large = 2 * MIB;
 	CHECK_INT(java_heap_capacity(STACK, probe), 0);
+	total = 6 * MIB;
+	large = 3 * MIB + JAVA_HEAP_EXTRA;
+	CHECK_INT(java_heap_capacity(STACK, probe), 3 * MIB);
 	large = 5 * MIB;
 	CHECK_INT(java_heap_capacity(STACK, probe), 4 * MIB);
 	return check_result("VM heap");

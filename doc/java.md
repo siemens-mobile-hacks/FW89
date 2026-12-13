@@ -182,7 +182,8 @@ keys.
 - **Speed:** the VM's dynamic compiler turns often-run methods into ARM code in the Java heap
   (`/data/java/nojit` turns it off); drawing and PNG decoding are native ("Speed" below).
   `HelloCLDC`'s 200 000 iterations took about 440 ms interpreted.
-- **Sizes:** the Java heap is 1 MiB for a CLDC program and 3–6 MiB for a MIDlet suite. The VM's
+- **Sizes:** the Java heap is 1 MiB for a CLDC program and normally 3–6 MiB for a MIDlet suite,
+  with a 2 MiB fallback. The VM's
   thread has a 320 KiB native stack; the VM makes the EL71 debug image about 0.9 MB larger.
 
 ### MIDlet heap after video playback
@@ -192,7 +193,9 @@ total but split the largest hole. Use `fw89 free` for an estimate before launch.
 The debug log reports the chosen capacity after the VM starts.
 
 The final check runs on the VM thread, after its 320 KiB native stack and the
-MIDlet frame have been allocated. Try whole MiB from 6 down through 3. For
+MIDlet frame have been allocated. Try whole MiB from 6 down through 3. Only if
+none fits, try 2 MiB under the same reserve rules. Larger games can exhaust this
+smaller heap. For
 each candidate, probe one block with an additional 16 KiB for phoneME's 8 KiB
 marking stack, alignment and startup overhead. While holding it, check that a
 separate block can fit the mark bitmap and slice table (allow 1/16 of capacity).
@@ -200,7 +203,7 @@ The 1.5 MiB native reserve (D68) includes the thread stack and those allocations
 The two chunks follow phoneME's `ObjectHeap::adjust_heap_size` and PCSL's
 `pcsl_mem_allocate_chunk` in `pcsl/memory/heap/pcsl_chunkheap.c`.
 
-If even 3 MiB fails, javad reports the free bytes and largest hole, returns
+If even 2 MiB fails, javad reports the free bytes and largest hole, returns
 `-ENOMEM` and tells the user to close other apps. The next launch probes again.
 The probe is an estimate. A concurrent allocation can still change the layout
 before PCSL allocates the real chunks.
