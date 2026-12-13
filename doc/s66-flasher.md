@@ -1,0 +1,95 @@
+# S66 with Siemens web-tools Flasher
+
+This kit is experimental. It was designed for the 32 MiB S66 with BC65 0200
+and hardware ID 333. Testing is in the emulator. The ability to bypass the
+cable loader on an actual handset, write its protected sectors and recover
+from an interrupted write remains unverified. Keep the original backup on a
+second device. Do not use another handset's backup.
+
+## Make the buffers
+
+Use Python 3.10 or later in the extracted kit. Compare two complete stock reads
+from the same phone. If they differ, resolve the differences first. Set
+`stock` to that verified original. Keep the output directory private because
+the undo files contain part of the original firmware.
+
+```sh
+stock=/path/to/original-32MiB.bin
+cmp "$stock" /path/to/second-read.bin
+python3 flasher.py --base "$stock" --image fw89-s66.img --out private
+cat private/README.txt
+(cd private && sha256sum -c SHA256SUMS)
+```
+
+For an emulator trial, the following command assembles a full copy. It
+does not use the phone. Select S66 and load the resulting copy in the emulator.
+
+```sh
+python3 full.py --board s66 --base "$stock" --image fw89-s66.img --out s66-emu.bin
+```
+
+**Never write the .img or emulator .bin as a single buffer.** Both contain
+ranges between the firmware pieces that must be skipped. The .img has
+padding where the phone keeps user data, calibration and partition tables.
+
+## Flasher fields
+
+Only use files from `private/install`. The filenames encode the raw device
+offsets for **Open File**. Verify all three fields after opening each file.
+The generated README gives exact hexadecimal sizes for this build. The final
+body sector includes any remaining original bytes from the backup.
+
+| Order | File | From Address | Size | Use From Offset |
+|---|---|---|---|---|
+| 1 | 1-body_From_0084.bin | 0x00840000 | Entire file as listed in README | 0x00000000 |
+| 2 | 2-startup_From_0008.bin | 0x00080000 | 0x00020000 | 0x00000000 |
+
+Do not add A0000000 to the address. Do not include the gap between the two
+files. The **last accessed** label is informational. **Size** controls the
+write length. Keep power stable. Read back and compare the first range before
+writing startup. Do not boot between writes. If a write is refused or a
+comparison fails, stop and keep the original backup. Do not attempt to
+unlock the bootcore. Save a complete readback before first boot and check it.
+
+```sh
+python3 flasher.py --base "$stock" --image fw89-s66.img --verify before-first-boot.bin
+```
+
+## What happens on startup
+
+A clean stock layout keeps Data, Cache and Config. A previously created
+FW89 disk opens as one drive. If storage is missing or damaged, the UI
+explains the condition. Choose Off to preserve the current contents. If a
+disk is damaged and files matter, recover them from the backup first. An
+I/O error blocks erasure.
+
+To deliberately start over, use **Settings → Storage → Erase drives** or
+the boot prompt. Continue to the warning, then press **#** to erase. Cancel
+before # to keep the files. Wait for completion, switch off and restart.
+The single disk uses 201 sectors of 128 KiB each, including space formerly
+occupied by stock code. Filesystem overhead reduces the 25.125 MiB raw
+capacity. This erases all internal files and settings. It does not migrate
+files or erase a removable card. The cable RAM image has no such command.
+
+## Return to stock
+
+If the three original disks are still intact, the two files in
+`private/undo-os-only` reverse only the firmware installation. Test the
+result on a private copy first. Recover newer files before any rollback.
+
+**After starting a format, even if interrupted, OS-only undo is unsafe.**
+Use the same original backup, the same FW89 image and a fresh complete
+read from the device. The following command checks that the installed
+firmware, bootcore, EEPROM and other reserved bytes match the expected
+copy before producing separate buffers for the original disk areas and OS.
+
+```sh
+python3 flasher.py --base "$stock" --image fw89-s66.img --recover current.bin --out rollback
+cat rollback/README.txt
+(cd rollback && sha256sum -c SHA256SUMS)
+```
+
+This rollback loses all changes since the original backup. Follow the
+generated order, verify each range and compare a new 32 MiB read with the
+original before booting stock. A mismatch requires investigation. Never
+substitute a wholesale write of the original dump.
