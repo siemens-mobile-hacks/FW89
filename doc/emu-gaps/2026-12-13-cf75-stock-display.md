@@ -16,6 +16,15 @@ transmitted via DIF_TB (F1B00020 at A0913A8C) at 47.146 guest seconds.
 This establishes bus activity, without proving that the main LCD received a
 valid frame or that stock believed the flip was open.
 
+A follow-up run used 12 distinct 32 MiB CF75 controls from the local
+archives, including the reference above, with 50 seconds before the
+same menu walk. All 48 captures were black. All 12 traces had DIF_TB
+traffic. Seven recorded seven KEYPAD_PORT0 reads (startup plus the three
+presses and releases). The other five logged at most one read. Source
+hashes were unchanged. The six additional controls with all seven reads
+had SHA-256 prefixes ec76fa184de0b0ee, 7ca9f927b4d27518, 603d9f12f5112e12,
+e938405d00245d82, 9ebe9d47f956bffb and dfa9ea26c7ac9b24.
+
 ## What should happen
 
 A usable stock control needs a visible startup screen and key feedback.
