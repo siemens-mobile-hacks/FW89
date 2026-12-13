@@ -293,10 +293,9 @@ static bool dial_key(fw89_screen *s, const struct fw89_key *k) {
 	size_t n = strlen(dial_number);
 
 	if (k->type == FW89_KEY_LONG && d == 0) {
-		/* A held 0 is "+", as on Siemens phones. */
-		if (n == 0 && n < sizeof(dial_number) - 1) {
-			dial_number[n++] = '+';
-			dial_number[n] = '\0';
+		/* PRESS already entered 0, including when it opened the dialler. */
+		if (n == 1 && dial_number[0] == '0') {
+			dial_number[0] = '+';
 			ui_rebuild_all();
 			dial_refresh();
 		}
@@ -413,6 +412,8 @@ void ui_call_state(const struct fw89_call *c) {
 		}
 		return;
 	}
+	if (c->state == FW89_CALL_INCOMING && before != FW89_CALL_INCOMING)
+		ui_power_lit();
 	ui_call.st = *c;
 	ui_call.waiting = false;
 	if (c->state == FW89_CALL_ACTIVE && before != FW89_CALL_ACTIVE && before != FW89_CALL_HELD) {

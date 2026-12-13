@@ -606,7 +606,8 @@ system screens without a header, so the number gets the whole width:
 | `call` | **Call:** the state in a caption (*Calling…*, *Ringing…*, *Incoming call*, *On hold*, *Call ended*), the other party in the headline type (*Unknown number* when the network hid it), the cause in a caption once it ended, and the time in the display type once connected (*0:05*; kept after the call) | see below |
 
 - **Starting a call:** a digit or `*` typed on the idle screen opens the dialler with it; the
-  Send key opens it empty. **Call** (left softkey, centre or Send) dials the number; the softkeys
+  Send key opens it empty. Hold the first 0 for an international + prefix.
+  **Call** (left softkey, centre or Send) dials the number; the softkeys
   are *Clear* while there is a number and *Back* when there is none, and END held clears a
   digit or goes back; END closes the dialler and drops the number, as it goes to the idle
   screen. Without a network (not registered, as in RAM boot, which receives only; the stack
@@ -624,6 +625,7 @@ system screens without a header, so the number gets the whole width:
     ends the call. END (short) does the same here, not "back". The time (*0:05*) shows once the
     call connected and counts while it runs.
   - **Incoming:** *Answer* (left softkey, centre or Send) and *Reject* (right softkey or END).
+    The incoming call lights the screen without unlocking it.
     The call screen takes its keys with the keypad locked too, and under a system dialog it
     waits behind the dialog.
   - **Ended:** *Call ended* and, when the network said why, the cause (*Busy.*, *No answer.*,

@@ -80,6 +80,17 @@ key soft_right
 saw reject
 status call=none
 expect home
+# From Home a held leading zero becomes +. A held zero within the number stays 0.
+status locked=0
+key 0:long
+expect dial
+key 1
+key 0:long
+key 2
+key center
+saw dial +102
+status call=none
+expect home
 # No network: services/telephony refuses the dial at once (layer 1 down: ENETDOWN, no
 # registration: ENETUNREACH) and the dialler says so, keeping the number.
 status locked=0
