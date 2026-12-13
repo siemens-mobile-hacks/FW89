@@ -343,6 +343,12 @@ END on idle turns off the screen." Both amendments of 2026-12-10 on the idle scr
   any lit backlight and verifies that the PMIC reports LED2 off. Failure selects the normal
   switch-off path to avoid resetting flash LED control pins with an unconfirmed supply
   ([hardware report](hw/watchdog.md#el71-restart-report-2026-12-13)).
+  Also on 2026-12-13, EL71 and S68 RAM builds began requesting normal stock mode
+  0x12 in SRAM after the MMU is off. With END released, clearing the record let
+  the stock choose switch-off. The paired [stock controls](hw/watchdog.md#paired-stock-restart-controls-fact-34)
+  show sustained watchdog service with the request. EL71 writes both revision
+  slots and S68 writes 0x80000. S75 and flash builds retain their previous reset
+  behaviour. Physical restart on the affected phones remains unverified.
 The "Switch off? Playback stops and files are saved." dialog and its strings are gone.*
 
 *Amended 2026-12-11 (owner): "Red button should minimize all windows and show Idle screen. When

@@ -683,7 +683,10 @@ The EL71's battery is hard to take out, so every payload can end on its own:
   --ram <board>` changes the count; 0 serves forever.
 - **Full FW89, restart:** *Restart* in the idle screen's END menu (or `fw89 restart`) resets
   the phone through the SCU, as the stock restarts ([hw/watchdog.md](hw/watchdog.md) facts
-  24–26). The boot ROM returns to flash. On a normal start the SD boot patch can load
+  24–26). The boot ROM returns to flash. EL71 and S68 RAM builds request normal
+  startup in SRAM because the stock can select switch-off when END is released
+  ([stock controls](hw/watchdog.md#paired-stock-restart-controls-fact-34)). This change
+  still needs physical confirmation on both phones. On a normal start the SD boot patch can load
   `fw89.img` again at 115200 baud. The cable loader does not repeat its upload. The
   [EL71 restart failure](hw/watchdog.md#el71-restart-report-2026-12-13) remains open.
   EL71 now switches off if the PMIC cannot confirm the shared boost is disabled. Before

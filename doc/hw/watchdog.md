@@ -77,9 +77,10 @@ trace-el71 ran for 66.7 s of emulated time and trace-s75 for 161 s.
 | 28 | **PM_WADOG hand-over** (A04D1E5C, first in A054875C): if at least 450 000 µs have passed since the last toggle, toggle; busy-wait until 450 000 µs have passed since the last toggle (A04D2048); if the pin's DATA bit is then high, toggle again (to low) and wait another 450 000 µs. So **at the reset the pin is low and its last edge at least 450 ms old**, whatever the level and timing before: the reset's tristate (pull-down, fact 13) makes no edge, and the stock's take-over after the reset (low, then high, fact 14) makes its first edge at least 450 ms plus the boot time after the last one, outside the window's minimum (fact 21). Emulated: the pin set low (0x0D00, PC A04D1CAC) at 37.2639 s, the next step at 37.7139 s (450.0 ms). | el71 | Ghidra /es89/EL71 A04D1E5C–A04D1EC0, A04D2048; trace below | from stock code; verified (emulated) |
 | 29 | **Flash and RF_CLK** (SRAM routine 0x8AA88, copied from flash A12E08EC; called by A0545A20 with IRQ masked): GPIO pin 59 (RF_CLK, 0xF430010C) = 0x100 (manual input), 0x500 (manual output low); EBU_BUSCON0 = 0x80520600 (asynchronous demultiplexed, 16 bit, CMULT 1, write-protected), EBU_BUSAP0 = the slowest timing; if a byte of the stock's flash table is non-zero (0x83BC4 on the EL71, 0x17 there) BUSCON2/BUSAP2 the same; RF_CLK = 0x2100 (input, pull-up), 0x100; a 100-iteration delay. BUSAP: **0xFFFFFFFF on the EL71 and S68, 0x88F21000 on the S75**. The same routine is at S75v40 A13A3FCC (table byte at 0x8317C) and in the owner's S68v31 at A10797CC (0x8267C). | el71, s75, s68 | fullflash disassembly at those addresses; trace below (EL71: BUSCON0/BUSAP0 and BUSCON2/BUSAP2 written, 37.7139 s, PCs 0008AA90–0008AAD4) | from stock code; verified (emulated, el71) |
 | 30 | **Clocks**: then CGU_CON1 = CGU_CON2 = CGU_CON3 = 0 (A054E388, from flash, after fact 29): CPU, AHB, EBU, FPI, DSP and the rest on the 26 MHz oscillator, as the boot ROM finds them after power-on (boot-handover.md fact 15). CGU_OSC and CON0 (the PLL) are left as they are. Then fact 24's reset. | el71 | Ghidra /es89/EL71 A054875C → A054E388; trace below (37.7140 s) | from stock code; verified (emulated) |
-| 31 | **Restart record location.** EL71v45 uses SRAM 0x80000 or 0x81000 (PMB8876 revisions above 0x10). Both checked S68 versions use 0x80000. These addresses overlap FW89's L1 page table. After switching the MMU off, FW89 zeroes seven bytes at each address. This invalidates the record, requesting the cold-start decision. | el71, s68 | EL71v45 A05488B0, A0548A1C–A0548A20. S68v31 A01FAC48, A01FACAC. S68v52 A01F8774, A01F87D8, A01F889C. FW89 `hal/src/boot/wdt.c` | from code |
+| 31 | **Restart record location.** EL71v45 uses SRAM 0x80000 or 0x81000 (PMB8876 revisions above 0x10). Both checked S68 versions use 0x80000. These addresses overlap FW89's L1 page table. After switching the MMU off, FW89 clears seven bytes at each address. EL71 and S68 RAM builds then write a normal-mode request (fact 34). | el71, s68 | EL71v45 A05488B0, A0548A1C–A0548A20. S68v31 A01FAC48, A01FACAC. S68v52 A01F8774, A01F87D8, A01F889C. FW89 `hal/src/boot/wdt.c` | from code |
 | 32 | **Normal mode and restart data.** The normal power-key branch selects 0x12. A stock mode change can request (0x12, 0). On the hardware reset path, the writer includes the previous mode as well. See the versioned addresses below. | el71, s68 | EL71v45, S68v31 and S68v52 fullflash disassembly | from stock code |
 | 33 | **END released across reset.** In both RAM restart traces below the stock firmware sampled KP_IN0 high after SCU reset. On EL71 the stock then requested PMIC switch-off. | el71, s68 | EL71v45 A05183C4, S68v52 A01CC4A8, GPIO 0xF4300020. EL71 PMIC register 0x0E | verified in emulator |
+| 34 | **Normal startup with END released.** A valid request for mode 0x12 changes the post-reset outcome in otherwise identical stock-only controls. See the paired traces below. | el71, s68 | EL71v45 A0548AB4, A0549744, PMIC 0x0E. S68v52 A01FB554, A01FC1E4, PM_WADOG 0xF4300118 | verified in emulator |
 
 Trace of facts 28-30 (2026-12-11): the stock EL71v45 in the emulator, `emu.py start NAME --device
 siemens-el71 --flash $FW89_FULLFLASH_EL71 --trace-io SCU,CGU,EBU,GPIO --trace-time`, at about 30 s
@@ -88,8 +89,8 @@ PC 0xA054875C (A0548770's CP15 steps aren't in the I/O trace) and detaches. The 
 PM_WADOG 0x0D00; 450 ms later RF_CLK 0x100, 0x500; BUSCON0 0x80520600, BUSAP0 0xFFFFFFFF, BUSCON2
 0x80520600, BUSAP2 0xFFFFFFFF; RF_CLK 0x2100, 0x100; CGU_CON1/2/3 0; WDTCON0 0xED6800F9,
 0xED6800F2; SCU_BOOT_FLAG 0; SCU_RST_CON 0; then the boot ROM (WDTCON0 0xFFFC00F0, BOOT_FLAG 1,
-BUSCON0 0x80500600) and the stock starts again, takes PM_WADOG over, toggles it once and stalls
-(an emulator gap: [../emu-gaps/2026-12-11-stock-stalls-after-scu-reset.md](../emu-gaps/2026-12-11-stock-stalls-after-scu-reset.md)). (Entering at A04D2794 instead ended in the stock's
+BUSCON0 0x80500600) and the stock starts again, takes PM_WADOG over and toggles it once.
+This trace skipped the normal-mode request (fact 34). (Entering at A04D2794 instead ended in the stock's
 own reset stub without a boot ROM pass, through its record check: not a usable path for the trace.)
 
 ### Restart data and the key decision (facts 31–32)
@@ -151,6 +152,32 @@ The EL71 trace demonstrates a stock switch-off request after a successful
 SCU reset. The stock's first PM_WADOG edge alone cannot establish a successful
 boot to the user interface. Neither trace measures the physical PMIC window.
 
+### Paired stock restart controls (fact 34)
+
+On 2026-12-13, two independent copies per board started without a SIM. After
+the startup key was released, the debugger stopped at the next PM_WADOG
+write. Each pair entered the same stock pre-reset routine, changing only
+the SRAM record. KP_IN0 read 0xA300 (END up) after all four resets.
+
+| Stock | Cleared record | Normal request `01 04 05 01 49 00 48` |
+|---|---|---|
+| EL71v45 | Reset at 7.177 s. Selector input 1, result 0. PMIC POWER 0x14 at 8.860 s, then one watchdog toggle. | Reset at 7.177 s. Selector input and result 0x12. No switch-off request. Regular watchdog service about every 2.20 s through 35.80 s in a repeat run. |
+| S68v52 | Reset at 7.176 s. Selector input 1. From 8.280 s the watchdog toggled every 112.5 ms, the switch-off loop. | Reset at 7.176 s. Selector input 0x12, mode and argument `12 00` at A01FC1E4. Regular watchdog service every 2.20 s through 49.01 s. |
+
+The EL71 selector's argument at A8E29990 was read at A0548AB4 and on return
+at A0549744. S68v52 decoded the fields at A8D67858 as `00 01 00 00` or
+`01 12 01 00`, respectively, with the selector input at A8D67840.
+Both normal requests reached the stock insert-SIM screen. A retained image on
+the cleared EL71 shows why a screenshot alone cannot prove a successful start.
+See the [reproducer](../emu-gaps/2026-12-11-stock-stalls-after-scu-reset.md).
+
+FW89 uses the cold default 1 as the previous mode, requests normal mode 0x12
+with flag 1 and argument zero, and calculates both XOR bytes (fact 32).
+EL71 RAM builds populate both possible slots, S68 RAM builds only 0x80000.
+S75 and flash builds retain the cleared slots. The comparison covers EL71v45
+and S68v52 in the emulator. S68v31 has the same format by inspection only.
+No physical restart result or PMIC watchdog timing is established by this test.
+
 ### What differed in FW89's restart before 2026-12-11
 
 The owner's EL71 (RAM boot, FW89 ae6178fc) didn't come back after *Restart*: neither FW89 nor the
@@ -171,7 +198,7 @@ bounded (two pipe commands, 20 ms each). Against facts 27-31 the old FW89 reset:
   Harmless if RST_CON resets the CGU and EBU, as in the emulator; not known for hardware (fact 26).
 - left FW89's page table at 0x80000, which the stock reads as its restart record (fact 31). In
   the emulator FW89 leaves `11 50 08 00 00 00 00` there, which fails the stock's check, so the
-  stock falls back to its default record; harmless as far as known, cleared at the reset anyway.
+  stock falls back to its default record, which can select switch-off with END up (fact 34).
 - left powerd's stack near full: a crash dump from the same phone showed powerd at 7708 of 8168
   bytes; settings writes on powerd's thread reach sieffs' rename (1.6 KB frames). The restart path
   itself measures 5632 bytes in the emulator after two settings writes (powerd now has 16 KiB).
@@ -218,7 +245,8 @@ for any lit backlight to drain the supply, writes both PWM levels to zero and
 checks LED2 by reading LIGHT_CONTROL ([display facts 34–35](display.md),
 [PMIC fact 28](pmic.md)). A failed check selects switch-off. This guards the pin
 transition. Readback cannot establish the capacitor voltage or identify the cause
-of the sound. The SCU sequence and restart slots are unchanged.
+of the sound. The subsequent mode request (fact 34) changes the SRAM record independently
+of this light guard. The SCU sequence stays the same.
 
 The [emulator controls](../emu-gaps/2026-12-11-stock-stalls-after-scu-reset.md)
 cannot establish whether the phone reached the hook. The [PMIC window](../emu-gaps/2026-12-11-restart-hides-pmic-window.md)
@@ -250,14 +278,15 @@ forwards the console ([RAM boot](../ramboot.md)). The cable alone gives no
 evidence that the ROM entered serial download. The power key working later is
 consistent with a switch-off, including a PMIC watchdog timeout after a stall
 on either side of the SCU write. The RAM restart test in `test/emu/restart_test.py`
-checks for a boot ROM pass and stock PM_WADOG takeover. It cannot establish a
-completed stock startup or test the physical PMIC window (fact 23).
+checks for a boot ROM pass and continued stock PM_WADOG service on the S68.
+It cannot test the physical PMIC window (fact 23).
 
 The stock may have chosen to switch off after reset. With the SRAM slots
 cleared and END up, the cold-start decision can return mode 0 (facts 31–32,
 [charging facts 23–25](charging.md)). The EL71 emulator trace shows a
 switch-off request in this situation (fact 33). The S68 hardware report
-alone cannot distinguish that path from a watchdog timeout.
+alone cannot distinguish that path from a watchdog timeout. The S68v52
+control reproduces the switch-off loop with the cleared record (fact 34).
 
 The session's initial `0x08` turn-off reason predates this failure. The first
 subsequent start ran stock, so there is no FW89 startup log of the immediate

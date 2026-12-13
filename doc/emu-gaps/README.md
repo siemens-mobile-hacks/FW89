@@ -40,8 +40,8 @@ added three.
 |---|---|---|
 | [2026-12-12-host-folder-extraction.md](2026-12-12-host-folder-extraction.md) | el71 | Repeat extraction fails on a directory-backed memory card |
 | [2026-12-11-fetch-span-indirect-jumps.md](2026-12-11-fetch-span-indirect-jumps.md) | el71, s75, s68 | Memory timing charges the code after `ldr pc`, `ldm …{pc}`, `mov pc, rN` or `bxj` as fetched, up to the next `b` or the page end: interpreters are overcharged and evict the modelled I-cache too often |
-| [2026-12-11-stock-stalls-after-scu-reset.md](2026-12-11-stock-stalls-after-scu-reset.md) | el71 | After an SCU reset (its own or FW89's) the stock stalls in its idle loop and stops serving PM_WADOG |
-| [2026-12-11-restart-hides-pmic-window.md](2026-12-11-restart-hides-pmic-window.md) | el71, s75, s68 | An SCU_RST_CON restart never trips the PMIC: no window watchdog, every block reset, END held again |
+| [2026-12-11-stock-stalls-after-scu-reset.md](2026-12-11-stock-stalls-after-scu-reset.md) | el71, s68 | Resolved by stock controls. With END released, a cleared restart record can select switch-off |
+| [2026-12-11-restart-hides-pmic-window.md](2026-12-11-restart-hides-pmic-window.md) | el71, s75, s68 | An SCU_RST_CON restart never trips the PMIC: no window watchdog, every block reset |
 | [2026-12-11-stock-temperature-stale.md](2026-12-11-stock-temperature-stale.md) | el71, s75 | Triggered ADC conversions never convert: the stock's board temperature (AMC channel 3) reads a stale code, 243.0 K, whatever `analog.M_0` is, so its transmit temperature state is always 0 |
 | [2026-12-11-no-jazelle.md](2026-12-11-no-jazelle.md) | el71, s75, s68 | No Jazelle: BXJ is a BX, JIDR/JOSCR/JMCR are constant 0, CP14 c3/c4 undefined |
 | [2026-12-06-sleep-stall-without-data-cable.md](2026-12-06-sleep-stall-without-data-cable.md) | el71, s75, s68 | Without the data cable the stock firmware hangs in its sleep routine (SCCU clock status never changes). **Fixed** in pmb887x-emu 6c57ccee4a (2026-12-12) |
