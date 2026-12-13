@@ -71,6 +71,7 @@ static long long now_ms(void) {
 static void *vm_main(void *arg) {
 	(void)arg;
 	int code = vm_run(bus, jar, main_class);
+	java_frame_ended();
 	pthread_mutex_lock(&ended_lock);
 	status.ms = vm_last_ms;
 	status.code = (int16_t)code;

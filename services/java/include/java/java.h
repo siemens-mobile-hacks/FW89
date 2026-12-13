@@ -34,7 +34,7 @@
  * and publishes on BUS_TOPIC_JAVA
  *   JAVA_EVT_OUTPUT  output is waiting in the buffer
  *   JAVA_EVT_STATE   struct java_status: the VM started, exited or failed
- *   JAVA_EVT_FRAME   a MIDlet put a new frame in the frame buffer (java_frame_read)
+ *   JAVA_EVT_FRAME   a MIDlet put a new frame in the frame buffer (java_frame_take)
  *
  * Console: "fw89 java run JAR MAIN", "fw89 java stop", "fw89 java status" and "fw89 java
  * output" (drains the buffer); javad logs "javad: ..." lines.
@@ -143,24 +143,35 @@ bool java_output_pending(void);
 void java_output_clear_pending(void);
 
 /*
- * The MIDlet frame buffer: the screen's size in RGB565, filled by the VM's thread from the
- * pixels a MIDlet flushes and copied out on the UI thread. The buffer exists while a MIDlet
- * runs and keeps the last frame after it ended (so the screen can be shown until the user
- * leaves it); the next run starts without one (java_frame_reset). java_frame_size() returns 0
- * and the screen's size once the running MIDlet has put a frame there, -ENOENT otherwise.
- * java_frame_read() copies the newest frame into dst (a
- * line is stride pixels) and returns its number, or -ENOENT.
+ * The MIDlet frame buffer (D88): the screen's size in ARGB8888 words, 0xAARRGGBB as the MIDlet
+ * flushed them (the alpha byte is kept, not used yet), filled by the VM's thread and shown by the
+ * UI thread from where it is: no copy, no conversion. The buffer exists while a MIDlet runs and
+ * keeps the last frame after it ended while something shows it (so the screen can be shown until
+ * the user leaves it); then it goes (java_frame_ended, java_frame_close). The next run starts
+ * without a frame (java_frame_reset). java_frame_size() returns 0 and the screen's size once the
+ * running MIDlet has put a frame there, -ENOENT otherwise.
  */
 int java_frame_size(int *w, int *h);
-int java_frame_read(uint16_t *dst, int stride);
-/* The same for only what was written since the last read (dst holds the frame before it):
-   area gets x, y, w, h of what was copied, w 0 for nothing. */
-int java_frame_read_area(uint16_t *dst, int stride, int area[4]);
+/* An element showing the buffer opens a view: the pixels and the screen's size, or NULL (and no
+   view) before the first frame. The buffer stays where it is while a view is open; it is closed
+   when the element goes, and the buffer of a run that has ended is freed once none is open. */
+const uint32_t *java_frame_open(int *w, int *h);
+void java_frame_close(void);
+/* The UI thread's reading: between hold and release the pixels stay still (a write, a window
+   change or a reset waits for the release), so an LVGL refresh or a send to the panel shows
+   one frame whole. */
+void java_frame_hold(void);
+void java_frame_release(void);
+/* What was written since the last call: x, y, w, h in area (w 0: nothing new). Returns the
+   frame's number (0: none yet) or -ENOENT when no MIDlet has drawn. */
+int java_frame_take(int area[4]);
 void java_frame_reset(void);
 /* Makes the next run's buffer, still without a frame: javad does it before the VM's heap
    exists, so that the buffer, which outlives the run, does not split the heap's memory once
    it is freed. 0 or -errno (the first flush then tries again). */
 int java_frame_prepare(void);
+/* javad: the run's VM has ended. */
+void java_frame_ended(void);
 /* The writer's side: the w x h ARGB pixels at (x, y) of the window, as the VM's thread
    flushes them (cut to the window). Returns the frame's number. */
 unsigned java_frame_write(const int *rgb, int offset, int scanlength, int x, int y, int w, int h);

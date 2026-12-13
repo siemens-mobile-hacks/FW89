@@ -120,17 +120,29 @@ int fw89_java_frame_size(int *w, int *h) {
 	return java_frame_size(w, h);
 }
 
-int fw89_java_frame(uint16_t *dst, int stride) {
-	return java_frame_read(dst, stride);
+static const struct sdk_frame_src frame_src = {
+        .hold = java_frame_hold, .release = java_frame_release, .close = java_frame_close};
+
+fw89_el fw89_java_frame_el(fw89_screen *s, fw89_el parent, unsigned flags) {
+	int w, h;
+	const uint32_t *px = java_frame_open(&w, &h);
+	if (!px)
+		return -1;
+	return sdk_ui_frame(s, parent, flags, px, w, h, &frame_src);
 }
 
-int fw89_java_frame_area(uint16_t *dst, int stride, int area[4]) {
-	if (GFX_PROTO(GFX_P_AREA))
-		return java_frame_read_area(dst, stride, area);
-	int ret = java_frame_read(dst, stride);
-	area[0] = area[1] = area[2] = area[3] = 0;
-	if (ret >= 0)
+int fw89_java_frame_show(fw89_screen *s, fw89_el el) {
+	int area[4];
+	int ret = java_frame_take(area);
+	if (ret <= 0 || area[2] <= 0)
+		return ret;
+	/* Only the changed rectangle with the display-path prototype "area" (the spike's); the
+	   whole frame otherwise. */
+	if (!GFX_PROTO(GFX_P_AREA)) {
+		area[0] = area[1] = 0;
 		java_frame_size(&area[2], &area[3]);
+	}
+	sdk_ui_frame_refresh(s, el, area[0], area[1], area[2], area[3]);
 	return ret;
 }
 

@@ -20,6 +20,27 @@ typedef int fw89_el;
  */
 int sdk_ui_direct_vuy(fw89_screen *s, fw89_el el, int x, int y, int w, int h, const uint32_t *px);
 
+/*
+ * A frame (D88): pixels another thread writes, shown where they are by an image element of a
+ * panel, without a copy. The pixels are XRGB8888 words (0xAARRGGBB, the alpha byte not used).
+ * hold() keeps them still until release() (the writer waits), around every read of the UI
+ * thread: an LVGL refresh that draws them, a send to the panel. close() is called once when
+ * the element goes (its view, opened by whoever got px, ends).
+ */
+struct sdk_frame_src {
+	void (*hold)(void);
+	void (*release)(void);
+	void (*close)(void);
+};
+/* The element (ui/widgets/panel.c), w x h pixels at px, w a row; -1 (src closed) if parent isn't
+   a box. */
+fw89_el sdk_ui_frame(fw89_screen *s, fw89_el parent, unsigned flags, const uint32_t *px, int w,
+        int h, const struct sdk_frame_src *src);
+/* The part x, y, w, h of it changed: its rows go straight to the panel, converted by the DIF,
+   when nothing covers them (1), else LVGL draws that part at its next refresh, under what covers
+   it (0); -EINVAL. UI thread. */
+int sdk_ui_frame_refresh(fw89_screen *s, fw89_el el, int x, int y, int w, int h);
+
 /* At start, on the UI thread; bus may be NULL (host tests). */
 void sdk_port_init(struct bus *bus);
 struct bus *sdk_port_bus(void);

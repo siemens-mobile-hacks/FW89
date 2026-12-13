@@ -253,6 +253,11 @@ something, the major; `sdk/README.md` lists what each version added.
   (`video.h`): the newest picture straight to the panel, its colours converted by the display;
   with the debug prototype switch "yuv" off it always returns -1 (use `fw89_video_frame`).
 - **0.36** (Archives) adds worker-thread listing, extraction and ZIP creation with `fw89_archive_read` and `fw89_archive_zip` (`archive.h`).
+- **0.37** (the MIDlet frame in ARGB8888, D88): `fw89_java_frame_el` and `fw89_java_frame_show`
+  (`java.h`) replace `fw89_java_frame` and `fw89_java_frame_area`. The app no longer copies the
+  frame into an RGB565 surface: the element shows javad's buffer where it is (its pixel format
+  is not part of the API), and each show sends what changed straight to the panel when nothing
+  covers it, or lets the UI draw it under what covers it.
 
 ## The function table
 
