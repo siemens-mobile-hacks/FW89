@@ -40,11 +40,18 @@ function checkImage(image) {
 		throw new Error('RAM image SHA-256 mismatch');
 }
 
-async function upload(port, image) {
+async function upload(port, image, diagnostics) {
 	const table = createLz4HashTable();
 	const ack = seq => frame(0x80, seq);
-	if (!(await port.readExact(12, 3000)).equals(ack(0)))
-		throw new Error('Missing ram89 ready frame');
+	async function expectAck(seq, timeout, error) {
+		const reply = await port.read(12, timeout);
+		if (reply?.equals(ack(seq)))
+			return;
+		if (diagnostics)
+			await diagnostics.printReply(await diagnostics.captureReply(port, reply));
+		throw new Error(error);
+	}
+	await expectAck(0, 3000, 'Missing ram89 ready frame');
 	let hash = 0, seq = 0, wire = 0;
 	const start = performance.now();
 	for (let off = 0; off < image.length; off += BLOCK) {
@@ -54,6 +61,7 @@ async function upload(port, image) {
 		seq = (seq + 1) & 255;
 		const packet = frame(RAM_DATA, seq, Buffer.concat([words(off, raw.length, xxh32(raw)), data]));
 		hash = xxh32(raw, hash);
+		let rejected;
 		for (let attempt = 1; ; attempt++) {
 			await port.write(packet);
 			await port.drain();
@@ -61,10 +69,16 @@ async function upload(port, image) {
 			const reply = await port.read(12, 2000);
 			if (reply?.equals(ack(seq)))
 				break;
-			if (attempt === 5)
+			if (attempt === 5) {
+				if (diagnostics)
+					await diagnostics.printReply(rejected ?? await diagnostics.captureReply(port, reply));
 				throw new Error(`RAM block at ${off} failed after five attempts`);
+			}
 			console.error(`Retrying RAM block at ${off}`);
-			await port.discardUntilIdle(300, 1000);
+			if (diagnostics && !rejected && reply?.length)
+				rejected = await diagnostics.captureReply(port, reply, 300, 1000, true);
+			else
+				await port.discardUntilIdle(300, 1000);
 		}
 		const done = off + raw.length;
 		if (process.stderr.isTTY || done === image.length || !(off % (16 * BLOCK)))
@@ -73,8 +87,7 @@ async function upload(port, image) {
 	}
 	seq = (seq + 1) & 255;
 	await port.write(frame(RAM_GO, seq, words(image.length, hash)));
-	if (!(await port.readExact(12, 15000)).equals(ack(seq)))
-		throw new Error('RAM verification failed');
+	await expectAck(seq, 15000, 'RAM verification failed');
 	console.error(`ram89: ${wire + 32} bytes on wire in ${((performance.now() - start) / 1000).toFixed(2)} s`);
 }
 
@@ -93,11 +106,11 @@ async function main() {
 	const source = file => import(pathToFileURL(join(host, 'src', file)));
 	const { openPort, DEFAULT_FORMAT } = await source('serial.ts');
 	const { loadPayload } = await source('boot.ts');
-	const { forwardOutput } = await source('hostCommands.ts');
+	const { forwardOutput, diagnostics } = await source('hostCommands.ts');
 	const port = await openPort(values.device, 115200, DEFAULT_FORMAT);
 	try {
 		await loadPayload(port, { payloadPath: join(import.meta.dirname, 'ram89.bin'), speed });
-		await upload(port, image);
+		await upload(port, image, diagnostics);
 		if (process.stdin.isTTY)
 			console.error('Type here for the console. Ctrl-C or Ctrl-] disconnects.');
 		console.error('<------- cut here -------');

@@ -456,6 +456,23 @@ once. This updates the live host and its companion patch. A loader refresh
 leaves both intact. Run `python3 tools/ramboot/check_console.py --kit /path/to/FW89-hw`
 to check terminal handling without a phone. Reconnect any open session.
 
+If a boot reply or console payload is malformed, the kit prints up to 10 KiB
+of **received bytes** to stderr before the original error and nonzero exit.
+The diagnostic includes the rejected bytes, preserves UTF-8 and line feeds,
+and escapes binary and terminal controls as `\xNN`. It stops after 250 ms
+without data or 2 s total. The upload protocols retain their shorter retry
+drain windows. A successful retry stays quiet apart from normal progress.
+A NUL after a complete line still ends a test normally. After a malformed
+completion or a rejected host command, remaining bytes are displayed only.
+
+To update an older kit, after the progress and paced keyboard patches, run
+`patch -p1 -d /path/to/FW89-hw/bsp < tools/ramboot/bsp-boot-diagnostics.patch`
+once and refresh the RAM loader with the kit tool. The BSP change covers
+S66 and the original loader on all boards. The new RAM89 script also
+reports bad ready, block and verification frames. Run
+`python3 tools/ramboot/check_replies.py --kit /path/to/FW89-hw` with the
+kit's Node dependencies installed to exercise both loaders on pseudo-terminals.
+
 Run `./el71.sh fw89`, `./s75.sh fw89` or `./s68.sh fw89` in the hardware kit as before.
 The full image (including `./s68.sh fw89-cs2`) uses ram89. The port, speed, progress and
 interactive console stay on the same cable. For the original 4 KiB transfer use, for example,
