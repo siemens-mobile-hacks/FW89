@@ -20,6 +20,7 @@
 #include <platform/pmic.h>
 #include <platform/sim.h>
 #include <telephony/telephony.h>
+#include <telephony/sms.h>
 #endif
 #include <obexd/obexd.h>
 #include <platform/paging.h>
@@ -280,6 +281,27 @@ static int sim_pin_cmd(int argc, char *argv[]) {
 #endif
 
 #ifdef FW89_TELEPHONY
+/* Debug-only explicit SMS operations for the isolated two-phone test. */
+static int sms_cmd(int argc, char *argv[]) {
+	if (argc == 4 && strcmp(argv[1], "send") == 0) {
+		uint32_t id = 0;
+		int rc = telephony_sms_send(argv[2], argv[3], &id);
+		printf("sms: send %d id=%lu\n", rc, (unsigned long)id);
+		return rc;
+	}
+	if (argc == 3 && !strcmp(argv[1], "get")) {
+		struct telephony_sms m;
+		int rc = telephony_sms_get((unsigned)strtoul(argv[2], NULL, 10), &m);
+		if (rc == 0)
+			printf("sms: id=%lu state=%u error=%ld unread=%u number=%s text=%s\n",
+			        (unsigned long)m.id, m.state, (long)m.error, m.unread, m.number, m.text);
+		else
+			printf("sms: get %d\n", rc);
+		return rc;
+	}
+	return -1;
+}
+
 /* call dial NUMBER | answer | hangup | reject | clear | dtmf DIGITS: as an app does
    (TELEPHONY_REQ_CALL on the bus, what fw89_telephony_dial and friends send); the call's
    progress is on the console ("telephony: call ..."). */
@@ -581,6 +603,7 @@ static const struct {
 #ifdef FW89_TELEPHONY
         {"sim-pin", sim_pin_cmd, false},
         {"call", call_cmd, false},
+        {"sms", sms_cmd, false},
         {"radio", radio_cmd, false},
         {"sim", sim_cmd, false},
         {"telephony", telephony_cmd, false},
