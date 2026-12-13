@@ -1593,6 +1593,10 @@ GPRS): "Both".*
   the Osmocom network D63 shows it with the mobile image), the routing area update after a cell
   reselection, and a transfer cut by a dedicated channel.
 
+- **Owner amendment, 2026-12-13.** Release the Osmocom VTY tables after reading the
+  configuration. FW89 has no live VTY. Future live commands or a configuration reload
+  would require rebuilding or retaining the tables. See [the heap measurements](video.md#the-vtys-tables).
+
 ## D65. The CPU runs at 208 MHz on both phones
 
 *Owner, 2026-12-10: "Let's set the CPU to 208 MHz, the hardware supports it."*
@@ -2877,13 +2881,16 @@ See [Documents](ui/README.md#documents) for controls, limits and tests.
 ## D88. Java displays a single ARGB8888 frame
 
 *2026-12-13. The owner chose option (b) of [the display spike](spikes/S-display-path.md).
-The lock and debug switch defaults are proposed. See [Java display](java-display.md).*
+The owner approved the shared frame and its release on 2026-12-13.
+The debug switch defaults remain proposed. See [Java display](java-display.md).*
 
 - The VM copies its changed pixels into one screen-sized ARGB8888 buffer in javad. The Java
   app uses a frame element (SDK 0.37). Only the UI thread sends to the display.
 - For unobscured rows the DIF converts directly. Otherwise LVGL reads the same buffer as
   XRGB8888 and composites the UI. Both ignore alpha. A UI hold prevents the VM overwriting
   pixels until a send or refresh finishes. A second buffer would cost another 300 KiB on EL71.
+- Free the frame once the VM has finished and its last viewer has closed. A second buffer is
+  acceptable while Java runs if released afterward. The current implementation uses one.
 - Keep full-frame updates by default. Debug builds can restrict updates to the changed area
   with `area` or force composition with `javalvgl`.
 
