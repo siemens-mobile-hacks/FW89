@@ -52,6 +52,13 @@ int display_flush(int x1, int y1, int x2, int y2, const uint16_t *px);
 int display_flush_argb_async(
         int x1, int y1, int x2, int y2, const uint32_t *px, display_done_fn done, void *arg);
 int display_flush_argb(int x1, int y1, int x2, int y2, const uint32_t *px);
+/*
+ * The same from words 0x00YYUUVV (BT.601 video levels): the DIF's colour matrix makes the RGB565
+ * (hal_dif_write_vuy_async; prototype "yuv", emulator-verified only).
+ */
+int display_flush_vuy_async(
+        int x1, int y1, int x2, int y2, const uint32_t *px, display_done_fn done, void *arg);
+int display_flush_vuy(int x1, int y1, int x2, int y2, const uint32_t *px);
 /* Microseconds from the start of the last completed flush to its end. */
 uint32_t display_last_flush_us(void);
 

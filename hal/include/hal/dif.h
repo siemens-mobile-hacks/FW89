@@ -64,6 +64,13 @@ int hal_dif_write_pixels(const uint16_t *px, size_t n);
  * valid until done.
  */
 int hal_dif_write_argb_async(const uint32_t *px, size_t n, hal_dif_done_fn done, void *arg);
+/*
+ * n pixels as words 0x00YYUUVV (BT.601 video levels; the top byte is ignored), converted to
+ * RGB565 data by the DIF's colour matrix with the stock EL71's values, then the same bit map as
+ * hal_dif_write_argb_async (doc/hw/display.md facts 53, 59-67; prototype, emulator-verified
+ * only). px 4-byte aligned, valid until done.
+ */
+int hal_dif_write_vuy_async(const uint32_t *px, size_t n, hal_dif_done_fn done, void *arg);
 bool hal_dif_busy(void);
 
 /* Words per DMA packet on this board, for tests. */

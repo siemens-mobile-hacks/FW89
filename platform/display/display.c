@@ -146,7 +146,9 @@ static void flush_done(int status, void *arg) {
 	st.done(status, st.arg);
 }
 
-static int flush_start(int x1, int y1, int x2, int y2, const void *px, bool argb,
+enum fmt { FMT_RGB565, FMT_ARGB, FMT_VUY };
+
+static int flush_start(int x1, int y1, int x2, int y2, const void *px, enum fmt fmt,
         display_done_fn done, void *arg) {
 	if (!st.ready)
 		return -ENODEV;
@@ -167,19 +169,26 @@ static int flush_start(int x1, int y1, int x2, int y2, const void *px, bool argb
 	st.arg = arg;
 	st.start_us = hal_time_us();
 	/* Every panel's write is the plain DIF pixel transfer (panel_write_pixels). */
-	if (argb)
+	if (fmt == FMT_ARGB)
 		return hal_dif_write_argb_async(px, n, flush_done, NULL);
+	if (fmt == FMT_VUY)
+		return hal_dif_write_vuy_async(px, n, flush_done, NULL);
 	return PANEL->write(px, n, flush_done, NULL);
 }
 
 int display_flush_async(
         int x1, int y1, int x2, int y2, const uint16_t *px, display_done_fn done, void *arg) {
-	return flush_start(x1, y1, x2, y2, px, false, done, arg);
+	return flush_start(x1, y1, x2, y2, px, FMT_RGB565, done, arg);
 }
 
 int display_flush_argb_async(
         int x1, int y1, int x2, int y2, const uint32_t *px, display_done_fn done, void *arg) {
-	return flush_start(x1, y1, x2, y2, px, true, done, arg);
+	return flush_start(x1, y1, x2, y2, px, FMT_ARGB, done, arg);
+}
+
+int display_flush_vuy_async(
+        int x1, int y1, int x2, int y2, const uint32_t *px, display_done_fn done, void *arg) {
+	return flush_start(x1, y1, x2, y2, px, FMT_VUY, done, arg);
 }
 
 static void blocking_done(int status, void *arg) {
@@ -199,14 +208,22 @@ int display_flush(int x1, int y1, int x2, int y2, const uint16_t *px) {
 	return st.status;
 }
 
-int display_flush_argb(int x1, int y1, int x2, int y2, const uint32_t *px) {
-	int ret = display_flush_argb_async(x1, y1, x2, y2, px, blocking_done, NULL);
+static int flush_words(int x1, int y1, int x2, int y2, const uint32_t *px, enum fmt fmt) {
+	int ret = flush_start(x1, y1, x2, y2, px, fmt, blocking_done, NULL);
 
 	if (ret < 0)
 		return ret;
 	if (!hal_sem_timedwait(&st.sem, FLUSH_TIMEOUT_MS))
 		return -ETIMEDOUT;
 	return st.status;
+}
+
+int display_flush_argb(int x1, int y1, int x2, int y2, const uint32_t *px) {
+	return flush_words(x1, y1, x2, y2, px, FMT_ARGB);
+}
+
+int display_flush_vuy(int x1, int y1, int x2, int y2, const uint32_t *px) {
+	return flush_words(x1, y1, x2, y2, px, FMT_VUY);
 }
 
 uint32_t display_last_flush_us(void) {

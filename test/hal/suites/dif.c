@@ -240,6 +240,78 @@ static void test_argb(void) {
 	tap_ok(ok, "argb: GRAM holds the RGB565 of each ARGB8888 word");
 }
 
+/* The stock's matrix (doc/hw/display.md facts 53, 60, 66): per output byte the sum of the signed
+   10-bit Q7 coefficients times (input byte - offset), shifted right by 7, clamped. */
+static const uint32_t yuv_coeff[3] = {0x09540800u, 0x095F3B98u, 0x095000CCu};
+static const uint32_t yuv_offset = 0x01020080u;
+
+static int field(uint32_t reg, unsigned int col) {
+	int v = (int)(reg >> (10 * col) & 0x3FF);
+	return v >= 512 ? v - 1024 : v;
+}
+
+static uint16_t vuy_to565(uint32_t w) {
+	uint32_t rgb = 0;
+	for (unsigned int row = 0; row < 3; row++) {
+		int sum = 0;
+		for (unsigned int col = 0; col < 3; col++)
+			sum += field(yuv_coeff[row], col) * ((int)(w >> (8 * col) & 0xFF) - field(yuv_offset, col));
+		sum >>= 7;
+		rgb |= (uint32_t)(sum < 0 ? 0 : sum > 255 ? 255 : sum) << (8 * row);
+	}
+	return to565(rgb);
+}
+
+static uint32_t vuy_sample(size_t i) {
+	/* Every byte value over the run, some beyond video levels to reach both clamps. */
+	return (uint32_t)(i % 256u) << 16 | (uint32_t)((i * 7u + 3u) % 256u) << 8 |
+	       (uint32_t)((i * 13u + 101u) % 256u);
+}
+
+/* VUY words through the colour matrix (prototype "yuv"): the GRAM must hold the matrix's RGB565. */
+static void test_vuy(void) {
+	static uint32_t vuy[3 * W] __attribute__((aligned(HAL_DCACHE_LINE)));
+	const size_t n = sizeof(vuy) / sizeof(vuy[0]);
+
+	for (size_t i = 0; i < n; i++)
+		vuy[i] = vuy_sample(i);
+	done_calls = 0;
+	done_status = 1;
+	tap_eq_u32("window", 0, (uint32_t)gram_at(0, 0));
+	uint64_t t0 = hal_time_us();
+	tap_eq_u32("vuy", 0, (uint32_t)hal_dif_write_vuy_async(vuy, n, on_done, NULL));
+	while (done_calls == 0 && hal_time_us() - t0 < 1000000u)
+		hal_pmic_wdt_poll();
+	tap_eq_u32("vuy: done called once", 1, done_calls);
+	tap_eq_u32("vuy: done status", 0, (uint32_t)done_status);
+	tap_eq_u32("vuy: COEFF_REG1", yuv_coeff[0], DIF_COEFF_REG1);
+	tap_eq_u32("vuy: OFFSET", yuv_offset, DIF_OFFSET);
+	tap_eq_u32("vuy: CSREG back to CS1, 1x8 (no GRACMD)", DIF_CSREG_CS1 | DIF_CSREG_BSCONF_1x8BIT,
+	        DIF_CSREG);
+	tap_diag("vuy: %u pixels in %u us", (unsigned)n, (unsigned)(hal_time_us() - t0));
+	if (!JBT) {
+		tap_skip("vuy GRAM read-back", "the emulator's SSD1286 and L2F50333T have no read");
+		return;
+	}
+	bool ok = true;
+	static const size_t at[] = {0, 1, W - 1, W, 2 * W + 17, 3 * W - 4};
+	for (unsigned k = 0; k < sizeof(at) / sizeof(at[0]) && ok; k++) {
+		uint16_t got[4];
+		size_t i = at[k];
+		ok = read_back((unsigned int)(i % W), (unsigned int)(i / W), got, 4);
+		for (unsigned j = 0; j < 4 && ok && i + j < n; j++) {
+			if (got[j] != vuy_to565(vuy_sample(i + j))) {
+				tap_diag("vuy pixel %u (0x%06lx): 0x%04x, expected 0x%04x", (unsigned)(i + j),
+				        (unsigned long)vuy_sample(i + j), got[j], vuy_to565(vuy_sample(i + j)));
+				ok = false;
+			}
+		}
+	}
+	tap_ok(ok, "vuy: GRAM holds the matrix's RGB565 of each VUY word");
+	tap_eq_u32("vuy: black (16, 128, 128)", 0x0000, vuy_to565(0x108080u));
+	tap_eq_u32("vuy: white (235, 128, 128)", 0xFFFF, vuy_to565(0xEB8080u));
+}
+
 static void test_blocking_and_errors(void) {
 	for (size_t i = 0; i < W; i++)
 		px[i] = sample(i);
@@ -259,6 +331,7 @@ HALTEST_SUITE(dif) {
 	test_dma(4 * hal_dif_packet_words() + 1001, "three packets, odd count");
 	test_dma(2 * hal_dif_packet_words(), "exactly one packet");
 	test_argb();
+	test_vuy();
 	test_blocking_and_errors();
 	/* hal_dif keeps its handler (hal/os.h has no detach); the source is masked again. */
 	hal_irq_disable(VIC_DMAC_CH1_IRQ);

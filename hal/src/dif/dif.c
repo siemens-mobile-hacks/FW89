@@ -104,6 +104,13 @@ static const uint32_t bm_argb565[6] = {
         0x000003FE,
 };
 
+/* The stock EL71's colour matrix, BT.601 video levels (doc/hw/display.md facts 53, 60): V, U, Y
+   in input bytes 0-2 come out as B, G, R in bytes 0-2, which bm_argb565 then packs. */
+#define YUV_COEFF1 0x09540800u
+#define YUV_COEFF2 0x095F3B98u
+#define YUV_COEFF3 0x095000CCu
+#define YUV_OFFSET 0x01020080u
+
 static struct {
 	const uint32_t *src;
 	uint32_t words_left;
@@ -416,7 +423,9 @@ int hal_dif_write_pixels_async(const uint16_t *px, size_t n, hal_dif_done_fn don
 	return 0;
 }
 
-int hal_dif_write_argb_async(const uint32_t *px, size_t n, hal_dif_done_fn done, void *arg) {
+/* One 32-bit word a pixel, sent as RGB565 by bm_argb565, through the colour matrix if yuv. */
+static int write_words_async(
+        const uint32_t *px, size_t n, bool yuv, hal_dif_done_fn done, void *arg) {
 	if (!initialized || done == NULL || ((uintptr_t)px & 3) != 0)
 		return -EINVAL;
 	if (xfer.busy)
@@ -435,12 +444,27 @@ int hal_dif_write_argb_async(const uint32_t *px, size_t n, hal_dif_done_fn done,
 	xfer.done = done;
 	xfer.arg = arg;
 	xfer.busy = true;
-	set_mode(DIF_CSREG_CS1 | DIF_CSREG_BSCONF_2x8BIT, bm_argb565);
+	if (yuv) {
+		DIF_RUNCTRL = 0;
+		DIF_COEFF_REG1 = YUV_COEFF1;
+		DIF_COEFF_REG2 = YUV_COEFF2;
+		DIF_COEFF_REG3 = YUV_COEFF3;
+		DIF_OFFSET = YUV_OFFSET;
+	}
+	set_mode(DIF_CSREG_CS1 | DIF_CSREG_BSCONF_2x8BIT | (yuv ? DIF_CSREG_GRACMD : 0), bm_argb565);
 	hal_dcache_clean(px, n * sizeof(*px));
 	hal_irqstate_t flags = hal_irq_save();
 	start_packet();
 	hal_irq_restore(flags);
 	return 0;
+}
+
+int hal_dif_write_argb_async(const uint32_t *px, size_t n, hal_dif_done_fn done, void *arg) {
+	return write_words_async(px, n, false, done, arg);
+}
+
+int hal_dif_write_vuy_async(const uint32_t *px, size_t n, hal_dif_done_fn done, void *arg) {
+	return write_words_async(px, n, true, done, arg);
 }
 
 static void blocking_done(int status, void *arg) {
