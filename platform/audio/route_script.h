@@ -21,7 +21,7 @@
 #define RS_MAX_STEPS    100000u
 #define RS_PMIC_FIRST   0x40u /* the shadowed audio registers, 0x40-0x5F */
 #define RS_PMIC_COUNT   0x20u
-#define RS_DSP_MAX      25u /* DConf2S form 7: 2 + 23 words */
+#define RS_DSP_MAX      26u /* E71 DConfJTab: count + 25 words */
 
 /* Header words naming the entry nodes (fact 22). */
 enum rs_entry {

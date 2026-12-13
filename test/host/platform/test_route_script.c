@@ -19,6 +19,7 @@ static uint16_t w[256];
 static size_t n;
 static int pmic_writes, pmic_fail, votes[2];
 static unsigned int waited;
+static size_t dsp_words;
 static uint8_t last_reg, last_value;
 
 static int pmic(void *ctx, uint8_t reg, uint8_t value) {
@@ -34,7 +35,7 @@ static int dsp(void *ctx, unsigned int pipe, uint16_t id, const uint16_t *words,
 	(void)pipe;
 	(void)id;
 	(void)words;
-	(void)count;
+	dsp_words = count;
 	return 0;
 }
 
@@ -103,6 +104,17 @@ static void test_check(void) {
 
 static void test_bounds(void) {
 	struct rs_state st;
+
+	/* E71v45 uses a DConfJTab with 25 data words plus the count. */
+	header();
+	uint16_t jtab[29] = {CMD(0, 1), BRANCH(1, 27), CMD(0x2B, 25)};
+
+	put(jtab, 29);
+	CHECK_INT(run(RS_ON, &st), 0);
+	CHECK_INT(dsp_words, 26);
+	w[RS_HEADER_WORDS + 1] = BRANCH(1, 28);
+	w[RS_HEADER_WORDS + 2] = CMD(0x2B, 26);
+	CHECK_INT(run(RS_ON, &st), -EBADMSG);
 
 	/* A command whose args run past the end. */
 	header();

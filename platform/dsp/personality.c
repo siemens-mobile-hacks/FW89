@@ -6,6 +6,7 @@
 #include "personality.h"
 
 static const struct dsp_personality personalities[] = {
+        {.name = "e71-0801", .volume = 10, .fw89_code = true, .midi_channels = 2},
         {.name = "el71-0801", .volume = 10, .fw89_code = true, .midi_channels = 2},
         {.name = "s75-0801", .volume = 12, .midi_channels = 1},
 };

@@ -3,7 +3,7 @@
 commands, waits and amplifier-client calls for the same requests (doc/hw/audio-scripts.md, D85).
 
 The synthetic script of test_audio_scripts.py always runs. The cross-test on the stock scripts
-runs on the fullflashes in FW89_FULLFLASH_EL71, _S75 and _S68 (FW89_EMU_FULLFLASH_* when those are
+runs on the fullflashes in FW89_FULLFLASH_EL71, _E71, _S75 and _S68 (FW89_EMU_FULLFLASH_* when those are
 unset) and is skipped without them; it prints only counts, never the script's data.
 """
 import os
@@ -31,7 +31,8 @@ def build_sim():
     TMP.mkdir(parents=True, exist_ok=True)
     exe = TMP / 'route_script_sim'
     src = [ROOT / 'test/host/platform/route_script_sim.c', ROOT / 'platform/audio/route_script.c']
-    if not exe.exists() or any(s.stat().st_mtime > exe.stat().st_mtime for s in src):
+    deps = [*src, ROOT / 'platform/audio/route_script.h']
+    if not exe.exists() or any(s.stat().st_mtime > exe.stat().st_mtime for s in deps):
         subprocess.run(['cc', '-std=c17', '-g', '-O1', '-Wall', '-Wextra', '-Werror', *SANITIZE,
                         f'-I{ROOT / "platform/audio"}', *map(str, src), '-o', str(exe)],
                        check=True)
@@ -143,7 +144,7 @@ class Synthetic(unittest.TestCase):
 
 def fullflashes():
     out = []
-    for board in ('EL71', 'S75', 'S68'):
+    for board in ('EL71', 'E71', 'S75', 'S68'):
         path = os.environ.get(f'FW89_FULLFLASH_{board}') or os.environ.get(
             f'FW89_EMU_FULLFLASH_{board}')
         if path and Path(path).is_file():
@@ -155,7 +156,7 @@ def scenarios(seed):
     """The scenarios FW89 uses (every rate family, both outputs, mono and stereo, every step,
     MIDI, the switch-on melody's ADPCM) and random others, as on/e14/off sequences."""
     out = []
-    for volume in (8, 12):  # EL71 and S75 connected handset calls
+    for volume in (8, 12):  # EL71/E71 and S75 connected handset calls
         for asp in (0, 2):
             s = sel_vector(format=1, smvoice=0, volume=volume, asp=asp)
             out.append([("on", s), ("off", s)])
@@ -181,7 +182,7 @@ def scenarios(seed):
     return out
 
 
-@unittest.skipUnless(fullflashes(), 'no FW89_FULLFLASH_EL71/S75/S68: the stock scripts are '
+@unittest.skipUnless(fullflashes(), 'no FW89_FULLFLASH_EL71/E71/S75/S68: the stock scripts are '
                      'read from the owner\'s fullflash')
 class StockScripts(unittest.TestCase):
     def test_same_as_audio_scripts_py(self):

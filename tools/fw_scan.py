@@ -13,8 +13,8 @@ by model and version and says whether the dumps of one version agree on the scri
 Where the fields come from (doc/hw/firmware-versions.md):
 - bootcore name at 0x870 or 0xC70 and version at 0x200 or 0x1200 (followed by "LS"), as
   tools/fw89img's readBootcore() and hal/src/board/board_detect.c read them;
-- the firmware's model record: the model (16 bytes) just before "SIEMENS" at 0x8FC80 (SGOLD,
-  SGOLD2) or 0x7FF80 (E-GOLD), the version byte 0x30 before "SIEMENS" (read as hex: 0x45 = v45);
+- the firmware's model record: the model (16 bytes) just before the vendor at 0x8FC80 (SGOLD,
+  SGOLD2) or 0x7FF80 (E-GOLD), the version byte 0x30 before the vendor (read as hex: 0x45 = v45);
 - the audio script(s) as tools/audio_scripts.py finds them, hashed over the table's length;
 - the mask 0801 DSP startup stream: a chain of PLOAD/DLOAD records from a 256-word PLOAD to P:0000
   up to a BRANCH, hashed as boards' `[dsp] stream_sha256` (the records as stored, BRANCH included);
@@ -48,7 +48,7 @@ MIN_SIZE = 1 << 20
 BOOTCORE_NAME_AT = (0x870, 0xC70)
 BOOTCORE_VERSION_AT = (0x200, 0x1200)
 RECORD_AT = (0x8FC80, 0x7FF80)
-VENDOR = b'SIEMENS\x00'
+VENDORS = (b'SIEMENS\x00', b'BENQ-SIEMENS\x00')
 
 # The bsp's board files (pmb887x-emu bsp lib/data/board/siemens-*.toml, the base each includes).
 SGOLD2 = {'C81', 'CL61', 'E71', 'EL71', 'M72', 'M81', 'S68', 'S75', 'SL75'}
@@ -101,7 +101,7 @@ def printable(raw):
 def model_record(d):
 	"""(model, version, language, record address) from the firmware's model record."""
 	for at in RECORD_AT:
-		if len(d) >= at + 16 and d[at:at + 8] == VENDOR:
+		if len(d) >= at + 16 and d[at:at + 16].startswith(VENDORS):
 			model = printable(d[at - 16:at])
 			if model:
 				return (model, '%02X' % d[at - 0x30], printable(d[at - 0x20:at - 0x10]),

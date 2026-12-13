@@ -210,8 +210,10 @@ static void test_personalities(void) {
 
 	CHECK(board != NULL);
 	CHECK(dsp_personality("x-0801") == NULL);
-	for (unsigned int k = 0; k < 2; k++) {
-		const char *name = k ? "s75-0801" : "el71-0801";
+	static const char *const names[] = {"el71-0801", "e71-0801", "s75-0801"};
+	for (size_t k = 0; k < sizeof(names) / sizeof(names[0]); k++) {
+		const char *name = names[k];
+		bool stereo = strcmp(name, "s75-0801") != 0;
 		const struct dsp_personality *p = dsp_personality(name);
 
 		CHECK(p != NULL);
@@ -219,8 +221,8 @@ static void test_personalities(void) {
 			continue;
 		CHECK_STR(p->name, name);
 		CHECK(p->volume >= 2 && p->volume <= 16);
-		CHECK_INT(p->midi_channels, k ? 1u : 2u);
-		CHECK(p->fw89_code == !k);
+		CHECK_INT(p->midi_channels, stereo ? 2u : 1u);
+		CHECK(p->fw89_code == stereo);
 	}
 }
 

@@ -35,6 +35,27 @@ export function readBootcore(data: Uint8Array): Bootcore {
 	return bootcore;
 }
 
+// The stock firmware's model and vendor records (doc/research/flash-and-boot.md, "Emulator model
+// detection").
+export const MODEL_RECORD = 0x8FC70;
+const VENDOR_RECORD = 0x8FC80;
+
+export function modelRecord(data: Uint8Array): string | undefined {
+	if (data.length < VENDOR_RECORD + 16)
+		return undefined;
+	const vendor = ascii(data, VENDOR_RECORD, 16);
+	return vendor === 'SIEMENS' || vendor === 'BENQ-SIEMENS' ? ascii(data, MODEL_RECORD, 16) : undefined;
+}
+
+// These model tags survive installation. BC85 v0300 alone identifies three phones.
+export function bootcoreModel(data: Uint8Array, core: Bootcore): string | undefined {
+	const offset = core.name === 'BC85' ? 0x3E000 : core.name === 'BC75' ? 0x210 : undefined;
+	if (offset === undefined || offset + 8 > data.length)
+		return undefined;
+	const tag = ascii(data, offset, 8);
+	return /^[A-Z][A-Z0-9]{1,7}$/.test(tag) ? tag : undefined;
+}
+
 export function bootcoreText(b: Bootcore): string {
 	return `${b.name ?? '(no name)'} v${b.version === undefined ? '(none)' : hex(b.version, 4)}`;
 }
@@ -46,6 +67,12 @@ export function checkBase(base: Uint8Array, board: Board): void {
 	const bootcore = readBootcore(base);
 	if (bootcore.name !== board.bootcore.name || bootcore.version !== board.bootcore.version)
 		fail(`the base's bootcore is ${bootcoreText(bootcore)}, board "${board.name}" expects ${bootcoreText(board.bootcore)}: wrong board?`);
+	const retained = bootcoreModel(base, bootcore);
+	const stock = modelRecord(base);
+	if ((retained && retained.toLowerCase() !== board.name) || (stock && stock.toLowerCase() !== board.name))
+		fail(`the base identifies bootcore model ${retained ?? '(none)'} and firmware model ${stock ?? '(none)'}: wrong board for "${board.name}"`);
+	if (bootcore.name === 'BC85' && board.flash.size === 64 * 0x100000 && !retained)
+		fail('the base has no BC85 model tag: wrong board or damaged dump');
 	for (const r of keptRegions(board)) {
 		const at = offsetOf(board, r.start);
 		if (isErased(base.subarray(at, at + r.size)))

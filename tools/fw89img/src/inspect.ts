@@ -1,17 +1,12 @@
 // SPDX-License-Identifier: MIT
 import { type Board, DEFAULT_BOARDS, keptRegions, listBoards, loadBoard, offsetOf, regionOf } from './board.ts';
-import { type Bootcore, bootcoreText, readBootcore } from './flash.ts';
+import { type Bootcore, bootcoreText, bootcoreModel, modelRecord, MODEL_RECORD, readBootcore } from './flash.ts';
 import { type EntryForms, type Fw89Header, FLAG_DEBUG, FLAG_DIRTY, REGION_KEPT, entryForms, readHeader, regionIdName, versionText } from './header.ts';
 import { type StockEntry, STOCK_TYPES, readStock } from './stock.ts';
 import { ascii, dataShare, hex, sha256, size } from './util.ts';
 
 const SLOT = 0x80000;
 const SLOT_ADDRESS = 0xA0080000;
-// The stock firmware's model and vendor records (doc/research/flash-and-boot.md, "Emulator model
-// detection").
-const MODEL_RECORD = 0x8FC70;
-const VENDOR_RECORD = 0x8FC80;
-
 export interface Partition {
 	name: string;
 	start: number;
@@ -35,14 +30,18 @@ export interface InspectReport {
 	partitionsNote?: string;
 }
 
-// Phones of one platform share a bootcore (EL71 and S68): the stock model record decides.
+// Phones of one platform share a bootcore (EL71, E71 and S68): the stock model record decides.
 export function matchBoard(data: Uint8Array, dir = DEFAULT_BOARDS): Board | undefined {
 	const bootcore = readBootcore(data);
-	const model = data.length >= VENDOR_RECORD + 16 && ascii(data, VENDOR_RECORD, 16) === 'SIEMENS'
-		? ascii(data, MODEL_RECORD, 16).toLowerCase() : undefined;
+	const retained = bootcoreModel(data, bootcore);
+	const stock = modelRecord(data);
+	if (retained && stock && retained !== stock)
+		return undefined;
+	const model = (retained ?? stock)?.toLowerCase();
 	const matches = listBoards(dir).map((name) => loadBoard(name, dir)).filter((board) =>
 		board.flash.size === data.length && board.bootcore.name === bootcore.name && board.bootcore.version === bootcore.version);
-	return matches.find((board) => board.name === model) ?? matches[0];
+	return model ? matches.find((board) => board.name === model)
+		: matches.length === 1 ? matches[0] : undefined;
 }
 
 // The stock firmware's own region table, through @sie-js/fw (for information only).
@@ -81,8 +80,7 @@ export async function inspect(file: string, data: Uint8Array, options: { board?:
 		kept: [],
 		map: [],
 	};
-	if (data.length >= VENDOR_RECORD + 16 && ascii(data, VENDOR_RECORD, 16) === 'SIEMENS')
-		report.modelRecord = ascii(data, MODEL_RECORD, 16);
+	report.modelRecord = modelRecord(data);
 	report.fw89 = readHeader(data.subarray(SLOT, SLOT + 0x100));
 	if (board) {
 		report.board = board.name;

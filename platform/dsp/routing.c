@@ -561,7 +561,7 @@ int audio_route_call(bool active) {
 		connected = false;
 		return ret;
 	}
-	if (strcmp(board, "el71") == 0)
+	if (strcmp(board, "el71") == 0 || strcmp(board, "e71") == 0)
 		cfg.step = 9;
 	else if (strcmp(board, "s75") == 0)
 		cfg.step = 13;

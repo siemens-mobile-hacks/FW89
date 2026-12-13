@@ -181,3 +181,23 @@ One request, as the stock runs it:
 - Bluetooth, car kit, TTY, recording, video and the AMR/voice recorder scenarios were not traced,
   only simulated.
 - What the stored words of opcodes 21 and 23 are used for.
+
+### E71 v45
+
+The stock BC85 v0300 bootcore at flash offset 0x3E000 identifies E71. The
+firmware model at 0x8FC70 has vendor BENQ-SIEMENS at 0x8FC80. The bootcore
+tag survives installation and distinguishes E71, EL71 and S68.
+
+The E71 v45 dump scanned with `tools/fw_scan.py` and `fw89img` has the
+EL71 mask 0801 startup stream at A0C77414 (14,742 bytes), the shared MIDI
+bank at A086166C and the NTC table at A01E8CA4. The routing script at
+A080A686 has its own hash, version 0x14, hardware ID 0x2D and 13,123 words.
+The board file pins the stream and script hashes.
+
+The host routing comparison with `FW89_FULLFLASH_E71` found a DConfJTab
+with 25 data words at script word 0x16B0. Its additional count word brings
+the parameter count to 26, within the 27-word DSP pipe. The C and Python
+interpreters agreed on all 628 sequences, including the handset call
+selectors (Format Call, Freq08, Volume 8). E71 starts at the EL71 volume
+settings with its own routing script. Physical output levels and microphone
+operation still need hardware testing.

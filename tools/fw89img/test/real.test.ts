@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// On copies of the user's fullflashes; skipped when FW89_FULLFLASH_EL71 / FW89_FULLFLASH_S75 are
+// On copies of the user's fullflashes; skipped when FW89_FULLFLASH_* are
 // unset. The originals are only read, and their hashes are checked before and after.
 import assert from 'node:assert/strict';
 import { copyFileSync, readFileSync, writeFileSync } from 'node:fs';
@@ -13,19 +13,27 @@ const MiB = 0x100000;
 const KiB = 0x400;
 
 // doc/research/flash-and-boot.md; the mask 0801 DSP streams from doc/hw/dsp-boot.md
+const EL71 = {
+	stream: { address: 0xA0C83C18, length: 14742, sha256: 'e8c1e3dd24bc5814349e15d35405751c5e9f6bfe6b5ae7b935859e7fcb50dc7b' },
+	bootcore: { name: 'BC85', version: 0x0300 },
+	midiBank: 0xA086BA64, // doc/hw/dsp-midi.md
+	ntcTable: 0xA01DDDCC, // doc/hw/battery.md fact 33
+	entry: { pointer: 0xA0090000, cjkt: true, entry: 0xA0090000 },
+	partitions: [
+		['BCORE', 0xA0000000, 256 * KiB], ['EELITE', 0xA0040000, 256 * KiB], ['TEGIC', 0xA2000000, 256 * KiB],
+		['FFS_2', 0xA2040000, 8 * MiB], ['FFS_0', 0xA2840000, 17.75 * MiB], ['FFS_1', 0xA3A00000, 5 * MiB],
+		['EEFULL', 0xA3F40000, 512 * KiB], ['EXIT', 0xA3FC0000, 256 * KiB],
+	],
+	kept: [['BCORE', 0xA0000000, 256 * KiB], ['EELITE', 0xA0040000, 256 * KiB], ['EEFULL', 0xA3F40000, 512 * KiB]],
+} as const;
+
 const DOCUMENTED = {
-	el71: {
-		stream: { address: 0xA0C83C18, length: 14742, sha256: 'e8c1e3dd24bc5814349e15d35405751c5e9f6bfe6b5ae7b935859e7fcb50dc7b' },
-		bootcore: { name: 'BC85', version: 0x0300 },
-		midiBank: 0xA086BA64, // doc/hw/dsp-midi.md
-		ntcTable: 0xA01DDDCC, // doc/hw/battery.md fact 33
-		entry: { pointer: 0xA0090000, cjkt: true, entry: 0xA0090000 },
-		partitions: [
-			['BCORE', 0xA0000000, 256 * KiB], ['EELITE', 0xA0040000, 256 * KiB], ['TEGIC', 0xA2000000, 256 * KiB],
-			['FFS_2', 0xA2040000, 8 * MiB], ['FFS_0', 0xA2840000, 17.75 * MiB], ['FFS_1', 0xA3A00000, 5 * MiB],
-			['EEFULL', 0xA3F40000, 512 * KiB], ['EXIT', 0xA3FC0000, 256 * KiB],
-		],
-		kept: [['BCORE', 0xA0000000, 256 * KiB], ['EELITE', 0xA0040000, 256 * KiB], ['EEFULL', 0xA3F40000, 512 * KiB]],
+	el71: EL71,
+	e71: {
+		...EL71,
+		stream: { ...EL71.stream, address: 0xA0C77414 },
+		midiBank: 0xA086166C,
+		ntcTable: 0xA01E8CA4,
 	},
 	s75: {
 		stream: { address: 0xA0CBF584, length: 14752, sha256: 'c7e5cd6a4ca0e5fb52810a3c783b8c28d1898150ee5a866522dfe5ac3a49977b' },
@@ -42,11 +50,18 @@ const DOCUMENTED = {
 	},
 } as const;
 
-for (const name of ['el71', 's75'] as const) {
+// The S75 v40, v47 and v52 releases put the same resources at different offsets.
+const S75_OFFSETS = new Map([
+	[0x47, { stream: 0xA0CBE718, script: 0xA03F8CF2, ntcTable: 0xA041B2D0, midiBank: 0xA042EC68 }],
+	[0x52, { stream: 0xA0CBF610, script: 0xA03F9252, ntcTable: 0xA041B818, midiBank: 0xA042F26C }],
+]);
+
+for (const name of ['el71', 'e71', 's75'] as const) {
 	const original = process.env[`FW89_FULLFLASH_${name.toUpperCase()}`];
 	describe(`${name} fullflash`, { skip: original ? false : `FW89_FULLFLASH_${name.toUpperCase()} is unset` }, () => {
 		const board = loadBoard(name);
 		const doc = DOCUMENTED[name];
+		const offsets = name === 's75' && original ? S75_OFFSETS.get(readFileSync(original)[0x8FC50]) : undefined;
 		let originalHash = '';
 		let dir = '';
 		let base = '';
@@ -93,7 +108,7 @@ for (const name of ['el71', 's75'] as const) {
 			const flash = readFileSync(out);
 			const index = readStock(flash.subarray(offsetOf(board, stock.start), offsetOf(board, stock.start + stock.size)));
 			assert.deepEqual(index?.map((e) => e.name), ['dsp-stream', 'ntc-table', 'midi-bank', 'audio-script']);
-			assert.equal(index![2].source, doc.midiBank);
+			assert.equal(index![2].source, offsets?.midiBank ?? doc.midiBank);
 			assert.equal(index![2].length, 19732);
 			assert.equal(index![2].sha256, '970e27689d1e70b62a21d001fcfc1fd3a45f4d87796e0bb7d42302a7edfc7532');
 		});
@@ -106,13 +121,13 @@ for (const name of ['el71', 's75'] as const) {
 			const stock = regionOf(board, 'stock');
 			const index = readStock(flash.subarray(offsetOf(board, stock.start), offsetOf(board, stock.start + stock.size)));
 			assert.deepEqual(index?.map((e) => e.name), ['dsp-stream', 'ntc-table', 'audio-script']);
-			assert.equal(index![2].source, board.audio!.script);
+			assert.equal(index![2].source, offsets?.script ?? board.audio!.script);
 			assert.ok(board.audio!.sha256.includes(index![2].sha256));
 			assert.equal(index![2].type, 4);
-			assert.equal(index![1].source, doc.ntcTable);
+			assert.equal(index![1].source, offsets?.ntcTable ?? doc.ntcTable);
 			assert.equal(index![1].length, 220);
 			assert.equal(index![1].sha256, '35f5e64a3c8952a882040a7abca08eddd4715461f82bfae17d07b7954aaaa154');
-			assert.equal(index![0].source, doc.stream.address);
+			assert.equal(index![0].source, offsets?.stream ?? doc.stream.address);
 			assert.equal(index![0].sha256, doc.stream.sha256);
 			assert.equal(index![0].length, doc.stream.length);
 			assert.doesNotMatch(r.stderr, /DSP startup stream/);
@@ -125,7 +140,7 @@ for (const name of ['el71', 's75'] as const) {
 
 			const i = JSON.parse(runTool(['inspect', out, '--json']).stdout);
 			assert.equal(i.board, name);
-			// The S75 and S68 share one image (D84): its header names the image.
+			// Shared headers identify the image, while the retained tag identifies the phone.
 			assert.equal(i.fw89.board, board.image ?? name);
 			assert.deepEqual(i.slot, { pointer: 0xA0080000, cjkt: true, trampoline: 0xA0080100, entry: 0xA0080100 });
 		});
@@ -141,7 +156,7 @@ for (const name of ['el71', 's75'] as const) {
 			assert.equal(r.status, 1);
 			assert.match(r.stderr, /kept region EEFULL differs from the base in 1 bytes/);
 
-			const other = name === 'el71' ? 's75' : 'el71';
+			const other = name === 'el71' ? 'e71' : 'el71';
 			r = runTool(['build-flash', '--board', other, '--base', base, '--image', image]);
 			assert.equal(r.status, 1);
 			assert.match(r.stderr, /wrong board/);

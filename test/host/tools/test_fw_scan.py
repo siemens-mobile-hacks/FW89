@@ -69,6 +69,15 @@ class Scan(unittest.TestCase):
 		self.assertFalse(r['fbk'])
 		self.assertIn('S75 v40 BC75/0202', f.fmt(r, False))
 
+	def test_benq_siemens(self):
+		d = bytearray(flash())
+		d[0x8FC50] = 0x45
+		d[0x8FC70:0x8FC80] = b'E71'.ljust(16, b'\0')
+		d[0x8FC80:0x8FC90] = b'BENQ-SIEMENS'.ljust(16, b'\0')
+		self.assertEqual(f.model_record(d), ('E71', '45', 'lg1', 0xA008FC70))
+		d[0x8FC8C] = ord('X')
+		self.assertIsNone(f.model_record(d)[0])
+
 	def test_fbk(self):
 		hdr = b'FBK\x00' + struct.pack('<III', 1, f.FLASH_BASE, SIZE)
 		r = self.scan(flash(hdr))
