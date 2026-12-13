@@ -3,6 +3,8 @@
 #define FW89_REGS_PMB8875
 #include <board.h>
 #include <hal/board.h>
+#include <hal/stm.h>
+#include <hal/usart.h>
 #include <pmb887x.h>
 
 #include "boot-internal.h"
@@ -30,14 +32,75 @@ bool hal_sk65_ru(void) {
 }
 #endif
 
+/* Boot runs before .data and .bss. The pin list stays in the image. */
+static const uint8_t straps[] = {GPIO_PIPESTAT0, GPIO_PIPESTAT1, GPIO_PIPESTAT2, GPIO_TRACEPKT0,
+        GPIO_TRACEPKT1, GPIO_TRACEPKT2, GPIO_TRACEPKT3, GPIO_TRACEPKT4};
+
+#ifdef FW89_S66_RAM
+static void settle(void) {
+	uint32_t start = hal_stm_us();
+	while (hal_stm_us() - start < 4)
+		;
+}
+
+static void put_byte(uint8_t n) {
+	static const char hex[] = "0123456789abcdef";
+	hal_usart0_putc(hex[n >> 4]);
+	hal_usart0_putc(hex[n & 15]);
+}
+#endif
+
 const struct fw89_board *hal_sgold_detect(struct hal_board_facts *facts) {
-	/* Before SDRAM is live, an automatic array could call the relocated memcpy. */
-	static const uint8_t pins[] = {GPIO_PIPESTAT0, GPIO_PIPESTAT1, GPIO_PIPESTAT2, GPIO_TRACEPKT0,
-	        GPIO_TRACEPKT1, GPIO_TRACEPKT2, GPIO_TRACEPKT3, GPIO_TRACEPKT4};
-	for (unsigned i = 0; i < sizeof(pins); i++)
-		if (GPIO_PIN(pins[i]) & GPIO_DATA)
-			facts->straps |= 1u << i;
 	const volatile uint8_t *model = (const volatile uint8_t *)0xA0000210;
+#ifdef FW89_S66_RAM
+	bool is_s66 = model[0] == 'S' && model[1] == '6' && model[2] == '6' && !model[3];
+#endif
+	uint8_t raw = 0;
+	for (unsigned i = 0; i < sizeof(straps); i++) {
+		uint32_t pin = GPIO_PIN(straps[i]);
+		if (pin & GPIO_DATA)
+			raw |= 1u << i;
+#ifdef FW89_S66_RAM
+		if (is_s66) {
+			GPIO_PIN(straps[i]) = pin | GPIO_ENAQ;
+			GPIO_PIN(straps[i]) = GPIO_PS_MANUAL;
+		}
+#endif
+	}
+	facts->straps = raw;
+#ifdef FW89_S66_RAM
+	if (is_s66) {
+		uint8_t first = 0, second = 0;
+		settle();
+		for (unsigned i = 0; i < sizeof(straps); i++) {
+			if (GPIO_PIN(straps[i]) & GPIO_DATA)
+				first |= 1u << i;
+			settle();
+			uint32_t pin = GPIO_PIN(straps[i]);
+			if (pin & GPIO_DATA)
+				second |= 1u << i;
+			GPIO_PIN(straps[i]) = pin | GPIO_ENAQ;
+		}
+		facts->straps = first;
+		hal_usart0_puts("S66 straps raw=");
+		put_byte(raw);
+		hal_usart0_puts(" input=");
+		put_byte(first);
+		hal_usart0_putc('/');
+		put_byte(second);
+		hal_usart0_puts(" expected=46\r\n");
+		if (first != second)
+			return NULL;
+	}
+#ifndef FW89_SGOLD_ONLY
+	else {
+		hal_usart0_puts("S66 model bytes=");
+		for (unsigned i = 0; i < 4; ++i)
+			put_byte(model[i]);
+		hal_usart0_puts(" expected=53363600\r\n");
+	}
+#endif
+#endif
 #ifdef FW89_SGOLD_ONLY
 	unsigned matches;
 	const struct fw89_board *detected =

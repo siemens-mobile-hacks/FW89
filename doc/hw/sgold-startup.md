@@ -70,3 +70,32 @@ models the bus and timers but cannot qualify physical SDRAM timing.
    26 MHz. The NSH diagnostic measures GPTU0 against STM after the cable
    preloader, without a PLL change. The ARM926EJ-S CP15 wait-for-interrupt
    instruction (c7,c0,4) leaves the clocks and EBU untouched.
+
+## S66 cable strap sampling, 2026-12-13
+
+The owner's physical S66 at RAM diagnostic e2eea5d0 printed MANID 1823,
+CHIPID 1A05, Intel 0089:880D 32 MiB on CS0, BC65 0200 and straps 7
+(hex). That last value indicates DATA high on 68, 67 and 66. It was
+sampled without pin setup. It cannot identify the board as HWID 333.
+The known 46 pattern requires 67, 66 and 72 high.
+
+The Cingular S66 GPIO trace around 0.152314096–0.152358470 s shows stock
+reading the eight pins in fact 2 at A100A044, setting ENAQ (bit 15) at
+A100A04C and writing 0100 at A100A058. This selects input, manual control,
+no pull. Initial C100/C300 values contained a pull-down. Stock configures
+all eight before taking the first DATA sample at A100A320, 2.749 us after
+the final 0100 write. It reads each pin a second time ~3.95 us later at
+A100A2AC, then sets ENAQ at A100A2B4, leaving 8100/8300. The emulator's
+externally supplied DATA bits did not change, so it cannot predict how
+the physical pins settle. The cable diagnostic uses at least 4 us before
+the first sample and between paired reads. Disagreement fails closed.
+The original bootcore model, hardware ID, chip, NOR and bootcore checks
+remain mandatory. No alternate strap pattern was added.
+
+The S66 stock caller at A140C068 checks an override at A0080210 (FFFF
+in this control). A140C0C0 configures the pins and A140C0CC–A140C108
+packs DATA in the above order. The result at A8721C58 was 46 in stock
+RAM. A140BFB8 uses bits 0–4. Mobile type 6 maps to base 323 and type 7
+to 327 (A140C120/A140C124). Band bit 40 is separate. A140BF60–A140BF8C
+requires type 6. The S66 BSP identifies the combined profile as 333.
+The C65 BSP has 07, so accepting that value risks a model collision.
