@@ -18,7 +18,7 @@
 /* The running clock's caps (D65), fastest first. */
 #if defined(FW89_SGOLD_FULL) && defined(FW89_RAMBOOT)
 #define CPU_DEFAULT_MHZ 104
-static const int16_t cpu_caps[] = {CPU_DEFAULT_MHZ, 52, 26};
+static const int16_t cpu_caps[] = {208, CPU_DEFAULT_MHZ, 52, 26};
 #else
 #define CPU_DEFAULT_MHZ 208
 static const int16_t cpu_caps[] = {CPU_DEFAULT_MHZ, 104, 52};
@@ -585,7 +585,7 @@ static void processor_build(fw89_screen *s) {
 	back_softkeys(s, true);
 }
 
-static void processor_activate(fw89_screen *s, unsigned row) {
+static void processor_apply(fw89_screen *s, unsigned row) {
 	if (row < 1 || row > N_CPU_CAPS)
 		return;
 	int32_t mhz = cpu_caps[row - 1];
@@ -599,6 +599,32 @@ static void processor_activate(fw89_screen *s, unsigned row) {
 		}
 	}
 	fw89_list_set_focus(s, row);
+}
+
+#if defined(FW89_SGOLD_FULL) && defined(FW89_RAMBOOT)
+static void confirm_fast(fw89_screen *s, bool left) {
+	if (left)
+		processor_apply(s, 1);
+}
+#endif
+
+static void processor_activate(fw89_screen *s, unsigned row) {
+#if defined(FW89_SGOLD_FULL) && defined(FW89_RAMBOOT)
+	if (row == 1) {
+		struct fw89_dialog d = {
+		        .icon = FW89_ICON_WARNING,
+		        .tone = FW89_TONE_WARN,
+		        .title = fw89_tr("settings.overclock"),
+		        .text = fw89_tr("settings.overclock_risk"),
+		        .left = fw89_tr("settings.overclock_try"),
+		        .right = fw89_tr("ui.cancel"),
+		        .done = confirm_fast,
+		};
+		fw89_dialog_show(s, &d);
+		return;
+	}
+#endif
+	processor_apply(s, row);
 }
 
 static const struct fw89_screen_def processor_def = {

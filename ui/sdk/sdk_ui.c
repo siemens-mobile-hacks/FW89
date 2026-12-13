@@ -832,7 +832,7 @@ static enum cpu_level cpu_cap(int32_t mhz) {
 
 static int32_t cpu_cap_mhz(enum cpu_level level) {
 #if defined(FW89_SGOLD_FULL) && defined(FW89_RAMBOOT)
-	return level == CPU_LEVEL_26M ? 26 : level == CPU_LEVEL_52M ? 52 : 104;
+	return level == CPU_LEVEL_26M ? 26 : level == CPU_LEVEL_52M ? 52 : level == CPU_LEVEL_208M ? 208 : 104;
 #else
 	return level == CPU_LEVEL_104M ? 104 : level == CPU_LEVEL_52M ? 52 : 208;
 #endif
@@ -968,6 +968,15 @@ int fw89_sys_set(int id, int32_t value) {
 			break;
 		}
 		case FW89_SYS_CPU_MAX_MHZ: {
+#if defined(FW89_SGOLD_FULL) && defined(FW89_RAMBOOT)
+			/* The experimental rate never enters the persistent settings map. */
+			if (value == 208) {
+				if (!ui_clock_test_accepted())
+					return -EPERM;
+				ret = cpu_max_set(CPU_LEVEL_208M);
+				break;
+			}
+#endif
 			enum cpu_level cap = cpu_cap(value);
 			if (cap == CPU_LEVELS)
 				return -ERANGE;

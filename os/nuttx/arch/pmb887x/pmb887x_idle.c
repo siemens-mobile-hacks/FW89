@@ -13,37 +13,51 @@
 
 #ifdef CONFIG_PMB887X_SGOLD_FULL
 #include <errno.h>
+#include <hal/boot.h>
 #include <hal/clock.h>
 #include <hal/os.h>
 
-/* The flash build stays at 104 MHz. The S66 RAM build also offers CPU-only
- * /2 and /4 settings. Invalidate the interval spanning a switch for the status widget. */
+/* Read the actual source on the guarded 26 MHz fallback and after a
+ * rejected transition. Never publish a requested speed as the active one. */
 static uint64_t idle_us, since_us;
-static enum cpu_level running = CPU_LEVEL_104M;
+static enum cpu_level active_clock(void) {
+#ifdef FW89_S66_RAM_104
+	switch (hal_clock_cpu_hz()) {
+		case 26000000:
+			return CPU_LEVEL_26M;
+		case 52000000:
+			return CPU_LEVEL_52M;
+		case 208000000:
+			return CPU_LEVEL_208M;
+	}
+#endif
+	return CPU_LEVEL_104M;
+}
 
 void cpu_stats_snapshot(struct cpu_snapshot *out) {
 	irqstate_t flags = up_irq_save();
 	*out = (struct cpu_snapshot){
 	        .since_us = since_us,
 	        .now_us = hal_time_us(),
-	        .max = running,
+	        .max = active_clock(),
 	};
-	out->wait_us[running] = idle_us;
+	out->wait_us[out->max] = idle_us;
 	up_irq_restore(flags);
 }
 
 enum cpu_level cpu_max(void) {
-	return running;
+	return active_clock();
 }
 
 int cpu_max_set(enum cpu_level max) {
 #ifdef FW89_S66_RAM_104
-	if (max != CPU_LEVEL_104M && max != CPU_LEVEL_52M && max != CPU_LEVEL_26M)
+	if ((unsigned)max >= CPU_LEVELS)
 		return -ENOTSUP;
 	irqstate_t flags = up_irq_save();
-	bool ok = hal_s66_set_cpu_mhz(max == CPU_LEVEL_104M ? 104 : max == CPU_LEVEL_52M ? 52 : 26);
-	if (ok && running != max) {
-		running = max;
+	static const unsigned rates[CPU_LEVELS] = {26, 52, 104, 208};
+	enum cpu_level old = active_clock();
+	bool ok = old == max || hal_s66_set_cpu_mhz(rates[max]);
+	if (old != active_clock()) {
 		since_us = hal_time_us();
 		idle_us = 0;
 	}

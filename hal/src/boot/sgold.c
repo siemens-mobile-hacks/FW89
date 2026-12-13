@@ -133,23 +133,81 @@ const struct fw89_board *hal_sgold_detect(struct hal_board_facts *facts) {
 
 #if !defined(FW89_RAMBOOT) || defined(FW89_S66_RAM_104)
 #ifdef FW89_S66_RAM_104
-/* Stock A14B78C0..D8 divides only the CPU. Never touch the PLL or the
- * EBU while running the UI. The 104 MHz state has a dormant /2 setting. */
+/* Experimental PMB8875 AHB source. Keep the cable configuration of every
+ * external bus. Never touch the SDRAM controller, PLL ratio or supply. */
+#define S66_PHASE2_ENABLE (CGU_OSC_PHASE2_POWER_UP | CGU_OSC_PHASE2_BYPASS_N)
+#define S66_PHASE2_208 (1u << CGU_CON0_PHASE2_K1_SHIFT)
+
+static uint32_t saved_con0;
+
+static bool stable_memory_clock(void) {
+	return (SCU_EBUCLC2 & 0x11) == 0x11 &&
+	       (CGU_CON2 & CGU_CON2_EBU_CLKSEL) == CGU_CON2_EBU_CLKSEL_PLL &&
+	       !(EBU_CON & (EBU_CON_SDCMSEL | EBU_CON_BUSCLK)) &&
+	       EBU_ADDRSEL(1) == 0xA8000041 && EBU_BUSCON(1) == 0x30700200 &&
+	       s66_loader_timing(EBU_SDRMCON(0)) && EBU_SDRMOD(0) == 0x33 &&
+	       (EBU_SDRMREF(0) & EBU_SDRMREF_REFRESHC) == 6 &&
+	       EBU_ADDRSEL(4) == 0xA0000011 && EBU_BUSCON(4) == 0x80520637;
+}
+
+/* Called with IRQ masked. Switch from SRAM and read the selector back before
+ * powering a source down. Preserve the inactive phase configuration. */
+static HAL_RAMFUNC bool phase2_select(bool on, uint32_t base) {
+	const uint32_t normal = 0x00220002, fast = 0x00420002;
+	const uint32_t osc = 0x00030101;
+	__asm__ volatile("mcr p15, 0, %0, c7, c10, 4" : : "r"(0) : "memory");
+	if (on) {
+		uint32_t next = (base & ~CGU_CON0_PHASE2_CONFIG) | S66_PHASE2_208;
+		CGU_CON0 = next;
+		CGU_OSC = osc | S66_PHASE2_ENABLE;
+		uint32_t start = STM_TIM0;
+		for (unsigned n = 0; n < 10000 && STM_TIM0 - start < 2; ++n)
+			;
+		if (STM_TIM0 - start >= 2 && CGU_CON0 == next &&
+		        CGU_OSC == (osc | S66_PHASE2_ENABLE) && (CGU_STAT & CGU_STAT_LOCK)) {
+			CGU_CON1 = fast;
+			if (CGU_CON1 == fast)
+				return true;
+		}
+	}
+	CGU_CON1 = normal;
+	if (CGU_CON1 != normal)
+		return false;
+	CGU_OSC = osc;
+	CGU_CON0 = base;
+	return !on;
+}
+
 bool hal_s66_set_cpu_mhz(unsigned mhz) {
 	uint32_t mask = CGU_CON2_CPU_DIV | CGU_CON2_CPU_DIV_EN;
 	uint32_t old = CGU_CON2;
+	bool fast = CGU_CON1 == 0x00420002;
 
-	if ((mhz != 104 && mhz != 52 && mhz != 26) || (old & ~mask) != (0x2000E122 & ~mask) ||
-	        hal_clock_ahb_hz() != 104000000)
+	if ((mhz != 208 && mhz != 104 && mhz != 52 && mhz != 26) ||
+	        (old & ~mask) != (0x2000E122 & ~mask) ||
+	        (!fast && CGU_CON1 != 0x00220002))
 		return false;
-	uint32_t next = (old & ~mask) | (mhz == 104 ? 0x100u : mhz == 52 ? 0x1100u : 0x1300u);
+	if (fast && mhz != 208 && !phase2_select(false, saved_con0))
+		return false;
+	if (!fast && mhz == 208) {
+		if (CGU_OSC != 0x00030101 || !stable_memory_clock() ||
+		        hal_clock_ahb_hz() != 104000000)
+			return false;
+		saved_con0 = CGU_CON0;
+		if (!phase2_select(true, saved_con0))
+			return false;
+	}
+	uint32_t next = (old & ~mask) | (mhz >= 104 ? 0x100u : mhz == 52 ? 0x1100u : 0x1300u);
 	if (old != next) {
 		__asm__ volatile("mcr p15, 0, %0, c7, c10, 4" : : "r"(0) : "memory");
 		CGU_CON2 = next;
-		if (CGU_CON2 != next) {
-			CGU_CON2 = old;
-			return false;
-		}
+	}
+	if (CGU_CON2 != next || hal_clock_cpu_hz() != mhz * 1000000u ||
+	        (mhz == 208 && !stable_memory_clock())) {
+		if (mhz == 208)
+			phase2_select(false, saved_con0);
+		CGU_CON2 = old;
+		return false;
 	}
 	return true;
 }
@@ -223,12 +281,15 @@ bool hal_s66_ram_ready(const struct fw89_board *board, uint32_t *expected) {
 	ok &= report_reg(" cpu_hz", cpu_hz, cpu_hz == 26000000);
 	ok &= report_reg("\r\nS66 chip", chip, (chip & 0xFFFF) == 0x1A05);
 	ok &= report_reg(" osc", osc, !(osc & CGU_OSC_PLL_BYPASS_N));
-	report_reg(" con1", con1, true);
-	ok &= report_reg(" con2", con2, !(con2 & CGU_CON2_EBU_CLKSEL));
+	ok &= report_reg(" con1", con1, con1 == 0);
+	ok &= report_reg(" con2", con2, con2 == 0);
 	ok &= report_reg("\r\nS66 cs0", cs0, cs0 == 0xA0000011);
-	ok &= report_reg(" bus0", bus0, bus0 == 0x80502600);
+	/* An unfamiliar protected CS0 can remain exactly as used at 26 MHz.
+	 * Never use it to justify switching clocks or changing the NOR alias. */
+	bool switch_ok = report_reg(" bus0", bus0, bus0 == 0x80502600);
+	ok &= (bus0 & BIT(31)) != 0;
 	ok &= report_reg(" cs4", cs4, !(cs4 & 1));
-	report_reg(" ebu", ebu, true);
+	switch_ok &= report_reg(" ebu", ebu, ebu == 0);
 	ok &= report_reg("\r\nS66 cs1", cs1, cs1 == 0xA8000041);
 	ok &= report_reg(" bus1", bus1, bus1 == 0x30700200);
 	ok &= report_reg(" cs5", cs5, !(cs5 & 1));
@@ -238,7 +299,7 @@ bool hal_s66_ram_ready(const struct fw89_board *board, uint32_t *expected) {
 	ok &= report_reg(" stat", stat, !(stat & EBU_SDRSTAT_SDRM_BUSY));
 	hal_usart0_puts("\r\n");
 	hal_usart0_flush();
-	*expected = timing;
+	*expected = switch_ok ? timing : 0;
 	return ok;
 }
 

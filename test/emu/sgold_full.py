@@ -38,6 +38,7 @@ SCREENS = {
     'players': '5997ec43cd2b6469249e7da2b6f316c2369de018b36cef417c1dad14849d2c21',
 }
 RAM_SCREENS = {
+    'fast': 'e162fe791cae9019462e9bba22f77e638ba69afd82544140500b848658f13534',
     'home': 'a7a5d77d04c44c19c23a466a9a14053decbead0b11a9adfbfe2b2ce897d5ffd3',
     'menu': '0f4580e97c60185f9f2795f557ceb7eb7dbdb28b070bd80d3d01ce24836fd24f',
     'settings': 'f29f6613b83ca38b6be1593a7fcce1147bc88c7539cf74450606917cc37b2d45',
@@ -77,7 +78,9 @@ def check_ram_clock(log, trace):
                 ('F45000AC', '2000E122'), ('F4400044', '000000F1'),
                 ('F0000040', '00000E06'), ('F0000040', '00000A06')]
     settings = [('F45000AC', value) for value in ('2000F122', '2000F322', '2000F122', '2000E122')]
-    require([(a, v) for a, v, _ in bus] == expected + settings and
+    enter = [('F45000A4', '22000812'), ('F45000A0', '00030505'), ('F45000A8', '00420002')]
+    leave = [('F45000A8', '00220002'), ('F45000A0', '00030101'), ('F45000A4', '22000012')]
+    require([(a, v) for a, v, _ in bus] == expected + enter + leave + settings and
             all(0x80000 <= int(pc, 16) < 0x98000 for _, _, pc in bus[:len(expected)]),
             f'unexpected S66 clock path: {bus}')
 
@@ -180,6 +183,22 @@ def exercise(name, flash, ram=None):
         require(mounts == [('21102', '/stock'), ('156', '/stock-cache'), ('1572', '/stock-config')],
                 f'unexpected mounts {mounts}')
         screen('home')
+        if ram:
+            press('kp_enter')
+            screen('menu')
+            press('down', 3)
+            press('kp_enter')
+            screen('settings')
+            press('down', 3)
+            press('kp_enter')
+            press('up')
+            press('kp_enter')
+            press('f2')  # Cancel first. The trace must show only one activation.
+            press('kp_enter')
+            press('f1')
+            screen('fast')
+            press('f4')
+            screen('home')
         apps = ('files', 'java', 'terminal', 'settings') if ram else (
             'music', 'files', 'browser', 'java', 'terminal', 'settings')
         for i, app in enumerate(apps):
@@ -188,13 +207,13 @@ def exercise(name, flash, ram=None):
             if i:
                 press('down')
             else:
+                if ram:
+                    press('up', 3)
                 screen('menu')
             press('kp_enter')
-            screen(app)
+            screen('fast' if ram and app == 'settings' else app)
             if ram and app == 'settings':
-                press('down', 3)
-                press('kp_enter')
-                for direction in ('down', 'down', 'up', 'up'):
+                for direction in ('down', 'down', 'down', 'up', 'up'):
                     press(direction)
                     press('kp_enter')
             if app == 'files':

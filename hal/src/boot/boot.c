@@ -114,7 +114,12 @@ uint32_t hal_boot_early(void) {
 			hal_usart0_flush();
 			hal_pmic_wdt_force_off(true);
 		}
-		hal_s66_ram_clocks(timing);
+		if (timing)
+			hal_s66_ram_clocks(timing);
+		else {
+			hal_usart0_puts("S66: keeping cable clock 26 MHz, no bus switch\r\n");
+			hal_usart0_flush();
+		}
 #endif
 		hal_boot_image_check('b', console_baud ? console_baud : CONSOLE_DEFAULT_BAUD);
 #else

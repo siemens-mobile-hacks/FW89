@@ -293,11 +293,34 @@ static bool sheet_key(fw89_screen *s, const struct fw89_key *k) {
 	return true;
 }
 
+#if defined(FW89_SGOLD_FULL) && defined(FW89_RAMBOOT)
+/* A single-use grant for the callback of the visible warning only. */
+static bool clock_test;
+bool ui_clock_test_accepted(void) {
+	bool accepted = clock_test;
+	clock_test = false;
+	return accepted;
+}
+#endif
+
 static void dialog_done(fw89_screen *s, bool left) {
 	void (*done)(fw89_screen *, bool) = s->dialog.d.done;
+#if defined(FW89_SGOLD_FULL) && defined(FW89_RAMBOOT)
+	const struct fw89_dialog *d = &s->dialog.d;
+	bool accepted = left && s == ui_front() && d->text && d->title && d->left &&
+	        !strcmp(d->title, fw89_tr("settings.overclock")) &&
+	        !strcmp(d->text, fw89_tr("settings.overclock_risk")) &&
+	        !strcmp(d->left, fw89_tr("settings.overclock_try"));
+#endif
 	ui_screen_overlay_close(s);
+#if defined(FW89_SGOLD_FULL) && defined(FW89_RAMBOOT)
+	clock_test = accepted;
+#endif
 	if (done)
 		done(s, left);
+#if defined(FW89_SGOLD_FULL) && defined(FW89_RAMBOOT)
+	clock_test = false;
+#endif
 }
 
 static bool dialog_key(fw89_screen *s, const struct fw89_key *k) {

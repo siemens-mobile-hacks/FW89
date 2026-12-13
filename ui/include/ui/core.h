@@ -313,6 +313,9 @@ void ui_appmgr_key(const struct fw89_key *k);
 void ui_appmgr_tick(void);
 /* The screen in front (system or app). */
 fw89_screen *ui_front(void);
+#if defined(FW89_SGOLD_FULL) && defined(FW89_RAMBOOT)
+bool ui_clock_test_accepted(void);
+#endif
 /* "uidemo/folder+sheet", "home", "menu", "switcher+dialog". */
 void ui_front_path(char *buf, size_t len);
 /* Rebuild everything (language, theme, status). */
