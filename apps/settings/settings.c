@@ -588,11 +588,15 @@ static void processor_build(fw89_screen *s) {
 static void processor_activate(fw89_screen *s, unsigned row) {
 	if (row < 1 || row > N_CPU_CAPS)
 		return;
-	if (st_set(FW89_SYS_CPU_MAX_MHZ, cpu_caps[row - 1]) < 0) {
+	int32_t mhz = cpu_caps[row - 1];
+	if (st_set(FW89_SYS_CPU_MAX_MHZ, mhz) < 0) {
+		/* Saving the preference can fail after a successful clock change. */
 		load(FW89_SYS_CPU_MAX_MHZ);
-		fw89_toast(fw89_tr("settings.cpu_failed"), FW89_ICON_WARNING);
-		fw89_screen_rebuild(s);
-		return;
+		if (st_get(FW89_SYS_CPU_MAX_MHZ) != mhz) {
+			fw89_toast(fw89_tr("settings.cpu_failed"), FW89_ICON_WARNING);
+			fw89_screen_rebuild(s);
+			return;
+		}
 	}
 	fw89_list_set_focus(s, row);
 }
