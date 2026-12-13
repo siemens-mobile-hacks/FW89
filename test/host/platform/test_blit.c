@@ -69,6 +69,12 @@ int main(void) {
 	CHECK_INT(blit_fill16(dst, 8, 0, 2, 2), -EFAULT);
 	CHECK_INT(blit_copy16(dst, 8, src, -1, 2, 2), -EINVAL);
 	CHECK_INT(blit_fill16(NULL, 8, 0, 2, 2), -EINVAL);
+	/* A three-row span can wrap a 32-bit byte count back to one row. */
+	paged = 0;
+	CHECK_INT(blit_copy16(dst, 8, src, 1 << 30, 2, 3), -EINVAL);
+	CHECK_INT(blit_copy16(dst, 1 << 30, src, 8, 2, 3), -EINVAL);
+	CHECK_INT(blit_fill16(dst, 1 << 30, 0, 2, 3), -EINVAL);
+	CHECK_INT(blit_fill16((uint16_t *)(UINTPTR_MAX - 1), 8, 0, 2, 2), -EINVAL);
 	CHECK_INT(dma_calls, 0);
 	CHECK_INT(cache_calls, 0);
 	CHECK_INT(locks, 0);
