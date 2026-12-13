@@ -75,7 +75,7 @@ These are P5 measurements, before linking additional display support.
 The S66 build now produces one shared pair of emulator images. Each
 profile uses the same payloads and its own unmodified stock base.
 Set FW89_FULLFLASH_S66, FW89_FULLFLASH_S65, FW89_FULLFLASH_CX65,
-FW89_FULLFLASH_CX70, FW89_FULLFLASH_C75 and FW89_FULLFLASH_ME75 to
+FW89_FULLFLASH_CX70, FW89_FULLFLASH_M65, FW89_FULLFLASH_C75 and FW89_FULLFLASH_ME75 to
 the [audited revisions](../hw/sgold-stock.md). Use the matching model
 for both `--board` in package.py and `--device siemens-...` in emu.py.
 
@@ -93,8 +93,10 @@ python3 test/emu/sgold_shell.py --board s66 --name sgold-smoke --no-build \
 ```
 
 Two cycles do not qualify the 100-cycle or 60-second requirements.
-M65 and CF75 remain blocked at stock control, so even a successful
-six-profile run leaves the eight-profile milestone open. No physical tests.
+Use the alternate M65 stock control with CJKT. The original M65v58
+stopped before the stock UI. CF75 remains blocked at stock control, so
+a successful seven-profile run still leaves the eight-profile milestone
+open. No physical tests.
 
 ## Sirius
 
@@ -140,7 +142,7 @@ outside the diagnostic shell. See [SK65 hardware facts](../hw/sgold-sk65.md).
 ## Multi-profile emulator qualification
 
 With all the fullflash variables above, the following builds one pair,
-checks package integrity and tests all ten unblocked profiles on both
+checks package integrity and tests all eleven unblocked profiles on both
 paths. Allow time for the 100-cycle navigation and key holds.
 
 ```sh
@@ -170,3 +172,12 @@ Copy `s66/fw89-s66.img`, `s66-ram/fw89-s66.bin` and
 `s66-ram/gen/board.c` under that directory, preserving their relative
 paths. This pins the payloads and key table even when a separate
 `scripts/check.sh emu` preparation rebuilds the main output directory.
+
+### M65 follow-up
+
+Using the alternate M65 control from [stock controls](../hw/sgold-stock.md),
+the shared diagnostic passed `--profile m65 --cycles 100 --all-keys` on
+both paths. Each run verified the idle, menu and bottom-row captures, 22
+mapped keys and byte-identical NOR. Flash boot measured 7,945,480 bytes
+minimum free, largest block 7,941,184. Cable boot measured 7,387,528 and
+7,383,232 respectively. Both reported 5,668 of 16,336 stack bytes used.

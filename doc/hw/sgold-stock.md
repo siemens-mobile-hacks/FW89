@@ -1,8 +1,8 @@
 # SGOLD stock controls
 
-2026-12-13, P0. Ten of twelve profiles reached a visible idle screen and
-responded to keys. CF75 registered keys but its display stayed black. The
-only M65 input failed before the stock UI. These are emulator observations.
+2026-12-13, P0. Eleven of twelve profiles reached a visible idle screen and
+responded to keys. CF75 registered keys but its display stayed black. An
+alternate M65 image reached the menu after the first failed in SRAM. These are emulator observations.
 They do not qualify FW89, backlight levels, physical panels, all keys or
 keyboard positions.
 
@@ -12,7 +12,7 @@ The driver copied each source before starting the emulator. All sources
 were unchanged after the runs. Identify the inputs by the first 16 hex
 digits of SHA-256. The S66 reference is the owner's 2026-08-30 Cingular
 backup. Use the clean archive for the named versions except the alternate
-M75. Both SK65 profiles use the same 64 MiB image. The others are 32 MiB.
+M65 and M75. Both SK65 profiles use the same 64 MiB image. The others are 32 MiB.
 All have BC65 at file offset 0x870, the base model at 0x210 and bootcore
 version 0x0200 at 0x200 except C75 and ME75 (0x0202).
 
@@ -22,7 +22,7 @@ version 0x0200 at 0x200 except C75 and ME75 (0x0202).
 | s65 | v58 | 1b472c2922276824 | 716/LR | Menu walk |
 | cx65 | v50 | 95392af803588dd4 | 716/LR | Menu walk |
 | cx70 | v56 | b5febbb693423475 | 716/LR | Menu walk |
-| m65 | v58 | bdd9420d57ab6026 | 716/LR | Black, still executing in SRAM |
+| m65 | alternate | 4b9413960756bcd8 | 716/LR | Menu walk |
 | c75 | v24 | dff97aed2fc5de7c | 716/SSD | Menu walk |
 | cf75 | v23 | 445b2fa47a6c2a78 | 716/SSD | [Black with key and DIF traffic](../emu-gaps/2026-12-13-cf75-stock-display.md) |
 | me75 | v22 | c6fd9aaba833e241 | 716/SSD | Menu walk |
@@ -66,6 +66,7 @@ following order. A dash means no corresponding named reading in the trace.
 | s65 | 01100000 | A125D62C | A12AD488 |
 | cx65 | 00000000 | A123A8E4 | A1272910 |
 | cx70 | 00000100 | A11693B0 | A11AD208 |
+| m65 (alternate) | 00100000 | A123A32C | A1272358 |
 | c75 | 10010000 | A07E4510 | A088CE7C |
 | cf75 | 01010000 | A07EBA3C | A0895EAC |
 | me75 | 10110000 | A07E41E8 | A088C3EC |
@@ -87,7 +88,7 @@ does not test layout-specific QWERTY contacts.
 
 ## Inputs that stopped in SRAM
 
-M65v58 and clean M75v25 (cb46d7f4beb52a73) have FF FF FF FF at file
+M65v58 (bdd9420d57ab6026) and clean M75v25 (cb46d7f4beb52a73) have FF FF FF FF at file
 offset 0x8003C. All profiles reaching the keypad had CJKT there, including
 the alternate M75. This is a correlation. No dump was patched to test it.
 Both failures read SCU_CHIPID F4400060 = 00001A05 and showed a black screen
@@ -99,8 +100,12 @@ with no KEYPAD_PORT0 reads. The late GPIO 62 (F4300118) writes alternated
 | M65v58 | A0003068 | 00088D48 | 00088D98 | 28.597 s |
 | M75v25 | A0003098 | 00088F10 | 000864E0 | 28.554 s |
 
-An intact M65 stock control is still needed. The M75 alternate demonstrates
-why the initial failures alone do not establish an emulator defect.
+The alternate M65 control in the local fullflash archive has CJKT at
+8003C. At 43.93 guest seconds Enter opened Messages. Right selected
+Organiser and End returned to idle. The BSP profile siemens-m65.toml
+labels the observed strap combination HWID 321. The two successful
+alternates show that the initial failures alone do not establish an
+emulator defect.
 
 ## Reproduction
 

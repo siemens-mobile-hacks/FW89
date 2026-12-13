@@ -24,7 +24,7 @@ layout cannot be inferred from these fields.
 |---|---:|---|---|---|---|
 | S66 v34, Cingular backup | 32 | 83A7D8 | 83A7D0 | 83A458 | A |
 | S65 v58 | 32 | 83A8C4 | 83A8BC | 83A544 | A |
-| CX65 v50, CX70 v56, M65 v58 | 32 | 83A6C4 | 83A6BC | 83A344 | A |
+| CX65 v50, CX70 v56, M65 v58 and alternate | 32 | 83A6C4 | 83A6BC | 83A344 | A |
 | C75 v24, CF75 v23, ME75 v22 | 32 | 21D6C8 | 21D6C0 | 21D350 | B |
 | CX75 v13, alternate M75 | 32 | 21D774 | 21D76C | 21D47C | B |
 | CX75 v25, M75 v25 | 32 | 21D848 | 21D840 | 21D550 | B |
@@ -73,7 +73,7 @@ path. After emulation repeat with `--verify` and the actual emulator copy as
 
 7. Shared R65 diagnostic header `r65diag` uses a conservative end
    offset 200000, an empty stock entry, and hardware ID zero for runtime
-   detection. Admit S66, S65, CX65, CX70, C75, ME75, CX75 v25 and
+   detection. Admit S66, S65, CX65, CX70, alternate M65, C75, ME75, CX75 v25 and
    alternate M75, SK65 and SK65 RU. Both SK65 profiles use the same
    v50 base and an eight-byte [layout tag](sgold-sk65.md) after the
    common payload. Include this tag in the size and preservation checks. Match

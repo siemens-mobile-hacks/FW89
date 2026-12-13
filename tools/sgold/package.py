@@ -20,6 +20,7 @@ R65 = {
     's65': (0x83A8C4, 0x83A8BC, 0x83A544),
     'cx65': (0x83A6C4, 0x83A6BC, 0x83A344),
     'cx70': (0x83A6C4, 0x83A6BC, 0x83A344),
+    'm65': (0x83A6C4, 0x83A6BC, 0x83A344),
     'c75': (0x21D6C8, 0x21D6C0, 0x21D350),
     'me75': (0x21D6C8, 0x21D6C0, 0x21D350),
     'cx75': (0x21D848, 0x21D840, 0x21D550),
@@ -70,6 +71,8 @@ def check_image(image: bytes, board: str, base: bytes) -> None:
     shared = image[0x54:0x5C] == b'r65diag\0'
     pilot = board == 's66' and image[0x54:0x5C] == b's66diag\0'
     if (shared and board in R65) or pilot:
+        if board == 'm65' and not base.startswith(b'CJKT', START + 0x3C):
+            raise ValueError('M65 requires the stock control with CJKT')
         core, lite, full = R65[board]
         lite_addr, full_addr = ((0xA0FE0000, 0xA0220000) if board in LAYOUT_A else
                                 (0xA0020000, 0xA1FC0000))

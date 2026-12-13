@@ -65,6 +65,22 @@ class Diagnostic(unittest.TestCase):
                 package.check_base('s66', base)
             base[at] ^= 1
 
+    def test_m65_control(self):
+        base = synthetic_s66()
+        base[0x210:0x213] = b'M65'
+        for at, addr in ((0x83A6C4, 0xA0000000), (0x83A6BC, 0xA0FE0000),
+                         (0x83A344, 0xA0220000), (0x83A34C, 0xA0240000)):
+            struct.pack_into('<II', base, at, addr, 0x20000)
+        image = bytearray(diagnostic())
+        image[0x54:0x5C] = b'r65diag\0'
+        image = seal(image)
+        base[0x8003C:0x80040] = b'CJKT'
+        package.check_base('m65', base)
+        package.check_image(image, 'm65', base)
+        base[0x8003C:0x80040] = b'\xff' * 4
+        with self.assertRaisesRegex(ValueError, 'CJKT'):
+            package.check_image(image, 'm65', base)
+
     def test_optional_stock_dumps(self):
         checked = 0
         for board in package.BOARDS:

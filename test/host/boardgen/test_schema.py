@@ -64,14 +64,14 @@ class S66Shell(Base):
         boardgen.r65_files(self.dir, shell=True)
         header = (self.dir / 'board.h').read_text()
         table = (self.dir / 'board.c').read_text()
-        self.assertRegex(header, r'FW89_IMAGE_BOARDS +9')
+        self.assertRegex(header, r'FW89_IMAGE_BOARDS +10')
         self.assertIn('FW89_PANEL_LR38826', header)
-        self.assertEqual(table.count('.panel = FW89_PANEL_LR38826'), 5)
+        self.assertEqual(table.count('.panel = FW89_PANEL_LR38826'), 6)
         self.assertEqual(table.count('.panel = FW89_PANEL_SSD1286'), 3)
         self.assertEqual(table.count('.panel = FW89_PANEL_PCF8882'), 1)
         self.assertEqual(table.count('[FW89_ROLE_VOLUME_UP]'), 5)
-        self.assertEqual(table.count('[FW89_ROLE_CENTER]'), 9)
-        for name in ('s66', 's65', 'cx65', 'cx70', 'c75', 'me75', 'cx75', 'm75', 'sk65'):
+        self.assertEqual(table.count('[FW89_ROLE_CENTER]'), 10)
+        for name in ('s66', 's65', 'cx65', 'cx70', 'm65', 'c75', 'me75', 'cx75', 'm75', 'sk65'):
             self.assertIn(f'.name = "{name}"', table)
         self.assertNotIn('FW89_FLASH_DATA_MIN_START', header)
         self.assertFalse((self.dir / 'flashmap.json').exists())
@@ -95,7 +95,7 @@ class S66Shell(Base):
         header = (self.dir / 'board.h').read_text()
         table = (self.dir / 'board.c').read_text()
         self.assertRegex(header, r'FW89_BOARD_RAM_SIZE +0x00800000u')
-        self.assertEqual(table.count('.ram_size = 8388608u'), 6)
+        self.assertEqual(table.count('.ram_size = 8388608u'), 7)
         self.assertEqual(table.count('.ram_size = 16777216u'), 3)
         self.assertIn('.device = 0x881c, .size_log2 = 25', table)
 
