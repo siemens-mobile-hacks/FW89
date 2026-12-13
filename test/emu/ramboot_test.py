@@ -648,8 +648,11 @@ def check_midlet(name, board, serial, failures):
         return
     time.sleep(MIDLET_SECONDS)
     expect(name, 'fw89 java status', r'java: (OK|FAIL)\r?\n', failures)
-    emu_ok('serial', name, '--send', r'fw89 java stop\r', '--expect',
-           r'javad: [^\r\n]* MIDlet [^\r\n]* in \d+ ms', '--timeout', 30)
+    # A suite may have ended on its own (stop then replies FAIL). Wait for the reply
+    # and verify the final state. "the MIDlet did not end in 1000 ms" starts the forced
+    # stop, which may itself time out and leave the VM stuck.
+    expect(name, 'fw89 java stop', r'java: (OK|FAIL)\r?\n', failures, 30)
+    expect(name, 'fw89 java status', r'java: status (idle|failed|exited) ', failures, 10)
     text = serial.read_text(errors='replace')[mark:]
     # A class of FW89's MIDP or of CLDC missing is the failure (the owner's S75 before D68's
     # amendment: fw89/midp/Midp); one of a maker's own API is a gap of the MIDP, reported only.

@@ -137,7 +137,12 @@ keys.
      next slice) is **stuck**: the stop is answered `-ETIMEDOUT`, the status is
      `FW89_JAVA_STUCK`, and every run is refused (`-EBUSY`) until it ends or the phone
      restarts. Java shows "The last program did not stop…" instead of a screen.
-  The VM runs below every other thread (SCHED_FIFO priority 50, the rest have 100), so a loop
+- **Exhausted Java heap.** The host lets phoneME throw `OutOfMemoryError` in the requesting
+  thread unless the last thread can abort the VM. Requesting a retry without freeing memory
+  left Brick Challenge collecting the same objects indefinitely on the EL71's 3 MiB heap.
+  The VM never returned to the host to process a stop. The cable test checks its final state
+  after the stop reply, including when `destroyApp()` timed out.
+- The VM runs below every other thread (SCHED_FIFO priority 50, the rest have 100), so a loop
   that only computes cannot stop the phone either: at the same priority as the rest a stock
   game (Real Football) starved powerd, which switched the phone off after ten seconds.
   `test/java/busy.jar` and `spin.jar` are the test cases. The files a MIDlet left open are
