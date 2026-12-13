@@ -17,19 +17,26 @@ def walk(args, flash, sim):
     try:
         p.wake()
         p.await_line('sim: up' if sim == 'virtual' else 'sim: no ATR', timeout=90)
-        p.press('kp_enter', 'up', 'up', 'kp_enter')
+        p.await_line('ui: shown home keys')
+        p.press('kp_enter:180')
+        p.await_line('ui: shown menu keys')
+        for _ in range(2):
+            p.pos = p.log.stat().st_size
+            p.press('up:180')
+            p.await_line('ui: key release up', timeout=10)
+        p.press('kp_enter:180')
         p.await_line('ui: shown simmenu/simmenu keys')
         p.shot(p.log.parent, 'menu')
         if sim == 'virtual':
             for attempt in (1, 2):
                 p.pos = p.log.stat().st_size
-                p.press('kp_enter')
+                p.press('kp_enter:180')
                 p.await_line('ui: shown simmenu/siminfo keys')
                 p.shot(p.log.parent, f'info-{attempt}')
-                p.press('f2')
+                p.press('f2:180')
                 p.await_line('ui: shown simmenu/simmenu keys')
         p.pos = p.log.stat().st_size
-        p.press('f4')
+        p.press('f4:180')
         p.await_line('ui: shown home keys')
     finally:
         emu('stop', p.name)
