@@ -130,12 +130,24 @@ int main(void) {
 	snprintf(prefix, sizeof(prefix), "/fw89j%d.", (int)getpid());
 	CHECK_INT(bus_set_prefix(prefix), 0);
 	sem_init(&vm_end, 0, 0);
+	/* Success means the endpoint is ready. An occupied endpoint must fail
+	   synchronously, without a worker which can overwrite the real bus. */
+	struct bus *owner = bus_open(BUS_EP_JAVA, 0);
+	CHECK(owner != NULL);
+	CHECK_INT(javad_start(), -EBUSY);
+	bus_close(owner);
 	CHECK_INT(javad_start(), 0);
+	CHECK_INT(javad_start(), -EALREADY);
 	struct bus *b = bus_open(BUS_EP_TEST0, 0);
 	CHECK(b != NULL);
 	if (!b)
 		return check_result("test_javad");
-	sleep_ms(100); /* javad's endpoint */
+	CHECK_INT(bus_call(b, BUS_EP_JAVA, JAVA_REQ_STATUS, NULL, 0, &reply, 2000),
+	        sizeof(struct java_status));
+
+	CHECK_INT(bus_call(b, BUS_EP_JAVA, JAVA_REQ_RUN, NULL, 0, &reply, 2000), 0);
+	CHECK_INT(reply.h.status, -EINVAL);
+	CHECK_INT(bus_send(b, BUS_EP_JAVA, JAVA_REQ_SHOWN, NULL, 0), 0);
 
 	/* Hidden before a run: the run starts shown all the same. A status call after a send
 	   makes sure javad has taken it (one queue, in order). */
@@ -148,6 +160,7 @@ int main(void) {
 	int n = bus_call(b, BUS_EP_JAVA, JAVA_REQ_RUN, &req, sizeof(req), &reply, 2000);
 	CHECK(n >= 0 && reply.h.status == 0);
 	CHECK(shown_calls == 2 && shown_last);
+	CHECK_INT(javad_stop(), -EBUSY);
 	CHECK_INT(bus_send(b, BUS_EP_JAVA, JAVA_REQ_SHOWN, &hide, sizeof(hide)), 0);
 	(void)bus_call(b, BUS_EP_JAVA, JAVA_REQ_STATUS, NULL, 0, &reply, 2000);
 	CHECK(shown_calls == 3 && !shown_last);
@@ -189,6 +202,9 @@ int main(void) {
 	bus_close(b);
 	/* Its queues go with it: none of this test's are left in /dev/mqueue. */
 	CHECK_INT(javad_stop(), 0);
+	CHECK_INT(javad_start(), 0);
+	CHECK_INT(javad_stop(), 0);
+	CHECK_INT(javad_stop(), -ENOENT);
 	CHECK_INT(left_queues(prefix + 1), 0);
 	return check_result("test_javad");
 }

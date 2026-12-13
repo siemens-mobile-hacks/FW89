@@ -42,7 +42,7 @@ int fw89_java_run(const char *jar, const char *main_class) {
 	struct java_req req;
 
 	static_assert(FW89_JAVA_PATH_MAX == JAVA_PATH_MAX, "fw89/java.h follows java/java.h");
-	if (!jar || !main_class || strlen(main_class) > FW89_JAVA_MAIN_MAX)
+	if (!jar || !*jar || !main_class || strlen(main_class) > FW89_JAVA_MAIN_MAX)
 		return -EINVAL;
 	memset(&req, 0, sizeof(req));
 	if (jar[0] == '/') {
