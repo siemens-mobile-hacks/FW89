@@ -40,6 +40,12 @@ static int parse_port(char *port, const char *s, size_t n, int def) {
 	return 0;
 }
 
+/* A query value or a path segment can contain another URL. */
+static const char *scheme_end(const char *text) {
+	const char *end = text + strcspn(text, ":/?#");
+	return !strncmp(end, "://", 3) ? end : NULL;
+}
+
 int url_parse(struct url *u, const char *text) {
 	char buf[URL_MAX + 1];
 	const char *authority, *path, *colon, *at, *hash;
@@ -57,7 +63,7 @@ int url_parse(struct url *u, const char *text) {
 	buf[n] = '\0';
 	text = buf;
 
-	const char *scheme = strstr(text, "://");
+	const char *scheme = scheme_end(text);
 	if (scheme) {
 		size_t sn = (size_t)(scheme - text);
 
@@ -98,14 +104,15 @@ int url_parse(struct url *u, const char *text) {
 		return -ENAMETOOLONG;
 	copy_lower(u->host, sizeof(u->host), authority, n);
 
-	path = *text ? text : "/";
+	path = *text && *text != '#' ? text : "/";
 	hash = strchr(path, '#');
 	n = hash ? (size_t)(hash - path) : strlen(path);
 	if (*path == '?') {
 		if (n + 1 >= sizeof(u->path))
 			return -ENAMETOOLONG;
 		u->path[0] = '/';
-		memcpy(u->path + 1, path, n + 1);
+		memcpy(u->path + 1, path, n);
+		u->path[n + 1] = 0;
 	} else {
 		if (n >= sizeof(u->path))
 			return -ENAMETOOLONG;
@@ -125,112 +132,72 @@ char *url_text(const struct url *u, char *buf, size_t len) {
 	return buf;
 }
 
-/* Removes "." and ".." segments from an absolute path, keeping a trailing slash when the path
-   ends in "/", "/." or "/..". */
+/* Each segment includes its leading slash. Keep empty segments (including the last)
+   and move the query intact. Removing dot segments can only shorten an absolute path. */
 static void normalise(char *path) {
-	char out[URL_MAX];
-	size_t n = strlen(path), o = 1, i = 0;
-	bool trailing = n && path[n - 1] == '/';
-
-	out[0] = '/';
-	while (i < n) {
-		while (i < n && path[i] == '/')
-			i++;
-		if (i >= n)
-			break;
-		size_t start = i, len;
-
-		while (i < n && path[i] != '/')
-			i++;
-		len = i - start;
-		bool last = i >= n || (i == n - 1 && path[i] == '/');
-		bool dots = path[start] == '.' && (len == 1 || (len == 2 && path[start + 1] == '.'));
-
-		if (dots) {
-			if (len == 2 && o > 1) {
-				while (o > 1 && out[o - 1] != '/')
-					o--;
-				if (o > 1)
-					o--;
-			}
-			if (last)
-				trailing = true;
-			continue;
+	char *dst = path;
+	const char *src = path;
+	while (*src == '/') {
+		const char *segment = ++src;
+		size_t len = strcspn(segment, "/?");
+		src += len;
+		if ((len == 1 || (len == 2 && segment[1] == '.')) && segment[0] == '.') {
+			if (len == 2)
+				while (dst > path && *--dst != '/')
+					;
+			if (*src != '/')
+				*dst++ = '/';
+		} else {
+			*dst++ = '/';
+			memmove(dst, segment, len);
+			dst += len;
 		}
-		if (o + len + 1 >= sizeof(out))
-			break;
-		if (o > 1)
-			out[o++] = '/';
-		memcpy(out + o, path + start, len);
-		o += len;
-		if (last)
-			trailing = false;
 	}
-	if (trailing && o > 1 && out[o - 1] != '/')
-		out[o++] = '/';
-	out[o] = '\0';
-	strcpy(path, out);
+	memmove(dst, src, strlen(src) + 1);
+}
+
+static int absolute_url(struct url *out, const char *text) {
+	int err = url_parse(out, text);
+	if (!err)
+		normalise(out->path);
+	return err;
 }
 
 int url_join(struct url *out, const struct url *base, const char *ref) {
-	char path[URL_MAX * 2 + 2];
-	const char *hash;
-	size_t n;
-	if (strstr(ref, "://"))
-		return url_parse(out, ref);
-	if (ref[0] == '/' && ref[1] == '/') {
-		char absolute[URL_MAX + 8]; /* "//" and at most "https:" before the reference */
-
-		if (strlen(ref) + 6 >= sizeof(absolute))
-			return -ENAMETOOLONG;
-		strcpy(absolute, base->https ? "https:" : "http:");
-		strcpy(absolute + (base->https ? 6 : 5), ref);
-		return url_parse(out, absolute);
-	}
-	*out = *base;
 	while (*ref == ' ' || *ref == '\t')
 		ref++;
-	hash = strchr(ref, '#');
-	n = hash ? (size_t)(hash - ref) : strlen(ref);
+	if (scheme_end(ref))
+		return absolute_url(out, ref);
+	if (ref[0] == '/' && ref[1] == '/') {
+		char absolute[URL_MAX + 8];
+		if (snprintf(absolute, sizeof(absolute), "%s:%s", base->https ? "https" : "http", ref) >=
+		        (int)sizeof(absolute))
+			return -ENAMETOOLONG;
+		return absolute_url(out, absolute);
+	}
+	*out = *base;
+	size_t n = strcspn(ref, "#");
 	if (!n)
 		return 0;
-	if (ref[0] == '?') {
-		const char *q = strchr(base->path, '?');
-		size_t base_len = q ? (size_t)(q - base->path) : strlen(base->path);
 
-		if (base_len + n >= sizeof(path))
-			return -ENAMETOOLONG;
-		memcpy(path, base->path, base_len);
-		memcpy(path + base_len, ref, n + 1);
-	} else if (ref[0] == '/') {
-		if (n >= sizeof(path))
-			return -ENAMETOOLONG;
-		memcpy(path, ref, n);
-		path[n] = '\0';
-	} else {
-		const char *slash = strrchr(base->path, '/');
-		size_t dir = slash ? (size_t)(slash - base->path) + 1 : 0;
-
-		if (dir + n >= sizeof(path))
-			return -ENAMETOOLONG;
-		memcpy(path, base->path, dir);
-		memcpy(path + dir, ref, n);
-		path[dir + n] = '\0';
+	/* Replacing a query keeps the whole path. A relative path keeps only its directory. */
+	size_t prefix = 0;
+	if (*ref != '/') {
+		prefix = strcspn(base->path, "?");
+		if (*ref != '?')
+			while (prefix && base->path[prefix - 1] != '/')
+				prefix--;
 	}
-	/* The query is not part of the segments. */
-	char *q = strchr(path, '?');
-	char query[URL_MAX];
-
-	query[0] = '\0';
-	if (q) {
-		snprintf(query, sizeof(query), "%s", q);
-		*q = '\0';
-	}
-	normalise(path);
-	n = strlen(path);
-	if (n + strlen(query) >= sizeof(out->path))
+	char path[URL_MAX * 2 + 2];
+	if (prefix + n >= sizeof(path))
 		return -ENAMETOOLONG;
-	memcpy(out->path, path, n + 1);
-	strcat(out->path, query);
+	memcpy(path, base->path, prefix);
+	memcpy(path + prefix, ref, n);
+	path[prefix + n] = 0;
+	if (*ref != '?')
+		normalise(path);
+	if (strlen(path) >= sizeof(out->path))
+		return -ENAMETOOLONG;
+	strcpy(out->path, path);
 	return 0;
 }
