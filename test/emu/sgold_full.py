@@ -181,7 +181,7 @@ def exercise(name, flash, ram=None):
                         'fw89_main: javad 0', 'fw89_main: mediad 0',
                         'fw89_main: dsp deferred', 'fw89_main: audiod 0',
                         'sgold: /tmp /data /cache /config in RAM',
-                        'S66 backlight on 07=0d 12=40 13=40') if ram else ('board=s66 hwid=333 cpu=104 os=nuttx (full, stock FFS) ram=8M',
+                        'S66 backlight on 07=0d 12=40 13=40') if ram else ('board=s66 hwid=333 cpu=104 os=nuttx (full, SieFFS) ram=8M',
                        'FIQ selftest OK', 'fw89_main: javad 0', 'fw89_main: mediad 0',
                        'fw89_main: audiod 0',
                        'fw89_main: bus OK', 'fw89_main: midp 578 KiB in /rom',

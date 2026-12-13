@@ -128,7 +128,7 @@ static void banner(uint32_t boot_flags) {
 #ifdef CONFIG_FW89_RAMBOOT
 	pmb887x_lowputs(" (full, no flash writer) ram=");
 #else
-	pmb887x_lowputs(" (full, stock FFS) ram=");
+	pmb887x_lowputs(" (full, SieFFS) ram=");
 #endif
 #else
 	pmb887x_lowputs(" (diagnostic, no flash writer) ram=");
