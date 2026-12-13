@@ -182,6 +182,7 @@ through boot.sh; `--card PATCHED` does the good and zeroed cases from the card.
 | `/data` | sieffs, one `FFS_0` volume over the flash's data region (D68) | the phone's own FFS partitions where the stock firmware keeps them, `/data` (`FFS_0`), `/cache` (`FFS_1`), `/config` (`FFS_2`), **read-write on the phone's flash** (D38 amended 2026-12-11, "Writing the FFS" below; until then the changes were kept in RAM, "RAM for changes (until 2026-12-11)"); nothing is formatted; a volume that can't be read mounts read-only, and a setting changed then holds until the next start (`lib/settings`, `-EROFS`) |
 | `/rom` | FW89's MIDP 2.0 classes, read in place from the flash | the same, from SDRAM: nothing is copied to `/data` (D68) |
 | DSP stream | from FW89's stock region | read in place from the stock firmware: the board overlay's `[dsp] stream` address first, else a search of the stock firmware's area for a stream with an accepted hash, so other firmware versions work too (the owner's S75 v47 has it at 0xA0CBE718, [hw/dsp-boot.md](hw/dsp-boot.md) fact 23) |
+| Demand paging (D89) | disabled | optional libraries use a bounded cache when a matching `fw89.img` is mounted on the card |
 | Audio script (D85) | from FW89's stock region | the stock firmware's own, in place, found as the DSP stream is (board address, else the header's format words) and accepted by hash; if none is accepted (a vkp patch that changes the script's bytes, such as a louder speaker ladder, or a version no board lists), the copy the payload carries: `fw89.py build --ram` has mkram copy the accepted script of `FW89_FULLFLASH_<B>` into a 32 KiB placeholder of the image (`platform/dsp/routing.c`, `tools/ramboot/mkram.py --base`). The console then says `audio: firmware's script not accepted: at <board address> sha256 <first 4 bytes>; <n> format matches, first <address> sha256 …` and `audio: using the payload's script, from 0x… of the build's base`. Without `FW89_FULLFLASH_<B>` at build time the payload carries none, and such a phone plays nothing |
 | Memory card | read/write | read/write, the same (D38 amended 2026-12-10; read-only before) |
 | PMIC | every value FW89 needs | **only the stock's values** (below); CHARGE_CONTROL never written |
@@ -192,6 +193,25 @@ through boot.sh; `--card PATCHED` does the good and zeroed cases from the card.
 | Fonts | every range of `tools/fonts/fonts.toml`, CJK included, read in place from the flash | **no kana, kanji or Hangul** (the `flash_only` ranges; D66's owner amendment): such characters, in file names or tags, draw as missing glyphs; the CJK fallback fonts keep only the arrows the UI's strings use. About 1 MB less in SDRAM on the EL71 |
 | Boot image | one copy of the snowflake (deflated RGB565 plus alpha), put on the theme's glow in the heap while the boot or shutdown screen is up | the same (D66's owner amendment): storing it once instead of once per theme took 216 KB off the EL71 debug payload and 62 KB off the S75's |
 | Banner | `FW89 … os=nuttx` | `FW89 … os=nuttx ram-boot (FFS read-write)`; the bare payload `… ram-boot (flash read-only)` |
+
+## Demand paging
+
+The cable payload and the card’s `fw89.img` are the same file. Both load in full and pass
+the usual image check. Once the card is mounted, the driver compares the file size and
+256-byte header (including the build digest), records the file’s sectors and checks three
+sample pages. If the file is absent or fails these checks the payload stays resident.
+The S68 always stays resident.
+
+With a match, the driver returns the optional libraries’ original memory to the heap and
+keeps a cache of up to 1 MiB of 4 KiB pages, allocated from the heap. A missing page loads
+directly from the card. The pager checks its CRC against the original RAM copy’s CRC before
+allowing execution. The display, card driver, interrupts, scheduler and pager stay resident.
+
+Keep the card inserted while paging. Writes to the open image fail with `EBUSY`. Removal
+prints a warning. The next uncached access stops the phone unless the same image is remounted
+at the same sectors first. The debug command `fw89 paging` reports the active mode, cache use,
+faults and fill times. See [the paging study](spikes/S-demand-paging.md) for measurements
+and [D89](decisions.md) for the proposed policy.
 
 ## Writing the FFS
 

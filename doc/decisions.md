@@ -2855,3 +2855,40 @@ regular files itself so it can limit output, refuse links and require a new dest
 The user picks the parent folder independently of the source drive so a read-only memory
 card can supply an archive for extraction to the phone.
 See [Documents](ui/README.md#documents) for controls, limits and tests.
+
+## D89. Paging optional RAM-boot libraries from fw89.img on the card (proposed)
+
+*Owner, 2026-12-12: in the RAM-boot image, "stop keeping all code in RAM: load read-only pages on
+demand from fw89.img on the memory card, so the RAM they occupy becomes free heap." Proposed by
+the demand-paging task; not accepted yet. Design, risks and measurements:
+[spikes/S-demand-paging.md](spikes/S-demand-paging.md).*
+
+- **What is paged:** the code and read-only data of FFmpeg, the Java VM (with its ROM image and
+  javad), `/rom`'s MIDP classes, the UI's fonts and images, the audio codecs, Mbed TLS and its
+  root certificates, the picture decoders and About's licence texts: one output section linked
+  at 0xA9000000, loaded after `.data`. Everything else is locked in RAM: NuttX, the vectors and
+  abort handler, hal and platform (the card, DMA, display flush, PCM, layer 1, TPU, watchdog),
+  every service and app, LVGL, the GSM stack, libc. Writable data and `.bss` are never paged.
+  A list in `ld.script`, as D83's.
+- **When:** RAM-boot images only, and only once storaged has mounted a card whose `/card/fw89.img`
+  is the running payload (size and first 256 bytes, which hold the payload's SHA-256), and three
+  of its pages read through the raw card path match. Until then, and for good without such a
+  card (cable boots, the S68), every page stays resident and the console says why. The same
+  image works both ways; no build variant (D66).
+- **How:** FW89's own pager in the chip port (NuttX's legacy paging doesn't fit, the spike says
+  why): faults from thread context only (an interrupt-context fault stops the phone with a
+  `PANIC paging:` line, in either state), a bounded pool of 4 KiB frames with CLOCK replacement,
+  fills by a pager thread with raw block reads of the file's sectors (recorded once through a new
+  FAT ioctl, NuttX patch 0009), each page checked against its CRC-32. `fw89 paging` prints the
+  counters.
+- **The card while paging:** `fw89.img` is held open and pinned: it can't be opened for writing,
+  written or truncated (`EBUSY`); deleting it keeps its clusters until FW89 stops. Removing the
+  card is fatal at the next fill (`PANIC paging: … can't be loaded`), said on the console when
+  it happens. FW89 has no USB mass storage.
+- **Emulator results, 2026-12-13.** With a 1 MiB pool, idle free heap increased by 4,288,544
+  bytes on EL71 and 3,615,712 bytes on S75. Both booted with zero card fills after the initial
+  copy. The S68 stayed resident. On EL71 a redraw after card removal can require a glyph
+  immediately, so there may be no time for reinsertion.
+- **Open for the owner.** Confirm the 1 MiB pool (`CONFIG_FW89_PAGING_POOL_KB`), whether to expose
+  its size as a setting, the image write and deletion rules, and whether the pager should wait
+  for reinsertion after a card is removed.
