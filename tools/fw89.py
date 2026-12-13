@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 """FW89's build front end (doc/development.md, "Building FW89").
 
-  tools/fw89.py build --board el71|s75|s68|sgold2-132x176 [--debug] [--config fw89|nsh|bare]
+  tools/fw89.py build --board el71|s75|s68|sgold2-132x176|s66 [--debug] [--config fw89|nsh|bare]
                       [--fresh] [-v] [--ram]
   tools/fw89.py flash --board B [--debug] [--config C] [--base FULLFLASH] [--data-dir DIR] [--out FILE]
                       [--no-samples] [--stock-midi-bank]
@@ -449,6 +449,9 @@ def build_fw89(board, debug, fresh, jobs):
 
 
 def build_bare(board):
+    if board == 's66' and not RAM:
+        run(['os/bare/build.sh', '132x176-bare'])
+        return ROOT / 'build/132x176-bare/fw89-132x176.img'
     run(['os/bare/build.sh', *(['--ram'] if RAM else []), board])
     out = out_dir(board, False)
     return out / ('fw89-bare.bin' if RAM else 'fw89-bare.img')
@@ -571,6 +574,8 @@ def cmd_build(a):
     done = set()
     for board in a.board:
         t0 = time.monotonic()
+        if board == 's66' and a.config != 'bare':
+            raise BuildError('S66: only --config bare is supported')
         if board in SHARED_IMAGES and (a.config != 'fw89' or RAM):
             raise BuildError(f'{board} is a flash image; nsh, bare and --ram build per phone '
                              f'({", ".join(SHARED_IMAGES[board])})')
@@ -766,7 +771,7 @@ def main():
 
     def common(sp, multi_board=True, config=True, images=False):
         if multi_board:
-            choices = BOARDS + (tuple(SHARED_IMAGES) if images else ())
+            choices = BOARDS + (tuple(SHARED_IMAGES) + ('s66',) if images else ())
             sp.add_argument('--board', choices=choices, action='append',
                             help=', '.join(choices) + ' (repeatable; default: all phones)')
         else:

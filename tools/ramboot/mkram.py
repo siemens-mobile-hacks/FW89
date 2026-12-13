@@ -2,12 +2,12 @@
 # SPDX-License-Identifier: MIT
 """Makes a RAM-boot payload for the bsp's boot.sh from a FW89 ELF linked to SDRAM (doc/ramboot.md).
 
-  tools/ramboot/mkram.py --elf ELF --board el71|s75|s68 --out PAYLOAD [--debug] [--git-id HEX]
+  tools/ramboot/mkram.py --elf ELF --board el71|s75|s68|s66 --out PAYLOAD [--debug] [--git-id HEX]
 
 The payload is the ELF's loadable segments from 0xA8000000, gaps filled with zeros, with:
 
   0x00  ARM "b 0x100", the entry boot.sh jumps to (head.S, RAM-boot path);
-  0x04  the bsp's PMB887x header: "PMB8876", platform 0 (siemens), load address 0xB0000000
+  0x04  the bsp's PMB887x header: "PMB8876" ("PMB8875" on S66), platform 0 (siemens), load address 0xB0000000
         (where the preloader maps SDRAM), board "siemens-<board>"; boot.sh takes its write and
         exec addresses from it (third_party/bsp/host/src/header.ts);
   0x40  FW89's header fields as fw89img mkimage writes them (tools/fw89img/README.md), with

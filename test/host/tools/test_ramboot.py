@@ -48,6 +48,16 @@ def elf(segments, entry=0xA8000100):
 
 
 class Mkram(unittest.TestCase):
+    def test_s66(self):
+        p = mkram.make_payload(elf([(0xA8000100, b'code')]), 's66', git_id=1)
+        self.assertEqual(p[4:11], b'PMB8875')
+        self.assertEqual(p[16:36].rstrip(b'\0'), b'siemens-s66')
+        self.assertEqual(struct.unpack_from('<I', p, 12)[0], 0xB0000000)
+        with self.assertRaisesRegex(mkram.MkramError, 'outside SDRAM'):
+            mkram.make_payload(elf([(0xA8800000, b'code')]), 's66', git_id=1)
+        with self.assertRaisesRegex(mkram.MkramError, 'including CRC'):
+            mkram.make_payload(elf([(0xA87FFFFC, b'code')]), 's66', git_id=1)
+
     def test_layout(self):
         code = bytes(0x100) + b'\x01\x02\x03\x04' * 4
         data = b'\xAA' * 8

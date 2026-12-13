@@ -3,6 +3,8 @@
 #
 # Builds the bare-metal images on os/bare until T2.2's build replaces this script.
 # Usage:
+#   os/bare/build.sh 132x176-bare                  shared flash diagnostic (S66/S75/S68)
+#   os/bare/build.sh --ram s66                     S66 cable diagnostic, 8 MiB
 #   os/bare/build.sh el71|s75                      the first light of task T1.3:
 #                                                  build/<board>/fw89-bare.elf and .img
 #   os/bare/build.sh [--name NAME] el71|s75 haltest SUITE.c...

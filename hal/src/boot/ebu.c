@@ -581,3 +581,45 @@ HAL_RAMFUNC void hal_boot_ebu_restart(uint32_t busap) {
 	for (volatile unsigned i = 0; i < RF_CLK_SETTLE; i++)
 		;
 }
+
+#if defined(FW89_DIAG_132) && !defined(FW89_RAMBOOT)
+/* The S66 uses the same EBU registers but distinct timings. doc/hw/sgold-startup.md. */
+static HAL_ALWAYS_INLINE void set_mode(unsigned bank) {
+	EBU_SDRMOD(bank) = 0x23;
+	while (EBU_SDRSTAT(bank) & EBU_SDRSTAT_SDRM_BUSY)
+		;
+}
+
+/* Stock's two controller passes. The address decoder spans 16 MiB but only 8 MiB exist. */
+static HAL_ALWAYS_INLINE void sdram(unsigned bank) {
+	uint32_t bus = bank ? 0x40000000 : 0x30000000;
+	EBU_BUSCON(1) = bus;
+	EBU_BUSCON(5) = bus;
+	EBU_CON = 0x05000000;
+	EBU_ADDRSEL(1) = 0xA8000030;
+	EBU_ADDRSEL(5) = 0xA8000030;
+	EBU_BUSCON(5) = bus | 0x420200;
+	EBU_BUSCON(1) = bus | 0x720200;
+	EBU_BUSAP(1) = 0;
+	EBU_ADDRSEL(1) = 0xA8000031;
+	set_mode(bank);
+	EBU_SDRMCON(bank) = 0x20D52070;
+	EBU_BUSCON(1) = bus | 0x720200;
+	EBU_BUSAP(1) = 0;
+	EBU_SDRMCON(bank) = 0x20D52070;
+	set_mode(bank);
+	EBU_CON = 0x05000000;
+	EBU_SDRMREF(bank) = 0x19;
+}
+
+HAL_RAMFUNC void hal_sgold_start(void) {
+	/* Keep flash on the slow, write-protected alias while changing the bus clock. */
+	EBU_BUSCON(4) = 0x80520637;
+	EBU_BUSAP(4) = 0xFFFFFFFF;
+	EBU_ADDRSEL(4) = 0xA0000011;
+	EBU_ADDRSEL(0) = 0xA0000010;
+	hal_sgold_clocks();
+	sdram(0);
+	sdram(1);
+}
+#endif
