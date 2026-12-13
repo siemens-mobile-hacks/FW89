@@ -22,6 +22,7 @@
 #include <telephony/telephony.h>
 #endif
 #include <obexd/obexd.h>
+#include <platform/paging.h>
 #include <ui/ui.h>
 
 #include "debug_cmd.h"
@@ -216,6 +217,30 @@ static int free_cmd(int argc, char *argv[]) {
 #ifdef FW89_JAVA
 	printf("fw89: free midlet-heap %lu\n", (unsigned long)java_midp_heap_bytes());
 #endif
+	return 0;
+}
+
+/* paging [drop]: the RAM-boot pager's state and counters (platform/paging.h, D89); drop unmaps
+   every page and empties the frames. */
+static int paging_cmd(int argc, char *argv[]) {
+	static const char *const states[] = {"none", "resident", "card"};
+	struct paging_stats s;
+
+	if (argc == 2 && !strcmp(argv[1], "drop"))
+		paging_drop();
+	else if (argc != 1)
+		return -1;
+	paging_get_stats(&s);
+	printf("fw89: paging %s%s pages %lu frames %lu mapped %lu held %lu runs %lu heap %lu\n",
+	        s.state < 3 ? states[s.state] : "?", s.card_gone ? " card-gone" : "",
+	        (unsigned long)s.pages, (unsigned long)s.frames, (unsigned long)s.mapped,
+	        (unsigned long)s.held, (unsigned long)s.runs, (unsigned long)s.heap_bytes);
+	printf("fw89: paging soft %lu hard %lu evictions %lu retries %lu fill-us %llu fill-max-us %lu\n",
+	        (unsigned long)s.soft, (unsigned long)s.hard, (unsigned long)s.evictions,
+	        (unsigned long)s.retries, (unsigned long long)s.fill_us, (unsigned long)s.fill_max_us);
+	printf("fw89: paging locked-code %lu pc %08lx irq-off %lu pc %08lx\n",
+	        (unsigned long)s.locked_code, (unsigned long)s.last_locked_pc,
+	        (unsigned long)s.irq_off, (unsigned long)s.last_irq_off_pc);
 	return 0;
 }
 
@@ -551,6 +576,7 @@ static const struct {
         {"stack", stack_cmd, false},
         {"heap", heap_cmd, false},
         {"free", free_cmd, false},
+        {"paging", paging_cmd, false},
         {"obex", obex_cmd, false},
 #ifdef FW89_TELEPHONY
         {"sim-pin", sim_pin_cmd, false},
