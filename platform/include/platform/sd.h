@@ -41,7 +41,7 @@ struct sd_csd {
 /* Bits lsb..lsb+width-1 (width <= 32) of a 128-bit register, r[0] holding bits 127..96. */
 uint32_t sd_bits(const uint32_t r[4], unsigned int lsb, unsigned int width);
 void sd_parse_cid(const uint32_t r[4], struct sd_cid *cid);
-/* 0, or -EMEDIUMTYPE for a structure FW89 doesn't know (SDUC) or an impossible block length. */
+/* 0, or -EMEDIUMTYPE for unsupported structure, block length or sector count. */
 int sd_parse_csd(const uint32_t r[4], struct sd_csd *csd);
 /* The TRAN_SPEED byte's rate in Hz; 0 for a reserved code. */
 uint32_t sd_tran_speed_hz(uint8_t code);

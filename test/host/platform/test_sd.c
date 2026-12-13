@@ -103,6 +103,12 @@ static void test_csd_v2(void) {
 	CHECK_INT(csd.structure, 1);
 	CHECK_INT(csd.blocks, 15160u * 1024u);
 
+	set(r, 48, 22, 0x3FFFFE);
+	CHECK_INT(sd_parse_csd(r, &csd), 0);
+	CHECK_INT(csd.blocks, 0xFFFFFC00u);
+	set(r, 48, 22, 0x3FFFFF); /* 2^32 sectors cannot fit the block count */
+	CHECK_INT(sd_parse_csd(r, &csd), -EMEDIUMTYPE);
+
 	set(r, 126, 2, 2); /* SDUC */
 	CHECK_INT(sd_parse_csd(r, &csd), -EMEDIUMTYPE);
 }
