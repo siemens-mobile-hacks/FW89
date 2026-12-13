@@ -204,6 +204,41 @@ static uint64_t slider_deadline(void) {
 	return due;
 }
 
+#ifdef FW89_S66_RAM_104
+/* Check for a missed edge without assuming that a wakeup implies a key.
+ * Read the controller's hardware-debounced ports twice, 20 ms apart.
+ * IRQ samples queued before either read always take precedence. */
+#define S66_SCAN_US 20000u
+static uint64_t s66_next;
+static struct hal_keypad_scan s66_last;
+static bool s66_valid;
+
+static void s66_sample(uint64_t now) {
+	if (now < s66_next)
+		return;
+	s66_next = now + S66_SCAN_US;
+	struct hal_keypad_scan scan;
+	hal_irqstate_t state = hal_irq_save();
+	bool empty = raw_head == raw_tail;
+	hal_keypad_read(&scan);
+	hal_irq_restore(state);
+	if (empty && s66_valid && scan.port[0] == s66_last.port[0] &&
+	        scan.port[1] == s66_last.port[1] && scan.port[2] == s66_last.port[2]) {
+		hal_keypad_keys_t keys = hal_keypad_decode(&scan);
+		if (keys != core.down || !core.end_armed) {
+			hal_keypad_keys_t before = core.down;
+			input_core_keys(&core, keys, now);
+			if (before != core.down)
+				hal_log(HAL_LOG_INFO, "S66 keys recovered %08lx/%08lx/%08lx",
+				        (unsigned long)scan.port[0], (unsigned long)scan.port[1],
+				        (unsigned long)scan.port[2]);
+		}
+	}
+	s66_last = scan;
+	s66_valid = empty;
+}
+#endif
+
 static void drain(uint64_t now) {
 #ifdef FW89_SK65
 	if (expander_keys && now >= next_scan)
@@ -217,12 +252,19 @@ static void drain(uint64_t now) {
 		if (empty)
 			break;
 
+#ifdef FW89_S66_RAM_104
+		s66_valid = false;
+#endif
 		bool armed = core.end_armed;
 		input_core_keys(&core, scan.keys, scan.time_us);
 		if (!armed && core.end_armed)
 			hal_log(HAL_LOG_INFO, "input: END released");
 		raw_tail = (raw_tail + 1) % RAW_SCANS;
 	}
+#ifdef FW89_S66_RAM_104
+	if (fw89_board_is(FW89_PHONE_S66))
+		s66_sample(now);
+#endif
 	uint64_t due = slider_deadline();
 	if (due != NEVER && now >= due) {
 		hal_irqstate_t state = hal_irq_save();
@@ -246,6 +288,10 @@ bool input_wait(struct input_event *ev, uint32_t timeout_ms) {
 			return false;
 
 		uint64_t due = input_core_deadline(&core);
+#ifdef FW89_S66_RAM_104
+		if (fw89_board_is(FW89_PHONE_S66) && s66_next < due)
+			due = s66_next;
+#endif
 #ifdef FW89_SK65
 		if (expander_keys && next_scan < due)
 			due = next_scan;

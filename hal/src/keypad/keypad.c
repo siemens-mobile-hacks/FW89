@@ -81,10 +81,17 @@ void hal_keypad_read(struct hal_keypad_scan *scan) {
 		scan->port[i] = KEYPAD_PORT(i);
 }
 
+#ifdef FW89_S66_RAM_104
+static volatile unsigned int key_irqs;
+#endif
+
 static void keypad_irq(int irq, void *arg) {
 	struct hal_keypad_scan scan;
 
 	(void)arg;
+#ifdef FW89_S66_RAM_104
+	key_irqs++;
+#endif
 	if (irq == VIC_KEYPAD_INT0_IRQ)
 		KEYPAD_INT0_SRC = MOD_SRC_SRE | MOD_SRC_CLRR;
 	else
@@ -109,12 +116,7 @@ static bool tables_valid(void) {
 	return row_valid(fw89_board()->end_gpio);
 }
 
-int hal_keypad_init(hal_keypad_handler_t handler, void *arg) {
-	if (!tables_valid())
-		return -1;
-
-	keypad_handler = handler;
-	keypad_arg = arg;
+static void keypad_setup(void) {
 	for (size_t i = 0; i < fw89_board()->kp_outs; i++) {
 		if (fw89_board()->kp_out[i] != FW89_KP_PIN_NONE)
 			hal_gpio_config(fw89_board()->kp_out[i], ROW_CONFIG);
@@ -135,6 +137,50 @@ int hal_keypad_init(hal_keypad_handler_t handler, void *arg) {
 	KEYPAD_INT2_SRC = MOD_SRC_CLRR;
 	KEYPAD_INT0_SRC = MOD_SRC_CLRR;
 	KEYPAD_INT3_SRC = MOD_SRC_CLRR;
+}
+
+#ifdef FW89_S66_RAM_104
+void hal_s66_keypad_trace(const char *stage) {
+	unsigned int mismatch = 0, levels = 0;
+	for (unsigned int i = 0; i <= 10; i++) {
+		if (i == 5 || i == 6)
+			continue;
+		uint32_t expected = i < 5 ? ROW_CONFIG : OUT_CONFIG(0);
+		uint32_t value = hal_gpio_get_config(i);
+		if (value & HAL_GPIO_HIGH)
+			levels |= 1u << i;
+		if ((value & 0xffffu & ~HAL_GPIO_HIGH) != expected)
+			mismatch |= 1u << i;
+	}
+	hal_log(HAL_LOG_INFO, "S66 keys %s con=%04lx src=%04lx/%04lx isr=%02lx irq=%u "
+	        "pins=%03x diff=%03x", stage,
+	        (unsigned long)KEYPAD_CON, (unsigned long)KEYPAD_INT0_SRC,
+	        (unsigned long)KEYPAD_INT3_SRC, (unsigned long)KEYPAD_ISR, key_irqs, levels, mismatch);
+}
+
+void hal_s66_keypad_after_clock(void) {
+	if (!keypad_handler || !fw89_board_is(FW89_PHONE_S66))
+		return;
+	hal_s66_keypad_trace("after PLL");
+	/* Stock enables the matrix after clock setup. The fallback cable
+	 * boot enters the DSP PLL later, after /dev/keys already exists.
+	 * Reapply the same scan setup without changing the IRQ registrations. */
+	hal_irqstate_t state = hal_irq_save();
+	keypad_setup();
+	KEYPAD_INT0_SRC = MOD_SRC_SRE;
+	KEYPAD_INT3_SRC = MOD_SRC_SRE;
+	hal_irq_restore(state);
+	hal_s66_keypad_trace("rearmed");
+}
+#endif
+
+int hal_keypad_init(hal_keypad_handler_t handler, void *arg) {
+	if (!tables_valid())
+		return -1;
+
+	keypad_handler = handler;
+	keypad_arg = arg;
+	keypad_setup();
 	if (hal_irq_attach(VIC_KEYPAD_INT0_IRQ, keypad_irq, NULL) < 0 ||
 	        hal_irq_attach(VIC_KEYPAD_INT3_IRQ, keypad_irq, NULL) < 0)
 		return -1;
@@ -144,6 +190,10 @@ int hal_keypad_init(hal_keypad_handler_t handler, void *arg) {
 	hal_irq_enable(VIC_KEYPAD_INT3_IRQ);
 	KEYPAD_INT0_SRC = MOD_SRC_SRE;
 	KEYPAD_INT3_SRC = MOD_SRC_SRE;
+#ifdef FW89_S66_RAM_104
+	if (fw89_board_is(FW89_PHONE_S66))
+		hal_s66_keypad_trace("init");
+#endif
 	return 0;
 }
 

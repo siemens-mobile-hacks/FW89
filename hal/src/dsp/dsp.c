@@ -12,6 +12,9 @@
 #include <board.h>
 #include <hal/dsp.h>
 #include <hal/gpio.h>
+#ifdef FW89_S66_RAM_104
+#include <hal/keypad.h>
+#endif
 #include <hal/os.h>
 #ifdef FW89_BOARD_CPU_PMB8875
 #define FW89_REGS_PMB8875
@@ -156,6 +159,9 @@ static int s66_audio_clock(void) {
 		CGU_OSC = osc;
 		return -EIO;
 	}
+#ifdef FW89_S66_RAM_104
+	hal_s66_keypad_after_clock();
+#endif
 	return 0;
 }
 #endif

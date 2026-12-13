@@ -240,6 +240,9 @@ static int input_thread(int argc, char *argv[]) {
 			uint64_t now = hal_time_us();
 			if (now >= due) {
 				trace_input(events, &scan);
+#ifdef FW89_S66_RAM_104
+				hal_s66_keypad_trace("poll");
+#endif
 				due = now + 3000000;
 				if (--reports == 0)
 					timeout = WAIT_FOREVER;
