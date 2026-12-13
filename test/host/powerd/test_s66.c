@@ -37,6 +37,7 @@ static void put(unsigned int off, uint16_t value) {
 
 int main(void) {
 	struct power_battery bat;
+	assert(power_battery_read(&bat) == -ENODEV);
 	assert(power_init() == -EINVAL);
 	failure = -ENOENT;
 	assert(power_init() == -ENOENT);
@@ -48,6 +49,11 @@ int main(void) {
 	assert(power_init() == -EINVAL);
 	put(4, 3588);
 	assert(power_init() == 0);
+	/* Simulate a busy bank on subsequent powerd startup and samples. */
+	put(4, 0);
+	failure = -EIO;
+	assert(power_init() == 0);
+	failure = 0;
 	static const struct {
 		uint16_t code, mv, pct;
 	} cases[] = {{3346, 3495, 0}, {3383, 3604, 5}, {3455, 3814, 55}, {3489, 3913, 75},

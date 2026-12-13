@@ -8,6 +8,7 @@
 #include <hal/os.h>
 #include <hal/sgold.h>
 #include <platform/sgold_ima.h>
+#include <platform/sgold_resources.h>
 
 #include "sha256.h"
 
@@ -24,16 +25,28 @@ static volatile bool playing;
 static bool running;
 static bool attached;
 
+#ifdef FW89_RAMBOOT
+static const uint8_t *const route = (const uint8_t *)(FW89_FLASH_BASE + ROUTE_BEGIN);
+#else
+static uint8_t route[ROUTE_END - ROUTE_BEGIN];
+#endif
+
 static bool valid_route(void) {
 	static const uint8_t expected[SHA256_BYTES] = {
 	        0x7a, 0x39, 0x9e, 0xc7, 0xc1, 0x1c, 0x4d, 0x65, 0x5f, 0x1b, 0x3e,
 	        0x1d, 0x54, 0x23, 0xeb, 0xf3, 0xfb, 0xb0, 0xce, 0x1b, 0x0e, 0xf1,
 	        0x1d, 0xb4, 0x10, 0xb8, 0x6c, 0x9d, 0x15, 0xf1, 0x07, 0x26};
 	uint8_t digest[SHA256_BYTES];
-	fw89_sha256((const uint8_t *)(FW89_FLASH_BASE + ROUTE_BEGIN),
-	        ROUTE_END - ROUTE_BEGIN, digest);
+	fw89_sha256(route, ROUTE_END - ROUTE_BEGIN, digest);
 	return memcmp(digest, expected, sizeof(digest)) == 0;
 }
+
+#ifndef FW89_RAMBOOT
+bool sgold_route_snapshot(void) {
+	memcpy(route, (const void *)(FW89_FLASH_BASE + ROUTE_BEGIN), sizeof(route));
+	return valid_route();
+}
+#endif
 
 static int transfer(unsigned pipe, const uint16_t *words, size_t count) {
 	unsigned base = pipe == CONFIG ? 0x21 : 0x3d;
@@ -54,13 +67,13 @@ static int table(uint16_t cmd, uint16_t selector, unsigned offset, unsigned leng
 	unsigned prefix = cmd == 0x2b ? 3 : 1;
 	if (length > 21 || offset < ROUTE_BEGIN || offset > ROUTE_END - length * 2)
 		return -EINVAL;
-	memcpy(words + prefix, (const void *)(FW89_FLASH_BASE + offset), length * 2);
+	memcpy(words + prefix, route + (offset - ROUTE_BEGIN), length * 2);
 	return transfer(CONFIG, words, prefix + length);
 }
 
 static int clock_mode(unsigned pipe, bool on) {
 	uint16_t words[12] = {0x25};
-	memcpy(words + 1, (const void *)(FW89_FLASH_BASE + 0x119e92e), sizeof(words) - 2);
+	memcpy(words + 1, route + (0x119e92e - ROUTE_BEGIN), sizeof(words) - 2);
 	words[3] = on ? 3 : 0;
 	return transfer(pipe, words, 12);
 }

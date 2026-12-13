@@ -4,11 +4,14 @@
 #include <assert.h>
 #include <errno.h>
 #include <stdint.h>
+#include <string.h>
 
 #include <board.h>
 #include <hal/dsp.h>
 #include <hal/os.h>
 #include <platform/dsp.h>
+#include <platform/power.h>
+#include <platform/sgold_resources.h>
 
 #include "stream.h"
 
@@ -31,13 +34,40 @@ static int send_record(const struct dsp_record *r, void *arg) {
 	return hal_dsp_boot_write((enum hal_dsp_boot)r->type, r->address, words, r->count);
 }
 
-int dsp_init(void) {
-	static_assert(S66_STREAM_OFFSET + S66_STREAM_SIZE <= FW89_FLASH_SIZE, "S66 stream in NOR");
-	const uint8_t *src = (const uint8_t *)(FW89_FLASH_BASE + S66_STREAM_OFFSET);
+static_assert(S66_STREAM_OFFSET + S66_STREAM_SIZE <= FW89_FLASH_SIZE, "S66 stream in NOR");
+#ifdef FW89_RAMBOOT
+static const uint8_t *const image = (const uint8_t *)(FW89_FLASH_BASE + S66_STREAM_OFFSET);
+#else
+static uint8_t image[S66_STREAM_SIZE];
+#endif
+
+static bool valid_stream(struct dsp_stream *stream) {
+	return dsp_stream_at(image, S66_STREAM_SIZE, S66_MASK, stream) == 0 &&
+	       dsp_stream_check(stream, S66_RECORD_WORDS) == 0 &&
+	       dsp_stream_accepted(stream, accepted, 1);
+}
+
+#ifndef FW89_RAMBOOT
+static bool ready;
+
+bool sgold_resources_load(void) {
+	if (ready)
+		return true;
 	struct dsp_stream stream;
-	if (dsp_stream_at(src, S66_STREAM_SIZE, S66_MASK, &stream) < 0 ||
-	        dsp_stream_check(&stream, S66_RECORD_WORDS) < 0 ||
-	        !dsp_stream_accepted(&stream, accepted, 1))
+	memcpy(image, (const void *)(FW89_FLASH_BASE + S66_STREAM_OFFSET), sizeof(image));
+	bool route = sgold_route_snapshot();
+	ready = power_init() == 0 && route && valid_stream(&stream);
+	return ready;
+}
+
+bool sgold_resources_ready(void) {
+	return ready;
+}
+#endif
+
+int dsp_init(void) {
+	struct dsp_stream stream;
+	if (!valid_stream(&stream))
 		return -EBADMSG;
 
 	uint16_t mask;
