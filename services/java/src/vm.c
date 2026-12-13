@@ -42,6 +42,7 @@
 
 #include "java/java.h"
 #include "java_internal.h"
+#include "vm_heap.h"
 
 uint32_t vm_last_ms;
 
@@ -76,10 +77,37 @@ static struct {
 	int exit_code;
 } running;
 
+#define BODY_STACK_BYTES (JAVA_VM_STACK_BYTES + 64u * 1024u) /* the VM's frames and its own */
+
+static struct java_heap_room heap_probe(size_t bytes) {
+	void *block = malloc(bytes);
+	if (!block)
+		return (struct java_heap_room){0};
+	struct mallinfo mi = mallinfo();
+	free(block);
+	return (struct java_heap_room){.free_bytes = mi.fordblks, .largest = mi.mxordblk};
+}
+
+size_t java_midp_heap_bytes(void) {
+	return java_heap_capacity(0, heap_probe);
+}
+
 /* Starts the VM and runs it to its end (on the thread of the run). */
 static int run(const jchar *classpath, const char *main, bool midlet, char *argv[]) {
 	int code;
 
+	size_t heap = midlet ? java_heap_capacity(BODY_STACK_BYTES, heap_probe) : JAVA_HEAP_BYTES;
+	if (!heap) {
+		static const char message[] = "Not enough memory to start Java. Close other apps.\n";
+		java_output_write(message, sizeof(message) - 1);
+		struct mallinfo mi = mallinfo();
+		printf("javad: no MIDlet heap: free %lu largest %lu\n", (unsigned long)mi.fordblks,
+		        (unsigned long)mi.mxordblk);
+		return -ENOMEM;
+	}
+	JVM_Initialize();
+	JVM_SetConfig(JVM_CONFIG_SLAVE_MODE, KNI_TRUE);
+	JVM_SetConfig(JVM_CONFIG_HEAP_CAPACITY, heap);
 	if (JVM_Start(classpath, (char *)(midlet ? JAVA_MIDP_MAIN : main), midlet ? 2 : 0,
 	        midlet ? argv : NULL) != 0) {
 		code = running.exited ? running.exit_code : -EINVAL;
@@ -89,6 +117,10 @@ static int run(const jchar *classpath, const char *main, bool midlet, char *argv
 			code = -EINVAL;
 		return code;
 	}
+#ifdef FW89_DEBUG
+	if (midlet)
+		printf("javad: MIDlet heap %lu bytes\n", (unsigned long)heap);
+#endif
 	for (;;) {
 		/* JE again: the tick cleared it (javacall.c) to bring a Java thread out of Jazelle. */
 		if (jvm_fw89_jazelle)
@@ -112,8 +144,6 @@ static int run(const jchar *classpath, const char *main, bool midlet, char *argv
 		code = running.exit_code;
 	return code;
 }
-
-#define BODY_STACK_BYTES (JAVA_VM_STACK_BYTES + 64u * 1024u) /* the VM's frames and its own */
 
 static bool vm_armed; /* the VM runs under the guard: the next fatal error is caught */
 static bool vm_ended; /* the thread of the VM returned: it was not ended by a fatal error */
@@ -420,25 +450,6 @@ void JVMSPI_CheckEvents(JVMSPI_BlockedThreadInfo *blocked_threads, int blocked_t
 		take_stop();
 }
 
-/* The MIDlet heap: JAVA_MIDP_HEAP_BYTES where it fits, otherwise the largest whole MiB down to
-   JAVA_MIDP_HEAP_MIN_BYTES that does, keeping JAVA_HEAP_RESERVE_BYTES free for the rest of the
-   VM and the services running beside it, the GSM stack's included (a RAM-boot payload and its
-   /data changes share the SDRAM). The heap is one block; the reserve need not be beside it, only
-   its largest block must hold the VM's mark bitmap (a 32nd of the heap) with room to spare: a
-   block another service allocated while a run held the heap can split the free memory. */
-size_t java_midp_heap_bytes(void) {
-	for (size_t heap = JAVA_MIDP_HEAP_BYTES; heap > JAVA_MIDP_HEAP_MIN_BYTES;
-	     heap -= 1024u * 1024u) {
-		void *probe = malloc(heap);
-		if (!probe)
-			continue;
-		struct mallinfo mi = mallinfo();
-		free(probe);
-		if ((size_t)mi.fordblks >= JAVA_HEAP_RESERVE_BYTES && (size_t)mi.mxordblk >= heap / 16)
-			return heap;
-	}
-	return JAVA_MIDP_HEAP_MIN_BYTES;
-}
 static void report(const char *class_name, int class_len, const char *message) {
 	char line[160];
 	int n = snprintf(line, sizeof(line), "Uncaught exception: %.*s", class_len, class_name);
@@ -514,7 +525,6 @@ int vm_run(struct bus *bus, const char *path, const char *main) {
 	memset(&running, 0, sizeof(running));
 	running.bus = bus;
 	clock_gettime(CLOCK_MONOTONIC, &start);
-	size_t heap = midlet ? java_midp_heap_bytes() : JAVA_HEAP_BYTES;
 	midp_events_clear();
 #ifdef FW89_DEBUG
 	/* A file named "trace" in JAVA_DIR switches on the VM's trace of the classes and the
@@ -546,9 +556,6 @@ int vm_run(struct bus *bus, const char *path, const char *main) {
 	/* The MIDlet launcher gets the suite's name and the jar's path. */
 	argv[0] = suite;
 	argv[1] = (char *)path;
-	JVM_Initialize();
-	JVM_SetConfig(JVM_CONFIG_SLAVE_MODE, KNI_TRUE);
-	JVM_SetConfig(JVM_CONFIG_HEAP_CAPACITY, heap);
 	{
 		static bool jazelle_ready;
 		if (!jazelle_ready) {

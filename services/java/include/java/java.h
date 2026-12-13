@@ -179,7 +179,7 @@ unsigned java_frame_write(const int *rgb, int offset, int scanlength, int x, int
    starts with the whole screen. 0, or -EINVAL when it does not fit the screen. */
 int java_frame_window(int x, int y, int w, int h);
 
-/* The Java heap a MIDlet suite would get now (services/java/src/vm.c; FW89_JAVA builds only). */
+/* Estimated MIDlet heap before starting the VM thread, or zero if the minimum cannot fit. */
 size_t java_midp_heap_bytes(void);
 
 /* Starts the daemon's thread (services/init, before the UI; FW89_JAVA builds only). 0 or
