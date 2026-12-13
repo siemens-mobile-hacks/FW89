@@ -59,7 +59,7 @@ static bool stopped HAL_SRAM_NOINIT;
 
 static void toggle(uint32_t now);
 
-/* --- The stock's restart (watchdog.md facts 24-31) ----------------------------------------- */
+/* --- The stock's restart (watchdog.md facts 24-33) ----------------------------------------- */
 
 /* Fact 31: the stock's restart record in SRAM (0x81000 on PMB8876 revisions above 0x10). */
 #define RECORD_SRAM     0x00080000u
@@ -87,7 +87,7 @@ static void wadog_hand_over(void) {
  * Fact 27's cache and MMU steps, then facts 29-30 and 24. Runs from SRAM: the flash timing and
  * the EBU clock change under it, and the MMU maps everything one to one (pmb887x_mmu.c).
  */
-static HAL_RAMFUNC __attribute__((noreturn)) void reset_from_sram(uint32_t busap) {
+static HAL_RAMFUNC __attribute__((noreturn)) void reset_from_sram(uint32_t busap, bool normal_start) {
 	uint32_t sctlr;
 
 	__asm__ volatile("1: mrc p15, 0, APSR_nzcv, c7, c14, 3\n"
@@ -108,6 +108,19 @@ static HAL_RAMFUNC __attribute__((noreturn)) void reset_from_sram(uint32_t busap
 	for (unsigned i = 0; i < RECORD_BYTES; i++) {
 		((volatile uint8_t *)RECORD_SRAM)[i] = 0;
 		((volatile uint8_t *)RECORD_SRAM_NEW)[i] = 0;
+	}
+	if (normal_start) {
+		/* Facts 32-33: END is up. Use stock's cold default as the previous mode,
+		 * request normal mode with the restart flag and a zero argument. */
+		volatile uint8_t *record = (volatile uint8_t *)RECORD_SRAM;
+		const uint32_t payload = 1u | (0x12u << 7) | (1u << 14);
+		record[3] = (uint8_t)payload;
+		record[4] = (uint8_t)(payload >> 8);
+		record[5] = (uint8_t)(payload >> 16);
+		record[6] = (uint8_t)(payload ^ (payload >> 8) ^ (payload >> 16));
+		record[0] = 1;
+		record[1] = 4;
+		record[2] = 1 ^ 4;
 	}
 
 	hal_boot_ebu_restart(busap);
@@ -130,6 +143,10 @@ static HAL_RAMFUNC __attribute__((noreturn)) void reset_from_sram(uint32_t busap
 
 void hal_scu_reset(void) {
 	uint32_t busap = hal_boot_ebu_for(fw89_board())->reset_busap;
+	bool normal_start = false;
+#ifdef FW89_RAMBOOT
+	normal_start = fw89_board_is(FW89_PHONE_S68);
+#endif
 
 	__asm__ volatile("mrs r0, cpsr\n"
 	                 "orr r0, r0, #0xC0\n"
@@ -140,7 +157,7 @@ void hal_scu_reset(void) {
 	for (unsigned n = 0; n < VIC_IRQ_COUNT; n++)
 		VIC_CON(n) = 0;
 	wadog_hand_over();
-	reset_from_sram(busap);
+	reset_from_sram(busap, normal_start);
 }
 
 void hal_pmic_wdt_start(void) {
