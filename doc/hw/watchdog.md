@@ -166,6 +166,47 @@ PMIC turn-off reason and a passive 115200-baud capture after the reset. A stock
 startup control with the same card but `fw89.img` temporarily renamed while off
 would separate loading that image from earlier steps, without changing flash.
 
+### S68 restart report 2026-12-13
+
+The owner's S68 (HWID 404, cable RAM boot of `ce611d92`, no SIM) stayed black
+and silent after *Restart*. The power key subsequently started the phone normally.
+The last two console lines were
+
+```text
+powerd: stack 5664 of 16360 before the restart
+power: restart: SCU reset as the stock's (PM_WADOG low >= 450 ms, caches and MMU off, flash async, clocks on the oscillator)
+```
+
+That leaves 10,696 bytes of powerd stack at the report. As on the EL71, the
+method line comes **before** the console drain, watchdog handover and SCU write.
+This build's restart path makes no PMIC switch-off request. The S68 has no SD
+boot stage. The later EL71 boost check leaves the S68 path unchanged.
+
+After a successful reset the expected destination is the firmware in flash.
+The cable loader sends the UART wake-up bytes for the initial upload and then
+forwards the console ([RAM boot](../ramboot.md)). The cable alone gives no
+evidence that the ROM entered serial download. The power key working later is
+consistent with a switch-off, including a PMIC watchdog timeout after a stall
+on either side of the SCU write. The RAM restart test in `test/emu/restart_test.py`
+checks for a boot ROM pass and stock PM_WADOG takeover. It cannot establish a
+completed stock startup or test the physical PMIC window (fact 23).
+
+Another possibility is that stock started and chose to switch off. FW89 clears
+both SRAM restart slots. EL71 stock then uses its cold-start default (fact 31)
+and can choose switch-off if END is up and no accessory, external power or RTC
+alarm requests startup ([charging facts 23–25](charging.md)). Whether S68 stock
+takes that path is unverified. The [emulator holds END again after reset](../emu-gaps/2026-12-11-restart-hides-pmic-window.md),
+even if the test released it earlier, masking a possible no-key switch-off.
+
+The session's initial `0x08` turn-off reason predates this failure. If the first
+subsequent start ran FW89, its existing `pmic: ... last turn-off` log line gives
+the raw PMIC register 0x05 at startup. In that same session `fw89 power-info`
+also shows the saved `turnoff=` value separately from the new read `now=`.
+Another power cycle can change the evidence.
+Single bits `0x02`, `0x04` and `0x08` indicate watchdog maximum
+time, watchdog minimum time and shutdown by register respectively. Several bits
+can be set together ([PMIC facts 20–21](pmic.md)).
+
 ## How long FW89 has
 
 | Watchdog | Deadline | Confidence |
