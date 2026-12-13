@@ -62,17 +62,22 @@ static uint32_t nth(const char *s, unsigned n) {
 	return c;
 }
 
-static bool insert_cp(struct mt *m, uint32_t c) {
+/* A wider letter in a cycle may not fit. Replace the pending letter only on success. */
+static bool put_cp(struct mt *m, uint32_t c, bool replace) {
 	char enc[4];
 	size_t n = tx_utf8_encode(c, enc);
 	size_t at = mt_offset(m, m->cur), used = strlen(m->text);
 
-	if (m->len >= m->max || used + n >= sizeof(m->text) || (m->fat && fat_forbidden(c)))
+	size_t start = replace ? mt_offset(m, m->cur - 1) : at;
+	if ((!replace && m->len >= m->max) || used - (at - start) + n >= sizeof(m->text) ||
+	        (m->fat && fat_forbidden(c)))
 		return false;
-	memmove(m->text + at + n, m->text + at, used - at + 1);
-	memcpy(m->text + at, enc, n);
-	m->len++;
-	m->cur++;
+	memmove(m->text + start + n, m->text + at, used - at + 1);
+	memcpy(m->text + start, enc, n);
+	if (!replace) {
+		m->len++;
+		m->cur++;
+	}
 	return true;
 }
 
@@ -129,7 +134,7 @@ bool mt_digit(struct mt *m, int digit, uint32_t now_ms, uint32_t commit_ms) {
 		return false;
 	if (m->mode == MT_DIGITS) {
 		mt_commit(m);
-		return insert_cp(m, (uint32_t)('0' + digit));
+		return put_cp(m, (uint32_t)('0' + digit), false);
 	}
 	const char *set = letters[m->lang][digit];
 	unsigned n = (unsigned)tx_utf8_length(set);
@@ -139,11 +144,8 @@ bool mt_digit(struct mt *m, int digit, uint32_t now_ms, uint32_t commit_ms) {
 			uint32_t c = nth(set, m->idx);
 			if (m->up)
 				c = mt_upper(c);
-			if (m->fat && fat_forbidden(c))
-				continue;
-			erase_before(m);
-			insert_cp(m, c);
-			break;
+			if (put_cp(m, c, true))
+				break;
 		}
 		m->until = now_ms + commit_ms;
 		return true;
@@ -151,7 +153,7 @@ bool mt_digit(struct mt *m, int digit, uint32_t now_ms, uint32_t commit_ms) {
 	mt_commit(m);
 	bool up = m->mode == MT_UPPER || (m->mode == MT_SENTENCE && sentence_start(m));
 	uint32_t c = nth(set, 0);
-	if (!insert_cp(m, up ? mt_upper(c) : c))
+	if (!put_cp(m, up ? mt_upper(c) : c, false))
 		return false;
 	m->pend = (int8_t)digit;
 	m->idx = 0;
@@ -187,16 +189,17 @@ void mt_next_lang(struct mt *m) {
 
 bool mt_insert(struct mt *m, const char *s) {
 	mt_commit(m);
-	unsigned n = (unsigned)tx_utf8_length(s);
-	if (m->len + n > m->max)
-		return false;
+	unsigned len = m->len;
+	size_t used = strlen(m->text);
 	for (const char *p = s; *p;) {
+		char enc[4];
 		uint32_t c = tx_utf8_next(&p);
-		if (m->fat && fat_forbidden(c))
+		used += tx_utf8_encode(c, enc);
+		if (++len > m->max || used >= sizeof(m->text) || (m->fat && fat_forbidden(c)))
 			return false;
 	}
 	for (const char *p = s; *p;)
-		insert_cp(m, tx_utf8_next(&p));
+		put_cp(m, tx_utf8_next(&p), false);
 	return true;
 }
 
