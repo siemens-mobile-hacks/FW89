@@ -34,6 +34,7 @@ struct fc_spec {
 	uint8_t read_bl_len; /* byte-mode cards: READ_BL_LEN (9-11) */
 	bool tmp_write_protect;
 	bool corrupt_fast_read; /* wrong data at MCLK without a reported error */
+	bool fail_program;      /* transfer accepted, programming failed */
 	bool fail_fast_read;    /* data CRC error at MCLK */
 };
 

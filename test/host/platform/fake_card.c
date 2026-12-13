@@ -43,6 +43,7 @@ static struct {
 	unsigned int busy_left;
 	uint16_t rca;
 	uint32_t blocklen;
+	bool program_error;
 	bool multi_open; /* CMD18 or CMD25 waiting for CMD12 */
 	bool powered;
 	uint32_t clock_hz;
@@ -331,11 +332,20 @@ static int command(unsigned int index, uint32_t arg, uint32_t r[4]) {
 			card.multi_open = false;
 			card.state = TRAN;
 			r[0] = r1(DATA);
+			if (card.program_error) {
+				r[0] |= 1u << 19;
+				card.program_error = false;
+			}
 			return 0;
 		case 13:
 			if (!rca_ok(arg))
 				return -ETIMEDOUT;
 			r[0] = r1(card.state);
+			if (card.program_error) {
+				/* ERROR is cleared by this status read, before READY_FOR_DATA. */
+				r[0] = (PRG << 9) | (1u << 19);
+				card.program_error = false;
+			}
 			return 0;
 		case 16:
 			if (card.state != TRAN)
@@ -492,12 +502,16 @@ int hal_mmci_write(
 		*r1p = status;
 	if (status & (R1_OUT_OF_RANGE | R1_ADDRESS | R1_BLOCK_LEN))
 		return -ETIMEDOUT;
+	card.multi_open = index == 25;
+	if (fc.spec.fail_program) {
+		card.program_error = true;
+		return 0;
+	}
 	if (fc.spec.tmp_write_protect)
 		violation("write to a write-protected card");
 	for (unsigned int i = 0; i < blocks; i++)
 		put_block(lba + i, (const uint8_t *)buf + 512u * i);
 	fc.blocks_written += blocks;
-	card.multi_open = index == 25;
 	return 0;
 }
 

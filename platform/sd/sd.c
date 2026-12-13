@@ -261,20 +261,29 @@ static int status(uint32_t *r1) {
 
 	if (ret == -EILSEQ)
 		ret = hal_mmci_cmd(13, (uint32_t)info.rca << 16, HAL_MMCI_RESP_SHORT, r);
-	*r1 = r[0];
+	*r1 = ret == 0 ? r[0] : 0;
 	return ret;
 }
 
-/* Waits for the card to leave programming: 0, -ENODEV if it stopped answering, -ETIMEDOUT. */
+static int transfer_status(uint32_t r1) {
+	if (r1 & (1u << 31))
+		return -ERANGE;
+	return (r1 & R1_ERRORS) ? -EIO : 0;
+}
+
+/* An error can clear on the first CMD13, before the card is ready for another command. */
 static int wait_ready(void) {
 	uint64_t start = hal_time_us();
 	unsigned int silent = 0;
 	uint32_t r1;
+	int error = 0;
 
 	for (;;) {
 		int ret = status(&r1);
+		if (ret == 0 && !error)
+			error = transfer_status(r1);
 		if (ret == 0 && (r1 & R1_READY) && R1_STATE(r1) == STATE_TRAN)
-			return 0;
+			return error;
 		silent = ret == -ETIMEDOUT ? silent + 1 : 0;
 		if (silent >= 3)
 			return -ENODEV;
@@ -306,6 +315,12 @@ void sd_release(void) {
 	hal_mutex_unlock(&lock);
 }
 
+/* Recover and retry at the stock rate, keeping it until the next probe. */
+static void recover_clock(void) {
+	if (info.clock_hz > DIVIDED_HZ)
+		info.clock_hz = hal_mmci_set_clock(DIVIDED_HZ);
+}
+
 static int transfer(bool write, bool quiet, uint32_t lba, uint8_t *buf, unsigned int n) {
 	uint32_t addr = info.high_capacity ? lba : lba * SD_BLOCK;
 	uint32_t r[4], r1 = 0;
@@ -322,13 +337,15 @@ static int transfer(bool write, bool quiet, uint32_t lba, uint8_t *buf, unsigned
 			ret = hal_mmci_write(n > 1 ? 25 : 24, addr, buf, n, &r1);
 		else
 			ret = hal_mmci_read(n > 1 ? 18 : 17, addr, buf, n, &r1);
-		if (ret == 0 && (r1 & R1_ERRORS))
-			ret = (r1 & (1u << 31)) ? -ERANGE : -EIO;
-		/* Recover and retry at the stock rate, keeping it until the next probe. */
-		if (ret < 0 && info.clock_hz > DIVIDED_HZ)
-			info.clock_hz = hal_mmci_set_clock(DIVIDED_HZ);
-		if (n > 1 || ret < 0)
-			hal_mmci_cmd(12, 0, HAL_MMCI_RESP_SHORT, r);
+		if (ret == 0)
+			ret = transfer_status(r1);
+		if (ret < 0)
+			recover_clock();
+		if (n > 1 || ret < 0) {
+			int stop = hal_mmci_cmd(12, 0, HAL_MMCI_RESP_SHORT, r);
+			if (ret == 0)
+				ret = stop < 0 ? stop : transfer_status(r[0]);
+		}
 		if (write || ret < 0) {
 			int ready = wait_ready();
 			if (ready == -ENODEV) {
@@ -338,6 +355,8 @@ static int transfer(bool write, bool quiet, uint32_t lba, uint8_t *buf, unsigned
 			if (ret == 0)
 				ret = ready;
 		}
+		if (ret < 0)
+			recover_clock();
 		if (ret == 0 || ret == -ERANGE)
 			return ret;
 	}
