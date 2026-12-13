@@ -38,6 +38,7 @@ SCREENS = {
     'players': '5997ec43cd2b6469249e7da2b6f316c2369de018b36cef417c1dad14849d2c21',
 }
 RAM_SCREENS = {
+    'music': 'e77e16a293c8e265e252a7536e0d10b1b2681244168ebe1d5fd9f053132ba988',
     'fast': 'e162fe791cae9019462e9bba22f77e638ba69afd82544140500b848658f13534',
     'home': 'a7a5d77d04c44c19c23a466a9a14053decbead0b11a9adfbfe2b2ce897d5ffd3',
     'menu': '698e61d0a08c91ed05fb82b035a42ef21d0e47b070cf92f899dfcf7eb5ab77b1',
