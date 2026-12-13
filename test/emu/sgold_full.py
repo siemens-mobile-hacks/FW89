@@ -17,6 +17,8 @@ from PIL import Image
 from sgold_shell import Console, EMU, FAULT, ROOT, WINDOW_S, monitor, require, run, wait, wadog_intervals
 
 sys.path.insert(0, str(ROOT))
+from tools.sgold.flasher import prepare  # noqa: E402
+from tools.sgold.layout_plan import MAX_RANGES  # noqa: E402
 from tools.sgold.full import package, validate  # noqa: E402
 
 # Hashes only. Never publish the control or images of its contents.
@@ -295,12 +297,13 @@ def reject_bad_stream(name, base, image, tmp):
     run(*EMU, 'start', name, '--device', 'siemens-s66', '--flash', flash, '--rw', '--serial',
         '--sim', 'none', '--trace-io', 'DSP,SCU', '--trace-time')
     try:
-        wait(con, 'fw89_main: ui 0')
-        require('fw89_main: dsp -' in con.text(), 'damaged DSP stream accepted')
+        wait(con, 'ui: storage settings.drive_io')
+        require('sgold: invalid audio or calibration' in con.text(), 'damaged DSP stream accepted')
+        require('sgold: /data mounted' not in con.text(), 'unexpected mount after a resource error')
         require('fw89_main: audiod 0' not in con.text(), 'audio started despite invalid DSP stream')
     finally:
         run(*EMU, 'stop', name)
-    package('s66', changed, image, con.log.parent / 'flash.bin', verify=True, after_run=True)
+    package('s66', changed, image, con.log.parent / 'flash.bin', verify=True)
     trace = (con.log.parent / 'trace.log').read_text(errors='replace')
     require('[DSP] WRITE' not in trace, 'DSP writes before validation')
 
@@ -330,6 +333,35 @@ def check_restored_data(base, image, used, tmp):
     except ValueError:
         return
     raise ValueError('post-run verification accepted an EEPROM edit')
+
+
+def check_flasher(base, image, flash, tmp):
+    def apply(start, directory):
+        result = bytearray(start)
+        for path in sorted(directory.glob('*.bin')):
+            offset = int(path.stem.split('_From_')[1], 16) << 16
+            result[offset:offset + path.stat().st_size] = path.read_bytes()
+        return result
+
+    kit = tmp / 'flasher'
+    prepare(base, image, kit)
+    installed = apply(base, kit / 'install')
+    require(installed == flash.read_bytes(), 'Flasher offsets do not reproduce emulator image')
+    require(apply(installed, kit / 'undo-os-only') == base, 'OS rollback mismatch')
+    for lo, hi in MAX_RANGES:
+        installed[lo:hi] = b'X' * (hi - lo)
+    current = tmp / 'reset.bin'
+    current.write_bytes(installed)
+    restore = tmp / 'recovery'
+    prepare(base, image, restore, recover=current)
+    require(apply(installed, restore / 'restore-original') == base, 'full recovery mismatch')
+    installed[0x220000] ^= 1
+    current.write_bytes(installed)
+    try:
+        prepare(base, image, tmp / 'unexpected', recover=current)
+    except ValueError:
+        return
+    raise ValueError('accepted an unexpected EEPROM change during recovery')
 
 
 def reject_bad_layout(base, image):
@@ -371,6 +403,7 @@ def main():
         flash, original = Path(tmp) / 'test.bin', Path(tmp) / 'restore.bin'
         package('s66', base, image, flash)
         reject_bad_layout(base, image)
+        check_flasher(base, image, flash, Path(tmp))
         package('s66', base, image, flash, restore=original)
         require(original.read_bytes() == base, 'restoration mismatch')
         reject_bad_stream(args.name + '-bad', base, image, Path(tmp))

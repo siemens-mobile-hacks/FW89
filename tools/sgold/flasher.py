@@ -19,6 +19,14 @@ def sha(data):
 
 
 def prepare(base, image, out, readback=None, recover=None):
+    # Firmware snapshots these two S66 resources before any writes. A different
+    # stream or route would block startup even with matching partition tables.
+    for lo, hi, digest in (
+        (0x119d838, 0x11a04de, '7a399ec7c11c4d655f1b3e1d5423ebf3fbb0ce1b0ef11db410b86c9d15f10726'),
+        (0x11a8886, 0x11aac6e, '63b53f6e21d9670d38a3f469e773bbbefae2bc24cb6849e6f74910ff866a6fce'),
+    ):
+        if sha(base[lo:hi]) != digest:
+            raise ValueError(f'unsupported S66 audio resource at {lo:#x}')
     with tempfile.TemporaryDirectory() as directory:
         target = Path(directory) / 'emulator.bin'
         package('s66', base, image, target)
