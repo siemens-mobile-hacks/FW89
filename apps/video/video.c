@@ -47,8 +47,8 @@ struct player {
 
 	uint32_t osd_until, osd_drawn; /* osd_drawn: the second shown, VIEW_NONE when hidden */
 	uint8_t lr_role;
-	bool scrubbing, call_paused;
-	uint32_t scrub_ms;
+	bool scrubbing, call_paused, suspended;
+	uint32_t scrub_ms, resume_ms;
 
 	/* The overlay: its lines, made each second, drawn into a mask of its box (in the box's
 	   pixels) when they change and onto each picture from there. */
@@ -1165,15 +1165,24 @@ static void video_destroy(fw89_app *app) {
 static void video_pause_app(fw89_app *app) {
 	struct player *p = player_of(app);
 	p->in_front = false;
-	pause_video(p);
-	ticking(p, false);
+	/* A hidden decoder can occupy the only block large enough for a MIDlet. Keep the
+	   display buffer until the switcher has taken its thumbnail. */
+	if (p->fv) {
+		p->resume_ms = fw89_video_position(p->fv);
+		p->suspended = true;
+		close_video(p);
+	}
 }
 
 static void video_resume(fw89_app *app) {
 	struct player *p = player_of(app);
 	p->in_front = true;
-	ticking(p, true);
-	show_osd(p);
+	if (!p->suspended)
+		return;
+	p->suspended = false;
+	open_current(p, false);
+	if (p->fv && p->resume_ms)
+		fw89_video_seek(p->fv, p->resume_ms);
 }
 
 /* Waits, on the UI thread, until the engine has shown a picture and then none for 300 ms (5 s at
