@@ -232,6 +232,8 @@ static void test_sms_without_service(void) {
 	CHECK_INT(fw89_sms_length("abc", &used, &limit), -ENOSYS);
 	CHECK_INT(fw89_sms_get(0, &sms), -ENOSYS);
 	CHECK_INT(fw89_sms_send("123", "abc", &id), -ENOSYS);
+	CHECK_INT(fw89_ussd_send("*100#", &id), -ENOSYS);
+	CHECK_INT(fw89_ussd_cancel(1), -ENOSYS);
 	CHECK_INT(fw89_sms_read(1), -ENOSYS);
 	CHECK_INT(fw89_sms_delete(1), -ENOSYS);
 }
@@ -246,7 +248,7 @@ static void test_audio(void) {
 	CHECK_INT(fw89_audio_open("/card/a.mp3", 0, true), -ENOSYS);
 	CHECK_INT(fw89_audio_set_eq(FW89_EQ_COUNT), -ERANGE);
 	CHECK_INT(fw89_api_version(), 0x0028);
-	CHECK_INT(FW89_API_VERSION, (0 << 8) | 40);
+	CHECK_INT(FW89_API_VERSION, (0 << 8) | 41);
 }
 
 /* No mediad and no index: everything is empty or -ENOSYS, nothing crashes. */
