@@ -21,13 +21,13 @@ static uint32_t now_ms(void) {
 	return (uint32_t)ts.tv_sec * 1000u + (uint32_t)(ts.tv_nsec / 1000000);
 }
 
-static int sample(void) {
+static int sample(struct powerd_battery *out) {
 	struct power_battery bat;
 	int ret = power_battery_read(&bat);
 	if (ret < 0)
 		return ret;
 	uint8_t pct = s66_percent(bat.mv);
-	status.battery = (struct powerd_battery){
+	*out = (struct powerd_battery){
 	        .mv = bat.mv, .raw_mv = bat.mv, .percent = pct, .capacity = pct};
 	return 0;
 }
@@ -40,7 +40,7 @@ static void *monitor(void *arg) {
 		if (now - last >= SAMPLE_MS) {
 			last = now;
 			uint16_t mv = status.battery.mv;
-			if (sample() == 0 && (status.battery.mv != mv || now - published >= PUBLISH_MS)) {
+			if (sample(&status.battery) == 0 && (status.battery.mv != mv || now - published >= PUBLISH_MS)) {
 				bus_publish(bus, BUS_TOPIC_BATTERY, POWERD_EVT_BATTERY, &status.battery,
 				        sizeof(status.battery));
 				published = now;
@@ -62,9 +62,11 @@ static void *monitor(void *arg) {
 		}
 		if (!answer)
 			continue;
-		if (msg.h.type == POWERD_REQ_STATUS)
-			bus_reply(bus, &msg, 0, &status, sizeof(status));
-		else
+		if (msg.h.type == POWERD_REQ_STATUS) {
+			struct powerd_status fresh = status;
+			int ret = sample(&fresh.battery);
+			bus_reply(bus, &msg, ret, &fresh, sizeof(fresh));
+		} else
 			bus_reply(bus, &msg, -ENOTSUP, NULL, 0);
 	}
 	return NULL;
@@ -73,7 +75,7 @@ static void *monitor(void *arg) {
 int powerd_start(void) {
 	int ret = power_init();
 	if (ret == 0)
-		ret = sample();
+		ret = sample(&status.battery);
 	if (ret < 0)
 		return ret;
 	struct bus *bus = bus_open(BUS_EP_POWERD, 0);

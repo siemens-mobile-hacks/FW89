@@ -6,6 +6,8 @@
 #include <pthread.h>
 #include <stdatomic.h>
 #include <stdio.h>
+#include <string.h>
+#include <powerd/powerd.h>
 #include <unistd.h>
 #include <platform/input.h>
 #include <platform/sgold_storage.h>
@@ -89,7 +91,18 @@ static int format(int fd, int wdt) {
 	return atomic_load(&result);
 }
 
-void ui_format_run(int fd, int wdt) {
+/* Ask the monitor for a fresh reading. Never race it for the ADC. */
+static bool power_ready(struct bus *bus) {
+	struct bus_msg reply;
+	struct powerd_status status;
+	if (!bus || bus_call(bus, BUS_EP_POWERD, POWERD_REQ_STATUS, NULL, 0, &reply, 2000) !=
+	                    (int)sizeof(status) || reply.h.status != 0)
+		return false;
+	memcpy(&status, reply.data, sizeof(status));
+	return status.battery.percent > 0;
+}
+
+void ui_format_run(int fd, int wdt, struct bus *bus) {
 	lv_obj_t *panel = ui_box(lv_layer_top());
 	lv_obj_set_size(panel, UI_SCREEN_W, UI_SCREEN_H);
 	ui_set_bg(panel, UI_C_BG, LV_OPA_COVER);
@@ -129,6 +142,11 @@ void ui_format_run(int fd, int wdt) {
 			confirm = true;
 			show(panel, fd, "settings.drive_confirm", NULL, cancel);
 		} else if (confirm && ev.key == FW89_KC_HASH) {
+			if (!power_ready(bus)) {
+				finished = true;
+				show(panel, fd, "settings.drive_battery", NULL, "settings.drive_off");
+				continue;
+			}
 			show(panel, fd, "settings.drive_wait", NULL, NULL);
 			int ret = format(fd, wdt);
 			printf("ui: storage format %d\n", ret);

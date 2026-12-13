@@ -270,6 +270,7 @@ static int setup(void) {
 	lv_display_add_event_cb(disp, refr_event, LV_EVENT_REFR_READY, NULL);
 
 	keys_fd = open("/dev/keys", O_RDONLY | O_NONBLOCK);
+	bus = bus_open(BUS_EP_UI, 0);
 #if defined(FW89_SGOLD_FULL) && !defined(FW89_RAMBOOT)
 	if (ui_format_setup()) {
 		if (keys_fd < 0)
@@ -278,7 +279,6 @@ static int setup(void) {
 		return 0;
 	}
 #endif
-	bus = bus_open(BUS_EP_UI, 0);
 	if (bus) {
 		bus_subscribe(bus, BUS_TOPIC_BATTERY);
 		bus_subscribe(bus, BUS_TOPIC_PLAYBACK);
@@ -316,7 +316,7 @@ static void *ui_thread(void *arg) {
 		watchdog_beat(wdt);
 #if defined(FW89_SGOLD_FULL) && !defined(FW89_RAMBOOT)
 		if (!frozen && ui_format_pending()) {
-			ui_format_run(keys_fd, wdt);
+			ui_format_run(keys_fd, wdt, bus);
 			continue;
 		}
 #endif
