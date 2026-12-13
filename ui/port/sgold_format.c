@@ -7,7 +7,6 @@
 #include <stdatomic.h>
 #include <stdio.h>
 #include <unistd.h>
-#include <fw89/settings.h>
 #include <platform/input.h>
 #include <platform/sgold_storage.h>
 #include <platform/watchdog.h>
@@ -26,7 +25,7 @@ bool ui_format_setup(void) {
 	return setup;
 }
 
-void fw89_storage_prompt(void) {
+void ui_format_prompt(void) {
 	pending = true;
 }
 

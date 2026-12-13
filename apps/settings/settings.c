@@ -543,7 +543,7 @@ static void storage_activate(fw89_screen *s, unsigned row) {
 	(void)s;
 #if defined(FW89_SGOLD_FULL) && !defined(FW89_RAMBOOT)
 	if (row == M_ERASE) {
-		fw89_storage_prompt();
+		fw89_app_start("storage-setup", NULL);
 		return;
 	}
 #endif

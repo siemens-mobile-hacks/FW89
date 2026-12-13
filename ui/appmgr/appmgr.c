@@ -432,6 +432,13 @@ void fw89_screen_pop(fw89_screen *s) {
 }
 
 int fw89_app_start(const char *id, const char *arg) {
+#if defined(FW89_SGOLD_FULL) && !defined(FW89_RAMBOOT)
+	/* System-owned prompt. It must never remain in the app switcher. */
+	if (fg && !strcmp(fg->def->id, "settings") && !strcmp(id, "storage-setup")) {
+		ui_format_prompt();
+		return 0;
+	}
+#endif
 	struct fw89_app *a = app_by_id(id);
 	if (!a)
 		return -ENOENT;
