@@ -40,7 +40,7 @@ SCREENS = {
 RAM_SCREENS = {
     'home': 'a7a5d77d04c44c19c23a466a9a14053decbead0b11a9adfbfe2b2ce897d5ffd3',
     'menu': '0f4580e97c60185f9f2795f557ceb7eb7dbdb28b070bd80d3d01ce24836fd24f',
-    'settings': '4174b579c2323bb9f6dbb334e01d6451b52719e8ec80ea15b4cc5e54fb6cb2e9',
+    'settings': 'f29f6613b83ca38b6be1593a7fcce1147bc88c7539cf74450606917cc37b2d45',
 }
 # Skip the clock, date and the blinking terminal cursor.
 REGIONS = {'home': (0, 94, 132, 176), 'terminal': (0, 0, 132, 15), 'settings': (0, 16, 132, 110)}
