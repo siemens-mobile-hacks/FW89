@@ -191,6 +191,11 @@ emu_tests() {
 	# and in full screen
 	emu_test video 'el71 s75' '^(heap|sync|pause|seek|drops|large|wide|huge|overlay|audio|FAIL|PASS)' \
 		test/emu/video_test.py --no-build
+	# The same with the display-path prototype "yuv" on (doc/spikes/S-display-path.md): pictures
+	# nothing covers go to the panel as VUY words converted by the DIF; it must have engaged
+	emu_test video-yuv 'el71 s75' \
+		'^(heap|sync|pause|seek|drops|large|wide|huge|overlay|audio|yuv|FAIL|PASS)' \
+		test/emu/video_test.py --no-build --yuv
 	# T7.5 RAM boot: the bare and fw89 payloads through the bsp's boot.sh in serial-boot mode;
 	# display, keys, power-info, a quiet tone, a file written, renamed and deleted on the card,
 	# stock PMIC writes only, flash-refuse, and the flash changed only in the stock FFS volumes

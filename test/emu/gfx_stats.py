@@ -9,11 +9,15 @@ frames/s), then for each prototype setting ("fw89 gfx-proto"):
   - list: "fw89 ui-bench" (a full-screen list redrawn and stepped);
   - java: game.jar for RUN_S;
   - video: view.mp4 at the view's size, then full screen ("video rotate"), RUN_S each.
+Before the settings, on a boot of its own (--only ...,yuvcmp): still.mp4 (one picture of
+testsrc2, every frame the same) playing in the view and in full screen, a screenshot with the
+prototype "yuv" off (the CPU's conversion) and one with it on (the DIF's colour matrix), and
+the colour difference between them over the picture (yuvcmp-*.png).
 Prints each scenario's gfx-stats lines with the setting, and writes them to build/check/
 gfx-stats-<board>/stats.txt. Numbers are the emulator's: see the spike for what they mean.
 
   test/emu/gfx_stats.py --board el71|s75 [--protos off,dma2d,...] [--name N] [--no-build]
-                        [--only idle,menu,list,java,video]
+                        [--only idle,menu,list,java,video,argb,yuvcmp]
 """
 import argparse
 import os
@@ -33,7 +37,7 @@ import video_test  # noqa: E402
 from key_log import QEMU_KEYS  # noqa: E402
 
 IDLE_S, RUN_S, MENU_KEYS = 6, 6, 8
-PROTOS = ('dma2d', 'direct', 'area')
+PROTOS = ('dma2d', 'direct', 'area', 'yuv')
 SETTINGS = 'off,dma2d,direct,area,direct+area,dma2d+direct+area'
 ANSI = re.compile(r'\x1b\[[0-9;]*m')
 
@@ -85,6 +89,11 @@ def main():
         shutil.copyfile(ROOT / 'test/java' / f, out / 'data/java' / f)
     video_test.ff('-f', 'lavfi', '-i', 'testsrc2=s=240x180:r=15:d=60', '-c:v', 'libx264',
                   '-profile:v', 'baseline', '-g', '15', '-pix_fmt', 'yuv420p', out / 'clips/view.mp4')
+    video_test.ff('-f', 'lavfi', '-i', 'testsrc2=s=240x180:r=15:d=1', '-frames:v', '1',
+                  out / 'still.png')
+    video_test.ff('-loop', '1', '-framerate', '15', '-i', out / 'still.png', '-t', '60',
+                  '-c:v', 'libx264', '-profile:v', 'baseline', '-g', '1', '-qp', '16',
+                  '-pix_fmt', 'yuv420p', out / 'clips/still.mp4')
     card = out / 'card.img'
     video_test.make_card(card, out / 'clips')
     flash = out / 'flash.bin'
@@ -120,8 +129,49 @@ def main():
             ph.key('end', 1.5)
         print(f'gfx_stats: not on the idle screen before {scenario}', flush=True)
 
+    def yuvcmp():
+        """Screenshots of the same picture converted by the CPU and by the DIF."""
+        import numpy as np
+        from PIL import Image
+
+        def shot(tag):
+            time.sleep(4)  # the time over the picture hides 3 s after a change
+            path = out / f'yuvcmp-{tag}.png'
+            uidemo.emu_ok('shot', name, path)
+            return np.asarray(Image.open(path).convert('RGB'), dtype=np.int32)
+
+        home('yuvcmp')
+        ph.cmd('gfx-proto yuv off', r'gfx-proto: ')
+        ph.cmd('video open /card/Videos/still.mp4', r'\n', 30)
+        for view in ('view', 'full'):
+            if view == 'full':
+                ph.cmd('video rotate', r'video rotate')
+            cpu = shot(f'{view}-cpu')
+            ph.cmd('gfx-proto yuv on', r'gfx-proto: ')
+            dif = shot(f'{view}-dif')
+            ph.cmd('gfx-proto yuv off', r'gfx-proto: ')
+            back = shot(f'{view}-cpu-again')
+            # Over the whole screen: only the picture can differ.
+            m = re.search(r' view (\d+)x(\d+) ', ph.cmd('video state', r'video: [^\n]*\n'))
+            pw, pht = (int(m.group(1)), int(m.group(2))) if m else (0, 0)
+            d = dif - cpu
+            diff = (d != 0).any(axis=2)
+            lines = [f'gfx-stats: yuvcmp {view} picture {pw}x{pht}, the CPU\'s again '
+                     f'{"the same" if np.array_equal(cpu, back) else "DIFFERS"}, '
+                     f'{int(diff.sum())} of {pw * pht} picture pixels differ '
+                     f'({100.0 * diff.sum() / max(pw * pht, 1):.1f} %)']
+            for c, (ch, step) in enumerate((('R', 8), ('G', 4), ('B', 8))):
+                steps, counts = np.unique(np.round(d[..., c][diff] / step), return_counts=True)
+                hist = {int(k): int(v) for k, v in zip(steps, counts)}
+                lines.append(f'gfx-stats: yuvcmp {view} {ch} DIF - CPU in steps of {step}: {hist}')
+            record('-', 'yuvcmp', lines)
+        ph.cmd('video rotate', r'video rotate')
+
     try:
         boot()
+        if 'yuvcmp' in only:
+            yuvcmp()
+            boot()
         if 'argb' in only:
             shots = []
             for mode in ('rgb', 'argb'):

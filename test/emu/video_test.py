@@ -45,8 +45,11 @@ open PATH", as Files opens it; "state" prints its position, frames and A/V offse
     60,000-entry keyframe index) play with the engine's stack under VIDEO_STACK_MAX; deep.mp4
     (boxes nested 40 levels) is refused as damaged (-EINVAL); then the stack check above.
   Before each open, "heap" prints the free heap ("fw89 heap").
+  With --yuv the same runs with the display-path prototype "yuv" on ("fw89 gfx-proto yuv on",
+  doc/spikes/S-display-path.md): pictures nothing is drawn over go to the panel as VUY words and
+  the DIF converts them; at the end the console must have said "gfx-yuv: on" (it engaged).
 
-  test/emu/video_test.py --board el71|s75 [--base FLASH] [--name N] [--no-build]
+  test/emu/video_test.py --board el71|s75 [--base FLASH] [--name N] [--no-build] [--yuv]
                          [--only drops|large|codecs|overlay] [--files DIR [--seconds N]]
                          [--icount]
 """
@@ -731,13 +734,14 @@ def main():
     p.add_argument('--seconds', type=int, default=20, help='--files: seconds for each')
     p.add_argument('--icount', action='store_true',
                    help='the emulator clocked by instructions (8 ns each), for repeatable speed')
+    p.add_argument('--yuv', action='store_true', help='with the prototype "yuv" on')
     a = p.parse_args()
     name = a.name or f'video-{a.board}'
     base = a.base or os.environ.get(f'FW89_FULLFLASH_{a.board.upper()}')
     if not base:
         sys.exit(f'video_test: set FW89_FULLFLASH_{a.board.upper()} or --base')
     out = ROOT / 'build' / f'{a.board}-debug'
-    work = out / 'video-test'
+    work = out / ('video-test-yuv' if a.yuv else 'video-test')
     if not a.no_build:
         uidemo.run([sys.executable, ROOT / 'tools/fw89.py', 'build', '--board', a.board,
                     '--debug'])
@@ -764,6 +768,9 @@ def main():
     try:
         if not start(name, a.board, flash, card, a.icount):
             v.fail('start: no "fw89_main: ui" or no card at boot')
+        elif a.yuv and not uidemo.emu_ok('serial', name, '--send', 'fw89 gfx-proto yuv on\\r',
+                                         '--expect', r'gfx-proto: [^\n]*yuv=on', '--timeout', 10):
+            v.fail('yuv: "gfx-proto yuv on" not taken')
         elif survey:
             v.survey(survey, a.seconds)
         elif a.only == 'drops':
@@ -793,6 +800,13 @@ def main():
             v.audio()
     finally:
         uidemo.emu_ok('stop', name)
+    if a.yuv:
+        log = (ROOT / 'build/run' / name / 'serial.log').read_bytes().decode(errors='replace')
+        said = re.findall(r'gfx-yuv: ([a-z ]+)', log)
+        print(f'yuv: the direct path said {sorted(set(said))}, "on" {said.count("on")} times',
+              flush=True)
+        if 'on' not in said:
+            v.fail('yuv: the DIF conversion never engaged')
     (ROOT / 'build/run' / name / 'sdcard.img').unlink(missing_ok=True)
     shutil.rmtree(work, ignore_errors=True)
     print(f'{"PASS" if not v.failures else "FAIL"} {a.board}: video-test')
