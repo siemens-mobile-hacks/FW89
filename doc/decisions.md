@@ -2856,11 +2856,11 @@ The user picks the parent folder independently of the source drive so a read-onl
 card can supply an archive for extraction to the phone.
 See [Documents](ui/README.md#documents) for controls, limits and tests.
 
-## D89. Paging optional RAM-boot libraries from fw89.img on the card (proposed)
+## D89. Paging optional RAM-boot libraries from fw89.img on the card (partly accepted)
 
 *Owner, 2026-12-12: in the RAM-boot image, "stop keeping all code in RAM: load read-only pages on
 demand from fw89.img on the memory card, so the RAM they occupy becomes free heap." Proposed by
-the demand-paging task; not accepted yet. Design, risks and measurements:
+the demand-paging task. Design, risks and measurements:
 [spikes/S-demand-paging.md](spikes/S-demand-paging.md).*
 
 - **What is paged:** the code and read-only data of FFmpeg, the Java VM (with its ROM image and
@@ -2889,6 +2889,8 @@ the demand-paging task; not accepted yet. Design, risks and measurements:
   bytes on EL71 and 3,615,712 bytes on S75. Both booted with zero card fills after the initial
   copy. The S68 stayed resident. On EL71 a redraw after card removal can require a glyph
   immediately, so there may be no time for reinsertion.
-- **Open for the owner.** Confirm the 1 MiB pool (`CONFIG_FW89_PAGING_POOL_KB`), whether to expose
-  its size as a setting, the image write and deletion rules, and whether the pager should wait
-  for reinsertion after a card is removed.
+- **Owner approval, 2026-12-13.** “Keep the current 1 MiB pool and stop safely when a required page is unavailable”.
+  This confirms the default `CONFIG_FW89_PAGING_POOL_KB=1024` and stopping on a failed fill,
+  including a fill needed while the card is absent.
+- **Still proposed.** All other policy points, including whether to expose pool size as a
+  setting and the write and deletion rules for `fw89.img`, remain open.

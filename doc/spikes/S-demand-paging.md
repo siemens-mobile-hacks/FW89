@@ -3,7 +3,7 @@
 *Owner's request, 2026-12-12:* in the RAM-boot image (`fw89-<b>-debug.bin` over the cable, the same
 file as `fw89.img` from the card), stop keeping all code in RAM: load read-only pages on demand
 from `fw89.img` on the memory card, so the RAM they occupy becomes free heap. Flash images run
-XIP and are not affected. Proposed decision: [D89](../decisions.md).
+XIP and are not affected. The pool and safe stop are approved in [D89](../decisions.md).
 
 ## Where it starts
 
