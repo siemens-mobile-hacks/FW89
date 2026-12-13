@@ -4,16 +4,16 @@
 
 Start with the standalone emulator fullflash using the original three stock
 volumes. Use the owner’s own S66 backup for each installation. Keep a separate
-untouched copy. A merged disk is a second, opt-in migration. It changes the
-filesystem layout and the return path to stock. Neither procedure has been
-qualified on a physical phone. This is a plan, not a hardware flash script.
+untouched copy. Creating one larger disk is a separate, destructive
+choice. Neither procedure has been qualified on a physical phone. See the
+[Flasher instructions](s66-flasher.md) for private buffers and readback checks.
 
 The target is the 32 MiB S66, BC65, hardware ID 333. The map below is specific
 to the checked S66 layout. Other phones, including S68, require their own maps.
 All offsets are raw file offsets, hexadecimal, with **exclusive** end addresses.
 The S66 maps this device at A0000000. Do not enter these offsets as CPU addresses.
 
-## Map and authority to change sectors
+## Map before the optional disk reset
 
 | Contents | File range | Treatment |
 |---|---|---|
@@ -23,12 +23,12 @@ The S66 maps this device at A0000000. Do not enter these offsets as CPU addresse
 | FFS_B, cache | 260000–2E0000 | 4 sectors, 512 KiB |
 | FFS_C, configuration | 2E0000–4E0000 | 16 sectors, 2 MiB |
 | FFS, user data | 4E0000–800000 and 1800000–2000000 | 89 sectors, 11.125 MiB |
-| FW89 body | 840000–FE0000 maximum | Use only the image length and retain the tail of the last sector |
+| FW89 body | 840000–E00000 maximum | Use only the image length and retain the tail of the last sector |
 | EELITE | FE0000–1000000 | Never write |
 | Every other byte | All gaps and unused sectors | Preserve, including partition tables and stock-derived resources |
 
 [Flash evidence](hw/sgold-flash.md) and [volume tables](hw/sgold-ffs.md)
-identify the source descriptors. Never treat 080000 through FE0000 as a
+identify the source descriptors. Never treat 080000 through E00000 as a
 single writable span. Its middle contains calibration, data and stock tables.
 The fullflash emulator file includes private information and **must never be
 written wholesale to a phone**.
@@ -67,7 +67,7 @@ The production installer must merge untouched bytes into the last partial
 sector. Validate the stock table at 83Axxx, both 89-block data runs, cache,
 config, bootcore and both EEPROM areas byte for byte before the first boot.
 
-For a future hardware installer, program and verify the body before switching
+Program and verify the body before switching
 the startup sector. This ordering does not guarantee a bootable intermediate
 state. An interruption can require the independent cable recovery path.
 On cold boot check image integrity, board ID, display and keypad. Check that
@@ -85,43 +85,69 @@ bootcore or EEPROM as part of rollback.
 
 ## B. Opt in to one shared disk
 
-Combine exactly the existing **109 × 128 KiB = 13.625 MiB raw**. Keep the
-known discontiguous data map first, append FFS_B then FFS_C. Pooling increases
-the space available to one workload by up to 2.5 MiB relative to FFS alone.
-It does not increase physical capacity. Record tables, the spare sector,
-filesystem overhead, cache and configuration reduce usable file space.
+**Erase drives destroys the original files and settings.** Keep the untouched
+fullflash and separately export files you intend to use later. The reset
+creates a fresh FW89 filesystem on the internal chip. It leaves the removable
+card alone. See [startup and confirmation](s66-flasher.md#what-happens-on-startup)
+for the user interface.
 
-The offline rehearsal created a fresh volume, copied 539 Data, 17 Cache and
-60 Config files, compared paths and SHA-256 values after remapping, and
-restored the original 32 MiB image exactly. It exercises **file contents and
-directories only**. The packer does not preserve all timestamps, attributes,
-record IDs or proprietary metadata. It does not produce a deployable volume.
+The maximum map uses **201 × 128 KiB = 25.125 MiB raw**. This includes the
+109 original filesystem sectors and 92 more sectors (11.5 MiB) from obsolete
+stock code and unused areas. The spare block, record tables, configuration
+and cache reduce usable file space. The following runs appear in order in
+`maximum_runs` from `layout_plan.py`.
 
-Before enabling this option in firmware and an installer:
+| Raw offset range | Logical sectors | Previous use |
+|---|---:|---|
+| 020000–080000 | 3 | Before the startup sector |
+| 0A0000–220000 | 12 | Between startup and EEFULL |
+| 260000–800000 | 45 | Cache, Config and the first 25 Data sectors |
+| E00000–FE0000 | 15 | Beyond the last FW89 code bank |
+| 1000000–1180000 | 12 | Before the protected audio sectors |
+| 11C0000–2000000 | 114 | Remaining stock space including the final 64 Data sectors |
 
-1. Create one new volume **offline**. Copy all trees into Data, Cache and
-   Config, preserving directory structure, attributes and timestamps. Verify
-   every path, payload and supported metadata field. Reject unrepresentable
-   names, duplicates and insufficient free space. Retain the original
-   three raw volumes as a separate rollback set.
-2. Add a versioned layout identifier to the FW89 package and verify the volume
-   against it at mount. Mount the filesystem once and expose its three
-   directories at /data, /cache and /config. Keep the normal app paths.
-   Reserve space for settings and recovery so a full media library cannot
-   block essential updates. Never autoformat an unrecognized layout.
-3. Check disk-full handling, interrupted writes, garbage collection, repeated
-   cold boots, file changes across mount paths and shutdown in the emulator.
-   Refuse a merged image with a stock-layout firmware and vice versa.
-4. Rehearse a sector-by-sector recovery after every installation phase.
-   A stock OS cannot consume this combined layout. Restore **all three
-   original volumes and the stock OS as a matched set** before booting stock.
-   Export and migrate newer files separately. Do not boot stock against a
-   partial migration.
+The last logical sector at 1FE0000 spans four physical 32 KiB erase blocks.
+No separate flag sector is needed. FW89 identifies the new layout by its
+volume signature. An interrupted format can leave the layout incomplete.
 
-## Current boundary
+### Why the remaining 55 sectors stay out of the disk
 
-The RAM diagnostic remains read-only for the phone’s stock storage. The
-standalone emulator build uses guarded NOR access to the original volumes.
-The optional merged layout is an offline feasibility test. No physical
-installation, reset during programming or physical power-loss recovery
-has been tested. The other models' layouts cannot be inferred from this one.
+* Bootcore, startup, EEFULL and EELITE take five sectors in total.
+  The startup stub transfers control to the body before storage starts.
+* The three 2 MiB banks from 800000 to E00000 contain the partition tables
+  and the firmware executing directly from NOR. Even the unused gap before
+  the tables and any space at the end of the body share banks with running
+  code. All 48 sectors are reserved. The linker and image tools enforce the
+  exclusive E00000 limit.
+* Two audio sectors at 1180000–11C0000 contain the [S66 DSP routing table
+  and boot stream](hw/sgold-s66-dsp.md), at 119D838–11A04DE and
+  11A8886–11AAC6E respectively. These sectors share a bank with writable
+  storage. The installed build validates both resources in RAM and saves
+  the [EELITE battery calibration](hw/sgold-s66-power.md) before mounting.
+  If any check fails, the firmware blocks storage and drive reset. Playback
+  and voltage readings use the copies while flash may be busy.
+
+### Verification and rollback
+
+Use `full.py --verify --after-run --pooled` to check an emulator image
+after starting the reset. This allows changes in the six runs only. It
+checks the firmware and all other reserved bytes against their expected
+contents. Verify the filesystem separately by saving files, rebooting,
+reopening them and comparing their contents.
+
+**Even a partially completed erase invalidates OS-only rollback.** The disk
+replaces parts of the original OS. Use the [full recovery
+procedure](s66-flasher.md#return-to-stock) with the same handset's original
+backup. Recover the contents of all six runs and the firmware windows before
+booting stock. Verify the entire 32 MiB readback against the backup. This
+discards changes since the backup.
+
+### Scope of the earlier offline rehearsal
+
+`rehearse_volume.py` tests a smaller 109-sector arrangement using only the
+three original volumes (`proposed_single_volume` in the JSON). It copied
+539 Data, 17 Cache and 60 Config files, checked paths and hashes and
+restored the original image exactly. It omits proprietary metadata,
+timestamps, attributes and record IDs. Its output is unsuitable for the
+201-sector disk. The cable RAM diagnostic still accesses stock storage
+read-only. Physical power-loss recovery remains untested.
