@@ -19,11 +19,13 @@ sys.path.insert(0, str(ROOT))
 from tools.sgold.full import package  # noqa: E402
 
 
-def tones(tmp, base):
+def tones(tmp, base, low_rate=False):
     directory = tmp / 'files' / 'Sounds'
     directory.mkdir(parents=True)
     for filename, rate, channels, hz in [('A.wav', 16000, 2, 440), ('B.wav', 8000, 1, 660),
                                          ('C.wav', 44100, 2, 520), ('D.wav', 48000, 1, 780)]:
+        if low_rate and rate > 16000:
+            rate, channels = 16000, 1
         with wave.open(str(directory / filename), 'wb') as out:
             out.setparams((channels, 2, rate, 0, 'NONE', ''))
             x = np.arange(rate * 3) * (2 * np.pi * hz / rate)
@@ -31,7 +33,8 @@ def tones(tmp, base):
             if channels == 2:
                 pcm[:, 0 if filename == 'A.wav' else 1] = 0
             out.writeframes(pcm.astype('<i2').tobytes())
-    run('ffmpeg', '-v', 'error', '-i', directory / 'C.wav', '-b:a', '128k', directory / 'C.mp3')
+    run('ffmpeg', '-v', 'error', '-i', directory / 'C.wav', '-b:a',
+        '32k' if low_rate else '128k', directory / 'C.mp3')
     (directory / 'C.wav').unlink()
     fs = ROOT / 'third_party/sieffs'
     tool = tmp / 'sgold-pack'
@@ -66,7 +69,31 @@ def spectrum(wav):
                 f'insufficient clean audio at {tone} Hz')
 
 
-def exercise(name, tmp, base, image, ram=None):
+def amplifier(trace):
+    return re.findall(r'\[\s*([0-9.]+)\] \[PMIC\] WRITE\[1\] 50: ([0-9A-F]{2})',
+                         trace.read_text(errors='replace'))
+
+
+def intervals(changes):
+    return [float(end) - float(start) for (start, _), (end, _) in zip(changes[::2], changes[1::2])]
+
+
+def verify_audio(path):
+    changes = amplifier(path / 'trace.log')
+    durations = intervals(changes)
+    require(1 <= len(durations) <= 4 and
+            [v for _, v in changes] == ['83', 'B9'] * len(durations),
+            f'unexpected amplifier switches {changes}')
+    print('audio speaker intervals', [round(d, 3) for d in durations])
+    # Library queues can keep the speaker enabled across gapless transitions.
+    tracks = [round(d / 3) for d in durations]
+    require(sum(tracks) == 4 and abs(sum(durations) - 12) < .15 and
+            all(n > 0 and abs(d - 3 * n) < .15 for d, n in zip(durations, tracks)),
+            'three-second track duration mismatch')
+    spectrum(path / 'audio.wav')
+
+
+def exercise(name, tmp, base, image, ram=None, boost=False):
     flash = tmp / 'guest.bin'
     if ram:
         flash.write_bytes(base)
@@ -89,8 +116,16 @@ def exercise(name, tmp, base, image, ram=None):
             wait(con, 'fw89_main: ui 0')
         require('fw89_main: audiod 0' in con.text(), 'audio service unavailable')
         time.sleep(.8)
-        # Home → Files → Phone → Sounds → A.wav. The player advances automatically.
-        for key in ('kp_enter', 'down', 'kp_enter', 'down', 'kp_enter', 'kp_enter', 'kp_enter'):
+        # RAM boots at minimum volume. Match the normal 9/15 test level via the side key.
+        keys = ['kp_add'] * 8 if ram else []
+        keys.append('kp_enter')
+        if boost:
+            # Settings → Processor → 208 MHz → confirm, Home, back to Music.
+            keys += ['down'] * 3 + ['kp_enter'] + ['down'] * 3
+            keys += ['kp_enter', 'up', 'kp_enter', 'f1', 'f4', 'kp_enter'] + ['up'] * 3
+        # Files → Phone → Sounds → A.wav. The player advances automatically.
+        keys += ['down', 'kp_enter', 'down', 'kp_enter', 'kp_enter', 'kp_enter']
+        for key in keys:
             before = len(con.text())
             monitor(name, f'sendkey {key} 100')
             wait(con, r'sgold: \w+ release', before)
@@ -98,7 +133,7 @@ def exercise(name, tmp, base, image, ram=None):
         deadline = time.monotonic() + 180
         while time.monotonic() < deadline:
             require(not re.search(FAULT, con.text()), 'firmware fault during playback')
-            if trace.read_text(errors='replace').count('WRITE[1] 50: B9') >= 4:
+            if sum(intervals(amplifier(trace))) >= 11.85:
                 break
             time.sleep(.6)
     finally:
@@ -107,13 +142,10 @@ def exercise(name, tmp, base, image, ram=None):
             require((path / 'flash.bin').read_bytes() == base, 'NOR changed during RAM playback')
         else:
             package('s66', base, image, path / 'flash.bin', verify=True)
-    changes = re.findall(r'\[\s*([0-9.]+)\] \[PMIC\] WRITE\[1\] 50: ([0-9A-F]{2})',
-                         trace.read_text(errors='replace'))
-    require([v for _, v in changes] == ['83', 'B9'] * 4, f'unexpected amplifier switches {changes}')
-    durations = [float(end) - float(start) for (start, _), (end, _) in zip(changes[::2], changes[1::2])]
-    print('audio speaker intervals', [round(d, 3) for d in durations])
-    require(all(2.85 < d < 3.15 for d in durations), 'three-second track duration mismatch')
-    spectrum(path / 'audio.wav')
+    if boost:
+        require('F45000A8: 00420002 (CGU_CON1)' in trace.read_text(errors='replace'),
+                '208 MHz phase not selected')
+    verify_audio(path)
 
 
 def main():
@@ -122,7 +154,12 @@ def main():
     parser.add_argument('--board', choices=['s66'], required=True)
     parser.add_argument('--no-build', action='store_true')
     parser.add_argument('--ram', action='store_true')
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--boost', action='store_true', help='select 208 MHz on the S66 RAM UI')
+    mode.add_argument('--low-rate', action='store_true', help='use 8/16 kHz tracks on a 26 MHz CPU')
     args = parser.parse_args()
+    if args.boost and not args.ram:
+        parser.error('--boost requires --ram')
     if not args.no_build:
         run(sys.executable, 'tools/fw89.py', 'build', '--board', 'sgold-132x176',
             *(['--ram'] if args.ram else []))
@@ -131,8 +168,9 @@ def main():
     image = None if ram else (ROOT / 'build/sgold-132x176/fw89-sgold-132x176.img').read_bytes()
     with tempfile.TemporaryDirectory(dir=ROOT / 'build') as directory:
         tmp = Path(directory)
-        exercise(args.name, tmp, tones(tmp, control), image, ram)
-    print('PASS S66 speaker, playlist, both stereo channels, MP3, WAV, four rates and unchanged NOR')
+        exercise(args.name, tmp, tones(tmp, control, args.low_rate), image, ram, args.boost)
+    rates = '8/16 kHz' if args.low_rate else '8/16/44.1/48 kHz'
+    print(f'PASS S66 speaker, playlist, MP3, WAV, {rates} and unchanged NOR')
 
 
 if __name__ == '__main__':
