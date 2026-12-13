@@ -73,6 +73,23 @@ static int32_t thumb_h(void) {
 	return (UI_SCREEN_H * (UI_DENSITY_COMPACT ? 50 : 55) + 50) / 100;
 }
 
+#if defined(FW89_SGOLD_SHELL) || defined(FW89_SGOLD_FULL)
+/* Move green to the high half so the RGB565 channels have room for
+ * four samples plus a rounding bias without carrying into each other. */
+static inline uint32_t spread565(uint16_t px) {
+	return (px | ((uint32_t)px << 16)) & 0x07e0f81fu;
+}
+
+static void half_row(uint16_t *dst, const uint16_t *top, const uint16_t *bottom, int32_t width) {
+	for (int32_t x = 0; x < width; x++, top += 2, bottom += 2) {
+		uint32_t sum = spread565(top[0]) + spread565(top[1]) + spread565(bottom[0]) +
+		               spread565(bottom[1]) + spread565(0x1042);
+		uint32_t avg = (sum >> 2) & 0x07e0f81fu;
+		dst[x] = (uint16_t)(avg | (avg >> 16));
+	}
+}
+#endif
+
 /* The app's screen as it was, shrunk for the switcher (box filter, RGB565). */
 static void snapshot(struct fw89_app *a, fw89_screen *s) {
 	if (!s->obj)
@@ -98,6 +115,14 @@ static void snapshot(struct fw89_app *a, fw89_screen *s) {
 		a->thumb = lv_malloc((size_t)(tw * th) * 2);
 	if (a->thumb) {
 		for (int32_t y = 0; y < th; y++) {
+#if defined(FW89_SGOLD_SHELL) || defined(FW89_SGOLD_FULL)
+			if (sw == tw * 2 && sh == th * 2) {
+				const uint8_t *p = db->data + 2 * y * db->header.stride;
+				half_row(a->thumb + y * tw, (const uint16_t *)p,
+				        (const uint16_t *)(p + db->header.stride), tw);
+				continue;
+			}
+#endif
 			int32_t y0 = y * sh / th, y1 = (y + 1) * sh / th;
 			for (int32_t x = 0; x < tw; x++) {
 				int32_t x0 = x * sw / tw, x1 = (x + 1) * sw / tw;
