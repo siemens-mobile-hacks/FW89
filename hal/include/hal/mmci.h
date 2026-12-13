@@ -14,7 +14,7 @@
 
 #define HAL_MMCI_BLOCK 512u
 /* Blocks per data transfer: one DMA descriptor (4095 words at most) and a 16-bit DATALENGTH. */
-#define HAL_MMCI_MAX_BLOCKS 16u
+#define HAL_MMCI_MAX_BLOCKS 31u
 
 /* MCLK, from PLL phase 4 (96 MHz) and MMCI_CLC RMC 4 (doc/hw/mmci.md facts 1-3). */
 #define HAL_MMCI_MCLK_HZ 24000000u

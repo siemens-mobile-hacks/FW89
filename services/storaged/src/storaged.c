@@ -169,5 +169,11 @@ int storaged_start(void) {
 void storaged_get(struct storaged_card *card) {
 	pthread_mutex_lock(&g_lock);
 	*card = g_card;
+	if (card->state == STORAGED_MOUNTED) {
+		/* An I/O error can lower the bus clock after insertion. */
+		struct sd_info info;
+		sd_get_info(&info);
+		card->clock_hz = info.clock_hz;
+	}
 	pthread_mutex_unlock(&g_lock);
 }

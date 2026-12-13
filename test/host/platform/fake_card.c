@@ -412,7 +412,10 @@ int hal_mmci_init(void) {
 }
 
 uint32_t hal_mmci_set_clock(uint32_t hz) {
-	/* The divider rule of hal/src/mmci/mmci.c: the highest MCLK / (2 (div + 1)) not above hz. */
+	if (hz >= HAL_MMCI_MCLK_HZ) {
+		card.clock_hz = HAL_MMCI_MCLK_HZ;
+		return card.clock_hz;
+	}
 	if (hz == 0)
 		hz = 1;
 	uint32_t div = (HAL_MMCI_MCLK_HZ + 2u * hz - 1u) / (2u * hz);
@@ -464,6 +467,12 @@ int hal_mmci_read(unsigned int index, uint32_t arg, void *buf, unsigned int bloc
 	for (unsigned int i = 0; i < blocks; i++)
 		fc_block(lba + i, (uint8_t *)buf + 512u * i);
 	card.multi_open = index == 18;
+	if (card.clock_hz == HAL_MMCI_MCLK_HZ) {
+		if (fc.spec.fail_fast_read)
+			return -EILSEQ;
+		if (fc.spec.corrupt_fast_read)
+			((uint8_t *)buf)[511] ^= 1;
+	}
 	return 0;
 }
 

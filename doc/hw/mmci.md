@@ -15,8 +15,8 @@ commands only. It initialises cards as SD 1.x (no CMD8), so it only knows standa
 cards, and asks for the 2.8–3.0 V window (OCR 0x00030000), which matches the 2.9 V regulator.
 A card that doesn't answer CMD55 is taken as MMC (RS-MMC, MMCmobile) and identified with CMD1
 and RCA 1, at the same clocks and on the same 1-bit bus, in byte mode only (facts 21–27).
-FW89 follows those values and adds CMD8 and SDHC, MMC sector mode (EXT_CSD), multiple-block
-transfers and detection of insertion and removal on both phones (D25).
+FW89 adds CMD8 and SDHC, a checked 24 MHz clock for SD, MMC sector mode (EXT_CSD), multiple-block
+transfers and detection of insertion and removal on both phones (D25, D32).
 
 Code: `hal/src/mmci/mmci.c` (`hal/include/hal/mmci.h`), `platform/sd/` (SD protocol, probe,
 detect events; `platform/include/platform/sd.h`), `os/nuttx/boards/pmb887x/src/fw89_card.c`
@@ -101,13 +101,21 @@ FW89's sequence (`hal/src/mmci/mmci.c`, `platform/sd/sd.c`):
 2. **Power on:** fact 1 (clock on), MMCI_CLC = 0x400, MCI_CLOCK = 0x277, pins and power in fact
    10's order, 10 ms in POWER_UP, power-up clocks for 5 ms at 100 kHz without PWRSAVE.
 3. **Identify** at 200 kHz: CMD0; CMD8 (0x1AA); ACMD41 with 0x00030000 (+ HCS bit 30 when CMD8
-   was answered) every 10 ms for up to 1 s; CMD2, CMD3, CMD9, CMD7; then 12 MHz; CMD16 = 512
-   for standard-capacity cards. **MMC** (CMD55 not answered, no CMD8 answer either), fact 27:
+   was answered) every 10 ms for up to 1 s; CMD2, CMD3, CMD9, CMD7; then at most 12 MHz; CMD16 = 512
+   for standard-capacity cards. When SD TRAN_SPEED permits 24 MHz, read block 0 at 12 MHz and
+   again with MCI_CLOCK.BYPASS (bit 10, MCLK directly, bsp `unit/mmci/clock.c` and
+   `lib/gen/pmb8876_regs.h`). Only use 24 MHz if the full blocks match. This follows
+   [Recovery89's clock check](https://github.com/siemens-mobile-hacks/recovery89/blob/91444ed/src/sd.c#L278-L291).
+   FW89 already uses the 24 MHz module clock, so only the PL180 divider changes. A transfer
+   error at 24 MHz restores 12 MHz before recovery and retries. This lower rate stays in
+   effect until the next probe.
+   **MMC** (CMD55 not answered, no CMD8 answer either), fact 27:
    CMD0; CMD1 0 (refused with -EMEDIUMTYPE if the card has no 2.8–3.0 V bit); CMD1 0x40030000
    every 10 ms for up to 1 s; CMD2; CMD3 with RCA 1; CMD9 (MMC CSD); CMD7; 12 MHz at most;
    CMD16 = 512 in byte mode, or EXT_CSD's SEC_COUNT in sector mode (MMC 4.x only).
-4. **Read:** DMA as fact 17 (on channel 0, set up once), CMD17 or CMD18 (up to 16 blocks, then
-   CMD12), wait for DATAEND or an error by interrupt, then for the DMA channel.
+4. **Read:** DMA as fact 17 (on channel 0, set up once), CMD17 or CMD18 (up to 31 blocks, then
+   CMD12), wait for DATAEND or an error by interrupt, then for the DMA channel. Each block
+   takes 128 words, so 31 fit in the 4095-word descriptor (fact 20) for both reads and writes.
 5. **Write:** as fact 18, but DATACTRL is cleared only after DATAEND; CMD24 or CMD25 (then
    CMD12); CMD13 until READY_FOR_DATA and state TRAN.
 6. **Power off:** fact 11's order, then the clock off (fact 1).
@@ -124,7 +132,16 @@ Both phones, FW89 debug image, `test/emu/card_test.py` and the HAL suite `mmci`:
 
 - MCLK: 20000 card clocks of the data timer at CLKDIV 0x3B take 100.0 ms, so MCLK is 24 MHz
   (fact 3).
-- Read throughput at 12 MHz on the 1-bit bus (at most 1.5 MB/s): 1427 KiB/s raw (`fw89 card raw
+- Recovery89-style probe and 31-block DMA, 2026-12-13, debug emulator directory card.
+  The 4 MiB reads in `test/emu/card_test.py` measured the following KiB/s before and
+  after the change. Both runs used the phone clock. Physical device rates are unmeasured.
+
+  | Board | FAT at 12 MHz | FAT at 24 MHz | Raw at 12 MHz | Raw at 24 MHz |
+  |---|---:|---:|---:|---:|
+  | EL71 | 1,201 | 2,178 | 1,374 | 2,767 |
+  | S75 | 1,204 | 2,190 | 1,383 | 2,748 |
+
+- Original read throughput at 12 MHz on the 1-bit bus (at most 1.5 MB/s): 1427 KiB/s raw (`fw89 card raw
   8192`, 16 blocks per CMD18), 1122–1125 KiB/s through vfat (a 4 MiB file read in 32 KiB pieces);
   one CMD18 of 8 KiB takes 5.5 ms.
 - Hot plug: removing the card gives a CAPCOM0 CC1 edge on both phones; storaged unmounts `/card`

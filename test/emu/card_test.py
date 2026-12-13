@@ -228,11 +228,14 @@ def step_dir(phone, work):
     m = re.search(r'card: raw (\d+) us (\d+) kib/s (\d+)', out)
     if not m:
         raise Failure(f'dir: card raw: {out.strip()[-120:]}')
+    info = phone.info()
+    if info['clock'] != '24000000':
+        raise Failure(f'dir: expected a 24 MHz SD clock, got {info["clock"]} Hz')
     print(f'throughput: {phone.a.board} read {kib} KiB/s through FAT ({size} bytes in {us} us), '
           f'raw {m[3]} KiB/s ({int(m[1]) * 512} bytes in {m[2]} us), bus clock '
-          f'{phone.info()["clock"]} Hz', flush=True)
+          f'{info["clock"]} Hz', flush=True)
 
-    gen0 = phone.info()['gen']
+    gen0 = info['gen']
     pos = len(phone.serial())
     emu('mon', phone.name, 'qom-set', SLOT, 'inserted', 'false')
     phone.wait(pos, r'storaged: removed /card\n')

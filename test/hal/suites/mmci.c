@@ -166,7 +166,10 @@ static void test_card(void) {
 		ret = hal_mmci_cmd(16, HAL_MMCI_BLOCK, HAL_MMCI_RESP_SHORT, r);
 		tap_ok(ret == 0, "CMD16 sets 512-byte blocks (ret %d)", ret);
 	}
-	tap_eq_u32("transfer clock (Hz)", 12000000u, hal_mmci_set_clock(25000000u));
+	tap_eq_u32("transfer clock (Hz)", 24000000u, hal_mmci_set_clock(25000000u));
+	tap_ok((MCI_CLOCK & MCI_CLOCK_BYPASS) != 0, "MCLK drives the card directly");
+	tap_eq_u32("just below MCLK (Hz)", 12000000u, hal_mmci_set_clock(23999999u));
+	tap_ok((MCI_CLOCK & MCI_CLOCK_BYPASS) == 0, "divider restored");
 
 	uint32_t r1 = 0;
 	zero(buf_a, sizeof(buf_a));
@@ -175,7 +178,11 @@ static void test_card(void) {
 	        (unsigned long)r1);
 	tap_eq_u32("block 0 ends with 0x55AA", 0x55AA, (uint32_t)(buf_a[510] << 8 | buf_a[511]));
 
-	uint32_t lba = (blocks / 2u) & ~(BLOCKS - 1u);
+	hal_mmci_set_clock(24000000u);
+	ret = hal_mmci_read(17, 0, buf_b, 1, &r1);
+	tap_ok(ret == 0 && same(buf_a, buf_b, HAL_MMCI_BLOCK), "block 0 matches at 24 MHz");
+
+	uint32_t lba = blocks / 2u;
 	uint32_t addr = hc ? lba : lba * HAL_MMCI_BLOCK;
 	fill(buf_a, HAL_MMCI_BLOCK, 1);
 	ret = hal_mmci_write(24, addr, buf_a, 1, &r1);

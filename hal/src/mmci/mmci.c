@@ -189,13 +189,19 @@ bool hal_mmci_powered(void) {
 }
 
 uint32_t hal_mmci_set_clock(uint32_t hz) {
+	if (hz >= HAL_MMCI_MCLK_HZ) {
+		MCI_CLOCK = MCI_CLOCK_ENABLE | MCI_CLOCK_PWRSAVE | MCI_CLOCK_BYPASS;
+		write_gap();
+		clock_hz = HAL_MMCI_MCLK_HZ;
+		return clock_hz;
+	}
 	if (hz == 0)
 		hz = 1;
 	uint32_t div = (HAL_MMCI_MCLK_HZ + 2u * hz - 1u) / (2u * hz);
 	div = div == 0 ? 0 : div - 1u;
 	if (div > 0xFFu)
 		div = 0xFFu;
-	MCI_CLOCK = (MCI_CLOCK & ~MCI_CLOCK_CLKDIV) | div;
+	MCI_CLOCK = MCI_CLOCK_ENABLE | MCI_CLOCK_PWRSAVE | div;
 	write_gap();
 	clock_hz = HAL_MMCI_MCLK_HZ / (2u * (div + 1u));
 	return clock_hz;

@@ -19,6 +19,7 @@
 #define V_27_36  0x00FF8000u /* 2.7-3.6 V */
 #define V_18     0x00000080u /* 1.65-1.95 V only */
 #define MAX_DATA 12000000u   /* the stock's data clock, MCLK / 2 */
+#define FAST_HZ  24000000u   /* MCLK with BYPASS */
 
 static const struct fc_spec SD1 = {
         .kind = FC_SD1, .voltage = V_27_36, .blocks = 262144, .busy = 3, .tran_speed = 0x32};
@@ -113,29 +114,74 @@ static void test_sd(void) {
 	CHECK(!info.high_capacity);
 	CHECK_STR(sd_type_name(&info), "sdsc");
 	CHECK_INT(info.csd.blocks, SD1.blocks);
-	CHECK_INT(info.clock_hz, MAX_DATA);
+	CHECK_INT(info.clock_hz, FAST_HZ);
 	CHECK_INT(fc_count(1, false), 0);
 	CHECK_INT(fc_arg(16, false), 512);
 	sequence(seq, sizeof(seq));
-	CHECK_STR(seq, "CMD0 CMD8 CMD55 A41 CMD55 A41 CMD55 A41 CMD55 A41 CMD2 CMD3 CMD9 CMD7 CMD16");
+	CHECK_STR(seq, "CMD0 CMD8 CMD55 A41 CMD55 A41 CMD55 A41 CMD55 A41 CMD2 CMD3 CMD9 CMD7 "
+	               "CMD16 CMD17 CMD17");
+	CHECK_INT(fc.log[fc.n_log - 2].clock_hz, MAX_DATA);
+	CHECK_INT(fc.log[fc.n_log - 1].clock_hz, FAST_HZ);
+	CHECK_INT(fc.log[fc.n_log - 2].arg, 0);
+	CHECK_INT(fc.log[fc.n_log - 1].arg, 0);
 	fc_clear_log();
 	check_reads(1000, 20);
 	check_write(77, 3);
 	CHECK_INT(fc.violations, 0);
-	CHECK_INT(fc.max_data_clock, MAX_DATA);
+	CHECK_INT(fc.max_data_clock, FAST_HZ);
 
 	probe_ok(&SDHC, &info);
+	CHECK_INT(info.clock_hz, FAST_HZ);
 	CHECK(!info.mmc);
 	CHECK(info.high_capacity);
 	CHECK_STR(sd_type_name(&info), "sdhc");
 	CHECK_INT(info.csd.blocks, SDHC.blocks);
 	CHECK_INT(fc_count(16, false), 0);
 	fc_clear_log();
-	check_reads(SDHC.blocks - 20, 20);
-	CHECK_INT(fc.log[0].arg, SDHC.blocks - 20); /* block address */
-	check_write(SDHC.blocks - 1, 1);
+	check_reads(SDHC.blocks - 32, 32);
+	CHECK_INT(fc.log[0].arg, SDHC.blocks - 32); /* block address */
+	CHECK_INT(fc_count(18, false), 1);
+	CHECK_INT(fc_arg(17, false), SDHC.blocks - 1);
+	check_write(SDHC.blocks - 32, 32);
+	CHECK_INT(fc_count(25, false), 1);
+	CHECK_INT(fc_arg(24, false), SDHC.blocks - 1);
 	CHECK_INT(sd_read(SDHC.blocks - 1, buf, 2), -ERANGE);
 	CHECK_INT(fc.violations, 0);
+}
+
+static void test_sd_clock(void) {
+	struct sd_info info;
+	struct fc_spec slow = SDHC;
+	slow.tran_speed = 0x2A; /* 20 MHz */
+	probe_ok(&slow, &info);
+	CHECK_INT(info.clock_hz, MAX_DATA);
+	CHECK_INT(fc_count(17, false), 0);
+
+	struct fc_spec unstable = SDHC;
+	unstable.corrupt_fast_read = true;
+	probe_ok(&unstable, &info);
+	CHECK_INT(fc.max_data_clock, FAST_HZ);
+	CHECK_INT(info.clock_hz, MAX_DATA);
+	fc_clear_log();
+	check_write(5, 2);
+	check_reads(5, 2);
+	CHECK_INT(fc.max_data_clock, MAX_DATA);
+
+	unstable.corrupt_fast_read = false;
+	unstable.fail_fast_read = true;
+	probe_ok(&unstable, &info);
+	CHECK_INT(fc_count(17, false), 3); /* reference, failed read, retry */
+	CHECK_INT(info.clock_hz, MAX_DATA);
+
+	probe_ok(&SDHC, &info);
+	CHECK_INT(info.clock_hz, FAST_HZ);
+	fc.spec.fail_fast_read = true;
+	fc_clear_log();
+	check_reads(11, 2);
+	CHECK_INT(fc_count(18, false), 2);
+	CHECK_INT(fc.violations, 0);
+	sd_get_info(&info);
+	CHECK_INT(info.clock_hz, MAX_DATA);
 }
 
 /* What every MMC identification must look like: the stock's sequence (fact 22) with FW89's two
@@ -183,8 +229,8 @@ static void test_rsmmc(void) {
 	check_reads(0, 1);
 	CHECK_INT(fc.log[0].index, 17);
 	check_reads(RSMMC.blocks - 32, 32);
-	CHECK_INT(fc_count(18, false), 2);
-	CHECK_INT(fc_count(12, false), 2);
+	CHECK_INT(fc_count(18, false), 1);
+	CHECK_INT(fc_count(12, false), 1);
 	CHECK_INT(fc_arg(18, false), (RSMMC.blocks - 32) * 512u); /* byte address */
 	check_write(4096, 1);
 	check_write(5000, 17);
@@ -298,6 +344,7 @@ static void test_refusals(void) {
 int main(void) {
 	CHECK_INT(sd_init(), 0);
 	test_sd();
+	test_sd_clock();
 	test_rsmmc();
 	test_mmc_2g();
 	test_mmc_sector();

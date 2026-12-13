@@ -2,7 +2,7 @@
 /*
  * The SD and MMC protocols on hal/mmci (doc/hw/mmci.md, "Sequence"): identification at 200 kHz
  * with the stock's 2.8-3.0 V window, SD plus CMD8 and SDHC, MMC as the stock does it plus sector
- * mode; the 1-bit bus at no more than the stock's 12 MHz; transfers of up to HAL_MMCI_MAX_BLOCKS
+ * mode; the 1-bit bus at up to 24 MHz for SD and 12 MHz for MMC; up to HAL_MMCI_MAX_BLOCKS
  * per command, three attempts per transfer, and presence by probing (D25).
  */
 #include <errno.h>
@@ -16,7 +16,7 @@
 #include <platform/sd.h>
 
 #define ID_HZ        200000u     /* the stock's identification clock (fact 6) */
-#define MAX_HZ       25000000u   /* default speed; hal_mmci caps it at MCLK / 2 */
+#define DIVIDED_HZ   (HAL_MMCI_MCLK_HZ / 2u) /* stock transfer clock */
 #define OCR_WINDOW   0x00030000u /* 2.8-3.0 V, as the stock asks (fact 15) */
 #define OCR_HCS      (1u << 30)  /* SD: high capacity; MMC: sector mode (access mode 10b) */
 #define OCR_ACCESS   (3u << 29)
@@ -81,7 +81,7 @@ static int app_cmd(unsigned int index, uint32_t arg, enum hal_mmci_resp type, ui
 	return ret < 0 ? ret : hal_mmci_cmd(index, arg, type, r);
 }
 
-/* After CMD9: selects the card and moves the bus to the card's speed, at most MAX_HZ. */
+/* After CMD9: selects the card and moves the bus to the card's speed, at most DIVIDED_HZ. */
 static int select_card(void) {
 	uint32_t r[4];
 	int ret = hal_mmci_cmd(7, (uint32_t)info.rca << 16, HAL_MMCI_RESP_SHORT, r);
@@ -89,7 +89,7 @@ static int select_card(void) {
 	if (ret < 0)
 		return ret;
 	uint32_t hz = info.csd.tran_speed ? info.csd.tran_speed : ID_HZ;
-	info.clock_hz = hal_mmci_set_clock(hz < MAX_HZ ? hz : MAX_HZ);
+	info.clock_hz = hal_mmci_set_clock(hz < DIVIDED_HZ ? hz : DIVIDED_HZ);
 	return 0;
 }
 
@@ -210,6 +210,21 @@ static int identify(void) {
 	return 0;
 }
 
+static int transfer(bool write, uint32_t lba, uint8_t *buf, unsigned int n);
+
+/* Compare sector zero at both clocks before allowing writes at MCLK (doc/hw/mmci.md). */
+static int try_fast_clock(void) {
+	int ret = transfer(false, 0, bounce, 1);
+	if (ret < 0)
+		return ret;
+
+	info.clock_hz = hal_mmci_set_clock(HAL_MMCI_MCLK_HZ);
+	ret = transfer(false, 0, bounce + SD_BLOCK, 1);
+	if (ret == 0 && memcmp(bounce, bounce + SD_BLOCK, SD_BLOCK) != 0)
+		info.clock_hz = hal_mmci_set_clock(DIVIDED_HZ);
+	return ret;
+}
+
 int sd_probe(void) {
 	if (!initialized)
 		return -ENODEV;
@@ -223,6 +238,8 @@ int sd_probe(void) {
 	hal_mmci_power_on();
 	uint32_t generation = info.generation;
 	int ret = identify();
+	if (ret == 0 && !info.mmc && info.csd.tran_speed >= HAL_MMCI_MCLK_HZ)
+		ret = try_fast_clock();
 	stats.probes++;
 	if (ret == 0) {
 		info.present = true;
@@ -305,6 +322,9 @@ static int transfer(bool write, uint32_t lba, uint8_t *buf, unsigned int n) {
 			ret = hal_mmci_read(n > 1 ? 18 : 17, addr, buf, n, &r1);
 		if (ret == 0 && (r1 & R1_ERRORS))
 			ret = (r1 & (1u << 31)) ? -ERANGE : -EIO;
+		/* Recover and retry at the stock rate, keeping it until the next probe. */
+		if (ret < 0 && info.clock_hz > DIVIDED_HZ)
+			info.clock_hz = hal_mmci_set_clock(DIVIDED_HZ);
 		if (n > 1 || ret < 0)
 			hal_mmci_cmd(12, 0, HAL_MMCI_RESP_SHORT, r);
 		if (write || ret < 0) {

@@ -593,6 +593,11 @@ as far as the DSP command wrappers.
 - **Transfers:** PL180 with PL080 DMA channel 0 (requests 6 RX, 13 TX); the stock OCR window
   0x00030000; no clock gating per operation for now (the clock phase is shared with USB, which
   will need a reference count).
+- **SD throughput (2026-12-13).** Follow Recovery89's read check before using the PL180
+  divider bypass. For SD cards rated for 24 MHz or more, compare sector zero at 12 and
+  24 MHz. Keep 12 MHz on a mismatch or transfer error until the next probe. MMC keeps its
+  12 MHz limit. Use up to 31 blocks per DMA descriptor in either direction (see
+  [hw/mmci.md](hw/mmci.md#sequence)).
 - **`services/storaged`** owns mounting: it starts before the bus check, probes and mounts
   synchronously at boot, then follows detect edges, and publishes `BUS_TOPIC_STORAGE` events.
   The UI's card status should come from those events.
