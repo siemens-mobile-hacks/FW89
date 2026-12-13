@@ -96,6 +96,13 @@ struct buf {
 	bool vuy;
 };
 
+struct measurement {
+	struct video_stats before, total;
+	int64_t start, ms;
+	uint32_t seq, final_seq, copied, vuy, rgb, segments;
+	bool running;
+};
+
 struct video {
 	pthread_t th;
 	pthread_mutex_t mu;
@@ -121,6 +128,7 @@ struct video {
 	uint32_t pos_ms;
 	struct video_info info;
 	struct video_stats stats;
+	struct measurement measure;
 
 	/* The engine thread's (and the opener's, before the thread starts). */
 	struct video_config cfg;
@@ -197,6 +205,74 @@ static int64_t now_ms(void) {
 
 	clock_gettime(CLOCK_MONOTONIC, &ts);
 	return (int64_t)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+}
+
+/* Playback time is monotonic, independent of media PTS and the audio clock.
+ * Snapshot the existing counters at segment boundaries. No timing, division
+ * or serial output on the frame path. All accesses are under mu. */
+static void measure_start(struct video *v) {
+	if (v->quit || v->measure.running || v->cfg.every_frame || v->video_done)
+		return;
+	v->measure.before = v->stats;
+	v->measure.start = now_ms();
+	v->measure.seq = v->seq; /* exclude the paused preview or seek preroll */
+	v->measure.running = true;
+	v->measure.segments++;
+}
+
+static void measure_stop(struct video *v) {
+	struct measurement *m = &v->measure;
+	if (!m->running)
+		return;
+	m->running = false;
+	m->final_seq = v->seq; /* the UI may still take this picture during an audio tail */
+	m->ms += now_ms() - m->start;
+	m->total.decoded += v->stats.decoded - m->before.decoded;
+	m->total.shown += v->stats.shown - m->before.shown;
+	m->total.dropped += v->stats.dropped - m->before.dropped;
+	m->total.skipped += v->stats.skipped - m->before.skipped;
+}
+
+/* Count each published picture once. A redraw may copy a picture already
+ * sent directly. A synchronous direct call counts only after it succeeds. */
+static void measure_frame(struct video *v, uint32_t seq, bool direct, bool vuy) {
+	struct measurement *m = &v->measure;
+	if (!m->segments || (!m->running && seq != m->final_seq) || m->seq == seq)
+		return;
+	m->seq = seq;
+	if (!direct)
+		m->copied++;
+	else if (vuy)
+		m->vuy++;
+	else
+		m->rgb++;
+}
+
+static unsigned rate100(uint32_t frames, int64_t ms) {
+	return ms > 0 ? (unsigned)(((int64_t)frames * 100000 + ms / 2) / ms) : 0;
+}
+
+/* The UI polls state after taking the latest picture. Report then, or at
+ * close/replay if there was no poll. Do not print a path or media metadata. */
+static void measure_finish(struct video *v) {
+	struct measurement *m = &v->measure;
+	if (!m->segments)
+		return;
+	measure_stop(v);
+	unsigned direct = m->vuy + m->rgb, ui = direct + m->copied;
+	unsigned shown_fps = rate100(m->total.shown, m->ms), ui_fps = rate100(ui, m->ms);
+	unsigned direct_fps = rate100(direct, m->ms), fps = v->info.fps_x100;
+	const char *end = v->state == VIDEO_ENDED ? "end" : v->state == VIDEO_FAILED ? "error" : "stop";
+	printf("video summary: %s %s %dx%d@%u.%02u ms=%lld segments=%u decoded=%u shown=%u "
+	       "dropped=%u skipped=%u ui=%u copied=%u direct=%u vuy=%u rgb=%u "
+	       "shown_fps=%u.%02u ui_fps=%u.%02u direct_fps=%u.%02u\n",
+	        end, v->info.video, v->info.w, v->info.h, fps / 100, fps % 100, (long long)m->ms,
+	        (unsigned)m->segments, (unsigned)m->total.decoded, (unsigned)m->total.shown,
+	        (unsigned)m->total.dropped, (unsigned)m->total.skipped,
+	        ui, (unsigned)m->copied, direct, (unsigned)m->vuy, (unsigned)m->rgb,
+	        shown_fps / 100, shown_fps % 100,
+	        ui_fps / 100, ui_fps % 100, direct_fps / 100, direct_fps % 100);
+	*m = (struct measurement){0};
 }
 
 /* --- Names --------------------------------------------------------------------------------- */
@@ -1274,6 +1350,10 @@ static void cpu_hold(struct video *v, bool on) {
 
 static void set_state(struct video *v, enum video_state s) {
 	pthread_mutex_lock(&v->mu);
+	if (s == VIDEO_PLAYING)
+		measure_start(v);
+	else
+		measure_stop(v);
 	v->state = s;
 	if (s == VIDEO_ENDED || s == VIDEO_FAILED)
 		v->want_play = false;
@@ -1289,6 +1369,9 @@ static void step(struct video *v) {
 	demux(v);
 	audio_poll(v);
 	if (v->video_done) {
+		pthread_mutex_lock(&v->mu);
+		measure_stop(v); /* audio may continue beyond the last video packet */
+		pthread_mutex_unlock(&v->mu);
 		audio_start(v);
 		if (v->a.started && !v->a.failed && !v->a.done) {
 			wait_ms(v, 50);
@@ -1387,6 +1470,12 @@ static void preroll(struct video *v) {
 }
 
 static void do_seek(struct video *v, uint32_t ms) {
+	pthread_mutex_lock(&v->mu);
+	if (v->state == VIDEO_ENDED || v->state == VIDEO_FAILED)
+		measure_finish(v);
+	else
+		measure_stop(v);
+	pthread_mutex_unlock(&v->mu);
 	audio_stop(v);
 	q_clear(&v->vq);
 	q_clear(&v->aq);
@@ -1412,6 +1501,10 @@ static void do_seek(struct video *v, uint32_t ms) {
 		v->state = v->playing ? VIDEO_PLAYING : VIDEO_PAUSED;
 	pthread_mutex_unlock(&v->mu);
 	preroll(v);
+	pthread_mutex_lock(&v->mu);
+	if (v->playing && v->want_play && !v->seek_req)
+		measure_start(v);
+	pthread_mutex_unlock(&v->mu);
 }
 
 static int open_file(struct video *v);
@@ -1936,6 +2029,7 @@ void video_close(struct video *v) {
 	if (v->thread_ok) {
 		pthread_mutex_lock(&v->mu);
 		v->quit = true;
+		measure_finish(v);
 		pthread_cond_broadcast(&v->cv);
 		pthread_mutex_unlock(&v->mu);
 		/* A decoder waiting in audiod's feed is not the engine; the engine never waits long. */
@@ -2002,6 +2096,8 @@ int video_seek(struct video *v, uint32_t ms) {
 enum video_state video_state(struct video *v) {
 	pthread_mutex_lock(&v->mu);
 	enum video_state s = v->state;
+	if (s == VIDEO_ENDED || s == VIDEO_FAILED)
+		measure_finish(v);
 	if (s == VIDEO_PAUSED && v->want_play)
 		s = VIDEO_PLAYING;
 	pthread_mutex_unlock(&v->mu);
@@ -2030,6 +2126,7 @@ int video_frame(struct video *v, uint16_t *dst, int stride, uint32_t *seq) {
 		GFX_ADD(v->ready.vuy ? GFX_VIDEO_CONV : GFX_VIDEO_COPY, t0,
 		        (uint32_t)(v->ready.w * v->ready.h));
 		*seq = v->seq;
+		measure_frame(v, *seq, false, false);
 		r = 1;
 	}
 	pthread_mutex_unlock(&v->mu);
@@ -2067,6 +2164,8 @@ int video_frame_direct(struct video *v, uint32_t *seq,
 	int r = send(ctx, b.px, b.w, b.h, b.vuy);
 	pthread_mutex_lock(&v->mu);
 	v->lent = NULL;
+	if (r >= 0)
+		measure_frame(v, n, true, b.vuy);
 	pthread_cond_broadcast(&v->cv);
 	pthread_mutex_unlock(&v->mu);
 	if (r < 0)

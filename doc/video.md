@@ -95,6 +95,37 @@ stereo or mono to more channels, then the file's default track.
   second; each new picture gets the box darkened to a quarter and the mask's pixels white
   (at most 120 x 31 pixels on the S75, 240 x 62 on the EL71). `fw89 video overlay` prints
   the lines.
+- **Playback measurement.** Leave the overlay off for speed tests. Play in full
+  screen with `#`. At EOF, on failure or when leaving a playing clip (including
+  short Left or Right), the serial console automatically prints one summary.
+  It identifies the codec, dimensions and nominal frame rate without a filename.
+  For example, an EL71 emulator run gave
+
+  ```text
+  video summary: end H.264 160x90@25.00 ms=6960 segments=1 decoded=174 shown=174 dropped=0 skipped=0 ui=174 copied=0 direct=174 vuy=174 rgb=0 shown_fps=25.00 ui_fps=25.00 direct_fps=25.00
+  ```
+
+  `ms` adds elapsed monotonic time across active playback segments. Pausing or
+  seeking ends a segment. Opening, the initial preview, seek preroll, time paused
+  and an audio-only tail are excluded. File reads and decoder stalls during play
+  count. Restarting after EOF starts a fresh report. A clip that never entered
+  playback has no report.
+
+  `decoded` counts decoded pictures. `shown` counts the engine's presentation
+  decisions, `dropped` counts pictures discarded after decoding and `skipped`
+  counts packets bypassed before decoding. A clip change can leave a decoded
+  picture waiting for presentation. The UI takes the latest picture available,
+  so `ui` can be lower than `shown`. Each picture counts once on first delivery.
+  `copied` records deliveries to the compositor, which can combine updates.
+  `direct` counts completed synchronous transfers to the panel, split into
+  `vuy` and `rgb`. All three rates use the **same active time**, including
+  periods with controls visible. For a mixed path use `ui_fps` for distinct
+  pictures delivered and `direct_fps` for the portion sent directly. Neither
+  measures how many composite redraws reached the LCD.
+
+  Check short Right, an in-play seek, EOF and dismissal with
+  `python3 test/emu/video_test.py --board el71 --only summary --yuv` and
+  repeat without `--yuv` for the RGB565 compositor.
 - **Profiles and levels** come from the decoder once it has read the stream's headers
   (`services/video/src/profile.c`): FFmpeg is built with CONFIG_SMALL, which leaves out its
   profile names (`avcodec_profile_name` answers NULL), so the engine names FFmpeg's public

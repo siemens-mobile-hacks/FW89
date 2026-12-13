@@ -154,7 +154,9 @@ def run(*args, timeout=300):
                        timeout=timeout)
     kv = {}
     for line in r.stdout.splitlines():
-        if '=' in line:
+        if line.startswith('video summary: '):
+            kv.setdefault('summaries', []).append(line)
+        elif '=' in line:
             k, v = line.split('=', 1)
             kv[k] = v
     return r, kv
@@ -527,6 +529,17 @@ class Engine(unittest.TestCase):
         kv, wav, frames, errs = self.check_sync('pause', path, '--pause', '1000', '800',
                                                 flashes=3)
         self.assertGreater(frames[-1][0], 4500)
+        line, = kv['summaries']
+        self.assertTrue(line.startswith('video summary: end '), line)
+        self.assertNotIn(path.name, line)
+        fields = dict(x.split('=') for x in line.split() if '=' in x)
+        self.assertEqual(fields['segments'], '2')
+        self.assertEqual(fields['ui'], '0')  # this client takes no UI frames
+        ms = int(fields['ms'])
+        self.assertAlmostEqual(ms, 4000, delta=350)
+        self.assertGreater(int(fields['shown']), 0)
+        self.assertAlmostEqual(float(fields['shown_fps']), 1000 * int(fields['shown']) / ms,
+                               delta=0.0051)
         # No sound is lost or repeated over the pause.
         self.assertAlmostEqual(int(kv['out_frames']) / int(kv['out_rate']), 4.0, delta=0.15)
 
