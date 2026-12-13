@@ -50,3 +50,12 @@ different result after the phone's own calibration. Display the calibrated
 reading, without compensating for that difference. Real cell accuracy,
 load response, charge detection and low-battery decisions remain untested.
 See [PMIC stock writes](pmic-stock-writes.md) for user-requested power off.
+
+## Restart boundary
+
+The PMB8875 SCU peripheral reset register F4400018 appears as a literal at
+A11315F8, near a peripheral driver. Its individual reset bits do not
+establish how stock software restarts the phone or sustains the PMIC during
+a reboot. There is no verified user restart sequence here. The S66 UI
+therefore keeps restart disabled. An emulator monitor reset would bypass
+the firmware and cannot qualify that path.
