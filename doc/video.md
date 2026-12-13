@@ -46,6 +46,10 @@ stereo or mono to more channels, then the file's default track.
   from them. An MP4 written without interleaving (its sound after all of its picture) is read
   in two places at once, and before each switch read a whole buffer again (11.9 MB in 5 s
   for the owner's 3GP, which sat at 0:00).
+- **Opening S75 camera recordings.** FFmpeg gets the H.263 dimensions from the first picture
+  in a 3GP. The camera can store 50 AMR-NB packets (one second of audio) ahead of that picture.
+  When the H.263 dimensions are missing, the engine lets FFmpeg probe up to two seconds instead
+  of half a second. The 512 KiB probe limit still applies.
 - **The sound is the clock.** The engine asks audiod for the position every 200 ms and smooths
   it between replies. Without playable sound the system clock runs instead.
 - **When decoding can't keep up**, the player drops pictures and keeps feeding sound. See

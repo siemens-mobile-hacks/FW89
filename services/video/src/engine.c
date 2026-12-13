@@ -1695,6 +1695,10 @@ static int open_streams(struct video *v, const char *path) {
 		return v->vs;
 	AVCodecParameters *vp = v->ic->streams[v->vs]->codecpar;
 	bool incomplete = vp->width <= 0 || vp->height <= 0;
+	/* MOV leaves H.263 dimensions to the decoder. S75 camera clips put a second of
+	   AMR packets before the first picture. Keep the byte limit on buffered packets. */
+	if (incomplete && vp->codec_id == AV_CODEC_ID_H263)
+		v->ic->max_analyze_duration = 2 * AV_TIME_BASE;
 	for (unsigned int i = 0; i < v->ic->nb_streams; i++) {
 		const AVCodecParameters *p = v->ic->streams[i]->codecpar;
 		if (p->codec_type == AVMEDIA_TYPE_AUDIO &&

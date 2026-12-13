@@ -480,6 +480,13 @@ class Engine(unittest.TestCase):
     def test_sync_amr(self):
         self.check_sync('amr', make_amr_clip())
 
+    @unittest.skipUnless(AMRTOOL, 'needs AMRTOOL')
+    def test_s75_camera(self):
+        # The camera stores 50 AMR-NB packets before the first H.263 picture at time zero.
+        path = WORK / 's75-camera.3gp'
+        ffmpeg('-i', str(make_amr_clip()), '-c', 'copy', '-audio_preload', '1000000', str(path))
+        self.check_sync('s75-camera', path)
+
     def lateness(self, wav, frames):
         """ms each shown frame came after the sound of its time: the sound's media time at the
         output from the first beep (at 500 ms)."""
