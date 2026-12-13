@@ -7,7 +7,10 @@ import json
 from pathlib import Path
 import struct
 
-from .package import check_base, R65
+if __package__:
+    from .package import check_base, R65
+else:
+    from package import check_base, R65
 
 SECTOR = 0x20000
 SIZE = 0x2000000

@@ -9,40 +9,24 @@ from pathlib import Path
 import struct
 
 if __package__:
-    from .package import R65, START, check_base
+    from .layout_plan import PARTS, plan
+    from .package import START
 else:
-    from package import R65, START, check_base
+    from layout_plan import PARTS, plan
+    from package import START
 
 # Flash offsets in doc/hw/sgold-flash.md. The middle gap belongs to stock.
 BOOT_END = 0xA0000
 BODY = 0x840000
 LIMIT = 0xFE0000
-BLOCK = 0x20000
-# Partition order and addresses from doc/hw/sgold-ffs.md, including both FFS runs.
-VOLUMES = (
-    (0x83A468, ((0x4E0000, 0x800000), (0x1800000, 0x2000000))),
-    (0x83A730, ((0x260000, 0x2E0000),)),
-    (0x83A750, ((0x2E0000, 0x4E0000),)),
-)
 
 
 def validate(board: str, base: bytes, image: bytes) -> None:
     if board != 's66':
         raise ValueError('only the S66 full image is supported')
-    check_base(board, base)
+    plan(base)
     if base[START + 0x3C:START + 0x40] != b'CJKT' or base.startswith(b'FW89', START + 0x40):
         raise ValueError('expected an original S66 stock base')
-    core, lite, full = R65[board]
-    for at, address in ((core, 0xA0000000), (lite, 0xA0FE0000),
-                        (full, 0xA0220000), (full + 8, 0xA0240000)):
-        if struct.unpack_from('<II', base, at) != (address, 0x20000):
-            raise ValueError(f'S66 descriptor mismatch at {at:#x}')
-    for offset, ranges in VOLUMES:
-        for start, end in ranges:
-            for block in range(start, end, BLOCK):
-                if struct.unpack_from('<II', base, offset) != (0xA0000000 + block, BLOCK):
-                    raise ValueError(f'S66 filesystem block mismatch at {offset:#x}')
-                offset += 8
     if not BODY - START < len(image) <= LIMIT - START:
         raise ValueError('missing body or image exceeds the S66 firmware slot')
     if (struct.unpack_from('<II', image) != (0xE51FF004, 0xA0080100)
@@ -78,7 +62,7 @@ def package(board: str, base: bytes, image: bytes, out: Path, verify: bool = Fal
     if len(actual) != len(expected):
         raise ValueError('unexpected fullflash size')
     if after_run:
-        for _, ranges in VOLUMES:
+        for *_, ranges in PARTS:
             for start, stop in ranges:
                 expected[start:stop] = actual[start:stop]
     if actual != expected:

@@ -389,6 +389,8 @@ def check(elf, *, sgold_flash=False, s66_full=False):
             if name not in names:
                 errors.append(f'{name}: missing, expected SGOLD flash diagnostic')
         if s66_full:
+            if not all(g in names for g in GUARD):
+                errors.append('expected guarded S66 filesystem writer')
             entry = addresses_of(elf, ('__start', 'fw89_sgold_storage'))
             if entry.get('__start') != 0xA0080100 or 'fw89_sgold_storage' not in entry:
                 errors.append('expected S66 stock-boot application')

@@ -17,7 +17,7 @@ from PIL import Image
 from sgold_shell import Console, EMU, FAULT, ROOT, WINDOW_S, monitor, require, run, wait, wadog_intervals
 
 sys.path.insert(0, str(ROOT))
-from tools.sgold.full import package  # noqa: E402
+from tools.sgold.full import package, validate  # noqa: E402
 
 # Hashes only. Never publish the control or images of its contents.
 SCREENS = {
@@ -332,6 +332,22 @@ def check_restored_data(base, image, used, tmp):
     raise ValueError('post-run verification accepted an EEPROM edit')
 
 
+def reject_bad_layout(base, image):
+    changed = bytearray(base)
+    # Label pointers, counts, table pointers, names and sector pairs.
+    for offset in (0x83a864, 0x83a878, 0x83a87c, 0x83a99f, 0x83a468, 0x83a7d0,
+                   0x83a7d8, 0x83a458, 0x83a460, 0x83a730, 0x83a750,
+                   0x83a8a8, 0x83a9a3, 0x83a8d4, 0x83a9a9):
+        changed[offset] ^= 1
+        try:
+            validate('s66', changed, image)
+        except ValueError:
+            pass
+        else:
+            raise ValueError(f'accepted unexpected stock layout at {offset:#x}')
+        changed[offset] ^= 1
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--board', choices=['s66'], required=True)
@@ -354,6 +370,7 @@ def main():
     with tempfile.TemporaryDirectory(dir=ROOT / 'build') as tmp:
         flash, original = Path(tmp) / 'test.bin', Path(tmp) / 'restore.bin'
         package('s66', base, image, flash)
+        reject_bad_layout(base, image)
         package('s66', base, image, flash, restore=original)
         require(original.read_bytes() == base, 'restoration mismatch')
         reject_bad_stream(args.name + '-bad', base, image, Path(tmp))
