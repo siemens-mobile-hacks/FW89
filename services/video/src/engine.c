@@ -1030,6 +1030,10 @@ static void adjust_lag(struct video *v, int64_t late) {
 	int want;
 
 	if (pace_h264(v)) {
+		/* AVI without PTS pairs the first decoded pictures with consecutive DTS.
+		   Freeze that offset before FFmpeg can skip any pictures in the sequence. */
+		if (late > H264_SKIP_MS && v->cal_out)
+			v->cal_done = true;
 		/* Even a B-frame can be a reference. Abandon the chain only for a growing
 		   backlog that dropping non-references and skipping deblocking couldn't fix. */
 		bool behind = v->late_ms > CATCH_UP_MS && late > v->late_ms;
