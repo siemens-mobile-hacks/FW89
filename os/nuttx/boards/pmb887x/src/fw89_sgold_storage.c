@@ -128,6 +128,11 @@ static bool valid_blocks(const struct stock *s) {
 			    size != 0x200000 || bank != (addr & ~0x1fffffu) ||
 			    (bank >= 0xa0800000 && bank < 0xa0e00000))
 				return false;
+			/* An ordinary block lock can be lifted for the operation.
+			 * A locked-down block could fail late in a destructive reset. */
+			int lock = hal_cfi_lock_state(&chip, addr);
+			if (lock < 0 || (lock & 2))
+				return false;
 			addr += len;
 		}
 	}
@@ -191,9 +196,13 @@ static int stock_change(const struct stock *s, size_t off, size_t len, const uin
 			continue;
 		}
 		int err = hal_cfi_unlock(&chip, base);
+		if (!err && hal_cfi_lock_state(&chip, base) != 0)
+			err = HAL_CFI_ERR_LOCKED;
 		if (!err)
 			err = src ? hal_cfi_program(&chip, addr, src, n) : hal_cfi_erase(&chip, addr);
 		int lock = hal_cfi_busy() ? HAL_CFI_ERR_TIMEOUT : hal_cfi_lock(&chip, base);
+		if (!lock && hal_cfi_lock_state(&chip, base) != 1)
+			lock = HAL_CFI_ERR_VERIFY;
 		if (!err && !lock && !src && !blank(base, size))
 			err = HAL_CFI_ERR_VERIFY;
 		if (err || lock) {
@@ -317,7 +326,11 @@ static int mount_volume(struct stock *s) {
 
 #ifdef STOCK_WRITE
 enum fw89_storage_state fw89_storage_state(void) {
-	return state;
+	if (nxmutex_lock(&bus_lock) < 0)
+		return FW89_STORAGE_IO;
+	enum fw89_storage_state current = state;
+	nxmutex_unlock(&bus_lock);
+	return current;
 }
 
 /* Any matching header rules out an absent filesystem. Require a complete
@@ -344,11 +357,12 @@ static enum fw89_storage_state detect(void) {
 }
 
 static int reset(void) {
-	if (state == FW89_STORAGE_IO || !sgold_resources_ready() || hal_cfi_busy())
+	enum fw89_storage_state initial = fw89_storage_state();
+	if (initial == FW89_STORAGE_IO || !sgold_resources_ready())
 		return -EIO;
 	struct stock *drives = pooled ? &pool : volumes;
 	unsigned count = pooled ? 1 : STOCK_COUNT;
-	if (mounts_ready) {
+	if (initial == FW89_STORAGE_STOCK || initial == FW89_STORAGE_POOLED) {
 		for (unsigned i = 0; i < count; i++) {
 			int ret = nx_umount2(drives[i].mount, 0);
 			if (ret < 0) {
@@ -368,6 +382,11 @@ static int reset(void) {
 	int ret = nxmutex_lock(&bus_lock);
 	if (ret < 0)
 		return ret;
+	/* An operation finishing during unmount may have quarantined the chip. */
+	if (state != initial || hal_cfi_busy()) {
+		nxmutex_unlock(&bus_lock);
+		return -EIO;
+	}
 	state = FW89_STORAGE_IO;
 	mounts_ready = false;
 	pooled = true;
@@ -385,7 +404,10 @@ static int reset(void) {
 		ret = nx_mount(pool.device, FORMAT_POINT, "sieffs", 0, POOL_OPTIONS ",format");
 	if (!ret)
 		ret = nx_umount2(FORMAT_POINT, 0);
+	if (nxmutex_lock(&bus_lock) < 0)
+		return -EIO;
 	formatting = 0;
+	nxmutex_unlock(&bus_lock);
 	/* Verify on-flash journal, tree and headers in an independent mount. */
 	if (!ret)
 		ret = nx_mount(pool.device, FORMAT_POINT, "sieffs", 0, POOL_OPTIONS);
