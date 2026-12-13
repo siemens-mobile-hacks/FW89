@@ -112,6 +112,7 @@ def exercise(name, flash):
         log = con.text()
         for marker in ('board=s66 hwid=333 cpu=104 os=nuttx (full, no flash writer) ram=8M',
                        'FIQ selftest OK', 'fw89_main: javad 0', 'fw89_main: mediad 0',
+                       'fw89_main: audiod 0',
                        'fw89_main: bus OK', 'fw89_main: midp 578 KiB in /rom',
                        'powerd: S66 battery mv=3604 percent=5', 'fw89_main: powerd 0',
                        'sgold: DSP mask 0602 accepted 20 records, branch 0020', 'fw89_main: dsp 0'):
@@ -167,6 +168,7 @@ def reject_bad_stream(name, base, image, tmp):
     try:
         wait(con, 'fw89_main: ui 0')
         require('fw89_main: dsp -' in con.text(), 'damaged DSP stream accepted')
+        require('fw89_main: audiod 0' not in con.text(), 'audio started despite invalid DSP stream')
     finally:
         run(*EMU, 'stop', name)
     package('s66', changed, image, con.log.parent / 'flash.bin', verify=True)

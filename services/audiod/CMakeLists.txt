@@ -33,7 +33,11 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "^arm")
 endif()
 
 if(NOT FW89_AUDIOD_HOST)
-	add_library(fw89_audiod_dsp STATIC src/out_dsp.c)
+	if(FW89_SGOLD_FULL)
+		add_library(fw89_audiod_dsp STATIC src/out_sgold.c)
+	else()
+		add_library(fw89_audiod_dsp STATIC src/out_dsp.c)
+	endif()
 	target_include_directories(fw89_audiod_dsp PRIVATE src)
 	target_link_libraries(fw89_audiod_dsp PUBLIC fw89_audiod fw89_platform)
 	set_target_properties(fw89_audiod_dsp PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON

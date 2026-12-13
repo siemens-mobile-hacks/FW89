@@ -118,7 +118,6 @@ out:
 	return ret;
 }
 
-#ifndef FW89_SGOLD_FULL
 static void start_audiod(void) {
 	struct audiod_config cfg;
 	int err = audiod_platform_config(&cfg);
@@ -131,8 +130,6 @@ static void start_audiod(void) {
 	printf("fw89_main: audiod %d\n", err);
 	fflush(stdout);
 }
-
-#endif
 
 /* Below the UI (100): a scan never delays a key. */
 #define MEDIAD_PRIORITY 90
@@ -151,11 +148,11 @@ static void start_mediad(void) {
 
 /* The DSP, audiod and mediad: before the UI, or after charge-only mode (END held). */
 static void start_rest(void) {
-	printf("fw89_main: dsp %d\n", dsp_init());
+	int dsp = dsp_init();
+	printf("fw89_main: dsp %d\n", dsp);
 	fflush(stdout);
-#ifndef FW89_SGOLD_FULL
-	start_audiod();
-#endif
+	if (!dsp)
+		start_audiod();
 	start_mediad();
 }
 

@@ -16,8 +16,12 @@
 #define CONFIG 2
 #define OUTPUT 4
 
-static sgold_ima_next get_packet;
-static void *context;
+#define QUEUE_SIZE 4
+static uint16_t packets[QUEUE_SIZE][96];
+static unsigned int head;
+static volatile unsigned int count;
+static volatile bool playing;
+static bool running;
 static bool attached;
 
 static bool valid_route(void) {
@@ -101,39 +105,29 @@ static int setup(void) {
 	return SEND(CONFIG, 0x28, 0x4000, 0, 5, 5);
 }
 
-static bool refill(void) {
-	const uint16_t *packet = get_packet(context);
-	if (!packet)
-		return false;
-	hal_dsp_shared_write(0x22d, packet, 96);
+/* DSP consumes one buffer per 20 ms. A zero-step predictor and zero
+ * nibbles hold zero when the player misses a deadline. */
+static void refill(void) {
+	static const uint16_t silence[96] = {
+	        [1] = 22, [24] = 0xffff, [25] = 20,
+	        [48] = 0xffff, [49] = 20, [72] = 0xffff, [73] = 20};
+	playing = count != 0;
+	hal_dsp_shared_write(0x22d, playing ? packets[head] : silence, 96);
+	if (playing) {
+		head = (head + 1) % QUEUE_SIZE;
+		--count;
+	}
 	hal_dsp_flags_set(0x200);
-	return true;
 }
 
 static void request(int irq, void *arg) {
 	(void)irq;
 	(void)arg;
-	if (get_packet && !refill())
-		hal_dsp_irq_enable(1, false);
+	if (running)
+		refill();
 }
 
-int sgold_ima_stop(void) {
-	if (!get_packet)
-		return 0;
-	hal_dsp_irq_enable(1, false);
-	get_packet = NULL;
-	context = NULL;
-	int ret = clock_mode(OUTPUT, false);
-	int reset = idle();
-	bool muted = hal_s66_speaker(false);
-	return ret < 0 ? ret : reset < 0 ? reset : muted ? 0 : -EIO;
-}
-
-int sgold_ima_start(sgold_ima_next next, void *arg) {
-	if (!next)
-		return -EINVAL;
-	if (get_packet)
-		return -EBUSY;
+static int start(void) {
 	if (!valid_route())
 		return -EBADMSG;
 	if (!attached) {
@@ -146,12 +140,75 @@ int sgold_ima_start(sgold_ima_next next, void *arg) {
 		idle();
 		return ret < 0 ? ret : -EIO;
 	}
-	context = arg;
-	get_packet = next;
-	ret = refill() ? clock_mode(OUTPUT, true) : -ENODATA;
+	refill();
+	ret = clock_mode(OUTPUT, true);
+	if (ret < 0) {
+		clock_mode(OUTPUT, false);
+		idle();
+		hal_s66_speaker(false);
+		return ret;
+	}
+	running = true;
+	hal_dsp_irq_enable(1, true);
+	return 0;
+}
+
+static int begin(void) {
+	int ret = start();
 	if (ret < 0)
-		sgold_ima_stop();
-	else
-		hal_dsp_irq_enable(1, true);
+		count = 0;
 	return ret;
+}
+
+int sgold_ima_stop(void) {
+	if (!running) {
+		if (!count)
+			return 0;
+		/* A beep or very short clip may never fill the queue. */
+		CHECK(begin());
+	}
+	uint64_t start = hal_time_us();
+	while ((count || playing) && hal_time_us() - start < 120000)
+		hal_msleep(2);
+	hal_dsp_irq_enable(1, false);
+	running = false;
+	bool timeout = count || playing;
+	count = 0;
+	int ret = clock_mode(OUTPUT, false);
+	int reset = idle();
+	bool muted = hal_s66_speaker(false);
+	if (ret < 0)
+		return ret;
+	if (reset < 0)
+		return reset;
+	if (!muted)
+		return -EIO;
+	return timeout ? -ETIMEDOUT : 0;
+}
+
+int sgold_ima_write(const uint16_t packet[96]) {
+	if (!running) {
+		/* The first DSP request arrives after only 3 ms. A resampler can
+		 * take longer than this to produce the next block. */
+		head = 0;
+		memcpy(packets[count], packet, sizeof(packets[0]));
+		++count;
+		return count == QUEUE_SIZE ? begin() : 0;
+	}
+	uint64_t began = hal_time_us();
+	while (count == QUEUE_SIZE) {
+		if (hal_time_us() - began >= 80000)
+			return -ETIMEDOUT;
+		hal_msleep(2);
+	}
+	/* The ISR can only consume a packet. The tail does not move until
+	 * this writer publishes its copy. */
+	hal_irqstate_t state = hal_irq_save();
+	unsigned int tail = (head + count) % QUEUE_SIZE;
+	hal_irq_restore(state);
+	memcpy(packets[tail], packet, sizeof(packets[tail]));
+	state = hal_irq_save();
+	++count;
+	hal_irq_restore(state);
+	return 0;
 }

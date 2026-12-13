@@ -113,5 +113,34 @@ each. The emulator WAV capture downmixed to 8 kHz mono had a 440 Hz peak
 in all eight full half-second FFT windows, mean −19.7 dB and peak −15.5 dB.
 The emulator's NOR copy matched the installation after shutdown. This
 validates only the 16 kHz mono packet path. There is no boot tone or test
-payload in the release. The player still needs a producer for these
-packets, including sample-rate conversion, queueing, volume and drain.
+payload in the release. The player integration below was tested separately.
+
+## S66 player output
+
+The firmware encoder follows the generated control's 505-sample IMA
+blocks. Each block carries one predictor and 126 four-nibble words.
+Every fourth predictor displaces a word in the next slot. The first
+DSP request can arrive in 3 ms, before the resampler is ready. Priming
+four packets prevented the silence inserted by an empty queue on 8 kHz
+input. Reconstructing the caller's 96-word buffers from the DSP IO trace
+showed two such gaps after an initial single-packet prime. A 44.1 kHz
+stereo MP3 initially took four seconds to play three seconds of audio.
+Mixing to mono before resampling brought that down to 3.001 seconds.
+
+The four-track Cingular emulator run measured the following intervals
+between PMIC 50=83 and 50=B9. The test analyses half-second windows of
+the captured audio after conversion to 8 kHz mono. It requires at least
+four windows per input to have their strongest bin at the target
+frequency and over 99% of power within 4 Hz of it.
+
+| Input | Frequency | Speaker enabled |
+| --- | ---: | ---: |
+| 16 kHz PCM WAV, right only | 440 Hz | 3.000 s |
+| 8 kHz PCM WAV, mono | 660 Hz | 2.994 s |
+| 44.1 kHz MP3, left only | 520 Hz | 3.001 s |
+| 48 kHz PCM WAV, mono | 780 Hz | 2.996 s |
+
+Files also played two generated IMA WAVs at 8 and 16 kHz. The player
+showed pause and resumed with the center key. These are emulator results
+for the speaker path with the S66 Cingular tables. They do not qualify
+the headset, MIDI or actual acoustic levels.

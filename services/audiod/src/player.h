@@ -36,6 +36,8 @@ struct player_out_ops {
 	int (*midi_write)(void *ctx, const uint16_t *frame);
 	int (*midi_stop)(void *ctx);
 	void (*voice)(void *ctx, bool active); /* exclusive, connected handset call */
+	unsigned int fixed_rate; /* 0 selects the closest supported output rate. */
+	bool mono; /* Mix before resampling when the output cannot use stereo. */
 };
 
 /* Called from the player's threads, without its lock held. */

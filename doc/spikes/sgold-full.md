@@ -32,7 +32,7 @@ release flash build for S66.
 The entry at A0080100 calls the body beginning at A0840000. The board
 strap array lives in flash because the relocated libc memcpy routine
 cannot be called before SDRAM is up. The regular NuttX and LVGL ports run
-the compact 132×176 UI, service bus, mediad, javad and the application
+the compact 132×176 UI, service bus, audiod, mediad, javad and the application
 registry. RGB565 transfers finish synchronously. The ARGB path converts
 one scanline at a time. The watchdog thread renews the PMIC lease
 independently of charger setup. CPU sampling accounts for waits at the
@@ -46,14 +46,25 @@ the power policy, charger, restart, clock scaling, SD card and radio.
 There is no trusted RTC, so TLS cannot validate certificate dates.
 The [read-only battery monitor](../hw/sgold-s66-power.md) publishes the
 calibrated voltage and percentage. The Cingular emulator reports 3604 mV
-and 5%. [DSP mono output](../hw/sgold-s66-dsp.md) passed a separate
-generated tone test. The release has no audio player connection yet.
+and 5%. Files can open audio files on Phone. The player decodes on the
+ARM, mixes stereo before resampling to 16 kHz and feeds the
+[mono speaker transport](../hw/sgold-s66-dsp.md). Volume is digital
+with the fixed stock analog route. Headset detection and output, MIDI,
+voice routing and simultaneous streams remain unqualified.
 
 ## Repeatable acceptance on the Cingular control
 
 ```sh
-CHECK_BOARDS=s66 CHECK_TESTS=sgold-full scripts/check.sh emu
+CHECK_BOARDS=s66 CHECK_TESTS="sgold-full sgold-audio" scripts/check.sh emu
 ```
+
+The audio test builds a private SieFFS test volume in a temporary
+directory. It substitutes only the two extents of FFS on a disposable
+copy and opens four generated three-second tracks from Files. It checks
+both stereo channels separately, playback duration from the guest PMIC
+trace, frequency and concentration of each tone in the captured WAV,
+amplifier mute after each track and unchanged emulator NOR. The test
+needs FFmpeg with libmp3lame, a C compiler and NumPy.
 
 The application test takes a stock control, packages it, verifies the
 restored file against that control and compares every byte of the
@@ -67,7 +78,7 @@ test uses hashes rather than distributing private screen or file contents.
 
 Java discovers seven bundled suites in /stock/Java/jam. OceanBattle reached
 its interactive menu and player selection from both Files and Java. Its
-MIDI request failed with no audio service. In a separate check,
+MIDI request remains unsupported by the S66 output. In a separate check,
 CocktailManager exited with status 0 after 930 ms without an interactive
 screen. Do not infer general MIDlet compatibility from the launcher or
 the OceanBattle test.
