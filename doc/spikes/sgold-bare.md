@@ -185,3 +185,22 @@ The owner's physical logs give the following results.
   warning. The loop in `os/bare/main.c` continues while the watchdog
   expires, so HB 21 is expected. The log ends there. It cannot confirm
   physical power-off or a stock restart for this second attempt.
+
+### First NSH and UI sessions on the physical S66
+
+The owner's dd451c95 NSH and UI cable logs both showed 07 before strap
+setup, 46/46 afterwards, two successful image checks and the FIQ selftest.
+Both ran at 26 MHz and reported 100 ticks in 400 GPTU0 interrupts.
+NSH reached the prompt, ran free, ps and cat /proc/uptime (32.55 s),
+with 8,055,072 bytes free and a largest block of 8,053,632 bytes.
+The LR38826 pattern transfer succeeded in 143,775 us but light setup failed.
+The owner could see a dim frame in the UI run. The shell returned EIO
+while the input task continued to log Down and Center presses and releases.
+The backlight error had become the event loop's exit condition.
+
+The revised shell reports a backlight error and leaves the UI running.
+The S66 driver checks the [PMIC transfer handshake](../hw/pmic-stock-writes.md#s66-ram-light-read-and-stop-handshake)
+and logs the ID or failed phase. A disposable build forcing refusal of
+the PMIC ID reached Home, Menu, About, Menu and Home with no PMIC writes.
+That build was discarded. Actual PMIC identification and backlight
+operation on the owner's handset still require physical confirmation.

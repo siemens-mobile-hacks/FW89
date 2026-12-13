@@ -181,3 +181,27 @@ On stopping at 57.608–57.611, the relevant writes were 50=B9 (mute),
 42=00, 52=00 and 4F=00, in that order. Only these audio pairs on the
 S66 with ID FC are in the test scope. The observed supply, stereo,
 microphone, charger and vibrator controls are outside this test.
+
+### S66 RAM light read and stop handshake
+
+The owner's physical dd451c95 NSH run reported LR38826 ready, pattern
+success (143,775 us) and light failure. The trimmed UI displayed a dim
+frame, exited with EIO and continued logging keypad interrupts. Neither
+log identifies a physical PMIC ID or a particular failed bus phase.
+
+On the stock S66 Cingular control, I2C v1 at F4800000, trace time
+0.155060–0.155155 s, A15472C0 loads RTB with 0062, A15472D8 selects
+two bytes and A15472F8 starts master activity. A0970954 sees SYSCON
+04980230 (IRQD, count 2). A09709A4 selects one byte, A09709BC sets
+repeated start and A09709D8 loads 63. A0970514 sees 00980130 (IRQD,
+count 1). A0970608 clears TRX. A097062C and A0970640 set STP and
+ACKDIS. A0970664 selects one byte, then A0970668 reads RTB to advance
+the receive phase. The PMIC supplies FC. A0970514 sees 000801A0
+(IRQD and IRQE, count 1). A0970594 sets INT, A0970598 reads RTB and
+A09705AC clears INT. A0970904 and A0970918 clear IRQE and IRQD.
+
+At 0.767373–0.767446 s the stock 14=20 transfer uses RTB 1462 and
+CI=2, count 2 at A0970690, CI=1 at A0970754, payload 20 at A0970760
+and count 1 at A0970690. A09708D0 releases BUM, A09708D8 sees IRQE,
+then A0970904 and A0970918 clear IRQE and IRQD. This establishes the
+bus protocol only. The S66 PMIC ID and light write allowlist are unchanged.

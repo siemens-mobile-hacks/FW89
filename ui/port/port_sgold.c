@@ -82,8 +82,11 @@ int ui_start(void) {
 	ui_test.trace = true;
 	ui_core_init();
 	lv_refr_now(disp);
-	if (!error)
-		error = display_backlight_set(1);
+	if (!error) {
+		int light = display_backlight_set(1);
+		if (light < 0)
+			printf("shell: backlight failed %d, continuing without light\n", light);
+	}
 	unsigned keys = 0;
 	bool report = true;
 	while (!error) {

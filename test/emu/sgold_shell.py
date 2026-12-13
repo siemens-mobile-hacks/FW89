@@ -155,6 +155,9 @@ def exercise(name, flash, payload, cycles, profile, all_keys, artifacts):
         require(f'ram={ram}M' in log, 'unexpected SDRAM')
         require('FIQ selftest OK' in log and 'diagnostic, no flash writer' in log, 'wrong build')
         require(f'sgold: display {panel} 132x176' in log, 'incorrect panel')
+        if profile == 's66':
+            require('S66 light PMIC ID=fc expected=fc' in log, 'missing light identification')
+            require('shell: backlight failed' not in log, 'S66 backlight failed')
         if payload:
             require('imgcheck: a ok' in log and 'imgcheck: b ok' in log, 'missing CRC checks')
         if 'input: END held' in log:

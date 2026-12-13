@@ -115,6 +115,7 @@ def run(name, flash):
         boot(name, BUILD / 'nuttx-nsh.bin', 115200, PROMPT, 180, failures)
         require(not failures, '; '.join(failures))
         log = con.text()
+        require(log.count('S66 light PMIC ID=fc expected=fc') == 2, 'incomplete light identification')
         for expected in ('imgcheck: a ok,', 'imgcheck: b ok,',
                          'board=s66 hwid=333 cpu=26 os=nuttx ram-boot (diagnostic, no flash writer)',
                          'chip 1a00 rev 05, flash cs0 0089:880d 32M cs2 none cs3 none',

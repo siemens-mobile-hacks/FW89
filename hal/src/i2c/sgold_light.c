@@ -37,6 +37,60 @@ static bool finish(bool ok) {
 	return ok;
 }
 
+/* S66 PMIC, doc/hw/pmic-stock-writes.md. RTB access advances the
+ * transfer. Clearing IRQD alone is not the receive handshake. */
+static bool s66_transfer(uint8_t reg, uint8_t *value, bool read) {
+	const char *phase = "register";
+	if (!begin(ADDRESS, reg))
+		goto fail;
+	uint32_t status = I2C_SYSCON;
+	if ((status & (I2C_SYSCON_CO | I2C_SYSCON_LRB)) != (2u << I2C_SYSCON_CO_SHIFT))
+		goto fail;
+	I2C_SYSCON &= ~I2C_SYSCON_CI;
+	if (read) {
+		phase = "read address";
+		I2C_WHBSYSCON = I2C_WHBSYSCON_SETRSC;
+		I2C_RTB = ADDRESS | 1;
+		if (!wait_for(I2C_SYSCON_IRQD))
+			goto fail;
+		status = I2C_SYSCON;
+		if ((status & (I2C_SYSCON_CO | I2C_SYSCON_LRB)) != (1u << I2C_SYSCON_CO_SHIFT))
+			goto fail;
+		I2C_WHBSYSCON = I2C_WHBSYSCON_CLRTRX;
+		I2C_WHBSYSCON = I2C_WHBSYSCON_SETSTP;
+		I2C_WHBSYSCON = I2C_WHBSYSCON_SETACKDIS;
+		I2C_SYSCON &= ~I2C_SYSCON_CI;
+		(void)I2C_RTB;
+	} else {
+		I2C_RTB = *value;
+	}
+	phase = read ? "receive" : "transmit";
+	if (!wait_for(I2C_SYSCON_IRQD))
+		goto fail;
+	status = I2C_SYSCON;
+	if ((status & I2C_SYSCON_CO) != (1u << I2C_SYSCON_CO_SHIFT) ||
+	        (!read && (status & I2C_SYSCON_LRB)))
+		goto fail;
+	if (read) {
+		I2C_SYSCON |= I2C_SYSCON_INT;
+		*value = I2C_RTB;
+		I2C_SYSCON &= ~I2C_SYSCON_INT;
+	} else {
+		I2C_WHBSYSCON = I2C_WHBSYSCON_CLRBUM;
+	}
+	phase = "stop";
+	if (!wait_for(I2C_SYSCON_IRQE))
+		goto fail;
+	I2C_WHBSYSCON = I2C_WHBSYSCON_CLRIRQE;
+	I2C_WHBSYSCON = I2C_WHBSYSCON_CLRIRQD;
+	return true;
+fail:
+	status = I2C_SYSCON;
+	finish(false);
+	hal_log(HAL_LOG_WARN, "S66 PMIC reg=%02x %s failed, SYSCON=%08x", reg, phase, (unsigned)status);
+	return false;
+}
+
 static bool read_bytes(uint8_t address, uint8_t reg, uint8_t *dst, unsigned n) {
 	if (!begin(address, reg))
 		return finish(false);
@@ -67,6 +121,8 @@ static bool light_write(uint8_t reg, uint8_t value) {
 	            (reg == 0x13 && sirius && value == 0) ||
 	            (reg == 0x14 && (value == 0 || value == (sirius ? 0x38 : 0x20)))))
 		return false;
+	if (fw89_board_is(FW89_PHONE_S66))
+		return s66_transfer(reg, &value, false);
 	if (!begin(ADDRESS, reg))
 		return finish(false);
 	I2C_SYSCON &= ~I2C_SYSCON_CI;
@@ -103,8 +159,18 @@ bool hal_sgold_light(bool on) {
 	uint8_t id;
 	bool m75 = fw89_board_is(FW89_PHONE_M75);
 	bool sirius = m75 || fw89_board_is(FW89_PHONE_CX75);
-	bool ok = read_bytes(ADDRESS, 0, &id, 1) && id == (sirius ? 0x94 : 0xfc) &&
-	          light_write(0x0c, 6);
+	bool ok;
+	if (fw89_board_is(FW89_PHONE_S66)) {
+		ok = s66_transfer(0, &id, true);
+		if (ok) {
+			ok = id == 0xfc;
+			hal_log(ok ? HAL_LOG_INFO : HAL_LOG_WARN, "S66 light PMIC ID=%02x expected=fc", id);
+		}
+	} else {
+		ok = read_bytes(ADDRESS, 0, &id, 1) && id == (sirius ? 0x94 : 0xfc);
+	}
+	if (ok)
+		ok = light_write(0x0c, 6);
 	if (ok && sirius) {
 		ok = light_write(0x12, 0) && light_write(0x13, 0) && light_write(0x14, 0);
 		if (ok && on)
