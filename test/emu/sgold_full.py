@@ -171,7 +171,8 @@ def main():
         try:
             exercise(args.name, flash)
         finally:
-            package('s66', base, image, flash, verify=True)
+            # emu.py --rw retains mutations in its own run directory.
+            package('s66', base, image, Console(args.name).log.parent / 'flash.bin', verify=True)
     print('PASS S66 applications, storage, MIDlet, PMIC request, restoration and unchanged NOR')
 
 
