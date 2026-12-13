@@ -79,7 +79,7 @@ def via_settings(name, flash):
             require(time.monotonic() < end, f'Home not ready, see {home}')
             time.sleep(.3)
         for code in (['kp_enter'] + ['down'] * 5 + ['kp_enter'] + ['down'] * 5 +
-                     ['kp_enter'] + ['down'] * 3 + ['kp_enter']):
+                     ['kp_enter'] + ['down'] * 2 + ['kp_enter']):
             key(code)
         wait(con, PROMPT + 'replace')
         confirm(con, key)

@@ -26,7 +26,7 @@ SCREENS = {
     'home': 'e2834fd83a95ff5af2608081c28681b70d5c6fc28c465061f02a13f227f16f6d',
     'menu': 'af241ef57f004de117c5e0b1e7caa174bbafa469b59f3eddf4d8df2005091ec8',
     'music': 'e77e16a293c8e265e252a7536e0d10b1b2681244168ebe1d5fd9f053132ba988',
-    'files': '18570b7862e98b05f5e4e3976db6ad89392ea6ace97f2ee7e8a873029dcdfcfb',
+    'files': 'd291fa11e086ffb3c4322c6a8acfcc4af2252a8ca1e44aa4469e4602bca5668d',
     'browser': '768a72562b685b2491b9150cf70bde79d874f1ffef71efb6bc94b2546d29bfc5',
     'java': 'dba2158c03f68246e21862ea83853af06709eab57432664ce1296eb5475b9a59',
     'terminal': '2cc231ceaba0499829164752b06df2609df36eec404aea06c4a6400eca58f80a',
@@ -189,13 +189,17 @@ def exercise(name, flash, ram=None):
                        'sgold: DSP mask 0602 accepted 20 records, branch 0020', 'fw89_main: dsp 0')):
             require(marker in log, f'missing {marker}')
         if ram:
-            mounts = re.findall(r'(\d+) records, 0 repaired, read only\s+sgold: (/stock\S*) read-only', log)
-            require(mounts == [('21102', '/stock'), ('156', '/stock-cache'), ('1572', '/stock-config')],
-                    f'unexpected mounts {mounts}')
+            mounts = re.findall(r'(\d+) records, 0 repaired, read only\s+'
+                                r'sieffs: (\S+) object check, 0 found \(read only\)\s+'
+                                r'sgold: (/stock\S*) read-only', log)
+            require(mounts == [('21102', 'FFS', '/stock'), ('156', 'FFS_B', '/stock-cache'),
+                               ('1572', 'FFS_C', '/stock-config')], f'unexpected mounts {mounts}')
         else:
-            mounts = re.findall(r'(\d+) records, 0 repaired\s+sgold: (/\S+) mounted', log)
-            require(mounts == [('21102', '/data'), ('156', '/cache'), ('1572', '/config')]
-                    and 'in RAM' not in log,
+            mounts = re.findall(r'(\d+) records, 0 repaired\s+'
+                                r'sieffs: (\S+) object check, 0 mended\s+'
+                                r'sgold: (/\S+) mounted', log)
+            require(mounts == [('21102', 'FFS', '/data'), ('156', 'FFS_B', '/cache'),
+                               ('1572', 'FFS_C', '/config')] and 'in RAM' not in log,
                     f'unexpected mounts {mounts}')
         screen('home')
         if ram:
