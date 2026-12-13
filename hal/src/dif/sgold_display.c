@@ -32,15 +32,23 @@ static void delay_us(unsigned us) {
 		;
 }
 
-static bool send_word(uint16_t word) {
-	DIF_TB = word;
-	if (DIF_CON & DIF_CON_BSY) {
-		uint32_t start = hal_stm_us();
-		while (DIF_CON & DIF_CON_BSY)
-			if (hal_stm_us() - start >= 2000)
-				return false;
-	}
+/* The stock waits for BSY after every TB write. Most 16-bit transfers
+ * at BR=1 finish in a short poll. Keep the STM timeout for a stuck DIF
+ * without reading the timer or saving registers on every pixel. */
+static __attribute__((noinline)) bool wait_idle(void) {
+	uint32_t start = hal_stm_us();
+	while (DIF_CON & DIF_CON_BSY)
+		if (hal_stm_us() - start >= 2000)
+			return false;
 	return true;
+}
+
+static inline __attribute__((always_inline)) bool send_word(uint16_t word) {
+	DIF_TB = word;
+	for (unsigned i = 0; i < 20; i++)
+		if (!(DIF_CON & DIF_CON_BSY))
+			return true;
+	return wait_idle();
 }
 
 static bool bridge_word(bool data, uint16_t word) {
