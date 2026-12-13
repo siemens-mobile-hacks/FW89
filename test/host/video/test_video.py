@@ -433,8 +433,7 @@ class Engine(unittest.TestCase):
         self.assertGreater(frames[-1][0], 1500)
 
     def test_long_gop_keeps_showing(self):
-        # One key frame in 10 s and a decoder too slow: pictures keep coming (none a second
-        # apart), late rather than not at all, and the sound plays whole.
+        # With one key frame in 10 s, skipping non-references alone should keep up.
         path = WORK / 'long-gop.mp4'
         if not path.exists():
             ffmpeg('-f', 'lavfi', '-i', 'testsrc2=size=176x144:rate=25:duration=6', '-f',
@@ -446,6 +445,36 @@ class Engine(unittest.TestCase):
         self.assertGreater(len(shown), 30)
         self.assertLess(max(b - a for a, b in zip(shown, shown[1:])), 1100)
         self.assertAlmostEqual(int(kv['out_frames']) / int(kv['out_rate']), 6.0, delta=0.2)
+
+    def test_h264_pacing(self):
+        # Six seconds of QVGA at 25 fps. The first case is near 3 decoded frames/s.
+        # The other two have reference B-frames and reordering, including a three-second
+        # gap during which decoding even just the references cannot keep up.
+        for gop, bframes, delay in ((10, 0, 280), (25, 3, 130), (75, 3, 130)):
+            with self.subTest(gop=gop):
+                path = WORK / f'pace-{gop}.mp4'
+                if not path.exists():
+                    ffmpeg('-f', 'lavfi', '-i', 'testsrc2=size=320x240:rate=25:duration=6',
+                           '-f', 'lavfi', '-i', 'sine=duration=6', '-c:v', 'libx264',
+                           '-g', str(gop), '-bf', str(bframes), '-sc_threshold', '0',
+                           '-c:a', 'aac', str(path))
+                kv, _, frames = self.play(path, '--delay', str(delay), '--limit', '9000')
+                self.assertEqual(kv['underruns'], '0')
+                rate = int(kv['out_rate'])
+                self.assertAlmostEqual(int(kv['out_frames']) / rate, 6.0, delta=0.2)
+                self.assertGreater(int(kv['skipped']), 40)
+                self.assertGreater(int(kv['position_ms']), 5500)
+                # Check against sound actually played, independent of the player's clock.
+                late = [played * 1000 / rate - ms for _, ms, played, _ in frames[1:]]
+                self.assertTrue(late and max(late) <= 330, late)
+                shown = [ms for _, ms, _, _ in frames]
+                self.assertTrue(all(a < b for a, b in zip(shown, shown[1:])), shown)
+                keys = range(0, 6000, gop * 40)
+                self.assertGreaterEqual(len(set(shown).intersection(keys)), max(2, len(keys) - 2),
+                                        shown)
+                if bframes:
+                    # Decoding resumes within the new GOP, not just at the next key.
+                    self.assertTrue(any(ms > gop * 40 and ms not in keys for ms in shown), shown)
 
     @unittest.skipUnless(AMRTOOL, 'needs AMRTOOL')
     def test_sync_amr(self):
