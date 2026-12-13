@@ -680,6 +680,12 @@ void ui_sdk_bus_in(const struct bus_msg *m) {
 		return;
 	uint16_t block = m->h.type & 0xFF00;
 	if (block == 0x0900) {
+		if (m->h.kind == BUS_K_EVENT && m->h.type == TELEPHONY_EVT_USSD) {
+			uint32_t id;
+			memcpy(&id, m->data, sizeof(id));
+			ui_ussd_changed(id);
+			return;
+		}
 		if (m->h.kind == BUS_K_EVENT && m->h.type == TELEPHONY_EVT_SMS) {
 			struct fw89_event ev = {.type = FW89_EV_SMS};
 			memcpy(&ev.u.sms.id, m->data, sizeof(ev.u.sms.id));

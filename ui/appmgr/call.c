@@ -158,6 +158,7 @@ static void call_build(fw89_screen *s) {
 
 /* A call that is over does not lead back into the dialler with its number. */
 static void dial_forget(void) {
+	ui_ussd_close();
 	ui_dial_shown = false;
 	dial_number[0] = '\0';
 }
@@ -228,10 +229,20 @@ static const struct fw89_screen_def call_def = {
 
 /* --- The dialler ---------------------------------------------------------------------------- */
 
+static bool dial_ussd(void) {
+	size_t len = strlen(dial_number);
+	return len > 1 && (dial_number[0] == '*' || dial_number[0] == '#') &&
+	       dial_number[len - 1] == '#';
+}
+
+static const char *dial_action(void) {
+	return dial_number[0] ? ui_tr(dial_ussd() ? "ui.ussd_send" : "ui.call") : NULL;
+}
+
 static void dial_refresh(void) {
 	if (!dial_s->obj)
 		return;
-	fw89_softkeys(dial_s, dial_number[0] ? ui_tr("ui.call") : NULL, FW89_ICON_NONE,
+	fw89_softkeys(dial_s, dial_action(), FW89_ICON_NONE,
 	        dial_number[0] ? ui_tr("ui.clear") : ui_tr("ui.back"));
 	ui_changed();
 }
@@ -251,7 +262,7 @@ static void dial_body(fw89_screen *s, lv_obj_t *body) {
 
 static void dial_build(fw89_screen *s) {
 	s->body = UI_BODY_CUSTOM;
-	fw89_softkeys(s, dial_number[0] ? ui_tr("ui.call") : NULL, FW89_ICON_NONE,
+	fw89_softkeys(s, dial_action(), FW89_ICON_NONE,
 	        dial_number[0] ? ui_tr("ui.clear") : ui_tr("ui.back"));
 }
 
@@ -266,6 +277,10 @@ static void dial_now(void) {
 	if (ui_status.registration == FW89_REG_RADIO_OFF) {
 		/* No emergency calls either, as in flight mode. */
 		ui_toast_show(ui_tr("ui.call_gsm_off"), FW89_ICON_AIRPLANE);
+		return;
+	}
+	if (dial_ussd()) {
+		ui_ussd_start(dial_number);
 		return;
 	}
 	int err = fw89_telephony_dial(dial_number);
@@ -384,7 +399,8 @@ fw89_screen *ui_call_screen(void) {
 }
 
 fw89_screen *ui_dial_screen(void) {
-	return dial_s;
+	fw89_screen *ussd = ui_ussd_screen();
+	return ussd ? ussd : dial_s;
 }
 
 bool ui_call_takes_keys(void) {

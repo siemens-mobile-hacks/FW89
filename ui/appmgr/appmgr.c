@@ -308,7 +308,7 @@ void ui_back(fw89_screen *s) {
 	else if (s == menu_s)
 		menu_open = false;
 	else if (s == ui_dial_screen())
-		ui_dial_shown = false;
+		ui_call_close_dialler();
 	else if (s->app)
 		fw89_screen_pop(s);
 	show_front();
@@ -1241,6 +1241,7 @@ void ui_appmgr_tick(void) {
 	if (built && built->body == UI_BODY_EDITOR)
 		ui_editor_tick(built);
 	ui_call_tick();
+	ui_ussd_tick();
 	if (built && built->body == UI_BODY_TERMINAL)
 		ui_term_tick(built);
 	ui_layer_tick();

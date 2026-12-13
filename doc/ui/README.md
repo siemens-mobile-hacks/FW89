@@ -615,6 +615,10 @@ system screens without a header, so the number gets the whole width:
   number kept. With GSM turned off in the END menu the dialler refuses it itself, with *GSM is
   off.* and the airplane; emergency numbers too (a phone in flight mode makes no calls). A call the stack took but hasn't reported within 10 s goes back to the dialler
   with *The call could not be made.*; until then END ends it at once.
+- **USSD:** Send, Centre or the left softkey submits a code such as `*100#` to the network.
+  Up and Down scroll the response. When a reply is requested, type up to 32 digits, `*` or
+  `#` and press Send. Clear removes a character, Back returns to the prompt, and Cancel or
+  END ends the request. Done or Centre dismisses a completed response.
 - **`*#06#`** (the GSM code for the IMEI) opens About as soon as its last `#` is typed, without
   Call, in every build (no network needed); the dialler closes and drops the code, so Back from
   About leads to the idle screen and the next digit starts a new number

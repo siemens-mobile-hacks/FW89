@@ -345,6 +345,11 @@ fw89_screen *ui_dial_screen(void);
 bool ui_call_takes_keys(void);
 void ui_call_key(const struct fw89_key *k);
 void ui_call_tick(void);
+void ui_ussd_start(const char *code);
+void ui_ussd_close(void);
+fw89_screen *ui_ussd_screen(void);
+void ui_ussd_changed(uint32_t id);
+void ui_ussd_tick(void);
 /* "ui-status call= number= cause= callms=". */
 int ui_call_status_set(const char *k, const char *v);
 /* "ui-bench": render a full screen of list rows n times. */
