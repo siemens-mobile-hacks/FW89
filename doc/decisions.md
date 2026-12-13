@@ -2503,6 +2503,15 @@ open already holds of the estimate's rest (the engine's stack, file windows and 
 libavformat's read buffer: 237,568 bytes), which it had counted twice. With the display-path
 prototype "yuv" on, the views are counted at 4 bytes a pixel.
 
+*H.264 pacing, 2026-12-13.* The owner reported QVGA playback on the RAM-booted EL71
+showing slow motion for several seconds before a jump. This supersedes the round 3 rule
+that showed an arbitrarily late frame every 100 ms for long GOPs. Start dropping H.264
+non-reference pictures at 20 ms late. Use measured decode time and reorder depth to
+start the next key frame early. Stop presenting pictures more than 250 ms behind the
+playback clock. If lag keeps growing past 300 ms, abandon the remaining prediction chain,
+keep the sound and playhead advancing and restart at a key frame. On very slow material the
+last timely picture can stay visible until then. See [video.md](video.md#h264-pacing).
+
 ## D78. Java drawing and PNG decoding are native, the Java loops their reference
 
 *Java speed task, 2026-12-11*, after the owner's S75 scored 999 on JBenchmark with FW89 and 2500
