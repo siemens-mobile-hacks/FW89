@@ -88,9 +88,9 @@
 MEMORY
 {
 #if defined(CONFIG_PMB887X_SGOLD_FULL) && !defined(CONFIG_FW89_RAMBOOT)
-	/* Do not occupy the S66's stock partitions (doc/hw/sgold-flash.md). */
+	/* XIP must end before the first writable bank at A0E00000 (S66). */
 	boot (rx) : ORIGIN = 0xA0080000, LENGTH = 0x20000
-	flash (rx) : ORIGIN = 0xA0840000, LENGTH = 0x7A0000
+	flash (rx) : ORIGIN = 0xA0840000, LENGTH = 0x5C0000
 #else
 	flash (rx) : ORIGIN = 0xA0080000, LENGTH = 0x00F00000
 #endif

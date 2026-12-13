@@ -15,6 +15,17 @@ else:
 SECTOR = 0x20000
 SIZE = 0x2000000
 BASE = 0xa0000000
+BODY_LIMIT = 0xe00000
+# Exclude all three 2 MiB read-while-write banks used for execute-in-place,
+# including the original table at 0x83a458. Keep the two audio sectors.
+MAX_RANGES = (
+    (0x20000, 0x80000),
+    (0xa0000, 0x220000),
+    (0x260000, 0x800000),
+    (BODY_LIMIT, 0xfe0000),
+    (0x1000000, 0x1180000),
+    (0x11c0000, SIZE),
+)
 # doc/hw/sgold-ffs.md. End offsets are exclusive.
 PARTS = (
     ('FFS', 0x83a864, 0x83a468, 0x83a99f, ((0x4e0000, 0x800000), (0x1800000, SIZE))),
@@ -30,6 +41,9 @@ def blocks(*runs):
         yield from range(start, end, SECTOR)
 
 
+MAX_BLOCKS = tuple(blocks(*MAX_RANGES))
+
+
 def plan(data):
     if len(data) != SIZE:
         raise ValueError('expected a 32 MiB S66 fullflash')
@@ -40,7 +54,7 @@ def plan(data):
         if struct.unpack_from('<II', data, offset) != (BASE + start, SECTOR):
             raise ValueError('kept descriptor mismatch')
         protected.add(start)
-    firmware = set(blocks((0x80000, 0xa0000), (0x840000, 0xfe0000)))
+    firmware = set(blocks((0x80000, 0xa0000), (0x840000, BODY_LIMIT)))
     occupied = protected | firmware
     if protected & firmware:
         raise ValueError('firmware overlaps protected regions')
@@ -60,8 +74,15 @@ def plan(data):
             occupied.add(addr)
         stock[name] = [hex(addr) for addr in addrs]
         combined.extend(stock[name])
+    keep = protected | firmware | set(blocks((0x800000, 0x840000), (0x1180000, 0x11c0000)))
+    if (len(MAX_BLOCKS) != 201 or sorted(MAX_BLOCKS) != sorted(set(blocks((0, SIZE))) - keep)
+            or not {int(s, 16) for s in combined}.issubset(MAX_BLOCKS)):
+        raise ValueError('invalid maximum S66 volume map')
     return dict(board='s66', source_sha256=hashlib.sha256(data).hexdigest(),
                 units='raw byte offsets', sector_size=SECTOR, stock=stock,
+                body_limit=hex(BODY_LIMIT), maximum_volume=[hex(b) for b in MAX_BLOCKS],
+                maximum_raw_bytes=len(MAX_BLOCKS) * SECTOR,
+                maximum_runs=[[hex(start), hex(end)] for start, end in MAX_RANGES],
                 proposed_single_volume=combined, raw_bytes=len(combined) * SECTOR,
                 preserved_sector_sha256={hex(off): hashlib.sha256(data[off:off + SECTOR]).hexdigest()
                                           for off in sorted(protected)})
