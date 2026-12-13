@@ -149,6 +149,19 @@ lv_obj_t *ui_row_create(lv_obj_t *parent, const struct fw89_row *r, bool f, bool
 		segments(tx, r->level, r->max, f);
 	} else {
 		enum ui_type lt = kv ? UI_T_CAPTION : r->kind == FW89_ROW_MENU ? UI_T_BODY_STRONG : UI_T_BODY;
+		/* Leave the switch visible without losing the end of a long translated label. */
+		if (r->tail == FW89_TAIL_TOGGLE && r->label && lt == UI_T_BODY && !sheet &&
+		        r->icon == FW89_ICON_NONE && !r->num) {
+			int32_t room = UI_SCREEN_W - 2 * UI_PAD - UI_SCROLLBAR - UI_SPACE_M - UI_ICON_LIST;
+			lv_point_t size;
+			lv_text_get_size(&size, r->label, ui_font(lt), 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+			if (size.x > room) {
+				lv_text_get_size(&size, r->label, ui_font(UI_T_CAPTION), 0, 0, LV_COORD_MAX,
+				        LV_TEXT_FLAG_NONE);
+				if (size.x <= room)
+					lt = UI_T_CAPTION;
+			}
+		}
 		lv_obj_t *l = ui_label(tx, lt, UI_C_TEXT, r->label);
 		lv_obj_set_width(l, LV_PCT(100));
 		tint(l, f, kv ? UI_C_TEXT2 : UI_C_TEXT, kv ? UI_OPA_SECONDARY : LV_OPA_COVER, dim);

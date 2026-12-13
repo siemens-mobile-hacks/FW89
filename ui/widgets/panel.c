@@ -406,9 +406,15 @@ void ui_panel_build(fw89_screen *s) {
 			lv_obj_set_hidden(e->obj, true);
 	}
 	/* Data text scrolls only if it doesn't fit, which is known once laid out. */
-	for (unsigned i = 0; i < p->n; i++)
-		if (p->els[i].kind == UI_EL_TEXT && (p->els[i].flags & FW89_EL_DATA))
-			ui_label_data(p->els[i].obj, true);
+	for (unsigned i = 0; i < p->n; i++) {
+		struct ui_el *e = &p->els[i];
+		if (e->kind != UI_EL_TEXT)
+			continue;
+		if (e->flags & FW89_EL_WRAP)
+			ui_label_wrap(e->obj, 3);
+		else if (e->flags & FW89_EL_DATA)
+			ui_label_data(e->obj, true);
+	}
 }
 
 /* --- Changes -------------------------------------------------------------------------------- */
@@ -420,7 +426,9 @@ void fw89_el_set_text(fw89_screen *s, fw89_el el, const char *text) {
 	ui_strset(&e->text, text ? text : "");
 	if (e->obj) {
 		lv_label_set_text(e->obj, e->text);
-		if (e->flags & FW89_EL_DATA)
+		if (e->flags & FW89_EL_WRAP)
+			ui_label_wrap(e->obj, 3);
+		else if (e->flags & FW89_EL_DATA)
 			ui_label_data(e->obj, true);
 		ui_changed();
 	}

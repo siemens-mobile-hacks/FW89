@@ -148,9 +148,16 @@ status charging=0
 key end # on the idle screen it opens the END menu; END again closes it
 key end
 cfg lang=ru
+key hash:long
+key 1
+expect home+lock
+shot locked-ru
+key hash:long
+expect home+toast
 key app_switcher              # on the idle screen: the UI demo, the card after Idle
 key center
 expect uidemo/index           # back where it was left
+shot index-ru
 key end                       # a short END in an app: the idle screen, the app kept as it was
 expect home
 key app_switcher
