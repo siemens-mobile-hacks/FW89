@@ -123,7 +123,8 @@ INSN = re.compile(r'^\s*([0-9a-f]+):\s+(?:[0-9a-f]{8}\s+)?([a-z.]+)\s*([^@;<]*)(
 
 
 def symbols(elf):
-    out = subprocess.run(['arm-none-eabi-nm', '--defined-only', str(elf)], check=True,
+    # Include local file symbols for the SGOLD boot-object check.
+    out = subprocess.run(['arm-none-eabi-nm', '-a', '--defined-only', str(elf)], check=True,
                          capture_output=True, text=True).stdout
     for line in out.splitlines():
         parts = line.split()
@@ -354,16 +355,23 @@ def check_amd(funcs, addresses):
     return errors
 
 
-def check_ebu_users(root=ROOT, *, s66_full=False):
+def check_ebu_users(root=ROOT, *, s66_full=False, linked=()):
     """Source files outside EBU_USERS that name an EBU window register."""
     errors = []
+    # The SGOLD boot object sets up protected S66 windows. It isn't built for
+    # SGOLD2 (arch/pmb887x/Make.defs). Refuse it in a guarded SGOLD2 image
+    # even when only its RAM clock routine, rather than the whole boot, survives.
+    if not s66_full:
+        for symbol in sorted(linked):
+            if symbol == 'sgold.c' or symbol.startswith(('hal_s66_', 'hal_sgold_')):
+                errors.append(f'{symbol}: SGOLD boot code in a guarded SGOLD2 image')
     for d in SOURCE_DIRS:
         for path in sorted((root / d).rglob('*')):
             if path.suffix not in ('.c', '.h', '.S', '.s', '.cpp') or not path.is_file():
                 continue
             rel = path.relative_to(root).as_posix()
             m = EBU_WINDOW_RE.search(path.read_text(errors='replace'))
-            if m and rel not in EBU_USERS and not (s66_full and rel == 'hal/src/boot/sgold.c'):
+            if m and rel not in EBU_USERS and rel != 'hal/src/boot/sgold.c':
                 errors.append(f'{rel}: names the EBU window register {m[0]}, which only '
                               f'{", ".join(sorted(EBU_USERS))} may')
     return errors
@@ -420,7 +428,7 @@ def check(elf, *, sgold_flash=False, s66_full=False):
             for name in (GUARD[0], GUARD[1], bounds):
                 if not 0x80000 <= start <= addresses.get(name, 0) < end <= 0x98000:
                     errors.append(f'{name}: expected in S66 SRAM .ramfunc')
-        errors += check_ebu_users(s66_full=s66_full)
+        errors += check_ebu_users(s66_full=s66_full, linked=names)
     if ID_PROBE in names:
         errors += check_probe(disassemble(elf))[0]
     if OTP_READ in names:

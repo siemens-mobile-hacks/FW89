@@ -342,6 +342,15 @@ class FlashWrites(unittest.TestCase):
         two = self.PUT[:6] + ['a0000012:\tstrh\tr5, [r4, #2]'] + self.PUT[6:]
         self.assertIn('2 halfword stores', ' '.join(self.guard(two)))
 
+    def test_sgold_boot_separation(self):
+        root = TMP / 'ebu-sgold'
+        obj = root / 'hal/src/boot/sgold.c'
+        obj.parent.mkdir(parents=True, exist_ok=True)
+        obj.write_text('EBU_ADDRSEL(0) = 0xA0000010;')
+        for name in ('sgold.c', 'hal_s66_ram_clocks', 'hal_sgold_start', 'hal_sgold_detect'):
+            self.assertIn(name, ' '.join(check.check_ebu_users(root, linked={name})))
+            self.assertEqual(check.check_ebu_users(root, s66_full=True, linked={name}), [])
+
     def test_ebu_users(self):
         self.assertEqual(check.check_ebu_users(), [])
         root = TMP / 'ebu'
