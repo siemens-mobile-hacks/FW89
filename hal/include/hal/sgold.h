@@ -9,3 +9,8 @@ bool hal_sgold_display_init(void);
 bool hal_sgold_display_write(unsigned x, unsigned y, unsigned w, unsigned h,
         const uint16_t *pixels, unsigned stride);
 bool hal_sgold_light(bool on);
+
+/* SK65 diagnostic keyboard expander, doc/hw/sgold-sk65.md. */
+bool hal_sk65_init(void);
+bool hal_sk65_read(uint8_t events[16]);
+bool hal_sk65_ru(void);

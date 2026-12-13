@@ -13,6 +13,9 @@
 #include <platform/input.h>
 
 #include "input_core.h"
+#ifdef FW89_SK65
+#include <hal/sgold.h>
+#endif
 
 #define RAW_SCANS          16
 #define SLIDER_DEBOUNCE_US 97000u /* fact 15: 21 ticks of 4.615 ms */
@@ -96,6 +99,63 @@ static void slider_init(void) {
 	}
 }
 
+#ifdef FW89_SK65
+/* The SK65 matrix is scanned and debounced by a COP8. Drain its queued
+ * transitions in order, without collapsing simultaneous key changes. */
+static const struct fw89_board_key *expander_keys;
+static uint8_t last_position;
+static uint64_t position_due;
+static uint64_t next_scan;
+static bool expander_down[FW89_KEY_EXPANDER_LIMIT];
+
+static uint8_t expander_key(uint8_t code) {
+	if (code == 0x29)
+		return FW89_KEY_END_CALL;
+	for (unsigned i = 0; i < fw89_board()->key_count; i++) {
+		const struct fw89_board_key *k = &expander_keys[i];
+		unsigned row = (k->out + 2) % 8;
+		unsigned col = k->in == 10 ? 9 : k->in + 1;
+		if (code == row * 16 + col)
+			return k->key;
+	}
+	return FW89_KEY_NONE;
+}
+
+static void expander_poll(uint64_t now) {
+	next_scan = now + 10000;
+	uint8_t levels = slider_read();
+	if (levels != last_position) {
+		last_position = levels;
+		position_due = now + SLIDER_DEBOUNCE_US;
+	} else if (position_due && now >= position_due) {
+		position_due = 0;
+		input_core_slider(&core, levels, now);
+		hal_log(HAL_LOG_INFO, "sgold: keyboard position %u", levels);
+	}
+	uint8_t events[16];
+	if (!hal_sk65_read(events)) {
+		hal_log(HAL_LOG_WARN, "input: SK65 keypad read failed");
+		next_scan = now + 100000;
+		return;
+	}
+	for (unsigned i = 0; i < sizeof(events) && events[i]; i++) {
+		uint8_t key = expander_key(events[i] & 0x7f);
+		bool down = (events[i] & 0x80) != 0;
+		if (!key || expander_down[key] == down)
+			continue;
+		expander_down[key] = down;
+		if (key == FW89_KEY_END_CALL && !core.end_armed) {
+			if (!down) {
+				core.end_armed = true;
+				hal_log(HAL_LOG_INFO, "input: END released");
+			}
+			continue;
+		}
+		input_core_contact(&core, key, down, now);
+	}
+}
+#endif
+
 int input_init(const struct input_timing *timing) {
 	static const struct input_timing defaults = {
 	        INPUT_REPEAT_DELAY_MS, INPUT_REPEAT_INTERVAL_MS, INPUT_LONG_MS};
@@ -103,6 +163,26 @@ int input_init(const struct input_timing *timing) {
 	if (started)
 		return 0;
 	hal_sem_init(&wake, 0);
+#ifdef FW89_SK65
+	if (fw89_board_is(FW89_PHONE_SK65)) {
+		if (!hal_sk65_init())
+			return -1;
+		bool ru = hal_sk65_ru();
+		expander_keys = ru ? sk65ru_keys : fw89_board()->keys;
+		slider_count = fw89_board()->slider_gpios;
+		last_position = slider_read();
+		hal_log(HAL_LOG_INFO, "sgold: SK65 layout %s position %u", ru ? "RU" : "US",
+		        last_position);
+		bool held = !hal_gpio_read(fw89_board()->end_gpio);
+		input_core_init(&core, timing ? timing : &defaults, held, last_position);
+		if (held) {
+			expander_down[FW89_KEY_END_CALL] = true;
+			hal_log(HAL_LOG_INFO, "input: END held at start, ignored until released");
+		}
+		started = true;
+		return 0;
+	}
+#endif
 	slider_init();
 	bool end_held = hal_keypad_end_held();
 	input_core_init(&core, timing ? timing : &defaults, end_held, slider_read());
@@ -125,6 +205,10 @@ static uint64_t slider_deadline(void) {
 }
 
 static void drain(uint64_t now) {
+#ifdef FW89_SK65
+	if (expander_keys && now >= next_scan)
+		expander_poll(now);
+#endif
 	for (;;) {
 		hal_irqstate_t state = hal_irq_save();
 		bool empty = raw_tail == raw_head;
@@ -162,6 +246,10 @@ bool input_wait(struct input_event *ev, uint32_t timeout_ms) {
 			return false;
 
 		uint64_t due = input_core_deadline(&core);
+#ifdef FW89_SK65
+		if (expander_keys && next_scan < due)
+			due = next_scan;
+#endif
 		uint64_t slider = slider_deadline();
 		if (slider < due)
 			due = slider;

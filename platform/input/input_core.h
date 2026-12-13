@@ -38,6 +38,8 @@ struct input_core {
 void input_core_init(
         struct input_core *c, const struct input_timing *t, bool end_held, uint8_t slider);
 /* The keys pressed now: press and release events for the difference. */
+/* A single debounced transition from an event-based keypad. */
+void input_core_contact(struct input_core *c, uint8_t key, bool down, uint64_t now_us);
 void input_core_keys(struct input_core *c, hal_keypad_keys_t keys, uint64_t now_us);
 /* Repeat and long press events due by now_us. */
 void input_core_tick(struct input_core *c, uint64_t now_us);

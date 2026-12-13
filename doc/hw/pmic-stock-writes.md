@@ -140,3 +140,9 @@ I2C_RTB A0ACCCBC / A0AC85D0. D1094xx at 31 reads ID 94. Both stock
 traces write 0C=06, 12=00, 13=00, 14=00 then 14=38. Use 12=40 for
 CX75 and 12=20 for M75 (observed at 2.562617498 s during the ramp).
 Keep the second channel at zero. No other writes for this diagnostic.
+
+### SK65 and SK65 RU stock v50
+
+Both profiles use I2C_BUSCON=A0007E11 (A097B894), RTB writes A09E03F8
+and ID FC at 31. Stock writes 0C=06, 12/13/14=00 then 14=20 and 12=40.
+Use the same diagnostic light write subset as S66.

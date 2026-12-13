@@ -105,3 +105,34 @@ The [Sirius notes](../hw/sgold-sirius.md) describe detection, the S1D13732
 bridge and the unknown numeric M75 ID, reported as zero. Only these two
 models get the extra 8 MiB of heap. Verification compares the stock light
 register subset and checks the total heap against the detected size.
+
+## SK65 and SK65 RU
+
+The SK65 profiles use direct serial DIF, both flash dies and the same
+[stock SK65 v50 base](../hw/sgold-stock.md). Set FW89_FULLFLASH_SK65
+and FW89_FULLFLASH_SK65RU to that file. Use `CHECK_TESTS=sgold-sk65`
+with `CHECK_BOARDS=s66` or `--profile sk` in the standalone shell test.
+Use `--profile all` for every unblocked R65, Sirius and SK65 case.
+
+For manual emulator use, select the keyboard with the package command.
+Keep the shared payload untouched and select fresh output paths.
+
+```sh
+python3 tools/sgold/package.py --board sk65ru --base "$FW89_FULLFLASH_SK65" \
+    --image build/s66/fw89-s66.img --out tmp/sk65ru-flash.bin
+python3 tools/sgold/package.py --board sk65ru --base "$FW89_FULLFLASH_SK65" \
+    --image build/s66-ram/fw89-s66.bin --ram --out tmp/sk65ru-cable.bin
+```
+
+The flash file is a disposable emulator fullflash. The cable file goes
+through the BSP loader while the emulator has an untouched copy of v50.
+Use `--board sk65` for US keycaps. The eight-byte layout tag follows
+the shared payload, so neither its SHA-256 nor its page CRCs change.
+Pass `--verify` to check either output again.
+
+The automated test drives the Hall switches through
+`qom-set /machine/peripheral/SLIDER open false` and `true`. It checks the
+resulting debounced levels, a simultaneous Q/W chord, all 60 physical
+contacts including End, and the shared RU Shift contact. This is an
+input-event diagnostic. Text applications and language selection are
+outside the diagnostic shell. See [SK65 hardware facts](../hw/sgold-sk65.md).

@@ -140,14 +140,17 @@ static bool sirius_pixels(const uint16_t *pixels, unsigned stride, unsigned w, u
 }
 
 bool hal_sgold_display_init(void) {
+	bool direct = fw89_board_is(FW89_PHONE_SK65);
 	if (sirius())
 		GPIO_PIN(AAC_CS) = HIGH;
 	bool wide = sirius() || fw89_board_is(FW89_PHONE_S66) || fw89_board_is(FW89_PHONE_S65);
 	GPIO_PIN(PANEL_RESET) = LOW;
-	GPIO_PIN(PANEL_CS) = LOW;
-	GPIO_PIN(BRIDGE_RESET) = LOW;
-	GPIO_PIN(BRIDGE_CS) = LOW;
-	GPIO_PIN(INPUT) = 2;
+	if (!direct) {
+		GPIO_PIN(PANEL_CS) = LOW;
+		GPIO_PIN(BRIDGE_RESET) = LOW;
+		GPIO_PIN(BRIDGE_CS) = LOW;
+		GPIO_PIN(INPUT) = 2;
+	}
 	GPIO_PIN(CLOCK) = SERIAL;
 	GPIO_PIN(LCD_CS) = HIGH;
 	GPIO_PIN(DATA) = SERIAL;
@@ -159,8 +162,15 @@ bool hal_sgold_display_init(void) {
 	DIF_TXFCON = 0x101;
 	DIF_SYNC_CONFIG = 0;
 	DIF_PBCCON = 0;
-	GPIO_PIN(INPUT) = 0x204;
+	if (!direct)
+		GPIO_PIN(INPUT) = 0x204;
 	DIF_CON = 0;
+	if (direct) {
+		/* SK65 serial DIF is wired straight to the panel. */
+		serial_mode(true);
+		delay_us(24000);
+		goto release_lr;
+	}
 	serial_mode(wide);
 	if (wide) {
 		delay_us(260);
@@ -200,8 +210,9 @@ bool hal_sgold_display_init(void) {
 	GPIO_PIN(LCD_CS) = HIGH;
 	GPIO_PIN(DATA) = SERIAL;
 	delay_us(24000);
+release_lr:
 	GPIO_PIN(PANEL_RESET) = HIGH;
-	if (!wide)
+	if (!wide && !direct)
 		serial_mode(true);
 	delay_us(33000);
 

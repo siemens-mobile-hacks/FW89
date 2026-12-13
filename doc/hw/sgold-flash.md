@@ -74,7 +74,9 @@ path. After emulation repeat with `--verify` and the actual emulator copy as
 7. Shared R65 diagnostic header `r65diag` uses a conservative end
    offset 200000, an empty stock entry, and hardware ID zero for runtime
    detection. Admit S66, S65, CX65, CX70, C75, ME75, CX75 v25 and
-   alternate M75. Match
+   alternate M75, SK65 and SK65 RU. Both SK65 profiles use the same
+   v50 base and an eight-byte [layout tag](sgold-sk65.md) after the
+   common payload. Include this tag in the size and preservation checks. Match
    the descriptor offsets for the exact model and revision in the table
    above, with the addresses and lengths in layout A or B. Both EEFULL
    entries must match. C75 and ME75 EEFULL is much later at 1FC0000.

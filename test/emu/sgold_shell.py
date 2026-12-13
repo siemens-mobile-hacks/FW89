@@ -32,13 +32,25 @@ PROFILES = {
     'me75': (5004, 'ssd1286', 22),
     'cx75': (5000, 'pcf8882', 24),
     'm75': (0, 'ssd1286', 24),
+    'sk65': (0, 'lr38826', 60),
+    'sk65ru': (0, 'lr38826', 60),
 }
 
 SIRIUS = ('cx75', 'm75')
-GROUPS = {'r65': [p for p in PROFILES if p not in SIRIUS], 'sirius': SIRIUS, 'all': list(PROFILES)}
+SK65 = ('sk65', 'sk65ru')
+GROUPS = {'r65': [p for p in PROFILES if p not in SIRIUS + SK65],
+          'sirius': SIRIUS, 'sk': SK65, 'all': list(PROFILES)}
+EXPANDER_KEYS = {
+    **{'QWERTY_' + chr(i): chr(i).lower() for i in range(ord('A'), ord('Z') + 1)},
+    'QWERTY_SPACE': 'spc', 'QWERTY_SPACE_BACKSPACE': 'delete', 'QWERTY_BACKSPACE': 'backspace',
+    'QWERTY_ENTER': 'ret', 'QWERTY_SHIFT_LEFT': 'shift', 'QWERTY_SHIFT_RIGHT': 'shift_r',
+    'QWERTY_ALT': 'alt', 'QWERTY_BLUE': 'ctrl', 'QWERTY_COMMA': 'comma', 'QWERTY_DOT': 'dot',
+    'QWERTY_MINUS': 'minus', 'QWERTY_QUESTION': 'slash',
+}
 
 # Reviewed SGOLD RGB captures, excluding the variable memory and version labels.
 GOLDENS = {
+    'sk65': '44bcb759ab124bd03c93b95465dc5f6fd27e7effe9b0716ba710470ee942b0b9',
     'cx75': '5a386fc4f50742988eb1d8e57fa28c4466f7664fd3ea618ed7a643785e70f9a2',
     'm75': 'aefc0bb5ebac62fa091429236456a950e70c2357397e3baa6a2587542aba6a07',
     'c75': 'd48e50714af5030149262bc1767839645262d6426133bb0331039f8f0e0255c6',
@@ -89,21 +101,40 @@ def wait(con, pattern, offset=0):
 def check_input(name, con, profile, total):
     keys = board_keys(ROOT / 'build/s66-ram', profile) + ['END_CALL']
     require(len(keys) == len(set(keys)) == total, f'{profile} keypad size')
+    bindings = {**QEMU_KEYS, **EXPANDER_KEYS}
+    if profile in SK65:
+        start = len(con.text())
+        monitor(name, 'qom-set /machine/peripheral/SLIDER open false')
+        wait(con, 'sgold: keyboard position 2', start)
+        start = len(con.text())
+        monitor(name, 'sendkey q-w 300')
+        for action in ('press', 'release'):
+            for key in ('Q', 'W'):
+                wait(con, f'sgold: QWERTY_{key} {action}', start)
+        if profile == 'sk65ru':
+            start = len(con.text())
+            monitor(name, 'sendkey shift_r 200')
+            wait(con, 'sgold: QWERTY_SHIFT_LEFT release', start)
     for key in keys:
         start = len(con.text())
-        monitor(name, f'sendkey {QEMU_KEYS[key]} 1050')
+        monitor(name, f'sendkey {bindings[key]} 1050')
         wait(con, f'sgold: {key} release', start)
         events = re.findall(r'sgold: (\w+) (press|long|repeat|release)', con.text()[start:])
         require([e for e in events if e[1] != 'repeat'] ==
                 [(key, a) for a in ('press', 'long', 'release')], f'{key}: {events}')
         require(((key, 'repeat') in events) == (key != 'END_CALL'), f'{key}: repeat mismatch')
+    if profile in SK65:
+        start = len(con.text())
+        monitor(name, 'qom-set /machine/peripheral/SLIDER open true')
+        wait(con, 'sgold: keyboard position 1', start)
     print(f'keys: {profile} {total} keys passed', flush=True)
 
 
 def exercise(name, flash, payload, cycles, profile, all_keys):
     hwid, panel, total = PROFILES[profile]
     sirius = profile in SIRIUS
-    ram = 16 if sirius else 8
+    model = 'sk65' if profile in SK65 else profile
+    ram = 16 if sirius or profile in SK65 else 8
     con = Console(name)
     path = con.log.parent
     run(*EMU, 'start', name, '--device', 'siemens-' + profile, '--flash', flash, '--rw', '--serial',
@@ -117,7 +148,7 @@ def exercise(name, flash, payload, cycles, profile, all_keys):
         wait(con, MEM)
         log = con.text()
         cpu = 26 if payload else 104
-        require(f'board={profile} hwid={hwid} cpu={cpu} os=nuttx' in log, 'unexpected board or clock')
+        require(f'board={model} hwid={hwid} cpu={cpu} os=nuttx' in log, 'unexpected board or clock')
         require('chip 1a00 rev 05, flash cs0 0089:880d 32M' in log, 'unexpected flash')
         require(f'ram={ram}M' in log, 'unexpected SDRAM')
         require('FIQ selftest OK' in log and 'diagnostic, no flash writer' in log, 'wrong build')
@@ -126,7 +157,11 @@ def exercise(name, flash, payload, cycles, profile, all_keys):
             require('imgcheck: a ok' in log and 'imgcheck: b ok' in log, 'missing CRC checks')
         if 'input: END held' in log:
             wait(con, 'input: END released')
-        compare(name, path, 'idle', profile)
+        if profile in SK65:
+            layout = 'RU' if profile == 'sk65ru' else 'US'
+            require(f'SK65 layout {layout} position 1' in log, 'wrong keyboard')
+            require('cs2 0089:881c 32M' in log, 'missing second flash die')
+        compare(name, path, 'idle', model)
         count = 0
 
         def press(key, screen):
@@ -161,7 +196,7 @@ def exercise(name, flash, payload, cycles, profile, all_keys):
         run(*EMU, 'stop', name)
     require(filecmp.cmp(flash, path / 'flash.bin', shallow=False), 'NOR changed')
     log = con.text()
-    require(log.count(f'board={profile} hwid=') == 1 and not re.search(FAULT, log), 'reset or fault')
+    require(log.count(f'board={model} hwid=') == 1 and not re.search(FAULT, log), 'reset or fault')
     stats = [tuple(map(int, m)) for m in re.findall(MEM, log)][:count + 1]
     require([m[0] for m in stats] == list(range(count + 1)), 'missing memory samples')
     free = min(m[1] for m in stats)
@@ -211,6 +246,11 @@ def main():
                 if cable:
                     shutil.copyfile(base, flash)
                     payload = ROOT / 'build/s66-ram/fw89-s66.bin'
+                    if profile in SK65:
+                        source = payload
+                        payload = Path(tmp) / f'{profile}-layout.bin'
+                        run(sys.executable, 'tools/sgold/package.py', '--board', profile,
+                            '--ram', '--base', base, '--image', source, '--out', payload)
                 else:
                     payload = None
                     run(sys.executable, 'tools/sgold/package.py', '--board', profile,

@@ -22,6 +22,14 @@ static const struct fw89_board s66 = {.name = "s66",
         .die_sets = 1};
 #endif
 
+#ifdef FW89_SK65
+static bool layout_ru HAL_SRAM_NOINIT;
+static bool package_ru(void);
+bool hal_sk65_ru(void) {
+	return layout_ru;
+}
+#endif
+
 const struct fw89_board *hal_sgold_detect(struct hal_board_facts *facts) {
 	const uint8_t pins[] = {GPIO_PIPESTAT0, GPIO_PIPESTAT1, GPIO_PIPESTAT2, GPIO_TRACEPKT0,
 	        GPIO_TRACEPKT1, GPIO_TRACEPKT2, GPIO_TRACEPKT3, GPIO_TRACEPKT4};
@@ -43,8 +51,12 @@ const struct fw89_board *hal_sgold_detect(struct hal_board_facts *facts) {
 	for (unsigned i = 0; i < 8; i++) {
 		if (model[i] != (uint8_t)detected->model[i])
 			return NULL;
-		if (!model[i])
+		if (!model[i]) {
+#ifdef FW89_SK65
+			layout_ru = detected->phone == FW89_PHONE_SK65 && package_ru();
+#endif
 			return detected;
+		}
 	}
 	return NULL;
 }
@@ -73,5 +85,20 @@ HAL_RAMFUNC void hal_sgold_clocks(void) {
 	CGU_CON2 = 0x2000C102;
 	CGU_CON2 = 0x2000C122;
 	CGU_CON2 = 0x2000E122;
+}
+#endif
+
+#ifdef FW89_SK65
+/* Package-only trailer, immediately after the complete shared payload. */
+static bool package_ru(void) {
+	extern const uint8_t _fw89_header[];
+	uint32_t size = *(const volatile uint32_t *)(_fw89_header + 0x5c);
+	if (size < 0x104 || size > 0x180000 - 8)
+		return false;
+	const volatile uint8_t *tag = _fw89_header + size;
+	for (unsigned i = 0; i < 8; i++)
+		if (tag[i] != (uint8_t)"SK65-RU"[i])
+			return false;
+	return true;
 }
 #endif

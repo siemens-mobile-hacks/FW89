@@ -66,6 +66,10 @@ static const char *const type_names[] = {
 };
 
 const char *input_key_name(unsigned int key) {
+#ifdef FW89_SK65
+	if (key >= FW89_KEY_COUNT && key < FW89_KEY_EXPANDER_LIMIT)
+		return fw89_expander_names[key - FW89_KEY_COUNT];
+#endif
 	return key < FW89_KEY_COUNT && key_names[key] ? key_names[key] : "?";
 }
 

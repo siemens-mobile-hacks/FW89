@@ -24,6 +24,8 @@ R65 = {
     'me75': (0x21D6C8, 0x21D6C0, 0x21D350),
     'cx75': (0x21D848, 0x21D840, 0x21D550),
     'm75': (0x21D774, 0x21D76C, 0x21D47C),
+    'sk65': (0x21D6E8, 0x21D6E0, 0x21CC78),
+    'sk65ru': (0x21D6E8, 0x21D6E0, 0x21CC78),
 }
 
 
@@ -92,9 +94,32 @@ def check_image(image: bytes, board: str, base: bytes) -> None:
         raise ValueError('diagnostic SHA-256 mismatch')
 
 
+def layout_tag(board: str) -> bytes:
+    return b'SK65-RU\0' if board == 'sk65ru' else b'SK65-US\0'
+
+
+def ram_layout(board: str, base: bytes, image: bytes, out: Path, verify: bool) -> None:
+    check_base(board, base)
+    if (board not in ('sk65', 'sk65ru') or not 0x104 <= len(image) <= 0x180000 - 8
+            or image[4:12] != b'PMB8875\0' or image[0x54:0x5C] != b's66'.ljust(8, b'\0')
+            or struct.unpack_from('<I', image, 0x5C)[0] != len(image)
+            or hashlib.sha256(image[:0x64] + bytes(32) + image[0x84:]).digest() != image[0x64:0x84]):
+        raise ValueError('unexpected SK65 RAM payload')
+    data = image + layout_tag(board)
+    if not verify:
+        with out.open('xb') as f:
+            f.write(data)
+    if out.read_bytes() != data:
+        raise ValueError('keyboard layout package mismatch')
+
+
 def package(board: str, base: bytes, image: bytes, out: Path, verify: bool = False) -> None:
     check_base(board, base)
     check_image(image, board, base)
+    if board in ('sk65', 'sk65ru') and image[0x54:0x5C] == b'r65diag\0':
+        image += layout_tag(board)
+        if START + len(image) > 0x200000:
+            raise ValueError('layout trailer outside the permitted firmware slot')
     end = START + len(image)
     if not verify:
         # Exclusive creation also rejects hard links and symlinks to the inputs.
@@ -114,15 +139,16 @@ def main():
     parser.add_argument('--board', choices=BOARDS, required=True)
     for arg in ('base', 'image', 'out'):
         parser.add_argument('--' + arg, type=Path, required=True)
+    parser.add_argument('--ram', action='store_true', help='select an SK65 cable layout')
     parser.add_argument('--verify', action='store_true', help='check existing output without writing')
     args = parser.parse_args()
     try:
         image = args.image.read_bytes()
-        package(args.board, args.base.read_bytes(), image, args.out, args.verify)
+        (ram_layout if args.ram else package)(args.board, args.base.read_bytes(), image, args.out, args.verify)
     except (ValueError, OSError) as exc:
         parser.error(str(exc))
-    print(f'{args.board}: verified {len(image)} bytes at {START:#x}, '
-          f'SHA-256 {hashlib.sha256(image).hexdigest()}, all other bytes unchanged')
+    print(f'{args.board}: verified {len(image)} shared bytes, '
+          f'SHA-256 {hashlib.sha256(image).hexdigest()}, package checked')
 
 
 if __name__ == '__main__':

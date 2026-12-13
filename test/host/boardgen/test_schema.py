@@ -64,17 +64,40 @@ class S66Shell(Base):
         boardgen.r65_files(self.dir, shell=True)
         header = (self.dir / 'board.h').read_text()
         table = (self.dir / 'board.c').read_text()
-        self.assertRegex(header, r'FW89_IMAGE_BOARDS +8')
+        self.assertRegex(header, r'FW89_IMAGE_BOARDS +9')
         self.assertIn('FW89_PANEL_LR38826', header)
-        self.assertEqual(table.count('.panel = FW89_PANEL_LR38826'), 4)
+        self.assertEqual(table.count('.panel = FW89_PANEL_LR38826'), 5)
         self.assertEqual(table.count('.panel = FW89_PANEL_SSD1286'), 3)
         self.assertEqual(table.count('.panel = FW89_PANEL_PCF8882'), 1)
-        self.assertEqual(table.count('[FW89_ROLE_VOLUME_UP]'), 4)
-        self.assertEqual(table.count('[FW89_ROLE_CENTER]'), 8)
-        for name in ('s66', 's65', 'cx65', 'cx70', 'c75', 'me75', 'cx75', 'm75'):
+        self.assertEqual(table.count('[FW89_ROLE_VOLUME_UP]'), 5)
+        self.assertEqual(table.count('[FW89_ROLE_CENTER]'), 9)
+        for name in ('s66', 's65', 'cx65', 'cx70', 'c75', 'me75', 'cx75', 'm75', 'sk65'):
             self.assertIn(f'.name = "{name}"', table)
         self.assertNotIn('FW89_FLASH_DATA_MIN_START', header)
         self.assertFalse((self.dir / 'flashmap.json').exists())
+
+    def test_sk65_layouts(self):
+        board = boardgen.r65_board('sk65')
+        for layout in (board, board.ru):
+            self.assertEqual(len(layout.keys), 59)
+            self.assertEqual(len({(row, col) for _, row, col in layout.keys}), 59)
+        self.assertIn(('QWERTY_SHIFT_RIGHT', 0, 4), board.keys)
+        self.assertIn(('QWERTY_DOT', 0, 4), board.ru.keys)
+        self.assertIn(('QWERTY_MINUS', 5, 4), board.ru.keys)
+        ru, _ = bsp.load_board(boardgen.DEFAULT_BSP_DATA, 'siemens-sk65ru')
+        matrix = ru['peripheral']['KEYPAD_MATRIX']['keys']
+        matrix['NAV_CENTER'] = matrix['NAV_LEFT']
+        with self.assertRaisesRegex(bsp.BoardError, 'matrix'):
+            boardgen.sk65_keys(ru['peripheral'], True)
+
+    def test_sgold_memory(self):
+        boardgen.r65_files(self.dir, shell=True)
+        header = (self.dir / 'board.h').read_text()
+        table = (self.dir / 'board.c').read_text()
+        self.assertRegex(header, r'FW89_BOARD_RAM_SIZE +0x00800000u')
+        self.assertEqual(table.count('.ram_size = 8388608u'), 6)
+        self.assertEqual(table.count('.ram_size = 16777216u'), 3)
+        self.assertIn('.device = 0x881c, .size_log2 = 25', table)
 
     def test_ambiguous_r65(self):
         with patch.dict(boardgen.R65, {'s65': (323, 0x46, 0x0200)}):

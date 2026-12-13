@@ -78,6 +78,26 @@ static struct input_held *find_held(struct input_core *c, unsigned int key) {
 	return NULL;
 }
 
+void input_core_contact(struct input_core *c, uint8_t k, bool down, uint64_t now_us) {
+	if (!down) {
+		struct input_held *h = find_held(c, k);
+		if (h)
+			h->key = FW89_KEY_NONE;
+		push(c, INPUT_RELEASE, (uint8_t)k, 0, now_us);
+	} else {
+		struct input_held *h = find_held(c, FW89_KEY_NONE);
+		if (h) {
+			h->key = (uint8_t)k;
+			h->repeats = 0;
+			h->long_sent = false;
+			h->press_us = now_us;
+			h->next_repeat_us = k == fw89_board()->end_key ? INPUT_CORE_NEVER
+			                                            : now_us + MS(c->timing.repeat_delay_ms);
+		}
+		push(c, INPUT_PRESS, (uint8_t)k, 0, now_us);
+	}
+}
+
 void input_core_keys(struct input_core *c, hal_keypad_keys_t keys, uint64_t now_us) {
 	const hal_keypad_keys_t end = HAL_KEYPAD_KEY(fw89_board()->end_key);
 
@@ -95,24 +115,12 @@ void input_core_keys(struct input_core *c, hal_keypad_keys_t keys, uint64_t now_
 	for (unsigned int k = 1; k < FW89_KEY_COUNT; k++) {
 		if (!(released & HAL_KEYPAD_KEY(k)))
 			continue;
-		struct input_held *h = find_held(c, k);
-		if (h)
-			h->key = FW89_KEY_NONE;
-		push(c, INPUT_RELEASE, (uint8_t)k, 0, now_us);
+		input_core_contact(c, k, false, now_us);
 	}
 	for (unsigned int k = 1; k < FW89_KEY_COUNT; k++) {
 		if (!(pressed & HAL_KEYPAD_KEY(k)))
 			continue;
-		struct input_held *h = find_held(c, FW89_KEY_NONE);
-		if (h) {
-			h->key = (uint8_t)k;
-			h->repeats = 0;
-			h->long_sent = false;
-			h->press_us = now_us;
-			h->next_repeat_us = k == fw89_board()->end_key ? INPUT_CORE_NEVER
-			                                            : now_us + MS(c->timing.repeat_delay_ms);
-		}
-		push(c, INPUT_PRESS, (uint8_t)k, 0, now_us);
+		input_core_contact(c, k, true, now_us);
 	}
 }
 

@@ -377,6 +377,8 @@ def r65_descriptor(board):
     """The R65 diagnostic has no persistent storage regions."""
     n = board.name
     panel = board.panel['type']
+    sk65 = n == 'sk65'
+    dies = 'sk65_dies' if sk65 else 'r65_dies'
     roles = {'SOFT_LEFT': 'SOFT_LEFT', 'SOFT_RIGHT': 'SOFT_RIGHT', 'END': 'END_CALL',
              'SEND': 'SEND', 'APP_SWITCHER': 'BROWSER', 'VOLUME_UP': 'VOLUME_UP',
              'VOLUME_DOWN': 'VOLUME_DOWN'}
@@ -385,11 +387,12 @@ def r65_descriptor(board):
     return [
         f'    {{.name = "{n}", .model = "{n.upper()}", .phone = FW89_PHONE_{n.upper()},',
         f'     .ram_size = {board.ram_size}u, .chip = 0x1a00, .hardware_id = {board.hwid}, .bootcore = "BC65",',
-        f'     .bootcore_version = {board.version:#06x}, .dies = r65_dies, .die_sets = 1,',
+        f'     .bootcore_version = {board.version:#06x}, .dies = {dies}, .die_sets = 1,',
         f'     .panel = FW89_PANEL_{panel.upper()}, .panel_name = "{panel}",',
         f'     .keys = {n}_keys, .key_count = sizeof({n}_keys) / sizeof({n}_keys[0]),',
-        f'     .kp_out = {n}_kp_out, .kp_outs = sizeof({n}_kp_out),',
-        f'     .kp_in = {n}_kp_in, .kp_ins = sizeof({n}_kp_in),',
+        *(['     .slider_gpio = sk65_slider, .slider_gpios = 2,'] if sk65 else [
+            f'     .kp_out = {n}_kp_out, .kp_outs = sizeof({n}_kp_out),',
+            f'     .kp_in = {n}_kp_in, .kp_ins = sizeof({n}_kp_in),']),
         '     .end_gpio = 1, .end_key = FW89_KEY_END_CALL, .role = {',
         *(f'        [FW89_ROLE_{role}] = FW89_KEY_{key},'
           for role, key in roles.items() if key in present),
