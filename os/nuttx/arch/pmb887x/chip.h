@@ -8,7 +8,12 @@
 
 #include <nuttx/config.h>
 
+/* The paged section of RAM-boot images (ld.script's PAGED_VBASE and PAGED_VSIZE, D89). */
+#define PMB887X_PAGED_VBASE 0xA9000000
+#define PMB887X_PAGED_VSIZE 0x00800000
+
 #ifndef __ASSEMBLY__
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -62,6 +67,14 @@ void pmb887x_lowputs(const char *s);
 
 /* CONFIG_UART0_BAUD, or in a RAM-boot image the rate boot.sh's host is set to. */
 uint32_t pmb887x_console_baud(void);
+
+#ifdef CONFIG_FW89_RAMBOOT
+/* pmb887x_paging.c. Coarse page tables for the paged range, from pmb887x_mmu_init(). */
+void pmb887x_paging_map_l1(uint32_t *l1);
+/* After .bss is cleared, before NuttX starts: every paged page unmapped, resident. */
+void pmb887x_paging_init(void);
+bool pmb887x_paging_overlaps(uintptr_t addr, size_t len);
+#endif
 #endif
 
 #endif

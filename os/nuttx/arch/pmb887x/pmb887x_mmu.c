@@ -105,6 +105,9 @@ void pmb887x_mmu_init(void) {
 	memset(g_l1, 0, sizeof(g_l1));
 	for (size_t i = 0; i < g_pmb887x_nmap; i++)
 		map_region(&g_pmb887x_map[i], &used);
+#ifdef CONFIG_FW89_RAMBOOT
+	pmb887x_paging_map_l1(g_l1);
+#endif
 
 	const uint32_t *src = pmb887x_vector_start;
 	uint32_t *dst = g_vecpage;
