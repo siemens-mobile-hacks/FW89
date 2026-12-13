@@ -55,7 +55,7 @@ From the calibrated battery voltage (`power_battery_read()`, T3.5). The method i
 5. **Rate:** without a charger the capacity only falls (fact 17), and by at most 1 point a
    minute (full to empty in 100 minutes, faster than any FW89 load without transmitting is
    expected to drain a phone). It is 0 once the battery is empty (fact 20).
-6. **Empty** (proposed D45 amendment, 2026-12-12). Without a charger, either condition below
+6. **Empty** (D45 amendment accepted 2026-12-13). Without a charger, either condition below
    triggers the empty alert.
    - for 30 s (`GAUGE_EMPTY_HOLD_MS`): the median reading **without load** at or below the idle
      cut-off (EL71 3480, S75 3450, S68 3485 mV; fact 19), or the **estimate** (step 4) at or
