@@ -18,6 +18,8 @@ def walk(args, flash, sim):
         p.wake()
         p.await_line('sim: up' if sim == 'virtual' else 'sim: no ATR', timeout=90)
         p.await_line('ui: shown home keys')
+        # The emulator releases the power key at five seconds of guest time.
+        p.await_line('telephony: summary 5 ', timeout=90)
         p.press('kp_enter:180')
         p.await_line('ui: shown menu keys')
         for _ in range(2):
