@@ -38,3 +38,46 @@ same flags gave an identical sequence of 5,429 writes to the DSP and
 SCU_DSP_INT through the end of the shared clear. Compare address and
 value in order, beginning at the first DSP_CLC write. The mask, each
 record and branch acknowledged, and javad, mediad and the UI started.
+
+## Speaker and audio transfer evidence
+
+Stock S66 on the same emulator, virtual SIM, GSM off, WAV capture, timed
+DSP, SCU, GPIO and PMIC traces. Ghidra 12.1.3 read-only, ARMv5T Thumb at
+A10C09A0–A10C0B80, A10C0DA0–A10C0DF0, A0A24530–A0A24890 and
+A1044E20–A1044E80. A new synthetic FFS volume in the disposable emulator
+copy carried mono 440 Hz tones. The original control stayed unchanged.
+
+* A stock AMR triggered flag 2000 at A10C0B54. All eight stock WAVs are
+  IMA ADPCM. The stock player refused three generated PCM16 WAVs. It
+  accepted generated IMA WAVs at 8 and 16 kHz, block size 256, 505 samples
+  per block, a 20-byte fmt and a 4-byte fact chunk directly before data.
+  The capture has a sustained 440 Hz peak. A WAV test does not establish
+  a raw PCM transfer path.
+* A10C0AC2–A10C0AF0 puts command 2D in F6001042 with eight halfword
+  arguments through F6001052. At 46.229422 the setup for the generated
+  16 kHz tone is 0140,507D,1,0,0,0,4035,3E80. The stop command at 57.608587
+  is 0240,DA2D,0,0,0,0,0,1F40. A10C0DC2/C6/CA sets DSP_COM_SET to 2 and
+  pulses SCU_DSP_INT 2 then 0, with a flag wait at A12723E6. The second
+  audio mailbox at F600107A uses bit 4 (mask 0004).
+* A10C0918 command 25 takes 11 arguments during output setup, observed
+  000C,1,0,0047,1020,0659,1020,0659,0015,0710,0808. At 46.231434,
+  after priming the first buffer, A10C0BF4 sends command 25 on the second
+  mailbox with argument 3 changed to 3. It returns to 0 at 57.608169.
+  A10C0A18 sets 2A with 0 during output, 1 on stop. A10C09C0 sets 28
+  with 4000,0,5,5 and on stop 0,0,5,1. A10C09F4 sets 29 with 1B7A,2000.
+  Stock also loads tuning coefficients through 2B and 2C. No coefficients
+  from the control are distributed with FW89.
+* A0A24560 selects 60 hex halfwords. A082C328 copies blocks to F600145A
+  through F6001518. A10C0B54 sets DSP_COM_SET to 0200 without pulsing
+  SCU_DSP_INT. DSP interrupt 1 uses F44000D4 (1000 enabled at A1044D84,
+  7000 acknowledging at A1044E58). The first interrupt followed 3.34 ms
+  after priming. Refill repeats every 20 ms. Each block has four 24-word
+  slots. For 16 kHz each carries 20 payload words of IMA nibbles.
+  A slot starting a WAV block has header 0,22, then the two-word
+  predictor/index header and payload. A continuation uses FFFF,20.
+  A boundary within a slot uses the position of the new header in words
+  and length 22. Counts for 8 kHz were 12 and 10. These fields follow
+  directly by matching the generated samples to the write stream.
+* A100A04C/58 sets GPIO 31,32,33,34 (F430009C–F43000A8) for I2S:
+  8500→2410, 8100→2001, 8500→2410, 8500→2410. Park at 0500,0100,0500,0500.
+  See [speaker register evidence](pmic-stock-writes.md).

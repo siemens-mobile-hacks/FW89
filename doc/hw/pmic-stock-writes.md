@@ -167,3 +167,17 @@ It is separate from light writes. This does not qualify restart, charging,
 battery measurement, other supplies or any other model's shutdown sequence.
 The [emulator gap](../emu-gaps/2026-12-06-pmic-d1094xx.md) limits acceptance
 to seeing the identified transaction complete.
+
+### S66 stock mono output
+
+The stock S66 control and the generated IMA tone in
+[sgold-s66-dsp.md](sgold-s66-dsp.md) used the D1094xx ID FC, I²C
+address 31. A second capture of startup audio with I2C and PMIC tracing
+confirms A15472C0 writes the register and device byte to F4800018 and
+A0970760 the value. Example at 5.809224–5.809294, 5062 then 83.
+For mono 16 kHz playback at 46.230–46.231 the order was
+5B=72, 5C=72, 5A=03, 59=30, 52=72, 4F=03, 42=02, 50=83.
+On stopping at 57.608–57.611, the relevant writes were 50=B9 (mute),
+42=00, 52=00 and 4F=00, in that order. Only these audio pairs on the
+S66 with ID FC are in the test scope. The observed supply, stereo,
+microphone, charger and vibrator controls are outside this test.
