@@ -119,6 +119,7 @@ static bool light_write(uint8_t reg, uint8_t value) {
 	if (!((reg == 0x0c && value == 6) ||
 	            (reg == 0x12 && (value == 0 || value == (m75 ? 0x20 : 0x40))) ||
 	            (reg == 0x13 && sirius && value == 0) ||
+	            (reg == 0x13 && fw89_board_is(FW89_PHONE_S66) && (value == 0 || value == 0x40)) ||
 	            (reg == 0x14 && (value == 0 || value == (sirius ? 0x38 : 0x20)))))
 		return false;
 	if (fw89_board_is(FW89_PHONE_S66))
@@ -171,7 +172,19 @@ bool hal_sgold_light(bool on) {
 	}
 	if (ok)
 		ok = light_write(0x0c, 6);
-	if (ok && sirius) {
+	if (ok && fw89_board_is(FW89_PHONE_S66)) {
+		/* S66 stock starts dark, then enables the master before both PWM channels. */
+		ok = light_write(0x12, 0) && light_write(0x13, 0) && light_write(0x14, 0);
+		if (ok && on)
+			ok = light_write(0x14, 0x20) && light_write(0x12, 0x40) && light_write(0x13, 0x40);
+		if (ok && on) {
+			uint8_t supply, pwm1, pwm2, control;
+			if (s66_transfer(7, &supply, true) && s66_transfer(0x12, &pwm1, true) &&
+			        s66_transfer(0x13, &pwm2, true) && s66_transfer(0x14, &control, true))
+				hal_log(HAL_LOG_INFO, "S66 light read 07=%02x 12=%02x 13=%02x 14=%02x",
+				        supply, pwm1, pwm2, control);
+		}
+	} else if (ok && sirius) {
 		ok = light_write(0x12, 0) && light_write(0x13, 0) && light_write(0x14, 0);
 		if (ok && on)
 			ok = light_write(0x14, 0x38) && light_write(0x12, m75 ? 0x20 : 0x40);

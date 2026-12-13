@@ -99,8 +99,8 @@ def check_light(trace):
     ids = re.findall(r'\[PMIC\] +READ\[1\] 00: (\w+)', trace)
     writes = re.findall(r'\[PMIC\] WRITE\[1\] (\w+): (\w+)', trace)
     require(ids == ['FC', 'FC'], f'unexpected PMIC identification: {ids}')
-    require(writes == [('0C', '06'), ('12', '00'), ('14', '00'),
-                       ('0C', '06'), ('12', '40'), ('14', '20')],
+    dark = [('0C', '06'), ('12', '00'), ('13', '00'), ('14', '00')]
+    require(writes == dark * 2 + [('14', '20'), ('12', '40'), ('13', '40')],
             f'unexpected light writes: {writes}')
 
 
@@ -116,6 +116,7 @@ def run(name, flash):
         require(not failures, '; '.join(failures))
         log = con.text()
         require(log.count('S66 light PMIC ID=fc expected=fc') == 2, 'incomplete light identification')
+        require('S66 light read 07=09 12=40 13=40 14=20' in log, 'wrong light readback')
         for expected in ('imgcheck: a ok,', 'imgcheck: b ok,',
                          'board=s66 hwid=333 cpu=26 os=nuttx ram-boot (diagnostic, no flash writer)',
                          'chip 1a00 rev 05, flash cs0 0089:880d 32M cs2 none cs3 none',

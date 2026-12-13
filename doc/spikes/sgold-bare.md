@@ -202,5 +202,18 @@ The revised shell reports a backlight error and leaves the UI running.
 The S66 driver checks the [PMIC transfer handshake](../hw/pmic-stock-writes.md#s66-ram-light-read-and-stop-handshake)
 and logs the ID or failed phase. A disposable build forcing refusal of
 the PMIC ID reached Home, Menu, About, Menu and Home with no PMIC writes.
-That build was discarded. Actual PMIC identification and backlight
-operation on the owner's handset still require physical confirmation.
+That build was discarded.
+
+### Second NSH and UI sessions on the physical S66
+
+The owner’s 06f864a5 NSH run read FC twice, reported a 143,750 µs pattern
+transfer and light 1, then recorded Up and End. The UI read FC once and
+reached Home. The log ended at keys 0 despite physical key presses.
+The owner reports a dark display while normal stock illumination works.
+
+The next RAM diagnostics follow the [stock master and dual PWM order](../hw/pmic-stock-writes.md)
+and log 07, 12, 13 and 14 after enabling both channels. They leave the
+supply untouched. The emulator returns 09, 40, 40 and 20 respectively.
+The physical values are unknown. The UI input worker reports poll count,
+events and raw keypad ports for 30 seconds. A poll count of -1 means
+that the state lock was busy when sampled.

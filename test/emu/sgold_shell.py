@@ -157,6 +157,7 @@ def exercise(name, flash, payload, cycles, profile, all_keys, artifacts):
         require(f'sgold: display {panel} 132x176' in log, 'incorrect panel')
         if profile == 's66':
             require('S66 light PMIC ID=fc expected=fc' in log, 'missing light identification')
+            require('S66 light read 07=09 12=40 13=40 14=20' in log, 'wrong light readback')
             require('shell: backlight failed' not in log, 'S66 backlight failed')
         if payload:
             require('imgcheck: a ok' in log and 'imgcheck: b ok' in log, 'missing CRC checks')
@@ -213,6 +214,8 @@ def exercise(name, flash, payload, cycles, profile, all_keys, artifacts):
     trace = (path / 'trace.log').read_text(errors='replace')
     writes = re.findall(r'\[PMIC\] WRITE\[1\] ([0-9A-F]{2}: [0-9A-F]{2})', trace)
     expected = ['0C: 06', '12: 40', '14: 20']
+    if profile == 's66':
+        expected = ['0C: 06', '12: 00', '13: 00', '14: 00', '14: 20', '12: 40', '13: 40']
     if sirius:
         expected = ['0C: 06', '12: 00', '13: 00', '14: 00', '14: 38',
                     '12: 40' if profile == 'cx75' else '12: 20']

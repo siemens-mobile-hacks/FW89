@@ -125,8 +125,18 @@ register 00 reads FC (Dialog model 4 revision F) at guest 155 ms.
 Stock at 154 ms writes 0C=06 (LED2, LED3), 12=00, 13=00, 14=00.
 At 767 ms it writes 14=20 (master enable), at 1066 ms both PWM
 registers 12 and 13 receive 40 and at 1787 ms both receive 50.
-This grants only the listed light register/value pairs on the S66
-diagnostic. No supply, charging or shutdown writes.
+In the same trace, SUPPLY_ENABLE_2 (07) starts at 09 at 0.153922936 s.
+At 1.066223971 s it becomes 0D. The only changed bit is VBOOST_EN
+(bit 2 per BSP D1094XX.cfg). The two PWM writes at 1.066323650 and
+1.066421608 s follow it. I2C_RTB (F4800018) shows 0762, 0D,
+1262, 40, 1362, 40 in this order. Ghidra confirms the ARM register
+stores at A15472C0 for address and register and A0970760 for data.
+No separate GPIO transition accompanies the PWM writes. The panel
+reset on GPIO52 at 0.756458939 s precedes the master enable.
+The BSP pmic-d1094xx unit checks readback of PWM1. Log the observed
+supply and PWM levels after setup. An acknowledged I²C write alone
+does not establish illumination. No supply, charging or shutdown
+writes in this light diagnostic.
 
 The [additional R65 traces](sgold-r65-peripherals.md) verify this
 same restricted ID and display light sequence on S65, CX65, CX70,
