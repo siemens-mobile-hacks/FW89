@@ -181,9 +181,26 @@ emulator test, checks a and b covered the same 684 pages, GPTU0 measured
 26,000,500 Hz against STM and NOR remained identical. These checks cannot
 qualify SDRAM margins, rail voltages or the watchdog on a physical board.
 
-Settings changes only CGU_CON2 bits 1300 (hex). 104, 52 and 26 MHz use
+The three standard Settings rates use CGU_CON2 bits 1300 (hex). 104, 52 and 26 MHz use
 0100, 1100 and 1300 respectively. Readback precedes publication to the UI.
 A new statistics interval starts at each change. All other clock domains
 retain their boot settings. Choosing 26 MHz in Settings still runs the
 bus at its new rate. Use the earlier image to test the original cable
 boot clock and bus setup.
+
+## Cable fallback and experimental speed
+
+The S66 preflight logs a single snapshot. The board, chip, oscillator,
+SDRAM controller, geometry, refresh and protected CS0 are mandatory.
+When just the protected CS0 timings or EBU_CON differ, the firmware
+keeps the original bus setup at 26 MHz and repeats the image check at
+that rate. The DSP can use the independent 104 MHz PLL output after
+checking the BSP's oscillator configuration. The CPU and EBU do not
+switch in this path.
+
+On an accepted 104 MHz transition, the explicit 208 MHz warning can
+authorize one attempt. The CPU and AHB use phase 2. The EBU retains
+the PLL selector, FPI1 and FPI2 keep their existing sources, and no
+SDRAM mode or supply change accompanies the selection. Leaving this
+mode selects PLL for AHB before disabling phase 2. This mode exceeds
+the published rating. See [C75 evidence and limits](sgold-208-evidence.md).

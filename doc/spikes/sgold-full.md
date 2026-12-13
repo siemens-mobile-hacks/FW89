@@ -14,19 +14,33 @@ python3 test/emu/sgold_full.py --board s66 --ram --no-build --name s66-app-ram
 
 The cable payload is `build/sgold-132x176-ram/fw89-s66.bin`. In the hardware
 kit it is `s66/fw89-s66.bin`, started with `./s66.sh fw89` at 921600 baud.
-Files, Java, Terminal and Settings share RAM with phoneME. Files includes
-the image viewer and Documents. Music, Video and Browser are omitted to
-save memory in the absence of DSP output and networking. The release RAM
-target omits the DSP, audio and power service startup. The known backlight
-sequence remains gated by the S66 identity and PMIC checks. No SD paging,
-charging, radio or flash writer is enabled.
+Music, Files, Java and Settings share RAM with phoneME. Music replaces
+Terminal and indexes `/stock/Sounds`. The S66 DSP accepts a fixed 16 kHz
+mono stream. The 8 MiB build keeps MP3, WAV, AAC and AMR. It omits Vorbis
+and FLAC to leave room for Java. The compressed input cache holds eight
+8 KiB blocks and the PCM ring holds 8192 stereo frames before mixing to
+mono. The Java minimum heap and native reserve are unchanged. The high
+water mark of the LVGL pool is printed on shutdown.
 
-Settings → Processor selects 104, 52 or 26 MHz. See the
-[S66 clock notes](../hw/sgold-s66-clocks.md) for the cable transition.
+Files includes the image viewer and Documents. Browser, Video, powerd,
+SD paging, charging, radio and the flash writer are absent. The backlight
+sequence requires the S66 identity and PMIC checks. Temporary files and
+settings are lost on power-off. Matching stock partitions are mounted
+read-only.
 
-The writable roots are temporary. Matching stock partitions are mounted
-read-only. End returns Home. Disconnect the terminal, detach the cable
-and remove the battery to stop. RAM changes disappear at power loss.
+Settings → Processor selects 104, 52 or 26 MHz. The additional 208 MHz
+entry is an experimental overclock. It exceeds the PMB8875 rating and
+can crash or damage the phone. A warning requires explicit confirmation
+each time. The [cable transition](../hw/sgold-s66-clocks.md) uses
+104 MHz on supported layouts. If the original bus setup must remain in
+place the CPU stays at 26 MHz and higher rates are unavailable. The
+[208 MHz evidence](../hw/sgold-208-evidence.md) describes the limits
+of emulator and C75 results.
+
+A short End press returns Home. Hold End for a second to open Switch off.
+The right softkey cancels. Center requests power-off after stopping
+playback, restoring backlight controls and syncing the RAM filesystems.
+If shutdown fails, disconnect the cable and remove the battery.
 
 ## Flash layout for emulator copies only
 
