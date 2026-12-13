@@ -33,6 +33,7 @@ enum audio_output {
 enum audio_route_user {
 	AUDIO_ROUTE_PCM,  /* platform/dsp pcm.c, the PCM player */
 	AUDIO_ROUTE_MIDI, /* platform/dsp midi.c, the wavetable synth */
+	AUDIO_ROUTE_CALL, /* exclusive handset route, managed by audio_route_call() */
 	AUDIO_ROUTE_USERS,
 };
 
@@ -56,6 +57,9 @@ int audio_route_volume(enum audio_route_user user, unsigned int step);
 int audio_route_close(enum audio_route_user user);
 /* Runs the rest of a suspended request once its wait is over; cheap otherwise. */
 void audio_route_poll(void);
+
+/* Connected handset speech, serialized by audiod's output thread. */
+int audio_route_call(bool active);
 
 /* The PMIC gain code (low 6 bits of the gain register) the script gives a PCM user at a step on
  * an output, from a request run without side effects; HAL_PMIC_GAIN_MUTE when unknown. */

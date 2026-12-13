@@ -122,6 +122,9 @@ static void start_audiod(void) {
 	struct audiod_config cfg;
 	int err = audiod_platform_config(&cfg);
 
+#ifdef FW89_TELEPHONY
+	cfg.call_active = telephony_call_active;
+#endif
 	if (!err)
 		err = audiod_start(&cfg);
 	printf("fw89_main: audiod %d\n", err);

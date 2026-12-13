@@ -2989,3 +2989,13 @@ the portable protocol and network tests independently. Board and UI acceptance
 tests still use FW89's emulator tooling and reference images. Keeping upstream
 sources outside both repositories preserves the existing revision and checksum
 checks. The license and upstream inventory travel with the module.
+
+## D91. audiod owns connected handset audio
+
+Init supplies audiod with a call-state query when telephony is built. While connected,
+audiod stops playback, clears pending media and refuses new audio requests. Its output
+thread releases PCM or MIDI before opening the handset route and closes that route
+before playback can restart. Hold, release, radio off and shutdown release the route.
+The stock script chooses the handset path using the traced EL71 and S75 volume selectors
+([audio-scripts.md](hw/audio-scripts.md) facts 48, 49 and 60). No call profile has been
+validated for headsets, loudspeaker or S68. Hardware speech remains unverified.

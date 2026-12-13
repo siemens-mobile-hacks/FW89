@@ -173,7 +173,13 @@ static int start_locked(const struct dsp_pcm_config *config) {
 	hal_sem_init(&pcm.tail, 0);
 	pcm.running = true;
 	if ((ret = configure()) < 0) {
-		stop_sequence();
+		/* A direct PCM request during a handset call was refused before opening.
+		 * Do not send DCONF_PCMA stop into the call. Roll back a partial open. */
+		struct audio_route_info route;
+
+		audio_route_info(&route);
+		if (route.users & (1u << AUDIO_ROUTE_PCM))
+			stop_sequence();
 		pcm.running = false;
 		dsp_power_release();
 	}

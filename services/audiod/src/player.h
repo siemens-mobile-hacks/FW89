@@ -35,6 +35,7 @@ struct player_out_ops {
 	int (*midi_start)(void *ctx, unsigned int output, unsigned int step, const uint16_t *frame);
 	int (*midi_write)(void *ctx, const uint16_t *frame);
 	int (*midi_stop)(void *ctx);
+	void (*voice)(void *ctx, bool active); /* exclusive, connected handset call */
 };
 
 /* Called from the player's threads, without its lock held. */
@@ -82,6 +83,7 @@ int player_open_feed(struct player *p, struct audiod_feed *feed, uint32_t start_
 int player_play(struct player *p);
 int player_pause(struct player *p);
 int player_stop(struct player *p);
+void player_voice(struct player *p, bool active);
 /* Cancel the successor only if track is still the one being heard. */
 int player_cancel_next(struct player *p, uint32_t track);
 int player_seek(struct player *p, uint32_t ms);

@@ -155,6 +155,10 @@ def scenarios(seed):
     """The scenarios FW89 uses (every rate family, both outputs, mono and stereo, every step,
     MIDI, the switch-on melody's ADPCM) and random others, as on/e14/off sequences."""
     out = []
+    for volume in (8, 12):  # EL71 and S75 connected handset calls
+        for asp in (0, 2):
+            s = sel_vector(format=1, smvoice=0, volume=volume, asp=asp)
+            out.append([("on", s), ("off", s)])
     for fmt in (10, 4, 8):
         for wired in (0, 7, 8):
             for rate in range(9):

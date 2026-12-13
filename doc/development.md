@@ -928,6 +928,11 @@ python3 tools/fw89.py run --board el71 --debug --seconds 45   # registers on the
   sacch=<sent>/<received> bad=<n> ta=<n> fn=<n>`. `third_party/siegsm/test/emu/gsmnet_call.py` (the `gsmnet-call` row,
   alone: it starts the Osmocom network) makes such a call. `--debug` images answer `fw89 call dial
   N` on the serial console; the keys of a locked keypad do not.
+  Run `CHECK_BOARDS="el71 s75" CHECK_TESTS=gsmnet-pair scripts/check.sh emu` for both keypad
+  directions with two provisioned subscribers on the local network. With both debug builds ready,
+  `python3 third_party/siegsm/test/emu/gsmnet_pair.py --no-build --seconds 32 --trace-audio`
+  records DSP, PMIC and WAV during longer calls. Run alone. Serial lines
+  `audiod: handset call on 0` and `audiod: handset call off 0` report successful script requests.
   **Both (D64):** the app is the mobile app with the modem app's GPRS stack running in it:
   one boot, one layer 1, one cell selection, GSM service and GPRS data at the same time. The
   mobile app owns the cell (search, camping, the system information, the reselections) and the
@@ -982,8 +987,8 @@ python3 tools/fw89.py run --board el71 --debug --seconds 45   # registers on the
   joins it. Before, it was given to the layer, the layer was reset, and the search that followed
   was answered without one: the image received nothing more after its first location
   updating (it asks for two resets, then the search).
-  Not wired yet: the speech of a traffic channel, frequency hopping; the card's supply (PMIC) and presence
-  input are open facts for hardware.
+  Frequency hopping remains unsupported. The card's supply (PMIC), presence input and the
+  physical handset speech path need hardware verification. The emulator's microphone supplies silence.
 - **Host network:** `tools/telephony/hostnet/hostnet.py build|start|ms mobile|ms modem|vty|stop`
   runs Osmocom's network elements (osmocom-latest apt packages) on 127.0.89.1, with FW89's host
   build of layer23 on `virtphy` (`build/osmocom-host/`, `build/osmocom-net/`).

@@ -102,6 +102,7 @@ struct player {
 	uint64_t pos_frame;
 	uint32_t pos_ms;
 	bool running;
+	bool voice_wanted;
 	unsigned int run_rate, run_output;
 	unsigned int output, level;
 	struct audiod_volume vol;
@@ -687,9 +688,29 @@ static void midi_step(struct player *p) {
 
 static void *output_main(void *arg) {
 	struct player *p = arg;
+	bool voice = false;
 
 	pthread_mutex_lock(&p->mu);
 	while (!p->quit) {
+		/* The output thread alone owns DSP start/stop, including a call arriving while
+		 * a media operation has dropped the lock. Recheck after each transition. */
+		if (voice != p->voice_wanted) {
+			if (out_stop(p))
+				continue;
+			if (p->midi_on) {
+				midi_out_stop(p);
+				continue;
+			}
+			voice = p->voice_wanted;
+			pthread_mutex_unlock(&p->mu);
+			p->cfg.out->voice(p->cfg.out_ctx, voice);
+			pthread_mutex_lock(&p->mu);
+			continue;
+		}
+		if (voice) {
+			pthread_cond_wait(&p->out_cv, &p->mu);
+			continue;
+		}
 		if (p->midi_on && (!p->midi || p->state != AUDIOD_PLAYING || p->midi_restart ||
 		                          p->midi_output != p->output)) {
 			midi_out_stop(p);
@@ -836,6 +857,8 @@ static void *output_main(void *arg) {
 	out_stop(p);
 	midi_out_stop(p);
 	pthread_mutex_unlock(&p->mu);
+	if (voice)
+		p->cfg.out->voice(p->cfg.out_ctx, false);
 	return NULL;
 }
 
@@ -1362,6 +1385,17 @@ int player_pause(struct player *p) {
 	deliver(p);
 	pthread_mutex_unlock(&p->mu);
 	return 0;
+}
+
+void player_voice(struct player *p, bool active) {
+	pthread_mutex_lock(&p->mu);
+	if (active) {
+		p->beep_req = -1;
+		memset(&p->beep, 0, sizeof(p->beep));
+	}
+	p->voice_wanted = active && p->cfg.out->voice;
+	pthread_cond_signal(&p->out_cv);
+	pthread_mutex_unlock(&p->mu);
 }
 
 int player_stop(struct player *p) {

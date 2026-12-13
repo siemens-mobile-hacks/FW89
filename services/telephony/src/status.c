@@ -117,6 +117,12 @@ int telephony_call(struct telephony_call *out) {
 	return 0;
 }
 
+bool telephony_call_active(void) {
+	struct telephony_call call;
+
+	return !user_off && telephony_call(&call) == 0 && call.state == TELEPHONY_CALL_ACTIVE;
+}
+
 static void publish_call(const struct telephony_call *now) {
 	static const char *const names[] = {"none", "dialing", "alerting", "incoming", "active",
 	                                    "held", "ended"};

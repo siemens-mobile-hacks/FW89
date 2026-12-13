@@ -1024,11 +1024,33 @@ static struct audiod_status status(struct bus *b) {
 	return st;
 }
 
+static bool connected, routed;
+
+static bool active_call(void) {
+	return __atomic_load_n(&connected, __ATOMIC_SEQ_CST);
+}
+
+static bool voice_running(void) {
+	return __atomic_load_n(&routed, __ATOMIC_SEQ_CST);
+}
+
+static void voice_route(void *ctx, bool active) {
+	struct fakeout *fo = ctx;
+
+	CHECK(!fo->running && !fo->midi_running);
+	CHECK(voice_running() != active);
+	__atomic_store_n(&routed, active, __ATOMIC_SEQ_CST);
+}
+
 static void start_service(struct fakeout *fo, const char *dir) {
 	struct audiod_config cfg = {0};
 
 	cfg.settings_dir = dir;
-	cfg.out = &fakeout_ops;
+	static struct player_out_ops ops;
+	ops = fakeout_ops;
+	ops.voice = voice_route;
+	cfg.call_active = active_call;
+	cfg.out = &ops;
 	cfg.out_ctx = fo;
 	steps(cfg.step_db10[0]);
 	steps(cfg.step_db10[1]);
@@ -1195,8 +1217,23 @@ static void test_service(void) {
 	ui = bus_open(BUS_EP_UI, 0);
 	st = status(ui);
 	CHECK(st.volume == 3 && st.eq == AUDIOD_EQ_CUSTOM && st.output == AUDIOD_OUT_SPEAKER);
+	/* A connected call preempts PCM and keeps media out until release. */
+	CHECK_INT(audiod_client_open(ui, longpath, 1, 0, 0, 5000), 0);
+	WAIT_UNTIL(fo.running);
+	__atomic_store_n(&connected, true, __ATOMIC_SEQ_CST);
+	WAIT_UNTIL(voice_running());
+	CHECK(status(ui).state == AUDIOD_STOPPED);
+	CHECK_INT(call(ui, AUDIOD_REQ_PLAY, NULL, 0, NULL), -EBUSY);
+	CHECK_INT(audiod_client_open(ui, longpath, 1, 0, 0, 5000), -EBUSY);
+	__atomic_store_n(&connected, false, __ATOMIC_SEQ_CST);
+	CHECK_INT(audiod_client_open(ui, longpath, 1, 0, 0, 5000), 0);
+	WAIT_UNTIL(!voice_running() && fo.running);
+	__atomic_store_n(&connected, true, __ATOMIC_SEQ_CST);
+	WAIT_UNTIL(voice_running());
 	bus_close(ui);
 	audiod_stop();
+	CHECK(!voice_running());
+	__atomic_store_n(&connected, false, __ATOMIC_SEQ_CST);
 	fakeout_free(&fo);
 
 	static const struct settings_key keys[] = {

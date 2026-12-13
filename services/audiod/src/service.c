@@ -64,6 +64,7 @@ struct service {
 	volatile bool quit;
 	struct pending_path pending[2];
 	bool pause_on_unplug;
+	bool in_call;
 	int acc_last, acc_now; /* the last reading, and the output it settled on */
 	uint32_t acc_changes;
 	uint32_t last_state_ms, last_save_ms, last_poll_ms;
@@ -134,6 +135,18 @@ static int handle(struct service *s, const struct bus_msg *req, size_t size,
 	int err = 0;
 
 	*with_status = false;
+	if (s->in_call) {
+		switch (req->h.type) {
+			case AUDIOD_REQ_PATH:
+			case AUDIOD_REQ_OPEN:
+			case AUDIOD_REQ_PLAY:
+			case AUDIOD_REQ_BEEP:
+			case AUDIOD_REQ_TONE:
+			case AUDIOD_REQ_MIDI:
+			case AUDIOD_REQ_FEED:
+				return -EBUSY;
+		}
+	}
 	switch (req->h.type) {
 		case AUDIOD_REQ_PATH: {
 			size_t header = offsetof(struct audiod_msg, u.part.data);
@@ -329,6 +342,16 @@ out:
 		int n = bus_recv(s->bus, &msg, 100);
 		uint32_t t = now_ms();
 
+		bool connected = s->cfg.call_active && s->cfg.call_active();
+		if (connected != s->in_call) {
+			s->in_call = connected;
+			if (connected) {
+				save_position(s, false);
+				player_stop(s->pl);
+				memset(s->pending, 0, sizeof(s->pending));
+			}
+			player_voice(s->pl, connected);
+		}
 		if (n >= 0 && (msg.h.kind == BUS_K_REQUEST || msg.h.kind == BUS_K_CALL ||
 		                      msg.h.kind == BUS_K_SEND)) {
 			struct audiod_status st;

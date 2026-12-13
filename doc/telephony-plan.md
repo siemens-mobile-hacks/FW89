@@ -137,7 +137,7 @@ not measured.
 G2 comes before calls because the built-in cell already supports GPRS without Docker and GPRS is
 in the request; G3 and G4 need the Osmocom network. The order of G2–G4 is decision 3.
 
-### Where the phases stand: G4's traffic channel (2026-12-10)
+### Where the phases stand: G4's traffic channel (2026-12-13)
 
 Layer 1 runs a TCH/F (`third_party/siegsm/platform/gsm-l1/l1_tch.c`, [hw/gsm-l1.md](hw/gsm-l1.md) fact 23,
 [hw/gsm-l1-dsp.md](hw/gsm-l1-dsp.md) facts 34-37): the Osmocom network assigns it, the image answers
@@ -151,8 +151,8 @@ the assignment on the FACCH, carries the SACCH both ways and takes the release b
 | Timing advance other than 0, transmit power changes | the window moves by the TA (the HAL's rule of eight ticks a bit), the level steps 2 dB every 13 frames from the next reporting period; not seen: the emulator's cell gives TA 0 and a fixed level 5 (emu-gaps/2026-12-11-no-power-control-orders.md) |
 | A channel asked for again (channel mode modify: the command once more) and a reassignment to another timeslot (back to timeslot 0, then the new channel) | written, not exercised: the network's calls end before |
 | Ciphering on the traffic channel, EFR and AMR channels | not done (the stock's wrapper sends CIPH off; other CHT values are untraced) |
-| Speech | none. The DSP runs the channel as full-rate speech (CHT 1, as the stock's), so it decodes the downlink and encodes an uplink nobody feeds; `L1CTL_TCH_MODE_REQ` is confirmed as asked and `TRAFFIC_REQ` is refused. The stock starts its voiceband 2.26 s after the channel (fact 37): the call's audio needs those commands on pipes 1 and 2, the PMIC's microphone and earpiece paths (audiod gives calls priority) and the speech frames moved between the DSP's buffers and the codec; nothing of it can be checked while the microphone model is silent, so it is left for when a call can be listened to |
-| A call that lasts | the network side: on this host Osmocom's MSC (1.16.0, its built-in MNCC) logs "rx MNCC_SETUP_REQ for unknown subscriber number" for its own subscriber 1001 and releases at once, so no two-emulator call exists to test alerting, connect and answer with; S8.1 had stock phones call each other on the same package versions, which is not explained |
+| Speech | audiod reserves the DSP output on an active call. EL71 and S75 run the stock handset Call profile on pipes 1 and 2, using the script's PMIC path ([audio-scripts.md](hw/audio-scripts.md) facts 48, 49 and 60). The DSP runs full-rate speech on pipe 0. Raw ARM traffic injection remains unsupported. The [emulator microphone](emu-gaps/2026-12-06-microphone-input-silent.md) supplies silence. The physical microphone and earpiece still need testing. |
+| Sustained calls | `third_party/siegsm/test/emu/gsmnet_pair.py` provisions both virtual subscribers and checks both directions. Both phones reach active, exchange SACCH, and return home after End with cause 16. The SDCCH scheduler now leaves pending SACCH reports to TCH/F. The receiving phone handles MNCC_SETUP_COMPL_IND. |
 
 ### Spike results
 
