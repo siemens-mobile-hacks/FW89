@@ -314,7 +314,8 @@ emu_prepare() {
 declare -A NEEDED_BY=(
 	[bare]='bare-hello' [nsh]='nuttx-nsh' [release]='fw89-release'
 	[debug]='! bare-hello nuttx-nsh fw89-release haltest haltest-fail haltest-card gsm-sync gsm-l1'
-	[ram-bare]='ramboot' [ram-debug]='ramboot ramboot-mmc imgcheck paging restart' [bsp-boot]='ramboot ramboot-mmc imgcheck paging'
+	[ram-bare]='ramboot' [ram-debug]='ramboot ramboot-mmc ramboot-stock imgcheck paging restart'
+	[bsp-boot]='ramboot ramboot-mmc ramboot-stock imgcheck paging'
 	[mksieffs]='*' [host-tools]='audiod player flac-dsp idle'
 	[card-image]='haltest-card'
 )
