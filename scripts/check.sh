@@ -278,10 +278,15 @@ emu_tests() {
 	# network's ports are fixed: alone, after the others.
 	emu_test --alone gsmnet-call 'el71' '^(PASS|FAIL|SKIP|el71: |gsmnet: |skipped)' \
 		third_party/siegsm/test/emu/gsmnet_call.py --no-build
+	# Native web fork and local relay, enabled with FW89_GSM_RELAY (doc/development.md).
+	emu_test --alone gsm-relay 'el71' '^(PASS|FAIL|SKIP|el71|s75|skipped)' \
+		test/emu/gsm_relay_test.py --no-build
 	# Both roles on both devices, once. EL71 is the label of the paired run.
 	if [[ " $EMU_BOARDS " == *" s75 "* ]]; then
 		emu_test --alone gsmnet-pair 'el71' '^(PASS|FAIL|SKIP|el71|s75|gsmnet: |skipped)' \
 			third_party/siegsm/test/emu/gsmnet_pair.py --no-build
+		emu_test --alone gsmnet-release 'el71' '^(PASS|FAIL|SKIP|el71|s75|gsmnet: |skipped)' \
+			third_party/siegsm/test/emu/gsmnet_release.py --no-build
 		emu_test --alone gsmnet-sms 'el71' '^(PASS|FAIL|SKIP|el71|s75|gsmnet: |skipped)' \
 			third_party/siegsm/test/emu/gsmnet_sms.py --no-build
 	fi

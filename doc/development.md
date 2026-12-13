@@ -940,6 +940,30 @@ python3 tools/fw89.py run --board el71 --debug --seconds 45   # registers on the
   `python3 third_party/siegsm/test/emu/gsmnet_pair.py --no-build --seconds 32 --trace-audio`
   records DSP, PMIC and WAV during longer calls. Run alone. Serial lines
   `audiod: handset call on 0` and `audiod: handset call off 0` report successful script requests.
+  The `gsmnet-release` row rejects and cancels during ringing, then answers and hangs up
+  with Centre. It uses the same two-cell setup as `gsmnet-pair`.
+
+  The web fork's **300 echo service** needs a local relay. The bare cell rejects voice calls.
+  To use an unmodified native web QEMU with the usual launcher, set these paths for your
+  checkout. Run from the FW89 root with the EL71 debug image built and FFmpeg installed.
+
+  ```sh
+  mkdir -p tmp/relay-emu/qemu/bin
+  cp /workspace/pmb887x-emu/build-fresh/pmb887x-emu tmp/relay-emu/
+  ln -sfn /workspace/pmb887x-emu/bsp/lib/data/board tmp/relay-emu/boards
+  ln -sfn /workspace/pmb887x-emu-web/build/update-ref/qemu-system-arm tmp/relay-emu/qemu/bin/
+  export PMB887X_EMU="$PWD/tmp/relay-emu/pmb887x-emu"
+  export FW89_GSM_RELAY=/workspace/gsmrelay/smsrelay/relay.py
+  python3 test/emu/gsm_relay_test.py --no-build
+  ```
+
+  This is the `gsm-relay` row. It starts a private relay allowing only localhost, uses
+  a disposable flash copy, dials 300 from Home, verifies the greeting and microphone echo
+  at distinct frequencies, hangs up and checks registration and a second call. The trace
+  must contain one SETUP per attempt. The relay sends RELEASE without a cause, so the test
+  checks the handset's DISCONNECT cause at the relay. Logs and active-call screenshots go
+  under `build/run/<name>-el71-relay/`. Without `FW89_GSM_RELAY` the row skips.
+
   **Both (D64):** the app is the mobile app with the modem app's GPRS stack running in it:
   one boot, one layer 1, one cell selection, GSM service and GPRS data at the same time. The
   mobile app owns the cell (search, camping, the system information, the reselections) and the
