@@ -263,7 +263,6 @@ def sums(kit):
                 f.write_text(''.join(f'{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.name}\n'
                                      for p in paths))
             continue
-            continue
         paths = [line.split('  ', 1)[1] for line in f.read_text().splitlines() if '  ' in line]
         prev = f.parent / 'fw89-previous.img'
         if f.parent.parent.name == 'sdcard' and prev.exists():
