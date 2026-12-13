@@ -1,0 +1,52 @@
+# S66 battery display
+
+The S66 Cingular stock image was imported as ARM little endian at A0000000 in
+Ghidra 12.1.3. The addresses below refer to that image only. The check used
+disposable emulator copies, SIM absent, no charger. For the other voltages a
+temporary board extending siemens-s66 changed only the M_1 divider input
+(330 kΩ / 220 kΩ). No charging, battery protection or restart policy follows
+from these display measurements.
+
+## Conversion
+
+* A105AEF8–A105AF48 clears DISR in the PMB8875 ADC clock control at F4C00000,
+  sets 0114 (RMC 1, SPEN and SBWE) and sets K 4 / L 13 at +40. The bandgap
+  switch (+14 bit 1, A0AEF7B0–B8) comes before ADCON (+18 bit 29) and a
+  150 µs wait. A105AF4C–54 clears ADCON on shutdown.
+* A105B010–38 selects the multiplexer and buffer. A0AB983C–5C waits 40 µs,
+  starts a conversion (A105AED4–E4) and waits for BUSY (+1C bit 30) to
+  clear. A105AF84 reads DATA0 (+20). In the ADC trace the first single
+  battery conversion at 0.65013 s uses M_1, buffer 7, normal polarity,
+  control A0300002 including START, result 0D37. The inverted temperature
+  readings on a different input do not form a battery pair.
+* Read-only EELITE A0FE0000, size 20000 hex, block 67, version 0, length
+  20. The stock RAM calibration at A84B421C matches this block. A11E7900–
+  A11E7958 requires a loaded calibration and distinct endpoint codes. The
+  first four little-endian halfwords are lower code, upper mV, upper code
+  and span in mV. Divide the signed product of the code difference from
+  the upper code and the voltage span by the code span, truncating toward
+  zero, then add the upper voltage. Per-device values stay in EEPROM.
+* A109FF18 builds 29 voltage thresholds at A8471ABC from the reference at
+  A0C1CE98. The uncharged startup profile observed on all five runs has
+  upper endpoint 4150 mV, lower endpoint 3550 mV and 6 mV per normalized
+  step. A10A0A78–AC selects the last entry whose threshold is strictly
+  above the measurement, default 100. Equality steps up. A10A0150–16C
+  also limits changes over time. FW89 only estimates the current idle
+  level, without the stock load, charging or history adjustments.
+
+Stock snapshots after 4.1 guest seconds, checking the raw and calibrated
+halfwords at A8471CBC and A8471D5C and level at A8471A8C, gave these results.
+
+| Divider input mV | ADC code | Calibrated mV | Percent |
+| ---: | ---: | ---: | ---: |
+| 3600 | 3346 | 3495 | 0 |
+| 3700 | 3383 | 3604 | 5 |
+| 3900 | 3455 | 3814 | 55 |
+| 4000 | 3489 | 3913 | 75 |
+| 4200 | 3563 | 4129 | 100 |
+
+The model supplies 3700 mV by default. Its ideal divider and ADC give a
+different result after the phone's own calibration. Display the calibrated
+reading, without compensating for that difference. Real cell accuracy,
+load response, charge detection and low-battery decisions remain untested.
+See [PMIC stock writes](pmic-stock-writes.md) for user-requested power off.
