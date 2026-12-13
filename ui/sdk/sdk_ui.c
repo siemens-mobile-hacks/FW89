@@ -577,7 +577,14 @@ static bool playback_in(const struct bus_msg *m) {
 		case AUDIOD_EVT_ERROR:
 			ev.u.playback = play_now;
 			ev.u.playback.error = a->u.error.error;
-			if (a->u.error.where != AUDIOD_AT_OUTPUT)
+#if FW89_DEBUG
+			printf("audio: error %ld source=%u where=%u track=%lu\n", (long)a->u.error.error,
+			        (unsigned)a->u.error.source, (unsigned)a->u.error.where,
+			        (unsigned long)a->u.error.track);
+#endif
+			/* A failed preload can still be retried at the end of the current song.
+			   Video feeds and in-memory MIDI report errors to their own callers. */
+			if (a->u.error.source == AUDIOD_ERROR_FILE)
 				ui_toast_show(ui_tr("ui.cant_play"), FW89_ICON_WARNING);
 			break;
 		default:
