@@ -136,3 +136,31 @@ resulting debounced levels, a simultaneous Q/W chord, all 60 physical
 contacts including End, and the shared RU Shift contact. This is an
 input-event diagnostic. Text applications and language selection are
 outside the diagnostic shell. See [SK65 hardware facts](../hw/sgold-sk65.md).
+
+## Multi-profile emulator qualification
+
+With all the fullflash variables above, the following builds one pair,
+checks package integrity and tests all ten unblocked profiles on both
+paths. Allow time for the 100-cycle navigation and key holds.
+
+```sh
+CHECK_BOARDS=s66 CHECK_TESTS='sgold-package sgold-r65 sgold-sirius sgold-sk65' \
+    CHECK_JOBS=3 scripts/check.sh lint build emu
+```
+
+The package test checks each exact payload against the shared binaries
+and compares bytes outside the permitted overlay to the stock reference.
+It requires rejection of altered descriptors, capacities, model names,
+corrupted firmware, a correctly hashed oversize firmware image and wrong
+SK65 layout metadata. On SK65 the cable check also rejects a PMB8876
+header with a recomputed SHA-256. Use the shared bare checks separately
+for runtime CRC rejection and S66/S75/S68 startup. The three existing
+SGOLD2 release smoke tests are independent.
+
+```sh
+CHECK_BOARDS='s66 s75 s68' CHECK_TESTS=sgold-bare CHECK_JOBS=3 scripts/check.sh build emu
+CHECK_BOARDS='el71 s75 s68' CHECK_TESTS=fw89-release CHECK_JOBS=3 scripts/check.sh build emu
+```
+
+These are emulator diagnostics and smoke tests. Production image parity,
+physical installation and full release performance are separate work.
