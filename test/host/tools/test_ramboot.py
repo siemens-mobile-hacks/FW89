@@ -13,6 +13,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 import zlib
 from pathlib import Path
 
@@ -584,6 +585,34 @@ def held_off(t=1.0, gpio_0_15=0x02080000):
     for reg, value in SETUP:
         lines += w2182_write(t, reg, value)
     return lines + w2182_read(t, 0x41C, gpio_0_15) + w2182_read(t, 0x420, 0x00060000)
+
+
+class PoweroffTrace(unittest.TestCase):
+    POWER = '[ 123.45] [PMIC] WRITE[1] 0E: 14 (PMIC_POWER)\n'
+
+    def test_delayed_split_write(self):
+        with tempfile.TemporaryDirectory() as td:
+            path = Path(td) / 'trace.log'
+            path.write_text(self.POWER.replace('0E:', '14:'))
+            chunks = iter([self.POWER[:20], self.POWER[20:]])
+
+            def append(_delay):
+                with path.open('a') as out:
+                    out.write(next(chunks))
+
+            with path.open() as trace, patch.object(ramboot_test.time, 'sleep', append):
+                self.assertTrue(ramboot_test.wait_poweroff(trace))
+                self.assertEqual(next(chunks, None), None)
+
+    def test_stale_or_wrong_value(self):
+        with tempfile.TemporaryDirectory() as td:
+            path = Path(td) / 'trace.log'
+            path.write_text(self.POWER)
+            with path.open() as trace:
+                trace.seek(0, 2)
+                with path.open('a') as out:
+                    out.write(self.POWER.replace('0E: 14', '0E: 04'))
+                self.assertFalse(ramboot_test.wait_poweroff(trace, 0))
 
 
 class AmdFlashTrace(unittest.TestCase):
