@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: MIT */
-/* One recoverable file per text. Keep only the slot ids and one in-flight send in RAM.
+/* Keep legacy FW89 files readable alongside the stock SMS.dat mailbox.
  * All access is serialized, including callbacks from layer23. Never retry a submission
  * on restart: the network may have accepted it before we saved the result. */
 #include <errno.h>
@@ -16,13 +16,12 @@
 #include <siegsm/sms.h>
 #include <telephony/sms.h>
 
+#include "sms_book.h"
 #include "sms_internal.h"
 #include "status.h"
 
-#ifndef SMS_DIR
-#define SMS_DIR "/data/sms"
-#endif
-#define SLOTS 64u
+#define LEGACY 64u
+#define SLOTS (LEGACY + SMS_DAT_SLOTS)
 
 struct record {
 	uint32_t version;
@@ -89,9 +88,9 @@ static int save(unsigned slot, const struct telephony_sms *msg) {
 static int init(void) {
 	if (ready)
 		return 0;
-	if (mkdir(SMS_DIR, 0700) < 0 && errno != EEXIST)
-		return -errno;
-	for (unsigned slot = 0; slot < SLOTS; slot++) {
+	memset(ids, 0, sizeof(ids));
+	newest = 0;
+	for (unsigned slot = 0; slot < LEGACY; slot++) {
 		char path[sizeof(SMS_DIR) + 16];
 		path_for(path, slot);
 		int rc = safefile_recover(path, valid, NULL);
@@ -114,6 +113,11 @@ static int init(void) {
 				return rc;
 		}
 	}
+	if (newest > UINT32_MAX - SMS_DAT_SLOTS)
+		return -EOVERFLOW;
+	int rc = sms_book_init(ids + LEGACY, &newest);
+	if (rc < 0)
+		return rc;
 	ready = true;
 	return 0;
 }
@@ -124,13 +128,12 @@ static int insert(struct telephony_sms *msg) {
 		return rc;
 	if (newest == UINT32_MAX)
 		return -EOVERFLOW;
-	for (unsigned slot = 0; slot < SLOTS; slot++) {
-		if (!ids[slot]) {
-			msg->id = ++newest;
-			return save(slot, msg);
-		}
-	}
-	return -ENOSPC;
+	msg->id = ++newest;
+	rc = sms_book_insert(msg);
+	if (rc < 0)
+		return rc;
+	ids[LEGACY + rc] = changed[LEGACY + rc] = msg->id;
+	return 0;
 }
 
 static int change(uint32_t id, bool remove, bool report, int result) {
@@ -140,6 +143,17 @@ static int change(uint32_t id, bool remove, bool report, int result) {
 	for (unsigned slot = 0; slot < SLOTS; slot++) {
 		if (!id || ids[slot] != id)
 			continue;
+		if (slot >= LEGACY) {
+			if (remove && sending == id)
+				return -EBUSY;
+			rc = sms_book_change(slot - LEGACY, remove, report, result);
+			if (!rc) {
+				if (remove)
+					ids[slot] = 0;
+				changed[slot] = id;
+			}
+			return rc;
+		}
 		char path[sizeof(SMS_DIR) + 16];
 		path_for(path, slot);
 		if (remove) {
@@ -256,20 +270,31 @@ int telephony_sms_get(unsigned index, struct telephony_sms *out) {
 	int rc = init();
 	if (rc == 0) {
 		rc = -ENOENT;
-		uint32_t before = 0;
-		for (unsigned i = 0; i <= index; i++) {
-			unsigned selected = SLOTS;
-			uint32_t best = 0;
-			for (unsigned j = 0; j < SLOTS; j++) {
-				if (ids[j] > best && (!before || ids[j] < before)) {
-					selected = j;
-					best = ids[j];
-				}
+		/* Rank by id once, including holes after deletes. */
+		uint8_t ordered[SLOTS];
+		unsigned n = 0;
+		for (unsigned j = 0; j < SLOTS; j++) {
+			if (!ids[j])
+				continue;
+			unsigned k = n++;
+			while (k && ids[ordered[k - 1]] < ids[j]) {
+				ordered[k] = ordered[k - 1];
+				k--;
 			}
-			if (selected == SLOTS)
-				break;
-			before = best;
-			if (i == index) {
+			ordered[k] = j;
+		}
+		if (index < n) {
+			unsigned selected = ordered[index];
+			if (selected >= LEGACY) {
+				rc = sms_book_get(selected - LEGACY, out);
+				if (!rc) {
+					out->id = ids[selected];
+					if (out->id == sending) {
+						out->state = TELEPHONY_SMS_SENDING;
+						out->error = 0;
+					}
+				}
+			} else {
 				char path[sizeof(SMS_DIR) + 16];
 				path_for(path, selected);
 				rc = load(path, out);

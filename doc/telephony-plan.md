@@ -145,15 +145,15 @@ alphabet septets including extension escapes, or 70 UCS-2 characters for
 Cyrillic and other BMP text. The network acknowledges submission with
 RP-ACK. That is the meaning of Sent. It does not prove recipient delivery.
 
-FW89 stores up to 64 messages in `/data/sms`. Each message has an id and
-its own checksummed safefile. The incoming callback saves a message before
-acknowledging it. A full store returns RP memory capacity exceeded. An
-interrupted pending send becomes failed at next startup without resubmitting.
-The telephony status thread publishes the changed id. See
-`services/telephony/include/telephony/sms.h` for the UTF-8 API. Existing
-radio, registration and transmit checks still apply. EF-SMS storage on
-the SIM, multipart messages, binary data, alphanumeric senders and delivery
-reports are outside this implementation.
+FW89 reads and updates the [stock 100-slot SMS.dat mailbox](sms-dat.md).
+It also reads up to 64 legacy messages in `/data/sms`. The incoming
+callback saves a message before acknowledging it. A full store returns
+RP memory capacity exceeded. An interrupted pending send becomes failed
+at next startup without resubmitting. The telephony status thread publishes
+the changed id. See `services/telephony/include/telephony/sms.h` for the
+UTF-8 API. Existing radio, registration and transmit checks still apply.
+The network path does not implement SIM EF-SMS, multipart transfer,
+binary payloads, alphanumeric senders or delivery reports.
 
 The isolated debug test `third_party/siegsm/test/emu/gsmnet_sms.py --no-build`
 uses the two-cell setup of the voice pair. The debug console supports

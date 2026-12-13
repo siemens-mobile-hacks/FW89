@@ -4,6 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
+#include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -11,6 +12,7 @@
 #include <siegsm/sms.h>
 #include <telephony/sms.h>
 #include "sms_internal.h"
+#include "sms_book.h"
 #include "status.h"
 
 static l23_sms_receive_fn receive;
@@ -42,6 +44,23 @@ int osmo_l23_sms_send(uint32_t id, const char *number, const struct siegsm_sms_d
 	return 0;
 }
 
+/* Create a v1 file as left by a cut between unlink and rename. */
+static void legacy(void) {
+	struct v1 {
+		uint32_t version;
+		struct telephony_sms msg;
+		uint32_t checksum;
+	} rec = {.version = 1, .msg = {.id = 17, .unread = true, .number = "1000", .text = "old"}};
+	const unsigned char *bytes = (const unsigned char *)&rec;
+	uint32_t sum = 2166136261u;
+	for (size_t i = 0; i < offsetof(struct v1, checksum); i++)
+		sum = (sum ^ bytes[i]) * 16777619u;
+	rec.checksum = sum;
+	assert(!mkdir(SMS_DIR, 0700));
+	FILE *f = fopen(SMS_DIR "/00.msg.tmp", "wb");
+	assert(f && fwrite(&rec, sizeof(rec), 1, f) == 1 && !fclose(f));
+}
+
 static void first(void) {
 	telephony_sms_start();
 	uint32_t id;
@@ -65,12 +84,13 @@ static void first(void) {
 	assert(telephony_sms_send("+1001", "test", &id) == 0);
 	telephony_sms_publish((struct bus *)&id);
 	assert(notifications == 4);
-	assert(rename("sms-test/00.msg", "sms-test/00.msg.tmp") == 0);
+	assert(rename(SMS_DAT_PATH, SMS_DAT_PATH ".tmp") == 0);
 }
 
 int main(void) {
 	char path[] = "store-XXXXXX";
 	assert(mkdtemp(path) && chdir(path) == 0);
+	legacy();
 	pid_t child = fork();
 	assert(child >= 0);
 	if (!child) {
@@ -84,7 +104,9 @@ int main(void) {
 	assert(telephony_sms_get(1, &m) == 0 && m.state == TELEPHONY_SMS_FAILED && m.error == 22);
 	assert(telephony_sms_get(2, &m) == 0 && !m.unread && !strcmp(m.text, "Привет") && m.time == 1234);
 	assert(telephony_sms_get(3, &m) == 0 && m.state == TELEPHONY_SMS_SENT);
-	for (unsigned i = 0; i < 4; i++) {
+	assert(telephony_sms_get(4, &m) == 0 && m.id == 17 && m.unread && !strcmp(m.text, "old"));
+	assert(!telephony_sms_read(m.id));
+	for (unsigned i = 0; i < 5; i++) {
 		assert(telephony_sms_get(0, &m) == 0);
 		assert(telephony_sms_delete(m.id) == 0);
 		assert(telephony_sms_delete(m.id) == -ENOENT);
@@ -93,18 +115,19 @@ int main(void) {
 	telephony_sms_start();
 	struct siegsm_sms_data payload;
 	assert(siegsm_sms_encode("full", &payload) == 0);
-	for (unsigned i = 0; i < 64; i++)
+	for (unsigned i = 0; i < SMS_DAT_SLOTS; i++)
 		assert(receive("1000", i + 1, 0, payload.udl, payload.data, sizeof(payload.data)) == 0);
-	assert(receive("1000", 65, 0, payload.udl, payload.data, sizeof(payload.data)) == -ENOSPC);
-	assert(telephony_sms_get(0, &m) == 0 && m.time == 64);
-	assert(telephony_sms_get(63, &m) == 0 && m.time == 1);
+	assert(receive("1000", 101, 0, payload.udl, payload.data, sizeof(payload.data)) == -ENOSPC);
+	assert(telephony_sms_get(0, &m) == 0 && m.time == 100);
+	assert(telephony_sms_get(99, &m) == 0 && m.time == 1);
 	assert(telephony_sms_delete(m.id) == 0);
-	assert(receive("1000", 66, 0, payload.udl, payload.data, sizeof(payload.data)) == 0);
-	assert(telephony_sms_get(0, &m) == 0 && m.time == 66);
-	for (unsigned i = 0; i < 64; i++) {
+	assert(receive("1000", 102, 0, payload.udl, payload.data, sizeof(payload.data)) == 0);
+	assert(telephony_sms_get(0, &m) == 0 && m.time == 102);
+	for (unsigned i = 0; i < SMS_DAT_SLOTS; i++) {
 		assert(telephony_sms_get(0, &m) == 0);
 		assert(telephony_sms_delete(m.id) == 0);
 	}
+	assert(!unlink(SMS_DAT_PATH) && !rmdir(SMS_FOLDER) && !rmdir(SMS_SYSTEM));
 	assert(!rmdir("sms-test") && !chdir("..") && !rmdir(path));
 	return 0;
 }
