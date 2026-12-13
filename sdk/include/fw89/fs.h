@@ -20,6 +20,14 @@
 #include <stdbool.h>
 #include <stddef.h>
 
+/* The S66 application image exposes the stock user volume read-only. /data is
+ * volatile tmpfs on this target, and statvfs cannot predict its free heap. */
+#ifdef FW89_SGOLD_FULL
+#define FW89_DIR_STOCK     "/stock"
+#define FW89_DATA_VOLATILE 1
+#else
+#define FW89_DATA_VOLATILE 0
+#endif
 #define FW89_DIR_DATA      "/data"
 #define FW89_DIR_CARD      "/card"
 #define FW89_DIR_APPS      "/data/apps"

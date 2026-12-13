@@ -19,6 +19,7 @@ enum files_drive {
 	DRIVE_NONE = -1,
 	DRIVE_PHONE,
 	DRIVE_CARD,
+	DRIVE_STOCK,
 };
 
 struct files_entry {

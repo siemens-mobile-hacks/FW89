@@ -5,6 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+#include <sys/stat.h>
 #include <sys/statvfs.h>
 
 #include "files.h"
@@ -33,18 +34,36 @@ int files_drive_of(const char *path) {
 		return DRIVE_PHONE;
 	if (fw89_path_within(path, FW89_DIR_CARD))
 		return DRIVE_CARD;
+#ifdef FW89_DIR_STOCK
+	if (fw89_path_within(path, FW89_DIR_STOCK))
+		return DRIVE_STOCK;
+#endif
 	return DRIVE_NONE;
 }
 
 const char *files_drive_root(int drive) {
+#ifdef FW89_DIR_STOCK
+	if (drive == DRIVE_STOCK)
+		return FW89_DIR_STOCK;
+#endif
 	return drive == DRIVE_CARD ? FW89_DIR_CARD : FW89_DIR_DATA;
 }
 
 const char *files_drive_name(int drive) {
+	if (FW89_DATA_VOLATILE && drive == DRIVE_PHONE)
+		return fw89_tr("files.ram");
 	return fw89_tr(drive == DRIVE_CARD ? "files.card" : "files.phone");
 }
 
 bool files_drive_ready(int drive) {
+	if (drive == DRIVE_STOCK) {
+#ifdef FW89_DIR_STOCK
+		struct stat st;
+		return stat(FW89_DIR_STOCK, &st) == 0 && S_ISDIR(st.st_mode);
+#else
+		return false;
+#endif
+	}
 	if (drive != DRIVE_CARD)
 		return true;
 	struct fw89_status st;
@@ -75,6 +94,8 @@ size_t files_name_max(int drive) {
 }
 
 bool files_space(int drive, uint64_t *avail, uint64_t *total, uint64_t *bsize) {
+	if (FW89_DATA_VOLATILE && drive == DRIVE_PHONE)
+		return false;
 	struct statvfs v;
 	if (!files_drive_ready(drive) || statvfs(files_drive_root(drive), &v) != 0 || !v.f_blocks)
 		return false;
@@ -119,7 +140,7 @@ const char *files_error_text(char *buf, size_t len, int err, int drive) {
 		case -ENOSPC:
 			return fw89_tr(drive == DRIVE_CARD ? "files.err_card_full" : "files.err_phone_full");
 		case -EROFS:
-			return fw89_tr("files.err_readonly");
+			return fw89_tr(drive == DRIVE_STOCK ? "files.read_only" : "files.err_readonly");
 		case -ENAMETOOLONG:
 			return fw89_tr("files.err_long");
 		case -EEXIST:

@@ -347,7 +347,8 @@ static void pick_build(fw89_screen *s) {
 	struct files_pick *p = pick_of(s);
 	char path[FOP_PATH_MAX];
 	files_front(s);
-	if (p->at[0] && !files_drive_ready(files_drive_of(p->at)))
+	int drive = files_drive_of(p->at);
+	if (p->at[0] && (drive == DRIVE_STOCK || !files_drive_ready(drive)))
 		p->at[0] = '\0';
 	fw89_title(s, fw89_tr(p->kind == FOP_COPY ? "files.copy_to" : "files.move_to"));
 	if (!p->at[0]) {
@@ -683,11 +684,17 @@ enum {
 };
 
 /* The sheet's options for e: Open as text and as hex only for files. */
-static unsigned option_list(const struct files_entry *e, uint8_t ops[OPT_COUNT]) {
+static unsigned option_list(
+        const struct files_folder *d, const struct files_entry *e, uint8_t ops[OPT_COUNT]) {
 	unsigned n = 0;
-	for (unsigned i = 0; i < OPT_COUNT; i++)
+	bool readonly = files_drive_of(d->path) == DRIVE_STOCK;
+	for (unsigned i = 0; i < OPT_COUNT; i++) {
+		if (readonly && (i == OPT_MOVE || i == OPT_DELETE || i == OPT_RENAME ||
+		                        i == OPT_ZIP || i == OPT_NEW))
+			continue;
 		if (!e->dir || (i != OPT_TEXT && i != OPT_HEX))
 			ops[n++] = (uint8_t)i;
+	}
 	return n;
 }
 
@@ -703,7 +710,7 @@ static void option_chosen(fw89_screen *s, int index) {
 	}
 	entry_path(path, sizeof(path), d, e->name);
 	uint8_t ops[OPT_COUNT];
-	if ((unsigned)index >= option_list(e, ops))
+	if ((unsigned)index >= option_list(d, e, ops))
 		return;
 	switch (ops[index]) {
 		case OPT_OPEN:
@@ -750,12 +757,14 @@ void files_options(fw89_screen *s) {
 	struct files_entry *e = focused(s);
 	const char *items[OPT_COUNT];
 	if (!d->n || !e) {
+		if (files_drive_of(d->path) == DRIVE_STOCK)
+			return;
 		items[0] = fw89_tr("files.new_folder");
 		fw89_sheet(s, fw89_tr("ui.options"), items, 1, 0, option_chosen);
 		return;
 	}
 	uint8_t ops[OPT_COUNT];
-	unsigned n = option_list(e, ops);
+	unsigned n = option_list(d, e, ops);
 	const char *open = !e->dir && files_is_audio(e->name) ? "files.play" : "files.open";
 	for (unsigned i = 0; i < n; i++)
 		items[i] = fw89_tr(ops[i] == OPT_OPEN ? open : keys[ops[i]]);

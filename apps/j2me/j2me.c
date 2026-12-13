@@ -14,6 +14,7 @@
 #include <strings.h>
 
 #include <errno.h>
+#include <fw89/fs.h>
 
 #include <fw89/fw89.h>
 
@@ -120,7 +121,12 @@ static void describe(struct jar *j, const char *jad) {
 
 /* The stock firmware's folders for Java, under /data (the phone's FFS): a suite is a jar
    there, or in a folder of its own there ("Games/Chess/Chess.jar" and its .jad). */
-static const char *const stock_dirs[] = {"/data/Applications", "/data/Games"};
+static const char *const stock_dirs[] = {
+        FW89_DIR_DATA "/Applications", FW89_DIR_DATA "/Games",
+#ifdef FW89_DIR_STOCK
+        FW89_DIR_STOCK "/Java/jam/Applications", FW89_DIR_STOCK "/Java/jam/Games",
+#endif
+};
 
 /* Adds the jar dir/file (a ".jar" name) to the list; path stays empty for FW89_JAVA_DIR's. */
 static void add_jar(struct state *st, const char *dir, const char *file, bool stock) {

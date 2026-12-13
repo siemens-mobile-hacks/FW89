@@ -239,10 +239,14 @@ static void free_dirs(fw89_screen *s) {
 static int by_name(const void *a, const void *b) {
 	return fw89_collate(*(char *const *)a, *(char *const *)b);
 }
+static const char *destination_name(bool card) {
+	return fw89_tr(card ? "files.card" : FW89_DATA_VOLATILE ? "files.ram" : "files.phone");
+}
+
 static void pick_row(fw89_screen *s, unsigned i, struct fw89_row *r) {
 	struct documents *d = fw89_screen_ctx(s);
 	if (!*d->at) {
-		r->label = fw89_tr(i ? "files.card" : "files.phone");
+		r->label = destination_name(i != 0);
 		r->icon = i ? FW89_ICON_SIM_CARD : FW89_ICON_DEVICE_MOBILE;
 	} else if (!i) {
 		r->label = fw89_tr("files.up");
@@ -293,7 +297,7 @@ static void pick_build(fw89_screen *s) {
 	if (d->ndirs > 1)
 		qsort(d->dirs, d->ndirs, sizeof(*d->dirs), by_name);
 	bool card = fw89_path_within(d->at, FW89_DIR_CARD);
-	snprintf(path, sizeof(path), "%s%s", fw89_tr(card ? "files.card" : "files.phone"),
+	snprintf(path, sizeof(path), "%s%s", destination_name(card),
 	        d->at + strlen(card ? FW89_DIR_CARD : FW89_DIR_DATA));
 	fw89_list(s, d->ndirs + 1, FW89_ROW_SINGLE, pick_row, 0);
 	fw89_list_path(s, path);
@@ -348,6 +352,9 @@ static void ask(fw89_screen *s, int index) {
 	d->index = index;
 	strcpy(d->at, d->path);
 	*strrchr(d->at, '/') = 0;
+	/* Read-only source volumes must never be offered as extraction targets. */
+	if (!fw89_path_within(d->at, FW89_DIR_DATA) && !fw89_path_within(d->at, FW89_DIR_CARD))
+		*d->at = 0;
 	fw89_screen_push(fw89_screen_app(s), &picker, d);
 }
 static void activate(fw89_screen *s, unsigned i) {

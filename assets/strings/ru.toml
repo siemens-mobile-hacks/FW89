@@ -165,6 +165,9 @@ cover_folder = "Картинка в папке"
 none = "Нет"
 
 [files]
+ram = "ОЗУ"
+temporary = "Временно"
+read_only = "Только чтение"
 name = "Файлы"
 status = "Память телефона"
 phone = "Телефон"

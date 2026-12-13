@@ -167,6 +167,9 @@ cover_folder = "Image in the folder"
 none = "None"
 
 [files]
+ram = "RAM"
+temporary = "Temporary"
+read_only = "Read-only"
 name = "Files"
 status = "Phone memory"
 phone = "Phone"
