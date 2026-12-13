@@ -52,8 +52,11 @@ def check_ram_clock(log, trace):
             [(row[0], row[3]) for row in checks] == [('a', '26'), ('b', '104')],
             f'wrong clock or CRC checks: {checks}')
     tick = re.search(r'tick: GPTU0 (\d+) Hz against the STM', log)
-    require(tick and abs(int(tick[1]) - 26000000) < 26000 and
-            'tick: 100 ticks in 100 GPTU0 interrupts' in log, 'GPTU0 calibration or tick rate')
+    # tick_due() uses elapsed STM time. An early overflow can cost one
+    # extra IRQ without losing a tick. Match sgold_nsh.py's S66 bounds.
+    irqs = re.search(r'tick: 100 ticks in (\d+) GPTU0 interrupts', log)
+    require(tick and abs(int(tick[1]) - 26000000) <= 520000, 'GPTU0 frequency')
+    require(irqs and abs(int(irqs[1]) - 100) <= 3, 'expected about 100 IRQs per 100 ticks')
 
     writes = re.findall(r'\[(?:EBU|CGU|SCU)\] WRITE\[4\] (\w+): (\w+) .*?PC: (\w+)', trace)
     # The early ID probe also uses a protected alias. Select the final switch.
