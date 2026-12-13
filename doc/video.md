@@ -46,22 +46,15 @@ stereo or mono to more channels, then the file's default track.
   from them. An MP4 written without interleaving (its sound after all of its picture) is read
   in two places at once, and before each switch read a whole buffer again (11.9 MB in 5 s
   for the owner's 3GP, which sat at 0:00).
-- **The sound is the clock:** the engine asks audiod for the position every 200 ms and smooths
-  it between replies. A picture is shown when its time comes; one more than 40 ms late is
-  dropped. Without sound (none, or a codec not played) the system clock runs instead.
-- **When decoding can't keep up**, frames are dropped and the sound plays on whole. The later
-  the picture, the more the decoder skips: the frames nothing refers to past 40 ms, the loop
-  filter as well past 150 ms, and everything but key frames past a second when key frames come
-  at least every 2 s; it skips less again after 12 frames on time. 300 ms behind, the decoder
-  jumps to the newest key frame in the read-ahead that is due, dropping what comes before it.
-  A frame up to 120 ms late is still shown; a later one is dropped without its colour
-  conversion, except that one at most 250 ms late is shown after 500 ms without a picture, and
-  with key frames rarer than every 2 s (H.264 from cameras and YouTube: one in 5-10 s) the next
-  one however late after 100 ms without one (250 ms before round 3): nothing can catch up before the next key frame,
-  and a moving picture behind the sound beats a still one. Before, a decoder a little too slow showed one
-  picture in 500 ms, and a long-GOP H.264 video whose decoder fell behind showed nothing for
-  seconds. A video far too heavy becomes a slide show: in the emulator a 480 x 360 H.264 clip
-  at 30 frames/s shows a picture every second or so, its sound whole and in time.
+- **The sound is the clock.** The engine asks audiod for the position every 200 ms and smooths
+  it between replies. Without playable sound the system clock runs instead.
+- **When decoding can't keep up**, the player drops pictures and keeps feeding sound. See
+  [H.264 pacing](#h264-pacing) below. Other codecs skip non-reference pictures past 40 ms
+  late, the loop filter past 150 ms, and everything but key frames past a second when keys come
+  at least every 2 s. At 300 ms behind, the decoder jumps to the newest due key frame in the
+  read-ahead. After 12 on-time frames it relaxes one step. The player shows pictures up to
+  120 ms late. After 500 ms without a picture it allows 250 ms of lag, and for sparse keys
+  it still shows a picture after 100 ms at any lag.
 - **The CPU:** while a video plays the engine holds `CPU_CLIENT_VIDEO` at 208 MHz (D70): the
   idle thread waits at the running clock, so a frame's decode starts without a switch up. It
   never lifts the clock above the user's cap (Settings, Processor).
@@ -110,6 +103,40 @@ stereo or mono to more channels, then the file's default track.
   *Video too large*. Pictures over 2048 x 2048 are refused outright.
 - **Seeking** goes to the key frame at or before the time; the sound restarts as a new feed
   from there.
+
+### H.264 pacing
+
+On the RAM-booted EL71 the owner saw several seconds of slow motion followed by a jump
+at about 3 displayed frames/s. With long or unknown intervals between key frames, the old
+player showed a decoded picture every 100 ms even if it was seconds behind the audio.
+From 2026-12-13, H.264 uses these rules (D77).
+
+1. Past 20 ms late, ask FFmpeg to skip pictures that no later picture needs. A B-frame can
+   itself be a reference, so dropping every B-frame or every nth packet is unsafe. Past 120 ms,
+   skip the loop filter too. Show a picture between 120 and 250 ms late only if the last one
+   was at least 100 ms ago. Discard older pictures before scaling.
+2. While skipping, look for the newest key frame due within the estimated decode time.
+   The engine smooths packet decode times with a quarter of each new measurement and allows
+   for the decoder's reorder depth. When already skipping the loop filter, it budgets another
+   decode to avoid missing a key by starting the current packet. The lead is capped at 500 ms.
+   The engine waits for presentation time before displaying an early picture.
+3. If a picture more than 300 ms late is followed by an even later one, stop decoding the
+   current prediction chain. Discard packets at playback speed, keep the sound fed and advance
+   the playhead. A jump flushes the decoder's old reordered output and resumes reference
+   decoding at the chosen key. No second jump is allowed before its first output.
+
+**Limit.** If decoding just the references takes longer than playback, the last timely
+picture can remain visible until the next key frame. For clips with keys 5–10 s apart this
+can be a long hold. More frequent key frames give the player more safe restart points.
+
+**Host measurements.** One run of `vidtool play --delay` on six-second 320 × 240 clips at
+25 frames/s with AAC. The delay is an artificial cost per decoded picture. The gaps are
+between successive shown frames. These runs test scheduling, not EL71 decoder throughput.
+
+| Key interval | B-frames | Added delay | Shown before → after | Longest gap before → after |
+|---|---|---|---|---|
+| 400 ms | none | 280 ms | 4 → 16 | 1972 → 409 ms |
+| 1 s | up to 3 | 130 ms | 1 → 28 | only the first picture → 600 ms |
 
 ## Memory
 
@@ -483,7 +510,7 @@ and MJPEG, which decode at a reduced size):
 | 176 x 144 phone video (3GP: MPEG-4, H.263; AMR or AAC) | every frame |
 | 320 x 240 MPEG-4 / Xvid / DivX, H.263, 25 frames/s | smooth (busy scenes with B-frames: about 20) |
 | 320 x 240 H.264 Baseline or Main, calm (films, concerts) | 12-20 frames/s, the sound whole |
-| 320 x 240 H.264 High, busy or 30 frames/s with 10 s between key frames (camera, YouTube re-encodes) | 7-9 frames a second (3-4 before round 3), behind the sound until the next key frame; the sound whole |
+| 320 x 240 H.264 High, busy or 30 frames/s with 10 s between key frames (camera, YouTube re-encodes) | Round 3 measured 7–9 frames/s behind the sound. [H.264 pacing](#h264-pacing) now holds the last timely picture if the decoder cannot catch up. |
 | 320 x 240 HEVC | about 3 frames a second at 60 frames/s, a little better at 25; the sound whole; on a 6 MB RAM boot only as the first video |
 | 640 x 480 MPEG-4 at 30 frames/s, 4 Mbit/s (camera MOV) | 2 frames a second, the sound whole |
 | 480 x 360 and up, H.264 or VP8 | a slide show, the sound whole |
@@ -541,7 +568,9 @@ windows (128 KB) and the views; "Memory" above.
   and 5.1, FLAC, Vorbis, 5.1 AAC and AC-3); a 5.1 track before a stereo one with a second
   video stream and a cover (the stereo one plays, the first video shows); MP2 playing silent
   on the system clock; 10-bit HEVC refused; a 10 s GOP under a slowed decoder still showing a
-  picture at least every 1.1 s.
+  picture at least every 1.1 s when skipping non-references is sufficient. The QVGA pacing
+  tests check audio-relative presentation times, zero underruns and restart with and without
+  reordered frames at key intervals of 400 ms, 1 s and 3 s.
 - **Host memory** (`ctest video.memory`, test/host/video/test_memory.py): the SPS reader
   against ffmpeg's `trace_headers` on x264's streams (avcC and Annex B), hand-made SPSs
   (scaling lists, emulation prevention, a cut VUI, values FFmpeg refuses, which fall back to
