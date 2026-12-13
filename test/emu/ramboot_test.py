@@ -5,7 +5,8 @@ doc/ramboot.md).
 
 For one board, each payload on a fresh copy of the user's fullflash that the emulator opens
 read-write (emu.py start --rw --serial --wait-serial: it waits in the boot ROM's UART mode and
-writes every flash change back to the copy), loaded by the bsp's boot.sh over the bridge's pty:
+writes every flash change back to the copy), loaded over the bridge's pty by the BSP boot.sh
+or, for full images, the executable specified by FW89_RAM_LOADER:
   - bare (tools/fw89.py build --config bare --ram) at 115200 baud: the banner with
     "ram-boot (flash read-only)", "SDRAM OK", heartbeats HB 1-3 at the same rate, and after
     HB 20 the line saying PM_WADOG is no longer served (the emulator doesn't switch off);
@@ -480,7 +481,10 @@ def boot(name, payload, speed, until, timeout, failures):
     then: it doesn't forward the keyboard, and the console goes on through emu.py serial)."""
     log = ROOT / 'build/run' / name / 'boot-sh.log'
     with open(log, 'wb') as out:
-        proc = subprocess.Popen([BOOT_SH, '-d', ROOT / 'build/run' / name / 'serial.pty',
+        loader = BOOT_SH
+        if payload.name != 'fw89-bare.bin':
+            loader = os.environ.get('FW89_RAM_LOADER', BOOT_SH)
+        proc = subprocess.Popen([loader, '-d', ROOT / 'build/run' / name / 'serial.pty',
                                  '--speed', str(speed), payload], cwd=ROOT, stdout=out,
                                 stderr=subprocess.STDOUT)
         deadline = time.monotonic() + timeout
@@ -491,7 +495,7 @@ def boot(name, payload, speed, until, timeout, failures):
                     break
                 time.sleep(0.2)
             else:
-                failures.append(f'boot.sh: no {until!r} within {timeout} s'
+                failures.append(f'{Path(loader).name}: no {until!r} within {timeout} s'
                                 f'{"" if proc.poll() is None else f" (exit {proc.returncode})"}')
         finally:
             proc.terminate()

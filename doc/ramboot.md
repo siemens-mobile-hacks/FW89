@@ -1,7 +1,7 @@
 # RAM boot
 
-FW89 runs on a phone without being flashed: the bsp's `boot.sh` loads it over the serial cable
-through the boot ROM and the bsp's preloader into SDRAM and starts it there (D38, task T7.5).
+FW89 runs on a phone without being flashed: the boot ROM and BSP preloader start
+the [kit serial upload](#hardware-kit-serial-upload) or the original `boot.sh` path (D38, T7.5).
 The image programs and erases the phone's own file system volumes (FFS_0, FFS_1 and FFS_2, which
 it mounts read-write as `/data`, `/cache` and `/config`) and nothing else of the flash ("Writing
 the FFS" below, D38 amended 2026-12-11). Taking the battery out returns the phone to its stock
@@ -421,6 +421,44 @@ writes).
 volume starts at step 2 (S75 0xA3, EL71 0x98): the DSP manager's default step and audiod's
 default level (1 of 20, which maps to step 2). Its top step is the stock's maximum (0x87 and
 0x82).
+
+## Hardware kit serial upload
+
+Run `./el71.sh fw89`, `./s75.sh fw89` or `./s68.sh fw89` in the hardware kit as before.
+The full image (including `./s68.sh fw89-cs2`) uses ram89. The port, speed, progress and
+interactive console stay on the same cable. For the original 4 KiB transfer use, for example,
+`RAM89=0 ./el71.sh fw89`. Bare and probe commands still use the original path.
+
+The BSP preloader sets up SDRAM and negotiates the speed as before. It loads a small second
+stage (`hal/ramboot`) at 0x00082000 in internal SRAM. This stage links the BSP's
+`loaders/flasher89/src/frame.c`, LZ4 decoder and XXH32. It has no flash driver. Stock
+flasher89 targets CFI flash and cannot start a RAM image. Never feed FW89 to its write command.
+
+The host (`tools/ramboot/ram89.mjs`) checks the image header, length and SHA-256 before
+opening the port. The receiver sends an empty OK with sequence zero when ready. Both ends
+use [flasher89 frames](../third_party/bsp/loaders/flasher89/src/frame.c) with two new commands.
+All fields below are little-endian 32-bit words except the data bytes.
+
+- `0x30` carries offset, decoded length, XXH32 of the decoded bytes and the block itself.
+  Blocks start at multiples of 64 KiB, in order, at 0xB0000000 plus the offset within the
+  16 MiB SDRAM. A shorter wire block means LZ4. The receiver verifies the decoded bytes in
+  SDRAM and replies with OK and the request sequence. The host retries a damaged or missing
+  reply up to four times. Repeating the last block is safe.
+- `0x31` carries the total length and a chained XXH32. Starting with seed zero, each decoded
+  block's hash seeds the next one. The receiver checks the FW89 RAM flag and length, reads
+  back the whole image, and only on a match acknowledges and starts it at 0xB0000000.
+  Rejections give an empty NAK with sequence zero. The host never retries the jump.
+  FW89's two image checks still run.
+
+Debug images from f9b8b38, counting the main transfer only, with no retries. The ram89 byte
+counts include the final command and reply. The extra stage is about 5 KB. The old path also
+runs a bitwise CRC twice over the image at 26 MHz. Cable timings still need a hardware run.
+
+| Board | Original requests | ram89 requests | Original bytes | ram89 bytes |
+|---|---:|---:|---:|---:|
+| EL71 | 1921 | 121 | 5,968,243 | 5,427,340 |
+| S75 | 1767 | 111 | 5,644,702 | 5,136,385 |
+| S68 | 1765 | 111 | 5,636,640 | 5,132,926 |
 
 ## Loading with boot.sh (S75 first, FT232R cable)
 

@@ -995,6 +995,11 @@ repeat it 1:1."* FW89 handles every PMIC identification as the stock does, on ev
   of the S75's and S68's, the same for every type); VLPREG and the PMIC's SLI, which FW89 doesn't
   use (facts 31, 34).
 
+*Amended 2026-12-12, hardware kit serial speed.* Keep the BSP preloader for SDRAM setup
+and load a second stage in SRAM for full RAM builds. Reuse flasher89 framing with RAM-only
+commands, 64 KiB blocks and XXH32 readback. No flasher89 flash commands are linked. The
+stock preloader remains available with `RAM89=0`. See [ramboot.md](ramboot.md#hardware-kit-serial-upload).
+
 ## D39. Audio service (T5.2)
 
 *Coordinator, 2026-12-06, from T5.2's report and `doc/audiod.md`; extends D29:*

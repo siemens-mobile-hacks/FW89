@@ -2,8 +2,10 @@
 # SPDX-License-Identifier: MIT
 """Rebuild the owner's hardware kit in one go (doc/development.md, "The hardware kit").
 
-  tools/kit.py [--kit DIR] [--board B ...] [--quick] [--allow-dirty]
+  tools/kit.py [--kit DIR] [--board B ...] [--quick] [--loader-only] [--allow-dirty]
 
+The serial loader is installed in ram89/. --loader-only updates it and the launchers without
+rebuilding images or running acceptance tests. RAM89=0 selects the original loader at boot.
 For each board it builds, from the current tree (debug builds):
   - the RAM-boot payload: <b>/fw89-<b>-debug.bin (S68: also fw89-s68-cs2.bin);
   - the memory-card image: sdcard/<b>/fw89.img (EL71, S75), the same payload; the image it
@@ -151,6 +153,73 @@ def run_tests(all_tests, logs, env):
     return result
 
 
+def build_loader(kit, out, logs, env):
+    """Stage the same host and receiver the board scripts will run."""
+    bsp = ROOT / 'third_party/bsp'
+    if not (kit / 'bsp/host/src/boot.ts').is_file():
+        raise KitError(f'{kit}: missing hardware kit BSP')
+    stage = out / 'ram89'
+    stage.mkdir(exist_ok=True)
+    link = out / 'bsp'
+    if link.is_symlink():
+        link.unlink()
+    link.symlink_to(kit / 'bsp', target_is_directory=True)
+    steps = []
+    if not (bsp / 'third_party/printf/CMakeLists.txt').exists():
+        steps.append(['git', '-C', bsp, 'submodule', 'update', '--init', 'third_party/printf'])
+    if not (kit / 'bsp/host/node_modules/@sie-js/serial').exists():
+        steps.append(['pnpm', '--dir', kit / 'bsp', 'install', '--frozen-lockfile'])
+    steps.extend([['cmake', '-S', 'hal/ramboot', '-B', stage],
+                  ['cmake', '--build', stage, '--parallel']])
+    for i, cmd in enumerate(steps):
+        log = logs / f'ram89-{i}.log'
+        if run(cmd, log, env):
+            raise KitError(f'ram89 build failed, see {log}')
+    shutil.copy(ROOT / 'tools/ramboot/ram89.mjs', stage)
+    return stage / 'ram89.mjs'
+
+
+def install_loader(kit, loader, boards):
+    """Only switch the current full FW89 payloads, keeping the kit's port and speed options."""
+    scripts = {}
+    for board in boards:
+        path = kit / f'{board}.sh'
+        lines = path.read_text().splitlines(keepends=True)
+        for command in (['fw89', 'fw89-cs2'] if board == 's68' else ['fw89']):
+            prefix = f'{command}) check && exec '
+            matches = [i for i, line in enumerate(lines) if line.lstrip().startswith(prefix)]
+            if len(matches) != 1:
+                raise KitError(f'{path}: cannot identify {command} command')
+            index = matches[0]
+            line = lines[index].replace('exec "$boot" ', 'exec "$ramboot" ')
+            if 'exec "$ramboot" ' not in line:
+                raise KitError(f'{path}: unexpected {command} command')
+            lines[index] = line
+        text = ''.join(lines)
+        anchor = 'boot="$here/bsp/boot.sh"\n'
+        selector = ('ramboot="$boot"\n'
+                    'if [[ ${RAM89:-1} == 1 && ( $1 == fw89 || $1 == fw89-cs2 ) ]]; then\n'
+                    '    (cd "$here" && sha256sum -c --quiet ram89/SHA256SUMS) || exit 1\n'
+                    '    ramboot="$here/ram89/ram89.mjs"\n'
+                    'fi\n')
+        if anchor + selector not in text:
+            if text.count(anchor) != 1 or 'ramboot=' in text:
+                raise KitError(f'{path}: unexpected boot script layout')
+            text = text.replace(anchor, anchor + selector)
+        scripts[path] = text
+    dest = kit / 'ram89'
+    dest.mkdir(exist_ok=True)
+    shutil.copy(loader, dest)
+    shutil.copyfile(loader.with_suffix('.bin'), dest / 'ram89.bin')
+    shutil.copyfile(ROOT / 'LICENSE', dest / 'LICENSE')
+    paths = ('ram89/ram89.bin', 'ram89/ram89.mjs')
+    (dest / 'SHA256SUMS').write_text(''.join(
+        f'{hashlib.sha256((kit / path).read_bytes()).hexdigest()}  {path}\n' for path in paths))
+    for path, text in scripts.items():
+        if path.read_text() != text:
+            path.write_text(text)
+
+
 def install(kit, files):
     for dest, src in files.items():
         d = kit / dest
@@ -181,6 +250,8 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     ap.add_argument('--kit', type=Path, default=ROOT.parent / 'FW89-hw')
     ap.add_argument('--board', action='append', choices=BOARDS)
+    ap.add_argument('--loader-only', action='store_true',
+                    help='update only the serial RAM loader and board launchers')
     ap.add_argument('--quick', action='store_true', help='no emulator tests: install what builds')
     ap.add_argument('--allow-dirty', action='store_true',
                     help='build a tree with uncommitted changes (BUILD.txt says so)')
@@ -193,15 +264,21 @@ def main():
     if rev.endswith('-dirty') and not a.allow_dirty:
         raise KitError('the tree has uncommitted changes: commit them, or pass --allow-dirty')
     env = load_env(kit)
-    for b in boards:
-        base(env, b)
-        base(env, b, emu=True)
     out = ROOT / 'build/kit'
     logs = out / 'logs'
     shutil.rmtree(logs, ignore_errors=True)
     logs.mkdir(parents=True)
     say(f'FW89 {rev}, boards {" ".join(boards)}, kit {kit}')
 
+    loader = build_loader(kit, out, logs, env)
+    if a.loader_only:
+        install_loader(kit, loader, boards)
+        say('installed ram89 only, images unchanged')
+        return 0
+    env['FW89_RAM_LOADER'] = str(loader)
+    for b in boards:
+        base(env, b)
+        base(env, b, emu=True)
     files = {}
     for b in boards:
         (out / b).mkdir(exist_ok=True)
@@ -214,6 +291,8 @@ def main():
         passed = {b: all(ok for n, ok in result.items() if n.startswith(b + '-')) for b in boards}
 
     installed = [b for b in boards if passed[b] is not False]
+    if installed:
+        install_loader(kit, loader, installed)
     for b in installed:
         install(kit, files[b])
     sums(kit)

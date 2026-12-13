@@ -1304,7 +1304,11 @@ folder (default `../FW89-hw`):
 It then runs the RAM-boot test on every board and the card-boot test on the EL71 and S75, all in
 parallel, retrying a failure once alone, and installs only the boards that passed. It also
 recomputes the kit's `SHA256SUMS` and writes `BUILD.txt`.
-- **Options:** `--board B` limits the run; `--quick` skips the tests.
+- **Options** include `--board B` to limit the run and `--quick` to skip the tests.
+- **Serial loader.** The kit tests full RAM images through the staged ram89 uploader using
+  `FW89_RAM_LOADER`. To update only the uploader and board launchers in an existing kit, run
+  `python3 tools/kit.py --kit ../FW89-hw --loader-only`. This skips image builds and testing.
+  See [RAM boot](ramboot.md#hardware-kit-serial-upload) for the original loader option.
 - **Fullflashes:** the stock fullflashes come from `FW89_FULLFLASH_<B>` (the tests' base, the
   owner's firmware) and `FW89_EMU_FULLFLASH_<B>` (the emulator image's base), set in the
   environment or in the kit's `kit.env`.
