@@ -48,3 +48,82 @@ routing on GPIO55. A100A210 selects input 0300 during identification
 before each A0B30E38 command word. It stays low through the pixel burst
 and returns high at 1.362579 s. The first diagnostic with GPIO26 held high
 only saw CD transitions and a black panel.
+
+## S66 pixel DMA
+
+On 2026-12-13 two stock runs used the Cingular input above (SHA-256 prefix
+`c965c3c0dee4e2fe`), no SIM, `--trace-time --trace-io DMAC,DIF,GPIO
+--trace-log LCD0`. The longer run covered 35 s of phone time. Ghidra
+(ARM little-endian v5T, ROM based at A0000000) confirmed the register
+offsets and ordering at A0B3200C, A0B328D8..A0B328E8,
+A1131594..A11315B4, A1131704..A113170C and A15EF22C..A15EF244.
+The register names and bit fields below use BSP `lib/gen/pmb8875_regs.h`.
+All times are guest times. Physical throughput remains unmeasured.
+
+### First full frame
+
+1. A1130954 enables the controller at F3000030 with 1 during startup.
+   Channel 0 is separately active with peripheral F1300050. Channel 1
+   carries the display traffic. The BSP assigns it VIC interrupt 37.
+2. After the panel commands, A100A308 drives GPIO25 (RS), GPIO26
+   (DISPLAY_CS1) and GPIO58 low in that order at 1.333507..1.333509 s.
+   GPIO58's electrical role is unknown. At A0B3200C stock writes 0101
+   to DIF_TXFCON (F1B00034).
+3. Five consecutive 32-bit channel writes set up the transfer.
+
+| Guest PC | Register | First value |
+|---|---|---|
+| A1131594 | F3000120 source | A8458C4C |
+| A113159C | F3000124 destination | F1B00020 (DIF_TB) |
+| A11315A4 | F3000128 next descriptor | 00088220 |
+| A11315AC | F300012C control | 14281FF0 |
+| A11315B4 | F3000130 configuration | 0000C900 |
+
+4. A0B328E0 writes 1 to DIF_DMAE (F1B0005C), then A0B328E4 writes
+   1 to DIF_ISR (F1B00058) to set the transmit request. A1131704 reads
+   the channel configuration and A113170C writes 0000C901 at 1.333519346 s.
+   Destination peripheral 4 uses memory-to-peripheral flow with DMA
+   controlling the transfer. Both error and terminal-count interrupts
+   are unmasked. The trace shows halfword writes at DIF_TB.
+5. A15EF22C reads DMAC_TC_CLEAR at F3000008 and A15EF244 writes 2 at
+   1.362111212 s. A100A308 then drives GPIO26 and GPIO58 high within
+   1.3 µs. No CPU read of DIF_CON appears between that acknowledgement
+   and deselection. The next observed DIF_CON read at A0B311D8 is part
+   of clock shutdown. Verify physical FIFO drain before relying on this
+   timing. The per-word BSY polling at A0B30E3C applies to commands.
+
+### Chaining and transfer size
+
+A later full frame starts at A844C6B4. An emulator monitor read
+(`xp /12xw 0x88220`) after that transfer showed the following layout.
+These are stock addresses, private to that run.
+
+| Entry | Source | Destination | Next | Control |
+|---|---|---|---|---|
+| Channel registers | A844C6B4 | F1B00020 | 00088220 | 14281FF0 |
+| 00088220 | A8450674 | F1B00020 | 00088230 | 14281FF0 |
+| 00088230 | A8454634 | F1B00020 | 00088240 | 94281D80 |
+| 00088240 | 0 | 0 | 00088250 | 0 |
+
+The control uses an incrementing 32-bit source in bursts of four, a fixed
+16-bit destination in singles, AHB1 on each side and protection value 1.
+Only the last payload descriptor requests a terminal-count interrupt.
+The low 12 bits count source words. 4080 + 4080 + 3456 words give 46,464
+bytes, exactly 132 × 176 RGB565 pixels. The last payload points to a
+zero-count entry. The snapshot does not establish whether the controller
+fetched it.
+
+Across 30 full frames the gap from enabling channel 1 to clearing its
+terminal count was 28.592–28.595 ms. A short update at 34.116755019 s
+used control 942813DE with next descriptor zero and finished in 2.436 ms.
+Its 990 words fit 15 rows of 132 pixels. The preceding cursor commands
+were 0600 and 0702. There is no evidence here for odd pixel counts,
+unaligned source addresses or a programmable source stride.
+
+For a future FW89 experiment, start with a contiguous, word-aligned full
+frame, account for cache coherency of both pixels and descriptors, and
+keep the buffer stable until completion. Preserve the command path and
+the existing per-word path for noncontiguous or odd-sized updates.
+Bound the wait and handle errors. Compare a known pattern with CPU output
+and measure CPU occupancy separately from elapsed time. The serial wire
+time still applies to DMA. These observations cover S66 only.
