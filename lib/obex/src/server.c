@@ -49,7 +49,6 @@ struct req {
 	size_t target_len;
 	const uint8_t *params;
 	size_t params_len;
-	const uint8_t *body;
 	size_t body_len;
 	int has_body; /* BODY or END-OF-BODY */
 	uint32_t length;
@@ -84,9 +83,7 @@ static int parse_headers(const uint8_t *p, size_t n, size_t off, struct req *r) 
 			break;
 		case OBEX_HDR_BODY:
 		case OBEX_HDR_END_BODY:
-			/* One body per packet is what every client sends; a second one replaces the first. */
-			r->body = h.data;
-			r->body_len = h.len;
+			r->body_len += h.len;
 			r->has_body = 1;
 			break;
 		default:
@@ -223,6 +220,8 @@ static void end_xfer(struct obex_server *s) {
 	s->listing = NULL;
 	s->listing_len = s->listing_off = 0;
 	s->remaining = 0;
+	s->put_bytes = 0;
+	s->put_has_length = 0;
 	s->xfer = OBEX_XFER_NONE;
 }
 
@@ -746,10 +745,34 @@ static int write_all(int fd, const uint8_t *p, size_t n) {
 	return 0;
 }
 
-static size_t put_body(struct obex_server *s, const struct req *r, int final, uint8_t *rsp, size_t cap) {
-	int err = r->has_body ? write_all(s->fd, r->body, r->body_len) : 0;
+static size_t put_body(struct obex_server *s, const struct req *r, const uint8_t *req, size_t n,
+                       const char *path, uint8_t *rsp, size_t cap) {
+	int final = req[0] & OBEX_FINAL, err = 0;
+	struct obex_hdr h;
+	size_t off = 3;
 
-	if (final || err) {
+	if (r->has_length && !s->put_has_length) {
+		s->put_length = r->length;
+		s->put_has_length = 1;
+	}
+	s->put_bytes += r->body_len;
+	int bad_size = s->put_has_length &&
+	               ((r->has_length && r->length != s->put_length) || s->put_bytes > s->put_length ||
+	                (final && s->put_bytes != s->put_length));
+	if (path) {
+		if (bad_size)
+			return simple(rsp, cap, OBEX_RSP_BAD_REQUEST);
+		if ((s->fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0666)) < 0)
+			return fail_write(s, "PUT", path, errno, rsp, cap);
+		snprintf(s->path, sizeof(s->path), "%s", path);
+		s->xfer = OBEX_XFER_PUT;
+	}
+	/* parse_headers already validated the whole packet. Stream all its body fragments in order. */
+	while (!bad_size && !err && obex_hdr_next(req, n, &off, &h) > 0)
+		if (h.id == OBEX_HDR_BODY || h.id == OBEX_HDR_END_BODY)
+			err = write_all(s->fd, h.data, h.len);
+
+	if (final || err || bad_size) {
 		struct stat st;
 		int regular = fstat(s->fd, &st) == 0 && S_ISREG(st.st_mode);
 		if (close(s->fd) != 0 && !err)
@@ -757,9 +780,11 @@ static size_t put_body(struct obex_server *s, const struct req *r, int final, ui
 		s->fd = -1;
 		s->xfer = OBEX_XFER_NONE;
 		/* A PUT that failed leaves nothing that looks like a whole file (an ABORT keeps it). */
-		if (err && regular)
+		if ((err || bad_size) && regular)
 			unlink(s->path);
 	}
+	if (bad_size)
+		return simple(rsp, cap, OBEX_RSP_BAD_REQUEST);
 	if (err)
 		return fail_write(s, "PUT", s->path, err, rsp, cap);
 	return simple(rsp, cap, final ? OBEX_RSP_SUCCESS : OBEX_RSP_CONTINUE);
@@ -779,7 +804,7 @@ static size_t do_put(struct obex_server *s, const uint8_t *req, size_t n, uint8_
 		return simple(rsp, cap, OBEX_RSP_BAD_REQUEST);
 	}
 	if (s->xfer == OBEX_XFER_PUT)
-		return put_body(s, &r, final, rsp, cap);
+		return put_body(s, &r, req, n, NULL, rsp, cap);
 	end_xfer(s);
 
 	if ((v = find_tlv(r.params, r.params_len, TLV_OP, &len)) != NULL)
@@ -811,11 +836,7 @@ static size_t do_put(struct obex_server *s, const uint8_t *req, size_t n, uint8_
 	if (r.has_length && (root = root_of(s, path)) >= 0 && root_present(s, (size_t)root, NULL, &avail) &&
 	        r.length > avail)
 		return report(s, "PUT", path, ENOSPC, OBEX_RSP_DATABASE_FULL, rsp, cap);
-	if ((s->fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0666)) < 0)
-		return fail_write(s, "PUT", path, errno, rsp, cap);
-	snprintf(s->path, sizeof(s->path), "%s", path);
-	s->xfer = OBEX_XFER_PUT;
-	return put_body(s, &r, final, rsp, cap);
+	return put_body(s, &r, req, n, path, rsp, cap);
 }
 
 /* --- dispatch ----------------------------------------------------------------------------------- */

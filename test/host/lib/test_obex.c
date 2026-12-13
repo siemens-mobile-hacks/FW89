@@ -762,6 +762,66 @@ static void test_server_failures(void) {
 	CHECK_INT(code(&s), OBEX_RSP_SUCCESS);
 	CHECK_INT(delete(&s, "fits.bin"), OBEX_RSP_SUCCESS);
 
+	uint8_t back[16];
+	uint32_t length;
+	int packets;
+	/* A BODY and END-OF-BODY in the same PUT must both reach the file. */
+	begin(OBEX_OP_PUT | OBEX_FINAL);
+	name_hdr("parts.bin");
+	obex_build_hdr_u32(&rb, OBEX_HDR_LENGTH, 5);
+	obex_build_hdr(&rb, OBEX_HDR_BODY, (const uint8_t *)"he", 2);
+	obex_build_hdr(&rb, OBEX_HDR_END_BODY, (const uint8_t *)"llo", 3);
+	finish();
+	CHECK_INT(code(&s), OBEX_RSP_SUCCESS);
+	begin(OBEX_OP_GET | OBEX_FINAL);
+	name_hdr("parts.bin");
+	finish();
+	CHECK_INT(get_all(&s, back, sizeof(back), &length, &packets), 5);
+	CHECK(!memcmp(back, "hello", 5));
+	/* Reject a bad first packet before truncating a file already on disk. */
+	begin(OBEX_OP_PUT | OBEX_FINAL);
+	name_hdr("parts.bin");
+	obex_build_hdr_u32(&rb, OBEX_HDR_LENGTH, 6);
+	obex_build_hdr(&rb, OBEX_HDR_END_BODY, (const uint8_t *)"oops", 4);
+	finish();
+	CHECK_INT(code(&s), OBEX_RSP_BAD_REQUEST);
+	begin(OBEX_OP_GET | OBEX_FINAL);
+	name_hdr("parts.bin");
+	finish();
+	CHECK_INT(get_all(&s, back, sizeof(back), &length, &packets), 5);
+	CHECK(!memcmp(back, "hello", 5));
+	CHECK_INT(delete(&s, "parts.bin"), OBEX_RSP_SUCCESS);
+
+	/* A later LENGTH covers all packets, including earlier bodies. */
+	begin(OBEX_OP_PUT);
+	name_hdr("late.bin");
+	obex_build_hdr(&rb, OBEX_HDR_BODY, (const uint8_t *)"ab", 2);
+	finish();
+	CHECK_INT(code(&s), OBEX_RSP_CONTINUE);
+	begin(OBEX_OP_PUT | OBEX_FINAL);
+	obex_build_hdr_u32(&rb, OBEX_HDR_LENGTH, 2);
+	obex_build_hdr(&rb, OBEX_HDR_END_BODY, NULL, 0);
+	finish();
+	CHECK_INT(code(&s), OBEX_RSP_SUCCESS);
+	CHECK_INT(delete(&s, "late.bin"), OBEX_RSP_SUCCESS);
+
+	/* A short final packet or an overrun must not acknowledge or keep a partial file. */
+	for (int size = 3; size <= 5; size += 2) {
+		begin(OBEX_OP_PUT);
+		name_hdr("partial.bin");
+		obex_build_hdr_u32(&rb, OBEX_HDR_LENGTH, (uint32_t)size);
+		obex_build_hdr(&rb, OBEX_HDR_BODY, (const uint8_t *)"ab", 2);
+		finish();
+		CHECK_INT(code(&s), OBEX_RSP_CONTINUE);
+		begin(OBEX_OP_PUT | OBEX_FINAL);
+		obex_build_hdr(&rb, OBEX_HDR_END_BODY, (const uint8_t *)"cd", 2);
+		finish();
+		CHECK_INT(code(&s), OBEX_RSP_BAD_REQUEST);
+		CHECK_INT(s.xfer, OBEX_XFER_NONE);
+		snprintf(path, sizeof(path), "%s/partial.bin", data_dir);
+		CHECK_INT(access(path, F_OK), -1);
+	}
+
 	/* A PUT whose write fails: /dev/full gives ENOSPC. */
 	if (access("/dev/full", W_OK) == 0) {
 		static uint8_t body[3000];
